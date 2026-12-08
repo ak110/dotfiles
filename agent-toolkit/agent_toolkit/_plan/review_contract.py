@@ -6,12 +6,142 @@ import json
 import pathlib
 import re
 from collections.abc import Mapping, Set
+from functools import partial
 
 from markdown_it import MarkdownIt
 
 from agent_toolkit._common.frontmatter import normalize_newlines, parse_frontmatter
-from agent_toolkit._common.markdown_headings import h2_sections, last_h2_section_items, last_h2_section_lines
+from agent_toolkit._common.markdown_headings import (
+    h2_section_bodies,
+    h2_sections,
+    last_h2_section_items,
+    last_h2_section_lines,
+    top_level_atx_headings,
+)
 from agent_toolkit._common.wi_layout import normalized_wi_type
+
+_REFLECTION_HEADING = "反映内容と反映先"
+_CONDITION_HEADING = "完成条件"
+_QUOTED_HEADING = "ユーザー指摘の逐語引用"
+APPENDIX_SUBSECTIONS = {
+    f"{_REFLECTION_HEADING}（追加）": _REFLECTION_HEADING,
+    f"{_CONDITION_HEADING}（追加）": _CONDITION_HEADING,
+    f"{_QUOTED_HEADING}（追加）": _QUOTED_HEADING,
+}
+_APPENDIX_PREFIXES = ("反映内容", "完成条件", _QUOTED_HEADING)
+
+
+def _appendix_bodies(text: str) -> list[tuple[str, list[str]]]:
+    return [(heading, lines) for heading, lines in h2_section_bodies(text) if heading.startswith("追記")]
+
+
+def _h3_section_bodies(lines: list[str]) -> list[tuple[str, list[str]]]:
+    headings = [
+        (content.strip(), token.map) for token, content in top_level_atx_headings("\n".join(lines), 3) if token.map is not None
+    ]
+    return [
+        (name, lines[span[1] : headings[index + 1][1][0] if index + 1 < len(headings) else len(lines)])
+        for index, (name, span) in enumerate(headings)
+    ]
+
+
+def appendix_heading_problems(text: str) -> list[str]:
+    return [
+        f"「## {heading}」の下の「### {name}」"
+        for heading, lines in _appendix_bodies(text)
+        for name, _body in _h3_section_bodies(lines)
+        if name.startswith(_APPENDIX_PREFIXES) and name not in APPENDIX_SUBSECTIONS
+    ]
+
+
+def _appendix_label(index: int, heading: str) -> str:
+    shown = heading if len(heading) <= 40 else heading[:40] + "…"
+    return f"追記{index}「## {shown}」"
+
+
+def _appendix_sections(original: str) -> list[tuple[int, str, dict[str, list[list[str]]], bool]]:
+    appendices = []
+    for index, (heading, lines) in enumerate(_appendix_bodies(original), 1):
+        subsections = _h3_section_bodies(lines)
+        sections: dict[str, list[list[str]]] = {}
+        for name, body in subsections:
+            if name in APPENDIX_SUBSECTIONS:
+                sections.setdefault(APPENDIX_SUBSECTIONS[name], []).append(body)
+        itemized = bool(sections) and not any(
+            name.startswith(_APPENDIX_PREFIXES) and name not in APPENDIX_SUBSECTIONS for name, _body in subsections
+        )
+        appendices.append((index, _appendix_label(index, heading), sections, itemized))
+    return appendices
+
+
+def _list_items(lines: list[str]) -> list[tuple[int | None, str]]:
+    items: list[tuple[int | None, str]] = []
+    number: int | None = None
+    for token in MarkdownIt().parse("\n".join(lines)):
+        if token.level == 0 and token.type in {"ordered_list_open", "bullet_list_open"}:
+            start = token.attrGet("start")
+            number = int(start if start is not None else 1) if token.type == "ordered_list_open" else None
+        elif token.level == 1 and token.type == "list_item_open" and token.map is not None:
+            items.append((number, "\n".join(lines[token.map[0] : token.map[1]]).strip()))
+            if number is not None:
+                number += 1
+    return items
+
+
+def _section_items(lines: list[str]) -> list[tuple[int | None, str]]:
+    if items := _list_items(lines):
+        return items
+    return [
+        (None, "\n".join(lines[token.map[0] : token.map[1]]).strip())
+        for token in MarkdownIt().parse("\n".join(lines))
+        if token.type == "paragraph_open" and token.level == 0 and token.map is not None
+    ]
+
+
+def numbered_items(original: str, heading: str) -> list[tuple[int, str, str | None]]:
+    """本文の節と追記の決めたH3の項目を、番号と出所（追記の項目なら追記の表示名、本文ならNone）とともに返す。
+
+    番号付きリストの表示番号を先に確保し、無番号の項目へ残る最小の番号を文書順に割り当てる。  pyfltr: allow-comment
+    追記に項目があれば、番号の重なりと欠けを拒否する。  pyfltr: allow-comment
+    """
+    name = f"{heading}（追加）"
+    appendix: list[tuple[int | None, str, str | None]] = [
+        (number, item, label)
+        for _index, label, sections, _itemized in _appendix_sections(original)
+        for body in sections.get(heading, [])
+        for number, item in _section_items(body)
+    ]
+    if heading == _REFLECTION_HEADING and not appendix:
+        return [(number, item, None) for number, item in enumerate(last_h2_section_items(original, heading), 1)]
+    body: list[tuple[int | None, str, str | None]] = [
+        (number, item, None) for number, item in _list_items(last_h2_section_lines(original, heading) or [])
+    ] or [(None, item, None) for item in last_h2_section_items(original, heading)]
+    entries = body + appendix
+    reserved = [number for number, _item, _label in entries if number is not None]
+    if len(set(reserved)) != len(reserved):
+        duplicated = sorted({number for number in reserved if reserved.count(number) > 1})
+        raise ValueError(
+            f"{heading}に同じ表示番号がある: {'、'.join(map(str, duplicated))}。"
+            "順序付きリストの開始番号が重ならないよう原本を見直す"
+            + ("。追記の項目は本文と前の追記の番号から続けて付ける" if appendix else "")
+        )
+    used = set(reserved)
+    numbered: list[tuple[int, str, str | None]] = []
+    next_number = 1
+    for number, item, label in entries:
+        if number is None:
+            while next_number in used:
+                next_number += 1
+            number = next_number
+            next_number += 1
+        numbered.append((number, item, label))
+    missing = sorted(set(range(1, len(numbered) + 1)) - {number for number, _item, _label in numbered})
+    if appendix and missing:
+        raise ValueError(
+            f"{heading}と追記の### {name}の番号に欠けがある: {'、'.join(map(str, missing))}。"
+            "追記の項目は本文と前の追記の番号から続けて付ける"
+        )
+    return numbered
 
 
 def required_counts(original: str) -> tuple[int, int | None] | None:
@@ -20,7 +150,7 @@ def required_counts(original: str) -> tuple[int, int | None] | None:
     sections = {name for name, _has_body in h2_sections(original)}
     kind = normalized_wi_type(metadata.get("type"))
     if kind == "awi" and metadata.get("source") and not sections & {"適用範囲", "実現性"}:
-        return len(completion_conditions(original)), len(last_h2_section_items(original, "反映内容と反映先"))
+        return len(completion_conditions(original)), len(numbered_items(original, _REFLECTION_HEADING))
     if kind != "uwi" and "完成条件" in sections:
         return len(completion_conditions(original)), None
     return None
@@ -50,36 +180,7 @@ def read_wi_originals(path: pathlib.Path, names: Set[str]) -> dict[str, tuple[pa
 
 
 def completion_conditions(original: str) -> list[tuple[int, str]]:
-    lines = last_h2_section_lines(original, "完成条件") or []
-    items: list[tuple[int | None, str]] = []
-    number: int | None = None
-    for token in MarkdownIt().parse("\n".join(lines)):
-        if token.level == 0 and token.type in {"ordered_list_open", "bullet_list_open"}:
-            start = token.attrGet("start")
-            number = int(start if start is not None else 1) if token.type == "ordered_list_open" else None
-        elif token.level == 1 and token.type == "list_item_open" and token.map is not None:
-            item = "\n".join(lines[token.map[0] : token.map[1]]).strip()
-            items.append((number, item))
-            if number is not None:
-                number += 1
-    if not items:
-        return list(enumerate(last_h2_section_items(original, "完成条件"), 1))
-
-    reserved = [number for number, _ in items if number is not None]
-    used = set(reserved)
-    if len(used) != len(reserved):
-        raise ValueError("完成条件に同じ表示番号がある。順序付きリストの開始番号が重ならないよう原本を見直す")
-    conditions = []
-    next_number = 1
-    for number, item in items:
-        if number is not None:
-            conditions.append((number, item))
-        else:
-            while next_number in used:
-                next_number += 1
-            conditions.append((next_number, item))
-            next_number += 1
-    return conditions
+    return [(number, item) for number, item, _label in numbered_items(original, _CONDITION_HEADING)]
 
 
 def _normalized_condition(text: str) -> str:
@@ -87,12 +188,14 @@ def _normalized_condition(text: str) -> str:
 
 
 def excluded_reflections(original: str) -> set[int]:
-    section = "\n".join(last_h2_section_lines(original, "反映内容と反映先") or [])
+    section = "\n".join(last_h2_section_lines(original, _REFLECTION_HEADING) or [])
     match = re.search(r"(?m)^採らないもの[:：]\s*$", section)
     if match is None:
         return set()
     remaining = section[match.end() :]
-    return {index for index, item in enumerate(last_h2_section_items(original, "反映内容と反映先"), 1) if item in remaining}
+    return {
+        number for number, item, label in numbered_items(original, _REFLECTION_HEADING) if label is None and item in remaining
+    }
 
 
 def _condition_reference(content: str, original_path: pathlib.Path | None, number: str) -> bool:
@@ -148,12 +251,47 @@ def _condition_number_details(rows: list[list[str]]) -> str:
     )
 
 
-def _supplement_numbers(numbered: Mapping[str, str]) -> str:
+def _supplement_numbers(numbered: Mapping[str, str], *, appendix: bool) -> str:
     numbers = "、".join(numbered) or "なし"
     return (
         f"使用する補足条件の番号: {numbers}。"
         "## 完成条件の番号付きリストの表示番号を保ち、無番号の項目には残る番号を上から順に割り当てる"
+        + ("。追記の### 完成条件（追加）の項目は本文と前の追記から続く番号を使う" if appendix else "")
     )
+
+
+def _appendix_labels(original: str, heading: str) -> dict[int, str]:
+    return {number: label for number, _item, label in numbered_items(original, heading) if label is not None}
+
+
+def _add_appendix_missing(missing: dict[str, dict[str, list[int]]], labels: Mapping[int, str], kind: str, number: int) -> None:
+    if number in labels:
+        missing.setdefault(labels[number], {"反映内容": [], "完成条件": [], "引用": []})[kind].append(number)
+
+
+def _appendix_missing_errors(name: str, missing: Mapping[str, dict[str, list[int]]]) -> list[str]:
+    errors = []
+    for label, kinds in missing.items():
+        listed = "、".join(f"{kind}{'・'.join(map(str, numbers))}" for kind, numbers in kinds.items() if numbers)
+        errors.append(
+            f"{name}: {label}の項目に対応する行が無い: {listed}。"
+            "追記の項目も本文から続く番号で出典に書く（主要完成状態は`反映内容N`、"
+            "補足条件は条件番号Nと`完成条件N`、原文照合は`引用N`）"
+        )
+    return errors
+
+
+def _unitemized_appendix_errors(name: str, original: str, rows: list[list[str]]) -> list[str]:
+    errors = []
+    for index, label, _sections, itemized in _appendix_sections(original):
+        if itemized or any(re.search(rf"追記{index}(?![0-9])", row[4]) for row in rows):
+            continue
+        headings = "・".join(f"### {heading}" for heading in APPENDIX_SUBSECTIONS)
+        errors.append(
+            f"{name}: {label}に対応する行が無い。{headings}を持たない追記は項目ごとに数えないため、"
+            f"出典を`追記{index}`とする行（追記が足した要求の主要完成状態、要求を含まなければ除外の理由を書いた行）を1行以上足す"
+        )
+    return errors
 
 
 def validate(
@@ -170,14 +308,21 @@ def validate(
         major = sum(row[2] == "主要完成状態" for row in own)
         supplements = sum(row[2] == "補足条件" for row in own)
         major_minimum = int(reflection_count is not None)
+        original = (originals or {}).get(name, "")
+        condition_labels = _appendix_labels(original, _CONDITION_HEADING)
+        numbers_hint = partial(_supplement_numbers, appendix=bool(condition_labels))
+        sections = "## 完成条件と追記の### 完成条件（追加）" if condition_labels else "## 完成条件"
         if major < major_minimum or supplements < count:
-            guidance = f"。## 完成条件の各項目から補足条件を1行ずつ、計{count}行作る" if count else ""
+            guidance = f"。{sections}の各項目から補足条件を1行ずつ、計{count}行作る" if count else ""
             errors.append(f"{name}: 主要完成状態 {major}/{major_minimum}件、補足条件 {supplements}/{count}件{guidance}")
         if details := _condition_number_details(own):
             errors.append(
                 f"{name}: 条件番号が不正または重複: {details}。原文照合・主要完成状態・補足条件の間でも条件番号を重ねない"
             )
-        original = (originals or {}).get(name, "")
+        reflection_labels = _appendix_labels(original, _REFLECTION_HEADING)
+        quote_labels = appendix_quote_labels(original)
+        appendix_missing: dict[str, dict[str, list[int]]] = {}
+
         origin_rows = [(_quote_range(row[4], name), row[3]) for row in own if row[2] == "原文照合" and bool(row[3])]
         for (first, last), content in origin_rows:
             if first is not None and last != first and "除外" not in content:
@@ -186,6 +331,7 @@ def validate(
             reference = f"引用{index}"
             if sum(first is not None and first <= index <= last for (first, last), _ in origin_rows) != 1:
                 errors.append(f"{name}: {reference} に対応する原文照合行が無いか重複している")
+                _add_appendix_missing(appendix_missing, quote_labels, "引用", index)
         numbered = {str(number): item for number, item in completion_conditions(original)}
         original_path = (original_paths or {}).get(name)
         excluded = excluded_reflections(original)
@@ -207,7 +353,7 @@ def validate(
                 continue
             number = row[1]
             if number not in numbered:
-                errors.append(f"{name}: 原本にない補足条件 {number}。{_supplement_numbers(numbered)}")
+                errors.append(f"{name}: 原本にない補足条件 {number}。{numbers_hint(numbered)}")
                 continue
             content = _normalized_condition(row[3])
             original_item = " ".join(numbered[number].split())
@@ -232,23 +378,25 @@ def validate(
         present = {row[1] for row in own if row[2] == "補足条件"}
         for number in numbered:
             if number not in present:
-                errors.append(f"{name}: 原本の補足条件 {number} が表にない。{_supplement_numbers(numbered)}")
+                errors.append(f"{name}: 原本の補足条件 {number} が表にない。{numbers_hint(numbered)}")
+                _add_appendix_missing(appendix_missing, condition_labels, "完成条件", int(number))
         covered = {int(number) for row in own for number in re.findall(r"反映内容([1-9][0-9]*)(?![0-9])", row[4])}
-        uncovered = [f"反映内容{number}" for number in range(1, (reflection_count or 0) + 1) if number not in covered]
+        uncovered = [number for number in range(1, (reflection_count or 0) + 1) if number not in covered]
         if uncovered:
             errors.append(
-                f"{name}: 出典に対応する行が無い項目: {'、'.join(uncovered)}。"
+                f"{name}: 出典に対応する行が無い項目: {'、'.join(f'反映内容{number}' for number in uncovered)}。"
                 "各項目の主要完成状態または除外理由を記した行を追加し、出典へ`反映内容N`を記す"
             )
+        for number in uncovered:
+            _add_appendix_missing(appendix_missing, reflection_labels, "反映内容", number)
+        errors.extend(_appendix_missing_errors(name, appendix_missing))
+        if originals is not None and name in originals:
+            errors.extend(_unitemized_appendix_errors(name, original, own))
     if errors:
         raise ValueError("\n".join(errors))
 
 
-_QUOTED_HEADING = "ユーザー指摘の逐語引用"
-
-
-def _origin_passages(original: str, heading: str) -> list[tuple[str, bool]]:
-    lines = last_h2_section_lines(original, heading) or []
+def _section_passages(lines: list[str], heading: str) -> list[tuple[str, bool]]:
     return [
         (token.content.rstrip("\n"), heading == _QUOTED_HEADING and token.info.strip() == "text")
         if token.type == "fence"
@@ -256,6 +404,27 @@ def _origin_passages(original: str, heading: str) -> list[tuple[str, bool]]:
         for token in MarkdownIt().parse("\n".join(lines))
         if token.level == 0 and token.map is not None
     ]
+
+
+def _appendix_quote_passages(original: str) -> list[tuple[str, bool, str]]:
+    return [
+        (text, parse_markdown, label)
+        for _index, label, sections, _itemized in _appendix_sections(original)
+        for body in sections.get(_QUOTED_HEADING, [])
+        for text, parse_markdown in _section_passages(body, _QUOTED_HEADING)
+    ]
+
+
+def _origin_passages(original: str, heading: str) -> list[tuple[str, bool]]:
+    passages = _section_passages(last_h2_section_lines(original, heading) or [], heading)
+    if heading == _QUOTED_HEADING:
+        passages += [(text, parse_markdown) for text, parse_markdown, _label in _appendix_quote_passages(original)]
+    return passages
+
+
+def appendix_quote_labels(original: str) -> dict[int, str]:
+    start = len(quoted_passages(original)) - len(passages := _appendix_quote_passages(original))
+    return {start + offset: label for offset, (_text, _parse, label) in enumerate(passages, 1)}
 
 
 _LEGACY_QUOTE_LABEL = re.compile(r"(?:本人|ユーザー)の発話（統括会話 [^\n]+）[:：]")

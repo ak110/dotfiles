@@ -117,8 +117,8 @@ def test_plan_check_follows_generated_selection_through_integration(flow: _Flow,
     plan = _wi_list(flow, "plan.md", [others[0]] if mixed else lane_wis)
     code, output = _plan_check(flow, plan, selection, lane)
     if mixed:
-        # 別レーンのWIで書いた計画は、このレーンの選定WIを欠き、他レーンのWIが余る。  pyfltr: allow-comment
-        assert code != 0 and first in output and others[0] in output, output
+        # 別レーンのWIで書いた計画は、このレーンが担当しないWIを含むので止まる。  pyfltr: allow-comment
+        assert code != 0 and others[0] in output, output
         return
     assert code == 0, output
 
@@ -138,9 +138,9 @@ def test_plan_check_follows_generated_selection_through_integration(flow: _Flow,
     assert code == 0, out + err
     code, output = _plan_check(flow, _wi_list(flow, "next.md", [third]), selection, lane)
     assert code == 0, output
-    # 統合済みの前回の計画をそのまま次の計画に使うと、追加したWIの欠落で止まる。  pyfltr: allow-comment
+    # 統合済みの前回の計画をそのまま次の計画に使うと、統合済みのWIを含むので止まる。  pyfltr: allow-comment
     code, output = _plan_check(flow, plan, selection, lane)
-    assert code != 0 and third in output, output
+    assert code != 0 and first in output, output
 
 
 @pytest.mark.cpu_limit(1.0, reason="選定の公開入口とUWI・元AWIの終了を通す。Linuxの所有CPUの観測は0.59秒。")

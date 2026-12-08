@@ -95,6 +95,14 @@ _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
     ): 1,
     (
+        f"{_PLUGIN_PREFIX}/skills/draft-wi/references/wi-submission.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/write-plan/references/plan-legacy-formats.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
         f"{_PLUGIN_PREFIX}/skills/atk-mode/references/commit-wi-records.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
     ): 1,
@@ -208,8 +216,6 @@ _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
     ): 1,
     (f"{_PLUGIN_PREFIX}:exit-session", pathlib.Path("docs/development/audit-records-session-records.md")): 1,
     (f"{_PLUGIN_PREFIX}:exit-session", _SESSION_RECORDS): 1,
-    (f"{_PLUGIN_PREFIX}:wi-standards", pathlib.Path("agent-toolkit/agent_toolkit/_common/skill_modes.py")): 1,
-    (f"{_PLUGIN_PREFIX}:wi-submit", pathlib.Path("agent-toolkit/agent_toolkit/_common/skill_modes.py")): 1,
     (f"{_PLUGIN_PREFIX}:realign-with-user", _CONCEPTS_CONFIRMATION_DECISIONS): 1,
     (f"{_PLUGIN_PREFIX}:realign-with-user", _DESIGN_HOSTS_AUTHORIZATION): 2,
 }

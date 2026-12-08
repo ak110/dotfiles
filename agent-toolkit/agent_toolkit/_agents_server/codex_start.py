@@ -410,6 +410,7 @@ class CodexStartMixin:
             codex_model_provider=model_provider,
             codex_subscription_provider=subscription_provider,
             codex_state_provider=state_provider,
+            context_deliveries=prompt.deliveries,
         )
         self.sessions[session_id] = session
         await session.attach_executor_async(_client_pid(client))

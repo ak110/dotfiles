@@ -73,7 +73,8 @@
   スーパーバイザーは`end-<連番>`の項目として`process-loop/supervisor/`へ写してからオーケストレーターへ伝言を送り、本文の受理を確かめて項目を消す（[起こし方の形](design-process-loop-llm-orchestrator.md#起こし方の形)）。
   オーケストレーターの画面表示は投影であり、届いたかはスーパーバイザーの記録と配送の結果で確かめる。
 - 割当追加を間に置く統合: 凍結した計画の後に同じレーンへAWIを足すと、選定原本の割当は増えるが、保存済み計画の`related_wis`は変わらない。
-  `wi-processing-list-check`は`--added-wi`と`--prior-plan`で両方を照合し、`atk lane integrate`は統合記録の入力で最終化する（`agent-toolkit:write-plan/SKILL.md`「計画構造の自動チェック」）。
+  後から足したAWIは新しい一覧に載せる。
+  `wi-processing-list-check`は一覧のWIが選定のレーンか`--added-wi`に収まることを確かめ、`atk lane integrate`は統合記録の入力で最終化する（`agent-toolkit:write-plan/SKILL.md`「計画構造の自動チェック」）。
 - 配布後の稼働中のバージョン: `update-dotfiles`は配布物を導入し、`atk serve`は再起動して稼働中のOIDを確かめる。
   agents_serverは次の接続か世代交代まで旧世代が受け付けることがあり、`atk serve versions`が公開OIDと稼働中の世代を比べる。
   導入の成功だけで稼働中のバージョンの一致を判断しない。

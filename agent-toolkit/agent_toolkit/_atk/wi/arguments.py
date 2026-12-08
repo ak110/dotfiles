@@ -184,8 +184,6 @@ def add_adopt_parser(sub: Any) -> None:
     )
     # 撤去したWIの版の照合の引数。旧い手順のargvを止めないよう受理して読み捨てる。  pyfltr: allow-comment
     adopt.add_argument("--expect-revision", metavar="OID", help=argparse.SUPPRESS)
-    adopt.add_argument("--effect-check", choices=("pending", "not_required"), help="後日の効果確認を明示するときだけ指定する。")
-    adopt.add_argument("--effect-check-reason", help="確認要否の理由（not_requiredでは必須、1行）。")
     add_bulk_transition_args(adopt, action_label="採用")
     add_target_repo_arg(
         adopt,

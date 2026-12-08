@@ -21,14 +21,8 @@ from agent_toolkit._git import remote as git_remote
 
 _SHA = re.compile(r"[a-f0-9]{40}")
 _TIMEOUT = 15.0
-_DOTFILES = "github.com/ak110/dotfiles"
-_DOTFILES_PYTEST = frozenset(
-    {
-        "pytest (3.15)",
-        "pytest-toolkit (3.15)",
-        *(f"pytest-toolkit (3.15, {shard}/3)" for shard in range(1, 4)),
-    }
-)
+# 条件付きのジョブのskipは許し、試験のジョブのskipは検証の欠落として拒否する。  pyfltr: allow-comment
+_TEST_JOB = re.compile(r"test", re.IGNORECASE)
 _RETRY = (
     "対象ブランチと完全OIDのCIを確認する。"
     "保留されていないマージ用WIでは、CIの失敗・未確認を取り込みを止める理由にせず、"
@@ -106,20 +100,15 @@ def _check_local_evidence(reference: object, repository: str, sha: str) -> str:
     return f"CI非対象。対象OID {sha} の同等検証記録: {reference}"
 
 
-def _configured_checks_executed(jobs: Sequence[Mapping[str, Any]], *, dotfiles: bool) -> bool:
+def _configured_checks_executed(jobs: Sequence[Mapping[str, Any]]) -> bool:
     if not jobs or any(not isinstance(name := job.get("name"), str) or "(non-owner)" in name for job in jobs):
         return False
-    if dotfiles:
-        succeeded = {job["name"] for job in jobs if job.get("conclusion") == "success"}
-        if not _DOTFILES_PYTEST.issubset(succeeded):
-            return False
-        return all(
-            job.get("conclusion") == "success" or (job.get("conclusion") == "skipped" and job["name"] not in _DOTFILES_PYTEST)
-            for job in jobs
-        )
-    return all(job.get("conclusion") == "success" or job.get("allowFailure") is True for job in jobs) and any(
-        job.get("conclusion") == "success" for job in jobs
-    )
+    return all(
+        job.get("conclusion") == "success"
+        or job.get("allowFailure") is True
+        or (job.get("conclusion") == "skipped" and _TEST_JOB.search(job["name"]) is None)
+        for job in jobs
+    ) and any(job.get("conclusion") == "success" for job in jobs)
 
 
 def _might_push(on: object, branch: str) -> bool:
@@ -347,10 +336,6 @@ def _check_ci(text: str, repository: str, branch: str, sha: str, workflow: str) 
     try:
         forge, location = wait_ci_forge._resolve_forge("auto", repository)  # pylint: disable=protected-access
         fetch = wait_ci_forge._default_run_list_fn(forge, location, branch, _TIMEOUT)  # pylint: disable=protected-access
-        target = wait_ci_forge._parse_repository(location)  # pylint: disable=protected-access
-        dotfiles = f"{target.hostname}/{target.project_path}".lower() == _DOTFILES
-        if forge == "github" and dotfiles and workflow != "CI":
-            raise ActionableError("dotfilesの検証workflowはCIを指定する", next_action=_RETRY)
         fetched = fetch(sha)
         if len(fetched) >= 1000:
             raise ActionableError("CI一覧が取得上限1000件に達し、必要な実行を確定できない", next_action=_RETRY)
@@ -376,8 +361,7 @@ def _check_ci(text: str, repository: str, branch: str, sha: str, workflow: str) 
             raise ActionableError(f"対象OID {sha} のCIが成功していない: {states}{detail}", next_action=_RETRY)
         jobs = wait_ci_forge._gh_job_list if forge == "github" else wait_ci_forge._glab_job_list  # pylint: disable=protected-access
         if not all(
-            _configured_checks_executed([job for run in group for job in jobs(location, run, _TIMEOUT)], dotfiles=dotfiles)
-            for group in groups
+            _configured_checks_executed([job for run in group for job in jobs(location, run, _TIMEOUT)]) for group in groups
         ):
             raise ActionableError(f"対象OID {sha} の実ジョブの成功を確認できない", next_action=_RETRY)
     except wait_ci_forge.RunListError as error:

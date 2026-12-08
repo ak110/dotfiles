@@ -14,7 +14,6 @@ from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 from agent_toolkit._atk.wi import uwi as uwi_module
 from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
-from agent_toolkit._atk.wi.effect_check_test import _sync_workers as _sync_workers
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import private_notes
 from agent_toolkit._testing import git_repository
@@ -25,6 +24,7 @@ from agent_toolkit._testing.wi_add_support import _patch_add_editor, _patch_add_
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY as _AGENT_AWI_BODY
 from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 from agent_toolkit._testing.wi_entry_files import write_awi
+from agent_toolkit._testing.wi_sync_workers import _sync_workers as _sync_workers
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 
 

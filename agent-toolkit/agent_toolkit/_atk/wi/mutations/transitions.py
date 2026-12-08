@@ -6,7 +6,6 @@ import pathlib
 import typing
 
 from agent_toolkit._atk.wi import attachments as _attachments
-from agent_toolkit._atk.wi import effect_check as _effect_check
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
@@ -21,7 +20,6 @@ from agent_toolkit._atk.wi.constants import (
     WI_STATE_INBOX,
     WI_STATE_PROCESSING,
     WI_STATE_REJECTED,
-    WI_TYPE_AWI,
 )
 from agent_toolkit._atk.wi.entries import CommitMetadata
 from agent_toolkit._atk.wi.mutations import transition_preflight as _preflight
@@ -68,8 +66,6 @@ def _apply_transition(
     note: str | None,
     commit_values: dict[pathlib.Path, CommitMetadata | list[CommitMetadata] | None],
     cooldown_days: int | None,
-    effect_check: str | None,
-    effect_check_reason: str | None,
     answer_notes: dict[pathlib.Path, str],
     lease: _lease.Lease | None,
     cooldown_reason: str | None = None,
@@ -87,15 +83,6 @@ def _apply_transition(
         for path in paths:
             path.unlink()
         return
-    tracked_awis = {
-        path
-        for path in paths
-        if effect_check is not None
-        and action == "adopt"
-        and commit_values[path]
-        and _wi_entries.entry_type_of(path, path.read_text(encoding="utf-8")) == WI_TYPE_AWI
-    }
-    _effect_check.validate_adoption_effect(effect_check, effect_check_reason)
     _update_transition_metadata(paths, action=action, now=now, cooldown_days=cooldown_days, cooldown_reason=cooldown_reason)
     held = _waits.hold_record(now, hold_reason) if action == "hold" else None
     for path in paths:
@@ -106,8 +93,6 @@ def _apply_transition(
                 now=now,
                 commit=commit_values[path],
                 note="\n- ".join(value for value in (note, answer_notes.get(path)) if value) or None,
-                effect_check=effect_check if path in tracked_awis else None,
-                effect_check_reason=effect_check_reason.strip() if path in tracked_awis and effect_check_reason else None,
             )
         parsed = _frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
         assert parsed is not None
@@ -119,8 +104,6 @@ def _apply_transition(
             data[WI_HOLD_RECORD_KEY] = held
         if lease is not None:
             data[_lease.KEY] = lease.to_frontmatter()
-        if path in tracked_awis:
-            data["effect_check"] = effect_check
         atomic_write_text(path, _frontmatter.serialize_frontmatter(data, body))
 
 
@@ -163,8 +146,6 @@ def transition_entries(
     skip_push: bool = False,
     actor_is_agent: bool = False,
     inbox_with_commit: list[str] | None = None,
-    effect_check: str | None = None,
-    effect_check_reason: str | None = None,
     lease: _lease.Lease | None = None,
     answer_dispositions: str | None = None,
     cooldown_reason: str | None = None,
@@ -227,8 +208,6 @@ def transition_entries(
             note=note,
             commit_values=commit_values,
             cooldown_days=cooldown_days,
-            effect_check=effect_check,
-            effect_check_reason=effect_check_reason,
             answer_notes=answer_notes,
             lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
             cooldown_reason=cooldown_reason,
@@ -260,8 +239,6 @@ def apply_bulk_transition(
     local_worktree: pathlib.Path | None,
     skip_push: bool,
     inbox_with_commit: list[str],
-    effect_check: str | None,
-    effect_check_reason: str | None,
     lease: _lease.Lease | None = None,
     actor_is_agent: bool = False,
     answer_dispositions: str | None = None,
@@ -295,8 +272,6 @@ def apply_bulk_transition(
         note=note,
         commit_values=commit_values,
         cooldown_days=cooldown_days,
-        effect_check=effect_check,
-        effect_check_reason=effect_check_reason,
         answer_notes=answer_notes,
         cooldown_reason=cooldown_reason,
         hold_reason=hold_reason,

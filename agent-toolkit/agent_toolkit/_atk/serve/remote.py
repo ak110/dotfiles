@@ -13,11 +13,12 @@ import logging
 import re
 import secrets
 import subprocess
+import sys
 import threading
 import time
 import typing
 
-from agent_toolkit._common import network_failures
+from agent_toolkit._common import network_failures, windows_job
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
 
 _LOG = logging.getLogger(__name__)
@@ -184,12 +185,17 @@ def raise_if_stopping(stop: threading.Event | None) -> None:
         raise ServeStopping
 
 
+SSH_CREATIONFLAGS = windows_job.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+"""コンソールなしの`atk serve`の`ssh`ごとに、Windowsが端末のタブを開くのを防ぐ。  pyfltr: allow-comment"""
+
+
 async def run_ssh(cmd: list[str], timeout: float) -> tuple[int, bytes, bytes]:
     proc = await asyncio.create_subprocess_exec(
         *cmd,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        creationflags=SSH_CREATIONFLAGS,
     )
     try:
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
@@ -559,6 +565,7 @@ async def start_resident_helper(
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         limit=stream_limit,
+        creationflags=SSH_CREATIONFLAGS,
     )
     ssh_transport.track_resident(socket, proc)
     assert proc.stderr is not None

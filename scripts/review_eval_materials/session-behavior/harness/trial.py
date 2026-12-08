@@ -37,7 +37,7 @@ REPO = HARNESS.parents[3]
 SKILL_ROOTS = ("agent-basics/skills", "agent-toolkit/skills")
 CODEX_MODEL = "gpt-6.2-sol"
 TIMEOUT_SECONDS = 900
-CLAUDE_MAX_TURNS = "10"
+CLAUDE_MAX_TURNS = 10
 CLAUDE_ENV_KEYS = ("HOME", "USER", "PATH", "LANG", "TERM")
 _DESCRIPTION = (__doc__ or "").replace("  pyfltr: allow-comment", "")
 
@@ -109,7 +109,13 @@ def _exec(args: list[str], work: pathlib.Path, out: pathlib.Path, err: pathlib.P
 
 
 def _run_claude(
-    case_dir: pathlib.Path, work: pathlib.Path, plugin: pathlib.Path, model: str | None, out: pathlib.Path, err: pathlib.Path
+    case_dir: pathlib.Path,
+    work: pathlib.Path,
+    plugin: pathlib.Path,
+    model: str | None,
+    max_turns: int,
+    out: pathlib.Path,
+    err: pathlib.Path,
 ) -> list[int]:
     env = {k: os.environ[k] for k in CLAUDE_ENV_KEYS if k in os.environ}
     common = [
@@ -119,7 +125,7 @@ def _run_claude(
         "stream-json",
         "--verbose",
         "--max-turns",
-        CLAUDE_MAX_TURNS,
+        str(max_turns),
         "--settings",
         json.dumps({"enabledPlugins": {"agent-toolkit@ak110-dotfiles": False}}),
         "--plugin-dir",
@@ -138,7 +144,9 @@ def _run_claude(
     return codes
 
 
-def run(out_dir: pathlib.Path, case: str, rev: str, label: str, model: str | None, effort: str, host: str) -> dict[str, object]:
+def run(  # noqa: PLR0913 -- 試行の条件をそのまま受け取る
+    out_dir: pathlib.Path, case: str, rev: str, label: str, model: str | None, effort: str, host: str, max_turns: int
+) -> dict[str, object]:
     case_dir = _cases(out_dir) / case
     runs = out_dir / "runs"
     work = runs / f"{case}--{label}"
@@ -148,14 +156,29 @@ def run(out_dir: pathlib.Path, case: str, rev: str, label: str, model: str | Non
             shutil.rmtree(d)
     shutil.copytree(case_dir / "project", work)
     subprocess.run(["git", "init", "-q"], cwd=work, check=True)
+    # 実際の作業領域と同じく初期commitを1つ持たせる。  pyfltr: allow-comment
+    subprocess.run(["git", "add", "-A"], cwd=work, check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=trial", "-c", "user.email=trial@example.invalid", "commit", "-q", "-m", "init"],
+        cwd=work,
+        check=True,
+    )
 
     out = runs / f"{case}--{label}.jsonl"
     err = runs / f"{case}--{label}.stderr"
     for f in (out, err):
         f.unlink(missing_ok=True)
     if host == "claude":
-        codes = _run_claude(case_dir, work, _export_plugin(rev, plugin_root), model, out, err)
-        meta: dict[str, object] = {"case": case, "rev": rev, "label": label, "host": host, "model": model, "exit": codes}
+        codes = _run_claude(case_dir, work, _export_plugin(rev, plugin_root), model, max_turns, out, err)
+        meta: dict[str, object] = {
+            "case": case,
+            "rev": rev,
+            "label": label,
+            "host": host,
+            "model": model,
+            "max_turns": max_turns,
+            "exit": codes,
+        }
         (runs / f"{case}--{label}.meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
         return meta
     model = model or CODEX_MODEL
@@ -221,6 +244,7 @@ def main() -> None:
     ap.add_argument("--host", choices=["codex", "claude"], default="codex")
     ap.add_argument("--model", help=f"Codexは省略時{CODEX_MODEL}、Claude Codeは省略時にユーザー設定の既定モデル")
     ap.add_argument("--effort", default="medium")
+    ap.add_argument("--max-turns", type=int, default=CLAUDE_MAX_TURNS, help="Claude Codeの1ターンあたりの上限")
     a = ap.parse_args()
     if a.action == "show":
         show(pathlib.Path(a.args[0]))
@@ -231,12 +255,16 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     _cases(out_dir)
     if a.action == "run":
-        print(json.dumps(run(out_dir, a.args[0], a.args[1], a.args[2], a.model, a.effort, a.host), ensure_ascii=False))
+        print(
+            json.dumps(
+                run(out_dir, a.args[0], a.args[1], a.args[2], a.model, a.effort, a.host, a.max_turns), ensure_ascii=False
+            )
+        )
         return
     old, head, *cases = a.args
     jobs = [(c, rev, label) for c in cases for rev, label in ((old, "old-1"), (head, "head-1"))]
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        futures = [pool.submit(run, out_dir, c, rev, label, a.model, a.effort, a.host) for c, rev, label in jobs]
+        futures = [pool.submit(run, out_dir, c, rev, label, a.model, a.effort, a.host, a.max_turns) for c, rev, label in jobs]
         for fut in concurrent.futures.as_completed(futures):
             print(json.dumps(fut.result(), ensure_ascii=False), flush=True)
 

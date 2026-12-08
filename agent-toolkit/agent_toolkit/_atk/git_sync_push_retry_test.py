@@ -124,6 +124,16 @@ def test_retry_stops_inside_lock_deadline_with_first_diagnostic(
     assert (git_repository.git_output(local, "rev-parse", "HEAD") == start) is guarded
 
 
+def _pad_status_column(local: pathlib.Path) -> None:
+    """省略したOIDを9桁にし、Gitが拒否行の状態の列を空白で揃える形にする。
+
+    private-notesは省略したOIDが9桁になる大きさで、拒否行は`! [remote rejected]     master -> master (...)`になる
+    （2026年12月8日の`atk wi adopt`の保存出力）。  pyfltr: allow-comment
+    """
+    git_repository.run_git(local, "config", "core.abbrev", "9")
+
+
+@pytest.mark.parametrize("padded", [False, True], ids=["single-space", "padded-status"])
 @pytest.mark.parametrize("guarded", [False, True])
 @pytest.mark.parametrize("delivered", [True, False], ids=["remote-has-head", "remote-unchanged"])
 def test_cannot_lock_ref_rejection_ends_with_remote_holding_head(
@@ -132,12 +142,16 @@ def test_cannot_lock_ref_rejection_ends_with_remote_holding_head(
     capsys: pytest.CaptureFixture[str],
     guarded: bool,
     delivered: bool,
+    padded: bool,
 ) -> None:
     """GitHubが参照の更新の競合を`cannot lock ref ...: is at <OID> but expected <OID>`で返しても、1回の実行で終える。
 
-    remoteが拒否の時点で手元のHEADを既に持つ場合は追加のpushをせず、持たない場合は待って送り直す。  pyfltr: allow-comment
+    remoteが拒否の時点で手元のHEADを既に持つ場合は追加のpushをせず、持たない場合は待って送り直す。
+    拒否行の状態の列が空白で揃えられていても同じ扱いにする。  pyfltr: allow-comment
     """
     remote, local, _peer = _clones(tmp_path)
+    if padded:
+        _pad_status_column(local)
     log = reject_pushes(remote, _LOCK_CONFLICT, deliver=delivered)
 
     _save(local, "result.md", "adopted\n", guarded=guarded, verify=lambda: _verify_wi_unchanged(local))
@@ -160,6 +174,27 @@ def _race_once(remote: pathlib.Path, advanced: str) -> None:
         'rm -f "$0"\n'
         "unset GIT_QUARANTINE_PATH GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES\n"
         f"git update-ref refs/heads/main {advanced}\n",
+        encoding="utf-8",
+    )
+    hook.chmod(0o755)
+
+
+def _race_each_push(remote: pathlib.Path, advances: list[str]) -> None:
+    """次のpushから順に、参照の通知と更新の間に他の主体のpushを1回ずつ成立させる（`advances`の順に上流を進める）。
+
+    pyfltr: allow-comment
+    """
+    queue = remote / "race-queue"
+    queue.write_text("".join(f"{oid}\n" for oid in advances), encoding="utf-8")
+    hook = remote / "hooks" / "pre-receive"
+    hook.write_text(
+        "#!/bin/sh\n"
+        f'queue="{queue.as_posix()}"\n'
+        'next=$(head -n 1 "$queue")\n'
+        '[ -n "$next" ] || exit 0\n'
+        'tail -n +2 "$queue" > "$queue.tmp" && mv "$queue.tmp" "$queue"\n'
+        "unset GIT_QUARANTINE_PATH GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES\n"
+        'git update-ref refs/heads/main "$next"\n',
         encoding="utf-8",
     )
     hook.chmod(0o755)
@@ -217,6 +252,39 @@ def test_concurrent_push_on_another_file_keeps_both_updates(
 
     assert git_repository.git_output(remote, "rev-parse", "main^") == advanced
     assert git_repository.git_output(remote, "show", "main:other.md") == "peer"
+    assert git_repository.git_output(remote, "show", "main:result.md") == "adopted"
+    assert git_repository.git_output(local, "rev-parse", "HEAD") == git_repository.git_output(remote, "rev-parse", "main")
+    assert not sleeps
+    assert "failed to update ref" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("padded", [False, True], ids=["single-space", "padded-status"])
+@pytest.mark.parametrize("guarded", [False, True])
+def test_upstream_advancing_on_every_resend_keeps_every_actors_update(
+    tmp_path: pathlib.Path, sleeps: list[float], capsys: pytest.CaptureFixture[str], guarded: bool, padded: bool
+) -> None:
+    """並行する2つの主体が続けて採否をpushし、自分の送り直しのたびに上流が進んでも、取り込んで送り直して全ての更新を残す。
+
+    pyfltr: allow-comment
+    """
+    remote, local, peer = _clones(tmp_path)
+    if padded:
+        _pad_status_column(local)
+    first = _peer_commit(peer, "peer-1.md", "adopted\n")
+    second_peer = tmp_path / "peer-2"
+    git_repository.run_git(tmp_path, "clone", "--quiet", "--branch", "peer", str(remote), str(second_peer))
+    git_repository.run_git(second_peer, "config", "user.name", "peer-2")
+    git_repository.run_git(second_peer, "config", "user.email", "peer-2@example.invalid")
+    second = _peer_commit(second_peer, "peer-2.md", "rejected\n")
+    _race_each_push(remote, [first, second])
+
+    _save(local, "result.md", "adopted\n", guarded=guarded, verify=lambda: _verify_wi_unchanged(local))
+
+    assert (remote / "race-queue").read_text(encoding="utf-8") == ""
+    assert git_repository.git_output(remote, "rev-parse", "main^") == second
+    assert git_repository.git_output(remote, "rev-parse", "main^^") == first
+    assert git_repository.git_output(remote, "show", "main:peer-1.md") == "adopted"
+    assert git_repository.git_output(remote, "show", "main:peer-2.md") == "rejected"
     assert git_repository.git_output(remote, "show", "main:result.md") == "adopted"
     assert git_repository.git_output(local, "rev-parse", "HEAD") == git_repository.git_output(remote, "rev-parse", "main")
     assert not sleeps
