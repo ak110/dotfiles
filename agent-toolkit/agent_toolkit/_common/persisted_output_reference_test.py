@@ -22,3 +22,19 @@ def test_reference_ignores_quoted_notice_and_preview(tmp_path, case):
         )
     )
     assert persisted_output_reference.reference_path(body) == (actual if case == "claude" else None)
+
+
+@pytest.mark.parametrize(("inline", "expected"), [("先頭通知", True), ("", False)])
+def test_codex_details_reference_separates_inline_body_from_trailing_reference(tmp_path, inline, expected):
+    saved = tmp_path / "details.md"
+    reference = message_format.auto_message(
+        f"{persisted_output_reference.CODEX_NOTICE_REFERENCE_PREFIX}{saved}\n保存した通知を取得し、必要な対処を行ってください。",
+        source="pretooluse",
+        kind="warn",
+    )
+    notice = message_format.auto_message(inline, source="read-delivery", kind="warn") if inline else ""
+    result = persisted_output_reference.codex_details_reference(f"{notice}\n\n{reference}")
+
+    assert (result == (notice, saved)) is expected
+    if not expected:
+        assert persisted_output_reference.reference_path(reference) == saved
