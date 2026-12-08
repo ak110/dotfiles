@@ -29,9 +29,10 @@ def valid_launcher(value: object) -> str | None:
     return value if isinstance(value, str) and _SESSION_ID_PATTERN.fullmatch(value) else None
 
 
-def read_launcher(path: pathlib.Path) -> str | None:
+def read_launcher(path: pathlib.Path, *, load: typing.Callable[[pathlib.Path], typing.Any] | None = None) -> str | None:
+    """`load`を渡すと、記録の読取をそれへ任せる（待機の周回で読み直しを省く写しなど）。  pyfltr: allow-comment"""
     try:
-        payload: typing.Any = json.loads(path.read_text(encoding="utf-8"))
+        payload: typing.Any = json.loads(path.read_text(encoding="utf-8")) if load is None else load(path)
     except OSError, UnicodeError, json.JSONDecodeError:
         return None
     return valid_launcher(payload.get(LAUNCHER_KEY)) if isinstance(payload, dict) else None

@@ -206,23 +206,6 @@ def wait_for_result(
             release_lock(lock_file)
 
 
-def _queued_session_ids(root: str, state_root: pathlib.Path | None) -> set[str] | None:
-    """rootの結果と通知の待ち行列にファイルを持つsessionを返す。読めない待ち行列があれば`None`（全sessionが候補）を返す。
-
-    結果と通知のファイル名は`<session_id>.json`か`<session_id>.<識別>.json`である。  pyfltr: allow-comment
-    """
-    identifiers: set[str] = set()
-    for directory in (shared_layout.results_directory(root, state_root), shared_layout.notices_directory(root, state_root)):
-        try:
-            with os.scandir(directory) as entries:
-                identifiers.update(entry.name.partition(".")[0] for entry in entries if entry.name.endswith(".json"))
-        except FileNotFoundError:
-            continue
-        except OSError:
-            return None
-    return identifiers
-
-
 def _may_contain(identifiers: set[str] | None, session_id: str) -> bool:
     return identifiers is None or session_id in identifiers
 
@@ -261,6 +244,7 @@ class _Route:
         self.result_directory = shared_layout.results_directory(root_session_id, state_root)
         self.watched_ids: set[str] = set()
         self.watched_files: set[pathlib.Path] = set()
+        self.memo = wait_origins.Memo()
 
     def origins(
         self, interrupted: list[dict[str, Any]]
@@ -273,6 +257,7 @@ class _Route:
             self.state_root,
             interrupted,
             recipient_session_id=self.recipient,
+            memo=self.memo,
         )
         self.legacy = {}
         if error is None:
@@ -468,7 +453,7 @@ class _Route:
 
         def queued_in(root: str) -> set[str] | None:
             if root not in listings:
-                listings[root] = _queued_session_ids(root, self.state_root)
+                listings[root] = wait_origins.queued_session_ids(root, self.state_root)
             return listings[root]
 
         elsewhere: list[set[str] | None] = []

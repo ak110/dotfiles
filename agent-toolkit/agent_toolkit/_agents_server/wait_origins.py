@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import os
 import pathlib
 from collections.abc import Mapping
 from typing import Any
@@ -26,17 +28,87 @@ _BROKEN_STATE_NEXT_ACTION = recover_from_failure(
 )
 
 
-def _transfer_targets(recipient: str | None, state_root: pathlib.Path | None) -> dict[str, delegation_ownership.Transfer]:
+def queued_session_ids(root: str, state_root: pathlib.Path | None) -> set[str] | None:
+    """rootの結果と通知の待ち行列にファイルを持つsessionを返す。読めない待ち行列があれば`None`（全sessionが候補）を返す。
+
+    結果と通知のファイル名は`<session_id>.json`か`<session_id>.<識別>.json`である。  pyfltr: allow-comment
+    """
+    identifiers: set[str] = set()
+    for directory in (shared_layout.results_directory(root, state_root), shared_layout.notices_directory(root, state_root)):
+        try:
+            with os.scandir(directory) as entries:
+                identifiers.update(entry.name.partition(".")[0] for entry in entries if entry.name.endswith(".json"))
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return None
+    return identifiers
+
+
+def _signature(path: pathlib.Path) -> tuple[int, int, int] | None:
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return None
+    return stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+
+class Memo:
+    """待機の周回をまたいで、変わっていない記録の読み直しと照会を省く。  pyfltr: allow-comment
+
+    無変化の周回の仕事を引き取った子・登録だけの対象の数に比例させないために使う。
+    登録簿の記録は`atomic_write`で置き換わるため、inode・大きさ・更新時刻が同じ間は前に読んだ内容を使い、
+    記録が示す所有プロセスの生存だけを毎周確かめる（`session_registry.resolve_payload`）。
+    移譲の所有表は、データベースと付随ファイルの属性が変わるまで照会し直さない。
+    """
+
+    def __init__(self) -> None:
+        self._payloads: dict[pathlib.Path, tuple[tuple[int, int, int], Any]] = {}
+        self._children: tuple[tuple[Any, ...], list[delegation_ownership.Transfer]] | None = None
+
+    def load_registry(self, path: pathlib.Path) -> Any:
+        signature = _signature(path)
+        if signature is None:
+            self._payloads.pop(path, None)
+            raise FileNotFoundError(path)
+        cached = self._payloads.get(path)
+        if cached is not None and cached[0] == signature:
+            return cached[1]
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        self._payloads[path] = (signature, payload)
+        return payload
+
+    def children(self, recipient: str, state_root: pathlib.Path | None) -> list[delegation_ownership.Transfer]:
+        try:
+            key = (recipient, *(_signature(path) for path in sorted(delegation_ownership.change_paths(state_root))))
+        except OSError:
+            return delegation_ownership.children(recipient, state_root)
+        if self._children is None or self._children[0] != key:
+            self._children = (key, delegation_ownership.children(recipient, state_root))
+        return self._children[1]
+
+
+def _transfer_targets(
+    recipient: str | None, state_root: pathlib.Path | None, memo: Memo
+) -> dict[str, delegation_ownership.Transfer]:
     """移譲で引き取った子のうち、稼働中か、移譲前の経路に未案内の結果か通知が残るものを返す。  pyfltr: allow-comment"""
     if recipient is None:
         return {}
     targets = {}
-    for grant in delegation_ownership.children(recipient, state_root):
+    listings: dict[str, set[str] | None] = {}
+    for grant in memo.children(recipient, state_root):
         identifier = grant.session_id
-        if (
-            session_registry.resolve(identifier, state_root=state_root).state is session_registry.Resolution.RUNNING
-            or retained_results.read_retained_result(grant.source_root, identifier, state_root) is not None
-            or any(shared_layout.notices_directory(grant.source_root, state_root).glob(f"{identifier}.*.json"))
+        if grant.source_root not in listings:
+            listings[grant.source_root] = queued_session_ids(grant.source_root, state_root)
+        queued = listings[grant.source_root]
+        if session_registry.resolve(
+            identifier, state_root=state_root, load_payload=memo.load_registry
+        ).state is session_registry.Resolution.RUNNING or (
+            (queued is None or identifier in queued)
+            and (
+                retained_results.read_retained_result(grant.source_root, identifier, state_root) is not None
+                or any(shared_layout.notices_directory(grant.source_root, state_root).glob(f"{identifier}.*.json"))
+            )
         ):
             targets[identifier] = grant
     return targets
@@ -51,11 +123,14 @@ def target_origins(
     interrupted_sessions: list[dict[str, Any]] | None = None,
     *,
     recipient_session_id: str | None,
+    memo: Memo | None = None,
 ) -> tuple[dict[str, set[str]], dict[str, delegation_ownership.Transfer], tuple[str, WaitExit, str] | None]:
     """現行の待機対象と由来、移譲で引き取った対象を返し、解釈不能な入力は理由・終了コード・次の操作の診断へ変換する。
 
-    登録簿が中断と解決したため解放した待機対象は、`interrupted_sessions`へ診断参照とともに加える。  pyfltr: allow-comment
+    登録簿が中断と解決したため解放した待機対象は、`interrupted_sessions`へ診断参照とともに加える。
+    待機の周回ごとに呼ぶ側は、同じ`memo`を渡して変わっていない記録の読み直しを省く。  pyfltr: allow-comment
     """
+    memo = Memo() if memo is None else memo
     listed = wait_status.read_sessions(own_status_path)
     invalid = [session["session_id"] for session in listed or () if not shared_layout.valid_session_id(session["session_id"])]
     if invalid:
@@ -69,7 +144,7 @@ def target_origins(
             {},
             (f"待機対象登録簿を読めません: {registry_error}", WaitExit.REGISTRY_UNREADABLE, _BROKEN_STATE_NEXT_ACTION),
         )
-    transferred = _transfer_targets(recipient_session_id, state_root)
+    transferred = _transfer_targets(recipient_session_id, state_root, memo)
     transfers = delegation_ownership.lookup_many(listed_ids | result_ids | registered_ids, state_root)
     # 古いhookが祖先の名前空間へ登録した対象は、本来の書込主体の通知を回収する権限を与えない。  # pyfltr: allow-comment
     owners = status_reader.load_root(root_session_id, state_root, reconcile_registry=False).sessions
@@ -86,6 +161,7 @@ def target_origins(
                 state_root,
                 observed_writer=owners,
                 transfers=transfers,
+                load_registry=memo.load_registry,
             )
             is False
         ):
@@ -97,13 +173,20 @@ def target_origins(
         session_registry.Resolution.RELEASED,
         session_registry.Resolution.TERMINAL,
     }
-    for session_id in set(registered_ids) - listed_ids - result_ids - transferred.keys():
-        resolution = session_registry.resolve(session_id, state_root=state_root)
+    queued: set[str] | None = set()
+    registered_only = set(registered_ids) - listed_ids - result_ids - transferred.keys()
+    if registered_only:
+        queued = queued_session_ids(root_session_id, state_root)
+    for session_id in registered_only:
+        resolution = session_registry.resolve(session_id, state_root=state_root, load_payload=memo.load_registry)
         # 委譲元のサーバーが替わると、終了時の結果は旧ルートに残る。回収するまで待機対象を解放しない。  # pyfltr: allow-comment
         if (
             resolution.state in releasable
             and not owner_lost.has_stranded_result(session_id, root_session_id, state_root)
-            and not any(shared_layout.notices_directory(root_session_id, state_root).glob(f"{session_id}.*.json"))
+            and not (
+                (queued is None or session_id in queued)
+                and any(shared_layout.notices_directory(root_session_id, state_root).glob(f"{session_id}.*.json"))
+            )
             and not owner_lost.count_stranded_notices(session_id, root_session_id, state_root)
         ):
             wait_targets.release_wait_target(root_session_id, owner_status_file, session_id, state_root)

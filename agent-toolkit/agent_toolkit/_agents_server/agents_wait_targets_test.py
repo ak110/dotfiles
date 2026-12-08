@@ -4,6 +4,8 @@
 import json
 import os
 import pathlib
+import subprocess
+import sys
 
 import pytest
 
@@ -570,3 +572,84 @@ def test_read_wait_targets_revalidates_only_replaced_registrations(
     assert retained == set()
     assert error is not None and "session-2.json" in error
     assert not marker.exists()
+
+
+@pytest.mark.parametrize(("origin", "change"), [("transferred", "result"), ("transferred", "exit"), ("registered", "exit")])
+def test_quiet_wait_passes_do_not_reread_transferred_or_registered_targets(
+    monkeypatch: pytest.MonkeyPatch,
+    wait_environment: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    origin: str,
+    change: str,
+) -> None:
+    """引き取った子と登録だけの対象も、変化の無い周回で登録簿の記録と移譲の所有表を読み直さない。
+
+    所有プロセスの終了は記録を読み直さずに生存の確認で検出し、移譲元の待ち行列に届いた結果は回収する。  pyfltr: allow-comment
+    """
+    state_root = wait_environment.parents[2]
+    sessions = [f"session-{index}" for index in range(1, 9)]
+    _write_own_status(wait_environment, [])
+    owner_process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+    try:
+        owner = session_registry.ProcessIdentity.of(owner_process.pid)
+        assert owner is not None
+        for session in sessions:
+            session_registry.publish(
+                session,
+                state=session_registry.PublicationState.PENDING_RUNNING,
+                processes=(owner,),
+                owner_root_session_id="former-root" if origin == "transferred" else "root-session",
+                state_root=state_root,
+            )
+            if origin == "transferred":
+                delegation_ownership.move(
+                    session, previous="former", successor="root-session", source=("former-root", "root.json"), root=state_root
+                )
+        if origin == "registered":
+            wait_targets.retain_wait_targets("root-session", "root.json", sessions, state_root)
+        registry = session_registry.registry_directory(state_root)
+        calls: list[str] = []
+        original_children = delegation_ownership.children
+        original_read_text = pathlib.Path.read_text
+
+        def children(*args, **kwargs):
+            calls.append("children")
+            return original_children(*args, **kwargs)
+
+        def read_text(path: pathlib.Path, *args, **kwargs):
+            if path.parent == registry:
+                calls.append("registry")
+            return original_read_text(path, *args, **kwargs)
+
+        monkeypatch.setattr(delegation_ownership, "children", children)
+        monkeypatch.setattr(pathlib.Path, "read_text", read_text)
+        monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 3600.0)
+        observed: list[int] = []
+
+        def change_after_quiet_passes(_seconds: float) -> None:
+            observed.append(len(calls))
+            if len(observed) == 3:
+                if change == "result":
+                    source = shared_layout.results_directory("former-root", state_root)
+                    source.mkdir(parents=True, exist_ok=True)
+                    (source / "session-5.json").write_text(json.dumps({"status": "completed"}), encoding="utf-8")
+                else:
+                    owner_process.kill()
+                    owner_process.wait()
+
+        monkeypatch.setattr(agents_wait.time, "sleep", change_after_quiet_passes)
+
+        with pytest.raises(SystemExit) as raised:
+            atk.main(["agents", "wait"])
+    finally:
+        owner_process.kill()
+        owner_process.wait()
+
+    captured = capsys.readouterr()
+    assert len(observed) == 3
+    assert observed[0] == observed[2]
+    if change == "result":
+        assert raised.value.code == 0
+        assert json.loads(captured.out.splitlines()[0])["session_id"] == "session-5"
+    else:
+        assert raised.value.code == 10
