@@ -423,7 +423,7 @@ HELP["atk lane integrate"]["description"] += (
     "manifestの検証が成功してもこれが失敗すれば統合先を進めない。"
     "依頼やmanifestの書き方に依らないため、レビューの検証記録の照合など統合の前に必ず通す検査をここへ置く。"
     "argvに--verification-manages-slotがあればコマンド自身が共有枠を取り、無ければCLIが取る。"
-    "--restart-reviewの前の統合で同じ段が同じargvのまま失敗し（時間切れ・シグナルを除く）、そのHEADが今のHEADの真の祖先で実行条件が同じなら、"
+    "--run-verificationを付けた--restart-reviewで、前の統合で同じ段が同じargvのまま失敗し（時間切れ・シグナルを除く）、そのHEADが今のHEADの真の祖先で実行条件が同じなら、"
     "環境変数AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORDで前回の実行記録を渡し、結果のnarrowed_fromに残す。"
     "検証コマンドはこれを使って前回の失敗と差分に関わる試験へ範囲を絞れる。"
     "\n事前の検査: 統合準備の報告の前に、用意したmanifestと承認を求めるHEADで--check-onlyを付けて実行する。"

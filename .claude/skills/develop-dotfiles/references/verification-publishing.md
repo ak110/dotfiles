@@ -40,7 +40,7 @@ manifestの`verification_timeout`はレーン固有と既定の検証の両方�
 
 ### 失敗後に直した候補の再実行
 
-`atk lane integrate --restart-review`で再開した統合は、同じ段（`verification-project-<n>`）の前回の実行が次を全て満たす時だけ、前回の`record.json`を渡す。
+`atk lane integrate --restart-review --run-verification`で再開した統合は、同じ段（`verification-project-<n>`）の前回の実行が次を全て満たす時だけ、前回の`record.json`を渡す。
 渡す経路は環境変数`AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORD`で、渡した記録は結果の`narrowed_from`に残る。
 
 - argv（末尾の統合先の完全OIDを含む）が同じで、非0で終わり、時間切れ・シグナル・記録の保存の失敗が無い。
@@ -59,6 +59,7 @@ manifestの`verification_timeout`はレーン固有と既定の検証の両方�
 lintと印付きの試験は絞らない（前回はpytestで止まり、印付きの段へ進んでいないため）。
 絞った実行が失敗すれば統合先を進めず、次の再開ではその実行を前回として同じ規則を当てる。
 同じHEADの成功を再利用しない規則は変えない。
+統合時の検証を`atk lane integrate`の前に`verify-command`で自分で実行する時は、前回の失敗した実行の`record_path`を同じ環境変数で渡すと、スクリプトの側の上の条件で同じように絞る。
 
 ## 公開前フックの仕様
 

@@ -213,14 +213,15 @@ def test_restart_review_hands_previous_failure_to_project_verification_of_fixed_
     )
     head = git_repository.commit_all(worktree, "合成候補の必須検証")
     manifest = _write_empty_finalization_manifest(tmp_path)
-    code, failed, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
+    code, failed, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head), "--run-verification")
     assert code != 0 and failed["failed_step"] == "verification-project-0", stderr
     previous = failed["results"]["verification-project-0"]["record_path"]
     target = git_repository.git_output(repo, "rev-parse", "HEAD")
     (worktree / ("fixed" if fixed else "other")).write_text("", encoding="utf-8")
     repaired = git_repository.commit_all(worktree, "失敗の修正")
 
-    code, resumed, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, repaired), "--restart-review")
+    args = (*_integration_args(record, repo, manifest, repaired), "--restart-review", "--run-verification")
+    code, resumed, stderr = _invoke(capsys, *args)
 
     assert seen.read_text(encoding="utf-8").splitlines() == ["-", previous]
     result = resumed["results"]["verification-project-0"]
