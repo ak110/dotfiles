@@ -24,7 +24,7 @@ from agent_toolkit._agents_server import (
     mcp_tools,
 )
 from agent_toolkit._atk import claude_connection
-from agent_toolkit._common import inherited_venv, plugin_environment, runtime_environment
+from agent_toolkit._common import delegated_session, inherited_venv, plugin_environment, runtime_environment
 from agent_toolkit._testing.agents_server_support import AssistantMessage, QueueClaudeClient
 
 _ROOT = pathlib.Path(child_environment.__file__).resolve().parents[2]
@@ -102,7 +102,7 @@ def test_cli_turn_child_receives_caller_project_environment(
 ) -> None:
     """1ターンずつ起動するCLIの委譲先も同じ契約で共有依存環境を外す。"""
     with _launched(monkeypatch, tmp_path, bound=bound, user=user):
-        env = cli_turn._child_env(None)  # pylint: disable=protected-access
+        env = cli_turn._child_env(None, "")  # pylint: disable=protected-access
 
     assert {key: env.get(key) for key in _OBSERVED} == {"UV_PROJECT_ENVIRONMENT": user, **dict.fromkeys(_OBSERVED[1:])}
 
@@ -113,7 +113,7 @@ def test_cli_turn_marks_child_as_agent(monkeypatch: pytest.MonkeyPatch, parent: 
         monkeypatch.delenv("AI_AGENT", raising=False)
     else:
         monkeypatch.setenv("AI_AGENT", parent)
-    assert cli_turn._child_env(None)["AI_AGENT"] == "1"  # pylint: disable=protected-access
+    assert cli_turn._child_env(None, "")["AI_AGENT"] == "1"  # pylint: disable=protected-access
 
 
 @pytest.mark.parametrize("bound", [True, False], ids=["caller-context", "process-environment"])
@@ -146,3 +146,25 @@ async def test_claude_sdk_child_receives_caller_project_environment(
         "UV_PROJECT_ENVIRONMENT": user,
         **dict.fromkeys(_OBSERVED[1:]),
     }
+
+
+def _exec_prompt(role: str) -> str:
+    return f"役割: レーン実行タスク（exec）\n入力:\n担当種別: {role}\n引き継ぎ記録先: なし\n"
+
+
+@pytest.mark.parametrize(("role", "expected"), [("CI修正担当", "1"), ("レーン担当", None), ("レビュー修正担当", None)])
+def test_cli_turn_child_marks_only_ci_fix_role_for_slot_priority(
+    monkeypatch: pytest.MonkeyPatch, role: str, expected: str | None
+) -> None:
+    """CI修正担当の起動本文だけが実行枠の優先の印を付け、親が持つ印は他の担当へ渡さない。  pyfltr: allow-comment"""
+    monkeypatch.setenv(delegated_session.SLOT_PRIORITY_ENV, "1")
+    env = cli_turn._child_env(None, _exec_prompt(role))  # pylint: disable=protected-access
+    assert env.get(delegated_session.SLOT_PRIORITY_ENV) == expected
+    assert delegated_session.SLOT_PRIORITY_ENV not in child_environment.inherited()
+
+
+def test_slot_priority_requires_exec_role_and_ci_fix_input_line() -> None:
+    """本文中の引用や他の役割の`担当種別`の語では印を付けない。  pyfltr: allow-comment"""
+    assert delegated_session.launch_environment(_exec_prompt("CI修正担当")) == {delegated_session.SLOT_PRIORITY_ENV: "1"}
+    assert delegated_session.launch_environment("役割: 実行レビュー（exec-review）\n担当種別: CI修正担当\n") == {}
+    assert delegated_session.launch_environment("役割: レーン実行タスク（exec）\n- `担当種別: CI修正担当`の時\n") == {}

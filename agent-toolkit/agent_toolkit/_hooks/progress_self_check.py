@@ -106,23 +106,23 @@ def answered_wi_notice(session_id: str) -> str:
     return _answered_wi_text(session_id, rows or ())
 
 
-def _orphan_worktree_notice(cwd: object, now: float) -> str:
+def _orphan_worktree_notice(cwd: object, now: float) -> tuple[str, str]:
+    """登録外worktreeの件数の案内と、一覧を取得できなかった時の診断（詳細）を返す。 pyfltr: allow-comment"""
     if not isinstance(cwd, str) or not pathlib.Path(cwd).is_absolute():
-        return ""
+        return "", ""
     try:
         repo = lane_cleanup.repository_at(pathlib.Path(cwd))
         if repo is None:
-            return ""
+            return "", ""
         resources = lane_records.list_resources()
         if resources["errors"]:
             raise ValueError(resources["errors"][0]["reason"])
         rows = lane_cleanup.classify_orphans(repo, resources["records"], caller=pathlib.Path(cwd), now=now)
     except lane_records.record_errors() as error:
-        detail = clip_text(str(error))
         return (
-            f"\n登録外worktreeの一覧を取得できない（{type(error).__name__}: {detail}）。"
+            f"\n登録外worktreeの一覧を取得できない（{type(error).__name__}）。"
             "`atk lane delete --list --repo <統合先worktree>`で診断を確認する。"
-        )
+        ), f"登録外worktreeの一覧の診断: {type(error).__name__}: {clip_text(str(error))}"
     removable = sum(bool(row["worktree"] and row["removable"]) for row in rows)
     retained = sum(
         1
@@ -139,9 +139,9 @@ def _orphan_worktree_notice(cwd: object, now: float) -> str:
     if retained:
         lines.append(f"24時間を過ぎた保持候補 {retained}件。")
     if not lines:
-        return ""
+        return "", ""
     lines.append("`atk lane delete --list --repo <統合先worktree>`でパスと理由を確認する。")
-    return "".join(f"\n{line}" for line in lines)
+    return "".join(f"\n{line}" for line in lines), ""
 
 
 def _contract_notice(session_id: str) -> str:
@@ -256,10 +256,13 @@ def _render_notice(
     parent_notice = main_agent and not is_delegated(os.environ)
     instruction = PROGRESS_SELF_CHECK_MAIN if parent_notice else PROGRESS_SELF_CHECK_DELEGATED
     answered = answered_wi_notice(session_id) if parent_notice else ""
-    orphans = _orphan_worktree_notice(payload.get("cwd"), current_time) if parent_notice else ""
+    orphans, orphan_details = _orphan_worktree_notice(payload.get("cwd"), current_time) if parent_notice else ("", "")
     contract = _contract_notice(session_id) if agent_id == MAIN_AGENT_ID else ""
-    substance = contract + instruction + PROGRESS_SELF_CHECK_RECORDS + orphans
-    identity = f"{current_time}\n{substance}{answered}" if answered else substance
+    # 作業契約ごとの超過の案内と一覧の診断は件数と長さが変わるため詳細へ分け、求める点検を本文に残す。  pyfltr: allow-comment
+    substance = instruction + PROGRESS_SELF_CHECK_RECORDS + orphans
+    details = "\n".join(part.strip() for part in (contract, orphan_details) if part.strip())
+    whole = contract + substance + orphan_details
+    identity = f"{current_time}\n{whole}{answered}" if answered else whole
     with _notice.notice_cycle(session_id, _NOTICE_SCOPE, agent_id):
         text = _llm_notice(
             progress_self_check(
@@ -270,6 +273,7 @@ def _render_notice(
             ),
             tag="notice",
             repeat_identity=identity,
+            details=details,
         )
         if text:
             return text

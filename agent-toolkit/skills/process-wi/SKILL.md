@@ -592,6 +592,13 @@ publish-changesで、バージョン・生成物、push、CI、公開後の操�
 1. 公開担当は自ら直さず、CI記録を起動元へ渡す。
    起動元は役割`exec`で`CI修正担当`を専用worktree（既存レーンの修正はそのレーン、全体の修正は`atk lane create --integration-worktree`）で起動する。
    満枠なら部分統合済みレーンを`atk lane recover --lane <割当識別子>`で中断して空け、修正の検収後に再開する。
+   この起動だけで、CI修正担当の検証（共通pytestプラグインを使う直接のpytest、`atk run-script verify-command`、commitのhook）とそのレーンの`atk lane integrate`の統合時検証は、共有実行枠を待つ通常の検証より先に次の空き枠を取る。
+   実行中の検証は中断しないため、オーケストレーターは他のレーンへ検証の保留を追送しない。
+   ただし枠をpyfltr自身が選ぶ実行では、この自動の優先は効かない。
+   該当するのは、`pyfltr run --short-static`を直接か`verify-command`の先頭の引数として起動した時と、統合時検証でpyfltrに枠を任せる工程である。
+   これらは枠外の条件を満たさなければ通常の順番で共有実行枠を待つ（`uv run`などのラッパーを挟んだ`verify-command`は外側が枠を取るため優先が効く）。
+   共有実行枠を待つ`pyfltr run`で優先が要る時は、CI修正担当も統合するレーン担当も`--slot-priority`（MCPのrunでは`slot_priority`）を付ける。
+   `--slot-priority`を付けると`--short-static`の枠外の実行は行われず、共有実行枠を優先で要求する。
 2. CI記録の7項目を `agent-toolkit:process-wi/references/publishing.md` の対応表でそろえる。
    修正認可根拠（WIの要求か回答、原因の変更を認可したユーザー発話の原文、既存の公開契約）を特定できなければ、修正を始めずユーザーへ確かめる。
 3. 最初の失敗からCI成功か工程の終了までを1つの修正系列とし、原因commitが変わっても修正回数・CI記録・レビュー指摘管理表・`修正系列の開始時のHEAD`を引き継ぐ。
@@ -651,7 +658,7 @@ Copilotの監査を終えた同じ実行で、`default_branch`の確認SHAを1�
 
 工程の区切りは確認の理由にしない。
 手動の単回実行のメインは、公開と報告の後に`atk agents-exit-session`を実行し、回収の失敗をホストの終了要求の成功で覆わない（process-loopのオーケストレーターは終了せず、交代はスーパーバイザーが行う）。
-回答がすぐ得られない確認事項は、confirm-with-userの「未確定判断の保留と暫定判断」で暫定判断を置いて進める。
+回答がすぐ得られない確認事項は、confirm-with-userの「未確定判断の保留と暫定判断」に従う。
 作業完了の報告を所有するメインは、この作業で作ったcommitを公開してからreport-to-userに従って報告する。
 
 返す報告に含める項目: 処理対象WIごとの採否と公開のcommit、確かめた範囲、未達と見送りの理由と見送った項目に設定した待ちの手段（依存先・冷却期限・UWI）、ユーザーの判断が必要な事項。

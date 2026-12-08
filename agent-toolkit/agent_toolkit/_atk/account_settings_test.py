@@ -225,3 +225,58 @@ def test_shared_values_move_to_every_known_row_and_leave_the_shared_file(
         "codex:other": {"codex_fast_mode": "false", "codex_usage_limit_wait": "never"},
     }
     assert config.resolve_for_current_account("codex_fast_mode") == "false"
+
+
+def test_shared_rows_written_by_a_newer_version_stay_readable_and_are_kept(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """新しい版が共有設定の行へ足したキーとengineの行を、古い版は読み飛ばし、書き戻しても消さない。  pyfltr: allow-comment"""
+    remote = git_repository.init_bare_repository(tmp_path / "remote.git")
+    table = _table(
+        **{
+            "codex:a": {"codex_usage_limit_wait": "always", "codex_future_guard": "true"},
+            "future:x": {"future_setting": "1"},
+        }
+    )
+    notes = git_repository.init_repository(
+        tmp_path / "notes",
+        initial_branch="main",
+        origin=str(remote),
+        files={"atk-config.json": json.dumps({"orchestrate_model": "claude:opus", "account_settings": table}) + "\n"},
+        commit_message="initialize",
+    )
+    git_repository.run_git(notes, "push", "-u", "origin", "main")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    assert config.resolve_mutable_setting("orchestrate_model") == "claude:opus"
+    assert config.resolve_mutable_setting("codex_usage_limit_wait", account="codex:a") == "always"
+    config_accounts.update_account_setting("codex:a", "codex_fast_mode", "true")
+    shared = json.loads(git_repository.git_output(remote, "show", "main:atk-config.json"))
+    assert json.loads(shared["account_settings"]) == {
+        "codex:a": {"codex_usage_limit_wait": "always", "codex_future_guard": "true", "codex_fast_mode": "true"},
+        "future:x": {"future_setting": "1"},
+    }
+    with pytest.raises(ValueError, match="置けないキー"):
+        config_settings.validate_mutable_setting("account_settings", table)
+
+
+def test_row_update_and_migration_without_shared_storage_keep_the_terminal_table(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Git管理でないprivate-notesに表があっても、端末へ書く更新と移行は端末の表から作る。  pyfltr: allow-comment"""
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    (notes / "atk-config.json").write_text(
+        json.dumps({"account_settings": _table(**{"codex:b": {"codex_fast_mode": "false"}})}), encoding="utf-8"
+    )
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    terminal = {"codex:codex-a": {"codex_future_guard": "true"}, "future:x": {"future_setting": "1"}}
+    _write_host_values({"account_settings": _table(**terminal), "codex_usage_limit_wait": "always"})
+    config_accounts.update_account_setting("codex:codex-a", "codex_fast_mode", "true")
+    usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
+    assert config_accounts.migrate_host_account_settings() == ["codex_usage_limit_wait=always → codex:codex-a"]
+    saved = config_settings.load_config_strict()
+    assert "codex_usage_limit_wait" not in saved
+    assert json.loads(saved["account_settings"]) == {
+        "codex:codex-a": {"codex_future_guard": "true", "codex_fast_mode": "true", "codex_usage_limit_wait": "always"},
+        "future:x": {"future_setting": "1"},
+    }

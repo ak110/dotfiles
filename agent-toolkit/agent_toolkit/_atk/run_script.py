@@ -7,6 +7,7 @@ import runpy
 import sys
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._common import background_priority
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common.next_action import recover_from_failure
 
@@ -25,7 +26,7 @@ SCRIPT_PATHS = {
     "history-compare": pathlib.Path("skills/atk-mode/scripts/compare_history.py"),
     "commit-with-timeout": pathlib.Path("skills/atk-mode/scripts/run_commit.py"),
     "verification": pathlib.Path("agent_toolkit/_atk/verification_runner.py"),
-    "claude-eval-launch": pathlib.Path("agent_toolkit/_atk/claude_eval_launch.py"),
+    "claude-eval-launch": pathlib.Path("skills/atk-mode/scripts/claude_eval_launch.py"),
     "materialize-review-history": pathlib.Path("agent_toolkit/_atk/review_material_history.py"),
     "agent-doc-changes": pathlib.Path("skills/atk-mode/scripts/list_agent_doc_changes.py"),
     "wi-processing-list-create": pathlib.Path("skills/atk-mode/scripts/create_plan_files.py"),
@@ -69,7 +70,6 @@ BACKGROUND_SCRIPTS = frozenset(
         "research-sources",
     }
 )
-BACKGROUND_NICENESS = 10
 
 
 def _dedicated_process() -> bool:
@@ -125,16 +125,10 @@ def registered_script_path(script_name: str) -> pathlib.Path:
     return target
 
 
-def _lower_priority() -> None:
-    """`run-skill`は同じプロセスで複数回呼ぶため、相対値で下げると累積する。絶対値で1回だけ下げる。pyfltr: allow-comment"""
-    if os.getpriority(os.PRIO_PROCESS, 0) < BACKGROUND_NICENESS:
-        os.setpriority(os.PRIO_PROCESS, 0, BACKGROUND_NICENESS)
-
-
 def dispatch(args: argparse.Namespace) -> int:
     target = registered_script_path(args.script_name)
     if args.script_name in BACKGROUND_SCRIPTS and hasattr(os, "setpriority") and _dedicated_process():
-        _lower_priority()
+        background_priority.lower()
     script_args = list(args.script_args)
     if script_args[:1] == ["--"]:
         script_args.pop(0)

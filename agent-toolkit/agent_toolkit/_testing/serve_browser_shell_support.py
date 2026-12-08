@@ -3,9 +3,9 @@ import urllib.parse
 
 import playwright.async_api
 
-from agent_toolkit._atk.serve.browser_support_test import (
+from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
+from agent_toolkit._testing.serve_browser_support import (
     _observe_screen_requests,
-    _ScreenHarness,
     _wait_screen_requests_consumed,
 )
 

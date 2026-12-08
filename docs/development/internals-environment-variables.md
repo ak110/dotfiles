@@ -28,6 +28,14 @@
   実会話IDとの対応は`hosts`索引に保存し、Antigravityの実会話IDは新しい委譲先へ継承しない。
 - `AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND`: `agents_server`がClaude backendおよびCodex backendの委譲先へ渡す起動区分（`delegate`、`explore`、`shell`、`write`）。
   Function hooks moduleは参照しない。
+- `AGENT_TOOLKIT_SLOT_PRIORITY`: `agents_server`が`exec`の`担当種別: CI修正担当`の起動本文から導き、Claude・Codex・CLI turnの委譲先のプロセスへ`1`を渡す。
+  直接pytest（共通pytestプラグイン）、`atk run-script verify-command`、commitの枠取得、`scripts/pyfltr_precommit.py`が読み、pyfltrの共有実行枠と少数の試験の専用枠を優先で要求する。
+  pyfltr自身が枠を選ぶ実行（先頭の引数がpyfltrの`pyfltr run --short-static`と、統合時検証でpyfltrに枠を任せる工程）はこの値を読まないため、優先されない。
+  その実行で優先が要る時は、pyfltrへ`--slot-priority`を明示する（この場合は枠外の実行をせず、共有実行枠を優先で要求する）。
+  値はCI修正担当のプロセスの環境にあり、担当の終了で消える。
+  CI修正担当がさらに起動する担当へは渡さない（`child_environment`が環境から除く）。
+  `atk lane integrate`は、CI修正担当を起動したレーンの印（所有登録と同じ場所の`<レーン>.ci-fix`）があれば、統合時検証の子へ同じ値を渡す。
+  この印はファイルで、レーンの回収で消える。
 - `AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT`: Codex backendが開始・再開時に選んだagent-toolkitの資料rootの絶対パス。
   App Serverの子環境と内側MCPへ渡し、hookの通知が示す資料のパス、終了工程の手順書の解決、CLI案内が同じ実体を使う。
   hookは実体とplugin識別を検証し、不正な明示指定を診断する。

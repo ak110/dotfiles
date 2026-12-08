@@ -7,16 +7,18 @@ from pathlib import Path
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
-    _browser_fixture,
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_harness_fixture,
-    _BrowserHarness,
-    _hold_route,
-    _open_filters,
     _screen_harness_fixture,
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_shell_support import _NAV_LINK_METRICS, _DelayedResponse
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+    _browser_fixture,
+    _BrowserHarness,
+    _hold_route,
+    _open_filters,
+)
 
 pytestmark = [
     pytest.mark.browser,

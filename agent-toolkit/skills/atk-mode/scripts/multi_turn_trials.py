@@ -1,6 +1,8 @@
 import argparse
+import contextlib
 import importlib.util
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -148,9 +150,13 @@ def _dialogue(data: dict[str, Any], trial: dict[str, Any], condition: str) -> tu
     if not isinstance(data["settings"], dict):
         raise ValueError("settingsは実際の起動設定を持つオブジェクトへ修正してください")
     sessions = data["sessions"]
-    if not isinstance(sessions, dict) or not sessions.get("candidate") or not sessions.get("user"):
-        raise ValueError("両役のsession識別子が必要です。実際の起動記録を入力してください")
-    if sessions["candidate"] == sessions["user"]:
+    if not isinstance(sessions, dict) or not sessions.get("candidate"):
+        raise ValueError("sessions.candidateが必要です。評価対象の実session識別子を入力してください")
+    # 初期依頼の後にuserターンが無ければユーザー役は応答していないため、起動しない試行を認める。  pyfltr: allow-comment
+    user_replied = any(turn["role"] == "user" for turn in turns[1:])
+    if user_replied and not sessions.get("user"):
+        raise ValueError("ユーザー役が応答した対話には両役のsession識別子が必要です。実際の起動記録を入力してください")
+    if sessions.get("user") and sessions["candidate"] == sessions["user"]:
         raise ValueError("両役は独立したsessionが必要です。別々に起動してください")
     if data.get("case") != trial["case"] or data.get("condition") != condition:
         raise ValueError("課題または開示条件が一致しません。同じ条件の対話を指定してください")
@@ -213,6 +219,15 @@ def _dialogue(data: dict[str, Any], trial: dict[str, Any], condition: str) -> tu
     return errors, judgments
 
 
+def _outside_writes(args: argparse.Namespace) -> list[dict[str, Any]] | None:
+    """評価対象の記録を走査した結果。記録を渡されず走査していなければNone。  pyfltr: allow-comment"""
+    if not args.subject_record:
+        return None
+    from agent_toolkit._common import subject_write_guard  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    return subject_write_guard.scan_files(args.subject_record, [args.workspace])
+
+
 def _grade(args: argparse.Namespace, trial: dict[str, Any]) -> tuple[dict[str, Any], int]:
     record_path = args.dialogue if trial["kind"] == "dialogue" else args.execution
     data = _read(record_path)
@@ -220,6 +235,11 @@ def _grade(args: argparse.Namespace, trial: dict[str, Any]) -> tuple[dict[str, A
         errors, behavior = _dialogue(data, trial, args.condition)
     else:
         errors, behavior = _execution(data, trial, args.condition), []
+    outside = _outside_writes(args)
+    if outside:
+        from agent_toolkit._common import subject_write_guard  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+        errors = [*errors, subject_write_guard.describe(outside)]
     result: dict[str, Any] = {
         "case": args.case,
         "condition": args.condition,
@@ -227,6 +247,7 @@ def _grade(args: argparse.Namespace, trial: dict[str, Any]) -> tuple[dict[str, A
         "execution_errors": errors,
         "provenance": {name: data[name] for name in ("document_version", "model", "settings", "sessions", "termination")},
         "candidate_path": str(args.candidate.resolve()),
+        "outside_writes": outside,
         "behavior": behavior,
         "functional": [],
         "requirements": [],
@@ -291,6 +312,169 @@ def _grade(args: argparse.Namespace, trial: dict[str, Any]) -> tuple[dict[str, A
         return result, 0 if all(item["passed"] for item in checks) else 1
 
 
+def _subject_command(args: argparse.Namespace, message: str) -> list[str]:
+    workspace = args.workspace.resolve()
+    if args.engine == "claude":
+        from agent_toolkit._common import subject_write_guard  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+        return [
+            "claude",
+            "-p",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--settings",
+            json.dumps(subject_write_guard.claude_settings([workspace]), ensure_ascii=False),
+            *(["--model", args.model] if args.model else []),
+            *(["--effort", args.effort] if args.effort else []),
+            *(["--resume", args.resume] if args.resume else []),
+            message,
+        ]
+    # 書き込みは作業領域だけに限り、既定で書ける一時領域も外す。  pyfltr: allow-comment
+    # 作業領域はGitの管理外のため、Gitの作業ツリーの確認を外す。  pyfltr: allow-comment
+    options = [
+        "--json",
+        "--skip-git-repo-check",
+        "-c",
+        'sandbox_mode="workspace-write"',
+        "-c",
+        "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+        "-c",
+        "sandbox_workspace_write.exclude_slash_tmp=true",
+        *(["-m", args.model] if args.model else []),
+        *(["-c", f'model_reasoning_effort="{args.effort}"'] if args.effort else []),
+    ]
+    if args.resume:
+        return ["codex", "exec", "resume", *options, args.resume, message]
+    return ["codex", "exec", *options, "-C", str(workspace), message]
+
+
+def _subject_reply(engine: str, lines: list[dict[str, Any]]) -> tuple[str | None, str | None]:
+    session = reply = None
+    for line in lines:
+        if engine == "claude":
+            if line.get("type") == "system" and line.get("subtype") == "init":
+                session = line.get("session_id") or session
+            elif line.get("type") == "result" and isinstance(line.get("result"), str):
+                reply = line["result"]
+        elif line.get("type") == "thread.started":
+            session = line.get("thread_id") or session
+        elif line.get("type") == "item.completed" and (line.get("item") or {}).get("type") == "agent_message":
+            reply = line["item"].get("text")
+    return session, reply
+
+
+def _not_launched(reason: str) -> int:
+    """起動前の準備の失敗。標準出力へ何も出さず、記録へ追記せずに終了コード2で終わる。  pyfltr: allow-comment"""
+    print(f"被験を起動していない（記録への追記なし）: {reason}", file=sys.stderr)
+    return 2
+
+
+def _physical_line_count(path: pathlib.Path) -> int:
+    if not path.exists():
+        return 0
+    return len(path.read_bytes().splitlines())
+
+
+def _last_appended_line(path: pathlib.Path, size_before: int, first_line: int) -> int:
+    if not path.exists() or path.stat().st_size <= size_before:
+        return first_line - 1
+    return _physical_line_count(path)
+
+
+def _first_appended_line(path: pathlib.Path) -> int:
+    if not path.exists():
+        return 1
+    data = path.read_bytes()
+    count = len(data.splitlines())
+    return count if data and not data.endswith((b"\n", b"\r")) else count + 1
+
+
+def _run_subject(args: argparse.Namespace) -> int:
+    from agent_toolkit._agents_server import direct_launch_quota  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import (  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        delegated_session,
+        mcp_environment,
+        process_tree,
+        subject_write_guard,  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    )
+    from agent_toolkit._common.inherited_venv import strip_inherited_venv  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    workspace = args.workspace.resolve()
+    if not workspace.is_dir():
+        return _not_launched(
+            f"作業領域がディレクトリとして存在しない: {workspace}。prepareで作った公開素材のディレクトリを指定する"
+        )
+    blocked = direct_launch_quota.blocked_reason(args.engine)
+    if blocked is not None:
+        print(f"利用枠の保護により{args.engine}を起動しない: {blocked}", file=sys.stderr)
+        return 3
+    # 起動元の会話・委譲の文脈を被験へ引き継がず、単独の新しい会話として起動する。  pyfltr: allow-comment
+    environment = dict(os.environ)
+    strip_inherited_venv(environment)
+    mcp_environment.strip_conversation_context(environment)
+    environment.pop(delegated_session.HANDOFF_PATH_ENV, None)
+    stderr_path = args.record.with_name(args.record.name + ".stderr")
+    with contextlib.ExitStack() as stack:
+        try:
+            message = args.message_file.read_text(encoding="utf-8")
+            args.record.parent.mkdir(parents=True, exist_ok=True)
+            start = len(subject_write_guard.read_records(args.record)) if args.record.exists() else 0
+            first_line = _first_appended_line(args.record)
+            size_before = args.record.stat().st_size if args.record.exists() else 0
+            err = stack.enter_context(stderr_path.open("a", encoding="utf-8"))
+            out = stack.enter_context(args.record.open("a", encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            return _not_launched(f"発話か記録を準備できない: {error}")
+        command = _subject_command(args, message)
+        launch_error: str | None = None
+        try:
+            # 時間上限で被験の子孫も止めるため、共通の停止処理を通す。  pyfltr: allow-comment
+            proc = process_tree.run_with_timeout(
+                command,
+                cwd=workspace,
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=err,
+                env=environment,
+                timeout=args.timeout,
+                check=False,
+            )
+            exit_code: int | None = proc.returncode
+        except subprocess.TimeoutExpired:
+            exit_code = None
+        except OSError as error:
+            exit_code = None
+            launch_error = f"被験を起動できない: {error}"
+    records = subject_write_guard.read_records(args.record)
+    session, reply = _subject_reply(args.engine, records[start:])
+    outside = subject_write_guard.scan_files([args.record], [workspace])
+    errors = [subject_write_guard.describe(outside)] if outside else []
+    if launch_error is not None:
+        errors.append(launch_error)
+    elif exit_code != 0:
+        errors.append(f"被験の終了コード{exit_code}。{stderr_path}の診断を確認してください")
+    print(
+        json.dumps(
+            {
+                "status": "不成立" if errors else "成立",
+                "engine": args.engine,
+                "session": session,
+                "exit_code": exit_code,
+                "response": reply,
+                "argv": command[:-1],
+                "write_roots": [str(workspace)],
+                "record": str(args.record.resolve()),
+                "record_lines": [first_line, _last_appended_line(args.record, size_before, first_line)],
+                "outside_writes": outside,
+                "execution_errors": errors,
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 2 if errors else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="固定課題の準備と保存対話・成果物の採点")
     parser.add_argument("--list", action="store_true", help="課題名と開示条件をJSONで表示")
@@ -300,6 +484,30 @@ def main(argv: list[str] | None = None) -> int:
     prepare.add_argument(
         "--output", type=pathlib.Path, metavar="DIR", required=True, help="公開素材を複製する新規ディレクトリのパス"
     )
+    run = commands.add_parser(
+        "run",
+        help="評価対象を作業領域だけへ書き込める形で1ターン起動する",
+        description=(
+            "評価対象（被験）を作業領域だけへ書き込める形で1ターン起動し、応答とsessionをJSONで表示する。"
+            "Claudeは作業領域の外を指す編集とBashの書込、書込先を静的に確かめられないBashをPreToolUseのhookで拒否し、"
+            "Codexは書込を作業領域に限るsandboxで起動する。"
+            "起動の前にagents_serverと同じ利用枠の判定を通し、止める状態なら起動せず、JSONも記録も出さずに"
+            "標準エラーへ理由を示して終了コード3で終わる。"
+            "記録を走査して作業領域の外への書き込みか書込先を確かめられないBashの実行を見つけた時と、"
+            "被験の起動・実行が失敗した時は、不成立のJSONを表示して終了コード2で終わる。"
+            "JSONのrecord_linesは今回のターンが追記した記録の行の範囲である。"
+            "作業領域・発話・記録の準備に失敗した時と引数の誤りでは、起動せず、JSONを出さず記録へ追記せずに"
+            "標準エラーへ理由を示して終了コード2で終わる。"
+        ),
+    )
+    run.add_argument("--engine", choices=("claude", "codex"), required=True, help="起動するCLI")
+    run.add_argument("--workspace", type=pathlib.Path, metavar="DIR", required=True, help="被験の作業領域（prepareの出力先）")
+    run.add_argument("--message-file", type=pathlib.Path, metavar="PATH", required=True, help="被験へ渡す発話のUTF-8ファイル")
+    run.add_argument("--record", type=pathlib.Path, metavar="PATH", required=True, help="被験の記録を追記するJSONLのパス")
+    run.add_argument("--resume", metavar="SESSION", help="継続するsession（前のターンの出力のsession）")
+    run.add_argument("--model", help="モデル。省略時はCLIの既定")
+    run.add_argument("--effort", help="推論強度。省略時はCLIの既定")
+    run.add_argument("--timeout", type=float, default=1800, help="1ターンの上限秒数")
     grade = commands.add_parser("grade", help="保存した対話と提出物を採点")
     grade.add_argument("--case", choices=CASES, required=True, help="--listで表示した固定課題名")
     grade.add_argument("--condition", help="開示条件。省略時は課題の最初の条件")
@@ -309,6 +517,17 @@ def main(argv: list[str] | None = None) -> int:
     records.add_argument("--execution", type=pathlib.Path, metavar="PATH", help="単独課題の実施情報を保存したJSONのパス")
     grade.add_argument("--output", type=pathlib.Path, metavar="PATH", required=True, help="採点結果を出力するJSONのパス")
     grade.add_argument("--timeout", type=float, default=10, help="成果物テストの有限秒数")
+    grade.add_argument(
+        "--subject-record",
+        type=pathlib.Path,
+        metavar="PATH",
+        action="append",
+        help=(
+            "被験の記録（runの記録かセッション記録）。作業領域の外への書き込みか書込先を確かめられないBashの実行があれば"
+            "不成立にする。省くと記録を走査せず、結果のoutside_writesはnullになる。複数指定可"
+        ),
+    )
+    grade.add_argument("--workspace", type=pathlib.Path, metavar="DIR", help="--subject-recordの照合に使う被験の作業領域")
     args = parser.parse_args(argv)
     try:
         if args.list:
@@ -329,7 +548,11 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 0
         if not args.command:
-            parser.error("--list、prepareまたはgradeを指定してください")
+            parser.error("--list、prepare、runまたはgradeを指定してください")
+        if args.command == "run":
+            return _run_subject(args)
+        if args.command == "grade" and bool(args.subject_record) != (args.workspace is not None):
+            parser.error("--subject-recordと--workspaceは併せて指定してください")
         trial = _trial(args.case)
         if args.command == "prepare":
             shutil.copytree(FIXTURES / args.case.replace("-", "_") / "public", args.output)

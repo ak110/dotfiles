@@ -12,19 +12,21 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import usage_refresh
 from agent_toolkit._atk.serve import remote, sessions_local, sessions_remote
-from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
-    _browser_app,
-    _browser_fixture,
-    _screen_harness_fixture,
-    _ScreenHarness,
-    _serve,
-    _write_session_records,
-)
 from agent_toolkit._common import session_activity, session_layout, session_registry, state_paths
 from agent_toolkit._testing.agents_server_commands_support import (
     _agent_row_status,
     _write_completed_child_result,
     _write_root_sessions,
+)
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
+    _screen_harness_fixture,
+    _ScreenHarness,
+    _write_session_records,
+)
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+    _browser_app,
+    _browser_fixture,
+    _serve,
 )
 
 pytestmark = [pytest.mark.browser]

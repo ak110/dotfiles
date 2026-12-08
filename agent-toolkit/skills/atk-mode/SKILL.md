@@ -188,7 +188,7 @@ agent-toolkitの文書は次の語をこの意味で使い、詳細や手順は�
 - process-user-comments: AWIのユーザーコメントを本文へ反映する。
 - process-wi: 対象リポジトリの作業項目を選定から公開まで自律で進め、複数の担当に分ける時は同じ専用ブランチで扱う作業ごとに割り当てる。
 - process-loop: `atk wi process-loop run`のオーケストレーターとして、選定、検収、続行できない時の処置を判断する。
-- intervene: process-loopの様子を記録で確かめ、ユーザーと合意した内容をオーケストレーターへ伝える。
+- intervene: process-loopの様子を記録で確かめ、ユーザーの指示をオーケストレーターへ伝える。
 - review-session: セッションを振り返り、原因と対策を決める。
 - export-session: 会話をMarkdownとして保存する。
 

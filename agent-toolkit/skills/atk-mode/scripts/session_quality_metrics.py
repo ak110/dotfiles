@@ -261,7 +261,7 @@ def _ci_wait_call(tool: str, text: str) -> bool:
     実引数を補間した実行は、テンプレートの固定部分で待機かを確かめる。
     """
     leaf = tool.casefold().rsplit("__", 1)[-1].rsplit(".", 1)[-1]
-    if leaf not in _CI_WAIT_TOOLS:
+    if leaf not in _CI_WAIT_TOOLS or "wait" not in text:
         return False
     observations = command_input_observations(tool, text)
     if len(observations) != 1:

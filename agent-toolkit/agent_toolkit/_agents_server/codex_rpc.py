@@ -147,7 +147,8 @@ class JsonRpcProcess:
             if self._launch_kind is not None:
                 environment[_delegated_session.LAUNCH_KIND_ENV] = self._launch_kind
             environment.pop(_delegated_session.HANDOFF_PATH_ENV, None)
-            environment.update(_delegated_session.handoff_environment(self._handoff_prompt))
+            environment.pop(_delegated_session.SLOT_PRIORITY_ENV, None)
+            environment.update(_delegated_session.launch_environment(self._handoff_prompt))
             owner_session_id = self._root_session_id
             if owner_session_id is not None:
                 environment[_delegated_session.OWNER_SESSION_ENV] = owner_session_id

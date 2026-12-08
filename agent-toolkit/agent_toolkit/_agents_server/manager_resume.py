@@ -533,9 +533,11 @@ class ManagerResume(manager_registry.ManagerRegistry):
         error = pending_result["error"]
         usage_limit = error.get("usageLimit") if isinstance(error, dict) else None
         limit_type = usage_limit.get("type") if isinstance(usage_limit, dict) else None
+        followups = resume_waits.retry_followups(session)
         prompt = wrap_delivery_body(
-            f"直前のturnは{session.engine}の利用上限（{limit_type or '不明'}）で中断し、解除予定時刻まで待った。\n"
-            "中断前の作業を続け、所定の返却形式を返せ。",
+            f"直前のturnは{session.engine}の利用上限（{limit_type or '不明'}）で中断し、解除を待った。\n"
+            + "".join(f"待っている間に届いた追送（未読）:\n{followup}\n" for followup in followups)
+            + "中断前の作業を続け、所定の返却形式を返せ。",
         )
         if session.engine == "claude":
             await self._resume_claude_wait(session, prompt)

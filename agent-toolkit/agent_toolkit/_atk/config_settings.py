@@ -358,7 +358,7 @@ def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
             if key == "repositories":
                 config_repositories.parse_shared(value)
             else:
-                validate_mutable_setting(key, value)
+                validate_mutable_setting(key, value, stored=True)
     except FileNotFoundError:
         return {}
     except _next_action.ActionableError:
@@ -570,8 +570,13 @@ def account_identifier(engine: str, raw: object) -> str | None:
     return f"{engine}:{raw}"
 
 
-def parse_account_settings(value: str) -> dict[str, dict[str, str]]:
-    """`account_settings`の値を検査し、行のキーごとの設定値の表として返す。  pyfltr: allow-comment"""
+def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[str, dict[str, str]]:
+    """`account_settings`の値を検査し、行のキーごとの設定値の表として返す。  pyfltr: allow-comment
+
+    `keep_unknown`は保存済みの表を読む時に使う。
+    共有設定は版の異なる端末が読み書きするため、新しい版が足したengineの行とキーを検査せずに保ち、
+    書き戻しても消さない（共有設定の最上位の未知のキーを読み飛ばすのと同じ扱い）。
+    """
     try:
         table = json.loads(value)
     except json.JSONDecodeError as error:
@@ -581,11 +586,16 @@ def parse_account_settings(value: str) -> dict[str, dict[str, str]]:
     parsed: dict[str, dict[str, str]] = {}
     for account, row in table.items():
         engine, separator, identifier = account.partition(":")
+        if keep_unknown and engine not in ACCOUNT_SETTING_KEYS and separator and isinstance(row, dict):
+            parsed[account] = dict(row)
+            continue
         if engine not in ACCOUNT_SETTING_KEYS or not separator or account_identifier(engine, identifier) is None:
             raise ValueError(f"アカウントの行のキーが不正である: {account}（<claude|codex>:<識別子>で指定する）")
         if not isinstance(row, dict):
             raise ValueError(f"{account}の行はJSONオブジェクトで指定する")
         for key, setting in row.items():
+            if keep_unknown and key not in ACCOUNT_SETTING_ENGINE:
+                continue
             if key not in ACCOUNT_SETTING_KEYS[engine]:
                 raise ValueError(
                     f"{account}の行に置けないキーである: {key}（{', '.join(ACCOUNT_SETTING_KEYS[engine])}だけを置ける）"
@@ -598,7 +608,8 @@ def parse_account_settings(value: str) -> dict[str, dict[str, str]]:
     return parsed
 
 
-def validate_mutable_setting(key: str, value: str) -> None:
+def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> None:
+    """設定値を検査する。`stored`は保存済みの値を読む時に付け、版の差で増えた項目を拒否しない。  pyfltr: allow-comment"""
     if key in env_values.SETTING_FILES:
         env_values.parse(value)
     elif key in SETTING_CHOICES:
@@ -613,7 +624,7 @@ def validate_mutable_setting(key: str, value: str) -> None:
     elif key == "codex_worker_quota_margin_percent":
         codex_reserve.parse_margin_percent(value)
     elif key == "account_settings":
-        parse_account_settings(value)
+        parse_account_settings(value, keep_unknown=stored)
     elif key in PROVIDER_KEYS:
         if any(char.isspace() or char == "," for char in value):
             raise ValueError("config.tomlのprovider ID 1つ（空白とカンマを含まない）、または空文字列で指定する")
@@ -840,7 +851,7 @@ def account_row(
 ) -> dict[str, str]:
     """共有設定の`account_settings`から、アカウントの行を返す。行が無ければ空にする。  pyfltr: allow-comment"""
     table = raw_mutable_setting("account_settings", local=local, shared=shared)
-    return parse_account_settings(table).get(account, {})
+    return parse_account_settings(table, keep_unknown=True).get(account, {})
 
 
 def normalize_setting(key: str, value: str) -> str:
@@ -852,5 +863,5 @@ def normalize_setting(key: str, value: str) -> str:
     if key in PAYG_ACCOUNT_KEYS:
         return payg_budget.parse_account(value)
     if key == "account_settings":
-        return json.dumps(parse_account_settings(value), ensure_ascii=False, sort_keys=True)
+        return json.dumps(parse_account_settings(value, keep_unknown=True), ensure_ascii=False, sort_keys=True)
     return value

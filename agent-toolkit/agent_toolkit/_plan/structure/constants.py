@@ -8,6 +8,8 @@ from __future__ import annotations
 import pathlib
 import re
 
+from agent_toolkit._common import prevention_kinds
+
 
 def canonical_h2_name(text: str) -> str:
     return _PLAN_H2_CANONICAL_BY_ALIAS.get(text, text)
@@ -61,6 +63,9 @@ REQUEST_H2_LEGACY: tuple[str, ...] = ("適用範囲", "実現性")
 
 REQUEST_H2_USER_COMMENT: str = "ユーザーコメント"
 """WIの末尾に置くユーザー専用の記入欄。空のまま保存できる。"""
+
+REQUEST_H2_RESULT: str = "処理結果"
+"""`atk`が追記と採否の境界に置く見出し。起草者が書く要求の節ではないため、空のまま保存できる。  pyfltr: allow-comment"""
 
 PLAN_H2_ORDER_HEAD: tuple[str, ...] = (PLAN_H2_ACTION,)
 PLAN_H2_ORDER_TAIL: tuple[str, ...] = (PLAN_H2_CURRENT_VERIFICATION, PLAN_H2_CURRENT_PROGRESS)
@@ -413,6 +418,9 @@ PLAN_LEGACY_BUG_TABLE_HEADERS: tuple[tuple[str, ...], ...] = (
 保存済みの計画とWIの読み取りにだけ使い、行の構成と記入内容は検査しない。
 """
 
+_PREVENTION_ADOPTED_WORDS = "・".join(f"`{kind}`" for kind in prevention_kinds.ADOPTED_KINDS)
+_PREVENTION_NOT_ADOPTED_WORDS = "・".join(f"`{kind}`" for kind in prevention_kinds.NOT_ADOPTED_KINDS)
+
 CAUSE_RECORD_REQUIRED_LABELS: dict[str, str] = {
     "期待": "起きるはずだったことと、その期待が正しく必要である根拠。見直した場合はその結果",
     "原因": "`<結果の語>・<原因の語>。`で始め、起こしたものと観測の所在を書く。推測は推測と書く",
@@ -421,8 +429,8 @@ CAUSE_RECORD_REQUIRED_LABELS: dict[str, str] = {
     "回帰防止": "用いた試験・検査と修正前後の結果。または行わない理由",
     "類似見直し": "各母集団の検索式と件数、該当箇所ごとの処置結果。または行わない理由",
     "再発防止": (
-        "対策の種類の語で始め、採用する策と変える成果物、同じ害への既存の対策を探した検索の結果。"
-        "採らない場合は区分名と理由、"
+        f"採る策は{_PREVENTION_ADOPTED_WORDS}のどれかの語で始め、採用する策と変える成果物、同じ害への既存の対策を探した検索の結果。"
+        f"採らない場合は{_PREVENTION_NOT_ADOPTED_WORDS}のどれかの区分名で始めて理由、"
         "未解決で調査へ引き継ぐ場合は`引き継ぎ`と観測した事象・次に確かめる問い・引継先（書き方は`agent-basics:bugfix/SKILL.md`「再発防止の選び方」にある）"
     ),
     "確認": "直ったことを確かめた方法と結果",

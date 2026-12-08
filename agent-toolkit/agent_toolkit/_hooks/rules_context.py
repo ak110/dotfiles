@@ -381,7 +381,7 @@ def main(payload_text: str, *, host: str = "claude") -> int:
                 and subject == MAIN_AGENT_ID
                 and (contract_notice := work_contract.notice(session_id))
             ):
-                context = _llm_notice(contract_notice)
+                context = _llm_notice(contract_notice[0], details=contract_notice[1])
                 content = f"{content}\n\n{context}" if content else context
             if source == "compact":
                 recovery = _compact_recovery_context()
