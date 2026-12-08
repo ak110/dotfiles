@@ -55,6 +55,18 @@ def _found(state_root: pathlib.Path) -> dict[str, list[released_leftovers.Leftov
 _INSTANCE = "20261207T132949303460Z-1263174-fb907121"
 
 
+def test_live_cli_of_explicitly_stopped_registry_is_not_reported(tmp_path, monkeypatch, spawn) -> None:
+    monkeypatch.setattr(session_registry, "_OWNER_SERVER_INSTANCE", _INSTANCE)
+    child, cli = spawn()
+    _publish("expired", tmp_path, cli, tmp_path)
+    assert session_registry.release("expired", reason="retention_expired", state_root=tmp_path)
+    _publish("stopped", tmp_path, cli, tmp_path)
+    assert session_registry.release("stopped", reason="stopped", state_root=tmp_path)
+    assert set(_found(tmp_path)) == {"expired"}
+    child.kill()
+    child.wait(10)
+
+
 @pytest.mark.parametrize("resume_info", [True, False])
 def test_live_cli_of_released_registry_is_reported_with_its_location(tmp_path, monkeypatch, spawn, resume_info) -> None:
     """解放した登録の生きたCLIのpid・session・cwd・所有世代が出る。再開・引継ぎ情報が無くても同じ。  pyfltr: allow-comment"""

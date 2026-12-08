@@ -1,6 +1,6 @@
 """解放した委譲先の登録に載ったCLIが、解放の後も生きているものを見つける。  pyfltr: allow-comment
 
-管理サービスは保持期限か停止で委譲先の登録を解放し、登録に載ったCLIを止める。
+管理サービスは保持期限か停止で委譲先の登録を解放し、登録に載ったCLIを止める。報告するのは保持期限で解放した登録だけとする。
 止める経路に漏れがあると、CLIは管理サービスの子として残り、その世代の退役も妨げる。
 ここでは登録の保存先を直接列挙し、解放した登録が記録したプロセスの同一性（pid・起動時刻・起動識別）と
 生きているプロセスの同一性が一致するものだけを残りとして返す。
@@ -66,7 +66,7 @@ def released_leftovers(state_root: pathlib.Path | None = None) -> list[Leftover]
                 in_use.setdefault(identity.pid, []).append(identity)
     found: list[Leftover] = []
     for session_id, record in sorted(records.items()):
-        if record.released_reason is None:
+        if record.released_reason != "retention_expired":
             continue
         for identity in record.processes:
             if any(identity.compatible_with(other) for other in in_use.get(identity.pid, ())):
