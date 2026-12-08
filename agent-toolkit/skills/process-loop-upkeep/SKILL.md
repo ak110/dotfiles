@@ -46,10 +46,12 @@ CI失敗のAWIは原因に合う担当（CI修正）へ、取り込んだIssue�
 
 ### キューの再判定（`queue`）
 
-`atk wi list`で、前回の再判定より後に増えた着手可能なAWI、回答が付いたUWI、期限を過ぎた冷却・延期の候補を確かめ、`agent-toolkit:process-loop/SKILL.md`「選定」の基準で着手するか見送るかを決める。
+`atk wi list`で、前回の再判定より後に増えた着手可能なAWI（リースの期限切れでinboxへ戻った延期adoptの項目を含む）、回答が付いたUWI、期限を過ぎた冷却・延期の候補を確かめ、`agent-toolkit:process-loop/SKILL.md`「選定」の基準で着手するか見送るかを決める。
 
 同じ一覧の`--jsonl`で、根拠も再確認の回数も無い冷却期限と、作業で解ける条件（負荷の低下を含む）を待つ冷却期限を、期限前でも外して担当か依存に置き換える。
 保留（`hold`）はユーザーのものであり見直さない。
+
+`processing`のまま観測を待つ延期adoptのWI（`## 反映後の観測の再開記録`の最新が「反映後の観測だけが残る」もの）も確かめ、観測の契機が生じたのに担当が観測していなければ、`agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」のとおり観測担当を付ける。
 
 `atk status`の要対応（`processing_long`・`processing_unknown`・`recheck_repeated`）があれば、全項目を1回の`atk wi process-loop judgment action --text`へまとめる。
 項目ごとにファイル名・種別・ユーザーの打ち手を1行ずつ書く。
