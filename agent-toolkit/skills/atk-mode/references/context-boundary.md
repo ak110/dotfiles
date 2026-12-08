@@ -8,5 +8,6 @@
   `boundary_due: null`は未計測であり、到達とも未到達とも判定しない。
 - 対話メインは、`boundary_due: true`なら操作を終えた区切りで、host-claude-codeの「長時間待機前の会話圧縮」かhost-codexの「容量の区切りでの処置」で明示圧縮する。
   どちらもできなければ処置済みとせず、通常どおり待機するか安全な区切りから作業を続ける。
+  Claude Codeのメイン会話の圧縮は要約モデルを呼ばず、費用は復元で読み直す分だけが残る。
 - 委譲先は圧縮できないため、`agent-toolkit:delegate/references/subagent.md`「返却と終了」に従って後任へ渡す。
 - process-loopのオーケストレーターは起動依頼のとおり`atk wi process-loop handoff`で交代を求める。

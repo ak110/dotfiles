@@ -423,6 +423,14 @@ def test_usage_output_follows_codex_reserve_settings(
     assert _main(tmp_path, "config", "usage", "--json") == 0
     reserve = json.loads(capsys.readouterr().out)["codex_weekly_reserve"]
     assert (reserve["enabled"], reserve["threshold"], reserve["reached"]) == (False, 80, False)
+    monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CODEX_WORKER_QUOTA_GUARD")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_AUTO_RESET", "true")
+    line = reserve_line()
+    assert "設定=無効" in line and "現在停止中" not in line
+    assert "codex_auto_resetがONのため無効として扱い" in line
+    assert _main(tmp_path, "config", "usage", "--json") == 0
+    reserve = json.loads(capsys.readouterr().out)["codex_weekly_reserve"]
+    assert (reserve["enabled"], reserve["auto_reset"], reserve["reached"]) == (False, True, False)
 
 
 @pytest.mark.parametrize(
