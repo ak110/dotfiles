@@ -110,6 +110,8 @@
 ## [managed-temp](concepts-dependencies-temp.md#managed-temp)
 
 - 一時領域は`mktemp -d`で作成し`rm -r --`で回収し、`atk managed-temp`を持たない（試行用のworktreeと専用ブランチだけは`atk trial-worktree`で所有と処分条件を登録して作り、回収する）。
+- 退避の複製は変更前の内容を他から取り戻せない時だけ作り、一時領域に置いて同じ作業で消す。
+  書き直せる変更の前に作った退避を残すことを、ユーザーが繰り返し指摘した（2026年12月8日）。
 
 ## [秘匿値とworktree](concepts-secrets.md#秘匿値とworktree)
 

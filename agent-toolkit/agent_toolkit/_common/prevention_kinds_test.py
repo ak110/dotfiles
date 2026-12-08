@@ -13,6 +13,7 @@ from agent_toolkit._common import prevention_kinds
         ("設計書を直す。", False),
         ("文書化する。", False),
         ("担当が注意する。", False),
+        ("手順: 次から気を付ける。", False),
     ],
 )
 def test_starts_with_kind(text: str, *, expected: bool) -> None:
