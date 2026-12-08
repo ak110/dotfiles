@@ -45,8 +45,7 @@
 
 ## [Codexのコンテキスト長設定](concepts-codex-context.md#codexのコンテキスト長設定)
 
-- Claude CodeやCodexのユーザー設定を製品が直接書き換える手段は加えない。
-  詳しくは上の設定の本文を参照。
+- Codexの頻繁な自動圧縮による待ち時間と作業の進行阻害を避ける（2026年11月1日のユーザー指摘）。
 
 ## [秘匿値とworktree](concepts-secrets.md#秘匿値とworktree)
 
