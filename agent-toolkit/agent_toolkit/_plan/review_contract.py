@@ -74,6 +74,15 @@ def _appendix_sections(original: str) -> list[tuple[int, str, dict[str, list[lis
     return appendices
 
 
+def unitemized_appendices(original: str) -> list[tuple[int, str]]:
+    bodies = _appendix_bodies(original)
+    return [
+        (index, "\n".join(bodies[index - 1][1]).strip())
+        for index, _label, _sections, itemized in _appendix_sections(original)
+        if not itemized
+    ]
+
+
 def _list_items(lines: list[str]) -> list[tuple[int | None, str]]:
     items: list[tuple[int | None, str]] = []
     number: int | None = None
