@@ -23,6 +23,7 @@ const week = document.getElementById("usage-payg-week");
 const remoteHostStatus = document.getElementById("usage-payg-remote-host-status");
 const remoteEntries = new Map();
 let activeHostListReceived = false;
+let hostListFailed = false;
 let remoteHostsGeneration = 0;
 let budgetGeneration = 0;
 let rateRequest;
@@ -128,27 +129,32 @@ function note(text) {
 }
 
 // pyfltr: allow-comment 同じアカウント名の端末は予算判定で使用額を合算するため、1行にまとめて合計を示す。
-// pyfltr: allow-comment 今回取得できない端末は、判定と同じく最後に取得した値で合算し、確認不能と最終取得時刻を添える。
+// pyfltr: allow-comment 今週の値が無い端末は判定と同じく最後に取得した値で合算し、注記は値の有無でなく遠隔取得の状態から決める。
+// pyfltr: allow-comment 取得中なら取得中と、取得に失敗したなら確認不能と最終取得時刻を添える。合算できる値も無い失敗は合計から除いて失敗と示す。
 function accountRows(engine, members) {
+  const accountOf = member => member.budget?.account || remoteAccount(member.host, engine);
+  const localAccount = budgets[engine]?.account;
+  const byHost = new Map(members.map(member => [member.host, member]));
+  // pyfltr: allow-comment 端末ごとに今回の応答の値か保存済みの値かを先に1つ選び、選んだ値のアカウントで組に分ける。
+  // pyfltr: allow-comment 保存済みの値は、応答の値が無いか、失敗して保存済みより古い値しか無い端末にだけ使う。
+  if (localAccount && members.some(member => accountOf(member) === localAccount)) {
+    for (const peer of budgets[engine].peers ?? []) {
+      const member = byHost.get(peer.host);
+      const stored = {budget: {...peer, account: localAccount}, staleAt: peer.fetched_at * 1000};
+      if (!member) byHost.set(peer.host, {host: peer.host, ...stored});
+      else if (!member.budget || (member.stale && member.at < stored.staleAt)) Object.assign(member, stored);
+    }
+  }
+  const accounts = new Set([...byHost.values()].map(accountOf).filter(Boolean));
+  for (const entry of remoteEntries.values()) {
+    if (!byHost.has(entry.host) && accounts.has(remoteAccount(entry.host, engine))) byHost.set(entry.host, {host: entry.host});
+  }
   const groups = new Map();
-  for (const member of members) {
-    const account = member.budget?.account || remoteAccount(member.host, engine);
+  for (const member of byHost.values()) {
+    const account = accountOf(member);
     const key = account ? `account:${account}` : `host:${member.host}`;
     if (!groups.has(key)) groups.set(key, {account, members: []});
     groups.get(key).members.push(member);
-  }
-  for (const entry of remoteEntries.values()) {
-    const account = remoteAccount(entry.host, engine);
-    const group = account && groups.get(`account:${account}`);
-    if (group && !group.members.some(member => member.host === entry.host)) group.members.push({host: entry.host});
-  }
-  const localAccount = budgets[engine]?.account;
-  const localGroup = localAccount && groups.get(`account:${localAccount}`);
-  for (const peer of localGroup ? budgets[engine].peers ?? [] : []) {
-    const member = localGroup.members.find(item => item.host === peer.host);
-    const stored = {budget: {...peer, account: localAccount}, staleAt: peer.fetched_at * 1000};
-    if (!member) localGroup.members.push({host: peer.host, ...stored});
-    else if (!member.budget || (member.stale && member.at < stored.staleAt)) Object.assign(member, stored);
   }
   const shown = [];
   for (const {account, members: group} of groups.values()) {
@@ -158,24 +164,41 @@ function accountRows(engine, members) {
     }
     for (const member of group) {
       if (member.stale && member.staleAt === undefined) member.staleAt = member.at;
+      member.state = remoteState(member.host, engine);
     }
     const valued = group.filter(member => member.budget);
+    const waiting = group.filter(member => !member.budget && member.state !== "failed");
+    const failed = group.filter(member => !member.budget && member.state === "failed");
     const row = valued.length ?
       hostRow(group.map(member => member.host), sharedBudget(valued), "", account) :
-      hostRow(group.map(member => member.host), undefined, "取得中", account);
+      hostRow(group.map(member => member.host), undefined, waiting.length ? "取得中" : "取得できません", account);
     const limits = valued.map(member => limitOf(member.budget));
     if (new Set(limits).size > 1) {
       const values = valued.map(member => `${hostLabel(member.host)} ${settingText(member.budget)}`).join("、");
       row.append(note(`設定不一致: 端末ごとの週予算が異なります（${values}）。最小の週予算で判定します。`));
     }
-    for (const member of valued.filter(item => item.staleAt !== undefined)) {
+    const names = items => items.map(member => hostLabel(member.host)).join("・");
+    const stale = valued.filter(item => item.staleAt !== undefined);
+    const loading = stale.filter(member => member.state === "loading");
+    if (loading.length) row.append(note(`${names(loading)}は取得中です。保存済みの使用額で合算しています。`));
+    for (const member of stale.filter(item => item.state === "failed")) {
       row.append(note(`${hostLabel(member.host)}は確認不能（最終取得 ${formatDisplayTime(member.staleAt, {monthDay: true})}）。最後に取得した使用額で合算しています。`));
     }
-    const waiting = group.filter(member => !member.budget).map(member => hostLabel(member.host));
-    if (valued.length && waiting.length) row.append(note(`${waiting.join("・")}の使用額は取得中のため、合計に含めていません。`));
+    if (valued.length && waiting.length) row.append(note(`${names(waiting)}の使用額は取得中のため、合計に含めていません。`));
+    if (valued.length && failed.length) row.append(note(`${names(failed)}の使用額を取得できないため、合計に含めていません。`));
     shown.push(row);
   }
   return shown;
+}
+
+// pyfltr: allow-comment 端末一覧が届く前と、取得を始める前・取得の最中は取得中とする。一覧の取得失敗だけでは端末の失敗としない。
+function remoteState(host, engine) {
+  if (!host) return "ready";
+  const entry = remoteEntries.get(host);
+  if (!entry) return hostListFailed ? "unknown" : "loading";
+  if (entry.pending || !entry.generation) return "loading";
+  const value = entry.values[engine];
+  return entry.failed.has(engine) || !(value && value.end > Date.now()) ? "failed" : "ready";
 }
 
 function remoteAccount(host, engine) {
@@ -255,11 +278,14 @@ async function updateRemote(host, entry) {
 export function updateRemotePaygHosts(hosts, {refresh = false} = {}) {
   if (!refresh && activeHostListReceived) return;
   if (hosts === null) {
+    hostListFailed = true;
+    renderPayg();
     remoteHostStatus.textContent = "登録済み端末を取得できません。再取得を試してください。";
     return;
   }
   if (!Array.isArray(hosts)) return;
   if (refresh) activeHostListReceived = true;
+  hostListFailed = false;
   remoteHostStatus.textContent = "";
   const names = [...new Set(hosts.filter(host => typeof host === "string" && host))];
   for (const [host, entry] of remoteEntries) {

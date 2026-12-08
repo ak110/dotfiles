@@ -115,7 +115,7 @@ dev = [
 pytest-impact = ["testscope==0.4.2"]
 
 [tool.agent-toolkit.lane-integration]
-# atk lane integrateがこのargvの末尾に統合先OIDを渡す。変更ファイルのlintと、変更したモジュールを直接importする試験だけを実行する。
+# atk lane integrateがこのargvの末尾に統合先OIDを渡す。試験の選定は.claude/skills/develop-dotfiles/references/verification-publishing.md「統合時の検証の実装と観測」。
 verification = [
     "uv", "run", "--frozen", "python", "scripts/pyfltr_precommit.py", "--verification-manages-slot", "--integration",
 ]

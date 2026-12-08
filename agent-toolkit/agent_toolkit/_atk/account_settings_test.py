@@ -257,3 +257,26 @@ def test_shared_rows_written_by_a_newer_version_stay_readable_and_are_kept(
     }
     with pytest.raises(ValueError, match="置けないキー"):
         config_settings.validate_mutable_setting("account_settings", table)
+
+
+def test_row_update_and_migration_without_shared_storage_keep_the_terminal_table(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Git管理でないprivate-notesに表があっても、端末へ書く更新と移行は端末の表から作る。  pyfltr: allow-comment"""
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    (notes / "atk-config.json").write_text(
+        json.dumps({"account_settings": _table(**{"codex:b": {"codex_fast_mode": "false"}})}), encoding="utf-8"
+    )
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    terminal = {"codex:codex-a": {"codex_future_guard": "true"}, "future:x": {"future_setting": "1"}}
+    _write_host_values({"account_settings": _table(**terminal), "codex_usage_limit_wait": "always"})
+    config_accounts.update_account_setting("codex:codex-a", "codex_fast_mode", "true")
+    usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
+    assert config_accounts.migrate_host_account_settings() == ["codex_usage_limit_wait=always → codex:codex-a"]
+    saved = config_settings.load_config_strict()
+    assert "codex_usage_limit_wait" not in saved
+    assert json.loads(saved["account_settings"]) == {
+        "codex:codex-a": {"codex_future_guard": "true", "codex_fast_mode": "true", "codex_usage_limit_wait": "always"},
+        "future:x": {"future_setting": "1"},
+    }

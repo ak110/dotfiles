@@ -156,5 +156,16 @@ Linuxではsystemdのユーザーサービス`atk-process-loop.service`として
 一覧・表示・検索は既定でローカル状態を読み、古い可能性がある場合は最終取得時刻を標準エラーへ出す。
 
 - 最新の受信を待つ: `atk wi pull`または読み取りコマンドの`--pull`を使う
-- 送信を待つ: `atk wi commit`を使う
+- 送信を待つ: `atk wi commit`を使う（送る範囲は次の段落）
 - 過去の同期エラーが出た場合: 今回のローカル保存とは別に、案内された回復操作を行う
+
+`atk wi commit`は、まず未送信のcommitをpushし、次にprivate-notesの作業ツリーにある未commitの差分（未追跡のファイルを含み、`.gitignore`で除外したファイルを除く）を全てcommitしてpushする。
+WIのファイルに限らず、計画（`plans/`配下）、`atk-config.json`、`attachments/`など他のファイルの差分も送る。
+実行前の確認や対象の選択は無い。
+private-notesにremoteのupstreamが無ければcommitだけを行い、別ホストへは送らない。
+新たにcommitされる差分は、実行前に`git -C "$(atk config get private_notes)" status --short`で確かめられる。
+未送信のcommitはこの表示に含まれない。
+upstreamがある時は、未送信のcommitの一覧を`git -C "$(atk config get private_notes)" log --oneline '@{u}..'`で確かめられる。
+各commitの変更は`git -C "$(atk config get private_notes)" log -p --diff-merges=separate '@{u}..'`で確かめられる（マージは親ごとの差分を示し、どちらの版を残したかも分かる）。
+差分の合計（`git diff '@{u}...HEAD'`）では、追加して後のcommitで消した内容は見えないが、送る履歴には残る。
+upstreamが無い時は何も送らないため、確かめる対象は作業ツリーの差分だけである。

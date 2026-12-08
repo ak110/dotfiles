@@ -379,6 +379,27 @@ def _shared_settings_identity(path: pathlib.Path) -> str | None:
     return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
+def save_engine_order(name: str) -> dict[str, str]:
+    """工程別モデル設定をエンジン順`name`へ並べ替えて保存し、保存した値を返す。  pyfltr: allow-comment
+
+    並べ替えは現在の値から作るため、共有設定では同期と排他の内側で読んだ値を使い、他の端末が先に保存した値を戻さない。
+    """
+    path = config_shared_migration.shared_write_path()
+    if path is None or not _config_settings.SHARED_SETTING_KEYS.issuperset(_config_settings.ENGINE_ORDER_KEYS):
+        settings = _config_settings.engine_order_models(name, _current_model_values(strict=True))
+        save_mutable_settings(settings)
+        return settings
+    saved: dict[str, str] = {}
+
+    def update(current: dict[str, str]) -> dict[str, str]:
+        saved.clear()
+        saved.update(_config_settings.engine_order_models(name, _current_model_values(shared=current, strict=True)))
+        return current | saved
+
+    config_shared_migration.update_shared_settings(path, update)
+    return saved
+
+
 def _current_model_values(
     *, local: dict[str, str] | None = None, shared: dict[str, str] | None = None, strict: bool = False
 ) -> dict[str, str]:
@@ -536,7 +557,7 @@ def update_settings(payload: dict[str, Any]) -> None:
         name = operation_text(payload, "engine_order")
         if name not in _config_settings.ENGINE_ORDERS:
             raise ValueError("登録済みのエンジン順を選んでください")
-        save_mutable_settings(_config_settings.engine_order_models(name, _current_model_values(strict=True)))
+        save_engine_order(name)
         return
     if action == "account-setting":
         _update_account_setting_from_screen(payload)
@@ -725,8 +746,7 @@ def _cmd_config_engine_order(args: argparse.Namespace) -> None:
             for key, value in order_settings.items():
                 print(f"  {key}: {value}")
         return
-    settings = _config_settings.engine_order_models(args.engine_order, _current_model_values(strict=True))
-    save_mutable_settings(settings)
+    settings = save_engine_order(args.engine_order)
     _outcome.report_success(f"工程別モデル設定のエンジン順を「{args.engine_order}」へ切り替えて保存した: {len(settings)}件")
     for key, value in settings.items():
         print(f"{key}: {value}")
