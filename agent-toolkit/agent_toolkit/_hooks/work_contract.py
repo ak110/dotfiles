@@ -260,7 +260,8 @@ def owned_contract_paths(session_id: str) -> set[pathlib.Path]:
     return paths
 
 
-def notice(session_id: str) -> str | None:
+def notice(session_id: str) -> tuple[str, str] | None:
+    """圧縮後の作業契約の案内と、長さが変わる詳細（読めなかった時の診断）を返す。 pyfltr: allow-comment"""
     path = record_path(session_id)
     if path is None or not path.is_file():
         return None
@@ -268,10 +269,10 @@ def notice(session_id: str) -> str | None:
         body = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         return (
-            f"現行の作業契約を読めない（{type(error).__name__}: {error}）。\n"
+            f"現行の作業契約を読めない（{type(error).__name__}）。\n"
             f"権限や文字コードの原因を解消した後、`{path}`を読み、現在の目的・要件を確かめてください。"
             "解消できなければ、会話の原文と計画・WIから現在の目的・要件を確かめて作業を続け、"
             "所在と診断を委譲元（委譲元が無ければユーザー）へ報告してください。"
             f"{RETURN_CRITERION}"
-        )
-    return "\n".join(part for part in (short_notice(path), length_notice(path, body), RETURN_CRITERION) if part)
+        ), f"診断: {type(error).__name__}: {error}"
+    return "\n".join(part for part in (short_notice(path), length_notice(path, body), RETURN_CRITERION) if part), ""

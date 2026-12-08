@@ -210,6 +210,10 @@ def register_usage_routes(app: quart.Quart) -> None:
                 if hosts is None or host not in hosts:
                     raise ValueError("remote_hostsに登録したホストを指定してください")
                 await asyncio.to_thread(settings_routes._remote_update, host, payload)
+                # 保存前に始まった取得は保存前の値を返す。終わるのを待ち、次の取得で保存後の値を読む。  pyfltr: allow-comment
+                task = remote_tasks.get(host)
+                if task is not None and not task.done():
+                    await asyncio.shield(task)
                 remote_checked.pop(host, None)
             else:
                 await asyncio.to_thread(config.update_settings, payload)

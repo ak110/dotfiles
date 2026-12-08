@@ -299,6 +299,7 @@ def execute(
     ownership = contextlib.nullcontext()
     if verification:
         child_env = {**os.environ, **(extra_env or {})}
+        priority = delegated_session.slot_priority(child_env)
         strip_inherited_venv(child_env)
         short_static, refusal = _short_static_request(argv, cwd, child_env)
         if refusal is not None:
@@ -317,6 +318,7 @@ def execute(
                     on_wait=_notify_slot_wait,
                     should_abort=wait_expired,
                     on_wait_interval=record_wait,
+                    priority=priority,
                 )
                 if pytest_arguments is not None:
                     extra_env = {**(extra_env or {}), short_pytest.LAUNCH_ENV: "1"}
@@ -326,6 +328,7 @@ def execute(
                     on_wait=_notify_slot_wait,
                     should_abort=wait_expired,
                     on_wait_interval=record_wait,
+                    priority=priority,
                 )
     observed: dict[str, Any] | None = None
     try:

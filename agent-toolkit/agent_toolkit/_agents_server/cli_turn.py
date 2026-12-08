@@ -43,12 +43,15 @@ _STDERR_LIMIT_CHARS = 4000
 _STOP_TIMEOUT = 5.0
 
 
-def _child_env(root_session_id: str | None) -> dict[str, str]:
+def _child_env(root_session_id: str | None, prompt: str) -> dict[str, str]:
     env = dict(runtime_environment.environment())
     inherited_venv.strip_inherited_venv(env)
     mcp_environment.strip_conversation_context(env)
+    env.pop(_delegated_session.SLOT_PRIORITY_ENV, None)
     env["AI_AGENT"] = "1"
     env[_delegated_session.DELEGATED_SESSION_ENV] = "1"
+    if _delegated_session.SLOT_PRIORITY_ENV in _delegated_session.launch_environment(prompt):
+        env[_delegated_session.SLOT_PRIORITY_ENV] = "1"
     if root_session_id is not None:
         env[_delegated_session.OWNER_SESSION_ENV] = root_session_id
     return env
@@ -408,7 +411,7 @@ class CliTurnManager:
         root_session_id = self._root_session_id
         try:
             async with contextlib.AsyncExitStack() as resources, asyncio.timeout(self.RUN_TIMEOUT):
-                environment = _child_env(root_session_id)
+                environment = _child_env(root_session_id, session.prompt if session is not None else prompt)
                 writer_session_id = None
                 if root_session_id is not None:
                     writer_session_id = await self._writer_session_id(root_session_id, conversation_id)

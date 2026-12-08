@@ -19,7 +19,7 @@ from typing import Any
 
 from agent_toolkit._agents_server.codex_providers import CONTINUE_PROMPT as _CODEX_PROVIDER_CONTINUE
 from agent_toolkit._agents_server.result_contract import _VALID_CLASSIFICATIONS, _visible_result_lines, is_wait_statement
-from agent_toolkit._common import session_record_paths, session_registry, task_documents
+from agent_toolkit._common import background_priority, session_record_paths, session_registry, task_documents
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
 from agent_toolkit._common.message_format import delegation_delivery_body
 from agent_toolkit._common.runtime_identity import observed_model
@@ -539,4 +539,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    background_priority.lower_for_direct_run(__file__)
     raise SystemExit(main())

@@ -1,3 +1,5 @@
+import asyncio
+import functools
 import json
 import os
 import pathlib
@@ -9,15 +11,16 @@ import pytest
 
 from agent_toolkit._atk.loop import judgment, supervisor_records
 from agent_toolkit._atk.serve import process_loop_status
-from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
-    _browser_app,
-    _browser_fixture,
-    _serve,
-)
 from agent_toolkit._common import state_paths, usage_forecast
 from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing.serve_browser_records_support import _record_lanes
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+    _browser_app,
+    _browser_fixture,
+    _hold_route,
+    _serve,
+)
 
 pytestmark = [pytest.mark.browser]
 
@@ -136,11 +139,24 @@ async def test_new_utterances_appear_while_screen_is_open(
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     record = tmp_path / "claude" / "projects" / "-orchestrator" / f"{_SESSIONS[-1]}.jsonl"
     expect = playwright.async_api.expect
+    status_release = asyncio.Event()
+    hold_status = functools.partial(_hold_route, started=asyncio.Event(), release=status_release)
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        # pyfltr: allow-comment 状況欄の表示を発話の初回表示より後にし、状況欄が伸びて発話の欄が縮む順序に固定する。
+        await page.route("**/api/process-loop/status", hold_status, times=1)
         await page.clock.install()
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         events = page.locator("#process-loop-transcript > .event")
-        await expect(events.last).to_contain_text(f"世代3の応答{_PER_GENERATION - 1}")
+        scroller = page.locator("#process-loop-app")
+        try:
+            await expect(events.last).to_contain_text(f"世代3の応答{_PER_GENERATION - 1}")
+            height_before = await scroller.evaluate("element => element.clientHeight")
+        finally:
+            status_release.set()
+        await expect(page.locator("#process-loop-status-at")).to_contain_text("集計")
+        # pyfltr: allow-comment 縮んだ量が末尾とみなす距離（48px）を超えないと、追従を保つ処理を通らない。
+        assert height_before - await scroller.evaluate("element => element.clientHeight") > 48
+        await expect(events.last).to_be_in_viewport()
         with record.open("a", encoding="utf-8") as stream:
             stream.write(
                 json.dumps(

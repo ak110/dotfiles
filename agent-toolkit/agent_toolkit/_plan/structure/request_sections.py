@@ -12,6 +12,7 @@ from agent_toolkit._plan.structure.constants import (
     REQUEST_H2_ORDER,
     REQUEST_H2_QUOTATION,
     REQUEST_H2_REQUIRED,
+    REQUEST_H2_RESULT,
     REQUEST_H2_USER_COMMENT,
 )
 
@@ -62,7 +63,11 @@ def request_section_problems(sections: list[tuple[str, bool]], *, allow_legacy: 
     required = () if _is_legacy(sections, allow_legacy) else REQUEST_H2_REQUIRED
     if missing := [name for name in required if name not in filled]:
         problems.append(f"非空の必須節がありません: {'、'.join(missing)}")
-    if empty := [name for name, has_body in sections if not has_body and name not in (*required, REQUEST_H2_USER_COMMENT)]:
+    if empty := [
+        name
+        for name, has_body in sections
+        if not has_body and name not in (*required, REQUEST_H2_USER_COMMENT, REQUEST_H2_RESULT)
+    ]:
         problems.append(f"本文が空の節があります: {'、'.join(empty)}")
     order_indexes = [_READ_ORDER.index(name) for name in appeared]
     if order_indexes != sorted(order_indexes):

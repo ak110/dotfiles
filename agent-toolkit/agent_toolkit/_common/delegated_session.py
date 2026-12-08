@@ -109,6 +109,23 @@ def handoff_environment(prompt: str) -> dict[str, str]:
     return {HANDOFF_PATH_ENV: path} if path else {}
 
 
+SLOT_PRIORITY_ENV = "AGENT_TOOLKIT_SLOT_PRIORITY"
+
+_CI_FIX_ROLE = re.compile(r"^担当種別[:：][ \t]*CI修正担当[ \t]*\r?$", re.MULTILINE)
+_EXEC_TASK = re.compile(r"^役割[:：][^\r\n]*[（(]exec[）)][ \t]*\r?$", re.MULTILINE)
+
+
+def launch_environment(prompt: str) -> dict[str, str]:
+    environment = handoff_environment(prompt)
+    if _EXEC_TASK.search(prompt) and _CI_FIX_ROLE.search(prompt):
+        environment[SLOT_PRIORITY_ENV] = "1"
+    return environment
+
+
+def slot_priority(environ: Mapping[str, str]) -> bool:
+    return environ.get(SLOT_PRIORITY_ENV) == "1"
+
+
 WHOLE_CONTRACT_KIND = "work-contract-reference"
 """サーバーが起動本文へ加える、全体作業契約の所在を示す要素の種別。"""
 

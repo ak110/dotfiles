@@ -21,8 +21,11 @@ from agent_toolkit._atk.config_settings import SHARED_SETTINGS_FILENAME as FILEN
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._git import command as git_command
 
-_REPOSITORIES = "repositories"
 _MISSING = object()
+
+# JSON文字列の1キーに表を入れる設定と、合成する入れ子の深さ。  pyfltr: allow-comment
+# リポジトリの登録はリポジトリ単位、アカウントの設定はアカウントの行と設定キーの単位で合成する。  pyfltr: allow-comment
+_TABLE_DEPTHS = {"repositories": 1, "account_settings": 2}
 
 
 def merge(base: dict[str, Any], ours: dict[str, Any], theirs: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
@@ -35,15 +38,14 @@ def merge(base: dict[str, Any], ours: dict[str, Any], theirs: dict[str, Any]) ->
             continue
         if current == old:
             _assign(merged, key, new)
-        elif key == _REPOSITORIES and all(isinstance(value, str) for value in (old, new, current)):
-            repositories, kept_ids = _merge_repositories(old, current, new)
-            if repositories is None:
-                kept.append(key)
-                continue
-            merged[key] = repositories
-            kept.extend(f"{key}.{repo_id}" for repo_id in kept_ids)
-        else:
+            continue
+        depth = _TABLE_DEPTHS.get(key)
+        table = _merge_table(old, current, new, depth) if depth is not None else None
+        if table is None:
             kept.append(key)
+            continue
+        merged[key], kept_paths = table
+        kept.extend(f"{key}.{path}" for path in kept_paths)
     return merged, kept
 
 
@@ -54,16 +56,45 @@ def _assign(target: dict[str, Any], key: str, value: object) -> None:
         target[key] = value
 
 
-def _merge_repositories(base: object, ours: object, theirs: object) -> tuple[str | None, list[str]]:
-    """リポジトリの登録はJSON文字列の1キーに入るため、リポジトリ単位で合成する。  pyfltr: allow-comment"""
+def _merge_table(base: object, ours: object, theirs: object, depth: int) -> tuple[str, list[str]] | None:
+    """JSON文字列の表を`depth`段の入れ子まで合成する。表として読めなければ`None`を返す。  pyfltr: allow-comment
+
+    基点に表が無い時は、両方の端末が表を初めて作った場合として空の表から合成する。
+    """
+    if base is _MISSING:
+        base = "{}"
+    if not all(isinstance(value, str) for value in (base, ours, theirs)):
+        return None
     try:
         parsed = [json.loads(str(value or "{}")) for value in (base, ours, theirs)]
     except json.JSONDecodeError:
-        return None, []
+        return None
     if not all(isinstance(value, dict) for value in parsed):
-        return None, []
-    merged, kept = merge(*parsed)
+        return None
+    merged, kept = _merge_rows(*parsed, depth)
     return json.dumps(merged, ensure_ascii=False, sort_keys=True), kept
+
+
+def _merge_rows(
+    base: dict[str, Any], ours: dict[str, Any], theirs: dict[str, Any], depth: int
+) -> tuple[dict[str, Any], list[str]]:
+    merged = dict(ours)
+    kept: list[str] = []
+    for key in sorted(base.keys() | theirs.keys()):
+        old, new, current = base.get(key, _MISSING), theirs.get(key, _MISSING), ours.get(key, _MISSING)
+        if new in (old, current):
+            continue
+        if current == old:
+            _assign(merged, key, new)
+            continue
+        rows = [{} if value is _MISSING else value for value in (old, current, new)]
+        if depth > 1 and all(isinstance(row, dict) for row in rows):
+            row, kept_keys = _merge_rows(*rows, depth - 1)
+            _assign(merged, key, row if row else _MISSING)
+            kept.extend(f"{key}.{inner}" for inner in kept_keys)
+        else:
+            kept.append(key)
+    return merged, kept
 
 
 def _stage(notes: pathlib.Path, number: int) -> dict[str, Any] | None:

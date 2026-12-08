@@ -271,6 +271,7 @@ def _claim_notice(  # noqa: PLR0913 -- 同じ通知文でも影響する入力�
     fingerprint_input: str | None = None,
     repeat_identity: str | None = None,
     unabridged_body: str | None = None,
+    details: str = "",
 ) -> bool:
     if not session_id:
         return True
@@ -279,8 +280,10 @@ def _claim_notice(  # noqa: PLR0913 -- 同じ通知文でも影響する入力�
     fields = [body if unabridged_body is None else unabridged_body, fix] if repeat_identity is None else [repeat_identity]
     if fingerprint_input is not None:
         fields.append(fingerprint_input)
+    if details and repeat_identity is None:
+        fields.append(details)
     fingerprint = hashlib.sha256(json.dumps(fields, ensure_ascii=False).encode("utf-8")).hexdigest()
-    text = _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=tag)
+    text = _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=tag, details=details, structured=fix is not None)
     return _claim_text(session_id, key, fingerprint, text, replace=repeat_identity is not None)
 
 
@@ -333,6 +336,7 @@ def formatter(hook_id: str, *, default_tag: str = "") -> Callable[..., str]:
         summary: str | None = None,
         subject: str = "",
         repeat_identity: str | None = None,
+        details: str = "",
     ) -> str:
         unabridged_body = None
         if isinstance(body, NoticeText):
@@ -358,6 +362,7 @@ def formatter(hook_id: str, *, default_tag: str = "") -> Callable[..., str]:
                 summary=summary,
                 unabridged_body=unabridged_body,
                 repeat_identity=repeat_identity,
+                details=details,
             )
         session_id = _warning_context.get("session_id")
         if tag != "block" and not _claim_notice(
@@ -369,9 +374,10 @@ def formatter(hook_id: str, *, default_tag: str = "") -> Callable[..., str]:
             tag=tag,
             repeat_identity=repeat_identity,
             unabridged_body=unabridged_body,
+            details=details,
         ):
             return ""
-        return _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=tag)
+        return _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=tag, details=details, structured=fix is not None)
 
     return format_notice
 
@@ -405,6 +411,7 @@ def warning_formatter(hook_id: str) -> Callable[..., str]:
         fingerprint_input: str | None = None,
         unabridged_body: str | None = None,
         repeat_identity: str | None = None,
+        details: str = "",
     ) -> str:
         if isinstance(body, NoticeText):
             body, fix, unabridged_body = body
@@ -423,8 +430,9 @@ def warning_formatter(hook_id: str) -> Callable[..., str]:
             fingerprint_input=fingerprint_input,
             repeat_identity=repeat_identity,
             unabridged_body=unabridged_body,
+            details=details,
         ):
             return ""
-        return _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=_WARN_TAG)
+        return _message_format.llm_notice(_with_fix(body, fix), hook_id, tag=_WARN_TAG, details=details, structured=True)
 
     return format_warning

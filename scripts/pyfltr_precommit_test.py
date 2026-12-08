@@ -8,6 +8,7 @@ from typing import Any
 import pyfltr_precommit
 import pytest
 from _pyfltr_precommit_test_support import _repository
+from agent_toolkit._common import delegated_session
 from agent_toolkit._testing.git_repository import commit_all, run_git
 from pyfltr.config.config import load_config
 
@@ -208,7 +209,7 @@ def test_integration_runs_lint_and_tests_that_directly_import_changed_modules(
 
 
 @pytest.mark.parametrize("collection", ["ok", "error"])
-def test_integration_keeps_marker_deselected_tests_out_of_pytest_only(
+def test_integration_runs_marker_deselected_tests_separately(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, collection: str
 ) -> None:
     repo = _repository(tmp_path)
@@ -238,15 +239,97 @@ def test_integration_keeps_marker_deselected_tests_out_of_pytest_only(
 
     if collection == "error":
         # 収集できない時は判定をpyfltrのpytestへ任せ、lintの後のpytestへ全ファイルを渡す。  pyfltr: allow-comment
-        lint, tests = launched
+        lint, tests, marked = launched
         assert "pytest" in lint[3].split(",") and "pytest" not in tests[3].split(",")
         assert targets(lint) == targets(tests) == set(files)
+        # 印を持ちうるファイルだけを収集するため、壊れた試験は印の試験の選定を妨げない。  pyfltr: allow-comment
+        assert targets(marked) == {"browser_only_test.py", "mixed_test.py"}
         return
-    lint, tests = launched
+    lint, tests, marked = launched
     assert "pytest" in lint[3].split(",")
     assert targets(lint) == set(files)
     assert set(tests[3].split(",")) == {name for name in load_config(config_dir=repo).commands if name != "pytest"}
     assert targets(tests) == {"mixed_test.py", "empty_test.py"}
+    # 変わった画面試験は、既定の-mで外れる分を印を含めた3回目のpytestで実行する。  pyfltr: allow-comment
+    assert targets(marked) == {"browser_only_test.py", "mixed_test.py"}
+
+
+def test_integration_selects_tests_through_support_modules_snippets_and_scripts(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _repository(tmp_path)
+    (repo / "pytest.ini").write_text(
+        '[pytest]\naddopts = -m "not browser and not perf_controls and not live_agents"\n'
+        "markers =\n    browser: 画面\n    perf_controls: 性能\n    live_agents: 実backend\n",
+        encoding="utf-8",
+    )
+    mark = "import pytest\n\n\n@pytest.mark.{}\ndef test_marked():\n    pass\n"
+    files = {
+        "core.py": "x = 1\n",
+        "mid.py": "import core\n",
+        "inner_support.py": "import core\n",
+        "outer_support.py": "import inner_support\n",
+        "core_support.py": "import core\n",
+        "runner_support.py": 'import pathlib\n\nSCRIPT = pathlib.Path(__file__).with_name("scenario.py")\n',
+        "scenario.py": "def run():\n    import core\n",
+        "via_support_test.py": "import core_support\n\n\ndef test():\n    pass\n",
+        "two_hops_test.py": "import outer_support\n\n\ndef test():\n    pass\n",
+        "via_production_test.py": "import mid\n\n\ndef test():\n    pass\n",
+        "snippet_test.py": 'CODE = "from core import x\\nprint(x)"\n\n\ndef test():\n    pass\n',
+        "module_arg_test.py": 'ARGV = ["-m", "pkg.core"]\n\n\ndef test():\n    pass\n',
+        "perf_test.py": "import runner_support\n\n" + mark.format("perf_controls"),
+        "browser_direct_test.py": "import core\n\n" + mark.format("browser"),
+        "browser_support_test.py": "import core_support\n\n" + mark.format("browser"),
+        "live_test.py": "import core\n\n" + mark.format("live_agents"),
+        "mixed_support_test.py": "import core_support\n\n"
+        + mark.format("browser")
+        + "\n\n"
+        + mark.format("perf_controls").replace("test_marked", "test_perf"),
+        "browser_live_test.py": "import core\nimport pytest\n\n\n"
+        "@pytest.mark.browser\n@pytest.mark.live_agents\ndef test_both():\n    pass\n",
+        "compound_support_test.py": "import core_support\nimport pytest\n\n\n"
+        "@pytest.mark.browser\n@pytest.mark.perf_controls\ndef test_both():\n    pass\n",
+    }
+    (repo / "pkg").mkdir()
+    (repo / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    (repo / "pkg" / "core.py").write_text("y = 1\n", encoding="utf-8")
+    for name, text in files.items():
+        (repo / name).write_text(text, encoding="utf-8")
+    commit_all(repo, "init")
+    base = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    (repo / "core.py").write_text("x = 2\n", encoding="utf-8")
+    (repo / "pkg" / "core.py").write_text("y = 2\n", encoding="utf-8")
+    commit_all(repo, "change")
+    monkeypatch.chdir(repo)
+    launched = _record_pyfltr_with_env(monkeypatch)
+
+    assert pyfltr_precommit.main(["--verification-manages-slot", "--integration", base]) == 0
+
+    def targets(argv: list[str]) -> set[str]:
+        return {str(pathlib.Path(path).relative_to(repo)) for path in argv if path.startswith(str(repo))}
+
+    (lint, _), (tests, _), (direct_marked, direct_env), (support_marked, support_env) = launched
+    selected = {
+        "mixed_support_test.py",
+        "browser_live_test.py",
+        "via_support_test.py",
+        "snippet_test.py",
+        "module_arg_test.py",
+        "perf_test.py",
+        "browser_direct_test.py",
+        "browser_support_test.py",
+        "live_test.py",
+        "compound_support_test.py",
+    }
+    assert targets(lint) == {"core.py", "pkg/core.py", *selected}
+    assert targets(tests) == {"via_support_test.py", "snippet_test.py", "module_arg_test.py"}
+    # 補助を経て選んだファイルの画面試験と、実backendの試験は実行しない（式は収集と実行の両方に使う）。  pyfltr: allow-comment
+    assert targets(direct_marked) == {"browser_direct_test.py"}
+    assert direct_env is not None and '"-m=(browser or perf_controls) and not live_agents"' in direct_env["PYTEST_ADDOPTS"]
+    assert targets(support_marked) == {"perf_test.py", "mixed_support_test.py"}
+    # 補助を経て選んだファイルでは、browserとperf_controlsを併記した試験も画面試験として実行しない。  pyfltr: allow-comment
+    assert support_env is not None
+    assert '"-m=perf_controls and not browser and not live_agents"' in support_env["PYTEST_ADDOPTS"]
 
 
 @pytest.mark.parametrize("invariant", ["selected", "deselected"])
@@ -356,6 +439,33 @@ def test_integration_does_not_start_pytest_when_lint_fails(
     assert slot_events == ["acquire", "launch", "release"]
 
 
+@pytest.mark.parametrize("marked", [False, True])
+def test_integration_requests_priority_only_for_ci_fix_lane(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, slot_events: list[str], marked: bool
+) -> None:
+    """`atk lane integrate`がCI修正担当の印を渡した統合時検証だけが、共有の実行枠を優先で取る。  pyfltr: allow-comment"""
+    repo, base = _layout_repository(tmp_path, "together")
+    (repo / "src" / "a.py").write_text("x = 2\n", encoding="utf-8")
+    commit_all(repo, "change")
+    monkeypatch.chdir(repo)
+    if marked:
+        monkeypatch.setenv(delegated_session.SLOT_PRIORITY_ENV, "1")
+    else:
+        monkeypatch.delenv(delegated_session.SLOT_PRIORITY_ENV, raising=False)
+    priorities: list[bool] = []
+
+    @contextlib.contextmanager
+    def hold(**kwargs: Any) -> Generator[None]:
+        priorities.append(kwargs["priority"])
+        yield
+
+    monkeypatch.setattr(pyfltr_precommit.execution_slot, "hold", hold)
+    _record_pyfltr(monkeypatch, lint_code=1, events=slot_events)
+
+    assert pyfltr_precommit.main(["--verification-manages-slot", "--integration", base]) == 1
+    assert priorities == [marked]
+
+
 def test_integration_holds_one_slot_and_collects_only_always_targets(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, slot_events: list[str]
 ) -> None:
@@ -438,3 +548,21 @@ def _record_pyfltr_with_env(
     )
     monkeypatch.setattr(pyfltr_precommit.subprocess, "run", run)
     return launched
+
+
+def test_marked_tests_collection_failure_is_not_treated_as_none(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    test_file = tmp_path / "perf_test.py"
+    test_file.write_text("import pytest\n\n\n@pytest.mark.perf_controls\ndef test_marked():\n    pass\n", encoding="utf-8")
+    monkeypatch.setattr(pyfltr_precommit, "_collected_files", lambda *_args: None)
+    launched: list[list[str]] = []
+    monkeypatch.setattr(
+        pyfltr_precommit, "_run_pyfltr", lambda _root, _exe, _excluded, targets, **_kw: launched.append(targets) or 0
+    )
+
+    code = pyfltr_precommit._run_marked_tests(tmp_path, "pyfltr", [], [str(test_file)], {str(test_file)}, label="統合時検証")
+
+    assert code == 1
+    assert not launched
+    assert "収集できなかった" in capsys.readouterr().err

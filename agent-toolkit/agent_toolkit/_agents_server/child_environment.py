@@ -11,6 +11,7 @@ _INHERITED: dict[str, str] = {}
 
 def prepare(environment: MutableMapping[str, str]) -> None:
     environment.pop(delegated_session.HANDOFF_PATH_ENV, None)
+    environment.pop(delegated_session.SLOT_PRIORITY_ENV, None)
     paths = claude_settings.isolation_env_files()
     keys = claude_connection.api_environment_keys(paths) | {"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_REFRESH_TOKEN"}
     for key in keys:
@@ -29,5 +30,6 @@ def inherited(environment: Mapping[str, str] | None = None) -> dict[str, str]:
     inherited_venv.strip_inherited_venv(result)
     mcp_environment.strip_conversation_context(result)
     result.pop(delegated_session.HANDOFF_PATH_ENV, None)
+    result.pop(delegated_session.SLOT_PRIORITY_ENV, None)
     result.pop(logging_config.LAUNCH_RECORD_ENV, None)
     return result

@@ -103,6 +103,11 @@ def is_unknown_word(token: str) -> bool:
     return _UNKNOWN_BASH_WORD in token
 
 
+def is_unknown_output(target: object) -> bool:
+    """出力接続の先を静的に決められない（展開を含むリダイレクト先など）かを返す。  pyfltr: allow-comment"""
+    return target is _BashOutput.UNKNOWN
+
+
 def is_read_predicate(args: Sequence[str]) -> bool:
     if not args:
         return False

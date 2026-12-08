@@ -33,6 +33,9 @@ def consume_api_retry(session: SessionState, data: dict[str, Any]) -> None:
     error_type = error.get("type") if isinstance(error, dict) else error
     limit = session.usage_limit
     waiting = status == 429 and limit is not None and limit.is_wait_target
+    if status == 429 and session.usage_retry_since is None:
+        session.usage_retry_since = time.time()
+        session.usage_retry_followups = len(session.followup_prompts)
     session.record_api_error(
         resume_waits.USAGE_LIMIT_ERROR_TYPE if waiting else str(error_type or "api_error"),
         status,
@@ -93,6 +96,7 @@ def consume_assistant_message(session: SessionState, message: Any) -> None:
         session.record_api_error(error_type, status)
         return
     session.api_error = None
+    session.usage_retry_since = None
     session.record_turn_started()
     if session.usage_limit_resume_at is not None:
         resume_waits.clear_usage_limit_wait(session)

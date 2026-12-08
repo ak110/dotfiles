@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 from agent_toolkit._atk import research_sources, research_subscriptions, research_x_budget, weekly_schedule
+from agent_toolkit._common import background_priority
 from agent_toolkit._common.next_action import ActionableError
 
 
@@ -120,4 +121,5 @@ def _run(
 
 
 if __name__ == "__main__":
+    background_priority.lower_for_direct_run(__file__)
     sys.exit(main())

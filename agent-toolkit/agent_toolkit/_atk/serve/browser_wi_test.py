@@ -6,14 +6,16 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.serve import wi_operations
-from agent_toolkit._atk.serve.browser_support_test import (  # noqa: F401  # pylint: disable=unused-import
-    _browser_fixture,
+from agent_toolkit._atk.wi import entries as wi_entries
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_harness_fixture,
-    _BrowserHarness,
-    _open_filters,
     _screen_harness_fixture,
 )
-from agent_toolkit._atk.wi import entries as wi_entries
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+    _browser_fixture,
+    _BrowserHarness,
+    _open_filters,
+)
 from agent_toolkit._testing.serve_browser_wi_support import _POST_APPROVAL_UWI, _entry_path, _set_entry_state
 from agent_toolkit._testing.serve_support import _disable_wi_git
 

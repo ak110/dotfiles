@@ -104,7 +104,7 @@ def _refresh_claude_quota(role: str) -> None:
         _LOG.warning("Claudeの使用率を取得し直せないため、直近の観測で判定する: %s", error)
 
 
-def _check_claude_quota(model_type: str) -> None:
+def check_claude_quota(model_type: str) -> None:
     if _config_resolution.PAYG_MODE.get() == "only":
         return
     override = CLAUDE_QUOTA_OVERRIDE.get()
@@ -422,7 +422,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             continue
                     try:
                         if engine == "claude":
-                            await run_file_operation(_check_claude_quota, model_type)
+                            await run_file_operation(check_claude_quota, model_type)
                         elif engine == "codex":
                             await codex_weekly_reserve.check_start(model_type)
                         session = await self._start_until_initialized(

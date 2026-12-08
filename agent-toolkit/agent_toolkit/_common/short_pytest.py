@@ -200,6 +200,7 @@ def hold(
     should_abort: collections.abc.Callable[[], bool] | None = None,
     on_wait: collections.abc.Callable[[execution_slot.SlotOwner | None], None] | None = None,
     on_wait_interval: execution_slot.WaitIntervalCallback | None = None,
+    priority: bool = False,
 ) -> collections.abc.Generator[None]:
     """専用の枠を取得し、抜けるまで保持する。引数は`execution_slot.hold`と同じ意味である。  pyfltr: allow-comment
 
@@ -216,6 +217,7 @@ def hold(
                     on_wait=on_wait,
                     on_wait_interval=on_wait_interval,
                     lock_dir=lock_dir(),
+                    priority=priority,
                 )
             )
         finally:
