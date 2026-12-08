@@ -100,7 +100,6 @@ class TestMutationTargetRepoParserOption:
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
     ) -> None:
-        """mainへ注入した基準時刻から再確認の期限を保存する。"""
         notes = _setup_notes(tmp_path)
         entry = wi_entry_files.write_awi(notes, "entry.md", state="processing", target_repo="github.com/example/foo")
         entry.write_text(entry.read_text(encoding="utf-8") + "\n## 再確認の手順\n\n上流の公開を確かめる。\n", encoding="utf-8")
