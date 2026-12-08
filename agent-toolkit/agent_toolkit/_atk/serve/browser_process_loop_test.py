@@ -272,15 +272,23 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
         assert await preview.evaluate("node => node.scrollWidth <= node.clientWidth"), "320pxでも省略されない"
 
 
-async def _within_status_without_scrolling(status: playwright.async_api.Locator, label: str) -> bool:
-    """見出しと値が、先頭までスクロールした状態欄の表示範囲に収まるか。  pyfltr: allow-comment"""
-    term = status.locator("dt", has_text=label)
-    value = term.locator("xpath=following-sibling::dd[1]")
-    await status.evaluate("element => { element.scrollTop = 0; }")
-    box, term_box, value_box = await status.bounding_box(), await term.bounding_box(), await value.bounding_box()
-    assert box is not None and term_box is not None and value_box is not None
-    bottom = box["y"] + await status.evaluate("element => element.clientHeight")
-    return term_box["y"] >= box["y"] and value_box["y"] + value_box["height"] <= bottom + 1
+async def _within_status_without_scrolling(status: playwright.async_api.Locator, *labels: str) -> list[str]:
+    """先頭までスクロールした状態欄の表示範囲に、見出しか値が収まらないラベルを返す。  pyfltr: allow-comment"""
+    return await status.evaluate(
+        """(element, labels) => {
+          element.scrollTop = 0;
+          const box = element.getBoundingClientRect();
+          const bottom = box.top + element.clientHeight;
+          const terms = [...element.querySelectorAll("dt")];
+          return labels.filter(label => {
+            const term = terms.find(item => item.textContent.includes(label));
+            const value = term?.nextElementSibling;
+            if (!term || value?.tagName !== "DD") return true;
+            return term.getBoundingClientRect().top < box.top || value.getBoundingClientRect().bottom > bottom + 1;
+          });
+        }""",
+        list(labels),
+    )
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -485,9 +493,8 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
         await expect(status).to_contain_text("4本（通常のレーンのWI 10・4・1件、統合レーン 1本）")
         for width in (320, 1280):
             await page.set_viewport_size({"width": width, "height": 640})
-            for label in ("要打ち手", "稼働中のレーン"):
-                inside = await _within_status_without_scrolling(status, label)
-                assert inside, f"{width}pxで「{label}」が状態欄の表示範囲の外にある"
+            outside = await _within_status_without_scrolling(status, "要打ち手", "稼働中のレーン")
+            assert not outside, f"{width}pxで{outside}が状態欄の表示範囲の外にある"
 
         # 要打ち手の要因が未確認で並び数行になっても、  pyfltr: allow-comment
         # レーンの行と要打ち手の見出しは欄の先頭の表示範囲に残る。  pyfltr: allow-comment
@@ -500,7 +507,7 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
         actions = status.locator("dt", has_text="要打ち手").locator("xpath=following-sibling::dd[1]")
         await expect(actions).to_contain_text("Codexのサブスクリプション委譲の停止：未確認")
         await expect(actions).to_have_text(re.compile(r"^オーケストレーターの停止、"), timeout=1000)
-        assert await _within_status_without_scrolling(status, "稼働中のレーン"), "要打ち手が長い時にレーンの行が欄の外"
+        assert not await _within_status_without_scrolling(status, "稼働中のレーン"), "要打ち手が長い時にレーンの行が欄の外"
         await status.evaluate("element => { element.scrollTop = 0; }")
         box, term_box = await status.bounding_box(), await status.locator("dt", has_text="要打ち手").bounding_box()
         assert box is not None and term_box is not None
