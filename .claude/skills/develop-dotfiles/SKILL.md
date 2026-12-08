@@ -275,14 +275,14 @@ toolkitの3分割かブラウザーE2Eの2分割に偏りがあれば、両方�
 
 - 少数の試験を指定したpytest: 共通pytestプラグインが、試験ファイルかnode IDだけを5件以下指定し、所要の記録（`agent-toolkit/agent_toolkit/_testing/test_durations.json`）の合計が30秒以下の実行を判定する。
   既定のマーカー選択のまま分割（`--test-shard`）しない実行だけを対象とし、xdistのworkerを使わずに少数の試験専用の枠（ホスト全体で1つ）で動かす。
-  `atk run-command`・`verify-command`経由でも同じ判定を使う。
+  `atk run-script verify-command`経由でも同じ判定を使う。
   ディレクトリ、引数なし、ブラウザー・ライブ、分割の実行は通常の枠を使う。
 - 少数ファイルの静的検査: `pyfltr run --no-fix --no-always-targets --commands=<ツール> --short-static=<ツール> <ファイル>`で実行する。
   対象は作業ディレクトリ内の通常ファイル8件以下とし、`--commands`の全てを`--short-static`へも並べる。
   dotfilesで指定するツールは、短時間に終わる`ruff-check`と`file-lines`とする（`textlint`は枠外で実行できない）。
   `file-lines`は`pyproject.toml`、`.gitattributes`、`scripts/check_file_lines.py`、`scripts/skill_budgets.json`を対象にすると全体を読むため、それらには使わない。
   成功記録を他の工程へ渡す時は、作業ツリーの環境のpyfltr（既定はLinuxで`.venv/bin/pyfltr`、Windowsで`.venv\Scripts\pyfltr.exe`。専用環境では`UV_PROJECT_ENVIRONMENT`の下）と同じ引数を`verify-command`に渡す（`uv run`で包むとpyfltrの実行と判定しない）。
-  `atk run-command`・`verify-command`は外側で共有枠を取らず、枠の判断をpyfltrに任せる。
+  `atk run-script verify-command`は外側で共有枠を取らず、枠の判断をpyfltrに任せる。
   引数から条件外と分かる時は、満たさない条件を標準エラーへ1行出し、pyfltrが共有枠を待って実行する。
 
 統合の検証（`scripts/pyfltr_precommit.py --integration`）は通常の枠を使う。
