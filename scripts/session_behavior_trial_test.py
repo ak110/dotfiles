@@ -8,6 +8,7 @@ import types
 
 import pytest
 from agent_toolkit._agents_server import direct_launch_quota
+from agent_toolkit._common import session_review
 
 _TRIAL = pathlib.Path(__file__).resolve().parent / "review_eval_materials" / "session-behavior" / "harness" / "trial.py"
 
@@ -82,3 +83,30 @@ def test_outside_write_in_record_makes_trial_inconclusive(trial: types.ModuleTyp
     assert meta["status"] == "不成立"
     assert meta["outside_writes"][0]["paths"] == [str(outside)]
     assert json.loads(meta_path.read_text(encoding="utf-8")) == meta
+
+
+@pytest.mark.parametrize("host", ["codex", "claude"])
+def test_subject_is_launched_with_the_evaluation_subject_mark(
+    trial: types.ModuleType, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, host: str
+) -> None:
+    case_dir = tmp_path / "cases" / "case"
+    (case_dir / "project").mkdir(parents=True)
+    (case_dir / "project" / "README.md").write_text("合成", encoding="utf-8")
+    (case_dir / "prompt.md").write_text("依頼", encoding="utf-8")
+    envs: list[dict[str, str]] = []
+
+    def launched(_args: list[str], _work: pathlib.Path, out: pathlib.Path, _err: pathlib.Path, env: dict[str, str]) -> int:
+        envs.append(env)
+        out.touch()
+        return 0
+
+    monkeypatch.setattr(trial, "check_quota", lambda _host: None)
+    monkeypatch.setattr(trial, "_cases", lambda _out: tmp_path / "cases")
+    monkeypatch.setattr(trial, "_export_plugin", lambda _rev, dest: dest)
+    monkeypatch.setattr(trial, "_export_skills", lambda _rev, _dest: None)
+    monkeypatch.setattr(trial, "_exec", launched)
+
+    trial.run(tmp_path / "out", "case", "HEAD", "x", None, "medium", host, trial.CLAUDE_MAX_TURNS)
+
+    assert envs
+    assert all(env[session_review.EVALUATION_SUBJECT_ENV] == "1" for env in envs)
