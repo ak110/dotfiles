@@ -238,7 +238,9 @@ WIの選定はprocess-wiが担う。
   このテストは隔離したHOMEで実際のuvを動かし、post-applyの`uv tool install`を確かめる。
 - Function hooksモジュール（`agent-toolkit/hooks/`の`*.ts`・`*.tsx`）: 変更パスを渡した`pyfltr run`で`function-hooks-types`を実行する。
   CIは生成型を用意しない。
-  Claude Codeの`plugin-authoring`で生成した`claude-code.d.ts`を環境変数`FUNCTION_HOOKS_TYPES`へ絶対パスで渡し、一時設定と生成型はcommitしない。
+  検査はPATH上の`claude`と同じバージョンの`plugin-authoring`の型を一時領域から自動で探す。
+  見つからない時は、検査の出力が実行中のセッションのバージョンに応じた次の操作と、使える別バージョンの型のパスを示す。
+  一時設定と型はcommitしない。
   モジュールのテストは、同じPATH上の`claude`で`claude plugin test <worktree>/agent-toolkit`を実行する（引数はプラグインのルートで、`agent-toolkit/hooks`を渡すと`hooks/hooks.json`が見つからずエラーになる）。
 - CIのコンテナージョブで`uv sync`が読む入力を変えたら`make ci-deps-check`を実行する。
   入力は`.python-version`、`ci.yaml`のmatrixのPythonのバージョンと「ネイティブ依存インストール」ステップ、リポジトリ直下の`uv.lock`と`pyproject.toml`の依存の宣言・`[tool.uv]`である。
@@ -485,8 +487,7 @@ push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に�
 
 1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
 2. 生成型を前提とする`function-hooks-types`を単独で先に実行する（`uv run --frozen pyfltr run --commands=function-hooks-types`）。
-   型が未展開で終了2になったら、本書「変更範囲の検証の値」のFunction hooksモジュールの項のとおり型を用意する。
-   型を`FUNCTION_HOOKS_TYPES`で渡し、同じコマンドを再実行する。
+   型が未展開で止まったら（検査コマンドの終了コード2。pyfltrの`command`レコードの`rc`で、pyfltr全体の終了コードは1）、出力が示す操作を取って同じコマンドを再実行する。
 3. CIのpyfltrで無効にしている残りのチェックのうち、CIのジョブが実行しないものを実行する。
    CIとローカルの担当は `.claude/skills/develop-dotfiles/references/verification-publishing.md` の一覧で照合する。
 
