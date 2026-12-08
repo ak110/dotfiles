@@ -243,9 +243,11 @@ def test_orchestrator_directive_reaches_every_successor_until_cleared(
 def test_worker_improvements_carry_how_the_receiving_turn_handles_them(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     """担当の返却の改善点は件数とともに、受付に記録して最終応答へ書かない扱いを受領の伝言で示す。  pyfltr: allow-comment
 
-    コードブロックの中の標識と同じ行の重複は数えず、改善点の無い返却には扱いを添えない。
+    コードブロックの中の標識と同じ行の重複は数えず、改善点の無い返却と同じ伝言の他の用件には扱いを添えない。
     """
     supervisor, _ = _started(tmp_path, ops)
+    (tmp_path / "supervisor" / "inbox").mkdir(parents=True)
+    (tmp_path / "supervisor" / "inbox" / "a.json").write_text(json.dumps({"text": "キューを再判定して"}), encoding="utf-8")
     ops.end(
         "worker-a",
         text="状態: completed\n気付いた改善点: Aが遅い\n- 気付いた改善点: Bが無い\n気付いた改善点: Aが遅い\n"
@@ -253,8 +255,50 @@ def test_worker_improvements_carry_how_the_receiving_turn_handles_them(tmp_path:
     )
     ops.end("worker-b")
     text = _deliver(supervisor, ops, NOW + 5)
-    worker_a, worker_b = re.split(r"^(?=- \[end-)", text, flags=re.MULTILINE)[1:]
-    assert "worker-a" in worker_a and "worker-b" in worker_b
+    items = re.split(r"^(?=- \[)", text, flags=re.MULTILINE)[1:]
+    worker_a = next(item for item in items if "worker-a" in item)
+    worker_b = next(item for item in items if "worker-b" in item)
+    other = next(item for item in items if "キューを再判定して" in item)
     assert "改善点2件" in worker_a
     assert "improvement-intake" in worker_a and "最終応答" in worker_a
     assert "improvement-intake" not in worker_b
+    assert "improvement-intake" not in other, "同じ伝言で届いた他の用件の項目には扱いを添えない"
+
+
+def test_improvements_in_mid_turn_notices_carry_the_same_handling(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """担当がturnの途中で送った通知の改善点にも、受付へ残して最終応答へ書かない扱いを添える。  pyfltr: allow-comment"""
+    supervisor, _ = _started(tmp_path, ops)
+    ops.notice("worker-a", text="気付いた改善点: Cが重い")
+    ops.notice("worker-b", text="CIが失敗した")
+    text = _deliver(supervisor, ops, NOW + 5)
+    items = re.split(r"^(?=- \[)", text, flags=re.MULTILINE)[1:]
+    worker_a = next(item for item in items if "worker-a" in item)
+    worker_b = next(item for item in items if "worker-b" in item)
+    assert "改善点1件" in worker_a and "improvement-intake" in worker_a
+    assert "improvement-intake" not in worker_b
+
+
+def test_improvements_in_a_notice_collected_with_the_end_are_counted_with_the_return(
+    tmp_path: pathlib.Path, ops: FakeOps
+) -> None:
+    """終了と同じ回収で届いた通知の改善点は、返却の改善点と合わせて終了の項目の件数に数える。  pyfltr: allow-comment"""
+    supervisor, _ = _started(tmp_path, ops)
+    notice = tmp_path / "worker.notices.md"
+    notice.write_text("気付いた改善点: Dが無い", encoding="utf-8")
+    report = tmp_path / "worker.md"
+    report.write_text("状態: completed\n気付いた改善点: Eが遅い", encoding="utf-8")
+    ops.seq = 1
+    ops.entries.append(
+        {
+            "seq": 1,
+            "keys": ["end:worker:1:turn-1", "notice:worker:n-1"],
+            "recipient": supervisor.supervisor_id,
+            "row": {
+                "session_id": "worker",
+                "status": "completed",
+                "agent_message_path": str(report),
+                "notice_path": str(notice),
+            },
+        }
+    )
+    assert "改善点2件" in _deliver(supervisor, ops, NOW + 5)

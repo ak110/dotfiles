@@ -66,6 +66,8 @@ class Inbox(Audits):
                     "notice": True,
                     "body": self._keep_body(entry["seq"], row.get("notice_path")),
                 }
+                if improvements := _improvement_count(item["body"]):
+                    item["improvements"] = improvements
                 st.pending.append(item)
             elif (
                 session not in own
@@ -83,7 +85,7 @@ class Inbox(Audits):
                     item["next_action"] = row["next_action"]
                 if notices := self._keep_body(entry["seq"], row.get("notice_path"), suffix="-notices"):
                     item["notices"] = notices
-                if improvements := _improvement_count(item["body"]):
+                if improvements := _improvement_count(item["body"]) + _improvement_count(notices):
                     item["improvements"] = improvements
                 st.pending.append(item)
             st.ingested = entry["seq"]
@@ -170,7 +172,7 @@ class Inbox(Audits):
 
 
 def _improvement_count(body: str | None) -> int:
-    """担当の返却の行頭の`気付いた改善点:`の件数。受領turnの扱いを伝言で示すために数える。  pyfltr: allow-comment"""
+    """担当の返却か通知の行頭の`気付いた改善点:`の件数。受領turnの扱いを伝言で示すために数える。  pyfltr: allow-comment"""
     if body is None:
         return 0
     try:
