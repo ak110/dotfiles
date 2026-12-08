@@ -9,6 +9,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
+from agent_toolkit._common import session_activity
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.git_sync_support import reject_pushes
@@ -350,6 +351,11 @@ def _assert_guidance_order(err: str) -> None:
 def test_released_holder_cannot_finish_an_item_another_agent_reclaimed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """着手した会話のプロセスは実行環境の親プロセスに依らないよう固定し、終了の判定は観測側の`alive=False`で与える。
+
+    pyfltr: allow-comment
+    """
+    monkeypatch.setattr(session_activity, "host_process", lambda: session_activity.HostProcess("claude", _PROCESS))
     remote, host_a, host_b = _clones(tmp_path, None, state="inbox")
     assert _atk(host_a, "session-a", monkeypatch, tmp_path, "start-processing") == 0
     first = _remote_state(remote)[0][lease.KEY]["id"]
