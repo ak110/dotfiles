@@ -37,6 +37,7 @@ from agent_toolkit._agents_server import delegation_ownership as ownership
 from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.service_publication_test import _coordinator
 from agent_toolkit._common import (
+    registry_index,
     runtime_environment,
     session_activity,
     session_registry,
@@ -123,7 +124,7 @@ async def test_partial_batch_transfer_refreshes_statusline(tmp_path, monkeypatch
     monkeypatch.setattr(handoff, "_require_predecessor", AsyncMock())
     monkeypatch.setattr(handoff, "_physical_parent", lambda _: "former")
     monkeypatch.setattr(handoff, "_wait_source", lambda *_: ("former", "root.json"))
-    monkeypatch.setattr(session_registry, "delegation_children", lambda **_: {"former": children})
+    monkeypatch.setattr(registry_index, "delegation_children", lambda **_: {"former": children})
 
     def resolve(child, **_):
         if child == "second" and not conflict:
