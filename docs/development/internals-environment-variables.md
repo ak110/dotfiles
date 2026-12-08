@@ -30,7 +30,8 @@
   Function hooks moduleは参照しない。
 - `AGENT_TOOLKIT_SLOT_PRIORITY`: `agents_server`が`exec`の`担当種別: CI修正担当`の起動本文から導き、Claude・Codex・CLI turnの委譲先のプロセスへ`1`を渡す。
   直接pytest（共通pytestプラグイン）、`atk run-script verify-command`、commitの枠取得、`scripts/pyfltr_precommit.py`が読み、pyfltrの共有実行枠と少数の試験の専用枠を優先で要求する。
-  `pyfltr run --short-static`は外側で枠を取らずpyfltrに任せるため、この値では優先されない。
+  pyfltr自身が枠を選ぶ実行（先頭の引数がpyfltrの`pyfltr run --short-static`と、統合時検証でpyfltrに枠を任せる工程）はこの値を読まないため、優先されない。
+  その実行で優先が要る時は、pyfltrへ`--slot-priority`を明示する（この場合は枠外の実行をせず、共有実行枠を優先で要求する）。
   値はCI修正担当のプロセスの環境にあり、担当の終了で消える。
   CI修正担当がさらに起動する担当へは渡さない（`child_environment`が環境から除く）。
   `atk lane integrate`は、CI修正担当を起動したレーンの印（所有登録と同じ場所の`<レーン>.ci-fix`）があれば、統合時検証の子へ同じ値を渡す。

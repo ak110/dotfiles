@@ -592,8 +592,11 @@ publish-changesで、バージョン・生成物、push、CI、公開後の操�
    満枠なら部分統合済みレーンを`atk lane recover --lane <割当識別子>`で中断して空け、修正の検収後に再開する。
    この起動だけで、CI修正担当の検証（共通pytestプラグインを使う直接のpytest、`atk run-script verify-command`、commitのhook）とそのレーンの`atk lane integrate`の統合時検証は、共有実行枠を待つ通常の検証より先に次の空き枠を取る。
    実行中の検証は中断しないため、オーケストレーターは他のレーンへ検証の保留を追送しない。
-   `pyfltr run --short-static`は（直接でも`verify-command`経由でも）枠の判断をpyfltrに任せるため優先が効かず、枠外の条件を満たさなければ通常の順番で共有実行枠を待つ。
-   CI修正担当が共有実行枠を待つ`pyfltr run`を直接起動する時は、`--short-static`を外して`--slot-priority`（MCPのrunでは`slot_priority`）を付ける。
+   ただし枠をpyfltr自身が選ぶ実行では、この自動の優先は効かない。
+   該当するのは、`pyfltr run --short-static`を直接か`verify-command`の先頭の引数として起動した時と、統合時検証でpyfltrに枠を任せる工程である。
+   これらは枠外の条件を満たさなければ通常の順番で共有実行枠を待つ（`uv run`などのラッパーを挟んだ`verify-command`は外側が枠を取るため優先が効く）。
+   共有実行枠を待つ`pyfltr run`で優先が要る時は、CI修正担当も統合するレーン担当も`--slot-priority`（MCPのrunでは`slot_priority`）を付ける。
+   `--slot-priority`を付けると`--short-static`の枠外の実行は行われず、共有実行枠を優先で要求する。
 2. CI記録の7項目を `agent-toolkit:process-wi/references/publishing.md` の対応表でそろえる。
    修正認可根拠（WIの要求か回答、原因の変更を認可したユーザー発話の原文、既存の公開契約）を特定できなければ、修正を始めずユーザーへ確かめる。
 3. 最初の失敗からCI成功か工程の終了までを1つの修正系列とし、原因commitが変わっても修正回数・CI記録・レビュー指摘管理表・`修正系列の開始時のHEAD`を引き継ぐ。
