@@ -38,3 +38,22 @@ def test_codex_details_reference_separates_inline_body_from_trailing_reference(t
     assert (result == (notice, saved)) is expected
     if not expected:
         assert persisted_output_reference.reference_path(reference) == saved
+
+
+@pytest.mark.parametrize("with_actual", [True, False])
+def test_codex_details_reference_ignores_reference_quoted_in_notice(tmp_path, with_actual):
+    quoted_path = tmp_path / "quoted.md"
+    actual_path = tmp_path / "actual.md"
+
+    def reference(path):
+        return message_format.auto_message(
+            f"{persisted_output_reference.CODEX_NOTICE_REFERENCE_PREFIX}{path}", source="pretooluse", kind="warn"
+        )
+
+    notice = message_format.auto_message(
+        "入力の引用:\n```text\n" + reference(quoted_path) + "\n```", source="read-delivery", kind="warn"
+    )
+    body = f"{notice}\n\n{reference(actual_path)}" if with_actual else notice
+    result = persisted_output_reference.codex_details_reference(body)
+
+    assert result == ((notice, actual_path) if with_actual else None)
