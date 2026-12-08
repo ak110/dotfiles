@@ -8,6 +8,7 @@ from agent_toolkit._atk import outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import constants as _constants
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
+from agent_toolkit._atk.wi import observation_record as _observation_record
 from agent_toolkit._atk.wi import uwi_body as _uwi
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import REPORT_TITLE_PREFIX, WI_TYPE_AWI, WI_TYPE_UWI
@@ -159,6 +160,20 @@ def reject_appendix_headings(message: str) -> None:
         next_action=(
             f"見出しを{names}のどれかに直す。反映内容と完成条件の項目には本文と前の追記から続く番号を付ける"
             "（`agent-toolkit:draft-wi/SKILL.md`「追記」）"
+        ),
+    )
+
+
+def reject_appended_reflection(message: str) -> None:
+    now = datetime.datetime.now(datetime.UTC).timestamp()
+    if not (problems := _observation_record.appended_reflection_problems(message, now)):
+        return
+    field = _observation_record.REFLECTION_FIELD
+    raise WebInputError(
+        f"追記を拒否した: 再開記録の`{field}`の書式が誤っている: {'、'.join(problems)}",
+        next_action=(
+            f"`- {field}: {_observation_record.REFLECTION_FORMAT}`の形に直して追記し直す"
+            "（`agent-toolkit:delegate/roles/publication.subagent.md`「延期adoptの終了」）"
         ),
     )
 
