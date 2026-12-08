@@ -29,7 +29,7 @@ description: >
 | 配布するプラグインの文書、スキル、役割の契約を編集する、機構や外部インターフェースの変更に伴う文書と生成物の追随先を確定する、観測に基づく技術的条文と監査記録を扱う | 本書「付帯作業の扱い」以降の対象の節 |
 | 読込表の行を書く・直す | `agent-basics:agent-document-standards/SKILL.md`「読込表」 |
 | WI処理の工程や運用を担うスキル、`agent-toolkit/skills/delegate/roles/`の`<役割名>.subagent.md`、`atk wi`の実装、`agent-toolkit/agent_toolkit/_atk/run_skill.py`、`agent-toolkit/agent_toolkit/_atk/orchestrator.py`を編集する | `agent-toolkit:atk-mode/references/workflow-overview.md`を読む。ユーザーの判断、操作、観測結果が変わる時だけ、対応する`docs/guide/`の節も読む |
-| process-loop（`atk wi process-loop`）を変える | `docs/development/concepts-process-loop.md`に照らし、オーケストレーターの判断をコードへ置き換える局所修正を避ける。設計は`docs/development/design-process-loop-llm-orchestrator.md` |
+| process-loop（`atk wi process-loop`）を変える | `docs/development/design-process-loop-llm-orchestrator.md`「判断とコードの分担」に照らし、オーケストレーターの判断をコードへ置き換える局所修正を避ける。ユーザーが決めた目的と制約は`docs/development/concepts-process-loop.md` |
 | スキル（`SKILL.md`、`references/`）を新設・編集する | `agent-basics:agent-document-standards/references/agent-skills.md` |
 | `.ps1`、`.ps1.tmpl`、`.psm1`、`.psd1`を編集する | `agent-basics:coding-standards/references/powershell.md` |
 | レビュー担当への指示かモデルの割り当てを変える、レビュー評価の事例・合成素材を足す・直す | 本書「レビュー役割の評価」、 `.claude/skills/agent-toolkit-edit/references/review-eval-set.md`（課題の対応） |
@@ -333,12 +333,14 @@ XMLタグの境界と属性の書き方は`agent-basics:agent-document-standards
 
 - 反復の抑止は`agent_toolkit._hooks.notice`の`formatter`と`warning_formatter`が行い、単位は同じ会話、呼び出し主体、操作範囲である。
 - 既存の呼び出し元が渡す`removable_cause`、`escalate_on_repeat`、`summary`は、入力の受理形式を保つために受け付けるが、回数の通知と遮断への格上げの判定には使わない。
-- 資料の取得・スキルの起動の案内は遮断しない（[操作スキルの取得](../../../docs/development/internals-session-state-operation-skills.md)、[作業契約の取得](../../../docs/development/internals-session-state-planning.md)）。
+- 資料の取得・スキルの起動の案内は遮断せず、規範を読まないと書けない引数による拒否も置かない（[操作スキルの取得](../../../docs/development/internals-session-state-operation-skills.md)、[作業契約の取得](../../../docs/development/internals-session-state-planning.md)）。
   読み取りの観測はホストごとにhook入力の形が違い、観測できないホストでは遮断から回復できなくなるためである。
 
 ## 通知本文の整形
 
 hookの通知は共有のformatterで作る。
+hookは規範・資料の本文を配送せず、起動するスキルの名前と資料の所在だけを示す（Codexの読取の出力省略を補う目的でも追加文脈へ本文を載せない）。
+本文の配送は会話の文脈を消費し、スキルと読込表による読込と二重の経路になるためである。
 
 生成関数の呼び出し例は `.claude/skills/agent-toolkit-edit/references/hooks.md` にある。
 
@@ -476,6 +478,8 @@ WIのfrontmatterは、履歴を保つ、正本に接続できない時に読む�
 - 全てのエンドユーザーに共通の権限設定は、配布原本の`share/claude_settings_json_managed*.json`に書き、`pytools/_internal/update_claude_settings.py`が`~/.claude/settings.json`へ反映する。
   特定のホストか本リポジトリだけの設定は、リポジトリ直下の`.claude/settings.local.json`（Gitの管理外）に置く。
   読み取り専用のコマンドには、引数を指定しない`Bash`の許可ルールを使う。
+- auto modeの許可ルールの文面は、変化しやすい識別子（サブコマンド名、オプションの完全な綴り、個別ファイルのパス）を列挙せず、操作の種別で書く。
+  識別子の改名のたびにルールが外れ、正当な操作が拒否されるためである。
 - 秘匿ファイルの読み取りを禁じる`permissions.deny`は共通の配布原本に書かず、そのファイルがある各プロジェクトの`.claude/settings.json`に置く。
   ディレクトリを含まないglob（`Read(*.key)`など）は任意の深さに一致し、全てのプロジェクトのディレクトリの探索で確認のダイアログを出すためである。
   globの一致の仕方は`agent-basics:agent-document-standards/SKILL.md`「PermissionRequest」にある。

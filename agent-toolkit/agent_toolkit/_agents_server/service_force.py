@@ -16,7 +16,7 @@ from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import mcp_tools, service_rpc
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._common import reclaim_records, session_launchers, session_registry
+from agent_toolkit._common import reclaim_records, registry_index, session_launchers, session_registry
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 
@@ -316,7 +316,7 @@ class ServiceForceControl:
         verified: dict[str, _TurnStamp] = {}
         quiet = False
         while True:
-            children = await run_file_operation(session_registry.delegation_children, state_root=state_root)
+            children = await run_file_operation(registry_index.delegation_children, state_root=state_root)
             descendants = _descendant_launchers(children, identifier)
             pending, failures, lost = await run_file_operation(_pending_launches, state_root, identifier)
             if (descendants or pending or failures or lost) and (

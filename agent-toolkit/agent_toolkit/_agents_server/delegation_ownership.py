@@ -6,7 +6,7 @@ import json
 import logging
 import pathlib
 import sqlite3
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator, Generator, Iterable
 
 from agent_toolkit._common import file_lock, session_layout, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
@@ -15,6 +15,8 @@ lazy from agent_toolkit._agents_server import wait_journal, wait_legacy
 lazy from agent_toolkit._agents_server.file_operations import run_file_operation
 
 _LOG = logging.getLogger(__name__)
+_LOOKUP_CHUNK = 500
+"""`lookup_many`が1文で照会するsessionの上限。SQLiteの変数の上限（古い版で999）より小さく取る。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -88,6 +90,35 @@ def lookup(session_id: str, root: pathlib.Path | None = None) -> Transfer | None
             session_id,
         )
         return _transfer(rows[0]) if rows else None
+
+
+def lookup_many(session_ids: Iterable[str], root: pathlib.Path | None = None) -> dict[str, Transfer]:
+    """複数のsessionの移譲を1回の接続で引く。移譲の無いsessionは結果に含めない。  pyfltr: allow-comment
+
+    待機の1周で対象ごとに`lookup`を繰り返すと、対象数に比例してデータベースを開くため、1周の照会をこれへまとめる。
+    """
+    identifiers = sorted(set(session_ids))
+    if not identifiers:
+        return {}
+    with _connect(root) as connection:
+        if connection is None:
+            return {}
+        found: dict[str, Transfer] = {}
+        for start in range(0, len(identifiers), _LOOKUP_CHUNK):
+            chunk = identifiers[start : start + _LOOKUP_CHUNK]
+            try:
+                placeholders = ",".join("?" * len(chunk))
+                rows = connection.execute(
+                    "SELECT session_id, owner, physical_parent, source_root, source_writer FROM ownership "  # noqa: S608
+                    f"WHERE session_id IN ({placeholders})",
+                    chunk,
+                )
+                found.update((transfer.session_id, transfer) for transfer in map(_transfer, rows))
+            except sqlite3.OperationalError as error:
+                if str(error) == "no such table: ownership":
+                    return {}
+                raise
+        return found
 
 
 def children(owner: str, root: pathlib.Path | None = None) -> list[Transfer]:

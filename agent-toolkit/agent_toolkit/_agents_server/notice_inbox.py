@@ -5,6 +5,8 @@ import json
 import logging
 import pathlib
 from collections import defaultdict
+from collections.abc import Callable, Mapping
+from typing import Any
 
 from agent_toolkit._agents_server import delegation_ownership, shared_layout
 from agent_toolkit._agents_server.result_projection import public_notice
@@ -20,8 +22,15 @@ def recipient_matches(
     state_root: pathlib.Path | None = None,
     *,
     observed_writer: dict | None = None,
+    transfers: Mapping[str, delegation_ownership.Transfer] | None = None,
+    load_registry: Callable[[pathlib.Path], Any] | None = None,
 ) -> bool | None:
-    if (transfer := delegation_ownership.lookup(session_id, state_root)) is not None:
+    """`transfers`を渡すと、移譲を照会せずにその写し（`lookup_many`の結果）から引く。
+
+    `load_registry`を渡すと、起動元の読取で登録簿の記録をそれから読む。  pyfltr: allow-comment
+    """
+    transfer = delegation_ownership.lookup(session_id, state_root) if transfers is None else transfers.get(session_id)
+    if transfer is not None:
         return (
             transfer.owner == recipient_session_id
             and root_session_id == transfer.source_root
@@ -35,7 +44,9 @@ def recipient_matches(
     owner = sessions.get(session_id, {}).get("owner_status_file")
     if owner is not None:
         return owner == owner_status_file
-    launcher = session_launchers.read_launcher(session_registry.registry_directory(state_root) / f"{session_id}.json")
+    launcher = session_launchers.read_launcher(
+        session_registry.registry_directory(state_root) / f"{session_id}.json", load=load_registry
+    )
     return None if launcher is None else launcher == recipient_session_id
 
 
