@@ -12,14 +12,12 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import os
 import pathlib
-from collections.abc import Iterator
 from typing import Any
 
 import psutil
 
-from agent_toolkit._common import derived_index, process_identity, session_layout, session_registry
+from agent_toolkit._common import derived_index, process_identity, registry_index, session_layout, session_registry
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.process_identity import ProcessIdentity, recorded_processes
 from agent_toolkit._common.session_registry_state import released_identity
@@ -54,7 +52,9 @@ def released_leftovers(state_root: pathlib.Path | None = None) -> list[Leftover]
     records = derived_index.refreshed(
         state_root / "agents-server" / "released-processes-index.json",
         derived_index.code_version(__name__),
-        _listed(session_registry.registry_directory(state_root)),
+        registry_index.listed_records(
+            session_registry.registry_directory(state_root), depth=1, valid=session_layout.valid_session_id
+        ),
         _derive,
         _encode,
         _decode,
@@ -90,23 +90,6 @@ def released_leftovers(state_root: pathlib.Path | None = None) -> list[Leftover]
                 )
             )
     return found
-
-
-def _listed(directory: pathlib.Path) -> Iterator[tuple[str, pathlib.Path, list[int]]]:
-    try:
-        with os.scandir(directory) as listed:
-            items = list(listed)
-    except FileNotFoundError, NotADirectoryError:
-        return
-    for item in items:
-        stem = item.name.removesuffix(".json")
-        if stem == item.name or not session_layout.valid_session_id(stem):
-            continue
-        try:
-            stat = item.stat(follow_symlinks=False)
-        except FileNotFoundError:
-            continue
-        yield stem, pathlib.Path(item.path), derived_index.identity(stat)
 
 
 def _derive(_session_id: str, path: pathlib.Path) -> _Record | None:

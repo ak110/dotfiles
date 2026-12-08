@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import contextlib
+import datetime
 import json
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk.usage_limit_policy import should_wait
+from agent_toolkit._common import codex_reserve, usage_settings
 
 # engineの可用性に起因し、別候補なら結果が変わり得る失敗の識別子。
 # `codex app-server generate-json-schema`が出力する`CodexErrorInfo`列挙のうち、
@@ -100,3 +103,19 @@ def unavailable_reason(
     if status is not None:
         return api_status_reason(status)
     return other_reason(error) if other_reason is not None else None
+
+
+def codex_limit_retained_until(session: SessionState, now: datetime.datetime) -> datetime.datetime | None:
+    """Codexの利用上限の記録を保つ解除時刻を、失敗の`resetsAt`か使用量の観測の上限到達から返す。  pyfltr: allow-comment"""
+    error = failure_error(session)
+    if session.engine != "codex" or error is None or error_info_reason(error) != "usageLimitExceeded":
+        return None
+    window = error.get("usageLimit")
+    raw = window.get("resetsAt") if isinstance(window, dict) else None
+    if isinstance(raw, str):
+        with contextlib.suppress(ValueError, OverflowError, OSError):
+            resets_at = usage_settings.deadline(raw)
+            if resets_at > now.timestamp():
+                return datetime.datetime.fromtimestamp(resets_at, datetime.UTC)
+    observed = codex_reserve.limit_reached_reset(now=now.timestamp())
+    return None if observed is None else datetime.datetime.fromtimestamp(observed, datetime.UTC)

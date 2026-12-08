@@ -820,6 +820,7 @@ export function createSettingsView({content, navigation, actions}) {
       const output = element("p", "", "settings-row-result");
       output.setAttribute("role", "status");
       engineOrderApply = button("適用", () => {
+        if (engineOrderApply.getAttribute("aria-disabled") === "true") return undefined;
         const name = engineOrderSelect.value;
         return actions.run("", {action: "engine-order", engine_order: name}, output, `${name} を保存しました。`);
       });
@@ -849,7 +850,8 @@ export function createSettingsView({content, navigation, actions}) {
     engineOrderSelect.value = engineOrderTouched && options.includes(active) ? active : exact?.[0] ?? "";
     const values = local.engine_orders[engineOrderSelect.value];
     engineOrderChanges.replaceChildren(...(values ? [engineOrderTable(values, local)] : []));
-    engineOrderApply.disabled = !values || !engineOrderChanges.querySelector(".engine-order-changed");
+    if (!values || !engineOrderChanges.querySelector(".engine-order-changed")) engineOrderApply.setAttribute("aria-disabled", "true");
+    else engineOrderApply.removeAttribute("aria-disabled");
     let candidates = engineOrderBlock.querySelector("[data-model-candidates]");
     if (!candidates) {
       candidates = element("details", "", "settings-row");

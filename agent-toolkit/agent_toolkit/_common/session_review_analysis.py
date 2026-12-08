@@ -6,6 +6,8 @@ from collections import Counter
 
 from agent_toolkit._common import atomic_file, markdown_headings, review_batch_observation, session_review
 
+_INITIAL = "未着手"
+
 
 def _analysis_ids(targets: list[session_review.PendingGeneration]) -> list[str]:
     counts = Counter(target.session_id for target in targets)
@@ -28,6 +30,8 @@ def ensure(writer: session_review.BatchWriter) -> pathlib.Path:
             "",
             "## 対象ごとの分析",
             "",
+            review_batch_observation.states_guide(review_batch_observation.TARGET_STATES),
+            "",
             "| 対象ID | 状態 | conversation_path | candidates_path | stats_path | reference_document |"
             " partial_analysis | mandatory_candidates | 欠測・回復した範囲 | 結論 |",
             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
@@ -36,7 +40,7 @@ def ensure(writer: session_review.BatchWriter) -> pathlib.Path:
             item = prepared.get((target.host, target.session_id), {})
             fields = (
                 analysis_id,
-                "未着手",
+                _INITIAL,
                 item.get("conversation_path"),
                 item.get("candidates_path"),
                 item.get("stats_path"),
@@ -57,9 +61,9 @@ def ensure(writer: session_review.BatchWriter) -> pathlib.Path:
                 "",
                 "## 横断の集計",
                 "",
-                *(f"- {label}: 未着手" for label in review_batch_observation.AGGREGATES.values()),
-                "- hookの所要: 未着手",
-                "- CI履歴: 未着手",
+                review_batch_observation.states_guide(review_batch_observation.AGGREGATE_STATES),
+                "",
+                *(f"- {label}: {_INITIAL}" for label in review_batch_observation.AGGREGATE_ROWS),
                 "",
             )
         )
@@ -77,4 +81,8 @@ def unfinished(manifest: pathlib.Path, batch: session_review.ReviewBatch) -> tup
         if line.startswith("|") and line.count("|") >= 3:
             _, session_id, state, _ = line.split("|", 3)
             states.setdefault(session_id.strip(), []).append(state.strip())
-    return tuple(analysis_id for analysis_id in _analysis_ids(batch.targets) if states.get(analysis_id) != ["完了"])
+    return tuple(analysis_id for analysis_id in _analysis_ids(batch.targets) if not _complete(states.get(analysis_id, [])))
+
+
+def _complete(states: list[str]) -> bool:
+    return len(states) == 1 and review_batch_observation.TARGET_STATES.get(states[0], (False, ""))[0]
