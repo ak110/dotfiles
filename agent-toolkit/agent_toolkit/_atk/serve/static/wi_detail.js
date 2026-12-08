@@ -2,7 +2,7 @@ import {formatDisplayTime, readFailure} from "./common.js";
 // WI詳細の表示・選択と外部更新時の入力保護。
 import {
   DELETABLE_STATES, EDITABLE_STATES, FRONTMATTER_EXCLUDED_KEYS, MUTABLE_STATES, PROCESSABLE_STATES,
-  TERMINAL_STATES, byId, deleteEntrySnapshot, entryKey, wiState
+  TERMINAL_STATES, byId, deleteEntrySnapshot, entryKey, ownerText, wiState
 } from "./wi_state.js";
 import {
   entrySelectionFromUrl, entryStateText, refreshCooldownDisplays, stateLabel
@@ -108,6 +108,7 @@ function renderMetadata(entry, metadata) {
   if (entry.answered === true || entry.answered === false) {
     appendMetadataItem(metadata, 'answered', entry.answered);
   }
+  if (entry.owner) appendMetadataItem(metadata, 'owner', ownerText(entry.owner));
   const items = metadataEntries(entry);
   for (const item of items) {
     const key = item.key;
@@ -216,7 +217,8 @@ export function setDetailMode(mode) {
   byId('reject-button').hidden = mutating || !mutable || wiState.currentEntry.kind !== 'awi';
   byId('hold-button').hidden = mutating || !(processable || terminal);
   byId('unhold-button').hidden = mutating || !held;
-  byId('return-to-inbox-button').hidden = mutating || !terminal;
+  // 処理中の項目も、続けないと決めたユーザーが詳細から直接inboxへ戻せるようにする（所有はサーバーの保存で外れる）。 pyfltr: allow-comment
+  byId('return-to-inbox-button').hidden = mutating || !(terminal || wiState.currentEntry?.state === 'processing');
   byId('delete-button').hidden = mutating || !deletable;
   byId('save-entry-button').hidden = !editing;
   byId('save-user-comment-button').hidden = !commenting;

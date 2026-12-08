@@ -5,6 +5,7 @@
 """
 
 import pathlib
+import re
 import subprocess
 import typing
 from typing import Any
@@ -293,11 +294,13 @@ def test_list_shows_state_priority_and_readiness_labels(tmp_path: pathlib.Path, 
 
     out = capsys.readouterr().out
     assert "fb-inbox.md: github.com/example/foo [inbox/normal/ready] in-body" in out
-    assert "fb-proc.md: github.com/example/foo [processing/normal/ready] proc-body" in out
-    assert (
-        "fb-hold.md: github.com/example/foo [hold/normal/complete] held_at=未記録 held_by=未記録 hold_reason=未記録 hold-body"
-        in out
+    assert re.search(
+        r"^fb-proc\.md: github\.com/example/foo \[processing/normal/ready\]"
+        r" owner=legacy@fixture-host owner_status=other_host elapsed=\d+d\d+h proc-body$",
+        out,
+        re.MULTILINE,
     )
+    assert "fb-hold.md: github.com/example/foo [hold/normal/complete] hold-body" in out
     assert "fb-rejected.md: github.com/example/foo [rejected/normal/complete] rejected-body" in out
 
 

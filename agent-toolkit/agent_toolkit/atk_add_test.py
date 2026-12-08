@@ -76,8 +76,8 @@ def test_wi_commands_report_only_their_results_with_pending_questions(
         ["grep", ".", "--skip-pull"],
         ["add", "--source=test", "--target-repo=github.com/example/repo", "--body-file", str(body)],
         ["edit", "entry.md", "--body-file", str(body)],
-        ["hold", "entry.md"],
-        ["unhold", "entry.md"],
+        ["hold", "entry.md", *(["--user-instruction"] if agent_environment else [])],
+        ["unhold", "entry.md", *(["--user-instruction"] if agent_environment else [])],
         ["adopt", "entry.md"],
     ]
     for command in commands:

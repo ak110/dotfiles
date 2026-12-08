@@ -5,7 +5,7 @@ description: >
   dotfilesの環境・専用worktree・一時複製・mise状態の準備、変更したatkの起動、依存更新、検証の選定・実行・判定、
   テストの配置・新設・編集・レビュー、テストとCIの所要、統合・公開・push前検証に使う。
   makeのupdate・test・format・setup-browser・setup-pwsh・test-browser、pyfltr・pytestの直接起動、画面の実描画も含む。
-  commit type・メッセージ方針・.gitmessageの編集、Claude Code・Codex本体のバイナリ調査、review-sessionの固有資料の特定、
+  commit type・メッセージ方針・.gitmessageの編集、Claude Code・Codex・Antigravity本体のバイナリ調査、review-sessionの固有資料の特定、
   dotfilesを含むprocess-wi（all-reposのオーケストレーターを含む）の所要目標と完了条件の適用時にも使う。
 ---
 
@@ -42,6 +42,9 @@ Rustのロックは `Cargo.toml` の制約内で更新し、fmt・clippy・test�
 
 公式資料と提供元のIssueで判断できない挙動は、実体のバイナリを`rg`の固定文字列検索（件数）とエスケープした正規表現（前後の文）で調べ、出力はmanaged-tempへ保存してから読む。
 タイムアウトと該当なしを区別し、件数が少なければ文字列テーブルとJavaScriptソースの両方の一致を調べるため、`-m`で制限せず全件を保存する。
+公式資料の欄の一覧に載っていないことは、ホストがその設定を読まない根拠にしない（Antigravityのスキルのfrontmatterの一覧は`name`と`description`だけだったが、本体は`disable-model-invocation`を読む）。
+機能が無いと判断する前に、本体の文字列を同じ方法で調べる。
+Antigravityの観測と再検証は`docs/development/audit-records-antigravity.md`「.claude/skills/develop-dotfiles/SKILL.md：ホスト本体のバイナリの検索：2026年12月8日」にある。
 検索例は`.claude/skills/develop-dotfiles/references/host-binaries.md`にあり、結果は`agent-basics:bugfix/SKILL.md`「場面ごとの確かめ方」に沿って公式資料・Issueと合わせて判断する。
 
 ## 所要時間と完了条件

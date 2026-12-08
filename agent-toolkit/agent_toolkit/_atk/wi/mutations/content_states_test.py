@@ -17,7 +17,7 @@ _EDITED_AWI_BODY = f"# 編集後\n\n{AGENT_AWI_SECTIONS}"
 def _awi_in_state(state: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
     notes = _setup_notes(tmp_path)
     path = _write_awi_file(notes, "entry.md", body="本文", source="test")
-    if state == "hold":
+    if state != "inbox":
         path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", f"state: {state}"), encoding="utf-8")
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     return path
@@ -26,7 +26,7 @@ def _awi_in_state(state: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib
 class TestCooldownEdit:
     """再処理抑制期限の設定と解除を状態別に検証する。"""
 
-    @pytest.mark.parametrize("state", ["inbox", "hold"])
+    @pytest.mark.parametrize("state", ["inbox", "processing", "hold"])
     def test_set_and_clear(
         self, state: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -128,29 +128,6 @@ class TestCooldownEdit:
                 ["wi", "edit", "entry.md", "--cooldown-until", value, "--cooldown-reason", "上流の公開待ち"], home=tmp_path
             )
         assert failure.value.code == 1
-        assert path.read_text(encoding="utf-8") == original
-
-    @pytest.mark.parametrize("value", ["", "2999-01-01T00:00:00+00:00"])
-    def test_rejects_processing(self, value: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-        notes = _setup_notes(tmp_path)
-        path = _write_awi_file(notes, "entry.md", body="本文", source="test")
-        path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", "state: processing"), encoding="utf-8")
-        original = path.read_text(encoding="utf-8")
-        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-
-        with pytest.raises(SystemExit) as failure:
-            atk.main(
-                [
-                    "wi",
-                    "edit",
-                    "entry.md",
-                    "--cooldown-until",
-                    value,
-                    *(["--cooldown-reason", "上流の公開待ち"] if value else []),
-                ],
-                home=tmp_path,
-            )
-        assert failure.value.code == 2
         assert path.read_text(encoding="utf-8") == original
 
     @pytest.mark.parametrize("state", ["inbox", "hold"])
@@ -349,17 +326,20 @@ class TestEditBodyFile:
         """processingから保留した項目も、inboxと同じくエージェント環境から本文を置換できる。
 
         holdの項目の編集はinboxと同じ条件で許すため、保留前の状態で置換を拒否すると
-        処理中だった項目だけを更新できなくなる。エージェント環境で処理中の項目を保留するには
-        `--state=processing`を要するため、保留はその形で行う。
+        処理中だった項目だけを更新できなくなる。保留はユーザーの指示を受けた形で行う。
+        pyfltr: allow-comment
         """
         notes = _setup_notes(tmp_path)
         _write_awi_file(notes, "fb-001.md", body="編集前", source="test")
         monkeypatch.setenv("AI_AGENT", "1")
-        # 処理中の項目を保留できるのは、着手のリースを持つ会話に限る。  # pyfltr: allow-comment
+        # 処理中の項目を保留できるのは、所有を持つ会話に限る。  # pyfltr: allow-comment
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-holder")
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
 
-        for argv in (["start-processing", "fb-001.md"], ["hold", "--state=processing", "fb-001.md"]):
+        for argv in (
+            ["start-processing", "fb-001.md"],
+            ["hold", "--state=processing", "--user-instruction", "fb-001.md"],
+        ):
             with pytest.raises(SystemExit) as transition:
                 atk.main(["wi", *argv], home=tmp_path, now=_FIXED_DT)
             assert transition.value.code == 0
@@ -373,7 +353,7 @@ class TestEditBodyFile:
         assert "held_from_state" not in saved
 
         with pytest.raises(SystemExit) as unheld:
-            atk.main(["wi", "unhold", "fb-001.md"], home=tmp_path, now=_FIXED_DT)
+            atk.main(["wi", "unhold", "fb-001.md", "--user-instruction"], home=tmp_path, now=_FIXED_DT)
         assert unheld.value.code == 0
         assert "変更後" in (_fixed_path(notes, "fb-001.md")).read_text(encoding="utf-8")
 

@@ -11,7 +11,7 @@ import sys
 from collections.abc import Mapping
 
 from agent_toolkit._atk import config as _config
-from agent_toolkit._atk import config_repositories
+from agent_toolkit._atk import config_repositories, lane_records
 from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
@@ -31,9 +31,8 @@ from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
     OBSERVATION_ONLY_RESUME_LINE,
     WI_COOLDOWN_REASON_KEY,
-    WI_HOLD_RECORD_KEY,
+    WI_COOLDOWN_RECHECK_KEY,
     WI_PROCESSABLE_STATES,
-    WI_STATE_HOLD,
     WI_STATE_INBOX,
     WI_STATE_PROCESSING,
     WI_STATES,
@@ -214,11 +213,78 @@ def _state_readiness(state: str, filename: str, readiness: ReadinessResult) -> s
     return "ready" if filename in readiness.ready else "blocked"
 
 
-def _hold_suffix(value: object) -> str:
-    """保留中の項目の主体・時刻・理由を、一覧の行へ並べる形にする。記録の無い保留は未記録と示す。  pyfltr: allow-comment"""
-    record = _waits.describe_hold(value) or {}
-    holder = record.get("session") or record.get("owner") or record.get("host") or "未記録"
-    return f" held_at={record.get('at', '未記録')} held_by={holder} hold_reason={record.get('reason', '未記録')}"
+class OwnerView:
+    """一覧に出すprocessingの項目の所有者。観測（psutil・登録簿）は最初の該当項目で一度だけ作る。  pyfltr: allow-comment"""
+
+    def __init__(self, now: datetime.datetime | None = None) -> None:
+        self.now = now or datetime.datetime.now(datetime.UTC)
+        self._observer: _lease.Observer | None = None
+        self._lane_wis: frozenset[str] | None = None
+
+    def observer(self) -> _lease.Observer:
+        if self._observer is None:
+            self._observer = _lease.observer()
+        return self._observer
+
+    def lane_wis(self) -> frozenset[str]:
+        if self._lane_wis is None:
+            self._lane_wis = _lane_wis()
+        return self._lane_wis
+
+    def describe(self, name: str, metadata: Mapping[str, object]) -> dict[str, object] | None:
+        holder = _lease.holder_of(metadata)
+        if holder is None:
+            return None
+        observer = self.observer()
+        status = _lease.judge(holder, now=self.now, observer=observer).status
+        kind = str(holder.kind) if isinstance(holder, _lease.Owner) else ("delegate" if holder.delegated else "legacy")
+        # レーンの所有登録はホストごとにあり、手元の登録で見分けられるのは手元の委譲先だけである。  # pyfltr: allow-comment
+        # 別のホストの所有者は記録された種類をそのまま出す。  # pyfltr: allow-comment
+        if kind == "delegate" and holder.host == observer.host and name in self.lane_wis():
+            kind = "lane"
+        return {
+            "kind": kind,
+            "host": holder.host,
+            "status": str(status),
+            "session": holder.session,
+            "acquired": holder.acquired.isoformat(timespec="seconds"),
+            "elapsed_seconds": max(int((self.now - holder.acquired).total_seconds()), 0),
+        }
+
+
+def _lane_wis() -> frozenset[str]:
+    """このホストのレーンの所有登録が割り当てたWI。  pyfltr: allow-comment"""
+    found: set[str] = set()
+    with contextlib.suppress(OSError):
+        for path in lane_records.lanes_root().glob("*/*.json"):
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except OSError, ValueError:
+                continue
+            wis = record.get("wis") if isinstance(record, dict) else None
+            found.update(name for name in wis or () if isinstance(name, str))
+    return frozenset(found)
+
+
+def format_elapsed(seconds: int) -> str:
+    hours, _ = divmod(seconds, 3600)
+    days, hours = divmod(hours, 24)
+    return f"{days}d{hours}h" if days else f"{hours}h" if hours else f"{seconds // 60}m"
+
+
+def _owner_suffix(view: OwnerView, name: str, metadata: Mapping[str, object]) -> str:
+    described = view.describe(name, metadata)
+    if described is None:
+        return " owner=未記録"
+    elapsed = format_elapsed(int(str(described["elapsed_seconds"])))
+    return f" owner={described['kind']}@{described['host']} owner_status={described['status']} elapsed={elapsed}"
+
+
+def _cooldown_basis(metadata: Mapping[str, object]) -> str:
+    recheck = metadata.get(WI_COOLDOWN_RECHECK_KEY)
+    if recheck is not None:
+        return f"cooldown_recheck={recheck}"
+    return f"cooldown_reason={metadata.get(WI_COOLDOWN_REASON_KEY) or '未記録'}"
 
 
 def print_entries(
@@ -226,6 +292,7 @@ def print_entries(
     readiness: ReadinessResult,
     branch_settings: _wi_branches.Registry | None = None,
 ) -> None:
+    view = OwnerView()
     for header_type in (*WI_TYPES, None):
         group = [entry for entry in selected if entry[4] == header_type]
         if not group:
@@ -271,10 +338,9 @@ def print_entries(
                 reason_suffix = f" target_branch={branch}{reason_suffix}"
             if reason == "cooldown-until":
                 cooldown_until = dict(readiness.cooldown_values)[path.name]
-                cooldown_reason = parsed[0].get(WI_COOLDOWN_REASON_KEY) if parsed is not None else None
-                reason_suffix += f" cooldown_until={cooldown_until} cooldown_reason={cooldown_reason or '未記録'}"
-            if state == WI_STATE_HOLD and parsed is not None:
-                reason_suffix += _hold_suffix(parsed[0].get(WI_HOLD_RECORD_KEY))
+                reason_suffix += f" cooldown_until={cooldown_until} {_cooldown_basis(parsed[0] if parsed is not None else {})}"
+            if state == WI_STATE_PROCESSING and parsed is not None:
+                reason_suffix += _owner_suffix(view, path.name, parsed[0])
             prefix = f"{path.name}: {display_repo} [{label}]{reason_suffix} "
             available_width = shutil.get_terminal_size().columns - display_width(prefix) if sys.stdout.isatty() else sys.maxsize
             summary = (
@@ -334,6 +400,7 @@ def _print_json_entries(
     branch_settings: _wi_branches.Registry | None = None,
 ) -> None:
     now = staleness_now or datetime.datetime.now(datetime.UTC)
+    view = OwnerView()
     for path, target_repo, text, state, entry_type in sorted(selected, key=lambda entry: entry[0].name):
         state_readiness = _state_readiness(state, path.name, readiness)
         answered = entry_type == WI_TYPE_UWI and _wi_uwi_scan.is_uwi_answered(text)
@@ -358,7 +425,8 @@ def _print_json_entries(
             "merge_branch": _wi_filters.merge_branch(entry_type, metadata),
             "cooldown_until": _json_text(metadata.get("cooldown_until")),
             "cooldown_reason": _json_text(metadata.get(WI_COOLDOWN_REASON_KEY)),
-            "hold_record": _waits.describe_hold(metadata.get(WI_HOLD_RECORD_KEY)) if state == WI_STATE_HOLD else None,
+            "cooldown_recheck": _waits.recheck_count(dict(metadata)) if WI_COOLDOWN_RECHECK_KEY in metadata else None,
+            "owner": view.describe(path.name, metadata) if state == WI_STATE_PROCESSING else None,
             "summary": summary,
         }
         if include_staleness:

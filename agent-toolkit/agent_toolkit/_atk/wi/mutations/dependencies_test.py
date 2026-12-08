@@ -155,8 +155,7 @@ def test_cooldown_return_rejects_uwi_without_frontmatter_changes(
             action="return-to-inbox",
             filenames=["uwi.md"],
             now=_FIXED_DT,
-            cooldown_days=3,
-            cooldown_reason="上流の公開待ち",
+            cooldown=mutation_transitions.Cooldown("2999-01-01T00:00:00+00:00", "公開予定日が告知されている"),
         )
 
     assert path.read_text(encoding="utf-8") == original
@@ -483,7 +482,7 @@ class TestStartProcessingMissing:
 
         assert exc_info.value.code == 2
         captured = capsys.readouterr()
-        assert "inboxに存在しない" in captured.err
+        assert "inbox・processingに存在しない" in captured.err
 
 
 class TestRejectFromProcessing:

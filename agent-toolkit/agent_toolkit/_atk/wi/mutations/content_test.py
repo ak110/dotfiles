@@ -49,10 +49,11 @@ def test_public_append_survives_following_updates(
     if operation in {"hold", "unhold", "start-processing"}:
         if operation == "unhold":
             with pytest.raises(SystemExit) as held:
-                atk.main(["wi", "hold", path.name], home=tmp_path)
+                atk.main(["wi", "hold", path.name, "--user-instruction"], home=tmp_path)
             assert held.value.code == 0
+        instruction = ["--user-instruction"] if operation in {"hold", "unhold"} else []
         with pytest.raises(SystemExit) as changed:
-            atk.main(["wi", operation, path.name], home=tmp_path)
+            atk.main(["wi", operation, path.name, *instruction], home=tmp_path)
         assert changed.value.code == 0
     elif operation == "dependencies":
         _write_awi_file(notes, "dependency.md")
@@ -302,8 +303,7 @@ def test_cooldown_return_rejects_uwi_mixture_without_changes(
             action="return-to-inbox",
             filenames=["awi.md", "uwi.md"],
             now=_FIXED_DT,
-            cooldown_days=3,
-            cooldown_reason="上流の公開待ち",
+            cooldown=mutation_transitions.Cooldown("2999-01-01T00:00:00+00:00", "公開予定日が告知されている"),
         )
 
     assert awi.read_text(encoding="utf-8") == original_awi

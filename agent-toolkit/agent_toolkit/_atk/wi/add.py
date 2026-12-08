@@ -12,6 +12,7 @@ from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
+from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi_body as _uwi
 from agent_toolkit._atk.wi import waits as _waits
@@ -39,10 +40,10 @@ from agent_toolkit._atk.wi.constants import (
     DETAILED_KEY,
     QUESTION_TYPE_REPORT,
     WI_COOLDOWN_REASON_KEY,
-    WI_HOLD_RECORD_KEY,
+    WI_COOLDOWN_RECHECK_KEY,
     WI_STATE_ADOPTED,
-    WI_STATE_HOLD,
     WI_STATE_INBOX,
+    WI_STATE_PROCESSING,
     WI_TYPE_AWI,
     WI_TYPE_UWI,
 )
@@ -242,6 +243,7 @@ def read_saved_entry_details(path: pathlib.Path, *, expected_body: str) -> dict[
         "depends_on": depends_on,
         "cooldown_until": data.get("cooldown_until"),
         "cooldown_reason": data.get(WI_COOLDOWN_REASON_KEY),
+        "cooldown_recheck": data.get(WI_COOLDOWN_RECHECK_KEY),
         "source": data.get("source"),
         "extra_frontmatter": {key: value for key, value in data.items() if key not in _RESERVED_FRONTMATTER_KEYS},
     }
@@ -260,9 +262,9 @@ def print_entry_details(details: dict[str, object | None]) -> None:
     print(f"    depends_on: {rendered_dependencies}")
     cooldown_until = details.get("cooldown_until")
     print(f"    cooldown_until: {cooldown_until if cooldown_until is not None else 'なし'}")
-    if cooldown_until is not None:
-        cooldown_reason = details.get("cooldown_reason")
-        print(f"    cooldown_reason: {cooldown_reason if cooldown_reason is not None else '未記録'}")
+    basis = _waits.basis_line(details)
+    if basis is not None:
+        print(f"    {basis}")
     source = details["source"]
     print(f"    source: {source if source is not None else 'なし'}")
     extra_frontmatter = details["extra_frontmatter"]
@@ -332,6 +334,8 @@ def add_entries_locked(
     dry_run: bool = False,
     auto_marked: set[str] | None = None,
     annotate: Callable[[str], str] | None = None,
+    recheck: bool = False,
+    owner: _lease.Owner | None = None,
 ) -> list[tuple[str, str]]:
     """取得済みrepoロック内でエントリを書き込み、生成ファイル名と確定本文の組を返す。  pyfltr: allow-comment
 
@@ -394,8 +398,8 @@ def add_entries_locked(
         if item_branch is not None:
             frontmatter_data[_wi_branches.KEY] = item_branch
         frontmatter_data.update(type=entry_type, state=initial_state)
-        if initial_state == WI_STATE_HOLD:
-            frontmatter_data[WI_HOLD_RECORD_KEY] = _waits.hold_record(now)
+        if owner is not None and initial_state == WI_STATE_PROCESSING:
+            frontmatter_data[_lease.KEY] = owner.to_frontmatter()
         if target_commit is not None and item_target_repo == target_repo and item_branch == target_commit_branch:
             frontmatter_data["target_commit"] = target_commit
         if effective_source:
@@ -437,6 +441,8 @@ def add_entries_locked(
                 frontmatter_data["cooldown_until"] = cooldown_until
                 if cooldown_reason is not None:
                     frontmatter_data[WI_COOLDOWN_REASON_KEY] = cooldown_reason
+            elif recheck:
+                _waits.set_recheck(frontmatter_data, logical_body, filename, now)
             if detailed:
                 frontmatter_data[DETAILED_KEY] = True
             if draft_namespace is not None and _add_drafts.PROPOSAL_ID_KEY not in frontmatter_data:
@@ -488,6 +494,8 @@ def add_entries(
     agent_cli: bool = False,
     prepare_storage: Callable[[], pathlib.Path] | None = None,
     home: pathlib.Path | None = None,
+    recheck: bool = False,
+    owner: _lease.Owner | None = None,
 ) -> list[str]:
     """個別の引数を受け取ってキューへエントリを追加し、生成ファイル名を返す。  pyfltr: allow-comment
 
@@ -500,6 +508,8 @@ def add_entries(
     `target_branch`はfrontmatterに`target_branch`の無い`target_repo`宛ての項目の宛先の系統とする。
     系統を登録したrepository宛てで省略した項目はdefault_branchの系統で保存し、登録に無い系統は保存前に拒否する。
     `initial_state`は保存する状態で、`WI_STATE_HOLD`なら保存した時点から自動処理の対象に入れない。
+    `WI_STATE_PROCESSING`では`owner`の所有を書き、保存と同時に着手した状態にする。
+    `recheck`はAWIへ再確認の冷却期限（ツールが決めた間隔の後）を書く。
     回答を求めない報告（`QUESTION_TYPE_REPORT`）は、`WI_STATE_INBOX`の指定を`WI_STATE_ADOPTED`へ読み替える。
     作業完了の報告（事後承認型）は回答を待つため、指定どおりの状態で保存する。
     `target_commit`は`target_repo`と`target_branch`の解決結果が一致する項目にだけ記録する。
@@ -521,6 +531,7 @@ def add_entries(
         cooldown_until=cooldown_until,
         cooldown_reason=cooldown_reason,
         agent_cli=agent_cli,
+        recheck=recheck,
     )
     if entry_type == WI_TYPE_UWI:
         validate_report_destination(
@@ -591,6 +602,8 @@ def add_entries(
             draft_namespace=draft_namespace if resolve_draft_links else None,
             auto_marked=auto_marked,
             annotate=advance.annotate if advance is not None else None,
+            recheck=recheck,
+            owner=owner,
         )
         generated = [filename for filename, _content in written]
         if not generated:

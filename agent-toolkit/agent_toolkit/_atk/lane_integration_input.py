@@ -651,6 +651,10 @@ def verify(
             previous = state.get("results", {}).get(key, {}).get("record_path")
             if previous:
                 sources.append(previous)
+            # --restart-reviewは統合をやり直すが、照合が一致する前回の成功は同じ検査として使う。  # pyfltr: allow-comment
+            restarted = record.get("previous_integration", {}).get("results", {}).get(key, {}).get("record_path")
+            if restarted and restarted not in sources:
+                sources.append(restarted)
         for source in sources:
             observed = run_command.reusable_success(pathlib.Path(source), argv, cwd, input_files=_range_input_files(state, key))
             if observed is not None:

@@ -1,27 +1,35 @@
-"""冷却期限の解除の契機と、保留の記録を扱う。
+"""冷却期限の2つの形（既知の時刻と再確認）を扱う。
 
-冷却期限は時間の経過か外部の出来事で解ける待ちにだけ使い、付ける時に解ける契機を記録させる。
-保留は、保留した主体と時刻（と任意の理由）を残し、主体が終わった保留を定期の見直しで見分けられるようにする。
-どちらも`frontmatter.serialize_frontmatter`が、期限の無い保存とhold以外の保存で除く。
+冷却期限は「決まった時刻まで待つ」手段で、期限の時刻をエージェントが選ばない。
+既知の時刻は根拠（`cooldown_reason`）と一緒に、時刻の分からない外部の出来事は再確認（`cooldown_recheck`）として
+ツールが`RECHECK_INTERVAL_HOURS`後の期限と待ち直した回数を書く。どちらも期限が来れば通常の候補に戻る。
+`frontmatter.serialize_frontmatter`が、期限の無い保存で根拠と回数を除く。
 pyfltr: allow-comment
 """
 
 from __future__ import annotations
 
 import datetime
-import os
-import platform
-from collections.abc import Mapping
+import re
+from collections.abc import Mapping, MutableMapping
 
+from agent_toolkit._atk.wi.constants import (
+    RECHECK_INTERVAL_HOURS,
+    RECHECK_PROCEDURE_HEADING,
+    WI_COOLDOWN_REASON_KEY,
+    WI_COOLDOWN_RECHECK_KEY,
+)
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common import delegated_session
 
 COOLDOWN_REASON_NEXT_ACTION = (
-    "--cooldown-reasonに、待ちが解ける出来事と日付の根拠を1行で渡す"
-    "（例: 上流の修正版の公開を待つ。公開予定が12-10と告知されている）。"
-    "冷却期限は時間の経過か外部の出来事で解ける待ちにだけ使う。"
-    "競合・追随・修正のように作業で解ける条件は、担当を割り当てるか`atk wi set-dependencies`で依存を付ける"
+    "--cooldown-reasonに、期限の時刻の根拠を1行で渡す"
+    "（例: 利用枠の回復時刻が12-10 09:00と画面に出ている）。"
+    "時刻の分からない外部の出来事（上流の版の公開など）を待つ時は、期限の代わりに--recheckを指定する。"
+    "作業で解ける条件は担当を割り当てるか`atk wi set-dependencies`で依存を付ける。"
+    "手段ごとの効果は`agent-toolkit:manage-wi/references/wi-fields.md`にある"
 )
+
+_RECHECK_HEADING = re.compile(rf"^## {re.escape(RECHECK_PROCEDURE_HEADING)}\s*$", re.MULTILINE)
 
 
 def normalize_reason(value: str | None, *, option: str) -> str | None:
@@ -37,10 +45,10 @@ def normalize_reason(value: str | None, *, option: str) -> str | None:
 
 
 def require_cooldown_reason(reason: str | None, *, deadline_option: str) -> str:
-    """期限を付ける操作で契機を必須にし、正規化した契機を返す。  pyfltr: allow-comment"""
+    """既知の時刻の期限で根拠を必須にし、正規化した根拠を返す。  pyfltr: allow-comment"""
     if reason is None or not reason.strip():
         raise WebInputError(
-            f"{deadline_option}には解除の契機（--cooldown-reason）が必要です",
+            f"{deadline_option}には期限の時刻の根拠（--cooldown-reason）が必要です",
             next_action=COOLDOWN_REASON_NEXT_ACTION,
         )
     normalized = normalize_reason(reason, option="--cooldown-reason")
@@ -56,23 +64,70 @@ def reject_reason_without_deadline(reason: str | None, *, deadline_option: str) 
         )
 
 
-def hold_record(now: datetime.datetime, reason: str | None = None, environ: Mapping[str, str] | None = None) -> dict[str, str]:
-    """保留した時点の主体・時刻・理由をfrontmatterへ書く形で返す。  pyfltr: allow-comment"""
-    environment = os.environ if environ is None else environ
-    session = delegated_session.current_conversation_session_id(environment)
-    owner = delegated_session.owner_session_id(environment)
-    return {
-        "host": platform.node() or "unknown",
-        **({"session": session} if session else {}),
-        **({"owner": owner} if owner else {}),
-        "at": now.astimezone(datetime.UTC).replace(microsecond=0).isoformat(),
-        **({"reason": reason} if reason else {}),
-    }
-
-
-def describe_hold(value: object) -> dict[str, str] | None:
-    """保存済みの保留の記録から、文字列の値だけを取り出す。記録が無い・形が違う時は`None`。  pyfltr: allow-comment"""
-    if not isinstance(value, Mapping):
+def validate_cooldown_options(until: str | None, reason: str | None, recheck: bool, *, deadline_option: str) -> str | None:
+    """期限の指定の組み合わせを検査し、既知の時刻の根拠を正規化して返す。  pyfltr: allow-comment"""
+    if recheck and until:
+        raise WebInputError(
+            f"--recheckと{deadline_option}は同時に指定できません",
+            next_action=f"時刻が分かっていれば{deadline_option}と--cooldown-reasonを、分からなければ--recheckだけを指定する",
+        )
+    if recheck:
+        reject_reason_without_deadline(reason, deadline_option=deadline_option)
         return None
-    described = {str(key): item for key, item in value.items() if isinstance(item, str) and item}
-    return described or None
+    if until:
+        return require_cooldown_reason(reason, deadline_option=deadline_option)
+    reject_reason_without_deadline(reason, deadline_option=deadline_option)
+    return None
+
+
+def require_recheck_procedure(body: str, name: str) -> None:
+    if _RECHECK_HEADING.search(body) is None:
+        raise WebInputError(
+            f"--recheckを付ける項目は本文に`## {RECHECK_PROCEDURE_HEADING}`の見出しが必要です: {name}",
+            next_action=(
+                f"待つ条件を確かめるコマンドか手順を書いた`## {RECHECK_PROCEDURE_HEADING}`の節を"
+                "`atk wi edit <ファイル名> --append --body-file <原稿>`で追記してから再実行する"
+            ),
+        )
+
+
+def recheck_count(data: MutableMapping[str, object]) -> int:
+    value = data.get(WI_COOLDOWN_RECHECK_KEY)
+    try:
+        return max(int(str(value)), 0) if value is not None else 0
+    except ValueError:
+        return 0
+
+
+def set_known_deadline(data: MutableMapping[str, object], until: str, reason: str) -> None:
+    """既知の時刻の期限と根拠を書く。期限と根拠が隣り合うよう、既存の位置から外して末尾へ並べる。  pyfltr: allow-comment"""
+    for key in ("cooldown_until", WI_COOLDOWN_REASON_KEY, WI_COOLDOWN_RECHECK_KEY):
+        data.pop(key, None)
+    data["cooldown_until"] = until
+    data[WI_COOLDOWN_REASON_KEY] = reason
+
+
+def set_recheck(data: MutableMapping[str, object], body: str, name: str, now: datetime.datetime) -> None:
+    """再確認の期限（ツールが決めた間隔の後）と、待ち直した回数を書く。  pyfltr: allow-comment"""
+    require_recheck_procedure(body, name)
+    count = recheck_count(data) + 1
+    for key in ("cooldown_until", WI_COOLDOWN_REASON_KEY, WI_COOLDOWN_RECHECK_KEY):
+        data.pop(key, None)
+    deadline = now.astimezone(datetime.UTC).replace(microsecond=0) + datetime.timedelta(hours=RECHECK_INTERVAL_HOURS)
+    data["cooldown_until"] = deadline.isoformat()
+    data[WI_COOLDOWN_RECHECK_KEY] = str(count)
+
+
+def clear_deadline(data: MutableMapping[str, object]) -> None:
+    for key in ("cooldown_until", WI_COOLDOWN_REASON_KEY, WI_COOLDOWN_RECHECK_KEY):
+        data.pop(key, None)
+
+
+def basis_line(data: Mapping[str, object]) -> str | None:
+    """保存結果の表示で、期限の根拠か再確認の回数を1行で返す。期限が無ければNone。  pyfltr: allow-comment"""
+    if data.get("cooldown_until") is None:
+        return None
+    recheck = data.get(WI_COOLDOWN_RECHECK_KEY)
+    if recheck is not None:
+        return f"cooldown_recheck: {recheck}（時刻の分からない出来事の再確認待ち。数値は待ち直した回数）"
+    return f"cooldown_reason: {data.get(WI_COOLDOWN_REASON_KEY) or '未記録'}"

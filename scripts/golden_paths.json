@@ -85,9 +85,9 @@
       ]
     },
     "process-loop-selection": {
-      "summary": "オーケストレーターがWIを選び、処理のリースを書いて更新・回収し、統合したWIを採用して次の選定へ進む",
+      "summary": "オーケストレーターがWIを選び、処理の所有を書いて所有者の終了で回収し、統合したWIを採用して次の選定へ進む",
       "entry": "atk wi list / start-processing / adopt / edit、atk run-script pick-wi-check",
-      "state": "WIのfrontmatterのleaseとstate、private-notesのcommitとpush",
+      "state": "WIのfrontmatterのowner（旧版のlease）とstate、private-notesのcommitとpush",
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/wi/lease.py",
         "agent-toolkit/agent_toolkit/_atk/wi/listing.py",
@@ -110,7 +110,7 @@
       ],
       "tests": [
         "agent-toolkit/agent_toolkit/_atk/process_flow_e2e_test.py::test_selection_lane_integration_and_next_selection",
-        "agent-toolkit/agent_toolkit/_atk/wi/lease_test.py::test_start_processing_writes_lease_that_its_session_renews",
+        "agent-toolkit/agent_toolkit/_atk/wi/lease_test.py::test_start_processing_writes_an_owner_without_deadline",
         "agent-toolkit/agent_toolkit/_atk/wi/lease_test.py::test_holder_loses_when_the_item_is_reclaimed_between_check_and_push",
         "agent-toolkit/agent_toolkit/_atk/wi/merge_verification_test.py::test_cmd_edit_checks_merge_metadata_before_persisting_it",
         "agent-toolkit/agent_toolkit/_atk/wi/transfer_commands_test.py::test_transfer_commands_select_only_the_listed_repositories"
