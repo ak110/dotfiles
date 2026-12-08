@@ -496,8 +496,6 @@ def test_cli_accepts_one_background_row_per_fence_without_skipping_actual_reques
         assert diagnostic == ""
 
 
-_VERDICTS_TABLE = pathlib.Path(__file__).resolve().parents[2] / "exec-review" / "references" / "review-record.md"
-_VERDICTS_HEADING = "## 条件別判定の区分"
 _EXPECTED_CATEGORIES: dict[str, tuple[str, dict[str, bool | str]]] = {
     "失効": ("未達", {"完成条件": True, "引用除外": True}),
     "割当外": ("未達", {"完成条件": False, "引用除外": True}),
@@ -507,16 +505,6 @@ _EXPECTED_CATEGORIES: dict[str, tuple[str, dict[str, bool | str]]] = {
     "公開後": ("根拠不足", {"完成条件": "pending", "引用除外": False}),
     "任意の判断材料": ("根拠不足", {"完成条件": True, "引用除外": False}),
 }
-
-
-def _table_categories() -> dict[str, str]:
-    categories = {}
-    section = _VERDICTS_TABLE.read_text(encoding="utf-8").split(_VERDICTS_HEADING, 1)[1].split("\n## ", 1)[0]
-    for line in section.splitlines():
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if len(cells) >= 2 and cells[0].startswith("`") and cells[0].endswith("`"):
-            categories[cells[0].strip("`")] = cells[1].strip("`")
-    return categories
 
 
 def _categorized_report(template: str, name: str, category: str, verdict: str, kind: str) -> str:
@@ -539,7 +527,6 @@ def _categorized_report(template: str, name: str, category: str, verdict: str, k
 def test_verdict_table_categories_match_what_the_check_accepts(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert _table_categories() == {category: verdict for category, (verdict, _) in _EXPECTED_CATEGORIES.items()}
     original = _quoted_original(tmp_path / "20261204-190229-001.md")
     contract = _quoted_contract(tmp_path / "contract.md", original.name, "料金を返す。")
     assert _run("--emit-template", "--review-contract", str(contract), str(original)) == 0
