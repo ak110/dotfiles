@@ -265,7 +265,7 @@ def build_exec_parser(parser: argparse.ArgumentParser) -> None:
 def cmd_exec(args: argparse.Namespace) -> int:
     """オーケストレーターのatkの操作をスーパーバイザーの会話IDで実行する（互換の入口）。  pyfltr: allow-comment
 
-    atkの入口が今のオーケストレーターの呼び出しを同じ形で実行し直すため、通常は挟まなくてよい。
+    atkの入口が今のオーケストレーターの呼び出しを同じ形で実行し直すため、通常は付けなくてよい。
     """
     argv = args.argv[1:] if args.argv[:1] == ["--"] else list(args.argv)
     if not argv:

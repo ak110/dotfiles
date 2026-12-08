@@ -201,7 +201,7 @@ def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
 ) -> None:
     """handoffで後任が起動して引き継ぎを受け取り、前任が止まる。  pyfltr: allow-comment
 
-    今のオーケストレーターのatkの操作は、execを挟んでも挟まなくてもスーパーバイザーの会話IDで動き、
+    今のオーケストレーターのatkの操作は、execを付けても付けなくてもスーパーバイザーの会話IDで動き、
     オーケストレーターでない会話の操作は自分の会話IDのまま動く。
     """
     note = tmp_path / "note.md"
