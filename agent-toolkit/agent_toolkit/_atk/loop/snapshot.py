@@ -245,6 +245,12 @@ def _retired_row(
     登録にしかない値（起動時刻、WIの件数、統合時検証）は未記録とする。
     """
     latest_stamp, latest_phase, _path = entries[-1]
+    timeline = lane_timeline.collect({"lane": lane}, pathlib.Path(), now, permits, entries)
+    # 統合準備の報告が残らない時は、統合準備とレビューの回数を0回でなく未記録とする。  # pyfltr: allow-comment
+    ready_count: int | None = sum(phase == "integration_ready" for _stamp, phase, _path in entries) or None
+    if ready_count is None:
+        timeline["integration_ready_count"] = None
+        timeline["review_count"] = None
     return {
         "lane": lane,
         "display_lane": None,
@@ -256,8 +262,8 @@ def _retired_row(
         "latest_report_phase": latest_phase,
         "latest_report_age_seconds": max(0, int(now - latest_stamp)),
         "integration_ready": latest_phase == "integration_ready",
-        "integration_ready_count": sum(phase == "integration_ready" for _stamp, phase, _path in entries),
-        "timeline": lane_timeline.collect({"lane": lane}, pathlib.Path(), now, permits, entries),
+        "integration_ready_count": ready_count,
+        "timeline": timeline,
     }
 
 
@@ -469,7 +475,9 @@ def _timeline_lines(timeline: Mapping[str, Any]) -> list[str]:
         verify_text = f"統合時検証 {runs}回・失敗 {len(failures)}回" + (f"（{failure_times}）" if failures else "")
     reviews = timeline["review_count"]
     review_text = f"実行レビュー {UNRECORDED}" if reviews is None else f"実行レビュー {reviews}回"
-    counts = f"統合準備 {timeline['integration_ready_count']}回 / {permit_text} / {verify_text} / {review_text}"
+    ready = timeline["integration_ready_count"]
+    ready_text = f"統合準備 {UNRECORDED}" if ready is None else f"統合準備 {ready}回"
+    counts = f"{ready_text} / {permit_text} / {verify_text} / {review_text}"
     return [f"  段階: {' → '.join(steps)}", f"  {wait_text} / {counts}"]
 
 
