@@ -24,7 +24,7 @@
   ただし、Codexのリセット権の自動消費`codex_auto_reset`（アカウントごとの設定）がONのアカウントでは取り置きで止めず、週次の利用上限に届いた時にリセット権を1回使う（2026年12月8日、ユーザーの指示・是正）。
 - 対話Claude CodeのCode Modeは共有設定`claude_code_mode`で無効にでき、従量課金APIを使う環境で使わずに済むようにする。
   `payg`接続での`process-loop`起動時は自動で無効にする（2026年11月30日、ユーザーの要望）。
-- 接続先・資格情報（`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`codex_credits_provider`・`codex_payg_provider`）と従量課金の週次上限は、private-notesで共有せずホストごとの設定に置く。
+- 接続先・資格情報（`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`・`codex_credits_provider`・`codex_payg_provider`）と従量課金の週次上限は、private-notesで共有せずホストごとに設定する。
   別のアカウントのサブスクリプションで動かすホストへ同じAPIキーや接続先が適用されることを避けるためである（2026年12月1日・12月2日、ユーザーの発話）。
 - 複数ホストで同じ従量課金アカウントを使う場合は、ホストごとの設定`claude_payg_account`・`codex_payg_account`にユーザーが同じ名前を付け、1つの週次上限として判定する（2026年12月6日、ユーザーの要望）。
   アカウントの同一性はAPIキーから推測せず、ユーザーが付けた名前で判定する（既定の空文字列はそのホストだけの枠）。
