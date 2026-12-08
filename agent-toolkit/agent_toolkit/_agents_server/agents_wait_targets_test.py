@@ -11,6 +11,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import agents_wait, delegation_ownership, shared_layout, wait_targets
+from agent_toolkit._atk import lane_report
 from agent_toolkit._common import session_registry, status_reader
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
@@ -281,6 +282,35 @@ def test_agents_wait_returns_notices_while_running(
         ],
     }
     assert not any(notices.iterdir())
+
+
+def test_a_lane_report_notice_reaches_a_waiting_main_as_an_ordinary_notice(
+    monkeypatch: pytest.MonkeyPatch,
+    wait_environment: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """単回のprocess-wiのメインも、レーンの報告の通知を即時通知と同じ形で受け取る。  pyfltr: allow-comment"""
+    _write_own_status(wait_environment, [{"session_id": "session-1"}])
+    report = wait_environment.parent / "reports" / "lane-01-1-plan_ready.json"
+    body = lane_report.report_notice_body(
+        lane_report.LaneReport.model_validate(
+            {"lane_id": "lane-01", "phase": "plan_ready", "head": "0" * 40, "summary": "計画", "wis": ("w.md",)}
+        ),
+        report,
+    )
+    with monkeypatch.context() as delegate:
+        delegate.delenv("CLAUDE_CODE_SESSION_ID")
+        delegate.setenv("AGENT_TOOLKIT_OWNER_SESSION", "root-session")
+        delegate.setenv("CODEX_THREAD_ID", "session-1")
+        assert atk._notify_owner(body)  # pylint: disable=protected-access
+
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "wait"])
+
+    response = _running_body(json.loads(capsys.readouterr().out))
+    assert (response["session_id"], response["status"]) == ("session-1", "running")
+    [notice] = response["notices"]
+    assert f"報告: {report.resolve()}" in notice["body"]
 
 
 def test_agents_wait_reissues_for_registered_session_after_notice(
