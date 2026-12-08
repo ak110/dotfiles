@@ -16,5 +16,9 @@
 | ブラウザーバイナリ | `~/.cache/ms-playwright` |
 | Trace Viewer | `uv run --frozen playwright show-trace <trace.zipの絶対パス>` |
 
+起動したプロセスを残さないよう、手動の起動は`timeout <秒> uv run ...`で包んで背景で起動し、止める時はその`timeout`のPIDへ`kill`を送る。
+`timeout`、`uv`、`python`、`--isolated-child`付きの`python`の4段とも止まる。
+パターン一致の`pkill`・`killall`はhookが遮断する。
+
 時刻の検証データの例: 数分前・前日の23時台・数日前に更新したWI、冷却中のWI、日付をまたいだ会話。
 ローカルの失敗証拠はmanaged-tempの保持期限内、CIではブラウザー失敗証拠のartifactにある。
