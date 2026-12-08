@@ -358,6 +358,19 @@ def test_update_rejects_nonstrings_as_keys(tmp_path, capsys, monkeypatch, action
     assert not _config_file(tmp_path).exists()
 
 
+@pytest.mark.parametrize(("action", "value"), [("set", "1.5x"), ("set", "2x"), ("clear", None)])
+def test_screen_update_succeeds_when_saved_but_overridden(tmp_path, capsys, monkeypatch, action, value):
+    _write_config(tmp_path, {"agents_concurrency": "2.5x"})
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", "3x")
+    payload = json.dumps({"action": action, "key": "agents_concurrency", "value": value}).encode()
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(payload)))
+    assert _main(tmp_path, "config", "update") == 0
+    captured = capsys.readouterr()
+    assert "設定操作を適用した" in captured.out
+    assert "実効値は別の設定を優先している: AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY" in captured.out
+    assert _saved(tmp_path).get("agents_concurrency") == ("2x" if value == "2x" else None)
+
+
 def test_shared_identity_uses_remote_and_upstream_branch_without_exposing_credentials(tmp_path, monkeypatch):
     commands = {
         "symbolic-ref": "refs/heads/current",

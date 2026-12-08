@@ -11,7 +11,7 @@ import typing
 
 import quart
 
-from agent_toolkit._atk import config, config_settings, git_sync, usage_refresh
+from agent_toolkit._atk import config, config_defaults, config_settings, git_sync, usage_refresh
 from agent_toolkit._atk.serve import remote_reads, ssh_transport
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.serve.remote import SSH_CREATIONFLAGS, SSH_SESSION_OPTIONS
@@ -547,7 +547,9 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                     await asyncio.to_thread(_remote_update, host, payload, expected)
                 else:
                     await asyncio.to_thread(_check_expected, payload, expected, _local_saved_value)
-                    await asyncio.to_thread(config.update_settings, payload)
+                    # 保存は済んでいて優先元は行の注記が示すため、保存の失敗と同じ警告にしない。 pyfltr: allow-comment
+                    with contextlib.suppress(config_defaults.SettingOverriddenError):
+                        await asyncio.to_thread(config.update_settings, payload)
         except _SettingConflict as error:
             response = json_no_store(
                 {"error": str(error), "next_action": "最新の値を確かめ、入力した値で上書きするならもう一度保存する"}
