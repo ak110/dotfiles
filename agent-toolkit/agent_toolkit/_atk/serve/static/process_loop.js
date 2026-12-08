@@ -21,6 +21,12 @@ let rendered = 0;
 let newest = null;
 // pyfltr: allow-comment 表示中の発話を読んだホスト（serveのホストは空文字列）。発話の位置とbeforeはこのホストの記録の中の位置である。
 let shownHost = null;
+// pyfltr: allow-comment 状況欄が最後に示したホスト（未取得はnull）。発話はこのホストの応答だけを採り、読み直しの最中も更新する。
+let wantedHost = null;
+// pyfltr: allow-comment 読みたいホストと違うホストの応答が続いた時は、すぐの読み直しを1回に限り、以降は10秒ごとの更新で読み直す。
+let mismatchRetried = false;
+// pyfltr: allow-comment 同じURLの読み取りは進行中の応答を共有するため、ホストが替わったら旧ホストへの読み取りを中止して新しい要求を出す。
+let pageReads = new AbortController();
 let refreshing = false;
 
 const statusSummary = document.getElementById("process-loop-status-summary");
@@ -107,10 +113,16 @@ async function refreshStatus() {
       displayStatus(data);
       statusAt = `${data.at}:${data.host}`;
     }
-    // pyfltr: allow-comment 状況欄が示すホストと発話のホストが違えば、読み込み中の旧ホストの応答を待たずに発話を読み直す。
-    if (shownHost !== null && (data.host ?? "") !== shownHost) switchHost(data.host);
+    // pyfltr: allow-comment 状況欄が示すホストが替わり発話のホストと違えば、読み込み中の旧ホストの応答を待たずに発話を読み直す。
+    const host = data.host ?? "";
+    const previous = wantedHost;
+    wantedHost = host;
+    if (previous !== null && previous !== host && shownHost !== host) switchHost(host);
     recordUpdateSuccess(SCREEN, "status");
   } catch (error) {
+    // pyfltr: allow-comment 状況欄のホストが分からない間は、古いホストに合わせず、サーバーが選んだホストの発話を採る。
+    wantedHost = null;
+    if (shownHost === null && !loading) void loadLatest();
     setDisplayedReadError(SCREEN, "status", error.message, refreshStatus);
   } finally {
     statusPending = false;
@@ -121,7 +133,7 @@ async function fetchPage(cursor, limit = PAGE_SIZE) {
   const query = new URLSearchParams({limit: String(limit)});
   if (cursor) query.set("before", cursor);
   if (cursor) query.set("host", shownHost);
-  const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/transcript?${query}`);
+  const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/transcript?${query}`, {signal: pageReads.signal});
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new Error(body?.error ?? `オーケストレーターの発話を取得できません（HTTP ${response.status}）。`);
@@ -175,7 +187,7 @@ function showPage(page) {
 }
 
 // pyfltr: allow-comment 旧ホストの発話を新しいホストのものと読めないよう、読み直しの間は旧ホストの発話を外して読み込み中と示す。
-function switchHost(host) {
+function showSwitching(host) {
   shownHost = null;
   before = null;
   newest = null;
@@ -183,7 +195,19 @@ function switchHost(host) {
   notice.className = "empty-state";
   notice.textContent = `スーパーバイザーのホストが${host || "serveのホスト"}へ替わったため、発話を読み直しています。`;
   transcript.replaceChildren(notice);
+}
+
+function switchHost(host) {
+  mismatchRetried = false;
+  pageReads.abort();
+  pageReads = new AbortController();
+  showSwitching(host);
   void loadLatest();
+}
+
+// pyfltr: allow-comment 状況欄のホストが未取得の間は、サーバーが選んだホストの応答を採る。
+function acceptable(page) {
+  return wantedHost === null || (page.host ?? "") === wantedHost;
 }
 
 async function loadLatest() {
@@ -193,6 +217,16 @@ async function loadLatest() {
   try {
     const page = await fetchPage(null);
     if (current !== generation) return;
+    // pyfltr: allow-comment 状況欄が示すホストと違うホストの応答は採らず、読み直し中の表示のまま読みたいホストで読み直す。
+    if (!acceptable(page)) {
+      showSwitching(wantedHost);
+      if (!mismatchRetried) {
+        mismatchRetried = true;
+        queueMicrotask(() => void loadLatest());
+      }
+      return;
+    }
+    mismatchRetried = false;
     rendered = 0;
     transcript.replaceChildren(renderEvents(page.events));
     if (!page.events.length) {
@@ -234,8 +268,8 @@ async function loadOlder() {
   if (current !== generation) return;
   loading = false;
   // pyfltr: allow-comment 表示するホストが替わったら、旧ホストの発話へ足さずに新しいホストの最新のページから読み直す。
-  if ((page.host ?? "") !== shownHost) {
-    switchHost(page.host);
+  if ((page.host ?? "") !== shownHost || !acceptable(page)) {
+    switchHost(wantedHost ?? page.host);
     return;
   }
   // 足した分だけ下へずらし、読んでいる発話を画面の同じ位置に保つ。  // pyfltr: allow-comment
@@ -257,13 +291,18 @@ function isNewer(position) {
 
 async function refresh() {
   if (loading || refreshing || document.hidden || document.body.dataset.screen !== SCREEN) return;
+  // pyfltr: allow-comment 読みたいホストの応答をまだ採れていなければ、差分でなく最新のページから読み直す。
+  if (shownHost === null) {
+    void loadLatest();
+    return;
+  }
   const current = generation;
   refreshing = true;
   try {
     const page = await fetchPage(null, REFRESH_SIZE);
     if (current !== generation || loading) return;
-    if ((page.host ?? "") !== shownHost) {
-      switchHost(page.host);
+    if ((page.host ?? "") !== shownHost || !acceptable(page)) {
+      switchHost(wantedHost ?? page.host);
       return;
     }
     stopped.hidden = page.running;
