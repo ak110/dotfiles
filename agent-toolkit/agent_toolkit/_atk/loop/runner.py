@@ -32,7 +32,7 @@ from typing import Any
 from filelock import FileLock, Timeout
 
 from agent_toolkit._atk import lane_records, lane_report, outcome
-from agent_toolkit._atk.loop import children, launches, leases, sessions, supervisor_records
+from agent_toolkit._atk.loop import children, launches, leases, orchestrator_identity, sessions, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
 from agent_toolkit._common import (
@@ -61,7 +61,7 @@ _WAIT_NOTICE_SECONDS = 20.0
 
 
 def root() -> pathlib.Path:
-    return state_paths.state_dir() / "process-loop" / "supervisor"
+    return orchestrator_identity.supervisor_directory()
 
 
 def orchestrator_cwd() -> pathlib.Path:

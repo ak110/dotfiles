@@ -27,16 +27,17 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 ## 制約
 
 - 状態は会話に持たず、毎turn次の読み取りとGitで読み直す。
-  担当の所有とWIのリースはスーパーバイザーの会話ID（`atk wi process-loop status`が示す）にあるので、担当の読み取りも`exec`で行う。
-  - 担当は`atk wi process-loop exec -- agents list --include-terminated`で読む。
-  - レーンは`atk wi process-loop exec -- lane delete --list`で読む。
+  担当の所有とWIのリースはスーパーバイザーの会話ID（`atk wi process-loop status`が示す）にある。
+  オーケストレーターの会話から呼んだ`atk`は、`atk wi process-loop`自身を除いてスーパーバイザーの会話IDで動く。
+  - 担当は`atk agents list --include-terminated`で読む。
+  - レーンは`atk lane delete --list`で読む。
   - WIは`atk wi list`と`atk wi show`で読む。
 - レーン数を決めた時に、機械的に分からない増やさない理由を`atk wi process-loop judgment lane-reason --text '<理由>'`でprocess-loop画面に記録する。
   レーン数や理由が変われば更新し、理由が当てはまらなくなれば`judgment lane-reason --clear`で取り消す。
 - ユーザーの打ち手で判断が要るものは`atk wi process-loop judgment action --text '<打ち手>'`で記録し、解消したら`judgment action --clear`で取り消す。
   件数・利用枠など機械的な値は画面が集計するので、定期報告のために集め直したり転記したりしない。
 - レーンへの指示を改めた時と複数のレーンにまたがる判断を決めた時は、同じturnで`judgment directive`に対象・変えた条件・根拠を残す。
-- 所有を変える操作（`atk lane`、`atk agents`の起動・送信・停止、WIの状態の変更）は`atk wi process-loop exec -- <atkの引数>`で行う。
+- 所有を変える操作（`atk lane`、`atk agents`の起動・送信・停止、WIの状態の変更）も`atk`で行う。
   MCPツールでは担当を起動しない（所有がオーケストレーターの会話に付く）。
   `agents start`・`send-message`の引数は、シェルの展開を避けてクォートしたヒアドキュメントでファイルへ書き`--arguments-file`で渡す。
 - オーケストレーターの会話に書いてもユーザーは答えない。

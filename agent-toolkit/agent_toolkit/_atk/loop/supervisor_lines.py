@@ -32,7 +32,7 @@ def item_line(item: Mapping[str, Any]) -> str:
         return (
             f"{head} 待機記録が古い行を畳んだため、"
             f"スーパーバイザー宛ての担当のturn終了を含みうる行{item['lost']}件を読めなかった。"
-            "atk wi process-loop exec -- agents list --include-terminatedで担当の状態を確かめる。"
+            "atk agents list --include-terminatedで担当の状態を確かめる。"
         )
     if "release" in item:
         return f"{head} ユーザーが伝言[{item['release']}]を取り消した。その伝言に基づいて担当へ伝えた指示も取り消す。"

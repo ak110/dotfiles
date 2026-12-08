@@ -1,6 +1,6 @@
 """スーパーバイザーの会話IDで着手したWIのリースを、スーパーバイザーが動いている間だけ延長する。  pyfltr: allow-comment
 
-オーケストレーターは`atk wi process-loop exec`でWIへ着手するので、
+オーケストレーターのatkの操作はスーパーバイザーの会話IDで動く（`orchestrator_identity.py`）ので、
 リースの会話はスーパーバイザーの会話ID（`supervisor_id`）になる。
 リースは照会した会話自身の`atk wi list`が延長するが、スーパーバイザーの会話IDで照会する主体はスーパーバイザーのほかに無い。
 そこでスーパーバイザーの常駐ループが、`atk wi list`と同じ点検（`lease.reconcile`）を、

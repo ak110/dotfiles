@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.loop import cli, runner, supervisor_records
+from agent_toolkit._atk.loop import cli, orchestrator_identity, runner, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._common import service_load
 
@@ -199,7 +199,11 @@ def test_run_removes_the_legacy_records_and_keeps_the_current_ones(agents: _Agen
 def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
     agents: _Agents, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """handoffで後任が起動して引き継ぎを受け取り、前任が止まる。execはスーパーバイザーの会話IDで動く。  pyfltr: allow-comment"""
+    """handoffで後任が起動して引き継ぎを受け取り、前任が止まる。  pyfltr: allow-comment
+
+    今のオーケストレーターのatkの操作は、execを挟んでも挟まなくてもスーパーバイザーの会話IDで動き、
+    オーケストレーターでない会話の操作は自分の会話IDのまま動く。
+    """
     note = tmp_path / "note.md"
     note.write_text("lane-02はCI待ち", encoding="utf-8")
     executed: list[tuple[list[str], dict[str, str]]] = []
@@ -209,27 +213,31 @@ def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
         executed.append((argv, env))
         return type("Completed", (), {"returncode": 0})()
 
-    monkeypatch.setattr(cli.subprocess, "run", fake_run)
+    monkeypatch.setattr(orchestrator_identity.subprocess, "run", fake_run)
     results: dict[str, tuple[int, str]] = {}
 
     def predecessor_turn(session_id: str) -> None:
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session_id)
         results["exec"] = _atk(["wi", "process-loop", "exec", "--", "lane", "list"], capsys)
+        results["direct"] = _atk(["lane", "list"], capsys)
         results["handoff"] = _atk(["wi", "process-loop", "handoff", "--file", str(note)], capsys)
         monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
 
     def successor_turn(session_id: str) -> None:
         del session_id
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "not-the-orchestrator")
+        results["other"] = _atk(["lane", "list"], capsys)
+        monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
         results["stop"] = _atk(["wi", "process-loop", "stop"], capsys)
 
     agents.turns.extend([predecessor_turn, successor_turn])
     code, out = _atk(["wi", "process-loop", "run"], capsys)
 
     assert code == 0 and "スーパーバイザーを止める" in out, out
-    assert results["exec"][0] == 0 and results["handoff"][0] == 0 and results["stop"][0] == 0
+    assert all(results[name][0] == 0 for name in ("exec", "direct", "handoff", "other", "stop")), results
     supervisor_id = json.loads((runner.root() / "state.json").read_text(encoding="utf-8"))["supervisor_id"]
-    assert [argv[-2:] for argv, _ in executed] == [["lane", "list"]]
-    assert executed[0][1]["CLAUDE_CODE_SESSION_ID"] == supervisor_id
+    assert [argv[-2:] for argv, _ in executed] == [["lane", "list"], ["lane", "list"]]
+    assert all(env["CLAUDE_CODE_SESSION_ID"] == supervisor_id for _, env in executed)
     assert [key for key, _ in agents.launches] == ["orchestrator:0", "orchestrator:1"]
     assert [session for session, _ in agents.sent] == ["orch-1", "orch-2"]
     successor_text = agents.sent[1][1]

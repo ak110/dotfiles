@@ -46,7 +46,7 @@ ROOT_EPILOG += """
     process-loopのオーケストレーターはスーパーバイザーの伝言を受け取る。atk agents waitは使わない。
     レーン担当が自分の委譲先を待つ場合は通常の委譲元と同じ。自身の相の報告は atk lane report --help。
   レーンを作る: atk lane create --help で入力を調べる。process-loopのオーケストレーターは
-    atk wi process-loop exec -- lane create … で作る。process-wiのレーン準備は
+    atk lane create … で作る。process-wiのレーン準備は
     agent-toolkit:process-wi を参照。レーン担当や通常の委譲元というだけでは作成役にならない。
   レーンを統合する: atk lane integrate --help。process-loopではオーケストレーターの統合許可と
     承認HEADを受けたレーン担当が実行する。オーケストレーター・通常の委譲元は担当に代わって統合しない。

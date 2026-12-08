@@ -63,7 +63,7 @@
     },
     "process-loop-lanes": {
       "summary": "オーケストレーターがレーンを作り、報告を受け取り、統合先へ統合し、リリースへmergeし、片付ける",
-      "entry": "atk lane create / report / integrate / merge-release / delete（オーケストレーターはatk wi process-loop exec経由）",
+      "entry": "atk lane create / report / integrate / merge-release / delete（オーケストレーターの呼び出しはスーパーバイザーの会話IDで動く）",
       "state": "レーンの記録、worktreeとbranch、選定ファイルの統合状態、統合先branch、WIの状態",
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/lane*.py",

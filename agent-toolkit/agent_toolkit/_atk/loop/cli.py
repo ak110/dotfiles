@@ -10,11 +10,10 @@ import datetime
 import json
 import os
 import pathlib
-import subprocess
 import time
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.loop import children, judgment, periodic, runner, service, snapshot, state_file
+from agent_toolkit._atk.loop import judgment, orchestrator_identity, periodic, runner, service, snapshot, state_file
 from agent_toolkit._common import delegated_session, display_time
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -206,10 +205,7 @@ def build_handoff_parser(parser: argparse.ArgumentParser) -> None:
 
 
 def _own_session() -> str | None:
-    for name in delegated_session.CURRENT_CONVERSATION_ENVS:
-        if value := os.environ.get(name):
-            return value
-    return None
+    return orchestrator_identity.own_session()
 
 
 def cmd_handoff(args: argparse.Namespace) -> int:
@@ -249,23 +245,21 @@ def build_exec_parser(parser: argparse.ArgumentParser) -> None:
 
 
 def cmd_exec(args: argparse.Namespace) -> int:
-    """オーケストレーターのatkの操作をスーパーバイザーの会話IDで実行する。  pyfltr: allow-comment
+    """オーケストレーターのatkの操作をスーパーバイザーの会話IDで実行する（互換の入口）。  pyfltr: allow-comment
 
-    担当・レーン・WIのリースの所有を交代で失わないため。
+    atkの入口が今のオーケストレーターの呼び出しを同じ形で実行し直すため、通常は挟まなくてよい。
     """
-    state = state_file.current(runner.root(), _own_session())
-    if state is None:
-        outcome.report_failure(
-            "スーパーバイザーの会話IDで実行できるのは今のオーケストレーターの会話だけ",
-            next_action="オーケストレーターの会話から実行する。今のオーケストレーターはatk wi process-loop statusで確かめる",
-        )
-        return USAGE_ERROR
     argv = args.argv[1:] if args.argv[:1] == ["--"] else list(args.argv)
     if not argv:
         outcome.report_failure("実行するatkの引数が無い", next_action="exec -- <サブコマンド> ...の形で渡す")
         return USAGE_ERROR
-    completed = subprocess.run(children.argv(argv), env=children.environment(state["supervisor_id"]), check=False)
-    return completed.returncode
+    if argv[:2] == ["wi", "process-loop"] or (exit_code := orchestrator_identity.rerun_as_supervisor(argv)) is None:
+        outcome.report_failure(
+            "スーパーバイザーの会話IDで実行できるのは今のオーケストレーターの会話からのatkの操作だけ",
+            next_action="オーケストレーターの会話から実行する。今のオーケストレーターはatk wi process-loop statusで確かめる",
+        )
+        return USAGE_ERROR
+    return exit_code
 
 
 def cmd_stop() -> int:
