@@ -6,6 +6,7 @@
 クラスの属性、fixtureを集め、追跡ファイル全体から`git grep -w -F`で引く。
 参照先が撤去した定義だと分かる一致（元のモジュールを経由する参照、元のモジュールから名前をimportする文とその利用）
 が残る時だけ終了コード1とし、他の同名の一致は調査候補として出すだけにする。
+実行時に名前を組み立てる参照（文字列の連結で作る属性名や対象パス）は静的に解決できず、候補にも出ないことがある。
 """
 
 from __future__ import annotations
@@ -489,7 +490,13 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding="utf-8", errors="replace")
-    parser = argparse.ArgumentParser(description="基点からHEADまでに撤去・改名した定義名への、残った参照を探す。")
+    parser = argparse.ArgumentParser(
+        description=(
+            "基点からHEADまでに撤去・改名した定義名への、残った参照を探す。"
+            "元の定義を指すと静的に解決できた参照で終了1とし、同名の一致は候補として出す。"
+            "実行時に組み立てる名前は解決できない。"
+        )
+    )
     parser.add_argument("base", help="基点のコミット")
     parser.add_argument("--all", action="store_true", help="調査候補を名前の数を限らずに全て出す")
     args = parser.parse_args(argv)
