@@ -380,8 +380,8 @@ async def test_usage_limit_without_other_connection_is_candidate_unavailable(mon
     assert error.next_action is not None
     assert "解除予定" in error.next_action and "同じ工程名で再試行" in error.next_action and "認証" not in error.next_action
     assert not any(method == "thread/start" for method, _ in client.requests)
-    # 利用上限の診断は記録されていても除外の根拠にせず、起動のたびに確かめ直す。
-    assert not candidate_exclusions.excludes_recorded("codex", error.reason)
+    assert candidate_exclusions.excludes_recorded("codex", error.reason)
+    assert candidate_exclusions.quota_exclusion("codex", error.reason)
 
 
 @pytest.mark.asyncio

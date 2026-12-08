@@ -45,7 +45,21 @@ def _unavailable_entry_is_live(entry: dict[str, Any], now: datetime.datetime) ->
         return False
     if excluded_at.tzinfo is None:
         return False
+    retain_until = _retain_until(entry)
+    if retain_until is not None and retain_until > excluded_at:
+        return now < retain_until
     return (now - excluded_at).total_seconds() < UNAVAILABLE_CANDIDATES_RETENTION_SECONDS
+
+
+def _retain_until(entry: dict[str, Any]) -> datetime.datetime | None:
+    value = entry.get("retain_until")
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
 
 
 def load_unavailable_candidates(
@@ -100,23 +114,26 @@ def record_unavailable_candidate(
     reason: str,
     *,
     now: datetime.datetime,
+    retain_until: datetime.datetime | None = None,
     state_root: pathlib.Path | None = None,
 ) -> None:
+    """候補の除外を記録する。`retain_until`を渡すと、既定の保持秒数に代えてその時刻まで保つ。  pyfltr: allow-comment"""
     engine, model, effort = candidate
 
     def replace(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
         kept = [entry for entry in entries if not _matches_candidate(entry, model_type, launch_kind, engine, model, effort)]
-        kept.append(
-            {
-                "model_type": model_type,
-                "launch_kind": launch_kind,
-                "engine": engine,
-                "model": model,
-                "effort": effort,
-                "reason": reason,
-                "excluded_at": now.isoformat(),
-            }
-        )
+        entry: dict[str, Any] = {
+            "model_type": model_type,
+            "launch_kind": launch_kind,
+            "engine": engine,
+            "model": model,
+            "effort": effort,
+            "reason": reason,
+            "excluded_at": now.isoformat(),
+        }
+        if retain_until is not None and retain_until > now:
+            entry["retain_until"] = retain_until.isoformat()
+        kept.append(entry)
         return kept
 
     _update_unavailable_candidates(unavailable_candidates_path(state_root), now=now, replace=replace)
