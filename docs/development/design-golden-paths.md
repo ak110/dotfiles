@@ -22,7 +22,7 @@
     全件の実行（master・develop・release・統合候補・PR・初回push・判定できない入力）でも、JUnitに現れた経路の試験のskipを失敗にする。
   - 指定の実在・持ち主のglobの鮮度・持ち主の一意性・形式検証スキルの実在は`golden_paths_invariant_test.py`が確かめる。
 - 全件実行の条件（`scripts/ci_scope.py`）は変えていない。
-  抑制コメントやskipの追加そのものを遮断する検査は置かない（[過剰設計の抑制](concepts-overengineering.md)）。
+  抑制コメントやskipの追加そのものを遮断する検査は置かない（迂回防止は`agent-basics:design-standards/SKILL.md`「進行を止める判定の条件」のとおり認可・安全・データ保全・公開契約の保護に限る）。
   経路の試験が実行されたかの確認は、検査が働いたことの確認として置いた。
 
 ## 機械で確かめない決まり
