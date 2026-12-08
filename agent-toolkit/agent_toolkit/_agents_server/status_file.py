@@ -424,6 +424,7 @@ class StatusFileWriter:
             self._written is not None
             and self._written[0] == body
             and now - self._written[1] < HEARTBEAT_INTERVAL_SECONDS
+            and self._written[2] is not None
             and self._written[2] == _file_stamp(self._projection_path)
         ):
             # 内容は既にディスクにあり、heartbeat_atは周期2回分（期限より短い）以内に更新される。  pyfltr: allow-comment
