@@ -7,6 +7,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import review_table, review_table_cli
+from agent_toolkit._common import next_action
 from agent_toolkit._review import review_table_format, table_inputs
 from agent_toolkit._testing import review_bodies
 from agent_toolkit._testing.review_table_support import _parser, repair_decision
@@ -51,6 +52,9 @@ def test_repair_decision_is_separate_from_response(tmp_path: Path, capsys: pytes
 
     reason_file.write_text(adoption, encoding="utf-8")
     assert review_table_cli.dispatch(save) == 0
+    with pytest.raises(ValueError, match="ラウンド4・row-id 1"):
+        review_table_cli.dispatch(repair)
+    review_table.record_decision(path, 1, repair_decision())
     assert review_table_cli.dispatch(repair) == 0
     assert review_table.summary(path, 5)["unanswered_count"] == 1
     rows = review_table.read_rows(path)
@@ -325,3 +329,109 @@ def test_initial_response_with_decision_guides_two_step_recording(tmp_path: Path
     with pytest.raises(SystemExit, match="0"):
         atk.main([*base, "--response-file", str(response)], home=tmp_path)
     assert review_table.summary(path, 1)["answered_count"] == 1
+
+
+def _round_advanced_by_first_row(path: Path) -> None:
+    """round 1の指摘2行のうち、1行目だけに採否・応答・round 2の再確認を記録した表を作る。  pyfltr: allow-comment
+
+    例は2026-12-08のlane-04の表で、行ごとに採否・応答・再確認を順に実行し、1行目の再確認で現在のroundが2へ進んだ。
+    """
+    review_table.add(path, "1", "exec-review", "module.py:10", "指摘A", "仕様")
+    review_table.add(path, "1", "exec-review", "module.py:20", "指摘B", "仕様")
+    review_table.record_decision(path, 1, repair_decision())
+    review_table.respond(path, "", "", "", "", review_bodies.response_body("直した"), "", 1)
+    review_table.recheck(path, 1, "2", "完了")
+
+
+def test_previous_round_finding_without_decision_records_decision_before_response(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "plan.exec-review.tsv"
+    _round_advanced_by_first_row(path)
+    before = path.read_bytes()
+
+    with pytest.raises(next_action.ActionableError, match="row-id 2は採否が未記録のため、応答を記録できない") as rejected:
+        review_table.respond(path, "", "", "", "", review_bodies.response_body("直した"), "", 2)
+    assert "--decision-file" in rejected.value.next_action
+    assert path.read_bytes() == before
+    with pytest.raises(ValueError, match="修正前の採否を確認できない.*ラウンド1・row-id 2"):
+        table_inputs.require_repair_decisions(path)
+
+    capsys.readouterr()
+    assert review_table.record_decision(path, 2, repair_decision()) == 0
+    assert "次の応答（--response-file）に要る行頭ラベル" in capsys.readouterr().out
+    table_inputs.require_repair_decisions(path)
+    review_table.respond(path, "", "", "", "", review_bodies.response_body("直した"), "", 2)
+    assert review_table.validate(path) == 0
+
+    with pytest.raises(next_action.ActionableError, match="採否と応答を記録済み") as rewritten:
+        review_table.record_decision(path, 2, repair_decision("不採用", scope="通常利用での実害"))
+    assert "--round" not in rewritten.value.next_action
+
+
+def test_previous_round_decision_is_not_rewritten_and_guides_the_response(tmp_path: Path) -> None:
+    path = tmp_path / "plan.exec-review.tsv"
+    _round_advanced_by_first_row(path)
+    review_table.record_decision(path, 2, repair_decision())
+    before = path.read_bytes()
+    with pytest.raises(next_action.ActionableError, match="ラウンド1の採否を記録済みで、同じtrackの現在のroundは2") as rejected:
+        review_table.record_decision(path, 2, repair_decision("不採用", scope="通常利用での実害"))
+    assert "--round" not in rejected.value.next_action
+    assert "--row-id 2 --response-file" in rejected.value.next_action
+    assert path.read_bytes() == before
+
+
+def test_response_without_decision_fails_validation_until_matching_decision(tmp_path: Path) -> None:
+    """採否の無い応答が残った表は検査で失敗し、応答に合う採否を後から記録すると通る。  pyfltr: allow-comment
+
+    既存の表は、採否の記録を求める条件が現在のroundに依っていた間に、採否の無い応答を持ちうる。
+    """
+    path = tmp_path / "plan.exec-review.tsv"
+    _round_advanced_by_first_row(path)
+    rows = review_table.read_rows(path)
+    response = review_bodies.response_body("直した")
+    rows[1][5] = response
+    rows[1][5] = review_table_format.response_with_history(response, "", "")
+    rows[1][5] += "\n" + review_table_format.bind_recheck("再確認: ラウンド2 完了", 2, rows[1][5])
+    path.write_text("".join("\t".join(json.dumps(cell, ensure_ascii=False) for cell in row) + "\n" for row in rows))
+    assert review_table.summary(path, 2)["recheck_counts"]["完了"] == 2
+
+    with pytest.raises(ValueError, match="応答があり採否が無い実行レビューの指摘がある: row-id 2"):
+        review_table.validate(path)
+    with pytest.raises(ValueError, match="応答があり採否が無い: row-id 2"):
+        table_inputs.require_repair_decisions(path)
+    assert review_table.validate(path, require_responses=False) == 0
+
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match=r"採否（不採用）は記録済みの応答（採用）と一致しない"):
+        review_table.record_decision(path, 2, repair_decision("不採用", scope="通常利用での実害"))
+    assert path.read_bytes() == before
+
+    review_table.record_decision(path, 2, repair_decision())
+    assert review_table.validate(path) == 0
+    table_inputs.require_repair_decisions(path)
+    saved = review_table.read_rows(path)[1]
+    assert saved[5] == rows[1][5]
+    assert review_table.summary(path, 2)["recheck_counts"]["完了"] == 2
+
+
+def test_withdrawn_carried_finding_is_not_a_response_without_decision(tmp_path: Path) -> None:
+    path = tmp_path / "plan.exec-review.tsv"
+    review_table.add(path, "1", "exec-review", "module.py:10", "指摘A", "仕様")
+    review_table.record_decision(path, 1, repair_decision())
+    review_table.respond(path, "", "", "", "", review_bodies.response_body("直した"), "", 1)
+    review_table.recheck(path, 1, "2", "未対応", review_bodies.issue_body("残る問題"))
+    review_table.recheck(path, 1, "2", "完了")
+    assert review_table_format.undecided_response_rows(review_table.read_rows(path)) == []
+    assert review_table.validate(path) == 0
+
+
+def test_decision_value_defects_are_reported_with_missing_labels(tmp_path: Path) -> None:
+    path = tmp_path / "plan.exec-review.tsv"
+    review_table.add(path, "1", "exec-review", "module.py:10", "指摘A", "仕様")
+    body = "採否: 採る\n判定対象: 不明\n同一論点の前回行: なし"
+    with pytest.raises(ValueError) as rejected:
+        review_table.record_decision(path, 1, body)
+    message = str(rejected.value)
+    assert "採否: 正規値でない" in message and "判定対象: 正規値でない" in message
+    assert all(f"{label} 欠落" in message for label in ("発生条件と頻度:", "最大の影響:", "処置量:", "比較の根拠:"))
