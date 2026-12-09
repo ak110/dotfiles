@@ -536,3 +536,37 @@ def test_partially_integrated_lane_with_remaining_wis_is_counted_as_active(
     judged_lanes = {pathlib.Path(key.rsplit(":", 1)[0]).stem for key in judged}
     assert "lane-05" in judged_lanes
     assert "lane-02" not in judged_lanes
+
+
+def test_integrating_lane_after_releasing_leases_is_counted_as_active(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2026-12-08、統合中でWIのリースを外したレーンが「レーン: 0本」に数えられなかった。  pyfltr: allow-comment"""
+    now = 1_796_640_000
+    notes = _init_notes(tmp_path, now)
+    sup_dir = _setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: (2, 3, 950.0))
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: (12.5, 6))
+    lanes_dir = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
+    started_iso = datetime.datetime.fromtimestamp(now - 5400, tz=datetime.UTC).isoformat()
+    integrating = {
+        "lane": "lane-06",
+        "repo": "/tmp/dotfiles",
+        "branch": "process-wi-lane-06",
+        "base_branch": "develop",
+        "selection": {"lane_wis": ["20261207-100700-001.md"]},
+        "lane_started_at": started_iso,
+        "ready": True,
+        "integration": {"phase": "merging"},
+    }
+    (lanes_dir / "lane-06.json").write_text(json.dumps(integrating), encoding="utf-8")
+    leased = lane_records.processing_wis
+    monkeypatch.setattr(
+        lane_records, "processing_wis", lambda record: [] if record.get("lane") == "lane-06" else leased(record)
+    )
+
+    data = snapshot.collect(sup_dir, notes, now=now)
+
+    lane = next((lane for lane in data["lanes"] if lane["lane"] == "lane-06"), None)
+    assert lane is not None and lane["wi_count"] == 1, "統合を終えるまで処理中に数える"
+    assert "lane-02" not in [lane["lane"] for lane in data["lanes"]], "全て処置して統合したレーンは数えない"

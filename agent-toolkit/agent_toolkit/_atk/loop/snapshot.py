@@ -167,6 +167,22 @@ def _allocated_wis(record: dict[str, Any]) -> list[str] | None:
         return None
 
 
+def _integrating_wis(record: dict[str, Any], callers: frozenset[str]) -> list[str] | None:
+    """統合中（統合段階が`finalized`の前）で、他の会話のリースが無いレーンの割当のWIを返す。  pyfltr: allow-comment
+
+    統合でWIを処置してリースが外れても、統合を終えるまでは処理中に数える。
+    """
+    integration = record.get("integration")
+    if not isinstance(integration, dict) or integration.get("phase") == "finalized":
+        return None
+    try:
+        if lane_records.foreign_leases(dict(record), callers):
+            return None
+    except Exception:  # noqa: BLE001  # 割当を読めない登録は持ち主を判定できないので数えない
+        return None
+    return _allocated_wis(record)
+
+
 def _fully_processed(record: dict[str, Any]) -> bool:
     """統合を終え、割当の全WIを処置したレーンかを返す。部分統合の後も作業が続くレーンは偽とする。
 
@@ -308,7 +324,7 @@ def _collect_lanes(
             if finished is not None and now - process_loop_status.WINDOW < finished <= now:
                 integrated.append((record, record_path, _allocated_wis(record)))
             continue
-        if (lane_wis := _owned_wis(record, callers)) is None:
+        if (lane_wis := _owned_wis(record, callers) or _integrating_wis(record, callers)) is None:
             continue
         active.append((record, record_path, lane_wis))
     registered = {
