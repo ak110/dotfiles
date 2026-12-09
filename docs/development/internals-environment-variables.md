@@ -116,7 +116,7 @@ Claude Codeはユーザー設定（`~/.claude/settings.json`）の`env`をプロ
 Antigravity・OpenCodeの委譲先とAntigravityのオーケストレーターを起動する時は、親の会話環境を除去した後に`AI_AGENT=1`を設定する。
 親のホスト名は継承せず、端末上でもエージェント実行と判断できるようにする。
 
-Windowsでは、atkがagyを起動する全ての経路（委譲先の`agy acp`、オーケストレーターと可用性判定、`agy models`、`agy -p /usage`）で`AGY_CLI_DISABLE_AUTO_UPDATE=true`を加える。
+Windowsでは、atkがagyを起動する全ての箇所（委譲先の`agy acp`、オーケストレーターと可用性判定、`agy models`、`agy -p /usage`）で`AGY_CLI_DISABLE_AUTO_UPDATE=true`を加える。
 環境は`_common/antigravity_cli.py`の`launch_environment`で作る。
 agyの更新確認（`agy --bg-updater`）はコンソールを持たずに`agy --version`を起動し、そのコンソールが既定の端末（Windows Terminal）へ引き渡されて新しいタブが前面に出るためである。
 起動フラグは孫の起動へ届かず、値は`1`では止まらない（2026年12月9日、agy 1.5.27で観測）。
