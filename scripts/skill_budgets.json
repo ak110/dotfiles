@@ -21,7 +21,6 @@
     "agent-toolkit/skills/review-session": 60000
   },
   "allowances": {
-    "agent-toolkit/skills/draft-wi": 224506,
-    "agent-toolkit/skills/review-session": 164268
+    "agent-toolkit/skills/draft-wi": 224506
   }
 }

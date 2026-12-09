@@ -52,7 +52,8 @@ SessionStartでの登録をやめて最初の発話で登録する案は通常�
 
 ## batchの共有状態
 
-2026年11月19日に、振り返りのbatchの手順書（`agent-toolkit:review-session/references/review-session-batch.md`）から状態の詳しい説明を外し、本節へ移した。
+2026年11月19日に、振り返りのbatchの手順書（現在は`agent-toolkit:review-session-batch/SKILL.md`）から状態の詳しい説明を外し、本節へ移した。
+状態の仕様は`agent-toolkit:review-session-batch/references/batch-state.md`にある。
 手順書にはエージェントが守る所有の境界と処理済みを確定する条件だけを残している。
 
 `_common/session_review.py`はhookと活動状態の削除から独立した、OSアカウント共通の`{state_dir}/session-review/`を管理する。

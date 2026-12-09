@@ -52,7 +52,7 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 
 ## 処理量の目標と未達時の処置
 
-- 目標: マージ用AWIを除いた採用の件数で、直近3時間に60件くらい。
+- 目標: ユーザーが求める処理量として、マージ用AWIを除いた採用の件数で直近3時間に60件くらいとする。
   `agent-toolkit:process-wi/SKILL.md`「進行の観測」の目標は使わない。
 - 「キューの再判定」の各turnで`atk wi process-loop status`の件数を目標と比べ、実績・目標・判定をturnの出力に残す。
   着手できる通常のAWIが目標に足りなければ供給の不足として記録し、処置しない。
@@ -70,7 +70,8 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 
 ## レーンの進め方
 
-- レーンは`atk lane create --lane lane-<先頭WIのID> --wi <WI>`で作り、担当を`agents start`で起動する。
+- レーンは`atk lane create --repo <リポジトリの絶対パス> --base-branch <統合先branch> --lane lane-<先頭WIのID> --wi <WI>`で作り、担当を`agents start`で起動する。
+  統合先worktreeを使う時は、`--repo`と`--base-branch`の代わりに`--integration-worktree <統合先worktreeの絶対パス>`を渡す。
   既存のレーンへは今の割当も`--wi`に並べて足し、次の統合では、足したWIを統合入力の`wis`へ`commands: []`で並べ、処置するまで`processed_wis`へ入れない（`atk lane integrate`が入力に求める形）。
   起動引数は`subagent_md_path: exec`、`cwd`はレーンの作業ツリー、`whole_contract_path`はオーケストレーターが書く作業契約（process-loopのオーケストレーターが管理するレーンであることと、対象のWI）とする。
   `extra_params`に`担当種別: レーン担当`、`所有登録`、`統合先worktree`、`統合先branch`、`レーン識別子`、`環境構築: レーン担当が実行`を渡す。

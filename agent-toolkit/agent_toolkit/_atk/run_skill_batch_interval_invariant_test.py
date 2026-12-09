@@ -26,4 +26,4 @@ def test_goal_separates_child_completion_from_launcher_verification(mode, skill_
         assert hook.main(["rules_context"]) == 0
     context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
     assert "report-to-user/SKILL.md" in context
-    assert ("review-session/SKILL.md" in context) is (mode == "batch")
+    assert ("review-session-batch/SKILL.md" in context) is (mode == "batch")

@@ -14,7 +14,7 @@
 | バックグラウンド実行と待機 | `Bash`のバックグラウンド実行と完了通知、`atk agents wait`（host-claude-code） | `functions.exec`と`functions.wait`・`write_stdin`の二層（host-codex） | `atk agents wait`のフォアグラウンド回収 | 同左 |
 | MCPツールの呼び方 | ツールとして直接呼ぶ | `functions.exec`の中から`tools.mcp__<サーバー名>__<ツール名>(...)`で呼ぶ（host-codex） | ツールとして直接呼ぶ（`agents_server`だけを登録） | 登録しない |
 | hook | 有り | 有り。正規配布で信頼登録済みなら手動操作は不要。未信頼・変更済みが残る場合だけ、配布処理の診断に従い`/hooks`で確認する | 有り（6イベント） | 無し |
-| 自身の会話の記録 | SessionStartが通知するtranscriptの絶対パス（review-session） | `CODEX_THREAD_ID`（同） | `agents_server`が起動した会話だけ`atk agents logs <session_id>`（同） | `ses_`で始まるセッションID（同） |
+| 自身の会話の記録 | SessionStartが通知するtranscriptの絶対パス（review-session「工程1」） | `CODEX_THREAD_ID`（同） | `agents_server`が起動した会話だけ`atk agents logs <session_id>`（query-session-records） | `ses_`で始まるセッションID（review-session「工程1」） |
 
 ## 確かめていない範囲
 

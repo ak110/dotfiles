@@ -12,6 +12,14 @@
   `dotnet-test`はWindows CIで確かめる。
 - 両リポジトリとも、Linuxからは`LOCALAPPDATA`を与えずにmiseを起動できる。
   `~/gv`の`mise.toml`はこの値を参照せず、`~/lc`の`mise.toml`はWindows用タスクの内側でだけ参照するためである。
+- 専用worktree（process-wiのレーンなど）では、既存の開発用Gitフックを変えずに検査を始められるよう、依存の導入と実在の確認だけを行う。
+  レーンからは`mise run setup-linux`と`prek install`を呼ばず、初回の検査を始められることと既存のフックが変わっていないことを、準備の完了とは別に確かめる。
+  両リポジトリとも専用worktreeで`mise trust`し、`mise exec -- pnpm install --frozen-lockfile`で追跡済みのlockfileから依存を入れる。
+  - lc: OS側の.NET実行用ライブラリを前提とし、`mise install`をpnpmの導入より先に行う。
+    `mise exec -- dotnet --list-sdks`と`mise exec -- pnpm exec markdownlint-cli2 --version`の成功で、対象SDKとworktreeのNode依存を使えることを確かめる。
+  - gv: ホストにclang・lld・llvm、対象のRustツールチェーンとWindows用ターゲット、cargo-xwinがあることを確かめる。
+    同じホストで検証済みの`.mise.local.toml`のクロスビルド設定をworktreeへ渡し、絶対パスのcargo runnerをworktree自身の`scripts/cargo_runner_linux.sh`へ付け替えてから`mise trust`する。
+    設定が指す共有のツール・SDKのディレクトリとpnpmの依存が実在することを確かめ、前提が無ければ不足項目を返し、`sudo apt-get`などのホスト側の導入を起動しない。
 cargo-denyの導入例は `taiki-e/install-action@v2` と `with: tool: cargo-deny`。
 ツール名をタグにする `taiki-e/install-action@cargo-deny` はSHA固定後に更新で参照できなくなる場合がある。
 

@@ -3633,7 +3633,7 @@
     "Claude Codeのセッション本体の記録を返す。 記録階層は深さ2（`<claude_home>/projects/<project>/<session-uuid>.jsonl`）をセッション本体とする。 サブエージェント記録は深さ4に置かれ、本体とは別に`claude_subagents`で解決する。": 1,
     "Claude Codeの記録からセッション名を返す。 `/rename`などで付けた名前（最後の`custom-title`の`customTitle`）を優先し、 無ければClaude Codeが生成した題名（最後の`ai-title`の`aiTitle`）を使う。どちらも無ければ`None`を返す。": 1,
     "Claude Codeの記録を表示モデルのイベント列とトークン集計へ変換する。": 1,
-    "Claude Code・Codex・Antigravityの保存済みセッション記録（JSON Lines）の形式の解釈。 記録の保存先の規約（接尾辞、Codexのロールアウトの接頭辞、ファイル名から取り出す識別子、サブエージェント記録の配置）と、 記録の行の解析、表示用のイベント列への変換を1か所に持つ。セッション画面、`atk agents`のログ出力、 process-wiの判定（`session_records`）、振り返りの証拠抽出とSSH先のリモートヘルパーがこのモジュールを使う。 保存先の規約は`agent-toolkit:review-session/references/session-records.md`が定める。 保存先を指定しない場合に使う各ホストのホームは`agent_toolkit._common.host_homes`が解決する。 リモートヘルパーはSSH先で標準ライブラリと`platformdirs`だけを与えて起動するため、本モジュールは それ以外のパッケージと`_atk`の他のモジュールに依存しない。": 1,
+    "Claude Code・Codex・Antigravityの保存済みセッション記録（JSON Lines）の形式の解釈。 記録の保存先の規約（接尾辞、Codexのロールアウトの接頭辞、ファイル名から取り出す識別子、サブエージェント記録の配置）と、 記録の行の解析、表示用のイベント列への変換を1か所に持つ。セッション画面、`atk agents`のログ出力、 process-wiの判定（`session_records`）、振り返りの証拠抽出とSSH先のリモートヘルパーがこのモジュールを使う。 保存先の規約は`agent-toolkit:query-session-records/references/session-records.md`が定める。 保存先を指定しない場合に使う各ホストのホームは`agent_toolkit._common.host_homes`が解決する。 リモートヘルパーはSSH先で標準ライブラリと`platformdirs`だけを与えて起動するため、本モジュールは それ以外のパッケージと`_atk`の他のモジュールに依存しない。": 1,
     "Codexがthread名を保存する`<CODEX_HOME>`直下のファイル名。ロールアウトの記録はthread名を持たない。": 1,
     "Codexのロールアウトを表示モデルのイベント列とトークン集計へ変換する。": 1,
     "`<codex_home>/session_index.jsonl`から、thread IDが一致する最後の行の`thread_name`を返す。 ファイルが無いか読めない場合と、一致する行が無い場合は`None`を返す。 同じthreadの行は名前の変更ごとに追記されるため、最後の行を現在の名前とする。": 1,

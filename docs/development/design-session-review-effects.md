@@ -49,6 +49,11 @@ batchは複数の個別セッションを分析し、metaは複数のWIから対
 ## 振り返りのモード選択
 
 起動スキルをreview-sessionへ統合し、先頭語`batch`の完全一致で複数セッションを、`meta`の完全一致でWIの横断分析を選ぶ。
+2026年12月8日に、文書量が許容値（目標の2倍を超えて凍結した値）を超えたreview-sessionを、使う場面と責務で分けた（目標・許容値と超過時の整理は[concepts.md「過剰設計の抑制」](concepts.md#過剰設計の抑制)と`scripts/skill_budgets.json`）。
+batchは`review-session-batch`、週次の4モードは`review-session-weekly`、費用と所要時間の分析は`review-session-cost`へ移した。
+報告の書式は`review-session-report`、セッション記録の照会と集計は`query-session-records`へ移した。
+起動はreview-sessionのモード引数のまま保ち、review-sessionの本文がモードと場面ごとに起動するスキルを示す。
+単一のスキルのまま許容値を保つ案は、追記のたびに無関係な記述の削除を招くため採らなかった。
 
 ## 維持する判断と戻さない条件
 

@@ -7,6 +7,7 @@ process-loopのオーケストレーターが、一次回収から漏れた資�
   originの作業branchは、担当の引き継ぎ記録（`agents start`が返す`handoff_record_path`）の予定の行で候補を見つけ、作成済みの行と`agent-toolkit:commit-changes`「作業用ブランチと退避物の扱い」の確認を満たすものだけを消す。
   予定だけ・所有か用途の不明なrefは保持して報告する。
 - 残りを利用中・回収可能・判定不能に分け、件数と最古の経過時間で確かめ、回収可能な残りを放置しない。
+  通知や棚卸しを回収の代わりにしない。
 - 統合済みの割当は`lane delete`で回収する。
   採否の確定まで保持し、延期adoptだけ残る割当は`process-wi`の手順で観測担当を記録して回収する。
   未統合の割当は、再開するなら同じ割当識別子で`lane create`して成果を引き継ぎ、再開しないなら`lane delete --lane <割当識別子> --repo <統合先worktree> --discard`で回収する。

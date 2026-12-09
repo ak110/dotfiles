@@ -1,4 +1,4 @@
-"""オーケストレーターへの委譲プロンプトとprocess-loopのスキルが指示する`atk`の操作の実在。  pyfltr: allow-comment
+"""オーケストレーターへの委譲プロンプトとprocess-loop系のスキルが指示する`atk`の操作の実在。  pyfltr: allow-comment
 
 重要経路の試験である。
 """
@@ -15,7 +15,10 @@ import shlex
 from agent_toolkit import atk
 from agent_toolkit._atk.loop import supervisor as sv
 
-_SKILL = pathlib.Path(__file__).resolve().parents[3] / "skills" / "process-loop" / "SKILL.md"
+_SKILLS = [
+    pathlib.Path(__file__).resolve().parents[3] / "skills" / name / "SKILL.md"
+    for name in ("process-loop", "process-loop-upkeep")
+]
 
 
 def _commands(text: str) -> list[list[str]]:
@@ -49,7 +52,9 @@ def _rejection(words: list[str]) -> str | None:
 
 def test_commands_the_orchestrator_is_told_to_use_exist() -> None:
     """委譲プロンプトとprocess-loopのスキルが指示する`atk`のサブコマンドとオプションがCLIに実在する。  pyfltr: allow-comment"""
-    commands = _commands(sv.BOOT_PROMPT) + _commands(_SKILL.read_text(encoding="utf-8"))
+    commands = _commands(sv.BOOT_PROMPT) + [
+        words for skill in _SKILLS for words in _commands(skill.read_text(encoding="utf-8"))
+    ]
     assert len(commands) >= 8
     rejected = [problem for words in commands if (problem := _rejection(words)) is not None]
     assert not rejected, f"atkが受け付けない操作の指示: {rejected}"
