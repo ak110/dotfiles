@@ -18,6 +18,7 @@ import json
 import pathlib
 from typing import Any
 
+from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk.loop import judgment, periodic, retention, state_file, supervisor_records
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
 from agent_toolkit._atk.loop.supervisor_lines import clock, integration_line, item_line, kept_line, periodic_line
@@ -249,6 +250,11 @@ class Supervisor(Inbox):
         st = self.state
         until = quota.retry_at(now, USAGE_LIMIT_WAIT_SECONDS)
         label = "利用上限" if quota.kind == quota_failure.USAGE_LIMIT else "残高不足"
+        if quota.engine in candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES:
+            # 上限は当たったモデルの系統だけで、agents_serverが候補ごとに外す。  # pyfltr: allow-comment
+            # 同じengineの他のモデルを残して後任を起動する。  # pyfltr: allow-comment
+            print(f"オーケストレーターが{label}で止まった（{quota.engine}の一部のモデル）。後任を起動する", flush=True)
+            return self._begin_handoff(now, distribution, f"オーケストレーターが{label}で止まった（{quota.engine}）")
         if quota.waits or quota.engine is None:
             st.usage_limit_until = until
             self._save()
@@ -418,7 +424,7 @@ class Supervisor(Inbox):
             self._failure_ended(LAUNCH)
             # 使える候補が利用上限・残高不足で無い。失敗に数えず、外したengineが回復しうるまで  # pyfltr: allow-comment
             # 起動を試さない。  # pyfltr: allow-comment
-            for engine in rejected:
+            for engine in rejected - candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES:
                 st.rejected_engines[engine] = max(now + USAGE_LIMIT_WAIT_SECONDS, st.rejected_engines.get(engine, 0.0))
             st.launch_wait_until = min(st.rejected_engines.values(), default=now + USAGE_LIMIT_WAIT_SECONDS)
             st.launch_attempt += 1

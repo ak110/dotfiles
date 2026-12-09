@@ -27,6 +27,14 @@ def codex_quota_exclusion(reason: str) -> bool:
     )
 
 
+MODEL_SCOPED_QUOTA_ENGINES = frozenset({"agy"})
+"""利用上限がモデルの系統ごとに分かれるengine。  pyfltr: allow-comment
+
+agyはClaude・GPTの枠とGeminiの枠が別で、片方の上限でも他方のモデルは使える。
+上限に当たった候補はagents_serverが候補ごとの記録で外すため、engine全体を外したり解除まで待ったりしない。
+"""
+
+
 def quota_exclusion(engine: str, reason: str) -> bool:
     """除外理由が利用枠によるかを返す。
 

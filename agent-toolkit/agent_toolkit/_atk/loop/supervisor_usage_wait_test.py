@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import pathlib
 
@@ -184,3 +185,30 @@ def test_orchestrator_that_keeps_stopping_notifies_once(tmp_path: pathlib.Path, 
         at += sv.FAILURE_PAUSE_SECONDS // 2
     assert len(ops.notified) == 1, ops.notified
     assert "休んで" not in ops.notified[0]
+
+
+def test_agy_quota_at_launch_keeps_other_agy_models(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """agyの上限はモデルの系統ごとのため、engine全体を外さず、agents_serverの候補ごとの記録に任せる。  pyfltr: allow-comment"""
+    agy = antigravity_cli.describe_quota("Third-party quota reached. Resets in 150h1m59s.", None)
+    launch = _unavailable(("agy", "model-c", agy), ("claude", "test", _GUARDED), ("codex", "model-a", _LIMITED))
+    ops.server_start = lambda _key, _arguments: launch
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    assert supervisor.step(NOW, "gen-1") == "continue"
+    assert set(supervisor.state.rejected_engines) == {"claude", "codex"}
+    assert not supervisor.state.failures and not ops.notified
+
+
+def test_agy_quota_after_start_hands_off_without_waiting_or_excluding_agy(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    resets = datetime.datetime.fromtimestamp(NOW + 6 * 86400, datetime.UTC).isoformat()
+    quota = quota_failure.classify(
+        {"engine": "agy", "message": "Third-party quota reached.", "usageLimit": {"resetsAt": resets}}
+    )
+    assert quota is not None
+    ops.status[orchestrator] = "failed"
+    ops.quota[orchestrator] = dataclasses.replace(quota, engine="agy")
+    assert supervisor.step(NOW + 10, "gen-1") == "continue"
+    assert "agy" not in supervisor.state.rejected_engines
+    assert supervisor.state.usage_limit_until is None, "agyの他のモデルが使えるため、解除まで待たない"
+    assert supervisor.state.orchestrator not in (None, orchestrator), "後任を起動する"
+    assert not supervisor.state.failures
