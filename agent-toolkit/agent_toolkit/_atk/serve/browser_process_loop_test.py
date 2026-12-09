@@ -912,7 +912,7 @@ async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
             "notified": True,
             "logged": True,
             "label": "オーケストレーターの起動",
-            "shown": "agy: agy CLI failed",
+            "last": now - 60,
             "hint": "atk agents listで管理サービスが応答するかと、理由のengineを使えるかを確かめる",
         },
         "stops": {
@@ -920,7 +920,7 @@ async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
             "since": now - 1800,
             "logged": True,
             "label": "オーケストレーター",
-            "shown": "起動しても止まる",
+            "last": now - 60,
             "hint": "journalctl --user -u atk-process-loop.serviceで止まった理由を確かめる",
         },
         "send": {
@@ -928,7 +928,8 @@ async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
             "since": now - 600,
             "notified": False,
             "label": "オーケストレーターへの送信",
-            "shown": "",
+            "show_reason": False,
+            "last": now - 60,
         },
     }
     state_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
@@ -957,3 +958,15 @@ async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
         assert len(lines) == 2, lines
         assert lines[0].startswith("オーケストレーターの起動の失敗（"), lines
         assert lines[1].startswith("オーケストレーターの失敗（") and lines[1].endswith("止まった理由を確かめる"), lines
+        # 折り返した2行目以降は字下げし、次の項目の行頭と見分けられるようにする。  # pyfltr: allow-comment
+        await page.set_viewport_size({"width": 390, "height": 900})
+        starts = await actions.locator(".process-loop-status-failure").first.evaluate(
+            """item => {
+              const range = document.createRange();
+              range.selectNodeContents(item);
+              const lefts = [...new Set([...range.getClientRects()].map(rect => Math.round(rect.top)))].map(top =>
+                Math.min(...[...range.getClientRects()].filter(rect => Math.round(rect.top) === top).map(rect => rect.left)));
+              return lefts;
+            }"""
+        )
+        assert len(starts) >= 2 and all(left > starts[0] for left in starts[1:]), starts

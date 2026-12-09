@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop import supervisor_records
+from agent_toolkit._atk.loop import supervisor_records, supervisor_streaks
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
 
 LIMIT = supervisor_records.FAILURE_NOTICE_SECONDS
@@ -148,3 +148,22 @@ def test_failures_of_other_operations_are_not_notified_while_one_is_notified(
     supervisor._failure_continues(NOW + LIMIT + 120, "send", "オーケストレーターへの送信", "FileNotFoundError")  # pylint: disable=protected-access
     assert len(ops.notified) == 2 and "オーケストレーターへの送信" in ops.notified[1], "通知済みの失敗が止んでも続けば通知する"
     assert "失敗し続けている" not in capsys.readouterr().out, "journalには書き直さない"
+
+
+def test_a_failure_that_stopped_without_a_success_neither_suppresses_others_nor_lingers(tmp_path: pathlib.Path) -> None:
+    """送る伝言が無いと送信の成功も呼ばれないため、止んだ失敗の記録が残っても後の別の失敗を通知する。  pyfltr: allow-comment"""
+    supervisor, _ = _started(tmp_path, FakeOps(tmp_path))
+    ops = supervisor.ops
+    assert isinstance(ops, FakeOps)
+    for at in (NOW, NOW + LIMIT):
+        supervisor._failure_continues(at, "send", "オーケストレーターへの送信", "send_failed", show_reason=False)  # pylint: disable=protected-access
+    assert ops.notified == ["process-loopのオーケストレーターへの送信が30分失敗し続けている"]
+
+    later = NOW + LIMIT + supervisor_streaks.FAILURE_STALE_SECONDS + 1
+    for at in (later, later + LIMIT):
+        supervisor._failure_continues(at, "launch", "オーケストレーターの起動", "agy: agy CLI failed")  # pylint: disable=protected-access
+    assert (
+        len(ops.notified) == 2
+        and ops.notified[1] == "process-loopのオーケストレーターの起動が30分失敗し続けている（agy: agy CLI failed）"
+    )
+    assert not supervisor_streaks.alive(supervisor.state.failure_streaks["send"], later + LIMIT), "画面にも出さない"

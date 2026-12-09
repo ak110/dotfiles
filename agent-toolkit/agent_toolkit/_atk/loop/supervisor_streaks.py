@@ -6,17 +6,29 @@
 失敗が止まった後に再び続けば、もう一度通知する。
 管理サービスの停止のように1つの原因で複数の操作が失敗するため、通知済みの失敗が続く間は他の操作の失敗をjournalにだけ書き、
 通知済みの失敗が止んでも続いていれば通知する。
+成功の呼び出しが来ないまま失敗も止んだ記録（送る伝言が無い間の送信など）は`alive`が偽になり、
+抑止にもprocess-loop画面にも使わず、次の失敗から数え直す。
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._atk.loop.supervisor_lines import clock
-from agent_toolkit._atk.loop.supervisor_records import FAILURE_NOTICE_SECONDS, Operations, State
+from agent_toolkit._atk.loop.supervisor_records import FAILURE_NOTICE_SECONDS, LAUNCH_TIMEOUT_SECONDS, Operations, State
 
 AGENTS_HINT = "atk agents listで管理サービス（agents_server）が応答するかを確かめる"
 """失敗が続いた時にユーザーが打てる手の既定。journalとprocess-loop画面に出す。  pyfltr: allow-comment"""
+
+FAILURE_STALE_SECONDS = FAILURE_NOTICE_SECONDS + LAUNCH_TIMEOUT_SECONDS
+"""最後の失敗からこの時間を過ぎた記録は止んだとみなす（既定）。間隔の長い操作は`stale_after`で延ばす。  pyfltr: allow-comment"""
+
+
+def alive(streak: dict[str, Any], now: float) -> bool:
+    """失敗の記録が今も続いている失敗を表すか。最後の失敗（旧版の記録は最初の失敗）の時刻で判定する。  pyfltr: allow-comment"""
+    last = streak.get("last", streak.get("since"))
+    limit = streak.get("stale_after", FAILURE_STALE_SECONDS)
+    return isinstance(last, (int, float)) and isinstance(limit, (int, float)) and now - float(last) <= float(limit)
 
 
 class FailureStreaks:
@@ -37,29 +49,29 @@ class FailureStreaks:
         reason: str,
         detail: str = "",
         *,
-        shown: str | None = None,
+        show_reason: bool = True,
         hint: str = AGENTS_HINT,
+        stale_after: float = FAILURE_STALE_SECONDS,
     ) -> None:
         """`key`の操作が`reason`で失敗した。同じ理由の失敗が上限の時間続いたら1回だけ通知する。  pyfltr: allow-comment
 
-        `reason`は同じ失敗が続くかの照合に使い、通知の題名とprocess-loop画面には`shown`（省略時は`reason`。空なら理由を出さない）と
-        打てる手`hint`を出す。
+        `reason`は同じ失敗が続くかの照合に使う。内部の識別子なら`show_reason`を偽にし、通知の題名とprocess-loop画面に出さない。
+        `hint`はユーザーが打てる手で、journalと画面に出す。
+        `stale_after`は失敗の呼び出しの間隔の上限で、これを過ぎた記録は止んだとみなす（`alive`）。
         """
         streaks = self.state.failure_streaks
         streak = streaks.get(key)
-        shown = reason if shown is None else shown
-        if streak is None or streak.get("reason") != reason:
-            streaks[key] = {"reason": reason, "since": now, "notified": False, "label": label, "shown": shown, "hint": hint}
-            self._save()
-            return
-        since = float(streak.get("since") or now)
+        if streak is None or streak.get("reason") != reason or not alive(streak, now):
+            streak = streaks[key] = {"reason": reason, "since": now, "notified": False}
+        streak.update(last=now, stale_after=stale_after, label=label, show_reason=show_reason, hint=hint)
+        self._save()
+        since = float(streak["since"])
         if streak.get("notified") or now - since < FAILURE_NOTICE_SECONDS:
             return
-        noticed = any(other.get("notified") for name, other in streaks.items() if name != key)
+        noticed = any(other.get("notified") and alive(other, now) for name, other in streaks.items() if name != key)
         if noticed and streak.get("logged"):
             return
         minutes = int((now - since) // 60)
-        streak.update(label=label, shown=shown, hint=hint)
         if not streak.get("logged"):
             streak["logged"] = True
             print(
@@ -71,7 +83,7 @@ class FailureStreaks:
             streak["notified"] = True
         self._save()
         if not noticed:
-            self.ops.notify(f"process-loopの{label}が{minutes}分失敗し続けている" + (f"（{shown}）" if shown else ""))
+            self.ops.notify(f"process-loopの{label}が{minutes}分失敗し続けている" + (f"（{reason}）" if show_reason else ""))
 
     def _failure_ended(self, key: str) -> None:
         if self.state.failure_streaks.pop(key, None) is not None:

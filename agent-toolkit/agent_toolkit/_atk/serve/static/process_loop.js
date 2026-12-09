@@ -87,9 +87,15 @@ function displayStatus(data) {
     ["直近30分の採用", amount(recent.adopted_regular)],
   ]);
   summary[1].classList.toggle("process-loop-status-attention", lines.length > 0);
-  // pyfltr: allow-comment 失敗の項目は打てる手の文に読点を含むため1項目1行にし、短い要因は従来どおり最後の行に読点でまとめる。
+  // pyfltr: allow-comment 失敗の項目は打てる手の文に読点を含むため1項目1行（折り返しは字下げ）にし、短い要因は従来どおり最後の行に読点でまとめる。
   if (failures.length) {
-    summary[1].querySelector("dd").replaceChildren(...lines.flatMap((line, index) => index ? [document.createElement("br"), line] : [line]));
+    const items = failures.map(failure => {
+      const item = document.createElement("span");
+      item.className = "process-loop-status-failure";
+      item.textContent = failure;
+      return item;
+    });
+    summary[1].querySelector("dd").replaceChildren(...items, ...(actions.length ? [actions.join("、")] : []));
   }
   statusSummary.replaceChildren(...summary);
   // pyfltr: allow-comment serveと別のホストで動くスーパーバイザーを表示している時だけ、そのホストを示す。

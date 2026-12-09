@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import config_resolution, lane_records
-from agent_toolkit._atk.loop import children, judgment
+from agent_toolkit._atk.loop import children, judgment, supervisor_streaks
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.serve import process_loop_status as status
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, OBSERVATION_RESUME_HEADING
@@ -316,21 +316,20 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
 
 
 def test_failures_lists_only_operations_past_the_notice_limit_with_shown_reason() -> None:
+    now = 10_000.0
+    stale = now - supervisor_streaks.FAILURE_STALE_SECONDS - 1
+    common = {"logged": True, "hint": "打てる手"}
     state = {
         "failure_streaks": {
-            "send": {
-                "reason": "send_failed",
-                "since": 20.0,
-                "logged": True,
-                "label": "オーケストレーターへの送信",
-                "shown": "",
-            },
-            "audit_query": {"reason": "FileNotFoundError", "since": 30.0, "notified": False},
-            "stops": {"reason": "起動しても止まる", "since": 10.0, "notified": True},
+            "send": {**common, "reason": "send_failed", "since": 20.0, "last": now, "label": "送信", "show_reason": False},
+            "launch": {**common, "reason": "agy: agy CLI failed", "since": 10.0, "last": now, "label": "起動"},
+            "audit_query": {"reason": "FileNotFoundError", "since": 30.0, "last": now, "label": "照会", "notified": False},
+            "stops": {**common, "reason": "起動しても止まる", "since": 5.0, "last": stale, "label": "停止"},
+            "old": {"reason": "send_failed", "since": now, "notified": True},
         }
     }
-    assert status._failures(state) == [  # pylint: disable=protected-access
-        {"label": "stops", "since": 10.0, "shown": "起動しても止まる", "hint": ""},
-        {"label": "オーケストレーターへの送信", "since": 20.0, "shown": "", "hint": ""},
-    ]
-    assert status._failures(None) == []  # pylint: disable=protected-access
+    assert status._failures(state, now) == [  # pylint: disable=protected-access
+        {"label": "起動", "since": 10.0, "shown": "agy: agy CLI failed", "hint": "打てる手"},
+        {"label": "送信", "since": 20.0, "shown": "", "hint": "打てる手"},
+    ], "上限前・止んだ失敗・操作名の無い旧版の記録は出さず、照合用の識別子は理由に出さない"
+    assert status._failures(None, now) == []  # pylint: disable=protected-access

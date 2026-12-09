@@ -350,6 +350,11 @@
   color: var(--color-warning);
   font-weight: var(--weight-label);
 }
+#process-loop-status-summary .process-loop-status-failure {
+  display: block;
+  padding-inline-start: var(--space-3);
+  text-indent: calc(-1 * var(--space-3));
+}
 #process-loop-status :is(#process-loop-status-details, #process-loop-intervene) > summary {
   inline-size: fit-content;
   color: var(--color-secondary-text);

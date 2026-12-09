@@ -58,6 +58,8 @@ FAILURE_PAUSE_SECONDS = 1800
 起動し直しを続けて費用がかさむのを防ぎつつ、原因が解けたら手作業の再起動なしに復旧させる。
 スーパーバイザーを終えてsystemdに起動し直させると、残った失敗の記録で直後に再び止まり、10秒ごとの試行を繰り返すため、自身で休む。
 """
+RESTART_FAILURE_STALE_SECONDS = FAILURE_WINDOW_SECONDS + FAILURE_PAUSE_SECONDS
+"""起動と停止の失敗は休止をまたいで起きるため、止んだとみなすまでを休止と停止の窓の和にする。  pyfltr: allow-comment"""
 DISTRIBUTION_QUIET_SECONDS = 600
 DISTRIBUTION_LIMIT_SECONDS = 1800
 """配布物の更新による交代は、最後の変化からQUIETたつか、最初の不一致からLIMITたった後のturnの区切りで行う。
@@ -462,6 +464,7 @@ class Supervisor(Inbox):
             supervisor_records.launch_failure_reason(launch, excluded),
             launch.detail,
             hint="atk agents listで管理サービスが応答するかと、理由のengineを使えるかを確かめる",
+            stale_after=RESTART_FAILURE_STALE_SECONDS,
         )
         if self._record_failure(now):
             return None, self._failed(now, f"オーケストレーターを起動できない（{launch.state}）: {launch.detail}")
@@ -502,7 +505,13 @@ class Supervisor(Inbox):
             self.ops.stop(st.orchestrator)
             # 休止の後も止まり続けるなら、ユーザーが原因を確かめられるよう1回だけ通知する。  # pyfltr: allow-comment
             self._failure_continues(
-                now, STOPS, STOPS_LABEL, "起動しても止まる", reason, hint=f"journalctl --user -u {UNIT}で止まった理由を確かめる"
+                now,
+                STOPS,
+                STOPS_LABEL,
+                "起動しても止まる",
+                reason,
+                hint=f"journalctl --user -u {UNIT}で止まった理由を確かめる",
+                stale_after=RESTART_FAILURE_STALE_SECONDS,
             )
             return self._failed(now, f"オーケストレーターが{FAILURE_LIMIT}回止まった。最後: {reason}")
         st.pending_handoff = {"predecessor": st.orchestrator, "reason": reason, "note": note or ""}
@@ -676,7 +685,7 @@ class Supervisor(Inbox):
         delivery = self.ops.send(st.orchestrator, f"[スーパーバイザーから {clock(now)}]\n" + "\n".join(lines))
         # 送信の失敗は交代でも解けないことがあるため、交代をまたいで続いた時間で通知する。  # pyfltr: allow-comment
         if delivery == SEND_FAILED:
-            self._failure_continues(now, "send", "オーケストレーターへの送信", SEND_FAILED, shown="")
+            self._failure_continues(now, "send", "オーケストレーターへの送信", SEND_FAILED, show_reason=False)
         else:
             self._failure_ended("send")
         if in_turn and delivery not in DELIVERED:

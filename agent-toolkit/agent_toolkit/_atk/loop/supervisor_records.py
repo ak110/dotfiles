@@ -309,9 +309,10 @@ class State:
     取り消しか置き換えが届くまで契約の節に書き、全ての後任へ渡す。
     """
     failure_streaks: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
-    """外部操作（`audit_query`、`send`）ごとに、同じ理由で失敗し続けている理由・最初の時刻・知らせたか。
+    """外部操作（`launch`、`stops`、`audit_query`、`send`）ごとに、同じ理由で失敗し続けている理由・最初と最後の時刻・知らせたか。
 
-    失敗が止まったら消す。交代の後も同じ理由の失敗なら続きとして数える。  pyfltr: allow-comment
+    成功したら消し、最後の失敗から時間が過ぎた記録は止んだとみなす（`supervisor_streaks.alive`）。
+    交代の後も同じ理由の失敗なら続きとして数える。  pyfltr: allow-comment
     """
     send_failed_since: float | None = None
     """今のオーケストレーターへの送信が失敗し続けている最初の時刻。届くか動いていると分かれば消す。  pyfltr: allow-comment"""
