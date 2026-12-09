@@ -22,12 +22,12 @@ from agent_toolkit._testing import dependency_only_python
     ],
 )
 def test_rerun_child_loads_agent_toolkit_without_inherited_pythonpath(tmp_path: pathlib.Path, args: list[str]) -> None:
-    """今のオーケストレーターの呼び出しを実行し直す子が、配布rootの`PYTHONPATH`を持たない入口からも起動できる。
+    """今のオーケストレーターの呼び出しを実行し直す子が、起動部分（`scripts/launch.py`）から起動しても動く。
 
-    起動部分（`launch.py`とatk-launcher）は`direct_environment`の環境で`atk.py`を起動し、入口はその`PYTHONPATH`を戻してから
-    実行し直す。作業ディレクトリは配布rootの外にする。  pyfltr: allow-comment
+    atk-launcherとuvの経路はどちらも`launch.py`へ委ね、`launch.py`は準備済みの共有依存環境のPythonで`atk.py`を起動する。
+    共有依存環境は`agent_toolkit`を持たないため、依存だけを持つ環境をその場所へ作って同じ条件にする。
+    呼出元の`PYTHONPATH`は無く、作業ディレクトリは配布rootの外にする。  pyfltr: allow-comment
     """
-    python = dependency_only_python.create(tmp_path / "environment")
     storage = tmp_path / "storage"
     supervisor = storage / "state" / "agent-toolkit" / "process-loop" / "supervisor"
     supervisor.mkdir(parents=True)
@@ -36,14 +36,17 @@ def test_rerun_child_loads_agent_toolkit_without_inherited_pythonpath(tmp_path: 
     )
     caller = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
     caller[storage_locations.STORAGE_ROOT_ENV] = str(storage)
+    caller[plugin_environment.RUNTIME_DATA_ENV] = str(tmp_path / "runtime")
     caller["CLAUDE_CODE_SESSION_ID"] = "orchestrator-1"
-    env = plugin_environment.direct_environment(children.PLUGIN_ROOT, caller, selected=tmp_path / "environment")
+    selected = plugin_environment.project_environment(children.PLUGIN_ROOT, caller)
+    python = dependency_only_python.create(selected)
+    (selected / plugin_environment._READY_FILE).write_text("ready\n", encoding="utf-8")  # noqa: SLF001  # pylint: disable=protected-access
     work = tmp_path / "work"
     work.mkdir()
 
     result = subprocess.run(
-        [str(python), str(children.PLUGIN_ROOT / "agent_toolkit" / "atk.py"), *args],
-        env=env,
+        [str(python), str(children.PLUGIN_ROOT / "scripts" / "launch.py"), "agent_toolkit/atk.py", *args],
+        env=caller,
         cwd=work,
         capture_output=True,
         text=True,
