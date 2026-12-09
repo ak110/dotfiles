@@ -231,3 +231,28 @@ async def test_older_page_of_a_host_no_longer_shown_is_not_read_from_the_new_hos
 
     assert moved == {"events": [], "before": None, "running": True, "host": None}
     assert [event["text"] for event in same["events"]] == ["応答0"]
+
+
+def test_cli_query_reads_each_host_with_the_helpers_running_answer(tmp_path: pathlib.Path) -> None:
+    """CLIの照会は、各ホストのヘルパーの`RUNNING`の応答で判定し、応答しないホストを稼働していないと数えない。
+
+    pyfltr: allow-comment
+    """
+    directories = {
+        "busy": _supervisor(tmp_path / "busy", running=True),
+        "idle": _supervisor(tmp_path / "idle", running=False),
+    }
+    asked: list[tuple[str, str, list[str]]] = []
+
+    async def runner(host: str, op: str, argv: list[str]) -> str:
+        asked.append((host, op, argv))
+        if host == "down":
+            raise OSError("ssh: connect to host down port 22: Connection timed out")
+        if host == "failed":
+            return json.dumps({"read_failure": 503, "read_failure_kind": "timeout"})
+        return json.dumps(process_loop_remote.payload(op, process_loop_remote.cli_args(op, argv), directories[host]))
+
+    result = process_loop_remote.query_running(["busy", "idle", "down", "failed"], runner)
+
+    assert result == {"busy": True, "idle": False, "down": None, "failed": None}
+    assert {(op, tuple(argv)) for _, op, argv in asked} == {(process_loop_remote.RUNNING, ())}

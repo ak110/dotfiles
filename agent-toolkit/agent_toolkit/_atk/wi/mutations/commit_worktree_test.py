@@ -71,17 +71,7 @@ def test_commit_transition_from_outside_worktree(
 def test_adopt_without_commit_records_commit_found_by_wi_trailer(
     trailer: bool, bulk: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    notes = tmp_path / "notes"
-    target = tmp_path / "target"
-    for directory in (notes, target):
-        directory.mkdir()
-        git_repository.init_repository(directory, initial_branch="main")
-    source = notes / "2026/10/entry.md"
-    source.parent.mkdir(parents=True)
-    source.write_text(
-        "---\nstate: processing\ntarget_repo: github.com/example/target\ntype: awi\nsource: test\n---\n\n要求\n",
-        encoding="utf-8",
-    )
+    notes, target, source = _notes_and_target(tmp_path)
     other = source.with_name("other.md")
     other.write_text(source.read_text(encoding="utf-8").replace("example/target", "example/other"), encoding="utf-8")
     git_repository.git_output(notes, "add", ".")
@@ -109,3 +99,51 @@ def test_adopt_without_commit_records_commit_found_by_wi_trailer(
     text = source.read_text(encoding="utf-8")
     assert ("- 対応commit件名: feat: 要求を反映する" in text) is trailer
     assert "state: processing\n" in other.read_text(encoding="utf-8")
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.parametrize("specified", ["marked", "unmarked"])
+def test_adopt_with_commit_also_records_commits_found_by_wi_trailer(
+    specified: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`--commit`を指定しても、同じWIの印を持つcommitを重複なく合わせて記録する。  pyfltr: allow-comment"""
+    notes, target, source = _notes_and_target(tmp_path)
+    git_repository.git_output(notes, "add", ".")
+    git_repository.git_output(notes, "commit", "-q", "-m", "base")
+    oids = []
+    for index in range(3):
+        (target / f"part{index}.txt").write_text(f"{index}\n", encoding="utf-8")
+        git_repository.git_output(target, "add", ".")
+        git_repository.git_output(target, "commit", "-q", "-m", f"fix: 部分{index}\n\nWI: entry.md")
+        oids.append(git_repository.git_output(target, "rev-parse", "HEAD"))
+    (target / "extra.txt").write_text("印なし\n", encoding="utf-8")
+    git_repository.git_output(target, "add", ".")
+    git_repository.git_output(target, "commit", "-q", "-m", "chore: 印の無い補足")
+    unmarked = git_repository.git_output(target, "rev-parse", "HEAD")
+    git_repository.git_output(target, "remote", "add", "origin", "https://github.com/example/target.git")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    revision = oids[2] if specified == "marked" else unmarked
+
+    with pytest.raises(SystemExit) as captured:
+        atk.main(["wi", "adopt", "entry.md", "--target-repo", str(target), f"--commit={revision}"], home=tmp_path)
+
+    assert captured.value.code == 0, capsys.readouterr()
+    text = source.read_text(encoding="utf-8")
+    expected = [*oids, *([unmarked] if specified == "unmarked" else [])]
+    recorded = [line.removeprefix("- 対応commit: ") for line in text.splitlines() if line.startswith("- 対応commit: ")]
+    assert recorded == [git_repository.git_output(target, "rev-parse", "--short", oid) for oid in expected]
+
+
+def _notes_and_target(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
+    notes = tmp_path / "notes"
+    target = tmp_path / "target"
+    for directory in (notes, target):
+        directory.mkdir()
+        git_repository.init_repository(directory, initial_branch="main")
+    source = notes / "2026/10/entry.md"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        "---\nstate: processing\ntarget_repo: github.com/example/target\ntype: awi\nsource: test\n---\n\n要求\n",
+        encoding="utf-8",
+    )
+    return notes, target, source

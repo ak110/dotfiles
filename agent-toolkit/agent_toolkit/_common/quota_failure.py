@@ -105,12 +105,25 @@ class Failure:
             value = _epoch(stamp)
             return value if value is not None and value > now else now + default_seconds
 
-        items = [item for item in self.connections.values() if item.reason in (USAGE_LIMIT, CREDIT_SHORTAGE)]
-        if self.waits:
-            items = [item for item in items if item.waits]
+        items = self._limiting()
         if not items:
             return until(self.resets_at)
         return min(until(item.resets_at) for item in items)
+
+    def resets(self) -> float | None:
+        """`retry_at`と同じ接続のうち最も早い解除予定（epoch秒）。どれも取れなければNone。  pyfltr: allow-comment
+
+        `retry_at`と違い、過ぎた解除予定もそのまま返す。解除予定を過ぎても回復しない状態の判定に使う。
+        """
+        items = self._limiting()
+        stamps = [_epoch(item.resets_at) for item in items] if items else [_epoch(self.resets_at)]
+        return min((stamp for stamp in stamps if stamp is not None), default=None)
+
+    def _limiting(self) -> list[Connection]:
+        items = [item for item in self.connections.values() if item.reason in (USAGE_LIMIT, CREDIT_SHORTAGE)]
+        if self.waits:
+            items = [item for item in items if item.waits]
+        return items
 
 
 def classify(error: object, *, engine: str | None = None) -> Failure | None:

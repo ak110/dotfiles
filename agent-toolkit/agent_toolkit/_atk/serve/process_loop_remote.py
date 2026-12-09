@@ -9,12 +9,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import pathlib
 import shutil
 import typing
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 
 from agent_toolkit._atk.loop import orchestrator_identity, state_file
 lazy from agent_toolkit._atk.serve import process_loop_transcript, sessions_remote
@@ -51,6 +52,31 @@ async def supervisor_host(context: SessionsContext, local_running: bool) -> str 
         if response.get("ok") and response.get("running") is True:
             return host
     return None
+
+
+def query_running(
+    hosts: Sequence[str], runner: Callable[[str, str, list[str]], Awaitable[str]] | None = None
+) -> dict[str, bool | None]:
+    """`hosts`の各ホストでスーパーバイザーが動くかを、serveの常駐接続を持たないCLIから単発SSHで照会する。
+
+    判定は`supervisor_host`と同じヘルパーの`RUNNING`の応答に任せ、上限は画面の照会と同じ数秒とする。
+    応答しない・読めないホストはNone（確かめていない）とし、稼働していないことと区別する。  pyfltr: allow-comment
+    """
+    call = sessions_remote.default_ssh_runner if runner is None else runner
+
+    async def one(host: str) -> bool | None:
+        try:
+            data = json.loads(await call(host, RUNNING, cli_argv(RUNNING, {})))
+        except Exception as error:  # noqa: BLE001
+            logger.debug("process-loopのスーパーバイザーの単発照会に失敗 host=%s: %s", host, error)
+            return None
+        running = data.get("running") if isinstance(data, dict) and "read_failure" not in data else None
+        return running if isinstance(running, bool) else None
+
+    async def gather() -> list[bool | None]:
+        return list(await asyncio.gather(*(one(host) for host in hosts)))
+
+    return dict(zip(hosts, asyncio.run(gather()), strict=True))
 
 
 async def read(context: SessionsContext, host: str, op: str, args: Mapping[str, typing.Any]) -> dict[str, typing.Any]:

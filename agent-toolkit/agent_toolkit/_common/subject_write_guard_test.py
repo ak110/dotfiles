@@ -5,10 +5,12 @@ import json
 import pathlib
 import shlex
 import subprocess
+import sys
 
 import pytest
 
 from agent_toolkit._common import subject_write_guard
+from agent_toolkit._testing import dependency_only_python
 
 
 @pytest.fixture(name="work")
@@ -106,11 +108,15 @@ def test_symlink_escaping_the_workspace_is_denied(work: pathlib.Path) -> None:
     assert _decide(work, "Write", {"file_path": "link/escaped.txt", "content": "x"}) is not None
 
 
-def test_hook_command_runs_isolated_and_prints_deny(work: pathlib.Path) -> None:
+def test_hook_command_runs_isolated_and_prints_deny(
+    work: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`agent_toolkit`を持たない共有依存環境のPythonからも、隔離した起動で判定を返す。  pyfltr: allow-comment"""
+    monkeypatch.setattr(sys, "executable", str(dependency_only_python.create(tmp_path / "environment")))
     settings = subject_write_guard.claude_settings([work])
     [entry] = settings["hooks"]["PreToolUse"]
     command = entry["hooks"][0]["command"]
-    assert " -I -m agent_toolkit._common.subject_write_guard " in command
+    assert " -I " in command, "作業領域の模造モジュールを読まないよう隔離して起動する"
     payload = {"tool_name": "Edit", "tool_input": {"file_path": "/etc/outside", "old_string": "a", "new_string": "b"}}
 
     denied = subprocess.run(

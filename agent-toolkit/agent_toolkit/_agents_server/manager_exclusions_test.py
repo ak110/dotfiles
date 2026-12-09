@@ -662,19 +662,6 @@ async def test_late_codex_usage_limit_record_is_kept_until_known_reset(
 ):
     monkeypatch.setenv(_atk_config._config_env_name("codex_worker_quota_guard"), "false")
     resets_at = int(time.time()) + 2 * 86400
-    if used_percent is not None:
-        usage_refresh.record_codex(
-            {
-                "rateLimits": {
-                    "limitId": "codex",
-                    "planType": "promax",
-                    "secondary": {"usedPercent": used_percent, "windowDurationMins": 10080, "resetsAt": resets_at},
-                }
-            },
-            account="reserve-test",
-            contract="promax",
-            observed_at=time.time(),
-        )
     error: dict[str, Any] = {"message": "usage limit", "codexErrorInfo": "usageLimitExceeded"}
     if resets_at_field:
         error["usageLimit"] = {
@@ -690,6 +677,20 @@ async def test_late_codex_usage_limit_record_is_kept_until_known_reset(
         delayed = DelayedUnavailableBackend(manager.sessions, "codex", manager._condition, error=error, failure_release=release)
         _install_backend(manager, "codex", delayed)
         await manager.start("plan", "調査", str(tmp_path))
+        # 上限到達の観測は起動の後の失敗と共に届く。起動前に観測があればCodexは起動しない。  # pyfltr: allow-comment
+        if used_percent is not None:
+            usage_refresh.record_codex(
+                {
+                    "rateLimits": {
+                        "limitId": "codex",
+                        "planType": "promax",
+                        "secondary": {"usedPercent": used_percent, "windowDurationMins": 10080, "resetsAt": resets_at},
+                    }
+                },
+                account="reserve-test",
+                contract="promax",
+                observed_at=time.time(),
+            )
         release.set()
         await asyncio.gather(*delayed.pending)
         await manager.wait()

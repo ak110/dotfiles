@@ -173,13 +173,13 @@ def _record_send_message(state_directory: pathlib.Path, local_session_id: str, r
     )
 
 
-def _record_bash(state_directory: pathlib.Path, local_session_id: str, command: str) -> None:
+def _record_bash(state_directory: pathlib.Path, local_session_id: str, command: str, *, background: bool = False) -> None:
     payload = {
         "session_id": local_session_id,
         "hook_event_name": "PostToolUse",
         "tool_name": "Bash",
-        "tool_input": {"command": command},
-        "tool_response": "",
+        "tool_input": {"command": command, **({"run_in_background": True} if background else {})},
+        "tool_response": {"backgroundTaskId": "wait-task"} if background else "",
     }
     result = _fork_runner.run_script(
         _HOOK,
@@ -471,6 +471,12 @@ def test_kill_alone_clears_pending_observation(tmp_path: pathlib.Path) -> None:
         ("$A agents wait", False),
         ("A=$(command -v atk); $A agents wait", False),
         ('A="/plugin/agent toolkit/atk"; $A agents wait', False),
+        ("A=/plugin/agent-toolkit/scripts/atk; env -u PYTHONPATH $A agents wait > /managed-temp/wait.out 2>&1", True),
+        ("env -u PYTHONPATH -u UV_PYTHON /plugin/agent-toolkit/scripts/atk agents wait", True),
+        ("env --unset=PYTHONPATH /plugin/agent-toolkit/scripts/atk agents wait", True),
+        ("env -Z /plugin/agent-toolkit/scripts/atk agents wait", False),
+        ("env -S 'rm -rf x' /plugin/agent-toolkit/scripts/atk agents wait", False),
+        ("env --split-string='rm -rf x' /plugin/agent-toolkit/scripts/atk agents wait", False),
     ],
 )
 def test_agents_wait_through_assigned_variable(tmp_path: pathlib.Path, command: str, observed: bool) -> None:
@@ -479,6 +485,19 @@ def test_agents_wait_through_assigned_variable(tmp_path: pathlib.Path, command: 
     _record_bash(tmp_path, local_session_id, command)
     warning = _run_stop(tmp_path, local_session_id)
     assert (warning == "") is observed
+
+
+def test_background_agents_wait_after_env_prefix_clears_pending_observation(tmp_path: pathlib.Path) -> None:
+    """`env -u`を前に付けた`atk agents wait`をバックグラウンドで実行して回収したsessionは警告しない。  pyfltr: allow-comment"""
+    local_session_id = "agents-wait-env-background"
+    _record_start(tmp_path, local_session_id, "remote-env-background")
+    _record_bash(
+        tmp_path,
+        local_session_id,
+        "A=/plugin/agent-toolkit/scripts/atk; env -u PYTHONPATH $A agents wait > /managed-temp/wait.out 2>&1",
+        background=True,
+    )
+    assert _run_stop(tmp_path, local_session_id) == ""
 
 
 def test_agents_wait_resolves_pending_observation_for_all_owned_sessions(tmp_path: pathlib.Path) -> None:

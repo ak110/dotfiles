@@ -83,9 +83,20 @@ def _roots(values: Iterable[str | os.PathLike[str]]) -> list[pathlib.Path]:
     return [pathlib.Path(os.path.realpath(value)) for value in values]
 
 
+_PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[2]
+# `-I`は`PYTHONPATH`も読まないため、配布rootを引数で渡して`sys.path`の先頭へ入れてから起動する。  pyfltr: allow-comment
+_BOOTSTRAP = (
+    "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); "
+    "runpy.run_module('agent_toolkit._common.subject_write_guard', run_name='__main__', alter_sys=True)"
+)
+
+
 def hook_command(roots: Sequence[pathlib.Path]) -> str:
-    """PreToolUseのhookとして実行する命令。作業領域の模造モジュールを読まないよう`-I`で起動する。  pyfltr: allow-comment"""
-    arguments = [sys.executable, "-I", "-m", "agent_toolkit._common.subject_write_guard"]
+    """PreToolUseのhookとして実行する命令。作業領域の模造モジュールを読まないよう`-I`で起動する。  pyfltr: allow-comment
+
+    共有依存環境のPythonは`agent_toolkit`を持たないため、このモジュールを含む配布rootを明示して読み込む。
+    """
+    arguments = [sys.executable, "-I", "-c", _BOOTSTRAP, str(_PACKAGE_ROOT)]
     for root in roots:
         arguments.extend(["--root", str(root)])
     return shlex.join(arguments)

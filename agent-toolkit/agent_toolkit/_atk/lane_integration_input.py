@@ -119,8 +119,15 @@ def integration_input(
     *,
     reviewed: str,
     target: pathlib.Path,
-    requires_verification: bool = False,
+    requires_verification: typing.Callable[[dict[str, typing.Any]], bool] | None = None,
 ) -> dict[str, typing.Any]:
+    """manifestを読み、入力の不正を全て集めて1回で拒否する。
+
+    `requires_verification`はmanifestを受けてmerge後の検証argvが要るかを返す。
+    統合状態を保存する前に呼ぶため、この拒否の後はmanifestを直した同じコマンドで再実行できる。
+
+    pyfltr: allow-comment
+    """
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     if not isinstance(manifest, dict):
         raise ValueError("manifestはplansとwisを持つobjectで指定する")
@@ -159,8 +166,6 @@ def integration_input(
             issues.append(f"{key}は{label}の絶対パスの配列で指定する")
     verification = manifest.get("verification", [])
     _input_argvs(verification, "verification", issues)
-    if requires_verification and verification == []:
-        issues.append("merge後の検証argvがmanifestに無い: verificationへ指定する")
 
     _, plans = _input_rows(manifest, "plans", issues)
     names, wis = _input_rows(manifest, "wis", issues)
@@ -203,6 +208,8 @@ def integration_input(
                 issues.append(_wi_set_mismatch(record, names, expected))
         if not issues and (record.get("integration") or {}).get("phase") != "git-integrated":
             _check_unprocessed_wis(manifest, issues)
+    if requires_verification is not None and verification == [] and requires_verification(manifest):
+        issues.append("merge後の検証argvがmanifestに無い: verificationへ指定する")
     if issues:
         raise ValueError("manifestの入力が不正:\n- " + "\n- ".join(issues) + "\n全て直して同じatk lane integrateを再実行する")
     return manifest

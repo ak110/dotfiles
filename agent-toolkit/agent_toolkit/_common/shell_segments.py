@@ -23,11 +23,32 @@ ENV_ASSIGN_PATTERN = re.compile(r"^[A-Za-z_]\w*=")
 # 保持しない本解析を使わない。入力文字列上で安全な検索リテラルと確定できる場合だけ遮断を緩める
 # （解析の不足で既存の保護を外さないため）。
 
-_EXEC_PREFIX_WITH_ENV_ASSIGNMENTS: frozenset[str] = frozenset({"sudo", "env"})
-"""続く`KEY=VALUE`形式の代入を走査対象から除く実行前置語。
+_EXEC_PREFIX_WITH_ENV_ASSIGNMENTS: frozenset[str] = frozenset({"sudo"})
+"""続く`KEY=VALUE`形式の代入を走査対象から除く実行前置語。  pyfltr: allow-comment
 
 `-`始まりトークンが続く場合は、引数を取るか否かがコマンドの実装やバージョンにより異なり値の境界を確定できないため、
-その区間を実行位置未確定として扱う。
+その区間を実行位置未確定として扱う。`env`は`_skip_env_prefix`が既知のオプションだけを実行位置の走査から除く。
+"""
+
+_ENV_SHORT_FLAGS = frozenset("i0v")
+_ENV_SHORT_VALUED = frozenset("u")
+_ENV_LONG_FLAGS = frozenset(
+    {
+        "--ignore-environment",
+        "--null",
+        "--debug",
+        "--list-signal-handling",
+        "--block-signal",
+        "--default-signal",
+        "--ignore-signal",
+    }
+)
+_ENV_LONG_VALUED = frozenset({"--unset"})
+"""GNU coreutilsの`env`のオプションのうち、実行位置の確定で走査から除くもの。  pyfltr: allow-comment
+
+`-S`・`--split-string`は値が実行するコマンドそのものであり、走査から除くと実行されるコマンドが実行位置から外れるため含めない。
+`-C`・`--chdir`は実行するコマンドの作業ディレクトリを変え、作業ディレクトリで判定する検査が元の作業ディレクトリを前提に判定してしまうため含めない。
+シグナルのオプションは値を`=`でだけ取る。
 """
 
 _EXEC_PREFIX_WITHOUT_OPTIONS: frozenset[str] = frozenset({"command", "nohup", "uvx", "xargs"})
@@ -246,6 +267,12 @@ def resolve_execution_segment(tokens: list[str], *, runtime_options: bool = Fals
         if token in _EXEC_PREFIX_WITH_ENV_ASSIGNMENTS:
             index = skip_env_assignments(tokens, index + 1)
             continue
+        if token == "env":
+            env_index = _skip_env_prefix(tokens, index + 1)
+            if env_index is None:
+                return ExecutionSegment((), False)
+            index = env_index
+            continue
         if token in _EXEC_PREFIX_WITHOUT_OPTIONS:
             index += 1
             continue
@@ -270,6 +297,46 @@ def resolve_execution_segment(tokens: list[str], *, runtime_options: bool = Fals
     if index >= len(tokens) or tokens[index].startswith("-"):
         return ExecutionSegment((), False)
     return ExecutionSegment(tuple(tokens[index:]), True, is_agent_toolkit_script)
+
+
+def _skip_env_prefix(tokens: list[str], start: int) -> int | None:
+    """`env`の後の代入と既知のオプションを走査から除き、実行位置を返す。  pyfltr: allow-comment
+
+    未知のオプションと`-S`ではNoneを返す。
+    """
+    index = start
+    while index < len(tokens):
+        token = tokens[index]
+        if ENV_ASSIGN_PATTERN.match(token) or token == "-":
+            index += 1
+        elif token == "--":
+            return skip_env_assignments(tokens, index + 1)
+        elif token.startswith("--"):
+            name, has_value, _ = token.partition("=")
+            if name in _ENV_LONG_FLAGS:
+                index += 1
+            elif name in _ENV_LONG_VALUED:
+                index += 1 if has_value else 2
+            else:
+                return None
+        elif token.startswith("-"):
+            consumed = _env_short_option_width(token)
+            if consumed is None:
+                return None
+            index += consumed
+        else:
+            return index
+    return index
+
+
+def _env_short_option_width(token: str) -> int | None:
+    for position, letter in enumerate(token[1:], start=1):
+        if letter in _ENV_SHORT_FLAGS:
+            continue
+        if letter in _ENV_SHORT_VALUED:
+            return 1 if position + 1 < len(token) else 2
+        return None
+    return 1
 
 
 def nested_shell_positions(command: str) -> frozenset[int]:

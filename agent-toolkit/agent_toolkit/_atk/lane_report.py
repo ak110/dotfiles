@@ -13,7 +13,9 @@ import pathlib
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+import types
+import typing
+from collections.abc import Callable, Mapping
 from typing import Annotated, Any, Literal
 
 import pydantic
@@ -23,11 +25,16 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._git import command as git_command
 
 REPORTS = "reports"
-_REQUIRED = {
-    "integration_ready": ("review", "verification"),
-    "integrated": ("integrated_head",),
+_PHASES = Literal["plan_ready", "integration_ready", "integrated", "blocked"]
+_PHASE_REQUIRED: dict[str, tuple[str, ...]] = {
+    "plan_ready": ("merge",),
+    "integration_ready": ("review", "verification", "merge"),
+    "integrated": ("integrated_head", "outcome"),
     "blocked": ("blocker",),
 }
+"""phaseごとの必須欄。報告の検査と`--schema`の条件付きの必須の両方がこの表を使う。  pyfltr: allow-comment"""
+_PHASE_NON_EMPTY: dict[str, tuple[str, ...]] = {"plan_ready": ("wis",)}
+"""phaseごとに空の配列を受け付けない欄。  pyfltr: allow-comment"""
 
 
 GitOid = Annotated[str, pydantic.Field(pattern=r"^[0-9a-f]{40}([0-9a-f]{24})?$")]
@@ -73,12 +80,32 @@ class IntegrationOutcome(_Strict):
     rejected: tuple[str, ...]
     deferred: tuple[DeferredAdopt, ...]
     agent_docs: tuple[str, ...]
-    agent_docs_total: tuple[str, ...]
+    agent_docs_total: Annotated[
+        tuple[str, ...],
+        pydantic.Field(
+            description="今回分（agent_docs）と前回までの累積の重複の無い和集合。agent_docsの全ての要素を含まなければ拒否する。"
+        ),
+    ]
+
+
+def _phase_schema(schema: dict[str, Any]) -> None:
+    schema["allOf"] = [
+        {
+            "if": {"properties": {"phase": {"const": phase}}, "required": ["phase"]},
+            "then": {
+                "required": [*_PHASE_REQUIRED.get(phase, ()), *_PHASE_NON_EMPTY.get(phase, ())],
+                "properties": {name: {"minItems": 1} for name in _PHASE_NON_EMPTY.get(phase, ())},
+            },
+        }
+        for phase in typing.get_args(_PHASES)
+    ]
 
 
 class LaneReport(_Strict):
+    model_config = pydantic.ConfigDict(extra="forbid", frozen=True, strict=True, json_schema_extra=_phase_schema)
+
     lane_id: str
-    phase: Literal["plan_ready", "integration_ready", "integrated", "blocked"]
+    phase: _PHASES
     head: Annotated[
         GitOid,
         pydantic.Field(
@@ -108,6 +135,76 @@ class ReportFacts(_Strict):
     """レーンの作業ツリーがbranchを外れている（detached HEAD）時の、その作業ツリーのHEAD。  pyfltr: allow-comment"""
 
 
+def _unwrap(annotation: Any, metadata: tuple[Any, ...]) -> tuple[Any, tuple[Any, ...]]:
+    while True:
+        if typing.get_origin(annotation) is Annotated:
+            annotation, *extra = typing.get_args(annotation)
+            metadata = (*metadata, *extra)
+            continue
+        if typing.get_origin(annotation) in {typing.Union, types.UnionType}:
+            options = [option for option in typing.get_args(annotation) if option is not type(None)]
+            if len(options) == 1:
+                annotation = options[0]
+                continue
+        return annotation, metadata
+
+
+def _constraints(metadata: tuple[Any, ...]) -> list[Any]:
+    found = []
+    for item in metadata:
+        found.append(item)
+        found.extend(getattr(item, "metadata", ()))
+    return found
+
+
+def _shape(annotation: Any, metadata: tuple[Any, ...] = (), depth: int = 0) -> str:
+    """型注釈から欄が求める形の説明を作る。モデルの変更に追随するよう、欄ごとの説明を手書きしない。  pyfltr: allow-comment"""
+    annotation, metadata = _unwrap(annotation, metadata)
+    constraints = _constraints(metadata)
+    if any(getattr(item, "pattern", None) for item in constraints):
+        return "完全なcommit OID（40桁の16進の文字列）"
+    origin = typing.get_origin(annotation)
+    if origin is Literal:
+        return "次のいずれかの文字列: " + "・".join(map(str, typing.get_args(annotation)))
+    if origin in {tuple, list}:
+        return f"{_shape(typing.get_args(annotation)[0], (), depth + 1)}の配列（例: []）"
+    if isinstance(annotation, type) and issubclass(annotation, pydantic.BaseModel):
+        if depth > 2:
+            return "オブジェクト"
+        fields = "、".join(
+            f"{name}: {_shape(field.annotation, tuple(field.metadata), depth + 1)}"
+            for name, field in annotation.model_fields.items()
+        )
+        return f"オブジェクト（{fields}）"
+    limit = next((item.max_length for item in constraints if getattr(item, "max_length", None)), None)
+    names = {str: "文字列", bool: "真偽値（trueかfalse）", int: "整数"}
+    text = names.get(annotation, getattr(annotation, "__name__", str(annotation)))
+    return text + (f"（{limit}文字以内）" if limit else "")
+
+
+def expected_shape(location: tuple[str | int, ...]) -> str | None:
+    """報告の中の位置（pydanticの誤りの位置）の欄が求める形を返す。モデルに無い位置は`None`を返す。  pyfltr: allow-comment"""
+    if not location:
+        return None
+    annotation: Any = LaneReport
+    metadata: tuple[Any, ...] = ()
+    for part in location:
+        annotation, metadata = _unwrap(annotation, metadata)
+        if isinstance(part, int) and typing.get_origin(annotation) in {tuple, list}:
+            annotation, metadata = typing.get_args(annotation)[0], ()
+        elif (
+            isinstance(part, str)
+            and isinstance(annotation, type)
+            and issubclass(annotation, pydantic.BaseModel)
+            and part in annotation.model_fields
+        ):
+            field = annotation.model_fields[part]
+            annotation, metadata = field.annotation, tuple(field.metadata)
+        else:
+            return None
+    return _shape(annotation, metadata)
+
+
 def validation_problems(error: pydantic.ValidationError) -> tuple[str, ...]:
     lines = []
     for item in error.errors(include_url=False):
@@ -116,7 +213,8 @@ def validation_problems(error: pydantic.ValidationError) -> tuple[str, ...]:
         received = json.dumps(item.get("input"), ensure_ascii=False, default=str)
         if len(received) > 120:
             received = received[:120] + "…"
-        lines.append(f"{location}: {message}（受け取った値: {received}）")
+        shape = expected_shape(tuple(item["loc"]))
+        lines.append(f"{location}: {message}（受け取った値: {received}）" + (f"。求める形: {shape}" if shape else ""))
     return tuple(lines)
 
 
@@ -207,11 +305,7 @@ def facts(record: dict[str, Any], report: LaneReport) -> ReportFacts:
 def problems(
     record: dict[str, Any], report: LaneReport, observed: ReportFacts, *, force: bool = False
 ) -> tuple[list[str], list[str]]:
-    found = [
-        f"{name}が無い（phaseが{report.phase}の時は必須）"
-        for name in _REQUIRED.get(report.phase, ())
-        if getattr(report, name) is None
-    ]
+    found: list[str] = []
     warnings: list[str] = []
     if report.lane_id != record["lane"]:
         found.append(f"lane_idが所有登録のレーン（{record['lane']}）と異なる: {report.lane_id}")
@@ -246,17 +340,24 @@ def problems(
     return found, warnings
 
 
-_REQUIRED_FIELDS = {"plan_ready": ("merge",), "integration_ready": ("merge",), "integrated": ("outcome",)}
+def required_problems(phase: str, values: Mapping[str, Any]) -> list[str]:
+    """phaseごとの必須欄の欠落を、欄が求める形とともに返す。形の検査に失敗した報告の生のJSONにも使う。  pyfltr: allow-comment"""
+    found = []
+    for name in _PHASE_REQUIRED.get(phase, ()):
+        if values.get(name) is None:
+            line = f"{name}が無い（phaseが{phase}の時は必須）。求める形: {expected_shape((name,))}"
+            if name == "outcome":
+                empty = {field: [] for field in IntegrationOutcome.model_fields}
+                line += f"。WIを処理しない統合（CI修正など）では全ての欄を空の配列にする: {json.dumps(empty)}"
+            found.append(line)
+    for name in _PHASE_NON_EMPTY.get(phase, ()):
+        if not values.get(name):
+            found.append(f"{name}が空（phaseが{phase}の時は計画が覆うAWIのファイル名を並べる）")
+    return found
 
 
 def field_problems(report: LaneReport) -> list[str]:
-    found = [
-        f"{name}が無い（phaseが{report.phase}の時は必須）"
-        for name in _REQUIRED_FIELDS.get(report.phase, ())
-        if getattr(report, name) is None
-    ]
-    if report.phase == "plan_ready" and not report.wis:
-        found.append("wisが空（phaseがplan_readyの時は計画が覆うAWIのファイル名を並べる）")
+    found = required_problems(report.phase, {name: getattr(report, name) for name in LaneReport.model_fields})
     if report.outcome is not None and not set(report.outcome.agent_docs) <= set(report.outcome.agent_docs_total):
         found.append("outcome.agent_docs_totalがoutcome.agent_docsを含まない（累積は今回分と前回までの和集合）")
     return found
@@ -370,9 +471,15 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
     try:
         report = LaneReport.model_validate_json(text)
     except pydantic.ValidationError as error:
-        outcome.report_failure(
-            "\n".join(("報告の形が誤り", *(f"- {line}" for line in validation_problems(error)))), next_action=resubmit
-        )
+        lines = list(validation_problems(error))
+        # 形の誤りと必須欄の欠落を1回の拒否で返し、直しては出し直す往復を減らす。  pyfltr: allow-comment
+        try:
+            raw = json.loads(text)
+        except ValueError:
+            raw = None
+        if isinstance(raw, dict) and raw.get("phase") in _PHASE_REQUIRED:
+            lines.extend(required_problems(raw["phase"], raw))
+        outcome.report_failure("\n".join(("報告の形が誤り", *(f"- {line}" for line in lines))), next_action=resubmit)
         return 1
     found_problems, bypass_warnings = problems(record, report, facts(record, report), force=force)
     found = field_problems(report) + found_problems

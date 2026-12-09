@@ -12,8 +12,11 @@ pyfltr: allow-comment
 
 import os
 import re
+from collections.abc import Mapping
 
 import pytest
+
+from agent_toolkit._common import delegated_session as _delegated_session
 
 LANE_PYTEST_TIMEOUT = "60"
 """レーンと統合時検証の打ち切り（秒）。負荷の高いホストで正常な試験が既定の10秒に届くのを避ける。  pyfltr: allow-comment"""
@@ -28,11 +31,20 @@ def environment_timeout(config: pytest.Config) -> float | None:
     return None if value is None else float(value)
 
 
-def apply_browser_default(config: pytest.Config) -> None:
-    """`-m browser`の実行で、環境の指定が無ければ打ち切りを`LANE_PYTEST_TIMEOUT`にする。  pyfltr: allow-comment"""
-    if config.getoption("timeout", default=None) is not None or os.environ.get("PYTEST_TIMEOUT"):
+def apply_lane_default(config: pytest.Config, environ: Mapping[str, str] = os.environ) -> None:
+    """環境の指定が無い時、`-m browser`の実行とエージェントの会話の中の起動では打ち切りを`LANE_PYTEST_TIMEOUT`にする。
+
+    会話の中の起動はレーンの担当が負荷の高いホストで直接試験を起動する場面で、規定を覚えていなくても同じ値になるようにする。
+    会話の外（ユーザーの端末、CI）の既定は設定ファイルの値のまま保つ。
+
+    pyfltr: allow-comment
+    """
+    if config.getoption("timeout", default=None) is not None or environ.get("PYTEST_TIMEOUT"):
         return
-    if _BROWSER_SELECTION.search(config.getoption("markexpr", default="") or ""):
+    in_conversation = _delegated_session.is_delegated(environ) or bool(
+        _delegated_session.current_conversation_session_id(environ)
+    )
+    if in_conversation or _BROWSER_SELECTION.search(config.getoption("markexpr", default="") or ""):
         config.option.timeout = float(LANE_PYTEST_TIMEOUT)
 
 

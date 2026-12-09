@@ -70,3 +70,42 @@ def test_invalid_draft_and_saved_state_have_distinct_recovery(tmp_path, monkeypa
     assert improvement_intake.main(["list", "--target-repo", "repo"]) == 2
     error = capsys.readouterr().err
     assert "原本を保全し、破損前の正常な受付記録から復元" in error and invalid not in error
+
+
+def test_list_matches_repository_notations_and_reads_all_or_undecided(tmp_path, monkeypatch, capsys):
+    from agent_toolkit._testing import git_repository
+
+    monkeypatch.setattr(improvement_intake, "state_dir", lambda: tmp_path / "state")
+    worktree = tmp_path / "repo"
+    worktree.mkdir()
+    git_repository.init_repository(worktree, initial_branch="main")
+    git_repository.git_output(worktree, "remote", "add", "origin", "https://github.com/Example/Repo.git")
+    body = tmp_path / "input.json"
+
+    def capture(target_repo, observation):
+        report = {"target_repo": target_repo, "intent": "試験", "observation": observation, "impact": "遅延"}
+        body.write_text(json.dumps(report), encoding="utf-8")
+        assert improvement_intake.main(["capture", "--body-file", str(body)]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    by_url = capture("github.com/example/repo", "URLで受付")
+    by_path = capture(str(worktree), "パスで受付")
+    short = capture("example/repo", "ホストの無い表記")
+    other = capture("github.com/example/other", "別のリポジトリ")
+    assert by_path["report"]["target_repo"] == "github.com/example/repo"
+    assert short["report"]["target_repo"] == "example/repo"
+
+    def listed(*options):
+        assert improvement_intake.main(["list", *options]) == 0
+        return {row["id"] for row in json.loads(capsys.readouterr().out)}
+
+    for notation in ("github.com/example/repo", str(worktree), "https://github.com/example/repo.git"):
+        assert listed("--target-repo", notation) == {by_url["id"], by_path["id"]}
+    assert listed() == {by_url["id"], by_path["id"], short["id"], other["id"]}
+
+    for identifier, status, wi in ((by_url["id"], "covered", "20261122-000000-001.md"), (other["id"], "waiting", None)):
+        decide = ["decide", "--id", identifier, "--status", status, "--reason", "根拠", *(["--wi", wi] if wi else [])]
+        assert improvement_intake.main(decide) == 0
+    capsys.readouterr()
+    assert listed("--undecided") == {by_path["id"], short["id"], other["id"]}
+    assert listed("--undecided", "--target-repo", str(worktree)) == {by_path["id"]}

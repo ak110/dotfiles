@@ -41,6 +41,8 @@ _TEST_PREMISE_PATHS = frozenset({"agent-toolkit/agent_toolkit/_testing/pytest_pl
 # 画面のスクリプトと試験の模擬DOMの食い違いは、importでは選べずpush後のCIで初めて見つかったため。  pyfltr: allow-comment
 _SCREEN_SCRIPT_DIRECTORY = "agent-toolkit/agent_toolkit/_atk/serve/static/"
 _SCREEN_SCRIPT_RUNNER = "_run_node_ui"
+# 変更していないファイルとの関係（重複、呼び出し元の型）を見るため、作業ツリー全体へかける検査。  pyfltr: allow-comment
+_WHOLE_TREE_LINTERS = ("arid", "ty")
 
 
 def _early_reader(tokens: tuple[str, ...]) -> str | None:
@@ -457,8 +459,10 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         label=label, on_wait=functools.partial(_notify_slot_wait, label), priority=delegated_session.slot_priority(os.environ)
     ):
         # 短いlintを先に実行し、失敗したら長いpytestを始めない。  pyfltr: allow-comment
-        if lint := _run_pyfltr(root, executable, [*excluded, "pytest"], lint_paths):
+        if lint := _run_pyfltr(root, executable, [*excluded, "pytest", *_WHOLE_TREE_LINTERS], lint_paths):
             return lint
+        if whole := _run_whole_tree_linters(root, executable, config):
+            return whole
         others = [name for name in config.commands if name != "pytest"]
         patterns = config.values.get("pytest-always-targets", [])
         targets = changed_tests if narrowed is None else narrowed
@@ -591,10 +595,15 @@ def _previous_failures(root: pathlib.Path, output: str) -> tuple[set[str] | None
             runs[-1]["commands" if item["kind"] == "command" else "diagnostics"].append(item)
         elif runs and item.get("kind") == "summary":
             runs[-1]["summary"] = item
-    if len(runs) != 2 or "pytest" in runs[0]["header"].get("commands", []) or runs[1]["header"].get("commands") != ["pytest"]:
-        return None, "前回の出力がlintとpytestの2回の実行で終わっていない"
-    lint, pytest_run = runs
-    if not lint["summary"] or lint["summary"].get("exit") != 0:
+    lints, pytest_run = runs[:-1], runs[-1] if runs else None
+    if (
+        not lints
+        or pytest_run is None
+        or any("pytest" in lint["header"].get("commands", []) for lint in lints)
+        or pytest_run["header"].get("commands") != ["pytest"]
+    ):
+        return None, "前回の出力がlintの実行とpytestの実行で終わっていない"
+    if any(not lint["summary"] or lint["summary"].get("exit") != 0 for lint in lints):
         return None, "前回のlintが成功していない"
     summary = pytest_run["summary"] or {}
     command = next((item for item in pytest_run["commands"] if item.get("command") == "pytest"), None)
@@ -646,17 +655,17 @@ def _maxfail(root: pathlib.Path) -> int | None:
 def _run_review_static(
     root: pathlib.Path, executable: str, excluded: list[str], paths: list[str], config: Config, *, label: str
 ) -> int:
-    """変更ファイルのlintに加え、リポジトリ全体の型検査と横断の不変条件の試験を、担当の選択によらず実行する。
+    """変更ファイルのlintに加え、リポジトリ全体の型検査・重複検査と横断の不変条件の試験を、担当の選択によらず実行する。
 
-    変更ファイルだけの型検査は呼び出し側の不整合を拾えず、横断の試験は変更名から選ばれないため、
-    push後のCIで初めて落ちていた。統合時検証と同じ常時対象の試験と全体の型検査を、初回の実行レビューの前へ前倒しする。
+    変更ファイルだけの型検査・重複検査は呼び出し側の不整合や変更していないファイルとの重複を拾えず、横断の試験は変更名から
+    選ばれないため、push後のCIで初めて落ちていた。統合時検証と同じ常時対象の試験と全体の検査を、初回の実行レビューの前へ前倒しする。
     pyfltr: allow-comment
     """
     with execution_slot.hold(label=label, on_wait=functools.partial(_notify_slot_wait, label)):
-        if paths and (lint := _run_pyfltr(root, executable, [*excluded, "ty"], paths)):
+        if paths and (lint := _run_pyfltr(root, executable, [*excluded, *_WHOLE_TREE_LINTERS], paths)):
             return lint
-        if typed := _run_pyfltr(root, executable, [name for name in config.commands if name != "ty"], []):
-            return typed
+        if whole := _run_whole_tree_linters(root, executable, config):
+            return whole
         always = _always_tests(root, config.values.get("pytest-always-targets", []))
         selected = _collected_files(root, always, []) if always else set()
         targets = always if selected is None else [path for path in always if path in selected]
@@ -664,6 +673,16 @@ def _run_review_static(
             return 0
         others = [name for name in config.commands if name != "pytest"]
         return _run_pyfltr(root, executable, others, targets, env=_integration_test_environment())
+
+
+def _run_whole_tree_linters(root: pathlib.Path, executable: str, config: Config) -> int:
+    """`_WHOLE_TREE_LINTERS`だけを作業ツリー全体へかける。
+
+    aridは渡されたファイルの間でしか重複を比べず、tyは渡されたファイルだけを検査する。
+    変更ファイルに絞ると、変更していないファイルとの重複や呼び出し元の型の不整合をpush後のCIで初めて見つけるため、全体へかける。
+    pyfltr: allow-comment
+    """
+    return _run_pyfltr(root, executable, [name for name in config.commands if name not in _WHOLE_TREE_LINTERS], [])
 
 
 def _run_tests(

@@ -673,7 +673,7 @@ def test_integrate_resume_and_preservation(
     assert code == 2 and "終了4" in stderr
     key = "wis:20261023-000000-001.md:0"
     assert result["phase"] == "git-integrated" and result["failed_step"] == key
-    assert result["completed"] == ["plans:plan.md:0"] and result["error"] in stderr
+    assert result["completed"] == ["verification-skipped", "plans:plan.md:0"] and result["error"] in stderr
     assert result["old_head"] == result["new_head"] == result["integrated_head"] == head
     assert result["record_path"] == record["record_path"]
     assert "execution_conditions" not in json.dumps(result) + stderr

@@ -97,6 +97,7 @@ class ServiceCoordinator(ServiceSessionControl):
         self._reaper: ResourceReaper | None = None
         self._supervisors: set[asyncio.Task[None]] = set()
         self._discovery_written = False
+        self._accepted = False
         self.retire_requested = False
         self.mcp_connections: Callable[[], int] = lambda: 0
         self._attached: dict[str, set[object]] = {}
@@ -129,6 +130,7 @@ class ServiceCoordinator(ServiceSessionControl):
                         and current["epoch"] >= self.target["epoch"]
                         and (current["generation"] != self.generation or current["process"] == self.target["process"])
                     ):
+                        self._accepted = self._accepted or current.get("process") == self.target["process"]
                         return current
                     if (
                         current is not None
@@ -151,6 +153,7 @@ class ServiceCoordinator(ServiceSessionControl):
                         root=pathlib.Path(self.target["root"]) if self.target.get("root") else None,
                     )
                     await self.projections.activate()
+                    self._accepted = self._accepted or accepted.get("process") == self.target["process"]
                     return accepted
                 finally:
                     try:
@@ -559,6 +562,9 @@ class ServiceCoordinator(ServiceSessionControl):
         if current["generation"] == self.generation:
             # pyfltr: allow-comment 自分が現行の記録にいる通常経路では、索引を読み直さない。
             registered_here = current is not self.target and current.get("process") == self.target.get("process")
+            self._accepted = self._accepted or registered_here
+            if not registered_here and current is not self.target and not self._updates:
+                registered_here = await self._reclaim_acceptance(current)
             return not self._updates and (registered_here or not self.registration_lost())
         for conversation in tuple(self.managers.conversations.values()):
             for session in tuple(conversation.manager.sessions.values()):
@@ -582,6 +588,48 @@ class ServiceCoordinator(ServiceSessionControl):
                 )
                 await self.managers.close_conversation(key)
         return False
+
+    async def _reclaim_acceptance(self, current: dict) -> bool:
+        """同じ世代鍵の別の起動が上書きした受付を、その起動の終了後に取り戻し、取り戻せたかを返す。  pyfltr: allow-comment
+
+        受付の記録は世代鍵ごとに1件で、この常駐を生存と判定できなかった同じ世代鍵の起動は記録を上書きできる。
+        その起動が終了しても、受付の復元は別の世代の生存者だけを探すため、記録は終了したプロセスを指したまま残る。
+        この常駐は記録から外れたと判定して新しい接続と自動再開を止めるため、自分で受付記録を書き直して公開する。
+        上書きした起動が生きている間と、退役と記録された世代は取り戻さない。
+        一度も受付先にならなかった起動は、公開の手順（状態ファイルの書き出しを含む）を経ずに受付へ出さないよう対象にしない。
+
+        2026-12-09、同じ版の短命な起動に受付を奪われた常駐が、その起動の終了後も利用上限の解除待ちを再開しなかった。
+        """
+        process = current.get("process")
+        if (
+            not self._discovery_written
+            or not self._accepted
+            or self.retire_requested
+            or current.get("retired")
+            or agents_generation_index.generation_process_alive(process)
+        ):
+            return False
+        try:
+            await run_file_operation(self.registry.write_ready, self.target)
+            accepted = await run_file_operation(
+                self.registry.publish,
+                self.generation,
+                endpoint=self.target["endpoint"],
+                process=self.target["process"],
+                server_instance=self.target.get("server_instance"),
+                root=pathlib.Path(self.target["root"]) if self.target.get("root") else None,
+            )
+        except ValueError as error:
+            # pyfltr: allow-comment 確認と書き込みの間に同じ世代鍵の別の起動が公開した。その起動が受付を持つ。
+            _LOG.warning("同じ世代の受付を取り戻せませんでした: generation=%s 理由=%s", self.generation, error)
+            return False
+        await self.projections.activate()
+        _LOG.warning(
+            "同じ世代の終了した起動が上書きした受付を取り戻しました: generation=%s 上書きした起動=%s",
+            self.generation,
+            process,
+        )
+        return accepted["generation"] == self.generation and accepted["process"] == self.target["process"]
 
     async def _close_unmoved_client(self, identifier: str) -> bool:
         """会話を離れた終了済みの会話のうち、移譲の印を付けたまま移していないSDK資源を元の世代で閉じる。  pyfltr: allow-comment
