@@ -8,6 +8,7 @@ import uuid
 from collections.abc import Iterable, Mapping
 from typing import Any, Literal, Protocol
 
+from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk.loop import state_file
 from agent_toolkit._common import quota_failure, service_load
 
@@ -85,7 +86,9 @@ def _usage_wait(error: object, engine: str | None) -> quota_failure.Failure | No
 def launch_quota(launch: Launch, excluded: Iterable[str]) -> tuple[bool, set[str]]:
     """起動の不成立が利用上限・残高不足によるかと、新たに利用枠で外れたengineを返す。  pyfltr: allow-comment
 
-    候補の解決で候補が残らない（`no_candidates`）のは、外したengine（`excluded`）があった時だけ利用枠によるとする。
+    候補の解決で候補が残らない（`no_candidates`）のは、呼出元が外したengine（`excluded`）を除いた全てのengineが
+    利用枠で外れた時に利用枠によるとする。engineのどれかの候補が利用枠の理由で外れていれば、そのengineは利用枠で外れたとみなす
+    （同じengineの他の候補は、上限到達中のモデル一覧の取得など別の理由で先に外れることがある）。
     試した候補が全て利用枠で外れた（`quota_exhausted`）時は、外していないengineを新たに外す対象として返す。
     他の不成立（`unavailable`と構造の無い失敗）は通常の失敗とする。
     """
@@ -97,7 +100,13 @@ def launch_quota(launch: Launch, excluded: Iterable[str]) -> tuple[bool, set[str
     engines = {str(item["engine"]) for item in items if isinstance(item.get("engine"), str)}
     kind = failure.get("kind")
     if kind == "no_candidates":
-        return bool(engines & wanted), set()
+        limited = {
+            str(item["engine"])
+            for item in items
+            if isinstance(item.get("engine"), str)
+            and candidate_exclusions.quota_exclusion(str(item["engine"]), str(item.get("reason") or ""))
+        }
+        return bool(engines) and engines - wanted <= limited, limited - wanted
     if kind == "quota_exhausted":
         return True, engines - wanted
     return False, set()

@@ -13,7 +13,7 @@ import pytest
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop import supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
-from agent_toolkit._common import quota_failure
+from agent_toolkit._common import claude_quota_guard, codex_reserve, quota_failure
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -63,3 +63,59 @@ def test_running_without_usage_wait_is_not_read_as_quota() -> None:
     assert supervisor_records.quota({"status": "running"}) is None
     failed = {"status": "failed", "api_error": {"type": "usage_limit", "resets_at": "2026-12-09T00:30:00+00:00"}}
     assert supervisor_records.quota(failed) is None, "解除待ちの欄は実行中の会話に限って読む"
+
+
+_UNLISTED = "Codex App Serverのmodel/listに利用可能な系列がありません"
+_LIMITED = codex_reserve.LIMIT_REASON_PREFIX + "（観測した窓=codex:primary）"
+_GUARDED = claude_quota_guard.REASON_PREFIX + "（見込み95%）"
+
+
+def _no_candidates(*items: tuple[str, str, str]) -> supervisor_records.Launch:
+    excluded = [{"engine": engine, "model": model, "effort": "medium", "reason": reason} for engine, model, reason in items]
+    return supervisor_records.Launch(
+        "failed", detail="no model candidates remain", failure={"kind": "no_candidates", "excluded": excluded}
+    )
+
+
+@pytest.mark.parametrize(
+    ("items", "expected"),
+    [
+        (
+            [
+                ("codex", "model-a", _LIMITED),
+                ("codex", "model-b", _UNLISTED),
+            ],
+            (True, {"codex"}),
+        ),
+        ([("claude", "test", _GUARDED), ("codex", "model-a", _LIMITED)], (True, {"claude", "codex"})),
+        (
+            [("claude", "test", _GUARDED), ("codex", "model-b", _UNLISTED)],
+            (False, {"claude"}),
+        ),
+        ([("codex", "model-b", _UNLISTED)], (False, set())),
+    ],
+)
+def test_no_candidates_is_a_quota_wait_when_every_engine_is_limited(
+    items: list[tuple[str, str, str]], expected: tuple[bool, set[str]]
+) -> None:
+    """2026-12-09、利用枠で候補が残らない起動を失敗に数え、休みの通知を繰り返していた。  pyfltr: allow-comment"""
+    assert supervisor_records.launch_quota(_no_candidates(*items), ()) == expected
+
+
+def test_caller_excluded_engine_does_not_hide_another_engines_ordinary_failure() -> None:
+    caller = ("claude", "test", "呼出元が外した")
+    assert supervisor_records.launch_quota(_no_candidates(caller), ("claude",)) == (True, set())
+    mixed = _no_candidates(caller, ("codex", "model-b", _UNLISTED))
+    assert supervisor_records.launch_quota(mixed, ("claude",)) == (False, set())
+
+
+def test_quota_only_resolution_failure_neither_counts_nor_notifies(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """利用枠で候補が残らない起動は、ユーザーにできることが無いため、停止の回数に数えず通知もしない。  pyfltr: allow-comment"""
+    ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "test", _GUARDED), ("codex", "model-a", _LIMITED))
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    at = NOW
+    for _ in range(sv.FAILURE_LIMIT + 2):
+        assert supervisor.step(at, "gen-1") == "continue"
+        at += sv.USAGE_LIMIT_WAIT_SECONDS
+    assert not supervisor.state.failures and not ops.notified
+    assert set(supervisor.state.rejected_engines) == {"claude", "codex"}
