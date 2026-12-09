@@ -1,12 +1,12 @@
 import {BASE_PATH, readFailure, recordUpdateSuccess, setDisplayedReadError} from "./common.js";
 import {registerScreen} from "./shell.js";
-import {button, rowDirty, rowSavable} from "./settings_parts.js";
+import {rowDirty, rowSavable} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
 
 const content = document.getElementById("settings-content");
 const navigation = document.getElementById("settings-nav");
 const search = document.getElementById("settings-search");
-const unsavedList = document.getElementById("settings-unsaved");
+let hasUnsaved = false;
 const LEGACY_REASON = "SSH先のatkが旧バージョンのため取得できません。SSH先のatkを更新してください。";
 
 export class LegacySettingsError extends Error {}
@@ -246,37 +246,9 @@ function updateUnsaved() {
     record.unsaved.hidden = !unsaved;
     return unsaved;
   });
-  unsavedList.replaceChildren();
-  if (!dirty.length) {
-    window.removeEventListener("beforeunload", warnOnUnload);
-    return;
-  }
-  window.addEventListener("beforeunload", warnOnUnload);
-  const count = document.createElement("p");
-  count.textContent = `未保存の変更: ${dirty.length}件`;
-  unsavedList.append(count);
-  for (const record of dirty) {
-    unsavedList.append(button(`${record.block.querySelector(".settings-row-label").textContent}へ移動`, () => {
-      const group = record.block.closest("section[id^=settings-group-]");
-      if (group) view.setActiveGroup(group.id.replace("settings-group-", ""));
-      search.value = "";
-      filterSettings();
-      record.block.open = true;
-      const row = record.collect().find(rowSavable) ?? record.collect().find(rowDirty);
-      (row?.inputs.find(input => input.value !== input.dataset.initialValue) ?? row?.inputs[0])?.focus();
-    }));
-  }
-  unsavedList.append(button("未保存の変更を取り消す", () => {
-    for (const record of dirty) {
-      for (const row of record.collect()) {
-        row.inputs.forEach((input, index) => {
-          input.value = row.pending?.values[index] ?? input.dataset.initialValue;
-        });
-        if (row.result.getAttribute("role") === "alert") row.result.textContent = "";
-      }
-    }
-    updateUnsaved();
-  }));
+  if (dirty.length) window.addEventListener("beforeunload", warnOnUnload);
+  else window.removeEventListener("beforeunload", warnOnUnload);
+  hasUnsaved = dirty.length > 0;
 }
 
 function afterRender() {
@@ -298,7 +270,7 @@ document.getElementById("settings-search-clear").addEventListener("click", () =>
 content.addEventListener("input", updateUnsaved);
 content.addEventListener("change", updateUnsaved);
 document.addEventListener("atk-screen-will-change", event => {
-  if (document.body.dataset.screen === "settings" && unsavedList.hasChildNodes() &&
+  if (document.body.dataset.screen === "settings" && hasUnsaved &&
       !window.confirm("未保存の設定があります。この画面を離れますか？")) event.preventDefault();
 });
 

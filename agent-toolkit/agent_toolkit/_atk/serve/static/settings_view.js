@@ -196,8 +196,6 @@ export function createSettingsView({content, navigation, actions}) {
 
   function valueNotes(row, key, item) {
     const notes = [];
-    // 同じ値でも優先元がある間は既定値の変更に従わないため、「既定値に従う」と出さずに優先元を示す。  pyfltr: allow-comment
-    if (item.pinned || (item.pinned === false && !overridden(item))) notes.push(item.pinned ? "固定" : "既定値に従う");
     const running = row.host ? undefined : data("")?.listen?.[key];
     if (running && String(running[0]) !== item.effective) notes.push(`実行中: ${running[0]}（${running[1]}）`);
     if (item.saved !== item.effective || overridden(item)) {
@@ -362,14 +360,6 @@ export function createSettingsView({content, navigation, actions}) {
     }
     record.block.toggleAttribute("data-shared", sharedWith(key, ""));
     record.current.textContent = summaryValue(key);
-    const pinned = wanted.some(([host]) => data(host)?.settings?.[key]?.pinned);
-    if (pinned && !record.pinnedBadge) {
-      record.pinnedBadge = element("span", "固定", "settings-account-badge secondary-text");
-      record.current.after(record.pinnedBadge);
-    } else if (!pinned) {
-      record.pinnedBadge?.remove();
-      record.pinnedBadge = undefined;
-    }
     record.submit.hidden = ![...record.hostRows.values()].some(row => row.inputs.length);
   }
 

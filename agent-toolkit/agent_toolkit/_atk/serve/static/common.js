@@ -36,6 +36,10 @@ document.addEventListener("visibilitychange", reloadForNewAssets);
 // 全画面の人向けの時刻表示はこの関数を通し、ブラウザーのローカル時刻で示す。 pyfltr: allow-comment
 const FAST_MODE_LABELS = {auto: "自動判定", true: "高速", false: "通常"};
 export const BOOLEAN_LABELS = {true: "有効", false: "無効"};
+// pyfltr: allow-comment リポジトリの略称。短縮名が無ければURLの/区切りの末尾を使い、WI画面と設定画面で同じ名前を出す。
+export function repositoryShortName(repo, shortName = "") {
+  return shortName || (typeof repo === "string" ? repo.split("/").at(-1) : "") || "";
+}
 
 const USAGE_LIMIT_WAIT_LABELS = {never: "待たずに次の候補へ進む", "five-hour": "5時間枠の上限だけ待つ", always: "週次枠も含めて常に待つ"};
 

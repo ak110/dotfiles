@@ -404,10 +404,9 @@ async def test_official_links_share_the_refresh_row_and_refresh_stays_at_the_rig
         assert boxes["refresh"]["top"] <= boxes["links"][0]["bottom"]
 
 
-_RIGHT_OFFSET = """row => {
-  const right = node => node.getBoundingClientRect().right;
-  const controls = [...row.querySelector(".settings-host-value").children];
-  return row.getBoundingClientRect().right - Math.max(...controls.map(right));
+_LEFT_OFFSET = """row => {
+  const value = row.querySelector(".settings-host-value");
+  return value.firstElementChild.getBoundingClientRect().left - value.getBoundingClientRect().left;
 }"""
 
 
@@ -425,7 +424,7 @@ async def test_account_settings_rows_match_the_settings_screen_rows(
     mode = page.locator('#settings-content details.settings-row[data-setting="claude_code_mode"]')
     await mode.locator(":scope > summary").click()
     await expect(mode.locator(".settings-host-value select").first).to_be_visible()
-    settings_offset = await mode.evaluate(_RIGHT_OFFSET)
+    settings_offset = await mode.evaluate(_LEFT_OFFSET)
     await _shot(page, f"settings-code-mode-open-{width}")
 
     await page.goto(screen_harness.base_url + "/usage")
@@ -435,9 +434,9 @@ async def test_account_settings_rows_match_the_settings_screen_rows(
     await guard.get_by_role("button", name="保存").click()
     await expect(guard.locator('[id$="-status"]')).to_have_text("保存しました。")
     margin = await _open_account_setting(section, "claude_worker_quota_margin_percent")
-    # pyfltr: allow-comment 入力欄は設定画面の同じ種類の行と同じく行の右端に置く。
+    # pyfltr: allow-comment 入力欄は設定画面の同じ種類の行と同じく値の列の左端にそろえる。
     for row in (guard, margin):
-        assert abs(await row.evaluate(_RIGHT_OFFSET) - settings_offset) <= 2
+        assert abs(await row.evaluate(_LEFT_OFFSET) - settings_offset) <= 2
     # pyfltr: allow-comment 余裕幅は2桁の値に見合う幅で右寄せにし、単位を欄の外の右に置く。
     # pyfltr: allow-comment 幅は描画環境のフォントの数字の幅で比べる（emで比べると数字の字幅の違うフォントで外れる）。
     field = await margin.evaluate(

@@ -524,15 +524,6 @@ body[data-screen="agents"] {
 #settings-nav[hidden] + .settings-work {
   grid-column: 1 / -1;
 }
-#settings-unsaved:not(:empty) {
-  justify-content: flex-start;
-  gap: var(--space-2);
-  padding-block-end: var(--space-3);
-}
-#settings-unsaved > p {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-}
 .settings-work,
 #settings-content {
   min-inline-size: 0;

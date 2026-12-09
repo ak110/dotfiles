@@ -76,7 +76,7 @@ async def test_pending_save_blocks_only_the_latest_requested_value(
     await expect(result).to_contain_text(f"保存しました: {expected[-1]}")
     assert sent == list(expected)
     assert config_settings.load_config()["serve_host"] == expected[-1]
-    await expect(page.locator("#settings-unsaved")).to_be_empty()
+    await expect(editor.locator(":scope > summary .settings-draft-state")).to_be_hidden()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -122,11 +122,11 @@ async def test_settings_periodic_read_preserves_draft_and_reports_a_newer_saved_
     await expect(field).to_be_focused()
     assert await field.evaluate("field => [field.selectionStart, field.selectionEnd]") == [2, 5]
     assert await field.evaluate("control => control.getBoundingClientRect().top") == pytest.approx(field_before, abs=1)
-    await expect(page.locator("#settings-unsaved")).to_contain_text("未保存の変更: 1件")
+    await expect(editor.locator(":scope > summary .settings-draft-state")).to_be_visible()
     assert config_settings.load_config()["serve_host"] == "saved-host"
     await editor.get_by_role("button", name="保存", exact=True).click()
     await expect(result).to_contain_text("保存しました: draft-host")
-    await expect(page.locator("#settings-unsaved")).to_be_empty()
+    await expect(editor.locator(":scope > summary .settings-draft-state")).to_be_hidden()
     assert config_settings.load_config()["serve_host"] == "draft-host"
 
 
@@ -161,7 +161,7 @@ async def test_saving_over_an_unseen_change_is_rejected_with_the_latest_value(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_settings_search_and_unsaved_navigation(
+async def test_settings_search_and_unsaved_leave_confirmation(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     page = screen_harness.page
@@ -174,15 +174,10 @@ async def test_settings_search_and_unsaved_navigation(
     await expect(page.locator('[data-setting="execute_model"]')).to_be_hidden()
     await _open_setting(editor)
     await editor.get_by_label("browser-test", exact=True).fill("draft-host")
-    await expect(page.locator("#settings-unsaved")).to_contain_text("未保存の変更: 1件")
+    await expect(editor.locator(":scope > summary .settings-draft-state")).to_be_visible()
     page.once("dialog", lambda dialog: dialog.dismiss())
     await page.get_by_role("navigation", name="画面").get_by_role("link", name="セッション").click()
     await expect(editor.get_by_label("browser-test", exact=True)).to_have_value("draft-host")
-    await search.fill("")
-    await page.get_by_role("button", name="serve_hostへ移動").click()
-    await expect(editor.get_by_label("browser-test", exact=True)).to_be_focused()
-    await page.get_by_role("button", name="未保存の変更を取り消す").click()
-    await expect(page.locator("#settings-unsaved")).to_be_empty()
 
 
 @pytest.mark.parametrize("same_shared", [True, False])

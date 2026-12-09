@@ -60,15 +60,11 @@ async def test_repositories_are_ordered_by_url_headed_by_short_name_and_removal_
     rows = page.locator("#settings-content details[data-repository]")
     await expect(rows).to_have_count(3)
     assert await rows.evaluate_all("rows => rows.map(row => row.dataset.repository)") == by_url
-    await expect(rows.locator(":scope > summary .settings-row-label")).to_have_text(
-        ["github.com/a-owner/repo", "b-name", "a-name"]
-    )
+    # pyfltr: allow-comment 閉じた行は略称だけを出す。短縮名が無ければWI画面と同じくURLの末尾を略称にする。
+    await expect(rows.locator(":scope > summary .settings-row-label")).to_have_text(["repo", "b-name", "a-name"])
+    await expect(rows.locator(":scope > summary")).to_have_text(["repo", "b-name", "a-name"])
     named = page.locator('[data-repository="github.com/m-owner/repo"]')
-    await expect(named.locator(":scope > summary .settings-repository-url")).to_have_text("github.com/m-owner/repo")
-    await expect(named.locator(":scope > summary .settings-repository-url")).to_be_visible()
-    plain = page.locator('[data-repository="github.com/a-owner/repo"]')
-    await expect(plain.locator(":scope > summary .settings-row-label")).to_have_text("github.com/a-owner/repo")
-    await expect(plain.locator(":scope > summary .settings-repository-url")).to_be_hidden()
+    await expect(named.locator(".settings-repository-url")).to_be_hidden()
     search = page.locator("#settings-search")
     for needle in ("m-owner", "b-name"):
         await search.fill(needle)
@@ -77,6 +73,8 @@ async def test_repositories_are_ordered_by_url_headed_by_short_name_and_removal_
     await search.fill("")
 
     await _open_setting(named)
+    await expect(named.locator(".settings-repository-url")).to_have_text("github.com/m-owner/repo")
+    await expect(named.locator(".settings-repository-url")).to_be_visible()
     await expect(named.get_by_label("短縮名", exact=True)).to_have_value("b-name")
     remove = named.get_by_role("button", name="登録を削除", exact=True)
     save = named.get_by_role("button", name="保存", exact=True)

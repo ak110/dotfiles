@@ -1,5 +1,7 @@
 // WI画面の状態・状態集合と要素の識別。
 // エラー表示は既存のError契約に合わせ、error.messageを直接参照する。
+import {repositoryShortName} from "./common.js";
+
 export const KIND_LABELS = {awi: 'awi', uwi: 'uwi', unknown: 'unknown'};
 // 確認状態の値ごとの表示名。キーを持たない項目は表示しない。
 export const STATE_LABELS = {
@@ -83,8 +85,7 @@ export const wiState = {
 export const byId = id => document.getElementById(id);
 export function repositoryName(value, original = value, names = wiState.repoNames) {
   if (typeof value !== "string" || !value) return "—";
-  return (names && Object.hasOwn(names, value) && names[value]) ||
-    original.split("/").at(-1) || "—";
+  return repositoryShortName(original, names && Object.hasOwn(names, value) ? names[value] : "") || "—";
 }
 
 export function repositoryCollisionNames() {

@@ -265,7 +265,6 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     await expect(port.locator("[data-row-result]")).to_have_text("保存しました: 54002。")
     await expect(port.get_by_role("alert")).to_have_count(0)
     port_note = port.locator(".settings-row-note")
-    await expect(port_note).to_contain_text("固定")
     await expect(port_note).to_contain_text("実効値: 54001（AGENT_TOOLKIT_CONFIG_SERVE_PORT）")
     assert config_settings.load_config()["serve_port"] == "54002"
     assert config.resolve_mutable_setting("serve_port") == "54001"
@@ -296,31 +295,29 @@ async def test_pinned_setting_returns_to_default_and_default_value_is_not_pinned
         await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
     row = page.locator('[data-setting="agents_concurrency"]')
     summary = row.locator(":scope > summary")
-    await expect(summary.get_by_text("固定", exact=True)).to_be_visible()
     await _open_setting(row)
     note = row.locator(".settings-row-note")
-    await expect(note).to_have_text("固定")
+    await expect(note).to_be_hidden()
     clear = row.get_by_role("button", name="既定値に戻す", exact=True)
     await expect(clear).to_have_accessible_description("browser-test")
     await clear.focus()
     await page.keyboard.press("Enter")
     await expect(row.locator("[data-row-result]")).to_have_text("保存値を外しました。")
-    await expect(note).to_have_text("既定値に従う")
+    await expect(note).to_be_hidden()
     await expect(clear).to_have_count(0)
     await expect(row.get_by_label("browser-test", exact=True)).to_have_value(default)
     await expect(row.get_by_label("browser-test", exact=True)).to_be_focused()
     assert "agents_concurrency" not in config_settings.load_config()
     await summary.click()
-    await expect(summary.get_by_text("固定", exact=True)).to_have_count(0)
     await summary.click()
     field = row.get_by_label("browser-test", exact=True)
     await field.fill("2x")
     await row.get_by_role("button", name="保存").click()
-    await expect(note).to_have_text("固定")
+    await expect(note).to_be_hidden()
     await field.fill(default)
     await row.get_by_role("button", name="保存").click()
     await expect(row.locator("[data-row-result]")).to_have_text(f"保存しました: {default}（既定値と同じため保存値を外した）。")
-    await expect(note).to_have_text("既定値に従う")
+    await expect(note).to_be_hidden()
     assert "agents_concurrency" not in config_settings.load_config()
 
 
@@ -351,7 +348,7 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     row = page.locator('[data-setting="agents_concurrency"]')
     await _open_setting(row)
     await expect(row.locator(".settings-row-note")).to_have_text(
-        f"固定 実効値: {concurrency}（AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY）"
+        f"実効値: {concurrency}（AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY）"
     )
     await row.get_by_role("button", name="既定値に戻す", exact=True).click()
     await expect(row.locator("[data-row-result]")).to_have_text("保存値を外しました。")
@@ -361,7 +358,6 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     assert "agents_concurrency" not in config_settings.load_config()
     await row.get_by_label("browser-test", exact=True).fill("2x")
     await row.get_by_role("button", name="保存").click()
-    await expect(row.locator(".settings-row-note")).to_contain_text("固定")
     await row.get_by_label("browser-test", exact=True).fill(concurrency)
     await row.get_by_role("button", name="保存").click()
     await expect(row.locator("[data-row-result]")).to_have_text(
@@ -398,7 +394,7 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     for key in ("agents_concurrency", "claude_code_mode"):
         row = page.locator(f'[data-setting="{key}"]')
         await _open_setting(row)
-        await expect(row.locator(".settings-row-note")).to_have_text("既定値に従う")
+        await expect(row.locator(".settings-row-note")).to_be_hidden()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -946,7 +942,7 @@ async def test_closed_items_are_one_line_and_descriptions_are_hidden(
 
 @pytest.mark.parametrize("width", [1280, 390])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_long_repository_name_keeps_edit_permission_visible(
+async def test_long_repository_url_is_shown_only_when_opened(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:
     repo = "github.com/example/" + "very-long-repository-name-" * 12
@@ -963,21 +959,11 @@ async def test_long_repository_name_keeps_edit_permission_visible(
     else:
         await categories.get_by_role("button", name="リポジトリ", exact=True).click()
     summary = page.locator(f'[data-repository="{repo}"] > summary')
-    current = summary.locator(".settings-current-values")
-    await playwright.async_api.expect(current).to_have_text("編集可否: awi")
-    metrics = await summary.evaluate("""summary => {
-      const label = summary.querySelector('.settings-row-label');
-      const current = summary.querySelector('.settings-current-values');
-      return {currentWidth: current.getBoundingClientRect().width, currentFits: current.scrollWidth <= current.clientWidth,
-        labelTruncated: label.scrollWidth > label.clientWidth, labelTitle: label.title,
-        oneLine: summary.getBoundingClientRect().height < 2.5 * parseFloat(getComputedStyle(summary).lineHeight)};
-    }""")
-    assert metrics["currentWidth"] > 0 and metrics["currentFits"], metrics
-    if width > 768:
-        assert metrics["labelTruncated"] and metrics["oneLine"], metrics
-        assert metrics["labelTitle"] == repo
-    # 開いた間は、キーボードとタッチでも全体を読めるよう名前を折り返す。  # pyfltr: allow-comment
+    # 閉じた行は略称（URLの/区切りの末尾）だけを出し、URLは開いた中で折り返して全体を読ませる。  # pyfltr: allow-comment
+    short = repo.split("/")[-1]
+    await playwright.async_api.expect(summary).to_have_text(short)
     await summary.click()
-    label = summary.locator(".settings-row-label")
-    assert await label.evaluate("label => label.scrollWidth <= label.clientWidth && label.textContent.includes('name-very')")
+    url = page.locator(f'[data-repository="{repo}"] .settings-repository-url')
+    await playwright.async_api.expect(url).to_have_text(repo)
+    assert await url.evaluate("url => url.scrollWidth <= url.clientWidth")
     await _screenshot(page, f"settings-long-repository-{width}")

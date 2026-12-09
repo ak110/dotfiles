@@ -1,4 +1,4 @@
-import {BOOLEAN_LABELS, SERVE_HOST} from "./common.js";
+import {BOOLEAN_LABELS, SERVE_HOST, repositoryShortName} from "./common.js";
 import {button, changesRepositoryField, control, createRow, element, hostLabel, joinList, place, setValue, nextFieldId} from "./settings_parts.js";
 
 const REPOSITORY_SHARED = [
@@ -34,11 +34,10 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     record.block.dataset.search = record.searchText;
     record.label = record.summary.querySelector(".settings-row-label");
     record.label.title = repo;
-    // pyfltr: allow-comment 見出しを短縮名にした行でも、どの登録かを見分けられるようリポジトリURLを補足に残す。
-    record.url = element("span", repo, "settings-repository-url secondary-text");
-    record.label.after(record.url);
-    record.description.remove();
-    record.summary.removeAttribute("aria-describedby");
+    // pyfltr: allow-comment 閉じた行は略称だけにし、URLは開いた中で確かめる。長いURLで見出しが読めなくなるのを避けるため。
+    record.description.textContent = repo;
+    record.description.classList.add("settings-repository-url");
+    record.current.remove();
     const common = element("fieldset", "", "settings-repository-shared");
     record.sharedLegend = element("legend", "共通");
     record.scopeNote = element("p", "", "secondary-text settings-repository-scope");
@@ -180,11 +179,9 @@ export function createRepositorySection({sections, repositories, data, ready, ge
         }
       }
       const shortName = attributes.short_name ?? "";
-      record.label.textContent = shortName || repo;
-      record.url.hidden = !shortName;
+      record.label.textContent = repositoryShortName(repo, shortName);
       record.searchText = `${repo} ${shortName}`.toLowerCase();
       record.block.dataset.search = record.searchText;
-      record.current.textContent = `編集可否: ${attributes.edit ?? "deny"}`;
       const scope = data("")?.repository_scopes?.[repo];
       record.sharedLegend.textContent = scope ? "この端末だけの属性" : "共通";
       record.scopeNote.textContent = scope ?? "";
