@@ -1,6 +1,6 @@
 // WI一覧の行・状態・条件の描画と検索パラメーター。
 import {
-  KIND_LABELS, STATE_LABELS, TERMINAL_STATES, byId, entryKey, isPlainPrimaryClick, distinctRepositoryName, repositoryCollisionNames, wiState
+  KIND_LABELS, STATE_LABELS, TERMINAL_STATES, byId, entryKey, isPlainPrimaryClick, repositoryName, wiState
 } from "./wi_state.js";
 import {
   BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, renderList, renderWarnings
@@ -122,30 +122,21 @@ export function entrySelectionFromUrl() {
 const COPIED_LABEL_MS = 2000;
 const copiedLabelDeadlines = new Map();
 
-// pyfltr: allow-comment 一覧のセルは略称を出し、略称が重なる時だけ識別子を添える。一覧の描画中は重なりを1回だけ求める。
-let renderingCollisions = null;
-
 function renderRepositoryCell(cell, entry) {
   const identifier = entry.target_repo_id || entry.target_repo;
-  cell.textContent = (wiState.repoNames === null && entry.target_repo_name) ||
-    distinctRepositoryName(identifier, entry.target_repo, renderingCollisions ?? repositoryCollisionNames());
+  cell.textContent = (wiState.repoNames === null && entry.target_repo_name) || repositoryName(identifier, entry.target_repo);
   if (cell.textContent) cell.setAttribute('aria-label', `target_repo: ${cell.textContent}`);
   else cell.removeAttribute('aria-label');
 }
 
 export function refreshRepositoryDisplays() {
   const entries = new Map(wiState.entries.map(entry => [entryKey(entry), entry]));
-  renderingCollisions = repositoryCollisionNames();
-  try {
-    for (const row of byId('entry-list').querySelectorAll('.entry-row')) {
-      const entry = entries.get(row.querySelector('.entry-select')?.dataset.key);
-      if (!entry) continue;
-      renderRepositoryCell(row.querySelector('.target-repo-cell'), entry);
-      const display = wiState.entryStateDisplays.get(entryKey(entry));
-      if (display) updateEntryStateDisplay(display.entry, display.button, display.badge, display.title, display.repository);
-    }
-  } finally {
-    renderingCollisions = null;
+  for (const row of byId('entry-list').querySelectorAll('.entry-row')) {
+    const entry = entries.get(row.querySelector('.entry-select')?.dataset.key);
+    if (!entry) continue;
+    renderRepositoryCell(row.querySelector('.target-repo-cell'), entry);
+    const display = wiState.entryStateDisplays.get(entryKey(entry));
+    if (display) updateEntryStateDisplay(display.entry, display.button, display.badge, display.title, display.repository);
   }
   renderEffectiveConditions();
 }
@@ -307,12 +298,7 @@ export function renderEntries(warnings = [], announce = false) {
   const focusedKey = document.activeElement?.classList?.contains('entry-select')
     ? document.activeElement.dataset.key : null;
   wiState.entryStateDisplays.clear();
-  renderingCollisions = repositoryCollisionNames();
-  try {
-    renderList(list, wiState.entries, entryKey, renderEntry);
-  } finally {
-    renderingCollisions = null;
-  }
+  renderList(list, wiState.entries, entryKey, renderEntry);
   refreshCooldownDisplays();
   if (focusedKey) {
     (entryButtonForKey(focusedKey) || list.querySelector('.entry-select') || byId('empty-clear-button')).focus();
@@ -420,9 +406,8 @@ export async function copyAllEntries() {
   }
 }
 
-function renderEffectiveConditions(collisions = repositoryCollisionNames()) {
+function renderEffectiveConditions() {
   const query = buildQuery();
-  const selectedRepository = identifier => distinctRepositoryName(identifier, identifier, collisions);
   const labels = [];
   if (wiState.displayMode === 'search') {
     const state = query.get('status');
@@ -437,7 +422,7 @@ function renderEffectiveConditions(collisions = repositoryCollisionNames()) {
     ['merge_pending', 'merge_branch'], ['cooldown', 'cooldown']]) {
     const value = query.get(key);
     if (value && !(value === 'all' && ['type', 'answered'].includes(key))) {
-      labels.push(`${label}: ${key === 'target_repo' ? selectedRepository(value) : value}`);
+      labels.push(`${label}: ${key === 'target_repo' ? repositoryName(value) : value}`);
     }
   }
   const status = byId('wi-effective-conditions');

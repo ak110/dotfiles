@@ -1,4 +1,4 @@
-import {SERVE_HOST, distinctRepositoryLabel, repositoryShortName} from "./common.js";
+import {SERVE_HOST, repositoryShortName} from "./common.js";
 import {button, changesRepositoryField, control, createRow, element, hostLabel, joinList, place, setValue, nextFieldId} from "./settings_parts.js";
 
 // pyfltr: allow-comment 項目名は`atk config repos list`の出力のキーにそろえ、画面だけの和訳にしない。
@@ -143,9 +143,6 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       }
     }
     const ordered = Object.entries(local).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
-    // pyfltr: allow-comment 閉じた行は略称だけを出し、略称が他の登録と重なる時だけ作業項目画面と同じ規則で識別子を添える。
-    const names = ordered.map(([repo, attributes]) => repositoryShortName(repo, attributes.short_name ?? ""));
-    const collisions = new Set(names.filter((name, index) => names.indexOf(name) !== index));
     for (const [position, [repo, attributes]] of ordered.entries()) {
       let record = repositories.get(repo);
       if (!record) {
@@ -173,7 +170,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
         }
       }
       const shortName = attributes.short_name ?? "";
-      record.label.textContent = distinctRepositoryLabel(names[position], repo, collisions);
+      record.label.textContent = repositoryShortName(repo, shortName);
       record.searchText = `${repo} ${shortName}`.toLowerCase();
       record.block.dataset.search = record.searchText;
       record.scopeNote.hidden = !data("")?.repository_scopes?.[repo];

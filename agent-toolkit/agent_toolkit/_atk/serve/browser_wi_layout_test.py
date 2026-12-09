@@ -544,8 +544,3 @@ async def test_row_link_reads_out_the_shown_repository_name(browser_harness: _Br
     assert "solo" in label.split("、"), label
     assert "example.test" not in label, label
     assert await cell.get_attribute("aria-label") == "target_repo: solo"
-    # pyfltr: allow-comment 略称が重なる行は、表示（略称と識別子）をそのまま読み上げる。
-    for repository in await page.locator(".entry-row .target-repo-cell").all():
-        shown = (await repository.text_content() or "").strip()
-        if shown:
-            assert await repository.get_attribute("aria-label") == f"target_repo: {shown}"

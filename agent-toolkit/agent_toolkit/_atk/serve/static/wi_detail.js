@@ -2,7 +2,7 @@ import {formatCliTime, identifierElement, readFailure} from "./common.js";
 // WI詳細の表示・選択と外部更新時の入力保護。
 import {
   DELETABLE_STATES, EDITABLE_STATES, FRONTMATTER_EXCLUDED_KEYS, MUTABLE_STATES, PROCESSABLE_STATES,
-  TERMINAL_STATES, byId, deleteEntrySnapshot, distinctRepositoryName, entryKey, ownerText, wiState
+  TERMINAL_STATES, byId, deleteEntrySnapshot, entryKey, ownerText, repositoryName, wiState
 } from "./wi_state.js";
 import {
   entrySelectionFromUrl, entryStateText, refreshCooldownDisplays, stateLabel
@@ -96,7 +96,7 @@ function appendMetadataItem(metadata, label, value, entry) {
       definition.append(line);
     }
   } else if (label === 'target_repo' && typeof value === 'string') {
-    definition.textContent = distinctRepositoryName(entry?.target_repo_id || value, value);
+    definition.textContent = repositoryName(entry?.target_repo_id || value, value);
     definition.title = value;
   } else {
     // pyfltr: allow-comment 空白を含まない英数字だけの値（日時・ホスト名・キーなど）は識別子として途中で折らない。

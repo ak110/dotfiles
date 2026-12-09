@@ -1,6 +1,6 @@
 // WI画面の状態・状態集合と要素の識別。
 // エラー表示は既存のError契約に合わせ、error.messageを直接参照する。
-import {distinctRepositoryLabel, repositoryShortName} from "./common.js";
+import {repositoryShortName} from "./common.js";
 
 export const KIND_LABELS = {awi: 'awi', uwi: 'uwi', unknown: 'unknown'};
 // 確認状態の値ごとの表示名。キーを持たない項目は表示しない。
@@ -82,29 +82,6 @@ export function repositoryName(value, original = value, names = wiState.repoName
   return repositoryShortName(original, names && Object.hasOwn(names, value) ? names[value] : "") || "—";
 }
 
-export function collidingRepositoryNames(values, names = wiState.repoNames) {
-  const seen = new Set();
-  const repeated = new Set();
-  for (const repo of new Set(values)) {
-    if (typeof repo !== "string" || !repo) continue;
-    const name = repositoryName(repo, repo, names);
-    if (seen.has(name)) repeated.add(name);
-    else seen.add(name);
-  }
-  return repeated;
-}
-
-export function repositoryCollisionNames() {
-  return collidingRepositoryNames([...wiState.repoCandidates,
-    ...Object.keys(wiState.repoNames ?? {}), ...wiState.entries.map(entry => entry.target_repo_id || entry.target_repo)]);
-}
-
-// pyfltr: allow-comment 略称が他のリポジトリと重なる時だけ識別子を括弧で添える。選択肢・条件表示・一覧・詳細はこの関数で同じ規則にそろえる。
-export function distinctRepositoryName(
-  identifier, original = identifier, collisions = repositoryCollisionNames(), names = wiState.repoNames
-) {
-  return distinctRepositoryLabel(repositoryName(identifier, original, names), identifier, collisions);
-}
 export const entryKey = entry => entry ? entry.filename : '';
 export const isPlainPrimaryClick = event =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;

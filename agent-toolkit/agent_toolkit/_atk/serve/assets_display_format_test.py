@@ -27,11 +27,11 @@ _RULES = (
         "リポジトリ",
         re.compile(
             r"""\.split\(["']/["']\)\.(?:at\(-1\)|pop\(\))"""
-            r"""|textContent *= *(?![^;\n]*(?:repository(?:Name|ShortName)|distinctRepositoryName)\()"""
+            r"""|textContent *= *(?![^;\n]*repository(?:Name|ShortName)\()"""
             r"""[^;\n]*\.target_repo\b(?!_)"""
             r"""|new Option\((?!repository)[^,)]*\.(?:label|repo)\b"""
         ),
-        "repositoryShortName（WI画面はrepositoryNameか、略称の重なりを区別するdistinctRepositoryName）",
+        "repositoryShortName（WI画面はrepositoryName）",
     ),
 )
 
@@ -74,10 +74,8 @@ def test_rules_detect_known_bypasses(name: str, line: str) -> None:
     [
         "cell.textContent = repositoryName(identifier, entry.target_repo);",
         "byId('delete-target-repo').textContent = repositoryName(wiState.currentEntry.target_repo);",
-        "byId('delete-target-repo').textContent = distinctRepositoryName(entry.target_repo_id, entry.target_repo);",
         "until: until.value ? new Date(until.value).toISOString() : null",
         "new Option(repositoryShortName(target.repo, target.short_name), target.path)",
-        "new Option(distinctRepositoryLabel(names[index], target.repo, collisions), target.path)",
     ],
 )
 def test_rules_accept_common_formatter_calls(line: str) -> None:

@@ -39,11 +39,6 @@ export function repositoryShortName(repo, shortName = "") {
   return shortName || (typeof repo === "string" ? repo.split("/").at(-1) : "") || "";
 }
 
-// pyfltr: allow-comment 略称が他の選択肢と重なる時だけ識別子を括弧で添え、選び分けられるようにする。全画面の選択肢・一覧・詳細はこの規則を通す。
-export function distinctRepositoryLabel(name, identifier, collisions) {
-  return collisions.has(name) ? `${name}（${identifier}）` : name;
-}
-
 // 空欄が正規の値である設定キーと、空欄の時の表示。  // pyfltr: allow-comment
 export const EMPTY_LABELS = {codex_worker_quota_margin_percent: "プランごとの値"};
 

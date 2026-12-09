@@ -198,26 +198,19 @@ _MANUAL_REPOSITORIES = {
     "rejected/repo": ("example.test/team/omega", {"edit": "deny"}),
 }
 
-# pyfltr: allow-comment 略称がzetaと重なる登録。作業項目画面と介入の選択肢で、略称に識別子を添える区別の表示を出す。
-_MANUAL_COLLIDING_REPOSITORY = ("example.test/other/zeta", {"edit": "awi", "process_loop": True})
-
 
 def _seed_manual_repositories(root: Path) -> None:
     """リポジトリを設定へ登録し、合成のWIの宛先をその登録へそろえる。  pyfltr: allow-comment
 
     設定のリポジトリの節、作業項目画面、process-loopの介入の対象が、同じ登録から同じ略称を出すかを確かめられるようにする。
     """
-    for repo, attributes in [*_MANUAL_REPOSITORIES.values(), _MANUAL_COLLIDING_REPOSITORY]:
+    for repo, attributes in _MANUAL_REPOSITORIES.values():
         payload = {"action": "repo", "operation": "add", "repo": repo, **attributes}
         if attributes.get("process_loop"):
             payload["path"] = str(
-                git_repository.init_repository(root / "work" / repo.replace("/", "-"), origin=f"https://{repo}")
+                git_repository.init_repository(root / "work" / repo.rsplit("/", 1)[-1], origin=f"https://{repo}")
             )
         config_screen.update_settings(payload)
-    wi_entry_files.entry_path(root, "20251201-235500-010.md").write_text(
-        f"---\nstate: inbox\ntype: awi\ntarget_repo: {_MANUAL_COLLIDING_REPOSITORY[0]}\n---\n\n# 略称が重なるリポジトリのWI\n",
-        encoding="utf-8",
-    )
     for path in root.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"):
         try:
             text = path.read_text(encoding="utf-8")

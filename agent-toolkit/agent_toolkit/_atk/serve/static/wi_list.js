@@ -2,7 +2,7 @@ import {readFailure} from "./common.js";
 import {recordUpdateSuccess, setUpdateError, setDisplayedReadError} from "./common.js";
 import {pushHandlesNotifications} from "./wi_push.js";
 import {
-  ENTRY_PAGE_SIZE, PROCESSABLE_STATES, byId, collidingRepositoryNames, distinctRepositoryName, entryKey, wiState
+  ENTRY_PAGE_SIZE, PROCESSABLE_STATES, byId, entryKey, repositoryName, wiState
 } from "./wi_state.js";
 import {
   reloadFromExternalChange
@@ -244,8 +244,7 @@ export async function enableNotifications() {
 }
 
 function repositoryOptionNames(values, shortNames = wiState.repoNames) {
-  const collisions = collidingRepositoryNames(values, shortNames);
-  return values.map(value => distinctRepositoryName(value, value, collisions, shortNames));
+  return values.map(value => repositoryName(value, value, shortNames));
 }
 
 function replaceOptions(select, values, firstLabel, getNames = entries => entries, {keepMissing = true} = {}) {

@@ -38,24 +38,6 @@ def isolate_observation_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_repository_closed_rows_distinguish_only_colliding_short_names(screen_harness: _ScreenHarness) -> None:
-    """閉じた行は略称だけを出し、略称が重なる登録だけに作業項目画面と同じ規則で識別子を添える。  pyfltr: allow-comment"""
-    for repo in ("github.com/team-one/zeta", "github.com/team-two/zeta", "github.com/team-one/solo"):
-        config_screen.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
-    page = screen_harness.page
-    await page.set_viewport_size({"width": 1280, "height": 900})
-    await page.goto(screen_harness.base_url + "/settings")
-    await page.get_by_role("navigation", name="設定の分類").get_by_text("リポジトリ", exact=True).click()
-    expect = playwright.async_api.expect
-    for repo, shown in (
-        ("github.com/team-one/zeta", "zeta（github.com/team-one/zeta）"),
-        ("github.com/team-two/zeta", "zeta（github.com/team-two/zeta）"),
-        ("github.com/team-one/solo", "solo"),
-    ):
-        await expect(page.locator(f'[data-repository="{repo}"] summary .settings-row-label')).to_have_text(shown)
-
-
-@pytest.mark.asyncio(loop_scope="session")
 async def test_repository_short_name_save_refreshes_existing_work_list(screen_harness: _ScreenHarness) -> None:
     repo = "github.com/example/long-name"
     config_screen.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})

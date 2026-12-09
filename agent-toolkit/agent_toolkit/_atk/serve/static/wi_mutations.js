@@ -1,5 +1,5 @@
 import {
-  MUTABLE_STATES, PROCESSABLE_STATES, TERMINAL_STATES, byId, deleteEntrySnapshot, distinctRepositoryName, entryKey, wiState
+  MUTABLE_STATES, PROCESSABLE_STATES, TERMINAL_STATES, byId, deleteEntrySnapshot, entryKey, repositoryName, wiState
 } from "./wi_state.js";
 import {
   api, clearDialogMessages, deliverOperationMessage, firstInvalid, openDialog, runPending, setFieldError,
@@ -340,7 +340,7 @@ export function openDeleteDialog() {
   byId('delete-state').textContent = entryStateText(wiState.currentEntry);
   byId('delete-state').dataset.state = wiState.currentEntry.state;
   const entry = wiState.currentEntry;
-  byId('delete-target-repo').textContent = distinctRepositoryName(entry.target_repo_id || entry.target_repo, entry.target_repo);
+  byId('delete-target-repo').textContent = repositoryName(entry.target_repo_id || entry.target_repo, entry.target_repo);
   byId('delete-target-repo').title = wiState.currentEntry.target_repo || '';
   byId('delete-summary').textContent = wiState.currentEntry.summary?.replace(/^#{1,6}\s+/, '') || '—';
   byId('force-delete-row').hidden = wiState.currentEntry.state !== 'processing';

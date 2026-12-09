@@ -63,40 +63,6 @@ async def test_repository_short_names_keep_filter_and_create_identifiers(
     await expect(page.locator("#entry-list .entry-select")).to_have_text(["first.md"])
     assert legacy in _entry_path(browser_harness.root, "first.md").read_text(encoding="utf-8")
 
-    repositories[second]["short_name"] = "運用"
-    monkeypatch.setenv(environment_key, json.dumps(repositories))
-    await repo_filter.select_option(second)
-    repo_arrived = asyncio.Event()
-    release_repo = asyncio.Event()
-
-    async def delay_repos(route: playwright.async_api.Route) -> None:
-        response = await route.fetch()
-        repo_arrived.set()
-        await release_repo.wait()
-        await route.fulfill(response=response)
-
-    path = "**/api/repos?status=*"
-    await page.route(path, delay_repos)
-    try:
-        async with page.expect_response(lambda response: "/api/entries?" in response.url and "status=all" in response.url):
-            await page.locator("#state-filter").select_option("all")
-        await repo_arrived.wait()
-    finally:
-        release_repo.set()
-    for repo in (first, second):
-        await expect(repo_filter.locator(f'option[value="{repo}"]')).to_have_text(f"運用（{repo}）")
-    await page.unroute(path, delay_repos)
-    await expect(page.locator("#wi-effective-conditions")).to_contain_text(f"運用（{second}）")
-    await expect(page.locator("#entry-list .entry-select")).to_have_text(["second.md"])
-    # pyfltr: allow-comment 略称が重なる間は、選択肢・条件表示と同じ規則で一覧のセルと詳細にも識別子を添える。
-    await expect(page.locator(".entry-row .target-repo-cell")).to_have_text(f"運用（{second}）")
-    await expect(page.locator(".entry-select")).to_have_attribute("title", second)
-    await page.locator(".entry-select").click()
-    detail = page.locator("#detail-dialog")
-    target = detail.locator("dt", has_text="target_repo").locator("xpath=following-sibling::dd[1]")
-    await expect(target).to_have_text(f"運用（{second}）")
-    await page.keyboard.press("Escape")
-    await expect(detail).to_be_hidden()
     await page.locator("#create-button").click()
     dialog = page.locator("#create-dialog")
     await expect(dialog.locator(f'#create-target option[value="{branch_only}"]')).to_have_text("新規")
@@ -270,9 +236,6 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
     await page.locator("#target-filter").select_option("example/repo")
     await page.locator("#state-filter").select_option("adopted")
     await playwright.async_api.expect(page.locator("#target-filter")).to_have_value("example/repo")
-    await playwright.async_api.expect(page.locator("#target-filter option")).to_have_text(
-        ["all", "repo（adopted/repo）", "repo（example/repo）"]
-    )
     await playwright.async_api.expect(page.locator("#empty-state")).to_be_visible()
 
     async with page.expect_response(
