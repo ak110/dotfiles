@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 LNK_NAME = "dotfiles-media-remote.lnk"
 WSCRIPT_PATH = r"C:\Windows\System32\wscript.exe"
+_TEMP_TASK_PREFIX = "dotfiles-media-remote-"
 
 STOPPED_ENV = "DOTFILES_MEDIA_REMOTE_STOPPED"
 REINSTALL_ENV = "DOTFILES_PYTOOLS_REINSTALL"
@@ -132,7 +133,7 @@ def _start(vbs: pathlib.Path, exe: pathlib.Path) -> None:
     if not vbs.is_file():
         raise OSError(f"常駐の起動に必要なVBSがありません: {vbs}")
     arguments = _shortcut_arguments(vbs)
-    task_name = f"dotfiles-media-remote-{uuid.uuid4().hex}"
+    task_name = f"{_TEMP_TASK_PREFIX}{uuid.uuid4().hex}"
     # DETACHED_PROCESSだけではWindows OpenSSHの起動単位から独立せず、CIM起動ではSession0になる。
     # 一時タスクに既存VBSを実行させることで、非表示・対話セッション・接続終了後の寿命をそろえる。
     script = f"""
@@ -145,6 +146,11 @@ $sessions = @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" | ForE
     if ($owner.Sid -eq $identity.User.Value -and $_.SessionId -ne 0) {{ $_.SessionId }}
 }})
 if (-not $sessions.Count) {{ throw '同じユーザーの対話セッションがありません。Windowsへログオンして再実行してください。' }}
+Get-ScheduledTask -TaskPath '\\' -TaskName '{_TEMP_TASK_PREFIX}*' -ErrorAction SilentlyContinue |
+    Where-Object {{ $_.State -ne 'Running' }} |
+    ForEach-Object {{
+        Unregister-ScheduledTask -TaskName $_.TaskName -TaskPath $_.TaskPath -Confirm:$false -ErrorAction SilentlyContinue
+    }}
 $name = '{task_name}'
 $registered = $false
 try {{
@@ -171,7 +177,7 @@ try {{
         Start-Sleep -Milliseconds 100
     }} while ($true)
 }} finally {{
-    if ($registered) {{ Unregister-ScheduledTask -TaskName $name -Confirm:$false }}
+    if ($registered) {{ Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue }}
 }}
 """
     logger.info(log_format.format_status("media-remote", "dotfiles-media-remote を再起動"))

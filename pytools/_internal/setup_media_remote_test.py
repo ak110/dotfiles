@@ -293,6 +293,9 @@ def test_restart_after_reinstall_and_symptomatic_restart(
         assert str(vbs_path) in script
         assert "-LogonType Interactive" in script
         assert "SessionId -in $sessions" in script
+        assert "Get-ScheduledTask -TaskPath '\\' -TaskName 'dotfiles-media-remote-*'" in script
+        assert "$_.State -ne 'Running'" in script
+        assert "Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue" in script
 
 
 @pytest.mark.usefixtures("startup_dir")
