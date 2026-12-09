@@ -270,6 +270,8 @@ def test_orchestrator_directive_reaches_every_successor_until_cleared(
     found = re.search(r"判断(dir-\d+)を記録した", out)
     assert found, out
     ident = found.group(1)
+    # ユーザーへの報告に番号だけを写さないよう、応答にも中身を添える（2026-12-08、dir-28だけの報告）。  # pyfltr: allow-comment
+    assert "候補のCI全体の条件を取り消す" in out
     with pytest.raises(ValueError, match="現在のオーケストレーター"):
         judgment("someone-else", "directive", "--text", "他の会話からは記録しない")
 
@@ -292,7 +294,8 @@ def test_orchestrator_directive_reaches_every_successor_until_cleared(
     assert all(f"[{ident}]" in contract and "候補のCI全体の条件を取り消す" in contract for contract in ops.contracts[-3:])
 
     assert fourth is not None
-    judgment(fourth, "directive", "--clear", "--id", ident)
+    released = judgment(fourth, "directive", "--clear", "--id", ident)
+    assert ident in released and "候補のCI全体の条件を取り消す" in released
     ops.status[fourth] = "failed"
     supervisor.step(NOW + 1400, "gen-2")
     assert supervisor.state.orchestrator not in (None, fourth)
