@@ -282,7 +282,8 @@
     overflow: hidden;
   }
   #screen-wi .entry-row {
-    grid-template-columns: max-content max-content minmax(0, 1fr) auto;
+    /* pyfltr: allow-comment 状態の札は残りの幅で折り返し、リポジトリは語の途中で折らない幅を保つ。札の列を内容の幅で固定すると、字幅の広いフォントで行が横にはみ出す。 */
+    grid-template-columns: minmax(0, max-content) max-content minmax(min-content, 1fr) auto;
     grid-template-areas:
       "file file file copy"
       "status kind repo repo"
@@ -294,7 +295,7 @@
   #screen-wi .entry-row > .filename-cell { grid-area: file; white-space: normal; overflow-wrap: anywhere; }
   #screen-wi .entry-row > .status-cell { grid-area: status; flex-wrap: wrap; white-space: normal; }
   #screen-wi .entry-row > .entry-kind { grid-area: kind; }
-  #screen-wi .entry-row > .target-repo-cell { grid-area: repo; min-inline-size: 0; white-space: normal; overflow-wrap: anywhere; }
+  #screen-wi .entry-row > .target-repo-cell { grid-area: repo; min-inline-size: 0; white-space: normal; overflow-wrap: break-word; }
   #screen-wi .entry-row > .summary-cell { grid-area: summary; }
   #screen-wi .entry-row > .row-copy-cell { grid-area: copy; }
   #screen-wi .status-cell > .status-chip { max-inline-size: 100%; overflow-wrap: anywhere; white-space: normal; }

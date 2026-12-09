@@ -1,4 +1,4 @@
-import {SERVE_HOST, repositoryShortName} from "./common.js";
+import {repositoryShortName} from "./common.js";
 import {button, changesRepositoryField, control, createRow, element, hostLabel, joinList, place, setValue, nextFieldId} from "./settings_parts.js";
 
 // pyfltr: allow-comment 項目名は`atk config repos list`の出力のキーにそろえ、画面だけの和訳にしない。
@@ -192,17 +192,22 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     const output = element("p", "", "settings-row-result");
     output.setAttribute("role", "status");
     const fields = {};
+    // pyfltr: allow-comment 追加の時のpathはserveの端末の値だけを保存するため、開いた行と同じく「端末ごと」とホスト名の見出しの下に置く。
+    const hostFields = element("div", "", "settings-repository-host-fields");
+    const host = element("fieldset", "", "settings-repository-host");
+    host.append(element("legend", hostLabel("")), hostFields);
+    const hosts = element("fieldset", "", "settings-repository-hosts");
+    hosts.append(element("legend", "端末ごと"), host);
     for (const [name, choices] of [["repo"], ...REPOSITORY_SHARED, ["path"]]) {
       const wrapper = element("div", "", "settings-field");
       const input = control(choices);
       const caption = element("label", name);
-      // pyfltr: allow-comment 追加の時のpathはこの端末の値だけを保存するため、ホスト名を添え、ホスト名の途中では折り返さない。
-      if (name === "path") caption.append("（", element("span", SERVE_HOST, "identifier"), "）");
       caption.htmlFor = input.id;
       wrapper.append(caption, input);
-      form.append(wrapper);
+      (name === "path" ? hostFields : form).append(wrapper);
       fields[name] = input;
     }
+    form.append(hosts);
     fields.repo.required = true;
     setValue(fields.edit, "deny");
     setValue(fields.platforms, "linux,windows");

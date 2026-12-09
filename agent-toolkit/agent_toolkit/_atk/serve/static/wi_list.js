@@ -179,8 +179,8 @@ export async function loadEntries({announce = false, showLoading = true, timing 
       const stats = payload.state_counts;
       counts.hidden = !(Number.isInteger(stats?.inbox) && Number.isInteger(stats?.processing));
       if (!counts.hidden) {
-        const scope = query.get('view') === 'normal' ? '' : '検索結果の全ページ: ';
-        counts.textContent = `${scope}inbox ${stats.inbox}件、processing ${stats.processing}件`;
+        // pyfltr: allow-comment 検索中であることは表示モードと検索欄で分かるため前置きを付けず、入力で行の長さと折り返しを変えない。
+        counts.textContent = `inbox ${stats.inbox}件、processing ${stats.processing}件`;
       }
       const selected = wiState.entries.find(item => entryKey(item) === entryKey(wiState.currentEntry));
       if (selected) wiState.currentEntry = {...wiState.currentEntry, ...selected};
