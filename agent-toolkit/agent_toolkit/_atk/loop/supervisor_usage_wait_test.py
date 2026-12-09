@@ -229,3 +229,43 @@ def test_agy_quota_after_start_hands_off_without_waiting_or_excluding_agy(tmp_pa
     assert supervisor.state.usage_limit_until is None, "agyの他のモデルが使えるため、解除まで待たない"
     assert supervisor.state.orchestrator not in (None, orchestrator), "後任を起動する"
     assert not supervisor.state.failures
+
+
+def _with_resets(launch: supervisor_records.Launch, resets: dict[str, float]) -> supervisor_records.Launch:
+    assert launch.failure is not None
+    excluded = [
+        {**item, "resets_at": datetime.datetime.fromtimestamp(resets[item["model"]], datetime.UTC).isoformat()}
+        if item["model"] in resets
+        else item
+        for item in launch.failure["excluded"]
+    ]
+    return dataclasses.replace(launch, failure={**launch.failure, "excluded": excluded})
+
+
+def test_launch_waits_until_the_earliest_reset_when_every_limited_candidate_has_one(
+    tmp_path: pathlib.Path, ops: FakeOps
+) -> None:
+    """2026-12-09、全候補が利用枠で塞がる間も30分ごとに後任の起動を試していた。  pyfltr: allow-comment"""
+    agy = antigravity_cli.describe_quota("観測残量0%", None)
+    earliest = NOW + 7 * 3600
+    launch = _with_resets(
+        _unavailable(("agy", "model-c", agy), ("codex", "model-a", _LIMITED)),
+        {"model-c": NOW + 6 * 86400, "model-a": earliest},
+    )
+    ops.server_start = lambda _key, _arguments: launch
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    assert supervisor.step(NOW, "gen-1") == "continue"
+    assert supervisor.state.launch_wait_until == earliest
+    starts = len(ops.arguments)
+    assert supervisor.step(NOW + sv.USAGE_LIMIT_WAIT_SECONDS, "gen-1") == "continue"
+    assert len(ops.arguments) == starts, "最も早い解除の前は起動を試さない"
+    assert not supervisor.state.failures and not ops.notified
+
+
+def test_launch_keeps_the_regular_retry_when_a_limited_candidate_has_no_reset(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    agy = antigravity_cli.describe_quota("観測残量0%", None)
+    launch = _with_resets(_unavailable(("agy", "model-c", agy), ("claude", "test", _GUARDED)), {"model-c": NOW + 6 * 86400})
+    ops.server_start = lambda _key, _arguments: launch
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    assert supervisor.step(NOW, "gen-1") == "continue"
+    assert supervisor.state.launch_wait_until == NOW + sv.USAGE_LIMIT_WAIT_SECONDS

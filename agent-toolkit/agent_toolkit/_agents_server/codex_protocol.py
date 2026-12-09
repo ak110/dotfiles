@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import re
 import typing
@@ -34,9 +35,12 @@ class StartCandidateUnavailable(AppServerError):
         *,
         scope: typing.Literal["candidate", "launch_engine"] = "candidate",
         next_action: str | None = None,
+        retain_until: datetime.datetime | None = None,
     ) -> None:
         super().__init__(reason)
         self.reason = reason
+        # 解除の時刻が分かる除外（観測した利用枠の上限など）に限り、その時刻まで候補を外す。  # pyfltr: allow-comment
+        self.retain_until = retain_until
 
         self.scope: typing.Literal["candidate", "launch_engine"] = scope
         # CLIの導入と認証の確認では解消しない原因（利用上限など）に限り、原因に応じた次の操作を持つ。

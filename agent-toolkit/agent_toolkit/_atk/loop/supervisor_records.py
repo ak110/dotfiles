@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import pathlib
 import re
 import uuid
@@ -145,6 +146,25 @@ def launch_quota(launch: Launch, excluded: Iterable[str]) -> tuple[bool, set[str
     if kind == "quota_exhausted":
         return True, engines - wanted
     return False, set()
+
+
+def launch_resets_at(launch: Launch, excluded: Iterable[str]) -> float | None:
+    """利用枠で外れた候補が全て解除の時刻（`resets_at`）を持てば、最も早い時刻を返す。  pyfltr: allow-comment
+
+    時刻の無い候補が1件でもあれば、いつ回復するか分からないためNoneを返す。
+    """
+    wanted = set(excluded)
+    times: list[float] = []
+    for item in (launch.failure or {}).get("excluded") or ():
+        if not isinstance(item, Mapping) or not isinstance(engine := item.get("engine"), str) or engine in wanted:
+            continue
+        if not candidate_exclusions.quota_exclusion(engine, str(item.get("reason") or "")):
+            continue
+        try:
+            times.append(datetime.datetime.fromisoformat(str(item.get("resets_at"))).timestamp())
+        except ValueError:
+            return None
+    return min(times, default=None)
 
 
 class Operations(Protocol):

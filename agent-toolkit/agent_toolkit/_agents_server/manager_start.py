@@ -63,6 +63,7 @@ from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import config_resolution as _config_resolution
 from agent_toolkit._atk import usage_refresh as _usage_refresh
 from agent_toolkit._common import (
+    antigravity_cli,
     claude_quota_guard,
     connection_limit,
     display_time,
@@ -107,6 +108,16 @@ def _refresh_claude_quota(role: str) -> None:
         _usage_refresh.refresh_claude(selected, None)
     except (OSError, ValueError, StopIteration, subprocess.TimeoutExpired) as error:
         _LOG.warning("Claudeの使用率を取得し直せないため、直近の観測で判定する: %s", error)
+
+
+def check_antigravity_quota(model: str | None) -> None:
+    """agyの観測で`model`の系統の枠が尽きていれば、起動せずに解除の時刻まで候補を外す。  pyfltr: allow-comment"""
+    now = datetime.datetime.now(datetime.UTC)
+    resets_at = _usage_refresh.antigravity_exhausted_until(model, now=now.timestamp())
+    if resets_at is None:
+        return
+    until = datetime.datetime.fromtimestamp(resets_at, datetime.UTC)
+    raise backends.StartCandidateUnavailable(antigravity_cli.describe_quota("観測残量0%", until), retain_until=until)
 
 
 def check_claude_quota(model_type: str) -> None:
@@ -329,6 +340,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
         unavailable_response: dict[str, Any] | None = None
         unavailable_session: SessionState | None = None
         excluded_session_ids: dict[ModelCandidate, str] = {}
+        excluded_resets: dict[ModelCandidate, datetime.datetime] = {}
         candidate_actions: dict[ModelCandidate, str] = {}
         preferred_codex_quota: dict[str, Any] | None = None
         uncertain_start = False
@@ -430,6 +442,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             await run_file_operation(check_claude_quota, model_type)
                         elif engine == "codex":
                             await codex_weekly_reserve.check_start(model_type)
+                        elif engine == "agy":
+                            await run_file_operation(check_antigravity_quota, model)
                         session = await self._start_until_initialized(
                             engine,
                             delivery_body,
@@ -453,6 +467,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                         else:
                             excluded[candidate] = exc.reason
                             pass_excluded.add(candidate)
+                            if exc.retain_until is not None:
+                                excluded_resets[candidate] = exc.retain_until
                             if exc.next_action:
                                 candidate_actions[candidate] = exc.next_action
                             if engine != "codex" or not candidate_exclusions.codex_quota_exclusion(exc.reason):
@@ -463,6 +479,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                                     candidate,
                                     exc.reason,
                                     now=datetime.datetime.now(datetime.UTC),
+                                    retain_until=exc.retain_until,
                                 )
                         _LOG.warning(
                             "モデル開始前の起動環境が成立しません: engine=%s model_type=%s launch_kind=%s reason=%s",
@@ -588,7 +605,10 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                                 session.session_id,
                                 model_type,
                                 launch_kind,
-                                json.dumps(excluded_candidate_payload(excluded, excluded_session_ids), ensure_ascii=False),
+                                json.dumps(
+                                    excluded_candidate_payload(excluded, excluded_session_ids, excluded_resets),
+                                    ensure_ascii=False,
+                                ),
                                 json.dumps({"engine": engine, "model": model, "effort": effort}, ensure_ascii=False),
                             )
                         session.label = display_label
@@ -618,7 +638,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             preferred_codex_quota = origin
         if unavailable_response is not None:
             assert unavailable_session is not None
-            unavailable_response["excluded_candidates"] = excluded_candidate_payload(excluded, excluded_session_ids)
+            unavailable_response["excluded_candidates"] = excluded_candidate_payload(
+                excluded, excluded_session_ids, excluded_resets
+            )
             unavailable_session.label = display_label
             unavailable_session.prompt = prompt
             unavailable_session.announced = True
@@ -634,12 +656,12 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             unavailable_response["label"] = unavailable_session.label
             return unavailable_response
         if not uncertain_start:
-            await _finish_unstarted_handoff(excluded_candidate_payload(excluded, excluded_session_ids))
+            await _finish_unstarted_handoff(excluded_candidate_payload(excluded, excluded_session_ids, excluded_resets))
         tried = {item: reason for item, reason in excluded.items() if reason != CALLER_EXCLUDED_REASON}
         quota_only = bool(tried) and all(
             candidate_exclusions.quota_exclusion(engine, reason) for (engine, _, _), reason in tried.items()
         )
-        payload = excluded_candidate_payload(excluded, excluded_session_ids)
+        payload = excluded_candidate_payload(excluded, excluded_session_ids, excluded_resets)
         failure = (CandidatesQuotaExhausted if quota_only else ActionableRuntimeError)(
             f"no available model candidates: {model_type}; excluded={payload}",
             next_action="\n".join(

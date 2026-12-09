@@ -423,6 +423,13 @@ class Supervisor(Inbox):
             for engine in rejected - candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES:
                 st.rejected_engines[engine] = max(now + USAGE_LIMIT_WAIT_SECONDS, st.rejected_engines.get(engine, 0.0))
             st.launch_wait_until = min(st.rejected_engines.values(), default=now + USAGE_LIMIT_WAIT_SECONDS)
+            # 外れた候補の全てが解除の時刻を持つ時は、最も早い解除か、  # pyfltr: allow-comment
+            # 先に外したengineを戻す時刻まで起動を試さない。  # pyfltr: allow-comment
+            resets_at = supervisor_records.launch_resets_at(launch, excluded)
+            if resets_at is not None and resets_at > now:
+                st.launch_wait_until = min(
+                    [resets_at, *(st.rejected_engines[engine] for engine in excluded if engine in st.rejected_engines)]
+                )
             st.launch_attempt += 1
             st.launch_since = None
             engines = sorted(st.rejected_engines)

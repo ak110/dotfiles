@@ -10,14 +10,16 @@ import os
 import pathlib
 import stat
 import sys
+import time
 
 import pytest
 
-from agent_toolkit._agents_server import antigravity, cli_turn, engine_availability
+from agent_toolkit._agents_server import antigravity, cli_turn, engine_availability, session_errors
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import state as shared_state
-from agent_toolkit._atk import candidate_exclusions, config
-from agent_toolkit._common import antigravity_cli, quota_failure, unavailable_candidates
+from agent_toolkit._atk import candidate_exclusions, config, usage_refresh
+from agent_toolkit._common import antigravity_cli, quota_failure, unavailable_candidates, usage_observation
+from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend, _manager_with_fake
 
 # agy 1.5.27のACPが`agent_message_chunk`で返した本文（2026-12-09、euryale）。 pyfltr: allow-comment
 _NOTICE_CHUNK = (
@@ -175,3 +177,81 @@ async def test_start_at_the_agy_limit_reports_a_quota_failure_and_records_it(
     later = datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=1)
     recorded = unavailable_candidates.load_unavailable_candidates("execute", "delegate", now=later)
     assert candidate_exclusions.quota_exclusion("agy", recorded[candidate]), "解除まで次の起動の前に外す"
+
+
+def _observe_agy(used_percent: float, resets_at: float, *, observed_at: float) -> None:
+    usage_observation.observe(
+        [
+            usage_observation.QuotaWindow(
+                "agy",
+                antigravity_cli.USAGE_ACCOUNT,
+                "3p-weekly",
+                used_percent,
+                resets_at,
+                observed_at,
+                duration_seconds=604_800.0,
+                group="claude-opus-5-5,claude-sonnet-5-5",
+                limit_name="Claude and GPT models",
+            )
+        ],
+        setting_signature="test",
+        active_seconds=0.0,
+    )
+
+
+@pytest.mark.parametrize(
+    ("model", "used_percent", "starts"),
+    [
+        ("claude-sonnet-5-5", 100.0, False),
+        ("gemini-4-neon", 100.0, True),
+        ("claude-sonnet-5-5", 40.0, True),
+    ],
+    ids=["exhausted_group", "other_group", "remaining"],
+)
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+async def test_observed_exhausted_agy_group_is_not_started(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, model: str, used_percent: float, starts: bool
+) -> None:
+    """2026-12-09、agyの枠切れを観測で外せず、空の会話の起動が約100世代続いた。  pyfltr: allow-comment"""
+    now = time.time()
+    resets_at = now + 5 * 86400
+    _observe_agy(used_percent, resets_at, observed_at=now)
+    candidate = ("agy", model, "medium")
+    monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_kw: [candidate])
+    async with _manager_with_fake("claude") as (manager, _claude):
+        agy = FakeBackend(manager.sessions, "agy", "reply_started")
+        _install_backend(manager, "agy", agy)
+        if starts:
+            assert (await manager.start("execute", "作業", str(tmp_path)))["engine"] == "agy"
+        else:
+            with pytest.raises(session_errors.CandidatesQuotaExhausted) as raised:
+                await manager.start("execute", "作業", str(tmp_path))
+            failure = session_errors.start_failure(raised.value)
+            assert failure is not None and failure["kind"] == "quota_exhausted"
+            (item,) = failure["excluded"]
+            assert item["reason"].startswith(antigravity_cli.QUOTA_REASON_PREFIX)
+            assert datetime.datetime.fromisoformat(item["resets_at"]).timestamp() == pytest.approx(resets_at)
+    assert bool(agy.start_calls) is starts
+    if not starts:
+        before_reset = datetime.datetime.fromtimestamp(resets_at - 60, datetime.UTC)
+        recorded = unavailable_candidates.load_unavailable_candidates("execute", "delegate", now=before_reset)
+        assert candidate in recorded, "解除の時刻まで記録を保つ"
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+def test_stale_exhausted_observation_is_refreshed_before_excluding(monkeypatch: pytest.MonkeyPatch) -> None:
+    """古い観測で外し続けず、取り直して回復を見たら起動を試させる。  pyfltr: allow-comment"""
+    now = time.time()
+    _observe_agy(100.0, now + 86400, observed_at=now - usage_refresh.DISPLAY_REFRESH_INTERVAL_SEC - 1)
+    refreshed: list[bool] = []
+
+    def recovered() -> list[usage_observation.QuotaWindow]:
+        refreshed.append(True)
+        _observe_agy(0.0, now + 86400, observed_at=now)
+        return []
+
+    monkeypatch.setattr(usage_refresh, "refresh_antigravity", recovered)
+    assert usage_refresh.antigravity_exhausted_until("claude-sonnet-5-5", now=now) is None
+    assert refreshed == [True]
+    assert usage_refresh.antigravity_exhausted_until(None, now=now) is None, "モデルの分からない候補は試す"

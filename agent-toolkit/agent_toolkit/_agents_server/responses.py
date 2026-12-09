@@ -218,14 +218,19 @@ def refer_long_previous_result(public: dict[str, Any], session_id: str, recipien
 
 
 def excluded_candidate_payload(
-    excluded: Mapping[ModelCandidate, str], session_ids: Mapping[ModelCandidate, str] | None = None
+    excluded: Mapping[ModelCandidate, str],
+    session_ids: Mapping[ModelCandidate, str] | None = None,
+    resets: Mapping[ModelCandidate, datetime.datetime] | None = None,
 ) -> list[dict[str, Any]]:
+    """除外した候補を応答の形にする。解除の時刻が分かる候補は`resets_at`（ISO 8601）を持つ。  pyfltr: allow-comment"""
     payload: list[dict[str, Any]] = []
     for (engine, model, effort), reason in sorted(excluded.items()):
         item = {"engine": engine, "model": model, "effort": effort, "reason": reason}
         candidate = (engine, model, effort)
         if session_ids is not None and candidate in session_ids:
             item["session_id"] = session_ids[candidate]
+        if resets is not None and candidate in resets:
+            item["resets_at"] = resets[candidate].isoformat()
         payload.append(item)
     return payload
 

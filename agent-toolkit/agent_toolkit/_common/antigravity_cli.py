@@ -13,6 +13,9 @@ AUTO_UPDATE_ENV = "AGY_CLI_DISABLE_AUTO_UPDATE"
 
 QUOTA_REASON_PREFIX = "agyの利用枠が上限に達している"
 """agyの利用上限で候補を外した時の除外理由の先頭。利用枠による除外の判定がこの先頭で照合する。  pyfltr: allow-comment"""
+USAGE_ACCOUNT = "local-agy"
+"""agyの利用枠の観測を保存するアカウント名。agyの`/usage`はアカウントを示さないため固定する。  pyfltr: allow-comment"""
+_GROUP_MODELS = re.compile(r"Models within this group:\s*(?P<models>[^\n]+)")
 
 # ACPは上限の拒否をJSON-RPCのerrorでなく、警告記号で始まる本文と`end_turn`で返す（agy 1.5.27）。 pyfltr: allow-comment
 _QUOTA_NOTICE = re.compile(r"⚠\s*(?P<notice>.*\bquota\b.*\b(?:reached|exceeded|exhausted)\b.*)", re.IGNORECASE)
@@ -86,3 +89,15 @@ def quota_resets_at(notice: str, now: datetime.datetime) -> datetime.datetime | 
 def describe_quota(notice: str, resets_at: datetime.datetime | None) -> str:
     reset_text = display_time.format_display_time(resets_at, weekday=True)
     return f"{QUOTA_REASON_PREFIX}（次回リセット={reset_text}、通知={notice}）"
+
+
+def group_models(description: str) -> list[str]:
+    """`/usage`の系統の説明に並ぶモデルを、工程別設定のモデル名の形（`claude-sonnet-5-5`）で返す。  pyfltr: allow-comment
+
+    説明の「Models within this group: Claude Opus 5.5, Claude Sonnet 5.5」を小文字にし、空白と`.`を`-`へ変える。
+    """
+    match = _GROUP_MODELS.search(description)
+    if match is None:
+        return []
+    names = (name.strip() for name in match["models"].split(","))
+    return [re.sub(r"[\s.]+", "-", name.lower()) for name in names if name]

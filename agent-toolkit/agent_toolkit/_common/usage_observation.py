@@ -445,8 +445,8 @@ def observe(windows: list[QuotaWindow], *, setting_signature: str, active_second
         totals = _value(db, "activity_totals", {})
         activity_deltas: dict[str, float | None] = {}
         for window in windows:
-            if window.engine not in {"claude", "codex"}:
-                raise ValueError("利用枠を観測するengineはclaudeかcodexを指定する")
+            if window.engine not in {"claude", "codex", "agy"}:
+                raise ValueError("利用枠を観測するengineはclaude・codex・agyのどれかを指定する")
             if not _valid(window.observed_at):
                 continue
             window = replace(
