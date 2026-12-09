@@ -173,7 +173,7 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
     await detail.get_by_role("button", name="削除").click()
     delete_dialog = page.get_by_role("dialog", name="削除の確認")
     await delete_dialog.wait_for(state="visible")
-    await playwright.async_api.expect(delete_dialog.get_by_role("button", name="閉じる")).to_be_focused()
+    await playwright.async_api.expect(delete_dialog.get_by_role("button", name="キャンセル")).to_be_focused()
     await page.keyboard.press("Escape")
     assert await page.locator("#detail-dialog").is_visible()
     await page.keyboard.press("Escape")
