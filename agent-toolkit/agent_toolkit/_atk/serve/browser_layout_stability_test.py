@@ -38,14 +38,16 @@ async def test_wi_search_typing_and_sync_keep_controls_in_place(screen_harness: 
     controls = page.locator(
         "#screen-wi :is(#refresh-button, #create-button, .wi-display-mode, #search-input, #copy-all-button, .wi-entry-head)"
     )
-    # pyfltr: allow-comment 通常表示で入力すると条件検索へ切り替わり条件の欄を開く（モードの切り替えで、仕様）。
-    # pyfltr: allow-comment 位置の不動は、条件検索へ切り替えた後の入力と、同期で確かめる。
-    await page.get_by_role("radio", name="条件検索", exact=True).check()
-    await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
-    before = await element_boxes(controls)
-    await _type_and_clear(page.locator("#search-input"), "zz")
-    await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
-    assert_unmoved(before, await element_boxes(controls), context=f"WIの検索の入力（幅{width}）")
+    # pyfltr: allow-comment 通常表示での入力（条件検索へ移っても条件の欄は開かない）と、条件検索での入力の両方で確かめる。
+    for mode in ("通常表示", "条件検索"):
+        await page.get_by_role("radio", name=mode, exact=True).click()
+        await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
+        if mode == "条件検索":
+            await playwright.async_api.expect(page.locator("#wi-filter-options")).to_be_visible()
+        before = await element_boxes(controls)
+        await _type_and_clear(page.locator("#search-input"), "zz")
+        await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
+        assert_unmoved(before, await element_boxes(controls), context=f"WIの{mode}での検索の入力（幅{width}）")
     async with page.expect_response(lambda response: "/api/sync" in response.url):
         await page.locator("#refresh-button").click()
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")

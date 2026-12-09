@@ -305,27 +305,34 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_search_input_opens_filters_only_for_search_mode(browser_harness: _BrowserHarness) -> None:
+async def test_search_input_switches_to_search_mode_without_opening_filters(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
     filters = page.locator("#wi-filter-options")
     search = page.get_by_role("searchbox", name="ワークアイテムを検索")
+    search_mode = page.get_by_role("radio", name="条件検索")
     expect = playwright.async_api.expect
     await expect(page.get_by_role("button", name="検索条件", exact=True)).to_have_count(0)
     for width in (1366, 390, 320):
         await page.set_viewport_size({"width": width, "height": 700})
         await expect(filters).to_be_hidden()
+        # pyfltr: allow-comment 入力で条件検索へ移るが、条件の欄は開かず一覧の位置を動かさない。
         await search.press("a")
-        await expect(filters).to_be_visible()
+        await expect(search_mode).to_be_checked()
+        await expect(filters).to_be_hidden()
         await expect(search).to_be_focused()
-        await expect(page.get_by_role("radio", name="条件検索")).to_be_checked()
+        # pyfltr: allow-comment 条件検索を選び直すと条件の欄を開く。
+        await search_mode.click()
+        await expect(filters).to_be_visible()
         await page.locator("#state-filter").select_option("inbox")
         await page.get_by_role("radio", name="判断待ち").check()
         await expect(filters).to_be_hidden()
         await expect(search).to_have_value("")
         await search.press("b")
-        await expect(filters).to_be_visible()
+        await expect(filters).to_be_hidden()
         await expect(search).to_have_value("b")
+        await search_mode.click()
+        await expect(filters).to_be_visible()
         await expect(page.locator("#state-filter")).to_have_value("inbox")
         await page.get_by_role("radio", name="通常表示").check()
         await expect(filters).to_be_hidden()
@@ -464,6 +471,9 @@ async def test_clear_search_preserves_keyboard_position(
     search = page.get_by_role("searchbox", name="ワークアイテムを検索", exact=True)
     await search.fill("検索結果にない語" if source == "empty" else "編集対象")
     await playwright.async_api.expect(rows).to_have_count(0 if source == "empty" else 1)
+    if source != "empty":
+        # pyfltr: allow-comment 入力では条件の欄を開かないため、条件検索を選んで欄を開いてからクリアする。
+        await page.locator("#wi-mode-search").click()
     button = page.locator("#empty-clear-button" if source == "empty" else "#clear-filters-button")
     await button.focus()
     await playwright.async_api.expect(button).to_be_focused()
