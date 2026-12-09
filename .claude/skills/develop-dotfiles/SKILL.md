@@ -267,8 +267,7 @@ Codexで共有枠を取るpyfltr検証は、操作例2（`.claude/skills/develop
   個別の警告ラインは`pytest.mark.cpu_limit(seconds, reason=...)`（試験本体だけなら`call_limit`）で指定する。
   控除前のgross CPUが`max(10秒, secondsの10倍)`以上なら失敗する（`seconds`の既定は0.5秒で、`call_limit`は使わない）。
 - ハングはpytest-timeoutで10秒を既定に打ち切り、CIは環境変数`PYTEST_TIMEOUT`で90秒にする。
-  統合時検証（`scripts/pyfltr_precommit.py --integration`）と`-m browser`では`PYTEST_TIMEOUT`が未設定なら共通プラグインの`LANE_PYTEST_TIMEOUT`（60秒）を使う。
-  レーン担当やimplementの担当が他の検証（変更範囲の検証、全体の実行）を直接起動する時も同じ値を`PYTEST_TIMEOUT`に指定する。
+  統合時検証（`scripts/pyfltr_precommit.py --integration`）、`-m browser`、エージェントの会話の中の起動（委譲先を含む）では、`PYTEST_TIMEOUT`と`--timeout`が無ければ共通プラグインが`LANE_PYTEST_TIMEOUT`（60秒）を使うため、担当は値を指定しない。
   正常時にも既定を超える試験は先に短縮を検討し、実境界の検証に時間が要るなら手元の所要から`pytest.mark.timeout`で個別に指定する。
   共通プラグインは短い個別の値を`PYTEST_TIMEOUT`か`--timeout`の値まで引き上げるため、CIの遅さに合わせて個別の値を足したり上げたりしない。
 
@@ -323,7 +322,7 @@ pytestの分割間で所要に偏りがあれば本書「pytest分割の所要�
 ```sh
 uv run --frozen python scripts/check_file_lines.py --integration-base <統合先の完全OID>
 uv run --frozen python -E scripts/sync_generated_files.py && git diff --exit-code
-PYTEST_TIMEOUT=60 uv run --frozen pytest -q -n 4 skill_reference_form_invariant_test.py agent_toolkit_reference_invariant_test.py agent_toolkit_reference_headings_invariant_test.py agent-toolkit/agent_toolkit/_hooks
+uv run --frozen pytest -q -n 4 skill_reference_form_invariant_test.py agent_toolkit_reference_invariant_test.py agent_toolkit_reference_headings_invariant_test.py agent-toolkit/agent_toolkit/_hooks
 ```
 
 合成後はcommitのhookを通らないため、生成物の同期は生成し直して差分が出ないことで確かめる。

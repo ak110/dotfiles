@@ -95,25 +95,43 @@ class _Config:
         return getattr(self.option, name, default)
 
 
+_CONVERSATION = {"CLAUDE_CODE_SESSION_ID": "s"}
+
+
 @pytest.mark.parametrize(
-    ("markexpr", "option", "environment", "expected"),
+    ("markexpr", "option", "environ", "expected"),
     [
-        ("browser", None, None, 60.0),
-        ("browser and not live_agents", None, None, 60.0),
-        ("not browser", None, None, None),
-        ("", None, None, None),
-        ("browser", None, "90", None),
-        ("browser", 5.0, None, 5.0),
+        ("browser", None, {}, 60.0),
+        ("browser and not live_agents", None, {}, 60.0),
+        ("not browser", None, {}, None),
+        ("", None, {}, None),
+        ("browser", None, {"PYTEST_TIMEOUT": "90"}, None),
+        ("browser", 5.0, {}, 5.0),
+        ("", None, _CONVERSATION, 60.0),
+        ("", None, {"CODEX_THREAD_ID": "t"}, 60.0),
+        ("", None, {"AGENT_TOOLKIT_DELEGATED_SESSION": "1"}, 60.0),
+        ("", None, {"AGENT_TOOLKIT_DELEGATED_SESSION": "0"}, None),
+        ("", None, {**_CONVERSATION, "PYTEST_TIMEOUT": "90"}, None),
+        ("", 5.0, _CONVERSATION, 5.0),
     ],
-    ids=["browser", "browser-expression", "not-browser", "no-marker", "environment", "option"],
+    ids=[
+        "browser",
+        "browser-expression",
+        "not-browser",
+        "no-marker",
+        "environment",
+        "option",
+        "conversation",
+        "codex-conversation",
+        "delegated",
+        "not-delegated",
+        "conversation-environment",
+        "conversation-option",
+    ],
 )
-def test_browser_selection_uses_lane_timeout_unless_specified(
-    monkeypatch: pytest.MonkeyPatch, markexpr: str, option: float | None, environment: str | None, expected: float | None
+def test_lane_timeout_applies_to_browser_and_agent_conversation_unless_specified(
+    markexpr: str, option: float | None, environ: dict[str, str], expected: float | None
 ) -> None:
-    if environment is None:
-        monkeypatch.delenv("PYTEST_TIMEOUT", raising=False)
-    else:
-        monkeypatch.setenv("PYTEST_TIMEOUT", environment)
     config = _Config(markexpr, option)
-    pytest_timeout_floor.apply_browser_default(typing.cast(pytest.Config, config))
+    pytest_timeout_floor.apply_lane_default(typing.cast(pytest.Config, config), environ)
     assert config.option.timeout == expected
