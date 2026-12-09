@@ -14,6 +14,7 @@ from agent_toolkit._atk.loop import lane_timeline, runner, state_file, superviso
 from agent_toolkit._atk.serve import entry_index, process_loop_status, wi_operations
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
+from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
 from agent_toolkit._common import display_time, state_paths
@@ -356,6 +357,7 @@ def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None
     )
     return {
         "running": state_file.is_running(directory),
+        "host": lease.host_name(),
         "orchestrator": (state or {}).get("orchestrator"),
         "generation": (state or {}).get("generation"),
         "supervisor_id": (state or {}).get("supervisor_id"),
@@ -486,7 +488,8 @@ def format_text(data: Mapping[str, Any]) -> str:
     win30 = data["windows"]["30m"]
     win3h = data["windows"]["3h"]
     target = data["target_non_merge_3h"]
-    status_label = "稼働中" if sup["running"] else "停止"
+    host = sup.get("host") or "?"
+    status_label = f"このホスト（{host}）で{'稼働中' if sup['running'] else '停止'}"
     gen = sup["generation"] if sup["generation"] is not None else "?"
     wake_age = _fmt_age(sup["last_wake_age_seconds"])
     pending_text = f"{sup['pending_count']}件"

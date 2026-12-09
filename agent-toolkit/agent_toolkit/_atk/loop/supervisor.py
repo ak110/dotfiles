@@ -65,6 +65,11 @@ pyfltr: allow-comment
 """
 USAGE_LIMIT_WAIT_SECONDS = 1800
 """利用上限・残高不足の解除予定時刻が取れない時に、待つか、拒否されたengineを外しておく間隔。  pyfltr: allow-comment"""
+USAGE_LIMIT_RESUME_GRACE_SECONDS = 600
+"""`running`のまま利用上限の解除を待つオーケストレーターを、解除予定からこの時間を過ぎても再開しなければ後任へ替える。
+
+agents_serverは解除の直後に会話を再開するため、その再開と重ならない時間を置く。  pyfltr: allow-comment
+"""
 LABEL = "オーケストレーター"
 UNREACHABLE = "unreachable"
 """agents_serverへ照会できなかった。オーケストレーターが止まったとは見なさず、次の点検で確かめ直す。  pyfltr: allow-comment"""
@@ -142,6 +147,8 @@ class Supervisor(Inbox):
             if info.status == "running" and st.send_failed_since is not None:
                 st.send_failed_since = None
                 self._save()
+            if info.status == "running" and (overdue := self._unresumed_usage_wait(now, distribution, info)) is not None:
+                return overdue
             # 交代は保留中のバックグラウンドの処理も止めるので、turnの区切りまで待つ。  # pyfltr: allow-comment
             if (
                 info.status == "running"
@@ -251,6 +258,23 @@ class Supervisor(Inbox):
         )
         return self._begin_handoff(now, distribution, f"オーケストレーターが{label}で止まった（{quota.engine}）")
 
+    def _unresumed_usage_wait(self, now: float, distribution: str, info: SessionInfo) -> Outcome | None:
+        """`running`のまま解除予定を過ぎても利用上限の解除を待つオーケストレーターの後任の起動。  pyfltr: allow-comment
+
+        解除待ちの会話はagents_serverが解除予定の後に再開するため、`running`の間は`step`の失敗の経路へ入らない。
+        agents_serverの再開が働かないと、伝言の期限か監査の契機が無い限り誰も起こさず、ループ全体が止まり続ける。
+        解除予定の前（週間上限の待機を含む）と、解除予定が取れない時は待ち続ける。失敗には数えない。
+        2026-12-09、agents_serverの受付が終了済みのプロセスを指したまま、5時間の上限の解除後も1時間以上止まった。
+        """
+        quota = info.quota
+        if quota is None or quota.kind != quota_failure.USAGE_LIMIT:
+            return None
+        resets = quota.resets()
+        if resets is None or now < resets + USAGE_LIMIT_RESUME_GRACE_SECONDS:
+            return None
+        print(f"オーケストレーターが利用上限の解除予定（{clock(resets)}）を過ぎても再開しない。後任を起動する", flush=True)
+        return self._begin_handoff(now, distribution, "利用上限の解除予定を過ぎても再開しない")
+
     def _await_launch_wait(self, now: float) -> Outcome | None:
         """使える候補が無い間は起動しない。停止要求には従い、期限を過ぎたらNoneを返して保留した交代か起動を続ける。
 
@@ -265,7 +289,6 @@ class Supervisor(Inbox):
             return "continue"
         st.launch_wait_until = None
         self._save()
-        print("利用上限・残高不足による起動の待機を終え、後任の起動を再び試す", flush=True)
         return None
 
     def _excluded_engines(self, now: float) -> list[str]:
@@ -381,6 +404,9 @@ class Supervisor(Inbox):
         if launch.state == "started" and launch.session_id:
             st.launch_attempt += 1
             st.launch_since = None
+            if st.launch_wait_engines is not None:
+                st.launch_wait_engines = None
+                print("利用上限・残高不足による起動の待機を終え、後任を起動した", flush=True)
             return launch.session_id, None
         quota, rejected = supervisor_records.launch_quota(launch, excluded)
         if quota:
@@ -391,12 +417,21 @@ class Supervisor(Inbox):
             st.launch_wait_until = min(st.rejected_engines.values(), default=now + USAGE_LIMIT_WAIT_SECONDS)
             st.launch_attempt += 1
             st.launch_since = None
+            engines = sorted(st.rejected_engines)
+            # 同じ組で待ちと試行を繰り返す間は、journalへ書き直さない。  # pyfltr: allow-comment
+            if engines != st.launch_wait_engines:
+                st.launch_wait_engines = engines
+                items = (launch.failure or {}).get("excluded") or ()
+                reasons = "; ".join(
+                    sorted({str(item["reason"]) for item in items if isinstance(item, dict) and item.get("reason")})
+                )
+                print(
+                    f"利用上限・残高不足で使える候補が無い（外したengine: {', '.join(engines) or 'なし'}）。"
+                    f"{clock(st.launch_wait_until)}まで後任を起動せずに待ち、その後は{USAGE_LIMIT_WAIT_SECONDS // 60}分ごとに"
+                    f"起動を試し直す（同じ組の間は記録しない）。理由: {reasons or '不明'}",
+                    flush=True,
+                )
             self._save()
-            print(
-                f"利用上限・残高不足で使える候補が無い（外したengine: {', '.join(sorted(st.rejected_engines)) or 'なし'}）。"
-                f"{clock(st.launch_wait_until)}まで後任を起動せずに待つ",
-                flush=True,
-            )
             return None, None
         if launch.state != "failed":
             if st.launch_since is None:
@@ -612,6 +647,11 @@ class Supervisor(Inbox):
             return "continue"
         lines += audits
         delivery = self.ops.send(st.orchestrator, f"[スーパーバイザーから {clock(now)}]\n" + "\n".join(lines))
+        # 送信の失敗は交代でも解けないことがあるため、交代をまたいで続いた時間で通知する。  # pyfltr: allow-comment
+        if delivery == SEND_FAILED:
+            self._failure_continues(now, "send", "オーケストレーターへの送信", SEND_FAILED)
+        else:
+            self._failure_ended("send")
         if in_turn and delivery not in DELIVERED:
             st.in_turn_retry_at = now + IN_TURN_RETRY_SECONDS
             self._save()
