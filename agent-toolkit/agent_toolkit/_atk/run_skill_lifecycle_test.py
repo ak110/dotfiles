@@ -20,7 +20,7 @@ import pytest
 
 from agent_toolkit._atk import run_skill, run_skill_batch, run_skill_state
 from agent_toolkit._atk.managed_temp import sweep
-from agent_toolkit._common import process_tree, reclaim_records, session_review
+from agent_toolkit._common import process_tree, reclaim_records, session_activity, session_review
 from agent_toolkit._testing import git_repository, late_descendant, process_state
 from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _log_files, _records, _run, set_orchestrate_environment
 
@@ -331,6 +331,21 @@ def test_child_session_does_not_inherit_restart_spec(
     env = _records(engine_env, "session")[0]["env"]
     assert env["AGENT_TOOLKIT_DELEGATED_SESSION"] is None
     assert env["AGENT_TOOLKIT_RESTART_SPEC"] is None
+
+
+def test_child_session_carries_launcher_pid(
+    engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """起動した会話へ自身のPIDを渡す。  pyfltr: allow-comment
+
+    エージェントのツールから実行しても、振り返りの待ちへの登録を外させない。
+    """
+    monkeypatch.setenv(session_activity.LAUNCHER_PID_ENV, "0")
+
+    code, _out, err = _run(["--target-repo", str(engine_env.repo), "my-skill"], capsys)
+
+    assert code == 0, err
+    assert _records(engine_env, "session")[0]["env"][session_activity.LAUNCHER_PID_ENV] == str(os.getpid())
 
 
 def test_descendant_holding_output_does_not_delay_result(

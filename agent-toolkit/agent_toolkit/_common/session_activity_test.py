@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 import threading
 from collections.abc import Generator, Iterator
 from typing import Any
@@ -482,3 +483,73 @@ def test_host_processes_reads_current_generation_despite_cached_previous_generat
     hosts = session_activity.host_processes()
     assert hosts == (session_activity.HostProcess("claude", current),)
     assert hosts[0].identity.exists()
+
+
+def _chain(*items: str) -> list[session_activity.Ancestor]:
+    """`名前:PID`の並びを自プロセスから祖先の順に組む。名前の`*`はCodexの共有の`app-server`を表す。  pyfltr: allow-comment"""
+    chain = []
+    for item in items:
+        name, pid = item.rsplit(":", 1)
+        engine = name.removesuffix("*")
+        chain.append(session_activity.Ancestor(int(pid), engine if engine in {"claude", "codex"} else None, name.endswith("*")))
+    return chain
+
+
+@pytest.mark.parametrize(
+    ("chain", "launcher", "expected"),
+    [
+        pytest.param(
+            ["python:1", "sh:2", "claude:3", "bash:4", "claude:5", "python:6"], None, True, id="claude-from-claude-bash"
+        ),
+        pytest.param(["python:1", "codex:3", "bash:4", "claude:5"], None, True, id="codex-exec-from-claude-bash"),
+        pytest.param(["python:1", "claude:3", "bash:4", "codex*:5", "codex:6"], None, True, id="claude-from-codex-shell"),
+        pytest.param(["python:1", "codex:3", "claude:5"], None, True, id="codex-exec-replacing-claude-shell"),
+        pytest.param(["python:1", "sh:2", "claude:3", "bash:4", "login:5"], None, False, id="terminal"),
+        pytest.param(["python:1", "claude:3", "bash:4", "tmux: server:5"], None, False, id="tmux-server"),
+        pytest.param(
+            ["python:1", "uv:2", "codex*:3", "codex:4", "bash:5", "claude:6"], None, False, id="codex-shared-app-server"
+        ),
+        pytest.param(["python:1", "claude:3", "python:7", "bash:4", "claude:5"], "7", False, id="run-skill-from-agent-tool"),
+        pytest.param(
+            ["python:1", "claude:2", "bash:3", "claude:4", "python:7", "bash:8", "claude:9"],
+            "7",
+            True,
+            id="launched-by-run-skill-session",
+        ),
+        pytest.param(["python:1", "claude:3", "bash:4", "claude:5"], "7", True, id="leaked-launcher-mark"),
+        pytest.param(["python:1", "claude:3", "bash:4", "tmux: server:5"], "7", False, id="leaked-launcher-mark-under-tmux"),
+        pytest.param(["python:1", "python:2"], None, False, id="no-engine-above"),
+    ],
+)
+def test_launched_by_agent_tool(chain: list[str], launcher: str | None, expected: bool) -> None:
+    assert session_activity.launched_by_agent_tool(_chain(*chain), launcher) is expected
+
+
+@pytest.mark.skipif(not os.path.exists("/proc/self/stat"), reason="実プロセスの名前をシンボリックリンクで与えるのはLinuxだけ")
+@pytest.mark.parametrize(("outer", "expected"), [("claude", True), ("bash", False)])
+def test_ancestors_detect_real_parent_engine(outer: str, expected: bool, tmp_path: pathlib.Path) -> None:
+    """実プロセスの祖先で判定する。  pyfltr: allow-comment
+
+    外側の名前だけを変え、内側の`codex`より上に別のエンジンがいる場合だけ外す。
+
+    試験の自プロセスは隔離で起動元の印を持つため、外側が`bash`の時は試験の起動元に左右されない。
+    """
+    interpreter = pathlib.Path(sys.executable).resolve()
+    for name in ("claude", "codex"):
+        (tmp_path / name).symlink_to(interpreter)
+    probe = tmp_path / "probe.py"
+    probe.write_text(
+        "import os, sys\n"
+        f"sys.path[:0] = {sys.path!r}\n"
+        "from agent_toolkit._common import session_activity, session_review\n"
+        "chain = session_activity.ancestors()\n"
+        "print([(item.pid, item.engine) for item in chain], file=sys.stderr)\n"
+        "print(session_activity.launched_by_agent_tool(chain, os.environ.get(session_activity.LAUNCHER_PID_ENV)))\n",
+        encoding="utf-8",
+    )
+    run = "import subprocess, sys; sys.exit(subprocess.run(sys.argv[1:]).returncode)"
+    inner = [str(tmp_path / "codex"), "-c", run, sys.executable, str(probe)]
+    shell = ["bash", "-c", '"$@"; exit $?', "bash", *inner]
+    command = [str(tmp_path / outer), "-c", run, *shell] if outer == "claude" else shell
+    result = subprocess.run(command, capture_output=True, text=True, check=True, env={**os.environ, "PYTHONSAFEPATH": "1"})
+    assert result.stdout.strip() == str(expected), result.stderr
