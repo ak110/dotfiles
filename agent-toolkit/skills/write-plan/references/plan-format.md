@@ -23,8 +23,6 @@
 
 実行基盤のコードを変える新規の計画では`--runtime-change`を付け、本文か引き継ぎ記録の`基盤の影響範囲:`の欄も検査させる（意味は`agent-basics:design-standards/SKILL.md`「設計案の予備選別」）。
 
-エージェント環境の `atk wi edit` は、計画の有無によらず、保留中の詳細化済みAWIとimplementが保留で保存したAWIの本文置換を、`merge_branch`を加えるマージ用への更新（implementで実行レビューの収束後に行う）を除き拒否する。
-
 ## 初回起草の雛形
 
 frontmatterとH1だけを持つ原稿の例。

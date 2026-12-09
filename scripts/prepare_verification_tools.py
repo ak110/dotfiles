@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 
+from agent_toolkit._common import inherited_venv
 from agent_toolkit._common.process_tree import run_with_timeout
 
 from pytools._internal.common import format_cli_error
@@ -123,6 +124,7 @@ def main(argv: list[str] | None = None) -> int:
         specs.append((tool, binary))
     cwd = pathlib.Path.cwd()
     environment = dict(os.environ)
+    inherited_venv.strip_distribution_pythonpath(environment, keep_under=cwd)
     command = verification[1:]
     try:
         if specs:

@@ -4,31 +4,43 @@ import argparse
 import ast
 import functools
 import hashlib
+import importlib.metadata
 import io
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import subprocess
 import sys
+import tomllib
+import typing
 
 from agent_toolkit._atk import run_command
-from agent_toolkit._common import delegated_session, process_tree
+from agent_toolkit._common import delegated_session, inherited_venv, json_lines, process_tree
 from agent_toolkit._common.shell_segments import extract_execution_pipelines
 from agent_toolkit._common.shell_tokens import strip_redirections
 from agent_toolkit._git import command as git_command
+from agent_toolkit._testing import pytest_timeout_floor
 lazy from pyfltr.command import execution_slot
 lazy from pyfltr.config.config import Config, load_config
 
 _QUERY_TIMEOUT_SECONDS = 60
 _COLLECT_TIMEOUT_SECONDS = 600
 _STATIC_RECORD_ENV = "DOTFILES_PRECOMMIT_STATIC_RECORD"
-# 統合時検証のpytestは並行レーンの負荷の下で動くため、未指定なら既定の10秒より長い上限を渡す。  pyfltr: allow-comment
-_INTEGRATION_PYTEST_TIMEOUT = "60"
-# 既定の-mで外れる印のうち、選ばれたら統合時に実行する印の式。live_agentsは実backendを使うため除く。  pyfltr: allow-comment
-# 画面試験は試験自身が直接使うファイルに限り、補助経由のファイルではperf_controlsだけを実行する。  pyfltr: allow-comment
-_DIRECT_MARKED_EXPRESSION = "(browser or perf_controls) and not live_agents"
-_SUPPORT_MARKED_EXPRESSION = "perf_controls and not browser and not live_agents"
+# 既定の-mで外れる印のうち、変わった試験にあれば統合時に実行する印の式。  pyfltr: allow-comment
+# live_agentsは実backendを使うため除く。  pyfltr: allow-comment
+_MARKED_EXPRESSION = "(browser or perf_controls) and not live_agents"
+# atk lane integrateが、失敗後に直した候補の再実行で前回の実行記録（record.json）を渡す環境変数。  pyfltr: allow-comment
+_PREVIOUS_RECORD_ENV = "AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORD"
+_INPUTS_LINE = "統合の検証: 入力の同定値 "
+# 変わると全試験の前提が変わるため、再実行を絞らずに全体を実行するファイル。  pyfltr: allow-comment
+_TEST_PREMISE_NAMES = frozenset({"pyproject.toml", "uv.lock", "conftest.py", ".python-version"})
+_TEST_PREMISE_PATHS = frozenset({"agent-toolkit/agent_toolkit/_testing/pytest_plugin.py"})
+# serveの画面のスクリプトが変わったら、模擬DOMで動かすNodeの画面試験を変わった試験と同じく実行する。  pyfltr: allow-comment
+# 画面のスクリプトと試験の模擬DOMの食い違いは、importでは選べずpush後のCIで初めて見つかったため。  pyfltr: allow-comment
+_SCREEN_SCRIPT_DIRECTORY = "agent-toolkit/agent_toolkit/_atk/serve/static/"
+_SCREEN_SCRIPT_RUNNER = "_run_node_ui"
 
 
 def _early_reader(tokens: tuple[str, ...]) -> str | None:
@@ -108,12 +120,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--review-static",
         metavar="BASE",
-        help="着手時のコミットからHEADまでに変わったファイルのlint、リポジトリ全体の型検査、横断の不変条件の試験を初回実行レビューの前に実行する。",
+        help=(
+            "着手時のコミットからHEADまでに.pyで撤去・改名したPythonの定義名への残った参照の検査"
+            "（元の定義を指すと静的に解決できた参照だけで止め、同名の候補は表示して続行する。"
+            "実行時に組み立てる名前は解決できない）、変わったファイルのlint、"
+            "リポジトリ全体の型検査、横断の不変条件の試験を初回実行レビューの前に実行する。"
+        ),
     )
     parser.add_argument(
         "--integration",
         metavar="BASE",
-        help="統合先のコミットからHEADまでに変わったファイルのlintと、変わったモジュールを使う試験（試験の補助モジュールを1段たどる。perf_controlsの印を含み、browserの印は試験が直接使うファイルの分だけを含む）を実行する。",
+        help=(
+            "統合先のコミットからHEADまでに変わったファイルと、変わったモジュールを使う試験（試験の補助モジュールを1段たどる）をlintし、"
+            "変わった試験（browser・perf_controlsの印を含む）と常時対象の試験を実行する。"
+            f"環境変数{_PREVIOUS_RECORD_ENV}で前回の失敗した実行記録を受けた時は、条件を満たせば試験を"
+            "前回の失敗とその後に変わった試験と常時対象に絞る。"
+        ),
     )
     parser.add_argument(
         "--verification-manages-slot",
@@ -223,6 +245,7 @@ def _static_inputs(pyfltr: str, files: list[str]) -> dict[str, object] | None:
 
 def _static_environment() -> dict[str, str]:
     env = dict(os.environ)
+    inherited_venv.strip_distribution_pythonpath(env, keep_under=pathlib.Path.cwd())
     env.pop(_STATIC_RECORD_ENV, None)
     env["PRE_COMMIT"] = "1"
     env.setdefault("PREK_HOOK_STAGE", "pre-commit")
@@ -334,8 +357,8 @@ def _is_test_support(relative: str) -> bool:
     return "_testing" in path.parts[:-1] or path.name == "conftest.py" or path.name.endswith(("_support.py", "_test.py"))
 
 
-def _importing_tests(root: pathlib.Path, base: str) -> tuple[list[str], set[str]]:
-    """変わったモジュールを使う試験と、そのうち試験自身が直接importする試験を返す。
+def _importing_tests(root: pathlib.Path, base: str) -> list[str]:
+    """変わったモジュールを使う試験を返す（統合時検証のlintの対象に加える）。
 
     試験の単位（`_used_modules`）と、試験がimportする試験の補助モジュール（`_testing/`配下、`*_support.py`、
     `*_test.py`、`conftest.py`）の単位を1段だけたどる。本体から本体へはたどらない（全体の試験に近づくため）。
@@ -356,7 +379,6 @@ def _importing_tests(root: pathlib.Path, base: str) -> tuple[list[str], set[str]
     supports = {_module_name(root, relative): relative for relative in relatives if _is_test_support(relative)}
     cache: dict[str, set[str]] = {}
     selected: list[str] = []
-    direct: set[str] = set()
     for relative in relatives:
         if not relative.endswith("_test.py"):
             continue
@@ -364,11 +386,10 @@ def _importing_tests(root: pathlib.Path, base: str) -> tuple[list[str], set[str]
         path = str(root / relative)
         if _module_name(root, relative) in modules or used & modules:
             selected.append(path)
-            direct.add(path)
             continue
         if any(_used_modules(root, supports[name], cache) & modules for name in used if name in supports):
             selected.append(path)
-    return selected, direct
+    return selected
 
 
 def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, tests: bool) -> int:
@@ -396,29 +417,230 @@ def _run_changed(root: pathlib.Path, executable: str, base: str, *, label: str, 
         timeout=_QUERY_TIMEOUT_SECONDS,
     ).stdout
     paths = [str(path) for name in changes.split(b"\0") if name and (path := root / os.fsdecode(name)).is_file()]
-    direct: set[str] = set()
+    deleted = False
+    lint_paths = paths
     if tests:
-        selected, direct = _importing_tests(root, commit)
-        paths.extend(path for path in selected if path not in paths)
-    if not paths:
+        # lintはimportで選ぶ試験まで広げ、pytestは変わった試験と常時対象に限る。  pyfltr: allow-comment
+        # importで選ぶ試験はpush後のCIが実行する。  pyfltr: allow-comment
+        selected = _importing_tests(root, commit)
+        lint_paths = [*paths, *(path for path in selected if path not in paths)]
+    else:
+        import removed_names_check  # noqa: PLC0415
+
+        removed = removed_names_check.check(root, commit)
+        if text := removed_names_check.render(removed):
+            print(text)
+        if removed.blocking:
+            return 1
+        deleted = bool(
+            git_command.run(
+                ["diff", "--no-ext-diff", "--no-renames", "--name-only", "--diff-filter=D", commit, "HEAD", "--"],
+                root,
+                capture_output=True,
+                check=True,
+                timeout=_QUERY_TIMEOUT_SECONDS,
+            ).stdout.strip()
+        )
+    if not paths and not deleted:
         print(f"{label}: 検査対象の変更ファイルなし")
         return 0
     config = load_config(config_dir=root)
     excluded = [name for name, tool in config.commands.items() if tool.type != "linter" and not (tests and name == "pytest")]
     if not tests:
         return _run_review_static(root, executable, excluded, paths, config, label=label)
+    changed_tests = [path for path in paths if path.endswith("_test.py")]
+    changed_tests += [path for path in _screen_script_tests(root, paths) if path not in changed_tests]
+    print(f"{_INPUTS_LINE}{_inputs_identity()}", flush=True)
+    narrowed = _narrowed_tests(root, os.environ.get(_PREVIOUS_RECORD_ENV), label=label)
     # lintとpytestで共有実行枠を待ち直さないよう枠を1回取る。子のpyfltrは祖先の枠を引き継ぐ。  pyfltr: allow-comment
     with execution_slot.hold(
         label=label, on_wait=functools.partial(_notify_slot_wait, label), priority=delegated_session.slot_priority(os.environ)
     ):
         # 短いlintを先に実行し、失敗したら長いpytestを始めない。  pyfltr: allow-comment
-        if lint := _run_pyfltr(root, executable, [*excluded, "pytest"], paths):
+        if lint := _run_pyfltr(root, executable, [*excluded, "pytest"], lint_paths):
             return lint
         others = [name for name in config.commands if name != "pytest"]
         patterns = config.values.get("pytest-always-targets", [])
-        if code := _run_tests(root, executable, others, paths, patterns, label=label):
+        targets = changed_tests if narrowed is None else narrowed
+        if code := _run_tests(root, executable, others, targets, patterns, label=label):
             return code
-        return _run_marked_tests(root, executable, others, paths, direct, label=label)
+        # 前回はpytestの段で失敗して印付きの試験の段へ進んでいないため、印付きの試験は絞らずに選ぶ。  pyfltr: allow-comment
+        return _run_marked_tests(root, executable, others, changed_tests, label=label)
+
+
+def _screen_script_tests(root: pathlib.Path, paths: list[str]) -> list[str]:
+    """変わったファイルにserveの画面のスクリプトがあれば、Nodeの画面試験のファイルを返す。
+
+    pyfltr: allow-comment
+    """
+    directory = root / _SCREEN_SCRIPT_DIRECTORY
+    if not any(pathlib.Path(path).is_relative_to(directory) for path in paths):
+        return []
+    listed = git_command.run(
+        ["grep", "-l", "-F", _SCREEN_SCRIPT_RUNNER, "--", "*_test.py"],
+        root,
+        capture_output=True,
+        timeout=_QUERY_TIMEOUT_SECONDS,
+    ).stdout
+    return sorted(str(root / os.fsdecode(name)) for name in listed.splitlines() if name)
+
+
+def _inputs_identity() -> str:
+    """HEADの外にあり試験の結果を変えうる入力の同定値を返す。
+
+    pyfltrの全体設定の内容と、pyfltrとPythonのバージョンを含む。
+    pyfltr: allow-comment
+    """
+    from pyfltr.config.model import default_global_config_path  # noqa: PLC0415
+
+    digest = hashlib.sha256()
+    config = default_global_config_path()
+    try:
+        content = config.read_bytes()
+    except FileNotFoundError:
+        content = b"absent"
+    for value in (str(config).encode(), content, importlib.metadata.version("pyfltr").encode(), sys.version.encode()):
+        digest.update(hashlib.sha256(value).digest())
+    return "sha256:" + digest.hexdigest()
+
+
+def _narrowed_tests(root: pathlib.Path, previous: str | None, *, label: str) -> list[str] | None:
+    """前回の失敗した統合時検証から、今回のpytestへ渡す試験を返す。絞る条件を欠けば理由を示して`None`を返す。
+
+    前回（H1）がlintを通りpytestの試験の失敗だけで終わり、失敗ファイルを取り出せ、HEADの外の入力が同じで、
+    H1からHEADまでに試験の前提ファイルが変わっていない時だけ、前回の失敗ファイルとH1から変わった試験を返す。
+    常時対象の試験は呼び出し側が加える。
+    pyfltr: allow-comment
+    """
+    if not previous:
+        return None
+    try:
+        record = json.loads(pathlib.Path(previous).read_text(encoding="utf-8"))
+        head = record["git_head"]
+        output = pathlib.Path(record["stdout_path"]).read_text(encoding="utf-8", errors="replace")
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        return _full_run(label, f"前回の実行記録を読めない（{error}）")
+    if not isinstance(head, str) or not head:
+        return _full_run(label, "前回の実行記録にHEADが無い")
+    failed, detail = _previous_failures(root, output)
+    if failed is None:
+        return _full_run(label, detail)
+    ancestor = git_command.run(
+        ["merge-base", "--is-ancestor", head, "HEAD"], root, capture_output=True, timeout=_QUERY_TIMEOUT_SECONDS
+    )
+    if ancestor.returncode != 0 or _head(root) == head:
+        return _full_run(label, f"前回のHEAD（{head}）が今のHEADの真の祖先でない")
+    names = [
+        os.fsdecode(name)
+        for name in git_command.run(
+            ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", head, "HEAD", "--"],
+            root,
+            capture_output=True,
+            check=True,
+            timeout=_QUERY_TIMEOUT_SECONDS,
+        ).stdout.split(b"\0")
+        if name
+    ]
+    if premises := [
+        name for name in names if pathlib.PurePosixPath(name).name in _TEST_PREMISE_NAMES or name in _TEST_PREMISE_PATHS
+    ]:
+        return _full_run(label, f"前回から試験の前提ファイルが変わった（{', '.join(premises)}）")
+    changed = [str(root / name) for name in names if name.endswith("_test.py") and (root / name).is_file()]
+    changed += [path for path in _screen_script_tests(root, [str(root / name) for name in names]) if path not in changed]
+    targets = sorted({*failed, *changed})
+    print(
+        f"{label}: 前回の失敗した実行（{previous}、pyfltrのrun_id {detail}）から再実行を絞る: "
+        f"前回の失敗{len(failed)}件と前回から変わった試験{len(changed)}件の計{len(targets)}ファイルと常時対象の試験を実行する"
+    )
+    return targets
+
+
+def _full_run(label: str, reason: str) -> None:
+    print(f"{label}: 前回の実行から再実行を絞らず、全体を実行する: {reason}")
+
+
+def _head(root: pathlib.Path) -> str:
+    return (
+        git_command.run(["rev-parse", "HEAD"], root, capture_output=True, check=True, timeout=_QUERY_TIMEOUT_SECONDS)
+        .stdout.strip()
+        .decode("ascii")
+    )
+
+
+def _previous_failures(root: pathlib.Path, output: str) -> tuple[set[str] | None, str]:
+    """前回の標準出力から失敗した試験ファイルとpytestのrun_idを返す。
+
+    取り出せなければ`None`と理由を返す。
+    pyfltr: allow-comment
+    """
+    lines = json_lines.split_lines(output)
+    identity = next((line[len(_INPUTS_LINE) :] for line in lines if line.startswith(_INPUTS_LINE)), None)
+    if identity != _inputs_identity():
+        return None, "HEADの外の入力（pyfltrの全体設定の内容、pyfltrかPythonのバージョン）が前回と同じと照合できない"
+    runs: list[dict[str, typing.Any]] = []
+    for line in lines:
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(item, dict):
+            continue
+        if item.get("kind") == "header":
+            runs.append({"header": item, "commands": [], "diagnostics": [], "summary": None})
+        elif runs and item.get("kind") in {"command", "diagnostic"}:
+            runs[-1]["commands" if item["kind"] == "command" else "diagnostics"].append(item)
+        elif runs and item.get("kind") == "summary":
+            runs[-1]["summary"] = item
+    if len(runs) != 2 or "pytest" in runs[0]["header"].get("commands", []) or runs[1]["header"].get("commands") != ["pytest"]:
+        return None, "前回の出力がlintとpytestの2回の実行で終わっていない"
+    lint, pytest_run = runs
+    if not lint["summary"] or lint["summary"].get("exit") != 0:
+        return None, "前回のlintが成功していない"
+    summary = pytest_run["summary"] or {}
+    command = next((item for item in pytest_run["commands"] if item.get("command") == "pytest"), None)
+    if (
+        summary.get("exit") in {None, 0}
+        or summary.get("completion") != "completed"
+        or command is None
+        or command.get("status") != "failed"
+        or command.get("rc") != 1
+        or command.get("truncated")
+    ):
+        return None, "前回のpytestが試験の失敗だけで完了していない（時間切れ・収集の失敗・異常終了・出力の切り詰めを含む）"
+    diagnostics = [item for item in pytest_run["diagnostics"] if item.get("command") == "pytest"]
+    files = {item.get("file") for item in diagnostics}
+    if not files or not all(isinstance(name, str) and name.endswith("_test.py") for name in files):
+        return None, "前回の失敗した試験ファイルを取り出せない"
+    # 打ち切りで実行されなかった試験は失敗にも差分にも現れないため、上限に達した実行からは絞らない。  pyfltr: allow-comment
+    limit = _maxfail(root)
+    failures = sum(len(item.get("messages") or [None]) for item in diagnostics)
+    if limit is not None and failures >= limit:
+        return None, f"前回のpytestが失敗{failures}件で--maxfail={limit}の打ち切りに達した可能性がある"
+    failed = {str(path if (path := pathlib.Path(name)).is_absolute() else root / path) for name in files}
+    return {path for path in failed if pathlib.Path(path).is_file()}, str(pytest_run["header"].get("run_id", "不明"))
+
+
+def _maxfail(root: pathlib.Path) -> int | None:
+    """pytestの設定と環境変数のaddoptsが指定する失敗の上限を返す。指定が無ければ`None`。
+
+    pyfltr: allow-comment
+    """
+    try:
+        with (root / "pyproject.toml").open("rb") as stream:
+            options = tomllib.load(stream).get("tool", {}).get("pytest", {}).get("ini_options", {}).get("addopts", [])
+    except OSError, tomllib.TOMLDecodeError:
+        options = []
+    tokens = [*(shlex.split(options) if isinstance(options, str) else map(str, options))]
+    tokens += shlex.split(os.environ.get("PYTEST_ADDOPTS", ""))
+    limit: int | None = None
+    for index, token in enumerate(tokens):
+        if token in {"-x", "--exitfirst"}:
+            limit = 1
+        elif token.startswith("--maxfail="):
+            limit = int(token.split("=", 1)[1])
+        elif token == "--maxfail" and index + 1 < len(tokens):
+            limit = int(tokens[index + 1])
+    return limit if limit and limit > 0 else None
 
 
 def _run_review_static(
@@ -431,7 +653,7 @@ def _run_review_static(
     pyfltr: allow-comment
     """
     with execution_slot.hold(label=label, on_wait=functools.partial(_notify_slot_wait, label)):
-        if lint := _run_pyfltr(root, executable, [*excluded, "ty"], paths):
+        if paths and (lint := _run_pyfltr(root, executable, [*excluded, "ty"], paths)):
             return lint
         if typed := _run_pyfltr(root, executable, [name for name in config.commands if name != "ty"], []):
             return typed
@@ -452,8 +674,14 @@ def _run_tests(
     if always and _collected_files(root, always, []):
         # 常時対象の試験が1件でも選ばれればpytestは終了5にならない。  pyfltr: allow-comment
         # マーカー除外の判定を省き、常時対象をpyfltrに加えさせる。  pyfltr: allow-comment
+        # 対象が空ならpyfltrは全体を対象にするため、常時対象を明示する。  pyfltr: allow-comment
+        if not paths:
+            return _run_pyfltr(root, executable, excluded, always, env=env)
         return _run_pyfltr(root, executable, excluded, paths, env=env, always_targets=True)
     candidates = [*(path for path in paths if path.endswith("_test.py")), *always]
+    if not candidates:
+        print(f"{label}: 実行する試験なし")
+        return 0
     deselected = _marker_deselected_tests(root, candidates)
     if not deselected and not always:
         return _run_pyfltr(root, executable, excluded, paths, env=env)
@@ -465,38 +693,30 @@ def _run_tests(
     return _run_pyfltr(root, executable, excluded, remaining, env=env)
 
 
-def _run_marked_tests(
-    root: pathlib.Path, executable: str, excluded: list[str], paths: list[str], direct: set[str], *, label: str
-) -> int:
-    """既定の`-m`で外れる`browser`・`perf_controls`の試験を、選ばれた時に印を含めて実行する。
+def _run_marked_tests(root: pathlib.Path, executable: str, excluded: list[str], paths: list[str], *, label: str) -> int:
+    """既定の`-m`で外れる`browser`・`perf_controls`の試験を、変わった試験にあれば印を含めて実行する。
 
-    画面試験は全件がサーバー全体をimportする補助を経るため、補助をたどると大半が選ばれる。
-    画面試験は試験自身が直接importする（または変わった）ファイルだけに限る。`live_agents`は実backendを使うため実行しない。
+    importで選ぶ試験の画面試験・性能の試験は、developへのpush後のCIの`browser-e2e`と`perf_controls`が実行する。
+    `live_agents`は実backendを使うため実行しない。
     pyfltr: allow-comment
     """
     # 印の名前を本文に含まないファイルは収集しない（収集の所要を、印を持ちうるファイルに限る）。  pyfltr: allow-comment
     tests = [path for path in paths if path.endswith("_test.py") and _mentions_marks(pathlib.Path(path))]
-    # 群ごとの式で収集と実行の両方を行い、補助経由のファイルの画面試験と実backendの試験を実行しない。  pyfltr: allow-comment
-    for group, expression in (
-        ([path for path in tests if path in direct], _DIRECT_MARKED_EXPRESSION),
-        ([path for path in tests if path not in direct], _SUPPORT_MARKED_EXPRESSION),
-    ):
-        if not group:
-            continue
-        collected = _collected_files(root, group, [f"-m={expression}"])
-        # 収集の失敗（時間切れ・異常終了）は該当なしと区別し、統合時検証の失敗とする。  pyfltr: allow-comment
-        if collected is None:
-            print(f"{label}: 既定で外れる印（{expression}）の試験を収集できなかった: {', '.join(group)}", file=sys.stderr)
-            return 1
-        targets = sorted(collected)
-        if not targets:
-            continue
-        print(f"{label}: 既定で外れる印（{expression}）の試験を実行する: {', '.join(targets)}")
-        env = _integration_test_environment()
-        env["PYTEST_ADDOPTS"] = " ".join(filter(None, [env.get("PYTEST_ADDOPTS", ""), f'"-m={expression}"']))
-        if code := _run_pyfltr(root, executable, excluded, targets, env=env):
-            return code
-    return 0
+    if not tests:
+        return 0
+    # 式は収集と実行の両方に使い、実backendの試験を実行しない。  pyfltr: allow-comment
+    collected = _collected_files(root, tests, [f"-m={_MARKED_EXPRESSION}"])
+    # 収集の失敗（時間切れ・異常終了）は該当なしと区別し、統合時検証の失敗とする。  pyfltr: allow-comment
+    if collected is None:
+        print(f"{label}: 既定で外れる印（{_MARKED_EXPRESSION}）の試験を収集できなかった: {', '.join(tests)}", file=sys.stderr)
+        return 1
+    targets = sorted(collected)
+    if not targets:
+        return 0
+    print(f"{label}: 既定で外れる印（{_MARKED_EXPRESSION}）の試験を実行する: {', '.join(targets)}")
+    env = _integration_test_environment()
+    env["PYTEST_ADDOPTS"] = " ".join(filter(None, [env.get("PYTEST_ADDOPTS", ""), f'"-m={_MARKED_EXPRESSION}"']))
+    return _run_pyfltr(root, executable, excluded, targets, env=env)
 
 
 def _mentions_marks(path: pathlib.Path) -> bool:
@@ -523,7 +743,8 @@ def _always_tests(root: pathlib.Path, patterns: list[str]) -> list[str]:
 
 def _integration_test_environment() -> dict[str, str]:
     env = dict(os.environ)
-    env.setdefault("PYTEST_TIMEOUT", _INTEGRATION_PYTEST_TIMEOUT)
+    inherited_venv.strip_distribution_pythonpath(env, keep_under=pathlib.Path.cwd())
+    env.setdefault("PYTEST_TIMEOUT", pytest_timeout_floor.LANE_PYTEST_TIMEOUT)
     return env
 
 

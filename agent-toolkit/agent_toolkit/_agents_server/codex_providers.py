@@ -14,7 +14,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from agent_toolkit._agents_server import codex_quota, engine_availability
+from agent_toolkit._agents_server import api_credits, codex_quota, engine_availability
 from agent_toolkit._agents_server.codex_protocol import AppServerError
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._atk import codex_connection, config_resolution, usage_refresh
@@ -89,6 +89,10 @@ def independent_api_auth(provider: dict[str, Any]) -> bool:
     return codex_connection.independent_api_auth(provider, runtime_environment.environment())
 
 
+def _entry_kind(entry: tuple[str, str]) -> str:
+    return entry[0]
+
+
 async def select(
     request: Callable[..., Awaitable[dict[str, Any]]],
     cwd: str,
@@ -101,6 +105,7 @@ async def select(
     """cwdを含むCodex設定と現在の認証種別から、役割の使用順に沿って接続先を選ぶ。
 
     `primary`を渡す継続の会話はそのproviderを使い続け、後続候補だけを使用順から求める。
+    委譲先では、APIクレジットの残高不足を観測してから1時間は`credits`を使用順の後ろへ回す。
     `recovery_windows`は、利用上限の回復の確認に使う週次・短期の窓の解除時刻を求める。 pyfltr: allow-comment
     """
     response = await codex_fast_mode.read_with_retry(request, "config/read", {"cwd": cwd, "includeLayers": False})
@@ -137,6 +142,8 @@ async def select(
     limit = connection_limit.current()
     if limit is None:
         entries = codex_connection.provider_entries(role)
+        if role == "delegate":
+            entries = api_credits.order(entries, _entry_kind, engine="codex")
     else:
         limit.require_match("codex", limit.kind)
         provider = codex_connection.configured_provider(limit.kind)
@@ -206,7 +213,7 @@ async def select(
             raise ValueError(
                 "Codexの利用可能な接続がありません。"
                 + "".join(f"{message}。" for message in diagnostics)
-                + "`codex_payg_provider`・`codex_payg_weekly_budget_usd`と認証を確認する"
+                + "`codex_credits_provider`・`codex_payg_provider`・`codex_payg_weekly_budget_usd`と認証を確認する"
             )
         selected = available[0]
         remainder = available[1:]

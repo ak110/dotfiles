@@ -60,9 +60,16 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
             stopped_state = await self._restore_registry_session(session_id)
         already_stopped = session_id in self.stopped_sessions
         session = self.sessions.get(session_id)
+        owner_released = False
         if session is None and isinstance(stopped_state, RegistryResumeState):
             live = await run_file_operation(_foreign_live_processes, session_id)
-            if live:
+            owner_released = (
+                bool(live)
+                and stopped_state.status in TERMINAL_STATUSES
+                and self.release_by_owner is not None
+                and await self.release_by_owner(session_id)
+            )
+            if live and not owner_released:
                 next_action = (
                     "他の書き手が生存中のため、この管理サービスでは資源を破棄できません。"
                     f"`atk agents show {session_id}`で状態と所有を確認する。終了結果が未回収なら、"
@@ -100,6 +107,12 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
             else (await self._status_writer.result_state_async(session_id, session=resume_state))
         )
         registration = await run_file_operation(session_registry.resolve, session_id)
+        # pyfltr: allow-comment 書き手だった別の世代が解放した登録は書き直さない（書き手を1つに保つ）。
+        owner_released = owner_released or (
+            registration.state is session_registry.Resolution.RELEASED
+            and registration.server_instance is not None
+            and registration.server_instance != session_registry.owner_server_instance()
+        )
         if (
             not retain_result
             and isinstance(resume_state, RegistryResumeState)
@@ -137,7 +150,7 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
         try:
             if session is not None:
                 await session.drain_registration()
-            released = await run_file_operation(
+            released = owner_released or await run_file_operation(
                 session_registry.release, session_id, reason="stopped", expected_owner=expected_owner
             )
             if released and self._status_writer is not None:

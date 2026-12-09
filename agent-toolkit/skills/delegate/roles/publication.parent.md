@@ -95,7 +95,7 @@ CIの失敗が確定し委譲元の修正手配が要る時は次の形式で返
 続行できない区分: owner_input
 続行できない理由: CIの失敗が確定し、委譲元による修正手配が必要
 CIの結果: CI修正待ち
-CIで検証したcommit: <失敗したCIの対象commitの完全OID>
+CIで検証したcommit: <失敗したCIの対象commitの完全OID（元の待機が固定した公開先のref・SHAのrun）>
 ベースbranchのHEAD: <今回pushしたcommitの完全OID>
 失敗job: <失敗した検査名>
 診断: <失敗の内容と分かっている原因>

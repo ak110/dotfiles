@@ -7,11 +7,12 @@ import datetime
 import json
 import logging
 import pathlib
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import (
     backends,
+    engine_availability,
     record_paths,
     resource_snapshot,
     session_identity,
@@ -21,6 +22,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.state import (
+    ModelCandidate,
     ResumePrompt,
     SessionResumeState,
     SessionState,
@@ -75,6 +77,7 @@ class ManagerBase:
         self.stopped_sessions: dict[str, SessionResumeState] = {}
         self._pending_resumes: dict[str, PendingResume] = {}
         self._service_paused: set[str] = set()
+        self.release_by_owner: Callable[[str], Awaitable[bool]] | None = None
         self._recovery_initialized = False
         self._recovery_targets: set[str] = set()
         self._recovery_attempts: dict[str, asyncio.Task[SessionState]] = {}
@@ -364,16 +367,7 @@ class ManagerBase:
         reason = self._unavailable_reason(session)
         if reason is None or candidate is None or session.model_type is None:
             return
-        task = asyncio.create_task(
-            run_file_operation(
-                unavailable_candidates.record_unavailable_candidate,
-                session.model_type,
-                session.launch_kind,
-                candidate,
-                reason,
-                now=datetime.datetime.now(datetime.UTC),
-            )
-        )
+        task = asyncio.create_task(run_file_operation(_record_carried_over, session, candidate, reason))
         self._candidate_tasks.add(task)
         task.add_done_callback(self._finish_candidate_record)
 
@@ -398,3 +392,16 @@ class ManagerBase:
     async def _notify_waiters(self) -> None:
         async with self._condition:
             self._condition.notify_all()
+
+
+def _record_carried_over(session: SessionState, candidate: ModelCandidate, reason: str) -> None:
+    assert session.model_type is not None
+    now = datetime.datetime.now(datetime.UTC)
+    unavailable_candidates.record_unavailable_candidate(
+        session.model_type,
+        session.launch_kind,
+        candidate,
+        reason,
+        now=now,
+        retain_until=engine_availability.codex_limit_retained_until(session, now),
+    )

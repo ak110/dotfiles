@@ -29,12 +29,14 @@ writes_worktree: true
 ## 処理
 
 1. 統合の手順の「統合の前（レーン担当）」を満たして`atk lane integrate`で統合する。
-   `マージあり`では`agent-toolkit:exec-review/SKILL.md`「統合時の完成条件判定」（照合コマンドは`agent-toolkit:exec-review/references/review-record-acceptance.md`）で統合時の完成条件を判定し直し、manifestの`verification`の範囲をcheck-executionの「範囲の決め方」で決める。
+   `マージあり`では`agent-toolkit:exec-review/SKILL.md`「統合時の完成条件判定」（照合コマンドは`agent-toolkit:exec-review/references/review-record.md`「統合時の照合コマンド」）で統合時の完成条件を判定し直し、必要な検証の範囲をcheck-executionの「範囲の決め方」で決めて統合前に自分で実行する（`atk lane integrate`は既定でmanifestの検証を自動実行せず、`--run-verification`指定時のみ実行する）。
    手元で回すかCIへ任せるかは`agent-toolkit:publish-changes/SKILL.md`「検証とCI」手順3の比較で選び、リポジトリの統合時の検証が覆う検査と、同じtreeで済んだ成功（`verification_records`で再利用する）を重ねない。
    全量テストをCIへ任せるプロジェクトでは、レーンの変更と競合解消に関わる検証の結果を全量のCI結果と分けて記録する。
 2. mergeの競合とmerge後の検証の失敗は、統合の手順の「回復で成り立たせること」に従う。
+   コマンド側の不具合やうっかり対策チェックの誤動作で`atk lane integrate`が進行不可になった時は、`atk lane integrate --force`や手動統合（`git merge --ff-only`・`atk wi adopt`等）で対応し、理由と不具合内容を報告へ残す。
+   その際も硬い制約（未commit差分の非破壊・共有ブランチ保護・統合先へのfast-forward確認・WI状態の整合）は守る。
 3. `adopt`と`reject`のメモを書く直前にdraft-wiとmanage-wiを起動する。
-4. 所有登録の`phase: finalized`を確かめてから返す。
+4. 所有登録の`phase: finalized`を確かめてから返す（手動統合した場合は`atk lane report --force`でGit上の統合事実を照合して所有登録を`finalized`へ整合させる）。
 
 ### 複数レーンの集約
 
@@ -62,7 +64,7 @@ writes_worktree: true
 `integrated_head`は統合後の統合先branchの先端、`head`は`--reviewed-head`の承認HEADではなく報告時点のレーンのbranchの先端とする。
 `outcome`は、保存した計画ファイル名（入力と同じ順序で重複なし。計画なしで進行中のレーンは空）、adopt・rejectしたWI、adoptを延期したAWIと実装commit（実装差分が無ければ空文字列）、エージェント向け文書とする。
 `outcome.agent_docs`は、統合先worktreeで`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`を単独実行して終了コード0で得たJSON配列とする（`マージなし`は空配列）。
-統合前HEADは所有登録の`.integration.new_base`（mergeしなかった場合は`.integration.verified_base`）とする。
+統合前HEADは所有登録の`.integration.new_base`（mergeしなかった場合は`.integration.verified_base`、手動統合で所有登録に無い場合は手動統合直前の統合先HEAD）とする。
 `outcome.agent_docs_total`は、今回分と前回までの累積（初回は空）の重複の無い和集合とし、再統合と交代では前回受理済みの報告から取り、取れなければ委譲元へ求める。
 
 報告を保存したら、最終応答には次の形式だけを返す。

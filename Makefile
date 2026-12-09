@@ -24,10 +24,13 @@ update: check-worktree-venv
 	mise exec -- prek autoupdate
 	$(MAKE) update-mise-locks
 	$(MAKE) update-actions
-	mise exec -- cargo update --manifest-path rust/claude-statusline/Cargo.toml
-	mise exec -- cargo fmt --manifest-path rust/claude-statusline/Cargo.toml --check
-	mise exec -- cargo clippy --manifest-path rust/claude-statusline/Cargo.toml --locked --all-targets --all-features -- -D warnings
-	mise exec -- cargo test --manifest-path rust/claude-statusline/Cargo.toml --locked
+	set -e; for lock in $$(git ls-files -- '*Cargo.lock'); do \
+		manifest="$$(dirname "$$lock")/Cargo.toml"; \
+		mise exec -- cargo update --manifest-path "$$manifest"; \
+		mise exec -- cargo fmt --manifest-path "$$manifest" --check; \
+		mise exec -- cargo clippy --manifest-path "$$manifest" --locked --all-targets --all-features -- -D warnings; \
+		mise exec -- cargo test --manifest-path "$$manifest" --locked; \
+	done
 
 # リポジトリ用と配布用のmise lockfileを更新
 # rustとdotnetは版を明示指定しており、明示指定した版は`mise lock --bump`が自分自身へ解決して

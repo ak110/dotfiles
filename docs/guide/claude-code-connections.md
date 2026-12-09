@@ -15,7 +15,7 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 | 種別 | 接続 | 用意するもの |
 | --- | --- | --- |
 | `subscription` | サブスクリプション（Claude Pro・Max、ChatGPTプラン） | Claudeは`claude auth login`、Codexは`codex login`（ChatGPTログイン） |
-| `credits` | 有限のAPIクレジット（Claudeのみ。Codexでは自動利用しない） | 対象端末の`claude_credits_env`へ保存するAPI接続の環境変数 |
+| `credits` | 有限のAPIクレジット（委譲先で自動利用。オーケストレーターでは使わない） | Claudeは対象端末の`claude_credits_env`、Codexは`config.toml`のprovider定義と`codex_credits_provider` |
 | `payg` | 従量課金API | Claudeは対象端末の`claude_payg_env`、Codexは`config.toml`のprovider定義 |
 
 関連する設定キーは次のとおり。
@@ -23,7 +23,8 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 
 | キー | 内容 | 初期値 |
 | --- | --- | --- |
-| `codex_payg_provider` | Codexの`config.toml`の`model_providers`に定義したprovider ID（`openai`も可。未定義時は設定画面に警告が出る） | 空 |
+| `codex_credits_provider` | Codexの有限クレジット用provider ID（`config.toml`の`model_providers`に定義。`openai`および`codex_payg_provider`と同値は不可） | 空 |
+| `codex_payg_provider` | Codexの`config.toml`の`model_providers`に定義した従量課金用provider ID（`openai`も可。未定義時は設定画面に警告が出る） | 空 |
 | `claude_credits_env`・`claude_payg_env` | Claudeの有限クレジット・従量課金APIの環境変数（`KEY=VALUE`） | 空 |
 | `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金APIの週次上限（USD。`0`で禁止、数値で上限、`unlimited`で無制限） | `0` |
 
@@ -31,14 +32,14 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 
 接続の使用順は役割ごとに固定されており、ユーザーは並べ替えられない（認証未設定の種別は自動で候補から外れる）。
 
-- 委譲先と`orchestrate_model`: 1巡目で全モデル候補のサブスクリプション（Claude委譲先は`credits`→`subscription`、agyは自身の認証）を試し、どの候補も起動できない時だけ2巡目で予算内の`payg`を使う
+- 委譲先と`orchestrate_model`: 1巡目で全モデル候補のサブスクリプション（Claude・Codexの委譲先は`credits`→`subscription`、agyは自身の認証）を試し、どの候補も起動できない時だけ2巡目で予算内の`payg`を使う
 - Claudeのオーケストレーター（`atk run-skill`のClaude起動を含む）: サブスクリプションを優先する。
-  次の安全な作業区切りまでに枯渇する見込みがあるか上限に達しており、週予算が残る時だけ`payg`を優先する（`claude` CLI起動のため[APIクレジット](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)は対象外。Agent SDKで起動する`agents_server`のClaude委譲先のみ`credits`を使う）
-- Codexのオーケストレーター: 従量課金の週予算が無制限、残額が半分以上、またはサブスクリプション週間枠の使用率が90%以上の時、`payg`を優先する
+  次の安全な作業区切りまでに枯渇する見込みがあるか上限に達しており、週予算が残る時だけ`payg`を優先する（`claude` CLI起動のため[APIクレジット](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)は対象外。Claudeで`credits`を自動利用するのはAgent SDKで起動する`agents_server`の委譲先のみ）
+- Codexのオーケストレーター: クレジットは自動では使わず、従量課金の週予算が無制限、残額が半分以上、またはサブスクリプション週間枠の使用率が90%以上の時、`payg`を優先する
 
 従量課金は、該当製品の週次上限へ正の数値または`unlimited`を設定した端末だけで使い、今週（月曜0:00 JST起点）の推定使用額が上限に達すると新規起動とフォールバックを抑止する。
 
-- エンジンごとのAPI接続キー（Claudeは`claude_credits_env`・`claude_payg_env`、Codexは`codex_payg_provider`）がいずれも空の場合は、そのエンジンで親の環境変数と通常の認証をそのまま使い接続切替を行わない
+- エンジンごとのAPI接続キーが空の場合: Claudeは`claude_credits_env`・`claude_payg_env`、Codexは`codex_credits_provider`・`codex_payg_provider`がいずれも空なら、親の環境変数と通常の認証をそのまま使い接続切替を行わない
 - 接続を設定しているのに使える接続が1つも無い場合は、原因と設定方法を表示して起動を止める
 - 認証を設定したのに読めない、または必須変数が欠けている場合は、キー名と修正方法を表示して候補から除く
 - CodexでAPIキーログインしている場合は`subscription`対象外となるため、`codex_payg_provider`へ`openai`を設定する
@@ -63,7 +64,7 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 `--payg`指定時も、週予算が0か上限到達なら起動しない。
 
 - Claudeの`--credits`: `opus --credits -p '依頼'`のような非対話起動とAgent SDK委譲で使い、対話起動には適用しない
-- Codexの`--credits`: 事前に専用の`model_providers` IDを`atk config set codex_explicit_credits_provider <ID>`で設定する（サブスクリプション・従量課金と同じproviderは不可、自動選択では使わない）
+- Codexの`--credits`: 事前に専用の`model_providers` IDを`atk config set codex_credits_provider <ID>`で設定する（`openai`および`codex_payg_provider`と同じproviderは不可）
 - Codexの`--subscription`: ChatGPTログインを指定する（プラン枠と購入済みクレジットの優先順はOpenAI側の契約に従い、専用API接続の`--credits`とは別）
 
 ## 認証の用意
@@ -110,6 +111,9 @@ Claude・Codex・Antigravity・OpenCodeの相互切替に対応する。
 
 `agents_server`は、マシン全体で作業中の委譲先数（役割・エンジン・起動ディレクトリを合算。process-loopのオーケストレーターは除外）が上限に達すると、新規起動と停止中委譲先への追送を空きが出るまで待機させる。
 既定は論理CPU数の1.5倍で、`atk config set agents_concurrency <値>`により係数（例: `3x`）、絶対値（例: `12`）、`off`（無制限）で変更できる（詳細は[起動契約の設計](../development/design-agents-server-start.md#同時に動かす委譲先の上限)）。
+`agents_concurrency`は端末ごとの設定である。
+既定値へ戻すには、戻したい端末で`atk config set agents_concurrency --clear`を実行するか、`atk serve`の「設定」→「環境」の`agents_concurrency`で、その端末の名前の行の「既定値に戻す」を押す。
+どちらも保存値を消すだけで、環境変数`AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY`が優先している間は実効値が変わらないため、解除してから`atk config get agents_concurrency`で確かめる（[既定値と固定](claude-code-settings.md#atk-config)）。
 
 ## 補足・廃止したキーと保存値の確認
 

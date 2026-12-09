@@ -96,7 +96,7 @@ def create_app(
     _shell_routes.register_session_routes(app, sessions, plans)
     agent_routes.register_agent_routes(app, sessions, agent_listing)
     process_loop_transcript.register(app, sessions)
-    process_loop_status.register(app, runtime.operations)
+    process_loop_status.register(app, runtime.operations, sessions)
     settings_routes.register_settings_routes(app, config)
     usage_routes.register_usage_routes(app)
     web_push.register(

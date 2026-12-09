@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import pathlib
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 import pytest
@@ -16,7 +16,8 @@ import pytest
 from agent_toolkit._atk import lane_report
 from agent_toolkit._atk.loop import periodic, supervisor_lines, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._common import context_policy, service_load
+from agent_toolkit._common import context_policy, quota_failure, service_load
+from agent_toolkit._testing.message_box_support import boxed, put
 
 NOW = 1_800_000_000.0
 
@@ -32,7 +33,18 @@ class FakeOps:
         self.tmp_path = tmp_path
         self.status: dict[str, str | None] = {}
         self.tokens: dict[str, float] = {}
-        self.limits: dict[str, float | None] = {}
+        self.quota: dict[str, quota_failure.Failure] = {}
+        """照会で利用上限・残高不足の失敗と判定される会話と、その判定（`supervisor_records.quota`の値）。
+
+        pyfltr: allow-comment
+        """
+        self.arguments: list[dict[str, Any]] = []
+        """起動のたびに渡した引数。  pyfltr: allow-comment"""
+        self.server_start: Callable[[str, Mapping[str, Any]], supervisor_records.Launch | None] | None = None
+        """起動の結果を返す偽物の外の処理（実際のagents_serverを通す試験が使う）。Noneを返すと従来の偽物で起動する。
+
+        pyfltr: allow-comment
+        """
         self.entries: list[dict[str, Any]] = []
         self.seq = 0
         self.sent: list[tuple[str, str]] = []
@@ -64,7 +76,13 @@ class FakeOps:
 
     def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
         self.launches.append(key)
+        self.arguments.append(dict(arguments))
         self.contracts.append(pathlib.Path(arguments["whole_contract_path"]).read_text(encoding="utf-8"))
+        if self.server_start is not None and (served := self.server_start(key, arguments)) is not None:
+            if served.state == "started" and served.session_id:
+                self.started.append(key)
+                self.status.setdefault(served.session_id, "running")
+            return served
         if self.launch_results.get(key) in ("failed", "unknown"):
             return supervisor_records.Launch(self.launch_results[key], detail="起動の結果")
         if key not in self.started and key not in self.launch_results:
@@ -81,13 +99,11 @@ class FakeOps:
         self._crash("stop")
 
     def info(self, session_id: str) -> sv.SessionInfo:
-        limited = session_id in self.limits
         return sv.SessionInfo(
             self.status.get(session_id),
             self.tokens.get(session_id),
             1_000_000,
-            limited,
-            self.limits.get(session_id),
+            self.quota.get(session_id),
             self.turn_started.get(session_id),
             session_id in self.held,
         )
@@ -123,13 +139,18 @@ class FakeOps:
         return lane_report.integration_groups(self.tmp_path / "lanes")
 
     def end(
-        self, session: str, status: str = "completed", recipient: str | None = None, next_action: str | None = None
+        self,
+        session: str,
+        status: str = "completed",
+        recipient: str | None = None,
+        next_action: str | None = None,
+        text: str | None = None,
     ) -> None:
         """`session`のturn終了を`recipient`（省略時はスーパーバイザー）の待機が案内した行。  pyfltr: allow-comment"""
         self.seq += 1
         body = self.tmp_path / "results" / f"{session}-{self.seq}.md"
         body.parent.mkdir(exist_ok=True)
-        body.write_text(f"{session}の報告", encoding="utf-8")
+        body.write_text(text or f"{session}の報告", encoding="utf-8")
         self.entries.append(
             {
                 "seq": self.seq,
@@ -140,18 +161,18 @@ class FakeOps:
             }
         )
 
-    def notice(self, session: str, recipient: str | None = None) -> None:
-        """`session`の進捗の通知を`recipient`の待機が案内した行。  pyfltr: allow-comment
-
-        `recipient`の省略時はスーパーバイザー。本文を持たない。
-        """
+    def notice(self, session: str, recipient: str | None = None, text: str | None = None) -> None:
+        """`session`の通知を`recipient`（省略時はスーパーバイザー）の待機が案内した行。  pyfltr: allow-comment"""
         self.seq += 1
+        body = self.tmp_path / "results" / f"{session}.notices-{self.seq}.md"
+        body.parent.mkdir(exist_ok=True)
+        body.write_text(text or f"{session}の通知", encoding="utf-8")
         self.entries.append(
             {
                 "seq": self.seq,
                 "keys": [f"notice:{session}:notice-{self.seq}"],
                 "recipient": recipient or self._supervisor_id(),
-                "row": {"session_id": session, "status": "running"},
+                "row": {"session_id": session, "status": "running", "notice_path": str(body)},
             }
         )
 
@@ -221,14 +242,85 @@ def test_only_turn_ends_addressed_to_the_supervisor_wake_the_orchestrator(tmp_pa
     supervisor.step(NOW + 10, "gen-1")
     assert not ops.sent and supervisor.state.ingested == 51, "受け取らない行も読み位置は進める"
     supervisor.step(NOW + 15, "gen-1")
-    assert [_ids(text) for _, text in ops.sent] == [["end-3", "end-5", "end-20"]], "受理されるまで同じIDで送り直す"
+    expected = ["end-3", "end-5", "notice-9", "notice-17", "end-20"]
+    assert [_ids(text) for _, text in ops.sent] == [expected], "受理されるまで同じIDで送り直す"
 
-    ops.notice("publisher-52")
+    ops.notice("fixer-52", recipient="lane-worker")
     ops.end("reviewer-53", recipient="lane-worker")
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 20, "gen-1")
-    assert len(ops.sent) == 1, "スーパーバイザー宛てでない行と通知の行だけでは起こさない"
+    assert len(ops.sent) == 1, "スーパーバイザー宛てでない行だけでは起こさない"
     assert supervisor.state.ingested == 53
+
+
+def test_notice_from_running_publisher_reaches_the_orchestrator_with_its_body(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """公開担当がturnの途中で送ったCI失敗の通知を、担当の終了を待たずに本文ごと届ける。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    text = "CIのjobが失敗した: run 123 job pytest (3.15, 2/3)、失敗した試験 pkg/x_test.py::test_a、ログ /tmp/job-9.log"
+    ops.notice("publisher", text=text)
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    assert len(ops.sent) == 1
+    sent = ops.sent[0][1]
+    assert _ids(sent) == ["notice-1"]
+    assert "担当 publisher がturnの途中で通知を送った" in sent
+    path = re.search(r"本文 (\S+)", sent)
+    assert path is not None and pathlib.Path(path[1]).read_text(encoding="utf-8") == text
+    assert not any(item.get("session") == "publisher" and "status" in item for item in supervisor.state.pending)
+
+
+def test_a_lane_report_saved_mid_turn_wakes_the_orchestrator_once_with_its_path(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """turnの途中で保存した相の報告は、実行中のオーケストレーターへも配送の期限の内に1回だけ届く。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    report = lane_report.LaneReport.model_validate(
+        {"lane_id": "lane-01", "phase": "plan_ready", "head": "0" * 40, "summary": "計画", "wis": ("w.md",)}
+    )
+    saved = tmp_path / "reports" / "lane-01-1-plan_ready.json"
+    ops.notice("lane-worker", text=lane_report.report_notice_body(report, saved))
+    supervisor.step(NOW + 10, "gen-1")
+    assert not ops.sent, "実行中のturnへは期限前に割り込まない"
+    ops.replies.append("steered")
+    supervisor.step(NOW + 10 + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
+    assert len(ops.sent) == 1
+    body = re.search(r"本文 (\S+)", ops.sent[0][1])
+    assert body is not None and str(saved) in pathlib.Path(body[1]).read_text(encoding="utf-8")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 20 + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
+    assert len(ops.sent) == 1, "同じ報告で2回目の起こしを送らない"
+
+
+def test_notice_collected_with_the_end_is_delivered_once_with_both_bodies(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """公開担当の終了と通知が同じ待機の行で回収されても、通知の本文を終了の項目で1回だけ届ける。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    notice = tmp_path / "publisher.notices.md"
+    notice.write_text("後発のjob lint が失敗した", encoding="utf-8")
+    report = tmp_path / "publisher.md"
+    report.write_text("CI修正待ち", encoding="utf-8")
+    ops.seq = 1
+    ops.entries.append(
+        {
+            "seq": 1,
+            "keys": ["end:publisher:1:turn-1", "notice:publisher:n-1"],
+            "recipient": supervisor.supervisor_id,
+            "row": {
+                "session_id": "publisher",
+                "status": "completed",
+                "agent_message_path": str(report),
+                "notice_path": str(notice),
+            },
+        }
+    )
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    assert len(ops.sent) == 1
+    sent = ops.sent[0][1]
+    assert _ids(sent) == ["end-1"], "終了と通知を別の項目に重ねない"
+    assert "通知のファイルも読み、返却に無い事項" in sent
+    paths = re.findall(r"(?:本文|同じ回収で届いた通知（返却の本文とは別）:) (\S+)", sent)
+    assert [pathlib.Path(path).read_text(encoding="utf-8") for path in paths] == ["CI修正待ち", "後発のjob lint が失敗した"]
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 20, "gen-1")
+    assert len(ops.sent) == 1
 
 
 def test_rows_other_than_turn_ends_only_advance_the_read_position(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -521,18 +613,19 @@ def test_an_orchestrator_lost_to_a_reboot_is_replaced_by_the_restarted_superviso
     assert ops.stopped == [orchestrator]
 
 
-def test_user_message_and_quiet_period_wake_the_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    supervisor, orchestrator = _started(tmp_path, ops)
+def test_user_message_and_quiet_period_wake_the_orchestrator(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    supervisor, orchestrator, notes = boxed(tmp_path, ops, monkeypatch)
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 60, "gen-1")
     assert not ops.sent, "契機が無ければ起こさない"
 
-    inbox = tmp_path / "supervisor" / "inbox"
-    inbox.mkdir()
-    (inbox / "1.json").write_text(json.dumps({"text": "lane-02を止めて"}), encoding="utf-8")
+    put(notes, "lane-02を止めて")
     supervisor.step(NOW + 70, "gen-1")
     assert "lane-02を止めて" in ops.sent[-1][1]
-    assert not list(inbox.glob("*.json")), "送った伝言は送信済みへ移す"
+    supervisor.step(NOW + 75, "gen-1")
+    assert len([text for _, text in ops.sent if "lane-02を止めて" in text]) == 1, "印の判定が済んだ伝言は送り直さない"
 
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 70 + periodic.JOBS[0].interval, "gen-1")

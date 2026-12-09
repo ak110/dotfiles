@@ -41,6 +41,10 @@ _SETTING_USES = {
         "codex_weekly_reserve・configured_model・config_usage・process_loop_statusのCodex週次の取り置きの閾値",
         "端末のCodex週次枠の使い方に合わせて新規委譲を止める閾値を変える",
     ),
+    "codex_auto_reset": (
+        "codex_auto_reset・codex_start・codex_resetのCodex週次の利用上限での自動リセット",
+        "リセット権を持つアカウントで取り置きをやめ、利用上限でリセット権を使って委譲を続ける",
+    ),
     "account_settings": (
         "config_settings.account_rowを使う各読み取り箇所（manager_start・usage_limit_policy・codex_instructionsなど）",
         "利用枠の保護・待機・高速モードをアカウントごとに変える",
@@ -50,9 +54,9 @@ _SETTING_USES = {
         "仕事環境等でClaude CodeのCode Modeを無効化する",
     ),
     "codex_payg_provider": ("codex_connectionのprovider解決", "従量課金を許したproviderを指定する"),
-    "codex_explicit_credits_provider": (
-        "codex_connection.configured_providerとrecorded_explicit_kind",
-        "Codexでクレジット利用を明示した起動に使う専用APIプロバイダーを指定する",
+    "codex_credits_provider": (
+        "codex_connectionのprovider解決とconfig_resolution.connection_order",
+        "Codexの委譲先でクレジットを先に使い、--creditsの起動にも使うAPIプロバイダーを指定する",
     ),
     "claude_usage_limit_wait": ("config_usageのClaude使用量上限待機", "Claudeの上限待ちの時間枠を選ぶ"),
     "codex_usage_limit_wait": ("config_usageのCodex使用量上限待機", "Codexの上限待ちの時間枠を選ぶ"),

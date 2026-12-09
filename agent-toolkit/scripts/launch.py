@@ -65,6 +65,7 @@ lazy from agent_toolkit._common import (  # noqa: E402  # pylint: disable=wrong-
     diagnostic_redaction,  # noqa: E402  # pylint: disable=wrong-import-position,import-error
     dotfiles_mode,
     environment_usage,
+    forked_hook,
     inherited_venv,
     next_action,
     plugin_environment,
@@ -186,7 +187,7 @@ def main() -> int:
             if target == root / "agent_toolkit/hook.py":
                 # 親の強制終了時も、POSIXの子が依存環境を使う間は回収を防ぐ。
                 pass_fds = () if os.name == "nt" else (usage_lock.fileno(),)
-                return _run_hook(arguments, environment, pass_fds=pass_fds)
+                return _run_hook(arguments, environment, pass_fds=pass_fds, selected=selected)
             if options.agents_service:
                 if target != root / _AGENTS_SERVICE_TARGET:
                     parser.error("--agents-serviceは管理サービスの内部起動だけに使用する")
@@ -241,7 +242,9 @@ def _report_unprepared_hook(message: str) -> None:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": message}}, ensure_ascii=False))
 
 
-def _run_hook(arguments: list[str], environment: dict[str, str], *, pass_fds: tuple[int, ...]) -> int:
+def _run_hook(
+    arguments: list[str], environment: dict[str, str], *, pass_fds: tuple[int, ...], selected: Path | None = None
+) -> int:
     payload = sys.stdin.buffer.read()
     try:
         decoded = json.loads(payload)
@@ -263,9 +266,18 @@ def _run_hook(arguments: list[str], environment: dict[str, str], *, pass_fds: tu
         input_stream.write(payload)
         input_stream.seek(0)
         received: list[dict[str, str]] = []
+        # 依存環境のPythonが同じ処理系なら、2つ目の処理系を起動せずに分岐した子で本体を実行する。  pyfltr: allow-comment
+        site_packages = None if selected is None else forked_hook.environment_site_packages(Path(arguments[0]), selected)
         try:
             with _server_lifetime(
-                arguments, environment, received, None, stdin=input_stream, cwd=Path(cwd), pass_fds=pass_fds
+                arguments,
+                environment,
+                received,
+                None,
+                stdin=input_stream,
+                cwd=Path(cwd),
+                pass_fds=pass_fds,
+                fork_site_packages=site_packages,
             ) as process:
                 deadline = time.monotonic() + _HOOK_TIMEOUT
                 while True:
@@ -455,6 +467,7 @@ def _server_lifetime(
     inherit_stderr: bool = False,
     signal_scope: contextlib.ExitStack | None = None,
     pass_fds: tuple[int, ...] = (),
+    fork_site_packages: Path | None = None,
 ) -> Generator[subprocess.Popen[bytes]]:
     # Popen.__exit__の無期限waitを避け、bootstrap自身の有限なprocess group回収を使う。
     # 時間上限なし: 起動元（hook、MCP、CLI）へ終了状態を渡す中継であり、上限は起動元が持つ。
@@ -462,15 +475,26 @@ def _server_lifetime(
         from agent_toolkit._common import windows_job
 
         job = cleanup.enter_context(windows_job.WindowsJob()) if os.name == "nt" else None
-        process = windows_job.start_owned_process(
-            arguments,
-            job=job,
-            env=environment,
-            stdin=stdin,
-            cwd=cwd,
-            stderr=None if inherit_stderr else subprocess.PIPE,
-            pass_fds=pass_fds,
-        )
+        if fork_site_packages is not None and stdin is not None and cwd is not None and not inherit_stderr:
+            process: Any = forked_hook.start(
+                Path(arguments[0]),
+                arguments,
+                environment,
+                fork_site_packages,
+                stdin=stdin,
+                cwd=cwd,
+                pass_fds=pass_fds,
+            )
+        else:
+            process = windows_job.start_owned_process(
+                arguments,
+                job=job,
+                env=environment,
+                stdin=stdin,
+                cwd=cwd,
+                stderr=None if inherit_stderr else subprocess.PIPE,
+                pass_fds=pass_fds,
+            )
         if process.stderr is not None:
             cleanup.callback(process.stderr.close)
         try:

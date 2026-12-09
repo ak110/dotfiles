@@ -140,7 +140,7 @@ startup_documents:
 
 ## 条件と行動
 
-- 起動時はレビュー手順書の「着手時の確認」から、`再レビューせよ`では同書「再レビュー」から実行し、記録は同書「返却前の処理」と`agent-toolkit:exec-review/references/review-record-verdicts.md`の区分に従う。
+- 起動時はレビュー手順書の「着手時の確認」から、`再レビューせよ`では同書「再レビュー」から実行し、記録は同書「返却前の処理」と`agent-toolkit:exec-review/references/review-record.md`「条件別判定の区分」に従う。
 - 検証を実行する前に`agent-toolkit:exec-review/references/exec-review.md`「操作区分」と「レビュー対象HEADと異なる作業ツリーでの検証」を読んで従う。
   対象worktreeのHEADとbranchは変えず（`git checkout`・`git switch`・`git reset`をしない）、別のHEADで確かめる時は後者の節で作る作業ツリーを使う。
   レーンの担当がその後のcommitをbranchの外へ積み、統合の報告が拒否されるためである。

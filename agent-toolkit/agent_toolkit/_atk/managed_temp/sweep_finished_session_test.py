@@ -80,13 +80,17 @@ def _register(session_id: str, *, state: str, launcher: str | None = None) -> No
     assert session_registry.resolve(session_id).state is expected
 
 
-def _lease(session_id: str) -> None:
+def _lease(session_id: str, *, legacy: bool = False) -> None:
     notes = pathlib.Path(os.environ["AGENT_TOOLKIT_PRIVATE_NOTES"])
     entry = notes / "2026" / "10" / "20261025-000000-001.md"
     entry.parent.mkdir(parents=True, exist_ok=True)
     acquired = _NOW - datetime.timedelta(hours=1)
-    lease = wi_lease.Lease("lease-id", "host", session_id, True, True, acquired, acquired + wi_lease.TTL)
-    metadata = {"type": "awi", "state": "processing", wi_lease.KEY: lease.to_frontmatter()}
+    if legacy:
+        held = wi_lease.Lease("lease-id", "host", session_id, True, True, acquired, acquired + wi_lease.LEGACY_TTL)
+        metadata = {"type": "awi", "state": "processing", wi_lease.LEGACY_KEY: held.to_frontmatter()}
+    else:
+        owner = wi_lease.Owner("owner-id", "host", wi_lease.Kind.DELEGATE, session_id, None, acquired)
+        metadata = {"type": "awi", "state": "processing", wi_lease.KEY: owner.to_frontmatter()}
     entry.write_text(wi_frontmatter.serialize_frontmatter(metadata, "# 処理中\n"), encoding="utf-8")
     assert finished_sessions.processing_sessions(notes) == {session_id}
 
@@ -115,7 +119,7 @@ def test_finished_session_is_reclaimed_after_one_day(case: str, dead_token: str)
 
 @pytest.mark.parametrize(
     "case",
-    ["live-owner", "recent", "pending", "live-ancestor", "leased", "registry-running", "undetermined"],
+    ["live-owner", "recent", "pending", "live-ancestor", "leased", "legacy-leased", "registry-running", "undetermined"],
 )
 def test_session_outside_early_reclaim_is_kept(case: str, dead_token: str, monkeypatch: pytest.MonkeyPatch) -> None:
     owner = {"live-owner": sweep.owner_token(), "undetermined": None}.get(case, dead_token)
@@ -127,8 +131,8 @@ def test_session_outside_early_reclaim_is_kept(case: str, dead_token: str, monke
         # 委譲元の登録簿は解放済みでも、領域の`.owner-process`で生存を確かめられる。  # pyfltr: allow-comment
         _register("parent", state="released")
         _session("parent", owner=sweep.owner_token())
-    elif case == "leased":
-        _lease("kept")
+    elif case in {"leased", "legacy-leased"}:
+        _lease("kept", legacy=case == "legacy-leased")
     elif case == "registry-running":
         _register("kept", state="running")
     _age(area, 0.5 if case == "recent" else 2)

@@ -313,3 +313,15 @@ def test_distributed_playbook_assembles_every_launch_kind(kind: LaunchKind) -> N
 # test-copy-contract: 起動側とhook側の区分を比べ、スキルを使わない軽量の委譲先へスキルの起動を案内する不整合を防ぐ。
 def test_lightweight_launch_kinds_match_hook_copy() -> None:
     assert delegated_session.LIGHTWEIGHT_LAUNCH_KINDS == launch_prompts.LIGHTWEIGHT_LAUNCH_KINDS
+
+
+def test_explore_prohibition_excludes_own_work_contract() -> None:
+    exception = "起動の通知が示す自分の作業契約の1ファイルの記入・更新はこの禁止に含まない"
+    launch_prompts._playbook_lines.cache_clear()  # pylint: disable=protected-access
+    delivered = launch_prompts.launch_prompt("explore")
+    capabilities = launch_prompts.EXPLORE_CAPABILITIES
+    assert exception in capabilities
+    assert "読むだけにし" in capabilities
+    role = delivered.replace(capabilities, "")
+    assert exception in role
+    assert "読むだけにし" in role

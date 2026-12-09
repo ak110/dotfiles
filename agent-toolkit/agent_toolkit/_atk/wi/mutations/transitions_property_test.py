@@ -27,7 +27,7 @@ _DESTINATION = {
     "remove": None,
 }
 _SOURCES = {
-    "start-processing": {"inbox"},
+    "start-processing": {"inbox", "processing"},
     "return-to-inbox": {"processing", "adopted", "rejected"},
     "hold": {"inbox", "processing", "adopted", "rejected"},
     "unhold": {"hold"},
@@ -133,7 +133,7 @@ def test_bulk_actor_cooldown_and_repeat_contract(monkeypatch: pytest.MonkeyPatch
     ) == [first.name, second.name]
     first_held = first.read_text(encoding="utf-8")
     second_held = second.read_text(encoding="utf-8")
-    assert "state: processing\n" in first_held and "lease:\n" in first_held
+    assert "state: processing\n" in first_held and "owner:\n" in first_held
 
     processing = first
     with pytest.raises(_wi_web_input.WebInputError):
@@ -152,13 +152,12 @@ def test_bulk_actor_cooldown_and_repeat_contract(monkeypatch: pytest.MonkeyPatch
         action="return-to-inbox",
         filenames=[first.name],
         now=_NOW,
-        cooldown_days=3,
-        cooldown_reason="上流の公開待ち",
+        cooldown=mutation_transitions.Cooldown("2026-10-08T00:00:00+00:00", "公開予定日が10-08と告知されている"),
         storage=_wi_sync.Storage(local_only=True),
     )
     returned = first
     assert "cooldown_until: '2026-10-08T00:00:00+00:00'" in returned.read_text(encoding="utf-8")
-    assert "lease:" not in returned.read_text(encoding="utf-8")
+    assert "owner:" not in returned.read_text(encoding="utf-8")
     assert second.read_text(encoding="utf-8") == second_held
 
     snapshot = returned.read_bytes()
@@ -168,8 +167,7 @@ def test_bulk_actor_cooldown_and_repeat_contract(monkeypatch: pytest.MonkeyPatch
             action="return-to-inbox",
             filenames=[first.name],
             now=_NOW,
-            cooldown_days=3,
-            cooldown_reason="上流の公開待ち",
+            cooldown=mutation_transitions.Cooldown("2026-10-08T00:00:00+00:00", "公開予定日が10-08と告知されている"),
             storage=_wi_sync.Storage(local_only=True),
         )
     assert returned.read_bytes() == snapshot

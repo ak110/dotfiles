@@ -319,7 +319,7 @@ def read_local_cost(context: SessionsContext, engine: str, raw_path: str) -> dic
         state_dir=context.state_dir,
         slim=context.state.slim_records,
     )
-    if estimated.complete:
+    if estimated.reusable:
         context.state.family_costs.put(pathlib.Path(raw_path), estimated.members, estimated.cost, started_ns)
     return estimated.cost
 

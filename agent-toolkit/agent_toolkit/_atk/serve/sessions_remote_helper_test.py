@@ -66,19 +66,29 @@ class _RemoteRuntimeOnly(importlib.abc.MetaPathFinder):
 
 
 sys.meta_path.insert(0, _RemoteRuntimeOnly())
-helper_path, operation = sys.argv[1:]
-sys.argv = [helper_path, operation]
+helper_path, *operation = sys.argv[1:]
+sys.argv = [helper_path, *operation]
 namespace = {"__name__": "__main__", "__file__": helper_path}
 with open(helper_path, encoding="utf-8") as file:
     exec(compile(file.read(), helper_path, "exec"), namespace)
 """
 
 
-@pytest.mark.parametrize("operation", ["list", "serve", "agents-list", "agents-list-all"])
-def test_helper_imports_only_remote_runtime_dependencies(operation: str) -> None:
+@pytest.mark.parametrize(
+    "operation",
+    [
+        ["list"],
+        ["serve"],
+        ["agents-list"],
+        ["agents-list-all"],
+        ["process-loop-running"],
+        ["process-loop-transcript", "-", "5"],
+    ],
+)
+def test_helper_imports_only_remote_runtime_dependencies(operation: list[str]) -> None:
     helper_path = pathlib.Path(__file__).resolve().parents[3] / "scripts" / "atk_serve_sessions_remote_helper.py"
     completed = subprocess.run(
-        [sys.executable, "-c", _RESTRICTED_RUNNER, str(helper_path), operation],
+        [sys.executable, "-c", _RESTRICTED_RUNNER, str(helper_path), *operation],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -92,10 +102,14 @@ def test_helper_imports_only_remote_runtime_dependencies(operation: str) -> None
     assert completed.stderr == ""
     payload = json.loads(completed.stdout)
     assert "read_failure" not in payload, payload
-    if operation == "list":
+    if operation == ["list"]:
         assert payload["entries"] == []
-    elif operation.startswith("agents-list"):
+    elif operation[0].startswith("agents-list"):
         assert payload["roots"] == []
+    elif operation[0] == "process-loop-running":
+        assert payload == {"running": False}
+    elif operation[0] == "process-loop-transcript":
+        assert payload == {"events": [], "before": None, "running": False}
     else:
         assert payload["type"] == "ready"
 
@@ -489,7 +503,7 @@ def test_remote_helper_serve_mode_answers_agents_list_during_a_long_scan(monkeyp
 
     monkeypatch.setattr(helper, "_start_watch", lambda: (None, None))
     monkeypatch.setattr(helper, "_list_payload", slow_scan)
-    monkeypatch.setattr(helper, "_agents_payload", lambda _op: {"roots": [], "records": {}})
+    monkeypatch.setattr(helper, "_agents_payload", lambda *_args: {"roots": [], "records": {}})
     monkeypatch.setattr(sys, "stdin", io.StringIO('{"id": 1, "op": "list"}\n{"id": 2, "op": "agents-list"}\n'))
     output = Output()
     monkeypatch.setattr(sys, "stdout", output)
@@ -499,6 +513,48 @@ def test_remote_helper_serve_mode_answers_agents_list_during_a_long_scan(monkeyp
     responses = [json.loads(line) for line in output.getvalue().splitlines() if '"response"' in line]
     assert [response["id"] for response in responses] == [2, 1]
     assert responses[1]["agents_list_answered_during_scan"] is True
+
+
+def test_remote_helper_serve_mode_answers_reads_while_process_loop_status_is_collected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """process-loopの集計中も、稼働の照会・発話・記録の読み取りが集計の終わりを待たずに応答する。  pyfltr: allow-comment"""
+    helper = _load_remote_helper()
+    answered = {2: threading.Event(), 3: threading.Event(), 4: threading.Event()}
+
+    class Output(io.StringIO):
+        def write(self, text: str) -> int:
+            for key, event in answered.items():
+                if f'"id": {key},' in text:
+                    event.set()
+            return super().write(text)
+
+    def payload(op: str, _args: object) -> dict[str, object]:
+        if op == helper.process_loop_remote.STATUS:
+            during = all(event.wait(timeout=5) for event in answered.values())
+            return {"status": {"reads_answered_during_collect": during}}
+        if op == helper.process_loop_remote.RUNNING:
+            return {"running": True}
+        return {"events": [], "before": None, "running": True}
+
+    monkeypatch.setattr(helper, "_start_watch", lambda: (None, None))
+    monkeypatch.setattr(helper.process_loop_remote, "payload", payload)
+    monkeypatch.setattr(helper, "_read_payload", lambda _path: {"events": []})
+    requests = [
+        {"id": 1, "op": "process-loop-status", "at": 0, "previous": None},
+        {"id": 2, "op": "process-loop-running"},
+        {"id": 3, "op": "process-loop-transcript", "before": None, "limit": 5},
+        {"id": 4, "op": "read", "path": "x"},
+    ]
+    monkeypatch.setattr(sys, "stdin", io.StringIO("".join(json.dumps(request) + "\n" for request in requests)))
+    output = Output()
+    monkeypatch.setattr(sys, "stdout", output)
+
+    assert helper._serve() == 0
+
+    responses = [json.loads(line) for line in output.getvalue().splitlines() if '"response"' in line]
+    assert [response["id"] for response in responses][-1] == 1
+    assert responses[-1]["status"] == {"reads_answered_during_collect": True}
 
 
 @pytest.mark.asyncio

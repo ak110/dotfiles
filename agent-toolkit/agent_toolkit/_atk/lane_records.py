@@ -443,6 +443,26 @@ def branch_scope(repo: pathlib.Path, base_branch: str) -> str | None:
     return config_repositories.branch_slug(base_branch) if registered else None
 
 
+def registered_branch(repo: pathlib.Path, branch: str) -> str:
+    """作業branchのupstreamがoriginの登録した系統なら、その系統を返す。
+
+    `--integration-worktree`の作業branch（`worktree-process-loop`など）は登録の系統に無く、
+    そのまま上限の算出に使うと候補が0件になる。upstreamが無いか登録に無ければ`branch`を返す。  pyfltr: allow-comment
+    """
+    try:
+        settings = config_settings.repository_branch_settings()
+        location = config_repositories.locate(repo) if settings else None
+        registered = settings.get(location.repo_id) if location is not None else None
+        if registered is None or branch in registered.branches:
+            return branch
+        if git(repo, "config", "--get", f"branch.{branch}.remote") != "origin":
+            return branch
+        upstream = git(repo, "config", "--get", f"branch.{branch}.merge").removeprefix("refs/heads/")
+    except OSError, UnicodeError, ValueError:
+        return branch
+    return upstream if upstream in registered.branches else branch
+
+
 def lane_limit(repo: pathlib.Path, base_branch: str, selection_file: pathlib.Path | None = None) -> int:
     """レーン数の上限を、対象リポジトリ・系統の着手可能な候補の件数`N`から`(N+9)//10`（1以上）で算出する。
 
@@ -647,6 +667,7 @@ def command_receipt(observed: dict[str, typing.Any]) -> dict[str, typing.Any]:
             "signal",
             "failure",
             "reused_from",
+            "narrowed_from",
         )
         if key in observed
     }

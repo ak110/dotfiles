@@ -54,7 +54,8 @@ _BROKEN_STORED_NEXT_ACTION = recover_from_failure(
 )
 _EDITABLE_STATE_NEXT_ACTION = (
     "inbox・processing・holdの項目を指定する。終了した項目は"
-    "`atk wi hold <ファイル名> --state <adopted|rejected>`（現在の状態を指定）でholdへ戻してから編集する"
+    "`atk wi return-to-inbox <ファイル名> --state <adopted|rejected>`（現在の状態を指定）でinboxへ戻し、"
+    "`atk wi start-processing`で着手してから編集する"
 )
 _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
     "state": "状態はatk wiの状態遷移コマンドで変更する",
@@ -65,7 +66,10 @@ _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
         "frontmatterからcooldown_reasonを除き、解除の契機は"
         "`atk wi edit <FILE> --cooldown-until <日時> --cooldown-reason <文>`で設定する"
     ),
-    "hold_record": "frontmatterからhold_recordを除いて再実行する（保留の記録はatk wi holdが記録する）",
+    "cooldown_recheck": "frontmatterからcooldown_recheckを除き、再確認は`atk wi edit <FILE> --recheck`で設定する",
+    "owner": "frontmatterからownerを除いて再実行する（所有は`atk wi start-processing`が記録する）",
+    "lease": "frontmatterからleaseを除いて再実行する（旧版の所有の記録で、atkが読み取りにだけ使う）",
+    "hold_record": "frontmatterからhold_recordを除いて再実行する（撤去した保留の記録で、新しく書けない）",
     "effect_check": "frontmatterからeffect_checkを除いて再実行する（effect_checkは廃止した効果確認の記録で、新しく書けない）",
     "repair_target": "frontmatterからrepair_targetを除いて再実行する（repair_targetはatkが記録する）",
     "repair_kind": "frontmatterからrepair_kindを除いて再実行する（repair_kindはatkが記録する）",

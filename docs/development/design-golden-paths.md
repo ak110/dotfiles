@@ -22,7 +22,7 @@
     全件の実行（master・develop・release・統合候補・PR・初回push・判定できない入力）でも、JUnitに現れた経路の試験のskipを失敗にする。
   - 指定の実在・持ち主のglobの鮮度・持ち主の一意性・形式検証スキルの実在は`golden_paths_invariant_test.py`が確かめる。
 - 全件実行の条件（`scripts/ci_scope.py`）は変えていない。
-  抑制コメントやskipの追加そのものを遮断する検査は置かない（[過剰設計の抑制](concepts-overengineering.md)）。
+  抑制コメントやskipの追加そのものを遮断する検査は置かない（迂回防止は`agent-basics:design-standards/SKILL.md`「進行を止める判定の条件」のとおり認可・安全・データ保全・公開契約の保護に限る）。
   経路の試験が実行されたかの確認は、検査が働いたことの確認として置いた。
 
 ## 機械で確かめない決まり
@@ -30,8 +30,8 @@
 - 台帳に載せる経路の選択（ユーザーへの影響と継続費用で選ぶ）は判断であり、検査にしない。
   載せる・外す時は本書「外した流れ」を更新する。
 - process-loopのオーケストレーター（LLM）の判断（選定、並行数、公開の時機、/interveneで伝える内容）は試験の対象にしない。
-  コードはオーケストレーターの判断を置き換えない（[process-loopの設計コンセプト](concepts-process-loop.md)）。
-  経路の試験は、スーパーバイザー・CLI・レーン・リースなどコードの契約に置く。
+  コードはオーケストレーターの判断を置き換えない（[判断とコードの分担](design-process-loop-llm-orchestrator.md#判断とコードの分担)）。
+  経路の試験は、スーパーバイザー・CLI・レーン・WIの所有などコードの契約に置く。
 
 ## process-loop周りの3時点比較
 
@@ -92,7 +92,7 @@
   `process-loop-orchestrator-instructions`として、委譲プロンプトとスキルが指す`atk`のサブコマンドとオプションの実在を確かめる。
 - レーンの統合と回収は修正が最も多く、`lane-machine-interleavings`の撤去で全順序の検査を失った。
   `process-loop-lanes`は公開入口から通す既存の試験を結び付けた。
-- 選定とリース（`process-loop-selection`）は`process_flow_e2e_test.py`の通しとリースの競合の試験を結び付けた。
+- 選定と所有（`process-loop-selection`）は`process_flow_e2e_test.py`の通しと所有の競合の試験を結び付けた。
 - オーケストレーターが質問で止まらないこと（予備調査の候補G）は、`e7e39665e`で質問できる状態へ戻した意図的な変更であり、台帳に載せない。
 
 ## 形式検証の判定

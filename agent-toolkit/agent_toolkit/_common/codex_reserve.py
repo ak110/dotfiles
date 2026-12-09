@@ -103,6 +103,23 @@ def observed(*, now: float | None = None, margin_percent: str = "") -> Reserve |
     return Reserve(plan, used, effective, resets_at, observed_at)
 
 
+def limit_reached_reset(*, now: float | None = None) -> float | None:
+    """週次枠の上限到達（取り置きの閾値ではない）を観測していれば次回のリセット時刻を返す。  pyfltr: allow-comment"""
+    current = time.time() if now is None else now
+    try:
+        snapshot = usage_observation.snapshot(now=current, include_history=False)
+        profile = usage_settings.read_metadata("codex")
+    except OSError, ValueError:
+        return None
+    window = usage_forecast.codex_weekly_window(snapshot, profile)
+    if window is None:
+        return None
+    resets_at = _number(window.get("resets_at"))
+    if resets_at is None or resets_at <= current:
+        return None
+    return resets_at if usage_forecast.forecast(window, now=current).kind == "reached" else None
+
+
 def stale(reserve: Reserve | None, *, now: float | None = None) -> bool:
     current = time.time() if now is None else now
     return reserve is None or current - reserve.observed_at > STALE_SECONDS

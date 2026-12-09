@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import datetime
 import pathlib
 import typing
 
+from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import attachments as _attachments
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
@@ -13,8 +15,6 @@ from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import (
-    WI_COOLDOWN_REASON_KEY,
-    WI_HOLD_RECORD_KEY,
     WI_STATE_ADOPTED,
     WI_STATE_HOLD,
     WI_STATE_INBOX,
@@ -29,15 +29,36 @@ from agent_toolkit._atk.wi.mutations.targets import (
 )
 
 
+@dataclasses.dataclass(frozen=True)
+class Cooldown:
+    """return-to-inboxで変える冷却期限。`until`は既知の時刻（正規化済み）、`recheck`は再確認、`clear`は解除。
+
+    どれも指定しなければ保存済みの待ちを変えない。  pyfltr: allow-comment
+    """
+
+    until: str | None = None
+    reason: str | None = None
+    recheck: bool = False
+    clear: bool = False
+
+    @property
+    def specified(self) -> bool:
+        return self.until is not None or self.recheck or self.clear
+
+
 def _update_transition_metadata(
     paths: list[pathlib.Path],
     *,
     action: str,
     now: datetime.datetime,
-    cooldown_days: int | None,
-    cooldown_reason: str | None,
+    cooldown: Cooldown,
 ) -> None:
-    if action not in {"start-processing", "return-to-inbox"}:
+    """待ちは明示した時だけ変え、着手と差し戻しでは保つ。終了（採否）では役目を終えた待ちを外す。
+
+    着手で待ちを外すと、本文だけ直して戻した項目が期限より前に選定へ戻り、再確認の回数も失うためである。
+    pyfltr: allow-comment
+    """
+    if action not in {"return-to-inbox", "adopt", "reject"}:
         return
     for path in paths:
         text = path.read_text(encoding="utf-8")
@@ -45,14 +66,14 @@ def _update_transition_metadata(
         if parsed is None:
             continue
         data, body = parsed
-        if action == "return-to-inbox" and cooldown_days is not None:
-            deadline = now.astimezone(datetime.UTC) + datetime.timedelta(days=cooldown_days)
-            data.pop(WI_COOLDOWN_REASON_KEY, None)
-            data.pop("cooldown_until", None)
-            data["cooldown_until"] = deadline.isoformat()
-            data[WI_COOLDOWN_REASON_KEY] = cooldown_reason
+        if action in {"adopt", "reject"} or cooldown.clear:
+            _waits.clear_deadline(data)
+        elif cooldown.recheck:
+            _waits.set_recheck(data, body, path.name, now)
+        elif cooldown.until is not None and cooldown.reason is not None:
+            _waits.set_known_deadline(data, cooldown.until, cooldown.reason)
         else:
-            data.pop("cooldown_until", None)
+            continue
         updated = _frontmatter.serialize_frontmatter(data, body)
         if updated != text:
             atomic_write_text(path, updated)
@@ -65,11 +86,9 @@ def _apply_transition(
     now: datetime.datetime,
     note: str | None,
     commit_values: dict[pathlib.Path, CommitMetadata | list[CommitMetadata] | None],
-    cooldown_days: int | None,
+    cooldown: Cooldown,
     answer_notes: dict[pathlib.Path, str],
-    lease: _lease.Lease | None,
-    cooldown_reason: str | None = None,
-    hold_reason: str | None = None,
+    lease: _lease.Owner | None,
 ) -> None:
     destination_name = {
         "start-processing": WI_STATE_PROCESSING,
@@ -83,8 +102,7 @@ def _apply_transition(
         for path in paths:
             path.unlink()
         return
-    _update_transition_metadata(paths, action=action, now=now, cooldown_days=cooldown_days, cooldown_reason=cooldown_reason)
-    held = _waits.hold_record(now, hold_reason) if action == "hold" else None
+    _update_transition_metadata(paths, action=action, now=now, cooldown=cooldown)
     for path in paths:
         if action in {"adopt", "reject"}:
             _wi_entries.stamp_result(
@@ -100,9 +118,8 @@ def _apply_transition(
         if action in {"return-to-inbox", "hold"} and _wi_entries.entry_state_of(path) in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
             body = _wi_entries.without_last_result_section(body)
         data["state"] = destination_name
-        if held is not None:
-            data[WI_HOLD_RECORD_KEY] = held
         if lease is not None:
+            data.pop(_lease.LEGACY_KEY, None)
             data[_lease.KEY] = lease.to_frontmatter()
         atomic_write_text(path, _frontmatter.serialize_frontmatter(data, body))
 
@@ -141,30 +158,33 @@ def transition_entries(
     force: bool = False,
     state: str | None = None,
     expected_content: str | None = None,
-    cooldown_days: int | None = None,
+    cooldown: Cooldown | None = None,
     local_worktree: pathlib.Path | None = None,
     skip_push: bool = False,
     actor_is_agent: bool = False,
     inbox_with_commit: list[str] | None = None,
-    lease: _lease.Lease | None = None,
+    lease: _lease.Owner | None = None,
     answer_dispositions: str | None = None,
-    cooldown_reason: str | None = None,
-    hold_reason: str | None = None,
+    user_instruction: bool = False,
+    force_lease_reason: str | None = None,
 ) -> list[str]:
+    cooldown = cooldown or Cooldown()
+    normalized_force_lease: str | None = None
+    if force_lease_reason is not None:
+        normalized_force_lease = force_lease_reason.strip()
+        if not normalized_force_lease:
+            raise ValueError("--force-leaseには空でない理由を指定する")
     _preflight.validate_transition_options(
         action,
         filenames,
         state=state,
         expected_content=expected_content,
-        cooldown_days=cooldown_days,
-    )
-    cooldown_reason, hold_reason = _preflight.validate_wait_options(
-        action, cooldown_days=cooldown_days, cooldown_reason=cooldown_reason, hold_reason=hold_reason
+        cooldown=cooldown,
     )
     inbox_dir = private_notes / WI_STATE_INBOX
     _wi_filenames.validate_filenames_only(filenames, inbox_dir)
-    # ローカル保存は上流の着手し直しを確かめずに保存するため、リースのある項目は同期して変える。  # pyfltr: allow-comment
-    synchronous = actor_is_agent and action != "start-processing" and not skip_push and _lease.leased(private_notes, filenames)
+    # ローカル保存は上流の着手し直しを確かめずに保存するため、所有のある項目は同期して変える。  # pyfltr: allow-comment
+    synchronous = actor_is_agent and not skip_push and _lease.leased(private_notes, filenames)
     with (
         _wi_sync.local_save(False) if synchronous else contextlib.nullcontext(),
         storage.mutation(private_notes, push_pending=True, skip_push=skip_push) as mutation,
@@ -178,15 +198,25 @@ def transition_entries(
             missing_is_conflict=missing_is_conflict,
             actor_is_agent=actor_is_agent,
         )
+        _preflight.reject_agent_hold(paths, action=action, actor_is_agent=actor_is_agent, user_instruction=user_instruction)
         _preflight.validate_transition_targets(
             paths,
             action=action,
             target_repo=target_repo,
             expected_content=expected_content,
-            cooldown_days=cooldown_days,
-            force=force,
+            cooldown=cooldown,
+            # エージェントが削除できるprocessingは所有を持つ項目だけで、  # pyfltr: allow-comment
+            # 解決の時点で確かめているため`--force`を求めない。  # pyfltr: allow-comment
+            force=force or (actor_is_agent and action == "remove"),
         )
-        lease_check = _lease.guard(private_notes, paths) if actor_is_agent and action != "start-processing" else None
+        if actor_is_agent and normalized_force_lease is not None:
+            _outcome.report_warning(
+                f"リース不一致チェックを--force-leaseによりバイパスした（理由: {normalized_force_lease}）",
+                next_action="バイパスした理由とコマンド・リースの不具合を報告に残し、必要なら再発防止のAWIを起票してください",
+            )
+            lease_check = None
+        else:
+            lease_check = _lease.guard(private_notes, paths) if actor_is_agent else None
         answer_notes = _preflight.answer_disposition_notes(
             paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
         )
@@ -207,11 +237,9 @@ def transition_entries(
             now=now,
             note=note,
             commit_values=commit_values,
-            cooldown_days=cooldown_days,
+            cooldown=cooldown,
             answer_notes=answer_notes,
             lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
-            cooldown_reason=cooldown_reason,
-            hold_reason=hold_reason,
         )
         for path in attachment_paths:
             path.unlink()
@@ -235,26 +263,24 @@ def apply_bulk_transition(
     now: datetime.datetime,
     note: str | None,
     commit: str | list[str] | None,
-    cooldown_days: int | None,
+    cooldown: Cooldown | None,
     local_worktree: pathlib.Path | None,
     skip_push: bool,
     inbox_with_commit: list[str],
-    lease: _lease.Lease | None = None,
+    lease: _lease.Owner | None = None,
     actor_is_agent: bool = False,
     answer_dispositions: str | None = None,
-    cooldown_reason: str | None = None,
-    hold_reason: str | None = None,
+    user_instruction: bool = False,
 ) -> list[str]:
-    cooldown_reason, hold_reason = _preflight.validate_wait_options(
-        action, cooldown_days=cooldown_days, cooldown_reason=cooldown_reason, hold_reason=hold_reason
-    )
+    cooldown = cooldown or Cooldown()
     paths = [entry[0] for entry in candidates]
+    _preflight.reject_agent_hold(paths, action=action, actor_is_agent=actor_is_agent, user_instruction=user_instruction)
     _preflight.validate_transition_targets(
         paths,
         action=action,
         target_repo=target_repo,
         expected_content=None,
-        cooldown_days=cooldown_days,
+        cooldown=cooldown,
         force=True,
     )
     commit_values = commit_values_by_path(paths, commit, local_worktree, discover=action == "adopt")
@@ -262,7 +288,7 @@ def apply_bulk_transition(
         paths, action=action, actor_is_agent=actor_is_agent, raw=answer_dispositions
     )
     inbox_with_commit.extend(_inbox_names_with_commit({entry[0]: entry[3] for entry in candidates}, commit_values))
-    lease_check = _lease.guard(notes, paths) if actor_is_agent and action != "start-processing" else None
+    lease_check = _lease.guard(notes, paths) if actor_is_agent else None
     originals = _wi_sync.claim_snapshot(notes, paths) if action == "start-processing" else None
     _apply_transition(
         paths,
@@ -271,22 +297,15 @@ def apply_bulk_transition(
         lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
         note=note,
         commit_values=commit_values,
-        cooldown_days=cooldown_days,
+        cooldown=cooldown,
         answer_notes=answer_notes,
-        cooldown_reason=cooldown_reason,
-        hold_reason=hold_reason,
     )
     message = _transition_commit_message(action, len(paths), note)
     changed = [str(path.relative_to(notes)) for path in paths]
-    if lease_check is not None and not skip_push:
+    if action == "start-processing":
+        _wi_sync.commit_and_push(notes, message, changed, skip_push=skip_push, exclusive_claim=True, claim_originals=originals)
+    elif lease_check is not None and not skip_push:
         _wi_sync.commit_guarded(notes, message, changed, lease_check)
     else:
-        _wi_sync.commit_and_push(
-            notes,
-            message,
-            changed,
-            skip_push=skip_push,
-            exclusive_claim=action == "start-processing",
-            claim_originals=originals,
-        )
+        _wi_sync.commit_and_push(notes, message, changed, skip_push=skip_push)
     return [path.name for path in paths]

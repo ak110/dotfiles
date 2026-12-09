@@ -74,6 +74,16 @@ def _check_verdicts(name: str, expected: set[str], result: str, corrected: set[s
         if match := pattern.fullmatch(line):
             verdicts[match[1]].append((match[2], match[3]))
     failures = []
+    rejects = [
+        number
+        for number, received in verdicts.items()
+        if len(received) == 1 and received[0][0] == "未達" and _qualifier(received[0][1]) == "reject"
+    ]
+    if rejects and name not in review_contract.rejected_wis(result):
+        failures.append(
+            "`reject`は全体を不採用にしたWIだけに使い、全ての完成条件行を`未達 — 根拠: reject …`にする"
+            f"（reject: 完成条件{'・'.join(sorted(rejects))}）"
+        )
     for line in result.splitlines():
         if match := re.match(rf"{re.escape(name)} (完成条件[^\s:]*[〜～・][^\s:]*):", line):
             failures.append(
@@ -89,7 +99,8 @@ def _check_verdicts(name: str, expected: set[str], result: str, corrected: set[s
         elif len(received) != 1:
             failures.append(f"完成条件{number}: 判定が無いか重複している")
         elif number not in corrected and not _acceptable(*received[0], pending_observation=pending_observation):
-            failures.append(f"完成条件{number}: {received[0][0]}")
+            hint = review_contract.pending_separator_hint(*received[0]) if pending_observation else ""
+            failures.append(f"完成条件{number}: {received[0][0]}{hint}")
     if failures:
         raise ValueError(f"{name}: " + " / ".join(failures))
 
@@ -98,12 +109,16 @@ def _acceptable(verdict: str, evidence: str, *, pending_observation: bool) -> bo
     if verdict == "達成":
         return True
     # pyfltr: allow-comment — 受領側が認可と実物を判定し、この検査は受理できる判定区分だけを通す。
-    qualifier = re.split(r"[:：\s]", evidence, maxsplit=1)[0]
+    qualifier = _qualifier(evidence)
     if verdict == "未達":
-        return qualifier == "失効"
+        return qualifier in {"失効", "reject"}
     return qualifier == "任意の判断材料" or (
         pending_observation and review_contract.pending_observation_verdict(verdict, evidence)
     )
+
+
+def _qualifier(evidence: str) -> str:
+    return re.split(r"[:：\s]", evidence, maxsplit=1)[0]
 
 
 def _verification_matches(path: pathlib.Path, name: str, number: str, head: str) -> bool:
@@ -313,6 +328,8 @@ def _emit_template(original_paths: list[pathlib.Path], contract: pathlib.Path | 
         "注記: 行の名前・番号・原文は変えず、判定と根拠だけを観測してから書き換える。"
         "除外した原文要求の行は消し、`<WI> 引用除外<N>.<K>: <区分> — 根拠: <出所と理由>`を足す"
         "（Nは引用照合の番号、Kはそのブロックでの原文要求の出現順）。"
+        "全体を`reject`で不採用にしたWIは、全ての完成条件行を`未達 — 根拠: reject: <不採用根拠の絶対パスと節名>`にし、"
+        "原文要求の行は消して`引用除外<N>: reject`と`引用照合<N>: 除外`を書く。"
         "引用照合の`達成`の根拠には対応する原文要求の番号（`原文要求1・2`か`原文要求1〜3`）を書く",
         file=sys.stderr,
     )

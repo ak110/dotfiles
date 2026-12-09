@@ -34,7 +34,7 @@ class Entry:
 
 def entries(state_root: pathlib.Path | None = None) -> dict[str, Entry]:
     state_root = _state_paths.state_dir() if state_root is None else state_root
-    listed = _listed(session_registry.registry_directory(state_root), depth=1, valid=bool)
+    listed = listed_records(session_registry.registry_directory(state_root), depth=1, valid=bool)
     return derived_index.refreshed(
         state_root / "agents-server" / "sessions-index.json",
         derived_index.code_version(__name__),
@@ -43,6 +43,14 @@ def entries(state_root: pathlib.Path | None = None) -> dict[str, Entry]:
         _encode_entry,
         _decode_entry,
     )
+
+
+def delegation_children(*, state_root: pathlib.Path | None = None) -> dict[str, list[str]]:
+    children: dict[str, list[str]] = {}
+    for sid, entry in entries(state_root).items():
+        if entry.launcher is not None and session_launchers.valid_launcher(sid):
+            children.setdefault(entry.launcher, []).append(sid)
+    return children
 
 
 def child_session_ids(launcher_session_id: str, *, state_root: pathlib.Path | None = None) -> tuple[str, ...]:
@@ -130,7 +138,7 @@ def _decode_entry(fields: list[Any]) -> Entry:
     return Entry(launcher, cwd, tuple(instances), *flags)
 
 
-def _listed(
+def listed_records(
     directory: pathlib.Path, *, depth: int, valid: Callable[[str], bool]
 ) -> Iterable[tuple[str, pathlib.Path, list[int]]]:
     try:
@@ -141,7 +149,7 @@ def _listed(
     for item in items:
         if depth > 1:
             if item.is_dir(follow_symlinks=False):
-                for name, path, identity in _listed(pathlib.Path(item.path), depth=depth - 1, valid=valid):
+                for name, path, identity in listed_records(pathlib.Path(item.path), depth=depth - 1, valid=valid):
                     yield f"{item.name}/{name}", path, identity
             continue
         stem = item.name[: -len(".json")]

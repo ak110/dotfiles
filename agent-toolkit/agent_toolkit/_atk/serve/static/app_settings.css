@@ -71,6 +71,7 @@
   flex: none;
   white-space: nowrap;
 }
+#settings-content details[open] > summary > .settings-account-badge { display: none; }
 #settings-content .settings-draft-state {
   flex: none;
   inline-size: .5rem;

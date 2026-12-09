@@ -57,17 +57,30 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
 5. マージ後にリリースを統合先へ取り込む。
    1. `git fetch origin master`の後、PRの`mergeCommit.oid`と`origin/master`が一致することを確かめ、以降のGit操作は`origin/master`を基準にする。
    2. `git worktree list --porcelain`で`branch refs/heads/develop`を持つ統合先worktreeを探す。
-      統合先が1件なら `git fetch origin develop` で取得した `origin/develop` の完全OIDを記録し、
-      `atk lane merge-release` にそのOIDを `--upstream-head`、確認した `origin/master` の完全OIDを `--release-head` で渡す。
+      統合先が1件なら `git fetch origin develop` で取得した `origin/develop` の完全OIDを記録する。
+      リリースのPRなら、取り込みの前にそのOIDでstatuslineの版を照合する（`release-dotfiles`の工程2の照合の2回目）。
+      `BASE_SHA=<release branchの元にした候補の完全OID> CURRENT_SHA=<記録したOID> uv run --frozen python scripts/check_statusline_version.py`を実行し、終了0の時だけ取り込みへ進む。
+      候補の完全OIDは`release-dotfiles`の工程6が渡した値を使い、停止の返却と再開へも同じ値を引き継ぐ。
+      渡されない直接の依頼では、第二親から第一親をたどり、`release_dotfiles.py prepare`が作るcommit（`chore(release): <名前>の便を採番する`と`Merge <12桁> into release`）を除いた最初のcommitを候補とし、推定した値と報告に書く。
+      終了1と終了2のどちらでも、取り込みと`develop`の公開だけを保留し、手順5.3・5.4と手順6の`master`の検収は続ける。
+      保留の報告先は依頼者（委譲された時は委譲元、直接の依頼ではユーザー）で、`master`側の結果と分けて返す。
+      - 終了1（原因の分け方は`release-dotfiles`の工程2）: 比較先のOID、候補の版、診断、差分のファイルを添えて`develop`の版上げを手配する。
+        委譲された時は委譲元へ返し、直接の依頼では自分が通常の統合の経路で版上げを入れる（認可が無ければ版上げと取り込みだけを止め、診断を添えてユーザーへ報告する）。
+        CI jobではないので存在しないrun・jobを待たず、この照合の出力を入力にする。
+        版上げが`origin/develop`へ入ったら再開する。
+      - 終了2（前提の操作の失敗）: 標準エラーの失敗した操作を直してから同じ照合をやり直す（直せなければ診断を添えて報告する）。
+      再開した時は`origin/develop`を取り直し、新しい完全OIDで照合し直してから使う。
+      照合が通ったOIDだけを、`atk lane merge-release` の `--upstream-head` へ渡し、確認した `origin/master` の完全OIDを `--release-head` で渡す。
       CLIは排他の中で公開済みの上流へfast-forwardしてから取り込むため、遅れは解消し、未公開の変更の上には取り込まない。
       同じ担当が、返った `merged_head` を公開の記録へ直ちに保存して候補に固定し、`agent-toolkit:publish-changes` の認可・差分・検証の条件をこのOIDで満たしてから公開する。
       検証中にローカルの `develop` が進んでも候補を差し替えない。
       直前に上流を再取得し、記録したOIDから進んでいなければ `git push --dry-run --porcelain origin <merged_head>:refs/heads/develop` で宛先を確認し、同じrefspecで送る（強制更新禁止）。
       取り込み済みで候補と上流が同じ場合はpushせず、そのOIDのCIを照会する。
       成功したpushは同じ公開先・`develop` push・完全OIDのCIで起動を確かめ、runと検収結果を `master` の結果と分けて返す。
-      統合先が無いか、未公開の変更・未commitの変更・中断状態・競合があるか、上流が進んだか、公開の条件を満たせない場合は、その工程を止める。
+      統合先が無いか、未公開の変更・未commitの変更・中断状態・競合があるか、statuslineの照合が通らないか、上流が進んだか、公開の条件を満たせない場合は、その工程を止める。
       競合時に残すのは公開済み上流へのfast-forwardまでとし、巻き戻しや強制pushはしない。
-      `master` と公開済み `develop` のOID、取得した候補OID、停止理由と再開条件をオーケストレーターに返し、公開担当へ再開を、CI失敗ならCI修正担当へ修正を渡す。
+      `master` と公開済み `develop` のOID、取得した候補OID、停止理由と再開条件を依頼者に返す。
+      委譲元がオーケストレーターなら、そのオーケストレーターが公開担当へ再開を、CI失敗ならCI修正担当へ修正を手配する（この担当は自分で手配しない）。
       再開は記録した候補で未完了の工程から行う。
       未公開のローカル変更は通常の公開条件を満たしてから扱い、上流の前進時は候補を保持して通常のレーンで最新の上流を統合し、再検証した完全OIDで公開する。
    3. `origin/master`がrelease branchの先端を含むことを確かめてから、`git push origin --delete <headのbranch>`でrelease branchを削除する。
@@ -87,8 +100,11 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
    4. 先に新しいバージョンが配布されていた場合は以前のバージョンへのlatestの巻き戻りがないことを確かめる。
       同じ`origin/master`の完全OIDに対応する結果だけを検収の対象とする。
 7. マージ後に到着したレビューを1回だけ確かめる（GitHub Copilotのレビューはマージの後に遅れて届くことがある）。
-   `atk review-audit pending --repo <OWNER>/<REPO>`の終了コードが0で、JSONの`reviews`と`threads`が取れて対象PRがどちらにも無ければ、取得を省く。
-   それ以外（対象PRがある、終了コードが0以外、解析できない）は、対象PRのCopilotのレビュー本文とスレッドを1回取得し、取得、判定、GitHubへの記録、判定済みの記録は`agent-toolkit/skills/delegate/roles/copilot-review-audit.subagent.md`の「取得」から「判定済みの記録」に従って対象PRだけに行う。
+   `atk review-audit pending --repo <OWNER>/<REPO>`は、エージェントの環境ではJSONを保存し、標準出力には「保存先:」の行と件数の`counts`だけを表示する（標準出力をファイルへ書き出しても配列は入らない）。
+   - 終了コードが0で、表示の`counts.reviews`と`counts.threads`がどちらも0なら、取得を省く。
+   - どちらかが1以上なら、「保存先:」が指すJSONの`reviews`と`threads`に対象PRがあるかを確かめ、無ければ取得を省く。
+   - それ以外（対象PRがある、終了コードが0以外、表示や保存先のJSONを解析できない）は、対象PRのCopilotのレビュー本文とスレッドを1回取得する。
+     取得、判定、GitHubへの記録、判定済みの記録は`agent-toolkit/skills/delegate/roles/copilot-review-audit.subagent.md`の「取得」から「判定済みの記録」に従って対象PRだけに行う。
    新しいレビューの要求と到着の待機はしない（未着分は次回以降の`agent-toolkit:atk-mode`の作業`process-wi`の選定工程の監査が取得する）。
    直すべき指摘は手順3と同じく分け、同じセッションで直す場合は`develop`への通常の変更とし、マージをやり直さず次の便で公開する。
 8. マージの後に同じセッションで`develop`へ加えた変更は、変更範囲のローカル検証を全て通してからpushする。
@@ -108,7 +124,9 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
 
 ## 失敗時の対応
 
-- ローカル同期を見送る場合を除き、CIとリリース以外の工程が失敗したら、完了した外部の状態を保ったまま、失敗した工程、現在の外部の状態、runのURL、再開に必要な情報を報告して停止する。
+- 手順5.2の取り込みの保留（statuslineの照合の終了1・2と、取り込みの工程を止める条件）は、手順5.2に従って`develop`側だけを止め、`master`側の検収を続ける。
+  照合はCI jobではないため、runのURLは求めず照合の出力を添える。
+- ローカル同期を見送る場合と手順5.2の保留を除き、CIとリリース以外の工程が失敗したら、完了した外部の状態を保ったまま、失敗した工程、現在の外部の状態、runのURL、再開に必要な情報を報告して停止する。
   PRの作成やマージの自動の再試行（手順4の確かめ直しを経ない再発行）、auto-mergeの有効化、自動修復、自動ロールバックはしない。
 - CIかリリースのrunが失敗したら、run全体の終了状態と失敗のログを確かめる。
   原因は`agent-basics:bugfix/SKILL.md`「分類」とpublish-changesの「CI失敗の証拠と対処」で分類する。

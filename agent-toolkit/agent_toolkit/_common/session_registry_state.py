@@ -21,6 +21,25 @@ CodexとClaudeは旧版の読み手と共有する既存のキーを使う。
 RELEASED_INFO_KEYS = ("handoff_info", *RELEASED_RESUME_KEYS.values(), "resume_info")
 
 
+RELEASED_IDENTITY_KEY = "released_identity"
+"""解放した記録が、残ったCLIの照合のために作業ディレクトリとプロセスの一覧を保つキー。  pyfltr: allow-comment
+
+再開情報も引継ぎ情報も無い会話の解放でも、`processes`と`cwd`を失わないようにする。
+"""
+
+
+def released_identity(payload: dict[str, Any]) -> dict[str, Any] | None:
+    """解放の前後の記録から、作業ディレクトリと記録したプロセスの一覧を取り出す。  pyfltr: allow-comment
+
+    このキーを持たない古い解放の記録では、再開情報か引継ぎ情報に残る元の記録から取り出す。
+    """
+    for source in (payload.get(RELEASED_IDENTITY_KEY), payload, *(payload.get(key) for key in RELEASED_INFO_KEYS)):
+        if isinstance(source, dict) and isinstance(processes := source.get("processes"), list) and processes:
+            cwd = source.get("cwd")
+            return {"cwd": cwd if isinstance(cwd, str) else None, "processes": processes}
+    return None
+
+
 def released_source(payload: dict[str, Any]) -> Any:
     for key in RELEASED_INFO_KEYS:
         if key in payload:

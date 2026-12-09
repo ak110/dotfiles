@@ -4,7 +4,6 @@ from typing import Any
 from agent_toolkit._atk.wi.cli_parser_support import (
     _active_filename_completer,
     _add_opening_output_arg,
-    _cooldown_days,
     _editable_filename_completer,
     _hold_filename_completer,
     _holdable_filename_completer,
@@ -15,6 +14,29 @@ from agent_toolkit._atk.wi.cli_parser_support import (
 lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk.wi import arguments as _arguments
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
+
+_WAITS_REFERENCE = "待ちと押さえの手段ごとの効果は`agent-toolkit:manage-wi/references/wi-fields.md`にある。"
+_REASON_HELP = (
+    "既知の時刻（利用枠の回復時刻、公開の予定日など）を期限にする時の、その時刻の根拠と出所を1行で記録する。"
+    "--cooldown-untilと一緒に必須で、frontmatterのcooldown_reasonへ保存し`atk wi list`に期限と並べて表示する。"
+)
+_RECHECK_HELP = (
+    "時刻の分からない外部の出来事（上流の版の公開など）を待つ時に、ツールが24時間後の期限と待ち直した回数"
+    "（cooldown_recheck）を書く。期限を過ぎると通常の候補に戻り、オーケストレーターが本文の`## 再確認の手順`で条件を確かめ、"
+    "成り立たなければ同じ指定で待ち直す。本文に`## 再確認の手順`が無ければ拒否する。--cooldown-untilとは併用できない。"
+)
+
+
+def _add_user_instruction_arg(parser: Any, operation: str) -> None:
+    parser.add_argument(
+        "--user-instruction",
+        action="store_true",
+        help=(
+            f"ユーザーが会話で明示に{operation}を指示した時だけ付ける。"
+            f"エージェント環境の{operation}はこの指定が無ければ拒否する（保留はユーザーが置き、ユーザーが解く）。"
+            + _WAITS_REFERENCE
+        ),
+    )
 
 
 def _add_wi_add_parser(sub: Any) -> None:
@@ -154,29 +176,29 @@ def _add_wi_add_parser(sub: Any) -> None:
         help=(
             "通常AWIの初回保存へ冷却期限を設定する。タイムゾーン付きISO 8601日時を指定し、"
             "複数の--body-fileへ共通適用する。空文字列・UWI・--batchとの併用は拒否する。"
-            "本文frontmatterのcooldown_untilでは指定できない。--cooldown-reasonとの併用が必須。"
+            "本文frontmatterのcooldown_untilでは指定できない。--cooldown-reasonとの併用が必須。" + _WAITS_REFERENCE
         ),
     )
+    add.add_argument("--cooldown-reason", metavar="TEXT", default=None, help=_REASON_HELP)
+    add.add_argument("--recheck", action="store_true", help=_RECHECK_HELP)
     add.add_argument(
-        "--cooldown-reason",
-        metavar="TEXT",
-        default=None,
+        "--start-processing",
+        action="store_true",
         help=(
-            "冷却期限が解ける契機（待ちが解ける出来事と、日付の根拠）を1行で記録する。期限を付ける時は必須で、"
-            "期限と一緒にfrontmatterのcooldown_reasonへ保存し、`atk wi list`に期限と並べて表示する。"
-            "冷却期限は時間の経過か外部の出来事で解ける待ちにだけ使う。"
-            "競合・追随・修正のように作業で解ける条件は、担当を割り当てるか`atk wi set-dependencies`で依存を付ける。"
+            "AWIを保存と同時に着手（processing）し、所有を呼出元の会話にする。"
+            "本文を仕上げてから処理へ回す新規のAWIを押さえる時に使い、作業を続けないなら`atk wi return-to-inbox`で戻す。"
+            "UWI・--batch・--holdとは併用できない。"
         ),
     )
     add.add_argument(
         "--hold",
         action="store_true",
         help=(
-            "AWIをinboxでなくholdへ保存し、保存した時点から自動処理の対象に入れない。"
-            "保存後に本文を仕上げてから`atk wi unhold`で戻す場合に使う。"
-            "UWI・--batch・--process-wi-timingとは併用できない。"
+            "AWIをinboxでなくholdへ保存し、ユーザーが解くまで自動処理の対象に入れない。"
+            "エージェント環境では--user-instructionが無ければ拒否する。UWI・--batch・--process-wi-timingとは併用できない。"
         ),
     )
+    _add_user_instruction_arg(add, "保留")
     add.add_argument(
         "--detailed",
         "--detail",
@@ -243,6 +265,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         help="処理開始するAWIまたはUWIのファイル名。--allと併用せず、個別指定では1個以上を指定する。",
     ).completer = _inbox_filename_completer  # type: ignore[attr-defined]
     _arguments.add_bulk_transition_args(start_processing, action_label="処理開始")
+    _add_user_instruction_arg(start_processing, "保留した項目の着手")
     _arguments.add_target_repo_arg(
         start_processing,
         help_extra="個別指定時はfrontmatterと一致するか検証し、--all指定時は対象を限定する。",
@@ -257,15 +280,8 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         nargs="*",
         help="保留するファイル名。--allと併用せず、個別指定では1個以上を指定する。",
     ).completer = _holdable_filename_completer
-    hold.add_argument(
-        "--reason",
-        metavar="TEXT",
-        default=None,
-        help=(
-            "保留の理由と解除の予定（編集中、回答待ちなど）を1行で記録する。"
-            "保留した主体（会話の識別子）と時刻は指定によらず記録し、`atk wi list`に表示する。"
-        ),
-    )
+    _add_user_instruction_arg(hold, "保留")
+    _arguments.add_force_lease_arg(hold)
     _arguments.add_bulk_transition_args(hold, action_label="保留")
     hold.set_defaults(state=None)
     _arguments.add_target_repo_arg(
@@ -282,6 +298,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         nargs="*",
         help="保留を解除するファイル名。--allと併用せず、個別指定では1個以上を指定する。",
     ).completer = _hold_filename_completer
+    _add_user_instruction_arg(unhold, "保留の解除")
     _arguments.add_bulk_transition_args(unhold, action_label="保留解除")
     _arguments.add_target_repo_arg(
         unhold,
@@ -298,26 +315,18 @@ def _add_mq_transition_parsers(sub: Any) -> None:
         help="差し戻すファイル名。--allと併用せず、個別指定では1個以上を指定する。",
     ).completer = _returnable_filename_completer  # type: ignore[attr-defined]
     return_to_inbox.add_argument(
-        "--cooldown-days",
-        type=_cooldown_days,
-        default=None,
-        metavar="DAYS",
-        help=(
-            "時間の経過か外部の出来事で解ける待機のため、指定日数（3以上）だけ再処理対象から除外する。"
-            "--cooldown-reasonとの併用が必須。省略すると保存済みの期限と契機を外す。"
-        ),
-    )
-    return_to_inbox.add_argument(
-        "--cooldown-reason",
-        metavar="TEXT",
+        "--cooldown-until",
+        metavar="DATETIME",
         default=None,
         help=(
-            "冷却期限が解ける契機（待ちが解ける出来事と、日付の根拠）を1行で記録する。期限を付ける時は必須で、"
-            "期限と一緒にfrontmatterのcooldown_reasonへ保存し、`atk wi list`に期限と並べて表示する。"
-            "冷却期限は時間の経過か外部の出来事で解ける待ちにだけ使う。"
-            "競合・追随・修正のように作業で解ける条件は、担当を割り当てるか`atk wi set-dependencies`で依存を付ける。"
+            "既知の時刻まで再処理の対象から外す。タイムゾーン付きISO 8601日時を指定し、--cooldown-reasonとの併用が必須。"
+            "--cooldown-untilと--recheckをどちらも省くと保存済みの待ちを変えない。空文字列で期限・根拠・再確認の回数を外す。"
+            + _WAITS_REFERENCE
         ),
     )
+    return_to_inbox.add_argument("--cooldown-reason", metavar="TEXT", default=None, help=_REASON_HELP)
+    return_to_inbox.add_argument("--recheck", action="store_true", help=_RECHECK_HELP)
+    _arguments.add_force_lease_arg(return_to_inbox)
     _arguments.add_bulk_transition_args(return_to_inbox, action_label="差し戻し")
     return_to_inbox.set_defaults(state=None)
     _arguments.add_target_repo_arg(
@@ -367,6 +376,7 @@ def _add_mq_transition_parsers(sub: Any) -> None:
     )
     # 撤去したWIの版の照合の引数。旧い手順のargvを止めないよう受理して読み捨てる。  pyfltr: allow-comment
     reject.add_argument("--expect-revision", metavar="OID", help=argparse.SUPPRESS)
+    _arguments.add_force_lease_arg(reject)
     _arguments.add_bulk_transition_args(reject, action_label="不採用")
     _arguments.add_target_repo_arg(
         reject,
@@ -441,21 +451,13 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         metavar="DATETIME",
         default=None,
         help=(
-            "inbox・holdのAWIの再処理抑制期限をタイムゾーン付きISO 8601日時で設定する。"
-            "期限の設定には--cooldown-reasonが必須。空文字列で期限と契機を解除する。UWIでは空文字列による解除だけを受け付ける。"
+            "inbox・processing・holdのAWIへ既知の時刻の冷却期限をタイムゾーン付きISO 8601日時で設定する。"
+            "期限の設定には--cooldown-reasonが必須。空文字列で期限・根拠・再確認の回数を解除する。UWIでは空文字列による解除だけを受け付ける。"
+            + _WAITS_REFERENCE
         ),
     )
-    edit.add_argument(
-        "--cooldown-reason",
-        metavar="TEXT",
-        default=None,
-        help=(
-            "冷却期限が解ける契機（待ちが解ける出来事と、日付の根拠）を1行で記録する。期限を付ける時は必須で、"
-            "期限と一緒にfrontmatterのcooldown_reasonへ保存し、`atk wi list`に期限と並べて表示する。"
-            "冷却期限は時間の経過か外部の出来事で解ける待ちにだけ使う。"
-            "競合・追随・修正のように作業で解ける条件は、担当を割り当てるか`atk wi set-dependencies`で依存を付ける。"
-        ),
-    )
+    edit.add_argument("--cooldown-reason", metavar="TEXT", default=None, help=_REASON_HELP)
+    edit.add_argument("--recheck", action="store_true", help=_RECHECK_HELP)
     edit.add_argument(
         "--move-user-comment",
         metavar="PATH",

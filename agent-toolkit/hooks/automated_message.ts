@@ -56,8 +56,6 @@ export function uiRequestCleanupNotice({ error }: { error: string }): string {
 export const compactionNotices = {
   noTerminal: () => automatedMessage("compact-conversation", "warn",
     "対話画面が無いため圧縮と自動再開を取り消した。圧縮だけが必要ならcompact_conversationを引数なしで再予約してください。"),
-  skipped: ({ reason }: { reason: string | undefined }) => automatedMessage("compact-conversation", "warn",
-    "会話圧縮は見送られた。予約状態は解除済み。通常の作業を続けてください。" + COMPACT_RETRY + `理由: ${reason}`),
   failed: ({ cause }: { cause: string }) => automatedMessage("compact-conversation", "warn",
     "会話圧縮の予約実行に失敗した。予約状態は解除済み。通常の作業を続けてください。" + COMPACT_RETRY + `原因: ${cause}`),
   resumeFailed: ({ cause }: { cause: string }) => automatedMessage("compact-conversation", "warn",

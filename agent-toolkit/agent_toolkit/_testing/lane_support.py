@@ -80,17 +80,15 @@ def _create(
 
 
 def hold_leases(monkeypatch: pytest.MonkeyPatch, held: dict[str, str | None]) -> dict[str, str | None]:
-    """割当のWIのリース（processing）を差し替える。
+    """割当のWIのprocessingの所有を差し替える。
 
-    `held`はWI名からリースを持つ会話IDへの対応で、返した辞書を書き換えると取得・解放を表せる。  pyfltr: allow-comment
+    `held`はWI名から所有を持つ会話IDへの対応で、返した辞書を書き換えると取得・解放を表せる。  pyfltr: allow-comment
     """
     now = datetime.datetime.now(datetime.UTC)
 
-    def current_leases(_private_notes: pathlib.Path, names: Any) -> dict[str, lease.Lease]:
+    def current_leases(_private_notes: pathlib.Path, names: Any) -> dict[str, lease.Holder]:
         return {
-            name: lease.Lease(
-                f"lease-{name}", lease.host_name(), held[name], False, False, now, now + datetime.timedelta(hours=1)
-            )
+            name: lease.Owner(f"lease-{name}", lease.host_name(), lease.Kind.DELEGATE, held[name], None, now)
             for name in set(names)
             if name in held
         }

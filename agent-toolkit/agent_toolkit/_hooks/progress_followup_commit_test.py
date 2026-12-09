@@ -8,6 +8,7 @@ import time
 
 import pytest
 
+from agent_toolkit import atk
 from agent_toolkit._agents_server import delegation_ownership, shared_layout, shared_roots, wait_journal
 from agent_toolkit._atk import lane_records, managed_temp
 from agent_toolkit._atk.wi import lease, listing, progress_source, snapshot
@@ -47,7 +48,6 @@ def _cli(*argv: str) -> subprocess.CompletedProcess[str]:
         encoding="utf-8",
         capture_output=True,
         check=False,
-        timeout=60,
     )
 
 
@@ -55,6 +55,15 @@ def _detail(*args: str) -> str:
     result = _cli("run-script", "progress-check-detail", "--", "--session-id", _SESSION, *args)
     assert result.returncode == 0, result.stderr
     return result.stdout
+
+
+def _atk_in_process(capsys: pytest.CaptureFixture[str], *argv: str) -> str:
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exit_info:
+        atk.main(list(argv))
+    captured = capsys.readouterr()
+    assert exit_info.value.code in (0, None), captured.out + captured.err
+    return captured.out
 
 
 def test_progress_detail_confirms_a_transferred_lane_from_its_pid_projection(progress_notes, tmp_path, monkeypatch):
@@ -245,33 +254,30 @@ def test_progress_preserves_independent_counts_until_claim_is_recorded(progress_
     assert recorded["pending_merge"]["count"] == 0
 
 
-def test_progress_preserves_claim_through_observation_but_not_a_different_claim(progress_notes, tmp_path, monkeypatch):
+def test_progress_preserves_claim_through_observation_but_not_a_different_claim(progress_notes, tmp_path, monkeypatch, capsys):
     notes, _ = progress_notes
     first = _write_awi_file(notes, _FIRST, source="implement")
     first.write_text(
         first.read_text(encoding="utf-8").replace("state: inbox", "state: inbox\nmerge_branch: feature/git"), encoding="utf-8"
     )
     git_repository.commit_all(notes, "着手前")
-    started = _cli("wi", "start-processing", _FIRST, "--target-repo", _REPO)
-    assert started.returncode == 0, started.stderr
+    _atk_in_process(capsys, "wi", "start-processing", _FIRST, "--target-repo", _REPO)
     details = tmp_path / "observation.md"
     details.write_text(
         "## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n- 観測内容: 記録だけを追記する。\n", encoding="utf-8"
     )
-    observed = _cli("wi", "edit", _FIRST, "--append", "--body-file", str(details), "--target-repo", _REPO)
-    assert observed.returncode == 0, observed.stderr
+    _atk_in_process(capsys, "wi", "edit", _FIRST, "--append", "--body-file", str(details), "--target-repo", _REPO)
 
-    data = json.loads(_detail("--json"))
+    detail_args = ("run-script", "progress-check-detail", "--", "--session-id", _SESSION)
+    data = json.loads(_atk_in_process(capsys, *detail_args, "--json"))
     assert data["pending_merge"]["count"] == 0
     assert data["tracked_merge"]["count"] == 1 and _FIRST in data["tracked_merge"]["items"][0]
-    detail = _detail("--category", "tracked_merge")
+    detail = _atk_in_process(capsys, *detail_args, "--category", "tracked_merge")
     assert "（1件）" in detail and _FIRST in detail
 
-    returned = _cli("wi", "return-to-inbox", _FIRST, "--target-repo", _REPO)
-    assert returned.returncode == 0, returned.stderr
+    _atk_in_process(capsys, "wi", "return-to-inbox", _FIRST, "--target-repo", _REPO)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "other-progress-session")
-    restarted = _cli("wi", "start-processing", _FIRST, "--target-repo", _REPO)
-    assert restarted.returncode == 0, restarted.stderr
+    _atk_in_process(capsys, "wi", "start-processing", _FIRST, "--target-repo", _REPO)
     newer = json.loads(_detail("--json"))
     assert newer["pending_merge"]["count"] is None and newer["tracked_merge"]["count"] is None
     assert newer["new_wi"]["count"] == 0

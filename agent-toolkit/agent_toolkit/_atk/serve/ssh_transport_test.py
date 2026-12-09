@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 import quart
 
-from agent_toolkit._atk.serve import ssh_transport
+from agent_toolkit._atk.serve import ssh_mux, ssh_transport
 from agent_toolkit._common import process_tree
 
 
@@ -86,15 +86,16 @@ def test_slow_peer_does_not_hold_up_a_different_peer(tmp_path: pathlib.Path, mon
 
 
 @pytest.mark.asyncio
-async def test_unsupported_client_preserves_standalone_ssh(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_windows_client_registers_the_multiplexed_transport(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ssh_transport, "os", SimpleNamespace(name="nt"))
     app = quart.Quart(__name__)
     ssh_transport.install(app)
 
     async with app.app_context():
-        assert ssh_transport.control_path("peer", 1) is None
+        assert ssh_transport.enabled()
+        assert isinstance(app.extensions[ssh_transport._APP_KEY], ssh_mux.MuxTransport)  # pylint: disable=protected-access
         assert ssh_transport.client_options(None) == ()
-    ssh_transport.close(app)
+    await asyncio.to_thread(ssh_transport.close, app)
 
 
 def test_transport_uses_client_configuration_when_control_options_are_explicit(tmp_path, monkeypatch):

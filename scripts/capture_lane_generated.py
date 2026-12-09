@@ -12,6 +12,7 @@ import tempfile
 
 from agent_toolkit._atk import managed_temp
 from agent_toolkit._atk.lane_cleanup import PROJECTION_MANIFEST
+from agent_toolkit._common import inherited_venv
 from check_function_hooks_types import _bundled_types
 
 _DESTINATIONS = {
@@ -23,6 +24,7 @@ _DESTINATIONS = {
 
 def _produce(kind: str, worktree: pathlib.Path, output: pathlib.Path, arguments: list[str]) -> int:
     env = os.environ.copy()
+    inherited_venv.strip_distribution_pythonpath(env, keep_under=worktree)
     if kind == "hypothesis":
         env["HYPOTHESIS_STORAGE_DIRECTORY"] = str(output)
         argv = [sys.executable, "-m", "pytest", *arguments]

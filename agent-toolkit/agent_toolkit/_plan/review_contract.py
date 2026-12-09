@@ -74,6 +74,15 @@ def _appendix_sections(original: str) -> list[tuple[int, str, dict[str, list[lis
     return appendices
 
 
+def unitemized_appendices(original: str) -> list[tuple[int, str]]:
+    bodies = _appendix_bodies(original)
+    return [
+        (index, "\n".join(bodies[index - 1][1]).strip())
+        for index, _label, _sections, itemized in _appendix_sections(original)
+        if not itemized
+    ]
+
+
 def _list_items(lines: list[str]) -> list[tuple[int | None, str]]:
     items: list[tuple[int | None, str]] = []
     number: int | None = None
@@ -550,7 +559,7 @@ def _raw_origin_units(original: str) -> set[str]:
     return units
 
 
-_EXCLUSIONS = r"(失効|割当外|投入元で完了|回答済み|背景|重複)"
+_EXCLUSIONS = r"(失効|割当外|投入元で完了|回答済み|背景|重複|reject)"
 _NUMBER_RANGE = r"([1-9][0-9]*)(?:-([1-9][0-9]*))?"
 
 
@@ -569,8 +578,27 @@ def requirement_references(evidence: str) -> dict[str, None]:
     return numbers
 
 
+_REJECT_EVIDENCE = re.compile(r"reject(?:[:：]|\s)")
+
+
+def rejected_wis(result: str) -> set[str]:
+    verdicts: dict[str, list[bool]] = {}
+    for line in result.splitlines():
+        if match := re.fullmatch(r"(\S+) 完成条件[^\s:]+: (達成|未達|根拠不足) — 根拠: (\S.*)", line):
+            name, verdict, evidence = match.groups()
+            verdicts.setdefault(name, []).append(verdict == "未達" and bool(_REJECT_EVIDENCE.match(evidence)))
+    return {name for name, flags in verdicts.items() if all(flags)}
+
+
 def pending_observation_verdict(verdict: str, evidence: str) -> bool:
     return verdict == "根拠不足" and bool(re.fullmatch(r"(?:延期|公開後)(?:[:：。]\s*|\s+)\S.*", evidence))
+
+
+def pending_separator_hint(verdict: str, evidence: str) -> str:
+    """延期・公開後の区分名の後の区切りを誤った根拠不足の行に、直し方を返す。それ以外は空文字列。  pyfltr: allow-comment"""
+    if verdict != "根拠不足" or not re.match(r"(?:延期|公開後)", evidence) or pending_observation_verdict(verdict, evidence):
+        return ""
+    return "（区分名`延期`・`公開後`と根拠の所在の間には、コロン、空白、句点のいずれかを置く）"
 
 
 def _validate_passage(
@@ -587,7 +615,8 @@ def _validate_passage(
     verdict, evidence = matching[0]
     deferred = matched_deferred is not None and pending_observation_verdict(verdict, evidence)
     if not deferred and verdict in {"未達", "根拠不足"}:
-        return [f"{label}: {verdict}"]
+        hint = pending_separator_hint(verdict, evidence) if matched_deferred is not None else ""
+        return [f"{label}: {verdict}{hint}"]
 
     numbers = requirement_references(evidence) if verdict == "達成" or deferred else {}
     pending = {index: unit for index, unit in enumerate(units, 1) if index not in exclusions}
@@ -631,6 +660,7 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str], *, pendi
     requirements: dict[str, dict[str, tuple[str, str, str]]] = {}
     exclusions: dict[str, dict[int, dict[int, list[str]]]] = {}
     whole_blocks: dict[str, dict[int, list[str]]] = {}
+    rejected = rejected_wis(result)
     errors = []
     for line in result.splitlines():
         if match := re.fullmatch(
@@ -646,7 +676,13 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str], *, pendi
             rf"(\S+) 引用除外{_NUMBER_RANGE}(?:\.{_NUMBER_RANGE})?: {_EXCLUSIONS} — 根拠: (\S.*)",
             line,
         ):
-            name, block, block_last, unit, unit_last, _, evidence = match.groups()
+            name, block, block_last, unit, unit_last, category, evidence = match.groups()
+            if category == "reject" and name not in rejected:
+                errors.append(
+                    f"{name} 引用除外{block}: `reject`は全ての完成条件行を"
+                    "`未達 — 根拠: reject …`にした全体の不採用のWIだけに使う"
+                )
+                continue
             blocks = range(int(block), int(block_last or block) + 1)
             if (block_last is not None and (unit is not None or int(block_last) <= int(block))) or (
                 unit_last is not None and int(unit_last) <= int(unit)
@@ -664,13 +700,14 @@ def validate_origin_verdicts(result: str, originals: Mapping[str, str], *, pendi
             rows = requirements.setdefault(name, {})
             accepted = verdict == "達成" or (pending_observation and pending_observation_verdict(verdict, evidence))
             if name in originals and (index in rows or not accepted):
-                errors.append(f"{name} 原文要求{index}: 重複または{verdict}")
+                hint = pending_separator_hint(verdict, evidence) if pending_observation else ""
+                errors.append(f"{name} 原文要求{index}: 重複または{verdict}{hint}")
             rows[index] = (" ".join(quote.split()), verdict, evidence)
     for name, original in originals.items():
         passages = origin_units(original)
         recorded = requirements.get(name, {})
         raw_units = _raw_origin_units(original)
-        if raw_units:
+        if raw_units and name not in rejected:
             if not any(
                 quote in raw_units
                 and (verdict == "達成" or (pending_observation and pending_observation_verdict(verdict, evidence)))

@@ -2122,8 +2122,7 @@
     "Codex系列名を実行時の完全IDへ解決して工程別の候補を返す。": 1,
     "Windowsでappnameがappauthorとしても付与される二重階層を防ぐ。": 1,
     "候補中のCodex系列名を実行時の完全IDへ解決する。": 1,
-    "変更可能設定の複数キーを検証して保存し、保存内容が変わったかを返す。 他のキーと他用途の設定は保持する。値が既存の保存値と同じキーだけなら書き込まない。 統一設定の破損と値の不正は`ValueError`（`ActionableError`を含む）、書込失敗は`OSError`で送出する。": 1,
-    "実行系の一覧と異なる候補の警告に添える次の操作。": 1
+    "変更可能設定の複数キーを検証して保存し、保存内容が変わったかを返す。 他のキーと他用途の設定は保持する。値が既存の保存値と同じキーだけなら書き込まない。 統一設定の破損と値の不正は`ValueError`（`ActionableError`を含む）、書込失敗は`OSError`で送出する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/config_connections_test.py": {
     "config connectionsの契約を検証する。": 1
@@ -2150,6 +2149,9 @@
     "工程ごとに直接解決するモデル候補列の種別。": 1,
     "未指定時の値にすると、Windowsでローカル実行したatk serveの待受ポートが転送先と衝突する。": 1,
     "検証済みの値を保存・表示する正規形へ揃える。": 1
+  },
+  "agent-toolkit/agent_toolkit/_atk/config_stage_models.py": {
+    "実行系の一覧と異なる候補の警告に添える次の操作。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/config_test.py": {
     "configの契約を検証する。": 1,
@@ -4973,14 +4975,16 @@
     "一覧に無いAntigravityの委譲先は、Claude CodeとCodexの保存先を走査し直さずに同じ結果を返す。": 1
   },
   "agent-toolkit/agent_toolkit/_common/session_registry.py": {
+    "公開・比較更新・掃引をsession単位で直列化する。ロック実体は削除せず同じinodeを共有する。": 1,
+    "同じ終了turnの再開を1プロセスだけに予約し、ロックは起動前に解放する。 元の終了状態は予約中も保持する。予約したプロセスが消失した場合は次の再開が予約を取得できる。 登録を持たないローカル保持状態は、既存のManager内の再開排他を使う。": 1,
+    "移譲後の旧writerを、保存と同じ登録ロックの中で拒否する。": 1
+  },
+  "agent-toolkit/agent_toolkit/_common/session_registry_records.py": {
     "`api`は課金方式を区別する前の保存値で、Claudeバックエンドが再開時に`credits`か`payg`へ読み替える。": 1,
     "`running`の記録で、解決の時点で実在した委譲先CLI。終了の記録では照会しないため空とする。": 1,
-    "公開・比較更新・掃引をsession単位で直列化する。ロック実体は削除せず同じinodeを共有する。": 1,
     "再起動後に残存記録の終了を委譲先CLIの記録と照らすために使う。項目を持たない記録とCodex以外では`None`とする。": 1,
-    "同じ終了turnの再開を1プロセスだけに予約し、ロックは起動前に解放する。 元の終了状態は予約中も保持する。予約したプロセスが消失した場合は次の再開が予約を取得できる。 登録を持たないローカル保持状態は、既存のManager内の再開排他を使う。": 1,
     "最後に公開した時点のturnを表すengine固有の識別子（Codexのturn id）。": 1,
     "登録簿が保持する中断turnの履歴の件数。新しい順に保ち、超えた古い要素は参照ごと失う。": 1,
-    "移譲後の旧writerを、保存と同じ登録ロックの中で拒否する。": 1,
     "終了の推定と公開を止める（停止側は`recorded_process.stop_recorded_executor`）。": 1,
     "記録プロセス。`processes`の先頭が所有サーバー、以降が委譲先CLIである。項目を持たない記録では空とする。": 1,
     "起点が終了しても回収待ちの子孫が残る委譲先CLIは、停止の再試行で回収するまで生存中として扱い、": 1
@@ -8987,7 +8991,7 @@
   "dot_codex_config_test.py": {
     "chezmoiのCodex設定原本`modify_private_config.toml`の評価結果を検証する。 原本を置く`.chezmoi-source/`はpytestの通常の収集から外れる隠しディレクトリのため、リポジトリ直下へ置く。": 1,
     "chezmoiの実行結果へ共有設定を反映し、無関係なユーザー設定を保持する。": 1,
-    "コンテキスト設定の有無と値によらず指定値を反映し、無関係な設定を保つ。 固定値の目的と、値を変える前に観測する条件は`docs/development/concepts-codex-context.md`「Codexのコンテキスト長設定」にある。 このテストは生成値だけを確かめ、目的（圧縮の頻度と待ち時間）の達成は確かめない。": 1,
+    "コンテキスト設定の有無と値によらず指定値を反映し、無関係な設定を保つ。 固定値の目的は`docs/development/concepts-codex-context.md`、値を変える前に観測する条件は`docs/development/design-hooks-compaction-resume.md`の「Codexのコンテキスト長設定」にある。 このテストは生成値だけを確かめ、目的（圧縮の頻度と待ち時間）の達成は確かめない。": 1,
     "マウスホイールの移動量を浮動小数点数の5.0にし、Codexが書いた他の`tui`キーを再適用後も保持する。 codex 0.165.0では値が1イベントあたりの行数になり、正の有限数でない値は起動時に拒否される。": 1
   },
   "dot_config_herdr_config_test.py": {

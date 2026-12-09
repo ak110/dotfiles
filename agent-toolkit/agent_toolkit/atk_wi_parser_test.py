@@ -95,31 +95,20 @@ class TestMutationTargetRepoParserOption:
         args = parser.parse_args(["wi", "edit", "entry.md", "--body-file", "body.md"])
         assert args.body_file == "body.md"
 
-    @pytest.mark.parametrize("value", ["2", "3.5", "three"])
-    def test_return_to_inbox_rejects_invalid_cooldown_days(self, value: str) -> None:
-        parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
-        with pytest.raises(SystemExit):
-            parser.parse_args(["wi", "return-to-inbox", "entry.md", f"--cooldown-days={value}"])
-
-    def test_return_to_inbox_accepts_minimum_cooldown_days(self) -> None:
-        parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
-        args = parser.parse_args(["wi", "return-to-inbox", "entry.md", "--cooldown-days=3"])
-        assert args.cooldown_days == 3
-
     def test_return_to_inbox_uses_main_injected_time(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: pathlib.Path,
     ) -> None:
-        """mainへ注入した基準時刻から再処理抑制期限を保存する。"""
         notes = _setup_notes(tmp_path)
         entry = wi_entry_files.write_awi(notes, "entry.md", state="processing", target_repo="github.com/example/foo")
+        entry.write_text(entry.read_text(encoding="utf-8") + "\n## 再確認の手順\n\n上流の公開を確かめる。\n", encoding="utf-8")
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
         now = datetime.datetime(2026, 8, 12, 3, 4, 5, tzinfo=datetime.UTC)
 
         with pytest.raises(SystemExit) as exc_info:
             atk.main(
-                ["wi", "return-to-inbox", "entry.md", "--cooldown-days=3", "--cooldown-reason=上流の公開待ち"],
+                ["wi", "return-to-inbox", "entry.md", "--recheck"],
                 home=tmp_path,
                 now=now,
             )
@@ -127,7 +116,7 @@ class TestMutationTargetRepoParserOption:
         assert exc_info.value.code == 0
         content = entry.read_text(encoding="utf-8")
         assert _wi_entries.entry_state_of(entry, content) == "inbox"
-        assert "cooldown_until: '2026-08-15T03:04:05+00:00'" in content
+        assert "cooldown_until: '2026-08-13T03:04:05+00:00'" in content
 
     def test_edit_without_message_remains_interactive(self) -> None:
         parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
@@ -272,3 +261,49 @@ class TestSpaceSeparatedOptionWithoutWarning:
 
         assert exc_info.value.code == 0
         assert "VALUE形式" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("subcommand", ("adopt", "reject"))
+@pytest.mark.parametrize("kind", ("awi", "uwi"))
+@pytest.mark.parametrize("via_file", (False, True), ids=("note", "note-file"))
+def test_transition_note_with_unfilled_reference_is_rejected(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    subcommand: str,
+    kind: str,
+    via_file: bool,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    entry = (_write_awi_file if kind == "awi" else _write_uwi_file)(notes, "entry.md")
+    before = entry.read_text(encoding="utf-8")
+    note = "統合 {{integrated_head_short}}\n"
+    note_file = tmp_path / "note.txt"
+    note_file.write_text(note, encoding="utf-8")
+    option = ["--note-file", str(note_file)] if via_file else ["--note", note]
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(["wi", subcommand, "entry.md", *option], home=tmp_path)
+
+    assert exc_info.value.code == 2
+    message = capsys.readouterr().err
+    assert "1行目の{{integrated_head_short}}" in message
+    assert "--note-file={{expand-file:<絶対パス>}}" in message
+    assert entry.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("subcommand", ("adopt", "reject"))
+def test_transition_note_with_quoted_reference_or_plain_name_is_accepted(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, subcommand: str
+) -> None:
+    notes = _setup_notes(tmp_path)
+    entry = _write_awi_file(notes, "entry.md")
+    note = "`{{integrated_head_short}}`の置き換えを直した。integrated_head_shortは確定値になる。\n"
+    monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(["wi", subcommand, "entry.md", "--note", note], home=tmp_path)
+
+    assert exc_info.value.code == 0
+    assert f"- メモ: {note}" in entry.read_text(encoding="utf-8")

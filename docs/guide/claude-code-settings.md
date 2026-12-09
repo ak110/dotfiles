@@ -20,10 +20,12 @@
 | `permissions` | [管理設定の例](https://github.com/ak110/dotfiles/blob/master/share/claude_settings_json_managed.json) | 許可・拒否するツールやパターンを指定 |
 | `autoCompactWindow` | 配布値（共通定義から生成） | 作業区切りでの圧縮ができなかった時の安全網 |
 
+- 圧縮の費用: Claude Codeのメイン会話の圧縮は、agent-toolkitが要約を作らずに元の会話の記録を参照する形へ置き換える。
+  要約の料金と待ちは無く、復元で読み直す分の費用だけが残る（仕組みと例外は[設計記録](../development/design-hooks-compaction-resume.md#メインの会話圧縮予約)）。
 - 上書きに注意する配布値: トップレベルの`autoCompactWindow`と`feedbackDrafts`は、`update-dotfiles`のたびに配布値で上書きされる。
   自動圧縮の境界を恒久的に変えたい時はモデルごとの`/autocompact <値>`（`modelSettings`へ保存）を使う。
   配布値へ戻す時は`modelSettings.<モデル>.autoCompactWindow`を削除する（`/autocompact auto`はモデル標準値へ戻る。仕様は[設定の仕様](https://code.claude.com/docs/en/settings-reference#modelsettings)）。
-  `feedbackDrafts`を恒久的に変える場合は配布原本`share/claude_settings_json_managed.json`を編集して`update-dotfiles`を実行する
+  `feedbackDrafts`を恒久的に変える場合は配布原本`share/claude_settings_json_managed.json`を編集して`update-dotfiles`を実行する。
 
 ### Code Mode
 
@@ -88,6 +90,19 @@ Claude Code 2.1.324以降でリモートmarketplaceを使う場合は次の3点�
 
 agent-toolkitの設定は、`atk serve`の「設定」画面（CLIと同じキー名と日本語説明を表示。キーボード移動時も読み上げ）またはCLIで確認・変更する。
 
+- 既定値と固定: 既定値と同じ値を保存すると値を固定せずに既定値に従い（後で既定値が変わると新しい既定値で動く）、異なる値を保存するとその値に固定する。
+  画面は各端末の行に「既定値に従う」か「固定」を示す。
+  環境変数（`AGENT_TOOLKIT_CONFIG_<キーの大文字>`）か一時指定が優先している間は「既定値に従う」と出さず、実効値と優先元を示す。
+  固定を外すには、「設定」で対象のキーの項目を開き、外したい端末の名前の行（全端末で共有する設定は「共通」の行）で「既定値に戻す」を押す。
+  CLIでは、その端末で`atk config set <キー> --clear`を実行する（アカウントごとの設定と、表を持つ`repositories`・`account_settings`は対象外）。
+  どちらもその行の保存値を消すだけで、環境変数か一時指定が優先していれば実効値は変わらない。
+  画面は保存できれば優先元があっても保存の結果を示し、優先元は行の「実効値」の注記で示す。
+  CLI（`--clear`と既定値と同じ値の`set`）は保存値を消したうえで、優先元が残っていれば出力にその優先元を示す。
+  終了コードは、優先元の値をCLIが既定値の表記（画面の「既定値:」の表記）と照合した結果で決まる。
+  一致すれば成功で終わり、優先元が残っていて解除するまで既定値の変更に従わないことを示す。
+  一致しなければ、同じ意味の別表記（`1.5x`に対する`1.50x`など）でも、優先元と解除の操作を示して終了コード2で終わる。
+  `dotfiles_mode`は例外で、環境変数が優先していても警告を出して成功で終わる。
+  終了コードだけで優先元の有無を判断せず、出力の優先元の表示を確かめ、優先元を解除してから`atk config get <キー>`で実効値を確かめる
 - 一覧と確認: `atk config list`（または`atk config show`）で実効値を一覧し、`atk config get <KEY>`で個別確認する（操作一覧は`atk config --help`）
 - リポジトリ設定の確認: `atk config repos list`で編集可否・処理対象・検証OSを確認する（[登録例](claude-code-workflows.md#自律型)）
 - ワークアイテム画面の短縮名: `atk config repos set REPO --short-name 名前`（解除は`--short-name ''`、設定画面からも変更可）。

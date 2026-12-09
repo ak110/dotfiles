@@ -164,6 +164,23 @@ class ResourceBroker:
                     resource["moving"] = resource["closing"] = False
                     resource["condition"].notify_all()
 
+    def owners(self) -> dict[str, str]:
+        """移送中・解放中でない資源の制御所有世代を返す。  pyfltr: allow-comment"""
+        return {
+            identifier: resource["owner"]
+            for identifier, resource in self._resources.items()
+            if not resource["moving"] and not resource["closing"]
+        }
+
+    async def reclaim(self, resource_id: str, owner_generation: str) -> None:
+        """所有世代が参照しなくなった資源を元の世代で閉じ、残ったイベントを捨てる。  pyfltr: allow-comment"""
+        resource = self._resources.get(resource_id)
+        if resource is None:
+            return
+        if not resource["released"]:
+            await self.release(resource_id, owner_generation)
+        await self.discard(resource_id, owner_generation)
+
 
 def _json_value(value: Any) -> Any:
     if value is None or type(value) in (str, bool, int):

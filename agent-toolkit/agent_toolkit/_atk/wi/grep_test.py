@@ -292,6 +292,32 @@ class TestGrepOutputForms:
             assert record["summary"] == entry["summary"]
             assert record["state"] == entry["state"]
 
+    def test_grep_repeated_state_searches_every_state(
+        self,
+        tmp_path: pathlib.Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """`--state`の反復は`list`と同じく全ての状態を合わせ、カンマ区切りと同じ範囲を検索する。  pyfltr: allow-comment"""
+        _write_output_form_queue(tmp_path)
+
+        results = []
+        for states in (["--state=inbox", "--state=processing"], ["--state=inbox,processing"]):
+            code, out, _ = _run_wi(
+                ["grep", "--summary-only", "needle", "--target-repo=all", "--type=awi", *states], tmp_path, capsys
+            )
+            assert code == 0
+            results.append({record["filename"]: record["state"] for record in map(json.loads, out.splitlines())})
+        assert results[0] == results[1]
+        assert set(results[0].values()) == {"inbox", "processing"}
+
+        listed = []
+        for filters in (["--type=awi", "--type=uwi"], [], ["--answered=yes", "--answered=no"], ["--type=uwi"]):
+            code, out, _ = _run_wi(["grep", "-l", "needle", "--target-repo=all", *filters], tmp_path, capsys)
+            assert code == 0
+            listed.append(out.splitlines())
+        assert listed[0] == listed[1]
+        assert listed[2] == listed[3] and len(listed[3]) == 2
+
     @pytest.mark.parametrize("option", ["-c", "--count", "-l", "--files-with-matches", "--summary-only"])
     def test_grep_output_form_no_match_exits_1(
         self,

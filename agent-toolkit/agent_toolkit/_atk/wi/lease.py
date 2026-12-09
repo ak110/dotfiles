@@ -1,15 +1,23 @@
-"""processingのWIの所有を、所有者と期限を持つリースとして扱う。
+"""processingのWIの所有を、期限を持たない所有者の記録として扱う。
 
-`atk wi start-processing`はfrontmatterの`lease`へ着手したホスト・会話・期限を書く。
-所有者の活動が期限を延ばし、所有者が消えたか期限が過ぎた項目は`reconcile`が経緯を本文へ残してinboxへ戻す。
-リース欄の無い項目（リース導入前の着手）は戻さず`Result.unleased`で示し、オーケストレーターかユーザーが判断して戻す。
-`atk wi list`と`atk status --pull`は同じ`reconcile`を呼び、解放と延長の判定は`judge`だけが行う。
+`atk wi start-processing`はfrontmatterの`owner`へ着手したホスト・所有者の種類・会話・会話のプロセスを書く。
+所有者が終わったと所有者のホストで確かめた項目は、`reconcile`が経緯を本文へ残してinboxへ戻す。
+時刻では戻さない。止まっていただけの作業を別の担当が重ねて始めないためである。
+長く処理中の項目と判定できない項目は、`atk status`の要対応でユーザーへ示す（`progress_status`）。
 
-期限は取得から`TTL`で、前回の取得・延長から`RENEW_AFTER`を過ぎた時だけ延長して延長のcommitを抑える。
-延長は所有者が生きている証拠がある時だけ行う。証拠は、着手した会話（`session`）自身の照会と、
-agents_serverの登録簿で稼働中（running）の委譲先である。process-loopのスーパーバイザーは自分の会話IDを照会者として定期的に照会する（`loop/leases.py`）。
-`delegated`はagents_serverの委譲先が着手したことを表し、同じホストの登録簿から消えたら期限を待たずに解放する。
-エージェントがprocessingの項目を変える操作は、着手した会話か委譲元が`remember`で控えたリースのidを持つ場合だけ`guard`が通す。
+所有者の種類と判定（判定は所有者のホストでだけ行い、別のホストの項目は`other_host`とする）:
+
+- `delegate`: agents_serverの委譲先（レーンを含む）。登録から消えたら戻す。
+- `process_loop`: スーパーバイザーの会話IDでの着手。スーパーバイザーの記録の会話IDが変われば戻し、
+  同じ会話IDで停止中なら再起動の間に戻さないよう判定できないとする。
+- `conversation`: 対話の会話。着手時に写した会話のプロセスが終わったら戻す。照会した会話自身の所有は生きているとし、
+  プロセスが変わっていれば記録を更新する（会話の再開での移転）。
+- `user`: エージェント環境でない着手。判定できないとし、戻さない。
+
+旧版が書く`lease`（期限付き）を持つ項目は、旧版と同じ期限と委譲先の消失で戻し、照会した会話自身か
+スーパーバイザーが自分の会話IDのリースを見つけたら`owner`へ移す。旧版は`lease`の無い処理中を自動で戻さないため、
+新版の所有を旧版が戻すことは無い。`lease`と`owner`を両方持つ項目は、旧版が着手し直した印として`lease`を現在の所有とする。
+エージェントがprocessingの項目を変える操作は、着手した会話か委譲元が`remember`で控えた所有のidを持つ場合だけ`guard`が通す。
 pyfltr: allow-comment
 """
 
@@ -26,28 +34,97 @@ import uuid
 from collections.abc import Callable, Iterable, Mapping
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import sync as _wi_sync
-from agent_toolkit._atk.wi.constants import WI_LEASE_KEY, WI_STATE_INBOX, WI_STATE_PROCESSING
-from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
+from agent_toolkit._atk.wi.constants import WI_LEASE_KEY, WI_OWNER_KEY, WI_STATE_INBOX, WI_STATE_PROCESSING
+from agent_toolkit._atk.wi.frontmatter import normalize_newlines, parse_frontmatter, serialize_frontmatter
 from agent_toolkit._atk.wi.layout import iter_entry_paths, unique_dated_entry_path
-from agent_toolkit._common import delegated_session
+from agent_toolkit._common import atomic_file, delegated_session
 from agent_toolkit._common.display_time import format_display_time
+from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk import managed_temp
-lazy from agent_toolkit._atk.wi.mutations.targets import atomic_write_text
+lazy from agent_toolkit._atk.loop import state_file as _loop_state
 lazy from agent_toolkit._atk.wi.web_input import WebInputError
-lazy from agent_toolkit._common import session_registry, session_state
+lazy from agent_toolkit._common import session_activity, session_registry, session_state
 
-KEY = WI_LEASE_KEY
-TTL = datetime.timedelta(hours=6)
-RENEW_AFTER = datetime.timedelta(hours=1)
+KEY = WI_OWNER_KEY
+LEGACY_KEY = WI_LEASE_KEY
+LEGACY_TTL = datetime.timedelta(hours=6)
+"""旧版の`lease`の期限の長さ。旧版の項目を旧版と同じ期限で判定するためだけに使う。  pyfltr: allow-comment"""
 RELEASE_HEADING = "着手の解放"
 _LEGACY_LOG_LIMIT = 512
 _HELD = "wi_held_leases"
 
 
+class Kind(enum.StrEnum):
+    DELEGATE = "delegate"
+    PROCESS_LOOP = "process_loop"
+    CONVERSATION = "conversation"
+    USER = "user"
+
+
+class Status(enum.StrEnum):
+    """一覧と要対応に出す、所有者の判定。  pyfltr: allow-comment"""
+
+    ALIVE = "alive"
+    OTHER_HOST = "other_host"
+    UNKNOWN = "unknown"
+    ENDED = "ended"
+    """所有者の終了を確かめた。書き換えない読取（一覧の表示）や同期の失敗の後にだけ見え、次の照会でinboxへ戻る。
+
+    pyfltr: allow-comment
+    """
+
+
+@dataclasses.dataclass(frozen=True)
+class Owner:
+    """期限を持たない所有。`process`は対話の会話のプロセス（他の種類と記録できなかった時はNone）。  pyfltr: allow-comment"""
+
+    id: str
+    host: str
+    kind: Kind
+    session: str | None
+    process: ProcessIdentity | None
+    acquired: datetime.datetime
+
+    def to_frontmatter(self) -> dict[str, object]:
+        # frontmatterの読取は値を全て文字列で返すため、書く時点で文字列にそろえる。  # pyfltr: allow-comment
+        return {
+            "id": self.id,
+            "host": self.host,
+            "kind": str(self.kind),
+            **({"session": self.session} if self.session is not None else {}),
+            **({"process": {key: str(value) for key, value in self.process.payload().items()}} if self.process else {}),
+            "acquired": self.acquired.isoformat(timespec="seconds"),
+        }
+
+    @classmethod
+    def parse(cls, value: object) -> Owner | None:
+        if not isinstance(value, Mapping):
+            return None
+        owner_id, host, session, kind = value.get("id"), value.get("host"), value.get("session"), value.get("kind")
+        acquired = _timestamp(value.get("acquired"))
+        if not isinstance(owner_id, str) or not owner_id or not isinstance(host, str) or acquired is None:
+            return None
+        try:
+            parsed_kind = Kind(kind)
+        except ValueError:
+            return None
+        return cls(
+            owner_id,
+            host,
+            parsed_kind,
+            session if isinstance(session, str) and session else None,
+            _process(value.get("process")),
+            acquired,
+        )
+
+
 @dataclasses.dataclass(frozen=True)
 class Lease:
+    """旧版が書く期限付きの所有。  pyfltr: allow-comment"""
+
     id: str
     host: str
     session: str | None
@@ -57,7 +134,6 @@ class Lease:
     expires: datetime.datetime
 
     def to_frontmatter(self) -> dict[str, str]:
-        # frontmatterの読取は値を全て文字列で返すため、書く時点で文字列にそろえる。  # pyfltr: allow-comment
         return {
             "id": self.id,
             "host": self.host,
@@ -87,6 +163,9 @@ class Lease:
         )
 
 
+Holder = Owner | Lease
+
+
 def _timestamp(value: object) -> datetime.datetime | None:
     if isinstance(value, datetime.datetime):
         stamp = value
@@ -100,28 +179,76 @@ def _timestamp(value: object) -> datetime.datetime | None:
     return stamp if stamp.tzinfo is not None else None
 
 
+def _process(value: object) -> ProcessIdentity | None:
+    if not isinstance(value, Mapping):
+        return None
+    try:
+        pid, created = int(str(value.get("pid"))), float(str(value.get("create_time")))
+    except ValueError:
+        return None
+    token = value.get("start_id")
+    try:
+        return ProcessIdentity.parse(
+            {"pid": pid, "create_time": created, **({"start_id": token} if isinstance(token, str) else {})}
+        )
+    except ValueError:
+        return None
+
+
+def holder_of(data: Mapping[str, object]) -> Holder | None:
+    """frontmatterから現在の所有を返す。旧版の`lease`があればそれを優先する（旧版が着手し直した印）。  pyfltr: allow-comment"""
+    return Lease.parse(data.get(LEGACY_KEY)) or Owner.parse(data.get(KEY))
+
+
 def lease_id(text: str) -> str | None:
     parsed = parse_frontmatter(text)
-    lease = Lease.parse(parsed[0].get(KEY)) if parsed is not None else None
-    return lease.id if lease is not None else None
+    holder = holder_of(parsed[0]) if parsed is not None else None
+    return holder.id if holder is not None else None
 
 
 def host_name() -> str:
     return platform.node() or "unknown"
 
 
-def acquire(now: datetime.datetime, environ: Mapping[str, str] | None = None) -> Lease:
+def _supervisor_id() -> str | None:
+    from agent_toolkit._atk.loop import runner as _loop_runner  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    state = _loop_state.read(_loop_runner.root())
+    value = state.get("supervisor_id") if state is not None else None
+    return value if isinstance(value, str) and value else None
+
+
+def _conversation_process(session: str | None) -> ProcessIdentity | None:
+    host = session_activity.host_process()
+    if host is not None:
+        return host.identity
+    return session_activity.recorded_root_process(session) if session else None
+
+
+@dataclasses.dataclass(frozen=True)
+class Context:
+    """着手の時点の観測。試験は観測を差し替える。  pyfltr: allow-comment"""
+
+    supervisor_id: Callable[[], str | None] = _supervisor_id
+    conversation_process: Callable[[str | None], ProcessIdentity | None] = _conversation_process
+
+
+def acquire(now: datetime.datetime, environ: Mapping[str, str] | None = None, context: Context | None = None) -> Owner:
     environment = os.environ if environ is None else environ
+    observed = context or Context()
     stamp = now.astimezone(datetime.UTC).replace(microsecond=0)
-    return Lease(
-        uuid.uuid4().hex,
-        host_name(),
-        delegated_session.current_conversation_session_id(environment),
-        delegated_session.is_delegated(environment),
-        False,
-        stamp,
-        stamp + TTL,
-    )
+    session = delegated_session.current_conversation_session_id(environment)
+    process: ProcessIdentity | None = None
+    if not is_agent_environment(environment):
+        kind = Kind.USER
+    elif delegated_session.is_delegated(environment):
+        kind = Kind.DELEGATE
+    elif session is not None and session == observed.supervisor_id():
+        kind = Kind.PROCESS_LOOP
+    else:
+        kind = Kind.CONVERSATION
+        process = observed.conversation_process(session)
+    return Owner(uuid.uuid4().hex, host_name(), kind, session, process, stamp)
 
 
 def holder_sessions(environ: Mapping[str, str]) -> tuple[str, ...]:
@@ -155,15 +282,15 @@ def held(session_id: str, private_notes: pathlib.Path) -> dict[str, str]:
     return {name: value for name, value in entries.items() if isinstance(name, str) and isinstance(value, str) and value}
 
 
-def _current(text: str) -> Lease | None:
+def _current(text: str) -> Holder | None:
     parsed = parse_frontmatter(text)
     if parsed is None or parsed[0].get("state") != WI_STATE_PROCESSING:
         return None
-    return Lease.parse(parsed[0].get(KEY))
+    return holder_of(parsed[0])
 
 
 def leased(private_notes: pathlib.Path, filenames: Iterable[str]) -> bool:
-    """指定した項目のうち、ローカルでリースを持つprocessingの項目があるかを返す。  pyfltr: allow-comment"""
+    """指定した項目のうち、ローカルで所有を持つprocessingの項目があるかを返す。  pyfltr: allow-comment"""
     names = set(filenames)
     for path in iter_entry_paths(private_notes):
         if path.name in names or path.stem in names:
@@ -175,8 +302,8 @@ def leased(private_notes: pathlib.Path, filenames: Iterable[str]) -> bool:
     return False
 
 
-def current_leases(private_notes: pathlib.Path, filenames: Iterable[str]) -> dict[str, Lease]:
-    """指定した項目のうち、processingでリースを持つ項目のリースを名前ごとに返す。  pyfltr: allow-comment"""
+def current_leases(private_notes: pathlib.Path, filenames: Iterable[str]) -> dict[str, Holder]:
+    """指定した項目のうち、processingで所有を持つ項目の所有を名前ごとに返す。  pyfltr: allow-comment"""
     paths: dict[str, pathlib.Path] = {}
     pending: set[str] = set()
     for name in set(filenames):
@@ -188,7 +315,7 @@ def current_leases(private_notes: pathlib.Path, filenames: Iterable[str]) -> dic
     for path in iter_entry_paths(private_notes) if pending else ():
         if path.name in pending:
             paths[path.name] = path
-    found: dict[str, Lease] = {}
+    found: dict[str, Holder] = {}
     for name, path in paths.items():
         try:
             current = _current(path.read_text(encoding="utf-8"))
@@ -199,132 +326,234 @@ def current_leases(private_notes: pathlib.Path, filenames: Iterable[str]) -> dic
     return found
 
 
-def _not_held(reason: str, *, expires: datetime.datetime | None = None) -> WebInputError:
-    # 解放は照会時に起きるため、時刻ではなく照会の結果でやり直しを決めさせる。  # pyfltr: allow-comment
+def _not_held(reason: str) -> WebInputError:
+    # 解放は照会時に起きるため、照会の結果でやり直しを決めさせる。  # pyfltr: allow-comment
     # ユーザーの操作は自分で引き取る時の選択肢として最後に置き、依頼の文にしない。  # pyfltr: allow-comment
-    deadline = "期限の時刻は目安で、過ぎても照会で解放されていなければやり直さない。" if expires is not None else ""
     return WebInputError(
         reason,
         next_action=(
             "(1) この項目の操作を止める。結果を残す場合は`atk wi edit --append`で本文へ追記する。"
-            "(2) `atk wi list`で現在の状態を照会する。期限切れか所有者の消失で解放されてinboxへ戻っていれば、"
+            "(2) `atk wi list`で現在の状態と所有者の判定（JSON Linesの`owner.status`、テキストの`owner_status=`）を照会する。"
+            "所有者の終了で解放されてinboxへ戻っていれば、"
             "担当が正規の着手（`atk wi start-processing`）からやり直す。"
             "processingのままなら所有者に、別の担当が着手し直していればその担当に任せる。"
-            f"{deadline}"
             "(3) ユーザーが自分で引き取ると決めた時は、ユーザーが端末か`atk serve`から操作できる"
             "（担当からユーザーへこの操作を依頼しない）"
         ),
     )
 
 
+def _describe(holder: Holder) -> str:
+    kind = holder.kind if isinstance(holder, Owner) else "旧版の着手"
+    return f"{format_display_time(holder.acquired)}、ホスト{holder.host}、{kind}、会話{holder.session or '不明'}"
+
+
+def owns(holder: Holder, environ: Mapping[str, str], private_notes: pathlib.Path, name: str) -> bool:
+    """呼出元の会話か委譲元が、この所有のidを控えているか、所有の会話自身かを返す。  pyfltr: allow-comment"""
+    sessions = holder_sessions(environ)
+    if (
+        holder.session is not None
+        and holder.host == host_name()
+        and holder.session == delegated_session.current_conversation_session_id(environ)
+    ):
+        return True
+    return any(held(session, private_notes).get(name) == holder.id for session in sessions)
+
+
 def guard(
     private_notes: pathlib.Path, paths: Iterable[pathlib.Path], environ: Mapping[str, str] | None = None
 ) -> Callable[[], None] | None:
-    """エージェントがprocessingの項目を変える前に、現在のリースを自分が持つかを確かめる。
+    """エージェントがprocessingの項目を変える前に、現在の所有を自分が持つかを確かめる。
 
     同期後のロック内で呼ぶ。持たない項目があれば拒否し、持つ項目があればpush競合の再試行前に上流でも同じidかを確かめる関数を返す。
-    リース欄の無い導入前の項目は照合できる着手が無いため通す。
+    所有の記録の無い項目は照合できる着手が無いため通す。
     pyfltr: allow-comment
     """
-    owned = [held(session, private_notes) for session in holder_sessions(os.environ if environ is None else environ)]
+    environment = os.environ if environ is None else environ
     expected: dict[str, str] = {}
     for path in paths:
         current = _current(path.read_text(encoding="utf-8"))
         if current is None:
             continue
-        if not any(record.get(path.name) == current.id for record in owned):
-            raise _not_held(
-                f"{path.name}は別の着手（{format_display_time(current.acquired)}、ホスト{current.host}、"
-                f"会話{current.session or '不明'}）が処理中で、この会話はそのリースを持たない。"
-                f"リースの期限は{format_display_time(current.expires)}の見込み（所有者の活動で延びることがある）",
-                expires=current.expires,
-            )
+        if not owns(current, environment, private_notes, path.name):
+            raise _not_held(f"{path.name}は別の着手（{_describe(current)}）が処理中で、この会話はその所有を持たない")
         expected[path.relative_to(private_notes).as_posix()] = current.id
     if not expected:
         return None
 
     def verify_upstream() -> None:
-        for relative, lease_value in expected.items():
+        for relative, holder_id in expected.items():
             shown = _git_command.run(
                 ["show", f"@{{u}}:{relative}"], cwd=private_notes, capture_output=True, text=True, timeout=5.0
             )
             current = _current(shown.stdout) if shown.returncode == 0 else None
-            if current is None or current.id != lease_value:
-                raise _not_held(f"{pathlib.PurePosixPath(relative).name}のリースが、確認の後に他の更新で解放か着手し直しされた")
+            if current is None or current.id != holder_id:
+                raise _not_held(f"{pathlib.PurePosixPath(relative).name}の所有が、確認の後に他の更新で解放か着手し直しされた")
 
     return verify_upstream
 
 
 @dataclasses.dataclass(frozen=True)
 class Observer:
-    """延長の根拠となる生存の証拠を持つ観測者。`sessions`は生きていると確かめた会話のid。  pyfltr: allow-comment"""
+    """所有者の生死を判定する観測。`sessions`は照会した会話自身のid、`process`はその会話のプロセス。  pyfltr: allow-comment"""
 
     host: str
     sessions: frozenset[str]
     resolve: Callable[[str], str]
+    supervisor: Callable[[], tuple[str | None, bool]] = lambda: (None, False)
+    alive: Callable[[ProcessIdentity], bool | None] = lambda identity: None
+    process: ProcessIdentity | None = None
+
+
+_STOPPED = "stopped"
+"""明示の停止で登録を解放した委譲先の状態。agents_serverも破棄済みとして扱う（`service_handoff`）。
+
+保持期限の失効による解放（`retention_expired`）は`send_message`で同じ会話を続けられるため、`released`のまま区別する。
+pyfltr: allow-comment
+"""
+
+_ENDED_DELEGATE = {
+    "missing": "着手した委譲先の会話がagents_serverの登録から消えた",
+    _STOPPED: "着手した委譲先の会話が停止され、登録が解放された",
+}
 
 
 def _registry_state(session_id: str) -> str:
     try:
-        return str(session_registry.resolve(session_id).state)
+        resolution = session_registry.resolve(session_id)
     except ValueError:
         return "unreadable"
+    if resolution.state is session_registry.Resolution.RELEASED and resolution.released_reason == "stopped":
+        return _STOPPED
+    return str(resolution.state)
+
+
+def _supervisor_state() -> tuple[str | None, bool]:
+    from agent_toolkit._atk.loop import runner as _loop_runner  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.loop import state_file as _loop_state_file  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    directory = _loop_runner.root()
+    return _supervisor_id(), _loop_state_file.is_running(directory)
+
+
+def _process_alive(identity: ProcessIdentity) -> bool | None:
+    return identity.exists()
 
 
 def observer(environ: Mapping[str, str] | None = None) -> Observer:
     """照会した会話自身を、生きている会話とする。  pyfltr: allow-comment"""
     environment = os.environ if environ is None else environ
     own = delegated_session.current_conversation_session_id(environment)
-    return Observer(host_name(), frozenset({own} if own else ()), _registry_state)
+    process = None
+    if own and is_agent_environment(environment) and not delegated_session.is_delegated(environment):
+        host = session_activity.host_process()
+        process = host.identity if host is not None else None
+    return Observer(
+        host_name(),
+        frozenset({own} if own else ()),
+        _registry_state,
+        supervisor=_supervisor_state,
+        alive=_process_alive,
+        process=process,
+    )
 
 
 class Action(enum.Enum):
     KEEP = "keep"
-    RENEW = "renew"
+    UPDATE = "update"
     RELEASE = "release"
 
 
 @dataclasses.dataclass(frozen=True)
 class Verdict:
     action: Action
+    status: Status
+    """一覧に出す判定。RELEASEは`ended`、UPDATEは照会した会話自身かスーパーバイザーの所有なので`alive`。
+
+    pyfltr: allow-comment
+    """
     reason: str = ""
+    owner: Owner | None = None
+    """UPDATEで書き直す所有。  pyfltr: allow-comment"""
 
 
-_KEEP = Verdict(Action.KEEP)
+def _owner_status(owner: Owner, observer: Observer) -> Verdict:
+    if owner.kind is Kind.USER:
+        return Verdict(Action.KEEP, Status.UNKNOWN)
+    if owner.kind is Kind.DELEGATE:
+        if owner.session is None:
+            return Verdict(Action.KEEP, Status.UNKNOWN)
+        state = observer.resolve(owner.session)
+        if state in _ENDED_DELEGATE:
+            return Verdict(Action.RELEASE, Status.ENDED, reason=_ENDED_DELEGATE[state])
+        return Verdict(Action.KEEP, Status.ALIVE if state != "unreadable" else Status.UNKNOWN)
+    if owner.kind is Kind.PROCESS_LOOP:
+        current, running = observer.supervisor()
+        if current is not None and current != owner.session:
+            return Verdict(Action.RELEASE, Status.ENDED, reason="着手したスーパーバイザーが別の会話へ交代した")
+        if current == owner.session and running:
+            return Verdict(Action.KEEP, Status.ALIVE)
+        return Verdict(Action.KEEP, Status.UNKNOWN)
+    if owner.session is not None and owner.session in observer.sessions:
+        if observer.process is not None and observer.process != owner.process:
+            return Verdict(Action.UPDATE, Status.ALIVE, owner=dataclasses.replace(owner, process=observer.process))
+        return Verdict(Action.KEEP, Status.ALIVE)
+    if owner.process is None:
+        return Verdict(Action.KEEP, Status.UNKNOWN)
+    alive = observer.alive(owner.process)
+    if alive is False:
+        return Verdict(Action.RELEASE, Status.ENDED, reason="着手した会話のプロセスが終了した")
+    return Verdict(Action.KEEP, Status.ALIVE if alive else Status.UNKNOWN)
 
 
-def judge(lease: Lease, *, now: datetime.datetime, observer: Observer) -> Verdict:
-    """リースを持つ1件のprocessingの項目を保つか、延長するか、解放するかを決める。  pyfltr: allow-comment"""
+def _legacy_status(lease: Lease, *, now: datetime.datetime, observer: Observer) -> Verdict:
     local = lease.host == observer.host
     tracked = local and lease.delegated and lease.session is not None
     state = observer.resolve(lease.session) if tracked and lease.session is not None else None
-    if state == "missing":
-        return Verdict(Action.RELEASE, "着手した委譲先の会話がagents_serverの登録から消えた")
+    if state in _ENDED_DELEGATE:
+        return Verdict(Action.RELEASE, Status.ENDED, reason=_ENDED_DELEGATE[state])
     if now >= lease.expires:
-        return Verdict(Action.RELEASE, "期限までに所有者の更新が無かった")
-    if not local or now - (lease.expires - TTL) < RENEW_AFTER:
-        return _KEEP
+        return Verdict(Action.RELEASE, Status.ENDED, reason="期限までに所有者の更新が無かった")
+    if not local:
+        return Verdict(Action.KEEP, Status.OTHER_HOST)
+    if lease.session is not None and lease.session == observer.supervisor()[0] and not lease.delegated:
+        return Verdict(
+            Action.UPDATE,
+            Status.ALIVE,
+            owner=Owner(lease.id, lease.host, Kind.PROCESS_LOOP, lease.session, None, lease.acquired),
+        )
     if lease.session is not None and lease.session in observer.sessions:
-        return Verdict(Action.RENEW)
-    if state == "running":
-        return Verdict(Action.RENEW)
-    return _KEEP
+        kind, process = Kind.CONVERSATION, observer.process
+        if lease.delegated:
+            kind, process = Kind.DELEGATE, None
+        converted = Owner(lease.id, lease.host, kind, lease.session, process, lease.acquired)
+        return Verdict(Action.UPDATE, Status.ALIVE, owner=converted)
+    return Verdict(Action.KEEP, Status.ALIVE if state == "running" else Status.UNKNOWN)
+
+
+def judge(holder: Holder, *, now: datetime.datetime, observer: Observer) -> Verdict:
+    """所有を持つ1件のprocessingの項目を保つか、書き直すか、戻すかと、一覧に出す判定を決める。  pyfltr: allow-comment"""
+    if isinstance(holder, Lease):
+        return _legacy_status(holder, now=now, observer=observer)
+    if holder.host != observer.host:
+        return Verdict(Action.KEEP, Status.OTHER_HOST)
+    return _owner_status(holder, observer)
 
 
 @dataclasses.dataclass(frozen=True)
 class Change:
     path: pathlib.Path
     verdict: Verdict
-    lease: Lease
+    holder: Holder
     raw: object
 
 
 @dataclasses.dataclass(frozen=True)
 class Unleased:
-    """リース欄の無いprocessingの項目（リース導入前の着手）と、着手と最終更新のcommitの時刻。
+    """所有の記録の無いprocessingの項目（所有の導入前の着手）と、着手と最終更新のcommitの時刻。
 
     旧版の担当は着手の会話もホストも記録せず、private-notesのcommitも全ホストで同じ作者になる。
-    旧版はリースを照合せずに確定できるため、まだ処理中なら戻して別の担当が着手し直すと二重に処理する。
+    旧版は所有を照合せずに確定できるため、まだ処理中なら戻して別の担当が着手し直すと二重に処理する。
     稼働を判定できる記録が無いため自動では戻さない。  pyfltr: allow-comment
     """
 
@@ -336,7 +565,7 @@ class Unleased:
 @dataclasses.dataclass(frozen=True)
 class Result:
     released: tuple[tuple[str, str], ...] = ()
-    renewed: tuple[str, ...] = ()
+    updated: tuple[str, ...] = ()
     unleased: tuple[Unleased, ...] = ()
 
 
@@ -388,7 +617,7 @@ def _commit_times(
 
 
 def unleased(private_notes: pathlib.Path) -> tuple[Unleased, ...]:
-    paths = sorted(path for path, data in _processing(private_notes) if Lease.parse(data.get(KEY)) is None)
+    paths = sorted(path for path, data in _processing(private_notes) if holder_of(data) is None)
     if not paths:
         return ()
     times = _commit_times(private_notes, paths)
@@ -413,28 +642,36 @@ def plan(private_notes: pathlib.Path, *, now: datetime.datetime, observer: Obser
     """未commitの編集がある項目は書き換えず、次の照会へ回す。  pyfltr: allow-comment"""
     entries = list(_processing(private_notes))
     edited = _uncommitted(private_notes, [path for path, _ in entries])
-    entries = [(path, data) for path, data in entries if path.name not in edited]
     changes = []
     for path, data in entries:
-        raw = data.get(KEY)
-        lease = Lease.parse(raw)
-        if lease is None:
+        if path.name in edited:
             continue
-        verdict = judge(lease, now=now, observer=observer)
+        holder = holder_of(data)
+        if holder is None:
+            continue
+        verdict = judge(holder, now=now, observer=observer)
         if verdict.action is not Action.KEEP:
-            changes.append(Change(path, verdict, lease, raw))
+            raw = data.get(LEGACY_KEY if isinstance(holder, Lease) else KEY)
+            changes.append(Change(path, verdict, holder, raw))
     return changes
 
 
+def statuses(private_notes: pathlib.Path, *, now: datetime.datetime, observer: Observer) -> dict[str, tuple[Holder, Status]]:
+    """processingの項目ごとに、所有と一覧に出す判定を返す（書き換えない）。  pyfltr: allow-comment"""
+    found: dict[str, tuple[Holder, Status]] = {}
+    for path, data in _processing(private_notes):
+        holder = holder_of(data)
+        if holder is not None:
+            found[path.name] = (holder, judge(holder, now=now, observer=observer).status)
+    return found
+
+
 def _trace(change: Change, data: Mapping[str, object], now: datetime.datetime) -> str:
-    lease = change.lease
+    holder = change.holder
     parts = [f"{format_display_time(now)}: {change.verdict.reason}ため、processingからinboxへ戻した。"]
-    role = "巡回の委譲先" if lease.process_loop and lease.delegated else "巡回" if lease.process_loop else "会話"
-    parts.append(
-        f"着手: {format_display_time(lease.acquired)}、ホスト{lease.host}、{role}{lease.session or '（会話ID不明）'}。"
-    )
-    if lease.session is not None and lease.host == host_name():
-        area = managed_temp.find_session_temp(lease.session)
+    parts.append(f"着手: {_describe(holder)}。")
+    if holder.session is not None and holder.host == host_name():
+        area = managed_temp.find_session_temp(holder.session)
         if area is not None:
             parts.append(f"再開記録の候補: {area}。")
     branch = data.get("merge_branch")
@@ -455,13 +692,15 @@ def _apply(change: Change, now: datetime.datetime) -> None:
     parsed = parse_frontmatter(change.path.read_text(encoding="utf-8"))
     assert parsed is not None
     data, body = parsed
-    if change.verdict.action is Action.RENEW:
-        stamp = now.astimezone(datetime.UTC).replace(microsecond=0)
-        data[KEY] = dataclasses.replace(change.lease, expires=stamp + TTL).to_frontmatter()
+    if change.verdict.action is Action.UPDATE:
+        assert change.verdict.owner is not None
+        data.pop(LEGACY_KEY, None)
+        data[KEY] = change.verdict.owner.to_frontmatter()
     else:
         data["state"] = WI_STATE_INBOX
         body = _append_trace(body, _trace(change, data, now))
-    atomic_write_text(change.path, serialize_frontmatter(data, body))
+    # `add`がこのモジュールを読むため、`mutations`を経由せずに保存して読み込みの循環を作らない。  # pyfltr: allow-comment
+    atomic_file.atomic_write(change.path, normalize_newlines(serialize_frontmatter(data, body)))
 
 
 class _UpstreamChanged(RuntimeError):
@@ -473,15 +712,16 @@ def _verify_upstream(private_notes: pathlib.Path, changes: list[Change]) -> None
         relative = change.path.relative_to(private_notes).as_posix()
         shown = _git_command.run(["show", f"@{{u}}:{relative}"], cwd=private_notes, capture_output=True, text=True, timeout=5.0)
         parsed = parse_frontmatter(shown.stdout) if shown.returncode == 0 else None
-        if parsed is None or parsed[0].get("state") != WI_STATE_PROCESSING or parsed[0].get(KEY) != change.raw:
-            raise _UpstreamChanged(f"{change.path.name}のリースが他の更新で変わった")
+        key = LEGACY_KEY if isinstance(change.holder, Lease) else KEY
+        if parsed is None or parsed[0].get("state") != WI_STATE_PROCESSING or parsed[0].get(key) != change.raw:
+            raise _UpstreamChanged(f"{change.path.name}の所有が他の更新で変わった")
 
 
 def _commit_message(changes: list[Change]) -> str:
     released = sum(change.verdict.action is Action.RELEASE for change in changes)
-    renewed = len(changes) - released
-    parts = [f"release {released}" if released else "", f"renew {renewed}" if renewed else ""]
-    return f"chore: {' and '.join(part for part in parts if part)} processing lease(s)"
+    updated = len(changes) - released
+    parts = [f"release {released}" if released else "", f"update {updated}" if updated else ""]
+    return f"chore: {' and '.join(part for part in parts if part)} processing owner(s)"
 
 
 def _reconcile(private_notes: pathlib.Path, *, now: datetime.datetime, observer: Observer, storage: _wi_sync.Storage) -> Result:
@@ -500,7 +740,7 @@ def _reconcile(private_notes: pathlib.Path, *, now: datetime.datetime, observer:
         )
     return Result(
         tuple((c.path.name, c.verdict.reason) for c in changes if c.verdict.action is Action.RELEASE),
-        tuple(c.path.name for c in changes if c.verdict.action is Action.RENEW),
+        tuple(c.path.name for c in changes if c.verdict.action is Action.UPDATE),
     )
 
 
@@ -511,7 +751,7 @@ def reconcile(
     observer: Observer,
     storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
 ) -> Result | None:
-    """期限切れと所有者の消えたリースを解放し、所有者のリースを延長する。リース欄の無い項目は戻さずに`unleased`で返す。
+    """所有者が終わった項目を戻し、照会者自身の所有の記録を更新する。所有の記録の無い項目は戻さずに`unleased`で返す。
 
     呼出元の読取を止めないよう、同期や競合の失敗は警告して`None`を返す。次の呼出が同じ判定をやり直す。
     pyfltr: allow-comment
@@ -522,21 +762,21 @@ def reconcile(
         )
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         _outcome.report_warning(
-            f"processingのリースを確かめられなかった（{type(error).__name__}: {error}）",
+            f"processingの所有を確かめられなかった（{type(error).__name__}: {error}）",
             next_action="同期の状態を確かめ、次の`atk wi list`か`atk status`で再判定させる",
         )
         return None
     if result.released:
         details = "、".join(f"{name}（{reason}）" for name, reason in result.released)
         _outcome.report_warning(
-            f"processingのリースを解放し{len(result.released)}件をinboxへ戻した: {details}",
+            f"所有者が終わった{len(result.released)}件をprocessingからinboxへ戻した: {details}",
             next_action=f"経緯は各項目の`## {RELEASE_HEADING}`にある。作業を続ける場合は`atk wi start-processing`で着手し直す",
         )
     return result
 
 
 def unleased_guidance(items: Iterable[Unleased]) -> tuple[str, str] | None:
-    """リース欄の無い項目を示す文と、判断と戻し方を示す次の操作を返す。項目が無ければ`None`。  pyfltr: allow-comment"""
+    """所有の記録の無い項目を示す文と、判断と戻し方を示す次の操作を返す。項目が無ければ`None`。  pyfltr: allow-comment"""
 
     def stamp(value: datetime.datetime | None) -> str:
         return format_display_time(value) if value is not None else "不明"
@@ -545,7 +785,7 @@ def unleased_guidance(items: Iterable[Unleased]) -> tuple[str, str] | None:
     if not listed:
         return None
     return (
-        f"リース導入前に着手したprocessingの項目が{len(listed)}件ある: {'、'.join(listed)}",
-        "旧版の担当がまだ処理中なら戻すと二重に処理するため、自動では戻さない。"
+        f"所有の記録の無いprocessingの項目が{len(listed)}件ある: {'、'.join(listed)}",
+        "着手した担当がまだ処理中なら戻すと二重に処理するため、自動では戻さない。"
         "着手したホストと会話で処理が止まったと確かめた項目だけ`atk wi return-to-inbox <名前>`で戻す",
     )

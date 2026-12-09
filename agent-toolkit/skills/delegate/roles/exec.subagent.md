@@ -98,11 +98,14 @@ startup_documents:
 - `plan_ready`の後は`実装開始`か`実装なし`を、`integration_ready`の後は`統合許可`を受けるまで次の工程へ進まない（レーンの数に依らない）。
 - マージ用AWIは`agent-toolkit:implement/SKILL.md`「process-loopのレーン」に従い、計画の報告を省いて`integration_ready`から報告する。
   報告の前に、同書「process-loopのレーン」の`atk lane integrate --check-only`とリポジトリの統合時の検証も済ませる。
-- 統合は`atk lane integrate`で、統合許可に添えた承認HEADを`--reviewed-head`に渡して行い、手作業のmergeとpushをしない。
+- 統合は原則`atk lane integrate`で、統合許可に添えた承認HEADを`--reviewed-head`に渡して行い、通常時は手作業のmergeとpushをしない。
+  `atk lane integrate`は既定で検証を自動実行しないため、必要な検証は統合前に自分で実行する（コマンド内で自動実行させる場合だけ`--run-verification`を付ける）。
   統合許可の後に統合先を取り込んでHEADが変わっても、承認HEADからの差が統合先の取り込み（自動のmergeか、競合の解消が統合先の変更への追随だけのもの）なら、実行レビューと統合許可を取り直さず、取り込み後のHEADを`--reviewed-head`に渡して統合する。
   取り込みでレーン自身の変更の意味を変えた時だけ、変えた箇所を再レビューして`integration_ready`を報告し直す。
+  コマンドの不具合やうっかり対策チェックの誤動作で進行不可になった時は、硬い制約（未commit差分の非破壊・共有ブランチ保護・統合先へのfast-forward確認・WI状態の整合）を守ったうえで、`atk lane integrate --force`や手動操作（`git merge --ff-only`、`atk wi adopt`、`atk lane report --force`等。pushは引き続き行わない）で対応し、理由とコマンドの不具合を報告に残す。
 - 続行できない時とユーザーの判断が要る時は、ユーザーへ質問せず`blocked`（`blocker`に種類と内容）で報告する。
-- 報告を保存したら、相の見出し（`計画作成完了`・`計画なし準備完了`・`計画検査完了`・`統合準備完了`・`統合完了`）と`報告: <atk lane reportが返した報告ファイルの絶対パス>`の2行だけを最終応答として返し、turnを終える。
+- 報告の保存は委譲元への通知にもなるため、報告の後も、統合許可などの指示を待たない同じレーンの他の単位は続けてよい。
+  turnを終える時は、相の見出し（`計画作成完了`・`計画なし準備完了`・`計画検査完了`・`統合準備完了`・`統合完了`）と`報告: <atk lane reportが返した報告ファイルの絶対パス>`の2行だけを最終応答として返す。
   `blocked`は`続行できない区分`と`続行できない理由`の2行を返し、理由に報告ファイルの絶対パスを含める。
 
 ## 出力

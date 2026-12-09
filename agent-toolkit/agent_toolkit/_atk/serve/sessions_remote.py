@@ -7,6 +7,7 @@ import time
 import typing
 
 from agent_toolkit._atk import session_record_format
+from agent_toolkit._atk.serve import process_loop_remote
 from agent_toolkit._atk.serve import remote as _atk_serve_remote
 from agent_toolkit._atk.serve.sessions_events import _relay_remote_notification
 from agent_toolkit._atk.serve.sessions_models import (
@@ -182,7 +183,7 @@ def _check_remote_read_payload(payload: dict[str, typing.Any]) -> None:
 async def _remote_call(context: SessionsContext, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
     key = (host, op)
     try:
-        payload = await _read_remote(context, host, op, args)
+        payload = await read_remote(context, host, op, args)
     except Exception as error:
         if _atk_serve_remote.read_failure_status(error) == 500:
             reason = _atk_serve_remote.read_failure_diagnostic(error)
@@ -196,7 +197,7 @@ async def _remote_call(context: SessionsContext, host: str, op: str, args: dict[
     return payload
 
 
-async def _read_remote(context: SessionsContext, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+async def read_remote(context: SessionsContext, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
     """常駐RPCを優先し、未接続・失敗と、`_NO_FALLBACK_ON_RPC_TIMEOUT`以外の期限超過では単発SSHへ切り替える。"""
     client = context.state.clients.get(host)
     key = (host, op)
@@ -243,6 +244,8 @@ async def _read_remote(context: SessionsContext, host: str, op: str, args: dict[
     argv = [str(args[argument])] if argument is not None else []
     if op == "search" and "paths" in args:
         argv.append(str(args["paths"]))
+    if op in process_loop_remote.OPS:
+        argv = process_loop_remote.cli_argv(op, args)
     raw = await context.runner(host, op, argv)
     payload = json.loads(raw)
     if not isinstance(payload, dict):

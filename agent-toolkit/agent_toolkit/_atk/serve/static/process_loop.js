@@ -19,6 +19,14 @@ let loading = false;
 let generation = 0;
 let rendered = 0;
 let newest = null;
+// pyfltr: allow-comment 表示中の発話を読んだホスト（serveのホストは空文字列）。発話の位置とbeforeはこのホストの記録の中の位置である。
+let shownHost = null;
+// pyfltr: allow-comment 状況欄が最後に示したホスト（未取得はnull）。発話はこのホストの応答だけを採り、読み直しの最中も更新する。
+let wantedHost = null;
+// pyfltr: allow-comment 読みたいホストと違うホストの応答が続いた時は、すぐの読み直しを1回に限り、以降は10秒ごとの更新で読み直す。
+let mismatchRetried = false;
+// pyfltr: allow-comment 同じURLの読み取りは進行中の応答を共有するため、ホストが替わったら旧ホストへの読み取りを中止して新しい要求を出す。
+let pageReads = new AbortController();
 let refreshing = false;
 // 最新の発話へ追従しているか。状況欄や通知の表示で発話の欄の高さが変わっても、ユーザーが上へ戻すまで追従を保つ。  // pyfltr: allow-comment
 let followingTail = true;
@@ -73,7 +81,8 @@ function displayStatus(data) {
   ]);
   summary[1].classList.toggle("process-loop-status-attention", actions.length > 0);
   statusSummary.replaceChildren(...summary);
-  const rows = [];
+  // pyfltr: allow-comment serveと別のホストで動くスーパーバイザーを表示している時だけ、そのホストを示す。
+  const rows = data.host ? [["スーパーバイザーのホスト", data.host]] : [];
   for (const [index, label] of ["直近30分", "直近3時間"].entries()) {
     const values = data.windows[index];
     rows.push([label, `採用 ${amount(values.adopted_regular)}（マージ用AWIを含めると ${amount(values.adopted)}）、統合済み（観測待ち） ${amount(values.observation)}、` +
@@ -103,12 +112,20 @@ async function refreshStatus() {
     const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/status`);
     if (!response.ok) throw new Error(`オーケストレーターの状況を取得できません（HTTP ${response.status}）。`);
     const data = await response.json();
-    if (data.at !== statusAt) {
+    if (`${data.at}:${data.host}` !== statusAt) {
       displayStatus(data);
-      statusAt = data.at;
+      statusAt = `${data.at}:${data.host}`;
     }
+    // pyfltr: allow-comment 状況欄が示すホストが替わり発話のホストと違えば、読み込み中の旧ホストの応答を待たずに発話を読み直す。
+    const host = data.host ?? "";
+    const previous = wantedHost;
+    wantedHost = host;
+    if (previous !== null && previous !== host && shownHost !== host) switchHost(host);
     recordUpdateSuccess(SCREEN, "status");
   } catch (error) {
+    // pyfltr: allow-comment 状況欄のホストが分からない間は、古いホストに合わせず、サーバーが選んだホストの発話を採る。
+    wantedHost = null;
+    if (shownHost === null && !loading) void loadLatest();
     setDisplayedReadError(SCREEN, "status", error.message, refreshStatus);
   } finally {
     statusPending = false;
@@ -118,7 +135,8 @@ async function refreshStatus() {
 async function fetchPage(cursor, limit = PAGE_SIZE) {
   const query = new URLSearchParams({limit: String(limit)});
   if (cursor) query.set("before", cursor);
-  const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/transcript?${query}`);
+  if (cursor) query.set("host", shownHost);
+  const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/transcript?${query}`, {signal: pageReads.signal});
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new Error(body?.error ?? `オーケストレーターの発話を取得できません（HTTP ${response.status}）。`);
@@ -171,6 +189,30 @@ function showPage(page) {
   stopped.hidden = page.running;
 }
 
+// pyfltr: allow-comment 旧ホストの発話を新しいホストのものと読めないよう、読み直しの間は旧ホストの発話を外して読み込み中と示す。
+function showSwitching(host) {
+  shownHost = null;
+  before = null;
+  newest = null;
+  const notice = document.createElement("p");
+  notice.className = "empty-state";
+  notice.textContent = `スーパーバイザーのホストが${host || "serveのホスト"}へ替わったため、発話を読み直しています。`;
+  transcript.replaceChildren(notice);
+}
+
+function switchHost(host) {
+  mismatchRetried = false;
+  pageReads.abort();
+  pageReads = new AbortController();
+  showSwitching(host);
+  void loadLatest();
+}
+
+// pyfltr: allow-comment 状況欄のホストが未取得の間は、サーバーが選んだホストの応答を採る。
+function acceptable(page) {
+  return wantedHost === null || (page.host ?? "") === wantedHost;
+}
+
 async function loadLatest() {
   const current = ++generation;
   loading = true;
@@ -178,6 +220,16 @@ async function loadLatest() {
   try {
     const page = await fetchPage(null);
     if (current !== generation) return;
+    // pyfltr: allow-comment 状況欄が示すホストと違うホストの応答は採らず、読み直し中の表示のまま読みたいホストで読み直す。
+    if (!acceptable(page)) {
+      showSwitching(wantedHost);
+      if (!mismatchRetried) {
+        mismatchRetried = true;
+        queueMicrotask(() => void loadLatest());
+      }
+      return;
+    }
+    mismatchRetried = false;
     rendered = 0;
     transcript.replaceChildren(renderEvents(page.events));
     if (!page.events.length) {
@@ -187,6 +239,7 @@ async function loadLatest() {
       transcript.append(empty);
     }
     showPage(page);
+    shownHost = page.host ?? "";
     newest = page.events.at(-1)?.position ?? null;
     recordUpdateSuccess(SCREEN, "transcript");
     followTail();
@@ -204,22 +257,30 @@ async function loadLatest() {
 
 async function loadOlder() {
   const current = generation;
+  let page;
   loading = true;
   try {
-    const page = await fetchPage(before);
-    if (current !== generation) return;
-    // 足した分だけ下へずらし、読んでいる発話を画面の同じ位置に保つ。  // pyfltr: allow-comment
-    const height = scroller.scrollHeight;
-    transcript.prepend(renderEvents(page.events));
-    scroller.scrollTop += scroller.scrollHeight - height;
-    showPage(page);
-    recordUpdateSuccess(SCREEN, "older");
+    page = await fetchPage(before);
   } catch (error) {
-    if (current === generation) setDisplayedReadError(SCREEN, "older", error.message, loadOlder);
+    if (current === generation) {
+      loading = false;
+      setDisplayedReadError(SCREEN, "older", error.message, loadOlder);
+    }
     return;
-  } finally {
-    if (current === generation) loading = false;
   }
+  if (current !== generation) return;
+  loading = false;
+  // pyfltr: allow-comment 表示するホストが替わったら、旧ホストの発話へ足さずに新しいホストの最新のページから読み直す。
+  if ((page.host ?? "") !== shownHost || !acceptable(page)) {
+    switchHost(wantedHost ?? page.host);
+    return;
+  }
+  // 足した分だけ下へずらし、読んでいる発話を画面の同じ位置に保つ。  // pyfltr: allow-comment
+  const height = scroller.scrollHeight;
+  transcript.prepend(renderEvents(page.events));
+  scroller.scrollTop += scroller.scrollHeight - height;
+  showPage(page);
+  recordUpdateSuccess(SCREEN, "older");
   loadOlderNearTop();
 }
 
@@ -233,11 +294,20 @@ function isNewer(position) {
 
 async function refresh() {
   if (loading || refreshing || document.hidden || document.body.dataset.screen !== SCREEN) return;
+  // pyfltr: allow-comment 読みたいホストの応答をまだ採れていなければ、差分でなく最新のページから読み直す。
+  if (shownHost === null) {
+    void loadLatest();
+    return;
+  }
   const current = generation;
   refreshing = true;
   try {
     const page = await fetchPage(null, REFRESH_SIZE);
     if (current !== generation || loading) return;
+    if ((page.host ?? "") !== shownHost || !acceptable(page)) {
+      switchHost(wantedHost ?? page.host);
+      return;
+    }
     stopped.hidden = page.running;
     const fresh = page.events.filter(event => isNewer(event.position));
     if (!fresh.length) return;

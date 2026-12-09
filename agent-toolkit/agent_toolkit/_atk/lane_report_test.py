@@ -11,6 +11,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_report
+from agent_toolkit._common import state_paths
 from agent_toolkit._testing import git_repository
 
 
@@ -19,6 +20,14 @@ def _git(repo: pathlib.Path, *argv: str) -> str:
 
 
 _OUTCOME = {"plans": [], "adopted": [], "rejected": [], "deferred": [], "agent_docs": [], "agent_docs_total": []}
+
+
+@pytest.fixture(autouse=True)
+def _outside_delegation(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """試験を実行する会話が委譲先でも、報告の通知を実際の委譲元へ保存しない。  pyfltr: allow-comment"""
+    for name in ("AGENT_TOOLKIT_OWNER_SESSION", "AGENT_TOOLKIT_DELEGATED_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
 
 
 @pytest.fixture
@@ -61,6 +70,45 @@ def test_saves_a_report_whose_head_is_the_lane_tip(lane: dict[str, Any], capsys:
     assert code == 0
     assert [json.loads(path.read_text())["phase"] for path in saved] == ["plan_ready"]
     assert str(saved[0]) in output
+
+
+def test_a_report_saved_inside_a_delegation_notifies_the_owner_once(
+    lane: dict[str, Any], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """担当がturnを続けても報告がオーケストレーターへ届くよう、保存1回につき委譲元への通知を1件作る。  pyfltr: allow-comment"""
+    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "root-session")
+    monkeypatch.setenv("CODEX_THREAD_ID", "lane-worker")
+    code, _, saved = _report(lane, capsys)
+    assert code == 0
+    notices = sorted((lane["tmp"] / "state").rglob("lane-worker.*.json"))
+    assert len(notices) == 1
+    body = json.loads(notices[0].read_text(encoding="utf-8"))["body"]
+    assert "レーンの報告: lane-01 plan_ready" in body
+    assert f"報告: {saved[0].resolve()}" in body
+    assert "root-session" in str(notices[0])
+
+
+def test_a_report_saved_outside_a_delegation_creates_no_notice(
+    lane: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, _, saved = _report(lane, capsys)
+    assert code == 0 and len(saved) == 1
+    assert not (lane["tmp"] / "state").exists()
+
+
+def test_a_failed_notice_keeps_the_saved_report(
+    lane: dict[str, Any], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "root-session")
+    monkeypatch.setenv("CODEX_THREAD_ID", "lane-worker")
+
+    def fail(*_: Any, **__: Any) -> None:
+        raise OSError("書けない")
+
+    monkeypatch.setattr("agent_toolkit._agents_server.notify.save_notification", fail)
+    code, output, saved = _report(lane, capsys)
+    assert code == 0 and len(saved) == 1
+    assert "委譲元への通知を保存できない" in output
 
 
 @pytest.mark.parametrize(

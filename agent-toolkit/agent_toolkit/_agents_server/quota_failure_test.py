@@ -1,0 +1,131 @@
+"""利用上限・残高不足の判定を、agents_serverの生成コードが作った`error`で確かめる。  pyfltr: allow-comment"""
+
+# pylint: disable=protected-access
+
+from __future__ import annotations
+
+import pathlib
+
+import pytest
+
+from agent_toolkit._agents_server import engine_availability, resume_waits, state
+from agent_toolkit._common import quota_failure
+from agent_toolkit._common.claude_usage_limit import UsageLimitState
+from agent_toolkit._testing import quota_failure_samples as samples
+
+pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+
+_WEEKLY_ISO = UsageLimitState("rejected", "seven_day", samples.WEEKLY_RESETS_AT).resets_at_iso()
+_NOW = samples.WEEKLY_RESETS_AT - 4 * 86400.0
+
+
+def _legacy(error: dict) -> dict:
+    """接続ごとの判定の構造化欄を持たない、旧版のagents_serverが作った形。  pyfltr: allow-comment"""
+    return {key: value for key, value in error.items() if key != quota_failure.CONNECTION_DETAILS_KEY}
+
+
+@pytest.mark.parametrize("structured", [True, False], ids=["structured", "legacy-text"])
+@pytest.mark.parametrize("subscription_first", [True, False], ids=["429-in-connection-failures", "429-in-cause"])
+def test_compound_failure_is_classified_per_connection(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, structured: bool, subscription_first: bool
+) -> None:
+    error = samples.compound_error(monkeypatch, tmp_path, subscription_first=subscription_first)
+    assert "apiErrorStatus" not in error and "usageLimit" not in error, "利用上限は入れ子の中にだけある"
+    failure = quota_failure.classify(error if structured else _legacy(error), engine="claude")
+    assert failure is not None
+    assert (failure.kind, failure.waits, failure.engine) == (quota_failure.USAGE_LIMIT, False, "claude")
+    assert {name: item.reason for name, item in failure.connections.items()} == {
+        "subscription": quota_failure.USAGE_LIMIT,
+        "credits": quota_failure.CREDIT_SHORTAGE,
+    }
+    subscription = failure.connections["subscription"]
+    assert subscription.api_error_status == 429 and failure.connections["credits"].api_error_status == 400
+    if structured:
+        assert (subscription.limit_type, subscription.resets_at) == ("seven_day", _WEEKLY_ISO)
+        assert failure.limit_type == "seven_day"
+    else:
+        # 旧来の形の本文は上限の種類と解除予定を構造で持たないため、読取側は既定の間隔に倒す。  # pyfltr: allow-comment
+        assert (subscription.limit_type, subscription.resets_at) == (None, None)
+    # 残高不足の接続は解除予定を持たないため、どれか1つが回復しうる既定の間隔の後までengineを外す。  # pyfltr: allow-comment
+    assert failure.retry_at(_NOW, 1800) == _NOW + 1800
+
+
+def test_public_form_round_trips_without_bodies(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    failure = quota_failure.classify(samples.compound_error(monkeypatch, tmp_path), engine="claude")
+    assert failure is not None
+    public = failure.public()
+    assert quota_failure.from_public(public) == failure
+    text = repr(public)
+    assert samples.WEEKLY_LIMIT_MESSAGE not in text and "credit balance" not in text.casefold(), "本文を含めない"
+
+
+def test_waiting_connection_decides_waiting_until_its_reset(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    failure = quota_failure.classify(samples.waiting_error(monkeypatch, tmp_path), engine="claude")
+    assert failure is not None and failure.waits
+    assert failure.retry_at(_NOW, 1800) == samples.WEEKLY_RESETS_AT, "待つ上限の解除予定まで待つ"
+
+
+@pytest.mark.parametrize(
+    ("policy", "limit_type", "waits"),
+    [
+        ("five-hour", "seven_day", False),
+        ("five-hour", "five_hour", True),
+        ("always", "seven_day", True),
+        ("never", "five_hour", False),
+    ],
+)
+def test_connection_wait_is_decided_at_failure_time_with_its_account_setting(
+    monkeypatch: pytest.MonkeyPatch, policy: str, limit_type: str, waits: bool
+) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", policy)
+    detail = resume_waits._connection_detail(
+        "usage_limit", UsageLimitState("rejected", limit_type, None), {"message": "limit", "apiErrorStatus": 429}
+    )
+    assert detail == {"reason": "usage_limit", "waits": waits, "apiErrorStatus": 429, "limitType": limit_type, "resetsAt": None}
+    credits = resume_waits._connection_detail("api_credits", None, {"message": "x", "apiErrorStatus": 400})
+    assert credits == {"reason": "api_credits", "waits": False, "apiErrorStatus": 400}
+
+
+@pytest.mark.parametrize(
+    ("message", "status"),
+    [(samples.RATE_LIMIT_MESSAGE, 429), (samples.INVALID_REQUEST_MESSAGE, 400)],
+    ids=["rate-limit-429", "invalid-request-400"],
+)
+def test_unrelated_400_and_429_are_not_classified(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, message: str, status: int
+) -> None:
+    error = samples.unrelated_error(monkeypatch, tmp_path, message, status)
+    assert quota_failure.classify(error) is None
+    nested = {
+        "message": "Claude接続候補が全て不成立。",
+        "cause": error,
+        "connectionFailures": {"subscription": str(error), "credits": str(error)},
+    }
+    assert quota_failure.classify(nested) is None, "入れ子の中の無関係な失敗も分類しない"
+
+
+def test_single_failures_of_each_engine_are_classified() -> None:
+    codex = quota_failure.classify({"codexErrorInfo": "usageLimitExceeded"}, engine="codex")
+    assert codex is not None and (codex.kind, codex.engine, codex.waits) == (quota_failure.USAGE_LIMIT, "codex", False)
+    claude = quota_failure.classify(
+        {"message": "limit", "apiErrorStatus": 429, "usageLimit": {"type": "seven_day", "resetsAt": _WEEKLY_ISO}}
+    )
+    assert claude is not None and (claude.limit_type, claude.resets_at) == ("seven_day", _WEEKLY_ISO)
+    assert quota_failure.classify({"message": samples.WEEKLY_LIMIT_MESSAGE, "apiErrorStatus": 429}) is not None
+    assert quota_failure.classify({"message": "process exited 1"}) is None
+    assert quota_failure.classify(None) is None
+
+
+@pytest.mark.parametrize("subscription_first", [True, False])
+def test_structured_details_do_not_change_engine_availability(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, subscription_first: bool
+) -> None:
+    """全不成立の`error`に足した構造化欄は、同じ`error`を読む可用性の判定の結果を変えない。  pyfltr: allow-comment"""
+    error = samples.compound_error(monkeypatch, tmp_path, subscription_first=subscription_first)
+
+    def reason(value: dict) -> tuple[str | None, bool]:
+        session = state.SessionState("x", str(tmp_path), engine="claude", status="failed")
+        session.error = value
+        return engine_availability.unavailable_reason(session), engine_availability.waits_for_usage_limit(value)
+
+    assert reason(error) == reason(_legacy(error))

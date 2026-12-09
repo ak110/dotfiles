@@ -161,6 +161,7 @@ lazy from agent_toolkit._hooks.pretooluse.shell_checks import (
     _warn_git_rev_parse_short_multiple,
     _warn_windows_drive_letter_path,
 )
+lazy from agent_toolkit._hooks.pretooluse.shell_checks_backup import _warn_backup_copy_outside_temp
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_git import (
     check_shared_stash_creation,
     commit_input_unchanged_by_options,
@@ -604,6 +605,8 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
     ):
         if message := check(command):
             warnings.append(message)
+    if backup_warning := _warn_backup_copy_outside_temp(command, cwd):
+        warnings.append(backup_warning)
     if search_warning := _check_bash_option_after_terminator(command, session_id, _agent_id.resolve_hook_agent_id(payload)):
         warnings.append(search_warning)
     drive_letter_path_warning = _warn_windows_drive_letter_path(command, is_codex=is_codex)
@@ -611,14 +614,17 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
         warnings.append(drive_letter_path_warning)
     transcript_path = payload.get("transcript_path")
 
-    if isinstance(transcript_path, str) and transcript_path and read_state(session_id).get("background_task_ids"):
-        pending_paths = _background_task_outputs.pending_task_output_paths(transcript_path, session_id)
-        if _background_task_outputs.command_reads_path(command, pending_paths):
-            warnings.append(
-                _llm_notice(
-                    BACKGROUND_OUTPUT_INCOMPLETE, tag=_WARN_TAG, removable_cause=True, subject=command, escalate_on_repeat=False
-                )
+    if (
+        isinstance(transcript_path, str)
+        and transcript_path
+        and read_state(session_id).get("background_task_ids")
+        and _background_task_outputs.reads_pending_output(command, transcript_path, session_id)
+    ):
+        warnings.append(
+            _llm_notice(
+                BACKGROUND_OUTPUT_INCOMPLETE, tag=_WARN_TAG, removable_cause=True, subject=command, escalate_on_repeat=False
             )
+        )
     return Decision(notices=tuple(warnings))
 
 

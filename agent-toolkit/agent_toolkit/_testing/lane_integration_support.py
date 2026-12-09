@@ -148,6 +148,7 @@ def prepare_lane_verification(
         str(pathlib.Path(atk.__file__).resolve()),
         "lane",
         *_integration_args(record, repo, manifest, head),
+        "--run-verification",
     ]
 
 
@@ -191,7 +192,7 @@ def _merged_integration(
         "verification": [[sys.executable, "-c", "raise SystemExit(3)" if failed else "pass"]],
     }
     manifest.write_text(json.dumps(value), encoding="utf-8")
-    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, reviewed))
+    code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, reviewed), "--run-verification")
     assert code == (2 if failed else 0), stderr
     if failed:
         assert "verification-0" in stderr

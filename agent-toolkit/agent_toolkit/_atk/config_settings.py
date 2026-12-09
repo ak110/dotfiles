@@ -137,12 +137,12 @@ CONNECTION_KINDS = ("subscription", "credits", "payg")
 
 CONNECTION_DEFAULTS = {
     "codex_payg_provider": "",
-    "codex_explicit_credits_provider": "",
+    "codex_credits_provider": "",
 }
 
 ARRAY_KEYS = SERVE_HOSTS_KEYS
 
-PROVIDER_KEYS = frozenset({"codex_payg_provider", "codex_explicit_credits_provider"})
+PROVIDER_KEYS = frozenset({"codex_payg_provider", "codex_credits_provider"})
 
 PAYG_BUDGET_KEYS = frozenset(payg_budget.budget_setting_key(engine) for engine in payg_budget.ENGINES)
 PAYG_ACCOUNT_KEYS = frozenset(payg_budget.account_setting_key(engine) for engine in payg_budget.ENGINES)
@@ -158,11 +158,11 @@ WEEKLY_KEY_DEFAULTS = {
 WEEKLY_FLAG_KEYS = frozenset({*(work.setting for work in weekly_work.DEFINITIONS.values()), "weekly_research_x_api"})
 
 
-# 廃止したキーを実装しているSSH先ホストはリセット権を自動で使うため、汎用の設定画面から書かせない。 pyfltr: allow-comment
 PROCESS_LOOP_SERVICE_SETTING = "process_loop_service"
 # サービスの起動を伴うため、環境変数で上書きせず保存値だけを使う。 pyfltr: allow-comment
 SAVED_ONLY_KEYS = (PROCESS_LOOP_SERVICE_SETTING,)
-RETIRED_RESET_KEYS = ("claude_auto_reset", "codex_auto_reset", "usage_reset_permissions")
+# 廃止したキーを実装している旧版のSSH先ホストはリセット権を使うため、汎用の設定画面から書かせない。 pyfltr: allow-comment
+RETIRED_RESET_KEYS = ("claude_auto_reset", "usage_reset_permissions")
 
 MUTABLE_KEY_DEFAULTS = {
     **MODEL_DEFAULTS,
@@ -178,6 +178,7 @@ MUTABLE_KEY_DEFAULTS = {
     "claude_worker_quota_margin_percent": "10",
     "codex_worker_quota_guard": "true",
     "codex_worker_quota_margin_percent": "",
+    "codex_auto_reset": "false",
     "account_settings": "{}",
     "claude_code_mode": "true",
     "weekly_research_x_env": "",
@@ -215,7 +216,7 @@ HOST_SETTING_REASONS = {
     "claude_payg_env": "端末ごとにログインするアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため",
     "weekly_research_x_env": "資格情報を共有のリポジトリへ複製しないため",
     "codex_payg_provider": "端末ごとにCodexのconfig.tomlと使う契約が異なるため",
-    "codex_explicit_credits_provider": "端末ごとの専用providerとAPIクレジット契約に結び付くため",
+    "codex_credits_provider": "端末ごとの専用providerとAPIクレジット契約に結び付くため",
     "claude_payg_weekly_budget_usd": "従量課金の契約と支出の上限が端末のアカウントに結び付くため",
     "codex_payg_weekly_budget_usd": "従量課金の契約と支出の上限が端末のアカウントに結び付くため",
     "claude_payg_account": "端末ごとに従量課金で使うアカウントが異なるため",
@@ -225,7 +226,13 @@ HOST_SETTING_REASONS = {
 # アカウントごとに値を持つ設定キー。値は共有設定の`account_settings`の行だけに置き、端末の値を持たない。  pyfltr: allow-comment
 ACCOUNT_SETTING_KEYS = {
     "claude": ("claude_worker_quota_guard", "claude_worker_quota_margin_percent", "claude_usage_limit_wait"),
-    "codex": ("codex_worker_quota_guard", "codex_worker_quota_margin_percent", "codex_usage_limit_wait", "codex_fast_mode"),
+    "codex": (
+        "codex_worker_quota_guard",
+        "codex_worker_quota_margin_percent",
+        "codex_auto_reset",
+        "codex_usage_limit_wait",
+        "codex_fast_mode",
+    ),
 }
 ACCOUNT_SETTING_ENGINE = {key: engine for engine, keys in ACCOUNT_SETTING_KEYS.items() for key in keys}
 
@@ -451,6 +458,7 @@ SETTING_CHOICES = {
     "claude_usage_limit_wait": ("never", "five-hour", "always"),
     "claude_worker_quota_guard": ("true", "false"),
     "codex_worker_quota_guard": ("true", "false"),
+    "codex_auto_reset": ("true", "false"),
     "claude_code_mode": ("true", "false"),
     "codex_usage_limit_wait": ("never", "five-hour", "always"),
     "codex_fast_mode": ("auto", "true", "false"),
@@ -468,7 +476,7 @@ _SETTING_DESCRIPTIONS = {
     "write_model": "文書執筆を担当するモデル候補",
     "codex_fast_mode": "Codexの高速モード（autoは契約と提供期間で判定）",
     "codex_payg_provider": "Codexの従量課金用provider ID",
-    "codex_explicit_credits_provider": "Codexの--creditsでのみ使用する専用API provider ID",
+    "codex_credits_provider": "Codexの委譲先と--creditsで使うAPIクレジット用provider ID",
     "claude_payg_weekly_budget_usd": "Claudeの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
     "codex_payg_weekly_budget_usd": "Codexの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
     "claude_payg_account": (
@@ -491,7 +499,11 @@ _SETTING_DESCRIPTIONS = {
     "codex_worker_quota_margin_percent": (
         "Codexの週次枠の取り置きで、使用率の閾値を100%から差し引く幅（%。週の90%経過で0へ直線で減らす）"
     ),
-    "account_settings": "アカウントごとの設定の表（Claudeの保護・待機、Codexの取り置き・待機・高速モード）",
+    "codex_auto_reset": (
+        "Codexの週次の利用上限に届いた時に、リセット権を1回使って委譲を続けるか"
+        "（trueの間は週次枠の取り置きで止めない。リセット権が無い時は利用上限の扱いに従う）"
+    ),
+    "account_settings": "アカウントごとの設定の表（Claudeの保護・待機、Codexの取り置き・自動リセット・待機・高速モード）",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
     "claude_usage_limit_wait": "Claudeの利用上限に達した場合に回復を待つ範囲",
     "codex_usage_limit_wait": "Codexの利用上限に達した場合に回復を待つ範囲",

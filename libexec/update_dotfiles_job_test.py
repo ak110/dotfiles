@@ -17,7 +17,7 @@ from unittest.mock import Mock
 import psutil
 import pytest
 from agent_toolkit._common import windows_security
-from agent_toolkit._testing import helpers, late_descendant
+from agent_toolkit._testing import helpers, late_descendant, process_state
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
@@ -243,6 +243,28 @@ def test_process_loop_job_skips_uv_self_update(project: tuple[pathlib.Path, dict
 
 
 @_POSIX
+def test_worker_drops_a_distribution_pythonpath_before_post_apply(project: tuple[pathlib.Path, dict[str, str]]) -> None:
+    """会話のシェルに残った配布物の`PYTHONPATH`を、post-applyへ渡さない。他の要素は保つ。  pyfltr: allow-comment"""
+    root, environment = project
+    package = root / "agent-toolkit/agent_toolkit"
+    for name in ("__init__.py", "_common/__init__.py", "_common/inherited_venv.py", "_common/private_directory.py"):
+        shutil.copy2(_ROOT / "agent-toolkit/agent_toolkit" / name, package / name)
+    distribution = root.parent / "plugin-input" / "agent-toolkit"
+    (distribution / "agent_toolkit").mkdir(parents=True)
+    (distribution / "agent_toolkit/__init__.py").write_text("", encoding="utf-8")
+    other = root.parent / "user-lib"
+    environment["PYTHONPATH"] = os.pathsep.join([str(distribution), str(other)])
+    native = pathlib.Path(environment["HOME"]) / ".local/bin"
+    (native / "dotfiles-post-apply").write_text(
+        '#!/usr/bin/env bash\nprintf "prune PYTHONPATH=%s\\n" "${PYTHONPATH-}" >> "$CALLS"\n', encoding="utf-8"
+    )
+    result = _invoke(project)
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = pathlib.Path(environment["CALLS"]).read_text(encoding="utf-8").splitlines()
+    assert calls[-1] == f"prune PYTHONPATH={other}"
+
+
+@_POSIX
 def test_python_upgrade_failure_continues_with_existing_python(project: tuple[pathlib.Path, dict[str, str]]) -> None:
     """Pythonを起動する前に更新し、失敗しても既存版でjobを完了する。"""
     _root, environment = project
@@ -382,7 +404,7 @@ def test_public_job_limits_output_wait_after_parent_exit(
         assert str(job / "stdout.log") in stderr
         assert str(job / "stderr.log") in stderr
         assert "update-dotfilesを再実行" in stderr
-        assert not psutil.pid_exists(int(output_child.read_text(encoding="utf-8")))
+        assert process_state.stopped(int(output_child.read_text(encoding="utf-8")))
         retrieved = _invoke(project, "job", job.name)
         assert retrieved.returncode == controller.returncode
         saved = (job / "stderr.log").read_text(encoding="utf-8")

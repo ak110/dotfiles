@@ -634,6 +634,8 @@ def test_install_publishes_published_head_while_head_is_ahead(manifest_root: Pat
     assert subject.sync_install(manifest_root).held_commits == 0
     assert subject.local_release(manifest_root) != expected_release
     _git(manifest_root, "branch", "-f", "upstream", published)
+    # 元commitを読めない配布物は、追跡先が公開OIDと一致する時だけ公開OIDから作り直す。  pyfltr: allow-comment
+    (manifest_root / subject.LOCAL_MARKETPLACE / "published-source.json").unlink()
 
     result = subject.sync_install(manifest_root, published_head=published)
 
@@ -664,20 +666,64 @@ def test_install_publishes_published_head_while_head_is_ahead(manifest_root: Pat
     assert not [path for path in releases.iterdir() if path.name.startswith(".staging-")]
 
 
-def test_install_ignores_published_head_other_than_upstream(manifest_root: Path) -> None:
+def test_install_keeps_release_newer_than_published_head(manifest_root: Path) -> None:
     _git(manifest_root, "symbolic-ref", "HEAD", "refs/heads/develop")
     _commit_marker(manifest_root, "公開済み")
     stale = _rev(manifest_root, "HEAD")
     _commit_marker(manifest_root, "新しい公開")
     _git(manifest_root, "branch", "upstream")
     _git(manifest_root, "branch", "--set-upstream-to=upstream")
-    assert subject.sync_install(manifest_root, published_head=stale) == subject.InstallSync(changed=True, held_commits=0)
+    assert subject.sync_install(manifest_root) == subject.InstallSync(changed=True, held_commits=0)
     release = subject.local_release(manifest_root)
     assert release is not None
+    catalog = manifest_root / subject.LOCAL_MARKETPLACE / subject.MARKETPLACE_SOURCE
+    catalog_bytes = catalog.read_bytes()
+
+    kept = subject.sync_install(manifest_root, published_head=stale)
+
+    assert not kept.changed
+    assert kept.held_commits == 0
+    assert kept.kept_reason is not None
+    assert _rev(manifest_root, "HEAD") in kept.kept_reason
+    assert subject.local_release(manifest_root) == release
+    assert catalog.read_bytes() == catalog_bytes
     assert (release / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "新しい公開"
 
+    # 元commitの記録が無い配布物は新旧を比べられないため、追跡先が先へ進んでいれば作り直さない。  pyfltr: allow-comment
+    (manifest_root / subject.LOCAL_MARKETPLACE / "published-source.json").unlink()
+    unknown = subject.sync_install(manifest_root, published_head=stale)
+    assert unknown.kept_reason is not None
+    assert "読めず" in unknown.kept_reason
+    assert subject.local_release(manifest_root) == release
+
+
+def test_install_publishes_published_head_newer_than_release(manifest_root: Path) -> None:
+    _git(manifest_root, "symbolic-ref", "HEAD", "refs/heads/develop")
+    _commit_marker(manifest_root, "古い公開")
+    _git(manifest_root, "branch", "upstream")
+    _git(manifest_root, "branch", "--set-upstream-to=upstream")
+    assert subject.sync_install(manifest_root) == subject.InstallSync(changed=True, held_commits=0)
+    old_release = subject.local_release(manifest_root)
+    _commit_marker(manifest_root, "公開済み")
+    published = _rev(manifest_root, "HEAD")
+    _commit_marker(manifest_root, "CI未完了の後続")
+    _git(manifest_root, "branch", "-f", "upstream", "HEAD")
     _commit_marker(manifest_root, "push前の統合")
-    assert subject.sync_install(manifest_root, published_head=stale).held_commits == 1
+    head = _rev(manifest_root, "HEAD")
+
+    result = subject.sync_install(manifest_root, published_head=published)
+
+    assert result == subject.InstallSync(changed=True, held_commits=0)
+    release = subject.local_release(manifest_root)
+    assert release is not None
+    assert release != old_release
+    assert (release / subject.CODEX_PLUGIN_ROOT_TARGET / "marker.txt").read_text(encoding="utf-8") == "公開済み"
+    version = json.loads((release / "agent-toolkit/.claude-plugin/plugin.json").read_text(encoding="utf-8"))["version"]
+    assert version == f"1.2.3.{_commit_count(manifest_root, published)}"
+    assert _rev(manifest_root, "HEAD") == head
+
+    # 同じ公開OIDでの再実行は、記録した元commitと一致するので配布物を保つ。  pyfltr: allow-comment
+    assert subject.sync_install(manifest_root, published_head=published).kept_reason is None
     assert subject.local_release(manifest_root) == release
 
 

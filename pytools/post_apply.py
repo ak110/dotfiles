@@ -225,6 +225,14 @@ def _sync_codex_plugin_manifests() -> post_apply_outcome.PostApplyOutcome:
                 "pushするか上流へ合わせてから`update-dotfiles`を再実行すると更新する。"
             ),
         )
+    if projected.kept_reason is not None:
+        notices += (
+            post_apply_outcome.PostApplyNotice(
+                f"{projected.kept_reason}ため、ローカル導入用の配布物を作り直さず、公開中の配布物を残した。"
+                "古い版へ戻さないための扱いで、次の検収済み公開で更新する。",
+                warning=False,
+            ),
+        )
     return replace(setup, changed=setup.changed or projected.changed, notices=notices)
 
 

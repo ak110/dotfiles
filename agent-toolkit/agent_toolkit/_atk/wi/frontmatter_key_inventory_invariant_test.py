@@ -17,15 +17,19 @@ _FIELD_USES = {
     "depends_on": ("readiness", "処理を前提項目の終了まで待たせる"),
     "detailed": ("計画検査のwi_list_target_checks", "計画を作る時点の詳細化を終えたAWIを示す。手入力しない"),
     "github_source": ("alertsとgithub_submission_approval", "外部報告の再登録を防ぎ、承認したAWIの出所を記録する"),
-    "hold_record": (
-        "listingとprocess-loopのキューの再判定",
-        "保留した主体・時刻・理由を残し、主体が終わって誰も解かない保留を見つけて解除できるようにする。手入力しない",
+    "cooldown_recheck": (
+        "progress_statusの要対応とlisting",
+        "時刻の分からない出来事を待ち直した回数を数え、待ち直しの続く項目をユーザーへ示す。手入力しない",
     ),
-    "lease": ("leaseのjudgeとreconcile", "processingの所有者と期限を記録し、所有者が消えた項目を解放する。手入力しない"),
+    "lease": ("leaseのjudgeとreconcile", "旧版が書いた期限付きの所有を読み、期限で戻すか所有へ移す。手入力しない"),
     "legacy_operation_approval": ("operation_permissionsの旧承認処理", "旧形式の承認の消費を記録する。手入力しない"),
     "merge_branch": ("merge_verification", "取り込むブランチを識別する"),
     "merge_ci_workflow": ("merge_verification", "マージ前に成功を求めるCIを識別する"),
     "merge_local_verification": ("merge_verification", "作業ブランチと取り込み先のCIが使えない時の同等検証を記録する"),
+    "owner": (
+        "leaseのjudgeとreconcile、listingとprogress_status",
+        "processingの所有者を記録し、所有者が終わった項目を戻し、長い処理中を示す。手入力しない",
+    ),
     "operation_approval": ("operation_permissions", "対象操作への回答と承認状態を結び付ける。手入力しない"),
     "operation_approval_last_use": ("atk wi showで消費記録を読む", "承認を消費した実行を追跡する。手入力しない"),
     "permission_request": ("operation_permissions", "承認対象の操作を限定する。手入力しない"),
@@ -51,6 +55,7 @@ _FIELD_USES = {
 
 _NON_ACTIVE_FIELDS = {
     "effect_check",
+    "hold_record",
     "origin_session",
     "origin_locator",
     "plan_file",

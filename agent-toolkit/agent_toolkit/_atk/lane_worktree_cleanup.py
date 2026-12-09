@@ -280,6 +280,7 @@ class WorktreeData:
     force: bool = False
     switched: dict[str, str | None] | None = None
     detached: bool = False
+    bypass_warnings: list[str] = dataclasses.field(default_factory=list)
 
     @property
     def reason(self) -> str | None:
@@ -456,7 +457,11 @@ def _structure_reasons(worktree: pathlib.Path, trees: dict[str, str], listed: di
 
 
 def sharing_records(
-    record: dict[str, typing.Any], record_path: pathlib.Path, listed: dict[str, typing.Any] | None = None
+    record: dict[str, typing.Any],
+    record_path: pathlib.Path,
+    listed: dict[str, typing.Any] | None = None,
+    *,
+    ignore_errors: bool = False,
 ) -> list[str]:
     """同じworktreeかbranchを指す他の登録のパスを返す。
 
@@ -464,7 +469,7 @@ def sharing_records(
     """
     if listed is None:
         listed = _lane_records.list_resources()
-    if listed["errors"]:
+    if listed["errors"] and not ignore_errors:
         raise ValueError("所有登録を確認できないため回収しない")
     worktree = pathlib.Path(record["worktree"]).resolve()
     return [
@@ -491,6 +496,7 @@ def eligibility(
     wait_release: bool,
     callers: frozenset[str],
     discard: bool = False,
+    force: bool = False,
 ) -> WorktreeData:
     """登録済みレーンの回収の可否を返す。  pyfltr: allow-comment
 
@@ -503,6 +509,8 @@ def eligibility(
     処置を確かめられない割当は、Gitの状態（部分統合、最終化の未完了、branchの切替、開始HEADのまま）に依らず、
     準備を終えていれば保持する。担当がリースを取る前の再開と回収の競合で作業を失わないためである。
     準備未完了の割当は、未commit・未追跡の変更が無い時だけ回収し、除去は強制せずGitの検査に任せる。
+    force=Trueの時は、主・呼出元・統合先worktree、共有・upstream付きbranch、他会話のリース中（foreign_leases）などの
+    硬い制約を維持したまま、うっかり対策や誤検出（稼働プロセス・未処置WI・作業ツリーbranch不一致）を警告にして通過させる。
     """
     data = WorktreeData()
     origin = pathlib.Path(record["repo"])
@@ -520,23 +528,39 @@ def eligibility(
                 "（選定原本が無ければ`atk lane delete --lane <割当識別子> --handoff-observation <WI>`、"
                 "あれば`pick-wi-check --handoff-observation <WI> --output <選定原本>`）"
             )
-        return WorktreeData([reason])
+        if force:
+            if foreign := _lane_records.foreign_leases(record, callers):
+                return WorktreeData([f"割当のWIを別の会話がリース中: {', '.join(foreign)}"])
+            data.bypass_warnings.append(f"割当のWIが処理中（{', '.join(busy)}）だが--forceにより続行した")
+        else:
+            return WorktreeData([reason])
     listed = _lane_records.list_resources()
-    if sharing := sharing_records(record, record_path, listed):
-        if not discard:
+    if sharing := sharing_records(record, record_path, listed, ignore_errors=force):
+        if not discard and not force:
             return WorktreeData(
                 [
                     f"同じworktreeかbranchを別の登録が指す: {', '.join(sharing)}。"
                     "使い終えた方を`atk lane delete --lane <割当識別子> --repo <統合先worktree> --discard`で外す"
                 ]
             )
-        return WorktreeData(force=True, detached=True)
+        return WorktreeData(force=True, detached=True, bypass_warnings=list(data.bypass_warnings))
     if repo != origin and record["base_branch"] not in _lane_records.branches(repo):
         return WorktreeData(["登録の統合先branchを確認できない"])
     if state.worktree_path:
-        activity = _lane_activity.worktree_activity(worktree, wait_release=wait_release, stop_released_delegates=discard)
+        try:
+            activity = _lane_activity.worktree_activity(
+                worktree, wait_release=wait_release, stop_released_delegates=discard or force
+            )
+        except _lane_records.record_errors() as error:
+            if force:
+                activity = f"稼働判定でエラー（{error}）"
+            else:
+                raise
         if activity:
-            return WorktreeData([activity])
+            if force:
+                data.bypass_warnings.append(f"{activity}（--forceにより続行した）")
+            else:
+                return WorktreeData([activity])
     trees = _lane_records.worktrees(repo)
     if state.worktree_registered and (worktree in {origin, repo} or protected_worktree(repo, worktree)):
         return WorktreeData(["主・呼出元・統合先のworktreeを回収しない"])
@@ -563,7 +587,12 @@ def eligibility(
                     base_head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{record['base_branch']}")
                     lane_retirement.prove_heads(repo, head, base_head)
                 except _lane_records.record_errors() as error:
-                    data.reasons.append(f"作業ツリーのbranchが登録と異なり（{checked_out or 'detached'}）、{error}")
+                    if force:
+                        data.bypass_warnings.append(
+                            f"作業ツリーのbranchが登録と異なり（{checked_out or 'detached'}）、{error}（--forceにより続行した）"
+                        )
+                    else:
+                        data.reasons.append(f"作業ツリーのbranchが登録と異なり（{checked_out or 'detached'}）、{error}")
                 else:
                     data.switched = {"branch": checked_out or None, "head": head}
     elif state.worktree_path:
@@ -580,6 +609,14 @@ def eligibility(
     current = _lane_records.allocation(dict(record))
     if current["integrated"]:
         data.discard_contents()
+        return data
+    if force:
+        pending = sorted(set(current["lane_wis"]) - set(current["processed_wis"]))
+        data.bypass_warnings.append(
+            f"割当のWIに未処置が残る（{', '.join(pending) or '処置の記録なし'}）が--forceにより続行した"
+        )
+        if state.worktree_path:
+            data.contents.extend(inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True).contents)
         return data
     if record.get("ready"):
         pending = sorted(set(current["lane_wis"]) - set(current["processed_wis"]))

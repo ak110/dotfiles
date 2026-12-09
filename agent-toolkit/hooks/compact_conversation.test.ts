@@ -74,6 +74,19 @@ for (const condition of ["subagent", "unresolved", "failure", "truncated"] as co
   });
 }
 
+test("子の会話のprecomputeは記録を解決せず先行要約を見送る", async ($, on) => {
+  mock.env(on, {});
+  let summaries = 0;
+  let resolutions = 0;
+  on("session.id", () => ({ value: "current-session" }));
+  on("process.run", () => { resolutions++; return { value: { exitCode: 0, stdout: "{}", stderr: "", isStdoutTruncated: false, isStderrTruncated: false } }; });
+  on("session.compact", () => { summaries++; return { messages: [] }; });
+  const result = await $.session.compact({ trigger: "precompute", messages: [], agentId: "child" });
+  expect(summaries).toBe(0);
+  expect(resolutions).toBe(0);
+  expect(result.skip).toMatch("先行生成");
+});
+
 test("他機能への保護door・無条件・広域イベント登録の持込みを検出する", () => {
   for (const matcher of [{ door: "attachment" }, { door: /^(delivery|queue|attachment)$/ }, { door: /hook-context/ }, { door: /compaction/g }, {}]) {
     expect(registrationViolations("session.append", matcher).length > 0).toBe(true);
@@ -84,7 +97,7 @@ test("他機能への保護door・無条件・広域イベント登録の持込�
 });
 
 
-for (const scenario of ["unrequested", "default", "resume", "skip", "failure", "headless", "lost-surface"] as const) {
+for (const scenario of ["unrequested", "default", "resume", "guarded", "failure", "headless", "headless-plain", "lost-surface"] as const) {
   test(`圧縮への明示指定と実行結果で自動再開を決める: ${scenario}`, async ($, on) => {
     mock.env(on, { HOME: "/home/tester" });
     const clock = mock.clock(on);
@@ -98,22 +111,26 @@ for (const scenario of ["unrequested", "default", "resume", "skip", "failure", "
     on("turn.start", (_$, e) => ({ turnId: e.turnId }));
     on("turn.complete", () => ({ text: "" }));
     on("fs.list", () => ({ value: scenario === "unrequested" ? [] : [{ name: source, kind: "file", size: 1, mtimeMs: 0, isLink: false }] }));
-    on("fs.read", (_$, e) => ({ value: e.path.endsWith(source) ? JSON.stringify({ id, operation: "compact_conversation", input: { resume: scenario !== "default" }, expires: 99999999999 }) : "consumed" }));
+    on("fs.read", (_$, e) => ({ value: e.path.endsWith(source) ? JSON.stringify({ id, operation: "compact_conversation", input: { resume: scenario !== "default" && scenario !== "headless-plain" }, expires: 99999999999 }) : "consumed" }));
     on("fs.write", () => ({ value: undefined }));
     on("fs.exists", () => ({ value: true }));
     on("process.run", () => ({ value: { exitCode: 2, stdout: "", stderr: "", isStdoutTruncated: false, isStderrTruncated: false } }));
-    let hasSurface = scenario !== "headless";
+    let hasSurface = scenario !== "headless" && scenario !== "headless-plain";
     on("session.surfaces", () => ({ value: hasSurface ? ["terminal"] : [] }));
     on("session.usage", () => ({ value: { startedAt: 0, context: { tokens: 1000, window: 1_000_000, percent: 1 }, rateLimits: [] } }));
-    on("session.compact", () => {
-      events.push("compact");
-      if (scenario === "failure") throw new Error("圧縮に失敗");
-      return scenario === "skip" ? { skip: "見送り" } : { messages: [{ role: "user", text: "圧縮結果", toolUses: [] }] };
+    on("session.compact", (_$, e) => {
+      events.push(`compact:${e.trigger}`);
+      return { messages: [{ role: "user", text: "圧縮結果", toolUses: [] }] };
     });
-    on("command.run", () => { events.push("command"); return {}; });
+    on("command.run", async () => {
+      events.push("command");
+      if (scenario === "failure") throw new Error("圧縮に失敗");
+      if (scenario !== "guarded") await $.session.compact({ trigger: "manual", messages: [] });
+      return {};
+    });
     on("prompt.submit", () => { events.push("resume"); return { text: "" }; });
     on("ui.toast", () => ({ value: undefined }));
-    await $.session.start({ cwd: "/work", surface: null, isInteractive: scenario !== "headless" });
+    await $.session.start({ cwd: "/work", surface: null, isInteractive: hasSurface });
     await $.turn.start({ text: "圧縮を予約する", turnId: "compact-turn" });
     await clock.advance(200);
     if (scenario === "lost-surface") hasSurface = false;
@@ -123,6 +140,16 @@ for (const scenario of ["unrequested", "default", "resume", "skip", "failure", "
     await clock.advance(1);
     await $.turn.complete(finish);
     await clock.advance(1);
-    expect(events).toEqual(scenario === "resume" ? ["compact", "resume"] : scenario === "unrequested" || scenario === "headless" || scenario === "lost-surface" ? [] : ["compact"]);
+    const expected: Record<typeof scenario, string[]> = {
+      "unrequested": [],
+      "default": ["command", "compact:manual"],
+      "resume": ["command", "compact:manual", "resume"],
+      "guarded": ["command", "resume"],
+      "failure": ["command"],
+      "headless": [],
+      "headless-plain": ["command", "compact:manual"],
+      "lost-surface": [],
+    };
+    expect(events).toEqual(expected[scenario]);
   });
 }

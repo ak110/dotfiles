@@ -5,7 +5,7 @@ description: >
   dotfilesの環境・専用worktree・一時複製・mise状態の準備、変更したatkの起動、依存更新、検証の選定・実行・判定、
   テストの配置・新設・編集・レビュー、テストとCIの所要、統合・公開・push前検証に使う。
   makeのupdate・test・format・setup-browser・setup-pwsh・test-browser、pyfltr・pytestの直接起動、画面の実描画も含む。
-  commit type・メッセージ方針・.gitmessageの編集、Claude Code・Codex本体のバイナリ調査、review-sessionの固有資料の特定、
+  commit type・メッセージ方針・.gitmessageの編集、Claude Code・Codex・Antigravity本体のバイナリ調査、review-sessionの固有資料の特定、
   dotfilesを含むprocess-wi（all-reposのオーケストレーターを含む）の所要目標と完了条件の適用時にも使う。
 ---
 
@@ -42,6 +42,9 @@ Rustのロックは `Cargo.toml` の制約内で更新し、fmt・clippy・test�
 
 公式資料と提供元のIssueで判断できない挙動は、実体のバイナリを`rg`の固定文字列検索（件数）とエスケープした正規表現（前後の文）で調べ、出力はmanaged-tempへ保存してから読む。
 タイムアウトと該当なしを区別し、件数が少なければ文字列テーブルとJavaScriptソースの両方の一致を調べるため、`-m`で制限せず全件を保存する。
+公式資料の欄の一覧に載っていないことは、ホストがその設定を読まない根拠にしない（Antigravityのスキルのfrontmatterの一覧は`name`と`description`だけだったが、本体は`disable-model-invocation`を読む）。
+機能が無いと判断する前に、本体の文字列を同じ方法で調べる。
+Antigravityの観測と再検証は`docs/development/audit-records-antigravity.md`「.claude/skills/develop-dotfiles/SKILL.md：ホスト本体のバイナリの検索：2026年12月8日」にある。
 検索例は`.claude/skills/develop-dotfiles/references/host-binaries.md`にあり、結果は`agent-basics:bugfix/SKILL.md`「場面ごとの確かめ方」に沿って公式資料・Issueと合わせて判断する。
 
 ## 所要時間と完了条件
@@ -52,7 +55,7 @@ Rustのロックは `Cargo.toml` の制約内で更新し、fmt・clippy・test�
 
 レーン数の上限と費用の要件は`agent-toolkit:process-wi/SKILL.md`「レーン分けと配分」に従い、その枠内で配分・順序・共有検証と成功の再利用を比べる。
 方式・性能の全量比較の計測は共有実行枠を占めるため必須検証と重ならない時間へ置き（本書「検証コマンドの実行」）、別セッションの計測はその担当と合意した空き時間で行う。
-内部担当の同時数は、マシン全体の委譲先の上限（`atk config`の`agents_concurrency`。初期値は論理CPU数×2.5）を超えて見込まない。
+内部担当の同時数は、マシン全体の委譲先の上限（`atk config`の`agents_concurrency`。初期値は論理CPU数×1.5）を超えて見込まない。
 計測範囲は`.chezmoi-source/dot_claude/docs/session-review-dotfiles.md`「セッションの所要時間目標」、比較の基準値は`docs/development/design-session-review-materials.md`「所要分析の基準値」に従う。
 
 ## コミットメッセージ方針
@@ -170,7 +173,9 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 - 配布パッケージのバージョンの指定を変えたら、post-applyの`uv tool install`を実際に確かめる`uv run --frozen pytest -v -p no:cacheprovider install_sh_test.py`を含める。
   指定は`agent-toolkit/.mcp.json`と生成物、直下の`pyproject.toml`と`agent-toolkit/scripts/launch.py`の`dependencies`、`.chezmoi-source/`の導入・更新処理が渡す値である。
 - Function hooksモジュール（`agent-toolkit/hooks/`の`*.ts`・`*.tsx`）: 変更パスを渡した`pyfltr run`で`function-hooks-types`を実行する。
-  CIは生成型を用意しないため、Claude Codeの`plugin-authoring`で生成した`claude-code.d.ts`を環境変数`FUNCTION_HOOKS_TYPES`へ絶対パスで渡す（一時設定と生成型はcommitしない）。
+  CIは生成型を用意しない。
+  検査はPATH上の`claude`と同じバージョンの`plugin-authoring`の型を一時領域から自動で探し、見つからない時は出力が実行中のセッションのバージョンに応じた次の操作と、使える別バージョンの型のパスを示す（一時設定と型はcommitしない）。
+  使用した全ての型が同じバージョンだと確かめられない成功は暫定であり、本書「push前のチェックとCIだけが実行するチェック」の手順2のとおり確かめ直す。
   モジュールのテストは`claude plugin test <worktree>/agent-toolkit`（引数はプラグインのルート）で実行する。
 - CIのコンテナージョブで`uv sync`が読む入力を変えたら、`make ci-deps-check`を実行する。
   入力は`.python-version`、`ci.yaml`のmatrixのPythonのバージョンと「ネイティブ依存インストール」ステップ、直下の`uv.lock`と`pyproject.toml`の依存の宣言・`[tool.uv]`で、lockだけの更新を含む。
@@ -237,6 +242,10 @@ Codexで共有枠を取るpyfltr検証は、操作例2（`.claude/skills/develop
 6. commitする（操作例3で先に静的検証した記録の絶対パスを`DOTFILES_PRECOMMIT_STATIC_RECORD`へ渡すと、indexと実効設定が一致する限りその検査を省く）。
    commit後、初回の実行レビューへ結果を渡す前に、追跡ファイルに未commitの差分が無い状態で操作例4の`--review-static`を実行し、成功記録を渡す（レーンとimplementのどちらも通る）。
    関所は変更ファイルのlint（textlint、文書量の上限、`verification-sync`を含む）、リポジトリ全体の型検査（ty）、常時対象の横断テストを順に実行し、代用できるのは同じHEADの`--review-static`の成功記録だけである。
+   その前に`scripts/removed_names_check.py`が、`.py`で撤去・改名したPythonの定義名への残った参照（`mock.patch`の対象パスなどの文字列を含む）を探す。
+   元の定義を指すと静的に解決できた参照（定数で書いた属性・import・対象パス）があれば、試験が実行しない関数本体の中でも止まるので、統合準備の前に直す。
+   同名の一致は調査候補として表示するだけで続行するため、別の定義を指すかを読んで確かめる（Python以外の定義は対象外）。
+   実行時に名前を組み立てる参照（文字列の連結で作る属性名や対象パスなど）は解決できず候補にも出ないことがあるため、そうした箇所は自分で確かめる。
    post-applyの工程表の試験（`pytools/post_apply_steps_test.py`）は関所で拾わないため、post-applyの工程を変えたら変更範囲の検証で選ぶ。
    レビュー指摘の修正をcommitしたら、統合準備の報告の前に統合入力のHEADで同じ関所を再実行する。
 7. 統合の最終検証は本書「統合の最終検証」に従う。
@@ -258,8 +267,8 @@ Codexで共有枠を取るpyfltr検証は、操作例2（`.claude/skills/develop
   個別の警告ラインは`pytest.mark.cpu_limit(seconds, reason=...)`（試験本体だけなら`call_limit`）で指定する。
   控除前のgross CPUが`max(10秒, secondsの10倍)`以上なら失敗する（`seconds`の既定は0.5秒で、`call_limit`は使わない）。
 - ハングはpytest-timeoutで10秒を既定に打ち切り、CIは環境変数`PYTEST_TIMEOUT`で90秒にする。
-  統合時検証（`scripts/pyfltr_precommit.py --integration`）は`PYTEST_TIMEOUT`が未設定なら[統合時検証の入口](../../../scripts/pyfltr_precommit.py)の`_INTEGRATION_PYTEST_TIMEOUT`（60秒）を渡す。
-  レーン担当やimplementの担当が直接起動する検証（変更範囲の検証、全体の実行）でも同じ値を`PYTEST_TIMEOUT`に指定する。
+  統合時検証（`scripts/pyfltr_precommit.py --integration`）と`-m browser`では`PYTEST_TIMEOUT`が未設定なら共通プラグインの`LANE_PYTEST_TIMEOUT`（60秒）を使う。
+  レーン担当やimplementの担当が他の検証（変更範囲の検証、全体の実行）を直接起動する時も同じ値を`PYTEST_TIMEOUT`に指定する。
   正常時にも既定を超える試験は先に短縮を検討し、実境界の検証に時間が要るなら手元の所要から`pytest.mark.timeout`で個別に指定する。
   共通プラグインは短い個別の値を`PYTEST_TIMEOUT`か`--timeout`の値まで引き上げるため、CIの遅さに合わせて個別の値を足したり上げたりしない。
 
@@ -283,19 +292,20 @@ pytestの分割間で所要に偏りがあれば本書「pytest分割の所要�
 本節と次の2節は、dotfilesでその比較に使う事実と、事実が変わらない間の既定の選択を示す。
 
 - `atk lane integrate`は、Git統合を伴う統合のたびに統合時の検証（`scripts/pyfltr_precommit.py --integration`。lintと試験の対象は次の行の参照先）を実行し、同じHEADの成功を再利用しない。
-  試験の選定条件と例外、所要の観測は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合時の検証の実装と観測」だけに置く。
+  pytestは変わった試験と常時対象だけを実行し（暫定）、失敗後に直した候補の再実行は、前回の記録を受けて前回の失敗とその後に変わった試験へ絞る。
+  試験の選定条件と例外、全体へ戻る条件、所要の観測は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合時の検証の実装と観測」だけに置く。
 - 統合の後に`develop`へpushしたcommitのCIが全体を検証し、developを追跡するホストはCI成功の後に`update-dotfiles`で反映する。
   `develop`のCIの失敗はホストを壊さず、修正をレーンで次のpushへ入れる。
 
 1. 統合する担当は、統合先の最新内容へ追随した候補をcommitし、process-wiの統合条件を満たして`atk lane integrate`を実行する。
-   manifestの`verification`（空は受け付けない）には、統合時の検証が覆わないレーン固有の検証（受入の操作、統合時の検証が選ばない試験など）を渡し、無ければ変更ファイルに当てる最も軽い検査（文書だけの変更なら文書のlint）を渡す。
+   manifestの`verification`（空は受け付けない）には、統合時の検証が覆わないレーン固有の検証（受入の操作、統合時の検証がpytestで実行しない、変更モジュールを使う試験など）を渡し、無ければ変更ファイルに当てる最も軽い検査（文書だけの変更なら文書のlint）を渡す。
    画面試験（`browser`マーカーの試験）は`pyproject.toml`の`addopts`が既定で除くため、ファイル名を並べただけでは0件の選択で終了5になる。
    操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の引数で渡し、manifestの配列では引用符を除いて`-o`、`addopts=`と書く。
    同じargvに`--collect-only`を付けて1件以上選ばれることを先に確かめ、成功記録は同じargvの`verify-command`で作る（収集は成功記録にしない）。
    マーカー無しの補助試験は通常のpytestとして別に渡す。
    同じ候補HEADで済んだ成功は`verification_records`で再利用する。
    統合許可を求める前に`atk lane integrate --check-only`を常に実行し、出力の`project_verification`にある統合時の検証を候補で先に実行するかだけを比較で選ぶ。
-   所要（同資料の旧版の観測と今の版の増分の見込み）とCPUを2回払う費用を、統合時の検証だけが行う検査（`verification-sync`など）の失敗を許可後に直す再レビュー・再許可と比べる。
+   所要（同資料の観測。pytestは変わった試験と常時対象だけ）とCPUを2回払う費用を、統合時の検証だけが行う検査（`verification-sync`など）の失敗を許可後に直す再レビュー・再許可と比べる。
    生成物、設定、統合時の検証だけが行う検査の対象を変えた候補では先に実行し、変更範囲の検証が対象を覆った候補では省き、理由を引き継ぎ記録へ残す。
    レーンの差分（`git diff --name-only <統合先の完全OID>...HEAD`）が`.claude/skills/*/SKILL.md`のfrontmatterの`verifies`に当たる時は、比較に依らず`integration_ready`の前に次を行う。
    そのスキルの網羅検査を再実行し、`uv run --frozen pyfltr verification-sync --update <スキルのパス>`で`verified-digest`を更新してcommitする。
@@ -337,7 +347,13 @@ push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に�
 
 1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
 2. `uv run --frozen pyfltr run --commands=function-hooks-types`を単独で先に実行する。
-   型が未展開で終了2になったら、本書「変更範囲の検証の値」のFunction hooksモジュールの項のとおり型を`FUNCTION_HOOKS_TYPES`で渡して再実行する。
+   型が未展開で止まったら（検査コマンドの終了コード2。pyfltrの`command`レコードの`rc`で、pyfltr全体の終了コードは1）、出力が示す操作を取って同じコマンドを再実行する。
+   push前の成功記録にするのは、出力に「型のバージョン確認: 使用した全ての型がPATH上のClaude Codeと一致 <版>」の行がある終了0だけとする。
+   pyfltrのJSONLの既定出力は成功時に検査の出力を出さない。
+   そのため、pyfltrの終了0と、検査コマンドの生出力にその行があることの両方を確かめる。
+   生出力は`header`レコードの`run_id`を渡した`uv run --frozen pyfltr show-run <run_id> --commands=function-hooks-types --output`で読む。
+   その行が無い終了0（別のバージョンか版の分からない型が混じる）は暫定であり、同じバージョンの型で再実行する（できなければ暫定の結果と理由を返す）。
+   同じtreeの成功を再利用する時は、その行の版が今の`claude --version`と同じことを確かめ、異なれば再実行する。
 3. `uv run --frozen pyfltr run --commands=claude-plugin-validate`を実行し、結果を確かめてから公開へ進む。
    CIとローカルの担当の一覧は`.claude/skills/develop-dotfiles/references/verification-publishing.md`にある。
    `statusline-version`はCIのジョブが、`plugin-version`はリリースPRのCIと`scripts/release_dotfiles.py prepare`が確かめるため、手元では実行しない。

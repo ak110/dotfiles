@@ -26,9 +26,11 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
 | 8:00 | 7:00 | 締切までにpush CIが成功した`develop`の最新のcommit |
 | 12:00 | 11:00 | 同上 |
 | 17:00 | 16:00 | 同上 |
+| 22:00 | 21:00 | 同上 |
+| 3:00 | 2:00 | 同上 |
 | 緊急便 | 判定した時刻 | 進行に支障が出る不具合の修正を含み、push CIが成功した`develop`の最新のcommit |
 
-時刻はホストのローカル時刻とし、深夜の便は置かない。
+時刻はホストのローカル時刻とする。
 process-loopのオーケストレーターは、スーパーバイザーが締切を過ぎたと知らせた後、未反映の変更がある時に便の公開を始める。
 進行に支障が出る不具合を直すWIが`master`へ未反映の時は、便を待たず緊急便を始める。
 緊急便は、そのWI本文で進行に支障が出る不具合の修正だと確かめた時だけ進める。
@@ -40,6 +42,8 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
 `rust/claude-statusline/`配下に差分（テストとテスト入力だけ、`Cargo.lock`だけの変更を含む）があれば、`develop`へpushする前に`rust/claude-statusline/Cargo.toml`の`version`を上げる。
 `release-statusline.yaml`は差分のあるマージごとに`statusline-v<version>`タグを作るため、据え置くと既存のタグと衝突する。
 レーン担当は更新の根拠を計画か引き継ぎ記録へ残し、統合の検証は`statusline-version`のCIジョブ（`develop`へのpushとリリースPRで実行される）が確かめる。
+このCIジョブはmasterとのmerge-baseを基点にするため、リリースの候補より後に入った変更の版の据え置きは、リリースでタグが付くまで見つからない。
+依存更新のPRに版上げを必須とする案は、同じ周期で版を上げた後の正しい変更を止めるため採らず、手順の工程2と`merge-pr`の取り込みの直前に候補と`develop`の先端を照合する。
 
 ## 手順
 
@@ -58,6 +62,16 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    採番が要るプラグインは工程1の出力の`plugins_to_bump`が示す。
    それぞれの種別は`.claude/skills/agent-toolkit-edit/SKILL.md`「配布時の採番」で決める。
    `statusline_changed`が真なら、工程7でstatuslineのReleaseも検収する。
+   続けて、候補より後に`develop`へ入ったstatuslineの変更の版を照合する（1回目。2回目は`merge-pr`の工程5の取り込みの直前）。
+   `git fetch origin develop`の後の`origin/develop`の完全OIDを比較先にし、ツールのcheckoutのルートで`BASE_SHA=<候補の完全OID> CURRENT_SHA=<比較先の完全OID> uv run --frozen python scripts/check_statusline_version.py`を実行する。
+   検査は比較先の版と`Cargo.lock`の整合をそのcommitから読むため、作業ツリーがどのcommitを指していても同じ判定になる。
+   - 終了1は標準エラーの診断で原因を分ける。
+     「バージョン更新が必要」なら候補より後のstatuslineの変更が候補の版のまま残り、「既存タグがある」なら比較先の版が公開済みのタグと重なる。
+     どちらもリリースの後の`develop`のCIで`statusline-version`が必ず失敗するため、比較先の版を未公開の版へ上げる。
+     比較先のOID、候補と比較先の版、診断、差分のファイル（`git diff --name-only <候補> <比較先> -- rust/claude-statusline`）を添えて、`develop`の版上げを委譲元へ返す（委譲元がいない協調モードでは自分で手配する）。
+     この照合はCI jobではないため、`agent-toolkit:process-wi/SKILL.md`「CI修正」のうち担当の手配と通常の統合の経路だけを使い、存在しないrun・jobを待たずにこの診断を入力にする。
+     リリースは止めずに続け（候補は検査を通った版で、後の変更は次のリリースで出る）、統合先への取り込みは`merge-pr`の2回目の照合が通るまで待たせる。
+   - 終了2（前提の操作の失敗）なら工程8に従う。
    - 完了条件: 挙がった全プラグインに種別と根拠（差分の要約）がある。
 3. release branchを作る。
    ツールのcheckoutのルートで`atk trial-worktree create <managed-temp内の絶対パス> --base <候補のOID>`（run-commandsの「試行用worktree」）を実行して作業ツリーを作る。
@@ -92,7 +106,7 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
 
    作成の直前に`agent-toolkit:review-external-writes/SKILL.md`を読み（タイトルも文面ファイルへ含める）、headを`release/<名前>`、baseを`master`としてPRを作る。
    - 完了条件: PRのURLがあり、PRの`headRefOid`が工程3の`head`と一致する。
-6. PRの完全なURLを指定して`merge-pr`を起動する。
+6. PRの完全なURLと工程1の候補の完全OIDを渡して`merge-pr`を起動する。
    `merge-pr`がマージ、統合先へのリリースの取り込みとその `origin/develop` への公開、release branchの削除、`master`のCIとstatuslineのReleaseの検収まで行う。
    - 完了条件: `merge-pr`がマージコミットの完全OIDと、統合先への取り込み（`atk lane merge-release`の結果）、`develop`の公開OIDとCI結果、または未完了の工程と担当・再開条件を返している。
 7. 利用環境へ反映する。

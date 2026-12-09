@@ -355,7 +355,7 @@ def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None
         float(raw_wake) if isinstance(raw_wake, (int, float)) and not isinstance(raw_wake, bool) and raw_wake > 0 else None
     )
     return {
-        "running": runner.is_running(directory),
+        "running": state_file.is_running(directory),
         "orchestrator": (state or {}).get("orchestrator"),
         "generation": (state or {}).get("generation"),
         "supervisor_id": (state or {}).get("supervisor_id"),

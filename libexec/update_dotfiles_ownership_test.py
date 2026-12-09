@@ -376,3 +376,49 @@ def test_update_recovers_index_after_sigterm(tmp_path: pathlib.Path) -> None:
     assert not list((local / ".git").glob("update-dotfiles-index-*"))
     assert "tracked.txt" in _git(local, "diff", "--cached", "--name-only")
     _git(local, "add", "untracked.txt")
+
+
+def _distribution(tmp_path: pathlib.Path) -> pathlib.Path:
+    """読まれたら失敗する`agent_toolkit`を持つ、会話のシェルに残った配布物の代わり。  pyfltr: allow-comment"""
+    root = tmp_path / "plugin-input" / "agent-toolkit"
+    (root / "agent_toolkit").mkdir(parents=True)
+    (root / "agent_toolkit/__init__.py").write_text("raise ImportError('配布物のagent_toolkitを読んだ')\n", encoding="utf-8")
+    return root
+
+
+def test_child_env_drops_a_distribution_pythonpath(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    other = tmp_path / "user-lib"
+    inside = update_dotfiles_runtime.DOTFILES_ROOT / "agent-toolkit"
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join([str(_distribution(tmp_path)), str(other), str(inside)]))
+    assert update_dotfiles_runtime.child_env()["PYTHONPATH"] == os.pathsep.join([str(other), str(inside)])
+
+
+def test_codex_snapshot_through_child_env_ignores_a_distribution_pythonpath(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """post-applyのCodex plugin snapshotの生成は、配布物の`PYTHONPATH`によらず作業ツリーの版で作る。  pyfltr: allow-comment"""
+    root = update_dotfiles_runtime.DOTFILES_ROOT
+    source = (
+        "import pathlib,sys\n"
+        "from pytools._internal import codex_plugin_manifests as m\n"
+        "sys.stdout.write(m._outputs(pathlib.Path(sys.argv[1]))[m.MCP_CODEX_TARGET])\n"
+    )
+    monkeypatch.delenv("PYTHONPATH", raising=False)
+    expected = subprocess.run(
+        [sys.executable, "-c", source, str(root)],
+        env=update_dotfiles_runtime.child_env(),
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    assert expected.returncode == 0, expected.stderr
+    monkeypatch.setenv("PYTHONPATH", str(_distribution(tmp_path)))
+    actual = subprocess.run(
+        [sys.executable, "-c", source, str(root)],
+        env=update_dotfiles_runtime.child_env(),
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    assert actual.returncode == 0, actual.stderr
+    assert actual.stdout == expected.stdout

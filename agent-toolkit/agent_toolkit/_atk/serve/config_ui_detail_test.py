@@ -102,7 +102,7 @@ const base = {
   content: '本文', body_html: '<p>本文</p>', frontmatter_entries: []
 };
 const visibility = {};
-for (const state of ['hold', 'rejected']) {
+for (const state of ['hold', 'rejected', 'processing']) {
   displayEntry({...base, state});
   visibility[state] = {
     edit: !elements['edit-button'].hidden,
@@ -119,7 +119,7 @@ fetchHandler = async () => ({
 });
 for (const [action, state] of [
   ['adopt', 'inbox'], ['adopt', 'processing'], ['adopt', 'hold'],
-  ['reject', 'inbox'], ['reject', 'processing'], ['reject', 'hold']
+  ['reject', 'inbox'], ['reject', 'processing'], ['reject', 'hold'], ['return-to-inbox', 'processing']
 ]) {
   displayEntry({...base, state});
   fetchCalls.length = 0;
@@ -148,6 +148,15 @@ process.stdout.write(JSON.stringify({visibility, sent}));
                 "unhold": False,
                 "returnToInbox": True,
             },
+            # 処理中の項目も詳細から直接inboxへ戻せる（暗黙解決に任せ、stateを送らない）。  # pyfltr: allow-comment
+            "processing": {
+                "edit": True,
+                "adopt": True,
+                "reject": True,
+                "remove": True,
+                "unhold": False,
+                "returnToInbox": True,
+            },
         },
         "sent": {
             "adopt-inbox": {"filenames": ["entry.md"]},
@@ -156,6 +165,7 @@ process.stdout.write(JSON.stringify({visibility, sent}));
             "reject-inbox": {"filenames": ["entry.md"]},
             "reject-processing": {"filenames": ["entry.md"]},
             "reject-hold": {"filenames": ["entry.md"], "state": "hold"},
+            "return-to-inbox-processing": {"filenames": ["entry.md"]},
         },
     }
 
@@ -304,6 +314,7 @@ await Promise.resolve();
 const during = {
   inputDisabled: elements['edit-content'].disabled,
   submitDisabled: elements['save-entry-button'].disabled,
+  submitAriaDisabled: saveButton.getAttribute('aria-disabled'),
   closeDisabled: elements['detail-close-button'].disabled,
   label: saveButton.textContent,
   spinner: saveButton.classList.contains('is-pending'),
@@ -334,6 +345,7 @@ process.stdout.write(JSON.stringify({
   after: {
     inputDisabled: elements['edit-content'].disabled,
     submitDisabled: elements['save-entry-button'].disabled,
+    submitAriaDisabled: saveButton.getAttribute('aria-disabled'),
     label: saveButton.textContent,
     spinner: saveButton.classList.contains('is-pending'),
     busy: elements['detail-shell'].attributes['aria-busy']
@@ -344,7 +356,8 @@ process.stdout.write(JSON.stringify({
     assert result == {
         "during": {
             "inputDisabled": True,
-            "submitDisabled": True,
+            "submitDisabled": False,
+            "submitAriaDisabled": "true",
             "closeDisabled": False,
             "label": "保存",
             "spinner": True,
@@ -357,6 +370,7 @@ process.stdout.write(JSON.stringify({
         "after": {
             "inputDisabled": False,
             "submitDisabled": False,
+            "submitAriaDisabled": None,
             "label": "保存",
             "spinner": False,
             "busy": "false",

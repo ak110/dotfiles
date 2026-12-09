@@ -107,3 +107,38 @@ def test_input_count_since_update_distinguishes_first_observation(
     updated = work_contract.observe_input("counting")
     assert updated is not None and "作業契約の最終更新後の実ユーザー発話: 1件（今回を含む）" in updated[0]
     assert "最終更新: `" not in updated
+
+
+def test_owned_delegations_do_not_reread_unchanged_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    settled = 1_000_000_000
+    directory = session_registry.registry_directory()
+    for index in range(5):
+        session_registry.publish(
+            f"child-{index}",
+            state=session_registry.PublicationState.PENDING_RUNNING,
+            engine="claude",
+            launcher_session_id="owner" if index < 3 else "other",
+        )
+        os.utime(directory / f"child-{index}.json", (settled, settled))
+    expected = {"child-0", "child-1", "child-2"}
+    assert work_contract.owned_delegations("owner") == expected
+
+    reads: list[pathlib.Path] = []
+    for name in ("read_bytes", "read_text"):
+        original = getattr(pathlib.Path, name)
+
+        def recording(path: pathlib.Path, *args: object, _original=original, **kwargs: object) -> object:
+            if path.parent == directory:
+                reads.append(path)
+            return _original(path, *args, **kwargs)
+
+        monkeypatch.setattr(pathlib.Path, name, recording)
+    assert work_contract.owned_delegations("owner") == expected
+    assert not reads
+
+    session_registry.publish(
+        "child-3", state=session_registry.PublicationState.PENDING_RUNNING, engine="claude", launcher_session_id="owner"
+    )
+    reads.clear()
+    assert work_contract.owned_delegations("owner") == expected | {"child-3"}
+    assert reads == [directory / "child-3.json"]

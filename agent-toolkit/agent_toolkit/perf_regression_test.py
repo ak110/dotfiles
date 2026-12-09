@@ -140,3 +140,46 @@ def test_missing_measurement_fails(tmp_path: pathlib.Path) -> None:
     """入口が計測の結果を残さない（監査フックが入らない起動）場合は、合格にせず失敗させる。"""
     with pytest.raises(work_probe.MissingMeasurement):
         work_probe.run([sys.executable, "-S", "-I", "-c", "pass"], workdir=tmp_path, env={}, cwd=tmp_path)
+
+
+def test_import_path_listing_is_not_counted_as_entries(tmp_path: pathlib.Path) -> None:
+    """importが`sys.path`を列挙した項目は数えず、入口自身の列挙だけを数える。  pyfltr: allow-comment
+
+    その項目数は件数ではなく実行環境（作業ツリーや依存の配置）の中身で決まる。
+    2026-12-08のCI（run 48048060045）では`atk_wi_list`の項目数が列挙の回数は同じまま約400揺れ、規模の判定が失敗した。
+    """
+    library = tmp_path / "library"
+    library.mkdir()
+    for index in range(50):
+        (library / f"unrelated_{index}.txt").write_text("", encoding="utf-8")
+    (library / "probe_target.py").write_text("", encoding="utf-8")
+    listed = tmp_path / "listed"
+    listed.mkdir()
+    for index in range(7):
+        (listed / f"{index}.txt").write_text("", encoding="utf-8")
+    script = f"import sys, os\nsys.path.insert(0, {str(library)!r})\nimport probe_target\nos.listdir({str(listed)!r})\n"
+    work = work_probe.run([sys.executable, "-c", script], workdir=tmp_path / "work", env=dict(os.environ), cwd=tmp_path)
+    assert work.list_entries == 7, work
+    opened = tmp_path / "opened.txt"
+    opened.write_text("", encoding="utf-8")
+    script += f"open({str(opened)!r}).close()\n"
+    baseline = work_probe.run([sys.executable, "-c", "pass"], workdir=tmp_path / "base", env=dict(os.environ), cwd=tmp_path)
+    work = work_probe.run([sys.executable, "-c", script], workdir=tmp_path / "work2", env=dict(os.environ), cwd=tmp_path)
+    assert work.open - baseline.open == 1, (baseline, work)
+    assert work.open_import > baseline.open_import, (baseline, work)
+
+
+def test_scale_judges_ignore_environment_dependent_import_opens() -> None:
+    """importの`open`は`.pyc`の有無などの実行環境で揺れるため、件数の規模の判定に使わない。  pyfltr: allow-comment
+
+    2026-12-08のWindowsのCI（run 48021856591）では`atk_wi_list`の`open`が件数10の時だけ約100多く、規模の判定が失敗した。
+    """
+    noisy = {
+        10: {"open": 30, "open_import": 700},
+        100: {"open": 300, "open_import": 600},
+        300: {"open": 900, "open_import": 900},
+    }
+    assert work_probe.judge_linear(noisy).ok
+    assert work_probe.judge_constant({10: {"open": 5, "open_import": 600}, 300: {"open": 5, "open_import": 900}}).ok
+    assert work_probe.judge_against_base({10: {"open_import": 582}}, {10: {"open_import": 1332}}).ok
+    assert not work_probe.judge_against_base({10: {"open_import": 600}}, {10: {"open_import": 1900}}).ok

@@ -6,11 +6,18 @@ AWIの原因分析の保存時の検査（`_plan/structure/sections_bugs.py`）�
 
 import re
 
-ADOPTED_KINDS = ("原因の除去", "入力の制限", "判断の集約", "設計", "自動検出", "確認項目", "手順", "文書")
+ADOPTED_KINDS = ("原因の除去", "入力の制限", "判断の集約", "設計", "自動検出", "確認項目", "文書")
 
-NOT_ADOPTED_KINDS = ("非欠陥", "処置済み", "被覆", "所有範囲外", "見送り")
+NOT_ADOPTED_KINDS = ("非欠陥", "被覆", "所有範囲外", "見送り")
 
 UNRESOLVED_KIND = "引き継ぎ"
+
+RETIRED_KINDS = ("手順", "処置済み")
+"""区分から外した語。`手順`は後に残る成果物を名指さずに書けたため、
+`処置済み`は何も変えずに再発防止を見送る報告に使われたため外した。
+
+保存済みの記録の読み取りと、原因分析を変えない編集では受け付ける。 pyfltr: allow-comment
+"""
 
 PREVENTION_KINDS = (*ADOPTED_KINDS, *NOT_ADOPTED_KINDS, UNRESOLVED_KIND)
 
@@ -26,6 +33,8 @@ KINDS_GUIDANCE = (
     + "、採らない場合は"
     + "・".join(f"`{kind}`" for kind in NOT_ADOPTED_KINDS)
     + f"、調査へ引き継ぐ場合は`{UNRESOLVED_KIND}`で始める。"
+    + "・".join(f"`{kind}`" for kind in ("被覆", UNRESOLVED_KIND))
+    + "には所在（WIのファイル名、7桁以上の16進のcommitのOID、原稿キーの参照`{{key:<キー名>}}`のどれか）を添える。"
     "複数の策は`自動検出: <策>。文書: <策>`のように策ごとに語を置く"
     "（定義元は`agent-basics:bugfix/SKILL.md`「`再発防止:`の行」）"
 )
@@ -35,22 +44,55 @@ def starts_with_kind(text: str) -> bool:
     return _KIND_HEAD.match(text.lstrip(_LEADING_DECORATION)) is not None
 
 
+_RETIRED_HEAD = re.compile("(?:" + "|".join(re.escape(kind) for kind in RETIRED_KINDS) + r")(?=$|[\s:：、。,（(*_`])")
+
+
+def retired_kind(text: str) -> str | None:
+    match = _RETIRED_HEAD.match(text.lstrip(_LEADING_DECORATION))
+    return match.group(0) if match is not None else None
+
+
 # 2つ目以降の策の語は、文の区切りの直後に置かれたものだけを数え、要旨の中の語と取り違えない。  pyfltr: allow-comment
 _NEXT_KIND = re.compile(r"[。;；][ \t　*_`]*(?=" + _KIND_HEAD.pattern + ")")
 _SUMMARY_SEPARATORS = " \t　:：、。,;；.*_`"
 
 
-def states_summary(text: str) -> bool:
-    """`再発防止:`の行の本文が種類の語で始まり、各語の後に要旨が続くかを返す。 pyfltr: allow-comment"""
+LOCATED_KINDS = ("被覆", UNRESOLVED_KIND)
+"""要旨に所在（引継先・被覆する対策）を要する語。 pyfltr: allow-comment"""
+
+_LOCATION = re.compile(
+    r"(?<![0-9A-Za-z])(?:[0-9]{8}-[0-9]{6}-[0-9]{3}(?:\.md)?|[0-9a-f]{7,40})(?![0-9A-Za-z])|\{\{key:[^{}\s]+\}\}"
+)
+"""所在とみなす形。WIのファイル名、7桁以上の16進のcommitのOID、AWIの一括保存の原稿キーの参照。
+
+実在は確かめない。善意の担当が所在を書き忘れることだけを防ぐ。 pyfltr: allow-comment
+"""
+
+
+def _segments(text: str) -> list[tuple[str, str]] | None:
     body = text.lstrip(_LEADING_DECORATION)
     if (first := _KIND_HEAD.match(body)) is None:
-        return False
+        return None
     kinds = [first, *(_KIND_HEAD.match(body, found.end()) for found in _NEXT_KIND.finditer(body, first.end()))]
-    ends = [kind.start() for kind in kinds[1:] if kind is not None] + [len(body)]
-    return all(
-        body[kind.end() : end].strip(_SUMMARY_SEPARATORS)
-        for kind, end in zip((kind for kind in kinds if kind is not None), ends, strict=True)
-    )
+    found = [kind for kind in kinds if kind is not None]
+    ends = [kind.start() for kind in found[1:]] + [len(body)]
+    return [(kind.group(0), body[kind.end() : end]) for kind, end in zip(found, ends, strict=True)]
+
+
+def kinds_missing_location(text: str) -> list[str]:
+    """`再発防止:`の行の本文で、所在を要する語のうち要旨に所在が無いものを返す。 pyfltr: allow-comment"""
+    return [kind for kind, summary in _segments(text) or () if kind in LOCATED_KINDS and _LOCATION.search(summary) is None]
+
+
+def states_summary(text: str) -> bool:
+    """`再発防止:`の行の本文が種類の語で始まり、各語の後に要旨が続き、所在を要する語に所在があるかを返す。
+
+    pyfltr: allow-comment
+    """
+    segments = _segments(text)
+    if segments is None:
+        return False
+    return all(summary.strip(_SUMMARY_SEPARATORS) for _, summary in segments) and not kinds_missing_location(text)
 
 
 RECURRENCE_KINDS = ("未適用", "範囲不足", "効果不足", "読込喪失", "削除", "未配布", "誘発入力")

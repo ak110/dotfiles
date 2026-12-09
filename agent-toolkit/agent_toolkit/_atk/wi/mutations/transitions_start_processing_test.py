@@ -198,15 +198,14 @@ class TestStartProcessingMultiple:
         )
 
 
-def test_agent_hold_rejects_processing_entry_without_explicit_state(
+def test_agent_hold_of_processing_entry_without_user_instruction_is_rejected(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """エージェント環境の`atk wi hold`は、別セッションが処理中の項目を`--state`なしで保留しない。
+    """エージェント環境の`atk wi hold`は、ユーザーの指示の指定が無ければ処理中の項目も移さずに非0で終える。
 
-    保留を経由した本文置換は処理中のセッションへ届かず、`unhold`で`inbox`へ戻るため、移さずに非0で終え、
-    処理中の項目の扱いと自セッションの保留に使う`--state=processing`を案内する。
+    pyfltr: allow-comment
     """
     notes = _setup_notes(tmp_path)
     _write_awi_file(notes, "processing.md")
@@ -215,15 +214,13 @@ def test_agent_hold_rejects_processing_entry_without_explicit_state(
     _set_agent_environment(monkeypatch, agent=True)
 
     with pytest.raises(SystemExit) as exc_info:
-        atk.main(["wi", "hold", "processing.md"], home=tmp_path, now=_FIXED_DT)
+        atk.main(["wi", "hold", "--state=processing", "processing.md"], home=tmp_path, now=_FIXED_DT)
 
     assert exc_info.value.code != 0
-    assert _test_entry_path(notes, "processing.md").is_file()
     assert entry_state_of(_test_entry_path(notes, "processing.md")) == "processing"
     err = capsys.readouterr().err
     assert "失敗: " in err
-    assert "`atk wi edit --append`" in err
-    assert "`--state=processing`" in err
+    assert "`--user-instruction`" in err
 
 
 def test_agent_hold_moves_processing_entry_with_explicit_state(
@@ -235,20 +232,20 @@ def test_agent_hold_moves_processing_entry_with_explicit_state(
     _write_awi_file(notes, "inbox.md")
     monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
     _set_agent_environment(monkeypatch, agent=True)
-    # 処理中の項目を保留できるのは、着手のリースを控えた会話に限る。  # pyfltr: allow-comment
+    # 処理中の項目を保留できるのは、所有を控えた会話に限る。  # pyfltr: allow-comment
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-holder")
     with pytest.raises(SystemExit) as exc_info:
         atk.main(["wi", "start-processing", "processing.md"], home=tmp_path, now=_FIXED_DT)
     assert exc_info.value.code == 0
 
     with pytest.raises(SystemExit) as exc_info:
-        atk.main(["wi", "hold", "--state=processing", "processing.md"], home=tmp_path, now=_FIXED_DT)
+        atk.main(["wi", "hold", "--state=processing", "--user-instruction", "processing.md"], home=tmp_path, now=_FIXED_DT)
     assert exc_info.value.code == 0
     assert _test_entry_path(notes, "processing.md").is_file()
     assert entry_state_of(_test_entry_path(notes, "processing.md")) == "hold"
 
     with pytest.raises(SystemExit) as exc_info:
-        atk.main(["wi", "hold", "inbox.md"], home=tmp_path, now=_FIXED_DT)
+        atk.main(["wi", "hold", "--user-instruction", "inbox.md"], home=tmp_path, now=_FIXED_DT)
     assert exc_info.value.code == 0
     assert _test_entry_path(notes, "inbox.md").is_file()
     assert entry_state_of(_test_entry_path(notes, "inbox.md")) == "hold"
@@ -272,7 +269,7 @@ def test_user_hold_keeps_implicit_processing_resolution(
     assert entry_state_of(_test_entry_path(notes, "processing.md")) == "hold"
 
 
-def test_agent_bulk_hold_excludes_processing_entries(
+def test_agent_bulk_hold_with_user_instruction_includes_processing_entries(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -285,15 +282,37 @@ def test_agent_bulk_hold_excludes_processing_entries(
 
     with pytest.raises(SystemExit) as exc_info:
         atk.main(
-            ["wi", "hold", "--all", "--target-repo=github.com/example/foo", "--yes"],
+            ["wi", "hold", "--all", "--target-repo=github.com/example/foo", "--yes", "--user-instruction"],
             home=tmp_path,
             now=_FIXED_DT,
         )
 
     assert exc_info.value.code == 0
     assert entry_state_of(inbox_entry) == "hold"
-    assert _test_entry_path(notes, "inbox.md").is_file()
-    assert processing_entry.is_file()
-    assert entry_state_of(processing_entry) == "processing"
-    assert bulk_source_states("hold", actor_is_agent=True) == ("inbox", "rejected", "adopted")
-    assert bulk_source_states("hold", actor_is_agent=False) == BULK_SOURCE_STATES["hold"]
+    assert entry_state_of(processing_entry) == "hold"
+    assert bulk_source_states("hold", actor_is_agent=True) == BULK_SOURCE_STATES["hold"]
+
+
+def test_agent_bulk_start_processing_excludes_hold_entries(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    inbox_entry = _write_bulk_entry(notes, "inbox", "inbox.md")
+    hold_entry = _write_bulk_entry(notes, "hold", "hold.md")
+    commits: list[str] = []
+    _patch_bulk_git(monkeypatch, commits)
+    _set_agent_environment(monkeypatch, agent=True)
+
+    with pytest.raises(SystemExit) as exc_info:
+        atk.main(
+            ["wi", "start-processing", "--all", "--target-repo=github.com/example/foo", "--yes"],
+            home=tmp_path,
+            now=_FIXED_DT,
+        )
+
+    assert exc_info.value.code == 0
+    assert entry_state_of(inbox_entry) == "processing"
+    assert entry_state_of(hold_entry) == "hold"
+    assert bulk_source_states("start-processing", actor_is_agent=True) == ("inbox",)
+    assert bulk_source_states("start-processing", actor_is_agent=False) == BULK_SOURCE_STATES["start-processing"]

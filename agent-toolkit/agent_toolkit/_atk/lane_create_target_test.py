@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from agent_toolkit._atk import lane
+from agent_toolkit._atk import config_repositories, config_settings, lane
 from agent_toolkit._atk.wi import listing
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_support import _invoke, _selection, allow_lanes
@@ -17,6 +17,38 @@ def _candidate_limit(monkeypatch, limit):
 
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
+
+
+def test_integration_worktree_limit_counts_candidates_of_registered_upstream_branch(tmp_path, monkeypatch, capsys):
+    """系統を登録したリポジトリでは、作業branchでなくupstreamの登録した系統の候補数で上限を算出する。
+
+    作業branchのまま数えると候補が0件になり、上限が1へ下がって2本目以降を作れなかった。  pyfltr: allow-comment
+    """
+    monkeypatch.setenv(lane.SESSION_ENV, "lane-registered-upstream")
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="develop_x", commit_message="初期状態")
+    target = tmp_path / "integration"
+    git_repository.run_git(repo, "worktree", "add", "-b", "worktree-process-loop", str(target))
+    git_repository.run_git(repo, "config", "branch.worktree-process-loop.remote", "origin")
+    git_repository.run_git(repo, "config", "branch.worktree-process-loop.merge", "refs/heads/develop_x")
+    location = SimpleNamespace(repo_id="example.com/owner/repo", worktree=repo, common_dir=repo / ".git")
+    monkeypatch.setattr(config_repositories, "locate", lambda *_args, **_kwargs: location)
+    registered = config_repositories.BranchSettings(("develop_x", "next_x"), "develop_x", {})
+    monkeypatch.setattr(config_settings, "repository_branch_settings", lambda **_kwargs: {location.repo_id: registered})
+    counted = []
+
+    def snapshot(_notes, targets, **_kwargs):
+        counted.append(targets[0].branch)
+        return [SimpleNamespace(lane_limit=3 if targets[0].branch == "develop_x" else 1)]
+
+    monkeypatch.setattr(listing, "configured_repo_snapshot", snapshot)
+    for index in range(1, 4):
+        wi = f"2026120{index}-100000-001.md"
+        code, record, stderr = _invoke(
+            capsys, "create", "--integration-worktree", str(target), "--lane", f"lane-{wi.removesuffix('.md')}", "--wi", wi
+        )
+        assert code == 0, stderr
+        assert record["base_branch"] == "worktree-process-loop" and record["display_lane"] == f"lane-0{index}"
+    assert set(counted) == {"develop_x"}
 
 
 def test_create_derives_branch_from_integration_worktree(tmp_path, monkeypatch, capsys):

@@ -78,6 +78,7 @@ function usageProgress(title, fraction, warned) {
   progress.max = 100;
   progress.value = fraction;
   progress.setAttribute("aria-label", `${title}の使用率`);
+  progress.title = `使用率 ${percent.format(fraction / 100)}`;
   if (warned) progress.dataset.warning = "";
   return progress;
 }
@@ -89,6 +90,7 @@ function windowTrack(row, title, fraction, duration, resetAt, now, reached = fal
   const bar = element("div", "", "metric-track");
   if (Number.isFinite(fraction)) bar.append(usageProgress(title, fraction, reached));
   const segments = duration === 7 * DAY ? 7 : duration === 5 * 3600 ? 5 : 0;
+  if (segments === 5) bar.dataset.period = "five-hour";
   for (let index = 1; index < segments; index += 1) {
     const tick = element("span", "", "metric-tick");
     tick.style.insetInlineStart = `${100 * index / segments}%`;
@@ -124,6 +126,14 @@ function mergedWindow(windows) {
   return {...latest, used_percent: reading.used_percent, usage_observed_at: measuredAt(reading)};
 }
 
+// pyfltr: allow-comment 枠の名前を主に、使用率は同じ行の補助の文字に下げる。値はバーのツールチップと読み上げでも得られる。
+function rowHead(heading, percentText) {
+  const head = element("div", "", "metric-row-head");
+  head.append(heading);
+  if (percentText) head.append(element("span", percentText, "metric-percent"));
+  return head;
+}
+
 function quota(window, now, id, prediction, sharedPeriod) {
   const row = element("article", "", "list-row metric-row");
   const title = quotaName(window);
@@ -132,17 +142,13 @@ function quota(window, now, id, prediction, sharedPeriod) {
   heading.setAttribute('aria-label', sharedPeriod ? rowTitle : title);
   heading.id = id;
   heading.tabIndex = -1;
-  row.append(heading);
   const fraction = window.used_percent;
   const measured = Number.isFinite(fraction);
-  if (measured || window.engine === "claude") {
-    const reading = element("div", "", "metric-reading");
-    reading.append(element("span", measured ? `使用率 ${percent.format(fraction / 100)}` : "使用率 不明", "metric-value"));
-    row.append(reading);
-  }
+  const percentText = measured ? `使用率 ${percent.format(fraction / 100)}` : window.engine === "claude" ? "使用率 不明" : "";
+  row.append(rowHead(heading, percentText));
   windowTrack(row, sharedPeriod ? rowTitle : title, measured ? fraction : null, window.duration_seconds, window.resets_at, now,
     ["reached", "exhausted"].includes(prediction.kind));
-  values(row, [["次回リセット", resetTime(window.resets_at, now)]]);
+  if (Number.isFinite(window.resets_at)) values(row, [["次回リセット", resetTime(window.resets_at, now)]]);
   const forecastLabel = measured || prediction.kind === "reached" ? forecastText(prediction) : "";
   if (forecastLabel) {
     const warning = ["reached", "exhausted"].includes(prediction.kind);
@@ -164,6 +170,8 @@ const accountOpen = new Map();
 const settingOrigins = {account: "アカウント別の値", default: "既定値"};
 const MARGIN_KEYS = new Set(["claude_worker_quota_margin_percent", "codex_worker_quota_margin_percent"]);
 const GUARD_KEYS = new Set(["claude_worker_quota_guard", "codex_worker_quota_guard", ...MARGIN_KEYS]);
+const CODEX_RESERVE_KEYS = new Set(["codex_worker_quota_guard", "codex_worker_quota_margin_percent"]);
+const CODEX_RESERVE_OVERRIDDEN = "自動リセットで無効扱い";
 
 function accountStatusId(prefix, key) {
   return `${prefix}-${key}-status`;
@@ -228,6 +236,7 @@ function renderAccountSettings(section, engine, suffix, members, stopped) {
   const {target, accountKey} = found;
   const prefix = `usage-${engine}${suffix}-account-settings`;
   const items = target.usage.account_settings[engine];
+  const autoReset = items.some(item => item.key === "codex_auto_reset" && item.value === "true");
   const group = element("div", "", "account-settings");
   group.id = prefix;
   group.setAttribute("role", "group");
@@ -235,7 +244,9 @@ function renderAccountSettings(section, engine, suffix, members, stopped) {
   heading.id = `${prefix}-heading`;
   group.setAttribute("aria-labelledby", heading.id);
   group.append(heading);
+  const guardOff = items.some(item => item.key === `${engine}_worker_quota_guard` && item.value === "false");
   for (const item of items) {
+    if (guardOff && MARGIN_KEYS.has(item.key)) continue;
     const id = `${prefix}-${item.key}`;
     const statusId = accountStatusId(prefix, item.key);
     const write = accountWrites.get(statusId);
@@ -245,9 +256,10 @@ function renderAccountSettings(section, engine, suffix, members, stopped) {
     block.dataset.openKey = id;
     block.open = accountOpen.get(id) ?? (stopped && GUARD_KEYS.has(item.key));
     block.addEventListener("toggle", () => accountOpen.set(id, block.open));
+    const overridden = autoReset && CODEX_RESERVE_KEYS.has(item.key);
     const summary = element("summary");
     summary.append(element("strong", item.key, "settings-row-label"),
-      element("span", accountSettingValue(item), "settings-current-values"));
+      element("span", overridden ? CODEX_RESERVE_OVERRIDDEN : accountSettingValue(item), "settings-current-values"));
     if (item.origin === "account") summary.append(element("span", "アカウント別の値", "settings-account-badge secondary-text"));
     const description = element("p", item.choices.length ? item.description : `${item.description}。${item.format}で入力する。`,
       "secondary-text setting-description");
@@ -281,6 +293,10 @@ function renderAccountSettings(section, engine, suffix, members, stopped) {
     input.setAttribute("aria-describedby", description.id);
     const origin = element("p", `値の出所: ${settingOrigins[item.origin] ?? item.origin}`, "settings-row-note secondary-text");
     wrapper.append(origin);
+    if (overridden) {
+      wrapper.append(element("p", `保存値は${accountSettingValue(item)}です。codex_auto_resetがONの間は週次枠の取り置きで委譲を止めず、` +
+        "利用上限に届いた時にリセット権を使います。", "settings-row-note secondary-text"));
+    }
     const start = target.usage.codex_fast_start;
     if (item.key === "codex_fast_mode" && item.value === "auto" && start) {
       const speed = start.speed ? `${start.speed}（${start.source}）` : start.source;
@@ -655,17 +671,12 @@ function renderAntigravity(result) {
       const heading = element("h5", title);
       heading.id = id;
       heading.tabIndex = -1;
-      row.append(heading);
       const expired = Number.isFinite(window.resets_at) && window.resets_at <= now;
       const showRemaining = Number.isFinite(window.remaining_fraction) && !expired;
-      if (showRemaining) {
-        const reading = element("div", "", "metric-reading");
-        reading.append(element("span", `使用率 ${percent.format(1 - window.remaining_fraction)}`, "metric-value"));
-        row.append(reading);
-      }
+      row.append(rowHead(heading, showRemaining ? `使用率 ${percent.format(1 - window.remaining_fraction)}` : ""));
       windowTrack(row, `${name}・${title}`, showRemaining ? 100 * (1 - window.remaining_fraction) : null,
         duration, window.resets_at, now);
-      if (!expired) values(row, [["次回リセット", resetTime(window.resets_at, now)]]);
+      if (!expired && Number.isFinite(window.resets_at)) values(row, [["次回リセット", resetTime(window.resets_at, now)]]);
       group.append(row);
     }
     content.append(group);
@@ -695,13 +706,14 @@ function updateVisiblePayg() {
 
 function renderRefreshButton() {
   const busy = pending || manualPaygPending;
-  refreshButton.disabled = busy;
+  if (busy) refreshButton.setAttribute("aria-disabled", "true");
+  else refreshButton.removeAttribute("aria-disabled");
   refreshButton.setAttribute("aria-busy", String(busy));
   refreshButton.textContent = busy ? "再取得中" : "再取得";
 }
 
 async function refreshProviders() {
-  if (manualPaygPending) return;
+  if (pending || manualPaygPending) return;
   manualPaygPending = true;
   renderRefreshButton();
   try {

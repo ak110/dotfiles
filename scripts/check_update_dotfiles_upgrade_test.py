@@ -19,6 +19,7 @@ from pytools._internal import (
     codex_runtime,
     install_codex_plugins,
     log_format,
+    setup_atk_launcher,
     setup_herdr_cli,
     warmup_agents_server,
 )
@@ -408,6 +409,51 @@ def test_expected_update_warnings_succeed(tmp_path: pathlib.Path) -> None:
         tmp_path,
         stderr="warning: Failed to hardlink files; falling back to full copy. This may lead to degraded performance.\n",
     )
+
+
+@pytest.mark.parametrize("existing", [True, False])
+@pytest.mark.parametrize(
+    ("tags", "accepted"),
+    [
+        (("atk-launcher-tree",), True),
+        (("atk-launcher-tree", "atk-launcher-develop-tree"), True),
+        (("atk-launcher-other",), False),
+        (("atk-launcher-tree", "atk-launcher-other"), False),
+    ],
+)
+def test_missing_launcher_release_is_accepted_only_for_verified_tree(
+    tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, existing: bool, tags: tuple[str, ...], accepted: bool
+) -> None:
+    reason = f"対応するCI成果物が見つからない（{', '.join(tags)}）。対象タグのCIと公開の状態を確認する。"
+    outcome = setup_atk_launcher._not_installed(reason, existing=existing)  # pylint: disable=protected-access
+    with caplog.at_level(logging.INFO, logger=post_apply.__name__):
+        post_apply._print_post_apply_notices(list(outcome.notices))  # pylint: disable=protected-access
+    (tmp_path / "update-dotfiles.log").write_text(
+        "".join(f"2026-10-28 12:00:00,000 run=check {record.levelname} {record.getMessage()}\n" for record in caplog.records),
+        encoding="utf-8",
+    )
+    unpublished = frozenset({"atk-launcher-tree", "atk-launcher-develop-tree"})
+
+    if accepted:
+        upgrade.verify_update_logs(tmp_path, unpublished_launcher_tags=unpublished)
+    else:
+        with pytest.raises(upgrade.UpgradeCheckError, match="atk-launcher-other"):
+            upgrade.verify_update_logs(tmp_path, unpublished_launcher_tags=unpublished)
+    with pytest.raises(upgrade.UpgradeCheckError, match="対応するCI成果物が見つからない"):
+        upgrade.verify_update_logs(tmp_path)
+
+
+def test_launcher_release_tags_follow_crate_tree_of_verified_commit() -> None:
+    repo = _SCRIPT.parent.parent
+    oid = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD:rust/atk-launcher"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    ).stdout.strip()
+
+    assert upgrade.launcher_release_tags(repo, "HEAD") == {f"atk-launcher-{oid}", f"atk-launcher-develop-{oid}"}
 
 
 # test-copy-contract: 更新案内の別の生成側とログ検収側の許容定義を一致させ、正常更新の誤失敗を防ぐ。

@@ -278,6 +278,7 @@ def _integrate(
         head,
         "--manifest",
         str(manifest),
+        "--run-verification",
         *extra,
     )
     if code == 0:

@@ -9,7 +9,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import add as add_module
-from agent_toolkit._atk.wi import frontmatter, readiness
+from agent_toolkit._atk.wi import frontmatter, lease, readiness
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._testing.wi_add_support import _cmd_add_args, _patch_cmd_add_operations, _run_public_add
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
@@ -330,9 +330,60 @@ def test_public_add_hold_saves_awi_outside_readiness(
     parsed = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
     assert parsed is not None
     assert parsed[0]["state"] == "hold"
-    assert parsed[0]["hold_record"]["at"] == _FIXED_DT.astimezone(datetime.UTC).replace(microsecond=0).isoformat()
+    assert "hold_record" not in parsed[0] and lease.KEY not in parsed[0]
     assert "成功: 1件をholdへ保存した" in capsys.readouterr().out
     assert path.name not in readiness.calculate_readiness(notes, args.target_repo).ready
+
+
+@pytest.mark.parametrize("agent", [False, True], ids=["human", "agent"])
+def test_public_add_start_processing_saves_awi_already_owned_by_the_caller(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], agent: bool
+) -> None:
+    """保存と同時に着手した項目はprocessingで所有を持ち、着手した会話が所有を控える。  pyfltr: allow-comment"""
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    if agent:
+        monkeypatch.setenv("CLAUDECODE", "1")
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-start")
+        monkeypatch.setattr(lease, "_supervisor_id", lambda: None)
+    args = _cmd_add_args(tmp_path, "# 既存の処理結果を確認する\n\n## 反映内容と反映先\n\n今の条件で照合する。\n")
+    argv = ["wi", "add", "--target-repo", args.target_repo, "--body-file", args.body_file[0], "--start-processing"]
+    with pytest.raises(SystemExit) as finished:
+        atk.main(argv, home=tmp_path, now=_FIXED_DT)
+    assert finished.value.code == 0
+    (path,) = notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md")
+    parsed = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
+    assert parsed is not None
+    assert parsed[0]["state"] == "processing"
+    owner = lease.Owner.parse(parsed[0][lease.KEY])
+    assert owner is not None
+    assert owner.acquired == _FIXED_DT.astimezone(datetime.UTC).replace(microsecond=0)
+    assert owner.host == lease.host_name()
+    if agent:
+        assert (owner.kind, owner.session) == (lease.Kind.CONVERSATION, "session-start")
+        assert lease.held("session-start", notes) == {path.name: owner.id}
+    else:
+        assert owner.kind is lease.Kind.USER
+    assert "成功: 1件を保存して着手（processing）した" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [["--hold"], ["--type=uwi", "--question-type=yes-no"], ["--batch"]],
+    ids=["with-hold", "uwi", "batch"],
+)
+def test_public_add_start_processing_rejects_other_initial_states_and_kinds(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], extra: list[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    args = _cmd_add_args(tmp_path, "確認しますか？")
+    argv = ["wi", "add", "--target-repo", args.target_repo, "--body-file", args.body_file[0], "--start-processing", *extra]
+    with pytest.raises(SystemExit) as finished:
+        atk.main(argv, home=tmp_path, now=_FIXED_DT)
+    assert finished.value.code != 0
+    assert "--start-processing" in capsys.readouterr().err
+    assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 
 @pytest.mark.parametrize(

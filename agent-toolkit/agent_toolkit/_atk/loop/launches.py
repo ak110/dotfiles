@@ -34,6 +34,8 @@ class Launch:
     request_id: str
     session_id: str | None = None
     detail: str = ""
+    failure: dict[str, Any] | None = None
+    """failedの時、起動候補が残らなかった構造（`start_status`の`start_failure`）。  pyfltr: allow-comment"""
 
 
 def request_id(supervisor_id: str, key: str) -> str:
@@ -75,4 +77,5 @@ def _parse(rid: str, value: dict[str, Any]) -> Launch:
         raise ValueError(f"起動の記録の状態を読めない: {value}")
     session = value.get("session_id") if state == "started" else None
     detail = "; ".join(str(item) for item in value.get("diagnostics", ())) or str(value.get("next_action", ""))
-    return Launch(state, rid, str(session) if session else None, detail)
+    failure = value.get("start_failure") if state == "failed" else None
+    return Launch(state, rid, str(session) if session else None, detail, failure if isinstance(failure, dict) else None)

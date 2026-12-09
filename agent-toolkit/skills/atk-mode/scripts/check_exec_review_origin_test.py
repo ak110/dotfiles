@@ -494,3 +494,73 @@ def test_cli_accepts_one_background_row_per_fence_without_skipping_actual_reques
         assert f"原文要求{number}" in diagnostic
     else:
         assert diagnostic == ""
+
+
+_EXPECTED_CATEGORIES: dict[str, tuple[str, dict[str, bool | str]]] = {
+    "失効": ("未達", {"完成条件": True, "引用除外": True}),
+    "割当外": ("未達", {"完成条件": False, "引用除外": True}),
+    "背景": ("未達", {"完成条件": False, "引用除外": True}),
+    "reject": ("未達", {"完成条件": True, "引用除外": True}),
+    "延期": ("根拠不足", {"完成条件": "pending", "引用除外": False}),
+    "公開後": ("根拠不足", {"完成条件": "pending", "引用除外": False}),
+    "任意の判断材料": ("根拠不足", {"完成条件": True, "引用除外": False}),
+}
+
+
+def _categorized_report(template: str, name: str, category: str, verdict: str, kind: str) -> str:
+    evidence = f"{category}: /x/plan.md 実施内容"
+    rows = []
+    for line in _filled(template).splitlines():
+        label = line.split(": ", 1)[0]
+        if " 完成条件" in label and (kind == "完成条件" or category == "reject"):
+            line = f"{label}: {verdict} — 根拠: {evidence}"
+        elif kind == "引用除外" and " 原文要求" in label:
+            continue
+        elif kind == "引用除外" and " 引用照合" in label:
+            number = label.rsplit("引用照合", 1)[1]
+            rows.append(f"{label}: 除外 — 根拠: 引用除外{number}")
+            line = f"{name} 引用除外{number}: {category} — 根拠: {evidence}"
+        rows.append(line)
+    return "\n".join(rows) + "\n"
+
+
+def test_verdict_table_categories_match_what_the_check_accepts(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    original = _quoted_original(tmp_path / "20261204-190229-001.md")
+    contract = _quoted_contract(tmp_path / "contract.md", original.name, "料金を返す。")
+    assert _run("--emit-template", "--review-contract", str(contract), str(original)) == 0
+    template = capsys.readouterr().out
+    head = "a" * 40
+    report = tmp_path / "report.md"
+    verify = [str(report), str(original), "--review-head", head, "--review-contract", str(contract)]
+    for category, (verdict, kinds) in _EXPECTED_CATEGORIES.items():
+        for kind, accepted in kinds.items():
+            report.write_text(
+                f"レビューHEAD: {head}\n" + _categorized_report(template, original.name, category, verdict, kind),
+                encoding="utf-8",
+            )
+            code = _run(*verify)
+            error = capsys.readouterr().err
+            assert code == (0 if accepted is True else 1), (category, kind, error)
+            if accepted == "pending":
+                assert _run(*verify, "--pending-observation") == 0, (category, kind, capsys.readouterr().err)
+                capsys.readouterr()
+
+
+def test_partial_reject_is_refused_with_the_wi_name(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    original = _quoted_original(tmp_path / "20261204-190229-001.md")
+    contract = _quoted_contract(tmp_path / "contract.md", original.name, "料金を返す。")
+    assert _run("--emit-template", "--review-contract", str(contract), str(original)) == 0
+    filled = _filled(capsys.readouterr().out)
+    name = original.name
+    head = "a" * 40
+    report = tmp_path / "report.md"
+    partial = filled.replace(
+        f"{name} 完成条件1: 達成 — 根拠: 受入操作で確認した", f"{name} 完成条件1: 未達 — 根拠: reject: /x/plan.md 実施内容"
+    )
+    report.write_text(f"レビューHEAD: {head}\n{partial}", encoding="utf-8")
+    assert _run(str(report), str(original), "--review-head", head, "--review-contract", str(contract)) == 1
+    error = capsys.readouterr().err
+    assert name in error
+    assert "全体を不採用にしたWIだけ" in error

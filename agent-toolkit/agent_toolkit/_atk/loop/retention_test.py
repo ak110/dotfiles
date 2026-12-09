@@ -67,7 +67,6 @@ def test_records_past_the_retention_are_removed_but_pending_and_current_handoff_
     directory = loop / "supervisor"
     expired = [
         _old(directory / "events" / "99.md", old),
-        _old(directory / "inbox" / "sent" / "1.json", old),
         _old(directory / "launch" / "start-1.json", old),
         _old(directory / "handoffs" / "older.md", old),
         _old(directory / "work" / "sub" / "out.txt", old),

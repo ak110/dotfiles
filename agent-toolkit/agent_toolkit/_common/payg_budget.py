@@ -8,9 +8,16 @@ import pathlib
 import threading
 import time
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, NamedTuple
 
-from agent_toolkit._common import session_cost, session_cost_records, session_record_paths, session_registry
+from agent_toolkit._common import (
+    derived_index,
+    session_cost,
+    session_cost_records,
+    session_record_paths,
+    session_registry,
+    state_paths,
+)
 
 JST = datetime.timezone(datetime.timedelta(hours=9))
 UNLIMITED = "unlimited"
@@ -252,6 +259,116 @@ def _legacy_files(
     return legacy
 
 
+class _RecordLedgers(NamedTuple):
+    weekly: session_cost.ChargeLedger
+    legacy: session_cost.ChargeLedger | None
+    """週次の明細を分けられない記録（`weekly.unseparated`）だけが持つ、旧方式の推定の明細。  pyfltr: allow-comment"""
+
+
+def _record_ledgers(
+    engine: str,
+    paths: dict[_FileKey, pathlib.Path],
+    start: datetime.datetime,
+    end: datetime.datetime,
+    state_root: pathlib.Path | None,
+) -> dict[_FileKey, _RecordLedgers]:
+    """記録ごとの週次の明細を、変わらない記録は解析し直さずに返す。
+
+    週の判定は記録の中身の時刻で行い、ファイルの更新時刻を使わない（移動・複製した記録の週内の課金を数えない誤りを防ぐ）。
+    明細は記録の内容と週の範囲だけで決まるため、エンジンと週の開始ごとの索引へ保存し、別のプロセスの集計も再利用する。
+    pyfltr: allow-comment
+    """
+    directory = (state_paths.state_dir() if state_root is None else state_root) / "payg-budget"
+    index = directory / f"{engine}-{int(start.timestamp())}.json"
+    for previous in directory.glob(f"{engine}-*.json"):
+        if previous != index:
+            previous.unlink(missing_ok=True)
+    listed = []
+    for path in dict.fromkeys(paths.values()):
+        try:
+            listed.append((str(path), path, derived_index.identity(path.stat())))
+        except OSError:
+            continue
+
+    def derive(_key: str, path: pathlib.Path) -> _RecordLedgers | None:
+        if not (entries := _session_record_entries(path)):
+            return None
+        weekly = session_cost.weekly_record_ledger(session_cost.CostRecord(str(path), engine, entries), start, end)
+        legacy = session_cost_records.legacy_payg_ledger(engine, path, entries) if weekly.unseparated else None
+        return _RecordLedgers(weekly, legacy)
+
+    values = derived_index.refreshed(
+        index, derived_index.code_version(__name__), listed, derive, _encode_ledgers, _decode_ledgers
+    )
+    return {key: values[str(path)] for key, path in paths.items() if str(path) in values}
+
+
+def _encode_value(value: object) -> object:
+    if isinstance(value, datetime.datetime):
+        return {"d": value.isoformat()}
+    if isinstance(value, tuple):
+        return {"t": [_encode_value(item) for item in value]}
+    return value
+
+
+def _decode_value(value: object) -> object:
+    if isinstance(value, dict):
+        if "d" in value:
+            return datetime.datetime.fromisoformat(value["d"])
+        return tuple(_decode_value(item) for item in value["t"])
+    return value
+
+
+def _encode_ledger(ledger: session_cost.ChargeLedger) -> list[Any]:
+    return [
+        [[_encode_value(key), _encode_value(moment), amount] for key, (moment, amount) in ledger.charges.items()],
+        [_encode_value(key) for key in ledger.covered],
+        _encode_value(ledger.snapshot),
+        ledger.unseparated,
+    ]
+
+
+def _decode_identity(value: object) -> tuple[object, ...]:
+    decoded = _decode_value(value)
+    if not isinstance(decoded, tuple):
+        raise ValueError(f"明細の識別子が組ではない: {value!r}")
+    return decoded
+
+
+def _moment(value: object) -> datetime.datetime | None:
+    if value is not None and not isinstance(value, datetime.datetime):
+        raise ValueError(f"明細の時刻が日時ではない: {value!r}")
+    return value
+
+
+def _decode_snapshot(value: object) -> tuple[datetime.datetime | None, float] | None:
+    if value is None:
+        return None
+    moment, amount = _decode_identity(value)
+    if not isinstance(amount, int | float):
+        raise ValueError(f"明細の金額が数ではない: {value!r}")
+    return _moment(moment), float(amount)
+
+
+def _decode_ledger(fields: list[Any]) -> session_cost.ChargeLedger:
+    charges, covered, snapshot, unseparated = fields
+    return session_cost.ChargeLedger(
+        {_decode_identity(key): (_moment(_decode_value(when)), float(value)) for key, when, value in charges},
+        {_decode_identity(key) for key in covered},
+        _decode_snapshot(snapshot),
+        bool(unseparated),
+    )
+
+
+def _encode_ledgers(ledgers: _RecordLedgers) -> list[Any]:
+    return [_encode_ledger(ledgers.weekly), None if ledgers.legacy is None else _encode_ledger(ledgers.legacy)]
+
+
+def _decode_ledgers(fields: list[Any]) -> _RecordLedgers:
+    weekly, legacy = fields
+    return _RecordLedgers(_decode_ledger(weekly), None if legacy is None else _decode_ledger(legacy))
+
+
 def _weekly_group_amount(weekly: list[session_cost.ChargeLedger], legacy: list[session_cost.ChargeLedger]) -> float:
     selected = {ledger.snapshot for ledger in legacy if ledger.snapshot is not None}
     if not selected:
@@ -310,22 +427,18 @@ def weekly_payg_spend_usd(
     for session_id in session_ids:
         for path in locations[session_id]:
             files.add(session_id, path)
+    recorded = _record_ledgers(engine, files.paths, start, end, state_root)
     amounts: list[float] = []
     for sessions, keys in files.groups():
-        records = {}
-        for key in keys:
-            path = files.paths[key]
-            if entries := _session_record_entries(path):
-                records[key] = session_cost.CostRecord(str(path), engine, entries)
-        ledgers = {key: session_cost.weekly_record_ledger(record, start, end) for key, record in records.items()}
+        ledgers = {key: recorded[key] for key in keys if key in recorded}
         eligible = {session_id for session_id in sessions if session_ids[session_id]}
         legacy = _legacy_files(
-            files, eligible, locator, engine, start_ts, {key for key, ledger in ledgers.items() if ledger.unseparated}
+            files, eligible, locator, engine, start_ts, {key for key, ledger in ledgers.items() if ledger.weekly.unseparated}
         )
         amounts.append(
             _weekly_group_amount(
-                [ledger for ledger in ledgers.values() if not ledger.unseparated],
-                [session_cost_records.legacy_payg_ledger(engine, files.paths[key], records[key].entries) for key in legacy],
+                [ledger.weekly for ledger in ledgers.values() if not ledger.weekly.unseparated],
+                [ledger for key in legacy if (ledger := ledgers[key].legacy) is not None],
             )
         )
     return math.fsum(amounts)

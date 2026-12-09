@@ -15,6 +15,7 @@ from agent_toolkit._atk.wi import lease as _wi_lease
 from agent_toolkit._atk.wi import listing as _wi_listing
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.layout import entry_path
+from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing.atk_support import _make_subprocess_fake
 from agent_toolkit._testing.wi_entry_files import write_awi, write_uwi
 from agent_toolkit._testing.wi_listing_support import _clear_agent_environment as _clear_agent_environment
@@ -141,33 +142,35 @@ class TestListSingle:
         assert "legacy-confirmation.md" in output
         assert "blocked_reason=invalid-cooldown" in output
 
-    def test_cooldown_reason_and_hold_record_are_listed_beside_their_state(
+    def test_cooldown_basis_and_processing_owner_are_listed_beside_their_state(
         self,
         tmp_path: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """冷却中の項目は期限と契機を、保留中の項目は主体・時刻・理由を、本文を開かずに一覧で読める。  pyfltr: allow-comment"""
+        """冷却中の項目は期限と根拠（理由か再確認の回数）を、処理中の項目は所有者と判定と経過を、本文を開かずに一覧で読める。
+
+        pyfltr: allow-comment
+        """
         notes = _setup_notes(tmp_path)
-        cooling = _write_awi_file(notes, "cooling.md")
-        cooling.write_text(
-            cooling.read_text(encoding="utf-8").replace(
-                "type: awi\n",
-                "type: awi\ncooldown_until: '2999-01-01T00:00:00+00:00'\ncooldown_reason: 上流の公開待ち\n",
-            ),
-            encoding="utf-8",
+
+        def write(name: str, old: str, new: str) -> None:
+            path = _write_awi_file(notes, name)
+            path.write_text(path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+
+        write(
+            "cooling.md",
+            "type: awi\n",
+            "type: awi\ncooldown_until: '2999-01-01T00:00:00+00:00'\ncooldown_reason: 上流の公開待ち\n",
         )
-        held = _write_awi_file(notes, "held.md")
-        held.write_text(
-            held.read_text(encoding="utf-8").replace(
-                "state: inbox\n",
-                "state: hold\nhold_record:\n  host: h\n  session: s-1\n  at: '2026-12-07T00:00:00+00:00'\n  reason: 編集中\n",
-            ),
-            encoding="utf-8",
+        write("recheck.md", "type: awi\n", "type: awi\ncooldown_until: '2999-01-01T00:00:00+00:00'\ncooldown_recheck: 2\n")
+        acquired = datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=26)
+        owner = _wi_lease.Owner("a" * 32, "elsewhere", _wi_lease.Kind.CONVERSATION, "s-1", None, acquired)
+        frontmatter = "".join(
+            f"  {key}: '{value}'\n" for key, value in owner.to_frontmatter().items() if isinstance(value, str)
         )
-        unrecorded = _write_awi_file(notes, "unrecorded.md")
-        unrecorded.write_text(
-            unrecorded.read_text(encoding="utf-8").replace("state: inbox\n", "state: hold\n"), encoding="utf-8"
-        )
+        write("owned.md", "state: inbox\n", f"state: processing\nowner:\n{frontmatter}")
+        write("unowned.md", "state: inbox\n", "state: processing\n")
+        write("held.md", "state: inbox\n", "state: hold\n")
 
         with pytest.raises(SystemExit) as exc_info:
             atk.main(["wi", "list", "--skip-pull", "--no-jsonl", "--state=all"], home=tmp_path)
@@ -178,8 +181,11 @@ class TestListSingle:
             if line.endswith(".md") or ".md:" in line
         }
         assert "cooldown_until=2999-01-01T00:00:00+00:00 cooldown_reason=上流の公開待ち" in lines["cooling.md"]
-        assert "held_at=2026-12-07T00:00:00+00:00 held_by=s-1 hold_reason=編集中" in lines["held.md"]
-        assert "held_at=未記録 held_by=未記録 hold_reason=未記録" in lines["unrecorded.md"]
+        assert "cooldown_until=2999-01-01T00:00:00+00:00 cooldown_recheck=2" in lines["recheck.md"]
+        assert "cooldown_reason" not in lines["recheck.md"]
+        assert " owner=conversation@elsewhere owner_status=other_host elapsed=1d2h " in lines["owned.md"]
+        assert " owner=未記録" in lines["unowned.md"]
+        assert "owner=" not in lines["held.md"] and "held_" not in lines["held.md"]
 
         with pytest.raises(SystemExit) as exc_info:
             atk.main(["wi", "list", "--skip-pull", "--jsonl", "--state=all"], home=tmp_path)
@@ -187,14 +193,21 @@ class TestListSingle:
         records = {record["filename"]: record for record in map(json.loads, capsys.readouterr().out.splitlines())}
         assert records["cooling.md"]["cooldown_until"] == "2999-01-01T00:00:00+00:00"
         assert records["cooling.md"]["cooldown_reason"] == "上流の公開待ち"
-        assert records["cooling.md"]["hold_record"] is None
-        assert records["held.md"]["hold_record"] == {
-            "host": "h",
+        assert records["cooling.md"]["cooldown_recheck"] is None
+        assert records["recheck.md"]["cooldown_recheck"] == 2
+        assert records["recheck.md"]["cooldown_reason"] is None
+        described = records["owned.md"]["owner"]
+        assert described == {
+            "kind": "conversation",
+            "host": "elsewhere",
+            "status": "other_host",
             "session": "s-1",
-            "at": "2026-12-07T00:00:00+00:00",
-            "reason": "編集中",
+            "acquired": acquired.replace(microsecond=0).isoformat(timespec="seconds"),
+            "elapsed_seconds": described["elapsed_seconds"],
         }
-        assert records["unrecorded.md"]["hold_record"] is None
+        assert 26 * 3600 <= described["elapsed_seconds"] < 27 * 3600
+        assert records["unowned.md"]["owner"] is None and records["cooling.md"]["owner"] is None
+        assert all("hold_record" not in record for record in records.values())
 
     def test_unfinished_item_with_missing_plan_file_is_listed_as_normal_awi(
         self,
@@ -367,9 +380,41 @@ def test_run_skill_report_followup_respects_processing_and_terminal_states(
     assert f"### {filename} [inbox/answered]" in run(*show)
     run("start-processing", filename)
     assert f"### {filename} [processing/answered]" in run(*show)
-    with pytest.raises(SystemExit) as competing_start:
-        atk.main(["wi", "start-processing", filename], home=tmp_path)
-    assert competing_start.value.code != 0
-    capsys.readouterr()
+    run("start-processing", filename)
+    assert f"### {filename} [processing/answered]" in run(*show)
     run("adopt", filename)
     assert f"### {filename} " not in run(*show)
+
+
+@pytest.mark.parametrize(
+    ("holder", "lane", "kind", "status"),
+    [
+        pytest.param(
+            ("elsewhere", _wi_lease.Kind.DELEGATE), True, "delegate", "other_host", id="other-host-lane-named-locally"
+        ),
+        pytest.param(("elsewhere", _wi_lease.Kind.DELEGATE), False, "delegate", "other_host", id="other-host-delegate"),
+        pytest.param(("here", _wi_lease.Kind.DELEGATE), True, "lane", "alive", id="local-lane"),
+        pytest.param(("here", _wi_lease.Kind.DELEGATE), False, "delegate", "alive", id="local-delegate"),
+        pytest.param(("here", _wi_lease.Kind.CONVERSATION), False, "conversation", "ended", id="ended-conversation"),
+    ],
+)
+def test_owner_view_names_the_kind_from_local_lanes_only_and_shows_ended_owners(
+    monkeypatch: pytest.MonkeyPatch, holder: tuple[str, _wi_lease.Kind], lane: bool, kind: str, status: str
+) -> None:
+    """手元のレーンの所有登録で種類を見分けるのは手元のホストの委譲先だけで、別のホストは記録された種類を出す。
+
+    書き換えない読取で終了を確かめた所有者は、既定の`alive`ではなく`ended`と出す。  pyfltr: allow-comment
+    """
+    now = datetime.datetime(2026, 12, 8, tzinfo=datetime.UTC)
+    host, owner_kind = holder
+    process = ProcessIdentity(4242, 1000.0, None) if owner_kind is _wi_lease.Kind.CONVERSATION else None
+    owner = _wi_lease.Owner("a" * 32, host, owner_kind, "s-1", process, now - datetime.timedelta(hours=1))
+    observer = _wi_lease.Observer("here", frozenset(), lambda _session: "running", alive=lambda _identity: False)
+    monkeypatch.setattr(_wi_listing, "_lane_wis", lambda: frozenset({"owned.md"} if lane else ()))
+    view = _wi_listing.OwnerView(now)
+    monkeypatch.setattr(view, "observer", lambda: observer)
+
+    described = view.describe("owned.md", {"state": "processing", _wi_lease.KEY: owner.to_frontmatter()})
+
+    assert described is not None
+    assert (described["kind"], described["status"]) == (kind, status)

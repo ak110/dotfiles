@@ -342,3 +342,59 @@ def test_claude_weekly_snapshot_and_legacy_estimate_count_an_overlap_once(
     assert session_cost_records.estimate_detail_cost("claude", copy, weekly_rows, include_descendants=False)["known_usd"] == 1
     assert total() == (1 if same_response else 2)
     assert payg_budget.check_payg_budget("claude", "1.5", now=now).allowed is same_response
+
+
+def test_unchanged_records_are_not_parsed_again(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """変わらない記録は週次の明細を再利用して読み直さず、追記した記録だけを読み直す。  pyfltr: allow-comment"""
+    state = tmp_path / "state"
+    home = tmp_path / "claude"
+    now = datetime.datetime(2026, 11, 30, 0, 0, 1, tzinfo=payg_budget.JST)
+    stamp = (now + datetime.timedelta(seconds=1)).timestamp()
+    monkeypatch.setattr(state_paths, "state_dir", lambda: state)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    paths = {}
+    for number in range(2):
+        session_id = f"cached-session-{number}"
+        session_registry.publish(
+            session_id,
+            state=session_registry.PublicationState.PENDING_RUNNING,
+            engine="claude",
+            cwd=str(tmp_path),
+            state_root=state,
+            claude_connection="payg",
+        )
+        os.utime(session_registry.registry_directory(state) / f"{session_id}.json", (stamp, stamp))
+        paths[number] = home / "projects" / "work" / f"{session_id}.jsonl"
+
+    def response(identity: str) -> str:
+        message = {"id": identity, "model": "claude-opus-5-5", "usage": {"output_tokens": 50_000}}
+        return json.dumps({"type": "assistant", "timestamp": now.isoformat(), "message": message}) + "\n"
+
+    def write(path: pathlib.Path, text: str, moment: float) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(text)
+        os.utime(path, (moment, moment))
+
+    for number, path in paths.items():
+        write(path, response(f"first-{number}"), stamp)
+    read: list[pathlib.Path] = []
+    original = payg_budget._session_record_entries  # pylint: disable=protected-access
+
+    def counting(path: pathlib.Path) -> list[dict]:
+        read.append(path)
+        return original(path)
+
+    monkeypatch.setattr(payg_budget, "_session_record_entries", counting)
+
+    def total() -> float:
+        return payg_budget.weekly_payg_spend_usd("claude", now=now, state_root=state)
+
+    first = total()
+    assert first > 0 and len(read) == 2
+    read.clear()
+    assert total() == first
+    assert read == []
+    write(paths[0], response("second-0"), stamp + 1)
+    assert total() == pytest.approx(first * 3 / 2)
+    assert read == [paths[0].resolve()]

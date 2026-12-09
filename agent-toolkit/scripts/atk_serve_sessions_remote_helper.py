@@ -30,6 +30,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from agent_toolkit._atk import session_record_format  # noqa: E402  # pylint: disable=wrong-import-position
 from agent_toolkit._atk.serve import (  # noqa: E402  # pylint: disable=wrong-import-position
     agent_records,
+    process_loop_remote,
     session_parents,
     session_watch,
     sessions_models,
@@ -261,15 +262,25 @@ def _emit(payload: dict[str, typing.Any]) -> None:
         sys.stdout.flush()
 
 
-def _agents_payload(op: str) -> dict[str, typing.Any]:
+def _agent_listing(include_terminated: bool) -> list[dict[str, typing.Any]]:  # noqa: FBT001
     # セッション記録だけを読む起動では、エージェントの状態管理を読み込まない。pyfltr: allow-comment
     from agent_toolkit._agents_server.session_listing import serve_agent_listing  # pylint: disable=import-outside-toplevel
 
-    roots = serve_agent_listing(include_terminated=op == "agents-list-all")
+    return serve_agent_listing(include_terminated=include_terminated)
+
+
+def _agents_payload(
+    op: str,
+    tracker: session_watch.RecordChangeTracker | None = None,
+    record_index: agent_records.AgentRecordIndex | None = None,
+) -> dict[str, typing.Any]:
+    roots = _agent_listing(op == "agents-list-all")
+    claude_home, codex_home, ids = host_homes.claude_config_dir(), host_homes.codex_home(), agent_records.agent_ids(roots)
     try:
-        records = agent_records.locate_agent_records(
-            host_homes.claude_config_dir(), host_homes.codex_home(), agent_records.agent_ids(roots)
-        )
+        if record_index is None:
+            records = agent_records.locate_agent_records(claude_home, codex_home, ids)
+        else:
+            records = record_index.locate(claude_home, codex_home, ids, tracker)
     except OSError:
         records = None
     return {"roots": roots, "records": records}
@@ -286,6 +297,7 @@ def _handle_request(
     req: dict[str, typing.Any],
     tracker: session_watch.RecordChangeTracker | None = None,
     index: session_watch.RecordSummaryIndex | None = None,
+    record_index: agent_records.AgentRecordIndex | None = None,
 ) -> dict[str, typing.Any]:
     req_id = req.get("id")
     op = req.get("op")
@@ -295,12 +307,14 @@ def _handle_request(
         if op == "list":
             return {"type": "response", "id": req_id, "ok": True, **_list_payload(tracker, index)}
         if op in {"agents-list", "agents-list-all"}:
-            return {"type": "response", "id": req_id, "ok": True, **_agents_payload(op)}
+            return {"type": "response", "id": req_id, "ok": True, **_agents_payload(op, tracker, record_index)}
         if op == "search":
             payload = _search_payload(str(req.get("query", "")), tracker, index, str(req.get("paths", "")))
             return {"type": "response", "id": req_id, "ok": True, **payload}
         if op == "read":
             return {"type": "response", "id": req_id, "ok": True, **_read_payload(str(req.get("path", "")))}
+        if op in process_loop_remote.OPS:
+            return {"type": "response", "id": req_id, "ok": True, **process_loop_remote.payload(op, req)}
         return {"type": "response", "id": req_id, "ok": False, "error": f"unknown op: {op}"}
     except Exception as error:  # noqa: BLE001  # RPC境界。失敗を応答の失敗情報へ変換する
         return {
@@ -355,16 +369,22 @@ def _serve() -> int:
     記録の全件を走査する一覧と検索は初回に数十秒かかる（2026-12-05のeuryaleで一覧88秒、エージェント一覧0.4秒）。
     エージェント一覧と記録1件の読み取りは別の列で処理し、走査の完了待ちで操作ごとの応答上限を超えないようにする。
     走査の列は索引を共有するため直列に保つ。応答の順序は要求と一致しなくてよく、呼び出し側はidで対応付ける。
+    process-loopの集計はヘルパーのホストのatkを起動して最長50秒かかるため、さらに別の列で1件ずつ処理し、
+    稼働の照会（5秒の上限）と記録の読み取りを待たせない。
+    エージェント一覧の識別子から記録パスへの対応は、変更監視が記録の集合の変化を観測するまで再利用する。
+    画面は一覧を数秒ごとに取得し直し、全記録の列挙は記録の総数に比例するためである。監視を起動できない時は要求ごとに列挙する。
     """
     watch, tracker = _start_watch()
     index = session_watch.RecordSummaryIndex()
+    record_index = agent_records.AgentRecordIndex() if watch is not None else None
     scans = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     reads = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    collects = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     closed = threading.Event()
 
     def respond(req: dict[str, typing.Any]) -> None:
         try:
-            _emit(_handle_request(req, tracker, index))
+            _emit(_handle_request(req, tracker, index, record_index))
         except BrokenPipeError:
             closed.set()
 
@@ -381,12 +401,14 @@ def _serve() -> int:
             except json.JSONDecodeError as error:
                 _emit({"type": "response", "id": -1, "ok": False, "error": f"json: {error}"})
                 continue
-            (scans if isinstance(req, dict) and req.get("op") in _SCAN_OPS else reads).submit(respond, req)
+            op = req.get("op") if isinstance(req, dict) else None
+            (scans if op in _SCAN_OPS else collects if op == process_loop_remote.STATUS else reads).submit(respond, req)
     except BrokenPipeError:
         return 0
     finally:
         scans.shutdown()
         reads.shutdown()
+        collects.shutdown()
         if watch is not None:
             watch.stop()
     return 0
@@ -402,6 +424,8 @@ def _single_read(op: str) -> dict[str, typing.Any] | None:
         return _read_payload(sys.argv[2])
     if op in {"agents-list", "agents-list-all"}:
         return _agents_payload(op)
+    if op in process_loop_remote.OPS:
+        return process_loop_remote.payload(op, process_loop_remote.cli_args(op, sys.argv[2:]))
     return None
 
 

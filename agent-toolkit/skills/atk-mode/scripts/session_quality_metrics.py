@@ -368,26 +368,37 @@ def _ci_child_checkouts(collected: list[_CollectedRecord]) -> dict[str, set[tupl
     return evidence
 
 
-def _ci_publication_table(command: str, run_url: str, baselines: dict[str, tuple[str, str, str, str]]) -> str | None:
+def _ci_ref(value: str) -> str:
+    return value if value.startswith("refs/") else f"refs/heads/{value}"
+
+
+def _ci_sha(value: str | None) -> str | None:
+    return value.lower() if value is not None and re.fullmatch(r"[0-9a-fA-F]{40}", value) else None
+
+
+def _ci_publication_scope(
+    command: str, run_url: str, baselines: dict[str, tuple[str | None, str, str, str | None]]
+) -> tuple[str | None, str, str, str] | None:
     path = _ci_argument(command, "baseline")
     if path is None or path not in baselines or "--follow-cancelled" in command:
         return None
     table, repository, ref, sha = baselines[path]
     provided_repo = _ci_argument(command, "repo")
     provided_ref = _ci_argument(command, "ref")
+    provided_sha = _ci_sha(_ci_argument(command, "sha"))
     if "--repo" in command:
         if provided_repo is None:
             return None
         normalized = _ci_repository(provided_repo)
         if normalized != repository and f"github.com/{normalized}" != repository:
             return None
-    if "--ref" in command and provided_ref != ref:
+    if "--ref" in command and (provided_ref is None or _ci_ref(provided_ref) != ref):
         return None
-    if "--sha" in command and _ci_argument(command, "sha") != sha:
+    if sha is None or "--sha" in command and provided_sha != sha:
         return None
     expected = _ci_repository(run_url).split("/actions/runs/", 1)[0].split("/-/pipelines/", 1)[0]
     if "/" in repository and (repository == expected or expected == f"github.com/{repository}"):
-        return table
+        return table, repository, ref, sha
     return None
 
 
@@ -406,7 +417,7 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
         review_sessions: dict[str, list[str]] = {}
         ci_review_sessions: dict[str, str] = {}
         ci_review_requests: dict[str, str] = {}
-        ci_baselines: dict[str, tuple[str, str, str, str]] = {}
+        ci_baselines: dict[str, tuple[str | None, str, str, str | None]] = {}
         cwd = next(
             (
                 entry.get("cwd") or entry.get("payload", {}).get("cwd")
@@ -587,14 +598,14 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
                     repo = _ci_argument(command, "repo")
                     ref = _ci_argument(command, "ref")
                     saved = _CI_WRITTEN_BASELINE.search(ci_body)
-                    sha = _ci_argument(command, "sha")
-                    if repo and ref and sha and saved and saved[1] == baseline:
+                    sha = _ci_sha(_ci_argument(command, "sha")) or _ci_sha(_ci_argument(command, "source-ref"))
+                    if repo and ref and saved and saved[1] == baseline:
                         repository = _ci_repository(repo)
                         if repository.count("/") == 1:
                             repository = f"github.com/{repository}"
-                        tables = ci_review_tables.get((repository, ref, sha), set())
-                        if len(tables) == 1:
-                            ci_baselines[baseline] = next(iter(tables)), repository, ref, sha
+                        ref = _ci_ref(ref)
+                        tables = ci_review_tables.get((repository, ref, sha), set()) if sha else set()
+                        ci_baselines[baseline] = next(iter(tables)) if len(tables) == 1 else None, repository, ref, sha
                 for match in _CI_RESULT_LINE.finditer(ci_body):
                     outcome = (
                         "success"
@@ -603,8 +614,11 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
                         if match[2] in {"failure", "timed_out"}
                         else "not-performed"
                     )
-                    table = _ci_publication_table(command, match[3], ci_baselines)
-                    context = f"table:{table}" if table else item.record_id
+                    scope = _ci_publication_scope(command, match[3], ci_baselines)
+                    table = scope[0] if scope else None
+                    context = (
+                        f"table:{table}" if table else f"push:{scope[1]}:{scope[2]}:{scope[3]}" if scope else item.record_id
+                    )
                     work = f"{context}:{match[1]}"
                     if ci_run_works.setdefault(match[3], work) != work:
                         continue
@@ -616,7 +630,7 @@ def collect_quality_events(collected: list[_CollectedRecord], workflow: str) -> 
                             "stage": "ci",
                             "identity": match[3],
                             "observed_outcome": outcome,
-                            "outcome": outcome if table else "unknown",
+                            "outcome": outcome if scope else "unknown",
                         }
                     )
 

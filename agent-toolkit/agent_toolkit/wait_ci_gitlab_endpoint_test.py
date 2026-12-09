@@ -178,7 +178,8 @@ def test_port_endpoint_wait_sha_covers_downstream_states(
     if case == "partial":
         assert forge_cli.failure_next_action("gitlab", repository, "102", job=True) in output.err
     elif case == "failed":
-        assert forge_cli.failure_next_action("gitlab", repository, "2") in output.err
+        assert forge_cli.failure_next_action("gitlab", repository, "102", job=True) in output.err
+        assert forge_cli.failure_next_action("gitlab", repository, "2") not in output.err
         assert "job test-2: failure" in output.out
     elif case == "running":
         assert "タイムアウト" in output.err
@@ -250,7 +251,8 @@ def test_inferred_gitlab_failure_commands_match_monitoring(
         ]
     ) == (wait_ci.EXIT_NEW_FAILURE if partial else wait_ci.EXIT_CI_FAILED)
     commands = [shlex.split(value) for value in re.findall(r"`((?:env|glab) [^`]+)`", capsys.readouterr().err)]
-    assert [command[command.index("glab") + 2] for command in commands] == (["trace"] if partial else ["get", "trace"])
+    # 失敗jobが分かっている時は、終了1でもpipelineからjobを探させずにjobのログを案内する。 pyfltr: allow-comment
+    assert [command[command.index("glab") + 2] for command in commands] == ["trace"]
     for command in commands:
         assert command[command.index("--repo") + 1] == repo_url
         assert "test-token" not in command

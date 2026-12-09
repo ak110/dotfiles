@@ -73,6 +73,9 @@
   ある時は、agent-toolkit自身の保存先が実ユーザーの位置（環境変数に依らず求めたOSアカウントのホームの既定の配置）へ解決されると拒否する。
 - `AGENT_TOOLKIT_ALLOW_USER_STORAGE`: 実ホストを意図して使う試験の補助（`host_environ`・`restore_host_environment`）だけが設定し、実ユーザーの保存先への解決の拒否を外す。
   ユーザーの通常の操作では設定しない。
+- `AGENT_TOOLKIT_SERVICE_READY_UNBOUNDED`: 実launcherを子プロセスで起動する試験だけが`1`を設定し、`agents_server`の転送側が管理サービスの起動後に待つreadyの期限（30秒）の判定を外す。
+  負荷で延びた起動が試験の目的と関係しない期限で失敗しないようにするためで、サービスの終了の検出は残り、ハングはpytestの打ち切りで止める。
+  ユーザーの通常の操作では設定しない。
 - `AGENT_TOOLKIT_RUNTIME_DATA`: 配布ルートの外側に配置する共有依存環境の保存先。
   起動処理がパスを確定し、委譲先へも明示的に引き継ぐ。
 - `AGENT_TOOLKIT_RUNTIME_ENVIRONMENT`・`AGENT_TOOLKIT_CALLER_UV_PROJECT_ENVIRONMENT`: 起動処理が選定した依存環境、および呼び出し元の`UV_PROJECT_ENVIRONMENT`を保持する内部値。
@@ -100,6 +103,8 @@
 
 Claude Code公式の`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`は対応する対話ターミナルの通常起動で有効にする。
 Agent SDKを使う`claude_options.py`は接続環境と親設定を合成した後に`0`を指定し、通常起動の`1`をSDKへ継承しない。
+Claude Codeが起動の種類として設定する`CLAUDE_CODE_ENTRYPOINT`は、SessionStartの`rules_context.py`が読み、`sdk-cli`（`claude -p`の起動）を画面の無い起動として扱う。
+対話の`cli`、agents_serverの委譲先の`sdk-py`、未観測の値と未設定は画面のある起動の文面のままにする。
 Claude Codeはユーザー設定（`~/.claude/settings.json`）の`env`をプロセスの環境変数より優先する（2026年12月1日、2.1.333で観測）。
 このため起動ごとに変える値はプロセスの環境変数ではなく`--settings`の`env`で渡す。
 ラッパー（`pytools/agent_launcher.py`）と巡回のオーケストレーター・可用性判定・`atk run-skill`の起動では、`_atk/claude_code_mode.py`の`settings_env`で`claude_code_mode`の値を渡す。

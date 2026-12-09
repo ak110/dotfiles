@@ -8,16 +8,18 @@ import typing
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
+from agent_toolkit._atk.wi import add as _add
 from agent_toolkit._atk.wi import bulk as _bulk
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import show as _wi_show
+from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, normalized_wi_type
-from agent_toolkit._atk.wi.mutations import transition_preflight as _preflight
 from agent_toolkit._atk.wi.mutations.targets import candidate_local_worktree
-from agent_toolkit._atk.wi.mutations.transitions import apply_bulk_transition, transition_entries
+from agent_toolkit._atk.wi.mutations.transitions import Cooldown, apply_bulk_transition, transition_entries
+from agent_toolkit._atk.wi.web_input import WebInputError
 
 
 def _warn_skipped_processing(filenames: list[str]) -> None:
@@ -26,6 +28,23 @@ def _warn_skipped_processing(filenames: list[str]) -> None:
             f"{filename}は作業を示すcommitがあるのに処理中（processing）を経ずにinboxから終了した",
             next_action="次回から項目の作業に着手する時点で`atk wi start-processing <ファイル名>`を実行してください",
         )
+
+
+def _cooldown(args: argparse.Namespace) -> Cooldown:
+    """空文字列の`--cooldown-until`は`atk wi edit`と同じく保存済みの待ちの解除を表す。  pyfltr: allow-comment"""
+    raw = getattr(args, "cooldown_until", None)
+    until = raw or None
+    recheck = bool(getattr(args, "recheck", False))
+    reason = _waits.validate_cooldown_options(
+        until, getattr(args, "cooldown_reason", None), recheck, deadline_option="--cooldown-until"
+    )
+    clear = raw == ""
+    if clear and recheck:
+        raise WebInputError(
+            "--recheckと空文字列の--cooldown-untilは同時に指定できません",
+            next_action="待ちを外すなら--cooldown-until ''だけを、再確認で待ち直すなら--recheckだけを指定する",
+        )
+    return Cooldown(_add.normalize_cooldown_until(until) if until else None, reason, recheck, clear)
 
 
 def _single_target_repo(target_repo: str | typing.Iterable[str] | None) -> str | None:
@@ -41,18 +60,14 @@ def _bulk_transition(
     now: datetime.datetime,
     *,
     action: str,
-    lease: _lease.Lease | None = None,
+    lease: _lease.Owner | None = None,
 ) -> list[str]:
+    if getattr(args, "force_lease", None) is not None:
+        raise ValueError("--force-leaseは--allと併用できない（個別指定のファイル名で実行する）")
     note = getattr(args, "note", None)
     commit = getattr(args, "commit", None)
     skip_push = getattr(args, "skip_push", False)
-    cooldown_days = getattr(args, "cooldown_days", None)
-    cooldown_reason, hold_reason = _preflight.validate_wait_options(
-        action,
-        cooldown_days=cooldown_days,
-        cooldown_reason=getattr(args, "cooldown_reason", None),
-        hold_reason=getattr(args, "reason", None) if action == "hold" else None,
-    )
+    cooldown = _cooldown(args)
     local_worktree = (
         candidate_local_worktree(_single_target_repo(args.target_repo)) if action == "adopt" or commit is not None else None
     )
@@ -68,15 +83,14 @@ def _bulk_transition(
             now=now,
             note=note,
             commit=commit,
-            cooldown_days=cooldown_days,
+            cooldown=cooldown,
             local_worktree=local_worktree,
             skip_push=skip_push,
             lease=lease,
             inbox_with_commit=inbox_with_commit,
             actor_is_agent=actor_is_agent,
             answer_dispositions=getattr(args, "answer_dispositions", None),
-            cooldown_reason=cooldown_reason,
-            hold_reason=hold_reason,
+            user_instruction=getattr(args, "user_instruction", False),
         )
 
     filenames = _bulk.bulk_apply_entries(
@@ -92,6 +106,7 @@ def _bulk_transition(
         source=args.source,
         actor_is_agent=actor_is_agent,
         apply_fn=apply_fn,
+        user_instruction=getattr(args, "user_instruction", False),
     )
     if action == "adopt":
         _warn_skipped_processing(inbox_with_commit)
@@ -138,6 +153,7 @@ def cmd_adopt(args: argparse.Namespace, private_notes: pathlib.Path, now: dateti
         skip_push=args.skip_push,
         inbox_with_commit=inbox_with_commit,
         answer_dispositions=getattr(args, "answer_dispositions", None),
+        force_lease_reason=getattr(args, "force_lease", None),
     )
     _warn_skipped_processing(inbox_with_commit)
     _outcome.report_success(f"{len(filenames)}件をadoptedへ移した")
@@ -170,6 +186,7 @@ def cmd_reject(args: argparse.Namespace, private_notes: pathlib.Path, now: datet
         local_worktree=local_worktree,
         skip_push=args.skip_push,
         answer_dispositions=getattr(args, "answer_dispositions", None),
+        force_lease_reason=getattr(args, "force_lease", None),
     )
     _outcome.report_success(f"{len(filenames)}件をrejectedへ移した")
     for filename in filenames:
@@ -195,6 +212,7 @@ def cmd_start_processing(args: argparse.Namespace, private_notes: pathlib.Path, 
         filenames=args.filenames,
         now=now,
         target_repo=args.target_repo,
+        user_instruction=getattr(args, "user_instruction", False),
     )
     _lease.remember(private_notes, filenames, lease.id)
     _outcome.report_success(f"{len(filenames)}件をprocessingへ移した: {', '.join(filenames)}")
@@ -217,7 +235,8 @@ def cmd_hold(args: argparse.Namespace, private_notes: pathlib.Path, now: datetim
         target_repo=args.target_repo,
         state=args.state,
         actor_is_agent=is_agent_environment(),
-        hold_reason=getattr(args, "reason", None),
+        user_instruction=getattr(args, "user_instruction", False),
+        force_lease_reason=getattr(args, "force_lease", None),
     )
     _outcome.report_success(f"{len(filenames)}件をholdへ移した: {', '.join(filenames)}")
     _report_user_fields(private_notes, filenames)
@@ -237,6 +256,8 @@ def cmd_unhold(args: argparse.Namespace, private_notes: pathlib.Path, now: datet
         filenames=args.filenames,
         now=now,
         target_repo=args.target_repo,
+        actor_is_agent=is_agent_environment(),
+        user_instruction=getattr(args, "user_instruction", False),
     )
     _outcome.report_success(f"{len(filenames)}件をholdからinboxへ戻した: {', '.join(filenames)}")
     _report_user_fields(private_notes, filenames)
@@ -264,8 +285,8 @@ def cmd_return_to_inbox(args: argparse.Namespace, private_notes: pathlib.Path, n
         now=now,
         target_repo=args.target_repo,
         state=args.state,
-        cooldown_days=args.cooldown_days,
-        cooldown_reason=getattr(args, "cooldown_reason", None),
+        cooldown=_cooldown(args),
+        force_lease_reason=getattr(args, "force_lease", None),
     )
     _outcome.report_success(f"{len(filenames)}件をinboxへ差し戻した: {', '.join(filenames)}")
     _report_user_fields(private_notes, filenames)

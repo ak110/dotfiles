@@ -327,3 +327,60 @@ def test_public_commit_reclaims_detached_verifier_and_restores_unstaged_changes(
             assert git_repository.git_output(repo, "rev-parse", "HEAD") == initial
         finally:
             process_tree.stop_tree(None, known=known)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="SIGINTとprekの退避復元の入口はPOSIX専用")
+@pytest.mark.timeout(60)
+def test_public_commit_interruption_waits_for_restore_slower_than_reclaim_grace(tmp_path: pathlib.Path) -> None:
+    environment = dict(os.environ)
+    prek = pathlib.Path(sys.executable).absolute().with_name("prek")
+    assert prek.is_file() and os.access(prek, os.X_OK), f"{prek} を実行できません。make sync を実行してください。"
+    environment.update(PYTHONPATH=str(run_script.PLUGIN_ROOT), PREK_HOME=str(tmp_path / "prek"))
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main")
+    stashed = tmp_path / "stashed"
+    delay = process_tree.RECLAIM_TIMEOUT_SECONDS + 1
+    smudge = f"if [ -e {shlex.quote(str(stashed))} ]; then sleep {delay}; else : > {shlex.quote(str(stashed))}; fi; cat"
+    git_repository.run_git(repo, "config", "filter.slow.clean", "cat")
+    git_repository.run_git(repo, "config", "filter.slow.smudge", smudge)
+    (repo / ".gitattributes").write_text("tracked.txt filter=slow\n", encoding="utf-8")
+    tracked = repo / "tracked.txt"
+    tracked.write_text("base\n", encoding="utf-8")
+    initial = git_repository.commit_all(repo, "基点")
+    marker = tmp_path / "hook.started"
+    hook_program = tmp_path / "hook.py"
+    hook_program.write_text(
+        f"import pathlib,time\npathlib.Path({str(marker)!r}).write_text('started')\ntime.sleep(60)\n", encoding="utf-8"
+    )
+    config = repo / ".pre-commit-config.yaml"
+    hook = {
+        "id": "slow-restore",
+        "name": "slow-restore",
+        "language": "system",
+        "entry": shlex.join([sys.executable, str(hook_program)]),
+        "pass_filenames": False,
+        "always_run": True,
+    }
+    config.write_text(yaml.safe_dump({"repos": [{"repo": "local", "hooks": [hook]}]}), encoding="utf-8")
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    pre_commit = hooks / "pre-commit"
+    pre_commit.write_text("#!/bin/sh\nexec " + shlex.join([str(prek), "run", "--config", str(config)]) + "\n", encoding="utf-8")
+    pre_commit.chmod(0o755)
+    git_repository.run_git(repo, "config", "core.hooksPath", str(hooks))
+    git_repository.run_git(repo, "add", ".pre-commit-config.yaml")
+    tracked.write_text("unstaged\n", encoding="utf-8")
+    stderr = tmp_path / "stderr"
+    command = [sys.executable, "-m", "agent_toolkit.atk", "run-script", "commit-with-timeout", "--"]
+    command += ["--timeout", "40", "--", "-m", "復元の待ちの確認"]
+    with (
+        stderr.open("wb") as err,
+        process_tree.process_scope(command, cwd=repo, env=environment, start_new_session=True, stderr=err) as owned,
+    ):
+        while not marker.exists() and owned.poll() is None:
+            time.sleep(0.02)
+        assert marker.exists() and stashed.exists(), stderr.read_text(encoding="utf-8")
+        assert tracked.read_text(encoding="utf-8") == "base\n"
+        os.killpg(owned.pid, signal.SIGINT)
+        assert owned.wait() == 130, stderr.read_text(encoding="utf-8")
+    assert tracked.read_text(encoding="utf-8") == "unstaged\n", stderr.read_text(encoding="utf-8")
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == initial

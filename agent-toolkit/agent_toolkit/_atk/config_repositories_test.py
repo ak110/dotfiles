@@ -3,7 +3,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk import config, config_repositories, config_repositories_cli, config_settings
+from agent_toolkit._atk import config, config_repositories, config_repositories_cli, config_screen, config_settings
 from agent_toolkit._git import remote
 from agent_toolkit._testing import git_repository as git
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _main, _saved, _write_config
@@ -44,7 +44,7 @@ def test_repository_short_name_cli_and_settings_share_the_same_value(tmp_path: p
     repo = "github.com/example/long-repo"
     assert _main(tmp_path, "config", "repos", "add", repo, "--edit", "awi", "--short-name", "  作業  ") == 0
     assert config_settings.repository_settings()[repo]["short_name"] == "作業"
-    config.update_settings({"action": "repo", "operation": "set", "repo": repo, "short_name": "運用"})
+    config_screen.update_settings({"action": "repo", "operation": "set", "repo": repo, "short_name": "運用"})
     assert config_settings.repository_settings()[repo]["short_name"] == "運用"
     assert _main(tmp_path, "config", "repos", "set", repo, "--short-name", "") == 0
     assert config_settings.repository_settings()[repo] == {

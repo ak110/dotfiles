@@ -6,6 +6,7 @@ import datetime
 import hashlib
 import json
 import math
+import os
 import pathlib
 import re
 import subprocess
@@ -22,6 +23,8 @@ from agent_toolkit._common import atomic_file, delegated_session, wi_layout
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._plan import structure as _plan_structure
 lazy from agent_toolkit._atk.wi import cli as _wi_cli
+
+PREVIOUS_RECORD_ENV = "AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORD"
 
 RESUME_WITHOUT_RESTART_REVIEW = (
     "--restart-reviewを付けていれば外し、同じmanifest・--reviewed-headで同じatk lane integrateを再実行する"
@@ -395,6 +398,25 @@ def _check_wi_transitions(rows: object, issues: list[str]) -> None:
             resolved = [REFERENCE.sub(_placeholder, value) for value in arguments[1:]]
             if problem := _wi_cli.transition_argument_problem(arguments[0], resolved):
                 issues.append(f"{row.get('name')}の`atk wi {arguments[0]}`が引数の誤りで拒否される: {problem}")
+            for note in _transition_notes(arguments[1:]):
+                if problem := _wi_cli.note_placeholder_problem(note):
+                    issues.append(f"{row.get('name')}の`atk wi {arguments[0]}`がメモの内容で拒否される: {problem}")
+
+
+def _transition_notes(arguments: list[str]) -> list[str]:
+    notes: list[str] = []
+    for index, value in enumerate(arguments):
+        option, separator, raw = value.partition("=")
+        if option not in {"--note", "--note-file"}:
+            continue
+        if not separator:
+            raw = arguments[index + 1] if index + 1 < len(arguments) else ""
+        if option == "--note":
+            notes.append(REFERENCE.sub(_placeholder, raw))
+        elif not REFERENCE.search(raw):
+            with contextlib.suppress(OSError, UnicodeError):
+                notes.append(pathlib.Path(raw).read_text(encoding="utf-8"))
+    return notes
 
 
 def _note_expands_file(arguments: list[str]) -> bool:
@@ -501,7 +523,7 @@ class IntegrationStepError(ValueError):
         super().__init__(message)
         keys = ("phase", "completed", "old_head", "new_head", "target_head", "integrated_head")
         self.result = {key: state[key] for key in keys if key in state}
-        result_keys = ("record_path", "child_exit_code", "stdout_path", "stderr_path")
+        result_keys = ("record_path", "child_exit_code", "stdout_path", "stderr_path", "narrowed_from")
         self.result.update(
             record_path=record_path,
             failed_step=step,
@@ -528,6 +550,7 @@ def integration_command(
     *,
     timeout: float | None,
     shared_slot: bool | None = None,
+    narrow_from: str | None = None,
 ) -> None:
     plan_args = lane_plan_save.arguments(key, argv)
     if key in state["completed"] and plan_args is None:
@@ -544,6 +567,10 @@ def integration_command(
     require_slot = is_verification if shared_slot is None else shared_slot
     if is_verification and _lane_records.ci_fix_marker(pathlib.Path(record["record_path"])).exists():
         environment = {**(environment or {}), delegated_session.SLOT_PRIORITY_ENV: "1"}
+    if narrow_from is not None and _same_conditions(narrow_from, environment):
+        environment = {**(environment or {}), PREVIOUS_RECORD_ENV: narrow_from}
+    else:
+        narrow_from = None
     observed, code, failure = run_command.execute(
         atk_script(*plan_args) if plan_args is not None else argv,
         cwd,
@@ -554,6 +581,8 @@ def integration_command(
         descendant_slot=is_verification and not require_slot and not run_command.is_git_diff_check(argv),
         extra_env=environment,
     )
+    if narrow_from is not None:
+        observed["narrowed_from"] = narrow_from
     observed = _lane_records.persist_observed(record, key, observed)
     state.setdefault("results", {})[key] = observed
     if code == 0 and plan_args is None:
@@ -611,6 +640,55 @@ def _finish_saved_transition(record: dict[str, typing.Any], state: dict[str, typ
     _lane_records.save(pathlib.Path(record["record_path"]), record)
 
 
+def _previous_failure(record: dict[str, typing.Any], key: str, argv: list[str], cwd: pathlib.Path) -> str | None:
+    """`--restart-review`の前の統合で同じ段が同じargvのまま試験の失敗で終わり、そのHEADが今のHEADの真の祖先なら記録を返す。
+
+    時間切れ・シグナル・保存の失敗で終わった実行と、記録やそのHEADを読めない場合は返さない（検証コマンドは全体を実行する）。
+    pyfltr: allow-comment
+    """
+    previous = record.get("previous_integration", {}).get("results", {}).get(key, {}).get("record_path")
+    if not isinstance(previous, str) or not previous:
+        return None
+    try:
+        observed = json.loads(pathlib.Path(previous).read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    if (
+        not isinstance(observed, dict)
+        or observed.get("argv_digest") != run_command.argv_digest(argv)
+        or observed.get("child_exit_code") in {None, 0}
+        or observed.get("timed_out") is not False
+        or observed.get("signal") is not None
+        or observed.get("failure") is not None
+    ):
+        return None
+    head = observed.get("git_head")
+    current = _lane_records.git(cwd, "rev-parse", "HEAD")
+    if not isinstance(head, str) or head == current:
+        return None
+    try:
+        return previous if _lane_records.is_ancestor(cwd, head, current) else None
+    except ValueError:
+        return None
+
+
+def _same_conditions(previous: str, environment: dict[str, str] | None) -> bool:
+    """前回の実行条件（Pythonと環境変数）が、受け渡しの環境変数を除いて今回と一致するかを返す。pyfltr: allow-comment"""
+    try:
+        observed = json.loads(pathlib.Path(previous).read_text(encoding="utf-8")).get("execution_conditions")
+    except OSError, ValueError, AttributeError:
+        return False
+    current = run_command.execution_conditions({**os.environ, **(environment or {})})
+    if not isinstance(observed, dict) or not isinstance(observed.get("environment"), dict):
+        return False
+
+    def without_handoff(conditions: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        variables = {name: value for name, value in conditions["environment"].items() if name != PREVIOUS_RECORD_ENV}
+        return {**conditions, "environment": variables}
+
+    return without_handoff(observed) == without_handoff(current)
+
+
 def project_verification(cwd: pathlib.Path, base: str, candidate: str) -> list[tuple[list[str], bool]]:
     commands: dict[tuple[str, ...], tuple[list[str], bool]] = {}
     for commit in dict.fromkeys((base, candidate)):
@@ -651,6 +729,10 @@ def verify(
             previous = state.get("results", {}).get(key, {}).get("record_path")
             if previous:
                 sources.append(previous)
+            # --restart-reviewは統合をやり直すが、照合が一致する前回の成功は同じ検査として使う。  # pyfltr: allow-comment
+            restarted = record.get("previous_integration", {}).get("results", {}).get(key, {}).get("record_path")
+            if restarted and restarted not in sources:
+                sources.append(restarted)
         for source in sources:
             observed = run_command.reusable_success(pathlib.Path(source), argv, cwd, input_files=_range_input_files(state, key))
             if observed is not None:
@@ -676,6 +758,7 @@ def verify(
                 cwd,
                 timeout=state["input"]["manifest"].get("verification_timeout"),
                 shared_slot=shared_slot and not git_diff_check,
+                narrow_from=None if reuse_records else _previous_failure(record, key, argv, cwd),
             )
 
 
@@ -689,15 +772,21 @@ def atk_script(*arguments: str) -> list[str]:
     return [sys.executable, "-c", source, *arguments]
 
 
-def amend_finalization(state: dict[str, typing.Any], identity: dict[str, typing.Any], digest: str) -> None:
+def amend_finalization(
+    state: dict[str, typing.Any], identity: dict[str, typing.Any], digest: str, *, force: bool = False
+) -> None:
     previous = state["input"]
     if state["phase"] not in {"verified", "git-integrated"}:
         raise ValueError(
             "最終化入力の補完はmerge後の検証済み状態かGit統合済みの工程で行う。"
             f"現在の工程は{state['phase']}のため、--amend-finalizationを外して同じ入力で再実行する"
         )
-    if any(
-        previous.get(key) != identity.get(key) for key in ("reviewed_head", "target", "branch", "no_merge", "candidate_record")
+    if (
+        any(
+            previous.get(key) != identity.get(key)
+            for key in ("reviewed_head", "target", "branch", "no_merge", "candidate_record")
+        )
+        and not force
     ):
         raise ValueError(
             "最終化入力の補完ではレビューHEADと統合先を変更しない。変更する場合はGit統合前に--restart-reviewで再開し、"
@@ -706,29 +795,31 @@ def amend_finalization(state: dict[str, typing.Any], identity: dict[str, typing.
     old, new = manifest_snapshot(previous["manifest"]), identity["manifest"]
     if "selection-mark" in state["completed"] and set(processed_wis(old)) != set(processed_wis(new)):
         raise ValueError("記録済みの処置済みWIは変更できない。processed_wisを前回と同じ値へ戻して再実行する")
-    if state["phase"] == "git-integrated" and set(processed_wis(old)) != set(processed_wis(new)):
-        raise ValueError("Git統合後は処置済みWIを変更できない。processed_wisを前回と同じ値へ戻して再実行する")
-    verification_keys = ("verification", "verification_input_files", "lane_started_at")
-    if any(old.get(key) != new.get(key) for key in verification_keys):
-        raise ValueError(
-            "最終化入力の補完では検証・レーン開始時刻を変更しない。"
-            "Git統合前なら--amend-finalizationを外して--restart-reviewで是正して再開し、"
-            "Git統合後は前回と同じ値のまま未完了の最終化argvだけを補完する"
-        )
-    for group in ("plans", "wis"):
-        if [row["name"] for row in old[group]] != [row["name"] for row in new[group]]:
+    if not force:
+        if state["phase"] == "git-integrated" and set(processed_wis(old)) != set(processed_wis(new)):
+            raise ValueError("Git統合後は処置済みWIを変更できない。processed_wisを前回と同じ値へ戻して再実行する")
+        verification_keys = ("verification", "verification_input_files", "lane_started_at")
+        if any(old.get(key) != new.get(key) for key in verification_keys):
             raise ValueError(
-                "最終化入力の補完では全計画・WIの集合と順序を変更しない。前回と同じ名前と順序のmanifestへ直して再実行する"
+                "最終化入力の補完では検証・レーン開始時刻を変更しない。"
+                "Git統合前なら--amend-finalizationを外して--restart-reviewで是正して再開し、"
+                "Git統合後は前回と同じ値のまま未完了の最終化argvだけを補完する"
             )
-        for before, after in zip(old[group], new[group], strict=True):
-            if before.get("no_merge", False) != after.get("no_merge", False):
-                raise ValueError("最終化入力の補完では実装有無の区分を変更しない。前回と同じno_mergeの値で再実行する")
-            for index, argv in enumerate(before["commands"]):
-                key = f"{group}:{before['name']}:{index}"
-                if key in state["completed"] and (index >= len(after["commands"]) or after["commands"][index] != argv):
-                    raise ValueError(
-                        f"成功済みの最終化操作を変更できない: {key}。このargvは前回と同じ値へ戻し、未完了の操作だけを補完する"
-                    )
+        for group in ("plans", "wis"):
+            if [row["name"] for row in old[group]] != [row["name"] for row in new[group]]:
+                raise ValueError(
+                    "最終化入力の補完では全計画・WIの集合と順序を変更しない。前回と同じ名前と順序のmanifestへ直して再実行する"
+                )
+            for before, after in zip(old[group], new[group], strict=True):
+                if before.get("no_merge", False) != after.get("no_merge", False):
+                    raise ValueError("最終化入力の補完では実装有無の区分を変更しない。前回と同じno_mergeの値で再実行する")
+                for index, argv in enumerate(before["commands"]):
+                    key = f"{group}:{before['name']}:{index}"
+                    if key in state["completed"] and (index >= len(after["commands"]) or after["commands"][index] != argv):
+                        raise ValueError(
+                            f"成功済みの最終化操作を変更できない: {key}。"
+                            "このargvは前回と同じ値へ戻し、未完了の操作だけを補完する"
+                        )
     state.update(previous_manifest=old, input=identity, input_digest=digest)
 
 

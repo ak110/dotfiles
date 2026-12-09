@@ -1,3 +1,4 @@
+import asyncio
 import threading
 import time
 
@@ -63,7 +64,7 @@ async def test_claude_report_and_sdk_windows_render_once(
     weekly = rows.filter(has=page.locator(".metric-tick"))
     await expect(weekly).to_have_count(1)
     if crossed_reset:
-        await expect(weekly.locator(".metric-value")).to_have_text("使用率 不明")
+        await expect(weekly.locator(".metric-percent")).to_have_text("使用率 不明")
         await expect(weekly).not_to_contain_text("見込みは出せません")
         await expect(weekly.get_by_role("progressbar")).to_have_count(0)
     else:
@@ -126,12 +127,13 @@ async def test_missing_usage_still_reports_only_a_current_rejection(screen_harne
                         "rejected": rejected,
                         "duration_seconds": 18000,
                         "observed_at": now - 240,
-                        "resets_at": now + offset,
+                        "resets_at": None if offset is None else now + offset,
                     }
                     for scope, rejected, offset in (
                         ("rejected", True, 3600),
                         ("missing", False, 3600),
                         ("expired", True, -120),
+                        ("unscheduled", False, None),
                     )
                 ],
                 "metadata": {},
@@ -144,15 +146,19 @@ async def test_missing_usage_still_reports_only_a_current_rejection(screen_harne
     await page.goto(screen_harness.base_url + "/usage")
     rows = page.locator('.metric-row:has(h5[id^="usage-claude-quota"])')
     expect = playwright.async_api.expect
-    await expect(rows).to_have_count(2)
+    await expect(rows).to_have_count(3)
     await expect(rows.filter(has=page.locator('h5[id*="%22expired%22"]'))).to_have_count(0)
     for scope, reached in (("rejected", True), ("missing", False)):
         row = rows.filter(has=page.locator(f'h5[id*="%22{scope}%22"]'))
-        await expect(row.locator(".metric-value")).to_have_text("使用率 不明")
+        await expect(row.locator(".metric-percent")).to_have_text("使用率 不明")
         await expect(row.get_by_role("progressbar")).to_have_count(0)
         await expect(row.locator("summary")).to_have_count(0)
         await expect(row.get_by_text("次回リセット", exact=True)).to_be_visible()
         await expect(row.get_by_text("上限に到達", exact=True)).to_have_count(int(reached))
+        await expect(row.locator('.metric-track[data-period="five-hour"]')).to_have_count(1)
+    unscheduled = rows.filter(has=page.locator('h5[id*="%22unscheduled%22"]'))
+    await expect(unscheduled.locator(".metric-percent")).to_have_text("使用率 不明")
+    await expect(unscheduled.get_by_text("次回リセット", exact=True)).to_have_count(0)
 
 
 async def test_reset_inventory_distinguishes_zero_and_missing(
@@ -371,3 +377,44 @@ async def test_claude_team_and_max_reports_display_all_observed_windows(
     for heading in absent_headings:
         await expect(cards.get_by_role("heading", name=heading, exact=True)).to_have_count(0)
     await expect(page.locator("#usage-attention").get_by_text("無効", exact=False)).to_have_count(0)
+
+
+async def test_refresh_keeps_keyboard_focus_while_and_after_refreshing(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    release = asyncio.Event()
+    release.set()
+    requests = 0
+
+    async def held(route: playwright.async_api.Route) -> None:
+        nonlocal requests
+        requests += 1
+        await release.wait()
+        await route.continue_()
+
+    await page.route("**/api/usage/refresh", held)
+    await page.goto(screen_harness.base_url + "/usage")
+    refresh = page.locator("#usage-refresh")
+    await expect(refresh).to_have_attribute("aria-busy", "false")
+    before = requests
+    release.clear()
+    try:
+        await refresh.focus()
+        await refresh.press("Enter")
+        await expect(refresh).to_have_text("再取得中")
+        await expect(refresh).to_have_attribute("aria-busy", "true")
+        await expect(refresh).to_be_disabled()
+        await expect(refresh).to_be_focused()
+        await refresh.press("Enter")
+        await refresh.evaluate("node => node.click()")
+        await expect(refresh).to_be_focused()
+    finally:
+        release.set()
+    await expect(refresh).to_have_text("再取得")
+    await expect(refresh).to_have_attribute("aria-busy", "false")
+    await expect(refresh).to_be_enabled()
+    await expect(refresh).to_be_focused()
+    assert requests == before + 1

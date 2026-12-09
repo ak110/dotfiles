@@ -60,7 +60,12 @@ class DetailCost:
     cost: dict[str, Any]
     members: tuple[Path, ...]
     complete: bool
-    """全ての子孫を解決し、全行を解析できたか。偽なら家族の記録だけでは結果の再利用を判定できない。"""
+    """全ての子孫を解決し、全行を解析できたか。  pyfltr: allow-comment"""
+    reusable: bool
+    """結果が家族の記録の内容だけで決まり、記録が変わらない間は再利用できるか。  pyfltr: allow-comment
+
+    解析できない行や読み残した範囲による不完全は再利用できるが、未解決の子孫による不完全は記録の外の変化で変わるため再利用できない。
+    """
 
 
 def estimate_detail_family(
@@ -97,4 +102,5 @@ def estimate_detail_family(
         session_cost.estimate_family(records, incomplete=not complete),
         tuple(item.path for item in family),
         complete,
+        not unresolved,
     )

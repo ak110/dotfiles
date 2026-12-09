@@ -14,7 +14,8 @@ import typing
 
 import pytest
 
-from agent_toolkit._atk.serve import sessions
+from agent_toolkit._atk.serve import sessions, sessions_models
+from agent_toolkit._testing import session_tree
 from agent_toolkit._testing.serve_sessions_support import _claude_record, _codex_record, _context, _start_warmer, _wait_until
 
 
@@ -114,6 +115,65 @@ def test_family_cost_is_reused_until_a_family_record_changes(tmp_path: pathlib.P
     assert changed["known_usd"] > first["known_usd"]
 
 
+def _age(*paths: pathlib.Path) -> None:
+    old_ns = time.time_ns() - 10_000_000_000
+    for path in paths:
+        os.utime(path, ns=(old_ns, old_ns))
+
+
+def _oversize(path: pathlib.Path) -> None:
+    with path.open("ab") as stream:
+        stream.truncate(sessions_models.DETAIL_RECORD_BYTES + 1024)
+    _age(path)
+
+
+def _recording_estimates(monkeypatch: pytest.MonkeyPatch) -> list[pathlib.Path]:
+    estimated: list[pathlib.Path] = []
+    original = sessions.session_cost_records.estimate_detail_family
+
+    def recording(engine: str, path: pathlib.Path, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+        estimated.append(path)
+        return original(engine, path, *args, **kwargs)
+
+    monkeypatch.setattr(sessions.session_cost_records, "estimate_detail_family", recording)
+    return estimated
+
+
+def test_oversized_record_cost_is_reused_while_record_is_unchanged(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = _claude_record(tmp_path)
+    _oversize(record)
+    estimated = _recording_estimates(monkeypatch)
+    context = _context(tmp_path, state_dir=tmp_path / "state")
+    first = sessions.read_local_cost(context, "claude", str(record))
+    assert first["incomplete"]
+    assert sessions.read_local_cost(context, "claude", str(record)) == first
+    assert len(estimated) == 1
+    with record.open("a", encoding="utf-8") as stream:
+        stream.write("\n" + json.dumps({"type": "user", "message": {"content": "追記"}}) + "\n")
+    appended_ns = time.time_ns() - 5_000_000_000
+    os.utime(record, ns=(appended_ns, appended_ns))
+    assert sessions.read_local_cost(context, "claude", str(record))["incomplete"]
+    assert len(estimated) == 2
+
+
+def test_cost_with_unresolved_descendant_is_recalculated_each_time(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tree = session_tree.write_session_tree(tmp_path / "claude", tmp_path / "codex", tmp_path / "state")
+    parent = tree.paths[session_tree.CLAUDE_PARENT_ID]
+    subagent_dirs = [path.with_suffix("") / "subagents" for path in tree.paths.values()]
+    _age(*tree.paths.values(), *(directory for directory in subagent_dirs if directory.is_dir()))
+    tree.paths[session_tree.CODEX_CHILD_ID].unlink()
+    estimated = _recording_estimates(monkeypatch)
+    context = _context(tmp_path, state_dir=tmp_path / "state")
+    assert sessions.read_local_cost(context, "claude", str(parent))["incomplete"]
+    assert sessions.read_local_cost(context, "claude", str(parent))["incomplete"]
+    assert len(estimated) == 2
+    assert context.state.family_costs.get(parent) is None
+
+
 def test_saved_unpriced_sol_is_recalculated_without_record_changes(tmp_path: pathlib.Path) -> None:
     record = _codex_record(tmp_path)
     with record.open("a", encoding="utf-8") as stream:
@@ -134,10 +194,13 @@ def test_saved_unpriced_sol_is_recalculated_without_record_changes(tmp_path: pat
     assert cost["unknown_responses"] == 0
 
 
+@pytest.mark.parametrize("oversized", [False, True])
 def test_cost_warmer_precomputes_listed_family_in_worker_process(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, oversized: bool
 ) -> None:
     record = _claude_record(tmp_path)
+    if oversized:
+        _oversize(record)
     old_ns = time.time_ns() - 10_000_000_000
     os.utime(record, ns=(old_ns, old_ns))
     context = _context(tmp_path, state_dir=tmp_path / "state")
@@ -149,6 +212,7 @@ def test_cost_warmer_precomputes_listed_family_in_worker_process(
         state_dir=context.state_dir,
         slim=context.state.slim_records,
     ).cost
+    assert expected["incomplete"] is oversized
     warmer = _start_warmer(context)
     try:
         assert [entry.path for entry in sessions.list_local_sessions(context)] == [str(record)]

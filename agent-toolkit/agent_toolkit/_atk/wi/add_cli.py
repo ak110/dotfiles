@@ -14,6 +14,7 @@ from agent_toolkit._atk.wi import add_drafts as _add_drafts
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import cli_input as _wi_cli_input
 from agent_toolkit._atk.wi import entries as _wi_entries
+from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import waits as _waits
@@ -35,6 +36,7 @@ from agent_toolkit._atk.wi.constants import (
     QUESTION_TYPE_REPORT,
     WI_STATE_HOLD,
     WI_STATE_INBOX,
+    WI_STATE_PROCESSING,
     WI_TYPE_AWI,
     WI_TYPE_UWI,
 )
@@ -63,6 +65,27 @@ def _resolve_process_wi_timing(
         )
         return None
     return "next-run" if in_process_wi and timing is None else timing
+
+
+def _validate_initial_state(args: argparse.Namespace, *, hold: bool, start: bool) -> None:
+    if not (hold or start):
+        return
+    if args.type != WI_TYPE_AWI or getattr(args, "batch", None) or (hold and start):
+        raise WebInputError(
+            "--holdと--start-processingはAWIの通常投入でだけ、どちらか一方を指定できる",
+            next_action="--type=awiで、--holdか--start-processingの一方だけを指定して再投入する",
+        )
+    if hold and is_agent_environment() and not getattr(args, "user_instruction", False):
+        raise WebInputError(
+            "エージェント環境では--holdで保存できない（ユーザーの指示の指定が無い）",
+            next_action=(
+                "保存と同時に押さえる時は--start-processingを使う。"
+                "先行WIの終了やユーザーの回答を待つ時は--holdを外して保存し、"
+                "`atk wi set-dependencies`で依存（回答は事前承認型UWI）を付ける。"
+                "決まった時刻まで待つ時は--cooldown-untilと--cooldown-reason、時刻の分からない外部の出来事は--recheckを付ける。"
+                "ユーザーが会話で明示に保留を指示した時だけ--user-instructionを付けて再実行する"
+            ),
+        )
 
 
 def _draft_namespace() -> str | None:
@@ -110,6 +133,13 @@ def _cmd_add(
 ) -> None:
     body_files = getattr(args, "body_file", None)
     hold = bool(getattr(args, "hold", False))
+    start = bool(getattr(args, "start_processing", False))
+    recheck = bool(getattr(args, "recheck", False))
+    try:
+        _validate_initial_state(args, hold=hold, start=start)
+    except WebInputError as error:
+        _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
+        sys.exit(1)
     report = args.question_type == QUESTION_TYPE_REPORT
     if body_files:
         try:
@@ -222,7 +252,8 @@ def _cmd_add(
     choices = normalize_choices(",".join(args.choices)) if args.choices is not None else None
     saved_details: dict[str, dict[str, object | None]] = {}
     namespace = _draft_namespace()
-    initial_state = WI_STATE_HOLD if hold else WI_STATE_INBOX
+    initial_state = WI_STATE_HOLD if hold else WI_STATE_PROCESSING if start else WI_STATE_INBOX
+    owner = _lease.acquire(now) if start and not args.dry_run else None
     detailed = bool(getattr(args, "detailed", False))
     default_timing = "next-run" in timings and getattr(args, "process_wi_timing", None) is None
     sources = [str(pathlib.Path(path).expanduser().resolve()) for path in body_files] if body_files else ["エディター入力"]
@@ -240,6 +271,7 @@ def _cmd_add(
                 cooldown_until=getattr(args, "cooldown_until", None),
                 cooldown_reason=getattr(args, "cooldown_reason", None),
                 agent_cli=is_agent_environment(),
+                recheck=recheck,
             )
             item_branches, resolved_branch = add.resolve_item_branches(parsed_messages, normalized_target_repo, target_branch)
             advance = None
@@ -332,6 +364,8 @@ def _cmd_add(
             agent_cli=is_agent_environment(),
             prepare_storage=prepare_storage,
             home=home,
+            recheck=recheck,
+            owner=owner,
         )
     except WebInputError as error:
         _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
@@ -349,8 +383,16 @@ def _cmd_add(
     inbox_dir = private_notes
     for warning in add.missing_dependency_warnings(private_notes, inbox_dir, generated, canonical_dependencies):
         _outcome.report_warning(warning, next_action=MISSING_DEPENDENCY_NEXT_ACTION, source="wi-missing-dependency")
+    if owner is not None and generated:
+        _lease.remember(private_notes, generated, owner.id)
     _outcome.report_success(
-        f"{count}件をholdへ保存した" if hold else f"{count}件を報告として保存した" if report else f"{count}件をinboxへ投入した"
+        f"{count}件をholdへ保存した"
+        if hold
+        else f"{count}件を保存して着手（processing）した"
+        if start
+        else f"{count}件を報告として保存した"
+        if report
+        else f"{count}件をinboxへ投入した"
     )
     for filename in generated:
         print(f"  {shorten_home(_wi_entries.entry_path(private_notes, filename), home)}")

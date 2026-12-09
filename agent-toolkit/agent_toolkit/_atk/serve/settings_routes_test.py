@@ -235,7 +235,7 @@ def test_background_snapshot_never_falls_back_to_legacy_reads(monkeypatch, suppo
 async def test_opening_settings_prefetches_unselected_hosts_without_migrating_them(monkeypatch):
     calls = []
     monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("current", "legacy"))
-    monkeypatch.setattr(settings_routes.config, "settings_snapshot", lambda *_args, **_kwargs: {"settings": {}})
+    monkeypatch.setattr(settings_routes.config_screen, "settings_snapshot", lambda *_args, **_kwargs: {"settings": {}})
 
     def run(command, **_kwargs):
         host, operation = command[-2:]

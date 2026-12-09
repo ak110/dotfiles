@@ -11,8 +11,16 @@ import typing
 
 import quart
 
-from agent_toolkit._atk import config, config_settings, git_sync, usage_refresh
-from agent_toolkit._atk.serve import remote_reads, ssh_transport
+from agent_toolkit._atk import (
+    config,
+    config_defaults,
+    config_screen,
+    config_settings,
+    config_stage_models,
+    git_sync,
+    usage_refresh,
+)
+from agent_toolkit._atk.serve import remote_reads, ssh_mux, ssh_transport
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.serve.remote import SSH_CREATIONFLAGS, SSH_SESSION_OPTIONS
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
@@ -30,11 +38,11 @@ def _setting_timeout(operation: str, payload: dict[str, typing.Any] | None) -> i
     if operation == "atk config update" and payload is not None:
         action, key = payload.get("action"), payload.get("key")
         writes_shared = (
-            action in ("set", "array-add", "array-remove")
+            action in ("set", "clear", "array-add", "array-remove")
             and isinstance(key, str)
             and key in config_settings.SHARED_SETTING_KEYS
         )
-        if action == "set" and key == config_settings.PROCESS_LOOP_SERVICE_SETTING:
+        if action in ("set", "clear") and key == config_settings.PROCESS_LOOP_SERVICE_SETTING:
             # 保存の前にサービスをそろえ、失敗時は戻し終えるため、その上限に応答の余裕を足して待つ。  # pyfltr: allow-comment
             return int(loop_service.SAVE_SECONDS) + 60
         if action in ("engine-order", "repo", "reset-reissue") or writes_shared:
@@ -61,8 +69,11 @@ def _ssh(host: str, operation: str, payload: dict[str, typing.Any] | None = None
     packet = json.dumps(payload).encode("ascii") if payload is not None else b""
 
     def attempt(socket: str | None, remaining: float) -> subprocess.CompletedProcess[bytes]:
+        command = ["ssh", *ssh_transport.client_options(socket), *SSH_SESSION_OPTIONS, "--", host, operation]
+        if ssh_mux.is_token(socket):
+            return ssh_mux.run(command, input=packet, timeout=remaining)
         return run_with_timeout(
-            ["ssh", *ssh_transport.client_options(socket), *SSH_SESSION_OPTIONS, "--", host, operation],
+            command,
             input=packet,
             capture_output=True,
             timeout=remaining,
@@ -136,6 +147,12 @@ def _ssh_unelevated(
     retry = _can_retry_setting_read(operation, payload)
 
     def launch(socket: str | None, remaining: float) -> subprocess.CompletedProcess[bytes]:
+        if ssh_mux.is_token(socket):
+            assert socket is not None
+            multiplexed = _ssh_unelevated_multiplexed(host, socket, script, remaining, retry=retry)
+            if multiplexed is not None:
+                return multiplexed
+            socket = None
         command = ["ssh-unelevated", "--timeout", str(math.ceil(remaining))]
         if socket is not None:
             command.extend(("--control-path", socket))
@@ -152,6 +169,59 @@ def _ssh_unelevated(
         return _run_setting_attempts(host, operation, payload, timeout, launch)
     except FileNotFoundError as error:
         raise ValueError("SSH先の設定を非昇格で操作するため、このホストにssh-unelevatedを導入してください") from error
+
+
+_UNELEVATED_LOCAL_TIMEOUT = 30
+
+
+def _ssh_unelevated_multiplexed(
+    host: str, socket: str, script: str, remaining: float, *, retry: bool
+) -> subprocess.CompletedProcess[bytes] | None:
+    """ssh-unelevatedの接続先での実行だけを集約した接続のチャネルで行い、同じ終了コード・出力・診断を返す。
+
+    pyfltr: allow-comment
+
+    ssh-unelevatedに要求の組み立て（`--emit-request`）と結果の解釈（`--interpret-result`）を任せ、その間のsshだけを置き換える。
+    ssh-unelevatedがこの2つに対応しなければ`None`を返し、呼び出し側は直接のsshで実行する。
+    """
+    timeout = str(math.ceil(remaining))
+    prepared = run_with_timeout(
+        ["ssh-unelevated", "--emit-request", "--timeout", timeout, "--", host, "-"],
+        input=script.encode("utf-8"),
+        capture_output=True,
+        timeout=_UNELEVATED_LOCAL_TIMEOUT,
+        check=False,
+    )
+    if prepared.returncode == 2:
+        return None
+    if prepared.returncode != 0:
+        return subprocess.CompletedProcess(prepared.args, prepared.returncode, prepared.stdout, prepared.stderr)
+    request = json.loads(prepared.stdout)
+    limit = float(request["limit"])
+    command = ["ssh", *ssh_transport.client_options(socket), "--", host, request["command"]]
+    result: dict[str, typing.Any] = {"timed_out": False}
+    try:
+        channel = ssh_mux.run(
+            command, input=base64.b64decode(request["stdin"]), timeout=min(limit, remaining) if retry else limit
+        )
+    except subprocess.TimeoutExpired:
+        if retry:
+            raise
+        result.update(timed_out=True, returncode=124, stdout="", stderr="")
+    else:
+        result.update(
+            returncode=channel.returncode,
+            stdout=base64.b64encode(channel.stdout).decode("ascii"),
+            stderr=base64.b64encode(channel.stderr).decode("ascii"),
+        )
+    interpreted = run_with_timeout(
+        ["ssh-unelevated", "--interpret-result", request["run_id"], "--timeout", timeout, "--", host],
+        input=json.dumps(result).encode("ascii"),
+        capture_output=True,
+        timeout=_UNELEVATED_LOCAL_TIMEOUT,
+        check=False,
+    )
+    return subprocess.CompletedProcess(command, interpreted.returncode, interpreted.stdout, interpreted.stderr)
 
 
 type _ConfigRunner = typing.Callable[[str, str, dict[str, typing.Any] | None], subprocess.CompletedProcess[bytes]]
@@ -174,7 +244,7 @@ class _SettingConflict(Exception):
 def _check_expected(payload: dict[str, typing.Any], expected: typing.Any, saved: typing.Callable[[str], typing.Any]) -> None:
     """画面が表示した保存値と現在の保存値が異なれば、別の主体の変更を上書きせず保存を拒む。  pyfltr: allow-comment"""
     key = payload.get("key")
-    if payload.get("action") != "set" or not isinstance(expected, str) or not isinstance(key, str):
+    if payload.get("action") not in ("set", "clear") or not isinstance(expected, str) or not isinstance(key, str):
         return
     latest = saved(key)
     if latest is not None and latest != expected:
@@ -259,15 +329,17 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
         raise _unsent_remote_save() from error
     _check_expected(payload, expected, lambda key: snapshot["settings"].get(key, {}).get("saved"))
     action = payload.get("action")
-    if action in ("set", "temporary", "array-add", "array-remove"):
-        key = config.operation_text(payload, "key")
+    if action in ("set", "clear", "temporary", "array-add", "array-remove"):
+        key = config_screen.operation_text(payload, "key")
         if key is None or snapshot["settings"].get(key, {"read_only": True}).get("read_only"):
             raise ValueError("このホストで変更できる設定を選んでください")
     update_payload: dict[str, typing.Any] | None = payload
     if not snapshot.get("legacy"):
         operation = "atk config update"
     else:
-        key, value = config.operation_text(payload, "key"), config.operation_text(payload, "value")
+        if action != "set":
+            raise ValueError("この操作を設定画面から行うにはSSH先のatkを更新してください")
+        key, value = config_screen.operation_text(payload, "key"), config_screen.operation_text(payload, "value")
         # pyfltr: allow-comment 接続先のCLIが標準入力に対応しないため、cmd.exe・POSIXシェルの両方で引用が不要な1引数に限る。
         if action != "set" or key is None or value is None or not _LEGACY_TOKEN.fullmatch(value):
             raise ValueError("この値を設定画面から保存するにはSSH先のatkを更新してください")
@@ -444,7 +516,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
     async def refresh_catalogs() -> None:
         nonlocal catalog_refreshing
         try:
-            await asyncio.to_thread(config.refresh_model_catalogs)
+            await asyncio.to_thread(config_stage_models.refresh_model_catalogs)
         finally:
             catalog_refreshing = False
 
@@ -513,7 +585,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                     remember_snapshot(host, snapshot, runner)
                 else:
                     start_catalog_refresh()
-                    snapshot = await asyncio.to_thread(config.settings_snapshot, storage_locations.process_home())
+                    snapshot = await asyncio.to_thread(config_screen.settings_snapshot, storage_locations.process_home())
                     snapshot["listen"] = {
                         "serve_host": [serve.host, serve.host_source],
                         "serve_port": [serve.port, serve.port_source],
@@ -535,6 +607,10 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             raise WebInputError("JSONオブジェクトを指定してください", next_action="画面から値を入力して保存する")
         if payload.get("action") == "reset-reissue" or payload.get("key") in config_settings.RETIRED_RESET_KEYS:
             raise WebInputError("撤去済みのリセット設定は変更できません", next_action="設定画面の他の項目を変更する")
+        if payload.get("action") != "account-setting" and payload.get("key") in config_settings.ACCOUNT_SETTING_ENGINE:
+            raise WebInputError(
+                "アカウントごとの設定は設定画面から変更できません", next_action="利用枠画面の「アカウントの設定」で変更する"
+            )
         expected = payload.pop("expected", None)
         try:
             host = await asyncio.to_thread(_request_host)
@@ -545,7 +621,9 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                     await asyncio.to_thread(_remote_update, host, payload, expected)
                 else:
                     await asyncio.to_thread(_check_expected, payload, expected, _local_saved_value)
-                    await asyncio.to_thread(config.update_settings, payload)
+                    # 保存は済んでいて優先元は行の注記が示すため、保存の失敗と同じ警告にしない。 pyfltr: allow-comment
+                    with contextlib.suppress(config_defaults.SettingOverriddenError):
+                        await asyncio.to_thread(config_screen.update_settings, payload)
         except _SettingConflict as error:
             response = json_no_store(
                 {"error": str(error), "next_action": "最新の値を確かめ、入力した値で上書きするならもう一度保存する"}
@@ -558,4 +636,4 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
 
 
 def _local_saved_value(key: str) -> str | None:
-    return config.saved_setting_value(key) if key in config_settings.MUTABLE_KEY_DEFAULTS else None
+    return config_screen.saved_setting_value(key) if key in config_settings.MUTABLE_KEY_DEFAULTS else None

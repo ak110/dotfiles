@@ -27,6 +27,15 @@ def _material_error(name: str, reason: str, *, invalid_input: bool = True) -> Ac
                 "複数は各要素を絶対パスか取得先を添えた識別子とするJSON配列で渡し、`start`を再発行する"
             ),
         )
+    if name == "review_contract":
+        return error_type(
+            f"探索資料の入力が不成立です: {name}: {reason}。委譲先は起動していない。",
+            next_action=(
+                "`atk run-script review-contract-table -- <対象WI名>... --output <絶対パス>`で条件表を書き出し"
+                "（`評価用WI原本`を渡す起動では`--originals <一覧の絶対パス>`も渡す）、"
+                "原文照合と追記の行を書き換えて計画外の条項を足した表の絶対パスを`review_contract`へ渡して`start`を再発行する"
+            ),
+        )
     return error_type(
         f"探索資料の入力が不成立です: {name}: {reason}。委譲先は起動していない。",
         next_action=(
@@ -378,6 +387,7 @@ def _check_explore_materials(task_document: pathlib.Path, params: Mapping[str, s
     required_files = {
         "external-write-review": ("文面ファイル",),
         "bulk-replace-review": ("差分ファイル",),
+        "recurrence-review": ("是正の記録",),
     }
     for name in required_files.get(role, ()):
         _material_paths(name, params[name])

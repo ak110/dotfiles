@@ -24,7 +24,7 @@ from typing import Any, BinaryIO, cast
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_ROOT / "agent-toolkit"))
 
-from agent_toolkit._common import private_directory  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+from agent_toolkit._common import inherited_venv, private_directory  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 from agent_toolkit._common.windows_job import CREATE_SUSPENDED, WindowsJob  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 
 _TIMEOUT = 7200
@@ -308,6 +308,7 @@ def _worker(job: pathlib.Path) -> int:
     arguments = metadata["arguments"]
     deadline = time.monotonic() + _TIMEOUT
     env = os.environ.copy()
+    inherited_venv.strip_distribution_pythonpath(env, keep_under=_ROOT)
     env["DOTFILES_PRUNE_OUTSIDE_UV"] = "1"
     env["PYTHONIOENCODING"] = "utf-8:replace"
     # 前回の更新が始めたuvの全消去は最長600秒キャッシュを排他するため、uvの既定の待機上限（300秒）より長く待つ。

@@ -15,6 +15,7 @@ lazy from agent_toolkit._atk import help_text as _atk_help
 lazy from agent_toolkit._atk import outcome as _outcome
 lazy from agent_toolkit._atk.loop import cli as _loop_cli
 lazy from agent_toolkit._atk.wi import add_cli
+lazy from agent_toolkit._atk.wi import add_validation as _add_validation
 lazy from agent_toolkit._atk.wi import attachments as _attachments
 lazy from agent_toolkit._atk.wi import background_sync as _background_sync
 lazy from agent_toolkit._atk.wi import batch as _batch
@@ -280,6 +281,27 @@ def prepare_args(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
     _normalize_source_filter(args)
     _resolve_wi_target_repo(args, parser)
     _resolve_note_file(args, parser)
+    _reject_note_placeholders(args, parser)
+
+
+def note_placeholder_problem(note: str) -> str | None:
+    found = _add_validation.unfilled_placeholders(note)
+    if not found:
+        return None
+    listed = "、".join(f"{number}行目の{text}" for number, text in found)
+    return (
+        f"採否のメモに置き換わっていない参照が残っている: {listed}。保存していない。"
+        "atk lane integrateのmanifestで採否を行うなら--note-file={{expand-file:<絶対パス>}}でテンプレートを渡し、"
+        "直接実行するなら実際の値を書き、参照そのものに触れるならインラインコードで囲んで再実行する"
+    )
+
+
+def _reject_note_placeholders(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    if args.command != "wi" or getattr(args, "wi_subcommand", None) not in {"adopt", "reject"}:
+        return
+    note = getattr(args, "note", None)
+    if isinstance(note, str) and (problem := note_placeholder_problem(note)):
+        parser.error(problem)
 
 
 def _validate_uwi_add_args(args: argparse.Namespace) -> None:
@@ -320,8 +342,11 @@ def validate_args(args: argparse.Namespace) -> None:
         _validate_uwi_add_args(args)
 
 
-def _process_loop_status(home: pathlib.Path) -> int:
-    _loop_cli.print_status(_private_notes.default_private_notes(home))
+def _process_loop_status(args: argparse.Namespace, home: pathlib.Path) -> int:
+    if args.json:
+        _loop_cli.print_status_json(_private_notes.default_private_notes(home), args)
+    else:
+        _loop_cli.print_status(_private_notes.default_private_notes(home))
     return 0
 
 
@@ -336,9 +361,9 @@ def dispatch(
         # これらの操作はprivate-notesを必要としないため、環境の用意より前で処理する。
         process_loop_dispatch = {
             "run": lambda: _loop_cli.cmd_run(args),
-            "status": lambda: _process_loop_status(home),
+            "status": lambda: _process_loop_status(args, home),
             "snapshot": lambda: _loop_cli.cmd_snapshot(args),
-            "tell": lambda: _loop_cli.cmd_tell(args),
+            "tell": lambda: _loop_cli.cmd_tell(args, home),
             "judgment": lambda: _loop_cli.cmd_judgment(args),
             "periodic-done": lambda: _loop_cli.cmd_periodic_done(args),
             "handoff": lambda: _loop_cli.cmd_handoff(args),
