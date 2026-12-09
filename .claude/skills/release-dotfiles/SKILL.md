@@ -55,9 +55,18 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    そのルートで`uv run --frozen python scripts/release_dotfiles.py candidate --cutoff <締切の時差付きISO 8601>`を実行する（引数は`--help`で確かめる）。
    緊急便では判定した時刻を締切に渡し、項目が示すWIごとに`--require-wi <WI名>`を付けて、その修正を含む候補だけを選ぶ。
    修正のCIが未完了なら`candidate`は`null`になり、CIの完了後に判定し直す。
-   - 完了条件: 出力の`candidate`が完全OIDで、`ci_run`がそのOIDの成功したpush CIを指す。
+   - 完了条件: 出力の`candidate`が完全OIDで、`ci_run`がそのOIDの成功したpush CIを指し、下の既知の退行の確認で該当が無い。
    - `candidate`が`null`（終了1）なら、理由を記録してこの便を終える。
      未反映の変更が締切の後に入っただけなら次の便で扱う。
+   - 既知の退行を含む状態を`master`へ入れない（定時の便と緊急便の両方）。
+     対象は、候補に含まれるcommitが混入させ、`master`を追跡する常駐環境の通常の利用（`scripts/golden_paths.json`の重要経路を含む）を止めるか誤らせる、報告済みの不具合である。
+     WIの状態（inbox・processing）ではなく、その退行を直すcommitが候補に含まれないことで未修正と判定し、処理中のAWIやレーンで完了して未統合の修正も対象に含める。
+     報告済みの退行は、dotfilesの未終了のAWI（`atk wi list --summary-only --type awi --target-repo github.com/ak110/dotfiles`。inbox・processing・hold）から探す。
+     候補より後に`origin/develop`へ入った修正（`git log --format='%h %s' <候補>..origin/develop`の`fix`）も読む。
+     退行を述べる項目は本文を読み、原因のcommitが候補に含まれ、修正のcommitが含まれないかを`git merge-base --is-ancestor`で確かめる。
+     該当したら、退行を含まない手前のpush CI成功commitを候補にする、`develop`で退行のcommitを取り消して候補を作り直す、修正を含む候補を待つ、から選ぶ（急ぎの修正を届ける時は待つ以外の案を先に比べる）。
+     報告されていない不具合はpush CIと重要経路の試験が見つける前提とし、この確認は報告済みの退行を見落とさないことに限る。
+     候補を確定した後に起票された退行を拾うため、`merge-pr`の工程4がマージの直前にこの確認をやり直す。
 2. 採番の種別を決める。
    採番が要るプラグインは工程1の出力の`plugins_to_bump`が示す。
    それぞれの種別は`.claude/skills/agent-toolkit-edit/SKILL.md`「配布時の採番」で決める。
