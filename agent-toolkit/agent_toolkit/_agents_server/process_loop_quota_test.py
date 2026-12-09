@@ -33,7 +33,7 @@ from agent_toolkit._agents_server import (
     wait_journal,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._atk import usage_limit_policy
+from agent_toolkit._atk import config_settings, usage_limit_policy, usage_refresh
 from agent_toolkit._atk.loop import children, runner, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
@@ -440,6 +440,56 @@ async def test_started_but_limited_conversation_is_treated_as_a_quota_failure(
         assert supervisor.state.launch_wait_until == NOW + 10 + sv.USAGE_LIMIT_WAIT_SECONDS
         assert await _step(supervisor, NOW + 10 + sv.USAGE_LIMIT_WAIT_SECONDS - 1) == "continue"
         assert len(codex.start_calls) == 1
+
+
+def _record_codex_weekly(percent: float) -> None:
+    usage_refresh.record_codex(
+        {
+            "rateLimits": {
+                "limitId": "codex",
+                "planType": "promax",
+                "secondary": {"usedPercent": percent, "windowDurationMins": 10080, "resetsAt": int(time.time()) + 86400},
+            },
+            "rateLimitResetCredits": {"availableCount": 0, "credits": []},
+        },
+        account="limit-test",
+        contract="promax",
+        observed_at=time.time(),
+    )
+
+
+async def test_observed_codex_limit_waits_without_starting_codex_and_logs_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """(e) 観測でCodexの上限到達が分かっていれば、取り置きが無効でもCodexを起動せず、利用枠の不成立として待つ。
+
+    待機のjournalは外したengineの組が変わった時だけ書き、観測が回復したら起動する。  pyfltr: allow-comment
+    """
+    monkeypatch.setenv(config_settings.config_env_name("codex_worker_quota_guard"), "false")
+    async with _served(tmp_path, monkeypatch, "codex:gpt-6-sol/medium") as (server, ops):
+        codex = StartedBackend(server.manager.sessions, "codex")
+        install_backend(server.manager, "codex", codex)
+        _record_codex_weekly(100.0)
+        supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+        capsys.readouterr()
+
+        assert await _step(supervisor, NOW) == "continue"
+        assert not codex.start_calls, "上限到達の観測があるCodexを起動しない"
+        assert not supervisor.state.failures and supervisor.state.orchestrator is None
+        assert supervisor.state.launch_wait_until == NOW + sv.USAGE_LIMIT_WAIT_SECONDS
+        first = capsys.readouterr().out
+        assert first.count("使える候補が無い") == 1 and "Codexの利用枠が上限に達している" in first
+
+        retry = NOW + sv.USAGE_LIMIT_WAIT_SECONDS
+        assert await _step(supervisor, retry) == "continue"
+        assert not codex.start_calls and supervisor.state.launch_wait_until == retry + sv.USAGE_LIMIT_WAIT_SECONDS
+        assert "使える候補が無い" not in capsys.readouterr().out, "同じ組の待機は書き直さない"
+
+        _record_codex_weekly(0.0)
+        assert await _step(supervisor, retry + sv.USAGE_LIMIT_WAIT_SECONDS) == "continue"
+        assert len(codex.start_calls) == 1 and supervisor.state.orchestrator is not None
+        assert "待機を終え" in capsys.readouterr().out
+        assert supervisor.state.launch_wait_engines is None
 
 
 async def test_ordinary_launch_failure_is_still_counted(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

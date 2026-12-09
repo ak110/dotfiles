@@ -215,6 +215,11 @@ class State:
 
     交代の途中（`pending_handoff`）でも、この期限までは起動しない。
     """
+    launch_wait_engines: list[str] | None = None
+    """利用枠による起動の待機をjournalへ書いた時の、外したengineの組。起動できたら消す。  pyfltr: allow-comment
+
+    同じ組で待ちと起動の試行を繰り返す間は書き直さない。
+    """
     periodic_sent: dict[str, float] = dataclasses.field(default_factory=dict)
     """定期の仕事ごとに、期日の行を最後に届けた時刻。単独で起こし直す間隔の判定に使う。  pyfltr: allow-comment"""
     load_seen: dict[str, int] = dataclasses.field(default_factory=dict)

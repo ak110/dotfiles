@@ -21,7 +21,14 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from agent_toolkit._common import claude_quota_guard, display_time, usage_forecast, usage_observation, usage_settings
+from agent_toolkit._common import (
+    claude_quota_guard,
+    claude_usage_limit,
+    display_time,
+    usage_forecast,
+    usage_observation,
+    usage_settings,
+)
 
 PLAN_MULTIPLIERS: Mapping[str, float] = {"promax": 50.0, "pro": 20.0, "prolite": 10.0}
 _RESERVE_BASE_PLAN = "promax"
@@ -30,6 +37,8 @@ FLOOR_THRESHOLD = 50.0
 STALE_SECONDS = 300.0
 # 取り置きで止めた時の除外理由の書き出し。使用量の記録が利用枠による除外を見分けるのに使う。 pyfltr: allow-comment
 REASON_PREFIX = "Codexの週次枠をユーザーのチャット用に残すため、Codexの委譲を止めている"
+# 観測で上限到達が分かっている時の除外理由の書き出し。取り置きの有効・無効によらない。 pyfltr: allow-comment
+LIMIT_REASON_PREFIX = "Codexの利用枠が上限に達しているため、Codexの委譲を起動していない"
 
 
 def parse_margin_percent(value: str) -> float | None:
@@ -120,6 +129,73 @@ def limit_reached_reset(*, now: float | None = None) -> float | None:
     return resets_at if usage_forecast.forecast(window, now=current).kind == "reached" else None
 
 
-def stale(reserve: Reserve | None, *, now: float | None = None) -> bool:
+@dataclasses.dataclass(frozen=True)
+class Limit:
+    """観測で上限に達した窓。`observed_at`は該当する窓のうち最も古い観測の時刻。  pyfltr: allow-comment"""
+
+    window_ids: tuple[str, ...]
+    resets_at: float
+    observed_at: float
+    weekly_only: bool
+    """週次の窓だけが上限に達している（自動リセットのリセット権で回復しうる）。  pyfltr: allow-comment"""
+    limit_type: str | None = None
+    """`codex_usage_limit_wait`の判定に使う上限の種類。  pyfltr: allow-comment
+
+    週次を含めば`seven_day`、5時間の窓だけなら`five_hour`、他は`None`。
+    """
+
+    def describe(self) -> str:
+        reset_text = display_time.format_display_time(self.resets_at, weekday=True)
+        return LIMIT_REASON_PREFIX + f"（観測した窓={'、'.join(self.window_ids)}、次回リセット={reset_text}）"
+
+
+def limit_reached(*, now: float | None = None) -> Limit | None:
+    """今のアカウントのCodexの窓（週次に限らない）のうち、上限に達してリセットが未来のものを返す。  pyfltr: allow-comment
+
+    窓ごとに最新の観測で判定する。モデル別などの個別の枠（`scope`が`all`でないもの）は、Codex全体を止める根拠にしない。
+    """
+    current = time.time() if now is None else now
+    try:
+        snapshot = usage_observation.snapshot(now=current, include_history=False)
+        profile = usage_settings.read_metadata("codex")
+    except OSError, ValueError:
+        return None
+    weekly = usage_forecast.codex_weekly_window(snapshot, profile)
+    weekly_id = None if weekly is None else weekly.get("window_id")
+    latest: dict[str, dict[str, Any]] = {}
+    for window in usage_forecast.codex_windows(snapshot, profile):
+        if window.get("scope", "all") == "all":
+            latest.setdefault(str(window.get("window_id") or ""), window)
+    reached: list[tuple[str, float, float]] = []
+    kinds: set[str | None] = set()
+    for window_id, window in latest.items():
+        resets_at = _number(window.get("resets_at"))
+        observed_at = _number(window.get("observed_at"))
+        if resets_at is None or observed_at is None or resets_at <= current:
+            continue
+        if usage_forecast.forecast(window, now=current).kind == "reached":
+            reached.append((window_id, resets_at, observed_at))
+            kinds.add(_limit_type(window, weekly=window_id == weekly_id))
+    if not reached:
+        return None
+    return Limit(
+        tuple(sorted(window_id for window_id, _, _ in reached)),
+        max(resets_at for _, resets_at, _ in reached),
+        min(observed_at for _, _, observed_at in reached),
+        all(window_id == weekly_id for window_id, _, _ in reached),
+        "seven_day" if "seven_day" in kinds else None if None in kinds else "five_hour",
+    )
+
+
+def _limit_type(window: Mapping[str, Any], *, weekly: bool) -> str | None:
+    if weekly:
+        return "seven_day"
+    duration = _number(window.get("duration_seconds"))
+    if duration is None:
+        duration = usage_forecast.window_duration_seconds(window.get("window_id"))
+    return "five_hour" if duration == claude_usage_limit.FIVE_HOUR_SECONDS else None
+
+
+def stale(reserve: Reserve | Limit | None, *, now: float | None = None) -> bool:
     current = time.time() if now is None else now
     return reserve is None or current - reserve.observed_at > STALE_SECONDS

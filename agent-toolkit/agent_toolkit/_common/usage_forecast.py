@@ -139,6 +139,11 @@ def claude_five_hour_window(
     return None if window is None else _carried(window, matched)
 
 
+def codex_windows(observed: Mapping[str, Any], profile: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """今のアカウントのCodexの窓を、観測の新しい順に返す。  pyfltr: allow-comment"""
+    return _matching_windows(observed, profile, "codex")
+
+
 def codex_weekly_window(
     observed: Mapping[str, Any],
     profile: Mapping[str, Any],

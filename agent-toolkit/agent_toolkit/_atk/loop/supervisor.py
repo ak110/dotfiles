@@ -265,7 +265,6 @@ class Supervisor(Inbox):
             return "continue"
         st.launch_wait_until = None
         self._save()
-        print("利用上限・残高不足による起動の待機を終え、後任の起動を再び試す", flush=True)
         return None
 
     def _excluded_engines(self, now: float) -> list[str]:
@@ -381,6 +380,9 @@ class Supervisor(Inbox):
         if launch.state == "started" and launch.session_id:
             st.launch_attempt += 1
             st.launch_since = None
+            if st.launch_wait_engines is not None:
+                st.launch_wait_engines = None
+                print("利用上限・残高不足による起動の待機を終え、後任を起動した", flush=True)
             return launch.session_id, None
         quota, rejected = supervisor_records.launch_quota(launch, excluded)
         if quota:
@@ -391,12 +393,21 @@ class Supervisor(Inbox):
             st.launch_wait_until = min(st.rejected_engines.values(), default=now + USAGE_LIMIT_WAIT_SECONDS)
             st.launch_attempt += 1
             st.launch_since = None
+            engines = sorted(st.rejected_engines)
+            # 同じ組で待ちと試行を繰り返す間は、journalへ書き直さない。  # pyfltr: allow-comment
+            if engines != st.launch_wait_engines:
+                st.launch_wait_engines = engines
+                items = (launch.failure or {}).get("excluded") or ()
+                reasons = "; ".join(
+                    sorted({str(item["reason"]) for item in items if isinstance(item, dict) and item.get("reason")})
+                )
+                print(
+                    f"利用上限・残高不足で使える候補が無い（外したengine: {', '.join(engines) or 'なし'}）。"
+                    f"{clock(st.launch_wait_until)}まで後任を起動せずに待ち、その後は{USAGE_LIMIT_WAIT_SECONDS // 60}分ごとに"
+                    f"起動を試し直す（同じ組の間は記録しない）。理由: {reasons or '不明'}",
+                    flush=True,
+                )
             self._save()
-            print(
-                f"利用上限・残高不足で使える候補が無い（外したengine: {', '.join(sorted(st.rejected_engines)) or 'なし'}）。"
-                f"{clock(st.launch_wait_until)}まで後任を起動せずに待つ",
-                flush=True,
-            )
             return None, None
         if launch.state != "failed":
             if st.launch_since is None:
