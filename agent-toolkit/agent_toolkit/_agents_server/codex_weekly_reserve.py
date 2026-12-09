@@ -9,6 +9,7 @@ from agent_toolkit._agents_server import codex_spawn_diagnostics
 from agent_toolkit._agents_server.codex_protocol import StartCandidateUnavailable
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._atk import codex_connection, config_resolution, usage_refresh
+from agent_toolkit._atk.usage_limit_policy import should_wait
 from agent_toolkit._common import codex_models, codex_reserve, connection_limit, state_paths, usage_settings
 from agent_toolkit._common.next_action import ActionableError
 
@@ -26,6 +27,11 @@ _pending: dict[tuple[asyncio.AbstractEventLoop, pathlib.Path, str], _Refresh] = 
 NEXT_ACTION = (
     "Codexの委譲は週次枠のリセット後に再開する。急ぎの作業はClaudeなど別エンジンの候補で起動する。"
     "ユーザーのChatGPT・Codexの利用には影響しない。"
+)
+
+LIMIT_NEXT_ACTION = (
+    "Codexの委譲は利用枠のリセット後に再開する。リセット予定より早く回復することもあるため、起動のたびに観測を読み直す。"
+    "急ぎの作業はClaudeなど別エンジンの候補で起動する。"
 )
 
 
@@ -78,6 +84,33 @@ async def current() -> codex_reserve.Reserve | None:
     return reserve
 
 
+def _recoverable(limit: codex_reserve.Limit) -> bool:
+    """`codex_auto_reset`のリセット権で回復しうるかを返す。在庫が未観測なら回復しうるとする。  pyfltr: allow-comment"""
+    if not limit.weekly_only or not config_resolution.codex_auto_reset_enabled():
+        return False
+    count = usage_settings.read_metadata("codex").get("reset_available_count")
+    return not isinstance(count, (int, float)) or isinstance(count, bool) or count > 0
+
+
+async def reached_limit() -> codex_reserve.Limit | None:
+    """観測が新しく上限に達し、リセット権でも回復できず、解除を待たない時の上限到達を返す。  pyfltr: allow-comment
+
+    取り置き（`codex_reserve_margin`）の有効・無効によらない。
+    `codex_usage_limit_wait`が解除を待つ種類の上限は返さない（従来どおり起動して解除を待ち、自動で再開する）。上限到達の観測が古ければ取り直し、
+    取り直しても古いか、取り直した観測が上限未満なら起動を試す（リセット予定より早い不定期のリセットを起動の前に反映するため）。
+    上限未満の古い観測は取り直さない（起動の失敗が観測を更新し、次の起動で判定できるため）。
+    """
+    limit = await run_file_operation(codex_reserve.limit_reached)
+    if limit is not None and codex_reserve.stale(limit):
+        await _refresh_once()
+        limit = await run_file_operation(codex_reserve.limit_reached)
+        if limit is not None and codex_reserve.stale(limit):
+            return None
+    if limit is None or should_wait("codex", limit.limit_type) or await run_file_operation(_recoverable, limit):
+        return None
+    return limit
+
+
 def _subscription_first(role: str) -> bool:
     if not codex_connection.managed():
         return True
@@ -97,6 +130,9 @@ async def check_start(model_type: str | None) -> None:
     reserve = await current()
     if reserve is not None and reserve.reached:
         raise StartCandidateUnavailable(reserve.describe(), next_action=NEXT_ACTION, scope="launch_engine")
+    limit = await reached_limit()
+    if limit is not None:
+        raise StartCandidateUnavailable(limit.describe(), next_action=LIMIT_NEXT_ACTION, scope="launch_engine")
 
 
 async def check_reply(*, subscription: bool) -> None:

@@ -28,9 +28,11 @@ def codex_quota_exclusion(reason: str) -> bool:
 
 
 def quota_exclusion(engine: str, reason: str) -> bool:
-    """除外理由が利用枠（利用上限、Codexの取り置き、Claudeの週次枠の保護）によるものかを返す。  pyfltr: allow-comment"""
+    """除外理由が利用枠（利用上限、Codexの上限到達と取り置き、Claudeの週次枠の保護）によるかを返す。  pyfltr: allow-comment"""
     if engine == "codex":
-        return codex_quota_exclusion(reason) or reason.startswith(codex_reserve.REASON_PREFIX)
+        return codex_quota_exclusion(reason) or reason.startswith(
+            (codex_reserve.REASON_PREFIX, codex_reserve.LIMIT_REASON_PREFIX)
+        )
     if engine == "claude":
         return reason.partition(":")[0] == LEGACY_CLAUDE_RATE_LIMIT_REASON or reason.startswith(
             claude_quota_guard.REASON_PREFIX
