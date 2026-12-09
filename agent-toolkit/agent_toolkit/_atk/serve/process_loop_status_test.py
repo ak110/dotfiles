@@ -206,10 +206,13 @@ def _write_wi(notes: pathlib.Path, name: str, *, state: str, merge: bool) -> Non
 def test_lane_wis_counts_only_regular_lanes_and_reports_integration_lanes_apart(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, merge_states: tuple[str, str]
 ) -> None:
-    def record(name: str, wis: list[str], *, ready: bool = True, phase: str | None = None) -> dict[str, Any]:
+    def record(
+        name: str, wis: list[str], *, ready: bool = True, phase: str | None = None, processed: list[str] | None = None
+    ) -> dict[str, Any]:
+        selection = {"lane_wis": wis, "processed_wis": processed or []}
         return {
             "record_path": f"/lanes/{name}.json",
-            "record": {"ready": ready, "created_at": "t", "selection": {"lane_wis": wis}, "integration": {"phase": phase}},
+            "record": {"ready": ready, "created_at": "t", "selection": selection, "integration": {"phase": phase}},
         }
 
     def names(prefix: str, count: int) -> list[str]:
@@ -226,7 +229,8 @@ def test_lane_wis_counts_only_regular_lanes_and_reports_integration_lanes_apart(
             record("b", names("02", 4)),
             record("c", names("03", 1)),
             record("merge", merge_names),
-            record("done", names("04", 5), phase="finalized"),
+            record("done", names("04", 5), phase="finalized", processed=names("04", 5)),
+            record("partial", names("06", 2), phase="finalized", processed=names("06", 1)),
             record("starting", names("05", 4), ready=False),
         ]
         return {"errors": [], "records": rows}
@@ -236,8 +240,8 @@ def test_lane_wis_counts_only_regular_lanes_and_reports_integration_lanes_apart(
     monkeypatch.setattr(status, "_usage", lambda _now: {"Claude": False, "Codex": False})
     monkeypatch.setattr(status, "_alternatives", lambda _usage, _now: {})
     observations = status.collect(status.wi_operations.Operations(tmp_path), tmp_path, 18000, None)
-    assert observations["lanes"] == 4
-    assert observations["lane_wis"] == [10, 4, 1]
+    assert observations["lanes"] == 5
+    assert observations["lane_wis"] == [10, 4, 2, 1]
     assert observations["integration_lanes"] == 1
 
 

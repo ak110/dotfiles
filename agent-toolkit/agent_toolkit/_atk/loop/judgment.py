@@ -59,7 +59,7 @@ def lane_wis() -> dict[str, frozenset[str]] | None:
                 map(str, lane_records.allocation(dict(row["record"]))["lane_wis"])
             )
             for row in registrations["records"]
-            if row["record"].get("ready") is True and (row["record"].get("integration") or {}).get("phase") != "finalized"
+            if row["record"].get("ready") is True and not lane_records.allocation(dict(row["record"]))["integrated"]
         }
     except OSError, ValueError, AttributeError:
         return None

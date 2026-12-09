@@ -167,6 +167,17 @@ def _allocated_wis(record: dict[str, Any]) -> list[str] | None:
         return None
 
 
+def _fully_processed(record: dict[str, Any]) -> bool:
+    """統合を終え、割当の全WIを処置したレーンかを返す。部分統合の後も作業が続くレーンは偽とする。
+
+    割当を読めない登録は、統合段階だけで判定する。  pyfltr: allow-comment
+    """
+    try:
+        return bool(lane_records.allocation(dict(record))["integrated"])
+    except Exception:  # noqa: BLE001  # 割当を読めない登録は持ち主も判定できないため、統合段階で振り分ける
+        return (record.get("integration") or {}).get("phase") == "finalized"
+
+
 def _integrated_at(record: dict[str, Any], record_path: pathlib.Path) -> float | None:
     reported = [
         stamp
@@ -292,8 +303,7 @@ def _collect_lanes(
         if record.get("ready") is not True or lane_records.recovered(record):
             continue
         record_path = pathlib.Path(record_path_raw)
-        integration = record.get("integration")
-        if isinstance(integration, dict) and integration.get("phase") == "finalized":
+        if _fully_processed(record):
             finished = _integrated_at(record, record_path)
             if finished is not None and now - process_loop_status.WINDOW < finished <= now:
                 integrated.append((record, record_path, _allocated_wis(record)))

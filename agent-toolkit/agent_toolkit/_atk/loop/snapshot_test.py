@@ -12,6 +12,7 @@ import pytest
 from agent_toolkit import atk as atk_cli
 from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.loop import cli as loop_cli
+from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import snapshot
 from agent_toolkit._common import state_paths
 
@@ -202,7 +203,7 @@ def _setup_supervisor_and_lanes(tmp_path: pathlib.Path, now: int, monkeypatch: p
         "repo": "/tmp/dotfiles",
         "branch": "process-wi-lane-02",
         "base_branch": "develop",
-        "selection": {"lane_wis": ["20261207-100000-001.md"]},
+        "selection": {"lane_wis": ["20261207-100000-001.md"], "processed_wis": ["20261207-100000-001.md"]},
         "lane_started_at": started_iso,
         "ready": True,
         "integration": {"phase": "finalized"},
@@ -498,3 +499,40 @@ def test_retired_lane_without_ready_report_shows_unrecorded_counts(
     assert "統合準備 未記録 / " in text
     assert "実行レビュー 未記録" in text
     assert "統合準備 0回" not in text and "実行レビュー 0回" not in text
+
+
+def test_partially_integrated_lane_with_remaining_wis_is_counted_as_active(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 1_796_640_000
+    notes = _init_notes(tmp_path, now)
+    sup_dir = _setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: (2, 3, 950.0))
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: (12.5, 6))
+    lanes_dir = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
+    started_iso = datetime.datetime.fromtimestamp(now - 5400, tz=datetime.UTC).isoformat()
+    partial_record = {
+        "lane": "lane-05",
+        "repo": "/tmp/dotfiles",
+        "branch": "process-wi-lane-05",
+        "base_branch": "develop",
+        "selection": {
+            "lane_wis": ["20261207-100500-001.md", "20261207-100600-001.md"],
+            "processed_wis": ["20261207-100500-001.md"],
+        },
+        "lane_started_at": started_iso,
+        "ready": True,
+        "integration": {"phase": "finalized"},
+    }
+    (lanes_dir / "lane-05.json").write_text(json.dumps(partial_record), encoding="utf-8")
+
+    data = snapshot.collect(sup_dir, notes, now=now)
+
+    assert sorted(lane["lane"] for lane in data["lanes"]) == ["lane-01", "lane-05"]
+    lane = next(lane for lane in data["lanes"] if lane["lane"] == "lane-05")
+    assert lane["wi_count"] == 2
+    judged = loop_judgment.lane_wis()
+    assert judged is not None
+    judged_lanes = {pathlib.Path(key.rsplit(":", 1)[0]).stem for key in judged}
+    assert "lane-05" in judged_lanes
+    assert "lane-02" not in judged_lanes
