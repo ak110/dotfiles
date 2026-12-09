@@ -18,9 +18,13 @@ post-applyテンプレートがpytoolsの再導入のために停止した場合
 """
 
 import base64
+import datetime
+import json
 import logging
 import os
 import pathlib
+import re
+import subprocess
 import uuid
 
 lazy import psutil
@@ -32,6 +36,12 @@ logger = logging.getLogger(__name__)
 LNK_NAME = "dotfiles-media-remote.lnk"
 WSCRIPT_PATH = r"C:\Windows\System32\wscript.exe"
 _TEMP_TASK_PREFIX = "dotfiles-media-remote-"
+_TEMP_TASK_TIME_FORMAT = "%Y%m%dT%H%M%SZ"
+_TEMP_TASK_NAME = re.compile(rf"{re.escape(_TEMP_TASK_PREFIX)}(?P<started>\d{{8}}T\d{{6}}Z)-[0-9a-f]{{32}}")
+_LEGACY_TEMP_TASK_NAME = re.compile(rf"{re.escape(_TEMP_TASK_PREFIX)}[0-9a-f]{{32}}")
+# 起動はPowerShell全体を60秒で打ち切るため、その10倍より古い一時タスクは起動中の他方のものではない。  # pyfltr: allow-comment
+_STALE_TASK_AGE = datetime.timedelta(minutes=10)
+_REMOVABLE_TASK_STATES = frozenset({"Ready", "Disabled"})
 
 STOPPED_ENV = "DOTFILES_MEDIA_REMOTE_STOPPED"
 REINSTALL_ENV = "DOTFILES_PYTOOLS_REINSTALL"
@@ -133,7 +143,9 @@ def _start(vbs: pathlib.Path, exe: pathlib.Path) -> None:
     if not vbs.is_file():
         raise OSError(f"常駐の起動に必要なVBSがありません: {vbs}")
     arguments = _shortcut_arguments(vbs)
-    task_name = f"{_TEMP_TASK_PREFIX}{uuid.uuid4().hex}"
+    now = datetime.datetime.now(datetime.UTC)
+    _cleanup_stale_tasks(now)
+    task_name = _temp_task_name(now)
     # DETACHED_PROCESSだけではWindows OpenSSHの起動単位から独立せず、CIM起動ではSession0になる。
     # 一時タスクに既存VBSを実行させることで、非表示・対話セッション・接続終了後の寿命をそろえる。
     script = f"""
@@ -146,11 +158,6 @@ $sessions = @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" | ForE
     if ($owner.Sid -eq $identity.User.Value -and $_.SessionId -ne 0) {{ $_.SessionId }}
 }})
 if (-not $sessions.Count) {{ throw '同じユーザーの対話セッションがありません。Windowsへログオンして再実行してください。' }}
-Get-ScheduledTask -TaskPath '\\' -TaskName '{_TEMP_TASK_PREFIX}*' -ErrorAction SilentlyContinue |
-    Where-Object {{ $_.State -ne 'Running' }} |
-    ForEach-Object {{
-        Unregister-ScheduledTask -TaskName $_.TaskName -TaskPath $_.TaskPath -Confirm:$false -ErrorAction SilentlyContinue
-    }}
 $name = '{task_name}'
 $registered = $false
 try {{
@@ -181,7 +188,115 @@ try {{
 }}
 """
     logger.info(log_format.format_status("media-remote", "dotfiles-media-remote を再起動"))
-    result = common.run_subprocess(
+    result = _run_powershell(script, timeout=60.0)
+    if result is None or result.returncode != 0:
+        raise OSError(f"対話セッションでmedia-remoteを起動できない: {common.format_cli_error(result)}")
+
+
+def _temp_task_name(now: datetime.datetime) -> str:
+    return f"{_TEMP_TASK_PREFIX}{now.strftime(_TEMP_TASK_TIME_FORMAT)}-{uuid.uuid4().hex}"
+
+
+def _is_stale_task(name: str, state: str, last_run: datetime.datetime | None, now: datetime.datetime) -> bool:
+    """一時タスクが、起動中の他方のものではない残留かを返す。  pyfltr: allow-comment
+
+    Queued・Running・Unknownは他方の起動が進行中でありうるため残す。
+    新形式の名前は埋め込んだ起動時刻で古さを判定する。
+    時刻を持たない旧形式は登録日時を確実に得られないため、最終実行時刻で判定し、未実行なら残留とみなす。
+    旧形式は名前に時刻を入れる前の版だけが作り、その版との同時起動はpytoolsの更新をまたぐ場面に限られるためである。
+    いずれの形式にも当たらない名前は、他の用途のタスクでありうるため消さない。
+    """
+    if state not in _REMOVABLE_TASK_STATES:
+        return False
+    matched = _TEMP_TASK_NAME.fullmatch(name)
+    if matched is not None:
+        started = datetime.datetime.strptime(matched["started"], _TEMP_TASK_TIME_FORMAT).replace(tzinfo=datetime.UTC)
+        return now - started > _STALE_TASK_AGE
+    if _LEGACY_TEMP_TASK_NAME.fullmatch(name) is not None:
+        return last_run is None or now - last_run > _STALE_TASK_AGE
+    return False
+
+
+def _list_temp_tasks() -> list[tuple[str, str, datetime.datetime | None]] | None:
+    script = f"""
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$items = @(Get-ScheduledTask -TaskPath '\\' -TaskName '{_TEMP_TASK_PREFIX}*' -ErrorAction SilentlyContinue | ForEach-Object {{
+    $info = Get-ScheduledTaskInfo -InputObject $_
+    $lastRun = $null
+    if ($info.LastRunTime.Year -gt 2000) {{ $lastRun = ([DateTimeOffset]$info.LastRunTime).ToUnixTimeSeconds() }}
+    [pscustomobject]@{{ Name = $_.TaskName; State = [string]$_.State; LastRun = $lastRun }}
+}})
+ConvertTo-Json -InputObject $items -Compress
+"""
+    result = _run_powershell(script, timeout=30.0)
+    if result is None or result.returncode != 0:
+        logger.warning(
+            log_format.format_status("media-remote", f"一時タスクの残留を確認できない: {common.format_cli_error(result)}")
+        )
+        return None
+    try:
+        items = json.loads(result.stdout or "[]")
+        if isinstance(items, dict):
+            items = [items]
+        tasks: list[tuple[str, str, datetime.datetime | None]] = []
+        for item in items:
+            last_run = item.get("LastRun")
+            tasks.append(
+                (
+                    str(item["Name"]),
+                    str(item["State"]),
+                    None if last_run is None else datetime.datetime.fromtimestamp(int(last_run), datetime.UTC),
+                )
+            )
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        logger.warning(
+            log_format.format_status("media-remote", f"一時タスクの一覧を解釈できない: {error}: {result.stdout.strip()}")
+        )
+        return None
+    return tasks
+
+
+def _cleanup_stale_tasks(now: datetime.datetime) -> None:
+    tasks = _list_temp_tasks()
+    if tasks is None:
+        return
+    stale = [name for name, state, last_run in tasks if _is_stale_task(name, state, last_run, now)]
+    if not stale:
+        return
+    names = ", ".join(f"'{_ps_escape(name)}'" for name in stale)
+    script = f"""
+$ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+foreach ($name in @({names})) {{
+    try {{
+        Unregister-ScheduledTask -TaskName $name -TaskPath '\\' -Confirm:$false -ErrorAction Stop
+    }} catch {{
+        [Console]::Out.WriteLine($name)
+    }}
+}}
+"""
+    result = _run_powershell(script, timeout=30.0)
+    if result is None or result.returncode != 0:
+        failed = stale
+    else:
+        failed = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    removed = len(stale) - len(failed)
+    if removed:
+        logger.info(log_format.format_status("media-remote", f"一時タスクの残留を{removed}件削除"))
+    if failed:
+        logger.warning(
+            log_format.format_status(
+                "media-remote",
+                f"一時タスクの残留を{len(failed)}件削除できない: {', '.join(failed)}。"
+                "タスクスケジューラで権限と状態を確かめて手動で削除する",
+            )
+        )
+
+
+def _run_powershell(script: str, *, timeout: float) -> subprocess.CompletedProcess[str] | None:
+    return common.run_subprocess(
         [
             "powershell",
             "-NoProfile",
@@ -189,11 +304,9 @@ try {{
             "-EncodedCommand",
             base64.b64encode(script.encode("utf-16le")).decode("ascii"),
         ],
-        timeout=60.0,
+        timeout=timeout,
         tag="media-remote",
     )
-    if result is None or result.returncode != 0:
-        raise OSError(f"対話セッションでmedia-remoteを起動できない: {common.format_cli_error(result)}")
 
 
 def _startup_dir() -> pathlib.Path:

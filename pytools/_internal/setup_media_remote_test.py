@@ -1,4 +1,7 @@
 import base64
+import datetime
+import json
+import logging
 import os
 import pathlib
 import subprocess
@@ -287,15 +290,133 @@ def test_restart_after_reinstall_and_symptomatic_restart(
 
     assert outcome.failure is None
     assert killed == ([1, 2] if expected_kill else [])
-    assert len(launched) == int(expected_start)
+    scripts = [base64.b64decode(command[-1]).decode("utf-16le") for command in launched]
+    assert len(scripts) == (2 if expected_start else 0)
     if expected_start:
-        script = base64.b64decode(launched[0][-1]).decode("utf-16le")
+        listing, script = scripts
+        assert "Get-ScheduledTask -TaskPath '\\' -TaskName 'dotfiles-media-remote-*'" in listing
+        assert "Register-ScheduledTask" not in listing
+        assert "Unregister-ScheduledTask" not in listing
         assert str(vbs_path) in script
         assert "-LogonType Interactive" in script
         assert "SessionId -in $sessions" in script
-        assert "Get-ScheduledTask -TaskPath '\\' -TaskName 'dotfiles-media-remote-*'" in script
-        assert "$_.State -ne 'Running'" in script
+        assert "dotfiles-media-remote-*" not in script
         assert "Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue" in script
+
+
+_NOW = datetime.datetime(2026, 12, 9, 12, 0, 0, tzinfo=datetime.UTC)
+_HEX = "0123456789abcdef0123456789abcdef"
+
+
+@pytest.mark.parametrize(
+    ("name", "state", "last_run", "expected"),
+    [
+        (f"dotfiles-media-remote-20261209T114959Z-{_HEX}", "Ready", None, True),
+        (f"dotfiles-media-remote-20261209T114959Z-{_HEX}", "Disabled", None, True),
+        (f"dotfiles-media-remote-20261209T115000Z-{_HEX}", "Ready", None, False),
+        (f"dotfiles-media-remote-20261209T115959Z-{_HEX}", "Ready", None, False),
+        (f"dotfiles-media-remote-20261209T115959Z-{_HEX}", "Ready", _NOW - datetime.timedelta(hours=1), False),
+        (f"dotfiles-media-remote-20261201T000000Z-{_HEX}", "Queued", None, False),
+        (f"dotfiles-media-remote-20261201T000000Z-{_HEX}", "Running", None, False),
+        (f"dotfiles-media-remote-20261201T000000Z-{_HEX}", "Unknown", None, False),
+        (f"dotfiles-media-remote-{_HEX}", "Ready", None, True),
+        (f"dotfiles-media-remote-{_HEX}", "Ready", _NOW - datetime.timedelta(minutes=11), True),
+        (f"dotfiles-media-remote-{_HEX}", "Ready", _NOW - datetime.timedelta(minutes=1), False),
+        (f"dotfiles-media-remote-{_HEX}", "Running", None, False),
+        ("dotfiles-media-remote-manual", "Ready", None, False),
+        (f"dotfiles-media-remote-20261201T000000Z-{_HEX}-copy", "Ready", None, False),
+    ],
+)
+def test_is_stale_task(name: str, state: str, last_run: datetime.datetime | None, expected: bool) -> None:
+    assert setup_media_remote._is_stale_task(name, state, last_run, _NOW) is expected  # pylint: disable=protected-access
+
+
+def test_temp_task_name_is_judged_by_its_start_time() -> None:
+    name = setup_media_remote._temp_task_name(_NOW)  # pylint: disable=protected-access
+    is_stale = setup_media_remote._is_stale_task  # pylint: disable=protected-access
+    assert not is_stale(name, "Ready", None, _NOW + datetime.timedelta(minutes=10))
+    assert is_stale(name, "Ready", None, _NOW + datetime.timedelta(minutes=10, seconds=1))
+
+
+def _fake_task_scheduler(
+    listed: list[dict[str, object]], unregister_stdout: str
+) -> tuple[list[str], typing.Callable[..., subprocess.CompletedProcess[str]]]:
+    scripts: list[str] = []
+
+    def fake(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        script = base64.b64decode(command[-1]).decode("utf-16le")
+        scripts.append(script)
+        if "Get-ScheduledTask" in script:
+            return _ok(stdout=json.dumps(listed))
+        return _ok(stdout=unregister_stdout)
+
+    return scripts, fake
+
+
+def test_cleanup_removes_only_stale_tasks_and_warns_failures(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    stale_new = f"dotfiles-media-remote-20261209T100000Z-{_HEX}"
+    stale_legacy = f"dotfiles-media-remote-{_HEX}"
+    fresh = f"dotfiles-media-remote-20261209T115959Z-{_HEX}"
+    running = f"dotfiles-media-remote-20261209T100000Z-{'f' * 32}"
+    listed: list[dict[str, object]] = [
+        {"Name": stale_new, "State": "Ready", "LastRun": None},
+        {"Name": stale_legacy, "State": "Ready", "LastRun": int((_NOW - datetime.timedelta(days=1)).timestamp())},
+        {"Name": fresh, "State": "Ready", "LastRun": None},
+        {"Name": running, "State": "Running", "LastRun": None},
+    ]
+    scripts, fake = _fake_task_scheduler(listed, f"{stale_legacy}\r\n")
+    monkeypatch.setattr(setup_media_remote.common, "run_subprocess", fake)
+
+    with caplog.at_level(logging.INFO, logger=setup_media_remote.logger.name):
+        setup_media_remote._cleanup_stale_tasks(_NOW)  # pylint: disable=protected-access
+
+    assert len(scripts) == 2
+    unregister = scripts[1]
+    assert f"'{stale_new}'" in unregister and f"'{stale_legacy}'" in unregister
+    assert fresh not in unregister and running not in unregister
+    warnings = [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert "1件削除できない" in warnings[0] and stale_legacy in warnings[0]
+    assert any("1件削除" in record.getMessage() for record in caplog.records if record.levelno == logging.INFO)
+
+
+@pytest.mark.parametrize("listing_stdout", ["{broken", None])
+def test_cleanup_failure_warns_without_unregistering(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, listing_stdout: str | None
+) -> None:
+    calls: list[list[str]] = []
+
+    def fake(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str] | None:
+        calls.append(command)
+        return None if listing_stdout is None else _ok(stdout=listing_stdout)
+
+    monkeypatch.setattr(setup_media_remote.common, "run_subprocess", fake)
+
+    with caplog.at_level(logging.WARNING, logger=setup_media_remote.logger.name):
+        setup_media_remote._cleanup_stale_tasks(_NOW)  # pylint: disable=protected-access
+
+    assert len(calls) == 1
+    assert [record for record in caplog.records if record.levelno == logging.WARNING]
+
+
+def test_cleanup_reports_all_stale_tasks_when_unregister_fails(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    stale = f"dotfiles-media-remote-20261209T100000Z-{_HEX}"
+    listed: list[dict[str, object]] = [{"Name": stale, "State": "Ready", "LastRun": None}]
+
+    def fake(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str] | None:
+        script = base64.b64decode(command[-1]).decode("utf-16le")
+        return _ok(stdout=json.dumps(listed)) if "Get-ScheduledTask" in script else None
+
+    monkeypatch.setattr(setup_media_remote.common, "run_subprocess", fake)
+
+    with caplog.at_level(logging.WARNING, logger=setup_media_remote.logger.name):
+        setup_media_remote._cleanup_stale_tasks(_NOW)  # pylint: disable=protected-access
+
+    assert any(stale in record.getMessage() for record in caplog.records if record.levelno == logging.WARNING)
 
 
 @pytest.mark.usefixtures("startup_dir")
@@ -399,8 +520,8 @@ def test_symptomatic_restart_selects_and_stops_current_generation(
             outcome = setup_media_remote.run()
 
             assert outcome.failure is None
-            assert len(launched) == 1
-            assert "-EncodedCommand" in launched[0]
+            assert len(launched) == 2
+            assert all("-EncodedCommand" in command for command in launched)
             if current_target:
                 child.wait(timeout=10)
             else:
