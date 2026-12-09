@@ -1,5 +1,5 @@
 ---
-verified-digest: ec05b2d81b505cb475040140b80e0bbb98da7efa52387662c9ebe2783fab9b90
+verified-digest: b8a4e91643d7e8ec17ddd99b0a9773035064d94d77165e669edd3b6e44910569
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -96,6 +96,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 同日、WI 20261208-164434-001で2つの変更を入れた。
 失敗した`lane create`が先に保存した割当のWIを戻す変更と、統合準備中のレーンへbranchを動かさずにWIを足す経路（`lane_create._adds_wis_only`）である。
 その後にシナリオ`failed-reuse-vs-create`を足して全8シナリオ（43通り）を実行し、違反は無かった。
+同日、`lane_records.lane_limit`のdocstringを現行の算出（`min((N+9)//10, max(4, 論理CPU数//2))`）へ直した変更（WI 20261208-210517-001）の後にも全8シナリオ（43通り）を再実行し、違反は無かった。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |

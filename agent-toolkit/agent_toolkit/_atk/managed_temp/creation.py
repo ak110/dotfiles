@@ -22,6 +22,13 @@ SESSION_TEMP_PREFIX = "session"
 フックとagents_serverの双方が同じ領域を求めるため、両者が読み込む下位の層にあるこのモジュールで定義する。
 """
 
+READER_MATERIALS_PREFIX = "reader-materials"
+"""agents_serverがreader-fit-reviewの比較資料を保存するmanaged-tempの接頭辞。
+
+保存した成果物のコピーを担当が読む操作をフックが見分けるため、両者が読み込むこのモジュールで定義する。
+pyfltr: allow-comment
+"""
+
 
 def create_managed_temp(prefix: str) -> pathlib.Path:
     paths.require_valid_prefix(prefix)

@@ -43,6 +43,9 @@ def _material_error(name: str, reason: str, *, invalid_input: bool = True) -> Ac
             "絶対パスで補完して`start`を再発行する。reader-fit-reviewの`比較資料`は、Git管理の有無を問わず"
             '`{"比較元本文":"/保存先/旧本文.md","今回差分":"/保存先/差分.patch","現行本文":"/成果物.md"}`'
             "とし、複数成果物では同じ3項目のオブジェクト配列を渡す。計画別の範囲は`判定範囲差分`に別の保存先を渡す。"
+            "成果物が全てGit管理下でcommit済みなら、"
+            '`{"repository":"<作業ツリーの絶対パス>","base":"<比較元OID>","head":"<現行OID>","paths":["<相対パス>",...]}`'
+            "の1つのオブジェクトで全成果物を渡せる（pathsは成果物と同じ集合）。"
             "新規成果物だけ比較元本文へ`新規`、今回差分へ`全文`を指定できる。"
             "再レビューの`未解決事項`は保存ファイルの絶対パス、その絶対パスのJSON配列か`なし`だけを渡し、説明は保存物へ書く"
         ),
@@ -97,6 +100,8 @@ def _check_reader_unresolved(params: Mapping[str, str], review_kind: str) -> Non
         )
     _material_paths("未解決事項", unresolved)
 
+
+CARRIED_SCOPE = "前回の修正範囲の影響先を引き継ぐ"
 
 _HUNK_HEADER = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
@@ -262,6 +267,17 @@ def _check_reader_materials(params: Mapping[str, str], *, continuation: bool = F
             raise _material_error("比較元本文", "再レビューでは前回確認した本文が必要")
 
 
+def _scope_text(params: Mapping[str, str], *, continuation: bool) -> str:
+    """継続で`修正範囲`を省いた時は、担当が前回の影響先を捨てないよう引き継ぎを明示する。
+
+    担当は継続で渡された入力で前回の値を置き換えるため、比較元と対象コミットだけの値を送ると初回の影響先を失う。
+    pyfltr: allow-comment
+    """
+    if continuation and "修正範囲" not in params:
+        return CARRIED_SCOPE
+    return params.get("修正範囲", "")
+
+
 def prepare_reader_materials(params: Mapping[str, str], *, continuation: bool = False) -> Mapping[str, str]:
     comparison = params.get("比較資料")
     if comparison is None:
@@ -284,7 +300,7 @@ def prepare_reader_materials(params: Mapping[str, str], *, continuation: bool = 
         return result.stdout if result.returncode == 0 else b""
 
     try:
-        directory = managed_temp.create_managed_temp("reader-materials")
+        directory = managed_temp.create_managed_temp(managed_temp.READER_MATERIALS_PREFIX)
         saved = []
         for index, path in enumerate(materials["paths"]):
             files = {}
@@ -326,7 +342,7 @@ def prepare_reader_materials(params: Mapping[str, str], *, continuation: bool = 
         **params,
         "成果物": json.dumps([row["現行本文"] for row in saved], ensure_ascii=False),
         "比較資料": json.dumps(saved, ensure_ascii=False),
-        "修正範囲": f"{params.get('修正範囲', '')}（比較元: {base}、対象コミット: {head}）",
+        "修正範囲": f"{_scope_text(params, continuation=continuation)}（比較元: {base}、対象コミット: {head}）",
     }
     _check_reader_materials(prepared, continuation=continuation)
     return prepared
