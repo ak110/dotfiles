@@ -153,6 +153,7 @@ def _seed_manual_fixture_states(root: Path, patch: pytest.MonkeyPatch) -> dict[s
         (supervisor / state_file.HEARTBEAT).write_text(
             json.dumps({"pid": os.getpid(), "process": identity.payload()}), encoding="utf-8"
         )
+    _seed_manual_failure_streak(supervisor)
 
     def run_atk(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
         # pyfltr: allow-comment `atk config repos list --json`と同じ登録を返し、設定画面での変更も介入の選択肢へ反映する。
@@ -215,6 +216,25 @@ def _seed_manual_repositories(root: Path) -> None:
             times = path.stat()
             path.write_text(replaced, encoding="utf-8")
             os.utime(path, ns=(times.st_atime_ns, times.st_mtime_ns))
+
+
+def _seed_manual_failure_streak(supervisor: Path) -> None:
+    """スーパーバイザーが失敗し続けている操作を1件合成し、process-loop画面の要打ち手に失敗の行を出す。  pyfltr: allow-comment"""
+    path = supervisor / state_file.NAME
+    state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    now = datetime.datetime.now(datetime.UTC).timestamp()
+    state["failure_streaks"] = {
+        "launch": {
+            "reason": "agy: agy CLI failed",
+            "since": now - 2400,
+            "notified": True,
+            "logged": True,
+            "label": "オーケストレーターの起動",
+            "last": now,
+            "hint": "atk agents listで管理サービスが応答するかと、理由のengineを使えるかを確かめる",
+        }
+    }
+    path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
 
 
 def _manual_agent_listing(_include_terminated: bool) -> list[dict[str, typing.Any]]:
