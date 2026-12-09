@@ -141,7 +141,11 @@ def with_result_next_action(result: dict[str, Any], state_root: pathlib.Path | N
     result = result_projection.with_result_next_action(result, result.get("label"))
     if (successor := handoff_next_action.successor_next_action(result.get("session_id"), state_root)) is not None:
         return result_projection.append_result_next_action(result, successor)
-    if (status := result.get("status")) == "failed" and not result_projection.child_completion_next_action(result):
+    if (
+        (status := result.get("status")) == "failed"
+        and not result_projection.child_completion_next_action(result)
+        and not result_projection.refusal_next_action(result)
+    ):
         result = result_projection.append_result_next_action(
             result,
             session_handoff.result_next_action(result, state_root=state_root) or _FAILED_RESULT_NEXT_ACTION,

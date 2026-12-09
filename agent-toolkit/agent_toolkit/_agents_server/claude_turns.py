@@ -17,6 +17,7 @@ from agent_toolkit._agents_server import (
     configured_model,
     launch_requests,
     result_contract,
+    result_projection,
     resume_waits,
     service_turns,
     turn_state,
@@ -318,7 +319,14 @@ class ClaudeTurns(ClaudeRuntime):
         agent_message = result if isinstance(result, str) and result.strip() else session.agent_message
         error: dict[str, Any] | None = None
         errors = getattr(message, "errors", None)
-        if status == "completed" and not agent_message.strip():
+        if status != "interrupted" and getattr(message, "stop_reason", None) == "refusal":
+            status = "failed"
+            error = {
+                "type": result_projection.CLAUDE_REFUSAL_ERROR,
+                "message": "Claudeが依頼を拒否した（stop_reason=refusal）",
+                "stopReason": "refusal",
+            }
+        elif status == "completed" and not agent_message.strip():
             status = "failed"
             error = {"message": "Claude Agent SDK returned no assistant output"}
         if status == "failed":
