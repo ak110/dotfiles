@@ -456,7 +456,7 @@ async def test_public_start_resolves_roles_to_required_engineering_stage(tmp_pat
             "変更画面": '["screen.html"]',
             "同種の既存画面": "なし",
             "主要シナリオ": "操作",
-            "ユーザー像": "/docs/screen-policy.md#ユーザー像",
+            "ユーザー像": str(tmp_path / "screen-policy.md"),
             "検証環境": "Linux",
             "引き継ぎ記録先": str(tmp_path / "handoff.md"),
             "round": "1",
@@ -468,6 +468,8 @@ async def test_public_start_resolves_roles_to_required_engineering_stage(tmp_pat
     if role == "wi-draft-review":
         for key in ("原稿", "要求原本"):
             pathlib.Path(inputs[key]).write_text("# 資料\n", encoding="utf-8")
+    if role == "usability-review":
+        pathlib.Path(inputs["ユーザー像"]).write_text("## ユーザー像\n", encoding="utf-8")
     await mcp_tools.start(str(tmp_path), subagent_md_path=role, extra_params=inputs)
     assert manager.start.await_args.args[0] == expected
     assert "usage" not in manager.start.await_args.kwargs

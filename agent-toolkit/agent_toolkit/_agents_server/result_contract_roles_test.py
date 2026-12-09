@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import pathlib
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 
@@ -240,7 +241,7 @@ def _usability_session(screens: list[str] | None = None) -> state.SessionState:
             "変更画面": json.dumps(_SCREENS[:1] if screens is None else screens, ensure_ascii=False),
             "同種の既存画面": "なし（検索語: 設定、範囲: 全画面）",
             "主要シナリオ": "既定のホストを設定して保存する",
-            "ユーザー像": "/docs/screen-policy.md#ユーザー像",
+            "ユーザー像": f"`{role.parent / 'usability-review.parent.md'}`「ユーザー像」",
             "検証環境": "http://127.0.0.1:8000/",
             "引き継ぎ記録先": "/managed-temp/usability.md",
             "round": "1",
@@ -301,7 +302,19 @@ def test_usability_launch_rejects_changed_screens_other_than_array(value: str) -
     role = task_documents.require_role_document(launch_prompts.PLUGIN_ROOT, "usability-review")
     with pytest.raises(ActionableError) as error:
         launch_requests_materials._check_explore_materials(role, {"変更画面": value})  # noqa: SLF001
-    assert "1画面を1要素" in str(error.value.next_action)
+    assert "1画面か1種類の通知を1要素" in str(error.value.next_action)
+
+
+def test_usability_launch_requires_existing_user_persona_file(tmp_path: pathlib.Path) -> None:
+    role = task_documents.require_role_document(launch_prompts.PLUGIN_ROOT, "usability-review")
+    screens = json.dumps(_SCREENS[:1], ensure_ascii=False)
+    with pytest.raises(ActionableError, match="ユーザー像"):
+        launch_requests_materials._check_explore_materials(
+            role, {"変更画面": screens, "ユーザー像": str(tmp_path / "missing.md")}
+        )  # noqa: SLF001
+    policy = tmp_path / "screen-policy.md"
+    policy.write_text("## ユーザー像\n", encoding="utf-8")
+    launch_requests_materials._check_explore_materials(role, {"変更画面": screens, "ユーザー像": f"`{policy}`「ユーザー像」"})  # noqa: SLF001
 
 
 def test_usability_launch_accepts_single_screen_array() -> None:
