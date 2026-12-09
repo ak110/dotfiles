@@ -212,8 +212,8 @@ async def test_cooldown_expiry_updates_visible_states(browser_harness: _BrowserH
     await page.keyboard.press("Enter")
     detail = page.locator("#detail-dialog")
     await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("inbox")
-    # 保存済みの期限は詳細のメタデータに保存値のまま残り、解除日時としては示さない。
-    await playwright.async_api.expect(detail.locator("#detail-metadata")).to_contain_text(deadline)
+    # pyfltr: allow-comment 保存済みの期限はcooldown_untilに共通の日時の書式で残り、解除日時としては示さない。
+    await playwright.async_api.expect(detail.locator("#detail-metadata")).to_contain_text("cooldown_until2099-01-02 09:00")
     await playwright.async_api.expect(detail.locator("#detail-metadata")).not_to_contain_text("解除日時")
     await detail.locator("#detail-more > summary").click()
     await detail.locator("#delete-button").click()
@@ -224,7 +224,7 @@ async def test_cooldown_expiry_updates_visible_states(browser_harness: _BrowserH
     await page.locator('.entry-select[data-key="verify.md"]').click()
     detail = page.locator("#detail-dialog")
     await playwright.async_api.expect(detail.locator("#detail-state")).to_have_text("cooldown")
-    await playwright.async_api.expect(detail.locator("#detail-metadata")).to_contain_text(deadline)
+    await playwright.async_api.expect(detail.locator("#detail-metadata")).to_contain_text("cooldown_until2099-01-02 09:00")
     await detail.locator("#detail-more > summary").click()
     await detail.locator("#delete-button").click()
     deletion = page.get_by_role("dialog", name="削除の確認")

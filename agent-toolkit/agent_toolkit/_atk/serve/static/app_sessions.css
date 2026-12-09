@@ -724,27 +724,17 @@ body[data-screen="agents"] {
   text-overflow: ellipsis;
 }
 
-#screen-sessions .session-tree-row[data-compact="true"]:has(> .session-cwd) {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 11.5rem) auto;
-}
+#screen-sessions .session-tree-row[data-compact="true"] .session-open-action { display: none; }
+/* pyfltr: allow-comment 題名をリンクとして項目の外に置く行も、他の行と同じ2段・同じ高さに組む。 */
 #screen-sessions .session-tree-row[data-compact="true"] > .session-cwd {
-  padding: 0 var(--space-2);
-  align-self: center;
-  overflow-x: auto;
-  scrollbar-width: none;
+  box-sizing: border-box;
+  block-size: calc(var(--space-3) + 1lh);
+  padding: var(--space-3) var(--space-4) 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#screen-sessions .session-tree-row[data-compact="true"]:has(> .session-cwd) > .session-item {
-  grid-column: 2;
-  padding-inline: var(--space-1);
-}
-#screen-sessions .session-tree-row[data-compact="true"]:has(> .session-cwd) .session-meta { max-inline-size: 100%; }
-#screen-sessions .session-tree-row[data-compact="true"] .session-open-action { display: none; }
-#screen-sessions .session-tree-row[data-compact="true"]:has(> .session-cwd) > :is(.session-tree-toggle, .session-tree-leaf) {
-  grid-column: 3;
-  grid-row: 1;
-}
+#screen-sessions .session-tree-row[data-compact="true"]:has(> .session-cwd) > .session-item { min-block-size: 0; padding-block-start: 0; }
 #screen-sessions .session-omitted {
   margin-block: var(--space-2);
   text-align: center;

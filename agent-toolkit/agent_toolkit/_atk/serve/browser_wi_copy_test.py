@@ -90,12 +90,15 @@ async def test_entry_copy_button_copies_filename_and_summary_without_selecting(
             width: summaryRect.width,
             prefixWidth: context.measureText(summary.textContent.slice(0, 6) + '…').width,
             summaryLeft: summaryRect.left,
-            statusRight: statusRect.right
+            summaryTop: summaryRect.top,
+            statusRight: statusRect.right,
+            statusBottom: statusRect.bottom
           };
         }""")
         assert metrics["width"] >= metrics["prefixWidth"], metrics
         assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-        assert metrics["summaryLeft"] >= metrics["statusRight"], metrics
+        # pyfltr: allow-comment 題名はラベルの右（広い幅）か、ラベルの段の下（狭い幅の段組み）に置き、ラベルと重ねない。
+        assert metrics["summaryLeft"] >= metrics["statusRight"] or metrics["summaryTop"] >= metrics["statusBottom"], metrics
 
     assert visible_summary
     await assert_readable()
