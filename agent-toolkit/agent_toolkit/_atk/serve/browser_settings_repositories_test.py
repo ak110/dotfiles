@@ -84,11 +84,13 @@ async def test_repositories_are_ordered_by_url_headed_by_short_name_and_removal_
           const box = node => node.getBoundingClientRect();
           const remove = [...footer.querySelectorAll("button")].find(node => node.textContent === "登録を削除");
           const save = footer.querySelector('button[type="submit"]');
-          return {footer: box(footer).left, remove: box(remove).left, removeRight: box(remove).right, save: box(save).left};
+          return {footer: box(footer).left, remove: box(remove).left, removeRight: box(remove).right,
+            removeBottom: box(remove).bottom, save: box(save).left, saveTop: box(save).top};
         }"""
     )
     assert abs(boxes["remove"] - boxes["footer"]) <= 1, boxes
-    assert boxes["save"] - boxes["removeRight"] >= width / 6, boxes
+    # pyfltr: allow-comment 狭い幅は保存の結果の欄を保存ボタンの横に確保するため、削除を保存の上の行へ分ける。
+    assert boxes["save"] - boxes["removeRight"] >= width / 6 or boxes["removeBottom"] <= boxes["saveTop"], boxes
     await expect(remove).to_have_class(re.compile(r"\bbutton-danger\b"))
     await expect(save).to_have_class(re.compile(r"\bbutton-primary\b"))
     await remove.scroll_into_view_if_needed()

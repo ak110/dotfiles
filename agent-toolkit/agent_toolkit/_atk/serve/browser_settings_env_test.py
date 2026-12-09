@@ -64,7 +64,7 @@ async def test_host_env_editor_masks_preserves_overwrites_and_deletes(screen_har
         await page.set_viewport_size({"width": 1280, "height": 720})
     await field.fill((await field.input_value()).replace("us-east-1", "eu-west-1"))
     await row.get_by_role("button", name="保存", exact=True).click()
-    await expect(row.locator("[data-row-result]")).to_contain_text("保存しました")
+    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
     assert env_values.parse(config.resolve_mutable_setting("claude_payg_env"))["ANTHROPIC_API_KEY"] == "fixture-private"
     await page.reload()
     await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="接続・資格情報", exact=True).click()
@@ -78,7 +78,7 @@ async def test_host_env_editor_masks_preserves_overwrites_and_deletes(screen_har
     assert env_values.parse(config.resolve_mutable_setting("claude_payg_env"))["ANTHROPIC_API_KEY"] == "fixture-replaced"
     await field.fill("AWS_REGION=eu-west-1")
     await row.get_by_role("button", name="保存", exact=True).click()
-    await expect(row.locator("[data-row-result]")).to_contain_text("保存しました")
+    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
     assert env_values.parse(config.resolve_mutable_setting("claude_payg_env")) == {"AWS_REGION": "eu-west-1"}
     assert env_values.parse(config_settings.load_config()["claude_payg_env"]) == {"AWS_REGION": "eu-west-1"}
     assert "fixture-private" not in json.dumps(responses) and "fixture-replaced" not in json.dumps(responses)

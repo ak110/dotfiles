@@ -130,34 +130,37 @@ function enqueue(host, job) {
   return next;
 }
 
-function showSaving(row) {
-  row.element.toggleAttribute("data-saving", Boolean(row.pending));
-  if (!row.pending) return;
-  const message = rowSavable(row) ? "前の値を保存中" : "保存中";
-  if (row.result.firstElementChild?.classList.contains("inline-loading") && row.result.textContent === message) return;
-  row.result.setAttribute("role", "status");
+// pyfltr: allow-comment 保存中と保存の結果は保存ボタンの横の欄に短く出し、後続の行を押し出さない。失敗だけは原因の行の下に出す。
+function showSaving(record) {
+  const rows = record.collect();
+  for (const row of rows) row.element.toggleAttribute("data-saving", Boolean(row.pending));
+  const pending = rows.filter(row => row.pending);
+  if (!pending.length) return;
+  const message = pending.some(rowSavable) ? "前の値を保存中" : "保存中";
+  if (record.outcome.firstElementChild?.classList.contains("inline-loading") && record.outcome.textContent === message) return;
   const progress = document.createElement("span");
   progress.className = "inline-loading";
   progress.textContent = message;
-  row.result.replaceChildren(progress);
-  if (row.result.previousElementSibling === row.item.footer) revealResult(row);
+  record.outcome.setAttribute("role", "status");
+  record.outcome.replaceChildren(progress);
 }
 
 function showResult(row, message, failed) {
-  row.result.setAttribute("role", failed ? "alert" : "status");
-  row.result.textContent = message;
-  revealResult(row);
+  if (failed) {
+    row.result.setAttribute("role", "alert");
+    row.result.textContent = message;
+    revealResult(row.result, row.item);
+    return;
+  }
+  row.result.textContent = "";
+  if (row.item.collect().some(other => other.pending)) return;
+  row.item.outcome.setAttribute("role", "status");
+  row.item.outcome.textContent = message;
 }
 
-function revealResult(row) {
+function revealResult(result, record) {
   const active = document.activeElement;
-  if (active && row.item.block?.contains(active) && active.matches("button")) {
-    row.result.scrollIntoView({block: "nearest"});
-    if (row.result.previousElementSibling === row.item.footer) {
-      const bounds = active.getBoundingClientRect();
-      if (bounds.top < 0 || bounds.bottom > window.innerHeight) active.scrollIntoView({block: "center"});
-    }
-  }
+  if (active && record.block?.contains(active) && active.matches("button")) result.scrollIntoView({block: "nearest"});
 }
 
 // 直列送信した保存のうち、最後に受け付けた操作の結果だけを入力欄と表示へ反映する。  pyfltr: allow-comment
@@ -181,20 +184,19 @@ function saveRows(rows) {
       await loadHost(row.host, {fresh: true});
       if (row.pending !== save) return;
       row.pending = null;
+      message ??= "保存しました。";
       const refreshed = entries.get(row.host);
       if (!failed && refreshed?.state !== "ready") {
         // 保存は成功したが読み直せなかった時は、入力した値を保存済みとして扱い、古い値へ戻さない。  pyfltr: allow-comment
         row.inputs.forEach((input, index) => {
           if (input.value === submitted[index]) input.dataset.initialValue = submitted[index];
         });
-        message = "保存しました。";
       } else if (!failed) {
         row.inputs.forEach((input, index) => {
           if (input.value === submitted[index]) input.value = input.dataset.initialValue;
         });
-        message = row.describe();
       }
-      showSaving(row);
+      showSaving(row.item);
       showResult(row, message, failed);
       updateUnsaved();
     });
@@ -240,9 +242,15 @@ function updateUnsaved() {
   const dirty = view.records().filter(record => {
     const rows = record.collect();
     const unsaved = rows.some(rowDirty);
-    if (unsaved && !rows.some(rowSavable)) record.submit.setAttribute("aria-disabled", "true");
-    else record.submit.removeAttribute("aria-disabled");
-    for (const row of rows) showSaving(row);
+    const savable = rows.some(rowSavable);
+    // pyfltr: allow-comment 変更が無い間と保存中は押せない。入力を保存済みの値へ戻すと再び押せなくなる。
+    record.submit.setAttribute("aria-disabled", String(!savable));
+    showSaving(record);
+    // pyfltr: allow-comment 入力を保存済みの値へ戻した行の古い失敗は、もう当てはまらないため消す。
+    for (const row of rows) {
+      if (!rowDirty(row) && row.result.getAttribute("role") === "alert") row.result.textContent = "";
+    }
+    if (savable && !rows.some(row => row.pending) && record.outcome.getAttribute("role") === "status") record.outcome.textContent = "";
     record.unsaved.hidden = !unsaved;
     return unsaved;
   });

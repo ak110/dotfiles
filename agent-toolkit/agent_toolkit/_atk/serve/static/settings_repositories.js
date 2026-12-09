@@ -67,35 +67,27 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       });
       return payload;
     };
-    shared.describe = () => "保存しました。";
-    const table = element("table", "", "settings-repository-hosts");
-    table.createCaption().textContent = "ホストごと";
-    const head = table.createTHead().insertRow();
-    for (const title of ["ホスト", ...REPOSITORY_HOST_FIELDS]) {
-      const cell = element("th", title);
-      cell.scope = "col";
-      head.append(cell);
-    }
-    record.hostBody = table.createTBody();
-    record.rows.append(common, table);
+    // pyfltr: allow-comment ホストごとの欄も共通欄と同じラベルと入力欄の2列にし、同じ節の入力欄の左端と幅をそろえる。
+    record.hostBody = element("div", "", "settings-repository-hosts");
+    record.hostBody.setAttribute("role", "group");
+    record.hostBody.setAttribute("aria-label", "ホストごと");
+    record.rows.append(common, record.hostBody);
     record.footer.after(shared.result);
     record.sharedRow = shared;
     // pyfltr: allow-comment 取り消せない操作のため、保存から離して左端に置き、危険な操作の見た目で示す。
     const remove = button("登録を削除", () => {
-      if (window.confirm(`${repo}の登録を削除しますか？`)) actions.run("", {action: "repo", operation: "remove", repo}, record.outcome);
-    }, "button-danger settings-repository-remove");
+      if (window.confirm(`${repo}の登録を削除しますか？`)) void actions.run("", {action: "repo", operation: "remove", repo}, record.outcome);
+    }, "button-danger settings-form-start");
     record.footer.prepend(remove);
     record.collect = () => [shared, ...record.hostRows.values()];
     return record;
   }
 
   function newRepositoryHostRow(record, repo, host) {
-    const tr = element("tr");
-    const row = createRow(record, host, tr);
+    const group = element("fieldset", "", "settings-repository-host");
+    const row = createRow(record, host, group);
     row.result.id = `settings-row-result-${nextFieldId()}`;
-    const name = element("th", hostLabel(host));
-    name.scope = "row";
-    tr.append(name, element("td"), element("td"));
+    group.append(element("legend", hostLabel(host)), element("div", "", "settings-repository-host-fields"));
     row.payload = () => {
       const [path, loop] = row.inputs;
       const payload = {action: "repo", operation: "set", repo};
@@ -103,36 +95,33 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       if (changesRepositoryField(row, 1)) payload.process_loop = loop.value === "true";
       return payload;
     };
-    row.describe = () => "保存しました。";
     return row;
   }
 
   function fillRepositoryHostRow(row, repo) {
-    const tr = row.element;
-    const [, pathCell, loopCell] = tr.cells;
-    pathCell.replaceChildren();
-    loopCell.replaceChildren();
+    const fields = row.element.querySelector(".settings-repository-host-fields");
+    fields.replaceChildren();
     row.inputs = [];
     const entry = getState().entries.get(row.host);
     if (!entry?.data?.settings) {
-      if (!entry || entry.state === "loading") pathCell.append(element("span", "取得中", "inline-loading"));
-      else pathCell.append(element("span", "取得できません", "settings-host-error"));
-      loopCell.append(row.result, row.note);
+      if (!entry || entry.state === "loading") fields.append(element("span", "取得中", "inline-loading"));
+      else fields.append(element("span", "取得できません", "settings-host-error"));
+      fields.append(row.result, row.note);
       return;
     }
-    // pyfltr: allow-comment 狭い幅は列見出しを隠すため、各欄に項目名を出す。読み上げは入力欄のaria-labelが担う。
-    const fieldLabel = text => {
-      const label = element("span", text, "settings-repository-field-label");
-      label.setAttribute("aria-hidden", "true");
-      return label;
-    };
     const [pathTitle, loopTitle] = REPOSITORY_HOST_FIELDS;
     const path = control();
     path.setAttribute("aria-label", `${hostLabel(row.host)}の${pathTitle}`);
     const loop = control(["true", "false"], false, BOOLEAN_LABELS);
     loop.setAttribute("aria-label", `${hostLabel(row.host)}の${loopTitle}`);
-    pathCell.append(fieldLabel(pathTitle), path);
-    loopCell.append(fieldLabel(loopTitle), loop, row.result, row.note);
+    for (const [title, input] of [[pathTitle, path], [loopTitle, loop]]) {
+      const wrapper = element("div", "", "settings-field");
+      const caption = element("label", title);
+      caption.htmlFor = input.id;
+      wrapper.append(caption, input);
+      fields.append(wrapper);
+    }
+    fields.append(row.result, row.note);
     row.inputs = [path, loop];
     row.saved = undefined;
     const attributes = entry.data.repositories?.[repo];
@@ -218,9 +207,10 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     setValue(fields.platforms, "linux,windows");
     const submit = element("button", "追加", "button-primary");
     submit.type = "submit";
-    const footer = element("div", "", "form-actions");
-    footer.append(submit);
-    form.append(footer, output);
+    const footer = element("div", "", "form-actions settings-form-actions");
+    output.className = "settings-item-result";
+    footer.append(output, submit);
+    form.append(footer);
     form.addEventListener("submit", event => {
       event.preventDefault();
       const payload = {action: "repo", operation: "add", repo: fields.repo.value, edit: fields.edit.value, platforms: joinList(fields.platforms.value)};
@@ -234,7 +224,9 @@ export function createRepositorySection({sections, repositories, data, ready, ge
         addRepository.open = false;
       });
     });
-    addRepository.append(form);
+    const body = element("div", "", "settings-row-body");
+    body.append(form);
+    addRepository.append(body);
     return addRepository;
   }
 

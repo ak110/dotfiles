@@ -28,8 +28,11 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
     const body = element("div", "", "settings-row-body");
     if (hostData.temporary.until) body.append(element("p", `有効期限: ${formatDisplayTime(hostData.temporary.until)}`));
     const keys = Object.keys(hostData.settings).filter(key => hostData.settings[key].temporary && !hostData.settings[key].read_only);
-    const output = element("p", "", "settings-row-result");
-    output.setAttribute("role", "status");
+    const output = element("p", "", "settings-item-result");
+    // pyfltr: allow-comment 保存の後の再描画で行を作り直しても、直前の結果の表示を引き継ぐ。
+    const previous = block?.querySelector(".settings-item-result");
+    output.setAttribute("role", previous?.getAttribute("role") ?? "status");
+    output.textContent = previous?.textContent ?? "";
     if (keys.length) {
       const form = element("form", "", "settings-temporary-form");
       const keyField = control(keys);
@@ -58,18 +61,23 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       untilWrapper.append(untilLabel, until);
       const submit = element("button", "一時指定を保存", "button-primary");
       submit.type = "submit";
-      const footer = element("div", "", "form-actions");
-      footer.append(submit);
-      if (entries.length) footer.prepend(button("一時指定を全解除", () => actions.run(host, {action: "temporary-clear"}, output)));
-      form.append(keyWrapper, valueWrapper, untilWrapper, footer);
+      const footer = element("div", "", "form-actions settings-form-actions");
+      footer.append(output, submit);
+      // pyfltr: allow-comment 全解除は一時指定が無い間も押せない状態で置き、保存の後に保存ボタンの並びを変えない。
+      const clear = button("一時指定を全解除", () => {
+        if (clear.getAttribute("aria-disabled") !== "true") void actions.run(host, {action: "temporary-clear"}, output);
+      }, "button-secondary");
+      clear.setAttribute("aria-disabled", String(!entries.length));
+      const clearRow = element("div", "", "settings-temporary-clear");
+      clearRow.append(clear);
+      form.append(clearRow, keyWrapper, valueWrapper, untilWrapper, footer);
       form.addEventListener("submit", event => {
         event.preventDefault();
         void actions.run(host, {action: "temporary", key: keyField.value, value: valueField.value,
           until: until.value ? new Date(until.value).toISOString() : null}, output);
       });
       body.append(form);
-    }
-    body.append(output);
+    } else body.append(output);
     replacement.append(body);
     if (block) block.replaceWith(replacement);
     else group.append(replacement);
@@ -130,24 +138,29 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       const summary = element("summary");
       summary.append(element("strong", "engine-order", "settings-row-label"));
       const rowBody = element("div", "", "settings-row-body");
-      const field = element("div", "", "settings-engine-order-field");
-      const label = element("label", "engine-order", "visually-hidden");
+      // pyfltr: allow-comment 他の*_modelの行と同じラベルと入力欄の2列にし、適用は入力欄の右端の下に置く。
+      const field = element("div", "", "settings-field");
+      const label = element("label", "共通");
       engineOrderSelect = control([""], false, {"": "未選択"});
+      engineOrderSelect.setAttribute("aria-label", "engine-order");
       label.htmlFor = engineOrderSelect.id;
       engineOrderSelect.addEventListener("change", () => {
         engineOrderTouched = true;
         renderEngineOrders();
       });
       engineOrderChanges = element("div", "", "settings-comparison-scroll");
-      const output = element("p", "", "settings-row-result");
+      const output = element("p", "", "settings-item-result");
       output.setAttribute("role", "status");
       engineOrderApply = button("適用", () => {
         if (engineOrderApply.getAttribute("aria-disabled") === "true") return undefined;
         const name = engineOrderSelect.value;
         return actions.run("", {action: "engine-order", engine_order: name}, output, `${name} を保存しました。`);
       });
-      field.append(label, engineOrderSelect, engineOrderApply);
-      rowBody.append(field, engineOrderChanges, output);
+      engineOrderApply.classList.add("button-primary");
+      const footer = element("div", "", "form-actions settings-form-actions");
+      footer.append(output, engineOrderApply);
+      field.append(label, engineOrderSelect);
+      rowBody.append(field, engineOrderChanges, footer);
       item.append(summary, rowBody);
       engineOrderBlock.append(item);
     }

@@ -26,6 +26,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
+from agent_toolkit._testing.serve_browser_layout_support import assert_aligned, element_boxes
 from agent_toolkit._testing.serve_browser_support import _browser_fixture  # noqa: F401  # pylint: disable=unused-import
 
 pytestmark = [pytest.mark.browser]
@@ -55,7 +56,7 @@ async def test_repository_short_name_save_refreshes_existing_work_list(screen_ha
             await _open_setting(repository)
         await repository.get_by_label("短縮名", exact=True).fill(saved)
         await repository.get_by_role("button", name="保存", exact=True).click()
-        await expect(repository.locator(".settings-item-form > [data-row-result]")).to_have_text("保存しました。")
+        await expect(repository.locator(".settings-item-result")).to_have_text("保存しました。")
         await page.locator(".app-nav:visible").get_by_role("link", name="ワークアイテム", exact=True).click()
         await expect(row).to_have_text(shown)
 
@@ -87,6 +88,7 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
     permission = item.get_by_label("編集可否")
     save = item.get_by_role("button", name="保存", exact=True)
     result = item.locator(".settings-item-form > [data-row-result]")
+    outcome = item.locator(".settings-item-result")
     expect = playwright.async_api.expect
     await name.fill("業務")
     await permission.select_option("awi")
@@ -100,10 +102,10 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
     await page.route("**/api/settings", wait_before_saving)
     try:
         await save.focus()
-        await save.evaluate("button => button.scrollIntoView({block: 'end'})")
+        await save.evaluate("button => button.parentElement.scrollIntoView({block: 'end'})")
         await save.press("Enter")
-        await expect(result).to_have_text("保存中")
-        await expect(result).to_be_in_viewport(ratio=1)
+        await expect(outcome).to_have_text("保存中")
+        await expect(outcome).to_be_in_viewport(ratio=1)
         await expect(save).to_be_focused()
         await expect(save).to_be_in_viewport(ratio=1)
         await _screenshot(page, f"{suffix}-pending")
@@ -122,7 +124,8 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
 
     await permission.select_option("allow")
     await save.press("Enter")
-    await expect(result).to_have_text("保存しました。")
+    await expect(outcome).to_have_text("保存しました。")
+    await expect(result).to_have_text("")
     await _screenshot(page, f"{suffix}-saved")
     await page.goto(screen_harness.base_url + "/")
     await expect(page.locator(".entry-row:has(a[data-key='repo-boundary.md']) .target-repo-cell")).to_have_text("業務")
@@ -262,7 +265,8 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     await port.get_by_label("browser-test", exact=True).fill("54002")
     await port.get_by_role("button", name="保存").click()
     expect = playwright.async_api.expect
-    await expect(port.locator("[data-row-result]")).to_have_text("保存しました: 54002。")
+    await expect(port.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect(port.get_by_label("browser-test", exact=True)).to_have_value("54002")
     await expect(port.get_by_role("alert")).to_have_count(0)
     port_note = port.locator(".settings-row-note")
     await expect(port_note).to_contain_text("実効値: 54001（AGENT_TOOLKIT_CONFIG_SERVE_PORT）")
@@ -277,11 +281,10 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
 
 
 @pytest.mark.parametrize("mobile", [False, True])
-@pytest.mark.cpu_limit(1.0, reason="実サーバーで既定値への戻しと既定値の保存を2回ずつ往復させる（CPU実測0.61秒）。")
+@pytest.mark.cpu_limit(1.0, reason="実サーバーで既定値と異なる値と既定値の保存を往復させる。")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_pinned_setting_returns_to_default_and_default_value_is_not_pinned(
-    screen_harness: _ScreenHarness, mobile: bool
-) -> None:
+async def test_saving_the_default_value_removes_the_saved_value(screen_harness: _ScreenHarness, mobile: bool) -> None:
+    # pyfltr: allow-comment 既定値へ戻すには既定値を入力して保存する。保存値か既定値かの区別は画面に出さない。
     config.save_mutable_settings({"agents_concurrency": "2.5x"})
     default = config_settings.MUTABLE_KEY_DEFAULTS["agents_concurrency"]
     expect = playwright.async_api.expect
@@ -294,30 +297,18 @@ async def test_pinned_setting_returns_to_default_and_default_value_is_not_pinned
     else:
         await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
     row = page.locator('[data-setting="agents_concurrency"]')
-    summary = row.locator(":scope > summary")
     await _open_setting(row)
     note = row.locator(".settings-row-note")
     await expect(note).to_be_hidden()
-    clear = row.get_by_role("button", name="既定値に戻す", exact=True)
-    await expect(clear).to_have_accessible_description("browser-test")
-    await clear.focus()
-    await page.keyboard.press("Enter")
-    await expect(row.locator("[data-row-result]")).to_have_text("保存値を外しました。")
-    await expect(note).to_be_hidden()
-    await expect(clear).to_have_count(0)
-    await expect(row.get_by_label("browser-test", exact=True)).to_have_value(default)
-    await expect(row.get_by_label("browser-test", exact=True)).to_be_focused()
-    assert "agents_concurrency" not in config_settings.load_config()
-    await summary.click()
-    await summary.click()
+    await expect(row.get_by_role("button", name="既定値に戻す", exact=True)).to_have_count(0)
+    await expect(row).to_contain_text(f"既定値: {default}")
     field = row.get_by_label("browser-test", exact=True)
-    await field.fill("2x")
-    await row.get_by_role("button", name="保存").click()
-    await expect(note).to_be_hidden()
+    await expect(field).to_have_value("2.5x")
     await field.fill(default)
     await row.get_by_role("button", name="保存").click()
-    await expect(row.locator("[data-row-result]")).to_have_text(f"保存しました: {default}（既定値と同じため保存値を外した）。")
+    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
     await expect(note).to_be_hidden()
+    await expect(field).to_have_value(default)
     assert "agents_concurrency" not in config_settings.load_config()
 
 
@@ -350,19 +341,19 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     await expect(row.locator(".settings-row-note")).to_have_text(
         f"実効値: {concurrency}（AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY）"
     )
-    await row.get_by_role("button", name="既定値に戻す", exact=True).click()
-    await expect(row.locator("[data-row-result]")).to_have_text("保存値を外しました。")
+    await row.get_by_label("browser-test", exact=True).fill(concurrency)
+    await row.get_by_role("button", name="保存").click()
+    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
     await expect(row.locator(".settings-row-note")).to_have_text(
         f"実効値: {concurrency}（AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY）"
     )
     assert "agents_concurrency" not in config_settings.load_config()
     await row.get_by_label("browser-test", exact=True).fill("2x")
     await row.get_by_role("button", name="保存").click()
+    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
     await row.get_by_label("browser-test", exact=True).fill(concurrency)
     await row.get_by_role("button", name="保存").click()
-    await expect(row.locator("[data-row-result]")).to_have_text(
-        f"保存しました: {concurrency}（既定値と同じため保存値を外した）。"
-    )
+    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
     await expect(row.locator(".settings-row-note")).to_have_text(
         f"実効値: {concurrency}（AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY）"
     )
@@ -374,9 +365,7 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     await _open_setting(row)
     await row.get_by_label("browser-test", exact=True).fill(concurrency)
     await row.get_by_role("button", name="保存").click()
-    await expect(row.locator("[data-row-result]")).to_have_text(
-        f"保存しました: {concurrency}（既定値と同じため保存値を外した）。"
-    )
+    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
     await expect(row.get_by_role("alert")).to_have_count(0)
     await expect(row.locator(".settings-row-note")).to_have_text("実効値: 3x（AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY）")
     assert "agents_concurrency" not in config_settings.load_config()
@@ -384,8 +373,9 @@ async def test_override_with_the_default_value_is_not_shown_as_following_the_def
     await page.reload()
     await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
     await _open_setting(row)
-    await row.get_by_role("button", name="既定値に戻す", exact=True).click()
-    await expect(row.locator("[data-row-result]")).to_have_text("保存値を外しました。")
+    await row.get_by_label("browser-test", exact=True).fill(concurrency)
+    await row.get_by_role("button", name="保存").click()
+    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
     await expect(row.get_by_role("alert")).to_have_count(0)
     assert "agents_concurrency" not in config_settings.load_config()
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY")
@@ -413,8 +403,8 @@ async def test_settings_save_notice_is_visible_at_bottom_of_narrow_screen(
     await save.focus()
     await save.evaluate("(button) => { button.closest('main').scrollTop += button.getBoundingClientRect().bottom - 345; }")
     await page.keyboard.press("Enter")
-    notice = port.locator("[data-row-result]")
-    await playwright.async_api.expect(notice).to_contain_text("保存しました: 54002。")
+    notice = port.locator(".settings-item-result")
+    await playwright.async_api.expect(notice).to_have_text("保存しました。")
     await playwright.async_api.expect(notice).to_be_in_viewport()
     await playwright.async_api.expect(save).to_be_focused()
     summary = port.locator(":scope > summary")
@@ -453,7 +443,7 @@ async def test_settings_temporary_repository_and_array_operations(
     await _open_setting(existing)
     await existing.get_by_label("編集可否").select_option("awi")
     short_name = existing.get_by_label("短縮名", exact=True)
-    result = existing.locator(".settings-item-form > [data-row-result]")
+    result = existing.locator(".settings-item-result")
     await short_name.fill("短い名前")
     await existing.get_by_role("button", name="保存", exact=True).click()
     await playwright.async_api.expect(result).to_have_text("保存しました。")
@@ -673,8 +663,8 @@ async def test_all_hosts_are_listed_in_one_item_and_saved_together(
         ("alpha", "alpha-host", "alpha-new"),
         ("beta", "beta-host", "beta-new"),
     ):
-        result = item.locator(f'[data-host="{host}"] [data-row-result]')
-        await expect(result).to_have_text(f"保存しました: {after}。")
+        await expect(item.get_by_label(host or "browser-test", exact=True)).to_have_value(after)
+    await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
     await expect(item.locator(".settings-draft-state")).to_be_hidden()
     assert config_settings.load_config()["serve_host"] == "local-new"
     assert sorted(remotes.updates, key=lambda update: update[0]) == [
@@ -705,14 +695,14 @@ async def test_saving_keeps_the_screen_usable_and_the_latest_save_wins(
         await field.fill("first")
         await save.click()
         await expect(row).to_have_attribute("data-saving", "")
-        await expect(row.locator("[data-row-result]")).to_have_text("保存中")
+        await expect(item.locator(".settings-item-result")).to_have_text("保存中")
         await expect(item.locator('[data-host=""]')).not_to_have_attribute("data-saving", "")
         await _screenshot(page, "settings-saving")
         port = page.locator('[data-setting="serve_port"]')
         await _open_setting(port)
         await port.get_by_label("browser-test", exact=True).fill("54003")
         await port.get_by_role("button", name="保存", exact=True).click()
-        await expect(port.locator('[data-host=""] [data-row-result]')).to_contain_text("保存しました")
+        await expect(port.locator(".settings-item-result")).to_have_text("保存しました。")
         await item.locator(":scope > summary").click()
         await expect(item).not_to_have_attribute("open", "")
         await _open_setting(item)
@@ -722,7 +712,7 @@ async def test_saving_keeps_the_screen_usable_and_the_latest_save_wins(
         await expect(row).to_have_attribute("data-saving", "")
     finally:
         first.set()
-    await expect(row.locator("[data-row-result]")).to_have_text("保存しました: second。")
+    await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
     await expect(field).to_have_value("second")
     await expect(row).not_to_have_attribute("data-saving", "")
     assert [payload["value"] for host, payload in remotes.updates if host == "alpha"] == ["first", "second"]
@@ -761,7 +751,7 @@ async def test_an_older_failed_save_does_not_replace_the_newer_input(
         await save.click()
     finally:
         release.set()
-    await expect(row.locator("[data-row-result]")).to_have_text("保存しました: fixed。")
+    await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
     await expect(row.get_by_role("alert")).to_have_count(0)
     await expect(field).to_have_value("fixed")
 
@@ -799,7 +789,7 @@ async def test_unreachable_host_row_explains_itself_while_other_hosts_save(
     await _screenshot(page, "settings-unreachable-host")
     await item.get_by_label("alpha").fill("alpha-new")
     await item.get_by_role("button", name="保存", exact=True).click()
-    await expect(item.locator('[data-host="alpha"] [data-row-result]')).to_contain_text("保存しました")
+    await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
     del remotes.failures["offline"]
     await failures.locator('[data-failed-host="offline"]').get_by_role("button", name="再取得").click()
     await expect(item.get_by_label("offline")).to_have_value("offline-host")
@@ -827,8 +817,8 @@ async def test_repository_separates_shared_and_per_host_attributes(
     await expect(shared).to_contain_text("共有先のprivate-notesが無い端末")
     await expect(shared.get_by_label("編集可否")).to_have_value("deny")
     await expect(shared.get_by_label("ワークツリー")).to_have_count(0)
-    hosts = item.get_by_role("table", name="ホストごと")
-    await expect(hosts.get_by_role("row")).to_have_count(3)
+    hosts = item.get_by_role("group", name="ホストごと")
+    await expect(hosts.locator("fieldset[data-host]")).to_have_count(2)
     await expect(hosts.get_by_label("browser-testのワークツリー")).to_have_value("")
     await expect(hosts.get_by_label("alphaのワークツリー")).to_have_value("/srv/alpha-clone")
     await expect(item.get_by_label("編集可否")).to_have_count(1)
@@ -836,22 +826,18 @@ async def test_repository_separates_shared_and_per_host_attributes(
     await hosts.get_by_label("alphaのワークツリー").fill("/srv/alpha-new")
     await hosts.get_by_label("alphaのprocess-loopの対象").select_option("true")
     await _screenshot(page, "settings-repository")
-    # pyfltr: allow-comment ホストごとの最右の入力欄は、共通欄の入力欄と同じ右端にそろう。
-    shared_right = await shared.get_by_label("編集可否").evaluate("node => node.getBoundingClientRect().right")
-    loop_right = await hosts.get_by_label("alphaのprocess-loopの対象").evaluate("node => node.getBoundingClientRect().right")
-    assert abs(shared_right - loop_right) <= 2
-    await expect(hosts.locator("thead th")).to_have_count(3)
-    await expect(hosts.locator(".settings-repository-field-label").first).to_be_hidden()
+    # pyfltr: allow-comment ホストごとの入力欄は、共通欄の入力欄と同じ左端と幅にそろう。
+    boxes = await element_boxes(item.locator(".settings-field > :is(input, select)"))
+    assert_aligned(boxes, context="リポジトリの共通欄とホストごとの欄")
     await item.get_by_role("button", name="保存", exact=True).click()
-    await expect(item.locator(".settings-item-form > [data-row-result]")).to_have_text("保存しました。")
-    await expect(hosts.locator('[data-host="alpha"] [data-row-result]')).to_have_text("保存しました。")
+    await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect(item.get_by_role("alert")).to_have_count(0)
     assert json.loads(config_settings.load_config()["repositories"])[repo]["edit"] == "awi"
     await page.set_viewport_size({"width": 390, "height": 900})
-    # pyfltr: allow-comment 狭い幅は列見出しを隠すため、各欄に項目名が見え、表は画面からはみ出さない。
+    # pyfltr: allow-comment 狭い幅は各欄の項目名を入力欄の上に置き、項目名と入力欄の左端がそろい、画面からはみ出さない。
     alpha = hosts.locator('[data-host="alpha"]')
-    await expect(alpha.locator(".settings-repository-field-label")).to_have_text(["ワークツリー", "process-loopの対象"])
-    await expect(alpha.locator(".settings-repository-field-label").first).to_be_visible()
-    lefts = await alpha.locator(".settings-repository-field-label, input, select").evaluate_all(
+    await expect(alpha.locator(".settings-field > label")).to_have_text(["ワークツリー", "process-loopの対象"])
+    lefts = await alpha.locator(".settings-field > :is(label, input, select)").evaluate_all(
         "nodes => nodes.map(node => node.getBoundingClientRect().left)"
     )
     assert len(lefts) == 4 and max(lefts) - min(lefts) <= 1
@@ -882,7 +868,7 @@ async def test_repository_corrects_local_path_while_a_legacy_reader_is_in_use(
     item = page.locator(f'[data-repository="{repo}"]')
     await _open_setting(item)
     path = item.get_by_label("browser-testのワークツリー")
-    result = item.get_by_role("table", name="ホストごと").locator('[data-host=""] [data-row-result]')
+    result = item.get_by_role("group", name="ホストごと").locator('[data-host=""] [data-row-result]')
     save = item.get_by_role("button", name="保存", exact=True)
     await path.fill(str(wrong))
     await save.click()
@@ -890,7 +876,8 @@ async def test_repository_corrects_local_path_while_a_legacy_reader_is_in_use(
     assert json.loads(config_settings.load_config()["repositories"]) == {repo: registered}
     await path.fill(str(correct))
     await save.click()
-    await playwright.async_api.expect(result).to_have_text("保存しました。")
+    await playwright.async_api.expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
+    await playwright.async_api.expect(result).to_have_text("")
     assert json.loads(config_settings.load_config()["repositories"]) == {repo: {**registered, "path": str(correct.resolve())}}
     assert (notes / config_settings.SHARED_SETTINGS_FILENAME).read_text(encoding="utf-8") == shared
 
