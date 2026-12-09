@@ -92,6 +92,9 @@ def unavailable_reason(
         return None
     reason = error_info_reason(error)
     if session.engine == "codex" and reason == "usageLimitExceeded":
+        if error.get("configuredModelChanged") is True:
+            # pyfltr: allow-comment 解除を待たずに工程設定の後ろの候補へ引き継いだ失敗は、待機の方針によらず解除まで外す。
+            return reason
         window = error.get("usageLimit")
         limit_type = window.get("type") if isinstance(window, dict) else None
         return None if should_wait("codex", limit_type if isinstance(limit_type, str) else None) else reason

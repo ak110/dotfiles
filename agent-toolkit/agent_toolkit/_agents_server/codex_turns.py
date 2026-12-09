@@ -51,7 +51,7 @@ class CodexTurnsMixin:
         if isinstance(error, JsonRpcResponseError) and isinstance(error.data, dict):
             failure.update(error.data)
         changed = (
-            await configured_model.changed_model_error(session)
+            await configured_model.changed_model_error(session, failure)
             if failure.get("codexErrorInfo") == "usageLimitExceeded"
             else None
         )
