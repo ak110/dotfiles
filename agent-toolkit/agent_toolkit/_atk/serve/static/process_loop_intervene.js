@@ -1,4 +1,4 @@
-import {BASE_PATH, repositoryShortName} from "./common.js";
+import {BASE_PATH, distinctRepositoryLabel, repositoryShortName} from "./common.js";
 
 // process-loop画面の「介入」。依頼文を入れて、スーパーバイザーの動くホストで`agent-toolkit:intervene`をrun-skillで起動する。  // pyfltr: allow-comment
 // 発話を読む妨げにならないよう既定で畳み、開いた時に起動するホストと対象リポジトリを読み直す。  // pyfltr: allow-comment
@@ -49,7 +49,11 @@ async function loadTargets() {
   }
   if (current !== loading) return;
   const selected = repository.value;
-  repository.replaceChildren(...data.targets.map(target => new Option(repositoryShortName(target.repo, target.short_name), target.path)));
+  // pyfltr: allow-comment 作業項目画面の選択肢と同じく略称で示し、略称が重なる時だけ識別子を添える。
+  const names = data.targets.map(target => repositoryShortName(target.repo, target.short_name));
+  const collisions = new Set(names.filter((name, index) => names.indexOf(name) !== index));
+  repository.replaceChildren(...data.targets.map((target, index) =>
+    new Option(distinctRepositoryLabel(names[index], target.repo, collisions), target.path)));
   if (data.targets.some(target => target.path === selected)) repository.value = selected;
   if (!data.running) {
     setReason("スーパーバイザーが動いていないため起動できません。");

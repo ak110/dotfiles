@@ -77,6 +77,7 @@ def test_rules_detect_known_bypasses(name: str, line: str) -> None:
         "byId('delete-target-repo').textContent = distinctRepositoryName(entry.target_repo_id, entry.target_repo);",
         "until: until.value ? new Date(until.value).toISOString() : null",
         "new Option(repositoryShortName(target.repo, target.short_name), target.path)",
+        "new Option(distinctRepositoryLabel(names[index], target.repo, collisions), target.path)",
     ],
 )
 def test_rules_accept_common_formatter_calls(line: str) -> None:

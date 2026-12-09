@@ -1,6 +1,6 @@
 // WI画面の状態・状態集合と要素の識別。
 // エラー表示は既存のError契約に合わせ、error.messageを直接参照する。
-import {repositoryShortName} from "./common.js";
+import {distinctRepositoryLabel, repositoryShortName} from "./common.js";
 
 export const KIND_LABELS = {awi: 'awi', uwi: 'uwi', unknown: 'unknown'};
 // 確認状態の値ごとの表示名。キーを持たない項目は表示しない。
@@ -103,8 +103,7 @@ export function repositoryCollisionNames() {
 export function distinctRepositoryName(
   identifier, original = identifier, collisions = repositoryCollisionNames(), names = wiState.repoNames
 ) {
-  const name = repositoryName(identifier, original, names);
-  return collisions.has(name) ? `${name}（${identifier}）` : name;
+  return distinctRepositoryLabel(repositoryName(identifier, original, names), identifier, collisions);
 }
 export const entryKey = entry => entry ? entry.filename : '';
 export const isPlainPrimaryClick = event =>
