@@ -48,10 +48,11 @@ _STATUS_CHIP_CLASSES = {
     "plan-badge",
     "unanswered-badge",
 }
-# pyfltr: allow-comment 所有者のチップを足す前（a237dc301の親）で、下の全種類のチップを持つ行を
-# pyfltr: allow-comment 1280pxで描いた状態のセルの幅（px）。測り方: その版の作業ツリーで本試験と同じ入力を描き、
-# pyfltr: allow-comment `.status-cell`の`getBoundingClientRect().width`を読んだ。
-_STATUS_CELL_BASE_WIDTH = 586
+# pyfltr: allow-comment 全種類のチップを持つ行のチップの文言。所有者のチップを足す前（a237dc301の親）と同じ文言で、
+# pyfltr: allow-comment セルの幅はこの文言のチップを1行に並べた幅（チップの内容で決まる幅）を超えない。
+# pyfltr: allow-comment 幅をpxの定数で固定すると描画環境のフォントで変わる（手元586px、CIのUbuntu 648px）ため、
+# pyfltr: allow-comment 同じ描画の中で比べる。
+_STATUS_CHIP_TEXTS = ["processing", "取り込み待ち", "blocked", "release-candidate-branch", "plan", "unanswered"]
 
 
 async def _render_all_chips(harness: _BrowserHarness) -> playwright.async_api.Locator:
@@ -89,14 +90,28 @@ async def _render_all_chips(harness: _BrowserHarness) -> playwright.async_api.Lo
 async def test_status_cell_keeps_defined_chip_kinds_and_base_width(browser_harness: _BrowserHarness) -> None:
     row = await _render_all_chips(browser_harness)
     measured = await row.locator(".status-cell").evaluate(
-        "cell => ({classes: [...cell.children].map(chip => [...chip.classList]), width: cell.getBoundingClientRect().width})"
+        """cell => {
+          const style = getComputedStyle(cell);
+          const chips = [...cell.children].map(chip => chip.getBoundingClientRect());
+          return {
+            classes: [...cell.children].map(chip => [...chip.classList]),
+            texts: [...cell.children].map(chip => chip.textContent),
+            tops: chips.map(chip => chip.top),
+            content: chips.reduce((sum, chip) => sum + chip.width, 0)
+              + parseFloat(style.columnGap) * (chips.length - 1)
+              + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight),
+            width: cell.getBoundingClientRect().width,
+          };
+        }"""
     )
     undefined_kinds = [classes for classes in measured["classes"] if not _STATUS_CHIP_CLASSES.intersection(classes)]
     assert not undefined_kinds
     assert {
         kind for classes in measured["classes"] for kind in _STATUS_CHIP_CLASSES.intersection(classes)
     } == _STATUS_CHIP_CLASSES
-    assert measured["width"] <= _STATUS_CELL_BASE_WIDTH + 1
+    assert measured["texts"] == _STATUS_CHIP_TEXTS
+    assert len(set(measured["tops"])) == 1
+    assert measured["width"] <= measured["content"] + 1
     source = (pathlib.Path(__file__).parent / "static" / "wi_list_render.js").read_text(encoding="utf-8")
     definition = re.search(r"STATUS_CHIP_KINDS = Object\.freeze\(\{(.*?)\}\);", source, re.DOTALL)
     assert definition is not None
