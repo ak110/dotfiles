@@ -101,7 +101,7 @@ async def assert_identifiers_unbroken(
     assert len(found) >= minimum, f"{context}: 識別子が{minimum}件未満です（{[item['text'] for item in found]}）"
     texts = {item["text"] for item in found}
     # pyfltr: allow-comment 英数字を含まない記号だけの連なりを識別子にすると、記号だけが行頭に送られる。
-    symbols = sorted(text for text in texts if not any(char.isascii() and char.isalnum() for char in text))
+    symbols = sorted(text for text in texts if not any(char.isalnum() for char in text))
     assert not symbols, f"{context}: 英数字を含まない識別子がある: {symbols}"
     missing = [text for text in required if text not in texts]
     assert not missing, f"{context}: 識別子として描かれていない: {missing}（識別子: {sorted(texts)}）"

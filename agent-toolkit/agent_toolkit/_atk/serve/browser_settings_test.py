@@ -102,13 +102,15 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
     await page.route("**/api/settings", wait_before_saving)
     try:
         await save.focus()
-        # pyfltr: allow-comment 下端へ寄せると、小数の高さとスクロール位置の丸めでボタンが1px未満欠けるため、中央へ寄せる。
-        await save.evaluate("button => button.parentElement.scrollIntoView({block: 'center'})")
+        await save.evaluate("button => button.parentElement.scrollIntoView({block: 'end'})")
         await save.press("Enter")
         await expect(outcome).to_have_text("保存中")
-        await expect(outcome).to_be_in_viewport(ratio=1)
         await expect(save).to_be_focused()
-        await expect(save).to_be_in_viewport(ratio=1)
+        # pyfltr: allow-comment 保存の行を下端へ寄せたまま、保存中の表示とボタンが表示域に収まることを確かめる。
+        # pyfltr: allow-comment 小数の高さとスクロール位置の丸めによる1px未満の欠けだけを許し、別の行へ落ちる退行は検出する。
+        for element in (outcome, save):
+            box = await element.evaluate("node => ({...node.getBoundingClientRect().toJSON(), viewport: innerHeight})")
+            assert box["top"] >= -1 and box["bottom"] <= box["viewport"] + 1, box
         await _screenshot(page, f"{suffix}-pending")
     finally:
         response_allowed.set()
