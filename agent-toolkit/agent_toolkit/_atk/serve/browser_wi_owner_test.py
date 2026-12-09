@@ -1,4 +1,6 @@
 import datetime
+import pathlib
+import re
 
 import playwright.async_api
 import pytest
@@ -36,76 +38,89 @@ def _owner(host: str, acquired: datetime.datetime) -> str:
     )
 
 
-@pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize("width", [390, 1280])
-async def test_owner_chip_shows_status_and_elapsed_and_truncates_only_the_host(
-    browser_harness: _BrowserHarness, width: int
-) -> None:
-    """所有者のチップは判定と経過を表示テキストに出し、長いホスト名だけを省略して他の行の題名の列を圧迫しない。
+# pyfltr: allow-comment ラベル列のチップの種類。ユーザーの要件で列を狭く保つため、
+# pyfltr: allow-comment wi_list_render.jsの定義と一緒にここも直さない限り種類を増やせない。
+_STATUS_CHIP_CLASSES = {
+    "state-badge",
+    "merge-pending-badge",
+    "blocked-badge",
+    "branch-badge",
+    "plan-badge",
+    "unanswered-badge",
+}
+# pyfltr: allow-comment 所有者のチップを足す前（a237dc301の親）で、下の全種類のチップを持つ行を
+# pyfltr: allow-comment 1280pxで描いた状態のセルの幅（px）。測り方: その版の作業ツリーで本試験と同じ入力を描き、
+# pyfltr: allow-comment `.status-cell`の`getBoundingClientRect().width`を読んだ。
+_STATUS_CELL_BASE_WIDTH = 586
 
-    pyfltr: allow-comment
-    """
+
+async def _render_all_chips(harness: _BrowserHarness) -> playwright.async_api.Locator:
+    page = harness.page
+    acquired = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=12, hours=23)
+    holder = _owner(_LONG_HOST, acquired) + "target_branch: release-candidate-branch\nplan_file: plan.md\n"
+    _entry_path(harness.root, "all-chips.md").write_text(
+        _processing("all-chips.md", "全種類のチップを持つ処理中の項目の題名", holder), encoding="utf-8"
+    )
+
+    async def with_all_flags(route: playwright.async_api.Route) -> None:
+        response = await route.fetch()
+        payload = await response.json()
+        for entry in payload["entries"]:
+            if entry["filename"] == "all-chips.md":
+                entry.update(
+                    kind="uwi",
+                    answered=False,
+                    plan=True,
+                    merge_pending=True,
+                    blocked_reason="dependency-unmet-internal",
+                    target_branch="release-candidate-branch",
+                )
+        await route.fulfill(response=response, json=payload)
+
+    await page.route("**/api/entries?*", with_all_flags)
+    await page.set_viewport_size({"width": 1280, "height": 840})
+    await page.goto(harness.base_url + "/")
+    row = page.locator(".entry-row").filter(has=page.locator('.entry-select[data-key="all-chips.md"]'))
+    await playwright.async_api.expect(row.locator(".status-cell > .unanswered-badge")).to_be_visible()
+    return row
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_status_cell_keeps_defined_chip_kinds_and_base_width(browser_harness: _BrowserHarness) -> None:
+    row = await _render_all_chips(browser_harness)
+    measured = await row.locator(".status-cell").evaluate(
+        "cell => ({classes: [...cell.children].map(chip => [...chip.classList]), width: cell.getBoundingClientRect().width})"
+    )
+    undefined_kinds = [classes for classes in measured["classes"] if not _STATUS_CHIP_CLASSES.intersection(classes)]
+    assert not undefined_kinds
+    assert {
+        kind for classes in measured["classes"] for kind in _STATUS_CHIP_CLASSES.intersection(classes)
+    } == _STATUS_CHIP_CLASSES
+    assert measured["width"] <= _STATUS_CELL_BASE_WIDTH + 1
+    source = (pathlib.Path(__file__).parent / "static" / "wi_list_render.js").read_text(encoding="utf-8")
+    definition = re.search(r"STATUS_CHIP_KINDS = Object\.freeze\(\{(.*?)\}\);", source, re.DOTALL)
+    assert definition is not None
+    defined = {name.split()[-1] for name in re.findall(r"'([^']+)'", definition.group(1))}
+    assert defined == _STATUS_CHIP_CLASSES
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_owner_is_shown_only_once_in_detail_not_in_list(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     acquired = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=2, hours=3, minutes=5)
-    _entry_path(browser_harness.root, "owned-long.md").write_text(
-        _processing("owned-long.md", "長いホストの所有", _owner(_LONG_HOST, acquired)), encoding="utf-8"
+    _entry_path(browser_harness.root, "owned.md").write_text(
+        _processing("owned.md", "所有者のいる処理中", _owner(_LONG_HOST, acquired)), encoding="utf-8"
     )
-    _entry_path(browser_harness.root, "owned-short.md").write_text(
-        _processing("owned-short.md", "短いホストの所有", _owner("circe", acquired)), encoding="utf-8"
-    )
-    await page.set_viewport_size({"width": width, "height": 840})
     await page.goto(browser_harness.base_url + "/")
-    chips = {}
-    for name in ("owned-long.md", "owned-short.md"):
-        row = page.locator(".entry-row").filter(has=page.locator(f'.entry-select[data-key="{name}"]'))
-        chips[name] = row.locator(".owner-badge")
-        await playwright.async_api.expect(chips[name]).to_contain_text("・他ホストが判定・2日3時間")
-    await playwright.async_api.expect(chips["owned-short.md"]).to_have_text("会話@circe・他ホストが判定・2日3時間")
-    await playwright.async_api.expect(chips["owned-long.md"]).to_have_attribute(
-        "title", f"所有者: 会話@{_LONG_HOST}・所有者のホストが判定・着手から2日3時間"
-    )
-    who = chips["owned-long.md"].locator(".owner-who")
-    measured = await who.evaluate(
-        "element => ({scroll: element.scrollWidth, client: element.clientWidth, "
-        "limit: parseFloat(getComputedStyle(element).maxInlineSize)})"
-    )
-    assert measured["scroll"] > measured["client"]
-    assert measured["client"] <= measured["limit"] + 1
-    long_width, short_width = [await chips[name].evaluate("element => element.getBoundingClientRect().width") for name in chips]
-    assert long_width - short_width <= measured["limit"]
-    assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_status_chips_wrap_instead_of_narrowing_the_title_column(browser_harness: _BrowserHarness) -> None:
-    """状態の列のチップが増えても、1280pxで状態の列は上限の幅で折り返し、題名の列の幅を保つ。
-
-    pyfltr: allow-comment
-    """
-    page = browser_harness.page
-    acquired = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=12, hours=23)
-    holder = (
-        _owner(_LONG_HOST, acquired).replace("kind: conversation", "kind: user")
-        + "target_branch: release-candidate-branch\ndepends_on:\n  - missing-prerequisite.md\n"
-    )
-    _entry_path(browser_harness.root, "owned-many.md").write_text(
-        _processing("owned-many.md", "状態のチップが多い処理中の項目の題名", holder), encoding="utf-8"
-    )
-    await page.set_viewport_size({"width": 1280, "height": 840})
-    await page.goto(browser_harness.base_url + "/")
-    row = page.locator(".entry-row").filter(has=page.locator('.entry-select[data-key="owned-many.md"]'))
-    await playwright.async_api.expect(row.locator(".owner-badge")).to_be_visible()
-    measured = await row.evaluate(
-        "row => { const status = row.querySelector('.status-cell'); const chips = [...status.children]; "
-        "return {title: row.querySelector('.summary-cell').getBoundingClientRect().width, "
-        "status: status.getBoundingClientRect().width, limit: parseFloat(getComputedStyle(status).maxInlineSize), "
-        "overflow: chips.some(chip => chip.getBoundingClientRect().right > status.getBoundingClientRect().right + 1), "
-        "clipped: chips.some(chip => chip.scrollWidth > chip.clientWidth + 1)}; }"
-    )
-    assert measured["status"] <= measured["limit"] + 1
-    assert not measured["overflow"]
-    assert not measured["clipped"]
-    assert measured["title"] >= 300
+    select = page.locator('.entry-select[data-key="owned.md"]')
+    row = page.locator(".entry-row").filter(has=select)
+    await playwright.async_api.expect(row.locator(".state-badge")).to_have_text("processing")
+    await playwright.async_api.expect(row).not_to_contain_text(_LONG_HOST)
+    assert _LONG_HOST not in (await select.get_attribute("aria-label") or "")
+    await select.click()
+    metadata = page.locator("#detail-dialog #detail-metadata")
+    await playwright.async_api.expect(metadata.locator("dt").filter(has_text="owner")).to_have_count(1)
+    await playwright.async_api.expect(metadata).to_contain_text(f"会話@{_LONG_HOST}・所有者のホストが判定・着手から2日3時間")
 
 
 @pytest.mark.asyncio(loop_scope="session")
