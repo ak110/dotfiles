@@ -2,7 +2,7 @@ import {formatDisplayTime, valueLabel, recordUpdateSuccess, EMPTY_LABELS, runUpd
 import {registerScreen} from "./shell.js";
 import {DAY, displayTimeFromSeconds, forecast, quotaName, quotaRowTitle, quotaScope} from "./usage_display.js";
 import {initializePayg, renderPayg, usePaygSnapshot, updatePayg, updateRemotePaygHosts} from "./usage_payg.js";
-import {createSettingsHostRow} from "./settings_view.js";
+import {createSettingsHostRow} from "./settings_parts.js";
 
 const view = document.getElementById("usage-content");
 const refreshButton = document.getElementById("usage-refresh");

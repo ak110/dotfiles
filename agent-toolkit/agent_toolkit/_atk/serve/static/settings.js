@@ -1,6 +1,7 @@
 import {BASE_PATH, readFailure, recordUpdateSuccess, setDisplayedReadError} from "./common.js";
 import {registerScreen} from "./shell.js";
-import {button, createSettingsView, rowDirty, rowSavable} from "./settings_view.js";
+import {button, rowDirty, rowSavable} from "./settings_parts.js";
+import {createSettingsView} from "./settings_view.js";
 
 const content = document.getElementById("settings-content");
 const navigation = document.getElementById("settings-nav");
