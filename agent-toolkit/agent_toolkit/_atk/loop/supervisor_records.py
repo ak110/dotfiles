@@ -120,6 +120,11 @@ SEND_FAILURE_LIMIT_SECONDS = 900
 
 起動枠の待ち、配送の成否の未確定、再開の競合は送信の上限（120秒）の数回分で解ける。
 """
+FAILURE_NOTICE_SECONDS = 1800
+"""監査役の起動照会かオーケストレーターへの送信が同じ理由でこの時間失敗し続けたら、1回通知する。  pyfltr: allow-comment
+
+送信の交代（`SEND_FAILURE_LIMIT_SECONDS`）と起動の待ち（`LAUNCH_TIMEOUT_SECONDS`）で解けない失敗だけを通知する長さにする。
+"""
 LAUNCH_TIMEOUT_SECONDS = 600
 """起動の結果がこの時間確定しなければ失敗とみなし、次の試行へ進む。  pyfltr: allow-comment
 
@@ -239,6 +244,11 @@ class State:
     """届けた続けて守る指示（`tell --keep`）。  pyfltr: allow-comment
 
     取り消しか置き換えが届くまで契約の節に書き、全ての後任へ渡す。
+    """
+    failure_streaks: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
+    """外部操作（`audit_query`、`send`）ごとに、同じ理由で失敗し続けている理由・最初の時刻・知らせたか。
+
+    失敗が止まったら消す。交代の後も同じ理由の失敗なら続きとして数える。  pyfltr: allow-comment
     """
     send_failed_since: float | None = None
     """今のオーケストレーターへの送信が失敗し続けている最初の時刻。届くか動いていると分かれば消す。  pyfltr: allow-comment"""

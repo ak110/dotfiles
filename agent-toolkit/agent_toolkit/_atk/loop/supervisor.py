@@ -623,6 +623,11 @@ class Supervisor(Inbox):
             return "continue"
         lines += audits
         delivery = self.ops.send(st.orchestrator, f"[スーパーバイザーから {clock(now)}]\n" + "\n".join(lines))
+        # 送信の失敗は交代でも解けないことがあるため、交代をまたいで続いた時間で通知する。  # pyfltr: allow-comment
+        if delivery == SEND_FAILED:
+            self._failure_continues(now, "send", "オーケストレーターへの送信", SEND_FAILED)
+        else:
+            self._failure_ended("send")
         if in_turn and delivery not in DELIVERED:
             st.in_turn_retry_at = now + IN_TURN_RETRY_SECONDS
             self._save()

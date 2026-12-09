@@ -1,0 +1,127 @@
+"""監査役の起動照会とオーケストレーターへの送信が同じ理由で失敗し続けた時の通知。  pyfltr: allow-comment
+
+外部（agents_server）は`supervisor_test`の偽物の操作で置き換える。
+"""
+
+from __future__ import annotations
+
+import pathlib
+from collections.abc import Mapping
+from typing import Any
+
+import pytest
+
+from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop import supervisor_records
+from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
+
+LIMIT = supervisor_records.FAILURE_NOTICE_SECONDS
+
+
+@pytest.fixture(name="ops")
+def _ops(tmp_path: pathlib.Path) -> FakeOps:
+    return FakeOps(tmp_path)
+
+
+class _FailingAudits(FakeOps):
+    """監査役の起動照会だけを、`error`が設定されている間は例外で失敗させる。  pyfltr: allow-comment"""
+
+    def __init__(self, tmp_path: pathlib.Path) -> None:
+        super().__init__(tmp_path)
+        self.error: Exception | None = None
+
+    def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
+        if key.startswith("audit:") and self.error is not None:
+            raise self.error
+        return super().start(key, arguments)
+
+
+def _started(tmp_path: pathlib.Path, ops: FakeOps) -> tuple[sv.Supervisor, str]:
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    supervisor.step(NOW, "gen-1")
+    orchestrator = supervisor.state.orchestrator
+    assert orchestrator is not None
+    return supervisor, orchestrator
+
+
+def _gone() -> Exception:
+    return FileNotFoundError("発見記録の管理サービス世代が終了しました")
+
+
+def test_audit_query_failing_for_the_same_reason_notifies_once_and_again_after_recovery(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ops = _FailingAudits(tmp_path)
+    supervisor, _ = _started(tmp_path, ops)
+    ops.error = _gone()
+    first = NOW + supervisor_records.AUDIT_INTERVAL_SECONDS
+    for offset in range(0, LIMIT, 30):
+        supervisor.step(first + offset, "gen-1")
+    assert not ops.notified, "上限の前は知らせない"
+    capsys.readouterr()
+
+    supervisor.step(first + LIMIT, "gen-1")
+    assert len(ops.notified) == 1 and "監査役の起動照会" in ops.notified[0] and "FileNotFoundError" in ops.notified[0]
+    assert "失敗し続けている" in capsys.readouterr().out, "journalにも残す"
+    for offset in (30, 600, 3 * LIMIT):
+        supervisor.step(first + LIMIT + offset, "gen-1")
+    assert len(ops.notified) == 1, "続く間は1回だけ"
+
+    ops.error = None
+    recovered = first + 4 * LIMIT + 30
+    supervisor.step(recovered, "gen-1")
+    assert not supervisor.state.failure_streaks, "照会できたら数え直す"
+
+    ops.error = _gone()
+    supervisor.state.audit_session = None
+    supervisor.state.audit_launching = True
+    for offset in (10, 10 + LIMIT):
+        supervisor.step(recovered + offset, "gen-1")
+    assert len(ops.notified) == 2, "止まった後にまた続けば再び通知する"
+
+
+def test_a_different_reason_restarts_the_count(tmp_path: pathlib.Path) -> None:
+    ops = _FailingAudits(tmp_path)
+    supervisor, _ = _started(tmp_path, ops)
+    first = NOW + supervisor_records.AUDIT_INTERVAL_SECONDS
+    ops.error = _gone()
+    supervisor.step(first, "gen-1")
+    ops.error = ValueError("起動の記録を照会できない")
+    supervisor.step(first + LIMIT - 30, "gen-1")
+    supervisor.step(first + LIMIT, "gen-1")
+    assert not ops.notified, "理由が変われば、変わった時から数える"
+    supervisor.step(first + 2 * LIMIT - 30, "gen-1")
+    assert len(ops.notified) == 1
+
+
+def test_send_failing_for_thirty_minutes_notifies_once_and_again_after_a_delivery(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """turnの途中の送信は交代しないため、失敗が続けば通知の上限まで続く。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.end("worker-a")
+    supervisor.step(NOW + 10, "gen-1")
+    start = NOW + 10 + supervisor_records.DELIVERY_DEADLINE_SECONDS
+    ops.replies = [sv.SEND_FAILED] * 1000
+    at = start
+    while at <= start + LIMIT:
+        supervisor.step(at, "gen-1")
+        at += supervisor_records.IN_TURN_RETRY_SECONDS
+    assert supervisor.state.orchestrator == orchestrator and not ops.stopped
+    assert len(ops.notified) == 1 and "オーケストレーターへの送信" in ops.notified[0]
+    for _ in range(5):
+        supervisor.step(at, "gen-1")
+        at += supervisor_records.IN_TURN_RETRY_SECONDS
+    assert len(ops.notified) == 1
+
+    ops.replies = ["steered"]
+    supervisor.step(at, "gen-1")
+    assert "send" not in supervisor.state.failure_streaks, "届いたら数え直す"
+
+    ops.end("worker-b")
+    supervisor.step(at + 1, "gen-1")
+    ops.replies = [sv.SEND_FAILED] * 1000
+    again = at + 1 + supervisor_records.DELIVERY_DEADLINE_SECONDS
+    end = again + LIMIT + supervisor_records.IN_TURN_RETRY_SECONDS
+    while again <= end:
+        supervisor.step(again, "gen-1")
+        again += supervisor_records.IN_TURN_RETRY_SECONDS
+    assert len(ops.notified) == 2
