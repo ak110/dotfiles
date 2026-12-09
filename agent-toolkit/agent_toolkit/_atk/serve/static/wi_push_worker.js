@@ -5,7 +5,7 @@ self.addEventListener('push', event => {
   } catch {
   }
   event.waitUntil(self.registration.showNotification(
-    typeof payload?.title === 'string' ? payload.title : 'atk serveに新しい確認がある',
+    typeof payload?.title === 'string' ? payload.title : '新規未回答UWI',
     {
       body: typeof payload?.body === 'string' ? payload.body : '',
       data: {url: typeof payload?.url === 'string' ? payload.url : './'}

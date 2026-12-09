@@ -134,7 +134,7 @@ async def test_worker_displays_notification_without_work_item_page(
         assert item.encode() not in packet.body
         data = decrypt(packet.body, private_key=receiver_key, auth_secret=auth_secret, version="aes128gcm").decode()
         url = "./?filename=" + item
-        assert json.loads(data) == {"title": "atk serveに新しい確認がある", "body": "", "url": url}
+        assert json.loads(data) == {"title": "新規未回答UWI", "body": "", "url": url}
         await cdp.send(
             "ServiceWorker.deliverPushMessage",
             {
@@ -147,7 +147,7 @@ async def test_worker_displays_notification_without_work_item_page(
             """async url => {
               const registration = await navigator.serviceWorker.getRegistration();
               const notices = await registration.getNotifications();
-              return notices.some(notice => notice.title === 'atk serveに新しい確認がある' &&
+              return notices.some(notice => notice.title === '新規未回答UWI' &&
                 notice.data.url === url);
             }""",
             arg=url,

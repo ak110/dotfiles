@@ -404,7 +404,7 @@ Claude Codeでは`session_id`、`work_id`、直近の人間入力の`input_id`�
 
 ### 端末別の定期報告
 
-`atk wi process-loop run`のオーケストレーターは、通知が必要だと判断した時にWeb Pushを送る。
+process-loopのオーケストレーターは通知を送らない（未回答のUWIは`atk serve`が通知する）。
 `atk config set progress_report_argv <JSON配列>`を設定した端末では、送信操作の配列は実行ファイルと固定引数を絶対パスで並べ、送信先で受理された時だけ終了0を返す操作を選ぶ。
 エージェントは端末別の定期報告を組まず、送信操作も実行しない。
 

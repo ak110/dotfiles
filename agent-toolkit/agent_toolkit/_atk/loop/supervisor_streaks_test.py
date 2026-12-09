@@ -125,3 +125,23 @@ def test_send_failing_for_thirty_minutes_notifies_once_and_again_after_a_deliver
         supervisor.step(again, "gen-1")
         again += supervisor_records.IN_TURN_RETRY_SECONDS
     assert len(ops.notified) == 2
+
+
+def test_failures_of_other_operations_are_not_notified_while_one_is_notified(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """管理サービスの停止では監査役の照会と送信が同時に失敗するため、続く間の通知は1回にする。  pyfltr: allow-comment"""
+    supervisor, _ = _started(tmp_path, FakeOps(tmp_path))
+    ops = supervisor.ops
+    assert isinstance(ops, FakeOps)
+    operations = (("audit_query", "監査役の起動照会"), ("send", "オーケストレーターへの送信"))
+    for at in (NOW, NOW + LIMIT, NOW + LIMIT + 60):
+        for key, label in operations:
+            supervisor._failure_continues(at, key, label, "FileNotFoundError")  # pylint: disable=protected-access
+    assert len(ops.notified) == 1 and "監査役の起動照会" in ops.notified[0]
+    assert capsys.readouterr().out.count("失敗し続けている") == 2, "journalには両方を1回ずつ書く"
+
+    supervisor._failure_ended("audit_query")  # pylint: disable=protected-access
+    supervisor._failure_continues(NOW + LIMIT + 120, "send", "オーケストレーターへの送信", "FileNotFoundError")  # pylint: disable=protected-access
+    assert len(ops.notified) == 2 and "オーケストレーターへの送信" in ops.notified[1], "通知済みの失敗が止んでも続けば通知する"
+    assert "失敗し続けている" not in capsys.readouterr().out, "journalには書き直さない"

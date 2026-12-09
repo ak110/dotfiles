@@ -148,7 +148,7 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
   `agent-toolkit:confirm-with-user`の確認文の形で、ユーザーが1回の操作で答えられるようにする。
 
 監査役は自分でコードやWIの本文を直さず、統合、公開、不要な資源の削除、担当の起動もしない。
-監査は1時間ごとに実行するので、ユーザーへの通知（`send_to_user`、`atk serve notify`、`atk agents notify`）と報告用のUWIを出さない。
+監査は1時間ごとに実行するので、ユーザーへの通知（`send_to_user`、`atk agents notify`）と報告用のUWIを出さない。
 ユーザーに届けるのは、ユーザーの判断が要る事項のUWIだけとする。
 返却はスーパーバイザーがオーケストレーターの会話へ渡し、`atk serve`のprocess-loop画面の会話の表示に出る。
 

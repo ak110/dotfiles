@@ -27,7 +27,7 @@ _CLICK = """async url => {
   self.clients.openWindow = async href => { opened.push(href); return null; };
   WindowClient.prototype.focus = async function () { focused.push(this.url); return this; };
   for (const notice of await self.registration.getNotifications()) notice.close();
-  await self.registration.showNotification('atk serveに新しい確認がある', {data: {url}});
+  await self.registration.showNotification('新規未回答UWI', {data: {url}});
   const [notification] = await self.registration.getNotifications();
   const event = new NotificationEvent('notificationclick', {notification});
   let handled;
