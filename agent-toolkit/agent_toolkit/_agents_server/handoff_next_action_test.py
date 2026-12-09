@@ -167,3 +167,34 @@ def test_retained_and_restored_results_point_to_registered_successor(
     for after in collect(2):
         assert after["agent_message"] == "前任の返却"
         _assert_successor_guidance(after["next_action"])
+
+
+@pytest.mark.parametrize(
+    ("task_role", "expected"),
+    [("exec-review.subagent.md", True), ("exec.subagent.md", False), (None, False)],
+)
+def test_result_guidance_asks_review_successor_for_current_round_inputs(
+    tmp_path: pathlib.Path, task_role: str | None, expected: bool
+) -> None:
+    """実行レビューの前任だけ、今の`round`・`対象HEAD`・`前回確認版`を後任の`prompt`へ書く案内を足す。  pyfltr: allow-comment
+
+    2026-12-08、round5の途中で止まった担当の後任が、前任の最初の依頼にあったround1の対象HEADで判定した。
+    """
+    session_registry.publish(
+        "predecessor",
+        state=session_registry.PublicationState.RESULT_FAILED,
+        engine="codex",
+        turn_seq=1,
+        launch_info=session_registry.LaunchInfo(prompt="依頼", task_role=task_role),
+        state_root=tmp_path,
+    )
+    result = {
+        "session_id": "predecessor",
+        "engine": "codex",
+        "status": "failed",
+        "error": {"codexErrorInfo": "usageLimitExceeded"},
+    }
+    action = handoff_next_action.result_next_action(result, state_root=tmp_path)
+    assert action is not None and '"handoff_from": "predecessor"' in action
+    assert all(word in action for word in ("`round`", "`対象HEAD`", "`前回確認版`")) == expected
+    assert action.endswith(handoff_next_action.HANDOFF_MODEL_INPUTS) != expected
