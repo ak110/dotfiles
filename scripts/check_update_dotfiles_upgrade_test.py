@@ -14,6 +14,7 @@ import check_update_dotfiles_upgrade as upgrade
 import httpx
 import pytest
 from agent_toolkit._agents_server import service_forward
+from agent_toolkit._common import service_distribution
 
 from pytools import post_apply
 from pytools._internal import (
@@ -920,7 +921,11 @@ def test_upgrade_reclaims_before_removing_root(tmp_path, monkeypatch, failed_upg
     assert roots[0].exists() is (keep or failed_cleanup)
 
 
-def test_reclaims_only_services_from_the_upgrade_root(tmp_path):
+@pytest.mark.parametrize(
+    ("base", "scope"), [("agents-server", None), ("agents-server-elevated", None), ("agents-server", "lane")]
+)
+def test_reclaims_only_services_from_the_upgrade_root(tmp_path, base, scope):
+    name = service_distribution.scoped_namespace(pathlib.Path(base), scope).name
     script = tmp_path / "agent_toolkit" / "_agents_server" / "service.py"
     script.parent.mkdir(parents=True)
     script.write_text("import time\ntime.sleep(30)\n", encoding="utf-8")
@@ -928,7 +933,7 @@ def test_reclaims_only_services_from_the_upgrade_root(tmp_path):
     sibling = tmp_path / "sibling"
 
     def start(root):
-        namespace = root / "agent-toolkit" / "services" / "agents-server"
+        namespace = root / "agent-toolkit" / "services" / name
         return subprocess.Popen([sys.executable, str(script), str(namespace), "test-generation"])
 
     owned, other = start(first), start(sibling)
