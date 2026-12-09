@@ -299,7 +299,7 @@ process.stdout.write(JSON.stringify({results}));
         assert item["page"] == 1
         assert item["values"] == values
         assert item["answeredDisabled"] is False
-        assert "検索: all" in item["conditions"]
+        assert "検索: " not in item["conditions"]
         assert "取り込み: 取り込み待ち" in item["conditions"]
         assert "cooldown: cooldown中" in item["conditions"]
         assert item["query"] == (

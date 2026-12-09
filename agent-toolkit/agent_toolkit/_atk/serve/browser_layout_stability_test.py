@@ -22,9 +22,21 @@ pytestmark = [pytest.mark.browser]
 _WIDTHS = (1280, 390)
 
 
-async def _type_and_clear(locator: playwright.async_api.Locator, text: str) -> None:
-    await locator.press_sequentially(text, delay=30)
-    await locator.fill("")
+# pyfltr: allow-comment 検索の遅延（250ms）と一覧の読み直しを待つ時間。
+_SETTLE_MS = 800
+
+
+async def _assert_typing_keeps_in_place(
+    search: playwright.async_api.Locator, fixed: playwright.async_api.Locator, text: str, context: str
+) -> None:
+    """入力した直後と入力を消した後の両方で、操作していない要素が動かないことを確かめる。  pyfltr: allow-comment"""
+    before = await element_boxes(fixed)
+    await search.press_sequentially(text, delay=30)
+    await search.page.wait_for_timeout(_SETTLE_MS)
+    assert_unmoved(before, await element_boxes(fixed), context=f"{context}の入力の直後")
+    await search.fill("")
+    await search.page.wait_for_timeout(_SETTLE_MS)
+    assert_unmoved(before, await element_boxes(fixed), context=f"{context}の入力を消した後")
 
 
 @pytest.mark.parametrize("width", _WIDTHS)
@@ -44,10 +56,8 @@ async def test_wi_search_typing_and_sync_keep_controls_in_place(screen_harness: 
         await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
         if mode == "条件検索":
             await playwright.async_api.expect(page.locator("#wi-filter-options")).to_be_visible()
-        before = await element_boxes(controls)
-        await _type_and_clear(page.locator("#search-input"), "zz")
-        await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
-        assert_unmoved(before, await element_boxes(controls), context=f"WIの{mode}での検索の入力（幅{width}）")
+        await _assert_typing_keeps_in_place(page.locator("#search-input"), controls, "awi", f"WIの{mode}での検索（幅{width}）")
+    before = await element_boxes(controls)
     async with page.expect_response(lambda response: "/api/sync" in response.url):
         await page.locator("#refresh-button").click()
     await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
@@ -66,10 +76,7 @@ async def test_list_search_typing_keeps_panes_in_place(screen_harness: _ScreenHa
         await page.goto(screen_harness.base_url + path)
         await page.locator(item).first.wait_for(state="visible")
         fixed = page.locator(f"{search}, .app-header, main h2:not(.visually-hidden)")
-        before = await element_boxes(fixed)
-        await _type_and_clear(page.locator(search), "zz")
-        await page.locator(item).first.wait_for(state="visible")
-        assert_unmoved(before, await element_boxes(fixed), context=f"{path}の検索の入力（幅{width}）")
+        await _assert_typing_keeps_in_place(page.locator(search), fixed, "a", f"{path}の検索（幅{width}）")
 
 
 @pytest.mark.parametrize("width", _WIDTHS)

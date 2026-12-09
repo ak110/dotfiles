@@ -415,7 +415,8 @@ function renderEffectiveConditions(collisions = repositoryCollisionNames()) {
     if (state !== 'all') labels.push(stateLabel(state));
     if (period) labels.push(period);
   }
-  for (const [key, label] of [['q', '検索'], ['type', '種別'], ['answered', '回答'],
+  // pyfltr: allow-comment 検索語は検索欄に見えているため再掲しない（入力のたびに行が増えて一覧を押し下げない）。
+  for (const [key, label] of [['type', '種別'], ['answered', '回答'],
     ['target_repo', '対象リポジトリ'], ['target_branch', '系統'], ['source', 'source'],
     ['merge_pending', '取り込み'], ['cooldown', 'cooldown']]) {
     const value = query.get(key);
