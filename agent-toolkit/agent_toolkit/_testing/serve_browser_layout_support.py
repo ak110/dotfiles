@@ -37,13 +37,20 @@ def assert_unmoved(
     *,
     context: str,
     check_size: bool = True,
+    may_disappear: typing.Iterable[str] = (),
 ) -> None:
-    """操作の前後で、両方に表示された要素の位置（と大きさ）が変わっていないことを確かめる。  pyfltr: allow-comment"""
+    """操作の前後で、要素の位置（と大きさ）が変わらず、消えてもいないことを確かめる。  pyfltr: allow-comment
+
+    操作で消えるのが仕様の要素は、識別子を`may_disappear`に挙げて比較から外す。
+    """
     assert before, f"{context}: 比べる要素がありません"
+    allowed = set(may_disappear)
     moved = []
     for key, box in before.items():
         later = after.get(key)
         if later is None:
+            if key not in allowed:
+                moved.append(f"{key}: {_rect(box)} -> 消えた")
             continue
         fields = ("left", "top", "width", "height") if check_size else ("left", "top")
         if any(abs(box[field] - later[field]) > TOLERANCE for field in fields):

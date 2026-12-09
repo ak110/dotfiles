@@ -143,3 +143,32 @@ async def test_body_text_starts_at_one_left_edge(screen_harness: _ScreenHarness,
         check_width=False,
         edge="contentLeft",
     )
+
+
+@pytest.mark.parametrize("width", _WIDTHS)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_list_rows_place_date_after_host_on_every_screen(screen_harness: _ScreenHarness, width: int) -> None:
+    """処理対象WI一覧とセッションの一覧で、2段目の日時をホスト名の直後の同じ間隔に置く。  pyfltr: allow-comment
+
+    片方だけ右寄せにすると、右端の展開ボタンの列の有無で日時の位置が画面ごとに変わる。
+    """
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    placements = {}
+    for path, item in (
+        ("/wi-processing-lists", "#screen-plans .file"),
+        ("/sessions", "#screen-sessions .session-item"),
+    ):
+        await page.goto(screen_harness.base_url + path)
+        await page.locator(item).first.wait_for(state="visible")
+        placements[path] = await page.locator(f"{item} .pane-item-meta").evaluate_all(
+            """metas => metas.map(meta => {
+              const [host, date] = [meta.firstElementChild, meta.lastElementChild].map(node => node.getBoundingClientRect());
+              const item = meta.closest(".pane-item").getBoundingClientRect();
+              return {hostLeft: Math.round(host.left - item.left), gap: Math.round(date.left - host.right)};
+            })"""
+        )
+        assert placements[path], path
+    assert {tuple(row.values()) for rows in placements.values() for row in rows} == {
+        tuple(placements["/sessions"][0].values())
+    }, (width, placements)
