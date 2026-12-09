@@ -918,3 +918,37 @@ async def test_failed_reload_is_not_retriggered_by_inventory_in_use_markers(
         (root / "skills/content.md").write_text("入力の変更", encoding="utf-8")
         await asyncio.wait_for(reloader.wait_for_change(), timeout=5)
         assert reloader._generation > generation
+
+
+def _marketplaces(path: Path, updated: str, **extra: dict[str, Any]) -> None:
+    entries = {
+        "mine": {"source": {"source": "directory", "path": "/src"}, "installLocation": "/plugins/mine", "lastUpdated": updated},
+        **extra,
+    }
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(entries), encoding="utf-8")
+    temporary.replace(path)
+
+
+@pytest.mark.asyncio
+async def test_marketplace_timestamp_only_update_does_not_reload(tmp_path: Path, inventory: SimpleNamespace) -> None:
+    """2026-12-09、`lastUpdated`の書き換えのたびに全委譲先が再読み込みし、24分で156件を数えた。  pyfltr: allow-comment"""
+    root = _plugin(tmp_path / "checkout")
+    inventory.items = [_installed(root)]
+    config = tmp_path / "config"
+    (config / "plugins").mkdir(parents=True)
+    marketplaces = config / "plugins/known_marketplaces.json"
+    _marketplaces(marketplaces, "2026-12-09T07:18:50.000Z")
+    options = _options(tmp_path, root)
+    options.update(env={"CLAUDE_CONFIG_DIR": str(config)})
+    async with claude_plugins.ClaudePluginReloader(options, asyncio.get_running_loop()) as reloader:
+        listed = len(inventory.commands)
+        _marketplaces(marketplaces, "2026-12-09T07:18:55.000Z")
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(reloader.wait_for_change(), timeout=1)
+        assert not reloader.dirty and len(inventory.commands) == listed, "一覧の取得も再読み込みもしない"
+
+        added = {"source": {"source": "github", "repo": "o/r"}, "installLocation": "/plugins/other", "lastUpdated": "x"}
+        _marketplaces(marketplaces, "2026-12-09T07:19:00.000Z", other=added)
+        await asyncio.wait_for(reloader.wait_for_change(), timeout=5)
+        assert reloader.dirty, "マーケットプレイスの追加では今と同じく再読み込みする"
