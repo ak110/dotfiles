@@ -120,7 +120,8 @@ async def test_shared_short_name_ignores_reader_block_but_registration_does_not(
     await page.route("**/api/settings", wait_before_saving)
     try:
         await save.focus()
-        await save.evaluate("button => button.parentElement.scrollIntoView({block: 'end'})")
+        # pyfltr: allow-comment 下端へ寄せると、小数の高さとスクロール位置の丸めでボタンが1px未満欠けるため、中央へ寄せる。
+        await save.evaluate("button => button.parentElement.scrollIntoView({block: 'center'})")
         await save.press("Enter")
         await expect(outcome).to_have_text("保存中")
         await expect(outcome).to_be_in_viewport(ratio=1)
@@ -830,13 +831,18 @@ async def test_repository_separates_shared_and_per_host_attributes(
     await page.get_by_role("navigation", name="設定の分類").get_by_text("リポジトリ", exact=True).click()
     item = page.locator(f'[data-repository="{repo}"]')
     await _open_setting(item)
-    # pyfltr: allow-comment private-notesの無い端末の登録は共有されないため「共通」と見せず、理由の補足も出さない。
-    shared = item.get_by_role("group", name="この端末だけ", exact=True)
+    # pyfltr: allow-comment `atk config repos --help`の区分どおり、pathとprocess_loopだけを「端末ごと」の下に置く。
+    # pyfltr: allow-comment 共有できない登録は`atk config repos list`と同じ「保存先: この端末だけ」だけを示す。
+    shared = item.get_by_role("group", name="共有設定", exact=True)
+    await expect(shared.locator(".settings-repository-scope")).to_have_text("保存先: この端末だけ")
     await expect(shared).not_to_contain_text("private-notes")
-    await expect(shared.get_by_label("edit", exact=True)).to_have_value("deny")
+    for name in ("edit", "platforms", "branches", "default_branch", "merge_from", "short_name"):
+        await expect(shared.get_by_label(name, exact=True)).to_have_count(1)
     await expect(shared.get_by_label("path", exact=True)).to_have_count(0)
-    hosts = item.get_by_role("group", name="ホストごと")
+    hosts = item.get_by_role("group", name="端末ごと", exact=True)
     await expect(hosts.locator("fieldset[data-host]")).to_have_count(2)
+    await expect(hosts.locator("select, input, textarea")).to_have_count(4)
+    await expect(hosts.get_by_label("edit", exact=True)).to_have_count(0)
     await expect(hosts.get_by_label("browser-test path")).to_have_value("")
     await expect(hosts.get_by_label("alpha path")).to_have_value("/srv/alpha-clone")
     await expect(item.get_by_label("edit", exact=True)).to_have_count(1)
@@ -886,7 +892,7 @@ async def test_repository_corrects_local_path_while_a_legacy_reader_is_in_use(
     item = page.locator(f'[data-repository="{repo}"]')
     await _open_setting(item)
     path = item.get_by_label("browser-test path")
-    result = item.get_by_role("group", name="ホストごと").locator('[data-host=""] [data-row-result]')
+    result = item.get_by_role("group", name="端末ごと", exact=True).locator('[data-host=""] [data-row-result]')
     save = item.get_by_role("button", name="保存", exact=True)
     await path.fill(str(wrong))
     await save.click()

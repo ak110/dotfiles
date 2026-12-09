@@ -231,7 +231,7 @@
   padding: 0;
   border: 0;
 }
-#settings-content :is(.settings-repository-shared, .settings-repository-host) > legend {
+#settings-content :is(.settings-repository-shared, .settings-repository-hosts, .settings-repository-host) > legend {
   margin-block-end: var(--space-2);
   padding: 0;
   font-weight: var(--weight-label);
@@ -240,8 +240,12 @@
 #settings-content .settings-repository-hosts {
   display: grid;
   gap: var(--space-3);
-  margin-block-start: var(--space-3);
+  min-inline-size: 0;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  border: 0;
 }
+#settings-content .settings-repository-host > legend { font-weight: normal; color: var(--color-secondary-text); }
 /* pyfltr: allow-comment 保存ボタンは入力欄の右端の下に置き、保存中と結果はその左に短く出して後続の行を押し出さない。 */
 #settings-content .form-actions.settings-form-actions {
   box-sizing: border-box;

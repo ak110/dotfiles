@@ -40,12 +40,14 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     record.description.classList.add("settings-repository-url");
     record.current.remove();
     const common = element("fieldset", "", "settings-repository-shared");
-    // pyfltr: allow-comment `atk config repos`と同じ区分で、pathとprocess_loop以外は全端末で共通、共有できない登録はこの端末だけと示す。
-    // pyfltr: allow-comment 共通の語は他の設定の共通の値の欄にそろえる。
-    record.sharedLegend = element("legend", "共通");
+    // pyfltr: allow-comment `atk config repos --help`と同じ区分で、pathとprocess_loop以外は「共有設定」、pathとprocess_loopは「端末ごと」の見出しの下に置く。
+    // pyfltr: allow-comment 共有できない登録は、`atk config repos list`と同じ「保存先: この端末だけ」の1行で示す。
+    record.sharedLegend = element("legend", "共有設定");
+    record.scopeNote = element("p", "保存先: この端末だけ", "secondary-text settings-repository-scope");
+    record.scopeNote.hidden = true;
     record.migrationNotes = element("ul", "", "secondary-text settings-repository-migration");
     record.migrationNotes.hidden = true;
-    common.append(record.sharedLegend, record.migrationNotes);
+    common.append(record.sharedLegend, record.scopeNote, record.migrationNotes);
     const shared = createRow(record, "", element("div", "", "settings-repository-fields"));
     shared.result.id = `settings-row-result-${nextFieldId()}`;
     for (const [name, choices] of REPOSITORY_SHARED) {
@@ -69,9 +71,8 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       return payload;
     };
     // pyfltr: allow-comment ホストごとの欄も共通欄と同じラベルと入力欄の2列にし、同じ節の入力欄の左端と幅をそろえる。
-    record.hostBody = element("div", "", "settings-repository-hosts");
-    record.hostBody.setAttribute("role", "group");
-    record.hostBody.setAttribute("aria-label", "ホストごと");
+    record.hostBody = element("fieldset", "", "settings-repository-hosts");
+    record.hostBody.append(element("legend", "端末ごと"));
     record.rows.append(common, record.hostBody);
     record.footer.after(shared.result);
     record.sharedRow = shared;
@@ -163,7 +164,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
         } else if (!row.inputs.length || !ready(host)) fillRepositoryHostRow(row, repo);
         else reconcileInputs(row, {raw: JSON.stringify(repositoryHostValues(attributesHere)),
           fields: repositoryHostValues(attributesHere), label: ""});
-        place(record.hostBody, row.element, index);
+        place(record.hostBody, row.element, index + 1);
       }
       for (const [host, row] of record.hostRows) {
         if (!getState().names.includes(host)) {
@@ -175,7 +176,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       record.label.textContent = distinctRepositoryLabel(names[position], repo, collisions);
       record.searchText = `${repo} ${shortName}`.toLowerCase();
       record.block.dataset.search = record.searchText;
-      record.sharedLegend.textContent = data("")?.repository_scopes?.[repo] ? "この端末だけ" : "共通";
+      record.scopeNote.hidden = !data("")?.repository_scopes?.[repo];
       const notes = (data("")?.migration_notices ?? []).filter(notice => notice.target === repo);
       record.migrationNotes.replaceChildren(...notes.map(notice => element("li", `共有設定への移行: ${notice.detail}`)));
       record.migrationNotes.hidden = notes.length === 0;
