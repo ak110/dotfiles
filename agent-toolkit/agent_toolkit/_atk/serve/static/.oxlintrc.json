@@ -1,0 +1,24 @@
+{
+  "env": {
+    "browser": true,
+    "es2024": true
+  },
+  "categories": {
+    "correctness": "off"
+  },
+  "rules": {
+    "no-undef": "error"
+  },
+  "overrides": [
+    {
+      "files": [
+        "*_worker.js"
+      ],
+      "env": {
+        "browser": false,
+        "worker": true,
+        "serviceworker": true
+      }
+    }
+  ]
+}

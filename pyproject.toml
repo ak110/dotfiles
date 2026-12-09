@@ -155,6 +155,10 @@ ty-args = [
 # lintの自動修正は`make format`（`uv run --frozen pyfltr fast`）のfix段が引き続き担う。
 ruff-format-by-check = false
 shellcheck = true
+# atk serveの画面のJavaScriptだけを、未定義の参照（消した変数の参照の残りなど）の検出に限ってoxlintで検査する。
+# 規則は同じディレクトリの.oxlintrc.jsonで定め、hooksのTypeScriptは対象にしない（型の検査はfunction-hooks-typesが担う）。
+oxlint = true
+oxlint-targets = ["agent-toolkit/agent_toolkit/_atk/serve/static/*.js"]
 shfmt = true
 colloquial-check = true
 # rust/claude-statusline/はCargo.tomlを持つためpyfltrがサブプロジェクトとして検出し、分割した検査は
