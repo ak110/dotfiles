@@ -3,7 +3,7 @@
 #
 # argcomplete対応の`pytools`系コマンドにbash補完を提供する。
 # 補完起動時に`_ARGCOMPLETE=1`等の環境変数を渡してコマンド本体を再起動し、
-# argcomplete側で候補生成と出力を行う。
+# argcomplete側で候補を生成・出力する。
 
 _python_argcomplete_run() {
     if [[ "$OSTYPE" == msys* || "$OSTYPE" == cygwin* ]]; then

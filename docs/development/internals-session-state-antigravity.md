@@ -16,7 +16,7 @@ Antigravity向けの6つのイベントアダプターは、共通のセッシ�
 | `agy_transcript_path` | `str` | `SessionStart`が`transcriptPath`を保存し、`session_records`が記録の読み取りに使用する |
 | `antigravity_subagent_ids` | `list[str]` | 親エージェントの`PostToolUse`が、`invoke_subagent`の返却値から作成済みの`conversationId`を登録する。件数が一致した`manage_subagents`のactive一覧、または`Stop`における`fullyIdle=true`によって終了を観測する |
 
-自身が所有するsubagentの起動については、共通の`background_task_ids`にも登録する。
+自身が所有するsubagentの起動は、共通の`background_task_ids`にも登録する。
 `background_task_ids`は起動したタスクの所有履歴としてTTL満了まで保持し、終了の観測時にも削除しない。
 active一覧の照会結果や`fullyIdle`による状態の更新は、`antigravity_subagent_ids`へ反映する。
-なお、Antigravityには存在しないイベントである`SubagentStart`や`SubagentStop`の直接購読は行わない。
+なお、Antigravityに存在しない`SubagentStart`や`SubagentStop`は直接購読しない。

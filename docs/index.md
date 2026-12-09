@@ -1,7 +1,7 @@
 # dotfiles
 
 本dotfilesリポジトリのドキュメントである。
-導入手順・前提条件・更新方法は[README.md](../README.md)に記載している。
+導入手順・前提条件・更新方法は[README.md](../README.md)を参照。
 
 - [docs/guide/index.md](guide/index.md): 利用者向け
   agent-toolkitのClaude Code・Codex統合導入、SSH、セキュリティ対策の解説

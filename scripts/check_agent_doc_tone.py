@@ -798,7 +798,7 @@ def main(argv: list[str] | None = None) -> int:
     """説明文の語と文体指標を確認し、失敗対象の語か閾値超過があれば1を返す。"""
     parser = argparse.ArgumentParser(description="説明文の語と文体の密度を確認する。")
     parser.add_argument("paths", metavar="PATH", nargs="+", type=pathlib.Path, help="確認する文書またはコードのファイル。")
-    parser.add_argument("--report", action="store_true", help="判定を行わず、全ファイルの指標を表で出力する。")
+    parser.add_argument("--report", action="store_true", help="判定せず、全ファイルの指標を表で出力する。")
     parser.add_argument(
         "--term-root",
         action="append",
@@ -811,7 +811,7 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         type=pathlib.Path,
         default=[],
-        help="バージョンの表記だけを警告するディレクトリまたはファイル（語の判定対象と重なる時は従来の検査を行う）。",
+        help="バージョンの表記だけを警告するディレクトリまたはファイル（語の判定対象と重なる時は従来どおり検査する）。",
     )
     parser.add_argument(
         "--version-warning-root",

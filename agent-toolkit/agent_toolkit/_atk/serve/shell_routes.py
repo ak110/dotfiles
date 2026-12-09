@@ -26,7 +26,7 @@ from agent_toolkit._common.session_record_paths import codex_record_roots
 # base_pathが安全な形式に一致するかを確認するパターン。先頭スラッシュ必須、英数字と`._~/-`のみ許可し、
 # 連続スラッシュ（スキーム相対URLとして解釈され、外部オリジンへの誘導に使われ得る）は別途禁止する。
 # agent-toolkit配下は他ディレクトリの実装を参照しないという配布物の制約により、
-# 同種の検証を行う実装は本ファイル内で完結させる。
+# 同種を検証する実装は本ファイル内で完結させる。
 _BASE_PATH_ALLOWED_RE = re.compile(r"^/[A-Za-z0-9._~-][A-Za-z0-9._~/-]*$")
 
 
@@ -104,7 +104,7 @@ def register_error_handlers(app: quart.Quart) -> None:
 
     @app.errorhandler(subprocess.CalledProcessError)
     async def git_error(error: subprocess.CalledProcessError) -> tuple[quart.Response, int]:
-        # WI変更はローカル書込みの後にgit add・commitを行う。読み取りや明示同期の失敗と区別し、
+        # WI変更はローカル書込みの後にgit add・commitする。読み取りや明示同期の失敗と区別し、
         # 保存前の検証で起きたGitエラーを保存済みと誤表示しない。
         command = error.cmd
         mutation = quart.request.path.rsplit("/", 1)[-1]

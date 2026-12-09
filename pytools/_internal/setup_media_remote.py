@@ -12,8 +12,8 @@ uv tool venvの`dotfiles-media-remote.exe`を確実に解決する。
 役割media_remoteを持たないホストでは既存のショートカットとVBSラッパーを削除する。
 
 役割media_remoteのホストでは配置に続けてmedia-remoteを再起動する。
-post-applyテンプレートがpytoolsの再導入のために停止した場合は起動だけを行い、
-再導入しない回は停止→起動を行う。後者はハングして応答しなくなったmedia-remoteを回復する対症療法であり、
+post-applyテンプレートがpytoolsの再導入のために停止した場合は起動だけにとどめ、
+再導入しない回は停止してから起動する。後者はハングして応答しなくなったmedia-remoteを回復する対症療法であり、
 ハングの原因は未特定である。`launch.vbs`と実行ファイルのパスは本モジュールだけが持つ。
 """
 
