@@ -1,6 +1,7 @@
 import concurrent.futures
 import contextlib
 import dataclasses
+import datetime
 import inspect
 import json
 import os
@@ -124,7 +125,9 @@ def test_living_roots_include_waiting_but_preserve_activity(
     before = {path: path.read_bytes() for path in session_activity.activity_directory(tmp_path).iterdir()}
     activity = session_activity.scan_activity(state_root=tmp_path, processes=())
     assert session_activity.living_root_session_ids(state_root=tmp_path) == {"root"}
-    assert session_activity.root_activity("root", state_root=tmp_path)["status"] == "稼働中"
+    live = session_activity.root_activity("root", state_root=tmp_path)
+    assert live["status"] == "稼働中"
+    assert datetime.datetime.fromisoformat(live["started_at"]) <= datetime.datetime.now(datetime.UTC)
     assert session_activity.root_activity("missing", state_root=tmp_path)["status"] == "不明"
     assert session_activity.scan_activity(state_root=tmp_path, processes=()) == activity
     assert "root" not in activity.active_session_ids

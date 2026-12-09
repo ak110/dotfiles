@@ -431,19 +431,30 @@ body[data-screen="agents"] {
 }
 #agents-app .agent-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 17rem) 7rem;
+  grid-template-areas: "identity metrics status";
+  align-items: baseline;
   gap: var(--space-1) var(--space-2);
   padding-block: var(--space-row);
 }
 #agents-app .agent-identity {
+  grid-area: identity;
   display: grid;
-  grid-template-rows: repeat(2, 1.4em);
   min-inline-size: 0;
   padding-inline-start: min(calc(var(--agent-depth) * 1.5rem), 20%);
 }
-
-#agents-app .agent-identity:has(> .agent-name) { align-content: center; }
+#agents-app .agent-metrics { grid-area: metrics; }
+#agents-app .agent-row:not(:has(> .agent-status)) > .agent-metrics { grid-column: metrics / -1; }
+#agents-app .agent-status { grid-area: status; justify-self: end; }
+#agents-app .agent-status .agent-value { white-space: nowrap; }
+/* overflow: hiddenのinline-blockは基線が下端へ移り、名前と基線がそろわない。clipは基線を文字に保つ。 pyfltr: allow-comment */
+#agents-app .agent-status .status-chip { overflow: clip; }
+#agents-app .agent-title { flex: 1 1 0; min-inline-size: 0; }
+#agents-app .agent-engine { white-space: nowrap; }
+#agents-app .agent-list .agent-list .agent-caption {
+  border-inline-start: 2px solid var(--color-border);
+  padding-inline-start: var(--space-2);
+}
 #agents-app .agent-metrics {
   display: flex;
   flex-wrap: wrap;
@@ -465,7 +476,12 @@ body[data-screen="agents"] {
 }
 
 @container agents (inline-size < 42rem) {
-  #agents-app .agent-row { grid-template-columns: minmax(0, 1fr); }
+  #agents-app .agent-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "identity status" "metrics metrics";
+  }
+  #agents-app .agent-row:not(:has(> .agent-status)) > .agent-metrics { grid-column: 1 / -1; }
+  #agents-app .agent-metrics { justify-content: start; text-align: start; }
 }
 
 .settings-section-heading {
@@ -707,7 +723,8 @@ body[data-screen="agents"] {
 #session-search-count { font-variant-numeric: tabular-nums; }
 ::highlight(session-search) { background-color: Mark; color: MarkText; }
 
-/* pyfltr: allow-comment 一覧の行は計画の一覧と同じく、1段目に題名、2段目の左にホスト・右に日時を置く。 */
+/* pyfltr: allow-comment 一覧の行は計画の一覧と同じく、1段目に題名、2段目にホストと、その直後に日時を置く。
+   右端の展開ボタンの列で日時の右端が画面ごとにずれないよう、右寄せにはしない。 */
 #screen-sessions .session-tree-row[data-compact="true"] .session-item .session-directory {
   direction: rtl;
   text-align: left;

@@ -1,10 +1,12 @@
 import asyncio
+import pathlib
 import typing
 from collections.abc import Callable
 
 import quart
 
 from agent_toolkit._atk.serve.agent_records import AgentRecordIndex, agent_ids
+from agent_toolkit._atk.serve.session_watch import first_user_message
 from agent_toolkit._atk.serve.sessions_models import SessionsContext
 from agent_toolkit._atk.serve.sessions_remote import _remote_call, is_safe_remote_record_path
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, read_error_response, render_index, safe_base_path
@@ -39,9 +41,30 @@ def _empty_listing(_include_terminated: bool) -> list[dict[str, typing.Any]]:
     return []
 
 
+def _attach_titles(roots: list[dict[str, typing.Any]], titles: dict[str, str | None]) -> None:
+    """ローカルの根の行へ、会話の最初の発話を題名として付ける。  pyfltr: allow-comment
+
+    根の行は委譲先と違いラベルを持たず、エンジン名だけではどの会話か区別できない。
+    最初の発話は変わらないため、記録のパスごとに一度だけ読み、一覧から消えた根の分は捨てる。
+    """
+    current = {row["record"]["path"] for row in roots if row.get("record") is not None}
+    for path in titles.keys() - current:
+        del titles[path]
+    for row in roots:
+        record = row.get("record")
+        if record is None or row.get("title"):
+            continue
+        path = record["path"]
+        if path not in titles:
+            titles[path] = first_user_message(pathlib.Path(path), record["engine"])
+        if titles[path]:
+            row["title"] = titles[path]
+
+
 def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: AgentListing | None) -> None:
     failures: dict[str, str] = {}
     record_index = AgentRecordIndex()
+    titles: dict[str, str | None] = {}
 
     @app.get("/agents")
     async def agents_index() -> quart.Response:
@@ -118,4 +141,6 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
             _attach_record(row, records, host or context.hostname, unavailable=unavailable)
             for child in row["children"]:
                 _attach_record(child, records, host or context.hostname, unavailable=unavailable)
+        if host is None:
+            await asyncio.to_thread(_attach_titles, roots, titles)
         return json_no_store({"roots": roots})

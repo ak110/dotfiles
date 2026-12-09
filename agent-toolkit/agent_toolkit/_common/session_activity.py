@@ -618,6 +618,7 @@ def root_activity(session_id: str, *, state_root: pathlib.Path | None = None) ->
         process = psutil.Process(identity.pid)
         if identity.matches(process) and process.status() not in {psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD}:
             result["status"] = "稼働中"
+            result["started_at"] = datetime.datetime.fromtimestamp(process.create_time(), datetime.UTC).isoformat()
         else:
             result["status"] = "終了"
     except psutil.NoSuchProcess, psutil.ZombieProcess:

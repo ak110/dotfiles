@@ -102,13 +102,17 @@ async def test_agent_record_link_and_independent_remote_failure(
         await playwright.async_api.expect(panel.locator('[data-agent-id="remote-recovered"]')).to_be_visible()
         await playwright.async_api.expect(remote.locator(".agent-host-failure")).to_be_hidden()
         record = panel.get_by_role("link", name="claude", exact=True)
+        # pyfltr: allow-comment 根の行は委譲先のラベルを持たないため、会話の最初の発話でどの会話かを示す。
+        await playwright.async_api.expect(panel.locator(".agent-title", has_text="Claudeの発話")).to_be_visible()
         await record.focus()
         exited.set()
         await playwright.async_api.expect(panel.get_by_text("terminated", exact=True)).to_be_visible()
         await playwright.async_api.expect(record).to_be_focused()
         await record.press("Enter")
         await playwright.async_api.expect(page.locator("#screen-sessions")).to_be_visible()
-        await playwright.async_api.expect(page.get_by_text("Claudeの発話", exact=True).first).to_be_visible()
+        await playwright.async_api.expect(
+            page.locator("#screen-sessions").get_by_text("Claudeの発話", exact=True).first
+        ).to_be_visible()
 
 
 @pytest.mark.cpu_limit(0.75, reason="保存状態を実ブラウザーへ通し、4幅のリンク操作と記録本文への遷移を確認する")
@@ -309,6 +313,10 @@ async def test_agent_activity_records_drive_root_states(
             await playwright.async_api.expect(root.locator(":scope > .agent-row .agent-status .agent-value")).to_have_text(
                 expected
             )
+        # pyfltr: allow-comment 根の行も、いつからの会話かを経過時間で示す。
+        await playwright.async_api.expect(
+            page.locator('li[data-agent-id="live"] > .agent-row .agent-elapsed .agent-value')
+        ).to_have_text(re.compile(r"^\d+[smhd]"))
         child = page.locator('[data-agent-id="live"] [data-agent-id="live-child"]')
         await playwright.async_api.expect(child).to_contain_text("codex:sol/low")
         await playwright.async_api.expect(child).to_contain_text("作業を検査")
@@ -447,6 +455,19 @@ async def test_agent_elapsed_only_change_keeps_rows(screen_harness: _ScreenHarne
     await expect(child_row.locator(".agent-elapsed .visually-hidden")).to_have_text("経過時間: ")
 
 
+async def _baseline_gap(first: playwright.async_api.Locator, second: playwright.async_api.Locator) -> float:
+    """2つの要素の1行目の基線の縦の差を返す。先頭へ置いた高さ0の印の下端を基線とする。  pyfltr: allow-comment"""
+    script = """node => {
+      const probe = document.createElement("span");
+      probe.style.cssText = "display:inline-block;inline-size:0;block-size:0;vertical-align:baseline";
+      node.prepend(probe);
+      const bottom = probe.getBoundingClientRect().bottom;
+      probe.remove();
+      return bottom;
+    }"""
+    return abs(await first.evaluate(script) - await second.evaluate(script))
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_agent_row_values_match_shared_statusline_contract(screen_harness: _ScreenHarness) -> None:
     path = pathlib.Path(__file__).resolve().parents[4] / "rust/claude-statusline/testdata/agents_server_state.json"
@@ -480,10 +501,15 @@ async def test_agent_row_values_match_shared_statusline_contract(screen_harness:
                 range.selectNodeContents(node);
                 return range.getClientRects().length === 1;
               })) return false;
-              const cells = nodes.map(node => node.parentElement.getBoundingClientRect());
+              // 状態は狭い幅でも名前の行に置くため、読む順は経過時間などの値の間で比べる。
+              const cells = nodes.filter(node => !node.closest(".agent-status"))
+                .map(node => node.parentElement.getBoundingClientRect());
               return cells.every((cell, i) => i === 0 || cell.top > cells[i - 1].top ||
                 (cell.top === cells[i - 1].top && cell.left > cells[i - 1].left));
             }"""), (case["id"], width)
+            status = row.locator(".agent-status .agent-value")
+            if await status.count():
+                assert await _baseline_gap(row.locator(".agent-name"), status) <= 1, (case["id"], width)
         assert await page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth")
 
 

@@ -146,6 +146,9 @@ def serve_agent_listing(*, include_terminated: bool) -> list[dict[str, Any]]:
                 }
             )
         root = session_activity.root_activity(root_id)
+        started_at = root.pop("started_at", None)
+        if started_at is not None:
+            root["elapsed"] = _elapsed(started_at, now)
         info = session_registry.resolve(root_id).resume_info
         if info is not None:
             root["engine"] = info.engine
