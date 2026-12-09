@@ -197,7 +197,7 @@
         </template>
         <section id="edit-panel" class="edit-panel" hidden>
           <h3>ファイル全体を編集</h3>
-          <label for="edit-content">ファイル全体（メタデータを含む、必須）</label>
+          <label for="edit-content">ファイル全体（メタデータを含む）</label>
           <textarea id="edit-content" aria-describedby="edit-content-error" required></textarea>
           <p id="edit-content-error" class="inline-error" hidden></p>
         </section>
@@ -269,17 +269,17 @@
         <div id="create-alert" class="dialog-message error-message notice notice-error" role="alert" hidden></div>
         <div id="create-status" class="dialog-message success-message notice notice-success" role="status" hidden></div>
         <div class="dialog-form-fields">
-          <div class="dialog-field"><label for="create-kind">種別（必須）</label>
+          <div class="dialog-field"><label for="create-kind">種別</label>
           <select id="create-kind" name="type">
             <option value="awi">AWI</option>
             <option value="uwi">UWI</option>
             <option value="batch">一括登録（show形式）</option>
           </select></div>
-          <div class="dialog-field"><label id="create-content-label" for="create-content">本文（必須）</label>
+          <div class="dialog-field"><label id="create-content-label" for="create-content">本文</label>
           <textarea id="create-content" name="message" aria-describedby="create-content-error" required></textarea>
           <p id="create-content-error" class="inline-error" hidden></p></div>
           <div id="create-repo-fields" class="dialog-field">
-            <label for="create-target">対象リポジトリ（本文のメタデータに無い場合は必須）</label>
+            <label for="create-target">対象リポジトリ</label>
             <select id="create-target" name="target_repo" aria-describedby="create-target-error"><option value="">選択してください</option></select>
             <p id="create-target-error" class="inline-error" hidden></p>
           </div>
@@ -290,14 +290,14 @@
           <div id="uwi-fields" class="dialog-form-fields" hidden>
             <div class="dialog-field"><label for="create-scope">確認範囲（任意）</label>
             <input id="create-scope" name="scope"></div>
-            <div class="dialog-field"><label for="create-question-type">回答形式（必須）</label>
+            <div class="dialog-field"><label for="create-question-type">回答形式</label>
             <select id="create-question-type" name="question_type">
               <option value="yes-no">はい／いいえ</option>
               <option value="post-approval">事後承認</option>
               <option value="choice">選択式</option>
             </select></div>
             <div id="choice-fields" class="dialog-field" hidden>
-              <label for="create-choices">選択肢（1行1件、2件以上必須）</label>
+              <label for="create-choices">選択肢（1行1件）</label>
               <textarea id="create-choices" name="choices" aria-describedby="create-choices-error"></textarea>
               <p id="create-choices-error" class="inline-error" hidden></p>
             </div>
@@ -423,7 +423,6 @@
         <form id="process-loop-intervene-form" class="process-loop-overlay" novalidate>
           <p id="process-loop-intervene-reason" class="notice notice-warning" role="status" hidden></p>
           <div id="process-loop-intervene-fields" hidden>
-            <p id="process-loop-intervene-host" class="secondary-text"></p>
             <label for="process-loop-intervene-repo">対象リポジトリ</label>
             <select id="process-loop-intervene-repo" name="path"></select>
             <label for="process-loop-intervene-text">依頼文</label>

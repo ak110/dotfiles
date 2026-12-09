@@ -75,7 +75,6 @@ async def test_narrow_status_is_short_and_intervene_launches_on_the_supervisor_h
         await expect(repository.locator("option")).to_have_text(["アルファ", "zeta"])
         await expect(repository).to_have_value(str(second))
         await expect(page.locator("#process-loop-intervene-reason")).to_be_hidden()
-        await expect(page.locator("#process-loop-intervene-host")).to_contain_text("serveのホスト")
         assert (await _status_layout(page))["status"]["height"] == narrow["status"]["height"], (
             "介入を開くと状況欄の高さが変わった"
         )
@@ -85,7 +84,7 @@ async def test_narrow_status_is_short_and_intervene_launches_on_the_supervisor_h
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-intervene-390x844.png")
         await page.locator("#process-loop-intervene-submit").click()
         result = page.locator("#process-loop-intervene-result")
-        await expect(result).to_contain_text("起動を受け付けました（PID 4321）")
+        await expect(result).to_have_text("起動を受け付けました。")
         await expect(page.locator("#process-loop-intervene-text")).to_have_value("")
         assert [started["command"][-6:] for started in launches.started] == [
             ["run-skill", "--target-repo", str(first), "--args", "レーン2を止めて", "agent-toolkit:intervene"]

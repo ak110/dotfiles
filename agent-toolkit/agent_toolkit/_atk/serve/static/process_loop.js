@@ -68,8 +68,8 @@ function displayStatus(data) {
   const recent = data.windows[0];
   const reason = data.reason;
   // 開いてすぐ、レーンが動いているかと自分の対応が要るかを読めるよう、この2つを要点の先頭に置く。  // pyfltr: allow-comment
-  // 狭い画面でも対応の要る要因を先に読めるよう、該当する要因と判断を未確認の要因より前に置く。  // pyfltr: allow-comment
-  // pyfltr: allow-comment スーパーバイザーが止まっている間は他の要因を確かめられないため、停止と起動の手だけを示し、未確認の要因を並べない。
+  // pyfltr: allow-comment 確かめられない要因は内訳の各欄が「未確認」と示すため並べず、該当する要因が無い時に「なし」と言い切らないことだけを示す。
+  // pyfltr: allow-comment スーパーバイザーが止まっている間は他の要因を確かめられないため、停止と起動の手だけを示す。
   const entries = Object.entries(data.actions);
   // pyfltr: allow-comment スーパーバイザーの失敗が続く操作は、通知から開いた時に理由と打てる手を読めるよう先頭に置く。
   const failures = (data.failures ?? []).map(failure => {
@@ -80,13 +80,11 @@ function displayStatus(data) {
   const actions = entries.filter(([name, active]) => active && !(supervisorStopped && name === ORCHESTRATOR_STOPPED))
     .map(([name]) => name === SUPERVISOR_STOPPED ? `${name}（atk wi process-loop run で起動）` : name);
   if (data.judgment) actions.push(`${data.judgment.text}（${formatDisplayTime(data.judgment.at * 1000)}）`);
-  const unknown = supervisorStopped ? [] : entries.filter(([, active]) => active == null).map(([name]) => name);
-  if (!supervisorStopped && !data.judgment_known) unknown.push("オーケストレーターの判断");
-  if (unknown.length) actions.push(`${UNKNOWN}: ${unknown.join("、")}`);
   const lines = [...failures, actions.join("、")].filter(Boolean);
+  const unconfirmed = !supervisorStopped && (entries.some(([, active]) => active == null) || !data.judgment_known);
   const summary = statusPairs([
     ["稼働中のレーン", data.lanes == null ? UNKNOWN : `${data.lanes}本` + laneDetail(data)],
-    ["要打ち手", lines.join("、") || "なし"],
+    ["要打ち手", lines.join("、") || (unconfirmed ? UNKNOWN : "なし")],
     ["処理可能なWI", `${amount(data.ready)}（うち通常のAWI ${amount(data.ready_regular)}）`],
     ["回答待ちのUWI", amount(data.unanswered)],
     ["直近30分の採用", amount(recent.adopted_regular)],

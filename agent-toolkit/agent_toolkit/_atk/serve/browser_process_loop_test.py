@@ -213,6 +213,8 @@ async def test_new_utterances_appear_while_screen_is_open(
         # pyfltr: allow-comment 状況欄の表示を発話の初回表示より後にし、状況欄が伸びて発話の欄が縮む順序に固定する。
         await page.route("**/api/process-loop/status", hold_status, times=1)
         await page.clock.install()
+        # pyfltr: allow-comment 狭い幅で状況欄を折り返させ、発話の欄が末尾とみなす距離より大きく縮むようにする。
+        await page.set_viewport_size({"width": 360, "height": 800})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         events = page.locator("#process-loop-transcript > .event")
         scroller = page.locator("#process-loop-app")
@@ -452,7 +454,8 @@ async def test_status_updates_at_boundary_without_new_utterances(
         await expect(status).to_contain_text("1本")
         await expect(status).to_contain_text("6件（2枠、最長 12秒）")
         await expect(status).to_contain_text("5.00（2コア）")
-        await expect(status).to_contain_text(re.compile(r"未確認: .*残りが減らない"))
+        # pyfltr: allow-comment 確かめられない要因は内訳の各欄が「未確認」と示すため、要打ち手には並べない。
+        await expect(_summary_value(status, "要打ち手")).not_to_contain_text("未確認: ")
         await expect(status).to_contain_text("ユーザー判断が必要")
         await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(texts[-1])
 
@@ -510,7 +513,8 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         (supervisor / "judgment.json").write_text("{broken", encoding="utf-8")
         now = start + 1800
         await page.clock.fast_forward(11_000)
-        await expect(actions).to_have_text("未確認: オーケストレーターの判断")
+        # pyfltr: allow-comment 確かめられない要因は列挙せず、該当が無いと言い切らない。
+        await expect(actions).to_have_text("未確認")
         (supervisor / "judgment.json").write_text("{}", encoding="utf-8")
         records = [dict(kind="awi", ready=True, answered=None)]
         now = start + 3600
@@ -528,7 +532,7 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         await expect(status).to_contain_text(
             "採用 未確認（マージ用AWIを含めると 未確認）、統合済み（観測待ち） 未確認、新規 未確認"
         )
-        await expect(actions).to_contain_text(re.compile(r"未確認: .*残りが減らない"))
+        await expect(actions).not_to_contain_text("未確認: ")
 
 
 @pytest.mark.cpu_limit(1.0, reason="レーン数の表示を2幅で描き、内訳を開いた状態を2つの高さで描き直して測る")
@@ -565,7 +569,7 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
             outside = await _within_status_without_scrolling(status, "要打ち手", "稼働中のレーン")
             assert not outside, f"{width}pxで{outside}が状態欄の表示範囲の外にある"
 
-        # 要打ち手の要因が未確認で並び数行になっても、  pyfltr: allow-comment
+        # 要因の多くが未確認になっても、  pyfltr: allow-comment
         # レーンの行と要打ち手の見出しは欄の先頭の表示範囲に残る。  pyfltr: allow-comment
         usage = {"Claude": None, "Codex": None}
         monkeypatch.setattr(process_loop_status.status_resources, "queue_pressure", lambda _now: None)
@@ -574,8 +578,7 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
         await page.set_viewport_size({"width": 320, "height": 640})
         await page.reload()
         actions = status.locator("dt", has_text="要打ち手").locator("xpath=following-sibling::dd[1]")
-        await expect(actions).to_contain_text(re.compile(r"未確認: .*Codexのサブスクリプション委譲の停止"))
-        await expect(actions).to_have_text(re.compile(r"^オーケストレーターの停止、"), timeout=1000)
+        await expect(actions).to_have_text(re.compile(r"^オーケストレーターの停止"), timeout=1000)
         assert not await _within_status_without_scrolling(status, "稼働中のレーン"), "要打ち手が長い時にレーンの行が欄の外"
         await status.evaluate("element => { element.scrollTop = 0; }")
         box, term_box = await status.bounding_box(), await status.locator("dt", has_text="要打ち手").bounding_box()

@@ -5,7 +5,6 @@ import {BASE_PATH, repositoryShortName} from "./common.js";
 const details = document.getElementById("process-loop-intervene");
 const breakdown = document.getElementById("process-loop-status-details");
 const form = document.getElementById("process-loop-intervene-form");
-const hostText = document.getElementById("process-loop-intervene-host");
 const repository = document.getElementById("process-loop-intervene-repo");
 const request = document.getElementById("process-loop-intervene-text");
 const reason = document.getElementById("process-loop-intervene-reason");
@@ -55,7 +54,6 @@ async function loadTargets() {
     setReason("スーパーバイザーが動いていないため起動できません。");
     return;
   }
-  hostText.textContent = `${hostLabel(data.host)}で、agent-toolkit:interveneをatk run-skillで起動します。完了の報告は報告用UWIで届きます。`;
   if (data.error) setReason(data.error);
   else if (!data.targets.length) {
     setReason(`${hostLabel(data.host)}に、process-loopが有効で作業ツリーのパスを持つ登録がありません。そのホストで atk config repos set <リポジトリ> --process-loop --path <作業ツリー> を実行します。`);
@@ -81,7 +79,7 @@ async function launch(event) {
     });
     const body = await response.json().catch(() => ({}));
     if (response.status === 202) {
-      showResult(`${hostLabel(body.host)}で起動を受け付けました（PID ${body.pid}）。完了の報告は報告用UWIで届きます。`, true);
+      showResult("起動を受け付けました。", true);
       request.value = "";
     } else {
       showResult(`起動できませんでした: ${body.error ?? `HTTP ${response.status}`}`, false);
