@@ -17,7 +17,7 @@
   `記録なし`は対象WIを持たず`review_contract`の条項だけを判定する（マージ用AWIの統合など）。
   計画・WI・CI記録の無い作業は`WI記録: 記録なし`と、作業の指示と手順書から作った`review_contract`を受け取る。
 - `review_contract`: `CI記録`、計画外の`WI`、新形式AWIで必須とする。
-  単一条項の直接の契約か、契約を書いたMarkdownの絶対パスで受け取る（形式は`agent-toolkit:exec-review/references/review-contract.md`「review_contractの書式」）。
+  単一条項の直接の契約か、契約を書いたMarkdownの絶対パスで受け取る（形式は`agent-toolkit:exec-review-conditions/references/review-contract.md`「review_contractの書式」）。
 - `評価用WI原本`: 評価時点に固定したWI本文の一覧（WIファイル名から保存本文の絶対パスへのJSON辞書）の絶対パス。
   省略時は現行のキューから取得する。
 - `レビュー種別`と`round`: 種別を省略した場合は`初回レビュー`とする。

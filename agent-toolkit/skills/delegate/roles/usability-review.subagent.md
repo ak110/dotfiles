@@ -48,7 +48,7 @@ review-standardsを起動し、その本文（以下、基準）で判定する�
 対象HEADの画面を、検証環境の外へ影響を残さずに描画する。
 
 1. 対象worktreeの内容は変えない（`writes_worktree: true`は起動と描画が生成物を書くための宣言である）。
-2. `git status --porcelain=v1`が空でなければ、`agent-toolkit:exec-review/references/exec-review.md`「レビュー対象HEADと異なる作業ツリーでの検証」で対象HEADを配信する。
+2. `git status --porcelain=v1`が空でなければ、`agent-toolkit:exec-review-reviewer/SKILL.md`「レビュー対象HEADと異なる作業ツリーでの検証」で対象HEADを配信する。
    配信したコードが対象HEADと一致することを確かめ、そのHEADを記録する。
 3. Webの待ち受けは`127.0.0.1`に限り、起動するプロセスには実行時間の上限を付け、例外的な終了も含め返却前に全て終了させる。
 4. 検証環境外へ影響が残る操作はui-ux-standards「完了前の実描画確認」手順1に従い、許されない操作を要するシナリオは見合わせて`続行できない理由`に書く。

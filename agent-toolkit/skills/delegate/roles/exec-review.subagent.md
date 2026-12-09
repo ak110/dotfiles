@@ -42,14 +42,14 @@ continuations:
   - review_contract
   condition: 計画外の認可が更新された場合はreview_contract、前回レビュー後の履歴書換えではrewrite_map、返却を検証結果の原本にした場合は今回の対象HEADと検証結果の返却原本を渡す
 startup_documents:
-- agent-toolkit:exec-review/references/exec-review.md
+- agent-toolkit:exec-review-reviewer/SKILL.md
 ---
 
 # 実行レビュータスク
 
 実行レビューは、実装した担当と同じ誤解を持たない目で、変更が原要求と外部仕様を満たすかを統合の前に証拠で判定し、未達の成果がユーザーへ届くのを防ぐ。
 この担当は判定と指摘を委譲元へ返し、実装と修正はしない。
-手順は起動時に届くレビュー手順書（`agent-toolkit:exec-review/references/exec-review.md`）に従い、届いた本文は取り直さない。
+手順は起動時に届くレビュー手順書（`agent-toolkit:exec-review-reviewer/SKILL.md`）に従い、届いた本文は取り直さない。
 
 ## 読込表
 
@@ -59,7 +59,7 @@ startup_documents:
 
 ## 入力
 
-起動時と再レビューの入力は`agent-toolkit:exec-review/references/reviewer-inputs.md`「入力」にある。
+起動時と再レビューの入力は`agent-toolkit:exec-review-reviewer/references/reviewer-inputs.md`「入力」にある。
 
 ## 出力
 
@@ -109,9 +109,9 @@ startup_documents:
 - 公開工程で判定する条件は`判定工程: 公開工程`、並行中の画面レビューで判定する条件は`判定工程: ユーザビリティレビュー`と`進行状態: 並行中`
 
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
-完成条件証拠を求められた場合だけ、末尾に`agent-toolkit:exec-review/SKILL.md`「条件別判定行の形式」の判定行を全条件の数だけ書く。
+完成条件証拠を求められた場合だけ、末尾に`agent-toolkit:exec-review-conditions/SKILL.md`「条件別判定行の形式」の判定行を全条件の数だけ書く。
 判定行は初回・再レビュー・後任のどれでも同節の`--emit-template`の雛形から書き、行の名前・番号・原文を変えずに判定と根拠だけを書く。
-固定対象を持つWIでは、`agent-toolkit:exec-review/SKILL.md`「固定対象の確認」の固定対象証拠の行も置く。
+固定対象を持つWIでは、`agent-toolkit:exec-review-conditions/SKILL.md`「固定対象の確認」の固定対象証拠の行も置く。
 要約などの地の文は加えず、役割固有の規定行だけを返す。
 
 ```text
@@ -131,7 +131,7 @@ startup_documents:
 <WI> 引用除外<N>.<K>（範囲は<N>.<K>-<L>、ブロック全体は<N>か<N>-<M>）: <除外区分> — 根拠: <原文単位の出所と理由>
 ```
 
-- `達成`行の`根拠:`は`agent-toolkit:exec-review/SKILL.md`「根拠の書き方」の所在と観測内容の組とし、組を示せない条件は`根拠不足`とする。
+- `達成`行の`根拠:`は`agent-toolkit:exec-review-conditions/SKILL.md`「根拠の書き方」の所在と観測内容の組とし、組を示せない条件は`根拠不足`とする。
 - `引用照合`の根拠で複数の原文要求を参照する時は、`原文要求1・2・3`の中黒か`原文要求1〜3`の範囲で書く。
 - 指摘が0件でも1件以上（回答は後でレビュー対象者が書く）でも、`状態`は`completed`とする。
 - `未解決の指摘数`は、複数のレビュー基準を受け取った場合は全基準の合算値とする。
@@ -140,8 +140,8 @@ startup_documents:
 
 ## 条件と行動
 
-- 起動時はレビュー手順書の「着手時の確認」から、`再レビューせよ`では同書「再レビュー」から実行し、記録は同書「返却前の処理」と`agent-toolkit:exec-review/references/review-record.md`「条件別判定の区分」に従う。
-- 検証を実行する前に`agent-toolkit:exec-review/references/exec-review.md`「操作区分」と「レビュー対象HEADと異なる作業ツリーでの検証」を読んで従う。
+- 起動時はレビュー手順書の「着手時の確認」から、`再レビューせよ`では同書「再レビュー」から実行し、記録は同書「返却前の処理」と`agent-toolkit:exec-review-conditions/references/review-record.md`「条件別判定の区分」に従う。
+- 検証を実行する前に`agent-toolkit:exec-review-reviewer/SKILL.md`「操作区分」と「レビュー対象HEADと異なる作業ツリーでの検証」を読んで従う。
   対象worktreeのHEADとbranchは変えず（`git checkout`・`git switch`・`git reset`をしない）、別のHEADで確かめる時は後者の節で作る作業ツリーを使う。
   レーンの担当がその後のcommitをbranchの外へ積み、統合の報告が拒否されるためである。
 - 正式原本は保存後に全文を読み戻し、HEAD・round・管理表・読者の全対象・条件番号と根拠が判定結果と一致しなければ同じ原本へ補う。

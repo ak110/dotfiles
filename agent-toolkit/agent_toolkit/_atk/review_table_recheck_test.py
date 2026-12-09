@@ -482,7 +482,7 @@ def test_exec_issue_without_acceptance_keeps_table(
     error = capsys.readouterr().err
     assert "検収:" in error
     assert "修正前に決めた条件で直った" in error
-    assert "exec-review/SKILL.md`「レビュー指摘管理表への登録」" in error
+    assert "exec-review-reviewer/SKILL.md`「レビュー指摘管理表への登録」" in error
 
 
 def test_carried_finding_response_requires_cause_axes(tmp_path: pathlib.Path) -> None:

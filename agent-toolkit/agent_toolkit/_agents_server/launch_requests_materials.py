@@ -627,7 +627,7 @@ def _check_exec_review_materials(params: Mapping[str, str]) -> None:
     value = params.get("review_contract", "")
     if not pathlib.Path(value).is_absolute() and all(reflections is None for _, reflections in required.values()):
         return
-    reference = "skills/exec-review/references/review-contract.md「記録する行と要求単位」"
+    reference = "skills/exec-review-conditions/references/review-contract.md「記録する行と要求単位」"
 
     if not value or "\n" in value or not pathlib.Path(value).is_absolute():
         raise _material_error(

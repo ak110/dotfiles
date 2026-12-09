@@ -314,7 +314,7 @@ async def test_exec_review_condition_table_preflight(
     else:
         with pytest.raises(ActionableError, match="review_contract") as rejected:
             await mcp_tools.start(str(tmp_path), subagent_md_path=str(document), extra_params=params)
-        assert "skills/exec-review/references/review-contract.md「記録する行と要求単位」" in str(rejected.value)
+        assert "skills/exec-review-conditions/references/review-contract.md「記録する行と要求単位」" in str(rejected.value)
         if defect == "multiple":
             message = str(rejected.value)
             assert "補足条件 0/1件" in message
@@ -384,7 +384,7 @@ async def test_exec_review_supplement_diagnostic_allows_one_repair(
     with pytest.raises(ActionableError, match="review_contract") as rejected:
         await mcp_tools.start(str(tmp_path), subagent_md_path="exec-review", extra_params=params)
     assert expected in str(rejected.value)
-    assert "skills/exec-review/references/review-contract.md「記録する行と要求単位」" in str(rejected.value)
+    assert "skills/exec-review-conditions/references/review-contract.md「記録する行と要求単位」" in str(rejected.value)
     sender.assert_not_awaited()
 
     if defect == "summary":

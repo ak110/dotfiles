@@ -69,6 +69,30 @@ _SESSION_RECORDS = pathlib.Path("agent-toolkit/agent_toolkit/_atk/session_record
 
 
 _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
+    (
+        f"{_PLUGIN_PREFIX}/skills/exec-review/references/exec-review.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29-proposals.json"),
+    ): 2,
+    (
+        f"{_PLUGIN_PREFIX}/skills/exec-review/references/exec-review.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/exec-review/references/review-fix.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/exec-review/references/review-contract.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/exec-review/references/review-record-response.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/exec-review/references/review-record.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
     (f"{_PLUGIN_PREFIX}/agent_toolkit/_atk/commit.py", pathlib.Path("docs/development/audit-sol-2026-11-29.json")): 1,
     (f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/full_reads.py", pathlib.Path("docs/development/audit-sol-2026-11-29.json")): 1,
     (

@@ -185,7 +185,7 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
   撤去を提案させる点検では、撤去対象が検出している違反と、それを防ぐ要件が残るかを返させ、残る要件を既存の検証が覆わない時だけ代わりの検出（テストの入力と期待値など）を返させる。
   複数の委譲先の能力（ツール、権限、モデル）を比べる時は、同じ照会コマンドを同じ条件で全ての対象へ実行させ、照会できなかった対象と自己申告だけの比較は未検証として扱う。
 - 自由本文とホスト組み込みでは、適用させるスキル名を本文へ書く。
-  指摘の修正を委ねる時は`agent-toolkit:exec-review/references/review-fix.md`、確定したファイル編集を委ねる時は`agent-basics:coding-standards/references/file-editing.md`も書く。
+  指摘の修正を委ねる時は`agent-toolkit:exec-review-fix/references/review-fix.md`、確定したファイル編集を委ねる時は`agent-basics:coding-standards/references/file-editing.md`も書く。
   役割の起動では、宣言した入力がある時だけ渡す。
 - サーバーが付ける起動の本文（`agent-toolkit:delegate/references/subagent.md`「起動の種類ごとの役割」）の内容は重ねない。
   `agents_server`を経由しない起動では、ユーザーが読む本文と成果物を日本語で書くことを`応答言語`で渡し、英語の自動挿入の指示を成果物の言語へ引き継がせない。
@@ -548,7 +548,8 @@ process-wiのレーンの返却ではprocess-wiスキルのレーンの受領の
 - 報告が退避の識別子かバックアップの複製のパスを示したら、commit-changesスキルの「作業用ブランチと退避物の扱い」で処置する。
 - 提案・計画・変更・追加作業の申請は、承認の前に原要求と観測に照らして削れる部分を差し戻し、完成条件か確定した要求に当たらない追加は不採用か別WIとする（要る追加はexec-reviewスキルの「エスカレーションの事由別の扱い」）。
   委譲先が付けた区分（「要件」など）はそのまま確認の理由にせず、confirm-with-userスキルで判定する。
-- レビュー指摘と調査の結果は、指定されたレビュー指摘管理表へ記録してから修正に着手し、応答は`agent-toolkit:exec-review/references/review-record-response.md`の行頭ラベルで書いて`atk review-table respond`で更新する。
+- レビュー指摘と調査の結果は、指定されたレビュー指摘管理表へ記録してから修正に着手する。
+  応答は`agent-toolkit:exec-review-fix/references/review-record-response.md`の行頭ラベルで書いて`atk review-table respond`で更新する。
 
 ### 改善点の中継と送達の記録
 

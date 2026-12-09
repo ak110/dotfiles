@@ -185,7 +185,7 @@ Antigravityの`explore`と`delegate`はどちらも作業ディレクトリの`A
 | `secret-files` | 作業ツリー外の秘匿値は値を出さず、読取と検索で操作を分ける。 |
 | `verify-skill` | 既存の検証手順を先に探し、生成・保守と実際の起動経路による観測を分ける。 |
 | `writing-standards` | コードの初回編集は`agent-basics:coding-standards/references/implementation-time.md`、文章は`agent-basics:writing-standards/references/writing.md`、個別言語と契約は作業条件から選ぶ。 |
-| `atk-mode` | 作業名は手順書への索引から選ぶ。実行レビューの役割は`agent-toolkit:exec-review/references/exec-review.md`を起動時に受け取る。 |
+| `atk-mode` | 作業名は手順書への索引から選ぶ。実行レビューの役割は`agent-toolkit:exec-review-reviewer/SKILL.md`を起動時に受け取る。 |
 
 Claude Codeの同じCLI、Claude Opus 5.5、Readのみの別セッションで各場面の前後を1回ずつ比較した。
 初回編集では、変更後の索引を使った最初の試行が内部名だけの改名で契約設計の資料を取得したため、既存の索引に対象外の条件を明記し、同じ入力で確かめ直した。
