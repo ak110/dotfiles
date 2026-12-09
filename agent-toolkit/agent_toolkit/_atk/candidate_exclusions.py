@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from agent_toolkit._common import claude_quota_guard, codex_reserve
+from agent_toolkit._common import antigravity_cli, claude_quota_guard, codex_reserve
 
 # 利用枠別に記録する前のClaudeの429。週次と5時間の上限も含むため除外の根拠にせず、起動して判定し直す。 pyfltr: allow-comment
 LEGACY_CLAUDE_RATE_LIMIT_REASON = "429"
@@ -28,7 +28,10 @@ def codex_quota_exclusion(reason: str) -> bool:
 
 
 def quota_exclusion(engine: str, reason: str) -> bool:
-    """除外理由が利用枠（利用上限、Codexの上限到達と取り置き、Claudeの週次枠の保護）によるかを返す。  pyfltr: allow-comment"""
+    """除外理由が利用枠によるかを返す。
+
+    利用上限、Codexの上限到達と取り置き、Claudeの週次枠の保護、agyの利用上限が当たる。  pyfltr: allow-comment
+    """
     if engine == "codex":
         return codex_quota_exclusion(reason) or reason.startswith(
             (codex_reserve.REASON_PREFIX, codex_reserve.LIMIT_REASON_PREFIX)
@@ -37,6 +40,8 @@ def quota_exclusion(engine: str, reason: str) -> bool:
         return reason.partition(":")[0] == LEGACY_CLAUDE_RATE_LIMIT_REASON or reason.startswith(
             claude_quota_guard.REASON_PREFIX
         )
+    if engine == "agy":
+        return reason.startswith(antigravity_cli.QUOTA_REASON_PREFIX)
     return False
 
 

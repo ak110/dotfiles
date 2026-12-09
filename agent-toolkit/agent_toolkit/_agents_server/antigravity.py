@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import datetime
 import hashlib
 import logging
 from collections.abc import AsyncGenerator
 from typing import Any
 
-from agent_toolkit._agents_server import context_usage, result_projection, resume_waits
+from agent_toolkit._agents_server import context_usage, engine_availability, result_projection, resume_waits
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server.antigravity_acp import AcpSession
 from agent_toolkit._agents_server.cli_turn import CliTurnManager, decode_event, finalize_turn
@@ -71,6 +72,10 @@ def _user_rules() -> str:
 def result_values(session: SessionState, payload: dict[str, Any]) -> dict[str, Any]:
     stop = payload.get("stopReason")
     agent_message = session.agent_message
+    if stop == "end_turn" and (notice := antigravity_cli.quota_notice(agent_message)) is not None:
+        resets_at = antigravity_cli.quota_resets_at(notice, datetime.datetime.now(datetime.UTC))
+        window = {} if resets_at is None else {"resetsAt": resets_at.isoformat()}
+        return {"status": "failed", "agent_message": agent_message, "error": {"message": notice, "usageLimit": window}}
     if stop == "end_turn" and agent_message.strip():
         return {"status": "completed", "agent_message": agent_message, "error": None}
     if stop == "cancelled":
@@ -93,6 +98,14 @@ class AntigravityManager(CliTurnManager):
         self._acp: dict[str, AcpSession] = {}
         self._rules: dict[str, str] = {}
         self._new_text: set[str] = set()
+
+    @staticmethod
+    def unavailable_reason(session: SessionState) -> str | None:
+        error = engine_availability.failure_error(session)
+        if error is not None and isinstance(window := error.get("usageLimit"), dict):
+            notice = str(error.get("message") or "")
+            return antigravity_cli.describe_quota(notice, engine_availability.usage_limit_resets_at(window))
+        return CliTurnManager.unavailable_reason(session)
 
     @staticmethod
     def build_command(prompt: str, model: str | None, effort: str | None, conversation_id: str | None) -> list[str]:
@@ -230,7 +243,8 @@ class AntigravityManager(CliTurnManager):
                     self._new_text.discard(session.session_id)
                     session.agent_message = ""
                 session.agent_message += text
-                session.model_output_observed = True
+                # 上限の通知はモデル出力に数えず、起動の判定を終了まで待たせる。 pyfltr: allow-comment
+                session.model_output_observed = session.model_output_observed or antigravity_cli.quota_notice(text) is None
                 session.set_progress(session.agent_message)
                 await self._notify_waiters()
         elif kind in {"tool_call", "agent_thought_chunk"}:

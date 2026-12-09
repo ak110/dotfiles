@@ -66,3 +66,13 @@ ACP通知のどちらにも子の会話IDや結果原本が無く、親の生成
 この文を機械の追跡根拠にはせず、別turnへの自動再開は保証しない案内を維持する。
 再検証は隔離ディレクトリで実際の`agy acp`を接続し、同じ会話IDへの追送・実行中の中断と`session/update`を採取する。
 子の試行では子の開始と完了が別turnにまたがる入力を与え、通知の識別子・結果と再開を別々に観測する。
+
+### 利用上限の拒否の届き方
+
+2026年12月9日、LinuxでAntigravity ACP Server 1.5.27に接続し、週次の残量が0%（`agy usage`）の`claude-sonnet-5-5`へ短い返却を要求した。
+`session/prompt`はJSON-RPCの`error`を返さず、`agent_message_chunk`の本文`⚠ Third-party quota reached. … Resets in 149h43m20s.`の後に`stopReason: end_turn`を返した。
+プロセスは終了コード0で終わり、標準エラーは空だった。
+同時刻のACPのログ（`~/.gemini/antigravity-cli/log/acp-server-*.log`）は`transport error (ResourceExhausted, HTTP 429)`を記録した。
+同じ候補を`agy -p`で起動すると終了コード3で、標準エラーに同じ本文と`AGY_ERROR`（`error_code: 429`）を出した。
+agents_serverは本文の最後の行がこの通知の時に利用上限の失敗とし（`_common/antigravity_cli.py`の`quota_notice`）、`Resets in`から解除の時刻を求める。
+再検証は上限中のモデルへ`agy acp`で`initialize`・`session/new`・`session/set_config_option`・`session/prompt`を順に送り、`session/update`と応答を採取する。

@@ -403,5 +403,5 @@ def _record_carried_over(session: SessionState, candidate: ModelCandidate, reaso
         candidate,
         reason,
         now=now,
-        retain_until=engine_availability.codex_limit_retained_until(session, now),
+        retain_until=engine_availability.limit_retained_until(session, now),
     )

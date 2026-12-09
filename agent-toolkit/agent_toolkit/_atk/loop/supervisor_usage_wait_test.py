@@ -13,7 +13,7 @@ import pytest
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop import supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
-from agent_toolkit._common import claude_quota_guard, codex_reserve, quota_failure
+from agent_toolkit._common import antigravity_cli, claude_quota_guard, codex_reserve, quota_failure
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -133,6 +133,14 @@ def _unavailable(*items: tuple[str, str, str]) -> supervisor_records.Launch:
 def test_unavailable_with_only_quota_reasons_is_a_quota_wait() -> None:
     launch = _unavailable(("claude", "test", _GUARDED), ("codex", "model-a", _LIMITED))
     assert supervisor_records.launch_quota(launch, ()) == (True, {"claude", "codex"})
+
+
+def test_agy_quota_with_other_engines_limited_is_a_quota_wait() -> None:
+    """2026-12-09、agyの利用上限が理由の無い失敗として届き、利用枠の待ちにならなかった。  pyfltr: allow-comment"""
+    agy = antigravity_cli.describe_quota("Third-party quota reached. Resets in 150h1m59s.", None)
+    launch = _unavailable(("agy", "model-c", agy), ("claude", "test", _GUARDED), ("codex", "model-a", _LIMITED))
+    assert supervisor_records.launch_quota(launch, ()) == (True, {"agy", "claude", "codex"})
+    assert supervisor_records.launch_failure_reason(launch) == launch.state
 
 
 def test_persistent_non_quota_launch_failure_notifies_once_with_the_reason(tmp_path: pathlib.Path, ops: FakeOps) -> None:
