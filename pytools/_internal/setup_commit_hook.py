@@ -1,7 +1,7 @@
 """dotfilesの作業ツリーにcommit時の検査（prekのpre-commit hook）が無ければ導入する。
 
 hookが無いと、エージェントのセッションが設定する`core.hooksPath`の転送は何もせずに終わり、
-commit時の検査が黙って飛ばされて、CIで初めて失敗が見つかる。
+commit時の検査が何も出さずに省かれ、CIで初めて失敗が見つかる。
 既存のhookと、ユーザーが設定した`core.hooksPath`は変えない（prekは`--force`無しでは導入を断る）。
 pyfltr: allow-comment
 """

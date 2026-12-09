@@ -225,7 +225,7 @@ colloquial-check-exclude = [
 ]
 # textlintのキャッシュはルール実装の更新を識別しないため、毎回現在のルールで検査する。
 textlint-args = []
-# 変更ファイルだけなら数秒で終わり、CIで落ちやすいためcommit時にも実行する（pyfltrの既定はfalse）。
+# 変更ファイルだけなら数秒で終わり、CIでの失敗が多いためcommit時にも実行する（pyfltrの既定はfalse）。
 textlint-fast = true
 cargo-fmt-fast = false
 cargo-clippy-fast = false
@@ -317,7 +317,7 @@ args = ["run", "--frozen", "python", "scripts/check_file_lines.py", "--"]
 targets = ["*"]
 # 診断として解析し、CIの注釈（scripts/ci_annotations.py）へファイルと行を渡す。
 error-pattern = '^(?P<file>.+?):(?P<line>\d+): (?P<severity>error|warning): (?P<message>.+)$'
-# 設定の変更で全追跡ファイルを調べる時も1秒未満で終わり、CIで落ちやすいためcommit時にも実行する。
+# 設定の変更で全追跡ファイルを調べる時も1秒未満で終わり、CIでの失敗が多いためcommit時にも実行する。
 fast = true
 
 [tool.pyfltr.custom-commands.dotfiles-test-copies]
