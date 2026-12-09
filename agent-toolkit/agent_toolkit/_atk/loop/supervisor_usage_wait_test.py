@@ -119,3 +119,60 @@ def test_quota_only_resolution_failure_neither_counts_nor_notifies(tmp_path: pat
         at += sv.USAGE_LIMIT_WAIT_SECONDS
     assert not supervisor.state.failures and not ops.notified
     assert set(supervisor.state.rejected_engines) == {"claude", "codex"}
+
+
+_AGY_FAILED = "agy CLI failed"
+
+
+def _unavailable(*items: tuple[str, str, str]) -> supervisor_records.Launch:
+    launch = _no_candidates(*items)
+    assert launch.failure is not None
+    return supervisor_records.Launch(launch.state, detail=launch.detail, failure={**launch.failure, "kind": "unavailable"})
+
+
+def test_unavailable_with_only_quota_reasons_is_a_quota_wait() -> None:
+    launch = _unavailable(("claude", "test", _GUARDED), ("codex", "model-a", _LIMITED))
+    assert supervisor_records.launch_quota(launch, ()) == (True, {"claude", "codex"})
+
+
+def test_persistent_non_quota_launch_failure_notifies_once_with_the_reason(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """2026-12-09、agyの失敗と他のengineの利用枠が重なり、30分ごとに理由の無い休止の通知が届いていた。  pyfltr: allow-comment
+
+    休止は自動で試し直すため通知しない。利用枠以外の同じ理由で起動できない状態が続いた時だけ、その理由を添えて1回通知する。
+    """
+    launch = _unavailable(("agy", "model-c", _AGY_FAILED), ("claude", "test", _GUARDED), ("codex", "model-a", _LIMITED))
+    assert supervisor_records.launch_failure_reason(launch) == "agy: agy CLI failed"
+    ops.server_start = lambda _key, _arguments: launch
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    at = NOW
+    end = NOW + supervisor_records.FAILURE_NOTICE_SECONDS + sv.FAILURE_PAUSE_SECONDS * 3
+    while at <= end:
+        assert supervisor.step(at, "gen-1") == "continue"
+        at += 60
+    assert len(ops.notified) == 1, ops.notified
+    assert "オーケストレーターの起動" in ops.notified[0] and "agy: agy CLI failed" in ops.notified[0]
+    assert "休んで" not in ops.notified[0]
+
+
+def test_unavailable_with_a_real_failure_in_a_limited_engine_is_not_a_quota_wait() -> None:
+    launch = _unavailable(("claude", "test-a", _GUARDED), ("claude", "test-b", "認証の期限が過ぎた"))
+    assert supervisor_records.launch_quota(launch, ()) == (False, {"claude"})
+
+
+def test_launch_failure_reason_ignores_caller_excluded_engines_and_digits() -> None:
+    first = _unavailable(("agy", "m", "失敗 pid=123"), ("claude", "test", "呼出元が外した"))
+    second = _unavailable(("agy", "m", "失敗 pid=456"))
+    assert supervisor_records.launch_failure_reason(first, ("claude",)) == supervisor_records.launch_failure_reason(second)
+
+
+def test_orchestrator_that_keeps_stopping_notifies_once(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, _orchestrator = _started(tmp_path, ops)
+    at = NOW + 10
+    for _ in range(sv.FAILURE_LIMIT * 4):
+        current = supervisor.state.orchestrator
+        if current is not None:
+            ops.status[current] = "failed"
+        assert supervisor.step(at, "gen-1") == "continue"
+        at += sv.FAILURE_PAUSE_SECONDS // 2
+    assert len(ops.notified) == 1, ops.notified
+    assert "休んで" not in ops.notified[0]

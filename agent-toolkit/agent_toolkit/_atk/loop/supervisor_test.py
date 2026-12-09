@@ -558,7 +558,7 @@ def test_repeated_failures_pause_and_then_retry_without_a_restart(tmp_path: path
     stopped = json.loads((tmp_path / "supervisor" / "stopped.json").read_text(encoding="utf-8"))
     paused_at = NOW + 10 + sv.FAILURE_LIMIT - 1
     assert stopped["resume_at"] == paused_at + sv.FAILURE_PAUSE_SECONDS
-    assert ops.notified and "まで休んでから再び試す" in ops.notified[-1]
+    assert not ops.notified, "休止の後は自動で試し直すため、休止そのものは通知しない"
     assert not supervisor.state.failures
     launched = list(ops.launches)
 

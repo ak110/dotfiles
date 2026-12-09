@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
+import re
 import uuid
 from collections.abc import Iterable, Mapping
 from typing import Any, Literal, Protocol
@@ -83,14 +84,44 @@ def _usage_wait(error: object, engine: str | None) -> quota_failure.Failure | No
     )
 
 
+def _quota_split(items: Iterable[Mapping[str, Any]], wanted: set[str]) -> tuple[set[str], dict[str, str]]:
+    """候補ごとの除外を、利用枠で外れたengineと、利用枠以外の理由で外れたengineごとの最初の理由に分ける。  pyfltr: allow-comment
+
+    呼出元が外したengine（`wanted`）の項目は、呼出元が外した印の理由しか持たないため除く。
+    """
+    limited: set[str] = set()
+    other: dict[str, str] = {}
+    for item in items:
+        engine = item.get("engine")
+        if not isinstance(engine, str) or engine in wanted:
+            continue
+        reason = str(item.get("reason") or "")
+        if candidate_exclusions.quota_exclusion(engine, reason):
+            limited.add(engine)
+        else:
+            other.setdefault(engine, reason.splitlines()[0] if reason else "理由なし")
+    return limited, other
+
+
+def launch_failure_reason(launch: Launch, excluded: Iterable[str] = ()) -> str:
+    """起動の不成立を、同じ失敗が続くかの照合に使う短い理由にする。  pyfltr: allow-comment
+
+    利用枠で外れた候補と呼出元が外した候補は除き、それ以外の理由で外れたengineごとに`engine: 理由`を並べる。
+    試行ごとに変わる数字は照合を途切れさせるため`#`へ畳む。候補の内訳が無ければ要求の状態を返す。
+    """
+    items = [item for item in (launch.failure or {}).get("excluded") or () if isinstance(item, Mapping)]
+    _limited, other = _quota_split(items, set(excluded))
+    return "; ".join(f"{engine}: {re.sub(r'[0-9]+', '#', reason)}" for engine, reason in sorted(other.items())) or launch.state
+
+
 def launch_quota(launch: Launch, excluded: Iterable[str]) -> tuple[bool, set[str]]:
     """起動の不成立が利用上限・残高不足によるかと、新たに利用枠で外れたengineを返す。  pyfltr: allow-comment
 
-    候補の解決で候補が残らない（`no_candidates`）のは、呼出元が外したengine（`excluded`）を除いた全てのengineが
+    候補が残らない（`no_candidates`）か試した候補が全て使えない（`unavailable`）のは、呼出元が外したengine（`excluded`）を除いた全てのengineが
     利用枠で外れた時に利用枠によるとする。engineのどれかの候補が利用枠の理由で外れていれば、そのengineは利用枠で外れたとみなす
     （同じengineの他の候補は、上限到達中のモデル一覧の取得など別の理由で先に外れることがある）。
     試した候補が全て利用枠で外れた（`quota_exhausted`）時は、外していないengineを新たに外す対象として返す。
-    他の不成立（`unavailable`と構造の無い失敗）は通常の失敗とする。
+    他の不成立（利用枠以外の理由を含む場合と構造の無い失敗）は通常の失敗とする。
     """
     failure = launch.failure
     if failure is None or launch.state != "failed":
@@ -107,6 +138,10 @@ def launch_quota(launch: Launch, excluded: Iterable[str]) -> tuple[bool, set[str
             and candidate_exclusions.quota_exclusion(str(item["engine"]), str(item.get("reason") or ""))
         }
         return bool(engines) and engines - wanted <= limited, limited - wanted
+    if kind == "unavailable":
+        # 試して使えなかった候補は、1件でも利用枠以外の理由があれば通常の失敗とする。  # pyfltr: allow-comment
+        limited, other = _quota_split(items, wanted)
+        return bool(limited) and not other, limited
     if kind == "quota_exhausted":
         return True, engines - wanted
     return False, set()
