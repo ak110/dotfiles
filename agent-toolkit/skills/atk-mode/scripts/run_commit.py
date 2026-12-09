@@ -51,6 +51,8 @@ _PREK_HOOK = re.compile(
 _HOOK_CONFIG = ".pre-commit-config.yaml"
 _SESSION_HANG_SECONDS = 120.0
 _PYFLTR_HOOK_ENTRY = "uv run --project . --frozen python scripts/pyfltr_precommit.py --hook"
+# 形式検証の記録の照合はGitの照会と内容の照合だけで、共有の実行枠を取らない。  pyfltr: allow-comment
+_RECORDS_HOOK_ENTRY = "uv run --project . --frozen python scripts/pyfltr_precommit.py --verification-records"
 _COMMIT_HOOKS = (
     "pre-commit",
     "prepare-commit-msg",
@@ -162,12 +164,15 @@ def _dotfiles_hook_handles_slot(root: pathlib.Path, hook: pathlib.Path, source: 
     if len(hooks) != len(local) or hooks.keys() - {
         "comment-check",
         "pyfltr",
+        "verification-records",
         "check-script-imports",
         "cargo-fmt",
         "cargo-clippy",
     }:
         return False
     if hooks.get("pyfltr", {}).get("entry") != _PYFLTR_HOOK_ENTRY:
+        return False
+    if "verification-records" in hooks and hooks["verification-records"].get("entry") != _RECORDS_HOOK_ENTRY:
         return False
     rust = hooks.get("cargo-clippy")
     if rust is None:

@@ -223,7 +223,8 @@ colloquial-check-exclude = [
     "scripts/review_eval_draft_cases.json",
     "scripts/review_eval_materials",
 ]
-# textlintのキャッシュはルール実装の更新を識別しないため、毎回現在のルールで検査する。
+# textlint自身のキャッシュ（--cache）はルール実装の更新を識別しないため、引数から外して毎回現在のルールで検査する。
+# pyfltrの結果キャッシュも同じ理由でcommit時には使わない（scripts/pyfltr_precommit.pyのFAST_ARGUMENTS）。
 textlint-args = []
 # 変更ファイルだけなら数秒で終わり、CIでの失敗が多いためcommit時にも実行する（pyfltrの既定はfalse）。
 textlint-fast = true

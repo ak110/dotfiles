@@ -69,3 +69,12 @@ repos:
         # 対象ファイルが無いときに起動すると、引数なしのpyfltrがリポジトリ全体を検査するため、常時実行にしない。
         require_serial: true
         language: system
+      - id: verification-records
+        name: verification-records
+        # 削除だけのcommitではprekが対象ファイルを持たず他のhookを起動しないため、常時実行して形式検証の記録を照合する。
+        entry: uv run --project . --frozen python scripts/pyfltr_precommit.py --verification-records
+        env:
+          UV_PROJECT_ENVIRONMENT: .venv
+        language: system
+        always_run: true
+        pass_filenames: false

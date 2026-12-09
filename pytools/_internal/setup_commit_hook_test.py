@@ -2,7 +2,7 @@ import os
 import pathlib
 
 import pytest
-from agent_toolkit._testing.git_repository import init_repository
+from agent_toolkit._testing.git_repository import init_repository, run_git
 
 from pytools._internal import setup_commit_hook
 
@@ -63,3 +63,27 @@ def test_reports_install_commands_when_hooks_cannot_be_installed(repo: pathlib.P
 def _deny_open(path: pathlib.Path, *args: object, **kwargs: object) -> object:
     del args, kwargs
     raise PermissionError(f"denied: {path}")
+
+
+@pytest.mark.parametrize("scope", ["global", "local"])
+def test_leaves_user_hooks_path_outside_git_directory(
+    repo: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scope: str
+) -> None:
+    shared = tmp_path / "shared-hooks"
+    shared.mkdir()
+    if scope == "global":
+        config = tmp_path / "gitconfig"
+        config.write_text(f"[core]\n\thooksPath = {shared.as_posix()}\n", encoding="utf-8")
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    else:
+        run_git(repo, "config", "core.hooksPath", shared.as_posix())
+
+    outcome = setup_commit_hook.run(repo)
+
+    assert not outcome.changed and not outcome.notices
+    assert not list(shared.iterdir())
+    other = init_repository(tmp_path / "other", files={"a.txt": "a\n"}, commit_message="基点")
+    if scope == "local":
+        run_git(other, "config", "core.hooksPath", shared.as_posix())
+    (other / "a.txt").write_text("b\n", encoding="utf-8")
+    run_git(other, "commit", "-am", "他のリポジトリ")

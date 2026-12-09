@@ -1,9 +1,11 @@
 """dotfilesの作業ツリーにcommit時とpush前の検査のhookが無ければ導入する。
 
-pre-commitはprekの検査、pre-pushは配布プラグインの版数検査（`make install-plugin-version-hook`と同じ本文）である。
+pre-commitはprekの検査、pre-pushは配布プラグインのバージョン検査（`make install-plugin-version-hook`と同じ本文）である。
 hookが無いと、エージェントのセッションが設定する`core.hooksPath`の転送は何もせずに終わり、
 検査が何も出さずに省かれ、CIで初めて失敗が見つかる。
-既存のhookと、ユーザーが設定した`core.hooksPath`は変えない（prekは`--force`無しでは導入を断る）。
+両hookは本リポジトリの検査に必要なため、消えていればupdate-dotfilesのたびに入れ直す（入れない設定は持たない）。
+既存のhookは変えない。ユーザーが`core.hooksPath`でGitディレクトリの外にhookを置いている時は、
+その先が他のリポジトリと共有されうるため書き込まず、案内もしない。
 pyfltr: allow-comment
 """
 
@@ -74,15 +76,17 @@ def _notice(root: Path, hook: Path, detail: str, command: str) -> post_apply_out
 
 def _hook_path(root: Path, name: str) -> Path | None:
     result = common.run_subprocess(
-        ["git", "rev-parse", "--path-format=absolute", "--git-path", f"hooks/{name}"],
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir", "--git-path", f"hooks/{name}"],
         cwd=root,
         timeout=_TIMEOUT,
         tag=_TAG,
         env_overrides=_SESSION_CONFIG,
     )
-    if result is None or result.returncode != 0 or not result.stdout.strip():
+    lines = [] if result is None or result.returncode != 0 else result.stdout.splitlines()
+    if len(lines) != 2:
         return None
-    return Path(result.stdout.strip())
+    common_dir, hook = (Path(line).resolve() for line in lines)
+    return hook if hook.is_relative_to(common_dir) else None
 
 
 def _prek(root: Path) -> str | None:
