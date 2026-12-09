@@ -49,7 +49,7 @@ Codexでは、`type`が`response_item`、`payload.type`が`message`、`payload.r
 
 ## 暗号化された値
 
-次の値は提供元が暗号化して返すデータであり、提供元の公式ドキュメントが解釈しないよう明記している。
+次の値は提供元が暗号化して返すデータであり、提供元の公式ドキュメントが解釈しないよう明記しているため、有無と所在だけを扱い、デコードや内部解析はしない。
 
 - Claude Codeの記録にある`thinking`ブロックの`signature`と、`redacted_thinking`ブロックの`data`
 - Codexの記録で`payload.type`が`reasoning`のレコードの`encrypted_content`
@@ -145,11 +145,12 @@ APIリクエストの`display`パラメーターが`"updates"`の応答のうち
 | 人間の入力を探す | `--user-events --user-match-fixed <文字列>`か`--user-match-regex <正規表現>`（直前のアシスタント発話は`--with-preceding-assistant`） |
 | 条文がその時点のコンテキストにあったかを調べる | `--context-at <record>:<line> --phrase=<文字列>` |
 
-- 記録をまたぐ固定文字列の列挙で、ファイル名と件数だけを返すBashの検索は、原記録の本文参照の警告の対象外である。
-  列挙した各パスの照会は`agent-toolkit:review-session/SKILL.md`「セッション記録の照会と集計」に従う。
-  `rg -L`はシンボリックリンクの先の本文を返す指定で、ファイル名だけを返す`grep -L`とは別物である。
-- `--scan-claude-projects`は複数のClaude projectを収めるディレクトリ、`--scan-codex-history`はCodexの履歴を走査する。
-- `--summary-only`の要約でも、出所、未解決の記録と委譲、エラー、終了コードは残る。
+- 記録をまたぐ固定文字列は`rg -l -F -- '<文字列>' <記録のディレクトリ>`で列挙し、各パスを`--transcript <記録の絶対パス>`へ渡して照会する。
+  ファイル名と件数だけを返す検索は原記録の本文参照の警告の対象外で、`rg -L`はリンク先の本文を返す別物である。
+- `--fixed-string`は単一の`--transcript`だけで使い、`--grep`と併せず、ハイフンで始まる文字列は`--fixed-string=--help`のように等号で渡す。
+- 失敗文言の横断照会は、複数のClaude projectを収めるディレクトリの`--scan-claude-projects <絶対パス>`かCodexの履歴の`--scan-codex-history <絶対パス>`の1つを指定する。
+  期間を`--since`と`--observation-boundary`で区切り、失敗したツール結果だけを数える。
+- 件数、判定、保存先だけが必要な時は`--summary-only`を足す（出所、未解決の記録と委譲、エラー、終了コードは残る）。
 - 単一のtranscriptへの照会では、出力の`kind`が衝突しない照会をまとめて指定できる。
 - 破損した記録の正常な部分だけを照会する時は、evidenceかprepareに`--allow-partial-records`を明示し、全ての欠測を`record-gap`の`record`、`line`、`reason`で確かめる。
   `partial: true`を持つ結果と、欠測をまたぐ文脈、対応、集計は、部分の取得として扱う。
