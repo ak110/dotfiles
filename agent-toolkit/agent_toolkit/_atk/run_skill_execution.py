@@ -5,7 +5,11 @@ import contextlib
 import dataclasses
 import functools
 import json
+import os
 import pathlib
+import shlex
+import shutil
+import socket
 import subprocess
 import typing
 import uuid
@@ -87,6 +91,40 @@ def build_goal(skill: str, skill_args: str | None) -> str:
     else:
         start = f"スキル`{skill}`を起動して始める（起動入力の`free_text`が空でなければ引数として渡す）。"
     return f"このセッションが担当するスキル`{scope}`の工程を完遂する（起動元が終了後に行う検収と確定は含まない）。{start}"
+
+
+RESUME_GUIDE_LEAD = "報告用UWIには、この会話を対話で再開する手順として"
+_CONVERSATION_ENVS = {"codex": "CODEX_THREAD_ID", "agy": "ANTIGRAVITY_CONVERSATION_ID"}
+"""起動前に会話の識別子が決まらないエンジンで、セッション自身がシェルから識別子を読む環境変数。  pyfltr: allow-comment"""
+
+
+def resume_guide(
+    engine: str,
+    session_id: str | None,
+    work_dir: pathlib.Path,
+    *,
+    host: str | None = None,
+    opus_available: bool | None = None,
+    os_name: str = os.name,
+) -> str:
+    """報告用UWIへ写す、この会話を対話で再開する手順の指示を返す。
+
+    報告を読むユーザーが、定期実行などの報告からその会話を開いて続きを頼めるようにする。
+    Claudeの`--resume`は起動した作業ディレクトリの会話を探すため、作業ディレクトリへの移動を含める。
+    CodexとAntigravityは起動の前に識別子が決まらないため、セッション自身が環境変数から読んで組み立てる。  pyfltr: allow-comment
+    """
+    host = socket.gethostname() if host is None else host
+    directory = f'"{work_dir}"' if os_name == "nt" else shlex.quote(str(work_dir))
+    if engine == "claude":
+        if opus_available is None:
+            opus_available = shutil.which("opus") is not None
+        command = f"cd {directory} && {'opus' if opus_available else 'claude'} --resume {session_id}"
+        how = f"再開コマンド`{command}`"
+    else:
+        name = _CONVERSATION_ENVS.get(engine, "CODEX_THREAD_ID")
+        resume = "agy --conversation" if engine == "agy" else "codex resume"
+        how = f"再開コマンド`cd {directory} && {resume} <会話ID>`（`<会話ID>`はシェルで読んだ環境変数`{name}`の値に置き換える）"
+    return f"{RESUME_GUIDE_LEAD}、実行したホスト`{host}`、作業ディレクトリ`{work_dir}`、{how}を書く。"
 
 
 def run_locked(
@@ -200,8 +238,11 @@ def run_locked(
     if observe_start is not None:
         observe_start("launched", {"candidate": candidate, "log_path": str(log_path.resolve())})
     batch_run_id = run_id if manifest else None
+    session_id: str | None = record.session_id if record is not None else None
+    if orchestrator == "claude":
+        session_id = session_id or str(uuid.uuid4())
     goal = _automated_prompt.wrap(
-        build_goal(args.skill, args.args),
+        build_goal(args.skill, args.args) + resume_guide(orchestrator, session_id, repo_root),
         source=_automated_prompt.SOURCE_RUN_SKILL,
         kind=_automated_prompt.KIND_GOAL,
         batch_run_id=batch_run_id,
@@ -233,7 +274,6 @@ def run_locked(
         )
     resume_prompt = _resume_prompt(batch=bool(manifest) and scope == session_review.BATCH_SCOPE, batch_run_id=batch_run_id)
     launch_prompt = resume_prompt if resume_cli else goal
-    session_id: str | None = record.session_id if record is not None else None
     if orchestrator == "claude":
         # 数分で終わり要求の間隔も5分未満のため、単価の低い5分を選ぶ。 pyfltr: allow-comment
         # ユーザー設定の`env`より優先させるため、`--settings`の層にも同じ値を渡す。 pyfltr: allow-comment
@@ -243,7 +283,6 @@ def run_locked(
             env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] = "1"
         else:
             env["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"] = "0"
-        session_id = session_id or str(uuid.uuid4())
         progress.message(f"Claudeのセッション識別子: {session_id}")
         argv = [
             "claude",
