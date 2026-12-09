@@ -15,13 +15,27 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._atk.loop.supervisor_lines import clock
-from agent_toolkit._atk.loop.supervisor_records import FAILURE_NOTICE_SECONDS, LAUNCH_TIMEOUT_SECONDS, Operations, State
+from agent_toolkit._atk.loop.supervisor_records import (
+    FAILURE_NOTICE_SECONDS,
+    FAILURE_PAUSE_SECONDS,
+    FAILURE_WINDOW_SECONDS,
+    LAUNCH_TIMEOUT_SECONDS,
+    Operations,
+    State,
+)
 
 AGENTS_HINT = "atk agents listで管理サービス（agents_server）が応答するかを確かめる"
 """失敗が続いた時にユーザーが打てる手の既定。journalとprocess-loop画面に出す。  pyfltr: allow-comment"""
 
+# 止んだとみなすまでの時間は、操作ごとの失敗の記録の間隔の最長から導き、ここに集める。  # pyfltr: allow-comment
 FAILURE_STALE_SECONDS = FAILURE_NOTICE_SECONDS + LAUNCH_TIMEOUT_SECONDS
-"""最後の失敗からこの時間を過ぎた記録は止んだとみなす（既定）。間隔の長い操作は`stale_after`で延ばす。  pyfltr: allow-comment"""
+"""既定（送信と監査役の照会）。失敗は点検ごとに記録されるため、通知の上限と起動の待ちの和にする。  pyfltr: allow-comment"""
+LAUNCH_FAILURE_STALE_SECONDS = FAILURE_WINDOW_SECONDS + FAILURE_PAUSE_SECONDS
+"""起動の失敗の間隔は最長で休止の長さになる。余裕を停止の窓で取る。  pyfltr: allow-comment"""
+STOPS_FAILURE_STALE_SECONDS = 2 * (FAILURE_WINDOW_SECONDS + FAILURE_PAUSE_SECONDS)
+"""止まり続ける失敗は停止の上限に届いた時だけ記録され、間隔が最長で休止と窓の和になるため2倍にする。  pyfltr: allow-comment"""
+SAVE_INTERVAL_SECONDS = 60
+"""同じ失敗が続く間に最後の失敗の時刻を保存する間隔。止んだとみなす時間より十分短くする。  pyfltr: allow-comment"""
 
 
 def alive(streak: dict[str, Any], now: float) -> bool:
@@ -61,10 +75,16 @@ class FailureStreaks:
         """
         streaks = self.state.failure_streaks
         streak = streaks.get(key)
+        shown = {"stale_after": stale_after, "label": label, "show_reason": show_reason, "hint": hint}
         if streak is None or streak.get("reason") != reason or not alive(streak, now):
-            streak = streaks[key] = {"reason": reason, "since": now, "notified": False}
-        streak.update(last=now, stale_after=stale_after, label=label, show_reason=show_reason, hint=hint)
-        self._save()
+            streak = streaks[key] = {"reason": reason, "since": now, "notified": False, "last": now, **shown}
+            self._save()
+        else:
+            # 表示の項目が変わった時と、最後の失敗の時刻が保存の間隔だけ進んだ時だけ保存する。  # pyfltr: allow-comment
+            changed = any(streak.get(name) != value for name, value in shown.items())
+            if changed or now - float(streak.get("last", streak["since"])) >= SAVE_INTERVAL_SECONDS:
+                streak.update(last=now, **shown)
+                self._save()
         since = float(streak["since"])
         if streak.get("notified") or now - since < FAILURE_NOTICE_SECONDS:
             return

@@ -19,7 +19,7 @@ import pathlib
 from typing import Any
 
 from agent_toolkit._atk import candidate_exclusions
-from agent_toolkit._atk.loop import judgment, periodic, retention, state_file, supervisor_records
+from agent_toolkit._atk.loop import judgment, periodic, retention, state_file, supervisor_records, supervisor_streaks
 from agent_toolkit._atk.loop.service import UNIT
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
 from agent_toolkit._atk.loop.supervisor_lines import clock, integration_line, item_line, kept_line, periodic_line
@@ -27,6 +27,8 @@ from agent_toolkit._atk.loop.supervisor_records import (
     DELIVERED,
     DELIVERY_DEADLINE_SECONDS,
     DIRECTIVE_HEADING,
+    FAILURE_PAUSE_SECONDS,
+    FAILURE_WINDOW_SECONDS,
     IN_TURN_RETRY_SECONDS,
     KEPT_HEADING,
     LAUNCH_TIMEOUT_SECONDS,
@@ -49,17 +51,8 @@ WORK_DIRECTORY = "work"
 
 hookはオーケストレーターの判別に使う。
 """
-FAILURE_WINDOW_SECONDS = 3600
 FAILURE_LIMIT = 3
-"""この時間内にこの回数だけオーケストレーターが止まったら、起こし直しを`FAILURE_PAUSE_SECONDS`休む。  pyfltr: allow-comment"""
-FAILURE_PAUSE_SECONDS = 1800
-"""停止の上限に達した後、オーケストレーターの起動を休む時間。休んだ後は失敗を数え直して起動を試す。  pyfltr: allow-comment
-
-起動し直しを続けて費用がかさむのを防ぎつつ、原因が解けたら手作業の再起動なしに復旧させる。
-スーパーバイザーを終えてsystemdに起動し直させると、残った失敗の記録で直後に再び止まり、10秒ごとの試行を繰り返すため、自身で休む。
-"""
-RESTART_FAILURE_STALE_SECONDS = FAILURE_WINDOW_SECONDS + FAILURE_PAUSE_SECONDS
-"""起動と停止の失敗は休止をまたいで起きるため、止んだとみなすまでを休止と停止の窓の和にする。  pyfltr: allow-comment"""
+"""`FAILURE_WINDOW_SECONDS`内にこの回数止まったら、起こし直しを`FAILURE_PAUSE_SECONDS`休む。  pyfltr: allow-comment"""
 DISTRIBUTION_QUIET_SECONDS = 600
 DISTRIBUTION_LIMIT_SECONDS = 1800
 """配布物の更新による交代は、最後の変化からQUIETたつか、最初の不一致からLIMITたった後のturnの区切りで行う。
@@ -464,7 +457,7 @@ class Supervisor(Inbox):
             supervisor_records.launch_failure_reason(launch, excluded),
             launch.detail,
             hint="atk agents listで管理サービスが応答するかと、理由のengineを使えるかを確かめる",
-            stale_after=RESTART_FAILURE_STALE_SECONDS,
+            stale_after=supervisor_streaks.LAUNCH_FAILURE_STALE_SECONDS,
         )
         if self._record_failure(now):
             return None, self._failed(now, f"オーケストレーターを起動できない（{launch.state}）: {launch.detail}")
@@ -511,7 +504,7 @@ class Supervisor(Inbox):
                 "起動しても止まる",
                 reason,
                 hint=f"journalctl --user -u {UNIT}で止まった理由を確かめる",
-                stale_after=RESTART_FAILURE_STALE_SECONDS,
+                stale_after=supervisor_streaks.STOPS_FAILURE_STALE_SECONDS,
             )
             return self._failed(now, f"オーケストレーターが{FAILURE_LIMIT}回止まった。最後: {reason}")
         st.pending_handoff = {"predecessor": st.orchestrator, "reason": reason, "note": note or ""}

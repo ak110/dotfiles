@@ -187,6 +187,23 @@ def test_orchestrator_that_keeps_stopping_notifies_once(tmp_path: pathlib.Path, 
     assert "休んで" not in ops.notified[0]
 
 
+def test_orchestrator_that_stops_slowly_across_pauses_notifies_once(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """各世代が25分生きて止まると、止まり続ける記録の間隔は休止と停止の窓をまたいで2時間近く空く。  pyfltr: allow-comment
+
+    記録の間隔で止んだとみなして数え直すと、通知の上限に届かず永久に通知されない。
+    """
+    supervisor, _orchestrator = _started(tmp_path, ops)
+    at = NOW
+    for _ in range(sv.FAILURE_LIMIT * 6):
+        at += 25 * 60
+        current = supervisor.state.orchestrator
+        if current is not None:
+            ops.status[current] = "failed"
+        assert supervisor.step(at, "gen-1") == "continue"
+    assert len(ops.notified) == 1, ops.notified
+    assert "オーケストレーター" in ops.notified[0] and "起動しても止まる" in ops.notified[0]
+
+
 def test_agy_quota_at_launch_keeps_other_agy_models(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     """agyの上限はモデルの系統ごとのため、engine全体を外さず、agents_serverの候補ごとの記録に任せる。  pyfltr: allow-comment"""
     agy = antigravity_cli.describe_quota("Third-party quota reached. Resets in 150h1m59s.", None)

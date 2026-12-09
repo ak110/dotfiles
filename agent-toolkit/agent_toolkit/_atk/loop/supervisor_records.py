@@ -183,6 +183,14 @@ SEND_FAILURE_LIMIT_SECONDS = 900
 
 起動枠の待ち、配送の成否の未確定、再開の競合は送信の上限（120秒）の数回分で解ける。
 """
+FAILURE_WINDOW_SECONDS = 3600
+"""この時間内に`supervisor.FAILURE_LIMIT`回オーケストレーターが止まったら、起こし直しを休む。  pyfltr: allow-comment"""
+FAILURE_PAUSE_SECONDS = 1800
+"""停止の上限に達した後、オーケストレーターの起動を休む時間。休んだ後は失敗を数え直して起動を試す。  pyfltr: allow-comment
+
+起動し直しを続けて費用がかさむのを防ぎつつ、原因が解けたら手作業の再起動なしに復旧させる。
+スーパーバイザーを終えてsystemdに起動し直させると、残った失敗の記録で直後に再び止まり、10秒ごとの試行を繰り返すため、自身で休む。
+"""
 FAILURE_NOTICE_SECONDS = 1800
 """監査役の起動照会かオーケストレーターへの送信が同じ理由でこの時間失敗し続けたら、1回通知する。  pyfltr: allow-comment
 

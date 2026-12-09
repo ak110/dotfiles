@@ -167,3 +167,13 @@ def test_a_failure_that_stopped_without_a_success_neither_suppresses_others_nor_
         and ops.notified[1] == "process-loopのオーケストレーターの起動が30分失敗し続けている（agy: agy CLI failed）"
     )
     assert not supervisor_streaks.alive(supervisor.state.failure_streaks["send"], later + LIMIT), "画面にも出さない"
+
+
+def test_a_continuing_failure_is_saved_only_at_the_save_interval(tmp_path: pathlib.Path) -> None:
+    """管理サービスが止まっている間の点検ごとの失敗で、state.jsonを毎回書き直さない。  pyfltr: allow-comment"""
+    supervisor, _ = _started(tmp_path, FakeOps(tmp_path))
+    saves = []
+    supervisor._save = lambda: saves.append(supervisor.state.failure_streaks["send"]["last"])  # type: ignore[method-assign]
+    for offset in range(0, 600, 30):
+        supervisor._failure_continues(NOW + offset, "send", "オーケストレーターへの送信", "send_failed", show_reason=False)  # pylint: disable=protected-access
+    assert saves == [NOW + offset for offset in range(0, 600, supervisor_streaks.SAVE_INTERVAL_SECONDS)]
