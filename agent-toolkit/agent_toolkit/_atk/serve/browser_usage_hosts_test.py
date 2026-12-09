@@ -439,18 +439,22 @@ async def test_account_settings_rows_match_the_settings_screen_rows(
     for row in (guard, margin):
         assert abs(await row.evaluate(_RIGHT_OFFSET) - settings_offset) <= 2
     # pyfltr: allow-comment 余裕幅は2桁の値に見合う幅で右寄せにし、単位を欄の外の右に置く。
+    # pyfltr: allow-comment 幅は描画環境のフォントの数字の幅で比べる（emで比べると数字の字幅の違うフォントで外れる）。
     field = await margin.evaluate(
         """row => {
           const input = row.querySelector(".settings-host-value > input");
           const unit = row.querySelector(".settings-host-value > .settings-input-unit");
           const box = node => node.getBoundingClientRect();
-          const em = parseFloat(getComputedStyle(input).fontSize);
-          return {width: box(input).width / em, align: getComputedStyle(input).textAlign, unit: unit.textContent,
+          const context = document.createElement("canvas").getContext("2d");
+          const font = getComputedStyle(input);
+          context.font = `${font.fontStyle} ${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
+          return {digits: box(input).width / context.measureText("0").width,
+            align: getComputedStyle(input).textAlign, unit: unit.textContent,
             unitAfter: box(unit).left >= box(input).right,
             middle: Math.abs((box(unit).top + box(unit).bottom) / 2 - (box(input).top + box(input).bottom) / 2)};
         }"""
     )
-    assert field["width"] <= 6 and field["align"] in ("end", "right") and field["unit"] == "%"
+    assert field["digits"] <= 9 + 0.05 and field["align"] in ("end", "right") and field["unit"] == "%"
     assert field["unitAfter"] and field["middle"] <= 4, field
     await _shot(page, f"usage-account-open-{width}")
     for row in (guard, margin):
