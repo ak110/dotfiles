@@ -87,7 +87,7 @@ async def test_codex_auto_reset_can_be_turned_on_without_reset_stock(
     codex = await _loaded_codex(page, screen_harness.base_url)
     row = _row(codex, "codex_auto_reset")
     await expect(row.locator("summary .settings-current-values")).to_have_text("有効")
-    await expect(row.locator("summary")).to_contain_text("アカウント別の値")
+    await expect(row.locator("summary")).not_to_contain_text("アカウント別の値")
     for key in ("codex_worker_quota_guard", "codex_worker_quota_margin_percent"):
         overridden = _row(codex, key)
         await expect(overridden.locator("summary")).to_contain_text("自動リセットで無効扱い")

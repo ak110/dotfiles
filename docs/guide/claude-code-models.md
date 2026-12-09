@@ -157,6 +157,7 @@ atk agents effort down <子のsession_id>
 変更は`atk serve`の利用枠画面（アカウント節の「アカウントの設定」。設定画面には出ない）またはCLIで行う。
 利用枠画面の余裕幅（`*_worker_quota_margin_percent`）の行は同じ製品の週次枠の保護を有効で保存している間だけ出る。
 CLIでは保護が無効の間も余裕幅を設定できる。
+アカウントの値を消して既定値に従わせる操作は、CLIの`--clear`で行う（利用枠画面には無い）。
 
 ```bash
 atk config set --account current claude_worker_quota_margin_percent 15

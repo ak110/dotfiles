@@ -67,7 +67,7 @@
     margin-inline-start: auto;
   }
 }
-:is(#settings-content, #usage-content) .settings-account-badge {
+#settings-content .settings-account-badge {
   flex: none;
   white-space: nowrap;
 }
@@ -226,7 +226,7 @@
     overflow-wrap: anywhere;
     text-align: start;
   }
-  :is(#settings-content, #usage-content) .settings-account-badge {
+  #settings-content .settings-account-badge {
     box-sizing: border-box;
     flex: 1 0 100%;
     order: 4;
