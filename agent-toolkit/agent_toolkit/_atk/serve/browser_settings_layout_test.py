@@ -27,6 +27,14 @@ _GROUPS = {
     "temporary": "一時指定",
 }
 _CONTROLS = ":is(.settings-host-value, .settings-field) > :is(input, select, textarea)"
+_LABELS = ":is(.settings-host-row, .settings-field) > label"
+# pyfltr: allow-comment ラベルの行数と、列に収まらず省略された文字の有無を返す。行数は文字の矩形の上端の種類で数える。
+_LABEL_LINES_SCRIPT = """labels => labels.filter(label => label.getClientRects().length).map(label => {
+  const range = document.createRange();
+  range.selectNodeContents(label);
+  const tops = new Set([...range.getClientRects()].filter(rect => rect.width > 0).map(rect => Math.round(rect.top)));
+  return {text: label.textContent, lines: tops.size, clipped: label.scrollWidth > label.clientWidth + 1};
+})"""
 # pyfltr: allow-comment 位置を比べる要素。ボタンは表示の有無で並びが変わるため、保存ボタンは個別に比べる。
 _WATCHED = ":is(summary, input, select, textarea)"
 
@@ -76,16 +84,22 @@ async def test_inputs_in_each_settings_group_share_left_edge_and_width(
         controls = section.locator(_CONTROLS)
         await playwright.async_api.expect(controls.first).to_be_visible()
         assert_aligned(await element_boxes(controls), context=f"{group}（幅{width}）")
+        # pyfltr: allow-comment ラベルは1行に収め、ホスト名などの識別子を途中で折り返したり省略したりしない。
+        labels = await section.locator(_LABELS).evaluate_all(_LABEL_LINES_SCRIPT)
+        assert labels, f"{group}（幅{width}）: ラベルがありません"
+        broken = [label for label in labels if label["lines"] != 1 or label["clipped"]]
+        assert not broken, f"{group}（幅{width}）: ラベルが折り返すか省略された: {broken}"
 
 
 async def _relative_boxes(
     section: playwright.async_api.Locator, locator: playwright.async_api.Locator
 ) -> dict[str, dict[str, typing.Any]]:
     # pyfltr: allow-comment 入力欄へのフォーカスで本文の枠がスクロールしても差にならないよう、節の左上からの位置で比べる。
+    # pyfltr: allow-comment 保存の後に行を作り直すと入力欄のidが変わるため、並びの順と要素の種類で対応させる。
     origin = next(iter((await element_boxes(section)).values()))
     return {
-        key: box | {"left": box["left"] - origin["left"], "top": box["top"] - origin["top"]}
-        for key, box in (await element_boxes(locator)).items()
+        f"{index}:{key.split('#', 1)[0]}": box | {"left": box["left"] - origin["left"], "top": box["top"] - origin["top"]}
+        for index, (key, box) in enumerate((await element_boxes(locator)).items())
     }
 
 
@@ -103,8 +117,8 @@ async def _fill(control: playwright.async_api.Locator, value: str) -> None:
         ("models", '[data-setting="orchestrate_model"]', "browser-test", "codex:sol/high"),
         ("usage", '[data-setting="claude_payg_account"]', "browser-test", "layout-account"),
         ("automation", '[data-setting="session_review_auto_start"]', "browser-test", "false"),
-        ("repos", f'[data-repository="{_REPO}"]', "短縮名", "layout-name"),
-        ("temporary", '[data-temporary-host=""]', "値", "codex:luna/low"),
+        ("repos", f'[data-repository="{_REPO}"]', "short_name", "layout-name"),
+        ("temporary", '[data-temporary-host=""]', "value", "codex:luna/low"),
     ],
 )
 @pytest.mark.cpu_limit(2.0, reason="設定画面の入力と保存の前後で、操作していない行と保存ボタンの位置を実ブラウザーで比べる。")
@@ -170,3 +184,35 @@ async def test_save_is_enabled_only_while_the_input_differs_from_the_saved_value
     await expect(save).to_be_enabled()
     await control.fill(original)
     await expect(save).to_be_disabled()
+
+
+@pytest.mark.parametrize("width", (1280, 390))
+@pytest.mark.cpu_limit(
+    2.0, reason="一時指定の保存と全解除の前後で、全解除の出入りと入力欄・保存ボタンの位置を実ブラウザーで比べる。"
+)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_clear_all_temporary_appears_only_while_overrides_exist(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    await _prepare(screen_harness, tmp_path, monkeypatch, width)
+    expect = playwright.async_api.expect
+    section = await _show_group(screen_harness.page, "temporary")
+    row = '[data-temporary-host=""]'
+    await _open_setting(section.locator(row))
+    clear = section.locator(row).get_by_text("一時指定を全解除", exact=True)
+    # pyfltr: allow-comment 解除する一時指定が無い間は、押せない部品を見せない（支援技術にも出さない）。
+    await expect(clear).to_be_hidden()
+    await expect(section.locator(row).get_by_role("button", name="一時指定を全解除")).to_have_count(0)
+    watched = section.locator(row).locator(_WATCHED)
+    save = section.locator(f"{row} .settings-form-actions button[type=submit]")
+    before = await _relative_boxes(section, watched)
+    save_before = await _relative_boxes(section, save)
+    await _fill(section.locator(row).get_by_label("value", exact=True), "codex:luna/low")
+    await save.click()
+    await expect(clear).to_be_visible()
+    assert_unmoved(before, await _relative_boxes(section, watched), context=f"一時指定の保存（幅{width}）")
+    assert_unmoved(save_before, await _relative_boxes(section, save), context=f"一時指定の保存ボタン（幅{width}）")
+    await clear.click()
+    await expect(clear).to_be_hidden()
+    assert_unmoved(before, await _relative_boxes(section, watched), context=f"一時指定の全解除（幅{width}）")
+    assert_unmoved(save_before, await _relative_boxes(section, save), context=f"全解除の後の保存ボタン（幅{width}）")

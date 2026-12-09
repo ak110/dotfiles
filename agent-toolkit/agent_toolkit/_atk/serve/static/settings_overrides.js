@@ -26,7 +26,7 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       element("span", entries.length ? entries.map(([name, value]) => `${name}: ${value}`).join(" · ") : "なし", "settings-current-values"));
     replacement.append(summary);
     const body = element("div", "", "settings-row-body");
-    if (hostData.temporary.until) body.append(element("p", `有効期限: ${formatDisplayTime(hostData.temporary.until)}`));
+    if (hostData.temporary.until) body.append(element("p", `until: ${formatDisplayTime(hostData.temporary.until)}`));
     const keys = Object.keys(hostData.settings).filter(key => hostData.settings[key].temporary && !hostData.settings[key].read_only);
     const output = element("p", "", "settings-item-result");
     // pyfltr: allow-comment 保存の後の再描画で行を作り直しても、直前の結果の表示を引き継ぐ。
@@ -38,7 +38,7 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       const keyField = control(keys);
       setValue(keyField, keys[0]);
       const keyWrapper = element("div", "", "settings-field");
-      const keyLabel = element("label", "キー");
+      const keyLabel = element("label", "key");
       keyLabel.htmlFor = keyField.id;
       keyWrapper.append(keyLabel, keyField);
       const valueWrapper = element("div", "", "settings-field");
@@ -47,7 +47,7 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
         const setting = hostData.settings[keyField.value];
         valueField = control(setting.choices, false, choiceLabels(keyField.value, setting));
         setValue(valueField, setting.effective);
-        const caption = element("label", "値");
+        const caption = element("label", "value");
         caption.htmlFor = valueField.id;
         valueWrapper.replaceChildren(caption, valueField);
       };
@@ -56,21 +56,22 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       const untilWrapper = element("div", "", "settings-field");
       const until = control();
       until.type = "datetime-local";
-      const untilLabel = element("label", "期限（このブラウザーの時刻）");
+      // pyfltr: allow-comment 語は`atk config temporary set`の引数にそろえる。入力はこのブラウザーの時刻で、保存時に時差付きへ直す。
+      const untilLabel = element("label", "until");
       untilLabel.htmlFor = until.id;
       untilWrapper.append(untilLabel, until);
       const submit = element("button", "一時指定を保存", "button-primary");
       submit.type = "submit";
       const footer = element("div", "", "form-actions settings-form-actions");
       footer.append(output, submit);
-      // pyfltr: allow-comment 全解除は一時指定が無い間も押せない状態で置き、保存の後に保存ボタンの並びを変えない。
+      // pyfltr: allow-comment 全解除は保存ボタンから離した左端（狭い幅は保存の下の行）に置き、解除する一時指定が無い間は見せない。
+      // pyfltr: allow-comment 見せない間も場所は残し、保存や全解除の後に後続のホストの行を押し出さない。
       const clear = button("一時指定を全解除", () => {
-        if (clear.getAttribute("aria-disabled") !== "true") void actions.run(host, {action: "temporary-clear"}, output);
-      }, "button-secondary");
-      clear.setAttribute("aria-disabled", String(!entries.length));
-      const clearRow = element("div", "", "settings-temporary-clear");
-      clearRow.append(clear);
-      form.append(clearRow, keyWrapper, valueWrapper, untilWrapper, footer);
+        if (entries.length) void actions.run(host, {action: "temporary-clear"}, output);
+      }, "button-secondary settings-form-start");
+      clear.classList.toggle("settings-reserved", !entries.length);
+      footer.prepend(clear);
+      form.append(keyWrapper, valueWrapper, untilWrapper, footer);
       form.addEventListener("submit", event => {
         event.preventDefault();
         void actions.run(host, {action: "temporary", key: keyField.value, value: valueField.value,

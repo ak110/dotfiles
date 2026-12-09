@@ -133,7 +133,7 @@ _REMOTE_HOST = "helios"
 def _seed_manual_fixture_states(root: Path, patch: pytest.MonkeyPatch) -> dict[str, typing.Any]:
     """CLIでは作れない状態を合成する。  pyfltr: allow-comment
 
-    稼働中の委譲先、動いているスーパーバイザーと介入の対象、2台目のホストを用意する。
+    稼働中の委譲先、動いているスーパーバイザーと介入の対象、2台目のホスト、登録済みのリポジトリを用意する。
 
     2台目のホストへのSSHと`atk`の起動は置き換え、実ホストへは接続しない。
     """
@@ -144,24 +144,15 @@ def _seed_manual_fixture_states(root: Path, patch: pytest.MonkeyPatch) -> dict[s
         (supervisor / state_file.HEARTBEAT).write_text(
             json.dumps({"pid": os.getpid(), "process": identity.payload()}), encoding="utf-8"
         )
-    work = root / "work"
-    for name in ("alpha", "zeta"):
-        (work / name).mkdir(parents=True, exist_ok=True)
-    repos = {
-        "example.test/team/alpha": {
-            "edit": "allow",
-            "process_loop": True,
-            "path": str(work / "alpha"),
-            "short_name": "アルファ",
-        },
-        "example.test/team/zeta": {"edit": "allow", "process_loop": True, "path": str(work / "zeta")},
-    }
 
     def run_atk(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(command, 0, json.dumps(repos), "")
+        # pyfltr: allow-comment `atk config repos list --json`と同じ登録を返し、設定画面での変更も介入の選択肢へ反映する。
+        repositories = config_settings.repository_settings(check_paths=False)
+        return subprocess.CompletedProcess(command, 0, json.dumps(repositories), "")
 
     patch.setattr(process_loop_intervene, "run_with_timeout", run_atk)
     config_settings.save_config({"remote_hosts": json.dumps([_REMOTE_HOST])})
+    _seed_manual_repositories(root)
     local_snapshot = config_screen.settings_snapshot(root)
 
     def remote_snapshot(_host: str, **_kwargs: object) -> tuple[dict[str, typing.Any], None]:
@@ -179,6 +170,42 @@ def _seed_manual_fixture_states(root: Path, patch: pytest.MonkeyPatch) -> dict[s
         "ssh_runner": _manual_remote_runner,
         "agent_listing": _manual_agent_listing,
     }
+
+
+# pyfltr: allow-comment 合成のWIの宛先を、設定に登録したリポジトリへ置き換える対応。略称は短縮名あり・URLの末尾の両方を含める。
+_MANUAL_REPOSITORIES = {
+    "example/repo": ("example.test/team/alpha", {"edit": "allow", "short_name": "アルファ", "process_loop": True}),
+    "adopted/repo": ("example.test/team/zeta", {"edit": "awi", "platforms": "linux", "process_loop": True}),
+    "rejected/repo": ("example.test/team/omega", {"edit": "deny"}),
+}
+
+
+def _seed_manual_repositories(root: Path) -> None:
+    """リポジトリを設定へ登録し、合成のWIの宛先をその登録へそろえる。  pyfltr: allow-comment
+
+    設定のリポジトリの節、作業項目画面、process-loopの介入の対象が、同じ登録から同じ略称を出すかを確かめられるようにする。
+    """
+    for repo, attributes in _MANUAL_REPOSITORIES.values():
+        payload = {"action": "repo", "operation": "add", "repo": repo, **attributes}
+        if attributes.get("process_loop"):
+            payload["path"] = str(
+                git_repository.init_repository(root / "work" / repo.rsplit("/", 1)[-1], origin=f"https://{repo}")
+            )
+        config_screen.update_settings(payload)
+    for path in root.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            # pyfltr: allow-comment 読めないWIを表す合成データはそのまま残す。
+            continue
+        replaced = text
+        for source, (repo, _attributes) in _MANUAL_REPOSITORIES.items():
+            replaced = replaced.replace(f"\ntarget_repo: {source}\n", f"\ntarget_repo: {repo}\n")
+        if replaced != text:
+            # pyfltr: allow-comment 更新日時の表示を確かめる合成データのため、書き換えの前の更新日時を保つ。
+            times = path.stat()
+            path.write_text(replaced, encoding="utf-8")
+            os.utime(path, ns=(times.st_atime_ns, times.st_mtime_ns))
 
 
 def _manual_agent_listing(_include_terminated: bool) -> list[dict[str, typing.Any]]:

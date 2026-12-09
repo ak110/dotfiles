@@ -205,7 +205,13 @@
 }
 #settings-content .settings-section-heading > h3 { margin: 0; }
 #settings-content .settings-host-rows { grid-template-columns: var(--settings-label-width) minmax(0, 1fr); }
-#settings-content .settings-host-row > label { overflow-wrap: anywhere; }
+/* pyfltr: allow-comment ホスト名などの識別子は途中で折り返さない。ラベルの列に収まらない長さは省略し、全文はtitleで示す。 */
+#settings-content .settings-host-row > label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#settings-content .settings-identifier { white-space: nowrap; }
 #settings-content .settings-field:not([hidden]) { margin-block: 0; }
 #settings-content .settings-field > :not(label) { justify-self: start; }
 #settings-content :is(.settings-host-value, .settings-field) > :is(input, select, textarea) {
@@ -215,7 +221,6 @@
   #settings-content .settings-field:not([hidden]) {
     grid-template-columns: var(--settings-label-width) minmax(0, 1fr);
   }
-  #settings-content .settings-field > label { overflow-wrap: anywhere; }
 }
 #settings-content :is(.settings-repository-fields, .settings-repository-host-fields, .settings-add-repository, .settings-temporary-form) {
   display: grid;
@@ -247,6 +252,7 @@
   margin-block-start: var(--space-2);
 }
 #settings-content .settings-form-actions > button { flex: none; }
+#settings-content .settings-reserved { visibility: hidden; }
 #settings-content .settings-item-result {
   flex: 0 1 auto;
   min-inline-size: 0;
@@ -259,12 +265,12 @@
 @media (width <= 48rem) {
   #settings-content .settings-host-rows { grid-template-columns: minmax(0, 1fr); }
   #settings-content .form-actions.settings-form-actions { inline-size: min(100%, var(--settings-control-width)); }
-  /* pyfltr: allow-comment 狭い幅は危険な操作を1行に分け、保存の結果の欄の幅を保存ボタンの横に確保する。 */
+  /* pyfltr: allow-comment 狭い幅は保存とは別の操作を保存の下の行に分け、その出入りで保存ボタンを動かさない。 */
   #settings-content .form-actions.settings-form-actions:has(> .settings-form-start) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
   }
-  #settings-content .form-actions.settings-form-actions > .settings-form-start { grid-column: 1 / -1; justify-self: start; }
-  #settings-content .form-actions.settings-form-actions > .settings-item-result { grid-column: 1; justify-self: end; }
-  #settings-content .form-actions.settings-form-actions > button:not(.settings-form-start) { grid-column: 2; }
+  #settings-content .form-actions.settings-form-actions > .settings-form-start { grid-area: 2 / 1 / 3 / -1; justify-self: start; }
+  #settings-content .form-actions.settings-form-actions > .settings-item-result { grid-area: 1 / 1; justify-self: end; }
+  #settings-content .form-actions.settings-form-actions > button:not(.settings-form-start) { grid-area: 1 / 2; }
 }

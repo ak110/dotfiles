@@ -1,15 +1,16 @@
 import {BOOLEAN_LABELS, SERVE_HOST, repositoryShortName} from "./common.js";
 import {button, changesRepositoryField, control, createRow, element, hostLabel, joinList, place, setValue, nextFieldId} from "./settings_parts.js";
 
+// pyfltr: allow-comment 項目名は`atk config repos list`の出力のキーにそろえ、画面だけの和訳にしない。
 const REPOSITORY_SHARED = [
-  ["edit", "編集可否", ["allow", "awi", "deny"]],
-  ["platforms", "検証OS（カンマ区切り）"],
-  ["branches", "系統（カンマ区切り）"],
-  ["default_branch", "省略時の系統"],
-  ["merge_from", "リリース前に取り込む系統（対象=取込元、カンマ区切り）"],
-  ["short_name", "短縮名"],
+  ["edit", ["allow", "awi", "deny"]],
+  ["platforms"],
+  ["branches"],
+  ["default_branch"],
+  ["merge_from"],
+  ["short_name"],
 ];
-const REPOSITORY_HOST_FIELDS = ["ワークツリー", "process-loopの対象"];
+const REPOSITORY_HOST_FIELDS = ["path", "process_loop"];
 
 // pyfltr: allow-comment 設定画面の「リポジトリ」分類の行を作り、保存した設定と各ホストの値へ合わせる。
 export function createRepositorySection({sections, repositories, data, ready, getState, newRecord, reconcileInputs, actions}) {
@@ -47,11 +48,11 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     common.append(record.sharedLegend, record.scopeNote, record.migrationNotes);
     const shared = createRow(record, "", element("div", "", "settings-repository-fields"));
     shared.result.id = `settings-row-result-${nextFieldId()}`;
-    for (const [name, label, choices] of REPOSITORY_SHARED) {
+    for (const [name, choices] of REPOSITORY_SHARED) {
       const wrapper = element("div", "", "settings-field");
       const input = control(choices);
       input.dataset.attribute = name;
-      const caption = element("label", label);
+      const caption = element("label", name);
       caption.htmlFor = input.id;
       wrapper.append(caption, input);
       shared.element.append(wrapper);
@@ -111,9 +112,9 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     }
     const [pathTitle, loopTitle] = REPOSITORY_HOST_FIELDS;
     const path = control();
-    path.setAttribute("aria-label", `${hostLabel(row.host)}の${pathTitle}`);
+    path.setAttribute("aria-label", `${hostLabel(row.host)} ${pathTitle}`);
     const loop = control(["true", "false"], false, BOOLEAN_LABELS);
-    loop.setAttribute("aria-label", `${hostLabel(row.host)}の${loopTitle}`);
+    loop.setAttribute("aria-label", `${hostLabel(row.host)} ${loopTitle}`);
     for (const [title, input] of [[pathTitle, path], [loopTitle, loop]]) {
       const wrapper = element("div", "", "settings-field");
       const caption = element("label", title);
@@ -193,10 +194,12 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     const output = element("p", "", "settings-row-result");
     output.setAttribute("role", "status");
     const fields = {};
-    for (const [name, label, choices] of [["repo", "リポジトリID・URL・ファイルパス"], ...REPOSITORY_SHARED, ["path", `ワークツリー（${SERVE_HOST}）`]]) {
+    for (const [name, choices] of [["repo"], ...REPOSITORY_SHARED, ["path"]]) {
       const wrapper = element("div", "", "settings-field");
       const input = control(choices);
-      const caption = element("label", label);
+      const caption = element("label", name);
+      // pyfltr: allow-comment 追加の時のpathはこの端末の値だけを保存するため、ホスト名を添え、ホスト名の途中では折り返さない。
+      if (name === "path") caption.append("（", element("span", SERVE_HOST, "settings-identifier"), "）");
       caption.htmlFor = input.id;
       wrapper.append(caption, input);
       form.append(wrapper);
