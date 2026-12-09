@@ -211,9 +211,13 @@ async def test_compact_rows_show_hosts_and_dates_beside_the_same_wi(screen_harne
             bounds = await row.locator(".session-host > :last-child").evaluate("""node => {
                 const tail = node.getBoundingClientRect();
                 const host = node.closest('.session-meta').getBoundingClientRect();
-                return {tail: tail.toJSON(), host: host.toJSON()};
+                return {tail: tail.toJSON(), host: host.toJSON(), text: node.scrollWidth};
             }""")
-            assert bounds["tail"]["width"] > 20 and bounds["tail"]["left"] >= bounds["host"]["left"], (width, suffix, bounds)
+            assert 0 < bounds["text"] <= bounds["tail"]["width"] + 0.5 and bounds["tail"]["left"] >= bounds["host"]["left"], (
+                width,
+                suffix,
+                bounds,
+            )
             assert bounds["tail"]["right"] <= bounds["host"]["right"], (width, suffix, bounds)
             await playwright.async_api.expect(row.get_by_role("link", name=_FILENAME, exact=True)).to_be_in_viewport()
         for suffix in ("branch-a", "branch-b"):

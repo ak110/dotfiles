@@ -5,13 +5,17 @@
 
 import os
 import pathlib
-import typing
 
 import playwright.async_api
 import pytest
 
 from agent_toolkit._atk.serve import process_loop_status
-from agent_toolkit._atk.serve.browser_process_loop_test import _app, _write_orchestrators
+from agent_toolkit._atk.serve.browser_process_loop_test import (
+    _app,
+    _assert_status_is_compact,
+    _status_layout,
+    _write_orchestrators,
+)
 from agent_toolkit._atk.serve.process_loop_intervene_test import _Launches, _repos
 from agent_toolkit._testing.serve_browser_records_support import _record_lanes
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
@@ -20,9 +24,6 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pyli
 )
 
 pytestmark = [pytest.mark.browser]
-
-# pyfltr: allow-comment 変更前の390px幅では、この状況で欄の高さが約216pxあり、発話の欄の上端が画面の3分の1近くまで下がっていた。
-_NARROW_STATUS_MAX_PX = 140
 
 
 def _steady_status(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -36,21 +37,6 @@ def _steady_status(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(process_loop_status, "_alternatives", lambda _usage, _now: {})
     monkeypatch.setattr(process_loop_status.status_resources, "queue_pressure", lambda _now: (2, 0, 0))
     monkeypatch.setattr(process_loop_status.status_resources, "load_pressure", lambda: (0.0, 2))
-
-
-async def _layout(page: playwright.async_api.Page) -> dict[str, typing.Any]:
-    return await page.evaluate(
-        """() => {
-          const status = document.getElementById("process-loop-status").getBoundingClientRect();
-          const app = document.getElementById("process-loop-app").getBoundingClientRect();
-          const heading = document.getElementById("process-loop-status-heading").getBoundingClientRect();
-          const toggles = [...document.querySelectorAll("#process-loop-status details > summary")]
-            .map(summary => summary.getBoundingClientRect());
-          return {status: status.height, appTop: app.top, inner: innerHeight, headingTop: heading.top,
-                  toggleTops: toggles.map(box => box.top), toggleBottoms: toggles.map(box => box.bottom),
-                  headingBottom: heading.bottom};
-        }"""
-    )
 
 
 @pytest.mark.cpu_limit(1.0, reason="発話の記録を実ブラウザーで2幅に描き、介入の欄を開いて起動する")
@@ -70,13 +56,13 @@ async def test_narrow_status_is_short_and_intervene_launches_on_the_supervisor_h
         await expect(page.locator("#process-loop-status-summary")).to_contain_text("稼働中のレーン")
         newest = page.locator("#process-loop-transcript > .event").filter(has_text=texts[-1])
         await expect(newest).to_be_in_viewport()
-        narrow = await _layout(page)
+        narrow = await _status_layout(page)
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-status-390x844.png")
-        assert narrow["status"] <= _NARROW_STATUS_MAX_PX, narrow
-        # pyfltr: allow-comment 最初の表示で発話の本文が画面の上側から見え、開閉の操作は見出しの行に収まる。
-        assert narrow["appTop"] < narrow["inner"] / 4, narrow
-        assert all(top < narrow["headingBottom"] for top in narrow["toggleTops"]), narrow
+        # pyfltr: allow-comment 変更前の390px幅では、この状況で欄の高さが約216pxあり、
+        # pyfltr: allow-comment 発話の欄の上端が画面の3分の1近くまで下がっていた。
+        # pyfltr: allow-comment 見出しの行に開閉の操作を収め、要点を詰めて折り返し、発話の本文を欄の直下から始める。
+        _assert_status_is_compact(narrow)
 
         intervene = page.locator("#process-loop-intervene")
         breakdown = page.locator("#process-loop-status-details")
@@ -88,7 +74,9 @@ async def test_narrow_status_is_short_and_intervene_launches_on_the_supervisor_h
         await expect(repository).to_have_value(str(second))
         await expect(page.locator("#process-loop-intervene-reason")).to_be_hidden()
         await expect(page.locator("#process-loop-intervene-host")).to_contain_text("serveのホスト")
-        assert (await _layout(page))["status"] == narrow["status"], "介入を開くと状況欄の高さが変わった"
+        assert (await _status_layout(page))["status"]["height"] == narrow["status"]["height"], (
+            "介入を開くと状況欄の高さが変わった"
+        )
         await page.locator("#process-loop-intervene-text").fill("レーン2を止めて")
         await repository.select_option(str(first))
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
@@ -104,11 +92,14 @@ async def test_narrow_status_is_short_and_intervene_launches_on_the_supervisor_h
         # pyfltr: allow-comment 1280px幅でも、開いた介入の欄は状況欄の高さを変えずに発話の上へ重なる。
         await page.set_viewport_size({"width": 1280, "height": 800})
         await expect(intervene).to_have_attribute("open", "")
-        wide = await _layout(page)
+        wide = await _status_layout(page)
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-status-1280x800.png")
-        assert wide["status"] <= 0.25 * wide["inner"], wide
-        assert all(top < wide["headingBottom"] for top in wide["toggleTops"]), wide
+        _assert_status_is_compact(wide)
+        assert wide["status"]["height"] <= 0.25 * 800, wide
+        # pyfltr: allow-comment 狭い画面では見出しと要点の文字を広い画面より小さくして欄を低くする。
+        assert narrow["headingSize"] < wide["headingSize"], (narrow, wide)
+        assert narrow["summarySize"] < wide["summarySize"], (narrow, wide)
 
 
 @pytest.mark.parametrize(
