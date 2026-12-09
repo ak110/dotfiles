@@ -894,3 +894,53 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
         await expect(events.last).to_contain_text(hosts["host-a"][1][-1])
         await expect(status_host).to_have_text("host-a")
         await expect(transcript).not_to_contain_text("host-b")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """失敗継続の通知から開いた時に、続いている操作と理由、打てる手が要打ち手に出る。  pyfltr: allow-comment"""
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    state_path = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor" / "state.json"
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    now = 1_796_562_000
+    state["failure_streaks"] = {
+        "launch": {
+            "reason": "agy: agy CLI failed",
+            "since": now - 2400,
+            "notified": True,
+            "logged": True,
+            "label": "オーケストレーターの起動",
+            "shown": "agy: agy CLI failed",
+            "hint": "atk agents listで管理サービスが応答するかと、理由のengineを使えるかを確かめる",
+        },
+        "send": {
+            "reason": "send_failed",
+            "since": now - 600,
+            "notified": False,
+            "label": "オーケストレーターへの送信",
+            "shown": "",
+        },
+    }
+    state_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(process_loop_status, "clock", lambda: now)
+    monkeypatch.setattr(process_loop_status, "_history", lambda *_args, **_kwargs: ({}, {}))
+    monkeypatch.setattr(process_loop_status, "_queue", lambda _ops: [])
+    monkeypatch.setattr(process_loop_status, "_usage", lambda _now: {"Claude": False, "Codex": False})
+    monkeypatch.setattr(process_loop_status, "_alternatives", lambda _usage, _now: {})
+    monkeypatch.setattr(process_loop_status, "_orchestrator_stopped", lambda *_args: False)
+    monkeypatch.setattr(process_loop_status.status_resources, "queue_pressure", lambda _now: (2, 0, 0))
+    monkeypatch.setattr(process_loop_status.status_resources, "load_pressure", lambda: (0.0, 2))
+    (state_path.parent / "judgment.json").write_text("{}", encoding="utf-8")
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        actions = _summary_value(page.locator("#process-loop-status"), "要打ち手")
+        await expect(actions).to_contain_text("オーケストレーターの起動の失敗（")
+        await expect(actions).to_contain_text(
+            "agy: agy CLI failed）：atk agents listで管理サービスが応答するかと、理由のengineを使えるかを確かめる"
+        )
+        # 通知の上限前の失敗は自動の試し直しで解けることが多いため出さない。  # pyfltr: allow-comment
+        await expect(actions).not_to_contain_text("オーケストレーターへの送信")
+        await expect(actions).not_to_contain_text("send_failed")

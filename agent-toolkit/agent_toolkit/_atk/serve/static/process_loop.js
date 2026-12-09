@@ -69,7 +69,12 @@ function displayStatus(data) {
   // 開いてすぐ、レーンが動いているかと自分の対応が要るかを読めるよう、この2つを要点の先頭に置く。  // pyfltr: allow-comment
   // 狭い画面でも対応の要る要因を先に読めるよう、該当する要因と判断を未確認の要因より前に置く。  // pyfltr: allow-comment
   const entries = Object.entries(data.actions);
-  const actions = entries.filter(([, active]) => active).map(([name]) => name);
+  // pyfltr: allow-comment スーパーバイザーの失敗が続く操作は、通知から開いた時に理由と打てる手を読めるよう先頭に置く。
+  const actions = (data.failures ?? []).map(failure => {
+    const detail = [failure.since == null ? null : `${formatDisplayTime(failure.since * 1000)}から`, failure.shown || null].filter(Boolean);
+    return `${failure.label}の失敗（${detail.join("、")}）` + (failure.hint ? `：${failure.hint}` : "");
+  });
+  actions.push(...entries.filter(([, active]) => active).map(([name]) => name));
   if (data.judgment) actions.push(`${data.judgment.text}（${formatDisplayTime(data.judgment.at * 1000)}）`);
   actions.push(...entries.filter(([, active]) => active == null).map(([name]) => `${name}：${UNKNOWN}`));
   if (!data.judgment_known) actions.push(`オーケストレーターの判断：${UNKNOWN}`);

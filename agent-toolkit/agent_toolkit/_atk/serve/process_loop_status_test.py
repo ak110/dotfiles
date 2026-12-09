@@ -313,3 +313,24 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
     unreadable = tmp_path_factory.mktemp("unreadable-notes")
     loop_cli.print_throughput(unreadable, now)
     assert "直近3時間 未確認、直近30分 未確認" in capsys.readouterr().out
+
+
+def test_failures_lists_only_operations_past_the_notice_limit_with_shown_reason() -> None:
+    state = {
+        "failure_streaks": {
+            "send": {
+                "reason": "send_failed",
+                "since": 20.0,
+                "logged": True,
+                "label": "オーケストレーターへの送信",
+                "shown": "",
+            },
+            "audit_query": {"reason": "FileNotFoundError", "since": 30.0, "notified": False},
+            "stops": {"reason": "起動しても止まる", "since": 10.0, "notified": True},
+        }
+    }
+    assert status._failures(state) == [  # pylint: disable=protected-access
+        {"label": "stops", "since": 10.0, "shown": "起動しても止まる", "hint": ""},
+        {"label": "オーケストレーターへの送信", "since": 20.0, "shown": "", "hint": ""},
+    ]
+    assert status._failures(None) == []  # pylint: disable=protected-access

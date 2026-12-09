@@ -20,6 +20,7 @@ from typing import Any
 
 from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk.loop import judgment, periodic, retention, state_file, supervisor_records
+from agent_toolkit._atk.loop.service import UNIT
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
 from agent_toolkit._atk.loop.supervisor_lines import clock, integration_line, item_line, kept_line, periodic_line
 from agent_toolkit._atk.loop.supervisor_records import (
@@ -455,7 +456,12 @@ class Supervisor(Inbox):
         st.launch_attempt += 1
         st.launch_since = None
         self._failure_continues(
-            now, LAUNCH, LAUNCH_LABEL, supervisor_records.launch_failure_reason(launch, excluded), launch.detail
+            now,
+            LAUNCH,
+            LAUNCH_LABEL,
+            supervisor_records.launch_failure_reason(launch, excluded),
+            launch.detail,
+            hint="atk agents listで管理サービスが応答するかと、理由のengineを使えるかを確かめる",
         )
         if self._record_failure(now):
             return None, self._failed(now, f"オーケストレーターを起動できない（{launch.state}）: {launch.detail}")
@@ -495,7 +501,9 @@ class Supervisor(Inbox):
         elif self._record_failure(now):
             self.ops.stop(st.orchestrator)
             # 休止の後も止まり続けるなら、ユーザーが原因を確かめられるよう1回だけ通知する。  # pyfltr: allow-comment
-            self._failure_continues(now, STOPS, STOPS_LABEL, "起動しても止まる", reason)
+            self._failure_continues(
+                now, STOPS, STOPS_LABEL, "起動しても止まる", reason, hint=f"journalctl --user -u {UNIT}で止まった理由を確かめる"
+            )
             return self._failed(now, f"オーケストレーターが{FAILURE_LIMIT}回止まった。最後: {reason}")
         st.pending_handoff = {"predecessor": st.orchestrator, "reason": reason, "note": note or ""}
         self._save()
@@ -668,7 +676,7 @@ class Supervisor(Inbox):
         delivery = self.ops.send(st.orchestrator, f"[スーパーバイザーから {clock(now)}]\n" + "\n".join(lines))
         # 送信の失敗は交代でも解けないことがあるため、交代をまたいで続いた時間で通知する。  # pyfltr: allow-comment
         if delivery == SEND_FAILED:
-            self._failure_continues(now, "send", "オーケストレーターへの送信", SEND_FAILED)
+            self._failure_continues(now, "send", "オーケストレーターへの送信", SEND_FAILED, shown="")
         else:
             self._failure_ended("send")
         if in_turn and delivery not in DELIVERED:

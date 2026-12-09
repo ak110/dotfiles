@@ -229,6 +229,31 @@ def _alternatives(usage: dict[str, str | bool | None], now: float) -> dict[str, 
         return {"工程別": None}
 
 
+def _failures(state: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """スーパーバイザーが通知の上限の時間を超えて失敗し続けている操作と、表示する理由・打てる手。  pyfltr: allow-comment
+
+    上限より前の失敗は自動の試し直しで解けることが多く、ユーザーの打てる手が無いため出さない。
+    """
+    streaks = (state or {}).get("failure_streaks")
+    if not isinstance(streaks, dict):
+        return []
+    failures = []
+    for key, streak in sorted(
+        streaks.items(), key=lambda item: float(item[1].get("since") or 0) if isinstance(item[1], dict) else 0
+    ):
+        if not isinstance(streak, dict) or not (streak.get("logged") or streak.get("notified")):
+            continue
+        failures.append(
+            {
+                "label": str(streak.get("label") or key),
+                "since": streak.get("since"),
+                "shown": str(streak.get("shown", streak.get("reason")) or ""),
+                "hint": str(streak.get("hint") or ""),
+            }
+        )
+    return failures
+
+
 def _orchestrator_stopped(state: dict[str, Any] | None, running: bool | None) -> bool | None:
     if state is None:
         return None
@@ -365,6 +390,7 @@ def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: 
         "judgment_known": judgment is not None,
         "reason": reason,
         "judgment": (judgment or {}).get("action"),
+        "failures": _failures(state),
         "actions": {
             **{
                 f"{engine}のサブスクリプション委譲の停止": None if value is None else bool(value)

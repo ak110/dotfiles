@@ -61,7 +61,9 @@ def test_audit_query_failing_for_the_same_reason_notifies_once_and_again_after_r
     capsys.readouterr()
 
     supervisor.step(first + LIMIT, "gen-1")
-    assert len(ops.notified) == 1 and "監査役の起動照会" in ops.notified[0] and "FileNotFoundError" in ops.notified[0]
+    assert ops.notified == ["process-loopの監査役の起動照会が30分失敗し続けている"], (
+        "例外の型名などの内部の識別子を題名に出さない"
+    )
     assert "失敗し続けている" in capsys.readouterr().out, "journalにも残す"
     for offset in (30, 600, 3 * LIMIT):
         supervisor.step(first + LIMIT + offset, "gen-1")
@@ -107,6 +109,7 @@ def test_send_failing_for_thirty_minutes_notifies_once_and_again_after_a_deliver
         at += supervisor_records.IN_TURN_RETRY_SECONDS
     assert supervisor.state.orchestrator == orchestrator and not ops.stopped
     assert len(ops.notified) == 1 and "オーケストレーターへの送信" in ops.notified[0]
+    assert sv.SEND_FAILED not in ops.notified[0], "照合用の内部の識別子を題名に出さない"
     for _ in range(5):
         supervisor.step(at, "gen-1")
         at += supervisor_records.IN_TURN_RETRY_SECONDS

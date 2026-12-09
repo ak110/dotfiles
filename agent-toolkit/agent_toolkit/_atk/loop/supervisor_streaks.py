@@ -15,6 +15,9 @@ from typing import TYPE_CHECKING
 from agent_toolkit._atk.loop.supervisor_lines import clock
 from agent_toolkit._atk.loop.supervisor_records import FAILURE_NOTICE_SECONDS, Operations, State
 
+AGENTS_HINT = "atk agents listで管理サービス（agents_server）が応答するかを確かめる"
+"""失敗が続いた時にユーザーが打てる手の既定。journalとprocess-loop画面に出す。  pyfltr: allow-comment"""
+
 
 class FailureStreaks:
     """`Supervisor`が継承する。  pyfltr: allow-comment"""
@@ -26,12 +29,27 @@ class FailureStreaks:
 
         def _save(self) -> None: ...
 
-    def _failure_continues(self, now: float, key: str, label: str, reason: str, detail: str = "") -> None:
-        """`key`の操作が`reason`で失敗した。同じ理由の失敗が上限の時間続いたら1回だけ通知する。  pyfltr: allow-comment"""
+    def _failure_continues(
+        self,
+        now: float,
+        key: str,
+        label: str,
+        reason: str,
+        detail: str = "",
+        *,
+        shown: str | None = None,
+        hint: str = AGENTS_HINT,
+    ) -> None:
+        """`key`の操作が`reason`で失敗した。同じ理由の失敗が上限の時間続いたら1回だけ通知する。  pyfltr: allow-comment
+
+        `reason`は同じ失敗が続くかの照合に使い、通知の題名とprocess-loop画面には`shown`（省略時は`reason`。空なら理由を出さない）と
+        打てる手`hint`を出す。
+        """
         streaks = self.state.failure_streaks
         streak = streaks.get(key)
+        shown = reason if shown is None else shown
         if streak is None or streak.get("reason") != reason:
-            streaks[key] = {"reason": reason, "since": now, "notified": False}
+            streaks[key] = {"reason": reason, "since": now, "notified": False, "label": label, "shown": shown, "hint": hint}
             self._save()
             return
         since = float(streak.get("since") or now)
@@ -41,18 +59,19 @@ class FailureStreaks:
         if noticed and streak.get("logged"):
             return
         minutes = int((now - since) // 60)
+        streak.update(label=label, shown=shown, hint=hint)
         if not streak.get("logged"):
             streak["logged"] = True
             print(
-                f"{label}が{clock(since)}から{minutes}分、同じ理由（{reason}）で失敗し続けている。"
-                f"管理サービス（agents_server）が応答するかをatk agents listで確かめる。最後の失敗: {detail or reason}",
+                f"{label}が{clock(since)}から{minutes}分、同じ理由（{reason}）で失敗し続けている。{hint}。"
+                f"最後の失敗: {detail or reason}",
                 flush=True,
             )
         if not noticed:
             streak["notified"] = True
         self._save()
         if not noticed:
-            self.ops.notify(f"process-loopの{label}が{minutes}分失敗し続けている（{reason}）")
+            self.ops.notify(f"process-loopの{label}が{minutes}分失敗し続けている" + (f"（{shown}）" if shown else ""))
 
     def _failure_ended(self, key: str) -> None:
         if self.state.failure_streaks.pop(key, None) is not None:
