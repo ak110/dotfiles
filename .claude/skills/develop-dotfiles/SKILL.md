@@ -66,7 +66,7 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 ## atk serveの画面と実ブラウザー
 
 画面の配置は次に従い、実装前とユーザビリティレビューで通常幅・狭幅を同種画面と比べる。
-画面と通知（Web Push、`atk serve notify`）を作る・直す前と、その委譲・ユーザビリティレビュー・実行レビューの起動では、`docs/development/concepts-user-entrypoints.md`の「ユーザー像」「画面の表示」と本節の絶対パスを画面方針の原本として渡す。
+画面と通知（Web Push、`atk serve notify`）を作る・直す前と、その委譲・レビューの起動では、`docs/development/concepts-user-entrypoints.md`の「ユーザー像」「画面の表示」と本節の絶対パスを画面方針の原本として渡す。
 要素と通知ごとに、そのユーザーの判断・操作で要否を判定させる。
 汎用の基準だけで判定すると、ユーザーを一般の人か作る側と見て、要らない表示・通知や識別子の和訳を足してしまう（2026年12月9日の是正）。
 
