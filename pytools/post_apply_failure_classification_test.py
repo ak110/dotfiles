@@ -562,7 +562,7 @@ _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
     "Codex リンクの同期": [(_codex_link_blocked, 1)],
     "Codex 診断ログの通常ストレージ復元 (Linux)": [(_codex_logs_copy_fails, 1)],
     "tmux プラグインの導入 (Linux)": [(_tmux_clone_fails, 0)],
-    "dotfiles の commit 時検査 hook": [(_commit_hook_prek_missing, 0)],
+    "dotfiles の commit・push 検査 hook": [(_commit_hook_prek_missing, 0)],
     "Claude Code plugin のインストール": [(_claude_plugins_install_fails, 0)],
     "Claude Code plugin cache の旧版削除": [(_plugin_cache_removal_fails, 1)],
     "Codex 古いセッションの削除": [(_codex_session_prune_start_fails, 1)],

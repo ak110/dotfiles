@@ -23,7 +23,7 @@ class TestDefaultSteps:
     _EXPECTED_PREDECESSORS: dict[str, set[str]] = {
         "mise セットアップ": {"npm/pnpm サプライチェーン対策", "bin PATH 登録 (Windows)"},
         "mise 管理ツールと重複する導入物の削除": {"mise セットアップ", "bin PATH 登録 (Windows)"},
-        "dotfiles の commit 時検査 hook": {"mise セットアップ"},
+        "dotfiles の commit・push 検査 hook": {"mise セットアップ"},
         "pnpm サプライチェーン対策": {"mise セットアップ", "mise 管理ツールと重複する導入物の削除"},
         "Codex CLI の導入と更新": {"mise セットアップ", "Codex 診断ログの通常ストレージ復元 (Linux)"},
         "Codex 診断ログの通常ストレージ復元 (Linux)": {"Codex リンクの同期"},

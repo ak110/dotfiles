@@ -1,3 +1,4 @@
+import os
 import pathlib
 
 import pytest
@@ -20,29 +21,45 @@ def _repo(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pa
     return repo
 
 
-def test_installs_missing_hook_despite_session_hooks_path(repo: pathlib.Path) -> None:
+def test_installs_missing_hooks_despite_session_hooks_path(repo: pathlib.Path) -> None:
     outcome = setup_commit_hook.run(repo)
 
     assert outcome.changed and not outcome.notices
     assert "prek" in (repo / ".git/hooks/pre-commit").read_text(encoding="utf-8")
+    assert (repo / ".git/hooks/pre-push").read_text(encoding="utf-8") == setup_commit_hook.PRE_PUSH
+    assert os.access(repo / ".git/hooks/pre-push", os.X_OK) or os.name == "nt"
 
 
-def test_keeps_existing_hook(repo: pathlib.Path) -> None:
-    hook = repo / ".git/hooks/pre-commit"
-    hook.parent.mkdir(exist_ok=True)
-    hook.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+def test_keeps_existing_hooks(repo: pathlib.Path) -> None:
+    hooks = repo / ".git/hooks"
+    hooks.mkdir(exist_ok=True)
+    for name in ("pre-commit", "pre-push"):
+        (hooks / name).write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
 
     outcome = setup_commit_hook.run(repo)
 
     assert not outcome.changed and not outcome.notices
-    assert hook.read_text(encoding="utf-8") == "#!/bin/sh\nexit 0\n"
+    assert {path.name: path.read_text(encoding="utf-8") for path in hooks.iterdir() if not path.name.endswith(".sample")} == {
+        "pre-commit": "#!/bin/sh\nexit 0\n",
+        "pre-push": "#!/bin/sh\nexit 0\n",
+    }
 
 
-def test_reports_install_command_without_prek(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_reports_install_commands_when_hooks_cannot_be_installed(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(setup_commit_hook, "_prek", lambda _root: None)
+    monkeypatch.setattr(pathlib.Path, "open", _deny_open)
 
     outcome = setup_commit_hook.run(repo)
 
     assert not outcome.changed
-    assert [notice.command for notice in outcome.notices] == ["prek install -c .pre-commit-config.yaml"]
+    assert [notice.command for notice in outcome.notices] == [
+        "prek install -c .pre-commit-config.yaml",
+        "make install-plugin-version-hook",
+    ]
     assert not (repo / ".git/hooks/pre-commit").exists()
+    assert not (repo / ".git/hooks/pre-push").exists()
+
+
+def _deny_open(path: pathlib.Path, *args: object, **kwargs: object) -> object:
+    del args, kwargs
+    raise PermissionError(f"denied: {path}")

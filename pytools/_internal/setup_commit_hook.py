@@ -1,7 +1,8 @@
-"""dotfilesの作業ツリーにcommit時の検査（prekのpre-commit hook）が無ければ導入する。
+"""dotfilesの作業ツリーにcommit時とpush前の検査のhookが無ければ導入する。
 
+pre-commitはprekの検査、pre-pushは配布プラグインの版数検査（`make install-plugin-version-hook`と同じ本文）である。
 hookが無いと、エージェントのセッションが設定する`core.hooksPath`の転送は何もせずに終わり、
-commit時の検査が何も出さずに省かれ、CIで初めて失敗が見つかる。
+検査が何も出さずに省かれ、CIで初めて失敗が見つかる。
 既存のhookと、ユーザーが設定した`core.hooksPath`は変えない（prekは`--force`無しでは導入を断る）。
 pyfltr: allow-comment
 """
@@ -17,16 +18,24 @@ _CONFIG = ".pre-commit-config.yaml"
 _TIMEOUT = 60.0
 # エージェントのセッションが渡すGitの一時設定（core.hooksPathの転送）を、hookの解決と導入に使わない。  pyfltr: allow-comment
 _SESSION_CONFIG = {"GIT_CONFIG_PARAMETERS": "", "GIT_CONFIG_COUNT": "0"}
+PRE_PUSH = '#!/bin/sh\nexec uv run --frozen python scripts/check_plugin_version.py --pre-push "$@"\n'
 
 
 def run(root: Path | None = None) -> post_apply_outcome.PostApplyOutcome:
     root = root or common.find_dotfiles_root()
     if root is None or not (root / _CONFIG).is_file():
         return post_apply_outcome.PostApplyOutcome()
-    hook = _hook_path(root)
+    results = [_install_pre_commit(root), _install_pre_push(root)]
+    return post_apply_outcome.PostApplyOutcome(
+        changed=any(changed for changed, _ in results),
+        notices=tuple(notice for _, notice in results if notice is not None),
+    )
+
+
+def _install_pre_commit(root: Path) -> tuple[bool, post_apply_outcome.PostApplyNotice | None]:
+    hook = _hook_path(root, "pre-commit")
     if hook is None or hook.exists():
-        return post_apply_outcome.PostApplyOutcome()
-    command = f"prek install -c {_CONFIG}"
+        return False, None
     prek = _prek(root)
     result = (
         None
@@ -36,22 +45,36 @@ def run(root: Path | None = None) -> post_apply_outcome.PostApplyOutcome:
         )
     )
     if result is not None and result.returncode == 0 and hook.exists():
-        return post_apply_outcome.PostApplyOutcome(changed=True)
+        return True, None
     detail = "prekが見つからない" if prek is None else (result.stderr.strip() if result is not None else "起動に失敗した")
-    return post_apply_outcome.PostApplyOutcome(
-        notices=(
-            post_apply_outcome.PostApplyNotice(
-                f"dotfilesにcommit時の検査のhook（{hook}）が無く、導入できなかった（{detail}）。"
-                f"commit時の検査が動かないため、{root}で`{command}`を実行する。",
-                command=command,
-            ),
-        )
+    return False, _notice(root, hook, detail, f"prek install -c {_CONFIG}")
+
+
+def _install_pre_push(root: Path) -> tuple[bool, post_apply_outcome.PostApplyNotice | None]:
+    hook = _hook_path(root, "pre-push")
+    if hook is None or hook.exists() or hook.is_symlink():
+        return False, None
+    try:
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        with hook.open("x", encoding="utf-8", newline="\n") as stream:
+            stream.write(PRE_PUSH)
+        hook.chmod(0o755)
+    except OSError as error:
+        return False, _notice(root, hook, str(error), "make install-plugin-version-hook")
+    return True, None
+
+
+def _notice(root: Path, hook: Path, detail: str, command: str) -> post_apply_outcome.PostApplyNotice:
+    return post_apply_outcome.PostApplyNotice(
+        f"dotfilesに検査のhook（{hook}）が無く、導入できなかった（{detail}）。"
+        f"検査が動かないため、{root}で`{command}`を実行する。",
+        command=command,
     )
 
 
-def _hook_path(root: Path) -> Path | None:
+def _hook_path(root: Path, name: str) -> Path | None:
     result = common.run_subprocess(
-        ["git", "rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-commit"],
+        ["git", "rev-parse", "--path-format=absolute", "--git-path", f"hooks/{name}"],
         cwd=root,
         timeout=_TIMEOUT,
         tag=_TAG,

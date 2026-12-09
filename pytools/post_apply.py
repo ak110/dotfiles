@@ -300,7 +300,7 @@ DEFAULT_STEPS: list[_StepSpec] = [
     ),
     _StepSpec("tmux プラグインの導入 (Linux)", setup_tmux_plugins.run, platforms=_LINUX),
     # miseと開発環境が導入するprekを使う。  pyfltr: allow-comment
-    _StepSpec("dotfiles の commit 時検査 hook", setup_commit_hook.run, after=(_MISE,)),
+    _StepSpec("dotfiles の commit・push 検査 hook", setup_commit_hook.run, after=(_MISE,)),
     _StepSpec(_CODEX_SNAPSHOT, _sync_codex_plugin_manifests, after=(_CODEX_CLI,), full_only=True),
     _StepSpec(_CLAUDE_PLUGIN, install_claude_plugins.run, after=(_CLAUDE_CLI, _CODEX_SNAPSHOT), full_only=True),
     # 更新後に installed_plugins.json が参照するプラグインを現行として判定する。
