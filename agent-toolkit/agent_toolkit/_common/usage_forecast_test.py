@@ -163,3 +163,18 @@ def test_five_hour_window_without_duration_has_a_forecast() -> None:
 )
 def test_window_duration_seconds_follows_the_window_kind(window_id: str | None, expected: int | None) -> None:
     assert usage_forecast.window_duration_seconds(window_id) == expected
+
+
+@pytest.mark.parametrize(
+    ("window_id", "expected"),
+    [
+        ("seven_day", WEEK),
+        ("weekly_scoped", WEEK),
+        ("session", claude_usage_limit.FIVE_HOUR_SECONDS),
+        ("weekly_new_kind", None),
+        ("five_hour_extra", None),
+        (None, None),
+    ],
+)
+def test_known_window_duration_seconds_leaves_unknown_kinds_unknown(window_id: str | None, expected: int | None) -> None:
+    assert usage_forecast.known_window_duration_seconds(window_id) == expected

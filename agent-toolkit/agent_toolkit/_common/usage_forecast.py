@@ -35,16 +35,27 @@ _CLAUDE_KIND_SECONDS = {
 }
 
 
-def window_duration_seconds(window_id: Any) -> int | None:
-    """窓の識別子から窓の期間（秒）を返す。分からなければNoneを返す。  pyfltr: allow-comment
+def known_window_duration_seconds(window_id: Any) -> int | None:
+    """既知の窓の種類だけから窓の期間（秒）を返す。知らない種類ならNoneを返す。  pyfltr: allow-comment
 
-    観測の`duration_seconds`が欠けるか`null`の時に、選択・見込み・表示が同じ期間を補うための唯一の対応である。
+    表示は、知らない種類の窓を名前の部分一致で既知の期間と見なさず「期間不明」として出すため、これを使う。
     Claudeの識別子は`REPORT_WINDOWS`で種類へ正規化してから引く（`seven_day`は週次、`five_hour`は`session`）。
     """
     kind = str(window_id or "")
     kind = claude_usage_limit.REPORT_WINDOWS.get(kind, (kind,))[0]
-    if kind in _CLAUDE_KIND_SECONDS:
-        return _CLAUDE_KIND_SECONDS[kind]
+    return _CLAUDE_KIND_SECONDS.get(kind)
+
+
+def window_duration_seconds(window_id: Any) -> int | None:
+    """窓の識別子から窓の期間（秒）を返す。分からなければNoneを返す。  pyfltr: allow-comment
+
+    観測の`duration_seconds`が欠けるか`null`の時に、選択・見込みが同じ期間を補うための対応である。
+    既知の種類に無ければ、識別子の`weekly`・`five_hour`の部分一致で補う。
+    """
+    known = known_window_duration_seconds(window_id)
+    if known is not None:
+        return known
+    kind = str(window_id or "")
     if "weekly" in kind:
         return WEEK_SECONDS
     if "five_hour" in kind:
