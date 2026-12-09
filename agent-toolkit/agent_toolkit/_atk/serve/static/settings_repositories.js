@@ -40,12 +40,12 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     record.description.classList.add("settings-repository-url");
     record.current.remove();
     const common = element("fieldset", "", "settings-repository-shared");
+    // pyfltr: allow-comment `atk config repos`と同じ区分で、pathとprocess_loop以外は全端末で共通、共有できない登録はこの端末だけと示す。
+    // pyfltr: allow-comment 共通の語は他の設定の共通の値の欄にそろえる。
     record.sharedLegend = element("legend", "共通");
-    record.scopeNote = element("p", "", "secondary-text settings-repository-scope");
-    record.scopeNote.hidden = true;
     record.migrationNotes = element("ul", "", "secondary-text settings-repository-migration");
     record.migrationNotes.hidden = true;
-    common.append(record.sharedLegend, record.scopeNote, record.migrationNotes);
+    common.append(record.sharedLegend, record.migrationNotes);
     const shared = createRow(record, "", element("div", "", "settings-repository-fields"));
     shared.result.id = `settings-row-result-${nextFieldId()}`;
     for (const [name, choices] of REPOSITORY_SHARED) {
@@ -172,12 +172,9 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       record.label.textContent = repositoryShortName(repo, shortName);
       record.searchText = `${repo} ${shortName}`.toLowerCase();
       record.block.dataset.search = record.searchText;
-      const scope = data("")?.repository_scopes?.[repo];
-      record.sharedLegend.textContent = scope ? "この端末だけの属性" : "共通";
-      record.scopeNote.textContent = scope ?? "";
-      record.scopeNote.hidden = !scope;
+      record.sharedLegend.textContent = data("")?.repository_scopes?.[repo] ? "この端末だけ" : "共通";
       const notes = (data("")?.migration_notices ?? []).filter(notice => notice.target === repo);
-      record.migrationNotes.replaceChildren(...notes.map(notice => element("li", `共有設定へ移した時の調整: ${notice.detail}`)));
+      record.migrationNotes.replaceChildren(...notes.map(notice => element("li", `共有設定への移行: ${notice.detail}`)));
       record.migrationNotes.hidden = notes.length === 0;
       place(group, record.block, position + 1);
     }
@@ -199,7 +196,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       const input = control(choices);
       const caption = element("label", name);
       // pyfltr: allow-comment 追加の時のpathはこの端末の値だけを保存するため、ホスト名を添え、ホスト名の途中では折り返さない。
-      if (name === "path") caption.append("（", element("span", SERVE_HOST, "settings-identifier"), "）");
+      if (name === "path") caption.append("（", element("span", SERVE_HOST, "identifier"), "）");
       caption.htmlFor = input.id;
       wrapper.append(caption, input);
       form.append(wrapper);

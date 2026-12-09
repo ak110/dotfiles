@@ -812,9 +812,9 @@ async def test_repository_separates_shared_and_per_host_attributes(
     await page.get_by_role("navigation", name="設定の分類").get_by_text("リポジトリ", exact=True).click()
     item = page.locator(f'[data-repository="{repo}"]')
     await _open_setting(item)
-    # private-notesの無い端末の登録は共有されないため、「共通」と見せずに保存先の理由を示す。  # pyfltr: allow-comment
-    shared = item.get_by_role("group", name="この端末だけの属性")
-    await expect(shared).to_contain_text("共有先のprivate-notesが無い端末")
+    # pyfltr: allow-comment private-notesの無い端末の登録は共有されないため「共通」と見せず、理由の補足も出さない。
+    shared = item.get_by_role("group", name="この端末だけ", exact=True)
+    await expect(shared).not_to_contain_text("private-notes")
     await expect(shared.get_by_label("edit", exact=True)).to_have_value("deny")
     await expect(shared.get_by_label("path", exact=True)).to_have_count(0)
     hosts = item.get_by_role("group", name="ホストごと")
