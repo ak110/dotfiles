@@ -240,6 +240,7 @@ def _usability_session(screens: list[str] | None = None) -> state.SessionState:
             "変更画面": json.dumps(_SCREENS[:1] if screens is None else screens, ensure_ascii=False),
             "同種の既存画面": "なし（検索語: 設定、範囲: 全画面）",
             "主要シナリオ": "既定のホストを設定して保存する",
+            "ユーザー像": "/docs/screen-policy.md#ユーザー像",
             "検証環境": "http://127.0.0.1:8000/",
             "引き継ぎ記録先": "/managed-temp/usability.md",
             "round": "1",
