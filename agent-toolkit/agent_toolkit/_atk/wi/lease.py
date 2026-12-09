@@ -36,6 +36,7 @@ from collections.abc import Callable, Iterable, Mapping
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import sync as _wi_sync
+from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi.constants import WI_LEASE_KEY, WI_OWNER_KEY, WI_STATE_INBOX, WI_STATE_PROCESSING
 from agent_toolkit._atk.wi.frontmatter import normalize_newlines, parse_frontmatter, serialize_frontmatter
 from agent_toolkit._atk.wi.layout import iter_entry_paths, unique_dated_entry_path
@@ -681,11 +682,16 @@ def _trace(change: Change, data: Mapping[str, object], now: datetime.datetime) -
 
 
 def _append_trace(body: str, line: str) -> str:
-    stripped = body.rstrip("\n")
+    """経緯を本文末の解放の節へ足す。ユーザーコメント節は末尾に置く契約のため、その手前へ入れる。  pyfltr: allow-comment"""
+    try:
+        before, comment = _user_comment.split_before_user_comment(body)
+    except _user_comment.UserCommentError:
+        # 契約に合わない保存済みの本文でも差し戻しを止めない。構造の修復は編集の側が案内する。  # pyfltr: allow-comment
+        before, comment = body, ""
+    stripped = before.rstrip("\n")
     last = next((row for row in reversed(stripped.split("\n")) if row.startswith("## ")), None)
-    if last == f"## {RELEASE_HEADING}":
-        return f"{stripped}\n{line}\n"
-    return f"{stripped}\n\n## {RELEASE_HEADING}\n\n{line}\n"
+    traced = f"{stripped}\n{line}\n" if last == f"## {RELEASE_HEADING}" else f"{stripped}\n\n## {RELEASE_HEADING}\n\n{line}\n"
+    return f"{traced}\n{comment}" if comment else traced
 
 
 def _apply(change: Change, now: datetime.datetime) -> None:

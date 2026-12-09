@@ -7,7 +7,7 @@ import typing
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.wi import lease
+from agent_toolkit._atk.wi import lease, user_comment
 from agent_toolkit._atk.wi.frontmatter import parse_frontmatter, serialize_frontmatter
 from agent_toolkit._common import session_activity, session_registry
 from agent_toolkit._common.process_identity import ProcessIdentity
@@ -210,23 +210,25 @@ def test_owner_survives_frontmatter_round_trip(held: lease.Owner) -> None:
     assert "expires" not in parsed[0][lease.KEY]
 
 
-def _write(notes: pathlib.Path, held: lease.Holder | None, *, state: str = "processing") -> pathlib.Path:
+def _write(
+    notes: pathlib.Path, held: lease.Holder | None, *, state: str = "processing", body: str = "\n# 要求\n\n本文\n"
+) -> pathlib.Path:
     path = notes / "2026" / "12" / _NAME
     path.parent.mkdir(parents=True, exist_ok=True)
     data: dict[str, object] = {"state": state, "type": "awi", "target_repo": "github.com/example/foo"}
     if held is not None:
         data[lease.LEGACY_KEY if isinstance(held, lease.Lease) else lease.KEY] = held.to_frontmatter()
     data["merge_branch"] = "feature/x"
-    path.write_text(serialize_frontmatter(data, "\n# 要求\n\n本文\n"), encoding="utf-8")
+    path.write_text(serialize_frontmatter(data, body), encoding="utf-8")
     return path
 
 
 def _clones(
-    tmp_path: pathlib.Path, held: lease.Holder | None, *, state: str = "processing"
+    tmp_path: pathlib.Path, held: lease.Holder | None, *, state: str = "processing", body: str = "\n# 要求\n\n本文\n"
 ) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
     remote = git_repository.init_bare_repository(tmp_path / "remote.git")
     seed = git_repository.init_repository(tmp_path / "seed", initial_branch="main", origin=str(remote))
-    _write(seed, held, state=state)
+    _write(seed, held, state=state, body=body)
     git_repository.commit_all(seed, "chore: start processing 1 entry")
     git_repository.run_git(seed, "push", "--quiet", "-u", "origin", "main")
     clones = []
@@ -259,6 +261,20 @@ def test_ended_conversation_is_released_with_trace_and_pushed(tmp_path: pathlib.
     assert f"## {lease.RELEASE_HEADING}" in body
     assert f"ホスト{lease.host_name()}" in body and "作業ブランチ: feature/x" in body
     assert git_repository.git_output(remote, "log", "-1", "--format=%s", "main") == "chore: release 1 processing owner(s)"
+
+
+def test_release_trace_stays_before_the_user_comment(tmp_path: pathlib.Path) -> None:
+    """ユーザーコメント節は末尾に置く契約のため、解放の経緯はその手前へ入り、コメントは変わらない。  pyfltr: allow-comment"""
+    original = "\n# 要求\n\n本文\n\n## ユーザーコメント\n\n仕事環境でも起きる。\n"
+    remote, host_a, _ = _clones(tmp_path, _ended(), body=original)
+    lease.reconcile(host_a, now=_NOW, observer=_local_observer())
+    _data, body = _remote_state(remote)
+    assert body.index(f"## {lease.RELEASE_HEADING}") < body.index("## ユーザーコメント")
+    assert user_comment.extract_user_comment(body) == "仕事環境でも起きる。"
+    twice = lease._append_trace(body, "- 2回目")
+    assert twice.count(f"## {lease.RELEASE_HEADING}") == 1
+    assert twice.index("- 2回目") < twice.index("## ユーザーコメント")
+    assert user_comment.extract_user_comment(twice) == "仕事環境でも起きる。"
 
 
 def test_other_host_item_is_neither_released_nor_rewritten(tmp_path: pathlib.Path) -> None:
