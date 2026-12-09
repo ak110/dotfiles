@@ -27,6 +27,13 @@
   配布値へ戻す時は`modelSettings.<モデル>.autoCompactWindow`を削除する（`/autocompact auto`はモデル標準値へ戻る。仕様は[設定の仕様](https://code.claude.com/docs/en/settings-reference#modelsettings)）。
   `feedbackDrafts`を恒久的に変える場合は配布原本`share/claude_settings_json_managed.json`を編集して`update-dotfiles`を実行する。
 
+### `~/.claude/keybindings.json`
+
+dotfilesは、入力欄でのEscキーの割り当てを外したキー割り当てを配る。
+押し間違いで実行中の処理が止まるのを防ぐためである。
+処理を止める時はCtrl+Xに続けてCtrl+Cを押す。
+変更は`/keybindings`で開くファイルではなく、配布元の`.chezmoi-source/dot_claude/keybindings.json`で行う（`update-dotfiles`で上書きされるため）。
+
 ### Code Mode
 
 Code Modeは、Claude Code 2.1.323以降のネイティブ実行ファイルと対応アカウント・モデルで使える実験的機能である（詳細な要件は[公式のCode Mode手順](https://code.claude.com/docs/en/code-mode#requirements)）。
