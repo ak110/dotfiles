@@ -296,6 +296,8 @@ async def _browser_fixture(
     browser_evidence_root: Path,
 ) -> AsyncGenerator[playwright.async_api.Browser]:
     _isolate_creation_time_index(tmp_path, monkeypatch)
+    if os.name != "posix":
+        pytest.skip("browser試験はSSHを遮断できるPOSIXだけで実行する（CIのbrowser-e2eはubuntu）")
     guard_ssh(tmp_path_factory.mktemp("ssh-guard"), monkeypatch)
     evidence = Path(tempfile.mkdtemp(prefix="browser-failure-", dir=browser_evidence_root))
     request.node.stash[_BROWSER_EVIDENCE] = evidence
