@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import dataclasses
+import functools
 import json
 import os
 import shutil
@@ -89,6 +90,21 @@ async def _hold_route(
     started.set()
     await release.wait()
     await route.continue_()
+
+
+@contextlib.asynccontextmanager
+async def _hold_event_subscription(page: playwright.async_api.Page, path: str) -> AsyncGenerator[None]:
+    """画面を開く前から変更通知の購読を保留し、購読の確立による取り直しを要求の数え上げに混ぜない。  pyfltr: allow-comment
+
+    購読の合図が初期取得の待ちの上限より遅れると、画面は取りこぼしを防ぐため本文や詳細をもう一度取得する。
+    合図が間に合うかは負荷で変わるため、要求の回数を確かめる試験は数え終えるまで保留する。
+    """
+    started, release = asyncio.Event(), asyncio.Event()
+    await page.route(f"**{path}*", functools.partial(_hold_route, started=started, release=release))
+    try:
+        yield
+    finally:
+        release.set()
 
 
 async def _observe_screen_requests(page: playwright.async_api.Page) -> None:

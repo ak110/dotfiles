@@ -432,6 +432,8 @@ async def test_page_and_copy_buttons_keep_keyboard_focus_while_and_after_loading
     await page.goto(harness.base_url + "/")
     status = page.locator("#pagination-status")
     await expect(status).to_contain_text("ページ 1 / 3")
+    # pyfltr: allow-comment 新規UWIの通知の基準を取る要求が一覧の表示の後に続くため、初期読み込みを終えてから数える。
+    await expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
     release = asyncio.Event()
     requests: list[str] = []
 

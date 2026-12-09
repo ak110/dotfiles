@@ -25,6 +25,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
     _BrowserOperations,
+    _hold_event_subscription,
     _hold_route,
     _isolate_creation_time_index,
     _observe_screen_requests,
@@ -652,45 +653,46 @@ async def test_plan_text_recovers_without_a_missing_notice(screen_harness: _Scre
     page = screen_harness.page
     preview = page.locator("#preview")
     expect = playwright.async_api.expect
-    if warm:
-        await page.goto(screen_harness.base_url + "/plans")
-        await expect(preview).to_contain_text("本文-初回")
-    first = asyncio.Event()
-    release = asyncio.Event()
-    retried = asyncio.Event()
-    attempts = 0
-
-    async def temporary_error(route: playwright.async_api.Route) -> None:
-        nonlocal attempts
-        attempts += 1
-        if attempts <= failures:
-            await route.fulfill(status=503)
-            first.set()
-        else:
-            retried.set()
-            await release.wait()
-            await route.continue_()
-
-    await page.route("**/api/plans/file?*", temporary_error)
-    try:
+    async with _hold_event_subscription(page, "/api/plans/events"):
         if warm:
-            await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-        else:
             await page.goto(screen_harness.base_url + "/plans")
-        await asyncio.wait_for(first.wait(), 5)
-        await asyncio.wait_for(retried.wait(), 8)
-        notice = page.locator("#update-status")
-        if failures == 2:
-            await expect(notice).to_be_visible()
-        else:
-            await expect(notice).to_be_hidden()
-        if warm:
             await expect(preview).to_contain_text("本文-初回")
-    finally:
-        release.set()
-    await expect(preview).to_contain_text("本文-初回")
-    await expect(page.locator("#update-status")).to_be_hidden()
-    assert attempts == failures + 1
+        first = asyncio.Event()
+        release = asyncio.Event()
+        retried = asyncio.Event()
+        attempts = 0
+
+        async def temporary_error(route: playwright.async_api.Route) -> None:
+            nonlocal attempts
+            attempts += 1
+            if attempts <= failures:
+                await route.fulfill(status=503)
+                first.set()
+            else:
+                retried.set()
+                await release.wait()
+                await route.continue_()
+
+        await page.route("**/api/plans/file?*", temporary_error)
+        try:
+            if warm:
+                await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            else:
+                await page.goto(screen_harness.base_url + "/plans")
+            await asyncio.wait_for(first.wait(), 5)
+            await asyncio.wait_for(retried.wait(), 8)
+            notice = page.locator("#update-status")
+            if failures == 2:
+                await expect(notice).to_be_visible()
+            else:
+                await expect(notice).to_be_hidden()
+            if warm:
+                await expect(preview).to_contain_text("本文-初回")
+        finally:
+            release.set()
+        await expect(preview).to_contain_text("本文-初回")
+        await expect(page.locator("#update-status")).to_be_hidden()
+        assert attempts == failures + 1
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -807,10 +809,11 @@ async def test_permission_denied_does_not_offer_retry(screen_harness: _ScreenHar
         await route.fulfill(status=403)
 
     await page.route("**/api/plans/file?*", forbidden)
-    await page.goto(screen_harness.base_url + "/plans")
-    await playwright.async_api.expect(page.locator("#plans-selection-status")).to_contain_text("読む権限がありません")
-    await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
-    assert calls == 1
+    async with _hold_event_subscription(page, "/api/plans/events"):
+        await page.goto(screen_harness.base_url + "/plans")
+        await playwright.async_api.expect(page.locator("#plans-selection-status")).to_contain_text("読む権限がありません")
+        await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
+        assert calls == 1
 
 
 @pytest.mark.parametrize("during_first", [False, True])
