@@ -1,7 +1,10 @@
 import asyncio
 import contextlib
 import dataclasses
+import os
+import shutil
 import socket
+import stat
 import tempfile
 import threading
 from collections.abc import AsyncGenerator, Callable, Generator
@@ -24,6 +27,31 @@ from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing.pytest_plugin import _BROWSER_CONTEXTS, _BROWSER_EVIDENCE, _BROWSER_SAVE_ERRORS
 
 _SERVER_START_TIMEOUT_SEC = 10.0
+
+
+_SSH_GUARD_SCRIPT = """#!/bin/sh
+printf '%s\\n' "$*" >> "$(dirname "$0")/calls.log"
+echo "ブラウザー検証では実ホストへSSHで接続しない" >&2
+exit 255
+"""
+
+
+def guard_ssh(directory: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """PATHの`ssh`を、引数を記録して失敗するだけの代わりへ置き換え、記録のパスを返す。  pyfltr: allow-comment
+
+    serveは常駐接続・集約の親接続・設定の取得など複数の経路で`ssh`を起動するため、
+    経路ごとの差し替えでは新しい経路が実ホストへ接続しうる。起動の層で一括して止める。
+    """
+    if os.name != "posix":
+        raise RuntimeError("ブラウザー検証のSSHの遮断はPOSIXだけで用意する")
+    directory.mkdir(parents=True, exist_ok=True)
+    script = directory / "ssh"
+    script.write_text(_SSH_GUARD_SCRIPT, encoding="utf-8")
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv("PATH", f"{directory}{os.pathsep}{os.environ.get('PATH', '')}")
+    if shutil.which("ssh") != str(script):
+        raise RuntimeError(f"ブラウザー検証のSSHの遮断がPATHで優先されない: {shutil.which('ssh')}")
+    return directory / "calls.log"
 
 
 async def _hold_route(
@@ -263,10 +291,12 @@ async def _browser_fixture(
     request: pytest.FixtureRequest,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
     shared_serve_browser: playwright.async_api.Browser,
     browser_evidence_root: Path,
 ) -> AsyncGenerator[playwright.async_api.Browser]:
     _isolate_creation_time_index(tmp_path, monkeypatch)
+    guard_ssh(tmp_path_factory.mktemp("ssh-guard"), monkeypatch)
     evidence = Path(tempfile.mkdtemp(prefix="browser-failure-", dir=browser_evidence_root))
     request.node.stash[_BROWSER_EVIDENCE] = evidence
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_options: [])

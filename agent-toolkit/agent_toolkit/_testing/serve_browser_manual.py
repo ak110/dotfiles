@@ -20,7 +20,7 @@ from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing import git_repository, isolation, wi_entry_files
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries, _write_session_records
-from agent_toolkit._testing.serve_browser_support import _browser_app, _require_browser_paths
+from agent_toolkit._testing.serve_browser_support import _browser_app, _require_browser_paths, guard_ssh
 
 
 def _manual_cli_inputs(root: Path, port: int) -> tuple[Path, config.ServeConfig]:
@@ -122,6 +122,7 @@ def _manual_browser_main(argv: list[str]) -> int:
     plans = root / "plans"
     _seed_manual_browser(root, plans, root)
     with pytest.MonkeyPatch.context() as patch:
+        guard_manual_ssh(root, patch)
         app = _browser_app(root, plans, **_seed_manual_fixture_states(root, patch))
         asyncio.run(app.run_task(host="127.0.0.1", port=args.port))
     return 0
@@ -130,12 +131,20 @@ def _manual_browser_main(argv: list[str]) -> int:
 _REMOTE_HOST = "helios"
 
 
+def guard_manual_ssh(root: Path, patch: pytest.MonkeyPatch) -> Path:
+    """fixtureモードのSSHを、記録して失敗するだけの代わりへ置き換え、記録のパスを返す。  pyfltr: allow-comment
+
+    2台目のホストの常駐接続は試行され続け、起動ログに接続の失敗が出る。実ホストへは届かない。
+    """
+    return guard_ssh(root / "ssh-guard", patch)
+
+
 def _seed_manual_fixture_states(root: Path, patch: pytest.MonkeyPatch) -> dict[str, typing.Any]:
     """CLIでは作れない状態を合成する。  pyfltr: allow-comment
 
     稼働中の委譲先、動いているスーパーバイザーと介入の対象、2台目のホスト、登録済みのリポジトリを用意する。
 
-    2台目のホストへのSSHと`atk`の起動は置き換え、実ホストへは接続しない。
+    2台目のホストへの読み取りと`atk`の起動は応答を合成する。それ以外の経路のSSHは`guard_manual_ssh`が止める。
     """
     supervisor = orchestrator_identity.supervisor_directory()
     supervisor.mkdir(parents=True, exist_ok=True)
@@ -209,13 +218,37 @@ def _seed_manual_repositories(root: Path) -> None:
 
 
 def _manual_agent_listing(_include_terminated: bool) -> list[dict[str, typing.Any]]:
+    """`atk.serve_agent_listing`の実際の行と同じ項目（label入りの名前、行動、経過時間など）を返す。  pyfltr: allow-comment"""
     return [
         {
-            "id": "manual-root",
+            "id": "11111111-2222-3333-4444-555555555555",
             "status": "稼働中",
             "engine": "claude",
+            "elapsed": "2h15m",
+            "root": True,
             "children": [
-                {"id": "manual-delegate", "tree_label": "└─ manual-delegate", "engine": "codex", "status": "running"},
+                {
+                    "id": "manual-delegate",
+                    "engine": "codex",
+                    "depth": 1,
+                    "name": "ui-fix (codex:gpt-5.5/medium)",
+                    "running": True,
+                    "action": "Bash: command=uv run --frozen pytest -q agent-toolkit/agent_toolkit/_atk/serve",
+                    "status": "running",
+                    "elapsed": "12m30s",
+                    "usage": "53.5k/5%",
+                },
+                {
+                    "id": "manual-review",
+                    "engine": "claude",
+                    "depth": 2,
+                    "name": "code-review (claude:sonnet/high)",
+                    "running": True,
+                    "action": "Read: agent_toolkit/_atk/serve/static/agents.js",
+                    "status": "running",
+                    "elapsed": "3m5s",
+                    "usage": "21.0k/11%",
+                },
             ],
         }
     ]
@@ -223,7 +256,18 @@ def _manual_agent_listing(_include_terminated: bool) -> list[dict[str, typing.An
 
 async def _manual_remote_runner(_host: str, op: str, _args: list[str]) -> str:
     if op in {"agents-list", "agents-list-all"}:
-        root = {"id": "remote-root", "engine": "codex", "status": "running", "children": []}
+        child = {
+            "id": "remote-delegate",
+            "engine": "codex",
+            "depth": 1,
+            "name": "release (codex:gpt-5.5/low)",
+            "running": True,
+            "action": "Bash: command=git log --oneline -5",
+            "status": "running",
+            "elapsed": "48s",
+            "usage": "8.2k/2%",
+        }
+        root = {"id": "remote-root", "engine": "codex", "status": "稼働中", "elapsed": "35m", "root": True, "children": [child]}
         return json.dumps({"roots": [root], "records": {}})
     if op == "process-loop-running":
         return json.dumps({"ok": True, "running": False})
