@@ -79,7 +79,7 @@ startup_documents:
 - 直接確認は値を`{"direct":[{"読者像":"...","判定":"...","根拠":"...","証拠":"/結果.md"}]}`とし、別読者も起動したら`sessions`を併記する。
   省いた`direct`・`sessions`は空配列とみなす。
   `external`は直接確認の対象外とする。
-- `files`の対象は、今回の判定対象commitが変えた削除以外の`.md`・`.md.tmpl`とする（改名は新パス。`review_contract`で判定対象外のcommitだけによる変更は除き、どの計画にも属さないcommitの変更は残す）。
+- `files`の対象は、今回の判定対象commitが変えた削除以外の`.md`・`.md.tmpl`とする（改名は新パス。`review_contract`で判定対象外のcommitだけによる変更は値を`{"omission":"<判定対象外の理由>"}`とし、どの計画にも属さないcommitの変更は残す）。
   `external`の対象は、回答下書きと`Git管理外の変更`の元ファイルの`.md`・`.md.tmpl`とする。
 - 2回目以降は、差分（管理外は前回の複製と現行本文のバイト列）が完全に一致するか、`agent-toolkit:delegate/roles/reader-fit-review.parent.md`「起動」で再起動不要と確かめた対象を省略できる。
   省略は対象パスごとの値に書き、`files`では`{"omission":"再点検対象なし"}`、`external`では`{"omission":"再点検対象なし","previous":"<前回本文の複製の絶対パス>"}`とする（`files`の値全体を省略の形にしない）。
@@ -144,4 +144,7 @@ startup_documents:
 - 検証を実行する前に`agent-toolkit:exec-review-reviewer/SKILL.md`「操作区分」と「レビュー対象HEADと異なる作業ツリーでの検証」を読んで従う。
   対象worktreeのHEADとbranchは変えず（`git checkout`・`git switch`・`git reset`をしない）、別のHEADで確かめる時は後者の節で作る作業ツリーを使う。
   レーンの担当がその後のcommitをbranchの外へ積み、統合の報告が拒否されるためである。
-- 正式原本は保存後に全文を読み戻し、HEAD・round・管理表・読者の全対象・条件番号と根拠が判定結果と一致しなければ同じ原本へ補う。
+- 正式原本は保存後に全文を読み戻し、条件番号と根拠が判定結果と一致しなければ同じ原本へ補う。
+  続けて`atk run-script check-exec-review-return -- <正式原本> --cwd <対象worktree> --start-head <開始時のHEAD> --round <round> --plan <計画>`を実行する。
+  受領側と同じ判定でHEAD・管理表・読者の対象・走査記録を確かめるため、通るまで同じ原本を直してから返す。
+- 見つけた指摘候補は実害の大小で除かずに管理表へ登録し、採否は起動元に任せる（差分外・担当範囲外の候補はスキル本文の走査記録の区分に従う）。

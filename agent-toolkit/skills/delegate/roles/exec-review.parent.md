@@ -80,7 +80,7 @@
 - 直接確認は値を`{"direct":[{"読者像":"...","判定":"...","根拠":"...","証拠":"/結果.md"}]}`とし、別読者も起動したら`sessions`を併記する。
   省いた`direct`・`sessions`は空配列とみなす。
   `external`は直接確認の対象外とする。
-- `files`の対象は、今回の判定対象commitが変えた削除以外の`.md`・`.md.tmpl`とする（改名は新パス。`review_contract`で判定対象外のcommitだけによる変更は除き、どの計画にも属さないcommitの変更は残す）。
+- `files`の対象は、今回の判定対象commitが変えた削除以外の`.md`・`.md.tmpl`とする（改名は新パス。`review_contract`で判定対象外のcommitだけによる変更は値を`{"omission":"<判定対象外の理由>"}`とし、どの計画にも属さないcommitの変更は残す）。
   `external`の対象は、回答下書きと`Git管理外の変更`の元ファイルの`.md`・`.md.tmpl`とする。
 - 2回目以降は、差分（管理外は前回の複製と現行本文のバイト列）が完全に一致するか、`agent-toolkit:delegate/roles/reader-fit-review.parent.md`「起動」で再起動不要と確かめた対象を省略できる。
   省略は対象パスごとの値に書き、`files`では`{"omission":"再点検対象なし"}`、`external`では`{"omission":"再点検対象なし","previous":"<前回本文の複製の絶対パス>"}`とする（`files`の値全体を省略の形にしない）。

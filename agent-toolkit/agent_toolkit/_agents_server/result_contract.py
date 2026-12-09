@@ -213,9 +213,20 @@ def _invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str
     if document is not None and not has_reason:
         reason = _role_head_reason(document, message)
         if reason is None and document.name == "exec-review.subagent.md":
-            return exec_review_reason(message)
+            return exec_review_reason(message, cwd=session.cwd or None, inputs=_exec_review_inputs(session))
         return reason
     return None
+
+
+def _exec_review_inputs(session: SessionState) -> dict[str, str] | None:
+    """初回の起動時の入力を返す。再レビューの追送があれば、初回の入力と照合しないよう`round`を進める。  pyfltr: allow-comment"""
+    try:
+        inputs = task_documents.task_prompt_inputs(session.prompt)
+    except ActionableError:
+        return None
+    if any(followup.strip().startswith("再レビューせよ") for followup in session.followup_prompts):
+        inputs["round"] = "2"
+    return inputs
 
 
 def _usability_result_reason(session: SessionState, document: pathlib.Path, message: str) -> str | None:
