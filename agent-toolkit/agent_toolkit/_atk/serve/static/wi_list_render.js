@@ -16,7 +16,6 @@ import {
   loadEntries, renderPagination
 } from "./wi_list.js";
 
-function kindLabel(kind) { return KIND_LABELS[kind] || '種別不明'; }
 function unansweredQuestion(entry) {
   return entry.kind === 'uwi' && entry.answered === false && !TERMINAL_STATES.has(entry.state);
 }
