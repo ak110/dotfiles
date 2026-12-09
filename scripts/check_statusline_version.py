@@ -5,8 +5,8 @@
 # ///
 """statusline（`rust/claude-statusline/`配下）のバージョンとタグの判定を1か所で持つ。  pyfltr: allow-comment
 
-`release-statusline.yaml`は`rust/claude-statusline/`配下に差分がある`master`のマージに対して
-タグ`statusline-v<version>`とGitHub Releaseを作成する。バージョンを据え置くと既存タグと衝突するため、
+`release-statusline.yaml`は`rust/claude-statusline/`配下に公開済みの`master`との差分があるrelease branchに対して、
+マージより前にタグ`statusline-v<version>`とGitHub Releaseを作成する。バージョンを据え置くと既存タグと衝突するため、
 テストコードとテスト入力だけの変更、`Cargo.lock`だけの変更もバージョン更新の対象とする。
 
 指定なしの起動（バージョン更新の検査）は、CIの`statusline-version` jobと、公開前のローカル検証で
@@ -18,18 +18,20 @@
   ローカル検証はcommit前にも実行されるため、作業ツリーを比較先にする
 - 差分が無ければ成功とし、差分があり基点と現在の`[package].version`が等しければ失敗とする
 - `cargo metadata --locked`で`Cargo.lock`との整合を確かめ、`statusline-v<version>`タグがoriginに既にあれば失敗とする。
+  ただしタグのcommitの`rust/claude-statusline/`が比較先と同一なら、release branchで公開済みの同じソースとして成功とする
   比較先がcommitなら、そのcommitの`rust/claude-statusline/`を一時ディレクトリへ取り出して確かめ、
   作業ツリーがどのcommitを指していても同じ判定にする
 
 `release-statusline.yaml`は次の2つの指定で同じ判定を使い、結果を`--github-output`のファイルへ`key=value`行で追記する。
-いずれも環境変数`CURRENT_SHA`のcommitを対象にし、マージ済みのcommitを公開するためバージョンの据え置きは検査しない。
+いずれも環境変数`CURRENT_SHA`（release branchの先端）を対象にし、
+バージョンの据え置きは指定なしの起動が検査済みのため検査しない。
 
-- `--release-prepare`: 比較基点を`CURRENT_SHA`の第一親とし、差分が無ければ`changed=false`を書く。
+- `--release-prepare`: 比較基点を公開済みの`master`と`CURRENT_SHA`のmerge-baseとし、差分が無ければ`changed=false`を書く。
   差分があれば`cargo metadata --locked`を確かめ、`changed=true`、`version`、`tag`を書く
 - `--release-tag-state`: タグの有無を`tag_exists`へ書く。cargoを起動しない
 
-release用の指定では、originから取得したタグが`CURRENT_SHA`以外のcommitを指す場合に失敗とする。
-同じcommitを指す既存タグは、Releaseの再実行で作成済みのものとして受け入れる。
+release用の指定では、originから取得したタグのcommitの`rust/claude-statusline/`が`CURRENT_SHA`と異なる場合に失敗とする。
+同じソースを指す既存タグは、Releaseの再実行かrelease branchへの追加のpushで作成済みのものとして受け入れる。
 
 `git fetch`、`git ls-remote`および`cargo metadata`の失敗は成功扱いにせず、失敗した操作を標準エラーへ書いて
 終了コード2で終える。ネットワークに到達できない環境で検査を黙って通過させないためである。
@@ -155,7 +157,7 @@ def check(
 
     tag = f"statusline-v{current_version}"
     tag_result = _git(repo_root, "ls-remote", "--exit-code", "--refs", "origin", f"refs/tags/{tag}")
-    if tag_result.returncode == 0:
+    if tag_result.returncode == 0 and not _published_same_source(repo_root, tag, current):
         return (
             f"statuslineのバージョンに対応する既存タグがある: {tag}。"
             "rust/claude-statusline/Cargo.tomlのversionを未公開のバージョンへ上げ、"
@@ -164,6 +166,15 @@ def check(
     if tag_result.returncode != 2:
         _require(tag_result, f"タグ{tag}の照会")
     return None
+
+
+def _published_same_source(repo_root: pathlib.Path, tag: str, current: str | None) -> bool:
+    """originのタグのcommitの`rust/claude-statusline/`が比較先（省略時は作業ツリー）と同一かを返す。  pyfltr: allow-comment"""
+    _require(
+        _git(repo_root, "fetch", "--no-tags", "--force", "origin", f"refs/tags/{tag}:refs/tags/{tag}"),
+        f"git fetch origin refs/tags/{tag}",
+    )
+    return not _has_changes(repo_root, f"refs/tags/{tag}^{{commit}}", current)
 
 
 def _manifest_version_at(repo_root: pathlib.Path, revision: str) -> str:
@@ -180,9 +191,9 @@ def _release_tag_failure(repo_root: pathlib.Path, tag: str, current: str) -> tup
         return None, False
     _require(tagged, f"タグ{tag}の照会")
     current_commit = _require(_git(repo_root, "rev-parse", "--verify", f"{current}^{{commit}}"), "比較先commitの解決")
-    if tagged.stdout.strip() != current_commit:
+    if tagged.stdout.strip() != current_commit and _has_changes(repo_root, tagged.stdout.strip(), current_commit):
         return (
-            f"既存タグが別のcommitを指している: {tag}。タグを上書きせず、"
+            f"既存タグが別のソースのcommitを指している: {tag}。タグを上書きせず、"
             "git ls-remote originと公開対象commitの情報を添えてリリース担当者へ報告してください。",
             True,
         )
@@ -195,8 +206,8 @@ def release_prepare(
     *,
     metadata_command: collections.abc.Sequence[str] = _DEFAULT_METADATA_COMMAND,
 ) -> tuple[str | None, dict[str, str]]:
-    """`current`を第一親と比べてリリースの要否とバージョンを判定し、失敗理由と出力値を返す。"""
-    base = _require(_git(repo_root, "rev-parse", "--verify", f"{current}^1"), "比較基点（第一親）の解決")
+    """`current`を公開済みのmasterと比べてリリースの要否とバージョンを判定し、失敗理由と出力値を返す。  pyfltr: allow-comment"""
+    base = _base_revision(repo_root, current)
     if not _has_changes(repo_root, base, current):
         print("statuslineの変更がないため、リリースを省略する。対応不要。")
         return None, {"changed": "false", "version": "", "tag": ""}

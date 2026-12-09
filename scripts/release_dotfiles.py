@@ -4,6 +4,9 @@
 `candidate`は便の締切までにpush CIが成功したdevelopの最新のcommitを選び、採番が要るプラグインを示す。
 `prepare`は候補をcheckoutした別のworktreeで、公開済みmasterの取り込み・採番・生成物の同期・commitを行い、
 originに無いrelease branchを作ってpushする。同名のbranchがoriginにあればpushせずに失敗する。
+`release-assets`はrelease branchの先端に対応するatk-launcherと（statuslineに差分がある便では）statusLineの
+GitHub Releaseが公開済みかを確かめる。masterを追跡するホストは取り込んだソースのReleaseを名指しで取得するため、
+マージ前にこの確認を通す。
 採番と生成物の同期には候補自身のscriptsを使うため、本スクリプトを持たない世代の候補も扱える。
 手順は`.claude/skills/release-dotfiles/SKILL.md`にある。
 """
@@ -18,6 +21,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tomllib
 
 import check_plugin_version
 from agent_toolkit._git import release_content
@@ -25,6 +29,11 @@ from agent_toolkit._git import release_content
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 _BUMP_KINDS = ("patch", "minor", "major")
 _WI_LINE = re.compile(r"^WI:\s*(\S+)", re.MULTILINE)
+_LAUNCHER_DIR = "rust/atk-launcher"
+_STATUSLINE_DIR = "rust/claude-statusline"
+# 配布物名はrelease-atk-launcher.yamlとrelease-statusline.yamlの定義に合わせ、試験で照合する。  pyfltr: allow-comment
+LAUNCHER_ASSETS = ("atk-launcher-x86_64-unknown-linux-musl", "atk-launcher-x86_64-pc-windows-msvc.exe")
+STATUSLINE_ASSETS = ("claude-statusline-x86_64-unknown-linux-gnu", "claude-statusline-x86_64-pc-windows-msvc.exe")
 
 
 def _git(repo: pathlib.Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -144,6 +153,57 @@ def prepare(repo: pathlib.Path, candidate: str, branch: str, bumps: list[str]) -
     return {"branch": branch, "head": head, "candidate": candidate, "master": master}
 
 
+def _release_problems(tag: str, assets: tuple[str, ...]) -> list[str]:
+    argv = ["gh", "release", "view", tag, "--json", "isDraft,isPrerelease,assets"]
+    viewed = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", check=False)
+    if viewed.returncode != 0:
+        return [f"{tag}のReleaseを照会できない（未公開か照会の失敗）: {viewed.stderr.strip()}"]
+    release = json.loads(viewed.stdout)
+    problems = []
+    if release["isDraft"]:
+        problems.append(f"{tag}のReleaseが下書きのまま")
+    if release["isPrerelease"]:
+        problems.append(f"{tag}のReleaseがプレリリース")
+    uploaded = {asset["name"] for asset in release["assets"] if asset.get("state", "uploaded") == "uploaded"}
+    if missing := [name for name in assets if name not in uploaded]:
+        problems.append(f"{tag}のReleaseに配布物が無い: {' '.join(missing)}")
+    return problems
+
+
+def release_assets(repo: pathlib.Path, head: str) -> dict[str, object]:
+    """release branchの先端`head`に対応するReleaseの公開状況を返す。`problems`が空なら公開済み。  pyfltr: allow-comment"""
+    head = _oid(repo, head)
+    launcher_tree = _git(repo, "rev-parse", f"{head}:{_LAUNCHER_DIR}").stdout.strip()
+    tags = [f"atk-launcher-{launcher_tree}"]
+    problems = _release_problems(tags[0], LAUNCHER_ASSETS)
+    changed = _git(repo, "diff", "--quiet", "origin/master", head, "--", _STATUSLINE_DIR, check=False)
+    if changed.returncode not in {0, 1}:
+        raise ValueError(f"originのmasterと{head}の{_STATUSLINE_DIR}を比べられない: {changed.stderr.strip()}")
+    if changed.returncode == 1:
+        manifest = tomllib.loads(_git(repo, "show", f"{head}:{_STATUSLINE_DIR}/Cargo.toml").stdout)
+        tag = f"statusline-v{manifest['package']['version']}"
+        tags.append(tag)
+        problems += _release_problems(tag, STATUSLINE_ASSETS)
+        fetched = _git(
+            repo, "fetch", "--quiet", "--no-tags", "--force", "origin", f"refs/tags/{tag}:refs/tags/{tag}", check=False
+        )
+        if fetched.returncode != 0:
+            problems.append(f"originにタグ{tag}を取得できない: {fetched.stderr.strip()}")
+        else:
+            tagged = _git(repo, "rev-parse", f"refs/tags/{tag}^{{commit}}:{_STATUSLINE_DIR}", check=False).stdout.strip()
+            if tagged != _git(repo, "rev-parse", f"{head}:{_STATUSLINE_DIR}").stdout.strip():
+                problems.append(f"タグ{tag}のcommitの{_STATUSLINE_DIR}がrelease branchの先端と異なる")
+    result: dict[str, object] = {"head": head, "tags": tags}
+    if not problems:
+        return {**result, "published": True}
+    next_step = (
+        "マージせずに止める。release branchのCIと、それに続くRelease atk-launcher・Release statusLineのworkflowの結果を"
+        "gh run listで確かめ、失敗を直して公開を終えてから同じコマンドで再確認する。"
+        "既存のstatusLineのタグが別のソースを指す時は、rust/claude-statusline/Cargo.tomlのversionを上げる。"
+    )
+    return {**result, "published": False, "problems": problems, "next": next_step}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -166,6 +226,13 @@ def main(argv: list[str] | None = None) -> int:
         "--branch", required=True, help="release/<YYYY-MM-DD>-<HH>（緊急便はrelease/<YYYY-MM-DD>-urgent-<HHMM>）。"
     )
     build.add_argument("--bump", action="append", default=[], help="<プラグイン名>=<patch|minor|major>。複数指定可能。")
+    assets_help = "release branchの先端に対応するatk-launcherとstatusLineのReleaseが公開済みかを確かめる。"
+    published = commands.add_parser(
+        "release-assets",
+        help=assets_help,
+        description=assets_help + "公開済みなら終了0で確かめたタグを、未公開なら終了1で欠けている内容と次の操作をJSONで出す。",
+    )
+    published.add_argument("--head", required=True, help="release branchの先端のOID（PRのheadRefOid）。")
     args = parser.parse_args(argv)
     try:
         repo = args.worktree if args.command == "prepare" else pathlib.Path.cwd()
@@ -177,6 +244,10 @@ def main(argv: list[str] | None = None) -> int:
             if args.cutoff.tzinfo is None:
                 raise ValueError("--cutoffは時差付きで指定する")
             result = select_candidate(repo, args.cutoff, successful_develop_runs(), tuple(args.require_wi))
+        elif args.command == "release-assets":
+            if _git(repo, "cat-file", "-e", f"{args.head}^{{commit}}", check=False).returncode != 0:
+                _git(repo, "fetch", "--quiet", "origin", args.head)
+            result = release_assets(repo, args.head)
         else:
             result = prepare(repo, args.candidate, args.branch, args.bump)
     except (OSError, ValueError, subprocess.CalledProcessError, check_plugin_version.CheckError) as error:
@@ -184,7 +255,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{error} {detail}".strip(), file=sys.stderr)
         return 2
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 0 if result.get("candidate", True) else 1
+    return 0 if result.get("candidate", True) and result.get("published", True) else 1
 
 
 if __name__ == "__main__":

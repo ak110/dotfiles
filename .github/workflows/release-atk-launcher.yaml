@@ -7,6 +7,7 @@ on:
     branches:
       - master
       - develop
+      - 'release/**'
     types:
       - completed
 
@@ -17,7 +18,8 @@ jobs:
     if: >-
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.conclusion == 'success' &&
-      (github.event.workflow_run.head_branch == 'master' || github.event.workflow_run.head_branch == 'develop') &&
+      (github.event.workflow_run.head_branch == 'master' || github.event.workflow_run.head_branch == 'develop' ||
+      startsWith(github.event.workflow_run.head_branch, 'release/')) &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -39,8 +41,9 @@ jobs:
           set -euo pipefail
           if [[ -f rust/atk-launcher/Cargo.toml ]]; then
             oid=$(git rev-parse HEAD:rust/atk-launcher)
+            # release branchで公開したタグを、マージ後のmasterは公開済みであることだけ確かめる。
             case "$HEAD_BRANCH" in
-              master) echo "tag=atk-launcher-$oid" >> "$GITHUB_OUTPUT" ;;
+              master | release/*) echo "tag=atk-launcher-$oid" >> "$GITHUB_OUTPUT" ;;
               develop) echo "tag=atk-launcher-develop-$oid" >> "$GITHUB_OUTPUT" ;;
               *) exit 1 ;;
             esac
@@ -95,6 +98,12 @@ jobs:
             echo "Releaseが未公開か配布物が不足している: $TAG" >&2
             exit 1
           fi
+          if [[ "$HEAD_BRANCH" == master ]]; then
+            # masterのCIは配布物をビルドしない。リリース手順はマージ前にrelease branchで公開する。
+            echo "masterへ入ったソースのReleaseがマージ前に公開されていない: $TAG" >&2
+            echo "release branchのRelease atk-launcherの実行結果を確かめ、release branchで公開してください。" >&2
+            exit 1
+          fi
           echo 'publish=true' >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.existing.outputs.publish == 'true'
@@ -111,7 +120,7 @@ jobs:
           set -euo pipefail
           release_options=(--latest=false)
           case "$HEAD_BRANCH" in
-            master) source_ref=refs/heads/master ;;
+            release/*) source_ref="refs/heads/$HEAD_BRANCH" ;;
             develop) source_ref=refs/heads/develop; release_options+=(--prerelease) ;;
             *) exit 1 ;;
           esac
@@ -138,6 +147,6 @@ jobs:
           \`\`\`
           EOF
           )
-          # リポジトリ全体の latest はstatusLineの導入に使われる。
+          # リポジトリ全体の latest はstatusLineのリリースに残す。
           gh release create "$TAG" "${assets[@]}" --target "$HEAD_SHA" \
             "${release_options[@]}" --title "$TAG" --notes "$notes"

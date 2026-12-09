@@ -155,6 +155,24 @@ def test_existing_tag_for_new_version_fails(repo: pathlib.Path) -> None:
     )
 
 
+def test_existing_tag_on_same_source_passes_and_other_source_fails(repo: pathlib.Path) -> None:
+    """release branchで公開済みのタグが同じソースを指せば成功とし、ソースが変われば失敗とする。  pyfltr: allow-comment"""
+    _write(repo, "rust/claude-statusline/Cargo.toml", _MANIFEST_TEMPLATE.format(version="0.1.1"))
+    published = _commit(repo, "bump")
+    _write(repo, "README.md", "公開後の別のcommit\n")
+    _commit(repo, "unrelated")
+    _push_tag(repo, "statusline-v0.1.1", published)
+
+    assert _check(repo) is None
+
+    _write(repo, "rust/claude-statusline/src/subagent.rs", 'const INPUT: &str = "after publish";\n')
+    assert _check(repo) == (
+        "statuslineのバージョンに対応する既存タグがある: statusline-v0.1.1。"
+        "rust/claude-statusline/Cargo.tomlのversionを未公開のバージョンへ上げ、"
+        "同ディレクトリでcargo checkを実行してCargo.lockを更新してから再検査してください。"
+    )
+
+
 def test_cargo_metadata_failure_is_not_treated_as_success(repo: pathlib.Path) -> None:
     """Cargo.lockとの不整合などでcargo metadataが失敗した場合は前提の失敗として扱う。"""
     _write(repo, "rust/claude-statusline/Cargo.toml", _MANIFEST_TEMPLATE.format(version="0.1.1"))
@@ -193,33 +211,43 @@ def _push_tag(repo: pathlib.Path, tag: str, revision: str) -> None:
         ),
     ],
 )
-def test_release_prepare_compares_with_first_parent(repo: pathlib.Path, change: str, expected: dict[str, str]) -> None:
+def test_release_prepare_compares_with_published_master(repo: pathlib.Path, change: str, expected: dict[str, str]) -> None:
+    """release branchの先端を公開済みのmasterと比べ、第一親より前のstatuslineの変更も公開の対象にする。
+
+    pyfltr: allow-comment
+    """
     _write(repo, change, "changed\n")
-    head = _commit(repo, "change")
+    _commit(repo, "change")
+    _write(repo, "docs.md", "先端のcommitはstatuslineを変更しない。\n")
+    head = _commit(repo, "unrelated tip")
 
     assert check_statusline_version.release_prepare(repo, head, metadata_command=["true"]) == (None, expected)
 
 
 @pytest.mark.parametrize(
-    ("tag_on_head", "expected_failure"),
+    ("tagged", "expected_failure"),
     [
-        pytest.param(True, None, id="same-commit"),
+        pytest.param("head", None, id="same-commit"),
+        pytest.param("same-source", None, id="same-source-other-commit"),
         pytest.param(
-            False,
-            "既存タグが別のcommitを指している: statusline-v0.1.1。タグを上書きせず、"
+            "base",
+            "既存タグが別のソースのcommitを指している: statusline-v0.1.1。タグを上書きせず、"
             "git ls-remote originと公開対象commitの情報を添えてリリース担当者へ報告してください。",
-            id="other-commit",
+            id="other-source",
         ),
     ],
 )
-def test_release_modes_accept_only_tag_on_current_commit(
-    repo: pathlib.Path, tag_on_head: bool, expected_failure: str | None
-) -> None:
-    """Releaseの再実行で作成済みのタグは受け入れ、別のcommitを指すタグは失敗とする。"""
+def test_release_modes_accept_only_tag_on_current_source(repo: pathlib.Path, tagged: str, expected_failure: str | None) -> None:
+    """Releaseの再実行やrelease branchへの追加のpushで作成済みの同じソースのタグは受け入れ、別のソースは失敗とする。
+
+    pyfltr: allow-comment
+    """
     base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
     _write(repo, "rust/claude-statusline/Cargo.toml", _MANIFEST_TEMPLATE.format(version="0.1.1"))
-    head = _commit(repo, "bump")
-    _push_tag(repo, "statusline-v0.1.1", head if tag_on_head else base)
+    bumped = _commit(repo, "bump")
+    _write(repo, "README.md", "release branchへの追加のpush\n")
+    head = _commit(repo, "additional push")
+    _push_tag(repo, "statusline-v0.1.1", {"head": head, "same-source": bumped, "base": base}[tagged])
 
     prepare_failure, _ = check_statusline_version.release_prepare(repo, head, metadata_command=["true"])
     tag_failure, tag_outputs = check_statusline_version.release_tag_state(repo, head)
@@ -296,18 +324,28 @@ gh() {
   local action="$2" tag="$3" asset payload
   shift 3
   case "$action" in
-    view) [[ -f "$RELEASES/$tag" && "$*" == "--json body --jq .body" ]] && cat "$RELEASES/notes/$tag";;
+    view)
+      [[ -f "$RELEASES/$tag" ]] || return 1
+      case "$*" in
+        "--json body --jq .body") cat "$RELEASES/notes/$tag";;
+        "--json assets --jq [.assets[].name] | join(\" \")")
+          local names=()
+          while IFS= read -r payload; do names+=("${payload#*:}"); done < "$RELEASES/$tag"
+          printf '%s\n' "${names[*]}"
+          ;;
+        *) return 64;;
+      esac
+      ;;
     edit)
       [[ -f "$RELEASES/$tag" && "$1" == --notes ]] || return 64
       printf '%s\n' "$2" > "$RELEASES/notes/$tag"
       ;;
     create|upload)
       local -a assets=()
-      local latest= clobber=false notes=
+      local latest= notes=
       for asset in "$@"; do
         case "$asset" in
           --latest=*) latest="${asset#--latest=}";;
-          --clobber) clobber=true;;
           --notes=*) notes="${asset#--notes=}";;
           --*) ;;
           *)
@@ -322,13 +360,21 @@ gh() {
         [[ ! -e "$RELEASES/$tag" && "$latest" =~ ^(true|false)$ ]] || return 65
         git ls-remote --exit-code --refs origin "refs/tags/$tag" >/dev/null
       else
-        [[ -f "$RELEASES/$tag" && "$clobber" == true ]] || return 66
+        # 公開済みの配布物は置き換えない。GitHubは--clobberの無い同名のuploadを拒否する。
+        [[ -f "$RELEASES/$tag" && " $* " != *" --clobber "* ]] || return 66
+        for payload in "${assets[@]}"; do
+          if grep -q ":${payload#*:}$" "$RELEASES/$tag"; then return 70; fi
+        done
       fi
       if [[ "$FAIL_UPLOAD" == true ]]; then
         echo "asset upload failed" >&2
         return 67
       fi
-      printf '%s\n' "${assets[@]}" > "$RELEASES/$tag"
+      if [[ "$action" == create ]]; then
+        printf '%s\n' "${assets[@]}" > "$RELEASES/$tag"
+      else
+        printf '%s\n' "${assets[@]}" >> "$RELEASES/$tag"
+      fi
       if [[ "$action" == create ]]; then
         printf '%s\n' "$notes" > "$RELEASES/notes/$tag"
       fi
@@ -368,7 +414,7 @@ def test_consecutive_statusline_releases(repo: pathlib.Path, older_arrives_late:
     assert {entry["asset"] for entry in ci["jobs"]["statusline-build"]["strategy"]["matrix"]["include"]} == set(assets)
     owner = ci["jobs"]["common-ci-owner"]
     selector = next(step for step in owner["steps"] if step.get("id") == "statusline-release")
-    assert selector["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/master'"
+    assert selector["if"] == "github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')"
     assert owner["outputs"]["statusline_release"] == "${{ steps.statusline-release.outputs.changed }}"
 
     def check_selection(expected: bool) -> None:
@@ -383,9 +429,6 @@ def test_consecutive_statusline_releases(repo: pathlib.Path, older_arrives_late:
         _write(repo, "rust/claude-statusline/Cargo.toml", _MANIFEST_TEMPLATE.format(version=version))
         commits[version] = _commit(repo, version)
         check_selection(True)
-    _write(repo, "README.md", "次のpushではstatuslineを変更しない。\n")
-    _commit(repo, "unrelated")
-    check_selection(False)
 
     def run(version: str, *, missing_asset: bool = False, fail_upload: bool = False) -> None:
         sha = commits[version]
@@ -462,3 +505,8 @@ def test_consecutive_statusline_releases(repo: pathlib.Path, older_arrives_late:
         "notes",
         *(f"statusline-v{version}" for version in versions),
     }
+    # release branchをmasterへマージした後は、statuslineを変えない次の便で配布物をビルドしない。  pyfltr: allow-comment
+    _git(repo, "push", "origin", "HEAD:master")
+    _write(repo, "README.md", "次のpushではstatuslineを変更しない。\n")
+    _commit(repo, "unrelated")
+    check_selection(False)

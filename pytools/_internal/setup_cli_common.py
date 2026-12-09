@@ -25,7 +25,7 @@ from pathlib import Path, PureWindowsPath
 lazy import httpx
 lazy import psutil
 
-from pytools._internal import common, log_format
+from pytools._internal import common, http_retry, log_format
 
 logger = logging.getLogger(__name__)
 
@@ -81,8 +81,7 @@ def run_official_installer(
                 )
             else:
                 active_client = client
-            response = active_client.get(windows_url if windows else posix_url)
-            response.raise_for_status()
+            response = http_retry.get(active_client, windows_url if windows else posix_url, timeout=http_timeout)
             with tempfile.NamedTemporaryFile(mode="wb", suffix=".ps1" if windows else ".sh", delete=False) as temp:
                 temp_path = Path(temp.name)
                 temp.write(response.content)

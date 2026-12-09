@@ -199,11 +199,12 @@ def test_common_ci_owner_assigns_release_pr_to_release_push(
 @pytest.mark.parametrize(
     ("event", "conclusion", "branch", "repository", "eligible"),
     [
-        ("push", "success", "master", "ak110/dotfiles", True),
+        ("push", "success", "release/2026-12-09", "ak110/dotfiles", True),
+        ("push", "success", "master", "ak110/dotfiles", False),
         ("push", "success", "develop", "ak110/dotfiles", False),
-        ("push", "failure", "master", "ak110/dotfiles", False),
-        ("pull_request", "success", "master", "ak110/dotfiles", False),
-        ("push", "success", "master", "other/repo", False),
+        ("push", "failure", "release/2026-12-09", "ak110/dotfiles", False),
+        ("pull_request", "success", "release/2026-12-09", "ak110/dotfiles", False),
+        ("push", "success", "release/2026-12-09", "other/repo", False),
     ],
 )
 def test_common_ci_release_boundary(
@@ -221,6 +222,9 @@ def test_common_ci_release_boundary(
             Loader=yaml.BaseLoader,
         )
     )
+    # statusLineはマージ前にrelease branchで公開し、マージ後のmasterのCIでは公開し直さない。  pyfltr: allow-comment
+    trigger = workflow_mapping(workflow_mapping(release["on"])["workflow_run"])
+    assert trigger == {"workflows": ["CI"], "branches": ["release/**"], "types": ["completed"]}
     jobs = workflow_jobs(release)
     gate = expanded_workflow_steps(workflow_mapping(jobs["gate"]))[0]
     assert workflow_mapping(gate["env"])["CONCLUSION"] == "${{ github.event.workflow_run.conclusion }}"
@@ -444,16 +448,17 @@ def test_ci_scope_failure_is_not_an_intentional_skip(
 
 
 def test_launcher_publish_uses_artifacts_from_the_same_ci_run(workflow_data: dict[str, object]) -> None:
+    """配布物はrelease branchとdevelopのpushだけで作り、マージ後のmasterでは作り直さない。  pyfltr: allow-comment"""
     launcher = workflow_mapping(workflow_jobs(workflow_data)["atk-launcher-build"])
     publication = (
         "github.event_name == 'push' && "
-        "(github.ref == 'refs/heads/master' || "
+        "(startsWith(github.ref, 'refs/heads/release/') || "
         "(github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true'))"
     )
     assert launcher["if"] == (
         "needs.common-ci-owner.outputs.rust == 'true' || "
         "(github.event_name == 'push' && "
-        "(github.ref == 'refs/heads/master' || "
+        "(startsWith(github.ref, 'refs/heads/release/') || "
         "(github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true')))"
     )
     matrix = workflow_mapping(workflow_mapping(launcher["strategy"])["matrix"])
@@ -476,13 +481,14 @@ def test_launcher_publish_uses_artifacts_from_the_same_ci_run(workflow_data: dic
         )
     )
     trigger = workflow_mapping(workflow_mapping(release["on"])["workflow_run"])
-    assert trigger == {"workflows": ["CI"], "branches": ["master", "develop"], "types": ["completed"]}
+    assert trigger == {"workflows": ["CI"], "branches": ["master", "develop", "release/**"], "types": ["completed"]}
     jobs = workflow_jobs(release)
     source = workflow_mapping(jobs["source"])
     assert str(source["if"]).split(" && ") == [
         "github.event.workflow_run.event == 'push'",
         "github.event.workflow_run.conclusion == 'success'",
-        "(github.event.workflow_run.head_branch == 'master' || github.event.workflow_run.head_branch == 'develop')",
+        "(github.event.workflow_run.head_branch == 'master' || github.event.workflow_run.head_branch == 'develop' || "
+        "startsWith(github.event.workflow_run.head_branch, 'release/'))",
         "github.event.workflow_run.head_repository.full_name == github.repository",
     ]
     publish = workflow_mapping(jobs["release"])
@@ -498,7 +504,8 @@ def test_launcher_publish_uses_artifacts_from_the_same_ci_run(workflow_data: dic
 @pytest.mark.parametrize(
     ("branch", "proof", "published"),
     [
-        ("master", "valid", True),
+        ("release/2026-12-09", "valid", True),
+        ("master", "valid", False),
         ("develop", "valid", True),
         ("develop", "mismatch", False),
         ("develop", "missing", False),
@@ -559,7 +566,7 @@ gh() {
     assert (result.returncode == 0) is published, result.stderr
     assert any(request.startswith("release create ") for request in requests) is published
     attestations = [request for request in requests if request.startswith("attestation verify ")]
-    assert len(attestations) == (0 if branch == "other" else 1 if proof == "missing" else 2)
+    assert len(attestations) == (0 if branch in {"other", "master"} else 1 if proof == "missing" else 2)
     for request in attestations:
         assert "--signer-workflow ak110/dotfiles/.github/workflows/ci.yaml" in request
         assert f"--source-ref refs/heads/{branch} --source-digest {digest} --deny-self-hosted-runners" in request
@@ -567,6 +574,88 @@ gh() {
         assert requests[-1].startswith(f"release create {tag} ")
         assert f"--target {digest} --latest=false" in requests[-1]
         assert ("--prerelease" in requests[-1]) is (branch == "develop")
+
+
+@pytest.mark.parametrize(
+    ("branch", "existing", "expected_exit", "publish"),
+    [
+        ("release/2026-12-09", "formal", 0, False),
+        ("release/2026-12-09", "missing", 0, True),
+        ("release/2026-12-09", "incomplete", 1, False),
+        ("master", "formal", 0, False),
+        ("master", "missing", 1, False),
+        ("master", "incomplete", 1, False),
+    ],
+)
+def test_launcher_release_is_published_on_release_branch_and_only_checked_on_master(
+    tmp_path: Path, branch: str, existing: str, expected_exit: int, *, publish: bool
+) -> None:
+    """release branchが公開したタグをマージ後のmasterは確かめるだけで、未公開なら作り直さずに失敗する。
+
+    pyfltr: allow-comment
+    """
+    workflow = workflow_mapping(
+        yaml.load(
+            (REPO_ROOT / ".github/workflows/release-atk-launcher.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader
+        )
+    )
+    source = next(
+        step for step in workflow_steps(workflow_mapping(workflow_jobs(workflow)["source"])) if step.get("id") == "source"
+    )
+    crate = tmp_path / "rust/atk-launcher"
+    crate.mkdir(parents=True)
+    (crate / "Cargo.toml").touch()
+    preamble = r"""
+git() {
+  case "$*" in
+    'rev-parse HEAD:rust/atk-launcher') printf 'source-tree\n' ;;
+    'show-ref --verify --quiet refs/tags/atk-launcher-source-tree') [[ "$EXISTING" != missing ]] ;;
+    *) return 3 ;;
+  esac
+}
+gh() {
+  local assets='atk-launcher-x86_64-pc-windows-msvc.exe atk-launcher-x86_64-unknown-linux-musl'
+  case "$3:$EXISTING" in
+    atk-launcher-source-tree:formal) printf 'false\tfalse\t%s\n' "$assets" ;;
+    atk-launcher-source-tree:incomplete) printf 'false\tfalse\tatk-launcher-x86_64-pc-windows-msvc.exe\n' ;;
+    *) return 1 ;;
+  esac
+}
+"""
+    output = tmp_path / "github-output"
+    environment = {**os.environ, "GITHUB_OUTPUT": str(output), "EXISTING": existing, "HEAD_BRANCH": branch}
+    result = subprocess.run(
+        ["bash"],
+        input=preamble + workflow_step_source(source),
+        cwd=tmp_path,
+        env=environment,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+    assert output.read_text(encoding="utf-8") == "tag=atk-launcher-source-tree\n"
+
+    release = workflow_mapping(workflow_jobs(workflow)["release"])
+    step = next(step for step in workflow_steps(release) if step.get("id") == "existing")
+    output.write_text("", encoding="utf-8")
+    result = subprocess.run(
+        ["bash"],
+        input=preamble + workflow_step_source(step),
+        cwd=tmp_path,
+        env={**environment, "TAG": "atk-launcher-source-tree"},
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=10,
+    )
+    assert result.returncode == expected_exit, result.stderr
+    assert output.read_text(encoding="utf-8") == ("publish=true\n" if publish else "")
+    if branch == "master" and existing == "missing":
+        assert "マージ前に公開されていない" in result.stderr
 
 
 @pytest.mark.parametrize(

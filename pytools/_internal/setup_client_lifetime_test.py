@@ -24,7 +24,7 @@ def test_http_client_ownership_survives_interruption(
         monkeypatch.setattr(setup_mise_common, "is_windows", lambda: False)
         monkeypatch.setattr(setup_statusline_binary, "_INSTALL_DIR", tmp_path)
         monkeypatch.setattr(setup_statusline_binary, "_INSTALL_PATH", tmp_path / "statusline")
-        monkeypatch.setattr(setup_statusline_binary, "_ETAG_PATH", tmp_path / "etag")
+        monkeypatch.setattr(setup_statusline_binary, "_MARKER_PATH", tmp_path / "marker")
         supplied = client if borrowed else None
         with pytest.raises(KeyboardInterrupt):
             if installer == "common":
@@ -36,5 +36,8 @@ def test_http_client_ownership_survives_interruption(
             elif installer == "mise":
                 setup_mise.ensure_mise_installed(supplied)  # noqa: SLF001  # pylint: disable=protected-access
             else:
-                setup_statusline_binary._download_release(supplied)  # noqa: SLF001  # pylint: disable=protected-access
+                setup_statusline_binary._download_release(  # noqa: SLF001  # pylint: disable=protected-access
+                    setup_statusline_binary._Release("statusline-v0", "https://example.test/statusline", follows_master=True),  # noqa: SLF001  # pylint: disable=protected-access
+                    supplied,
+                )
         assert client.is_closed is not borrowed

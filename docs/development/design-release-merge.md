@@ -31,8 +31,9 @@ workflowの`workflow_run`入力境界は同日時点の[workflow_runイベント
 PRマージ後は、`origin/master`をマージコミットの基準として保持する。
 `master`へは`master`を祖先に含むrelease branchだけをマージするため、マージコミットのツリーはマージ前に必須checkの成功を確認したPR headのツリーと同じになる。
 マージ後のmaster pushのCIはrelease branchのpush runを再利用し、同じ中身の再実行を待たない。
-必要なRelease statuslineのrun・タグ・GitHub Release・2成果物の確認は省略しない。
-Release runはmaster CIの成功を契機に起動するため、statuslineの変更を含む場合のmaster CIの結論はRelease runの検収で確かめる。
+atk-launcherとstatusLineのReleaseは、release branchのCIの成功を契機にマージより前に公開され、マージ前に`scripts/release_dotfiles.py release-assets`で公開済みを確かめる。
+`master`へのpushではReleaseを作り直さない。
+atk-launcherはマージ前の`release-assets`だけで確かめ、statuslineはマージ後にもタグ・GitHub Release・2成果物を省略せずに検収する。
 
 採番のcommitは`atk lane merge-release`が統合先の排他の中で`develop`へmergeする。
 以前は`origin/master:refs/heads/develop`を直接pushして`develop`を`master`へ揃えていたが、リリース中も統合を続けると手元の統合先と`origin/develop`が分岐するため撤去した（2026年12月4日）。
@@ -41,8 +42,8 @@ Release runはmaster CIの成功を契機に起動するため、statuslineの�
 マージ担当は返された完全OIDを固定し、公開条件を満たしたそのOIDだけを `origin/develop` へpushし、同じOIDのpush CIで確かめる。
 release branchは`origin/master`がその先端を含むと確かめてから削除する。
 
-`origin/master`の第一親との差分にstatuslineが含まれる場合は、同じcommitの`Release statusLine` run、タグ、GitHub ReleaseおよびLinux・Windows assetを検収する。
-`gh run list --commit`が完全なSHAを要求するため、この呼び出しの直前に限って`origin/master`を完全OIDへ解決し、永続化しない。
+`origin/master`の第一親との差分にstatuslineが含まれる場合は、`statusline-v<version>`タグ、GitHub ReleaseおよびLinux・Windows assetを検収する。
+タグはマージコミットの第二親（release branchの先端）を指し、`origin/master`に含まれなければならない。
 statuslineの差分がない場合はRelease成果物を検収しない。
 ローカルの状態をリリースの成否判定に用いない。
 

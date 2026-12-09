@@ -9,6 +9,7 @@ import pytest
 from agent_toolkit._common import native_launch
 from agent_toolkit._testing import git_repository
 
+from pytools._internal import http_retry
 from pytools._internal import setup_atk_launcher as mod
 
 pytestmark = [
@@ -25,6 +26,7 @@ _NAME = "atk-launcher.exe" if sys.platform == "win32" else "atk-launcher"
 @pytest.fixture
 def launcher_tree(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:
     monkeypatch.setattr(mod.platform, "machine", lambda: "AMD64")
+    monkeypatch.setattr(http_retry.time, "sleep", lambda _seconds: None)
     return git_repository.init_repository(
         tmp_path / "repo", files={_MANIFEST: '[package]\nname = "atk-launcher"\n'}, commit_message="initial"
     )
@@ -81,7 +83,7 @@ def test_unavailable_release_never_runs_cargo(
     with httpx.Client(transport=httpx.MockTransport(unavailable)) as client:
         outcome = mod.setup_atk_launcher(launcher_tree, client=client)
     assert not outcome.changed and outcome.failure is None
-    assert len(requests) == (0 if failure == "dirty" else 1)
+    assert len(requests) == {"missing": 1, "dirty": 0, "connect": 4}[failure]
     assert destination.exists() is existing
     if existing:
         assert destination.read_bytes() == _CONTENT
@@ -96,6 +98,68 @@ def test_unavailable_release_never_runs_cargo(
         "dirty": "Gitの状態とクレートの未公開変更",
         "connect": "certificate verification failed",
     }[failure] in notice.message
+
+
+def _track(repo: pathlib.Path, upstream: str) -> None:
+    git_repository.run_git(repo, "remote", "add", "origin", str(repo))
+    git_repository.run_git(repo, "update-ref", f"refs/remotes/origin/{upstream}", "HEAD")
+    git_repository.run_git(repo, "branch", "--set-upstream-to", f"origin/{upstream}")
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_master_upstream_missing_release_fails_without_replacing(launcher_tree: pathlib.Path, existing: bool) -> None:
+    _track(launcher_tree, "master")
+    git_tree = git_repository.git_output(launcher_tree, "rev-parse", "HEAD:rust/atk-launcher")
+    destination = pathlib.Path.home() / ".local" / "bin" / _NAME
+    if existing:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(b"existing launcher")
+    requests: list[str] = []
+
+    def missing(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        return httpx.Response(404)
+
+    with httpx.Client(transport=httpx.MockTransport(missing)) as client:
+        outcome = mod.setup_atk_launcher(launcher_tree, client=client)
+
+    assert outcome.failure is not None and f"atk-launcher-{git_tree}" in outcome.failure
+    assert not outcome.changed
+    assert requests == [f"https://github.com/ak110/dotfiles/releases/download/atk-launcher-{git_tree}/{_ASSET}"]
+    assert destination.exists() is existing
+    if existing:
+        assert destination.read_bytes() == b"existing launcher"
+
+
+@pytest.mark.parametrize("upstream", ["develop", "upgrade-check"])
+def test_missing_release_outside_master_upstream_keeps_notice(launcher_tree: pathlib.Path, upstream: str) -> None:
+    _track(launcher_tree, upstream)
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(404))) as client:
+        outcome = mod.setup_atk_launcher(launcher_tree, client=client)
+    assert outcome.failure is None and not outcome.changed
+    [notice] = outcome.notices
+    assert "対象タグのCIと公開" in notice.message
+
+
+@pytest.mark.parametrize("failure", [429, 500, httpx.ConnectError, httpx.ReadTimeout])
+def test_transient_failure_is_retried_until_release_is_installed(
+    launcher_tree: pathlib.Path, failure: int | type[httpx.TransportError]
+) -> None:
+    _track(launcher_tree, "master")
+    requests: list[str] = []
+
+    def flaky(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        if len(requests) < 3:
+            if isinstance(failure, int):
+                return httpx.Response(failure)
+            raise failure("一時的な通信障害", request=request)
+        return httpx.Response(200, content=_CONTENT)
+
+    with httpx.Client(transport=httpx.MockTransport(flaky)) as client:
+        assert mod.setup_atk_launcher(launcher_tree, client=client).changed
+    assert len(requests) == 3
+    assert (pathlib.Path.home() / ".local" / "bin" / _NAME).read_bytes() == _CONTENT
 
 
 def test_develop_installs_prerelease_matching_same_tree_and_reuses_it(launcher_tree: pathlib.Path) -> None:

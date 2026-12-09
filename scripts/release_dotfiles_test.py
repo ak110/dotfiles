@@ -1,6 +1,9 @@
 import datetime
+import json
 import pathlib
+import re
 import subprocess
+import typing
 
 import pytest
 import release_dotfiles
@@ -180,3 +183,159 @@ def test_prepare_fails_when_release_branch_appears_before_push(repo, tmp_path, m
 
     expected = _git(repo, "rev-parse", "HEAD") if same_oid else _git(repo, "rev-parse", "origin/develop")
     assert _git(origin, "rev-parse", ref) == expected
+
+
+_STATUSLINE_MANIFEST = '[package]\nname = "claude-statusline"\nversion = "{version}"\n'
+
+
+def _write(repo: pathlib.Path, relative: str, text: str) -> None:
+    (repo / relative).parent.mkdir(parents=True, exist_ok=True)
+    (repo / relative).write_text(text, encoding="utf-8")
+
+
+@pytest.fixture(name="release_repo")
+def _release_repo(tmp_path: pathlib.Path) -> pathlib.Path:
+    """公開済みのmasterと、atk-launcherとstatusLineを変えたrelease branchを持つ作業ツリー。  pyfltr: allow-comment"""
+    origin = tmp_path / "origin.git"
+    _git(tmp_path, "init", "--quiet", "--bare", "--initial-branch=master", str(origin))
+    repo = tmp_path / "work"
+    _git(tmp_path, "clone", "--quiet", str(origin), str(repo))
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "user.name", "test")
+    _write(repo, "rust/atk-launcher/src/main.rs", "fn main() {}\n")
+    _write(repo, "rust/claude-statusline/Cargo.toml", _STATUSLINE_MANIFEST.format(version="0.1.0"))
+    _commit(repo, "README.md")
+    _git(repo, "push", "--quiet", "origin", "HEAD:master", "HEAD:develop")
+    _git(repo, "switch", "--quiet", "-c", "release/2026-12-09-08")
+    _write(repo, "rust/atk-launcher/src/main.rs", "fn main() { println!(); }\n")
+    _write(repo, "rust/claude-statusline/Cargo.toml", _STATUSLINE_MANIFEST.format(version="0.1.1"))
+    _commit(repo, "release.md")
+    _git(repo, "push", "--quiet", "origin", "HEAD")
+    _git(repo, "fetch", "--quiet", "origin")
+    return repo
+
+
+def _fake_gh(monkeypatch: pytest.MonkeyPatch, releases: dict[str, dict[str, object]]) -> list[list[str]]:
+    """`gh release view`だけを`releases`の内容で差し替え、gitはそのまま実行する。  pyfltr: allow-comment"""
+    calls: list[list[str]] = []
+    original = subprocess.run
+
+    def run(argv: list[str], **kwargs: typing.Any) -> subprocess.CompletedProcess[str]:
+        if argv[0] != "gh":
+            return original(argv, **kwargs)
+        calls.append(argv)
+        assert argv[1:3] == ["release", "view"] and argv[4:] == ["--json", "isDraft,isPrerelease,assets"]
+        if (release := releases.get(argv[3])) is None:
+            return subprocess.CompletedProcess(argv, 1, "", "release not found")
+        return subprocess.CompletedProcess(argv, 0, json.dumps(release), "")
+
+    monkeypatch.setattr(release_dotfiles.subprocess, "run", run)
+    return calls
+
+
+def _published(assets: tuple[str, ...], *, draft: bool = False, prerelease: bool = False) -> dict[str, object]:
+    return {
+        "isDraft": draft,
+        "isPrerelease": prerelease,
+        "assets": [{"name": name, "state": "uploaded"} for name in assets],
+    }
+
+
+def _launcher_tag(repo: pathlib.Path, revision: str = "HEAD") -> str:
+    return "atk-launcher-" + _git(repo, "rev-parse", f"{revision}:rust/atk-launcher")
+
+
+def test_release_assets_names_match_release_workflows() -> None:
+    """確認する配布物名を、Releaseを作る2つのworkflowの定義と照合する。  pyfltr: allow-comment"""
+    workflows = pathlib.Path(__file__).resolve().parents[1] / ".github/workflows"
+    launcher = (workflows / "release-atk-launcher.yaml").read_text(encoding="utf-8")
+    statusline = (workflows / "release-statusline.yaml").read_text(encoding="utf-8")
+    for name in release_dotfiles.LAUNCHER_ASSETS:
+        assert f"assets/{name}\n" in launcher
+    for name in release_dotfiles.STATUSLINE_ASSETS:
+        assert f"assets/{name}\n" in statusline
+    assert len(set(re.findall(r"assets/(atk-launcher-[\w.-]+)", launcher))) == len(release_dotfiles.LAUNCHER_ASSETS)
+    assert len(set(re.findall(r"assets/(claude-statusline-[\w.-]+)", statusline))) == len(release_dotfiles.STATUSLINE_ASSETS)
+
+
+def test_release_assets_accepts_published_releases_for_release_head(release_repo, monkeypatch):
+    head = _git(release_repo, "rev-parse", "HEAD")
+    _git(release_repo, "tag", "statusline-v0.1.1", head)
+    _git(release_repo, "push", "--quiet", "origin", "refs/tags/statusline-v0.1.1")
+    _git(release_repo, "tag", "-d", "statusline-v0.1.1")
+    launcher = _launcher_tag(release_repo)
+    calls = _fake_gh(
+        monkeypatch,
+        {
+            launcher: _published(release_dotfiles.LAUNCHER_ASSETS),
+            "statusline-v0.1.1": _published(release_dotfiles.STATUSLINE_ASSETS),
+        },
+    )
+
+    result = release_dotfiles.release_assets(release_repo, head)
+
+    assert result == {"head": head, "tags": [launcher, "statusline-v0.1.1"], "published": True}
+    assert [call[3] for call in calls] == [launcher, "statusline-v0.1.1"]
+
+
+def test_release_assets_skips_statusline_without_change_from_master(release_repo, monkeypatch):
+    _git(release_repo, "switch", "--quiet", "-c", "release/launcher-only", "origin/master")
+    _write(release_repo, "rust/atk-launcher/src/main.rs", "fn main() { todo!() }\n")
+    head = _commit(release_repo, "launcher.md")
+    launcher = _launcher_tag(release_repo)
+    _fake_gh(monkeypatch, {launcher: _published(release_dotfiles.LAUNCHER_ASSETS)})
+
+    assert release_dotfiles.release_assets(release_repo, head) == {"head": head, "tags": [launcher], "published": True}
+
+
+@pytest.mark.parametrize(
+    ("launcher_release", "statusline_tag_on", "expected"),
+    [
+        pytest.param({"draft": True}, "head", "下書き", id="launcher-draft"),
+        pytest.param({"prerelease": True}, "head", "プレリリース", id="launcher-prerelease"),
+        pytest.param({"assets": release_dotfiles.LAUNCHER_ASSETS[:1]}, "head", "配布物が無い", id="launcher-asset-missing"),
+        pytest.param(None, "head", "照会できない", id="launcher-unpublished"),
+        pytest.param({}, "master", "先端と異なる", id="statusline-tag-other-source"),
+        pytest.param({}, None, "取得できない", id="statusline-tag-missing"),
+    ],
+)
+def test_release_assets_reports_unpublished_release(release_repo, monkeypatch, launcher_release, statusline_tag_on, expected):
+    head = _git(release_repo, "rev-parse", "HEAD")
+    if statusline_tag_on is not None:
+        target = head if statusline_tag_on == "head" else _git(release_repo, "rev-parse", "origin/master")
+        _git(release_repo, "push", "--quiet", "origin", f"{target}:refs/tags/statusline-v0.1.1")
+    launcher = _launcher_tag(release_repo)
+    releases = {"statusline-v0.1.1": _published(release_dotfiles.STATUSLINE_ASSETS)}
+    if launcher_release is not None:
+        options = dict(launcher_release)
+        releases[launcher] = _published(options.pop("assets", release_dotfiles.LAUNCHER_ASSETS), **options)
+    _fake_gh(monkeypatch, releases)
+
+    result = release_dotfiles.release_assets(release_repo, head)
+
+    assert result["published"] is False
+    problems = result["problems"]
+    assert isinstance(problems, list) and len(problems) == 1 and expected in problems[0]
+    assert "マージせずに止める" in str(result["next"])
+
+
+def test_release_assets_cli_exit_code_and_output(release_repo, monkeypatch, capsys):
+    head = _git(release_repo, "rev-parse", "HEAD")
+    _git(release_repo, "push", "--quiet", "origin", f"{head}:refs/tags/statusline-v0.1.1")
+    monkeypatch.chdir(release_repo)
+    launcher = _launcher_tag(release_repo)
+    _fake_gh(monkeypatch, {launcher: _published(release_dotfiles.LAUNCHER_ASSETS)})
+
+    assert release_dotfiles.main(["release-assets", "--head", head]) == 1
+    missing = json.loads(capsys.readouterr().out)
+    assert missing["published"] is False and "statusline-v0.1.1" in missing["problems"][0]
+
+    _fake_gh(
+        monkeypatch,
+        {
+            launcher: _published(release_dotfiles.LAUNCHER_ASSETS),
+            "statusline-v0.1.1": _published(release_dotfiles.STATUSLINE_ASSETS),
+        },
+    )
+    assert release_dotfiles.main(["release-assets", "--head", head]) == 0
+    assert json.loads(capsys.readouterr().out)["tags"] == [launcher, "statusline-v0.1.1"]

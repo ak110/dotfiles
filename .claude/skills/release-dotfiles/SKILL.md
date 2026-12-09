@@ -40,7 +40,7 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
 ## 前提: statuslineのバージョン
 
 `rust/claude-statusline/`配下に差分（テストとテスト入力だけ、`Cargo.lock`だけの変更を含む）があれば、`develop`へpushする前に`rust/claude-statusline/Cargo.toml`の`version`を上げる。
-`release-statusline.yaml`は差分のあるマージごとに`statusline-v<version>`タグを作るため、据え置くと既存のタグと衝突する。
+`release-statusline.yaml`は公開済みの`master`と差分のあるrelease branchごとに、マージより前に`statusline-v<version>`タグを作るため、据え置くと既存のタグと衝突する。
 レーン担当は更新の根拠を計画か引き継ぎ記録へ残し、統合の検証は`statusline-version`のCIジョブ（`develop`へのpushとリリースPRで実行される）が確かめる。
 このCIジョブはmasterとのmerge-baseを基点にするため、リリースの候補より後に入った変更の版の据え置きは、リリースでタグが付くまで見つからない。
 依存更新のPRに版上げを必須とする案は、同じ周期で版を上げた後の正しい変更を止めるため採らず、手順の工程2と`merge-pr`の取り込みの直前に候補と`develop`の先端を照合する。
@@ -70,7 +70,7 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
 2. 採番の種別を決める。
    採番が要るプラグインは工程1の出力の`plugins_to_bump`が示す。
    それぞれの種別は`.claude/skills/agent-toolkit-edit/SKILL.md`「配布時の採番」で決める。
-   `statusline_changed`が真なら、工程7でstatuslineのReleaseも検収する。
+   `statusline_changed`が真なら、statuslineのReleaseの公開を工程4で確かめ、マージ後の検収は工程6で`merge-pr`の手順6が行う。
    続けて、候補より後に`develop`へ入ったstatuslineの変更の版を照合する（1回目。2回目は`merge-pr`の工程5の取り込みの直前）。
    `git fetch origin develop`の後の`origin/develop`の完全OIDを比較先にし、ツールのcheckoutのルートで`BASE_SHA=<候補の完全OID> CURRENT_SHA=<比較先の完全OID> uv run --frozen python scripts/check_statusline_version.py`を実行する。
    検査は比較先の版と`Cargo.lock`の整合をそのcommitから読むため、作業ツリーがどのcommitを指していても同じ判定になる。
@@ -103,7 +103,12 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    `--ref`には`refs/heads/release/<名前>`を、`--source-ref`には工程3の出力の`head`（完全OID）を渡す。
    release branchのpushは全ジョブを実行し、その成功がマージ後の`master`のCIで再利用される。
    手元で広域の検証を重ねない（候補のOIDで成功したCIと、このrunが根拠である）。
-   - 完了条件: `head`のpush CIが成功している。
+   CIの成功を受けて、`release-atk-launcher.yaml`と（statuslineに差分があれば）`release-statusline.yaml`が`head`に対応するリリースをマージ前に公開する。
+   `master`を追跡するホストはマージ直後から取り込んだソースに対応するリリースを名指しで取得し、無ければ`update-dotfiles`の失敗にするため、公開を確かめてからPRへ進む。
+   - 完了条件: `head`のpush CIが成功し、ツールのcheckoutのルートで`uv run --frozen python scripts/release_dotfiles.py release-assets --head <head>`が終了0である。
+     終了0は、対象のリリースが下書きでもプレリリースでもなく、2つの配布物を持つことを示す。
+   - `release-assets`が非0なら、出力が示すリリースのワークフローのrunを`gh run list --workflow <ワークフローのファイル名> --branch release/<名前>`で確かめる。
+     実行中なら完了を待って再実行し、失敗していれば工程8に従う。
    - 失敗したら`agent-toolkit:process-wi/SKILL.md`「CI修正」で修正を`develop`へ統合し、次の便か緊急便で新しい候補から作り直す。
      release branchへ直接修正を積まない。
 5. リリースPRを作る。

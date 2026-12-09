@@ -770,7 +770,7 @@ def _perform_isolated_upgrade(
         stdout=updated.stdout,
         stderr=updated.stderr,
         platform_name=platform_name,
-        unpublished_launcher_tags=launcher_release_tags(source_repo, current_oid, runner=runner),
+        unpublished_release_tags=release_tags(source_repo, current_oid, runner=runner),
     )
     actual_oid = _git_value(checkout, "rev-parse", "HEAD", runner=runner)
     verify_updated_oid(actual_oid, current_oid)
@@ -850,27 +850,29 @@ _UV_HARDLINK_FALLBACK = "warning: Failed to hardlink files; falling back to full
 
 _SHADOWING_INSTALL = re.compile(r"重複ツールの削除: (?P<found>.+?)がmise管理の\S+より先にPATHへあるため、")
 
-_MISSING_LAUNCHER_RELEASE = re.compile(
-    r"atk-launcher: 対応するCI成果物が見つからない（(?P<tags>[^）]+)）。対象タグのCIと公開の状態を確認する。"
-    r"(?:既設のランチャーを維持した。|ランチャーを導入せず、既存のuv経路を使う。)"
+_MISSING_RELEASE = re.compile(
+    r"(?:atk-launcher|statusline): 対応するCI成果物が見つからない（(?P<tags>[^）]+)）。対象タグのCIと公開の状態を確認する。"
+    r"(?:既設のランチャーを維持した。|ランチャーを導入せず、既存のuv経路を使う。|既存のバイナリを維持した。)"
 )
 
 
-def launcher_release_tags(repo: pathlib.Path, current_oid: str, *, runner: Runner = subprocess.run) -> frozenset[str]:
-    """検証対象のランチャーのクレートに対応する配布タグを返す。
+def release_tags(repo: pathlib.Path, current_oid: str, *, runner: Runner = subprocess.run) -> frozenset[str]:
+    """検証対象のcommitのランチャーとstatusLineに対応する配布タグを返す。
 
-    配布物はCIの成功後に`release-atk-launcher.yaml`が公開するため、同じCIの検証の時点では存在しない場合がある。
+    配布物はCIの成功後にリリースのワークフローが公開するため、同じCIの検証の時点では存在しない場合がある。
     このタグだけを探して見つからない案内に限り、更新の失敗と区別する。  pyfltr: allow-comment
     """
     oid = _git_value(repo, "rev-parse", f"{current_oid}:rust/atk-launcher", runner=runner)
-    return frozenset({f"atk-launcher-{oid}", f"atk-launcher-develop-{oid}"})
+    manifest = _git_value(repo, "show", f"{current_oid}:rust/claude-statusline/Cargo.toml", runner=runner)
+    version = tomllib.loads(manifest)["package"]["version"]
+    return frozenset({f"atk-launcher-{oid}", f"atk-launcher-develop-{oid}", f"statusline-v{version}"})
 
 
 _MISSING_PATH_ENTRY = re.compile(r"PATH 整理: ユーザー PATH に存在しないエントリーを検出: \S.* \(展開: (?P<expanded>.+?)\)。")
 
 
 def _is_expected_log_warning(
-    message: str, home: pathlib.Path, platform_name: str, unpublished_launcher_tags: frozenset[str] = frozenset()
+    message: str, home: pathlib.Path, platform_name: str, unpublished_release_tags: frozenset[str] = frozenset()
 ) -> bool:
     """正常な更新でも出る警告と、検証の隔離環境が作り出す警告だけを個別に許容する。
 
@@ -881,8 +883,8 @@ def _is_expected_log_warning(
         return True
     if message == _CODEX_HOOK_TRUST_NOTICE:
         return platform_name != "linux"
-    if (match := _MISSING_LAUNCHER_RELEASE.fullmatch(message)) is not None:
-        return set(match["tags"].split(", ")) <= unpublished_launcher_tags
+    if (match := _MISSING_RELEASE.fullmatch(message)) is not None:
+        return set(match["tags"].split(", ")) <= unpublished_release_tags
     # 隔離homeへUSERPROFILE等を差し替えると、ランナー本来のユーザーPATHの`%USERPROFILE%`などを含む項目が
     # 隔離home配下へ展開され、実在しない項目として報告される。展開先が隔離home配下の項目だけを許容する。
     # 検証はmiseを有効化しないPATHで動くため、ランナーに導入済みの同名コマンドがmiseで管理するコマンドより先に見つかる。
@@ -904,7 +906,7 @@ def verify_update_logs(
     stdout: str = "",
     stderr: str = "",
     platform_name: str = "",
-    unpublished_launcher_tags: frozenset[str] = frozenset(),
+    unpublished_release_tags: frozenset[str] = frozenset(),
 ) -> None:
     """隔離homeの永続ログから、更新が警告として継続した失敗も検出する。"""
     diagnostics: list[str] = []
@@ -928,7 +930,7 @@ def verify_update_logs(
             if (match := re.search(r" run=(?P<run>\S+) (?P<level>WARNING|ERROR|CRITICAL) (?P<message>.*)$", line)) is None:
                 continue
             if match["level"] == "WARNING" and _is_expected_log_warning(
-                match["message"].strip(), home, platform_name, unpublished_launcher_tags
+                match["message"].strip(), home, platform_name, unpublished_release_tags
             ):
                 continue
             # 失敗したコマンドの出力は次のログ行の前まで続く行へ記録されるため、原因の特定に要る本文として添える。

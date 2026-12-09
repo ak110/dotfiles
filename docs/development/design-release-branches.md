@@ -21,6 +21,9 @@ head branchの機械的な限定は設けない。
 別の書き手がpushすると、手元の統合先と`origin/develop`が分岐し、次の公開のたびに取り込みのレーンが要るためである。
 取り込みが遅れても、次の便の`scripts/release_dotfiles.py prepare`が候補へ公開済み`master`を取り込んでから採番するため、PRは競合しない。
 release branchはマージ後に削除する。
+atk-launcherとstatusLineの配布物のReleaseは、release branchのCIの成功を受けてマージより前に公開する。
+`master`を追跡するホストはマージ直後から取り込んだソースに対応するReleaseを名指しで取得し、無ければ`update-dotfiles`の失敗にするため、`master`へ入る時点で公開済みでなければならない（2026年12月9日）。
+`master`のCIの成功後に公開していた時は、マージから公開までの数分から十数分の間に取り込んだホストに古いバイナリが残った。
 
 撤去したもの: 候補を`develop`の先端で固定して採番を`develop`に積む方式（`atk lane integrate-publication`と、統合先が進むと候補を捨てる分岐）、マージ後に`origin/develop`を`origin/master`へ直接pushする同期、公開前の手元の広域検証。
 固定方式では公開が終わるまでレーンの統合が待ち、広域検証は一律600秒の上限で打ち切られてやり直しになった（2026年12月4日）。

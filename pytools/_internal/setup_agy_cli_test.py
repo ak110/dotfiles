@@ -5,7 +5,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from pytools._internal import setup_agy_cli
+from pytools._internal import http_retry, setup_agy_cli
 
 
 def _fake_client(handler: Callable[[httpx.Request], httpx.Response]) -> httpx.Client:
@@ -106,11 +106,12 @@ def test_run_warns_instead_of_raising_when_the_installer_is_unreachable(
         raise AssertionError("インストーラーの取得に失敗した後で外部コマンドを実行した")
 
     monkeypatch.setattr(setup_agy_cli.common, "run_subprocess", fail)
+    monkeypatch.setattr(http_retry.time, "sleep", lambda _seconds: None)
 
     with caplog.at_level("WARNING"), _fake_client(handler) as client:
         assert setup_agy_cli.run(client).changed is False
 
-    assert len(caplog.records) == 1
+    assert len([record for record in caplog.records if record.name != http_retry.logger.name]) == 1
 
 
 def test_run_warns_when_the_verification_fails(monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
