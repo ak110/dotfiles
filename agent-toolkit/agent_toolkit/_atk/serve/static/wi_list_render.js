@@ -40,24 +40,25 @@ function blockedLabel(entry) {
   return DISPLAY_REASONS[entry.blocked_reason] || entry.blocked_reason;
 }
 
-function updateEntryStateDisplay(entry, button, badge, title) {
+// pyfltr: allow-comment 行のリンクの読み上げは、表示（略称・札）と同じ文字を同じ順で並べる。
+function updateEntryStateDisplay(entry, button, badge, title, repository) {
   const state = displayState(entry);
   const label = entryStateText(entry);
   badge.textContent = label;
   badge.dataset.cooldown = String(state === 'cooldown');
   button.setAttribute(
     'aria-label',
-    [entry.filename, entry.target_repo || '対象なし', KIND_LABELS[entry.kind] || KIND_LABELS.unknown,
-      label, blockedLabel(entry), entry.plan ? 'plan' : '', entry.target_branch ? `系統 ${entry.target_branch}` : '',
-      unansweredQuestion(entry) ? 'unanswered' : '', title]
+    [entry.filename, label, entry.merge_pending === true ? '取り込み待ち' : '', blockedLabel(entry), entry.target_branch,
+      entry.plan ? 'plan' : '', unansweredQuestion(entry) ? 'unanswered' : '',
+      KIND_LABELS[entry.kind] || KIND_LABELS.unknown, repository.textContent, title]
       .filter(Boolean).join('、')
   );
 }
 
 export function refreshCooldownDisplays() {
   clearTimeout(wiState.cooldownTimer);
-  for (const {entry, button, badge, title} of wiState.entryStateDisplays.values()) {
-    updateEntryStateDisplay(entry, button, badge, title);
+  for (const {entry, button, badge, title, repository} of wiState.entryStateDisplays.values()) {
+    updateEntryStateDisplay(entry, button, badge, title, repository);
   }
   if (wiState.currentEntry) {
     byId('detail-state').textContent = entryStateText(wiState.currentEntry);
@@ -128,6 +129,8 @@ function renderRepositoryCell(cell, entry) {
   const identifier = entry.target_repo_id || entry.target_repo;
   cell.textContent = (wiState.repoNames === null && entry.target_repo_name) ||
     distinctRepositoryName(identifier, entry.target_repo, renderingCollisions ?? repositoryCollisionNames());
+  if (cell.textContent) cell.setAttribute('aria-label', `target_repo: ${cell.textContent}`);
+  else cell.removeAttribute('aria-label');
 }
 
 export function refreshRepositoryDisplays() {
@@ -136,7 +139,10 @@ export function refreshRepositoryDisplays() {
   try {
     for (const row of byId('entry-list').querySelectorAll('.entry-row')) {
       const entry = entries.get(row.querySelector('.entry-select')?.dataset.key);
-      if (entry) renderRepositoryCell(row.querySelector('.target-repo-cell'), entry);
+      if (!entry) continue;
+      renderRepositoryCell(row.querySelector('.target-repo-cell'), entry);
+      const display = wiState.entryStateDisplays.get(entryKey(entry));
+      if (display) updateEntryStateDisplay(display.entry, display.button, display.badge, display.title, display.repository);
     }
   } finally {
     renderingCollisions = null;
@@ -170,7 +176,6 @@ function renderEntry(entry) {
   if (entry.target_repo) {
     targetRepo.title = entry.target_repo;
     button.title = entry.target_repo;
-    targetRepo.setAttribute('aria-label', `target_repo: ${entry.target_repo}`);
   }
   const summaryCell = appendCell(item, 'summary-cell text-clip');
   summaryCell.textContent = summary;
@@ -184,8 +189,8 @@ function renderEntry(entry) {
   if (entry.target_branch) appendChip(status, 'branch', entry.target_branch).title = `系統: ${entry.target_branch}`;
   if (entry.plan) appendChip(status, 'plan', 'plan');
   if (unanswered) appendChip(status, 'unanswered', 'unanswered').dataset.state = 'warning';
-  updateEntryStateDisplay(entry, button, badge, summary);
-  wiState.entryStateDisplays.set(entryKey(entry), {entry, button, badge, title: summary});
+  updateEntryStateDisplay(entry, button, badge, summary, targetRepo);
+  wiState.entryStateDisplays.set(entryKey(entry), {entry, button, badge, title: summary, repository: targetRepo});
   button.addEventListener('click', event => {
     if (!isPlainPrimaryClick(event) || button.target) return;
     event.preventDefault();

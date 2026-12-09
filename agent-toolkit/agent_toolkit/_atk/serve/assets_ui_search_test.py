@@ -50,8 +50,8 @@ process.stdout.write(JSON.stringify({
         "kind": "awi",
         "states": ["inbox", "plan"],
         "targetLabel": "a-very-long-repository-name",
-        "targetAria": "target_repo: github.com/example/a-very-long-repository-name",
-        "rowAria": "f.md、github.com/example/a-very-long-repository-name、awi、inbox、plan、本文",
+        "targetAria": "target_repo: a-very-long-repository-name",
+        "rowAria": "f.md、inbox、plan、awi、a-very-long-repository-name、本文",
         "summary": "本文",
         "sseStatus": "変更しない",
     }

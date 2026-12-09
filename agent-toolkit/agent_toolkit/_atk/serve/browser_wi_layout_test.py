@@ -526,3 +526,26 @@ async def test_work_item_filename_is_a_readable_title_in_both_dialogs(screen_har
     await page.locator("#files .pane-item").filter(has_text=screen_harness.plan_path.name).click()
     await page.locator("#preview").get_by_role("link", name=filename, exact=True).click()
     await check_title(page.locator(".wi-reference-dialog"))
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_row_link_reads_out_the_shown_repository_name(browser_harness: _BrowserHarness) -> None:
+    """一覧の行のリンクとリポジトリのセルは、表示と同じ文字を読み上げ、画面に出ないURLを読ませない。  pyfltr: allow-comment"""
+    page = browser_harness.page
+    _entry_path(browser_harness.root, "20251201-235500-009.md").write_text(
+        "---\ntype: awi\nstate: inbox\ntarget_repo: example.test/team/solo\n---\n\n# 略称だけの行\n", encoding="utf-8"
+    )
+    await page.set_viewport_size({"width": 1280, "height": 840})
+    await page.goto(browser_harness.base_url + "/")
+    row = page.locator(".entry-row").filter(has=page.get_by_text("20251201-235500-009.md", exact=True))
+    cell = row.locator(".target-repo-cell")
+    await playwright.async_api.expect(cell).to_have_text("solo")
+    label = await row.locator(".entry-select").get_attribute("aria-label") or ""
+    assert "solo" in label.split("、"), label
+    assert "example.test" not in label, label
+    assert await cell.get_attribute("aria-label") == "target_repo: solo"
+    # pyfltr: allow-comment 略称が重なる行は、表示（略称と識別子）をそのまま読み上げる。
+    for repository in await page.locator(".entry-row .target-repo-cell").all():
+        shown = (await repository.text_content() or "").strip()
+        if shown:
+            assert await repository.get_attribute("aria-label") == f"target_repo: {shown}"
