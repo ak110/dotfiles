@@ -1,5 +1,5 @@
 name: install-chezmoi
-description: get.chezmoi.ioのインストーラーを再試行付きで取得してchezmoiを導入し、導入先をPATHへ加える
+description: get.chezmoi.ioのインストーラー（WindowsはPowerShell版）を再試行付きで取得してchezmoiを導入し、導入先をPATHへ加える
 inputs:
   bin-dir:
     description: chezmoiの導入先ディレクトリ。省略時は$HOME/.local/bin
@@ -23,18 +23,35 @@ runs:
       run: |
         set -euo pipefail
         bin_dir="${BIN_DIR:-$HOME/.local/bin}"
+        # shのインストーラーはWindowsでunzipを使い、runnerのイメージにunzipが無いと失敗するため、
+        # Windowsではzipを.NETで展開する公式のPowerShell版を使う。
+        if [ "${RUNNER_OS:-}" = "Windows" ]; then
+          installer_url=get.chezmoi.io/ps1
+        else
+          installer_url=get.chezmoi.io
+        fi
         download_installer() {
           if [ "$SSL_REVOKE_BEST_EFFORT" = "true" ]; then
-            curl -fsSL --ssl-revoke-best-effort --connect-timeout 10 --max-time 30 get.chezmoi.io
+            curl -fsSL --ssl-revoke-best-effort --connect-timeout 10 --max-time 30 "$installer_url"
           else
-            curl -fsSL --connect-timeout 10 --max-time 30 get.chezmoi.io
+            curl -fsSL --connect-timeout 10 --max-time 30 "$installer_url"
+          fi
+        }
+        run_installer() {
+          if [ "${RUNNER_OS:-}" = "Windows" ]; then
+            local script_path
+            script_path="$(cygpath -u "${RUNNER_TEMP:-$HOME}")/install-chezmoi.ps1"
+            printf '%s\n' "$1" >"$script_path"
+            pwsh -NoProfile -NonInteractive -File "$(cygpath -w "$script_path")" -b "$(cygpath -w "$bin_dir")"
+          else
+            sh -c "$1" -- -b "$bin_dir"
           fi
         }
         install_chezmoi() {
           local attempt=1
           local installer
           until installer=$(download_installer) &&
-            sh -c "$installer" -- -b "$bin_dir"; do
+            run_installer "$installer"; do
             if [ "$attempt" -ge 3 ]; then
               echo "::error::chezmoiの取得または導入が3回失敗しました。次の操作: このstepのcurl・インストーラーログを確認し、gh run rerun ${GITHUB_RUN_ID:-RUN_ID} --failedで失敗ジョブを再実行してください。" >&2
               return 1
