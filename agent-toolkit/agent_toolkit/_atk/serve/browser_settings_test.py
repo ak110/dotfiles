@@ -432,7 +432,7 @@ async def test_settings_temporary_repository_and_array_operations(
     assert config_settings.load_config()["remote_hosts"] == '["example-host"]'
     await hosts.get_by_label("browser-test", exact=True).fill("")
     await hosts.get_by_role("button", name="保存", exact=True).click()
-    await playwright.async_api.expect(hosts.locator(":scope > summary")).to_contain_text("なし")
+    await playwright.async_api.expect(hosts.locator(":scope > summary")).to_contain_text("[]")
 
     await nav.get_by_text("リポジトリ", exact=True).click()
     repos = page.locator("#settings-group-repos")
@@ -466,11 +466,11 @@ async def test_settings_temporary_repository_and_array_operations(
     await temporary.get_by_label("until", exact=True).fill("2099-01-01T00:00")
     await temporary.get_by_role("button", name="一時指定を保存").click()
     key = page.locator('[data-setting="claude_code_mode"]')
-    await playwright.async_api.expect(key.locator(":scope > summary")).to_contain_text("無効")
-    await playwright.async_api.expect(key).to_contain_text("実効値: 無効（一時指定）")
+    await playwright.async_api.expect(key.locator(":scope > summary")).to_contain_text("false")
+    await playwright.async_api.expect(key).to_contain_text("実効値: false（一時指定）")
     temporary = page.locator('[data-temporary-host=""]')
     await temporary.get_by_role("button", name="一時指定を全解除").click()
-    await playwright.async_api.expect(key.locator(":scope > summary")).to_contain_text("有効")
+    await playwright.async_api.expect(key.locator(":scope > summary")).to_contain_text("true")
 
 
 @pytest.mark.asyncio(loop_scope="session")

@@ -1,4 +1,4 @@
-import {choiceLabels, formatDisplayTime} from "./common.js";
+import {formatDisplayTime} from "./common.js";
 import {button, control, element, hostLabel, setValue} from "./settings_parts.js";
 
 // pyfltr: allow-comment 設定画面の一時指定の行と、工程別モデルのengine-orderの行を作る。
@@ -45,7 +45,7 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       let valueField;
       const renderValue = () => {
         const setting = hostData.settings[keyField.value];
-        valueField = control(setting.choices, false, choiceLabels(keyField.value, setting));
+        valueField = control(setting.choices, false);
         setValue(valueField, setting.effective);
         const caption = element("label", "value");
         caption.htmlFor = valueField.id;

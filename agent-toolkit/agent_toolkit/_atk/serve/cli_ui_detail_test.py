@@ -80,7 +80,7 @@ process.stdout.write(JSON.stringify({
         "metadata": [
             "answered:true",
             "target_repo:repo",
-            "updated_at:2026-09-04 10:11",
+            "updated_at:2026-09-04T10:11:00+09:00",
         ],
         "editHidden": False,
         "answerHidden": True,

@@ -1,6 +1,6 @@
 // WI一覧の行・状態・条件の描画と検索パラメーター。
 import {
-  KIND_LABELS, STATE_LABELS, TERMINAL_STATES, byId, entryKey, isPlainPrimaryClick, repositoryCollisionNames, repositoryName, wiState
+  KIND_LABELS, STATE_LABELS, TERMINAL_STATES, byId, entryKey, isPlainPrimaryClick, distinctRepositoryName, repositoryCollisionNames, wiState
 } from "./wi_state.js";
 import {
   BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, renderList, renderWarnings
@@ -121,17 +121,25 @@ export function entrySelectionFromUrl() {
 const COPIED_LABEL_MS = 2000;
 const copiedLabelDeadlines = new Map();
 
-// pyfltr: allow-comment 一覧のセルは略称だけを出し、URLはtitleに置く。同名の略称の区別は選択肢と条件表示だけで行う。
+// pyfltr: allow-comment 一覧のセルは略称を出し、略称が重なる時だけ識別子を添える。一覧の描画中は重なりを1回だけ求める。
+let renderingCollisions = null;
+
 function renderRepositoryCell(cell, entry) {
   const identifier = entry.target_repo_id || entry.target_repo;
-  cell.textContent = (wiState.repoNames === null && entry.target_repo_name) || repositoryName(identifier, entry.target_repo);
+  cell.textContent = (wiState.repoNames === null && entry.target_repo_name) ||
+    distinctRepositoryName(identifier, entry.target_repo, renderingCollisions ?? repositoryCollisionNames());
 }
 
 export function refreshRepositoryDisplays() {
   const entries = new Map(wiState.entries.map(entry => [entryKey(entry), entry]));
-  for (const row of byId('entry-list').querySelectorAll('.entry-row')) {
-    const entry = entries.get(row.querySelector('.entry-select')?.dataset.key);
-    if (entry) renderRepositoryCell(row.querySelector('.target-repo-cell'), entry);
+  renderingCollisions = repositoryCollisionNames();
+  try {
+    for (const row of byId('entry-list').querySelectorAll('.entry-row')) {
+      const entry = entries.get(row.querySelector('.entry-select')?.dataset.key);
+      if (entry) renderRepositoryCell(row.querySelector('.target-repo-cell'), entry);
+    }
+  } finally {
+    renderingCollisions = null;
   }
   renderEffectiveConditions();
 }
@@ -162,7 +170,7 @@ function renderEntry(entry) {
   if (entry.target_repo) {
     targetRepo.title = entry.target_repo;
     button.title = entry.target_repo;
-    targetRepo.setAttribute('aria-label', `対象リポジトリ: ${entry.target_repo}`);
+    targetRepo.setAttribute('aria-label', `target_repo: ${entry.target_repo}`);
   }
   const summaryCell = appendCell(item, 'summary-cell text-clip');
   summaryCell.textContent = summary;
@@ -294,7 +302,12 @@ export function renderEntries(warnings = [], announce = false) {
   const focusedKey = document.activeElement?.classList?.contains('entry-select')
     ? document.activeElement.dataset.key : null;
   wiState.entryStateDisplays.clear();
-  renderList(list, wiState.entries, entryKey, renderEntry);
+  renderingCollisions = repositoryCollisionNames();
+  try {
+    renderList(list, wiState.entries, entryKey, renderEntry);
+  } finally {
+    renderingCollisions = null;
+  }
   refreshCooldownDisplays();
   if (focusedKey) {
     (entryButtonForKey(focusedKey) || list.querySelector('.entry-select') || byId('empty-clear-button')).focus();
@@ -404,27 +417,22 @@ export async function copyAllEntries() {
 
 function renderEffectiveConditions(collisions = repositoryCollisionNames()) {
   const query = buildQuery();
-  const selectedRepository = identifier => {
-    const name = repositoryName(identifier);
-    return collisions.has(name) ? `${name}（${identifier}）` : name;
-  };
+  const selectedRepository = identifier => distinctRepositoryName(identifier, identifier, collisions);
   const labels = [];
   if (wiState.displayMode === 'search') {
     const state = query.get('status');
     const period = PERIOD_LABELS[query.get('period')];
-    if (state !== 'all') labels.push(stateLabel(state));
+    if (state !== 'all') labels.push(`state: ${stateLabel(state)}`);
     if (period) labels.push(period);
   }
   // pyfltr: allow-comment 検索語は検索欄に見えているため再掲しない（入力のたびに行が増えて一覧を押し下げない）。
-  for (const [key, label] of [['type', '種別'], ['answered', '回答'],
-    ['target_repo', '対象リポジトリ'], ['target_branch', '系統'], ['source', 'source'],
-    ['merge_pending', '取り込み'], ['cooldown', 'cooldown']]) {
+  // pyfltr: allow-comment 条件の名前と値は`atk wi list`のオプション（--type・--answered・--merge-branchなど）と同じ語で示す。
+  for (const [key, label] of [['type', 'type'], ['answered', 'answered'],
+    ['target_repo', 'target_repo'], ['target_branch', 'target_branch'], ['source', 'source'],
+    ['merge_pending', 'merge_branch'], ['cooldown', 'cooldown']]) {
     const value = query.get(key);
     if (value && !(value === 'all' && ['type', 'answered'].includes(key))) {
-      const option = {type: KIND_LABELS, answered: {yes: '回答済み', no: '未回答'},
-        merge_pending: {yes: '取り込み待ち', no: '取り込み待ち以外'},
-        cooldown: {yes: 'cooldown中', no: 'cooldown中以外'}}[key]?.[value];
-      labels.push(`${label}: ${key === 'target_repo' ? selectedRepository(value) : option ?? value}`);
+      labels.push(`${label}: ${key === 'target_repo' ? selectedRepository(value) : value}`);
     }
   }
   const status = byId('wi-effective-conditions');

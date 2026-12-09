@@ -39,9 +39,7 @@ async def test_merge_pending_filter_lists_only_unfinished_merge_awi(browser_harn
     await rows.filter(has_text="plain.md").wait_for(state="visible")
     await _open_filters(page)
     await playwright.async_api.expect(page.locator("#state-filter")).to_have_value("all")
-    await playwright.async_api.expect(page.locator("#merge-pending-filter option")).to_have_text(
-        ["すべて", "取り込み待ち", "取り込み待ち以外"]
-    )
+    await playwright.async_api.expect(page.locator("#merge-pending-filter option")).to_have_text(["all", "yes", "no"])
 
     async with page.expect_response(lambda response: "merge_pending=yes" in response.url):
         await page.locator("#merge-pending-filter").select_option("yes")
@@ -50,7 +48,7 @@ async def test_merge_pending_filter_lists_only_unfinished_merge_awi(browser_harn
         row = rows.filter(has_text=filename)
         await playwright.async_api.expect(row.locator(".merge-pending-badge")).to_have_text("取り込み待ち")
         await playwright.async_api.expect(row).not_to_contain_text(branch)
-    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("取り込み: 取り込み待ち")
+    await playwright.async_api.expect(page.locator("#wi-effective-conditions")).to_contain_text("merge_branch: yes")
 
     await page.locator("#clear-filters-button").click()
     await playwright.async_api.expect(page.locator("#merge-pending-filter")).to_have_value("all")

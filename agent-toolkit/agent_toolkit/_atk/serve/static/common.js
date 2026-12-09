@@ -34,29 +34,18 @@ globalThis.fetch = async (...args) => {
 document.addEventListener("visibilitychange", reloadForNewAssets);
 
 // 全画面の人向けの時刻表示はこの関数を通し、ブラウザーのローカル時刻で示す。 pyfltr: allow-comment
-const FAST_MODE_LABELS = {auto: "自動判定", true: "高速", false: "通常"};
-export const BOOLEAN_LABELS = {true: "有効", false: "無効"};
 // pyfltr: allow-comment リポジトリの略称。短縮名が無ければURLの/区切りの末尾を使い、WI画面と設定画面で同じ名前を出す。
 export function repositoryShortName(repo, shortName = "") {
   return shortName || (typeof repo === "string" ? repo.split("/").at(-1) : "") || "";
 }
 
-const USAGE_LIMIT_WAIT_LABELS = {never: "待たずに次の候補へ進む", "five-hour": "5時間枠の上限だけ待つ", always: "週次枠も含めて常に待つ"};
-
-export function choiceLabels(key, item) {
-  if (key === "codex_fast_mode") return FAST_MODE_LABELS;
-  if (key.endsWith("_usage_limit_wait")) return USAGE_LIMIT_WAIT_LABELS;
-  return item?.choices?.length === 2 && item.choices.includes("true") && item.choices.includes("false") ? BOOLEAN_LABELS : {};
-}
-
 // 空欄が正規の値である設定キーと、空欄の時の表示。  // pyfltr: allow-comment
 export const EMPTY_LABELS = {codex_worker_quota_margin_percent: "プランごとの値"};
 
+// pyfltr: allow-comment 値は`atk config show`と同じ表記（true/false、auto、配列はJSON）で示し、和訳しない。CLIが空欄で示す空の値だけを言葉で示す。
 export function valueLabel(key, item, value) {
   if (value == null || value === "") return EMPTY_LABELS[key] ?? "未指定";
-  if (item?.array) return JSON.parse(value).join("、") || "なし";
-  const labels = choiceLabels(key, item);
-  return Object.hasOwn(labels, value) ? labels[value] : String(value);
+  return String(value);
 }
 
 const USD_FORMAT = new Intl.NumberFormat("ja-JP", {
@@ -68,6 +57,17 @@ export function formatUsd(value) {
   if (!Number.isFinite(value)) return "—";
   if (value > 0 && value < 0.0001) return "USD 0.0001未満";
   return USD_FORMAT.format(value);
+}
+
+// pyfltr: allow-comment CLI（`atk wi show`・`atk wi list`）が日時を出す形（秒まで・時差付きのISO8601）。保存値を持たない日時をCLIの表記に並べる時に使う。
+export function formatCliTime(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (value === null || value === undefined || value === "" || Number.isNaN(date.getTime())) return String(value ?? "");
+  const pad = number => String(number).padStart(2, "0");
+  const offset = -date.getTimezoneOffset();
+  const zone = `${offset < 0 ? "-" : "+"}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}${zone}`;
 }
 
 export function formatDisplayTime(value, {weekday = false, seconds = false, unknown = "不明"} = {}) {

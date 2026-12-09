@@ -2,7 +2,7 @@ import {readFailure} from "./common.js";
 import {recordUpdateSuccess, setUpdateError, setDisplayedReadError} from "./common.js";
 import {pushHandlesNotifications} from "./wi_push.js";
 import {
-  ENTRY_PAGE_SIZE, PROCESSABLE_STATES, byId, entryKey, repositoryName, wiState
+  ENTRY_PAGE_SIZE, PROCESSABLE_STATES, byId, collidingRepositoryNames, distinctRepositoryName, entryKey, wiState
 } from "./wi_state.js";
 import {
   reloadFromExternalChange
@@ -244,13 +244,8 @@ export async function enableNotifications() {
 }
 
 function repositoryOptionNames(values, shortNames = wiState.repoNames) {
-  const counts = new Map();
-  const names = values.map(value => {
-    const name = repositoryName(value, value, shortNames);
-    counts.set(name, (counts.get(name) ?? 0) + 1);
-    return name;
-  });
-  return names.map((name, index) => counts.get(name) > 1 ? `${name}（${values[index]}）` : name);
+  const collisions = collidingRepositoryNames(values, shortNames);
+  return values.map(value => distinctRepositoryName(value, value, collisions, shortNames));
 }
 
 function replaceOptions(select, values, firstLabel, getNames = entries => entries, {keepMissing = true} = {}) {
@@ -278,7 +273,7 @@ function renderBranchFilter() {
   const registered = branches.length > 0;
   byId('target-branch-filter-label').hidden = !registered;
   select.hidden = !registered;
-  replaceOptions(select, registered ? branches : [], 'すべて');
+  replaceOptions(select, registered ? branches : [], 'all');
 }
 
 export async function loadBranchRegistry({timing = {}} = {}) {
@@ -316,7 +311,7 @@ export async function loadTargetRepos({timing = {}} = {}) {
     const repos = Array.isArray(payload.repos) ? payload.repos : [];
     wiState.repoNames = payload.repo_names ?? {};
     wiState.repoCandidates = repos;
-    replaceOptions(byId('target-filter'), repos, 'すべて', repositoryOptionNames);
+    replaceOptions(byId('target-filter'), repos, 'all', repositoryOptionNames);
     setUpdateError("wi", "repos");
     refreshRepositoryDisplays();
     return true;

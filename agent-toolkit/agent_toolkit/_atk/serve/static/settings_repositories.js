@@ -1,4 +1,4 @@
-import {BOOLEAN_LABELS, SERVE_HOST, repositoryShortName} from "./common.js";
+import {SERVE_HOST, repositoryShortName} from "./common.js";
 import {button, changesRepositoryField, control, createRow, element, hostLabel, joinList, place, setValue, nextFieldId} from "./settings_parts.js";
 
 // pyfltr: allow-comment 項目名は`atk config repos list`の出力のキーにそろえ、画面だけの和訳にしない。
@@ -113,7 +113,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     const [pathTitle, loopTitle] = REPOSITORY_HOST_FIELDS;
     const path = control();
     path.setAttribute("aria-label", `${hostLabel(row.host)} ${pathTitle}`);
-    const loop = control(["true", "false"], false, BOOLEAN_LABELS);
+    const loop = control(["true", "false"], false);
     loop.setAttribute("aria-label", `${hostLabel(row.host)} ${loopTitle}`);
     for (const [title, input] of [[pathTitle, path], [loopTitle, loop]]) {
       const wrapper = element("div", "", "settings-field");

@@ -1,8 +1,8 @@
-import {formatDisplayTime, readFailure} from "./common.js";
+import {formatCliTime, readFailure} from "./common.js";
 // WI詳細の表示・選択と外部更新時の入力保護。
 import {
   DELETABLE_STATES, EDITABLE_STATES, FRONTMATTER_EXCLUDED_KEYS, MUTABLE_STATES, PROCESSABLE_STATES,
-  TERMINAL_STATES, byId, deleteEntrySnapshot, entryKey, ownerText, repositoryName, wiState
+  TERMINAL_STATES, byId, deleteEntrySnapshot, distinctRepositoryName, entryKey, ownerText, wiState
 } from "./wi_state.js";
 import {
   entrySelectionFromUrl, entryStateText, refreshCooldownDisplays, stateLabel
@@ -55,9 +55,6 @@ function detailReturnTarget() {
   return emptyAction || byId('search-input');
 }
 
-// pyfltr: allow-comment 日時の値（cooldown_untilなど）は、frontmatterの生の値ではなく全画面共通の書式で示す。
-const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
-
 function formatMetadataValue(value) {
   if (value !== null && typeof value === 'object') return JSON.stringify(value, null, 2);
   return value === null ? 'null' : String(value);
@@ -99,10 +96,8 @@ function appendMetadataItem(metadata, label, value, entry) {
       definition.append(line);
     }
   } else if (label === 'target_repo' && typeof value === 'string') {
-    definition.textContent = repositoryName(value);
+    definition.textContent = distinctRepositoryName(entry?.target_repo_id || value, value);
     definition.title = value;
-  } else if (typeof value === 'string' && ISO_DATETIME.test(value)) {
-    definition.textContent = formatDisplayTime(value);
   } else {
     definition.textContent = formatMetadataValue(value);
     if (entry && label !== 'depends_on') linkWiReferences(definition, entry);
@@ -111,6 +106,7 @@ function appendMetadataItem(metadata, label, value, entry) {
   metadata.append(item);
 }
 
+// pyfltr: allow-comment キーと値の欄は`atk wi show`が出すfrontmatterと同じ値（日時は保存された形）で示す。
 function renderMetadata(entry, metadata) {
   metadata.replaceChildren();
   if (entry.answered === true || entry.answered === false) {
@@ -124,7 +120,7 @@ function renderMetadata(entry, metadata) {
     appendMetadataItem(metadata, formatMetadataKey(key), item.value, entry);
   }
   if (entry.updated_at && !items.some(({key}) => key?.type === 'str' && key.value === 'updated_at')) {
-    appendMetadataItem(metadata, 'updated_at', entry.updated_at);
+    appendMetadataItem(metadata, 'updated_at', formatCliTime(entry.updated_at));
   }
 }
 

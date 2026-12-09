@@ -55,7 +55,7 @@ async def test_waiting_view_has_no_repository_select_and_shows_short_names(
     text = "明示名" if named else tail
     await expect(page.locator(f'.entry-row:has([data-key="{filename}"]) .target-repo-cell')).to_have_text(text)
     await expect(page.locator("#screen-wi select:visible")).to_have_count(0)
-    await expect(page.locator("#wi-effective-conditions")).not_to_contain_text("対象リポジトリ")
+    await expect(page.locator("#wi-effective-conditions")).not_to_contain_text("target_repo")
     await expect(page.locator("#wi-state-counts")).to_be_hidden()
     copy = page.get_by_role("button", name="フィルターに一致する全ページをコピー")
     await expect(copy).to_have_text("全ページをコピー")

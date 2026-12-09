@@ -269,7 +269,7 @@ async def test_copy_all_work_items_preserves_filters_across_pages(browser_harnes
     await expect(page.locator("#pagination-status")).to_contain_text("ページ 2 / 2")
     await expect(counts).to_have_text("inbox 305件、processing 1件")
     await _open_filters(page)
-    await page.locator("#screen-wi").get_by_label("対象リポジトリ", exact=True).select_option("copy/repo")
+    await page.locator("#screen-wi").get_by_label("target_repo", exact=True).select_option("copy/repo")
     await page.get_by_label("ワークアイテムを検索", exact=True).fill("コピー対象")
     await playwright.async_api.expect(page.locator("#pagination-status")).to_have_text("ページ 1 / 2（全301件）")
     await expect(counts).to_have_text("検索結果の全ページ: inbox 300件、processing 1件")

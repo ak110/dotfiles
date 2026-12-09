@@ -82,18 +82,29 @@ export function repositoryName(value, original = value, names = wiState.repoName
   return repositoryShortName(original, names && Object.hasOwn(names, value) ? names[value] : "") || "—";
 }
 
-export function repositoryCollisionNames() {
-  const repos = new Set([...wiState.repoCandidates,
-    ...Object.keys(wiState.repoNames ?? {}), ...wiState.entries.map(entry => entry.target_repo_id || entry.target_repo)]);
+export function collidingRepositoryNames(values, names = wiState.repoNames) {
   const seen = new Set();
   const repeated = new Set();
-  for (const repo of repos) {
+  for (const repo of new Set(values)) {
     if (typeof repo !== "string" || !repo) continue;
-    const name = repositoryName(repo);
+    const name = repositoryName(repo, repo, names);
     if (seen.has(name)) repeated.add(name);
     else seen.add(name);
   }
   return repeated;
+}
+
+export function repositoryCollisionNames() {
+  return collidingRepositoryNames([...wiState.repoCandidates,
+    ...Object.keys(wiState.repoNames ?? {}), ...wiState.entries.map(entry => entry.target_repo_id || entry.target_repo)]);
+}
+
+// pyfltr: allow-comment 略称が他のリポジトリと重なる時だけ識別子を括弧で添える。選択肢・条件表示・一覧・詳細はこの関数で同じ規則にそろえる。
+export function distinctRepositoryName(
+  identifier, original = identifier, collisions = repositoryCollisionNames(), names = wiState.repoNames
+) {
+  const name = repositoryName(identifier, original, names);
+  return collisions.has(name) ? `${name}（${identifier}）` : name;
 }
 export const entryKey = entry => entry ? entry.filename : '';
 export const isPlainPrimaryClick = event =>

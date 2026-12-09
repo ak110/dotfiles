@@ -1,4 +1,4 @@
-import {choiceLabels, valueLabel} from "./common.js";
+import {valueLabel} from "./common.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {
   arrayText, button, control, createRow, createSettingsHostRow, element, hostLabel, nextFieldId, place, rowDirty, rowSavable, setValue,
@@ -159,7 +159,7 @@ export function createSettingsView({content, navigation, actions}) {
       value.append(element("span", valueLabel(key, item, item.effective)));
     } else {
       const multiline = item.environment || item.array || (!item.choices && (item.saved?.length ?? 0) > (key.endsWith("_model") ? 30 : 48));
-      const input = control(item.choices, multiline, choiceLabels(key, item));
+      const input = control(item.choices, multiline);
       if (key === "serve_port") input.inputMode = "numeric";
       row.element.querySelector("label").htmlFor = input.id;
       input.setAttribute("aria-describedby", `${row.item.description.id} ${row.result.id}`);

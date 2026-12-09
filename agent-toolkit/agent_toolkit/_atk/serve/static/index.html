@@ -59,7 +59,7 @@
         <div id="wi-filter-options" hidden>
           <div class="filter-grid">
             <div class="filter-field">
-              <label for="state-filter">状態</label>
+              <label for="state-filter">state</label>
               <select id="state-filter">
                 <option value="active">active</option>
                 <option value="processable">processable</option>
@@ -81,23 +81,23 @@
               </select>
             </div>
             <div class="filter-field">
-              <label for="target-filter">対象リポジトリ</label>
-              <select id="target-filter"><option value="">すべて</option></select>
+              <label for="target-filter">target_repo</label>
+              <select id="target-filter"><option value="">all</option></select>
             </div>
             <div class="filter-field">
-              <label for="kind-filter">種別</label>
+              <label for="kind-filter">type</label>
               <select id="kind-filter">
-                <option value="all">すべて</option>
-                <option value="awi">AWI</option>
-                <option value="uwi">UWI</option>
+                <option value="all">all</option>
+                <option value="awi">awi</option>
+                <option value="uwi">uwi</option>
               </select>
             </div>
             <div class="filter-field">
-              <label for="answer-filter">回答</label>
+              <label for="answer-filter">answered</label>
               <select id="answer-filter">
-                <option value="all">すべて</option>
-                <option value="no">未回答</option>
-                <option value="yes">回答済み</option>
+                <option value="all">all</option>
+                <option value="no">no</option>
+                <option value="yes">yes</option>
               </select>
             </div>
             <div class="filter-field">
@@ -111,24 +111,24 @@
               </select>
             </div>
             <div class="filter-field">
-              <label for="merge-pending-filter">取り込み</label>
+              <label for="merge-pending-filter">merge_branch</label>
               <select id="merge-pending-filter" title="implementで実装を終え、取り込みを待つマージ用AWI（merge_branchあり）だけに限定する">
-                <option value="all">すべて</option>
-                <option value="yes">取り込み待ち</option>
-                <option value="no">取り込み待ち以外</option>
+                <option value="all">all</option>
+                <option value="yes">yes</option>
+                <option value="no">no</option>
               </select>
             </div>
             <div class="filter-field">
               <label for="cooldown-filter">cooldown</label>
               <select id="cooldown-filter" title="再処理の抑制期限（cooldown）が未来の未着手AWIだけ、またはそれ以外だけに限定する">
-                <option value="all">すべて</option>
-                <option value="yes">cooldown中</option>
-                <option value="no">cooldown中以外</option>
+                <option value="all">all</option>
+                <option value="yes">yes</option>
+                <option value="no">no</option>
               </select>
             </div>
             <div class="filter-field">
-              <label id="target-branch-filter-label" for="target-branch-filter" hidden>系統</label>
-              <select id="target-branch-filter" hidden><option value="">すべて</option></select>
+              <label id="target-branch-filter-label" for="target-branch-filter" hidden>target_branch</label>
+              <select id="target-branch-filter" hidden><option value="">all</option></select>
             </div>
           </div>
         </div>

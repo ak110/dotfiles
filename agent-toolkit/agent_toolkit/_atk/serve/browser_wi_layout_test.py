@@ -80,8 +80,8 @@ async def test_work_item_shows_cooldown_but_opens_detail_for_deadline(browser_ha
         for fragments in geometry["bounds"]
     ), geometry
     await row.locator(".entry-select").click()
-    # pyfltr: allow-comment 期限は生のISO8601ではなく、一覧・他画面と同じ書式で示す。
-    await expect(page.locator("#detail-metadata")).to_contain_text("cooldown_until2099-01-02 09:00")
+    # pyfltr: allow-comment 詳細のキーと値の欄は`atk wi show`と同じ保存値で示す（一覧の列は共通の日時の書式）。
+    await expect(page.locator("#detail-metadata")).to_contain_text("cooldown_until2099-01-02T00:00:10+00:00")
 
 
 @pytest.mark.cpu_limit(
