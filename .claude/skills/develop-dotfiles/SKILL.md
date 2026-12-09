@@ -322,10 +322,13 @@ pytestの分割間で所要に偏りがあれば本書「pytest分割の所要�
 ```sh
 uv run --frozen python scripts/check_file_lines.py --integration-base <統合先の完全OID>
 uv run --frozen python -E scripts/sync_generated_files.py && git diff --exit-code
+uv run --frozen python scripts/removed_paths_check.py <統合先の完全OID>
+uv run --frozen python scripts/removed_names_check.py <統合先の完全OID>
 uv run --frozen pytest -q -n 4 skill_reference_form_invariant_test.py agent_toolkit_reference_invariant_test.py agent_toolkit_reference_headings_invariant_test.py agent-toolkit/agent_toolkit/_hooks
 ```
 
 合成後はcommitのhookを通らないため、生成物の同期は生成し直して差分が出ないことで確かめる。
+一方のレーンが消した・改名したファイルや定義を他方のレーンの変更が参照する不整合は各レーンの検証では見えないため、残った参照を2つの検査で探す（所要は合わせて数秒）。
 見出し参照の試験は移った節への参照の失効を、`_hooks`の試験は通知と期待値の参照文字列のずれを検出する（高負荷時で約2分）。
 
 ## 公開前の検証
