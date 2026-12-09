@@ -13,7 +13,9 @@ TOLERANCE = 1.0
 
 _BOXES_SCRIPT = """(elements, keyAttribute) => elements.map((element, index) => {
   const rect = element.getBoundingClientRect();
+  const style = getComputedStyle(element);
   return {
+    contentLeft: rect.left + scrollX + parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth),
     key: (keyAttribute && element.getAttribute(keyAttribute)) || `${element.tagName}#${element.id || index}`,
     visible: rect.width > 0 && rect.height > 0,
     left: rect.left + scrollX, top: rect.top + scrollY, width: rect.width, height: rect.height,
@@ -49,14 +51,19 @@ def assert_unmoved(
     assert not moved, f"{context}: 操作していない要素が動いた: " + "; ".join(moved)
 
 
-def assert_aligned(boxes: dict[str, dict[str, typing.Any]], *, context: str, check_width: bool = True) -> None:
-    """同じ並びの同種の要素の左端（と幅）がそろうことを確かめる。  pyfltr: allow-comment"""
+def assert_aligned(
+    boxes: dict[str, dict[str, typing.Any]], *, context: str, check_width: bool = True, edge: str = "left"
+) -> None:
+    """同じ並びの同種の要素の左端（と幅）がそろうことを確かめる。  pyfltr: allow-comment
+
+    入力欄は枠の左端（`left`）、文字の始まりは余白の内側の左端（`contentLeft`）で比べる。
+    """
     assert len(boxes) >= 2, f"{context}: 整列を比べる要素が2つ未満です（{list(boxes)}）"
     first_key, first = next(iter(boxes.items()))
     misaligned = [
-        f"{key}: {_rect(box)}（基準 {first_key}: {_rect(first)}）"
+        f"{key}: {_rect(box)} {edge}={box[edge]:.1f}（基準 {first_key}: {edge}={first[edge]:.1f}）"
         for key, box in boxes.items()
-        if abs(box["left"] - first["left"]) > TOLERANCE or (check_width and abs(box["width"] - first["width"]) > TOLERANCE)
+        if abs(box[edge] - first[edge]) > TOLERANCE or (check_width and abs(box["width"] - first["width"]) > TOLERANCE)
     ]
     assert not misaligned, f"{context}: 左端か幅がそろわない: " + "; ".join(misaligned)
 

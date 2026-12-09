@@ -113,11 +113,15 @@ async def test_body_text_starts_at_one_left_edge(screen_harness: _ScreenHarness,
     await playwright.async_api.expect(page.locator("#process-loop-status-summary")).not_to_contain_text("取得中")
     await page.locator("#process-loop-transcript > *").first.wait_for(state="visible")
     await page.locator("#process-loop-intervene > summary").click()
-    edges = page.locator(
-        "#process-loop-status-heading, #process-loop-status-summary, #process-loop-transcript > :first-child,"
-        " #process-loop-intervene-form > :not([hidden]):first-of-type"
+    texts = await element_boxes(
+        page.locator("#process-loop-status-heading, #process-loop-status-summary, #process-loop-transcript > :first-child")
     )
-    assert_aligned(await element_boxes(edges), context=f"process-loopの本文の左端（幅{width}）", check_width=False)
+    # pyfltr: allow-comment 重ねた欄の最初の要素は、文字なら文字の始まり、注意書きの枠なら枠の左端を本文にそろえる。
+    first = page.locator("#process-loop-intervene-form > :not([hidden])").first
+    framed = await first.evaluate("element => element.classList.contains('notice')")
+    overlay = next(iter((await element_boxes(first)).values()))
+    texts["介入の欄の最初の要素"] = {**overlay, "contentLeft": overlay["left"] if framed else overlay["contentLeft"]}
+    assert_aligned(texts, context=f"process-loopの本文の左端（幅{width}）", check_width=False, edge="contentLeft")
 
     await page.goto(screen_harness.base_url + "/agents")
     host = page.locator("#agents-hosts > section").first
@@ -125,5 +129,8 @@ async def test_body_text_starts_at_one_left_edge(screen_harness: _ScreenHarness,
     await host.locator(".empty-state, .agent-list").first.wait_for(state="visible")
     edges = host.locator(":scope > .agent-host-heading, .empty-state, .agent-list > li:first-child")
     assert_aligned(
-        await element_boxes(edges), context=f"エージェントのホストの見出しと本文の左端（幅{width}）", check_width=False
+        await element_boxes(edges),
+        context=f"エージェントのホストの見出しと本文の左端（幅{width}）",
+        check_width=False,
+        edge="contentLeft",
     )
