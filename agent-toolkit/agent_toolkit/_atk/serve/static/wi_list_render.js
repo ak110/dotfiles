@@ -433,7 +433,7 @@ function renderEffectiveConditions() {
   else copy.removeAttribute('aria-describedby');
 }
 
-// pyfltr: allow-comment 条件の欄は利用者が条件検索を選んだ時だけ開く。検索欄への入力で条件検索へ移っても開かず、一覧の位置を動かさない。
+// pyfltr: allow-comment 条件の欄はユーザーが条件検索を選んだ時だけ開く。検索欄への入力で条件検索へ移っても開かず、一覧の位置を動かさない。
 export function setDisplayMode(mode, {openOptions = true} = {}) {
   if (wiState.displayMode !== mode) byId('wi-state-counts').hidden = true;
   const options = byId('wi-filter-options');
