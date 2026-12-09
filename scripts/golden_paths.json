@@ -34,6 +34,7 @@
       "owners": [
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor.py",
         "agent-toolkit/agent_toolkit/_atk/loop/cli.py",
+        "agent-toolkit/agent_toolkit/_atk/loop/orchestrator_identity.py",
         "agent-toolkit/agent_toolkit/_atk/loop/message_box.py",
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor_inbox.py",
         "agent-toolkit/agent_toolkit/_atk/loop/retention.py",
@@ -42,6 +43,7 @@
       "tests": [
         "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundary",
         "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_handoff_from_the_orchestrator_starts_a_successor_with_the_note",
+        "agent-toolkit/agent_toolkit/_atk/loop/orchestrator_identity_test.py::test_rerun_child_loads_agent_toolkit_without_inherited_pythonpath",
         "agent-toolkit/agent_toolkit/_atk/loop/process_loop_paths_test.py::test_a_passed_release_cutoff_wakes_the_orchestrator",
         "agent-toolkit/agent_toolkit/_atk/loop/supervisor_delivery_test.py::test_a_crash_after_delivery_repeats_items_with_the_same_ids",
         "agent-toolkit/agent_toolkit/_atk/loop/retention_test.py::test_records_past_the_retention_are_removed_but_pending_and_current_handoff_stay",
