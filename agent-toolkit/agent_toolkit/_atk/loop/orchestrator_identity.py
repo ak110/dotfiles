@@ -48,7 +48,13 @@ def environment(supervisor: str) -> dict[str, str]:
     """呼出元の環境を保ち、会話IDだけをスーパーバイザーの会話IDに替える。  pyfltr: allow-comment
 
     エージェント種別の判定（`CLAUDECODE`など）は呼出元のものを使う。
+    入口は起動層が足した配布rootの`PYTHONPATH`を戻した後に呼ぶため、子が`-m agent_toolkit.atk`を解決できるよう、
+    `children.environment`と同じく`direct_environment`で配布rootを`PYTHONPATH`へ入れ直す。
     """
-    env = {key: value for key, value in os.environ.items() if key not in delegated_session.CURRENT_CONVERSATION_ENVS}
+    from agent_toolkit._atk.loop import children  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import plugin_environment  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    caller = {key: value for key, value in os.environ.items() if key not in delegated_session.CURRENT_CONVERSATION_ENVS}
+    env = plugin_environment.direct_environment(children.PLUGIN_ROOT, caller)
     env["CLAUDE_CODE_SESSION_ID"] = supervisor
     return env
