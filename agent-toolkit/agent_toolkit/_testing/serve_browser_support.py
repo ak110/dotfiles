@@ -155,6 +155,18 @@ async def _observe_screen_requests(page: playwright.async_api.Page) -> None:
     )
 
 
+async def _wait_wi_initial_load(page: playwright.async_api.Page) -> None:
+    """WIの画面の初期読み込みを、購読の合図が遅れた時の取り直しと新規UWIの通知の基準の取得まで待つ。  pyfltr: allow-comment
+
+    画面は一覧を表示した後もこれらの取得を続け、一覧を描き直す。
+    接続の表示（`data-connected`）は取り直しの後に真になるが、取り直しが始める基準の取得は待たないため、
+    画面を開く前に`_observe_screen_requests`で要求を観測し、処理中の取得が無くなるまで待つ。
+    """
+    assert await page.evaluate("() => Boolean(window.__screenRequests)"), "_observe_screen_requests を画面を開く前に呼ぶ"
+    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await page.wait_for_function("() => window.__screenRequests.pending === 0")
+
+
 async def _wait_screen_requests_consumed(page: playwright.async_api.Page, streams: tuple[str, ...]) -> None:
     await page.wait_for_function(
         """paths => {

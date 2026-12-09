@@ -13,6 +13,8 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
     _BrowserHarness,
+    _observe_screen_requests,
+    _wait_wi_initial_load,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
@@ -80,7 +82,10 @@ async def _render_all_chips(harness: _BrowserHarness) -> playwright.async_api.Lo
 
     await page.route("**/api/entries?*", with_all_flags)
     await page.set_viewport_size({"width": 1280, "height": 840})
+    await _observe_screen_requests(page)
     await page.goto(harness.base_url + "/")
+    # pyfltr: allow-comment 経路の差し替えが応答を待つ間に試験が終わらないよう、初期読み込みの取得を終えてから測る。
+    await _wait_wi_initial_load(page)
     row = page.locator(".entry-row").filter(has=page.locator('.entry-select[data-key="all-chips.md"]'))
     await playwright.async_api.expect(row.locator(".status-cell > .unanswered-badge")).to_be_visible()
     return row

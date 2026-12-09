@@ -21,8 +21,10 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pyli
     _browser_fixture,
     _BrowserHarness,
     _BrowserOperations,
+    _observe_screen_requests,
     _open_filters,
     _serve,
+    _wait_wi_initial_load,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
@@ -61,6 +63,8 @@ async def test_global_error_closed_during_sync_restores_refresh_focus(
         await page.locator("#detail-dialog").get_by_role("button", name="削除", exact=True).click()
         await page.locator("#delete-submit-button").click()
         await playwright.async_api.expect(page.locator("#operation-notice")).to_contain_text("削除しました。")
+        # pyfltr: allow-comment 通知を閉じたフォーカスは通知を出した行へ戻るため、削除後の一覧の再取得で行が消えてから閉じる。
+        await playwright.async_api.expect(page.locator('.entry-select[data-key="awi.md"]')).to_have_count(0)
 
         await close_button.focus()
         await close_button.click()
@@ -263,7 +267,10 @@ async def test_work_item_list_failure_names_server_and_operation(screen_harness:
 @pytest.mark.asyncio(loop_scope="session")
 async def test_detail_retry_preserves_unsaved_input(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
+    await _observe_screen_requests(page)
     await page.goto(browser_harness.base_url + "/")
+    # pyfltr: allow-comment 合図が遅れた時の取り直しは開いた詳細も取り直すため、初期読み込みを終えてから取得回数を数える。
+    await _wait_wi_initial_load(page)
     await page.locator('.entry-select[data-key="awi.md"]').click()
     detail = page.locator("#detail-dialog")
     await detail.get_by_role("button", name="編集", exact=True).click()

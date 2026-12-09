@@ -145,6 +145,7 @@ function renderEntry(entry) {
   item.className = 'entry-row list-row';
   item.dataset.terminal = String(TERMINAL_STATES.has(entry.state));
   item.setAttribute('role', 'row');
+  if (wiState.detailPendingKeys.has(entryKey(entry))) item.setAttribute('aria-busy', 'true');
   const button = document.createElement('a');
   button.href = entryPageUrl(entry);
   button.className = 'entry-select';

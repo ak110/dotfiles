@@ -37,6 +37,15 @@ function updateCurrentRowSelection() {
   });
 }
 
+function markDetailPending(key, delta) {
+  const count = (wiState.detailPendingKeys.get(key) || 0) + delta;
+  if (count > 0) wiState.detailPendingKeys.set(key, count);
+  else wiState.detailPendingKeys.delete(key);
+  const row = entryButtonForKey(key)?.closest('.entry-row');
+  if (count > 0) row?.setAttribute('aria-busy', 'true');
+  else row?.removeAttribute('aria-busy');
+}
+
 export function entryButtonForKey(key) {
   return Array.from(document.querySelectorAll('.entry-select')).find(button => button.dataset.key === key) || null;
 }
@@ -331,10 +340,8 @@ export async function selectEntry(entry, origin = null, {ignoreNotFound = false,
   clearDialogMessages('detail');
   wiState.detailRequestPending = true;
   renderListLoading();
-  const pendingRow = origin?.closest('.entry-row');
-  if (pendingRow) {
-    pendingRow.setAttribute('aria-busy', 'true');
-  }
+  const pendingKey = origin?.closest('.entry-row') ? entryKey(entry) : '';
+  if (pendingKey) markDetailPending(pendingKey, 1);
   try {
     const payload = await api(`/api/entries/${encodeURIComponent(entry.filename)}`);
     if (!requestIsCurrent()) return;
@@ -355,9 +362,7 @@ export async function selectEntry(entry, origin = null, {ignoreNotFound = false,
     }
     else setDisplayedReadError('wi', 'detail', 'WIの詳細を取得できません。', () => selectEntry(entry, origin, {ignoreNotFound, recovering: true}));
   } finally {
-    if (pendingRow) {
-      pendingRow.removeAttribute('aria-busy');
-    }
+    if (pendingKey) markDetailPending(pendingKey, -1);
     if (requestIsCurrent()) {
       wiState.detailRequestPending = false;
       renderListLoading();

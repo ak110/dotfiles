@@ -17,6 +17,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pyli
     _open_filters,
     _shift_click_default_prevented,
     _wait_screen_requests_consumed,
+    _wait_wi_initial_load,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
@@ -213,6 +214,7 @@ async def test_copy_all_is_above_individual_copy(browser_harness: _BrowserHarnes
     await _observe_screen_requests(page)
     await page.goto(browser_harness.base_url + "/")
     await _wait_screen_requests_consumed(page, ("/api/events",))
+    await _wait_wi_initial_load(page)
     button = page.get_by_role("button", name="フィルターに一致する全ページをコピー", exact=True)
     individual = page.locator("#entry-list .entry-copy").first
     await playwright.async_api.expect(button).to_be_visible()

@@ -42,6 +42,8 @@ export const wiState = {
   listLoadingVisible: false,
   listRequestPending: false,
   detailRequestPending: false,
+  // 詳細を取得中の行の項目ごとの件数。取得中に一覧を描き直しても、新しい行へ取得中の表示を引き継ぐ。 pyfltr: allow-comment
+  detailPendingKeys: new Map(),
   userListOperationGeneration: 0,
   userListOperationPending: false,
   externalListReloadPending: false,

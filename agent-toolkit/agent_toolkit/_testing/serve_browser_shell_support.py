@@ -7,6 +7,7 @@ from agent_toolkit._testing.serve_browser_harness_support import _ScreenHarness
 from agent_toolkit._testing.serve_browser_support import (
     _observe_screen_requests,
     _wait_screen_requests_consumed,
+    _wait_wi_initial_load,
 )
 
 _NAV_LINK_METRICS = """links => links.map(link => {
@@ -46,6 +47,8 @@ async def _open_screen(harness: _ScreenHarness, screen: str) -> None:
         "&& window.__screenRequests.completed[listing] > 0",
         arg=[events, listing],
     )
+    if screen == "wi":
+        await _wait_wi_initial_load(page)
 
 
 async def _resynchronize_visible(page: playwright.async_api.Page, screen: str, *, timeout: float = 10_000) -> None:

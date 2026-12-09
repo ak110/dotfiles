@@ -14,7 +14,9 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
     _BrowserHarness,
+    _observe_screen_requests,
     _open_filters,
+    _wait_wi_initial_load,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _wait_for_detail_reload_deferred
 
@@ -311,7 +313,10 @@ async def test_waiting_save_response_lost_keeps_confirmation_in_reach(
     name = "20200101-010000-001.md" if lookup_without_retry else "20261128-010000-001.md"
     path = _question(harness.root, name)
     page = harness.page
+    await _observe_screen_requests(page)
     await page.goto(harness.base_url + "/")
+    # pyfltr: allow-comment 合図が遅れた時の取り直しは開いた詳細も読み直すため、初期読み込みを終えてから操作する。
+    await _wait_wi_initial_load(page)
     if lookup_without_retry:
         await page.get_by_role("radio", name="条件検索", exact=True).check()
         await _open_filters(page)
