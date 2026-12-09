@@ -213,7 +213,16 @@ def commit_values_by_path(
         if isinstance(revision, list)
         else resolve_commit(local_worktree, revision)
     )
-    return dict.fromkeys(paths, resolved)
+    if not discover:
+        return dict.fromkeys(paths, resolved)
+    # 指定したcommitに加え、同じWIの印を持つcommitも記録し、指定の漏れで対応commitが欠けないようにする。  pyfltr: allow-comment
+    specified = resolved if isinstance(resolved, list) else [resolved]
+    combined: dict[pathlib.Path, CommitMetadata | list[CommitMetadata] | None] = {}
+    for path in paths:
+        trailers = _trailer_commits(local_worktree, path.name)
+        known = {commit.short_oid for commit in trailers}
+        combined[path] = [*trailers, *(commit for commit in specified if commit.short_oid not in known)]
+    return combined
 
 
 def invalidate_repo_bound_metadata(original: str, updated: str) -> str:
