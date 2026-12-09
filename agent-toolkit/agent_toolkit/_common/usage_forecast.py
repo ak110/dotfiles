@@ -28,6 +28,37 @@ def _finite_number(value: Any) -> float | None:
     return result if math.isfinite(result) else None
 
 
+_CLAUDE_KIND_SECONDS = {
+    "session": claude_usage_limit.FIVE_HOUR_SECONDS,
+    "weekly_all": WEEK_SECONDS,
+    "weekly_scoped": WEEK_SECONDS,
+}
+
+
+def window_duration_seconds(window_id: Any) -> int | None:
+    """窓の識別子から窓の期間（秒）を返す。分からなければNoneを返す。  pyfltr: allow-comment
+
+    観測の`duration_seconds`が欠けるか`null`の時に、選択・見込み・表示が同じ期間を補うための唯一の対応である。
+    Claudeの識別子は`REPORT_WINDOWS`で種類へ正規化してから引く（`seven_day`は週次、`five_hour`は`session`）。
+    """
+    kind = str(window_id or "")
+    kind = claude_usage_limit.REPORT_WINDOWS.get(kind, (kind,))[0]
+    if kind in _CLAUDE_KIND_SECONDS:
+        return _CLAUDE_KIND_SECONDS[kind]
+    if "weekly" in kind:
+        return WEEK_SECONDS
+    if "five_hour" in kind:
+        return claude_usage_limit.FIVE_HOUR_SECONDS
+    return None
+
+
+def _with_duration(window: dict[str, Any], seconds: int | None) -> dict[str, Any]:
+    duration = _finite_number(window.get("duration_seconds"))
+    if (duration is None or duration <= 0) and seconds is not None:
+        window["duration_seconds"] = seconds
+    return window
+
+
 def forecast(window: Mapping[str, Any], now: float | None = None) -> Forecast:
     current = time.time() if now is None else now
     reset = _finite_number(window.get("resets_at"))
@@ -38,11 +69,8 @@ def forecast(window: Mapping[str, Any], now: float | None = None) -> Forecast:
         return Forecast("reached", at=current)
     duration = _finite_number(window.get("duration_seconds"))
     if duration is None or duration <= 0:
-        window_id = str(window.get("window_id") or "")
-        if "weekly" in window_id:
-            duration = 7 * 86400.0
-        elif "five_hour" in window_id:
-            duration = float(claude_usage_limit.FIVE_HOUR_SECONDS)
+        fallback = window_duration_seconds(window.get("window_id"))
+        duration = None if fallback is None else float(fallback)
     if percent is None or reset is None or duration is None or duration <= 0:
         return Forecast("missing")
     if percent == 0:
@@ -118,8 +146,7 @@ def claude_weekly_window(
     for window in matched:
         kind = window.get("window_id")
         if kind in {"weekly_all", "seven_day"}:
-            window.setdefault("duration_seconds", WEEK_SECONDS)
-            return _carried(window, matched)
+            return _carried(_with_duration(window, window_duration_seconds(kind)), matched)
     return None
 
 
@@ -136,7 +163,9 @@ def claude_five_hour_window(
         ),
         None,
     )
-    return None if window is None else _carried(window, matched)
+    if window is None:
+        return None
+    return _carried(_with_duration(window, window_duration_seconds(window.get("window_id"))), matched)
 
 
 def codex_weekly_window(
@@ -147,8 +176,7 @@ def codex_weekly_window(
         duration = _finite_number(window.get("duration_seconds"))
         kind = str(window.get("window_id") or "")
         if duration == WEEK_SECONDS or "secondary" in kind or "weekly" in kind:
-            window.setdefault("duration_seconds", WEEK_SECONDS)
-            return window
+            return _with_duration(window, WEEK_SECONDS)
     return None
 
 
