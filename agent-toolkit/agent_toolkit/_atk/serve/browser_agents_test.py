@@ -420,6 +420,34 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_agent_elapsed_only_change_keeps_rows(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    elapsed = {"root": "5s", "child": "3s"}
+
+    async def agents(route: playwright.async_api.Route) -> None:
+        child = {"id": "child", "name": "委譲先", "status": "running", "elapsed": elapsed["child"], "depth": 1}
+        root = {"id": "root", "name": "会話", "status": "running", "elapsed": elapsed["root"], "children": [child]}
+        await route.fulfill(json={"roots": [root]})
+
+    await page.route("**/api/agents/list?*", agents)
+    await page.clock.install()
+    await page.goto(screen_harness.base_url + "/agents")
+    expect = playwright.async_api.expect
+    panel = page.locator("#agents-hosts")
+    child_row = panel.locator('[data-agent-id="child"] > .agent-row')
+    await expect(child_row.locator(".agent-elapsed .agent-value")).to_have_text("3s")
+    held = await child_row.element_handle()
+    assert held is not None
+    elapsed.update(root="1m7s", child="1m5s")
+    await page.clock.fast_forward(2100)
+    await expect(child_row.locator(".agent-elapsed .agent-value")).to_have_text("1m5s")
+    await expect(panel.locator('[data-agent-id="root"] > .agent-row .agent-elapsed')).to_have_attribute("title", "1m7s")
+    assert await held.evaluate("node => node.isConnected")
+    await expect(child_row.locator(".agent-elapsed")).to_have_attribute("title", "1m5s")
+    await expect(child_row.locator(".agent-elapsed .visually-hidden")).to_have_text("経過時間: ")
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_agent_row_values_match_shared_statusline_contract(screen_harness: _ScreenHarness) -> None:
     path = pathlib.Path(__file__).resolve().parents[4] / "rust/claude-statusline/testdata/agents_server_state.json"
     contract = json.loads(path.read_text(encoding="utf-8"))
