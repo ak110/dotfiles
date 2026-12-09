@@ -81,7 +81,7 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 - 公開の実行者と時機は`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」「CI修正」に従う。
 - dotfilesの公開担当の返却を受けたら、`agent-toolkit:process-loop-upkeep/references/dotfiles-publication.md`で公開単位ごとの全ホストの区分を検収する。
 - 統合と公開を終えたレーンは`atk lane delete`で片付け、残りと誤動作・破損時の回復は`agent-toolkit:process-loop-upkeep/references/resource-recovery.md`に従う。
-- 担当の終了は`atk agents wait`で待たず、コマンドもバックグラウンドで実行せずにturnを終える（残ると伝言が届かない）。
+- 担当の終了は`atk agents wait`で待たずにturnを終える（スーパーバイザーが次の伝言で送る）。
 - 担当が待ち条件を書いた`blocked`を報告したら、受け取った時点で、その条件を観測して担当へ伝える主体（オーケストレーター）と契機を決める。
   待っても解消しない判断事項は待ちにせず、その場で決めるか事前承認型UWIにする。
 
