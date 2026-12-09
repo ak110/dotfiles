@@ -579,7 +579,11 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         _print_named_staleness(args, private_notes, filenames)
         return
     texts = EntryTexts()
-    all_entries = tuple(_wi_entries.iter_entries(private_notes, WI_STATES, None, texts=texts, indexed=True))
+    undecodable: list[pathlib.Path] = []
+    all_entries = tuple(
+        _wi_entries.iter_entries(private_notes, WI_STATES, None, texts=texts, indexed=True, on_undecodable=undecodable.append)
+    )
+    _wi_entries.warn_undecodable(undecodable)
     configured = getattr(args, "configured_repos", False)
     repositories = _config.resolve_configured_repositories() if configured else None
 

@@ -2,7 +2,7 @@ import dataclasses
 import datetime
 import pathlib
 import sys
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.serve import entry_index
@@ -133,7 +133,12 @@ def iter_entries(
     *,
     texts: EntryTexts | None = None,
     indexed: bool = False,
+    on_undecodable: Callable[[pathlib.Path], None] | None = None,
 ) -> Iterator[tuple[pathlib.Path, str, str, str, str | None]]:
+    """作業項目を状態・対象repo・種別で限定して返す。  pyfltr: allow-comment
+
+    `on_undecodable`を渡すと、UTF-8として読めない項目はその呼び出しへ渡して除外する。渡さなければ例外を送出する。
+    """
     matcher = _wi_filters.TargetRepoMatcher(filter_repo)
     entry_types = {entry_type} if isinstance(entry_type, str) else set(entry_type)
     texts = texts if texts is not None else EntryTexts()
@@ -159,10 +164,10 @@ def iter_entries(
                     for entry in cached
                 )
                 if not warnings
-                else ((path, texts.read(path)) for path in iter_entry_paths(private_notes))
+                else _read_entries(private_notes, texts, on_undecodable)
             )
     else:
-        rows = ((path, texts.read(path)) for path in iter_entry_paths(private_notes))
+        rows = _read_entries(private_notes, texts, on_undecodable)
     for path, text in rows:
         state = "inbox" if parse_frontmatter(text) is None else entry_state_of(path, text)
         if state not in selected_states:
@@ -174,6 +179,29 @@ def iter_entries(
         if "all" not in entry_types and actual_type not in entry_types:
             continue
         yield path, target_repo, text, state, actual_type
+
+
+def _read_entries(
+    private_notes: pathlib.Path, texts: EntryTexts, on_undecodable: Callable[[pathlib.Path], None] | None
+) -> Iterator[tuple[pathlib.Path, EntryText]]:
+    for path in iter_entry_paths(private_notes):
+        try:
+            text = texts.read(path)
+        except UnicodeDecodeError:
+            if on_undecodable is None:
+                raise
+            on_undecodable(path)
+            continue
+        yield path, text
+
+
+def warn_undecodable(paths: Iterable[pathlib.Path]) -> None:
+    """一覧から除外した読めない項目を、atk serveの一覧と同じ理由と次の操作で警告する。  pyfltr: allow-comment"""
+    for path in paths:
+        _outcome.report_warning(
+            f"一覧から除外したファイル: UTF-8として読み取れません: {path}",
+            next_action=f"{path}を別名で複製して元の内容を保全し、内容をUTF-8として保存し直す",
+        )
 
 
 type EntryRecord = tuple[pathlib.Path, str, str, str, str | None]

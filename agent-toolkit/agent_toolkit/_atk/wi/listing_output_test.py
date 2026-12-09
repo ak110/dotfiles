@@ -11,7 +11,7 @@ import pytest
 from _pytest.capture import CaptureResult
 
 from agent_toolkit import atk
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.atk_support import _make_subprocess_fake
 from agent_toolkit._testing.wi_listing_support import _AGENT_ENVIRONMENT_VARIABLES
 from agent_toolkit._testing.wi_listing_support import _clear_agent_environment as _clear_agent_environment
@@ -260,6 +260,21 @@ def test_list_summary_only_outputs_filename_and_summary(
         {"filename": "z-awi.md", "summary": "AWIの要約"},
     ]
     assert not captured.err
+
+
+def test_list_warns_about_undecodable_entry_and_lists_the_rest(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """UTF-8として読めない項目が1件あっても警告して残りを一覧し、終了コードは0のまま。  pyfltr: allow-comment"""
+    notes = _setup_notes(tmp_path)
+    _write_awi_file(notes, "z-awi.md", body="AWIの要約")
+    broken = wi_entry_files.entry_path(notes, "broken.md")
+    broken.write_bytes(b"\xff")
+
+    captured = _run_wi(capsys, tmp_path, 0, ["wi", "list", "--summary-only", "--skip-pull"])
+    assert [json.loads(line) for line in captured.out.splitlines()] == [{"filename": "z-awi.md", "summary": "AWIの要約"}]
+    assert f"一覧から除外したファイル: UTF-8として読み取れません: {broken}" in captured.err
 
 
 @pytest.mark.parametrize("options", [["--jsonl", "--count"], ["--summary-only", "--count"], ["--summary-only", "--jsonl"]])
