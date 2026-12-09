@@ -6,7 +6,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from pytools._internal import post_apply_outcome
+from pytools._internal import http_retry, post_apply_outcome
 from pytools._internal import setup_statusline_binary as mod
 
 
@@ -17,6 +17,13 @@ def _client(handler) -> httpx.Client:
 @pytest.fixture(autouse=True)
 def _without_working_tree(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("CHEZMOI_WORKING_TREE", raising=False)
+    monkeypatch.delenv("DOTFILES_STATUSLINE_DOWNLOAD_URL", raising=False)
+    monkeypatch.setattr(mod.common, "find_dotfiles_root", lambda: None)
+    monkeypatch.setattr(http_retry.time, "sleep", lambda _seconds: None)
+
+
+_VERSION = "1.2.3"
+_RELEASE_URL = f"https://github.com/ak110/dotfiles/releases/download/statusline-v{_VERSION}/{mod._ASSET_NAME}"  # noqa: SLF001  # pylint: disable=protected-access
 
 
 def _git(repo: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
@@ -36,7 +43,7 @@ def _make_git_repo(tmp_path: Path) -> Path:
     _git(repo, ["config", "user.name", "test"])
     manifest = repo / "rust" / "claude-statusline" / "Cargo.toml"
     manifest.parent.mkdir(parents=True)
-    manifest.write_text("[package]\nname = 'claude-statusline'\n", encoding="utf-8")
+    manifest.write_text(f"[package]\nname = 'claude-statusline'\nversion = '{_VERSION}'\n", encoding="utf-8")
     _git(repo, ["add", "rust/claude-statusline/Cargo.toml"])
     _git(repo, ["commit", "-m", "initial"])
     _git(repo, ["switch", "-c", "develop"])
@@ -63,11 +70,11 @@ def _stage_statusline_change(repo: Path) -> None:
 def _prepare_install_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[Path, Path, Path]:
     install_dir = tmp_path / "install"
     install_path = install_dir / ("claude-statusline.exe" if mod.sys.platform == "win32" else "claude-statusline")
-    etag_path = install_dir / ".claude-statusline.etag"
+    marker_path = install_dir / ".claude-statusline.release"
     monkeypatch.setattr(mod, "_INSTALL_DIR", install_dir)
     monkeypatch.setattr(mod, "_INSTALL_PATH", install_path)
-    monkeypatch.setattr(mod, "_ETAG_PATH", etag_path)
-    return install_dir, install_path, etag_path
+    monkeypatch.setattr(mod, "_MARKER_PATH", marker_path)
+    return install_dir, install_path, marker_path
 
 
 class _GitAndMiseStub:
@@ -191,7 +198,7 @@ def test_develop_without_statusline_diff_uses_release_download(monkeypatch: pyte
         assert mod.run(client=client).changed is True
 
     assert install_path.read_bytes() == b"RELEASE"
-    assert requested_urls
+    assert requested_urls == [_RELEASE_URL]
 
 
 def test_develop_without_mise_uses_release_download(
@@ -213,7 +220,7 @@ def test_develop_without_mise_uses_release_download(
         assert mod.run(client=client).changed is True
 
     assert install_path.read_bytes() == b"RELEASE"
-    assert "miseが見つからないため、GitHub Releaseのバイナリを取得します" in caplog.text
+    assert "miseが見つからないため、origin/masterのバージョンのGitHub Releaseを取得します" in caplog.text
 
 
 def test_ignored_untracked_file_uses_release_download(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -254,7 +261,9 @@ def test_non_develop_branch_uses_release_download(monkeypatch: pytest.MonkeyPatc
 
 def test_non_git_working_tree_uses_release_download(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     working_tree = tmp_path / "not-repository"
-    working_tree.mkdir()
+    manifest = working_tree / "rust" / "claude-statusline" / "Cargo.toml"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(f"[package]\nversion = '{_VERSION}'\n", encoding="utf-8")
     _, install_path, _ = _prepare_install_paths(monkeypatch, tmp_path)
 
     def handler(_request: httpx.Request) -> httpx.Response:
@@ -290,10 +299,10 @@ def test_build_failure_preserves_existing_binary(
     """ローカルビルド失敗時は既存バイナリを保持する。"""
     repo = _make_git_repo(tmp_path)
     _write_statusline_change(repo)
-    _, install_path, etag_path = _prepare_install_paths(monkeypatch, tmp_path)
+    _, install_path, marker_path = _prepare_install_paths(monkeypatch, tmp_path)
     install_path.parent.mkdir(parents=True)
     install_path.write_bytes(b"OLD")
-    etag_path.write_text('"release"', encoding="utf-8")
+    marker_path.write_text("statusline-v1.2.3 old\n", encoding="utf-8")
     monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(repo))
     stub = _GitAndMiseStub(build_returncode=1)
     stub.install(monkeypatch)
@@ -303,7 +312,7 @@ def test_build_failure_preserves_existing_binary(
     assert "ビルド" in caplog.text
 
     assert install_path.read_bytes() == b"OLD"
-    assert etag_path.read_text(encoding="utf-8") == '"release"'
+    assert marker_path.read_text(encoding="utf-8") == "statusline-v1.2.3 old\n"
 
 
 def test_missing_build_artifact_preserves_existing_binary(
@@ -325,18 +334,17 @@ def test_missing_build_artifact_preserves_existing_binary(
     assert install_path.read_bytes() == b"OLD"
 
 
-def test_atomic_replace_failure_preserves_existing_binary_and_invalidates_etag(
+def test_atomic_replace_failure_preserves_existing_binary_and_invalidates_marker(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """原子的配置が失敗しても既存バイナリを保持し、ETagを無効化する。"""
     repo = _make_git_repo(tmp_path)
     _write_statusline_change(repo)
-    _, install_path, etag_path = _prepare_install_paths(monkeypatch, tmp_path)
+    _, install_path, marker_path = _prepare_install_paths(monkeypatch, tmp_path)
     install_path.parent.mkdir(parents=True)
     install_path.write_bytes(b"OLD")
-    etag_path.write_text('"release"', encoding="utf-8")
+    marker_path.write_text("statusline-v1.2.3 old\n", encoding="utf-8")
     monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(repo))
     stub = _GitAndMiseStub()
     stub.install(monkeypatch)
@@ -351,73 +359,169 @@ def test_atomic_replace_failure_preserves_existing_binary_and_invalidates_etag(
     assert "配置" in caplog.text
 
     assert install_path.read_bytes() == b"OLD"
-    assert not etag_path.exists()
+    assert not marker_path.exists()
 
 
-class TestRun:
-    """`run()`のダウンロード・冪等スキップ・失敗時フォールバックを検証する。"""
-
-    def test_fresh_install_writes_binary_and_etag(self, tmp_path, monkeypatch: pytest.MonkeyPatch):
-        install_dir = tmp_path / "bin"
-        monkeypatch.setattr(mod, "_INSTALL_DIR", install_dir)
-        monkeypatch.setattr(mod, "_INSTALL_PATH", install_dir / "claude-statusline")
-        monkeypatch.setattr(mod, "_ETAG_PATH", install_dir / ".claude-statusline.etag")
-
-        def handler(_request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, content=b"BINARY", headers={"etag": '"abc123"'})
-
-        with _client(handler) as client:
-            assert mod.run(client=client).changed is True
-        assert (install_dir / "claude-statusline").read_bytes() == b"BINARY"
-        assert (install_dir / ".claude-statusline.etag").read_text(encoding="utf-8") == '"abc123"'
-
-    def test_matching_etag_returns_304_and_skips_write(self, tmp_path, monkeypatch: pytest.MonkeyPatch):
-        install_dir = tmp_path / "bin"
-        install_dir.mkdir()
-        binary_path = install_dir / "claude-statusline"
-        binary_path.write_bytes(b"OLD")
-        etag_path = install_dir / ".claude-statusline.etag"
-        etag_path.write_text('"abc123"', encoding="utf-8")
-        monkeypatch.setattr(mod, "_INSTALL_DIR", install_dir)
-        monkeypatch.setattr(mod, "_INSTALL_PATH", binary_path)
-        monkeypatch.setattr(mod, "_ETAG_PATH", etag_path)
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            assert request.headers.get("if-none-match") == '"abc123"'
-            return httpx.Response(304)
-
-        with _client(handler) as client:
-            assert mod.run(client=client).changed is False
-        assert binary_path.read_bytes() == b"OLD"
-
-    def test_network_failure_returns_false_without_raising(self, tmp_path, monkeypatch: pytest.MonkeyPatch):
-        install_dir = tmp_path / "bin"
-        monkeypatch.setattr(mod, "_INSTALL_DIR", install_dir)
-        monkeypatch.setattr(mod, "_INSTALL_PATH", install_dir / "claude-statusline")
-        monkeypatch.setattr(mod, "_ETAG_PATH", install_dir / ".claude-statusline.etag")
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            raise httpx.ConnectError("boom", request=request)
-
-        with _client(handler) as client:
-            assert mod.run(client=client).changed is False
+def _track(repo: Path, upstream: str) -> None:
+    _git(repo, ["remote", "add", "origin", str(repo)])
+    _git(repo, ["update-ref", f"refs/remotes/origin/{upstream}", "HEAD"])
+    _git(repo, ["branch", "--set-upstream-to", f"origin/{upstream}"])
 
 
-class TestDownloadUrlOverride:
-    """`DOTFILES_STATUSLINE_DOWNLOAD_URL`によるダウンロードURLオーバーライドを検証する。"""
+def _master_tree(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[Path, Path, Path]:
+    repo = _make_git_repo(tmp_path)
+    _git(repo, ["switch", "master"])
+    _track(repo, "master")
+    monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(repo))
+    monkeypatch.setattr(mod.setup_mise, "find_mise_binary", lambda: pytest.fail("miseを呼び出している"))
+    _, install_path, marker_path = _prepare_install_paths(monkeypatch, tmp_path)
+    return repo, install_path, marker_path
 
-    def test_override_url_is_used_when_set(self, tmp_path, monkeypatch: pytest.MonkeyPatch):
-        install_dir = tmp_path / "bin"
-        monkeypatch.setattr(mod, "_INSTALL_DIR", install_dir)
-        monkeypatch.setattr(mod, "_INSTALL_PATH", install_dir / "claude-statusline")
-        monkeypatch.setattr(mod, "_ETAG_PATH", install_dir / ".claude-statusline.etag")
-        monkeypatch.setenv("DOTFILES_STATUSLINE_DOWNLOAD_URL", "http://127.0.0.1:9/override")
-        requested_urls: list[str] = []
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            requested_urls.append(str(request.url))
-            return httpx.Response(200, content=b"BINARY")
+def test_master_upstream_downloads_named_release_and_skips_same_content(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, install_path, marker_path = _master_tree(monkeypatch, tmp_path)
+    requested_urls: list[str] = []
 
-        with _client(handler) as client:
-            assert mod.run(client=client).changed is True
-        assert requested_urls == ["http://127.0.0.1:9/override"]
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested_urls.append(str(request.url))
+        return httpx.Response(200, content=b"RELEASE")
+
+    with _client(handler) as client:
+        assert mod.run(client=client).changed is True
+        assert marker_path.read_text(encoding="utf-8").startswith(f"statusline-v{_VERSION} ")
+        assert mod.run(client=client) == post_apply_outcome.PostApplyOutcome()
+        install_path.write_bytes(b"BROKEN")
+        assert mod.run(client=client).changed is True
+
+    assert install_path.read_bytes() == b"RELEASE"
+    assert requested_urls == [_RELEASE_URL, _RELEASE_URL]
+
+
+def test_master_upstream_missing_release_fails_without_replacing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _, install_path, _ = _master_tree(monkeypatch, tmp_path)
+    install_path.parent.mkdir(parents=True)
+    install_path.write_bytes(b"OLD")
+    requested_urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested_urls.append(str(request.url))
+        return httpx.Response(404)
+
+    with _client(handler) as client:
+        outcome = mod.run(client=client)
+
+    assert outcome.failure is not None and f"statusline-v{_VERSION}" in outcome.failure
+    assert not outcome.changed
+    assert requested_urls == [_RELEASE_URL]
+    assert install_path.read_bytes() == b"OLD"
+
+
+@pytest.mark.parametrize("upstream", ["develop", "upgrade-check"])
+def test_missing_release_outside_master_upstream_keeps_binary_with_notice(
+    upstream: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    repo = _make_git_repo(tmp_path)
+    _git(repo, ["switch", "-c", upstream] if upstream != "develop" else ["switch", "develop"])
+    _track(repo, upstream)
+    monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(repo))
+    _, install_path, _ = _prepare_install_paths(monkeypatch, tmp_path)
+    install_path.parent.mkdir(parents=True)
+    install_path.write_bytes(b"OLD")
+
+    with _client(lambda _request: httpx.Response(404)) as client:
+        outcome = mod.run(client=client)
+
+    assert outcome.failure is None and not outcome.changed
+    [notice] = outcome.notices
+    assert notice.message == (
+        f"statusline: 対応するCI成果物が見つからない（statusline-v{_VERSION}）。"
+        "対象タグのCIと公開の状態を確認する。既存のバイナリを維持した。"
+    )
+    assert install_path.read_bytes() == b"OLD"
+
+
+@pytest.mark.parametrize("failure", [429, 500, 503, httpx.ConnectError, httpx.ReadTimeout])
+def test_transient_failure_is_retried_until_release_is_installed(
+    failure: int | type[httpx.TransportError], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, install_path, _ = _master_tree(monkeypatch, tmp_path)
+    requested_urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested_urls.append(str(request.url))
+        if len(requested_urls) < 4:
+            if isinstance(failure, int):
+                return httpx.Response(failure)
+            raise failure("一時的な通信障害", request=request)
+        return httpx.Response(200, content=b"RELEASE")
+
+    with _client(handler) as client:
+        assert mod.run(client=client).changed is True
+    assert requested_urls == [_RELEASE_URL] * 4
+    assert install_path.read_bytes() == b"RELEASE"
+
+
+def test_persistent_transient_failure_warns_and_keeps_binary(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _, install_path, _ = _master_tree(monkeypatch, tmp_path)
+    install_path.parent.mkdir(parents=True)
+    install_path.write_bytes(b"OLD")
+    requested_urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested_urls.append(str(request.url))
+        raise httpx.ConnectError("boom", request=request)
+
+    with caplog.at_level("WARNING"), _client(handler) as client:
+        assert mod.run(client=client) == post_apply_outcome.PostApplyOutcome()
+    assert len(requested_urls) == 4
+    assert "バイナリ取得に失敗" in caplog.text
+    assert install_path.read_bytes() == b"OLD"
+
+
+def test_develop_without_mise_downloads_origin_master_version(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    repo = _make_git_repo(tmp_path)
+    manifest = repo / "rust" / "claude-statusline" / "Cargo.toml"
+    manifest.write_text(manifest.read_text(encoding="utf-8").replace(_VERSION, "9.9.9"), encoding="utf-8")
+    _prepare_install_paths(monkeypatch, tmp_path)
+    monkeypatch.setenv("CHEZMOI_WORKING_TREE", str(repo))
+    monkeypatch.setattr(mod.setup_mise, "find_mise_binary", lambda: None)
+    requested_urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested_urls.append(str(request.url))
+        return httpx.Response(200, content=b"RELEASE")
+
+    with _client(handler) as client:
+        assert mod.run(client=client).changed is True
+    assert requested_urls == [_RELEASE_URL]
+
+
+def test_unknown_working_tree_warns_without_download(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    _prepare_install_paths(monkeypatch, tmp_path)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        pytest.fail("取得するリリースを特定できないまま取得している")
+
+    with caplog.at_level("WARNING"), _client(handler) as client:
+        assert mod.run(client=client) == post_apply_outcome.PostApplyOutcome()
+    assert "取得するリリースを特定できない" in caplog.text
+
+
+def test_override_url_is_used_when_set(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _prepare_install_paths(monkeypatch, tmp_path)
+    monkeypatch.setenv("DOTFILES_STATUSLINE_DOWNLOAD_URL", "http://127.0.0.1:9/override")
+    requested_urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested_urls.append(str(request.url))
+        return httpx.Response(200, content=b"BINARY")
+
+    with _client(handler) as client:
+        assert mod.run(client=client).changed is True
+    assert requested_urls == ["http://127.0.0.1:9/override"]

@@ -9,7 +9,7 @@ import sys
 
 lazy import httpx
 
-from pytools._internal import common, post_apply_outcome
+from pytools._internal import common, http_retry, post_apply_outcome
 
 _TAG = "atk-launcher"
 _SOURCE = pathlib.Path("rust/atk-launcher")
@@ -36,7 +36,7 @@ def setup_atk_launcher(repo_root: pathlib.Path, *, client: httpx.Client | None =
         if mode is None or os.access(destination, os.X_OK):
             current = destination.read_bytes()
     try:
-        releases = _release_tags(repo_root)
+        releases, follows_master = _release_tags(repo_root)
         if not releases:
             return _not_installed(
                 "Gitからランチャーの配布タグを特定できない。Gitの状態とクレートの未公開変更を確認する。",
@@ -54,10 +54,13 @@ def setup_atk_launcher(repo_root: pathlib.Path, *, client: httpx.Client | None =
             if content is not None:
                 break
         else:
-            return _not_installed(
-                f"対応するCI成果物が見つからない（{', '.join(releases)}）。対象タグのCIと公開の状態を確認する。",
-                existing=current is not None,
-            )
+            missing = f"対応するCI成果物が見つからない（{', '.join(releases)}）。"
+            if follows_master:
+                return post_apply_outcome.PostApplyOutcome(
+                    failure=f"atk-launcher: {missing}masterの取り込み前に公開されているはずのリリースが無い。",
+                    next_action="GitHub Releaseに対象タグの配布物があるか確認し、`update-dotfiles`を再実行する",
+                )
+            return _not_installed(f"{missing}対象タグのCIと公開の状態を確認する。", existing=current is not None)
     except (RuntimeError, OSError, httpx.HTTPError) as error:
         return _not_installed(f"CI成果物を取得できない: {error}。配布先と接続を確認する。", existing=current is not None)
 
@@ -90,21 +93,23 @@ def _not_installed(reason: str, *, existing: bool) -> post_apply_outcome.PostApp
     )
 
 
-def _release_tags(repo_root: pathlib.Path) -> tuple[str, ...]:
+def _release_tags(repo_root: pathlib.Path) -> tuple[tuple[str, ...], bool]:
     status = _run(repo_root, ["git", "status", "--porcelain=v1", "--untracked-files=all", "--", _SOURCE.as_posix()], 30)
     if status is None or status.returncode != 0 or status.stdout.strip():
-        return ()
+        return (), False
     tree = _run(repo_root, ["git", "rev-parse", f"HEAD:{_SOURCE.as_posix()}"], 30)
     if tree is None or tree.returncode != 0 or not re.fullmatch(r"[a-f0-9]{40}", oid := tree.stdout.strip()):
-        return ()
+        return (), False
     stable = f"atk-launcher-{oid}"
     upstream = _run(repo_root, ["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], 30)
     if upstream is not None and upstream.returncode == 0:
+        if upstream.stdout.strip() == "origin/master":
+            return (stable,), True
         develop = upstream.stdout.strip() == "origin/develop"
     else:
         branch = _run(repo_root, ["git", "symbolic-ref", "--quiet", "--short", "HEAD"], 30)
         develop = branch is not None and branch.returncode == 0 and branch.stdout.strip() == "develop"
-    return (stable, f"atk-launcher-develop-{oid}") if develop else (stable,)
+    return ((stable, f"atk-launcher-develop-{oid}") if develop else (stable,)), False
 
 
 def _release_marker(release: str, content: bytes) -> str:
@@ -115,10 +120,12 @@ def _download(release: str, asset: str, client: httpx.Client | None) -> bytes | 
     with (
         contextlib.nullcontext(client) if client is not None else httpx.Client(timeout=30.0, follow_redirects=True)
     ) as active_client:
-        response = active_client.get(f"{_RELEASE_URL}/{release}/{asset}")
-        if response.status_code == 404:
-            return None
-        response.raise_for_status()
+        try:
+            response = http_retry.get(active_client, f"{_RELEASE_URL}/{release}/{asset}")
+        except httpx.HTTPStatusError as error:
+            if error.response.status_code == 404:
+                return None
+            raise
         magic = b"MZ" if asset.endswith(".exe") else b"\x7fELF"
         if not response.content.startswith(magic):
             raise RuntimeError(f"GitHub Releaseに実行ファイルがない: {release}/{asset}")

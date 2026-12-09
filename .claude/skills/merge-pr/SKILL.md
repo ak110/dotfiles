@@ -27,8 +27,12 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
       観測結果と再検証手順は`docs/development/audit-records-project-environment.md`「.claude/skills/merge-pr/SKILL.md：マージ前の確認事項：2026年10月5日」にある。
    4. `gh pr checks --required --watch`で必須チェックの完了を待つ。
       成功の後、`headRefOid`が保持した値と一致したまま`mergeStateStatus=CLEAN`になるまで上限回数付きで待つ。
-   5. 照会の途中でheadが変わったら直ちに停止する。
-      待機の上限、照会の失敗、対象の不一致、チェックの失敗、headの変更、`CLEAN`以外の状態のどれかでも、マージせずに停止する。
+   5. 保持した`headRefOid`に対応するatk-launcherと（statuslineに差分があれば）statusLineのリリースが公開済みであることを確かめる。
+      `uv run --frozen python scripts/release_dotfiles.py release-assets --head <保持したheadRefOid>`が終了0であれば公開済みである。
+      `master`を追跡するホストはマージ直後から取り込んだソースに対応するリリースを名指しで取得し、無ければ`update-dotfiles`の失敗にするためである。
+      非0ならマージせずに停止し、`release-dotfiles`の工程4の対処に従う。
+   6. 照会の途中でheadが変わったら直ちに停止する。
+      待機の上限、照会の失敗、対象の不一致、チェックの失敗、リリースの未公開、headの変更、`CLEAN`以外の状態のどれかでも、マージせずに停止する。
 3. 必須チェックを待つのと並行して、レビュー本文と行ごとのコメントを取得し、各指摘の妥当性をコードとエージェント向け文書に照らして判定する。
    妥当な指摘は`develop`への通常の変更として直して次の便に載せるか、先送りしてよい条件に当たるものだけをAWIとして登録する。
    release branchへ直接修正を積まない（直した内容は`develop`のCIを経て次の便の候補になる）。
@@ -46,6 +50,7 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
    自ら修正し手順2から確認し直す時は、旧評価を流用せず新しいheadで評価し直す。
    この評価はCIや承認の代わりにしない。
    直前に`headRefOid`と`mergeStateStatus`を取り直し、確認対象のcommitと一致して`CLEAN`であることを確かめる（一致しなければ停止して報告する）。
+   リリースPRでは、同じ時点で`release-dotfiles`「手順」の工程1の既知の退行の確認を候補の完全OIDでやり直し、該当すればマージを止める指摘と同じに扱う。
    操作直前のhead OIDをアトミックな一致条件として渡し、明示的なマージコミットを作る。
    自動マージとマージ後のブランチ削除は指定せずに実行する。
    この一致条件を`gh`で保証できない場合はマージを見送る。
@@ -86,19 +91,17 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
    3. `origin/master`がrelease branchの先端を含むことを確かめてから、`git push origin --delete <headのbranch>`でrelease branchを削除する。
    4. マージコミットの完全OIDと一致する`master` pushのCIを特定して結果を確認する。
       release branchへのpushの同一試行で、共通CIの所有判定が必須ジョブと必要なステップの成功を確認した場合は、その再利用を含むCI成功を受理する。
-      release branchで実行しないプラグインバージョン検査とstatusLine配布ジョブの完了・スキップは、再利用の失敗に数えない。
-      `master`で必要なバージョン検査と配布は別に確かめる。
+      release branchで実行しないプラグインバージョン検査の完了・スキップと、statusLine配布ジョブの成功・スキップは、再利用の失敗に数えない。
+      `master`で必要なバージョン検査は別に確かめる。
+      `master`のCI成功を契機に起動する`release-atk-launcher.yaml`のrunが失敗した時は、マージ前に公開されるはずのReleaseが欠けている（手順2の5を確かめずにマージした）ため、本書「失敗時の対応」に従う。
       所有判定は、共通jobをどのrunで実行するかを決める先行job`common-ci-owner`である（`docs/development/design-release-ci-ownership.md`）。
       それ以外は`master`側で全体を実行するため、結果を待つ。
       statusLineを含む場合は手順6で配布を検収する。
 6. マージコミットの第一親との差分に`rust/claude-statusline/`の変更があれば、リリースを検収する（無ければ省く）。
-   1. `origin/master`の完全OIDに対応する`Release statusLine`のrunを完全なdatabase IDで特定し、`prepare`ジョブが省かれずに実行されたrunの完了を待つ。
-      `gate`以外の全ジョブが省かれたrunは対象外として次のrunを待ち、`prepare`の実行可否が決まるまで監視する。
-      master CIの失敗でrun自体が作られない場合は本書「失敗時の対応」に従う。
-   2. `Cargo.toml`のバージョンに対応する`statusline-v<version>`タグが`origin/master`を指すことを確かめる。
-   3. GitHub Releaseがあり、`pytools/_internal/setup_statusline_binary.py`の`ASSET_NAME_POSIX`と`ASSET_NAME_WINDOWS`の名前の添付物があることを確かめる。
-   4. 先に新しいバージョンが配布されていた場合は以前のバージョンへのlatestの巻き戻りがないことを確かめる。
-      同じ`origin/master`の完全OIDに対応する結果だけを検収の対象とする。
+   リリースはrelease branchのCIの成功を受けてマージ前に公開されており（手順2の5）、`master`へのpushでは作り直されない。
+   1. `Cargo.toml`のバージョンに対応する`statusline-v<version>`タグが、release branchの先端（マージコミットの第二親）を指し、`origin/master`がそれを含むことを確かめる。
+   2. GitHub Releaseが下書きでもプレリリースでもなく、`pytools/_internal/setup_statusline_binary.py`の`ASSET_NAME_POSIX`と`ASSET_NAME_WINDOWS`の名前の添付物があることを確かめる。
+      同じマージコミットに対応する結果だけを検収の対象とする。
 7. マージ後に到着したレビューを1回だけ確かめる（GitHub Copilotのレビューはマージの後に遅れて届くことがある）。
    `atk review-audit pending --repo <OWNER>/<REPO>`は、エージェントの環境ではJSONを保存し、標準出力には「保存先:」の行と件数の`counts`だけを表示する（標準出力をファイルへ書き出しても配列は入らない）。
    - 終了コードが0で、表示の`counts.reviews`と`counts.threads`がどちらも0なら、取得を省く。

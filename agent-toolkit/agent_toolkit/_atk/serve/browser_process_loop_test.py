@@ -88,6 +88,67 @@ def _summary_value(status: playwright.async_api.Locator, label: str) -> playwrig
     return term.locator("xpath=following-sibling::dd[1]")
 
 
+async def _status_layout(page: playwright.async_api.Page) -> dict[str, typing.Any]:
+    """状況欄の見出しの行と要点の行の位置・幅・文字の大きさを、同じ描画の中で比べられる形で返す。  pyfltr: allow-comment"""
+    return await page.evaluate(
+        """() => {
+          const box = node => node.getBoundingClientRect().toJSON();
+          const parts = node => [...node.children].map(part => ({
+            ...box(part),
+            contentRight: Math.max(part.getBoundingClientRect().left,
+              ...[...part.children].map(child => child.getBoundingClientRect().right)),
+          }));
+          const head = document.querySelector("#process-loop-status .process-loop-status-head");
+          const status = document.getElementById("process-loop-status");
+          const summary = document.getElementById("process-loop-status-summary");
+          const style = getComputedStyle(status);
+          return {
+            status: box(status),
+            rowGap: parseFloat(style.rowGap),
+            paddingBottom: parseFloat(style.paddingBottom),
+            borderBottom: parseFloat(style.borderBottomWidth),
+            head: box(head),
+            headGap: parseFloat(getComputedStyle(head).columnGap),
+            headParts: parts(head).map(part => ({...part, contentRight: part.right})),
+            toggles: [...status.querySelectorAll(":scope > details > summary")].map(box),
+            summary: box(summary),
+            columnGap: parseFloat(getComputedStyle(summary).columnGap),
+            items: parts(summary).map((item, index) => ({...item, term: box(summary.children[index].querySelector("dt"))})),
+            headingSize: parseFloat(getComputedStyle(document.getElementById("process-loop-status-heading")).fontSize),
+            summarySize: parseFloat(getComputedStyle(summary).fontSize),
+            appTop: box(document.getElementById("process-loop-app")).top,
+          };
+        }"""
+    )
+
+
+def _assert_wraps_only_when_full(parts: list[dict[str, typing.Any]], right: float, gap: float) -> None:
+    """次の行へ折り返した要素が、前の行の残りの幅に入らなかったことを確かめる。  pyfltr: allow-comment"""
+    for previous, part in zip(parts, parts[1:], strict=False):
+        if part["top"] >= previous["bottom"] - 0.5:
+            assert previous["contentRight"] + gap + part["contentRight"] - part["left"] > right - 0.5, (previous, part)
+
+
+def _assert_status_is_compact(layout: dict[str, typing.Any]) -> None:
+    """状況欄が、見出しの行と要点の行を詰めて折り返した高さに収まることを確かめる。  pyfltr: allow-comment
+
+    欄の高さの上限をpxの定数で固定すると、描画環境のフォントの字幅で折り返しの行数が変わって外れる
+    （390px幅で手元122.5px、CIのDebian 147.5px。手元では見出しと集計時刻が列の幅に1pxの余りで収まる）。
+    高さを決める並び方の規則を同じ描画の中で比べる。
+    """
+    first = layout["headParts"][0]
+    assert all(toggle["top"] < first["bottom"] and toggle["bottom"] > first["top"] for toggle in layout["toggles"]), layout
+    _assert_wraps_only_when_full(layout["headParts"], layout["head"]["right"], layout["headGap"])
+    items = layout["items"]
+    _assert_wraps_only_when_full(items, layout["summary"]["right"], layout["columnGap"])
+    for item in items:
+        assert item["height"] < 2 * item["term"]["height"] or item["width"] >= layout["summary"]["width"] - 0.5, layout
+    assert layout["summary"]["top"] <= layout["head"]["bottom"] + layout["rowGap"] + 0.5, layout
+    assert layout["summary"]["bottom"] <= max(item["bottom"] for item in items) + 0.5, layout
+    assert layout["status"]["bottom"] <= layout["summary"]["bottom"] + layout["paddingBottom"] + layout["borderBottom"] + 0.5
+    assert layout["appTop"] <= layout["status"]["bottom"] + 0.5, layout
+
+
 @pytest.mark.cpu_limit(1.0, reason="数百件の発話を実ブラウザーで描画し、上へのスクロールで3世代を読み足す")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
@@ -132,6 +193,7 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-status.png")
         assert status["scroll"] <= 1
         assert status["height"] <= 0.25
+        _assert_status_is_compact(await _status_layout(page))
         assert status["label"] == 1
 
 

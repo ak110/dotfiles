@@ -82,6 +82,8 @@ def _workflow_job_names() -> set[str]:
         "unexpanded-in-progress",
         "unexpanded-failure",
         "unexpanded-success",
+        "statusline-built",
+        "statusline-build-failed",
         "unknown-skipped",
         "missing",
         "skipped",
@@ -141,6 +143,10 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
             plugin.update(status="in_progress", conclusion=None)
         else:
             plugin["conclusion"] = "failure"
+    elif evidence in {"statusline-built", "statusline-build-failed"}:
+        for job in jobs:
+            if job["name"].startswith("statusline-build ("):
+                job["conclusion"] = "success" if evidence == "statusline-built" else "failure"
     elif evidence == "rust-step-missing":
         next(job for job in jobs if job["name"] == "rust-lint")["steps"].clear()
     elif evidence == "root-shard-step-cancelled":
@@ -179,7 +185,7 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
     monkeypatch.setattr(ci_owner, "_second_parent_for_reuse", lambda _sha: second)
     output = _owner_input(tmp_path, monkeypatch, "master-sha")
     ci_owner.main()
-    reuses = evidence in {"complete", "observed-attempt", "unexpanded-skipped"}
+    reuses = evidence in {"complete", "observed-attempt", "unexpanded-skipped", "unexpanded-success", "statusline-built"}
     assert output.read_text(encoding="utf-8").splitlines()[0] == f"owns={str(not reuses).lower()}"
 
 

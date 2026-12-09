@@ -37,7 +37,7 @@ def build_parser(sub: argparse._SubParsersAction) -> None:
         if name == "remove":
             continue
         command.add_argument("--edit", choices=("allow", "awi", "deny"), required=name == "add", help="編集可否。addでは必須。")
-        command.add_argument("--short-name", help="ワークアイテム画面で表示する短縮名。空文字列で解除する。")
+        command.add_argument("--short-name", help="リポジトリの短縮名。画面でリポジトリを表す名前に使う。空文字列で解除する。")
         command.add_argument("--path", help="ローカルworktreeのパス。相対パスと~は絶対パスへ解決する。")
         command.add_argument(
             "--process-loop",
@@ -279,7 +279,7 @@ def dispatch(args: argparse.Namespace) -> None:
         else:
             print("登録済みのリポジトリはない。")
     elif isinstance(result, _ShortNameSaved):
-        outcome.report_success(f"ワークアイテム画面の短縮名を保存した: {result.repo}")
+        outcome.report_success(f"短縮名を保存した: {result.repo}")
     else:
         outcome.report_success(f"repository登録を更新した: {result}")
 

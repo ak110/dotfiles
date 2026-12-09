@@ -7,6 +7,7 @@ import pathlib
 import subprocess
 from typing import Any
 
+import jsonschema
 import pytest
 
 from agent_toolkit import atk
@@ -165,6 +166,12 @@ def test_schema_says_head_is_the_lane_tip_not_the_reviewed_head(
     assert "レーンのbranchの先端" in description and "--reviewed-head" in description
 
 
+def test_schema_says_agent_docs_total_must_contain_agent_docs() -> None:
+    schema = lane_report.LaneReport.model_json_schema()
+    description = schema["$defs"]["IntegrationOutcome"]["properties"]["agent_docs_total"]["description"]
+    assert "agent_docs" in description and "含まなければ拒否" in description
+
+
 def test_a_head_left_on_a_detached_worktree_shows_how_to_return_it_to_the_branch(
     lane: dict[str, Any], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -186,3 +193,63 @@ def test_a_head_left_on_a_detached_worktree_shows_how_to_return_it_to_the_branch
     _git(worktree, "merge", "-q", "--ff-only", detached)
     code, _, saved = _report(lane, capsys, head=detached)
     assert (code, len(saved)) == (0, 1), "診断の手順で戻すと報告できる"
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        pytest.param(
+            {"phase": "integrated", "outcome": {**_OUTCOME, "agent_docs_total": 0}},
+            ["outcome.agent_docs_total: Input should be a valid array", "求める形: 文字列の配列"],
+            id="agent-docs-total-count",
+        ),
+        pytest.param(
+            {"phase": "integrated", "outcome": "finalized"},
+            [*(f"{name}: " for name in _OUTCOME), "deferred: オブジェクト（awi: 文字列、commit: 文字列）の配列"],
+            id="outcome-string",
+        ),
+        pytest.param(
+            {"phase": "integrated", "integrated_head": "0" * 40, "summary": ""},
+            ["summary: String should have at least 1 character", "outcomeが無い", "agent_docs_total: 文字列の配列"],
+            id="shape-and-missing-outcome-together",
+        ),
+    ],
+)
+def test_shape_errors_show_the_expected_shape_in_one_rejection(
+    lane: dict[str, Any], capsys: pytest.CaptureFixture[str], fields: dict[str, Any], expected: list[str]
+) -> None:
+    code, output, saved = _report(lane, capsys, **fields)
+    assert (code, saved) == (1, [])
+    assert all(text in output for text in expected), output
+
+
+def test_missing_outcome_shows_its_shape_and_the_empty_form(lane: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None:
+    _git(lane["repo"], "merge", "-q", "--ff-only", "lane-branch")
+    code, output, _ = _report(lane, capsys, phase="integrated", integrated_head=lane["head"])
+    assert code == 1
+    assert "outcomeが無い" in output and "agent_docs_total: 文字列の配列" in output
+    assert json.dumps({name: [] for name in _OUTCOME}) in output
+
+
+_MINIMAL = {
+    "plan_ready": {"merge": True, "wis": ["20261207-090000-001.md"]},
+    "integration_ready": {
+        "merge": True,
+        "review": {"verdict": "pass", "record": "r", "head": "0" * 40},
+        "verification": {"commands": [], "passed": True, "record": "v"},
+    },
+    "integrated": {"integrated_head": "0" * 40, "outcome": _OUTCOME},
+    "blocked": {"blocker": {"kind": "other", "detail": "待つ"}},
+}
+
+
+@pytest.mark.parametrize("phase", list(_MINIMAL))
+def test_schema_states_phase_required_fields_and_accepts_reports_built_from_it(phase: str) -> None:
+    schema = lane_report.LaneReport.model_json_schema()
+    base = {"lane_id": "lane-01", "phase": phase, "head": "0" * 40, "summary": "要約"}
+    report = {**base, **_MINIMAL[phase]}
+    jsonschema.validate(report, schema)
+    assert lane_report.field_problems(lane_report.LaneReport.model_validate_json(json.dumps(report))) == []
+    for name in _MINIMAL[phase]:
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate({key: value for key, value in report.items() if key != name}, schema)

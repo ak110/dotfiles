@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from agent_toolkit._common import usage_forecast
+import pytest
+
+from agent_toolkit._common import claude_quota_guard, claude_usage_limit, usage_forecast
 
 WEEK = usage_forecast.WEEK_SECONDS
 
@@ -68,3 +70,111 @@ def test_is_high_utilization_respects_threshold_and_expiry() -> None:
     assert usage_forecast.is_high_utilization({"used_percent": 90.0, "resets_at": now + 3600}, now=now)
     assert usage_forecast.is_high_utilization({"used_percent": 10.0, "rejected": True, "resets_at": now + 3600}, now=now)
     assert not usage_forecast.is_high_utilization({"used_percent": 95.0, "resets_at": now - 1}, now=now)
+
+
+# euryaleの観測（2026-12-08 22:25 JST）。最新の週次の窓が`seven_day`で使用率と期間を欠く。  pyfltr: allow-comment
+# 使用率は`weekly_all`から補われる。  pyfltr: allow-comment
+_EURYALE_RESET = 1797094800.0
+_EURYALE_NOW = 1796736300.0
+
+
+def _claude_window(window_id: str, used_percent: float | None, observed_at: float, **extra: object) -> dict[str, object]:
+    return {
+        "engine": "claude",
+        "account": "acct",
+        "window_id": window_id,
+        "scope": "all",
+        "used_percent": used_percent,
+        "resets_at": _EURYALE_RESET,
+        "duration_seconds": None,
+        "observed_at": observed_at,
+        **extra,
+    }
+
+
+_EURYALE_WINDOWS = [
+    _claude_window("weekly_all", 51.0, 1796736043.8),
+    _claude_window("weekly_scoped", 10.0, 1796736043.8, scope="model:sonnet"),
+    _claude_window("seven_day", None, 1796736211.6),
+    _claude_window("seven_day_overage_included", None, 1796736211.6),
+]
+
+
+def _guard_status(monkeypatch: pytest.MonkeyPatch, windows: list[dict[str, object]]) -> dict[str, object]:
+    monkeypatch.setattr(claude_quota_guard.usage_settings, "read_metadata", lambda _engine: {"account": "acct"})
+    monkeypatch.setattr(claude_quota_guard.usage_observation, "latest_windows", lambda _engine, _account: windows)
+    return claude_quota_guard.status(enabled=True, threshold=97.3, now=_EURYALE_NOW)
+
+
+def test_weekly_guard_forecasts_from_seven_day_window_without_duration(monkeypatch: pytest.MonkeyPatch) -> None:
+    """最新が期間`null`の`seven_day`でも、保護は週次枠の行と同じ見込みを得て委譲を止める。  pyfltr: allow-comment"""
+    status = _guard_status(monkeypatch, _EURYALE_WINDOWS)
+
+    assert status["forecast_kind"] == "exhausted"
+    assert status["used_percent"] == 51.0
+    assert status["blocked"] is True
+
+
+def test_weekly_guard_keeps_the_forecast_when_weekly_all_is_latest(monkeypatch: pytest.MonkeyPatch) -> None:
+    """最新が`weekly_all`の観測（circeの組み合わせ）では、修正の前後で見込みと判定が変わらない。  pyfltr: allow-comment"""
+    windows = [{**window, "duration_seconds": None} for window in _EURYALE_WINDOWS if window["window_id"] == "weekly_all"]
+    status = _guard_status(monkeypatch, windows)
+
+    assert status["forecast_kind"] == "exhausted"
+    assert status["blocked"] is True
+
+
+def test_weekly_guard_does_not_block_without_observation(monkeypatch: pytest.MonkeyPatch) -> None:
+    status = _guard_status(monkeypatch, [])
+
+    assert status["forecast_kind"] == "missing"
+    assert status["blocked"] is False
+
+
+def test_five_hour_window_without_duration_has_a_forecast() -> None:
+    """最新が期間`null`の`session`でも、5時間枠の見込みが`missing`にならない。  pyfltr: allow-comment"""
+    reset = _EURYALE_NOW + 3600
+    windows = [
+        {**_claude_window("five_hour", 40.0, _EURYALE_NOW - 60), "resets_at": reset},
+        {**_claude_window("session", 40.0, _EURYALE_NOW), "resets_at": reset},
+    ]
+
+    window = usage_forecast.claude_five_hour_window({"windows": windows}, {"account": "acct"})
+
+    assert window is not None
+    assert window["window_id"] == "session"
+    assert window["duration_seconds"] == claude_usage_limit.FIVE_HOUR_SECONDS
+    assert usage_forecast.forecast(window, now=_EURYALE_NOW).kind not in {"missing", "early"}
+
+
+@pytest.mark.parametrize(
+    ("window_id", "expected"),
+    [
+        ("seven_day", WEEK),
+        ("weekly_all", WEEK),
+        ("seven_day_opus", WEEK),
+        ("weekly_scoped", WEEK),
+        ("five_hour", claude_usage_limit.FIVE_HOUR_SECONDS),
+        ("session", claude_usage_limit.FIVE_HOUR_SECONDS),
+        ("codex_weekly", WEEK),
+        ("seven_day_overage_included", None),
+        (None, None),
+    ],
+)
+def test_window_duration_seconds_follows_the_window_kind(window_id: str | None, expected: int | None) -> None:
+    assert usage_forecast.window_duration_seconds(window_id) == expected
+
+
+@pytest.mark.parametrize(
+    ("window_id", "expected"),
+    [
+        ("seven_day", WEEK),
+        ("weekly_scoped", WEEK),
+        ("session", claude_usage_limit.FIVE_HOUR_SECONDS),
+        ("weekly_new_kind", None),
+        ("five_hour_extra", None),
+        (None, None),
+    ],
+)
+def test_known_window_duration_seconds_leaves_unknown_kinds_unknown(window_id: str | None, expected: int | None) -> None:
+    assert usage_forecast.known_window_duration_seconds(window_id) == expected

@@ -1,16 +1,14 @@
-import {BOOLEAN_LABELS, choiceLabels, formatDisplayTime, SERVE_HOST, valueLabel} from "./common.js";
+import {choiceLabels, valueLabel} from "./common.js";
+import {createOverrideSections} from "./settings_overrides.js";
+import {
+  arrayText, button, control, createRow, createSettingsHostRow, element, hostLabel, nextFieldId, place, rowDirty, rowSavable, setValue,
+} from "./settings_parts.js";
+import {createRepositorySection} from "./settings_repositories.js";
+
 
 // SSH先ホストに残っている廃止済みのリセット設定も編集欄に出さない。codex_auto_resetはアカウント別の設定として除く。 pyfltr: allow-comment
 const resetSettings = new Set(["usage_reset_permissions", "account_settings"]);
 const usageBudgetSettings = new Set(["claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd"]);
-const REPOSITORY_SHARED = [
-  ["edit", "編集可否", ["allow", "awi", "deny"]],
-  ["platforms", "検証OS（カンマ区切り）"],
-  ["branches", "系統（カンマ区切り）"],
-  ["default_branch", "省略時の系統"],
-  ["merge_from", "リリース前に取り込む系統（対象=取込元、カンマ区切り）"],
-  ["short_name", "ワークアイテム画面の短縮名"],
-];
 const GROUPS = [
   ["models", "工程別モデル", "claude-code-models.md#工程別モデル設定"],
   ["connections", "接続・資格情報", "claude-code-connections.md#接続の使い分け"],
@@ -22,11 +20,7 @@ const GROUPS = [
   ["temporary", "一時指定", "claude-code-connections.md#緊急時だけ従量課金を許可する"],
 ];
 const GUIDE = "https://github.com/ak110/dotfiles/blob/master/docs/guide/";
-const REPOSITORY_HOST_FIELDS = ["ワークツリー", "process-loopの対象"];
 
-export function hostLabel(name) {
-  return name || SERVE_HOST;
-}
 
 // 一時指定か環境変数が保存値と既定値より優先しているか。  pyfltr: allow-comment
 function overridden(item) {
@@ -47,91 +41,6 @@ function groupId(key) {
     (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
     /usage|reset|_payg_account$/.test(key) ? "usage" :
     /provider|_env(?:_file)?$/.test(key) ? "connections" : "other";
-}
-
-function element(tag, text = "", className = "") {
-  const result = document.createElement(tag);
-  result.textContent = text;
-  if (className) result.className = className;
-  return result;
-}
-
-export function button(text, action, className = "") {
-  const result = element("button", text, className);
-  result.type = "button";
-  result.addEventListener("click", action);
-  return result;
-}
-
-let fieldCount = 0;
-function control(choices, multiline, labels = {}) {
-  const input = element(choices ? "select" : multiline ? "textarea" : "input");
-  for (const choice of choices ?? []) input.append(new Option(labels[choice] ?? choice, choice));
-  if (multiline) input.rows = 3;
-  input.id = `settings-field-${++fieldCount}`;
-  return input;
-}
-
-// 既に正しい位置にある要素を付け直すと、入力中のフォーカスが外れる。  pyfltr: allow-comment
-function place(parent, node, index) {
-  if (parent.children[index] !== node) parent.insertBefore(node, parent.children[index] ?? null);
-}
-
-function setValue(input, value) {
-  input.value = value;
-  input.dataset.initialValue = input.value;
-}
-
-function arrayText(saved) {
-  try {
-    return JSON.parse(saved).join("\n");
-  } catch {
-    return saved;
-  }
-}
-
-function joinList(text) {
-  return text.split(",").map(part => part.trim()).filter(Boolean).join(",");
-}
-
-export function createSettingsHostRow(host, caption) {
-  const wrapper = element("div", "", "settings-host-row");
-  wrapper.dataset.host = host;
-  const label = element("label", caption);
-  const value = element("div", "", "settings-host-value");
-  wrapper.append(label, value);
-  return {wrapper, label, value};
-}
-
-function createRow(item, host, rowElement) {
-  const row = {
-    item, host, inputs: [], pending: null, saved: undefined,
-    element: rowElement,
-    result: element("p", "", "settings-row-result"),
-    note: element("p", "", "settings-row-note secondary-text"),
-  };
-  row.element.dataset.host = host;
-  row.result.dataset.rowResult = "";
-  row.result.setAttribute("role", "status");
-  row.note.hidden = true;
-  return row;
-}
-
-export function rowDirty(row) {
-  return Boolean(row.pending) || row.inputs.some(input => input.value !== input.dataset.initialValue);
-}
-
-export function rowSavable(row) {
-  if (!row.inputs.length) return false;
-  if (!row.pending) return rowDirty(row);
-  if (row.pending.payload.action === "set") return row.payload().value !== row.pending.payload.value;
-  return row.inputs.some((input, index) => input.value !== row.pending.values[index]);
-}
-
-function changesRepositoryField(row, index) {
-  const input = row.inputs[index];
-  return input.value !== input.dataset.initialValue ||
-    Boolean(row.pending && input.value !== row.pending.values[index]);
 }
 
 export function createSettingsView({content, navigation, actions}) {
@@ -279,7 +188,7 @@ export function createSettingsView({content, navigation, actions}) {
       }, "button-secondary");
       // 名前は表示どおりに保ち、どの端末の行かは端末名のラベルで補う。  pyfltr: allow-comment
       const label = row.element.querySelector("label");
-      label.id ||= `settings-host-label-${++fieldCount}`;
+      label.id ||= `settings-host-label-${nextFieldId()}`;
       row.clearButton.setAttribute("aria-describedby", label.id);
     }
     if (row.clearButton.parentElement !== value) value.append(row.clearButton);
@@ -317,7 +226,7 @@ export function createSettingsView({content, navigation, actions}) {
   function newSettingRow(record, host, label) {
     const {wrapper} = createSettingsHostRow(host, label);
     const row = createRow(record, host, wrapper);
-    row.result.id = `settings-row-result-${++fieldCount}`;
+    row.result.id = `settings-row-result-${nextFieldId()}`;
     row.element.append(row.result, row.note);
     row.payload = () => {
       const [input] = row.inputs;
@@ -371,7 +280,7 @@ export function createSettingsView({content, navigation, actions}) {
     summary.append(name, current, unsaved);
     const body = element("div", "", "settings-row-body");
     const description = element("p", "", "secondary-text setting-description");
-    description.id = `settings-description-${++fieldCount}`;
+    description.id = `settings-description-${nextFieldId()}`;
     summary.setAttribute("aria-describedby", description.id);
     const rows = element("div", "", "settings-host-rows");
     const form = element("form", "", "settings-item-form");
@@ -464,420 +373,12 @@ export function createSettingsView({content, navigation, actions}) {
     record.submit.hidden = ![...record.hostRows.values()].some(row => row.inputs.length);
   }
 
-  function repositoryValues(attributes = {}) {
-    return [
-      attributes.edit ?? "deny",
-      (attributes.platforms ?? ["linux", "windows"]).join(","),
-      (attributes.branches ?? []).join(","),
-      attributes.default_branch ?? "",
-      Object.entries(attributes.merge_from ?? {}).map(([target, source]) => `${target}=${source}`).join(","),
-      attributes.short_name ?? "",
-    ];
-  }
-
-  function repositoryHostValues(attributes) {
-    return [attributes?.path ?? "", String(attributes?.process_loop ?? false)];
-  }
-
-  function newRepositoryRecord(repo) {
-    const record = newRecord(`repository:${repo}`, repo, repo.toLowerCase());
-    record.block.dataset.repository = repo;
-    record.block.dataset.search = record.searchText;
-    record.summary.querySelector(".settings-row-label").title = repo;
-    record.description.remove();
-    record.summary.removeAttribute("aria-describedby");
-    const common = element("fieldset", "", "settings-repository-shared");
-    record.sharedLegend = element("legend", "共通");
-    record.scopeNote = element("p", "", "secondary-text settings-repository-scope");
-    record.scopeNote.hidden = true;
-    record.migrationNotes = element("ul", "", "secondary-text settings-repository-migration");
-    record.migrationNotes.hidden = true;
-    common.append(record.sharedLegend, record.scopeNote, record.migrationNotes);
-    const shared = createRow(record, "", element("div", "", "settings-repository-fields"));
-    shared.result.id = `settings-row-result-${++fieldCount}`;
-    for (const [name, label, choices] of REPOSITORY_SHARED) {
-      const wrapper = element("div", "", "settings-field");
-      const input = control(choices);
-      input.dataset.attribute = name;
-      const caption = element("label", label);
-      caption.htmlFor = input.id;
-      wrapper.append(caption, input);
-      shared.element.append(wrapper);
-      shared.inputs.push(input);
-    }
-    common.append(shared.element);
-    shared.payload = () => {
-      const payload = {action: "repo", operation: "set", repo};
-      shared.inputs.forEach((input, index) => {
-        if (!changesRepositoryField(shared, index)) return;
-        const name = input.dataset.attribute;
-        payload[name] = ["platforms", "branches", "merge_from"].includes(name) ? joinList(input.value) : input.value;
-      });
-      return payload;
-    };
-    shared.describe = () => "保存しました。";
-    const table = element("table", "", "settings-repository-hosts");
-    table.createCaption().textContent = "ホストごと";
-    const head = table.createTHead().insertRow();
-    for (const title of ["ホスト", ...REPOSITORY_HOST_FIELDS]) {
-      const cell = element("th", title);
-      cell.scope = "col";
-      head.append(cell);
-    }
-    record.hostBody = table.createTBody();
-    record.rows.append(common, table);
-    record.footer.after(shared.result);
-    record.sharedRow = shared;
-    const remove = button("登録を削除", () => {
-      if (window.confirm(`${repo}の登録を削除しますか？`)) actions.run("", {action: "repo", operation: "remove", repo}, record.outcome);
-    });
-    record.footer.prepend(remove);
-    record.collect = () => [shared, ...record.hostRows.values()];
-    return record;
-  }
-
-  function newRepositoryHostRow(record, repo, host) {
-    const tr = element("tr");
-    const row = createRow(record, host, tr);
-    row.result.id = `settings-row-result-${++fieldCount}`;
-    const name = element("th", hostLabel(host));
-    name.scope = "row";
-    tr.append(name, element("td"), element("td"));
-    row.payload = () => {
-      const [path, loop] = row.inputs;
-      const payload = {action: "repo", operation: "set", repo};
-      if (changesRepositoryField(row, 0)) payload.path = path.value;
-      if (changesRepositoryField(row, 1)) payload.process_loop = loop.value === "true";
-      return payload;
-    };
-    row.describe = () => "保存しました。";
-    return row;
-  }
-
-  function fillRepositoryHostRow(row, repo) {
-    const tr = row.element;
-    const [, pathCell, loopCell] = tr.cells;
-    pathCell.replaceChildren();
-    loopCell.replaceChildren();
-    row.inputs = [];
-    const entry = state.entries.get(row.host);
-    if (!entry?.data?.settings) {
-      if (!entry || entry.state === "loading") pathCell.append(element("span", "取得中", "inline-loading"));
-      else pathCell.append(element("span", "取得できません", "settings-host-error"));
-      loopCell.append(row.result, row.note);
-      return;
-    }
-    // pyfltr: allow-comment 狭い幅は列見出しを隠すため、各欄に項目名を出す。読み上げは入力欄のaria-labelが担う。
-    const fieldLabel = text => {
-      const label = element("span", text, "settings-repository-field-label");
-      label.setAttribute("aria-hidden", "true");
-      return label;
-    };
-    const [pathTitle, loopTitle] = REPOSITORY_HOST_FIELDS;
-    const path = control();
-    path.setAttribute("aria-label", `${hostLabel(row.host)}の${pathTitle}`);
-    const loop = control(["true", "false"], false, BOOLEAN_LABELS);
-    loop.setAttribute("aria-label", `${hostLabel(row.host)}の${loopTitle}`);
-    pathCell.append(fieldLabel(pathTitle), path);
-    loopCell.append(fieldLabel(loopTitle), loop, row.result, row.note);
-    row.inputs = [path, loop];
-    row.saved = undefined;
-    const attributes = entry.data.repositories?.[repo];
-    reconcileInputs(row, {raw: JSON.stringify(repositoryHostValues(attributes)), fields: repositoryHostValues(attributes), label: ""});
-    row.note.textContent = "";
-    row.note.hidden = !row.note.textContent;
-  }
-
-  function reconcileRepositories() {
-    const local = data("")?.repositories;
-    const group = sections.get("repos");
-    if (!local) return;
-    for (const [repo, record] of repositories) {
-      if (repo && !Object.hasOwn(local, repo) && !record.sharedRow.pending) {
-        record.block.remove();
-        repositories.delete(repo);
-      }
-    }
-    for (const [position, [repo, attributes]] of Object.entries(local).entries()) {
-      let record = repositories.get(repo);
-      if (!record) {
-        record = newRepositoryRecord(repo);
-        repositories.set(repo, record);
-      }
-      const values = repositoryValues(attributes);
-      reconcileInputs(record.sharedRow, {raw: JSON.stringify(values), fields: values, label: ""});
-      for (const [index, host] of state.names.entries()) {
-        let row = record.hostRows.get(host);
-        const attributesHere = data(host)?.repositories?.[repo];
-        if (!row) {
-          row = newRepositoryHostRow(record, repo, host);
-          record.hostRows.set(host, row);
-          fillRepositoryHostRow(row, repo);
-        } else if (!row.inputs.length || !ready(host)) fillRepositoryHostRow(row, repo);
-        else reconcileInputs(row, {raw: JSON.stringify(repositoryHostValues(attributesHere)),
-          fields: repositoryHostValues(attributesHere), label: ""});
-        place(record.hostBody, row.element, index);
-      }
-      for (const [host, row] of record.hostRows) {
-        if (!state.names.includes(host)) {
-          row.element.remove();
-          record.hostRows.delete(host);
-        }
-      }
-      record.current.textContent = `編集可否: ${attributes.edit ?? "deny"}`;
-      const scope = data("")?.repository_scopes?.[repo];
-      record.sharedLegend.textContent = scope ? "この端末だけの属性" : "共通";
-      record.scopeNote.textContent = scope ?? "";
-      record.scopeNote.hidden = !scope;
-      const notes = (data("")?.migration_notices ?? []).filter(notice => notice.target === repo);
-      record.migrationNotes.replaceChildren(...notes.map(notice => element("li", `共有設定へ移した時の調整: ${notice.detail}`)));
-      record.migrationNotes.hidden = notes.length === 0;
-      place(group, record.block, position + 1);
-    }
-    place(group, addRepositoryEditor(), repositories.size + 1);
-  }
-
-  let addRepository;
-  function addRepositoryEditor() {
-    if (addRepository) return addRepository;
-    addRepository = element("details", "", "settings-row");
-    addRepository.dataset.repositoryAdd = "";
-    addRepository.append(element("summary", "リポジトリを追加"));
-    const form = element("form", "", "settings-add-repository");
-    const output = element("p", "", "settings-row-result");
-    output.setAttribute("role", "status");
-    const fields = {};
-    for (const [name, label, choices] of [["repo", "リポジトリID・URL・ファイルパス"], ...REPOSITORY_SHARED, ["path", `ワークツリー（${SERVE_HOST}）`]]) {
-      const wrapper = element("div", "", "settings-field");
-      const input = control(choices);
-      const caption = element("label", label);
-      caption.htmlFor = input.id;
-      wrapper.append(caption, input);
-      form.append(wrapper);
-      fields[name] = input;
-    }
-    fields.repo.required = true;
-    setValue(fields.edit, "deny");
-    setValue(fields.platforms, "linux,windows");
-    const submit = element("button", "追加", "button-primary");
-    submit.type = "submit";
-    const footer = element("div", "", "form-actions");
-    footer.append(submit);
-    form.append(footer, output);
-    form.addEventListener("submit", event => {
-      event.preventDefault();
-      const payload = {action: "repo", operation: "add", repo: fields.repo.value, edit: fields.edit.value, platforms: joinList(fields.platforms.value)};
-      for (const name of ["branches", "default_branch", "path", "short_name"]) {
-        if (fields[name].value) payload[name] = fields[name].value;
-      }
-      if (fields.merge_from.value) payload.merge_from = joinList(fields.merge_from.value);
-      void actions.run("", payload, output).then(saved => {
-        if (!saved) return;
-        for (const input of Object.values(fields)) input.value = input.dataset.initialValue ?? "";
-        addRepository.open = false;
-      });
-    });
-    addRepository.append(form);
-    return addRepository;
-  }
-
-  function renderTemporary(host) {
-    const group = sections.get("temporary");
-    let block = temporaries.get(host);
-    const hostData = data(host);
-    if (!hostData?.temporary || !ready(host)) {
-      block?.remove();
-      temporaries.delete(host);
-      return;
-    }
-    const signature = JSON.stringify([hostData.temporary, Object.entries(hostData.settings).map(([key, item]) =>
-      [key, item.temporary, item.read_only, item.effective])]);
-    const active = document.activeElement;
-    if (block && (block.dataset.signature === signature || (block.contains(active) && active.matches("input, select, textarea")))) return;
-    const replacement = element("details", "", "settings-row");
-    replacement.dataset.temporaryHost = host;
-    replacement.dataset.signature = signature;
-    replacement.open = block?.open ?? false;
-    const entries = Object.entries(hostData.temporary.values);
-    const summary = element("summary");
-    summary.append(element("strong", hostLabel(host), "settings-row-label"),
-      element("span", entries.length ? entries.map(([name, value]) => `${name}: ${value}`).join(" · ") : "なし", "settings-current-values"));
-    replacement.append(summary);
-    const body = element("div", "", "settings-row-body");
-    if (hostData.temporary.until) body.append(element("p", `有効期限: ${formatDisplayTime(hostData.temporary.until)}`));
-    const keys = Object.keys(hostData.settings).filter(key => hostData.settings[key].temporary && !hostData.settings[key].read_only);
-    const output = element("p", "", "settings-row-result");
-    output.setAttribute("role", "status");
-    if (keys.length) {
-      const form = element("form", "", "settings-temporary-form");
-      const keyField = control(keys);
-      setValue(keyField, keys[0]);
-      const keyWrapper = element("div", "", "settings-field");
-      const keyLabel = element("label", "キー");
-      keyLabel.htmlFor = keyField.id;
-      keyWrapper.append(keyLabel, keyField);
-      const valueWrapper = element("div", "", "settings-field");
-      let valueField;
-      const renderValue = () => {
-        const setting = hostData.settings[keyField.value];
-        valueField = control(setting.choices, false, choiceLabels(keyField.value, setting));
-        setValue(valueField, setting.effective);
-        const caption = element("label", "値");
-        caption.htmlFor = valueField.id;
-        valueWrapper.replaceChildren(caption, valueField);
-      };
-      renderValue();
-      keyField.addEventListener("change", renderValue);
-      const untilWrapper = element("div", "", "settings-field");
-      const until = control();
-      until.type = "datetime-local";
-      const untilLabel = element("label", "期限（このブラウザーの時刻）");
-      untilLabel.htmlFor = until.id;
-      untilWrapper.append(untilLabel, until);
-      const submit = element("button", "一時指定を保存", "button-primary");
-      submit.type = "submit";
-      const footer = element("div", "", "form-actions");
-      footer.append(submit);
-      if (entries.length) footer.prepend(button("一時指定を全解除", () => actions.run(host, {action: "temporary-clear"}, output)));
-      form.append(keyWrapper, valueWrapper, untilWrapper, footer);
-      form.addEventListener("submit", event => {
-        event.preventDefault();
-        void actions.run(host, {action: "temporary", key: keyField.value, value: valueField.value,
-          until: until.value ? new Date(until.value).toISOString() : null}, output);
-      });
-      body.append(form);
-    }
-    body.append(output);
-    replacement.append(body);
-    if (block) block.replaceWith(replacement);
-    else group.append(replacement);
-    if (block?.contains(active)) summary.focus({preventScroll: true});
-    temporaries.set(host, replacement);
-  }
-
-  function normalizeCandidates(candidates) {
-    return String(candidates ?? "").split(",").map(part => part.trim()).filter(Boolean).join(",");
-  }
-
-  let engineOrderBlock;
-  let engineOrderSelect;
-  let engineOrderChanges;
-  let engineOrderApply;
-  let engineOrderTouched = false;
-
-  function engineOrderTable(values, local) {
-    const table = element("table");
-    table.setAttribute("aria-label", "適用後のエンジン順");
-    const headers = table.createTHead().insertRow();
-    for (const text of ["モデル設定", "適用後"]) {
-      const heading = element("th", text);
-      heading.scope = "col";
-      headers.append(heading);
-    }
-    const body = table.createTBody();
-    for (const [key, reordered] of Object.entries(values)) {
-      const row = body.insertRow();
-      row.dataset.engineOrderKey = key;
-      const heading = element("th", key);
-      heading.scope = "row";
-      row.append(heading);
-      const cell = row.insertCell();
-      const candidates = normalizeCandidates(reordered).split(",").filter(Boolean);
-      cell.textContent = candidates.map(model => model.split(":", 1)[0]).join(" → ");
-      if (normalizeCandidates(local.settings[key]?.effective) !== normalizeCandidates(reordered)) {
-        cell.className = "engine-order-changed";
-        cell.append(element("span", "変更あり", "engine-order-mark"));
-      }
-    }
-    if (body.querySelector(".engine-order-changed")) {
-      headers.cells[1].textContent = "適用後（未適用）";
-      table.setAttribute("aria-label", "適用後のエンジン順（未適用）");
-    }
-    return table;
-  }
-
-  function renderEngineOrders() {
-    const local = data("");
-    if (!local?.engine_orders || !Object.keys(local.engine_orders).length) return;
-    const orders = Object.entries(local.engine_orders).filter(([, values]) =>
-      Object.keys(values).every(key => local.settings[key] && !local.settings[key].read_only && !local.settings[key].error));
-    if (!engineOrderBlock) {
-      engineOrderBlock = element("div", "", "settings-engine-orders");
-      const item = element("details", "", "settings-row settings-engine-order");
-      item.dataset.engineOrder = "";
-      const summary = element("summary");
-      summary.append(element("strong", "engine-order", "settings-row-label"));
-      const rowBody = element("div", "", "settings-row-body");
-      const field = element("div", "", "settings-engine-order-field");
-      const label = element("label", "engine-order", "visually-hidden");
-      engineOrderSelect = control([""], false, {"": "未選択"});
-      label.htmlFor = engineOrderSelect.id;
-      engineOrderSelect.addEventListener("change", () => {
-        engineOrderTouched = true;
-        renderEngineOrders();
-      });
-      engineOrderChanges = element("div", "", "settings-comparison-scroll");
-      const output = element("p", "", "settings-row-result");
-      output.setAttribute("role", "status");
-      engineOrderApply = button("適用", () => {
-        if (engineOrderApply.getAttribute("aria-disabled") === "true") return undefined;
-        const name = engineOrderSelect.value;
-        return actions.run("", {action: "engine-order", engine_order: name}, output, `${name} を保存しました。`);
-      });
-      field.append(label, engineOrderSelect, engineOrderApply);
-      rowBody.append(field, engineOrderChanges, output);
-      item.append(summary, rowBody);
-      engineOrderBlock.append(item);
-    }
-    // engine-orderは*_modelの並びを切り替える設定のため、最後の*_modelの直後に置き、別系統の設定と分ける。 pyfltr: allow-comment
-    const models = sections.get("models");
-    const lastModel = [...models.querySelectorAll(":scope > [data-setting$='_model']")].at(-1);
-    if (lastModel ? lastModel.nextElementSibling !== engineOrderBlock : engineOrderBlock.parentElement !== models) {
-      if (lastModel) lastModel.after(engineOrderBlock);
-      else models.append(engineOrderBlock);
-    }
-    const options = ["", ...orders.map(([name]) => name)];
-    const active = engineOrderSelect.value;
-    if (JSON.stringify([...engineOrderSelect.options].map(option => option.value)) !== JSON.stringify(options)) {
-      engineOrderSelect.replaceChildren(...options.map(name => {
-        const option = element("option", name || "未選択");
-        option.value = name;
-        return option;
-      }));
-    }
-    const exact = orders.find(([, values]) => Object.entries(values).every(([key, reordered]) =>
-      normalizeCandidates(reordered) === normalizeCandidates(local.settings[key]?.effective)));
-    engineOrderSelect.value = engineOrderTouched && options.includes(active) ? active : exact?.[0] ?? "";
-    const values = local.engine_orders[engineOrderSelect.value];
-    engineOrderChanges.replaceChildren(...(values ? [engineOrderTable(values, local)] : []));
-    if (!values || !engineOrderChanges.querySelector(".engine-order-changed")) engineOrderApply.setAttribute("aria-disabled", "true");
-    else engineOrderApply.removeAttribute("aria-disabled");
-    let candidates = engineOrderBlock.querySelector("[data-model-candidates]");
-    if (!candidates) {
-      candidates = element("details", "", "settings-row");
-      candidates.dataset.modelCandidates = "";
-      const summary = element("summary");
-      summary.append(element("strong", "ホストごとに取得したモデル候補", "settings-row-label"));
-      candidates.append(summary);
-      candidates.append(element("div", "", "settings-row-body"));
-      engineOrderBlock.append(candidates);
-    }
-    const groups = [];
-    for (const host of state.names) {
-      const snapshot = data(host);
-      if (!ready(host) || (host && !snapshot?.model_candidate_engines)) continue;
-      const models = Object.entries(snapshot?.model_candidates ?? {});
-      if (!models.length) continue;
-      const group = element("div");
-      group.append(element("strong", hostLabel(host)));
-      for (const [engine, names] of models) {
-        group.append(element("p", `${engine}: ${names.join(", ")}`));
-      }
-      groups.push(group);
-    }
-    candidates.hidden = !groups.length;
-    candidates.querySelector(".settings-row-body").replaceChildren(...groups);
-  }
+  const reconcileRepositories = createRepositorySection({
+    sections, repositories, data, ready, getState: () => state, newRecord, reconcileInputs, actions,
+  });
+  const {renderTemporary, renderEngineOrders} = createOverrideSections({
+    sections, temporaries, data, ready, getState: () => state, actions,
+  });
 
   function renderWarnings() {
     const group = sections.get("connections");

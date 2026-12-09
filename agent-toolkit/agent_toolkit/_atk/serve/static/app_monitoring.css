@@ -123,7 +123,6 @@
 #usage-content .settings-item-form .settings-host-rows { grid-template-columns: minmax(0, 1fr); }
 #usage-content .settings-host-rows > .settings-host-row > :is(label, :not(label)) { grid-column: 1; }
 #usage-content .settings-item-form .settings-host-row > .settings-row-note { text-align: end; }
-#usage-content details[open] > summary > .settings-account-badge { display: none; }
 #usage-payg { margin-block-start: var(--space-5); }
 #usage-payg .payg-remote-status { margin-block: var(--space-2) 0; overflow-wrap: anywhere; }
 #usage-payg .payg-remote-status:empty { display: none; }

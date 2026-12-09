@@ -210,19 +210,25 @@ def check_agent_awi_sections(
 
 
 def warn_cause_analysis_format(
-    body: str, *, original: str | None = None, entry_type: str = WI_TYPE_AWI, strict: bool = False
+    body: str,
+    *,
+    original: str | None = None,
+    entry_type: str = WI_TYPE_AWI,
+    strict: bool = False,
+    draft: str | None = None,
 ) -> None:
     """エージェントが保存するAWIの`## 原因分析`が、バグ単位ごとに記録の行をそろえていることを確かめる。  pyfltr: allow-comment
 
     記録の形は`agent-basics:bugfix`の`SKILL.md`「記録」が定め、検査は`cause_record_errors`が行う。
     UWIは`## 原因分析`の記録先ではないため対象外とする。
     既存項目の編集で`## 原因分析`節が変わらない場合（追記など）は、保存済みの旧形式の表を理由に警告しない。
+    `draft`は複数の原稿を検証する時の原稿の所在で、診断の行に添えてどの原稿を直すかを示す。
     """
     if entry_type == WI_TYPE_UWI or not is_agent_environment():
         return
     sections = dict(markdown_headings.h2_section_bodies(body))
     saved_sections = dict(markdown_headings.h2_section_bodies(original)) if original is not None else None
-    _warn_recurrence_record(sections, saved_sections, strict=strict)
+    _warn_recurrence_record(sections, saved_sections, strict=strict, draft=draft)
     section = sections.get(_CAUSE_ANALYSIS_HEADING)
     if section is None:
         return
@@ -234,7 +240,7 @@ def warn_cause_analysis_format(
     if errors := _plan_structure.cause_record_errors(content):
         labels = "・".join(f"`{label}:`" for label in _plan_structure.CAUSE_RECORD_REQUIRED_LABELS)
         _report_cause_problem(
-            "原因分析の書式が不正です: " + "。".join(errors),
+            _cause_format_heading(draft) + "。".join(errors),
             strict=strict,
             next_action=(
                 f"`## 原因分析`のバグ単位（H3が無ければ節全体、あればH3ごと）に{labels}で始まる行を置き、"
@@ -253,7 +259,7 @@ def _recurrence_sections(sections: dict[str, list[str]]) -> tuple[str, str, str]
 
 
 def _warn_recurrence_record(
-    sections: dict[str, list[str]], saved_sections: dict[str, list[str]] | None, *, strict: bool
+    sections: dict[str, list[str]], saved_sections: dict[str, list[str]] | None, *, strict: bool, draft: str | None
 ) -> None:
     """ユーザーの原文が反復に触れる原稿に、前回の対策が防げなかった理由の`再発:`の行があることを確かめる。
 
@@ -267,7 +273,7 @@ def _warn_recurrence_record(
     errors = _plan_structure.recurrence_quote_errors(records, quote) + _plan_structure.findings_recurrence_errors(findings)
     if errors:
         _report_cause_problem(
-            "原因分析の書式が不正です: " + "。".join(errors),
+            _cause_format_heading(draft) + "。".join(errors),
             strict=strict,
             next_action=(
                 "前回の対策の所在と種類を`agent-basics:bugfix/SKILL.md`「前回の対策を調べる」に従って調べ、"
@@ -291,6 +297,10 @@ def _reject_retired_prevention_kinds(content: str) -> None:
         )
 
 
+def _cause_format_heading(draft: str | None) -> str:
+    return f"原因分析の書式が不正です（{draft}）: " if draft else "原因分析の書式が不正です: "
+
+
 def _report_cause_problem(reason: str, *, strict: bool, next_action: str) -> None:
     if strict:
         raise WebInputError(reason, next_action=next_action)
@@ -302,11 +312,11 @@ def item_source(frontmatter: dict[str, object], source: str | None) -> str | Non
     return value if isinstance(value, str) else source
 
 
-def _normalize_agent_source(frontmatter: dict[str, object], source: str | None) -> None:
+def _normalize_agent_source(frontmatter: dict[str, object], source: str | None, draft: str | None = None) -> None:
     if item_source(frontmatter, source) in (None, "", "human"):
         frontmatter["source"] = "agent"
         outcome.report_warning(
-            "エージェント環境でsourceが未指定かhumanのため、agentとして保存する。",
+            "エージェント環境でsourceが未指定かhumanのため、agentとして保存する。" + (f"（{draft}）" if draft else ""),
             next_action="出所になる作業名やスキル名が分かる場合はsourceに指定する",
         )
 
@@ -443,6 +453,7 @@ def _validate_add_entries(
     cooldown_reason: str | None = None,
     agent_cli: bool = False,
     recheck: bool = False,
+    draft_sources: list[str] | None = None,
 ) -> tuple[list[tuple[dict[str, object], str]], str | None, str | None]:
     if not messages:
         raise WebInputError("messagesには1件以上を指定してください", next_action="本文を1件以上指定して再投入する")
@@ -498,7 +509,9 @@ def _validate_add_entries(
         if entry_type == WI_TYPE_UWI and question_type == _constants.QUESTION_TYPE_REPORT:
             validate_report_body(body, choices)
         if agent_cli:
-            _normalize_agent_source(frontmatter, source)
+            _normalize_agent_source(
+                frontmatter, source, draft_sources[index - 1] if draft_sources and len(messages) > 1 else None
+            )
         check_agent_awi_sections(
             body,
             frontmatter,

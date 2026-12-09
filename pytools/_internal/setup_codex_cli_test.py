@@ -14,6 +14,7 @@ import pytest
 
 from pytools._internal import (
     codex_runtime,
+    http_retry,
     post_apply_outcome,
     prune_codex_packages,
     remove_codex_claude_mcp,
@@ -463,7 +464,7 @@ def test_run_retries_transient_failure(monkeypatch, tmp_path: Path, failure: int
             return httpx.Response(failure)
         raise failure("一時的な通信障害", request=request)
 
-    monkeypatch.setattr(setup_codex_cli.time, "sleep", lambda delay: None)
+    monkeypatch.setattr(http_retry.time, "sleep", lambda delay: None)
     monkeypatch.setattr(setup_codex_cli.common, "run_subprocess", _make_fake_run(calls, launcher=launcher))
     with httpx.Client(transport=httpx.MockTransport(handle_request)) as client:
         assert setup_codex_cli.run(client).changed
@@ -495,11 +496,11 @@ def test_run_stops_retrying_after_finite_attempts(monkeypatch, tmp_path: Path) -
         requests.append(request)
         return httpx.Response(500)
 
-    monkeypatch.setattr(setup_codex_cli.time, "sleep", lambda delay: None)
+    monkeypatch.setattr(http_retry.time, "sleep", lambda delay: None)
     with httpx.Client(transport=httpx.MockTransport(handle_request)) as client:
         assert setup_codex_cli.run(client) == post_apply_outcome.PostApplyOutcome()
 
-    assert len(requests) == 3
+    assert len(requests) == 4
 
 
 def test_run_removes_temporary_file_when_write_fails(monkeypatch, tmp_path: Path) -> None:

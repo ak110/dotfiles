@@ -46,6 +46,7 @@ function quotaDurationLabel(seconds) {
   const named = quotaPeriod(seconds);
   if (named) return named;
   if (!Number.isSafeInteger(seconds) || seconds <= 0) return "期間不明";
+  if (seconds >= 2 * DAY && seconds % DAY === 0) return `${seconds / DAY}日`;
   if (seconds % 3600 === 0) return `${seconds / 3600}時間`;
   if (seconds % 60 === 0) return `${seconds / 60}分`;
   return `${seconds}秒`;

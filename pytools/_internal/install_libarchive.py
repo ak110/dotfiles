@@ -14,7 +14,7 @@ import pathlib
 import re
 import tarfile
 
-from pytools._internal import libarchive_resolver, log_format, post_apply_outcome, winutils
+from pytools._internal import http_retry, libarchive_resolver, log_format, post_apply_outcome, winutils
 
 logger = logging.getLogger(__name__)
 
@@ -107,13 +107,11 @@ def _download_dlls() -> bool:
 
     _INSTALL_DIR.mkdir(parents=True, exist_ok=True)
     with httpx.Client(timeout=_HTTP_TIMEOUT, follow_redirects=True) as client:
-        response = client.get(f"{_MSYS2_REPO}mingw64.db")
-        response.raise_for_status()
+        response = http_retry.get(client, f"{_MSYS2_REPO}mingw64.db", timeout=_HTTP_TIMEOUT)
         packages = _resolve_packages(_read_database(response.content), _ROOT_PACKAGE)
         for package in packages:
             logger.info(log_format.format_status("libarchive", f"downloading {package.filename}"))
-            response = client.get(f"{_MSYS2_REPO}{package.filename}")
-            response.raise_for_status()
+            response = http_retry.get(client, f"{_MSYS2_REPO}{package.filename}", timeout=_HTTP_TIMEOUT)
             data = response.content
             if hashlib.sha256(data).hexdigest() != package.sha256:
                 raise ValueError(f"SHA256が公式DBと一致しない: {package.filename}")

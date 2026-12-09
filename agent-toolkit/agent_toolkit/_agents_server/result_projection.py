@@ -25,6 +25,12 @@ _CONTEXT_HANDOFF_ACTION = (
 RESEND_AFTER_WAIT_NEXT_ACTION = "`atk agents wait`で終了を観測してから`send_message`を再送する"
 CLAUDE_CHILD_COMPLETION_DELIVERY_ERROR = "claude_child_completion_delivery"
 """turnが中断中または未終了のため継続要求を受け付けない場合の次の操作。MCP層と各backendが共有する。"""
+CLAUDE_REFUSAL_ERROR = "claude_refusal"
+"""Claudeが依頼を拒否して終えたturn（`stop_reason`が`refusal`）のエラーの区分。  pyfltr: allow-comment"""
+CLAUDE_REFUSAL_NEXT_ACTION = (
+    "委譲先のClaudeが依頼を拒否した。同じ依頼をそのまま再送しても結果は変わりにくいため、"
+    "`agent_message`で拒否の内容を確かめ、依頼の範囲や表現を見直して出し直すか、作業を巻き取る"
+)
 
 
 # レビューを目的とするsessionのlabelの末尾。`start`のlabelの凡例と、`<役割名>.subagent.md`から生成するlabelがこの末尾を持つ。
@@ -79,7 +85,7 @@ def append_result_next_action(result: dict[str, Any], next_action: str) -> dict[
 
 
 def with_result_next_action(result: dict[str, Any], label: str | None) -> dict[str, Any]:
-    if action := child_completion_next_action(result):
+    if action := child_completion_next_action(result) or refusal_next_action(result):
         return {**result, "next_action": action}
     if is_finalized_wait_statement(result):
         result = _without_review_receipt(result)
@@ -100,6 +106,13 @@ def child_completion_next_action(result: Mapping[str, Any]) -> str | None:
         and isinstance(action := error.get("nextAction"), str)
     ):
         return action
+    return None
+
+
+def refusal_next_action(result: Mapping[str, Any]) -> str | None:
+    error = result.get("error")
+    if result.get("status") == "failed" and isinstance(error, dict) and error.get("type") == CLAUDE_REFUSAL_ERROR:
+        return CLAUDE_REFUSAL_NEXT_ACTION
     return None
 
 
@@ -347,7 +360,7 @@ def public_result(payload: Mapping[str, Any]) -> dict[str, Any]:
     }
     if nonempty_error(payload.get("error")):
         result["error"] = refresh_error_diagnostics(payload["error"])
-    if is_finalized_wait_statement(result) or child_completion_next_action(result):
+    if is_finalized_wait_statement(result) or child_completion_next_action(result) or refusal_next_action(result):
         return with_result_next_action(result, result.get("label"))
     return result
 

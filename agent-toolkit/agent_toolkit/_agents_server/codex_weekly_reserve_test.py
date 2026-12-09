@@ -7,8 +7,8 @@ import time
 
 import pytest
 
-from agent_toolkit._agents_server import backends, codex_weekly_reserve
-from agent_toolkit._atk import config, usage_refresh
+from agent_toolkit._agents_server import backends, codex_weekly_reserve, session_errors
+from agent_toolkit._atk import candidate_exclusions, config, usage_refresh
 from agent_toolkit._common import codex_reserve, runtime_environment, storage_locations
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import codex_memory_app_server as harness
@@ -164,7 +164,7 @@ async def test_disabled_reserve_stops_neither_start_nor_reply(monkeypatch, tmp_p
     config.save_mutable_settings(
         {"account_settings": json.dumps({"codex:reserve-test": {"codex_worker_quota_guard": "false"}})}
     )
-    _record(100.0)
+    _record(99.0)
     await codex_weekly_reserve.check_start("execute")
     await codex_weekly_reserve.check_reply(subscription=True)
     monkeypatch.setattr(
@@ -178,6 +178,175 @@ async def test_disabled_reserve_stops_neither_start_nor_reply(monkeypatch, tmp_p
         result = await manager.start("execute", "作業", str(tmp_path))
     assert result["engine"] == "codex"
     assert codex.start_calls and not claude.start_calls
+
+
+def _record_limits(
+    buckets: dict[str, dict[str, object]], *, age: float = 0.0, reset_credits: int | None = None, plan: str = "promax"
+) -> None:
+    observed_at = time.time() - age
+    raw: dict[str, object] = {"rateLimitsByLimitId": buckets}
+    if reset_credits is not None:
+        raw["rateLimitResetCredits"] = {"availableCount": reset_credits, "credits": []}
+    usage_refresh.record_codex(raw, account="reserve-test", contract=plan, observed_at=observed_at)
+
+
+def _bucket(label: str, percent: float, minutes: int, *, limit_id: str = "codex") -> dict[str, object]:
+    return {
+        "limitId": limit_id,
+        "planType": "promax",
+        label: {"usedPercent": percent, "windowDurationMins": minutes, "resetsAt": int(time.time()) + 3 * 86400},
+    }
+
+
+def _weekly(percent: float) -> dict[str, dict[str, object]]:
+    return {"codex": _bucket("secondary", percent, 10080)}
+
+
+def _account_settings(**settings: str) -> None:
+    config.save_mutable_settings({"account_settings": json.dumps({"codex:reserve-test": settings})})
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [{"codex_worker_quota_guard": "false"}, {"codex_auto_reset": "true"}],
+    ids=["reserve_disabled", "auto_reset_without_credit"],
+)
+@pytest.mark.asyncio
+async def test_check_start_excludes_codex_at_observed_limit_without_reserve(settings) -> None:
+    """取り置きが無効でも、上限到達の新しい観測があればCodexを利用枠の理由で外す（在庫0を含む）。  pyfltr: allow-comment"""
+    _account_settings(**settings)
+    _record_limits(_weekly(99.0), reset_credits=0)
+    await codex_weekly_reserve.check_start("execute")
+    _record_limits(_weekly(100.0), reset_credits=0)
+    with pytest.raises(backends.StartCandidateUnavailable) as raised:
+        await codex_weekly_reserve.check_start("execute")
+    assert raised.value.scope == "launch_engine"
+    assert raised.value.reason.startswith(codex_reserve.LIMIT_REASON_PREFIX)
+    assert candidate_exclusions.quota_exclusion("codex", raised.value.reason)
+
+
+@pytest.mark.asyncio
+async def test_check_start_excludes_codex_at_non_weekly_limit() -> None:
+    """週次でない窓（無料プランの窓など）の上限到達も外す。自動リセットは週次の窓しか回復させない。  pyfltr: allow-comment"""
+    _account_settings(codex_auto_reset="true", codex_usage_limit_wait="never")
+    _record_limits({"codex": _bucket("primary", 100.0, 300)}, reset_credits=3, plan="free")
+    with pytest.raises(backends.StartCandidateUnavailable, match="codex:primary"):
+        await codex_weekly_reserve.check_start("execute")
+
+
+@pytest.mark.parametrize(
+    ("wait", "buckets", "excluded"),
+    [
+        ("five-hour", {"codex": _bucket("primary", 100.0, 300)}, False),
+        ("always", {"codex": _bucket("primary", 100.0, 300)}, False),
+        ("never", {"codex": _bucket("primary", 100.0, 300)}, True),
+        ("five-hour", {"codex": _bucket("secondary", 100.0, 10080)}, True),
+        ("always", {"codex": _bucket("secondary", 100.0, 10080)}, False),
+    ],
+    ids=["five_hour_waits", "always_waits", "never_excludes", "weekly_not_waited", "weekly_always_waits"],
+)
+@pytest.mark.asyncio
+async def test_check_start_leaves_limit_to_wait_setting(wait, buckets, excluded) -> None:
+    """`codex_usage_limit_wait`が解除を待つ種類の上限では外さず、従来どおり起動して解除を待たせる。  pyfltr: allow-comment"""
+    _account_settings(codex_worker_quota_guard="false", codex_usage_limit_wait=wait)
+    _record_limits(buckets, reset_credits=0)
+    if excluded:
+        with pytest.raises(backends.StartCandidateUnavailable, match=codex_reserve.LIMIT_REASON_PREFIX):
+            await codex_weekly_reserve.check_start("execute")
+    else:
+        await codex_weekly_reserve.check_start("execute")
+
+
+@pytest.mark.parametrize("credits", [2, None], ids=["credits", "inventory_unobserved"])
+@pytest.mark.asyncio
+async def test_check_start_tries_codex_when_auto_reset_can_recover(credits) -> None:
+    _account_settings(codex_auto_reset="true")
+    _record_limits(_weekly(100.0), reset_credits=credits)
+    await codex_weekly_reserve.check_start("execute")
+
+
+@pytest.mark.asyncio
+async def test_check_start_ignores_limit_of_model_specific_bucket() -> None:
+    _account_settings(codex_worker_quota_guard="false")
+    _record_limits({"codex": _bucket("secondary", 10.0, 10080), "codex_other": _bucket("primary", 100.0, 300, limit_id="x")})
+    await codex_weekly_reserve.check_start("execute")
+
+
+@pytest.mark.parametrize(("refreshed", "blocked"), [(None, False), (100.0, True), (0.0, False)])
+@pytest.mark.asyncio
+async def test_check_start_refreshes_stale_limit_observation(monkeypatch, refreshed, blocked) -> None:
+    """古い上限到達の観測は取り直し、取り直せなければ起動を試す。早いリセットは取り直しで反映する。  pyfltr: allow-comment"""
+    _account_settings(codex_worker_quota_guard="false")
+    _record_limits(_weekly(100.0), age=codex_reserve.STALE_SECONDS + 60)
+    calls = 0
+
+    async def refresh() -> None:
+        nonlocal calls
+        calls += 1
+        if refreshed is not None:
+            _record_limits(_weekly(refreshed))
+
+    monkeypatch.setattr(codex_weekly_reserve, "refresh", refresh)
+    if blocked:
+        with pytest.raises(backends.StartCandidateUnavailable, match=codex_reserve.LIMIT_REASON_PREFIX):
+            await codex_weekly_reserve.check_start("execute")
+    else:
+        await codex_weekly_reserve.check_start("execute")
+    assert calls == 1
+
+
+@pytest.mark.asyncio
+async def test_check_start_without_observation_tries_codex(monkeypatch) -> None:
+    """観測が無く取り直しても得られない時は、従来どおり起動を試す。  pyfltr: allow-comment"""
+
+    async def refresh() -> None:
+        return None
+
+    monkeypatch.setattr(codex_weekly_reserve, "refresh", refresh)
+    await codex_weekly_reserve.check_start("execute")
+
+
+@pytest.mark.parametrize("fallback", [True, False], ids=["next_candidate", "quota_exhausted"])
+@pytest.mark.asyncio
+async def test_manager_does_not_start_codex_at_observed_limit(monkeypatch, tmp_path, fallback) -> None:
+    """Codexを起動せず、次の候補で起動するか、全候補が外れたら`quota_exhausted`にする。  pyfltr: allow-comment"""
+    candidates = [("codex", "gpt-test", "high")] + ([("claude", "fallback", "medium")] if fallback else [])
+    monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_kw: candidates)
+    config.save_mutable_settings({"codex_payg_weekly_budget_usd": "0"})
+    _account_settings(codex_auto_reset="true")
+    _record_limits(_weekly(100.0), reset_credits=0)
+    async with _manager_with_fake("claude") as (manager, claude):
+        codex = FakeBackend(manager.sessions, "codex", "reply_started")
+        _install_backend(manager, "codex", codex)
+        if fallback:
+            result = await manager.start("execute", "作業", str(tmp_path))
+            assert result["engine"] == "claude"
+        else:
+            with pytest.raises(session_errors.CandidatesQuotaExhausted) as raised:
+                await manager.start("execute", "作業", str(tmp_path))
+            failure = session_errors.start_failure(raised.value)
+            assert failure is not None and failure["kind"] == "quota_exhausted"
+    assert not codex.start_calls
+
+
+@pytest.mark.parametrize("fallback", [True, False], ids=["with_other_candidate", "codex_only"])
+@pytest.mark.asyncio
+async def test_manager_starts_codex_to_wait_for_five_hour_limit(monkeypatch, tmp_path, fallback) -> None:
+    """既定の`five-hour`では、5時間の窓の上限到達でも従来どおりCodexを起動する。  pyfltr: allow-comment
+
+    解除待ちは起動後の経路が担う。
+    """
+    candidates = [("codex", "gpt-test", "high")] + ([("claude", "fallback", "medium")] if fallback else [])
+    monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_kw: candidates)
+    config.save_mutable_settings({"codex_payg_weekly_budget_usd": "0"})
+    _account_settings(codex_worker_quota_guard="false")
+    _record_limits({"codex": _bucket("primary", 100.0, 300)}, reset_credits=0)
+    async with _manager_with_fake("claude") as (manager, _claude):
+        codex = FakeBackend(manager.sessions, "codex", "reply_started")
+        _install_backend(manager, "codex", codex)
+        result = await manager.start("execute", "作業", str(tmp_path))
+        assert result["engine"] == "codex"
+    assert codex.start_calls
 
 
 @pytest.mark.asyncio

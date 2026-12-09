@@ -270,6 +270,7 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
     assert data["resources"]["cpu_load"] == {"load1": 12.5, "cpus": 6}
 
     text = snapshot.format_text(data)
+    assert f"スーパーバイザー: このホスト（{data['supervisor']['host']}）で停止（第2世代" in text
     assert "非マージ採用 2件 / 目標60件" in text
     assert "未達積残 2件（最古 30分前）" in text
     assert "統合待ち" in text

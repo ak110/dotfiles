@@ -40,7 +40,7 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
 ## 前提: statuslineのバージョン
 
 `rust/claude-statusline/`配下に差分（テストとテスト入力だけ、`Cargo.lock`だけの変更を含む）があれば、`develop`へpushする前に`rust/claude-statusline/Cargo.toml`の`version`を上げる。
-`release-statusline.yaml`は差分のあるマージごとに`statusline-v<version>`タグを作るため、据え置くと既存のタグと衝突する。
+`release-statusline.yaml`は公開済みの`master`と差分のあるrelease branchごとに、マージより前に`statusline-v<version>`タグを作るため、据え置くと既存のタグと衝突する。
 レーン担当は更新の根拠を計画か引き継ぎ記録へ残し、統合の検証は`statusline-version`のCIジョブ（`develop`へのpushとリリースPRで実行される）が確かめる。
 このCIジョブはmasterとのmerge-baseを基点にするため、リリースの候補より後に入った変更の版の据え置きは、リリースでタグが付くまで見つからない。
 依存更新のPRに版上げを必須とする案は、同じ周期で版を上げた後の正しい変更を止めるため採らず、手順の工程2と`merge-pr`の取り込みの直前に候補と`develop`の先端を照合する。
@@ -55,13 +55,22 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    そのルートで`uv run --frozen python scripts/release_dotfiles.py candidate --cutoff <締切の時差付きISO 8601>`を実行する（引数は`--help`で確かめる）。
    緊急便では判定した時刻を締切に渡し、項目が示すWIごとに`--require-wi <WI名>`を付けて、その修正を含む候補だけを選ぶ。
    修正のCIが未完了なら`candidate`は`null`になり、CIの完了後に判定し直す。
-   - 完了条件: 出力の`candidate`が完全OIDで、`ci_run`がそのOIDの成功したpush CIを指す。
+   - 完了条件: 出力の`candidate`が完全OIDで、`ci_run`がそのOIDの成功したpush CIを指し、下の既知の退行の確認で該当が無い。
    - `candidate`が`null`（終了1）なら、理由を記録してこの便を終える。
      未反映の変更が締切の後に入っただけなら次の便で扱う。
+   - 既知の退行を含む状態を`master`へ入れない（定時の便と緊急便の両方）。
+     対象は、候補に含まれるcommitが混入させ、`master`を追跡する常駐環境の通常の利用（`scripts/golden_paths.json`の重要経路を含む）を止めるか誤った結果にする、報告済みの不具合である。
+     WIの状態（inbox・processing）ではなく、その退行を直すcommitが候補に含まれないことで未修正と判定し、処理中のAWIやレーンで完了して未統合の修正も対象に含める。
+     報告済みの退行は、dotfilesの未終了のAWI（`atk wi list --summary-only --type awi --target-repo github.com/ak110/dotfiles`。inbox・processing・hold）から探す。
+     候補より後に`origin/develop`へ入った修正（`git log --format='%h %s' <候補>..origin/develop`の`fix`）も読む。
+     退行を述べる項目は本文を読み、原因のcommitが候補に含まれ、修正のcommitが含まれないかを`git merge-base --is-ancestor`で確かめる。
+     該当したら、退行を含まない手前のpush CI成功commitを候補にする、`develop`で退行のcommitを取り消して候補を作り直す、修正を含む候補を待つ、から選ぶ（急ぎの修正を届ける時は待つ以外の案を先に比べる）。
+     報告されていない不具合はpush CIと重要経路の試験が見つける前提とし、この確認は報告済みの退行を見落とさないことに限る。
+     候補を確定した後に起票された退行を拾うため、`merge-pr`の工程4がマージの直前にこの確認をやり直す。
 2. 採番の種別を決める。
    採番が要るプラグインは工程1の出力の`plugins_to_bump`が示す。
    それぞれの種別は`.claude/skills/agent-toolkit-edit/SKILL.md`「配布時の採番」で決める。
-   `statusline_changed`が真なら、工程7でstatuslineのReleaseも検収する。
+   `statusline_changed`が真なら、statuslineのReleaseの公開を工程4で確かめ、マージ後の検収は工程6で`merge-pr`の手順6が行う。
    続けて、候補より後に`develop`へ入ったstatuslineの変更の版を照合する（1回目。2回目は`merge-pr`の工程5の取り込みの直前）。
    `git fetch origin develop`の後の`origin/develop`の完全OIDを比較先にし、ツールのcheckoutのルートで`BASE_SHA=<候補の完全OID> CURRENT_SHA=<比較先の完全OID> uv run --frozen python scripts/check_statusline_version.py`を実行する。
    検査は比較先の版と`Cargo.lock`の整合をそのcommitから読むため、作業ツリーがどのcommitを指していても同じ判定になる。
@@ -94,7 +103,12 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    `--ref`には`refs/heads/release/<名前>`を、`--source-ref`には工程3の出力の`head`（完全OID）を渡す。
    release branchのpushは全ジョブを実行し、その成功がマージ後の`master`のCIで再利用される。
    手元で広域の検証を重ねない（候補のOIDで成功したCIと、このrunが根拠である）。
-   - 完了条件: `head`のpush CIが成功している。
+   CIの成功を受けて、`release-atk-launcher.yaml`と（statuslineに差分があれば）`release-statusline.yaml`が`head`に対応するリリースをマージ前に公開する。
+   `master`を追跡するホストはマージ直後から取り込んだソースに対応するリリースを名指しで取得し、無ければ`update-dotfiles`の失敗にするため、公開を確かめてからPRへ進む。
+   - 完了条件: `head`のpush CIが成功し、ツールのcheckoutのルートで`uv run --frozen python scripts/release_dotfiles.py release-assets --head <head>`が終了0である。
+     終了0は、対象のリリースが下書きでもプレリリースでもなく、2つの配布物を持つことを示す。
+   - `release-assets`が非0なら、出力が示すリリースのワークフローのrunを`gh run list --workflow <ワークフローのファイル名> --branch release/<名前>`で確かめる。
+     実行中なら完了を待って再実行し、失敗していれば工程8に従う。
    - 失敗したら`agent-toolkit:process-wi/SKILL.md`「CI修正」で修正を`develop`へ統合し、次の便か緊急便で新しい候補から作り直す。
      release branchへ直接修正を積まない。
 5. リリースPRを作る。

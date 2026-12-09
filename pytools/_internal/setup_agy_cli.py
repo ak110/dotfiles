@@ -1,6 +1,9 @@
-"""Antigravity CLI（`agy`）を導入する。
+"""Antigravity CLI（`agy`）を導入する。  pyfltr: allow-comment
 
-更新はAntigravity CLI自身が実行中に自動で行うため、本ステップは未導入の場合だけ公式インストーラーを実行する。
+未導入の場合は公式インストーラーを実行する。
+導入済みの場合、LinuxではAntigravity CLI自身が実行中に自動で更新するため何もしない。
+Windowsではagent-toolkitが起動するagyの自動更新を止めている（更新確認の窓がWindows Terminalを前面に出すため）ので、
+代わりに本ステップが`agy update`で更新する。
 導入の失敗は`post_apply_outcome.PostApplyOutcome`の分類に従い、警告1行を出力してスキップと数える。
 """
 
@@ -17,6 +20,7 @@ from pytools._internal import common, log_format, post_apply_outcome, setup_cli_
 logger = logging.getLogger(__name__)
 
 _COMMAND_TIMEOUT = 300.0
+_UPDATE_TIMEOUT = 300.0
 _TAG = "agy"
 _POSIX_INSTALLER_URL = "https://antigravity.google/cli/install.sh"
 _WINDOWS_INSTALLER_URL = "https://antigravity.google/cli/install.ps1"
@@ -31,15 +35,28 @@ def _launcher_path() -> Path:
     return Path.home() / ".local" / "bin" / "agy"
 
 
+def _update(launcher: Path) -> None:
+    result = common.run_subprocess([str(launcher), "update"], timeout=_UPDATE_TIMEOUT, tag=_TAG)
+    if result is None or result.returncode != 0:
+        logger.warning(
+            log_format.format_status(_TAG, f"更新に失敗: {common.format_cli_error(result)}。`update-dotfiles`を再実行する")
+        )
+        return
+    logger.info(log_format.format_status(_TAG, "`agy update`で更新を確認した。対応不要"))
+
+
 def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutcome:
-    """未導入の場合だけ公式インストーラーでAntigravity CLIを導入する。"""
+    """未導入なら公式インストーラーで導入し、Windowsで導入済みなら`agy update`で更新する。  pyfltr: allow-comment"""
     if dotfiles_mode.is_minimal():
         return post_apply_outcome.PostApplyOutcome()
     launcher = _launcher_path()
     if launcher.is_file():
-        logger.info(
-            log_format.format_status(_TAG, "導入済みのため実行しない（更新はAntigravity CLIが自動で行う）。対応不要"),
-        )
+        if sys.platform == "win32":
+            _update(launcher)
+        else:
+            logger.info(
+                log_format.format_status(_TAG, "導入済みのため実行しない（更新はAntigravity CLIが自動で行う）。対応不要"),
+            )
         return post_apply_outcome.PostApplyOutcome()
     result, reason = setup_cli_common.run_official_installer(
         client,

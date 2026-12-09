@@ -19,10 +19,14 @@ from agent_toolkit._atk.loop.supervisor_records import (
     Operations,
     State,
 )
+from agent_toolkit._atk.loop.supervisor_streaks import FailureStreaks
 from agent_toolkit._common.atomic_file import atomic_write
 
+AUDIT_QUERY = "audit_query"
+AUDIT_QUERY_LABEL = "監査役の起動照会"
 
-class Audits:
+
+class Audits(FailureStreaks):
     """監査役の起動と結果の受領。`Supervisor`が継承する。  pyfltr: allow-comment"""
 
     directory: pathlib.Path
@@ -76,7 +80,9 @@ class Audits:
             launch = self.ops.start(key, self._audit_arguments())
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(f"監査役の起動（{key}）を受け付けさせられない: {error}。次の点検で同じ起動を照会し直す", flush=True)
+            self._failure_continues(now, AUDIT_QUERY, AUDIT_QUERY_LABEL, type(error).__name__, str(error))
             return
+        self._failure_ended(AUDIT_QUERY)
         if launch.state == "started" and launch.session_id:
             st.audit_session = launch.session_id
         elif launch.state == "pending" and now - (st.audit_started_at or now) < LAUNCH_TIMEOUT_SECONDS:
@@ -104,8 +110,10 @@ class Audits:
                 launch = self.ops.start(key, self._audit_arguments())
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 print(f"見限った監査役の起動（{key}）を照会できない: {error}。次の点検で照会し直す", flush=True)
+                self._failure_continues(now, AUDIT_QUERY, AUDIT_QUERY_LABEL, type(error).__name__, str(error))
                 kept[key] = since
                 continue
+            self._failure_ended(AUDIT_QUERY)
             if launch.state == "started" and launch.session_id:
                 print(f"見限った起動（{key}）の監査役{launch.session_id}が現れたため破棄する", flush=True)
                 self.ops.stop(launch.session_id)

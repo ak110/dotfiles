@@ -267,7 +267,7 @@ def build_parser(parent: argparse._SubParsersAction) -> None:
     validate_mode.add_argument(
         "--for-repair",
         action="store_true",
-        help="修正着手前に、現在のラウンドの未応答指摘に記録した採否と方式の比較を検証する。",
+        help="修正着手前に、未応答の指摘に記録した採否と方式の比較、応答のある指摘の採否の有無をラウンドによらず検証する。",
     )
     validate_parser.add_argument("path", help=path_help)
 

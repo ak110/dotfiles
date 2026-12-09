@@ -6,7 +6,9 @@ import hashlib
 import itertools
 import json
 import pathlib
+import sys
 import threading
+import typing
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
@@ -14,7 +16,7 @@ import pytest
 
 from agent_toolkit._atk import config_usage, usage_refresh, weekly_schedule
 from agent_toolkit._atk.usage_refresh import _ActivityClock
-from agent_toolkit._common import state_paths, usage_observation, usage_settings
+from agent_toolkit._common import state_paths, usage_observation, usage_settings, windows_job
 from agent_toolkit._common.claude_connection import Connection
 from agent_toolkit._testing import isolation
 
@@ -595,3 +597,20 @@ def test_claude_report_fetch_is_recorded_only_for_complete_reports(rows, updated
         assert fetch["windows"] == [["session", "all"], ["weekly_all", "all"]]
     else:
         assert fetch is None
+
+
+def test_antigravity_usage_launch_does_not_raise_windows_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    launches: list[dict[str, typing.Any]] = []
+
+    def run(argv, **kwargs):
+        launches.append(kwargs)
+        return SimpleNamespace(returncode=0, stdout='{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[]}}}')
+
+    monkeypatch.delenv(usage_refresh.DISABLE_USAGE_REFRESH_ENV, raising=False)
+    monkeypatch.setattr(usage_refresh.shutil, "which", lambda _name: "agy")
+    monkeypatch.setattr(usage_refresh.process_tree, "run_with_timeout", run)
+    assert usage_refresh.read_antigravity_usage() == []
+    (options,) = launches
+    windows = sys.platform == "win32"
+    assert options["env"].get("AGY_CLI_DISABLE_AUTO_UPDATE") == ("true" if windows else None)
+    assert options["creationflags"] == (windows_job.CREATE_NO_WINDOW if windows else 0)

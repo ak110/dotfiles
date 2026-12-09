@@ -15,6 +15,8 @@ from agent_toolkit._review.review_table_format import (
     _validate_rows,
     decision_content,
     require_decision,
+    undecided_next_action,
+    undecided_response_rows,
 )
 
 CI_REVIEW_TABLE_NAME_FORMAT = "ci-<修正系列の開始時のHEADの7文字以上の一意な短縮OID>.exec-review.tsv"
@@ -74,19 +76,28 @@ def _is_repair_finding(row: list[str]) -> bool:
 
 
 def require_repair_decisions(path: str | Path) -> None:
+    """修正着手の前に、実行レビューの指摘の採否を検査する。  pyfltr: allow-comment
+
+    未応答の指摘は、roundによらず採否の記録を求める。応答があり採否が無い指摘も拒否する。
+    採否の要否を表の現在のroundで決めると、別の行の再確認でroundが進んだ時に、採否の無い指摘を見逃すため。
+    """
     target = _path(str(path))
     rows = _read(target)
     _validate_rows(rows)
-    findings = [(row_id, row) for row_id, row in enumerate(rows, start=1) if _is_repair_finding(row)]
-    latest = _current_round(rows, "exec-review")
-    for row_id, row in findings:
-        if int(_normalized(row[0])) != latest or row[5].strip() or row[6].strip():
+    undecided = undecided_response_rows(rows)
+    if undecided:
+        raise _ActionableError(
+            f"修正前の採否を確認できない: {target}・応答があり採否が無い: {'、'.join(map(_row_position, undecided))}",
+            next_action=undecided_next_action(undecided),
+        )
+    for row_id, row in enumerate(rows, start=1):
+        if not _is_repair_finding(row) or row[5].strip() or row[6].strip():
             continue
         try:
             require_decision(rows, row_id, decision_content(row))
         except _ActionableError as error:
             raise _ActionableError(
-                f"修正前の採否を確認できない: {target}・ラウンド{latest}・{error.reason}",
+                f"修正前の採否を確認できない: {target}・ラウンド{_normalized(row[0])}・{error.reason}",
                 next_action=f"{error.next_action}。採否を決める担当へ結果だけを渡す場合は、定型を使わず自由文のsend_messageで管理表と指摘原本を連絡する。修正着手は担当が採否を補ってから再実行する",
             ) from error
 

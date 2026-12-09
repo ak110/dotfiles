@@ -57,13 +57,14 @@ jobs:
         run: python3 scripts/ci_scope.py
       - name: statusline配布物の要否を判定
         id: statusline-release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
         shell: bash
         run: |
           set -euo pipefail
-          # 公開時の --release-prepare と同じく、このcommitを第一親と比較する。
+          # masterへ入る前に配布物を公開するため、release branchを公開済みのmasterと比べる。
+          # release branchはmasterを祖先に含むため、公開時の --release-prepare のmerge-baseとの比較と一致する。
           rc=0
-          git diff --quiet HEAD^1 HEAD -- rust/claude-statusline || rc=$?
+          git diff --quiet origin/master HEAD -- rust/claude-statusline || rc=$?
           case "$rc" in
             0) echo "changed=false" >> "$GITHUB_OUTPUT" ;;
             1) echo "changed=true" >> "$GITHUB_OUTPUT" ;;
@@ -322,9 +323,10 @@ jobs:
   atk-launcher-build:
     name: atk-launcher-build (${{ matrix.os }})
     needs: common-ci-owner
+    # 配布物はrelease branchで公開し、マージ後のmasterでは作り直さない。
     if: >-
       needs.common-ci-owner.outputs.rust == 'true' ||
-      (github.event_name == 'push' && (github.ref == 'refs/heads/master' ||
+      (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') ||
       (github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true')))
     strategy:
       fail-fast: false
@@ -376,19 +378,19 @@ jobs:
           "./target/$TARGET/release/$BINARY" --version
       - name: 配布物を配置
         if: >-
-          github.event_name == 'push' && (github.ref == 'refs/heads/master' ||
+          github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') ||
           (github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true'))
         shell: bash
         run: cp "rust/atk-launcher/target/$TARGET/release/$BINARY" "$ASSET"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         if: >-
-          github.event_name == 'push' && (github.ref == 'refs/heads/master' ||
+          github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') ||
           (github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true'))
         with:
           subject-path: ${{ env.ASSET }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: >-
-          github.event_name == 'push' && (github.ref == 'refs/heads/master' ||
+          github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') ||
           (github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true'))
         with:
           name: atk-launcher-release-${{ env.ASSET }}

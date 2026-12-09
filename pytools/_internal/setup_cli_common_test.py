@@ -49,7 +49,7 @@ def test_official_installer_uses_platform_trust_and_explicit_ca(
         def __init__(self, **kwargs: object) -> None:
             options.append(kwargs)
 
-        def get(self, url: str) -> httpx.Response:
+        def get(self, url: str, **_kwargs: object) -> httpx.Response:
             requested.append(url)
             return httpx.Response(200, content=b"installer", request=httpx.Request("GET", url))
 
@@ -80,6 +80,52 @@ def test_official_installer_uses_platform_trust_and_explicit_ca(
     assert len(context_calls) == int(uses_system_store)
     assert requested == ["https://example.test/install.ps1" if platform == "win32" else "https://example.test/install.sh"]
     assert commands[0][0] == ("/usr/bin/pwsh" if platform == "win32" else "bash")
+
+
+@pytest.mark.parametrize("failure", [500, httpx.ReadTimeout])
+def test_official_installer_download_retries_transient_failure(
+    monkeypatch: pytest.MonkeyPatch, failure: int | type[httpx.TransportError]
+) -> None:
+    monkeypatch.setattr(setup_cli_common, "sys", types.SimpleNamespace(platform="linux"))
+    monkeypatch.setattr(setup_cli_common.http_retry.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(
+        setup_cli_common.common, "run_subprocess", lambda command, **_kwargs: subprocess.CompletedProcess(command, 0, "", "")
+    )
+    requests: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        if len(requests) == 1:
+            if isinstance(failure, int):
+                return httpx.Response(failure)
+            raise failure("一時的な通信障害", request=request)
+        return httpx.Response(200, content=b"installer")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result, reason = setup_cli_common.run_official_installer(
+            client, posix_url="https://example.test/install.sh", windows_url="unused", tag="test", timeout=5.0
+        )
+
+    assert result is not None and result.returncode == 0 and reason == ""
+    assert requests == ["https://example.test/install.sh"] * 2
+
+
+def test_official_installer_download_does_not_retry_not_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(setup_cli_common, "sys", types.SimpleNamespace(platform="linux"))
+    monkeypatch.setattr(setup_cli_common.common, "run_subprocess", lambda *_args, **_kwargs: pytest.fail("実行している"))
+    requests: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        return httpx.Response(404)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result, reason = setup_cli_common.run_official_installer(
+            client, posix_url="https://example.test/install.sh", windows_url="unused", tag="test", timeout=5.0
+        )
+
+    assert result is None and "公式インストーラーの取得に失敗" in reason
+    assert requests == ["https://example.test/install.sh"]
 
 
 def test_find_powershell_uses_windows_powershell_when_pwsh_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:

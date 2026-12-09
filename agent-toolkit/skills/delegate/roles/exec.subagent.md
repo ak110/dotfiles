@@ -94,10 +94,12 @@ startup_documents:
 - 報告の形は`atk lane report --record <所有登録> --schema`で確かめ、誤りを返されたら直して出し直す。
 - 計画は`plan_ready`で報告する（`agent-toolkit:process-wi/SKILL.md`「2. 詳細化と計画」の手順11）。
   統合準備は`integration_ready`（`head`、実行レビューの`review`、変更範囲の検証の`verification`、統合区分の`merge`、UWI保存状況の`uwi_drafts`）で報告する。
+  レーンの種類によらず、報告の前に統合入力のmanifestを用意し、承認を求めるHEADを`--reviewed-head`に渡した`atk lane integrate --check-only`を通す。
+  不合格なら直して再実行し、合格の出力の`project_verification`にある検証もそのHEADの作業ツリーで成功を確かめてから報告する。
   統合の報告は`agent-toolkit:delegate/roles/lane-integration.subagent.md`「出力」に従う。
 - `plan_ready`の後は`実装開始`か`実装なし`を、`integration_ready`の後は`統合許可`を受けるまで次の工程へ進まない（レーンの数に依らない）。
 - マージ用AWIは`agent-toolkit:implement/SKILL.md`「process-loopのレーン」に従い、計画の報告を省いて`integration_ready`から報告する。
-  報告の前に、同書「process-loopのレーン」の`atk lane integrate --check-only`とリポジトリの統合時の検証も済ませる。
+  報告の前の`--check-only`と検証は上の`integration_ready`の箇条に従い、manifestの作り方は同書に従う。
 - 統合は原則`atk lane integrate`で、統合許可に添えた承認HEADを`--reviewed-head`に渡して行い、通常時は手作業のmergeとpushをしない。
   `atk lane integrate`は既定で検証を自動実行しないため、必要な検証は統合前に自分で実行する（コマンド内で自動実行させる場合だけ`--run-verification`を付ける）。
   統合許可の後に統合先を取り込んでHEADが変わっても、承認HEADからの差が統合先の取り込み（自動のmergeか、競合の解消が統合先の変更への追随だけのもの）なら、実行レビューと統合許可を取り直さず、取り込み後のHEADを`--reviewed-head`に渡して統合する。

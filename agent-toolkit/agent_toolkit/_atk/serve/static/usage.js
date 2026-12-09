@@ -2,7 +2,7 @@ import {formatDisplayTime, valueLabel, recordUpdateSuccess, EMPTY_LABELS, runUpd
 import {registerScreen} from "./shell.js";
 import {DAY, displayTimeFromSeconds, forecast, quotaName, quotaRowTitle, quotaScope} from "./usage_display.js";
 import {initializePayg, renderPayg, usePaygSnapshot, updatePayg, updateRemotePaygHosts} from "./usage_payg.js";
-import {createSettingsHostRow} from "./settings_view.js";
+import {createSettingsHostRow} from "./settings_parts.js";
 
 const view = document.getElementById("usage-content");
 const refreshButton = document.getElementById("usage-refresh");
@@ -134,6 +134,22 @@ function rowHead(heading, percentText) {
   return head;
 }
 
+function warned(prediction) {
+  return ["reached", "exhausted"].includes(prediction.kind);
+}
+
+function appendForecast(row, id, prediction, measured) {
+  const forecastLabel = measured || prediction.kind === "reached" ? forecastText(prediction) : "";
+  if (!forecastLabel) return;
+  const warning = warned(prediction);
+  const forecastNote = element("p", forecastLabel, warning ? "metric-warning" : "");
+  if (warning) {
+    forecastNote.id = `${id}-forecast`;
+    forecastNote.tabIndex = -1;
+  }
+  row.append(forecastNote);
+}
+
 function quota(window, now, id, prediction, sharedPeriod) {
   const row = element("article", "", "list-row metric-row");
   const title = quotaName(window);
@@ -147,18 +163,9 @@ function quota(window, now, id, prediction, sharedPeriod) {
   const percentText = measured ? `使用率 ${percent.format(fraction / 100)}` : window.engine === "claude" ? "使用率 不明" : "";
   row.append(rowHead(heading, percentText));
   windowTrack(row, sharedPeriod ? rowTitle : title, measured ? fraction : null, window.duration_seconds, window.resets_at, now,
-    ["reached", "exhausted"].includes(prediction.kind));
+    warned(prediction));
   if (Number.isFinite(window.resets_at)) values(row, [["次回リセット", resetTime(window.resets_at, now)]]);
-  const forecastLabel = measured || prediction.kind === "reached" ? forecastText(prediction) : "";
-  if (forecastLabel) {
-    const warning = ["reached", "exhausted"].includes(prediction.kind);
-    const forecastNote = element("p", forecastLabel, warning ? "metric-warning" : "");
-    if (warning) {
-      forecastNote.id = `${id}-forecast`;
-      forecastNote.tabIndex = -1;
-    }
-    row.append(forecastNote);
-  }
+  appendForecast(row, id, prediction, measured);
   return row;
 }
 
@@ -167,9 +174,7 @@ let remoteHostList = [];
 const accountWrites = new Map();
 const accountDrafts = new Map();
 const accountOpen = new Map();
-const settingOrigins = {account: "アカウント別の値", default: "既定値"};
 const MARGIN_KEYS = new Set(["claude_worker_quota_margin_percent", "codex_worker_quota_margin_percent"]);
-const GUARD_KEYS = new Set(["claude_worker_quota_guard", "codex_worker_quota_guard", ...MARGIN_KEYS]);
 const CODEX_RESERVE_KEYS = new Set(["codex_worker_quota_guard", "codex_worker_quota_margin_percent"]);
 const CODEX_RESERVE_OVERRIDDEN = "自動リセットで無効扱い";
 
@@ -221,7 +226,7 @@ function appendUnmovedNote(section, engine, members) {
     "metric-warning"));
 }
 
-function renderAccountSettings(section, engine, suffix, members, stopped) {
+function renderAccountSettings(section, engine, suffix, members) {
   const found = accountSettingsTarget(engine, members);
   if (!found) {
     const observed = section.childElementCount > 1;
@@ -254,13 +259,12 @@ function renderAccountSettings(section, engine, suffix, members, stopped) {
     const block = element("details", "", "settings-row");
     block.dataset.setting = item.key;
     block.dataset.openKey = id;
-    block.open = accountOpen.get(id) ?? (stopped && GUARD_KEYS.has(item.key));
+    block.open = accountOpen.get(id) ?? false;
     block.addEventListener("toggle", () => accountOpen.set(id, block.open));
     const overridden = autoReset && CODEX_RESERVE_KEYS.has(item.key);
     const summary = element("summary");
     summary.append(element("strong", item.key, "settings-row-label"),
       element("span", overridden ? CODEX_RESERVE_OVERRIDDEN : accountSettingValue(item), "settings-current-values"));
-    if (item.origin === "account") summary.append(element("span", "アカウント別の値", "settings-account-badge secondary-text"));
     const description = element("p", item.choices.length ? item.description : `${item.description}。${item.format}で入力する。`,
       "secondary-text setting-description");
     description.id = `${id}-hint`;
@@ -291,8 +295,6 @@ function renderAccountSettings(section, engine, suffix, members, stopped) {
     input.value = accountDrafts.get(`${engine}:${item.key}`) ?? item.value;
     input.disabled = busy;
     input.setAttribute("aria-describedby", description.id);
-    const origin = element("p", `値の出所: ${settingOrigins[item.origin] ?? item.origin}`, "settings-row-note secondary-text");
-    wrapper.append(origin);
     if (overridden) {
       wrapper.append(element("p", `保存値は${accountSettingValue(item)}です。codex_auto_resetがONの間は週次枠の取り置きで委譲を止めず、` +
         "利用上限に届いた時にリセット権を使います。", "settings-row-note secondary-text"));
@@ -316,17 +318,6 @@ function renderAccountSettings(section, engine, suffix, members, stopped) {
     });
     const footer = element("div", "", "form-actions");
     footer.append(status);
-    if (item.origin === "account") {
-      const clear = element("button", "消去", "button-secondary");
-      clear.type = "button";
-      clear.id = `${id}-clear`;
-      clear.disabled = busy;
-      clear.setAttribute("aria-label", `${item.key}のアカウント別の値を消去`);
-      clear.addEventListener("click", () => {
-        void saveAccountSetting(target.host, engine, accountKey, item.key, null, statusId);
-      });
-      footer.append(clear);
-    }
     const save = element("button", "保存", "button-primary");
     save.type = "submit";
     save.id = `${id}-save`;
@@ -513,7 +504,7 @@ function render(payload, reportFailure = lastReportFailure) {
         section.append(element("p", `${hosts.join("・")}の${name}のアカウントを確認できないため、他の端末とまとめていません。` +
           "アカウントの確認に失敗している場合は、その端末で利用枠を再取得してください。", "secondary-text"));
       }
-      renderAccountSettings(section, engine, suffix, members, engine === "claude" && own && payload.claude_quota_guard?.blocked === true);
+      renderAccountSettings(section, engine, suffix, members);
       if (section.childElementCount > 1) body.append(section);
     }
   }
@@ -673,10 +664,15 @@ function renderAntigravity(result) {
       heading.tabIndex = -1;
       const expired = Number.isFinite(window.resets_at) && window.resets_at <= now;
       const showRemaining = Number.isFinite(window.remaining_fraction) && !expired;
-      row.append(rowHead(heading, showRemaining ? `使用率 ${percent.format(1 - window.remaining_fraction)}` : ""));
-      windowTrack(row, `${name}・${title}`, showRemaining ? 100 * (1 - window.remaining_fraction) : null,
-        duration, window.resets_at, now);
+      const used = showRemaining ? 100 * (1 - window.remaining_fraction) : null;
+      // pyfltr: allow-comment 期間の分かる枠だけを、ClaudeとCodexと同じ見込みの計算へ載せる。観測時刻は取得した時刻とする。
+      const prediction = duration && showRemaining
+        ? predictionFor({used_percent: used, resets_at: window.resets_at, duration_seconds: duration, observed_at: result.observed_at}, now)
+        : {kind: "missing"};
+      row.append(rowHead(heading, showRemaining ? `使用率 ${percent.format(used / 100)}` : ""));
+      windowTrack(row, `${name}・${title}`, used, duration, window.resets_at, now, warned(prediction));
       if (!expired && Number.isFinite(window.resets_at)) values(row, [["次回リセット", resetTime(window.resets_at, now)]]);
+      appendForecast(row, id, prediction, showRemaining);
       group.append(row);
     }
     content.append(group);

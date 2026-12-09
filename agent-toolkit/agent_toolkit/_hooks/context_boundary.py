@@ -61,7 +61,7 @@ def boundary_notice(session_id: str, payload: dict, environ: Mapping[str, str] |
     if not update_state(session_id, claim) or not claimed:
         return None
     if agent_id is not None:
-        # pyfltr: allow-comment -- 組み込みの子は自分の会話を圧縮できないため、委譲先と同じく後任へ渡す。
+        # pyfltr: allow-comment -- 組み込みの子も自分で圧縮を予約できないため、委譲先と同じく後任へ渡す。
         return (
             f"現在の会話は約{tokens:,}トークンです。進行中の操作を終えた区切りで、"
             "残る作業をこの会話で終えられなければ、書き込みと自分が起動した処理を終えてから、"

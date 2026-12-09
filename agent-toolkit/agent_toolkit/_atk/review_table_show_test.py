@@ -146,6 +146,7 @@ def test_respond_matches_compat_track_and_rewrites_all_rows_canonically(tmp_path
         encoding="utf-8",
     )
 
+    table.record_decision(path, 1, repair_decision())
     assert table.respond(path, "1", _TRACK, "module.py:10", "更新対象", review_bodies.response_body("修正した"), "") == 0
     saved = [[json.loads(cell) for cell in line.split("\t")] for line in path.read_text(encoding="utf-8").splitlines()]
     assert [row[1] for row in saved] == [_TRACK, _TRACK]
@@ -213,10 +214,11 @@ def test_legacy_seven_columns_are_read_and_rewritten_as_eight_columns(tmp_path: 
     path.write_text("\t".join(json.dumps(value, ensure_ascii=False) for value in legacy) + "\n", encoding="utf-8")
 
     assert table.validate(path, require_responses=False) == 0
+    table.record_decision(path, 1, repair_decision())
     table.respond(path, "1", _TRACK, "位置", "指摘", review_bodies.response_body("修正した"), "")
 
     row = [json.loads(cell) for cell in path.read_text(encoding="utf-8").splitlines()[0].split("\t")]
-    assert row[:5] == ["1", _TRACK, "位置", "指摘", ""]
+    assert [*row[:3], review_table_format.issue_content(row), row[4]] == ["1", _TRACK, "位置", "指摘", ""]
     assert review_table_format.response_content(row[5]) == review_bodies.response_body("修正した")
     assert row[6] == ""
 

@@ -31,9 +31,9 @@ _RELEASE_CHECKS = frozenset(
     }
 )
 
-_MASTER_ONLY_SKIPPED = frozenset(
+_MASTER_ONLY_SKIPPED = frozenset({"plugin-version"})
+_RELEASE_OPTIONAL_BUILDS = frozenset(
     {
-        "plugin-version",
         "statusline-build (ubuntu-latest)",
         "statusline-build (windows-latest)",
         "statusline-build (${{ matrix.os }})",
@@ -89,8 +89,9 @@ def _has_release_checks(jobs: typing.Iterable[dict[str, typing.Any]]) -> bool:
         if name in seen or job["status"] != "completed":
             return False
         seen.add(name)
-        if name in _MASTER_ONLY_SKIPPED:
-            if job["conclusion"] != "skipped":
+        if name in _MASTER_ONLY_SKIPPED or name in _RELEASE_OPTIONAL_BUILDS:
+            allowed = {"skipped", "success"} if name in _RELEASE_OPTIONAL_BUILDS else {"skipped"}
+            if job["conclusion"] not in allowed:
                 return False
             continue
         if name not in (_RELEASE_CHECKS | _RETIRED_RELEASE_CHECKS) or job["conclusion"] != "success":

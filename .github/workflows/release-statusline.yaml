@@ -5,7 +5,7 @@ on:
     workflows:
       - CI
     branches:
-      - master
+      - 'release/**'
     types:
       - completed
 
@@ -39,7 +39,7 @@ jobs:
           eligible=false
           if [ "$EVENT" = "push" ] &&
             [ "$CONCLUSION" = "success" ] &&
-            [ "$HEAD_BRANCH" = "master" ] &&
+            [[ "$HEAD_BRANCH" == release/* ]] &&
             [ "$HEAD_REPOSITORY" = "$REPOSITORY" ]; then
             eligible=true
           fi
@@ -49,7 +49,7 @@ jobs:
             echo "head_sha=$HEAD_SHA"
           } >> "$GITHUB_OUTPUT"
           if [ "$eligible" != "true" ]; then
-            echo "対象repositoryのmasterへの成功したpush以外のため、リリースを省略する。"
+            echo "対象repositoryのrelease branchへの成功したpush以外のため、リリースを省略する。"
             echo "対応不要: リリース対象の条件を満たす次のCI成功時に検査する。"
           fi
 
@@ -170,7 +170,13 @@ jobs:
           fi
 
           if [ "$release_exists" = "true" ]; then
-            gh release upload "$tag" "${assets[@]}" --clobber
+            # 公開済みの配布物はmasterを追跡するホストが名指しで取得するため置き換えない。欠けた配布物だけを足す。
+            published=$(gh release view "$tag" --json assets --jq '[.assets[].name] | join(" ")')
+            for asset in "${assets[@]}"; do
+              if [[ " $published " != *" ${asset#assets/} "* ]]; then
+                gh release upload "$tag" "$asset"
+              fi
+            done
             if [[ "$body" != *"$heading"* ]]; then
               notes=$(printf '%s\n\n%s' "$body" "$verification")
               gh release edit "$tag" --notes "$notes"

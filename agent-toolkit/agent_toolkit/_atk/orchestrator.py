@@ -25,6 +25,7 @@ from agent_toolkit._atk import claude_code_mode, config_resolution, usage_limit_
 from agent_toolkit._atk import claude_connection as _connection
 from agent_toolkit._atk import codex_connection as _codex_connection
 from agent_toolkit._atk import config as _config
+from agent_toolkit._common import antigravity_cli, windows_job
 from agent_toolkit._common import claude_connection as _claude_settings
 from agent_toolkit._common import claude_usage_limit as _claude_usage_limit
 from agent_toolkit._common import codex_usage_limit as _codex_usage_limit
@@ -36,7 +37,6 @@ from agent_toolkit._common import inherited_venv as _inherited_venv
 from agent_toolkit._common import mcp_environment as _mcp_environment
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._common import process_tree as _process_tree
-from agent_toolkit._common import windows_job
 from agent_toolkit._common.json_lines import split_lines
 lazy from agent_toolkit._atk import usage_refresh
 
@@ -152,6 +152,7 @@ def session_env(
     if orchestrator == "claude":
         result["CLAUDE_CODE_RETRY_WATCHDOG"] = "1"
     elif orchestrator == "agy":
+        result = antigravity_cli.launch_environment(result, windows=platform == "nt")
         result["AI_AGENT"] = "1"
     if platform == "nt" and orchestrator == "codex":
         shim_dir = pathlib.Path(__file__).resolve().parents[1] / "windows-shims"

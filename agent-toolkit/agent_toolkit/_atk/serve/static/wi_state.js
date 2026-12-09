@@ -20,24 +20,11 @@ const OWNER_KIND_LABELS = {
 const OWNER_STATUS_LABELS = {
   alive: '稼働中', other_host: '所有者のホストが判定', unknown: '判定できない', ended: '終了（次の照会で戻る）'
 };
-// 一覧のチップは列幅を抑えるため短い表記にし、完全な表記はtitleと詳細に出す。 pyfltr: allow-comment
-const OWNER_STATUS_SHORT_LABELS = {alive: '稼働中', other_host: '他ホストが判定', unknown: '判定できない', ended: '終了・次で戻る'};
-// 一覧のチップと詳細・読み上げで同じ値を使えるよう、所有者・判定・経過を分けて返す。 pyfltr: allow-comment
-export function ownerParts(owner) {
-  const hours = Math.floor(owner.elapsed_seconds / 3600);
-  const elapsed = hours >= 24 ? `${Math.floor(hours / 24)}日${hours % 24}時間` : hours ? `${hours}時間` : `${Math.floor(owner.elapsed_seconds / 60)}分`;
-  return {
-    who: `${OWNER_KIND_LABELS[owner.kind] || owner.kind}@${owner.host}`,
-    status: OWNER_STATUS_LABELS[owner.status] || owner.status,
-    shortStatus: OWNER_STATUS_SHORT_LABELS[owner.status] || owner.status,
-    elapsed,
-    warning: owner.status === 'unknown' || owner.status === 'ended'
-  };
-}
 export function ownerText(owner) {
   if (!owner) return '';
-  const parts = ownerParts(owner);
-  return `${parts.who}・${parts.status}・着手から${parts.elapsed}`;
+  const hours = Math.floor(owner.elapsed_seconds / 3600);
+  const elapsed = hours >= 24 ? `${Math.floor(hours / 24)}日${hours % 24}時間` : hours ? `${hours}時間` : `${Math.floor(owner.elapsed_seconds / 60)}分`;
+  return `${OWNER_KIND_LABELS[owner.kind] || owner.kind}@${owner.host}・${OWNER_STATUS_LABELS[owner.status] || owner.status}・着手から${elapsed}`;
 }
 // owner・旧形式のleaseは判定と経過を添えた要約を別に表示するため、生の値を重ねない。 pyfltr: allow-comment
 export const FRONTMATTER_EXCLUDED_KEYS = new Set(['type', 'origin_session', 'origin_locator', 'owner', 'lease']);

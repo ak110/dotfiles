@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from pytools._internal import post_apply_outcome, setup_herdr_cli
+from pytools._internal import http_retry, post_apply_outcome, setup_herdr_cli
 
 
 @pytest.mark.parametrize("operation", ["readlink", "resolve", "stat"])
@@ -419,6 +419,7 @@ def test_run_skips_when_installer_is_unreachable(monkeypatch, tmp_path: Path, ca
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(500, request=request)
 
+    monkeypatch.setattr(http_retry.time, "sleep", lambda _seconds: None)
     with _fake_client(handler) as client, caplog.at_level("WARNING"):
         assert setup_herdr_cli.run(client) == post_apply_outcome.PostApplyOutcome()
     assert "取得に失敗" in caplog.text

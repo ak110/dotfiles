@@ -383,3 +383,28 @@ def test_edit_report_keeps_report_form(
     assert ("更新した。" in after) == accepted
     if not accepted:
         assert after == before
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_public_add_names_draft_for_source_warning_with_multiple_drafts(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    dry_run: bool,
+) -> None:
+    """複数の原稿でsourceを補う警告は、原稿ごとにその原稿のパスを示す。 pyfltr: allow-comment"""
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    drafts = []
+    for name in ("first.md", "second.md"):
+        path = tmp_path / name
+        path.write_text(_AGENT_AWI_BODY, encoding="utf-8")
+        drafts.append(str(path.resolve()))
+    args = _cmd_add_args(tmp_path, "", dry_run=dry_run)
+    args.body_file = drafts
+    _run_public_add(args, notes, _FIXED_DT, tmp_path)
+    warnings = [line for line in capsys.readouterr().err.splitlines() if "sourceが未指定かhuman" in line]
+    assert len(warnings) == 2
+    assert all(draft in warning for draft, warning in zip(drafts, warnings, strict=True))

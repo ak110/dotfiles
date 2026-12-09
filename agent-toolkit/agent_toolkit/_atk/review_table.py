@@ -35,16 +35,13 @@ from agent_toolkit._review.review_table_format import (
     _TRACK_READ_VALUES,
     _TRANSFER_TARGET_RE,
     ACCEPTANCE_RESULT_LABEL,
-    CAUSE_AXES_LABEL,
     COLUMNS,
     DECISION_MAKER_VALUES,
-    LEGACY_RESPONSE_LABELS,
     NO_RESPONSE_REASON_LABELS,
     RECHECK_DONE,
     RECHECK_LABEL,
     RECHECK_VERDICTS,
     REREGISTERED_CLASSIFICATION,
-    RESPONSE_LABELS,
     SIMILAR_REVIEW_LABEL,
     TRACK_VALUES,
     _cell,
@@ -60,7 +57,6 @@ from agent_toolkit._review.review_table_format import (
     _validate_rows,
     bind_recheck,
     carried_issue,
-    classification,
     decision_content,
     display_row,
     issue_content,
@@ -72,6 +68,8 @@ from agent_toolkit._review.review_table_format import (
     require_decision,
     requires_acceptance_result,
     response_content,
+    response_disposition,
+    response_labels,
     response_with_history,
     uses_versioned_response,
     withdrawn_reason,
@@ -135,19 +133,18 @@ def read_rows(path: str | Path) -> list[list[str]]:
 def validate(path: str | Path, *, require_responses: bool = True) -> int:
     target = _path(str(path))
     rows = _read(target)
-    _validate_rows(rows, require_responses=require_responses)
+    _validate_rows(rows, require_responses=require_responses, require_decisions=require_responses)
     label = "応答欄を含めて検証した" if require_responses else "構造を検証した"
     _outcome.report_success(f"{label}: {target}（{len(rows)}件）")
     return 0
 
 
-def _require_current_repair_finding(rows: list[list[str]], row: list[str], row_id: int) -> None:
+def _require_repair_finding(row: list[str], row_id: int) -> None:
     if not _is_repair_finding(row):
         raise _ActionableError(
             f"{_row_position(row_id)}は実行レビューの指摘ではない",
             next_action="showで実行レビューの指摘行を確認し、--row-idで指定する",
         )
-    _require_current_round(rows, row[1], int(_normalized(row[0])))
 
 
 def _write_atomic(path: Path, rows: list[list[str]]) -> None:
@@ -337,9 +334,7 @@ def respond(
         )
     needed = "yes" if replacement else "no"
     reject_recheck_label(replacement or reason, "--response-file" if replacement else "--no-response-reason-file")
-    if replacement:
-        _require_labels(replacement, LEGACY_RESPONSE_LABELS, "--response-file")
-    else:
+    if not replacement:
         _require_labels(reason, NO_RESPONSE_REASON_LABELS, "--no-response-reason-file")
         makers = _label_values(reason, "判断主体:")
         if len(makers) != 1 or makers[0] not in DECISION_MAKER_VALUES:
@@ -385,10 +380,8 @@ def respond(
                 next_action="`atk review-table show <PATH>`でrow-idを確認し、--row-idで指定し直す",
             )
         row = rows[matches[0]]
-        if replacement and requires_acceptance_result(row):
-            _require_labels(replacement, RESPONSE_LABELS, "--response-file")
-            if classification(issue_content(row)) == REREGISTERED_CLASSIFICATION:
-                _require_labels(replacement, (CAUSE_AXES_LABEL,), "--response-file")
+        if replacement:
+            _require_labels(replacement, response_labels(row, "採用"), "--response-file")
         position = matches[0] + 1
         decision = decision_content(row)
         column = 5 if replacement else 6
@@ -422,12 +415,16 @@ def respond(
                 )
             decision = corrected_decision.strip()
             final_issue = issue_with_decision(row[3], decision)
-        latest_unanswered = (
-            _is_repair_finding(row)
-            and not (row[5].strip() or row[6].strip())
-            and int(_normalized(row[0])) == _current_round(rows, row[1])
-        )
-        if decision or latest_unanswered or corrected_decision is not None:
+        if _is_repair_finding(row) and not decision:
+            raise _ActionableError(
+                f"{_row_position(position)}は採否が未記録のため、応答を記録できない",
+                next_action=(
+                    "先に採否だけを記録し、検収後に同じ応答を記録する。前のroundの指摘でも採否を記録できる。"
+                    f"\n入力例: atk review-table respond <表の絶対パス> --row-id {position}"
+                    " --decision-file <採否本文の絶対パス>"
+                ),
+            )
+        if decision:
             response_argument = ""
             if corrected_decision is not None:
                 response_argument = (
@@ -483,25 +480,73 @@ def respond(
 
 
 def record_decision(path: str | Path, row_id: int, body: str) -> int:
+    """実行レビューの指摘へ採否を記録し、続く応答に要る項目を成功の出力へ添える。  pyfltr: allow-comment
+
+    採否が空の行には、roundと応答の有無によらず初めての採否を記録できる。
+    別の行の再確認で現在のroundが進んでも、採否の無い指摘を残さないため。
+    応答がある行は、応答に合う採否だけを受け付ける。記録済みの採否の書き換えは、
+    応答の無い現在のroundの行に限る。前のroundの記録と、応答と組になった採否を変えさせないため。
+    """
     target = _path(str(path))
+    recorded: list[tuple[list[str], str]] = []
 
     def update(rows: list[list[str]]) -> list[list[str]]:
         index = _row_index(row_id, len(rows))
         row = rows[index]
-        _require_current_repair_finding(rows, row, row_id)
-        if row[5].strip() or row[6].strip():
+        _require_repair_finding(row, row_id)
+        answered = response_disposition(row)
+        if decision_content(row):
+            if answered is not None:
+                raise _ActionableError(
+                    f"{_row_position(row_id)}は採否と応答を記録済みのため、採否だけを変更できない",
+                    next_action=(
+                        "判定前に訂正する場合は、--decision-fileと対応する応答（--response-fileか"
+                        "--no-response-reason-file）を同時に指定する"
+                    ),
+                )
+            current = _current_round(rows, row[1])
+            row_round = int(_normalized(row[0]))
+            if row_round < current:
+                raise _ActionableError(
+                    f"{_row_position(row_id)}はラウンド{row_round}の採否を記録済みで、同じtrackの現在のroundは{current}のため、"
+                    "採否を変更できない",
+                    next_action=(
+                        "記録済みの採否のまま、`atk review-table respond <表の絶対パス> "
+                        f"--row-id {row_id} --response-file <応答本文>`"
+                        "（不採用・移管は--no-response-reason-file）で応答を記録する。"
+                        "前のroundの採否は変えない"
+                    ),
+                )
+        disposition = require_decision(rows, row_id, body)
+        if answered is not None and answered != disposition:
             raise _ActionableError(
-                f"{_row_position(row_id)}は応答があるため、採否だけを変更できない",
-                next_action="判定前に訂正する場合は--decision-fileと対応する応答を同時に指定する",
+                f"{_row_position(row_id)}の採否（{disposition}）は記録済みの応答（{answered}）と一致しない",
+                next_action="記録済みの応答に合う採否（対応内容なら採用、対応不要理由なら不採用か移管）を記録する",
             )
-        require_decision(rows, row_id, body)
         updated = rows.copy()
         updated[index] = [*row[:3], issue_with_decision(row[3], body.strip()), *row[4:]]
+        recorded.append((updated[index], disposition))
         return updated
 
     _locked_update(target, update)
     _outcome.report_success(f"修正前の採否を記録した: {target}・{_row_position(row_id)}")
+    row, disposition = recorded[0]
+    if response_disposition(row) is None:
+        print(_response_requirements(target, row_id, row, disposition))
     return 0
+
+
+def _response_requirements(table: Path, row_id: int, row: list[str], disposition: str) -> str:
+    labels = "、".join(response_labels(row, disposition))
+    if disposition != "採用":
+        transfer = "。移管は`移管先:`へ登録済みWIのファイル名を1件書く" if disposition == "移管" else ""
+        return f"次の応答（--no-response-reason-file）に要る行頭ラベル: {labels}{transfer}"
+    record = _similar_review.record_path(table)
+    heading = _similar_review.section_heading(row_id)
+    return (
+        f"次の応答（--response-file）に要る行頭ラベル: {labels}\n"
+        f"{SIMILAR_REVIEW_LABEL}が1以上なら、応答の前に{record}へ`{heading}`の節を置く"
+    )
 
 
 def recheck(path: str | Path, row_id: int, round_value: str, verdict: str, remaining_issue: str = "") -> int:

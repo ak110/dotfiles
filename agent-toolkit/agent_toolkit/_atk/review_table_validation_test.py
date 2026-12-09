@@ -72,6 +72,11 @@ def test_row_id_diagnostic_guides_response(tmp_path: pathlib.Path, capsys: pytes
     assert result.value.code == 0
     with pytest.raises(SystemExit) as result:
         atk.main(["review-table", "validate", str(path)], home=tmp_path)
+    assert result.value.code == 1
+    assert "応答があり採否が無い実行レビューの指摘がある: row-id 1" in capsys.readouterr().err
+    table.record_decision(path, 1, repair_decision())
+    with pytest.raises(SystemExit) as result:
+        atk.main(["review-table", "validate", str(path)], home=tmp_path)
     assert result.value.code == 0
 
 

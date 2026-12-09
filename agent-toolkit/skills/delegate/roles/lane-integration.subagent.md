@@ -51,7 +51,8 @@ writes_worktree: true
    各レーンのベースでの成功を合成候補の成功の代わりにせず、全体の検証はpublish-changesの「検証とCI」へ渡す。
 3. 成功した候補を代表レーンのmanifestで一括してfast-forwardする（ベースが進んだら、委譲元から追加で渡されたレーンも重ねてから手順1・2をやり直し、入力が変わった証拠だけを取り直す）。
    代表レーン以外の作業ツリーで組んだ候補は、オーケストレーターの承認を得て`--candidate-record`で渡す。
-   他のレーンの担当は、自分の専用worktreeを同じ候補へfast-forwardし、共通の成功証拠をmanifestの空の`verification`に対応付けて最終化する（合成候補を変えず、検証を繰り返さない）。
+   他のレーンの担当は、自分のレーンのHEADを`集約するレーン:`の自分の承認HEADのまま、`atk lane integrate --no-merge --reviewed-head <承認HEAD>`と空の`verification`のmanifestで最終化する（合成候補を変えず、検証を繰り返さない）。
+   最終化の後にそのレーンで作業を続ける時は、統合先（合成候補を含む）を通常のmergeでレーンへ取り込んでから始める。
 4. 失敗したら、未公開の候補だけを元のベースから半分ずつ組み直して原因のレーンを切り分けて返す。
    両半分が成功する時は元の候補で手順2（短い検査と変更範囲の検証）をやり直し、同じ失敗が再現すれば相互作用の観測として、外すレーンを責務・依存・受入条件から決め、外した要求の状態を記録する（決められなければ組ごとオーケストレーターへ返す）。
    やり直した手順2が同じ候補で全て成功すればレーンを外さずに手順3へ進み、異なる失敗か合否が決まらなければ組ごとオーケストレーターへ返す。
@@ -63,8 +64,9 @@ writes_worktree: true
 統合の結果は`atk lane report --record <所有登録> --file <報告のJSON>`の`integrated`で報告する（形は`--schema`で確かめる）。
 `integrated_head`は統合後の統合先branchの先端、`head`は`--reviewed-head`の承認HEADではなく報告時点のレーンのbranchの先端とする。
 `outcome`は、保存した計画ファイル名（入力と同じ順序で重複なし。計画なしで進行中のレーンは空）、adopt・rejectしたWI、adoptを延期したAWIと実装commit（実装差分が無ければ空文字列）、エージェント向け文書とする。
-`outcome.agent_docs`は、統合先worktreeで`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`を単独実行して終了コード0で得たJSON配列とする（`マージなし`は空配列）。
-統合前HEADは所有登録の`.integration.new_base`（mergeしなかった場合は`.integration.verified_base`、手動統合で所有登録に無い場合は手動統合直前の統合先HEAD）とする。
+`outcome.agent_docs`は、統合先worktreeで`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`を単独実行して終了コード0で得たJSON配列とする。
+`マージなし`と集約の代表以外のレーンは空配列とする（合成候補の文書は代表の報告が含む）。
+統合前HEADは所有登録の`.integration.new_base`（手動統合で所有登録に無い場合は手動統合直前の統合先HEAD）とする。
 `outcome.agent_docs_total`は、今回分と前回までの累積（初回は空）の重複の無い和集合とし、再統合と交代では前回受理済みの報告から取り、取れなければ委譲元へ求める。
 
 報告を保存したら、最終応答には次の形式だけを返す。

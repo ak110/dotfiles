@@ -97,6 +97,15 @@ def test_session_env_marks_only_agy_as_agent(
     assert orchestrator.session_env(orchestrator.child_env(), engine).get("AI_AGENT") == expected
 
 
+@pytest.mark.parametrize(
+    ("engine", "platform", "expected"),
+    [("agy", "nt", "true"), ("agy", "posix", None), ("claude", "nt", None), ("codex", "nt", None)],
+)
+def test_session_env_disables_agy_auto_update_only_on_windows(engine: str, platform: str, expected: str | None) -> None:
+    environment = orchestrator.session_env({"PATH": "/bin"}, engine, platform=platform)
+    assert environment.get("AGY_CLI_DISABLE_AUTO_UPDATE") == expected
+
+
 @pytest.mark.parametrize("mode", ["fallback", "retry", "failure", "earliest"])
 def test_codex_probe_fallback_and_all_candidates_retry(
     tmp_path: pathlib.Path,

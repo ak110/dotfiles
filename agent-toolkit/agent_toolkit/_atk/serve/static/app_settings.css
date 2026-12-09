@@ -67,9 +67,15 @@
     margin-inline-start: auto;
   }
 }
-:is(#settings-content, #usage-content) .settings-account-badge {
+#settings-content .settings-account-badge {
   flex: none;
   white-space: nowrap;
+}
+#settings-content .settings-repository-url {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 #settings-content details[open] > summary > .settings-account-badge { display: none; }
 #settings-content .settings-draft-state {
@@ -128,6 +134,7 @@
   margin-block-start: var(--space-2);
 }
 :is(#settings-content, #usage-content) .settings-item-result { margin-inline-end: auto; }
+#settings-content .settings-repository-remove { margin-inline-end: auto; }
 
 #settings-content [data-repository] .settings-host-rows { display: block; }
 #settings-content .settings-repository-hosts th { white-space: nowrap; }
@@ -226,7 +233,14 @@
     overflow-wrap: anywhere;
     text-align: start;
   }
-  :is(#settings-content, #usage-content) .settings-account-badge {
+  #settings-content .settings-repository-url {
+    box-sizing: border-box;
+    flex: 1 0 100%;
+    order: 2;
+    padding-inline-start: var(--space-5);
+    overflow-wrap: anywhere;
+  }
+  #settings-content .settings-account-badge {
     box-sizing: border-box;
     flex: 1 0 100%;
     order: 4;

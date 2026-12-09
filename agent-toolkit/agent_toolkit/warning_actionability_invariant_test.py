@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import ast
+import collections
 import pathlib
 import re
+import typing
 
 import pytest
 
@@ -21,7 +23,13 @@ def _reference(node: ast.AST) -> str:
     return ""
 
 
-def _may_be_warn(node: ast.AST, constants: dict[str, ast.AST], seen: frozenset[str] = frozenset()) -> bool | None:
+_Constants = typing.Mapping[str, list[ast.AST]]
+"""名前ごとの値の候補。同じスコープの複数の代入は全てを候補にし、どれか1つでも違反なら違反とする。  pyfltr: allow-comment"""
+
+_MAX_VARIANTS = 32
+
+
+def _may_be_warn(node: ast.AST, constants: _Constants, seen: frozenset[str] = frozenset()) -> bool | None:
     if isinstance(node, ast.IfExp):
         branches = (_may_be_warn(node.body, constants, seen), _may_be_warn(node.orelse, constants, seen))
         if True in branches:
@@ -30,47 +38,82 @@ def _may_be_warn(node: ast.AST, constants: dict[str, ast.AST], seen: frozenset[s
     if isinstance(node, (ast.Name, ast.Attribute)):
         reference = _reference(node)
         if reference in constants and reference not in seen:
-            return _may_be_warn(constants[reference], constants, seen | {reference})
+            results = [_may_be_warn(value, constants, seen | {reference}) for value in constants[reference]]
+            if True in results:
+                return True
+            return False if all(result is False for result in results) else None
         return None
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value == "warn"
     return None
 
 
-def _strings(node: ast.AST, constants: dict[str, ast.AST], seen: frozenset[str] = frozenset()) -> str:
+def _combine(parts: list[list[str]]) -> list[str]:
+    combined = [""]
+    for options in parts:
+        combined = [prefix + option for prefix in combined for option in options][:_MAX_VARIANTS]
+    return combined
+
+
+def _strings(node: ast.AST, constants: _Constants, seen: frozenset[str] = frozenset()) -> list[str]:
+    """節が取りうる文字列の候補（上限`_MAX_VARIANTS`件）を返す。  pyfltr: allow-comment"""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value
+        return [node.value]
     if isinstance(node, (ast.Name, ast.Attribute)):
         reference = _reference(node)
         if reference in constants and reference not in seen:
-            return _strings(constants[reference], constants, seen | {reference})
-        return ""
-    return "".join(_strings(child, constants, seen) for child in ast.iter_child_nodes(node))
+            variants = [text for value in constants[reference] for text in _strings(value, constants, seen | {reference})]
+            return variants[:_MAX_VARIANTS] or [""]
+        return [""]
+    return _combine([_strings(child, constants, seen) for child in ast.iter_child_nodes(node)])
+
+
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
 class _ModuleScan:
-    __slots__ = ("definitions", "imports", "from_imports", "calls")
+    """モジュールを1回走査し、代入を関数のスコープごとに、呼び出しを囲む関数の並びとともに集める。
+
+    スコープはモジュール（`0`）と関数（節の`id`）で、クラスの本体は囲むスコープに含める。
+    代入は行番号とともに持ち、呼び出しを含む関数では呼び出しより前の代入だけを候補にする。
+
+    pyfltr: allow-comment
+    """
+
+    __slots__ = ("definitions", "scopes", "imports", "from_imports", "calls")
 
     def __init__(self, tree: ast.AST) -> None:
-        self.definitions: dict[str, ast.AST] = {}
+        self.scopes: dict[int, dict[str, list[tuple[int, ast.AST]]]] = {0: {}}
         self.imports: list[ast.Import] = []
         self.from_imports: list[ast.ImportFrom] = []
-        self.calls: list[ast.Call] = []
-        for node in ast.walk(tree):
+        self.calls: list[tuple[ast.Call, tuple[int, ...]]] = []
+        pending: list[tuple[ast.AST, tuple[int, ...]]] = [(tree, (0,))]
+        while pending:
+            node, chain = pending.pop()
             if isinstance(node, ast.Assign):
                 for target in node.targets:
                     if isinstance(target, ast.Name):
-                        self.definitions[target.id] = node.value
+                        self.scopes[chain[-1]].setdefault(target.id, []).append((node.lineno, node.value))
             elif isinstance(node, ast.ImportFrom):
                 self.from_imports.append(node)
             elif isinstance(node, ast.Import):
                 self.imports.append(node)
             elif isinstance(node, ast.Call):
-                self.calls.append(node)
+                self.calls.append((node, chain))
+            inner = chain
+            if isinstance(node, _FUNCTIONS):
+                inner = (*chain, id(node))
+                self.scopes[id(node)] = {}
+            pending.extend((child, inner) for child in ast.iter_child_nodes(node))
+        self.calls.sort(key=lambda item: (item[0].lineno, item[0].col_offset))
+        self.definitions: dict[str, list[ast.AST]] = {
+            name: [value for _, value in values] for name, values in self.scopes[0].items()
+        }
+        """モジュールの直下の代入。他のモジュールから取り込む定数の値に使う。  pyfltr: allow-comment"""
 
 
 def _violations_from_scan(scan: _ModuleScan, modules: dict[str, dict[str, str]] | None = None) -> list[int]:
-    constants: dict[str, ast.AST] = {}
+    imported: _Constants = {}
     if modules is not None:
         for node in scan.from_imports:
             if node.module is None:
@@ -79,14 +122,34 @@ def _violations_from_scan(scan: _ModuleScan, modules: dict[str, dict[str, str]] 
                 local = alias.asname or alias.name
                 value = modules.get(node.module, {}).get(alias.name)
                 if value is not None:
-                    constants[local] = ast.Constant(value=value)
+                    imported[local] = [ast.Constant(value=value)]
                 for key, text in modules.get(f"{node.module}.{alias.name}", {}).items():
-                    constants[f"{local}.{key}"] = ast.Constant(value=text)
+                    imported[f"{local}.{key}"] = [ast.Constant(value=text)]
         for node in scan.imports:
             for alias in node.names:
                 for key, text in modules.get(alias.name, {}).items():
-                    constants[f"{alias.asname or alias.name}.{key}"] = ast.Constant(value=text)
-    constants.update(scan.definitions)
+                    imported[f"{alias.asname or alias.name}.{key}"] = [ast.Constant(value=text)]
+    resolved: dict[tuple[int, ...], dict[str, list[ast.AST]]] = {}
+
+    def outer_constants(chain: tuple[int, ...]) -> dict[str, list[ast.AST]]:
+        # 内側のスコープの代入を外側より優先し、別の関数の代入は使わない。  pyfltr: allow-comment
+        if chain not in resolved:
+            merged = dict(imported)
+            for scope in chain:
+                merged.update({name: [value for _, value in values] for name, values in scan.scopes[scope].items()})
+            resolved[chain] = merged
+        return resolved[chain]
+
+    def constants_for(chain: tuple[int, ...], line: int) -> _Constants:
+        if len(chain) == 1:
+            return outer_constants(chain)
+        local = {
+            name: preceding
+            for name, values in scan.scopes[chain[-1]].items()
+            if (preceding := [value for lineno, value in values if lineno <= line])
+        }
+        return collections.ChainMap(local, outer_constants(chain[:-1]))
+
     factories = {
         alias.asname or alias.name: alias.name
         for node in scan.from_imports
@@ -94,17 +157,22 @@ def _violations_from_scan(scan: _ModuleScan, modules: dict[str, dict[str, str]] 
         for alias in node.names
     }
     warning_names = {"report_warning", "report_persistent_warning", "report", "warning"}
-    for name, value in scan.definitions.items():
-        if not isinstance(value, ast.Call):
-            continue
-        factory = factories.get(_reference(value.func), _reference(value.func))
-        default_warn = any(
-            keyword.arg == "default_tag" and _strings(keyword.value, constants) == "warn" for keyword in value.keywords
-        )
-        if factory == "warning_formatter" or factory == "formatter" and default_warn:
-            warning_names.add(name)
+    module_constants = outer_constants((0,))
+    for definitions in scan.scopes.values():
+        for name, values in definitions.items():
+            for _, value in values:
+                if not isinstance(value, ast.Call):
+                    continue
+                factory = factories.get(_reference(value.func), _reference(value.func))
+                default_warn = any(
+                    keyword.arg == "default_tag" and "warn" in _strings(keyword.value, module_constants)
+                    for keyword in value.keywords
+                )
+                if factory == "warning_formatter" or factory == "formatter" and default_warn:
+                    warning_names.add(name)
     violations: list[int] = []
-    for call in scan.calls:
+    for call, chain in scan.calls:
+        constants = constants_for(chain, call.lineno)
         name = (
             call.func.attr if isinstance(call.func, ast.Attribute) else call.func.id if isinstance(call.func, ast.Name) else ""
         )
@@ -120,16 +188,20 @@ def _violations_from_scan(scan: _ModuleScan, modules: dict[str, dict[str, str]] 
                 is_warning = name in warning_names
         else:
             is_warning = name in warning_names
-        if is_warning and any(_DECLARATIVE_ACTION.search(_strings(action, constants)) for action in actions):
-            violations.append(call.lineno)
-            continue
         if not is_warning:
             continue
-        if name == "report" and (not call.args or not _strings(call.args[0], constants).startswith("警告: ")):
+        if any(_DECLARATIVE_ACTION.search(text) for action in actions for text in _strings(action, constants)):
+            violations.append(call.lineno)
             continue
-        text = "".join(_strings(action, constants) for action in actions) if actions else _strings(call, constants)
-        if any(word in text for word in ("対応不要", "対処不要", "操作不要")) and not any(
-            word in text for word in ("場合", "なら", "確認", "再発", "繰り返", "解消")
+        if name == "report" and (
+            not call.args or not any(text.startswith("警告: ") for text in _strings(call.args[0], constants))
+        ):
+            continue
+        texts = _combine([_strings(action, constants) for action in actions]) if actions else _strings(call, constants)
+        if any(
+            any(word in text for word in ("対応不要", "対処不要", "操作不要"))
+            and not any(word in text for word in ("場合", "なら", "確認", "再発", "繰り返", "解消"))
+            for text in texts
         ):
             violations.append(call.lineno)
     return violations
@@ -161,7 +233,9 @@ def test_warning_actionability_invariant() -> None:
             relative = relative[1:]
         if relative[-1] == "__init__":
             relative = relative[:-1]
-        modules[".".join(relative)] = {key: _strings(value, scan.definitions) for key, value in scan.definitions.items()}
+        modules[".".join(relative)] = {
+            key: _strings(values[-1], scan.definitions)[0] for key, values in scan.definitions.items()
+        }
     for path, scan in scans.items():
         violations.extend(f"{path}:{line}" for line in _violations_from_scan(scan, modules))
     assert not violations, "\n".join(violations)
@@ -223,3 +297,29 @@ def test_report_without_warning_prefix_rejects_declarative() -> None:
     assert _violations('next_action.report("読取不能", next_action="原本を再読する。")') == [1]
     assert not _violations('outcome.report_failure("読取不能", next_action="原本を再読する。")')
     assert not _violations('formatter("生成元が原本を再読する。", tag="warn", fix="入力を確認してください。")')
+
+
+def test_variables_resolve_within_the_enclosing_function() -> None:
+    """別の関数の同じ名前の代入で判定せず、関数を移しても他の関数の判定が変わらない。  pyfltr: allow-comment"""
+    declarative = 'def first():\n    action = "原本を再読する。"\n    outcome.report_warning("a", next_action=action)\n'
+    polite = 'def second():\n    action = "原本を読み直してください"\n    outcome.report_warning("b", next_action=action)\n'
+    assert _violations(declarative + polite) == [3]
+    assert _violations(polite + declarative) == [6]
+    assert not _violations(polite)
+
+
+def test_function_falls_back_to_module_and_checks_every_preceding_assignment() -> None:
+    module = 'ACTION = "原本を再読する。"\n'
+    assert _violations(module + 'def first():\n    outcome.report_warning("a", next_action=ACTION)\n') == [3]
+    branches = (
+        "def first(flag):\n"
+        "    if flag:\n"
+        '        action = "原本を再読する。"\n'
+        "    else:\n"
+        '        action = "原本を読み直してください"\n'
+        '    outcome.report_warning("a", next_action=action)\n'
+        '    action = "対象を確認する。"\n'
+    )
+    assert _violations(branches) == [6]
+    later = 'def first():\n    action = "読み直してください"\n    outcome.report_warning("a", next_action=action)\n'
+    assert not _violations(later + '    action = "対象を確認する。"\n    outcome.report_failure("b", next_action=action)\n')

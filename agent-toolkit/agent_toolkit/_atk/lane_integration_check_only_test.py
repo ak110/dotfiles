@@ -238,3 +238,57 @@ def test_note_file_with_quoted_reference_passes_check_only(
     rc, result, stderr = _check(capsys, record, repo, manifest, head)
 
     assert rc == 0 and result["passed"], stderr
+
+
+def test_next_integration_after_finalized_rejects_missing_merge_verification_before_saving(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """最終化済みの統合を持つレーンの次の統合も、mergeが要れば空の`verification`を事前検査と本実行の両方で拒否する。
+
+    拒否は統合状態を保存する前に起き、manifestを直した同じコマンドは`--restart-review`なしで進む。
+
+    pyfltr: allow-comment
+    """
+    repo, record, worktree, with_verification = _prepare(tmp_path, monkeypatch, capsys)
+    without_verification = tmp_path / "without-verification.json"
+    data = json.loads(with_verification.read_text(encoding="utf-8"))
+    without_verification.write_text(json.dumps({key: value for key, value in data.items() if key != "verification"}))
+    first = _commit(worktree, "1回目の成果")
+    rc, result, stderr = _invoke(capsys, *_integration_args(record, repo, without_verification, first))
+    assert rc == 0 and result["phase"] == "finalized", stderr
+    second = _commit(worktree, "2回目の成果")
+    (repo / "other").write_text("統合先の前進\n", encoding="utf-8")
+    git_repository.commit_all(repo, "統合先の前進")
+    before = (git_repository.git_output(repo, "rev-parse", "HEAD"), json.dumps(_saved_integration(record)))
+    expected = "merge後の検証argvがmanifestに無い"
+
+    rc, _, stderr = _check_with(capsys, record, repo, without_verification, second, "--run-verification")
+    assert rc == 2 and expected in stderr, stderr
+    _unchanged_saved(repo, record, before)
+    rc, _, stderr = _invoke(capsys, *_integration_args(record, repo, without_verification, second), "--run-verification")
+    assert rc == 2 and expected in stderr, stderr
+    _unchanged_saved(repo, record, before)
+
+    rc, result, stderr = _check_with(capsys, record, repo, with_verification, second, "--run-verification")
+    assert rc == 0 and result["passed"], stderr
+    rc, result, stderr = _invoke(capsys, *_integration_args(record, repo, with_verification, second), "--run-verification")
+    assert rc == 0 and result["phase"] == "finalized", stderr
+
+
+def _check_with(
+    capsys: pytest.CaptureFixture[str],
+    record: dict[str, Any],
+    repo: pathlib.Path,
+    manifest: pathlib.Path,
+    head: str,
+    *options: str,
+) -> tuple[int, dict[str, Any], str]:
+    return _invoke(capsys, *_integration_args(record, repo, manifest, head), "--check-only", *options)
+
+
+def _saved_integration(record: dict[str, Any]) -> Any:
+    return json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8")).get("integration")
+
+
+def _unchanged_saved(repo: pathlib.Path, record: dict[str, Any], before: tuple[str, str]) -> None:
+    assert (git_repository.git_output(repo, "rev-parse", "HEAD"), json.dumps(_saved_integration(record))) == before

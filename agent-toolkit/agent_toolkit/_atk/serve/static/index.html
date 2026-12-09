@@ -418,9 +418,22 @@
         <span id="process-loop-status-at" class="secondary-text"></span>
       </div>
       <dl id="process-loop-status-summary"><div><dt>集計</dt><dd>取得中…</dd></div></dl>
+      <details id="process-loop-intervene">
+        <summary>介入</summary>
+        <form id="process-loop-intervene-form" class="process-loop-overlay" novalidate>
+          <p id="process-loop-intervene-host" class="secondary-text">スーパーバイザーの動くホストで<code>agent-toolkit:intervene</code>を起動します。</p>
+          <label for="process-loop-intervene-repo">対象リポジトリ</label>
+          <select id="process-loop-intervene-repo" name="path"></select>
+          <label for="process-loop-intervene-text">依頼文</label>
+          <textarea id="process-loop-intervene-text" name="text" rows="4" maxlength="8000" required></textarea>
+          <p id="process-loop-intervene-reason" class="notice notice-warning" hidden></p>
+          <p id="process-loop-intervene-result" class="notice" role="status" hidden></p>
+          <div class="form-actions"><button id="process-loop-intervene-submit" class="button-primary" type="submit">起動</button></div>
+        </form>
+      </details>
       <details id="process-loop-status-details">
         <summary>内訳</summary>
-        <dl id="process-loop-status-values"></dl>
+        <dl id="process-loop-status-values" class="process-loop-overlay"></dl>
       </details>
     </section>
     <main id="process-loop-app" tabindex="-1" aria-labelledby="process-loop-heading">

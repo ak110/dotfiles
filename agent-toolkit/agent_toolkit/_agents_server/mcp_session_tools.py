@@ -159,7 +159,12 @@ def register_session_tools(
         ] = None,
         excluded_engines: Annotated[
             list[str] | None,
-            Field(description="mode=delegateの新規起動で試さないengine。前任が利用上限・残高不足で拒否されたengineを外す。"),
+            Field(
+                description=(
+                    "mode=delegateの新規起動で試さないengine。process-loopのスーパーバイザーが、"
+                    "利用上限・残高不足で拒否されたengineを後任の起動から外すために設定する。エージェントは指定しない。"
+                )
+            ),
         ] = None,
     ) -> dict[str, Any]:
         from agent_toolkit._agents_server import launch_requests  # pylint: disable=import-outside-toplevel

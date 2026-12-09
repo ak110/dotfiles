@@ -673,7 +673,7 @@ def _quota_observation_cases() -> tuple[datetime.datetime, dict[str, object]]:
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize(("period", "label"), [(7 * 86400, "週"), (86400, "24時間"), (None, "期間不明")])
+@pytest.mark.parametrize(("period", "label"), [(7 * 86400, "週"), (30 * 86400, "30日"), (86400, "24時間"), (None, "期間不明")])
 async def test_same_period_quota_rows_show_their_own_name_values_and_deadline(
     screen_harness: _ScreenHarness, period: int | None, label: str
 ) -> None:

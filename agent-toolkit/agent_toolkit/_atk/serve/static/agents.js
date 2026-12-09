@@ -54,9 +54,23 @@ function attentionReasons(agent, state, kind = displayKind(agent, state)) {
 // pyfltr: allow-comment 解除時刻が不明な時にサーバーが返す文言で、statuslineとの共有契約のため値そのものは変えない。
 const UNKNOWN_RESET = "解除時刻確認中";
 
+function elapsedLabel(kind) {
+  return kind === "normal" ? "経過時間" : "待ち経過";
+}
+
+function fillMetric(cell, field, label, value, state) {
+  cell.removeAttribute("title");
+  cell.replaceChildren();
+  if (!value) return;
+  cell.title = value;
+  const valueNode = agentText(field === "status" ? "agent-value status-chip" : "agent-value", value);
+  if (field === "status") valueNode.dataset.state = state === "completed" ? "terminated" : state;
+  cell.append(agentText("visually-hidden", `${label}: `), valueNode);
+}
+
 function agentMetrics(agent, state, kind) {
   const usage = ["usage", "コンテキスト使用量", agent.usage];
-  const elapsed = ["elapsed", kind === "normal" ? "経過時間" : "待ち経過", agent.elapsed];
+  const elapsed = ["elapsed", elapsedLabel(kind), agent.elapsed];
   let fields;
   if (kind === "waiting") {
     fields = [["reset", "解除予定", agent.retry_detail === UNKNOWN_RESET ? "" : agent.retry_detail], elapsed, usage];
@@ -73,12 +87,7 @@ function agentMetrics(agent, state, kind) {
   for (const [field, label, value] of fields) {
     const cell = document.createElement("span");
     cell.className = `agent-${field}`;
-    if (value) {
-      cell.title = value;
-      const valueNode = agentText(field === "status" ? "agent-value status-chip" : "agent-value", value);
-      if (field === "status") valueNode.dataset.state = state === "completed" ? "terminated" : state;
-      cell.append(agentText("visually-hidden", `${label}: `), valueNode);
-    }
+    fillMetric(cell, field, label, value, state);
     metrics.append(cell);
   }
   return metrics;
@@ -181,6 +190,22 @@ function renderRoots(content, roots, heading) {
   }
 }
 
+function withoutElapsed(roots) {
+  return JSON.stringify(roots, (key, value) => key === "elapsed" ? undefined : value);
+}
+
+function updateElapsed(content, roots) {
+  const agents = roots.flatMap(root => [root, ...root.children]);
+  const items = content.querySelectorAll("[data-agent-id]");
+  agents.forEach((agent, index) => {
+    const cell = items[index]?.querySelector(":scope > .agent-row .agent-elapsed");
+    if (!cell) return;
+    const value = agent.elapsed ?? "";
+    if ((cell.title || "") === value) return;
+    fillMetric(cell, "elapsed", elapsedLabel(displayKind(agent, statusOf(agent))), value);
+  });
+}
+
 function watchHost(content, host, heading) {
   let pending = false;
   let timer;
@@ -208,10 +233,12 @@ function watchHost(content, host, heading) {
       const payload = await fetchJson("/api/agents/list?" + params);
       if (payload.error) throw new Error(payload.error);
       lastSuccess = Date.now();
-      const next = JSON.stringify(payload.roots);
+      const next = withoutElapsed(payload.roots);
       if (snapshot !== next) {
         renderRoots(content, payload.roots, heading);
         snapshot = next;
+      } else {
+        updateElapsed(content, payload.roots);
       }
       failed = false;
       if (failure.contains(document.activeElement)) heading.focus({preventScroll: true});

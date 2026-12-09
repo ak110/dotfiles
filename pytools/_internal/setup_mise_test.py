@@ -340,3 +340,31 @@ class TestEnsureGcloudPluginUsable:
         _setup_mise.run()
 
         assert not mise_stub.calls_for("plugins")
+
+
+@pytest.mark.parametrize("failure", [503, httpx.ConnectError])
+def test_official_installer_download_retries_transient_failure(
+    monkeypatch: pytest.MonkeyPatch, failure: int | type[httpx.TransportError]
+) -> None:
+    monkeypatch.setattr(setup_mise_common, "is_windows", lambda: False)
+    monkeypatch.setattr(setup_mise_binary.http_retry.time, "sleep", lambda _seconds: None)
+    requests: list[str] = []
+    commands: list[list[str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        if len(requests) == 1:
+            if isinstance(failure, int):
+                return httpx.Response(failure)
+            raise failure("一時的な通信障害", request=request)
+        return httpx.Response(200, content=b"#!/bin/sh\n")
+
+    def run(command: list[str], **_kwargs: typing.Any) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(setup_mise_binary.common, "run_subprocess", run)
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        assert setup_mise_binary.ensure_mise_installed(client) is True
+    assert requests == ["https://mise.run"] * 2
+    assert [command[0] for command in commands] == ["sh"]

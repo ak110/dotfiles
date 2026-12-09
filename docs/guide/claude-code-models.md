@@ -142,7 +142,7 @@ atk agents effort down <子のsession_id>
 | `codex_worker_quota_guard` | 初期値`true`（アカウント別）。Codex週次枠が取り置き閾値に達した時に、Codexサブスクリプション委譲の新規起動と次turnを止めるか |
 | `codex_worker_quota_margin_percent` | 初期値空欄（アカウント別）。Codex取り置き閾値を100から差し引く幅（%）。空欄時はプラン既定値（promax 95%、Pro 200 87.5%、Pro 100 75%、その他50%）を使い、週の経過に合わせて減らす |
 | `codex_auto_reset` | 初期値`false`（アカウント別）。ONのアカウントでは週次枠の取り置きを無効扱いとし、週次の利用上限に届いた時にリセット権を1回自動で使う（在庫が0・未取得でもONを保存できる） |
-| `claude_usage_limit_wait`・`codex_usage_limit_wait` | 利用上限到達時の待機範囲（アカウント別）。`five-hour`（初期値）は5時間枠のみ、`always`は週次枠も待機、`never`は待たずに次の候補へ進む |
+| `claude_usage_limit_wait`・`codex_usage_limit_wait` | 利用上限到達時の待機範囲（アカウント別）。`five-hour`（初期値）は5時間枠のみ、`always`は週次枠も待機、`never`は待たずに次の候補へ進む。Codexでは、サブスクリプションで起動する新規の委譲は、待たない種類の上限到達を観測済みならCodexを起動せずに次の候補へ進む（`codex_auto_reset`がONで在庫のあるリセット権で回復できる週次枠は除く。詳細は[Codexガイド](codex-guide.md#週次枠の取り置き)） |
 | `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値`0`（不使用）。正の数値または`unlimited`を指定 |
 | `account_settings` | アカウント別設定を持つ共有表。直接書かず`atk config set --account`または利用枠画面から変更する |
 | `claude_code_mode` | 初期値`true`。対話Claude CodeでCode Modeを有効にするか（仕事環境で無効にする場合は`false`） |
@@ -157,6 +157,7 @@ atk agents effort down <子のsession_id>
 変更は`atk serve`の利用枠画面（アカウント節の「アカウントの設定」。設定画面には出ない）またはCLIで行う。
 利用枠画面の余裕幅（`*_worker_quota_margin_percent`）の行は同じ製品の週次枠の保護を有効で保存している間だけ出る。
 CLIでは保護が無効の間も余裕幅を設定できる。
+アカウントの値を消して既定値に従わせる操作は、CLIの`--clear`で行う（利用枠画面には無い）。
 
 ```bash
 atk config set --account current claude_worker_quota_margin_percent 15

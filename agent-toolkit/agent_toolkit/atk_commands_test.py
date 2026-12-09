@@ -27,10 +27,10 @@ def test_process_loop_commands_only_accept_the_current_orchestrator(
     note = tmp_path / "handoff.md"
     note.write_text("引き継ぎ", encoding="utf-8")
     for argv, code, expected in (
-        (["status"], 0, "スーパーバイザー: 停止"),
+        (["status"], 0, "では停止"),
         (["handoff", "--file", str(note)], 2, "今のオーケストレーターの会話だけ"),
         (["exec", "--", "lane", "list"], 2, "今のオーケストレーターの会話からのatkの操作だけ"),
-        (["stop"], 0, "スーパーバイザーは止まっている"),
+        (["stop"], 0, "このホストのスーパーバイザーは止まっている"),
     ):
         with pytest.raises(SystemExit) as exc_info:
             atk.main(["wi", "process-loop", *argv], home=tmp_path)

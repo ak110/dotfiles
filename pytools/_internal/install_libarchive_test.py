@@ -12,7 +12,7 @@ import libarchive  # noqa: F401  # pylint: disable=unused-import
 import pytest
 
 from pytools import repack_archive
-from pytools._internal import install_libarchive, libarchive_resolver
+from pytools._internal import http_retry, install_libarchive, libarchive_resolver
 
 
 def _compress(data: bytes) -> bytes:
@@ -85,10 +85,13 @@ class _Repository:
         self.tampered: set[str] = set()
         self.omitted_dlls: set[str] = set()
         self.unreachable: set[str] = set()
+        self.statuses: dict[str, list[int]] = {}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request.url.path)
         name = request.url.path.rsplit("/", 1)[-1]
+        if pending := self.statuses.get(name):
+            return httpx.Response(pending.pop(0))
         packages = {
             prefix: _package({} if dll in self.omitted_dlls else {f"mingw64/bin/{dll}": dll.encode()})
             for prefix, dll in _REQUIRED.items()
@@ -145,6 +148,7 @@ def windows_env_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch)
         return real_client(transport=httpx.MockTransport(repository.handler), **kwargs)
 
     monkeypatch.setattr(httpx, "Client", client)
+    monkeypatch.setattr(http_retry.time, "sleep", lambda _seconds: None)
     return install_dir, repository, path_writes
 
 
@@ -205,6 +209,29 @@ def test_rerun_after_interrupted_download_completes(windows_env, monkeypatch: py
     assert repository.requests
     assert changed
     assert "インストール完了" in log
+
+
+def test_transient_failures_are_retried_until_install_completes(windows_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_dir, repository, _path_writes = windows_env
+    repository.statuses = {"mingw64.db": [503, 503], "pkg-zlib-1.0-1-any.pkg.tar.zst": [429]}
+
+    changed, log = _run(monkeypatch)
+
+    assert changed
+    assert "インストール完了" in log
+    assert repository.requests.count("/mingw/mingw64/mingw64.db") == 3
+    assert repository.requests.count("/mingw/mingw64/pkg-zlib-1.0-1-any.pkg.tar.zst") == 2
+
+
+def test_not_found_package_is_not_retried(windows_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    _install_dir, repository, _path_writes = windows_env
+    repository.statuses = {"pkg-zlib-1.0-1-any.pkg.tar.zst": [404]}
+
+    changed, log = _run(monkeypatch)
+
+    assert not changed
+    assert "自動インストールに失敗" in log
+    assert repository.requests.count("/mingw/mingw64/pkg-zlib-1.0-1-any.pkg.tar.zst") == 1
 
 
 def test_unloadable_after_download_is_not_reported_installed(windows_env, monkeypatch: pytest.MonkeyPatch) -> None:

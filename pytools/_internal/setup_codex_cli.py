@@ -9,15 +9,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 
-from agent_toolkit._common import dotfiles_mode, network_retry
+from agent_toolkit._common import dotfiles_mode
 lazy import httpx
 
 from pytools._internal import (
     codex_runtime,
     common,
+    http_retry,
     log_format,
     post_apply_outcome,
     prune_codex_packages,
@@ -28,8 +28,6 @@ logger = logging.getLogger(__name__)
 
 _PACKAGE = "@openai/codex"
 _HTTP_TIMEOUT = 30.0
-_HTTP_RETRY_ATTEMPTS = 3
-_HTTP_RETRY_BASE_DELAY = 0.25
 _COMMAND_TIMEOUT = 300.0
 
 
@@ -150,7 +148,7 @@ def _run_installer(client: httpx.Client | None) -> subprocess.CompletedProcess[s
                     )
                 )
             )
-            response = _get_installer(active_client, url)
+            response = http_retry.get(active_client, url, timeout=_HTTP_TIMEOUT)
             with tempfile.NamedTemporaryFile(mode="wb", suffix=suffix, delete=False) as temp:
                 temp_path = Path(temp.name)
                 temp.write(response.content)
@@ -192,30 +190,6 @@ def _installer_path() -> str:
         entry for entry in inherited_entries if entry and entry != visible_bin and shutil.which("codex", path=entry) is None
     ]
     return os.pathsep.join([visible_bin, *retained_entries])
-
-
-def _get_installer(client: httpx.Client, url: str) -> httpx.Response:
-    """一時的なHTTPエラーを有限回再試行して公式インストーラーを取得する。"""
-
-    def fetch(remaining: float) -> httpx.Response:
-        response = client.get(url, timeout=min(_HTTP_TIMEOUT, remaining))
-        response.raise_for_status()
-        return response
-
-    def retryable(error: Exception) -> bool:
-        if isinstance(error, httpx.HTTPStatusError):
-            status = error.response.status_code
-            return status == 429 or 500 <= status <= 599
-        return isinstance(error, (httpx.NetworkError, httpx.TimeoutException)) or network_retry.is_transient_error(error)
-
-    return network_retry.retry_call(
-        fetch,
-        deadline=time.monotonic() + _HTTP_RETRY_ATTEMPTS * (_HTTP_TIMEOUT + 1),
-        max_retries=_HTTP_RETRY_ATTEMPTS - 1,
-        initial_delay=_HTTP_RETRY_BASE_DELAY,
-        retry_if=retryable,
-        logger=logger,
-    )
 
 
 def restore_native_launcher(native: Path, *, windows: bool) -> None:

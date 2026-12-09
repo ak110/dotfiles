@@ -19,17 +19,20 @@ Gitの状態だけで開発ツリーと判定すると、ビルド手段を持�
 差分にはコミット済み、ステージ済み、未ステージの変更と、Gitのignore対象外である同じパス配下の未追跡ファイルを含める。
 ビルド、成果物の読み込み、既存バイナリの原子的な置換に失敗した場合は、既存バイナリを保持したまま後処理を失敗させる。
 開発ビルドの導入失敗後も後続の後処理は継続し、最終終了コードは1とする。
-リリース取得のネットワーク失敗は従来どおり非致命として扱う。
+GitHub Releaseからの取得は、作業ツリーの`rust/claude-statusline/Cargo.toml`のversionに対応する`statusline-v<version>`のReleaseを名指しする。
+`develop`で差分があり開発用のビルドに切り替えられない場合は、`origin/master`のversionを使う。
+作業ツリーの現在のbranchの上流（Gitのupstream追跡branch）が`origin/master`で、対応するReleaseが無い（HTTP 404）場合は、リリース手順がマージ前の公開を保証するため手順の破綻とし、既存バイナリを保持したまま後処理を失敗させる。
+上流が`origin/master`以外（`origin/develop`など）の作業ツリーでは、公開前のversionを指すことがあるため、既存バイナリを保持して通知だけを出す。
+接続失敗・タイムアウト・HTTP 429・5xxは有限回（合計4回、待機は1秒からの指数）再試行し、再試行の後も続けば非致命として既存バイナリを保持する。
 
-開発用の実行ファイルへ置き換える前に、リリース取得用のETagを無効化する。
-次回のリリース取得が`304 Not Modified`になっても、開発用の実行ファイルを
-リリース済みの実行ファイルとして保持し続けないためである。
+取得したReleaseは、タグと内容のSHA-256を`~/.local/bin/.claude-statusline.release`へ記録し、同じタグで導入済みのバイナリの内容が一致すれば取得を省く。
+開発用の実行ファイルへ置き換える前にこの記録を消し、開発用の実行ファイルをリリース済みの実行ファイルとして扱わないようにする。
 
 ## claude-statusline配布バイナリのビルド来歴を検証する
 
 GitHub Releaseから取得したバイナリが、公開タグのコミットからビルドされたことを検証できる。
-`master` へのpushで動く `ci.yaml` がそのコミットをビルドして来歴を署名する。
-`release-statusline.yaml` は成功した同じCI実行からバイナリを取得し、そのコミットに付けたタグのReleaseへ公開する。
+release branch（`release/<名前>`）へのpushで動く `ci.yaml` がそのコミットをビルドして来歴を署名する。
+`release-statusline.yaml` は成功した同じCI実行からバイナリを取得し、`master`へのマージより前に、そのコミットに付けたタグのReleaseへ公開する。
 
 GitHub CLIを `gh auth login` または `GH_TOKEN` で認証する。
 dotfilesのcheckoutで、`tag` に検証するReleaseのタグを指定して実行する。

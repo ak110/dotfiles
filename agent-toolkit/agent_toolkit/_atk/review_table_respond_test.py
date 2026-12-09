@@ -142,9 +142,10 @@ def test_respond_resolves_by_partial_key(tmp_path: pathlib.Path) -> None:
     table.init(path)
     table.add(path, "1", _TRACK, "module.py:10", "指摘A")
     table.add(path, "2", _TRACK, "README.md", "指摘B")
+    table.record_decision(path, 1, repair_decision())
     assert table.respond(path, "1", _TRACK, "", "", review_bodies.response_body("対応した"), "") == 0
     row = [json.loads(cell) for cell in path.read_text(encoding="utf-8").splitlines()[0].split("\t")]
-    assert row[:5] == ["1", _TRACK, "module.py:10", "指摘A", ""]
+    assert [*row[:3], review_table_format.issue_content(row), row[4]] == ["1", _TRACK, "module.py:10", "指摘A", ""]
     assert row[6] == ""
     assert review_table_format.response_content(row[5]) == review_bodies.response_body("対応した")
 

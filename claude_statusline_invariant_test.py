@@ -111,3 +111,6 @@ def test_statusline_release_consumes_attested_artifacts_from_triggering_ci() -> 
     assert download["pattern"] == "statusline-release-*"
     assert download["merge-multiple"] is True
     assert release["permissions"] == {"actions": "read", "contents": "write"}
+    # masterを追跡するホストは公開済みの配布物を名指しで取得するため、公開後に置き換えない。  pyfltr: allow-comment
+    assert "--clobber" not in release["steps"][-1]["run"]
+    assert workflow[True]["workflow_run"]["branches"] == ["release/**"]

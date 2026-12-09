@@ -23,6 +23,7 @@ from agent_toolkit._testing.run_skill_support import (
     _run,
     _startup_input,
     set_orchestrate_environment,
+    without_resume_guide,
 )
 from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 
@@ -62,7 +63,7 @@ def test_claude_session_runs_skill_with_goal_and_reports_log(
     ):
         assert argv[argv.index(option) + 1] == value
     session_id = argv[argv.index("--session-id") + 1]
-    assert argv[-1] == (
+    assert without_resume_guide(argv[-1]) == (
         '<atk-auto source="run-skill" kind="goal">\n'
         "このセッションが担当するスキル`example-plugin:check-logs`の工程を完遂する"
         "（起動元が終了後に行う検収と確定は含まない）。"

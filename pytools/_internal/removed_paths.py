@@ -88,6 +88,8 @@ _REMOVED_PATHS: dict[Path, list[cleanup_paths.RemovedPath]] = {
         # 生成する Windows 版ラッパーであり、同じ理由で除去する。atk-serve と atk-hook は対象外とする。
         cleanup_paths.RemovedPath(Path("atk"), datetime.date(2026, 9, 26)),
         cleanup_paths.RemovedPath(Path("atk.cmd"), datetime.date(2026, 9, 26)),
+        # claude-statuslineの取得の記録をETagからタグと内容のハッシュへ替えたため、旧記録を除去する。  pyfltr: allow-comment
+        cleanup_paths.RemovedPath(Path(".claude-statusline.etag"), datetime.date(2026, 12, 9)),
     ],
 }
 

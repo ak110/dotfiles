@@ -11,6 +11,7 @@ import pytest
 
 from agent_toolkit._atk import orchestrator, run_skill
 from agent_toolkit._atk.wi import add as wi_add
+from agent_toolkit._testing.run_skill_support import without_resume_guide
 
 
 def test_agy_probe_works_without_tier_settings(tmp_path: pathlib.Path) -> None:
@@ -56,7 +57,7 @@ def test_run_skill_agy_noninteractive(tmp_path: pathlib.Path, monkeypatch: pytes
     monkeypatch.setattr(wi_add, "has_committed_run_report", lambda *_args, **_kwargs: True)
     assert run_skill.dispatch(argparse.Namespace(timeout=30, target_repo=str(tmp_path), skill="test:skill", args=None)) == 0
     argv = json.loads(captured.read_text())
-    assert argv[argv.index("-p") + 1] == (
+    assert without_resume_guide(argv[argv.index("-p") + 1]) == (
         '<atk-auto source="run-skill" kind="goal">\nこのセッションが担当するスキル`test:skill`の工程を完遂する'
         "（起動元が終了後に行う検収と確定は含まない）。"
         "スキル`test:skill`を起動して始める（起動入力の`free_text`が空でなければ引数として渡す）。\n</atk-auto>"

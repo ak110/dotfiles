@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from pytools._internal import post_apply_outcome, setup_claude_cli, setup_cli_common
+from pytools._internal import http_retry, post_apply_outcome, setup_claude_cli, setup_cli_common
 from pytools._internal._test_helpers import npm_windows_shims, patch_windows_processes, windows_process
 
 
@@ -224,6 +224,7 @@ def test_run_handles_http_failure(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(setup_claude_cli.sys, "platform", "linux")
     monkeypatch.setattr(setup_claude_cli.setup_cli_common, "find_windows_cli_processes", lambda *args, **kwargs: [])
+    monkeypatch.setattr(http_retry.time, "sleep", lambda _seconds: None)
     with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(500, request=request))) as client:
         assert setup_claude_cli.run(client) == post_apply_outcome.PostApplyOutcome()
 

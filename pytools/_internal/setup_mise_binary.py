@@ -12,6 +12,7 @@ lazy import httpx
 
 from pytools._internal import (
     common,
+    http_retry,
     log_format,
     post_apply_cache,
     setup_mise_common,
@@ -64,8 +65,7 @@ def ensure_mise_installed(client: httpx.Client | None = None) -> bool:
             active_client = (
                 client if client is not None else resources.enter_context(httpx.Client(timeout=30.0, follow_redirects=True))
             )
-            response = active_client.get("https://mise.run")
-            response.raise_for_status()
+            response = http_retry.get(active_client, "https://mise.run")
             with tempfile.NamedTemporaryFile(mode="wb", suffix=".sh", delete=False) as temp:
                 temp_path = Path(temp.name)
                 temp.write(response.content)

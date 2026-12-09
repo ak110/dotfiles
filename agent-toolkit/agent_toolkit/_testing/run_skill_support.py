@@ -17,7 +17,7 @@ import psutil
 import pytest
 
 from agent_toolkit import atk, hook
-from agent_toolkit._atk import run_skill
+from agent_toolkit._atk import run_skill, run_skill_execution
 from agent_toolkit._common import process_identity, process_tree, session_activity, session_review, session_review_analysis
 from agent_toolkit._testing import git_repository
 
@@ -38,6 +38,16 @@ PROJECT_SKILLS = (
     "switch-skill",
     "timed-skill",
 )
+
+
+def without_resume_guide(goal: str) -> str:
+    """目的文から再開の手順の指示（1件）を除く。
+
+    指示の中身は`run_skill_execution.resume_guide`の試験で確かめる。  pyfltr: allow-comment
+    """
+    pattern = re.escape(run_skill_execution.RESUME_GUIDE_LEAD) + r".*?を書く。"
+    assert len(re.findall(pattern, goal)) == 1, goal
+    return re.sub(pattern, "", goal)
 
 
 def record_completed_batch_analysis(manifest: str | pathlib.Path) -> None:
