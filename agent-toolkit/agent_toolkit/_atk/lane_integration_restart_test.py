@@ -20,9 +20,11 @@ _WI = "20261023-000000-001.md"
 _OTHER = "20261023-000000-099.md"
 
 
+@pytest.mark.parametrize("fast_forward", [False, True], ids=["approved-head", "fast-forwarded"])
 def test_composed_lane_verifies_once_and_both_lanes_finalize(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], fast_forward: bool
 ) -> None:
+    """代表以外のレーンは、HEADを承認HEADのままでも合成候補へ進めても、--no-mergeで最終化できる。  pyfltr: allow-comment"""
     repo, selected, first = _create(tmp_path, monkeypatch, capsys)
     _integration_selection(selected, monkeypatch, repo)
     selected_second = selected.with_name("selected-second.yaml")
@@ -60,7 +62,8 @@ def test_composed_lane_verifies_once_and_both_lanes_finalize(
     code, result, stderr = _invoke(capsys, *_integration_args(first, repo, manifest, composed), "--run-verification")
     assert code == 0 and result["phase"] == "finalized", stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == composed
-    git_repository.run_git(second_tree, "merge", "--ff-only", composed)
+    if fast_forward:
+        git_repository.run_git(second_tree, "merge", "--ff-only", composed)
     finalize = tmp_path / "finalize.json"
     finalize.write_text(
         json.dumps({"plans": [], "wis": [{"name": _OTHER, "commands": []}], "verification": []}), encoding="utf-8"
