@@ -71,17 +71,7 @@ def test_commit_transition_from_outside_worktree(
 def test_adopt_without_commit_records_commit_found_by_wi_trailer(
     trailer: bool, bulk: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    notes = tmp_path / "notes"
-    target = tmp_path / "target"
-    for directory in (notes, target):
-        directory.mkdir()
-        git_repository.init_repository(directory, initial_branch="main")
-    source = notes / "2026/10/entry.md"
-    source.parent.mkdir(parents=True)
-    source.write_text(
-        "---\nstate: processing\ntarget_repo: github.com/example/target\ntype: awi\nsource: test\n---\n\n要求\n",
-        encoding="utf-8",
-    )
+    notes, target, source = _notes_and_target(tmp_path)
     other = source.with_name("other.md")
     other.write_text(source.read_text(encoding="utf-8").replace("example/target", "example/other"), encoding="utf-8")
     git_repository.git_output(notes, "add", ".")
@@ -117,17 +107,7 @@ def test_adopt_with_commit_also_records_commits_found_by_wi_trailer(
     specified: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """`--commit`を指定しても、同じWIの印を持つcommitを重複なく合わせて記録する。  pyfltr: allow-comment"""
-    notes = tmp_path / "notes"
-    target = tmp_path / "target"
-    for directory in (notes, target):
-        directory.mkdir()
-        git_repository.init_repository(directory, initial_branch="main")
-    source = notes / "2026/10/entry.md"
-    source.parent.mkdir(parents=True)
-    source.write_text(
-        "---\nstate: processing\ntarget_repo: github.com/example/target\ntype: awi\nsource: test\n---\n\n要求\n",
-        encoding="utf-8",
-    )
+    notes, target, source = _notes_and_target(tmp_path)
     git_repository.git_output(notes, "add", ".")
     git_repository.git_output(notes, "commit", "-q", "-m", "base")
     oids = []
@@ -152,3 +132,18 @@ def test_adopt_with_commit_also_records_commits_found_by_wi_trailer(
     expected = [*oids, *([unmarked] if specified == "unmarked" else [])]
     recorded = [line.removeprefix("- 対応commit: ") for line in text.splitlines() if line.startswith("- 対応commit: ")]
     assert recorded == [git_repository.git_output(target, "rev-parse", "--short", oid) for oid in expected]
+
+
+def _notes_and_target(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
+    notes = tmp_path / "notes"
+    target = tmp_path / "target"
+    for directory in (notes, target):
+        directory.mkdir()
+        git_repository.init_repository(directory, initial_branch="main")
+    source = notes / "2026/10/entry.md"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        "---\nstate: processing\ntarget_repo: github.com/example/target\ntype: awi\nsource: test\n---\n\n要求\n",
+        encoding="utf-8",
+    )
+    return notes, target, source

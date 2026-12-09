@@ -478,12 +478,7 @@ process-loopのオーケストレーターは本節を読まない（件数・�
 集約するレーン: [{"レーン識別子":"<レーン識別子>","所有登録":"<所有登録の絶対パス>","承認HEAD":"<完全OID>"}]
 ```
 
-代表以外のレーンには、代表が統合した後に同じ2行と次の2行を添えた`統合許可`を送り、レーンのHEADを承認HEADのまま`atk lane integrate --no-merge --reviewed-head <承認HEAD>`で最終化させる。
-
-```text
-合成候補: <代表が統合した候補の完全OID>
-共通の検証記録: <合成候補の変更範囲の検証の記録の絶対パス>
-```
+代表以外のレーンには、代表が統合した後に同じ2行を添えた`統合許可`を送り、レーンのHEADを承認HEADのまま`atk lane integrate --no-merge --reviewed-head <承認HEAD>`で最終化させる。
 
 検証の失敗で原因と特定されたレーンだけを修正へ戻す。
 
@@ -516,6 +511,7 @@ process-loopのオーケストレーターは本節を読まない（件数・�
 - `outcome.adopted`・`outcome.rejected`のWIがその状態にあり、`終了しない`と延期の項目は元の状態のままである。
 - `outcome.deferred`のcommitが統合先branchに含まれる。
 - `outcome.agent_docs`が`atk run-script agent-doc-changes`の結果と一致し、`outcome.agent_docs_total`が前回受理分との和集合である（空というだけで省略しない）。
+  `マージなし`と集約の代表以外のレーンは`outcome.agent_docs`が空配列であることを確かめ、合成候補の文書は代表の報告で照合する。
 
 受理したら、次を行ってから確定する。
 
