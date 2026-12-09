@@ -258,9 +258,9 @@ async def test_weekly_pace_guard_is_shown_only_while_it_stops_new_claude_work(
     await expect(warning).to_contain_text("下の「アカウントの設定」で週次枠の保護を無効にするか余裕幅を調整してください。")
     await expect(warning).not_to_contain_text("リセット権")
     await expect(warning).not_to_contain_text("ペース保護")
-    for key in ("claude_worker_quota_guard", "claude_worker_quota_margin_percent"):
-        await expect(_account_row(section, key)).to_have_attribute("open", "")
-    await expect(_account_row(section, "claude_usage_limit_wait")).not_to_have_attribute("open", "")
+    # pyfltr: allow-comment 保護で止めている間も、アカウントの設定の行はユーザーが開くまで閉じておく。
+    for key in ("claude_worker_quota_guard", "claude_worker_quota_margin_percent", "claude_usage_limit_wait"):
+        await expect(_account_row(section, key)).not_to_have_attribute("open", "")
     await _shot(page, "usage-guard")
 
 
@@ -347,15 +347,15 @@ async def test_account_settings_are_edited_in_the_account_section_and_saved_to_t
     wait = await _open_account_setting(section, "claude_usage_limit_wait")
     waits = wait.get_by_label("claude_usage_limit_wait", exact=True).locator("option")
     await expect(waits).to_have_text(["待たずに次の候補へ進む", "5時間枠の上限だけ待つ", "週次枠も含めて常に待つ"])
-    await expect(guard).to_contain_text("既定値")
     await expect(guard).to_contain_text("新規起動を止めるか")
     await guard.get_by_label("claude_worker_quota_guard", exact=True).select_option("false")
     await guard.get_by_role("button", name="保存").click()
     await expect(guard.locator('[id$="-status"]')).to_have_text("保存しました。")
-    await expect(guard.locator(".settings-row-note")).to_have_text("値の出所: アカウント別の値")
-    await expect(guard.locator("summary .settings-account-badge")).to_be_hidden()
+    # pyfltr: allow-comment 値の出所の行・印と消去ボタンは出さない（アカウントの値の消去はCLIの--clearで行う）。
+    await expect(guard).not_to_contain_text("値の出所")
+    await expect(guard.get_by_role("button")).to_have_text(["保存"])
     await guard.locator("summary").click()
-    await expect(guard.locator("summary .settings-account-badge")).to_have_text("アカウント別の値")
+    await expect(guard.locator("summary")).not_to_contain_text("アカウント別の値")
     await expect(guard.locator("summary .settings-current-values")).to_have_text("無効")
     await guard.locator("summary").click()
     assert json.loads(config.resolve_mutable_setting("account_settings")) == {
@@ -366,16 +366,14 @@ async def test_account_settings_are_edited_in_the_account_section_and_saved_to_t
     await _wait_usage_loaded(page)
     guard = await _open_account_setting(section, "claude_worker_quota_guard")
     await expect(guard.get_by_label("claude_worker_quota_guard", exact=True)).to_have_value("false")
-    await guard.locator('[id$="-clear"]').click()
-    await expect(guard).to_contain_text("既定値")
-    assert config.resolve_mutable_setting("account_settings") == "{}"
     codex = page.locator("#usage-content .metric-section").filter(has_text="Codex（browser-test")
     wait = await _open_account_setting(codex, "codex_usage_limit_wait")
     await wait.get_by_label("codex_usage_limit_wait", exact=True).select_option("always")
     await wait.get_by_role("button", name="保存").click()
     await expect(wait.locator('[id$="-status"]')).to_have_text("保存しました。")
     assert json.loads(config.resolve_mutable_setting("account_settings")) == {
-        "codex:codex-shared": {"codex_usage_limit_wait": "always"}
+        "claude:mail-a": {"claude_worker_quota_guard": "false"},
+        "codex:codex-shared": {"codex_usage_limit_wait": "always"},
     }
     fast = await _open_account_setting(codex, "codex_fast_mode")
     await expect(fast.get_by_label("codex_fast_mode", exact=True).locator("option")).to_have_text(["自動判定", "高速", "通常"])
@@ -437,19 +435,9 @@ async def test_account_settings_rows_match_the_settings_screen_rows(
     await guard.get_by_role("button", name="保存").click()
     await expect(guard.locator('[id$="-status"]')).to_have_text("保存しました。")
     margin = await _open_account_setting(section, "claude_worker_quota_margin_percent")
-    # pyfltr: allow-comment 入力欄は設定画面の同じ種類の行と同じく行の右端に置き、出所の注記も入力欄の右端にそろえる。
+    # pyfltr: allow-comment 入力欄は設定画面の同じ種類の行と同じく行の右端に置く。
     for row in (guard, margin):
         assert abs(await row.evaluate(_RIGHT_OFFSET) - settings_offset) <= 2
-        note_gap = await row.evaluate(
-            """row => {
-              const range = document.createRange();
-              range.selectNodeContents(row.querySelector(".settings-host-row > .settings-row-note"));
-              const controls = [...row.querySelector(".settings-host-value").children];
-              const right = Math.max(...controls.map(node => node.getBoundingClientRect().right));
-              return right - range.getBoundingClientRect().right;
-            }"""
-        )
-        assert abs(note_gap) <= 2
     # pyfltr: allow-comment 余裕幅は2桁の値に見合う幅で右寄せにし、単位を欄の外の右に置く。
     field = await margin.evaluate(
         """row => {
@@ -476,7 +464,7 @@ async def test_account_settings_rows_match_the_settings_screen_rows(
             "nodes => nodes.map(node => node.scrollWidth > node.clientWidth || node.getBoundingClientRect().width < 1)"
         )
         assert clipped == [False, False]
-    await expect(guard.locator("summary .settings-account-badge")).to_be_visible()
+    await expect(guard.locator("summary")).not_to_contain_text("アカウント別の値")
     await _shot(page, f"usage-account-closed-{width}")
 
 

@@ -522,3 +522,30 @@ def test_public_add_accepts_not_applicable_line_for_non_recurring_quote(
     args = _cmd_add_args(tmp_path, body, source="test", dry_run=True)
     _run_public_add(args, notes, _FIXED_DT, tmp_path)
     assert "成功:" in capsys.readouterr().out
+
+
+def test_public_add_dry_run_names_draft_for_cause_analysis_warning(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """複数の原稿のうち1つだけが原因分析の書式に当たる時、警告の行にその原稿のパスを示す。 pyfltr: allow-comment"""
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    valid, _ = _SECTIONS["valid"]
+    invalid, diagnostic = _SECTIONS["untyped_prevention"]
+    assert diagnostic is not None
+    drafts = []
+    for name, section in (("valid.md", valid), ("invalid.md", invalid)):
+        path = tmp_path / name
+        path.write_text(f"# {name}\n\n説明\n\n## 反映内容と反映先\n対象\n\n## 原因分析\n\n{section}\n", encoding="utf-8")
+        drafts.append(str(path.resolve()))
+    args = _cmd_add_args(tmp_path, "", source="test", dry_run=True)
+    args.body_file = drafts
+    _run_public_add(args, notes, _FIXED_DT, tmp_path)
+    warnings = [line for line in capsys.readouterr().err.splitlines() if "原因分析の書式" in line]
+    assert len(warnings) == 1
+    assert diagnostic in warnings[0]
+    assert drafts[1] in warnings[0]
+    assert drafts[0] not in warnings[0]

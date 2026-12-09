@@ -105,7 +105,7 @@ agent-toolkitの設定は、`atk serve`の「設定」画面（CLIと同じキ�
   終了コードだけで優先元の有無を判断せず、出力の優先元の表示を確かめ、優先元を解除してから`atk config get <キー>`で実効値を確かめる
 - 一覧と確認: `atk config list`（または`atk config show`）で実効値を一覧し、`atk config get <KEY>`で個別確認する（操作一覧は`atk config --help`）
 - リポジトリ設定の確認: `atk config repos list`で編集可否・処理対象・検証OSを確認する（[登録例](claude-code-workflows.md#自律型)）
-- ワークアイテム画面の短縮名: `atk config repos set REPO --short-name 名前`（解除は`--short-name ''`、設定画面からも変更可）。
+- リポジトリの短縮名: `atk config repos set REPO --short-name 名前`（解除は`--short-name ''`、設定画面からも変更可）。
   正規化リモート識別子の短縮名はprivate-notes同期端末で共有し、ローカル登録は端末にのみ保存する（未対応端末では従来の識別子表示を保つ）
 - 設定ディレクトリの場所: Linuxは`$XDG_CONFIG_HOME/agent-toolkit`（未指定時は`~/.config/agent-toolkit`）、Windowsは`%LOCALAPPDATA%\agent-toolkit`（`%APPDATA%`は使わない）。
   実パスは`atk config get config_dir`で確認する

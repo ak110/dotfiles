@@ -314,14 +314,15 @@
   z-index: var(--layer-raised);
   flex-shrink: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: baseline;
   gap: var(--space-1) var(--space-3);
   padding-block-end: var(--space-2);
   border-block-end: 1px solid var(--color-border);
 }
-/* pyfltr: allow-comment 「内訳」の開閉は見出しの行の右端に置き、要点の行のために縦幅を空ける。 */
-#process-loop-status-details { grid-row: 1; grid-column: 2; }
+/* pyfltr: allow-comment 「介入」と「内訳」の開閉は見出しの行の右端に置き、要点の行のために縦幅を空ける。 */
+#process-loop-intervene { grid-row: 1; grid-column: 2; }
+#process-loop-status-details { grid-row: 1; grid-column: 3; }
 #process-loop-status-summary { grid-row: 2; grid-column: 1 / -1; }
 #process-loop-status .process-loop-status-head {
   display: flex;
@@ -349,21 +350,18 @@
   color: var(--color-warning);
   font-weight: var(--weight-label);
 }
-#process-loop-status-details > summary {
+#process-loop-status :is(#process-loop-status-details, #process-loop-intervene) > summary {
   inline-size: fit-content;
   color: var(--color-secondary-text);
   cursor: pointer;
 }
-/* pyfltr: allow-comment 内訳は発話欄の上に重ねて開き、状況欄の高さを変えずに発話欄を残す。 */
-#process-loop-status-values {
+/* pyfltr: allow-comment 内訳と介入は発話欄の上に重ねて開き、状況欄の高さを変えずに発話欄を残す。 */
+#process-loop-status .process-loop-overlay {
   position: absolute;
   inset-inline: 0;
   inset-block-start: 100%;
   max-block-size: 60vh;
   overflow: auto;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--space-1) var(--space-3);
   margin: 0;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border);
@@ -371,8 +369,22 @@
   background: var(--color-surface);
   box-shadow: var(--shadow-overlay);
 }
+#process-loop-status-values {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+}
 #process-loop-status-values > div { display: contents; }
+#process-loop-intervene-form { display: grid; gap: var(--space-2); }
+#process-loop-intervene-form :is(p, label) { margin: 0; }
+#process-loop-intervene-form label { font-weight: var(--weight-label); }
+/* pyfltr: allow-comment 狭い画面では見出しと要点の文字を小さくし、最初の表示で発話の本文を読める高さに抑える。 */
 @media (width <= 30rem) {
+  #process-loop-status { column-gap: var(--space-2); }
+  #process-loop-status h2 { font-size: var(--font-size-base); }
+  #process-loop-status .process-loop-status-head { column-gap: var(--space-2); }
+  #process-loop-status-summary { row-gap: 0; column-gap: var(--space-3); font-size: var(--font-size-secondary); }
+  #process-loop-status-summary > div { gap: var(--space-1); }
   #process-loop-status-values { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
   #process-loop-status-values dt { margin-block-start: var(--space-1); color: var(--color-secondary-text); }
   #process-loop-status-values > div + div dt { margin-block-start: var(--space-2); }

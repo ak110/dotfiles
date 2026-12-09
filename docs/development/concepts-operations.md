@@ -116,5 +116,6 @@
 ## [実行環境と表示](concepts-environment.md#実行環境と表示)
 
 - ユーザーはprocess-loopの進行を`atk serve`のprocess-loop画面で読み、指示は`/intervene`の会話から伝える（2026年12月6日、ユーザーが承認）。
+  画面からも`/intervene`をrun-skillのように非対話のセッションで起動し、完了報告のUWIにその会話の再開コマンドの例を載せる（2026年12月9日、ユーザーの要望）。
   process-loopには、柔軟な采配で単位時間あたりのWI処理数を上げることを求める。
 - dotfilesが管理するコマンドはdotfiles管理下のバイナリへ統一し、dotfiles外の同名の導入物は導入元の正規の手順で削除する（2026年11月18日のユーザーの発話）。

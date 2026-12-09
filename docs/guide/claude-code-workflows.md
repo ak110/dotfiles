@@ -72,6 +72,7 @@ atk wi process-loop stop
 
 ログ点検など決まったスキルを一定間隔で実行する場合は、cronなどへ`atk run-skill`を登録する。
 モデル選択、利用上限の解除待ち、多重起動防止、時間上限（省略時6時間）、ログ保存と報告用UWIの保存をコマンドが行う（オプションは`atk run-skill --help`）。
+報告用UWIには、実行したホスト・作業ディレクトリと、その会話を対話で続ける再開コマンド（Claudeでは`cd <作業ディレクトリ> && opus --resume <セッションID>`、`opus`が無ければ`claude --resume`、Codexでは`codex resume <会話ID>`）が載る。
 
 cronは端末と異なる`PATH`で動くため、`atk`・`claude`・`codex`の場所を含める（標準出力を捨てると失敗時だけ標準エラーがメールで届く）。
 

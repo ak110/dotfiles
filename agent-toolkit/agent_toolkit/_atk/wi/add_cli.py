@@ -51,6 +51,7 @@ def _resolve_process_wi_timing(
     args: argparse.Namespace,
     data: dict[str, object],
     target_repo: str | None,
+    draft: str | None = None,
 ) -> str | None:
     timing = getattr(args, "process_wi_timing", None)
     if args.type != WI_TYPE_AWI:
@@ -60,11 +61,16 @@ def _resolve_process_wi_timing(
         in_process_wi = True
     if in_process_wi and timing is None and getattr(args, "hold", False):
         _outcome.report_warning(
-            "process-wiの単回実行中のAWIを保留として保存するため、この実行の対象には加えない。",
+            "process-wiの単回実行中のAWIを保留として保存するため、この実行の対象には加えない。"
+            + (f"（{draft}）" if draft else ""),
             next_action="この実行の対象に加える場合は--holdの代わりに--process-wi-timing this-runを指定する",
         )
         return None
     return "next-run" if in_process_wi and timing is None else timing
+
+
+def _draft_sources(body_files: list[str]) -> list[str]:
+    return [str(pathlib.Path(path).expanduser().resolve()) for path in body_files]
 
 
 def _validate_initial_state(args: argparse.Namespace, *, hold: bool, start: bool) -> None:
@@ -161,7 +167,8 @@ def _cmd_add(
         messages = [message]
     validation_errors: list[WebInputError] = []
     timings: set[str] = set()
-    for message in messages:
+    drafts: list[str | None] = [*_draft_sources(body_files)] if body_files and len(messages) > 1 else [None] * len(messages)
+    for message, draft in zip(messages, drafts, strict=True):
         try:
             if is_agent_environment() and _user_comment.has_reserved_heading(message):
                 raise WebInputError(
@@ -169,9 +176,9 @@ def _cmd_add(
                     next_action=_user_comment.AGENT_USER_COMMENT_ADD_NEXT_ACTION,
                 )
             frontmatter, body = parse_entry_message(message, entry_type=args.type)
-            if (timing := _resolve_process_wi_timing(args, frontmatter, target_repo)) is not None:
+            if (timing := _resolve_process_wi_timing(args, frontmatter, target_repo, draft)) is not None:
                 timings.add(timing)
-            warn_cause_analysis_format(body, entry_type=args.type)
+            warn_cause_analysis_format(body, entry_type=args.type, draft=draft)
         except WebInputError as error:
             if error.reason == _EMPTY_AWI_ERROR:
                 preview = message.strip().splitlines()[0] if message.strip() else "(空文字列)"
@@ -256,7 +263,7 @@ def _cmd_add(
     owner = _lease.acquire(now) if start and not args.dry_run else None
     detailed = bool(getattr(args, "detailed", False))
     default_timing = "next-run" in timings and getattr(args, "process_wi_timing", None) is None
-    sources = [str(pathlib.Path(path).expanduser().resolve()) for path in body_files] if body_files else ["エディター入力"]
+    sources = _draft_sources(body_files) if body_files else ["エディター入力"]
     try:
         if args.dry_run:
             parsed_messages, normalized_target_repo, cooldown = _validate_add_entries(
@@ -272,6 +279,7 @@ def _cmd_add(
                 cooldown_reason=getattr(args, "cooldown_reason", None),
                 agent_cli=is_agent_environment(),
                 recheck=recheck,
+                draft_sources=sources,
             )
             item_branches, resolved_branch = add.resolve_item_branches(parsed_messages, normalized_target_repo, target_branch)
             advance = None
@@ -366,6 +374,7 @@ def _cmd_add(
             home=home,
             recheck=recheck,
             owner=owner,
+            draft_sources=sources,
         )
     except WebInputError as error:
         _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)

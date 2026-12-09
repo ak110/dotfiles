@@ -516,3 +516,62 @@ def test_carried_finding_response_requires_cause_axes(tmp_path: pathlib.Path) ->
         row_id=3,
     )
     assert "同じ原因の軸: " + axes in table.read_rows(path)[2][5]
+
+
+def _cli_decide(tmp_path: pathlib.Path, path: pathlib.Path, row_id: int, body: str) -> int:
+    decision = tmp_path / "decision.md"
+    decision.write_text(body, encoding="utf-8")
+    with pytest.raises(SystemExit) as returned:
+        atk.main(["review-table", "respond", str(path), f"--row-id={row_id}", f"--decision-file={decision}"], home=tmp_path)
+    assert isinstance(returned.value.code, int)
+    return returned.value.code
+
+
+def test_carried_finding_decision_shows_all_requirements_before_the_response(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """前回から残存の指摘の採否は、最初の拒否に全ての項目を示し、記録の成功で応答に要る項目を示す。  pyfltr: allow-comment
+
+    例は2026-12-08のlane-05で、採否の7項目、方式の見直しの5項目、`同じ原因の軸:`、類似見直しの節を、
+    前の段階を通した後に1つずつ拒否され、記録を3回やり直した担当である。
+    """
+    path = tmp_path / "plan.exec-review.tsv"
+    _answered_round_one(path)
+    assert _cli_recheck(tmp_path, path, 1, "2", "未対応", review_bodies.issue_body("残る問題")) == 0
+    before = path.read_bytes()
+    capsys.readouterr()
+
+    assert _cli_decide(tmp_path, path, 3, "検討中の判断\n") == 1
+    error = capsys.readouterr().err
+    labels = (*review_table_format.DECISION_LABELS, *review_table_format.METHOD_REVIEW_LABELS)
+    assert len(labels) == 12
+    assert all(f"{label} 欠落" in error for label in labels)
+    assert path.read_bytes() == before
+
+    assert _cli_decide(tmp_path, path, 3, repair_decision()) == 1
+    error = capsys.readouterr().err
+    assert all(f"{label} 欠落" in error for label in review_table_format.METHOD_REVIEW_LABELS)
+    assert "同一論点の前回行が直前ラウンドの指摘を指していない（前回から残存の元の指摘: 行1）" in error
+    assert path.read_bytes() == before
+
+    assert _cli_decide(tmp_path, path, 3, repair_decision(preceding_row=1)) == 0
+    output = capsys.readouterr().out
+    required = review_table_format.response_labels(table.read_rows(path)[2], "採用")
+    assert review_table_format.CAUSE_AXES_LABEL in required
+    assert all(label in output for label in required)
+    assert "`## 行3`の節" in output
+
+    review_bodies.similar_review_record(path, 3)
+    response = review_bodies.response_body("全組を直した", acceptance="abc1234で確認", similar=1, axes="入力×状態の全組")
+    table.respond(path, "", "", "", "", response, "", row_id=3)
+    assert review_table_format.response_state(table.read_rows(path)[2]) == "adopted"
+
+
+def test_decision_success_shows_reason_labels_for_rejection(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "plan.exec-review.tsv"
+    table.add(path, "1", _TRACK, "module.py:10", review_bodies.issue_body("指摘A"), "仕様")
+    capsys.readouterr()
+    assert _cli_decide(tmp_path, path, 1, repair_decision("移管", scope="追加要求")) == 0
+    output = capsys.readouterr().out
+    assert all(label in output for label in review_table_format.NO_RESPONSE_REASON_LABELS)
+    assert "移管先:" in output

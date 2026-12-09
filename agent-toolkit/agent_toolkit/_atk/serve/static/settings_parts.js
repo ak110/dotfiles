@@ -1,0 +1,94 @@
+import {SERVE_HOST} from "./common.js";
+
+export function hostLabel(name) {
+  return name || SERVE_HOST;
+}
+
+export function element(tag, text = "", className = "") {
+  const result = document.createElement(tag);
+  result.textContent = text;
+  if (className) result.className = className;
+  return result;
+}
+
+export function button(text, action, className = "") {
+  const result = element("button", text, className);
+  result.type = "button";
+  result.addEventListener("click", action);
+  return result;
+}
+
+let fieldCount = 0;
+export function nextFieldId() {
+  return ++fieldCount;
+}
+
+export function control(choices, multiline, labels = {}) {
+  const input = element(choices ? "select" : multiline ? "textarea" : "input");
+  for (const choice of choices ?? []) input.append(new Option(labels[choice] ?? choice, choice));
+  if (multiline) input.rows = 3;
+  input.id = `settings-field-${nextFieldId()}`;
+  return input;
+}
+
+// 既に正しい位置にある要素を付け直すと、入力中のフォーカスが外れる。  pyfltr: allow-comment
+export function place(parent, node, index) {
+  if (parent.children[index] !== node) parent.insertBefore(node, parent.children[index] ?? null);
+}
+
+export function setValue(input, value) {
+  input.value = value;
+  input.dataset.initialValue = input.value;
+}
+
+export function arrayText(saved) {
+  try {
+    return JSON.parse(saved).join("\n");
+  } catch {
+    return saved;
+  }
+}
+
+export function joinList(text) {
+  return text.split(",").map(part => part.trim()).filter(Boolean).join(",");
+}
+
+export function createSettingsHostRow(host, caption) {
+  const wrapper = element("div", "", "settings-host-row");
+  wrapper.dataset.host = host;
+  const label = element("label", caption);
+  const value = element("div", "", "settings-host-value");
+  wrapper.append(label, value);
+  return {wrapper, label, value};
+}
+
+export function createRow(item, host, rowElement) {
+  const row = {
+    item, host, inputs: [], pending: null, saved: undefined,
+    element: rowElement,
+    result: element("p", "", "settings-row-result"),
+    note: element("p", "", "settings-row-note secondary-text"),
+  };
+  row.element.dataset.host = host;
+  row.result.dataset.rowResult = "";
+  row.result.setAttribute("role", "status");
+  row.note.hidden = true;
+  return row;
+}
+
+export function rowDirty(row) {
+  return Boolean(row.pending) || row.inputs.some(input => input.value !== input.dataset.initialValue);
+}
+
+export function rowSavable(row) {
+  if (!row.inputs.length) return false;
+  if (!row.pending) return rowDirty(row);
+  if (row.pending.payload.action === "set") return row.payload().value !== row.pending.payload.value;
+  return row.inputs.some((input, index) => input.value !== row.pending.values[index]);
+}
+
+export function changesRepositoryField(row, index) {
+  const input = row.inputs[index];
+  return input.value !== input.dataset.initialValue ||
+    Boolean(row.pending && input.value !== row.pending.values[index]);
+}

@@ -115,6 +115,7 @@
 - ユーザーは基本は`atk serve`の画面を使い、当面は`atk config`・`atk wi list`などと、`atk wi process-loop`のサービス起動と`run`・`stop`、別環境からの移送の`atk wi list`・`show`・`rm`を使う。
   `atk lane`と、process-loopの他の操作（`/intervene`経由）は直接使わない。
 - 一覧に無い入口はエージェントが自由に変え、一覧にある入口は互換か移行の案内を伴って変える。
+- `atk serve`のWI一覧のラベル列は幅を狭く保ち、ユーザーが求めた情報だけを置く（2026年12月8日のユーザー指摘「この列は幅を狭く保って、余計な情報勝手に足すなって何度も言ってるでしょ」）。
 
 ## [確認・合意の運用](concepts-confirmation-decisions.md)
 

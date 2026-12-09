@@ -111,6 +111,43 @@ async def test_antigravity_distinguishes_missing_from_expired_usage(
     await expect(page.locator("#usage-antigravity-loading")).to_be_hidden()
 
 
+@pytest.mark.parametrize("width", [1280, 390])
+async def test_antigravity_shows_forecast_and_reached_like_other_engines(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    now = int(time.time())
+    day = 86400
+    buckets = [
+        {"group": "Gemini Models", "name": name, "remaining_fraction": fraction, "resets_at": resets_at}
+        for name, fraction, resets_at in (
+            # pyfltr: allow-comment 週の3日経過で80%を使ったペースは、リセット前に上限へ達する見込みになる。
+            ("Weekly Remaining", 0.2, now + 4 * day),
+            ("Five Hour Limit Remaining", 0.0, now + 3600),
+            ("Daily Requests", 0.0, now + 3600),
+        )
+    ]
+    monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: buckets)
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {"refresh_failures": []})
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/usage")
+    expect = playwright.async_api.expect
+    card = page.get_by_role("region", name="Antigravity")
+    rows = card.locator("article.metric-row")
+    await expect(rows).to_have_count(3)
+    weekly = rows.filter(has=page.get_by_role("heading", name="週", exact=True))
+    await expect(weekly.locator("p.metric-warning")).to_contain_text("上限に達する見込み: ")
+    await expect(weekly.get_by_role("progressbar")).to_have_attribute("data-warning", "")
+    short = rows.filter(has=page.get_by_role("heading", name="5時間", exact=True))
+    await expect(short.locator("p.metric-warning")).to_have_text("上限に到達")
+    await expect(short.get_by_role("progressbar")).to_have_attribute("data-warning", "")
+    # pyfltr: allow-comment 期間の分からない枠は見込みを計算できないため、見込みと到達の表示を出さない。
+    unknown = rows.filter(has=page.get_by_role("heading", name="Daily Requests", exact=True))
+    await expect(unknown.locator(".metric-percent")).to_have_text("使用率 100%")
+    await expect(unknown.locator("p.metric-warning")).to_have_count(0)
+    await expect(unknown.get_by_role("progressbar")).not_to_have_attribute("data-warning", "")
+
+
 async def test_missing_usage_still_reports_only_a_current_rejection(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     now = time.time()

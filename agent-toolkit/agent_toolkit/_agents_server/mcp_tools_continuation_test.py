@@ -705,6 +705,7 @@ async def test_repair_request_checks_saved_comparison_before_delivery(
         if repeat:
             rows = review_table.read_rows(table)
             repeated = base.replace("同一論点の前回行: なし", "同一論点の前回行: 行1")
+            rows[0][3] = review_table_format.issue_with_decision(rows[0][3], base)
             rows[1][3] = review_table_format.issue_with_decision(rows[1][3], repeated)
             table.write_text(
                 "".join("\t".join(json.dumps(cell, ensure_ascii=False) for cell in row) + "\n" for row in rows),

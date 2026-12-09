@@ -1,6 +1,6 @@
 import {BASE_PATH, SERVE_HOST, formatDisplayTime} from "./common.js";
 import {LegacySettingsError, readBudgetSettings, saveBudgetSetting} from "./settings.js";
-import {createSettingsHostRow, hostLabel} from "./settings_view.js";
+import {createSettingsHostRow, hostLabel} from "./settings_parts.js";
 
 const engines = {claude: "Claude", codex: "Codex"};
 const percent = new Intl.NumberFormat("ja-JP", {style: "percent", maximumFractionDigits: 0});

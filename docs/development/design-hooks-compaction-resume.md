@@ -87,7 +87,8 @@ Remote Control接続での猶予通知と解除後のturnの対応付けは[audi
 境界は`agent_toolkit._common.context_policy`の`BOUNDARY_TOKENS`で、2026年12月7日の値は385kである。
 
 WI `20261203-111301-001.md`の第2段で、対話メインと同じ境界（`agent_toolkit._common.context_policy`の`BOUNDARY_TOKENS`）と同じ使用量の読み方（`context_usage_record.py`）を委譲先とオーケストレーターへ広げた。
-委譲先は自分の会話を圧縮できないので、処置は停止と交代である。
+委譲先は自分で圧縮を予約できない（予約はメイン専用の`compact_conversation`）ので、処置は停止と交代である。
+ホストの自動圧縮は委譲先でも起きる（2026年12月9日の集計で、agents_serverが起動したClaudeの委譲先の記録ファイル508件のうち16件に19回）が、作業の区切りを選ばない安全網であり、区切りでの処置には使わない。
 委譲先はPostToolUseの通知か`atk run-script context-boundary`で境界を超えたと知り、残る作業を終えられなければ再開情報を残して`続行できない区分: context_handoff`で返す。
 委譲元は返却の区分を見て`handoff_from`で後任へ渡し、完了した返却では交代しない。
 前任の終了と中間の子の終了は`handoff_from`の起動側が確かめるので、書き込みの主体は重ならない。
@@ -111,7 +112,7 @@ turnの途中で上限を越えて安全網まで伸びた時は、ホストの�
 | 会話類型 | 使用量の取得元 | 判定の時機と処置 | ホストの安全網 |
 | --- | --- | --- | --- |
 | Claude Code・Codexの対話メイン | 当該会話の記録（第1段） | PostToolUseの通知と待機前の照会。明示圧縮 | 配布設定の500k（Claude Code 2.1.337の手元の記録では約467kで自動圧縮） |
-| agents_serverのClaude委譲先 | 当該会話の記録。SDKのhookは`agent_id`を持たずメインの文脈として通知が届く | 同上の時機。`context_handoff`で返して交代 | `setting_sources`に`user`があり、配布した`autoCompactWindow`を読む（発動は未観測） |
+| agents_serverのClaude委譲先 | 当該会話の記録。SDKのhookは`agent_id`を持たずメインの文脈として通知が届く | 同上の時機。`context_handoff`で返して交代 | `setting_sources`に`user`があり、配布した`autoCompactWindow`を読む（2026年12月9日の集計で発動を確認） |
 | agents_serverのCodex委譲先 | 当該threadのロールアウト記録。`codex_instructions.py`が`hooks.codex.json`と`features.hooks`を渡す | 同上 | `config.toml`の`model_auto_compact_token_limit`（App Serverでの発動は未観測） |
 | process-loopのオーケストレーター | agents_serverの`context_tokens`（ClaudeはSDKの`get_context_usage`、Codexは当該turnの`thread/tokenUsage/updated`） | スーパーバイザーがturnの区切りで、境界超過で1回知らせ、上限で交代 | 委譲先と同じ |
 | Antigravity・OpenCodeの委譲先 | agents_serverの`context_tokens`だけ（hookは通知しない） | 未対応 | Antigravityは`AGY_CLI_AUTO_COMPACT_OVERRIDE`。OpenCodeは未確認 |
@@ -123,7 +124,7 @@ turnの途中で上限を越えて安全網まで伸びた時は、ホストの�
 ### 組み込みの子（第3段）
 
 WI `20261207-011045-001.md`で、第1段・第2段と同じ境界と使用量の読み方を組み込みの子へ広げた。
-子は自分の会話を圧縮できないので、委譲先と同じく再開情報を返却に書き、未完の単位を`context_handoff`で返す。
+子も自分で圧縮を予約できない（ホストの自動圧縮は子でも起きる。[audit-records-compaction.md](audit-records-compaction.md)の「子の自動圧縮4回」）ので、委譲先と同じく再開情報を返却に書き、未完の単位を`context_handoff`で返す。
 親は委譲元として、`agent-toolkit:delegate/references/delegation-receiving.md`のとおり後任を起動する。
 完了した子は交代しない。
 hookは`agent_id`を持つ発火を子として扱い、委譲先やオーケストレーターの判定より先に子の通知を出す。

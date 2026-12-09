@@ -261,7 +261,7 @@ def test_cli_reports_short_name_instead_of_repository_registration(clones, monke
     with pytest.raises(SystemExit, match="0"):
         atk.main(["config", "repos", "set", repo, "--short-name", "表示"])
     captured = capsys.readouterr()
-    assert "ワークアイテム画面の短縮名を保存した" in captured.out
+    assert "短縮名を保存した" in captured.out
     assert "repository登録を更新した" not in captured.out
 
 

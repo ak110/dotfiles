@@ -1,7 +1,6 @@
 // WI一覧の行・状態・条件の描画と検索パラメーター。
 import {
-  KIND_LABELS, STATE_LABELS, TERMINAL_STATES, byId, entryKey, isPlainPrimaryClick, ownerParts, ownerText, repositoryCollisionNames, repositoryName,
-  wiState
+  KIND_LABELS, STATE_LABELS, TERMINAL_STATES, byId, entryKey, isPlainPrimaryClick, repositoryCollisionNames, repositoryName, wiState
 } from "./wi_state.js";
 import {
   BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, renderList, renderWarnings
@@ -49,7 +48,7 @@ function updateEntryStateDisplay(entry, button, badge, title) {
   button.setAttribute(
     'aria-label',
     [entry.filename, entry.target_repo || '対象なし', KIND_LABELS[entry.kind] || KIND_LABELS.unknown,
-      label, blockedLabel(entry), entry.owner ? `所有者 ${ownerText(entry.owner)}` : '', entry.plan ? 'plan' : '', entry.target_branch ? `系統 ${entry.target_branch}` : '',
+      label, blockedLabel(entry), entry.plan ? 'plan' : '', entry.target_branch ? `系統 ${entry.target_branch}` : '',
       unansweredQuestion(entry) ? 'unanswered' : '', title]
       .filter(Boolean).join('、')
   );
@@ -88,6 +87,22 @@ function appendTextCell(row, className, value) {
   const cell = appendCell(row, className);
   cell.textContent = value || '—';
   return cell;
+}
+
+// ラベル列（状態のセル）に出すチップの種類はここだけで決める。 pyfltr: allow-comment
+// ユーザーの要件（2026-12-08の発話「この列は幅を狭く保って、余計な情報勝手に足すな」）により、列の幅を狭く保ち、 pyfltr: allow-comment
+// ユーザーが求めた情報だけを置く。種類を足す時は、その表示をユーザーが求めたかを確かめ、画面試験の種類の一覧も直す。 pyfltr: allow-comment
+export const STATUS_CHIP_KINDS = Object.freeze({
+  state: 'state-badge',
+  mergePending: 'merge-pending-badge',
+  blocked: 'blocked-badge',
+  branch: 'branch-badge',
+  plan: 'plan-badge',
+  unanswered: 'attention-badge unanswered-badge',
+});
+
+function appendChip(status, kind, text) {
+  return appendTextCell(status, `status-chip ${STATUS_CHIP_KINDS[kind]}`, text);
 }
 
 export function entryTitle(entry) {
@@ -157,52 +172,14 @@ function renderEntry(entry, collisions) {
   summaryCell.textContent = summary;
   if (summary) summaryCell.title = summary;
   for (const cell of [filename, kind, status, targetRepo, summaryCell]) cell.setAttribute('role', 'cell');
-  const badge = document.createElement('span');
-  badge.className = 'status-chip state-badge';
+  const badge = appendChip(status, 'state', entryStateText(entry));
   badge.dataset.state = entry.state;
-  badge.textContent = entryStateText(entry);
-  status.append(badge);
-  if (entry.merge_pending === true) {
-    const pending = appendTextCell(status, 'status-chip merge-pending-badge', '取り込み待ち');
-    pending.dataset.state = 'warning';
-  }
-
+  if (entry.merge_pending === true) appendChip(status, 'mergePending', '取り込み待ち').dataset.state = 'warning';
   const waiting = blockedLabel(entry);
-  if (waiting) {
-    const blocked = appendTextCell(status, 'status-chip blocked-badge', waiting);
-    blocked.dataset.state = 'warning';
-  }
-  if (entry.owner) {
-    // 判定と経過は見比べる値なので表示テキストに出し、長いホスト名だけを省略して他の列を圧迫しない。 pyfltr: allow-comment
-    const parts = ownerParts(entry.owner);
-    const owner = appendCell(status, 'status-chip owner-badge');
-    const who = document.createElement('span');
-    who.className = 'owner-who';
-    who.textContent = parts.who;
-    owner.append(who, `・${parts.shortStatus}・${parts.elapsed}`);
-    owner.title = `所有者: ${ownerText(entry.owner)}`;
-    if (parts.warning) owner.dataset.state = 'warning';
-  }
-  if (entry.target_branch) {
-    const branch = document.createElement('span');
-    branch.className = 'status-chip branch-badge';
-    branch.textContent = entry.target_branch;
-    branch.title = `系統: ${entry.target_branch}`;
-    status.append(branch);
-  }
-  if (entry.plan) {
-    const plan = document.createElement('span');
-    plan.className = 'status-chip plan-badge';
-    plan.textContent = 'plan';
-    status.append(plan);
-  }
-  if (unanswered) {
-    const attention = document.createElement('span');
-    attention.className = 'status-chip attention-badge unanswered-badge';
-    attention.dataset.state = 'warning';
-    attention.textContent = 'unanswered';
-    status.append(attention);
-  }
+  if (waiting) appendChip(status, 'blocked', waiting).dataset.state = 'warning';
+  if (entry.target_branch) appendChip(status, 'branch', entry.target_branch).title = `系統: ${entry.target_branch}`;
+  if (entry.plan) appendChip(status, 'plan', 'plan');
+  if (unanswered) appendChip(status, 'unanswered', 'unanswered').dataset.state = 'warning';
   updateEntryStateDisplay(entry, button, badge, summary);
   wiState.entryStateDisplays.set(entryKey(entry), {entry, button, badge, title: summary});
   button.addEventListener('click', event => {
