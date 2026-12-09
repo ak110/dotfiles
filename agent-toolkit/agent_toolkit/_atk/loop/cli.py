@@ -24,6 +24,7 @@ from agent_toolkit._atk.loop import (
     snapshot,
     state_file,
 )
+from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import delegated_session, display_time
 from agent_toolkit._common.atomic_file import atomic_write
@@ -87,9 +88,9 @@ def print_status(private_notes: pathlib.Path | None = None) -> None:
     directory = runner.root()
     if state_file.is_running(directory):
         pid = (state_file.read_heartbeat(directory) or {}).get("pid", "不明")
-        print(f"スーパーバイザー: 稼働中（PID {pid}）")
+        print(f"スーパーバイザー: 稼働中（このホスト {lease.host_name()}、PID {pid}）")
     else:
-        print("スーパーバイザー: 停止（atk wi process-loop runで起動する）")
+        print(f"スーパーバイザー: {_stopped_text()}")
     if (line := service.status_line()) is not None:
         print(line)
     state = state_file.read(directory) or {}
@@ -113,6 +114,30 @@ def print_status(private_notes: pathlib.Path | None = None) -> None:
     if private_notes is not None:
         print_throughput(private_notes, time.time())
     print(f"記録: {directory}")
+
+
+def _stopped_text() -> str:
+    """手元で止まっている時の稼働の行。  pyfltr: allow-comment
+
+    remote_hostsのホストをatk serveの画面と同じ判定で照会し、確かめた範囲を示す。
+    起動の案内は、全てのremote_hostsが応答して動いていなかった時だけ出す。
+    """
+    from agent_toolkit._atk import config  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve import process_loop_remote  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    local = f"このホスト（{lease.host_name()}）では停止"
+    try:
+        hosts = config.parse_remote_hosts(config.resolve_mutable_setting("remote_hosts"))
+    except (OSError, ValueError) as error:
+        return f"{local}。remote_hostsの設定を読めず、他のホストの稼働は確かめていない（{error}）"
+    if not hosts:
+        return f"{local}。remote_hostsが空のため、他のホストの稼働は確かめていない"
+    results = process_loop_remote.query_running(hosts)
+    if running := [host for host, value in results.items() if value is True]:
+        return f"{local}。{'・'.join(running)}で稼働中"
+    if unknown := [host for host, value in results.items() if value is None]:
+        return f"{local}。{'・'.join(unknown)}は応答せず、稼働を確かめていない"
+    return f"{local}。remote_hosts（{'・'.join(hosts)}）でも停止（atk wi process-loop runで起動する）"
 
 
 def build_tell_parser(parser: argparse.ArgumentParser) -> None:
@@ -329,7 +354,10 @@ def cmd_exec(args: argparse.Namespace) -> int:
 def cmd_stop() -> int:
     directory = runner.root()
     if not state_file.is_running(directory):
-        outcome.report_success("スーパーバイザーは止まっている")
+        outcome.report_success(
+            "このホストのスーパーバイザーは止まっている。"
+            "別のホストのスーパーバイザーを止めるには、tellでオーケストレーターに頼むか、そのホストでstopを実行する"
+        )
         return 0
     atomic_write(directory / "stop.json", json.dumps({"at": time.time()}))
     message = "停止を求めた。スーパーバイザーはオーケストレーターのturnの区切りで止まる。担当とWIのリースはそのまま残る"
