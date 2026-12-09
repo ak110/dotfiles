@@ -22,12 +22,15 @@ from agent_toolkit._common.shell_segments import extract_execution_pipelines
 from agent_toolkit._common.shell_tokens import strip_redirections
 from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import pytest_timeout_floor
+lazy import pyfltr.verification_sync
+lazy import yaml
 lazy from pyfltr.command import execution_slot
 lazy from pyfltr.config.config import Config, load_config
 
 _QUERY_TIMEOUT_SECONDS = 60
 _COLLECT_TIMEOUT_SECONDS = 600
 _STATIC_RECORD_ENV = "DOTFILES_PRECOMMIT_STATIC_RECORD"
+_VERIFICATION_SKILLS = ".claude/skills/*/SKILL.md"
 # 既定の-mで外れる印のうち、変わった試験にあれば統合時に実行する印の式。  pyfltr: allow-comment
 # live_agentsは実backendを使うため除く。  pyfltr: allow-comment
 _MARKED_EXPRESSION = "(browser or perf_controls) and not live_agents"
@@ -191,9 +194,60 @@ def _run_precommit(pyfltr: str, args: argparse.Namespace) -> int:
     if args.static_record is not None:
         return _record_static(pyfltr, args.files, args.static_record)
     _observe_pipefail(args.files)
+    if code := _check_verification_records(args.files):
+        return code
     if (saved := os.environ.get(_STATIC_RECORD_ENV)) is not None and _has_static_result(pyfltr, args.files, saved):
         return 0
     return _run_fast(args.files, env=_static_environment())
+
+
+def _check_verification_records(files: list[str]) -> int:
+    """commitする変更に当たる形式検証のスキルだけ、記録（`verified-digest`）をindexの内容と照合する。
+
+    commitで照合しないと、push後のCIで初めて落ちる。全件を照合すると、統合先の記録が古いだけで
+    無関係なcommitまで止めるため、スキル自体か`verifies`に当たるファイルを含むcommitに限る。
+    pyfltr: allow-comment
+    """
+    root = pathlib.Path.cwd()
+    staged = {pathlib.Path(name).as_posix() for name in files}
+    skills = {
+        skill
+        for path in root.glob(_VERIFICATION_SKILLS)
+        if (skill := path.relative_to(root).as_posix()) in staged or _verifies_any(path, staged)
+    }
+    if not skills:
+        return 0
+    try:
+        diagnostics = pyfltr.verification_sync.check(root, staged=True)
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"verification-sync: {error}", file=sys.stderr)
+        return 1
+    failed = [diagnostic for diagnostic in diagnostics if diagnostic.partition(": ")[0] in skills]
+    for diagnostic in failed:
+        print(f"verification-sync: {diagnostic}", file=sys.stderr)
+    return 1 if failed else 0
+
+
+def _verifies_any(skill: pathlib.Path, files: set[str]) -> bool:
+    try:
+        text = skill.read_text(encoding="utf-8").replace("\r\n", "\n")
+    except OSError, UnicodeError:
+        return False
+    header, delimiter, _body = text.removeprefix("---\n").partition("\n---\n")
+    if not text.startswith("---\n") or not delimiter:
+        return False
+    try:
+        metadata = yaml.safe_load(header)
+    except yaml.YAMLError:
+        return False
+    patterns = metadata.get("verifies") if isinstance(metadata, dict) else None
+    if not isinstance(patterns, list):
+        return False
+    return any(
+        isinstance(pattern, str) and pattern and pathlib.PurePosixPath(name).full_match(pattern)
+        for name in files
+        for pattern in patterns
+    )
 
 
 def _run_fast(files: list[str], *, env: dict[str, str] | None = None) -> int:

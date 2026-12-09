@@ -231,7 +231,7 @@ def _slot_test_repository(tmp_path: pathlib.Path, env: dict[str, str]) -> tuple[
             ".pre-commit-config.yaml": yaml.safe_dump(config),
             "input.py": "value = 1\n",
             "other.py": "other = 1\n",
-            ".claude/skills/stale/SKILL.md": '---\nverifies: ["input.py"]\nverified-digest: stale\n---\n',
+            ".claude/skills/stale/SKILL.md": '---\nverifies: ["other.py"]\nverified-digest: stale\n---\n',
             "pyproject.toml": (
                 '[project]\nname = "slot-test"\nversion = "0"\n'
                 "[tool.pyfltr]\npython = true\ncomment-check = true\ncomment-check-fast = true\n"
@@ -364,3 +364,52 @@ def test_commit_skips_pytest_and_preserves_unstaged_changes(
     assert git_output(repo, "show", "HEAD:other.py") == "other = 1"
     assert other.read_text(encoding="utf-8") == "other = 2\n"
     assert not heavy.exists()
+
+
+@pytest.mark.parametrize(
+    ("staged", "blocked"),
+    [
+        pytest.param(["src/verified.py"], True, id="verified-code-without-record"),
+        pytest.param([".claude/skills/stale/SKILL.md"], True, id="stale-skill-itself"),
+        pytest.param(["src/other.py"], False, id="unrelated-to-stale-record"),
+    ],
+)
+def test_commit_checks_only_verification_records_it_touches(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    staged: list[str],
+    blocked: bool,
+) -> None:
+    skill = '---\nverifies: ["src/**/verified.py"]\nverified-digest: stale\n---\n本文\n'
+    repo = init_repository(
+        tmp_path / "repo",
+        files={"src/verified.py": "x = 1\n", "src/other.py": "y = 1\n", ".claude/skills/stale/SKILL.md": skill},
+        commit_message="基点",
+    )
+    monkeypatch.chdir(repo)
+    for name in staged:
+        (repo / name).write_text((repo / name).read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        run_git(repo, "add", name)
+
+    assert pyfltr_precommit._check_verification_records(staged) == int(blocked)
+    assert ("verification-sync: .claude/skills/stale/SKILL.md:" in capsys.readouterr().err) is blocked
+
+
+def test_commit_passes_after_verification_record_follows_the_change(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    skill = ".claude/skills/verified/SKILL.md"
+    repo = init_repository(
+        tmp_path / "repo",
+        files={"src/verified.py": "x = 1\n", skill: '---\nverifies: ["src/verified.py"]\nverified-digest: none\n---\n'},
+        commit_message="基点",
+    )
+    monkeypatch.chdir(repo)
+    (repo / "src/verified.py").write_text("x = 2\n", encoding="utf-8")
+    run_git(repo, "add", "src/verified.py")
+    assert pyfltr_precommit._check_verification_records(["src/verified.py"]) == 1
+
+    pyfltr_precommit.pyfltr.verification_sync.update(repo / skill)
+    run_git(repo, "add", skill)
+    assert pyfltr_precommit._check_verification_records(["src/verified.py", skill]) == 0

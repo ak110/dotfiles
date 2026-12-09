@@ -30,6 +30,8 @@ _SCOPED_CHECKS = frozenset(
         "writing-check-dash",
         "dotfiles-markdown-structure",
         "markdownlint",
+        "textlint",
+        "file-lines",
         "dotfiles-test-copies",
     }
 )
