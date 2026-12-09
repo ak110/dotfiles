@@ -1,4 +1,4 @@
-import {BASE_PATH, formatDisplayTime, recordUpdateSuccess, recoverRead, setDisplayedReadError} from "./common.js";
+import {BASE_PATH, formatDisplayTime, identifierElement, recordUpdateSuccess, recoverRead, setDisplayedReadError, textWithIdentifiers} from "./common.js";
 import {renderSessionEvent} from "./session_event.js";
 import {registerScreen} from "./shell.js";
 import "./process_loop_intervene.js";
@@ -56,7 +56,7 @@ function statusPairs(rows) {
     const term = document.createElement("dt");
     const description = document.createElement("dd");
     term.textContent = label;
-    description.textContent = value;
+    description.replaceChildren(...textWithIdentifiers(value));
     pair.append(term, description);
     return pair;
   });
@@ -64,7 +64,7 @@ function statusPairs(rows) {
 
 // pyfltr: allow-comment 一目で判断に使う値だけを要点の行へ出し、残りは「内訳」へ畳んで欄の縦幅を抑える。
 function displayStatus(data) {
-  statusAtText.textContent = `集計 ${formatDisplayTime(data.at * 1000)}`;
+  statusAtText.replaceChildren("集計 ", identifierElement(formatDisplayTime(data.at * 1000)));
   const recent = data.windows[0];
   const reason = data.reason;
   // 開いてすぐ、レーンが動いているかと自分の対応が要るかを読めるよう、この2つを要点の先頭に置く。  // pyfltr: allow-comment
@@ -97,10 +97,10 @@ function displayStatus(data) {
     const items = failures.map(failure => {
       const item = document.createElement("span");
       item.className = "process-loop-status-failure";
-      item.textContent = failure;
+      item.replaceChildren(...textWithIdentifiers(failure));
       return item;
     });
-    summary[1].querySelector("dd").replaceChildren(...items, ...(actions.length ? [actions.join("、")] : []));
+    summary[1].querySelector("dd").replaceChildren(...items, ...textWithIdentifiers(actions.join("、")));
   }
   statusSummary.replaceChildren(...summary);
   // pyfltr: allow-comment serveと別のホストで動くスーパーバイザーを表示している時だけ、そのホストを示す。

@@ -2,6 +2,7 @@
 
 画面ごとの試験は、操作の前後で`element_boxes`を取り、`assert_unmoved`で操作していない要素が動かないことを確かめる。
 同じ節の同種の入力欄は`assert_aligned`で左端と幅がそろうことを確かめる。
+識別子（`.identifier`）は`assert_identifiers_unbroken`で途中で折れていないことを確かめる。
 """
 
 import typing
@@ -67,6 +68,45 @@ def assert_aligned(
         if abs(box[edge] - first[edge]) > TOLERANCE or (check_width and abs(box["width"] - first["width"]) > TOLERANCE)
     ]
     assert not misaligned, f"{context}: 左端か幅がそろわない: " + "; ".join(misaligned)
+
+
+# pyfltr: allow-comment 行は文字の矩形だけで数える（要素の枠の矩形は文字と上端が違い、同じ行を別の行と数えるため）。
+_IDENTIFIER_LINES_SCRIPT = """elements => elements.filter(element => element.checkVisibility()).map(element => {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  const rects = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    rects.push(...range.getClientRects());
+  }
+  const tops = rects.filter(rect => rect.width > 0).map(rect => rect.top).sort((a, b) => a - b);
+  const lines = tops.filter((top, index) => index === 0 || top - tops[index - 1] > 2).length;
+  let block = element.parentElement;
+  while (block && ["inline", "contents"].includes(getComputedStyle(block).display)) block = block.parentElement;
+  const style = getComputedStyle(block);
+  const available = block.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  return {text: element.textContent, lines, width: element.getBoundingClientRect().width, available};
+})"""
+
+
+async def assert_identifiers_unbroken(
+    page: playwright.async_api.Page, *, context: str, required: typing.Iterable[str] = (), minimum: int = 0
+) -> None:
+    """表示中の識別子が、行に収まる長さなら1行のまま（途中で折れていない）ことを確かめる。  pyfltr: allow-comment
+
+    `required`は識別子として描かれるべき文字列で、識別子の部品を通らずに描いた時に失敗させる。
+    """
+    found = await page.locator(".identifier").evaluate_all(_IDENTIFIER_LINES_SCRIPT)
+    assert len(found) >= minimum, f"{context}: 識別子が{minimum}件未満です（{[item['text'] for item in found]}）"
+    texts = {item["text"] for item in found}
+    missing = [text for text in required if text not in texts]
+    assert not missing, f"{context}: 識別子として描かれていない: {missing}（識別子: {sorted(texts)}）"
+    broken = [
+        f"{item['text']!r}: {item['lines']}行（幅{item['width']:.1f}、使える幅{item['available']:.1f}）"
+        for item in found
+        if item["lines"] > 1 and item["width"] < item["available"] - TOLERANCE
+    ]
+    assert not broken, f"{context}: 識別子が途中で折れた: " + "; ".join(broken)
 
 
 def _rect(box: dict[str, typing.Any]) -> str:

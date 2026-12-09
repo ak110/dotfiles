@@ -107,7 +107,7 @@ function agentRow(agent, depth) {
   const name = agent.name || agent.engine || "エージェント";
   // pyfltr: allow-comment 「label (engine:model/effort)」の括弧の中は識別子なので、ハイフンなどの途中で折らない。
   const [, label, engine] = name.match(/^(.*\S) (\([^()]+\))$/) ?? [];
-  if (engine) target.append(`${label} `, agentText("agent-engine", engine));
+  if (engine) target.append(`${label} `, agentText("agent-engine identifier", engine));
   else target.textContent = name;
   const caption = document.createElement("div");
   caption.className = "agent-caption";

@@ -1,4 +1,4 @@
-import {BASE_PATH, SERVE_HOST, formatDisplayTime, formatUsd} from "./common.js";
+import {BASE_PATH, SERVE_HOST, formatDisplayTime, formatUsd, identifierElement, textWithIdentifiers} from "./common.js";
 import {LegacySettingsError, readBudgetSettings, saveBudgetSetting} from "./settings.js";
 import {createSettingsHostRow, hostLabel} from "./settings_parts.js";
 
@@ -120,7 +120,9 @@ function sharedBudget(members) {
 }
 
 function note(text) {
-  return Object.assign(document.createElement("p"), {className: "secondary-text payg-share-note", textContent: text});
+  const paragraph = Object.assign(document.createElement("p"), {className: "secondary-text payg-share-note"});
+  paragraph.append(...textWithIdentifiers(text));
+  return paragraph;
 }
 
 // pyfltr: allow-comment 同じアカウント名の端末は予算判定で使用額を合算するため、1行にまとめて合計を示す。
@@ -341,7 +343,7 @@ export function renderPayg() {
     }
   }
   budgetStatus.textContent = notices.length ? `${SERVE_HOST}の従量課金の額を取得できません（${notices.join("・")}）。再取得を試してください。` : "";
-  week.textContent = reset ? `次の区切り: ${formatDisplayTime(reset)}` : "";
+  week.replaceChildren(...(reset ? ["次の区切り: ", identifierElement(formatDisplayTime(reset))] : []));
 }
 
 export function usePaygSnapshot(snapshot, requestedAt) {

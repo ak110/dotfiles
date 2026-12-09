@@ -450,7 +450,6 @@ body[data-screen="agents"] {
 /* overflow: hiddenのinline-blockは基線が下端へ移り、名前と基線がそろわない。clipは基線を文字に保つ。 pyfltr: allow-comment */
 #agents-app .agent-status .status-chip { overflow: clip; }
 #agents-app .agent-title { flex: 1 1 0; min-inline-size: 0; }
-#agents-app .agent-engine { white-space: nowrap; }
 #agents-app .agent-list .agent-list .agent-caption {
   border-inline-start: 2px solid var(--color-border);
   padding-inline-start: var(--space-2);

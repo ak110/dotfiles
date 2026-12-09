@@ -29,10 +29,16 @@ _GROUPS = {
 _CONTROLS = ":is(.settings-host-value, .settings-field) > :is(input, select, textarea)"
 _LABELS = ":is(.settings-host-row, .settings-field) > label"
 # pyfltr: allow-comment ラベルの行数と、列に収まらず省略された文字の有無を返す。行数は文字の矩形の上端の種類で数える。
+# pyfltr: allow-comment 識別子の要素の枠は文字と上端が違うため、文字の節点の矩形だけを数える。
 _LABEL_LINES_SCRIPT = """labels => labels.filter(label => label.getClientRects().length).map(label => {
-  const range = document.createRange();
-  range.selectNodeContents(label);
-  const tops = new Set([...range.getClientRects()].filter(rect => rect.width > 0).map(rect => Math.round(rect.top)));
+  const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+  const rects = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    rects.push(...range.getClientRects());
+  }
+  const tops = new Set(rects.filter(rect => rect.width > 0).map(rect => Math.round(rect.top)));
   return {text: label.textContent, lines: tops.size, clipped: label.scrollWidth > label.clientWidth + 1};
 })"""
 # pyfltr: allow-comment 位置を比べる要素。ボタンは表示の有無で並びが変わるため、保存ボタンは個別に比べる。

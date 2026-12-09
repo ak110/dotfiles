@@ -1,4 +1,4 @@
-import {formatDisplayTime, valueLabel, recordUpdateSuccess, EMPTY_LABELS, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
+import {formatDisplayTime, textWithIdentifiers, valueLabel, recordUpdateSuccess, EMPTY_LABELS, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {DAY, displayTimeFromSeconds, forecast, quotaName, quotaRowTitle, quotaScope} from "./usage_display.js";
 import {initializePayg, renderPayg, usePaygSnapshot, updatePayg, updateRemotePaygHosts} from "./usage_payg.js";
@@ -37,7 +37,9 @@ function values(parent, pairs) {
   for (const [label, value] of pairs) {
     if (value == null) continue;
     const row = element("div");
-    row.append(element("dt", label), element("dd", String(value)));
+    const description = element("dd");
+    description.append(...textWithIdentifiers(String(value)));
+    row.append(element("dt", label), description);
     list.append(row);
   }
   if (list.childElementCount) parent.append(list);
@@ -142,7 +144,8 @@ function appendForecast(row, id, prediction, measured) {
   const forecastLabel = measured || prediction.kind === "reached" ? forecastText(prediction) : "";
   if (!forecastLabel) return;
   const warning = warned(prediction);
-  const forecastNote = element("p", forecastLabel, warning ? "metric-warning" : "");
+  const forecastNote = element("p", "", warning ? "metric-warning" : "");
+  forecastNote.append(...textWithIdentifiers(forecastLabel));
   if (warning) {
     forecastNote.id = `${id}-forecast`;
     forecastNote.tabIndex = -1;
@@ -400,7 +403,9 @@ function render(payload, reportFailure = lastReportFailure) {
       const latest = (entry.usage.windows ?? []).reduce((stamp, window) =>
         Number.isFinite(window.observed_at) ? Math.max(stamp, window.observed_at) : stamp, -Infinity);
       const observed = Number.isFinite(latest) ? `最後の観測: ${displayTimeFromSeconds(latest)}` : "";
-      notices.append(element("p", `${hostName(entry.host)}: SSH先のatkを更新してください。${observed}`, "secondary-text"));
+      const notice = element("p", "", "secondary-text");
+      notice.append(...textWithIdentifiers(`${hostName(entry.host)}: SSH先のatkを更新してください。${observed}`));
+      notices.append(notice);
     }
   }
   if (notices.childElementCount) body.append(notices);

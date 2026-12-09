@@ -211,7 +211,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#settings-content .settings-identifier { white-space: nowrap; }
 #settings-content .settings-field:not([hidden]) { margin-block: 0; }
 #settings-content .settings-field > :not(label) { justify-self: start; }
 #settings-content :is(.settings-host-value, .settings-field) > :is(input, select, textarea) {

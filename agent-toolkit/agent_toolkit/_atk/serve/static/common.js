@@ -39,6 +39,11 @@ export function repositoryShortName(repo, shortName = "") {
   return shortName || (typeof repo === "string" ? repo.split("/").at(-1) : "") || "";
 }
 
+// pyfltr: allow-comment 略称が他の選択肢と重なる時だけ識別子を括弧で添え、選び分けられるようにする。全画面の選択肢・一覧・詳細はこの規則を通す。
+export function distinctRepositoryLabel(name, identifier, collisions) {
+  return collisions.has(name) ? `${name}（${identifier}）` : name;
+}
+
 // 空欄が正規の値である設定キーと、空欄の時の表示。  // pyfltr: allow-comment
 export const EMPTY_LABELS = {codex_worker_quota_margin_percent: "プランごとの値"};
 
@@ -80,6 +85,30 @@ export function formatDisplayTime(value, {weekday = false, seconds = false, unkn
   }).formatToParts(date).map(item => [item.type, item.value]));
   const day = weekday ? `(${new Intl.DateTimeFormat("ja-JP", {weekday: "short"}).format(date)})` : "";
   return `${part.year}-${part.month}-${part.day}${day} ${part.hour}:${part.minute}${seconds ? `:${part.second}` : ""}`;
+}
+
+// pyfltr: allow-comment 識別子（コマンド・日時・ホスト名・キーなど）は全画面でこの2つの関数を通し、途中で折らない（行に収まらない長さの時だけ要素の中で折る。規則はapp.cssの.identifier）。
+export function identifierElement(text, tag = "span") {
+  const element = document.createElement(tag);
+  element.className = "identifier";
+  element.textContent = text;
+  return element;
+}
+
+// pyfltr: allow-comment 日本語の文に埋め込まれた英数字の連なり（コマンド、日時、理由のコードなど）を識別子として包む。
+const IDENTIFIER_RUN = /[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?/g;
+
+export function textWithIdentifiers(text) {
+  const source = String(text ?? "");
+  const nodes = [];
+  let last = 0;
+  for (const match of source.matchAll(IDENTIFIER_RUN)) {
+    if (match.index > last) nodes.push(source.slice(last, match.index));
+    nodes.push(identifierElement(match[0]));
+    last = match.index + match[0].length;
+  }
+  if (last < source.length) nodes.push(source.slice(last));
+  return nodes;
 }
 
 // 理由の文言は変えずに、先頭へ画面・ホスト・対象を添える。呼び出す画面は対象の表示名を渡す。

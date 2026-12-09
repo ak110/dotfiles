@@ -1,4 +1,4 @@
-import {formatDisplayTime} from "./common.js";
+import {formatDisplayTime, identifierElement} from "./common.js";
 import {button, control, element, hostLabel, setValue} from "./settings_parts.js";
 
 // pyfltr: allow-comment 設定画面の一時指定の行と、工程別モデルのengine-orderの行を作る。
@@ -26,7 +26,11 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       element("span", entries.length ? entries.map(([name, value]) => `${name}: ${value}`).join(" · ") : "なし", "settings-current-values"));
     replacement.append(summary);
     const body = element("div", "", "settings-row-body");
-    if (hostData.temporary.until) body.append(element("p", `until: ${formatDisplayTime(hostData.temporary.until)}`));
+    if (hostData.temporary.until) {
+      const until = element("p", "until: ");
+      until.append(identifierElement(formatDisplayTime(hostData.temporary.until)));
+      body.append(until);
+    }
     const keys = Object.keys(hostData.settings).filter(key => hostData.settings[key].temporary && !hostData.settings[key].read_only);
     const output = element("p", "", "settings-item-result");
     // pyfltr: allow-comment 保存の後の再描画で行を作り直しても、直前の結果の表示を引き継ぐ。

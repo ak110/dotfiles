@@ -12,7 +12,12 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_layout_support import assert_aligned, assert_unmoved, element_boxes
+from agent_toolkit._testing.serve_browser_layout_support import (
+    assert_aligned,
+    assert_identifiers_unbroken,
+    assert_unmoved,
+    element_boxes,
+)
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
 )
@@ -172,3 +177,28 @@ async def test_list_rows_place_date_after_host_on_every_screen(screen_harness: _
     assert {tuple(row.values()) for rows in placements.values() for row in rows} == {
         tuple(placements["/sessions"][0].values())
     }, (width, placements)
+
+
+# pyfltr: allow-comment 画面ごとの読み込みの完了の目印と、識別子が必ず出る画面の最低件数。
+_IDENTIFIER_SCREENS = (
+    ("/wi-processing-lists", "#screen-plans .file", 2),
+    ("/sessions", "#screen-sessions .session-item", 2),
+    ("/process-loop", "#process-loop-status-at:not(:empty)", 1),
+    ("/agents", "#agents-hosts .agent-host-heading", 0),
+    ("/usage", "#usage-refresh:enabled", 0),
+    ("/settings", "#settings-content section", 0),
+    ("/", "#entry-list .entry-select", 0),
+)
+
+
+@pytest.mark.parametrize("width", _WIDTHS)
+@pytest.mark.cpu_limit(2.0, reason="7画面を順に読み込み、識別子の行数を実ブラウザーで測る")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_identifiers_are_not_broken_on_any_screen(screen_harness: _ScreenHarness, width: int) -> None:
+    """全画面で、識別子（ホスト名・日時・コマンドなど）が行に収まる長さなら途中で折れない。  pyfltr: allow-comment"""
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    for path, ready, minimum in _IDENTIFIER_SCREENS:
+        await page.goto(screen_harness.base_url + path)
+        await page.locator(ready).first.wait_for(state="visible")
+        await assert_identifiers_unbroken(page, context=f"{path}（幅{width}）", minimum=minimum)

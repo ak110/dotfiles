@@ -1,4 +1,4 @@
-import {formatCliTime, readFailure} from "./common.js";
+import {formatCliTime, identifierElement, readFailure} from "./common.js";
 // WI詳細の表示・選択と外部更新時の入力保護。
 import {
   DELETABLE_STATES, EDITABLE_STATES, FRONTMATTER_EXCLUDED_KEYS, MUTABLE_STATES, PROCESSABLE_STATES,
@@ -99,7 +99,10 @@ function appendMetadataItem(metadata, label, value, entry) {
     definition.textContent = distinctRepositoryName(entry?.target_repo_id || value, value);
     definition.title = value;
   } else {
-    definition.textContent = formatMetadataValue(value);
+    // pyfltr: allow-comment 空白を含まない英数字だけの値（日時・ホスト名・キーなど）は識別子として途中で折らない。
+    const text = formatMetadataValue(value);
+    if (/^[\x21-\x7e]+$/.test(text)) definition.append(identifierElement(text));
+    else definition.textContent = text;
     if (entry && label !== 'depends_on') linkWiReferences(definition, entry);
   }
   item.append(term, definition);

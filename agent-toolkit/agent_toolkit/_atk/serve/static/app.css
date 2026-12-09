@@ -263,6 +263,10 @@ button.choice-button[aria-current="page"] {
 }
 .list-row { border-block-end: 1px solid var(--color-border); }
 .text-clip { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* pyfltr: allow-comment 識別子（コマンド・日時・ホスト名・キーなど）は途中で折らず、行の残りに入らなければ丸ごと次の行へ送る。
+   1行に収まらない長さの時だけ要素の中で折り、横にはみ出させない。common.jsのidentifierElement・textWithIdentifiersが付ける。 */
+.identifier { display: inline-block; max-inline-size: 100%; overflow-wrap: anywhere; text-indent: 0; }
+a .identifier { text-decoration: inherit; }
 h1, h2, h3, p { overflow-wrap: anywhere; }
 .page-heading,
 .section-heading {
