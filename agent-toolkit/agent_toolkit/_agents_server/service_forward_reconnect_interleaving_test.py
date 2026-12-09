@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import dataclasses
 import itertools
@@ -17,10 +18,12 @@ from collections import Counter
 from collections.abc import Callable, Generator
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from agent_toolkit._agents_server import service_forward, service_forward_link, service_transport
+from agent_toolkit._agents_server import service_context, service_forward, service_forward_link, service_transport
+from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import agents_generation_index, runtime_environment
 
@@ -382,3 +385,63 @@ def test_same_generation_discovery_keeps_live_owner_and_survives_late_cleanup(
             assert not ready.exists()
         else:
             assert json.loads(ready.read_text(encoding="utf-8")) == expected
+
+
+_DUPLICATE_EXITS = {"graceful": ("withdraw", "cleanup", "exit"), "killed": ("exit",)}
+
+
+@pytest.mark.parametrize(
+    ("ending", "attempt"),
+    [(ending, attempt) for ending, steps in _DUPLICATE_EXITS.items() for attempt in range(len(steps) + 1)],
+)
+def test_resident_reclaims_same_generation_only_after_duplicate_exits(
+    ending: str, attempt: int, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """同じ世代の後発が生存する先発を上書きした後、先発の取り戻しを後発の終了処理の各区切りへ入れる。  pyfltr: allow-comment
+
+    取り戻しは後発の生存中には記録を変えず、後発の遅れた終了処理は取り戻した記録を消さず、最後の点検で先発が受付先に戻る。
+    """
+    registry = GenerationRegistry(tmp_path)
+    resident = {"generation": "A", "process": "100:1", "endpoint": "resident", "server_instance": "resident"}
+    duplicate = {"generation": "A", "process": "200:2", "endpoint": "duplicate"}
+    live = {resident["process"]}
+    monkeypatch.setattr(agents_generation_index, "generation_process_alive", live.__contains__)
+    monkeypatch.setattr(service_transport, "process_alive", live.__contains__)
+    ready = tmp_path / "A.json"
+    coordinator = ServiceCoordinator(
+        {**registry.reserve("A", tmp_path, _VERSION), **resident},
+        tmp_path,
+        service_context.ServiceManagers(state_root=tmp_path),
+        Mock(activate=AsyncMock()),
+        Mock(),
+    )
+    coordinator.record_discovery()
+
+    async def scenario() -> None:
+        await coordinator.publish()
+        # pyfltr: allow-comment 後発は先発を生存と判定できずに上書きする（2026-12-09の観測）。
+        live.symmetric_difference_update({resident["process"], duplicate["process"]})
+        registry.write_ready(duplicate)
+        registry.publish("A", endpoint=duplicate["endpoint"], process=duplicate["process"])
+        live.add(resident["process"])
+        steps = _DUPLICATE_EXITS[ending]
+        for index, step in enumerate((*steps[:attempt], "reclaim", *steps[attempt:])):
+            if step == "reclaim":
+                accepted = await coordinator.tick()
+                assert accepted == (duplicate["process"] not in live), (index, step)
+            elif step == "withdraw":
+                registry.withdraw_idle(duplicate, tmp_path)
+            elif step == "cleanup":
+                registry.remove_ready("A", duplicate["process"])
+            else:
+                live.remove(duplicate["process"])
+            if duplicate["process"] in live:
+                current = registry.current()
+                assert current is not None and current["process"] == duplicate["process"], (index, step)
+        assert await coordinator.tick()
+        current = registry.current()
+        assert current is not None
+        assert (current["process"], current["endpoint"], current["ready"]) == (resident["process"], "resident", True)
+        assert json.loads(ready.read_text(encoding="utf-8"))["process"] == resident["process"]
+
+    asyncio.run(scenario())

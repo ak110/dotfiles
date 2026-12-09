@@ -1,0 +1,140 @@
+# pylint: disable=protected-access
+
+import asyncio
+import json
+import pathlib
+from typing import Any
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+
+from agent_toolkit._agents_server import service_context, service_transport
+from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
+from agent_toolkit._agents_server.service_generations import GenerationRegistry
+from agent_toolkit._agents_server.state import SessionState
+from agent_toolkit._common import agents_generation_index, runtime_environment
+
+_RESIDENT = "100:resident"
+_DUPLICATE = "200:duplicate"
+
+
+def _liveness(monkeypatch: pytest.MonkeyPatch, alive: set[str]) -> None:
+    monkeypatch.setattr(agents_generation_index, "generation_process_alive", lambda process: process in alive)
+    monkeypatch.setattr(service_transport, "process_alive", lambda process: process in alive)
+
+
+async def _resident(
+    directory: pathlib.Path, managers: service_context.ServiceManagers, *, published: bool = True
+) -> ServiceCoordinator:
+    registry = GenerationRegistry(directory)
+    reserved = registry.reserve("same", directory, "1.0.0")
+    target: dict[str, Any] = {
+        **reserved,
+        "process": _RESIDENT,
+        "endpoint": "resident-endpoint",
+        "server_instance": "resident-instance",
+    }
+    coordinator = ServiceCoordinator(target, directory, managers, Mock(activate=AsyncMock()), Mock())
+    coordinator.record_discovery()
+    if published:
+        await coordinator.publish()
+    return coordinator
+
+
+def _overwrite_and_exit(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch, *, survives: bool) -> None:
+    """同じ世代鍵の起動が常駐を生存と判定できずに受付を上書きし、終了処理で記録を離れる順序。  pyfltr: allow-comment"""
+    registry = GenerationRegistry(directory)
+    duplicate = {"generation": "same", "process": _DUPLICATE, "endpoint": "duplicate-endpoint"}
+    _liveness(monkeypatch, {_DUPLICATE})
+    registry.write_ready(duplicate)
+    registry.publish("same", endpoint=duplicate["endpoint"], process=_DUPLICATE)
+    if survives:
+        _liveness(monkeypatch, {_RESIDENT, _DUPLICATE})
+        return
+    registry.withdraw_idle(duplicate, directory)
+    registry.remove_ready("same", _DUPLICATE)
+    _liveness(monkeypatch, {_RESIDENT})
+
+
+@pytest.mark.asyncio
+async def test_resident_reclaims_acceptance_after_same_generation_duplicate_exits(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2026-12-09、同じ版の短命な起動に受付を奪われた常駐が、解除待ちを再開しなかった。  pyfltr: allow-comment"""
+    _liveness(monkeypatch, {_RESIDENT})
+    coordinator = await _resident(tmp_path, service_context.ServiceManagers(state_root=tmp_path))
+    assert await coordinator.tick()
+
+    _overwrite_and_exit(tmp_path, monkeypatch, survives=False)
+
+    assert await coordinator.tick()
+    current = GenerationRegistry(tmp_path).current()
+    assert current is not None
+    assert (current["process"], current["endpoint"], current["ready"]) == (_RESIDENT, "resident-endpoint", True)
+    assert json.loads((tmp_path / "same.json").read_text(encoding="utf-8"))["process"] == _RESIDENT
+    assert not coordinator.registration_lost()
+
+
+@pytest.mark.asyncio
+async def test_resident_keeps_acceptance_with_live_duplicate(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _liveness(monkeypatch, {_RESIDENT})
+    coordinator = await _resident(tmp_path, service_context.ServiceManagers(state_root=tmp_path))
+
+    _overwrite_and_exit(tmp_path, monkeypatch, survives=True)
+
+    assert not await coordinator.tick()
+    current = GenerationRegistry(tmp_path).current()
+    assert current is not None and current["process"] == _DUPLICATE
+    assert json.loads((tmp_path / "same.json").read_text(encoding="utf-8"))["process"] == _DUPLICATE
+
+
+@pytest.mark.asyncio
+async def test_resident_does_not_reclaim_retired_record(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _liveness(monkeypatch, {_RESIDENT})
+    coordinator = await _resident(tmp_path, service_context.ServiceManagers(state_root=tmp_path))
+    _overwrite_and_exit(tmp_path, monkeypatch, survives=False)
+    with agents_generation_index.locked_index(tmp_path) as data:
+        data["generations"]["same"]["retired"] = True
+
+    assert not await coordinator.tick()
+    current = GenerationRegistry(tmp_path).current()
+    assert current is not None and current["process"] == _DUPLICATE
+
+
+@pytest.mark.asyncio
+async def test_auto_resume_continues_after_duplicate_exits(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_toolkit._testing.agents_server_support import _manager_with_fake  # pylint: disable=import-outside-toplevel
+
+    _liveness(monkeypatch, {_RESIDENT})
+    async with _manager_with_fake("codex") as (manager, _backend):
+        manager.sessions["waiting"] = SessionState(session_id="waiting", cwd=str(tmp_path), status="running", engine="codex")
+        pool = service_context.ServiceManagers(state_root=tmp_path)
+        caller = runtime_environment.CallerContext({"HOME": str(tmp_path)}, tmp_path)
+        pool.conversations["parent"] = service_context.Conversation(manager, caller)
+        await _resident(tmp_path, pool)
+        _overwrite_and_exit(tmp_path, monkeypatch, survives=False)
+        resumes: list[int] = []
+
+        async def auto_resume(**_kwargs) -> bool:
+            resumes.append(1)
+            return False
+
+        monkeypatch.setattr(manager, "_process_auto_resume", auto_resume)
+        async with pool:
+            async with asyncio.timeout(5):
+                while not resumes:
+                    await asyncio.sleep(0.05)
+        manager.sessions.pop("waiting", None)
+    current = GenerationRegistry(tmp_path).current()
+    assert current is not None and current["process"] == _RESIDENT
+
+
+@pytest.mark.asyncio
+async def test_unpublished_startup_does_not_take_acceptance(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _liveness(monkeypatch, {_RESIDENT})
+    coordinator = await _resident(tmp_path, service_context.ServiceManagers(state_root=tmp_path), published=False)
+    _overwrite_and_exit(tmp_path, monkeypatch, survives=False)
+
+    assert not await coordinator.tick()
+    current = GenerationRegistry(tmp_path).current()
+    assert current is not None and current["process"] == _DUPLICATE
