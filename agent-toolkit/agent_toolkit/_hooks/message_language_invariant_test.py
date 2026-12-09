@@ -1,10 +1,12 @@
 """公開hookが返すコーディングエージェント向け通知の日本語を検証する。"""
 
 import ast
+import collections
 import json
 import pathlib
 import re
 import subprocess
+import typing
 
 import pytest
 
@@ -63,7 +65,7 @@ _NOTICE_CALL_NAMES = frozenset({"_llm_notice", "_block_notice", "_notice", "_blo
 _NOTICE_CONSTANT_NAME_RE = re.compile(r"(?:^|_)(?:BODY|FIX|NOTICE|MESSAGE)$")
 
 
-def _literal_text(node: ast.expr, constants: dict[str, str]) -> str | None:
+def _literal_text(node: ast.expr, constants: typing.Mapping[str, str]) -> str | None:
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
     if isinstance(node, ast.JoinedStr):
@@ -83,19 +85,27 @@ def _literal_text(node: ast.expr, constants: dict[str, str]) -> str | None:
     return None
 
 
-def _collect_notice_texts() -> list[tuple[str, str]]:
-    sources = scan_files(__file__)
-    trees = {path: ast.parse(path.read_text(encoding="utf-8")) for path in sources}
+def _module_constants(tree: ast.Module, imported: dict[str, str]) -> dict[str, str]:
     constants: dict[str, str] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            text = _literal_text(node.value, collections.ChainMap(constants, imported))
+            if text is not None:
+                constants[node.targets[0].id] = text
+    return constants
+
+
+def _collect_notice_texts(trees: dict[pathlib.Path, ast.Module] | None = None) -> list[tuple[str, str]]:
+    if trees is None:
+        trees = {path: ast.parse(path.read_text(encoding="utf-8")) for path in scan_files(__file__)}
+    # 取り込んだ定数を名前で引くため全モジュールの定数を集め、各モジュールでは自分の定数を先に使う。  # pyfltr: allow-comment
+    shared: dict[str, str] = {}
     for tree in trees.values():
-        for node in tree.body:
-            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-                text = _literal_text(node.value, constants)
-                if text is not None:
-                    constants[node.targets[0].id] = text
+        shared.update(_module_constants(tree, shared))
     texts: list[tuple[str, str]] = []
     for path, tree in trees.items():
         relative = path.relative_to(_HOOK_SOURCE_ROOT.parent)
+        constants = collections.ChainMap(_module_constants(tree, shared), shared)
         for node in tree.body:
             if (
                 path.name == "notice_text.py"
@@ -138,6 +148,15 @@ def _collect_notice_texts() -> list[tuple[str, str]]:
     # `hook.py`の共通障害通知は公開hookの試験で検証し、本走査は`_hooks/`の通知生成元を対象とする。
     # 置換欄だけで構成される本文（`f"{a}\n{b}"`など）は自然言語を持たないため判定対象から外す。
     return [(source, text) for source, text in texts if re.sub(r"[{}\s]", "", text)]
+
+
+def test_notice_constant_resolves_to_its_own_module_before_a_same_named_constant_elsewhere() -> None:
+    trees = {
+        _HOOK_SOURCE_ROOT / "first_fixture.py": ast.parse('_TEXT = "日本語の通知"\n_block(_TEXT)\n'),
+        _HOOK_SOURCE_ROOT / "second_fixture.py": ast.parse('_TEXT = "English only"\n'),
+    }
+    texts = dict(_collect_notice_texts(trees))
+    assert texts[f"{_HOOK_SOURCE_ROOT.name}/first_fixture.py:2 本文"] == "日本語の通知"
 
 
 def _is_japanese_notice(text: str) -> bool:
