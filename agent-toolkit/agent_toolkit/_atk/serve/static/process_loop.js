@@ -77,7 +77,9 @@ function displayStatus(data) {
     return `${failure.label}の失敗（${detail.join("、")}）` + (failure.hint ? `：${failure.hint}` : "");
   });
   const supervisorStopped = data.actions[SUPERVISOR_STOPPED] === true;
-  const actions = entries.filter(([name, active]) => active && !(supervisorStopped && name === ORCHESTRATOR_STOPPED))
+  // pyfltr: allow-comment オーケストレーターの起動や稼働の失敗の行が既に同じ状態を示す時は、「停止」を重ねて出さない。
+  const orchestratorExplained = supervisorStopped || (data.failures ?? []).some(failure => failure.orchestrator);
+  const actions = entries.filter(([name, active]) => active && !(orchestratorExplained && name === ORCHESTRATOR_STOPPED))
     .map(([name]) => name === SUPERVISOR_STOPPED ? `${name}（atk wi process-loop run で起動）` : name);
   if (data.judgment) actions.push(`${data.judgment.text}（${formatDisplayTime(data.judgment.at * 1000)}）`);
   const lines = [...failures, actions.join("、")].filter(Boolean);

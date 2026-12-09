@@ -202,7 +202,6 @@ export function setDetailMode(mode) {
   byId('answer-panel').hidden = !answering;
   const answered = wiState.currentEntry?.answered === true;
   byId('answer-input').required = !answered;
-  byId('answer-input-label').textContent = answered ? '質問への回答' : '質問への回答（必須）';
   byId('answer-clear-hint').hidden = !answered;
   const waiting = wiState.displayMode === 'waiting' && answering;
   byId('save-answer-button').hidden = waiting;

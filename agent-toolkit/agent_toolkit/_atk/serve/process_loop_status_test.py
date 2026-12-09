@@ -329,7 +329,7 @@ def test_failures_lists_only_operations_past_the_notice_limit_with_shown_reason(
         }
     }
     assert status._failures(state, now) == [  # pylint: disable=protected-access
-        {"label": "起動", "since": 10.0, "shown": "agy: agy CLI failed", "hint": "打てる手"},
-        {"label": "送信", "since": 20.0, "shown": "", "hint": "打てる手"},
+        {"label": "起動", "since": 10.0, "shown": "agy: agy CLI failed", "hint": "打てる手", "orchestrator": True},
+        {"label": "送信", "since": 20.0, "shown": "", "hint": "打てる手", "orchestrator": False},
     ], "上限前・止んだ失敗・操作名の無い旧版の記録は出さず、照合用の識別子は理由に出さない"
     assert status._failures(None, now) == []  # pylint: disable=protected-access

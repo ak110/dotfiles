@@ -346,7 +346,7 @@ export function openDeleteDialog() {
   byId('force-delete-row').hidden = wiState.currentEntry.state !== 'processing';
   byId('force-delete-confirmation').checked = false;
   setFieldError(byId('force-delete-confirmation'), byId('delete-error'), '');
-  openDialog(byId('delete-dialog'), byId('delete-button'), byId('delete-close-button'));
+  openDialog(byId('delete-dialog'), byId('delete-button'), byId('delete-cancel-button'));
 }
 
 export async function deleteEntry(event) {

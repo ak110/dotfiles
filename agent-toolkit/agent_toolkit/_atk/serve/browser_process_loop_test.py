@@ -944,7 +944,7 @@ async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
     monkeypatch.setattr(process_loop_status, "_queue", lambda _ops: [])
     monkeypatch.setattr(process_loop_status, "_usage", lambda _now: {"Claude": False, "Codex": False})
     monkeypatch.setattr(process_loop_status, "_alternatives", lambda _usage, _now: {})
-    monkeypatch.setattr(process_loop_status, "_orchestrator_stopped", lambda *_args: False)
+    monkeypatch.setattr(process_loop_status, "_orchestrator_stopped", lambda *_args: True)
     monkeypatch.setattr(process_loop_status.status_resources, "queue_pressure", lambda _now: (2, 0, 0))
     monkeypatch.setattr(process_loop_status.status_resources, "load_pressure", lambda: (0.0, 2))
     (state_path.parent / "judgment.json").write_text("{}", encoding="utf-8")
@@ -959,6 +959,8 @@ async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
         # 通知の上限前の失敗は自動の試し直しで解けることが多いため出さない。  # pyfltr: allow-comment
         await expect(actions).not_to_contain_text("オーケストレーターへの送信")
         await expect(actions).not_to_contain_text("send_failed")
+        # pyfltr: allow-comment 起動の失敗の行が同じ状態を示すため、オーケストレーターの「停止」は重ねて出さない。
+        await expect(actions).not_to_contain_text("オーケストレーターの停止")
         # 項目の文の中にも読点があるため、1項目1行で並べる。  # pyfltr: allow-comment
         lines = (await actions.inner_text()).split("\n")
         assert len(lines) == 2, lines

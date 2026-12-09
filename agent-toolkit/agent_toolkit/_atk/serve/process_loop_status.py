@@ -21,7 +21,7 @@ lazy import quart
 
 from agent_toolkit._atk import candidate_exclusions, claude_connection, codex_connection, config, status_resources
 from agent_toolkit._atk.loop import judgment as loop_judgment
-from agent_toolkit._atk.loop import runner, state_file, supervisor_streaks
+from agent_toolkit._atk.loop import runner, state_file, supervisor, supervisor_streaks
 from agent_toolkit._atk.serve import process_loop_remote, wi_operations
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import observation_record
@@ -229,6 +229,10 @@ def _alternatives(usage: dict[str, str | bool | None], now: float) -> dict[str, 
         return {"工程別": None}
 
 
+# pyfltr: allow-comment オーケストレーターが動いていないことを示す失敗の記録。画面は同じ状態の「停止」を重ねて出さない。
+ORCHESTRATOR_STREAKS = frozenset({supervisor.LAUNCH, supervisor.STOPS})
+
+
 def _failures(state: dict[str, Any] | None, now: float) -> list[dict[str, Any]]:
     """スーパーバイザーが通知の上限の時間を超えて失敗し続けている操作と、表示する理由・打てる手。  pyfltr: allow-comment
 
@@ -239,7 +243,7 @@ def _failures(state: dict[str, Any] | None, now: float) -> list[dict[str, Any]]:
     if not isinstance(streaks, dict):
         return []
     failures = []
-    for streak in streaks.values():
+    for key, streak in streaks.items():
         if (
             not isinstance(streak, dict)
             or not isinstance(streak.get("label"), str)
@@ -253,6 +257,7 @@ def _failures(state: dict[str, Any] | None, now: float) -> list[dict[str, Any]]:
                 "since": streak.get("since"),
                 "shown": str(streak.get("reason") or "") if streak.get("show_reason", True) else "",
                 "hint": str(streak.get("hint") or ""),
+                "orchestrator": key in ORCHESTRATOR_STREAKS,
             }
         )
     return sorted(failures, key=lambda failure: float(failure["since"] or 0))
