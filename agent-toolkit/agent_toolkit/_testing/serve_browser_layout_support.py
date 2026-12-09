@@ -3,6 +3,7 @@
 画面ごとの試験は、操作の前後で`element_boxes`を取り、`assert_unmoved`で操作していない要素が動かないことを確かめる。
 同じ節の同種の入力欄は`assert_aligned`で左端と幅がそろうことを確かめる。
 識別子（`.identifier`）は`assert_identifiers_unbroken`で途中で折れていないことを確かめる。
+行頭・行末の括弧と句読点は`assert_no_brackets_at_line_edges`で確かめる。
 """
 
 import typing
@@ -107,6 +108,37 @@ async def assert_identifiers_unbroken(
         if item["lines"] > 1 and item["width"] < item["available"] - TOLERANCE
     ]
     assert not broken, f"{context}: 識別子が途中で折れた: " + "; ".join(broken)
+
+
+# pyfltr: allow-comment 要素の文字を1文字ずつ測り、表示の行ごとの最初と最後の文字を返す。
+_LINE_EDGES_SCRIPT = """element => {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  const lines = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    for (let index = 0; index < node.data.length; index += 1) {
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + 1);
+      const rect = [...range.getClientRects()].find(item => item.width > 0);
+      if (!rect || !node.data[index].trim()) continue;
+      const line = lines.find(item => Math.abs(item.top - rect.top) <= 2);
+      if (line) line.text += node.data[index];
+      else lines.push({top: rect.top, text: node.data[index]});
+    }
+  }
+  return lines.sort((a, b) => a.top - b.top).map(line => line.text);
+}"""
+
+_LINE_START_FORBIDDEN = "）」』】〕］｝〉》、。，．：；！？"
+_LINE_END_FORBIDDEN = "（「『【〔［｛〈《"
+
+
+async def assert_no_brackets_at_line_edges(locator: playwright.async_api.Locator, *, context: str) -> list[str]:
+    """表示の行頭に閉じ括弧・句読点、行末に開き括弧が残らないことを確かめ、行の文字を返す。  pyfltr: allow-comment"""
+    lines: list[str] = await locator.evaluate(_LINE_EDGES_SCRIPT)
+    broken = [line for line in lines if line[0] in _LINE_START_FORBIDDEN or line[-1] in _LINE_END_FORBIDDEN]
+    assert not broken, f"{context}: 行頭か行末に括弧・句読点が残った: {broken}（行: {lines}）"
+    return lines
 
 
 def _rect(box: dict[str, typing.Any]) -> str:

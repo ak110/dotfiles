@@ -96,16 +96,23 @@ export function identifierElement(text, tag = "span") {
 }
 
 // pyfltr: allow-comment 日本語の文に埋め込まれた英数字の連なり（コマンド、日時、理由のコードなど）を識別子として包む。
-const IDENTIFIER_RUN = /[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?/g;
+// pyfltr: allow-comment 識別子を次の行へ送る時に行末へ開き括弧、行頭へ閉じ括弧・句読点が残らないよう、直前の開き括弧と直後の閉じ括弧・句読点を同じ単位にまとめる。
+const IDENTIFIER_RUN = /([（「『【〔［｛〈《]*)([\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?)([）」』】〕］｝〉》、。，．：；！？]*)/g;
 
 export function textWithIdentifiers(text) {
   const source = String(text ?? "");
   const nodes = [];
   let last = 0;
   for (const match of source.matchAll(IDENTIFIER_RUN)) {
+    const [whole, opening, identifier, closing] = match;
     if (match.index > last) nodes.push(source.slice(last, match.index));
-    nodes.push(identifierElement(match[0]));
-    last = match.index + match[0].length;
+    if (opening || closing) {
+      const unit = document.createElement("span");
+      unit.className = "identifier-unit";
+      unit.append(opening, identifierElement(identifier), closing);
+      nodes.push(unit);
+    } else nodes.push(identifierElement(identifier));
+    last = match.index + whole.length;
   }
   if (last < source.length) nodes.push(source.slice(last));
   return nodes;

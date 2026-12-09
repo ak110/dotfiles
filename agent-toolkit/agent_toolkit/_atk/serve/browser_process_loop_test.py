@@ -17,7 +17,10 @@ from agent_toolkit._atk.serve import process_loop_remote, process_loop_status, w
 from agent_toolkit._common import host_homes, state_paths, usage_forecast
 from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._common.process_identity import ProcessIdentity
-from agent_toolkit._testing.serve_browser_layout_support import assert_identifiers_unbroken
+from agent_toolkit._testing.serve_browser_layout_support import (
+    assert_identifiers_unbroken,
+    assert_no_brackets_at_line_edges,
+)
 from agent_toolkit._testing.serve_browser_records_support import _record_lanes
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_app,
@@ -978,3 +981,7 @@ async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
                 context=f"要打ち手（幅{width}）",
                 required=("atk agents list", "journalctl --user -u atk-process-loop.service", "agy: agy CLI failed"),
             )
+            # pyfltr: allow-comment 識別子を次の行へ送っても、行末に開き括弧、行頭に閉じ括弧・句読点を残さない。
+            lines = await assert_no_brackets_at_line_edges(actions, context=f"要打ち手（幅{width}）")
+            if width == 390:
+                assert len(lines) > 2, lines
