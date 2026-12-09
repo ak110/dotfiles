@@ -263,6 +263,9 @@ def _emit(payload: dict[str, typing.Any]) -> None:
         sys.stdout.flush()
 
 
+_TITLES = agent_records.TitleCache()
+
+
 def _agent_listing(include_terminated: bool) -> list[dict[str, typing.Any]]:  # noqa: FBT001
     # セッション記録だけを読む起動では、エージェントの状態管理を読み込まない。pyfltr: allow-comment
     from agent_toolkit._agents_server.session_listing import serve_agent_listing  # pylint: disable=import-outside-toplevel
@@ -284,6 +287,9 @@ def _agents_payload(
             records = record_index.locate(claude_home, codex_home, ids, tracker)
     except OSError:
         records = None
+    # pyfltr: allow-comment 根の題名はこのホストの記録からしか読めないため、serveのホストと同じ規則でここで付ける。
+    if records is not None:
+        _TITLES.attach(roots, records)
     return {"roots": roots, "records": records}
 
 

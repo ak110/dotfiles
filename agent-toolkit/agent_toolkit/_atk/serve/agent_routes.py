@@ -1,13 +1,10 @@
 import asyncio
-import pathlib
-import threading
 import typing
 from collections.abc import Callable
 
 import quart
 
-from agent_toolkit._atk.serve.agent_records import AgentRecordIndex, agent_ids
-from agent_toolkit._atk.serve.session_watch import first_user_message
+from agent_toolkit._atk.serve.agent_records import AgentRecordIndex, TitleCache, agent_ids, single_record
 from agent_toolkit._atk.serve.sessions_models import SessionsContext
 from agent_toolkit._atk.serve.sessions_remote import _remote_call, is_safe_remote_record_path
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, read_error_response, render_index, safe_base_path
@@ -24,8 +21,8 @@ def _attach_record(
 ) -> None:
     engine = row.get("engine")
     candidates = [record for record in records.get(row["id"], []) if not engine or engine == record["engine"]]
-    if len(candidates) == 1:
-        row["record"] = {**candidates[0], "host": host}
+    if (record := single_record(row, records)) is not None:
+        row["record"] = {**record, "host": host}
     elif engine and engine not in {"claude", "codex"}:
         row["record_error"] = "このエンジンの記録はセッション画面で扱いません。"
         row["record_unsupported"] = True
@@ -40,40 +37,6 @@ AgentListing = Callable[[bool], list[dict[str, typing.Any]]]
 
 def _empty_listing(_include_terminated: bool) -> list[dict[str, typing.Any]]:
     return []
-
-
-class TitleCache:
-    """ローカルの根の行へ、会話の最初の発話を題名として付ける。  pyfltr: allow-comment
-
-    根の行は委譲先と違いラベルを持たず、エンジン名だけではどの会話か区別できない。
-    最初の発話は変わらないため、読めた題名を記録のパスごとに保ち、一覧から消えた根の分は捨てる。
-    読めなかった題名は保たず、記録が書き足された後の取得で読み直す。
-    一覧の取得は別々のスレッドで重なるため、保持する題名の読み書きはロックの中で行う。
-    """
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._titles: dict[str, str] = {}
-
-    def attach(self, roots: list[dict[str, typing.Any]]) -> None:
-        current = {row["record"]["path"] for row in roots if row.get("record") is not None}
-        with self._lock:
-            for path in [path for path in self._titles if path not in current]:
-                del self._titles[path]
-            known = dict(self._titles)
-        for row in roots:
-            record = row.get("record")
-            if record is None or row.get("title"):
-                continue
-            path = record["path"]
-            title = known.get(path)
-            if title is None:
-                title = first_user_message(pathlib.Path(path), record["engine"])
-                if title:
-                    with self._lock:
-                        self._titles[path] = title
-            if title:
-                row["title"] = title
 
 
 def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: AgentListing | None) -> None:

@@ -484,6 +484,30 @@ def test_remote_helper_serve_mode_reuses_unchanged_records(tmp_path: pathlib.Pat
     assert opened == [record, record]
 
 
+def test_remote_helper_gives_root_rows_the_first_message_as_title(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """他のホストの根の行にも、serveのホストの根と同じく会話の最初の発話を題名として付ける。  pyfltr: allow-comment"""
+    home = tmp_path / "home"
+    _write(
+        home / ".claude" / "projects" / "proj" / "root-session.jsonl",
+        [{"type": "user", "timestamp": "2026-09-01T00:00:00Z", "message": {"content": "リモートの依頼"}}],
+    )
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("CODEX_HOME", str(home / ".codex"))
+    helper_path = pathlib.Path(__file__).resolve().parents[3] / "scripts" / "atk_serve_sessions_remote_helper.py"
+    spec = importlib.util.spec_from_file_location("_atk_serve_sessions_remote_helper_under_test", helper_path)
+    assert spec is not None and spec.loader is not None
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    monkeypatch.setattr(helper, "_agent_listing", lambda _all: [{"id": "root-session", "engine": "claude", "children": []}])
+
+    payload = helper._agents_payload("agents-list")
+
+    assert payload["roots"][0]["title"] == "リモートの依頼"
+    assert [item["engine"] for item in payload["records"]["root-session"]] == ["claude"]
+
+
 def test_remote_helper_serve_mode_answers_agents_list_during_a_long_scan(monkeypatch: pytest.MonkeyPatch) -> None:
     helper_path = pathlib.Path(__file__).resolve().parents[3] / "scripts" / "atk_serve_sessions_remote_helper.py"
     spec = importlib.util.spec_from_file_location("_atk_serve_sessions_remote_helper_under_test", helper_path)

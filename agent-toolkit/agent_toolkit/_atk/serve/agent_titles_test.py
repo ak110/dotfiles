@@ -7,7 +7,7 @@ import typing
 
 import pytest
 
-from agent_toolkit._atk.serve import agent_routes
+from agent_toolkit._atk.serve import agent_records, session_watch
 
 
 def _roots(paths: list[str]) -> list[dict[str, typing.Any]]:
@@ -25,10 +25,10 @@ def test_concurrent_title_lookups_do_not_fail_and_retry_unread_titles(monkeypatc
         time.sleep(0)
         return f"題名 {path.name}" if readable.is_set() or path.name != "late" else None
 
-    monkeypatch.setattr(agent_routes, "first_user_message", first_message)
+    monkeypatch.setattr(session_watch, "first_user_message", first_message)
     previous = sys.getswitchinterval()
     sys.setswitchinterval(1e-6)
-    cache = agent_routes.TitleCache()
+    cache = agent_records.TitleCache()
     sets = [[f"/r/{index}" for index in range(start, start + 40)] for start in (0, 20)]
     try:
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
