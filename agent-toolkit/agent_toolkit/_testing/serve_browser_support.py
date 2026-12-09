@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import dataclasses
+import json
 import os
 import shutil
 import socket
@@ -22,7 +23,7 @@ from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.wi import sync as wi_sync
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import state_paths, windows_job
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing.pytest_plugin import _BROWSER_CONTEXTS, _BROWSER_EVIDENCE, _BROWSER_SAVE_ERRORS
 
@@ -52,6 +53,31 @@ def guard_ssh(directory: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     if shutil.which("ssh") != str(script):
         raise RuntimeError(f"ブラウザー検証のSSHの遮断がPATHで優先されない: {shutil.which('ssh')}")
     return directory / "calls.log"
+
+
+def guard_process_launch(directory: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """切り離して起動する外部プロセス（介入の`atk run-skill`など）を、記録して受け付ける代わりにする。  pyfltr: allow-comment
+
+    `guard_ssh`と同じく起動の層で一括して止め、画面の操作から実プロセスを起動させない。
+    受け付けた結果に決まるため、起動の成功の後の画面を確かめられる。記録のパスを返す。
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    log = directory / "launches.log"
+
+    class _Accepted:
+        pid = 0
+
+        def wait(self, timeout: float) -> int:
+            del timeout
+            return 0
+
+    def start(args: list[str], **kwargs: Any) -> _Accepted:
+        with log.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({"args": [str(arg) for arg in args], "cwd": str(kwargs.get("cwd"))}) + "\n")
+        return _Accepted()
+
+    monkeypatch.setattr(windows_job, "start_independent_process", start)
+    return log
 
 
 async def _hold_route(
@@ -299,6 +325,7 @@ async def _browser_fixture(
     if os.name != "posix":
         pytest.skip("browser試験はSSHを遮断できるPOSIXだけで実行する（CIのbrowser-e2eはubuntu）")
     guard_ssh(tmp_path_factory.mktemp("ssh-guard"), monkeypatch)
+    guard_process_launch(tmp_path_factory.mktemp("launch-guard"), monkeypatch)
     evidence = Path(tempfile.mkdtemp(prefix="browser-failure-", dir=browser_evidence_root))
     request.node.stash[_BROWSER_EVIDENCE] = evidence
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_options: [])

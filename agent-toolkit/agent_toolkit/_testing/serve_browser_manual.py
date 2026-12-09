@@ -20,7 +20,12 @@ from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing import git_repository, isolation, wi_entry_files
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries, _write_session_records
-from agent_toolkit._testing.serve_browser_support import _browser_app, _require_browser_paths, guard_ssh
+from agent_toolkit._testing.serve_browser_support import (
+    _browser_app,
+    _require_browser_paths,
+    guard_process_launch,
+    guard_ssh,
+)
 
 
 def _manual_cli_inputs(root: Path, port: int) -> tuple[Path, config.ServeConfig]:
@@ -123,6 +128,8 @@ def _manual_browser_main(argv: list[str]) -> int:
     _seed_manual_browser(root, plans, root)
     with pytest.MonkeyPatch.context() as patch:
         guard_manual_ssh(root, patch)
+        # pyfltr: allow-comment 介入の「起動」は実プロセスを起動せず受け付け、成功の後の画面を確かめられるようにする。
+        guard_process_launch(root / "launch-guard", patch)
         app = _browser_app(root, plans, **_seed_manual_fixture_states(root, patch))
         asyncio.run(app.run_task(host="127.0.0.1", port=args.port))
     return 0
