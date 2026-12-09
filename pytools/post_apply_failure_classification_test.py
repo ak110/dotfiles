@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 from agent_toolkit._common import windows_security
+from agent_toolkit._testing.git_repository import init_repository
 
 from pytools import post_apply
 from pytools._internal import (
@@ -46,6 +47,7 @@ from pytools._internal import (
     setup_cli_common,
     setup_codex_cli,
     setup_codex_links,
+    setup_commit_hook,
     setup_herdr_cli,
     setup_media_remote,
     setup_mise,
@@ -138,6 +140,12 @@ def _tmux_clone_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         ),
     )
     monkeypatch.setattr(common, "run_subprocess", lambda *_args, **_kwargs: _completed(128, stderr="unreachable"))
+
+
+def _commit_hook_prek_missing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    repo = init_repository(tmp_path / "dotfiles", files={".pre-commit-config.yaml": "repos: []\n"}, commit_message="基点")
+    monkeypatch.setattr(setup_commit_hook.common, "find_dotfiles_root", lambda: repo)
+    monkeypatch.setattr(setup_commit_hook, "_prek", lambda _root: None)
 
 
 def _claude_plugins_install_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -554,6 +562,7 @@ _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
     "Codex リンクの同期": [(_codex_link_blocked, 1)],
     "Codex 診断ログの通常ストレージ復元 (Linux)": [(_codex_logs_copy_fails, 1)],
     "tmux プラグインの導入 (Linux)": [(_tmux_clone_fails, 0)],
+    "dotfiles の commit 時検査 hook": [(_commit_hook_prek_missing, 0)],
     "Claude Code plugin のインストール": [(_claude_plugins_install_fails, 0)],
     "Claude Code plugin cache の旧版削除": [(_plugin_cache_removal_fails, 1)],
     "Codex 古いセッションの削除": [(_codex_session_prune_start_fails, 1)],
