@@ -327,12 +327,12 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             saved_input["manifest"] = _lane_integration_input.manifest_snapshot(saved_input["manifest"])
             if "previous_manifest" in state:
                 state["previous_manifest"] = _lane_integration_input.manifest_snapshot(state["previous_manifest"])
-        restart = _restarts_finalized(record, state, digest, amend=args.amend_finalization)
         if check_only:
             return _check_input(args, worktree, target, reviewed, manifest, path, force=force, bypass_warnings=bypass_warnings)
-        if restart == "reopened":
-            record["previous_integration"] = _lane_records.integration_receipt(state)
-        if restart is not None:
+        restart = _restarts_finalized(record, state, digest, amend=args.amend_finalization)
+        if state is not None and restart is not None:
+            if restart == "reopened":
+                record["previous_integration"] = _lane_records.integration_receipt(state)
             state = None
         if state is not None and args.restart_review:
             if state["phase"] in {"git-integrated", "finalized"}:
