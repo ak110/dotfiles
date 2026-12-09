@@ -155,7 +155,10 @@ def register_session_tools(
         ] = None,
         claude_quota_override: Annotated[
             str | None,
-            Field(description="Claude週次枠の保護ガードが抑制した際、緊急のバグ修正などで続行する理由を明示して起動する。"),
+            Field(
+                description="Claude週次枠の保護ガードが抑制した際、着手済みの作業を完成させる起動を、理由を明示して続ける。"
+                "新しい作業には使わない（基準はdelegateスキル「利用枠の配分」）。"
+            ),
         ] = None,
         excluded_engines: Annotated[
             list[str] | None,

@@ -538,7 +538,7 @@ def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], f
         forecast_note = f"、見込み={usage_forecast.format_forecast_ja(prediction)}"
         print(
             f"{engine} · {_window_display_name(window)}: 観測残量={remaining}、{reset_label}={_display_weekday_time(resets)}"
-            f"{forecast_note}、ペース={pace_text}{observation}{basis}"
+            f"{forecast_note}、稼働中の消費速度={pace_text}{observation}{basis}"
         )
 
 
