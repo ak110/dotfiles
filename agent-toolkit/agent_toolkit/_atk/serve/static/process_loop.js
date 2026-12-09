@@ -1,6 +1,7 @@
 import {BASE_PATH, formatDisplayTime, recordUpdateSuccess, recoverRead, setDisplayedReadError} from "./common.js";
 import {renderSessionEvent} from "./session_event.js";
 import {registerScreen} from "./shell.js";
+import "./process_loop_intervene.js";
 
 // process-loop画面。歴代のオーケストレーターの発話を古い順に並べ、初回は最新のページを最下部から見せ、上へ読み進めた時に古いページを足す。  // pyfltr: allow-comment
 const SCREEN = "process-loop";

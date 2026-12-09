@@ -30,6 +30,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from agent_toolkit._atk import session_record_format  # noqa: E402  # pylint: disable=wrong-import-position
 from agent_toolkit._atk.serve import (  # noqa: E402  # pylint: disable=wrong-import-position
     agent_records,
+    process_loop_intervene,
     process_loop_remote,
     session_parents,
     session_watch,
@@ -315,6 +316,8 @@ def _handle_request(
             return {"type": "response", "id": req_id, "ok": True, **_read_payload(str(req.get("path", "")))}
         if op in process_loop_remote.OPS:
             return {"type": "response", "id": req_id, "ok": True, **process_loop_remote.payload(op, req)}
+        if op in process_loop_intervene.OPS:
+            return {"type": "response", "id": req_id, "ok": True, **process_loop_intervene.payload(op, req)}
         return {"type": "response", "id": req_id, "ok": False, "error": f"unknown op: {op}"}
     except Exception as error:  # noqa: BLE001  # RPC境界。失敗を応答の失敗情報へ変換する
         return {
@@ -371,6 +374,7 @@ def _serve() -> int:
     走査の列は索引を共有するため直列に保つ。応答の順序は要求と一致しなくてよく、呼び出し側はidで対応付ける。
     process-loopの集計はヘルパーのホストのatkを起動して最長50秒かかるため、さらに別の列で1件ずつ処理し、
     稼働の照会（5秒の上限）と記録の読み取りを待たせない。
+    介入の起動と対象の取得もヘルパーのホストのatkを起動するため、別の列で処理する。
     エージェント一覧の識別子から記録パスへの対応は、変更監視が記録の集合の変化を観測するまで再利用する。
     画面は一覧を数秒ごとに取得し直し、全記録の列挙は記録の総数に比例するためである。監視を起動できない時は要求ごとに列挙する。
     """
@@ -380,6 +384,7 @@ def _serve() -> int:
     scans = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     reads = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     collects = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    interventions = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     closed = threading.Event()
 
     def respond(req: dict[str, typing.Any]) -> None:
@@ -402,13 +407,22 @@ def _serve() -> int:
                 _emit({"type": "response", "id": -1, "ok": False, "error": f"json: {error}"})
                 continue
             op = req.get("op") if isinstance(req, dict) else None
-            (scans if op in _SCAN_OPS else collects if op == process_loop_remote.STATUS else reads).submit(respond, req)
+            if op in _SCAN_OPS:
+                queue = scans
+            elif op == process_loop_remote.STATUS:
+                queue = collects
+            elif op in process_loop_intervene.OPS:
+                queue = interventions
+            else:
+                queue = reads
+            queue.submit(respond, req)
     except BrokenPipeError:
         return 0
     finally:
         scans.shutdown()
         reads.shutdown()
         collects.shutdown()
+        interventions.shutdown()
         if watch is not None:
             watch.stop()
     return 0

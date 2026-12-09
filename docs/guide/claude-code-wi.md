@@ -141,6 +141,13 @@ WIの宛先は`atk wi add --target-branch <系統>`またはfrontmatterの`targe
 様子がおかしい時は、会話で`/agent-toolkit:atk-mode intervene <気になった事象>`を起動する。
 記録と担当の会話から事実を示し、ユーザーの指示を`atk wi process-loop tell`でオーケストレーターへ伝える（新しい依頼はAWIとして登録すれば次の選定に入る）。
 
+端末で会話を開かずに、`atk serve`のprocess-loop画面の「介入」からも起動できる。
+対象リポジトリを選んで依頼文を入れ「起動」を押すと、`atk run-skill --target-repo <作業ツリー> --args <依頼文> agent-toolkit:intervene`が起動する。
+起動するホストは、スーパーバイザーの動くホスト（`atk serve`のホストか`remote_hosts`の接続先）である。
+選べるのは、そのホストで`process_loop`が有効で作業ツリーのパスを持つ登録である（`atk config repos set <リポジトリ> --process-loop --path <作業ツリー>`）。
+スーパーバイザーが止まっている時と選べる登録が無い時は、起動できない理由を表示する。
+結果は他の`atk run-skill`と同じく報告用UWIで届き、その会話を対話で続けるための実行ホスト・作業ディレクトリ・再開コマンド（例: `cd <作業ディレクトリ> && opus --resume <セッションID>`）も報告に載る。
+
 停止は`atk wi process-loop stop`で行う。
 オーケストレーターを区切りで止めてスーパーバイザーを終える（担当とWIの所有は残り、次の`run`で読み直して再開する）。
 

@@ -68,6 +68,8 @@ OPERATION_TIMEOUT_SEC = {
     "process-loop-running": 5.0,
     "process-loop-status": 60.0,
     "process-loop-transcript": 30.0,
+    "process-loop-intervene-targets": 30.0,
+    "process-loop-intervene": 30.0,
 }
 
 
