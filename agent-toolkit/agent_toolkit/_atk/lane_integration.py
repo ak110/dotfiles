@@ -118,6 +118,41 @@ def _missing_trailers(worktree: pathlib.Path, reviewed: str, target_head: str, m
         )
 
 
+_SKIPPED_REVIEWED_IN_TARGET = "レビュー済みHEADは統合先へ統合済みのため、manifestのverificationを実行しなかった"
+
+
+def _record_verification_skipped(state: dict[str, typing.Any], reason: str) -> None:
+    """コマンドが検証を実行せずに進めたことと理由を、結果の`verification-skipped`へ1件残す。  pyfltr: allow-comment"""
+    if "verification-skipped" not in state["completed"]:
+        state["completed"].append("verification-skipped")
+        state.setdefault("results", {})["verification-skipped"] = {"skipped": reason}
+
+
+def _restarts_finalized(
+    record: dict[str, typing.Any], state: dict[str, typing.Any] | None, digest: str, *, amend: bool
+) -> typing.Literal["reopened", "replaced"] | None:
+    """最終化済みの統合を外し、今回を新しい統合として始めるかを返す。
+
+    入力検査（merge後の検証argvの要否）と統合状態の作り直しの両方がこの判定を使い、
+    `--check-only`と本実行が同じ条件で新しい統合を判定する。
+    `reopened`は選定原本が処置済みのWIを未処置へ戻した再オープンで、前回の統合を`previous_integration`へ残す。
+    `replaced`は入力が前回と異なる次の統合である。
+
+    pyfltr: allow-comment
+    """
+    if state is None or state["phase"] != "finalized":
+        return None
+    allocated = _lane_records.allocation(record)
+    # 統合で処置したWIを選定原本が未処置へ戻していれば、同じ入力でも再オープン後の統合とする。  pyfltr: allow-comment
+    if not allocated["integrated"] and (
+        state["input_digest"] != digest or set(record.get("processed_wis", [])) - set(allocated["processed_wis"])
+    ):
+        return "reopened"
+    if state["input_digest"] != digest and not amend:
+        return "replaced"
+    return None
+
+
 def _check_input(
     args: argparse.Namespace,
     worktree: pathlib.Path,
@@ -255,30 +290,36 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
         if not re.fullmatch(r"[0-9a-fA-F]{7,64}", args.reviewed_head):
             raise ValueError("reviewed-headは7文字以上の一意なcommit OIDで指定する")
         reviewed = _lane_records.git(worktree, "rev-parse", "--verify", f"{args.reviewed_head}^{{commit}}")
-        phase = (record.get("integration") or {}).get("phase")
-        requires_verification = False
-        if (
-            run_verification
-            and not args.no_merge
-            and candidate_path == path
-            and (phase not in {"git-integrated", "finalized", "verified"} or args.restart_review)
-        ):
-            requires_verification = not _lane_records.is_ancestor(target, "HEAD", reviewed)
+
+        def identify(candidate_manifest: dict[str, typing.Any]) -> tuple[dict[str, typing.Any], str]:
+            identity = {
+                "reviewed_head": reviewed,
+                "target": str(target),
+                "branch": args.target_branch,
+                "manifest": candidate_manifest,
+                "no_merge": args.no_merge,
+            }
+            if candidate_path != path:
+                identity["candidate_record"] = str(candidate_path)
+            return identity, hashlib.sha256(
+                json.dumps(identity, sort_keys=True, ensure_ascii=False).encode("utf-8")
+            ).hexdigest()
+
+        def requires_verification(candidate_manifest: dict[str, typing.Any]) -> bool:
+            """mergeが要る新しい統合（最終化済みの次の統合を含む）かを統合状態の保存前に判定する。  pyfltr: allow-comment"""
+            if not run_verification or args.no_merge or candidate_path != path:
+                return False
+            saved = record.get("integration")
+            restarted = _restarts_finalized(record, saved, identify(candidate_manifest)[1], amend=args.amend_finalization)
+            phase = None if restarted is not None else (saved or {}).get("phase")
+            if phase in {"git-integrated", "finalized", "verified"} and not args.restart_review:
+                return False
+            return not _lane_records.is_ancestor(target, "HEAD", reviewed)
+
         manifest = _lane_integration_input.integration_input(
             args, record, reviewed=reviewed, target=target, requires_verification=requires_verification
         )
-        if check_only:
-            return _check_input(args, worktree, target, reviewed, manifest, path, force=force, bypass_warnings=bypass_warnings)
-        identity = {
-            "reviewed_head": reviewed,
-            "target": str(target),
-            "branch": args.target_branch,
-            "manifest": manifest,
-            "no_merge": args.no_merge,
-        }
-        if candidate_path != path:
-            identity["candidate_record"] = str(candidate_path)
-        digest = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+        identity, digest = identify(manifest)
         identity["manifest"] = _lane_integration_input.manifest_snapshot(manifest)
         state: dict[str, typing.Any] | None = record.get("integration")
         if state is not None:
@@ -286,15 +327,12 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             saved_input["manifest"] = _lane_integration_input.manifest_snapshot(saved_input["manifest"])
             if "previous_manifest" in state:
                 state["previous_manifest"] = _lane_integration_input.manifest_snapshot(state["previous_manifest"])
-        reopened = _lane_records.allocation(record) if state is not None and state["phase"] == "finalized" else None
-        # 統合で処置したWIを選定原本が未処置へ戻していれば、同じ入力でも再オープン後の統合とする。  pyfltr: allow-comment
-        if (
-            state is not None
-            and reopened is not None
-            and not reopened["integrated"]
-            and (state["input_digest"] != digest or set(record.get("processed_wis", [])) - set(reopened["processed_wis"]))
-        ):
+        restart = _restarts_finalized(record, state, digest, amend=args.amend_finalization)
+        if check_only:
+            return _check_input(args, worktree, target, reviewed, manifest, path, force=force, bypass_warnings=bypass_warnings)
+        if restart == "reopened":
             record["previous_integration"] = _lane_records.integration_receipt(state)
+        if restart is not None:
             state = None
         if state is not None and args.restart_review:
             if state["phase"] in {"git-integrated", "finalized"}:
@@ -323,19 +361,16 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 if force:
                     bypass_warnings.append("統合途中の入力（input_digest）が異なるが--forceにより上書きして続行した")
                 _lane_records.save(path, record)
-            elif state["phase"] != "finalized":
-                if force:
-                    bypass_warnings.append("統合途中の入力（input_digest）が異なるため--forceにより統合準備からやり直した")
-                    record["previous_integration"] = _lane_records.integration_receipt(state)
-                    state = None
-                else:
-                    raise ValueError(
-                        "統合途中の入力が異なる。Git統合前の検証argv・最終化argvの是正は--restart-reviewで再開する。"
-                        "現在HEADを--reviewed-headへ渡し、merge結果を再検証する。"
-                        "未完了の最終化argvだけの補完は--amend-finalizationを指定する"
-                    )
-            else:
+            elif force:
+                bypass_warnings.append("統合途中の入力（input_digest）が異なるため--forceにより統合準備からやり直した")
+                record["previous_integration"] = _lane_records.integration_receipt(state)
                 state = None
+            else:
+                raise ValueError(
+                    "統合途中の入力が異なる。Git統合前の検証argv・最終化argvの是正は--restart-reviewで再開する。"
+                    "現在HEADを--reviewed-headへ渡し、merge結果を再検証する。"
+                    "未完了の最終化argvだけの補完は--amend-finalizationを指定する"
+                )
         if state is None:
             integrated_elsewhere = False
             current_head = _lane_records.git(worktree, "rev-parse", "HEAD")
@@ -469,30 +504,39 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                     if args.no_merge
                     else _lane_integration_input.project_verification(worktree, state["new_base"], state["new_head"])
                 )
+                skipped = []
                 if state.get("reviewed_in_target"):
                     # 統合済みの成果は統合した側で検証済みで、現在HEADは次の作業を含むため再検証しない。  pyfltr: allow-comment
-                    if "verification-skipped" not in state["completed"]:
-                        state["completed"].append("verification-skipped")
-                        state.setdefault("results", {})["verification-skipped"] = {
-                            "skipped": "レビュー済みHEADは統合先へ統合済みのため、manifestのverificationを実行しなかった"
-                        }
-                else:
-                    _lane_integration_input.verify(record, state, manifest.get("verification", []), worktree)
+                    skipped.append(_SKIPPED_REVIEWED_IN_TARGET)
+                elif manifest.get("verification"):
+                    _lane_integration_input.verify(record, state, manifest["verification"], worktree)
+                elif not required:
+                    skipped.append("--run-verificationを指定したが、manifestのverificationとproject_verificationが空だった")
                 if required:
                     if force:
                         bypass_warnings.append(f"project_verification（{len(required)}件）を--forceによりスキップした")
+                        skipped.append(f"project_verification（{len(required)}件）を--forceにより実行しなかった")
                     else:
                         _lane_integration_input.verify(
                             record, state, required, worktree, prefix="verification-project", reuse_records=False
                         )
+                if skipped:
+                    _record_verification_skipped(state, "。".join(skipped))
+                    _lane_records.save(path, record)
                 if pending_merge_head:
                     state.pop("merge_verification_required", None)
                     _lane_records.save(path, record)
-            elif state.get("reviewed_in_target") and "verification-skipped" not in state["completed"]:
-                state["completed"].append("verification-skipped")
-                state.setdefault("results", {})["verification-skipped"] = {
-                    "skipped": "レビュー済みHEADは統合先へ統合済みのため、manifestのverificationを実行しなかった"
-                }
+            elif "verification-skipped" not in state["completed"]:
+                if state.get("reviewed_in_target"):
+                    reason = _SKIPPED_REVIEWED_IN_TARGET
+                else:
+                    reason = (
+                        "--run-verificationが無いため、manifestのverificationとproject_verificationを実行しなかった"
+                        "（既定では担当が統合前に検証する）"
+                    )
+                    if force:
+                        reason += "。--forceを指定していた"
+                _record_verification_skipped(state, reason)
                 _lane_records.save(path, record)
             advanced = _update_target(record, state, manifest, args, target, worktree, candidate)
             if advanced is not None:

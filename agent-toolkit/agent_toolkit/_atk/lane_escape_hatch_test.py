@@ -43,6 +43,8 @@ def test_integrate_skips_verification_by_default_and_runs_only_when_explicit(
     assert code == 0 and result["phase"] == "finalized", stderr
     assert not marker.exists()
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
+    assert "verification-skipped" in result["completed"]
+    assert "--run-verificationが無い" in result["results"]["verification-skipped"]["skipped"]
 
     (worktree / "next.txt").write_text("次", encoding="utf-8")
     head2 = git_repository.commit_all(worktree, "追加成果\n\nWI: 20261023-000000-001.md")
@@ -50,6 +52,33 @@ def test_integrate_skips_verification_by_default_and_runs_only_when_explicit(
     assert code == 0 and result2["phase"] == "finalized", stderr
     assert marker.exists()
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head2
+    assert "verification-skipped" not in result2["completed"]
+
+
+@pytest.mark.parametrize("configured", [False, True], ids=["nothing-configured", "project-forced"])
+def test_run_verification_that_runs_nothing_records_why(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], configured: bool
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    worktree = pathlib.Path(record["worktree"])
+    marker = tmp_path / "verify-called"
+    if configured:
+        checker = [sys.executable, "-c", "import pathlib,sys; pathlib.Path(sys.argv[1]).write_text('1')", str(marker)]
+        (worktree / "pyproject.toml").write_text(
+            "[tool.agent-toolkit.lane-integration]\nverification = " + json.dumps(checker) + "\n", encoding="utf-8"
+        )
+    head = git_repository.commit_all(worktree, "成果\n\nWI: 20261023-000000-001.md")
+    manifest = _write_json(
+        tmp_path / "manifest.json",
+        {"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": []}], "verification": []},
+    )
+    options = ["--run-verification", *(["--force"] if configured else [])]
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head), *options)
+    assert code == 0 and result["phase"] == "finalized", stderr
+    assert not marker.exists()
+    reason = result["results"]["verification-skipped"]["skipped"]
+    assert ("--forceにより実行しなかった" if configured else "が空だった") in reason
 
 
 def test_integrate_stops_on_new_merge_commit_without_run_verification_and_allows_force(
