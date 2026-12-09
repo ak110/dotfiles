@@ -1,5 +1,6 @@
 import asyncio
 import pathlib
+import threading
 import typing
 from collections.abc import Callable
 
@@ -41,30 +42,44 @@ def _empty_listing(_include_terminated: bool) -> list[dict[str, typing.Any]]:
     return []
 
 
-def _attach_titles(roots: list[dict[str, typing.Any]], titles: dict[str, str | None]) -> None:
+class TitleCache:
     """ローカルの根の行へ、会話の最初の発話を題名として付ける。  pyfltr: allow-comment
 
     根の行は委譲先と違いラベルを持たず、エンジン名だけではどの会話か区別できない。
-    最初の発話は変わらないため、記録のパスごとに一度だけ読み、一覧から消えた根の分は捨てる。
+    最初の発話は変わらないため、読めた題名を記録のパスごとに保ち、一覧から消えた根の分は捨てる。
+    読めなかった題名は保たず、記録が書き足された後の取得で読み直す。
+    一覧の取得は別々のスレッドで重なるため、保持する題名の読み書きはロックの中で行う。
     """
-    current = {row["record"]["path"] for row in roots if row.get("record") is not None}
-    for path in titles.keys() - current:
-        del titles[path]
-    for row in roots:
-        record = row.get("record")
-        if record is None or row.get("title"):
-            continue
-        path = record["path"]
-        if path not in titles:
-            titles[path] = first_user_message(pathlib.Path(path), record["engine"])
-        if titles[path]:
-            row["title"] = titles[path]
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._titles: dict[str, str] = {}
+
+    def attach(self, roots: list[dict[str, typing.Any]]) -> None:
+        current = {row["record"]["path"] for row in roots if row.get("record") is not None}
+        with self._lock:
+            for path in [path for path in self._titles if path not in current]:
+                del self._titles[path]
+            known = dict(self._titles)
+        for row in roots:
+            record = row.get("record")
+            if record is None or row.get("title"):
+                continue
+            path = record["path"]
+            title = known.get(path)
+            if title is None:
+                title = first_user_message(pathlib.Path(path), record["engine"])
+                if title:
+                    with self._lock:
+                        self._titles[path] = title
+            if title:
+                row["title"] = title
 
 
 def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: AgentListing | None) -> None:
     failures: dict[str, str] = {}
     record_index = AgentRecordIndex()
-    titles: dict[str, str | None] = {}
+    titles = TitleCache()
 
     @app.get("/agents")
     async def agents_index() -> quart.Response:
@@ -142,5 +157,5 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
             for child in row["children"]:
                 _attach_record(child, records, host or context.hostname, unavailable=unavailable)
         if host is None:
-            await asyncio.to_thread(_attach_titles, roots, titles)
+            await asyncio.to_thread(titles.attach, roots)
         return json_no_store({"roots": roots})
