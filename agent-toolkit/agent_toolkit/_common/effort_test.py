@@ -1,8 +1,9 @@
 import subprocess
+import sys
 
 import pytest
 
-from agent_toolkit._common import effort
+from agent_toolkit._common import effort, windows_job
 
 
 @pytest.mark.parametrize(
@@ -55,6 +56,10 @@ def test_cli_catalogs_keep_model_specific_variants(monkeypatch, tmp_path, engine
     command, options = calls.pop()
     assert command[:2] == [engine, "models"]
     assert options["timeout"] == 20
+    if engine == "agy":
+        windows = sys.platform == "win32"
+        assert options["env"].get("AGY_CLI_DISABLE_AUTO_UPDATE") == ("true" if windows else None)
+        assert options["creationflags"] == (windows_job.CREATE_NO_WINDOW if windows else 0)
 
 
 def test_claude_skips_xhigh_when_it_would_fall_back_to_high():

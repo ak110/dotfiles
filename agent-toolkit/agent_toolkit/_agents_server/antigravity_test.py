@@ -91,6 +91,7 @@ async def test_cli_inherits_prepared_conversation_environment(monkeypatch: pytes
         assert captured["AI_AGENT"] == "1"
         assert captured["AGENT_TOOLKIT_STATUS_HOST_SESSION"] != "source-context"
         assert "ANTIGRAVITY_CONVERSATION_ID" not in captured
+        assert captured.get("AGY_CLI_DISABLE_AUTO_UPDATE") == ("true" if sys.platform == "win32" else None)
 
 
 def _install_fake_agy(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Path:

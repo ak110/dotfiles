@@ -36,7 +36,7 @@ def catalog_levels(model: str, catalog: Iterable[Mapping[str, Any]]) -> tuple[st
 
 
 def _agy_models() -> model_catalog.Catalog:
-    environment = dict(runtime_environment.environment())
+    environment = antigravity_cli.launch_environment(runtime_environment.environment())
     try:
         executable = antigravity_cli.binary(environment)
     except FileNotFoundError as error:
@@ -51,6 +51,7 @@ def _agy_models() -> model_catalog.Catalog:
         errors="replace",
         check=False,
         timeout=20,
+        creationflags=antigravity_cli.CAPTURED_CREATIONFLAGS,
     )
     if result.returncode:
         # CLIの診断原文には認証情報が入る場合があるため、失敗の種類だけを伝える。  # pyfltr: allow-comment

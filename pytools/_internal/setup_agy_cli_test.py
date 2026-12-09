@@ -142,3 +142,28 @@ def test_run_warns_when_the_verification_fails(monkeypatch, tmp_path: Path, capl
         assert setup_agy_cli.run(client).changed is False
 
     assert len(caplog.records) == 1
+
+
+@pytest.mark.parametrize(("returncode", "level"), [(0, "INFO"), (1, "WARNING")])
+def test_run_updates_the_installed_launcher_on_windows(
+    monkeypatch, tmp_path: Path, caplog: pytest.LogCaptureFixture, returncode: int, level: str
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    monkeypatch.setattr(setup_agy_cli.sys, "platform", "win32")
+    launcher = tmp_path / "AppData" / "Local" / "agy" / "bin" / "agy.exe"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text("", encoding="utf-8")
+    commands: list[list[str]] = []
+
+    def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        del kwargs
+        commands.append(command)
+        return subprocess.CompletedProcess(command, returncode, "", "failed" if returncode else "")
+
+    monkeypatch.setattr(setup_agy_cli.common, "run_subprocess", fake_run)
+
+    with caplog.at_level("INFO"):
+        assert setup_agy_cli.run().changed is False
+    assert commands == [[str(launcher), "update"]]
+    assert [record.levelname for record in caplog.records if "agy" in record.getMessage()] == [level]

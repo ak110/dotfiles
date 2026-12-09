@@ -16,8 +16,8 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from agent_toolkit._atk import claude_connection, config_usage
-from agent_toolkit._common import claude_connection as claude_settings
 from agent_toolkit._common import (
+    antigravity_cli,
     claude_usage_limit,
     codex_models,
     codex_weekly,
@@ -28,6 +28,7 @@ from agent_toolkit._common import (
     usage_observation,
     usage_settings,
 )
+from agent_toolkit._common import claude_connection as claude_settings
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, acquire_with_deadline, release_lock
 lazy from agent_toolkit._atk import config_accounts
@@ -647,6 +648,8 @@ def read_antigravity_usage() -> list[dict[str, Any]]:
         return []
     result = process_tree.run_with_timeout(
         [executable, "-p", "/usage", "--output-format=json"],
+        env=antigravity_cli.launch_environment(os.environ),
+        creationflags=antigravity_cli.CAPTURED_CREATIONFLAGS,
         capture_output=True,
         encoding="utf-8",
         errors="replace",
