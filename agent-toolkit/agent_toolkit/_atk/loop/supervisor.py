@@ -65,6 +65,11 @@ pyfltr: allow-comment
 """
 USAGE_LIMIT_WAIT_SECONDS = 1800
 """利用上限・残高不足の解除予定時刻が取れない時に、待つか、拒否されたengineを外しておく間隔。  pyfltr: allow-comment"""
+USAGE_LIMIT_RESUME_GRACE_SECONDS = 600
+"""`running`のまま利用上限の解除を待つオーケストレーターを、解除予定からこの時間を過ぎても再開しなければ後任へ替える。
+
+agents_serverは解除の直後に会話を再開するため、その再開と重ならない時間を置く。  pyfltr: allow-comment
+"""
 LABEL = "オーケストレーター"
 UNREACHABLE = "unreachable"
 """agents_serverへ照会できなかった。オーケストレーターが止まったとは見なさず、次の点検で確かめ直す。  pyfltr: allow-comment"""
@@ -142,6 +147,8 @@ class Supervisor(Inbox):
             if info.status == "running" and st.send_failed_since is not None:
                 st.send_failed_since = None
                 self._save()
+            if info.status == "running" and (overdue := self._unresumed_usage_wait(now, distribution, info)) is not None:
+                return overdue
             # 交代は保留中のバックグラウンドの処理も止めるので、turnの区切りまで待つ。  # pyfltr: allow-comment
             if (
                 info.status == "running"
@@ -250,6 +257,23 @@ class Supervisor(Inbox):
             flush=True,
         )
         return self._begin_handoff(now, distribution, f"オーケストレーターが{label}で止まった（{quota.engine}）")
+
+    def _unresumed_usage_wait(self, now: float, distribution: str, info: SessionInfo) -> Outcome | None:
+        """`running`のまま解除予定を過ぎても利用上限の解除を待つオーケストレーターの後任の起動。  pyfltr: allow-comment
+
+        解除待ちの会話はagents_serverが解除予定の後に再開するため、`running`の間は`step`の失敗の経路へ入らない。
+        agents_serverの再開が働かないと、伝言の期限か監査の契機が無い限り誰も起こさず、ループ全体が止まり続ける。
+        解除予定の前（週間上限の待機を含む）と、解除予定が取れない時は待ち続ける。失敗には数えない。
+        2026-12-09、agents_serverの受付が終了済みのプロセスを指したまま、5時間の上限の解除後も1時間以上止まった。
+        """
+        quota = info.quota
+        if quota is None or quota.kind != quota_failure.USAGE_LIMIT:
+            return None
+        resets = quota.resets()
+        if resets is None or now < resets + USAGE_LIMIT_RESUME_GRACE_SECONDS:
+            return None
+        print(f"オーケストレーターが利用上限の解除予定（{clock(resets)}）を過ぎても再開しない。後任を起動する", flush=True)
+        return self._begin_handoff(now, distribution, "利用上限の解除予定を過ぎても再開しない")
 
     def _await_launch_wait(self, now: float) -> Outcome | None:
         """使える候補が無い間は起動しない。停止要求には従い、期限を過ぎたらNoneを返して保留した交代か起動を続ける。

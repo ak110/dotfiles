@@ -58,9 +58,28 @@ def quota(value: Mapping[str, Any]) -> quota_failure.Failure | None:
     failure = quota_failure.from_public(value.get("quota_failure"))
     if failure is None:
         failure = quota_failure.classify(value.get("error"), engine=engine)
+    if failure is None and value.get("status") == "running":
+        failure = _usage_wait(value.get("api_error"), engine)
     if failure is not None and failure.engine is None and engine is not None:
         failure = dataclasses.replace(failure, engine=engine)
     return failure
+
+
+def _usage_wait(error: object, engine: str | None) -> quota_failure.Failure | None:
+    """実行中の会話の解除待ち（`api_error`の`usage_limit`）を、待つ利用上限の判定として読む。  pyfltr: allow-comment
+
+    agents_serverは解除待ちの間、会話を`running`のまま保ち、`error`と`quota_failure`を出さない。
+    """
+    if not isinstance(error, Mapping) or error.get("type") != quota_failure.USAGE_LIMIT:
+        return None
+    limit_type, resets_at = error.get("limit_type"), error.get("resets_at")
+    return quota_failure.Failure(
+        quota_failure.USAGE_LIMIT,
+        waits=True,
+        limit_type=limit_type if isinstance(limit_type, str) else None,
+        resets_at=resets_at if isinstance(resets_at, str) else None,
+        engine=engine,
+    )
 
 
 def launch_quota(launch: Launch, excluded: Iterable[str]) -> tuple[bool, set[str]]:
