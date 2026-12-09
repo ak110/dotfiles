@@ -70,22 +70,27 @@ function displayStatus(data) {
   // 狭い画面でも対応の要る要因を先に読めるよう、該当する要因と判断を未確認の要因より前に置く。  // pyfltr: allow-comment
   const entries = Object.entries(data.actions);
   // pyfltr: allow-comment スーパーバイザーの失敗が続く操作は、通知から開いた時に理由と打てる手を読めるよう先頭に置く。
-  const actions = (data.failures ?? []).map(failure => {
+  const failures = (data.failures ?? []).map(failure => {
     const detail = [failure.since == null ? null : `${formatDisplayTime(failure.since * 1000)}から`, failure.shown || null].filter(Boolean);
     return `${failure.label}の失敗（${detail.join("、")}）` + (failure.hint ? `：${failure.hint}` : "");
   });
-  actions.push(...entries.filter(([, active]) => active).map(([name]) => name));
+  const actions = entries.filter(([, active]) => active).map(([name]) => name);
   if (data.judgment) actions.push(`${data.judgment.text}（${formatDisplayTime(data.judgment.at * 1000)}）`);
   actions.push(...entries.filter(([, active]) => active == null).map(([name]) => `${name}：${UNKNOWN}`));
   if (!data.judgment_known) actions.push(`オーケストレーターの判断：${UNKNOWN}`);
+  const lines = [...failures, actions.join("、")].filter(Boolean);
   const summary = statusPairs([
     ["稼働中のレーン", data.lanes == null ? UNKNOWN : `${data.lanes}本` + laneDetail(data)],
-    ["要打ち手", actions.join("、") || "なし"],
+    ["要打ち手", lines.join("、") || "なし"],
     ["処理可能なWI", `${amount(data.ready)}（うち通常のAWI ${amount(data.ready_regular)}）`],
     ["回答待ちのUWI", amount(data.unanswered)],
     ["直近30分の採用", amount(recent.adopted_regular)],
   ]);
-  summary[1].classList.toggle("process-loop-status-attention", actions.length > 0);
+  summary[1].classList.toggle("process-loop-status-attention", lines.length > 0);
+  // pyfltr: allow-comment 失敗の項目は打てる手の文に読点を含むため1項目1行にし、短い要因は従来どおり最後の行に読点でまとめる。
+  if (failures.length) {
+    summary[1].querySelector("dd").replaceChildren(...lines.flatMap((line, index) => index ? [document.createElement("br"), line] : [line]));
+  }
   statusSummary.replaceChildren(...summary);
   // pyfltr: allow-comment serveと別のホストで動くスーパーバイザーを表示している時だけ、そのホストを示す。
   const rows = data.host ? [["スーパーバイザーのホスト", data.host]] : [];

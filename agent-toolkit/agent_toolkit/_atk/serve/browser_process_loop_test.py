@@ -915,6 +915,14 @@ async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
             "shown": "agy: agy CLI failed",
             "hint": "atk agents listで管理サービスが応答するかと、理由のengineを使えるかを確かめる",
         },
+        "stops": {
+            "reason": "起動しても止まる",
+            "since": now - 1800,
+            "logged": True,
+            "label": "オーケストレーター",
+            "shown": "起動しても止まる",
+            "hint": "journalctl --user -u atk-process-loop.serviceで止まった理由を確かめる",
+        },
         "send": {
             "reason": "send_failed",
             "since": now - 600,
@@ -944,3 +952,8 @@ async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
         # 通知の上限前の失敗は自動の試し直しで解けることが多いため出さない。  # pyfltr: allow-comment
         await expect(actions).not_to_contain_text("オーケストレーターへの送信")
         await expect(actions).not_to_contain_text("send_failed")
+        # 項目の文の中にも読点があるため、1項目1行で並べる。  # pyfltr: allow-comment
+        lines = (await actions.inner_text()).split("\n")
+        assert len(lines) == 2, lines
+        assert lines[0].startswith("オーケストレーターの起動の失敗（"), lines
+        assert lines[1].startswith("オーケストレーターの失敗（") and lines[1].endswith("止まった理由を確かめる"), lines
