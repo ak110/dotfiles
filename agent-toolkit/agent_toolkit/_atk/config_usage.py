@@ -171,7 +171,7 @@ def normalized_window(original: dict[str, Any]) -> dict[str, Any]:
         window_id=kind,
         scope=scope,
         aliases=sorted({original["window_id"], original["scope"], kind, scope}),
-        duration_seconds=usage_forecast.window_duration_seconds(kind),
+        duration_seconds=usage_forecast.known_window_duration_seconds(kind),
     )
     return window
 
