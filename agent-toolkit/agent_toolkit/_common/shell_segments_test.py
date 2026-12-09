@@ -103,6 +103,47 @@ class TestExtractExecutionSegments:
     def test_execution_position_is_resolved(self, command: str, expected: tuple[str, ...], raw: tuple[str, ...]) -> None:
         assert extract_execution_segments(command) == [ExecutionSegment(expected, True, False, raw)]
 
+    @pytest.mark.parametrize(
+        ("command", "expected"),
+        [
+            ("env -u PYTHONPATH /x/atk agents wait", ("/x/atk", "agents", "wait")),
+            ("env -u PYTHONPATH -u UV_PYTHON /x/atk agents wait", ("/x/atk", "agents", "wait")),
+            ("env -uPYTHONPATH /x/atk", ("/x/atk",)),
+            ("env --unset=PYTHONPATH /x/atk", ("/x/atk",)),
+            ("env --unset PYTHONPATH /x/atk", ("/x/atk",)),
+            ("env -i -0 -v FOO=1 /x/atk", ("/x/atk",)),
+            ("env -i0u X /x/atk", ("/x/atk",)),
+            ("env --ignore-environment --null --debug /x/atk", ("/x/atk",)),
+            ("env --default-signal=PIPE --block-signal /x/atk", ("/x/atk",)),
+            ("env - FOO=1 /x/atk", ("/x/atk",)),
+            ("env -u X -- FOO=1 rm -rf x", ("rm", "-rf", "x")),
+            ("env -u X rm -rf x", ("rm", "-rf", "x")),
+        ],
+    )
+    def test_known_env_options_are_skipped(self, command: str, expected: tuple[str, ...]) -> None:
+        [segment] = extract_execution_segments(command)
+        assert segment.resolved
+        assert segment.tokens == expected
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "env -Z /x/atk agents wait",
+            "env --unknown /x/atk",
+            "env -S 'rm -rf x' /x/atk agents wait",
+            "env --split-string='rm -rf x' /x/atk agents wait",
+            "env --split-string 'rm -rf x' /x/atk",
+            "env -iS'rm -rf x' /x/atk",
+            "env -C /tmp /x/atk",
+            "env --chdir=/tmp /x/atk",
+            "env -u",
+            "env -u X -i",
+        ],
+    )
+    def test_split_string_chdir_and_unknown_env_options_stay_unresolved(self, command: str) -> None:
+        [segment] = extract_execution_segments(command)
+        assert segment == ExecutionSegment((), False, False, segment.raw_tokens)
+
     def test_shell_command_is_expanded_once(self) -> None:
         segments = extract_execution_segments("bash -lc 'uv run --script /repo/create_plan_files.py'")
         assert segments == [
