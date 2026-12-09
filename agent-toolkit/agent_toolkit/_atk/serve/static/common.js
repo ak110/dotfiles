@@ -59,7 +59,18 @@ export function valueLabel(key, item, value) {
   return Object.hasOwn(labels, value) ? labels[value] : String(value);
 }
 
-export function formatDisplayTime(value, {weekday = false, seconds = false, monthDay = false, unknown = "不明"} = {}) {
+const USD_FORMAT = new Intl.NumberFormat("ja-JP", {
+  style: "currency", currency: "USD", currencyDisplay: "code", minimumFractionDigits: 2, maximumFractionDigits: 4,
+});
+
+// pyfltr: allow-comment 全画面の費用の表示はこの関数を通し、「USD 1.23」の1つの書式（小数2〜4桁）で示す。
+export function formatUsd(value) {
+  if (!Number.isFinite(value)) return "—";
+  if (value > 0 && value < 0.0001) return "USD 0.0001未満";
+  return USD_FORMAT.format(value);
+}
+
+export function formatDisplayTime(value, {weekday = false, seconds = false, unknown = "不明"} = {}) {
   if (value === null || value === undefined || value === "") return unknown;
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return unknown;
@@ -67,7 +78,6 @@ export function formatDisplayTime(value, {weekday = false, seconds = false, mont
     year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
     second: seconds ? "2-digit" : undefined, hourCycle: "h23",
   }).formatToParts(date).map(item => [item.type, item.value]));
-  if (monthDay) return `${Number(part.month)}月${Number(part.day)}日 ${part.hour}:${part.minute}`;
   const day = weekday ? `(${new Intl.DateTimeFormat("ja-JP", {weekday: "short"}).format(date)})` : "";
   return `${part.year}-${part.month}-${part.day}${day} ${part.hour}:${part.minute}${seconds ? `:${part.second}` : ""}`;
 }

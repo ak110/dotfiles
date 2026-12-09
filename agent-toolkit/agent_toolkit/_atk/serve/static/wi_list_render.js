@@ -121,26 +121,22 @@ export function entrySelectionFromUrl() {
 const COPIED_LABEL_MS = 2000;
 const copiedLabelDeadlines = new Map();
 
-function renderRepositoryCell(cell, entry, collisions) {
+// pyfltr: allow-comment 一覧のセルは略称だけを出し、URLはtitleに置く。同名の略称の区別は選択肢と条件表示だけで行う。
+function renderRepositoryCell(cell, entry) {
   const identifier = entry.target_repo_id || entry.target_repo;
-  const name = (wiState.repoNames === null && entry.target_repo_name) || repositoryName(identifier, entry.target_repo);
-  cell.textContent = name;
-  if (typeof identifier === 'string' && collisions.has(name)) {
-    appendTextCell(cell, 'target-repo-identifier secondary-text', identifier);
-  }
+  cell.textContent = (wiState.repoNames === null && entry.target_repo_name) || repositoryName(identifier, entry.target_repo);
 }
 
 export function refreshRepositoryDisplays() {
-  const collisions = repositoryCollisionNames();
   const entries = new Map(wiState.entries.map(entry => [entryKey(entry), entry]));
   for (const row of byId('entry-list').querySelectorAll('.entry-row')) {
     const entry = entries.get(row.querySelector('.entry-select')?.dataset.key);
-    if (entry) renderRepositoryCell(row.querySelector('.target-repo-cell'), entry, collisions);
+    if (entry) renderRepositoryCell(row.querySelector('.target-repo-cell'), entry);
   }
-  renderEffectiveConditions(collisions);
+  renderEffectiveConditions();
 }
 
-function renderEntry(entry, collisions) {
+function renderEntry(entry) {
   const item = document.createElement('li');
   item.className = 'entry-row list-row';
   item.dataset.terminal = String(TERMINAL_STATES.has(entry.state));
@@ -162,7 +158,7 @@ function renderEntry(entry, collisions) {
   const status = appendCell(item, 'status-cell');
   const kind = appendTextCell(item, 'entry-kind', KIND_LABELS[entry.kind] || KIND_LABELS.unknown);
   const targetRepo = appendCell(item, 'target-repo-cell');
-  renderRepositoryCell(targetRepo, entry, collisions);
+  renderRepositoryCell(targetRepo, entry);
   if (entry.target_repo) {
     targetRepo.title = entry.target_repo;
     button.title = entry.target_repo;
@@ -298,14 +294,13 @@ export function renderEntries(warnings = [], announce = false) {
   const focusedKey = document.activeElement?.classList?.contains('entry-select')
     ? document.activeElement.dataset.key : null;
   wiState.entryStateDisplays.clear();
-  const collisions = repositoryCollisionNames();
-  renderList(list, wiState.entries, entryKey, entry => renderEntry(entry, collisions));
+  renderList(list, wiState.entries, entryKey, renderEntry);
   refreshCooldownDisplays();
   if (focusedKey) {
     (entryButtonForKey(focusedKey) || list.querySelector('.entry-select') || byId('empty-clear-button')).focus();
   }
   renderPagination();
-  renderEffectiveConditions(collisions);
+  renderEffectiveConditions();
   // 除外したファイルは状態を読めず、状態とファイル名では年月の保存先を特定できないため、応答が持つ実際のパスを対象に示す。
   renderListWarnings(warnings.map(item => diagnostic(
     'WI', SERVE_HOST, item.path || `${WI_ROOT} / ${item.state}/${item.filename}`,

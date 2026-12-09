@@ -70,7 +70,7 @@ async def test_narrow_status_is_short_and_intervene_launches_on_the_supervisor_h
         await intervene.locator("summary").click()
         await expect(breakdown).not_to_have_attribute("open", "")
         repository = page.locator("#process-loop-intervene-repo")
-        await expect(repository.locator("option")).to_have_text(["アルファ", "example.test/team/zeta"])
+        await expect(repository.locator("option")).to_have_text(["アルファ", "zeta"])
         await expect(repository).to_have_value(str(second))
         await expect(page.locator("#process-loop-intervene-reason")).to_be_hidden()
         await expect(page.locator("#process-loop-intervene-host")).to_contain_text("serveのホスト")
@@ -129,6 +129,8 @@ async def test_intervene_is_disabled_with_the_reason(
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         await page.locator("#process-loop-intervene > summary").click()
         await expect(page.locator("#process-loop-intervene-reason")).to_contain_text(reason)
-        await expect(page.locator("#process-loop-intervene-submit")).to_be_disabled()
-        await expect(page.locator("#process-loop-intervene-repo")).to_be_disabled()
+        # pyfltr: allow-comment 起動できない間は、空の選択肢や押せないボタンを並べず、理由の1行だけを示す。
+        await expect(page.locator("#process-loop-intervene-fields")).to_be_hidden()
+        await expect(page.locator("#process-loop-intervene-repo")).to_be_hidden()
+        await expect(page.locator("#process-loop-intervene-submit")).to_be_hidden()
     assert launches.started == []

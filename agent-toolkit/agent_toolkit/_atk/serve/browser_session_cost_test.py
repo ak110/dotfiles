@@ -122,15 +122,15 @@ async def test_parent_child_and_delegate_cost_scope(screen_harness: _ScreenHarne
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(harness.base_url + "/sessions")
     await page.locator('#sessions .session-item[data-engine="claude"]').first.click()
-    await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("$3.0007 USD")
+    await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("USD 3.0007")
     await playwright.async_api.expect(page.locator("#session-record-meta")).not_to_contain_text("料金表基準日")
     await playwright.async_api.expect(page.locator("#session-record-meta")).to_contain_text("子孫を含む")
     await page.locator("#detail .subagents > summary").click()
     await page.locator("#detail .subagent-item").first.click()
-    await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("$0.006 USD")
+    await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("USD 0.006")
     await playwright.async_api.expect(page.locator("#session-record-meta")).to_contain_text("この記録")
     await page.locator("#detail .detail-back").click()
-    await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("$3.0007 USD")
+    await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("USD 3.0007")
     await _wait_screen_requests_consumed(page, ("/api/sessions/events",))
     listings = await page.evaluate("window.__screenRequests.completed['/api/sessions/list']")
     delegate = next((harness.root.parent / "codex" / "sessions").rglob("*.jsonl"))
@@ -152,13 +152,13 @@ async def test_parent_child_and_delegate_cost_scope(screen_harness: _ScreenHarne
             + "\n"
         )
     await serve_sessions.deliver_record(harness.sessions_context.state, "browser-test", "codex", str(delegate))
-    await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("$3.0014 USD")
+    await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("USD 3.0014")
     assert await page.evaluate("window.__screenRequests.completed['/api/sessions/list']") == listings
     if width == 320:
         await page.locator("#sessions-menu-btn").click()
     await page.locator("#sessions .session-tree-toggle").first.click()
     await page.locator('#sessions .session-item[data-engine="codex"]').click()
-    await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("$0.0014 USD")
+    await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("USD 0.0014")
     await playwright.async_api.expect(page.locator("#session-record-meta")).to_contain_text("この記録")
     assert not await page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
 
@@ -222,10 +222,10 @@ async def test_cost_survives_detail_refreshes_while_estimating(screen_harness: _
         await playwright.async_api.expect(page.locator("#detail")).to_contain_text(f"追記{second}")
     assert len(cost_requests) == 1
     release.set()
-    await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("$3.0007 USD")
+    await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("USD 3.0007")
 
     await asyncio.wait_for(second_request.wait(), timeout=30)
-    await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("$3.0007 USD")
+    await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("USD 3.0007")
     assert len(cost_requests) == 2
 
 
@@ -261,6 +261,6 @@ async def test_opening_another_record_aborts_pending_cost(screen_harness: _Scree
         ):
             await page.locator('#sessions .session-item[data-engine="codex"]').click()
         await playwright.async_api.expect(page.locator("#detail")).to_contain_text("費用の委譲先")
-        await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("$0.0007 USD")
+        await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("USD 0.0007")
     finally:
         release.set()

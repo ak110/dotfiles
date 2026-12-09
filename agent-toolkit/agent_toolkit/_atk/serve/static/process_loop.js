@@ -14,7 +14,6 @@ const FOLLOW_TAIL_PX = 48;
 const LOAD_AHEAD_PX = 400;
 const scroller = document.getElementById("process-loop-app");
 const transcript = document.getElementById("process-loop-transcript");
-const stopped = document.getElementById("process-loop-stopped");
 let before = null;
 let loading = false;
 let generation = 0;
@@ -37,6 +36,8 @@ const statusSummary = document.getElementById("process-loop-status-summary");
 const statusValues = document.getElementById("process-loop-status-values");
 const statusAtText = document.getElementById("process-loop-status-at");
 const UNKNOWN = "未確認";
+const SUPERVISOR_STOPPED = "スーパーバイザーの停止";
+const ORCHESTRATOR_STOPPED = "オーケストレーターの停止";
 const amount = value => value == null ? UNKNOWN : `${value}件`;
 let statusPending = false;
 let statusAt = null;
@@ -68,16 +69,20 @@ function displayStatus(data) {
   const reason = data.reason;
   // 開いてすぐ、レーンが動いているかと自分の対応が要るかを読めるよう、この2つを要点の先頭に置く。  // pyfltr: allow-comment
   // 狭い画面でも対応の要る要因を先に読めるよう、該当する要因と判断を未確認の要因より前に置く。  // pyfltr: allow-comment
+  // pyfltr: allow-comment スーパーバイザーが止まっている間は他の要因を確かめられないため、停止と起動の手だけを示し、未確認の要因を並べない。
   const entries = Object.entries(data.actions);
   // pyfltr: allow-comment スーパーバイザーの失敗が続く操作は、通知から開いた時に理由と打てる手を読めるよう先頭に置く。
   const failures = (data.failures ?? []).map(failure => {
     const detail = [failure.since == null ? null : `${formatDisplayTime(failure.since * 1000)}から`, failure.shown || null].filter(Boolean);
     return `${failure.label}の失敗（${detail.join("、")}）` + (failure.hint ? `：${failure.hint}` : "");
   });
-  const actions = entries.filter(([, active]) => active).map(([name]) => name);
+  const supervisorStopped = data.actions[SUPERVISOR_STOPPED] === true;
+  const actions = entries.filter(([name, active]) => active && !(supervisorStopped && name === ORCHESTRATOR_STOPPED))
+    .map(([name]) => name === SUPERVISOR_STOPPED ? `${name}（atk wi process-loop run で起動）` : name);
   if (data.judgment) actions.push(`${data.judgment.text}（${formatDisplayTime(data.judgment.at * 1000)}）`);
-  actions.push(...entries.filter(([, active]) => active == null).map(([name]) => `${name}：${UNKNOWN}`));
-  if (!data.judgment_known) actions.push(`オーケストレーターの判断：${UNKNOWN}`);
+  const unknown = supervisorStopped ? [] : entries.filter(([, active]) => active == null).map(([name]) => name);
+  if (!supervisorStopped && !data.judgment_known) unknown.push("オーケストレーターの判断");
+  if (unknown.length) actions.push(`${UNKNOWN}: ${unknown.join("、")}`);
   const lines = [...failures, actions.join("、")].filter(Boolean);
   const summary = statusPairs([
     ["稼働中のレーン", data.lanes == null ? UNKNOWN : `${data.lanes}本` + laneDetail(data)],
@@ -203,7 +208,6 @@ function renderEvents(events) {
 
 function showPage(page) {
   before = page.before;
-  stopped.hidden = page.running;
 }
 
 // pyfltr: allow-comment 旧ホストの発話を新しいホストのものと読めないよう、読み直しの間は旧ホストの発話を外して読み込み中と示す。
@@ -325,7 +329,6 @@ async function refresh() {
       switchHost(wantedHost ?? page.host);
       return;
     }
-    stopped.hidden = page.running;
     const fresh = page.events.filter(event => isNewer(event.position));
     if (!fresh.length) return;
     // 空の表示から初めて発話が届いた時と、前回から読み足しの件数を超えて増えた時は、  // pyfltr: allow-comment

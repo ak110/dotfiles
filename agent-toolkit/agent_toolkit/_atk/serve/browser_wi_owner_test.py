@@ -135,7 +135,9 @@ async def test_owner_is_shown_only_once_in_detail_not_in_list(browser_harness: _
     await select.click()
     metadata = page.locator("#detail-dialog #detail-metadata")
     await playwright.async_api.expect(metadata.locator("dt").filter(has_text="owner")).to_have_count(1)
-    await playwright.async_api.expect(metadata).to_contain_text(f"会話@{_LONG_HOST}・所有者のホストが判定・着手から2日3時間")
+    await playwright.async_api.expect(metadata).to_contain_text(
+        f"conversation@{_LONG_HOST} owner_status=other_host elapsed=2d3h"
+    )
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -157,7 +159,7 @@ async def test_legacy_lease_detail_shows_the_owner_summary_once(browser_harness:
     await page.locator('.entry-select[data-key="legacy.md"]').click()
     metadata = page.locator("#detail-dialog #detail-metadata")
     await playwright.async_api.expect(metadata.locator("dt").filter(has_text="owner")).to_have_count(1)
-    await playwright.async_api.expect(metadata).to_contain_text("旧版の着手@elsewhere・所有者のホストが判定・着手から2時間")
+    await playwright.async_api.expect(metadata).to_contain_text("legacy@elsewhere owner_status=other_host elapsed=2h")
     await playwright.async_api.expect(metadata.locator("dt").filter(has_text="lease")).to_have_count(0)
     await playwright.async_api.expect(metadata).not_to_contain_text("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
 

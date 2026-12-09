@@ -124,6 +124,7 @@
 #usage-content .settings-host-rows > .settings-host-row > :is(label, :not(label)) { grid-column: 1; }
 #usage-content .settings-item-form .settings-host-row > .settings-row-note { text-align: end; }
 #usage-payg { margin-block-start: var(--space-5); }
+#usage-payg > .section-heading { margin-block-end: var(--space-3); }
 #usage-payg .payg-remote-status { margin-block: var(--space-2) 0; overflow-wrap: anywhere; }
 #usage-payg .payg-remote-status:empty { display: none; }
 #usage-payg .payg-host-row { padding-block: var(--space-2); }

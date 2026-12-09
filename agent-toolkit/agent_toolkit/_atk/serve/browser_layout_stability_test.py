@@ -1,0 +1,129 @@
+"""操作の前後で、操作していない要素が動かないことを実ブラウザーで確かめる。  pyfltr: allow-comment
+
+入力・読み込み・更新を画面ごとに行う。
+
+設定画面の入力と保存はbrowser_settings_layout_test.pyが確かめる。
+"""
+
+import playwright.async_api
+import pytest
+
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
+    _screen_harness_fixture,
+    _ScreenHarness,
+)
+from agent_toolkit._testing.serve_browser_layout_support import assert_aligned, assert_unmoved, element_boxes
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+    _browser_fixture,
+)
+
+pytestmark = [pytest.mark.browser]
+
+_WIDTHS = (1280, 390)
+
+
+async def _type_and_clear(locator: playwright.async_api.Locator, text: str) -> None:
+    await locator.press_sequentially(text, delay=30)
+    await locator.fill("")
+
+
+@pytest.mark.parametrize("width", _WIDTHS)
+@pytest.mark.cpu_limit(1.5, reason="WI画面で検索の入力と同期を実ブラウザーで行い、前後の位置を比べる")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_wi_search_typing_and_sync_keep_controls_in_place(screen_harness: _ScreenHarness, width: int) -> None:
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/")
+    await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
+    controls = page.locator(
+        "#screen-wi :is(#refresh-button, #create-button, .wi-display-mode, #search-input, #copy-all-button, .wi-entry-head)"
+    )
+    # pyfltr: allow-comment 通常表示で入力すると条件検索へ切り替わり条件の欄を開く（モードの切り替えで、仕様）。
+    # pyfltr: allow-comment 位置の不動は、条件検索へ切り替えた後の入力と、同期で確かめる。
+    await page.get_by_role("radio", name="条件検索", exact=True).check()
+    await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
+    before = await element_boxes(controls)
+    await _type_and_clear(page.locator("#search-input"), "zz")
+    await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
+    assert_unmoved(before, await element_boxes(controls), context=f"WIの検索の入力（幅{width}）")
+    async with page.expect_response(lambda response: "/api/sync" in response.url):
+        await page.locator("#refresh-button").click()
+    await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
+    assert_unmoved(before, await element_boxes(controls), context=f"WIの同期（幅{width}）")
+
+
+@pytest.mark.parametrize("width", _WIDTHS)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_list_search_typing_keeps_panes_in_place(screen_harness: _ScreenHarness, width: int) -> None:
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    for path, search, item in (
+        ("/wi-processing-lists", "#plans-filter", "#screen-plans .file"),
+        ("/sessions", "#sessions-filter", "#screen-sessions .session-item"),
+    ):
+        await page.goto(screen_harness.base_url + path)
+        await page.locator(item).first.wait_for(state="visible")
+        fixed = page.locator(f"{search}, .app-header, main h2:not(.visually-hidden)")
+        before = await element_boxes(fixed)
+        await _type_and_clear(page.locator(search), "zz")
+        await page.locator(item).first.wait_for(state="visible")
+        assert_unmoved(before, await element_boxes(fixed), context=f"{path}の検索の入力（幅{width}）")
+
+
+@pytest.mark.parametrize("width", _WIDTHS)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_process_loop_overlays_do_not_push_the_status(screen_harness: _ScreenHarness, width: int) -> None:
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/process-loop")
+    summary = page.locator("#process-loop-status-summary")
+    await playwright.async_api.expect(summary).not_to_contain_text("取得中")
+    fixed = page.locator(
+        "#process-loop-status, #process-loop-status-heading, #process-loop-status-summary, #process-loop-transcript"
+    )
+    before = await element_boxes(fixed)
+    for toggle in ("#process-loop-intervene > summary", "#process-loop-status-details > summary"):
+        await page.locator(toggle).click()
+        await page.wait_for_timeout(300)
+        assert_unmoved(before, await element_boxes(fixed), context=f"process-loopの{toggle}を開く（幅{width}）")
+
+
+@pytest.mark.parametrize("width", _WIDTHS)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_usage_refresh_keeps_toolbar_in_place(screen_harness: _ScreenHarness, width: int) -> None:
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/usage")
+    refresh = page.locator("#usage-refresh")
+    await playwright.async_api.expect(refresh).to_be_enabled()
+    fixed = page.locator("#usage-refresh, .usage-official-links, #usage-payg-heading")
+    before = await element_boxes(fixed)
+    await refresh.click()
+    await playwright.async_api.expect(refresh).not_to_have_attribute("aria-busy", "true")
+    assert_unmoved(before, await element_boxes(fixed), context=f"利用枠の再取得（幅{width}）")
+
+
+@pytest.mark.parametrize("width", _WIDTHS)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_body_text_starts_at_one_left_edge(screen_harness: _ScreenHarness, width: int) -> None:
+    """同じ画面の本文（見出し・要点・発話・空状態・重ねた欄の中身）の左端が1つにそろうことを確かめる。  pyfltr: allow-comment"""
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/process-loop")
+    await playwright.async_api.expect(page.locator("#process-loop-status-summary")).not_to_contain_text("取得中")
+    await page.locator("#process-loop-transcript > *").first.wait_for(state="visible")
+    await page.locator("#process-loop-intervene > summary").click()
+    edges = page.locator(
+        "#process-loop-status-heading, #process-loop-status-summary, #process-loop-transcript > :first-child,"
+        " #process-loop-intervene-form > :not([hidden]):first-of-type"
+    )
+    assert_aligned(await element_boxes(edges), context=f"process-loopの本文の左端（幅{width}）", check_width=False)
+
+    await page.goto(screen_harness.base_url + "/agents")
+    host = page.locator("#agents-hosts > section").first
+    await host.locator(".agent-host-heading").wait_for(state="visible")
+    await host.locator(".empty-state, .agent-list").first.wait_for(state="visible")
+    edges = host.locator(":scope > .agent-host-heading, .empty-state, .agent-list > li:first-child")
+    assert_aligned(
+        await element_boxes(edges), context=f"エージェントのホストの見出しと本文の左端（幅{width}）", check_width=False
+    )

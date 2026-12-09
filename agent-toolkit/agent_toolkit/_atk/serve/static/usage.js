@@ -234,7 +234,7 @@ function renderAccountSettings(section, engine, suffix, members) {
     const text = observed
       ? "このアカウントを識別できないため、アカウントごとの設定はできません。設定は既定値で動きます。"
       : "利用枠をまだ観測していません。観測すると、使用率とアカウントの設定がここに出ます。";
-    section.append(element("p", text, "secondary-text"));
+    section.append(element("p", text, observed ? "secondary-text" : "empty-state"));
     appendUnmovedNote(section, engine, members);
     return;
   }

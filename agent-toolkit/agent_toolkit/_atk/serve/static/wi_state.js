@@ -15,18 +15,12 @@ export const EDITABLE_STATES = new Set(['inbox', 'processing', 'hold', 'adopted'
 export const TERMINAL_STATES = new Set(['adopted', 'rejected']);
 export const DELETABLE_STATES = new Set(['inbox', 'processing', 'hold', 'adopted', 'rejected']);
 export const ENTRY_PAGE_SIZE = 100;
-// processingの項目の所有者の判定。時刻では戻さないため、判定と経過から続けるか戻すかをユーザーが決める。 pyfltr: allow-comment
-const OWNER_KIND_LABELS = {
-  conversation: '会話', delegate: '委譲先', lane: 'レーン', process_loop: '巡回', user: 'ユーザー', legacy: '旧版の着手'
-};
-const OWNER_STATUS_LABELS = {
-  alive: '稼働中', other_host: '所有者のホストが判定', unknown: '判定できない', ended: '終了（次の照会で戻る）'
-};
+// pyfltr: allow-comment processingの項目の所有者の判定。時刻では戻さないため、判定と経過から続けるか戻すかをユーザーが決める。
 export function ownerText(owner) {
   if (!owner) return '';
   const hours = Math.floor(owner.elapsed_seconds / 3600);
-  const elapsed = hours >= 24 ? `${Math.floor(hours / 24)}日${hours % 24}時間` : hours ? `${hours}時間` : `${Math.floor(owner.elapsed_seconds / 60)}分`;
-  return `${OWNER_KIND_LABELS[owner.kind] || owner.kind}@${owner.host}・${OWNER_STATUS_LABELS[owner.status] || owner.status}・着手から${elapsed}`;
+  const elapsed = hours >= 24 ? `${Math.floor(hours / 24)}d${hours % 24}h` : hours ? `${hours}h` : `${Math.floor(owner.elapsed_seconds / 60)}m`;
+  return `${owner.kind}@${owner.host} owner_status=${owner.status} elapsed=${elapsed}`;
 }
 // owner・旧形式のleaseは判定と経過を添えた要約を別に表示するため、生の値を重ねない。 pyfltr: allow-comment
 export const FRONTMATTER_EXCLUDED_KEYS = new Set(['type', 'origin_session', 'origin_locator', 'owner', 'lease']);

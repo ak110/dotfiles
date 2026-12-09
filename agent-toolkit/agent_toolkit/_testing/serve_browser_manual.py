@@ -1,18 +1,22 @@
 import argparse
 import asyncio
+import copy
 import datetime
 import json
 import os
 import subprocess
 import sys
+import typing
 from pathlib import Path
 
 import pytest
 
-from agent_toolkit._atk import config_settings
-from agent_toolkit._atk.serve import config, entry_index, timings
+from agent_toolkit._atk import config_screen, config_settings
+from agent_toolkit._atk.loop import orchestrator_identity, state_file
+from agent_toolkit._atk.serve import config, entry_index, process_loop_intervene, settings_routes, timings
 from agent_toolkit._common import host_homes, state_paths
 from agent_toolkit._common import private_notes as private_notes_store
+from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing import git_repository, isolation, wi_entry_files
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries, _write_session_records
@@ -116,10 +120,87 @@ def _manual_browser_main(argv: list[str]) -> int:
             atk.main(["serve", "--host", "127.0.0.1", "--port", str(args.port)])
         return 0
     plans = root / "plans"
-    app = _browser_app(root, plans)
     _seed_manual_browser(root, plans, root)
-    asyncio.run(app.run_task(host="127.0.0.1", port=args.port))
+    with pytest.MonkeyPatch.context() as patch:
+        app = _browser_app(root, plans, **_seed_manual_fixture_states(root, patch))
+        asyncio.run(app.run_task(host="127.0.0.1", port=args.port))
     return 0
+
+
+_REMOTE_HOST = "helios"
+
+
+def _seed_manual_fixture_states(root: Path, patch: pytest.MonkeyPatch) -> dict[str, typing.Any]:
+    """CLIでは作れない状態を合成する。  pyfltr: allow-comment
+
+    稼働中の委譲先、動いているスーパーバイザーと介入の対象、2台目のホストを用意する。
+
+    2台目のホストへのSSHと`atk`の起動は置き換え、実ホストへは接続しない。
+    """
+    supervisor = orchestrator_identity.supervisor_directory()
+    supervisor.mkdir(parents=True, exist_ok=True)
+    identity = ProcessIdentity.of(os.getpid())
+    if identity is not None:
+        (supervisor / state_file.HEARTBEAT).write_text(
+            json.dumps({"pid": os.getpid(), "process": identity.payload()}), encoding="utf-8"
+        )
+    work = root / "work"
+    for name in ("alpha", "zeta"):
+        (work / name).mkdir(parents=True, exist_ok=True)
+    repos = {
+        "example.test/team/alpha": {
+            "edit": "allow",
+            "process_loop": True,
+            "path": str(work / "alpha"),
+            "short_name": "アルファ",
+        },
+        "example.test/team/zeta": {"edit": "allow", "process_loop": True, "path": str(work / "zeta")},
+    }
+
+    def run_atk(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(command, 0, json.dumps(repos), "")
+
+    patch.setattr(process_loop_intervene, "run_with_timeout", run_atk)
+    config_settings.save_config({"remote_hosts": json.dumps([_REMOTE_HOST])})
+    local_snapshot = config_screen.settings_snapshot(root)
+
+    def remote_snapshot(_host: str, **_kwargs: object) -> tuple[dict[str, typing.Any], None]:
+        data = copy.deepcopy(local_snapshot)
+        data.pop("model_candidate_engines", None)
+        return data, None
+
+    def remote_update(_host: str, _payload: dict[str, typing.Any], _expected: object = None) -> None:
+        return None
+
+    patch.setattr(settings_routes, "_remote_snapshot", remote_snapshot)
+    patch.setattr(settings_routes, "_remote_update", remote_update)
+    return {
+        "remote_hosts": (_REMOTE_HOST,),
+        "ssh_runner": _manual_remote_runner,
+        "agent_listing": _manual_agent_listing,
+    }
+
+
+def _manual_agent_listing(_include_terminated: bool) -> list[dict[str, typing.Any]]:
+    return [
+        {
+            "id": "manual-root",
+            "status": "稼働中",
+            "engine": "claude",
+            "children": [
+                {"id": "manual-delegate", "tree_label": "└─ manual-delegate", "engine": "codex", "status": "running"},
+            ],
+        }
+    ]
+
+
+async def _manual_remote_runner(_host: str, op: str, _args: list[str]) -> str:
+    if op in {"agents-list", "agents-list-all"}:
+        root = {"id": "remote-root", "engine": "codex", "status": "running", "children": []}
+        return json.dumps({"roots": [root], "records": {}})
+    if op == "process-loop-running":
+        return json.dumps({"ok": True, "running": False})
+    return json.dumps({"ok": True, "entries": []})
 
 
 async def _wait_without_host_weekly_work(stop: asyncio.Event) -> None:
@@ -147,7 +228,11 @@ def _seed_manual_times(notes: Path, root: Path) -> None:
         ("20251201-235500-004.md", "冷却中のWI", now - datetime.timedelta(minutes=5)),
     ):
         path = wi_entry_files.entry_path(notes, filename)
-        cooldown = f"cooldown_until: {(now + datetime.timedelta(hours=2)).isoformat()}\n" if filename.endswith("004.md") else ""
+        cooldown = (
+            f"cooldown_until: {(now + datetime.timedelta(hours=2)).isoformat(timespec='seconds')}\n"
+            if filename.endswith("004.md")
+            else ""
+        )
         path.write_text(
             f"---\nstate: inbox\ntype: awi\ntarget_repo: example/repo\n{cooldown}---\n\n# {title}\n", encoding="utf-8"
         )

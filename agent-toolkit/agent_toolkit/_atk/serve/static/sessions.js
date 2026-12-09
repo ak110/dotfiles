@@ -147,7 +147,7 @@ function renderSessions() {
       host.append(head, tail);
     } else host.textContent = hostName;
     const startedAt = document.createElement("span");
-    startedAt.textContent = compact && time.startsWith(`${new Date().getFullYear()}-`) ? time.slice(5) : time;
+    startedAt.textContent = time;
     meta.append(host, startedAt);
     item.replaceChildren(cwd, meta);
 

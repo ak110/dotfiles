@@ -83,8 +83,7 @@ def targets() -> list[dict[str, str]]:
         if not isinstance(path, str) or not path:
             continue
         short = entry.get("short_name")
-        label = short if isinstance(short, str) and short.strip() else repo
-        rows.append({"repo": repo, "label": label, "path": path})
+        rows.append({"repo": repo, "short_name": short.strip() if isinstance(short, str) else "", "path": path})
     return rows
 
 

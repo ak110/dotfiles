@@ -79,7 +79,7 @@ process.stdout.write(JSON.stringify({
         "heading": "adopted",
         "metadata": [
             "answered:true",
-            "target_repo:example/repo",
+            "target_repo:repo",
             "updated_at:2026-09-04 10:11",
         ],
         "editHidden": False,

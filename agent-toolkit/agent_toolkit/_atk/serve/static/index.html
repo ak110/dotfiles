@@ -421,14 +421,16 @@
       <details id="process-loop-intervene">
         <summary>介入</summary>
         <form id="process-loop-intervene-form" class="process-loop-overlay" novalidate>
-          <p id="process-loop-intervene-host" class="secondary-text">スーパーバイザーの動くホストで<code>agent-toolkit:intervene</code>を起動します。</p>
-          <label for="process-loop-intervene-repo">対象リポジトリ</label>
-          <select id="process-loop-intervene-repo" name="path"></select>
-          <label for="process-loop-intervene-text">依頼文</label>
-          <textarea id="process-loop-intervene-text" name="text" rows="4" maxlength="8000" required></textarea>
-          <p id="process-loop-intervene-reason" class="notice notice-warning" hidden></p>
-          <p id="process-loop-intervene-result" class="notice" role="status" hidden></p>
-          <div class="form-actions"><button id="process-loop-intervene-submit" class="button-primary" type="submit">起動</button></div>
+          <p id="process-loop-intervene-reason" class="notice notice-warning" role="status" hidden></p>
+          <div id="process-loop-intervene-fields" hidden>
+            <p id="process-loop-intervene-host" class="secondary-text"></p>
+            <label for="process-loop-intervene-repo">対象リポジトリ</label>
+            <select id="process-loop-intervene-repo" name="path"></select>
+            <label for="process-loop-intervene-text">依頼文</label>
+            <textarea id="process-loop-intervene-text" name="text" rows="4" maxlength="8000" required></textarea>
+            <p id="process-loop-intervene-result" class="notice" role="status" hidden></p>
+            <div class="form-actions"><button id="process-loop-intervene-submit" class="button-primary" type="submit">起動</button></div>
+          </div>
         </form>
       </details>
       <details id="process-loop-status-details">
@@ -439,7 +441,6 @@
     <main id="process-loop-app" tabindex="-1" aria-labelledby="process-loop-heading">
       <h2 id="process-loop-heading" class="visually-hidden">process-loop</h2>
       <article id="process-loop-transcript" class="reading-column markdown-body" aria-busy="true"></article>
-      <p id="process-loop-stopped" class="reading-column notice notice-warning" hidden>スーパーバイザーが止まっています。起動するには<code>atk wi process-loop run</code>を実行します。</p>
     </main>
   </section>
 

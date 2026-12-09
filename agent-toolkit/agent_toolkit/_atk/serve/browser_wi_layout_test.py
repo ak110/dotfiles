@@ -80,7 +80,8 @@ async def test_work_item_shows_cooldown_but_opens_detail_for_deadline(browser_ha
         for fragments in geometry["bounds"]
     ), geometry
     await row.locator(".entry-select").click()
-    await expect(page.locator("#detail-metadata")).to_contain_text("2099-01-02T00:00:10+00:00")
+    # pyfltr: allow-comment 期限は生のISO8601ではなく、一覧・他画面と同じ書式で示す。
+    await expect(page.locator("#detail-metadata")).to_contain_text("cooldown_until2099-01-02 09:00")
 
 
 @pytest.mark.cpu_limit(
@@ -178,15 +179,23 @@ async def test_mobile_wi_list_starts_with_identifiable_entries(browser_harness: 
     assert row_box is not None
     kind_box = await row.locator(".entry-kind").bounding_box()
     assert kind_box is not None
-    assert filename_box["x"] < status_box["x"] < kind_box["x"] < target_box["x"] < summary_box["x"]
+    # pyfltr: allow-comment 狭幅では行を段に組み（ファイル名／ラベル・種別・リポジトリ／タイトル）、
+    # pyfltr: allow-comment 横スクロールせずに全ての列を読める。
+    assert filename_box["y"] < status_box["y"] < summary_box["y"]
+    assert abs(status_box["y"] - kind_box["y"]) < status_box["height"]
+    assert abs(status_box["y"] - target_box["y"]) < status_box["height"]
+    assert status_box["x"] < kind_box["x"] < target_box["x"]
+    assert all(
+        row_box["x"] <= box["x"] and box["x"] + box["width"] <= row_box["x"] + row_box["width"] + 1
+        for box in (filename_box, kind_box, status_box, target_box, summary_box)
+    )
     await expect(row.locator(".state-badge")).to_be_in_viewport(ratio=1)
     assert all(
         row_box["y"] <= box["y"] < row_box["y"] + row_box["height"]
         for box in (filename_box, kind_box, status_box, target_box, summary_box)
     )
-    await playwright.async_api.expect(row.locator(".filename-cell")).to_be_in_viewport()
-    await row.locator(".summary-cell").scroll_into_view_if_needed()
-    await playwright.async_api.expect(row.locator(".summary-cell")).to_be_in_viewport()
+    for cell in (".filename-cell", ".summary-cell", ".target-repo-cell"):
+        await playwright.async_api.expect(row.locator(cell)).to_be_in_viewport()
     assert row_box["y"] >= 0
     assert row_box["y"] + row_box["height"] <= 844
 

@@ -162,7 +162,6 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
         newest = events.filter(has_text=texts[-1])
         await expect(newest).to_be_in_viewport()
         assert await events.count() < len(texts)
-        await expect(page.locator("#process-loop-stopped")).to_be_hidden()
         await expect(page.locator(".screen:not([hidden]) nav.app-nav a[aria-current='page']")).to_have_text("process-loop")
 
         anchor = events.first
@@ -272,9 +271,10 @@ async def test_stopped_supervisor_shows_start_command(
         await page.locator("nav.app-nav").get_by_role("link", name="process-loop").click()
         assert page.url == f"http://127.0.0.1:{port}/process-loop"
         await expect(page.locator("#process-loop-transcript > .event").filter(has_text=texts[-1])).to_be_in_viewport()
-        stopped = page.locator("#process-loop-stopped")
-        await expect(stopped).to_be_visible()
-        await expect(stopped.locator("code")).to_have_text("atk wi process-loop run")
+        # pyfltr: allow-comment 停止と起動の手は要打ち手の1か所だけに示し、停止の結果として確かめられない要因を並べない。
+        actions = _summary_value(page.locator("#process-loop-status"), "要打ち手")
+        await expect(actions).to_have_text("スーパーバイザーの停止（atk wi process-loop run で起動）")
+        await expect(page.get_by_text("スーパーバイザーが止まっています")).to_have_count(0)
         assert await page.title() == "process-loop - atk serve"
 
 
@@ -448,7 +448,7 @@ async def test_status_updates_at_boundary_without_new_utterances(
         await expect(status).to_contain_text("1本")
         await expect(status).to_contain_text("6件（2枠、最長 12秒）")
         await expect(status).to_contain_text("5.00（2コア）")
-        await expect(status).to_contain_text("残りが減らない：未確認")
+        await expect(status).to_contain_text(re.compile(r"未確認: .*残りが減らない"))
         await expect(status).to_contain_text("ユーザー判断が必要")
         await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(texts[-1])
 
@@ -506,7 +506,7 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         (supervisor / "judgment.json").write_text("{broken", encoding="utf-8")
         now = start + 1800
         await page.clock.fast_forward(11_000)
-        await expect(actions).to_have_text("オーケストレーターの判断：未確認")
+        await expect(actions).to_have_text("未確認: オーケストレーターの判断")
         (supervisor / "judgment.json").write_text("{}", encoding="utf-8")
         records = [dict(kind="awi", ready=True, answered=None)]
         now = start + 3600
@@ -524,7 +524,7 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         await expect(status).to_contain_text(
             "採用 未確認（マージ用AWIを含めると 未確認）、統合済み（観測待ち） 未確認、新規 未確認"
         )
-        await expect(actions).to_contain_text("残りが減らない：未確認")
+        await expect(actions).to_contain_text(re.compile(r"未確認: .*残りが減らない"))
 
 
 @pytest.mark.cpu_limit(1.0, reason="レーン数の表示を2幅で描き、内訳を開いた状態を2つの高さで描き直して測る")
@@ -570,7 +570,7 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
         await page.set_viewport_size({"width": 320, "height": 640})
         await page.reload()
         actions = status.locator("dt", has_text="要打ち手").locator("xpath=following-sibling::dd[1]")
-        await expect(actions).to_contain_text("Codexのサブスクリプション委譲の停止：未確認")
+        await expect(actions).to_contain_text(re.compile(r"未確認: .*Codexのサブスクリプション委譲の停止"))
         await expect(actions).to_have_text(re.compile(r"^オーケストレーターの停止、"), timeout=1000)
         assert not await _within_status_without_scrolling(status, "稼働中のレーン"), "要打ち手が長い時にレーンの行が欄の外"
         await status.evaluate("element => { element.scrollTop = 0; }")
@@ -664,7 +664,6 @@ async def test_supervisor_on_another_host_is_shown_with_its_host(
         await page.set_viewport_size({"width": 360, "height": 640})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(texts[-1])
-        await expect(page.locator("#process-loop-stopped")).to_be_hidden()
         await expect(_summary_value(page.locator("#process-loop-status"), "要打ち手")).not_to_contain_text(
             "スーパーバイザーの停止、"
         )

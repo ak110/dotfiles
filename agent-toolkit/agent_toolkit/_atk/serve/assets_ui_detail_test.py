@@ -41,7 +41,8 @@ process.stdout.write(JSON.stringify({items, heading: elements['detail-state'].te
         "values",
     ]
     assert [item["className"] for item in result["items"]] == ["metadata-item"] * 8
-    assert result["items"][0]["value"] == "example/repo"
+    # pyfltr: allow-comment target_repoの値は略称で示し、URLはtitleに置く。
+    assert result["items"][0]["value"] == "repo"
     assert result["items"][1]["value"] == "web"
     assert result["items"][2]["value"] == "high"
     assert result["items"][3]["value"] == "saved-source-time"

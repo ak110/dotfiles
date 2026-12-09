@@ -368,7 +368,8 @@
   max-block-size: 60vh;
   overflow: auto;
   margin: 0;
-  padding: var(--space-2) var(--space-3);
+  /* pyfltr: allow-comment 重ねた欄の中身も、状況欄と発話の本文と同じ左端（本文の列の余白）から始める。 */
+  padding: var(--space-2) var(--page-gutter);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-small);
   background: var(--color-surface);
@@ -380,7 +381,7 @@
   gap: var(--space-1) var(--space-3);
 }
 #process-loop-status-values > div { display: contents; }
-#process-loop-intervene-form { display: grid; gap: var(--space-2); }
+#process-loop-intervene-form, #process-loop-intervene-fields:not([hidden]) { display: grid; gap: var(--space-2); }
 #process-loop-intervene-form :is(p, label) { margin: 0; }
 #process-loop-intervene-form label { font-weight: var(--weight-label); }
 /* pyfltr: allow-comment 狭い画面では見出しと要点の文字を小さくし、最初の表示で発話の本文を読める高さに抑える。 */
@@ -402,7 +403,6 @@
 @media (width <= 30rem) {
   #process-loop-transcript .event-audit > summary .event-kind { display: none; }
 }
-#process-loop-stopped { margin-block: 0 var(--space-4); }
 body[data-screen="agents"] {
   min-block-size: 100%;
   block-size: auto;
@@ -707,33 +707,12 @@ body[data-screen="agents"] {
 #session-search-count { font-variant-numeric: tabular-nums; }
 ::highlight(session-search) { background-color: Mark; color: MarkText; }
 
-#screen-sessions .session-tree-row[data-compact="true"] .session-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  block-size: calc(var(--control-height) + var(--space-3));
-  padding: 0 var(--space-2);
-  white-space: nowrap;
-}
-#screen-sessions .session-tree-row[data-compact="true"] .session-item .session-cwd {
-  flex: 1 1 auto;
-}
+/* pyfltr: allow-comment 一覧の行は計画の一覧と同じく、1段目に題名、2段目の左にホスト・右に日時を置く。 */
 #screen-sessions .session-tree-row[data-compact="true"] .session-item .session-directory {
   direction: rtl;
   text-align: left;
 }
-#screen-sessions .session-tree-row[data-compact="true"] .session-meta {
-  min-inline-size: 0;
-  margin-block-start: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  flex: 0 0 auto;
-  max-inline-size: 65%;
-}
-#screen-sessions .session-tree-row[data-compact="true"] .session-host {
-  display: inline-flex;
-  min-inline-size: 4.5ch;
-}
+#screen-sessions .session-host { display: inline-flex; min-inline-size: 0; }
 #screen-sessions .session-host > :first-child {
   min-inline-size: 0;
   overflow: hidden;

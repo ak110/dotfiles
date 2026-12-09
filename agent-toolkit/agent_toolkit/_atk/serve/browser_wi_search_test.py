@@ -88,7 +88,8 @@ async def test_repository_short_names_keep_filter_and_create_identifiers(
     await page.unroute(path, delay_repos)
     await expect(page.locator("#wi-effective-conditions")).to_contain_text(f"運用（{second}）")
     await expect(page.locator("#entry-list .entry-select")).to_have_text(["second.md"])
-    await expect(page.locator(".target-repo-identifier")).to_have_text(second)
+    # pyfltr: allow-comment 一覧のセルは略称だけを出し、同名の略称の区別は選択肢と条件表示だけで行う。
+    await expect(page.locator(".entry-row .target-repo-cell")).to_have_text("運用")
     await expect(page.locator(".entry-select")).to_have_attribute("title", second)
     await page.locator("#create-button").click()
     dialog = page.locator("#create-dialog")
