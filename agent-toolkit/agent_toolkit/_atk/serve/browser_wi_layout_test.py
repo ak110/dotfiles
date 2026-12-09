@@ -159,9 +159,7 @@ async def test_mobile_wi_list_starts_with_identifiable_entries(browser_harness: 
     table = page.get_by_role("table", name="ワークアイテム一覧", exact=True)
     expect = playwright.async_api.expect
     await expect(page.locator("#clear-filters-button")).to_be_hidden()
-    await expect(table.get_by_role("columnheader")).to_have_text(
-        ["ファイル名", "ラベル", "種別", "リポジトリ", "タイトル", "操作"]
-    )
+    await expect(table.get_by_role("columnheader")).to_have_text(["filename", "labels", "type", "target_repo", "title", "操作"])
     await expect(row.get_by_role("cell")).to_have_count(6)
     await expect(row.locator("time.row-update-time")).to_have_count(0)
     assert await row.locator(".entry-select").evaluate(

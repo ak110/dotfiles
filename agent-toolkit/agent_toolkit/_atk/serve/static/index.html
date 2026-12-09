@@ -154,8 +154,8 @@
       <div class="wi-table-scroll" tabindex="0" role="region" aria-label="ワークアイテム一覧のスクロール">
         <div class="wi-entry-table" role="table" aria-label="ワークアイテム一覧">
           <div class="wi-entry-head" role="row">
-            <span role="columnheader">ファイル名</span><span role="columnheader">ラベル</span><span role="columnheader">種別</span>
-            <span role="columnheader">リポジトリ</span><span role="columnheader">タイトル</span><span class="visually-hidden" role="columnheader">操作</span>
+            <span role="columnheader">filename</span><span role="columnheader">labels</span><span role="columnheader">type</span>
+            <span role="columnheader">target_repo</span><span role="columnheader">title</span><span class="visually-hidden" role="columnheader">操作</span>
           </div>
           <ul id="entry-list" class="entry-list" role="rowgroup"></ul>
         </div>
@@ -321,10 +321,10 @@
         <div id="delete-alert" class="dialog-message error-message notice notice-error" role="alert" hidden></div>
         <div id="delete-status" class="dialog-message success-message notice notice-success" role="status" hidden></div>
         <dl class="metadata">
-          <dt>対象</dt><dd id="delete-target"></dd>
-          <dt>状態</dt><dd><span id="delete-state" class="state-badge"></span></dd>
-          <dt>対象リポジトリ</dt><dd id="delete-target-repo"></dd>
-          <dt>要約</dt><dd id="delete-summary"></dd>
+          <dt>filename</dt><dd id="delete-target"></dd>
+          <dt>state</dt><dd><span id="delete-state" class="state-badge"></span></dd>
+          <dt>target_repo</dt><dd id="delete-target-repo"></dd>
+          <dt>title</dt><dd id="delete-summary"></dd>
         </dl>
         <label id="force-delete-row" class="force-confirmation" hidden>
           <input id="force-delete-confirmation" type="checkbox" aria-describedby="delete-error">
