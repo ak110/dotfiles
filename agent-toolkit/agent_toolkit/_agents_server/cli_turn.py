@@ -133,7 +133,8 @@ class CliTurnManager:
     def unavailable_reason(session: SessionState) -> str | None:
         """失敗で終了したsessionの除外理由として、CLIの標準エラー出力か失敗の本文を返す。
 
-        返却形式の回復を経た失敗は`message`を持たないため、形式の不足と本文の末尾を理由にする。  pyfltr: allow-comment
+        返却形式の回復を経た失敗は`message`を持たないため、形式の不足を理由にする。
+        本文はsessionの記録で読む。  pyfltr: allow-comment
         """
         error = engine_availability.failure_error(session)
         if error is None:
@@ -141,8 +142,7 @@ class CliTurnManager:
         if text := error.get("stderr") or error.get("message"):
             return str(text)
         if contract := error.get("resultContract"):
-            tail = diagnostic_excerpt(session.agent_message.strip(), tail_chars=300, collapse_whitespace=True, omission="…")
-            return f"{session.engine}の返却が形式を満たさない: {contract}（本文の末尾: {tail or '空'}）"
+            return f"{session.engine}の返却が形式を満たさない: {contract}"
         return f"{session.engine} CLI failed"
 
     def __init__(

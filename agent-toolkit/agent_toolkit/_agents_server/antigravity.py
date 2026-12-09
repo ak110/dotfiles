@@ -243,8 +243,9 @@ class AntigravityManager(CliTurnManager):
                     self._new_text.discard(session.session_id)
                     session.agent_message = ""
                 session.agent_message += text
-                # 上限の通知はモデル出力に数えず、起動の判定を終了まで待たせる。 pyfltr: allow-comment
-                session.model_output_observed = session.model_output_observed or antigravity_cli.quota_notice(text) is None
+                # 上限の通知になりうる最終行はモデル出力に数えず、起動の判定を終了まで待たせる。 pyfltr: allow-comment
+                pending = antigravity_cli.quota_notice_pending(session.agent_message)
+                session.model_output_observed = session.model_output_observed or not pending
                 session.set_progress(session.agent_message)
                 await self._notify_waiters()
         elif kind in {"tool_call", "agent_thought_chunk"}:

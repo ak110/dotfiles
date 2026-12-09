@@ -42,10 +42,18 @@ for line in sys.stdin:
         case "session/set_config_option":
             emit(id=message["id"], result={{}})
         case "session/prompt":
-            update = {{"sessionUpdate": "agent_message_chunk", "content": {{"type": "text", "text": {chunk!r}}}}}
-            emit(method="session/update", params={{"sessionId": "conv-1", "update": update}})
+            for text in {chunks!r}:
+                update = {{"sessionUpdate": "agent_message_chunk", "content": {{"type": "text", "text": text}}}}
+                emit(method="session/update", params={{"sessionId": "conv-1", "update": update}})
             emit(id=message["id"], result={{"stopReason": "end_turn"}})
 """
+
+# 通知が複数のチャンクに分かれても、起動の判定を終了まで待たせる。 pyfltr: allow-comment
+_CHUNKINGS = pytest.mark.parametrize(
+    "chunks",
+    [[_NOTICE_CHUNK], ["\n⚠ Third-party quota ", _NOTICE_CHUNK.split("quota ", 1)[1]]],
+    ids=["whole", "split"],
+)
 
 
 def _quota_session(message: str = _NOTICE_CHUNK) -> shared_state.SessionState:
@@ -80,9 +88,18 @@ def test_quota_record_is_retained_until_the_reset() -> None:
     now = datetime.datetime.now(datetime.UTC)
     retained = engine_availability.limit_retained_until(session, now)
     assert retained is not None and retained - now > datetime.timedelta(hours=150)
-    unknown = _quota_session("\n⚠ Third-party quota reached.\n")
-    assert engine_availability.limit_retained_until(unknown, now) is None
-    assert "次回リセット=不明" in (antigravity.AntigravityManager.unavailable_reason(unknown) or "")
+    for text in ("Third-party quota reached.", "Third-party quota reached. Resets in soon."):
+        unknown = _quota_session(f"\n⚠ {text}\n")
+        assert unknown.status == "failed"
+        assert engine_availability.limit_retained_until(unknown, now) is None
+        assert "次回リセット=不明" in (antigravity.AntigravityManager.unavailable_reason(unknown) or "")
+
+
+def test_reset_time_reads_days_and_rejects_a_notice_without_units() -> None:
+    now = datetime.datetime(2026, 12, 9, tzinfo=datetime.UTC)
+    days = antigravity_cli.quota_resets_at("Third-party quota reached. Resets in 2d3h.", now)
+    assert days == now + datetime.timedelta(days=2, hours=3)
+    assert antigravity_cli.quota_resets_at("Third-party quota reached. Resets in 2w.", now) is None
 
 
 @pytest.mark.parametrize(
@@ -90,13 +107,14 @@ def test_quota_record_is_retained_until_the_reset() -> None:
     [
         "状態: completed\n結果: 上限の通知文（⚠ Third-party quota reached）を調べた",
         "⚠ quota reached と書かれた行を引用した\n状態: completed",
+        "状態: completed\n結果: 試験の対象を調べた\n⚠ quota exceeded for the API under test",
     ],
 )
 def test_model_text_that_mentions_the_notice_is_not_a_quota_failure(message: str) -> None:
     assert _quota_session(message).status == "completed"
 
 
-def test_result_contract_failure_keeps_the_diagnostic_body() -> None:
+def test_result_contract_failure_reason_names_the_contract_without_the_body() -> None:
     session = shared_state.SessionState(
         session_id="conv-1",
         cwd=".",
@@ -106,25 +124,26 @@ def test_result_contract_failure_keeps_the_diagnostic_body() -> None:
         error={"resultContract": "状態の行がありません", "nextAction": "形式を直す"},
     )
     reason = cli_turn.CliTurnManager.unavailable_reason(session)
-    assert reason == "agyの返却が形式を満たさない: 状態の行がありません（本文の末尾: 途中まで調べた 最後の出力）"
+    assert reason == "agyの返却が形式を満たさない: 状態の行がありません"
     assert not candidate_exclusions.quota_exclusion("agy", reason)
 
 
-def _install_fake_agy(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _install_fake_agy(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, chunks: list[str]) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     fake = bin_dir / "agy"
-    fake.write_text(_FAKE_AGY.format(python=sys.executable, chunk=_NOTICE_CHUNK), encoding="utf-8")
+    fake.write_text(_FAKE_AGY.format(python=sys.executable, chunks=chunks), encoding="utf-8")
     fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("USERPROFILE" if os.name == "nt" else "HOME", str(tmp_path / "agy-home"))
 
 
+@_CHUNKINGS
 @pytest.mark.asyncio
 async def test_acp_quota_notice_fails_the_start_without_result_contract_recovery(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, chunks: list[str]
 ) -> None:
-    _install_fake_agy(tmp_path, monkeypatch)
+    _install_fake_agy(tmp_path, monkeypatch, chunks)
     async with antigravity.AntigravityManager() as backend:
         session = await backend.start("調査", str(tmp_path), "claude-sonnet-5-5", "medium")
         async with asyncio.timeout(10):
@@ -136,12 +155,13 @@ async def test_acp_quota_notice_fails_the_start_without_result_contract_recovery
         assert reason is not None and candidate_exclusions.quota_exclusion("agy", reason)
 
 
+@_CHUNKINGS
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 async def test_start_at_the_agy_limit_reports_a_quota_failure_and_records_it(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, chunks: list[str]
 ) -> None:
-    _install_fake_agy(tmp_path, monkeypatch)
+    _install_fake_agy(tmp_path, monkeypatch, chunks)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", asyncio.subprocess.create_subprocess_exec)
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 10.0)
     candidate = ("agy", "claude-sonnet-5-5", "medium")

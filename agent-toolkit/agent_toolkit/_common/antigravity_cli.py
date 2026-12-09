@@ -16,7 +16,8 @@ QUOTA_REASON_PREFIX = "agyの利用枠が上限に達している"
 
 # ACPは上限の拒否をJSON-RPCのerrorでなく、警告記号で始まる本文と`end_turn`で返す（agy 1.5.27）。 pyfltr: allow-comment
 _QUOTA_NOTICE = re.compile(r"⚠\s*(?P<notice>.*\bquota\b.*\b(?:reached|exceeded|exhausted)\b.*)", re.IGNORECASE)
-_RESETS_IN = re.compile(r"\bResets in (?=\d)(?:(?P<h>\d+)h)?(?:(?P<m>\d+)m)?(?:(?P<s>\d+)s)?", re.IGNORECASE)
+_QUOTA_MARK = re.compile(r"\bthird-party quota\b|\bResets in \d", re.IGNORECASE)
+_RESETS_IN = re.compile(r"\bResets in (?:(?P<d>\d+)d)?(?:(?P<h>\d+)h)?(?:(?P<m>\d+)m)?(?:(?P<s>\d+)s)?", re.IGNORECASE)
 
 CAPTURED_CREATIONFLAGS = windows_job.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
@@ -66,15 +67,20 @@ def event_session_id(payload: dict[str, Any]) -> str | None:
 def quota_notice(message: str) -> str | None:
     lines = [line.strip() for line in message.splitlines() if line.strip()]
     match = _QUOTA_NOTICE.fullmatch(lines[-1]) if lines else None
-    return match["notice"].strip() if match else None
+    return match["notice"].strip() if match and _QUOTA_MARK.search(match["notice"]) else None
+
+
+def quota_notice_pending(message: str) -> bool:
+    lines = [line.strip() for line in message.splitlines() if line.strip()]
+    return not lines or lines[-1].startswith("⚠")
 
 
 def quota_resets_at(notice: str, now: datetime.datetime) -> datetime.datetime | None:
     match = _RESETS_IN.search(notice)
-    if match is None:
+    if match is None or not any(match[name] for name in ("d", "h", "m", "s")):
         return None
-    hours, minutes, seconds = (int(match[name] or 0) for name in ("h", "m", "s"))
-    return now + datetime.timedelta(hours=hours, minutes=minutes, seconds=seconds)
+    days, hours, minutes, seconds = (int(match[name] or 0) for name in ("d", "h", "m", "s"))
+    return now + datetime.timedelta(days=days, hours=hours, minutes=minutes, seconds=seconds)
 
 
 def describe_quota(notice: str, resets_at: datetime.datetime | None) -> str:
