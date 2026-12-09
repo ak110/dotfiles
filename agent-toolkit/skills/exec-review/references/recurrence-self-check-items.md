@@ -33,3 +33,4 @@
 
 - 根拠規範: `agent-basics:agent-document-standards/references/agent-documents-additions.md`。
 - 元になった障害: WI `20261207-085840-001.md`（初版の条文とbugfixの相反）。
+  WI `20261208-194903-001.md`（一律の義務とした条文を、文面の矛盾だけを探すレビューが見逃した）。
