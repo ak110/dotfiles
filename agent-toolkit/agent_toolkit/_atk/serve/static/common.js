@@ -97,7 +97,8 @@ export function identifierElement(text, tag = "span") {
 
 // pyfltr: allow-comment 日本語の文に埋め込まれた英数字の連なり（コマンド、日時、理由のコードなど）を識別子として包む。
 // pyfltr: allow-comment 識別子を次の行へ送る時に行末へ開き括弧、行頭へ閉じ括弧・句読点が残らないよう、直前の開き括弧と直後の閉じ括弧・句読点を同じ単位にまとめる。
-const IDENTIFIER_RUN = /([（「『【〔［｛〈《]*)([\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?)([）」』】〕］｝〉》、。，．：；！？]*)/g;
+// pyfltr: allow-comment 連なりは区切りの記号（「未確認: …」の`:`など）から始めず、英数字を含まない連なりは識別子にしない。
+const IDENTIFIER_RUN = /([（「『【〔［｛〈《]*)((?![:;,.!?)\]}])[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?)([）」』】〕］｝〉》、。，．：；！？]*)/g;
 
 export function textWithIdentifiers(text) {
   const source = String(text ?? "");
@@ -105,6 +106,8 @@ export function textWithIdentifiers(text) {
   let last = 0;
   for (const match of source.matchAll(IDENTIFIER_RUN)) {
     const [whole, opening, identifier, closing] = match;
+    // pyfltr: allow-comment 記号だけの連なり（「要因 - なし」の`-`など）は識別子にせず、文の一部として扱う。
+    if (!/[0-9A-Za-z]/.test(identifier)) continue;
     if (match.index > last) nodes.push(source.slice(last, match.index));
     if (opening || closing) {
       const unit = document.createElement("span");

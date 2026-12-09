@@ -202,3 +202,24 @@ async def test_identifiers_are_not_broken_on_any_screen(screen_harness: _ScreenH
         await page.goto(screen_harness.base_url + path)
         await page.locator(ready).first.wait_for(state="visible")
         await assert_identifiers_unbroken(page, context=f"{path}（幅{width}）", minimum=minimum)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_symbol_only_runs_are_not_identifiers(screen_harness: _ScreenHarness) -> None:
+    """英数字を含まない記号だけの連なりは識別子にせず、記号だけが行頭へ送られないようにする。  pyfltr: allow-comment"""
+    page = screen_harness.page
+    await page.goto(screen_harness.base_url + "/process-loop")
+    parts = await page.evaluate(
+        """async () => {
+          const {textWithIdentifiers} = await import("./static/common.js");
+          return textWithIdentifiers("未確認: Claudeの停止、要因 - なし（2026-12-09 20:53から）").map(node =>
+            typeof node === "string" ? ["text", node] : [node.className, node.textContent]);
+        }"""
+    )
+    assert parts == [
+        ["text", "未確認: "],
+        ["identifier", "Claude"],
+        ["text", "の停止、要因 - なし"],
+        ["identifier-unit", "（2026-12-09 20:53"],
+        ["text", "から）"],
+    ], parts
