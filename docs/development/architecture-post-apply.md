@@ -25,6 +25,7 @@
   工程を追加する場合も同じ基準で付ける
 - `pytools/_internal/setup_commit_hook.py`の工程は、prekのpre-commitと配布プラグインのバージョンを確かめるpre-pushがGitディレクトリに無ければ入れ直す。
   両hookは本リポジトリの検査に必要なため、消えていれば毎回入れ直し、入れない設定は持たない。
+  prekが無い環境はdotfilesを開発に使っていないため、どちらのhookも入れず、案内もしない。
   ユーザーが`core.hooksPath`でGitディレクトリの外にhookを置いている時は、他のリポジトリと共有されうるため書き込まず、案内もしない
 
 ## Python依存環境の共有

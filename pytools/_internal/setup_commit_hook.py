@@ -4,16 +4,21 @@ pre-commitはprekの検査、pre-pushは配布プラグインのバージョン�
 hookが無いと、エージェントのセッションが設定する`core.hooksPath`の転送は何もせずに終わり、
 検査が何も出さずに省かれ、CIで初めて失敗が見つかる。
 両hookは本リポジトリの検査に必要なため、消えていればupdate-dotfilesのたびに入れ直す（入れない設定は持たない）。
+prekが無い環境はdotfilesを開発に使っていないため、どちらのhookも入れず、案内もしない。
+prekがあって導入できない時は、検査が省かれたままになるため案内する。
 既存のhookは変えない。ユーザーが`core.hooksPath`でGitディレクトリの外にhookを置いている時は、
 その先が他のリポジトリと共有されうるため書き込まず、案内もしない。
 pyfltr: allow-comment
 """
 
+import logging
 import os
 import shutil
 from pathlib import Path
 
 from pytools._internal import common, post_apply_outcome
+
+logger = logging.getLogger(__name__)
 
 _TAG = "commit hook"
 _CONFIG = ".pre-commit-config.yaml"
@@ -27,28 +32,27 @@ def run(root: Path | None = None) -> post_apply_outcome.PostApplyOutcome:
     root = root or common.find_dotfiles_root()
     if root is None or not (root / _CONFIG).is_file():
         return post_apply_outcome.PostApplyOutcome()
-    results = [_install_pre_commit(root), _install_pre_push(root)]
+    prek = _prek(root)
+    if prek is None:
+        logger.debug("prekが無いため、開発環境の無い環境としてhookを入れない: %s", root)
+        return post_apply_outcome.PostApplyOutcome()
+    results = [_install_pre_commit(root, prek), _install_pre_push(root)]
     return post_apply_outcome.PostApplyOutcome(
         changed=any(changed for changed, _ in results),
         notices=tuple(notice for _, notice in results if notice is not None),
     )
 
 
-def _install_pre_commit(root: Path) -> tuple[bool, post_apply_outcome.PostApplyNotice | None]:
+def _install_pre_commit(root: Path, prek: str) -> tuple[bool, post_apply_outcome.PostApplyNotice | None]:
     hook = _hook_path(root, "pre-commit")
     if hook is None or hook.exists():
         return False, None
-    prek = _prek(root)
-    result = (
-        None
-        if prek is None
-        else common.run_subprocess(
-            [prek, "install", "-c", _CONFIG], cwd=root, timeout=_TIMEOUT, tag=_TAG, env_overrides=_SESSION_CONFIG
-        )
+    result = common.run_subprocess(
+        [prek, "install", "-c", _CONFIG], cwd=root, timeout=_TIMEOUT, tag=_TAG, env_overrides=_SESSION_CONFIG
     )
     if result is not None and result.returncode == 0 and hook.exists():
         return True, None
-    detail = "prekが見つからない" if prek is None else (result.stderr.strip() if result is not None else "起動に失敗した")
+    detail = result.stderr.strip() if result is not None else "起動に失敗した"
     return False, _notice(root, hook, detail, f"prek install -c {_CONFIG}")
 
 

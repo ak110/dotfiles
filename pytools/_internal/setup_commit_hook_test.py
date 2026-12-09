@@ -1,5 +1,7 @@
+import logging
 import os
 import pathlib
+import sys
 
 import pytest
 from agent_toolkit._testing.git_repository import init_repository, run_git
@@ -45,8 +47,22 @@ def test_keeps_existing_hooks(repo: pathlib.Path) -> None:
     }
 
 
-def test_reports_install_commands_when_hooks_cannot_be_installed(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_skips_quietly_without_prek(
+    repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     monkeypatch.setattr(setup_commit_hook, "_prek", lambda _root: None)
+
+    with caplog.at_level(logging.DEBUG, logger=setup_commit_hook.__name__):
+        outcome = setup_commit_hook.run(repo)
+
+    assert not outcome.changed and not outcome.notices
+    assert not (repo / ".git/hooks/pre-commit").exists()
+    assert not (repo / ".git/hooks/pre-push").exists()
+    assert [record.levelno for record in caplog.records] == [logging.DEBUG]
+
+
+def test_reports_install_commands_when_hooks_cannot_be_installed(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(setup_commit_hook, "_prek", lambda _root: sys.executable)
     monkeypatch.setattr(pathlib.Path, "open", _deny_open)
 
     outcome = setup_commit_hook.run(repo)

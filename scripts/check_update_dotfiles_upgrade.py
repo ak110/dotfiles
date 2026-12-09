@@ -982,7 +982,7 @@ def main() -> int:
     except (OSError, ValueError, UpgradeCheckError) as error:
         old_argument = f' --old-ref "{args.old_ref}"' if args.old_ref is not None else ""
         print(
-            f"update-dotfilesの更新経路の検証に失敗した: {redact_secrets(str(error))}。上記の対処を行い、"
+            f"update-dotfilesの更新経路の検証に失敗した: {redact_secrets(str(error)).removesuffix('。')}。上記の対処を行い、"
             "uv run --no-cache --script scripts/check_update_dotfiles_upgrade.py "
             f'--platform {args.platform} --repo "{args.repo}"{old_argument}'
             "を再実行してください。解消しない場合はこの失敗ログをdotfilesの作者へ報告してください。",
