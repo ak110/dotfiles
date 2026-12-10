@@ -16,21 +16,32 @@ def _boot_id(root: pathlib.Path) -> str:
     return (root / "sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
 
 
+def _linux_stat(pid: int) -> tuple[bytes, int]:
+    try:
+        stat = (_PROC_ROOT / str(pid) / "stat").read_bytes()
+    except (FileNotFoundError, ProcessLookupError) as error:
+        raise psutil.NoSuchProcess(pid) from error
+    _, separator, tail = stat.rpartition(b")")
+    fields = tail.split()
+    if not separator or len(fields) < 20:
+        raise ValueError("プロセスのstatに状態と起動時刻がありません")
+    return fields[0], int(fields[19])
+
+
+def _linux_start_id(ticks: int) -> str:
+    return f"linux:{_boot_id(_PROC_ROOT)}:{ticks}"
+
+
 def start_id(process: psutil.Process) -> str | None:
     """Linuxではboot IDと起動ticksを返す。他OSではpsutilの世代識別を使う。"""
     if sys.platform.startswith("linux"):
         if not process.is_running():
             raise psutil.NoSuchProcess(process.pid)
-        boot = _boot_id(_PROC_ROOT)
-        try:
-            stat = (_PROC_ROOT / str(process.pid) / "stat").read_bytes()
-        except (FileNotFoundError, ProcessLookupError) as error:
-            raise psutil.NoSuchProcess(process.pid) from error
-
-        ticks = int(stat.rsplit(b")", 1)[1].split()[19])
+        _, ticks = _linux_stat(process.pid)
+        identifier = _linux_start_id(ticks)
         if not process.is_running():
             raise psutil.NoSuchProcess(process.pid)
-        return f"linux:{boot}:{ticks}"
+        return identifier
     if sys.platform == "darwin":
         # psutil自身もmacOSのPID世代判定にこの単調時刻を用いる。非公開APIへの依存はここに閉じる。
         if not process.is_running():
@@ -187,6 +198,10 @@ class ProcessIdentity:
 
     def exists(self) -> bool:
         try:
+            if sys.platform.startswith("linux") and isinstance(self.start_id, str) and self.start_id.startswith("linux:"):
+                # pyfltr: allow-comment 保持判定には同じstatの状態と世代を使う。操作対象の照合に使うmatchesは変えない。
+                status, ticks = _linux_stat(self.pid)
+                return status not in (b"Z", b"X", b"x") and _linux_start_id(ticks) == self.start_id
             process = psutil.Process(self.pid)
             return self.matches(process, conservative=True) and not terminated(process)
         except psutil.NoSuchProcess, psutil.ZombieProcess:

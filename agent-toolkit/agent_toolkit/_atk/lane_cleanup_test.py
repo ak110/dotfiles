@@ -903,7 +903,7 @@ def test_delete_keeps_lane_whose_returned_wi_is_not_proven_settled(
 def test_return_on_another_host_after_restart_does_not_reuse_the_old_return(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None
 ) -> None:
-    """返却の後に再着手し、別ホスト（この登録を持たない）で差し戻した処理回を、古い返却の記録で回収しない。
+    """返却の後に再着手し、別ホスト（この登録を持たない）で再び差し戻したWIを、古い返却の記録で回収しない。
 
     2026-12-10の実行レビューの再現（件名の並びだけで判定した版は終了0で作業ツリーを消した）。 pyfltr: allow-comment
     """
@@ -934,7 +934,7 @@ def test_return_on_another_host_after_restart_does_not_reuse_the_old_return(
 def test_owner_update_before_the_return_does_not_cancel_it(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None
 ) -> None:
-    """状態を変えない所有者の更新のcommitを挟んでも、同じ処理回の差し戻しで通常の回収ができる。  pyfltr: allow-comment"""
+    """状態を変えない所有者の更新のcommitを挟んでも、同じ着手からの差し戻しで通常の回収ができる。  pyfltr: allow-comment"""
     _repo, _record, worktree, notes = _settle_later(
         tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "processing"}, selection=False
     )
