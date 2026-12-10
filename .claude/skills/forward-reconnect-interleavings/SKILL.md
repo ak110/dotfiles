@@ -1,5 +1,5 @@
 ---
-verified-digest: 090487a230e72d35cc40473bd891914554522263817b1470d0cc672680c941b7
+verified-digest: 060793fe0ecece4e8cdc8c59d7e61eac64fa523412dc6994b6d85ac9c44b5075
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -7,7 +7,7 @@ description: >
   `forward`の再接続と接続前の再試行、`ensure_service`の予約・起動ロック・起動、
   `service_forward_link.py`の接続確立・終了）と、
   `service_generations.py`の`GenerationRegistry`の`reserve`・`publish`・`retire`の扱い、
-  `service_coordinator.py`の`ServiceCoordinator.tick`による同じ世代の受付の取り戻しを変える時と、
+  `service_coordinator.py`の`ServiceCoordinator.tick`による同じ世代の受付の取り戻し（旧版の世代へ戻された受付を含む）を変える時と、
   それらへ触れた変更を検査せずに統合した後に、受付世代の公開・退役・接続口の閉鎖・終了・起動ロックの全ての順序で、
   退役した旧コードの再予約と、接続口を閉じた公開先からの復旧の失敗が起きないかを確かめる時に起動する。
 verifies:
@@ -37,6 +37,8 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
   実際の索引と発見記録を使って、生存する先発の記録が上書きされず、先発の遅れた後処理が後発の記録を消さないことを確かめる。
   逆に、後発が生存する先発（常駐）を生存と判定できずに（アクセス拒否など）その記録を上書きした場合も検査する。
   常駐の`ServiceCoordinator.tick`による受付の取り戻しを、後発の終了処理（`withdraw_idle`、`remove_ready`、終了）と強制終了の各区切りへ入れた6通りである。
+  後発の終了後に旧版の世代の`GenerationRegistry.restore`が受付を戻す場合も検査する。
+  後発の終了の後の`restore`・`remove_ready`・`retire`の全ての並び（6通り）の各区切りへ常駐の点検を入れた30通りである。
   プロセスの生死は代用する。
   通常の試験（`make test`、CI）にも全件で入る。
 - 出力はシナリオごとに、順序の数、所要、終了コードと起動の回数の分布、違反した性質と最初の反例（手順の列）である。
@@ -92,11 +94,17 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 | 性質4（受付先を戻さない）: 公開済みの受付先は、更新候補の再予約と通常接続の索引予約のどの順序でも、最後に公開した世代から変わらない | 性質1と同じ（予約だけで受付先が旧世代へ戻る） |
 | 性質5（同世代の生存する先発を守る）: 同じ世代の後発は、先発を生存と判定できる間はその発見記録を上書きできず、先発の遅れた後処理は後発の記録を消さない | 生存する先発の記録が失われて接続先を見失うか、後発の記録が消えて稼働中の受付先を見失う |
 | 性質6（上書きされた常駐の取り戻し）: 後発が先発を生存と判定できずに（アクセス拒否など）発見記録を上書きした場合、上書きされた常駐は、後発の生存中は記録を変えず、後発の終了後の点検で受付と発見記録を取り戻し、後発の遅れた終了処理はそれを消さない | 受付が終了したプロセスを指したまま残り、照会と停止が失敗し、常駐の自動再開の監視も止まる |
+| 性質7（旧版へ戻された受付の取り戻し）: 性質6の上書きの後、後発の終了を旧版の世代の`restore`が検出して受付を旧版へ戻し、後発が退役を記録しても、常駐は最後の点検で自分の世代を受付先へ戻し、退役の印を残さない | 同じ版の常駐が受付を持たないまま受付口を保持し、同じ版の新しい起動が`Address already in use`で失敗し続ける |
 
 `_violations`が性質1〜3を判定し、性質1の起動時点の判定は`launch`の代用が行う。
 性質4は`test_pending_update_and_ordinary_reconnect_keep_one_current_generation`が判定する。
 性質5は`test_same_generation_discovery_keeps_live_owner_and_survives_late_cleanup`が判定する。
 性質6は`test_resident_reclaims_same_generation_only_after_duplicate_exits`が判定する。
+性質7は`test_resident_reclaims_from_older_generation_in_every_order`が判定する。
+
+生存の判定は代用し、全ての主体が同じ名前空間で動く前提とする（`process_visible`は`process_alive`と同じ値を返す）。
+名前空間の違う後発が先発を生存と判定できない原因は、`_common/service_alive.py`の印（flock）で除いた。
+その印の判定と、名前空間の違う記録への`ensure_service`の扱いは、`service_acceptance_namespace_test.py`の単体の試験が確かめる。
 
 ## 結果
 
@@ -111,6 +119,8 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 | `switch-shutdown` | 78 | 全て終了コード0、起動1回 |
 | `new-style-switch-shutdown` | 78 | 全て終了コード0、起動1回 |
 
+性質7の30通りは全て、最後の点検で常駐の世代が受付先に戻り、退役の印が無い（2026-12-10、合計49件の試験が成功）。
+
 検査が働くことは、作業ツリーのコードへ次の変異を一時的に適用して確かめてから戻した。
 
 - 修正前のコード（`01e31f5c1^`の`service_forward.py`。再接続で公開先のrootから`ensure_service`を呼ぶ）: `switch`と`switch-shutdown`で性質1が破れた。
@@ -122,6 +132,8 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 - 取り戻しを持たない修正前の`service_coordinator.py`では、性質6の6通りのうち実行した5通りが失敗した（最後の点検で常駐が受付先へ戻らない。残る1通りは`--maxfail=5`で打ち切られた）。
   取り戻しの側の生存確認を外す変異は違反にならない。
   後発が生存する間は`GenerationRegistry.write_ready`の生存確認が書き込みを拒むためである。
+- 旧版から取り戻す処理（`_reclaim_from_older`）を持たない修正前の`service_coordinator.py`・`service_generations.py`では、性質7の30通りのうち実行した5通りが失敗した（`--maxfail=5`で打ち切り）。
+  反例: 後発の終了、`restore`の後、最後の点検でも受付は旧版の世代に残った。
 
 追加の3場面は、接続口の閉鎖後に起動ロックを保持する処理がいない場合、起動を試す間に公開先が進む場合、世代切替後にホスト要求への応答がない場合を扱う。
 修正前のコードでは、`unlocked-shutdown`で生存中の相手へ再び接続し、`new-style-switch-shutdown`で無進捗の判定が働いて終了コード1になる順序があった。

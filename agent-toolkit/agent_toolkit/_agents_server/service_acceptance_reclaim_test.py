@@ -138,3 +138,54 @@ async def test_unpublished_startup_does_not_take_acceptance(tmp_path: pathlib.Pa
     assert not await coordinator.tick()
     current = GenerationRegistry(tmp_path).current()
     assert current is not None and current["process"] == _DUPLICATE
+
+
+_OLDER = "300:older"
+
+
+async def _restored_to_older(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> ServiceCoordinator:
+    """上書きした起動の終了で受付が旧版の世代へ戻り、上書きした起動が退役を記録した順序。  pyfltr: allow-comment"""
+    _liveness(monkeypatch, {_RESIDENT})
+    registry = GenerationRegistry(directory)
+    registry.reserve("older", directory, "0.9.0")
+    registry.publish("older", endpoint="older-endpoint", process=_OLDER)
+    coordinator = await _resident(directory, service_context.ServiceManagers(state_root=directory))
+    assert await coordinator.tick()
+    duplicate = {"generation": "same", "process": _DUPLICATE, "endpoint": "duplicate-endpoint"}
+    _liveness(monkeypatch, {_DUPLICATE, _OLDER})
+    registry.write_ready(duplicate)
+    registry.publish("same", endpoint=duplicate["endpoint"], process=_DUPLICATE)
+    _liveness(monkeypatch, {_RESIDENT, _OLDER})
+    restored = registry.restore()
+    assert restored is not None and restored["generation"] == "older"
+    registry.remove_ready("same", _DUPLICATE)
+    registry.retire("same", _DUPLICATE)
+    assert registry.generations()["same"]["retired"]
+    return coordinator
+
+
+@pytest.mark.asyncio
+async def test_resident_reclaims_acceptance_restored_to_older_generation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2026-12-10、受付が旧版の世代へ戻った後、常駐が取り戻さず、同じ版の起動が失敗し続けた。  pyfltr: allow-comment"""
+    coordinator = await _restored_to_older(tmp_path, monkeypatch)
+
+    assert await coordinator.tick()
+    current = GenerationRegistry(tmp_path).current()
+    assert current is not None
+    assert (current["generation"], current["process"], current["ready"]) == ("same", _RESIDENT, True)
+    assert not current.get("retired")
+    assert json.loads((tmp_path / "same.json").read_text(encoding="utf-8"))["process"] == _RESIDENT
+    assert not coordinator.registration_lost()
+
+
+@pytest.mark.asyncio
+async def test_resident_does_not_reclaim_from_newer_generation(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    coordinator = await _restored_to_older(tmp_path, monkeypatch)
+    with agents_generation_index.locked_index(tmp_path) as data:
+        data["generations"]["older"]["version"] = "2.0.0"
+
+    await coordinator.tick()
+    current = GenerationRegistry(tmp_path).current()
+    assert current is not None and current["generation"] == "older"

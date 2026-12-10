@@ -233,6 +233,8 @@ def _explore_one(scenario: str, prefix: list[int], tmp_path: pathlib.Path) -> _O
         patch.setattr(service_transport, "plugin_caller", lambda caller, _root: caller)
         patch.setattr(service_transport, "namespace", lambda _caller: directory)
         patch.setattr(service_transport, "process_alive", process_alive)
+        # pyfltr: allow-comment 全ての主体は同じ名前空間で動くため、生存するプロセスはこの名前空間から確かめられる。
+        patch.setattr(service_transport, "process_visible", process_alive)
         patch.setattr(service_forward.time, "sleep", wait_for_exit)
         patch.setattr(service_transport, "connect", connect)
         patch.setattr(service_transport, "send", lambda _peer, _payload: None)
@@ -443,5 +445,70 @@ def test_resident_reclaims_same_generation_only_after_duplicate_exits(
         assert current is not None
         assert (current["process"], current["endpoint"], current["ready"]) == (resident["process"], "resident", True)
         assert json.loads(ready.read_text(encoding="utf-8"))["process"] == resident["process"]
+
+    asyncio.run(scenario())
+
+
+_AFTER_EXIT = ("restore", "cleanup", "retire")
+_OLDER_RESTORES = [(order, attempt) for order in itertools.permutations(_AFTER_EXIT) for attempt in range(len(_AFTER_EXIT) + 2)]
+
+
+@pytest.mark.parametrize(("order", "attempt"), _OLDER_RESTORES)
+def test_resident_reclaims_from_older_generation_in_every_order(
+    order: tuple[str, ...], attempt: int, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """後発の終了後に旧版の世代が受付を戻す順序と、後発の後処理・常駐の点検の全ての合流。  pyfltr: allow-comment
+
+    後発の生存中は受付を変えず、最後の点検で常駐が自分の世代を受付先へ戻し、後発の遅れた退役・後処理はそれを消さない。
+    """
+    registry = GenerationRegistry(tmp_path)
+    resident = {"generation": "A", "process": "100:1", "endpoint": "resident", "server_instance": "resident"}
+    duplicate = {"generation": "A", "process": "200:2", "endpoint": "duplicate"}
+    older = "300:3"
+    live = {resident["process"]}
+    monkeypatch.setattr(agents_generation_index, "generation_process_alive", live.__contains__)
+    monkeypatch.setattr(service_transport, "process_alive", live.__contains__)
+    registry.reserve("O", tmp_path, "0.9.0")
+    registry.publish("O", endpoint="older", process=older)
+    coordinator = ServiceCoordinator(
+        {**registry.reserve("A", tmp_path, _VERSION), **resident},
+        tmp_path,
+        service_context.ServiceManagers(state_root=tmp_path),
+        Mock(activate=AsyncMock()),
+        Mock(),
+    )
+    coordinator.record_discovery()
+
+    async def scenario() -> None:
+        await coordinator.publish()
+        assert await coordinator.tick()
+        live.update({older, duplicate["process"]})
+        live.discard(resident["process"])
+        registry.write_ready(duplicate)
+        registry.publish("A", endpoint=duplicate["endpoint"], process=duplicate["process"])
+        live.add(resident["process"])
+        for index, step in enumerate((*("exit", *order)[:attempt], "reclaim", *("exit", *order)[attempt:])):
+            if step == "reclaim":
+                await coordinator.tick()
+            elif step == "exit":
+                live.remove(duplicate["process"])
+            elif step == "restore":
+                registry.restore()
+            elif step == "cleanup":
+                registry.remove_ready("A", duplicate["process"])
+            else:
+                registry.retire("A", duplicate["process"])
+            current = registry.current()
+            assert current is not None, (index, step)
+            if duplicate["process"] in live:
+                assert current["process"] == duplicate["process"], (index, step)
+            else:
+                assert current["process"] in (resident["process"], older, duplicate["process"]), (index, step)
+        assert await coordinator.tick()
+        current = registry.current()
+        assert current is not None
+        assert (current["generation"], current["process"], current["ready"]) == ("A", resident["process"], True)
+        assert not current.get("retired")
+        assert json.loads((tmp_path / "A.json").read_text(encoding="utf-8"))["process"] == resident["process"]
 
     asyncio.run(scenario())

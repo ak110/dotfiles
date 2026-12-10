@@ -151,6 +151,21 @@ class GenerationRegistry:
         self._record_acceptance_change("publish", before, after)
         return after
 
+    def clear_displaced_retirement(self, generation: str, process: str) -> bool:
+        """世代の記録が終了した別のプロセスを指す時、その退役の印を外し、外せたかを返す。  pyfltr: allow-comment
+
+        続けて`publish`で、生きている`process`をこの世代の受付先として記録し直す。
+        """
+        with self._locked() as data:
+            entry = data["generations"].get(generation)
+            if entry is None:
+                return False
+            recorded = entry.get("process")
+            if recorded == process or agents_generation_index.generation_process_alive(recorded):
+                return False
+            entry.pop("retired", None)
+            return True
+
     def confirm_handover(self, generation: str, process: str) -> None:
         """旧世代が会話と資源を持たないと確認した結果を、今回の受付先に残す。"""
         with self._locked() as data:

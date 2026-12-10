@@ -542,6 +542,8 @@ class ServiceCoordinator(ServiceSessionControl):
         if self._current()["generation"] != self.generation:
             await restore_generation(self.registry)
         current = self._current()
+        if current["generation"] != self.generation and not self._updates and await self._reclaim_from_older(current):
+            current = self._current()
         await self.gate.observe_current(current)
         for identifier in tuple(self._pending_restores):
             if self._conversation(identifier) is None:
@@ -609,6 +611,33 @@ class ServiceCoordinator(ServiceSessionControl):
             or agents_generation_index.generation_process_alive(process)
         ):
             return False
+        return await self._republish(process)
+
+    async def _reclaim_from_older(self, current: dict) -> bool:
+        """受付が旧版の世代へ戻された時、自分の世代を受付先へ戻し、戻せたかを返す。  pyfltr: allow-comment
+
+        上書きした起動の終了を受付の復元が検出すると、受付は生存する旧版の世代へ移り、自分の世代の記録は未公開に戻る。
+        上書きした起動が退役を記録していれば`retired`も付くが、この常駐の退役ではないため取り戻しを妨げない。
+        受付が自分より新しい版の世代にある時は、正規の更新なので取り戻さない。
+
+        2026-12-10、受付が旧版の世代へ戻った後、同じ版の常駐が受付を取り戻さず、同じ版の起動が失敗し続けた。
+        """
+        if not self._discovery_written or not self._accepted or self.retire_requested:
+            return False
+        entry = (await run_file_operation(self.registry.generations)).get(self.generation)
+        if entry is None:
+            return False
+        process = entry.get("process")
+        if process in (None, self.target["process"]) or agents_generation_index.generation_process_alive(process):
+            return False
+        version = agents_generation_index.version_tuple
+        if version(current["version"]) >= version(entry["version"]):
+            return False
+        if not await run_file_operation(self.registry.clear_displaced_retirement, self.generation, self.target["process"]):
+            return False
+        return await self._republish(process)
+
+    async def _republish(self, displaced: object) -> bool:
         try:
             await run_file_operation(self.registry.write_ready, self.target)
             accepted = await run_file_operation(
@@ -627,7 +656,7 @@ class ServiceCoordinator(ServiceSessionControl):
         _LOG.warning(
             "同じ世代の終了した起動が上書きした受付を取り戻しました: generation=%s 上書きした起動=%s",
             self.generation,
-            process,
+            displaced,
         )
         return accepted["generation"] == self.generation and accepted["process"] == self.target["process"]
 
