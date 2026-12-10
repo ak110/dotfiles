@@ -131,11 +131,11 @@ class CodexManager(typing.Protocol):
     async def interrupt(self, session: SessionState) -> None: ...
 
     async def _start_reply_locked(
-        self, session: SessionState, prompt: str
+        self, session: SessionState, prompt: str, *, provider_retry: bool = False
     ) -> tuple[str, dict[str, Any], BaseException | None]: ...
 
     async def _start_reply_accepted(
-        self, session: SessionState, prompt: str
+        self, session: SessionState, prompt: str, *, provider_retry: bool = False
     ) -> tuple[str, dict[str, Any], BaseException | None]: ...
 
     async def _wait_after_steer_rejection(self, session: SessionState, expected_turn_id: str, client: Any) -> str: ...

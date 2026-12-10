@@ -96,6 +96,7 @@ class SessionState:
     protocol_warnings: list[str] = dataclasses.field(default_factory=list)
     turn_start: turn_state.TurnStart = turn_state.TurnStart.UNSENT
     codex_start_requested: bool = False
+    codex_reply_reconciled: bool = False
     codex_reply_start: turn_state.CodexReplyStart | None = dataclasses.field(default=None, repr=False)
     interrupt_requested: bool = False
     turn_end: turn_state.TurnEnd = turn_state.TurnEnd.IN_PROGRESS

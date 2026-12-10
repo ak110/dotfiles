@@ -30,6 +30,7 @@ pytestmark = [
         ("other_body_after_read", "reply_ambiguous", "unconfirmed"),
         ("lookup_failure", "reply_ambiguous", "unconfirmed"),
         ("other_id", "reply_ambiguous", "unconfirmed"),
+        ("rpc_rejection", "reply_ambiguous", "unconfirmed"),
         ("duplicate", "reply_ambiguous", "unconfirmed"),
         ("early_completed", "reply_started", "accepted"),
         ("silent", "reply_started", "accepted"),
@@ -131,27 +132,118 @@ async def test_codex_reply_delivery(
             assert len(fake.events("turn/start")) == original_count + 1
 
 
-async def test_caller_cancelled_after_write_keeps_delivery_unconfirmed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, _backend, fake):
+@pytest.mark.parametrize("stage", ["before_write", "after_write", "during_read"])
+async def test_caller_cancelled_in_each_delivery_stage(stage: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, backend, fake):
         monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
         session_id = (await manager.start("plan", "初回", str(tmp_path)))["session_id"]
         await _wait_terminal(manager, session_id, fake)
-        fake.log_path.with_suffix(".reply-scenario").write_text("silent", encoding="utf-8")
-        body = {"prompt": "完了前に応答を待つのをやめる指示", "delivery_id": "cancel-after-write"}
+        case = fake.log_path.with_suffix(".reply-scenario")
+        case.write_text("matched" if stage == "during_read" else "silent", encoding="utf-8")
+        boundary = asyncio.Event()
+        if stage == "before_write":
+
+            async def hold_reset(*_args):
+                boundary.set()
+                await asyncio.Future()
+
+            monkeypatch.setattr(backend, "_reset_before_reply", hold_reset)
+        elif stage == "during_read":
+            client = backend._clients[session_id]
+            request_rpc = client.request
+
+            async def hold_read(method, params=None, **kwargs):
+                if method == "thread/read":
+                    boundary.set()
+                    await asyncio.Future()
+                return await request_rpc(method, params, **kwargs)
+
+            monkeypatch.setattr(client, "request", hold_read)
+
+        body = {"prompt": "完了前に応答を待つのをやめる指示", "delivery_id": "cancel-during-delivery"}
         request = asyncio.create_task(mcp_tools.send_message(session_id, **body))
         try:
             async with asyncio.timeout(5):
-                while len(fake.events("turn/start")) != 2:
-                    await asyncio.sleep(0.01)
+                if stage == "after_write":
+                    while len(fake.events("turn/start")) != 2:
+                        await asyncio.sleep(0.01)
+                else:
+                    await boundary.wait()
             shown = await mcp_tools.show_session(session_id)
-            assert shown["status"] == "starting"
+            assert shown["status"] == ("running" if stage == "during_read" else "starting")
             with pytest.raises(ActionableError, match="session is running"):
                 await mcp_tools.stop_session(session_id)
         finally:
             request.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await request
-        assert manager._deliveries().known(session_id, body["delivery_id"]) == "unconfirmed"
-        assert (await mcp_tools.send_message(session_id, **body))["delivery"] == "reply_ambiguous"
-        assert (await mcp_tools.send_message(session_id, **{**body, "delivery_id": "other"}))["delivery"] == "reply_ambiguous"
-        assert len(fake.events("turn/start")) == 2
+        if stage == "before_write":
+            assert manager.sessions[session_id].status == "completed"
+            assert len(fake.events("turn/start")) == 1
+        else:
+            assert manager._deliveries().known(session_id, body["delivery_id"]) == "unconfirmed"
+            assert (await mcp_tools.send_message(session_id, **body))["delivery"] == "reply_ambiguous"
+            assert (await mcp_tools.send_message(session_id, **{**body, "delivery_id": "other"}))[
+                "delivery"
+            ] == "reply_ambiguous"
+            assert len(fake.events("turn/start")) == 2
+
+
+@pytest.mark.parametrize("caller", ["initial", "cold_resume"])
+async def test_late_lifecycle_recovers_non_reply_turn(caller: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, _backend, fake):
+        case = fake.log_path.with_suffix(".reply-scenario")
+        if caller == "initial":
+            case.write_text("late_lifecycle", encoding="utf-8")
+            session_id = (await manager.start("plan", "初回の要求", str(tmp_path)))["session_id"]
+        else:
+            session_id = (await manager.start("plan", "初回の要求", str(tmp_path)))["session_id"]
+            await _wait_terminal(manager, session_id, fake)
+            assert await manager.stop(session_id) == {}
+            case.write_text("late_lifecycle", encoding="utf-8")
+            assert (await manager.send_message(session_id, "保持外から再開"))["delivery"] == "reply_ambiguous"
+
+        session = manager.sessions[session_id]
+        assert session.turn_start_ambiguous and not session.turn_id
+        turn_id = fake.events("turn/start")[-1]["turn"]
+        await fake.complete_turn(session_id, turn_id)
+        async with asyncio.timeout(5):
+            while not session.result_available:
+                await asyncio.sleep(0.01)
+        assert session.status == "completed" and session.turn_id == turn_id
+
+
+@pytest.mark.parametrize("transport", ["direct", "relay"])
+@pytest.mark.parametrize("observed", ["active", "completed"])
+async def test_evidence_with_disconnected_reader(
+    transport: str, observed: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = service_io.Runtime("G1", {"generation": "G1", "process": "test"}, ResourceBroker("G1"))
+    scope = service_io.bind(runtime) if transport == "relay" else contextlib.nullcontext()
+    with scope:
+        async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, backend, fake):
+            session_id = (await manager.start("plan", "先のturn", str(tmp_path)))["session_id"]
+            session = await _wait_terminal(manager, session_id, fake)
+            client = backend._clients[session_id]
+            request = client.request
+            reader_error = OSError("切断の対照")
+            fake.log_path.with_suffix(".reply-scenario").write_text(f"reader_failed_{observed}", encoding="utf-8")
+
+            async def lose_reader(method, params=None, **kwargs):
+                result = await request(method, params, **kwargs)
+                if method == "turn/start":
+                    monkeypatch.setattr(client, "_reader_failure", reader_error)
+                return result
+
+            monkeypatch.setattr(client, "request", lose_reader)
+            prompt, delivery_id = "応答と元のreaderを失う追送", "lost-reader"
+            assert (await manager.send_message(session_id, prompt, delivery_id=delivery_id))["delivery"] == "reply_started"
+            assert session.turn_id == fake.events("turn/start")[-1]["turn"]
+            assert manager._deliveries().known(session_id, delivery_id) == "accepted"
+            await backend._handle_client_failure(reader_error, client)
+            assert session.status == ("running" if observed == "active" else "completed")
+            assert session.turn_completed == (observed == "completed")
+            assert (await manager.send_message(session_id, prompt, delivery_id=delivery_id))["delivery"] == "reply_duplicate"
+            if observed == "active":
+                await _wait_terminal(manager, session_id, fake)
+            assert session.status == "completed" and len(fake.events("turn/start")) == 2

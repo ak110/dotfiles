@@ -292,6 +292,7 @@ def initialize_turn(session: SessionState, *, reset_progress: bool = True, prese
     session.protocol_warnings = []
     session.turn_start = turn_state.TurnStart.UNSENT
     session.codex_start_requested = False
+    session.codex_reply_reconciled = False
     session.interrupt_requested = False
     session.record_turn_running()
     if not preserve_waits:

@@ -235,7 +235,7 @@ class CodexNotificationsMixin:
             )
         ):
             return affected
-        if session.turn_start_ambiguous and not session.turn_id:
+        if session.turn_start_ambiguous and not session.turn_id and not session.codex_start_requested:
             return affected
         if notification_turn_id is not None and session.turn_id and notification_turn_id != session.turn_id:
             return affected
@@ -547,8 +547,10 @@ class CodexNotificationsMixin:
         detail = str(error) or error.__class__.__name__
         changed = False
         for session in self._client_sessions(client):
-            if session.codex_reply_start is not None or (
-                not session.turn_id and (session.codex_start_requested or session.turn_start_ambiguous)
+            if (
+                session.codex_reply_start is not None
+                or session.codex_reply_reconciled
+                or (not session.turn_id and (session.codex_start_requested or session.turn_start_ambiguous))
             ):
                 continue
             if not session.terminal or session.failure_pending_completion:

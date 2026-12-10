@@ -49,7 +49,9 @@ class CodexRepliesMixin:
     AppServerManagerへ合成して使うため、各メソッドでは合成後の共有状態と他の責務を参照する。
     """
 
-    async def send_message(self: CodexManager, session: SessionState, prompt: str) -> dict[str, Any]:
+    async def send_message(
+        self: CodexManager, session: SessionState, prompt: str, *, provider_retry: bool = False
+    ) -> dict[str, Any]:
         """実行中turnへ追加指示を送り、終了競合時は同じthreadのreplyを開始する。"""
         validate_prompt(prompt)
         async with self._input_turn_control(session):
@@ -63,12 +65,12 @@ class CodexRepliesMixin:
             ):
                 resume_waits.finalize_pending_result(session, touch=False)
             if session.awaiting_auto_resume and session.pending_result is not None:
-                delivery, status, _ = await self._start_reply_locked(session, prompt)
+                delivery, status, _ = await self._start_reply_locked(session, prompt, provider_retry=provider_retry)
                 return {"delivery": delivery, "previous_result": {}, **status}
             if session.terminal:
                 previous_result = self._capture_result(session)
                 previous_turn = session.turn_seq
-                delivery, status, error = await self._start_reply_locked(session, prompt)
+                delivery, status, error = await self._start_reply_locked(session, prompt, provider_retry=provider_retry)
                 if error is not None and delivery not in {"reply_failed", "reply_ambiguous"}:
                     raise error from None
                 result = {
@@ -103,7 +105,7 @@ class CodexRepliesMixin:
                 if outcome == "completed":
                     previous_result = self._capture_result(session)
                     previous_turn = session.turn_seq
-                    delivery, status, error = await self._start_reply_locked(session, prompt)
+                    delivery, status, error = await self._start_reply_locked(session, prompt, provider_retry=provider_retry)
                     if error is not None and delivery not in {"reply_failed", "reply_ambiguous"}:
                         raise error from None
                     return {
@@ -155,7 +157,7 @@ class CodexRepliesMixin:
         client = self._owned_client(session)
         if client is None:
             failed = self._clients.get(session.session_id)
-            if failed is None or getattr(failed, "reader_failure", None) is None:
+            if session.codex_reply_reconciled or failed is None or getattr(failed, "reader_failure", None) is None:
                 raise ActionableError(
                     "Codex App Server client is unavailable for interrupt",
                     next_action=KILL_NOT_DELIVERED_NEXT_ACTION,
@@ -205,6 +207,8 @@ class CodexRepliesMixin:
         self: CodexManager,
         session: SessionState,
         prompt: str,
+        *,
+        provider_retry: bool = False,
     ) -> tuple[str, dict[str, Any], BaseException | None]:
         await launch_requests.reject_stale_role_reply(session)
         await codex_weekly_reserve.check_reply(
@@ -220,7 +224,7 @@ class CodexRepliesMixin:
         session.retention_deadline = None
         try:
             async with gate.admit(new_turn=True, session_id=session.session_id) if gate else contextlib.nullcontext():
-                return await self._start_reply_accepted(session, prompt)
+                return await self._start_reply_accepted(session, prompt, provider_retry=provider_retry)
         finally:
             session.reply_start_pending = False
             if session.turn_seq == prior_turn and session.terminal:
@@ -231,6 +235,8 @@ class CodexRepliesMixin:
         self: CodexManager,
         session: SessionState,
         prompt: str,
+        *,
+        provider_retry: bool = False,
     ) -> tuple[str, dict[str, Any], BaseException | None]:
         """lock取得済みのsessionへreplyを開始し、公開状態と失敗分類を返す。"""
         held = resume_waits.HeldTurn.capture(session)
@@ -314,6 +320,10 @@ class CodexRepliesMixin:
                 session.touch()
             raise
         except Exception as exc:  # noqa: BLE001  # 送信失敗を結果へ変換する
+            if provider_retry and isinstance(exc, JsonRpcResponseError) and exc.method == "turn/start":
+                begin_reply(session, preserve_waits=held is not None)
+                await self._mark_failed(session, exc)
+                return "reply_failed", session.public_status(), exc
             if not self._turn_start_response_is_ambiguous(session, exc):
                 if held is not None:
                     held.restore(session)
@@ -363,6 +373,7 @@ class CodexRepliesMixin:
     ) -> None:
         session.error = None
         session.record_turn_started(turn_id)
+        session.codex_reply_reconciled = observed is not None
         runtime = service_io.current()
         if runtime is not None and runtime.started is not None:
             runtime.started(session)
@@ -377,7 +388,7 @@ class CodexRepliesMixin:
                 replaying_reply=reply,
             )
         session.codex_reply_start = None
-        if getattr(client, "reader_failure", None) is not None and not session.turn_completed:
+        if observed is None and getattr(client, "reader_failure", None) is not None and not session.turn_completed:
             await self._handle_client_failure(client.reader_failure, client)
         if runtime is not None and runtime.boundary is not None and session.turn_completed:
             runtime.boundary(session, client)

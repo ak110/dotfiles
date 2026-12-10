@@ -141,6 +141,11 @@ class _Server:
                 return []
             turns = self.reply_turns.get(thread_id, [])
             scenario = self.reply_scenario()
+            snapshot = self.log_path.with_suffix(".thread-read.json")
+            if scenario.startswith("reader_failed_") and snapshot.exists():
+                snapshots = json.loads(snapshot.read_text(encoding="utf-8"))
+                if snapshots["thread_id"] == thread_id:
+                    turns = snapshots["turns"]
             late = {"method": "turn/started", "params": {"threadId": thread_id, "turn": {"id": "unrelated-turn"}}}
             if scenario == "other_body_before_read":
                 self.send(late)
@@ -169,6 +174,9 @@ class _Server:
         self.record({"event": "turn/start", "thread": thread_id, "turn": turn_id, "text": text})
         started: dict[str, object] = {"method": "turn/started", "params": {"threadId": thread_id, "turn": {"id": turn_id}}}
         scenario = self.reply_scenario()
+        if scenario == "rpc_rejection":
+            self.send({"id": request_id, "error": {"code": -32600, "message": "turn/start rejected"}})
+            return []
         if scenario and scenario != "relay_loss":
             different_body = scenario.startswith("other_body")
             observed_id = "unrelated-turn" if different_body or scenario == "other_id" else turn_id
@@ -180,7 +188,7 @@ class _Server:
             }
             turn: dict[str, object] = {
                 "id": observed_id,
-                "status": "completed" if scenario == "early_completed" else "inProgress",
+                "status": "completed" if scenario in {"early_completed", "reader_failed_completed"} else "inProgress",
                 "items": [user, {"type": "agentMessage", "id": "answer", "text": "状態: completed"}],
             }
             if scenario != "lookup_failure":
@@ -188,13 +196,17 @@ class _Server:
                 turns.append(turn)
                 if scenario == "duplicate":
                     turns.append({**turn, "id": "duplicate-turn"})
+                if scenario.startswith("reader_failed_"):
+                    self.log_path.with_suffix(".thread-read.json").write_text(
+                        json.dumps({"thread_id": thread_id, "turns": turns}), encoding="utf-8"
+                    )
             if scenario == "early_completed":
                 self.send({"method": "turn/completed", "params": {"threadId": thread_id, "turn": turn}})
             if scenario == "other_body":
                 self.send({"method": "turn/started", "params": {"threadId": thread_id, "turn": turn}})
             if scenario != "silent":
                 self.send({"id": request_id, "result": {}})
-            if scenario == "early_completed" or different_body:
+            if scenario in {"early_completed", "reader_failed_completed"} or different_body:
                 return []
             if scenario == "other_id":
                 return [{"method": "turn/started", "params": {"threadId": thread_id, "turn": turn}}]
@@ -216,9 +228,10 @@ class _Server:
             "error": None,
             "items": [{"type": "agentMessage", "id": f"message-{turn_id}", "text": f"状態: completed\n結果: {text}"}],
         }
-        completion = threading.Thread(target=self._complete_turn, args=(thread_id, turn), daemon=True)
+        late_start = started if scenario == "late_lifecycle" else None
+        completion = threading.Thread(target=self._complete_turn, args=(thread_id, turn, late_start), daemon=True)
         self._pending.append(completion)
-        return [started]
+        return [] if late_start is not None else [started]
 
     def start_completions(self) -> None:
         for worker in self._pending:
@@ -226,7 +239,7 @@ class _Server:
             self._workers.append(worker)
         self._pending.clear()
 
-    def _complete_turn(self, thread_id: str, turn: dict[str, object]) -> None:
+    def _complete_turn(self, thread_id: str, turn: dict[str, object], late_start: dict[str, object] | None) -> None:
         release = self.log_path.with_name(f"{turn['id']}.release")
         self.record({"event": "turn/ready", "thread": thread_id, "turn": turn["id"], "release": str(release)})
         deadline = time.monotonic() + 30
@@ -238,6 +251,8 @@ class _Server:
                 f"試験側でFakeAppServer.complete_turn({thread_id!r}, {turn['id']!r})を呼び出し、"
                 "turn/ready記録のreleaseと解放ファイルの作成先が一致するか確認する。"
             )
+        if late_start is not None:
+            self.send(late_start)
         self.send({"method": "turn/completed", "params": {"threadId": thread_id, "turn": turn}})
 
     def close(self) -> None:

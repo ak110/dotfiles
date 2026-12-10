@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
@@ -97,6 +98,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
         prompt: str,
         *,
         result_recovery: bool = False,
+        codex_provider_retry: bool = False,
         child_delivery: ChildCompletionDelivery | None = None,
     ) -> dict[str, Any]:
         await run_file_operation(connection_limit.require_session_scope, session.session_id, self._state_root())
@@ -113,7 +115,11 @@ class ManagerResume(manager_registry.ManagerRegistry):
             send = backend.recover_result_contract
         else:
             cli_recovery = False
-            send = backend.send_message
+            send = (
+                functools.partial(backend.send_message, provider_retry=True)
+                if codex_provider_retry and isinstance(backend, codex.AppServerManager)
+                else backend.send_message
+            )
         ticket = None
         if cli_recovery or session.status != "running":
             launcher_id = await run_file_operation(self.launcher_session_id)
@@ -278,7 +284,9 @@ class ManagerResume(manager_registry.ManagerRegistry):
             pending = session.pending_result
             assert pending is not None
             try:
-                await self._send_with_resources(session, wrap_delivery_body(codex_providers.CONTINUE_PROMPT))
+                await self._send_with_resources(
+                    session, wrap_delivery_body(codex_providers.CONTINUE_PROMPT), codex_provider_retry=True
+                )
             except Exception:  # noqa: BLE001  # 送信失敗時は保留していた結果へ戻す
                 session.clear_hold()
                 session.status = pending["status"]
