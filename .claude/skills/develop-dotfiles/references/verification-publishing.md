@@ -9,7 +9,8 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
 ## 統合時の検証の実装と観測
 
 統合時の検証は`pyproject.toml`の`[tool.agent-toolkit.lane-integration]`が指す`scripts/pyfltr_precommit.py --integration`で、末尾に統合先の完全OIDを付けて実行する。
-`atk lane integrate`は`--run-verification`を付けた時だけこれを実行し、付けない時（既定）は担当が`--check-only`の`project_verification`のargvを承認HEADの作業ツリーで先に実行する。
+担当は統合準備の報告の前に、`--check-only`の`project_verification`のargvを承認HEADの作業ツリーで実行する。
+`atk lane integrate`は`--run-verification`を付けた時だけ、統合の時にも統合先と合成した候補でこれを再実行する。
 共有実行枠を1回取り、次の順に`pyfltr ci`を起動し、どれかが失敗したら後を起動しない。
 
 1. lint: 統合先から候補HEADまでに変わったファイルに、下の規則で選んだ試験ファイルを加えて渡す。
