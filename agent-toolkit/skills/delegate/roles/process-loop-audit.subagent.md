@@ -39,7 +39,7 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
 | オーケストレーターの会話 | `state.json`の`orchestrator`（現在）と`orchestrators`（世代、起動時刻、交代の理由、前任）を読み、各会話を`atk agents logs <会話ID>`で読む。前回の監査より後の発話は全文読む |
 | 起こしの配送 | `atk wi process-loop snapshot`の`oldest_pending_age_seconds`（届けるべき項目の最古の経過秒。伝言の無い監査結果を除く）と、`state.json`の`last_wake_at`（最後に起こしが届いた時刻か、後任を起動した時刻）と`pending` |
 | スーパーバイザーの出力 | `journalctl --user -u atk-process-loop.service --since "<前回の監査の時刻>"`。オーケストレーターへ送れなかった行も読む（サービスで動かしていない端末では読めないので、その旨を返却に書く） |
-| 改善点の受付 | `atk run-script improvement-intake -- list --undecided`（処置が無いか保留の受付だけ。全リポジトリが対象）。保留の滞留は各行の`captured_at`（処置の時刻は`decision.decided_at`）から数える。処置済みの根拠を読む時と、改善点が受付に記録されたかを照合する時は`--undecided`を外す |
+| 改善点の受付 | `atk run-script improvement-intake -- list --undecided`（処置が無いか保留の受付だけ。全リポジトリが対象）。保留の滞留は`captured_at`を持つ行だけ、その時刻（処置の時刻は`decision.decided_at`）から数え、`captured_at`が`null`の行（時刻の記録を始める前の受付）は滞留時間を未計測として別に数え、短い滞留と見なさない。処置済みの根拠を読む時と、改善点が受付に記録されたかを照合する時は`--undecided`を外す |
 | 伝言と担当の返却 | private-notesの`process-loop/messages/`（`/intervene`経由の伝言。配達の印は`atk wi process-loop tell --status <ID>`）、`events/`（担当のturn終了の本文）、`handoffs/`（交代の引き継ぎ） |
 | 定期の仕事の実施 | `periodic.json`（仕事ごとの前回の実施時刻） |
 | レーン | `atk wi process-loop snapshot`（スーパーバイザーが持つレーンと直近3時間に統合したレーンごとのWI件数、段階の時刻と所要、統合準備から統合までの待ち、統合許可・統合時検証の失敗・実行レビューの回数）、`atk lane delete --list`（全sessionの登録と前回の回収結果を読むだけで、削除しない）と、各登録の`reports/`。`lane delete --list`は全文を読まず、表の後の式で登録ごとに抜き出す |
