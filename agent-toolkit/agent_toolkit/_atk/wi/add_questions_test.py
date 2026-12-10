@@ -241,6 +241,44 @@ def test_public_question_requires_decision_fields(tmp_path, monkeypatch, capsys,
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 
+_STATE_QUESTION_FIELDS = (
+    "ユーザーにしか決められない点: 仕事の環境のdotfilesの版（その環境での観測）。\n"
+    "エージェントが代われない理由: 仕事の環境へはエージェントから接続できない。"
+)
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_public_question_without_how_to_check_is_rejected_with_both_forms(tmp_path, monkeypatch, capsys, dry_run):
+    """2026-12-08、状態を尋ねるUWIが確かめ方を書かずに保存され、ユーザーが確認手順を求めた。  pyfltr: allow-comment"""
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    message = f"更新済みですか？\n\n## 判断材料\n\n{_STATE_QUESTION_FIELDS}"
+    args = _cmd_add_args(tmp_path, message, source="test", entry_type=WI_TYPE_UWI, dry_run=dry_run)
+
+    with pytest.raises(SystemExit) as failed:
+        _run_public_add(args, notes, _FIXED_DT, tmp_path)
+
+    assert failed.value.code == 1
+    diagnostic = capsys.readouterr().err
+    assert "確かめ方:" in diagnostic and "ユーザーにしか決められない点:" not in diagnostic.split("次の操作")[0]
+    assert "そのまま貼り付けて実行できるコマンド" in diagnostic and "確かめ方: 不要（<理由>）" in diagnostic
+    assert "ユーザーへ操作を依頼する場合" in diagnostic
+    assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
+
+
+@pytest.mark.parametrize(
+    "how_to_check",
+    ["確かめ方: 各環境で `atk --version` を実行し、2.352.0以降なら「はい」。", "確かめ方: 不要（選好を尋ねる問い）。"],
+)
+def test_public_question_accepts_either_form_of_how_to_check(tmp_path, monkeypatch, how_to_check):
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    message = f"更新済みですか？\n\n## 判断材料\n\n{_STATE_QUESTION_FIELDS}\n{how_to_check}"
+    args = _cmd_add_args(tmp_path, message, source="test", entry_type=WI_TYPE_UWI, dry_run=True)
+
+    _run_public_add(args, notes, _FIXED_DT, tmp_path)
+
+
 def test_uwi_choice_question_type_is_saved_with_choices(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     notes = _prepare_notes(tmp_path, monkeypatch)
 

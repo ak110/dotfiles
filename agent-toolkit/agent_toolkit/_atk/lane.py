@@ -237,7 +237,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         help=(
             "統合と同じ判定で入力（manifest、WI集合、承認HEAD、WI: trailer）だけを確かめ、"
             "所有登録・統合先・レーンのbranchを変えない。統合準備の報告の前に使う。"
-            "合格すると統合時に実行するリポジトリの検証のargvをproject_verificationで返す。"
+            "合格するとリポジトリの検証のargvをproject_verificationで返す（--run-verificationの無い統合では担当が先に実行する）。"
         ),
     )
     integrate_parser.add_argument(

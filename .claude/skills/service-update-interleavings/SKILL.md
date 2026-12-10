@@ -1,5 +1,5 @@
 ---
-verified-digest: 5529bc60b8b765bad2c92d5fff06459561842120294256bb88404b90007c3560
+verified-digest: 80848943844838dcd5b00566aa0d9d3a7e63316f7ef6212b75690f8e70bbac31
 name: service-update-interleavings
 user-invocable: false
 description: >
@@ -140,7 +140,8 @@ WI 20261129-171031-001の完成条件も根拠にした。
 ## 追従
 
 - 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
-  本リポジトリではpyfltrの`ci`とcommit時の`fast`で記録を検査する。
+  本リポジトリでは、pyfltrの`ci`と`fast`のサブコマンド（`--review-static`、統合時の検証、CI、`make format`）が全スキルの記録を検査する。
+  commit時は`verification-records`のhookが変更に当たるスキルの記録だけを検査し、`pyfltr run --commands=fast`は照合しない。
   確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/service-update-interleavings/SKILL.md`で記録を進める。
 - 準備・監視へ新しい待ちや取消の経路を足した時は、外から与える出来事として手順へ加える。
   手順にしない待ちは、その中の順序が列挙されない。

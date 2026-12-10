@@ -335,7 +335,7 @@ def pull(private_notes: pathlib.Path, *, before_update: Callable[[], None] | Non
     """WI保存リポジトリを明示したupstreamへfast-forward同期する。
 
     不変条件表明: `repo_lock`保持下でのみ呼び出す。
-    remote未設定（`init_local_private_notes_repo`が生成したローカル管理リポジトリ等）の場合は
+    remote未設定（`init_local_private_notes_repo`が生成したローカル管理リポジトリなど）の場合は
     remote同期を省略し、旧予約形式の移行だけを実行する。
     fetchは共有状態の`FETCH_HEAD`を更新しうるが、統合対象は`@{u}`へ固定して
     他プロセスのfetchおよび`pull.rebase`設定から独立させる。
@@ -448,7 +448,7 @@ def commit_and_push(
     HEADをcommit前へ戻してから例外を送出する（拒否された着手を後の別の操作のpushで公開しないため）。
     `claim_originals`は着手で書き換える前の対象ファイルのindexと作業ツリーの内容（`claim_snapshot`）で、
     取り消しの後に書き戻して未commitの編集を保つ。
-    remote未設定（`init_local_private_notes_repo`が生成したローカル管理リポジトリ等）の場合は
+    remote未設定（`init_local_private_notes_repo`が生成したローカル管理リポジトリなど）の場合は
     commitのみ実行しpushをスキップする。
     `skip_push=True`の場合はcommitだけを実行し、remote設定時は未pushのcommitが残る警告と、
     後続の通常操作または`atk wi commit`でpushする手順を標準エラーへ出力する。

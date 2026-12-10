@@ -320,6 +320,24 @@ class _ReloadResponse(BaseModel):
     error_count: int = Field(ge=0)
 
 
+def _describe_expected(expected: dict[Path, tuple[str, str | None]]) -> str:
+    return json.dumps(
+        [{"name": name, "version": version, "path": str(path)} for path, (name, version) in sorted(expected.items())],
+        ensure_ascii=False,
+    )
+
+
+def _describe_loaded(plugins: list[Any]) -> str:
+    """応答の全項目を、原因の判定に要るキーだけで示す（別名・名前欠落の項目も空の応答と区別する）。  pyfltr: allow-comment"""
+    entries = [
+        {key: entry.get(key) for key in ("name", "version", "path", "source")}
+        if isinstance(entry, dict)
+        else {"type": type(entry).__name__}
+        for entry in plugins
+    ]
+    return json.dumps(entries, ensure_ascii=False)
+
+
 class ClaudePluginReloader:
     def __init__(self, options: dict[str, Any], loop: asyncio.AbstractEventLoop) -> None:
         self.options = options
@@ -743,12 +761,18 @@ class ClaudePluginReloader:
                 raise PluginReloadError("reload_pluginsの利用対象が不正。CLIの診断ログを確認する") from error
             if expected[path] != (item.name, item.version):
                 raise PluginReloadError(
-                    f"reload_pluginsのプラグイン名・バージョン・pathが入力と一致しない: {item.name}。導入状態を確認する"
+                    f"reload_pluginsのプラグイン名・バージョン・pathが入力と一致しない: {item.name}。"
+                    f"期待した入力: {_describe_expected(expected)}。"
+                    f"応答の全項目: {_describe_loaded(result.plugins)}。"
+                    "導入状態を確認する"
                 )
             loaded.add(path)
         if missing := expected.keys() - loaded:
             raise PluginReloadError(
-                f"reload_pluginsの応答に必要なプラグインがない: {sorted(map(str, missing))}。導入状態を確認する"
+                f"reload_pluginsの応答に必要なプラグインがない: {sorted(map(str, missing))}。"
+                f"期待した入力: {_describe_expected(expected)}。"
+                f"応答の全項目: {_describe_loaded(result.plugins)}。"
+                "導入状態を確認する"
             )
 
     def _reschedule(self) -> None:

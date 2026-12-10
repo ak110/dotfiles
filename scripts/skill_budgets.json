@@ -20,7 +20,5 @@
     "agent-toolkit/skills/report-to-user": 40000,
     "agent-toolkit/skills/review-session": 60000
   },
-  "allowances": {
-    "agent-toolkit/skills/draft-wi": 224506
-  }
+  "allowances": {}
 }

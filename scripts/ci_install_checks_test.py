@@ -56,6 +56,35 @@ def test_linux_distribution_check(tmp_path: Path, missing: str) -> None:
     assert process.returncode == (1 if missing else 0), process.stderr
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Linux導入jobのGNU timeoutで検証する")
+@pytest.mark.parametrize(("command_tail", "expected"), [("sleep 30", 124), ("exit 23", 23), ("exit 0", 0)])
+def test_linux_install_phase_keeps_bounded_redacted_diagnostics(tmp_path: Path, command_tail: str, expected: int) -> None:
+    process = subprocess.run(
+        [
+            "bash",
+            str(Path(__file__).with_name("ci_linux_phase.sh")),
+            "install",
+            "0.5s",
+            "bash",
+            "-c",
+            f"echo 'install.shの後処理'; echo 'token=example-install-value'; {command_tail}",
+        ],
+        env={**os.environ, "RUNNER_TEMP": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=10,
+    )
+    assert process.returncode == expected, process.stderr
+    saved = (tmp_path / "linux-diagnostics/install.log").read_text(encoding="utf-8")
+    for output in (saved, process.stdout):
+        assert "install.shの後処理" in output
+        assert f"終了コード={expected}" in output
+        assert "example-install-value" not in output and "[REDACTED]" in output
+    assert not list(tmp_path.glob("linux-phase.*"))
+
+
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh未インストール")
 @pytest.mark.parametrize("copy_code", [1, 8])
 @pytest.mark.parametrize("action_name", ["ci-test-windows", "ci-install-windows", "ci-update-dotfiles-upgrade-windows"])

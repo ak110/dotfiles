@@ -86,7 +86,7 @@ SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とC
 2. 次の任意の規範のうち、存在するものを全文読み、各条文の適用範囲に従う。
    - 作業の開始時に、ユーザー単位の`~/.claude/CLAUDE.md`と`~/.claude/rules/*.local.md`（ホスト固有の規範）。
    - 作業ディレクトリからファイルシステムのルートまでの各ディレクトリの`CLAUDE.local.md`と、同じディレクトリに`AGENTS.md`が無い場合の`CLAUDE.md`。
-   - 対象worktree直下の`.agents/skills/`と、作業内容に該当する`.claude/rules/`。
+   - 対象worktree直下の`.agents/skills/`と、作業内容に当てはまる`.claude/rules/`。
 3. 次は読む対象から除く。
    - `AGENTS.md`へ埋め込み済みの`~/.claude/rules/myprojects-common.md`と、Claude Code向けの一覧と同期方針を持つ`~/.claude/rules/myprojects.md`。
    - 旧い配布の残りである`~/.claude/rules/agent-toolkit/`（廃止したスキルを起動させる指示を含むため）。
@@ -127,7 +127,7 @@ SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とC
    WIは作らない（宛先のホストだけへ割り当てる経路が無いため）。
    作業をユーザーに頼まない。
 7. 明示の指示が無い限り、Officeファイルは原本を変えずに扱う。
-   共有原本の編集依頼だけでは途中状態の同期は認められないため、編集前に`agent-basics:writing-standards/SKILL.md`「共有Office文書の編集」を読む。
+   共有原本の編集依頼だけでは途中状態の同期は認められないため、編集前に`agent-basics:artifact-writing/SKILL.md`「共有Office文書の編集」を読む。
    CSVの符号化は利用側の仕様とcoding-standardsの符号化の基本原則に従って決める。
 
 ### 出力の上限と省略時の取り直し

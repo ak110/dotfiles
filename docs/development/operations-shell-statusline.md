@@ -21,7 +21,7 @@ Gitの状態だけで開発ツリーと判定すると、ビルド手段を持�
 開発ビルドの導入失敗後も後続の後処理は継続し、最終終了コードは1とする。
 GitHub Releaseからの取得は、作業ツリーの`rust/claude-statusline/Cargo.toml`のversionに対応する`statusline-v<version>`のReleaseを名指しする。
 `develop`で差分があり開発用のビルドに切り替えられない場合は、`origin/master`のversionを使う。
-作業ツリーの現在のbranchの上流（Gitのupstream追跡branch）が`origin/master`で、対応するReleaseが無い（HTTP 404）場合は、リリース手順がマージ前の公開を保証するため手順の破綻とし、既存バイナリを保持したまま後処理を失敗させる。
+作業ツリーの現在のbranchの上流（Gitのupstream追跡branch）が`origin/master`で、対応するReleaseが無い（HTTP 404）場合は、リリース手順がマージ前の公開を保証するため手順の不備とし、既存バイナリを保持したまま後処理を失敗させる。
 上流が`origin/master`以外（`origin/develop`など）の作業ツリーでは、公開前のversionを指すことがあるため、既存バイナリを保持して通知だけを出す。
 接続失敗・タイムアウト・HTTP 429・5xxは有限回（合計4回、待機は1秒からの指数）再試行し、再試行の後も続けば非致命として既存バイナリを保持する。
 

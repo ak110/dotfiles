@@ -4,7 +4,7 @@
 
 ## 失敗・警告の文面に次の操作がある
 
-- 根拠規範: `agent-basics:writing-standards/SKILL.md`「出力の基準」。
+- 根拠規範: `agent-basics:artifact-writing/SKILL.md`「出力の基準」。
 - 元になった障害: 導入の変更`982a6f75e`（2026年10月19日）。
 
 ## 共通機構の是正が作用する全種類に届く

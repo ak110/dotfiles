@@ -617,6 +617,61 @@ def _commit_times(
     return times
 
 
+_OTHER_TRANSITIONS = ("chore: hold ", "chore: unhold ", "chore: process ", "chore: remove ")
+
+
+def _transition_event(subject: str) -> str | None:
+    """commitの件名から項目の状態遷移を分類する。内容の編集・所有者の更新など状態を変えないcommitはNone。
+
+    pyfltr: allow-comment
+    """
+    if subject.startswith("chore: start processing "):
+        return "start"
+    if subject.startswith("chore: return ") and subject.endswith(" to inbox"):
+        return "return"
+    if subject.startswith(_OTHER_TRANSITIONS):
+        return "other"
+    return None
+
+
+def transition_positions(private_notes: pathlib.Path, paths: list[pathlib.Path]) -> dict[str, tuple[int, str]] | None:
+    """項目名ごとに、状態遷移のcommitの通し番号（1始まり）と最後の遷移の種類を返す。履歴を読めなければNone。
+
+    返却の記録が、同じ着手からの差し戻しを指すかを時計や件名の並びに依らず確かめるために使う。
+    遷移を重ねると番号が増えるため、記録した番号と今の番号が一致し最後が差し戻しなら、その後の遷移は無い。
+    pyfltr: allow-comment
+    """
+    if not paths:
+        return {}
+    relative = [path.relative_to(private_notes).as_posix() for path in paths]
+    names = {path.name for path in paths}
+    try:
+        result = _git_command.run(
+            ["log", "--format=%x1e%s", "--name-only", "-z", "HEAD", "--", *relative],
+            cwd=private_notes,
+            capture_output=True,
+            text=True,
+            timeout=10.0,
+            recover_stale_lock=False,
+        )
+    except OSError, subprocess.SubprocessError:
+        return None
+    if result.returncode:
+        return None
+    counts: dict[str, int] = dict.fromkeys(names, 0)
+    latest: dict[str, str] = {}
+    for block in result.stdout.split("\x1e")[1:]:
+        subject, _, files = block.partition("\n")
+        if (event := _transition_event(subject.strip("\0"))) is None:
+            continue
+        for raw in files.strip("\n\0").split("\0"):
+            name = pathlib.PurePosixPath(raw).name
+            if name in counts:
+                counts[name] += 1
+                latest.setdefault(name, event)
+    return {name: (counts[name], latest[name]) for name in latest}
+
+
 def unleased(private_notes: pathlib.Path) -> tuple[Unleased, ...]:
     paths = sorted(path for path, data in _processing(private_notes) if holder_of(data) is None)
     if not paths:

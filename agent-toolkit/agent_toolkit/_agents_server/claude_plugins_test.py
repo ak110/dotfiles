@@ -456,6 +456,35 @@ async def test_unchanged_input_reloads_without_copying(
         assert (mirror / "skills/content.md").read_text(encoding="utf-8") == "更新後の内容"
 
 
+@pytest.mark.parametrize("failure", ["missing", "version", "renamed", "nameless"])
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("manual_observer")
+async def test_reload_failure_reports_response_entries(tmp_path: Path, inventory: SimpleNamespace, failure: str) -> None:
+    root = _plugin(tmp_path / "cache/mine/agent-toolkit/1.0.0")
+    inventory.items = [_installed(root)]
+    options = _options(tmp_path, root)
+    async with claude_plugins.ClaudePluginReloader(options, asyncio.get_running_loop()) as reloader:
+        mirror = Path(options["plugins"][0]["path"])
+        response = _response(mirror)
+        if failure == "missing":
+            response["plugins"][0].update(path=str(root), source="agent-toolkit@mine")
+        elif failure == "version":
+            response["plugins"][0]["version"] = "0.0.0"
+        elif failure == "renamed":
+            response["plugins"][0].update(name="agent-toolkit-old", path=str(root))
+        else:
+            del response["plugins"][0]["name"]
+            response["plugins"][0]["path"] = str(root)
+        client = SimpleNamespace(_query=SimpleNamespace(_send_control_request=AsyncMock(return_value=response)))
+        with pytest.raises(claude_plugins.PluginReloadError) as raised:
+            await reloader.reload(client)
+        message = str(raised.value)
+        for entry in response["plugins"]:
+            for key in ("name", "path", "source"):
+                assert json.dumps(entry.get(key), ensure_ascii=False) in message
+        assert json.dumps(str(mirror.resolve()), ensure_ascii=False) in message
+
+
 @pytest.mark.parametrize("failure", ["error-count", "version", "missing", "unexpected", "shape"])
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("manual_observer")

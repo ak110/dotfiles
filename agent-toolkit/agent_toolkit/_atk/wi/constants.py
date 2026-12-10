@@ -191,7 +191,7 @@ DETAILED_SOURCES = ("add-awi-by-user", "process-user-comments", "implement")
 
 
 def requires_detail_for_plan(source: object) -> bool:
-    return source != "user" and source not in DETAILED_SOURCES
+    return source not in DETAILED_SOURCES
 
 
 def unrepairable_entry_next_action(name: str) -> str:

@@ -1,5 +1,5 @@
 ---
-verified-digest: e7be24838305f1b73261666b33cc794abfad76b733386b750ef288e4456a9ec5
+verified-digest: 3ec58cadc8066290f441ec208606ae6cf6627392ee01bdbb180757858ea9ab90
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -55,6 +55,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --
   - 状態の保存は省く。
     保存の前後で落ちた時の復帰は`supervisor_delivery_test.py`が確かめる。
   - 伝言の受付、配布物の更新、レーン、負荷の告知は起こさない。
+  - キューの再判定に添える処理量の集計（`Operations.throughput_shortfall`）は、本番の実装が失敗を行として返して例外を出さないため、代用は空を返す。
   - 管理サービスの起動し直し（`AgentsOperations._ensure_service`）は代用の外にあり、`runner_test.py`が確かめる。
   - 起動が未確定の間に終わった会話の行が、確定の前に担当の終了として届く順序は違反としない。
     確定した時に残っている項目を除くことだけを確かめる。
@@ -81,12 +82,13 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --
 ## 範囲と結果
 
 2026年12月10日、Linuxで全ての範囲に違反は無い。
+同日、キューの再判定の伝言へ処理量の未達の行を添える変更（`Operations.throughput_shortfall`の追加）の後にも全ての範囲（`short`・`wide`・`deep`、従量課金の有無）を再実行し、違反は無かった（所要は計約8分）。
 
 | 範囲 | 点検の回数 | 出来事と失敗の数 | 状態 | 実行した点検 | 所要 |
 | --- | --- | --- | --- | --- | --- |
-| `short` | 2 | 2 | 252 | 約2,200 | 1秒 |
-| `wide` | 3 | 3 | 約7,350 | 約132,000 | 45秒 |
-| `deep` | 4 | 2 | 7,996 | 約421,000 | 150秒 |
+| `short` | 2 | 2 | 237 | 約2,000 | 1秒 |
+| `wide` | 3 | 3 | 約6,650 | 約121,000 | 35秒 |
+| `deep` | 4 | 2 | 7,655 | 約385,000 | 115秒 |
 
 状態・点検・所要は、従量課金の有無のそれぞれ1回分である。
 点検5回・出来事と失敗2個は8分で終わらなかったため範囲に入れない。

@@ -109,3 +109,33 @@ def test_list_matches_repository_notations_and_reads_all_or_undecided(tmp_path, 
     capsys.readouterr()
     assert listed("--undecided") == {by_path["id"], short["id"], other["id"]}
     assert listed("--undecided", "--target-repo", str(worktree)) == {by_path["id"]}
+
+
+def test_list_shows_capture_and_decision_times(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(improvement_intake, "state_dir", lambda: tmp_path / "state")
+    times = iter(["2026-12-10T10:00:00+09:00", "2026-12-10T11:00:00+09:00", "2026-12-10T12:00:00+09:00"])
+    monkeypatch.setattr(improvement_intake, "_now", lambda: next(times))
+    body = tmp_path / "input.json"
+    body.write_text(
+        json.dumps({"target_repo": "github.com/example/repo", "intent": "試験", "observation": "止まる", "impact": "遅れる"}),
+        encoding="utf-8",
+    )
+    assert improvement_intake.main(["capture", "--body-file", str(body)]) == 0
+    identifier = json.loads(capsys.readouterr().out)["id"]
+    assert improvement_intake.main(["capture", "--body-file", str(body)]) == 0
+    assert json.loads(capsys.readouterr().out)["captured_at"] == "2026-12-10T10:00:00+09:00"
+    decide = ["decide", "--id", identifier, "--status", "waiting", "--reason", "保留"]
+    assert improvement_intake.main(decide) == 0
+    capsys.readouterr()
+    path = tmp_path / "state" / "improvement-intake.json"
+    records = json.loads(path.read_text(encoding="utf-8"))
+    records["legacy"] = {
+        "report": {"target_repo": "github.com/example/repo"},
+        "decision": {"status": "waiting", "reason": "旧", "wi": None},
+    }
+    path.write_text(json.dumps(records), encoding="utf-8")
+    assert improvement_intake.main(["list"]) == 0
+    rows = {row["id"]: row for row in json.loads(capsys.readouterr().out)}
+    assert rows[identifier]["captured_at"] == "2026-12-10T10:00:00+09:00"
+    assert rows[identifier]["decision"]["decided_at"] == "2026-12-10T12:00:00+09:00"
+    assert rows["legacy"]["captured_at"] is None and rows["legacy"]["decision"]["decided_at"] is None

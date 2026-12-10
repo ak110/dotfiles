@@ -61,7 +61,7 @@ def test_inputs_returns_declared_continuation_inputs(tmp_path: pathlib.Path, cap
             "optional_inputs": ["対象HEAD", "review_contract", "rewrite_map", "検証結果の返却原本"],
         }
     ]
-    result, guidance = _generate(tmp_path, capsys, {"kind": "inputs", "subagent_md_path": "usability-review"})
+    result, guidance = _generate(tmp_path, capsys, {"kind": "inputs", "subagent_md_path": "ui-ux-review"})
     assert result == 0
     assert guidance["continuations"] == []
 

@@ -613,6 +613,81 @@ def handoff_observations(record_path: pathlib.Path, names: set[str]) -> list[str
     return sorted(names)
 
 
+RETURNED_KEY = "returned_wis"
+_SETTLED_STATES = frozenset({"adopted", "rejected"})
+
+
+def record_returns(names: set[str], at: float) -> list[str]:
+    """明示的にinboxへ戻したWIを、そのWIを割り当てた登録へ返却として残し、残した割当識別子を返す。
+
+    回収の判定（`settled_wis`）が、成果を残さずに返したWIを割当の処置済みと見分けるための記録である。
+    差し戻しのcommitと同じprivate-notesのロックの中で呼び、その差し戻しの状態遷移の通し番号を残す。
+    最後の遷移が差し戻しでないWIと、履歴を読めないWIは残さない。
+    統合中で登録を書けない割当では例外になり、記録の無い割当は回収が従来どおり保持する。 pyfltr: allow-comment
+    """
+    rows = [row for row in list_resources()["records"] if names & set(allocation(dict(row["record"]))["lane_wis"])]
+    if not rows:
+        return []
+    notes = private_notes.default_private_notes()
+    paths = [path for name in sorted(names) if (path := _lease.unique_dated_entry_path(notes, name)) is not None]
+    found = _lease.transition_positions(notes, paths)
+    if found is None:
+        raise ValueError("private-notesの履歴を読めず、差し戻しの状態遷移の通し番号を取得できなかった")
+    positions = {name: count for name, (count, event) in found.items() if event == "return"}
+    recorded: list[str] = []
+    for row in rows:
+        if not set(positions) & set(allocation(dict(row["record"]))["lane_wis"]):
+            continue
+        path = pathlib.Path(row["record_path"])
+        with lane_locked(path, blocking=False):
+            record = json.loads(path.read_text(encoding="utf-8"))
+            returned = set(positions) & set(allocation(dict(record))["lane_wis"])
+            if not returned:
+                continue
+            kept = [entry for entry in record.get(RETURNED_KEY, []) if entry.get("wi") not in returned]
+            record[RETURNED_KEY] = [
+                *kept,
+                *({"wi": name, "at": at, "transitions": positions[name]} for name in sorted(returned)),
+            ]
+            save(path, record)
+        recorded.append(str(record.get("lane")))
+    return recorded
+
+
+def settled_wis(record: dict[str, typing.Any], names: set[str]) -> set[str]:
+    """統合の記録の外で処置を終えた割当のWI（今の採否が確定したか、返却の後に遷移していないinboxのWI）を返す。
+
+    統合入力で採否を省いたWIを後から採否したり、成果を残さずに返したりしたレーンを、強制なしで回収できるようにする。
+    返却は、記録した差し戻しの通し番号が今の最後の遷移の番号と一致し、その遷移が差し戻しであることで確かめる。
+    別ホストでの再着手と差し戻し、同じ秒の再着手のどれも番号を進めるため、古い返却の記録では一致しない。
+    状態・履歴を読めないWIは処置済みに数えず、回収を保持させる。 pyfltr: allow-comment
+    """
+    notes = private_notes.default_private_notes()
+    returned = {
+        str(entry["wi"]): entry["transitions"]
+        for entry in record.get(RETURNED_KEY, [])
+        if isinstance(entry, dict)
+        and isinstance(entry.get("wi"), str)
+        and isinstance(entry.get("transitions"), int)
+        and not isinstance(entry.get("transitions"), bool)
+    }
+    settled: set[str] = set()
+    inbox: list[pathlib.Path] = []
+    for name in names:
+        path = _lease.unique_dated_entry_path(notes, name)
+        try:
+            parsed = None if path is None else _lease.parse_frontmatter(path.read_text(encoding="utf-8"))
+        except OSError:
+            continue
+        state = None if parsed is None else parsed[0].get("state")
+        if state in _SETTLED_STATES:
+            settled.add(name)
+        elif state == "inbox" and name in returned and path is not None:
+            inbox.append(path)
+    positions = _lease.transition_positions(notes, inbox) or {}
+    return settled | {name for name, position in positions.items() if position == (returned[name], "return")}
+
+
 def require_writable(record: dict[str, typing.Any], callers: frozenset[str]) -> None:
     if foreign := foreign_leases(record, callers):
         raise ValueError(

@@ -8,12 +8,15 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
 
 ## 統合時の検証の実装と観測
 
-`atk lane integrate`は`pyproject.toml`の`[tool.agent-toolkit.lane-integration]`が指す`scripts/pyfltr_precommit.py --integration`を、末尾に統合先の完全OIDを付けて実行する。
+統合時の検証は`pyproject.toml`の`[tool.agent-toolkit.lane-integration]`が指す`scripts/pyfltr_precommit.py --integration`で、末尾に統合先の完全OIDを付けて実行する。
+担当は統合準備の報告の前に、`--check-only`の`project_verification`のargvを承認HEADの作業ツリーで実行する。
+`atk lane integrate`は`--run-verification`を付けた時だけ、統合の時にも統合先と合成した候補でこれを再実行する。
 共有実行枠を1回取り、次の順に`pyfltr ci`を起動し、どれかが失敗したら後を起動しない。
 
 1. lint: 統合先から候補HEADまでに変わったファイルに、下の規則で選んだ試験ファイルを加えて渡す。
-2. pytest: 統合先から候補HEADまでに変わった（追加・変更の）`*_test.py`と常時対象の`*_invariant_test.py`だけを、既定の`-m`（`browser`・`perf_controls`・`live_agents`の印の試験を除く）で実行する。
-   下の規則で選んだが変わっていない試験は実行せず、`develop`へのpush後のCI全体が実行する。
+2. pytest: 統合先から候補HEADまでに変わった（追加・変更の）`*_test.py`と常時対象だけを、既定の`-m`（`browser`・`perf_controls`・`live_agents`の印の試験を除く）で実行する。
+   常時対象は`pyproject.toml`の`pytest-always-targets`で、`*_invariant_test.py`と、atkの全リーフが結果区分に載ることを確かめる`agent-toolkit/agent_toolkit/atk_help_test.py`である。
+   下の規則で選んだだけの変わっていない試験は、常時対象でなければ実行せず（lintには渡す）、`develop`へのpush後のCI全体が実行する。
    `agent-toolkit/agent_toolkit/_atk/serve/static/`配下が変わった時は、模擬DOMで画面のスクリプトを動かすNodeの画面試験（`_run_node_ui`を使う試験）も変わった試験と同じく実行する。
    画面のスクリプトと模擬DOMの食い違いはimportで選べず、push後のCIで初めて見つかったためである（2026年12月8日、develop `e2aed6acd`の25件。15ファイルで約65秒、負荷平均10）。
 3. 印付きの試験: 2の変わった試験のうち`browser`か`perf_controls`の印を持つものを、印を含めて実行する。
@@ -69,7 +72,7 @@ H2で変更前の選定はpytestへ655ファイル（常時対象を除く）を
 初回の規則は変わった試験70と常時対象82の計151ファイルで157秒（負荷平均9〜16）、絞った再実行は前回の失敗とH1から変わった試験7と常時対象の計88ファイルで76秒（負荷平均15〜16）だった。
 この2つの所要は、各規則の対象を`git diff`で列挙して`pytest -n 2`へ直接渡した再現の値で、`scripts/pyfltr_precommit.py --integration`の経路（lintとpyfltrを含む）では測っていない。
 変更前の全選定は並行レーンの負荷を避けて同じ時点では測らず、同日の統合記録ではH2の全選定が717ファイル554秒（負荷平均19〜20）だった。
-H2で実際に落ちた2ファイルはimportで選ばれる変わっていない試験で、新しい規則ではpush後のCIが拾う。
+H2で実際に落ちた2ファイルはimportで選ばれる変わっていない試験で、新しい規則ではpush後のCIが検出する。
 H2から次の修正`755f22305`は合成し直した候補で祖先にならず、全体へ戻る。
 
 ## 公開前フックの仕様
@@ -89,7 +92,11 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
 
 - `test-windows (tests)`（`windows` markerの試験、Codex統合、公開ランチャー）と`test-windows (install)`（`install.ps1`の初回導入とバックアップ）を、必須checkの`test-windows`が集約する。
 - `update-dotfiles-upgrade (windows)`: 以前のバージョンからのupdate-dotfilesによる更新。
-- `test-linux`: `install.sh`とchezmoiの実際の適用。
+- `test-linux`: 旧版を適用して候補へ更新する `test-linux (upgrade)` と、新規導入・主要ファイルを確認する `test-linux (install)` の結果を集約する。
+  `common-ci-owner` の理由から実処理を行うrunを特定し、集約と両jobの成功を同じattemptで確認する。
+  失敗側のjobログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はworkflow定義上の識別子）。
+  部分再実行でattemptが揃わなければ全jobを実行し直す。
+  失敗の原因を確かめずに再実行の成功だけで公開しない。
 - `rust-lint`: `rust/claude-statusline/`のcargoによる検証。
 - `plugin-version`: `master`向けPRと`master`へのpushで、配布物が変わったプラグインのバージョンが上がっていること。
 - `statusline-version`: `develop`とrelease branchへのpushと`master`向けPRで、statuslineのバージョンとタグ。

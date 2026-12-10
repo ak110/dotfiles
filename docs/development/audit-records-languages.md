@@ -9,7 +9,7 @@
 再検証は同ファイルから、この2つの依存のバージョン指定を取得する。
 いずれかの依存が更新されたときに再検証する。
 
-## agent-basics/skills/writing-standards/references/textlint-violations.md：逐語引用の検出範囲：2026年9月5日
+## agent-basics/skills/text-checks/references/textlint-violations.md：逐語引用の検出範囲：2026年9月5日
 
 本表は2026年9月5日に実際に動かして確かめた結果である。
 次の1文を地の文、引用ブロック、フェンス付きコードブロックへ置いた3つのサンプルファイルを作成し、pyfltr 3.17.8の`textlint`・`colloquial-check`にかけた。
@@ -72,7 +72,7 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
 2026年9月13日時点で、`main`と名前付きエージェントを列挙した名簿はClaude Code v2.1.206以降で付くことを確認した。
 再検証は`tools`に`SendMessage`を含む定義を、ほかの名前付きエージェントが稼働するセッションから起動し、サブエージェントの記録に名簿が現れるかと`claude --version`のバージョンを確認する。
 
-## agent-basics/skills/writing-standards/SKILL.md：チェッカーが扱う規則：2026年9月10日
+## agent-basics/skills/text-checks/SKILL.md：チェッカーが扱う規則：2026年9月10日
 
 2026年9月10日、pyfltr 3.17.9のtextlintと本リポジトリの`.textlintrc.yaml`（`preset-jtf-style`の`1.1.3.箇条書き`を`shouldUsePoint: false`で運用する設定）で確認した。
 全ての項目が句点で終わる順序付きリストは同ルールへ一致0件であった。

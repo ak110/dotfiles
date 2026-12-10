@@ -81,7 +81,7 @@ RECOVERY_NEXT_ACTION = (
     "連続する2行を用い、成果と追加報告を保持して再提出するよう指示する。"
     "送信できない場合は、session_id・返却本文・診断を委譲元へ報告する。"
 )
-_USABILITY_EVIDENCE = (
+_UI_UX_EVIDENCE = (
     "類例の比較",
     "情報設計",
     "行の揃い",
@@ -90,7 +90,7 @@ _USABILITY_EVIDENCE = (
     "可読性・アクセシビリティ",
     "modern-web-guidanceのガイドと適用結果",
 )
-_USABILITY_VERDICTS = {"合格", "不合格", "未確定"}
+_UI_UX_VERDICTS = {"合格", "不合格", "未確定"}
 _VALID_CLASSIFICATIONS = frozenset(
     {
         "user_decision",
@@ -196,10 +196,10 @@ def _invalid_result_reason(session: SessionState, result: dict[str, Any]) -> str
         return _reader_fit_reason(session, document, message)
     if (
         document is not None
-        and document.name == "usability-review.subagent.md"
+        and document.name == "ui-ux-review.subagent.md"
         and (not has_reason or any(line.startswith("判定:") for line in lines))
     ):
-        return _usability_result_reason(session, document, message)
+        return _ui_ux_result_reason(session, document, message)
     if (
         document is not None
         and document.name == "external-write-review.subagent.md"
@@ -229,20 +229,20 @@ def _exec_review_inputs(session: SessionState) -> dict[str, str] | None:
     return inputs
 
 
-def _usability_result_reason(session: SessionState, document: pathlib.Path, message: str) -> str | None:
+def _ui_ux_result_reason(session: SessionState, document: pathlib.Path, message: str) -> str | None:
     raw = message.splitlines()
     lines = _visible_result_lines(message)
     verdicts = [line.removeprefix("判定:").strip() for line in lines if line.startswith("判定:")]
-    if len(verdicts) != 1 or verdicts[0] not in _USABILITY_VERDICTS:
+    if len(verdicts) != 1 or verdicts[0] not in _UI_UX_VERDICTS:
         in_code = any(line.startswith("判定:") for line in raw) and not verdicts
-        return "ユーザビリティレビューの返却には、有効な判定の行が1行必要です" + (_USABILITY_IN_CODE_HINT if in_code else "")
+        return "UI/UXレビューの返却には、有効な判定の行が1行必要です" + (_UI_UX_IN_CODE_HINT if in_code else "")
     if verdicts[0] != "合格":
         return None
     problems: list[str] = []
     observations: dict[str, list[str]] = {}
-    for label in _USABILITY_EVIDENCE:
+    for label in _UI_UX_EVIDENCE:
         prefix = f"{label}:"
-        problem, observations[label] = _usability_field(
+        problem, observations[label] = _ui_ux_field(
             lines, raw, lambda line, prefix=prefix: prefix if line.startswith(prefix) else None
         )
         if problem is not None:
@@ -251,81 +251,81 @@ def _usability_result_reason(session: SessionState, document: pathlib.Path, mess
         comparison = "\n".join(observations["類例の比較"])
         observations_by_kind = re.split(r"(?: \| |^|\n)外見:", comparison, maxsplit=1)
         if len(observations_by_kind) != 2 or not all(
-            any(map(_has_usability_evidence, part.splitlines())) for part in observations_by_kind
+            any(map(_has_ui_ux_evidence, part.splitlines())) for part in observations_by_kind
         ):
             problems.append("類例の比較の外見")
     try:
         screens = changed_screens(_current_named_input(session, document, "変更画面"))
     except (ActionableError, KeyError, ValueError) as error:
         return (
-            f"ユーザビリティレビューの入力`変更画面`を復元できません: {error}。"
+            f"UI/UXレビューの入力`変更画面`を復元できません: {error}。"
             "この返却は直しても受理されないため、委譲元が`変更画面`を1画面1要素のJSON配列"
             '（例: `["/settings（設定を開く）"]`）にしてレビューを起動し直す'
         )
     missing_screens: list[str] = []
     for number, screen in enumerate(screens, start=1):
-        pattern = re.compile(rf"{re.escape(_USABILITY_RENDERING)}:[ \t]*{number}[ \t]*\|")
-        problem, _ = _usability_field(lines, raw, lambda line, pattern=pattern: m[0] if (m := pattern.match(line)) else None)
+        pattern = re.compile(rf"{re.escape(_UI_UX_RENDERING)}:[ \t]*{number}[ \t]*\|")
+        problem, _ = _ui_ux_field(lines, raw, lambda line, pattern=pattern: m[0] if (m := pattern.match(line)) else None)
         if problem is not None:
             missing_screens.append(f"番号{number}（{screen[:40]}）{problem}")
     if missing_screens:
-        problems.append(f"{_USABILITY_RENDERING}の行: " + "、".join(missing_screens))
+        problems.append(f"{_UI_UX_RENDERING}の行: " + "、".join(missing_screens))
     if not problems:
         return None
     text = "".join(problems)
     return (
-        "ユーザビリティレビューの合格に必要な確認結果がありません: "
+        "UI/UXレビューの合格に必要な確認結果がありません: "
         + "、".join(problems)
         + "。「欄名: 確認済み | 観測」の形で書いてください。"
         "複数行なら「欄名: 確認済み」の続く箇条書きか字下げ行に観測を書いてください。"
         + (
             "類例の比較では比較の後に「 | 外見: 観測」を付けるか、同じ欄の次の行に「- 外見: 観測」を書いてください。"
-            if any(problem.startswith("類例の比較") and _USABILITY_IN_CODE not in problem for problem in problems)
+            if any(problem.startswith("類例の比較") and _UI_UX_IN_CODE not in problem for problem in problems)
             else ""
         )
         + (
-            f"{_USABILITY_RENDERING}は`変更画面`の要素ごとに「{_USABILITY_RENDERING}: <番号> | 確認済み | "
+            f"{_UI_UX_RENDERING}は`変更画面`の要素ごとに「{_UI_UX_RENDERING}: <番号> | 確認済み | "
             "<担当自身が保存したキャプチャーの絶対パスと観測>」を1行ずつ書いてください。"
             "round 2以降で修正の範囲に掛からない要素は、前回のroundのキャプチャーを参照して行を書けます。"
             "描画できない画面がある時は判定を`合格`にしないでください。"
             if missing_screens
             else ""
         )
-        + (_USABILITY_IN_CODE_HINT if _USABILITY_IN_CODE in text else "")
-        + (_USABILITY_STATUS_HINT if _USABILITY_STATUS in text else "")
+        + (_UI_UX_IN_CODE_HINT if _UI_UX_IN_CODE in text else "")
+        + (_UI_UX_STATUS_HINT if _UI_UX_STATUS in text else "")
     )
 
 
-_USABILITY_RENDERING = "変更画面の実描画"
-_USABILITY_IN_CODE = "（コードブロックの中にだけあります）"
-_USABILITY_IN_CODE_HINT = "判定の行と確認の行は、コードブロックの外へ書いてください。コードブロックの中の行は検査が読みません。"
-_USABILITY_STATUS = "（状態が`確認済み`ではありません: "
-_USABILITY_STATUS_HINT = (
+_UI_UX_RENDERING = "変更画面の実描画"
+_UI_UX_IN_CODE = "（コードブロックの中にだけあります）"
+_UI_UX_IN_CODE_HINT = "判定の行と確認の行は、コードブロックの外へ書いてください。コードブロックの中の行は検査が読みません。"
+_UI_UX_STATUS = "（状態が`確認済み`ではありません: "
+_UI_UX_STATUS_HINT = (
     "状態は`確認済み`の一語だけを書いてください。"
     "一部だけを確かめた欄は確認済みに当たらないため、判定を`合格`にせず、状態を`未実施`などにして範囲を観測に書いてください。"
 )
 
 
-def _usability_field(lines: list[str], raw: list[str], prefix_of: Callable[[str], str | None]) -> tuple[str | None, list[str]]:
+def _ui_ux_field(lines: list[str], raw: list[str], prefix_of: Callable[[str], str | None]) -> tuple[str | None, list[str]]:
     """確認の行を読み、欠けていれば原因の補足（原因を示せなければ空文字列）と観測を返す。  pyfltr: allow-comment"""
     found = [(index, prefix) for index, line in enumerate(lines) if (prefix := prefix_of(line))]
     if not found:
-        return (_USABILITY_IN_CODE if any(prefix_of(line) for line in raw) else ""), []
+        return (_UI_UX_IN_CODE if any(prefix_of(line) for line in raw) else ""), []
     if len(found) > 1:
         return "（同じ行が複数あります）", []
     index, prefix = found[0]
-    observation = _usability_observation(lines, index, prefix)
-    if any(map(_has_usability_evidence, observation)):
+    observation = _ui_ux_observation(lines, index, prefix)
+    if any(map(_has_ui_ux_evidence, observation)):
         return None, observation
-    status = _usability_status(lines, index, prefix)
-    return (f"{_USABILITY_STATUS}`{status}`）" if status and status != "確認済み" else ""), []
+    status = _ui_ux_status(lines, index, prefix)
+    return (f"{_UI_UX_STATUS}`{status}`）" if status and status != "確認済み" else ""), []
 
 
-def _has_usability_evidence(line: str) -> bool:
+def _has_ui_ux_evidence(line: str) -> bool:
     return line.strip(" \t・—ー-|") not in {"", "確認済み", "なし", "対象外", "N/A"}
 
 
-def _usability_observation(lines: list[str], index: int, prefix: str) -> list[str]:
+def _ui_ux_observation(lines: list[str], index: int, prefix: str) -> list[str]:
     inline = lines[index].removeprefix(prefix).strip()
     values = [inline] if inline else []
     for line in lines[index + 1 :]:
@@ -341,7 +341,7 @@ def _usability_observation(lines: list[str], index: int, prefix: str) -> list[st
     return [observation, *rest] if status == "確認済み" and separator else []
 
 
-def _usability_status(lines: list[str], index: int, prefix: str) -> str:
+def _ui_ux_status(lines: list[str], index: int, prefix: str) -> str:
     head = lines[index].removeprefix(prefix).strip()
     if not head and index + 1 < len(lines) and _field_continuation(lines[index + 1], indent=0):
         head = lines[index + 1].strip().removeprefix("- ").strip()

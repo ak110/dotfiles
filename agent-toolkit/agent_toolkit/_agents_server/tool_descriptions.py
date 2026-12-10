@@ -305,6 +305,9 @@ START_DESCRIPTION = "\n".join(
         "どのmodeでも、委譲先が他から得られない情報だけを渡し、役割文書や渡した資料の手順は再掲しない。",
         "入力が不足・混在していれば起動せず、修正方法を返す。",
         "返った`session_id`の終了と結果本文は`atk agents wait`で受け取る。waitはsession_idを引数に取らない。",
+        "Claude Codeでは`start`を他のツール呼び出しと同じ応答に並べず、単独の応答で出す。"
+        "hookがstartの入力を書き換えるため、同じ応答の他の呼び出しの判定が取り消される。"
+        "起動後の`atk agents wait`は、startの応答を受け取った後の別の応答で出す。",
         "",
         "例（`cwd`は全modeで必須）:",
         f"- 通常task: {START_NORMAL_TASK_EXAMPLE}",

@@ -19,11 +19,11 @@ def append_stop_log(session_id: str, decision: str, context: dict, *, max_bytes:
     `decision`は呼び出し側が渡す最終判定ラベル（`approve_no_env`・
     `approve_pending_async`・`approve_exit_invoked`・`approve_block_limit_reached`・
     `block_busy_loop`など）。`context`は任意のkey-valueの辞書で、
-    `last_tool`・`launched`・`pending`・`pending_ids`等を呼び出し側が任意で埋める。
+    `last_tool`・`launched`・`pending`・`pending_ids`などを呼び出し側が任意で埋める。
 
     出力形式: `{ISO8601時刻} decision={...} k1=v1 k2=v2 ...`（1行）。
     `session_id`が空の場合はログ書き込みをスキップする。
-    書き込み失敗（権限不足等）はStop hook本体の動作へ影響させないため無視する。
+    書き込み失敗（権限不足など）はStop hook本体の動作へ影響させないため無視する。
     `max_bytes`はローテーション閾値の注入点で、テストから小さい値を渡してローテーション動作を検証できる。
     """
     if not session_id:

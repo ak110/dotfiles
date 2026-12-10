@@ -12,6 +12,8 @@ _RELEASE_CHECKS = frozenset(
     {
         "common-ci-owner",
         "test-linux",
+        "test-linux (upgrade)",
+        "test-linux (install)",
         "test-windows (tests)",
         "test-windows (install)",
         "test-windows",
@@ -82,6 +84,8 @@ def _has_release_checks(jobs: typing.Iterable[dict[str, typing.Any]]) -> bool:
     selected_steps = {
         **dict.fromkeys(_BROWSER_SHARDS, "ブラウザーE2Eの実行"),
         **dict.fromkeys(_ROOT_PYTEST_SHARDS, "Python 3.15 pytest 直下"),
+        "test-linux (upgrade)": "Linuxの旧版更新",
+        "test-linux (install)": "Linuxの新規導入と結果確認",
         "rust-lint": "Rust検証の実行",
     }
     for job in jobs:

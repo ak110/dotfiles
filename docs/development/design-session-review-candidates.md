@@ -11,7 +11,7 @@ Claude Codeの`origin.kind=plugin`も同じ共通判定へ渡す。
 会話の流れ、介入候補、初期要求の位置選択と`--user-events`は保持した由来を使い、短縮後に閉じタグが無くなった本文から判定し直さない。
 初期要求は人間の依頼で始まる記録では最初の人間の発話とし、`atk wi process-loop`が起動した記録では起動の目的文とする。
 起動後に人間が割り込んだ最初の発話は、作業中の是正として候補に残す。
-Claude Codeが中断時に書く`[Request interrupted by user]`と`[Request interrupted by user for tool use]`については本文全体が定型文の記録だけを`--user-events`から除き、介入候補と会話の流れには残す。
+Claude Codeが中断時に書く`[Request interrupted by user]`と`[Request interrupted by user for tool use]`は、本文全体が定型文の記録だけを`--user-events`から除き、介入候補と会話の流れには残す。
 介入候補では`agent-toolkit:interpret-user-input/references/intervention.md`の`unexplained-refusal`の判定対象となるため、共通の生成本文の判定へは加えない。
 `--since`は省略でき、省略時はメイン記録の最初から観測境界までを返す。
 呼び出し元が引用する発話より前の時刻を推測して渡していたためである（2026年10月6日の観測）。

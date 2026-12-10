@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import json
 import re
@@ -65,14 +66,28 @@ def _load(path: Path) -> dict[str, dict[str, Any]]:
     return value
 
 
+def _now() -> str:
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def _row(row: dict[str, Any]) -> dict[str, Any]:
+    """時刻を記録する前の受付と処置も、時刻が無いことを`null`で示して返す。pyfltr: allow-comment"""
+    decision = row.get("decision")
+    return {
+        **row,
+        "captured_at": row.get("captured_at"),
+        **({"decision": {**decision, "decided_at": decision.get("decided_at")}} if isinstance(decision, dict) else {}),
+    }
+
+
 def _change(args: argparse.Namespace, records: dict[str, dict[str, Any]], repos: dict[str, str | None]) -> object:
     if args.operation == "capture":
         report = _read_report(args.body_file)
         report["target_repo"] = _repo(report["target_repo"], repos)
         encoded = json.dumps(report, ensure_ascii=False, sort_keys=True).encode("utf-8")
         identifier = hashlib.sha256(encoded).hexdigest()
-        records.setdefault(identifier, {"report": report})
-        return {"id": identifier, **records[identifier]}
+        records.setdefault(identifier, {"report": report, "captured_at": _now()})
+        return {"id": identifier, **_row(records[identifier])}
     ids = tuple(dict.fromkeys(args.id))
     if any(identifier not in records for identifier in ids):
         raise _IntakeError("受付IDを特定できない。listで候補を確かめる。")
@@ -83,7 +98,7 @@ def _change(args: argparse.Namespace, records: dict[str, dict[str, Any]], repos:
             raise _IntakeError("既存または登録済みの正式WIのファイル名を指定する。")
     elif args.wi is not None:
         raise _IntakeError("この処置には正式WIを指定しない。")
-    decision = {"status": args.status, "reason": args.reason.strip(), "wi": args.wi}
+    decision = {"status": args.status, "reason": args.reason.strip(), "wi": args.wi, "decided_at": _now()}
     if not decision["reason"]:
         raise _IntakeError("判断根拠を指定する。")
     for identifier in ids:
@@ -124,7 +139,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.operation == "list":
                 target = None if args.target_repo is None else _repo(args.target_repo, repos)
                 result = [
-                    {"id": identifier, **row}
+                    {"id": identifier, **_row(row)}
                     for identifier, row in records.items()
                     if (target is None or _repo(row["report"]["target_repo"], repos) == target)
                     and (not args.undecided or (row.get("decision") or {}).get("status", "waiting") == "waiting")

@@ -19,6 +19,7 @@ from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._atk import outcome
 lazy from agent_toolkit._common import next_action
 lazy from agent_toolkit._common.shell_segments import ExecutionSegment
+lazy from agent_toolkit._hooks import commit_delegate_guard
 lazy from agent_toolkit._hooks.notice_text import GIT_COMMIT_RECHECK_FIX
 lazy from agent_toolkit._hooks.pretooluse import shell_checks_git
 
@@ -233,6 +234,38 @@ def _check_push(refs: bytes, original: dict[str, str]) -> int:
     return 1
 
 
+def _delegates_active(original: dict[str, str]) -> bool:
+    """同じ作業ツリーで自分の委譲先が稼働中なら、既存hookの退避の前に理由を出して真を返す。  pyfltr: allow-comment"""
+    try:
+        worktree = pathlib.Path(_git_text(original, "rev-parse", "--show-toplevel").strip())
+    except (OSError, subprocess.SubprocessError) as error:
+        outcome.report_warning(
+            f"commitの作業ツリーを特定できず、稼働中の委譲先を確かめていません: {error}",
+            next_action="委譲先が同じ作業ツリーで作業中でないかを`atk agents list`で確かめてからcommitしてください。",
+            source="commit_delegate_guard",
+        )
+        return False
+    finding = commit_delegate_guard.inspect(worktree, os.environ)
+    if finding.warning is not None:
+        outcome.report_warning(
+            finding.warning,
+            next_action="委譲先が同じ作業ツリーで作業中でないかを`atk agents list`で確かめてからcommitしてください。",
+            source="commit_delegate_guard",
+        )
+    if not finding.blocking:
+        return False
+    sessions = ", ".join(f"{session}（{label}）" if label else session for session, label in finding.blocking)
+    next_action.report(
+        f"同じ作業ツリー（{worktree}）で自分の委譲先が稼働中のため、commitを止めました: {sessions}。"
+        "commitのhookは未stageの変更を一時的に退避し、その間に委譲先の試験やアプリが古い内容を読みます",
+        next_action=(
+            "`atk agents wait`で委譲先の終了を待ってからcommitするか、委譲先自身にcommitさせる"
+            "（`agent-toolkit:delegate/SKILL.md`「作業ツリーの保護」）"
+        ),
+    )
+    return True
+
+
 def has_agent_commit_context() -> bool:
     return bool(os.environ.get("CODEX_THREAD_ID") or os.environ.get(commit_hook_environment.HOOKS_ENV))
 
@@ -245,6 +278,8 @@ def run_hook(name: str, arguments: list[str], directory: pathlib.Path) -> int:
         refs = sys.stdin.buffer.read()
         status = _forward_existing(name, arguments, directory, original, stdin=refs)
         return status or _check_push(refs, original)
+    if name == "pre-commit" and has_agent_commit_context() and _delegates_active(original):
+        return 1
     status = _forward_existing(name, arguments, directory, original)
     if status:
         return status

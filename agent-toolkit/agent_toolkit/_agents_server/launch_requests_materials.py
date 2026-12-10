@@ -349,7 +349,7 @@ def prepare_reader_materials(params: Mapping[str, str], *, continuation: bool = 
 
 
 def changed_screens(value: str) -> list[str]:
-    """usability-reviewの入力`変更画面`を、1画面か1種類の通知を1要素とする配列として読む。  pyfltr: allow-comment"""
+    """ui-ux-reviewの入力`変更画面`を、1画面か1種類の通知を1要素とする配列として読む。  pyfltr: allow-comment"""
     try:
         screens = json.loads(value)
     except json.JSONDecodeError as error:
@@ -364,7 +364,7 @@ def _check_changed_screens(params: Mapping[str, str]) -> None:
         changed_screens(params.get("変更画面", ""))
     except ValueError as error:
         raise LaunchInputError(
-            f"usability-reviewの起動入力が不成立です: `変更画面`: {error}。委譲先は起動していない。",
+            f"ui-ux-reviewの起動入力が不成立です: `変更画面`: {error}。委譲先は起動していない。",
             next_action=(
                 '`変更画面`は1画面か1種類の通知を1要素とするJSON配列で渡す（1画面でも`["/settings（設定を開く）"]`）。'
                 "各要素は画面のパスかURLとその表示状態を出す操作手順、または通知の種類と文面の所在と発火させる条件の文字列とし、"
@@ -378,7 +378,7 @@ WI_DRAFT_REVIEW_STAGE_MATERIALS = {"方針": "方針", "本文": "原稿", "投�
 
 def _check_explore_materials(task_document: pathlib.Path, params: Mapping[str, str]) -> None:
     role = task_document.name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX)
-    if role == "usability-review":
+    if role == "ui-ux-review":
         _check_changed_screens(params)
     if role == "wi-draft-review":
         stage = params.get("確認段階", "本文")
@@ -405,7 +405,7 @@ def _check_explore_materials(task_document: pathlib.Path, params: Mapping[str, s
         "external-write-review": ("文面ファイル",),
         "bulk-replace-review": ("差分ファイル",),
         "recurrence-review": ("是正の記録",),
-        "usability-review": ("ユーザー像",),
+        "ui-ux-review": ("ユーザー像",),
     }
     for name in required_files.get(role, ()):
         _material_paths(name, params[name])

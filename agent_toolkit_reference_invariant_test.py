@@ -69,6 +69,13 @@ _SESSION_RECORDS = pathlib.Path("agent-toolkit/agent_toolkit/_atk/session_record
 
 
 _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
+    **{
+        (
+            f"{_PLUGIN_PREFIX}/skills/delegate/roles/usability-review.{kind}.md",
+            pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+        ): 1
+        for kind in ("parent", "subagent")
+    },
     (
         f"{_PLUGIN_PREFIX}/skills/exec-review/references/exec-review.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29-proposals.json"),

@@ -60,7 +60,8 @@ ROOT_CAUSE_BUGFIX_NOT_STARTED = NoticeText(
 )
 CORRECTION_BUGFIX_NOT_STARTED = NoticeText(
     "`分類:`に是正を含む応答の後、直近のユーザー発話以降に`agent-basics:bugfix`の起動を確認できない。",
-    "処置を進める前に`agent-basics:bugfix`を起動し、その手順で是正の原因を診断してください。",
+    "`agent-toolkit:interpret-user-input`の「不具合・仕様不備の指摘」で論点を確認し、該当する指摘は診断の前に"
+    "`agent-basics:bugfix`を起動してください。",
 )
 RECURRENCE_REVIEW_NOT_STARTED = NoticeText(
     "是正に分類した直近のユーザー発話の後、`再発防止:`を含む報告を、独立した検収の担当（役割`recurrence-review`）を"
@@ -458,8 +459,7 @@ ASSEMBLY: dict[str, str] = {
     "GENERIC_AGENT_BLOCK_BODY": "組み込みの汎用定義`{agent_type}`による`{tool_name}`の起動を拒否した。"
     "委譲は`agents_server`の`start`が標準で、汎用定義の作業は対応する`mode`で行える。",
     "GENERIC_AGENT_BLOCK_FIX": "同じ依頼を、`mode`が{mode}の`agents_server`の`start`へ発行してください。"
-    "`{tool_name}`が要る場合は、`agent-toolkit:delegate/SKILL.md`「実行手段」の条件"
-    "（`agents_server`の`MCP`ツールを呼べない、ユーザーの明示がある、など）に当たることを確かめ、理由を報告してから、"
+    "`{tool_name}`が要る場合は、`agent-toolkit:delegate/SKILL.md`「実行手段」の条件に当たることを確かめ、理由を報告してから、"
     "ツール名と入力全体を変えずに再発行してください。再発行が通った後は、この主体の汎用定義の起動を拒否しません。",
     "TRAILING_TOOL_BOUNDARY_BODY": "warn: `{name}`の末尾にツール境界タグ`</content>`と`</invoke>`が混入している。",
     "TRAILING_TOOL_BOUNDARY_FIX": "末尾のツール境界タグを削除してください。",
@@ -629,8 +629,8 @@ ASSEMBLY: dict[str, str] = {
     "してください。",
     "PERMISSION_DENIAL_GUIDANCE": " `classifier`の拒否を偽陽性と判断できる場合は、同書「偽陽性と判断できる拒否への対応」に従"
     "ってください。具体的な承認と実際の操作が一致し、既存の承認を適用できる時は質問しないでください。適用できなければ同じ操作"
-    "を再試行せず、拒否の事実と偽陽性の根拠を伝え、`AskUserQuestion`で「偽陽性として実行を承認する」「該当の操作を撤回する」"
-    "「サブエージェント側でレビューを終えてから判断する」の3択で認可だけを尋ねてください。",
+    "を再試行せず、拒否の事実と偽陽性の根拠を伝え、同節の手順で認可を確かめてください。承認を得て実行した後は、回答の種類に"
+    "よらず同節の手順6（同種の誤拒否への許可ルールの修正などの対策）まで行ってください。",
     "PERMISSION_DENIAL_GUIDANCE_2": " 拒否の対象・操作・診断と必要な認可を委譲元へ報告してください。自分では質問や再試行をし"
     "ないでください。",
     "PERMISSION_DENIAL_BODY": "ホストがツール呼び出しを拒否した。",

@@ -72,7 +72,7 @@ _TRAILING_QUESTION = re.compile(r"か[。．]?(?:[（(][^（）()]*[）)])?[」�
 def _looks_like_question(message: str) -> bool:
     """UWIの質問本文の冒頭に問い（疑問文）があるかを簡易判定する。  pyfltr: allow-comment
 
-    判定条件の定義元は`agent-toolkit:draft-wi/SKILL.md`「構成」であり、
+    判定条件の定義元は`agent-toolkit:draft-uwi/SKILL.md`「構成」であり、
     同節は冒頭に疑問文を置き、末尾を`## 判断材料`とすることを質問の種類によらず定める。
     このため最初の行頭`## `より前（見出しが無ければ全体）だけを判定範囲とし、範囲内に`？`・`?`を含む文、
     または「か」で終わる文（後ろに句点、閉じ括弧、括弧書きの補足が続く場合を含む）が1つ以上あれば問いとみなす。
@@ -156,7 +156,11 @@ def is_report_entry(body: str, *, question_type: object, metadata: Mapping[str, 
 def require_question_grounds(
     message: str, *, source: object, question_type: object, metadata: Mapping[str, object] | None = None
 ) -> None:
-    """由来のある質問に、ユーザー固有の点と代われない理由があることを確かめる。  pyfltr: allow-comment"""
+    """由来のある質問に、ユーザー固有の点、代われない理由、確かめ方があることを確かめる。  pyfltr: allow-comment
+
+    起草者が規範を読まずに保存しても、状態を尋ねる問いに確認手順を書く要件がこの拒否で届く（2026-12-08、
+    手順の無いUWIにユーザーが「確認手順も書いて。ユーザーに無駄に考えさせないで。」と回答した）。
+    """
     if (
         not isinstance(source, str)
         or not source.strip()
@@ -166,7 +170,7 @@ def require_question_grounds(
     prose = _markdown_headings.without_literal_blocks(message)
     material = _markdown_headings.last_h2_section_lines(prose, "判断材料") or []
     missing = []
-    for label in ("ユーザーにしか決められない点", "エージェントが代われない理由"):
+    for label in ("ユーザーにしか決められない点", "エージェントが代われない理由", "確かめ方"):
         prefix = f"{label}:"
         if not any(
             line.strip().removeprefix("- ").startswith(prefix) and line.strip().removeprefix("- ")[len(prefix) :].strip()
@@ -176,7 +180,12 @@ def require_question_grounds(
     if missing:
         raise WebInputError(
             "判断材料に値がある行が必要です: " + "、".join(missing),
-            next_action="agent-toolkit:confirm-with-userの「確認要否の判定」で根拠を確かめて2行を書く。書けなければUWIにせず判断と結果を報告する",
+            next_action=(
+                "agent-toolkit:confirm-with-userの「確認要否の判定」で根拠を確かめて3行を書く。書けなければUWIにせず判断と結果を報告する。"
+                "`確かめ方:`は、ユーザーが環境の状態を確かめて答える問いなら環境ごとにそのまま貼り付けて実行できるコマンドと各選択肢に当たる出力を、"
+                "状態を確かめずに答えられる問い（選好・判断・認可）なら`確かめ方: 不要（<理由>）`と書く"
+                "（基準はagent-toolkit:draft-uwiの「ユーザーへ操作を依頼する場合」）"
+            ),
         )
 
 
@@ -225,7 +234,7 @@ def warn_question_quality(filename: str, message: str, question_type: str | None
         _outcome.report_warning(
             f"{filename}の質問本文が単独で判断可能な情報を欠く可能性がある（{reason}）。",
             next_action=(
-                "`agent-toolkit:draft-wi/SKILL.md`「載せる情報」に沿って、本文だけで対象が分かる形に見直す。"
+                "`agent-toolkit:draft-uwi/SKILL.md`「載せる情報」に沿って、本文だけで対象が分かる形に見直す。"
                 f"直す場合は`atk wi edit {filename}`で本文を置き換える"
             ),
         )

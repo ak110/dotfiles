@@ -70,7 +70,7 @@ def test_other_rounds_distinguish_rework_missing_and_extra_requirements() -> Non
     }
     roles = {
         "reader": "reader-fit-review",
-        "screen": "usability-review",
+        "screen": "ui-ux-review",
         "plan": "plan-review",
         "missing": "plan-review",
         "post": "external-write-review",
@@ -95,7 +95,7 @@ def test_other_rounds_distinguish_rework_missing_and_extra_requirements() -> Non
     )
     result = _other_review_period(collected, "reader-fit-review", start, next_turn)
     assert result["passed"] == result["second_classifications"]["要求追加"] == 1
-    result = _other_review_period(collected, "usability-review", start, next_turn)
+    result = _other_review_period(collected, "ui-ux-review", start, next_turn)
     assert result["failed"] == result["second_classifications"]["前回から残存"] == 1
     result = _other_review_period(collected, "plan-review", start, next_turn)
     assert result["pass_rate"] == "判定不能"

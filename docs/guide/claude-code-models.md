@@ -37,6 +37,11 @@ atk config set review_model agy:gemini-4-argon/medium
 atk config set chores_model opencode:local/Qwen/Qwen3.8-27B@thinking,claude:sonnet/medium
 ```
 
+エージェントは、モデル・接続設定と一時指定をユーザーの指示がある時だけ書き換える。
+対話中のClaude Codeでは実行の直前に確認を出す。
+確認を出せないprocess-loopの担当とCodexは「モデル・接続設定の変更を許可するか」という質問のUWIを出す。
+「許可する」と答えると、エージェントはUWIに書かれたとおりのコマンドだけを実行できる。
+
 未設定の環境では、次の順で候補を試す（以前に保存した候補列は初期値が変わっても上書きしない）。
 
 | 工程キー | 既定の候補列 |

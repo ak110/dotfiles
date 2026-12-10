@@ -65,7 +65,7 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 
 ## atk serveの画面と実ブラウザー
 
-画面の配置は次に従い、実装前とユーザビリティレビューで通常幅・狭幅を同種画面と比べる。
+画面の配置は次に従い、実装前とUI/UXレビューで通常幅・狭幅を同種画面と比べる。
 画面と通知（`atk serve`の画面とWeb Push、hookが出す画面）を作る・直す前と、その委譲・レビューの起動では、`docs/development/concepts-user-entrypoints.md`の「ユーザー像」「画面の表示」と本節の絶対パスを画面方針の原本として渡す。
 
 - 端末ごとの比較・編集は1端末1行にし、切替ドロップダウンで代用しない（一覧のフィルター、狭幅での移動、作成先を1つ選ぶ入力は別）。
@@ -250,7 +250,7 @@ Codexで共有枠を取るpyfltr検証は、操作例2（`.claude/skills/develop
    元の定義を指すと静的に解決できた参照（定数で書いた属性・import・対象パス）があれば、試験が実行しない関数本体の中でも止まるので、統合準備の前に直す。
    同名の一致は調査候補として表示するだけで続行するため、別の定義を指すかを読んで確かめる（Python以外の定義は対象外）。
    実行時に名前を組み立てる参照（文字列の連結で作る属性名や対象パスなど）は解決できず候補にも出ないことがあるため、そうした箇所は自分で確かめる。
-   post-applyの工程表の試験（`pytools/post_apply_steps_test.py`）は関所で拾わないため、post-applyの工程を変えたら変更範囲の検証で選ぶ。
+   post-applyの工程表の試験（`pytools/post_apply_steps_test.py`）は関所の対象に含まれないため、post-applyの工程を変えたら変更範囲の検証で選ぶ。
    レビュー指摘の修正をcommitしたら、統合準備の報告の前に統合入力のHEADで同じ関所を再実行する。
 7. 統合の最終検証は本書「統合の最終検証」に従う。
 
@@ -295,22 +295,37 @@ pytestの分割間で所要に偏りがあれば本書「pytest分割の所要�
 統合時とpush前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「検証とCI」手順3の比較で選ぶ。
 本節と次の2節は、dotfilesでその比較に使う事実と、事実が変わらない間の既定の選択を示す。
 
-- `atk lane integrate`は、Git統合を伴う統合のたびに統合時の検証（`scripts/pyfltr_precommit.py --integration`。lintと試験の対象は次の行の参照先）を実行し、同じHEADの成功を再利用しない。
+- 統合時の検証（`scripts/pyfltr_precommit.py --integration`。lintと試験の対象は次の行の参照先）は、担当が統合準備の報告の前に承認を求めるHEADで実行する。
+  `atk lane integrate`は`--run-verification`を付けた統合でだけ、統合の時にも再実行する。
+  どちらも同じHEADの成功を再利用しない。
   pytestは変わった試験と常時対象だけを実行し（暫定）、失敗後に直した候補の再実行は、前回の記録を受けて前回の失敗とその後に変わった試験へ限定する。
   試験の選定条件と例外、全体へ戻る条件、所要の観測は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合時の検証の実装と観測」だけに置く。
 - 統合の後に`develop`へpushしたcommitのCIが全体を検証し、developを追跡するホストはCI成功の後に`update-dotfiles`で反映する。
   `develop`のCIの失敗はホストを壊さず、修正をレーンで次のpushへ入れる。
 
 1. 統合する担当は、統合先の最新内容へ追随した候補をcommitし、process-wiの統合条件を満たして`atk lane integrate`を実行する。
-   manifestの`verification`（空は受け付けない）には、統合時の検証が覆わないレーン固有の検証（受入の操作、統合時の検証がpytestで実行しない、変更モジュールを使う試験など）を渡し、無ければ変更ファイルに当てる最も軽い検査（文書だけの変更なら文書のlint）を渡す。
+   レーン固有の検証は、統合時の検証が覆わない検証（受入の操作、統合時の検証がpytestで実行しない、変更モジュールを使う試験など）とし、無ければ変更ファイルに当てる最も軽い検査（文書だけの変更なら文書のlint）とする。
+   担当は統合の種類によらず、レーン固有の検証を統合準備の報告の前に実行し、成功を`integration_ready`の`verification`へ含める（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
+   統合の種類で変わるのは、その後のCLIの実行だけである。
+   既定の統合ではmanifestの`verification`に入れず、CLIは実行しない。
+   `--run-verification`を付ける統合では、同じargvをmanifestの`verification`へ入れ、CLIが統合の時に再実行する（`agent-toolkit:process-wi/SKILL.md`の同じ規定）。
+   この時だけ、同じ候補HEADで済んだ成功をmanifestの`verification_records`へ渡すと、CLIは再実行せずに再利用する。
+   次の4行は、どちらの場合もレーン固有の検証のargvに当てる。
    画面試験（`browser`マーカーの試験）は`pyproject.toml`の`addopts`が既定で除くため、ファイル名を並べただけでは0件の選択で終了5になる。
    操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の引数で渡し、manifestの配列では引用符を除いて`-o`、`addopts=`と書く。
    同じargvに`--collect-only`を付けて1件以上選ばれることを先に確かめ、成功記録は同じargvの`verify-command`で作る（収集は成功記録にしない）。
    マーカー無しの補助試験は通常のpytestとして別に渡す。
-   同じ候補HEADで済んだ成功は`verification_records`で再利用する。
-   統合許可を求める前に`atk lane integrate --check-only`を常に実行し、出力の`project_verification`にある統合時の検証を候補で先に実行するかだけを比較で選ぶ。
-   所要（同資料の観測。pytestは変わった試験と常時対象だけ）とCPUを2回払う費用を、統合時の検証だけが行う検査（`verification-sync`など）の失敗を許可後に直す再レビュー・再許可と比べる。
-   生成物、設定、統合時の検証だけが行う検査の対象を変えた候補では先に実行し、変更範囲の検証が対象を覆った候補では省き、理由を引き継ぎ記録へ残す。
+   CLIはmanifestの`verification`の空の配列も受け付けるが、`--run-verification`で統合先のmergeが要る時は空だと止まる。
+   統合許可を求める前に、承認を求めるHEADを`--reviewed-head`に渡した`atk lane integrate --check-only`を常に実行する。
+   出力の`target_contained`が偽の時は`project_verification`が空で返るため、検証不要とは扱わず、統合先を候補へmergeしてから再検査する。
+   `target_contained`が真で`project_verification`が空の時だけ、実行する統合時の検証は無い。
+   空でなければ、そのargvを承認を求めるHEADの作業ツリーで実行し、成功を`integration_ready`の報告へ含める（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
+   統合許可の後に候補が変わる（統合先が進んで統合の時にmergeが入る）と、CLIは新HEADの検証を求めて止まる。
+   `--run-verification`を付けると、CLIが統合の時に統合先と合成した候補でmanifestの`verification`と`project_verification`を再実行する。
+   付けなければ、旧候補の値を再利用せず、新HEADを`--reviewed-head`に渡した`--check-only`を取り直す（`project_verification`のargvは統合先のOIDを含み、旧候補の値は古い）。
+   出力の`project_verification`とレーン固有の検証を新HEADの作業ツリーで実行し、同じ新HEADを`--reviewed-head`に渡して`--restart-review`で再実行する（止まった時のCLIの`next_action`も同じ手順を示す）。
+   `--run-verification`の所要（同資料の観測。pytestは変わった試験と常時対象だけ）とCPUを2回払う費用を、合成した候補で初めて失敗しうる検査（`verification-sync`など。`--review-static`は合成前の候補で照合する）の失敗を許可後に直す再レビュー・再許可と比べる。
+   生成物、設定、合成で初めて失敗しうる検査の対象を変えた候補では付け、変更範囲の検証が対象を覆った候補では付けず、選んだ理由を引き継ぎ記録へ残す。
    レーンの差分（`git diff --name-only <統合先の完全OID>...HEAD`）が`.claude/skills/*/SKILL.md`のfrontmatterの`verifies`に当たる時は、比較に依らず`integration_ready`の前に次を済ませる。
    そのスキルの網羅検査を再実行し、`uv run --frozen pyfltr verification-sync --update <スキルのパス>`で`verified-digest`を更新してcommitする。
    その後`uv run --frozen python scripts/pyfltr_precommit.py --review-static <統合先の完全OID>`で照合を通す。

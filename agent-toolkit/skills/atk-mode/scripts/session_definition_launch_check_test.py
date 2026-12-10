@@ -370,7 +370,7 @@ def test_dynamic_submit_cell_takes_roles_only_from_matching_submissions(
         [
             reads_support.codex_outer_call("2026-10-21T00:00:04Z", "outer", cell, "turn"),
             _submitted("2026-10-21T00:00:05Z", "exec-1", first, "exec-review"),
-            _submitted("2026-10-21T00:00:06Z", "exec-2", second, "usability-review"),
+            _submitted("2026-10-21T00:00:06Z", "exec-2", second, "ui-ux-review"),
             support.codex_item(
                 "2026-10-21T00:00:07Z",
                 {"type": "custom_tool_call_output", "call_id": "outer", "turn_id": "turn", "output": output_text},

@@ -25,8 +25,8 @@ from agent_toolkit._testing.managed_temp_support import setattr_in_managed_temp_
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
-def test_usability_start_requires_existing_screen_comparison(tmp_path: pathlib.Path) -> None:
-    document = launch_requests.resolve_task_document_path("usability-review")
+def test_ui_ux_start_requires_existing_screen_comparison(tmp_path: pathlib.Path) -> None:
+    document = launch_requests.resolve_task_document_path("ui-ux-review")
     (tmp_path / "screen-policy.md").write_text("## ユーザー像\n", encoding="utf-8")
     inputs = {
         "対象worktree": str(tmp_path),

@@ -2273,10 +2273,9 @@
     "root直下のmanifestを持たないCodex配布物でも、同じrootのmanifestの版数を表示する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/lane_activity.py": {
-    "所属の分からない別プロセスの取得失敗を、当該レーンの保持条件へ広げない。": 1,
+    "所属の分からない別プロセスの取得失敗を、そのレーンの保持条件へ広げない。": 1,
     "所有側の解放応答は短い制御操作であり、LLMの結果待機TTLまで引き延ばさない。": 1,
     "終了済みの担当のうち、実行プロセスの終了と結果の回収を両方観測できるものを、解放要求なしで保持の理由から外す。 所有側は担当を記憶から外した後（委譲元の会話を閉じた後など）、生存したまま解放要求へ応答しない場合がある。 この場合に残る資源は登録簿の記録だけであり、回収側は記録を書き換えない。 実行プロセスの生存、再開予約、未回収の結果・待機対象、回収を確かめられない結果のいずれかがあれば、所有側の解放を待つ。": 1,
-    "統合を呼び出した担当と、その委譲元の連鎖を登録簿と同じ識別子で返す。 起点は呼出元のホストsessionとし、レーンの所有session（`SESSION_ENV`）は別の寿命を持つ識別子のため使わない。 Codexの委譲先は起動元のClaude Codeの`CLAUDE_CODE_SESSION_ID`を継承し得るため、値を持つ両方の変数を起点にする。 委譲元は統合中に作業ツリー全体へ作用する操作をしない契約のため、書込主体から外す。": 1,
     "読めない担当登録のため作業を失いうる操作を止める理由と、回復手段を返す。 登録の所属worktreeは`resume_info`の`cwd`にしか無く、読めない登録からは判定できない。 稼働中の担当が対象worktreeにいた場合に未commitの作業を失わないよう、削除・統合・再利用・回収は止める。 `lane`の失敗出力は例外の`str()`だけを理由として使うため、回復手段も本文へ含める。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/lane_activity_test.py": {
@@ -3803,12 +3802,12 @@
   "agent-toolkit/agent_toolkit/_atk/wi/alerts.py": {
     "AWIの`## 詳細`へ書く本文を、失敗の診断を取得して返す。": 1,
     "CI失敗収集の対象ブランチを解決する。": 1,
-    "CI状態の収集中に発生した回復不能な失敗（CLI不在・非ゼロ終了・JSON不正等）。": 1,
+    "CI状態の収集中に発生した回復不能な失敗（CLI不在・非ゼロ終了・JSON不正など）。": 1,
     "`glab api`をホスト名とエンドポイントで呼び、JSON応答を返す関数。": 1,
     "アラート取得の失敗に続ける次の操作。取得失敗は待機ループを止めないため、認証の確認だけを案内する。": 1,
     "ワークフローとイベントの組ごとに、直近に完了したrunが失敗している場合だけアラート候補を返す。 同じワークフローを`push`と`schedule`の両方で起動する場合も、後の`push`の成功に関係なく`schedule`の直近の失敗を返す。": 1,
     "共有の収集・重複除外・AWI保存を実行し、保存件数と取得失敗を返す。 系統（`branch`）を渡した場合はそのブランチのCIを照会し、起票するAWIの`target_branch`をその系統にする。 渡さない場合は作業ツリーの追跡先（無ければorigin/HEAD）を照会する。": 1,
-    "単発コマンドと`atk wi process-loop`が共有するCI失敗監視。 対象リポジトリのCI失敗（GitHub Actions run失敗・GitLabパイプライン失敗）を収集し、 AWIへの重複投入を防いだうえで`add_entries`へ引き渡す本文を組み立てる。 定期実行の失敗は、同じブランチで後に起動した別の起動元（push、別のスケジュール）の実行に隠れないよう、 GitHubではワークフローとイベントの組ごと、GitLabでは有効なPipeline Scheduleごとに直近の実行を確かめる。 GitHubのDependabotアラートはprocess-wiの実行ごとの自動コードレビュー監査（`atk review-audit pending`）が扱い、 本モジュールはAWIを起票しない。GitLabの脆弱性アラート（Dependency Scanning等）は GitLab Ultimateプラン限定機能のため対象外とする。": 1,
+    "単発コマンドと`atk wi process-loop`が共有するCI失敗監視。 対象リポジトリのCI失敗（GitHub Actions run失敗・GitLabパイプライン失敗）を収集し、 AWIへの重複投入を防いだうえで`add_entries`へ引き渡す本文を組み立てる。 定期実行の失敗は、同じブランチで後に起動した別の起動元（push、別のスケジュール）の実行に隠れないよう、 GitHubではワークフローとイベントの組ごと、GitLabでは有効なPipeline Scheduleごとに直近の実行を確かめる。 GitHubのDependabotアラートはprocess-wiの実行ごとの自動コードレビュー監査（`atk review-audit pending`）が扱い、 本モジュールはAWIを起票しない。GitLabの脆弱性アラート（Dependency Scanningなど）は GitLab Ultimateプラン限定機能のため対象外とする。": 1,
     "収集した1件のアラート候補。 `keys`は重複除外に使う安定識別子の集合。`completion`はAWIの`## 完成条件`へ書く文であり、 アラートの種別ごとに、外部から観測できる解消後の状態と、AWIの処理主体に追加の変更を求めるかを示す。 `diagnostics`は失敗の診断を取得して本文の節を返す。外部CLIを複数回呼ぶため、重複除外で残った候補だけが`details`で呼ぶ。": 1,
     "収集に失敗した種別を警告し、未投入の新規アラート一覧を返す。 ブランチの確認と定期実行の確認が同じ実行を見つけた場合は、同じキーの候補を1件にまとめる。 `include_repository_alerts`が偽の呼び出し（default_branch以外の系統）はrepository単位の定期実行を確認しない。 重複の除外はアラートのキー（実行の識別子）で行い、キーが実行ごとに異なるため系統を区別する。": 1,
     "失敗jobごとの要約とログの抜粋を、本文の節へ組み立てる。jobは(名前, 要約, ログ取得)の組で渡す。": 1,
@@ -3852,9 +3851,9 @@
   "agent-toolkit/agent_toolkit/_atk/wi/batch.py": {
     "`atk wi add --batch`: `show`形式のテキストを一括でinboxへ取り込む。 入力は`--body-file`群、$EDITORのいずれか一方だけから収集する。 remote同期失敗時は確定済みの入力をstderrへ再表示し、内容の消失を防ぐ。": 1,
     "`atk wi add --batch`による一括取り込み。 `atk wi show --all`の出力形式を入力として、複数エントリをinboxへ原文保持で取り込む。 別環境からの移行・復元用途であり、通常の投入を担う`add.add_entries`が行う `target_commit`の再取得・UWI見出しと回答欄の再生成・予約frontmatterキーの破棄を適用しない。 取り込みが保存内容へ加える変更は次の3点だけとする。 1. 改行の正規化（CRLF・単独CRをLFへ揃え、`show`が付加する区切りの空行を除去して末尾改行1つへ揃える）。 2. 再採番が生じたエントリを参照する`depends_on`要素行の値の差し替え。 3. 各エントリ先頭のBOMの除去（単体投入と同じ扱い）。 `show --all`の出力は可逆な直列化ではないため、次の限界がある（ユーザー確認済み）。 - 本文が完全な`show`形式エントリの引用を含む場合、エントリ境界を誤って分割し得る。 - 元ファイル末尾の改行の有無、末尾の連続空行、および構造見出しと同形の末尾行は復元できない。": 1,
-    "`atk wi show --all`の出力形式のテキストからエントリ列を取り出す。 エントリ境界は`### <ファイル名>[ [状態]]`行のうち直後の行がfrontmatter開始区切りのものとする。 先頭境界より前には空行と`show`の構造見出し（`# awi`・`# uwi`・`## target_repo: ...`）だけを許し、 それ以外を含む入力と境界が1件も無い入力は`WebInputError`で拒否する。 各エントリの生テキストは境界の次行から次境界の前までとし、末尾の構造見出しと空行を除去してから 先頭BOMを除いて末尾改行1つへ正規化する。frontmatterと本文はこの生テキストのまま保持する。 行分割の前にCRLF・単独CRをLFへ正規化し、別環境（Windows等）から持ち込んだ入力でも 境界行を検出できるようにする（保存内容の改行もLFへ揃う）。": 1,
+    "`atk wi show --all`の出力形式のテキストからエントリ列を取り出す。 エントリ境界は`### <ファイル名>[ [状態]]`行のうち直後の行がfrontmatter開始区切りのものとする。 先頭境界より前には空行と`show`の構造見出し（`# awi`・`# uwi`・`## target_repo: ...`）だけを許し、 それ以外を含む入力と境界が1件も無い入力は`WebInputError`で拒否する。 各エントリの生テキストは境界の次行から次境界の前までとし、末尾の構造見出しと空行を除去してから 先頭BOMを除いて末尾改行1つへ正規化する。frontmatterと本文はこの生テキストのまま保持する。 行分割の前にCRLF・単独CRをLFへ正規化し、別環境（Windowsなど）から持ち込んだ入力でも 境界行を検出できるようにする（保存内容の改行もLFへ揃う）。": 1,
     "`depends_on`が宣言する依存先名を列として返す。 ブロック形式・flow形式のシーケンスに加え、`_rewrite_depends_on`が読み替え不要時に受理する スカラー（文字列1件）形式も1要素の依存として扱う。": 1,
-    "`depends_on`の見出し行と要素行の値部分を、YAMLのプレーンスカラーと以降の空白・コメントへ分ける。 YAMLでは空白に続く`#`だけがコメントの開始となるため、最初の「空白＋`#`」以降と末尾の空白を `trailing`へ分離する。分離結果が解析済みの依存先名と一致しない値（引用符付き等）は 境界を一意に特定できないものとして扱う。": 1,
+    "`depends_on`の見出し行と要素行の値部分を、YAMLのプレーンスカラーと以降の空白・コメントへ分ける。 YAMLでは空白に続く`#`だけがコメントの開始となるため、最初の「空白＋`#`」以降と末尾の空白を `trailing`へ分離する。分離結果が解析済みの依存先名と一致しない値（引用符付きなど）は 境界を一意に特定できないものとして扱う。": 1,
     "`show`形式から取り出した1エントリ。 `raw_text`は先頭BOMの除去と改行の正規化を適用した保存対象の全文とする。": 1,
     "エントリ境界となる`show`の見出し行。角括弧内の状態ラベルは無視する。": 1,
     "テキストが`parse_show_batch`の受理する構造（エントリ境界と先頭前の構造行）を持つかを返す。 各エントリのfrontmatterと本文の検証は含めない。構造に該当して検証に失敗する入力は `parse_show_batch`が`WebInputError`で拒否する。": 1,
@@ -3885,10 +3884,10 @@
     "状態遷移サブコマンドの個別指定と一括指定が排他的であることを検証する。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/cli_input.py": {
-    "バイト列を`.md`拡張子の一時ファイルへ書き込み、そのパスを返す。 エディターをロック外で起動する処理（`cmd_edit`等）が、ロック保持下で取得した 対象ファイルのスナップショットを一時ファイルへ複製する用途に用いる。": 1,
-    "旧REPO_PATH位置引数形式の呼び出しを解決する（`atk.py`の`_extract_legacy_repo_path`の後段）。 `pre_parse_override`（サブコマンド名直後のトークンをargparse解析前に抽出した結果）が 設定済みならそれを優先する。未設定の場合、argparseが位置引数を1つの連続した並びとして 解決できた呼び出し（REPO_PATHがオプションの後ろに置かれた呼び出し等）を対象に、 messages先頭が実在ディレクトリなら追加でREPO_PATHとして抽出する。": 1,
+    "バイト列を`.md`拡張子の一時ファイルへ書き込み、そのパスを返す。 エディターをロック外で起動する処理（`cmd_edit`など）が、ロック保持下で取得した 対象ファイルのスナップショットを一時ファイルへ複製する用途に用いる。": 1,
+    "旧REPO_PATH位置引数形式の呼び出しを解決する（`atk.py`の`_extract_legacy_repo_path`の後段）。 `pre_parse_override`（サブコマンド名直後のトークンをargparse解析前に抽出した結果）が 設定済みならそれを優先する。未設定の場合、argparseが位置引数を1つの連続した並びとして 解決できた呼び出し（REPO_PATHがオプションの後ろに置かれた呼び出しなど）を対象に、 messages先頭が実在ディレクトリなら追加でREPO_PATHとして抽出する。": 1,
     "時間上限なし: 対話型のエディターであり、ユーザーが終了させる。共有ロックは保持していない。": 1,
-    "本文としての空メッセージ（UWIの空質問等）をREPO_PATHと誤認するため除外する。": 1,
+    "本文としての空メッセージ（UWIの空質問など）をREPO_PATHと誤認するため除外する。": 1,
     "空文字列は`Path(\"\").expanduser()`がカレントディレクトリ（常に実在）へ解決され、": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/cli_parser_support.py": {
@@ -4160,13 +4159,12 @@
   "agent-toolkit/agent_toolkit/_atk/wi/sync.py": {
     "Git tree上のファイル内容を前後の空白も保持して返す。": 1,
     "WI保存ディレクトリの存在を確認し、rootパスを返す。 `AGENT_TOOLKIT_PRIVATE_NOTES`で明示指定されたパスが不在の場合はexit 1で原因を案内する。 未指定かつ省略時に使うパスも不在の場合は`init_local_private_notes_repo`でローカルリポジトリを自動生成する。 旧2階層レイアウトが残るリポジトリは`migrate_legacy_layout`が平坦レイアウトへ移行する。 環境変数が未設定で`~/private-notes/`も無く、保存先にWIも計画も無い場合は、保存先の場所と既存のprivate-notesを 使う設定方法を標準エラーへ警告する。既存のキューが別の場所にあるエンドユーザーが、空の保存先の結果を キューが空であることと取り違えないためである。終了コードと標準出力は変えない。": 1,
-    "WI保存リポジトリを明示したupstreamへfast-forward同期する。 不変条件表明: `repo_lock`保持下でのみ呼び出す。 remote未設定（`init_local_private_notes_repo`が生成したローカル管理リポジトリ等）の場合は remote同期を省略し、旧予約形式の移行だけを実行する。 fetchは共有状態の`FETCH_HEAD`を更新しうるが、統合対象は`@{u}`へ固定して 他プロセスのfetchおよび`pull.rebase`設定から独立させる。": 1,
+    "WI保存リポジトリを明示したupstreamへfast-forward同期する。 不変条件表明: `repo_lock`保持下でのみ呼び出す。 remote未設定（`init_local_private_notes_repo`が生成したローカル管理リポジトリなど）の場合は remote同期を省略し、旧予約形式の移行だけを実行する。 fetchは共有状態の`FETCH_HEAD`を更新しうるが、統合対象は`@{u}`へ固定して 他プロセスのfetchおよび`pull.rebase`設定から独立させる。": 1,
     "WI操作が共有する同期と排他の保存方針。": 1,
     "Web操作が残したcommitをpushし、必要なremote差分を取得する。": 1,
     "`private_notes`が現在の実行スレッドで`repo_lock`保持中でなければ`RuntimeError`を送出する（不変条件表明）。": 1,
     "`repo_path`に対応するロックファイルの絶対パスを返す。 配置先はロックファイルのディレクトリ（`agent_toolkit._common.state_paths.lock_dir`）とし、 ファイル名は、同じGitリポジトリに属するworktree間で共有されるGit common directoryの SHA-1ハッシュ値とする。対象リポジトリからロックファイル名を導出するため、 WI保存リポジトリに限らず任意のgit作業コピーへ同一の仕組みを適用できる。 取得時にロック用ディレクトリを自動作成する。": 1,
     "gitコマンドをcwdで実行し、失敗時は例外を送出する。": 1,
-    "ローカルcommitをpushし、同等終了の回復またはrebase後に1回だけ再試行する。": 1,
     "ローカル側の全commitがupstream反映済みの同等なMQ終了なら真を返す。": 1,
     "ローカル管理用のgitリポジトリを`root`へ自動生成する。 `AGENT_TOOLKIT_PRIVATE_NOTES`が未設定で、未指定時に使う`~/private-notes/`も存在しない場合に、 `root`（`platformdirs.user_data_dir(\"agent-toolkit\")`配下）へ生成する。 remoteとupstreamは設定せず、以後の同期はローカルcommitだけで完了する。 生成した保存先はWIも計画も持たないため、`ensure_environment`が保存先と設定方法を警告する。": 1,
     "保存方針で取得したロック内の変更をcommitする。": 1,
@@ -4175,7 +4173,6 @@
     "定期更新が必要ならremote同期し、実行したかを返す。 定期バックグラウンド更新専用とする。ユーザーの操作によって呼ばれる処理 （変更操作・明示的な同期要求）は`pull`を用い、毎回リモートの最新状態を取得する。": 1,
     "成功した同期対象操作に未push通知の終了コードを反映する。": 1,
     "指定したgit作業コピーへのgit操作・ファイル変更を排他するプロセス間ロックを返す。 WI保存リポジトリ（`private_notes`）のほか、`atk wi process-loop`が 上流差分を確認するdotfiles作業コピーも対象とする。 `filelock.FileLock`は同一インスタンス内で再入可能（スレッドローカル＋カウンタ管理）だが、 現行のロック区間分割設計では同一関数内のネスト`with`は発生しない。 待機時間を指定しなければ`git_sync.LOCK_WAIT_TIMEOUT_SECONDS`まで待ち、上限では保持者を示す `git_sync.RepoLockTimeoutError`を送出する。保持中のgit操作は合計で`git_sync.LOCK_HOLD_TIMEOUT_SECONDS`を 上限とするため、正常に動いている保持者はこの待機の間に解放する。 リモートと通信するgit操作は短時間で終わる保証が無く、無期限の待機は保持者の停止を待つ全主体へ広げる。": 1,
-    "指定パスをaddしcommit・pushする。 不変条件表明: `repo_lock`保持下でのみ呼び出す。 push失敗時（他プロセス・他端末による先行pushとの非fast-forward等）は `git fetch`後に明示した`@{u}`へrebaseしてpushを1回だけ再試行する。rebase自体が 失敗した場合はrebase中の状態を保持し、競合解消と`git rebase --continue`の手順を stderrへ出力して元の例外を送出する。 再試行後のpushが失敗した場合はその例外をそのまま送出する。 remote未設定（`init_local_private_notes_repo`が生成したローカル管理リポジトリ等）の場合は commitのみ実行しpushをスキップする。 `skip_push=True`の場合はcommitだけを実行し、remote設定時は未pushのcommitが残る警告と、 後続の通常操作または`atk wi commit`でpushする手順を標準エラーへ出力する。": 1,
     "操作で確定した変更を、取得済み方針に従ってcommitする。": 1,
     "旧予約形式を専用移行モジュールで通常inboxへ移行する。": 1,
     "旧配置を専用移行モジュールで年月固定配置へ移行する。": 1,
@@ -4251,7 +4248,7 @@
   "agent-toolkit/agent_toolkit/_atk/wi/uwi_test.py": {
     "--question-type=choiceで--choices未指定の場合、pullを呼ばずexit 2で失敗する。": 1,
     "UWI投入: `collect_message_via_editor`を`pull`より前に呼ぶ順序保証。 エディター起動はロック外・ロック取得前に行う設計であり、`pull`失敗はエディターで 確定済みの本文取得後（`repo_lock`保持下）に発生する。 `question_type == \"choice\" and not args.choices`のバリデーションは エディター起動より前に維持する。": 1,
-    "question-type=choiceでも冒頭に問いが無い本文は警告され、保存は成功する。 `draft-wi/SKILL.md`「構成」は冒頭の疑問文を質問の種類によらず求めるため、choiceを判定から外さない。": 1
+    "question-type=choiceでも冒頭に問いが無い本文は警告され、保存は成功する。 `draft-uwi/SKILL.md`「構成」は冒頭の疑問文を質問の種類によらず求めるため、choiceを判定から外さない。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/web_input.py": {
     "`ActionableError`の派生でない下位層の例外（Git同期の`GitSyncError`・`RebaseInProgressError`など）も、": 1,
@@ -5069,7 +5066,7 @@
   },
   "agent-toolkit/agent_toolkit/_common/shell_segments.py": {
     "--- Bash: 実行位置のトークン列抽出（助言の判定に共通して使う関数）---": 1,
-    "Bashコマンドをパイプライン単位へ分割し、各パイプラインの区間列を実行順で返す。 1つのパイプラインは`|`だけで連結された一続きの区間列であり、前段の標準出力が後段へ渡る。 `;`・`&&`・`||`・`&`は出力を渡さないため別のパイプラインとして分ける。 前段の出力が後段へ渡るかを判定する処理は、同じパイプライン内の前後関係だけを見ればよい。 区間分割は`split_bash_segments`（`;`・`&&`・`||`・`|`・`&`で分割し、クォート内のメタ文字を除く）、 トークン化は`shell_tokens.split_words`を使い、各トークンは引用とリダイレクトの構文情報を持つ`ShellWord`である。 実行前置語（`sudo`・`env`・`uv run`等）を解決した後の実行位置が`sh -c`・`bash -c` （`-lc`等の結合形を含む）である場合、続く文字列引数を1段だけ同じ手順で展開する。 2段以上の入れ子は展開せず実行位置未確定とする。 展開結果が1つのパイプラインへ収まる場合は、上流・下流とも呼び出し元のパイプラインへ連結する。 内側が`;`・`&&`等により複数の文へ分かれる場合、上流と下流を非対称に扱う。 - 下流（`sh -c '...' | 後続`）は連結する。内側の各文は同じ標準出力を継承し実行順に書き込むため、 どの文の出力も後続へ渡る。内側の各文それぞれの末尾へ後続の区間列を複製して連結する - 上流（`前段 | sh -c '...'`）は連結しない。渡された標準入力をどの文が消費するかは 実行時の消費順で決まり、静的なトークン列の解析では確定できないため、その区間を実行位置未確定とする 本ヘルパーはコマンド置換・サブシェル・`--`によるオプション終端・前置語の値境界を解決しない。 この解析水準で成立するのは、実行を止めない助言用の判定に限る。": 1,
+    "Bashコマンドをパイプライン単位へ分割し、各パイプラインの区間列を実行順で返す。 1つのパイプラインは`|`だけで連結された一続きの区間列であり、前段の標準出力が後段へ渡る。 `;`・`&&`・`||`・`&`は出力を渡さないため別のパイプラインとして分ける。 前段の出力が後段へ渡るかを判定する処理は、同じパイプライン内の前後関係だけを見ればよい。 区間分割は`split_bash_segments`（`;`・`&&`・`||`・`|`・`&`で分割し、クォート内のメタ文字を除く）、 トークン化は`shell_tokens.split_words`を使い、各トークンは引用とリダイレクトの構文情報を持つ`ShellWord`である。 実行前置語（`sudo`・`env`・`uv run`など）を解決した後の実行位置が`sh -c`・`bash -c` （`-lc`等の結合形を含む）である場合、続く文字列引数を1段だけ同じ手順で展開する。 2段以上の入れ子は展開せず実行位置未確定とする。 展開結果が1つのパイプラインへ収まる場合は、上流・下流とも呼び出し元のパイプラインへ連結する。 内側が`;`・`&&`などにより複数の文へ分かれる場合、上流と下流を非対称に扱う。 - 下流（`sh -c '...' | 後続`）は連結する。内側の各文は同じ標準出力を継承し実行順に書き込むため、 どの文の出力も後続へ渡る。内側の各文それぞれの末尾へ後続の区間列を複製して連結する - 上流（`前段 | sh -c '...'`）は連結しない。渡された標準入力をどの文が消費するかは 実行時の消費順で決まり、静的なトークン列の解析では確定できないため、その区間を実行位置未確定とする 本ヘルパーはコマンド置換・サブシェル・`--`によるオプション終端・前置語の値境界を解決しない。 この解析水準で成立するのは、実行を止めない助言用の判定に限る。": 1,
     "`-c`の文字列を1段だけ展開するシェルの実行ファイル名。絶対パスで起動した場合も名前で判定する。": 1,
     "トークン列の実行位置を求め、実行位置以降のトークン列と確定可否を返す。 先頭の`KEY=VALUE`形式の環境変数代入の次の位置から、既知の実行前置語を順に走査対象から除く。 除いた後の位置が存在しない場合、またはそのトークンが`-`で始まる場合は、 前置語の引数境界を確定できていないため実行位置未確定とする。 生のargvの起動方式を確定する消費側はruntime_optionsを指定する。省略時は助言用の 既存の未確定扱いを保ち、指定時はuv・uvx・Pythonの解析結果とcwd変更を返す。 その他の実行ファイルのオプションは解釈しない。": 1,
     "下流の区間列は内側の各文へ複製して連結し、それぞれを独立したパイプラインとする。": 1,
@@ -5078,7 +5075,6 @@
     "前後の区間を同一パイプラインへ属させる区切り演算子。 `;`・`&&`・`||`・`&`は前段の標準出力を後段へ渡さないため、別のパイプラインの開始として扱う。": 1,
     "本ヘルパーはPreToolUseで助言するかの判定とPostToolUseの実行済みコマンド記録が共有する。": 1,
     "次のトークンを実行位置候補とする実行前置語。 `-`始まりトークンが続く場合は`_EXEC_PREFIX_WITH_ENV_ASSIGNMENTS`と同じ理由で実行位置未確定とする。": 1,
-    "続く`KEY=VALUE`形式の代入を走査対象から除く実行前置語。 `-`始まりトークンが続く場合は、引数を取るか否かがコマンドの実装やバージョンにより異なり値の境界を確定できないため、 その区間を実行位置未確定として扱う。": 1,
     "遮断を伴う`_check_bash_process_kill_by_pattern`は、コマンド置換・サブシェル・改行・未知の前置語を": 1,
     "（解析の不足で既存の保護を外さないため）。": 1
   },
@@ -6126,8 +6122,7 @@
     "途中待機の免除はClaudeだけに限り、他ホストの完了本文を保護する。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/stop_session.py": {
-    "Stop hookの最終判定根拠を常時ログへ1行追記する。 `decision`は呼び出し側が渡す最終判定ラベル（`approve_no_env`・ `approve_pending_async`・`approve_exit_invoked`・`approve_block_limit_reached`・ `block_busy_loop`など）。`context`は任意のkey-valueの辞書で、 `last_tool`・`launched`・`pending`・`pending_ids`等を呼び出し側が任意で埋める。 出力形式: `{ISO8601時刻} decision={...} k1=v1 k2=v2 ...`（1行）。 `session_id`が空の場合はログ書き込みをスキップする。 書き込み失敗（権限不足等）はStop hook本体の動作へ影響させないため無視する。 `max_bytes`はローテーション閾値の注入点で、テストから小さい値を渡してローテーション動作を検証できる。": 1,
-    "Stop系hook共通の前段処理。ペイロード解析とsession_id検証を行う。 JSON解析失敗またはsession_id欠落時は`approve`を呼び出したうえで`None`を返す。 正常時は`(session_id, payload)`を返す。`stop_hook_active`判定・環境変数判定等の 後続分岐は呼び出し側ごとに判定順序（`busy_loop_guard.py`は環境変数判定を `stop_hook_active`より先に行う等）が異なるため、本関数には含めず呼び出し側へ委ねる。": 1
+    "Stop hookの最終判定根拠を常時ログへ1行追記する。 `decision`は呼び出し側が渡す最終判定ラベル（`approve_no_env`・ `approve_pending_async`・`approve_exit_invoked`・`approve_block_limit_reached`・ `block_busy_loop`など）。`context`は任意のkey-valueの辞書で、 `last_tool`・`launched`・`pending`・`pending_ids`などを呼び出し側が任意で埋める。 出力形式: `{ISO8601時刻} decision={...} k1=v1 k2=v2 ...`（1行）。 `session_id`が空の場合はログ書き込みをスキップする。 書き込み失敗（権限不足など）はStop hook本体の動作へ影響させないため無視する。 `max_bytes`はローテーション閾値の注入点で、テストから小さい値を渡してローテーション動作を検証できる。": 1
   },
   "agent-toolkit/agent_toolkit/_hooks/stop_session_test.py": {
     "agent-toolkit/agent_toolkit/_hooks/stop_session.py のテスト。": 1
@@ -8545,7 +8540,7 @@
     "セッション全体を対象とした集計イベント列を返す。 `stats-total`はメイン記録・全サブエージェント記録・全Codexスレッドの3区分の合算とする。 3区分は記録ファイルが互いに排他であり、トークンが重複しない。 Codex形式の内訳はClaude形式と成分の意味が異なるため、合算前に`_codex_normalized_tokens`で 4成分へ変換する。メイン記録自体がCodex形式である場合も同じ変換を適用する。 変換は成分ごとの加減算だけで構成され、`cached_input_tokens`は各レコードで`input_tokens`へ 内包されるため、レコード単位で変換してから合算した値と、合算してから変換した値は一致する。 個別表示の`stats-summary`と`stats-codex-thread`はCodexの全成分をそのまま表示する。": 1,
     "各`token_count`レコードの`info.last_token_usage`（1リクエストの実消費）を返す。 同じレコードの`info.total_token_usage`はセッション内の累積値だが、Codexは過去のチェックポイントへ 巻き戻すと累積器を巻き戻し先の値へ戻して再累積する。巻き戻し後の値には巻き戻し先までの 消費が既に含まれるため、減少を境界とみなして減少前の値を加算するとそのプレフィックスを二重計上する （記録の確認結果: 累積が`1246611`から`579472`へ減少した記録で、減少後の値から同レコードの `last_token_usage.total_tokens`を引いた`490803`が8レコード前の累積値と一致した。 区間合算方式では実消費`3086405`に対し`3577208`を報告していた）。 `last_token_usage`は1リクエスト当たりの実消費であり、巻き戻しの有無にかかわらず単純加算で セッション全体の消費量が得られる（記録の確認結果: 走査した4398 rolloutの全`token_count`レコードに存在する）。 ただしCodexは同一リクエストの`token_count`を複数回記録する（ターン終了時の再送、compact直後の 記録など。後者は`last_token_usage`の6成分が全て0となる）。重複記録では`total_token_usage`が 直前の採用レコードと完全に一致するため、一致するレコードを加算対象から除外する （記録の確認結果: `~/.codex/sessions/2026/08/`配下1942セッションのうち707セッションで無条件加算が実消費を 上回り、最大54.8%の過大計上となった。除外方式を実rollout 476件へ適用すると474件で加算値が セッション内の最終`total_token_usage`と一致した）。巻き戻しでは`total_token_usage`が直前と 異なる値へ変わるため、減少後のレコードは加算対象へ残る。 `total_token_usage`がdictでないか`total_tokens`を欠くレコードは判別条件を適用できないため、 安全側として常に加算対象へ含める。": 1,
     "同一`message.id`の重複エントリを最後のusageだけへ畳み込む。 Claude Code transcriptでは同一`message.id`のエントリが複数現れ、各エントリのusageを合算すると トークン消費量が数倍になる。実際の記録で確認した重複形状に合わせ、最後に現れたusageを採用する。": 1,
-    "最初のturnの開始から最後のturnの完了までの区間と、完了後に続く記録の区間を返す。 記録の最初と最後の差（`elapsed_seconds`）は、turnの完了後に残るプロセスや待機の記録を含み、 委譲先が結果を返すまでの時間より長くなる（記録の確認結果: Codexのユーザビリティレビュー担当で、 最初の`task_started`から最後の`task_complete`までは約17分、記録の終端までは8408秒）。 Codexは`event_msg`の`task_started`と`task_complete`、Claude Codeは`stop_reason`が`end_turn`の assistantレコードをturnの境界とし、Claude Codeは記録の最初のレコードを開始とする。 turnの完了を持たない記録は区間を定められないため、空の辞書を返す。": 1,
+    "最初のturnの開始から最後のturnの完了までの区間と、完了後に続く記録の区間を返す。 記録の最初と最後の差（`elapsed_seconds`）は、turnの完了後に残るプロセスや待機の記録を含み、 委譲先が結果を返すまでの時間より長くなる（記録の確認結果: CodexのUI/UXレビュー担当で、 最初の`task_started`から最後の`task_complete`までは約17分、記録の終端までは8408秒）。 Codexは`event_msg`の`task_started`と`task_complete`、Claude Codeは`stop_reason`が`end_turn`の assistantレコードをturnの境界とし、Claude Codeは記録の最初のレコードを開始とする。 turnの完了を持たない記録は区間を定められないため、空の辞書を返す。": 1,
     "直前が引用符の場合もコマンドの先頭として扱う。": 1,
     "表示とみなすコマンド。検索（rg・grep）や一覧は本文の表示ではないため数えない。": 1
   },
@@ -11114,9 +11109,9 @@
     "該当プラグインのエントリが無い場合もCodex分だけを除外する。": 1
   },
   "pytools/_internal/winutils.py": {
-    "Explorer等に環境変数変更を通知する（`WM_SETTINGCHANGE` / `Environment`）。 `ctypes.windll`はWindows専用属性のためモジュールdocstringの方針に従いgetattrで取得する。 通知失敗は致命的でないため、例外は吸収してログ出力に留める。": 1,
+    "Explorerなどに環境変数変更を通知する（`WM_SETTINGCHANGE` / `Environment`）。 `ctypes.windll`はWindows専用属性のためモジュールdocstringの方針に従いgetattrで取得する。 通知失敗は致命的でないため、例外は吸収してログ出力に留める。": 1,
     "PATHのエントリーを、登録済みかどうかの比較に使う正規化キーへ変換する。 `ntpath.expandvars`で環境変数を展開し`PureWindowsPath`を通したうえで小文字化し、 `%USERPROFILE%`表記と展開済みの表記、区切り文字の向き、末尾の区切り、大文字小文字の差を吸収する。 展開後が空のエントリーは空文字を返す。": 1,
-    "Windows 専用のユーティリティ関数。 Windows専用標準モジュール（winreg・msvcrt・ctypes.windll等）はLinux上の型チェッカ （pyright・ty・mypy）が属性アクセスを`reportAttributeAccessIssue`等として誤検出するため、 `importlib.import_module()`経由で`typing.Any`型として取り扱う方針とする。 実行はWindows限定のため、`Any`型で動的アクセスして型解析を回避する。": 1,
+    "Windows 専用のユーティリティ関数。 Windows専用標準モジュール（winreg・msvcrt・ctypes.windllなど）はLinux上の型チェッカ （pyright・ty・mypy）が属性アクセスを`reportAttributeAccessIssue`などとして誤検出するため、 `importlib.import_module()`経由で`typing.Any`型として取り扱う方針とする。 実行はWindows限定のため、`Any`型で動的アクセスして型解析を回避する。": 1,
     "Windowsのリンク自身の atime/mtime を設定する。": 1,
     "Windows専用属性は、モジュールの方針に従って動的な型として扱う。": 1,
     "`HKCU\\\\Environment` からユーザー環境変数を読み取る。 戻り値は `(値, 値型)` のタプル。値が存在しない場合は `(None, winreg.REG_SZ)`。": 1,
@@ -11271,7 +11266,7 @@
   },
   "pytools/imageconverter.py": {
     "1ファイル分の変換処理。 Returns: `(event, ok)`のタプル。`ok`は処理成功（warning含む）を示す。 - 変換成功時: `(None, True)`、寛容モードフォールバック時は`(warning_event, True)` - 非画像と判定されてスキップした場合: `(None, False)` - 画像認識後の変換失敗時: `(error_event, False)`": 1,
-    "EXIF情報に従い回転補正した画像と寛容モードフラグを返す。 Pillow 12.xはPNG補助チャンク（tEXt等）のCRCが不整合だと、`LOAD_TRUNCATED_IMAGES`が初期値の`False`のとき `UnidentifiedImageError`を送出して`Image.open`が失敗するが、ImageMagick等の他ツールでは警告レベルで読み込めるケースがある。 まず通常モード（`LOAD_TRUNCATED_IMAGES = False`）で`PIL.Image.open`を試み、 シグネチャ判定または本体読み込みで失敗した場合のみ `PIL.ImageFile.LOAD_TRUNCATED_IMAGES = True`へ切り替えて再試行する。再試行で成功した場合は 第2戻り値を`True`として返す。 `PIL.ImageOps.exif_transpose`が例外を送出した場合は元画像のコピーへフォールバックする。 Raises: PIL.UnidentifiedImageError: `Image.open`段階で発生し、寛容モードでも回復しなかった場合に伝播する。 「非画像」を示す。 OSError: `Image.open`または`img.load`段階で発生し、寛容モードでも回復しなかった場合に元の例外型のまま伝播する。 シグネチャ判定は通過したが本体読み込みに失敗したことを示す。 SyntaxError: `img.load`段階で発生し、寛容モードでも回復しなかった場合に同様に伝播する。 Returns: `(image, used_truncated_fallback)`のタプル。第2要素が`True`のとき、 Pillowが通常モードで読み込みに失敗し寛容モードへフォールバックしたことを示す。": 1,
+    "EXIF情報に従い回転補正した画像と寛容モードフラグを返す。 Pillow 12.xはPNG補助チャンク（tEXtなど）のCRCが不整合だと、`LOAD_TRUNCATED_IMAGES`が初期値の`False`のとき `UnidentifiedImageError`を送出して`Image.open`が失敗するが、ImageMagickなどの他ツールでは警告レベルで読み込めるケースがある。 まず通常モード（`LOAD_TRUNCATED_IMAGES = False`）で`PIL.Image.open`を試み、 シグネチャ判定または本体読み込みで失敗した場合のみ `PIL.ImageFile.LOAD_TRUNCATED_IMAGES = True`へ切り替えて再試行する。再試行で成功した場合は 第2戻り値を`True`として返す。 `PIL.ImageOps.exif_transpose`が例外を送出した場合は元画像のコピーへフォールバックする。 Raises: PIL.UnidentifiedImageError: `Image.open`段階で発生し、寛容モードでも回復しなかった場合に伝播する。 「非画像」を示す。 OSError: `Image.open`または`img.load`段階で発生し、寛容モードでも回復しなかった場合に元の例外型のまま伝播する。 シグネチャ判定は通過したが本体読み込みに失敗したことを示す。 SyntaxError: `img.load`段階で発生し、寛容モードでも回復しなかった場合に同様に伝播する。 Returns: `(image, used_truncated_fallback)`のタプル。第2要素が`True`のとき、 Pillowが通常モードで読み込みに失敗し寛容モードへフォールバックしたことを示す。": 1,
     "PNGとWebPの出力でメタデータ除去の往復へ渡すモード。 `np.asarray`と`PIL.Image.fromarray`の往復でモードが変わらず、どちらの形式も保存できる。": 1,
     "PYTHON_ARGCOMPLETE_OK": 1,
     "Pillowが画像と認識したファイルのみ変換失敗扱いで`remove_failed`に従って削除する。": 1,
@@ -11554,7 +11549,7 @@
     "``zipfile`` でストリーミング展開する。無視対象エントリはディスクに書かない。 エンコーディング判定はエントリ単位で ``pytilpack.zipfile.decode_zipinfo_filename`` に委ねる。 展開順は decode 後のエントリ名を natsort キーとした自然順 (デコード結果が空のエントリは 末尾扱い) に並べ替える。 Zip Slip 対策とエンコーディング崩れの保険として、``..``・先頭 ``/``・ バックスラッシュ・``:``・Windows 流のドライブ表記を含むパスは ``pytilpack.zipfile.is_safe_relative_path`` で除外し、failures に追加する。 NUL 文字は ``decode_zipinfo_filename`` 側で切り詰められて吸収される。 ignoreフィルタ適用後の対象エントリが0件の場合は ``ValueError`` を送出する。": 1,
     "libarchive-cでZIP以外のアーカイブをストリーミング展開する。 エントリ数を取るため一度全エントリを走査してから本展開を行う2パス構成。 libarchiveは逐次走査しかできないため、tqdmのtotalを埋めるには事前に エントリ数を数える以外の手段がない。 展開順は元アーカイブ記録順のまま据え置く（逐次走査制約のため事前ソート不可）。 最終ZIPのnatsort順揃えは後段の ``_write_uncompressed_zip`` が担当する。 ZIP経路と同じ安全な相対パス検証を出力パス構築前に適用し、作業領域外への 書込みにつながるエントリはfailuresへ記録してスキップする。 ignoreフィルタ適用後の対象エントリが0件の場合は ``ValueError`` を送出する。": 1,
     "libarchive-cを遅延importする（WindowsでのDLL解決を含む）。 ``import libarchive`` 自体がグローバル副作用を伴い、WindowsではDLL解決の 過程で例外を送出する。そのため ``repack-archive --help`` や既存テストの ``from pytools import repack_archive`` が失敗しないよう、実際にアーカイブ展開が 必要になる瞬間までロードを遅延させる。 WindowsではMSYS2由来の ``libarchive-13.dll`` が ``~/.local/lib/libarchive/`` 配下に配置されている前提で、``LIBARCHIVE`` 環境変数とDLL探索ディレクトリを補ってからimportする。 探索条件は導入側の導入済み判定と共有する（``pytools._internal.libarchive_resolver``）。 importが失敗した場合は復旧手順を含むRuntimeErrorを送出する。 libarchive-cの未ガードな ``LoadLibrary(None)`` が ``TypeError`` を送出するケースも 捕捉する必要があるため、ここでは ``Exception`` を広めに捕捉する。": 1,
-    "アーカイブ形式に応じて展開エンジンを切り替える。 ZIPはPython標準の ``zipfile`` を使い、エンコーディング判定とパス検証を本ツール側で掌握する。 Windows版libarchive-cは非UTF-8エントリ名（CP932等）をLatin-1相当でstr化するため、 SJISの2バイト目に含まれる ``0x5C`` がバックスラッシュとして混入し Python側でディレクトリ区切りと誤認される事故が起きる。zipfileは 中央ディレクトリのバイト列とbit 11（Unicode flag）を直接扱えるため、 本ツール側でエンコーディング判定を掌握できる。 ZIP以外（RAR / 7z / tar等）はlibarchive-cに委ねる。個別エントリの ``OSError`` は 捕捉してスキップし、（エントリパス, severity, エラー文字列）のリストとして戻り値で返す。 アーカイブ全体での致命的エラーは再送出する。 末尾 EOCD を欠いた破損 ZIP（先頭は ``PK\\\\x03\\\\x04`` だが ``is_zipfile`` が ``False``） は ``_process_target`` 冒頭の ``_check_truncated_zip`` で事前に拒否されるため、 ここには到達しない。": 1,
+    "アーカイブ形式に応じて展開エンジンを切り替える。 ZIPはPython標準の ``zipfile`` を使い、エンコーディング判定とパス検証を本ツール側で掌握する。 Windows版libarchive-cは非UTF-8エントリ名（CP932など）をLatin-1相当でstr化するため、 SJISの2バイト目に含まれる ``0x5C`` がバックスラッシュとして混入し Python側でディレクトリ区切りと誤認される事故が起きる。zipfileは 中央ディレクトリのバイト列とbit 11（Unicode flag）を直接扱えるため、 本ツール側でエンコーディング判定を掌握できる。 ZIP以外（RAR / 7z / tarなど）はlibarchive-cに委ねる。個別エントリの ``OSError`` は 捕捉してスキップし、（エントリパス, severity, エラー文字列）のリストとして戻り値で返す。 アーカイブ全体での致命的エラーは再送出する。 末尾 EOCD を欠いた破損 ZIP（先頭は ``PK\\\\x03\\\\x04`` だが ``is_zipfile`` が ``False``） は ``_process_target`` 冒頭の ``_check_truncated_zip`` で事前に拒否されるため、 ここには到達しない。": 1,
     "ディレクトリを再帰コピーしつつ、無視対象を省く。 走査順は POSIX 区切りの相対パスを natsort キーとする自然順に揃える。 個別ファイルの ``OSError`` は捕捉して (相対パス, severity, エラー文字列) のリストとして返す。 ignoreフィルタ適用後の対象ファイルが0件の場合は ``ValueError`` を送出する。": 1,
     "両展開器でパスの安全性と除外を判定し、展開する相対パスを返す。": 1,
     "作業ディレクトリの作成など準備段の失敗でも、原本を元のパスへ戻す。": 1,
@@ -12030,30 +12025,33 @@
   "scripts/check_test_copies_test.py": {
     "独立した合成入力で候補・例外・母集団・失敗終了の公開CLI契約を検証する。": 1
   },
-  "scripts/check_update_dotfiles_upgrade.py": {
+  "scripts/check_update_dotfiles_diagnostics.py": {
+    "`install_codex_plugins.py`の同名案内の本文。上記と同じ制約により一致を試験する。": 1,
+    "severityを明示するCLIの診断だけを拾い、進捗や説明中の単語を誤検出しない。": 1,
+    "uvがhardlinkできず複製へ切り替えたときの診断。導入は完了しており、更新の失敗ではない。": 1,
+    "失敗したコマンドの出力は次のログ行の前まで続く行へ記録されるため、原因の特定に要る本文として添える。": 1,
+    "検証はmiseを有効化しないPATHで動くため、ランナーに導入済みの同名コマンドがmiseで管理するコマンドより先に見つかる。": 1,
+    "正常な更新でも出る警告と、検証の隔離環境が作り出す警告だけを個別に許容する。 許容しない警告は全て検証失敗とし、警告一般の検出は保つ。": 1,
+    "比較用の更新では配布物のバージョンが変わるため、dotfilesユーザー向けの更新案内が毎回出る。": 1,
+    "隔離homeの永続ログから、更新が警告として継続した失敗も検出する。": 1,
+    "隔離homeへUSERPROFILE等を差し替えると、ランナー本来のユーザーPATHの`%USERPROFILE%`などを含む項目が": 1,
+    "隔離home外の導入物への削除案内だけを許容し、隔離home内の導入物（dotfilesが作ったもの）の警告は失敗とする。": 1,
+    "隔離home配下へ展開され、実在しない項目として報告される。展開先が隔離home配下の項目だけを許容する。": 1
+  },
+  "scripts/check_update_dotfiles_environment.py": {
     "Windowsのinstallerは可視binのdirectory全体をjunctionへ置き換えるため、uvの共有binと分ける。": 1,
     "Windowsのnpmは全体導入先の直下へランチャーを置く。親の導入先を外すと既定の`%APPDATA%\\npm`（検証home内）になるが、": 1,
     "Windowsの消費側は可視binをAppData配下へ置くため、HOMEと同じ検証homeへそろえる。": 1,
     "`%LOCALAPPDATA%\\Microsoft\\WindowsApps`にあり、OSが管理する起動口でユーザーのツール配置ではないため、": 1,
     "`HKCU\\Environment`を標準ライブラリ`winreg`で読み書きする。 Windowsのユーザー環境変数はこのキーへ保存され、環境変数を付け替えても書込先は変わらない。 `winreg`はWindowsにだけ存在するため、使う時点で読み込む。": 1,
-    "`install_codex_plugins.py`の同名案内の本文。上記と同じ制約により一致を試験する。": 1,
     "`winreg`を`typing.Any`として読み込む。 `winreg`はWindowsにだけ存在し、Linux上の型チェッカーが属性を解決できないため、`importlib`経由で読み込む。": 1,
     "miseは作業ディレクトリの祖先から設定を探す。一時ディレクトリが実ホーム配下にあると、": 1,
     "npmの全体導入先は、実ホーム配下のNode（nvmなど）を`PATH`から外すとシステムのNodeの`/usr`などになり、": 1,
     "platformdirsは通常、環境変数よりWindowsの既知フォルダーを優先する。検証設定も同じ検証homeへ向ける。": 1,
-    "severityを明示するCLIの診断だけを拾い、進捗や説明中の単語を誤検出しない。": 1,
-    "uvがhardlinkできず複製へ切り替えたときの診断。導入は完了しており、更新の失敗ではない。": 1,
-    "uvは0.6.0以降、起動した全ての子プロセスへ`UV`を渡す（https://docs.astral.sh/uv/reference/environment/ ）。": 1,
-    "フル更新検証がWindowsの実ユーザーの状態を変えうる。": 1,
     "ユーザー環境から状態を分離し、ランチャーが参照するuvとchezmoiを配置する。 検証homeの中の処理は、実ホームのユーザー設定とツール配置を読み書きせず、 一時ディレクトリの置き場所や実ホームの中身によらず同じ結果になる必要がある。 そのため、実ホームを探索起点・参照先とする経路（祖先探索、親から引き継ぐ`PATH`、配置先を示す環境変数）を遮断する。 `XDG_DATA_HOME`の差し替えで、子の中のmiseは親が導入したツールを認識しない。 親のmiseのshimやツールを子が名前で起動すると、shimと検証homeの実行ファイルの間でexecが往復して止まらないため、 子へ渡す`PATH`から親のmiseのデータディレクトリ配下を除く。": 1,
     "ユーザー環境変数を保持するレジストリキーの読み書き。テストは偽の実装を渡す。": 1,
-    "ローカルremoteから更新元コミットを導入し、検証対象コミットへの更新を最後まで試す。 検証はユーザーの永続状態を前後で変えないことも成功条件とする。 `keep_verification_root`は、job終了時に破棄される使い捨てのCI runnerで検証rootの削除を省く。 Windowsでは導入物を含む検証rootの削除だけで約1分を要するためである。 Windowsでは使い捨てのGitHub-hosted runnerに限り、`HKCU\\\\Environment`を検証前の状態へ戻す。 両プラットフォームで通常profile側の監視ディレクトリの直下の項目名を前後で比べ、差分があれば検証を失敗させる。": 1,
     "値の名前から、値と値型の組への対応。": 1,
-    "初期適用の警告は、検証対象への更新の判定から分離する。": 1,
     "各監視ディレクトリの直下の項目名を記録する。 比較は項目名だけとし、既存ファイルの内容と更新時刻は比べない。 検証の外の主体が既存ファイルを更新しても、検証の失敗として扱わないためである。": 1,
-    "名前解決は親のmiseのshimを返し得るため、このスクリプトを起動したuv本体を環境変数`UV`から取る。": 1,
-    "失敗したコマンドの出力は次のログ行の前まで続く行へ記録されるため、原因の特定に要る本文として添える。": 1,
-    "子プロセスを実行し、失敗時は診断出力を保った例外を送出する。": 1,
     "実ホーム配下を`PATH`から外す前に、uvと同じく検証homeへ複製する。": 1,
     "実ホーム配下を`PATH`から除く対象から外す。": 1,
     "専用binはinstallerが作成するため、ここでは作成しない。": 1,
@@ -12062,24 +12060,25 @@
     "探索を検証rootで止める。グローバル設定は`XDG_CONFIG_HOME`経由で検証home内を読むため影響しない。": 1,
     "更新処理はWindowsでmise本体の導入にwingetを名前で起動する。wingetなどのapp execution aliasは実ホームの": 1,
     "書き込めずに導入が失敗する。実ホームのNodeのままでは実ホームへ導入する。検証homeの可視binへ導入先を向ける。": 1,
-    "検証はmiseを有効化しないPATHで動くため、ランナーに導入済みの同名コマンドがmiseで管理するコマンドより先に見つかる。": 1,
     "検証を起動したプロセスの環境変数が指す通常profile側の監視ディレクトリを返す。 過去に隔離が漏れた書込先（uv toolの配置、Codexの状態root、Herdrの可視bin）の親を対象とする。": 1,
-    "検証自体の失敗を優先して返すため、差分は元の例外を保ったまま標準エラーへ書く。": 1,
     "検証自身が名前で起動するchezmoiは実ホームの`~/.local/bin`に導入されることが多いため、": 1,
-    "標準出力と標準エラーをUTF-8へ統一する。": 1,
-    "正常な更新でも出る警告と、検証の隔離環境が作り出す警告だけを個別に許容する。 許容しない警告は全て検証失敗とし、警告一般の検出は保つ。": 1,
-    "比較用の更新では配布物のバージョンが変わるため、dotfilesユーザー向けの更新案内が毎回出る。": 1,
     "監視ディレクトリから直下の項目名の集合への対応。ディレクトリが無い場合は`None`とする。": 1,
     "祖先の`~/.config/mise/config.toml`を未信頼のプロジェクト設定として読み終了コード1になるため、": 1,
-    "約3日前のdotfilesから現行HEADへの実更新経路を隔離環境で検証する。": 1,
     "親プロセスの環境変数からmiseのデータディレクトリの候補を返す。 順序と既定値はmise公式文書のディレクトリ表（https://mise.jdx.dev/directories.html ）に合わせる。": 1,
     "解決にmise配下を除いた`PATH`を使うのは、shimを複製すると検証homeとの間でexecが往復するためである。": 1,
     "通常profileのAppDataを継承すると、検証homeの回収後も通常profileに検証用の配置が残る。": 1,
-    "通常のユーザー環境と異なり`PATH`に無いため、導入したツールを名前で起動できない。": 1,
-    "隔離homeの永続ログから、更新が警告として継続した失敗も検出する。": 1,
-    "隔離homeへUSERPROFILE等を差し替えると、ランナー本来のユーザーPATHの`%USERPROFILE%`などを含む項目が": 1,
-    "隔離home外の導入物への削除案内だけを許容し、隔離home内の導入物（dotfilesが作ったもの）の警告は失敗とする。": 1,
-    "隔離home配下へ展開され、実在しない項目として報告される。展開先が隔離home配下の項目だけを許容する。": 1
+    "通常のユーザー環境と異なり`PATH`に無いため、導入したツールを名前で起動できない。": 1
+  },
+  "scripts/check_update_dotfiles_upgrade.py": {
+    "uvは0.6.0以降、起動した全ての子プロセスへ`UV`を渡す（https://docs.astral.sh/uv/reference/environment/ ）。": 1,
+    "フル更新検証がWindowsの実ユーザーの状態を変えうる。": 1,
+    "ローカルremoteから更新元コミットを導入し、検証対象コミットへの更新を最後まで試す。 検証はユーザーの永続状態を前後で変えないことも成功条件とする。 `keep_verification_root`は、job終了時に破棄される使い捨てのCI runnerで検証rootの削除を省く。 Windowsでは導入物を含む検証rootの削除だけで約1分を要するためである。 Windowsでは使い捨てのGitHub-hosted runnerに限り、`HKCU\\\\Environment`を検証前の状態へ戻す。 両プラットフォームで通常profile側の監視ディレクトリの直下の項目名を前後で比べ、差分があれば検証を失敗させる。": 1,
+    "初期適用の警告は、検証対象への更新の判定から分離する。": 1,
+    "名前解決は親のmiseのshimを返し得るため、このスクリプトを起動したuv本体を環境変数`UV`から取る。": 1,
+    "子プロセスを実行し、失敗時は診断出力を保った例外を送出する。": 1,
+    "検証自体の失敗を優先して返すため、差分は元の例外を保ったまま標準エラーへ書く。": 1,
+    "標準出力と標準エラーをUTF-8へ統一する。": 1,
+    "約3日前のdotfilesから現行HEADへの実更新経路を隔離環境で検証する。": 1
   },
   "scripts/check_update_dotfiles_upgrade_integration_test.py": {
     "Linuxではレジストリの実装を呼ばない。": 1,

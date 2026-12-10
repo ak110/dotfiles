@@ -73,16 +73,14 @@ from __future__ import annotations
 
 import json
 import os
-import re
 lazy import dataclasses
 
-lazy from agent_toolkit._atk.config_settings import ENGINE_ORDER_SHOW, MODEL_DEFAULTS
+lazy from agent_toolkit._atk import config_approvals
 lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference
 lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import commit_hook_environment, delegated_session, send_to_user
 lazy from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations, heredoc_substitution_commands
-lazy from agent_toolkit._common.heredocs import heredoc_bodies
 lazy from agent_toolkit._common.session_state import read_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command
@@ -174,20 +172,6 @@ lazy from agent_toolkit._hooks.pretooluse.warning_context import (
 )
 lazy from agent_toolkit._hooks.response_language_advisor import deferred_language_notice
 
-_PROTECTED_POLICY_KEYS = frozenset(
-    {
-        "claude_payg_weekly_budget_usd",
-        "codex_payg_weekly_budget_usd",
-        "claude_payg_account",
-        "codex_payg_account",
-        "claude_code_mode",
-        "claude_worker_quota_guard",
-        "claude_worker_quota_margin_percent",
-        "codex_worker_quota_guard",
-        "codex_worker_quota_margin_percent",
-        "account_settings",
-    }
-)
 _SEARCH_TOOL_NAMES: frozenset[str] = frozenset({"Grep", "Glob"})
 _MAIN_ONLY_MCP_TOOLS = frozenset(
     f"{prefix}{name}"
@@ -410,16 +394,8 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
             return shell
         if isinstance(command, str) and (message := check_shared_stash_creation(command)):
             shell = dataclasses.replace(shell, notices=(*shell.notices, message))
-        if isinstance(command, str) and (
-            _writes_model_settings(command)
-            or any(_writes_model_settings(source, bash=True) for source in heredoc_substitution_commands(command))
-        ):
-            if is_codex:
-                return Decision(
-                    block="モデル・接続設定または一時指定を書き換えるには、変更内容と理由を伝え、"
-                    "ユーザーに atk config または atk serve の設定画面での操作を依頼してください。"
-                )
-            return dataclasses.replace(shell, ask="モデル・接続設定または一時指定の変更を許可しますか。")
+        if isinstance(command, str):
+            return _decide_model_settings(payload, command, session_id, shell, is_codex=is_codex)
         return shell
     if tool_name == "TaskStop":
         return Decision(block=_check_task_stop(session_id, tool_input))
@@ -497,70 +473,63 @@ def _decide_agents_server_tool(payload: dict, tool_name: str, tool_input: dict, 
     return dataclasses.replace(launch, allow=True)
 
 
-def _config_set_key(arguments: tuple[str, ...]) -> str | None:
-    """`atk config set`の引数から、オプションの位置によらずキー（最初の位置引数）を返す。  pyfltr: allow-comment"""
-    skip_next = False
-    for argument in arguments[1:]:
-        if skip_next:
-            skip_next = False
-        elif argument == "--account":
-            skip_next = True
-        elif not argument.startswith("-"):
-            return argument
-    return None
-
-
-def _writes_model_settings(command: str, *, bash: bool = False) -> bool:
+def _model_setting_writes(command: str, *, bash: bool = False) -> list[tuple[str, ...]]:
+    """モデル・接続設定か一時指定を書き換える`atk config`の、`config`に続く引数をコマンドごとに返す。  pyfltr: allow-comment"""
     segments = (
         [invocation.segment for invocation in extract_bash_invocations(command)]
         if bash
         else extract_execution_segments(command)
     )
+    writes: list[tuple[str, ...]] = []
     for segment in segments:
         tokens = segment.tokens
         if not segment.resolved or not tokens or not is_atk_command(tokens) or tokens[1:2] != ("config",):
             continue
-        arguments = tokens[2:]
-        if "--help" in arguments or "-h" in arguments:
-            continue
-        if arguments[:2] in {("temporary", "set"), ("temporary", "clear")}:
-            return True
-        if (
-            arguments[:1] == ("engine-order",)
-            and len(arguments) > 1
-            and arguments[1] != ENGINE_ORDER_SHOW
-            and not arguments[1].startswith("-")
-        ):
-            return True
-        if arguments[:1] == ("set",) and _config_set_key(arguments) in {*MODEL_DEFAULTS, *_PROTECTED_POLICY_KEYS}:
-            return True
-        if arguments[:1] == ("update",) and (len(segments) != 1 or _protect_config_update(command)):
-            return True
-    return False
+        arguments = tuple(tokens[2:])
+        if arguments[:1] == ("update",) and "--help" not in arguments and "-h" not in arguments:
+            operation = config_approvals.update_operation(command) if len(segments) == 1 else None
+            if operation is None or config_approvals.protects_update(operation):
+                writes.append(arguments)
+        elif config_approvals.protects_arguments(arguments):
+            writes.append(arguments)
+    return writes
 
 
-def _protect_config_update(command: str) -> bool:
-    bodies = heredoc_bodies(command)
-    if len(bodies) != 1 or bodies[0].expands:
-        return True
-    body = bodies[0]
-    # 別のリダイレクトが入力を置き換える形式は、heredocの本文から判定しない。  # pyfltr: allow-comment
-    header = command[: body.start]
-    if not re.fullmatch(r"""\s*atk\s+config\s+update\s+<<\s*(['"])[A-Za-z0-9_]+\1\s*""", header):
-        return True
-    if body.end == len(command):
-        return True
-    try:
-        operation = json.loads(command[body.start : body.end])
-    except ValueError:
-        return True
-    if not isinstance(operation, dict):
-        return True
-    action = operation.get("action")
-    if action in ("repo", "array-add", "array-remove"):
-        return False
-    key = operation.get("key")
-    return action != "set" or not isinstance(key, str) or key in MODEL_DEFAULTS or key in _PROTECTED_POLICY_KEYS
+def _decide_model_settings(payload: dict, command: str, session_id: str, shell: Decision, *, is_codex: bool) -> Decision:
+    """モデル・接続設定の書き換えは、回答済みの承認のUWIと中身が一致する時だけ確認なしで通す。  pyfltr: allow-comment
+
+    一致しない時、確認に答える人がいない実行（agents_serverの担当）とCodexでは拒否し、承認のUWIを出す次の操作を示す。
+    対話中のClaude Codeでは確認を出す。`claude -p`の起動は見分けられないため、確認の文面にも同じ次の操作を書く。
+    """
+    writes = _model_setting_writes(command)
+    substituted = any(_model_setting_writes(source, bash=True) for source in heredoc_substitution_commands(command))
+    if not writes and not substituted:
+        return shell
+    tool_use_id = payload.get("tool_use_id")
+    if (
+        not substituted
+        and len(writes) == 1
+        and (
+            approved := config_approvals.consume_for_command(
+                writes[0],
+                command,
+                session_id=session_id,
+                tool_use_id=tool_use_id if isinstance(tool_use_id, str) else "",
+            )
+        )
+    ):
+        return dataclasses.replace(
+            shell, allow=True, context=f"UWI {approved}でユーザーが承認したモデル・接続設定の変更と一致したため通す。"
+        )
+    if is_codex or delegated_session.is_delegated(os.environ):
+        return Decision(
+            block="モデル・接続設定または一時指定の変更には、ユーザーの承認が要ります。" + config_approvals.NEXT_ACTION
+        )
+    return dataclasses.replace(
+        shell,
+        ask="モデル・接続設定または一時指定の変更を許可しますか。"
+        f"（確認に答える人がいない実行では、エージェントは`atk config {config_approvals.SUBCOMMAND}`で承認のUWIを出す）",
+    )
 
 
 def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_codex: bool) -> Decision:

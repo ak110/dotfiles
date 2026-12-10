@@ -97,6 +97,47 @@ def test_current_process_and_missing_pid():
     assert not dataclasses.replace(saved, pid=2147483647).exists()
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linuxのprocfs境界")
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [(b"S", True), (b"Z", False), (b"X", False), (b"x", False)],
+)
+def test_exists_reads_generation_and_liveness_from_one_linux_stat(monkeypatch, status, expected):
+    process = psutil.Process(os.getpid())
+    saved = process_identity.ProcessIdentity.capture(process)
+    stat = pathlib.Path(f"/proc/{process.pid}/stat")
+    fields = stat.read_bytes().rsplit(b")", 1)[1].split()
+    fields[0] = status
+    reads = []
+
+    def observe(path):
+        assert path == stat
+        reads.append(path)
+        return str(process.pid).encode("ascii") + b" (task)\nwith parens)) " + b" ".join(fields)
+
+    def unexpected_psutil(*_args, **_kwargs):
+        pytest.fail("同じLinuxプロセスの状態を別の観測でもう一度読んだ")
+
+    monkeypatch.setattr(pathlib.Path, "read_bytes", observe)
+    monkeypatch.setattr(psutil, "Process", unexpected_psutil)
+    assert saved.exists() is expected
+    assert reads == [stat]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linuxのprocfs境界")
+@pytest.mark.parametrize(
+    ("error", "expected"), [(FileNotFoundError, False), (ProcessLookupError, False), (PermissionError, True)]
+)
+def test_exists_distinguishes_missing_from_unreadable_linux_stat(monkeypatch, error, expected):
+    saved = process_identity.ProcessIdentity.capture(psutil.Process(os.getpid()))
+
+    def fail(_path):
+        raise error
+
+    monkeypatch.setattr(pathlib.Path, "read_bytes", fail)
+    assert saved.exists() is expected
+
+
 def test_macos_capture_rejects_generation_lost_during_observation(monkeypatch):
     """起動識別の取得中に世代を失ったmacOS観測を、再利用先の識別へ付け替えない。"""
     state = {"alive": True}

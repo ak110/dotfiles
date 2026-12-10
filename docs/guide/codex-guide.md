@@ -13,7 +13,7 @@ dotfiles環境では`update-dotfiles`または`chezmoi apply`が、Codex向け`A
 - モデルの上書き: `--model VALUE`、`--model=VALUE`、`-m VALUE`を指定すると一覧取得せず指定値を渡す。
   一覧取得失敗や系列不在時は起動を中止するため、ログインを確認するか完全モデルIDを指定する。
   OSS providerや`-c model_provider=...`でOpenAI以外のproviderを選んだ場合は、ランチャーからモデルを補わない
-- ヘルプと管理操作: `sol --help`等はランチャーのヘルプ、`codex --help`は本体のヘルプを表示する（ヘルプ・バージョン・補完・ログイン時は一覧取得しない）
+- ヘルプと管理操作: `sol --help`などはランチャーのヘルプ、`codex --help`は本体のヘルプを表示する（ヘルプ・バージョン・補完・ログイン時は一覧取得しない）
 - 追加機能の抑制と解除: Apps・リモートプラグイン・画像生成などを停止しつつ手動導入のプラグインとMCPを保つ。
   先頭に`--full`を置くと停止せず普段のCodex設定で起動する
 
@@ -55,13 +55,13 @@ codex-daemon-restart
 | 接続なし | 再起動し、終了コード0と`status: restarted`を確認 | 0 | 不要 |
 | daemonが停止中 | 再起動しない | 0 | 不要（次回起動時に更新版を読む） |
 | 実行元以外の接続あり | 接続元プロセスを示して再起動しない | 2 | 接続元の会話終了後に再実行 |
-| 接続は実行元だけ | 再起動しない | 2 | Codex以外の端末（Claude Code・SSH等）か会話終了後に再実行 |
+| 接続は実行元だけ | 再起動しない | 2 | Codex以外の端末（Claude Code・SSHなど）か会話終了後に再実行 |
 | 無接続を確定できない | 理由を示して再起動しない | 2 | 理由を解消して再実行 |
 | 再起動の失敗 | 診断を表示 | 1 | 下の手動復旧手順を実行 |
 
 - OSごとの接続判定の差:
   - Linux: ソケット接続を`/proc/net/unix`で数え、相手プロセスを`ss`で示す
-  - Windows: 稼働中のCodexからdaemon接続し得る起動形（引数なし対話・`resume`・`app-server proxy`等）を接続とみなす（`exec`・`--no-daemon`・`app-server --stdio`・`unix:`以外の`--remote`は除外。未接続を数えて延期する場合がある）
+  - Windows: 稼働中のCodexからdaemon接続し得る起動形（引数なし対話・`resume`・`app-server proxy`など）を接続とみなす（`exec`・`--no-daemon`・`app-server --stdio`・`unix:`以外の`--remote`は除外。未接続を数えて延期する場合がある）
 - 共通の制約: リモート操作が有効なdaemon（`--remote-control`または`~/.codex/app-server-daemon/settings.json`の設定）では遠隔接続を数えられないため延期する。
   `daemon version`や`thread/loaded/list`は無接続確認に使えない（詳細は[daemonの再起動の確認](../development/operations-codex.md#daemonの再起動の確認)）
 

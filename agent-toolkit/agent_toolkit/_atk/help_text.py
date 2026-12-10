@@ -149,6 +149,11 @@ HELP: dict[str, dict[str, str]] = {
         "description": "1件以上の設定値を取得する。\n\n目的: 指定した設定キーの値を指定順に1行ずつ出力する。モデル設定は系列名を含む設定値を返す。\n利用場面: シェルから`private_notes`などの解決値またはモデル候補の設定値を取得するとき。\n対象と出力: 設定ファイルと環境変数を読み取り、標準出力へ値だけを書く。未知のキーは終了コード2で理由を示す。\n前提: KEYは`atk config show`が出力するキーと同じ名前で指定する。系列名の解決は委譲の起動時に行う。\n復元・後始末: 読み取り専用のため不要。",
         "epilog": "実行例:\n\n  atk config get private_notes",
     },
+    "atk config approval-request": {
+        "summary": "モデル・接続設定の変更をユーザーに承認してもらうUWIを出す",
+        "description": "モデル・接続設定の変更をユーザーに承認してもらうUWIを出す。\n\n目的: 確認に答える人がいない実行（agents_serverの担当、Codex）でも、ユーザーが承認したモデル・接続設定と一時指定の変更だけを実行できるようにする。\n利用場面: `atk config set`の工程別モデル・保護対象のキー、`engine-order <名前>`、`temporary set`・`temporary clear`、保護対象の`update`を、確認に答える人がいない実行で行う前（hookに拒否されてからでも、承認が要ると分かった時点で先に出してもよい）。\n対象と出力: `--`に続く`atk config`の引数（`update`は標準入力の操作のJSON）と`--reason`から、固定の雛形で本文を組み立て、選択肢「許可する」「許可しない」の質問のUWIをprivate-notesへ保存する。本文は実行するコマンド、変わるキーの現在の実効値と変更後、期限、理由を示す。保存したファイル名と、回答後に実行するコマンドを標準出力へ書く。ユーザーが「許可する」と回答すると、中身（サブコマンド、キー、値、期限、名前、操作）が一致するコマンドを`--scope`の回数までhookが確認なしで通す。\n前提: 承認の要らない操作と解析できない引数は終了コード2で拒否する。\n復元・後始末: 不要になったUWIは`atk wi reject`で終える。回数を使い終えた承認は再び使えない。",
+        "epilog": "実行例:\n\n  atk config approval-request --reason '実行レビューの候補にSonnetを足す' -- temporary set review_model 'codex:astra/high,claude:sonnet' --until 2030-01-01T12:00:00+09:00\n  atk config approval-request --reason 'Codexの週次枠を温存する' -- engine-order claude-primary",
+    },
     "atk config snapshot": {
         "summary": "設定画面の取得に使う設定一覧をJSONで出力する。",
         "description": "設定の保存値・実効値と編集情報を取得する。\n\n目的: 設定画面の表示データを取得する。\n利用場面: SSH先の設定取得を診断するとき。\n対象と出力: 実行先の設定と編集情報を標準出力へJSONで書く。\n前提: SSH先でatkを起動できること。\n復元・後始末: 通常の読取では不要。",
@@ -419,9 +424,11 @@ HELP["atk lane integrate"]["description"] += (
     "\n選定への追加: 受理済みの入力で同じ統合を再開する時は、同じレーンへ後から割り当てられたWIをmanifestへ足さず、"
     "受理時のWIだけを処置して追加分は次の割当に残す。--restart-reviewと新しい統合では現在の割当と照合する。"
     "\nリポジトリの検証: 統合先か候補のcommitのpyproject.tomlが[tool.agent-toolkit.lane-integration]のverification（argv配列）を持てば、"
-    "Git統合を伴う統合でCLIが末尾に統合先の完全OIDを付けて候補のworktreeで毎回実行する。"
+    "--run-verificationを付けたGit統合を伴う統合でCLIが末尾に統合先の完全OIDを付けて候補のworktreeで実行し、"
     "manifestの検証が成功してもこれが失敗すれば統合先を進めない。"
-    "依頼やmanifestの書き方に依らないため、レビューの検証記録の照合など統合の前に必ず通す検査をここへ置く。"
+    "--run-verificationを付けない統合（既定）では実行せず、担当が--check-onlyのproject_verificationのargvを承認HEADの作業ツリーで先に実行し、"
+    "成功を統合準備の報告へ含める。実行しなかった統合は結果のverification-skippedに理由を残す。"
+    "argvは依頼やmanifestの書き方に依らないため、レビューの検証記録の照合など統合の前に必ず通す検査をここへ置く。"
     "argvに--verification-manages-slotがあればコマンド自身が共有枠を取り、無ければCLIが取る。"
     "--run-verificationを付けた--restart-reviewで、前の統合で同じ段が同じargvのまま失敗し（時間切れ・シグナルを除く）、そのHEADが今のHEADの真の祖先で実行条件が同じなら、"
     "環境変数AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORDで前回の実行記録を渡し、結果のnarrowed_fromに残す。"
@@ -430,7 +437,7 @@ HELP["atk lane integrate"]["description"] += (
     "manifestの形とWI集合、採否のargv（atk wi adopt・rejectの引数を実行時と同じ解析と検証にかける）、"
     "--reviewed-headとレーンの現在HEADの一致、採用するWIのWI: trailerを統合時と同じ判定で確かめ、"
     "何も書かずに結果をJSONで返す（不合格は統合時と同じ理由で終了2）。稼働中の担当の検査は統合の時点で行う。"
-    "承認HEADが統合先の現在HEADを含めば、統合時に実行するリポジトリの検証のargvをproject_verificationで返すので、"
+    "承認HEADが統合先の現在HEADを含めば、リポジトリの検証のargvをproject_verificationで返すので、"
     "承認HEADの作業ツリーで実行して成功を報告へ含める。含まなければ統合先をmergeした候補で再検査する。"
     "検査の後に入力や統合先が変わりうるため、本実行も同じ判定で拒否する。"
     "統合許可の後にレーンが統合先を取り込み、承認HEADからの差が取り込み（自動のmergeか、統合先の変更への追随だけの競合の解消）"
@@ -447,7 +454,7 @@ HELP["atk wi add"]["description"] += (
     "cooldown_untilなどの予約キーは本文で指定できない。廃止済みのキー（confirmationなど）は通常投入時に保存しない。"
     "--batchによる移行・復元では原文を保持する。"
     "作業完了報告は`--question-type post-approval`で表題（H1）を`# 報告:`で始め、inboxへ回答待ちとして保存する。"
-    "報告には質問の根拠（判断材料の2行）を求めない。`--question-type report`は回答を求めない通知で、adoptedで保存する。"
+    "報告には質問の根拠（判断材料の3行）を求めない。`--question-type report`は回答を求めない通知で、adoptedで保存する。"
     "run-skillの実行中（AGENT_TOOLKIT_RUN_SKILL_IDがある）に`source: run-skill`の作業完了報告を新しく保存する時、"
     "本文にrun_skill_reportが無ければ`run_skill_report: true`を補い、成功出力に示す。本文の明示値は優先する。"
     "scopeは補わないので、起動時と同じ範囲を指定する。"

@@ -9,7 +9,7 @@ agent-basicsへ取り込んだ第三者素材の原典、改変内容と許諾�
 - 原典: [pbakaus/impeccable](https://github.com/pbakaus/impeccable/tree/5e745ace7e151feb2a93d360d0281fe39448b857)（確認commit `5e745ace7e151feb2a93d360d0281fe39448b857`）。
 - 取り込んだ資料: `skill/reference/critique.md`、`skill/reference/craft-floor.md`、`skill/reference/operate.md`。
 - 取り込み先:
-  - `skills/review-standards/references/reviewer-usability.md`と同じスキルの`SKILL.md`。
+  - `skills/review-standards/references/reviewer-ui-ux.md`と同じスキルの`SKILL.md`。
   - `skills/ui-ux-standards/references/ui-ux.md`と同じスキルの`SKILL.md`、`skills/ui-ux-standards/references/ui-ux-topics.md`と同じスキルの`SKILL.md`。
   - `skills/ui-ux-standards/references/ui-ux-web-rules.md`と同じスキルの`SKILL.md`。
 - 改変: 日本語へ翻訳し、判断基準として要約・再構成して条件や説明を加えた。

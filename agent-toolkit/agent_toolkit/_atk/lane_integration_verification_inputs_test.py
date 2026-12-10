@@ -246,3 +246,15 @@ def _commit_project_failing_once(worktree: pathlib.Path, calls: pathlib.Path) ->
         "[tool.agent-toolkit.lane-integration]\nverification = " + json.dumps(project) + "\n", encoding="utf-8"
     )
     return git_repository.commit_all(worktree, "合成候補の必須検証")
+
+
+@pytest.mark.parametrize(("name", "same"), [("UPDATE_DOTFILES_RUN_ID", True), ("PATH", False)])
+def test_narrowing_compares_conditions_like_reuse(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str, same: bool
+) -> None:
+    """失敗後の試験の絞り込みも、起動ごとの値の違いだけでは条件を変えたと扱わない。  pyfltr: allow-comment"""
+    monkeypatch.setenv(name, "first")
+    record = tmp_path / "record.json"
+    record.write_text(json.dumps({"execution_conditions": run_command.execution_conditions()}), encoding="utf-8")
+    monkeypatch.setenv(name, "second")
+    assert lane_integration_input._same_conditions(str(record), None) is same

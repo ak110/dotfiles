@@ -185,6 +185,7 @@ class Supervisor(Inbox):
         停止要求には、モデルのturnが進んでいる間を除くどの状態でも従う。
         """
         st = self.state
+        self._orchestrator_seen = None
         self._ingest(now)
         self._housekeep(now)
         self._reap_abandoned(now)
@@ -204,7 +205,7 @@ class Supervisor(Inbox):
             return self._start(now, distribution)
         if st.usage_limit_until is not None:
             return self._await_usage_limit(now, distribution)
-        info = self.ops.info(st.orchestrator)
+        info = self._orchestrator_info()
         if info.status == UNREACHABLE:
             # 1回の失敗は一時的でありうる。  # pyfltr: allow-comment
             # 続けて照会できない時は、turnの区切りが分からないため停止要求に従う。  # pyfltr: allow-comment
@@ -753,7 +754,10 @@ class Supervisor(Inbox):
             )
         due = self._due_jobs(now)
         if lines or loud or any(standalone for _, _, standalone in due):
-            lines += [periodic_line(job, done) for job, done, _ in due]
+            for job, done, _ in due:
+                lines.append(periodic_line(job, done))
+                if job.key == periodic.SHORTFALL_JOB:
+                    lines += self.ops.throughput_shortfall(now)
         tokens_over = context_policy.boundary_due(info.tokens)
         load_seen = self._load_notice(lines) if lines or loud else None
         if lines or loud:
