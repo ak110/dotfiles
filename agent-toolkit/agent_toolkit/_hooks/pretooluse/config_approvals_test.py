@@ -218,3 +218,24 @@ def test_two_requests_share_the_fixed_form(tmp_path: pathlib.Path, notes: pathli
 
     assert first == second
     assert _main(tmp_path, "config", config_approvals.SUBCOMMAND, "--reason", "x", "--", "show") == 2
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [" && echo hi", "; rm -rf build", " | tee copied.txt", " > saved.txt"],
+    ids=["and", "sequence", "pipe", "redirect"],
+)
+def test_approval_does_not_cover_chained_commands(
+    tmp_path: pathlib.Path,
+    notes: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    suffix: str,
+) -> None:
+    monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
+    filename = _request(tmp_path, capsys, *_ARGUMENTS)
+    _answer(notes, filename, config_approvals.ALLOW_CHOICE)
+
+    assert _decide(capsys, _command(*_ARGUMENTS) + suffix).get("permissionDecision") == "deny"
+    assert _decide(capsys, "FOO=1 " + _command(*_ARGUMENTS), attempt="2").get("permissionDecision") == "deny"
+    assert _decide(capsys, _command(*_ARGUMENTS), attempt="3").get("permissionDecision") == "allow"

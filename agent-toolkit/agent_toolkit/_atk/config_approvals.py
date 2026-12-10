@@ -387,11 +387,26 @@ def consume(tool_input: dict[str, Any], *, session_id: str, tool_use_id: str) ->
 
 
 def consume_for_command(arguments: Sequence[str], command: str, *, session_id: str, tool_use_id: str) -> str | None:
+    """承認はコマンド全体に効くため、承認した1つの`atk config`だけから成るコマンドに限って照合する。  pyfltr: allow-comment
+
+    連結・パイプ・環境変数の前置・リダイレクト・置換を含むコマンドは照合せず、通常の確認か拒否へ戻す。
+    """
+    from agent_toolkit._common.shell_segments import extract_execution_segments
+
+    if len(extract_execution_segments(command)) != 1:
+        return None
     operation = None
     if tuple(arguments[:1]) == ("update",):
         # pyfltr: allow-comment 字句の`<<EOF`は引数ではないため、厳密な形を確かめた`update_operation`の結果だけを使う。
         operation = update_operation(command)
         arguments = ("update",)
+    else:
+        try:
+            words = shlex.split(command)
+        except ValueError:
+            return None
+        if words[1:] != ["config", *arguments] or "$" in command or "`" in command:
+            return None
     tool_input = normalize(arguments, operation)
     if tool_input is None:
         return None
