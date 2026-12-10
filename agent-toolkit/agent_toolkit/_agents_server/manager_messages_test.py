@@ -651,3 +651,41 @@ async def test_rereview_delivery_waits_for_previous_findings(
         else:
             await manager.send_message(session.session_id, instruction="再レビューせよ", extra_params={"round": "3"})
             assert backend.send_calls == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "text,has_table,answered,rejected",
+    [
+        ("前回の内容を再判定してください", True, False, True),
+        ("ROUND 3の確認をお願いします", True, False, True),
+        ("再レビューの依頼ではない\n前回の再確認に関する質問への回答", True, False, False),
+        ("質問への回答です", True, False, False),
+        ("再レビューしてください", True, True, False),
+        ("再レビューしてください", False, False, False),
+    ],
+)
+async def test_freeform_review_respects_unanswered_rows(tmp_path, text, has_table, answered, rejected):
+    role = launch_requests.resolve_task_document_path("exec-review")
+    plan = tmp_path / "plan.md"
+    plan.touch()
+    table = plan.with_suffix(".exec-review.tsv")
+    if has_table:
+        review_table.init(table)
+        review_table.add(table, "2", "exec-review", "module.py:10", "指摘")
+        if answered:
+            review_table.record_decision(table, 1, repair_decision("不採用", scope="通常利用での実害"))
+            review_table.respond(table, "2", "exec-review", "module.py:10", "指摘", "", review_bodies.reason_body("契約に一致"))
+    prompt = f"`{role}`の手順を実行せよ\n入力:\n計画: {plan}\n"
+    async with _manager_with_fake("codex") as (manager, backend):
+        session = await backend.start(prompt, str(tmp_path), "direct", "high")
+        session.prompt = prompt
+        if rejected:
+            with pytest.raises(ActionableError, match="未応答の指摘が1件") as error:
+                await manager.send_message(session.session_id, prompt=text)
+            assert "row-id 1" in error.value.reason
+            assert "round: 3" in error.value.next_action
+            assert backend.send_calls == 0
+        else:
+            await manager.send_message(session.session_id, prompt=text)
+            assert backend.send_calls == 1

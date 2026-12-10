@@ -589,3 +589,73 @@ def test_origin_rejection_hints_separator_only_when_deferral_is_accepted(pending
     with pytest.raises(ValueError, match="原文要求1") as raised:
         review_contract.validate_origin_verdicts(result, {_FIRST: original}, pending_observation=pending_observation)
     assert ("コロン、空白、句点" in str(raised.value)) is pending_observation
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_wi_show_envelope_preserves_the_saved_review_requirements(newline):
+    saved = "---\ntype: awi\nsource: fixture\n---\n# 原本\n## 反映内容と反映先\n- 対象\n## 完成条件\n- 確認\n"
+    display = f"## target_repo: github.com/example/repo\n### {_FIRST} [processing]\n{saved}"
+    assert review_contract.normalize_wi_original(display.replace("\n", newline), _FIRST) == saved
+    assert review_contract.required_counts(display) == review_contract.required_counts(saved) == (1, 1)
+    with pytest.raises(ValueError, match="対象WI名"):
+        review_contract.normalize_wi_original(display, _SECOND)
+    with pytest.raises(ValueError, match="表示見出し"):
+        review_contract.normalize_wi_original(display + "\n" + display)
+    with pytest.raises(ValueError, match="frontmatter"):
+        review_contract.required_counts("余分な行\n" + saved)
+
+
+def test_original_without_frontmatter_can_quote_a_yaml_example():
+    original = "# 原文\n```yaml\n---\ntype: awi\n---\n```\n## 完成条件\n- 確認\n"
+    assert review_contract.required_counts(original) == (1, None)
+
+
+@pytest.mark.parametrize("numbering", [[], ["2"], ["2", "3", "3"], ["2", "3", "4"]])
+def test_clause_verdicts_require_exactly_the_contract_numbers(numbering):
+    contract = "## 条項2\n本文\n## 条項3\n本文\n```\n## 条項1\n```\n"
+    verdict = "未達 — 根拠: 未反映"
+    with pytest.raises(ValueError, match="条項の判定行の過不足"):
+        review_contract.validate_clause_verdicts(contract, [f"条項{number}: {verdict}" for number in numbering])
+    review_contract.validate_clause_verdicts(contract, [f"条項2: {verdict}", "条項3: 達成 — 根拠: 観測済み"])
+
+
+def test_wi_show_envelope_with_target_branch():
+    body = "---\ntype: awi\nsource: fixture\n---\n# 原本\n## 完成条件\n- 確認\n"
+    show = f"## target_repo: github.com/example/repo\n### {_FIRST} [processing] target_branch=develop\n{body}"
+    assert review_contract.normalize_wi_original(show, _FIRST) == body
+
+
+def test_integration_requires_achieved_clauses():
+    contract = "## 条項1\n本文\n"
+    lines = ["条項1: 未達 — 根拠: 条件が残る"]
+    review_contract.validate_clause_verdicts(contract, lines)
+    with pytest.raises(ValueError, match="達成していない条項"):
+        review_contract.validate_clause_verdicts(contract, lines, require_achieved=True)
+    review_contract.validate_clause_verdicts(contract, ["条項1: 達成 — 根拠: 確認済み"], require_achieved=True)
+
+
+def test_direct_clause_has_the_same_verdict_contract_as_numbered_clause():
+    direct = "- 条項: データを確認\n- 内容: 読取だけを実行\n- 出典: 計画外の契約"
+    assert review_contract.contract_text(direct) == direct
+    numbered = f"## 条項1\n\n{direct}"
+    for contract in (direct, numbered):
+        assert review_contract.clause_numbers(contract) == ["1"]
+        review_contract.validate_clause_verdicts(contract, ["条項1: 未達 — 根拠: 未確認"])
+        with pytest.raises(ValueError, match="達成していない条項"):
+            review_contract.validate_clause_verdicts(contract, ["条項1: 未達 — 根拠: 未確認"], require_achieved=True)
+
+
+@pytest.mark.parametrize("value", ["契約なし.md", "条項: 取り込み\n内容: 検証する", "条項: 取り込み\n内容: 検証する\n出典:"])
+def test_contract_text_rejects_invalid_input(tmp_path, monkeypatch, value):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError, match="実在する契約ファイル"):
+        review_contract.contract_text(value)
+
+
+def test_contract_text_accepts_existing_file(tmp_path):
+    path = tmp_path / "review.md"
+    contract = "## 条項2\n本文\n"
+    path.write_text(contract, encoding="utf-8")
+    assert review_contract.contract_text(str(path)) == contract
+    with pytest.raises(ValueError, match="実在する契約ファイル"):
+        review_contract.contract_text(str(path.with_name("missing.md")))

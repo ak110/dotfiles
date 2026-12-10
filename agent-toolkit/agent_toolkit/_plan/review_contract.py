@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+from collections import Counter
 from collections.abc import Mapping, Set
 from functools import partial
 
@@ -153,8 +154,45 @@ def numbered_items(original: str, heading: str) -> list[tuple[int, str, str | No
     return numbered
 
 
+_SHOW_REPO = re.compile(r"## target_repo: [^\n]+")
+_SHOW_WI = re.compile(r"### ([0-9]{8}-[0-9]{6}-[0-9]{3}\.md) \[([^]\n]+)\](?: target_branch=[^\s]+)?")
+_UNEXPECTED_FRONTMATTER = re.compile(r"(?m)^---\n(?=(?:target_repo|type|state|source):)")
+_ORIGINAL_GUIDANCE = "単件の atk wi show の出力、または先頭のfrontmatterを保った保存本文を取得し直す"
+
+
+def _frontmatter_after_prelude(text: str) -> bool:
+    candidate = _UNEXPECTED_FRONTMATTER.search(text)
+    if candidate is None:
+        return False
+    titles = top_level_atx_headings(text, 1)
+    return not titles or titles[0][0].map is None or text.count("\n", 0, candidate.start()) < titles[0][0].map[0]
+
+
+def normalize_wi_original(original: str, name: str | None = None) -> str:
+    text = normalize_newlines(original).removeprefix("\ufeff")
+    repo, _, rest = text.partition("\n")
+    if repo.startswith("## target_repo:"):
+        header, _, content = rest.partition("\n")
+        match = _SHOW_WI.fullmatch(header)
+        if (
+            not _SHOW_REPO.fullmatch(repo)
+            or match is None
+            or (name is not None and match[1] != name)
+            or any(heading.startswith("target_repo: ") for heading, _ in h2_sections(content))
+        ):
+            raise ValueError(f"WI原本の表示見出しが不正か対象WI名と一致しない: {header}。{_ORIGINAL_GUIDANCE}")
+        text = content
+    if text.startswith("---\n"):
+        if parse_frontmatter(text) is None:
+            raise ValueError(f"WI原本の先頭のfrontmatterを読めない。{_ORIGINAL_GUIDANCE}")
+    elif _frontmatter_after_prelude(text) or _SHOW_WI.fullmatch(text.partition("\n")[0]):
+        raise ValueError(f"WI原本のfrontmatterが本文の先頭に無い。{_ORIGINAL_GUIDANCE}")
+    return text
+
+
 def required_counts(original: str) -> tuple[int, int | None] | None:
-    parsed = parse_frontmatter(normalize_newlines(original).lstrip("\ufeff"))
+    original = normalize_wi_original(original)
+    parsed = parse_frontmatter(original)
     metadata = parsed[0] if parsed is not None else {}
     sections = {name for name, _has_body in h2_sections(original)}
     kind = normalized_wi_type(metadata.get("type"))
@@ -179,13 +217,85 @@ def read_wi_originals(path: pathlib.Path, names: Set[str]) -> dict[str, tuple[pa
                 raise ValueError(f"WI名が不正: {name!r}")
             if not isinstance(value, str) or not pathlib.Path(value).is_absolute():
                 raise ValueError(f"{name}: 保存本文の絶対パスが必要")
+            if pathlib.Path(value).name != name:
+                raise ValueError(f"{name}: 一覧のWI名と保存本文のファイル名が一致しない: {value}")
         missing = sorted(names - data.keys())
         if missing:
             raise ValueError(f"保存本文の指定が無い: {', '.join(missing)}")
         paths = {name: pathlib.Path(data[name]) for name in sorted(names)}
-        return {name: (original, original.read_text(encoding="utf-8")) for name, original in paths.items()}
+        return {
+            name: (original, normalize_wi_original(original.read_text(encoding="utf-8"), name))
+            for name, original in paths.items()
+        }
     except (OSError, ValueError) as error:
         raise ValueError(f"評価用WI原本を読み込めない: {path}: {error}。一覧と保存本文を直して再準備する") from error
+
+
+_CLAUSE_HEADING = re.compile(r"条項([1-9][0-9]*)")
+_CLAUSE_VERDICT = re.compile(r"条項([1-9][0-9]*): (達成|未達|根拠不足) — 根拠: \S.*")
+
+
+def contract_text(input_value: str) -> str:
+    value = normalize_newlines(input_value).strip()
+    if _is_direct_clause(value):
+        return value
+    if "\n" not in value:
+        path = pathlib.Path(value)
+        if path.is_file():
+            return path.read_text(encoding="utf-8")
+    raise ValueError("review_contractには実在する契約ファイルか、条項・内容・出典を記した3行を指定する")
+
+
+def _is_direct_clause(text: str) -> bool:
+    lines = [line.strip().removeprefix("- ") for line in text.splitlines() if line.strip()]
+    labels = ("条項:", "内容:", "出典:")
+    return len(lines) == len(labels) and all(
+        line.startswith(label) and line.removeprefix(label).strip() for line, label in zip(lines, labels, strict=True)
+    )
+
+
+def clause_numbers(contract: str) -> list[str]:
+    numbers = [match[1] for name, _ in h2_sections(contract) if (match := _CLAUSE_HEADING.fullmatch(name))]
+    if not numbers and _is_direct_clause(contract):
+        return ["1"]
+    if len(numbers) != len(set(numbers)):
+        raise ValueError("review_contractの条項番号が重複している。条項ごとに異なる番号を付ける")
+    return numbers
+
+
+def validate_clause_verdicts(contract: str, lines: list[str], *, require_achieved: bool = False) -> None:
+    expected = clause_numbers(contract)
+    if not expected:
+        return
+    verdicts = [match.groups() for line in lines if (match := _CLAUSE_VERDICT.fullmatch(line))]
+    numbers = [number for number, _ in verdicts]
+    if sorted(numbers) != sorted(expected):
+        raise ValueError(
+            f"条項の判定行の過不足: 契約 {'、'.join(expected)} / 返却 {'、'.join(numbers) or 'なし'}。"
+            "契約の各条項を `条項<N>: 達成|未達|根拠不足 — 根拠: <根拠>` の1行で判定する"
+        )
+
+    if require_achieved and (unmet := [number for number, verdict in verdicts if verdict != "達成"]):
+        raise ValueError(f"達成していない条項: {'、'.join(unmet)}。採用前に根拠を確認し、条項を達成する")
+
+
+_CONDITION_VERDICT = re.compile(r"([^\s]+\.md) 完成条件([^\s:]+): (?:達成|未達|根拠不足) — 根拠: \S.*")
+
+
+def validate_condition_verdict_coverage(contract: str, lines: list[str], required: Set[str]) -> None:
+    expected = Counter(
+        (name, number)
+        for name, number, kind, _, _ in condition_rows(contract)
+        if name in required and kind in {"主要完成状態", "補足条件"}
+    )
+    seen = Counter((match[1], match[2]) for line in lines if (match := _CONDITION_VERDICT.fullmatch(line)))
+    if expected != seen:
+        details = [
+            f"{label}: {'、'.join(f'{name} 完成条件{number}' for name, number in items.elements())}"
+            for label, items in (("不足", expected - seen), ("余分または重複", seen - expected))
+            if items
+        ]
+        raise ValueError("WIの完成条件の判定行を条件表と一致させる。 " + "。".join(details))
 
 
 def completion_conditions(original: str) -> list[tuple[int, str]]:

@@ -32,7 +32,7 @@ def _material_error(name: str, reason: str, *, invalid_input: bool = True) -> Ac
             f"探索資料の入力が不成立です: {name}: {reason}。委譲先は起動していない。",
             next_action=(
                 "`atk run-script review-contract-table -- <対象WI名>... --output <絶対パス>`で条件表を書き出し"
-                "（`評価用WI原本`を渡す起動では`--originals <一覧の絶対パス>`も渡す）、"
+                "（固定した`評価用WI原本`を渡す起動では`--originals <一覧の絶対パス>`も渡す）、"
                 "原文照合と追記の行を書き換えて計画外の条項を足した表の絶対パスを`review_contract`へ渡して`start`を再発行する"
             ),
         )
@@ -611,20 +611,19 @@ def exec_review_wi_names(params: Mapping[str, str]) -> set[str]:
     return names
 
 
-def _check_exec_review_materials(params: Mapping[str, str]) -> None:
-    _check_review_bases(params)
+def exec_review_originals(params: Mapping[str, str]) -> dict[str, tuple[pathlib.Path, str]]:
     names = exec_review_wi_names(params)
     if original := params.get("評価用WI原本"):
         try:
             if not pathlib.Path(original).is_absolute() or "\n" in original:
                 raise ValueError("一覧ファイル1件の絶対パスが必要")
             originals = _material_paths("評価用WI原本", original)
-            inputs = review_contract.read_wi_originals(originals[0], names)
+            return review_contract.read_wi_originals(originals[0], names)
         except ValueError as error:
             raise _material_error("評価用WI原本", str(error)) from error
     else:
         if not names:
-            return
+            return {}
         selected, missing = wi_entries.read_named_entries(
             private_notes.default_private_notes(storage_locations.home()),
             [(name, name) for name in sorted(names)],
@@ -632,34 +631,44 @@ def _check_exec_review_materials(params: Mapping[str, str]) -> None:
         )
         if missing:
             raise _material_error("WI記録", f"AWI本文を取得できません: {', '.join(missing)}")
-        inputs = {path.name: (path, text) for path, _repo, text, _state, _kind in selected}
+        return {path.name: (path, text) for path, _repo, text, _state, _kind in selected}
+
+
+def _check_exec_review_materials(params: Mapping[str, str]) -> None:
+    _check_review_bases(params)
+    inputs = exec_review_originals(params)
     texts = {name: text for name, (_path, text) in inputs.items()}
     try:
         required = review_contract.condition_requirements(texts)
     except ValueError as error:
         raise _material_error("WI記録", f"AWI本文の項目番号を数えられない: {error}") from error
-    if not required:
-        return
     value = params.get("review_contract", "")
-    if not pathlib.Path(value).is_absolute() and all(reflections is None for _, reflections in required.values()):
-        return
+    needs_table = bool(required) and (
+        pathlib.Path(value).is_absolute() or any(reflections is not None for _, reflections in required.values())
+    )
     reference = "skills/exec-review-conditions/references/review-contract.md「記録する行と要求単位」"
 
-    if not value or "\n" in value or not pathlib.Path(value).is_absolute():
+    if needs_table and (not value or "\n" in value or not pathlib.Path(value).is_absolute()):
         raise _material_error(
             "review_contract",
             f"{', '.join(required)}: 条件表の実在するファイルの絶対パスが必要。条件表の書式: {reference}",
         )
-    try:
-        paths = _material_paths("review_contract", value)
-        review_contract.validate(
-            paths[0].read_text(encoding="utf-8"),
-            required,
-            originals=texts,
-            original_paths={name: path for name, (path, _text) in inputs.items()},
-        )
-    except ValueError as error:
-        raise _material_error("review_contract", f"{', '.join(required)}: {error}。条件表の書式: {reference}") from error
+    if value:
+        try:
+            contract = review_contract.contract_text(value)
+            if needs_table:
+                review_contract.validate(
+                    contract,
+                    required,
+                    originals=texts,
+                    original_paths={name: path for name, (path, _text) in inputs.items()},
+                )
+        except (OSError, ValueError) as error:
+            if needs_table:
+                raise _material_error(
+                    "review_contract", f"{', '.join(required)}: {error}。条件表の書式: {reference}"
+                ) from error
+            raise _material_error("review_contract", str(error)) from error
 
 
 def _check_git_reader_materials(materials: dict[str, Any], current: list[pathlib.Path]) -> None:

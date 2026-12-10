@@ -127,15 +127,25 @@ def _latest_recheck_candidates(rows: list[list[str]], round_value: int, track: s
     return latest, [row_id for row_id, row in candidates if int(_normalized(row[0])) == latest]
 
 
-def require_recheck_responses(path: Path, round_value: int) -> None:
+def require_recheck_responses(path: Path, round_value: int | None) -> None:
     rows = _read(path)
     _validate_rows(rows, require_responses=False)
-    selection = _latest_recheck_candidates(rows, round_value, "exec-review")
+    next_round = _current_round(rows, "exec-review") + 1 if round_value is None else round_value
+    selection = _latest_recheck_candidates(rows, next_round, "exec-review")
     if selection is None:
         return
     latest, row_ids = selection
     missing = [_row_position(row_id) for row_id in row_ids if _response_column(rows[row_id - 1]) is None]
     if missing:
+        if round_value is None:
+            raise _ActionableError(
+                f"再レビューは未配送: {path} のラウンド{latest}に未応答の指摘が{len(missing)}件ある: {'、'.join(missing)}",
+                next_action=(
+                    "判断待ちの行は判断権限のある担当へ上げ、全行に応答を記録してから"
+                    f"`instruction: 再レビューせよ`と`round: {next_round}`で送り直す。"
+                    "質問への回答など再レビューの依頼でない本文は、1行目を`再レビューの依頼ではない`にする"
+                ),
+            )
         raise _ActionableError(
             f"再レビューは未配送: {path} のラウンド{latest}に未応答の指摘がある: {'、'.join(missing)}",
             next_action="`atk review-table respond`で対象行へ応答を記録してから、同じ再レビューを送り直す",
