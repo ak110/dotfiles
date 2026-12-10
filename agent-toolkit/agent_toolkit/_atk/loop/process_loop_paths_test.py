@@ -11,7 +11,8 @@ import json
 import os
 import pathlib
 import re
-from collections.abc import Callable, Iterable, Mapping
+import subprocess
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 import pytest
@@ -116,6 +117,15 @@ def _agents(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Agents:
     monkeypatch.setenv(_private_notes.PRIVATE_NOTES_ENV, str(clone(tmp_path, "host")))
     monkeypatch.setattr(runner.sessions, "Waiter", _Waiter)
     monkeypatch.setattr(runner.children, "ensure_service", lambda session_id: None)
+
+    real_atk = runner.children.atk
+
+    def child_atk(args: Sequence[str], *, session_id: str | None, timeout: float) -> subprocess.CompletedProcess[str]:
+        if len(args) == 3 and list(args[:2]) == ["agents", "show"] and any(launched == args[2] for launched, _ in agents.sent):
+            return subprocess.CompletedProcess(args, 0, json.dumps({"status": "running"}), "")
+        return real_atk(args, session_id=session_id, timeout=timeout)
+
+    monkeypatch.setattr(runner.children, "atk", child_atk)
     monkeypatch.setattr(runner, "generation", lambda root: "gen-1")
     # 手元のdotfilesの公開中の配布物へ移らず、試験のコードのまま動かす。  # pyfltr: allow-comment
     monkeypatch.setattr(runner, "published_root", lambda running: None)

@@ -58,6 +58,7 @@ def _github_run(run_id: int, created_at: str, **fields: Any) -> dict[str, Any]:
         "head_branch": "main",
         "head_repository": {"id": 31},
         "created_at": created_at,
+        "head_commit": {"timestamp": created_at},
         **fields,
     }
 
