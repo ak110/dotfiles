@@ -89,32 +89,32 @@ def _summary_value(status: playwright.async_api.Locator, label: str) -> playwrig
 
 
 async def _status_layout(page: playwright.async_api.Page) -> dict[str, typing.Any]:
-    """状況欄の見出しの行と要点の行の位置・幅・文字の大きさを、同じ描画の中で比べられる形で返す。  pyfltr: allow-comment"""
+    """状況欄の開閉の並びと要点の行の位置・幅・文字の大きさを、同じ描画の中で比べられる形で返す。  pyfltr: allow-comment"""
     return await page.evaluate(
         """() => {
           const box = node => node.getBoundingClientRect().toJSON();
-          const parts = node => [...node.children].map(part => ({
-            ...box(part),
-            contentRight: Math.max(part.getBoundingClientRect().left,
-              ...[...part.children].map(child => child.getBoundingClientRect().right)),
-          }));
-          const head = document.querySelector("#process-loop-status .process-loop-status-head");
           const status = document.getElementById("process-loop-status");
+          const tools = status.querySelector(".process-loop-status-tools");
           const summary = document.getElementById("process-loop-status-summary");
           const style = getComputedStyle(status);
           return {
             status: box(status),
-            rowGap: parseFloat(style.rowGap),
+            content: {left: status.getBoundingClientRect().left + parseFloat(style.paddingLeft),
+              right: status.getBoundingClientRect().right - parseFloat(style.paddingRight)},
             paddingBottom: parseFloat(style.paddingBottom),
             borderBottom: parseFloat(style.borderBottomWidth),
-            head: box(head),
-            headGap: parseFloat(getComputedStyle(head).columnGap),
-            headParts: parts(head).map(part => ({...part, contentRight: part.right})),
-            toggles: [...status.querySelectorAll(":scope > details > summary")].map(box),
+            headings: status.querySelectorAll("h1, h2, h3, h4, h5, h6").length,
+            tools: box(tools),
+            toggles: [...tools.querySelectorAll(":scope > details > summary")].map(box),
+            stamp: box(document.getElementById("process-loop-status-at")),
             summary: box(summary),
-            columnGap: parseFloat(getComputedStyle(summary).columnGap),
-            items: parts(summary).map((item, index) => ({...item, term: box(summary.children[index].querySelector("dt"))})),
-            headingSize: parseFloat(getComputedStyle(document.getElementById("process-loop-status-heading")).fontSize),
+            itemGap: parseFloat(getComputedStyle(summary.children[0]).marginRight),
+            items: [...summary.children].map(item => ({
+              ...box(item),
+              contentRight: Math.max(item.getBoundingClientRect().left,
+                ...[...item.children].map(child => child.getBoundingClientRect().right)),
+              term: box(item.querySelector("dt")),
+            })),
             summarySize: parseFloat(getComputedStyle(summary).fontSize),
             appTop: box(document.getElementById("process-loop-app")).top,
           };
@@ -122,30 +122,33 @@ async def _status_layout(page: playwright.async_api.Page) -> dict[str, typing.An
     )
 
 
-def _assert_wraps_only_when_full(parts: list[dict[str, typing.Any]], right: float, gap: float) -> None:
-    """次の行へ折り返した要素が、前の行の残りの幅に入らなかったことを確かめる。  pyfltr: allow-comment"""
-    for previous, part in zip(parts, parts[1:], strict=False):
-        if part["top"] >= previous["bottom"] - 0.5:
-            assert previous["contentRight"] + gap + part["contentRight"] - part["left"] > right - 0.5, (previous, part)
-
-
 def _assert_status_is_compact(layout: dict[str, typing.Any]) -> None:
-    """状況欄が、見出しの行と要点の行を詰めて折り返した高さに収まることを確かめる。  pyfltr: allow-comment
+    """状況欄が見出しの行を持たず、開閉の並びを要点の1行目へ回り込ませた高さに収まることを確かめる。  pyfltr: allow-comment
 
     欄の高さの上限をpxの定数で固定すると、描画環境のフォントの字幅で折り返しの行数が変わって外れる
-    （390px幅で手元122.5px、CIのDebian 147.5px。手元では見出しと集計時刻が列の幅に1pxの余りで収まる）。
-    高さを決める並び方の規則を同じ描画の中で比べる。
+    （390px幅で手元122.5px、CIのDebian 147.5px）。高さを決める並び方の規則を同じ描画の中で比べる。
     """
-    first = layout["headParts"][0]
-    assert all(toggle["top"] < first["bottom"] and toggle["bottom"] > first["top"] for toggle in layout["toggles"]), layout
-    _assert_wraps_only_when_full(layout["headParts"], layout["head"]["right"], layout["headGap"])
+    assert layout["headings"] == 0, layout
+    tools = layout["tools"]
+    assert tools["top"] <= layout["status"]["top"] + layout["items"][0]["height"], layout
+    assert all(toggle["top"] < tools["bottom"] and toggle["bottom"] > tools["top"] for toggle in layout["toggles"]), layout
+    assert layout["stamp"]["top"] < tools["bottom"] and layout["stamp"]["bottom"] > tools["top"], layout
     items = layout["items"]
-    _assert_wraps_only_when_full(items, layout["summary"]["right"], layout["columnGap"])
+    for previous, item in zip(items, items[1:], strict=False):
+        if item["top"] < previous["bottom"] - 0.5:
+            continue
+        # pyfltr: allow-comment 開閉の並びの横の行では、残りの幅は開閉の並びの左端までになる。
+        beside_tools = previous["top"] < tools["bottom"] and previous["bottom"] > tools["top"]
+        right = tools["left"] if beside_tools else layout["content"]["right"]
+        width = item["contentRight"] - item["left"]
+        assert previous["contentRight"] + layout["itemGap"] + width > right - 0.5, (previous, item, layout)
     for item in items:
-        assert item["height"] < 2 * item["term"]["height"] or item["width"] >= layout["summary"]["width"] - 0.5, layout
-    assert layout["summary"]["top"] <= layout["head"]["bottom"] + layout["rowGap"] + 0.5, layout
-    assert layout["summary"]["bottom"] <= max(item["bottom"] for item in items) + 0.5, layout
-    assert layout["status"]["bottom"] <= layout["summary"]["bottom"] + layout["paddingBottom"] + layout["borderBottom"] + 0.5
+        assert item["height"] < 2 * item["term"]["height"] or item["width"] >= layout["content"]["right"] - item["left"] - 0.5
+    # pyfltr: allow-comment 開閉の並びの下の行は、開閉の並びの左端で折り返さず欄の幅を使う。
+    below = [item for item in items if item["top"] >= tools["bottom"]]
+    assert all(item["left"] <= layout["content"]["left"] + 0.5 for item in below[:1]), layout
+    bottom = max(item["bottom"] for item in items)
+    assert layout["status"]["bottom"] <= max(bottom, tools["bottom"]) + layout["paddingBottom"] + layout["borderBottom"] + 1
     assert layout["appTop"] <= layout["status"]["bottom"] + 0.5, layout
 
 

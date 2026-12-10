@@ -13,9 +13,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import session_ci_first_runs as ci_first_runs
 import yaml
 from agent_toolkit._agents_server import record_paths, tool_call_metrics
-from agent_toolkit._atk import review_table, session_record_format
+from agent_toolkit._atk import config_settings, review_table, session_record_format
 from agent_toolkit._atk.wi import layout as wi_layout
 from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._common import (
@@ -368,8 +369,8 @@ def _session_metrics(
     until: datetime.datetime,
     codex_archive: Path | None = None,
     *,
-    include_ci_success_urls: bool = False,
     ci_only: bool = False,
+    ci_sources: dict[tuple[str, int], dict[str, Any]] | None = None,
     previous_ci: _CiPeriod | None = None,
     previous_coverage: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -433,17 +434,20 @@ def _session_metrics(
         item = family[0]
         workflow, _ = _workflow_evidence(item)
         events = collect_quality_events(family, workflow)
-        if ci_only:
-            events = [event for event in events if event["stage"] == "ci"]
-        for period in eligible:
-            for quality in first_pass_metrics(
-                events,
-                period.since,
-                period.until,
-                include_ci_success_urls=include_ci_success_urls,
-                observations_only=session.start < period.since,
-            ):
-                period.weeks[quality["week"]]["first_pass"].append(quality)
+        if ci_sources is not None:
+            for event in events:
+                if event["stage"] == "ci" and (key := ci_first_runs.run_key(event["identity"])) is not None:
+                    ci_sources.setdefault(
+                        key,
+                        {"source": event["source"], "review_tables": event.get("review_tables", []), "workflow": workflow},
+                    )
+        if not ci_only:
+            stages = [event for event in events if event["stage"] != "ci"]
+            for period in eligible:
+                if session.start < period.since:
+                    continue
+                for quality in first_pass_metrics(stages, period.since, period.until):
+                    period.weeks[quality["week"]]["first_pass"].append(quality)
         if ci_only or observations_only:
             del records, family, item
             continue
@@ -526,86 +530,38 @@ def _session_cwd(records: list[_Record]) -> str | None:
     return None
 
 
-_CI_COMPARISON_FIELDS = ("commit", "workflow_id", "event", "head_repository_id", "head_branch", "pull_request")
+def _add_ci_first_runs(periods: list[_CiPeriod], sources: dict[tuple[str, int], dict[str, Any]]) -> dict[str, Any]:
+    repositories = ci_first_runs.github_repositories(config_settings.repository_settings(check_paths=False, read_only=True))
+    since = min(period.since for period in periods)
+    until = max(period.until for period in periods)
+    issues: list[dict[str, str]] = []
+    units: list[dict[str, Any]] = []
+    for repo in repositories:
+        try:
+            found, problems = ci_first_runs.first_runs(repo, since, until)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            issues.append({"repository": repo, "missing": f"実行一覧を取得できない: {error}"})
+            continue
+        units.extend(found)
+        issues.extend({"repository": repo, "missing": problem} for problem in problems)
+    for period in periods:
+        for group in ci_first_runs.first_pass_groups(units, period.since, period.until, sources, _week):
+            period.weeks[group["week"]]["first_pass"].append(group)
+    return {"repositories": repositories, "lookback_days": ci_first_runs.LOOKBACK.days, "issues": issues}
 
 
-def _ci_comparison_key(row: dict[str, Any]) -> tuple[Any, ...] | None:
-    event = row.get("event")
-    if event not in {"push", "pull_request", "pull_request_target"} or not isinstance(row.get("run_number"), int):
-        return None
-    fields = _CI_COMPARISON_FIELDS[:-1] if event == "push" else _CI_COMPARISON_FIELDS
-    key = tuple(row.get(name) for name in ("repository", *fields))
-    return key if all(value is not None for value in key) else None
-
-
-def _possible_prior_identity(candidate: dict[str, Any], failure: dict[str, Any]) -> bool:
-    earlier = candidate.get("run_number")
-    later = failure.get("run_number")
-    if isinstance(earlier, int) and isinstance(later, int) and earlier >= later:
-        return False
-    fields = _CI_COMPARISON_FIELDS[:-1] if failure.get("event") == "push" else _CI_COMPARISON_FIELDS
-    return all(
-        left is None or right is None or left == right
-        for name in fields
-        for left, right in [(candidate.get(name), failure.get(name))]
-    )
-
-
-def _add_ci_failure_evidence(
-    weeks: dict[str, dict[str, Any]], cache: dict[tuple[str, bool], dict[str, Any]] | None = None
-) -> None:
+def _add_ci_failure_evidence(weeks: dict[str, dict[str, Any]], cache: dict[str, dict[str, Any]] | None = None) -> None:
     if cache is None:
         cache = {}
-
-    def fetch(url: str, *, metadata_only: bool = False) -> dict[str, Any]:
-        key = (url, metadata_only)
-        if key not in cache:
-            cache[key] = collect_ci_failure(url, metadata_only=True) if metadata_only else collect_ci_failure(url)
-        return cache[key]
-
-    by_url: dict[str, list[dict[str, Any]]] = collections.defaultdict(list)
-    success_urls: set[str] = set()
     for week in weeks.values():
         for quality in week["first_pass"]:
-            if quality["stage"] == "ci":
-                for unit in quality["units"]:
-                    if run_url := unit.get("run_url"):
-                        by_url[run_url].append(unit)
-                    if success_url := unit.pop("ci_success_url", None):
-                        success_urls.add(success_url)
-    if not by_url:
-        return
-    evidence = {url: fetch(url) for url in by_url}
-    failure_repos = {url.rpartition("/actions/runs/")[0] for url in by_url}
-    success_evidence = {
-        url: fetch(url, metadata_only=True)
-        for url in sorted(success_urls.difference(by_url))
-        if url.rpartition("/actions/runs/")[0] in failure_repos
-    }
-    evidence.update(success_evidence)
-    incomplete: dict[str, list[tuple[str, dict[str, Any]]]] = collections.defaultdict(list)
-    for url, row in evidence.items():
-        if _ci_comparison_key(row) is None:
-            incomplete[url.rpartition("/actions/runs/")[0]].append((url, row))
-    first: dict[tuple[Any, ...], str] = {}
-    for url, row in sorted(evidence.items(), key=lambda pair: (pair[1].get("run_number") or 0, pair[0])):
-        key = _ci_comparison_key(row)
-        if key is not None:
-            earlier = first.setdefault(key, url)
-            if earlier != url:
-                row = {"excluded": "同じcommit・workflow・起動条件の後続実行", "first_run_url": earlier}
-        elif "jobs" in row:
-            row = {**row, "rerun_comparison_missing": "別の実行と同じ起動条件かを特定できない"}
-        if not (units := by_url.get(url)):
-            continue
-        if "jobs" in row and any(
-            prior != url and _possible_prior_identity(candidate, row)
-            for prior, candidate in incomplete[url.rpartition("/actions/runs/")[0]]
-        ):
-            row.setdefault("rerun_comparison_missing", "先行の候補を同じ起動条件か比較できない")
-        units[0]["ci_failure_evidence"] = row
-        for unit in units[1:]:
-            unit["ci_failure_evidence"] = {"excluded": "同じ初回実行の重複記録", "first_run_url": url}
+            if quality["stage"] != "ci":
+                continue
+            for unit in quality["units"]:
+                if unit["first_outcome"] == "failure" and (url := unit.get("run_url")):
+                    if url not in cache:
+                        cache[url] = collect_ci_failure(url)
+                    unit["ci_failure_evidence"] = cache[url]
 
 
 def _fill_weeks(weeks: dict[str, dict[str, Any]], since: datetime.datetime, until: datetime.datetime) -> None:
@@ -724,6 +680,7 @@ def main(argv: list[str] | None = None) -> int:
         if archive_root is not None:
             scan_roots["codex_archive"] = str(archive_root)
         ci_only = args.only == "ci"
+        ci_sources: dict[tuple[str, int], dict[str, Any]] | None = {} if ci_only or args.ci_failure_evidence else None
         previous_coverage: dict[str, Any] = {}
         coverage, session_rows = _session_metrics(
             roots,
@@ -731,11 +688,14 @@ def main(argv: list[str] | None = None) -> int:
             since,
             until,
             codex_archive=archive_root,
-            include_ci_success_urls=ci_only or args.ci_failure_evidence,
             ci_only=ci_only,
+            ci_sources=ci_sources,
             previous_ci=previous_ci,
             previous_coverage=previous_coverage,
         )
+        if ci_sources is not None:
+            periods = [_CiPeriod(weeks, since, until)] if previous_ci is None else [previous_ci, _CiPeriod(weeks, since, until)]
+            coverage["ci_runs"] = previous_coverage["ci_runs"] = _add_ci_first_runs(periods, ci_sources)
         mcp_rows = []
         if not ci_only:
             notes = (args.private_notes or private_notes.default_private_notes()).expanduser().resolve()
@@ -756,7 +716,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     if previous_ci is not None:
-        evidence_cache: dict[tuple[str, bool], dict[str, Any]] = {}
+        evidence_cache: dict[str, dict[str, Any]] = {}
         for period_name, period, counters in (
             ("previous", previous_ci, previous_coverage),
             ("current", _CiPeriod(weeks, since, until), coverage),

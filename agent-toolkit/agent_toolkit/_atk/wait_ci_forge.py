@@ -15,6 +15,7 @@ from agent_toolkit._atk import config_settings
 from agent_toolkit._atk.wait_ci_records import (
     _GH_JSON_FIELDS,
     _INFERRED_GITLAB_HOST,
+    FollowTarget,
     JobRecord,
     RepositoryTarget,
     RunDiscovery,
@@ -741,31 +742,130 @@ def _resolve_sha(revision: str, subprocess_timeout: float) -> str | None:
     return result.stdout.strip()
 
 
-def _is_ancestor_of_ref(ancestor_sha: str, ref: str, subprocess_timeout: float) -> bool:
-    try:
-        result = _git_command.run(
-            ["merge-base", "--is-ancestor", ancestor_sha, ref],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=subprocess_timeout,
-        )
-    except subprocess.TimeoutExpired:
-        return False
-    return result.returncode == 0
+def _full_ref(ref: str) -> str:
+    return ref if ref.startswith("refs/") else f"refs/heads/{ref}"
 
 
-def _follow_shas(base_sha: str, ref: str, subprocess_timeout: float) -> list[str]:
-    try:
-        result = _git_command.run(
-            ["log", f"{base_sha}..{ref}", "--format=%H"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=subprocess_timeout,
-        )
-    except subprocess.TimeoutExpired:
-        return []
-    if result.returncode != 0:
-        return []
-    return [line for line in result.stdout.splitlines() if line.strip()]
+def _follow_target(forge: str, repository: str, ref: str, base_sha: str, subprocess_timeout: float) -> FollowTarget:
+    """push先のブランチの先端を照会し、取り消されたrunの対象SHAとの関係と後続commitを返す。
+
+    後続のrunはpush先で起きるため、手元のrefではなくpush先の先端を起点にする。
+    PRのマージのように他の主体がpush先で作ったcommitも、手元へfetchせずに後続として扱える。
+    照会の失敗は`RunListError`で返し、呼び出し元の連続失敗の判定に任せる。  pyfltr: allow-comment
+    """
+    fetcher = _glab_follow_target if forge == "gitlab" else _gh_follow_target
+    return fetcher(repository, _full_ref(ref), base_sha, subprocess_timeout)
+
+
+def _relation(base_sha: str, tip: str | None, is_ancestor: bool, commits: list[tuple[str, list[str]]]) -> FollowTarget:
+    if tip is None or not is_ancestor:
+        return FollowTarget("diverged")
+    if tip == base_sha:
+        return FollowTarget("same")
+    return FollowTarget("descendant", tuple(dict.fromkeys([*_descendants(base_sha, commits), tip])))
+
+
+def _descendants(base_sha: str, commits: list[tuple[str, list[str]]]) -> list[str]:
+    """比較範囲のcommitのうち、対象SHAを祖先に持つものだけを返す。
+
+    比較範囲には、マージで取り込んだ側枝のcommit（対象SHAを祖先に持たない）も含まれるため、親をたどって除く。
+    応答の並びが親子の順とは限らないので、増えなくなるまで繰り返す。  pyfltr: allow-comment
+    """
+    reached = {base_sha}
+    grew = True
+    while grew:
+        grew = False
+        for sha, parents in commits:
+            if sha not in reached and reached.intersection(parents):
+                reached.add(sha)
+                grew = True
+    return [sha for sha, _parents in commits if sha in reached and sha != base_sha]
+
+
+def _gh_follow_target(repository: str, ref: str, base_sha: str, subprocess_timeout: float) -> FollowTarget:
+    target = _parse_repository(repository)
+    deadline = time.monotonic() + subprocess_timeout
+    matching = _gh_wait_api(target, f"git/matching-refs/{quote(ref.removeprefix('refs/'), safe='/')}", deadline)
+    if not isinstance(matching, list):
+        raise RunListError(f"git/matching-refs: 想定外の応答: {matching!r}")
+    tips = [
+        item["object"].get("sha")
+        for item in matching
+        if isinstance(item, dict) and item.get("ref") == ref and isinstance(item.get("object"), dict)
+    ]
+    if not tips:
+        return _relation(base_sha, None, False, [])
+    tip = tips[0]
+    if not isinstance(tip, str):
+        raise RunListError(f"git/matching-refs: 先端のSHAを確認できない: {matching!r}")
+    if tip == base_sha:
+        return _relation(base_sha, tip, True, [])
+    pages = _gh_wait_api(target, f"compare/{base_sha}...{tip}", deadline, paginate=True)
+    if not isinstance(pages, list) or not pages or not all(isinstance(page, dict) for page in pages):
+        raise RunListError(f"compare: 想定外の応答: {pages!r}")
+    status = pages[0].get("status")
+    if status not in {"ahead", "identical", "behind", "diverged"}:
+        raise RunListError(f"compare: 祖先関係を確認できない: status={status!r}")
+    commits = [
+        (commit["sha"], [parent["sha"] for parent in commit.get("parents") or [] if isinstance(parent, dict)])
+        for page in pages
+        for commit in page.get("commits") or []
+        if isinstance(commit, dict) and isinstance(commit.get("sha"), str)
+    ]
+    return _relation(base_sha, tip, status in {"ahead", "identical"}, commits)
+
+
+def _glab_api(repository: str, endpoint: str, subprocess_timeout: float, description: str) -> Any:
+    target = _parse_repository(repository)
+    return _run_forge_json_command(
+        ["glab", "api", f"projects/{quote(target.project_path, safe='')}/{endpoint}", "-X", "GET", "--output", "json"],
+        subprocess_timeout,
+        description,
+        env=_glab_environment(repository),
+    )
+
+
+def _glab_follow_target(repository: str, ref: str, base_sha: str, subprocess_timeout: float) -> FollowTarget:
+    if not ref.startswith("refs/heads/"):
+        raise RunListError(f"GitLabの後続commitの照会はブランチだけに対応する: {ref}")
+    branch = ref.removeprefix("refs/heads/")
+    branches = _glab_api(
+        repository,
+        f"repository/branches?search={quote(f'^{branch}$', safe='')}",
+        subprocess_timeout,
+        "glab api repository branches",
+    )
+    if not isinstance(branches, list):
+        raise RunListError(f"glab api repository branches: 想定外の応答: {branches!r}")
+    tips = [
+        item["commit"].get("id")
+        for item in branches
+        if isinstance(item, dict) and item.get("name") == branch and isinstance(item.get("commit"), dict)
+    ]
+    if not tips:
+        return _relation(base_sha, None, False, [])
+    tip = tips[0]
+    if not isinstance(tip, str):
+        raise RunListError(f"glab api repository branches: 先端のSHAを確認できない: {branches!r}")
+    if tip == base_sha:
+        return _relation(base_sha, tip, True, [])
+    query = f"refs%5B%5D={quote(base_sha, safe='')}&refs%5B%5D={quote(tip, safe='')}"
+    merge_base = _glab_api(repository, f"repository/merge_base?{query}", subprocess_timeout, "glab api merge_base")
+    if not isinstance(merge_base, dict) or not isinstance(merge_base.get("id"), str):
+        raise RunListError(f"glab api merge_base: 想定外の応答: {merge_base!r}")
+    if merge_base["id"] != base_sha:
+        return _relation(base_sha, tip, False, [])
+    compare = _glab_api(
+        repository,
+        f"repository/compare?from={quote(base_sha, safe='')}&to={quote(tip, safe='')}",
+        subprocess_timeout,
+        "glab api repository compare",
+    )
+    if not isinstance(compare, dict) or not isinstance(compare.get("commits"), list):
+        raise RunListError(f"glab api repository compare: 想定外の応答: {compare!r}")
+    commits = [
+        (item["id"], [parent for parent in item.get("parent_ids") or [] if isinstance(parent, str)])
+        for item in compare["commits"]
+        if isinstance(item, dict) and isinstance(item.get("id"), str)
+    ]
+    return _relation(base_sha, tip, True, commits)

@@ -663,9 +663,6 @@ def first_pass_metrics(
     events: list[dict[str, Any]],
     since: datetime.datetime,
     until: datetime.datetime,
-    *,
-    include_ci_success_urls: bool = False,
-    observations_only: bool = False,
 ) -> list[dict[str, Any]]:
     """段階別の分子・観測分母を返し、レビュー対象の変更後も初回失敗を保持する。"""
     units: dict[tuple[str, str], list[dict[str, Any]]] = collections.defaultdict(list)
@@ -709,14 +706,6 @@ def first_pass_metrics(
             else:
                 unique[identity] = row
         records = list(unique.values())
-        if stage == "ci":
-            for row in records:
-                if row["outcome"] == "unknown" and "observed_outcome" in row and since <= row["timestamp"] <= until:
-                    group_for(row).setdefault("ci_observations", []).append(
-                        {"url": row["identity"], "outcome": row["observed_outcome"], "source": row["source"]}
-                    )
-        if observations_only:
-            continue
         versions = [row["version"] for row in records if row.get("version") is not None]
         scopes = [row["scope"] for row in records if row.get("scope") is not None]
         scope_changes = sum(left != right for left, right in zip(scopes, scopes[1:], strict=False)) if scopes else None
@@ -750,11 +739,8 @@ def first_pass_metrics(
                 records[-1].get("latest_timestamp", records[-1]["timestamp"]) - first["timestamp"]
             ).total_seconds(),
         }
-        if stage == "ci" and (run_url := first.get("identity")):
-            if outcome == "failure":
-                unit["run_url"] = run_url
-            elif outcome == "success" and include_ci_success_urls:
-                unit["ci_success_url"] = run_url
+        if stage == "ci" and outcome == "failure" and (run_url := first.get("identity")):
+            unit["run_url"] = run_url
         group["units"].append(unit)
     for group in groups.values():
         count = group["observed_count"]

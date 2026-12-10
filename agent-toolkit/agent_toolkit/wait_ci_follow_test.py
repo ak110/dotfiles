@@ -2,19 +2,24 @@
 
 from __future__ import annotations
 
-import subprocess
+import json
+import pathlib
+from typing import Any
 
 import pytest
 
 from agent_toolkit import wait_ci
-from agent_toolkit._atk import wait_ci_polling
+from agent_toolkit._atk import wait_ci_forge, wait_ci_polling
 from agent_toolkit._testing.wait_ci_support import (
-    _follow_shas,
-    _is_ancestor_of_ref,
+    _follow_target,
+    _git_repository,
     _job,
+    _next_action,
     _run,
     _run_wait,
 )
+
+__all__ = ["_git_repository"]
 
 
 class TestUnifiedCompletionLoop:
@@ -161,6 +166,51 @@ class TestFollowCancelled:
             == wait_ci.EXIT_SUCCESS
         )
 
+    @pytest.mark.parametrize(
+        ("final", "expected", "guidance"),
+        [
+            pytest.param(wait_ci.FollowTarget("descendant", ("sha2",)), wait_ci.EXIT_SUCCESS, None, id="still-descendant"),
+            pytest.param(wait_ci.FollowTarget("diverged"), wait_ci.EXIT_GH_ERROR, "改めてpush", id="diverged-after-grace"),
+            pytest.param(wait_ci.FollowTarget("same"), wait_ci.EXIT_GH_ERROR, "巻き戻し", id="rewound-to-original"),
+            pytest.param(
+                wait_ci.FollowTarget("descendant", ("sha3",)), wait_ci.EXIT_GH_ERROR, "別の子孫", id="other-descendant"
+            ),
+            pytest.param(
+                wait_ci.FollowTarget("descendant", ("sha2", "sha3")), wait_ci.EXIT_SUCCESS, None, id="advanced-past-follow"
+            ),
+            pytest.param(wait_ci.RunListError("compare failure"), wait_ci.EXIT_GH_ERROR, None, id="query-failed"),
+        ],
+    )
+    def test_success_rechecks_destination_after_grace(self, final, expected, guidance, capsys: pytest.CaptureFixture[str]):
+        # 登録猶予の後にpush先の先端が置き換わるか削除されたら、古い後続runの成功で終了0にしない。  pyfltr: allow-comment
+        cancelled = [_run(conclusion="cancelled", db_id=1, head_sha="sha1")]
+        follow = [_run(conclusion="success", db_id=2, head_sha="sha2")]
+        calls = {"n": 0}
+
+        def follow_target(_base):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return wait_ci.FollowTarget("descendant", ("sha2",))
+            if isinstance(final, Exception):
+                raise final
+            return final
+
+        assert (
+            _run_wait(
+                self._run_list_dispatch(cancelled, {"sha2": follow}),
+                follow_cancelled=True,
+                registration_grace=0.0,
+                follow_target_fn=follow_target,
+            )
+            == expected
+        )
+        assert calls["n"] == 2
+        if guidance is not None:
+            # 対象SHAが残る置き換えでは、対象SHAを失った時の「改めてpush」を案内しない。  pyfltr: allow-comment
+            next_action = _next_action(capsys.readouterr().err)
+            assert guidance in next_action
+            assert ("改めてpush" in next_action) == (guidance == "改めてpush")
+
     def test_all_cancelled_without_flag_returns_ci_failed(self):
         cancelled = [_run(conclusion="cancelled")]
         assert _run_wait(lambda _s: cancelled) == wait_ci.EXIT_CI_FAILED
@@ -177,16 +227,36 @@ class TestFollowCancelled:
             == wait_ci.EXIT_CI_FAILED
         )
 
-    def test_follow_cancelled_rejects_non_ancestor_sha(self):
+    def test_diverged_destination_ends_without_waiting(self, capsys: pytest.CaptureFixture[str]):
         cancelled = [_run(conclusion="cancelled")]
+        calls = {"n": 0}
+
+        def follow_target(_base):
+            calls["n"] += 1
+            return wait_ci.FollowTarget("diverged")
+
         assert (
-            _run_wait(
-                lambda _s: cancelled,
-                follow_cancelled=True,
-                ancestor_check_fn=lambda _a: False,
-            )
+            _run_wait(lambda _s: cancelled, follow_cancelled=True, timeout=1000.0, follow_target_fn=follow_target)
             == wait_ci.EXIT_GH_ERROR
         )
+        assert calls["n"] == 1
+        next_action = _next_action(capsys.readouterr().err)
+        assert "置き換えた主体と理由" in next_action
+        assert "--source-ref" not in next_action
+
+    def test_follow_target_query_failures_retry_three_times(self):
+        cancelled = [_run(conclusion="cancelled")]
+        calls = {"n": 0}
+
+        def follow_target(_base):
+            calls["n"] += 1
+            raise wait_ci.RunListError("compare failure")
+
+        assert (
+            _run_wait(lambda _s: cancelled, follow_cancelled=True, timeout=1000.0, follow_target_fn=follow_target)
+            == wait_ci.EXIT_GH_ERROR
+        )
+        assert calls["n"] == 3
 
     def test_no_follow_commit_generated_times_out(self):
         cancelled = [_run(conclusion="cancelled")]
@@ -330,64 +400,186 @@ class TestFollowCancelled:
         )
 
 
-class TestExplicitFollowSourceRef:
-    def test_ancestor_check_uses_explicit_source_ref(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        calls: list[list[str]] = []
+def _fake_forge(responses: dict[str, Any], calls: list[str]):
+    def fake(command: list[str], *_args: object, **_kwargs: object) -> Any:
+        endpoint = next(part for part in command if "/" in part)
+        calls.append(endpoint)
+        for key, response in responses.items():
+            if key in endpoint:
+                if isinstance(response, Exception):
+                    raise response
+                return response
+        raise AssertionError(command)
 
-        def fake_run(cmd: list[str], **_kw: object) -> subprocess.CompletedProcess:
-            calls.append(cmd)
-            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+    return fake
 
-        monkeypatch.setattr(subprocess, "run", fake_run)
-        assert _is_ancestor_of_ref("base", "HEAD", 1.0) is True
-        assert calls == [["git", "merge-base", "--is-ancestor", "base", "HEAD"]]
 
-    def test_follow_sha_query_uses_explicit_source_ref(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        calls: list[list[str]] = []
+_BASE = "1" * 40
+_TIP = "2" * 40
+_SIDE = "5" * 40
+# 側枝のcommit（_SIDE）は比較範囲に入るが、_BASEを祖先に持たないため後続に数えない。 pyfltr: allow-comment
+_GITHUB_MERGED_SIDE_BRANCH = [
+    {"sha": _SIDE, "parents": [{"sha": "6" * 40}]},
+    {"sha": "3" * 40, "parents": [{"sha": _BASE}]},
+    {"sha": _TIP, "parents": [{"sha": "3" * 40}, {"sha": _SIDE}]},
+]
 
-        def fake_run(cmd: list[str], **_kw: object) -> subprocess.CompletedProcess:
-            calls.append(cmd)
-            return subprocess.CompletedProcess(cmd, 0, stdout="next\n", stderr="")
 
-        monkeypatch.setattr(subprocess, "run", fake_run)
-        assert _follow_shas("base", "HEAD", 1.0) == ["next"]
-        assert calls == [["git", "log", "base..HEAD", "--format=%H"]]
+class TestFollowTargetQuery:
+    @pytest.mark.parametrize(
+        ("compare_status", "expected"),
+        [
+            ("ahead", wait_ci.FollowTarget("descendant", ("3" * 40, _TIP))),
+            ("behind", wait_ci.FollowTarget("diverged")),
+            ("diverged", wait_ci.FollowTarget("diverged")),
+        ],
+    )
+    def test_github_compares_destination_tip(
+        self, monkeypatch: pytest.MonkeyPatch, compare_status: str, expected: wait_ci.FollowTarget
+    ) -> None:
+        calls: list[str] = []
+        responses = {
+            "git/matching-refs/heads/main": [
+                {"ref": "refs/heads/main-other", "object": {"sha": "9" * 40}},
+                {"ref": "refs/heads/main", "object": {"sha": _TIP}},
+            ],
+            f"compare/{_BASE}...{_TIP}": [{"status": compare_status, "commits": _GITHUB_MERGED_SIDE_BRANCH}],
+        }
+        monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", _fake_forge(responses, calls))
 
-    def test_renamed_push_uses_local_source_ref_when_destination_ref_is_absent(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        local_refs: list[tuple[str, str]] = []
+        assert _follow_target("github", "owner/repository", "refs/heads/main", _BASE, 10.0) == expected
+        assert calls == [
+            "repos/owner/repository/git/matching-refs/heads/main",
+            f"repos/owner/repository/compare/{_BASE}...{_TIP}",
+        ]
 
-        def ancestor_check(ancestor: str, ref: str, _timeout: float) -> bool:
-            local_refs.append(("ancestor", ref))
-            return ancestor == "sha1"
+    @pytest.mark.parametrize(
+        ("matching", "expected"),
+        [
+            ([{"ref": "refs/heads/main", "object": {"sha": _BASE}}], wait_ci.FollowTarget("same")),
+            ([{"ref": "refs/heads/main-other", "object": {"sha": _TIP}}], wait_ci.FollowTarget("diverged")),
+            ([], wait_ci.FollowTarget("diverged")),
+        ],
+    )
+    def test_github_tip_without_compare(
+        self, monkeypatch: pytest.MonkeyPatch, matching: list[dict[str, Any]], expected: wait_ci.FollowTarget
+    ) -> None:
+        calls: list[str] = []
+        monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", _fake_forge({"matching-refs": matching}, calls))
 
-        def follow_shas(base: str, ref: str, _timeout: float) -> list[str]:
-            local_refs.append(("follow", ref))
-            return ["sha2"] if base == "sha1" else []
+        assert _follow_target("github", "owner/repository", "main", _BASE, 10.0) == expected
+        assert len(calls) == 1
 
-        def run_list(sha: str):
-            if sha == "sha1":
-                return [_run(conclusion="cancelled", db_id=1, head_sha="sha1")]
-            return [_run(conclusion="success", db_id=2, head_sha="sha2")]
+    @pytest.mark.parametrize(
+        ("merge_base", "expected"),
+        [
+            (_BASE, wait_ci.FollowTarget("descendant", ("3" * 40, _TIP))),
+            ("4" * 40, wait_ci.FollowTarget("diverged")),
+        ],
+    )
+    def test_gitlab_uses_merge_base_and_compare(
+        self, monkeypatch: pytest.MonkeyPatch, merge_base: str, expected: wait_ci.FollowTarget
+    ) -> None:
+        calls: list[str] = []
+        responses = {
+            "repository/branches?search=%5Emain%24": [
+                {"name": "main", "commit": {"id": _TIP}},
+                {"name": "release/main", "commit": {"id": "9" * 40}},
+            ],
+            "repository/merge_base": {"id": merge_base},
+            "repository/compare": {
+                "commits": [
+                    {"id": _SIDE, "parent_ids": ["6" * 40]},
+                    {"id": "3" * 40, "parent_ids": [_BASE]},
+                    {"id": _TIP, "parent_ids": ["3" * 40, _SIDE]},
+                ]
+            },
+        }
+        monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", _fake_forge(responses, calls))
 
-        monkeypatch.setattr(wait_ci_polling, _is_ancestor_of_ref.__name__, ancestor_check)
-        monkeypatch.setattr(wait_ci_polling, _follow_shas.__name__, follow_shas)
-        times = iter(t * 1.0 for t in range(100))
-        result = wait_ci.wait_for_ci(
-            "sha1",
-            900.0,
-            20.0,
-            0.0,
-            True,
-            10.0,
-            repository="owner/repository",
-            ref="refs/heads/release",
-            source_ref="HEAD",
-            baseline_ids=frozenset(),
-            sleep_fn=lambda _seconds: None,
-            now_fn=lambda: next(times),
-            run_list_fn=run_list,
-            job_list_fn=lambda _run_record: [],
+        assert _follow_target("gitlab", "group/project", "refs/heads/main", _BASE, 10.0) == expected
+
+    def test_query_failure_is_reported_as_run_list_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        calls: list[str] = []
+        failure = wait_ci.RunListError("gh api failed")
+        monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", _fake_forge({"matching-refs": failure}, calls))
+
+        with pytest.raises(wait_ci.RunListError):
+            _follow_target("github", "owner/repository", "refs/heads/main", _BASE, 10.0)
+
+
+class TestFollowFromPushDestination:
+    @pytest.mark.parametrize(("follow_conclusion", "expected"), [("success", 0), ("failure", 1)])
+    @pytest.mark.parametrize(
+        ("source_ref", "ref"),
+        [
+            pytest.param(None, "refs/heads/main", id="full-sha"),
+            pytest.param("source-branch", "refs/heads/main", id="branch"),
+            pytest.param("source-branch", "refs/heads/renamed", id="renamed-push"),
+        ],
+    )
+    def test_follows_destination_commit_absent_locally(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: pathlib.Path,
+        git_repository: tuple[pathlib.Path, str],
+        source_ref: str | None,
+        ref: str,
+        follow_conclusion: str,
+        expected: int,
+    ) -> None:
+        """push先がPRのマージなどで手元に無いmerge commitへ進んだ時、後続runの結果で終わる。
+
+        修正前は`git log <SHA>..<source_ref>`で後続を探したため、`--source-ref`が完全SHAなら範囲が空になり、
+        ブランチ名でも手元に無いcommitを見つけられず、時間切れ（終了2）で終わっていた。  pyfltr: allow-comment
+        """
+        repository, base_sha = git_repository
+        source_ref = source_ref or base_sha
+        merge_sha = "f" * 40
+        baseline = tmp_path / "baseline.json"
+        baseline.write_text(
+            json.dumps(
+                {
+                    "version": 2,
+                    "forge": "github",
+                    "repository": "owner/repository",
+                    "ref": ref,
+                    "source_ref": source_ref,
+                    "sha": base_sha,
+                    "run_ids": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+        monkeypatch.chdir(repository)
+        runs = {
+            base_sha: [_run(conclusion="cancelled", db_id=1, head_sha=base_sha)],
+            merge_sha: [_run(conclusion=follow_conclusion, db_id=2, head_sha=merge_sha)],
+        }
+        monkeypatch.setattr(wait_ci_polling, "_waiting_run_list_fn", lambda *_a, **_k: lambda sha: runs.get(sha, []))
+        monkeypatch.setattr(wait_ci_polling, "_github_ci_configured", lambda *_a: True)
+        monkeypatch.setattr(wait_ci_polling, "_gh_job_list", lambda *_a, **_k: [])
+        calls: list[str] = []
+        responses = {
+            "git/matching-refs/": [{"ref": ref, "object": {"sha": merge_sha}}],
+            f"compare/{base_sha}...{merge_sha}": [{"status": "ahead", "commits": [{"sha": merge_sha}]}],
+        }
+        monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", _fake_forge(responses, calls))
+
+        result = wait_ci.main(
+            [
+                "--baseline",
+                str(baseline),
+                "--forge=github",
+                "--repo=owner/repository",
+                f"--ref={ref}",
+                f"--source-ref={source_ref}",
+                "--follow-cancelled",
+                "--timeout=3",
+                "--poll-interval=1",
+                "--registration-grace=0",
+            ]
         )
 
-        assert result == wait_ci.EXIT_SUCCESS
-        assert local_refs == [("ancestor", "HEAD"), ("follow", "HEAD")]
+        assert result == expected
+        assert any("matching-refs" in call for call in calls)

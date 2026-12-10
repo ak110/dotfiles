@@ -77,6 +77,15 @@
    `--published-branch`には公開先のブランチではなく、検収するホストの追跡系統を渡す。
    process-loopのオーケストレーター（スーパーバイザーが起こす常駐のオーケストレーター）自身は、反映のためだけに同じ会話でプラグインとMCPを読み直さない（反映のたびに読み直すと無人の処理が止まるため）。
    更新後のプラグインとMCPは、スーパーバイザーが配布物の更新で交代させた後任の会話で使う（[LLMオーケストレーターの設計記録](design-process-loop-llm-orchestrator.md)「交代」）。
+   公開担当が反映後に`atk`で観測する時（延期adoptの残る完成条件など）は、会話の`atk`ではなく、反映した作業ツリーの版を起動する`~/dotfiles/bin/atk`を使う。
+   `~/dotfiles/bin/atk`（Windowsでは`~/dotfiles/bin/atk.cmd`）はcwdが同じリポジトリの別の作業ツリーならその作業ツリーへ転送するため、dotfilesの作業ツリーの外（ホームディレクトリなど）をcwdにして起動する。
+   版の文字列は別の内容のcheckoutでも同じになりうるため、次を全て観測の結果に残す。
+   `~/dotfiles/bin/atk info`の`plugin root`がそのホストの`~/dotfiles/agent-toolkit`を指す。
+   `git -C ~/dotfiles rev-parse HEAD`が公開OIDと一致する。
+   `git -C ~/dotfiles status --porcelain -- agent-toolkit`が空である。
+   HEADが公開OIDより進んでいる時（後の公開を取り込んだ、または後続のcommitのCIを待っている）は、そのHEADのOIDを手順2の公開OIDと同じく、追跡系統のCIと必要なリリースで検収する（runが見つからない・照会できない時は検収できないとする）。
+   検収でき、さらに`atk serve versions --published <HEADのOID> --published-branch <追跡系統>`が一致を返し、その版も観測する条件を含むと確かめた時だけ、HEADのOIDを残して観測に使う。
+   確かめられなければ、公開OIDの版が反映されるまで観測を延ばす。
    `update-dotfiles`の通常の導入で`atk serve`を導入しないホストには`serve_installed=false`を設定する。
    `atk serve versions`はこの設定のホストを対象外と表示する。
    設定がないホストを含め、手動で除外するには`--skip-serve`または`--skip-agents-server`を使う。

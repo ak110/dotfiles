@@ -8,18 +8,19 @@ import time
 from collections.abc import Callable
 
 from agent_toolkit._atk.wait_ci_forge import (
-    _follow_shas,
+    _follow_target,
     _gh_job_list,
     _github_ci_configured,
     _gitlab_ci_exclusion,
     _glab_job_list,
-    _is_ancestor_of_ref,
     _parse_repository,
     _waiting_run_list_fn,
 )
 from agent_toolkit._atk.wait_ci_records import (
     _MAX_CONSECUTIVE_SNAPSHOT_FAILURES,
     _NEXT_ACTION_CI_EXCLUDED,
+    _NEXT_ACTION_FOLLOW_DIVERGED,
+    _NEXT_ACTION_FOLLOW_REPLACED,
     _NEXT_ACTION_NO_CI_CONFIG,
     _NEXT_ACTION_NO_RUNS,
     _NEXT_ACTION_SUCCESS,
@@ -31,8 +32,7 @@ from agent_toolkit._atk.wait_ci_records import (
     EXIT_NO_RUNS,
     EXIT_SUCCESS,
     EXIT_TIMEOUT,
-    AncestorCheckFn,
-    FollowShasFn,
+    FollowTargetFn,
     JobListFn,
     JobRecord,
     RunDiscovery,
@@ -184,6 +184,7 @@ def _wait_for_completion(
     follow_cancelled: bool,
     reported: set[str],
     save: Callable[[set[str]], None] | None,
+    confirm_fn: Callable[[], int | None] | None = None,
 ) -> tuple[int, list[RunRecord], float]:
     while True:
         try:
@@ -230,6 +231,8 @@ def _wait_for_completion(
             failures = _failures(runs, jobs, forge)
             saved_logs = _emit_failures(failures, forge)
             if _all_success(runs):
+                if confirm_fn is not None and (code := confirm_fn()) is not None:
+                    return code, runs, elapsed
                 return _finish(EXIT_SUCCESS, _NEXT_ACTION_SUCCESS), runs, elapsed
 
             if follow_mode or not _all_cancelled(runs) or not follow_cancelled:
@@ -267,15 +270,13 @@ def wait_for_ci(
     *,
     repository: str,
     ref: str,
-    source_ref: str,
     baseline_ids: frozenset[int],
     forge: str = "github",
     sleep_fn: Callable[[float], None] = time.sleep,
     now_fn: Callable[[], float] = time.monotonic,
     run_list_fn: WaitRunListFn | None = None,
     job_list_fn: JobListFn | None = None,
-    ancestor_check_fn: AncestorCheckFn | None = None,
-    follow_shas_fn: FollowShasFn | None = None,
+    follow_target_fn: FollowTargetFn | None = None,
     reported_failures: frozenset[str] = frozenset(),
     save_failures: Callable[[set[str]], None] | None = None,
 ) -> int:
@@ -297,8 +298,9 @@ def wait_for_ci(
       登録猶予末・後続SHA登録猶予末は、猶予末に到達した回の取得失敗のみでも
       3回連続を待たず即時EXIT_GH_ERRORとする）
     - 早期失敗が無く期待run集合全runが`conclusion==success`のときのみEXIT_SUCCESS
-    - `follow_cancelled=True`かつ全run cancelled時は`git log <sha>..<source_ref>`の後続SHA上のrunで補完判定
-    - 対象SHAが明示したsource refの祖先でない場合は`--follow-cancelled`を許容しない（`EXIT_GH_ERROR`）
+    - `follow_cancelled=True`かつ全run cancelled時は、push先のブランチ（`ref`）の先端から求めた後続SHA上のrunで補完判定
+      （手元にないpush先のcommitも後続として扱う）
+    - push先のブランチの先端が対象SHAを祖先に持たない場合は待たずに`EXIT_GH_ERROR`
     - `forge`が`gitlab`のとき取得関数を指定しない場合の手段を`glab ci list --sha`・`glab api`へ切り替える
       （`run_list_fn`・`job_list_fn`を明示指定した場合、取得関数の選択には`forge`を参照しない）
     - `forge`は早期失敗の分類（`_failures`のforgeごとの判定）には
@@ -310,8 +312,7 @@ def wait_for_ci(
     if job_list_fn is None:
         job_fetcher = _glab_job_list if forge == "gitlab" else _gh_job_list
         job_list_fn = functools.partial(job_fetcher, repository, subprocess_timeout=subprocess_timeout)
-    ancestor_check_fn = ancestor_check_fn or (lambda ancestor: _is_ancestor_of_ref(ancestor, source_ref, subprocess_timeout))
-    follow_shas_fn = follow_shas_fn or (lambda base: _follow_shas(base, source_ref, subprocess_timeout))
+    follow_target_fn = follow_target_fn or (lambda base: _follow_target(forge, repository, ref, base, subprocess_timeout))
     start = now_fn()
     if forge == "github" and use_default_fetchers and _github_ci_configured(repository, sha, subprocess_timeout) is False:
         _print(0.0, "CI定義が無いため監視対象なし")
@@ -386,12 +387,7 @@ def wait_for_ci(
             "全runが取り消された。後続のpushで置き換えられた場合は`--follow-cancelled`を付けて再実行し、"
             "後続runの結果を確かめる。それ以外は取り消した主体と理由を確かめる",
         )
-    if not ancestor_check_fn(sha):
-        _print(elapsed, f"--follow-cancelled対象外: {sha}は{source_ref}の祖先ではない")
-        return _finish(
-            EXIT_GH_ERROR, "`--follow-cancelled`を外して再実行するか、`--source-ref`を対象SHAを含むrefへ直して再実行する"
-        )
-    _print(elapsed, f"全runがcancelled。{source_ref}の後続SHA集合を取得し追跡へ移行")
+    _print(elapsed, f"全runがcancelled。push先{ref}の先端から{sha}の後続SHA集合を取得し追跡へ移行")
     return _follow_cancelled(
         sha,
         max(0.0, timeout - elapsed),
@@ -401,7 +397,7 @@ def wait_for_ci(
         now_fn=now_fn,
         run_list_fn=run_list_fn,
         job_list_fn=job_list_fn,
-        follow_shas_fn=follow_shas_fn,
+        follow_target_fn=follow_target_fn,
         forge=forge,
         repository=repository,
         excluded_ids=baseline_ids,
@@ -420,23 +416,27 @@ def _follow_cancelled(
     now_fn: Callable[[], float],
     run_list_fn: WaitRunListFn,
     job_list_fn: JobListFn,
-    follow_shas_fn: FollowShasFn,
+    follow_target_fn: FollowTargetFn,
     forge: str,
     repository: str,
     excluded_ids: frozenset[int],
     reported: set[str],
     save: Callable[[set[str]], None] | None,
 ) -> int:
-    """全run cancelled時、明示source refの後続SHA集合を判定対象とする。
+    """全run cancelled時、push先のブランチの先端から求めた後続SHA集合を判定対象とする。
 
-    - 呼び出し前に`ancestor_check_fn`で`<original_sha>`が明示source refの祖先であることを確認済み
-    - 後続SHAが未生成の場合は待機し、初回検出後は`registration_grace`秒の間
-      `follow_shas_fn(original_sha)`と各後続SHAの`run_list_fn`を再呼び出しして、
+    - 先端が`<original_sha>`のままなら後続SHAが未生成として待機し、
+      先端が`<original_sha>`を祖先に持たなくなったら待たずに`EXIT_GH_ERROR`を返す
+    - 初回検出後は`registration_grace`秒の間
+      `follow_target_fn(original_sha)`と各後続SHAの`run_list_fn`を再呼び出しして、
       追加後続SHAの登録・同一SHA上での複数workflowの段階的なrun登録の両方を収集する
       （単一run・単一SHAのみで即断せず取りこぼしを防ぐ）
     - 登録猶予終了後は収集済みrun ID集合（`expected_ids`）に属するrunのみを判定対象とし、
       主フェーズの`expected_ids`方式と同じ考え方で扱う
-    - 混在ケース（一部success/一部cancelled）は本処理の前提（全run cancelled）を満たさないため対象外
+    - 成功を返す直前にpush先の先端を1回だけ照会し直し、猶予の後にforce pushやブランチの削除で
+      先端が判定した後続commitを全ては含まなくなっていれば（元のSHAへ戻した・別の子孫へ替えた場合を含む）、
+      成功を返さず`EXIT_GH_ERROR`を返す
+    - 混在ケース（一部success/一部cancelled）は本処理の前提（全run cancelled）を満たさないため対象外  pyfltr: allow-comment
     """
     start = now_fn()
     follow_shas: set[str] = set()
@@ -445,10 +445,13 @@ def _follow_cancelled(
     consecutive_failures = 0
     last_call_failed = False
     while True:
-        current_shas = set(follow_shas_fn(original_sha))
-        follow_shas |= current_shas
         last_call_failed = False
         try:
+            target = follow_target_fn(original_sha)
+            if target.relation == "diverged":
+                _print(now_fn() - start, f"push先のブランチの先端が{original_sha}を祖先に持たない")
+                return _finish(EXIT_GH_ERROR, _NEXT_ACTION_FOLLOW_DIVERGED)
+            follow_shas |= set(target.follow_shas)
             candidates, jobs, superseded_ids, issues = _fetch_follow_snapshot(
                 follow_shas,
                 run_list_fn,
@@ -487,11 +490,26 @@ def _follow_cancelled(
             break
         sleep_fn(poll_interval)
 
+    def confirm_destination() -> int | None:
+        try:
+            target = follow_target_fn(original_sha)
+        except RunListError as exc:
+            _print(now_fn() - start, f"成功を返す前にpush先のブランチの先端を確かめられない: {exc}")
+            return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository))
+        if target.relation == "diverged":
+            _print(now_fn() - start, f"後続runの完了までにpush先のブランチの先端が{original_sha}を祖先に持たなくなった")
+            return _finish(EXIT_GH_ERROR, _NEXT_ACTION_FOLLOW_DIVERGED)
+        if target.relation != "descendant" or not follow_shas <= set(target.follow_shas):
+            _print(now_fn() - start, "後続runの完了までにpush先のブランチの先端が、判定した後続commitを含まなくなった")
+            return _finish(EXIT_GH_ERROR, _NEXT_ACTION_FOLLOW_REPLACED)
+        return None
+
     result, _, _ = _wait_for_completion(
         start=start,
         timeout=remaining_timeout,
         poll_interval=poll_interval,
         expected_ids=expected_ids,
+        confirm_fn=confirm_destination,
         fetch_fn=lambda: _fetch_follow_snapshot(
             follow_shas,
             run_list_fn,

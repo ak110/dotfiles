@@ -93,7 +93,7 @@ async def test_process_loop_overlays_do_not_push_the_status(screen_harness: _Scr
     summary = page.locator("#process-loop-status-summary")
     await playwright.async_api.expect(summary).not_to_contain_text("取得中")
     fixed = page.locator(
-        "#process-loop-status, #process-loop-status-heading, #process-loop-status-summary, #process-loop-transcript"
+        "#process-loop-status, #process-loop-status-at, #process-loop-status-summary, #process-loop-transcript"
     )
     before = await element_boxes(fixed)
     for toggle in ("#process-loop-intervene > summary", "#process-loop-status-details > summary"):
@@ -127,9 +127,7 @@ async def test_body_text_starts_at_one_left_edge(screen_harness: _ScreenHarness,
     await playwright.async_api.expect(page.locator("#process-loop-status-summary")).not_to_contain_text("取得中")
     await page.locator("#process-loop-transcript > *").first.wait_for(state="visible")
     await page.locator("#process-loop-intervene > summary").click()
-    texts = await element_boxes(
-        page.locator("#process-loop-status-heading, #process-loop-status-summary, #process-loop-transcript > :first-child")
-    )
+    texts = await element_boxes(page.locator("#process-loop-status-summary, #process-loop-transcript > :first-child"))
     # pyfltr: allow-comment 重ねた欄の最初の要素は、文字なら文字の始まり、注意書きの枠なら枠の左端を本文にそろえる。
     first = page.locator("#process-loop-intervene-form > :not([hidden])").first
     framed = await first.evaluate("element => element.classList.contains('notice')")

@@ -153,8 +153,7 @@ def test_main_resumes_after_reported_failure_and_returns_all_failures(
             job_list_fn=jobs,
             now_fn=lambda: float(next(clock)),
             sleep_fn=lambda _: None,
-            ancestor_check_fn=lambda _: True,
-            follow_shas_fn=lambda _: ["b" * 40],
+            follow_target_fn=lambda _: wait_ci.FollowTarget("descendant", ("b" * 40,)),
         )
 
     with (

@@ -1,4 +1,4 @@
-"""process-loop画面の介入の起動と、狭い画面で「最新の状況」の欄を低く保つことを実ブラウザーで確かめる。  pyfltr: allow-comment
+"""process-loop画面の介入の起動と、狭い画面で状況欄を低く保つことを実ブラウザーで確かめる。  pyfltr: allow-comment
 
 実際の`atk run-skill`は起動せず、serveの中のプロセスの起動を置き換える。
 """
@@ -63,7 +63,8 @@ async def test_narrow_status_is_short_and_intervene_launches_on_the_supervisor_h
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-status-390x844.png")
         # pyfltr: allow-comment 変更前の390px幅では、この状況で欄の高さが約216pxあり、
         # pyfltr: allow-comment 発話の欄の上端が画面の3分の1近くまで下がっていた。
-        # pyfltr: allow-comment 見出しの行に開閉の操作を収め、要点を詰めて折り返し、発話の本文を欄の直下から始める。
+        # pyfltr: allow-comment 見出しの行を置かず、開閉の操作を要点の1行目の右端へ収め、要点を詰めて折り返し、
+        # pyfltr: allow-comment 発話の本文を欄の直下から始める。
         _assert_status_is_compact(narrow)
 
         intervene = page.locator("#process-loop-intervene")
@@ -98,8 +99,7 @@ async def test_narrow_status_is_short_and_intervene_launches_on_the_supervisor_h
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-status-1280x800.png")
         _assert_status_is_compact(wide)
         assert wide["status"]["height"] <= 0.25 * 800, wide
-        # pyfltr: allow-comment 狭い画面では見出しと要点の文字を広い画面より小さくして欄を低くする。
-        assert narrow["headingSize"] < wide["headingSize"], (narrow, wide)
+        # pyfltr: allow-comment 狭い画面では要点の文字を広い画面より小さくして欄を低くする。
         assert narrow["summarySize"] < wide["summarySize"], (narrow, wide)
 
 

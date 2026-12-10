@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import pathlib
@@ -46,17 +47,30 @@ def test_mid_bucket_restart_is_not_an_hour_old_sample() -> None:
 def test_judgment_changes_only_its_own_file(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     original = '{"orchestrator": "current", "supervisor_id": "owner"}'
     (tmp_path / "state.json").write_text(original, encoding="utf-8")
+    # pyfltr: allow-comment 撤去前の打ち手（action）が残った記録も、次の書き込みで消える。
+    (tmp_path / "judgment.json").write_text('{"action": {"text": "対応", "at": 1}}', encoding="utf-8")
     monkeypatch.setattr(judgment, "lanes", lambda: frozenset({"lane-1"}))
     with pytest.raises(ValueError, match="現在のオーケストレーター"):
-        judgment.update(tmp_path, "old", "action", "対応")
-    judgment.update(tmp_path, "current", "lane_reason", "対象が重なる")
-    judgment.update(tmp_path, "current", "action", "対応")
-    judgment.update(tmp_path, "current", "action", "")
+        judgment.update_lane_reason(tmp_path, "old", "対象が重なる")
+    judgment.update_lane_reason(tmp_path, "current", "対象が重なる")
     record = json.loads((tmp_path / "judgment.json").read_text(encoding="utf-8"))
     assert record["lane_reason"]["lanes"] == ["lane-1"]
     assert record["lane_reason"]["text"] == "対象が重なる"
     assert "action" not in record
+    judgment.update_lane_reason(tmp_path, "current", "")
+    assert "lane_reason" not in json.loads((tmp_path / "judgment.json").read_text(encoding="utf-8"))
     assert (tmp_path / "state.json").read_text(encoding="utf-8") == original
+
+
+def test_judgment_cli_rejects_the_removed_action_field() -> None:
+    """ユーザーへの連絡はUWIだけで行うため、打ち手（action）の記録はCLIが受け付けない。  pyfltr: allow-comment"""
+    parser = argparse.ArgumentParser(exit_on_error=False)
+    loop_cli.build_judgment_parser(parser)
+    with pytest.raises(argparse.ArgumentError, match="invalid choice: 'action'"):
+        parser.parse_args(["action", "--text", "x"])
+    assert "action" not in parser.format_help()
+    assert parser.parse_args(["lane-reason", "--clear"]).field == "lane-reason"
+    assert parser.parse_args(["directive", "--text", "x"]).field == "directive"
 
 
 def test_judgment_lanes_reads_registrations_without_owner() -> None:
@@ -162,7 +176,10 @@ def test_judgment_distinguishes_missing_cleared_and_unreadable(tmp_path: pathlib
     assert judgment.read_judgment(path) == {}
     path.write_text("{}", encoding="utf-8")
     assert judgment.read_judgment(path) == {}
+    # pyfltr: allow-comment 撤去した打ち手（action）は形が崩れていても読まず、記録全体を読めない扱いにしない。
     path.write_text('{"action":{"text":"対応"}}', encoding="utf-8")
+    assert judgment.read_judgment(path) == {}
+    path.write_text('{"lane_reason":{"text":"対応"}}', encoding="utf-8")
     assert judgment.read_judgment(path) is None
     path.unlink()
     path.mkdir()

@@ -1,4 +1,6 @@
 name: Release atk-launcher
+# develop・masterと、同じ枝のpush・pull_requestのCIで起動するため、確認手順が起動元のrelease branchのrunを表題で選べるよう、起動元の枝名とイベントを表題に出す。 pyfltr: allow-comment
+run-name: Release atk-launcher (${{ github.event.workflow_run.head_branch }}, ${{ github.event.workflow_run.event }})
 
 on:
   workflow_run:

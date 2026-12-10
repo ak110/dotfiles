@@ -47,7 +47,7 @@ from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._atk.loop import state_file as _loop_state
 lazy from agent_toolkit._atk.wi.web_input import WebInputError
-lazy from agent_toolkit._common import session_activity, session_registry, session_state
+lazy from agent_toolkit._common import session_activity, session_launchers, session_registry, session_state
 
 KEY = WI_OWNER_KEY
 LEGACY_KEY = WI_LEASE_KEY
@@ -242,10 +242,12 @@ def acquire(now: datetime.datetime, environ: Mapping[str, str] | None = None, co
     process: ProcessIdentity | None = None
     if not is_agent_environment(environment):
         kind = Kind.USER
+    elif session is not None and session == observed.supervisor_id():
+        # pyfltr: allow-comment オーケストレーターのatkは委譲先の印を残してスーパーバイザーの会話IDで動くため、
+        # pyfltr: allow-comment 委譲先より先に判定する。
+        kind = Kind.PROCESS_LOOP
     elif delegated_session.is_delegated(environment):
         kind = Kind.DELEGATE
-    elif session is not None and session == observed.supervisor_id():
-        kind = Kind.PROCESS_LOOP
     else:
         kind = Kind.CONVERSATION
         process = observed.conversation_process(session)
@@ -404,12 +406,15 @@ class Observer:
     supervisor: Callable[[], tuple[str | None, bool]] = lambda: (None, False)
     alive: Callable[[ProcessIdentity], bool | None] = lambda identity: None
     process: ProcessIdentity | None = None
+    delegator: Callable[[str], bool | None] = lambda session: None
+    """委譲先の会話を`send_message`で続けられる委譲元が、このホストで続いているか。不明ならNone。  pyfltr: allow-comment"""
 
 
 _STOPPED = "stopped"
 """明示の停止で登録を解放した委譲先の状態。agents_serverも破棄済みとして扱う（`service_handoff`）。
 
 保持期限の失効による解放（`retention_expired`）は`send_message`で同じ会話を続けられるため、`released`のまま区別する。
+続けられる委譲元がこのホストで終わったと確かめた時だけ、終了とする（`_released_delegate`）。
 pyfltr: allow-comment
 """
 
@@ -417,6 +422,8 @@ _ENDED_DELEGATE = {
     "missing": "着手した委譲先の会話がagents_serverの登録から消えた",
     _STOPPED: "着手した委譲先の会話が停止され、登録が解放された",
 }
+_ENDED_DELEGATOR = "着手した委譲先の会話が保持期限の失効で登録から解放され、その会話を続けられる委譲元もこのホストで終わった"
+_DELEGATOR_DEPTH = 8
 
 
 def _registry_state(session_id: str) -> str:
@@ -427,6 +434,50 @@ def _registry_state(session_id: str) -> str:
     if resolution.state is session_registry.Resolution.RELEASED and resolution.released_reason == "stopped":
         return _STOPPED
     return str(resolution.state)
+
+
+def _delegator_continues(session_id: str) -> bool | None:
+    """委譲先の起動元を登録の`launcher_session_id`でたどり、その会話を続けられる委譲元がこのホストで続いているかを返す。
+
+    実行中の起動元は続いているとする。終了済みか保持期限で解放された起動元は、それを続けられる更に上の起動元で決める。
+    明示に停止された起動元は終わったとし、登録に無い起動元は対話の会話として記録したプロセスの存否で決める。
+    スーパーバイザーの会話IDの起動元は、スーパーバイザーが稼働中なら続いているとし、止まっている間は判定しない（再起動の間に戻さない）。
+    pyfltr: allow-comment
+    """
+    supervisor, running = _supervisor_state()
+    seen = {session_id}
+    current = session_id
+    for _ in range(_DELEGATOR_DEPTH):
+        launcher = session_launchers.read_launcher(session_registry.registry_directory() / f"{current}.json")
+        if launcher is None or launcher in seen:
+            return None
+        seen.add(launcher)
+        if launcher == supervisor:
+            return True if running else None
+        try:
+            resolution = session_registry.resolve(launcher)
+        except ValueError:
+            return None
+        state = resolution.state
+        if state is session_registry.Resolution.RUNNING:
+            return True
+        if state is session_registry.Resolution.RELEASED and resolution.released_reason == "stopped":
+            return False
+        if state in (session_registry.Resolution.TERMINAL, session_registry.Resolution.RELEASED):
+            current = launcher
+            continue
+        if state is session_registry.Resolution.MISSING:
+            identity = session_activity.recorded_root_process(launcher)
+            return None if identity is None else identity.exists()
+        return None
+    return None
+
+
+def _released_delegate(session_id: str, observer: Observer) -> Verdict | None:
+    """保持期限で解放された委譲先のうち、続けられる委譲元が終わったものを終了とする。  pyfltr: allow-comment"""
+    if observer.delegator(session_id) is False:
+        return Verdict(Action.RELEASE, Status.ENDED, reason=_ENDED_DELEGATOR)
+    return None
 
 
 def _supervisor_state() -> tuple[str | None, bool]:
@@ -456,6 +507,7 @@ def observer(environ: Mapping[str, str] | None = None) -> Observer:
         supervisor=_supervisor_state,
         alive=_process_alive,
         process=process,
+        delegator=_delegator_continues,
     )
 
 
@@ -487,6 +539,8 @@ def _owner_status(owner: Owner, observer: Observer) -> Verdict:
         state = observer.resolve(owner.session)
         if state in _ENDED_DELEGATE:
             return Verdict(Action.RELEASE, Status.ENDED, reason=_ENDED_DELEGATE[state])
+        if state == "released" and (ended := _released_delegate(owner.session, observer)) is not None:
+            return ended
         return Verdict(Action.KEEP, Status.ALIVE if state != "unreadable" else Status.UNKNOWN)
     if owner.kind is Kind.PROCESS_LOOP:
         current, running = observer.supervisor()
@@ -513,6 +567,8 @@ def _legacy_status(lease: Lease, *, now: datetime.datetime, observer: Observer) 
     state = observer.resolve(lease.session) if tracked and lease.session is not None else None
     if state in _ENDED_DELEGATE:
         return Verdict(Action.RELEASE, Status.ENDED, reason=_ENDED_DELEGATE[state])
+    if state == "released" and lease.session is not None and (ended := _released_delegate(lease.session, observer)) is not None:
+        return ended
     if now >= lease.expires:
         return Verdict(Action.RELEASE, Status.ENDED, reason="期限までに所有者の更新が無かった")
     if not local:

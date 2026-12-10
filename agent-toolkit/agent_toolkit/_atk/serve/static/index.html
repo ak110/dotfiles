@@ -412,12 +412,9 @@
       <a href="__BASE_PATH_HTML__/settings" data-nav-group="管理"><svg class="app-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>設定</a>
     </nav>
     </header>
-    <section id="process-loop-status" class="reading-column" aria-labelledby="process-loop-status-heading" tabindex="0">
-      <div class="process-loop-status-head">
-        <h2 id="process-loop-status-heading">最新の状況</h2>
-        <span id="process-loop-status-at" class="secondary-text"></span>
-      </div>
-      <dl id="process-loop-status-summary"><div><dt>集計</dt><dd>取得中…</dd></div></dl>
+    <section id="process-loop-status" class="reading-column" aria-label="process-loopの状況" tabindex="0">
+      <div class="process-loop-status-tools">
+      <span id="process-loop-status-at" class="secondary-text"></span>
       <details id="process-loop-intervene">
         <summary>介入</summary>
         <form id="process-loop-intervene-form" class="process-loop-overlay" novalidate>
@@ -436,6 +433,8 @@
         <summary>内訳</summary>
         <dl id="process-loop-status-values" class="process-loop-overlay"></dl>
       </details>
+      </div>
+      <dl id="process-loop-status-summary"><div><dt>集計</dt><dd>取得中…</dd></div></dl>
     </section>
     <main id="process-loop-app" tabindex="-1" aria-labelledby="process-loop-heading">
       <h2 id="process-loop-heading" class="visually-hidden">process-loop</h2>

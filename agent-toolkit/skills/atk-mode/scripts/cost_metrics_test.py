@@ -497,7 +497,7 @@ def test_missing_results_flow_to_week_output(dataset: Any, capsys: pytest.Captur
     rows = _run(dataset, capsys, "--since", "2026-10-05", "--until", "2026-10-12")
     quality = [item for row in rows if row.get("kind") == "cost-metrics-week" for item in row["first_pass"]]
     assert quality
-    assert {row["stage"] for row in quality} == {"review", "final-verification", "ci"}
+    assert {row["stage"] for row in quality} == {"review", "final-verification"}
     assert all(row["unknown_count"] > 0 and row["observed_count"] == 0 for row in quality)
 
 

@@ -107,8 +107,15 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    `master`を追跡するホストはマージ直後から取り込んだソースに対応するリリースを名指しで取得し、無ければ`update-dotfiles`の失敗にするため、公開を確かめてからPRへ進む。
    - 完了条件: `head`のpush CIが成功し、ツールのcheckoutのルートで`uv run --frozen python scripts/release_dotfiles.py release-assets --head <head>`が終了0である。
      終了0は、対象のリリースが下書きでもプレリリースでもなく、2つの配布物を持つことを示す。
-   - `release-assets`が非0なら、出力が示すリリースのワークフローのrunを`gh run list --workflow <ワークフローのファイル名> --branch release/<名前>`で確かめる。
-     実行中なら完了を待って再実行し、失敗していれば工程8に従う。
+   - `release-assets`が非0なら、出力が示すリリースのワークフローのrunを確かめる。
+     `workflow_run`で起動したrunは`headBranch`と`headSha`が`master`の先端を示し、release branchやheadで限定できないため、release branchのCIのrunの完了時刻（`updatedAt`）以降に作られたrunから選ぶ。
+     `gh run list --workflow <ワークフローのファイル名> --event workflow_run --created ">=<完了時刻>" --limit 100 --json databaseId,displayTitle,createdAt,status,conclusion`で候補を全て取得する。
+     どちらのワークフローも他の枝（`release-atk-launcher.yaml`は`develop`・`master`、`release-statusline.yaml`は別のrelease branch）のCIでも起動するため、時刻で選ばず、表題（`displayTitle`）が`(release/<名前>, push)`で終わる候補を対象とする（同じ枝のpull_requestのCIで起動したrunを除くため）。
+     表題に起動元の枝名が無い候補（`master`の定義が表題を出す前の版）は、完了した候補だけ`gh run view <databaseId> --log`の`HEAD_BRANCH`と起動元のイベントで起動元を確かめる（実行中のrunのログは取得できない）。
+     実行中で起動元を確かめられない候補が残る間は対象を確定せず、完了を待って確かめ直す。
+     候補が無ければ、数分後に同じ照会をやり直し、それでも無ければrelease branchのCIのrunが`push`で起動して成功したかを確かめ、成功しているのに無ければ工程8に従う。
+     全ての候補が完了しても対象が見つからない時も工程8に従う。
+     対象のrunが実行中なら完了を待って再実行し、失敗していれば工程8に従う。
    - 失敗したら`agent-toolkit:process-wi/SKILL.md`「CI修正」で修正を`develop`へ統合し、次の便か緊急便で新しい候補から作り直す。
      release branchへ直接修正を積まない。
 5. リリースPRを作る。
