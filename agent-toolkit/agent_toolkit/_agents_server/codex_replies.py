@@ -399,9 +399,9 @@ class CodexRepliesMixin:
         await self._notify_waiters()
 
     def _schedule_reply_completion(self: CodexManager, session: SessionState, client: Any) -> None:
-        if session.codex_reply_completion_pending or session.turn_completed or not session.turn_id:
+        if session.codex_reply_completion_scheduled or session.turn_completed or not session.turn_id:
             return
-        session.codex_reply_completion_pending = True
+        session.codex_reply_completion_scheduled = True
         self._schedule(self._recover_reply_completion(session, client, session.turn_id))
 
     async def _recover_reply_completion(self: CodexManager, session: SessionState, client: Any, turn_id: str) -> None:
@@ -415,31 +415,33 @@ class CodexRepliesMixin:
 
         try:
             while current():
+                async with asyncio.timeout(REPLY_EVIDENCE_TIMEOUT):
+                    reader = await self._ensure_client()
                 try:
-                    async with contextlib.AsyncExitStack() as resources:
-                        async with asyncio.timeout(REPLY_EVIDENCE_TIMEOUT):
-                            reader = await self._ensure_client()
-                            resources.push_async_callback(self._discard_client, reader)
-                        while current():
+                    while current():
+                        try:
                             async with asyncio.timeout(REPLY_EVIDENCE_TIMEOUT):
                                 evidence = await reader.request(
                                     "thread/read", {"threadId": session.session_id, "includeTurns": True}
                                 )
-                            turn = codex_reply_evidence.completed_turn(evidence, session.session_id, turn_id)
-                            if turn is not None and current():
-                                affected = await self._handle_notification(
-                                    {"method": "turn/completed", "params": {"threadId": session.session_id, "turn": turn}}
-                                )
-                                runtime = service_io.current()
-                                if session.session_id in affected and session.turn_completed and runtime and runtime.boundary:
-                                    runtime.boundary(session, client)
-                                return
-                            await asyncio.sleep(REPLY_COMPLETION_READ_INTERVAL)
-                except Exception as error:  # noqa: BLE001  # 読み取りの失敗では終了を確定できない
-                    _LOG.info("Codex 追送の終了照会を再試行する: exception_type=%s", type(error).__name__)
+                        except AppServerError, OSError, RuntimeError, EOFError:
+                            break
+                        turn = codex_reply_evidence.completed_turn(evidence, session.session_id, turn_id)
+                        if turn is not None and current():
+                            affected = await self._handle_notification(
+                                {"method": "turn/completed", "params": {"threadId": session.session_id, "turn": turn}}
+                            )
+                            runtime = service_io.current()
+                            if session.session_id in affected and session.turn_completed and runtime and runtime.boundary:
+                                runtime.boundary(session, client)
+                            return
+                        await asyncio.sleep(REPLY_COMPLETION_READ_INTERVAL)
+                finally:
+                    await self._discard_client(reader)
+                if current():
                     await asyncio.sleep(REPLY_COMPLETION_READ_INTERVAL)
-        finally:
-            session.codex_reply_completion_pending = False
+        except Exception as error:  # noqa: BLE001  # 回収を確認できなければ次の接続を作らない
+            _LOG.warning("Codex 追送の終了照会を保留する: exception_type=%s", type(error).__name__)
 
     async def _wait_after_steer_rejection(
         self: CodexManager,

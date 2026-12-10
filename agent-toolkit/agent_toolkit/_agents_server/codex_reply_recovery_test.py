@@ -2,11 +2,15 @@ import asyncio
 import contextlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
+from unittest.mock import AsyncMock
 
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import codex_replies, mcp_tools, service_io
+from agent_toolkit._agents_server import codex, codex_replies, mcp_tools, service_io, state
+from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
 from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.codex_backend_support import _fake_app_server_manager, _wait_terminal
@@ -263,3 +267,37 @@ async def test_evidence_with_disconnected_reader(
                         await asyncio.sleep(0.01)
                 assert (await manager.wait())["status"] == "completed"
             assert session.status == "completed" and len(fake.events("turn/start")) == 2
+
+
+async def test_reply_completion_does_not_replace_unreaped_reader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    session = state.SessionState("test-session", str(tmp_path))
+    session.record_turn_started("verified-turn")
+    session.codex_reply_reconciled = True
+    backend = codex.AppServerManager({session.session_id: session})
+    client = SimpleNamespace(reader_failure=ConnectionError("通知の切断"))
+    backend._clients[session.session_id] = cast(JsonRpcProcess, client)
+    reader = SimpleNamespace(
+        request=AsyncMock(side_effect=ConnectionError("照会の切断")), close=AsyncMock(return_value=["停止未確認"])
+    )
+    launched = 0
+
+    async def ensure_reader():
+        nonlocal launched
+        launched += 1
+        assert launched == 1
+        backend._unassigned_clients[id(reader)] = cast(JsonRpcProcess, reader)
+        return reader
+
+    monkeypatch.setattr(backend, "_ensure_client", ensure_reader)
+    try:
+        backend._schedule_reply_completion(session, client)
+        await asyncio.gather(*backend._background_tasks)
+        backend._schedule_reply_completion(session, client)
+        await asyncio.gather(*backend._background_tasks)
+        assert launched == 1
+        assert list(backend._unassigned_clients.values()) == [reader]
+        assert session.status == "running" and not session.turn_completed
+        reader.close.assert_awaited_once()
+    finally:
+        reader.close.return_value = []
+        await backend._discard_client(reader)

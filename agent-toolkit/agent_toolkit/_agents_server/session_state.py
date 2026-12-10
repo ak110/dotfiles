@@ -97,7 +97,7 @@ class SessionState:
     turn_start: turn_state.TurnStart = turn_state.TurnStart.UNSENT
     codex_start_requested: bool = False
     codex_reply_reconciled: bool = False
-    codex_reply_completion_pending: bool = False
+    codex_reply_completion_scheduled: bool = False
     codex_reply_start: turn_state.CodexReplyStart | None = dataclasses.field(default=None, repr=False)
     interrupt_requested: bool = False
     turn_end: turn_state.TurnEnd = turn_state.TurnEnd.IN_PROGRESS
