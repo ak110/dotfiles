@@ -277,4 +277,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 - 2026年12月10日に、`wi/mutations/transitions.py`の差し戻しの確定後に、レーンの登録へ返却を記録する処理を足した（WI 20261210-174447-001）。
   commitの単位、`push_pending`、Gitの操作と順序は変えていない。
   Linuxで全6シナリオの1,639通りを実行し、性質の違反は無かった。
+  この網羅検査の主体は`transitions.py`を通らないため、確かめたのはGit同期の順序と性質が保たれることだけである。
+  返却の記録（private-notesのロック中に待たずに取るレーンのロック）と回収の競合は対象外である。
+  それは`lane-allocation-interleavings`の`returned-reuse-vs-delete`と、`lane_cleanup_test.py`の入口別の試験で確かめた。
   裏の同期と一括の補助試験も26件成功した。

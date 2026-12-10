@@ -129,7 +129,8 @@ WIの採否・差し戻し・着手（private-notesの更新）と回収を並�
 - `lane_create._free_slot`の探索を上限+1まで広げる: `limit`が性質2に反した（`lane-02`へ配置）。
 - `lane_retirement.prove_heads`が統合先に含まれない先端も統合済みとする: `reuse-vs-delete`が性質3、`integrate-vs-delete`が性質4に反した。
 - `lane_retirement.prove`を、開始HEADのままの枠も統合先の祖先として回収できる2026年12月7日の修正前の版へ戻す: `reuse-vs-delete`が性質3に反した（29通り中16通りで、Aが再利用した作業ツリーと未commitの変更をBの回収が消した）。
-- 再利用で前の回の返却の記録を消す処理（`lane_create.create`）を外す（2026年12月10日）: `returned-reuse-vs-delete`が性質3に反した（17通り中4通りで、Aが再開した作業ツリーと未commitの変更をBの回収が消した）。
+- 再利用で前の回の返却の記録を消す処理（`lane_create.create`）を外す（2026年12月10日）: `returned-reuse-vs-delete`が性質3に反した（17通り中4通りで、Aが再利用した作業ツリーを、成果の統合前にBの回収が除いた）。
+  代表順序はAの書き込みとcommitの後に除くもので、未commitの変更が消える順序は観測していない（現行の通常の除去では、未commitの差分をGitが保護する）。
 - round 1の修正の版（一部のWIの統合・最終化を、最終化の記録が先端と一致することで回収してよいとした版、88e44488f）: `partial-reuse-vs-delete`が性質3に反した（29通り中16通りで、Aの作業ツリーと未commitの変更をBの回収が消した）。
   中身の有無だけを見て強制除去する中間の版でも、Bの判定の後にAが書く順序で性質3に反したため、準備済みの枠は中身に依らず保持する形にした。
 
