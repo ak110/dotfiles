@@ -214,3 +214,26 @@ def test_show_target_avoids_running_batch_without_waiting(capsys, monkeypatch):
     assert status("codex", "mine")["status"] == "available"
     writer.report_failure(synced=False)
     assert status("codex", "mine")["status"] == "batch"
+
+
+def test_finish_requires_a_prepared_quality_report_to_be_persisted(tmp_path, monkeypatch, capsys):
+    writer = session_review.BatchWriter(tmp_path / "batch.json")
+    writer.create({"run_id": "batch", "targets": [], "prepared": [{}]})
+    writer.record_report_step("quality-prepared", {"notes_revision": "a" * 40})
+    session_review_analysis.ensure(writer)
+    monkeypatch.setenv(session_review.BATCH_ENV, str(writer.path))
+    monkeypatch.setattr(session_review_state.add_reports, "check_run_report_sync", lambda *args, **kwargs: None)
+    committed = False
+
+    def quality_report(_notes, batch, revision):
+        assert batch == "batch"
+        assert revision == "a" * 40
+        return committed
+
+    monkeypatch.setattr(session_review_state.review_quality_sources, "committed_report", quality_report)
+    assert session_review_state.main(["finish"]) == 1
+    assert not writer.load().analysis_succeeded
+    assert "品質判定の添付がcommitされていない" in capsys.readouterr().err
+    committed = True
+    assert session_review_state.main(["finish"]) == 0
+    assert writer.load().analysis_succeeded
