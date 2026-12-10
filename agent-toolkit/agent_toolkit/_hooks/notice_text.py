@@ -60,7 +60,8 @@ ROOT_CAUSE_BUGFIX_NOT_STARTED = NoticeText(
 )
 CORRECTION_BUGFIX_NOT_STARTED = NoticeText(
     "`分類:`に是正を含む応答の後、直近のユーザー発話以降に`agent-basics:bugfix`の起動を確認できない。",
-    "処置を進める前に`agent-basics:bugfix`を起動し、その手順で是正の原因を診断してください。",
+    "`agent-toolkit:interpret-user-input`の「不具合・仕様不備の指摘」で論点を確認し、該当する指摘は診断の前に"
+    "`agent-basics:bugfix`を起動してください。",
 )
 RECURRENCE_REVIEW_NOT_STARTED = NoticeText(
     "是正に分類した直近のユーザー発話の後、`再発防止:`を含む報告を、独立した検収の担当（役割`recurrence-review`）を"
