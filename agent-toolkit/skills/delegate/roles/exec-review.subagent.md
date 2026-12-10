@@ -147,6 +147,7 @@ startup_documents:
   レーンの担当がその後のcommitをbranchの外へ積み、統合の報告が拒否されるためである。
 - 正式原本は保存後に全文を読み戻し、条件番号と根拠が判定結果と一致しなければ同じ原本へ補う。
   続けて`atk run-script check-exec-review-return -- <正式原本> --cwd <対象worktree> --start-head <開始時のHEAD> --round <round>` に起動時の `計画` の全要素を各 `--plan` で反復して渡し、実行する。
-  契約があれば同じものを `--review-contract` に、保存版を指定されたら同じ一覧を `--originals` に渡し、起動時の `レビュー基準` と `WI記録` を `--review-basis` と `--wi-record` で渡す。
+  契約があれば同じものを `--review-contract` に渡し、起動時の `レビュー基準` と `WI記録` を `--review-basis` と `--wi-record` で渡す。
+  保存版を指定されたら、同じ一覧を `--originals` に渡す。
   受領側と同じ判定でHEAD・管理表・読者の対象・走査記録を確かめるため、通るまで同じ原本を直してから返す。
 - 見つけた指摘候補は実害の大小で除かずに管理表へ登録し、採否は起動元に任せる（差分外・担当範囲外の候補はスキル本文の走査記録の区分に従う）。

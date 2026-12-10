@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+from collections import Counter
 from collections.abc import Mapping, Set
 from functools import partial
 
@@ -154,7 +155,7 @@ def numbered_items(original: str, heading: str) -> list[tuple[int, str, str | No
 
 
 _SHOW_REPO = re.compile(r"## target_repo: [^\n]+")
-_SHOW_WI = re.compile(r"### ([0-9]{8}-[0-9]{6}-[0-9]{3}\.md) \[([^]\n]+)\]")
+_SHOW_WI = re.compile(r"### ([0-9]{8}-[0-9]{6}-[0-9]{3}\.md) \[([^]\n]+)\](?: target_branch=[^\s]+)?")
 _UNEXPECTED_FRONTMATTER = re.compile(r"(?m)^---\n(?=(?:target_repo|type|state|source):)")
 _ORIGINAL_GUIDANCE = "単件の atk wi show の出力、または先頭のfrontmatterを保った保存本文を取得し直す"
 
@@ -231,7 +232,7 @@ def read_wi_originals(path: pathlib.Path, names: Set[str]) -> dict[str, tuple[pa
 
 
 _CLAUSE_HEADING = re.compile(r"条項([1-9][0-9]*)")
-_CLAUSE_VERDICT = re.compile(r"条項([1-9][0-9]*): (?:達成|未達|根拠不足) — 根拠: \S.*")
+_CLAUSE_VERDICT = re.compile(r"条項([1-9][0-9]*): (達成|未達|根拠不足) — 根拠: \S.*")
 
 
 def clause_numbers(contract: str) -> list[str]:
@@ -241,16 +242,39 @@ def clause_numbers(contract: str) -> list[str]:
     return numbers
 
 
-def validate_clause_verdicts(contract: str, lines: list[str]) -> None:
+def validate_clause_verdicts(contract: str, lines: list[str], *, require_achieved: bool = False) -> None:
     expected = clause_numbers(contract)
     if not expected:
         return
-    numbers = [match[1] for line in lines if (match := _CLAUSE_VERDICT.fullmatch(line))]
+    verdicts = [match.groups() for line in lines if (match := _CLAUSE_VERDICT.fullmatch(line))]
+    numbers = [number for number, _ in verdicts]
     if sorted(numbers) != sorted(expected):
         raise ValueError(
             f"条項の判定行の過不足: 契約 {'、'.join(expected)} / 返却 {'、'.join(numbers) or 'なし'}。"
             "契約の各条項を `条項<N>: 達成|未達|根拠不足 — 根拠: <根拠>` の1行で判定する"
         )
+
+    if require_achieved and (unmet := [number for number, verdict in verdicts if verdict != "達成"]):
+        raise ValueError(f"達成していない条項: {'、'.join(unmet)}。採用前に根拠を確認し、条項を達成する")
+
+
+_CONDITION_VERDICT = re.compile(r"([^\s]+\.md) 完成条件([^\s:]+): (?:達成|未達|根拠不足) — 根拠: \S.*")
+
+
+def validate_condition_verdict_coverage(contract: str, lines: list[str], required: Set[str]) -> None:
+    expected = Counter(
+        (name, number)
+        for name, number, kind, _, _ in condition_rows(contract)
+        if name in required and kind in {"主要完成状態", "補足条件"}
+    )
+    seen = Counter((match[1], match[2]) for line in lines if (match := _CONDITION_VERDICT.fullmatch(line)))
+    if expected != seen:
+        details = [
+            f"{label}: {'、'.join(f'{name} 完成条件{number}' for name, number in items.elements())}"
+            for label, items in (("不足", expected - seen), ("余分または重複", seen - expected))
+            if items
+        ]
+        raise ValueError("WIの完成条件の判定行を条件表と一致させる。 " + "。".join(details))
 
 
 def completion_conditions(original: str) -> list[tuple[int, str]]:

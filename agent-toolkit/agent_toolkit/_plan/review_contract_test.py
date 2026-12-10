@@ -617,3 +617,18 @@ def test_clause_verdicts_require_exactly_the_contract_numbers(numbering):
     with pytest.raises(ValueError, match="条項の判定行の過不足"):
         review_contract.validate_clause_verdicts(contract, [f"条項{number}: {verdict}" for number in numbering])
     review_contract.validate_clause_verdicts(contract, [f"条項2: {verdict}", "条項3: 達成 — 根拠: 観測済み"])
+
+
+def test_wi_show_envelope_with_target_branch():
+    body = "---\ntype: awi\nsource: fixture\n---\n# 原本\n## 完成条件\n- 確認\n"
+    show = f"## target_repo: github.com/example/repo\n### {_FIRST} [processing] target_branch=develop\n{body}"
+    assert review_contract.normalize_wi_original(show, _FIRST) == body
+
+
+def test_integration_requires_achieved_clauses():
+    contract = "## 条項1\n本文\n"
+    lines = ["条項1: 未達 — 根拠: 条件が残る"]
+    review_contract.validate_clause_verdicts(contract, lines)
+    with pytest.raises(ValueError, match="達成していない条項"):
+        review_contract.validate_clause_verdicts(contract, lines, require_achieved=True)
+    review_contract.validate_clause_verdicts(contract, ["条項1: 達成 — 根拠: 確認済み"], require_achieved=True)

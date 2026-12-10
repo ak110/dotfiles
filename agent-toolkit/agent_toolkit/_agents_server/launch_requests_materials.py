@@ -611,20 +611,19 @@ def exec_review_wi_names(params: Mapping[str, str]) -> set[str]:
     return names
 
 
-def _check_exec_review_materials(params: Mapping[str, str]) -> None:
-    _check_review_bases(params)
+def exec_review_originals(params: Mapping[str, str]) -> dict[str, tuple[pathlib.Path, str]]:
     names = exec_review_wi_names(params)
     if original := params.get("評価用WI原本"):
         try:
             if not pathlib.Path(original).is_absolute() or "\n" in original:
                 raise ValueError("一覧ファイル1件の絶対パスが必要")
             originals = _material_paths("評価用WI原本", original)
-            inputs = review_contract.read_wi_originals(originals[0], names)
+            return review_contract.read_wi_originals(originals[0], names)
         except ValueError as error:
             raise _material_error("評価用WI原本", str(error)) from error
     else:
         if not names:
-            return
+            return {}
         selected, missing = wi_entries.read_named_entries(
             private_notes.default_private_notes(storage_locations.home()),
             [(name, name) for name in sorted(names)],
@@ -632,7 +631,12 @@ def _check_exec_review_materials(params: Mapping[str, str]) -> None:
         )
         if missing:
             raise _material_error("WI記録", f"AWI本文を取得できません: {', '.join(missing)}")
-        inputs = {path.name: (path, text) for path, _repo, text, _state, _kind in selected}
+        return {path.name: (path, text) for path, _repo, text, _state, _kind in selected}
+
+
+def _check_exec_review_materials(params: Mapping[str, str]) -> None:
+    _check_review_bases(params)
+    inputs = exec_review_originals(params)
     texts = {name: text for name, (_path, text) in inputs.items()}
     try:
         required = review_contract.condition_requirements(texts)

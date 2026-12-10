@@ -8,7 +8,7 @@ from collections.abc import Mapping
 
 from agent_toolkit._agents_server.result_projection import visible_result_lines
 from agent_toolkit._git import command as git_command
-lazy from agent_toolkit._agents_server.launch_requests_materials import exec_review_wi_names
+lazy from agent_toolkit._agents_server.launch_requests_materials import exec_review_originals
 lazy from agent_toolkit._plan import review_contract
 
 _REVIEW_HEAD = "レビューHEAD:"
@@ -81,15 +81,17 @@ def _contract_problem(lines: list[str], inputs: Mapping[str, str]) -> str | None
         path = pathlib.Path(value)
         contract = path.read_text(encoding="utf-8") if path.is_absolute() else value
         review_contract.validate_clause_verdicts(contract, lines)
-        if originals:
-            selected = review_contract.read_wi_originals(pathlib.Path(originals), exec_review_wi_names(inputs))
+        if originals or value:
+            selected = exec_review_originals(inputs)
             texts = {name: text for name, (_path, text) in selected.items()}
             required = review_contract.condition_requirements(texts)
-            if value or any(reflections is not None for _count, reflections in required.values()):
+            if required and (value or any(reflections is not None for _count, reflections in required.values())):
                 review_contract.validate(
                     contract, required, originals=texts, original_paths={name: path for name, (path, _text) in selected.items()}
                 )
-            review_contract.validate_origin_verdicts("\n".join(lines), texts)
+                review_contract.validate_condition_verdict_coverage(contract, lines, required.keys())
+            if originals:
+                review_contract.validate_origin_verdicts("\n".join(lines), texts)
     except (OSError, ValueError) as error:
         return f"review_contract: {error}"
     return None

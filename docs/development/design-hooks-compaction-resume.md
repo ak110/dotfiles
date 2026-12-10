@@ -119,7 +119,12 @@ turnの途中で上限を越えて安全網まで伸びた時は、ホストの�
 | Claude Codeの`Agent`の子 | 親の記録の横の`<会話ID>/subagents/agent-<agent_id>.jsonl`で、`isSidechain`かつ同じ`agentId`の行の`usage`（hookの`transcript_path`は親の記録を指す） | 子の中のPostToolUseの通知だけ。`context_handoff`で返し、親が後任を起動 | 親の自動圧縮の窓を継ぐ。ユーザーやプロジェクトのエージェント定義（`.claude/agents/`）の`autoCompactWindow`は窓を下げるだけで、プラグインのエージェントの定義では無視される |
 | Codexの組み込みの子（`spawn_agent`） | hookの`transcript_path`が指す子自身のロールアウト記録。`token_usage_record`は`thread_id`が子の行だけを使う。`token_count`はthreadの欄を持たず、子自身の記録にある行をそのまま使う。`token_usage_record`の行の`session_id`とhookの`session_id`は、どちらも親の会話IDである | 同上。`turn_id`は子のturn | 親の`model_auto_compact_token_limit`（配布設定の500k）を継ぐ。機能`subagent_default_context_limits`を有効にした時だけモデルの既定へ戻る（既定は無効） |
 
-以前の手動照会はPostToolUseと同じ記録・境界を参照し、新しい判断材料を加えなかったため撤去した。
+手動照会は会話IDから記録を検索した。
+PostToolUseは同じ境界で判定する。
+子のIDが無い場合、記録パスと、Codexではturn IDがある時に限り使用量を調べる。
+失敗hookでは観測せず、必要な入力が無い場合も通知しない。
+通知が無くても境界未到達とは限らない。
+手動照会の撤去はホストの自動圧縮を変更しない。
 未対応の行は合格扱いにしない。
 
 ### 組み込みの子（第3段）

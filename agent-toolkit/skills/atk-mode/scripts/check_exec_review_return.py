@@ -41,12 +41,12 @@ def main(argv: list[str] | None = None) -> int:
         inputs["review_contract"] = args.review_contract
     if args.originals:
         inputs["評価用WI原本"] = args.originals
-        if args.review_basis:
-            inputs["レビュー基準"] = args.review_basis
-        if args.wi_record:
-            inputs["WI記録"] = args.wi_record
         if not (args.plan or args.wi_record):
             parser.error("--originals には起動時の --plan または --wi-record が必要")
+    if args.review_basis:
+        inputs["レビュー基準"] = args.review_basis
+    if args.wi_record:
+        inputs["WI記録"] = args.wi_record
     reason = exec_review_reason(text, cwd=str(pathlib.Path(args.cwd).resolve()), inputs=inputs)
     if reason is None:
         print("合格: 受領側と同じ判定で受理される")

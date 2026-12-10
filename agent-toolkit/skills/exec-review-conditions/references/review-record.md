@@ -44,6 +44,9 @@
 atk run-script check-exec-review-origin -- <返却原本> <WI原本>... --review-contract <検収した条件表> --review-head <受理するレビューHEAD>
 ```
 
+起動で保存版を明示した場合は、同じ一覧の `--originals <絶対パス>` と、一覧に記したWI原本を渡す。
+条項だけならWI原本を省き、契約とレビューHEADを渡す。
+
 ### 固定対象を含む原文照合
 
 ```sh
