@@ -295,7 +295,8 @@ pytestの分割間で所要に偏りがあれば本書「pytest分割の所要�
 統合時とpush前に手元で回す検証は、`agent-toolkit:publish-changes/SKILL.md`「検証とCI」手順3の比較で選ぶ。
 本節と次の2節は、dotfilesでその比較に使う事実と、事実が変わらない間の既定の選択を示す。
 
-- `atk lane integrate`は、Git統合を伴う統合のたびに統合時の検証（`scripts/pyfltr_precommit.py --integration`。lintと試験の対象は次の行の参照先）を実行し、同じHEADの成功を再利用しない。
+- 統合時の検証（`scripts/pyfltr_precommit.py --integration`。lintと試験の対象は次の行の参照先）は、`atk lane integrate`が`--run-verification`を付けた統合でだけ実行し、付けない統合（既定）では担当が統合準備の前に実行する。
+  どちらも同じHEADの成功を再利用しない。
   pytestは変わった試験と常時対象だけを実行し（暫定）、失敗後に直した候補の再実行は、前回の記録を受けて前回の失敗とその後に変わった試験へ限定する。
   試験の選定条件と例外、全体へ戻る条件、所要の観測は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合時の検証の実装と観測」だけに置く。
 - 統合の後に`develop`へpushしたcommitのCIが全体を検証し、developを追跡するホストはCI成功の後に`update-dotfiles`で反映する。
@@ -308,7 +309,7 @@ pytestの分割間で所要に偏りがあれば本書「pytest分割の所要�
    同じargvに`--collect-only`を付けて1件以上選ばれることを先に確かめ、成功記録は同じargvの`verify-command`で作る（収集は成功記録にしない）。
    マーカー無しの補助試験は通常のpytestとして別に渡す。
    同じ候補HEADで済んだ成功は`verification_records`で再利用する。
-   統合許可を求める前に`atk lane integrate --check-only`を常に実行し、出力の`project_verification`にある統合時の検証を候補で先に実行するかだけを比較で選ぶ。
+   統合許可を求める前に`atk lane integrate --check-only`を常に実行し、出力の`project_verification`にある統合時の検証を、統合で`--run-verification`に任せるか候補で先に実行するかを比較で選ぶ（任せない時は先に実行する）。
    所要（同資料の観測。pytestは変わった試験と常時対象だけ）とCPUを2回払う費用を、統合時の検証で初めて失敗しうる検査（統合先と合成した候補での`verification-sync`など。`--review-static`は合成前の候補で照合する）の失敗を許可後に直す再レビュー・再許可と比べる。
    生成物、設定、統合時の検証で初めて失敗しうる検査の対象を変えた候補では先に実行し、変更範囲の検証が対象を覆った候補では省き、理由を引き継ぎ記録へ残す。
    レーンの差分（`git diff --name-only <統合先の完全OID>...HEAD`）が`.claude/skills/*/SKILL.md`のfrontmatterの`verifies`に当たる時は、比較に依らず`integration_ready`の前に次を済ませる。

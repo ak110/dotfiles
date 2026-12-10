@@ -239,3 +239,32 @@ def test_virtual_environment_is_identified_by_installed_distributions(
     else:
         (distribution / "RECORD").write_text(record.format("before").replace("sha256=a", "sha256=b"), encoding="utf-8")
         assert run_command.reusable_success(pathlib.Path(observed["record_path"]), argv, repo) is None
+
+
+@pytest.mark.parametrize(
+    ("name", "reused"),
+    [
+        ("AGENT_TOOLKIT_AGENTS_SERVER_LAUNCH_RECORD", True),
+        ("UPDATE_DOTFILES_RUN_ID", True),
+        ("ANTIGRAVITY_TRAJECTORY_ID", True),
+        ("PATH", False),
+        ("AGENT_TOOLKIT_CALLER_PLUGIN_ROOT", False),
+    ],
+)
+def test_reuse_ignores_only_per_launch_values(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str, reused: bool
+) -> None:
+    """起動ごとに変わるだけの値の違いでは再利用し、検証の結果を変えうる値の違いでは再利用しない。  pyfltr: allow-comment"""
+    repo = git_repository.init_repository(tmp_path / "repo", files={"input": "same"}, commit_message="基準")
+    output = tmp_path / "output"
+    output.mkdir()
+    monkeypatch.setattr(run_command.managed_temp, "create_output_temp", lambda _prefix: output)
+    original = os.environ.get(name, "")
+    monkeypatch.setenv(name, original + os.pathsep + "first")
+    argv = [sys.executable, "-c", "pass"]
+    observed, code, _failure = run_command.execute(argv, repo, 30)
+    assert code == 0
+    monkeypatch.setenv(name, original + os.pathsep + "second")
+    assert (run_command.reusable_success(pathlib.Path(observed["record_path"]), argv, repo) is not None) is reused
+    monkeypatch.delenv(name)
+    assert run_command.reusable_success(pathlib.Path(observed["record_path"]), argv, repo) is None

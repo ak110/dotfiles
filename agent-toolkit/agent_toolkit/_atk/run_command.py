@@ -69,6 +69,16 @@ _VOLATILE_ENVIRONMENT_NAMES = frozenset(
         "__MISE_DIFF",
         "__MISE_SESSION",
         "__MISE_SHIM_FALLBACK_CHAIN",
+        # 起動・実行ごとの識別子と一時ファイルのパス。  pyfltr: allow-comment
+        # 値を読むのは管理サービスの起動記録のログ注記、update-dotfilesの実行の識別と完了の印、  pyfltr: allow-comment
+        # agyの会話とlanguage serverへの接続だけで、検証の子の結果は変えない。  pyfltr: allow-comment
+        # agyの値はリポジトリのコードが読まない。`ANTIGRAVITY_`の他の変数は値を比較する。  pyfltr: allow-comment
+        "AGENT_TOOLKIT_AGENTS_SERVER_LAUNCH_RECORD",
+        "UPDATE_DOTFILES_RUN_ID",
+        "DOTFILES_PRUNE_READY_FILE",
+        "ANTIGRAVITY_CSRF_TOKEN",
+        "ANTIGRAVITY_LS_ADDRESS",
+        "ANTIGRAVITY_TRAJECTORY_ID",
     }
 )
 
@@ -439,7 +449,7 @@ def execution_conditions(environment: dict[str, str] | None = None) -> dict[str,
     for name in _VOLATILE_ENVIRONMENT_NAMES & environment.keys():
         environment[name] = ""
     return {
-        "version": 7,
+        "version": 8,
         "python": {
             key: hashlib.sha256(value.encode("utf-8")).hexdigest()
             for key, value in {
