@@ -5,6 +5,7 @@ import os
 import pathlib
 from collections.abc import Callable, Generator, Iterable
 
+from agent_toolkit._atk import git_sync as _git_sync
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import run_skill_isolation, run_skill_state
 from agent_toolkit._atk.wi import add_drafts as _add_drafts
@@ -57,6 +58,19 @@ from agent_toolkit._plan import owner_records as _owner_records
 
 _WEEKLY_SLOT = weekly_work.SLOT_PATTERN
 _AUTO_REPORT_MARK_DETAIL = "run_skill_report_auto"
+
+
+class AddCommitError(WebInputError):
+    def __init__(self, private_notes: pathlib.Path, paths: list[str]) -> None:
+        targets = "、".join(f"`{path}`" for path in paths)
+        super().__init__(
+            f"Gitの著者設定を解決できず、ローカルcommitに失敗した。作成済みのWIはstageにあり、未commit・未同期: {targets}",
+            next_action=(
+                f"`{private_notes}`でGitの著者設定を直し、`git status --short`で対象を確認して、"
+                '`git commit -m "chore: save existing WI" -- <対象パス>`で上記の対象だけを確定する。再投入しない。'
+                "送信が認可済みで、他の変更や送信予定をまとめてもよいと確認した場合だけ、`atk wi commit`で同期する"
+            ),
+        )
 
 
 def _active_batch() -> tuple[session_review.BatchWriter, session_review.ReviewBatch] | None:
@@ -497,6 +511,7 @@ def add_entries(
     recheck: bool = False,
     owner: _lease.Owner | None = None,
     draft_sources: list[str] | None = None,
+    diagnose_commit_identity: bool = False,
 ) -> list[str]:
     """個別の引数を受け取ってキューへエントリを追加し、生成ファイル名を返す。  pyfltr: allow-comment
 
@@ -612,10 +627,17 @@ def add_entries(
         if not generated:
             return []
         count = len(generated)
-        mutation.commit(
-            f"chore: add {count} {entry_type} {'item' if count == 1 else 'items'}",
-            [str(_wi_entries.entry_path(private_notes, filename).relative_to(private_notes)) for filename in generated],
-        )
+        rel_paths = [
+            _wi_entries.entry_path(private_notes, filename).relative_to(private_notes).as_posix() for filename in generated
+        ]
+        try:
+            mutation.commit(
+                f"chore: add {count} {entry_type} {'item' if count == 1 else 'items'}",
+                rel_paths,
+                diagnose_commit_identity=diagnose_commit_identity,
+            )
+        except _git_sync.CommitIdentityError:
+            raise AddCommitError(private_notes, rel_paths) from None
         if saved_details is not None:
             saved_details.update(
                 (

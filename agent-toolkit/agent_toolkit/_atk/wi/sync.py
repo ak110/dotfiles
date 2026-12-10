@@ -77,6 +77,7 @@ class Mutation:
         *,
         exclusive_claim: bool = False,
         claim_originals: Mapping[pathlib.Path, ClaimOriginal] | None = None,
+        diagnose_commit_identity: bool = False,
     ) -> int | None:
         """操作で確定した変更を、取得済み方針に従ってcommitする。"""
         if exclusive_claim:
@@ -87,8 +88,15 @@ class Mutation:
                 skip_push=self.skip_push,
                 exclusive_claim=True,
                 claim_originals=claim_originals,
+                diagnose_commit_identity=diagnose_commit_identity,
             )
-        return commit_and_push(self.private_notes, message, rel_paths, skip_push=self.skip_push)
+        return commit_and_push(
+            self.private_notes,
+            message,
+            rel_paths,
+            skip_push=self.skip_push,
+            diagnose_commit_identity=diagnose_commit_identity,
+        )
 
 
 DEFAULT_STORAGE = Storage()
@@ -434,6 +442,7 @@ def commit_and_push(
     skip_push: bool = False,
     exclusive_claim: bool = False,
     claim_originals: Mapping[pathlib.Path, ClaimOriginal] | None = None,
+    diagnose_commit_identity: bool = False,
 ) -> int | None:
     """指定パスをaddしcommit・pushする。  pyfltr: allow-comment
 
@@ -462,6 +471,7 @@ def commit_and_push(
         message,
         rel_paths,
         skip_push=skip_push or _LOCAL_SAVE.get(),
+        diagnose_commit_identity=diagnose_commit_identity,
         run_git=run_git,
         push_pending_fn=push_pending_fn,
     )
