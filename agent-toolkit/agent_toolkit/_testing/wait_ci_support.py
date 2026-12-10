@@ -31,10 +31,7 @@ _glab_job_list = wait_ci._glab_job_list  # pylint: disable=protected-access
 _run_json_command = wait_ci._run_forge_json_command  # pylint: disable=protected-access
 
 
-_is_ancestor_of_ref = wait_ci._is_ancestor_of_ref  # pylint: disable=protected-access
-
-
-_follow_shas = wait_ci._follow_shas  # pylint: disable=protected-access
+_follow_target = wait_ci._follow_target  # pylint: disable=protected-access
 
 
 _all_cancelled = wait_ci._all_cancelled  # pylint: disable=protected-access
@@ -111,12 +108,19 @@ def _run_wait(
     follow_cancelled=False,
     forge="github",
     job_list_fn=None,
-    ancestor_check_fn=None,
     follow_shas_fn=None,
+    follow_target_fn=None,
     baseline_ids=frozenset(),
-    source_ref="HEAD",
     repository="owner/repository",
 ):
+    """`follow_shas_fn`は後続SHAの一覧を返す簡略形で、空なら先端が対象SHAのままの応答とする。  pyfltr: allow-comment"""
+    if follow_target_fn is None:
+        shas_fn = follow_shas_fn or (lambda _b: ["sha2"])
+
+        def follow_target_fn(base):
+            shas = tuple(shas_fn(base))
+            return wait_ci.FollowTarget("descendant", shas) if shas else wait_ci.FollowTarget("same")
+
     times = iter(t * 1.0 for t in range(0, 100_000))
     return wait_ci.wait_for_ci(
         "sha1",
@@ -127,15 +131,13 @@ def _run_wait(
         10.0,
         repository=repository,
         ref="refs/heads/main",
-        source_ref=source_ref,
         baseline_ids=baseline_ids,
         forge=forge,
         sleep_fn=lambda _s: None,
         now_fn=lambda: next(times),
         run_list_fn=run_list_fn,
         job_list_fn=job_list_fn or (lambda _r: []),
-        ancestor_check_fn=ancestor_check_fn or (lambda _a: True),
-        follow_shas_fn=follow_shas_fn or (lambda _b: ["sha2"]),
+        follow_target_fn=follow_target_fn,
     )
 
 
@@ -191,7 +193,6 @@ def _wait_for_ci_without_runs(repository: str, *, forge: str = "github") -> int:
         10.0,
         repository=repository,
         ref="refs/heads/main",
-        source_ref="HEAD",
         baseline_ids=frozenset(),
         forge=forge,
         now_fn=lambda: 0.0,

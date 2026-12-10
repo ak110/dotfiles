@@ -277,6 +277,119 @@ def test_release_trace_stays_before_the_user_comment(tmp_path: pathlib.Path) -> 
     assert user_comment.extract_user_comment(twice) == "仕事環境でも起きる。"
 
 
+@pytest.mark.parametrize(
+    ("delegator", "action", "status"),
+    [
+        pytest.param(False, _RELEASE, _ENDED, id="delegator-ended"),
+        pytest.param(True, _KEEP, _ALIVE, id="delegator-continues"),
+        pytest.param(None, _KEEP, _ALIVE, id="delegator-unknown"),
+    ],
+)
+@pytest.mark.parametrize(
+    "held",
+    [_owner(kind=lease.Kind.DELEGATE, process=None), _legacy(delegated=True, session="session-a")],
+    ids=["owner", "legacy"],
+)
+def test_retention_expired_delegate_returns_only_when_its_delegator_ended(
+    held: lease.Holder, delegator: bool | None, action: lease.Action, status: lease.Status
+) -> None:
+    """保持期限で解放された委譲先は、続けられる委譲元がこのホストで終わったと確かめた時だけ戻る。  pyfltr: allow-comment"""
+    asked: list[str] = []
+
+    def continues(session: str) -> bool | None:
+        asked.append(session)
+        return delegator
+
+    observer = dataclasses.replace(_observer(registry="released"), delegator=continues)
+    verdict = lease.judge(held, now=_NOW, observer=observer)
+    expected_status = _UNKNOWN if isinstance(held, lease.Lease) and action is _KEEP else status
+    assert (verdict.action, verdict.status) == (action, expected_status)
+    assert asked == ["session-a"]
+
+
+def test_retention_expired_delegate_is_released_with_trace(tmp_path: pathlib.Path) -> None:
+    """委譲元が終わった保持期限切れの委譲先のWIは照合でinboxへ戻り、着手の解放に理由が残る。  pyfltr: allow-comment"""
+    remote, host_a, _ = _clones(tmp_path, _owner(host=lease.host_name(), kind=lease.Kind.DELEGATE, process=None))
+    observer = dataclasses.replace(_local_observer(), resolve=lambda _session: "released", delegator=lambda _session: False)
+    result = lease.reconcile(host_a, now=_NOW, observer=observer)
+    assert result is not None and [name for name, _ in result.released] == [_NAME]
+    data, body = _remote_state(remote)
+    assert data["state"] == "inbox" and lease.KEY not in data
+    trace = body[body.index(f"## {lease.RELEASE_HEADING}") :]
+    assert "保持期限の失効" in trace and "委譲元もこのホストで終わった" in trace
+
+
+def _registry(
+    monkeypatch: pytest.MonkeyPatch,
+    launchers: dict[str, str],
+    states: dict[str, session_registry.SessionResolution],
+    *,
+    supervisor: tuple[str | None, bool] = (None, False),
+    roots: dict[str, bool] | None = None,
+) -> None:
+    """委譲の連鎖（会話IDから起動元）と各会話の登録・記録したプロセスの存否を与える。  pyfltr: allow-comment"""
+    monkeypatch.setattr(lease.session_launchers, "read_launcher", lambda path: launchers.get(pathlib.Path(path).stem))
+    monkeypatch.setattr(
+        session_registry,
+        "resolve",
+        lambda session: states.get(session, session_registry.SessionResolution(session_registry.Resolution.MISSING)),
+    )
+    monkeypatch.setattr(lease, "_supervisor_state", lambda: supervisor)
+
+    class _Root:
+        def __init__(self, alive: bool) -> None:
+            self.alive = alive
+
+        def exists(self) -> bool:
+            return self.alive
+
+    known = roots or {}
+    monkeypatch.setattr(
+        session_activity,
+        "recorded_root_process",
+        lambda session: _Root(known[session]) if session in known else None,
+    )
+
+
+_RUNNING = session_registry.SessionResolution(session_registry.Resolution.RUNNING)
+_TERMINAL = session_registry.SessionResolution(session_registry.Resolution.TERMINAL)
+_EXPIRED = session_registry.SessionResolution(session_registry.Resolution.RELEASED, released_reason="retention_expired")
+_STOPPED_RELEASE = session_registry.SessionResolution(session_registry.Resolution.RELEASED, released_reason="stopped")
+
+
+@pytest.mark.parametrize(
+    ("launchers", "states", "supervisor", "roots", "expected"),
+    [
+        pytest.param({"child": "root"}, {}, (None, False), {"root": False}, False, id="root-conversation-ended"),
+        pytest.param({"child": "root"}, {}, (None, False), {"root": True}, True, id="root-conversation-alive"),
+        pytest.param({"child": "root"}, {}, (None, False), {}, None, id="root-conversation-unrecorded"),
+        pytest.param({"child": "lane"}, {"lane": _RUNNING}, (None, False), {}, True, id="running-delegator"),
+        pytest.param({"child": "lane"}, {"lane": _STOPPED_RELEASE}, (None, False), {}, False, id="stopped-delegator"),
+        pytest.param(
+            {"child": "lane", "lane": "root"}, {"lane": _TERMINAL}, (None, False), {"root": False}, False, id="via-terminal"
+        ),
+        pytest.param(
+            {"child": "lane", "lane": "root"}, {"lane": _EXPIRED}, (None, False), {"root": True}, True, id="via-expired"
+        ),
+        pytest.param({"child": "loop"}, {}, ("loop", True), {}, True, id="supervisor-running"),
+        pytest.param({"child": "loop"}, {}, ("loop", False), {"loop": False}, None, id="supervisor-restarting"),
+        pytest.param({}, {}, (None, False), {}, None, id="launcher-unrecorded"),
+        pytest.param({"child": "a", "a": "child"}, {"a": _TERMINAL}, (None, False), {}, None, id="cycle"),
+    ],
+)
+def test_delegator_continues_follows_the_launcher_chain(  # noqa: PLR0913
+    monkeypatch: pytest.MonkeyPatch,
+    launchers: dict[str, str],
+    states: dict[str, session_registry.SessionResolution],
+    supervisor: tuple[str | None, bool],
+    roots: dict[str, bool],
+    expected: bool | None,
+) -> None:
+    """委譲元が続いているかを起動元の連鎖で決め、確かめられない時はNoneにする。  pyfltr: allow-comment"""
+    _registry(monkeypatch, launchers, states, supervisor=supervisor, roots=roots)
+    assert lease._delegator_continues("child") is expected  # pylint: disable=protected-access
+
+
 def test_other_host_item_is_neither_released_nor_rewritten(tmp_path: pathlib.Path) -> None:
     """別のホストの所有は、そのホストの照会が判定する。こちらの照会は戻さず、書き換えもしない。  pyfltr: allow-comment"""
     remote, host_a, _ = _clones(tmp_path, _owner(host="elsewhere"))
@@ -577,3 +690,31 @@ def test_rejected_claim_leaves_no_lease_and_can_be_retried(
     data, body = _remote_state(remote)
     assert data["state"] == "processing" and "着手前の書きかけ" in body
     assert lease.held("session-a", host_a) == {_NAME: data[lease.KEY]["id"]}
+
+
+def test_orchestrator_start_through_the_supervisor_id_is_kept_as_a_process_loop_owner(monkeypatch: pytest.MonkeyPatch) -> None:
+    """オーケストレーターの着手は委譲先の印を残してスーパーバイザーの会話IDで動くが、所有はprocess_loopで保つ。
+
+    委譲先として記録すると、スーパーバイザーの会話IDはagents_serverの登録に無いため、次の照合で
+    「登録から消えた」と戻され、引き継いだ直後の所有を失っていた（2026-12-10）。  pyfltr: allow-comment
+    """
+    from agent_toolkit._atk.loop import orchestrator_identity  # pylint: disable=import-outside-toplevel
+
+    for name in ("CODEX_THREAD_ID", "AGENT_TOOLKIT_SESSION_ID"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "orchestrator")
+    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "supervisor")
+    environ = orchestrator_identity.environment("supervisor")
+    held = lease.acquire(_NOW, environ, lease.Context(supervisor_id=lambda: "supervisor", conversation_process=lambda _s: None))
+    assert (held.kind, held.session) == (lease.Kind.PROCESS_LOOP, "supervisor")
+    observer = dataclasses.replace(_observer(registry="missing", supervisor=("supervisor", True)), host=lease.host_name())
+    verdict = lease.judge(held, now=_LATER, observer=observer)
+    assert (verdict.action, verdict.status) == (_KEEP, _ALIVE)
+
+
+def test_delegate_that_is_not_the_supervisor_is_still_a_delegate_owner() -> None:
+    environ = {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "lane", "AGENT_TOOLKIT_DELEGATED_SESSION": "1"}
+    held = lease.acquire(_NOW, environ, lease.Context(supervisor_id=lambda: "supervisor", conversation_process=lambda _s: None))
+    assert (held.kind, held.session) == (lease.Kind.DELEGATE, "lane")

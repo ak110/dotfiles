@@ -313,36 +313,29 @@
   position: relative;
   z-index: var(--layer-raised);
   flex-shrink: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: baseline;
-  gap: var(--space-1) var(--space-3);
-  padding-block-end: var(--space-2);
+  display: flow-root;
+  padding-block: var(--space-1) var(--space-2);
   border-block-end: 1px solid var(--color-border);
 }
-/* pyfltr: allow-comment 「介入」と「内訳」の開閉は見出しの行の右端に置き、要点の行のために縦幅を空ける。 */
-#process-loop-intervene { grid-row: 1; grid-column: 2; }
-#process-loop-status-details { grid-row: 1; grid-column: 3; }
-#process-loop-status-summary { grid-row: 2; grid-column: 1 / -1; }
-#process-loop-status .process-loop-status-head {
+/* pyfltr: allow-comment 見出しの行を置かず、集計時刻と「介入」「内訳」の開閉を要点の1行目の右端へ回り込ませ、2行目からは要点に全幅を使う。 */
+#process-loop-status .process-loop-status-tools {
+  float: inline-end;
   display: flex;
-  flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-1) var(--space-3);
+  gap: var(--space-3);
+  margin-inline-start: var(--space-3);
 }
-#process-loop-status h2 { margin: 0; }
-#process-loop-status dl { margin: 0; }
+#process-loop-status dl { margin-block: 0; }
 #process-loop-status dd { margin: 0; overflow-wrap: anywhere; }
-#process-loop-status-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-}
+/* pyfltr: allow-comment 項目の右の余白の分だけ要点の欄を右へ広げ、行末の項目が余白のために早く折り返さないようにする。 */
+#process-loop-status-summary { --summary-item-gap: var(--space-4); margin-inline-end: calc(-1 * var(--summary-item-gap)); }
 #process-loop-status-summary > div {
-  display: flex;
+  display: inline-flex;
   align-items: baseline;
   gap: var(--space-2);
-  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin-inline-end: var(--summary-item-gap);
+  vertical-align: baseline;
 }
 #process-loop-status-summary dt { flex-shrink: 0; color: var(--color-secondary-text); }
 #process-loop-status-summary dd { font-variant-numeric: tabular-nums; }
@@ -384,12 +377,17 @@
 #process-loop-intervene-form, #process-loop-intervene-fields:not([hidden]) { display: grid; gap: var(--space-2); }
 #process-loop-intervene-form :is(p, label) { margin: 0; }
 #process-loop-intervene-form label { font-weight: var(--weight-label); }
-/* pyfltr: allow-comment 狭い画面では見出しと要点の文字を小さくし、最初の表示で発話の本文を読める高さに抑える。 */
+/* pyfltr: allow-comment 狭い画面では要点の文字を小さくし、最初の表示で発話の本文を読める高さに抑える。 */
 @media (width <= 30rem) {
-  #process-loop-status { column-gap: var(--space-2); }
-  #process-loop-status h2 { font-size: var(--font-size-base); }
-  #process-loop-status .process-loop-status-head { column-gap: var(--space-2); }
-  #process-loop-status-summary { row-gap: 0; column-gap: var(--space-3); font-size: var(--font-size-secondary); }
+  #process-loop-status .process-loop-status-tools { gap: var(--space-2); margin-inline-start: var(--space-2); }
+  #process-loop-status :is(#process-loop-status-summary, .process-loop-status-tools) { font-size: var(--font-size-secondary); }
+  /* pyfltr: allow-comment 介入・内訳はタッチで押すため、文字を縮めても上の余白で押せる高さを保ち、同じ幅の負の外余白で欄の高さは変えない。 */
+  /* pyfltr: allow-comment 下は次の行の要素に、欄の上余白より上は前の要素に覆われて押せないため、広げるのは欄の上余白の幅までとする。 */
+  #process-loop-status :is(#process-loop-status-details, #process-loop-intervene) > summary {
+    padding-block-start: var(--space-1);
+    margin-block-start: calc(-1 * var(--space-1));
+  }
+  #process-loop-status-summary { --summary-item-gap: var(--space-3); }
   #process-loop-status-summary > div { gap: var(--space-1); }
   #process-loop-status-values { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
   #process-loop-status-values dt { margin-block-start: var(--space-1); color: var(--color-secondary-text); }

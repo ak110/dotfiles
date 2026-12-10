@@ -16,30 +16,32 @@
 | `unsaved_table_count` | Claude Codeの設定ディレクトリ直下の`wi-processing-lists/`と旧`plans/`にある表のうち、対応する保存先区分に同名の表がない件数。集計からは除く |
 | `missing_token_records` | 最古の読めた記録より前に始まる週ではtrueとなる。この週の0は使用量0の証拠にならない |
 
-`first_pass` の `stage: ci` で初回失敗だった単位には、記録が示した `run_url` が付く。
-[公開時のbaseline](../../agent-toolkit/skills/publish-changes/SKILL.md#baselineの作成)は、push前に同じリポジトリ・宛先ref・コミットで見つかったrunのID一覧である。
-同じ会話の記録で、その一覧が空のbaselineを書き、同じbaselineを指定したCI待機で正式結果を得た場合だけ初回に数える。
-コミットはbaselineを書いた呼び出しの`--sha`か40桁の`--source-ref`から取り、宛先refは`refs/heads/`付きへそろえる。
-baselineのコミットを特定できない待機（待機の`--sha`だけで補わない）、待機の`--sha`がbaselineと異なる待機、`--follow-cancelled`の待機、別の会話が書いたbaselineの待機は初回に数えない。
-実行レビューの記録から作業の計画、対象リポジトリ、宛先ref、レビュー済みコミットが一致すると特定できる場合は、単位をその管理表（`table:<管理表>:<job>`）とする。
-特定できない場合は、pushしたコミットの単位（`push:<リポジトリ>:<宛先ref>:<SHA>:<job>`）とする。
-process-loopではレーンが審査するのはレーンブランチのHEADで、公開担当がpushするのは統合後のSHAのため、多くはコミットの単位になる。
-同じSHAでもリポジトリや宛先refが異なるrunは同じ単位に数えない。
-初回か不明な正式runは `ci_observations` に、観測した週のURL・合否・出典を示す。
-初回成功や失敗の件数には含めない。
-会話の開始が期間より前でも、対象期間の観測は含める。
-`--ci-failure-evidence` を指定する場合だけ、外部から分類材料を取得し、同じ単位の `ci_failure_evidence` に加える。
-取得には対象のGitHub Actionsの実行URLと、その実行・ログ・成果物・リポジトリの内容を `gh` で読み取れる権限が要る。
-URLがない場合や権限が足りない場合は材料の未取得であり、失敗がなかったとは判定しない。
+`first_pass` の `stage: ci`（公開CIの初回）は、`--only ci` か `--ci-failure-evidence` を指定した時だけ、GitHub Actionsの実行一覧から数える。
+会話の記録でCIを待ったかどうかは数え方に関わらず、誰も待たなかったpushも数える。
+対象は `atk config repos` に登録したGitHubのリポジトリで、`gh` で実行一覧と最初の試行を読み取れる権限が要る。
+数えるのは `push` イベントで起動したrunだけで、`pull_request`・`schedule`・`workflow_dispatch`・`release` などのrunは数えない。
+commit・workflow・ブランチ・起動元リポジトリが同じrunのうち実行番号が最小のrunを初回とし、先行runは期間の開始の7日前から探す。
+`--previous-since` で前期と当期を比べる時は、両期の早い方（前期の開始）の7日前から1回だけ照会し、両期に同じ一覧を使う。
+commitの日時が探す範囲の開始より古いrunと、commitの日時が無いか読めないrunは、範囲の外に先行runがありうるため初回と確定せず、`rerun_comparison_missing` に理由を示す。
+単位はpushしたcommitの単位（`push:<リポジトリ>:<ブランチかタグ>:<SHA>:<workflow名>`）とする。
+同じSHAでもリポジトリやブランチが異なるrunは同じ単位に数えない。
+初回の成否は最初の試行の結論で決める（一覧の値は最新の試行のため、再試行されたrunは試行1を照会する）。
+成功・失敗の件数は `observed_count` に数え、取消は `cancelled_count`、未完了は `incomplete_count`、スキップなど他の結論は `not_performed_count` に分ける。
+`unresolved_count` は最新の試行が成功していない単位の数である。
+取得したrunのうち、照会の失敗・一覧の上限到達・必要な値の欠落で初回か成否を確定できないrunは、`rerun_comparison_missing` に理由を示し、`unknown_count` に数える。
+振り返りでCI失敗の原因を分類するときは、この欄が付いたrunを初回失敗の母数に含めない。
+実行一覧そのものを取得できなかったリポジトリのrunは、集計行にも `unknown_count` にも現れない。
+照会したリポジトリ、先行runを探すために期間の開始から前へ広げた日数（`lookback_days`）、取得できなかったリポジトリと理由は `cost-metrics-coverage` の `ci_runs`（`repositories`・`issues`）に示す。
+照会した範囲は、最も早い期間の開始の`lookback_days`日前から、最も遅い期間の終わりまでである。
+集計行が無いことや `unknown_count` が0であることを、欠測なしと読まない。
+会話の記録でCIを待ったrunには、その記録を出典（`source`）として添え、実行レビューの管理表へ結び付く場合は `review_tables` に示す。
+集計行の `workflow` は出典の会話の作業の種類で、出典が無いrunは `unknown` の行に入る。
+GitHub Actionsのworkflow名は、各単位（`units[]`）の `work` の末尾にある。
+`--ci-failure-evidence` と `--only ci` では、初回が失敗したrunに外部から分類材料を取得し、同じ単位の `ci_failure_evidence` に加える。
 GitHub Actionsでは初回試行のcommit、失敗jobとstep、取得できるJUnitのnode ID、同じcommitのhook設定を示す。
-後の試行と同じ初回実行の重複記録は `excluded` とし、原因の分類に含めない。
-収集した成功・失敗の実行のうち、同じcommitとworkflowで、イベント・起動元リポジトリ・ブランチが同じ後続のpushを除外する。
-PRからの起動は、これらに加えて同じPR番号の場合に除外する。
 対象の集約jobは `aggregation_jobs`、取れない材料は `missing` で区別する。
-手動起動や起動条件を特定できない実行は、再実行か判断できないことを `rerun_comparison_missing` で示す。
-先行実行の情報が欠け、起動条件の一致を判定できない場合も同じ欄に示す。
-振り返りでCI失敗の原因を分類するときは、この欄が付いた実行を確定した初回失敗の母数に含めない。
-通常の `first_pass` は記録された初回の合否と母数をそのまま集計する。
+権限が足りず取れない材料は未取得であり、失敗がなかったとは判定しない。
+`first_pass` のレビューと最終検証の段階は、記録された初回の合否と母数をそのまま集計する。
 設定の宣言値だけでは、実行されたコマンドや試験と、検出した欠陥は特定できない。
 
 `cost-metrics-mcp-tool-call` は、週・ツール・サーバーのバージョンごとに結果別件数と所要の中央値・95パーセンタイルを返す。
@@ -50,7 +52,7 @@ PRからの起動は、これらに加えて同じPR番号の場合に除外す�
 終了だけが残った呼び出しは件数に加えない。
 開始だけが残った呼び出しは結果不明とし、記録の欠落数や対象期間より最古の記録が新しい場合は `cost-metrics-coverage` の `mcp_tool_calls` で区別する。
 `--only mcp` はMCPの計測行とそのカバレッジだけを返し、セッションや作業項目の記録を開かない。
-`--only ci` は暦週の `first_pass` のうち公開CIとその失敗の証拠、およびセッション記録のカバレッジだけを返す。
+`--only ci` は暦週の `first_pass` のうち公開CIとその失敗の証拠、セッション記録のカバレッジ、CIの実行一覧のカバレッジ（`ci_runs`）だけを返す。
 通常の全体集計にCI失敗の証拠を追加する場合は、従来どおり `--ci-failure-evidence` を使う。
 `--batch-observation` は非同期振り返りの起動区間ごとに、期待した工程の実施を確認・対象外・未観測・明確な未達を数える。
 出力は専用の1行だけであり、通常の集計も要る場合は `--batch-observation` なしで別に実行する。

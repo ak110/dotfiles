@@ -63,9 +63,11 @@ def _settings_control_path(host: str, timeout: float) -> str | None:
         raise _RemoteNotSent("SSH先に接続できません", next_action="接続先とSSHの接続を確認する") from error
 
 
-def _ssh(host: str, operation: str, payload: dict[str, typing.Any] | None = None) -> subprocess.CompletedProcess[bytes]:
+def _ssh(
+    host: str, operation: str, payload: dict[str, typing.Any] | None = None, *, timeout: int | None = None
+) -> subprocess.CompletedProcess[bytes]:
     # pyfltr: allow-comment Windowsのcmd.exeとPOSIXシェルで同じコマンドを使えるように、自由入力は標準入力で渡す。
-    timeout = _setting_timeout(operation, payload)
+    timeout = _setting_timeout(operation, payload) if timeout is None else timeout
     packet = json.dumps(payload).encode("ascii") if payload is not None else b""
 
     def attempt(socket: str | None, remaining: float) -> subprocess.CompletedProcess[bytes]:
@@ -132,7 +134,7 @@ def _run_setting_attempts(
 
 
 def _ssh_unelevated(
-    host: str, operation: str, payload: dict[str, typing.Any] | None = None
+    host: str, operation: str, payload: dict[str, typing.Any] | None = None, *, timeout: int | None = None
 ) -> subprocess.CompletedProcess[bytes]:
     # pyfltr: allow-comment 配列の引数とbase64の本文は、PowerShellのコードとして展開しない。
     arguments = ", ".join("'" + arg.replace("'", "''") + "'" for arg in operation.removeprefix("atk ").split())
@@ -143,7 +145,7 @@ def _ssh_unelevated(
         script += f"$packet = [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String('{encoded}'))\n"
         script += "$packet | "
     script += "& atk @atkArgs 2>$null\nexit $global:LASTEXITCODE\n"
-    timeout = _setting_timeout(operation, payload)
+    timeout = _setting_timeout(operation, payload) if timeout is None else timeout
     retry = _can_retry_setting_read(operation, payload)
 
     def launch(socket: str | None, remaining: float) -> subprocess.CompletedProcess[bytes]:
@@ -261,18 +263,25 @@ def _read_failure_reason(error: Exception) -> str:
     return str(error) or "設定を取得できません"
 
 
-def _remote_snapshot(
-    host: str, *, read_only: bool = False, observe_usage: bool = False
-) -> tuple[dict[str, typing.Any], _ConfigRunner]:
+def _posix_runner(host: str) -> bool:
+    """SSH先がPOSIXシェルのホストか。Windowsなど判別できないホストは非昇格で操作する。  pyfltr: allow-comment"""
     platform = _ssh(host, "uname -s")
     if platform.returncode == 255:
         raise WebInputError("SSH先に接続できません", next_action="接続先とSSHの接続を確認する")
+    return platform.returncode == 0 and platform.stdout.strip() in {b"Linux", b"Darwin", b"FreeBSD", b"OpenBSD", b"NetBSD"}
+
+
+def run_remote_atk(host: str, operation: str, *, timeout: int) -> subprocess.CompletedProcess[bytes]:
+    """SSH先でatkの操作を実行する。Windowsでは昇格したSSHのセッションで書かず、非昇格で実行する。  pyfltr: allow-comment"""
+    runner = _ssh if _posix_runner(host) else _ssh_unelevated
+    return runner(host, operation, None, timeout=timeout)
+
+
+def _remote_snapshot(
+    host: str, *, read_only: bool = False, observe_usage: bool = False
+) -> tuple[dict[str, typing.Any], _ConfigRunner]:
     # pyfltr: allow-comment 接続先のsnapshot・showが旧設定を移行して書き込む実装の場合があるため、OSを判別してから実行する。
-    runner: _ConfigRunner = (
-        _ssh
-        if platform.returncode == 0 and platform.stdout.strip() in {b"Linux", b"Darwin", b"FreeBSD", b"OpenBSD", b"NetBSD"}
-        else _ssh_unelevated
-    )
+    runner: _ConfigRunner = _ssh if _posix_runner(host) else _ssh_unelevated
     operation = "atk config snapshot --read-only" if read_only else "atk config snapshot"
     if observe_usage and read_only:
         operation += " --observe-usage"

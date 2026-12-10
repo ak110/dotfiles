@@ -72,7 +72,8 @@ function displayStatus(data) {
   // 開いてすぐ、レーンが動いているかと自分の対応が要るかを読めるよう、この2つを要点の先頭に置く。  // pyfltr: allow-comment
   // pyfltr: allow-comment 確かめられない要因は内訳の各欄が「未確認」と示すため並べず、該当する要因が無い時に「なし」と言い切らないことだけを示す。
   // pyfltr: allow-comment スーパーバイザーが止まっている間は他の要因を確かめられないため、停止と起動の手だけを示す。
-  const entries = Object.entries(data.actions);
+  // pyfltr: allow-comment 旧版のホストの集計は要打ち手に回答待ちのUWIを含むため、件数の欄と重ねないよう外す。
+  const entries = Object.entries(data.actions).filter(([name]) => name !== "回答待ちのUWI");
   // pyfltr: allow-comment スーパーバイザーの失敗が続く操作は、通知から開いた時に理由と打てる手を読めるよう先頭に置く。
   const failures = (data.failures ?? []).map(failure => {
     const detail = [failure.since == null ? null : `${formatDisplayTime(failure.since * 1000)}から`, failure.shown || null].filter(Boolean);
@@ -83,9 +84,8 @@ function displayStatus(data) {
   const orchestratorExplained = supervisorStopped || (data.failures ?? []).some(failure => failure.orchestrator);
   const actions = entries.filter(([name, active]) => active && !(orchestratorExplained && name === ORCHESTRATOR_STOPPED))
     .map(([name]) => name === SUPERVISOR_STOPPED ? `${name}（atk wi process-loop run で起動）` : name);
-  if (data.judgment) actions.push(`${data.judgment.text}（${formatDisplayTime(data.judgment.at * 1000)}）`);
   const lines = [...failures, actions.join("、")].filter(Boolean);
-  const unconfirmed = !supervisorStopped && (entries.some(([, active]) => active == null) || !data.judgment_known);
+  const unconfirmed = !supervisorStopped && entries.some(([, active]) => active == null);
   const summary = statusPairs([
     ["稼働中のレーン", data.lanes == null ? UNKNOWN : `${data.lanes}本` + laneDetail(data)],
     ["要打ち手", lines.join("、") || (unconfirmed ? UNKNOWN : "なし")],
@@ -94,6 +94,8 @@ function displayStatus(data) {
     ["直近30分の採用", amount(recent.adopted_regular)],
   ]);
   summary[1].classList.toggle("process-loop-status-attention", lines.length > 0);
+  // pyfltr: allow-comment 回答待ちのUWIは要打ち手に重ねず、件数の欄で強調する。
+  summary[3].classList.toggle("process-loop-status-attention", data.unanswered > 0);
   // pyfltr: allow-comment 失敗の項目は打てる手の文に読点を含むため1項目1行（折り返しは字下げ）にし、短い要因は従来どおり最後の行に読点でまとめる。
   if (failures.length) {
     const items = failures.map(failure => {

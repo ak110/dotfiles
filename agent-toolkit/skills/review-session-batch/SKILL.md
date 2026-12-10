@@ -96,18 +96,15 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
      前期の開始には当期の開始の7日前、当期の上限には当期の終了の1マイクロ秒前を渡す。
      上下限は同じ時差を付けた日時で渡す（両端を含む）。
      暦週別の行を `period` の `previous` と `current` で分け、暦週を比較期間と混同しない。
-     `cost-metrics-coverage` も同じ `period` で分け、前期と当期それぞれの欠測を確認する。
-     自動で除外されていない各失敗について、`ci_failure_evidence`のリポジトリ・workflow ID・commitから、期間を限定せず先行実行を確認する。
-     GitHub Actionsでは次の照会を使う。
-
-     ```bash
-     gh api --paginate --slurp "repos/${repo}/actions/workflows/${workflow_id}/runs?head_sha=${commit}&per_page=100"
-     ```
-
-     成否を問わず、失敗より小さい実行番号で起動条件が一致するものがあれば、失敗を後続として除く。
-     起動条件はイベント、起動元リポジトリ、ブランチ、PRからの起動ではPR番号まで比べる。
-     取得失敗・上限到達・照合に必要な値の欠落で先行の有無を確定できない場合、失敗は初回未確定とし、原因分類の分母に入れない。
-     `stage: ci` の失敗単位を`agent-toolkit:query-session-records/SKILL.md`「初回品質とレビューの指標」で分類する。
+     `cost-metrics-coverage` も同じ `period` で分け、会話の記録の欠測は期ごとに確認する。
+     `ci_runs` は両期をまとめて照会した結果で両期に同じ値が載るため、その欠けは期を特定せず、比較全体の未確認として一度だけ記録する。
+     記録には `ci_runs.issues` のリポジトリ名と理由、該当するリポジトリの数を残す（一覧を取得できなかったリポジトリのrunは集計行に現れない）。
+     集計は登録したGitHubのリポジトリの実行一覧から初回のrunを決めるため、先行実行を手作業で照会しない。
+     先行runは前期の開始の7日前から探し、両期に同じ一覧を使う。
+     初回の決め方は`docs/development/operations-cost-metrics.md`の「週次の費用指標（cost-metrics）の出力」の節にある。
+     `rerun_comparison_missing` が付いた単位は初回未確定として原因分類の分母に入れない。
+     `first_pass` の `stage: ci` の単位から `first_outcome` が `failure` のものを選び（`latest_outcome` が成功でも初回失敗に数える）、同じ単位の `ci_failure_evidence` を材料にする。
+     分類の基準は`agent-toolkit:query-session-records/SKILL.md`「初回品質とレビューの指標」にある。
      件数、未判定の理由、設定変更に当たる原因の有無を横断の集計欄に残す。
      設定変更に当たる原因があれば手順3でAWIにし、hookで増える所要と省けるCIの往復を比べる。
    - MCPは `atk run-script cost-metrics -- --since <下限> --until <上限> --only mcp` を使い、公開CIの取得とは分ける。

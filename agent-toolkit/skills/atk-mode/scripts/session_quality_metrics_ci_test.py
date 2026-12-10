@@ -35,11 +35,15 @@ def test_unattributed_ci_observations_do_not_change_other_stage_population() -> 
     updated = first_pass_metrics(collect_quality_events([root, child], "process-wi"), since, until)
     assert [r for r in original if r["stage"] != "ci"] == [r for r in updated if r["stage"] != "ci"]
     ci = next(r for r in updated if r["stage"] == "ci")
-    units = ci["units"]
     assert ci["observed_count"] == 0
-    assert all("run_url" not in unit and "ci_success_url" not in unit for unit in units)
-    observations = sorted((item["url"], item["outcome"], item["source"]) for item in ci["ci_observations"])
-    assert observations == [(f"{base}1", "success", "claude:lane:2"), (f"{base}2", "success", "claude:child:4")]
+    assert all("run_url" not in unit for unit in ci["units"])
+    assert "ci_observations" not in ci
+    events = collect_quality_events([root, child], "process-wi")
+    first: dict[str, tuple[str, str]] = {}
+    for event in events:
+        if "observed_outcome" in event:
+            first.setdefault(event["identity"], (event["observed_outcome"], event["source"]))
+    assert first == {f"{base}1": ("success", "claude:lane:2"), f"{base}2": ("success", "claude:child:4")}
 
 
 @pytest.mark.parametrize(
@@ -94,7 +98,6 @@ def _push_rows(family: list[_CollectedRecord]) -> list[dict[str, Any]]:
             collect_quality_events(family, "process-wi"),
             datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC),
             datetime.datetime(2026, 12, 1, tzinfo=datetime.UTC),
-            include_ci_success_urls=True,
         )
         if row["stage"] == "ci"
     ]
@@ -397,14 +400,11 @@ def test_formal_ci_result_survives_an_earlier_quote_of_the_same_url(quote_before
             events,
             datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC),
             datetime.datetime(2026, 12, 1, tzinfo=datetime.UTC),
-            include_ci_success_urls=True,
         )
         if row["stage"] == "ci"
     )
     assert (ci["observed_count"], ci["first_success_count"], ci["unknown_count"]) == (1, 1, 0)
-    assert [(unit["first_outcome"], unit["source"], unit["ci_success_url"]) for unit in ci["units"]] == [
-        ("success", "claude:lane:12", _QUOTED_URL)
-    ]
+    assert [(unit["first_outcome"], unit["source"]) for unit in ci["units"]] == [("success", "claude:lane:12")]
 
 
 def test_codex_formal_waits_keep_output_and_source() -> None:
