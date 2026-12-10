@@ -38,7 +38,9 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
   逆に、後発が生存する先発（常駐）を生存と判定できずに（アクセス拒否など）その記録を上書きした場合も検査する。
   常駐の`ServiceCoordinator.tick`による受付の取り戻しを、後発の終了処理（`withdraw_idle`、`remove_ready`、終了）と強制終了の各区切りへ入れた6通りである。
   後発の終了後に旧版の世代の`GenerationRegistry.restore`が受付を戻す場合も検査する。
-  後発の終了の後の`restore`・`remove_ready`・`retire`の全ての並び（6通り）の各区切りへ常駐の点検を入れた30通りである。
+  後発の終了（`exit`）を先頭に固定し、その後の`restore`・`remove_ready`・`retire`の全ての並び（6通り）について、`exit`の前を含む5か所の区切りのどれか1つへ常駐の点検を入れた30通りである。
+  各順序の末尾でも必ず点検する。
+  `exit`の前の点検は、後発の生存中に受付を変えないことを確かめる。
   プロセスの生死は代用する。
   通常の試験（`make test`、CI）にも全件で入る。
 - 出力はシナリオごとに、順序の数、所要、終了コードと起動の回数の分布、違反した性質と最初の反例（手順の列）である。
