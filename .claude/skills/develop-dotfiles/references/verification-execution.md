@@ -3,7 +3,7 @@
 | 起動 | 共有枠の扱い |
 | --- | --- |
 | `make test`、`uv run --frozen pyfltr run` | 使う。`develop-dotfiles`の「短い検証を共有枠の外で進める」の`--short-static`の静的検査だけは使わない |
-| `git commit`内の`pyfltr fast` | 少数ファイルの短い静的チェックを除き使う |
+| `git commit`内の`pyfltr run --commands=fast`（形式検証の記録は照合しない。照合は別のhookの`verification-records`） | 少数ファイルの短い静的チェックを除き使う |
 | 通常のpytest | ルートの`pyproject.toml`の`addopts`が共通pytestプラグインを読むため使う。同じ節の少数の試験の実行は少数の試験専用の枠を使う |
 | `make test-browser` | `-p agent_toolkit._testing.pytest_plugin`を指定するため使う |
 | `-o addopts=''`のpytest | 同じプラグインを明示しない場合は使わない |
