@@ -458,8 +458,7 @@ ASSEMBLY: dict[str, str] = {
     "GENERIC_AGENT_BLOCK_BODY": "組み込みの汎用定義`{agent_type}`による`{tool_name}`の起動を拒否した。"
     "委譲は`agents_server`の`start`が標準で、汎用定義の作業は対応する`mode`で行える。",
     "GENERIC_AGENT_BLOCK_FIX": "同じ依頼を、`mode`が{mode}の`agents_server`の`start`へ発行してください。"
-    "`{tool_name}`が要る場合は、`agent-toolkit:delegate/SKILL.md`「実行手段」の条件"
-    "（`agents_server`の`MCP`ツールを呼べない、ユーザーの明示がある、など）に当たることを確かめ、理由を報告してから、"
+    "`{tool_name}`が要る場合は、`agent-toolkit:delegate/SKILL.md`「実行手段」の条件に当たることを確かめ、理由を報告してから、"
     "ツール名と入力全体を変えずに再発行してください。再発行が通った後は、この主体の汎用定義の起動を拒否しません。",
     "TRAILING_TOOL_BOUNDARY_BODY": "warn: `{name}`の末尾にツール境界タグ`</content>`と`</invoke>`が混入している。",
     "TRAILING_TOOL_BOUNDARY_FIX": "末尾のツール境界タグを削除してください。",
