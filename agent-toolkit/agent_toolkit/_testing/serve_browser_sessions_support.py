@@ -19,7 +19,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_app,
-    _isolate_creation_time_index,
+    _isolate_screen_server,
     _serve,
 )
 
@@ -89,7 +89,7 @@ async def _remote_sessions_harness_fixture(
     monkeypatch: pytest.MonkeyPatch,
     browser: playwright.async_api.Browser,
 ) -> AsyncGenerator[_RemoteSessionsHarness]:
-    _isolate_creation_time_index(tmp_path, monkeypatch)
+    _isolate_screen_server(tmp_path, monkeypatch)
     _write_entries(tmp_path)
     plans_root = tmp_path / "plans"
     plans_root.mkdir()
@@ -158,7 +158,7 @@ async def _markdown_remote_runner(host: str, op: str, _args: list[str]) -> str:
 async def _markdown_sessions_page(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, browser: playwright.async_api.Browser
 ) -> AsyncGenerator[tuple[playwright.async_api.Page, str]]:
-    _isolate_creation_time_index(tmp_path, monkeypatch)
+    _isolate_screen_server(tmp_path, monkeypatch)
     _write_entries(tmp_path)
     plans_root = tmp_path / "plans"
     plans_root.mkdir()

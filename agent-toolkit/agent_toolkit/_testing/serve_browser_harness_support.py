@@ -13,14 +13,13 @@ import pytest_asyncio
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
-from agent_toolkit._atk.serve import usage_exchange
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_support import (
     _browser_app,
     _BrowserHarness,
     _BrowserOperations,
-    _isolate_creation_time_index,
+    _isolate_screen_server,
     _serve,
 )
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_SECTIONS
@@ -74,7 +73,6 @@ async def _browser_harness_fixture(
     browser: playwright.async_api.Browser,
 ) -> AsyncGenerator[_BrowserHarness]:
     _write_entries(tmp_path)
-    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
     original_parse = wi_frontmatter.parse_frontmatter
 
     def parse_with_integer_key(text: str) -> tuple[dict[Any, Any], str] | None:
@@ -157,8 +155,7 @@ async def _screen_harness_fixture(
     browser: playwright.async_api.Browser,
     request: pytest.FixtureRequest,
 ) -> AsyncGenerator[_ScreenHarness]:
-    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
-    _isolate_creation_time_index(tmp_path, monkeypatch)
+    _isolate_screen_server(tmp_path, monkeypatch)
     _write_entries(tmp_path)
     plans_root = tmp_path / "plans"
     plans_root.mkdir()

@@ -21,7 +21,7 @@ from agent_toolkit._testing.serve_browser_sessions_support import (  # noqa: F40
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_app,
     _browser_fixture,
-    _isolate_creation_time_index,
+    _isolate_screen_server,
     _serve,
 )
 
@@ -124,7 +124,7 @@ async def test_session_tree_places_children_of_every_launch_source_under_parents
     Claude Codeのサブエージェント、件数上限で外れた親とその子を持つ。
     画面が子の実行系を条件にして親を検索すると、実行系の異なる子が第1階層へ並ぶ。
     """
-    _isolate_creation_time_index(tmp_path, monkeypatch)
+    _isolate_screen_server(tmp_path, monkeypatch)
     _write_entries(tmp_path)
     state_dir = tmp_path / "state" / "agent-toolkit"
     tree = session_tree.write_session_tree(tmp_path / "claude", tmp_path / "codex", state_dir)

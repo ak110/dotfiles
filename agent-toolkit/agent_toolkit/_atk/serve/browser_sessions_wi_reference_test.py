@@ -13,7 +13,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
-    _isolate_creation_time_index,
+    _isolate_screen_server,
 )
 
 pytestmark = [pytest.mark.browser]

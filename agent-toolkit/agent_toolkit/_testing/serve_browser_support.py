@@ -349,7 +349,7 @@ async def _browser_fixture(
     shared_serve_browser: playwright.async_api.Browser,
     browser_evidence_root: Path,
 ) -> AsyncGenerator[playwright.async_api.Browser]:
-    _isolate_creation_time_index(tmp_path, monkeypatch)
+    _isolate_screen_server(tmp_path, monkeypatch)
     if os.name != "posix":
         pytest.skip("browser試験はSSHを遮断できるPOSIXだけで実行する（CIのbrowser-e2eはubuntu）")
     guard_ssh(tmp_path_factory.mktemp("ssh-guard"), monkeypatch)
@@ -358,8 +358,6 @@ async def _browser_fixture(
     request.node.stash[_BROWSER_EVIDENCE] = evidence
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_options: [])
     monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: [])
-    # どの画面を開いても利用枠を裏で準備するため、換算レートの外部への照会を全ての画面試験で止める。  # pyfltr: allow-comment
-    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
     browser = shared_serve_browser
     create_context = browser.new_context
     contexts: list[playwright.async_api.BrowserContext] = []
@@ -438,8 +436,10 @@ async def _shift_click_default_prevented(link: playwright.async_api.Locator) -> 
     return bool(default_prevented)
 
 
-def _isolate_creation_time_index(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _isolate_screen_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(plan_creation_times, "index_path", lambda: tmp_path / "cache" / "index.json")
+    # どの画面を開いても従量課金を裏で取得するため、換算レートの外部への照会を全ての画面試験で止める。  # pyfltr: allow-comment
+    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
 
 
 @contextlib.asynccontextmanager

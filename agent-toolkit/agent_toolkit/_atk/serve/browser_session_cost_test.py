@@ -18,7 +18,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_app,
     _browser_fixture,
-    _isolate_creation_time_index,
+    _isolate_screen_server,
     _observe_screen_requests,
     _serve,
     _wait_screen_requests_consumed,

@@ -142,7 +142,9 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
 
     async def settings_request(route: playwright.async_api.Route) -> None:
         nonlocal failed_once
-        if route.request.method == "GET" and f"host={host}" in route.request.url and not failed_once:
+        # 裏の更新（`retry=1`）でなく、編集画面の最初の取得だけを失敗させる。  # pyfltr: allow-comment
+        url = route.request.url
+        if route.request.method == "GET" and f"host={host}" in url and "retry=1" not in url and not failed_once:
             failed_once = True
             await route.fulfill(status=503, json={"error": "端末に接続できません。"})
         else:
