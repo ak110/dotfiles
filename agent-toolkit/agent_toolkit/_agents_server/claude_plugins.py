@@ -327,13 +327,13 @@ def _describe_expected(expected: dict[Path, tuple[str, str | None]]) -> str:
     )
 
 
-def _describe_loaded(plugins: list[Any], expected: dict[Path, tuple[str, str | None]]) -> str:
-    """応答のうち期待と同じ名前の項目を、原因の判定に要るキーだけで示す。  pyfltr: allow-comment"""
-    names = {name for name, _version in expected.values()}
+def _describe_loaded(plugins: list[Any]) -> str:
+    """応答の全項目を、原因の判定に要るキーだけで示す（別名・名前欠落の項目も空の応答と区別する）。  pyfltr: allow-comment"""
     entries = [
         {key: entry.get(key) for key in ("name", "version", "path", "source")}
+        if isinstance(entry, dict)
+        else {"type": type(entry).__name__}
         for entry in plugins
-        if isinstance(entry, dict) and entry.get("name") in names
     ]
     return json.dumps(entries, ensure_ascii=False)
 
@@ -763,7 +763,7 @@ class ClaudePluginReloader:
                 raise PluginReloadError(
                     f"reload_pluginsのプラグイン名・バージョン・pathが入力と一致しない: {item.name}。"
                     f"期待した入力: {_describe_expected(expected)}。"
-                    f"応答の同名の項目: {_describe_loaded(result.plugins, expected)}。"
+                    f"応答の全項目: {_describe_loaded(result.plugins)}。"
                     "導入状態を確認する"
                 )
             loaded.add(path)
@@ -771,7 +771,7 @@ class ClaudePluginReloader:
             raise PluginReloadError(
                 f"reload_pluginsの応答に必要なプラグインがない: {sorted(map(str, missing))}。"
                 f"期待した入力: {_describe_expected(expected)}。"
-                f"応答の同名の項目: {_describe_loaded(result.plugins, expected)}。"
+                f"応答の全項目: {_describe_loaded(result.plugins)}。"
                 "導入状態を確認する"
             )
 

@@ -456,7 +456,7 @@ async def test_unchanged_input_reloads_without_copying(
         assert (mirror / "skills/content.md").read_text(encoding="utf-8") == "更新後の内容"
 
 
-@pytest.mark.parametrize("failure", ["missing", "version"])
+@pytest.mark.parametrize("failure", ["missing", "version", "renamed", "nameless"])
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("manual_observer")
 async def test_reload_failure_reports_response_entries(tmp_path: Path, inventory: SimpleNamespace, failure: str) -> None:
@@ -468,18 +468,21 @@ async def test_reload_failure_reports_response_entries(tmp_path: Path, inventory
         response = _response(mirror)
         if failure == "missing":
             response["plugins"][0].update(path=str(root), source="agent-toolkit@mine")
-        else:
+        elif failure == "version":
             response["plugins"][0]["version"] = "0.0.0"
+        elif failure == "renamed":
+            response["plugins"][0].update(name="agent-toolkit-old", path=str(root))
+        else:
+            del response["plugins"][0]["name"]
+            response["plugins"][0]["path"] = str(root)
         client = SimpleNamespace(_query=SimpleNamespace(_send_control_request=AsyncMock(return_value=response)))
         with pytest.raises(claude_plugins.PluginReloadError) as raised:
             await reloader.reload(client)
         message = str(raised.value)
-        entry = response["plugins"][0]
-        assert json.dumps(entry["path"], ensure_ascii=False) in message
-        assert json.dumps(entry["source"], ensure_ascii=False) in message
-        assert json.dumps(entry["version"], ensure_ascii=False) in message
+        for entry in response["plugins"]:
+            for key in ("name", "path", "source"):
+                assert json.dumps(entry.get(key), ensure_ascii=False) in message
         assert json.dumps(str(mirror.resolve()), ensure_ascii=False) in message
-        assert "cc-plugin-agents-md" not in message
 
 
 @pytest.mark.parametrize("failure", ["error-count", "version", "missing", "unexpected", "shape"])
