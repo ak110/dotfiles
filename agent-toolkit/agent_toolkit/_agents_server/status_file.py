@@ -953,7 +953,10 @@ def _serialize_session(session: SessionState | SessionResumeState) -> dict[str, 
         **_serialize_retained_session(session),
         "progress": session.progress,
         "last_action": session.last_action,
+        **session.codex_turn_start_fields(),
     }
+    if serialized.get("turn_start") == "pending":
+        serialized["status"] = "starting"
     if session.status == "running" and session.api_error is not None:
         serialized["api_error"] = session.api_error
     return serialized

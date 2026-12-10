@@ -14,8 +14,8 @@ from typing import Any
 import psutil
 
 from agent_toolkit._agents_server import codex_quota, service_rpc, service_transport, service_wire
-from agent_toolkit._agents_server.codex_protocol import AppServerError, JsonRpcResponseError
-from agent_toolkit._agents_server.service_resources import ResourceBroker
+from agent_toolkit._agents_server.codex_protocol import AppServerError, JsonRpcResponseError, TurnStartNotSentError
+from agent_toolkit._agents_server.service_resources import ResourceBroker, ResourceCallNotStarted
 from agent_toolkit._common import codex_fast_mode, process_tree
 
 _LOG = logging.getLogger(__name__)
@@ -224,6 +224,8 @@ class CodexResource:
                         before_send=lambda: codex_fast_mode.apply_outgoing_metadata(outgoing_params, outgoing_speed),
                     )
                 return {"result": value, "service_tier": sent_tier()}
+            except TurnStartNotSentError:
+                return {"turn_start_not_sent": True}
             except JsonRpcResponseError as error:
                 return {
                     "response_error": {"method": method, "code": error.code, "message": str(error), "data": error.data},
@@ -369,7 +371,14 @@ class CodexResource:
         if quota_generation is not None:
             arguments["quota_generation"] = quota_generation
         try:
-            response = await self.resource.operation("call", operation="request", arguments=arguments)
+            try:
+                response = await self.resource.operation("call", operation="request", arguments=arguments)
+            except (ResourceCallNotStarted, service_rpc.RequestNotSentError) as error:
+                if method != "turn/start":
+                    raise
+                raise TurnStartNotSentError("管理サービスはturn/startの資源操作を開始しなかった") from error
+            if method == "turn/start" and response.get("turn_start_not_sent") is True:
+                raise TurnStartNotSentError("中継はApp Serverへの書き込みを開始しなかった")
             if ticket is not None:
                 self.record_sent(ticket, response.get("service_tier"))
             if error := response.get("response_error"):

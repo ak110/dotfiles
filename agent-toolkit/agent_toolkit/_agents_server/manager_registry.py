@@ -94,7 +94,7 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
             self._expire_session(session_id)
             session = None
         if session is not None:
-            if not session.terminal:
+            if session.reply_start_pending or not session.terminal:
                 raise ActionableError(f"session is running: {session_id}", next_action=RUNNING_STOP_NEXT_ACTION)
             resume_state = SessionResumeState.from_session(session)
         else:
@@ -137,12 +137,15 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
             and result_state != "consumed"
         )
         resume_state = dataclasses.replace(resume_state, result_delivered=not keep_result)
-        if session is not None:
-            session.result_delivered = not keep_result
         if not already_stopped:
             await self._wait_for_resource_release(session_id)
             if session is not None:
-                await self._backend(resume_state.engine).release_session(session)
+                async with session.turn_control_lock:
+                    if session.reply_start_pending or not session.terminal or session.turn_seq != resume_state.turn_seq:
+                        raise ActionableError(f"session is running: {session_id}", next_action=RUNNING_STOP_NEXT_ACTION)
+                    await self._backend(resume_state.engine).release_session(session)
+        if session is not None:
+            session.result_delivered = not keep_result
         self._cancel_retention_timer(session_id)
         self.sessions.pop(session_id, None)
         self.expired_sessions.pop(session_id, None)

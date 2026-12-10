@@ -12,12 +12,14 @@ from agent_toolkit._agents_server.codex_instructions import _current_service_tie
 from agent_toolkit._agents_server.codex_protocol import (
     JsonRpcResponseError,
     StartCandidateUnavailable,
+    TurnStartNotSentError,
     TurnStartResponseError,
     _client_pid,
     redact_diagnostic,
 )
 from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
 from agent_toolkit._agents_server.file_operations import run_file_operation
+from agent_toolkit._agents_server.service_io import CodexResource
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import codex_connection
 from agent_toolkit._common import connection_limit
@@ -107,11 +109,25 @@ class CodexTurnsMixin:
         session.touch()
         await self._notify_waiters()
 
-    async def _mark_turn_start_ambiguous(self: CodexManager, session: SessionState, error: BaseException) -> None:
+    async def _mark_turn_start_ambiguous(
+        self: CodexManager, session: SessionState, error: BaseException, client: Any, *, notified_sent: bool | None = None
+    ) -> None:
+        relayed = isinstance(client, CodexResource)
+        connection = client.resource.identifier.rsplit(":", 1)[-1][:12] if relayed else _client_pid(client)
+        sent = session.turn_start_sent if notified_sent is None else notified_sent
+        _LOG.warning(
+            "Codex turn/startの開始不確定: session_id=%s exception_type=%s transport=%s connection=%s sent_notice=%s reason=%s",
+            session.session_id,
+            redact_diagnostic(type(error).__name__),
+            "relay" if relayed else "direct",
+            redact_diagnostic(str(connection)),
+            sent,
+            "send_observed" if sent else "no_pre_write_proof",
+        )
         if session.terminal:
             return
         session.status = "running"
-        session.error = {"message": str(error) or error.__class__.__name__}
+        session.error = {"message": "Codexのturn/startの開始を確認できません。agents-server.logを確認してください"}
         session.record_turn_ambiguous()
         session.interrupt_requested = False
         session.record_turn_running()
@@ -127,7 +143,7 @@ class CodexTurnsMixin:
         auth: dict[str, Any] | None = None,
         quota_workspace: str | None = None,
         auth_observed_at: datetime.datetime | None = None,
-    ) -> None:
+    ) -> str:
         if client is None:
             client = await self._acquire_owned_client(session.session_id, session.launch_kind)
         if session.owner_root_session_id is None:
@@ -165,35 +181,46 @@ class CodexTurnsMixin:
             params["model"] = session.model
         if session.effort is not None:
             params["effort"] = session.effort
+        reply = session.codex_reply_start
+        if reply is not None:
+            params["clientUserMessageId"] = reply.correlation
+
+        def sent() -> None:
+            fast_mode = params.get("serviceTier") == "priority"
+            if reply is None:
+                self._mark_turn_start_sent(session, fast_mode=fast_mode)
+            else:
+                reply.notified_sent = True
+                session.fast_mode = fast_mode
+
+        session.codex_start_requested = True
         response = await _send_with_service_tier(
             client,
             "turn/start",
             params,
             decision,
             provider=provider,
-            on_sent=lambda: self._mark_turn_start_sent(session, fast_mode=params["serviceTier"] == "priority"),
+            on_sent=sent,
         )
         turn = response.get("turn")
         turn_id = turn.get("id") if isinstance(turn, dict) else None
         if not isinstance(turn_id, str) or not turn_id:
             raise TurnStartResponseError("turn/start returned no turn.id")
-        session.record_turn_started(turn_id)
-        session.touch()
-        await self._notify_waiters()
+        if reply is None:
+            session.record_turn_started(turn_id)
+            session.touch()
+            await self._notify_waiters()
+        return turn_id
 
     async def _notify_waiters(self: CodexManager) -> None:
         async with self._condition:
             self._condition.notify_all()
 
     @staticmethod
-    def _turn_start_response_is_ambiguous(client: Any, error: BaseException) -> bool:
-        """turn/startの失敗が実行状態を判定できない応答喪失であるかを返す。"""
-        if isinstance(error, (JsonRpcResponseError, StartCandidateUnavailable, codex_resume_state.ThreadWriterConflictError)):
+    def _turn_start_response_is_ambiguous(session: SessionState, error: BaseException) -> bool:
+        if not session.codex_start_requested or isinstance(error, TurnStartNotSentError):
             return False
-        if bool(getattr(client, "closed", False)) or getattr(client, "reader_failure", None) is not None:
-            return False
-        process = getattr(client, "process", None)
-        return process is None or getattr(process, "returncode", None) is None
+        return session.codex_reply_start is not None or not isinstance(error, JsonRpcResponseError)
 
     @staticmethod
     def _mark_turn_start_sent(session: SessionState, *, fast_mode: bool) -> None:

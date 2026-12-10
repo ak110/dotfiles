@@ -51,6 +51,7 @@ class CodexClientsMixin:
                 and message.get("method") == "turn/started"
                 and isinstance(params, dict)
                 and self._find_session(params) is session
+                and session.session_id in affected
             ):
                 runtime.started(session)
             if (
@@ -60,6 +61,7 @@ class CodexClientsMixin:
                 and self._find_session(params) is session
                 and self._notification_turn_id(params) == session.turn_id
                 and session.turn_completed
+                and session.session_id in affected
             ):
                 runtime.boundary(session, client)
             return affected
@@ -107,6 +109,7 @@ class CodexClientsMixin:
                 and isinstance(params, dict)
                 and (session := self._find_session(params)) is not None
                 and self._clients.get(session.session_id) is client
+                and session.session_id in affected
             ):
                 runtime.started(session)
             if (
@@ -123,6 +126,7 @@ class CodexClientsMixin:
                 and self._clients.get(session.session_id) is client
                 and self._notification_turn_id(params) == session.turn_id
                 and session.turn_completed
+                and session.session_id in affected
             ):
                 runtime.boundary(session, client)
             return affected

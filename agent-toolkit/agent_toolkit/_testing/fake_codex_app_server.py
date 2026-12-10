@@ -51,6 +51,7 @@ class _Server:
         self.models: dict[str, str | None] = {}
         self.thread_count = 0
         self.turn_count = 0
+        self.reply_turns: dict[str, list[dict[str, object]]] = {}
         self._pending: list[threading.Thread] = []
         self._workers: list[threading.Thread] = []
         self._stopped = threading.Event()
@@ -134,13 +135,26 @@ class _Server:
             turn: dict[str, object] = {"id": turn_id, "status": "interrupted", "error": None, "items": []}
             return [{"method": "turn/completed", "params": {"threadId": thread_id, "turn": turn}}]
         if method == "thread/read":
-            self.send({"id": request_id, "result": {"thread": {"id": params["threadId"], "turns": []}}})
-            return []
+            thread_id = str(params["threadId"])
+            if self.reply_scenario() == "lookup_failure":
+                self.send({"id": request_id, "error": {"code": -32603, "message": "thread/read failed"}})
+                return []
+            turns = self.reply_turns.get(thread_id, [])
+            scenario = self.reply_scenario()
+            late = {"method": "turn/started", "params": {"threadId": thread_id, "turn": {"id": "unrelated-turn"}}}
+            if scenario == "other_body_before_read":
+                self.send(late)
+            self.send({"id": request_id, "result": {"thread": {"id": thread_id, "turns": turns}}})
+            return [late] if scenario == "other_body_after_read" else []
         if method == "config/read":
             self.send({"id": request_id, "result": {"config": {"mcp_servers": {}}}})
             return []
         self.send({"id": request_id, "error": {"code": -32601, "message": f"unsupported method: {method}"}})
         return []
+
+    def reply_scenario(self) -> str:
+        path = self.log_path.with_suffix(".reply-scenario")
+        return path.read_text(encoding="utf-8").strip() if path.exists() else ""
 
     def start_turn(self, request_id: object, params: dict[str, object]) -> list[dict[str, object]]:
         thread_id = str(params["threadId"])
@@ -153,8 +167,39 @@ class _Server:
         # 初回依頼の返却書式の雛形を結果へ写すと、契約違反の再提出が起きるため除く。 pyfltr: allow-comment
         text = text.replace("\n\n" + result_contract.INITIAL_FREEFORM_RESULT_GUIDANCE, "")
         self.record({"event": "turn/start", "thread": thread_id, "turn": turn_id, "text": text})
-        self.send({"id": request_id, "result": {"turn": {"id": turn_id}}})
         started: dict[str, object] = {"method": "turn/started", "params": {"threadId": thread_id, "turn": {"id": turn_id}}}
+        scenario = self.reply_scenario()
+        if scenario and scenario != "relay_loss":
+            different_body = scenario.startswith("other_body")
+            observed_id = "unrelated-turn" if different_body or scenario == "other_id" else turn_id
+            user = {
+                "type": "userMessage",
+                "id": "user-message",
+                "clientId": "unrelated" if scenario == "other_id" else params.get("clientUserMessageId"),
+                "content": [{"type": "text", "text": "別の入力" if different_body else text}],
+            }
+            turn: dict[str, object] = {
+                "id": observed_id,
+                "status": "completed" if scenario == "early_completed" else "inProgress",
+                "items": [user, {"type": "agentMessage", "id": "answer", "text": "状態: completed"}],
+            }
+            if scenario != "lookup_failure":
+                turns = self.reply_turns.setdefault(thread_id, [])
+                turns.append(turn)
+                if scenario == "duplicate":
+                    turns.append({**turn, "id": "duplicate-turn"})
+            if scenario == "early_completed":
+                self.send({"method": "turn/completed", "params": {"threadId": thread_id, "turn": turn}})
+            if scenario == "other_body":
+                self.send({"method": "turn/started", "params": {"threadId": thread_id, "turn": turn}})
+            if scenario != "silent":
+                self.send({"id": request_id, "result": {}})
+            if scenario == "early_completed" or different_body:
+                return []
+            if scenario == "other_id":
+                return [{"method": "turn/started", "params": {"threadId": thread_id, "turn": turn}}]
+        else:
+            self.send({"id": request_id, "result": {"turn": {"id": turn_id}}})
         model = _text(params.get("model")) or self.models.get(thread_id)
         if model == UNAVAILABLE_MODEL:
             # 可用性の失敗はモデル出力より前に起き、起動直後の可用性確認の間に終了を観測できる。

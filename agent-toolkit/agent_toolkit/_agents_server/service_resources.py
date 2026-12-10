@@ -11,6 +11,10 @@ from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 
+class ResourceCallNotStarted(PermissionError):
+    pass
+
+
 class ResourceBroker:
     def __init__(self, origin_generation: str, *, owner_identity: str | None = None) -> None:
         self.origin_generation = origin_generation
@@ -48,9 +52,15 @@ class ResourceBroker:
         resource = self._resources[resource_id]
         async with resource["condition"]:
             await resource["condition"].wait_for(lambda: not resource["moving"])
-            self._owned(resource, owner_generation)
-            if resource["released"]:
-                raise PermissionError("資源は解放されています")
+            is_turn_start = operation == "request" and arguments.get("method") == "turn/start"
+            try:
+                self._owned(resource, owner_generation)
+                if resource["released"]:
+                    raise PermissionError("資源は解放されています")
+            except PermissionError as error:
+                if not is_turn_start:
+                    raise
+                raise ResourceCallNotStarted(str(error)) from error
             if operation == "close":
                 raise ValueError("closeはreleaseから呼び出してください")
             function = resource["operations"][operation]

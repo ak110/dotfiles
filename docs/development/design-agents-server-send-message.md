@@ -25,7 +25,10 @@ timeoutは継続要求の配送結果が確定するまでの待機上限であ�
 
 steer拒否時は`willRetry: true`の`error`通知だけでは待機を終えず、結果の確定・turn変更・client failure・timeoutを待つ。
 結果が確定した場合に限り、同じsessionでreplyを開始する。
-reply開始の確定失敗は`reply_failed`、turn/start応答喪失は`reply_ambiguous`として配送する。
+Codexの終了済みturnへの追送で、`turn/start`を送出していないと書き込み境界で証明できた失敗だけを`reply_failed`とし、配送IDの予約を解く。
+中継の送出通知が無い、接続が閉じた、または新しいturnが見つからないことは未配送の証拠ではない。
+開始応答を失ったら、同じthreadの`thread/read`で`clientUserMessageId`に対応する`userMessage.clientId`と完全な入力が一意に一致したturnだけを受理と確定する。
+証明が無ければ`reply_ambiguous`のまま保留し、終了か失敗、書き込みの解放、受理の根拠を確認するまで再送も後任への配送も行わない。
 
 Claudeの保持中の会話で次のturnを新しいCLIで始める場合（接続の切替、effortの変更、利用上限の後の再開など）は、旧CLIを止めた後、状態を次のturnへ進める前に作業ディレクトリの存在を確かめる。
 作業ディレクトリが無ければ`ActionableError`を返し、前のturnの終了状態・turn番号・未受領の結果・保持期限・登録簿の記録を変えない。

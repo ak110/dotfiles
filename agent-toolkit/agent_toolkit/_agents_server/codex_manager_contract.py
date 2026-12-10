@@ -98,7 +98,9 @@ class CodexManager(typing.Protocol):
         self, session_id: str | None = None, *, lightweight: bool, client: Any = None
     ) -> tuple[dict[str, Any], str | None, str | None]: ...
 
-    async def _handle_notification(self, message: dict[str, Any], *, client: Any = None) -> set[str]: ...
+    async def _handle_notification(
+        self, message: dict[str, Any], *, client: Any = None, replaying_reply: turn_state.CodexReplyStart | None = None
+    ) -> set[str]: ...
 
     async def _handle_quota_notification(self, method: str, params: dict[str, Any], client: Any) -> None: ...
 
@@ -198,7 +200,9 @@ class CodexManager(typing.Protocol):
 
     async def _mark_failed(self, session: SessionState, error: BaseException) -> None: ...
 
-    async def _mark_turn_start_ambiguous(self, session: SessionState, error: BaseException) -> None: ...
+    async def _mark_turn_start_ambiguous(
+        self, session: SessionState, error: BaseException, client: Any, *, notified_sent: bool | None = None
+    ) -> None: ...
 
     async def _start_turn(
         self,
@@ -209,6 +213,19 @@ class CodexManager(typing.Protocol):
         auth: dict[str, Any] | None = None,
         quota_workspace: str | None = None,
         auth_observed_at: datetime.datetime | None = None,
+    ) -> str: ...
+
+    async def _read_started_reply(
+        self, session: SessionState, client: Any, correlation: str, prompt: str
+    ) -> dict[str, Any] | None: ...
+
+    async def _record_started_reply(
+        self,
+        session: SessionState,
+        client: Any,
+        reply: turn_state.CodexReplyStart,
+        turn_id: str,
+        observed: dict[str, Any] | None = None,
     ) -> None: ...
 
     async def _notify_waiters(self) -> None: ...
@@ -238,7 +255,7 @@ class CodexManager(typing.Protocol):
     async def _apply_connection_order(session: SessionState, client: Any) -> codex_providers.ProviderSelection | None: ...
 
     @staticmethod
-    def _turn_start_response_is_ambiguous(client: Any, error: BaseException) -> bool: ...
+    def _turn_start_response_is_ambiguous(session: SessionState, error: BaseException) -> bool: ...
 
     @staticmethod
     def _mark_turn_start_sent(session: SessionState, *, fast_mode: bool) -> None: ...

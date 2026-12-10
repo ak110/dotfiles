@@ -43,7 +43,7 @@ from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._agents_server.service_projection import ProjectionHub
 from agent_toolkit._agents_server.service_registry import RegistryForwarder
-from agent_toolkit._agents_server.service_resources import ResourceBroker
+from agent_toolkit._agents_server.service_resources import ResourceBroker, ResourceCallNotStarted
 from agent_toolkit._agents_server.session_errors import DelegateBackendError
 from agent_toolkit._common import (
     file_lock,
@@ -352,6 +352,8 @@ async def _rpc(
         else:
             result = await operations[operation](**arguments)
         response: service_wire.RpcReply = {"result": result}
+    except ResourceCallNotStarted as error:
+        response = {"error": str(error), "category": "not_sent"}
     except service_rpc.RequestNotSentError as error:
         response = {"error": str(error), "category": "not_sent", "next_action": error.next_action}
     except service_rpc.HandoverDeferred as error:

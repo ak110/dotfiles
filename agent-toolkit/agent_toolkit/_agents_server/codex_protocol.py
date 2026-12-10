@@ -80,6 +80,10 @@ class JsonRpcResponseError(AppServerError):
         )
 
 
+class TurnStartNotSentError(AppServerError):
+    pass
+
+
 class TurnStartResponseError(AppServerError):
     pass
 
