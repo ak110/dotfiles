@@ -11,7 +11,8 @@ import json
 import os
 import pathlib
 import re
-from collections.abc import Callable, Iterable, Mapping
+import subprocess
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 import pytest
@@ -131,7 +132,7 @@ def _agents(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> _Agents:
 
 
 def test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundary(
-    agents: _Agents, capsys: pytest.CaptureFixture[str]
+    agents: _Agents, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """runがオーケストレーターを起動し、伝言と担当のturn終了を1通で1回だけ届ける。  pyfltr: allow-comment
 
@@ -141,9 +142,15 @@ def test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundar
     assert code == 0 and "このホストのスーパーバイザーは止まっている" in out and "private-notesへpushした" in out
     seen: dict[str, tuple[int, str]] = {}
 
-    def first_turn(session_id: str) -> None:
-        del session_id
-        seen["status"] = _atk(["wi", "process-loop", "status"], capsys)
+    def first_turn(orchestrator_id: str) -> None:
+        def show(args: Sequence[str], *, session_id: str | None, timeout: float) -> subprocess.CompletedProcess[str]:
+            assert list(args) == ["agents", "show", orchestrator_id]
+            assert session_id is None and timeout > 0
+            return subprocess.CompletedProcess(args, 0, json.dumps({"status": "running"}), "")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(cli.children, "atk", show)
+            seen["status"] = _atk(["wi", "process-loop", "status"], capsys)
         seen["second_run"] = _atk(["wi", "process-loop", "run"], capsys)
         seen["stop"] = _atk(["wi", "process-loop", "stop"], capsys)
 
@@ -161,7 +168,7 @@ def test_run_starts_the_orchestrator_delivers_once_and_stops_at_the_turn_boundar
     assert (
         seen["status"][0] == 0
         and "スーパーバイザー: 稼働中" in seen["status"][1]
-        and "オーケストレーター: orch-1（第1世代）" in seen["status"][1]
+        and "オーケストレーター: orch-1（第1世代）、動作中（turnを実行中）" in seen["status"][1]
     )
     assert seen["second_run"][0] == 0 and "この起動は何もしない" in seen["second_run"][1]
     assert seen["stop"][0] == 0 and "停止を求めた" in seen["stop"][1]
