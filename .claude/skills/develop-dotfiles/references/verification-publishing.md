@@ -12,7 +12,8 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
 共有実行枠を1回取り、次の順に`pyfltr ci`を起動し、どれかが失敗したら後を起動しない。
 
 1. lint: 統合先から候補HEADまでに変わったファイルに、下の規則で選んだ試験ファイルを加えて渡す。
-2. pytest: 統合先から候補HEADまでに変わった（追加・変更の）`*_test.py`と常時対象の`*_invariant_test.py`だけを、既定の`-m`（`browser`・`perf_controls`・`live_agents`の印の試験を除く）で実行する。
+2. pytest: 統合先から候補HEADまでに変わった（追加・変更の）`*_test.py`と常時対象だけを、既定の`-m`（`browser`・`perf_controls`・`live_agents`の印の試験を除く）で実行する。
+   常時対象は`pyproject.toml`の`pytest-always-targets`で、`*_invariant_test.py`と、atkの全リーフが結果区分に載ることを確かめる`agent-toolkit/agent_toolkit/atk_help_test.py`である。
    下の規則で選んだが変わっていない試験は実行せず、`develop`へのpush後のCI全体が実行する。
    `agent-toolkit/agent_toolkit/_atk/serve/static/`配下が変わった時は、模擬DOMで画面のスクリプトを動かすNodeの画面試験（`_run_node_ui`を使う試験）も変わった試験と同じく実行する。
    画面のスクリプトと模擬DOMの食い違いはimportで選べず、push後のCIで初めて見つかったためである（2026年12月8日、develop `e2aed6acd`の25件。15ファイルで約65秒、負荷平均10）。
