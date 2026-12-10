@@ -533,15 +533,17 @@ def _simple_command_reads(
     elif executable in {"cat", "head", "tail", "more", "less", "sed", "awk", "gawk", "grep", "rg"}:
         if not session_evidence_execution.prints_file_body(executable, args):
             return [], []
-        if confirmed and (
-            executable == "rg"
-            or (
-                executable == "grep"
-                and any(arg in {"--recursive", "--dereference-recursive"} or re.match(r"^-[^-]*[rR]", arg) for arg in args)
-            )
-        ):
-            unresolved.append({**original, "reason": "検索がたどるディレクトリ内の対象を静的に確定できない"})
         targets = session_evidence_execution.command_file_inputs(executable, args)
+        recursive_search = executable == "rg" or (
+            executable == "grep"
+            and any(arg in {"--recursive", "--dereference-recursive"} or re.match(r"^-[^-]*[rR]", arg) for arg in args)
+        )
+        known_skill_files = targets and all(
+            re.fullmatch(r"(?:.*/)?skills/[\w-]+/SKILL\.md", target) and not any(char in target for char in _DYNAMIC_CHARS)
+            for target in targets
+        )
+        if confirmed and recursive_search and not known_skill_files:
+            unresolved.append({**original, "reason": "検索がたどるディレクトリ内の対象を静的に確定できない"})
         for position, token in enumerate(segment.tokens):
             if token == "<" and position + 1 < len(segment.tokens):
                 targets.append(segment.tokens[position + 1])
