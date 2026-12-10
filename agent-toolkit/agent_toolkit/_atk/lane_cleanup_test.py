@@ -624,10 +624,13 @@ def _settle_later(
             encoding="utf-8",
         )
     _notes_commit(notes, f"chore: start processing {len(states)} entries", now - 1000)
-    for name, state in states.items():
+    subjects = {"adopted": "chore: process 1 entry (adopted)", "rejected": "chore: process 1 entry (rejected)"}
+    for offset, (name, state) in enumerate(states.items()):
+        if state == "processing":
+            continue
         path = wi_entry_files.entry_path(notes, name)
         path.write_text(path.read_text(encoding="utf-8").replace("state: processing", f"state: {state}"), encoding="utf-8")
-    _notes_commit(notes, "chore: settle entries", now - 500)
+        _notes_commit(notes, subjects.get(state, "chore: return 1 entry to inbox"), now - 500 + offset)
     path = pathlib.Path(record["record_path"])
     stored = json.loads(path.read_text(encoding="utf-8"))
     if selection:
@@ -739,6 +742,25 @@ def test_delete_collects_lane_after_return_from_any_entry_point(
     assert "state: inbox" in wi_entry_files.entry_path(notes, _RETURNED).read_text(encoding="utf-8")
 
 
+def test_edit_after_return_keeps_the_return_as_the_last_transition(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None
+) -> None:
+    """差し戻しの後の内容の編集は状態遷移でないため、返却を処置済みに数えたまま通常の回収を通す。  pyfltr: allow-comment"""
+    _repo, record, _worktree, notes = _settle_later(
+        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "inbox"}, selection=False
+    )
+    lane_records.record_returns({_RETURNED}, time.time())
+    path = wi_entry_files.entry_path(notes, _RETURNED)
+    path.write_text(path.read_text(encoding="utf-8") + "\n追記\n", encoding="utf-8")
+    _notes_commit(notes, "chore: edit wi item", int(time.time()))
+
+    code, deleted, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+
+    assert code == 0, stderr
+    assert deleted["removed"] == ["lane-01"]
+    assert not pathlib.Path(record["record_path"]).exists()
+
+
 def test_reopening_a_decided_wi_is_not_recorded_as_a_return(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None
 ) -> None:
@@ -824,7 +846,13 @@ def test_delete_keeps_settled_later_lane_with_uncommitted_changes(
 
 @pytest.mark.parametrize(
     "case",
-    ("返却の記録なし", "返却の後に着手し直した", "元のレーンにだけ成果がある", "WIを読めない"),
+    (
+        "返却の記録なし",
+        "返却の後に着手し直した",
+        "同じ秒に着手し直して保留から戻した",
+        "元のレーンにだけ成果がある",
+        "WIを読めない",
+    ),
 )
 def test_delete_keeps_lane_whose_returned_wi_is_not_proven_settled(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None, case: str
@@ -836,12 +864,20 @@ def test_delete_keeps_lane_whose_returned_wi_is_not_proven_settled(
     _repo, record, worktree, notes = _settle_later(
         tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "inbox"}, selection=False
     )
+    at = int(time.time())
     if case != "返却の記録なし":
-        lane_records.record_returns({_RETURNED}, time.time() - 100)
+        # 同じ秒の再着手を含め、返却の記録を後続のcommitと同じ秒（小数秒は後）に置く。  # pyfltr: allow-comment
+        lane_records.record_returns({_RETURNED}, at + 0.9)
     if case == "返却の後に着手し直した":
         path = wi_entry_files.entry_path(notes, _RETURNED)
         path.write_text(path.read_text(encoding="utf-8") + "\n再着手\n", encoding="utf-8")
-        _notes_commit(notes, "chore: start processing 1 entry", int(time.time()))
+        _notes_commit(notes, "chore: start processing 1 entry", at)
+    elif case == "同じ秒に着手し直して保留から戻した":
+        # 再着手・保留・保留解除を返却と同じ秒にし、時刻でなく履歴の順序で見分けることを確かめる。  # pyfltr: allow-comment
+        path = wi_entry_files.entry_path(notes, _RETURNED)
+        for subject in ("chore: start processing 1 entry", "chore: hold 1 entry", "chore: unhold 1 entry"):
+            path.write_text(path.read_text(encoding="utf-8") + f"\n{subject}\n", encoding="utf-8")
+            _notes_commit(notes, subject, at)
     elif case == "元のレーンにだけ成果がある":
         (worktree / "later.txt").write_text("返したWIの未統合の成果", encoding="utf-8")
         git_repository.commit_all(worktree, "統合後の追加成果")

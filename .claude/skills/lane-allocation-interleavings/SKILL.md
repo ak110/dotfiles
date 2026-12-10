@@ -1,5 +1,5 @@
 ---
-verified-digest: adaa08c77c6b7dc6d4304bcd724ba07329e178d5514fc5455cde49dcac3162b8
+verified-digest: 8b7a125b85e51ad36fb5ee97118038ef20057ff3f34b751b1af9b5cb3382a2e0
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -101,6 +101,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 同じ割当の再開（`lane_create.create`の再利用）が前の回の返却の記録を消す経路も足し、シナリオ`returned-reuse-vs-delete`を加えた全9シナリオ（50通り）で違反は無かった。
 返却の記録（`record_returns`）と回収を並行させるシナリオは無い。
 同日、この経路の回収を強制除去から、未commit・未追跡の変更を保持の理由にする除去へ改めた後にも全9シナリオ（50通り）を再実行し、違反は無かった。
+同日、返却の後に着手し直していないことを時刻の比較から履歴の順序（`lease.returned_from_processing`、最後の状態遷移が着手の直後の差し戻し）へ改めた後にも全9シナリオ（50通り）を再実行し、違反は無かった。
+このシナリオは返却の判定を差し替えるため、履歴の読み取りそのものは範囲外で、`lane_cleanup_test.py`の試験で確かめる。
 WIの採否・差し戻し・着手（private-notesの更新）と回収を並行させるシナリオは無い。
 最終の判定と作業ツリーの除去の間にWIを開き直した順序は、強制しない`git worktree remove`が除去の時点の未commitの変更を拒むことを`lane_cleanup_test.py`の試験で確かめた。
 

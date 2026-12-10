@@ -617,9 +617,47 @@ def _commit_times(
     return times
 
 
-def last_start_times(private_notes: pathlib.Path, paths: list[pathlib.Path]) -> dict[str, datetime.datetime]:
-    """項目ごとの最後の着手のcommitの時刻。履歴を読めない項目は含めない。  pyfltr: allow-comment"""
-    return {name: started for name, (started, _updated) in _commit_times(private_notes, paths).items() if started is not None}
+_OTHER_TRANSITIONS = ("chore: hold ", "chore: unhold ", "chore: process ", "chore: remove ")
+
+
+def _transition_event(subject: str) -> str | None:
+    """commitの件名から項目の状態遷移を分類する。内容の編集など遷移でないcommitはNone。  pyfltr: allow-comment"""
+    if subject.startswith("chore: start processing "):
+        return "start"
+    if subject.startswith("chore: return ") and subject.endswith(" to inbox"):
+        return "return"
+    if subject.startswith(_OTHER_TRANSITIONS) or subject.endswith(" processing owner(s)"):
+        return "other"
+    return None
+
+
+def returned_from_processing(private_notes: pathlib.Path, paths: list[pathlib.Path]) -> set[str]:
+    """最後の状態遷移が着手の直後のinboxへの差し戻しである項目名。履歴を読めない項目は含めない。
+
+    時計に依らず履歴の順序で判定し、差し戻しの後の着手・保留・採否を同じ秒や別ホストでも見落とさない。 pyfltr: allow-comment
+    """
+    relative = [path.relative_to(private_notes).as_posix() for path in paths]
+    names = {path.name for path in paths}
+    result = _git_command.run(
+        ["log", f"--max-count={_LEGACY_LOG_LIMIT}", "--format=%x1e%s", "--name-only", "-z", "HEAD", "--", *relative],
+        cwd=private_notes,
+        capture_output=True,
+        text=True,
+        timeout=5.0,
+        recover_stale_lock=False,
+    )
+    if result.returncode:
+        return set()
+    events: dict[str, list[str]] = {name: [] for name in names}
+    for block in result.stdout.split("\x1e")[1:]:
+        subject, _, files = block.partition("\n")
+        if (event := _transition_event(subject.strip("\0"))) is None:
+            continue
+        for raw in files.strip("\n\0").split("\0"):
+            name = pathlib.PurePosixPath(raw).name
+            if name in events and len(events[name]) < 2:
+                events[name].append(event)
+    return {name for name, newest in events.items() if newest == ["return", "start"]}
 
 
 def unleased(private_notes: pathlib.Path) -> tuple[Unleased, ...]:

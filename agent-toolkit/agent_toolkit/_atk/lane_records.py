@@ -644,13 +644,14 @@ def settled_wis(record: dict[str, typing.Any], names: set[str]) -> set[str]:
     """統合の記録の外で処置を終えた割当のWI（今の採否が確定したか、返却の後に着手し直していないinboxのWI）を返す。
 
     統合入力で採否を省いたWIを後から採否したり、成果を残さずに返したりしたレーンを、強制なしで回収できるようにする。
-    状態・着手の時刻を読めないWIは処置済みに数えず、回収を保持させる。 pyfltr: allow-comment
+    返却は、最後の状態遷移が着手の直後の差し戻しであることを履歴の順序で確かめる。
+    状態・履歴を読めないWIは処置済みに数えず、回収を保持させる。 pyfltr: allow-comment
     """
     notes = private_notes.default_private_notes()
     returned = {
-        str(entry["wi"]): float(entry["at"])
+        str(entry["wi"])
         for entry in record.get(RETURNED_KEY, [])
-        if isinstance(entry, dict) and isinstance(entry.get("wi"), str) and isinstance(entry.get("at"), (int, float))
+        if isinstance(entry, dict) and isinstance(entry.get("wi"), str)
     }
     settled: set[str] = set()
     inbox: list[pathlib.Path] = []
@@ -665,12 +666,7 @@ def settled_wis(record: dict[str, typing.Any], names: set[str]) -> set[str]:
             settled.add(name)
         elif state == "inbox" and name in returned and path is not None:
             inbox.append(path)
-    starts = _lease.last_start_times(notes, inbox) if inbox else {}
-    for path in inbox:
-        started = starts.get(path.name)
-        if started is not None and started.timestamp() <= returned[path.name]:
-            settled.add(path.name)
-    return settled
+    return settled | (_lease.returned_from_processing(notes, inbox) if inbox else set())
 
 
 def require_writable(record: dict[str, typing.Any], callers: frozenset[str]) -> None:
