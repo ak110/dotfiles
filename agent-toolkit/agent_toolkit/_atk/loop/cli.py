@@ -439,15 +439,29 @@ def build_judgment_parser(parser: argparse.ArgumentParser) -> None:
         help="レーンを増やさない理由、交代の後も有効な判断（directive）",
     )
     value = parser.add_mutually_exclusive_group(required=True)
-    value.add_argument("--text", help="表示する短い本文。directiveは記録を足し、取り消しに使うIDを示す")
+    value.add_argument(
+        "--text",
+        help="表示する短い本文。directiveは記録を足し、取り消しに使うIDを示す。--replaceと併せると既存の判断を置き換える",
+    )
     value.add_argument("--clear", action="store_true", help="記録を取り消す。directiveは--idで指した1件を外す")
     parser.add_argument("--id", dest="directive_id", help="--clearで外すdirectiveのID（dir-<番号>）")
+    parser.add_argument(
+        "--replace",
+        dest="replace_id",
+        metavar="ID",
+        help=(
+            "--textのdirectiveで、記録中の判断ID（dir-<番号>）を新しい判断へ1回の書き込みで置き換える。"
+            "件数の上限に達していても使え、失敗した時は元の記録を変えない。新しいIDを示す"
+        ),
+    )
 
 
 def cmd_judgment(args: argparse.Namespace) -> int:
     text = "" if args.clear else args.text.strip()
     if not text and not args.clear:
         raise ValueError("判断の本文を指定するか、--clearで記録を取り消す")
+    if args.replace_id is not None and (args.field != "directive" or args.clear):
+        raise ValueError("--replaceはdirectiveの--textと併せて使う")
     if args.field != "directive":
         if args.directive_id is not None:
             raise ValueError("--idはdirectiveの取り消しだけに使う")
@@ -459,6 +473,15 @@ def cmd_judgment(args: argparse.Namespace) -> int:
             raise ValueError("外すdirectiveを--id <ID>で指定する")
         released = judgment.release_directive(runner.root(), _own_session(), args.directive_id)
         outcome.report_success(f"判断{args.directive_id}を外した（{_summary(released)}）。次の後任の契約から消える")
+        return 0
+    if args.replace_id is not None:
+        if args.directive_id is not None:
+            raise ValueError("--idは--clearで外す時だけに使い、置き換える判断は--replace <ID>で指す")
+        ident, replaced = judgment.replace_directive(runner.root(), _own_session(), args.replace_id, text)
+        outcome.report_success(
+            f"判断{args.replace_id}（{_summary(replaced)}）を判断{ident}（{_summary(text)}）に置き換えた。"
+            "交代の後の後任の契約には新しい判断が載る"
+        )
         return 0
     ident = judgment.add_directive(runner.root(), _own_session(), text)
     outcome.report_success(f"判断{ident}を記録した（{_summary(text)}）。交代の後の後任の契約に載る")

@@ -16,6 +16,7 @@ import re
 import pytest
 
 from agent_toolkit._atk.loop import cli, message_box, runner, supervisor_lines
+from agent_toolkit._atk.loop import judgment as judgment_module
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ops  # noqa: F401  # pylint: disable=unused-import
 from agent_toolkit._common import private_notes as _private_notes
@@ -302,6 +303,65 @@ def test_orchestrator_directive_reaches_every_successor_until_cleared(
     assert ident not in ops.contracts[-1]
     with pytest.raises(ValueError, match=ident):
         judgment(supervisor.state.orchestrator, "directive", "--clear", "--id", ident)
+
+
+def test_a_full_directive_record_is_updated_by_replacing_one_directive(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], started
+) -> None:
+    """上限の20件でも既存の判断を1件置き換えられ、後任には新しい判断と他の19件が渡る。  pyfltr: allow-comment
+
+    2026-12-11に満杯の記録で判断の追加が2回拒まれ、改めた指示を後任へ渡せなかった。失敗した置換と、対象を指さない
+    21件目の追加は記録を変えない。
+    pyfltr: allow-comment
+    """
+    directory = tmp_path / "supervisor"
+    monkeypatch.setattr(runner, "root", lambda: directory)
+    supervisor, first = started()
+    parser = argparse.ArgumentParser(exit_on_error=False)
+    cli.build_judgment_parser(parser)
+
+    def judgment(session: str, *argv: str) -> str:
+        monkeypatch.setattr(cli, "_own_session", lambda: session)
+        assert cli.cmd_judgment(parser.parse_args(list(argv))) == 0
+        return capsys.readouterr().out
+
+    idents = []
+    for number in range(judgment_module.DIRECTIVE_LIMIT):
+        out = judgment(first, "directive", "--text", f"判断{number:02d}: lane-{number:02d}の条件")
+        found = re.search(r"判断(dir-\d+)を記録した", out)
+        assert found, out
+        idents.append(found.group(1))
+    path = directory / "judgment.json"
+    before = path.read_bytes()
+
+    with pytest.raises(ValueError, match="--replace"):
+        judgment(first, "directive", "--text", "21件目は対象を指さないので拒む")
+    with pytest.raises(ValueError, match="dir-999"):
+        judgment(first, "directive", "--text", "無い対象は置き換えない", "--replace", "dir-999")
+    with pytest.raises(ValueError, match="文字以内"):
+        judgment(first, "directive", "--text", "長" * (judgment_module.TEXT_LIMIT + 1), "--replace", idents[3])
+    with pytest.raises(ValueError, match="現在のオーケストレーター"):
+        judgment("someone-else", "directive", "--text", "現職以外は置き換えない", "--replace", idents[3])
+    with pytest.raises(ValueError, match="--replace"):
+        judgment(first, "directive", "--clear", "--replace", idents[3])
+    assert path.read_bytes() == before
+
+    out = judgment(first, "directive", "--text", "判断03改: lane-03は候補のCIだけを待つ（新しい証拠）", "--replace", idents[3])
+    found = re.search(r"を判断(dir-\d+)（.*に置き換えた", out)
+    assert found, out
+    replacement = found.group(1)
+    assert replacement not in idents and idents[3] in out and "lane-03の条件" in out and "新しい証拠" in out
+    rows = judgment_module.directives(directory)
+    assert rows is not None and len(rows) == judgment_module.DIRECTIVE_LIMIT
+    assert [row["id"] for row in rows] == [*idents[:3], *idents[4:], replacement]
+
+    ops.status[first] = "failed"
+    supervisor.step(NOW + 700, "gen-2")
+    assert supervisor.state.orchestrator not in (None, first)
+    contract = ops.contracts[-1]
+    assert f"[{replacement}]" in contract and "新しい証拠" in contract
+    assert f"[{idents[3]}]" not in contract and "lane-03の条件" not in contract
+    assert all(f"[{ident}]" in contract for index, ident in enumerate(idents) if index != 3)
 
 
 def test_worker_improvements_carry_how_the_receiving_turn_handles_them(
