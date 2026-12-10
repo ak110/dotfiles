@@ -93,7 +93,7 @@ batchの失敗の報告は`agent-toolkit:review-session-batch/SKILL.md`「分析
 - 毎回`- 所要時間: <時間または計測できない理由>（目標との差: <差または算出できない理由>）`を1行。
 - 毎回`- 費用確認: <資源使用の比較材料を確認した結論>`を1行。
 - 毎回`- 振り返り自体の改善: <処置、AWIまたは改善不要の根拠>`を1行（本書「振り返り結果報告のフォーマット」の判断に従う）。
-- process-loopを含むbatchでは、`references/report-formats-retrospective.md`の「process-loopの品質」の行を置く。
+- process-loopを含むbatchでは、`agent-toolkit:review-session-report/references/report-formats-retrospective.md`の「process-loopの品質」の行を置く。
   対象範囲に事象が0件の時と、必要な記録が未観測の時も区別して書く。
 - 見直した採用済みAWIごとの「効果を確認」「効果不足」「適用機会なし」と、根拠、是正AWI（無ければ「なし」）。
 - 未実施か失敗の場合は`- 振り返り未完了: <理由>`を1行（理由は本書「未実施と失敗の報告」の規定値に限る）。

@@ -34,14 +34,18 @@ def test_candidates_include_removed_comment_late_answer_and_new_conversation(tmp
     scope = tmp_path / "prepared"
     bundle = scope / "bundle"
     bundle.mkdir(parents=True)
-    event = {"candidate_kind": "user-intervention", "locators": [{"record": "codex:source", "line": 54}]}
-    (bundle / "review-index.jsonl").write_text(json.dumps(event), encoding="utf-8")
+    event = {
+        "candidate_kind": "user-intervention",
+        "locators": [{"record": "codex:source", "line": 54}],
+        "text": "指摘\u2028本文",
+    }
+    (bundle / "review-index.jsonl").write_text(json.dumps(event, ensure_ascii=False), encoding="utf-8")
     for name, rows in (
         (
             "timeline",
             [
                 {"kind": "assistant", "phase": "commentary", "line": 55, "text": "処置は残っている。"},
-                {"kind": "assistant", "phase": "final", "line": 56, "text": "まだ解消していない。"},
+                {"kind": "assistant", "phase": "final", "line": 56, "text": "途中結果\u2029まだ解消していない。"},
                 {"kind": "assistant", "phase": "final", "line": 58, "text": "すべて完了しました。"},
             ],
         ),
@@ -49,12 +53,12 @@ def test_candidates_include_removed_comment_late_answer_and_new_conversation(tmp
             "conversation",
             [
                 {"kind": "tool-call", "line": 57, "tool": "AskUserQuestion", "call_id": "unanswered"},
-                {"kind": "utterance", "role": "assistant", "line": 59, "text": "ブランチを指定してください。"},
+                {"kind": "utterance", "role": "assistant", "line": 59, "text": "入力\u0085ブランチを指定してください。"},
             ],
         ),
     ):
         (bundle / f"{name}.jsonl").write_text(
-            "".join(json.dumps({**row, "record": "codex:source"}) + "\n" for row in rows), encoding="utf-8"
+            "".join(json.dumps({**row, "record": "codex:source"}, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8"
         )
     target = {"session_id": "source", "candidates_path": str(scope / "candidates.md")}
     old = review_quality.QualityBatch(id="old", notes_revision=previous, observations=(), decisions=())

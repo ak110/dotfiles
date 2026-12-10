@@ -13,20 +13,26 @@ from agent_toolkit._common import atomic_file, review_quality, session_review
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="保存済みの品質判定を期間で比較する")
-    stages = parser.add_subparsers(dest="stage", required=True)
+    stages = parser.add_subparsers(dest="stage", required=True, help="候補の抽出、判定結果の保存、期間の集計を選ぶ")
     prepare = stages.add_parser("prepare")
-    prepare.add_argument("--manifest", type=pathlib.Path, required=True)
-    prepare.add_argument("--since", required=True)
-    prepare.add_argument("--output", type=pathlib.Path, required=True)
+    prepare.add_argument("--manifest", type=pathlib.Path, metavar="PATH", required=True, help="振り返りbatchの実行記録")
+    prepare.add_argument("--since", required=True, help="候補を取得する最も早い時刻。時差付きISO 8601")
+    prepare.add_argument("--output", type=pathlib.Path, metavar="PATH", required=True, help="候補と欠測を書き出すJSONファイル")
     finalize = stages.add_parser("record")
-    finalize.add_argument("--prepared", type=pathlib.Path, required=True)
-    finalize.add_argument("--judgments", type=pathlib.Path, required=True)
-    finalize.add_argument("--output", type=pathlib.Path, required=True)
+    finalize.add_argument("--prepared", type=pathlib.Path, metavar="PATH", required=True, help="prepareが生成した候補JSON")
+    finalize.add_argument(
+        "--judgments", type=pathlib.Path, metavar="PATH", required=True, help="観測範囲と候補の判定を記したJSON"
+    )
+    finalize.add_argument(
+        "--output", type=pathlib.Path, metavar="PATH", required=True, help="検査済みの判定を保存するprocess-loop-quality.json"
+    )
     summarize = stages.add_parser("summary")
-    summarize.add_argument("--notes", type=pathlib.Path, required=True)
-    summarize.add_argument("--since", required=True)
-    summarize.add_argument("--until", required=True)
-    summarize.add_argument("--include", type=pathlib.Path)
+    summarize.add_argument(
+        "--notes", type=pathlib.Path, metavar="DIR", required=True, help="振り返り報告が保存されたprivate-notes"
+    )
+    summarize.add_argument("--since", required=True, help="集計期間に含める開始時刻。時差付きISO 8601")
+    summarize.add_argument("--until", required=True, help="集計期間に含めない終了時刻。時差付きISO 8601")
+    summarize.add_argument("--include", type=pathlib.Path, metavar="PATH", help="報告の保存前だけ集計に加える今回の判定JSON")
     args = parser.parse_args(argv)
     try:
         if args.stage == "prepare":
