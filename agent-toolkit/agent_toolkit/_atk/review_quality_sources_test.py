@@ -1,0 +1,120 @@
+import datetime
+import json
+import pathlib
+
+import pytest
+
+from agent_toolkit._atk import review_quality_sources as sources
+from agent_toolkit._common import review_quality
+from agent_toolkit._testing import git_repository as git
+
+leaf_git_commands = git.leaf_git_commands
+_COMMENT = "20261210-100000-001.md"
+_ANSWER = "20261210-100001-001.md"
+_REPORT = "20261210-100002-001"
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_candidates_include_removed_comment_late_answer_and_new_conversation(tmp_path: pathlib.Path) -> None:
+    notes = git.init_repository(
+        tmp_path / "notes",
+        files={f"2026/12/{_COMMENT}": "# Fix\n", f"2026/12/{_ANSWER}": "# Question\n"},
+        commit_message="WI",
+    )
+    previous = git.git_output(notes, "rev-parse", "HEAD")
+    comment = notes / "2026" / "12" / _COMMENT
+    comment.write_text("# Fix\n\n## ユーザーコメント\n\n動かない。\n", encoding="utf-8")
+    git.commit_all(notes, "comment received")
+    comment.write_text("# Fix\n\n## ユーザーコメント\n\n動かない。\n\nさらに別の指摘。\n", encoding="utf-8")
+    git.commit_all(notes, "second comment received")
+    comment.write_text("# Fix\n\n## ユーザー指摘の逐語引用\n\n> 動かない。\n", encoding="utf-8")
+    git.commit_all(notes, "comment moved")
+    (notes / "2026" / "12" / _ANSWER).write_text("# Question\n\n## 回答\n\n別の不良がある。\n", encoding="utf-8")
+    git.commit_all(notes, "answered")
+    scope = tmp_path / "prepared"
+    bundle = scope / "bundle"
+    bundle.mkdir(parents=True)
+    event = {"candidate_kind": "user-intervention", "locators": [{"record": "codex:source", "line": 54}]}
+    (bundle / "review-index.jsonl").write_text(json.dumps(event), encoding="utf-8")
+    for name, rows in (
+        (
+            "timeline",
+            [
+                {"kind": "assistant", "phase": "commentary", "line": 55, "text": "処置は残っている。"},
+                {"kind": "assistant", "phase": "final", "line": 56, "text": "まだ解消していない。"},
+                {"kind": "assistant", "phase": "final", "line": 58, "text": "すべて完了しました。"},
+            ],
+        ),
+        (
+            "conversation",
+            [
+                {"kind": "tool-call", "line": 57, "tool": "AskUserQuestion", "call_id": "unanswered"},
+                {"kind": "utterance", "role": "assistant", "line": 59, "text": "ブランチを指定してください。"},
+            ],
+        ),
+    ):
+        (bundle / f"{name}.jsonl").write_text(
+            "".join(json.dumps({**row, "record": "codex:source"}) + "\n" for row in rows), encoding="utf-8"
+        )
+    target = {"session_id": "source", "candidates_path": str(scope / "candidates.md")}
+    old = review_quality.QualityBatch(id="old", notes_revision=previous, observations=(), decisions=())
+    output = sources.candidates(notes, [target], [old], "2026-12-01T00:00:00+00:00")
+    assert {row["kind"] for row in output["candidates"]} == {
+        "user-intervention",
+        "awi-comment",
+        "uwi-answer",
+        "completion-review",
+        "question-sent",
+    }
+    completions = [row for row in output["candidates"] if row["kind"] == "completion-review"]
+    assert {(row["location"]["line"], row["mentions_unfinished"]) for row in completions} == {(56, True), (58, False)}
+    assert {row["location"]["line"] for row in output["candidates"] if row["kind"] == "question-sent"} == {57, 59}
+    assert {row["text"] for row in output["candidates"] if row["kind"] == "awi-comment"} == {
+        "動かない。",
+        "さらに別の指摘。",
+    }
+    assert output["gaps"] == []
+    when = datetime.datetime(2026, 12, 10, tzinfo=datetime.UTC)
+    assessment = review_quality.Decision(
+        id="one",
+        at=when,
+        observed_at=when,
+        status="confirmed",
+        axes=("user-defect",),
+        evidence=tuple(row["id"] for row in output["candidates"]),
+        references=("codex:source:54",),
+    )
+    observation = review_quality.Observation(
+        id="window",
+        since=when,
+        until=when + datetime.timedelta(days=1),
+        channels=dict.fromkeys(review_quality.CHANNELS, False),
+        checkpoints={},
+    )
+    report = review_quality.QualityBatch(
+        id="report", notes_revision=output["notes_revision"], observations=(observation,), decisions=(assessment,)
+    )
+    (notes / "2026" / "12" / f"{_REPORT}.md").write_text(
+        "---\nsource: run-skill\nrun_skill_report: true\nrun_skill_run_id: report\n"
+        "scope: agent-toolkit:review-session batch\n---\n\n# report\n",
+        encoding="utf-8",
+    )
+    path = notes / "attachments" / _REPORT / sources.ATTACHMENT
+    path.parent.mkdir(parents=True)
+    path.write_text(report.model_dump_json(), encoding="utf-8")
+    git.commit_all(notes, "saved quality report")
+    saved = sources.reports(notes)
+    assert saved == [report]
+    assert sources.committed_report(notes, report.id, report.notes_revision)
+    assert not sources.committed_report(notes, report.id, previous)
+    repeated = sources.candidates(notes, [target], saved, "2026-12-01T00:00:00+00:00")
+    assert repeated["candidates"] == []
+    comment.unlink()
+    (notes / "2026" / "12" / _ANSWER).unlink()
+    (bundle / "review-index.jsonl").unlink()
+    git.commit_all(notes, "source files no longer available")
+    assert sources.reports(notes) == [report]
+    assert (
+        review_quality.summarize(sources.reports(notes), when, when + datetime.timedelta(days=1))["observed"]["user-defect"]
+        == 1
+    )

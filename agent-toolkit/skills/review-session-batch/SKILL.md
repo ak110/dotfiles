@@ -52,6 +52,7 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
    同じ原因をセッション横断で整理し、対象IDと候補IDの組で出典を保つ。
    対象の行に結論と状態を書いてから、次の対象の`conversation_path`を読む。
    採否集計や横断整理の結果も、確定状況とともに横断の集計欄へその都度書く。
+   process-loopの品質は[品質の集計](references/process-loop-quality.md)で判定を保存し、原資料を再読せず期間比較する。
    - ユーザーが終了を求めたメインの会話では、引き受けた未完了の要求を会話原本で確認する。
      終了の指示だけでは取り下げとみなさない。
      明示的に取り下げられた要求、既存のWIに載っている要求、後任が引き受けた要求は新規登録しない。
@@ -125,6 +126,8 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
    所要時間の目標、計測の起点と終点、超過の分析は、`agent-toolkit:review-session-cost/SKILL.md`「所要時間の分析と改善」にあるbatchの定義に従う。
 4. 対象一覧、登録したAWI、見送り、費用確認を対象IDと対応付けて報告の本文を確定する。
    部分分析の対象は、その限界と、欠測の記録ID・物理行・件数も同じ本文に書く。
+   batch自身の改善は対象ごとではなく、batch全体で1回、`agent-toolkit:review-session`の工程6の手順2で点検して報告する。
+   途中で気付いた自分の誤りは同スキル「モードと進め方」に従う。
 5. batchのメインがreport-to-userの工程で、結果を報告用UWI 1件へ保存する。
    本文は`agent-toolkit:review-session-report`を起動し、同スキルの区分の使い分けと必須の候補の扱いに従って書く。
    書式は`agent-toolkit:review-session-report/references/report-formats-retrospective.md`の振り返り結果報告である。
