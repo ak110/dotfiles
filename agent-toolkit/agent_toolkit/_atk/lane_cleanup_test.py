@@ -866,14 +866,18 @@ def test_delete_keeps_lane_whose_returned_wi_is_not_proven_settled(
     )
     at = int(time.time())
     if case != "返却の記録なし":
-        # 同じ秒の再着手を含め、返却の記録を後続のcommitと同じ秒（小数秒は後）に置く。  # pyfltr: allow-comment
-        lane_records.record_returns({_RETURNED}, at + 0.9)
+        # 着手と差し戻しのcommitを置いてから返却を記録し、後続のcommitと同じ秒（小数秒は後）にする。  # pyfltr: allow-comment
+        path = wi_entry_files.entry_path(notes, _RETURNED)
+        for subject in ("chore: start processing 1 entry", "chore: return 1 entry to inbox"):
+            path.write_text(path.read_text(encoding="utf-8") + f"\n{subject}\n", encoding="utf-8")
+            _notes_commit(notes, subject, at)
+        assert lane_records.record_returns({_RETURNED}, at + 0.9) == ["lane-01"]
     if case == "返却の後に着手し直した":
         path = wi_entry_files.entry_path(notes, _RETURNED)
         path.write_text(path.read_text(encoding="utf-8") + "\n再着手\n", encoding="utf-8")
         _notes_commit(notes, "chore: start processing 1 entry", at)
     elif case == "同じ秒に着手し直して保留から戻した":
-        # 再着手・保留・保留解除を返却と同じ秒にし、時刻でなく履歴の順序で見分けることを確かめる。  # pyfltr: allow-comment
+        # 再着手・保留・保留解除を返却と同じ秒にし、時刻でなく遷移の通し番号で見分ける。  # pyfltr: allow-comment
         path = wi_entry_files.entry_path(notes, _RETURNED)
         for subject in ("chore: start processing 1 entry", "chore: hold 1 entry", "chore: unhold 1 entry"):
             path.write_text(path.read_text(encoding="utf-8") + f"\n{subject}\n", encoding="utf-8")
@@ -893,6 +897,56 @@ def test_delete_keeps_lane_whose_returned_wi_is_not_proven_settled(
     if case != "元のレーンにだけ成果がある":
         assert _RETURNED in held["retained"][0]["reason"]
         assert _ADOPTED not in held["retained"][0]["reason"], "採否済みのWIは未処置に挙げない"
+
+
+def test_return_on_another_host_after_restart_does_not_reuse_the_old_return(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None
+) -> None:
+    """返却の後に再着手し、別ホスト（この登録を持たない）で差し戻した処理回を、古い返却の記録で回収しない。
+
+    2026-12-10の実行レビューの再現（件名の並びだけで判定した版は終了0で作業ツリーを消した）。 pyfltr: allow-comment
+    """
+    _repo, record, worktree, notes = _settle_later(
+        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "processing"}, selection=False
+    )
+    location = pathlib.Path(record["record_path"])
+
+    def transition(action: str) -> list[str]:
+        return wi_transitions.transition_entries(
+            notes, action=action, filenames=[_RETURNED], now=datetime.datetime.now(datetime.UTC), skip_push=True
+        )
+
+    assert transition("return-to-inbox") == [_RETURNED]
+    original = json.loads(location.read_text(encoding="utf-8"))[lane_records.RETURNED_KEY]
+    assert transition("start-processing") == [_RETURNED]
+    with monkeypatch.context() as remote:
+        remote.setattr(lane_records, "list_resources", lambda: {"records": []})
+        assert transition("return-to-inbox") == [_RETURNED]
+    assert json.loads(location.read_text(encoding="utf-8"))[lane_records.RETURNED_KEY] == original
+
+    code, held, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+
+    assert (code, worktree.exists()) == (1, True), (held, stderr)
+    assert _RETURNED in held["retained"][0]["reason"]
+
+
+def test_owner_update_before_the_return_does_not_cancel_it(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None
+) -> None:
+    """状態を変えない所有者の更新のcommitを挟んでも、同じ処理回の差し戻しで通常の回収ができる。  pyfltr: allow-comment"""
+    _repo, _record, worktree, notes = _settle_later(
+        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "processing"}, selection=False
+    )
+    path = wi_entry_files.entry_path(notes, _RETURNED)
+    path.write_text(path.read_text(encoding="utf-8") + "\n所有者の更新\n", encoding="utf-8")
+    _notes_commit(notes, "chore: update 1 processing owner(s)", int(time.time()))
+    assert wi_transitions.transition_entries(
+        notes, action="return-to-inbox", filenames=[_RETURNED], now=datetime.datetime.now(datetime.UTC), skip_push=True
+    ) == [_RETURNED]
+
+    code, result, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+
+    assert (code, worktree.exists()) == (0, False), (result, stderr)
 
 
 def test_delete_keeps_finalized_lane_with_omitted_wi_still_undecided(

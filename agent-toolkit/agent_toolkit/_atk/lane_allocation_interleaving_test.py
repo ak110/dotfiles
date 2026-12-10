@@ -181,7 +181,7 @@ def _returned(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str
     notes = tmp_path / "notes"
     wi_entry_files.entry_path(notes, name).write_text("---\ntype: awi\nstate: inbox\n---\n\n# 返したWI\n", encoding="utf-8")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    monkeypatch.setattr(lease, "returned_from_processing", lambda _notes, paths: {path.name for path in paths})
+    monkeypatch.setattr(lease, "transition_positions", lambda _notes, paths: {path.name: (2, "return") for path in paths})
     assert lane_records.record_returns({name}, time.time()) == [_LANE_X]
 
 

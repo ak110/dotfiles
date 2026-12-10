@@ -1,5 +1,5 @@
 ---
-verified-digest: c57688b154500a3d2a62bdbff809a3859f25b24d76d049cb7cfd95fa3c9d4bcb
+verified-digest: 6804c1a2baceb3d6ffde8d90acb798a89d8b0ace84319c9dd6473c36258ec074
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -280,4 +280,6 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   この網羅検査の主体は`transitions.py`を通らないため、確かめたのはGit同期の順序と性質が保たれることだけである。
   返却の記録（private-notesのロック中に待たずに取るレーンのロック）と回収の競合は対象外である。
   それは`lane-allocation-interleavings`の`returned-reuse-vs-delete`と、`lane_cleanup_test.py`の入口別の試験で確かめた。
+  同日、個別の差し戻しでも返却の記録をprivate-notesのロックの中へ移し、記録の時に履歴を読むようにした。
+  commitの単位、`push_pending`、Gitの更新の操作と順序は変えていないため、Linuxで`shared-clone`（17通り）を実行して違反は無く、補助試験と遷移の試験655件の成功を確かめて記録を進めた。
   裏の同期と一括の補助試験も26件成功した。

@@ -75,18 +75,27 @@ def _registered(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, lane_id
     return path
 
 
+def _positions(monkeypatch: pytest.MonkeyPatch, *results: dict[str, tuple[int, str]]) -> None:
+    """返却を記録する時に読む状態遷移の通し番号を、呼び出しごとに順に返す。  pyfltr: allow-comment"""
+    remaining = list(results)
+    monkeypatch.setattr(lane_records._lease, "unique_dated_entry_path", lambda _notes, name: pathlib.Path(name))  # noqa: SLF001  # pylint: disable=protected-access
+    monkeypatch.setattr(lane_records._lease, "transition_positions", lambda _notes, _paths: remaining.pop(0))  # noqa: SLF001  # pylint: disable=protected-access
+
+
 def test_returns_are_recorded_only_in_lanes_allocating_the_wi_and_replace_older_ones(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner = _registered(monkeypatch, tmp_path, "lane-20261207-133253-001", [_DEFERRED, _WORKING])
     other = _registered(monkeypatch, tmp_path, "lane-20261207-140000-001", ["20261207-150000-001.md"])
     before = other.read_bytes()
+    _positions(monkeypatch, {_DEFERRED: (2, "return")}, {_DEFERRED: (4, "return")}, {_DEFERRED: (5, "start")})
 
     assert lane_records.record_returns({_DEFERRED}, 100.0) == ["lane-20261207-133253-001"]
     assert lane_records.record_returns({_DEFERRED}, 200.0) == ["lane-20261207-133253-001"]
+    assert lane_records.record_returns({_DEFERRED}, 300.0) == [], "最後の遷移が差し戻しでなければ残さない"
 
     record = json.loads(owner.read_text(encoding="utf-8"))
-    assert record[lane_records.RETURNED_KEY] == [{"wi": _DEFERRED, "at": 200.0}], "最後の返却だけを残す"
+    assert record[lane_records.RETURNED_KEY] == [{"wi": _DEFERRED, "at": 200.0, "transitions": 4}], "最後の返却だけを残す"
     assert record["wis"] == [_DEFERRED, _WORKING], "割当とWIは変えない"
     assert other.read_bytes() == before
 
@@ -96,6 +105,7 @@ def test_return_during_integration_warns_and_keeps_the_return(
 ) -> None:
     """統合中で登録を書けなくても差し戻しは成立したまま、発火元付きの警告で保持される理由を示す。  pyfltr: allow-comment"""
     path = _registered(monkeypatch, tmp_path, "lane-20261207-133253-001", [_DEFERRED])
+    _positions(monkeypatch, {_DEFERRED: (2, "return")})
     with lane_records.lane_locked(path):
         wi_transitions._record_lane_returns([_DEFERRED])  # noqa: SLF001  # pylint: disable=protected-access
     error = capsys.readouterr().err

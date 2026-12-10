@@ -284,7 +284,8 @@ def transition_entries(
             mutation.commit_guarded(message, changed, lease_check)
         else:
             mutation.commit(message, changed)
-    _record_lane_returns(returned)
+        # 差し戻しの通し番号を、他の遷移が挟まらないprivate-notesのロックの中で残す。  # pyfltr: allow-comment
+        _record_lane_returns(returned)
     return [path.name for path in paths]
 
 
