@@ -179,7 +179,7 @@ toolkitのClaudeの依存の配列を、Agent Pluginsのルートのマニフェ
 
 ## エージェント向け文書の技術的条文
 
-観測に基づく技術的条文の新設と改訂は、`agent-basics:writing-standards/SKILL.md`「エージェント向け文書の技術的条文」に従い、このリポジトリでは次のとおり記録する。
+観測に基づく技術的条文の新設と改訂は、`agent-basics:evidence-standards/SKILL.md`「エージェント向け文書の技術的条文」に従い、このリポジトリでは次のとおり記録する。
 
 1. 観測の記録は`docs/development/audit-records.md`の索引から選ぶ記録ファイルへ置き、見出しを`<ファイルパス>：<節名>：<日付>`とする。
    記録には観測日、観測時のバージョン、再検証の手段の3項目だけを書く。

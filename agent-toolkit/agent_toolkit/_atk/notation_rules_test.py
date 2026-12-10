@@ -10,7 +10,7 @@ import pytest
 pytestmark = pytest.mark.usefixtures("share_package_caches")
 
 _PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[3]
-_REPOSITORY_MARKDOWN = _PROJECT_ROOT / "agent-basics/skills/writing-standards/references/textlint-violations.md"
+_REPOSITORY_MARKDOWN = _PROJECT_ROOT / "agent-basics/skills/text-checks/references/textlint-violations.md"
 _REPOSITORY_PYTHON = pathlib.Path(__file__).resolve()
 
 

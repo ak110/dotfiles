@@ -14,7 +14,7 @@ JSONLのdiagnosticのmessages、commandのstatus・diagnosticsとsummaryの`comm
 出力の集計は同じ保存ファイルを使い、件数0だけから診断の不在を判断しない。
 導入済みパッケージの同関数も読み、要約が数える値と診断の生成を確かめる。
 
-## agent-basics/skills/writing-standards/SKILL.md：実行結果の検証：2026年10月9日
+## agent-basics/skills/evidence-standards/SKILL.md：実行結果の検証：2026年10月9日
 
 2026年10月9日、Codex CLI 0.162.0の公式ソース（タグ`rust-v0.162.0`）を読解した記録に基づく。
 `codex-rs/exec/src/cli.rs`の`--ephemeral`と`codex-rs/exec/src/lib.rs`の適用はセッションの永続化を抑止する。
@@ -27,7 +27,7 @@ JSONLのdiagnosticのmessages、commandのstatus・diagnosticsとsummaryの`comm
 外部認証情報を隔離先へ複製しない。
 通常利用と既存のテスト隔離へ一律の隔離を追加する根拠にはしない。
 
-## agent-basics/skills/writing-standards/SKILL.md：実行結果の検証：2026年10月18日（1）
+## agent-basics/skills/evidence-standards/SKILL.md：実行結果の検証：2026年10月18日（1）
 
 観測した日付は2026年10月18日、バージョンはClaude Code 2.1.302である。
 再検証では再開・分岐を伴わない新規の`claude -p`を空のmanaged-tempで起動する。
@@ -35,7 +35,7 @@ JSONLのdiagnosticのmessages、commandのstatus・diagnosticsとsummaryの`comm
 次に`--tools "" --strict-mcp-config --mcp-config '{"mcpServers":{}}'`も指定して実行する。
 両実行のstream-jsonの`system`/`init`にある`tools`と`mcp_servers`を比較する。
 
-## agent-basics/skills/writing-standards/SKILL.md：実行結果の検証：2026年10月18日（2）
+## agent-basics/skills/evidence-standards/SKILL.md：実行結果の検証：2026年10月18日（2）
 
 観測した日付は2026年10月18日、バージョンはClaude Code 2.1.302とcodex-cli 0.163.0である。
 `atk wi process-loop`と`atk run-skill`の可用性確認の固定プロンプトで、変更前の起動形（本作業の候補のモデルとeffortの通常起動）と変更後の軽量起動を1回ずつ比べた。

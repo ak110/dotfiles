@@ -41,7 +41,7 @@ Pythonは `_agents_server/` と明記したファイルを除き `agent-toolkit/
 | Codex 0.171.0 | `codex exec --remote`／cwd変更時の権限プロファイル／旧ターンの承認取消防止 → `host-codex.md` 109–140、`confirmation.md`「承認源と適用範囲」「回答の受領」 | 維持。Remote app-serverに切り替えても対象・権限は現在のホストから確認し、元の質問と実回答が一致して初めて承認とする。remote接続・cwd移動・遅着イベントは未観測。 |
 | Codex 0.171.0（条件付） | Cloudのplugin/skillカタログ・同梱hook信頼/配送・モデル要求hook → `agent-toolkit:atk-mode/references/agent-documents.md`「配送範囲表」（記録時に指した資料は2026年12月に削除）、`agent-basics:agent-document-standards/references/claude-hooks.md` 31–35、`rules_context_codex.py` 8–10 | 維持。配送表の未確認欄をCloudカタログ変更だけで埋めない。同梱hookも信頼確認、現在の登録はモデル要求hookへ依存しない。Cloudカタログ・信頼ダイアログ・モデルhook発火は未観測。 |
 | Codex 0.172.0 | 任意stdio初回起動 → `host-codex.md`「MCPツールの呼び出し」に反映。gRPC統一・ネストしたApps結果・JS preload・異OSルート → `host-codex.md` 68–107, 109–125、`operations.md` 31–38, 48–69 | 維持。手順は公開ツール名・スキーマと、診断＋構造化結果に従いgRPC設定やpreloadへ依存しない。Apps固有部分の消去や異OSのローカルパス変換を仮定しない。通信・Appsと異OS接続は未観測。 |
-| Codex 0.172.0 | `codex exec resume` の権限・cwd・root、prepared forkで親の承認証拠を渡さない、Apps別承認 → `host-codex.md` 109–140、`confirmation.md` 153–169、`agent-toolkit:delegate/references/subagent.md` 22–34、`agent-basics:writing-standards/SKILL.md`「実行結果の検証」 | 維持。保存状態の復元は現行の認可ではなく、forkでも依頼と許可された対象・外部作用を判断する。承認レビュー担当の設定もユーザー承認の代わりではない。resume・prepared fork・個別Apps承認は未観測。 |
+| Codex 0.172.0 | `codex exec resume` の権限・cwd・root、prepared forkで親の承認証拠を渡さない、Apps別承認 → `host-codex.md` 109–140、`confirmation.md` 153–169、`agent-toolkit:delegate/references/subagent.md` 22–34、`agent-basics:evidence-standards/SKILL.md`「実行結果の検証」 | 維持。保存状態の復元は現行の認可ではなく、forkでも依頼と許可された対象・外部作用を判断する。承認レビュー担当の設定もユーザー承認の代わりではない。resume・prepared fork・個別Apps承認は未観測。 |
 | Codex 0.172.0 | 親中断とメールボックス → `agent-toolkit:delegate/SKILL.md`「継続と新規起動」、`work-contract.md` 163–189、`rules_context_codex.py` 8–10 | 維持。公式 #62348 は中断された親が子から受け取る待ちメッセージを親の次turnに残す修正（親から送った追送が次の子turnに届く保証という意味ではない）。#62292のホスト側メール配送も認可と受領の証明にしない。中断後の親の次turn、メールボックス注入と初期文脈の多重化は未観測。 |
 | Claude Code 2.1.327付記 | PowerShell承認／相対 `--add-dir`／RC停止時のgitignored保護 → `permission-denial.md` 7–35、`confirmation.md`「認可を要する操作」、`host-claude-code.md` 70–74、`agent-toolkit:delegate/references/subagent.md` 151–161；plugin agent再開と起動待ち、ListAgentsページ、子出力回復 → `host-claude-code.md` 22–26, 131–172、`operations.md` 65–69 | **ListAgentsだけ変更**。現行156–157, 165, 171–172は子孫全体の停止・不在を要し、ページ取得を明示しない。長い結果がページ化される公式変更を踏まえ「続きがあれば公開手段で全ページを回収。全量が確認できない時は未知の子孫の不在を確定しない」と補った。固定の未確認引数を定めない。他は承認・Git管理外も保護・再読込／出力退避の確認を維持。全機能未観測。 |
 | Claude Code 2.1.328付記 | PermissionRequest書換え後sandbox → `agent-basics:agent-document-standards/references/claude-hooks.md` 101–110 と `permission-denial.md` 7–35；headless未実行／`/goal` とStop → `agent-basics:agent-document-standards/references/claude-hooks.md` 136–149；MCP更新・質問/承認待ち → `host-claude-code.md` 22–43, 76–90；auto-compact、保留・破棄とremote再開 → `work-contract.md` 163–189、`host-claude-code.md` 101–106, 146–153 | 維持。書換えはsandboxを免除しない。延期したツールの再実行・Stopと作業完了・ダイアログの時間切れとユーザー回答・queuedと受信を別扱いしている。auto-compactのプロンプト再構築で既読や承認を仮定しない。これらの組合せは未観測。 |
@@ -83,7 +83,7 @@ Pythonは `_agents_server/` と明記したファイルを除き `agent-toolkit/
 
 調査と原因分析の2資料を、実証する、観測と推測を主張ごとに分ける、実際の出力を示す、の3つを軸に短くした。
 基点は`a577af2155`。
-`agent-basics:writing-standards/references/investigation.md`は149行・20,480バイトから147行・19,963バイトになった。
+`agent-basics:evidence-standards/references/investigation.md`は149行・20,480バイトから147行・19,963バイトになった。
 `agent-basics:bugfix/references/causes.md`は68行・6,374バイトから65行・6,111バイトになった。
 固定した4課題で、変更前の本文、短縮候補、2資料を置かない状態をそれぞれ1回、Codexの`gpt-6.2-sol`・低effortの新規セッションで試した。
 
@@ -103,7 +103,7 @@ Pythonは `_agents_server/` と明記したファイルを除き `agent-toolkit/
 短縮候補は採らない。
 5行・780バイトの削減に対し、4試行の入力はキャッシュ済みを含めて967,109から968,483トークン、各セッションの経過の和は141秒から142秒で、負担の削減を確認できなかった。
 資料なしでも公開CLIの実行や2系統の入力による反証を観測したが、この課題と1回の試行だけを理由に記述は削らない。
-2資料の説明と節名は保ち、別の要求である集計前の素材確認だけを`agent-basics:writing-standards/references/investigation.md`に加えた。
+2資料の説明と節名は保ち、別の要求である集計前の素材確認だけを`agent-basics:evidence-standards/references/investigation.md`に加えた。
 
 ### 2026年12月2日: 人が読む文章の改稿
 
