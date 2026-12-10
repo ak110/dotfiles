@@ -1,4 +1,4 @@
-import {formatDisplayTime, textWithIdentifiers, valueLabel, recordUpdateSuccess, EMPTY_LABELS, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
+import {formatDisplayTime, textWithIdentifiers, valueLabel, recordUpdateSuccess, readWithRetries, recentlyObserved, retryDisplayedRead, EMPTY_LABELS, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {DAY, displayTimeFromSeconds, forecast, quotaName, quotaRowTitle, quotaScope} from "./usage_display.js";
 import {initializePayg, renderPayg, usePaygSnapshot, updatePayg, updateRemotePaygHosts} from "./usage_payg.js";
@@ -363,14 +363,33 @@ function refreshFailure(usage, engine) {
   return usage.refresh_failures?.find(message => message.startsWith(providerNames[engine] + ":"));
 }
 
+function observedRecently(usage, engine) {
+  const times = (usage?.windows ?? []).filter(window => window.engine === engine).map(window => window.observed_at ?? -Infinity);
+  return times.length > 0 && recentlyObserved(Math.max(...times) * 1000);
+}
+
+// pyfltr: allow-comment 失敗した製品の表示中の値が全て最近の観測なら、自動更新の失敗を知らせない。通信自体の失敗は、値を持つ製品を対象にする。
+function quietFailure(usage) {
+  const reported = usage?.refresh_failures?.length ? providers.filter(engine => refreshFailure(usage, engine)) : [];
+  const engines = reported.length ? reported : providers.filter(engine => usage?.windows?.some(window => window.engine === engine));
+  return engines.length > 0 && engines.every(engine => quietEngine(usage, engine));
+}
+
+// pyfltr: allow-comment 認証の失敗は待っても直らず、ユーザーの操作が要るため、値が新しくても知らせる。
+function quietEngine(usage, engine) {
+  return observedRecently(usage, engine) && !refreshFailure(usage, engine)?.includes("認証");
+}
+
 function hostEntries(payload, reportFailure) {
   const localFailed = engine => reportFailure &&
     (Boolean(refreshFailure(payload, engine)) || !payload.refresh_failures?.length);
   const entries = [{host: "", usage: payload, failed: localFailed}];
   for (const host of remoteHostList) {
     const state = remoteUsage.get(host) ?? {pending: true};
-    const failure = engine => state.usage && !state.usage.legacy ? refreshFailure(state.usage, engine) : "";
-    entries.push({host, usage: state.usage, error: state.error, pending: state.pending, failure});
+    const failure = engine => state.usage && !state.usage.legacy && (state.manual || !quietEngine(state.usage, engine)) ?
+      refreshFailure(state.usage, engine) : "";
+    const error = state.manual || !quietFailure(state.usage) ? state.error : undefined;
+    entries.push({host, usage: state.usage, error, pending: state.pending, failure});
   }
   return entries;
 }
@@ -537,10 +556,10 @@ async function updateRemoteUsage(host, force) {
   const state = remoteUsage.get(host) ?? {};
   remoteUsage.set(host, {...state, pending: true});
   try {
-    const result = await request("/api/usage/remote", {host, force});
-    remoteUsage.set(host, {usage: result.usage ?? state.usage, error: result.error, pending: false});
+    const result = await readWithRetries(() => request("/api/usage/remote", {host, force}), {manual: force});
+    remoteUsage.set(host, {usage: result.usage ?? state.usage, error: result.error, pending: false, manual: force});
   } catch (error) {
-    remoteUsage.set(host, {usage: state.usage, error: error.message || "取得できません。", pending: false});
+    remoteUsage.set(host, {usage: state.usage, error: error.message || "取得できません。", pending: false, manual: force});
   }
   if (data && remoteHostList.includes(host)) render(data);
 }
@@ -601,7 +620,7 @@ async function update(force) {
         }
         data = await request("/api/usage/refresh", {force: force && !delay});
         const failed = Boolean(data.refresh_failures?.length);
-        displayedFailure = Boolean(delay) && failed;
+        displayedFailure = Boolean(delay) && failed && (force || !quietFailure(data));
         render(data, displayedFailure);
         if (!failed) {
           refreshButton.hidden = false;
@@ -611,6 +630,11 @@ async function update(force) {
       } catch {
         // pyfltr: allow-comment 前回の値は次の取得が成功するまで表示する。
       }
+    }
+    if (!force && quietFailure(data)) {
+      refreshButton.hidden = false;
+      retryDisplayedRead("usage", "refresh", () => update(false));
+      return;
     }
     if (data) {
       if (!displayedFailure) render(data, true);
@@ -701,8 +725,12 @@ function retryFromNotice() {
   return runUpdateRetry("usage", refreshProviders);
 }
 
-function updateVisiblePayg() {
-  if (document.body.dataset.screen === "usage") return updatePayg();
+const REFRESH_MS = 300_000;
+let paygUpdatedAt = -Infinity;
+// pyfltr: allow-comment 利用枠を表示していない間も更新し、画面を切り替えた時に取得を待たせない。タブへ戻った時は間隔を過ぎた時だけ取り直す。
+function updateBackgroundPayg() {
+  paygUpdatedAt = Date.now();
+  void updatePayg();
 }
 
 function renderRefreshButton() {
@@ -718,7 +746,8 @@ async function refreshProviders() {
   manualPaygPending = true;
   renderRefreshButton();
   try {
-    await Promise.all([updateProviders(true), updateVisiblePayg()]);
+    paygUpdatedAt = Date.now();
+    await Promise.all([updateProviders(true), updatePayg({manual: true})]);
   } finally {
     manualPaygPending = false;
     renderRefreshButton();
@@ -729,27 +758,19 @@ function visibility() {
   clearInterval(timer);
   if (document.hidden) return;
   updateProviders(false);
+  if (Date.now() - paygUpdatedAt >= REFRESH_MS) updateBackgroundPayg();
   timer = setInterval(() => {
     updateProviders(false);
-    updateVisiblePayg();
-  }, 300000);
+    updateBackgroundPayg();
+  }, REFRESH_MS);
 }
 
 registerScreen("usage", {init: () => {
   initializePayg();
-  let pendingDirectPaygRead = document.body.dataset.screen === "usage";
-  const onVisibility = () => {
-    if (pendingDirectPaygRead && !document.hidden) {
-      pendingDirectPaygRead = false;
-      updateVisiblePayg();
-    }
-    visibility();
-  };
   refreshButton.addEventListener("click", refreshProviders);
-  document.addEventListener("visibilitychange", onVisibility);
+  document.addEventListener("visibilitychange", visibility);
   document.addEventListener("atk-screen-change", event => {
     if (event.detail === "usage") renderPayg();
-    else pendingDirectPaygRead = false;
   });
-  onVisibility();
+  visibility();
 }});

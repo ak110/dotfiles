@@ -19,7 +19,7 @@ import pytest_asyncio
 
 from agent_toolkit._atk import usage_refresh
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, timings, wi_operations
+from agent_toolkit._atk.serve import config, timings, usage_exchange, wi_operations
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
@@ -358,6 +358,8 @@ async def _browser_fixture(
     request.node.stash[_BROWSER_EVIDENCE] = evidence
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_options: [])
     monkeypatch.setattr(usage_refresh, "read_antigravity_usage", lambda: [])
+    # どの画面を開いても利用枠を裏で準備するため、換算レートの外部への照会を全ての画面試験で止める。  # pyfltr: allow-comment
+    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
     browser = shared_serve_browser
     create_context = browser.new_context
     contexts: list[playwright.async_api.BrowserContext] = []

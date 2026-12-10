@@ -6,8 +6,10 @@ import "./process_loop_intervene.js";
 // process-loop画面。歴代のオーケストレーターの発話を古い順に並べ、初回は最新のページを最下部から見せ、上へ読み進めた時に古いページを足す。  // pyfltr: allow-comment
 const SCREEN = "process-loop";
 const PAGE_SIZE = 200;
-// オーケストレーターは画面の外で発話を足すため、画面を開いている間は最新の発話をこの間隔で読み足す。  // pyfltr: allow-comment
+// オーケストレーターは画面の外で発話を足すため、最新の発話をこの間隔で読み足す。  // pyfltr: allow-comment
 const REFRESH_MS = 10_000;
+// 別の画面を表示している間も読み足し、切り替えた時に読み込みを待たせない。  // pyfltr: allow-comment
+const BACKGROUND_REFRESH_MS = 30_000;
 const REFRESH_SIZE = 50;
 const FOLLOW_TAIL_PX = 48;
 // 先頭からこの距離以内まで読み進めたら、古いページを読み足す。  // pyfltr: allow-comment
@@ -128,7 +130,7 @@ function displayStatus(data) {
 }
 
 async function refreshStatus() {
-  if (statusPending || document.hidden || document.body.dataset.screen !== SCREEN) return;
+  if (statusPending || document.hidden) return;
   statusPending = true;
   try {
     const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/status`);
@@ -314,7 +316,7 @@ function isNewer(position) {
 }
 
 async function refresh() {
-  if (loading || refreshing || document.hidden || document.body.dataset.screen !== SCREEN) return;
+  if (loading || refreshing || document.hidden) return;
   // pyfltr: allow-comment 読みたいホストの応答をまだ採れていなければ、差分でなく最新のページから読み直す。
   if (shownHost === null) {
     void loadLatest();
@@ -375,16 +377,23 @@ const tailKeeper = new ResizeObserver(() => {
 });
 tailKeeper.observe(scroller);
 tailKeeper.observe(transcript);
-// 画面を開くたびに（最初に開いた時も含む）最新のページから読み直す。  // pyfltr: allow-comment
+let updatedAt = 0;
+function update() {
+  updatedAt = Date.now();
+  void refreshStatus();
+  void refresh();
+}
+
+// 開いた時は準備済みの内容をそのまま見せ、新しい発話だけを読み足す。  // pyfltr: allow-comment
 document.addEventListener("atk-screen-change", event => {
   if (event.detail !== SCREEN) return;
-  void refreshStatus();
-  void loadLatest();
+  if (followingTail) followTail();
+  loadOlderNearTop();
+  update();
 });
 
 setInterval(() => {
-  void refreshStatus();
-  void refresh();
+  if (document.body.dataset.screen === SCREEN || Date.now() - updatedAt >= BACKGROUND_REFRESH_MS) update();
 }, REFRESH_MS);
 
-registerScreen(SCREEN, {init() {}});
+registerScreen(SCREEN, {init: update});
