@@ -12,15 +12,18 @@ import os
 import pathlib
 import subprocess
 import time
+from typing import Any
 
 from agent_toolkit._atk import outcome
 from agent_toolkit._atk.loop import (
+    children,
     judgment,
     message_box,
     orchestrator_identity,
     periodic,
     runner,
     service,
+    sessions,
     snapshot,
     state_file,
 )
@@ -94,8 +97,8 @@ def print_status(private_notes: pathlib.Path | None = None) -> None:
     if (line := service.status_line()) is not None:
         print(line)
     state = state_file.read(directory) or {}
-    if state.get("orchestrator"):
-        print(f"オーケストレーター: {state['orchestrator']}（第{state.get('generation', '?')}世代）")
+    if state.get("orchestrator") or state.get("pending_handoff"):
+        print(orchestrator_line(state, _session_status(state["orchestrator"]) if state.get("orchestrator") else None))
     if isinstance(started := state.get("audit_started_at"), (int, float)):
         running = f"実行中 {state['audit_session']}" if state.get("audit_session") else "待機中"
         last = directory / "audit" / "last.md"
@@ -114,6 +117,67 @@ def print_status(private_notes: pathlib.Path | None = None) -> None:
     if private_notes is not None:
         print_throughput(private_notes, time.time())
     print(f"記録: {directory}")
+
+
+_TURN_ACTIVE = ("running", "pending", "starting")
+_TURN_BOUNDARY = ("completed",)
+_UNREACHABLE = "照会できない"
+
+
+def _session_status(session_id: str) -> str | None:
+    """`atk agents show`の会話の状態を返す。agents_serverが知らない会話はNone。  pyfltr: allow-comment"""
+    try:
+        result = children.atk(["agents", "show", session_id], session_id=None, timeout=60)
+    except OSError, subprocess.SubprocessError:
+        return _UNREACHABLE
+    if result.returncode != 0:
+        return None if sessions.UNKNOWN in result.stdout + result.stderr else _UNREACHABLE
+    try:
+        return str(children.json_output(result).get("status") or "")
+    except ValueError:
+        return _UNREACHABLE
+
+
+def _launch_waits(state: dict[str, Any]) -> list[str]:
+    """後任の起動を待っている理由と、次に起動を試す時刻。  pyfltr: allow-comment"""
+    waits: list[str] = []
+    if isinstance(until := state.get("failure_pause_until"), (int, float)):
+        waits.append(f"停止が続いたため起動を休止（{display_time.format_display_time(until)}に再び試す）")
+    if isinstance(until := state.get("launch_wait_until"), (int, float)):
+        engines = "・".join(state.get("launch_wait_engines") or []) or "全engine"
+        waits.append(
+            f"利用上限・ペース保護で使える候補が無い（外した候補: {engines}、"
+            f"{display_time.format_display_time(until)}に起動を試す）"
+        )
+    if isinstance(until := state.get("usage_limit_until"), (int, float)):
+        waits.append(f"利用上限の解除待ち（{display_time.format_display_time(until)}に起動を試す）")
+    if isinstance(handoff := state.get("pending_handoff"), dict):
+        waits.append(f"交代の途中（理由: {handoff.get('reason') or '不明'}）")
+    return waits
+
+
+def orchestrator_line(state: dict[str, Any], status: str | None) -> str:
+    """オーケストレーターが動いているか、動いていなければ待っている理由と次に起動を試す時刻を1行で示す。  pyfltr: allow-comment
+
+    交代の途中や起動の待ちでは、記録上のオーケストレーターの会話が終わっていても後任はまだいない。
+    """
+    orchestrator = state.get("orchestrator")
+    name = f"{orchestrator}（第{state.get('generation', '?')}世代）" if orchestrator else "なし"
+    waits = _launch_waits(state)
+    if status in _TURN_ACTIVE and not waits:
+        return f"オーケストレーター: {name}、動作中（turnを実行中）"
+    if waits:
+        return f"オーケストレーター: 動いていない（{'。'.join(waits)}）。直前の会話: {name}"
+    if status in _TURN_BOUNDARY:
+        return f"オーケストレーター: {name}、turnの区切りで待機中（届いた伝言で再開する）"
+    if status == _UNREACHABLE:
+        return f"オーケストレーター: {name}、会話の状態を照会できない"
+    if status is None:
+        return (
+            f"オーケストレーター: 動いていない（会話はagents_serverの登録に無い。"
+            f"スーパーバイザーが次の起こしで再開を試み、再開できなければ交代する）。直前の会話: {name}"
+        )
+    return f"オーケストレーター: 動いていない（会話の状態: {status}。後任の起動の見込みは記録から示せない）。直前の会話: {name}"
 
 
 def _stopped_text() -> str:
