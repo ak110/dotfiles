@@ -106,6 +106,26 @@ _NON_READING_COMMANDS = frozenset({"ls", "pwd", "echo", "printf", "true", "date"
 pyfltr: allow-comment
 """
 
+_CONFIRMED_UNKNOWN_READ = "同じセルで確定したコマンドが読む対象を静的に確定できない"
+
+
+def _confirmed_non_reading(executable: str, args: Any, tokens: Any) -> bool:
+    """同じセルで確定したコマンドが、ファイルの本文を読まないと分かっている呼び出しかを返す。
+
+    入力のリダイレクトがある呼び出しは読み得るとする。`atk`は引数が全て固定の語で`--help`か`-h`を含む呼び出しだけを、
+    ヘルプの表示で終わるため読まないとする。他の実行ファイルの`--help`は実装によらず一律には扱わない。
+
+    pyfltr: allow-comment
+    """
+    if any(str(token).startswith("<") for token in tokens):
+        return False
+    if executable == "atk":
+        return any(arg in {"--help", "-h"} for arg in args) and not any(
+            char in str(arg) for arg in args for char in _DYNAMIC_CHARS
+        )
+    return executable in _NON_READING_COMMANDS
+
+
 _JS_IDENTIFIER = re.compile(r"[A-Za-z_$][\w$]*")
 _JS_KEYWORDS = frozenset(
     {"if", "while", "for", "switch", "catch", "with", "function", "return", "typeof", "await", "async", "new", "of", "in"}
@@ -503,6 +523,8 @@ def _simple_command_reads(
     unresolved: list[dict[str, Any]] = []
     if shell_tokens.is_atk_command(tokens):
         if args[:1] != ("read-file",):
+            if confirmed and not _confirmed_non_reading("atk", args, segment.tokens):
+                return [], [{**original, "reason": _CONFIRMED_UNKNOWN_READ}]
             return [], []
         args = args[1:]
         targets = list(args[args.index("--") + 1 :]) if "--" in args else []
@@ -527,8 +549,8 @@ def _simple_command_reads(
             unresolved.append({**original, "reason": "補間されたコマンドの読取を静的に確定できない"})
         elif _SUBAGENT_SUFFIX in rendered and re.search(r"read_text|readFile|open\s*\(|\.read\s*\(", rendered):
             unresolved.append({**original, "reason": "コード内の読取と対象の対応は静的抽出の対象外"})
-        elif confirmed and executable not in _NON_READING_COMMANDS and "--help" not in args:
-            unresolved.append({**original, "reason": "同じセルで確定したコマンドが読む対象を静的に確定できない"})
+        elif confirmed and not _confirmed_non_reading(executable, args, segment.tokens):
+            unresolved.append({**original, "reason": _CONFIRMED_UNKNOWN_READ})
         return [], unresolved
     static = []
     for target in targets:

@@ -536,3 +536,28 @@ def test_cell_resolution_keeps_uncertain_values_unresolved(cell: str) -> None:
     reads, unresolved = _definition_read_operations("functions.exec", {}, cell)
     assert not reads and unresolved
     assert all("resolution" not in row for row in unresolved)
+
+
+@pytest.mark.parametrize(
+    ("command", "outcome"),
+    [
+        ("atk wi --help", "cleared"),
+        ("/plugin/scripts/atk wi add -h", "cleared"),
+        ("ls /plugin/skills", "cleared"),
+        ("echo $(cat /plugin/notes.md)", "cleared"),
+        ("atk wi add", "unresolved"),
+        ("atk wi show x.md", "unresolved"),
+        ("python3 --help", "unresolved"),
+        ("bash /plugin/run.sh --help", "unresolved"),
+        ("ls /plugin < /plugin/share/x.subagent.md", "unresolved"),
+        ("atk wi --help < /plugin/input", "unresolved"),
+        ("atk $(cat /plugin/args) --help", "unresolved"),
+        ("echo $(cat /plugin/share/x.subagent.md)", "read"),
+    ],
+)
+def test_cell_resolved_command_is_cleared_only_for_known_non_reading_calls(command: str, outcome: str) -> None:
+    reads, unresolved = _definition_read_operations(
+        "functions.exec", {}, f'const c = "{command}";\nawait tools.exec_command({{cmd: `${{c}}`}});'
+    )
+    assert ("read" if reads else "unresolved" if unresolved else "cleared") == outcome
+    assert all(row["resolution"] for row in [*reads, *unresolved])
