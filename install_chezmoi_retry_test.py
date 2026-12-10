@@ -1,8 +1,14 @@
 """chezmoiインストーラーの再試行契約を検証する。"""
 
+import hashlib
+import io
 import os
+import re
 import subprocess
+import tarfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 
 import pytest
 import yaml
@@ -11,13 +17,6 @@ REPO_ROOT = Path(__file__).resolve().parent
 INSTALL_ACTION = REPO_ROOT / ".github" / "actions" / "install-chezmoi" / "action.yml"
 INSTALL_SCRIPT = REPO_ROOT / "install.sh"
 
-DOWNLOAD_ARGUMENTS = "curl -fsSL --connect-timeout 10 --max-time 30"
-WINDOWS_DOWNLOAD_ARGUMENTS = "curl -fsSL --ssl-revoke-best-effort --connect-timeout 10 --max-time 30"
-INSTALL_COMMAND = 'sh -c "$installer"'
-ACTION_INSTALL_COMMAND = 'run_installer "$installer"'
-ATTEMPT_LIMIT = 'if [ "$attempt" -ge 3 ]; then'
-RETRY_DELAY = "sleep 2"
-
 
 def _action_script() -> str:
     action = yaml.safe_load(INSTALL_ACTION.read_text(encoding="utf-8"))
@@ -25,62 +24,181 @@ def _action_script() -> str:
     return step["run"]
 
 
-def test_ci_action_and_install_sh_share_bounded_retry_contract() -> None:
-    """CIのcomposite actionとエンドユーザー向けのinstall.shで同じ取得引数と再試行制限を維持する。"""
-    action_script = _action_script()
-    action_function = _single_install_function(action_script)
-    install_function = _single_install_function(INSTALL_SCRIPT.read_text(encoding="utf-8"))
-
-    for function in (action_function, install_function):
-        assert function.count(ATTEMPT_LIMIT) == 1
-        assert function.count(RETRY_DELAY) == 1
-    assert install_function.count(INSTALL_COMMAND) == 1
-    assert action_function.count(ACTION_INSTALL_COMMAND) == 1
-    assert install_function.count(f"installer=$({DOWNLOAD_ARGUMENTS} get.chezmoi.io)") == 1
-    assert action_script.count(f'{DOWNLOAD_ARGUMENTS} "$installer_url"') == 1
-    assert action_script.count(f'{WINDOWS_DOWNLOAD_ARGUMENTS} "$installer_url"') == 1
+def _action_script_with_fixture_digest(archive: Path) -> str:
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    return re.sub(r"(?m)^([ \t]*sha256=)[0-9a-f]{64}$", rf"\g<1>{digest}", _action_script())
 
 
-@pytest.mark.parametrize(("first_script", "first_exit"), [("", 1), ("exit 1", 0)])
-@pytest.mark.parametrize("revoke_best_effort", ["false", "true"])
-def test_ci_action_retries_after_failure(tmp_path: Path, first_script: str, first_exit: int, revoke_best_effort: str) -> None:
-    """composite actionは本文取得またはインストーラーの失敗後に処理全体を再実行し、導入先をPATHへ加える。"""
-    github_path = tmp_path / "github_path"
-    env = {"SSL_REVOKE_BEST_EFFORT": revoke_best_effort, "BIN_DIR": "", "GITHUB_PATH": str(github_path)}
+@pytest.mark.parametrize("legacy_http_status", [200, 504])
+def test_ci_action_installs_verified_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, legacy_http_status: int) -> None:
+    archive = tmp_path / "official.tar.gz"
+    _write_release_archive(archive)
 
-    _assert_script_retries(tmp_path, _action_script(), first_script, first_exit, env)
+    result, bin_dir, github_path = _run_ci_action(
+        tmp_path, monkeypatch, _action_script_with_fixture_digest(archive), legacy_http_status
+    )
 
-    assert (tmp_path / "curl_args").read_text(encoding="utf-8").splitlines()[-1].endswith(" get.chezmoi.io")
-    assert github_path.read_text(encoding="utf-8") == f"{tmp_path / '.local' / 'bin'}\n"
+    assert result.returncode == 0, result.stderr
+    registered = Path(github_path.read_text(encoding="utf-8").strip())
+    assert registered == bin_dir
+    later_step = subprocess.run(
+        ["chezmoi", "--version"],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PATH": str(registered)},
+        timeout=10,
+    )
+    assert later_step.stdout == "chezmoi fixture\n"
+    assert "get.chezmoi.io" not in (tmp_path / "curl_args").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize(("first_script", "first_exit"), [("", 1), ("exit 1", 0)])
-def test_ci_action_uses_powershell_installer_on_windows(tmp_path: Path, first_script: str, first_exit: int) -> None:
-    github_path = tmp_path / "github_path"
-    runner_temp = tmp_path / "runner_temp"
-    runner_temp.mkdir()
-    fake_bin = tmp_path / "bin"
+@pytest.mark.parametrize(
+    ("failure", "diagnostic", "next_check"),
+    [
+        ("runner", "対応していないrunner", "workflowのruns-on"),
+        ("download", "取得できません", "このstepのcurl出力"),
+        ("digest", "SHA-256", "公式Releaseのチェックサム一覧"),
+        ("extract", "展開できません", "このstepのtarのエラー"),
+    ],
+)
+def test_ci_action_stops_before_publishing_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str, diagnostic: str, next_check: str
+) -> None:
+    archive = tmp_path / "official.tar.gz"
+    if failure != "download":
+        archive.write_bytes(b"not an official archive")
+    script = _action_script_with_fixture_digest(archive) if failure == "extract" else _action_script()
+    arch = "X86" if failure == "runner" else "X64"
+    result, bin_dir, github_path = _run_ci_action(tmp_path, monkeypatch, script, 504, arch=arch)
+
+    assert result.returncode != 0
+    assert diagnostic in result.stderr
+    assert next_check in result.stderr
+    assert not github_path.exists()
+    assert not (bin_dir / "chezmoi").exists()
+    assert not list(tmp_path.glob("chezmoi.*"))
+
+
+@pytest.mark.parametrize(
+    ("status", "expected_statuses"), [(302, [302]), (404, [404]), (429, [429]), (503, [503, 503, 503]), (504, [504, 200])]
+)
+def test_ci_action_bounds_release_retries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: int, expected_statuses: list[int]
+) -> None:
+    archive = tmp_path / "official.tar.gz"
+    _write_release_archive(archive)
+    body = archive.read_bytes()
+    received: list[int] = []
+
+    class ReleaseHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            response = 200 if status == 504 and received else status
+            received.append(response)
+            self.send_response(response)
+            if response in {429, 503}:
+                self.send_header("Retry-After", "120")
+            self.end_headers()
+            if response == 200:
+                self.wfile.write(body)
+
+    bin_dir, github_path = _set_ci_environment(tmp_path, monkeypatch, "X64")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    with ThreadingHTTPServer(("127.0.0.1", 0), ReleaseHandler) as server:
+        thread = Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            script = _action_script_with_fixture_digest(archive)
+            script = script.replace("https://github.com", f"http://127.0.0.1:{server.server_port}").replace(
+                "'=https'", "'=http'"
+            )
+            result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=15)
+        finally:
+            server.shutdown()
+            thread.join()
+
+    assert received == expected_statuses
+    assert not list(tmp_path.glob("chezmoi.*"))
+    if status == 504:
+        assert result.returncode == 0, result.stderr
+        assert github_path.read_text(encoding="utf-8") == f"{bin_dir}\n"
+        installed = subprocess.run([bin_dir / "chezmoi"], capture_output=True, text=True, timeout=10, check=True)
+        assert installed.stdout == "chezmoi fixture\n"
+    else:
+        assert result.returncode != 0
+        assert f"HTTP {status}" in result.stderr
+        if status == 429:
+            assert "配信元の利用制限" in result.stderr
+        assert not github_path.exists()
+        assert not (bin_dir / "chezmoi").exists()
+
+
+def _write_release_archive(archive: Path) -> None:
+    executable = b"#!/bin/sh\necho chezmoi fixture\n"
+    with tarfile.open(archive, "w:gz") as tar:
+        member = tarfile.TarInfo("chezmoi")
+        member.mode = 0o755
+        member.size = len(executable)
+        tar.addfile(member, io.BytesIO(executable))
+
+
+def _run_ci_action(
+    root: Path, monkeypatch: pytest.MonkeyPatch, script: str, legacy_http_status: int, *, arch: str = "X64"
+) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
+    fake_bin = root / "bin"
     fake_bin.mkdir()
-    _write_executable(fake_bin / "cygpath", "#!/bin/sh\nprintf '%s\\n' \"$2\"\n")
-    pwsh_running_installer_with_sh = '#!/bin/sh\nprintf \'%s\\n\' "$*" >"$PWSH_ARGS"\nexec sh "$4"\n'
-    _write_executable(fake_bin / "pwsh", pwsh_running_installer_with_sh)
-    env = {
-        "RUNNER_OS": "Windows",
-        "RUNNER_TEMP": str(runner_temp),
-        "SSL_REVOKE_BEST_EFFORT": "true",
-        "BIN_DIR": "",
+    _write_executable(
+        fake_bin / "curl",
+        """#!/bin/sh
+printf '%s\\n' "$*" >>"$CURL_ARGS"
+for arg do
+    case "$arg" in
+        get.chezmoi.io*)
+            if [ "$LEGACY_HTTP_STATUS" = 504 ]; then
+                printf '%s\\n' 'curl: (22) HTTP 504' >&2
+                exit 22
+            fi
+            printf '%s\\n' 'exit 0'
+            exit 0
+            ;;
+        https://github.com/twpayne/chezmoi/releases/download/v*/chezmoi_*_linux_*.tar.gz)
+            cp "$OFFICIAL_ARCHIVE" "$output" || exit 22
+            printf 200
+            exit 0
+            ;;
+    esac
+    if [ "${previous:-}" = --output ]; then output=$arg; fi
+    previous=$arg
+done
+exit 1
+""",
+    )
+    _write_executable(fake_bin / "sleep", "#!/bin/sh\nexit 0\n")
+    bin_dir, github_path = _set_ci_environment(root, monkeypatch, arch)
+    for key, value in {
+        "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}",
+        "CURL_ARGS": str(root / "curl_args"),
+        "OFFICIAL_ARCHIVE": str(root / "official.tar.gz"),
+        "LEGACY_HTTP_STATUS": str(legacy_http_status),
+    }.items():
+        monkeypatch.setenv(key, value)
+    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=10)
+    return result, bin_dir, github_path
+
+
+def _set_ci_environment(root: Path, monkeypatch: pytest.MonkeyPatch, arch: str) -> tuple[Path, Path]:
+    bin_dir = root / "installed bin"
+    github_path = root / "github_path"
+    for key, value in {
+        "RUNNER_OS": "Linux",
+        "RUNNER_ARCH": arch,
+        "RUNNER_TEMP": str(root),
+        "SSL_REVOKE_BEST_EFFORT": "false",
+        "BIN_DIR": str(bin_dir),
         "GITHUB_PATH": str(github_path),
-        "PWSH_ARGS": str(tmp_path / "pwsh_args"),
-    }
-
-    _assert_script_retries(tmp_path, _action_script(), first_script, first_exit, env)
-
-    script_path = runner_temp / "install-chezmoi.ps1"
-    bin_dir = tmp_path / ".local" / "bin"
-    assert (tmp_path / "curl_args").read_text(encoding="utf-8").splitlines()[-1].endswith(" get.chezmoi.io/ps1")
-    pwsh_args = (tmp_path / "pwsh_args").read_text(encoding="utf-8")
-    assert pwsh_args == f"-NoProfile -NonInteractive -File {script_path} -b {bin_dir}\n"
-    assert github_path.read_text(encoding="utf-8") == f"{bin_dir}\n"
+    }.items():
+        monkeypatch.setenv(key, value)
+    return bin_dir, github_path
 
 
 @pytest.mark.parametrize(("first_script", "first_exit"), [("", 1), ("exit 1", 0)])
