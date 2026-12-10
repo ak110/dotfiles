@@ -1,6 +1,6 @@
 # Codex利用ガイド
 
-本書では、dotfiles環境でCodexを使う際の固有の操作（モデル別ランチャー、daemon再起動時の継続、プラグイン更新、フック信頼、API接続、週次枠取り置き、Codex CLI本体管理）を説明する。
+dotfiles環境でのCodex固有の操作（モデル別ランチャー、daemon再起動時の継続、プラグイン更新、フック信頼、API接続、週次枠取り置き、Codex CLI本体管理）をまとめる。
 概要・導入・初回確認は[agent-toolkitのREADME](../../agent-toolkit/README.md)、共通の詳細操作は[agent-toolkit利用ガイド](claude-code-guide.md)を参照（モデルと接続の設定は`atk serve`の「設定」からも変更できる）。
 
 dotfiles環境では`update-dotfiles`または`chezmoi apply`が、Codex向け`AGENTS.md`、スキルリンク、プラグインをまとめて設定する。

@@ -11,7 +11,7 @@ description: >
 
 # dotfilesの開発手順
 
-環境準備・検証・commitを行う担当は、本書の操作ごとの判断を先に使い、必要な実装の仕様・操作例・観測値を作業表と各節から選ぶ。
+環境準備・検証・commitを担う担当は、本書の操作ごとの判断を先に使い、必要な実装の仕様・操作例・観測値を作業表と各節から選ぶ。
 これにより、dotfiles固有の環境・検証・commitの決まりを外さずに、変更を壊さず統合・公開できる。
 リリース運用は`release-dotfiles`、配布元と配布先の対応は`dotfiles-repo-layout`が扱う。
 
@@ -99,7 +99,7 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 
 1. 恒久環境と回収する検証用の環境を分ける。
    試行用worktreeは`atk trial-worktree create`で作って`id`を回収まで控え、裸の`git worktree add`やコピーで代用しない。
-   回収予定の領域はローカル依存の同期だけを行い、CLI導入、bootstrap、Git hook・テンプレート変更は恒久環境に限る（該当する操作は`.claude/skills/develop-dotfiles/references/worktree.md`）。
+   回収予定の領域はローカル依存の同期だけにとどめ、CLI導入、bootstrap、Git hook・テンプレート変更は恒久環境に限る（該当する操作は`.claude/skills/develop-dotfiles/references/worktree.md`）。
    一時複製でWindowsの更新を最後まで試す場合は、本書「Windowsの更新を最後まで試す」を使う。
 2. 複製元と異なる`mise.toml`や専用状態領域を使う場合は、作成者が検証前に設定の絶対パスを`mise trust`へ渡す（linked worktreeは元checkoutのルートの設定、複製なら複製先）。
    専用状態領域の利用・信頼登録が許可されなければmiseが要る検証を未実施とし、許可される時は検証にも同じ環境変数を渡す。
@@ -311,7 +311,7 @@ pytestの分割間で所要に偏りがあれば本書「pytest分割の所要�
    統合許可を求める前に`atk lane integrate --check-only`を常に実行し、出力の`project_verification`にある統合時の検証を候補で先に実行するかだけを比較で選ぶ。
    所要（同資料の観測。pytestは変わった試験と常時対象だけ）とCPUを2回払う費用を、統合時の検証だけが行う検査（`verification-sync`など）の失敗を許可後に直す再レビュー・再許可と比べる。
    生成物、設定、統合時の検証だけが行う検査の対象を変えた候補では先に実行し、変更範囲の検証が対象を覆った候補では省き、理由を引き継ぎ記録へ残す。
-   レーンの差分（`git diff --name-only <統合先の完全OID>...HEAD`）が`.claude/skills/*/SKILL.md`のfrontmatterの`verifies`に当たる時は、比較に依らず`integration_ready`の前に次を行う。
+   レーンの差分（`git diff --name-only <統合先の完全OID>...HEAD`）が`.claude/skills/*/SKILL.md`のfrontmatterの`verifies`に当たる時は、比較に依らず`integration_ready`の前に次を済ませる。
    そのスキルの網羅検査を再実行し、`uv run --frozen pyfltr verification-sync --update <スキルのパス>`で`verified-digest`を更新してcommitする。
    その後`uv run --frozen python scripts/pyfltr_precommit.py --review-static <統合先の完全OID>`で照合を通す。
 2. 統合準備完了の前に、レーンの作業ツリーで`uv run --frozen python scripts/ci_candidate.py --required-only <統合先の完全OID>`を実行する。

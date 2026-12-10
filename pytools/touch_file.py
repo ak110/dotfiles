@@ -58,7 +58,7 @@ def _print_targets(targets: list[pathlib.Path]) -> None:
     """対象一覧と現在 mtime を表示する。
 
     シンボリックリンクとジャンクションは `touch_path` がリンク自身を処理するため、
-    表示側も同じ判定を行う（参照先消失時の挙動を実処理と揃える）。
+    表示側も同じ条件で判定する（参照先消失時の挙動を実処理と揃える）。
     `lstat` を使い、リンクの場合はリンク自身の mtime を表示する。
     """
     print("対象ファイル：")
@@ -102,7 +102,7 @@ def _touch_link(path: pathlib.Path, timestamp: float) -> None:
 
 
 def _wait_keypress() -> None:
-    """Windows でキー入力待ちを行う。msvcrt 未導入環境では no-op。"""
+    """Windows でキー入力を待つ。msvcrt 未導入環境では no-op。"""
     try:
         msvcrt = winutils.import_msvcrt()
     except ImportError:

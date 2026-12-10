@@ -196,7 +196,7 @@ def test_warmup_starts_shared_service_only_from_registered_locations(
         assert f"登録先: {'なし・未確認' if unregistered else registered}" in caplog.text
         assert f"更新元: {'未確認' if origin == 'unknown' else repository}" in caplog.text
         assert "atk config repos set の --path" in caplog.text
-        assert "登録を主checkoutに合わせ、通常の更新を行ってください" in caplog.text
+        assert "登録を主checkoutに合わせ、通常どおり更新してください" in caplog.text
         assert "linked worktreeを登録したまま通常の更新で復旧することには対応していません" in caplog.text
     if origin == "unknown":
         assert "起動元のcheckoutを確認できません" in caplog.text

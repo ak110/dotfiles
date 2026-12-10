@@ -1,6 +1,6 @@
 # Claude CodeとVSCodeの設定
 
-本書では、Claude Code・VSCode側の推奨設定（`settings.json`・Code Mode・プラグイン・Mods）と、`atk config`による設定管理・端末間共有の仕組みを説明する。
+Claude Code・VSCode側の推奨設定（`settings.json`・Code Mode・プラグイン・Mods）と、`atk config`による設定管理・端末間共有の仕組みをまとめる。
 
 ## Claude Codeの推奨設定
 
@@ -32,7 +32,7 @@
 dotfilesは、入力欄でのEscキーの割り当てを外したキー割り当てを配る。
 押し間違いで実行中の処理が止まるのを防ぐためである。
 処理を止める時はCtrl+Xに続けてCtrl+Cを押す。
-変更は`/keybindings`で開くファイルではなく、配布元の`.chezmoi-source/dot_claude/keybindings.json`で行う（`update-dotfiles`で上書きされるため）。
+変更は`/keybindings`で開くファイルではなく、配布元の`.chezmoi-source/dot_claude/keybindings.json`を編集する（`update-dotfiles`で上書きされるため）。
 
 ### Code Mode
 

@@ -18,7 +18,7 @@
 | --- | --- | --- | --- |
 | Claudeのplugin更新世代・未反映通知・監視thread | 所有タスクの`ClaudePluginReloader` | Claudeのセッション所有タスクのみ | `claude_plugins.py`がファイル変更をloopへ通知し、所有タスクがidle後にSDK制御リクエストを直列送信する。応答の集合・プラグインのバージョン・エラー数を検証した世代だけ反映済みにし、接続終了時に監視を停止・回収する |
 | Codex会話の選択済みprovider ID、通常サブスクのprovider IDと検証済みの会話状態生成元`codex_state_provider`（provider IDの種別`credits`・`payg`は現在の`codex_credits_provider`・`codex_payg_provider`との一致で判定する。process-loopのCodexオーケストレーターも選んだprovider IDを登録簿へ保存する） | `SessionState`、リソース解放時の`SessionResumeState`、および既存セッション登録簿内の内部再開情報 | Codexバックエンド、およびManagerの復元処理（公開用の状態、レスポンス、通知、結果の射影データからは読み取らない） | Codexバックエンドが接続先を確定し、新規開始時および互換性を確認した再開時のみ生成元を確定する。所有MCPサーバーはリソース解放済みの記録にもこれを保存し、既存の7日間掃引処理に委ねる。認証情報は保存しない |
-| Claude会話の役割（`orchestrator`・`delegate`）、選択済みの接続（`credits`・`payg`・`subscription`・`inherit`。種別を区別する前に保存した`api`は再開時にクレジットのenvファイルとの一致で`credits`か`payg`へ読み替える）とAPI接続の共有設定への参照（`atk-env:`とJSON配列`[共有ファイルの絶対パス, 設定キー]`。旧記録はenvファイルの絶対パス） | `SessionState`の`claude_role`・`claude_connection`・`claude_api_env_file`、`SessionResumeState`、およびセッション登録簿の内部再開情報 | Claudeバックエンド、Managerの復元処理、およびprocess-loop再開時の可用性判定 | 接続方式はClaudeバックエンドが起動時および切り替え時に確定し、所有MCPサーバーが保存する。process-loopのオーケストレーターも自身の役割と接続方式を登録する。新規セッションは役割別の固定接続順（委譲先`credits→subscription→予算内payg`、オーケストレーター`subscription→予算内payg`）に従って選択され、再開時には保存済みの接続方式を使用する（その種別が現在の接続順から外れた場合だけ先頭の利用可能な候補へ移す）。利用上限到達によってサブスクリプションからAPI接続へ切り替えた委譲先は、`claude_subscription_retry_at`をメモリー上でのみ保持し、指定時刻を過ぎた最初のプロンプト追送や自動再開のタイミングで、使用順でサブスクリプションが現在の種別より前にあればサブスクリプション接続へと戻す。接続設定を持たない環境で起動した`inherit`会話は、接続を管理しない間は親環境の設定と通常の認証情報を維持する。共有設定のenv項目は各起動時に直接読み取るものとし、登録簿や公開状態へ値を複製・保存することはない |
+| Claude会話の役割（`orchestrator`・`delegate`）、選択済みの接続（`credits`・`payg`・`subscription`・`inherit`。種別を区別する前に保存した`api`は再開時にクレジットのenvファイルとの一致で`credits`か`payg`へ読み替える）とAPI接続の共有設定への参照（`atk-env:`とJSON配列`[共有ファイルの絶対パス, 設定キー]`。旧記録はenvファイルの絶対パス） | `SessionState`の`claude_role`・`claude_connection`・`claude_api_env_file`、`SessionResumeState`、およびセッション登録簿の内部再開情報 | Claudeバックエンド、Managerの復元処理、およびprocess-loop再開時の可用性判定 | 接続方式はClaudeバックエンドが起動時および切り替え時に確定し、所有MCPサーバーが保存する。process-loopのオーケストレーターも自身の役割と接続方式を登録する。新規セッションは役割別の固定接続順（委譲先`credits→subscription→予算内payg`、オーケストレーター`subscription→予算内payg`）に従って選択され、再開時には保存済みの接続方式を使用する（その種別が現在の接続順から外れた場合だけ先頭の利用可能な候補へ移す）。利用上限到達によってサブスクリプションからAPI接続へ切り替えた委譲先は、`claude_subscription_retry_at`をメモリー上でのみ保持し、指定時刻を過ぎた最初のプロンプト追送や自動再開のタイミングで、使用順でサブスクリプションが現在の種別より前にあればサブスクリプション接続へと戻す。接続設定を持たない環境で起動した`inherit`会話は、接続を管理しない間は親環境の設定と通常の認証情報を維持する。共有設定のenv項目は各起動時に直接読み取るものとし、登録簿や公開状態へ値を複製・保存しない |
 | Claude起動別の合成settings | `<状態ディレクトリ>/agents-server/<ルートsession識別子>/claude-settings/settings-<一意な値>.json`（ルート識別子を受け取らない直接構築時は`settings-<一意な値>`をルート名として使用） | 該当の起動におけるClaude CLI | Claudeバックエンドは親の設定形式によらず、実行ユーザーだけが読み書きできる起動別ファイルを渡す。Windowsでは親から継承しないDACLを作成時に設定し、確認できない場合は内容を書かない。起動側は接続終了時・起動失敗時・依存確認の終了時に自身のファイルを回収する |
 | APIクレジットの残高不足の観測時刻（Claude・Codex） | MCPサーバーのメモリー（`_agents_server/api_credits.py`。`time.monotonic()`の値） | 新しい委譲先の使用順を決めるClaude・Codexバックエンド | 同じMCPサーバーの各バックエンドが`credits`接続のturnの残高不足で記録する。観測から1時間（`CREDIT_SHORTAGE_TTL_SECONDS`）以内に起動する同じエンジンの委譲先では、`credits`候補を使用順の後ろへ回す（候補からは外さない）。オーケストレーターの接続順は変えない。接続順の判定に使う時刻をファイルへ永続化せず、期限切れかサーバーのプロセスの終了で通常の接続順に戻る。接続を保たないCLIの委譲元は子が終わるたびに会話contextが回収されるため、回収した会話の観測は期限まで同じ会話IDの次の会話contextへ引き継ぐ（`_agents_server/service_context.py`）。表示用には別途、エンジンごとの最新の壁時計の観測時刻だけを利用枠の観測DBの値の表に保存する。保存はイベントループの外で行い、接続切替はその完了を待たない。CLIは保存時刻を履歴として示す。会話がメモリー上の観測を失っても履歴は残るため、CLIは個々の会話の現在の接続順を示さない。エラーの本文は保存しない |
 | engineの可用性を理由に除外した候補（解除待ちの対象のClaude利用上限は記録せず、利用枠の種類を区別する前に記録した理由`429`のClaude候補は読み込み時に除外の根拠から外す） | `<状態ディレクトリ>/unavailable-candidates.json` | 起動候補リストを解決するMCPサーバーと、除外中の候補を示すprocess-loop画面 | 当該の状態ディレクトリを共有する各MCPサーバー（ファイルロックを取得した上で読み書きを行う） |
@@ -67,15 +67,15 @@ Codex CLIは、stdio経由のMCPサーバーへ親環境の変数を限定して
 静的な変数集合には、認証・接続先・モデル設定、保存先、通信、ロケール、keyring接続などの公開名が含まれ、実行元の環境に関わらず共通して適用される。
 公開設定である`AGENT_TOOLKIT_CONFIG_`から始まる変数名は、`_atk/config_settings.py`の`config_environment_variable_names`が現行の変更可能キーから作って返す。
 動的な変数集合は、実際の親環境の全変数から、起動元の会話・端末・プロセスのコンテキストと上流で継承禁止とされた変数を除外して生成する。
-除外判定は大文字・小文字を区別せずに行うが、単に名前にTOKENやKEYが含まれているという理由だけで認証用の変数を除外することはない。
+除外判定は大文字・小文字を区別せずに行うが、名前にTOKENやKEYが含まれるという理由だけで認証用の変数を除外しない。
 miseの設定、信頼状態、インストール先、キャッシュの場所は、`MISE_CONFIG_DIR`、`MISE_STATE_DIR`、`MISE_DATA_DIR`、`MISE_CACHE_DIR`の公開変数名で引き継がれる。
 これにより、XDG環境変数が変更された場合でも、呼び出し元が選択したmiseの配置先や信頼設定がそのまま維持される。
 Codex向けプラグイン設定の生成処理（`pytools/_internal/codex_plugin_manifests.py`）も、この集合を`agents_server`と`pyfltr`の`env_vars`に反映する。
 配布設定は変数名の一覧のみを保持するため、子プロセスに実際に渡るのは親環境で値が設定されている変数だけである。
 なお、`env_vars`を持つのはCodex向けの設定のみであり、Claude向けの`.mcp.json`やAgent Plugins向けの`mcp.json`は従来の形式を維持する。
 通常起動、再開、多段委譲のいずれの場合でも、呼び出し元が選択した設定、キュー、および状態の名前空間を引き継ぐ。
-ただし、ownerや状態書き込み主体については、各起動時に明示された値を優先する。
-外側の静的なMCP境界ですでに欠落した未知の変数は、内側から復元することはせず、親プロセスや認証ファイルを再読み込みして補うことも行わない。
+ただし、ownerと状態書き込み主体は各起動時に明示された値を優先する。
+外側の静的なMCP境界で既に欠落した未知の変数は、内側から復元せず、親プロセスや認証ファイルを再読み込みして補うこともしない。
 `atk`自身のuv同期先はランチャー側で固定されているため、子プロセスには呼び出し元の`UV_PROJECT_ENVIRONMENT`の値（未設定の場合は未設定である状態）をそのまま戻す。
 委譲先CLIや、process-loop・run-skillが起動する最上位の会話に対しては、起動元の会話・端末・プロセスのコンテキストを継承させない。
 このコンテキスト除去処理は`_common/mcp_environment.py`の`strip_conversation_context`に集約されている。
@@ -137,7 +137,7 @@ Claudeからの途中通知についても待機や代替接続への切り替�
 利用上限によってサブスクリプションから切り替えられた委譲先に限り、使用順でサブスクリプションが現在の種別より前にあれば、解除予定時刻を過ぎた最初のターン（プロンプト追送や自動再開）で同一会話をサブスクリプションへ戻す。
 なお、CLIが自律的に次のターンを開始する可能性がある待機状態（バックグラウンドタスク実行中など）においては、実行中のタスクを中断しない。
 リソース解放後は復帰すべき時刻情報が失われるため、保存されていた接続方式をそのまま使い続ける。
-接続切り替えのログにはセッションIDと利用制限の種類のみを記録し、環境変数の値や切り替えの詳細情報を公開レスポンスや継続指示プロンプトに含めることはしない。
+接続切り替えのログにはセッションIDと利用制限の種類のみを記録し、環境変数の値や切り替えの詳細情報を公開レスポンスや継続指示プロンプトに含めない。
 
 Codexの接続先プロバイダーの優先順位は、役割別の固定接続順、`codex_payg_weekly_budget_usd`、`codex_credits_provider`、および`codex_payg_provider`で管理する。
 固定接続順は、委譲先が`credits`→`subscription`→予算内の`payg`、オーケストレーターが`subscription`→予算内の`payg`である。
@@ -160,8 +160,8 @@ Codexの接続先プロバイダーの優先順位は、役割別の固定接続
 表示用の記録は速度の再判定に使わない。
 
 ユーザー向けのログには候補の診断情報のみを記録する。
-ユーザー向けの設定方法、料金、認証、トラブル復旧手順は`docs/guide/codex-guide.md`に記載されている。
-cold resume（完全停止からの再開）の内部設計については`docs/development/design-agents-server-connections.md`を参照のこと。
+ユーザー向けの設定方法、料金、認証、トラブル復旧手順は`docs/guide/codex-guide.md`を参照する。
+cold resume（完全停止からの再開）の内部設計は`docs/development/design-agents-server-connections.md`を参照する。
 停止状態からの再開前には、`config/read`を実行して有効なプロバイダーを特定する。
 Codexバックエンドは、接続切り替え時および過去ログからの再開時に、`thread/read.path`または既存ログの解決から得られるrollout情報を検証して互換性を確認する。
 検証対象となる項目は、`session_meta.id`、provider、`response_item`内のcompaction・`encrypted_content`、ならびに`compacted`内の`replacement_history`・`compaction_response_id`である。

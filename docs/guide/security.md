@@ -9,7 +9,7 @@
 | ------------------------ | ----------------------------------- | --------------------------------------- |
 | uv（uvx含む） | `exclude-newer = "1 day"` | `~/.config/uv/uv.toml` |
 | npm（npx含む） | `min-release-age=1`（日数。1日） | `~/.npmrc` |
-| pnpm（pnpx含む） | `minimum-release-age=1440`（分。1日） | pnpmのグローバル設定（pnpmが導入済みの場合だけ設定） |
+| pnpm（pnpx含む） | `minimum-release-age=1440`（分。1日） | pnpmのグローバル設定（導入済みの場合だけ設定） |
 | mise | `minimum_release_age = "168h"`（7日） | `~/.config/mise/config.toml` |
 
 公開直後のバージョンが必要な場合は、次のように一時的に無効化して実行する。

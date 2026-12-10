@@ -25,7 +25,7 @@ confirm-with-userで確認要否を判定し、不足する承認と未確定の
 | 範囲 | 実施する工程 |
 | --- | --- |
 | commitしない | 実装、変更箇所の検証、必要な自動生成ファイルの同期を終え、commitの手前で止める |
-| commitまで | 自動生成ファイルの同期と検証を行い、commitまで進める |
+| commitまで | 自動生成ファイルの同期と検証を済ませ、commitまで進める |
 | push・CIまで | commitまでの工程に続けて、push、CIの通過の確認、公開状態の確認まで終える |
 | 既存の判断基準どおり | push・CIまでの工程に続けて、プロジェクト規範によるリリース判定と、認可済みのプロジェクト固有の公開後の操作まで行う |
 
@@ -109,7 +109,7 @@ process-loopのオーケストレーターが起動した公開担当による�
    それ以外で上流が進んでいれば取り込み、本書「検証とCI」の手順1で検証を選び直して影響を受けた検証だけ取り直す。
 4. pushの方法をdry-runで確定する。
    `git remote -v`、現在のブランチ、追跡ブランチ、`push.default`、承認済みの宛先から、引数なしのpushの到達先を判定する。
-   - `process-wi`の公開担当が`merge-pr`を経ずにpushする時は、今回pushするcommitの完全OIDを`<remote> <source>:refs/heads/<destination>`の`<source>`に指定してdry-runとpushを行う。
+   - `process-wi`の公開担当が`merge-pr`を経ずにpushする時は、今回pushするcommitの完全OIDを`<remote> <source>:refs/heads/<destination>`の`<source>`に指定してdry-run・pushする。
    - それ以外で承認済みの宛先へ確実に届く時は、引数なしの`git push --dry-run --porcelain`を使う。
    - 到達先が確実でない時は、`<remote> <source>:refs/heads/<destination>`を明示したdry-runを使う。
      引数なしのpushが設定上必ず失敗すると分かっている時は、引数なしのdry-runを省いてよい。
@@ -359,7 +359,7 @@ wait-ciが保存したログ（失敗jobごとの`ログ:`）は先に読んで�
 進行中に判明した失敗は先にログで、取れなければ注釈やテスト名で分析し、全体終了後に再照会して全失敗を確かめる。
 VRTの差分画像やtest-resultsなどのartifactも取得する。
 取得例は `agent-toolkit:publish-changes/references/ci.md` にある。
-失敗の回数にかかわらず次の手順で対処し、2回目でも解消しない時と初回起動の境界では `agent-basics:bugfix` を起動して7つの問いと再発防止を行う。
+失敗の回数にかかわらず次の手順で対処し、2回目でも解消しない時と初回起動の境界では `agent-basics:bugfix` を起動して7つの問いと再発防止に取り組む。
 修正担当と系列はprocess-wiのCI修正手順に従う。
 
 1. 原因を取り違えないため、上記の方法で証拠を取得する。
