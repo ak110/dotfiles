@@ -49,12 +49,17 @@ def test_candidates_include_removed_comment_late_answer_and_new_conversation(tmp
             "conversation",
             [
                 {"kind": "tool-call", "line": 57, "tool": "AskUserQuestion", "call_id": "unanswered"},
-                {"kind": "utterance", "role": "assistant", "line": 59, "text": "ブランチを指定してください。"},
+                {
+                    "kind": "utterance",
+                    "role": "assistant",
+                    "line": 59,
+                    "text": "指定してください。\u2028旧値。",
+                },
             ],
         ),
     ):
         (bundle / f"{name}.jsonl").write_text(
-            "".join(json.dumps({**row, "record": "codex:source"}) + "\n" for row in rows), encoding="utf-8"
+            "".join(json.dumps({**row, "record": "codex:source"}, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8"
         )
     target = {"session_id": "source", "candidates_path": str(scope / "candidates.md")}
     old = review_quality.QualityBatch(id="old", notes_revision=previous, observations=(), decisions=())

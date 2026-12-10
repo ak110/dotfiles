@@ -11,7 +11,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from agent_toolkit._atk.wi import frontmatter, sections
-from agent_toolkit._common import review_quality, session_review, skill_modes
+from agent_toolkit._common import json_lines, review_quality, session_review, skill_modes
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as git
 
@@ -66,7 +66,7 @@ def _candidates_from_records(prepared: Iterable[Mapping[str, Any]]) -> tuple[lis
             continue
         source = pathlib.Path(path).parent / "bundle" / "review-index.jsonl"
         try:
-            lines = source.read_text(encoding="utf-8").splitlines()
+            lines = json_lines.split_lines(source.read_text(encoding="utf-8"))
         except FileNotFoundError:
             gaps.append(f"会話の候補索引が無い: {session}")
             continue
@@ -90,7 +90,7 @@ def _candidates_from_records(prepared: Iterable[Mapping[str, Any]]) -> tuple[lis
                 )
         final_source = source.with_name("timeline.jsonl")
         try:
-            timeline = final_source.read_text(encoding="utf-8").splitlines()
+            timeline = json_lines.split_lines(final_source.read_text(encoding="utf-8"))
         except FileNotFoundError:
             gaps.append(f"最終応答の索引が無い: {session}")
             continue
@@ -116,7 +116,7 @@ def _candidates_from_records(prepared: Iterable[Mapping[str, Any]]) -> tuple[lis
         items.extend(last_finals.values())
         conversation = source.with_name("conversation.jsonl")
         try:
-            dialogue = conversation.read_text(encoding="utf-8").splitlines()
+            dialogue = json_lines.split_lines(conversation.read_text(encoding="utf-8"))
         except FileNotFoundError:
             gaps.append(f"問い合わせの送出を確認できない: {session}")
             continue

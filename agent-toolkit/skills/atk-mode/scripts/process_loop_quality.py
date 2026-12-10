@@ -13,20 +13,26 @@ from agent_toolkit._common import atomic_file, review_quality, session_review
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="保存済みの品質判定を期間で比較する")
-    stages = parser.add_subparsers(dest="stage", required=True)
-    prepare = stages.add_parser("prepare")
-    prepare.add_argument("--manifest", type=pathlib.Path, required=True)
-    prepare.add_argument("--since", required=True)
-    prepare.add_argument("--output", type=pathlib.Path, required=True)
-    finalize = stages.add_parser("record")
-    finalize.add_argument("--prepared", type=pathlib.Path, required=True)
-    finalize.add_argument("--judgments", type=pathlib.Path, required=True)
-    finalize.add_argument("--output", type=pathlib.Path, required=True)
-    summarize = stages.add_parser("summary")
-    summarize.add_argument("--notes", type=pathlib.Path, required=True)
-    summarize.add_argument("--since", required=True)
-    summarize.add_argument("--until", required=True)
-    summarize.add_argument("--include", type=pathlib.Path)
+    stages = parser.add_subparsers(dest="stage", required=True, help="候補の準備、判定の保存、保存済み報告の期間比較。")
+    prepare = stages.add_parser("prepare", help="今回確認する品質候補を抽出する。")
+    prepare.add_argument("--manifest", type=pathlib.Path, required=True, metavar="PATH", help="今回の振り返りのmanifest。")
+    prepare.add_argument("--since", required=True, metavar="DATETIME", help="初回の観測開始時刻（タイムゾーン付き）。")
+    prepare.add_argument("--output", type=pathlib.Path, required=True, metavar="PATH", help="候補JSONの保存先。")
+    finalize = stages.add_parser("record", help="今回の判定を報告に添付できる形式で保存する。")
+    finalize.add_argument("--prepared", type=pathlib.Path, required=True, metavar="PATH", help="prepareが保存した候補JSON。")
+    finalize.add_argument("--judgments", type=pathlib.Path, required=True, metavar="PATH", help="今回の観測と判定のJSON。")
+    finalize.add_argument("--output", type=pathlib.Path, required=True, metavar="PATH", help="報告に添付する判定結果の保存先。")
+    summarize = stages.add_parser("summary", help="保存した報告から指定期間を再集計する。")
+    summarize.add_argument(
+        "--notes", type=pathlib.Path, required=True, metavar="DIR", help="振り返り報告を保存したprivate-notes。"
+    )
+    summarize.add_argument(
+        "--since", required=True, metavar="DATETIME", help="比較期間の開始時刻（タイムゾーン付き、当時刻を含む）。"
+    )
+    summarize.add_argument(
+        "--until", required=True, metavar="DATETIME", help="比較期間の終了時刻（タイムゾーン付き、当時刻を含まない）。"
+    )
+    summarize.add_argument("--include", type=pathlib.Path, metavar="PATH", help="保存前の今回の判定結果を含める時の入力パス。")
     args = parser.parse_args(argv)
     try:
         if args.stage == "prepare":
