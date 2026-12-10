@@ -237,22 +237,27 @@ _CLAUSE_VERDICT = re.compile(r"条項([1-9][0-9]*): (達成|未達|根拠不足)
 
 def contract_text(input_value: str) -> str:
     value = normalize_newlines(input_value).strip()
+    if _is_direct_clause(value):
+        return value
     if "\n" not in value:
         path = pathlib.Path(value)
-        if path.is_absolute() or path.is_file():
+        if path.is_file():
             return path.read_text(encoding="utf-8")
-    return value
+    raise ValueError("review_contractには実在する契約ファイルか、条項・内容・出典を記した3行を指定する")
+
+
+def _is_direct_clause(text: str) -> bool:
+    lines = [line.strip().removeprefix("- ") for line in text.splitlines() if line.strip()]
+    labels = ("条項:", "内容:", "出典:")
+    return len(lines) == len(labels) and all(
+        line.startswith(label) and line.removeprefix(label).strip() for line, label in zip(lines, labels, strict=True)
+    )
 
 
 def clause_numbers(contract: str) -> list[str]:
     numbers = [match[1] for name, _ in h2_sections(contract) if (match := _CLAUSE_HEADING.fullmatch(name))]
-    if not numbers:
-        lines = [line.strip().removeprefix("- ") for line in contract.splitlines() if line.strip()]
-        labels = ("条項:", "内容:", "出典:")
-        if len(lines) == len(labels) and all(
-            line.startswith(label) and line.removeprefix(label).strip() for line, label in zip(lines, labels, strict=True)
-        ):
-            return ["1"]
+    if not numbers and _is_direct_clause(contract):
+        return ["1"]
     if len(numbers) != len(set(numbers)):
         raise ValueError("review_contractの条項番号が重複している。条項ごとに異なる番号を付ける")
     return numbers

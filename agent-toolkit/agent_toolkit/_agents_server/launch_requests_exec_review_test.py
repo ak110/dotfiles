@@ -636,6 +636,23 @@ async def test_exec_review_basis_preflight_accepts_contract_inputs(
     sender.assert_awaited_once()
 
 
+@pytest.mark.asyncio
+async def test_exec_review_without_wi_rejects_incomplete_contract(tmp_path, monkeypatch):
+    sender = AsyncMock(return_value={"session_id": "review", "status": "running", "label": "担当"})
+    monkeypatch.setattr(mcp_tools, "_MANAGER", TaskManager(start=sender))
+    params = {
+        "引き継ぎ記録先": f"{tmp_path / 'handoff.md'}（新規）",
+        "レビュー基準": "WI",
+        "WI記録": "記録なし",
+        "開始時のHEAD": "abc1234",
+        "review_contract": "条項: 取り込み\n内容: 手順書の成果",
+    }
+    document = launch_requests.resolve_task_document_path("exec-review")
+    with pytest.raises(ActionableError, match="条項・内容・出典"):
+        await mcp_tools.start(str(tmp_path), subagent_md_path=str(document), extra_params=params)
+    sender.assert_not_awaited()
+
+
 @pytest.mark.parametrize("source_form", ["bare", "qualified", "wrong-number", "wrong-wi", "duplicate", "prose"])
 @pytest.mark.asyncio
 async def test_exec_review_quote_sources_preflight(

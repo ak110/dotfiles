@@ -78,7 +78,7 @@ def _contract_problem(lines: list[str], inputs: Mapping[str, str]) -> str | None
     if not value and not originals:
         return None
     try:
-        contract = review_contract.contract_text(value)
+        contract = review_contract.contract_text(value) if value else ""
         review_contract.validate_clause_verdicts(contract, lines)
         if originals or value:
             selected = exec_review_originals(inputs)

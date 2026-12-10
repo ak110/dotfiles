@@ -636,9 +636,26 @@ def test_integration_requires_achieved_clauses():
 
 def test_direct_clause_has_the_same_verdict_contract_as_numbered_clause():
     direct = "- 条項: データを確認\n- 内容: 読取だけを実行\n- 出典: 計画外の契約"
+    assert review_contract.contract_text(direct) == direct
     numbered = f"## 条項1\n\n{direct}"
     for contract in (direct, numbered):
         assert review_contract.clause_numbers(contract) == ["1"]
         review_contract.validate_clause_verdicts(contract, ["条項1: 未達 — 根拠: 未確認"])
         with pytest.raises(ValueError, match="達成していない条項"):
             review_contract.validate_clause_verdicts(contract, ["条項1: 未達 — 根拠: 未確認"], require_achieved=True)
+
+
+@pytest.mark.parametrize("value", ["契約なし.md", "条項: 取り込み\n内容: 検証する", "条項: 取り込み\n内容: 検証する\n出典:"])
+def test_contract_text_rejects_invalid_input(tmp_path, monkeypatch, value):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError, match="実在する契約ファイル"):
+        review_contract.contract_text(value)
+
+
+def test_contract_text_accepts_existing_file(tmp_path):
+    path = tmp_path / "review.md"
+    contract = "## 条項2\n本文\n"
+    path.write_text(contract, encoding="utf-8")
+    assert review_contract.contract_text(str(path)) == contract
+    with pytest.raises(ValueError, match="実在する契約ファイル"):
+        review_contract.contract_text(str(path.with_name("missing.md")))
