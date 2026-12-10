@@ -125,10 +125,10 @@ class TestNextActionOnNonZeroExit:
                 {
                     "run_list_fn": lambda _s: [_run(conclusion="cancelled")],
                     "follow_cancelled": True,
-                    "ancestor_check_fn": lambda _a: False,
+                    "follow_target_fn": lambda _a: wait_ci.FollowTarget("diverged"),
                 },
                 wait_ci.EXIT_GH_ERROR,
-                ["--follow-cancelled", "--source-ref"],
+                ["push先のブランチが対象SHAを含まなくなった", "置き換えた主体と理由"],
             ),
         ],
     )
