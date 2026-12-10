@@ -12,6 +12,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_report
+from agent_toolkit._atk.loop import lane_timeline
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing import git_repository
 
@@ -253,3 +254,90 @@ def test_schema_states_phase_required_fields_and_accepts_reports_built_from_it(p
     for name in _MINIMAL[phase]:
         with pytest.raises(jsonschema.ValidationError):
             jsonschema.validate({key: value for key, value in report.items() if key != name}, schema)
+
+
+_REVIEW = {"verdict": "pass", "record": "/reviews/independent.md", "head": "0" * 40}
+_VERIFICATION = {"commands": [["uv", "run", "pytest"]], "passed": True, "record": "/verification/self-check.md"}
+_ABSENT = object()
+
+
+def _published_schema(lane: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
+    with pytest.raises(SystemExit) as ended:
+        atk.main(["lane", "report", "--record", str(lane["record"]), "--schema"])
+    assert ended.value.code == 0
+    return json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize(
+    ("merge", "review", "accepted"),
+    [
+        (False, None, True),
+        (False, _ABSENT, True),
+        (False, _REVIEW, True),
+        (True, None, False),
+        (True, _ABSENT, False),
+        (True, _REVIEW, True),
+    ],
+)
+def test_schema_and_save_agree_on_review_by_merge(
+    lane: dict[str, Any], capsys: pytest.CaptureFixture[str], merge: bool, review: Any, accepted: bool
+) -> None:
+    """同じ統合準備の報告を公開スキーマと保存に渡し、reviewの要否がmergeで同じく決まる。  pyfltr: allow-comment
+
+    マージなしで独立した実行レビューが無いレーンは`review: null`で報告し、自己照合を`review.verdict: pass`で代用しない
+    （2026-12-11、スキーマは通るのに保存が拒み、自己照合をpassとして入れ直した報告）。マージありは従来どおり拒む。
+    pyfltr: allow-comment
+    """
+    schema = _published_schema(lane, capsys)
+    fields: dict[str, Any] = {"phase": "integration_ready", "merge": merge, "verification": _VERIFICATION}
+    if review is not _ABSENT:
+        fields["review"] = review
+    body = {"lane_id": "lane-01", "head": lane["head"], "summary": "要約", **fields}
+    if accepted:
+        jsonschema.validate(body, schema)
+    else:
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(body, schema)
+    code, output, saved = _report(lane, capsys, wis=[], **fields)
+    if not accepted:
+        assert code == 1 and saved == [] and "reviewが無い" in output and "mergeがtrue" in output
+        return
+    assert code == 0, output
+    stored = json.loads(saved[0].read_text(encoding="utf-8"))
+    assert stored["review"] == (None if review is _ABSENT else review)
+    assert lane_report.read_report(saved[0]).review == (
+        None if review in (None, _ABSENT) else lane_report.ReviewEvidence(**review)
+    )
+
+
+@pytest.mark.parametrize(
+    ("review", "expected"),
+    [(None, 0), (_REVIEW, 1)],
+    ids=["self_check_only", "independent_review"],
+)
+def test_merge_free_reports_count_only_real_independent_reviews(
+    lane: dict[str, Any], capsys: pytest.CaptureFixture[str], review: dict[str, Any] | None, expected: int
+) -> None:
+    """マージなしで自己照合だけのレーンはレビュー0回、真の独立レビューがあれば1回と集計する。  pyfltr: allow-comment
+
+    自己照合の根拠は`verification`だけに置く。マージなしを理由に実在するレビューを0回にしない。
+    pyfltr: allow-comment
+    """
+    code, output, _ = _report(
+        lane, capsys, phase="integration_ready", merge=False, review=review, verification=_VERIFICATION, wis=[]
+    )
+    assert code == 0, output
+    timeline = lane_timeline.collect({"lane": "lane-01"}, lane["record"], 0, None)
+    assert timeline["review_count"] == expected
+
+
+def test_an_unreadable_report_leaves_the_review_count_undetermined(
+    lane: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """読めない報告がある時は、確認できた0回と区別してレビュー回数を判定しない（None）。  pyfltr: allow-comment"""
+    code, output, saved = _report(
+        lane, capsys, phase="integration_ready", merge=False, review=None, verification=_VERIFICATION, wis=[]
+    )
+    assert code == 0, output
+    saved[0].write_text("{", encoding="utf-8")
+    assert lane_timeline.collect({"lane": "lane-01"}, lane["record"], 0, None)["review_count"] is None

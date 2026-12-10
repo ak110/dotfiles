@@ -28,11 +28,18 @@ REPORTS = "reports"
 _PHASES = Literal["plan_ready", "integration_ready", "integrated", "blocked"]
 _PHASE_REQUIRED: dict[str, tuple[str, ...]] = {
     "plan_ready": ("merge",),
-    "integration_ready": ("review", "verification", "merge"),
+    "integration_ready": ("verification", "merge"),
     "integrated": ("integrated_head", "outcome"),
     "blocked": ("blocker",),
 }
 """phaseごとの必須欄。報告の検査と`--schema`の条件付きの必須の両方がこの表を使う。  pyfltr: allow-comment"""
+_PHASE_REQUIRED_WHEN_MERGE: dict[str, tuple[str, ...]] = {"integration_ready": ("review",)}
+"""`merge: true`の時だけ値を必須とする欄。マージなしで独立した実行レビューが無ければ`null`にする。  pyfltr: allow-comment
+
+自己照合や直接観測の根拠は`verification`の記録に置き、`review.verdict: pass`で代用させない。
+報告の検査と`--schema`の両方がこの表を使う。
+pyfltr: allow-comment
+"""
 _PHASE_NON_EMPTY: dict[str, tuple[str, ...]] = {"plan_ready": ("wis",)}
 """phaseごとに空の配列を受け付けない欄。  pyfltr: allow-comment"""
 
@@ -98,6 +105,15 @@ def _phase_schema(schema: dict[str, Any]) -> None:
             },
         }
         for phase in typing.get_args(_PHASES)
+    ] + [
+        {
+            "if": {
+                "properties": {"phase": {"const": phase}, "merge": {"const": True}},
+                "required": ["phase", "merge"],
+            },
+            "then": {"required": list(names), "properties": {name: {"not": {"type": "null"}} for name in names}},
+        }
+        for phase, names in _PHASE_REQUIRED_WHEN_MERGE.items()
     ]
 
 
@@ -350,6 +366,13 @@ def required_problems(phase: str, values: Mapping[str, Any]) -> list[str]:
                 empty = {field: [] for field in IntegrationOutcome.model_fields}
                 line += f"。WIを処理しない統合（CI修正など）では全ての欄を空の配列にする: {json.dumps(empty)}"
             found.append(line)
+    if values.get("merge") is True:
+        for name in _PHASE_REQUIRED_WHEN_MERGE.get(phase, ()):
+            if values.get(name) is None:
+                found.append(
+                    f"{name}が無い（phaseが{phase}でmergeがtrueの時は独立した実行レビューの証拠が必須。"
+                    f"マージなしで実行レビューが無い時だけnullにする）。求める形: {expected_shape((name,))}"
+                )
     for name in _PHASE_NON_EMPTY.get(phase, ()):
         if not values.get(name):
             found.append(f"{name}が空（phaseが{phase}の時は計画が覆うAWIのファイル名を並べる）")
