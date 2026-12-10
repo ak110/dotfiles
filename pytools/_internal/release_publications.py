@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -27,15 +28,15 @@ _ACCEPT_MANIFEST = ", ".join(
 
 @dataclass(frozen=True)
 class PublicationRequirements:
-    pypi: str | None = None
+    pypi_names: tuple[str, ...] = ()
     image: str | None = None
     zip_prefix: str | None = None
     deployment: bool = False
 
 
 _REQUIREMENTS = {
-    "ak110/pytilpack": PublicationRequirements(pypi="pytilpack"),
-    "ak110/pyfltr": PublicationRequirements(pypi="pyfltr", image="ak110/pyfltr"),
+    "ak110/pytilpack": PublicationRequirements(pypi_names=("pytilpack", "pytilpack2")),
+    "ak110/pyfltr": PublicationRequirements(pypi_names=("pyfltr", "pyfltr2"), image="ak110/pyfltr"),
     "ak110/lc": PublicationRequirements(zip_prefix="lc-"),
     "ak110/gv": PublicationRequirements(zip_prefix="gv-"),
     "ak110/glatasks": PublicationRequirements(deployment=True),
@@ -58,7 +59,7 @@ def stable_release_tag(tag: str) -> bool:
 
 
 class PublicationReader:
-    def __init__(self, client: httpx.Client, repository: str) -> None:
+    def __init__(self, client: httpx.Client, repository: str, *, read_pypi_name: Callable[[str], str]) -> None:
         self._client = client
         self._repository = repository.lower()
         requirements = _REQUIREMENTS.get(self._repository)
@@ -67,6 +68,7 @@ class PublicationReader:
                 f"{repository} の配布先を確認できません。既存の公開手順で配布先と成果物を確認してください。"
             )
         self._requirements = requirements
+        self._read_pypi_name = read_pypi_name
         self._image_token: str | None = None
 
     @property
@@ -182,11 +184,17 @@ class PublicationReader:
                 notes = release.get("body") if release is not None else None
                 deployed = isinstance(notes, str) and any(source == commit for _, source in _DEPLOYMENT.findall(notes))
                 checks.append(Publication("配備イメージのdigest", deployed))
-        if requirements.pypi is not None:
+        if requirements.pypi_names:
+            label = "PyPI"
             try:
-                checks.append(Publication("PyPI", self._pypi(requirements.pypi, tag)))
+                name = self._read_pypi_name(commit)
+                if name not in requirements.pypi_names:
+                    expected = "、".join(requirements.pypi_names)
+                    raise PublicationLookupError(f"タグの [project].name が対象の配布名（{expected}）と一致しません")
+                label = f"PyPI {name}"
+                checks.append(Publication(label, self._pypi(name, tag)))
             except PublicationLookupError as error:
-                checks.append(Publication("PyPI", None, str(error)))
+                checks.append(Publication(label, None, str(error)))
         if requirements.image is not None:
             label = f"GHCR {tag}"
             try:
@@ -200,8 +208,13 @@ class PublicationReader:
         if data != []:
             raise PublicationLookupError("対象履歴に安定版タグがありませんが、GitHub Releaseが空と確認できません")
         requirements = self._requirements
-        if requirements.pypi is not None and self._get_json(f"https://pypi.org/pypi/{requirements.pypi}/json") is not None:
-            raise PublicationLookupError("対象履歴に安定版タグがありませんが、PyPIに既存の配布情報があります")
+        for name in requirements.pypi_names:
+            try:
+                data = self._get_json(f"https://pypi.org/pypi/{name}/json")
+            except PublicationLookupError as error:
+                raise PublicationLookupError(f"PyPI {name} を確認できません: {error}") from error
+            if data is not None:
+                raise PublicationLookupError(f"対象履歴に安定版タグがありませんが、PyPI {name} に既存の配布情報があります")
         if requirements.image is not None:
             image = requirements.image
             response = self._request(
