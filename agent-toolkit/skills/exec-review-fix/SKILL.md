@@ -71,7 +71,7 @@ description: >
 採否は `show --row-id <ROW_ID> --field decision` で読み、検収済みの応答とは別に扱う。
 採否本文には`agent-toolkit:exec-review-fix/references/review-record-response.md`「採否のラベル」のラベルと値を1行ずつ書く。
 
-出所は`source`でなく`agent-toolkit:draft-wi/SKILL.md`「由来と承認」で条件ごとに判別する。
+出所は`source`でなく`agent-toolkit:wi-provenance/SKILL.md`「由来と承認」で条件ごとに判別する。
 
 - ユーザーが明示した要件・制約、硬い制約、出所を判別できない条件の未達は`採用`とし、`不採用`や`移管`にしない。
 - エージェントが補ったと原発話・合意で確かめた条件は、指摘の事象が条件の守る目的に影響する時だけ`採用`する。
