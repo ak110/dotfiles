@@ -708,6 +708,10 @@ def test_shortfall_reports_unreadable_supervisor_state_as_unknown_not_as_no_lane
 
     assert "未取得" in line and "atk wi process-loop snapshotで確かめる" in line
     assert "レーンも無い" not in line
+    # 案内先のsnapshotも、持ち主を判定できない稼働中のレーンを0本と示さない。  # pyfltr: allow-comment
+    text = snapshot.format_text(snapshot.collect(sup_dir, notes, now=now))
+    assert "レーン: 0本" not in text.splitlines()
+    assert "レーン: 取得不能（スーパーバイザーの状態を読めず、持ち主を判定できない）" in text.splitlines()
 
 
 @pytest.mark.parametrize("target", [2, 1])
