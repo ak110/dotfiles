@@ -142,16 +142,18 @@ def check_claude_quota(model_type: str) -> None:
             )
         if not available or available[0].kind != "subscription":
             return
-    threshold = claude_quota_guard.threshold_percent(
+    configured = claude_quota_guard.threshold_percent(
         _atk_config.resolve_for_current_account("claude_worker_quota_margin_percent")
     )
     window, prediction = claude_quota_guard.observed()
     if claude_quota_guard.stale(window):
         _refresh_claude_quota(role)
         window, prediction = claude_quota_guard.observed()
-    threshold = claude_quota_guard.effective_threshold(threshold, window)
+    threshold = claude_quota_guard.effective_threshold(configured, window)
     if window is None or not claude_quota_guard.exceeds_threshold(prediction, threshold=threshold):
         return
+    now = datetime.datetime.now(datetime.UTC)
+    released_at = claude_quota_guard.released_at(window, threshold=configured, now=now.timestamp())
     used = window.get("used_percent")
     used_text = f"{used:g}%" if isinstance(used, (int, float)) else "不明"
     reset_text = display_time.format_display_time(window.get("resets_at"), weekday=True)
@@ -166,6 +168,7 @@ def check_claude_quota(model_type: str) -> None:
             '`start`へ`claude_quota_override="<理由>"`を渡して再実行する（基準はdelegateスキル「利用枠の配分」）。'
         ),
         scope="launch_engine",
+        retain_until=None if released_at is None else datetime.datetime.fromtimestamp(released_at, datetime.UTC),
     )
 
 
@@ -453,6 +456,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             engine_items = {item: exc.reason for item in candidates if item[0] == engine}
                             excluded.update(engine_items)
                             pass_excluded.update(engine_items)
+                            if exc.retain_until is not None:
+                                excluded_resets.update(dict.fromkeys(engine_items, exc.retain_until))
                             if exc.next_action:
                                 candidate_actions.update({item: exc.next_action for item in candidates if item[0] == engine})
                         else:

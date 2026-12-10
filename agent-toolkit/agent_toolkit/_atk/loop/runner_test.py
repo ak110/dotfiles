@@ -114,6 +114,7 @@ def test_send_replaces_only_a_missing_conversation_at_once(
     送り直せる・配送不明・区分の無い旧版の応答は一時的な失敗として返し、交代は続いた時間でスーパーバイザーが決める。
     """
     result = subprocess.CompletedProcess([], returncode, stdout, stderr)
+    monkeypatch.setattr(runner.children, "ensure_service", lambda _session_id: None)
     monkeypatch.setattr(runner.children, "atk", lambda *_args, **_kwargs: result)
     assert runner.AgentsOperations(tmp_path).send("orchestrator", "起こす") == expected
 
@@ -122,8 +123,48 @@ def test_send_reports_a_failed_child_as_a_failed_send(tmp_path: pathlib.Path, mo
     def atk(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
         raise subprocess.TimeoutExpired(["atk"], 180)
 
+    monkeypatch.setattr(runner.children, "ensure_service", lambda _session_id: None)
     monkeypatch.setattr(runner.children, "atk", atk)
-    assert runner.AgentsOperations(tmp_path).send("orchestrator", "起こす") == "send_failed"
+    operations = runner.AgentsOperations(tmp_path)
+    assert operations.send("orchestrator", "起こす") == "send_failed"
+    operations.stop("orchestrator")
+
+
+def test_start_and_send_bring_back_a_service_that_ended_while_idle(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2026-12-10、起動を休む間に管理サービスが無操作で終了し、休止明けの照会が接続拒否で落ちた。  pyfltr: allow-comment"""
+    alive = False
+
+    def ensure_service(_session_id: str) -> None:
+        nonlocal alive
+        alive = True
+
+    def atk(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        if not alive:
+            return subprocess.CompletedProcess(args, 1, "", "ConnectionRefusedError: [Errno 111] Connection refused")
+        reply = {"delivery": "reply_started"} if args[1] == "send-message" else {"request_status": "started", "session_id": "s"}
+        return subprocess.CompletedProcess(args, 0, json.dumps(reply), "")
+
+    monkeypatch.setattr(runner.children, "ensure_service", ensure_service)
+    monkeypatch.setattr(runner.children, "atk", atk)
+    operations = runner.AgentsOperations(tmp_path)
+    assert operations.start("orchestrator:0", {}).session_id == "s"
+    alive = False
+    assert operations.start("audit:0", {}).session_id == "s"
+    alive = False
+    assert operations.send("s", "起こす") == "reply_started"
+
+
+def test_a_service_that_cannot_start_is_a_failed_query(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def ensure_service(_session_id: str) -> None:
+        raise RuntimeError("管理サービスの起動に失敗: exit=1")
+
+    monkeypatch.setattr(runner.children, "ensure_service", ensure_service)
+    operations = runner.AgentsOperations(tmp_path)
+    with pytest.raises(ValueError, match="管理サービスを起動できない"):
+        operations.start("orchestrator:0", {})
+    assert operations.send("s", "起こす") == "send_failed"
 
 
 def test_stop_waits_for_the_kill_longer_than_the_service_does(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -337,6 +378,7 @@ class _FakeSupervisor:
                 "service_scope": "normal",
             },
         )()
+        self.retries_at_check_interval = lambda: False
         self.distributions: list[str] = []
         self._actions = actions
 

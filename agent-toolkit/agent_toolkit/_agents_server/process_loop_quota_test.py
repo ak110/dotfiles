@@ -178,6 +178,7 @@ class _ServedOps(FakeOps):
         self.server = server
         self.real = runner.AgentsOperations(tmp_path / "supervisor")
         monkeypatch.setattr(children, "atk", server.atk)
+        monkeypatch.setattr(children, "ensure_service", lambda _session_id: None)
         self.server_start = self._serve
         self.served: dict[str, str] = {}
         """起動の鍵から、実際のagents_serverが起動した会話ID。  pyfltr: allow-comment"""

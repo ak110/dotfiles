@@ -39,6 +39,10 @@ class Audits(FailureStreaks):
 
         def _write_contract(self) -> pathlib.Path: ...
 
+        def _claim_early_end(self, session_id: str) -> tuple[int, Mapping[str, Any]] | None: ...
+
+        def _discard(self, session_id: str) -> None: ...
+
     def _audit(self, now: float) -> None:
         """監査役を1時間ごとに独立した会話で起動し、turnの終了か打ち切りで破棄する。
 
@@ -54,7 +58,13 @@ class Audits(FailureStreaks):
             assert st.audit_started_at is not None
             if st.audit_ended or now - st.audit_started_at >= AUDIT_TIMEOUT_SECONDS:
                 if not st.audit_ended:
-                    print(f"監査役{st.audit_session}が{AUDIT_TIMEOUT_SECONDS}秒で終わらないため破棄する", flush=True)
+                    # 待機記録が畳まれて終了の行を読めなかった時も、実際の状態を理由に残す。  # pyfltr: allow-comment
+                    status = self.ops.info(st.audit_session).status
+                    print(
+                        f"監査役{st.audit_session}の終了を{AUDIT_TIMEOUT_SECONDS}秒受け取れないため破棄する"
+                        f"（照会した状態: {status or '不明'}）",
+                        flush=True,
+                    )
                 self.ops.stop(st.audit_session)
                 st.audit_session = None
                 st.audit_ended = False
@@ -85,6 +95,8 @@ class Audits(FailureStreaks):
         self._failure_ended(AUDIT_QUERY)
         if launch.state == "started" and launch.session_id:
             st.audit_session = launch.session_id
+            if (early := self._claim_early_end(launch.session_id)) is not None:
+                self._receive_audit(*early)
         elif launch.state == "pending" and now - (st.audit_started_at or now) < LAUNCH_TIMEOUT_SECONDS:
             return
         else:
@@ -118,8 +130,7 @@ class Audits(FailureStreaks):
             self._failure_ended(AUDIT_QUERY)
             if launch.state == "started" and launch.session_id:
                 print(f"見限った起動（{key}）の監査役{launch.session_id}が現れたため破棄する", flush=True)
-                self.ops.stop(launch.session_id)
-                st.audit_discarded = [*st.audit_discarded, launch.session_id][-10:]
+                self._discard(launch.session_id)
             elif launch.state != "failed" and now - since < AUDIT_TIMEOUT_SECONDS:
                 kept[key] = since
         st.audit_abandoned = kept

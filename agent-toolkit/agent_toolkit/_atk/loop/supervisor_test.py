@@ -22,7 +22,7 @@ from agent_toolkit._testing.message_box_support import boxed, put
 NOW = 1_800_000_000.0
 
 
-class Crash(Exception):
+class Crash(BaseException):
     """スーパーバイザーのプロセスがこの時点でkill -9された。  pyfltr: allow-comment"""
 
 

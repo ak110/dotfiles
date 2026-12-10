@@ -52,7 +52,9 @@
         "agent-toolkit/agent_toolkit/atk_commands_test.py::test_tell_reaches_the_shared_box_only_from_a_user_conversation",
         "agent-toolkit/agent_toolkit/_atk/loop/message_box_test.py::test_a_message_from_another_host_reaches_exactly_one_of_two_supervisors"
       ],
-      "formal_verification": []
+      "formal_verification": [
+        "process-loop-supervisor-interleavings"
+      ]
     },
     "process-loop-orchestrator-instructions": {
       "summary": "オーケストレーターへの委譲プロンプトとprocess-loopのスキルが指示するatkの操作が実在し、オーケストレーターが手順どおりに操作できる",
