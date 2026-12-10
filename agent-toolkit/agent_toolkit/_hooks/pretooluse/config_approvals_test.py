@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import config_approvals
-from agent_toolkit._atk.wi import entries, frontmatter, sync, uwi
+from agent_toolkit._atk.wi import entries, frontmatter, sync, uwi, uwi_body
 from agent_toolkit._common import delegated_session, usage_settings
 from agent_toolkit._hooks.pretooluse import dispatch as pretooluse
 from agent_toolkit._testing import git_repository
@@ -239,3 +239,18 @@ def test_approval_does_not_cover_chained_commands(
     assert _decide(capsys, _command(*_ARGUMENTS) + suffix).get("permissionDecision") == "deny"
     assert _decide(capsys, "FOO=1 " + _command(*_ARGUMENTS), attempt="2").get("permissionDecision") == "deny"
     assert _decide(capsys, _command(*_ARGUMENTS), attempt="3").get("permissionDecision") == "allow"
+
+
+@pytest.mark.parametrize("arguments", [_ARGUMENTS, ("engine-order", "claude-primary")], ids=["temporary", "engine-order"])
+def test_fixed_form_opens_with_a_question(arguments: tuple[str, ...], capsys: pytest.CaptureFixture[str]) -> None:
+    tool_input = config_approvals.normalize(arguments)
+    assert tool_input is not None
+    message = config_approvals.render_message(
+        config_approvals.build_request(tool_input), command=_command(*arguments), reason="理由"
+    )
+    parsed = frontmatter.parse_frontmatter(message)
+    assert parsed is not None
+
+    uwi_body.warn_question_quality("x.md", parsed[1], "choice")
+
+    assert "問い（疑問文）が無い" not in capsys.readouterr().err

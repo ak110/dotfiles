@@ -226,7 +226,7 @@ def render_message(request: dict[str, Any], *, command: str, reason: str) -> str
     rows = "\n".join(f"| `{_cell(key)}` | {_cell(before)} | {_cell(after)} |" for key, before, after in _changes(tool_input))
     body = f"""# モデル・接続設定の変更を許可するか: `{_cell(command.splitlines()[0])}`
 
-このホストの`atk`の設定について、エージェントが次のコマンドを実行してよいかを尋ねる。
+このホストの`atk`の設定について、エージェントが次のコマンドを実行してよいか。
 「許可する」と答えると、エージェントが同じコマンドを{limit}回まで確認なしで実行する。
 値・並び・期限・キーのどれかが違うコマンドは通らず、エージェントは承認のUWIを出し直す。
 
