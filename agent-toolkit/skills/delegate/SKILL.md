@@ -135,7 +135,7 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
 
 ## 実機の観測だけを目的とする起動
 
-実機の確認・対照実験・識別子の観測だけのために起動する時も作業に合う工程設定を使い、共有状態は`agent-basics:writing-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従って隔離する。
+実機の確認・対照実験・識別子の観測だけのために起動する時も作業に合う工程設定を使い、共有状態は`agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従って隔離する。
 
 - `agents_server`: 起動そのものの検証でない限り`explore`か`shell`にする。
 - Claude CodeのCLI: `--no-session-persistence --setting-sources "" --tools "" --strict-mcp-config --disable-slash-commands --system-prompt <文>`を付ける。

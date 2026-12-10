@@ -127,7 +127,7 @@ SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とC
    WIは作らない（宛先のホストだけへ割り当てる経路が無いため）。
    作業をユーザーに頼まない。
 7. 明示の指示が無い限り、Officeファイルは原本を変えずに扱う。
-   共有原本の編集依頼だけでは途中状態の同期は認められないため、編集前に`agent-basics:writing-standards/SKILL.md`「共有Office文書の編集」を読む。
+   共有原本の編集依頼だけでは途中状態の同期は認められないため、編集前に`agent-basics:artifact-writing/SKILL.md`「共有Office文書の編集」を読む。
    CSVの符号化は利用側の仕様とcoding-standardsの符号化の基本原則に従って決める。
 
 ### 出力の上限と省略時の取り直し

@@ -129,7 +129,7 @@ Gitで除外された通常のディレクトリ、単独ファイル、実行�
 
 ## 文章チェックの一括実行
 
-本書「pyfltrの起動形」で選んだCLIに、writing-standardsの「文章チェックの一括実行」の引数を渡す（正確な引数と完了の条件はそこにしか無いため、実行の前に読む）。
+本書「pyfltrの起動形」で選んだCLIに、text-checksの「文章チェックの一括実行」の引数を渡す（正確な引数と完了の条件はそこにしか無いため、実行の前に読む）。
 完了は、出力JSONLの最終行の`summary`レコードへ同書の全対象被覆の条件を当てて判定する。
 日本語の地の文と見出しのダッシュは、プロジェクトのpyfltr設定へ`writing-check-dash`として登録し、`run`の`commands`へ含める。
 未登録のプロジェクトでの単発の点検は、複数の対象ファイルを受け取る公開CLI`atk run-script writing-check-dash -- <ファイル...>`を直接使う（実装は`agent-toolkit/agent_toolkit/_atk/check_dash.py`）。
