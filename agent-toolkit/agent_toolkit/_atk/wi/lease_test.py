@@ -690,3 +690,31 @@ def test_rejected_claim_leaves_no_lease_and_can_be_retried(
     data, body = _remote_state(remote)
     assert data["state"] == "processing" and "着手前の書きかけ" in body
     assert lease.held("session-a", host_a) == {_NAME: data[lease.KEY]["id"]}
+
+
+def test_orchestrator_start_through_the_supervisor_id_is_kept_as_a_process_loop_owner(monkeypatch: pytest.MonkeyPatch) -> None:
+    """オーケストレーターの着手は委譲先の印を残してスーパーバイザーの会話IDで動くが、所有はprocess_loopで保つ。
+
+    委譲先として記録すると、スーパーバイザーの会話IDはagents_serverの登録に無いため、次の照合で
+    「登録から消えた」と戻され、引き継いだ直後の所有を失っていた（2026-12-10）。  pyfltr: allow-comment
+    """
+    from agent_toolkit._atk.loop import orchestrator_identity  # pylint: disable=import-outside-toplevel
+
+    for name in ("CODEX_THREAD_ID", "AGENT_TOOLKIT_SESSION_ID"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "orchestrator")
+    monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
+    monkeypatch.setenv("AGENT_TOOLKIT_OWNER_SESSION", "supervisor")
+    environ = orchestrator_identity.environment("supervisor")
+    held = lease.acquire(_NOW, environ, lease.Context(supervisor_id=lambda: "supervisor", conversation_process=lambda _s: None))
+    assert (held.kind, held.session) == (lease.Kind.PROCESS_LOOP, "supervisor")
+    observer = dataclasses.replace(_observer(registry="missing", supervisor=("supervisor", True)), host=lease.host_name())
+    verdict = lease.judge(held, now=_LATER, observer=observer)
+    assert (verdict.action, verdict.status) == (_KEEP, _ALIVE)
+
+
+def test_delegate_that_is_not_the_supervisor_is_still_a_delegate_owner() -> None:
+    environ = {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "lane", "AGENT_TOOLKIT_DELEGATED_SESSION": "1"}
+    held = lease.acquire(_NOW, environ, lease.Context(supervisor_id=lambda: "supervisor", conversation_process=lambda _s: None))
+    assert (held.kind, held.session) == (lease.Kind.DELEGATE, "lane")

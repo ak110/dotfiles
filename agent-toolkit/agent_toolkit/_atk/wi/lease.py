@@ -242,10 +242,12 @@ def acquire(now: datetime.datetime, environ: Mapping[str, str] | None = None, co
     process: ProcessIdentity | None = None
     if not is_agent_environment(environment):
         kind = Kind.USER
+    elif session is not None and session == observed.supervisor_id():
+        # pyfltr: allow-comment オーケストレーターのatkは委譲先の印を残してスーパーバイザーの会話IDで動くため、
+        # pyfltr: allow-comment 委譲先より先に判定する。
+        kind = Kind.PROCESS_LOOP
     elif delegated_session.is_delegated(environment):
         kind = Kind.DELEGATE
-    elif session is not None and session == observed.supervisor_id():
-        kind = Kind.PROCESS_LOOP
     else:
         kind = Kind.CONVERSATION
         process = observed.conversation_process(session)
