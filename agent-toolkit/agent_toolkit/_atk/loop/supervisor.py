@@ -19,7 +19,15 @@ import pathlib
 from typing import Any
 
 from agent_toolkit._atk import candidate_exclusions
-from agent_toolkit._atk.loop import judgment, periodic, retention, state_file, supervisor_records, supervisor_streaks
+from agent_toolkit._atk.loop import (
+    judgment,
+    periodic,
+    retention,
+    state_file,
+    supervisor_payg,
+    supervisor_records,
+    supervisor_streaks,
+)
 from agent_toolkit._atk.loop.service import UNIT
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
 from agent_toolkit._atk.loop.supervisor_lines import clock, integration_line, item_line, kept_line, periodic_line
@@ -103,6 +111,7 @@ class Supervisor(Inbox):
         self.state_dir = state_dir
         self.box = box
         self._box_polled_at = None
+        self._payg_checked_at = float("-inf")
         directory.mkdir(parents=True, exist_ok=True)
         (directory / WORK_DIRECTORY).mkdir(exist_ok=True)
         self.state = load(directory)
@@ -240,7 +249,7 @@ class Supervisor(Inbox):
         """オーケストレーターが利用上限・残高不足で止まった。失敗には数えない。  pyfltr: allow-comment
 
         拒否された接続に解除を待つ上限があれば、候補を変えずに解除まで待つ（待てば回復する接続があるため）。
-        待たない上限と残高不足だけなら、拒否されたengineを外して後任を起動する。
+        待たない上限と残高不足だけなら、拒否されたengineを外して後任を起動する。従量課金の予算が残れば従量課金だけを候補に残す。
         engineが分からない時は外す対象を決められないため、待つ上限と同じく待つ。
         """
         st = self.state
@@ -257,9 +266,11 @@ class Supervisor(Inbox):
             print(f"オーケストレーターが{label}で止まった。{clock(until)}まで待ってから後任を起動する", flush=True)
             return "continue"
         st.rejected_engines[quota.engine] = max(until, st.rejected_engines.get(quota.engine, 0.0))
+        supervisor_payg.record_failure(st, quota, until)
         self._save()
+        kept = "従量課金の接続だけを残して" if quota.engine in supervisor_payg.usable(st, now) else "外して"
         print(
-            f"オーケストレーターが{label}で止まった（{quota.engine}）。{clock(until)}まで{quota.engine}を外して後任を起動する",
+            f"オーケストレーターが{label}で止まった（{quota.engine}）。{clock(until)}まで{quota.engine}を{kept}後任を起動する",
             flush=True,
         )
         return self._begin_handoff(now, distribution, f"オーケストレーターが{label}で止まった（{quota.engine}）")
@@ -292,7 +303,12 @@ class Supervisor(Inbox):
             (self.directory / "stop.json").unlink(missing_ok=True)
             return "stop"
         if now < st.launch_wait_until:
-            return "continue"
+            # 待つ間に従量課金を使えるようになれば（予算の変更など）、解除を待たずに起動する。  # pyfltr: allow-comment
+            if now - self._payg_checked_at < supervisor_payg.CHECK_SECONDS:
+                return "continue"
+            self._payg_checked_at = now
+            if not supervisor_payg.usable(st, now):
+                return "continue"
         st.launch_wait_until = None
         self._save()
         return None
@@ -384,7 +400,7 @@ class Supervisor(Inbox):
         atomic_write(contract, text)
         return contract
 
-    def _arguments(self, excluded: list[str] | None = None) -> dict[str, Any]:
+    def _arguments(self, excluded: list[str] | None = None, payg: list[str] | None = None) -> dict[str, Any]:
         contract = self._write_contract()
         arguments: dict[str, Any] = {
             "cwd": str(self.directory / WORK_DIRECTORY),
@@ -396,6 +412,8 @@ class Supervisor(Inbox):
         }
         if excluded:
             arguments["excluded_engines"] = excluded
+        if payg:
+            arguments["payg_only_engines"] = payg
         return arguments
 
     def _launch(self, now: float) -> tuple[str | None, Outcome | None]:
@@ -406,7 +424,8 @@ class Supervisor(Inbox):
         st = self.state
         key = f"orchestrator:{st.launch_attempt}"
         excluded = self._excluded_engines(now)
-        launch = self.ops.start(key, self._arguments(excluded))
+        payg = supervisor_payg.usable(st, now)
+        launch = self.ops.start(key, self._arguments([engine for engine in excluded if engine not in payg], payg))
         if launch.state == "started" and launch.session_id:
             self._failure_ended(LAUNCH)
             st.launch_attempt += 1
@@ -422,13 +441,19 @@ class Supervisor(Inbox):
             # 起動を試さない。  # pyfltr: allow-comment
             for engine in rejected - candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES:
                 st.rejected_engines[engine] = max(now + USAGE_LIMIT_WAIT_SECONDS, st.rejected_engines.get(engine, 0.0))
-            st.launch_wait_until = min(st.rejected_engines.values(), default=now + USAGE_LIMIT_WAIT_SECONDS)
+            supervisor_payg.record_launch(st, {*rejected, *payg}, now + USAGE_LIMIT_WAIT_SECONDS)
+            payg_retry = [now + USAGE_LIMIT_WAIT_SECONDS] if payg else []
+            st.launch_wait_until = min([*st.rejected_engines.values(), *payg_retry], default=now + USAGE_LIMIT_WAIT_SECONDS)
             # 外れた候補の全てが解除の時刻を持つ時は、最も早い解除か、  # pyfltr: allow-comment
             # 先に外したengineを戻す時刻まで起動を試さない。  # pyfltr: allow-comment
             resets_at = supervisor_records.launch_resets_at(launch, excluded)
             if resets_at is not None and resets_at > now:
                 st.launch_wait_until = min(
-                    [resets_at, *(st.rejected_engines[engine] for engine in excluded if engine in st.rejected_engines)]
+                    [
+                        resets_at,
+                        *payg_retry,
+                        *(st.rejected_engines[engine] for engine in excluded if engine in st.rejected_engines),
+                    ]
                 )
             st.launch_attempt += 1
             st.launch_since = None

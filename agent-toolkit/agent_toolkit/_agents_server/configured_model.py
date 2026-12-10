@@ -6,7 +6,7 @@ import shutil
 from collections.abc import Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import codex_spawn_diagnostics
+from agent_toolkit._agents_server import codex_spawn_diagnostics, codex_weekly_reserve
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import candidate_exclusions, claude_connection, codex_connection, config, config_settings
@@ -103,6 +103,12 @@ def _engine_pass1_available(engine: str, model_type: str) -> bool:
         margin = config.codex_reserve_margin()
         reserve = None if margin is None else codex_reserve.observed(margin_percent=margin)
         if reserve is not None and reserve.reached:
+            return False
+        # 起動前の検査が止めるCodexを「起動できる他候補」に数えると、従量課金へ移れずに止まる。  # pyfltr: allow-comment
+        if (
+            codex_weekly_reserve.subscription_first(codex_connection.role_of(model_type))
+            and codex_weekly_reserve.blocking_limit() is not None
+        ):
             return False
         if codex_connection.managed():
             return any(

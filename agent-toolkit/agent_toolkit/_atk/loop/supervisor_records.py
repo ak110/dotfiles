@@ -300,6 +300,8 @@ class State:
 
     期限は拒否された接続のどれかが回復しうる最も早い時刻（解除予定、取れなければ`USAGE_LIMIT_WAIT_SECONDS`後）。
     """
+    rejected_payg: dict[str, float] = dataclasses.field(default_factory=dict)
+    """`rejected_engines`のうち従量課金の接続も使えなかったengineと、従量課金も外しておく期限。  pyfltr: allow-comment"""
     quota_seen: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
     """オーケストレーターの会話ごとに、待機記録の行から読んだ利用上限・残高不足の判定（`quota_failure`の公開形）。
 

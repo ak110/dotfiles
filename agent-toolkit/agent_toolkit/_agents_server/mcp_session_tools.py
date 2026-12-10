@@ -169,22 +169,34 @@ def register_session_tools(
                 )
             ),
         ] = None,
+        payg_only_engines: Annotated[
+            list[str] | None,
+            Field(
+                description=(
+                    "mode=delegateの新規起動で、他の候補が尽きた後に従量課金の接続だけを試すengine。"
+                    "process-loopのスーパーバイザーが、サブスクリプションの利用上限で拒否され、従量課金の予算が残るengineに設定する。"
+                    "エージェントは指定しない。"
+                )
+            ),
+        ] = None,
     ) -> dict[str, Any]:
         from agent_toolkit._agents_server import launch_requests  # pylint: disable=import-outside-toplevel
         from agent_toolkit._agents_server.manager_start import (  # pylint: disable=import-outside-toplevel
             CLAUDE_QUOTA_OVERRIDE,
             HANDOFF_RESERVE,
+            PAYG_ONLY_ENGINES,
             check_model_override,
         )
         from agent_toolkit._agents_server.responses import public_start_response  # pylint: disable=import-outside-toplevel
 
         CLAUDE_QUOTA_OVERRIDE.set(claude_quota_override)
+        PAYG_ONLY_ENGINES.set(frozenset(payg_only_engines or ()))
 
         model_type = model_type or None
-        if excluded_engines and (handoff_from is not None or (mode or "delegate") != "delegate"):
+        if (excluded_engines or payg_only_engines) and (handoff_from is not None or (mode or "delegate") != "delegate"):
             raise ActionableError(
-                "excluded_enginesはmode=delegateの新規起動だけで指定できます",
-                next_action="引き継ぎと他のmodeではexcluded_enginesを省く",
+                "excluded_enginesとpayg_only_enginesはmode=delegateの新規起動だけで指定できます",
+                next_action="引き継ぎと他のmodeではexcluded_enginesとpayg_only_enginesを省く",
             )
         if handoff_retry_failed is not None and (handoff_from is None or HANDOFF_RESERVE.get() is None):
             raise ActionableError(
