@@ -60,6 +60,8 @@ HANDOFF_CANDIDATE: contextvars.ContextVar[Callable[[SessionState | None], Awaita
     "HANDOFF_CANDIDATE", default=None
 )
 CLAUDE_QUOTA_OVERRIDE: contextvars.ContextVar[str | None] = contextvars.ContextVar("CLAUDE_QUOTA_OVERRIDE", default=None)
+PAYG_ONLY_ENGINES: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar("PAYG_ONLY_ENGINES", default=frozenset())
+"""この起動で、サブスクリプションとAPIクレジットを試さず、従量課金の接続だけを試すengine。  pyfltr: allow-comment"""
 
 
 class NoResolvedCandidates(ActionableError):

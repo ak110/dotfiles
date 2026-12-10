@@ -99,7 +99,9 @@
 
 - wi-transfer: 形式検証の判定: 当てない（逐次の一覧・表示・削除で、削除の同期の競合はwi-add-syncの検証が扱う）
 - process-loop-supervisor: 形式検証の判定: 当てない（`run.lock`でスーパーバイザーは1つで、起動し直しも状態をファイルだけに持つ。経路の試験で届く）
-- process-loop-orchestration: 形式検証の判定: 当てない（書き手はスーパーバイザー1つで、配送の少なくとも1回とkill時点ごとの再送は`supervisor_test.py`のクラッシュ点の試験が網羅する）
+- process-loop-orchestration: 形式検証の判定: 当てる（書き手は1つだが、外部の操作の失敗・待ち・停止要求の組み合わせが多く、12月9日と10日の異常終了と止まり続けは個別の試験が届かない組で起きた）。
+  `process-loop-supervisor-interleavings`を台帳から指す。
+  kill時点ごとの再送は`supervisor_delivery_test.py`のクラッシュ点の試験が確かめる
 - process-loop-orchestrator-instructions・process-loop-screen・hook-delivery・update-dotfiles: 形式検証の判定: 当てない（並行する更新や状態遷移を持たないか、逐次の処理である）
 - process-loop-selection・wi-add-sync: 形式検証の判定: 当てる（リースとWIの同期の競合）。
   既存の`git-sync-interleavings`・`operation-approval-interleavings`を台帳から指す

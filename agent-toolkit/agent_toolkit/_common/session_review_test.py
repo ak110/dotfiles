@@ -274,6 +274,25 @@ def test_record_skips_evaluation_subject(host, tmp_path, monkeypatch) -> None:
     assert [item["session_id"] for item in session_review.pending()] == ["subject-id"]
 
 
+@pytest.mark.parametrize("host", ["claude", "codex"])
+@pytest.mark.parametrize(("parent", "registered"), [("claude", False), ("codex", False), ("tmux", True)])
+def test_record_skips_session_launched_by_agent_tool(host, parent, registered, tmp_path, monkeypatch) -> None:
+    chain = [session_activity.Ancestor(1, None, False), session_activity.Ancestor(2, host, False)]
+    chain += [
+        session_activity.Ancestor(3, None, False),
+        session_activity.Ancestor(4, parent if parent != "tmux" else None, False),
+    ]
+    monkeypatch.setattr(session_activity, "ancestors", lambda: tuple(chain), raising=False)
+    payload = {
+        "hook_event_name": "SessionStart",
+        "session_id": "child-id",
+        "transcript_path": str(tmp_path / "child-id.jsonl"),
+        "cwd": str(tmp_path),
+    }
+    assert session_review.record(payload, host=host) is registered
+    assert [item["session_id"] for item in session_review.pending()] == (["child-id"] if registered else [])
+
+
 @pytest.mark.parametrize("transcript", [None, "", 123, "digest-benchmark.jsonl"])
 def test_claude_record_requires_preparable_transcript(transcript: object) -> None:
     """記録先の無いClaude入力を待ちへ追加せず、準備不能な再試行を防ぐ。"""

@@ -103,6 +103,31 @@ class Inbox(Audits):
         if entries or claimed:
             self._save()
 
+    def _claim_early_end(self, session_id: str) -> tuple[int, Mapping[str, Any]] | None:
+        """起動の結果が確定する前に取り込んだ`session_id`の行を担当の項目から除き、turn終了の行があれば返す。
+
+        起動直後に終わった会話の行は、会話IDを照会で知るより先に待機記録へ載り、担当の終了として項目になる。
+        2026-12-09、枠切れで数秒で失敗した監査役の終了をこの順序で取りこぼし、1時間後の時間切れと記録した。
+        pyfltr: allow-comment
+        """
+        st = self.state
+        st.pending = [item for item in st.pending if item.get("session") != session_id]
+        for entry in self.ops.journal():
+            seq, row = entry.get("seq"), entry.get("row")
+            if not isinstance(seq, int) or seq > st.ingested or not isinstance(row, Mapping):
+                continue
+            if row.get("session_id") == session_id and _turn_end(entry):
+                return seq, row
+        return None
+
+    def _discard(self, session_id: str) -> None:
+        """見限った起動から後で現れた会話を止め、その会話の行を担当の項目として渡さない。  pyfltr: allow-comment"""
+        st = self.state
+        self._claim_early_end(session_id)
+        st.audit_discarded = [*st.audit_discarded, session_id][-10:]
+        self._save()
+        self.ops.stop(session_id)
+
     def _claim_messages(self, now: float) -> bool:
         """共有の受付を`MESSAGE_POLL_SECONDS`ごとに取得し、最初の配達の印を自分が取った伝言を項目にする。
 

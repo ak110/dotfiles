@@ -350,6 +350,27 @@ export function recoverRead(screen, url, options = {}, timeoutMs = 45_000) {
   });
 }
 
+// pyfltr: allow-comment 自動更新の失敗は、表示中の値がこの時間内に取得したものなら知らせない。回線の一時的な乱れでは画面を変えず、値が古くなった時だけ知らせる。
+const QUIET_FAILURE_MS = 30 * 60_000;
+
+export function recentlyObserved(at) {
+  return Number.isFinite(at) && Date.now() - at < QUIET_FAILURE_MS;
+}
+
+// pyfltr: allow-comment 自動更新は、失敗と判定する前に間隔を空けて読み直す。ユーザーの再取得は、結果をすぐ返すため1回だけ読む。
+export async function readWithRetries(read, {manual = false, retryable = () => true} = {}) {
+  for (const delay of manual ? [] : [1500, 3000]) {
+    try {
+      const result = await read();
+      if (!result?.error) return result;
+    } catch (error) {
+      if (!retryable(error)) throw error;
+    }
+    await pause(delay);
+  }
+  return read();
+}
+
 export function createReadRecovery(signal, attempt) {
   let timer;
   let pending = false;

@@ -56,14 +56,16 @@ def test_public_tools_expose_single_start_with_modes() -> None:
         "startup_profile",
         "claude_quota_override",
         "excluded_engines",
+        "payg_only_engines",
     }
     assert {"engine", "model", "effort"}.isdisjoint(properties)
     assert tuple(properties["mode"]["anyOf"][0]["enum"]) == tool_names.START_MODES
     assert properties["mode"]["default"] is None
     assert "whole_contract_pathを渡すと`delegate`" in properties["mode"]["description"]
-    excluded_description = properties["excluded_engines"]["description"]
-    assert "process-loopのスーパーバイザーが" in excluded_description, "設定する主体を示す"
-    assert "エージェントは指定しない" in excluded_description, "委譲するエージェント向けの引数でないと示す"
+    for name in ("excluded_engines", "payg_only_engines"):
+        description = properties[name]["description"]
+        assert "process-loopのスーパーバイザーが" in description, "設定する主体を示す"
+        assert "エージェントは指定しない" in description, "委譲するエージェント向けの引数でないと示す"
     assert "required" not in start_tool.parameters
     assert properties["handoff_record_only"]["default"] is False
     for name in properties.keys() - {"cwd", "mode", "handoff_record_only"}:

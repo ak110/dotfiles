@@ -24,7 +24,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pyli
     _browser_fixture,
     _BrowserOperations,
     _hold_route,
-    _isolate_creation_time_index,
+    _isolate_screen_server,
     _observe_screen_requests,
     _serve,
     _shift_click_default_prevented,
@@ -51,7 +51,7 @@ async def _multi_root_harness_fixture(
     monkeypatch: pytest.MonkeyPatch,
     browser: playwright.async_api.Browser,
 ) -> AsyncGenerator[_MultiRootHarness]:
-    _isolate_creation_time_index(tmp_path, monkeypatch)
+    _isolate_screen_server(tmp_path, monkeypatch)
     _write_entries(tmp_path)
     new_root = tmp_path / "new"
     legacy_root = tmp_path / "legacy"

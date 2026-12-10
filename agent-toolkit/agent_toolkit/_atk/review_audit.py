@@ -1,7 +1,8 @@
 """自動コードレビュー監査の未判定対象を取得し、判定済みの識別子を記録する。
 
 対象はGitHub Copilot由来のreviewとthread、およびDependabotアラートである。
-Dependabotアラートはprocess-wiの実行ごとの監査で取得するため、`atk wi process-loop`の待機中確認も同じ取得と判定を使う。
+Dependabotアラートはprocess-wiの実行ごとの監査で取得するため、process-loopの常駐オーケストレーターが選定の前と定期の仕事`queue`で行う監査も同じ取得と判定を使う。
+pyfltr: allow-comment
 """
 
 from __future__ import annotations

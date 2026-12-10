@@ -17,6 +17,7 @@ from agent_toolkit._common import (
     mcp_environment,
     private_directory,
     runtime_environment,
+    session_activity,
     state_paths,
     storage_locations,
     subject_write_guard,
@@ -246,6 +247,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return EXIT_REFUSED
     environ = isolated_environment(child_environment(os.environ), area)
+    # 子の会話を評価領域の待ちへ登録させ、隔離の照合に使う。ツールからの直接起動として外させない。  # pyfltr: allow-comment
+    environ[session_activity.LAUNCHER_PID_ENV] = str(os.getpid())
     if cwd.is_dir():
         install_write_guard(environ, cwd)
     rows, problems = check(environ, cwd, area, command)

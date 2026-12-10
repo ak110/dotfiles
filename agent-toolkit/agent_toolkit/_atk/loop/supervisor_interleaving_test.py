@@ -1,0 +1,444 @@
+"""スーパーバイザーの点検を、外部の操作の結果・会話の出来事・時間の経過の全ての組で進めて確かめる（有界の網羅検査）。
+
+実際の`Supervisor`の点検を動かし、agents_serverだけを、結果を選べる世界（`_World`）へ置き換える。
+到達した状態ごとに、性質の判定と、停止要求・環境の回復を試す分岐を行う。
+性質、範囲、実行コマンドは`.claude/skills/process-loop-supervisor-interleavings/SKILL.md`にある。
+
+pyfltr: allow-comment
+"""
+
+from __future__ import annotations
+
+import contextlib
+import copy
+import dataclasses
+import datetime
+import io
+import json
+import os
+import pathlib
+import time
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from typing import Any
+
+import pytest
+
+from agent_toolkit._atk import payg_launch
+from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop import supervisor_payg, supervisor_records
+from agent_toolkit._common import claude_quota_guard, codex_reserve, quota_failure, service_load
+from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
+
+_ALL = os.environ.get("AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS") == "all"
+_NOW = 1_800_000_000.0
+_ADVANCES = (30.0, sv.USAGE_LIMIT_WAIT_SECONDS + 1.0, supervisor_records.AUDIT_INTERVAL_SECONDS + 1.0)
+_RECOVERY_STEP = 300.0
+_RECOVERY_STEPS = 48
+"""環境が回復してから4時間以内に、動くオーケストレーターへ全ての項目が届くことを求める。  pyfltr: allow-comment"""
+_GUARD_RELEASE = 600.0
+
+
+@dataclasses.dataclass
+class _Session:
+    role: str
+    status: str | None = "running"
+    quota: quota_failure.Failure | None = None
+    turn: int = 1
+
+
+class _Choices:
+    """点検の中で選んだ結果の列。列の先は最初の選択肢を選び、残りの選択肢を後で列挙する。  pyfltr: allow-comment"""
+
+    def __init__(self, prefix: tuple[int, ...]) -> None:
+        self.prefix = prefix
+        self.taken: list[tuple[str, int, int]] = []
+
+    def pick(self, label: str, options: tuple[str, ...]) -> str:
+        position = len(self.taken)
+        index = self.prefix[position] if position < len(self.prefix) else 0
+        self.taken.append((f"{label}={options[index]}", index, len(options)))
+        return options[index]
+
+    def alternatives(self) -> Iterator[tuple[int, ...]]:
+        indexes = [index for _, index, _ in self.taken]
+        for position in range(len(self.prefix), len(self.taken)):
+            for other in range(1, self.taken[position][2]):
+                yield (*indexes[:position], other)
+
+
+class _World:
+    """結果を選べるagents_server。  pyfltr: allow-comment"""
+
+    def __init__(self) -> None:
+        self.now = _NOW
+        self.sessions: dict[str, _Session] = {}
+        self.keys: dict[str, str] = {}
+        """起動の鍵から、起動した会話ID・`pending`・`failed`。  pyfltr: allow-comment"""
+        self.hidden: set[str] = set()
+        """会話は動いているが、照会にはまだ`pending`と答える起動の鍵。  pyfltr: allow-comment"""
+        self.entries: list[dict[str, Any]] = []
+        self.delivered: set[str] = set()
+        self.supervisor_id = ""
+        self.choices: _Choices | None = None
+        self.excluded: list[str] = []
+
+    def _pick(self, label: str, *options: str) -> str:
+        return options[0] if self.choices is None else self.choices.pick(label, options)
+
+    def _launch(self, key: str) -> str:
+        session = f"s{len(self.sessions)}"
+        self.sessions[session] = _Session(key.partition(":")[0])
+        self.keys[key] = session
+        return session
+
+    def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
+        self.excluded = list(arguments.get("excluded_engines") or ())
+        known = self.keys.get(key)
+        if known is None:
+            result = self._pick(
+                f"start {key}", "started", "pending", "pending-running", "failed", "quota", "refused", "lost-response"
+            )
+            if result == "refused":
+                raise ConnectionRefusedError(111, "Connection refused")
+            if result == "lost-response":
+                self._launch(key)
+                raise ValueError("起動の記録を照会できない")
+            if result in ("failed", "quota"):
+                self.keys[key] = "failed"
+                return supervisor_records.Launch("failed", failure=self._quota_failure() if result == "quota" else None)
+            if result == "pending":
+                self.keys[key] = "pending"
+                return supervisor_records.Launch("pending")
+            session = self._launch(key)
+            if result == "pending-running":
+                self.hidden.add(key)
+                return supervisor_records.Launch("pending")
+            return supervisor_records.Launch("started", session)
+        if known == "failed":
+            return supervisor_records.Launch("failed")
+        if known == "pending":
+            result = self._pick(f"status {key}", "started", "pending", "failed", "refused")
+            if result == "refused":
+                raise ConnectionRefusedError(111, "Connection refused")
+            if result == "pending":
+                return supervisor_records.Launch("pending")
+            if result == "failed":
+                self.keys[key] = "failed"
+                return supervisor_records.Launch("failed")
+            return supervisor_records.Launch("started", self._launch(key))
+        if key in self.hidden:
+            if self._pick(f"status {key}", "started", "pending") == "pending":
+                return supervisor_records.Launch("pending")
+            self.hidden.discard(key)
+        return supervisor_records.Launch("started", known)
+
+    def _quota_failure(self) -> dict[str, Any]:
+        release = datetime.datetime.fromtimestamp(self.now + _GUARD_RELEASE, datetime.UTC).isoformat()
+        rows = {
+            "claude": {"reason": claude_quota_guard.REASON_PREFIX, "resets_at": release},
+            "codex": {"reason": codex_reserve.LIMIT_REASON_PREFIX},
+        }
+        return {"kind": "quota_exhausted", "excluded": [{"engine": engine, **row} for engine, row in rows.items()]}
+
+    def stop(self, session_id: str) -> None:
+        self.sessions[session_id].status = None
+
+    def info(self, session_id: str) -> sv.SessionInfo:
+        if self._pick("info", "ok", "unreachable") == "unreachable":
+            return sv.SessionInfo(sv.UNREACHABLE)
+        session = self.sessions[session_id]
+        return sv.SessionInfo(session.status, quota=session.quota, started_at=str(session.turn), engine="claude")
+
+    def send(self, session_id: str, text: str) -> str | None:
+        session = self.sessions[session_id]
+        if session.status is None:
+            return sv.UNRESUMABLE
+        result = self._pick("send", "reply_started", sv.SEND_FAILED, "timed_out", "reply_failed")
+        if result == "reply_started":
+            self.delivered.update(entry["row"]["session_id"] for entry in self.entries if f"end-{entry['seq']}]" in text)
+            session.status = "running"
+            session.turn += 1
+        return result
+
+    def journal(self) -> Iterable[Mapping[str, Any]]:
+        return list(self.entries)
+
+    def notify(self, title: str) -> None:
+        del title
+
+    def read_service_load(self) -> service_load.Snapshot | None:
+        return None
+
+    def registered_lanes(self) -> set[str] | None:
+        return None
+
+    def integration_queue(self) -> list[tuple[str, str, list[str]]]:
+        return []
+
+    def end(self, session_id: str, status: str) -> None:
+        seq = len(self.entries) + 1
+        row = {"session_id": session_id, "status": status}
+        self.entries.append({"seq": seq, "keys": [f"end:{session_id}:{seq}"], "recipient": self.supervisor_id, "row": row})
+
+
+class _Supervisor(sv.Supervisor):
+    """保存と片付けを省いた点検。保存の途中で落ちた時の復帰は`supervisor_delivery_test`が確かめる。  pyfltr: allow-comment"""
+
+    def _save(self) -> None:
+        pass
+
+    def _housekeep(self, now: float) -> None:
+        del now
+
+
+def _failure(kind: str, now: float) -> quota_failure.Failure:
+    resets = datetime.datetime.fromtimestamp(now + 3600, datetime.UTC).isoformat()
+    return quota_failure.Failure(
+        quota_failure.USAGE_LIMIT, waits=kind != "failed-weekly", limit_type="five_hour", resets_at=resets, engine="claude"
+    )
+
+
+def _events(world: _World) -> dict[str, Callable[[_World], None]]:
+    """次の点検までに起こりうる出来事。1回に1つだけ起こす。  pyfltr: allow-comment"""
+
+    def finish(session_id: str, status: str, quota: str | None = None) -> Callable[[_World], None]:
+        def act(target: _World) -> None:
+            session = target.sessions[session_id]
+            session.status = status
+            session.quota = None if quota is None else _failure(quota, target.now)
+            if status != "running":
+                target.end(session_id, status)
+
+        return act
+
+    def worker(target: _World) -> None:
+        target.end("worker", "completed")
+
+    events: dict[str, Callable[[_World], None]] = {"なし": lambda _world: None}
+    if not any(entry["row"]["session_id"] == "worker" for entry in world.entries):
+        events["担当の終了"] = worker
+    for session_id, session in world.sessions.items():
+        if session.status != "running" or session.quota is not None:
+            continue
+        events[f"{session_id}({session.role})のturnの完了"] = finish(session_id, "completed")
+        events[f"{session_id}({session.role})の失敗"] = finish(session_id, "failed")
+        if session.role == "orchestrator":
+            events[f"{session_id}の失敗（待つ上限）"] = finish(session_id, "failed", "failed-wait")
+            events[f"{session_id}の失敗（待たない上限）"] = finish(session_id, "failed", "failed-weekly")
+            events[f"{session_id}の会話の中の解除待ち"] = finish(session_id, "running", "running-wait")
+    return events
+
+
+@dataclasses.dataclass
+class _Node:
+    state: supervisor_records.State
+    world: _World
+    trace: tuple[str, ...]
+    deviations: int = 0
+    """起こした出来事と、成功以外を選んだ外部の操作の数。  pyfltr: allow-comment"""
+
+
+class _Explorer:
+    def __init__(self, directory: pathlib.Path) -> None:
+        self.supervisor = _Supervisor(directory, _World())
+        self.directory = directory
+        self.violations: dict[str, tuple[str, ...]] = {}
+        self.outcomes: dict[str, int] = {}
+        self.steps = 0
+
+    def _step(self, node: _Node) -> sv.Outcome:
+        """`node`の状態と世界をその場で1回進める。  pyfltr: allow-comment"""
+        self.steps += 1
+        self.supervisor.state = node.state
+        self.supervisor.ops = node.world
+        node.world.supervisor_id = node.state.supervisor_id
+        # 点検の間隔を空けるための手元の記録は状態の外にあり、枝の間で混ざる。毎回確かめる側に寄せる。  # pyfltr: allow-comment
+        self.supervisor._payg_checked_at = float("-inf")  # noqa: SLF001  # pylint: disable=protected-access
+        outcome = self.supervisor.step(node.world.now, "gen")
+        node.state = self.supervisor.state
+        return outcome
+
+    def _branches(self, node: _Node, advance: float, event: str) -> Iterator[tuple[_Node, sv.Outcome, _Choices]]:
+        prefixes: list[tuple[int, ...]] = [()]
+        while prefixes:
+            choices = _Choices(prefixes.pop())
+            child = copy.deepcopy(node)
+            child.world.now += advance
+            _events(child.world)[event](child.world)
+            child.world.choices = choices
+            outcome = self._step(child)
+            child.world.choices = None
+            prefixes.extend(choices.alternatives())
+            results = ", ".join(label for label, _, _ in choices.taken) or "外部の操作なし"
+            child.trace = (*node.trace, f"{advance:.0f}秒後、{event}: {results}")
+            for label, _, _ in choices.taken:
+                kind = label.split()[0].split(":")[0] + "=" + label.rpartition("=")[2]
+                self.outcomes[kind] = self.outcomes.get(kind, 0) + 1
+            child.deviations += (event != "なし") + sum(index > 0 for _, index, _ in choices.taken)
+            yield child, outcome, choices
+
+    def _violate(self, name: str, node: _Node) -> None:
+        current = self.violations.get(name)
+        if current is None or len(node.trace) < len(current):
+            self.violations[name] = node.trace
+
+    def _judge(self, node: _Node) -> None:
+        st, world = node.state, node.world
+        if sv.STEP in st.failure_streaks:
+            self._violate("性質1: 点検が想定外の例外を出した", node)
+        unresolved = {
+            world.keys.get(key) for key in (f"orchestrator:{st.launch_attempt}", f"audit:{st.audit_attempt}", *st.abandoned)
+        } | {world.keys.get(key) for key in st.audit_abandoned}
+        for session_id, session in world.sessions.items():
+            if session.status is not None and session_id not in {st.orchestrator, st.audit_session} | unresolved:
+                paused = session.role == "orchestrator" and st.failure_pause_until is not None
+                if not paused:
+                    self._violate(f"性質2: 誰も持たない{session.role}の会話が残った", node)
+        # 起動の結果が未確定の会話は、確定した時に項目から除く。  # pyfltr: allow-comment
+        if any(item.get("session") in world.sessions.keys() - unresolved for item in st.pending):
+            self._violate("性質3: オーケストレーターか監査役の終了を担当の項目にした", node)
+        ended = {entry["row"]["session_id"] for entry in world.entries if entry["seq"] <= st.ingested}
+        if st.audit_session in ended and not st.audit_ended:
+            self._violate("性質4: 監査役の終了を受け取らなかった", node)
+        if "worker" in ended - world.delivered and not any(item.get("session") == "worker" for item in st.pending):
+            self._violate("性質5: 担当の終了が失われた", node)
+
+        # 待つ上限（`usage_limit_until`）は、従量課金より解除の待ちを優先する仕様のため含めない。  # pyfltr: allow-comment
+        if st.launch_wait_until is not None and st.launch_wait_until > world.now and supervisor_payg.usable(st, world.now):
+            self._violate("性質8: 従量課金で起動できるのに、使える候補が無いとして待った", node)
+
+    def _probe_stop(self, node: _Node) -> None:
+        """停止要求を置いて次の点検を行う。モデルのturnが進む間と、1回目の照会の失敗だけは続けてよい。  pyfltr: allow-comment"""
+        stop = self.directory / "stop.json"
+        prefixes: list[tuple[int, ...]] = [()]
+        while prefixes:
+            child = copy.deepcopy(node)
+            child.world.now += _ADVANCES[0]
+            child.world.choices = choices = _Choices(prefixes.pop())
+            first_unreachable = sv.INFO not in child.state.failure_streaks
+            stop.write_text("{}", encoding="utf-8")
+            outcome = self._step(child)
+            prefixes.extend(choices.alternatives())
+            session = child.world.sessions.get(child.state.orchestrator or "")
+            in_turn = session is not None and session.status == "running" and session.quota is None
+            unreachable = any(label == "info=unreachable" for label, _, _ in choices.taken) and first_unreachable
+            if outcome != "stop" and not in_turn and not unreachable:
+                child.trace = (*node.trace, "停止要求: " + ", ".join(label for label, _, _ in choices.taken))
+                self._violate("性質6: 停止要求に従わなかった", child)
+        stop.unlink(missing_ok=True)
+
+    def _probe_recovery(self, node: _Node) -> None:
+        """以後の外部の操作が全て成功し、動く会話のturnが毎回終わる時、期限内に届け終えること。  pyfltr: allow-comment"""
+        child = copy.deepcopy(node)
+        child.world.hidden.clear()
+        child.world.end("probe", "completed")
+        for _ in range(_RECOVERY_STEPS):
+            child.world.now += _RECOVERY_STEP
+            current = child.world.sessions.get(child.state.orchestrator or "")
+            if current is not None and current.status == "running" and current.quota is None:
+                current.status = "completed"
+            self._step(child)
+            current = child.world.sessions.get(child.state.orchestrator or "")
+            if "probe" in child.world.delivered and current is not None and current.status == "running":
+                return
+        child.trace = (*node.trace, "以後の外部の操作は全て成功")
+        self._violate("性質7: 環境が回復しても、オーケストレーターへ項目が届かなかった", child)
+
+    def explore(self, depth: int, deviations: int) -> int:
+        """点検`depth`回までの列のうち、出来事と失敗が合わせて`deviations`個以内のものを全て調べる。  pyfltr: allow-comment"""
+        initial = _Node(self.supervisor.state, _World(), ())
+        initial.world.supervisor_id = initial.state.supervisor_id
+        seen = {_fingerprint(initial): 0}
+        frontier = [initial]
+        for level in range(depth):
+            following = []
+            for node in frontier:
+                for advance in _ADVANCES if level else (0.0,):
+                    for event in _events(node.world):
+                        for child, _outcome, _choices in self._branches(node, advance, event):
+                            mark = _fingerprint(child)
+                            known = seen.get(mark)
+                            if child.deviations > deviations or (known is not None and known <= child.deviations):
+                                continue
+                            seen[mark] = child.deviations
+                            following.append(child)
+                            if known is None:
+                                self._judge(child)
+                                self._probe_stop(child)
+                                self._probe_recovery(child)
+            frontier = following
+        return len(seen)
+
+
+def _fingerprint(node: _Node) -> str:
+    """同じ振る舞いをする状態を1つにまとめる鍵。時刻は今からの差にし、履歴の表示だけに使う値を除く。  pyfltr: allow-comment"""
+    raw = dataclasses.asdict(node.state)
+    for name in ("supervisor_id", "orchestrators", "generation"):
+        raw.pop(name)
+
+    def relative(value: Any) -> Any:
+        if isinstance(value, float) and value > _NOW / 2:
+            return round(value - node.world.now)
+        if isinstance(value, dict):
+            return {str(key): relative(item) for key, item in value.items()}
+        return [relative(item) for item in value] if isinstance(value, (list, tuple)) else value
+
+    world = node.world
+    sessions = {key: (item.role, item.status, item.turn, _resets(item, world.now)) for key, item in world.sessions.items()}
+    rows = [(entry["seq"], entry["row"]) for entry in world.entries]
+    return json.dumps(
+        [relative(raw), sessions, world.keys, sorted(world.hidden), rows, sorted(world.delivered)], sort_keys=True, default=str
+    )
+
+
+def _resets(session: _Session, now: float) -> tuple[bool, int] | None:
+    if session.quota is None:
+        return None
+    return session.quota.waits, round((session.quota.resets() or now) - now)
+
+
+def _explore(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch, bounds: tuple[int, int], payg: bool) -> _Explorer:
+    monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: payg)
+    started = time.monotonic()
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        explorer = _Explorer(directory)
+        states = explorer.explore(*bounds)
+    seconds = time.monotonic() - started
+    print(
+        f"点検{bounds[0]}回・出来事と失敗{bounds[1]}個、従量課金{payg}: 状態{states}、点検{explorer.steps}回、{seconds:.1f}秒"
+    )
+    print("  " + ", ".join(f"{key} {count}" for key, count in sorted(explorer.outcomes.items())))
+    return explorer
+
+
+def _report(explorer: _Explorer) -> str:
+    return "\n".join(f"{name}\n  " + "\n  ".join(trace) for name, trace in sorted(explorer.violations.items()))
+
+
+@pytest.mark.parametrize("payg", [False, True])
+@pytest.mark.parametrize(
+    "bounds",
+    [
+        pytest.param((2, 2), id="short", marks=pytest.mark.cpu_limit(5.0, reason="点検2回までの組を列挙する")),
+        *(
+            pytest.param(
+                bounds,
+                id=name,
+                marks=[
+                    pytest.mark.skipif(
+                        not _ALL,
+                        reason="重い検査のため通常の試験から外す。"
+                        "実行方法は.claude/skills/process-loop-supervisor-interleavings/SKILL.md",
+                    ),
+                    *HEAVY_SCENARIO_MARKS,
+                ],
+            )
+            for name, bounds in (("wide", (3, 3)), ("deep", (4, 2)))
+        ),
+    ],
+)
+def test_every_sequence_keeps_the_supervisor_alive_and_stoppable(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, bounds: tuple[int, int], payg: bool
+) -> None:
+    explorer = _explore(tmp_path / "supervisor", monkeypatch, bounds, payg)
+    assert explorer.outcomes and not explorer.violations, _report(explorer)

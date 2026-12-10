@@ -17,7 +17,7 @@ from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries  # noqa: F401  # pylint: disable=unused-import
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_app,
-    _isolate_creation_time_index,
+    _isolate_screen_server,
     _observe_screen_requests,
     _serve,
     _wait_wi_initial_load,
@@ -42,7 +42,7 @@ async def _notification_browser() -> AsyncIterator[playwright.async_api.Browser]
 async def test_worker_displays_notification_without_work_item_page(
     notification_browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _isolate_creation_time_index(tmp_path, monkeypatch)
+    _isolate_screen_server(tmp_path, monkeypatch)
     # 撤去した設定が残っていても、Web Pushは提供され通知の本文は空のまま送られる。 pyfltr: allow-comment
     config_settings.save_config({"serve_web_push": "false", "serve_web_push_details": "true"})
     plans = tmp_path / "plans"

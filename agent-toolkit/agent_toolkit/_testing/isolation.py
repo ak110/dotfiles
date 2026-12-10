@@ -57,6 +57,7 @@ from agent_toolkit._common import isolated_environment, storage_locations
 lazy from agent_toolkit._atk import usage_refresh
 lazy from agent_toolkit._atk.managed_temp import auto_sweep
 lazy from agent_toolkit._atk.wi import background_sync
+lazy from agent_toolkit._common import session_activity
 
 AGENT_CLI_NAMES = ("codex", "claude", "agy", "opencode")
 
@@ -107,6 +108,7 @@ def _isolation_set_names() -> frozenset[str]:
             auto_sweep.DISABLE_AUTOMATIC_SWEEP_ENV,
             background_sync.DISABLE_BACKGROUND_SYNC_ENV,
             usage_refresh.DISABLE_USAGE_REFRESH_ENV,
+            session_activity.LAUNCHER_PID_ENV,
         }
     )
 
@@ -257,6 +259,8 @@ def apply_development_state_isolation(tmp_path: pathlib.Path, monkeypatch: pytes
     monkeypatch.setenv(auto_sweep.DISABLE_AUTOMATIC_SWEEP_ENV, "1")
     monkeypatch.setenv(background_sync.DISABLE_BACKGROUND_SYNC_ENV, "1")
     monkeypatch.setenv(usage_refresh.DISABLE_USAGE_REFRESH_ENV, "1")
+    # 待ちへの登録は祖先のClaude・Codexで変わるため、試験の自プロセスを起動元にする。  # pyfltr: allow-comment
+    monkeypatch.setenv(session_activity.LAUNCHER_PID_ENV, str(os.getpid()))
 
 
 def allow_owned_background_sync(monkeypatch: pytest.MonkeyPatch, owned_root: pathlib.Path) -> None:

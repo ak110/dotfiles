@@ -7,7 +7,7 @@ import pytest
 
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._testing import serve_browser_support
-from agent_toolkit._testing.serve_browser_support import _browser_app, _isolate_creation_time_index, _serve
+from agent_toolkit._testing.serve_browser_support import _browser_app, _isolate_screen_server, _serve
 
 
 @pytest.mark.parametrize("blocked", ["home", "state", "plan", "index", "remote"])
@@ -15,7 +15,7 @@ def test_browser_app_rejects_nonisolated_inputs_before_context_creation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blocked: str
 ) -> None:
     outside = tmp_path.parent / "outside-browser"
-    _isolate_creation_time_index(tmp_path, monkeypatch)
+    _isolate_screen_server(tmp_path, monkeypatch)
     options: dict[str, Any] = {}
     plans = tmp_path / "plans"
     if blocked == "home":
@@ -26,7 +26,7 @@ def test_browser_app_rejects_nonisolated_inputs_before_context_creation(
     elif blocked == "plan":
         plans = outside
     elif blocked == "index":
-        _isolate_creation_time_index(outside, monkeypatch)
+        _isolate_screen_server(outside, monkeypatch)
     else:
         options["remote_hosts"] = ("unreachable.invalid",)
     monkeypatch.setattr(serve_plans, "create_context", lambda **_kwargs: pytest.fail("計画の初期化より先に拒否する"))

@@ -464,7 +464,9 @@ def registered_branch(repo: pathlib.Path, branch: str) -> str:
 
 
 def lane_limit(repo: pathlib.Path, base_branch: str, selection_file: pathlib.Path | None = None) -> int:
-    """レーン数の上限を、対象リポジトリ・系統の着手可能な候補の件数`N`から`(N+9)//10`（1以上）で算出する。
+    """レーン数の上限を、対象リポジトリ・系統の着手可能な候補の件数`N`から算出する。
+
+    算出は`min((N+9)//10, max(4, 論理CPU数//2))`（1以上）で、`_plan.selection.lane_bound`による。
 
     `atk status`の「稼働X/上限」と同じ値で、呼び出し側の入力では広げない。
     単回のprocess-wiの選定原本が持つ候補数は、算出値より狭める方向にだけ使う。

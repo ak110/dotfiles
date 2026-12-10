@@ -581,6 +581,7 @@ def record(payload: Mapping[str, Any], *, host: str, target_repo: str | None = N
         or session_launchers.valid_launcher(session_id) is None
         or delegated_session.is_delegated(os.environ)
         or os.environ.get(EVALUATION_SUBJECT_ENV) == "1"
+        or session_activity.started_by_agent_tool(payload.get("hook_event_name"))
         or payload.get("agent_id")
     ):
         return False

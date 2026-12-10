@@ -68,7 +68,9 @@ def test_written_table_passes_the_launch_check(
 
     assert _run(*names, "--originals", str(manifest), "--output", str(contract)) == 0
 
-    assert f"条件表を書き出した: {contract}" in capsys.readouterr().out
+    written = capsys.readouterr()
+    assert f"条件表を書き出した: {contract}" in written.out
+    assert "`\\|`と書く" in written.err
     _launch_check(names, manifest, contract)
     rows = review_contract.condition_rows(contract.read_text(encoding="utf-8"))
     originals = {name: _ORIGINALS[name] for name in names}
@@ -140,3 +142,18 @@ def test_reads_current_queue_by_name(
     )
     assert _run("20261208-100000-009.md") == 1
     assert "AWI本文を取得できない" in capsys.readouterr().err
+
+
+def test_wi_name_in_place_of_the_table_points_to_the_table_writer(tmp_path: pathlib.Path) -> None:
+    """2026-12-08、レーン担当が`review_contract`へWI名を渡して拒否され、条件表を手で組み直した。  pyfltr: allow-comment"""
+    manifest = _write_originals(tmp_path / "originals", [_NEW])
+    params = {
+        "レビュー基準": "WI",
+        "WI記録": _NEW,
+        "開始時のHEAD": "abc1234",
+        "評価用WI原本": str(manifest),
+        "review_contract": _NEW,
+    }
+    with pytest.raises(ActionableError, match="条件表の実在するファイルの絶対パスが必要") as rejected:
+        launch_requests_materials._check_exec_review_materials(params)  # pylint: disable=protected-access
+    assert "atk run-script review-contract-table" in rejected.value.next_action

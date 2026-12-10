@@ -26,7 +26,7 @@ from agent_toolkit._testing.serve_browser_sessions_support import (  # noqa: F40
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
     _hold_event_subscription,
-    _isolate_creation_time_index,
+    _isolate_screen_server,
     _observe_screen_requests,
     _wait_screen_requests_consumed,
 )

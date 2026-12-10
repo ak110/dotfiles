@@ -182,8 +182,20 @@ class AgentsOperations:
         self._reported_usage_wait: tuple[str, str, str] | None = None
 
     def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
+        self._ensure_service()
         launch = launches.ensure(self.supervisor_id, key, lambda: dict(arguments), self.directory / "launch")
         return supervisor_records.Launch(launch.state, launch.session_id, launch.detail, launch.failure)
+
+    def _ensure_service(self) -> None:
+        """管理サービスが終了していれば起動し直す。受付中なら何もしない。  pyfltr: allow-comment
+
+        管理サービスは接続も保持する作業も無い状態が5分続くと終了するため、起動を休む間（30分）に消える。
+        起動と送信の`atk agents`は管理サービスを起動しない。
+        """
+        try:
+            children.ensure_service(self.supervisor_id)
+        except RuntimeError as error:
+            raise ValueError(f"管理サービスを起動できない: {error}") from error
 
     def stop(self, session_id: str) -> None:
         # 前任の会話を破棄する（turn中なら先に中断する）。失敗しても後任は動けるので記録だけ残す。  # pyfltr: allow-comment
@@ -192,10 +204,13 @@ class AgentsOperations:
             if command == "kill":
                 request["timeout"] = children.KILL_WAIT_SECONDS
             arguments = json.dumps(request)
-            result = children.atk(
-                ["agents", command, "--arguments", arguments], session_id=self.supervisor_id, timeout=children.KILL_SECONDS
-            )
-            ok, detail = children.outcome(result)
+            try:
+                result = children.atk(
+                    ["agents", command, "--arguments", arguments], session_id=self.supervisor_id, timeout=children.KILL_SECONDS
+                )
+                ok, detail = children.outcome(result)
+            except (OSError, subprocess.SubprocessError) as error:
+                ok, detail = False, str(error)
             if not ok:
                 print(f"会話{session_id}を{command}できない（後任・次の監査は続ける）: {detail}", flush=True)
 
@@ -262,10 +277,11 @@ class AgentsOperations:
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write(path, arguments)
         try:
+            self._ensure_service()
             result = children.atk(
                 ["agents", "send-message", "--arguments-file", str(path)], session_id=self.supervisor_id, timeout=180
             )
-        except (OSError, subprocess.SubprocessError) as error:
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(f"オーケストレーターへ送れない: {error}", flush=True)
             return sv.SEND_FAILED
         ok, detail = children.outcome(result)
@@ -463,7 +479,8 @@ class _Loop:
         for until in (st.failure_pause_until, st.launch_wait_until):
             if until is not None and time.time() < until:
                 return (self.directory / "stop.json").exists()
-        if st.pending_handoff is not None or st.orchestrator is None:
+        starting = st.pending_handoff is not None or st.orchestrator is None
+        if starting and not self.supervisor.retries_at_check_interval():
             return True
         return (self.directory / "stop.json").exists() or (self.directory / "handoff.json").exists()
 

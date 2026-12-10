@@ -1,0 +1,114 @@
+---
+verified-digest: e7be24838305f1b73261666b33cc794abfad76b733386b750ef288e4456a9ec5
+name: process-loop-supervisor-interleavings
+user-invocable: false
+description: >
+  process-loopのスーパーバイザーの点検（`agent-toolkit/agent_toolkit/_atk/loop/supervisor.py`・`supervisor_inbox.py`・
+  `supervisor_audit.py`・`supervisor_records.py`・`supervisor_payg.py`・`supervisor_streaks.py`）の起動、照会、待ち、交代、停止、
+  監査役の扱いを変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
+  異常終了、止まり続け、会話の二重起動、停止要求の無視、終了の取りこぼしが起きないかを確かめる時に起動する。
+verifies:
+  - agent-toolkit/agent_toolkit/_atk/loop/supervisor.py
+  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_audit.py
+  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_inbox.py
+  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py
+  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_payg.py
+  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_records.py
+  - agent-toolkit/agent_toolkit/_atk/loop/supervisor_streaks.py
+---
+
+# スーパーバイザーの点検の網羅検査
+
+このスキルが扱う網羅検査は、agents_serverの操作がどこで失敗しても、process-loopが異常終了せず、止まり続けず、停止要求に従うことを確かめるためにある。
+
+`agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py`は、実際の`Supervisor.step`を動かす有界の網羅検査である。
+agents_serverだけを、操作ごとに結果を選べる代用（`_World`）に置き換える。
+検証の作り方と追従の一般の手順は`agent-basics:formal-verification`にある。
+
+## 実行
+
+```bash
+cd <dotfilesのworktree> && AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py
+```
+
+- 変数が無い時は`short`だけを通常の試験（`make test`、CI）で実行し、`wide`と`deep`を`skip`にする。
+- 出力は、範囲、到達した状態と点検の数、所要、外部の操作の結果の分布である。
+  失敗した時は、破れた性質ごとに最も短い反例を、点検ごとの経過時間・出来事・外部の操作の結果の列で示す。
+
+## 対応と前提
+
+1手順は、時間の経過、出来事を最大1つ、点検1回（`Supervisor.step`）の順に進む。
+
+| 対象 | 列挙する値 | 実際のコード |
+| --- | --- | --- |
+| 時間の経過 | 30秒、30分余り、1時間余り | 点検の間隔、起動の待ち、監査役の間隔 |
+| 出来事 | 無し、担当の終了、会話のturnの完了・失敗、待つ上限と待たない上限による失敗、会話の中の解除待ち | 待機記録の行と、`atk agents show`の状態 |
+| 起動 | 成功、確定待ち（会話が動く場合と動かない場合）、失敗、利用枠の不足、接続拒否、起動した後の応答の消失 | `Operations.start` |
+| 照会 | 成功、接続できない | `Operations.info` |
+| 送信 | 受理、失敗、時間切れ、配送の失敗の確定 | `Operations.send` |
+
+- 範囲は、点検の回数と、出来事と成功以外の結果を合わせた数の上限で決める。
+  従量課金を使える場合と使えない場合を別に調べる。
+- 同じ振る舞いをする状態は、時刻を今からの差に直して1つにまとめる（`_fingerprint`）。
+- 前提:
+  - 点検は1つのプロセスが逐次に行う（`run.lock`）。
+  - 状態の保存は省く。
+    保存の前後で落ちた時の復帰は`supervisor_delivery_test.py`が確かめる。
+  - 伝言の受付、配布物の更新、レーン、負荷の告知は起こさない。
+  - 管理サービスの起動し直し（`AgentsOperations._ensure_service`）は代用の外にあり、`runner_test.py`が確かめる。
+  - 起動が未確定の間に終わった会話の行が、確定の前に担当の終了として届く順序は違反としない。
+    確定した時に残っている項目を除くことだけを確かめる。
+
+## 性質と害
+
+性質は`docs/development/design-process-loop-llm-orchestrator.md`の「構成」と、2026年12月9日と10日の障害から導いた。
+
+| 性質 | 破れた時の害 |
+| --- | --- |
+| 性質1: 点検が想定外の例外を出さない | スーパーバイザーが異常終了し、端末で動かす時は復旧しない |
+| 性質2: 動く会話は、今のオーケストレーターか監査役、または結果を確かめ続ける起動のどれかに当たる | 2つのオーケストレーターが並行してWIを処理し、利用枠も二重に使う |
+| 性質3: 起動が確定したオーケストレーターと監査役の終了を、担当の終了の項目に残さない | オーケストレーターが無関係な終了の処置に利用枠を使う |
+| 性質4: 取り込んだ監査役の終了を、監査の終了として受け取る | 数秒で失敗した監査役を1時間待ち、理由も失う |
+| 性質5: 担当の終了は、届くまで項目に残る | 終わった担当の成果が検収されず、レーンが止まる |
+| 性質6: モデルのturnが進む間と1回目の照会の失敗を除き、停止要求に次の点検で従う | 止めたつもりのprocess-loopが後任を起動し続ける |
+| 性質7: 外部の操作が成功するようになれば、4時間以内に動くオーケストレーターへ項目が届く | 原因が消えた後もprocess-loopが止まり続ける |
+| 性質8: 従量課金で起動できる間は、使える候補が無いとして待たない | 予算が残るのに週次の解除まで止まる |
+
+性質2は、停止の上限による休止の間の、失敗したとみなした会話を除く。
+性質7の「成功するようになれば」は、以後の外部の操作が全て成功し、動く会話のturnが点検ごとに終わることを指す。
+性質8は、5時間枠など解除を待つ上限を含まない（従量課金より待ちを優先する仕様のため）。
+
+## 範囲と結果
+
+2026年12月10日、Linuxで全ての範囲に違反は無い。
+
+| 範囲 | 点検の回数 | 出来事と失敗の数 | 状態 | 実行した点検 | 所要 |
+| --- | --- | --- | --- | --- | --- |
+| `short` | 2 | 2 | 252 | 約2,200 | 1秒 |
+| `wide` | 3 | 3 | 約7,350 | 約132,000 | 45秒 |
+| `deep` | 4 | 2 | 7,996 | 約421,000 | 150秒 |
+
+状態・点検・所要は、従量課金の有無のそれぞれ1回分である。
+点検5回・出来事と失敗2個は8分で終わらなかったため範囲に入れない。
+
+## 欠陥と検証の誤りの区別
+
+反例の各手順が実際のagents_serverで起こりうるかを確かめる。
+起こらない手順があれば`_World`か`_events`の誤りとして直し、全て起こりうれば`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
+性質を変えるのは、設計資料か試験に意図した契約の変更の根拠がある場合だけにする。
+作成時には、性質8が解除を待つ上限にも当たって失敗し、仕様に合わせて性質の側を直した。
+
+## 追従
+
+- 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
+  確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/process-loop-supervisor-interleavings/SKILL.md`で記録を進める。
+- 新しい外部の操作か待ちを足した時は、`_World`の結果の選択肢か`_events`へ加える。
+  点検の間隔を空ける値を`State`の外に持たせた時は、枝の間で混ざらないよう`_Explorer._step`で初期値へ戻す。
+- 次の変異を複製へ適用し、検査が失敗することを確かめた（性質4・5・8だけが破れる変異は作っていない）。
+  - 起動の照会の例外を捕まえない: 性質1・2・5・7
+  - 起動の照会の失敗で試行番号を進める: 性質2
+  - 待つか起動する途中の停止要求を見ない: 性質6
+  - 会話の中の解除待ちで停止要求を見ない: 性質6
+  - 起動の確定前に取り込んだ終了を項目から除かない: 性質3
+  - 見限った起動から現れた会話を記録しない: 性質3（`wide`だけで失敗する）
+  - 起動の待ちを終えない: 性質7

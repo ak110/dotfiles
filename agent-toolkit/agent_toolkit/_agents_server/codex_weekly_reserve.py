@@ -92,6 +92,17 @@ def _recoverable(limit: codex_reserve.Limit) -> bool:
     return not isinstance(count, (int, float)) or isinstance(count, bool) or count > 0
 
 
+def blocking_limit() -> codex_reserve.Limit | None:
+    """手元の観測だけで、起動を止める上限到達を返す。観測は取り直さない。  pyfltr: allow-comment
+
+    起動前の検査（`reached_limit`）と、従量課金へ移る前に他の候補を数える判定（`configured_model`）が同じ条件を使う。
+    """
+    limit = codex_reserve.limit_reached()
+    if limit is None or codex_reserve.stale(limit) or should_wait("codex", limit.limit_type) or _recoverable(limit):
+        return None
+    return limit
+
+
 async def reached_limit() -> codex_reserve.Limit | None:
     """観測が新しく上限に達し、リセット権でも回復できず、解除を待たない時の上限到達を返す。  pyfltr: allow-comment
 
@@ -103,15 +114,10 @@ async def reached_limit() -> codex_reserve.Limit | None:
     limit = await run_file_operation(codex_reserve.limit_reached)
     if limit is not None and codex_reserve.stale(limit):
         await _refresh_once()
-        limit = await run_file_operation(codex_reserve.limit_reached)
-        if limit is not None and codex_reserve.stale(limit):
-            return None
-    if limit is None or should_wait("codex", limit.limit_type) or await run_file_operation(_recoverable, limit):
-        return None
-    return limit
+    return await run_file_operation(blocking_limit)
 
 
-def _subscription_first(role: str) -> bool:
+def subscription_first(role: str) -> bool:
     if not codex_connection.managed():
         return True
     order = config_resolution.connection_order("codex", role)
@@ -125,7 +131,7 @@ async def check_start(model_type: str | None) -> None:
     if limit is not None:
         if limit != ("codex", "subscription"):
             return
-    elif not await run_file_operation(_subscription_first, codex_connection.role_of(model_type)):
+    elif not await run_file_operation(subscription_first, codex_connection.role_of(model_type)):
         return
     reserve = await current()
     if reserve is not None and reserve.reached:

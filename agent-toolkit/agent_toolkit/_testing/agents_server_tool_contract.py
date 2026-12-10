@@ -164,6 +164,10 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
                     "default": None,
                 },
                 "model_type": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
+                "payg_only_engines": {
+                    "anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}],
+                    "default": None,
+                },
                 "prompt": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
                 "subagent_md_path": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
                 "model_override": {
