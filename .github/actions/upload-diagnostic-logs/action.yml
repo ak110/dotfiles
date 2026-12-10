@@ -9,14 +9,40 @@ description: agent-toolkitの状態領域にある診断ログをartifactへ保�
 runs:
   using: composite
   steps:
-    - name: 診断ログの保存 (Linux)
-      if: runner.os == 'Linux'
+    - name: Linuxの導入と更新の診断ログを伏字化
+      if: ${{ always() && runner.os == 'Linux' }}
+      shell: bash
+      run: |
+        shopt -s nullglob
+        copy_script="$GITHUB_ACTION_PATH/../../../scripts/ci_copy_diagnostic.py"
+        destination="$RUNNER_TEMP/linux-diagnostics"
+        copy_diagnostics() {
+          local target=$1
+          shift
+          local source
+          for source; do
+            [[ -f "$source" && ! -L "$source" ]] || continue
+            mkdir -p -- "$destination/$target"
+            if ! python3 "$copy_script" "$source" "$destination/$target/${source##*/}"; then
+              echo "::warning::Linuxの診断ファイルを回収できませんでした: ${source##*/}"
+            fi
+          done
+        }
+        state="$HOME/.local/state/agent-toolkit"
+        copy_diagnostics install-state "$state/"*.log*
+        copy_diagnostics install-services "$state/services/agents-server/"*.log*
+        for root in "$RUNNER_TEMP"/update-dotfiles-upgrade-*; do
+          copy_diagnostics "${root##*/}/initial-apply" "$root/initial-apply/"*.log
+          for attempt in "$root"/initial-apply/attempt-*; do
+            copy_diagnostics "${root##*/}/initial-apply/${attempt##*/}" "$attempt/"*.log*
+          done
+        done
+    - name: Linuxの伏字化した診断ログの保存
+      if: ${{ always() && runner.os == 'Linux' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: diagnostic-logs-${{ github.job }}-${{ github.run_attempt }}
-        path: |
-          ~/.local/state/agent-toolkit/*.log*
-          ~/.local/state/agent-toolkit/services/agents-server/*
+        path: ${{ runner.temp }}/linux-diagnostics/
         include-hidden-files: true
         if-no-files-found: ignore
         retention-days: 7
@@ -69,8 +95,7 @@ runs:
               }
             }
           }
-          # miseが照合に失敗した取得物はdownloadsに残る。内容は配布物の複製なので保存せず、
-          # 公開アセットと比べて原因（途中切れ・エラー応答・別のファイル）を判別できる大きさ・SHA-256・先頭を記録する。
+          # miseが照合に失敗した取得物はdownloadsに残る。公開アセットと比較するため、大きさとSHA-256を記録する。
           # 検証homeはWindowsでも`XDG_DATA_HOME`を`home/.local/share`へ向けるため、両OSとも`.local/share/mise`を使う。
           # `XDG_DATA_HOME`が無い時のWindowsの既定（`%LOCALAPPDATA%\mise`）も候補にする。
           foreach ($relative in @('home/.local/share/mise/downloads', 'home/AppData/Local/mise/downloads')) {
@@ -79,17 +104,20 @@ runs:
             $target = Join-Path $destination "$($root.Name)/$relative"
             New-Item -ItemType Directory -Path $target -Force | Out-Null
             Get-ChildItem -LiteralPath $downloads -File -Recurse -Force | ForEach-Object {
-              $stream = [System.IO.File]::OpenRead($_.FullName)
-              try {
-                $head = New-Object byte[] 256
-                $read = $stream.Read($head, 0, $head.Length)
-              } finally { $stream.Dispose() }
-              [pscustomobject]@{
+              $entry = @{
                 path = $_.FullName.Substring($downloads.Length).TrimStart('\', '/')
                 size = $_.Length
                 sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-                head_hex = [System.Convert]::ToHexString($head, 0, $read).ToLowerInvariant()
-              } | ConvertTo-Json -Compress | Add-Content -LiteralPath (Join-Path $target 'mise-downloads.jsonl') -Encoding utf8
+              }
+              if ($env:RUNNER_OS -eq 'Windows') {
+                $stream = [System.IO.File]::OpenRead($_.FullName)
+                try {
+                  $head = New-Object byte[] 256
+                  $read = $stream.Read($head, 0, $head.Length)
+                } finally { $stream.Dispose() }
+                $entry.head_hex = [System.Convert]::ToHexString($head, 0, $read).ToLowerInvariant()
+              }
+              $entry | ConvertTo-Json -Compress | Add-Content -LiteralPath (Join-Path $target 'mise-downloads.jsonl') -Encoding utf8
             }
           }
         }

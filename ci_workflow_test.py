@@ -134,7 +134,8 @@ def test_diagnostic_logs_are_saved_when_job_times_out() -> None:
         for step in workflow_steps(runs):
             if str(step.get("uses", "")).endswith("/upload-diagnostic-logs"):
                 saving.append(action.parent.name)
-                assert step.get("if") == "${{ failure() || cancelled() }}", action
+                expected = "${{ always() }}" if action.parent.name == "ci-test-linux" else "${{ failure() || cancelled() }}"
+                assert step.get("if") == expected, action
     assert "ci-update-dotfiles-upgrade-windows" in saving
     assert "ci-test-linux" in saving
 
@@ -171,7 +172,7 @@ def test_diagnostic_log_uploads_stay_on_one_drive() -> None:
 def test_required_check_display_names(workflow_data: dict[str, object]) -> None:
     jobs = workflow_jobs(workflow_data)
     for key, display in {
-        "test-linux": "test-linux",
+        "test-linux-result": "test-linux",
         "test-windows-result": "test-windows",
         "python-lint-result": "python-lint (3.15)",
         "pytest-root-result": "pytest (3.15)",
@@ -352,16 +353,44 @@ def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workf
     assert '>> "$GITHUB_STEP_SUMMARY"' in str(summary["run"])
 
 
-def test_linux_job_places_temporary_files_on_runner_disk(workflow_data: dict[str, object]) -> None:
-    """test-linuxは大容量の一時物を生成する全stepより前に、job全体の一時領域をrunnerの作業ディスクへ向ける。
-
-    Ubuntu 26.04の/tmpはquota付きtmpfsであり、完全導入の検証homeや展開物が容量制限で失敗する。
-    """
-    steps = expanded_workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["test-linux"]))
+@pytest.mark.parametrize(
+    ("operation", "phases", "marker"),
+    [
+        ("upgrade", {"旧版からの更新と結果確認"}, "scripts/check_update_dotfiles_upgrade.py"),
+        ("install", {"install.sh 実行", "主要ファイルの存在確認"}, "./install.sh"),
+    ],
+)
+def test_linux_install_and_upgrade_have_independent_jobs(
+    workflow_data: dict[str, object], operation: str, phases: set[str], marker: str
+) -> None:
+    jobs = workflow_jobs(workflow_data)
+    child = workflow_mapping(jobs[f"test-linux-{operation}"])
+    assert child["needs"] == "common-ci-owner"
+    steps = workflow_steps(child)
+    _, checkout, action = steps
+    assert checkout["if"] == action["if"] == _OWNS
+    assert "ref" not in workflow_mapping(checkout["with"])
+    assert workflow_mapping(action["with"]) == {"operation": operation}
+    assert workflow_mapping(child["outputs"])["attempt"] == "${{ steps.test.outputs.attempt }}"
+    steps = expanded_workflow_steps(child)
     runs = [str(step.get("run", "")) for step in steps]
-    placement = runs.index('echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"')
-    for marker in ("scripts/check_update_dotfiles_upgrade.py", "install.sh"):
-        assert placement < next(index for index, run in enumerate(runs) if marker in run), marker
+    placement = next(index for index, run in enumerate(runs) if 'echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"' in run)
+    assert placement < next(index for index, run in enumerate(runs) if marker in run)
+    expected_guard = f"inputs.operation == '{operation}'"
+    actual = {str(step["name"]) for step in steps if step.get("if") == expected_guard}
+    assert actual == phases
+    marker_index = next(index for index, step in enumerate(steps) if step.get("id") == "completed")
+    assert all(index < marker_index for index, step in enumerate(steps) if step.get("if") == expected_guard)
+    assert "attempt=$GITHUB_RUN_ATTEMPT" in str(steps[marker_index]["run"])
+
+
+def test_linux_required_check_uses_both_jobs_after_failure(workflow_data: dict[str, object]) -> None:
+    result = workflow_mapping(workflow_jobs(workflow_data)["test-linux-result"])
+    assert result["needs"] == ["common-ci-owner", "test-linux-upgrade", "test-linux-install"]
+    assert result["if"] == "${{ always() }}"
+    _, judge = workflow_steps(result)
+    assert workflow_mapping(judge["env"])["NEEDS"] == "${{ toJSON(needs) }}"
+    assert judge["run"] == "python3 scripts/ci_result.py --linux"
 
 
 def test_removal_registry_expiry_runs_only_in_scheduled_audit() -> None:

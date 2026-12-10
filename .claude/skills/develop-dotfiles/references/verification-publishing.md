@@ -91,7 +91,11 @@ Python 3.15のpytestは`pytest (3.15)`（直下）と、toolkitを`--test-shard`
 
 - `test-windows (tests)`（`windows` markerの試験、Codex統合、公開ランチャー）と`test-windows (install)`（`install.ps1`の初回導入とバックアップ）を、必須checkの`test-windows`が集約する。
 - `update-dotfiles-upgrade (windows)`: 以前のバージョンからのupdate-dotfilesによる更新。
-- `test-linux`: `install.sh`とchezmoiの実際の適用。
+- `test-linux`: 旧版を適用して候補へ更新する `test-linux (upgrade)` と、新規導入・主要ファイルを確認する `test-linux (install)` の結果を集約する。
+  `common-ci-owner` の理由から実処理を行うrunを特定し、集約と両jobの成功を同じattemptで確認する。
+  失敗側のjobログと、そのattemptの `diagnostic-logs-<job>-<attempt>` を確認する（`<job>` はworkflow定義上の識別子）。
+  部分再実行でattemptが揃わなければ全jobを実行し直す。
+  失敗の原因を確かめずに再実行の成功だけで公開しない。
 - `rust-lint`: `rust/claude-statusline/`のcargoによる検証。
 - `plugin-version`: `master`向けPRと`master`へのpushで、配布物が変わったプラグインのバージョンが上がっていること。
 - `statusline-version`: `develop`とrelease branchへのpushと`master`向けPRで、statuslineのバージョンとタグ。

@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import argparse
-import importlib
 import io
 import json
 import os
@@ -20,10 +19,22 @@ import sys
 import tempfile
 import time
 import tomllib
-import typing
 from collections.abc import Callable, Mapping, Sequence
 
 import psutil
+from check_update_dotfiles_diagnostics import UpgradeCheckError, verify_update_logs
+from check_update_dotfiles_environment import (
+    UserEnvironmentRegistry,
+    WindowsUserEnvironment,
+    isolated_environment,
+    leak_message,
+    profile_watch_dirs,
+    register_upgrade_checkout,
+    require_inside,
+    restore_and_compare,
+    snapshot_profile,
+    verify_upgrade_environment,
+)
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "agent-toolkit"))
 from agent_toolkit._common.diagnostic_redaction import redact_secrets  # noqa: E402  # pylint: disable=wrong-import-position
@@ -32,71 +43,11 @@ _BRANCH = "upgrade-check"
 _AGE_HOURS = 72
 
 
-class UpgradeCheckError(RuntimeError):
-    pass
-
-
 class UnsafeWindowsUpgradeEnvironment(UpgradeCheckError):
     """フル更新検証がWindowsの実ユーザーの状態を変えうる。"""
 
 
 Runner = Callable[..., subprocess.CompletedProcess[str]]
-RegistryValues = dict[str, tuple[object, int]]
-"""値の名前から、値と値型の組への対応。"""
-ProfileSnapshot = dict[pathlib.Path, frozenset[str] | None]
-"""監視ディレクトリから直下の項目名の集合への対応。ディレクトリが無い場合は`None`とする。"""
-
-
-class UserEnvironmentRegistry(typing.Protocol):
-    """ユーザー環境変数を保持するレジストリキーの読み書き。テストは偽の実装を渡す。"""
-
-    def read(self) -> RegistryValues: ...
-
-    def write(self, name: str, value: object, kind: int) -> None: ...
-
-    def delete(self, name: str) -> None: ...
-
-
-def _import_winreg() -> typing.Any:
-    """`winreg`を`typing.Any`として読み込む。
-
-    `winreg`はWindowsにだけ存在し、Linux上の型チェッカーが属性を解決できないため、`importlib`経由で読み込む。
-    """
-    return importlib.import_module("winreg")
-
-
-class WindowsUserEnvironment:
-    r"""`HKCU\Environment`を標準ライブラリ`winreg`で読み書きする。
-
-    Windowsのユーザー環境変数はこのキーへ保存され、環境変数を付け替えても書込先は変わらない。
-    `winreg`はWindowsにだけ存在するため、使う時点で読み込む。
-    """
-
-    _KEY = "Environment"
-
-    def read(self) -> RegistryValues:
-        winreg = _import_winreg()
-        values: RegistryValues = {}
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self._KEY, 0, winreg.KEY_READ) as key:
-            index = 0
-            while True:
-                try:
-                    name, value, kind = winreg.EnumValue(key, index)
-                except OSError:
-                    break
-                values[name] = (value, kind)
-                index += 1
-        return values
-
-    def write(self, name: str, value: object, kind: int) -> None:
-        winreg = _import_winreg()
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self._KEY, 0, winreg.KEY_SET_VALUE) as key:
-            winreg.SetValueEx(key, name, 0, kind, value)
-
-    def delete(self, name: str) -> None:
-        winreg = _import_winreg()
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self._KEY, 0, winreg.KEY_SET_VALUE) as key:
-            winreg.DeleteValue(key, name)
 
 
 def _configure_standard_streams() -> None:
@@ -113,11 +64,15 @@ def run_command(
     cwd: pathlib.Path | None = None,
     env: dict[str, str] | None = None,
     runner: Runner = subprocess.run,
+    diagnostic: pathlib.Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """子プロセスを実行し、失敗時は診断出力を保った例外を送出する。"""
     command = [os.fspath(argument) for argument in arguments]
     started = time.perf_counter()
     status: int | str = "起動失敗"
+    result = None
+    if diagnostic is not None:
+        diagnostic.write_text(redact_secrets(f"工程開始: {command!r}\n"), encoding="utf-8")
     try:
         result = runner(command, cwd=cwd, env=env, check=False, capture_output=True, text=True, encoding="utf-8")
         status = result.returncode
@@ -127,10 +82,15 @@ def run_command(
             "先頭の実行ファイルの導入状況・PATHと作業ディレクトリの権限を修正して検証を再実行する。"
         ) from error
     finally:
-        print(
-            redact_secrets(f"工程計測: 所要={time.perf_counter() - started:.3f}秒 終了状態={status} コマンド={command!r}"),
-            file=sys.stderr,
+        measurement = redact_secrets(
+            f"工程計測: 所要={time.perf_counter() - started:.3f}秒 終了状態={status} コマンド={command!r}"
         )
+        print(measurement, file=sys.stderr)
+        if diagnostic is not None:
+            with diagnostic.open("a", encoding="utf-8") as out:
+                out.write(f"{measurement}\n")
+                if result is not None:
+                    out.write(redact_secrets(f"標準出力:\n{result.stdout}\n標準エラー:\n{result.stderr}\n"))
     if result.returncode == 0:
         return result
     if result.stdout:
@@ -204,165 +164,6 @@ def platform_entrypoint(repo: pathlib.Path, platform_name: str) -> list[str]:
     raise UpgradeCheckError(f"未対応のプラットフォームである: {platform_name}")
 
 
-def _parent_mise_data_dirs(environ: Mapping[str, str], platform_name: str) -> list[pathlib.Path]:
-    """親プロセスの環境変数からmiseのデータディレクトリの候補を返す。
-
-    順序と既定値はmise公式文書のディレクトリ表（https://mise.jdx.dev/directories.html ）に合わせる。
-    """
-    if mise_data_dir := environ.get("MISE_DATA_DIR"):
-        dirs = [pathlib.Path(mise_data_dir)]
-    elif xdg_data_home := environ.get("XDG_DATA_HOME"):
-        dirs = [pathlib.Path(xdg_data_home) / "mise"]
-    else:
-        dirs = [_parent_home(environ, platform_name) / ".local" / "share" / "mise"]
-    if platform_name == "windows" and (local_app_data := environ.get("LOCALAPPDATA")):
-        dirs.append(pathlib.Path(local_app_data) / "mise")
-    return dirs
-
-
-def _without_mise_entries(path_value: str, mise_dirs: Sequence[pathlib.Path]) -> str:
-    excluded = [
-        os.path.normcase(os.path.abspath(directory / name)) for directory in mise_dirs for name in ("shims", "installs")
-    ]
-
-    def is_excluded(entry: str) -> bool:
-        normalized = os.path.normcase(os.path.abspath(entry))
-        return any(normalized == base or normalized.startswith(base + os.sep) for base in excluded)
-
-    return os.pathsep.join(entry for entry in path_value.split(os.pathsep) if not (entry and is_excluded(entry)))
-
-
-def _parent_home(environ: Mapping[str, str], platform_name: str) -> pathlib.Path:
-    home_value = environ.get("USERPROFILE" if platform_name == "windows" else "HOME")
-    return pathlib.Path(home_value) if home_value else pathlib.Path.home()
-
-
-def _without_entries_under(path_value: str, base: pathlib.Path, kept: Sequence[pathlib.Path] = ()) -> str:
-    excluded = os.path.normcase(os.path.abspath(base))
-    kept_entries = {os.path.normcase(os.path.abspath(path)) for path in kept}
-
-    def is_excluded(entry: str) -> bool:
-        normalized = os.path.normcase(os.path.abspath(entry))
-        if normalized in kept_entries:
-            return False
-        return normalized == excluded or normalized.startswith(excluded.rstrip(os.sep) + os.sep)
-
-    return os.pathsep.join(entry for entry in path_value.split(os.pathsep) if not (entry and is_excluded(entry)))
-
-
-def isolated_environment(
-    home: pathlib.Path, uv_executable: pathlib.Path, platform_name: str, verification_root: pathlib.Path
-) -> dict[str, str]:
-    """ユーザー環境から状態を分離し、ランチャーが参照するuvとchezmoiを配置する。
-
-    検証homeの中の処理は、実ホームのユーザー設定とツール配置を読み書きせず、
-    一時ディレクトリの置き場所や実ホームの中身によらず同じ結果になる必要がある。
-    そのため、実ホームを探索起点・参照先とする経路（祖先探索、親から引き継ぐ`PATH`、配置先を示す環境変数）を遮断する。
-
-    `XDG_DATA_HOME`の差し替えで、子の中のmiseは親が導入したツールを認識しない。
-    親のmiseのshimやツールを子が名前で起動すると、shimと検証homeの実行ファイルの間でexecが往復して止まらないため、
-    子へ渡す`PATH`から親のmiseのデータディレクトリ配下を除く。
-    """
-    uv_name = "uv.exe" if platform_name == "windows" else "uv"
-    uv_target = home / ".local" / "bin" / uv_name
-    uv_target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(uv_executable, uv_target)
-
-    uvx_name = "uvx.exe" if platform_name == "windows" else "uvx"
-    if (uvx_source := uv_executable.with_name(uvx_name)).is_file():
-        shutil.copy2(uvx_source, uv_target.parent / uvx_name)
-    codex_home = home / ".codex"
-    codex_home.mkdir(parents=True, exist_ok=True)
-    # Windowsのinstallerは可視binのdirectory全体をjunctionへ置き換えるため、uvの共有binと分ける。
-    # 専用binはinstallerが作成するため、ここでは作成しない。
-    codex_bin = home / ".local" / "share" / "codex" / "bin" if platform_name == "windows" else uv_target.parent
-    env = os.environ.copy()
-    # 差し替える前の親の環境変数から、親のmiseのデータディレクトリと実ホームを求める。
-    mise_dirs = _parent_mise_data_dirs(env, platform_name)
-    parent_home = _parent_home(env, platform_name)
-    # 更新処理はWindowsでmise本体の導入にwingetを名前で起動する。wingetなどのapp execution aliasは実ホームの
-    # `%LOCALAPPDATA%\Microsoft\WindowsApps`にあり、OSが管理する起動口でユーザーのツール配置ではないため、
-    # 実ホーム配下を`PATH`から除く対象から外す。
-    kept_path_entries = (
-        [pathlib.Path(parent_local_app_data) / "Microsoft" / "WindowsApps"]
-        if platform_name == "windows" and (parent_local_app_data := env.get("LOCALAPPDATA"))
-        else []
-    )
-
-    env.pop("HERDR_INSTALL_DIR", None)
-
-    env.pop("NVM_DIR", None)
-
-    for name in ("NPM_CONFIG_PREFIX", "npm_config_prefix"):
-        env.pop(name, None)
-    visible_bins = [str(codex_bin), str(uv_target.parent)]
-    if platform_name == "windows":
-        # Windowsの消費側は可視binをAppData配下へ置くため、HOMEと同じ検証homeへそろえる。
-        # 通常profileのAppDataを継承すると、検証homeの回収後も通常profileに検証用の配置が残る。
-        local_app_data = home / "AppData" / "Local"
-        roaming_app_data = home / "AppData" / "Roaming"
-        local_app_data.mkdir(parents=True, exist_ok=True)
-        roaming_app_data.mkdir(parents=True, exist_ok=True)
-        env["LOCALAPPDATA"] = str(local_app_data)
-        # platformdirsは通常、環境変数よりWindowsの既知フォルダーを優先する。検証設定も同じ検証homeへ向ける。
-        env["WIN_PD_OVERRIDE_LOCAL_APPDATA"] = str(local_app_data)
-        env["APPDATA"] = str(roaming_app_data)
-        visible_bins.append(str(local_app_data / "Programs" / "Herdr" / "bin"))
-        # Windowsのnpmは全体導入先の直下へランチャーを置く。親の導入先を外すと既定の`%APPDATA%\npm`（検証home内）になるが、
-        # 通常のユーザー環境と異なり`PATH`に無いため、導入したツールを名前で起動できない。
-        # 導入先を明示して可視binへ加え、Nodeの導入時にユーザーの`PATH`へ加わる通常の配置を再現する。
-        npm_prefix = roaming_app_data / "npm"
-        env["NPM_CONFIG_PREFIX"] = str(npm_prefix)
-        visible_bins.append(str(npm_prefix))
-    else:
-        # npmの全体導入先は、実ホーム配下のNode（nvmなど）を`PATH`から外すとシステムのNodeの`/usr`などになり、
-        # 書き込めずに導入が失敗する。実ホームのNodeのままでは実ホームへ導入する。検証homeの可視binへ導入先を向ける。
-        env["NPM_CONFIG_PREFIX"] = str(home / ".local")
-    env.update(
-        {
-            "HOME": str(home),
-            "USERPROFILE": str(home),
-            "HERDR_HOME": str(home / ".herdr"),
-            "XDG_BIN_HOME": str(uv_target.parent),
-            "XDG_CACHE_HOME": str(home / ".cache"),
-            "XDG_CONFIG_HOME": str(home / ".config"),
-            "XDG_DATA_HOME": str(home / ".local" / "share"),
-            "XDG_STATE_HOME": str(home / ".local" / "state"),
-            "UV_TOOL_BIN_DIR": str(uv_target.parent),
-            "UV_TOOL_DIR": str(home / ".local" / "share" / "uv" / "tools"),
-            "UV_CACHE_DIR": str(home / ".cache" / "uv"),
-            "UV_PYTHON_BIN_DIR": str(uv_target.parent),
-            "UV_PYTHON_INSTALL_DIR": str(home / ".local" / "share" / "uv" / "python"),
-            "CODEX_HOME": str(codex_home),
-            "CODEX_INSTALL_DIR": str(codex_bin),
-            "AGENT_TOOLKIT_PROCESS_LOOP_SESSION": "1",
-            "GIT_CONFIG_GLOBAL": os.devnull,
-            "PYTHONIOENCODING": "utf-8",
-            # miseは作業ディレクトリの祖先から設定を探す。一時ディレクトリが実ホーム配下にあると、
-            # 祖先の`~/.config/mise/config.toml`を未信頼のプロジェクト設定として読み終了コード1になるため、
-            # 探索を検証rootで止める。グローバル設定は`XDG_CONFIG_HOME`経由で検証home内を読むため影響しない。
-            "MISE_CEILING_PATHS": str(verification_root),
-        }
-    )
-    parent_path = _without_mise_entries(env.get("PATH", ""), mise_dirs)
-    # 検証自身が名前で起動するchezmoiは実ホームの`~/.local/bin`に導入されることが多いため、
-    # 実ホーム配下を`PATH`から外す前に、uvと同じく検証homeへ複製する。
-    # 解決にmise配下を除いた`PATH`を使うのは、shimを複製すると検証homeとの間でexecが往復するためである。
-    chezmoi = shutil.which("chezmoi", path=parent_path)
-    if chezmoi is None:
-        raise UpgradeCheckError(
-            "chezmoiが見つからない（親のmise配下を除いた`PATH`で解決した）。"
-            "chezmoiを導入し、`PATH`から起動できることを確かめて検証を再実行する。"
-            "miseでだけ導入している場合は、chezmoiの実体があるディレクトリを`PATH`へ加えて再実行する。"
-            "CIでは`.github/actions/install-chezmoi`の導入ステップが成功し、導入先が`PATH`にあることを確かめる。"
-        )
-    shutil.copy2(chezmoi, uv_target.parent / pathlib.Path(chezmoi).name)
-
-    parent_path = _without_entries_under(parent_path, parent_home, kept_path_entries)
-    env["PATH"] = os.pathsep.join((*dict.fromkeys(visible_bins), parent_path))
-    return env
-
-
 def verify_updated_oid(actual_oid: str, expected_oid: str) -> None:
     if actual_oid != expected_oid:
         raise UpgradeCheckError(
@@ -380,59 +181,6 @@ def create_local_remote(
 ) -> None:
     run_command(("git", "clone", "--bare", source_repo, bare_repo), runner=runner)
     run_command(("git", "--git-dir", bare_repo, "update-ref", f"refs/heads/{_BRANCH}", old_oid), runner=runner)
-
-
-def profile_watch_dirs(profile_env: Mapping[str, str], platform_name: str) -> list[pathlib.Path]:
-    """検証を起動したプロセスの環境変数が指す通常profile側の監視ディレクトリを返す。
-
-    過去に隔離が漏れた書込先（uv toolの配置、Codexの状態root、Herdrの可視bin）の親を対象とする。
-    """
-    home_value = profile_env.get("USERPROFILE" if platform_name == "windows" else "HOME")
-    dirs: list[pathlib.Path] = []
-    if home_value:
-        home = pathlib.Path(home_value)
-        dirs.extend((home, home / ".local" / "bin", home / ".local" / "share"))
-    if platform_name == "windows":
-        if local_app_data := profile_env.get("LOCALAPPDATA"):
-            dirs.extend((pathlib.Path(local_app_data), pathlib.Path(local_app_data) / "Programs"))
-        if app_data := profile_env.get("APPDATA"):
-            dirs.append(pathlib.Path(app_data))
-    return list(dict.fromkeys(dirs))
-
-
-def snapshot_profile(dirs: Sequence[pathlib.Path]) -> ProfileSnapshot:
-    """各監視ディレクトリの直下の項目名を記録する。
-
-    比較は項目名だけとし、既存ファイルの内容と更新時刻は比べない。
-    検証の外の主体が既存ファイルを更新しても、検証の失敗として扱わないためである。
-    """
-    return {
-        directory: frozenset(entry.name for entry in directory.iterdir()) if directory.is_dir() else None for directory in dirs
-    }
-
-
-def profile_changes(before: ProfileSnapshot, after: ProfileSnapshot) -> list[pathlib.Path]:
-    changes: list[pathlib.Path] = []
-    for directory, names_before in before.items():
-        names_after = after.get(directory)
-        if (names_before is None) != (names_after is None):
-            changes.append(directory)
-            continue
-        changes.extend(directory / name for name in sorted((names_before or frozenset()) ^ (names_after or frozenset())))
-    return changes
-
-
-def restore_registry(registry: UserEnvironmentRegistry, saved: RegistryValues) -> list[str]:
-    current = registry.read()
-    restored: list[str] = []
-    for name in sorted(current.keys() - saved.keys()):
-        registry.delete(name)
-        restored.append(name)
-    for name, (value, kind) in sorted(saved.items()):
-        if current.get(name) != (value, kind):
-            registry.write(name, value, kind)
-            restored.append(name)
-    return sorted(restored)
 
 
 def run_upgrade_check(
@@ -501,68 +249,13 @@ def run_upgrade_check(
         )
     except BaseException:
         # 検証自体の失敗を優先して返すため、差分は元の例外を保ったまま標準エラーへ書く。
-        leaks = _restore_and_compare(registry, saved_registry, watch_dirs, profile_before)
+        leaks = restore_and_compare(registry, saved_registry, watch_dirs, profile_before)
         if leaks:
-            print(_leak_message(leaks), file=sys.stderr)
+            print(leak_message(leaks), file=sys.stderr)
         raise
-    leaks = _restore_and_compare(registry, saved_registry, watch_dirs, profile_before)
+    leaks = restore_and_compare(registry, saved_registry, watch_dirs, profile_before)
     if leaks:
-        raise UpgradeCheckError(_leak_message(leaks))
-
-
-def _restore_and_compare(
-    registry: UserEnvironmentRegistry | None,
-    saved_registry: RegistryValues | None,
-    watch_dirs: Sequence[pathlib.Path],
-    profile_before: ProfileSnapshot,
-) -> list[pathlib.Path]:
-    if registry is not None and saved_registry is not None:
-        for name in restore_registry(registry, saved_registry):
-            print(f"検証前の値へ戻したユーザー環境変数: {name}")
-    return profile_changes(profile_before, snapshot_profile(watch_dirs))
-
-
-def _leak_message(leaks: Sequence[pathlib.Path]) -> str:
-    paths = "\n".join(f"  {path}" for path in leaks)
-    return (
-        "通常profile側の次の項目が検証の前後で追加または削除された:\n"
-        f"{paths}\n"
-        "書込主体として次の2つを確認する。\n"
-        "  (1) 検証が起動した処理: どの環境変数から書込先を決めたかを調べ、`isolated_environment`で検証homeへ向ける。\n"
-        "  (2) 検証と無関係なランナー側の常駐プロセスや予約タスク: 同じ実行者で動くため`isolated_environment`では解消しない。"
-        "`.github/workflows/ci.yaml`の`update-dotfiles-upgrade-windows`などで、検証より前に発生源を止める。"
-    )
-
-
-def _upgrade_config_path(env: Mapping[str, str], platform_name: str) -> pathlib.Path:
-    name = "WIN_PD_OVERRIDE_LOCAL_APPDATA" if platform_name == "windows" else "XDG_CONFIG_HOME"
-    return pathlib.Path(env[name]) / "agent-toolkit" / "config.json"
-
-
-def register_upgrade_checkout(checkout: pathlib.Path, env: Mapping[str, str], platform_name: str) -> None:
-    config = _upgrade_config_path(env, platform_name)
-    config.parent.mkdir(parents=True, exist_ok=True)
-    settings = json.loads(config.read_text(encoding="utf-8")) if config.exists() else {}
-    repositories = json.loads(settings.get("repositories", "{}"))
-    repositories["github.com/ak110/dotfiles"] = {"path": str(checkout.resolve()), "edit": "allow"}
-    settings["repositories"] = json.dumps(repositories)
-    config.write_text(json.dumps(settings), encoding="utf-8")
-
-
-def _require_inside(root: pathlib.Path, label: str, value: str | pathlib.Path) -> pathlib.Path:
-    path = pathlib.Path(value)
-    if not path.is_absolute() or not (resolved := path.resolve()).is_relative_to(root):
-        raise UpgradeCheckError(f"検証領域外の{label}: {path}。更新を起動しない。")
-    return resolved
-
-
-def _verify_upgrade_environment(root: pathlib.Path, env: Mapping[str, str], platform_name: str) -> pathlib.Path:
-    names = ["HOME", "USERPROFILE", "XDG_CONFIG_HOME", "UV_PYTHON_INSTALL_DIR", "UV_CACHE_DIR", "UV_TOOL_BIN_DIR"]
-    if platform_name == "windows":
-        names.extend(("LOCALAPPDATA", "APPDATA", "WIN_PD_OVERRIDE_LOCAL_APPDATA"))
-    for name in names:
-        _require_inside(root, name, env[name])
-    return _require_inside(root, "設定ファイル", _upgrade_config_path(env, platform_name))
+        raise UpgradeCheckError(leak_message(leaks))
 
 
 def script_python_requirement(script: pathlib.Path) -> str:
@@ -586,15 +279,15 @@ def verify_upgrade_inputs(
     *,
     runner: Runner,
 ) -> None:
-    checkout = _require_inside(root, "checkout", checkout)
-    bare_repo = _require_inside(root, "検証用の上流", bare_repo)
-    config = _verify_upgrade_environment(root, env, platform_name)
+    checkout = require_inside(root, "checkout", checkout)
+    bare_repo = require_inside(root, "検証用の上流", bare_repo)
+    config = verify_upgrade_environment(root, env, platform_name)
     try:
         settings = json.loads(config.read_text(encoding="utf-8"))
         registered = json.loads(settings["repositories"])["github.com/ak110/dotfiles"]["path"]
     except (KeyError, OSError, ValueError, TypeError) as error:
         raise UpgradeCheckError(f"検証用のcheckout登録を確認できない: {config}。更新を起動しない。") from error
-    if _require_inside(root, "checkout登録", registered) != checkout:
+    if require_inside(root, "checkout登録", registered) != checkout:
         raise UpgradeCheckError(f"検証用のcheckoutと登録が一致しない: {config}。更新を起動しない。")
     branch = run_command(("git", "symbolic-ref", "HEAD"), cwd=checkout, env=env, runner=runner).stdout.strip()
     if branch != f"refs/heads/{_BRANCH}":
@@ -609,13 +302,13 @@ def verify_upgrade_inputs(
         raise UpgradeCheckError(f"検証用でないGitの上流ブランチ: {branch} -> {upstream}。更新を起動しない。")
     for command in (("remote", "get-url", "--all", "origin"), ("remote", "get-url", "--push", "--all", "origin")):
         urls = run_command(("git", *command), cwd=checkout, env=env, runner=runner).stdout.splitlines()
-        if len(urls) != 1 or _require_inside(root, "Gitの上流", urls[0]) != bare_repo:
+        if len(urls) != 1 or require_inside(root, "Gitの上流", urls[0]) != bare_repo:
             raise UpgradeCheckError("Gitの上流が検証用の上流と一致しない。更新を起動しない。")
     uv_name = "uv.exe" if platform_name == "windows" else "uv"
-    uv = _require_inside(root, "uv", pathlib.Path(env["UV_TOOL_BIN_DIR"]) / uv_name)
+    uv = require_inside(root, "uv", pathlib.Path(env["UV_TOOL_BIN_DIR"]) / uv_name)
     env["UV_MANAGED_PYTHON"] = "1"
-    install_dir = _require_inside(root, "管理Pythonの導入先", env["UV_PYTHON_INSTALL_DIR"])
-    script = _require_inside(root, "更新スクリプト", checkout / "libexec" / "update_dotfiles.py")
+    install_dir = require_inside(root, "管理Pythonの導入先", env["UV_PYTHON_INSTALL_DIR"])
+    script = require_inside(root, "更新スクリプト", checkout / "libexec" / "update_dotfiles.py")
     requirement = script_python_requirement(script)
     env.pop("UV_PYTHON", None)
     if platform_name == "windows":
@@ -626,7 +319,7 @@ def verify_upgrade_inputs(
     python = run_command(
         (uv, "python", "find", "--no-project", "--system", "--", requirement), cwd=checkout, env=env, runner=runner
     ).stdout.strip()
-    env["UV_PYTHON"] = str(_require_inside(install_dir, "Python", python))
+    env["UV_PYTHON"] = str(require_inside(install_dir, "Python", python))
 
 
 # 単独起動のためagent_toolkitをimportせず、_agents_server/service_context.pyの_NAMESPACE_NAMEを写す。  pyfltr: allow-comment
@@ -698,7 +391,14 @@ def _run_isolated_upgrade(
             print(f"検証rootを削除せずに残す: {temp_name}")
         try:
             _perform_isolated_upgrade(
-                source_repo, platform_name, old_oid, current_oid, uv_path, runner=runner, temp_name=temp_name
+                source_repo,
+                platform_name,
+                old_oid,
+                current_oid,
+                uv_path,
+                runner=runner,
+                temp_name=temp_name,
+                save_initial_diagnostics=keep_verification_root and platform_name == "linux",
             )
         finally:
             original_error = sys.exception()
@@ -722,6 +422,7 @@ def _perform_isolated_upgrade(
     *,
     runner: Runner,
     temp_name: str,
+    save_initial_diagnostics: bool,
 ) -> None:
     temp_root = pathlib.Path(temp_name)
     bare_repo = temp_root / "remote.git"
@@ -731,14 +432,35 @@ def _perform_isolated_upgrade(
     create_local_remote(source_repo, bare_repo, old_oid, runner=runner)
     run_command(("git", "clone", "--branch", _BRANCH, bare_repo, checkout), runner=runner)
     env = isolated_environment(home, pathlib.Path(uv_path), platform_name, temp_root)
-    _verify_upgrade_environment(temp_root.resolve(), env, platform_name)
+    verify_upgrade_environment(temp_root.resolve(), env, platform_name)
     # 更新元のlockに対応するwheelが無いPythonをuvが選ばないよう、初期適用だけ固定する。  pyfltr: allow-comment
     initial_env = dict(env)
     if (pin := old_python_pin(source_repo, old_oid, runner=runner)) is not None:
         initial_env["UV_PYTHON"] = pin
     initial_apply = ("chezmoi", "init", f"--source={checkout}", "--apply")
+    diagnostics = temp_root / "initial-apply"
+    if save_initial_diagnostics:
+        diagnostics.mkdir()
+        (diagnostics / "commits.log").write_text(f"旧版={old_oid}\n更新先={current_oid}\n", encoding="utf-8")
+
+    def apply_old_version(attempt: int) -> None:
+        if not save_initial_diagnostics:
+            run_command(initial_apply, cwd=checkout, env=initial_env, runner=runner)
+            return
+        evidence = diagnostics / f"attempt-{attempt}"
+        evidence.mkdir()
+        try:
+            run_command(initial_apply, cwd=checkout, env=initial_env, runner=runner, diagnostic=evidence / "apply.log")
+        finally:
+            state = home / ".local" / "state" / "agent-toolkit"
+            for log in sorted(state.glob("*.log*")):
+                if log.is_file() and not log.is_symlink():
+                    (evidence / log.name).write_text(
+                        redact_secrets(log.read_text(encoding="utf-8", errors="replace")), encoding="utf-8"
+                    )
+
     try:
-        run_command(initial_apply, cwd=checkout, env=initial_env, runner=runner)
+        apply_old_version(1)
     except UpgradeCheckError as first_error:
         # 更新元の並行起動の競合は検証対象で直せないため、同じ検証homeで1回だけ再試行する。  pyfltr: allow-comment
         print(
@@ -748,7 +470,7 @@ def _perform_isolated_upgrade(
             file=sys.stderr,
         )
         try:
-            run_command(initial_apply, cwd=checkout, env=initial_env, runner=runner)
+            apply_old_version(2)
         except UpgradeCheckError as error:
             old_time = _git_value(source_repo, "show", "-s", "--format=%cI", old_oid, runner=runner)
             raise UpgradeCheckError(
@@ -761,7 +483,7 @@ def _perform_isolated_upgrade(
                 f"元の診断: {error}"
             ) from error
     run_command(("git", "--git-dir", bare_repo, "update-ref", f"refs/heads/{_BRANCH}", current_oid), runner=runner)
-    _verify_upgrade_environment(temp_root.resolve(), env, platform_name)
+    verify_upgrade_environment(temp_root.resolve(), env, platform_name)
     register_upgrade_checkout(checkout, env, platform_name)
     verify_upgrade_inputs(temp_root.resolve(), checkout, bare_repo, env, platform_name, runner=runner)
     # 初期適用の警告は、検証対象への更新の判定から分離する。
@@ -781,85 +503,6 @@ def _perform_isolated_upgrade(
     print(f"更新経路を確認した: {old_oid} -> {actual_oid}")
 
 
-_LEGACY_ANTIGRAVITY_UPDATE_WARNING = "Antigravityのプラグインを更新しました。新しいagyセッションで反映を確認してください。"
-
-_CODEX_HOOK_TRUST_NOTICE = (
-    "Codexの入力欄で`/hooks`を実行し、agent-toolkitの未信頼・変更済みフックの定義を確認して信頼してください。"
-    "その後、そのセッションを終了して新しいセッションを開始してください。"
-    "セッションの開始時（SessionStart）に、入口のスキル`agent-toolkit:atk-mode`を起動する案内が届きます。"
-    "新しいセッションでエージェントに「起動時にatk-modeを起動する案内を受け取ったか確認して」と尋ねてください。"
-)
-"""`install_codex_plugins.py`の同名案内の本文。上記と同じ制約により一致を試験する。"""
-
-_INHERITED_JOB_WARNING = (
-    "起動元のWindows Jobは離脱を許可していません。起動元のJobの制限を継承して管理サービスを起動しました。"
-    "そのJob終了後のサービス生存は保証しません。\n"
-    "次の操作: Claude/Codexを起動した端末・IDE・サービスのJob離脱可否を、その起動元の管理者へ確認してください。"
-    "確認できない場合は、起動元とこの診断を添えてagent-toolkitの管理者へ問い合わせてください。"
-)
-
-
-_MCP_WARMUP_SUCCESS = re.compile(
-    r" run=(?P<run>\S+) INFO +agent-toolkit warmup: "
-    r"MCPのinitialize・tools/list・終了(?P<published>・管理サービスの公開)?を確認 \(\d+\.\d秒\): (?P<target>.+)$"
-)
-
-_MCP_WARNING_TARGET_SEPARATOR = re.compile(r"(?<=[/\\]agents_server_mcp\.py), ")
-
-
-def _is_installed_mcp_target(target: str, home: pathlib.Path) -> bool:
-    path = pathlib.Path(target)
-    if not (path.is_absolute() and path.is_file()):
-        return False
-    try:
-        parts = path.resolve().relative_to(home.resolve()).parts
-    except OSError, ValueError:
-        return False
-    if parts[-2:] != ("agent_toolkit", "agents_server_mcp.py"):
-        return False
-    if len(parts) == 4 and parts[0] == "dotfiles":
-        return parts[1] in {"agent-toolkit", "agent-toolkit-agy"}
-    return (
-        len(parts) == 8
-        and parts[0] in {".claude", ".codex"}
-        and parts[1:5] == ("plugins", "cache", "ak110-dotfiles", "agent-toolkit")
-    )
-
-
-def _installed_mcp_job_warning(
-    message: str,
-    continuation: list[str],
-    home: pathlib.Path,
-    published_targets: set[str],
-    isolated_targets: set[str],
-) -> bool:
-    targets, separator, warning = message.strip().partition(": ")
-    if not separator or "\n".join((warning, *continuation)) != _INHERITED_JOB_WARNING:
-        return False
-    if (
-        len(published_targets) != 1
-        or published_targets & isolated_targets
-        or not all(_is_installed_mcp_target(target, home) for target in published_targets)
-    ):
-        return False
-    warned = _MCP_WARNING_TARGET_SEPARATOR.split(targets)
-    successful_targets = published_targets | isolated_targets
-    return len(warned) == len(set(warned)) and all(
-        target in successful_targets and _is_installed_mcp_target(target, home) for target in warned
-    )
-
-
-_UV_HARDLINK_FALLBACK = "warning: Failed to hardlink files; falling back to full copy. This may lead to degraded performance."
-"""uvがhardlinkできず複製へ切り替えたときの診断。導入は完了しており、更新の失敗ではない。"""
-
-_SHADOWING_INSTALL = re.compile(r"重複ツールの削除: (?P<found>.+?)がmise管理の\S+より先にPATHへあるため、")
-
-_MISSING_RELEASE = re.compile(
-    r"(?:atk-launcher|statusline): 対応するCI成果物が見つからない（(?P<tags>[^）]+)）。対象タグのCIと公開の状態を確認する。"
-    r"(?:既設のランチャーを維持した。|ランチャーを導入せず、既存のuv経路を使う。|既存のバイナリを維持した。)"
-)
-
-
 def release_tags(repo: pathlib.Path, current_oid: str, *, runner: Runner = subprocess.run) -> frozenset[str]:
     """検証対象のcommitのランチャーとstatusLineに対応する配布タグを返す。
 
@@ -870,98 +513,6 @@ def release_tags(repo: pathlib.Path, current_oid: str, *, runner: Runner = subpr
     manifest = _git_value(repo, "show", f"{current_oid}:rust/claude-statusline/Cargo.toml", runner=runner)
     version = tomllib.loads(manifest)["package"]["version"]
     return frozenset({f"atk-launcher-{oid}", f"atk-launcher-develop-{oid}", f"statusline-v{version}"})
-
-
-_MISSING_PATH_ENTRY = re.compile(r"PATH 整理: ユーザー PATH に存在しないエントリーを検出: \S.* \(展開: (?P<expanded>.+?)\)。")
-
-
-def _is_expected_log_warning(
-    message: str, home: pathlib.Path, platform_name: str, unpublished_release_tags: frozenset[str] = frozenset()
-) -> bool:
-    """正常な更新でも出る警告と、検証の隔離環境が作り出す警告だけを個別に許容する。
-
-    許容しない警告は全て検証失敗とし、警告一般の検出は保つ。
-    """
-    # 比較用の更新では配布物のバージョンが変わるため、dotfilesユーザー向けの更新案内が毎回出る。
-    if message == _LEGACY_ANTIGRAVITY_UPDATE_WARNING:
-        return True
-    if message == _CODEX_HOOK_TRUST_NOTICE:
-        return platform_name != "linux"
-    if (match := _MISSING_RELEASE.fullmatch(message)) is not None:
-        return set(match["tags"].split(", ")) <= unpublished_release_tags
-    # 隔離homeへUSERPROFILE等を差し替えると、ランナー本来のユーザーPATHの`%USERPROFILE%`などを含む項目が
-    # 隔離home配下へ展開され、実在しない項目として報告される。展開先が隔離home配下の項目だけを許容する。
-    # 検証はmiseを有効化しないPATHで動くため、ランナーに導入済みの同名コマンドがmiseで管理するコマンドより先に見つかる。
-    # 隔離home外の導入物への削除案内だけを許容し、隔離home内の導入物（dotfilesが作ったもの）の警告は失敗とする。
-    if (match := _SHADOWING_INSTALL.match(message)) is not None:
-        found = os.path.normcase(os.path.normpath(match["found"]))
-        root = os.path.normcase(os.path.normpath(home))
-        return not (found == root or found.startswith(root + os.sep))
-    if (match := _MISSING_PATH_ENTRY.match(message)) is not None:
-        expanded = os.path.normcase(os.path.normpath(match["expanded"]))
-        root = os.path.normcase(os.path.normpath(home))
-        return expanded == root or expanded.startswith(root + os.sep)
-    return False
-
-
-def verify_update_logs(
-    home: pathlib.Path,
-    *,
-    stdout: str = "",
-    stderr: str = "",
-    platform_name: str = "",
-    unpublished_release_tags: frozenset[str] = frozenset(),
-) -> None:
-    """隔離homeの永続ログから、更新が警告として継続した失敗も検出する。"""
-    diagnostics: list[str] = []
-    logs = {
-        path: path.read_text(encoding="utf-8").splitlines()
-        for path in sorted(home.rglob("update-dotfiles.log*"))
-        if path.is_file()
-    }
-    if not logs:
-        raise UpgradeCheckError("更新処理の永続ログが作成されず、警告以上の有無を確認できない")
-    published: dict[str, set[str]] = {}
-    isolated: dict[str, set[str]] = {}
-    if platform_name == "windows":
-        for lines in logs.values():
-            for line in lines:
-                if (match := _MCP_WARMUP_SUCCESS.search(line)) is not None:
-                    records = published if match["published"] else isolated
-                    records.setdefault(match["run"], set()).add(match["target"])
-    for path, lines in logs.items():
-        for index, line in enumerate(lines):
-            if (match := re.search(r" run=(?P<run>\S+) (?P<level>WARNING|ERROR|CRITICAL) (?P<message>.*)$", line)) is None:
-                continue
-            if match["level"] == "WARNING" and _is_expected_log_warning(
-                match["message"].strip(), home, platform_name, unpublished_release_tags
-            ):
-                continue
-            # 失敗したコマンドの出力は次のログ行の前まで続く行へ記録されるため、原因の特定に要る本文として添える。
-            continuation: list[str] = []
-            for following in lines[index + 1 :]:
-                if re.search(r" run=\S+ [A-Z]+ ", following):
-                    break
-                continuation.append(following)
-            diagnostic = "\n".join([f"{path}: {line}", *continuation])
-            if match["level"] == "WARNING" and _installed_mcp_job_warning(
-                match["message"], continuation, home, published.get(match["run"], set()), isolated.get(match["run"], set())
-            ):
-                print(
-                    redact_secrets(f"同じMCPの起動確認が完了しているため、Job制約を更新自体の失敗と区別する: {diagnostic}"),
-                    file=sys.stderr,
-                )
-                continue
-            diagnostics.append(diagnostic)
-    # severityを明示するCLIの診断だけを拾い、進捗や説明中の単語を誤検出しない。
-    for stream, output in (("stdout", stdout), ("stderr", stderr)):
-        for line in output.splitlines():
-            if line.strip() == _UV_HARDLINK_FALLBACK:
-                continue
-            if re.match(r"\s*(?:warning|error|critical):\s|\s*\[(?:WARNING|ERROR|CRITICAL)\]\s", line, re.IGNORECASE):
-                diagnostics.append(f"{stream}: {line}")
-    if diagnostics:
-        raise UpgradeCheckError("更新処理が警告以上を記録した:\n" + "\n".join(diagnostics))
 
 
 def main() -> int:

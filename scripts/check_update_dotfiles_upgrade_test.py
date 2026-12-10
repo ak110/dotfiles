@@ -10,6 +10,7 @@ import time
 import tomllib
 import types
 
+import check_update_dotfiles_diagnostics as diagnostics
 import check_update_dotfiles_upgrade as upgrade
 import httpx
 import pytest
@@ -31,7 +32,7 @@ from pytools._internal import (
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 _SCRIPT = pathlib.Path(__file__).with_name("check_update_dotfiles_upgrade.py")
-_LEGACY_AGY_NOTICE = upgrade._LEGACY_ANTIGRAVITY_UPDATE_WARNING  # pylint: disable=protected-access
+_LEGACY_AGY_NOTICE = diagnostics._LEGACY_ANTIGRAVITY_UPDATE_WARNING  # pylint: disable=protected-access
 _CODEX_TRUST_MESSAGE = codex_hook_trust.TRUST_NOTICE.message
 _SIGNED_DIAGNOSTIC = "stage=download exit=7 https://example.invalid/archive?jwt=fake-runner-jwt&sig=fake-runner-sig&download=1"
 
@@ -69,7 +70,7 @@ def _write_old_script(checkout: pathlib.Path, requirement: str) -> None:
 def fake_preflight_probes(monkeypatch: pytest.MonkeyPatch) -> None:
     run = upgrade.run_command
 
-    def fake_run(arguments, *, cwd=None, env=None, runner=subprocess.run):
+    def fake_run(arguments, *, cwd=None, env=None, runner=subprocess.run, diagnostic=None):
         if runner is not subprocess.run and cwd is not None and env is not None:
             if tuple(arguments[:3]) == ("git", "remote", "get-url"):
                 return subprocess.CompletedProcess(arguments, 0, stdout=str(cwd.parents[1] / "remote.git"), stderr="")
@@ -81,7 +82,7 @@ def fake_preflight_probes(monkeypatch: pytest.MonkeyPatch) -> None:
             if tuple(arguments[1:3]) == ("python", "find"):
                 python = pathlib.Path(env["UV_PYTHON_INSTALL_DIR"]) / "python"
                 return subprocess.CompletedProcess(arguments, 0, stdout=str(python), stderr="")
-        return run(arguments, cwd=cwd, env=env, runner=runner)
+        return run(arguments, cwd=cwd, env=env, runner=runner, diagnostic=diagnostic)
 
     monkeypatch.setattr(upgrade, "run_command", fake_run)
 
@@ -498,7 +499,7 @@ def test_release_tags_follow_crate_tree_and_version_of_verified_commit() -> None
 
 # test-copy-contract: 更新案内の別の生成側とログ検収側の許容定義を一致させ、正常更新の誤失敗を防ぐ。
 def test_allowed_notice_matches_post_apply_source() -> None:
-    assert upgrade._CODEX_HOOK_TRUST_NOTICE == _CODEX_TRUST_MESSAGE  # pylint: disable=protected-access
+    assert diagnostics._CODEX_HOOK_TRUST_NOTICE == _CODEX_TRUST_MESSAGE  # pylint: disable=protected-access
 
 
 @pytest.mark.parametrize("platform_name", ["linux", "windows"])

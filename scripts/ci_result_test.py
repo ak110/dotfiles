@@ -12,6 +12,7 @@ import ci_owner
 import pytest
 import yaml
 from agent_toolkit._testing.git_repository import commit_all, init_repository, run_git
+from ci_result import main as check_ci_result
 
 
 @pytest.mark.parametrize("owns", ["true", "false", ""])
@@ -47,6 +48,47 @@ def test_required_check_result(
         assert environment["OWNER_REASON"] in process.stdout
 
 
+_LINUX_RESULTS = {
+    "current": {"result": "success", "outputs": {"attempt": "2"}},
+    "previous": {"result": "success", "outputs": {"attempt": "1"}},
+    "no-output": {"result": "success", "outputs": {}},
+    "failed": {"result": "failure", "outputs": {"attempt": "2"}},
+    "skipped": {"result": "skipped", "outputs": {"attempt": "2"}},
+    "cancelled": {"result": "cancelled", "outputs": {"attempt": "2"}},
+    "no-result": {"outputs": {"attempt": "2"}},
+    "missing-job": None,
+}
+
+
+@pytest.mark.parametrize("install", _LINUX_RESULTS)
+@pytest.mark.parametrize("upgrade", _LINUX_RESULTS)
+def test_linux_checks_both_child_results_in_same_attempt(monkeypatch: pytest.MonkeyPatch, install: str, upgrade: str) -> None:
+    needs = {"common-ci-owner": {"result": "success"}}
+    for kind, state in (("install", install), ("upgrade", upgrade)):
+        if evidence := _LINUX_RESULTS[state]:
+            needs[f"test-linux-{kind}"] = evidence
+    monkeypatch.setenv("OWNS", "true")
+    monkeypatch.setenv("NEEDS", json.dumps(needs))
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+    monkeypatch.setattr(sys, "argv", ["ci_result.py", "--linux"])
+    assert check_ci_result() == (0 if install == upgrade == "current" else 1)
+
+
+@pytest.mark.parametrize(("owns", "expected"), [("false", 0), ("true", 1), ("", 1)])
+def test_linux_missing_current_attempt(monkeypatch: pytest.MonkeyPatch, owns: str, expected: int) -> None:
+    needs = {
+        "common-ci-owner": {"result": "success"},
+        "test-linux-install": _LINUX_RESULTS["current"],
+        "test-linux-upgrade": _LINUX_RESULTS["current"],
+    }
+    monkeypatch.setenv("OWNS", owns)
+    monkeypatch.setenv("OWNER_REASON", "別のrunに検証がある")
+    monkeypatch.setenv("NEEDS", json.dumps(needs))
+    monkeypatch.delenv("GITHUB_RUN_ATTEMPT", raising=False)
+    monkeypatch.setattr(sys, "argv", ["ci_result.py", "--linux"])
+    assert check_ci_result() == expected
+
+
 def _workflow_job_names() -> set[str]:
     root = Path(__file__).resolve().parents[1]
     workflow = yaml.load((root / ".github/workflows/ci.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
@@ -78,6 +120,8 @@ def _workflow_job_names() -> set[str]:
         "plugin-running",
         "retired-lint-failed",
         "rust-step-missing",
+        "linux-upgrade-step-missing",
+        "linux-install-missing",
         "unexpanded-skipped",
         "unexpanded-in-progress",
         "unexpanded-failure",
@@ -136,7 +180,7 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
                 },
             ]
         )
-        assert len(jobs) == 25
+        assert len(jobs) == 27
     elif evidence in {"plugin-failed", "plugin-running"}:
         plugin = next(job for job in jobs if job["name"] == "plugin-version")
         if evidence == "plugin-running":
@@ -149,6 +193,10 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
                 job["conclusion"] = "success" if evidence == "statusline-built" else "failure"
     elif evidence == "rust-step-missing":
         next(job for job in jobs if job["name"] == "rust-lint")["steps"].clear()
+    elif evidence == "linux-upgrade-step-missing":
+        next(job for job in jobs if job["name"] == "test-linux (upgrade)")["steps"].clear()
+    elif evidence == "linux-install-missing":
+        jobs.remove(next(job for job in jobs if job["name"] == "test-linux (install)"))
     elif evidence == "root-shard-step-cancelled":
         next(job for job in jobs if job["name"] == "pytest (3.15, 2/2)")["steps"][0]["conclusion"] = "cancelled"
     elif evidence == "unknown-skipped":
@@ -194,6 +242,8 @@ def _complete_owner_jobs() -> list[dict[str, Any]]:
         {"name": name, "status": "completed", "conclusion": "success", "steps": []} for name in _workflow_job_names()
     ]
     selected = {
+        "test-linux (upgrade)": "Linuxの旧版更新",
+        "test-linux (install)": "Linuxの新規導入と結果確認",
         "browser-e2e (1/2)": "ブラウザーE2Eの実行",
         "browser-e2e (2/2)": "ブラウザーE2Eの実行",
         "pytest (3.15, 1/2)": "Python 3.15 pytest 直下",
