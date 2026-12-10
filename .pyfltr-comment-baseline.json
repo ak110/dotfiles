@@ -4248,7 +4248,7 @@
   "agent-toolkit/agent_toolkit/_atk/wi/uwi_test.py": {
     "--question-type=choiceで--choices未指定の場合、pullを呼ばずexit 2で失敗する。": 1,
     "UWI投入: `collect_message_via_editor`を`pull`より前に呼ぶ順序保証。 エディター起動はロック外・ロック取得前に行う設計であり、`pull`失敗はエディターで 確定済みの本文取得後（`repo_lock`保持下）に発生する。 `question_type == \"choice\" and not args.choices`のバリデーションは エディター起動より前に維持する。": 1,
-    "question-type=choiceでも冒頭に問いが無い本文は警告され、保存は成功する。 `draft-wi/SKILL.md`「構成」は冒頭の疑問文を質問の種類によらず求めるため、choiceを判定から外さない。": 1
+    "question-type=choiceでも冒頭に問いが無い本文は警告され、保存は成功する。 `draft-uwi/SKILL.md`「構成」は冒頭の疑問文を質問の種類によらず求めるため、choiceを判定から外さない。": 1
   },
   "agent-toolkit/agent_toolkit/_atk/wi/web_input.py": {
     "`ActionableError`の派生でない下位層の例外（Git同期の`GitSyncError`・`RebaseInProgressError`など）も、": 1,

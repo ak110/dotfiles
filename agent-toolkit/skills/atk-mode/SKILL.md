@@ -213,6 +213,8 @@ agent-toolkitの文書は次の語をこの意味で使い、詳細や手順は�
 - 変更を計画する: write-plan
 - 委譲するか決める、委譲先を起動・待機・受領する、モデルを選ぶ、委譲先として起動された: delegate
 - 作業項目の種類を選んで起草・保存する: draft-wi。
+  質問のUWIの本文を書く: draft-uwi。
+  保存前のWI原稿を検収する: review-wi-draft。
   作業項目の状態・依存・回答を扱う: manage-wi
 - 検証して証拠を残す: verify-changes。
   実行レビューを起動・受領する: exec-review

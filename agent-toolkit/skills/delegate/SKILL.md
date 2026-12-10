@@ -881,7 +881,7 @@ bugfixの「記録」が求める報告前の独立した検収は、`agent-tool
 起動と返却の形式は`agent-toolkit:delegate/roles/add-wi.parent.md`にある。
 本書の「保存の手順」は`agent-toolkit:draft-wi/SKILL.md`の「保存前の確認」「投入」「保存結果の検収」「投入前の読み直し」を指す。
 
-- 付随型の原稿を検収する前は、`agent-toolkit:draft-wi/SKILL.md`「WI原稿の意味の確認」とdraft-wiの「起票目的別の調査出口」を読む。
+- 付随型の原稿を検収する前は、`agent-toolkit:review-wi-draft/SKILL.md`「WI原稿の意味の確認」とdraft-wiの「起票目的別の調査出口」を読む。
 - 続行不能の返却から質問・資料提供UWIを組む前は（会話の圧縮後の再開を含む）、confirm-with-userで確認するかを決める。
 
 ### WI投入担当の受領と検収

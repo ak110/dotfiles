@@ -250,7 +250,7 @@ class TestUwiAdd:
     ) -> None:
         """question-type=choiceでも冒頭に問いが無い本文は警告され、保存は成功する。
 
-        `draft-wi/SKILL.md`「構成」は冒頭の疑問文を質問の種類によらず求めるため、choiceを判定から外さない。
+        `draft-uwi/SKILL.md`「構成」は冒頭の疑問文を質問の種類によらず求めるため、choiceを判定から外さない。
         """
         _setup_notes(tmp_path)
         myrepo = tmp_path / "myrepo"
