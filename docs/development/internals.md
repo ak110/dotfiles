@@ -29,7 +29,7 @@ statuslineの`rust/claude-statusline/src/agents_server.rs`と`rust/claude-status
 
 hook間で共有する状態ファイルの設計、生存期間、排他制御、各フラグの記録元と参照先を扱う。
 状態ファイルの共通設計は`docs/development/internals-session-state-common.md`にあり、各主題の資料はそれを前提にする。
-複数の状態を扱う変更では、それぞれに該当する資料の和を全文で読む。
+複数の状態を扱う変更では、それぞれに当てはまる資料の和を全文で読む。
 フラグを追加・変更する時は、該当する主題別資料を同じ変更で直す。
 
 | 変更・調査する対象 | 読む資料 |

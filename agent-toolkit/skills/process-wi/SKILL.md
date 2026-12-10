@@ -510,7 +510,7 @@ process-loopのオーケストレーターは本節を読まない（件数・�
 
 - Git統合、全計画の保存、WIの採否、選定の統合状態の更新は、原則として所有登録から`atk lane integrate`で行う。
   `atk lane integrate`は既定で検証を自動実行しない（コマンド内で自動実行させたい場合だけ`--run-verification`を付ける）。
-  コマンド側の不具合やうっかり対策チェックの誤動作で進行不可になった時は、硬い制約（未commit差分の非破壊・共有ブランチ保護・統合先へのfast-forward確認・WI状態の整合）を守ったうえで、`atk lane integrate --force`や手動操作（`git merge --ff-only`、`atk wi adopt`、`atk lane report --force`等）で回復してよい。
+  コマンド側の不具合やうっかり対策チェックの誤動作で進行不可になった時は、硬い制約（未commit差分の非破壊・共有ブランチ保護・統合先へのfast-forward確認・WI状態の整合）を守ったうえで、`atk lane integrate --force`や手動操作（`git merge --ff-only`、`atk wi adopt`、`atk lane report --force`など）で回復してよい。
   バイパス・手動対応した場合は理由と不具合内容を報告に残し、再発防止のAWIを起票する（またはオーケストレーターへ報告する）。
   複数レーンのオーケストレーターは規模によらず統合をレーン担当へ指示し、自分でmergeや`atk wi adopt`をしない。
   元のレーン担当が終了していれば、統合だけの担当を別に起動しない。

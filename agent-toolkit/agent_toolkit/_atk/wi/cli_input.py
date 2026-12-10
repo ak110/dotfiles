@@ -17,7 +17,7 @@ def is_existing_dir(path: pathlib.Path) -> bool:
 def copy_to_tempfile(content: bytes) -> pathlib.Path:
     """バイト列を`.md`拡張子の一時ファイルへ書き込み、そのパスを返す。
 
-    エディターをロック外で起動する処理（`cmd_edit`等）が、ロック保持下で取得した
+    エディターをロック外で起動する処理（`cmd_edit`など）が、ロック保持下で取得した
     対象ファイルのスナップショットを一時ファイルへ複製する用途に用いる。
     """
     with tempfile.NamedTemporaryFile(mode="wb", suffix=".md", delete=False) as f:
@@ -33,7 +33,7 @@ def resolve_repo_path_override(
 
     `pre_parse_override`（サブコマンド名直後のトークンをargparse解析前に抽出した結果）が
     設定済みならそれを優先する。未設定の場合、argparseが位置引数を1つの連続した並びとして
-    解決できた呼び出し（REPO_PATHがオプションの後ろに置かれた呼び出し等）を対象に、
+    解決できた呼び出し（REPO_PATHがオプションの後ろに置かれた呼び出しなど）を対象に、
     messages先頭が実在ディレクトリなら追加でREPO_PATHとして抽出する。
     """
     messages = list(args_messages)
@@ -41,7 +41,7 @@ def resolve_repo_path_override(
         return messages, pre_parse_override
     if not messages or not messages[0]:
         # 空文字列は`Path("").expanduser()`がカレントディレクトリ（常に実在）へ解決され、
-        # 本文としての空メッセージ（UWIの空質問等）をREPO_PATHと誤認するため除外する。
+        # 本文としての空メッセージ（UWIの空質問など）をREPO_PATHと誤認するため除外する。
         return messages, None
     candidate = pathlib.Path(messages[0]).expanduser()
     if not is_existing_dir(candidate):

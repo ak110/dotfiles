@@ -27,7 +27,7 @@ Claude CodeとAgent Pluginsは引き続き`agent-toolkit/`を参照する。
 `atk-hook`はlive sessionが保持する`PLUGIN_ROOT`を優先し、その変数が指すバージョンごとのCodexキャッシュが欠落した場合は、Claude Code側に残る同じバージョンのキャッシュを同じCodex絶対パスへ原子的に復旧する。
 同じバージョンが無い場合はClaude Codeに導入済みのプラグインからhookを起動し、編集途中のdotfiles作業ツリーは自動fallbackに使わない。
 現行バージョンの導入と有効状態の管理はCodex公式CLIへ委ね、古いバージョンの保存台帳は設けない。
-共有するCodex hook定義は、ホストが渡す`${PLUGIN_ROOT}/scripts/launch.py`から当該プラグインのhookを起動する。
+共有するCodex hook定義は、ホストが渡す`${PLUGIN_ROOT}/scripts/launch.py`からそのプラグインのhookを起動する。
 dotfilesが生成する`agent-toolkit-codex/`のhook定義は、個人binの`atk-hook`を安定した起動コマンドにし、dotfilesの更新処理（`install_codex_plugins.py`）は`codex plugin add`より先にこのコマンドを配置する。
 
 Codexは`.codex-plugin/plugin.json`が指すMCP設定の`${PLUGIN_ROOT}`を展開せず、相対の`cwd`だけをplugin rootから解決する。

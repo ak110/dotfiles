@@ -5,7 +5,7 @@ dotfiles環境の任意設定（GitHubトークン、Antigravity CLI、OpenCode�
 
 ## GitHubトークンの設定（任意）
 
-mise経由で導入される一部ツール（`jq`・`actionlint`・`pinact`等）はGitHub APIへアクセスする（[miseの導入と再評価](../development/operations-mise.md#github-apiへの接続)）。
+mise経由で導入される一部ツール（`jq`・`actionlint`・`pinact`など）はGitHub APIへアクセスする（[miseの導入と再評価](../development/operations-mise.md#github-apiへの接続)）。
 未認証（1時間60リクエストのIP制限）では`update-dotfiles`実行時に`API rate limit exceeded`で失敗することがある。
 個人アクセストークンを発行してユーザー環境変数`GITHUB_TOKEN`へ設定すると回避できる。
 
@@ -99,7 +99,7 @@ plugins/
     .git/
 ```
 
-各ファイル・ディレクトリは任意であり、本体の適用と後処理の後にプラグイン名の昇順で次を実行する。
+各ファイル・ディレクトリは任意で、本体の適用と後処理の後にプラグイン名の昇順で次を実行する。
 
 1. `.chezmoi-source/`があればホームへ適用する
 2. `post_apply.py`があればプラグインディレクトリで`uv run --no-project --script post_apply.py`を実行する
