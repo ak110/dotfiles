@@ -136,3 +136,35 @@ def test_pre_commit_stops_before_existing_hooks(
     if blocked:
         assert _CHILD in error and "lane-03-impl" in error
         assert "atk agents wait" in error and "作業ツリーの保護" in error
+
+
+@pytest.mark.parametrize(
+    ("own_record", "warns"),
+    [
+        pytest.param("missing", True, id="own-missing"),
+        pytest.param("unreadable", True, id="own-unreadable"),
+        pytest.param("readable", False, id="own-readable"),
+    ],
+)
+def test_own_record_must_be_readable_to_clear_unrelated_conversations(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, own_record: str, warns: bool
+) -> None:
+    """自会話の記録は存在だけでなく読めた時だけ、同じ作業ツリーの他の稼働中の会話を無関係と判定する。  pyfltr: allow-comment"""
+    sessions: dict[str, tuple[str | None, str, bool]] = {_OTHER: (None, str(tmp_path), True)}
+    if own_record != "missing":
+        sessions[_OWN] = (None, str(tmp_path), True)
+    _registry(tmp_path, monkeypatch, sessions)
+    readable = session_registry.resolve
+
+    def resolve(session: str) -> object:
+        if session == _OWN and own_record == "unreadable":
+            return SimpleNamespace(state=session_registry.Resolution.UNREADABLE, resume_info=None)
+        return readable(session)
+
+    monkeypatch.setattr(session_registry, "resolve", resolve)
+    finding = commit_delegate_guard.inspect(tmp_path, {"CLAUDE_CODE_SESSION_ID": _OWN})
+    assert not finding.blocking
+    if warns:
+        assert finding.warning is not None and _OWN in finding.warning and _OTHER in finding.warning
+    else:
+        assert finding.warning is None

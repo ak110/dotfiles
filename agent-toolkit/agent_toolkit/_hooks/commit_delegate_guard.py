@@ -53,6 +53,16 @@ def _inside(cwd: pathlib.Path, top: pathlib.Path) -> bool:
     )
 
 
+def _own_state(own: str, directory: pathlib.Path) -> session_registry.Resolution | None:
+    """commitする会話の記録が無ければNone、あれば読めたかを含む解決の状態を返す。  pyfltr: allow-comment"""
+    if not (directory / f"{own}.json").exists():
+        return None
+    try:
+        return session_registry.resolve(own).state
+    except OSError:
+        return session_registry.Resolution.UNREADABLE
+
+
 def inspect(worktree: pathlib.Path, environment: Mapping[str, str]) -> Finding:
     """作業ツリー`worktree`で稼働中の、commitする会話の委譲先（子孫）を返す。  pyfltr: allow-comment"""
     own = next((value for name in _SESSION_ENVS if (value := environment.get(name))), None)
@@ -90,8 +100,17 @@ def inspect(worktree: pathlib.Path, environment: Mapping[str, str]) -> Finding:
         )
     chains = {session: _chain(session, directory) for session, _label in candidates}
     blocking = tuple((session, label) for session, label in candidates if own in chains[session][1:])
-    if blocking or (directory / f"{own}.json").exists() or any(own in chain for chain in chains.values()):
+    if blocking or any(own in chain for chain in chains.values()):
         return Finding(blocking=blocking, warning=unreadable_warning)
+    own_state = _own_state(own, directory)
+    if own_state is session_registry.Resolution.UNREADABLE:
+        return Finding(
+            warning=f"commitする会話（{own}）の共有状態を読めないため、"
+            "同じ作業ツリーで稼働中の次の会話が自分の委譲先かを確かめていません: "
+            + ", ".join(session for session, _label in candidates)
+        )
+    if own_state is not None:
+        return Finding(warning=unreadable_warning)
     return Finding(
         warning=f"commitする会話（{own}）を共有状態の親子関係へ対応付けられないため、"
         "同じ作業ツリーで稼働中の次の会話が自分の委譲先かを確かめていません: "
