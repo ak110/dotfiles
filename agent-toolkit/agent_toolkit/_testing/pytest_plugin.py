@@ -310,10 +310,11 @@ _FIXED_TERMINAL_WIDTH = 200
 
 class _StubPluginReloader:
     updated = False
-    resource_root = None
+    pending = False
 
     def __init__(self, options: dict[str, Any], _loop: asyncio.AbstractEventLoop) -> None:
-        options.setdefault("plugins", [{"type": "local", "path": str(claude.plugin_roots.SERVER_PLUGIN_ROOT)}])
+        plugins = options.setdefault("plugins", [{"type": "local", "path": str(claude.plugin_roots.SERVER_PLUGIN_ROOT)}])
+        self.plugin_path = pathlib.Path(plugins[0]["path"]) if plugins else None
         # 外部CLIを起動しないため、所有タスクへ引き渡す未回収の子孫は無い。
         self.unreclaimed: list[Any] = []
 
@@ -324,6 +325,9 @@ class _StubPluginReloader:
         await asyncio.Event().wait()
 
     async def reload_if_idle(self, _client: Any, _session: Any) -> None:
+        pass
+
+    async def reload_pending(self, _client: Any, _session_id: str) -> None:
         pass
 
     def request_reload(self) -> None:

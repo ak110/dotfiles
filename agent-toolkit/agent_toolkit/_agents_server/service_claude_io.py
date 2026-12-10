@@ -1,15 +1,32 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import types
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from agent_toolkit._agents_server import service_wire
 from agent_toolkit._agents_server.claude_channels import ChildWriteResult
+from agent_toolkit._agents_server.claude_plugins import ClaudePluginReloader, _PluginCleanupError, allow_plugin_reload
 from agent_toolkit._agents_server.claude_runtime import query_child_completion
 from agent_toolkit._agents_server.service_io import Resource, Runtime
 from agent_toolkit._agents_server.service_resources import sdk_event_codec
 from agent_toolkit._agents_server.session_errors import DelegateBackendError
+
+if TYPE_CHECKING:
+    from agent_toolkit._agents_server.state import SessionState
+
+
+class _PluginState(TypedDict):
+    path: str | None
+    pending: bool
+    updated: bool
+    cleanup_error: str | None
+
+
+_PLUGIN_CHANGED = "agent_toolkit_inline_plugin_changed"
+_LOG = logging.getLogger("agent-toolkit.agents-server.claude")
 
 
 class SdkResource:
@@ -23,6 +40,8 @@ class SdkResource:
         self._finish_lock = asyncio.Lock()
         self._transport: Any = None
         self._disconnect_task: asyncio.Task[None] | None = None
+        self._plugin_state: _PluginState | None = None
+        self._plugin_reload_supported = False
 
     @property
     def transferred(self) -> bool:
@@ -32,18 +51,38 @@ class SdkResource:
         self._detached = True
 
     @classmethod
-    def create(cls, runtime: Runtime, factory: Any, options: Any, close_io: Any = None) -> SdkResource:
+    def create(
+        cls,
+        runtime: Runtime,
+        factory: Any,
+        options: Any,
+        close_io: Any = None,
+        *,
+        reloader: ClaudePluginReloader | None = None,
+    ) -> SdkResource:
         commands: asyncio.Queue = asyncio.Queue()
         broker = runtime.broker
         codec = sdk_event_codec()
         identifier = ""
         owner_task = None
 
+        def plugin_state(cleanup_error: str | None = None) -> _PluginState:
+            assert reloader is not None
+            root = reloader.plugin_path
+            return {
+                "path": str(root) if root is not None else None,
+                "pending": reloader.pending,
+                "updated": reloader.updated,
+                "cleanup_error": cleanup_error,
+            }
+
         async def owner() -> None:
             raw = factory(options)
             reader = None
+            watcher = None
             observations: set[asyncio.Task[None]] = set()
             closed = False
+            plugin_cleanup_error: str | None = None
 
             async def observe(result: asyncio.Future, arguments: dict) -> None:
                 try:
@@ -72,15 +111,29 @@ class SdkResource:
                         ),
                     )
 
+            async def watch_plugins() -> None:
+                assert reloader is not None
+                from claude_agent_sdk import SystemMessage  # pylint: disable=import-outside-toplevel
+
+                while True:
+                    await reloader.wait_for_change()
+                    reloader.request_reload()
+                    # 旧世代も読み取れるSDKイベントとして送り、既存のACKで未処理の位置を引き継ぐ。  # pyfltr: allow-comment
+                    await broker.emit(identifier, service_wire.claude_message(codec.encode(SystemMessage(_PLUGIN_CHANGED, {}))))
+
+            async def stop_reader_and_watcher() -> None:
+                tasks = tuple(task for task in (reader, watcher) if task is not None)
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+
             try:
                 while True:
                     name, arguments, result = await commands.get()
                     try:
                         if name == "shutdown":
                             await stop_observations()
-                            if reader is not None:
-                                reader.cancel()
-                                await asyncio.gather(reader, return_exceptions=True)
+                            await stop_reader_and_watcher()
                             if not closed:
                                 await raw.disconnect()
                                 closed = True
@@ -93,6 +146,18 @@ class SdkResource:
                             observations.add(observation)
                             observation.add_done_callback(observations.discard)
                             continue
+                        if name == "plugin_state":
+                            result.set_result(plugin_state(plugin_cleanup_error))
+                            continue
+                        if name == "plugin_reload":
+                            assert reloader is not None
+                            if plugin_cleanup_error is None:
+                                try:
+                                    await reloader.reload_pending(raw, arguments["session_id"])
+                                except _PluginCleanupError as error:
+                                    plugin_cleanup_error = str(error)
+                            result.set_result(plugin_state(plugin_cleanup_error))
+                            continue
                         # SDKの既存control request接続を、同じ所有taskで使う。
                         target = raw._query if name == "_send_control_request" else raw  # pylint: disable=protected-access
                         if name == "query_child_completion":
@@ -101,6 +166,8 @@ class SdkResource:
                             value = await getattr(target, name)(**arguments)
                         if name == "connect":
                             reader = asyncio.create_task(read())
+                            if reloader is not None:
+                                watcher = asyncio.create_task(watch_plugins())
                             process = getattr(getattr(raw, "_transport", None), "_process", None)
                             value = {"pid": getattr(process, "pid", None)}
                         result.set_result(value)
@@ -109,9 +176,7 @@ class SdkResource:
             finally:
                 if not closed:
                     await stop_observations()
-                    if reader is not None:
-                        reader.cancel()
-                        await asyncio.gather(reader, return_exceptions=True)
+                    await stop_reader_and_watcher()
                     await raw.disconnect()
 
         async def invoke(name: str, arguments: dict) -> Any:
@@ -124,6 +189,8 @@ class SdkResource:
                 "get_context_usage",
                 "reconnect_mcp_server",
                 "_send_control_request",
+                "plugin_state",
+                "plugin_reload",
                 "shutdown",
             }:
                 raise ValueError("未対応のSDK操作です")
@@ -146,7 +213,11 @@ class SdkResource:
             await owner_task
 
         identifier = runtime.broker.register({"invoke": invoke, "close": close})
-        return cls(Resource(runtime, identifier, runtime.target))
+        client = cls(Resource(runtime, identifier, runtime.target))
+        client._plugin_reload_supported = reloader is not None
+        if reloader is not None:
+            client._plugin_state = plugin_state()
+        return client
 
     async def _call(self, name: str, **arguments: Any) -> Any:
         return await self.resource.operation("call", operation="invoke", arguments={"name": name, "arguments": arguments})
@@ -173,6 +244,45 @@ class SdkResource:
 
     async def _send_control_request(self, request: dict, timeout: float = 60) -> Any:
         return await self._call("_send_control_request", request=request, timeout=timeout)
+
+    async def read_plugin_state(self) -> None:
+        if self._plugin_reload_supported:
+            self._plugin_state = await self._call("plugin_state")
+
+    @property
+    def plugin_path(self) -> Path | None:
+        path = self._plugin_state["path"] if self._plugin_state is not None else None
+        return Path(path) if path else None
+
+    @property
+    def updated(self) -> bool:
+        return self._plugin_state is not None and self._plugin_state["updated"]
+
+    def observe_plugin_change(self, message: Any) -> bool:
+        if self._plugin_state is None or type(message).__name__ != "SystemMessage" or message.subtype != _PLUGIN_CHANGED:
+            return False
+        self._plugin_state["pending"] = True
+        return True
+
+    async def reload_if_idle(self, _client: Any, session: SessionState | None) -> None:
+        if self._plugin_state is None or session is None:
+            return
+        if error := self._plugin_state["cleanup_error"]:
+            raise _PluginCleanupError(error)
+        if not self._plugin_state["pending"] or not allow_plugin_reload(session):
+            return
+        try:
+            self._plugin_state = await self._call("plugin_reload", session_id=session.session_id)
+        except OSError, EOFError, RuntimeError:
+            # 元資源だけがpendingを消費する。次は元資源に尋ね、処理済みなら状態だけを受け取る。  # pyfltr: allow-comment
+            _LOG.exception(
+                "claude_plugin_reload_failed session_id=%s。元のSDK資源から結果を取得できません。"
+                "元の世代の診断と同じ会話の状態を確認し、結果が不明な間は適用済みとみなさないでください",
+                session.session_id,
+            )
+            return
+        if error := self._plugin_state["cleanup_error"]:
+            raise _PluginCleanupError(error)
 
     async def finish_message(self, session_id: str | None = None) -> None:
         async with self._finish_lock:
@@ -230,13 +340,19 @@ class SdkResource:
         async with self.decode_lock:
             self._detached = True
             process = getattr(self._transport, "_process", None)
-            return {**self.resource.descriptor(), "sequence": self._sequence, "pid": getattr(process, "pid", None)}
+            return {
+                **self.resource.descriptor(),
+                "sequence": self._sequence,
+                "pid": getattr(process, "pid", None),
+                "plugin_reload": self._plugin_reload_supported,
+            }
 
     @classmethod
     def attach(cls, runtime: Runtime, descriptor: dict) -> SdkResource:
         client = cls(Resource.attach(runtime, descriptor))
         client._sequence = descriptor["sequence"]
         client._transport = types.SimpleNamespace(_process=types.SimpleNamespace(pid=descriptor.get("pid")))
+        client._plugin_reload_supported = descriptor.get("plugin_reload", False)
         return client
 
     async def disconnect(self) -> None:

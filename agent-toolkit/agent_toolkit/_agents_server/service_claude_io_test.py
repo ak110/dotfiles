@@ -2,6 +2,7 @@
 # pylint: disable=protected-access
 
 import asyncio
+from pathlib import Path
 from typing import Any
 
 import anyio
@@ -12,10 +13,79 @@ from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, SystemMessage
 from claude_agent_sdk._internal.query import Query
 from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
 
-from agent_toolkit._agents_server import claude_runtime, service_rpc
+from agent_toolkit._agents_server import claude_plugins, claude_runtime, service_rpc
 from agent_toolkit._agents_server.service_claude_io import SdkResource
 from agent_toolkit._agents_server.service_io import Runtime
 from agent_toolkit._agents_server.service_resources import ResourceBroker, sdk_event_codec
+from agent_toolkit._agents_server.state import SessionState
+
+
+@pytest.mark.parametrize("failure", ["before", "after"])
+@pytest.mark.asyncio
+async def test_adopted_plugin_reload_recovers_connection_without_reapplying(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str
+) -> None:
+    applied = []
+    broker = ResourceBroker("G1")
+
+    class Reloader(claude_plugins.ClaudePluginReloader):
+        async def prepare(self) -> None:
+            pass
+
+        async def reload(self, client: Any) -> dict[str, Any]:
+            del client
+            applied.append(True)
+            self.resource_root = tmp_path / "new"
+            self.updated = True
+            return {}
+
+    class Raw:
+        def __init__(self, _options):
+            pass
+
+        async def connect(self, prompt=None):
+            assert prompt is None
+
+        async def receive_messages(self):
+            while True:
+                yield await asyncio.Queue().get()
+
+        async def disconnect(self):
+            pass
+
+    failed = False
+
+    async def request(_origin, operation, arguments):
+        nonlocal failed
+        reload_call = operation == "call" and arguments["arguments"]["name"] == "plugin_reload"
+        if reload_call and not failed:
+            failed = True
+            if failure == "after":
+                await broker.call(**arguments)
+            raise OSError("fixture: generation link interruption")
+        return await getattr(broker, operation)(**arguments)
+
+    monkeypatch.setattr(service_rpc, "request", request)
+    async with Reloader({"plugins": [{"path": str(tmp_path / "old")}]}, asyncio.get_running_loop()) as reloader:
+        first = SdkResource.create(Runtime("G1", {"generation": "G1"}, broker), Raw, None, reloader=reloader)
+        await first.connect()
+        reloader.request_reload()
+        descriptor = await first.detach()
+        assert await broker.transfer(descriptor["identifier"], "G1", "G2")
+        target = SdkResource.attach(Runtime("G2", {"generation": "G2"}, ResourceBroker("G2")), descriptor)
+        try:
+            await target.read_plugin_state()
+            session = SessionState("s", str(tmp_path), engine="claude")
+            session.cli_turn_state = "idle"
+            await target.reload_if_idle(target, session)
+            assert target.plugin_path == tmp_path / "old"
+            assert len(applied) == int(failure == "after")
+            await target.reload_if_idle(target, session)
+            assert target.plugin_path == tmp_path / "new" and target.updated
+            assert applied == [True]
+        finally:
+            await target.disconnect()
+    assert not broker._resources
 
 
 @pytest.mark.asyncio
