@@ -100,6 +100,54 @@ def test_other_upgrade_failures_keep_general_diagnostic(
     assert "更新元コミットold-oidの初期適用に失敗" not in message
 
 
+@pytest.mark.parametrize("update_exit", [0, 17])
+def test_linux_initial_apply_evidence_is_separate_from_update(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, update_exit: int
+) -> None:
+    uv = tmp_path / "uv"
+    uv.touch()
+    monkeypatch.setenv("UV", str(uv))
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+
+    def runner(arguments, **kwargs):
+        if arguments[0] == "chezmoi":
+            home = pathlib.Path(kwargs["env"]["HOME"])
+            state = home / ".local" / "state" / "agent-toolkit"
+            state.mkdir(parents=True, exist_ok=True)
+            (state / "update-dotfiles.log").write_text(
+                "run=old WARNING 初期適用だけの警告 token=example-log-value\n", encoding="utf-8"
+            )
+            return subprocess.CompletedProcess(
+                arguments, 0, stdout="旧版で適用したファイル\n", stderr="Authorization: Bearer example-output-value\n"
+            )
+        if arguments[0] == "bash":
+            home = pathlib.Path(kwargs["env"]["HOME"])
+            assert not list(home.rglob("update-dotfiles.log*"))
+            if update_exit:
+                return subprocess.CompletedProcess(arguments, update_exit, stdout="", stderr="候補更新の失敗\n")
+        return _git_answers(arguments)
+
+    if update_exit:
+        with pytest.raises(upgrade.UpgradeCheckError, match="終了コード17"):
+            upgrade.run_upgrade_check(
+                tmp_path, "linux", runner=runner, keep_verification_root=True, profile_env=_profile_env(tmp_path)
+            )
+    else:
+        upgrade.run_upgrade_check(
+            tmp_path, "linux", runner=runner, keep_verification_root=True, profile_env=_profile_env(tmp_path)
+        )
+    (initial,) = tmp_path.glob("update-dotfiles-upgrade-*/initial-apply")
+    commits = (initial / "commits.log").read_text(encoding="utf-8")
+    assert commits == "旧版=old-oid\n更新先=current-oid\n"
+    apply_output = (initial / "attempt-1/apply.log").read_text(encoding="utf-8")
+    assert "所要=" in apply_output and "終了状態=0" in apply_output
+    assert "旧版で適用したファイル" in apply_output
+    assert "[REDACTED]" in apply_output and "example-output-value" not in apply_output
+    old_log = (initial / "attempt-1/update-dotfiles.log").read_text(encoding="utf-8")
+    assert "初期適用だけの警告" in old_log
+    assert "[REDACTED]" in old_log and "example-log-value" not in old_log
+
+
 @pytest.mark.parametrize(("old_pin", "expected"), [("3.13\n", "3.13"), (None, None)])
 def test_initial_apply_pins_old_python_version(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, old_pin: str | None, expected: str | None

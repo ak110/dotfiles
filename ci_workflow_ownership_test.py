@@ -46,7 +46,9 @@ def _common_job_names(workflow: dict[str, object]) -> list[str]:
 def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> None:
     common_jobs = _common_job_names(workflow_data)
     assert set(common_jobs) == {
-        "test-linux",
+        "test-linux-upgrade",
+        "test-linux-install",
+        "test-linux-result",
         "test-windows-tests",
         "test-windows-install",
         "test-windows-result",
