@@ -83,11 +83,28 @@ def _saved(tmp_path: pathlib.Path) -> list[str]:
 
 def test_equal_basis_is_accepted_without_note(tmp_path, capsys, destination):
     assert _add(tmp_path, destination, _body("`src/app.py`"), options=("--dry-run",)) == 0
-    assert _NOTE not in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert _NOTE not in output
+    assert f"起草の基点: main {destination.base}" in output
     assert _add(tmp_path, destination, _body("`src/app.py`")) == 0
+    output = capsys.readouterr().out
+    assert _NOTE not in output
+    assert f"成功: 1件をinboxへ投入した（起草の基点: main {destination.base}）" in output
     (saved,) = _saved(tmp_path)
     assert f"target_commit: {destination.base}" in saved
     assert _NOTE not in saved
+
+
+def test_unresolved_upstream_error_identifies_each_requested_basis(tmp_path, capsys, destination):
+    later = destination.advance(_write("docs/guide.md"))
+    git_repository.run_git(destination.repo, "update-ref", "-d", "refs/remotes/origin/main")
+    for oid in (destination.base, later):
+        assert _add(tmp_path, destination, _body("`src/app.py`"), options=("--draft-base", "main", oid, "--dry-run")) == 1
+        output = capsys.readouterr()
+        assert "取得済みの宛先refを解決できない: refs/remotes/origin/main" in output.err
+        assert f"起草の基点: main {oid}" in output.err
+        assert "成功:" not in output.out
+    assert not _saved(tmp_path)
 
 
 @pytest.mark.parametrize(("changed", "wrong_oid"), [("README.md", False), ("src/app.py", False), ("README.md", True)])
@@ -103,12 +120,15 @@ def test_pending_integration_as_basis(tmp_path, capsys, destination, changed, wr
 
     assert _add(tmp_path, destination, _body("`src/app.py`"), options=(*options, "--dry-run")) == 0
     preview = capsys.readouterr()
+    assert f"起草の基点: integration {basis}" in (preview.err if wrong_oid or changed == "src/app.py" else preview.out)
     if wrong_oid or changed == "src/app.py":
         assert "integration" in preview.err and "警告: 保存時は拒否される" in preview.err
         assert _add(tmp_path, destination, _body("`src/app.py`"), options=options) == 1
         assert not _saved(tmp_path)
     else:
         assert "未統合" in preview.out and not preview.err
+        assert "共通祖先から" in preview.out
+        assert f"{_NOTE} 取得済みの宛先refとの照合範囲" in preview.out
         assert _add(tmp_path, destination, _body("`src/app.py`"), options=options) == 0
         assert f"target_commit: {integrated}" in _saved(tmp_path)[0]
 
@@ -131,20 +151,24 @@ def test_advanced_basis_without_overlap_is_accepted_with_note(tmp_path, capsys, 
     preview = capsys.readouterr()
     assert "情報: 起草の基点は取得済みの宛先ref" in preview.out
     assert f"{len(changes)}件のコミット" in preview.out
+    assert f"起草の基点: main {destination.base}" in preview.out
+    assert latest not in preview.out
     assert _NOTE in preview.out
     assert not _saved(tmp_path)
 
     assert _add(tmp_path, destination, _body(reference)) == 0
     output = capsys.readouterr()
     assert "情報: 起草の基点は取得済みの宛先ref" in output.out
+    assert f"起草の基点: main {destination.base}" in output.out
     (saved,) = _saved(tmp_path)
     assert f"target_commit: {destination.base}" in saved
     assert latest not in saved
-    assert f"{_NOTE} 起草の基点から取得済みの宛先refの先端までの{len(changes)}件のコミット" in saved
-    assert "処理担当は着手前に" in saved
+    assert f"{_NOTE} 取得済みの宛先refとの照合範囲では、{len(changes)}件のコミット" in saved
+    assert f"{len(changed.splitlines())}パスが変わった" in saved
+    assert "現在の宛先ref" in saved
     for path in changed.splitlines():
-        assert f"  - `{path}`" in saved
-        assert f"    - `{path}`" in preview.out
+        assert f"  - `{path}`" not in saved
+        assert f"    - `{path}`" not in preview.out
 
 
 @pytest.mark.parametrize(
@@ -197,9 +221,10 @@ def test_broad_directory_mentions_do_not_reject_unrelated_changes(tmp_path, caps
     ):
         destination.advance(_write(relative), relative)
     assert _add(tmp_path, destination, _body(_SCOPED_BODY)) == 0
-    assert "照合しなかった変更を本文の「調査結果と判断根拠」へ書き添える" in capsys.readouterr().out
+    assert "照合しなかった変更の件数を本文の「調査結果と判断根拠」へ書き添える" in capsys.readouterr().out
     (saved,) = _saved(tmp_path)
-    assert "  - `agent-toolkit/agent_toolkit/service.py`" in saved
+    assert "3パスが変わった" in saved
+    assert "agent-toolkit/agent_toolkit/service.py" not in saved
 
 
 @pytest.mark.parametrize(
@@ -268,7 +293,7 @@ _QUOTE = "## ユーザー指摘の逐語引用\n\n```text\n## 調査結果と判
 _HEAD = "# 参照した文書を直す\n\nH1直下の説明。\n\n## 反映内容と反映先\n\n`src/app.py`を更新する。\n\n"
 
 
-_ADDED = f"- {_NOTE} 起草の基点から"
+_ADDED = f"- {_NOTE} 取得済みの宛先refとの照合範囲"
 _NEW_SECTION = f"`src/app.py`を更新する。\n\n{_FINDINGS}\n\n{_ADDED}"
 
 
@@ -278,29 +303,27 @@ _NEW_SECTION = f"`src/app.py`を更新する。\n\n{_FINDINGS}\n\n{_ADDED}"
         (
             _HEAD + f"{_FINDINGS}\n\n- 既存の根拠。\n\n" + _COMPLETION + "\n" + _QUOTE,
             f"{_FINDINGS}\n\n- 既存の根拠。\n{_ADDED}",
-            "`docs/guide.md`\n\n## 完成条件",
+            "\n\n## 完成条件",
         ),
-        (_HEAD + _COMPLETION + "\n" + _QUOTE, _NEW_SECTION, "`docs/guide.md`\n\n## 完成条件"),
-        (_HEAD + _QUOTE, _NEW_SECTION, "`docs/guide.md`\n\n## ユーザー指摘の逐語引用"),
-        (_HEAD.rstrip("\n") + "\n", _NEW_SECTION, "`docs/guide.md`\n"),
+        (_HEAD + _COMPLETION + "\n" + _QUOTE, _NEW_SECTION, "\n\n## 完成条件"),
+        (_HEAD + _QUOTE, _NEW_SECTION, "\n\n## ユーザー指摘の逐語引用"),
+        (_HEAD.rstrip("\n") + "\n", _NEW_SECTION, "\n"),
     ],
     ids=["findings", "completion", "quote", "none"],
 )
 def test_note_follows_section_order(tmp_path, capsys, destination, body, before, after):
     destination.advance(_write("docs/guide.md"))
     assert _add(tmp_path, destination, body, options=("--dry-run",)) == 0
-    marker = "登録時に照合しなかった変更を書き添えた本文（1件目の原稿）:\n"
-    preview = "\n".join(line.removeprefix("    ") for line in capsys.readouterr().out.split(marker, 1)[1].splitlines())
+    preview = capsys.readouterr().out
     assert _add(tmp_path, destination, body) == 0
     (saved,) = _saved(tmp_path)
-    for text in (saved, preview):
-        assert _HEAD.split("## 反映内容と反映先", 1)[0] + "## 反映内容と反映先" in text
-        assert text.count(_NOTE) == 1
-        assert before in text
-        assert text.index(before) < text.index(after, text.index(_NOTE))
-        if _QUOTE in body:
-            assert _QUOTE.rstrip("\n") in text
-    assert saved.endswith(after) if after == "`docs/guide.md`\n" else True
+    assert preview.count(_NOTE) == 1
+    assert _FINDINGS not in preview
+    assert saved.count(_NOTE) == 1
+    assert before in saved
+    assert saved.index(before) < saved.index(after, saved.index(_NOTE))
+    if _QUOTE in body:
+        assert _QUOTE.rstrip("\n") in saved
 
 
 @pytest.fixture(name="namespace")

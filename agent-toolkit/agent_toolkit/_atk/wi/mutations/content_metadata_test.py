@@ -8,11 +8,90 @@ from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import uwi
 from agent_toolkit._atk.wi.mutations import content as mutation_content
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
 from agent_toolkit._testing.wi_mutations_content_support import _edit_body_args
 from agent_toolkit._testing.wi_mutations_support import _write_uwi_entry
 from agent_toolkit.atk_test import _make_subprocess_fake, _setup_notes, _write_awi_file
+
+
+def test_edit_keeps_git_identity_diagnostic(tmp_path, monkeypatch, capsys):
+    notes = git_repository.init_repository(_setup_notes(tmp_path), commit_message="notes")
+    filename = "20261120-090000-001.md"
+    path = _write_awi_file(notes, filename)
+    git_repository.commit_all(notes, "original item")
+    head = git_repository.git_output(notes, "rev-parse", "HEAD")
+    monkeypatch.delenv("GIT_AUTHOR_NAME", raising=False)
+    monkeypatch.delenv("GIT_COMMITTER_NAME", raising=False)
+    git_repository.run_git(notes, "config", "user.name", "")
+    identity = git_repository.run_git(notes, "var", "GIT_AUTHOR_IDENT", check=False)
+    assert identity.returncode != 0
+    args = [*_edit_body_args(tmp_path, filename, "# 編集後の本文"), "--target-repo", "github.com/example/foo"]
+
+    with pytest.raises(SystemExit) as failure:
+        atk.main(args, home=tmp_path)
+    assert failure.value.code == 1
+    output = capsys.readouterr()
+    assert identity.stderr.strip() in output.err
+    assert "成功:" not in output.out
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") == head
+    assert git_repository.git_output(notes, "diff", "--cached", "--name-only") == path.relative_to(notes).as_posix()
+
+
+@pytest.mark.parametrize(
+    ("state", "directive", "expected_branch"),
+    [
+        ("inbox", 'merge_branch: ""\n', None),
+        ("processing", 'merge_branch: ""\n', None),
+        ("adopted", 'merge_branch: ""\n', False),
+        ("inbox", "", "existing"),
+        ("inbox", "merge_branch: feature/new\n", "feature/new"),
+        ("inbox", 'merge_branch: " "\n', False),
+        ("inbox", "merge_branch: null\n", False),
+        ("inbox", "merge_branch:\n", False),
+        ("inbox", "merge_branch: bad branch\n", False),
+    ],
+)
+def test_noninteractive_merge_awi_replacement(tmp_path, capsys, state, directive, expected_branch):
+    notes = git_repository.init_repository(_setup_notes(tmp_path), commit_message="notes")
+    filename = "20261120-090000-001.md"
+    path = _write_awi_file(notes, filename)
+    parsed = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
+    assert parsed is not None
+    current, body = parsed
+    current["state"] = state
+    if state == "processing":
+        current["owner"] = {"id": "test-owner", "host": "test-host", "kind": "user"}
+    keys = {"merge_branch": "existing", "merge_local_verification": "/old/record.json", "merge_ci_workflow": "Test"}
+    original = frontmatter_parser.serialize_frontmatter({**current, **keys}, body)
+    path.write_text(original, encoding="utf-8")
+    git_repository.commit_all(notes, "merge request")
+    message = f"---\n{directive}---\n# 差し替えた本文\n" if directive else "# 差し替えた本文\n"
+    args = [*_edit_body_args(tmp_path, filename, message), "--target-repo", current["target_repo"]]
+
+    for dry_run in (True, False):
+        with pytest.raises(SystemExit) as result:
+            atk.main([*args, *(["--dry-run"] if dry_run else [])], home=tmp_path)
+        output = capsys.readouterr()
+        expected_code = 2 if state == "adopted" else 1 if expected_branch is False else 0
+        assert result.value.code == expected_code, output.err
+        if expected_branch is None:
+            message = "保存するとAWIのマージ指定が外れる" if dry_run else "AWIのマージ指定を解除した"
+            assert message in output.out
+        saved = path.read_text(encoding="utf-8")
+        if dry_run or expected_branch is False:
+            assert saved == original
+    if expected_branch is not False:
+        updated = frontmatter_parser.parse_frontmatter(saved)
+        assert updated is not None
+        data, body = updated
+        assert body.strip() == "# 差し替えた本文"
+        assert {key: value for key, value in data.items() if key not in keys} == current
+        if expected_branch is None:
+            assert not keys.keys() & data.keys()
+        else:
+            assert {key: data[key] for key in keys} == {**keys, "merge_branch": expected_branch}
 
 
 class TestEditBodyFile:
