@@ -149,6 +149,11 @@ HELP: dict[str, dict[str, str]] = {
         "description": "1件以上の設定値を取得する。\n\n目的: 指定した設定キーの値を指定順に1行ずつ出力する。モデル設定は系列名を含む設定値を返す。\n利用場面: シェルから`private_notes`などの解決値またはモデル候補の設定値を取得するとき。\n対象と出力: 設定ファイルと環境変数を読み取り、標準出力へ値だけを書く。未知のキーは終了コード2で理由を示す。\n前提: KEYは`atk config show`が出力するキーと同じ名前で指定する。系列名の解決は委譲の起動時に行う。\n復元・後始末: 読み取り専用のため不要。",
         "epilog": "実行例:\n\n  atk config get private_notes",
     },
+    "atk config approval-request": {
+        "summary": "モデル・接続設定の変更をユーザーに承認してもらうUWIを出す",
+        "description": "モデル・接続設定の変更をユーザーに承認してもらうUWIを出す。\n\n目的: 確認に答える人がいない実行（agents_serverの担当、Codex）でも、ユーザーが承認したモデル・接続設定と一時指定の変更だけを実行できるようにする。\n利用場面: `atk config set`の工程別モデル・保護対象のキー、`engine-order <名前>`、`temporary set`・`temporary clear`、保護対象の`update`の実行がhookに拒否された時。\n対象と出力: `--`に続く`atk config`の引数（`update`は標準入力の操作のJSON）と`--reason`から、固定の雛形で本文を組み立て、選択肢「許可する」「許可しない」の質問のUWIをprivate-notesへ保存する。本文は実行するコマンド、変わるキーの現在の実効値と変更後、期限、理由を示す。保存したファイル名と、回答後に実行するコマンドを標準出力へ書く。ユーザーが「許可する」と回答すると、中身（サブコマンド、キー、値、期限、名前、操作）が一致するコマンドを`--scope`の回数までhookが確認なしで通す。\n前提: 承認の要らない操作と解析できない引数は終了コード2で拒否する。\n復元・後始末: 不要になったUWIは`atk wi reject`で終える。回数を使い終えた承認は再び使えない。",
+        "epilog": "実行例:\n\n  atk config approval-request --reason '実行レビューの候補にSonnetを足す' -- temporary set review_model 'codex:astra/high,claude:sonnet' --until 2030-01-01T12:00:00+09:00\n  atk config approval-request --reason 'Codexの週次枠を温存する' -- engine-order claude-primary",
+    },
     "atk config snapshot": {
         "summary": "設定画面の取得に使う設定一覧をJSONで出力する。",
         "description": "設定の保存値・実効値と編集情報を取得する。\n\n目的: 設定画面の表示データを取得する。\n利用場面: SSH先の設定取得を診断するとき。\n対象と出力: 実行先の設定と編集情報を標準出力へJSONで書く。\n前提: SSH先でatkを起動できること。\n復元・後始末: 通常の読取では不要。",

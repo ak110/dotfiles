@@ -9,6 +9,7 @@ from typing import Any, cast
 
 from agent_toolkit._atk import (
     claude_code_mode,
+    config_approvals,
     config_defaults,
     config_env,
     config_repositories_cli,
@@ -475,6 +476,7 @@ def build_parser(config: argparse.ArgumentParser) -> None:
         action="store_true",
         help="KEYの保存値（共有設定を含む）を消し、既定値へ戻す。`--account`と組むとその行からKEYの値を消す。",
     )
+    config_approvals.build_parser(sub)
     engine_order = _atk_help.add_command(sub, "engine-order", **_atk_help.HELP["atk config engine-order"])
     engine_order.add_argument(
         "engine_order",
@@ -523,6 +525,8 @@ def dispatch(
             _cmd_config_get(args, home)
         elif sub == "engine-order":
             config_stage_models.cmd_engine_order(args)
+        elif sub == config_approvals.SUBCOMMAND:
+            return config_approvals.cmd_approval_request(args)
         elif sub in {"add", "remove"}:
             _cmd_config_array(args, remove=sub == "remove")
         elif sub == "repos":

@@ -300,7 +300,10 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
 - 値の確認と変更は`atk config`の各サブコマンド（`--help`）で行う。
 - 次の設定の書き換えはユーザーの指示がある時だけ行う: モデル、従量課金予算、Code Mode、`claude_worker_quota_*`、`codex_worker_quota_*`、`account_settings`。
   書き換えに当たる操作は`atk config set`、`engine-order <名前>`、一時指定の保存・解除、`atk config update`である。
-  Claude Codeでは直前に確認し、確認を出せないホストではユーザーに端末か設定画面での操作を依頼する。
+  対話中のClaude Codeでは、直前の確認で答えを得る。
+  確認を出せない実行（agents_serverの担当、`claude -p`）とCodexでは、`atk config approval-request`で変更内容を書いた承認のUWIを出す。
+  「許可する」の回答を得たら同じコマンドを実行し、`atk config get <キー>`か`atk config temporary show`で反映を確かめる。
+  承認と違う値（候補の並びなど）を実行したくなった時は、違いと理由を書いた承認のUWIを出し直す。
 - Codexの系列名`astra`・`sol`・`terra`・`luna`は、起動時に同じ系列の最新の完全IDへ解決される。
 - 利用上限による拒否では、待つことを理由に候補やモデルを切り替えない（report-to-userスキル、本書「代替起動」）。
   `start`で起動できない時に同じ工程の設定内の候補を`Agent`ツールで起動すること（本書「工程別モデル設定」の手順5）は、この切替に当たらない。
