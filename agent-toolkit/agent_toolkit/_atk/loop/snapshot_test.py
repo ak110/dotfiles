@@ -686,6 +686,30 @@ def test_shortfall_distinguishes_unreadable_records_from_no_lane(
     assert "atk wi process-loop snapshotで確かめる" in adoptions_unknown
 
 
+@pytest.mark.parametrize("state", ["欠損", "不正形式", "識別子なし"])
+def test_shortfall_reports_unreadable_supervisor_state_as_unknown_not_as_no_lane(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    """登録にレーンがあってもスーパーバイザーの状態を読めなければ、レーンなしと示さず未取得とsnapshotの案内を示す。
+
+    pyfltr: allow-comment
+    """
+    notes, sup_dir, now = _shortfall_case(tmp_path, monkeypatch)
+    assert snapshot.shortfall_lines(sup_dir, notes, now=now)[0].startswith("  - 処理量: 3時間の非マージ採用 2件")
+    path = sup_dir / "state.json"
+    if state == "欠損":
+        path.unlink()
+    elif state == "不正形式":
+        path.write_text("{", encoding="utf-8")
+    else:
+        path.write_text(json.dumps({"last_wake_at": 0.0}), encoding="utf-8")
+
+    (line,) = snapshot.shortfall_lines(sup_dir, notes, now=now)
+
+    assert "未取得" in line and "atk wi process-loop snapshotで確かめる" in line
+    assert "レーンも無い" not in line
+
+
 @pytest.mark.parametrize("target", [2, 1])
 def test_shortfall_is_empty_without_lane_scan_when_target_is_met(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, target: int

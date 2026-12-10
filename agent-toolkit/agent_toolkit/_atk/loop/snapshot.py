@@ -614,8 +614,10 @@ def shortfall_lines(directory: pathlib.Path, private_notes: pathlib.Path, *, now
     if actual >= target:
         return []
     head = f"  - 処理量: 3時間の非マージ採用 {actual}件 / 目標{target}件（未達）。"
-    state = state_file.read(directory)
-    lanes, recent = _collect_lanes((state or {}).get("supervisor_id"), now, directory)
+    supervisor_id = (state_file.read(directory) or {}).get("supervisor_id")
+    if not isinstance(supervisor_id, str) or not supervisor_id:
+        return [f"{head}スーパーバイザーの状態を読めず、対象レーンと工程別の所要は未取得。{SNAPSHOT_GUIDE}。"]
+    lanes, recent = _collect_lanes(supervisor_id, now, directory)
     if lanes is None or recent is None:
         return [f"{head}レーンの登録を読めず、工程別の所要は未取得。{SNAPSHOT_GUIDE}。"]
     if recent:
