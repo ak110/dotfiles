@@ -6,6 +6,7 @@ import json
 import os
 import pathlib
 import subprocess
+from typing import Any
 
 import pytest
 
@@ -14,6 +15,7 @@ from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import snapshot
+from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import state_paths
 
 
@@ -570,3 +572,130 @@ def test_integrating_lane_after_releasing_leases_is_counted_as_active(
     lane = next((lane for lane in data["lanes"] if lane["lane"] == "lane-06"), None)
     assert lane is not None and lane["wi_count"] == 1, "統合を終えるまで処理中に数える"
     assert "lane-02" not in [lane["lane"] for lane in data["lanes"]], "全て処置して統合したレーンは数えない"
+
+
+def _shortfall_case(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[pathlib.Path, pathlib.Path, int]:
+    now = 1_796_640_000
+    notes = _init_notes(tmp_path, now)
+    sup_dir = _setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: None)
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: None)
+    return notes, sup_dir, now
+
+
+def _attached_timeline(data: dict[str, Any], key: str, lane_name: str) -> list[str]:
+    lane = next(lane for lane in data[key] if lane["lane"] == lane_name)
+    expected = snapshot._timeline_lines(lane["timeline"])  # noqa: SLF001  # pylint: disable=protected-access
+    text = snapshot.format_text(data)
+    assert all(line in text.splitlines() for line in expected), "同じ入力のsnapshotと同じ工程の行を示す"
+    return [f"  {line}" for line in expected]
+
+
+def test_shortfall_uses_longest_running_lane_when_partial_integration_hides_recent_integrations(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """部分統合したレーンが進行中に残り、直近3時間の統合が0本の時は、最長稼働中のレーンの工程と統合時検証を添える。
+
+    2026-12-10 17:59の監査の観測（部分統合したlane-103427が登録に残り、直近の統合は0本と表示）と同じ形の入力で、
+    同じ観測時点のsnapshotと実績・目標・工程の行が一致し、失敗後に再実行した統合時検証の回数と失敗時刻が読める。
+    pyfltr: allow-comment
+    """
+    notes, sup_dir, now = _shortfall_case(tmp_path, monkeypatch)
+    lanes_dir = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
+    record = {
+        "lane": "lane-05",
+        "repo": "/tmp/dotfiles",
+        "branch": "process-wi-lane-05",
+        "base_branch": "develop",
+        "selection": {
+            "lane_wis": ["20261207-100500-001.md", "20261207-100600-001.md"],
+            "processed_wis": ["20261207-100500-001.md"],
+        },
+        "lane_started_at": datetime.datetime.fromtimestamp(now - 16_140, tz=datetime.UTC).isoformat(),
+        "ready": True,
+        "integration": {"phase": "finalized"},
+        "record_path": str(lanes_dir / "lane-05.json"),
+    }
+    (lanes_dir / "lane-05.json").write_text(json.dumps(record), encoding="utf-8")
+    for offset, phase in (
+        (15_700, "plan_ready"),
+        (12_000, "integration_ready"),
+        (9_300, "integrated"),
+        (900, "integration_ready"),
+    ):
+        (lanes_dir / "reports" / f"lane-05-{(now - offset) * 1_000_000_000}-{phase}.json").write_text("{}", encoding="utf-8")
+    for run, offset, code in (("atk-command-1", 10_000, 1), ("atk-command-2", 9_400, 0)):
+        path = lane_records.integration_directory(record) / "verification-0-aaaa" / run / "record.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"child_exit_code": code, "timed_out": False}), encoding="utf-8")
+        os.utime(path, (now - offset, now - offset))
+
+    data = snapshot.collect(sup_dir, notes, now=now)
+    lines = snapshot.shortfall_lines(sup_dir, notes, now=now)
+
+    assert data["recent_integrated_lanes"] == []
+    assert lines == [
+        f"  - 処理量: 3時間の非マージ採用 {data['windows']['3h']['adopted_non_merge']}件 / 目標{data['target_non_merge_3h']}件"
+        "（未達）。直近3時間の統合が無いため最長稼働中のレーン: lane-05",
+        *_attached_timeline(data, "lanes", "lane-05"),
+    ]
+    assert "統合時検証 2回・失敗 1回（" in lines[-1]
+
+
+def test_shortfall_prefers_the_latest_integrated_lane(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes, sup_dir, now = _shortfall_case(tmp_path, monkeypatch)
+    lanes_dir = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
+    (lanes_dir / "reports" / f"lane-02-{(now - 600) * 1_000_000_000}-integrated.json").write_text("{}", encoding="utf-8")
+
+    data = snapshot.collect(sup_dir, notes, now=now)
+    lines = snapshot.shortfall_lines(sup_dir, notes, now=now)
+
+    assert lines[0].endswith("（未達）。直近に統合したレーン: lane-02")
+    assert lines[1:] == _attached_timeline(data, "recent_integrated_lanes", "lane-02")
+    assert "統合時検証 未記録" in lines[-1], "記録の無い統合時検証を0回にしない"
+
+
+def test_shortfall_without_any_lane_shows_figures_and_no_target(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 1_796_640_000
+    notes = _init_notes(tmp_path, now)
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path / "state")
+    sup_dir = tmp_path / "state" / "process-loop" / "supervisor"
+    sup_dir.mkdir(parents=True)
+    (sup_dir / "state.json").write_text(json.dumps({"supervisor_id": "sup-1"}), encoding="utf-8")
+
+    assert snapshot.shortfall_lines(sup_dir, notes, now=now) == [
+        "  - 処理量: 3時間の非マージ採用 2件 / 目標60件（未達）。直近3時間に統合したレーンも稼働中のレーンも無い。"
+    ]
+
+
+def test_shortfall_distinguishes_unreadable_records_from_no_lane(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notes, sup_dir, now = _shortfall_case(tmp_path, monkeypatch)
+    (lane_records.record_directory("/tmp/other/.git", "develop")).mkdir(parents=True)
+    (lane_records.record_directory("/tmp/other/.git", "develop") / "lane-09.json").write_text("{", encoding="utf-8")
+
+    (lanes_unknown,) = snapshot.shortfall_lines(sup_dir, notes, now=now)
+    (adoptions_unknown,) = snapshot.shortfall_lines(sup_dir, tmp_path / "missing-notes", now=now)
+
+    assert "レーンの登録を読めず、工程別の所要は未取得" in lanes_unknown
+    assert "atk wi process-loop snapshotで確かめる" in lanes_unknown
+    assert "非マージ採用を取得できず" in adoptions_unknown
+    assert "atk wi process-loop snapshotで確かめる" in adoptions_unknown
+
+
+@pytest.mark.parametrize("target", [2, 1])
+def test_shortfall_is_empty_without_lane_scan_when_target_is_met(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, target: int
+) -> None:
+    """目標ちょうどと目標超過ではレーンを集計せず、伝言へ何も添えない。  pyfltr: allow-comment"""
+    notes, sup_dir, now = _shortfall_case(tmp_path, monkeypatch)
+    monkeypatch.setattr(process_loop_status, "TARGET_REGULAR_3H", target)
+
+    def unexpected(*_args: object) -> None:
+        raise AssertionError("目標を満たす時はレーンを集計しない")
+
+    monkeypatch.setattr(snapshot, "_collect_lanes", unexpected)
+    assert snapshot.shortfall_lines(sup_dir, notes, now=now) == []

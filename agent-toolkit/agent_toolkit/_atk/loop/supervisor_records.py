@@ -198,6 +198,13 @@ class Operations(Protocol):
         """
         ...
 
+    def throughput_shortfall(self, now: float) -> list[str]:
+        """キューの再判定の伝言へ添える、処理量の未達時の実績・目標と工程別の所要の行。
+
+        目標を満たせば空。集計に失敗しても例外を出さず、未取得と示す行を返す。  pyfltr: allow-comment
+        """
+        ...
+
 
 Outcome = Literal["continue", "stop"]
 

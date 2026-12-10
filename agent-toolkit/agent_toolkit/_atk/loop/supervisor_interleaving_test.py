@@ -175,6 +175,9 @@ class _World:
     def integration_queue(self) -> list[tuple[str, str, list[str]]]:
         return []
 
+    def throughput_shortfall(self, now: float) -> list[str]:
+        return []
+
     def end(self, session_id: str, status: str) -> None:
         seq = len(self.entries) + 1
         row = {"session_id": session_id, "status": status}

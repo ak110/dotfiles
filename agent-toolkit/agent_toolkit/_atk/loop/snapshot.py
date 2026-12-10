@@ -596,5 +596,36 @@ def format_text(data: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
+SNAPSHOT_GUIDE = "atk wi process-loop snapshotで確かめる"
+
+
+def shortfall_lines(directory: pathlib.Path, private_notes: pathlib.Path, *, now: float) -> list[str]:
+    """3時間の非マージ採用が目標に届かない時に、キューの再判定の伝言へ添える実績・目標と対象レーンの工程別所要。
+
+    件数は`_adoptions`、レーンは`_collect_lanes`、工程の行は`_timeline_lines`を使い、同じ入力の`snapshot`と同じ値を示す。
+    対象は直近に統合したレーン、無ければ最長稼働中のレーンとする。
+    目標を満たす時はレーンを集計せず空を返し、読めない値は対象なしと区別して未取得と示す。  pyfltr: allow-comment
+    """
+    target = process_loop_status.TARGET_REGULAR_3H
+    adoptions = _adoptions(private_notes, now)
+    actual = None if adoptions is None else adoptions["3h"]["adopted_regular"]
+    if actual is None:
+        return [f"  - 処理量: 3時間の非マージ採用を取得できず、目標{target}件と比べられない。{SNAPSHOT_GUIDE}。"]
+    if actual >= target:
+        return []
+    head = f"  - 処理量: 3時間の非マージ採用 {actual}件 / 目標{target}件（未達）。"
+    state = state_file.read(directory)
+    lanes, recent = _collect_lanes((state or {}).get("supervisor_id"), now, directory)
+    if lanes is None or recent is None:
+        return [f"{head}レーンの登録を読めず、工程別の所要は未取得。{SNAPSHOT_GUIDE}。"]
+    if recent:
+        lane, kind = recent[0], "直近に統合したレーン"
+    elif lanes:
+        lane, kind = lanes[0], "直近3時間の統合が無いため最長稼働中のレーン"
+    else:
+        return [f"{head}直近3時間に統合したレーンも稼働中のレーンも無い。"]
+    return [f"{head}{kind}: {lane['lane']}", *(f"  {line}" for line in _timeline_lines(lane["timeline"]))]
+
+
 def dumps_json(data: Mapping[str, Any]) -> str:
     return json.dumps(data, ensure_ascii=False, indent=2)

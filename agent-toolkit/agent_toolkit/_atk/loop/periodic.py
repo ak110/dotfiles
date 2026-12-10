@@ -53,6 +53,8 @@ JOBS: tuple[Job, ...] = (
     ),
 )
 KEYS = tuple(job.key for job in JOBS)
+SHORTFALL_JOB = "queue"
+"""処理量が目標に届かない時に、実績と工程別の所要を添える仕事。  pyfltr: allow-comment"""
 
 
 def interval_text(keys: list[str]) -> str:

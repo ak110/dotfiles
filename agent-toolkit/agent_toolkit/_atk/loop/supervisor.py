@@ -754,7 +754,10 @@ class Supervisor(Inbox):
             )
         due = self._due_jobs(now)
         if lines or loud or any(standalone for _, _, standalone in due):
-            lines += [periodic_line(job, done) for job, done, _ in due]
+            for job, done, _ in due:
+                lines.append(periodic_line(job, done))
+                if job.key == periodic.SHORTFALL_JOB:
+                    lines += self.ops.throughput_shortfall(now)
         tokens_over = context_policy.boundary_due(info.tokens)
         load_seen = self._load_notice(lines) if lines or loud else None
         if lines or loud:

@@ -59,6 +59,8 @@ class FakeOps:
         self.load: service_load.Snapshot | None = None
         self.load_reads = 0
         self.lanes: set[str] | None = set()
+        self.shortfall: list[str] = []
+        self.shortfall_calls: list[float] = []
         self.unresumable: set[str] = set()
         """照会では終了と示されたが、送信では再開できない会話。  pyfltr: allow-comment"""
         self.released: set[str] = set()
@@ -137,6 +139,10 @@ class FakeOps:
 
     def integration_queue(self) -> list[tuple[str, str, list[str]]]:
         return lane_report.integration_groups(self.tmp_path / "lanes")
+
+    def throughput_shortfall(self, now: float) -> list[str]:
+        self.shortfall_calls.append(now)
+        return list(self.shortfall)
 
     def end(
         self,
@@ -682,6 +688,41 @@ def test_recorded_periodic_job_waits_until_its_next_due_time(tmp_path: pathlib.P
     assert len(ops.sent) == 3, "記録から30分で単独でも起こす"
     assert _periodic_keys(ops.sent[-1][1]) == list(periodic.KEYS)
     assert f"前回 {supervisor_lines.clock(due + 60)}" in ops.sent[-1][1]  # noqa: SLF001  # pylint: disable=protected-access
+
+
+def test_shortfall_lines_follow_only_the_queue_job_and_are_computed_only_when_it_is_due(
+    tmp_path: pathlib.Path, ops: FakeOps
+) -> None:
+    """処理量の未達の行はキューの再判定の行の直後にだけ添え、その仕事が載らない伝言では集計しない。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    directory = tmp_path / "supervisor"
+    due = NOW + periodic.JOBS[0].interval
+    ops.shortfall = ["  - 処理量: 3時間の非マージ採用 4件 / 目標60件（未達）。直近に統合したレーン: lane-x", "    段階: 起動"]
+    ops.end("worker-a")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(due, "gen-1")
+    lines = ops.sent[-1][1].splitlines()
+    queue_line = next(index for index, line in enumerate(lines) if "periodic-done queue" in line)
+    assert lines[queue_line + 1 : queue_line + 3] == ops.shortfall
+    assert sum("処理量:" in line for line in lines) == 1, "他の定期の仕事には添えない"
+    assert ops.shortfall_calls == [due]
+
+    periodic.record(directory, orchestrator, ["queue"], at=due + 60)
+    ops.end("worker-b")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(due + 120, "gen-1")
+    assert "periodic-done queue" not in ops.sent[-1][1]
+    assert "処理量:" not in ops.sent[-1][1]
+    assert ops.shortfall_calls == [due], "キューの再判定が載らない伝言では集計しない"
+
+    ops.shortfall = []
+    later = due + 60 + periodic.JOBS[0].interval
+    ops.end("worker-c")
+    ops.status[orchestrator] = "completed"
+    supervisor.step(later, "gen-1")
+    assert "periodic-done queue" in ops.sent[-1][1]
+    assert ops.shortfall_calls == [due, later]
+    assert "処理量:" not in ops.sent[-1][1], "目標を満たせば行を足さず、従来の伝言のまま"
 
 
 def test_periodic_records_are_written_only_by_the_current_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
