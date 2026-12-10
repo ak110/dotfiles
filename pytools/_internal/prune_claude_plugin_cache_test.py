@@ -365,6 +365,15 @@ def test_invalidation_cannot_be_overtaken_by_older_snapshot(plugins_root: Path, 
             return f"linux:00000000-0000-0000-0000-000000000001:{observed.pid}"
         return original_start_id(observed)
 
+    original_linux_stat = claude_plugin_references.process_identity._linux_stat  # noqa: SLF001
+
+    def linux_stat(pid):
+        if pid not in {previous, replacement}:
+            return original_linux_stat(pid)
+        if pid not in alive:
+            raise psutil.NoSuchProcess(pid)
+        return b"S", pid
+
     def scan(**_kwargs):
         return tuple(claude_plugin_references.ReferencingProcess(pid, "Claude", True, (), True) for pid in sorted(alive))
 
@@ -395,6 +404,11 @@ def test_invalidation_cannot_be_overtaken_by_older_snapshot(plugins_root: Path, 
     monkeypatch.setattr(claude_plugin_references, "scan", scan)
     monkeypatch.setattr(psutil, "Process", process)
     monkeypatch.setattr(claude_plugin_references.process_identity, "start_id", start_id)
+    # pyfltr: allow-comment Linuxの保持判定はpsutilを経由せずprocfsのstatを読むため、擬似PIDの観測をそこでもそろえる。
+    monkeypatch.setattr(claude_plugin_references.process_identity, "_linux_stat", linux_stat)
+    monkeypatch.setattr(
+        claude_plugin_references.process_identity, "_boot_id", lambda _root: "00000000-0000-0000-0000-000000000001"
+    )
     monkeypatch.setattr(claude_plugin_references.atomic_file, "atomic_write", pause_before_first_write)
     assert not prune_claude_plugin_cache.run().changed
     _write_installed(plugins_root, {"tool@mkt": [current]})
