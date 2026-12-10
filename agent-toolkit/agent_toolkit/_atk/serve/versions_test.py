@@ -146,7 +146,7 @@ async def test_two_publications_require_runtime_activation(publication, tmp_path
         assert versions.latest_publication(checkout) == (published, "develop")
         assert versions.published_plugin(checkout, published, "develop") is None
         unavailable = await (await client.get("/api/runtime-versions")).get_json()
-        assert "atk serve: 公開バージョンと不一致（未反映）" in unavailable[0]
+        assert "atk serve: 公開OIDを含むか確認できません" in unavailable[0]
         assert "公開バージョン: 配布バージョン不明" in unavailable[0]
         assert published not in unavailable[0]
         assert unavailable[1].startswith("agents_server: 公開commitが未取得（")
@@ -175,8 +175,17 @@ async def test_two_publications_require_runtime_activation(publication, tmp_path
         previous = published
 
     publish(checkout, "1.0.3")
+    client = start()
     assert versions.latest_publication(checkout)[0] == previous
-    assert not await (await client.get("/api/runtime-versions")).get_json()
+    assert not await (await client.get("/api/runtime-versions?view=browser")).get_json()
+
+    publish(checkout, "1.0.4")
+    details = await (await client.get("/api/runtime-versions")).get_json()
+    assert len(details) == 1
+    assert "公開OIDを含むが、作業ツリーのHEADでは稼働していません" in details[0]
+    browser = await (await client.get("/api/runtime-versions?view=browser")).get_json()
+    assert browser == [{"service": "atk serve", "status": "mismatch", "detail": details[0]}]
+
     git(checkout, "remote", "set-url", "origin", str(tmp_path / "missing"))
     warnings = await (await client.get("/api/runtime-versions")).get_json()
     assert len(warnings) == 2
@@ -347,18 +356,27 @@ def test_explicit_route_with_only_serve_reports_oid_without_guessing_its_distrib
     )
     output = capsys.readouterr().out
     assert result == (0 if same_oid else 1)
-    assert ("Git OIDが一致" if same_oid else "Git OIDが不一致（未反映）") in output
+    assert ("Git OIDが一致" if same_oid else "公開OIDを含むか確認できません") in output
     assert "稼働バージョン: 配布バージョン不明" in output
     assert f"追跡系統: {'develop' if has_upstream else '確認不能'}" in output
 
 
-@pytest.mark.parametrize("serving", ("head", "older", "diverged"))
+@pytest.mark.parametrize("serving", ("head", "behind_head", "older", "diverged", "missing", "shallow"))
 def test_serve_ahead_of_publication_contains_published_oid(publication, capsys, monkeypatch, serving):
     _origin, checkout, published = publication
     head = publish(checkout, "1.0.1")
-    if serving == "older":
+    if serving == "behind_head":
         running = head
         publish(checkout, "1.0.2")
+    elif serving == "older":
+        running = published
+        published = head
+    elif serving == "missing":
+        running = "0" * len(head)
+    elif serving == "shallow":
+        running = head
+        shallow_file = pathlib.Path(git(checkout, "rev-parse", "--path-format=absolute", "--git-path", "shallow"))
+        shallow_file.write_text(f"{running}\n", encoding="ascii")
     elif serving == "diverged":
         git(checkout, "switch", "--detach", published)
         git(checkout, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "base")
@@ -373,10 +391,17 @@ def test_serve_ahead_of_publication_contains_published_oid(publication, capsys, 
         checkout, published=published, published_branch="develop", serve_address=("127.0.0.1", 1234), agents=(False, None)
     )
     output = capsys.readouterr().out
-    contained = serving == "head"
-    assert result == (0 if contained else 1)
-    assert ("公開OIDを含む（手元の統合が先行）" in output) is contained
-    assert ("Git OIDが不一致（未反映）" in output) is not contained
+    assert result == (0 if serving == "head" else 1)
+    expected = {
+        "head": "公開OIDを含む（手元の統合が先行）",
+        "behind_head": "公開OIDを含むが、作業ツリーのHEADでは稼働していません",
+        "older": "Git OIDが不一致（未反映）",
+        "diverged": "Git OIDが不一致（未反映）",
+        "missing": "公開OIDを含むか確認できません",
+        "shallow": "公開OIDを含むか確認できません",
+    }
+    assert expected[serving] in output
+    assert ("更新・再起動" in output) is (serving not in {"head", "behind_head"})
     check = versions.check_versions(
         checkout,
         published,
@@ -385,7 +410,7 @@ def test_serve_ahead_of_publication_contains_published_oid(publication, capsys, 
         include_serve=True,
         agents=(False, None),
     )
-    assert [item.status for item in check] == ["match" if contained else "mismatch"]
+    assert [item.status for item in check] == ["match" if serving == "head" else "mismatch"]
 
 
 @pytest.mark.parametrize("advanced", ("develop", "master"))

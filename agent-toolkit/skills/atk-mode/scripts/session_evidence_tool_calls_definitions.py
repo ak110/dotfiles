@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import collections
 import json
 import pathlib
 import re
@@ -36,41 +37,357 @@ def _definition_read_operations(
         return [], [{"input": inputs, "reason": "実行入力が文字列として記録されていない"}]
     reads: list[dict[str, Any]] = []
     unresolved: list[dict[str, Any]] = []
-    for operation, observation in enumerate(session_evidence_execution.command_input_observations(tool, command), 1):
+    observations = session_evidence_execution.command_input_observations(tool, command)
+    resolved = _cell_command_values(command) if name.casefold() == "exec" else []
+    if len(resolved) != len(observations):
+        resolved = [None] * len(observations)
+    for operation, (observation, values) in enumerate(zip(observations, resolved, strict=True), 1):
         value = observation["command"]
         template = observation.get("command_template")
         if value is None and template is not None:
             value = template
         if value is None:
-            unresolved.append({"operation": operation, **observation})
-            continue
-        commands = session_evidence_execution.shell_simple_commands(value)
-        values = {
-            source: session_evidence_static.StaticValues(
-                [simple.words for simple in commands if simple.source == source], source
-            )
-            for source in {simple.source for simple in commands}
-        }
-        for position, simple in enumerate(commands, 1):
-            original: dict[str, Any] = {
-                "operation": operation,
-                "segment": position,
-                "input": observation["input"],
-                "command": value,
-            }
-            if not simple.parsed:
-                unresolved.append({**original, "reason": "シェル区間の構文を静的に解析できない"})
-                continue
-            for words in values[simple.source].variants(simple.words):
-                simple_reads, simple_unresolved = _simple_command_reads(
-                    list(words), value, original, template=template is not None
-                )
-                if template is not None and simple_reads:
-                    unresolved.extend({**row, "reason": "読取を含む実行引数に動的展開がある"} for row in simple_reads)
-                else:
-                    reads.extend(simple_reads)
-                unresolved.extend(simple_unresolved)
+            operation_reads: list[dict[str, Any]] = []
+            operation_unresolved: list[dict[str, Any]] = [{"operation": operation, **observation}]
+        else:
+            original = {"operation": operation, "input": observation["input"]}
+            operation_reads, operation_unresolved = _command_reads(value, original, template=template is not None)
+        if operation_unresolved and values is not None:
+            # 現行で未確定の操作だけを、同じセルの文字列で確定した値で判定し直す。  # pyfltr: allow-comment
+            operation_reads, operation_unresolved = [], []
+            for element, resolved_value in values:
+                original = {"operation": operation, "input": observation["input"], "resolution": _CELL_RESOLUTION}
+                if element is not None:
+                    original["element"] = element
+                element_reads, element_unresolved = _command_reads(resolved_value, original, template=False, confirmed=True)
+                operation_reads.extend(element_reads)
+                operation_unresolved.extend(element_unresolved)
+        reads.extend(operation_reads)
+        unresolved.extend(operation_unresolved)
     return reads, unresolved
+
+
+def _command_reads(
+    value: str, original: dict[str, Any], *, template: bool, confirmed: bool = False
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    reads: list[dict[str, Any]] = []
+    unresolved: list[dict[str, Any]] = []
+    commands = session_evidence_execution.shell_simple_commands(value)
+    values = {
+        source: session_evidence_static.StaticValues([simple.words for simple in commands if simple.source == source], source)
+        for source in {simple.source for simple in commands}
+    }
+    for position, simple in enumerate(commands, 1):
+        segment = {**original, "segment": position, "command": value}
+        if not simple.parsed:
+            unresolved.append({**segment, "reason": "シェル区間の構文を静的に解析できない"})
+            continue
+        for words in values[simple.source].variants(simple.words):
+            simple_reads, simple_unresolved = _simple_command_reads(
+                list(words), value, segment, template=template, confirmed=confirmed
+            )
+            if template and simple_reads:
+                unresolved.extend({**row, "reason": "読取を含む実行引数に動的展開がある"} for row in simple_reads)
+            else:
+                reads.extend(simple_reads)
+            unresolved.extend(simple_unresolved)
+    return reads, unresolved
+
+
+_CELL_RESOLUTION = "同じセルの文字列リテラルから確定したコマンド"
+"""Codexのセルで、補間・短縮記法・配列の`map`の値を同じセルの文字列だけで確定した操作に付ける印。
+
+pyfltr: allow-comment
+"""
+
+_NON_READING_COMMANDS = frozenset({"ls", "pwd", "echo", "printf", "true", "date", "which"})
+"""同じセルで確定したコマンドのうち、ファイルの本文を出力しないと扱う実行ファイル。
+
+pyfltr: allow-comment
+"""
+
+_CONFIRMED_UNKNOWN_READ = "同じセルで確定したコマンドが読む対象を静的に確定できない"
+
+
+def _confirmed_non_reading(executable: str, args: Any, tokens: Any) -> bool:
+    """同じセルで確定したコマンドが、ファイルの本文を読まないと分かっている呼び出しかを返す。
+
+    入力のリダイレクトがある呼び出しは読み得るとする。`atk`は引数が全て固定の語で`--help`か`-h`を含む呼び出しだけを、
+    ヘルプの表示で終わるため読まないとする。他の実行ファイルの`--help`は実装によらず一律には扱わない。
+
+    pyfltr: allow-comment
+    """
+    if any(str(token).startswith("<") for token in tokens):
+        return False
+    if executable == "atk":
+        return any(arg in {"--help", "-h"} for arg in args) and not any(
+            char in str(arg) for arg in args for char in _DYNAMIC_CHARS
+        )
+    return executable in _NON_READING_COMMANDS
+
+
+_JS_IDENTIFIER = re.compile(r"[A-Za-z_$][\w$]*")
+_JS_KEYWORDS = frozenset(
+    {"if", "while", "for", "switch", "catch", "with", "function", "return", "typeof", "await", "async", "new", "of", "in"}
+)
+_INTERPOLATION_PART = re.compile(r"(?<!\\)\$\{([^{}]*)\}")
+
+
+def _matching(tokens: list[str], start: int) -> int | None:
+    depth = 0
+    for index in range(start, len(tokens)):
+        depth += (tokens[index] in {"(", "[", "{"}) - (tokens[index] in {")", "]", "}"})
+        if not depth:
+            return index
+    return None
+
+
+def _cell_bindings(tokens: list[str]) -> collections.Counter[str]:
+    """セルの中で名前を束縛する位置を名前ごとに数える。
+
+    宣言（`const`・`let`・`var`とその分割代入・複数の宣言子）、関数・メソッド・アロー関数・`catch`の引数、
+    関数名とクラス名を数える。数え過ぎは解決を減らすだけで誤った除外を生まないため、境界の曖昧な位置も数える。
+
+    pyfltr: allow-comment
+    """
+    bindings: collections.Counter[str] = collections.Counter()
+
+    def bind_range(start: int, end: int) -> None:
+        bindings.update(token for token in tokens[start:end] if _JS_IDENTIFIER.fullmatch(token))
+
+    declaration_depth: int | None = None
+    depth = 0
+    for index, token in enumerate(tokens):
+        following = tokens[index + 1] if index + 1 < len(tokens) else ""
+        if token in {"const", "let", "var"}:
+            declaration_depth = depth
+            if following in {"{", "["} and (end := _matching(tokens, index + 1)) is not None:
+                bind_range(index + 2, end)
+            elif _JS_IDENTIFIER.fullmatch(following):
+                bindings[following] += 1
+        elif token in {"function", "class"} and _JS_IDENTIFIER.fullmatch(following):
+            bindings[following] += 1
+        elif token == "=>":
+            previous = tokens[index - 1] if index else ""
+            if previous == ")":
+                start = next((i for i in range(index - 1, -1, -1) if _matching(tokens, i) == index - 1), None)
+                if start is not None:
+                    bind_range(start, index)
+            elif _JS_IDENTIFIER.fullmatch(previous):
+                bindings[previous] += 1
+        elif token == "(" and (end := _matching(tokens, index)) is not None:
+            previous = tokens[index - 1] if index else ""
+            after = tokens[end + 1] if end + 1 < len(tokens) else ""
+            if (
+                previous in {"catch", "function"}
+                or (after == "{" and _JS_IDENTIFIER.fullmatch(previous) and previous not in _JS_KEYWORDS)
+                or index >= 2
+                and tokens[index - 2] == "function"
+            ):
+                bind_range(index + 1, end)
+        elif token == "," and declaration_depth == depth and _JS_IDENTIFIER.fullmatch(following):
+            bindings[following] += 1
+        if token in {"(", "[", "{"}:
+            depth += 1
+        elif token in {")", "]", "}"}:
+            depth -= 1
+            if declaration_depth is not None and depth < declaration_depth:
+                declaration_depth = None
+        elif token == ";" and declaration_depth == depth:
+            declaration_depth = None
+    return bindings
+
+
+def _cell_operand(token: str, strings: dict[str, str]) -> str | None:
+    if token.startswith("`") and "${" in token:
+        parts = _INTERPOLATION_PART.split(token[1:-1])
+        rendered = []
+        for index, part in enumerate(parts):
+            if index % 2:
+                if part.strip() not in strings:
+                    return None
+                rendered.append(strings[part.strip()])
+            elif (literal := codex_execution_inputs.javascript_string(f"`{part}`")) is not None:
+                rendered.append(literal)
+            else:
+                return None
+        return "".join(rendered)
+    if token[:1] in {'"', "'", "`"}:
+        return codex_execution_inputs.javascript_string(token)
+    return strings.get(token)
+
+
+def _cell_expression(tokens: list[str], strings: dict[str, str]) -> str | None:
+    if len(tokens) % 2 == 0 or any(token != "+" for token in tokens[1::2]):
+        return None
+    operands = []
+    for token in tokens[::2]:
+        if (operand := _cell_operand(token, strings)) is None:
+            return None
+        operands.append(operand)
+    return "".join(operands)
+
+
+def _cell_constants(tokens: list[str], bindings: collections.Counter[str]) -> tuple[dict[str, str], dict[str, list[str]]]:
+    """セルの最上位で1回だけ束縛された`const`のうち、同じセルの文字列だけで値が決まる文字列と配列を返す。
+
+    pyfltr: allow-comment
+    """
+    strings: dict[str, str] = {}
+    arrays: dict[str, list[str]] = {}
+    depth = 0
+    for index, token in enumerate(tokens):
+        if token in {"(", "[", "{"}:
+            depth += 1
+        elif token in {")", "]", "}"}:
+            depth -= 1
+        if depth or token != "const" or tokens[index + 2 : index + 3] != ["="]:
+            continue
+        name = tokens[index + 1]
+        if not _JS_IDENTIFIER.fullmatch(name) or bindings[name] != 1:
+            continue
+        start = index + 3
+        if tokens[start : start + 1] == ["["]:
+            end = _matching(tokens, start)
+            if end is None or not _cell_statement_end(tokens, end + 1):
+                continue
+            items = tokens[start + 1 : end]
+            if items and items[-1] == ",":
+                items = items[:-1]
+            elements: list[list[str]] = [[]]
+            for item in items:
+                if item == ",":
+                    elements.append([])
+                else:
+                    elements[-1].append(item)
+            values = [value for element in elements if (value := _cell_expression(element, strings)) is not None]
+            if items and len(values) == len(elements):
+                arrays[name] = values
+            continue
+        end = start + 1
+        while end < len(tokens) and not _cell_statement_end(tokens, end):
+            end += 1
+        if (value := _cell_expression(tokens[start:end], strings)) is not None:
+            strings[name] = value
+    return strings, arrays
+
+
+def _cell_statement_end(tokens: list[str], index: int) -> bool:
+    if index >= len(tokens):
+        return True
+    token = tokens[index]
+    if token in {";", "}"}:
+        return True
+    return (
+        bool(_JS_IDENTIFIER.fullmatch(token))
+        and token not in {"in", "instanceof", "of"}
+        and (index == 0 or tokens[index - 1] != "+")
+    )
+
+
+def _cell_mapped_parameter(tokens: list[str], call: int, arrays: dict[str, list[str]]) -> tuple[str, str, int] | None:
+    """`ARRAY.map(PARAM => [await] tools.exec_command(...))`の形なら、配列名、引数名、`map`の閉じ括弧の位置を返す。
+
+    pyfltr: allow-comment
+    """
+    start = call - 1 if call and tokens[call - 1] == "await" else call
+    if tokens[start - 1 : start] != ["=>"]:
+        return None
+    cursor = start - 2
+    if cursor >= 2 and tokens[cursor] == ")" and tokens[cursor - 2] == "(":
+        parameter, cursor = tokens[cursor - 1], cursor - 3
+    else:
+        parameter, cursor = tokens[cursor], cursor - 1
+    if cursor >= 0 and tokens[cursor] == "async":
+        cursor -= 1
+    if cursor < 3 or tokens[cursor - 3 : cursor + 1] != [tokens[cursor - 3], ".", "map", "("]:
+        return None
+    name = tokens[cursor - 3]
+    if name not in arrays or not _JS_IDENTIFIER.fullmatch(parameter) or (cursor > 3 and tokens[cursor - 4] == "."):
+        return None
+    close = _matching(tokens, cursor)
+    return None if close is None else (name, parameter, close)
+
+
+def _cell_command_values(text: str) -> list[list[tuple[int | None, str]] | None]:
+    """セルの`tools.exec_command(`の呼び出しごとに、同じセルの文字列だけで確定したコマンドを返す。
+
+    `cmd`の値（短縮記法`{cmd}`を含む）が文字列リテラル、セルの最上位で1回だけ束縛した`const`の文字列、
+    それらだけのテンプレート文字列と`+`で決まる呼び出しは、そのコマンドを返す。
+    文字列リテラルの配列を`map`して各要素で実行する呼び出しは、配列を`map`の外で使わない場合に限り要素ごとに返す。
+    確定できない呼び出しは`None`とし、呼び出しの順は`command_input_observations`と一致させる。
+
+    pyfltr: allow-comment
+    """
+    tokens = _cell_tokens(text)
+    calls = [index for index in range(len(tokens) - 3) if tokens[index : index + 4] == ["tools", ".", "exec_command", "("]]
+    if any(token in {"eval", "with", "Function", "globalThis", "arguments"} for token in tokens):
+        return [None] * len(calls)
+    bindings = _cell_bindings(tokens)
+    strings, arrays = _cell_constants(tokens, bindings)
+    mapped = {index: _cell_mapped_parameter(tokens, index, arrays) for index in calls}
+    for name in list(arrays):
+        uses = [
+            index
+            for index, token in enumerate(tokens)
+            if token == name and (not index or tokens[index - 1] != ".") and tokens[index - 1 : index] != ["const"]
+        ]
+        if len(uses) != sum(1 for row in mapped.values() if row is not None and row[0] == name):
+            del arrays[name]
+    results: list[list[tuple[int | None, str]] | None] = []
+    for index in calls:
+        results.append(_cell_call_values(tokens, index, strings, arrays, mapped[index], bindings))
+    return results
+
+
+def _cell_call_values(
+    tokens: list[str],
+    index: int,
+    strings: dict[str, str],
+    arrays: dict[str, list[str]],
+    mapped: tuple[str, str, int] | None,
+    bindings: collections.Counter[str],
+) -> list[tuple[int | None, str]] | None:
+    opening = index + 4
+    if tokens[opening : opening + 1] != ["{"]:
+        return None
+    end = _matching(tokens, opening)
+    if end is None or tokens[end + 1 : end + 2] != [")"]:
+        return None
+    fields: list[list[str]] = [[]]
+    depth = 0
+    for token in tokens[opening + 1 : end]:
+        if token == "," and not depth:
+            fields.append([])
+            continue
+        depth += (token in {"(", "[", "{"}) - (token in {")", "]", "}"})
+        fields[-1].append(token)
+    expression: list[str] | None = None
+    for field in fields:
+        if not field:
+            continue
+        if field[0] in {".", "[", "get", "set", "async", "*"}:
+            return None
+        key = codex_execution_inputs.javascript_string(field[0]) if field[0][:1] in {'"', "'"} else field[0]
+        if len(field) > 1 and field[1] != ":":
+            return None
+        if key != "cmd":
+            continue
+        if expression is not None:
+            return None
+        expression = field[2:] if len(field) > 1 else field
+    if expression is None:
+        return None
+    if mapped is not None and mapped[2] == end + 2 and mapped[0] in arrays and bindings[mapped[1]] == 1:
+        rows: list[tuple[int | None, str]] = []
+        for element, item in enumerate(arrays[mapped[0]], 1):
+            value = _cell_expression(expression, {**strings, mapped[1]: item})
+            if value is None:
+                return None
+            rows.append((element, value))
+        return rows
+    value = _cell_expression(expression, strings)
+    return None if value is None else [(None, value)]
 
 
 _DYNAMIC_CHARS = "$`*?[]{}~" + session_evidence_execution.SUBSTITUTION_MARK
@@ -166,7 +483,7 @@ def _strip_env_prefix(words: list[str]) -> list[str] | None:
 
 
 def _simple_command_reads(
-    words: list[str], value: str, original: dict[str, Any], *, template: bool
+    words: list[str], value: str, original: dict[str, Any], *, template: bool, confirmed: bool = False
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     index = 0
     while index < len(words) and shell_segments.ENV_ASSIGN_PATTERN.match(words[index]):
@@ -177,7 +494,9 @@ def _simple_command_reads(
     if words[0] == "env":
         stripped = _strip_env_prefix(words)
         if stripped is None:
-            if not any(pathlib.PurePosixPath(word).name == "xargs" or _may_name_definition(word) for word in words):
+            if not confirmed and not any(
+                pathlib.PurePosixPath(word).name == "xargs" or _may_name_definition(word) for word in words
+            ):
                 return [], []
             return [], [{**original, "reason": "シェル区間の実行位置を静的に確定できない"}]
         words = stripped
@@ -189,7 +508,9 @@ def _simple_command_reads(
     if not segment.resolved:
         if words[0] == "xargs" and _xargs_only_other_suffixes(value):
             return [], []
-        if not any(pathlib.PurePosixPath(word).name == "xargs" or _may_name_definition(word) for word in words):
+        if not confirmed and not any(
+            pathlib.PurePosixPath(word).name == "xargs" or _may_name_definition(word) for word in words
+        ):
             return [], []
         return [], [{**original, "reason": "シェル区間の実行位置を静的に確定できない"}]
     tokens = shell_tokens.strip_redirections(segment.tokens)
@@ -202,6 +523,8 @@ def _simple_command_reads(
     unresolved: list[dict[str, Any]] = []
     if shell_tokens.is_atk_command(tokens):
         if args[:1] != ("read-file",):
+            if confirmed and not _confirmed_non_reading("atk", args, segment.tokens):
+                return [], [{**original, "reason": _CONFIRMED_UNKNOWN_READ}]
             return [], []
         args = args[1:]
         targets = list(args[args.index("--") + 1 :]) if "--" in args else []
@@ -211,6 +534,16 @@ def _simple_command_reads(
         if not session_evidence_execution.prints_file_body(executable, args):
             return [], []
         targets = session_evidence_execution.command_file_inputs(executable, args)
+        recursive_search = executable == "rg" or (
+            executable == "grep"
+            and any(arg in {"--recursive", "--dereference-recursive"} or re.match(r"^-[^-]*[rR]", arg) for arg in args)
+        )
+        known_skill_files = targets and all(
+            re.fullmatch(r"(?:.*/)?skills/[\w-]+/SKILL\.md", target) and not any(char in target for char in _DYNAMIC_CHARS)
+            for target in targets
+        )
+        if confirmed and recursive_search and not known_skill_files:
+            unresolved.append({**original, "reason": "検索がたどるディレクトリ内の対象を静的に確定できない"})
         for position, token in enumerate(segment.tokens):
             if token == "<" and position + 1 < len(segment.tokens):
                 targets.append(segment.tokens[position + 1])
@@ -226,6 +559,8 @@ def _simple_command_reads(
             unresolved.append({**original, "reason": "補間されたコマンドの読取を静的に確定できない"})
         elif _SUBAGENT_SUFFIX in rendered and re.search(r"read_text|readFile|open\s*\(|\.read\s*\(", rendered):
             unresolved.append({**original, "reason": "コード内の読取と対象の対応は静的抽出の対象外"})
+        elif confirmed and not _confirmed_non_reading(executable, args, segment.tokens):
+            unresolved.append({**original, "reason": _CONFIRMED_UNKNOWN_READ})
         return [], unresolved
     static = []
     for target in targets:

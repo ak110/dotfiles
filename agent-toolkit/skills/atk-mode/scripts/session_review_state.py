@@ -11,7 +11,7 @@ import sys
 import time
 
 import filelock
-from agent_toolkit._atk import config, run_skill_batch
+from agent_toolkit._atk import config, review_quality_sources, run_skill_batch
 from agent_toolkit._atk.wi import add_reports
 from agent_toolkit._common import next_action, session_review, session_review_analysis
 
@@ -106,6 +106,22 @@ def _finish() -> dict[str, str | bool]:
         raise next_action.ActionableError(
             gap.reason,
             next_action="保存先を確認し、同じ実行IDの報告用UWIを保存・commitしてからbatch内でfinishを再実行する",
+        )
+
+    quality_preparation = next(
+        (
+            step
+            for step in reversed((batch.model_extra or {}).get("report_steps", ()))
+            if step.get("step") == "quality-prepared"
+        ),
+        None,
+    )
+    if quality_preparation is not None and not review_quality_sources.committed_report(
+        notes, batch.run_id, quality_preparation.get("notes_revision")
+    ):
+        raise _AnalysisIncomplete(
+            "準備した品質判定の添付がcommitされていない",
+            next_action="品質判定を既存の報告用UWIへ添付し、同じbatchでfinishを実行する",
         )
     try:
         manifest = writer.analyze()
