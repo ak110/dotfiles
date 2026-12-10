@@ -81,8 +81,8 @@ SEND_MESSAGE_PREVIOUS_RESULT_BODY_DESCRIPTION = parameter_description(
 
 SEND_MESSAGE_DELIVERY_ID_DESCRIPTION = parameter_description(
     "再送しても一度だけ届けるための呼出元の配送ID。配送の前に予約として記録し、受理で確定する。"
-    "同じIDの再送は配送せず、受理済みならdelivery=reply_duplicate、受理を確定できなかったならreply_ambiguousを返す。"
-    "既知のIDには後任の要否より先に答えるため、同じIDの再送は受理の照会に使える。"
+    "既知のIDには配送せず、受理済みならreply_duplicate、受理を確定できなかったならreply_ambiguousを返す。"
+    "未知のIDでは新たに配送するため、成否不明の指示は同じIDでも照会目的で再発行しない。"
 )
 
 SEND_MESSAGE_EXTRA_PARAMS_DESCRIPTION = parameter_description(
