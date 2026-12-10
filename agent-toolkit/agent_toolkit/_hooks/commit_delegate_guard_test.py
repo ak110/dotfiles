@@ -47,7 +47,6 @@ def _registry(
         pytest.param({_CHILD: (_OWN, "{other}", True)}, [], id="other-worktree"),
         pytest.param({_CHILD: (_OWN, "{tree}/nested/sub", True)}, [], id="nested-worktree"),
         pytest.param({_CHILD: (_OWN, "{tree}", False)}, [], id="finished-child"),
-        pytest.param({_OTHER: (None, "{tree}", True)}, [], id="unrelated-conversation"),
     ],
 )
 def test_blocks_only_running_descendants_in_the_worktree(
@@ -66,6 +65,40 @@ def test_blocks_only_running_descendants_in_the_worktree(
     finding = commit_delegate_guard.inspect(tree, {"CLAUDE_CODE_SESSION_ID": _OWN})
     assert sorted(session for session, _label in finding.blocking) == sorted(blocking)
     assert finding.warning is None
+
+
+def test_warns_when_own_conversation_is_not_in_shared_state(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _registry(tmp_path, monkeypatch, {_OTHER: (None, str(tmp_path), True)})
+    finding = commit_delegate_guard.inspect(tmp_path, {"CLAUDE_CODE_SESSION_ID": _OWN})
+    assert not finding.blocking
+    assert finding.warning is not None and _OWN in finding.warning and _OTHER in finding.warning
+
+
+def test_unrelated_conversation_of_a_registered_caller_neither_blocks_nor_warns(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _registry(tmp_path, monkeypatch, {_OWN: (None, str(tmp_path), True), _OTHER: (None, str(tmp_path), True)})
+    finding = commit_delegate_guard.inspect(tmp_path, {"CLAUDE_CODE_SESSION_ID": _OWN})
+    assert finding == commit_delegate_guard.Finding()
+
+
+@pytest.mark.parametrize("with_child", [True, False])
+def test_warns_about_unreadable_entries(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, with_child: bool) -> None:
+    sessions: dict[str, tuple[str | None, str, bool]] = {_OTHER: (None, str(tmp_path), True)}
+    if with_child:
+        sessions[_CHILD] = (_OWN, str(tmp_path), True)
+    _registry(tmp_path, monkeypatch, sessions)
+    readable = session_registry.resolve
+
+    def resolve(session: str) -> object:
+        if session == _OTHER:
+            return SimpleNamespace(state=session_registry.Resolution.UNREADABLE, resume_info=None)
+        return readable(session)
+
+    monkeypatch.setattr(session_registry, "resolve", resolve)
+    finding = commit_delegate_guard.inspect(tmp_path, {"CLAUDE_CODE_SESSION_ID": _OWN})
+    assert [session for session, _label in finding.blocking] == ([_CHILD] if with_child else [])
+    assert finding.warning is not None and _OTHER in finding.warning and "一部を読めない" in finding.warning
 
 
 def test_warns_without_conversation_identity(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
