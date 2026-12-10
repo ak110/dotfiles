@@ -299,8 +299,9 @@ def _collect_lanes(
     supervisor_id: object, now: float, directory: pathlib.Path | None = None
 ) -> tuple[list[dict[str, Any]] | None, list[dict[str, Any]] | None]:
     # 統合を終えたレーンは割当のWIのリースを返していて持ち主を判定できないため、登録を全て数える。  # pyfltr: allow-comment
-    if not isinstance(supervisor_id, str) or not supervisor_id:
-        return [], []
+    # 識別子が無い時は未統合のレーンの持ち主を判定できないので、稼働中だけ取得不能とする。  # pyfltr: allow-comment
+    known_owner = isinstance(supervisor_id, str) and bool(supervisor_id)
+    unattributed = False
     try:
         registrations = lane_records.list_resources()
     except OSError, ValueError:
@@ -308,7 +309,7 @@ def _collect_lanes(
     if registrations.get("errors"):
         # 読めない登録は持ち主を判定できず、本数を確定できないので取得不能とする。  # pyfltr: allow-comment
         return None, None
-    callers = frozenset({supervisor_id})
+    callers = frozenset({supervisor_id}) if known_owner else frozenset()
     active: list[tuple[dict[str, Any], pathlib.Path, list[str]]] = []
     integrated: list[tuple[dict[str, Any], pathlib.Path, list[str] | None]] = []
     for row in registrations.get("records", ()):
@@ -323,6 +324,9 @@ def _collect_lanes(
             finished = _integrated_at(record, record_path)
             if finished is not None and now - process_loop_status.WINDOW < finished <= now:
                 integrated.append((record, record_path, _allocated_wis(record)))
+            continue
+        if not known_owner:
+            unattributed = True
             continue
         if (lane_wis := _owned_wis(record, callers) or _integrating_wis(record, callers)) is None:
             continue
@@ -342,7 +346,7 @@ def _collect_lanes(
     recent = [_lane_row(record, path, wis, now, permits) for record, path, wis in integrated]
     recent.extend(_retired_row(lane, entries, now, permits) for lane, entries in retired.items())
     recent.sort(key=lambda item: (-(item["timeline"]["integrated_at"] or 0), item["lane"]))
-    return lanes, recent
+    return (None if unattributed else lanes), recent
 
 
 def _pending_item_timestamp(item: Mapping[str, Any]) -> float | None:
@@ -558,7 +562,9 @@ def format_text(data: Mapping[str, Any]) -> str:
     lines.append(f"資源: 検証 {vq_text} / CPU {cpu_text}")
 
     lanes = data["lanes"]
-    if lanes is None:
+    if lanes is None and not data["supervisor"].get("supervisor_id"):
+        lines.append("レーン: 取得不能（スーパーバイザーの状態を読めず、持ち主を判定できない）")
+    elif lanes is None:
         lines.append("レーン: 取得不能")
     elif not lanes:
         lines.append("レーン: 0本")
@@ -594,6 +600,39 @@ def format_text(data: Mapping[str, Any]) -> str:
             lines.append(f"{head} WI {wi_text} / 統合 {_fmt_clock(finished)} / 起動から統合まで {_fmt_or_unrecorded(total)}")
             lines.extend(_timeline_lines(lane["timeline"]))
     return "\n".join(lines)
+
+
+SNAPSHOT_GUIDE = "atk wi process-loop snapshotで確かめる"
+
+
+def shortfall_lines(directory: pathlib.Path, private_notes: pathlib.Path, *, now: float) -> list[str]:
+    """3時間の非マージ採用が目標に届かない時に、キューの再判定の伝言へ添える実績・目標と対象レーンの工程別所要。
+
+    件数は`_adoptions`、レーンは`_collect_lanes`、工程の行は`_timeline_lines`を使い、同じ入力の`snapshot`と同じ値を示す。
+    対象は直近に統合したレーン、無ければ最長稼働中のレーンとする。
+    目標を満たす時はレーンを集計せず空を返し、読めない値は対象なしと区別して未取得と示す。  pyfltr: allow-comment
+    """
+    target = process_loop_status.TARGET_REGULAR_3H
+    adoptions = _adoptions(private_notes, now)
+    actual = None if adoptions is None else adoptions["3h"]["adopted_regular"]
+    if actual is None:
+        return [f"  - 処理量: 3時間の非マージ採用を取得できず、目標{target}件と比べられない。{SNAPSHOT_GUIDE}。"]
+    if actual >= target:
+        return []
+    head = f"  - 処理量: 3時間の非マージ採用 {actual}件 / 目標{target}件（未達）。"
+    supervisor_id = (state_file.read(directory) or {}).get("supervisor_id")
+    if not isinstance(supervisor_id, str) or not supervisor_id:
+        return [f"{head}スーパーバイザーの状態を読めず、対象レーンと工程別の所要は未取得。{SNAPSHOT_GUIDE}。"]
+    lanes, recent = _collect_lanes(supervisor_id, now, directory)
+    if lanes is None or recent is None:
+        return [f"{head}レーンの登録を読めず、工程別の所要は未取得。{SNAPSHOT_GUIDE}。"]
+    if recent:
+        lane, kind = recent[0], "直近に統合したレーン"
+    elif lanes:
+        lane, kind = lanes[0], "直近3時間の統合が無いため最長稼働中のレーン"
+    else:
+        return [f"{head}直近3時間に統合したレーンも稼働中のレーンも無い。"]
+    return [f"{head}{kind}: {lane['lane']}", *(f"  {line}" for line in _timeline_lines(lane["timeline"]))]
 
 
 def dumps_json(data: Mapping[str, Any]) -> str:

@@ -264,7 +264,8 @@ textlint-packages = [
     "textlint-rule-preset-ai-words-ja",
 ]
 pytest-fast-targets = ["*_invariant_test.py"]
-pytest-always-targets = ["*_invariant_test.py"]
+# atk_help_test.pyはatkの全リーフと結果区分の照合で、入口の追加では変更されないため常時対象にする。
+pytest-always-targets = ["*_invariant_test.py", "agent-toolkit/agent_toolkit/atk_help_test.py"]
 
 [tool.pyfltr.custom-commands.sync-generated-files]
 type = "formatter"

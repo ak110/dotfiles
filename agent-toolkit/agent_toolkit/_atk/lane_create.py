@@ -301,6 +301,8 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             existing["selection_file"] = selection_file
             if args.wi:
                 existing["wis"] = sorted(set(args.wi))
+            # 再開した割当のWIは再び担当するため、前の回の返却を回収の根拠に残さない。  # pyfltr: allow-comment
+            existing.pop(_lane_records.RETURNED_KEY, None)
             current = _lane_records.allocation(existing)
             saved = existing
             with _lane_records.placement_locked(common, scope):
@@ -309,6 +311,7 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                     # 他の作成が同じWIを重ねないよう、割当のWIだけを排他の中で先に保存する。  # pyfltr: allow-comment
                     saved = json.loads(path.read_text(encoding="utf-8"))
                     saved["wis"] = existing["wis"]
+                    saved.pop(_lane_records.RETURNED_KEY, None)
                     _lane_records.save(path, saved)
             if adding_only:
                 return dict(_lane_records.record_summary(saved), record_path=str(path), reused=True)

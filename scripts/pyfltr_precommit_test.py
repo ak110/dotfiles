@@ -12,6 +12,7 @@ import pytest
 from _pyfltr_precommit_test_support import _repository
 from agent_toolkit._common import delegated_session
 from agent_toolkit._testing.git_repository import commit_all, run_git
+from pyfltr.command.targets import filter_by_globs
 from pyfltr.config.config import load_config
 
 
@@ -827,3 +828,20 @@ def test_child_environments_drop_a_distribution_pythonpath(
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join([str(distribution), str(tmp_path / "other"), str(inside)]))
     environment = getattr(pyfltr_precommit, build)()
     assert environment["PYTHONPATH"] == os.pathsep.join([str(tmp_path / "other"), str(inside)])
+
+
+def test_repository_always_targets_include_the_result_kind_check_and_only_invariants_otherwise() -> None:
+    """atkの全リーフと結果区分の照合は、試験ファイルを変えない入口の追加でも統合前に実行される。  pyfltr: allow-comment
+
+    `pyfltr_precommit`の選定（`git ls-files`）とpyfltrの常時対象の追加（パスの照合）の両方が同じ1ファイルを選び、
+    他の未変更の試験は横断の不変条件の試験だけにとどめる。
+    """
+    root = pathlib.Path(__file__).resolve().parent.parent
+    patterns = load_config(config_dir=root).values["pytest-always-targets"]
+    help_check = root / "agent-toolkit" / "agent_toolkit" / "atk_help_test.py"
+    selected = [pathlib.Path(path) for path in pyfltr_precommit._always_tests(root, patterns)]
+    assert help_check in selected
+    assert all(path == help_check or path.name.endswith("_invariant_test.py") for path in selected)
+    tracked = [root / name for name in run_git(root, "ls-files", "*_test.py").stdout.split()]
+    matched = filter_by_globs([path.relative_to(root) for path in tracked], patterns)
+    assert sorted(root / path for path in matched) == sorted(selected)
