@@ -13,12 +13,41 @@
 
 | 共有状態 | 基準となる保持先 | 読む主体 | 更新できる主体 |
 | --- | --- | --- | --- |
-| 子Claudeがreloadする固定plugin入力 | セッションのmanaged-tempの`claude-plugin-input-<一意な値>/agent-toolkit` | そのSDK接続のClaude CLI | `claude_plugins.py`が導入元のディレクトリ名がプラグインのバージョンと一致する明示toolkitだけを複製し、idle時に準備済みの入力を固定pathへ切り替える。失敗時は切替直前の入力へ復旧する。agents_serverのMCP起動定義は所有serverが保持する配布物へ固定し、Python実行基盤とskill/mods入力の寿命を分ける。開発checkoutは元pathを使う。CLIの終了確認後に専用複製を回収し、終了未確認なら監視だけを止めて入力を保持する |
+| 子Claudeがreloadする固定plugin入力 | セッションのmanaged-tempの`claude-plugin-input-<一意な値>/agent-toolkit` | そのSDK接続のClaude CLI | `claude_plugins.py`が下記の条件で明示toolkitを複製し、[再読み込みの条件](internals-agents-server-state-backends.md#claude接続のプラグイン再読み込み)を満たす時に固定入力を差し替える。SDK資源を終了した時に専用複製を回収し、CLIの終了を確認できない時は監視だけを止めて入力を保持する |
 | 保持した配布物を使用するプロセス | `plugin-root-leases/<保持領域の識別子>-<pid>.json`および領域ごとの`.lock` | 配布物の起動側、ならびにmanaged-tempの回収・掃引処理 | `_common/plugin_root_leases.py`。起動側プロセスが領域パス、PID、プロセス作成時刻を登録し、読み取り側は同一領域のファイルロック下でプロセスの生存を確認する。終了済みプロセスの使用記録を除外し、情報取得不能な記録や使用中の実体ディレクトリを保護する。使用登録と回収処理でロックを共有するのは、生存確認と新規登録の合間に実体ディレクトリが削除されるのを防ぐためである。なお、`atk`の自動掃引処理だけはロック取得を待たず、競合した領域の処理をスキップして次回に回す。掃引処理は、記録されたプロセスが存在しない使用記録と従来の使用記録`capability-<pid>.json`、対応する使用記録が無く取得できる`.lock`も削除する。ロックの取得側は取得後に同じファイルを保持していることを確かめ、削除されていれば取り直す。取得後のロック再検査をしない実装の生存を示す`capability-<pid>.json`（生存中か状態を取得できないもの）が残る間は`.lock`を削除しない |
 | 同じ配布元・バージョンから共有する完成済み配布物 | managed-tempの保持領域直下の`.agent-toolkit-plugin-root.json` | `_agents_server/plugin_root.py`による起動・再利用処理 | 配布物をコピーして配置する起動側プロセスが、配布元・バージョン・ルートディレクトリ名を保存する。内部MCPもこの完成済みの実体を共有し、回収側は前述の使用中リース記録を確認して安全に回収する |
 | 従来の方式で会話へ割り当てた保存領域の参照 | `managed-temp/.sessions/<session_idのSHA-256>`および会話別の`.lock` | `_atk/managed_temp/creation.py`によるセッションのmanaged-temp解決処理。参照先が一時ルート直下に実在する（シンボリックリンクではない）ディレクトリである場合のみ、その旧パスを再利用する | 新しいバージョンでは作成や更新を行わない。`_atk/managed_temp/sweep.py`が、参照先ディレクトリが存在せず、かつ会話別ロックを非ブロッキングで取得できた参照ファイルのみを個別に回収・削除する |
 | 従来方式の登録簿とcleanupロック | `managed-temp/`直下の登録簿JSON、`.consuming-`が付いた消費中の一時ファイル、および`.json.cleanup.lock` | 旧バージョンのプロセス、および掃引処理 | 新しいバージョンでは作成しない。掃引処理で、対象データおよび消費中ファイルが存在せず対応ロックを取得できた登録簿と、登録簿および消費中ファイルが存在せずロックを取得できたcleanupロックのみを個別に回収・削除する |
 | 前回の掃引を終えた時刻 | `managed-temp/.sweep/last-sweep`（時刻1つだけを持つ単一のファイル） | managed-tempの掃引処理 | `_atk/managed_temp/sweep.py`。前回の掃引から1日が過ぎていない場合は、一覧取得せずに処理を終了する。記録の欠落、破損、未来の時刻では掃引する |
+
+判定に使う導入元は、保持マーカー `.agent-toolkit-plugin-root.json` の `source` である。
+マーカーが無ければCLIに指定する明示入力自体を導入元とする。
+導入一覧は同じcwd・環境・設定の `claude plugin list --json` から得る。
+
+| 起動時の判定 | CLIに渡す入力 |
+| --- | --- |
+| 導入元の末尾名が、明示入力の `.claude-plugin/plugin.json` の `version` と一致 | 一意で実在する有効な導入先を複製する。複数・不在なら初期化を失敗させる |
+| それ以外の保持コピーで、有効な導入先が一意であり、導入元そのものか同じディレクトリ型marketplaceの配布系列 | 有効な導入先を複製する |
+| 上のどちらにも該当しない | マーカーの `source` ではなく、指定された明示入力を保つ |
+| 起動時に通常の理由で導入一覧を取得できない | 明示入力を保ち、監視を無効にする |
+
+稼働中に一覧が得られない時は、その回の更新だけを失敗とする。
+一覧取得に使ったプロセスの停止を確認できない時は、起動時・稼働中ともに監視無効化だけで済ませず、回収処理へ進む。
+
+同じ配布系列に属する3つのパスの例を示す。
+
+- 導入元: `market/releases/old/agent-toolkit`
+- 有効な導入先: `market/releases/current/agent-toolkit`
+- `market/.claude-plugin/marketplace.json` が指す公開先: `market/releases/next/agent-toolkit`
+
+3つの内容IDは異なってよく、複製には導入一覧の `current` を使う。
+別のディレクトリにあるcheckoutはこの系列に含まれない。
+パスとmarketplace名の判定は `claude_plugins.py` の `_published_directory_install` を参照する。
+
+元資源で切り替えや応答の検証に失敗した場合、切り替えていた固定入力のディレクトリだけを元に戻す。
+世代間通信の失敗は復元の契機ではない。
+実際にCLIが読み込んだ版は、固定入力のディレクトリや現行所有側の参照先だけでは判定できない。
+agents_serverのMCP起動定義はCLIを起動したサーバーが保持する配布物へ固定し、Python実行基盤とskill/modsの入力は別々に更新できる。
 
 | 対象 | モジュール |
 | --- | --- |

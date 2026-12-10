@@ -1,5 +1,5 @@
 name: install-chezmoi
-description: get.chezmoi.ioのインストーラー（WindowsはPowerShell版）を再試行付きで取得してchezmoiを導入し、導入先をPATHへ加える
+description: chezmoiの公式リリースを検証して導入し、導入先をPATHへ加える
 inputs:
   bin-dir:
     description: chezmoiの導入先ディレクトリ。省略時は$HOME/.local/bin
@@ -19,49 +19,104 @@ runs:
       env:
         BIN_DIR: ${{ inputs.bin-dir }}
         SSL_REVOKE_BEST_EFFORT: ${{ inputs.ssl-revoke-best-effort }}
-      # 再試行の上限と待機はinstall.shのinstall_chezmoiと同じにする（install_chezmoi_retry_test.pyが確かめる）。
       run: |
         set -euo pipefail
         bin_dir="${BIN_DIR:-$HOME/.local/bin}"
-        # shのインストーラーはWindowsでunzipを使い、runnerのイメージにunzipが無いと失敗するため、
-        # Windowsではzipを.NETで展開する公式のPowerShell版を使う。
-        if [ "${RUNNER_OS:-}" = "Windows" ]; then
-          installer_url=get.chezmoi.io/ps1
-        else
-          installer_url=get.chezmoi.io
+        runner_temp="${RUNNER_TEMP:-$HOME}"
+        # 版を上げる時は、公式Releaseの資材と対応するSHA-256を一緒に更新する。
+        version=2.75.0
+        case "${RUNNER_OS}-${RUNNER_ARCH}" in
+          Linux-X64)
+            asset=linux_amd64.tar.gz
+            sha256=b98d9f3b398399417924a8f999b36a3bad6f970d0758897f7299abf437e18f84
+            ;;
+          Linux-ARM64)
+            asset=linux_arm64.tar.gz
+            sha256=e591b245c90a553ca7c5cdf124db4f91fecce93a7e1d8ebdb7bc9cca07143133
+            ;;
+          Windows-X64)
+            asset=windows_amd64.zip
+            sha256=ff4a64907b5070cc1015e1cd6f038e2b1241a44de9077ec6bf9524504e310870
+            ;;
+          Windows-ARM64)
+            asset=windows_arm64.zip
+            sha256=a1d50490f2ca0106679c4bb2edc38eaec14295f87fd9a8b8c8fe930530f35675
+            ;;
+          *)
+            echo "::error::chezmoiの導入に対応していないrunnerです: ${RUNNER_OS}-${RUNNER_ARCH}。workflowのruns-onと公式Releaseの対応資材を照合してください。" >&2
+            exit 1
+            ;;
+        esac
+        if [ "$RUNNER_OS" = Windows ]; then
+          runner_temp=$(cygpath -u "$runner_temp")
         fi
-        download_installer() {
-          if [ "$SSL_REVOKE_BEST_EFFORT" = "true" ]; then
-            curl -fsSL --ssl-revoke-best-effort --connect-timeout 10 --max-time 30 "$installer_url"
-          else
-            curl -fsSL --connect-timeout 10 --max-time 30 "$installer_url"
-          fi
-        }
-        run_installer() {
-          if [ "${RUNNER_OS:-}" = "Windows" ]; then
-            local script_path
-            script_path="$(cygpath -u "${RUNNER_TEMP:-$HOME}")/install-chezmoi.ps1"
-            printf '%s\n' "$1" >"$script_path"
-            pwsh -NoProfile -NonInteractive -File "$(cygpath -w "$script_path")" -b "$(cygpath -w "$bin_dir")"
-          else
-            sh -c "$1" -- -b "$bin_dir"
-          fi
-        }
-        install_chezmoi() {
-          local attempt=1
-          local installer
-          until installer=$(download_installer) &&
-            run_installer "$installer"; do
-            if [ "$attempt" -ge 3 ]; then
-              echo "::error::chezmoiの取得または導入が3回失敗しました。次の操作: このstepのcurl・インストーラーログを確認し、gh run rerun ${GITHUB_RUN_ID:-RUN_ID} --failedで失敗ジョブを再実行してください。" >&2
+        if ! staging=$(mktemp -d "$runner_temp/chezmoi.XXXXXXXX"); then
+          echo "::error::chezmoiの作業領域を作成できません。RUNNER_TEMPの書き込み権限と空き容量を確認してください。" >&2
+          exit 1
+        fi
+        trap 'rm -rf -- "$staging"' EXIT
+        archive="chezmoi_${version}_${asset}"
+        url="https://github.com/twpayne/chezmoi/releases/download/v${version}/${archive}"
+        curl_options=(--disable -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 60)
+        if [ "$SSL_REVOKE_BEST_EFFORT" = true ]; then
+          curl_options+=(--ssl-revoke-best-effort)
+        fi
+        # 待機をcurlに任せず、Retry-Afterにかかわらず取得は60秒×3回＋待機2秒×2回までとする。
+        download_release() {
+          local attempt http_status curl_status
+          for attempt in 1 2 3; do
+            : > "$staging/$archive" || return 1
+            curl_status=0
+            http_status=$(curl "${curl_options[@]}" --output "$staging/$archive" --write-out '%{http_code}' "$url") || curl_status=$?
+            if [ "$curl_status" -eq 0 ] && [[ "$http_status" == 2[0-9][0-9] ]]; then
+              return 0
+            fi
+            if [ "$http_status" = 429 ]; then
+              echo "::error::chezmoiの取得がHTTP 429で制限されました。再試行せずに終了します。配信元の利用制限を確認してください: $url" >&2
               return 1
             fi
-            attempt=$((attempt + 1))
-            sleep 2
+            case "$curl_status:$http_status" in
+              28:*|22:408|22:500|22:502|22:503|22:504|22:522|22:524) ;;
+              *) break ;;
+            esac
+            if [ "$attempt" -lt 3 ]; then
+              sleep 2 || return 1
+            fi
           done
+          echo "::error::chezmoiの公式配布物を取得できません（HTTP ${http_status:-不明}、curl $curl_status）。公式Releaseの配信状態とこのstepのcurl出力を照合してください: $url" >&2
+          return 1
         }
-        install_chezmoi
-        if [ "${RUNNER_OS:-}" = "Windows" ]; then
+        if ! download_release; then
+          exit 1
+        fi
+        if ! (cd "$staging" && printf '%s  %s\n' "$sha256" "$archive" | sha256sum --check --status); then
+          echo "::error::chezmoiのSHA-256が一致しません: $archive。action.ymlの固定版・照合値を公式Releaseのチェックサム一覧と照合してください。" >&2
+          exit 1
+        fi
+
+        binary=chezmoi
+        if [ "$RUNNER_OS" = Windows ]; then
+          binary=chezmoi.exe
+          # Git Bashにunzipが無い場合も、PowerShellが使う.NETでZIPを展開できる。
+          archive_path=$(cygpath -w "$staging/$archive")
+          staging_path=$(cygpath -w "$staging")
+          if ! CHEZMOI_ARCHIVE="$archive_path" CHEZMOI_STAGING="$staging_path" powershell.exe -NoProfile -NonInteractive -Command "
+            \$ErrorActionPreference = 'Stop'
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [System.IO.Compression.ZipFile]::ExtractToDirectory(\$env:CHEZMOI_ARCHIVE, \$env:CHEZMOI_STAGING)
+          "; then
+            echo "::error::chezmoiの公式配布物を展開できません: $archive。このstepの.NETのエラーと作業領域の空き容量を確認してください。" >&2
+            exit 1
+          fi
+        elif ! tar -xzf "$staging/$archive" -C "$staging" -- "$binary"; then
+          echo "::error::chezmoiの公式配布物を展開できません: $archive。このstepのtarのエラーと作業領域の空き容量を確認してください。" >&2
+          exit 1
+        fi
+        if ! mkdir -p -- "$bin_dir" || ! install -m 0755 -- "$staging/$binary" "$bin_dir/$binary"; then
+          echo "::error::chezmoiを配置できません: $bin_dir/$binary。導入先の書き込み権限とアーカイブ内の実行ファイル名を確認してください。" >&2
+          exit 1
+        fi
+        if [ "$RUNNER_OS" = Windows ]; then
           bin_dir=$(cygpath -w "$bin_dir")
         fi
-        echo "$bin_dir" >> "$GITHUB_PATH"
+        printf '%s\n' "$bin_dir" >> "$GITHUB_PATH"

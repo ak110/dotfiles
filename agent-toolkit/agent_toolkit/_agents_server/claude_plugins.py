@@ -177,6 +177,35 @@ class _PluginCleanupError(PluginReloadError):
     pass
 
 
+def allow_plugin_reload(session: SessionState) -> bool:
+    return session.cli_turn_state == "idle" or session.cli_turn_state is None and session.terminal
+
+
+def _directory_family(root: Path) -> tuple[Path, str]:
+    return root.parent.parent, root.name
+
+
+def _published_directory_install(source: Path, installed: Path, marketplace_names: set[str]) -> bool:
+    if _directory_family(source) != _directory_family(installed):
+        return False
+    marketplace = installed.parent.parent.parent
+    try:
+        catalogue = json.loads((marketplace / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return False
+    if not isinstance(catalogue, dict) or not isinstance(name := catalogue.get("name"), str) or name not in marketplace_names:
+        return False
+    plugins = catalogue.get("plugins")
+    return isinstance(plugins, list) and any(
+        isinstance(entry, dict)
+        and entry.get("name") == "agent-toolkit"
+        and isinstance(path := entry.get("source"), str)
+        and (published := _watch_path(str(marketplace / path))) is not None
+        and _directory_family(published) == _directory_family(installed)
+        for entry in plugins
+    )
+
+
 class _InstalledPlugin(BaseModel):
     model_config = ConfigDict(extra="ignore", strict=True)
 
@@ -355,7 +384,7 @@ class ClaudePluginReloader:
         self.resource_root: Path | None = None
         self._toolkit_index: int | None = None
         self._source: Path | None = None
-        self._versioned = False
+        self._follow_installation = False
         self._reload_pending = False
         self._staged_fingerprint: str | None = None
         self._trigger: Path | None = None
@@ -367,6 +396,15 @@ class ClaudePluginReloader:
     @property
     def dirty(self) -> bool:
         return self._generation != self._applied_generation
+
+    @property
+    def plugin_path(self) -> Path | None:
+        plugins = self.options.get("plugins", [])
+        return self.resource_root or (Path(plugins[0]["path"]) if plugins else None)
+
+    @property
+    def pending(self) -> bool:
+        return self._reload_pending
 
     async def __aenter__(self) -> ClaudePluginReloader:
         """入力と監視を準備し、失敗時も所有資源を回収する。"""
@@ -386,6 +424,7 @@ class ClaudePluginReloader:
             self._changed.clear()
 
     def _prepare(self) -> None:
+        explicit_root = None
         for index, item in enumerate(self.options.get("plugins", [])):
             root = Path(item["path"])
             manifest = json.loads((root / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
@@ -393,21 +432,30 @@ class ClaudePluginReloader:
                 if self._toolkit_index is not None:
                     raise PluginReloadError("明示toolkitが複数ある。SDK options.pluginsを確認する")
                 self._toolkit_index = index
+                explicit_root = root.resolve()
                 self._source = plugin_root.plugin_source_root(root).resolve()
 
                 version = manifest.get("version")
-                self._versioned = isinstance(version, str) and self._source.name == version
+                self._follow_installation = isinstance(version, str) and self._source.name == version
 
         try:
             installed = self._inventory()
         except _InventoryUnavailable as error:
             # 一覧が無いと導入先のバージョンを選べない。明示入力を確定済みの入力としてそのまま使い、監視だけを無効にする。
             # 保持複製の導入元（`self._source`）は既に消えている場合があり、複製元にできない。
-            self._versioned = False
+            self._follow_installation = False
             self._disable_watch(error)
             return
+        if self._source is not None and self._source != explicit_root and not self._follow_installation:
+            roots = self._installed_roots(installed)
+            if len(roots) == 1:
+                current = roots.pop()
+                marketplaces = {item.id.partition("@")[2] for item in installed if isinstance(item, _InstalledPlugin)}
+                self._follow_installation = current == self._source or _published_directory_install(
+                    self._source, current, marketplaces
+                )
         source = self._select_source(installed)
-        if self._versioned:
+        if self._follow_installation:
             self._area = managed_temp.create_output_temp("claude-plugin-input")
             self._mirror = self._area / "agent-toolkit"
             assert source is not None
@@ -449,11 +497,11 @@ class ClaudePluginReloader:
         self._reload_pending = True
 
     async def reload_if_idle(self, client: Any, session: SessionState | None) -> None:
-        if (
-            not self._reload_pending
-            or session is None
-            or not (session.cli_turn_state == "idle" or session.cli_turn_state is None and session.terminal)
-        ):
+        if session is not None and allow_plugin_reload(session):
+            await self.reload_pending(client, session.session_id)
+
+    async def reload_pending(self, client: Any, session_id: str) -> None:
+        if not self._reload_pending:
             return
         self._reload_pending = False
         trigger, self._trigger = self._trigger, None
@@ -469,10 +517,10 @@ class ClaudePluginReloader:
                 "claude_plugin_reload_failed session_id=%s。"
                 "この例外ログと同じcwd・設定のclaude plugin list --jsonで更新入力を確認し、"
                 "修正後にプラグインを再保存してください",
-                session.session_id,
+                session_id,
             )
         else:
-            _LOG.info("claude_plugins_reloaded session_id=%s trigger=%s", session.session_id, trigger)
+            _LOG.info("claude_plugins_reloaded session_id=%s trigger=%s", session_id, trigger)
 
     def matches(self, path: Path) -> bool:
         if any(part in plugin_root.STABLE_PLUGIN_ROOT_EXCLUDED or part == _IN_USE_DIRECTORY for part in path.parts):
@@ -577,10 +625,14 @@ class ClaudePluginReloader:
             return None
         return _WatchPlugin(path)
 
+    @staticmethod
+    def _installed_roots(installed: list[_InstalledPlugin | _WatchPlugin]) -> set[Path]:
+        return {Path(item.install_path).resolve() for item in installed if isinstance(item, _InstalledPlugin)}
+
     def _select_source(self, installed: list[_InstalledPlugin | _WatchPlugin]) -> Path | None:
-        if not self._versioned:
+        if not self._follow_installation:
             return self._source
-        candidates = {Path(item.install_path).resolve() for item in installed if isinstance(item, _InstalledPlugin)}
+        candidates = self._installed_roots(installed)
         if len(candidates) != 1:
             raise PluginReloadError("有効toolkitの導入先が一意でない。同じcwdと設定でclaude plugin list --jsonを確認する")
         source = candidates.pop()

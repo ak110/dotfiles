@@ -201,7 +201,7 @@ class ClaudeStream(ClaudeTurns):
         message_task: asyncio.Task[Any] | None = None
         command_task: asyncio.Task[Any] | None = None
         plugin_change_task: asyncio.Task[None] | None = None
-        reloader = ClaudePluginReloader(vars(options), asyncio.get_running_loop())
+        reloader = ClaudePluginReloader(vars(options), asyncio.get_running_loop()) if adopted_client is None else None
         retrieved: _Command | None = None
         active_future: asyncio.Future[_DeliveryResult] | None = None
 
@@ -269,31 +269,46 @@ class ClaudeStream(ClaudeTurns):
                 initialized.set_result(session)
 
         try:
-            await reloader.prepare()
-            plugin_change_task = asyncio.create_task(self._watch_plugin_changes(reloader, channel))
+            if reloader is not None:
+                await reloader.prepare()
             diagnostic.stage = "creating_client"
             runtime = service_io.current()
 
             async def close_io() -> None:
+                assert reloader is not None
+                if reloader.unreclaimed:
+                    runtime_key = session.session_id if session is not None else f"initialization:{diagnostic.debug_file}"
+                    self._adopt_unreclaimed(runtime_key, reloader)
+                    await self._reclaim_runtime(runtime_key)
+                    reloader.unreclaimed.clear()
                 try:
                     await reloader.close()
                 finally:
                     await run_file_operation(claude_settings.cleanup_settings, options)
 
+            reload_control: ClaudePluginReloader | SdkResource
             if adopted_client is not None:
                 client = adopted_client
+                reload_control = adopted_client
+                await adopted_client.read_plugin_state()
             elif runtime is not None:
-                client = SdkResource.create(runtime, self._client_factory, options, close_io)
+                assert reloader is not None
+                client = reload_control = SdkResource.create(
+                    runtime, self._client_factory, options, close_io, reloader=reloader
+                )
                 proxy_created = True
             else:
+                assert reloader is not None
                 client = self._client_factory(options)
+                reload_control = reloader
+                plugin_change_task = asyncio.create_task(self._watch_plugin_changes(reloader, channel))
             usage_observer = _ContextUsageObserver(client)
             diagnostic.stage = "connecting"
             if adopted_client is None:
                 await client.connect()
             diagnostic.capture_client(client)
             diagnostic.stage = "connected"
-            query_with_resources = functools.partial(self._query_with_resources, client, options, reloader, cwd, deliveries)
+            query_with_resources = functools.partial(self._query_with_resources, client, reload_control, cwd, deliveries)
             if adopted_client is not None:
                 assert existing_session is not None
                 session = existing_session
@@ -316,7 +331,7 @@ class ClaudeStream(ClaudeTurns):
             while True:
                 if isinstance(client, SdkResource) and client.transferred:
                     break
-                await reloader.reload_if_idle(client, session)
+                await reload_control.reload_if_idle(client, session)
                 loop = asyncio.get_running_loop()
                 now = loop.time()
                 deadline = resume_waits.auto_resume_wait_deadline(session) if session is not None else None
@@ -354,7 +369,7 @@ class ClaudeStream(ClaudeTurns):
                             await asyncio.gather(message_task, return_exceptions=True)
                             message_task = None
                         iterator = await self._handle_command(
-                            client, session, command, iterator, query=query_with_resources, reloader=reloader
+                            client, session, command, iterator, query=query_with_resources, reloader=reload_control
                         )
                         active_future = None
                         continue
@@ -390,6 +405,8 @@ class ClaudeStream(ClaudeTurns):
                     else:
                         processing_failed = False
                         try:
+                            if isinstance(client, SdkResource) and client.observe_plugin_change(message):
+                                continue
                             diagnostic.record_message(message)
                             name = _message_name(message)
 
@@ -575,9 +592,10 @@ class ClaudeStream(ClaudeTurns):
                                         if descendants:
                                             self._residual_processes[runtime_key] = descendants
                                         # 導入一覧の取得で回収できなかった子孫もCLIの子孫と同じ所有対象として保持する。
-                                        self._adopt_unreclaimed(runtime_key, reloader)
+                                        if reloader is not None:
+                                            self._adopt_unreclaimed(runtime_key, reloader)
                                         await self._reclaim_runtime(runtime_key, pins=pins)
-                elif reloader.unreclaimed:
+                elif reloader is not None and reloader.unreclaimed:
                     runtime_key = session.session_id if session is not None else f"initialization:{diagnostic.debug_file}"
                     self._adopt_unreclaimed(runtime_key, reloader)
                     await self._reclaim_runtime(runtime_key, pins=pins)
@@ -585,7 +603,7 @@ class ClaudeStream(ClaudeTurns):
             async def cleanup() -> None:
                 async def close_plugin_input() -> None:
                     runtime_key = session.session_id if session is not None else f"initialization:{diagnostic.debug_file}"
-                    if not proxy_created:
+                    if not proxy_created and reloader is not None:
                         await reloader.close(retain_input=runtime_key in self._residual_processes)
 
                 async with contextlib.AsyncExitStack() as resources:
