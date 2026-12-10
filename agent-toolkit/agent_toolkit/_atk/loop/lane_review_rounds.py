@@ -16,6 +16,8 @@ _LANE_ROLE = "exec.subagent.md"
 _REVIEW_ROLE = "exec-review.subagent.md"
 _OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 _ROUND = re.compile(r"[1-9][0-9]{0,5}")
+_HISTORIC_REVIEW = re.compile(r"^(?:再レビュー（round ([0-9]+)）|round ([0-9]+)の再レビュー)を依頼します。")
+_HISTORIC_HEAD = re.compile(r"対象HEAD[: ]+([0-9a-f]{7,64})\b")
 _REVIEW_HEADER_BYTES = 16 * 1024
 
 
@@ -86,15 +88,16 @@ def _return_evidence(session: str, body: str) -> tuple[str, str | None] | None:
     return (review_head, source or None) if _OID.fullmatch(review_head) and re.fullmatch(r"[0-9]{1,6}", remaining) else None
 
 
-def _requested_rounds(head: str, initial: str, followups: Sequence[str]) -> list[tuple[str, str] | None]:
-    requests: list[tuple[str, str] | None] = [(head, initial)]
+def _requested_rounds(head: str, initial: str, followups: Sequence[str]) -> list[tuple[str, str]]:
+    requests = [(head, initial)]
     for followup in followups:
         lines = followup.partition("\n## 補足\n")[0].splitlines()
-        if lines[:1] != ["再レビューせよ"]:
-            requests.append(None)
-            continue
-        head = _field(lines[1:], "対象HEAD") or head
-        requests.append((head, _field(lines[1:], "round")))
+        if lines[:1] == ["再レビューせよ"]:
+            requests.append((_field(lines[1:], "対象HEAD"), _field(lines[1:], "round")))
+        elif lines and (match := _HISTORIC_REVIEW.match(lines[0])):
+            matches = set(_HISTORIC_HEAD.findall("\n".join(lines)))
+            if len(matches) == 1:
+                requests.append((matches.pop(), match[1] or match[2]))
     return requests
 
 
@@ -110,21 +113,15 @@ def _session_rounds(session: str, raw: dict[str, Any], inputs: Mapping[str, str]
     if len(info.final_responses) != turn_seq or any(turn != index for index, (turn, _) in enumerate(info.final_responses, 1)):
         return None
     requests = _requested_rounds(inputs.get("対象HEAD", ""), initial, info.followup_prompts)
-    exact = len(requests) == turn_seq and (turn_seq == 1 or any(requests[1:]))
-    for turn, body in info.final_responses:
+    if len(requests) != turn_seq:
+        return None
+    for (_turn, body), (expected_head, number) in zip(info.final_responses, requests, strict=True):
         if (evidence := _return_evidence(session, body)) is None:
             return None
         head, _source = evidence
-        request = requests[turn - 1] if exact else None
-        if exact and request is None:
+        if not _ROUND.fullmatch(number) or (expected_head and not head.startswith(expected_head)):
             return None
-        if request is not None:
-            expected_head, number = request
-            if not _ROUND.fullmatch(number) or (expected_head and expected_head != head):
-                return None
-            ordinal = int(number)
-        else:
-            ordinal = int(initial) + turn - 1
+        ordinal = int(number)
         if ordinal in found and found[ordinal][0] != head:
             return None
         found[ordinal] = evidence

@@ -74,6 +74,9 @@ def test_candidates_include_removed_comment_late_answer_and_new_conversation(tmp
         "さらに別の指摘。",
     }
     assert output["gaps"] == []
+    first = sources.candidates(notes, [target], [], "2026-12-01T00:00:00+00:00")
+    assert first["previous_notes_revision"] is None
+    assert first["gaps"] == [], "初回の観測開始より前の未観測は、現在の観測期間内の欠測にしない"
     when = datetime.datetime(2026, 12, 10, tzinfo=datetime.UTC)
     assessment = review_quality.Decision(
         id="one",

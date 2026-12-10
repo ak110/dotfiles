@@ -8,9 +8,11 @@ process-loopとの関係が確かめられない事象は確定件数に混ぜ�
 
 1. batchの開始時刻と、比較する期間の開始時刻をタイムゾーン付きで控える。
    `atk run-script process-loop-quality -- prepare --manifest <batchのmanifest> --since <初回の観測開始> --output <候補JSON>`を実行する。
-   会話の候補索引とWIの変更履歴は、実装担当が`bugfix`を起動したか、本人が記録したかとは独立に読む。
+   会話の候補索引とWIの変更履歴は、実装担当が`bugfix`を起動したか、実装担当が記録を残したかとは独立に読む。
    以前の会話への追記、既に別の節へ移されたコメント、UWIへの後日回答も調べる。
    取得できない記録は未観測とする。
+   `previous_notes_revision` が `null` の初回は、指定した開始時刻より前を未観測として扱う。
+   期間外の未観測は、当期の欠測に混ぜない。
 2. 新着候補は根拠を開き、既存の介入・確認の分類を適用する。
    途中の報告を最後の完了と誤認しない。
    是正を受けて`bugfix`を起動しなかった事象と、認可内で処置できる工程を残したまま終了した事象は、別の原因として調べる。
@@ -33,10 +35,17 @@ process-loopとの関係が確かめられない事象は確定件数に混ぜ�
 
 `record --prepared <候補JSON> --judgments <判定JSON> --output <managed-temp>/process-loop-quality.json` を同じスクリプトで実行する。
 判定JSONのトップレベルは `observations` と `decisions` の配列とする。
+件数が0でも `observations` に1件以上置く。
+準備の `candidates[].id` は全件について、確定・除外・未確定のいずれかで `decisions[].evidence` に対応付ける。
+比較期はbatchの開始時刻を終端に、同じ時差と長さの連続した半開区間で揃える。
 
 - 観測は `id`、タイムゾーン付き半開区間 `since`・`until`、記録元ごとの `channels`（`conversation`、`awi-comment`、`uwi-answer`、`adoption` の真偽）、観測対象と到達位置を記録元ごとに列挙する `checkpoints`、理由を並べた `gaps`。
   レーンの記録と採用履歴の両方で、同じ範囲の採用と確認できた通常WIだけを、`adopted` にWIと採用時刻の対応として入れる。
+  `atk lane report` の統合済み返却の `outcome.adopted` と `atk wi show` の採用記録をWIファイル名で照合する。
+  回収済みレーンは残っているオーケストレーターの統合受領記録を参照し、処理主体が照合できなければ分母を確定しない。
   処理主体や追跡範囲が不明なら `null`、追跡できて採用が無ければ空の辞書にする。
+  準備が示した欠測理由は、該当する観測範囲の `gaps` に残す。
+  期間ごとに観測範囲が違えば観測を分ける。
 - 判定は `id`、判定時刻 `at`、判明時刻 `observed_at`、判明と区別される元の変更時刻 `occurred_at`（不明なら `null`）、`wi`（不明なら `null`）、候補IDを並べた `evidence` と原文の位置を並べた `references`。
   1つの発話に別々の不良があるときだけ、`parts` に候補IDと発話中の根拠範囲を対応付け、それぞれ別事象にする。
   `status` は `confirmed`、`excluded`、`unknown` のいずれか。
@@ -50,5 +59,6 @@ process-loopとの関係が確かめられない事象は確定件数に混ぜ�
 変更日が不明でも採用WIに対応する確定済みの不備は採用期別の率に含める。
 分母が不明なら割合を出さない。
 観測済みの0件と未観測を区別し、発生傾向と負担の実数を混同しない。
-報告を保存した後、`atk wi attach <報告用UWI> <今回の判定結果>` で添付する。
+batchの「分析と保存」手順5で、この実行IDに対応する報告用UWIを保存してから、`atk wi attach <報告用UWI> <今回の判定結果>` で添付する。
+集計が読むのはbatchの報告用UWIに記録された結果であり、通常の報告に添付した結果は対象にしない。
 先に添付した同一結果は再添付せず、報告と添付の両方が確認できてから `session-review-state -- finish` へ進む。

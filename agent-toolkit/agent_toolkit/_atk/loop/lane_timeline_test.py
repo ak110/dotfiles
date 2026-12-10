@@ -179,6 +179,13 @@ def test_snapshot_counts_recorded_rounds_not_ready_reports(tmp_path: pathlib.Pat
 
     broken = {**_review_session(5), "final_responses": _review_session(5)["final_responses"][1:]}
     assert lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[("review", broken)])["review_count"] is None
+    different_head = "b" * 40
+    for followups in (
+        ["元の返却をもう一度送ってください"],
+        [f"再レビューせよ\nround: 2\n対象HEAD: {different_head}"],
+    ):
+        broken = {**_review_session(2), "followup_prompts": followups}
+        assert lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[("review", broken)])["review_count"] is None
     assert lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[])["review_count"] is None
 
 

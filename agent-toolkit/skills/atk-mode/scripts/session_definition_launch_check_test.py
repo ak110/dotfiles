@@ -419,7 +419,7 @@ def test_builtin_launch_role_is_not_inferred_from_reference_names(
 
 _CELL_CLEARED = {
     "literal-array-map": (
-        'const cmds = ["sed -n 1,80p /plugin/skills/draft-wi/SKILL.md", "rg -n wi /plugin/skills/manage-wi/SKILL.md",'
+        'const cmds = ["sed -n 1,80p /plugin/skills/draft-wi/SKILL.md", "grep -n wi /plugin/skills/manage-wi/SKILL.md",'
         ' "atk wi --help"];\nawait Promise.all(cmds.map((cmd) => tools.exec_command({cmd})));'
     ),
     "literal-array-async-map": (
@@ -549,6 +549,10 @@ def test_cell_resolution_keeps_uncertain_values_unresolved(cell: str) -> None:
         ("atk wi show x.md", "unresolved"),
         ("python3 --help", "unresolved"),
         ("bash /plugin/run.sh --help", "unresolved"),
+        ("rg -n instructions .", "unresolved"),
+        ("rg -n instructions", "unresolved"),
+        ("grep -nR instructions .", "unresolved"),
+        ("grep --recursive instructions .", "unresolved"),
         ("ls /plugin < /plugin/share/x.subagent.md", "unresolved"),
         ("atk wi --help < /plugin/input", "unresolved"),
         ("atk $(cat /plugin/args) --help", "unresolved"),

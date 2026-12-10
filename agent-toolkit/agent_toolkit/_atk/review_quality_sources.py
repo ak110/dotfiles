@@ -207,8 +207,6 @@ def candidates(
     previous = _reviewed_revision(saved, notes, head)
     items, gaps = _candidates_from_records(prepared)
     known = {evidence for batch in saved for row in batch.decisions if row.status != "unknown" for evidence in row.evidence}
-    if previous is None:
-        gaps.append("初回観測より前のWIの変更は継続観測していない")
     try:
         items.extend(_wi_entries(notes, head, previous, since))
     except OSError, subprocess.SubprocessError, ValueError:

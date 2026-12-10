@@ -52,7 +52,7 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
    同じ原因をセッション横断で整理し、対象IDと候補IDの組で出典を保つ。
    対象の行に結論と状態を書いてから、次の対象の`conversation_path`を読む。
    採否集計や横断整理の結果も、確定状況とともに横断の集計欄へその都度書く。
-   process-loopの品質は[品質の集計](references/process-loop-quality.md)で判定を保存し、原資料を再読せず期間比較する。
+   process-loopの品質は`agent-toolkit:review-session-batch/references/process-loop-quality.md`で判定を保存し、原資料を再読せず期間比較する。
    - ユーザーが終了を求めたメインの会話では、引き受けた未完了の要求を会話原本で確認する。
      終了の指示だけでは取り下げとみなさない。
      明示的に取り下げられた要求、既存のWIに載っている要求、後任が引き受けた要求は新規登録しない。
@@ -133,9 +133,12 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
    書式は`agent-toolkit:review-session-report/references/report-formats-retrospective.md`の振り返り結果報告である。
    `source`は`run-skill`、scopeは`agent-toolkit:review-session batch`とし、手順1の報告先を`--target-repo`へ明示する。
    同一実行の報告があれば同じUWIを更新して1件に保ち、完了報告をやり直す場合もこの報告を再利用する。
+   品質の集計を準備した場合は判定結果もこの報告の添付へ保存する。
+   報告か添付の一方だけが保存済みで再開したら、不足分だけcommitする（`agent-toolkit:review-session-batch/references/process-loop-quality.md`「保存と比較」）。
    report-to-userの終了処理へ進む前に報告の保存を検収し、`atk run-script session-review-state -- finish`で分析の完了を記録する。
 
-`finish`は同じ実行IDの報告がprivate-notesにcommitされていることを確かめてから分析完了を記録し、確かめられなければ報告を保存してから同じbatch内で再実行する。
+`finish`は同じ実行IDの報告（品質の集計を準備した場合はその添付も）がprivate-notesにcommitされていることを確かめてから分析完了を記録する。
+確かめられなければ不足分を保存してから同じbatch内で再実行する。
 失敗時はfinishを実行せず、原因と未完了の対象を最終応答に残す。
 準備に失敗した対象は切り離して残りを分析する。
 報告の同期の検収、処理済みと部分分析の確定、準備の失敗の是正AWI、次回の起動は起動元が行う（`agent-toolkit:review-session-batch/references/batch-state.md`）。
