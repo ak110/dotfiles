@@ -16,6 +16,7 @@ from agent_toolkit._common import storage_locations
 # pylint: disable=wrong-import-position,protected-access
 # 使うサブコマンドだけを読み込む。
 lazy from agent_toolkit._agents_server import commands as _agents
+lazy from agent_toolkit._agents_server import delivery_records as _delivery_records
 lazy from agent_toolkit._agents_server import notify as _notify
 lazy from agent_toolkit._agents_server import progress_status as _progress_status
 lazy from agent_toolkit._agents_server import runtime_version as _agents_runtime_version
@@ -324,6 +325,7 @@ def _dispatch_wi(invocation: _Invocation) -> int:
         server = _loop_children.AgentsServer(
             ensure=lambda caller: _service_forward.ensure_service(caller, _loop_children.PLUGIN_ROOT),
             journal=lambda root: _wait_journal.entries(_wait_journal.journal_path(root)),
+            delivery=lambda root, session, ident: _delivery_records.DeliveryRecords.under(root, None).known(session, ident),
             scope=lambda caller: _service_transport.current_scope(caller, _loop_children.PLUGIN_ROOT),
         )
         with _loop_children.bind_agents_server(server):

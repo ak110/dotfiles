@@ -231,10 +231,11 @@ def _alternatives(usage: dict[str, str | bool | None], now: float) -> dict[str, 
 
 # pyfltr: allow-comment オーケストレーターが動いていないことを示す失敗の記録。画面は同じ状態の「停止」を重ねて出さない。
 ORCHESTRATOR_STREAKS = frozenset({supervisor.LAUNCH, supervisor.STOPS})
+AUTOMATIC_CHECK_STREAKS = frozenset({supervisor.WAKE_RECEIPT, supervisor.WAKE_RELEASE})
 
 
 def _failures(state: dict[str, Any] | None, now: float) -> list[dict[str, Any]]:
-    """スーパーバイザーが通知の上限の時間を超えて失敗し続けている操作と、表示する理由・打てる手。  pyfltr: allow-comment
+    """長引く失敗の理由と次の操作。自動で再確認する2種類は打てる手と区別する。  pyfltr: allow-comment
 
     上限より前の失敗は自動の試し直しで解けることが多く、ユーザーの打てる手が無いため出さない。
     止んだ失敗（`supervisor_streaks.alive`が偽）と、操作名を持たない旧版の記録も出さない。
@@ -258,6 +259,7 @@ def _failures(state: dict[str, Any] | None, now: float) -> list[dict[str, Any]]:
                 "shown": str(streak.get("reason") or "") if streak.get("show_reason", True) else "",
                 "hint": str(streak.get("hint") or ""),
                 "orchestrator": key in ORCHESTRATOR_STREAKS,
+                **({"automatic_check": True} if key in AUTOMATIC_CHECK_STREAKS else {}),
             }
         )
     return sorted(failures, key=lambda failure: float(failure["since"] or 0))

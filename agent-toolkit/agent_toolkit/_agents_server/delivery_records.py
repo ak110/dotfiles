@@ -7,23 +7,27 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import pathlib
-from typing import Literal
+from typing import Literal, cast
+
+from filelock import FileLock
 
 from agent_toolkit._agents_server import shared_layout
 from agent_toolkit._common.atomic_file import atomic_write
 
-Mark = Literal["reserved", "accepted", "unconfirmed"]
+Mark = Literal["reserved", "accepted", "unconfirmed", "not_delivered"]
+_MARKS = frozenset({"reserved", "accepted", "unconfirmed", "not_delivered"})
 _ACCEPTED = frozenset({"reply_started", "steered"})
 
 
 class DeliveryRecords:
-    """会話ごとの配送IDの記録。読みと書きの間にawaitを置かず、同じループの送信は競合しない。  pyfltr: allow-comment"""
+    """会話ごとの配送IDの記録。予約と結果の更新は同じ試行にだけ適用する。  pyfltr: allow-comment"""
 
     def __init__(self, directory: pathlib.Path | None) -> None:
         self.directory = directory
-        self.memory: dict[str, dict[str, Mark]] = {}
+        self.memory: dict[str, dict[str, str]] = {}
 
     @classmethod
     def under(cls, root_session_id: str | None, state_root: pathlib.Path | None) -> DeliveryRecords:
@@ -31,33 +35,58 @@ class DeliveryRecords:
             return cls(None)
         return cls(shared_layout.status_directory(root_session_id, state_root) / "deliveries")
 
+    @staticmethod
+    def _mark(value: str) -> Mark:
+        if isinstance(value, str) and value.startswith("reserved:"):
+            return "reserved"
+        return cast("Mark", value) if isinstance(value, str) and value in _MARKS else "unconfirmed"
+
+    @staticmethod
+    def _reservation(attempt: str | None) -> str:
+        return "reserved" if attempt is None else f"reserved:{attempt}"
+
+    def _lock(self, session_id: str) -> contextlib.AbstractContextManager[object]:
+        path = self._path(session_id)
+        if path is None:
+            return contextlib.nullcontext()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return FileLock(path.with_suffix(".lock"), timeout=10)
+
     def known(self, session_id: str, delivery_id: str) -> Mark | None:
-        """記録された状態を返す。書き込まないので、配送するかを決める前の照会に使う。  pyfltr: allow-comment"""
-        return self._read(session_id).get(delivery_id)
-
-    def reserve(self, session_id: str, delivery_id: str) -> Mark | None:
-        """未知のIDなら予約を永続化してNoneを返す。既知なら記録された状態を返す（配送しない）。  pyfltr: allow-comment"""
+        """書き込まず、同じ宛先と配送IDの状態を返す。  pyfltr: allow-comment"""
         marks = self._read(session_id)
-        if delivery_id in marks:
-            return marks[delivery_id]
-        self._write(session_id, {**marks, delivery_id: "reserved"})
-        return None
+        return self._mark(marks[delivery_id]) if delivery_id in marks else None
 
-    def settle(self, session_id: str, delivery_id: str, delivery: str | None) -> None:
-        """配送の結果で予約を確定する。未配送と分かった時（None）は予約を消し、再送を許す。  pyfltr: allow-comment"""
-        marks = dict(self._read(session_id))
-        if delivery in _ACCEPTED:
-            marks[delivery_id] = "accepted"
-        elif delivery == "reply_ambiguous":
-            marks[delivery_id] = "unconfirmed"
-        else:
-            marks.pop(delivery_id, None)
-        self._write(session_id, marks)
+    def reserve(self, session_id: str, delivery_id: str, *, attempt: str | None = None) -> Mark | None:
+        with self._lock(session_id):
+            marks = self._read(session_id)
+            if delivery_id in marks:
+                return self._mark(marks[delivery_id])
+            self._write(session_id, {**marks, delivery_id: self._reservation(attempt)})
+            return None
+
+    def not_delivered(self, session_id: str, delivery_id: str, attempt: str) -> None:
+        self.settle(session_id, delivery_id, "not_delivered", attempt=attempt)
+
+    def settle(self, session_id: str, delivery_id: str, delivery: str | None, *, attempt: str | None = None) -> None:
+        with self._lock(session_id):
+            marks = dict(self._read(session_id))
+            if attempt is not None and marks.get(delivery_id) != self._reservation(attempt):
+                return
+            if delivery in _ACCEPTED:
+                marks[delivery_id] = "accepted"
+            elif delivery == "reply_ambiguous":
+                marks[delivery_id] = "unconfirmed"
+            elif delivery == "not_delivered":
+                marks[delivery_id] = "not_delivered"
+            else:
+                marks.pop(delivery_id, None)
+            self._write(session_id, marks)
 
     def _path(self, session_id: str) -> pathlib.Path | None:
         return None if self.directory is None else self.directory / f"{session_id}.json"
 
-    def _read(self, session_id: str) -> dict[str, Mark]:
+    def _read(self, session_id: str) -> dict[str, str]:
         path = self._path(session_id)
         if path is None:
             return self.memory.get(session_id, {})
@@ -65,9 +94,11 @@ class DeliveryRecords:
             value = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {}
-        return value if isinstance(value, dict) else {}
+        if not isinstance(value, dict):
+            raise ValueError("配送台帳の書式を解釈できない")
+        return value
 
-    def _write(self, session_id: str, marks: dict[str, Mark]) -> None:
+    def _write(self, session_id: str, marks: dict[str, str]) -> None:
         path = self._path(session_id)
         if path is None:
             self.memory[session_id] = marks

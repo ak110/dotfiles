@@ -126,3 +126,28 @@ def test_reservation_survives_a_restart(tmp_path: pathlib.Path) -> None:
     after.settle("s-1", "d-1", "reply_started")
     assert delivery_records.DeliveryRecords.under("root", tmp_path).reserve("s-1", "d-1") == "accepted"
     assert delivery_records.DeliveryRecords.under("root", tmp_path).reserve("s-2", "d-1") is None
+
+
+@pytest.mark.parametrize("settled", ["reply_started", "reply_ambiguous", None])
+def test_late_not_delivered_result_preserves_existing_or_replaced_reservation(
+    tmp_path: pathlib.Path, settled: str | None
+) -> None:
+    ledger = delivery_records.DeliveryRecords.under("root", tmp_path)
+    other = delivery_records.DeliveryRecords.under("root", tmp_path)
+    assert ledger.reserve("s", "d", attempt="first") is None
+    ledger.settle("s", "d", settled, attempt="first")
+    if settled is None:
+        assert other.reserve("s", "d", attempt="second") is None
+    ledger.not_delivered("s", "d", "first")
+    expected = {"reply_started": "accepted", "reply_ambiguous": "unconfirmed", None: "reserved"}[settled]
+    assert other.known("s", "d") == expected
+    if settled is None:
+        other.not_delivered("s", "d", "second")
+        assert ledger.known("s", "d") == "not_delivered"
+
+
+def test_old_reservation_without_the_attempt_is_not_proof_of_non_delivery(tmp_path: pathlib.Path) -> None:
+    ledger = delivery_records.DeliveryRecords.under("root", tmp_path)
+    assert ledger.reserve("s", "d") is None
+    ledger.not_delivered("s", "d", "fresh")
+    assert ledger.known("s", "d") == "reserved"
