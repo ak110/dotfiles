@@ -150,7 +150,7 @@ Webの数値の一次資料:
 
 機能の正しさ（受入シナリオの期待結果、データの反映、操作の成否）は、`agent-basics:testing-standards/references/testing-design.md`「検証単位の選定」で選んだ層の自動テストで確かめる。
 実描画では、自動テストで判定しにくい使いやすさと見た目の違和感を確かめる。
-実装担当は変更した状態と代表作業に限定して次の順に自己点検し、網羅的な観点は独立したUI/UXレビュー（`agent-basics:review-standards/references/reviewer-ui-ux.md`「UI/UXレビューの判定」）が担う。
+実装担当は変更した状態と代表作業に限定して次の順に自己点検し、網羅的な観点は独立したユーザビリティレビュー（`agent-basics:review-standards/references/reviewer-usability.md`「ユーザビリティレビューの判定」）が担う。
 
 1. Webでは導入済みのE2Eテスト環境、Playwright、ブラウザー自動化ツールで描画する。
    ネイティブGUIでは対象OS上でアプリを実行して描画する。

@@ -561,7 +561,7 @@
     {"path":"agent-basics/skills/review-standards/references/reviewer-followup.md","一次判定":"該当なし","独立通読":false},
     {"path":"agent-toolkit/skills/user-confirmation-and-report/references/permission-denial.md","一次判定":"該当なし","独立通読":false},
     {"path":"agent-basics/skills/secret-files/SKILL.md","一次判定":"該当なし","独立通読":false},
-    {"path":"agent-basics/skills/review-standards/references/reviewer-ui-ux.md","一次判定":"該当なし","独立通読":false},
+    {"path":"agent-basics/skills/review-standards/references/reviewer-usability.md","一次判定":"該当なし","独立通読":false},
     {"path":"agent-basics/skills/coding-standards/references/pytilpack.md","一次判定":"該当なし","独立通読":false},
     {"path":"agent-toolkit/skills/commit/references/commit-verification.md","一次判定":"該当なし","独立通読":false},
     {"path":"agent-toolkit/agent_toolkit/_hooks/persisted_output.py","一次判定":"提案あり","独立通読":false},

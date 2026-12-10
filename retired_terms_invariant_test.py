@@ -112,7 +112,14 @@ _RETIRED_TERMS = (
             replacement=replacement,
             allowed=(
                 _AllowedLocation("docs/development/audit-sol-2026-11-29*.json"),
+                # 評価用に固定した改名前の文書の写し（当時の版の本文を保つ）  # pyfltr: allow-comment
+                _AllowedLocation(
+                    "agent-toolkit/skills/atk-mode/fixtures/multi-turn/skill_selection_full/public/documents/"
+                    "writing-standards/before/references/ui-ux-topics.md.txt"
+                ),
                 _AllowedLocation("agent_toolkit_reference_invariant_test.py", "usability-review.{kind}"),
+                # 改名前の役割名が未知の役割として拒否されることを確かめる試験の入力  # pyfltr: allow-comment
+                _AllowedLocation("launch_requests_routing_test.py", '["ui-ux-review", "usability-review"]'),
                 _AllowedLocation("retired_terms_invariant_test.py", "term="),
                 _AllowedLocation("retired_terms_invariant_test.py", '("'),
             ),
