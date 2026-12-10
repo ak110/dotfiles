@@ -556,3 +556,13 @@ def test_check_alerts_help_exposes_finite_operation_without_saving(
     assert "--forge {auto,github,gitlab}" in output.out
     assert output.err == ""
     assert set(tmp_path.rglob("*")) == before
+
+
+def test_lane_integrate_help_runs_repository_verification_only_on_request() -> None:
+    """毎回実行すると案内すると、担当が統合前の検証を省いて未検証のまま統合先が進む。  pyfltr: allow-comment"""
+    commands = {name: parser for name, parser, _summary in _walk_commands()}
+    description = commands["atk lane integrate"].description
+    assert description is not None
+    assert "毎回実行" not in description
+    assert "--run-verificationを付けたGit統合を伴う統合でCLIが" in description
+    assert "--run-verificationを付けない統合（既定）では実行せず" in description

@@ -82,7 +82,9 @@ process-loopの処理対象はリポジトリと系統の組で、系統ごと�
 文書の種類と読者の選び方はwriting-standardsが持つ。
 agent-toolkitが使う作業用の文書の形式は、次のスキルが定める。
 
-- 作業を依頼する項目と、ユーザーに質問や報告を届ける項目の書式はdraft-wiが定める。
+- 作業を依頼する項目（AWI）の書式と、WIの起草・保存の工程はdraft-wiが定める。
+- ユーザーに質問を届ける項目（質問のUWI）の本文の書式はdraft-uwiが定める。
+  報告用UWIの確認と保存の手順はreport-to-userが定め、表題と載せる情報はdraft-uwiの基準を共有する。
 - 処理対象WI一覧はwrite-planが定める。
 - レビュー指摘管理表（実装担当とレビュー担当が是正の状況を共有する）は、agent-basics:review-standardsとexec-reviewが定める。
 - コミットメッセージはcommit-changesが定める。

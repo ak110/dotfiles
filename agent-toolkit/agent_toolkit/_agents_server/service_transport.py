@@ -16,7 +16,7 @@ from collections.abc import Callable, Generator, Mapping
 from multiprocessing import connection
 from typing import TYPE_CHECKING, Any
 
-from agent_toolkit._common import delegated_session, runtime_environment, service_distribution
+from agent_toolkit._common import delegated_session, runtime_environment, service_alive, service_distribution
 lazy from agent_toolkit._agents_server.session_errors import ProcessIdentityMismatch
 
 if TYPE_CHECKING:
@@ -171,7 +171,22 @@ def process_identity(pid: int) -> str:
     return f"{pid}:{record.rsplit(')', 1)[1].split()[19]}"
 
 
-def process_alive(identity: object) -> bool:
+ACCEPTANCE_HELD_EXIT = 75
+
+
+class AcceptanceHeld(RuntimeError):
+    """同じ世代の受付口を応答する常駐が持つため、新しい起動が受付を任せて終わることを示す。  pyfltr: allow-comment"""
+
+    def __init__(self, generation: str) -> None:
+        super().__init__(f"同じ世代の受付口を応答する常駐が持っています: generation={generation}")
+        self.generation = generation
+
+
+def process_visible(identity: object) -> bool:
+    """識別子のプロセスを、この名前空間のプロセス一覧で確かめられるかを返す。  pyfltr: allow-comment
+
+    偽でも、別の名前空間で生きている場合がある。生存の判定には`process_alive`を使う。
+    """
     try:
         pid = int(str(identity).split(":", 1)[0])
         try:
@@ -186,6 +201,11 @@ def process_alive(identity: object) -> bool:
             return windows_service_transport.listed_process_alive(str(identity))
     except FileNotFoundError, ProcessLookupError, ValueError:
         return False
+
+
+def process_alive(identity: object) -> bool:
+    """識別子のプロセスが生きているかを、名前空間の違う管理サービスの印も含めて返す。  pyfltr: allow-comment"""
+    return process_visible(identity) or service_alive.held(identity)
 
 
 def authenticate(peer: connection.Connection, *, server: bool, expected_process: str | None = None) -> int:

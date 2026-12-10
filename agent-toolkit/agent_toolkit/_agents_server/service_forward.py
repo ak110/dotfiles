@@ -242,6 +242,16 @@ def ensure_service(
                 exited = record["process"]
                 if not service_transport.process_alive(exited):
                     break
+                if not service_transport.process_visible(exited):
+                    raise RuntimeError(
+                        with_next_action(
+                            f"同じ世代の管理サービスが別のPID・ネットワーク名前空間で稼働中のため、"
+                            f"この名前空間から接続できません: generation={generation} process={exited}。"
+                            "受付記録は変えていません",
+                            "サンドボックスの外など、管理サービスと同じ名前空間から実行し直す。"
+                            "その管理サービスの終了後は、この名前空間からも起動できる",
+                        )
+                    )
                 if exited != unavailable_process:
                     return _publish_or_keep_current(registry, record) if publish else record
                 if time.monotonic() >= deadline:
@@ -328,9 +338,19 @@ def ensure_service(
                                 pass
                             else:
                                 break
-                        if process.poll() is not None:
+                        # 同じ世代の受付口を持つ常駐が受付を取り戻すまで、その常駐の記録を待つ。  # pyfltr: allow-comment
+                        held = process.poll() == service_transport.ACCEPTANCE_HELD_EXIT
+                        if process.poll() is not None and not held:
                             raise RuntimeError(f"管理サービスの起動に失敗: exit={process.returncode}")
                         if time.monotonic() >= deadline:
+                            if held:
+                                raise TimeoutError(
+                                    with_next_action(
+                                        f"同じ世代の受付口を持つ常駐が受付を取り戻しませんでした: generation={generation}。"
+                                        f"診断: {stderr.name}",
+                                        "常駐の`service_acceptance`のログを確かめ、常駐を終了してから再接続する",
+                                    )
+                                )
                             raise TimeoutError(f"管理サービスのreadyを確認できません。診断: {stderr.name}")
                         time.sleep(0.05)
                 except BaseException:

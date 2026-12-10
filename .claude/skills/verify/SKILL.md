@@ -46,7 +46,7 @@ CLIを確かめる時は「起動」から「後始末」までと、対象の�
 `<sandbox> run <S> <ラベル> <コマンド...>`で1コマンドずつ実行する。
 コマンドはGitの作業ツリーの外の`<S>/work`をcwdとし、試験の隔離と同じ定義の保存先の変数と記録した値だけを持つ環境で動く。
 `atk`は検証対象のworktreeの起動部分を、`git`は`<S>/gitconfig`を使う。
-Claude Codeを別途起動する時は、この隔離環境で`agent-basics:writing-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従う。
+Claude Codeを別途起動する時は、この隔離環境で`agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従う。
 対象リポジトリは`--target-repo github.com/example/verify`のように実在しないURLで指定する。
 原稿は`<S>/work`へ書いて`--body-file`で渡す。
 
@@ -170,7 +170,7 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
 
 Linuxの端末から `claude -p` を直接起動すると、非対話でも通常の振り返り待ちに登録される。
 エージェントのツールから直接起動した会話は登録されないが、起動口から起動した評価と対照は評価領域の待ちに登録される。
-評価では `agent-basics:writing-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従い、検証記録は残して状態だけを分ける。
+評価では `agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従い、検証記録は残して状態だけを分ける。
 
 1. 各評価入力は`atk run-script claude-eval-launch`から起動し、`env -i`やシェルスクリプトから`claude`を直接起動しない。
    評価領域はログインホームを含まない絶対パスのディレクトリとし、作業ディレクトリと検証するプラグインの複製をその中に置く。

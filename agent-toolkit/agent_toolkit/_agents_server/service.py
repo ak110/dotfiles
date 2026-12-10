@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import errno
 import logging
 import os
 import pathlib
 import signal
 import sys
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Generator, Mapping
 from multiprocessing import connection
 from typing import Any, cast
 
@@ -52,6 +53,7 @@ from agent_toolkit._common import (
     process_identity,
     registry_forwarding,
     runtime_environment,
+    service_alive,
     service_distribution,
     session_registry,
 )
@@ -63,6 +65,7 @@ _MESSAGE = TypeAdapter(JSONRPCMessage)
 _IDLE_SECONDS = 5 * 60
 # 終了要求の後、作業を保持しない世代が処理中の接続の応答を待つ上限。  pyfltr: allow-comment
 _SHUTDOWN_GRACE_SECONDS = 10.0
+_HOLDER_PROBE_SECONDS = 3.0
 
 
 @dataclasses.dataclass
@@ -449,7 +452,8 @@ async def run(
                     managers.observe_load = observe_load
                     runtime = coordinator.bind_runtime(service_io.Runtime(generation, target, resources))
                     with (
-                        service_transport.listen(address) as listener,
+                        service_alive.hold(directory, target["process"]),
+                        _listen_or_join(address, generation) as listener,
                         service_io.bind(runtime),
                         contextlib.ExitStack() as owner_discovery,
                     ):
@@ -652,6 +656,47 @@ def _lock_idle_exit(coordinator: ServiceCoordinator, cleanup: contextlib.ExitSta
         return True
 
 
+@contextlib.contextmanager
+def _listen_or_join(address: str, generation: str) -> Generator[Any]:
+    """受付口を開き、同じ世代の受付口を応答する常駐が持つ時は、その常駐へ受付を任せて終える。  pyfltr: allow-comment
+
+    受付口の名前は状態ディレクトリと世代から決まるため、同じ世代の常駐が生きていれば同じ名前の受付口を持つ。
+    常駐は受付記録から外れても自分で取り戻すため、新しい起動は`AcceptanceHeld`で終わり、起動した側が常駐の記録を待つ。
+
+    2026-12-10、受付を奪われた常駐が受付口を持ったまま、同じ世代の起動15回が`Address already in use`で失敗した。
+    """
+    with contextlib.ExitStack() as stack:
+        try:
+            listener = stack.enter_context(service_transport.listen(address))
+        except OSError as error:
+            if error.errno != errno.EADDRINUSE:
+                raise
+            if _responding_generation(address) == generation:
+                raise service_transport.AcceptanceHeld(generation) from error
+            raise OSError(
+                error.errno,
+                with_next_action(
+                    f"同じ世代の受付口を、応答しない別のプロセスが持っています: generation={generation}",
+                    "`ss -xlp`で受付口（`@agent-toolkit-`で始まる名前）を持つプロセスを確かめて終了し、再接続する",
+                ),
+            ) from error
+        yield listener
+
+
+def _responding_generation(address: str) -> str | None:
+    try:
+        with connection.Client(address, family="AF_UNIX", authkey=None) as peer:
+            service_transport.authenticate(peer, server=False)
+            service_transport.send(peer, service_wire.rpc_request("ping", {}))
+            if not peer.poll(_HOLDER_PROBE_SECONDS):
+                return None
+            response = service_transport.receive(peer)
+    except OSError, EOFError, ValueError:
+        return None
+    result = response.get("result")
+    return result.get("generation") if isinstance(result, dict) else None
+
+
 def _finished(task: asyncio.Task[None], tasks: set[asyncio.Task[None]]) -> None:
     tasks.discard(task)
     if not task.cancelled():
@@ -688,7 +733,11 @@ def main() -> int:
             restore_recording()
             signal.signal(signal.SIGTERM, previous)
 
-    asyncio.run(execute())
+    try:
+        asyncio.run(execute())
+    except service_transport.AcceptanceHeld as held:
+        _LOG.warning("同じ世代の受付口を応答する常駐が持つため、起動せずに受付を任せます: generation=%s", held.generation)
+        return service_transport.ACCEPTANCE_HELD_EXIT
     return 0
 
 

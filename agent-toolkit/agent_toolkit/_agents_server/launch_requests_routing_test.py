@@ -436,7 +436,7 @@ async def test_wi_owner_uses_default_base_high_tier_candidates(
         ("lane-integration", "execute"),
         ("publication", "execute"),
         ("exec-review", "review"),
-        ("usability-review", "review"),
+        ("ui-ux-review", "review"),
         ("wi-draft-review", "review"),
         ("reader-fit-review", "review"),
         ("bulk-replace-review", "review_fast"),
@@ -451,7 +451,7 @@ async def test_public_start_resolves_roles_to_required_engineering_stage(tmp_pat
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "role", "status": "running", "label": role}))
     monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
     additional_inputs = {
-        "usability-review": {
+        "ui-ux-review": {
             "対象worktree": str(tmp_path),
             "変更画面": '["screen.html"]',
             "同種の既存画面": "なし",
@@ -468,11 +468,38 @@ async def test_public_start_resolves_roles_to_required_engineering_stage(tmp_pat
     if role == "wi-draft-review":
         for key in ("原稿", "要求原本"):
             pathlib.Path(inputs[key]).write_text("# 資料\n", encoding="utf-8")
-    if role == "usability-review":
+    if role == "ui-ux-review":
         pathlib.Path(inputs["ユーザー像"]).write_text("## ユーザー像\n", encoding="utf-8")
     await mcp_tools.start(str(tmp_path), subagent_md_path=role, extra_params=inputs)
     assert manager.start.await_args.args[0] == expected
     assert "usage" not in manager.start.await_args.kwargs
+
+
+@pytest.mark.parametrize("role", ["ui-ux-review", "usability-review"])
+@pytest.mark.asyncio
+async def test_public_start_accepts_ui_ux_role_and_rejects_retired_name(tmp_path, monkeypatch, role):
+    """改名前の画面レビューの役割名は、同じ入力でも互換の解決をせず未知の役割として起動しない。  pyfltr: allow-comment"""
+    manager = TaskManager(start=AsyncMock(return_value={"session_id": "role", "status": "running", "label": role}))
+    monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+    policy = tmp_path / "screen-policy.md"
+    policy.write_text("## ユーザー像\n", encoding="utf-8")
+    inputs = {
+        "対象worktree": str(tmp_path),
+        "変更画面": '["screen.html"]',
+        "同種の既存画面": "なし",
+        "主要シナリオ": "操作",
+        "ユーザー像": str(policy),
+        "検証環境": "Linux",
+        "引き継ぎ記録先": str(tmp_path / "handoff.md"),
+        "round": "1",
+    }
+    if role == "ui-ux-review":
+        await mcp_tools.start(str(tmp_path), subagent_md_path=role, extra_params=inputs)
+        assert manager.start.await_args.args[0] == "review"
+        return
+    with pytest.raises(ActionableError, match=f"accepted role name: {role}（役割名に対応する文書が無い）"):
+        await mcp_tools.start(str(tmp_path), subagent_md_path=role, extra_params=inputs)
+    manager.start.assert_not_awaited()
 
 
 @pytest.mark.parametrize("reference", ["役割名", "更新済みのパス", "旧配布物", "外部文書"])

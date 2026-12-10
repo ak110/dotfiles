@@ -6,11 +6,20 @@
 
 共通CIは`push`と`master`向け`pull_request`の全イベントでjobを開始し、job表示名とmatrixを評価する。
 step-level条件で共通jobの所有を切り替え、所有・非所有の両方でjob表示名を評価する。
-結果集約と領域選択のjobには`!cancelled()`を置き、先行jobの失敗・出力欠落を必須checkの失敗として残す。
+結果集約と領域選択のjobには、先行jobの失敗・出力欠落を検出できる条件を指定する。
 
-固定コミットからの更新検証（`test-linux`と`update-dotfiles-upgrade (windows)`）で更新前の状態の初期適用が失敗した場合は、同じ検証homeでその固定コミットの状態を1回だけ再適用する。
+Linuxでは、旧版からの更新（`test-linux (upgrade)`）と新規導入・主要ファイルの確認（`test-linux (install)`）を別のrunnerで実行する。
+一方の遅延や失敗で他方の実行時間を奪わない。
+両jobは同じ候補をcheckoutし、実処理が成功した後にattempt番号を出力する。
+集約job `test-linux` は `always()` で依存jobの状態を確認し、成功した両jobのattemptが集約jobと一致したときだけ成功する。
+以前のattemptの出力を引き継ぐ部分再実行では、失敗から回復したjobだけの成功を根拠にしない。
+非所有runの `test-linux (non-owner)` は、所有runの必須checkの成功を代替しない。
+
+固定コミットからの更新検証（`test-linux (upgrade)` と `update-dotfiles-upgrade (windows)`）で旧版の初期適用が失敗した場合は、同じ検証homeで旧版を1回だけ再適用する。
 更新元によっては後処理で並行起動の競合により不定期に失敗し、再実行で回復することがある。
-更新元のコミットは固定のため、この失敗は更新先を変更しても直らない。
+再適用では最初に選んだ旧版を変えない。
+別候補の通常CIでは旧版の選定結果も変わりうる。
+候補を変えても同じ旧版で比べるときは `--old-ref` で指定する。
 再適用でも失敗した場合は、更新前の状態が無いと更新経路を検証できないため、更新を実行せずに失敗とする。
 実行中のOSアカウントのHOMEと外部remoteは変更対象にしない。
 
@@ -26,7 +35,8 @@ step-level条件で共通jobの所有を切り替え、所有・非所有の両�
 
 先行job`common-ci-owner`が所有判定を1回だけ行い、全共通jobの表示名、非所有marker、後続stepの条件へ同じ出力を渡す。
 masterのpushでは2親のmergeで、第一親が第二親の祖先、mergeと第二親のtreeが同一の場合だけ、第二親のrelease branchへのpushを照会する。
-同じリポジトリの正規CIが成功し、Rust・ブラウザーと直下pytest各分割のstepを含む必須jobが同じattemptで実行され、成功した時だけ再利用する。
+再利用には、同じリポジトリの正規CIが成功し、同じattemptで必須jobが成功している必要がある。
+Linuxの更新と新規導入、Rust、ブラウザー、直下pytestの各分割は、実処理のstepが成功していることも確かめる。
 master固有の `plugin-version` は、完了・スキップの場合に限り共通検証の成功に数えない。
 配布専用の `statusline-build` は、release branchでstatuslineに差分がある時だけ実行されるため、成功・スキップのどちらでも再利用を許し、失敗なら再利用しない。
 `statusline-build` は、GitHubがmatrix展開前の名前を返した場合も同じように扱う。

@@ -137,7 +137,7 @@ def _homes(tmp_path: pathlib.Path) -> dict[str, pathlib.Path]:
         state,
         CLAUDE_REVIEW,
         engine="claude",
-        task_role="usability-review.subagent.md",
+        task_role="ui-ux-review.subagent.md",
         launcher_session_id=SUCCESSOR,
         created_at="2026-12-06T05:00:00+00:00",
         prompt="入力:\nround: 1\n画面を確かめる",
@@ -260,10 +260,10 @@ def test_lane_splits_phases_and_maps_turns_to_starting_prompts(
         "統合": 31,
         "実行レビュー": 11 + 21 + 5 + 8,
         "公開とCIの修正": 6,
-        "ユーザビリティレビュー": 4 + 6,
+        "UI/UXレビュー": 4 + 6,
     }
     rounds = {name: {key: value["total_tokens"] for key, value in items.items()} for name, items in lane["rounds"].items()}
-    assert rounds == {"実行レビュー": {"1": 11, "2": 21 + 5 + 8}, "ユーザビリティレビュー": {"1": 4, "2": 6}}
+    assert rounds == {"実行レビュー": {"1": 11, "2": 21 + 5 + 8}, "UI/UXレビュー": {"1": 4, "2": 6}}
     for name, items in rounds.items():
         assert sum(items.values()) == stages[name]
     assert lane["review_prompts"] == {

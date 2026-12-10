@@ -148,7 +148,7 @@ agent-toolkitを使う間、この本文は常にコンテキストにある。
   回答や問い返しだけの応答でもこの行を省かない。
   「〜した方がいい」「〜はどうか」のように案を挙げて評価を委ねる論点は、変更を望んでも提案とし、その論点に要望を併記しない。
   同じ発話にある独立した要望は別の論点として扱い、問い・観測・例が他の論点の理由になっていれば、その依存を「発話の理解」に残す。
-  是正を含むなら、ホストによらず処置の前に`agent-basics:bugfix`を起動する。
+  不具合や仕様不備の指摘は、処置の前にinterpret-user-input「不具合・仕様不備の指摘」で扱う。
   目的・問題・要求は引用せず論点の間の依存を保って論点別に言い換え、補った前提と出所付きの仮説（原因・修正先・手段）を分ける。
   発話の解釈（範囲、例示、訂正、中止、WIの記入欄）と値ごとの応じ方はinterpret-user-inputに従う。
   案を比べて採否か別案がない理由を示し、短答は別案込みで1行にする。
@@ -178,7 +178,7 @@ agent-toolkitの文書は次の語をこの意味で使い、詳細や手順は�
 - **選定工程・レーン工程・公開工程**: process-wiの3つの工程（process-wi、publish-changes）。
 - **オーケストレーター・スーパーバイザー**: オーケストレーターは、WIの選定、担当の起動と検収、統合と公開の時機を判断するLLMのセッション（process-wiのメイン、process-loopの常駐セッション）。
   スーパーバイザーは、判断をせずにオーケストレーターを起動・交代・停止するプロセス（`atk wi process-loop run`）である（process-loop）。
-- **画面差分**: エンドユーザーが操作する画面と、エンドユーザーに届く通知（Web Push、デスクトップ通知など）の種類・文面・発火条件の追加・変更で、ユーザビリティレビューの対象になる（exec-review）。
+- **画面差分**: エンドユーザーが操作する画面と、エンドユーザーに届く通知（Web Push、デスクトップ通知など）の種類・文面・発火条件の追加・変更で、UI/UXレビューの対象になる（exec-review）。
 - **セッション記録**: Claude Code・Codexの会話の記録ファイル（query-session-records）。
 - **hook通知**: hookが`atk-auto`で囲んで届ける通知で、処置は「方針が衝突した時」に従う。
 
@@ -213,6 +213,8 @@ agent-toolkitの文書は次の語をこの意味で使い、詳細や手順は�
 - 変更を計画する: write-plan
 - 委譲するか決める、委譲先を起動・待機・受領する、モデルを選ぶ、委譲先として起動された: delegate
 - 作業項目の種類を選んで起草・保存する: draft-wi。
+  質問のUWIの本文を書く: draft-uwi。
+  保存前のWI原稿を検収する: review-wi-draft。
   作業項目の状態・依存・回答を扱う: manage-wi
 - 検証して証拠を残す: verify-changes。
   実行レビューを起動・受領する: exec-review
@@ -229,6 +231,7 @@ agent-toolkitの文書は次の語をこの意味で使い、詳細や手順は�
 
 成果物の品質基準はagent-basicsのスキルが持つ。
 文章と返答はwriting-standards、エージェント向け文書はagent-document-standards、コードはcoding-standards、設計はdesign-standards、テストはtesting-standards、画面はui-ux-standardsが扱う。
+文章のうち事実の裏付けはevidence-standards、文章チェックはtext-checks、命名はnaming-standards、出力メッセージ・ADR・スライドはartifact-writingが扱う。
 逸脱への対処はbugfix、レビューと指摘の採否はreview-standards、検査・テストの実行はcheck-execution、検索はsearch、外部資料の取得はfetch-sourcesが扱う。
 
 使い方だけを尋ねられたら、目的に合うスキルを、理由と起動例（Claude Codeは`/`、Codexは`$`を前に付ける）とともに案内して終える。

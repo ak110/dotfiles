@@ -133,7 +133,7 @@ def _other_review_period(
                 if len(issues) == 1 and issues[0].isascii() and issues[0].isdigit() and _fields(body, "状態") == ("completed",)
                 else ""
             )
-        elif role == "usability-review":
+        elif role == "ui-ux-review":
             documents = ("画面",) if len(round_labels) == 1 and _fields(body, "レビューしたHEAD") else ()
             verdict = verdicts[0] if len(verdicts) == 1 else ""
         else:

@@ -26,7 +26,7 @@ _WRAPPED_ARGUMENT = re.compile(
 )
 
 _DRAFT_ROLE = "wi-draft-review"
-OTHER_ROLES = ("plan-review", "reader-fit-review", "usability-review", "external-write-review")
+OTHER_ROLES = ("plan-review", "reader-fit-review", "ui-ux-review", "external-write-review")
 _OTHER_FIELDS = re.compile(
     r"^(?:- )?(?:判定の回数|判定|未解決の指摘数|成果物|再レビュー|状態|レビューしたHEAD|対象資料|区分|新しい要件):[^\n]*$",
     re.MULTILINE,

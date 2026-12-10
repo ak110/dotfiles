@@ -42,10 +42,10 @@ WIを処理する担当が原稿だけで正しい結果を作れるよう、要
 
 ## 資料を読む時機
 
-- 初回は`agent-toolkit:draft-wi/SKILL.md`「WI原稿の意味の確認」（以下、意味確認の手順）を「最初の判定」から読む。
+- 初回は`agent-toolkit:review-wi-draft/SKILL.md`「WI原稿の意味の確認」（以下、意味確認の手順）を「最初の判定」から読む。
   原要求との対応を細部より先に判定しないと欠落を見落とすため。
 - 再判定では、方針や原稿より先に同書「初回と再判定・差戻し」と`指摘の扱い`を読む。
-- 本文の形式は、AWIは`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」（節構成の見本は`agent-toolkit:draft-wi/references/awi-body.md`）、UWIは`agent-toolkit:draft-wi/SKILL.md`で判定する。
+- 本文の形式は、AWIは`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」（節構成の見本は`agent-toolkit:draft-wi/references/awi-body.md`）、UWIは`agent-toolkit:draft-uwi/SKILL.md`で判定する。
 - 観測した問題への対処を判定する時は、起動済み・既読の申告があっても`agent-basics:bugfix`を今回あらためて個別に適用する。
 
 ## 入力

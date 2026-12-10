@@ -44,8 +44,8 @@ def test_role_label_finds_lane_from_worktree_and_keeps_other_roles(tmp_path: pat
     inside.mkdir()
     assert lane_naming.role_label(str(inside), "reader-fit-review", {}) == "lane-01-reader-fit-review"
     assert lane_naming.role_label(str(inside), "add-wi", {}) is None
-    assert lane_naming.role_label(str(tmp_path / "other"), "usability-review", {"レーン識別子": "lane-05"}) == (
-        "lane-05-usability-review"
+    assert lane_naming.role_label(str(tmp_path / "other"), "ui-ux-review", {"レーン識別子": "lane-05"}) == (
+        "lane-05-ui-ux-review"
     )
     assert lane_naming.role_label(str(tmp_path / "other"), "exec", {}) is None
 

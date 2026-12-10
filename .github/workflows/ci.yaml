@@ -95,11 +95,13 @@ jobs:
           else
             echo 'needed=true' >> "$GITHUB_OUTPUT"
           fi
-  test-linux:
+  test-linux-upgrade:
     needs: common-ci-owner
-    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-linux (non-owner)' || 'test-linux' }}
+    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-linux (upgrade) (non-owner)' || 'test-linux (upgrade)' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 9
+    outputs:
+      attempt: ${{ steps.test.outputs.attempt }}
     steps:
       - name: 共通CI非所有経路
         if: needs.common-ci-owner.outputs.owns == 'false'
@@ -113,8 +115,38 @@ jobs:
         with:
           fetch-depth: 0
           path: dotfiles
-      - uses: ./dotfiles/.github/actions/ci-test-linux
+      - name: Linuxの旧版更新
+        uses: ./dotfiles/.github/actions/ci-test-linux
+        id: test
         if: needs.common-ci-owner.outputs.owns == 'true'
+        with:
+          operation: upgrade
+  test-linux-install:
+    needs: common-ci-owner
+    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-linux (install) (non-owner)' || 'test-linux (install)' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      attempt: ${{ steps.test.outputs.attempt }}
+    steps:
+      - name: 共通CI非所有経路
+        if: needs.common-ci-owner.outputs.owns == 'false'
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        env:
+          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
+        run: echo "$OWNER_REASON"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.common-ci-owner.outputs.owns == 'true'
+        with:
+          fetch-depth: 0
+          path: dotfiles
+      - name: Linuxの新規導入と結果確認
+        uses: ./dotfiles/.github/actions/ci-test-linux
+        id: test
+        if: needs.common-ci-owner.outputs.owns == 'true'
+        with:
+          operation: install
   update-dotfiles-upgrade-windows:
     needs: common-ci-owner
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'update-dotfiles-upgrade (windows) (non-owner)' || 'update-dotfiles-upgrade (windows)' }}
@@ -749,6 +781,24 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         shell: bash
         run: python3 scripts/ci_result.py
+  test-linux-result:
+    needs:
+      - common-ci-owner
+      - test-linux-upgrade
+      - test-linux-install
+    if: ${{ always() }}
+    name: ${{ needs.common-ci-owner.outputs.owns == 'false' && 'test-linux (non-owner)' || 'test-linux' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: 必須checkの全実行結果確認
+        env:
+          OWNS: ${{ needs.common-ci-owner.outputs.owns }}
+          OWNER_REASON: ${{ needs.common-ci-owner.outputs.reason }}
+          NEEDS: ${{ toJSON(needs) }}
+        shell: bash
+        run: python3 scripts/ci_result.py --linux
   test-windows-result:
     needs:
       - common-ci-owner

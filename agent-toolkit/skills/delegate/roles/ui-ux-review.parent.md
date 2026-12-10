@@ -1,17 +1,17 @@
-# ユーザビリティレビューの起動と検収
+# UI/UXレビューの起動と検収
 
 ```text
-起動対象: usability-review.subagent.md
+起動対象: ui-ux-review.subagent.md
 ```
 
-ユーザビリティレビューは、ユーザーが変更画面で作業を完遂できるかを実装と独立した担当に確かめさせ、使いにくさを公開の前に直すためにある。
+UI/UXレビューは、ユーザーが変更画面で作業を完遂できるかを実装と独立した担当に確かめさせ、使いにくさを公開の前に直すためにある。
 実行レビューの起動元は、入力を渡し、画面差分の有無を判定し、返却を起動時に固定した対象コミットで検収して、指摘ごとの採否と理由を応答へ残す。
 見た目の完全一致が要求された移行は、verify-changesの見た目の一致の手順へ進む。
 
 ## 入力
 
-<!-- input-contract:usability-review:start -->
-<!-- 生成元: skills/delegate/roles/usability-review.subagent.mdの入力と継続の宣言。手動編集しない。 -->
+<!-- input-contract:ui-ux-review:start -->
+<!-- 生成元: skills/delegate/roles/ui-ux-review.subagent.mdの入力と継続の宣言。手動編集しない。 -->
 入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
 役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
 起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
@@ -42,23 +42,23 @@
 - `引き継ぎ記録先`: managed-temp配下に作る記録ファイルの絶対パス。
 - `round`: 初回を1とし、再判定ごとに1ずつ増やす番号。
 
-<!-- input-contract:usability-review:end -->
+<!-- input-contract:ui-ux-review:end -->
 
 - 画面ごとに利用場面、状態を出す操作、表示・操作の期待を対応付ける。
 - 共通の部品・スタイルを変えた時は、ui-ux-standardsの「完了前の実描画確認」に従い、それが出る画面もそれぞれ`変更画面`の別の要素として挙げる。
 - 時刻・日付・期間の表示を変える時は、確かめる表示と開始データを`主要シナリオ`に含める。
 - 別画面の新機能は対象外とし、危険な操作は隔離環境と許す操作を明記するか対象外とする。
 - `レーン識別子`はレーンの起動だけで渡す。
-  session名はagents_serverが`lane-NN-usability-review`と付けるため、レーンでは名前を指定しない。
+  session名はagents_serverが`lane-NN-ui-ux-review`と付けるため、レーンでは名前を指定しない。
 
 ## 起動
 
 1. 起動の前に、対象worktreeの書き込み担当が対象HEADを配備し直し、完了を確かめる（再判定でも同じ）。
-2. `agents_server`の`start`を、`cwd`に対象worktree、`subagent_md_path`に`usability-review`、`extra_params`に入力を渡し、実行レビューと同じ対象HEADで並行して呼ぶ。
+2. `agents_server`の`start`を、`cwd`に対象worktree、`subagent_md_path`に`ui-ux-review`、`extra_params`に入力を渡し、実行レビューと同じ対象HEADで並行して呼ぶ。
 
-<!-- return-contract:usability-review:start -->
-<!-- 生成元: skills/delegate/roles/usability-review.subagent.md「出力」。手動編集しない。 -->
-## ユーザビリティレビューの返却契約
+<!-- return-contract:ui-ux-review:start -->
+<!-- 生成元: skills/delegate/roles/ui-ux-review.subagent.md「出力」。手動編集しない。 -->
+## UI/UXレビューの返却契約
 
 役割固有の結果は次の形式のみを返し、共通返却契約で求める行は同契約に従って返す。
 主要作業が機能停止で進まないか、判定に必要な開始データがない範囲は、判定行を共通返却契約の `続行できない区分: owner_input` と `続行できない理由:` の2行に置き換え、観測済みの範囲と証拠は `記録:` に残す。
@@ -108,7 +108,7 @@ Webは`E2E環境`、`Playwrightのライブラリ`、`ブラウザー操作ツ�
 ```
 
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従い、環境による未確定の判定と試行結果は本節の固有結果として保持する。
-<!-- return-contract:usability-review:end -->
+<!-- return-contract:ui-ux-review:end -->
 
 ## 画面差分と既存判定の照合
 

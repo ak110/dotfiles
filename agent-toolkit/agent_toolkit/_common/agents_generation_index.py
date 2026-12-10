@@ -14,7 +14,7 @@ from typing import Any
 
 lazy import psutil
 
-from agent_toolkit._common import file_lock, private_directory
+from agent_toolkit._common import file_lock, private_directory, service_alive
 from agent_toolkit._common.atomic_file import atomic_write
 lazy from agent_toolkit._common import process_identity
 
@@ -38,6 +38,8 @@ def reads_separated_repositories(version: str) -> bool:
 @contextlib.contextmanager
 def _index_lock(directory: pathlib.Path) -> Generator[pathlib.Path]:
     directory.mkdir(parents=True, exist_ok=True, mode=private_directory.MODE)
+    # 索引の記録を読む側が、名前空間の違う管理サービスの生存を印で判定できるようにする。  # pyfltr: allow-comment
+    service_alive.register(directory)
     with (directory / "generations.lock").open("a+", encoding="utf-8") as handle:
         file_lock.acquire_lock(handle)
         try:
@@ -146,7 +148,7 @@ def current_generation(directory: pathlib.Path) -> dict[str, Any] | None:
 
 
 def generation_process_alive(value: object) -> bool:
-    return generation_process_liveness(value) is not False
+    return generation_process_liveness(value) is not False or service_alive.held(value)
 
 
 def generation_process_liveness(value: object) -> bool | None:

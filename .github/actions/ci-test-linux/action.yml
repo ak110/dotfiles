@@ -1,11 +1,26 @@
 name: ci-test-linux
-description: ci-test-linuxの実処理
+description: Linuxの更新か新規導入のどちらかを検証する
+inputs:
+  operation:
+    description: upgradeまたはinstall
+    required: true
+outputs:
+  attempt:
+    description: 実処理が成功したworkflow runのattempt
+    value: ${{ steps.completed.outputs.attempt }}
 runs:
   using: composite
   steps:
-    - name: 一時領域を作業ディスクへ置く
+    - name: 検証の準備
       # Ubuntu runnerの/tmpはquota付きtmpfsのため、大容量の導入・更新検証を作業ディスクへ置く。
-      run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      env:
+        OPERATION: ${{ inputs.operation }}
+      run: |
+        case "$OPERATION" in
+          upgrade|install) ;;
+          *) echo "::error::Linux導入検証の操作が不明です"; exit 1 ;;
+        esac
+        echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
       shell: bash
     - uses: ./dotfiles/.github/actions/prepare-install-test
     - name: PowerShell + PSScriptAnalyzer の確認
@@ -14,17 +29,28 @@ runs:
         $ErrorActionPreference = 'Stop'
         $PSVersionTable.PSVersion
         Import-Module PSScriptAnalyzer -ErrorAction Stop -PassThru
-    - name: 約3日前からの update-dotfiles 更新検証
+    - name: 旧版からの更新と結果確認
+      if: inputs.operation == 'upgrade'
       working-directory: ${{ env.DOTFILES_DIR }}
-      run: uv run --no-cache --script scripts/check_update_dotfiles_upgrade.py --platform linux --repo "$DOTFILES_DIR" --keep-verification-root
+      run: |
+        bash scripts/ci_linux_phase.sh upgrade 6m \
+          uv run --no-cache --script scripts/check_update_dotfiles_upgrade.py --platform linux \
+          --repo "$DOTFILES_DIR" --keep-verification-root
       shell: bash
     - name: install.sh 実行
-      run: ~/dotfiles/install.sh
+      if: inputs.operation == 'install'
+      working-directory: ${{ env.DOTFILES_DIR }}
+      run: bash scripts/ci_linux_phase.sh install 2m ./install.sh
       shell: bash
     - name: 主要ファイルの存在確認
-      run: bash "$DOTFILES_DIR/scripts/ci_verify_linux.sh"
+      if: inputs.operation == 'install'
+      working-directory: ${{ env.DOTFILES_DIR }}
+      run: bash scripts/ci_linux_phase.sh verify-install 45s bash scripts/ci_verify_linux.sh
       shell: bash
-    - name: 失敗時の診断ログを保存
-      # 時間上限で止まったjobはcancelledで終わるため、その場合も原因調査用のログを残す。
-      if: ${{ failure() || cancelled() }}
+    - name: この試行の検証成功を記録
+      id: completed
+      run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      shell: bash
+    - name: 工程の診断ログを保存
+      if: ${{ always() }}
       uses: ./dotfiles/.github/actions/upload-diagnostic-logs
