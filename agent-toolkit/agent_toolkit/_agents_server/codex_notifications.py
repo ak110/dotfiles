@@ -283,7 +283,7 @@ class CodexNotificationsMixin:
             if not failure_pending_completion and not session.interrupt_requested:
                 status, error = _classify_stop(status, error, evidence, bool(session.compaction_started_at_ms))
             changed = (
-                await configured_model.changed_model_error(session)
+                await configured_model.changed_model_error(session, error)
                 if status == "failed"
                 and not session.interrupt_requested
                 and isinstance(error, dict)

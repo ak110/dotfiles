@@ -22,12 +22,17 @@ from agent_toolkit._common.shell_segments import extract_execution_pipelines
 from agent_toolkit._common.shell_tokens import strip_redirections
 from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import pytest_timeout_floor
+lazy import pyfltr.verification_sync
+lazy import yaml
 lazy from pyfltr.command import execution_slot
 lazy from pyfltr.config.config import Config, load_config
 
 _QUERY_TIMEOUT_SECONDS = 60
 _COLLECT_TIMEOUT_SECONDS = 600
 _STATIC_RECORD_ENV = "DOTFILES_PRECOMMIT_STATIC_RECORD"
+_VERIFICATION_SKILLS = ".claude/skills/*/SKILL.md"
+# pyfltrの結果キャッシュはtextlintの規則パッケージの更新をキーに含まないため、commit時は使わない。  pyfltr: allow-comment
+FAST_ARGUMENTS = ("run", "--commands=fast", "--disable=pytest,prek,pre-commit", "--no-cache", "--")
 # 既定の-mで外れる印のうち、変わった試験にあれば統合時に実行する印の式。  pyfltr: allow-comment
 # live_agentsは実backendを使うため除く。  pyfltr: allow-comment
 _MARKED_EXPRESSION = "(browser or perf_controls) and not live_agents"
@@ -145,7 +150,16 @@ def main(argv: list[str] | None = None) -> int:
         help="atk lane integrateへ、共有実行枠をこのスクリプトが取ることを示す。--integrationと組で指定する。",
     )
     parser.add_argument("--hook", action="store_true", help="prekの入口。変更ファイルの軽量な静的検査を実行する。")
+    parser.add_argument(
+        "--verification-records",
+        action="store_true",
+        help="prekの入口。削除を含むステージ済みの変更に当たる形式検証の記録だけを照合する。",
+    )
     args = parser.parse_args(argv)
+    if args.verification_records:
+        if args.files or args.hook or args.static_record or args.review_static or args.integration:
+            parser.error("--verification-recordsは単独で指定する")
+        return _check_verification_records(_staged_changes())
     base = args.review_static or args.integration
     if sum(value is not None for value in (args.static_record, args.review_static, args.integration)) > 1:
         parser.error("検証方法を同時に指定できない")
@@ -196,11 +210,69 @@ def _run_precommit(pyfltr: str, args: argparse.Namespace) -> int:
     return _run_fast(args.files, env=_static_environment())
 
 
+def _staged_changes() -> list[str]:
+    """ステージ済みの変更パスを、削除と改名の元を含めて返す（prekは削除したパスをhookへ渡さない）。
+
+    pyfltr: allow-comment
+    """
+    output = git_command.run(
+        ["diff", "--cached", "--no-renames", "--name-only", "-z"],
+        pathlib.Path.cwd(),
+        capture_output=True,
+        check=True,
+        timeout=_QUERY_TIMEOUT_SECONDS,
+    ).stdout
+    return [os.fsdecode(name) for name in output.split(b"\0") if name]
+
+
+def _check_verification_records(files: list[str]) -> int:
+    """commitする変更に当たる形式検証のスキルだけ、記録（`verified-digest`）をindexの内容と照合する。
+
+    commitで照合しないと、push後のCIで初めて落ちる。全件を照合すると、統合先の記録が古いだけで
+    無関係なcommitまで止めるため、スキル自体か`verifies`に当たるファイル（削除を含む）を含むcommitに限る。
+    当たるかの判定はpyfltrの照合と同じ一致判定（`verification_sync._matches`）を使う。
+    pyfltr: allow-comment
+    """
+    root = pathlib.Path.cwd()
+    staged = {pathlib.Path(name).as_posix() for name in files}
+    skills = {
+        skill
+        for path in root.glob(_VERIFICATION_SKILLS)
+        if (skill := path.relative_to(root).as_posix()) in staged or _verifies_any(path, staged)
+    }
+    if not skills:
+        return 0
+    try:
+        diagnostics = pyfltr.verification_sync.check(root, staged=True)
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"verification-sync: {error}", file=sys.stderr)
+        return 1
+    failed = [diagnostic for diagnostic in diagnostics if diagnostic.partition(": ")[0] in skills]
+    for diagnostic in failed:
+        print(f"verification-sync: {diagnostic}", file=sys.stderr)
+    return 1 if failed else 0
+
+
+def _verifies_any(skill: pathlib.Path, files: set[str]) -> bool:
+    try:
+        metadata, _body = pyfltr.verification_sync._frontmatter(skill.read_bytes())  # noqa: SLF001
+    except OSError, ValueError, yaml.YAMLError:
+        return False
+    patterns = metadata.get("verifies")
+    if not isinstance(patterns, list):
+        return False
+    return any(
+        isinstance(pattern, str) and pattern and pyfltr.verification_sync._matches(name, pattern)  # noqa: SLF001
+        for name in files
+        for pattern in patterns
+    )
+
+
 def _run_fast(files: list[str], *, env: dict[str, str] | None = None) -> int:
     entry = pathlib.Path(__file__).with_name("pyfltr_precommit_fast.py")
     # fastサブコマンドは形式検証記録を全件照合する。ここでは軽量コマンドの選定だけを使う。  # pyfltr: allow-comment
     return subprocess.run(
-        [sys.executable, str(entry), "run", "--commands=fast", "--disable=pytest,prek,pre-commit", "--", *files],
+        [sys.executable, str(entry), *FAST_ARGUMENTS, *files],
         env=env,
         check=False,
     ).returncode

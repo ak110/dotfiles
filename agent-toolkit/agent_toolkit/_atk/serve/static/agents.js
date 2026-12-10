@@ -80,7 +80,7 @@ function agentMetrics(agent, state, kind) {
       ["count", "再試行回数", agent.retry_count], usage,
     ];
   } else {
-    fields = [elapsed, usage, ["status", "状態", state]];
+    fields = [elapsed, usage];
   }
   const metrics = document.createElement("div");
   metrics.className = "agent-metrics";
@@ -104,10 +104,19 @@ function agentRow(agent, depth) {
   const target = agent.record ? document.createElement("a") : document.createElement("span");
   if (agent.record) target.href = BASE_PATH + "/sessions?" + new URLSearchParams(agent.record);
   target.className = "agent-name";
-  target.textContent = agent.name || agent.engine || "エージェント";
+  const name = agent.name || agent.engine || "エージェント";
+  // pyfltr: allow-comment 「label (engine:model/effort)」の括弧の中は識別子なので、ハイフンなどの途中で折らない。
+  const [, label, engine] = name.match(/^(.*\S) (\([^()]+\))$/) ?? [];
+  if (engine) target.append(`${label} `, agentText("agent-engine identifier", engine));
+  else target.textContent = name;
   const caption = document.createElement("div");
   caption.className = "agent-caption";
   caption.append(target);
+  if (agent.title) {
+    const title = agentText("agent-title secondary-text text-clip", agent.title);
+    title.title = agent.title;
+    caption.append(title);
+  }
   const action = agent.action?.startsWith("commandExecution:")
     ? agent.action.match(/(?:^|\s)command=([\s\S]*)$/)?.[1] || "コマンドを実行中"
     : agent.action;
@@ -131,6 +140,14 @@ function agentRow(agent, depth) {
   const kind = displayKind(agent, state);
   if (attentionReasons(agent, state, kind).length) row.dataset.attention = "";
   row.append(identity, agentMetrics(agent, state, kind));
+  // pyfltr: allow-comment 一覧は稼働中の行が主で、runningの札は全行で同じ値になるため出さない。結果の保持など他の状態だけを札で示す。
+  if (kind === "normal" && state && state !== "running") {
+    // pyfltr: allow-comment 状態は狭い幅でも名前と同じ1行目に置くため、経過時間などの列とは別の格子の項目にする。
+    const status = document.createElement("span");
+    status.className = "agent-status";
+    fillMetric(status, "status", "状態", state, state);
+    row.append(status);
+  }
   item.append(row);
   return item;
 }

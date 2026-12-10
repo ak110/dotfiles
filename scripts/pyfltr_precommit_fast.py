@@ -7,6 +7,7 @@ import sys
 from collections.abc import Callable, Generator
 
 import pyfltr.cli.main
+import pyfltr_precommit
 from pyfltr.command import core_, execution_slot, executor, stage_runner
 from pyfltr.config.model import command_setting
 
@@ -30,6 +31,8 @@ _SCOPED_CHECKS = frozenset(
         "writing-check-dash",
         "dotfiles-markdown-structure",
         "markdownlint",
+        "textlint",
+        "file-lines",
         "dotfiles-test-copies",
     }
 )
@@ -100,9 +103,9 @@ def _split_stages(
 if __name__ == "__main__":
     sys.argv[0] = "pyfltr"
     # ディレクトリ・全体指定や広い型検査は従来のpyfltrをそのまま使う。  # pyfltr: allow-comment
-    files = sys.argv[5:]
+    files = sys.argv[1 + len(pyfltr_precommit.FAST_ARGUMENTS) :]
     if (
-        sys.argv[1:5] == ["run", "--commands=fast", "--disable=pytest,prek,pre-commit", "--"]
+        tuple(sys.argv[1 : 1 + len(pyfltr_precommit.FAST_ARGUMENTS)]) == pyfltr_precommit.FAST_ARGUMENTS
         and files
         and all(not name.startswith("-") and pathlib.Path(name).is_file() for name in files)
     ):

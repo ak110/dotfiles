@@ -72,10 +72,7 @@
   white-space: nowrap;
 }
 #settings-content .settings-repository-url {
-  flex: 0 1 auto;
-  min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 #settings-content details[open] > summary > .settings-account-badge { display: none; }
 #settings-content .settings-draft-state {
@@ -109,19 +106,19 @@
 :is(#settings-content, #usage-content) .settings-host-value {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: flex-start;
   align-items: baseline;
   gap: var(--space-2);
   min-inline-size: 0;
 }
-:is(#settings-content, #usage-content) .settings-host-value :is(input:not([type="datetime-local"]), textarea) {
+#usage-content .settings-host-value :is(input:not([type="datetime-local"]), textarea) {
   inline-size: min(100%, 38rem);
 }
 :is(#settings-content, #usage-content) .settings-host-value input:is([inputmode="numeric"], [inputmode="decimal"]) {
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
-:is(#settings-content, #usage-content) .settings-host-value input[inputmode="numeric"] { inline-size: min(100%, 12ch); }
+#usage-content .settings-host-value input[inputmode="numeric"] { inline-size: min(100%, 12ch); }
 #usage-content .settings-host-value input[inputmode="decimal"] { inline-size: min(100%, 9ch); }
 :is(#settings-content, #usage-content) .settings-input-unit { color: var(--color-secondary-text); }
 #settings-content .settings-host-error { color: var(--color-warning); }
@@ -133,61 +130,14 @@
   align-items: baseline;
   margin-block-start: var(--space-2);
 }
-:is(#settings-content, #usage-content) .settings-item-result { margin-inline-end: auto; }
-#settings-content .settings-repository-remove { margin-inline-end: auto; }
+#usage-content .settings-item-result { margin-inline-end: auto; }
+#settings-content .settings-form-start { margin-inline-end: auto; }
 
-#settings-content [data-repository] .settings-host-rows { display: block; }
-#settings-content .settings-repository-hosts th { white-space: nowrap; }
-#settings-content .settings-repository-shared {
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-medium);
-}
-#settings-content .settings-repository-shared > legend { font-weight: var(--weight-label); }
-#settings-content .settings-repository-hosts {
-  inline-size: 100%;
-  margin-block-start: var(--space-3);
-  border-collapse: collapse;
-}
-#settings-content .settings-repository-hosts caption {
-  padding-block-end: var(--space-1);
-  text-align: start;
-  font-weight: var(--weight-label);
-}
-#settings-content .settings-repository-hosts :is(th, td) {
-  padding: var(--space-1) var(--space-2);
-  border-block-end: 1px solid var(--color-border);
-  text-align: start;
-  vertical-align: baseline;
-}
-#settings-content .settings-repository-hosts :is(thead th, tbody th):first-child { inline-size: 100%; }
-#settings-content .settings-repository-hosts :is(thead th:not(:first-child), td) { text-align: end; }
-#settings-content .settings-repository-hosts tr > :last-child { padding-inline-end: var(--space-3); }
-#settings-content .settings-repository-hosts input { inline-size: 24rem; max-inline-size: 100%; min-inline-size: 10rem; }
-#settings-content .settings-repository-field-label { display: none; }
 @media (width <= 48rem) {
   :is(#settings-content, #usage-content, #usage-payg-dialog) .settings-host-rows { grid-template-columns: minmax(0, 1fr); }
   :is(#settings-content, #usage-content, #usage-payg-dialog) .settings-host-row > :is(label, :not(label)) { grid-column: 1; }
-  #settings-content .settings-repository-hosts thead { display: none; }
-  #settings-content .settings-repository-hosts tr { display: grid; padding-block: var(--space-2); }
-  #settings-content .settings-repository-hosts :is(th, td) { border: 0; }
-  #settings-content .settings-repository-hosts input { inline-size: 100%; }
-  #settings-content .settings-repository-hosts :is(thead th:not(:first-child), td) { text-align: start; }
-  #settings-content .settings-repository-field-label {
-    display: block;
-    margin-block-end: var(--space-1);
-    font-weight: var(--weight-label);
-  }
 }
 
-.settings-engine-order-field {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: var(--space-2);
-}
 .settings-engine-order .settings-comparison-scroll { overflow-x: auto; }
 .settings-engine-order .settings-comparison-scroll:empty,
 .settings-engine-order .settings-row-result:empty { display: none; }
@@ -233,13 +183,6 @@
     overflow-wrap: anywhere;
     text-align: start;
   }
-  #settings-content .settings-repository-url {
-    box-sizing: border-box;
-    flex: 1 0 100%;
-    order: 2;
-    padding-inline-start: var(--space-5);
-    overflow-wrap: anywhere;
-  }
   #settings-content .settings-account-badge {
     box-sizing: border-box;
     flex: 1 0 100%;
@@ -248,4 +191,89 @@
     white-space: normal;
   }
   :is(#settings-content, #usage-content) .settings-row-body { padding-inline-start: var(--space-2); }
+}
+
+/* pyfltr: allow-comment 設定画面の入力欄は、全ての節でラベルの列の幅と入力欄の幅を1つの規則にそろえる。 */
+#settings-content {
+  --settings-label-width: 12rem;
+  --settings-control-width: 38rem;
+}
+#settings-content .settings-section-heading {
+  justify-content: space-between;
+  align-items: center;
+  margin-block-end: var(--space-2);
+}
+#settings-content .settings-section-heading > h3 { margin: 0; }
+#settings-content .settings-host-rows { grid-template-columns: var(--settings-label-width) minmax(0, 1fr); }
+/* pyfltr: allow-comment ホスト名などの識別子は途中で折り返さない。ラベルの列に収まらない長さは省略し、全文はtitleで示す。 */
+#settings-content .settings-host-row > label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#settings-content .settings-field:not([hidden]) { margin-block: 0; }
+#settings-content .settings-field > :not(label) { justify-self: start; }
+#settings-content :is(.settings-host-value, .settings-field) > :is(input, select, textarea) {
+  inline-size: min(100%, var(--settings-control-width));
+}
+@media (width > 48rem) {
+  #settings-content .settings-field:not([hidden]) {
+    grid-template-columns: var(--settings-label-width) minmax(0, 1fr);
+  }
+}
+#settings-content :is(.settings-repository-fields, .settings-repository-host-fields, .settings-add-repository, .settings-temporary-form) {
+  display: grid;
+  gap: var(--space-2);
+}
+#settings-content :is(.settings-repository-shared, .settings-repository-host) {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+#settings-content :is(.settings-repository-shared, .settings-repository-hosts, .settings-repository-host) > legend {
+  margin-block-end: var(--space-2);
+  padding: 0;
+  font-weight: var(--weight-label);
+}
+#settings-content [data-repository] .settings-host-rows { display: block; }
+#settings-content .settings-repository-hosts {
+  display: grid;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  border: 0;
+}
+#settings-content .settings-repository-host > legend { font-weight: normal; color: var(--color-secondary-text); }
+/* pyfltr: allow-comment 保存ボタンは入力欄の右端の下に置き、保存中と結果はその左に短く出して後続の行を押し出さない。 */
+#settings-content .form-actions.settings-form-actions {
+  box-sizing: border-box;
+  inline-size: min(100%, calc(var(--settings-label-width) + var(--space-3) + var(--settings-control-width)));
+  flex-wrap: nowrap;
+  align-items: center;
+  margin-block-start: var(--space-2);
+}
+#settings-content .settings-form-actions > button { flex: none; }
+#settings-content .settings-reserved { visibility: hidden; }
+#settings-content .settings-item-result {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  margin: 0;
+  color: var(--color-secondary-text);
+  font-size: var(--font-size-secondary);
+  text-align: end;
+}
+#settings-content .settings-item-result[role="alert"] { color: var(--color-warning); }
+@media (width <= 48rem) {
+  #settings-content .settings-host-rows { grid-template-columns: minmax(0, 1fr); }
+  #settings-content .form-actions.settings-form-actions { inline-size: min(100%, var(--settings-control-width)); }
+  /* pyfltr: allow-comment 狭い幅は保存とは別の操作を保存の下の行に分け、その出入りで保存ボタンを動かさない。 */
+  #settings-content .form-actions.settings-form-actions:has(> .settings-form-start) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  #settings-content .form-actions.settings-form-actions > .settings-form-start { grid-area: 2 / 1 / 3 / -1; justify-self: start; }
+  #settings-content .form-actions.settings-form-actions > .settings-item-result { grid-area: 1 / 1; justify-self: end; }
+  #settings-content .form-actions.settings-form-actions > button:not(.settings-form-start) { grid-area: 1 / 2; }
 }

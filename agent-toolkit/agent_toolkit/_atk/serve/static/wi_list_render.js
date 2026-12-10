@@ -1,6 +1,6 @@
 // WI一覧の行・状態・条件の描画と検索パラメーター。
 import {
-  KIND_LABELS, STATE_LABELS, TERMINAL_STATES, byId, entryKey, isPlainPrimaryClick, repositoryCollisionNames, repositoryName, wiState
+  KIND_LABELS, STATE_LABELS, TERMINAL_STATES, byId, entryKey, isPlainPrimaryClick, repositoryName, wiState
 } from "./wi_state.js";
 import {
   BASE_PATH, SERVE_HOST, WI_ROOT, diagnostic, renderList, renderWarnings
@@ -16,7 +16,6 @@ import {
   loadEntries, renderPagination
 } from "./wi_list.js";
 
-function kindLabel(kind) { return KIND_LABELS[kind] || '種別不明'; }
 function unansweredQuestion(entry) {
   return entry.kind === 'uwi' && entry.answered === false && !TERMINAL_STATES.has(entry.state);
 }
@@ -40,24 +39,25 @@ function blockedLabel(entry) {
   return DISPLAY_REASONS[entry.blocked_reason] || entry.blocked_reason;
 }
 
-function updateEntryStateDisplay(entry, button, badge, title) {
+// pyfltr: allow-comment 行のリンクの読み上げは、表示（略称・札）と同じ文字を同じ順で並べる。
+function updateEntryStateDisplay(entry, button, badge, title, repository) {
   const state = displayState(entry);
   const label = entryStateText(entry);
   badge.textContent = label;
   badge.dataset.cooldown = String(state === 'cooldown');
   button.setAttribute(
     'aria-label',
-    [entry.filename, entry.target_repo || '対象なし', KIND_LABELS[entry.kind] || KIND_LABELS.unknown,
-      label, blockedLabel(entry), entry.plan ? 'plan' : '', entry.target_branch ? `系統 ${entry.target_branch}` : '',
-      unansweredQuestion(entry) ? 'unanswered' : '', title]
+    [entry.filename, label, entry.merge_pending === true ? '取り込み待ち' : '', blockedLabel(entry), entry.target_branch,
+      entry.plan ? 'plan' : '', unansweredQuestion(entry) ? 'unanswered' : '',
+      KIND_LABELS[entry.kind] || KIND_LABELS.unknown, repository.textContent, title]
       .filter(Boolean).join('、')
   );
 }
 
 export function refreshCooldownDisplays() {
   clearTimeout(wiState.cooldownTimer);
-  for (const {entry, button, badge, title} of wiState.entryStateDisplays.values()) {
-    updateEntryStateDisplay(entry, button, badge, title);
+  for (const {entry, button, badge, title, repository} of wiState.entryStateDisplays.values()) {
+    updateEntryStateDisplay(entry, button, badge, title, repository);
   }
   if (wiState.currentEntry) {
     byId('detail-state').textContent = entryStateText(wiState.currentEntry);
@@ -121,30 +121,31 @@ export function entrySelectionFromUrl() {
 const COPIED_LABEL_MS = 2000;
 const copiedLabelDeadlines = new Map();
 
-function renderRepositoryCell(cell, entry, collisions) {
+function renderRepositoryCell(cell, entry) {
   const identifier = entry.target_repo_id || entry.target_repo;
-  const name = (wiState.repoNames === null && entry.target_repo_name) || repositoryName(identifier, entry.target_repo);
-  cell.textContent = name;
-  if (typeof identifier === 'string' && collisions.has(name)) {
-    appendTextCell(cell, 'target-repo-identifier secondary-text', identifier);
-  }
+  cell.textContent = (wiState.repoNames === null && entry.target_repo_name) || repositoryName(identifier, entry.target_repo);
+  if (cell.textContent) cell.setAttribute('aria-label', `target_repo: ${cell.textContent}`);
+  else cell.removeAttribute('aria-label');
 }
 
 export function refreshRepositoryDisplays() {
-  const collisions = repositoryCollisionNames();
   const entries = new Map(wiState.entries.map(entry => [entryKey(entry), entry]));
   for (const row of byId('entry-list').querySelectorAll('.entry-row')) {
     const entry = entries.get(row.querySelector('.entry-select')?.dataset.key);
-    if (entry) renderRepositoryCell(row.querySelector('.target-repo-cell'), entry, collisions);
+    if (!entry) continue;
+    renderRepositoryCell(row.querySelector('.target-repo-cell'), entry);
+    const display = wiState.entryStateDisplays.get(entryKey(entry));
+    if (display) updateEntryStateDisplay(display.entry, display.button, display.badge, display.title, display.repository);
   }
-  renderEffectiveConditions(collisions);
+  renderEffectiveConditions();
 }
 
-function renderEntry(entry, collisions) {
+function renderEntry(entry) {
   const item = document.createElement('li');
   item.className = 'entry-row list-row';
   item.dataset.terminal = String(TERMINAL_STATES.has(entry.state));
   item.setAttribute('role', 'row');
+  if (wiState.detailPendingKeys.has(entryKey(entry))) item.setAttribute('aria-busy', 'true');
   const button = document.createElement('a');
   button.href = entryPageUrl(entry);
   button.className = 'entry-select';
@@ -162,11 +163,10 @@ function renderEntry(entry, collisions) {
   const status = appendCell(item, 'status-cell');
   const kind = appendTextCell(item, 'entry-kind', KIND_LABELS[entry.kind] || KIND_LABELS.unknown);
   const targetRepo = appendCell(item, 'target-repo-cell');
-  renderRepositoryCell(targetRepo, entry, collisions);
+  renderRepositoryCell(targetRepo, entry);
   if (entry.target_repo) {
     targetRepo.title = entry.target_repo;
     button.title = entry.target_repo;
-    targetRepo.setAttribute('aria-label', `対象リポジトリ: ${entry.target_repo}`);
   }
   const summaryCell = appendCell(item, 'summary-cell text-clip');
   summaryCell.textContent = summary;
@@ -180,8 +180,8 @@ function renderEntry(entry, collisions) {
   if (entry.target_branch) appendChip(status, 'branch', entry.target_branch).title = `系統: ${entry.target_branch}`;
   if (entry.plan) appendChip(status, 'plan', 'plan');
   if (unanswered) appendChip(status, 'unanswered', 'unanswered').dataset.state = 'warning';
-  updateEntryStateDisplay(entry, button, badge, summary);
-  wiState.entryStateDisplays.set(entryKey(entry), {entry, button, badge, title: summary});
+  updateEntryStateDisplay(entry, button, badge, summary, targetRepo);
+  wiState.entryStateDisplays.set(entryKey(entry), {entry, button, badge, title: summary, repository: targetRepo});
   button.addEventListener('click', event => {
     if (!isPlainPrimaryClick(event) || button.target) return;
     event.preventDefault();
@@ -298,14 +298,13 @@ export function renderEntries(warnings = [], announce = false) {
   const focusedKey = document.activeElement?.classList?.contains('entry-select')
     ? document.activeElement.dataset.key : null;
   wiState.entryStateDisplays.clear();
-  const collisions = repositoryCollisionNames();
-  renderList(list, wiState.entries, entryKey, entry => renderEntry(entry, collisions));
+  renderList(list, wiState.entries, entryKey, renderEntry);
   refreshCooldownDisplays();
   if (focusedKey) {
     (entryButtonForKey(focusedKey) || list.querySelector('.entry-select') || byId('empty-clear-button')).focus();
   }
   renderPagination();
-  renderEffectiveConditions(collisions);
+  renderEffectiveConditions();
   // 除外したファイルは状態を読めず、状態とファイル名では年月の保存先を特定できないため、応答が持つ実際のパスを対象に示す。
   renderListWarnings(warnings.map(item => diagnostic(
     'WI', SERVE_HOST, item.path || `${WI_ROOT} / ${item.state}/${item.filename}`,
@@ -407,28 +406,23 @@ export async function copyAllEntries() {
   }
 }
 
-function renderEffectiveConditions(collisions = repositoryCollisionNames()) {
+function renderEffectiveConditions() {
   const query = buildQuery();
-  const selectedRepository = identifier => {
-    const name = repositoryName(identifier);
-    return collisions.has(name) ? `${name}（${identifier}）` : name;
-  };
   const labels = [];
   if (wiState.displayMode === 'search') {
     const state = query.get('status');
     const period = PERIOD_LABELS[query.get('period')];
-    if (state !== 'all') labels.push(stateLabel(state));
+    if (state !== 'all') labels.push(`state: ${stateLabel(state)}`);
     if (period) labels.push(period);
   }
-  for (const [key, label] of [['q', '検索'], ['type', '種別'], ['answered', '回答'],
-    ['target_repo', '対象リポジトリ'], ['target_branch', '系統'], ['source', 'source'],
-    ['merge_pending', '取り込み'], ['cooldown', 'cooldown']]) {
+  // pyfltr: allow-comment 検索語は検索欄に見えているため再掲しない（入力のたびに行が増えて一覧を押し下げない）。
+  // pyfltr: allow-comment 条件の名前と値は`atk wi list`のオプション（--type・--answered・--merge-branchなど）と同じ語で示す。
+  for (const [key, label] of [['type', 'type'], ['answered', 'answered'],
+    ['target_repo', 'target_repo'], ['target_branch', 'target_branch'], ['source', 'source'],
+    ['merge_pending', 'merge_branch'], ['cooldown', 'cooldown']]) {
     const value = query.get(key);
     if (value && !(value === 'all' && ['type', 'answered'].includes(key))) {
-      const option = {type: KIND_LABELS, answered: {yes: '回答済み', no: '未回答'},
-        merge_pending: {yes: '取り込み待ち', no: '取り込み待ち以外'},
-        cooldown: {yes: 'cooldown中', no: 'cooldown中以外'}}[key]?.[value];
-      labels.push(`${label}: ${key === 'target_repo' ? selectedRepository(value) : option ?? value}`);
+      labels.push(`${label}: ${key === 'target_repo' ? repositoryName(value) : value}`);
     }
   }
   const status = byId('wi-effective-conditions');
@@ -439,14 +433,17 @@ function renderEffectiveConditions(collisions = repositoryCollisionNames()) {
   else copy.removeAttribute('aria-describedby');
 }
 
-export function setDisplayMode(mode) {
+// pyfltr: allow-comment 条件の欄はユーザーが条件検索を選んだ時だけ開く。検索欄への入力で条件検索へ移っても開かず、一覧の位置を動かさない。
+export function setDisplayMode(mode, {openOptions = true} = {}) {
   if (wiState.displayMode !== mode) byId('wi-state-counts').hidden = true;
+  const options = byId('wi-filter-options');
+  const open = mode === 'search' && (openOptions || !options.hidden);
   wiState.displayMode = mode;
   byId('wi-mode-normal').checked = mode === 'normal';
   byId('wi-mode-search').checked = mode === 'search';
   byId('wi-mode-waiting').checked = mode === 'waiting';
-  byId('wi-filter-options').hidden = mode !== 'search';
-  byId('clear-filters-button').hidden = mode !== 'search';
+  options.hidden = !open;
+  byId('clear-filters-button').hidden = !open;
   updateCopyAllScope();
   renderEffectiveConditions();
 }

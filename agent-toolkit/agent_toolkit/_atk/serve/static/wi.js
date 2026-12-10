@@ -155,7 +155,7 @@ function handleSearchInput(event) {
   cancelSearchTimer();
   const operation = beginUserListOperation();
   if (wiState.searchComposing || event?.isComposing) return;
-  setDisplayMode('search');
+  setDisplayMode('search', {openOptions: false});
   wiState.currentPage = 1;
   wiState.pagination.page = 1;
   wiState.searchTimer = setTimeout(() => {
@@ -201,6 +201,10 @@ function bindEvents() {
   });
   byId('wi-mode-search').addEventListener('change', () => {
     void handleFilterChange();
+  });
+  // pyfltr: allow-comment 入力で条件検索へ移った後に条件検索を選び直したら、条件の欄を開く。
+  byId('wi-mode-search').addEventListener('click', () => {
+    if (wiState.displayMode === 'search' && byId('wi-filter-options').hidden) setDisplayMode('search');
   });
   byId('wi-mode-waiting').addEventListener('change', () => {
     byId('search-input').value = '';

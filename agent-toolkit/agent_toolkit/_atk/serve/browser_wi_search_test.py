@@ -59,37 +59,10 @@ async def test_repository_short_names_keep_filter_and_create_identifiers(
     repo_filter = page.locator("#target-filter")
     await expect(repo_filter.locator(f'option[value="{first}"]')).to_have_text("運用")
     await repo_filter.select_option(first)
-    await expect(page.locator("#wi-effective-conditions")).to_contain_text("対象リポジトリ: 運用")
+    await expect(page.locator("#wi-effective-conditions")).to_contain_text("target_repo: 運用")
     await expect(page.locator("#entry-list .entry-select")).to_have_text(["first.md"])
     assert legacy in _entry_path(browser_harness.root, "first.md").read_text(encoding="utf-8")
 
-    repositories[second]["short_name"] = "運用"
-    monkeypatch.setenv(environment_key, json.dumps(repositories))
-    await repo_filter.select_option(second)
-    repo_arrived = asyncio.Event()
-    release_repo = asyncio.Event()
-
-    async def delay_repos(route: playwright.async_api.Route) -> None:
-        response = await route.fetch()
-        repo_arrived.set()
-        await release_repo.wait()
-        await route.fulfill(response=response)
-
-    path = "**/api/repos?status=*"
-    await page.route(path, delay_repos)
-    try:
-        async with page.expect_response(lambda response: "/api/entries?" in response.url and "status=all" in response.url):
-            await page.locator("#state-filter").select_option("all")
-        await repo_arrived.wait()
-    finally:
-        release_repo.set()
-    for repo in (first, second):
-        await expect(repo_filter.locator(f'option[value="{repo}"]')).to_have_text(f"運用（{repo}）")
-    await page.unroute(path, delay_repos)
-    await expect(page.locator("#wi-effective-conditions")).to_contain_text(f"運用（{second}）")
-    await expect(page.locator("#entry-list .entry-select")).to_have_text(["second.md"])
-    await expect(page.locator(".target-repo-identifier")).to_have_text(second)
-    await expect(page.locator(".entry-select")).to_have_attribute("title", second)
     await page.locator("#create-button").click()
     dialog = page.locator("#create-dialog")
     await expect(dialog.locator(f'#create-target option[value="{branch_only}"]')).to_have_text("新規")
@@ -200,7 +173,7 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
     await detail.get_by_role("button", name="削除").click()
     delete_dialog = page.get_by_role("dialog", name="削除の確認")
     await delete_dialog.wait_for(state="visible")
-    await playwright.async_api.expect(delete_dialog.get_by_role("button", name="閉じる")).to_be_focused()
+    await playwright.async_api.expect(delete_dialog.get_by_role("button", name="キャンセル")).to_be_focused()
     await page.keyboard.press("Escape")
     assert await page.locator("#detail-dialog").is_visible()
     await page.keyboard.press("Escape")
@@ -263,9 +236,6 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
     await page.locator("#target-filter").select_option("example/repo")
     await page.locator("#state-filter").select_option("adopted")
     await playwright.async_api.expect(page.locator("#target-filter")).to_have_value("example/repo")
-    await playwright.async_api.expect(page.locator("#target-filter option")).to_have_text(
-        ["すべて", "repo（adopted/repo）", "repo（example/repo）"]
-    )
     await playwright.async_api.expect(page.locator("#empty-state")).to_be_visible()
 
     async with page.expect_response(
@@ -304,27 +274,34 @@ async def test_accessible_workflows_filters_warnings_and_sse_status(browser_harn
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_search_input_opens_filters_only_for_search_mode(browser_harness: _BrowserHarness) -> None:
+async def test_search_input_switches_to_search_mode_without_opening_filters(browser_harness: _BrowserHarness) -> None:
     page = browser_harness.page
     await page.goto(browser_harness.base_url + "/")
     filters = page.locator("#wi-filter-options")
     search = page.get_by_role("searchbox", name="ワークアイテムを検索")
+    search_mode = page.get_by_role("radio", name="条件検索")
     expect = playwright.async_api.expect
     await expect(page.get_by_role("button", name="検索条件", exact=True)).to_have_count(0)
     for width in (1366, 390, 320):
         await page.set_viewport_size({"width": width, "height": 700})
         await expect(filters).to_be_hidden()
+        # pyfltr: allow-comment 入力で条件検索へ移るが、条件の欄は開かず一覧の位置を動かさない。
         await search.press("a")
-        await expect(filters).to_be_visible()
+        await expect(search_mode).to_be_checked()
+        await expect(filters).to_be_hidden()
         await expect(search).to_be_focused()
-        await expect(page.get_by_role("radio", name="条件検索")).to_be_checked()
+        # pyfltr: allow-comment 条件検索を選び直すと条件の欄を開く。
+        await search_mode.click()
+        await expect(filters).to_be_visible()
         await page.locator("#state-filter").select_option("inbox")
         await page.get_by_role("radio", name="判断待ち").check()
         await expect(filters).to_be_hidden()
         await expect(search).to_have_value("")
         await search.press("b")
-        await expect(filters).to_be_visible()
+        await expect(filters).to_be_hidden()
         await expect(search).to_have_value("b")
+        await search_mode.click()
+        await expect(filters).to_be_visible()
         await expect(page.locator("#state-filter")).to_have_value("inbox")
         await page.get_by_role("radio", name="通常表示").check()
         await expect(filters).to_be_hidden()
@@ -412,16 +389,16 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
     await playwright.async_api.expect(page.locator("#wi-mode-normal")).to_be_checked()
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
     await _open_filters(page)
-    await playwright.async_api.expect(page.get_by_label("状態", exact=True)).to_have_value("all")
+    await playwright.async_api.expect(page.get_by_label("state", exact=True)).to_have_value("all")
     await playwright.async_api.expect(page.get_by_label("期間", exact=True)).to_have_value("all")
     await page.get_by_label("ワークアイテムを検索", exact=True).fill("過去の採用項目")
     await playwright.async_api.expect(page.locator(f'.entry-select[data-key="{old_name}"]')).to_be_visible()
     await playwright.async_api.expect(page.locator("#wi-mode-search")).to_be_checked()
-    await page.get_by_label("状態", exact=True).select_option("rejected")
+    await page.get_by_label("state", exact=True).select_option("rejected")
     await playwright.async_api.expect(page.locator("#empty-state")).to_be_visible()
-    await page.get_by_label("状態", exact=True).select_option("adopted")
+    await page.get_by_label("state", exact=True).select_option("adopted")
     await page.get_by_label("期間", exact=True).select_option("8w")
-    await page.locator("#screen-wi").get_by_label("対象リポジトリ", exact=True).select_option("adopted/repo")
+    await page.locator("#screen-wi").get_by_label("target_repo", exact=True).select_option("adopted/repo")
     await playwright.async_api.expect(page.locator(f'.entry-select[data-key="{old_name}"]')).to_be_visible()
     await page.get_by_role("radio", name="通常表示", exact=True).check()
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(4)
@@ -431,7 +408,7 @@ async def test_work_item_search_modes_preserve_conditions_and_clear(browser_harn
     await page.get_by_role("button", name="今すぐ同期", exact=True).click()
     await playwright.async_api.expect(page.locator("#loading-indicator")).to_be_hidden()
     await _open_filters(page)
-    target_filter = page.locator("#screen-wi").get_by_label("対象リポジトリ", exact=True)
+    target_filter = page.locator("#screen-wi").get_by_label("target_repo", exact=True)
     await playwright.async_api.expect(target_filter).to_have_value("adopted/repo")
     await playwright.async_api.expect(page.get_by_label("期間", exact=True)).to_have_value("8w")
     await page.get_by_label("ワークアイテムを検索", exact=True).fill("")
@@ -463,6 +440,9 @@ async def test_clear_search_preserves_keyboard_position(
     search = page.get_by_role("searchbox", name="ワークアイテムを検索", exact=True)
     await search.fill("検索結果にない語" if source == "empty" else "編集対象")
     await playwright.async_api.expect(rows).to_have_count(0 if source == "empty" else 1)
+    if source != "empty":
+        # pyfltr: allow-comment 入力では条件の欄を開かないため、条件検索を選んで欄を開いてからクリアする。
+        await page.locator("#wi-mode-search").click()
     button = page.locator("#empty-clear-button" if source == "empty" else "#clear-filters-button")
     await button.focus()
     await playwright.async_api.expect(button).to_be_focused()
@@ -803,7 +783,7 @@ async def test_cooldown_filter_matches_the_status_badge(browser_harness: _Browse
     await cooldown.select_option("yes")
     await expect(rows.filter(has_text="cooling.md")).to_have_count(1)
     await expect(rows).to_have_count(1)
-    await expect(page.locator("#wi-effective-conditions")).to_contain_text("cooldown: cooldown中")
+    await expect(page.locator("#wi-effective-conditions")).to_contain_text("cooldown: yes")
     await cooldown.select_option("no")
     await expect(rows.filter(has_text="cooling.md")).to_have_count(0)
     await expect(rows.filter(has_text="expired.md")).to_have_count(1)

@@ -203,7 +203,7 @@ async def test_compact_rows_show_hosts_and_dates_beside_the_same_wi(screen_harne
         await page.set_viewport_size({"width": width, "height": 900})
         heights = await rows.evaluate_all("rows => rows.map(row => row.getBoundingClientRect().height)")
         assert len(set(heights)) == 1
-        for suffix, date in (("p-01", "08-04 15:00"), ("p-02", "08-04 15:00"), ("-001", "2025-"), ("-002", "2025-")):
+        for suffix, date in (("p-01", "2026-08-04 15:00"), ("p-02", "2026-08-04 15:00"), ("-001", "2025-"), ("-002", "2025-")):
             tail = page.locator(".session-host > :last-child").get_by_text(suffix, exact=True)
             row = rows.filter(has=tail)
             await playwright.async_api.expect(row.locator(".session-meta")).to_be_visible()

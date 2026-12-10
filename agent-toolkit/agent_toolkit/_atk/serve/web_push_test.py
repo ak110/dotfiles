@@ -1,6 +1,5 @@
 # pylint: disable=protected-access
 
-import argparse
 import base64
 import json
 import logging
@@ -9,7 +8,7 @@ import pytest
 import quart
 import requests
 
-from agent_toolkit._atk.serve import command, web_push
+from agent_toolkit._atk.serve import web_push
 
 ENDPOINT = "https://fcm.googleapis.com/fcm/send/test"
 UWI = {"state": "inbox", "kind": "uwi", "answered": False}
@@ -133,7 +132,7 @@ def test_temporary_failure_retries_and_failed_recipient_remains_pending_after_re
 def test_payload_never_discloses_title_repository_or_body():
     entry = {"filename": "a+b.md", "summary": "# 内部の表題", "target_repo": "秘密のリポジトリ"}
     assert json.loads(web_push._payload(entry)) == {
-        "title": "atk serveに新しい確認がある",
+        "title": "新規未回答UWI",
         "body": "",
         "url": "./?filename=a%2Bb.md",
     }
@@ -208,14 +207,14 @@ def test_encrypts_with_pywebpush_without_following_redirect(tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize(
-    ("statuses", "exit_code", "message"),
+    ("statuses", "delivery"),
     [
-        ([], 0, "購読した端末が無いため送らなかった"),
-        ([500, None], 1, "2台の端末のどれにも送れなかった"),
-        ([500, 201], 0, "1/2台の端末へ送った"),
+        ([], web_push.Delivery(0, 0)),
+        ([500, None], web_push.Delivery(2, 0)),
+        ([500, 201], web_push.Delivery(2, 1)),
     ],
 )
-def test_notify_tells_no_subscription_apart_from_all_failures(tmp_path, monkeypatch, capsys, statuses, exit_code, message):
+def test_send_tells_no_subscription_apart_from_all_failures(tmp_path, monkeypatch, statuses, delivery):
     _fast_retry(monkeypatch)
     monkeypatch.setattr(web_push, "default_directory", lambda: tmp_path)
     push = web_push.WebPush(tmp_path)
@@ -230,5 +229,5 @@ def test_notify_tells_no_subscription_apart_from_all_failures(tmp_path, monkeypa
         return status
 
     monkeypatch.setattr(web_push, "_send", send)
-    assert command._notify(argparse.Namespace(title="オーケストレーターから確認がある", url="/process-loop")) == exit_code
-    assert message in capsys.readouterr()[exit_code]
+    assert web_push.send("process-loopのオーケストレーターの起動が30分失敗し続けている", "/process-loop") == delivery
+    assert delivery.failed == (delivery.subscribed > 0 and delivery.delivered == 0)

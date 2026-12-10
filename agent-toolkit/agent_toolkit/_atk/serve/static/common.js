@@ -34,28 +34,43 @@ globalThis.fetch = async (...args) => {
 document.addEventListener("visibilitychange", reloadForNewAssets);
 
 // 全画面の人向けの時刻表示はこの関数を通し、ブラウザーのローカル時刻で示す。 pyfltr: allow-comment
-const FAST_MODE_LABELS = {auto: "自動判定", true: "高速", false: "通常"};
-export const BOOLEAN_LABELS = {true: "有効", false: "無効"};
-
-const USAGE_LIMIT_WAIT_LABELS = {never: "待たずに次の候補へ進む", "five-hour": "5時間枠の上限だけ待つ", always: "週次枠も含めて常に待つ"};
-
-export function choiceLabels(key, item) {
-  if (key === "codex_fast_mode") return FAST_MODE_LABELS;
-  if (key.endsWith("_usage_limit_wait")) return USAGE_LIMIT_WAIT_LABELS;
-  return item?.choices?.length === 2 && item.choices.includes("true") && item.choices.includes("false") ? BOOLEAN_LABELS : {};
+// pyfltr: allow-comment リポジトリの略称。短縮名が無ければURLの/区切りの末尾を使い、WI画面と設定画面で同じ名前を出す。
+export function repositoryShortName(repo, shortName = "") {
+  return shortName || (typeof repo === "string" ? repo.split("/").at(-1) : "") || "";
 }
 
 // 空欄が正規の値である設定キーと、空欄の時の表示。  // pyfltr: allow-comment
 export const EMPTY_LABELS = {codex_worker_quota_margin_percent: "プランごとの値"};
 
+// pyfltr: allow-comment 値は`atk config show`と同じ表記（true/false、auto、配列はJSON）で示し、和訳しない。CLIが空欄で示す空の値だけを言葉で示す。
 export function valueLabel(key, item, value) {
   if (value == null || value === "") return EMPTY_LABELS[key] ?? "未指定";
-  if (item?.array) return JSON.parse(value).join("、") || "なし";
-  const labels = choiceLabels(key, item);
-  return Object.hasOwn(labels, value) ? labels[value] : String(value);
+  return String(value);
 }
 
-export function formatDisplayTime(value, {weekday = false, seconds = false, monthDay = false, unknown = "不明"} = {}) {
+const USD_FORMAT = new Intl.NumberFormat("ja-JP", {
+  style: "currency", currency: "USD", currencyDisplay: "code", minimumFractionDigits: 2, maximumFractionDigits: 4,
+});
+
+// pyfltr: allow-comment 全画面の費用の表示はこの関数を通し、「USD 1.23」の1つの書式（小数2〜4桁）で示す。
+export function formatUsd(value) {
+  if (!Number.isFinite(value)) return "—";
+  if (value > 0 && value < 0.0001) return "USD 0.0001未満";
+  return USD_FORMAT.format(value);
+}
+
+// pyfltr: allow-comment CLI（`atk wi show`・`atk wi list`）が日時を出す形（秒まで・時差付きのISO8601）。保存値を持たない日時をCLIの表記に並べる時に使う。
+export function formatCliTime(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (value === null || value === undefined || value === "" || Number.isNaN(date.getTime())) return String(value ?? "");
+  const pad = number => String(number).padStart(2, "0");
+  const offset = -date.getTimezoneOffset();
+  const zone = `${offset < 0 ? "-" : "+"}${pad(Math.floor(Math.abs(offset) / 60))}:${pad(Math.abs(offset) % 60)}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}${zone}`;
+}
+
+export function formatDisplayTime(value, {weekday = false, seconds = false, unknown = "不明"} = {}) {
   if (value === null || value === undefined || value === "") return unknown;
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return unknown;
@@ -63,9 +78,42 @@ export function formatDisplayTime(value, {weekday = false, seconds = false, mont
     year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
     second: seconds ? "2-digit" : undefined, hourCycle: "h23",
   }).formatToParts(date).map(item => [item.type, item.value]));
-  if (monthDay) return `${Number(part.month)}月${Number(part.day)}日 ${part.hour}:${part.minute}`;
   const day = weekday ? `(${new Intl.DateTimeFormat("ja-JP", {weekday: "short"}).format(date)})` : "";
   return `${part.year}-${part.month}-${part.day}${day} ${part.hour}:${part.minute}${seconds ? `:${part.second}` : ""}`;
+}
+
+// pyfltr: allow-comment 識別子（コマンド・日時・ホスト名・キーなど）は全画面でこの2つの関数を通し、途中で折らない（行に収まらない長さの時だけ要素の中で折る。規則はapp.cssの.identifier）。
+export function identifierElement(text, tag = "span") {
+  const element = document.createElement(tag);
+  element.className = "identifier";
+  element.textContent = text;
+  return element;
+}
+
+// pyfltr: allow-comment 日本語の文に埋め込まれた英数字の連なり（コマンド、日時、理由のコードなど）を識別子として包む。
+// pyfltr: allow-comment 識別子を次の行へ送る時に行末へ開き括弧、行頭へ閉じ括弧・句読点が残らないよう、直前の開き括弧と直後の閉じ括弧・句読点を同じ単位にまとめる。
+// pyfltr: allow-comment 連なりは区切りの記号（「未確認: …」の`:`など）から始めず、英数字を含まない連なりは識別子にしない。
+const IDENTIFIER_RUN = /([（「『【〔［｛〈《]*)((?![:;,.!?)\]}])[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?)([）」』】〕］｝〉》、。，．：；！？]*)/g;
+
+export function textWithIdentifiers(text) {
+  const source = String(text ?? "");
+  const nodes = [];
+  let last = 0;
+  for (const match of source.matchAll(IDENTIFIER_RUN)) {
+    const [whole, opening, identifier, closing] = match;
+    // pyfltr: allow-comment 記号だけの連なり（「要因 - なし」の`-`など）は識別子にせず、文の一部として扱う。
+    if (!/[0-9A-Za-z]/.test(identifier)) continue;
+    if (match.index > last) nodes.push(source.slice(last, match.index));
+    if (opening || closing) {
+      const unit = document.createElement("span");
+      unit.className = "identifier-unit";
+      unit.append(opening, identifierElement(identifier), closing);
+      nodes.push(unit);
+    } else nodes.push(identifierElement(identifier));
+    last = match.index + whole.length;
+  }
+  if (last < source.length) nodes.push(source.slice(last));
+  return nodes;
 }
 
 // 理由の文言は変えずに、先頭へ画面・ホスト・対象を添える。呼び出す画面は対象の表示名を渡す。

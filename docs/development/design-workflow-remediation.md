@@ -23,7 +23,7 @@
 原因と対象が定まった不良では調査を分ける目的が成立せず、AWIの処理を待ってから直すと投入担当とレーン担当が同じ検証を二重に実行するためである。
 修正は計画の実装と別のcommitにし、両方を終えてから変更範囲の検証を1回実行する。
 認可と修正内容は会話とGitを参照し、確定済みの計画は書き換えない（凍結した計画の扱いは`agent-toolkit/skills/write-plan/SKILL.md`「進め方」）。
-実行レビュー担当へは同じ認可を`review_contract`で渡す（`agent-toolkit:exec-review/SKILL.md`「`review_contract`の生成」の計画外の即時修正）。
+実行レビュー担当へは同じ認可を`review_contract`で渡す（`agent-toolkit:exec-review-conditions/SKILL.md`「`review_contract`の生成」の計画外の即時修正）。
 commitメッセージには計画外の既存不良の修正であることと修正理由だけを書く。
 公開commit本文の読み手は内部の認可記録へ到達できないためである。
 公開工程の開始後も、現在発生中の不良は共通の先送り条件に当たらなければ正式対応へ進め、追加統合後の再公開へ接続する。

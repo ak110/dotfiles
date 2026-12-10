@@ -18,7 +18,7 @@ dotfilesを入れずにagent-toolkitだけを`install-claude.sh`・`install-clau
 付けない起動は、agent-toolkitも更新されたと誤解されないよう、何も変更せず終了コード2で案内して止まる。
 Claude Codeクラウドの`install-claude-cloud.sh`、claude.aiとCowork向けの案内、公開マーケットプレイスへの掲載は維持する。
 
-配送範囲はtoolkitの`agent-toolkit:atk-mode/references/agent-documents.md`、セッション記録はreview-session、内部フラグとhookの実装仕様は開発専用のagent-toolkit-editが所有する。
+配送範囲はtoolkitの`agent-toolkit:atk-mode/references/agent-documents.md`、セッション記録はquery-session-records、内部フラグとhookの実装仕様は開発専用のagent-toolkit-editが所有する。
 混在する文書では、品質を判断する条件と、委譲・表の保存・工程遷移を分ける。
 basics単独のエンドユーザーには、プロジェクトが採用する認可と作業手順を適用する。
 toolkit併用時には、toolkitが自身の運用契約を適用してから、各品質スキルの条件付き資料へ進む。

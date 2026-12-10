@@ -1,5 +1,6 @@
 # pylint: disable=protected-access
 
+from agent_toolkit._testing import isolation
 from agent_toolkit._testing.serve_support import _run_node_ui
 
 
@@ -73,14 +74,16 @@ process.stdout.write(JSON.stringify({
   deleteHidden: elements['delete-button'].hidden,
   decisionHidden: elements['decision-panel'].hidden
 }));
-"""
+""",
+        # pyfltr: allow-comment updated_atはブラウザーの時差で表すため、実行環境の時差に依らないよう子のNodeの時差を固定する。
+        environment={**isolation.build_host_environ(), "TZ": "Asia/Tokyo"},
     )
     assert result == {
         "heading": "adopted",
         "metadata": [
             "answered:true",
-            "target_repo:example/repo",
-            "updated_at:2026-09-04 10:11",
+            "target_repo:repo",
+            "updated_at:2026-09-04T10:11:00+09:00",
         ],
         "editHidden": False,
         "answerHidden": True,

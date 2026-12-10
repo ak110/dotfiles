@@ -5,7 +5,7 @@ from agent_toolkit._plan import review_contract
 
 def test_documented_bullet_condition_table_is_accepted() -> None:
     name = "20261203-000000-001.md"
-    guide = pathlib.Path(__file__).parents[2] / "skills/exec-review/references/review-contract.md"
+    guide = pathlib.Path(__file__).parents[2] / "skills/exec-review-conditions/references/review-contract.md"
     example = guide.read_text(encoding="utf-8").split("例えば、原本に逐語引用1件", 1)[1]
     _intro, conditions, table = example.split("```", 2)
     original = (

@@ -93,8 +93,8 @@ def test_targets_are_process_loop_repositories_with_a_path_in_url_order(
     _Launches(repos).install(monkeypatch)
 
     assert process_loop_intervene.targets() == [
-        {"repo": "example.test/team/alpha", "label": "アルファ", "path": str(second)},
-        {"repo": "example.test/team/zeta", "label": "example.test/team/zeta", "path": str(first)},
+        {"repo": "example.test/team/alpha", "short_name": "アルファ", "path": str(second)},
+        {"repo": "example.test/team/zeta", "short_name": "", "path": str(first)},
     ]
 
 

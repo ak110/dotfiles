@@ -63,6 +63,7 @@ from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import config_resolution as _config_resolution
 from agent_toolkit._atk import usage_refresh as _usage_refresh
 from agent_toolkit._common import (
+    antigravity_cli,
     claude_quota_guard,
     connection_limit,
     display_time,
@@ -109,6 +110,16 @@ def _refresh_claude_quota(role: str) -> None:
         _LOG.warning("Claudeの使用率を取得し直せないため、直近の観測で判定する: %s", error)
 
 
+def check_antigravity_quota(model: str | None) -> None:
+    """agyの観測で`model`の系統の枠が尽きていれば、起動せずに解除の時刻まで候補を外す。  pyfltr: allow-comment"""
+    now = datetime.datetime.now(datetime.UTC)
+    resets_at = _usage_refresh.antigravity_exhausted_until(model, now=now.timestamp())
+    if resets_at is None:
+        return
+    until = datetime.datetime.fromtimestamp(resets_at, datetime.UTC)
+    raise backends.StartCandidateUnavailable(antigravity_cli.describe_quota("観測残量0%", until), retain_until=until)
+
+
 def check_claude_quota(model_type: str) -> None:
     if _config_resolution.PAYG_MODE.get() == "only":
         return
@@ -148,9 +159,10 @@ def check_claude_quota(model_type: str) -> None:
         claude_quota_guard.REASON_PREFIX
         + f"（使用率={used_text}、閾値={threshold:g}%、見込み={forecast_text}、次回リセット={reset_text}）",
         next_action=(
-            "急ぎでない作業は別エンジン候補またはリセット後へ回す。"
-            "緊急のバグ修正など今すぐClaudeで続行する必要があると判断した場合は、"
-            '`start`へ`claude_quota_override="<理由>"`を渡して再実行する。'
+            "新しい作業は別エンジン候補かリセット後へ回す。"
+            "着手済みの作業を完成させる起動（実行レビュー、指摘の修正、再レビューなど）で、止めると使った枠と時間が無駄になり、"
+            "追加の消費が見込みを大きく変えないと判断した場合は、ユーザーに尋ねずに"
+            '`start`へ`claude_quota_override="<理由>"`を渡して再実行する（基準はdelegateスキル「利用枠の配分」）。'
         ),
         scope="launch_engine",
     )
@@ -329,6 +341,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
         unavailable_response: dict[str, Any] | None = None
         unavailable_session: SessionState | None = None
         excluded_session_ids: dict[ModelCandidate, str] = {}
+        excluded_resets: dict[ModelCandidate, datetime.datetime] = {}
         candidate_actions: dict[ModelCandidate, str] = {}
         preferred_codex_quota: dict[str, Any] | None = None
         uncertain_start = False
@@ -430,6 +443,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             await run_file_operation(check_claude_quota, model_type)
                         elif engine == "codex":
                             await codex_weekly_reserve.check_start(model_type)
+                        elif engine == "agy":
+                            await run_file_operation(check_antigravity_quota, model)
                         session = await self._start_until_initialized(
                             engine,
                             delivery_body,
@@ -453,6 +468,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                         else:
                             excluded[candidate] = exc.reason
                             pass_excluded.add(candidate)
+                            if exc.retain_until is not None:
+                                excluded_resets[candidate] = exc.retain_until
                             if exc.next_action:
                                 candidate_actions[candidate] = exc.next_action
                             if engine != "codex" or not candidate_exclusions.codex_quota_exclusion(exc.reason):
@@ -463,6 +480,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                                     candidate,
                                     exc.reason,
                                     now=datetime.datetime.now(datetime.UTC),
+                                    retain_until=exc.retain_until,
                                 )
                         _LOG.warning(
                             "モデル開始前の起動環境が成立しません: engine=%s model_type=%s launch_kind=%s reason=%s",
@@ -588,7 +606,10 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                                 session.session_id,
                                 model_type,
                                 launch_kind,
-                                json.dumps(excluded_candidate_payload(excluded, excluded_session_ids), ensure_ascii=False),
+                                json.dumps(
+                                    excluded_candidate_payload(excluded, excluded_session_ids, excluded_resets),
+                                    ensure_ascii=False,
+                                ),
                                 json.dumps({"engine": engine, "model": model, "effort": effort}, ensure_ascii=False),
                             )
                         session.label = display_label
@@ -618,7 +639,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             preferred_codex_quota = origin
         if unavailable_response is not None:
             assert unavailable_session is not None
-            unavailable_response["excluded_candidates"] = excluded_candidate_payload(excluded, excluded_session_ids)
+            unavailable_response["excluded_candidates"] = excluded_candidate_payload(
+                excluded, excluded_session_ids, excluded_resets
+            )
             unavailable_session.label = display_label
             unavailable_session.prompt = prompt
             unavailable_session.announced = True
@@ -634,12 +657,12 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             unavailable_response["label"] = unavailable_session.label
             return unavailable_response
         if not uncertain_start:
-            await _finish_unstarted_handoff(excluded_candidate_payload(excluded, excluded_session_ids))
+            await _finish_unstarted_handoff(excluded_candidate_payload(excluded, excluded_session_ids, excluded_resets))
         tried = {item: reason for item, reason in excluded.items() if reason != CALLER_EXCLUDED_REASON}
         quota_only = bool(tried) and all(
             candidate_exclusions.quota_exclusion(engine, reason) for (engine, _, _), reason in tried.items()
         )
-        payload = excluded_candidate_payload(excluded, excluded_session_ids)
+        payload = excluded_candidate_payload(excluded, excluded_session_ids, excluded_resets)
         failure = (CandidatesQuotaExhausted if quota_only else ActionableRuntimeError)(
             f"no available model candidates: {model_type}; excluded={payload}",
             next_action="\n".join(

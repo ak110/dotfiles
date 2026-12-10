@@ -155,6 +155,10 @@ ty-args = [
 # lintの自動修正は`make format`（`uv run --frozen pyfltr fast`）のfix段が引き続き担う。
 ruff-format-by-check = false
 shellcheck = true
+# atk serveの画面のJavaScriptだけを、未定義の参照（消した変数の参照の残りなど）の検出に限ってoxlintで検査する。
+# 規則は同じディレクトリの.oxlintrc.jsonで定め、hooksのTypeScriptは対象にしない（型の検査はfunction-hooks-typesが担う）。
+oxlint = true
+oxlint-targets = ["agent-toolkit/agent_toolkit/_atk/serve/static/*.js"]
 shfmt = true
 colloquial-check = true
 # rust/claude-statusline/はCargo.tomlを持つためpyfltrがサブプロジェクトとして検出し、分割した検査は
@@ -223,9 +227,11 @@ colloquial-check-exclude = [
     "scripts/review_eval_draft_cases.json",
     "scripts/review_eval_materials",
 ]
-# textlintのキャッシュはルール実装の更新を識別しないため、毎回現在のルールで検査する。
+# textlint自身のキャッシュ（--cache）はルール実装の更新を識別しないため、引数から外して毎回現在のルールで検査する。
+# pyfltrの結果キャッシュも同じ理由でcommit時には使わない（scripts/pyfltr_precommit.pyのFAST_ARGUMENTS）。
 textlint-args = []
-textlint-fast = false
+# 変更ファイルだけなら数秒で終わり、CIでの失敗が多いためcommit時にも実行する（pyfltrの既定はfalse）。
+textlint-fast = true
 cargo-fmt-fast = false
 cargo-clippy-fast = false
 lychee-exclude = [
@@ -316,8 +322,8 @@ args = ["run", "--frozen", "python", "scripts/check_file_lines.py", "--"]
 targets = ["*"]
 # 診断として解析し、CIの注釈（scripts/ci_annotations.py）へファイルと行を渡す。
 error-pattern = '^(?P<file>.+?):(?P<line>\d+): (?P<severity>error|warning): (?P<message>.+)$'
-# 設定の変更によって全追跡ファイルを調べるため、統合前の検証で実行する。
-fast = false
+# 設定の変更で全追跡ファイルを調べる時も1秒未満で終わり、CIでの失敗が多いためcommit時にも実行する。
+fast = true
 
 [tool.pyfltr.custom-commands.dotfiles-test-copies]
 type = "linter"

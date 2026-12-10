@@ -14,7 +14,9 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
     _BrowserHarness,
+    _observe_screen_requests,
     _open_filters,
+    _wait_wi_initial_load,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _wait_for_detail_reload_deferred
 
@@ -55,7 +57,7 @@ async def test_waiting_view_has_no_repository_select_and_shows_short_names(
     text = "明示名" if named else tail
     await expect(page.locator(f'.entry-row:has([data-key="{filename}"]) .target-repo-cell')).to_have_text(text)
     await expect(page.locator("#screen-wi select:visible")).to_have_count(0)
-    await expect(page.locator("#wi-effective-conditions")).not_to_contain_text("対象リポジトリ")
+    await expect(page.locator("#wi-effective-conditions")).not_to_contain_text("target_repo")
     await expect(page.locator("#wi-state-counts")).to_be_hidden()
     copy = page.get_by_role("button", name="フィルターに一致する全ページをコピー")
     await expect(copy).to_have_text("全ページをコピー")
@@ -207,7 +209,7 @@ async def test_waiting_save_failure_and_external_change_keep_current_input(brows
     await page.goto(harness.base_url + "/")
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
     await page.locator(".entry-select").first.click()
-    await page.get_by_label("質問への回答（必須）", exact=True).fill("入力中の回答")
+    await page.get_by_role("textbox", name="質問への回答", exact=True).fill("入力中の回答")
 
     async def fail_save(route: playwright.async_api.Route) -> None:
         await route.fulfill(status=409, json={"code": "edit_conflict", "error": "外部更新"})
@@ -311,7 +313,10 @@ async def test_waiting_save_response_lost_keeps_confirmation_in_reach(
     name = "20200101-010000-001.md" if lookup_without_retry else "20261128-010000-001.md"
     path = _question(harness.root, name)
     page = harness.page
+    await _observe_screen_requests(page)
     await page.goto(harness.base_url + "/")
+    # pyfltr: allow-comment 合図が遅れた時の取り直しは開いた詳細も読み直すため、初期読み込みを終えてから操作する。
+    await _wait_wi_initial_load(page)
     if lookup_without_retry:
         await page.get_by_role("radio", name="条件検索", exact=True).check()
         await _open_filters(page)

@@ -115,7 +115,8 @@ atk agents effort down <子のsession_id>
 
 ### 利用枠とリセット設定
 
-`atk config usage`で、ClaudeとCodexの残量・回復時刻・最終観測、Codexのreset在庫、Claudeのペース保護状態を確認できる。
+`atk config usage`で、Claude・Codex・agyの残量・回復時刻・最終観測、Codexのreset在庫、Claudeのペース保護状態を確認できる。
+agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、残量0%の系統のモデルは解除まで起動の候補から外す。
 `--refresh`で最新を取り直し、`--json`で詳細を表示する（取得できない枠は不明とし、取得済みの観測は時刻とともに表示する。追加課金使用額、サブスクリプション使用率、トークン推定API料金は別の値である）。
 `atk serve`の利用枠画面では裏で自動再取得され、前回取得できた値は表示に残り、取得できない状態が続いたら「再取得」で取り直せる。
 

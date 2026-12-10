@@ -212,7 +212,7 @@ process.stdout.write(JSON.stringify({
     )
     assert result == {
         "hiddenRepoFields": True,
-        "contentLabel": "show形式テキスト（必須）",
+        "contentLabel": "show形式テキスト",
         "body": {"text": "  show形式テキスト  "},
         "toast": "［WI / node-test / /notes / 項目登録］1件を取り込みました。改名: old.md -> new.md 警告: 依存先が不在",
         "detailOpen": False,

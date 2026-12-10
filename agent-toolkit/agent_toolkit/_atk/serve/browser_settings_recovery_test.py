@@ -54,7 +54,7 @@ async def test_pending_save_blocks_only_the_latest_requested_value(
     field = editor.get_by_label("browser-test", exact=True)
     save = editor.get_by_role("button", name="保存", exact=True)
     expect = playwright.async_api.expect
-    result = editor.locator("[data-row-result]")
+    result = editor.locator(".settings-item-result")
     try:
         await field.fill(expected[0])
         await save.click()
@@ -73,10 +73,11 @@ async def test_pending_save_blocks_only_the_latest_requested_value(
         assert sent == ["first-host"]
     finally:
         release_first.set()
-    await expect(result).to_contain_text(f"保存しました: {expected[-1]}")
+    await expect(result).to_have_text("保存しました。")
+    await expect(field).to_have_value(expected[-1])
     assert sent == list(expected)
     assert config_settings.load_config()["serve_host"] == expected[-1]
-    await expect(page.locator("#settings-unsaved")).to_be_empty()
+    await expect(editor.locator(":scope > summary .settings-draft-state")).to_be_hidden()
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -122,11 +123,12 @@ async def test_settings_periodic_read_preserves_draft_and_reports_a_newer_saved_
     await expect(field).to_be_focused()
     assert await field.evaluate("field => [field.selectionStart, field.selectionEnd]") == [2, 5]
     assert await field.evaluate("control => control.getBoundingClientRect().top") == pytest.approx(field_before, abs=1)
-    await expect(page.locator("#settings-unsaved")).to_contain_text("未保存の変更: 1件")
+    await expect(editor.locator(":scope > summary .settings-draft-state")).to_be_visible()
     assert config_settings.load_config()["serve_host"] == "saved-host"
     await editor.get_by_role("button", name="保存", exact=True).click()
-    await expect(result).to_contain_text("保存しました: draft-host")
-    await expect(page.locator("#settings-unsaved")).to_be_empty()
+    await expect(editor.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect(result).to_have_text("")
+    await expect(editor.locator(":scope > summary .settings-draft-state")).to_be_hidden()
     assert config_settings.load_config()["serve_host"] == "draft-host"
 
 
@@ -135,7 +137,7 @@ async def test_settings_periodic_read_preserves_draft_and_reports_a_newer_saved_
 async def test_saving_over_an_unseen_change_is_rejected_with_the_latest_value(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, next_value: str
 ) -> None:
-    """拒否の後に同じ入力で保存し直すと上書きし、保存済みの値へ戻して保存すると古い失敗だけを消す。  pyfltr: allow-comment"""
+    """拒否の後に同じ入力で保存し直すと上書きし、保存済みの値へ戻すと保存を押せず古い失敗を消す。  pyfltr: allow-comment"""
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
     await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
@@ -150,18 +152,20 @@ async def test_saving_over_an_unseen_change_is_rejected_with_the_latest_value(
     await expect(field).to_have_value("draft-host")
     assert config_settings.load_config()["serve_host"] == "other-host"
     await field.fill(next_value)
-    await editor.get_by_role("button", name="保存", exact=True).click()
+    save = editor.get_by_role("button", name="保存", exact=True)
     if next_value == "draft-host":
-        await expect(editor.locator("[data-row-result]")).to_contain_text("保存しました: draft-host")
+        await save.click()
+        await expect(editor.locator(".settings-item-result")).to_have_text("保存しました。")
     else:
-        await expect(editor.locator(".settings-item-result")).to_have_text("変更はありません。")
+        # pyfltr: allow-comment 保存済みの値へ戻すと保存は押せなくなり、古い失敗の表示も消える。
+        await expect(save).to_be_disabled()
         await expect(editor.get_by_role("alert")).to_have_count(0)
         await expect(editor.locator("[data-row-result]")).to_have_text("")
     assert config_settings.load_config()["serve_host"] == next_value
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_settings_search_and_unsaved_navigation(
+async def test_settings_search_and_unsaved_leave_confirmation(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     page = screen_harness.page
@@ -174,15 +178,10 @@ async def test_settings_search_and_unsaved_navigation(
     await expect(page.locator('[data-setting="execute_model"]')).to_be_hidden()
     await _open_setting(editor)
     await editor.get_by_label("browser-test", exact=True).fill("draft-host")
-    await expect(page.locator("#settings-unsaved")).to_contain_text("未保存の変更: 1件")
+    await expect(editor.locator(":scope > summary .settings-draft-state")).to_be_visible()
     page.once("dialog", lambda dialog: dialog.dismiss())
     await page.get_by_role("navigation", name="画面").get_by_role("link", name="セッション").click()
     await expect(editor.get_by_label("browser-test", exact=True)).to_have_value("draft-host")
-    await search.fill("")
-    await page.get_by_role("button", name="serve_hostへ移動").click()
-    await expect(editor.get_by_label("browser-test", exact=True)).to_be_focused()
-    await page.get_by_role("button", name="未保存の変更を取り消す").click()
-    await expect(page.locator("#settings-unsaved")).to_be_empty()
 
 
 @pytest.mark.parametrize("same_shared", [True, False])
@@ -223,7 +222,8 @@ async def test_shared_setting_has_one_common_row_and_saves_locally(
     await expect(other).to_have_count(0 if same_shared else 1)
     await common.fill("codex:sol/high")
     await editor.get_by_role("button", name="保存", exact=True).click()
-    await expect(editor.locator('[data-host=""] [data-row-result]')).to_contain_text("保存しました: codex:sol/high")
+    await expect(editor.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect(common).to_have_value("codex:sol/high")
     assert posts == [
         ("", {"action": "set", "key": "execute_model", "value": "codex:sol/high", "expected": "claude:sonnet/medium"})
     ]

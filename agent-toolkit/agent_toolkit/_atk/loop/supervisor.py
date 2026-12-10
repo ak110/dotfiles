@@ -18,13 +18,17 @@ import json
 import pathlib
 from typing import Any
 
-from agent_toolkit._atk.loop import judgment, periodic, retention, state_file, supervisor_records
+from agent_toolkit._atk import candidate_exclusions
+from agent_toolkit._atk.loop import judgment, periodic, retention, state_file, supervisor_records, supervisor_streaks
+from agent_toolkit._atk.loop.service import UNIT
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
 from agent_toolkit._atk.loop.supervisor_lines import clock, integration_line, item_line, kept_line, periodic_line
 from agent_toolkit._atk.loop.supervisor_records import (
     DELIVERED,
     DELIVERY_DEADLINE_SECONDS,
     DIRECTIVE_HEADING,
+    FAILURE_PAUSE_SECONDS,
+    FAILURE_WINDOW_SECONDS,
     IN_TURN_RETRY_SECONDS,
     KEPT_HEADING,
     LAUNCH_TIMEOUT_SECONDS,
@@ -47,15 +51,8 @@ WORK_DIRECTORY = "work"
 
 hookはオーケストレーターの判別に使う。
 """
-FAILURE_WINDOW_SECONDS = 3600
 FAILURE_LIMIT = 3
-"""この時間内にこの回数だけオーケストレーターが止まったら、起こし直しを`FAILURE_PAUSE_SECONDS`休む。  pyfltr: allow-comment"""
-FAILURE_PAUSE_SECONDS = 1800
-"""停止の上限に達した後、オーケストレーターの起動を休む時間。休んだ後は失敗を数え直して起動を試す。  pyfltr: allow-comment
-
-起動し直しを続けて費用がかさむのを防ぎつつ、原因が解けたら手作業の再起動なしに復旧させる。
-スーパーバイザーを終えてsystemdに起動し直させると、残った失敗の記録で直後に再び止まり、10秒ごとの試行を繰り返すため、自身で休む。
-"""
+"""`FAILURE_WINDOW_SECONDS`内にこの回数止まったら、起こし直しを`FAILURE_PAUSE_SECONDS`休む。  pyfltr: allow-comment"""
 DISTRIBUTION_QUIET_SECONDS = 600
 DISTRIBUTION_LIMIT_SECONDS = 1800
 """配布物の更新による交代は、最後の変化からQUIETたつか、最初の不一致からLIMITたった後のturnの区切りで行う。
@@ -71,6 +68,10 @@ USAGE_LIMIT_RESUME_GRACE_SECONDS = 600
 agents_serverは解除の直後に会話を再開するため、その再開と重ならない時間を置く。  pyfltr: allow-comment
 """
 LABEL = "オーケストレーター"
+LAUNCH = "launch"
+LAUNCH_LABEL = "オーケストレーターの起動"
+STOPS = "stops"
+STOPS_LABEL = "オーケストレーター"
 UNREACHABLE = "unreachable"
 """agents_serverへ照会できなかった。オーケストレーターが止まったとは見なさず、次の点検で確かめ直す。  pyfltr: allow-comment"""
 
@@ -245,6 +246,11 @@ class Supervisor(Inbox):
         st = self.state
         until = quota.retry_at(now, USAGE_LIMIT_WAIT_SECONDS)
         label = "利用上限" if quota.kind == quota_failure.USAGE_LIMIT else "残高不足"
+        if quota.engine in candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES:
+            # 上限は当たったモデルの系統だけで、agents_serverが候補ごとに外す。  # pyfltr: allow-comment
+            # 同じengineの他のモデルを残して後任を起動する。  # pyfltr: allow-comment
+            print(f"オーケストレーターが{label}で止まった（{quota.engine}の一部のモデル）。後任を起動する", flush=True)
+            return self._begin_handoff(now, distribution, f"オーケストレーターが{label}で止まった（{quota.engine}）")
         if quota.waits or quota.engine is None:
             st.usage_limit_until = until
             self._save()
@@ -402,6 +408,7 @@ class Supervisor(Inbox):
         excluded = self._excluded_engines(now)
         launch = self.ops.start(key, self._arguments(excluded))
         if launch.state == "started" and launch.session_id:
+            self._failure_ended(LAUNCH)
             st.launch_attempt += 1
             st.launch_since = None
             if st.launch_wait_engines is not None:
@@ -410,11 +417,19 @@ class Supervisor(Inbox):
             return launch.session_id, None
         quota, rejected = supervisor_records.launch_quota(launch, excluded)
         if quota:
+            self._failure_ended(LAUNCH)
             # 使える候補が利用上限・残高不足で無い。失敗に数えず、外したengineが回復しうるまで  # pyfltr: allow-comment
             # 起動を試さない。  # pyfltr: allow-comment
-            for engine in rejected:
+            for engine in rejected - candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES:
                 st.rejected_engines[engine] = max(now + USAGE_LIMIT_WAIT_SECONDS, st.rejected_engines.get(engine, 0.0))
             st.launch_wait_until = min(st.rejected_engines.values(), default=now + USAGE_LIMIT_WAIT_SECONDS)
+            # 外れた候補の全てが解除の時刻を持つ時は、最も早い解除か、  # pyfltr: allow-comment
+            # 先に外したengineを戻す時刻まで起動を試さない。  # pyfltr: allow-comment
+            resets_at = supervisor_records.launch_resets_at(launch, excluded)
+            if resets_at is not None and resets_at > now:
+                st.launch_wait_until = min(
+                    [resets_at, *(st.rejected_engines[engine] for engine in excluded if engine in st.rejected_engines)]
+                )
             st.launch_attempt += 1
             st.launch_since = None
             engines = sorted(st.rejected_engines)
@@ -442,6 +457,15 @@ class Supervisor(Inbox):
             st.abandoned.append(key)
         st.launch_attempt += 1
         st.launch_since = None
+        self._failure_continues(
+            now,
+            LAUNCH,
+            LAUNCH_LABEL,
+            supervisor_records.launch_failure_reason(launch, excluded),
+            launch.detail,
+            hint="atk agents listで管理サービスが応答するかと、理由のengineを使えるかを確かめる",
+            stale_after=supervisor_streaks.LAUNCH_FAILURE_STALE_SECONDS,
+        )
         if self._record_failure(now):
             return None, self._failed(now, f"オーケストレーターを起動できない（{launch.state}）: {launch.detail}")
         return None, None
@@ -475,8 +499,20 @@ class Supervisor(Inbox):
     ) -> Outcome:
         st = self.state
         assert st.orchestrator is not None
-        if failure and self._record_failure(now):
+        if not failure:
+            self._failure_ended(STOPS)
+        elif self._record_failure(now):
             self.ops.stop(st.orchestrator)
+            # 休止の後も止まり続けるなら、ユーザーが原因を確かめられるよう1回だけ通知する。  # pyfltr: allow-comment
+            self._failure_continues(
+                now,
+                STOPS,
+                STOPS_LABEL,
+                "起動しても止まる",
+                reason,
+                hint=f"journalctl --user -u {UNIT}で止まった理由を確かめる",
+                stale_after=supervisor_streaks.STOPS_FAILURE_STALE_SECONDS,
+            )
             return self._failed(now, f"オーケストレーターが{FAILURE_LIMIT}回止まった。最後: {reason}")
         st.pending_handoff = {"predecessor": st.orchestrator, "reason": reason, "note": note or ""}
         self._save()
@@ -538,9 +574,9 @@ class Supervisor(Inbox):
             self.directory / "stopped.json",
             json.dumps({"at": now, "detail": detail, "resume_at": st.failure_pause_until}, ensure_ascii=False),
         )
-        resume = clock(st.failure_pause_until)
-        print(f"{detail}。{resume}までオーケストレーターの起動を休み、その後に再び試す", flush=True)
-        self.ops.notify(f"process-loopのオーケストレーターを起動できないため、{resume}まで休んでから再び試す")
+        # 休止の後は自動で試し直し、ユーザーの操作は変わらないため通知しない。  # pyfltr: allow-comment
+        # 同じ理由で起動できない状態が続く時だけ、`_launch`が理由を添えて1回通知する。  # pyfltr: allow-comment
+        print(f"{detail}。{clock(st.failure_pause_until)}までオーケストレーターの起動を休み、その後に再び試す", flush=True)
         return "continue"
 
     def orchestrator_sessions(self) -> set[str]:
@@ -649,7 +685,7 @@ class Supervisor(Inbox):
         delivery = self.ops.send(st.orchestrator, f"[スーパーバイザーから {clock(now)}]\n" + "\n".join(lines))
         # 送信の失敗は交代でも解けないことがあるため、交代をまたいで続いた時間で通知する。  # pyfltr: allow-comment
         if delivery == SEND_FAILED:
-            self._failure_continues(now, "send", "オーケストレーターへの送信", SEND_FAILED)
+            self._failure_continues(now, "send", "オーケストレーターへの送信", SEND_FAILED, show_reason=False)
         else:
             self._failure_ended("send")
         if in_turn and delivery not in DELIVERED:

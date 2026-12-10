@@ -334,7 +334,7 @@ async def test_account_settings_are_edited_in_the_account_section_and_saved_to_t
     )
     guard = _account_row(section, "claude_worker_quota_guard")
     await expect(guard).not_to_have_attribute("open", "")
-    await expect(guard.locator("summary .settings-current-values")).to_have_text("有効")
+    await expect(guard.locator("summary .settings-current-values")).to_have_text("true")
     await expect(_account_row(section, "claude_worker_quota_margin_percent").locator("summary")).to_contain_text("10%")
     assert await guard.locator("summary").evaluate("node => getComputedStyle(node, '::before').content") == '"▸"'
     await _open_account_setting(section, "claude_worker_quota_guard")
@@ -346,7 +346,7 @@ async def test_account_settings_are_edited_in_the_account_section_and_saved_to_t
     await expect(_account_row(section, "claude_usage_limit_wait").locator("form")).not_to_be_visible()
     wait = await _open_account_setting(section, "claude_usage_limit_wait")
     waits = wait.get_by_label("claude_usage_limit_wait", exact=True).locator("option")
-    await expect(waits).to_have_text(["待たずに次の候補へ進む", "5時間枠の上限だけ待つ", "週次枠も含めて常に待つ"])
+    await expect(waits).to_have_text(["never", "five-hour", "always"])
     await expect(guard).to_contain_text("新規起動を止めるか")
     await guard.get_by_label("claude_worker_quota_guard", exact=True).select_option("false")
     await guard.get_by_role("button", name="保存").click()
@@ -356,7 +356,7 @@ async def test_account_settings_are_edited_in_the_account_section_and_saved_to_t
     await expect(guard.get_by_role("button")).to_have_text(["保存"])
     await guard.locator("summary").click()
     await expect(guard.locator("summary")).not_to_contain_text("アカウント別の値")
-    await expect(guard.locator("summary .settings-current-values")).to_have_text("無効")
+    await expect(guard.locator("summary .settings-current-values")).to_have_text("false")
     await guard.locator("summary").click()
     assert json.loads(config.resolve_mutable_setting("account_settings")) == {
         "claude:mail-a": {"claude_worker_quota_guard": "false"}
@@ -376,7 +376,7 @@ async def test_account_settings_are_edited_in_the_account_section_and_saved_to_t
         "codex:codex-shared": {"codex_usage_limit_wait": "always"},
     }
     fast = await _open_account_setting(codex, "codex_fast_mode")
-    await expect(fast.get_by_label("codex_fast_mode", exact=True).locator("option")).to_have_text(["自動判定", "高速", "通常"])
+    await expect(fast.get_by_label("codex_fast_mode", exact=True).locator("option")).to_have_text(["auto", "true", "false"])
 
 
 @pytest.mark.parametrize("width", [1440, 390, 320])
@@ -404,10 +404,9 @@ async def test_official_links_share_the_refresh_row_and_refresh_stays_at_the_rig
         assert boxes["refresh"]["top"] <= boxes["links"][0]["bottom"]
 
 
-_RIGHT_OFFSET = """row => {
-  const right = node => node.getBoundingClientRect().right;
-  const controls = [...row.querySelector(".settings-host-value").children];
-  return row.getBoundingClientRect().right - Math.max(...controls.map(right));
+_LEFT_OFFSET = """row => {
+  const value = row.querySelector(".settings-host-value");
+  return value.firstElementChild.getBoundingClientRect().left - value.getBoundingClientRect().left;
 }"""
 
 
@@ -425,7 +424,7 @@ async def test_account_settings_rows_match_the_settings_screen_rows(
     mode = page.locator('#settings-content details.settings-row[data-setting="claude_code_mode"]')
     await mode.locator(":scope > summary").click()
     await expect(mode.locator(".settings-host-value select").first).to_be_visible()
-    settings_offset = await mode.evaluate(_RIGHT_OFFSET)
+    settings_offset = await mode.evaluate(_LEFT_OFFSET)
     await _shot(page, f"settings-code-mode-open-{width}")
 
     await page.goto(screen_harness.base_url + "/usage")
@@ -435,9 +434,9 @@ async def test_account_settings_rows_match_the_settings_screen_rows(
     await guard.get_by_role("button", name="保存").click()
     await expect(guard.locator('[id$="-status"]')).to_have_text("保存しました。")
     margin = await _open_account_setting(section, "claude_worker_quota_margin_percent")
-    # pyfltr: allow-comment 入力欄は設定画面の同じ種類の行と同じく行の右端に置く。
+    # pyfltr: allow-comment 入力欄は設定画面の同じ種類の行と同じく値の列の左端にそろえる。
     for row in (guard, margin):
-        assert abs(await row.evaluate(_RIGHT_OFFSET) - settings_offset) <= 2
+        assert abs(await row.evaluate(_LEFT_OFFSET) - settings_offset) <= 2
     # pyfltr: allow-comment 余裕幅は2桁の値に見合う幅で右寄せにし、単位を欄の外の右に置く。
     # pyfltr: allow-comment 幅は描画環境のフォントの数字の幅で比べる（emで比べると数字の字幅の違うフォントで外れる）。
     field = await margin.evaluate(
@@ -460,7 +459,7 @@ async def test_account_settings_rows_match_the_settings_screen_rows(
     for row in (guard, margin):
         await row.locator("summary").click()
     # pyfltr: allow-comment 閉じた行は、狭い幅でも項目名と現在値が省略されずに読める。
-    for row, current in ((guard, "有効"), (margin, "10%")):
+    for row, current in ((guard, "true"), (margin, "10%")):
         summary = row.locator("summary")
         await expect(summary.locator(".settings-current-values")).to_be_visible()
         await expect(summary.locator(".settings-current-values")).to_contain_text(current)

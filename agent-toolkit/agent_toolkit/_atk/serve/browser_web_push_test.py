@@ -18,7 +18,9 @@ from agent_toolkit._testing.serve_browser_harness_support import _write_entries 
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_app,
     _isolate_creation_time_index,
+    _observe_screen_requests,
     _serve,
+    _wait_wi_initial_load,
 )
 
 pytestmark = [pytest.mark.browser]
@@ -88,8 +90,11 @@ async def test_worker_displays_notification_without_work_item_page(
               }};
             }})();"""
         )
+        await _observe_screen_requests(page)
         await page.goto(base + "/")
         await playwright.async_api.expect(page.locator("#entry-list .entry-row").first).to_be_visible()
+        # pyfltr: allow-comment 新規UWIの通知は初期読み込みで取った基準との差で決まるため、基準を取り終えてから項目を足す。
+        await _wait_wi_initial_load(page)
         subscribe = page.get_by_role("button", name="閉じていても通知する")
         await playwright.async_api.expect(subscribe).to_be_visible()
         async with page.expect_response(
@@ -134,7 +139,7 @@ async def test_worker_displays_notification_without_work_item_page(
         assert item.encode() not in packet.body
         data = decrypt(packet.body, private_key=receiver_key, auth_secret=auth_secret, version="aes128gcm").decode()
         url = "./?filename=" + item
-        assert json.loads(data) == {"title": "atk serveに新しい確認がある", "body": "", "url": url}
+        assert json.loads(data) == {"title": "新規未回答UWI", "body": "", "url": url}
         await cdp.send(
             "ServiceWorker.deliverPushMessage",
             {
@@ -147,7 +152,7 @@ async def test_worker_displays_notification_without_work_item_page(
             """async url => {
               const registration = await navigator.serviceWorker.getRegistration();
               const notices = await registration.getNotifications();
-              return notices.some(notice => notice.title === 'atk serveに新しい確認がある' &&
+              return notices.some(notice => notice.title === '新規未回答UWI' &&
                 notice.data.url === url);
             }""",
             arg=url,

@@ -2,7 +2,7 @@ import pathlib
 
 from check_exec_review_origin_test import _EXPECTED_CATEGORIES
 
-_VERDICTS_TABLE = pathlib.Path(__file__).resolve().parents[2] / "exec-review" / "references" / "review-record.md"
+_VERDICTS_TABLE = pathlib.Path(__file__).resolve().parents[2] / "exec-review-conditions" / "references" / "review-record.md"
 _VERDICTS_HEADING = "## 条件別判定の区分"
 
 

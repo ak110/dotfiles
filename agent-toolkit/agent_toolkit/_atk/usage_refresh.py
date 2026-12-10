@@ -54,6 +54,7 @@ class _ActivityClock:
 _CLOCK = _ActivityClock()
 _LOG = logging.getLogger("agent-toolkit.usage")
 DISPLAY_REFRESH_INTERVAL_SEC = 300
+_ANTIGRAVITY_DURATIONS = {"weekly": 604_800.0, "5h": 18_000.0}
 _CLAUDE_MAX_SHARED_AGE_SECONDS = 30
 _CLAUDE_USAGE_TIMEOUT_SECONDS = 30
 DISABLE_USAGE_REFRESH_ENV = "AGENT_TOOLKIT_DISABLE_USAGE_REFRESH"
@@ -602,6 +603,10 @@ def refresh(*, quiet: bool = False, environment: Mapping[str, str] | None = None
     except (OSError, RuntimeError, ValueError) as error:
         errors.append(f"Codex: {type(error).__name__}: {error}")
     try:
+        refresh_antigravity()
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        errors.append(f"agy: {type(error).__name__}: {error}")
+    try:
         selected = next(
             item
             for item in claude_connection.candidates("delegate", env=environment).connections
@@ -640,12 +645,16 @@ def refresh_for_display(*, force: bool = False) -> dict[str, Any]:
     return _refresh_locked(force=force, requested_at=time.time())
 
 
-def read_antigravity_usage() -> list[dict[str, Any]]:
+def _antigravity_buckets() -> list[dict[str, Any]] | None:
+    """`agy -p /usage`の系統ごとの枠を返す。agyが無い時と取得を止めた環境ではNoneを返す。  pyfltr: allow-comment
+
+    実測（agy 1.5.27、2026-12-10）では1回4〜5秒で、ターンを起動せず利用枠を消費しない。  pyfltr: allow-comment
+    """
     if refresh_disabled():
-        return []
+        return None
     executable = shutil.which("agy")
     if executable is None:
-        return []
+        return None
     result = process_tree.run_with_timeout(
         [executable, "-p", "/usage", "--output-format=json"],
         env=antigravity_cli.launch_environment(os.environ),
@@ -664,17 +673,18 @@ def read_antigravity_usage() -> list[dict[str, Any]]:
     groups = data.get("groups") if isinstance(data, dict) else None
     if not isinstance(groups, list):
         raise ValueError("Antigravityの構造化利用枠を取得できません")
-    windows = []
+    buckets = []
     for group in groups:
         name = _text(group.get("name")) if isinstance(group, dict) else None
-        buckets = group.get("buckets") if name else None
-        if not isinstance(buckets, list):
+        items = group.get("buckets") if name else None
+        if not isinstance(items, list):
             continue
-        for item in buckets:
+        models = antigravity_cli.group_models(_text(group.get("description")) or "")
+        for item in items:
             if (
                 not isinstance(item, dict)
-                or not _text(item.get("id"))
-                or not _text(item.get("window"))
+                or not (bucket_id := _text(item.get("id")))
+                or not (window := _text(item.get("window")))
                 or not (label := _text(item.get("name")))
             ):
                 continue
@@ -685,17 +695,86 @@ def read_antigravity_usage() -> list[dict[str, Any]]:
                 resets_at = _timestamp(reset) if isinstance(reset, str) else None
             except OverflowError, OSError:
                 resets_at = None
-            windows.append(
+            buckets.append(
                 {
+                    "id": bucket_id,
+                    "window": window,
                     "group": name,
+                    "models": models,
                     "name": label,
+                    "disabled": item.get("disabled") is True,
                     "remaining_fraction": remaining,
                     "resets_at": resets_at if resets_at and resets_at > 0 else None,
                 }
             )
-    if groups and not windows:
+    if groups and not buckets:
         raise ValueError("Antigravityの利用枠に表示できる項目がありません")
+    return buckets
+
+
+def read_antigravity_usage() -> list[dict[str, Any]]:
+    buckets = _antigravity_buckets()
+    return [{key: bucket[key] for key in ("group", "name", "remaining_fraction", "resets_at")} for bucket in buckets or ()]
+
+
+def refresh_antigravity() -> list[usage_observation.QuotaWindow]:
+    """agyの利用枠を取得し、engine`agy`の観測として保存する。agyが無ければ何もしない。  pyfltr: allow-comment
+
+    系統名を`limit_name`、系統に属するモデル名を`group`（`,`区切り）、枠の識別子を`window_id`に置く。
+    """
+    buckets = _antigravity_buckets()
+    if not buckets:
+        return []
+    now = time.time()
+    windows = [
+        usage_observation.QuotaWindow(
+            "agy",
+            antigravity_cli.USAGE_ACCOUNT,
+            bucket["id"],
+            None
+            if bucket["disabled"] or bucket["remaining_fraction"] is None
+            else _number((1 - bucket["remaining_fraction"]) * 100, 100),
+            bucket["resets_at"],
+            now,
+            duration_seconds=_ANTIGRAVITY_DURATIONS.get(bucket["window"]),
+            group=",".join(bucket["models"]) or None,
+            limit_name=bucket["group"],
+        )
+        for bucket in buckets
+    ]
+    _store(windows)
     return windows
+
+
+def antigravity_exhausted_until(model: str | None, *, now: float) -> float | None:
+    """`model`の系統に残量0%で解除が未来の枠があれば、その解除時刻（複数なら最も遅いもの）を返す。  pyfltr: allow-comment
+
+    観測の無いモデルと系統の分からないモデルはNoneを返し、起動を試させる。
+    該当する観測が`DISPLAY_REFRESH_INTERVAL_SEC`より古ければ、早い回復を見落とさないよう取り直してから判定する。
+    """
+    if not model:
+        return None
+
+    def exhausted() -> list[dict[str, Any]]:
+        return [
+            window
+            for window in usage_observation.latest_windows("agy", antigravity_cli.USAGE_ACCOUNT)
+            if model in str(window.get("group") or "").split(",")
+            and isinstance(window.get("used_percent"), (int, float))
+            and window["used_percent"] >= 100
+            and isinstance(window.get("resets_at"), (int, float))
+            and window["resets_at"] > now
+        ]
+
+    windows = exhausted()
+    if windows and min(float(window.get("observed_at") or 0.0) for window in windows) < now - DISPLAY_REFRESH_INTERVAL_SEC:
+        try:
+            refresh_antigravity()
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            _LOG.warning("agyの利用枠を取り直せないため、直近の観測で判定する: %s", error)
+        else:
+            windows = exhausted()
+    return max((float(window["resets_at"]) for window in windows), default=None)
 
 
 def _refresh_locked(

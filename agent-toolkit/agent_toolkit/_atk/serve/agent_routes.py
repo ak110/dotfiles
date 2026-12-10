@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 import quart
 
-from agent_toolkit._atk.serve.agent_records import AgentRecordIndex, agent_ids
+from agent_toolkit._atk.serve.agent_records import AgentRecordIndex, TitleCache, agent_ids, single_record
 from agent_toolkit._atk.serve.sessions_models import SessionsContext
 from agent_toolkit._atk.serve.sessions_remote import _remote_call, is_safe_remote_record_path
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, read_error_response, render_index, safe_base_path
@@ -21,8 +21,8 @@ def _attach_record(
 ) -> None:
     engine = row.get("engine")
     candidates = [record for record in records.get(row["id"], []) if not engine or engine == record["engine"]]
-    if len(candidates) == 1:
-        row["record"] = {**candidates[0], "host": host}
+    if (record := single_record(row, records)) is not None:
+        row["record"] = {**record, "host": host}
     elif engine and engine not in {"claude", "codex"}:
         row["record_error"] = "このエンジンの記録はセッション画面で扱いません。"
         row["record_unsupported"] = True
@@ -42,6 +42,7 @@ def _empty_listing(_include_terminated: bool) -> list[dict[str, typing.Any]]:
 def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: AgentListing | None) -> None:
     failures: dict[str, str] = {}
     record_index = AgentRecordIndex()
+    titles = TitleCache()
 
     @app.get("/agents")
     async def agents_index() -> quart.Response:
@@ -118,4 +119,6 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
             _attach_record(row, records, host or context.hostname, unavailable=unavailable)
             for child in row["children"]:
                 _attach_record(child, records, host or context.hostname, unavailable=unavailable)
+        if host is None:
+            await asyncio.to_thread(titles.attach, roots)
         return json_no_store({"roots": roots})

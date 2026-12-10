@@ -451,7 +451,7 @@ async def test_session_line_link_survives_record_notification_during_open(screen
         assert requested == 1
         release_open.set()
         await expect(title).to_contain_text("通知による初回表示")
-        await expect(usage).to_contain_text("$0.22")
+        await expect(usage).to_contain_text("USD 0.22")
         await expect(markers).to_have_count(2)
         await expect(markers.first).to_be_in_viewport()
         assert await main.evaluate(
@@ -461,7 +461,7 @@ async def test_session_line_link_survives_record_notification_during_open(screen
         await main.evaluate("element => { element.scrollTop = 0; }")
         await notify_record_change()
         await expect(title).to_contain_text("再取得済み")
-        await expect(usage).to_contain_text("$0.33")
+        await expect(usage).to_contain_text("USD 0.33")
         await expect(markers).to_have_count(2)
         assert await main.evaluate("element => element.scrollTop") == 0
     finally:

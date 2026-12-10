@@ -3,11 +3,15 @@
 import json
 import pathlib
 import time
+from collections.abc import Mapping
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from agent_toolkit._atk import config, config_resolution, config_usage, usage_refresh
 from agent_toolkit._common import (
+    antigravity_cli,
     display_time,
     payg_budget,
     usage_forecast,
@@ -147,6 +151,7 @@ def test_usage_refresh_displays_observed_quota_and_reset_inventory(
     assert _main(tmp_path, "config", "usage", "--refresh") == 0
     lines = capsys.readouterr().out
     assert "観測残量=80%" in lines and "次回リセット=" in lines and "枠の観測=" in lines
+    assert "見込み=" in lines and "稼働中の消費速度=" in lines and "ペース=" not in lines
     assert "Codex リセット権 在庫: 2回" in lines
     assert _main(tmp_path, "config", "usage", "--json") == 0
     details = json.loads(capsys.readouterr().out)
@@ -574,3 +579,87 @@ def test_value_less_five_hour_event_keeps_a_reached_window_reached(monkeypatch: 
     observed = usage_observation.snapshot(include_history=False)
     profile = usage_settings.read_metadata("claude")
     assert config_resolution.claude_cli_subscription_pressure(observed, profile, event_at) == "reached"
+
+
+_AGY_USAGE = {
+    "status": "SUCCESS",
+    "command": {
+        "name": "usage",
+        "data": {
+            "groups": [
+                {
+                    "name": "Gemini Models",
+                    "description": "Models within this group: Gemini 4 Neon, Gemini 4 Carbon",
+                    "buckets": [
+                        {
+                            "id": "gemini-weekly",
+                            "name": "Weekly Limit Remaining",
+                            "window": "weekly",
+                            "remaining_fraction": 0.25,
+                            "reset_time": "2026-12-13T06:51:11Z",
+                        },
+                    ],
+                },
+                {
+                    "name": "Claude and GPT models",
+                    "description": "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5",
+                    "buckets": [
+                        {
+                            "id": "3p-weekly",
+                            "name": "Weekly Limit Remaining",
+                            "window": "weekly",
+                            "remaining_fraction": 0,
+                            "reset_time": "2026-12-15T14:15:37Z",
+                        },
+                        {
+                            "id": "3p-5h",
+                            "name": "Five Hour Limit Remaining",
+                            "window": "5h",
+                            "disabled": True,
+                            "remaining_fraction": 1,
+                        },
+                    ],
+                },
+            ]
+        },
+    },
+}
+
+
+def observe_agy_usage(monkeypatch: pytest.MonkeyPatch, report: Mapping[str, Any] = _AGY_USAGE) -> None:
+    with monkeypatch.context() as patch:
+        patch.delenv(usage_refresh.DISABLE_USAGE_REFRESH_ENV, raising=False)
+        patch.setattr(usage_refresh.shutil, "which", lambda _name: "agy")
+        patch.setattr(
+            usage_refresh.process_tree,
+            "run_with_timeout",
+            lambda _argv, **_kwargs: SimpleNamespace(returncode=0, stdout=json.dumps(report)),
+        )
+        usage_refresh.refresh_antigravity()
+
+
+def test_config_usage_shows_agy_groups_with_remaining_and_reset(tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(time, "time", lambda: 1_796_700_000.0)
+    observe_agy_usage(monkeypatch)
+
+    assert _main(tmp_path, "config", "usage") == 0
+
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("agy · ")]
+    assert [line.split("、")[0] for line in lines] == [
+        "agy · 週 · Claude and GPT models: 観測残量=0%",
+        "agy · 週 · Gemini Models: 観測残量=25%",
+        "agy · 5時間 · Claude and GPT models: 観測残量=不明",
+    ]
+    windows = usage_observation.latest_windows("agy", antigravity_cli.USAGE_ACCOUNT)
+    assert {window["window_id"]: window["group"] for window in windows} == {
+        "gemini-weekly": "gemini-4-neon,gemini-4-carbon",
+        "3p-weekly": "claude-opus-5-5,claude-sonnet-5-5",
+        "3p-5h": "claude-opus-5-5,claude-sonnet-5-5",
+    }
+
+
+def test_serve_usage_snapshot_leaves_agy_to_its_direct_display(monkeypatch) -> None:
+    """`atk serve`の画面はagyを直接取得して出すため、観測の窓を重ねない。  pyfltr: allow-comment"""
+    observe_agy_usage(monkeypatch)
+    snapshot = config_usage.usage_display_snapshot(usage_observation.snapshot(include_history=True), {})
+    assert not [window for window in snapshot["windows"] if window["engine"] == "agy"]

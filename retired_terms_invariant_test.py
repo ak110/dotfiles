@@ -280,6 +280,8 @@ _RETIRED_TERMS = (
                 line_exact="成果物を使う人自身が読むガイドの見出しや案内では「利用者向け」も使える。",
             ),
             _AllowedLocation("docs/development/concepts*.md", "新しい説明文に使わず"),
+            # ユーザーの要求の原文の引用（2026年12月9日）  # pyfltr: allow-comment
+            _AllowedLocation("docs/development/concepts*.md", "「atk serve以外のGUIもちゃんと利用者を考慮して"),
             _AllowedLocation(
                 "docs/development/concepts*.md",
                 line_exact=(

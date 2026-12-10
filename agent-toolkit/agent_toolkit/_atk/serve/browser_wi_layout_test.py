@@ -80,7 +80,8 @@ async def test_work_item_shows_cooldown_but_opens_detail_for_deadline(browser_ha
         for fragments in geometry["bounds"]
     ), geometry
     await row.locator(".entry-select").click()
-    await expect(page.locator("#detail-metadata")).to_contain_text("2099-01-02T00:00:10+00:00")
+    # pyfltr: allow-comment 詳細のキーと値の欄は`atk wi show`と同じ保存値で示す（一覧の列は共通の日時の書式）。
+    await expect(page.locator("#detail-metadata")).to_contain_text("cooldown_until2099-01-02T00:00:10+00:00")
 
 
 @pytest.mark.cpu_limit(
@@ -158,9 +159,7 @@ async def test_mobile_wi_list_starts_with_identifiable_entries(browser_harness: 
     table = page.get_by_role("table", name="ワークアイテム一覧", exact=True)
     expect = playwright.async_api.expect
     await expect(page.locator("#clear-filters-button")).to_be_hidden()
-    await expect(table.get_by_role("columnheader")).to_have_text(
-        ["ファイル名", "ラベル", "種別", "リポジトリ", "タイトル", "操作"]
-    )
+    await expect(table.get_by_role("columnheader")).to_have_text(["filename", "labels", "type", "target_repo", "title", "操作"])
     await expect(row.get_by_role("cell")).to_have_count(6)
     await expect(row.locator("time.row-update-time")).to_have_count(0)
     assert await row.locator(".entry-select").evaluate(
@@ -178,15 +177,23 @@ async def test_mobile_wi_list_starts_with_identifiable_entries(browser_harness: 
     assert row_box is not None
     kind_box = await row.locator(".entry-kind").bounding_box()
     assert kind_box is not None
-    assert filename_box["x"] < status_box["x"] < kind_box["x"] < target_box["x"] < summary_box["x"]
+    # pyfltr: allow-comment 狭幅では行を段に組み（ファイル名／ラベル・種別・リポジトリ／タイトル）、
+    # pyfltr: allow-comment 横スクロールせずに全ての列を読める。
+    assert filename_box["y"] < status_box["y"] < summary_box["y"]
+    assert abs(status_box["y"] - kind_box["y"]) < status_box["height"]
+    assert abs(status_box["y"] - target_box["y"]) < status_box["height"]
+    assert status_box["x"] < kind_box["x"] < target_box["x"]
+    assert all(
+        row_box["x"] <= box["x"] and box["x"] + box["width"] <= row_box["x"] + row_box["width"] + 1
+        for box in (filename_box, kind_box, status_box, target_box, summary_box)
+    )
     await expect(row.locator(".state-badge")).to_be_in_viewport(ratio=1)
     assert all(
         row_box["y"] <= box["y"] < row_box["y"] + row_box["height"]
         for box in (filename_box, kind_box, status_box, target_box, summary_box)
     )
-    await playwright.async_api.expect(row.locator(".filename-cell")).to_be_in_viewport()
-    await row.locator(".summary-cell").scroll_into_view_if_needed()
-    await playwright.async_api.expect(row.locator(".summary-cell")).to_be_in_viewport()
+    for cell in (".filename-cell", ".summary-cell", ".target-repo-cell"):
+        await playwright.async_api.expect(row.locator(cell)).to_be_in_viewport()
     assert row_box["y"] >= 0
     assert row_box["y"] + row_box["height"] <= 844
 
@@ -519,3 +526,21 @@ async def test_work_item_filename_is_a_readable_title_in_both_dialogs(screen_har
     await page.locator("#files .pane-item").filter(has_text=screen_harness.plan_path.name).click()
     await page.locator("#preview").get_by_role("link", name=filename, exact=True).click()
     await check_title(page.locator(".wi-reference-dialog"))
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_row_link_reads_out_the_shown_repository_name(browser_harness: _BrowserHarness) -> None:
+    """一覧の行のリンクとリポジトリのセルは、表示と同じ文字を読み上げ、画面に出ないURLを読ませない。  pyfltr: allow-comment"""
+    page = browser_harness.page
+    _entry_path(browser_harness.root, "20251201-235500-009.md").write_text(
+        "---\ntype: awi\nstate: inbox\ntarget_repo: example.test/team/solo\n---\n\n# 略称だけの行\n", encoding="utf-8"
+    )
+    await page.set_viewport_size({"width": 1280, "height": 840})
+    await page.goto(browser_harness.base_url + "/")
+    row = page.locator(".entry-row").filter(has=page.get_by_text("20251201-235500-009.md", exact=True))
+    cell = row.locator(".target-repo-cell")
+    await playwright.async_api.expect(cell).to_have_text("solo")
+    label = await row.locator(".entry-select").get_attribute("aria-label") or ""
+    assert "solo" in label.split("、"), label
+    assert "example.test" not in label, label
+    assert await cell.get_attribute("aria-label") == "target_repo: solo"

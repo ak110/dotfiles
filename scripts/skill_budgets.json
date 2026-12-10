@@ -14,14 +14,13 @@
     "agent-toolkit/skills/delegate": 118000,
     "agent-toolkit/skills/draft-wi": 80000,
     "agent-toolkit/skills/exec-review": 60000,
+    "agent-toolkit/skills/exec-review-reviewer": 50000,
     "agent-toolkit/skills/process-loop": 12000,
     "agent-toolkit/skills/process-wi": 60000,
     "agent-toolkit/skills/report-to-user": 40000,
     "agent-toolkit/skills/review-session": 60000
   },
   "allowances": {
-    "agent-toolkit/skills/draft-wi": 224506,
-    "agent-toolkit/skills/exec-review": 150365,
-    "agent-toolkit/skills/review-session": 164268
+    "agent-toolkit/skills/draft-wi": 224506
   }
 }

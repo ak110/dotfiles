@@ -103,7 +103,7 @@ def _payload(entry: dict) -> str:
     # 通知はブラウザーの配信サービスを通りロック画面にも出るため、WIのタイトルと対象リポジトリを載せない。 pyfltr: allow-comment
     return json.dumps(
         {
-            "title": "atk serveに新しい確認がある",
+            "title": "新規未回答UWI",
             "body": "",
             "url": "./?" + urlencode({"filename": entry["filename"]}),
         },

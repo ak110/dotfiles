@@ -11,7 +11,7 @@
 | 対象 | コマンド・場所 |
 | --- | --- |
 | 製品の`atk serve`を合成データで隔離起動する | 空のディレクトリを先に作り、`uv run --frozen python -m agent_toolkit._testing.serve_browser_manual cli <その空のディレクトリの絶対パス> --port <空きポート>`。`http://127.0.0.1:<空きポート>/`を開く。中身のあるディレクトリは拒否される |
-| 製品のCLIを通さず、画面の試験と同じ試験用アプリを合成データで起動する | 同コマンドの `cli` を `fixture` にした形式（空のディレクトリの要件と確認先は同じ） |
+| 製品のCLIを通さず、画面の試験と同じ試験用アプリを合成データで起動する | 同コマンドの `cli` を `fixture` にした形式（空のディレクトリの要件と確認先は同じ）。2台目のホストは応答を合成し、`ssh`は記録して失敗する代わりに置き換えるため、起動ログに接続の失敗が出る |
 | Chromiumとシステム依存、Ubuntu/Debian用PowerShell | `make setup-browser`、 `make setup-pwsh`（端末所有者向け） |
 | ブラウザーバイナリ | `~/.cache/ms-playwright` |
 | Trace Viewer | `uv run --frozen playwright show-trace <trace.zipの絶対パス>` |
@@ -19,5 +19,6 @@
 手動の起動は`timeout <秒> uv run ...`で包んで背景で起動し、同じシェルで直後に`$!`でその`timeout`のPIDを控える。
 止める前に`ps`でそのPIDの子孫（`uv`、`python`、`--isolated-child`付きの`python`）のPIDも控え、`timeout`のPIDだけへ`kill`を送り、控えた全PIDが終わったことを確かめてから一時領域を回収する。
 パターン一致の`pkill`・`killall`はhookが遮断する。
+`atk serve`は静的資産（`agent-toolkit/agent_toolkit/_atk/serve/static/`）を起動時に読み込むため、資産を変えたら描画を確かめる前に手動の起動を止めて起動し直す。
 
 ローカルの失敗証拠はmanaged-tempの保持期限内、CIではブラウザー失敗証拠のartifactにある。

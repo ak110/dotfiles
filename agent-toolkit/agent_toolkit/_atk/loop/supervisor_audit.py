@@ -80,7 +80,7 @@ class Audits(FailureStreaks):
             launch = self.ops.start(key, self._audit_arguments())
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(f"監査役の起動（{key}）を受け付けさせられない: {error}。次の点検で同じ起動を照会し直す", flush=True)
-            self._failure_continues(now, AUDIT_QUERY, AUDIT_QUERY_LABEL, type(error).__name__, str(error))
+            self._failure_continues(now, AUDIT_QUERY, AUDIT_QUERY_LABEL, type(error).__name__, str(error), show_reason=False)
             return
         self._failure_ended(AUDIT_QUERY)
         if launch.state == "started" and launch.session_id:
@@ -110,7 +110,9 @@ class Audits(FailureStreaks):
                 launch = self.ops.start(key, self._audit_arguments())
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 print(f"見限った監査役の起動（{key}）を照会できない: {error}。次の点検で照会し直す", flush=True)
-                self._failure_continues(now, AUDIT_QUERY, AUDIT_QUERY_LABEL, type(error).__name__, str(error))
+                self._failure_continues(
+                    now, AUDIT_QUERY, AUDIT_QUERY_LABEL, type(error).__name__, str(error), show_reason=False
+                )
                 kept[key] = since
                 continue
             self._failure_ended(AUDIT_QUERY)

@@ -66,6 +66,7 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 ## atk serveの画面と実ブラウザー
 
 画面の配置は次に従い、実装前とユーザビリティレビューで通常幅・狭幅を同種画面と比べる。
+画面と通知（`atk serve`の画面とWeb Push、hookが出す画面）を作る・直す前と、その委譲・レビューの起動では、`docs/development/concepts-user-entrypoints.md`の「ユーザー像」「画面の表示」と本節の絶対パスを画面方針の原本として渡す。
 
 - 端末ごとの比較・編集は1端末1行にし、切替ドロップダウンで代用しない（一覧のフィルター、狭幅での移動、作成先を1つ選ぶ入力は別）。
   同じアカウントの複数の端末の値は1つにまとめ、合算できない時は理由を添える。
@@ -76,7 +77,7 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 - 隠すと判断や操作が速くなる長い内容だけを折り畳み、常に使う操作や短い情報は題名や操作の行へまとめる。
 - 表は列ごとの典型的な長さで幅を割り当て、短い値は長文の列の幅を奪わないよう別の列の補足へまとめ、同時に値を持たない列は1列にまとめる。
 
-UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザー試験を変えたら、`make test-browser`と同条件で影響操作を確かめ、表示と最終の保存結果を区別して検収する。
+UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザー試験を変えたら、`make test-browser`と同条件で影響操作を確かめ、代表操作をテストの入力とassertionへ対応付け、表示と最終の保存結果を区別して検収する。
 試験の対応と起動例は`.claude/skills/develop-dotfiles/references/browser.md`にある。
 レーンは本書「レーンのブラウザー受入」を使い、全量と統合の判定はCIの`browser-e2e`に任せる。
 
@@ -106,6 +107,7 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 3. 信頼登録後にルートの`make sync`で専用のルート`.venv`を`uv.lock`と`.python-version`に合わせ、`agent-toolkit/`には別の仮想環境を作らない。
    PyPIの名前解決に失敗し、許可されたローカルキャッシュ（`pyproject.toml`の`[tool.uv] sources`のGitHubのタグの依存を含む）が使える時だけ`UV_OFFLINE=1 make sync`を試し、後続のuvにも同じ値を渡す。
    同期できなければ依存する検証を未実施とする。
+   Makeの外からuvを起動する時も、この専用環境を使うことを確かめる。
 4. 変更した`atk`を動かす担当とその委譲先・入れ子の操作へ、対象worktreeの`agent-toolkit/scripts/atk`の絶対パスを渡し、`info`のrootで照合する。
    `agents_server`を直接動かす時は親子とも通常の世代登録簿と分ける（解決順と環境変数は`.claude/skills/develop-dotfiles/references/worktree.md`）。
 5. プロセス終了後にrun-commandsの`finish`で回収し、変更・合成コミットを捨てる時だけ`--discard`を使う。
@@ -146,7 +148,8 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 - 横断テスト: 通常の`pyfltr`実行に`pytest-always-targets`で加わり、横断テストだけなら`uv run --frozen pyfltr fast --commands=pytest`（対象を渡さず、リポジトリルートで1回）で実行する。
   レーンとimplementでは本書「実行の記録と検証範囲」の手順6の`--review-static`が全件実行するため選び直さない。
   同じパッケージ内の複数のモジュールから呼び出し元などを列挙する試験は名前で選ばれないため、列挙範囲が変われば含める。
-- コミットフックはステージ済みファイルの整形・軽量なlint・構文チェック・秘密鍵検出だけを行い、pytestとリポジトリ全体の検査は変更範囲の`pyfltr run`とCIが担う。
+- コミットフックはステージ済みファイルの整形・軽量なlint・構文チェック・秘密鍵検出に加え、変更ファイルのtextlint・文書量の上限（file-lines）と、変更に当たる形式検証の記録を照合する。
+  pytestとリポジトリ全体の検査は変更範囲の`pyfltr run`とCIが担う。
   Rustの`cargo fmt --check`と`cargo clippy`は対象クレートで手動実行するか、CIの`rust-lint`で確かめる。
 - 重要経路の台帳（`scripts/golden_paths.json`）の`tests`はルートからの相対のnode IDのため、ルートをcwdにして実行する。
 - 手順を通す試験は`agent-toolkit/agent_toolkit/_atk/process_flow_*e2e_test.py`と`agent-toolkit/agent_toolkit/_agents_server/delegation_flow_e2e_test.py`である。
@@ -226,6 +229,7 @@ Codexで共有枠を取るpyfltr検証は、操作例2（`.claude/skills/develop
 2. 自動修正は`make format`（`uv run --frozen pyfltr fast`）、調査と計測は`--no-fix`を使い、commitの前に整形と生成物の更新を済ませて内容を確定する。
    分岐の効果を確かめる差分は`git diff --no-ext-diff --src-prefix=a/ --dst-prefix=b/`で保存し、`git apply`・`git apply -R`で適用・復元する（`diff.noprefix=true`でも解決できる形）。
 3. 変更したPythonファイルのコメントは、重い検証やcommitの前に`uv run --frozen python -m pyfltr.comment_check <変更したPythonファイル...>`で確かめる。
+   ソースの初回編集では代表ファイル1件で検査が対象へ到達したかと診断の有無を別々に確かめ、違反を直してから同じ書き方を他のファイルへ展開する（対象の限定に失敗しても全体へ広げず、未実行と診断なしを区別する）。
 4. commitする内容を確定してから、変更範囲の型・lintとpytestを実行し、失敗を直したら同じ形で実行し直す。
    `develop`・`master`・`main`以外のブランチ（レーンと内部群の作業ブランチ）では`--no-always-targets`を付け、変更ファイルと、変更が壊しうると分かっている試験を実行する。
    候補のCI全体を待つかは本書「統合の最終検証」の手順2で判定し、条件外でも`--required-only`なしで実行してよい。
@@ -272,7 +276,7 @@ Codexで共有枠を取るpyfltr検証は、操作例2（`.claude/skills/develop
   正常時にも既定を超える試験は先に短縮を検討し、実境界の検証に時間が要るなら手元の所要から`pytest.mark.timeout`で個別に指定する。
   共通プラグインは短い個別の値を`PYTEST_TIMEOUT`か`--timeout`の値まで引き上げるため、CIの遅さに合わせて個別の値を足したり上げたりしない。
 
-CI workflowの全体の改善判断値は、実行開始から必須ジョブの終了までの実時間10分（キュー待ちと承認待ちは除く）とし、公開とPRの検収の担当は律速ジョブの準備・本体・終了処理の内訳を記録して、超えたら原因を調べる。
+CI workflowの全体の改善判断値は、実行開始から必須ジョブの終了までの実時間10分（キュー待ちと承認待ちは除く。以前の同じworkflowの成功実績8〜9分に余裕を持たせた値）とし、公開とPRの検収の担当は律速ジョブの準備・本体・終了処理の内訳を記録して、超えたら原因を調べる。
 
 `ci.yaml`・`audit.yaml`・`release-statusline.yaml`の各ジョブの`timeout-minutes`は遅延を失敗として検出する上限である。
 値は同じジョブ（OS・行列・所有の有無）の直近60 runの正常完了（実処理のstepを実行した成功）の最大所要時間に、その50%と60秒の大きい方を加えて分単位に切り上げる。
@@ -292,7 +296,7 @@ pytestの分割間で所要に偏りがあれば本書「pytest分割の所要�
 本節と次の2節は、dotfilesでその比較に使う事実と、事実が変わらない間の既定の選択を示す。
 
 - `atk lane integrate`は、Git統合を伴う統合のたびに統合時の検証（`scripts/pyfltr_precommit.py --integration`。lintと試験の対象は次の行の参照先）を実行し、同じHEADの成功を再利用しない。
-  pytestは変わった試験と常時対象だけを実行し（暫定）、失敗後に直した候補の再実行は、前回の記録を受けて前回の失敗とその後に変わった試験へ絞る。
+  pytestは変わった試験と常時対象だけを実行し（暫定）、失敗後に直した候補の再実行は、前回の記録を受けて前回の失敗とその後に変わった試験へ限定する。
   試験の選定条件と例外、全体へ戻る条件、所要の観測は`.claude/skills/develop-dotfiles/references/verification-publishing.md`「統合時の検証の実装と観測」だけに置く。
 - 統合の後に`develop`へpushしたcommitのCIが全体を検証し、developを追跡するホストはCI成功の後に`update-dotfiles`で反映する。
   `develop`のCIの失敗はホストを壊さず、修正をレーンで次のpushへ入れる。
@@ -329,7 +333,7 @@ uv run --frozen pytest -q -n 4 skill_reference_form_invariant_test.py agent_tool
 ```
 
 合成後はcommitのhookを通らないため、生成物の同期は生成し直して差分が出ないことで確かめる。
-一方のレーンが消した・改名したファイルや定義を他方のレーンの変更が参照する不整合は各レーンの検証では見えないため、残った参照を2つの検査で探す（所要は合わせて数秒）。
+一方のレーンが消した・改名したファイルや定義を他方のレーンの変更が参照する不整合は各レーンの検証では確認できないため、残った参照を2つの検査で探す（所要は合わせて数秒）。
 見出し参照の試験は移った節への参照の失効を、`_hooks`の試験は通知と期待値の参照文字列のずれを検出する（高負荷時で約2分）。
 
 ## 公開前の検証
@@ -358,6 +362,7 @@ push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に�
    その行が無い終了0（別のバージョンか版の分からない型が混じる）は暫定であり、同じバージョンの型で再実行する（できなければ暫定の結果と理由を返す）。
    同じtreeの成功を再利用する時は、その行の版が今の`claude --version`と同じことを確かめ、異なれば再実行する。
 3. `uv run --frozen pyfltr run --commands=claude-plugin-validate`を実行し、結果を確かめてから公開へ進む。
+   CIがこの検査を無効にするのは、`claude` CLIをCIへ安定して導入できないためである（commit `e65d480537`）。
    CIとローカルの担当の一覧は`.claude/skills/develop-dotfiles/references/verification-publishing.md`にある。
    `statusline-version`はCIのジョブが、`plugin-version`はリリースPRのCIと`scripts/release_dotfiles.py prepare`が確かめるため、手元では実行しない。
 4. Windowsの分岐の実装、公開ランチャー、テストの入力・配置・共有fixtureを変え、同じ結果を手元で観測できない場合は、公開branchへ反映する前に認可済みの候補branchの既存CIでWindows側を確かめる。
@@ -372,6 +377,7 @@ CIの対策の効果は、対策を含む最初のOIDと反映日時を起点に
 各runは`gh api --paginate "repos/$repo/actions/runs/$run_id/attempts/1/jobs?per_page=100"`の初回のjobとstepで確かめる。
 対象は共通CIを所有し、直下とtoolkitの両方のpytest stepが実行されたrunだけとする（集約jobの結果では確認しない）。
 失敗の原因（製品、無関係な試験、原因不明）、jobの時間切れ（上限診断で取消と分ける）、非所有、取消、試験未実行、証拠の欠落を分けて数え、run ID・完全OID・初回のjobとstep・分類根拠を残す。
+jobとstepの時刻から準備・試験・保存にかかった時間を記録し、時間切れのrunで未実行のstepを成功に数えない。
 不足や原因不明があれば無関係な失敗0件を確認済みとしない（公開は止めない）。
 
 ## Windowsの更新を最後まで試す

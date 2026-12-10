@@ -314,6 +314,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+- 原典: [michael-denyer/pstack-claude](https://github.com/michael-denyer/pstack-claude/tree/c2463a4db9f83c3f19660ad0c946f5a73ec50fbc/plugins/pstack)の`plugins/pstack/`（確認commit `c2463a4db9f83c3f19660ad0c946f5a73ec50fbc`、バージョン0.9.179）。
+- 取り込んだ資料と取り込み先:
+  - `skills/correct/SKILL.md`「Keep the rule table」と「If the pattern is already common, fail only when a change adds more.」。
+    取り込み先は`skills/improve-agent-readiness/SKILL.md`「目標の状態」の層2と層7。
+- 改変: 考え方を日本語で要約し、目標の状態の点検の観点へ組み込んだ。
+  規則と強制手段の対応表そのものの作成は求めていない。
+- 許諾: 上の項目と同じ[MIT License](https://github.com/michael-denyer/pstack-claude/blob/c2463a4db9f83c3f19660ad0c946f5a73ec50fbc/LICENSE)（著作権表示と許諾文は上の項目の全文と同じ）。
+
 ## ux-designer-skill
 
 - 原典: [szilu/ux-designer-skill](https://github.com/szilu/ux-designer-skill/tree/c869d32fd8df7bd7fcd1db68e93bd3e89eed5161)（確認commit `c869d32fd8df7bd7fcd1db68e93bd3e89eed5161`）。

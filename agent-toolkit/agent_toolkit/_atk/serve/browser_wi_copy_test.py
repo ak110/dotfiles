@@ -17,6 +17,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pyli
     _open_filters,
     _shift_click_default_prevented,
     _wait_screen_requests_consumed,
+    _wait_wi_initial_load,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
@@ -90,12 +91,15 @@ async def test_entry_copy_button_copies_filename_and_summary_without_selecting(
             width: summaryRect.width,
             prefixWidth: context.measureText(summary.textContent.slice(0, 6) + '…').width,
             summaryLeft: summaryRect.left,
-            statusRight: statusRect.right
+            summaryTop: summaryRect.top,
+            statusRight: statusRect.right,
+            statusBottom: statusRect.bottom
           };
         }""")
         assert metrics["width"] >= metrics["prefixWidth"], metrics
         assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-        assert metrics["summaryLeft"] >= metrics["statusRight"], metrics
+        # pyfltr: allow-comment 題名はラベルの右（広い幅）か、ラベルの段の下（狭い幅の段組み）に置き、ラベルと重ねない。
+        assert metrics["summaryLeft"] >= metrics["statusRight"] or metrics["summaryTop"] >= metrics["statusBottom"], metrics
 
     assert visible_summary
     await assert_readable()
@@ -210,6 +214,7 @@ async def test_copy_all_is_above_individual_copy(browser_harness: _BrowserHarnes
     await _observe_screen_requests(page)
     await page.goto(browser_harness.base_url + "/")
     await _wait_screen_requests_consumed(page, ("/api/events",))
+    await _wait_wi_initial_load(page)
     button = page.get_by_role("button", name="フィルターに一致する全ページをコピー", exact=True)
     individual = page.locator("#entry-list .entry-copy").first
     await playwright.async_api.expect(button).to_be_visible()
@@ -266,13 +271,13 @@ async def test_copy_all_work_items_preserves_filters_across_pages(browser_harnes
     await expect(page.locator("#pagination-status")).to_contain_text("ページ 2 / 2")
     await expect(counts).to_have_text("inbox 305件、processing 1件")
     await _open_filters(page)
-    await page.locator("#screen-wi").get_by_label("対象リポジトリ", exact=True).select_option("copy/repo")
+    await page.locator("#screen-wi").get_by_label("target_repo", exact=True).select_option("copy/repo")
     await page.get_by_label("ワークアイテムを検索", exact=True).fill("コピー対象")
     await playwright.async_api.expect(page.locator("#pagination-status")).to_have_text("ページ 1 / 2（全301件）")
-    await expect(counts).to_have_text("検索結果の全ページ: inbox 300件、processing 1件")
+    await expect(counts).to_have_text("inbox 300件、processing 1件")
     await page.get_by_role("button", name=re.compile("^次のページ")).click()
     await playwright.async_api.expect(page.locator("#pagination-status")).to_have_text("ページ 2 / 2（全301件）")
-    await expect(counts).to_have_text("検索結果の全ページ: inbox 300件、processing 1件")
+    await expect(counts).to_have_text("inbox 300件、processing 1件")
     await playwright.async_api.expect(page.locator("#entry-list .entry-select")).to_have_count(1)
     started = asyncio.Event()
     release = asyncio.Event()
@@ -429,6 +434,8 @@ async def test_page_and_copy_buttons_keep_keyboard_focus_while_and_after_loading
     await page.goto(harness.base_url + "/")
     status = page.locator("#pagination-status")
     await expect(status).to_contain_text("ページ 1 / 3")
+    # pyfltr: allow-comment 新規UWIの通知の基準を取る要求が一覧の表示の後に続くため、初期読み込みを終えてから数える。
+    await expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
     release = asyncio.Event()
     requests: list[str] = []
 

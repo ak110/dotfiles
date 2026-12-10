@@ -54,16 +54,18 @@ setup: check-worktree-venv
 	@command -v chezmoi >/dev/null 2>&1 || echo "警告: chezmoi が未導入。template 検証がスキップされる可能性あり。mise install chezmoiで導入してください。"
 
 # prekは複数refのpushで最初のrefしか検査しないため、Gitの入力を直接読む。
+# 本文はupdate-dotfilesの導入（pytools/_internal/setup_commit_hook.py）と共有する。
 install-plugin-version-hook:
 	@set -eu; \
 	hook="$$(git rev-parse --git-path hooks/pre-push)"; \
+	content="$$(uv run --frozen python -c 'import sys; from pytools._internal.setup_commit_hook import PRE_PUSH; sys.stdout.write(PRE_PUSH)')"; \
 	if test -e "$$hook" || test -L "$$hook"; then \
 	    test -f "$$hook" && test ! -L "$$hook" && \
-	        printf '%s\n' '#!/bin/sh' 'exec uv run --frozen python scripts/check_plugin_version.py --pre-push "$$@"' | cmp -s - "$$hook" || \
+	        printf '%s\n' "$$content" | cmp -s - "$$hook" || \
 	        { echo "既存のpre-pushを保持しました: $$hook。版数検査を既存のフックへ統合してください。" >&2; exit 1; }; \
 	else \
 	    mkdir -p "$$(dirname "$$hook")"; \
-	    (set -C; printf '%s\n' '#!/bin/sh' 'exec uv run --frozen python scripts/check_plugin_version.py --pre-push "$$@"' > "$$hook"); \
+	    (set -C; printf '%s\n' "$$content" > "$$hook"); \
 	    chmod +x "$$hook"; \
 	fi
 

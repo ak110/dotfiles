@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime
 import logging
 import shutil
+from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import codex_spawn_diagnostics
@@ -12,6 +13,7 @@ from agent_toolkit._atk import candidate_exclusions, claude_connection, codex_co
 from agent_toolkit._common import claude_quota_guard, codex_models, codex_reserve, unavailable_candidates
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.configured-model")
+_LIMIT_MARKERS = ("codexErrorInfo", "usageLimit")
 
 
 class ConfiguredModelChanged(Exception):
@@ -22,10 +24,12 @@ class ConfiguredModelChanged(Exception):
         self.error = error
 
 
-async def changed_model_error(session: SessionState) -> dict[str, Any] | None:
+async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
     """工程設定で自身より前に起動できる候補があれば、既存の可用性失敗へ変換する。  pyfltr: allow-comment
 
     呼出側が利用上限の拒否を確定してから呼ぶ。effortだけの変更と候補列の直接指定は切替の契機にしない。
+    `cause`（元の失敗）の利用上限の印（`codexErrorInfo`・`usageLimit`）は置き換えた内容へ残し、
+    除外の理由と解除時刻までの保持を元の失敗と同じに判定させる。
     別engineの候補は、paygへ移るかの判定（`has_other_pass1_candidate`）と同じ1巡目の可否で数える。
     同じengineの別モデルは、1巡目の可否によらず工程設定の変更として扱う。
     自身の候補は1巡目に起動できなくても選び、待機とpaygへの移行を`resume_waits.begin_usage_limit_wait`へ任せる。
@@ -89,6 +93,7 @@ async def changed_model_error(session: SessionState) -> dict[str, Any] | None:
             "message": "利用上限で拒否され、工程設定のモデルが変更されているため、前任の記録を後任へ引き継ぐ",
             "apiErrorStatus": 429,
             "configuredModelChanged": True,
+            **{key: cause[key] for key in _LIMIT_MARKERS if cause is not None and key in cause},
         }
     return None
 

@@ -92,6 +92,9 @@ def unavailable_reason(
         return None
     reason = error_info_reason(error)
     if session.engine == "codex" and reason == "usageLimitExceeded":
+        if error.get("configuredModelChanged") is True:
+            # pyfltr: allow-comment 解除を待たずに工程設定の後ろの候補へ引き継いだ失敗は、待機の方針によらず解除まで外す。
+            return reason
         window = error.get("usageLimit")
         limit_type = window.get("type") if isinstance(window, dict) else None
         return None if should_wait("codex", limit_type if isinstance(limit_type, str) else None) else reason
@@ -105,9 +108,25 @@ def unavailable_reason(
     return other_reason(error) if other_reason is not None else None
 
 
-def codex_limit_retained_until(session: SessionState, now: datetime.datetime) -> datetime.datetime | None:
-    """Codexの利用上限の記録を保つ解除時刻を、失敗の`resetsAt`か使用量の観測の上限到達から返す。  pyfltr: allow-comment"""
+def usage_limit_resets_at(window: Mapping[str, Any]) -> datetime.datetime | None:
+    raw = window.get("resetsAt")
+    if not isinstance(raw, str):
+        return None
+    with contextlib.suppress(ValueError):
+        resets_at = datetime.datetime.fromisoformat(raw)
+        return resets_at if resets_at.tzinfo is not None else None
+    return None
+
+
+def limit_retained_until(session: SessionState, now: datetime.datetime) -> datetime.datetime | None:
+    """利用上限の記録を保つ解除時刻を返す。
+
+    Codexは失敗の`resetsAt`か使用量の観測の上限到達から、agyは通知文の解除までの時間から求める。  pyfltr: allow-comment
+    """
     error = failure_error(session)
+    if session.engine == "agy" and error is not None and isinstance(window := error.get("usageLimit"), dict):
+        resets_at = usage_limit_resets_at(window)
+        return resets_at if resets_at is not None and resets_at > now else None
     if session.engine != "codex" or error is None or error_info_reason(error) != "usageLimitExceeded":
         return None
     window = error.get("usageLimit")

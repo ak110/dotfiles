@@ -112,6 +112,55 @@ def _tree_fingerprint(source: Path) -> str:
     return f"{source}:{digest.hexdigest()}"
 
 
+_MARKETPLACES_FILE = "known_marketplaces.json"
+
+
+class _MarketplaceDigests:
+    """`known_marketplaces.json`の、再読み込みに関わる部分の指紋をパスごとに覚える。  pyfltr: allow-comment
+
+    Claude CLIはマーケットプレイスの自動更新で各項目の`lastUpdated`だけを書き換える。
+    プラグイン入力の意味は変わらないのに、全ての委譲先が一覧取得・指紋・`reload_plugins`を別々に行い、
+    稼働中のagents_serverのCPUを使っていた（2026-12-09、24分で156件）。
+    `lastUpdated`を除いた内容が前回と同じ変更は、再読み込みの契機にしない。
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._digests: dict[Path, str | None] = {}
+
+    @staticmethod
+    def _digest(path: Path) -> str | None:
+        try:
+            data = json.loads(path.read_bytes())
+        except FileNotFoundError:
+            return None
+        except OSError, ValueError:
+            # 読めない内容は毎回変化として扱い、従来どおり再読み込みに任せる。  # pyfltr: allow-comment
+            return f"unreadable:{os.urandom(8).hex()}"
+        if isinstance(data, dict):
+            data = {
+                key: {k: v for k, v in value.items() if k != "lastUpdated"} if isinstance(value, dict) else value
+                for key, value in data.items()
+            }
+        return hashlib.blake2b(json.dumps(data, sort_keys=True).encode(), digest_size=16).hexdigest()
+
+    def remember(self, path: Path) -> None:
+        with self._lock:
+            self._digests.setdefault(path, self._digest(path))
+
+    def changed(self, path: Path) -> bool:
+        """再読み込みに関わる部分が前回から変わったかを返し、指紋を覚える。未知のパスは変化とする。  pyfltr: allow-comment"""
+        current = self._digest(path)
+        with self._lock:
+            known = path in self._digests
+            previous = self._digests.get(path)
+            self._digests[path] = current
+        return not known or previous != current
+
+
+_marketplace_digests = _MarketplaceDigests()
+
+
 _WatchKey = tuple[Path, bool]
 """監視先のパスと再帰指定の組。"""
 
@@ -169,6 +218,7 @@ class _Changes(FileSystemEventHandler):
         paths = [Path(os.fsdecode(event.src_path))]
         if destination := getattr(event, "dest_path", ""):
             paths.append(Path(os.fsdecode(destination)))
+        paths = [path for path in paths if path.name != _MARKETPLACES_FILE or _marketplace_digests.changed(path)]
         for owner in self.owners:
             if matched := next((path for path in paths if owner.matches(path)), None):
                 owner.loop.call_soon_threadsafe(owner.mark_changed, matched)
@@ -589,7 +639,8 @@ class ClaudePluginReloader:
             self._roots.add(source)
         env = {**os.environ, **self.options.get("env", {})}
         config = host_homes.claude_config_dir(env)
-        self._files = {config / "plugins" / name for name in ("installed_plugins.json", "known_marketplaces.json")}
+        self._files = {config / "plugins" / name for name in ("installed_plugins.json", _MARKETPLACES_FILE)}
+        _marketplace_digests.remember(config / "plugins" / _MARKETPLACES_FILE)
         sources = self.options.get("setting_sources")
         if sources is None or "user" in sources:
             self._files.add(config / "settings.json")

@@ -1,12 +1,12 @@
 import {BASE_PATH, readFailure, recordUpdateSuccess, setDisplayedReadError} from "./common.js";
 import {registerScreen} from "./shell.js";
-import {button, rowDirty, rowSavable} from "./settings_parts.js";
+import {rowDirty, rowSavable} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
 
 const content = document.getElementById("settings-content");
 const navigation = document.getElementById("settings-nav");
 const search = document.getElementById("settings-search");
-const unsavedList = document.getElementById("settings-unsaved");
+let hasUnsaved = false;
 const LEGACY_REASON = "SSH先のatkが旧バージョンのため取得できません。SSH先のatkを更新してください。";
 
 export class LegacySettingsError extends Error {}
@@ -130,34 +130,37 @@ function enqueue(host, job) {
   return next;
 }
 
-function showSaving(row) {
-  row.element.toggleAttribute("data-saving", Boolean(row.pending));
-  if (!row.pending) return;
-  const message = rowSavable(row) ? "前の値を保存中" : "保存中";
-  if (row.result.firstElementChild?.classList.contains("inline-loading") && row.result.textContent === message) return;
-  row.result.setAttribute("role", "status");
+// pyfltr: allow-comment 保存中と保存の結果は保存ボタンの横の欄に短く出し、後続の行を押し出さない。失敗だけは原因の行の下に出す。
+function showSaving(record) {
+  const rows = record.collect();
+  for (const row of rows) row.element.toggleAttribute("data-saving", Boolean(row.pending));
+  const pending = rows.filter(row => row.pending);
+  if (!pending.length) return;
+  const message = pending.some(rowSavable) ? "前の値を保存中" : "保存中";
+  if (record.outcome.firstElementChild?.classList.contains("inline-loading") && record.outcome.textContent === message) return;
   const progress = document.createElement("span");
   progress.className = "inline-loading";
   progress.textContent = message;
-  row.result.replaceChildren(progress);
-  if (row.result.previousElementSibling === row.item.footer) revealResult(row);
+  record.outcome.setAttribute("role", "status");
+  record.outcome.replaceChildren(progress);
 }
 
 function showResult(row, message, failed) {
-  row.result.setAttribute("role", failed ? "alert" : "status");
-  row.result.textContent = message;
-  revealResult(row);
+  if (failed) {
+    row.result.setAttribute("role", "alert");
+    row.result.textContent = message;
+    revealResult(row.result, row.item);
+    return;
+  }
+  row.result.textContent = "";
+  if (row.item.collect().some(other => other.pending)) return;
+  row.item.outcome.setAttribute("role", "status");
+  row.item.outcome.textContent = message;
 }
 
-function revealResult(row) {
+function revealResult(result, record) {
   const active = document.activeElement;
-  if (active && row.item.block?.contains(active) && active.matches("button")) {
-    row.result.scrollIntoView({block: "nearest"});
-    if (row.result.previousElementSibling === row.item.footer) {
-      const bounds = active.getBoundingClientRect();
-      if (bounds.top < 0 || bounds.bottom > window.innerHeight) active.scrollIntoView({block: "center"});
-    }
-  }
+  if (active && record.block?.contains(active) && active.matches("button")) result.scrollIntoView({block: "nearest"});
 }
 
 // 直列送信した保存のうち、最後に受け付けた操作の結果だけを入力欄と表示へ反映する。  pyfltr: allow-comment
@@ -181,20 +184,19 @@ function saveRows(rows) {
       await loadHost(row.host, {fresh: true});
       if (row.pending !== save) return;
       row.pending = null;
+      message ??= "保存しました。";
       const refreshed = entries.get(row.host);
       if (!failed && refreshed?.state !== "ready") {
         // 保存は成功したが読み直せなかった時は、入力した値を保存済みとして扱い、古い値へ戻さない。  pyfltr: allow-comment
         row.inputs.forEach((input, index) => {
           if (input.value === submitted[index]) input.dataset.initialValue = submitted[index];
         });
-        message = "保存しました。";
       } else if (!failed) {
         row.inputs.forEach((input, index) => {
           if (input.value === submitted[index]) input.value = input.dataset.initialValue;
         });
-        message = row.describe();
       }
-      showSaving(row);
+      showSaving(row.item);
       showResult(row, message, failed);
       updateUnsaved();
     });
@@ -240,43 +242,21 @@ function updateUnsaved() {
   const dirty = view.records().filter(record => {
     const rows = record.collect();
     const unsaved = rows.some(rowDirty);
-    if (unsaved && !rows.some(rowSavable)) record.submit.setAttribute("aria-disabled", "true");
-    else record.submit.removeAttribute("aria-disabled");
-    for (const row of rows) showSaving(row);
+    const savable = rows.some(rowSavable);
+    // pyfltr: allow-comment 変更が無い間と保存中は押せない。入力を保存済みの値へ戻すと再び押せなくなる。
+    record.submit.setAttribute("aria-disabled", String(!savable));
+    showSaving(record);
+    // pyfltr: allow-comment 入力を保存済みの値へ戻した行の古い失敗は、もう当てはまらないため消す。
+    for (const row of rows) {
+      if (!rowDirty(row) && row.result.getAttribute("role") === "alert") row.result.textContent = "";
+    }
+    if (savable && !rows.some(row => row.pending) && record.outcome.getAttribute("role") === "status") record.outcome.textContent = "";
     record.unsaved.hidden = !unsaved;
     return unsaved;
   });
-  unsavedList.replaceChildren();
-  if (!dirty.length) {
-    window.removeEventListener("beforeunload", warnOnUnload);
-    return;
-  }
-  window.addEventListener("beforeunload", warnOnUnload);
-  const count = document.createElement("p");
-  count.textContent = `未保存の変更: ${dirty.length}件`;
-  unsavedList.append(count);
-  for (const record of dirty) {
-    unsavedList.append(button(`${record.block.querySelector(".settings-row-label").textContent}へ移動`, () => {
-      const group = record.block.closest("section[id^=settings-group-]");
-      if (group) view.setActiveGroup(group.id.replace("settings-group-", ""));
-      search.value = "";
-      filterSettings();
-      record.block.open = true;
-      const row = record.collect().find(rowSavable) ?? record.collect().find(rowDirty);
-      (row?.inputs.find(input => input.value !== input.dataset.initialValue) ?? row?.inputs[0])?.focus();
-    }));
-  }
-  unsavedList.append(button("未保存の変更を取り消す", () => {
-    for (const record of dirty) {
-      for (const row of record.collect()) {
-        row.inputs.forEach((input, index) => {
-          input.value = row.pending?.values[index] ?? input.dataset.initialValue;
-        });
-        if (row.result.getAttribute("role") === "alert") row.result.textContent = "";
-      }
-    }
-    updateUnsaved();
-  }));
+  if (dirty.length) window.addEventListener("beforeunload", warnOnUnload);
+  else window.removeEventListener("beforeunload", warnOnUnload);
+  hasUnsaved = dirty.length > 0;
 }
 
 function afterRender() {
@@ -298,7 +278,7 @@ document.getElementById("settings-search-clear").addEventListener("click", () =>
 content.addEventListener("input", updateUnsaved);
 content.addEventListener("change", updateUnsaved);
 document.addEventListener("atk-screen-will-change", event => {
-  if (document.body.dataset.screen === "settings" && unsavedList.hasChildNodes() &&
+  if (document.body.dataset.screen === "settings" && hasUnsaved &&
       !window.confirm("未保存の設定があります。この画面を離れますか？")) event.preventDefault();
 });
 

@@ -1,14 +1,14 @@
-import {BASE_PATH} from "./common.js";
+import {BASE_PATH, repositoryShortName} from "./common.js";
 
 // process-loop画面の「介入」。依頼文を入れて、スーパーバイザーの動くホストで`agent-toolkit:intervene`をrun-skillで起動する。  // pyfltr: allow-comment
 // 発話を読む妨げにならないよう既定で畳み、開いた時に起動するホストと対象リポジトリを読み直す。  // pyfltr: allow-comment
 const details = document.getElementById("process-loop-intervene");
 const breakdown = document.getElementById("process-loop-status-details");
 const form = document.getElementById("process-loop-intervene-form");
-const hostText = document.getElementById("process-loop-intervene-host");
 const repository = document.getElementById("process-loop-intervene-repo");
 const request = document.getElementById("process-loop-intervene-text");
 const reason = document.getElementById("process-loop-intervene-reason");
+const fields = document.getElementById("process-loop-intervene-fields");
 const result = document.getElementById("process-loop-intervene-result");
 const submit = document.getElementById("process-loop-intervene-submit");
 const API = `${BASE_PATH}/api/process-loop/intervene`;
@@ -19,10 +19,11 @@ function hostLabel(host) {
   return host ? `ホスト${host}` : "serveのホスト";
 }
 
+// pyfltr: allow-comment 起動できない間は入力欄を出さず、理由の1行だけを示す（空の選択肢や押せないボタンを並べない）。
 function setReason(message) {
   reason.textContent = message ?? "";
   reason.hidden = !message;
-  repository.disabled = Boolean(message);
+  fields.hidden = Boolean(message);
   submit.disabled = Boolean(message) || sending;
 }
 
@@ -47,14 +48,12 @@ async function loadTargets() {
   }
   if (current !== loading) return;
   const selected = repository.value;
-  repository.replaceChildren(...data.targets.map(target => new Option(target.label, target.path)));
+  repository.replaceChildren(...data.targets.map(target => new Option(repositoryShortName(target.repo, target.short_name), target.path)));
   if (data.targets.some(target => target.path === selected)) repository.value = selected;
   if (!data.running) {
-    hostText.textContent = "スーパーバイザーが動いていません。";
-    setReason("スーパーバイザーが動いていないため起動できません。介入の手順はスーパーバイザーの記録を読むため、動いているホストで起動します。");
+    setReason("スーパーバイザーが動いていないため起動できません。");
     return;
   }
-  hostText.textContent = `${hostLabel(data.host)}で、agent-toolkit:interveneをatk run-skillで起動します。完了の報告は報告用UWIで届きます。`;
   if (data.error) setReason(data.error);
   else if (!data.targets.length) {
     setReason(`${hostLabel(data.host)}に、process-loopが有効で作業ツリーのパスを持つ登録がありません。そのホストで atk config repos set <リポジトリ> --process-loop --path <作業ツリー> を実行します。`);
@@ -80,7 +79,7 @@ async function launch(event) {
     });
     const body = await response.json().catch(() => ({}));
     if (response.status === 202) {
-      showResult(`${hostLabel(body.host)}で起動を受け付けました（PID ${body.pid}）。完了の報告は報告用UWIで届きます。`, true);
+      showResult("起動を受け付けました。", true);
       request.value = "";
     } else {
       showResult(`起動できませんでした: ${body.error ?? `HTTP ${response.status}`}`, false);

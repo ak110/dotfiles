@@ -427,7 +427,7 @@ async def test_uwi_detail_offers_answer_and_other_operations_at_once(browser_har
         await playwright.async_api.expect(footer.locator(selector)).to_be_visible()
     for selector in ("#adopt-button", "#edit-button", "#delete-button"):
         await playwright.async_api.expect(footer.locator(selector)).to_be_hidden()
-    await playwright.async_api.expect(footer.get_by_role("textbox", name="質問への回答（必須）")).to_have_attribute(
+    await playwright.async_api.expect(footer.get_by_role("textbox", name="質問への回答")).to_have_attribute(
         "placeholder", "回答を入力"
     )
     choices = footer.locator("#answer-choices button")

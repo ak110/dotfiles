@@ -107,7 +107,7 @@ async def test_create_dialog_supports_batch_import_and_omitted_target_repo(
     await create_dialog.wait_for(state="visible")
     await create_dialog.locator("#create-kind").select_option("batch")
     await playwright.async_api.expect(create_dialog.locator("#create-repo-fields")).to_be_hidden()
-    await playwright.async_api.expect(create_dialog.locator("#create-content-label")).to_have_text("show形式テキスト（必須）")
+    await playwright.async_api.expect(create_dialog.locator("#create-content-label")).to_have_text("show形式テキスト")
     batch_text = (
         "# awi\n## target_repo: batch/repo\n"
         "### imported.md [inbox]\n---\ntarget_repo: batch/repo\ntype: awi\n---\n\n一括取り込みの本文\n\n"
@@ -208,9 +208,7 @@ async def test_create_dialog_choice_validation_precedes_only_single_entry(browse
     dialog = page.get_by_role("dialog", name="新規追加")
     await dialog.locator("#create-kind").select_option("uwi")
     await dialog.locator("#create-question-type").select_option("choice")
-    await playwright.async_api.expect(dialog.locator("label[for='create-choices']")).to_have_text(
-        "選択肢（1行1件、2件以上必須）"
-    )
+    await playwright.async_api.expect(dialog.locator("label[for='create-choices']")).to_have_text("選択肢（1行1件）")
     await dialog.locator("#create-target").select_option("github.com/example/repo")
     await dialog.locator("#create-content").fill("質問の本文")
     choices = dialog.locator("#create-choices")

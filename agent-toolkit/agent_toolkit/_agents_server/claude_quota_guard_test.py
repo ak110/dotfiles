@@ -58,8 +58,10 @@ def test_claude_weekly_quota_guard_blocks_exhausted_and_reached_unless_overridde
     next_action = raised.value.next_action or ""
     assert "claude_quota_override" in next_action
     assert "claude_worker_quota_guard" not in next_action
+    # 越えるかは着手済みの作業の完成で判断し、新しい作業には使わない（2026-12-08の指示）。  # pyfltr: allow-comment
+    assert "着手済みの作業" in next_action and "ユーザーに尋ねずに" in next_action and "緊急" not in next_action
 
-    token = manager_start.CLAUDE_QUOTA_OVERRIDE.set("緊急の不具合修正")
+    token = manager_start.CLAUDE_QUOTA_OVERRIDE.set("着手済みの差分の実行レビュー")
     try:
         manager_start.check_claude_quota("execute")
     finally:

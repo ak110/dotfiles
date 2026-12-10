@@ -1,7 +1,12 @@
 import asyncio
 import contextlib
 import dataclasses
+import functools
+import json
+import os
+import shutil
 import socket
+import stat
 import tempfile
 import threading
 from collections.abc import AsyncGenerator, Callable, Generator
@@ -19,11 +24,61 @@ from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.wi import sync as wi_sync
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import state_paths, windows_job
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing.pytest_plugin import _BROWSER_CONTEXTS, _BROWSER_EVIDENCE, _BROWSER_SAVE_ERRORS
 
 _SERVER_START_TIMEOUT_SEC = 10.0
+
+
+_SSH_GUARD_SCRIPT = """#!/bin/sh
+printf '%s\\n' "$*" >> "$(dirname "$0")/calls.log"
+echo "ブラウザー検証では実ホストへSSHで接続しない" >&2
+exit 255
+"""
+
+
+def guard_ssh(directory: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """PATHの`ssh`を、引数を記録して失敗するだけの代わりへ置き換え、記録のパスを返す。  pyfltr: allow-comment
+
+    serveは常駐接続・集約の親接続・設定の取得など複数の経路で`ssh`を起動するため、
+    経路ごとの差し替えでは新しい経路が実ホストへ接続しうる。起動の層で一括して止める。
+    """
+    if os.name != "posix":
+        raise RuntimeError("ブラウザー検証のSSHの遮断はPOSIXだけで用意する")
+    directory.mkdir(parents=True, exist_ok=True)
+    script = directory / "ssh"
+    script.write_text(_SSH_GUARD_SCRIPT, encoding="utf-8")
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv("PATH", f"{directory}{os.pathsep}{os.environ.get('PATH', '')}")
+    if shutil.which("ssh") != str(script):
+        raise RuntimeError(f"ブラウザー検証のSSHの遮断がPATHで優先されない: {shutil.which('ssh')}")
+    return directory / "calls.log"
+
+
+def guard_process_launch(directory: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """切り離して起動する外部プロセス（介入の`atk run-skill`など）を、記録して受け付ける代わりにする。  pyfltr: allow-comment
+
+    `guard_ssh`と同じく起動の層で一括して止め、画面の操作から実プロセスを起動させない。
+    受け付けた結果に決まるため、起動の成功の後の画面を確かめられる。記録のパスを返す。
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    log = directory / "launches.log"
+
+    class _Accepted:
+        pid = 0
+
+        def wait(self, timeout: float) -> int:
+            del timeout
+            return 0
+
+    def start(args: list[str], **kwargs: Any) -> _Accepted:
+        with log.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({"args": [str(arg) for arg in args], "cwd": str(kwargs.get("cwd"))}) + "\n")
+        return _Accepted()
+
+    monkeypatch.setattr(windows_job, "start_independent_process", start)
+    return log
 
 
 async def _hold_route(
@@ -35,6 +90,21 @@ async def _hold_route(
     started.set()
     await release.wait()
     await route.continue_()
+
+
+@contextlib.asynccontextmanager
+async def _hold_event_subscription(page: playwright.async_api.Page, path: str) -> AsyncGenerator[None]:
+    """画面を開く前から変更通知の購読を保留し、購読の確立による取り直しを要求の数え上げに混ぜない。  pyfltr: allow-comment
+
+    購読の合図が初期取得の待ちの上限より遅れると、画面は取りこぼしを防ぐため本文や詳細をもう一度取得する。
+    合図が間に合うかは負荷で変わるため、要求の回数を確かめる試験は数え終えるまで保留する。
+    """
+    started, release = asyncio.Event(), asyncio.Event()
+    await page.route(f"**{path}*", functools.partial(_hold_route, started=started, release=release))
+    try:
+        yield
+    finally:
+        release.set()
 
 
 async def _observe_screen_requests(page: playwright.async_api.Page) -> None:
@@ -83,6 +153,18 @@ async def _observe_screen_requests(page: playwright.async_api.Page) -> None:
           };
         })();"""
     )
+
+
+async def _wait_wi_initial_load(page: playwright.async_api.Page) -> None:
+    """WIの画面の初期読み込みを、購読の合図が遅れた時の取り直しと新規UWIの通知の基準の取得まで待つ。  pyfltr: allow-comment
+
+    画面は一覧を表示した後もこれらの取得を続け、一覧を描き直す。
+    接続の表示（`data-connected`）は取り直しの後に真になるが、取り直しが始める基準の取得は待たないため、
+    画面を開く前に`_observe_screen_requests`で要求を観測し、処理中の取得が無くなるまで待つ。
+    """
+    assert await page.evaluate("() => Boolean(window.__screenRequests)"), "_observe_screen_requests を画面を開く前に呼ぶ"
+    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await page.wait_for_function("() => window.__screenRequests.pending === 0")
 
 
 async def _wait_screen_requests_consumed(page: playwright.async_api.Page, streams: tuple[str, ...]) -> None:
@@ -263,10 +345,15 @@ async def _browser_fixture(
     request: pytest.FixtureRequest,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
     shared_serve_browser: playwright.async_api.Browser,
     browser_evidence_root: Path,
 ) -> AsyncGenerator[playwright.async_api.Browser]:
     _isolate_creation_time_index(tmp_path, monkeypatch)
+    if os.name != "posix":
+        pytest.skip("browser試験はSSHを遮断できるPOSIXだけで実行する（CIのbrowser-e2eはubuntu）")
+    guard_ssh(tmp_path_factory.mktemp("ssh-guard"), monkeypatch)
+    guard_process_launch(tmp_path_factory.mktemp("launch-guard"), monkeypatch)
     evidence = Path(tempfile.mkdtemp(prefix="browser-failure-", dir=browser_evidence_root))
     request.node.stash[_BROWSER_EVIDENCE] = evidence
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_options: [])

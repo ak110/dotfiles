@@ -60,6 +60,7 @@ async def test_agents_list_reuses_record_paths_until_the_record_set_changes(
         for row in expected:
             for item in (row, *row["children"]):
                 agent_routes._attach_record(item, located, "local", unavailable=False)
+        agent_routes.TitleCache().attach(expected)
         assert rows == _rows(expected)
         return {ident: row["record"]["path"] for ident, row in rows.items() if "record" in row}
 

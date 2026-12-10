@@ -1,15 +1,16 @@
-import {BOOLEAN_LABELS, SERVE_HOST} from "./common.js";
+import {repositoryShortName} from "./common.js";
 import {button, changesRepositoryField, control, createRow, element, hostLabel, joinList, place, setValue, nextFieldId} from "./settings_parts.js";
 
+// pyfltr: allow-comment 項目名は`atk config repos list`の出力のキーにそろえ、画面だけの和訳にしない。
 const REPOSITORY_SHARED = [
-  ["edit", "編集可否", ["allow", "awi", "deny"]],
-  ["platforms", "検証OS（カンマ区切り）"],
-  ["branches", "系統（カンマ区切り）"],
-  ["default_branch", "省略時の系統"],
-  ["merge_from", "リリース前に取り込む系統（対象=取込元、カンマ区切り）"],
-  ["short_name", "短縮名"],
+  ["edit", ["allow", "awi", "deny"]],
+  ["platforms"],
+  ["branches"],
+  ["default_branch"],
+  ["merge_from"],
+  ["short_name"],
 ];
-const REPOSITORY_HOST_FIELDS = ["ワークツリー", "process-loopの対象"];
+const REPOSITORY_HOST_FIELDS = ["path", "process_loop"];
 
 // pyfltr: allow-comment 設定画面の「リポジトリ」分類の行を作り、保存した設定と各ホストの値へ合わせる。
 export function createRepositorySection({sections, repositories, data, ready, getState, newRecord, reconcileInputs, actions}) {
@@ -34,25 +35,26 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     record.block.dataset.search = record.searchText;
     record.label = record.summary.querySelector(".settings-row-label");
     record.label.title = repo;
-    // pyfltr: allow-comment 見出しを短縮名にした行でも、どの登録かを見分けられるようリポジトリURLを補足に残す。
-    record.url = element("span", repo, "settings-repository-url secondary-text");
-    record.label.after(record.url);
-    record.description.remove();
-    record.summary.removeAttribute("aria-describedby");
+    // pyfltr: allow-comment 閉じた行は略称だけにし、URLは開いた中で確かめる。長いURLで見出しが読めなくなるのを避けるため。
+    record.description.textContent = repo;
+    record.description.classList.add("settings-repository-url");
+    record.current.remove();
     const common = element("fieldset", "", "settings-repository-shared");
-    record.sharedLegend = element("legend", "共通");
-    record.scopeNote = element("p", "", "secondary-text settings-repository-scope");
+    // pyfltr: allow-comment `atk config repos --help`と同じ区分で、pathとprocess_loop以外は「共有設定」、pathとprocess_loopは「端末ごと」の見出しの下に置く。
+    // pyfltr: allow-comment 共有できない登録は、`atk config repos list`と同じ「保存先: この端末だけ」の1行で示す。
+    record.sharedLegend = element("legend", "共有設定");
+    record.scopeNote = element("p", "保存先: この端末だけ", "secondary-text settings-repository-scope");
     record.scopeNote.hidden = true;
     record.migrationNotes = element("ul", "", "secondary-text settings-repository-migration");
     record.migrationNotes.hidden = true;
     common.append(record.sharedLegend, record.scopeNote, record.migrationNotes);
     const shared = createRow(record, "", element("div", "", "settings-repository-fields"));
     shared.result.id = `settings-row-result-${nextFieldId()}`;
-    for (const [name, label, choices] of REPOSITORY_SHARED) {
+    for (const [name, choices] of REPOSITORY_SHARED) {
       const wrapper = element("div", "", "settings-field");
       const input = control(choices);
       input.dataset.attribute = name;
-      const caption = element("label", label);
+      const caption = element("label", name);
       caption.htmlFor = input.id;
       wrapper.append(caption, input);
       shared.element.append(wrapper);
@@ -68,35 +70,26 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       });
       return payload;
     };
-    shared.describe = () => "保存しました。";
-    const table = element("table", "", "settings-repository-hosts");
-    table.createCaption().textContent = "ホストごと";
-    const head = table.createTHead().insertRow();
-    for (const title of ["ホスト", ...REPOSITORY_HOST_FIELDS]) {
-      const cell = element("th", title);
-      cell.scope = "col";
-      head.append(cell);
-    }
-    record.hostBody = table.createTBody();
-    record.rows.append(common, table);
+    // pyfltr: allow-comment ホストごとの欄も共通欄と同じラベルと入力欄の2列にし、同じ節の入力欄の左端と幅をそろえる。
+    record.hostBody = element("fieldset", "", "settings-repository-hosts");
+    record.hostBody.append(element("legend", "端末ごと"));
+    record.rows.append(common, record.hostBody);
     record.footer.after(shared.result);
     record.sharedRow = shared;
     // pyfltr: allow-comment 取り消せない操作のため、保存から離して左端に置き、危険な操作の見た目で示す。
     const remove = button("登録を削除", () => {
-      if (window.confirm(`${repo}の登録を削除しますか？`)) actions.run("", {action: "repo", operation: "remove", repo}, record.outcome);
-    }, "button-danger settings-repository-remove");
+      if (window.confirm(`${repo}の登録を削除しますか？`)) void actions.run("", {action: "repo", operation: "remove", repo}, record.outcome);
+    }, "button-danger settings-form-start");
     record.footer.prepend(remove);
     record.collect = () => [shared, ...record.hostRows.values()];
     return record;
   }
 
   function newRepositoryHostRow(record, repo, host) {
-    const tr = element("tr");
-    const row = createRow(record, host, tr);
+    const group = element("fieldset", "", "settings-repository-host");
+    const row = createRow(record, host, group);
     row.result.id = `settings-row-result-${nextFieldId()}`;
-    const name = element("th", hostLabel(host));
-    name.scope = "row";
-    tr.append(name, element("td"), element("td"));
+    group.append(element("legend", hostLabel(host)), element("div", "", "settings-repository-host-fields"));
     row.payload = () => {
       const [path, loop] = row.inputs;
       const payload = {action: "repo", operation: "set", repo};
@@ -104,36 +97,33 @@ export function createRepositorySection({sections, repositories, data, ready, ge
       if (changesRepositoryField(row, 1)) payload.process_loop = loop.value === "true";
       return payload;
     };
-    row.describe = () => "保存しました。";
     return row;
   }
 
   function fillRepositoryHostRow(row, repo) {
-    const tr = row.element;
-    const [, pathCell, loopCell] = tr.cells;
-    pathCell.replaceChildren();
-    loopCell.replaceChildren();
+    const fields = row.element.querySelector(".settings-repository-host-fields");
+    fields.replaceChildren();
     row.inputs = [];
     const entry = getState().entries.get(row.host);
     if (!entry?.data?.settings) {
-      if (!entry || entry.state === "loading") pathCell.append(element("span", "取得中", "inline-loading"));
-      else pathCell.append(element("span", "取得できません", "settings-host-error"));
-      loopCell.append(row.result, row.note);
+      if (!entry || entry.state === "loading") fields.append(element("span", "取得中", "inline-loading"));
+      else fields.append(element("span", "取得できません", "settings-host-error"));
+      fields.append(row.result, row.note);
       return;
     }
-    // pyfltr: allow-comment 狭い幅は列見出しを隠すため、各欄に項目名を出す。読み上げは入力欄のaria-labelが担う。
-    const fieldLabel = text => {
-      const label = element("span", text, "settings-repository-field-label");
-      label.setAttribute("aria-hidden", "true");
-      return label;
-    };
     const [pathTitle, loopTitle] = REPOSITORY_HOST_FIELDS;
     const path = control();
-    path.setAttribute("aria-label", `${hostLabel(row.host)}の${pathTitle}`);
-    const loop = control(["true", "false"], false, BOOLEAN_LABELS);
-    loop.setAttribute("aria-label", `${hostLabel(row.host)}の${loopTitle}`);
-    pathCell.append(fieldLabel(pathTitle), path);
-    loopCell.append(fieldLabel(loopTitle), loop, row.result, row.note);
+    path.setAttribute("aria-label", `${hostLabel(row.host)} ${pathTitle}`);
+    const loop = control(["true", "false"], false);
+    loop.setAttribute("aria-label", `${hostLabel(row.host)} ${loopTitle}`);
+    for (const [title, input] of [[pathTitle, path], [loopTitle, loop]]) {
+      const wrapper = element("div", "", "settings-field");
+      const caption = element("label", title);
+      caption.htmlFor = input.id;
+      wrapper.append(caption, input);
+      fields.append(wrapper);
+    }
+    fields.append(row.result, row.note);
     row.inputs = [path, loop];
     row.saved = undefined;
     const attributes = entry.data.repositories?.[repo];
@@ -171,7 +161,7 @@ export function createRepositorySection({sections, repositories, data, ready, ge
         } else if (!row.inputs.length || !ready(host)) fillRepositoryHostRow(row, repo);
         else reconcileInputs(row, {raw: JSON.stringify(repositoryHostValues(attributesHere)),
           fields: repositoryHostValues(attributesHere), label: ""});
-        place(record.hostBody, row.element, index);
+        place(record.hostBody, row.element, index + 1);
       }
       for (const [host, row] of record.hostRows) {
         if (!getState().names.includes(host)) {
@@ -180,17 +170,12 @@ export function createRepositorySection({sections, repositories, data, ready, ge
         }
       }
       const shortName = attributes.short_name ?? "";
-      record.label.textContent = shortName || repo;
-      record.url.hidden = !shortName;
+      record.label.textContent = repositoryShortName(repo, shortName);
       record.searchText = `${repo} ${shortName}`.toLowerCase();
       record.block.dataset.search = record.searchText;
-      record.current.textContent = `編集可否: ${attributes.edit ?? "deny"}`;
-      const scope = data("")?.repository_scopes?.[repo];
-      record.sharedLegend.textContent = scope ? "この端末だけの属性" : "共通";
-      record.scopeNote.textContent = scope ?? "";
-      record.scopeNote.hidden = !scope;
+      record.scopeNote.hidden = !data("")?.repository_scopes?.[repo];
       const notes = (data("")?.migration_notices ?? []).filter(notice => notice.target === repo);
-      record.migrationNotes.replaceChildren(...notes.map(notice => element("li", `共有設定へ移した時の調整: ${notice.detail}`)));
+      record.migrationNotes.replaceChildren(...notes.map(notice => element("li", `共有設定への移行: ${notice.detail}`)));
       record.migrationNotes.hidden = notes.length === 0;
       place(group, record.block, position + 1);
     }
@@ -207,23 +192,31 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     const output = element("p", "", "settings-row-result");
     output.setAttribute("role", "status");
     const fields = {};
-    for (const [name, label, choices] of [["repo", "リポジトリID・URL・ファイルパス"], ...REPOSITORY_SHARED, ["path", `ワークツリー（${SERVE_HOST}）`]]) {
+    // pyfltr: allow-comment 追加の時のpathはserveの端末の値だけを保存するため、開いた行と同じく「端末ごと」とホスト名の見出しの下に置く。
+    const hostFields = element("div", "", "settings-repository-host-fields");
+    const host = element("fieldset", "", "settings-repository-host");
+    host.append(element("legend", hostLabel("")), hostFields);
+    const hosts = element("fieldset", "", "settings-repository-hosts");
+    hosts.append(element("legend", "端末ごと"), host);
+    for (const [name, choices] of [["repo"], ...REPOSITORY_SHARED, ["path"]]) {
       const wrapper = element("div", "", "settings-field");
       const input = control(choices);
-      const caption = element("label", label);
+      const caption = element("label", name);
       caption.htmlFor = input.id;
       wrapper.append(caption, input);
-      form.append(wrapper);
+      (name === "path" ? hostFields : form).append(wrapper);
       fields[name] = input;
     }
+    form.append(hosts);
     fields.repo.required = true;
     setValue(fields.edit, "deny");
     setValue(fields.platforms, "linux,windows");
     const submit = element("button", "追加", "button-primary");
     submit.type = "submit";
-    const footer = element("div", "", "form-actions");
-    footer.append(submit);
-    form.append(footer, output);
+    const footer = element("div", "", "form-actions settings-form-actions");
+    output.className = "settings-item-result";
+    footer.append(output, submit);
+    form.append(footer);
     form.addEventListener("submit", event => {
       event.preventDefault();
       const payload = {action: "repo", operation: "add", repo: fields.repo.value, edit: fields.edit.value, platforms: joinList(fields.platforms.value)};
@@ -237,7 +230,9 @@ export function createRepositorySection({sections, repositories, data, ready, ge
         addRepository.open = false;
       });
     });
-    addRepository.append(form);
+    const body = element("div", "", "settings-row-body");
+    body.append(form);
+    addRepository.append(body);
     return addRepository;
   }
 

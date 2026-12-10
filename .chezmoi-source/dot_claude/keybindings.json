@@ -1,0 +1,12 @@
+{
+  "$schema": "https://www.schemastore.org/claude-code-keybindings.json",
+  "bindings": [
+    {
+      "context": "Chat",
+      "bindings": {
+        "escape": null,
+        "ctrl+x ctrl+c": "chat:cancel"
+      }
+    }
+  ]
+}

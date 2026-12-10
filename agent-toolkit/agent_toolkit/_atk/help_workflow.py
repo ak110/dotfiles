@@ -355,7 +355,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "前回の指摘が残る区分「前回から残存」の行は、`atk review-table recheck`の対応不十分・未対応が登録するため、addでは受け付けない。"
         "exec-reviewの指摘には`検収:`を行頭に置き、同じ行へ修正後に実行できる確認を書く。CLIが新しい契約の印を付ける。"
         "指摘箇所が`担当の記録:`で始まる行は、これらのラベルを求めない。"
-        "各ラベルに書く内容は`agent-toolkit:exec-review/SKILL.md`「レビュー指摘管理表への登録」が定める。"
+        "各ラベルに書く内容は`agent-toolkit:exec-review-reviewer/SKILL.md`「レビュー指摘管理表への登録」が定める。"
         "不正な入力は表を変更せず終了する。"
         "\n復元・後始末: 追加した行の応答は`atk review-table respond`で更新する。",
         "epilog": "実行例:\n\n  atk review-table add <レビュー指摘管理表の絶対パス> --round=1 --track=exec-review --level=詳細 --location-file=<対象箇所の絶対パス> --issue-file=<指摘原稿の絶対パス>",
@@ -371,7 +371,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         f"`--response-file`の本文は{_labels(LEGACY_RESPONSE_LABELS)}を、`--no-response-reason-file`の本文は{_labels(NO_RESPONSE_REASON_LABELS)}を、それぞれ行頭に置き、同じ行のラベルの後へ空でない内容を書く。"
         f"新しい契約で登録したexec-reviewの指摘への`--response-file`には`{ACCEPTANCE_RESULT_LABEL}`も必要で、同じ行へ空でない内容を書く。旧行と対応不要理由には求めない。"
         f"`区分: 前回から残存`の指摘への`--response-file`には、さらに`{CAUSE_AXES_LABEL}`（欠陥が依存する軸と各軸で確かめた値）が必要である。"
-        "`類似見直し完了件数:`には確かめた箇所の件数を整数で書く。1以上の時は、応答の前に確かめた箇所を表と同じディレクトリの類似見直しの記録（表の名前の`.exec-review.tsv`を`.similar-review.md`に替えたファイル）の`## 行<row-id>`の節へ、検索した語と範囲、確かめた箇所ごとのパスか操作と判定（同じ原因あり・修正済み／該当なし）を保存する。節が無ければ表を変更せず非0で終了する。判断主体はメイン・レーン担当・統括・ユーザー・レビュー担当の1値を指定する。移管時は登録済みWIのファイル名を任意の`移管先:`へ1件書く。CLIは形式を検査し、登録確認は記録する担当が行う。ラベルの欠落・空値・重複、不正な判断主体と移管先は表を変更せず非0で終了する。各ラベルに書く内容は`agent-toolkit:exec-review/references/review-record-response.md`「指摘への応答と採否の書式」が定める。\n復元・後始末: 誤った更新は、判定の前なら同じコマンドで正しい値へ上書きする。判定の後に修正を変えた場合も表の応答は変えない。変えた修正は、次の再レビューが前回のレビューHEADからの修正差分として確かめる。",
+        "`類似見直し完了件数:`には確かめた箇所の件数を整数で書く。1以上の時は、応答の前に確かめた箇所を表と同じディレクトリの類似見直しの記録（表の名前の`.exec-review.tsv`を`.similar-review.md`に替えたファイル）の`## 行<row-id>`の節へ、検索した語と範囲、確かめた箇所ごとのパスか操作と判定（同じ原因あり・修正済み／該当なし）を保存する。節が無ければ表を変更せず非0で終了する。判断主体はメイン・レーン担当・統括・ユーザー・レビュー担当の1値を指定する。移管時は登録済みWIのファイル名を任意の`移管先:`へ1件書く。CLIは形式を検査し、登録確認は記録する担当が行う。ラベルの欠落・空値・重複、不正な判断主体と移管先は表を変更せず非0で終了する。各ラベルに書く内容は`agent-toolkit:exec-review-fix/references/review-record-response.md`「指摘への応答と採否の書式」が定める。\n復元・後始末: 誤った更新は、判定の前なら同じコマンドで正しい値へ上書きする。判定の後に修正を変えた場合も表の応答は変えない。変えた修正は、次の再レビューが前回のレビューHEADからの修正差分として確かめる。",
         "epilog": "実行例:\n\n"
         "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --decision-file=<採否原稿の絶対パス>\n"
         "  atk review-table respond <レビュー指摘管理表の絶対パス> --row-id=<N> --response-file=<応答原稿の絶対パス>\n"

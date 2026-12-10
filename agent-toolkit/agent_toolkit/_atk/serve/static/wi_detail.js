@@ -1,8 +1,8 @@
-import {formatDisplayTime, readFailure} from "./common.js";
+import {formatCliTime, identifierElement, readFailure} from "./common.js";
 // WI詳細の表示・選択と外部更新時の入力保護。
 import {
   DELETABLE_STATES, EDITABLE_STATES, FRONTMATTER_EXCLUDED_KEYS, MUTABLE_STATES, PROCESSABLE_STATES,
-  TERMINAL_STATES, byId, deleteEntrySnapshot, entryKey, ownerText, wiState
+  TERMINAL_STATES, byId, deleteEntrySnapshot, entryKey, ownerText, repositoryName, wiState
 } from "./wi_state.js";
 import {
   entrySelectionFromUrl, entryStateText, refreshCooldownDisplays, stateLabel
@@ -35,6 +35,15 @@ function updateCurrentRowSelection() {
   document.querySelectorAll('.entry-select').forEach(button => {
     button.setAttribute('aria-current', String(button.dataset.key === entryKey(wiState.currentEntry)));
   });
+}
+
+function markDetailPending(key, delta) {
+  const count = (wiState.detailPendingKeys.get(key) || 0) + delta;
+  if (count > 0) wiState.detailPendingKeys.set(key, count);
+  else wiState.detailPendingKeys.delete(key);
+  const row = entryButtonForKey(key)?.closest('.entry-row');
+  if (count > 0) row?.setAttribute('aria-busy', 'true');
+  else row?.removeAttribute('aria-busy');
 }
 
 export function entryButtonForKey(key) {
@@ -95,14 +104,21 @@ function appendMetadataItem(metadata, label, value, entry) {
       else line.textContent = formatMetadataValue(filename);
       definition.append(line);
     }
+  } else if (label === 'target_repo' && typeof value === 'string') {
+    definition.textContent = repositoryName(entry?.target_repo_id || value, value);
+    definition.title = value;
   } else {
-    definition.textContent = formatMetadataValue(value);
+    // pyfltr: allow-comment 空白を含まない英数字だけの値（日時・ホスト名・キーなど）は識別子として途中で折らない。
+    const text = formatMetadataValue(value);
+    if (/^[\x21-\x7e]+$/.test(text)) definition.append(identifierElement(text));
+    else definition.textContent = text;
     if (entry && label !== 'depends_on') linkWiReferences(definition, entry);
   }
   item.append(term, definition);
   metadata.append(item);
 }
 
+// pyfltr: allow-comment キーと値の欄は`atk wi show`が出すfrontmatterと同じ値（日時は保存された形）で示す。
 function renderMetadata(entry, metadata) {
   metadata.replaceChildren();
   if (entry.answered === true || entry.answered === false) {
@@ -115,9 +131,8 @@ function renderMetadata(entry, metadata) {
     if (key?.type === 'str' && (key.value === 'state' || FRONTMATTER_EXCLUDED_KEYS.has(key.value))) continue;
     appendMetadataItem(metadata, formatMetadataKey(key), item.value, entry);
   }
-  const updated = formatDisplayTime(entry.updated_at, {unknown: ''});
-  if (updated && !items.some(({key}) => key?.type === 'str' && key.value === 'updated_at')) {
-    appendMetadataItem(metadata, 'updated_at', updated);
+  if (entry.updated_at && !items.some(({key}) => key?.type === 'str' && key.value === 'updated_at')) {
+    appendMetadataItem(metadata, 'updated_at', formatCliTime(entry.updated_at));
   }
 }
 
@@ -196,7 +211,6 @@ export function setDetailMode(mode) {
   byId('answer-panel').hidden = !answering;
   const answered = wiState.currentEntry?.answered === true;
   byId('answer-input').required = !answered;
-  byId('answer-input-label').textContent = answered ? '質問への回答' : '質問への回答（必須）';
   byId('answer-clear-hint').hidden = !answered;
   const waiting = wiState.displayMode === 'waiting' && answering;
   byId('save-answer-button').hidden = waiting;
@@ -326,10 +340,8 @@ export async function selectEntry(entry, origin = null, {ignoreNotFound = false,
   clearDialogMessages('detail');
   wiState.detailRequestPending = true;
   renderListLoading();
-  const pendingRow = origin?.closest('.entry-row');
-  if (pendingRow) {
-    pendingRow.setAttribute('aria-busy', 'true');
-  }
+  const pendingKey = origin?.closest('.entry-row') ? entryKey(entry) : '';
+  if (pendingKey) markDetailPending(pendingKey, 1);
   try {
     const payload = await api(`/api/entries/${encodeURIComponent(entry.filename)}`);
     if (!requestIsCurrent()) return;
@@ -350,9 +362,7 @@ export async function selectEntry(entry, origin = null, {ignoreNotFound = false,
     }
     else setDisplayedReadError('wi', 'detail', 'WIの詳細を取得できません。', () => selectEntry(entry, origin, {ignoreNotFound, recovering: true}));
   } finally {
-    if (pendingRow) {
-      pendingRow.removeAttribute('aria-busy');
-    }
+    if (pendingKey) markDetailPending(pendingKey, -1);
     if (requestIsCurrent()) {
       wiState.detailRequestPending = false;
       renderListLoading();

@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import pathlib
+import re
 import uuid
 from collections.abc import Iterable, Mapping
 from typing import Any, Literal, Protocol
 
+from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk.loop import state_file
 from agent_toolkit._common import quota_failure, service_load
 
@@ -82,12 +85,44 @@ def _usage_wait(error: object, engine: str | None) -> quota_failure.Failure | No
     )
 
 
+def _quota_split(items: Iterable[Mapping[str, Any]], wanted: set[str]) -> tuple[set[str], dict[str, str]]:
+    """候補ごとの除外を、利用枠で外れたengineと、利用枠以外の理由で外れたengineごとの最初の理由に分ける。  pyfltr: allow-comment
+
+    呼出元が外したengine（`wanted`）の項目は、呼出元が外した印の理由しか持たないため除く。
+    """
+    limited: set[str] = set()
+    other: dict[str, str] = {}
+    for item in items:
+        engine = item.get("engine")
+        if not isinstance(engine, str) or engine in wanted:
+            continue
+        reason = str(item.get("reason") or "")
+        if candidate_exclusions.quota_exclusion(engine, reason):
+            limited.add(engine)
+        else:
+            other.setdefault(engine, reason.splitlines()[0] if reason else "理由なし")
+    return limited, other
+
+
+def launch_failure_reason(launch: Launch, excluded: Iterable[str] = ()) -> str:
+    """起動の不成立を、同じ失敗が続くかの照合に使う短い理由にする。  pyfltr: allow-comment
+
+    利用枠で外れた候補と呼出元が外した候補は除き、それ以外の理由で外れたengineごとに`engine: 理由`を並べる。
+    試行ごとに変わる数字は照合を途切れさせるため`#`へ畳む。候補の内訳が無ければ要求の状態を返す。
+    """
+    items = [item for item in (launch.failure or {}).get("excluded") or () if isinstance(item, Mapping)]
+    _limited, other = _quota_split(items, set(excluded))
+    return "; ".join(f"{engine}: {re.sub(r'[0-9]+', '#', reason)}" for engine, reason in sorted(other.items())) or launch.state
+
+
 def launch_quota(launch: Launch, excluded: Iterable[str]) -> tuple[bool, set[str]]:
     """起動の不成立が利用上限・残高不足によるかと、新たに利用枠で外れたengineを返す。  pyfltr: allow-comment
 
-    候補の解決で候補が残らない（`no_candidates`）のは、外したengine（`excluded`）があった時だけ利用枠によるとする。
+    候補が残らない（`no_candidates`）か試した候補が全て使えない（`unavailable`）のは、呼出元が外したengine（`excluded`）を除いた全てのengineが
+    利用枠で外れた時に利用枠によるとする。engineのどれかの候補が利用枠の理由で外れていれば、そのengineは利用枠で外れたとみなす
+    （同じengineの他の候補は、上限到達中のモデル一覧の取得など別の理由で先に外れることがある）。
     試した候補が全て利用枠で外れた（`quota_exhausted`）時は、外していないengineを新たに外す対象として返す。
-    他の不成立（`unavailable`と構造の無い失敗）は通常の失敗とする。
+    他の不成立（利用枠以外の理由を含む場合と構造の無い失敗）は通常の失敗とする。
     """
     failure = launch.failure
     if failure is None or launch.state != "failed":
@@ -97,10 +132,39 @@ def launch_quota(launch: Launch, excluded: Iterable[str]) -> tuple[bool, set[str
     engines = {str(item["engine"]) for item in items if isinstance(item.get("engine"), str)}
     kind = failure.get("kind")
     if kind == "no_candidates":
-        return bool(engines & wanted), set()
+        limited = {
+            str(item["engine"])
+            for item in items
+            if isinstance(item.get("engine"), str)
+            and candidate_exclusions.quota_exclusion(str(item["engine"]), str(item.get("reason") or ""))
+        }
+        return bool(engines) and engines - wanted <= limited, limited - wanted
+    if kind == "unavailable":
+        # 試して使えなかった候補は、1件でも利用枠以外の理由があれば通常の失敗とする。  # pyfltr: allow-comment
+        limited, other = _quota_split(items, wanted)
+        return bool(limited) and not other, limited
     if kind == "quota_exhausted":
         return True, engines - wanted
     return False, set()
+
+
+def launch_resets_at(launch: Launch, excluded: Iterable[str]) -> float | None:
+    """利用枠で外れた候補が全て解除の時刻（`resets_at`）を持てば、最も早い時刻を返す。  pyfltr: allow-comment
+
+    時刻の無い候補が1件でもあれば、いつ回復するか分からないためNoneを返す。
+    """
+    wanted = set(excluded)
+    times: list[float] = []
+    for item in (launch.failure or {}).get("excluded") or ():
+        if not isinstance(item, Mapping) or not isinstance(engine := item.get("engine"), str) or engine in wanted:
+            continue
+        if not candidate_exclusions.quota_exclusion(engine, str(item.get("reason") or "")):
+            continue
+        try:
+            times.append(datetime.datetime.fromisoformat(str(item.get("resets_at"))).timestamp())
+        except ValueError:
+            return None
+    return min(times, default=None)
 
 
 class Operations(Protocol):
@@ -138,6 +202,14 @@ SEND_FAILURE_LIMIT_SECONDS = 900
 """送信の失敗がこの時間続いたら、再開できないとみなして交代する。  pyfltr: allow-comment
 
 起動枠の待ち、配送の成否の未確定、再開の競合は送信の上限（120秒）の数回分で解ける。
+"""
+FAILURE_WINDOW_SECONDS = 3600
+"""この時間内に`supervisor.FAILURE_LIMIT`回オーケストレーターが止まったら、起こし直しを休む。  pyfltr: allow-comment"""
+FAILURE_PAUSE_SECONDS = 1800
+"""停止の上限に達した後、オーケストレーターの起動を休む時間。休んだ後は失敗を数え直して起動を試す。  pyfltr: allow-comment
+
+起動し直しを続けて費用がかさむのを防ぎつつ、原因が解けたら手作業の再起動なしに復旧させる。
+スーパーバイザーを終えてsystemdに起動し直させると、残った失敗の記録で直後に再び止まり、10秒ごとの試行を繰り返すため、自身で休む。
 """
 FAILURE_NOTICE_SECONDS = 1800
 """監査役の起動照会かオーケストレーターへの送信が同じ理由でこの時間失敗し続けたら、1回通知する。  pyfltr: allow-comment
@@ -265,9 +337,10 @@ class State:
     取り消しか置き換えが届くまで契約の節に書き、全ての後任へ渡す。
     """
     failure_streaks: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
-    """外部操作（`audit_query`、`send`）ごとに、同じ理由で失敗し続けている理由・最初の時刻・知らせたか。
+    """外部操作（`launch`、`stops`、`audit_query`、`send`）ごとに、同じ理由で失敗し続けている理由・最初と最後の時刻・知らせたか。
 
-    失敗が止まったら消す。交代の後も同じ理由の失敗なら続きとして数える。  pyfltr: allow-comment
+    成功したら消し、最後の失敗から時間が過ぎた記録は止んだとみなす（`supervisor_streaks.alive`）。
+    交代の後も同じ理由の失敗なら続きとして数える。  pyfltr: allow-comment
     """
     send_failed_since: float | None = None
     """今のオーケストレーターへの送信が失敗し続けている最初の時刻。届くか動いていると分かれば消す。  pyfltr: allow-comment"""

@@ -82,8 +82,8 @@ startup_documents:
 `レーン担当`は起動時に届く`agent-toolkit:process-wi/SKILL.md`の「レーン担当の不変条件」から「single-laneでの読み替え」までに従い、他の資料は次の時に読む。
 
 - `実装担当`、`レビュー修正担当`、`CI修正担当`が実装か修正を始める前は、`agent-toolkit:process-wi/SKILL.md`「3. 実装」を読む。
-- レビュー指摘を直す前は`agent-toolkit:exec-review/SKILL.md`「担当種別ごとの修正」と、返却の書式を持つ`agent-toolkit:exec-review/references/review-fix.md`を読む。
-  `CI修正担当`が`CI記録`の失敗を直す前は、`agent-toolkit:exec-review/SKILL.md`「担当種別ごとの修正」と`agent-toolkit:process-wi/SKILL.md`「CI修正」を読む。
+- レビュー指摘を直す前は`agent-toolkit:exec-review-fix/SKILL.md`「担当種別ごとの修正」と、返却の書式を持つ`agent-toolkit:exec-review-fix/references/review-fix.md`を読む。
+  `CI修正担当`が`CI記録`の失敗を直す前は、`agent-toolkit:exec-review-fix/SKILL.md`「担当種別ごとの修正」と`agent-toolkit:process-wi/SKILL.md`「CI修正」を読む。
 - 変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/SKILL.md`「回復で成り立たせること」を読む。
 - 統合入力を確定する時と統合指示を受けた時は、`agent-toolkit:delegate/roles/lane-integration.subagent.md`を全文読む。
 
@@ -113,17 +113,17 @@ startup_documents:
 ## 出力
 
 `実装担当`と`CI修正担当`は、全てのcommitと変更範囲の検証を終えたら次の形式だけを返す。
-`レビュー修正担当`は、`所有登録`の有無によらず`agent-toolkit:exec-review/SKILL.md`「修正の完了報告」の形式だけを返す。
+`レビュー修正担当`は、`所有登録`の有無によらず`agent-toolkit:exec-review-fix/SKILL.md`「修正の完了報告」の形式だけを返す。
 `レーン担当`は、相の区切りを`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」で報告し、次の形式は自分の実行レビューの入力に使う。
 共通の返却契約は`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
 
 ```text
 実装完了
 検証結果: <実行した検証の原本の所在と、条件ごとの判定に必要で原本にない補足。原本を渡せない場合は結果をここに書く。WIへ直接寄せられた質問の回答下書きの絶対パス>
-画面差分: <あり（変更した画面資産の相対パスの列挙）|なし>
+画面差分: <あり（変更した画面資産・通知の文面の生成元の相対パスの列挙）|なし>
 同種の既存画面: <画面・部品、状態を出す操作、再利用・相違と理由 | なし（検索語と範囲）>
 ```
 
-`同種の既存画面:`は、画面差分があるか画面の仕様を変えた時に必須で、既存機能の仕様変更では全画面・共通部品の全呼び出し元への適用の有無と未適用の理由を含める。
+`同種の既存画面:`は、画面差分があるか画面の仕様を変えた時に必須で、既存機能の仕様変更では全画面・共通部品の全呼び出し元への適用の有無と未適用の理由を、通知の変更では同種の既存の通知と文面を比べた結果を含める。
 それ以外は省略でき、行が無ければ非該当とする。
 終了の結果では、担当モデル、起動候補、物理記録から観測した`engine`、`model`、`effort`を分け、観測できなかった値は未確認とする。

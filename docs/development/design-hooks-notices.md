@@ -108,7 +108,7 @@ Stopでは途中の送達の有無で最後の回答を止めない。
 時刻が必要な時は、受領側が観測する。
 現在時刻は`date`で得る。
 過去のツール操作（`send_to_user`による送信など）の時刻は、`atk run-script session-review-evidence -- <会話の記録> --tool-calls`で記録位置を探し、`--detail <record>:<line>`で記録時刻を引く。
-ユーザー発話の記録位置は`--user-events`で探す（`agent-toolkit:review-session/references/session-records.md`「本文の検索」）。
+ユーザー発話の記録位置は`--user-events`で探す（`agent-toolkit:query-session-records/references/session-records.md`「本文の検索」）。
 どれも記録の時刻であり、元の受付や表示の時刻そのものではない。
 作業契約のファイルの更新時刻はこの記録時刻とは別の値であり、要る時はファイルの更新時刻を見る。
 バックグラウンドタスク完了の自動通知で始まったターンの定型案内（`_hooks/user_prompt_submit.py`）は、完了通知のたびに同じ文面が出る。

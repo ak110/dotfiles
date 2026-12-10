@@ -333,7 +333,7 @@ def prepare_reader_materials(params: Mapping[str, str], *, continuation: bool = 
 
 
 def changed_screens(value: str) -> list[str]:
-    """usability-reviewの入力`変更画面`を、1画面を1要素とする配列として読む。  pyfltr: allow-comment"""
+    """usability-reviewの入力`変更画面`を、1画面か1種類の通知を1要素とする配列として読む。  pyfltr: allow-comment"""
     try:
         screens = json.loads(value)
     except json.JSONDecodeError as error:
@@ -350,8 +350,9 @@ def _check_changed_screens(params: Mapping[str, str]) -> None:
         raise LaunchInputError(
             f"usability-reviewの起動入力が不成立です: `変更画面`: {error}。委譲先は起動していない。",
             next_action=(
-                '`変更画面`は1画面を1要素とするJSON配列で渡す（1画面でも`["/settings（設定を開く）"]`）。'
-                "各要素は画面のパスかURLと、その表示状態を出す操作手順の文字列とし、1つの要素に複数の画面を書かずに`start`を再発行する"
+                '`変更画面`は1画面か1種類の通知を1要素とするJSON配列で渡す（1画面でも`["/settings（設定を開く）"]`）。'
+                "各要素は画面のパスかURLとその表示状態を出す操作手順、または通知の種類と文面の所在と発火させる条件の文字列とし、"
+                "1つの要素に複数の画面や通知を書かずに`start`を再発行する"
             ),
         ) from error
 
@@ -388,6 +389,7 @@ def _check_explore_materials(task_document: pathlib.Path, params: Mapping[str, s
         "external-write-review": ("文面ファイル",),
         "bulk-replace-review": ("差分ファイル",),
         "recurrence-review": ("是正の記録",),
+        "usability-review": ("ユーザー像",),
     }
     for name in required_files.get(role, ()):
         _material_paths(name, params[name])
@@ -625,7 +627,7 @@ def _check_exec_review_materials(params: Mapping[str, str]) -> None:
     value = params.get("review_contract", "")
     if not pathlib.Path(value).is_absolute() and all(reflections is None for _, reflections in required.values()):
         return
-    reference = "skills/exec-review/references/review-contract.md「記録する行と要求単位」"
+    reference = "skills/exec-review-conditions/references/review-contract.md「記録する行と要求単位」"
 
     if not value or "\n" in value or not pathlib.Path(value).is_absolute():
         raise _material_error(

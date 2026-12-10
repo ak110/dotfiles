@@ -59,7 +59,8 @@
       "entry": "agents_server上のオーケストレーターが読むagent-toolkit:process-loopスキルとスーパーバイザーの委譲プロンプト",
       "state": "なし（オーケストレーターの操作の入口の契約）",
       "owners": [
-        "agent-toolkit/skills/process-loop/**"
+        "agent-toolkit/skills/process-loop/**",
+        "agent-toolkit/skills/process-loop-upkeep/**"
       ],
       "tests": [
         "agent-toolkit/agent_toolkit/_atk/loop/process_loop_instructions_invariant_test.py::test_commands_the_orchestrator_is_told_to_use_exist"

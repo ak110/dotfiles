@@ -20,7 +20,7 @@
 ## 完成条件の判定と受領
 
 完成条件をすべて満たしてもユーザーの依頼が残る場合に採用しないよう、原要求を先に実物と比べる。
-原文要求行の判定と除外の扱いは[実行レビューの契約](../../agent-toolkit/skills/exec-review/references/review-contract.md#記録する行と要求単位)、委譲の除外対象を変更・再実行していないことの確認は[委譲の受領](../../agent-toolkit/skills/delegate/SKILL.md#終了と報告内容の確認)が定める。
+原文要求行の判定と除外の扱いは[実行レビューの契約](../../agent-toolkit/skills/exec-review-conditions/references/review-contract.md#記録する行と要求単位)、委譲の除外対象を変更・再実行していないことの確認は[委譲の受領](../../agent-toolkit/skills/delegate/SKILL.md#終了と報告内容の確認)が定める。
 
 新形式AWIの条件表は反映内容の最上位項目ごとに主要完成状態を持ち、出典の`反映内容N`で原文へ対応付ける。
 起動時検査は各項目の被覆を確かめ、レビュー担当は項目内の具体的な成果も原文と読み比べる。

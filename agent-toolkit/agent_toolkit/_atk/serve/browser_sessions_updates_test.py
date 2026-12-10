@@ -25,8 +25,10 @@ from agent_toolkit._testing.serve_browser_sessions_support import (  # noqa: F40
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
+    _hold_event_subscription,
     _isolate_creation_time_index,
     _observe_screen_requests,
+    _wait_screen_requests_consumed,
 )
 
 pytestmark = [
@@ -73,9 +75,14 @@ async def test_session_operations_record_open_and_notified_reload(screen_harness
             else None
         ),
     )
-    await page.goto(screen_harness.base_url + "/sessions")
+    await _observe_screen_requests(page)
     items = page.locator("#sessions .session-item")
-    await playwright.async_api.expect(items).to_have_count(2)
+    # pyfltr: allow-comment 合図が遅れると取り直しが最初の表示を置き換えるため、最初の表示を終えるまで購読を保留する。
+    async with _hold_event_subscription(page, "/api/sessions/events"):
+        await page.goto(screen_harness.base_url + "/sessions")
+        await playwright.async_api.expect(items).to_have_count(2)
+        await page.locator("#detail .event").first.wait_for(state="visible")
+    await _wait_screen_requests_consumed(page, ("/api/sessions/events",))
     _append_jsonl(
         tmp_path / "claude" / "projects" / "-home-aki-timed" / "timed.jsonl",
         [{"type": "user", "timestamp": "2026-09-04T00:00:00Z", "cwd": "/home/aki/timed", "message": {"content": "a"}}],
@@ -572,28 +579,31 @@ async def test_focused_session_control_survives_append(screen_harness: _ScreenHa
 @pytest.mark.asyncio(loop_scope="session")
 async def test_session_retry_reports_terminal_failure(screen_harness: _ScreenHarness, terminal: int, warm: bool) -> None:
     page = screen_harness.page
-    await page.goto(screen_harness.base_url + "/sessions")
-    item = page.locator("#sessions .session-item").first
-    if warm:
-        await item.click()
-        await page.locator("#detail .event").first.wait_for(state="visible")
-    calls = 0
+    async with _hold_event_subscription(page, "/api/sessions/events"):
+        await page.goto(screen_harness.base_url + "/sessions")
+        item = page.locator("#sessions .session-item").first
+        if warm:
+            await item.click()
+            await page.locator("#detail .event").first.wait_for(state="visible")
+        calls = 0
 
-    async def inject(route):
-        nonlocal calls
-        calls += 1
-        await route.fulfill(status=503 if calls <= 2 else terminal, json={})
+        async def inject(route):
+            nonlocal calls
+            calls += 1
+            await route.fulfill(status=503 if calls <= 2 else terminal, json={})
 
-    await page.route("**/api/sessions/detail?*", inject)
-    if warm:
-        await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-    else:
-        await item.click()
-    if terminal == 404:
-        # 消失は詳細本文でなく、選択の状態表示で案内する。  pyfltr: allow-comment
-        notice = page.get_by_role("status").filter(has_text="選択したセッション記録は見つかりません。")
-        await playwright.async_api.expect(notice).to_be_visible(timeout=15000)
-    else:
-        await playwright.async_api.expect(page.locator("#detail")).to_contain_text("アクセスが拒否されました", timeout=15000)
-    await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
-    assert calls == 3
+        await page.route("**/api/sessions/detail?*", inject)
+        if warm:
+            await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        else:
+            await item.click()
+        if terminal == 404:
+            # 消失は詳細本文でなく、選択の状態表示で案内する。  pyfltr: allow-comment
+            notice = page.get_by_role("status").filter(has_text="選択したセッション記録は見つかりません。")
+            await playwright.async_api.expect(notice).to_be_visible(timeout=15000)
+        else:
+            await playwright.async_api.expect(page.locator("#detail")).to_contain_text(
+                "アクセスが拒否されました", timeout=15000
+            )
+        await playwright.async_api.expect(page.locator("#update-status")).to_be_hidden()
+        assert calls == 3

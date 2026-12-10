@@ -1,4 +1,4 @@
-import {choiceLabels, valueLabel} from "./common.js";
+import {valueLabel} from "./common.js";
 import {createOverrideSections} from "./settings_overrides.js";
 import {
   arrayText, button, control, createRow, createSettingsHostRow, element, hostLabel, nextFieldId, place, rowDirty, rowSavable, setValue,
@@ -75,13 +75,15 @@ export function createSettingsView({content, navigation, actions}) {
       const target = element("section");
       target.id = `settings-group-${id}`;
       const header = element("header", "", "settings-section-heading");
-      target.setAttribute("aria-label", title);
+      const heading = element("h3", title, "section-heading");
+      heading.id = `settings-group-${id}-heading`;
+      target.setAttribute("aria-labelledby", heading.id);
       const link = element("a", "", "settings-guide");
       link.innerHTML = '<svg class="app-icon" aria-hidden="true"><use href="#icon-circle-help"></use></svg>';
       link.href = GUIDE + url;
       link.setAttribute("aria-label", `${title}のガイド`);
       link.title = `${title}のガイド`;
-      header.append(link);
+      header.append(heading, link);
       target.append(header);
       content.append(target);
       sections.set(id, target);
@@ -157,7 +159,7 @@ export function createSettingsView({content, navigation, actions}) {
       value.append(element("span", valueLabel(key, item, item.effective)));
     } else {
       const multiline = item.environment || item.array || (!item.choices && (item.saved?.length ?? 0) > (key.endsWith("_model") ? 30 : 48));
-      const input = control(item.choices, multiline, choiceLabels(key, item));
+      const input = control(item.choices, multiline);
       if (key === "serve_port") input.inputMode = "numeric";
       row.element.querySelector("label").htmlFor = input.id;
       input.setAttribute("aria-describedby", `${row.item.description.id} ${row.result.id}`);
@@ -165,39 +167,13 @@ export function createSettingsView({content, navigation, actions}) {
       row.inputs = [input];
       row.saved = undefined;
       reconcileInputs(row, settingRowValues(key, item));
-      syncDefaultControl(row, key, item);
       notes.push(...valueNotes(row, key, item));
     }
     showNote(row, notes);
   }
 
-  // 保存値のある行にだけ既定値へ戻す操作を出す。`pinned`を返さない旧版のホストには出さない。  pyfltr: allow-comment
-  function syncDefaultControl(row, key, item) {
-    const value = row.element.querySelector(".settings-host-value");
-    if (!item.pinned) {
-      // 押した直後に消えるボタンのフォーカスがBODYへ移らないよう、同じ端末の値の欄へ引き継ぐ。  pyfltr: allow-comment
-      const focused = row.clearButton !== undefined && row.clearButton === document.activeElement;
-      row.clearButton?.remove();
-      row.clearButton = undefined;
-      if (focused) row.inputs[0]?.focus();
-      return;
-    }
-    if (!row.clearButton) {
-      row.clearButton = button("既定値に戻す", () => {
-        void actions.run(row.host, {action: "clear", key, expected: row.saved}, row.result, "保存値を外しました。");
-      }, "button-secondary");
-      // 名前は表示どおりに保ち、どの端末の行かは端末名のラベルで補う。  pyfltr: allow-comment
-      const label = row.element.querySelector("label");
-      label.id ||= `settings-host-label-${nextFieldId()}`;
-      row.clearButton.setAttribute("aria-describedby", label.id);
-    }
-    if (row.clearButton.parentElement !== value) value.append(row.clearButton);
-  }
-
   function valueNotes(row, key, item) {
     const notes = [];
-    // 同じ値でも優先元がある間は既定値の変更に従わないため、「既定値に従う」と出さずに優先元を示す。  pyfltr: allow-comment
-    if (item.pinned || (item.pinned === false && !overridden(item))) notes.push(item.pinned ? "固定" : "既定値に従う");
     const running = row.host ? undefined : data("")?.listen?.[key];
     if (running && String(running[0]) !== item.effective) notes.push(`実行中: ${running[0]}（${running[1]}）`);
     if (item.saved !== item.effective || overridden(item)) {
@@ -219,7 +195,6 @@ export function createSettingsView({content, navigation, actions}) {
       return;
     }
     reconcileInputs(row, settingRowValues(key, item));
-    syncDefaultControl(row, key, item);
     showNote(row, valueNotes(row, key, item));
   }
 
@@ -233,13 +208,6 @@ export function createSettingsView({content, navigation, actions}) {
       const item = data(host).settings[record.key];
       const value = item.array ? JSON.stringify(input.value.split("\n").map(line => line.trim()).filter(Boolean)) : input.value;
       return {action: "set", key: record.key, value, expected: row.saved};
-    };
-    row.describe = () => {
-      const item = data(host)?.settings?.[record.key];
-      if (!item) return "保存しました。";
-      // 実効値の状態は行の注記が優先元とともに示すため、操作結果は保存値の事実だけを述べる。  pyfltr: allow-comment
-      const following = item.pinned === false ? "（既定値と同じため保存値を外した）" : "";
-      return `保存しました: ${valueLabel(record.key, item, item.saved)}${following}。`;
     };
     return row;
   }
@@ -284,11 +252,12 @@ export function createSettingsView({content, navigation, actions}) {
     summary.setAttribute("aria-describedby", description.id);
     const rows = element("div", "", "settings-host-rows");
     const form = element("form", "", "settings-item-form");
-    const outcome = element("p", "", "settings-item-result secondary-text");
+    const outcome = element("p", "", "settings-item-result");
     outcome.setAttribute("role", "status");
     const submit = element("button", "保存", "button-primary");
     submit.type = "submit";
-    const footer = element("div", "", "form-actions");
+    submit.setAttribute("aria-disabled", "true");
+    const footer = element("div", "", "form-actions settings-form-actions");
     footer.append(outcome, submit);
     form.append(rows, footer);
     body.append(description, form);
@@ -304,7 +273,6 @@ export function createSettingsView({content, navigation, actions}) {
       for (const row of rows) {
         if (!rowDirty(row) && row.result.getAttribute("role") === "alert") row.result.textContent = "";
       }
-      outcome.textContent = rows.some(rowDirty) ? "" : "変更はありません。";
       const savable = rows.filter(rowSavable);
       if (savable.length) actions.save(savable);
     });
@@ -362,14 +330,6 @@ export function createSettingsView({content, navigation, actions}) {
     }
     record.block.toggleAttribute("data-shared", sharedWith(key, ""));
     record.current.textContent = summaryValue(key);
-    const pinned = wanted.some(([host]) => data(host)?.settings?.[key]?.pinned);
-    if (pinned && !record.pinnedBadge) {
-      record.pinnedBadge = element("span", "固定", "settings-account-badge secondary-text");
-      record.current.after(record.pinnedBadge);
-    } else if (!pinned) {
-      record.pinnedBadge?.remove();
-      record.pinnedBadge = undefined;
-    }
     record.submit.hidden = ![...record.hostRows.values()].some(row => row.inputs.length);
   }
 

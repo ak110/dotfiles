@@ -69,6 +69,30 @@ _SESSION_RECORDS = pathlib.Path("agent-toolkit/agent_toolkit/_atk/session_record
 
 
 _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
+    (
+        f"{_PLUGIN_PREFIX}/skills/exec-review/references/exec-review.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29-proposals.json"),
+    ): 2,
+    (
+        f"{_PLUGIN_PREFIX}/skills/exec-review/references/exec-review.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/exec-review/references/review-fix.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/exec-review/references/review-contract.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/exec-review/references/review-record-response.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/exec-review/references/review-record.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
     (f"{_PLUGIN_PREFIX}/agent_toolkit/_atk/commit.py", pathlib.Path("docs/development/audit-sol-2026-11-29.json")): 1,
     (f"{_PLUGIN_PREFIX}/agent_toolkit/_hooks/full_reads.py", pathlib.Path("docs/development/audit-sol-2026-11-29.json")): 1,
     (
@@ -170,6 +194,30 @@ _ALLOWED_UNRESOLVED_REFERENCE_COUNTS = {
     (
         f"{_PLUGIN_PREFIX}/skills/review-session/references/review-session-triage.md",
         pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/review-session/references/review-session-batch.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/review-session/references/report-formats-retrospective.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/review-session/references/review-session-cost.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/review-session/references/session-records.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/review-session/references/review-session-cost.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29-proposals.json"),
+    ): 1,
+    (
+        f"{_PLUGIN_PREFIX}/skills/review-session/references/session-records.md",
+        pathlib.Path("docs/development/audit-sol-2026-11-29-proposals.json"),
     ): 1,
     (
         f"{_PLUGIN_PREFIX}/skills/delegate/references/shared-resource-handoff.md",

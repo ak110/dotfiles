@@ -8,7 +8,13 @@ from typing import Any
 from agent_toolkit._agents_server import codex_resume_state, engine_availability
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._agents_server.tool_descriptions import HANDOFF_MODEL_INPUTS
-from agent_toolkit._common import session_launchers, session_registry
+from agent_toolkit._common import session_launchers, session_registry, task_documents
+
+_REVIEW_ROLE = "exec-review"
+_REVIEW_HANDOFF_INPUTS = (
+    "前任は実行レビューの担当のため、同じ起動の`prompt`へ今の`round`・`対象HEAD`（完全OID）・`前回確認版`を書く"
+    "（後任は前任の最初の依頼の値で判定しうる）。"
+)
 
 
 def _availability_failure(engine: str, status: str, error: Any) -> bool:
@@ -24,6 +30,20 @@ def _availability_failure(engine: str, status: str, error: Any) -> bool:
         return None
 
     return engine_availability.unavailable_reason(session, other_reason=model_rejected) is not None
+
+
+def _predecessor_role(session_id: str, state_root: pathlib.Path | None) -> str | None:
+    try:
+        resolution = session_registry.resolve(session_id, state_root=state_root)
+    except OSError, ValueError:
+        return None
+    info = resolution.resume_info or resolution.handoff_info
+    if info is None:
+        return None
+    if info.launch_info.task_role:
+        return pathlib.Path(info.launch_info.task_role).name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX)
+    path = task_documents.launched_task_document(info.launch_info.prompt)
+    return path.name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX) if path else None
 
 
 def successor_next_action(session_id: object, state_root: pathlib.Path | None = None) -> str | None:
@@ -66,4 +86,8 @@ def result_next_action(result: Mapping[str, Any], *, state_root: pathlib.Path | 
     if (existing := successor_next_action(session_id, state_root)) is not None:
         return existing
     identifier = json.dumps(session_id, ensure_ascii=False)
-    return f'`start`へ`{{"handoff_from": {identifier}}}`を渡して引き継ぐ。{HANDOFF_MODEL_INPUTS}'
+    action = f'`start`へ`{{"handoff_from": {identifier}}}`を渡して引き継ぐ。{HANDOFF_MODEL_INPUTS}'
+    if _predecessor_role(session_id, state_root) == _REVIEW_ROLE:
+        # 2026-12-08、round5の後任がround1の対象HEADで判定した。追送は自由文で今の入力を取り出せない。  # pyfltr: allow-comment
+        action += _REVIEW_HANDOFF_INPUTS
+    return action

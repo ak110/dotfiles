@@ -231,7 +231,7 @@ def _slot_test_repository(tmp_path: pathlib.Path, env: dict[str, str]) -> tuple[
             ".pre-commit-config.yaml": yaml.safe_dump(config),
             "input.py": "value = 1\n",
             "other.py": "other = 1\n",
-            ".claude/skills/stale/SKILL.md": '---\nverifies: ["input.py"]\nverified-digest: stale\n---\n',
+            ".claude/skills/stale/SKILL.md": '---\nverifies: ["other.py"]\nverified-digest: stale\n---\n',
             "pyproject.toml": (
                 '[project]\nname = "slot-test"\nversion = "0"\n'
                 "[tool.pyfltr]\npython = true\ncomment-check = true\ncomment-check-fast = true\n"
@@ -364,3 +364,116 @@ def test_commit_skips_pytest_and_preserves_unstaged_changes(
     assert git_output(repo, "show", "HEAD:other.py") == "other = 1"
     assert other.read_text(encoding="utf-8") == "other = 2\n"
     assert not heavy.exists()
+
+
+@pytest.mark.parametrize(
+    ("staged", "blocked"),
+    [
+        pytest.param(["src/verified.py"], True, id="verified-code-without-record"),
+        pytest.param([".claude/skills/stale/SKILL.md"], True, id="stale-skill-itself"),
+        pytest.param(["src/other.py"], False, id="unrelated-to-stale-record"),
+    ],
+)
+def test_commit_checks_only_verification_records_it_touches(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    staged: list[str],
+    blocked: bool,
+) -> None:
+    skill = '---\nverifies: ["src/**/verified.py"]\nverified-digest: stale\n---\n本文\n'
+    repo = init_repository(
+        tmp_path / "repo",
+        files={"src/verified.py": "x = 1\n", "src/other.py": "y = 1\n", ".claude/skills/stale/SKILL.md": skill},
+        commit_message="基点",
+    )
+    monkeypatch.chdir(repo)
+    for name in staged:
+        (repo / name).write_text((repo / name).read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        run_git(repo, "add", name)
+
+    assert pyfltr_precommit._check_verification_records(staged) == int(blocked)
+    assert ("verification-sync: .claude/skills/stale/SKILL.md:" in capsys.readouterr().err) is blocked
+
+
+def test_commit_passes_after_verification_record_follows_the_change(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    skill = ".claude/skills/verified/SKILL.md"
+    repo = init_repository(
+        tmp_path / "repo",
+        files={"src/verified.py": "x = 1\n", skill: '---\nverifies: ["src/verified.py"]\nverified-digest: none\n---\n'},
+        commit_message="基点",
+    )
+    monkeypatch.chdir(repo)
+    (repo / "src/verified.py").write_text("x = 2\n", encoding="utf-8")
+    run_git(repo, "add", "src/verified.py")
+    assert pyfltr_precommit._check_verification_records(["src/verified.py"]) == 1
+
+    pyfltr_precommit.pyfltr.verification_sync.update(repo / skill)
+    run_git(repo, "add", skill)
+    assert pyfltr_precommit._check_verification_records(["src/verified.py", skill]) == 0
+
+
+@pytest.mark.parametrize(("deleted", "blocked"), [("src/verified.py", True), ("src/other.py", False)])
+def test_commit_checks_verification_records_for_deleted_files(tmp_path: pathlib.Path, deleted: str, blocked: bool) -> None:
+    configuration = yaml.safe_load(pathlib.Path(".pre-commit-config.yaml").read_text(encoding="utf-8"))
+    hook = next(
+        item
+        for group in configuration["repos"]
+        if group["repo"] == "local"
+        for item in group["hooks"]
+        if item["id"] == "verification-records"
+    )
+    assert hook["always_run"] and not hook["pass_filenames"]
+    hook["entry"] = shlex.join(
+        [sys.executable, str(pathlib.Path(pyfltr_precommit.__file__).resolve()), "--verification-records"]
+    )
+    skill = ".claude/skills/verified/SKILL.md"
+    repo = init_repository(
+        tmp_path / "repo",
+        files={
+            "src/verified.py": "x = 1\n",
+            "src/other.py": "y = 1\n",
+            "src/kept.py": "z = 1\n",
+            skill: '---\nverifies: ["src/verified.py", "src/kept.py"]\nverified-digest: none\n---\n',
+            "prek-test.json": json.dumps({"repos": [{"repo": "local", "hooks": [hook]}]}),
+        },
+        commit_message="基点",
+    )
+    subprocess.run([sys.executable, "-m", "pyfltr", "verification-sync", "--update", skill], cwd=repo, check=True, timeout=30)
+    commit_all(repo, "記録")
+    run_git(repo, "rm", "-q", deleted)
+    result = subprocess.run(
+        ["prek", "run", "--config", "prek-test.json"], cwd=repo, capture_output=True, text=True, timeout=30, check=False
+    )
+
+    assert (result.returncode == 1) is blocked, result.stdout + result.stderr
+    assert (f"verification-sync: {skill}:" in result.stdout + result.stderr) is blocked
+
+
+@pytest.mark.parametrize(
+    ("changed", "verified"),
+    [("src/v.py", True), ("src/deep/v2.py", True), ("src/w.py", False), ("doc/a.md", True), ("doc/c.md", False)],
+)
+def test_commit_judges_verified_files_as_pyfltr_digest_does(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, changed: str, verified: bool
+) -> None:
+    skill = ".claude/skills/verified/SKILL.md"
+    names = ["src/v.py", "src/deep/v2.py", "src/w.py", "doc/a.md", "doc/c.md"]
+    repo = init_repository(
+        tmp_path / "repo",
+        files={
+            **{name: "1\n" for name in names},
+            skill: '---\nverifies: ["src/**/v*.py", "doc/[ab].md"]\nverified-digest: none\n---\n',
+        },
+        commit_message="基点",
+    )
+    monkeypatch.chdir(repo)
+    pyfltr_precommit.pyfltr.verification_sync.update(repo / skill)
+    commit_all(repo, "記録")
+    (repo / changed).write_text("2\n", encoding="utf-8")
+    run_git(repo, "add", changed)
+
+    assert bool(pyfltr_precommit.pyfltr.verification_sync.check(repo, staged=True)) is verified
+    assert pyfltr_precommit._check_verification_records([changed]) == int(verified)

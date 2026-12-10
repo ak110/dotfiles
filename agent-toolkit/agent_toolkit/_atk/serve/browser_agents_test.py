@@ -102,13 +102,17 @@ async def test_agent_record_link_and_independent_remote_failure(
         await playwright.async_api.expect(panel.locator('[data-agent-id="remote-recovered"]')).to_be_visible()
         await playwright.async_api.expect(remote.locator(".agent-host-failure")).to_be_hidden()
         record = panel.get_by_role("link", name="claude", exact=True)
+        # pyfltr: allow-comment 根の行は委譲先のラベルを持たないため、会話の最初の発話でどの会話かを示す。
+        await playwright.async_api.expect(panel.locator(".agent-title", has_text="Claudeの発話")).to_be_visible()
         await record.focus()
         exited.set()
         await playwright.async_api.expect(panel.get_by_text("terminated", exact=True)).to_be_visible()
         await playwright.async_api.expect(record).to_be_focused()
         await record.press("Enter")
         await playwright.async_api.expect(page.locator("#screen-sessions")).to_be_visible()
-        await playwright.async_api.expect(page.get_by_text("Claudeの発話", exact=True).first).to_be_visible()
+        await playwright.async_api.expect(
+            page.locator("#screen-sessions").get_by_text("Claudeの発話", exact=True).first
+        ).to_be_visible()
 
 
 @pytest.mark.cpu_limit(0.75, reason="保存状態を実ブラウザーへ通し、4幅のリンク操作と記録本文への遷移を確認する")
@@ -186,7 +190,8 @@ async def test_agent_launch_reason_is_not_listed(
             row = root.locator(f'[data-agent-id="child-{reason}"]')
             await row.evaluate("element => element.scrollIntoView({block: 'center'})")
             if reason != "usage_limit":
-                await expect(row.get_by_text("running", exact=True)).to_be_visible()
+                # pyfltr: allow-comment 稼働中は全行が同じ値になるため、runningの札は出さない。
+                await expect(row.locator(".agent-status")).to_have_count(0)
             for text in ("優先候補", "利用枠で代替", "利用不可で代替", "起動理由不明", f"[{reason}]"):
                 await expect(row.get_by_text(text, exact=False)).to_have_count(0)
         waiting = root.locator('[data-agent-id="child-usage_limit"]')
@@ -227,7 +232,7 @@ async def test_agent_remote_record_lookup_failure_preserves_agent_rows(
     async with _serve(app, browser) as (_context, page, port):
         await page.goto(f"http://127.0.0.1:{port}/agents")
         row = page.locator('[data-agent-id="remote-agent"]')
-        await playwright.async_api.expect(row).to_contain_text("running")
+        await playwright.async_api.expect(row).to_be_visible()
         await playwright.async_api.expect(row).to_contain_text("記録の所在を確認できません")
         await playwright.async_api.expect(page.get_by_text("記録を開けない 1件", exact=True)).to_have_count(0)
         await playwright.async_api.expect(row.get_by_role("link")).to_have_count(0)
@@ -298,17 +303,24 @@ async def test_agent_activity_records_drive_root_states(
         await playwright.async_api.expect(panel).not_to_contain_text(re.compile(r"[\u2500-\u257f]"))
         await playwright.async_api.expect(panel).not_to_contain_text("経過時間は不明")
         await playwright.async_api.expect(panel).not_to_contain_text("行動・コンテキスト使用量は不明")
+        # pyfltr: allow-comment runningの札は出さず、他の状態だけを札で示す。
         for identifier, expected in (
-            ("live", "running"),
-            ("alone", "running"),
+            ("live", None),
+            ("alone", None),
             ("finished", "terminated"),
             ("missing", "unknown"),
             ("broken", "unknown"),
         ):
             root = page.locator(f'li[data-agent-id="{identifier}"]')
-            await playwright.async_api.expect(root.locator(":scope > .agent-row .agent-status .agent-value")).to_have_text(
-                expected
-            )
+            status = root.locator(":scope > .agent-row .agent-status .agent-value")
+            if expected is None:
+                await playwright.async_api.expect(status).to_have_count(0)
+            else:
+                await playwright.async_api.expect(status).to_have_text(expected)
+        # pyfltr: allow-comment 根の行も、いつからの会話かを経過時間で示す。
+        await playwright.async_api.expect(
+            page.locator('li[data-agent-id="live"] > .agent-row .agent-elapsed .agent-value')
+        ).to_have_text(re.compile(r"^\d+[smhd]"))
         child = page.locator('[data-agent-id="live"] [data-agent-id="live-child"]')
         await playwright.async_api.expect(child).to_contain_text("codex:sol/low")
         await playwright.async_api.expect(child).to_contain_text("作業を検査")
@@ -332,7 +344,7 @@ async def test_agent_activity_records_drive_root_states(
         await playwright.async_api.expect(grandchild.locator(".agent-usage .agent-value")).to_have_text("92.5k/11%")
         await page.set_viewport_size({"width": 1280, "height": 900})
         parent_boxes, child_boxes = await panel.evaluate("""(panel) =>
-            ["live", "live-child"].map(id => ["elapsed", "usage", "status"].map(column => {
+            ["live", "live-child"].map(id => ["elapsed", "usage"].map(column => {
               const cell = panel.querySelector(`[data-agent-id="${id}"] > .agent-row .agent-${column}`);
               const {x, width} = cell.getBoundingClientRect();
               return [x, width];
@@ -401,7 +413,7 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
     ]
     await failure.get_by_role("button", name="再取得").click()
     row = panel.locator('[data-agent-id="fixture-root"]')
-    await expect(row).to_contain_text("running")
+    await expect(row).to_be_visible()
     await expect(failure).to_be_hidden()
     await expect(panel.get_by_role("heading", level=4)).to_be_focused(timeout=1000)
     await page.keyboard.press("Tab")
@@ -410,7 +422,7 @@ async def test_agent_progress_and_last_success_survive_a_read_failure(screen_har
     roots = None
     await page.clock.fast_forward(2100)
     await expect(failure).to_contain_text("一覧を更新できません。")
-    await expect(row).to_contain_text("running")
+    await expect(row).to_be_visible()
     await expect(failure.get_by_text("一覧を取得できません。", exact=True)).to_have_count(0)
 
     roots = [{"id": "fixture-root", "status": "completed", "engine": "codex", "children": []}]
@@ -447,6 +459,19 @@ async def test_agent_elapsed_only_change_keeps_rows(screen_harness: _ScreenHarne
     await expect(child_row.locator(".agent-elapsed .visually-hidden")).to_have_text("経過時間: ")
 
 
+async def _baseline_gap(first: playwright.async_api.Locator, second: playwright.async_api.Locator) -> float:
+    """2つの要素の1行目の基線の縦の差を返す。先頭へ置いた高さ0の印の下端を基線とする。  pyfltr: allow-comment"""
+    script = """node => {
+      const probe = document.createElement("span");
+      probe.style.cssText = "display:inline-block;inline-size:0;block-size:0;vertical-align:baseline";
+      node.prepend(probe);
+      const bottom = probe.getBoundingClientRect().bottom;
+      probe.remove();
+      return bottom;
+    }"""
+    return abs(await first.evaluate(script) - await second.evaluate(script))
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_agent_row_values_match_shared_statusline_contract(screen_harness: _ScreenHarness) -> None:
     path = pathlib.Path(__file__).resolve().parents[4] / "rust/claude-statusline/testdata/agents_server_state.json"
@@ -472,7 +497,8 @@ async def test_agent_row_values_match_shared_statusline_contract(screen_harness:
             row = panel.locator(f'[data-agent-id="{case["id"]}"] > .agent-row')
             values = row.locator(".agent-value")
             # pyfltr: allow-comment 値が不明な時の共有契約の印は、画面では出さない。
-            shown = [value for value in case["values"] if value not in {"?", "HTTP ?", "解除時刻確認中"}]
+            # pyfltr: allow-comment runningは全行が同じ値になるため札にしない。
+            shown = [value for value in case["values"] if value not in {"?", "HTTP ?", "解除時刻確認中", "running"}]
             await playwright.async_api.expect(values).to_have_text(shown)
             assert await values.evaluate_all("""nodes => {
               const range = document.createRange();
@@ -480,10 +506,15 @@ async def test_agent_row_values_match_shared_statusline_contract(screen_harness:
                 range.selectNodeContents(node);
                 return range.getClientRects().length === 1;
               })) return false;
-              const cells = nodes.map(node => node.parentElement.getBoundingClientRect());
+              // 状態は狭い幅でも名前の行に置くため、読む順は経過時間などの値の間で比べる。
+              const cells = nodes.filter(node => !node.closest(".agent-status"))
+                .map(node => node.parentElement.getBoundingClientRect());
               return cells.every((cell, i) => i === 0 || cell.top > cells[i - 1].top ||
                 (cell.top === cells[i - 1].top && cell.left > cells[i - 1].left));
             }"""), (case["id"], width)
+            status = row.locator(".agent-status .agent-value")
+            if await status.count():
+                assert await _baseline_gap(row.locator(".agent-name"), status) <= 1, (case["id"], width)
         assert await page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth")
 
 

@@ -1,22 +1,31 @@
 import argparse
 import asyncio
+import copy
 import datetime
 import json
 import os
 import subprocess
 import sys
+import typing
 from pathlib import Path
 
 import pytest
 
-from agent_toolkit._atk import config_settings
-from agent_toolkit._atk.serve import config, entry_index, timings
+from agent_toolkit._atk import config_screen, config_settings
+from agent_toolkit._atk.loop import orchestrator_identity, state_file
+from agent_toolkit._atk.serve import config, entry_index, process_loop_intervene, settings_routes, timings
 from agent_toolkit._common import host_homes, state_paths
 from agent_toolkit._common import private_notes as private_notes_store
+from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing import git_repository, isolation, wi_entry_files
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries, _write_session_records
-from agent_toolkit._testing.serve_browser_support import _browser_app, _require_browser_paths
+from agent_toolkit._testing.serve_browser_support import (
+    _browser_app,
+    _require_browser_paths,
+    guard_process_launch,
+    guard_ssh,
+)
 
 
 def _manual_cli_inputs(root: Path, port: int) -> tuple[Path, config.ServeConfig]:
@@ -116,10 +125,194 @@ def _manual_browser_main(argv: list[str]) -> int:
             atk.main(["serve", "--host", "127.0.0.1", "--port", str(args.port)])
         return 0
     plans = root / "plans"
-    app = _browser_app(root, plans)
     _seed_manual_browser(root, plans, root)
-    asyncio.run(app.run_task(host="127.0.0.1", port=args.port))
+    with pytest.MonkeyPatch.context() as patch:
+        guard_manual_ssh(root, patch)
+        # pyfltr: allow-comment 介入の「起動」は実プロセスを起動せず受け付け、成功の後の画面を確かめられるようにする。
+        guard_process_launch(root / "launch-guard", patch)
+        app = _browser_app(root, plans, **_seed_manual_fixture_states(root, patch))
+        asyncio.run(app.run_task(host="127.0.0.1", port=args.port))
     return 0
+
+
+_REMOTE_HOST = "helios"
+
+
+def guard_manual_ssh(root: Path, patch: pytest.MonkeyPatch) -> Path:
+    """fixtureモードのSSHを、記録して失敗するだけの代わりへ置き換え、記録のパスを返す。  pyfltr: allow-comment
+
+    2台目のホストの常駐接続は試行され続け、起動ログに接続の失敗が出る。実ホストへは届かない。
+    """
+    return guard_ssh(root / "ssh-guard", patch)
+
+
+def _seed_manual_fixture_states(root: Path, patch: pytest.MonkeyPatch) -> dict[str, typing.Any]:
+    """CLIでは作れない状態を合成する。  pyfltr: allow-comment
+
+    稼働中の委譲先、動いているスーパーバイザーと介入の対象、2台目のホスト、登録済みのリポジトリを用意する。
+
+    2台目のホストへの読み取りと`atk`の起動は応答を合成する。それ以外の経路のSSHは`guard_manual_ssh`が止める。
+    """
+    supervisor = orchestrator_identity.supervisor_directory()
+    supervisor.mkdir(parents=True, exist_ok=True)
+    identity = ProcessIdentity.of(os.getpid())
+    if identity is not None:
+        (supervisor / state_file.HEARTBEAT).write_text(
+            json.dumps({"pid": os.getpid(), "process": identity.payload()}), encoding="utf-8"
+        )
+    _seed_manual_failure_streak(supervisor)
+
+    def run_atk(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        # pyfltr: allow-comment `atk config repos list --json`と同じ登録を返し、設定画面での変更も介入の選択肢へ反映する。
+        repositories = config_settings.repository_settings(check_paths=False)
+        return subprocess.CompletedProcess(command, 0, json.dumps(repositories), "")
+
+    patch.setattr(process_loop_intervene, "run_with_timeout", run_atk)
+    config_settings.save_config({"remote_hosts": json.dumps([_REMOTE_HOST])})
+    _seed_manual_repositories(root)
+    local_snapshot = config_screen.settings_snapshot(root)
+
+    def remote_snapshot(_host: str, **_kwargs: object) -> tuple[dict[str, typing.Any], None]:
+        data = copy.deepcopy(local_snapshot)
+        data.pop("model_candidate_engines", None)
+        return data, None
+
+    def remote_update(_host: str, _payload: dict[str, typing.Any], _expected: object = None) -> None:
+        return None
+
+    patch.setattr(settings_routes, "_remote_snapshot", remote_snapshot)
+    patch.setattr(settings_routes, "_remote_update", remote_update)
+    return {
+        "remote_hosts": (_REMOTE_HOST,),
+        "ssh_runner": _manual_remote_runner,
+        "agent_listing": _manual_agent_listing,
+    }
+
+
+# pyfltr: allow-comment 合成のWIの宛先を、設定に登録したリポジトリへ置き換える対応。略称は短縮名あり・URLの末尾の両方を含める。
+# pyfltr: allow-comment omegaはprocess_loopを持たないため、process-loopの介入の対象に出ない。
+# pyfltr: allow-comment 介入は`process_loop`が有効でpathを持つ登録だけを示す。
+_MANUAL_REPOSITORIES = {
+    "example/repo": ("example.test/team/alpha", {"edit": "allow", "short_name": "アルファ", "process_loop": True}),
+    "adopted/repo": ("example.test/team/zeta", {"edit": "awi", "platforms": "linux", "process_loop": True}),
+    "rejected/repo": ("example.test/team/omega", {"edit": "deny"}),
+}
+
+
+def _seed_manual_repositories(root: Path) -> None:
+    """リポジトリを設定へ登録し、合成のWIの宛先をその登録へそろえる。  pyfltr: allow-comment
+
+    設定のリポジトリの節、作業項目画面、process-loopの介入の対象が、同じ登録から同じ略称を出すかを確かめられるようにする。
+    """
+    for repo, attributes in _MANUAL_REPOSITORIES.values():
+        payload = {"action": "repo", "operation": "add", "repo": repo, **attributes}
+        if attributes.get("process_loop"):
+            payload["path"] = str(
+                git_repository.init_repository(root / "work" / repo.rsplit("/", 1)[-1], origin=f"https://{repo}")
+            )
+        config_screen.update_settings(payload)
+    for path in root.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            # pyfltr: allow-comment 読めないWIを表す合成データはそのまま残す。
+            continue
+        replaced = text
+        for source, (repo, _attributes) in _MANUAL_REPOSITORIES.items():
+            replaced = replaced.replace(f"\ntarget_repo: {source}\n", f"\ntarget_repo: {repo}\n")
+        if replaced != text:
+            # pyfltr: allow-comment 更新日時の表示を確かめる合成データのため、書き換えの前の更新日時を保つ。
+            times = path.stat()
+            path.write_text(replaced, encoding="utf-8")
+            os.utime(path, ns=(times.st_atime_ns, times.st_mtime_ns))
+
+
+def _seed_manual_failure_streak(supervisor: Path) -> None:
+    """スーパーバイザーが失敗し続けている操作を1件合成し、process-loop画面の要打ち手に失敗の行を出す。  pyfltr: allow-comment"""
+    path = supervisor / state_file.NAME
+    state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    now = datetime.datetime.now(datetime.UTC).timestamp()
+    state["failure_streaks"] = {
+        "launch": {
+            "reason": "agy: agy CLI failed",
+            "since": now - 2400,
+            "notified": True,
+            "logged": True,
+            "label": "オーケストレーターの起動",
+            "last": now,
+            "hint": "atk agents listで管理サービスが応答するかと、理由のengineを使えるかを確かめる",
+        }
+    }
+    path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+
+
+def _manual_agent_listing(_include_terminated: bool) -> list[dict[str, typing.Any]]:
+    """`atk.serve_agent_listing`の実際の行と同じ項目（label入りの名前、行動、経過時間など）を返す。  pyfltr: allow-comment"""
+    return [
+        {
+            "id": "11111111-2222-3333-4444-555555555555",
+            "status": "稼働中",
+            "engine": "claude",
+            "elapsed": "2h15m",
+            "root": True,
+            "children": [
+                {
+                    "id": "manual-delegate",
+                    "engine": "codex",
+                    "depth": 1,
+                    "name": "ui-fix (codex:gpt-5.5/medium)",
+                    "running": True,
+                    "action": "Bash: command=uv run --frozen pytest -q agent-toolkit/agent_toolkit/_atk/serve",
+                    "status": "running",
+                    "elapsed": "12m30s",
+                    "usage": "53.5k/5%",
+                },
+                {
+                    "id": "manual-review",
+                    "engine": "claude",
+                    "depth": 2,
+                    "name": "code-review (claude:sonnet/high)",
+                    "running": True,
+                    "action": "Read: agent_toolkit/_atk/serve/static/agents.js",
+                    "status": "running",
+                    "elapsed": "3m5s",
+                    "usage": "21.0k/11%",
+                },
+            ],
+        }
+    ]
+
+
+async def _manual_remote_runner(_host: str, op: str, _args: list[str]) -> str:
+    if op in {"agents-list", "agents-list-all"}:
+        child = {
+            "id": "remote-delegate",
+            "engine": "codex",
+            "depth": 1,
+            "name": "release (codex:gpt-5.5/low)",
+            "running": True,
+            "action": "Bash: command=git log --oneline -5",
+            "status": "running",
+            "elapsed": "48s",
+            "usage": "8.2k/2%",
+        }
+        # pyfltr: allow-comment 他のホストの補助プロセスは、根の題名と記録の所在を付けて返す（serveのホストの根と同じ形）。
+        root = {
+            "id": "remote-root",
+            "engine": "codex",
+            "status": "稼働中",
+            "elapsed": "35m",
+            "root": True,
+            "title": "heliosで依頼したリリースの準備",
+            "children": [child],
+        }
+        records = {
+            "remote-root": [{"engine": "codex", "path": "/home/helios/.codex/sessions/2026/12/09/rollout-remote-root.jsonl"}]
+        }
+        return json.dumps({"roots": [root], "records": records})
+    if op == "process-loop-running":
+        return json.dumps({"ok": True, "running": False})
+    return json.dumps({"ok": True, "entries": []})
 
 
 async def _wait_without_host_weekly_work(stop: asyncio.Event) -> None:
@@ -147,7 +340,11 @@ def _seed_manual_times(notes: Path, root: Path) -> None:
         ("20251201-235500-004.md", "冷却中のWI", now - datetime.timedelta(minutes=5)),
     ):
         path = wi_entry_files.entry_path(notes, filename)
-        cooldown = f"cooldown_until: {(now + datetime.timedelta(hours=2)).isoformat()}\n" if filename.endswith("004.md") else ""
+        cooldown = (
+            f"cooldown_until: {(now + datetime.timedelta(hours=2)).isoformat(timespec='seconds')}\n"
+            if filename.endswith("004.md")
+            else ""
+        )
         path.write_text(
             f"---\nstate: inbox\ntype: awi\ntarget_repo: example/repo\n{cooldown}---\n\n# {title}\n", encoding="utf-8"
         )

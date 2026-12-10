@@ -1,12 +1,13 @@
 """設定の解決失敗で元の上限処理を保ち、診断から設定確認へ到達できる。"""
 
+import datetime
 import io
 import logging
 import time
 
 import pytest
 
-from agent_toolkit._agents_server import configured_model, state
+from agent_toolkit._agents_server import configured_model, engine_availability, state
 from agent_toolkit._atk import claude_connection, usage_refresh
 from agent_toolkit._common import usage_settings
 
@@ -136,3 +137,32 @@ async def test_limit_does_not_hand_off_past_an_unresolvable_candidate_of_its_own
     session = state.SessionState("limited", str(tmp_path), engine="codex", model="gpt-6.2-sol", model_type="review")
 
     assert await configured_model.changed_model_error(session) is None
+
+
+@pytest.mark.parametrize("limit_type", ["weekly", "five_hour"])
+@pytest.mark.asyncio
+async def test_handed_off_codex_limit_is_recorded_as_usage_limit_until_reset(monkeypatch, tmp_path, limit_type):
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", "claude:opus/medium,codex:gpt-test/medium")
+    monkeypatch.setattr(
+        claude_connection,
+        "candidates",
+        lambda *_args, **_kwargs: claude_connection.Candidates((claude_connection.Connection("subscription"),)),
+    )
+    _record_codex_reserve(10.0)
+    _record_claude_weekly(10.0)
+    resets_at = datetime.datetime.now(datetime.UTC).replace(microsecond=0) + datetime.timedelta(days=2)
+    cause = {
+        "message": "usage limit",
+        "codexErrorInfo": "usageLimitExceeded",
+        "usageLimit": {"type": limit_type, "resetsAt": resets_at.isoformat()},
+    }
+    session = state.SessionState("limited", str(tmp_path), engine="codex", model="gpt-test", model_type="review")
+
+    error = await configured_model.changed_model_error(session, cause)
+
+    assert error is not None and error["configuredModelChanged"] is True
+    session.status = "failed"
+    session.error = error
+    now = datetime.datetime.now(datetime.UTC)
+    assert engine_availability.unavailable_reason(session) == "usageLimitExceeded"
+    assert engine_availability.limit_retained_until(session, now) == resets_at

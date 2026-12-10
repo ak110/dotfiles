@@ -1,5 +1,5 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {BASE_PATH, attachScrollEdges, beginOperation, isSelected, timedFetch, readFailure, recordUpdateSuccess, setUpdateError, setDisplayedReadError} from "./common.js";
+import {BASE_PATH, attachScrollEdges, beginOperation, isSelected, timedFetch, readFailure, recordUpdateSuccess, setUpdateError, setDisplayedReadError, formatUsd} from "./common.js";
 import {renderSessionEvent} from "./session_event.js";
 
 export const MISSING_REASON = "削除されたか、移動先を特定できません。一覧から記録を選び直してください。";
@@ -47,9 +47,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     if (!amount.known_usd && (unknown || amount.incomplete)) {
       return unknown ? `推定費用: ${unknownText}` : "推定費用: 一部未算出";
     }
-    const value = amount.known_usd > 0 && amount.known_usd < 0.0001 ? "<$0.0001"
-      : new Intl.NumberFormat("ja-JP", {style: "currency", currency: "USD", maximumFractionDigits: 4}).format(amount.known_usd);
-    const parts = [`推定${unknown || amount.incomplete ? "（既知分）" : ""} ${value} USD`];
+    const parts = [`推定${unknown || amount.incomplete ? "（既知分）" : ""} ${formatUsd(amount.known_usd)}`];
     if (unknown) parts.push(unknownText);
     if (amount.incomplete) parts.push("一部未算出");
     return parts.join(" · ");

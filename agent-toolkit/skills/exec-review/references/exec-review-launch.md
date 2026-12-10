@@ -27,14 +27,13 @@
 | `CI記録` | process-wiのCI修正で記録する7項目 |
 | `修正系列の開始時のHEAD` | 当該系列の開始時のHEAD |
 | `原因commitOID` | 失敗の原因commitの完全OID |
-| `review_contract` | 保存先か、`agent-toolkit:exec-review/SKILL.md`「review_contractの書式」の直接契約 |
+| `review_contract` | 保存先か、`agent-toolkit:exec-review-conditions/SKILL.md`「review_contractの書式」の直接契約 |
 
 ## 後任の起動
 
 | 項目 | 形式 |
 | --- | --- |
 | `前回確認版` | 引き継ぎ再レビューだけ。前回の開始時点とHEAD（Git管理外なら識別子と本文の複製）の記録ファイルの絶対パス |
-| `引き継ぎ記録先` | 継続時の `（継続）` の表記はdelegateの委譲文と同じ |
 | `rewrite_map` | `extra_params` のフィールド |
 
 旧形式の表の読取・登録の例:

@@ -207,12 +207,12 @@ def test_skill_review_table_commands_reject_incomplete_or_unsupported_forms(argv
 @pytest.mark.parametrize(
     ("sources", "marker", "subcommand"),
     (
-        ((("exec-review/SKILL.md", "レビュー指摘管理表への登録"),), "`atk review-table add", "add"),
+        ((("exec-review-reviewer/SKILL.md", "レビュー指摘管理表への登録"),), "`atk review-table add", "add"),
         (
             (
-                ("exec-review/SKILL.md", "指摘への採否と応答"),
-                ("exec-review/SKILL.md", "修正前の採否"),
-                ("exec-review/references/review-record-response.md", None),
+                ("exec-review-fix/SKILL.md", "指摘への採否と応答"),
+                ("exec-review-fix/SKILL.md", "修正前の採否"),
+                ("exec-review-fix/references/review-record-response.md", None),
             ),
             "`atk review-table respond",
             "respond",

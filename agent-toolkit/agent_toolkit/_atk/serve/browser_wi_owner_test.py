@@ -13,6 +13,8 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
     _BrowserHarness,
+    _observe_screen_requests,
+    _wait_wi_initial_load,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
@@ -80,7 +82,10 @@ async def _render_all_chips(harness: _BrowserHarness) -> playwright.async_api.Lo
 
     await page.route("**/api/entries?*", with_all_flags)
     await page.set_viewport_size({"width": 1280, "height": 840})
+    await _observe_screen_requests(page)
     await page.goto(harness.base_url + "/")
+    # pyfltr: allow-comment 経路の差し替えが応答を待つ間に試験が終わらないよう、初期読み込みの取得を終えてから測る。
+    await _wait_wi_initial_load(page)
     row = page.locator(".entry-row").filter(has=page.locator('.entry-select[data-key="all-chips.md"]'))
     await playwright.async_api.expect(row.locator(".status-cell > .unanswered-badge")).to_be_visible()
     return row
@@ -135,7 +140,9 @@ async def test_owner_is_shown_only_once_in_detail_not_in_list(browser_harness: _
     await select.click()
     metadata = page.locator("#detail-dialog #detail-metadata")
     await playwright.async_api.expect(metadata.locator("dt").filter(has_text="owner")).to_have_count(1)
-    await playwright.async_api.expect(metadata).to_contain_text(f"会話@{_LONG_HOST}・所有者のホストが判定・着手から2日3時間")
+    await playwright.async_api.expect(metadata).to_contain_text(
+        f"conversation@{_LONG_HOST} owner_status=other_host elapsed=2d3h"
+    )
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -157,7 +164,7 @@ async def test_legacy_lease_detail_shows_the_owner_summary_once(browser_harness:
     await page.locator('.entry-select[data-key="legacy.md"]').click()
     metadata = page.locator("#detail-dialog #detail-metadata")
     await playwright.async_api.expect(metadata.locator("dt").filter(has_text="owner")).to_have_count(1)
-    await playwright.async_api.expect(metadata).to_contain_text("旧版の着手@elsewhere・所有者のホストが判定・着手から2時間")
+    await playwright.async_api.expect(metadata).to_contain_text("legacy@elsewhere owner_status=other_host elapsed=2h")
     await playwright.async_api.expect(metadata.locator("dt").filter(has_text="lease")).to_have_count(0)
     await playwright.async_api.expect(metadata).not_to_contain_text("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
 

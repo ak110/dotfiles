@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop import supervisor_records
+from agent_toolkit._atk.loop import supervisor_records, supervisor_streaks
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
 
 LIMIT = supervisor_records.FAILURE_NOTICE_SECONDS
@@ -61,7 +61,9 @@ def test_audit_query_failing_for_the_same_reason_notifies_once_and_again_after_r
     capsys.readouterr()
 
     supervisor.step(first + LIMIT, "gen-1")
-    assert len(ops.notified) == 1 and "監査役の起動照会" in ops.notified[0] and "FileNotFoundError" in ops.notified[0]
+    assert ops.notified == ["process-loopの監査役の起動照会が30分失敗し続けている"], (
+        "例外の型名などの内部の識別子を題名に出さない"
+    )
     assert "失敗し続けている" in capsys.readouterr().out, "journalにも残す"
     for offset in (30, 600, 3 * LIMIT):
         supervisor.step(first + LIMIT + offset, "gen-1")
@@ -107,6 +109,7 @@ def test_send_failing_for_thirty_minutes_notifies_once_and_again_after_a_deliver
         at += supervisor_records.IN_TURN_RETRY_SECONDS
     assert supervisor.state.orchestrator == orchestrator and not ops.stopped
     assert len(ops.notified) == 1 and "オーケストレーターへの送信" in ops.notified[0]
+    assert sv.SEND_FAILED not in ops.notified[0], "照合用の内部の識別子を題名に出さない"
     for _ in range(5):
         supervisor.step(at, "gen-1")
         at += supervisor_records.IN_TURN_RETRY_SECONDS
@@ -125,3 +128,52 @@ def test_send_failing_for_thirty_minutes_notifies_once_and_again_after_a_deliver
         supervisor.step(again, "gen-1")
         again += supervisor_records.IN_TURN_RETRY_SECONDS
     assert len(ops.notified) == 2
+
+
+def test_failures_of_other_operations_are_not_notified_while_one_is_notified(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """管理サービスの停止では監査役の照会と送信が同時に失敗するため、続く間の通知は1回にする。  pyfltr: allow-comment"""
+    supervisor, _ = _started(tmp_path, FakeOps(tmp_path))
+    ops = supervisor.ops
+    assert isinstance(ops, FakeOps)
+    operations = (("audit_query", "監査役の起動照会"), ("send", "オーケストレーターへの送信"))
+    for at in (NOW, NOW + LIMIT, NOW + LIMIT + 60):
+        for key, label in operations:
+            supervisor._failure_continues(at, key, label, "FileNotFoundError")  # pylint: disable=protected-access
+    assert len(ops.notified) == 1 and "監査役の起動照会" in ops.notified[0]
+    assert capsys.readouterr().out.count("失敗し続けている") == 2, "journalには両方を1回ずつ書く"
+
+    supervisor._failure_ended("audit_query")  # pylint: disable=protected-access
+    supervisor._failure_continues(NOW + LIMIT + 120, "send", "オーケストレーターへの送信", "FileNotFoundError")  # pylint: disable=protected-access
+    assert len(ops.notified) == 2 and "オーケストレーターへの送信" in ops.notified[1], "通知済みの失敗が止んでも続けば通知する"
+    assert "失敗し続けている" not in capsys.readouterr().out, "journalには書き直さない"
+
+
+def test_a_failure_that_stopped_without_a_success_neither_suppresses_others_nor_lingers(tmp_path: pathlib.Path) -> None:
+    """送る伝言が無いと送信の成功も呼ばれないため、止んだ失敗の記録が残っても後の別の失敗を通知する。  pyfltr: allow-comment"""
+    supervisor, _ = _started(tmp_path, FakeOps(tmp_path))
+    ops = supervisor.ops
+    assert isinstance(ops, FakeOps)
+    for at in (NOW, NOW + LIMIT):
+        supervisor._failure_continues(at, "send", "オーケストレーターへの送信", "send_failed", show_reason=False)  # pylint: disable=protected-access
+    assert ops.notified == ["process-loopのオーケストレーターへの送信が30分失敗し続けている"]
+
+    later = NOW + LIMIT + supervisor_streaks.FAILURE_STALE_SECONDS + 1
+    for at in (later, later + LIMIT):
+        supervisor._failure_continues(at, "launch", "オーケストレーターの起動", "agy: agy CLI failed")  # pylint: disable=protected-access
+    assert (
+        len(ops.notified) == 2
+        and ops.notified[1] == "process-loopのオーケストレーターの起動が30分失敗し続けている（agy: agy CLI failed）"
+    )
+    assert not supervisor_streaks.alive(supervisor.state.failure_streaks["send"], later + LIMIT), "画面にも出さない"
+
+
+def test_a_continuing_failure_is_saved_only_at_the_save_interval(tmp_path: pathlib.Path) -> None:
+    """管理サービスが止まっている間の点検ごとの失敗で、state.jsonを毎回書き直さない。  pyfltr: allow-comment"""
+    supervisor, _ = _started(tmp_path, FakeOps(tmp_path))
+    saves = []
+    supervisor._save = lambda: saves.append(supervisor.state.failure_streaks["send"]["last"])  # type: ignore[method-assign]
+    for offset in range(0, 600, 30):
+        supervisor._failure_continues(NOW + offset, "send", "オーケストレーターへの送信", "send_failed", show_reason=False)  # pylint: disable=protected-access
+    assert saves == [NOW + offset for offset in range(0, 600, supervisor_streaks.SAVE_INTERVAL_SECONDS)]

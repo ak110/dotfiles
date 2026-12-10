@@ -35,7 +35,7 @@ export function updateCreateFields() {
   // 一括登録は各エントリのfrontmatterの値だけを用いるため、対象リポジトリ欄を隠す。
   byId('create-repo-fields').hidden = isBatch || showFormatHint;
   if (isBatch || showFormatHint) clearCreateTargetError();
-  byId('create-content-label').textContent = isBatch || showFormatHint ? 'show形式テキスト（必須）' : '本文（必須）';
+  byId('create-content-label').textContent = isBatch || showFormatHint ? 'show形式テキスト' : '本文';
   if (!isChoice || choiceValues().length >= 2) {
     setFieldError(byId('create-choices'), byId('create-choices-error'), '');
   }

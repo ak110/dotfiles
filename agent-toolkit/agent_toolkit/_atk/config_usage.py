@@ -113,7 +113,10 @@ def profile_windows(observed: dict[str, Any]) -> list[dict[str, Any]]:
     profiles = {engine: read_metadata(engine) for engine in ("claude", "codex")}
     result = []
     for window in observed.get("windows", []):
-        profile = profiles.get(window["engine"], {})
+        if window["engine"] not in profiles:
+            result.append(window)
+            continue
+        profile = profiles[window["engine"]]
         contract = profile.get("contract", "")
         if profile.get("account") != window["account"]:
             continue
@@ -376,7 +379,9 @@ def account_settings_view(profiles: dict[str, dict[str, Any]]) -> dict[str, Any]
 
 def usage_display_snapshot(observed: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
     profiles = {engine: read_metadata(engine) for engine in USAGE_METADATA_FIELDS}
-    windows = display_windows(profile_windows(observed), observed.get("history"))
+    # agyは画面が`/api/usage/antigravity`で直接取得して表示するため、観測を重ねない。  # pyfltr: allow-comment
+    observed_windows = [window for window in profile_windows(observed) if window["engine"] in USAGE_METADATA_FIELDS]
+    windows = display_windows(observed_windows, observed.get("history"))
     claude_account = profiles["claude"].get("account")
     result: dict[str, Any] = {
         "windows": [{key: window[key] for key in USAGE_WINDOW_FIELDS if key in window} for window in windows],
@@ -477,6 +482,8 @@ def _window_display_name(window: dict[str, Any]) -> str:
         name = window.get("limit_name")
         label = {"primary": "第1枠", "secondary": "第2枠"}.get(kind.removeprefix("codex:"))
         target = name if name and name != kind else label or kind
+    elif engine == "agy":
+        target = window.get("limit_name") or kind
     elif kind in ("session", "weekly_all"):
         target = "全体"
     elif kind == "weekly_scoped":
@@ -531,7 +538,7 @@ def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], f
         forecast_note = f"、見込み={usage_forecast.format_forecast_ja(prediction)}"
         print(
             f"{engine} · {_window_display_name(window)}: 観測残量={remaining}、{reset_label}={_display_weekday_time(resets)}"
-            f"{forecast_note}、ペース={pace_text}{observation}{basis}"
+            f"{forecast_note}、稼働中の消費速度={pace_text}{observation}{basis}"
         )
 
 

@@ -50,8 +50,8 @@ process.stdout.write(JSON.stringify({
         "kind": "awi",
         "states": ["inbox", "plan"],
         "targetLabel": "a-very-long-repository-name",
-        "targetAria": "対象リポジトリ: github.com/example/a-very-long-repository-name",
-        "rowAria": "f.md、github.com/example/a-very-long-repository-name、awi、inbox、plan、本文",
+        "targetAria": "target_repo: a-very-long-repository-name",
+        "rowAria": "f.md、inbox、plan、awi、a-very-long-repository-name、本文",
         "summary": "本文",
         "sseStatus": "変更しない",
     }
@@ -139,7 +139,7 @@ process.stdout.write(JSON.stringify({
 """
     )
     assert result["filterValues"] == ["", "github.com/x/alpha", "github.com/x/beta"]
-    assert result["filterLabels"][0] == "すべて"
+    assert result["filterLabels"][0] == "all"
     assert result["createValues"] == ["", "github.com/x/beta", "github.com/x/without-wi"]
 
 
@@ -299,9 +299,9 @@ process.stdout.write(JSON.stringify({results}));
         assert item["page"] == 1
         assert item["values"] == values
         assert item["answeredDisabled"] is False
-        assert "検索: all" in item["conditions"]
-        assert "取り込み: 取り込み待ち" in item["conditions"]
-        assert "cooldown: cooldown中" in item["conditions"]
+        assert "検索: " not in item["conditions"]
+        assert "merge_branch: yes" in item["conditions"]
+        assert "cooldown: yes" in item["conditions"]
         assert item["query"] == (
             "/atk/api/entries?type=awi&status=adopted&answered=yes&period=4w"
             "&merge_pending=yes&cooldown=yes&target_repo=chosen%2Frepo&source=human&q=all&page=1"

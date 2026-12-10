@@ -1,4 +1,4 @@
-import {bindSearchScopeTooltip, formatDisplayTime, readFailure} from "./common.js";
+import {bindSearchScopeTooltip, formatDisplayTime, identifierElement, readFailure} from "./common.js";
 // セッション画面。左ペインで保存済み記録を選び、右ペインへ発話を時系列に表示する。
 import {
   BASE_PATH, SERVE_HOST, diagnostic, connectEvents, handleSseMessage, isSelected, renderList, renderWarnings,
@@ -137,7 +137,7 @@ function renderSessions() {
     const meta = document.createElement("div");
     meta.className = "session-meta pane-item-meta";
     const host = document.createElement("span");
-    host.className = "session-host";
+    host.className = "session-host identifier";
     const hostName = entry.host ?? "";
     if (compact && hostName.length > 4) {
       const head = document.createElement("span");
@@ -146,8 +146,7 @@ function renderSessions() {
       tail.textContent = hostName.slice(-4);
       host.append(head, tail);
     } else host.textContent = hostName;
-    const startedAt = document.createElement("span");
-    startedAt.textContent = compact && time.startsWith(`${new Date().getFullYear()}-`) ? time.slice(5) : time;
+    const startedAt = identifierElement(time);
     meta.append(host, startedAt);
     item.replaceChildren(cwd, meta);
 

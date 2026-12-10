@@ -1,14 +1,10 @@
-import {BASE_PATH, SERVE_HOST, formatDisplayTime} from "./common.js";
+import {BASE_PATH, SERVE_HOST, formatDisplayTime, formatUsd, identifierElement, textWithIdentifiers} from "./common.js";
 import {LegacySettingsError, readBudgetSettings, saveBudgetSetting} from "./settings.js";
 import {createSettingsHostRow, hostLabel} from "./settings_parts.js";
 
 const engines = {claude: "Claude", codex: "Codex"};
 const percent = new Intl.NumberFormat("ja-JP", {style: "percent", maximumFractionDigits: 0});
 const currencies = {
-  usd: new Intl.NumberFormat("ja-JP", {style: "currency", currency: "USD", currencyDisplay: "code"}),
-  usdSmall: new Intl.NumberFormat("ja-JP", {
-    style: "currency", currency: "USD", currencyDisplay: "code", maximumFractionDigits: 4,
-  }),
   jpy: new Intl.NumberFormat("ja-JP", {style: "currency", currency: "JPY", maximumFractionDigits: 0}),
 };
 const view = document.getElementById("usage-payg");
@@ -57,8 +53,7 @@ function setRate(value) {
 
 function amount(value, includeReference = true) {
   if (!Number.isFinite(value)) return "—";
-  const usd = value > 0 && value < 0.0001 ? "USD 0.0001未満" :
-    (value > 0 && value < 0.01 ? currencies.usdSmall : currencies.usd).format(value);
+  const usd = formatUsd(value);
   const yen = includeReference ? value * currentRate()?.jpy_per_usd : NaN;
   return Number.isFinite(yen) ? `${usd}（約${currencies.jpy.format(yen)}）` : usd;
 }
@@ -125,7 +120,9 @@ function sharedBudget(members) {
 }
 
 function note(text) {
-  return Object.assign(document.createElement("p"), {className: "secondary-text payg-share-note", textContent: text});
+  const paragraph = Object.assign(document.createElement("p"), {className: "secondary-text payg-share-note"});
+  paragraph.append(...textWithIdentifiers(text));
+  return paragraph;
 }
 
 // pyfltr: allow-comment 同じアカウント名の端末は予算判定で使用額を合算するため、1行にまとめて合計を示す。
@@ -182,7 +179,7 @@ function accountRows(engine, members) {
     const loading = stale.filter(member => member.state === "loading");
     if (loading.length) row.append(note(`${names(loading)}は取得中です。保存済みの使用額で合算しています。`));
     for (const member of stale.filter(item => item.state === "failed")) {
-      row.append(note(`${hostLabel(member.host)}は確認不能（最終取得 ${formatDisplayTime(member.staleAt, {monthDay: true})}）。最後に取得した使用額で合算しています。`));
+      row.append(note(`${hostLabel(member.host)}は確認不能（最終取得 ${formatDisplayTime(member.staleAt)}）。最後に取得した使用額で合算しています。`));
     }
     if (valued.length && waiting.length) row.append(note(`${names(waiting)}の使用額は取得中のため、合計に含めていません。`));
     if (valued.length && failed.length) row.append(note(`${names(failed)}の使用額を取得できないため、合計に含めていません。`));
@@ -342,11 +339,11 @@ export function renderPayg() {
   }
   for (const entry of remoteEntries.values()) {
     for (const value of Object.values(entry.values)) {
-      if (!reset && value.end > now && value.budget.budget_usd > 0) reset = new Date(value.end + 9 * 3600_000).toISOString();
+      if (!reset && value.end > now && value.budget.budget_usd > 0) reset = value.end;
     }
   }
   budgetStatus.textContent = notices.length ? `${SERVE_HOST}の従量課金の額を取得できません（${notices.join("・")}）。再取得を試してください。` : "";
-  week.textContent = reset ? `次の区切り: ${reset.slice(0, 10)} 0:00（日本時間）` : "";
+  week.replaceChildren(...(reset ? ["次の区切り: ", identifierElement(formatDisplayTime(reset))] : []));
 }
 
 export function usePaygSnapshot(snapshot, requestedAt) {
