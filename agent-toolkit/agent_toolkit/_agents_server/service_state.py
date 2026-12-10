@@ -23,6 +23,7 @@ _NON_WIRE_FIELDS = {
     "context_deliveries",
     "codex_start_requested",
     "codex_reply_reconciled",
+    "codex_reply_completion_pending",
     "codex_reply_start",
 }
 # 撤去した欄。旧世代からの移譲で届くため、受信側で読み捨てる（2026-12-01）。 pyfltr: allow-comment

@@ -517,6 +517,8 @@ MCPサーバーの再起動後と、`show`が`ownership: owner_lost`を示した
 `send_message`の`reply_ambiguous`や応答の喪失は成否不明であり、`show`の`running`や活動の変化を到着とみなさない。
 読取権限のある受信側のセッション記録で、宛先、送信時刻、配送された本文を照合する。
 記録の特定には`atk run-script session-review-prepare -- --agents-session-id <session_id> --conversation-only`を使う。
+出力の`work_dir`直下の`bundle/scope.json`で対象の`records`の`path`を開く。
+整形済みの会話に本文が無いことは到着の判定に使わない。
 Codexの原本を読む箇所は`agent-toolkit:query-session-records/references/session-records.md`を参照する。
 
 - Codexでは、該当する`input_text`の最初の `<atk-auto source="agents-server" kind="delivery">` と最後の `</atk-auto>` の間の行を比べる。

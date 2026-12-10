@@ -547,10 +547,11 @@ class CodexNotificationsMixin:
         detail = str(error) or error.__class__.__name__
         changed = False
         for session in self._client_sessions(client):
-            if (
-                session.codex_reply_start is not None
-                or session.codex_reply_reconciled
-                or (not session.turn_id and (session.codex_start_requested or session.turn_start_ambiguous))
+            if session.codex_reply_reconciled:
+                self._schedule_reply_completion(session, client)
+                continue
+            if session.codex_reply_start is not None or (
+                not session.turn_id and (session.codex_start_requested or session.turn_start_ambiguous)
             ):
                 continue
             if not session.terminal or session.failure_pending_completion:

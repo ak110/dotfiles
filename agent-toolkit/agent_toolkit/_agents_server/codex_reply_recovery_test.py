@@ -215,9 +215,11 @@ async def test_late_lifecycle_recovers_non_reply_turn(caller: str, tmp_path: Pat
 
 @pytest.mark.parametrize("transport", ["direct", "relay"])
 @pytest.mark.parametrize("observed", ["active", "completed"])
+@pytest.mark.parametrize("disconnect", ["before_lookup", "after_lookup"])
 async def test_evidence_with_disconnected_reader(
-    transport: str, observed: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    transport: str, observed: str, disconnect: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(codex_replies, "REPLY_COMPLETION_READ_INTERVAL", 0.01)
     runtime = service_io.Runtime("G1", {"generation": "G1", "process": "test"}, ResourceBroker("G1"))
     scope = service_io.bind(runtime) if transport == "relay" else contextlib.nullcontext()
     with scope:
@@ -229,10 +231,18 @@ async def test_evidence_with_disconnected_reader(
             reader_error = OSError("切断の対照")
             fake.log_path.with_suffix(".reply-scenario").write_text(f"reader_failed_{observed}", encoding="utf-8")
 
+            async def stop_reader():
+                reader_task = client._task if isinstance(client, service_io.CodexResource) else client._reader_task
+                assert reader_task is not None
+                reader_task.cancel()
+                await asyncio.gather(reader_task, return_exceptions=True)
+                assert reader_task.done()
+                monkeypatch.setattr(client, "_reader_failure", reader_error)
+
             async def lose_reader(method, params=None, **kwargs):
                 result = await request(method, params, **kwargs)
-                if method == "turn/start":
-                    monkeypatch.setattr(client, "_reader_failure", reader_error)
+                if method == "turn/start" and disconnect == "before_lookup":
+                    await stop_reader()
                 return result
 
             monkeypatch.setattr(client, "request", lose_reader)
@@ -240,10 +250,16 @@ async def test_evidence_with_disconnected_reader(
             assert (await manager.send_message(session_id, prompt, delivery_id=delivery_id))["delivery"] == "reply_started"
             assert session.turn_id == fake.events("turn/start")[-1]["turn"]
             assert manager._deliveries().known(session_id, delivery_id) == "accepted"
+            if disconnect == "after_lookup":
+                await stop_reader()
             await backend._handle_client_failure(reader_error, client)
             assert session.status == ("running" if observed == "active" else "completed")
             assert session.turn_completed == (observed == "completed")
             assert (await manager.send_message(session_id, prompt, delivery_id=delivery_id))["delivery"] == "reply_duplicate"
             if observed == "active":
-                await _wait_terminal(manager, session_id, fake)
+                await fake.complete_turn(session_id, session.turn_id)
+                async with asyncio.timeout(10):
+                    while not session.result_available:
+                        await asyncio.sleep(0.01)
+                assert (await manager.wait())["status"] == "completed"
             assert session.status == "completed" and len(fake.events("turn/start")) == 2

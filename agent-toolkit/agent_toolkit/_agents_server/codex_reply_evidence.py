@@ -27,3 +27,13 @@ def matching_turn(response: dict[str, Any], thread_id: str, correlation: str, pr
 def is_terminal(turn: dict[str, Any]) -> bool:
     status = turn["status"]
     return status in TERMINAL_STATUSES
+
+
+def completed_turn(response: dict[str, Any], thread_id: str, turn_id: str) -> dict[str, Any] | None:
+    thread = response.get("thread")
+    if not isinstance(thread, dict) or thread.get("id") != thread_id or not isinstance(thread.get("turns"), list):
+        return None
+    matches = [turn for turn in thread["turns"] if isinstance(turn, dict) and turn.get("id") == turn_id]
+    if len(matches) != 1 or matches[0].get("status") not in TERMINAL_STATUSES or not isinstance(matches[0].get("items"), list):
+        return None
+    return matches[0]

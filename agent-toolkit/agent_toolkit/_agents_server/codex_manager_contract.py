@@ -219,6 +219,10 @@ class CodexManager(typing.Protocol):
         self, session: SessionState, client: Any, correlation: str, prompt: str
     ) -> dict[str, Any] | None: ...
 
+    def _schedule_reply_completion(self, session: SessionState, client: Any) -> None: ...
+
+    async def _recover_reply_completion(self, session: SessionState, client: Any, turn_id: str) -> None: ...
+
     async def _record_started_reply(
         self,
         session: SessionState,

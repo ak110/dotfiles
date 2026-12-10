@@ -41,6 +41,7 @@ if typing.TYPE_CHECKING:
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
 REPLY_START_RESPONSE_TIMEOUT = 30.0
 REPLY_EVIDENCE_TIMEOUT = 5.0
+REPLY_COMPLETION_READ_INTERVAL = 3.0
 
 
 class CodexRepliesMixin:
@@ -388,12 +389,57 @@ class CodexRepliesMixin:
                 replaying_reply=reply,
             )
         session.codex_reply_start = None
-        if observed is None and getattr(client, "reader_failure", None) is not None and not session.turn_completed:
+        if observed is not None and (getattr(client, "closed", False) or getattr(client, "reader_failure", None) is not None):
+            self._schedule_reply_completion(session, client)
+        elif getattr(client, "reader_failure", None) is not None and not session.turn_completed:
             await self._handle_client_failure(client.reader_failure, client)
         if runtime is not None and runtime.boundary is not None and session.turn_completed:
             runtime.boundary(session, client)
         session.touch()
         await self._notify_waiters()
+
+    def _schedule_reply_completion(self: CodexManager, session: SessionState, client: Any) -> None:
+        if session.codex_reply_completion_pending or session.turn_completed or not session.turn_id:
+            return
+        session.codex_reply_completion_pending = True
+        self._schedule(self._recover_reply_completion(session, client, session.turn_id))
+
+    async def _recover_reply_completion(self: CodexManager, session: SessionState, client: Any, turn_id: str) -> None:
+        def current() -> bool:
+            return (
+                self.sessions.get(session.session_id) is session
+                and self._clients.get(session.session_id) is client
+                and session.turn_id == turn_id
+                and not session.turn_completed
+            )
+
+        try:
+            while current():
+                try:
+                    async with contextlib.AsyncExitStack() as resources:
+                        async with asyncio.timeout(REPLY_EVIDENCE_TIMEOUT):
+                            reader = await self._ensure_client()
+                            resources.push_async_callback(self._discard_client, reader)
+                        while current():
+                            async with asyncio.timeout(REPLY_EVIDENCE_TIMEOUT):
+                                evidence = await reader.request(
+                                    "thread/read", {"threadId": session.session_id, "includeTurns": True}
+                                )
+                            turn = codex_reply_evidence.completed_turn(evidence, session.session_id, turn_id)
+                            if turn is not None and current():
+                                affected = await self._handle_notification(
+                                    {"method": "turn/completed", "params": {"threadId": session.session_id, "turn": turn}}
+                                )
+                                runtime = service_io.current()
+                                if session.session_id in affected and session.turn_completed and runtime and runtime.boundary:
+                                    runtime.boundary(session, client)
+                                return
+                            await asyncio.sleep(REPLY_COMPLETION_READ_INTERVAL)
+                except Exception as error:  # noqa: BLE001  # 読み取りの失敗では終了を確定できない
+                    _LOG.info("Codex 追送の終了照会を再試行する: exception_type=%s", type(error).__name__)
+                    await asyncio.sleep(REPLY_COMPLETION_READ_INTERVAL)
+        finally:
+            session.codex_reply_completion_pending = False
 
     async def _wait_after_steer_rejection(
         self: CodexManager,

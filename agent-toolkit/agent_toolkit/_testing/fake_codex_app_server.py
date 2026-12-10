@@ -251,6 +251,16 @@ class _Server:
                 f"試験側でFakeAppServer.complete_turn({thread_id!r}, {turn['id']!r})を呼び出し、"
                 "turn/ready記録のreleaseと解放ファイルの作成先が一致するか確認する。"
             )
+        if self.reply_scenario() == "reader_failed_active":
+            snapshot = self.log_path.with_suffix(".thread-read.json")
+            data = json.loads(snapshot.read_text(encoding="utf-8"))
+            for item in data["turns"]:
+                if item["id"] == turn["id"]:
+                    item["status"] = turn["status"]
+                    item["items"].extend(turn["items"])
+            staged = snapshot.with_suffix(".pending")
+            staged.write_text(json.dumps(data), encoding="utf-8")
+            staged.replace(snapshot)
         if late_start is not None:
             self.send(late_start)
         self.send({"method": "turn/completed", "params": {"threadId": thread_id, "turn": turn}})
