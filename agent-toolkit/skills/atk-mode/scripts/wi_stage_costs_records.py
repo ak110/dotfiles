@@ -20,7 +20,7 @@ from session_evidence_stats import _codex_normalized_tokens, _codex_token_usages
 
 _TOKEN_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 _LANE_ROLE = "exec"
-_REVIEW_ROLES = ("exec-review", "usability-review")
+_REVIEW_ROLES = ("exec-review", "ui-ux-review")
 _STAGES = {
     "plan-review": "計画",
     "reader-fit-review": "セルフレビュー",
@@ -28,7 +28,7 @@ _STAGES = {
     "recurrence-review": "セルフレビュー",
     "bulk-replace-review": "セルフレビュー",
     "exec-review": "実行レビュー",
-    "usability-review": "ユーザビリティレビュー",
+    "ui-ux-review": "UI/UXレビュー",
     "lane-integration": "統合",
     "publication": "公開とCIの修正",
     "add-wi": "WIの登録",
@@ -37,7 +37,7 @@ _STAGES = {
 """直下の担当の役割から工程を決める。孫以下の担当は直下の担当の工程とroundへ含める。
 
 レーン担当の本体は、`atk lane report`の`plan_ready`より前を計画、
-最初のレビュー（実行・ユーザビリティ）の起動までを実装・セルフレビュー、
+最初のレビュー（実行・UI/UX）の起動までを実装・セルフレビュー、
 そこから最後の`integration_ready`までを実行レビュー対応、その後を統合に分ける。
 報告を持たない旧方式のレーンは、最初のレビューの起動までを計画・実装・セルフレビュー、最後のレビューの終了までを実行レビュー対応、
 その後を統合と推定する。報告もレビューも無いレーンは`レーン担当（区切り不明）`とする。

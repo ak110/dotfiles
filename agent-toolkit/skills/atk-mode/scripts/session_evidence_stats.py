@@ -211,7 +211,7 @@ def _turn_completion_data(
     """最初のturnの開始から最後のturnの完了までの区間と、完了後に続く記録の区間を返す。
 
     記録の最初と最後の差（`elapsed_seconds`）は、turnの完了後に残るプロセスや待機の記録を含み、
-    委譲先が結果を返すまでの時間より長くなる（記録の確認結果: Codexのユーザビリティレビュー担当で、
+    委譲先が結果を返すまでの時間より長くなる（記録の確認結果: CodexのUI/UXレビュー担当で、
     最初の`task_started`から最後の`task_complete`までは約17分、記録の終端までは8408秒）。
     Codexは`event_msg`の`task_started`と`task_complete`、Claude Codeは`stop_reason`が`end_turn`の
     assistantレコードをturnの境界とし、Claude Codeは記録の最初のレコードを開始とする。

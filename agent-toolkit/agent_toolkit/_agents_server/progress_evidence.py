@@ -547,7 +547,7 @@ def _assigned_session(
         "wi-draft-review",
         "similar-review",
         "reader-fit-review",
-        "usability-review",
+        "ui-ux-review",
     }:
         return
     if role != "exec":

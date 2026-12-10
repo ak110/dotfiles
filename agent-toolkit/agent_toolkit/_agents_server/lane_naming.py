@@ -23,7 +23,7 @@ LANE_INPUT = "レーン識別子"
 
 WRITE_ROLE = "exec"
 
-LANE_ROLES = frozenset((WRITE_ROLE, "exec-review", "usability-review", "reader-fit-review"))
+LANE_ROLES = frozenset((WRITE_ROLE, "exec-review", "ui-ux-review", "reader-fit-review"))
 
 
 def _read(path: pathlib.Path) -> dict[str, typing.Any] | None:

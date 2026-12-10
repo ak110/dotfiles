@@ -31,7 +31,7 @@ TASK_MODEL_TYPES = {
     "reader-fit-review.subagent.md": "review",
     "refine-prompt.subagent.md": "chores",
     "session-termination.subagent.md": "execute",
-    "usability-review.subagent.md": "review",
+    "ui-ux-review.subagent.md": "review",
     "wi-draft-review.subagent.md": "review",
 }
 """frontmatterを持たない形式の役割文書だけに使う工程の読取互換。新しい役割は追加しない。"""

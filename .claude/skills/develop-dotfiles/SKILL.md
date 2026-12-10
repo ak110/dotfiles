@@ -65,7 +65,7 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 
 ## atk serveの画面と実ブラウザー
 
-画面の配置は次に従い、実装前とユーザビリティレビューで通常幅・狭幅を同種画面と比べる。
+画面の配置は次に従い、実装前とUI/UXレビューで通常幅・狭幅を同種画面と比べる。
 画面と通知（`atk serve`の画面とWeb Push、hookが出す画面）を作る・直す前と、その委譲・レビューの起動では、`docs/development/concepts-user-entrypoints.md`の「ユーザー像」「画面の表示」と本節の絶対パスを画面方針の原本として渡す。
 
 - 端末ごとの比較・編集は1端末1行にし、切替ドロップダウンで代用しない（一覧のフィルター、狭幅での移動、作成先を1つ選ぶ入力は別）。

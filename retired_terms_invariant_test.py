@@ -108,6 +108,19 @@ _ENDING_TERM_ALLOWED = (
 _RETIRED_TERMS = (
     *(
         _RetiredTerm(
+            term=term,
+            replacement=replacement,
+            allowed=(
+                _AllowedLocation("docs/development/audit-sol-2026-11-29*.json"),
+                _AllowedLocation("agent_toolkit_reference_invariant_test.py", "usability-review.{kind}"),
+                _AllowedLocation("retired_terms_invariant_test.py", "term="),
+                _AllowedLocation("retired_terms_invariant_test.py", '("'),
+            ),
+        )
+        for term, replacement in (("usability-review", "ui-ux-review"), ("ユーザビリティレビュー", "UI/UXレビュー"))
+    ),
+    *(
+        _RetiredTerm(
             term=role,
             replacement="exec-review.md「再発防止観点の確認」",
             allowed=(_AllowedLocation("retired_terms_invariant_test.py", '"recurrence-self-check.'),),
@@ -411,7 +424,7 @@ _RETIRED_TERMS = (
             ("起草担当", "「本文を起草する主体」（WI投入の文脈はWI投入担当）"),
             ("独立調査", "「手順1の調査」"),
             ("是正担当", "「別の委譲先」"),
-            ("両レビュー", "「実行レビューとユーザビリティレビュー」"),
+            ("両レビュー", "「実行レビューとUI/UXレビュー」"),
             ("軽量レビュー", "一括置換後レビュー"),
             ("差分レビュー", "一括置換後レビュー（担当名は一括置換後レビュー担当。bulk-replace-review.*.mdの題名を含む）"),
             ("単一実行レビュー", "「競合解消後の実行レビュー（1回）」"),

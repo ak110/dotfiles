@@ -436,7 +436,7 @@ async def test_wi_owner_uses_default_base_high_tier_candidates(
         ("lane-integration", "execute"),
         ("publication", "execute"),
         ("exec-review", "review"),
-        ("usability-review", "review"),
+        ("ui-ux-review", "review"),
         ("wi-draft-review", "review"),
         ("reader-fit-review", "review"),
         ("bulk-replace-review", "review_fast"),
@@ -451,7 +451,7 @@ async def test_public_start_resolves_roles_to_required_engineering_stage(tmp_pat
     manager = TaskManager(start=AsyncMock(return_value={"session_id": "role", "status": "running", "label": role}))
     monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
     additional_inputs = {
-        "usability-review": {
+        "ui-ux-review": {
             "対象worktree": str(tmp_path),
             "変更画面": '["screen.html"]',
             "同種の既存画面": "なし",
@@ -468,7 +468,7 @@ async def test_public_start_resolves_roles_to_required_engineering_stage(tmp_pat
     if role == "wi-draft-review":
         for key in ("原稿", "要求原本"):
             pathlib.Path(inputs[key]).write_text("# 資料\n", encoding="utf-8")
-    if role == "usability-review":
+    if role == "ui-ux-review":
         pathlib.Path(inputs["ユーザー像"]).write_text("## ユーザー像\n", encoding="utf-8")
     await mcp_tools.start(str(tmp_path), subagent_md_path=role, extra_params=inputs)
     assert manager.start.await_args.args[0] == expected
