@@ -435,8 +435,8 @@ def cmd_stop() -> int:
 def build_judgment_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "field",
-        choices=("lane-reason", "action", "directive"),
-        help="増やさない理由、判断が要る打ち手、交代の後も有効な判断（directive）",
+        choices=("lane-reason", "directive"),
+        help="レーンを増やさない理由、交代の後も有効な判断（directive）",
     )
     value = parser.add_mutually_exclusive_group(required=True)
     value.add_argument("--text", help="表示する短い本文。directiveは記録を足し、取り消しに使うIDを示す")
@@ -451,7 +451,7 @@ def cmd_judgment(args: argparse.Namespace) -> int:
     if args.field != "directive":
         if args.directive_id is not None:
             raise ValueError("--idはdirectiveの取り消しだけに使う")
-        judgment.update(runner.root(), _own_session(), args.field.replace("-", "_"), text)
+        judgment.update_lane_reason(runner.root(), _own_session(), text)
         outcome.report_success("判断の記録を更新した")
         return 0
     if args.clear:

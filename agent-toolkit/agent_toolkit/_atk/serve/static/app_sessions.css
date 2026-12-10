@@ -381,6 +381,12 @@
 @media (width <= 30rem) {
   #process-loop-status .process-loop-status-tools { gap: var(--space-2); margin-inline-start: var(--space-2); }
   #process-loop-status :is(#process-loop-status-summary, .process-loop-status-tools) { font-size: var(--font-size-secondary); }
+  /* pyfltr: allow-comment 介入・内訳はタッチで押すため、文字を縮めても上の余白で押せる高さを保ち、同じ幅の負の外余白で欄の高さは変えない。 */
+  /* pyfltr: allow-comment 下は次の行の要素に、欄の上余白より上は前の要素に覆われて押せないため、広げるのは欄の上余白の幅までとする。 */
+  #process-loop-status :is(#process-loop-status-details, #process-loop-intervene) > summary {
+    padding-block-start: var(--space-1);
+    margin-block-start: calc(-1 * var(--space-1));
+  }
   #process-loop-status-summary { --summary-item-gap: var(--space-3); }
   #process-loop-status-summary > div { gap: var(--space-1); }
   #process-loop-status-values { grid-template-columns: minmax(0, 1fr); row-gap: 0; }

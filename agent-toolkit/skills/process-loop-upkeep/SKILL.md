@@ -55,10 +55,14 @@ CI失敗のAWIは原因に合う担当（CI修正）へ、取り込んだIssue�
 `processing`のまま観測を待つ延期adoptのWI（`## 反映後の観測の再開記録`の最新が「反映後の観測だけが残る」もの）も確かめる。
 観測の契機が生じたのに担当が観測していなければ、`agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」のとおり観測担当を付ける。
 
-`atk status`の要対応（`processing_long`・`processing_unknown`・`recheck_repeated`）があれば、全項目を1回の`atk wi process-loop judgment action --text`へまとめる。
-項目ごとにファイル名・種別・ユーザーの打ち手を1行ずつ書く。
-`action`は最後の1件だけを保つため項目ごとに分けず、500文字に収まらなければ種別ごとの件数と打ち手を書く。
-`other_host`の項目は選定の対象にせず、戻さない。
+`atk status`の要対応（`processing_long`・`processing_unknown`・`recheck_repeated`）はオーケストレーターが項目ごとに処置する。
+自分の担当の長い処理中は担当の進み具合を確かめて続けるか止めるかを決め、`recheck_repeated`は待ちを続けるか取り下げるかを決める。
+同じホストの`unknown`は戻さず選定の対象にもせず、自分のレーンや委譲先の記録で所有者を確かめられた時だけ、その担当として続けるか止めるかを決める。
+所有者が`other_host`の処理中は再判定ごとに1回だけ`atk wi reconcile-remote`を実行し（項目ごとに繰り返さない）、全ての所有者のホストに所有を確かめさせる。
+所有者が終わっていればそのホストがinboxへ戻すので、実行後に`atk wi list`で読み直し、inboxに戻った項目だけを選定の候補にする。
+一部のホストだけ確認に失敗した時（終了コード1）も、成功したホストの結果は有効である。
+失敗したホストの項目と、`processing`のままの項目は戻さず、選定の対象にしない。
+ユーザーにしか決められない事項（ユーザー自身が着手した`user`の項目を戻すかなど）だけを、`agent-toolkit:confirm-with-user`で確認の要否を決めてUWIで尋ねる。
 
 続けて`atk status`で、取り込み先ごとのレーン数・通常のレーンのWI件数・未割当の件数と指摘を読む。
 指摘`lane_underfilled`か`lane_capacity_idle`が出ていれば、待っている関連するWIを既存レーンへ合流させるか、まとめたレーンを起動するかを決める。

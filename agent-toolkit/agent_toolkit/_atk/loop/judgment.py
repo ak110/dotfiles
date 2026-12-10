@@ -24,18 +24,15 @@ def read_judgment(path: pathlib.Path) -> dict[str, Any] | None:
         return None
     if not isinstance(value, dict):
         return None
-    for field in ("lane_reason", "action"):
-        if field not in value:
-            continue
-        item = value[field]
+    value.pop("action", None)
+    if "lane_reason" in value:
+        item = value["lane_reason"]
         if not isinstance(item, dict) or not isinstance(item.get("text"), str):
             return None
         timestamp = item.get("at")
         if type(timestamp) not in (int, float) or not 0 <= timestamp <= 8.64e12:
             return None
-        if field == "lane_reason" and (
-            not isinstance(item.get("lanes"), list) or any(not isinstance(lane, str) for lane in item["lanes"])
-        ):
+        if not isinstance(item.get("lanes"), list) or any(not isinstance(lane, str) for lane in item["lanes"]):
             return None
     directives = value.get("directives", [])
     if not isinstance(directives, list) or any(
@@ -121,18 +118,15 @@ def release_directive(directory: pathlib.Path, session_id: str | None, ident: st
     return next(str(row.get("text", "")) for row in rows if row["id"] == ident)
 
 
-def update(directory: pathlib.Path, session_id: str | None, field: str, text: str) -> None:
+def update_lane_reason(directory: pathlib.Path, session_id: str | None, text: str) -> None:
     record = _current_record(directory, session_id)
     path = directory / "judgment.json"
     if text:
         _check_length(text)
-        entry: dict[str, Any] = {"text": text, "at": time.time()}
-        if field == "lane_reason":
-            current_lanes = lanes()
-            if current_lanes is None:
-                raise ValueError("現在のレーン登録を確かめられない")
-            entry["lanes"] = sorted(current_lanes)
-        record[field] = entry
+        current_lanes = lanes()
+        if current_lanes is None:
+            raise ValueError("現在のレーン登録を確かめられない")
+        record["lane_reason"] = {"text": text, "at": time.time(), "lanes": sorted(current_lanes)}
     else:
-        record.pop(field, None)
+        record.pop("lane_reason", None)
     atomic_write(path, json.dumps(record, ensure_ascii=False))

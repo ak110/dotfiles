@@ -25,6 +25,7 @@ lazy from agent_toolkit._atk.wi import grep as _grep
 lazy from agent_toolkit._atk.wi import listing as _listing
 lazy from agent_toolkit._atk.wi import merge_verification as _merge_verification
 lazy from agent_toolkit._atk.wi import process_loop_alerts as _process_loop_alerts
+lazy from agent_toolkit._atk.wi import remote_reconcile as _remote_reconcile
 lazy from agent_toolkit._atk.wi import repo as _wi_repo
 lazy from agent_toolkit._atk.wi import show as _show
 lazy from agent_toolkit._atk.wi import sync as _wi_sync
@@ -412,6 +413,7 @@ def dispatch(
         "commit": lambda: _mutation_targets.cmd_commit(private_notes),
         "pull": lambda: _pull_command(private_notes),
         "check-alerts": lambda: _process_loop_alerts.cmd_check_alerts(args, private_notes, now),
+        "reconcile-remote": lambda: _remote_reconcile.cmd_reconcile_remote(args, private_notes, now),
     }
     local_save = (
         sub

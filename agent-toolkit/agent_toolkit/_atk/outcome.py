@@ -45,6 +45,7 @@ STATE_CHANGE_COMMANDS = frozenset(
         "atk wi attach",
         "atk wi detach",
         "atk wi check-alerts",
+        "atk wi reconcile-remote",
         "atk wi start-processing",
         "atk wi hold",
         "atk wi unhold",

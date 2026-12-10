@@ -491,3 +491,22 @@ def test_settings_ssh_passes_creationflags(monkeypatch):
 
     assert settings_routes._ssh("host", "uname -s").returncode == 0  # noqa: SLF001  # pylint: disable=protected-access
     assert seen == [settings_routes.SSH_CREATIONFLAGS]
+
+
+@pytest.mark.parametrize(("uname", "expected"), [(b"Linux\n", "ssh"), (b"", "unelevated")], ids=["posix", "windows"])
+def test_run_remote_atk_writes_unelevated_on_windows(monkeypatch: pytest.MonkeyPatch, uname: bytes, expected: str) -> None:
+    """他のホストのatkを操作する時は、POSIXでは通常のSSH、Windowsでは非昇格で実行する。  pyfltr: allow-comment"""
+    calls: list[tuple[str, str, str, int | None]] = []
+
+    def ssh(host: str, operation: str, _payload: object = None, *, timeout: int | None = None):
+        calls.append(("ssh", host, operation, timeout))
+        return subprocess.CompletedProcess([], 0 if operation != "uname -s" or uname else 1, uname, b"")
+
+    def unelevated(host: str, operation: str, _payload: object = None, *, timeout: int | None = None):
+        calls.append(("unelevated", host, operation, timeout))
+        return subprocess.CompletedProcess([], 0, b"", b"")
+
+    monkeypatch.setattr(settings_routes, "_ssh", ssh)
+    monkeypatch.setattr(settings_routes, "_ssh_unelevated", unelevated)
+    assert settings_routes.run_remote_atk("host", "atk wi list --count", timeout=180).returncode == 0
+    assert calls[-1] == (expected, "host", "atk wi list --count", 180)

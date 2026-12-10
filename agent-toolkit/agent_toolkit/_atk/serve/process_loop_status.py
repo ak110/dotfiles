@@ -398,7 +398,6 @@ def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: 
         "load": load,
         "judgment_known": judgment is not None,
         "reason": reason,
-        "judgment": (judgment or {}).get("action"),
         "failures": _failures(state, now),
         "actions": {
             **{
@@ -407,7 +406,6 @@ def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: 
             },
             "スーパーバイザーの停止": None if running is None else not running,
             "オーケストレーターの停止": _orchestrator_stopped(state, running),
-            "回答待ちのUWI": None if unanswered is None else unanswered > 0,
             "検証枠の飽和": None if pressure is None else pressure[1] >= 3 * pressure[0] or pressure[2] >= 900,
             "CPUの飽和": None if load is None else load[0] >= 2 * load[1],
             "交代の多発": None if rotation_count is None else rotation_count >= 2,
