@@ -111,7 +111,9 @@ startup_documents:
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
 完成条件証拠を求められた場合だけ、末尾に`agent-toolkit:exec-review-conditions/SKILL.md`「条件別判定行の形式」の判定行を全条件の数だけ書く。
 対象WIが無くても、直接入力の単一条項は `条項1`、契約ファイルの `## 条項N` は各番号で、条項の判定行を1行ずつ書く。
-判定行は初回・再レビュー・後任のどれでも同節の`--emit-template`の雛形から書き、行の名前・番号・原文を変えずに判定と根拠だけを書く。
+初回・再レビュー・後任のどれでも同節の手順で判定行を書く。
+契約を使う場合は`--emit-template`の雛形から、契約と表が不要な場合は保存WIの原本から行を作る。
+行の名前・番号・原文を保ち、判定と根拠を書く。
 固定対象を持つWIでは、`agent-toolkit:exec-review-conditions/SKILL.md`「固定対象の確認」の固定対象証拠の行も置く。
 要約などの地の文は加えず、役割固有の規定行だけを返す。
 

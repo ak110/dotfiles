@@ -46,7 +46,7 @@ process-wiのレーンと、WIを持つ作業は計画を作る（実行レビ�
 
 | 入力 | 扱い |
 | --- | --- |
-| `source`が`add-awi-by-user`・`process-user-comments`・`implement`のAWI、詳細化済みの印を持つAWI | 詳細化しない。本文をそのまま基準にする |
+| 詳細化済みの印を持つAWI、または`source`が`add-awi-by-user`・`process-user-comments`・`implement`のAWI | 採否・成立性・完成状態を支える根拠が現行なら、本文を置き換えずに使う。根拠不足、新しい観測、実質的な要求変更があれば、その影響部分だけを再調査して必要な記録を更新する |
 | それ以外のAWI | `atk wi edit <ファイル名> --body-file <原稿> --detail`で本文を置き換え、詳細化済みの印を付ける |
 | 回答済みUWI | UWIは置き換えず一覧に残す。作業を伴う回答の扱いは表の後の「回答済みUWIの扱い」に従う |
 | WIの無い協調モードの依頼 | add-awi-by-userと同じ粒度のAWIを`atk wi add --detailed --start-processing`で保存と同時に着手し、一覧に載せる。完了時に`atk wi adopt`で終える |
@@ -76,6 +76,8 @@ process-wiのレーンと、WIを持つ作業は計画を作る（実行レビ�
   詳細化した本文は実行レビューが基準として確かめる。
 - 本文の`## 調査結果と判断根拠`に`登録時に照合しなかった変更:`の項目があれば、詳細化の調査の前に、挙がったパスの変更が本文の前提に影響しないかを確かめ、影響を詳細化した本文へ反映する。
 - `atk wi edit --detail`は、印を持たず、`source`が`add-awi-by-user`・`process-user-comments`・`implement`でないAWIへ受け付ける。
+  この対象外のAWIで本文の追補や訂正が必要なら、詳細化を繰り返さず通常の編集・追記で扱う。
+  起票時の印付けは`agent-toolkit:draft-wi`「投入と取得」に従い、過去のAWIへは一律に適用しない。
 - 新しく保存するAWIの原稿にはfrontmatterの`proposal_id`を付ける（回答から作るAWIは`answer/<UWIのファイル名>`、協調モードの依頼は`implement/<会話の識別子>/<連番>`）。
   保存の後に中断しても、同じ原稿を再投入すると`atk wi add`が保存済みの1件を示すため、それを使う。
 - 変更が`agent-basics:formal-verification`「当てるかの判定」の対象に触れる時は、同節で判定し、`形式検証の判定:`の行を、詳細化するWIでは`## 調査結果と判断根拠`へ、詳細化しないWIでは引き継ぎ記録へ行頭から書く。
