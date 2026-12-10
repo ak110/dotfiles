@@ -305,8 +305,10 @@ pytestの分割間で所要に偏りがあれば本書「pytest分割の所要�
 
 1. 統合する担当は、統合先の最新内容へ追随した候補をcommitし、process-wiの統合条件を満たして`atk lane integrate`を実行する。
    レーン固有の検証は、統合時の検証が覆わない検証（受入の操作、統合時の検証がpytestで実行しない、変更モジュールを使う試験など）とし、無ければ変更ファイルに当てる最も軽い検査（文書だけの変更なら文書のlint）とする。
-   既定の統合では担当がこれを統合準備の報告の前に実行し、成功を`integration_ready`の`verification`へ含め、manifestの`verification`には入れない。
-   `--run-verification`を付ける統合では、同じargvをmanifestの`verification`へ入れ、CLIが統合の時に実行する（`agent-toolkit:process-wi/SKILL.md`の同じ規定）。
+   担当は統合の種類によらず、レーン固有の検証を統合準備の報告の前に実行し、成功を`integration_ready`の`verification`へ含める（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
+   統合の種類で変わるのは、その後のCLIの実行だけである。
+   既定の統合ではmanifestの`verification`に入れず、CLIは実行しない。
+   `--run-verification`を付ける統合では、同じargvをmanifestの`verification`へ入れ、CLIが統合の時に再実行する（`agent-toolkit:process-wi/SKILL.md`の同じ規定）。
    次の5行は、どちらの場合もレーン固有の検証のargvに当てる。
    画面試験（`browser`マーカーの試験）は`pyproject.toml`の`addopts`が既定で除くため、ファイル名を並べただけでは0件の選択で終了5になる。
    操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の引数で渡し、manifestの配列では引用符を除いて`-o`、`addopts=`と書く。
