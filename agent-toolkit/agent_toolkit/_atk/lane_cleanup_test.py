@@ -830,12 +830,16 @@ def test_delete_keeps_settled_later_lane_with_uncommitted_changes(
     if returned:
         assert lane_records.record_returns({_RETURNED}, time.time()) == ["lane-01"]
     if change == "tracked":
-        tracked = next(path for path in worktree.iterdir() if path.is_file())
-        tracked.write_text(tracked.read_text(encoding="utf-8") + "未commitの追記\n", encoding="utf-8")
-        marker = tracked
-    else:
         marker = worktree / "feature.txt"
+        git_repository.run_git(worktree, "ls-files", "--error-unmatch", marker.name)
+        marker.write_text(marker.read_text(encoding="utf-8") + "未commitの追記\n", encoding="utf-8")
+        expected_status = f" M {marker.name}"
+    else:
+        marker = worktree / "untracked.txt"
+        assert not marker.exists()
         marker.write_text("未追跡の追記", encoding="utf-8")
+        expected_status = f"?? {marker.name}"
+    assert git_repository.run_git(worktree, "status", "--porcelain=v1").stdout.splitlines() == [expected_status]
 
     code, held, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
 
