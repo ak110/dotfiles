@@ -683,6 +683,44 @@ def test_delete_collects_lane_mixing_decided_and_explicitly_returned_wis(
     assert "state: inbox" in before[_RETURNED], "返したWIはinboxのまま別のレーンで着手できる"
 
 
+@pytest.mark.parametrize("selection", (True, False), ids=("選定原本あり", "選定原本なし"))
+@pytest.mark.parametrize("returned", (True, False), ids=("返却を含む", "採否だけ"))
+@pytest.mark.parametrize("change", ("tracked", "untracked"))
+def test_delete_keeps_settled_later_lane_with_uncommitted_changes(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    idle_lane: None,
+    selection: bool,
+    returned: bool,
+    change: str,
+) -> None:
+    """後からの採否か返却で処置を確かめた割当でも、統合で取り込んでいない未commit・未追跡の変更は消さずに保持する。
+
+    pyfltr: allow-comment
+    """
+    other = _RETURNED if returned else _REJECTED
+    _repo, record, worktree, _notes = _settle_later(
+        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", other: "inbox" if returned else "rejected"}, selection=selection
+    )
+    if returned:
+        assert lane_records.record_returns({_RETURNED}, time.time()) == ["lane-01"]
+    if change == "tracked":
+        tracked = next(path for path in worktree.iterdir() if path.is_file())
+        tracked.write_text(tracked.read_text(encoding="utf-8") + "未commitの追記\n", encoding="utf-8")
+        marker = tracked
+    else:
+        marker = worktree / "feature.txt"
+        marker.write_text("未追跡の追記", encoding="utf-8")
+
+    code, held, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+
+    assert code == 1, stderr
+    assert held["retained"] and "未commitまたは未追跡の変更がある" in held["retained"][0]["reason"]
+    assert marker.exists()
+    assert pathlib.Path(record["record_path"]).exists()
+
+
 @pytest.mark.parametrize(
     "case",
     ("返却の記録なし", "返却の後に着手し直した", "元のレーンにだけ成果がある", "WIを読めない"),
