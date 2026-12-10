@@ -83,7 +83,7 @@ def main() -> int:
         "--originals",
         type=pathlib.Path,
         metavar="PATH",
-        help="`評価用WI原本`を渡して起動する時の、WI名と保存本文の絶対パスのJSON辞書。省くとキューの現行本文を読む。",
+        help="`評価用WI原本`で版を固定して起動する時の、WI名と保存本文の絶対パスのJSON辞書。省くとキューの現行本文を読む。",
     )
     parser.add_argument("--output", type=pathlib.Path, metavar="PATH", help="条件表の保存先の絶対パス。省くと標準出力へ書く。")
     args = parser.parse_args()

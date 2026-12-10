@@ -32,7 +32,7 @@ def _material_error(name: str, reason: str, *, invalid_input: bool = True) -> Ac
             f"探索資料の入力が不成立です: {name}: {reason}。委譲先は起動していない。",
             next_action=(
                 "`atk run-script review-contract-table -- <対象WI名>... --output <絶対パス>`で条件表を書き出し"
-                "（`評価用WI原本`を渡す起動では`--originals <一覧の絶対パス>`も渡す）、"
+                "（固定した`評価用WI原本`を渡す起動では`--originals <一覧の絶対パス>`も渡す）、"
                 "原文照合と追記の行を書き換えて計画外の条項を足した表の絶対パスを`review_contract`へ渡して`start`を再発行する"
             ),
         )

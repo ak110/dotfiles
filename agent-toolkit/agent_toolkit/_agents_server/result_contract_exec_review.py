@@ -8,6 +8,8 @@ from collections.abc import Mapping
 
 from agent_toolkit._agents_server.result_projection import visible_result_lines
 from agent_toolkit._git import command as git_command
+lazy from agent_toolkit._agents_server.launch_requests_materials import exec_review_wi_names
+lazy from agent_toolkit._plan import review_contract
 
 _REVIEW_HEAD = "レビューHEAD:"
 _START = "レビュー開始時点:"
@@ -58,6 +60,8 @@ def exec_review_reason(message: str, *, cwd: str | None = None, inputs: Mapping[
         problems.append(f"再発防止観点: {recurrence_problem}。受理される行の例: {' / '.join(RECURRENCE_EXAMPLES)}")
     if inputs is not None:
         problems += _input_problems(lines, inputs)
+        if contract_problem := _contract_problem(lines, inputs):
+            problems.append(contract_problem)
     if not problems:
         return None
     return (
@@ -66,6 +70,29 @@ def exec_review_reason(message: str, *, cwd: str | None = None, inputs: Mapping[
         + "\n行の先頭に項目名を置き、値を例の形で書いて申告を直すか、"
         "担当の中で観点を行えなければ続行できない区分と理由の2行で返してください"
     )
+
+
+def _contract_problem(lines: list[str], inputs: Mapping[str, str]) -> str | None:
+    value = inputs.get("review_contract", "")
+    originals = inputs.get("評価用WI原本", "")
+    if not value and not originals:
+        return None
+    try:
+        path = pathlib.Path(value)
+        contract = path.read_text(encoding="utf-8") if path.is_absolute() else value
+        review_contract.validate_clause_verdicts(contract, lines)
+        if originals:
+            selected = review_contract.read_wi_originals(pathlib.Path(originals), exec_review_wi_names(inputs))
+            texts = {name: text for name, (_path, text) in selected.items()}
+            required = review_contract.condition_requirements(texts)
+            if value or any(reflections is not None for _count, reflections in required.values()):
+                review_contract.validate(
+                    contract, required, originals=texts, original_paths={name: path for name, (path, _text) in selected.items()}
+                )
+            review_contract.validate_origin_verdicts("\n".join(lines), texts)
+    except (OSError, ValueError) as error:
+        return f"review_contract: {error}"
+    return None
 
 
 def _lines(text: str) -> list[str]:

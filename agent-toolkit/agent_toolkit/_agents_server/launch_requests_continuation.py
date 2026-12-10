@@ -15,6 +15,8 @@ lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._review import table_inputs
 
 _SUPPLEMENT_BOUNDARY = "\n\n## 補足\n\n"
+_REVIEW_FREEFORM_WORDS = re.compile(r"再レビュー|再判定|再確認|(?<![A-Za-z])round(?![A-Za-z])", re.IGNORECASE)
+_NOT_REREVIEW = "再レビューの依頼ではない"
 
 
 def named_followup_body(prompt: str) -> str:
@@ -106,6 +108,13 @@ def continuation_prompt(
                         "保持済みの役割文書が全文再掲されています。配送していません。",
                         next_action="今回の指示と新しい入力だけをpromptへ渡す",
                     )
+        if (
+            documents
+            and documents[0].name == "exec-review.subagent.md"
+            and first != _NOT_REREVIEW
+            and _REVIEW_FREEFORM_WORDS.search(text)
+        ):
+            _check_review_responses(launch_prompt, documents[0], None, cwd)
         return text
     minimal_form = json.dumps(
         {"instruction": contract.instruction, "extra_params": {name: f"<{name}>" for name in contract.required}},
@@ -173,7 +182,7 @@ def continuation_prompt(
     return body if supplement is None else f"{body}{_SUPPLEMENT_BOUNDARY}{supplement}"
 
 
-def _check_review_responses(launch_prompt: str, document: pathlib.Path, round_input: str, cwd: object) -> None:
+def _check_review_responses(launch_prompt: str, document: pathlib.Path, round_input: str | None, cwd: object) -> None:
     first_line, _, remainder = launch_prompt.partition("\n")
     if task_documents.is_builtin_task_prompt_header(first_line, document) and "\n入力:\n" not in launch_prompt:
         inputs = task_documents.parse_named_inputs(remainder.splitlines())
@@ -194,6 +203,9 @@ def _check_review_responses(launch_prompt: str, document: pathlib.Path, round_in
         if table is None:
             return
     else:
+        return
+    if round_input is None:
+        table_inputs.require_recheck_responses(table, None)
         return
     try:
         round_value = int(round_input)

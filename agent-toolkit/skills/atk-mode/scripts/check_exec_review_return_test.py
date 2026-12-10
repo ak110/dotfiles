@@ -1,3 +1,5 @@
+import pathlib
+
 import check_exec_review_return
 
 _HEAD = "0" * 40
@@ -41,3 +43,24 @@ def test_rejects_with_the_receivers_reason(tmp_path, capsys):
 
 def test_unreadable_original_fails(tmp_path):
     assert check_exec_review_return.main([str(tmp_path / "missing.md")]) == 2
+
+
+def test_clause_verdicts_and_all_plans_are_read(tmp_path, capsys):
+    original = _original(tmp_path, "該当文書なし（git grep 終了1）")
+    plans = [tmp_path / f"plan-{index}.md" for index in (1, 2)]
+    for plan in plans:
+        plan.touch()
+    plans[1].with_suffix(".exec-review.tsv").touch()
+    contract = tmp_path / "review-contract.md"
+    contract.write_text("## 条項1\n対象\n## 条項2\n対象\n", encoding="utf-8")
+    args = [original, "--cwd", str(tmp_path), "--review-contract", str(contract)]
+    assert check_exec_review_return.main([*args, "--plan", str(plans[0]), "--plan", str(plans[1])]) == 1
+    assert "条項の判定行の過不足" in capsys.readouterr().err
+    result = pathlib.Path(original)
+    result.write_text(
+        result.read_text(encoding="utf-8") + "条項1: 達成 — 根拠: 根拠1\n条項2: 未達 — 根拠: 根拠2\n",
+        encoding="utf-8",
+    )
+    assert check_exec_review_return.main([*args, "--plan", str(plans[0])]) == 1
+    assert "指摘管理表" in capsys.readouterr().err
+    assert check_exec_review_return.main([*args, "--plan", str(plans[0]), "--plan", str(plans[1])]) == 0

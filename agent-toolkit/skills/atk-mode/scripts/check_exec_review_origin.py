@@ -6,6 +6,7 @@ import re
 import sys
 from collections import Counter, defaultdict
 
+from agent_toolkit._agents_server.result_projection import visible_result_lines
 from agent_toolkit._atk import review_table
 from agent_toolkit._plan import review_contract
 from agent_toolkit._review import review_table_format
@@ -14,11 +15,22 @@ _OID = r"[0-9a-f]{40}"
 _LOCAL_FIX = re.compile(rf"受理した完成条件: (\S+) 完成条件([^\s:]+) @ ({_OID}) — (.+)")
 
 
-def _originals(original_paths: list[pathlib.Path]) -> tuple[dict[str, pathlib.Path], dict[str, str]]:
+def _originals(
+    original_paths: list[pathlib.Path], manifest: pathlib.Path | None = None
+) -> tuple[dict[str, pathlib.Path], dict[str, str]]:
     paths = {path.name: path for path in original_paths}
     if len(paths) != len(original_paths):
         raise ValueError("同じWI名の原本を複数指定できない")
-    return paths, {name: path.read_text(encoding="utf-8") for name, path in paths.items()}
+    if manifest is not None:
+        if not manifest.is_absolute() or not paths:
+            raise ValueError("--originals には絶対パスと、確認するWI原本のファイル名が必要")
+        fixed = review_contract.read_wi_originals(manifest, paths.keys())
+        if any(path.resolve() != fixed[name][0].resolve() for name, path in paths.items()):
+            raise ValueError("指定したWI原本のパスが起動時の原本一覧と一致しない。原本一覧のパスを渡す")
+        return {name: path for name, (path, _text) in fixed.items()}, {name: text for name, (_path, text) in fixed.items()}
+    return paths, {
+        name: review_contract.normalize_wi_original(path.read_text(encoding="utf-8"), name) for name, path in paths.items()
+    }
 
 
 def _scope_names(path: pathlib.Path) -> list[str]:
@@ -189,7 +201,7 @@ def main() -> int:
         "paths",
         type=pathlib.Path,
         metavar="PATH",
-        nargs="+",
+        nargs="*",
         help="正式な実行レビュー返却、次いで今回確認するAWIの保存本文。雛形を出す場合はAWI本文だけ。",
     )
     parser.add_argument(
@@ -209,6 +221,7 @@ def main() -> int:
     parser.add_argument(
         "--review-contract", type=pathlib.Path, metavar="PATH", help="独立コンテキストレビューで検収した条件表。"
     )
+    parser.add_argument("--originals", type=pathlib.Path, metavar="PATH", help="起動時に明示した保存WI原本一覧の絶対パス。")
     parser.add_argument("--adoption-head", help="再レビュー不要の修正後、実際に採用する完全OID。")
     parser.add_argument("--local-fix", nargs=2, metavar=("TABLE", "ROUND"), help="受理した修正の指摘管理表とラウンド。")
     parser.add_argument(
@@ -218,9 +231,9 @@ def main() -> int:
     if args.emit_template:
         if args.scope or args.review_head or args.local_fix or args.adoption_head or args.pending_observation:
             parser.error("--emit-templateは--review-contractとAWI本文だけを使う")
-        return _emit_template(args.paths, args.review_contract)
-    if len(args.paths) < 2:
-        parser.error("通常の検査は実行レビュー返却と1件以上のAWI本文を指定する")
+        return _emit_template(args.paths, args.review_contract, args.originals)
+    if not args.paths or (len(args.paths) < 2 and not args.review_contract):
+        parser.error("実行レビュー返却と、WI原本または条項を持つ --review-contract を指定する")
     report, *original_paths = args.paths
     if args.review_contract and not args.review_head or args.scope and not args.review_contract:
         parser.error("--review-contractの検査には--review-head、--scopeの検査にはその両方を指定する")
@@ -234,7 +247,7 @@ def main() -> int:
         if not re.fullmatch(_OID, args.adoption_head) or args.adoption_head == args.review_head:
             parser.error("--adoption-headには初回のレビューHEADと異なる完全OIDを指定する")
     try:
-        paths, originals = _originals(original_paths)
+        paths, originals = _originals(original_paths, args.originals)
         result = report.read_text(encoding="utf-8")
         review_contract.validate_origin_verdicts(result, originals, pending_observation=args.pending_observation)
         if args.review_head:
@@ -256,6 +269,7 @@ def main() -> int:
             if any(name not in originals for name in scoped_names) or len(scoped_names) != len(set(scoped_names)):
                 raise ValueError("固定対象は原本と対応するWI名を重複せず指定する")
             table = args.review_contract.read_text(encoding="utf-8")
+            review_contract.validate_clause_verdicts(table, visible_result_lines(result))
             conditions = _condition_ids(table, originals, paths, list(originals))
             corrected = (
                 _local_fixes(result, pathlib.Path(args.local_fix[0]), int(args.local_fix[1]), args.adoption_head, conditions)
@@ -302,14 +316,18 @@ def _template_paths(paths: dict[str, pathlib.Path], table: str) -> dict[str, pat
     return {name: references.get(name, path) for name, path in paths.items()}
 
 
-def _emit_template(original_paths: list[pathlib.Path], contract: pathlib.Path | None) -> int:
+def _emit_template(
+    original_paths: list[pathlib.Path], contract: pathlib.Path | None, manifest: pathlib.Path | None = None
+) -> int:
     try:
         if contract is None:
             raise ValueError("--emit-templateには--review-contractを指定する")
-        paths, originals = _originals(original_paths)
+        paths, originals = _originals(original_paths, manifest)
         table = contract.read_text(encoding="utf-8")
-        conditions = _condition_ids(table, originals, _template_paths(paths, table), list(originals))
-        lines = []
+        conditions = _condition_ids(
+            table, originals, paths if manifest is not None else _template_paths(paths, table), list(originals)
+        )
+        lines = [f"条項{number}: 未達 — 根拠: 未記入" for number in review_contract.clause_numbers(table)]
         for name in originals:
             lines.extend(
                 f"{name} 完成条件{number}: 未達 — 根拠: 未記入"
