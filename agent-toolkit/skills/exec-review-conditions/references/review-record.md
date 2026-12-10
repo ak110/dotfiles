@@ -44,11 +44,14 @@
 atk run-script check-exec-review-origin -- <返却原本> <WI原本>... --review-contract <検収した条件表> --review-head <受理するレビューHEAD>
 ```
 
-起動で保存版を明示した場合は、同じ一覧の `--originals <絶対パス>` と、一覧に記したWI原本を渡す。
+起動で保存版を明示した場合は、同じ一覧の `--originals <絶対パス>` を加え、今回の照合対象に対応する一覧内のWI原本だけを位置引数に渡す。
 条項だけならWI原本を省き、契約とレビューHEADを渡す。
+単一条項の直接入力なら、契約の本文を改行を保つ1引数で渡す。
 
 ### 固定対象を含む原文照合
 
 ```sh
 atk run-script check-exec-review-origin -- <返却原本> <WI原本>... --review-contract <検収した条件表> --review-head <受理するレビューHEAD> --scope <WI名> <元の一覧>
 ```
+
+固定版で起動した場合も同じように `--originals` と照合対象の原本を渡す。

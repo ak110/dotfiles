@@ -235,8 +235,24 @@ _CLAUSE_HEADING = re.compile(r"条項([1-9][0-9]*)")
 _CLAUSE_VERDICT = re.compile(r"条項([1-9][0-9]*): (達成|未達|根拠不足) — 根拠: \S.*")
 
 
+def contract_text(input_value: str) -> str:
+    value = normalize_newlines(input_value).strip()
+    if "\n" not in value:
+        path = pathlib.Path(value)
+        if path.is_absolute() or path.is_file():
+            return path.read_text(encoding="utf-8")
+    return value
+
+
 def clause_numbers(contract: str) -> list[str]:
     numbers = [match[1] for name, _ in h2_sections(contract) if (match := _CLAUSE_HEADING.fullmatch(name))]
+    if not numbers:
+        lines = [line.strip().removeprefix("- ") for line in contract.splitlines() if line.strip()]
+        labels = ("条項:", "内容:", "出典:")
+        if len(lines) == len(labels) and all(
+            line.startswith(label) and line.removeprefix(label).strip() for line, label in zip(lines, labels, strict=True)
+        ):
+            return ["1"]
     if len(numbers) != len(set(numbers)):
         raise ValueError("review_contractの条項番号が重複している。条項ごとに異なる番号を付ける")
     return numbers

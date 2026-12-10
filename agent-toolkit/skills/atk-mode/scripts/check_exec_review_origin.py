@@ -218,9 +218,7 @@ def main() -> int:
         help="固定対象のWI名と元の対象一覧。実物に対応する一覧は返却の固定対象証拠から読む。",
     )
     parser.add_argument("--review-head", help="条件別判定の照合時に使う、受理対象のレビューHEAD。")
-    parser.add_argument(
-        "--review-contract", type=pathlib.Path, metavar="PATH", help="独立コンテキストレビューで検収した条件表。"
-    )
+    parser.add_argument("--review-contract", metavar="契約", help="検収した条件表の絶対パスか、単一条項の本文。")
     parser.add_argument("--originals", type=pathlib.Path, metavar="PATH", help="起動時に明示した保存WI原本一覧の絶対パス。")
     parser.add_argument("--adoption-head", help="再レビュー不要の修正後、実際に採用する完全OID。")
     parser.add_argument("--local-fix", nargs=2, metavar=("TABLE", "ROUND"), help="受理した修正の指摘管理表とラウンド。")
@@ -268,7 +266,7 @@ def main() -> int:
             scoped_names = [name for name, _ in args.scope]
             if any(name not in originals for name in scoped_names) or len(scoped_names) != len(set(scoped_names)):
                 raise ValueError("固定対象は原本と対応するWI名を重複せず指定する")
-            table = args.review_contract.read_text(encoding="utf-8")
+            table = review_contract.contract_text(args.review_contract)
             review_contract.validate_clause_verdicts(table, visible_result_lines(result), require_achieved=True)
             conditions = _condition_ids(table, originals, paths, list(originals))
             corrected = (
@@ -316,14 +314,12 @@ def _template_paths(paths: dict[str, pathlib.Path], table: str) -> dict[str, pat
     return {name: references.get(name, path) for name, path in paths.items()}
 
 
-def _emit_template(
-    original_paths: list[pathlib.Path], contract: pathlib.Path | None, manifest: pathlib.Path | None = None
-) -> int:
+def _emit_template(original_paths: list[pathlib.Path], contract: str | None, manifest: pathlib.Path | None = None) -> int:
     try:
         if contract is None:
             raise ValueError("--emit-templateには--review-contractを指定する")
         paths, originals = _originals(original_paths, manifest)
-        table = contract.read_text(encoding="utf-8")
+        table = review_contract.contract_text(contract)
         conditions = _condition_ids(
             table, originals, paths if manifest is not None else _template_paths(paths, table), list(originals)
         )

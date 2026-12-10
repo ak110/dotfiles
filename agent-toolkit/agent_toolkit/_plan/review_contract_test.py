@@ -632,3 +632,13 @@ def test_integration_requires_achieved_clauses():
     with pytest.raises(ValueError, match="達成していない条項"):
         review_contract.validate_clause_verdicts(contract, lines, require_achieved=True)
     review_contract.validate_clause_verdicts(contract, ["条項1: 達成 — 根拠: 確認済み"], require_achieved=True)
+
+
+def test_direct_clause_has_the_same_verdict_contract_as_numbered_clause():
+    direct = "- 条項: データを確認\n- 内容: 読取だけを実行\n- 出典: 計画外の契約"
+    numbered = f"## 条項1\n\n{direct}"
+    for contract in (direct, numbered):
+        assert review_contract.clause_numbers(contract) == ["1"]
+        review_contract.validate_clause_verdicts(contract, ["条項1: 未達 — 根拠: 未確認"])
+        with pytest.raises(ValueError, match="達成していない条項"):
+            review_contract.validate_clause_verdicts(contract, ["条項1: 未達 — 根拠: 未確認"], require_achieved=True)

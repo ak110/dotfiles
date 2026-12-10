@@ -78,8 +78,7 @@ def _contract_problem(lines: list[str], inputs: Mapping[str, str]) -> str | None
     if not value and not originals:
         return None
     try:
-        path = pathlib.Path(value)
-        contract = path.read_text(encoding="utf-8") if path.is_absolute() else value
+        contract = review_contract.contract_text(value)
         review_contract.validate_clause_verdicts(contract, lines)
         if originals or value:
             selected = exec_review_originals(inputs)
