@@ -11,7 +11,7 @@
 Linux環境では`platformdirs`の`user_state_dir("agent-toolkit", appauthor=False)`を使用し、相対パスの`XDG_STATE_HOME`は`HOME/.local/state`へ退避する。
 Windows環境では`LOCALAPPDATA`配下の`agent-toolkit`を使用する。
 `AGENT_TOOLKIT_STORAGE_ROOT`を指定した環境では、その配下の`state/agent-toolkit`を使用する。
-Claude Codeにおける作業ディレクトリのスラッグは、絶対パスの区切り文字や記号をハイフンへ置換した文字列である。
+Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切り文字や記号をハイフンへ置換した文字列である。
 
 `agents_server`の診断ログを出力する各モジュールは以下のとおり。
 

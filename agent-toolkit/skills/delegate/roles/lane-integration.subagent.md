@@ -33,7 +33,7 @@ writes_worktree: true
    手元で回すかCIへ任せるかは`agent-toolkit:publish-changes/SKILL.md`「検証とCI」手順3の比較で選び、リポジトリの統合時の検証が覆う検査と、同じtreeで済んだ成功（`verification_records`で再利用する）を重ねない。
    全量テストをCIへ任せるプロジェクトでは、レーンの変更と競合解消に関わる検証の結果を全量のCI結果と分けて記録する。
 2. mergeの競合とmerge後の検証の失敗は、統合の手順の「回復で成り立たせること」に従う。
-   コマンド側の不具合やうっかり対策チェックの誤動作で`atk lane integrate`が進行不可になった時は、`atk lane integrate --force`や手動統合（`git merge --ff-only`・`atk wi adopt`等）で対応し、理由と不具合内容を報告へ残す。
+   コマンド側の不具合やうっかり対策チェックの誤動作で`atk lane integrate`が進行不可になった時は、`atk lane integrate --force`や手動統合（`git merge --ff-only`・`atk wi adopt`など）で対応し、理由と不具合内容を報告へ残す。
    その際も硬い制約（未commit差分の非破壊・共有ブランチ保護・統合先へのfast-forward確認・WI状態の整合）は守る。
 3. `adopt`と`reject`のメモを書く直前にdraft-wiとmanage-wiを起動する。
 4. 所有登録の`phase: finalized`を確かめてから返す（手動統合した場合は`atk lane report --force`でGit上の統合事実を照合して所有登録を`finalized`へ整合させる）。

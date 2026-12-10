@@ -49,8 +49,8 @@ class ConvertSummary:
 def open_image_with_exif(path: pathlib.Path) -> tuple[PIL.Image.Image, bool]:
     """EXIF情報に従い回転補正した画像と寛容モードフラグを返す。
 
-    Pillow 12.xはPNG補助チャンク（tEXt等）のCRCが不整合だと、`LOAD_TRUNCATED_IMAGES`が初期値の`False`のとき
-    `UnidentifiedImageError`を送出して`Image.open`が失敗するが、ImageMagick等の他ツールでは警告レベルで読み込めるケースがある。
+    Pillow 12.xはPNG補助チャンク（tEXtなど）のCRCが不整合だと、`LOAD_TRUNCATED_IMAGES`が初期値の`False`のとき
+    `UnidentifiedImageError`を送出して`Image.open`が失敗するが、ImageMagickなどの他ツールでは警告レベルで読み込めるケースがある。
     まず通常モード（`LOAD_TRUNCATED_IMAGES = False`）で`PIL.Image.open`を試み、
     シグネチャ判定または本体読み込みで失敗した場合のみ
     `PIL.ImageFile.LOAD_TRUNCATED_IMAGES = True`へ切り替えて再試行する。再試行で成功した場合は

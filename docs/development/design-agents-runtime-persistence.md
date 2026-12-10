@@ -8,7 +8,7 @@ backendを開始した後の補助保存は、起動の成否と同じ成功条�
 managerは開始済みのsessionについて、session登録簿と状態ファイルの射影をそれぞれ試み、失敗を`persistence_warnings`として起動応答へ加え、同じ`session_id`で続ける`next_action`を返す。
 登録簿は成功した値だけを公開済みとして覚えるため、次の状態更新と`flush`が保存を再試行する。
 表示用の状態ファイルの置換失敗は`ProjectionWriteError`で終了時の結果の保存失敗と区別し、予約した`flush`とheartbeatの失敗はログへ残して次回へ進む。
-`flush`に失敗した起動だけはmanagerが待機対象を登録するため、表示が空でも`atk agents wait`は当該sessionを待てる。
+`flush`に失敗した起動だけはmanagerが待機対象を登録するため、表示が空でも`atk agents wait`はそのsessionを待てる。
 `flush`が成功した起動は既存の表示とPostToolUseフックの登録を使い、登録の主体を増やさない。
 backendの起動前に不成立となった入力は起動済みとして登録しない。
 停止時には終了の公開で生じた`ProjectionWriteError`だけをログへ残して後始末を続け、終了時の結果の保存の`OSError`は呼び出し元へ伝える。

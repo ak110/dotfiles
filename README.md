@@ -69,7 +69,7 @@ winget install twpayne.chezmoi && chezmoi init ak110 --source=%USERPROFILE%\dotf
 
 ## 設定（任意）
 
-任意の設定は[dotfilesの任意設定](docs/guide/dotfiles-settings.md)、miseの導入失敗時は[導入の補足](docs/guide/dotfiles-installation.md)を参照。
+任意の設定は[dotfilesの任意設定](docs/guide/dotfiles-settings.md)、miseの導入失敗時は[導入の補足](docs/guide/dotfiles-installation.md)を参照する。
 
 ## 導入モード
 
@@ -101,16 +101,13 @@ update-dotfiles --mode full
 ```
 
 どちらのモードでも、通常の`update-dotfiles`のたびに不要なツールと整理可能なキャッシュを削除する。
-minimalでは対象外の導入済みツールを削除する。
-fullでは他のプロジェクトの設定と稼働中のプロセスが必要とするツールの版を保持する。
-minimalでは共有ランタイム領域とAIエージェントの実体も削除対象になる。
-Claude CodeとCodexの設定・会話履歴は保持する。
-使用中のエージェントや旧Python環境を検出した場合は保持し、終了後に`update-dotfiles`を再実行すると整理する旨を案内する。
-fullの通常更新では共有Python依存環境を保持し、どちらのモードでも使用中の旧環境は削除しない。
+fullでは共有Python依存環境と、他プロジェクトの設定や稼働中プロセスが必要とするツールのバージョンを保持する。
+minimalでは対象外の導入済みツールに加え、共有ランタイム領域とAIエージェントの実体も削除対象になる。
+どちらのモードでもClaude CodeとCodexの設定・会話履歴は保持し、使用中のエージェントや旧Python環境は削除しない（検出時は終了後に`update-dotfiles`を再実行すると整理する旨を案内する）。
 
 dotfiles外で導入したコマンドと同名のコマンドをmiseが解決できる場合、`update-dotfiles`は導入元の手順で削除する。
 対象はWinGetのportable導入、npmのグローバル導入、pnpmのstandalone導入（`PNPM_HOME`とその環境変数・PATHの登録）である。
-管理者権限が要る導入（Program Filesなど）は削除せず、Windowsでmiseで管理する同名のコマンドより先にPATHにある場合に削除を案内する。
+管理者権限が要る導入（Program Filesなど）は削除せず、Windowsでmise管理の同名コマンドより先にPATHにある場合に削除を案内する。
 
 ## 使い方
 
@@ -124,7 +121,7 @@ update-dotfiles
 update-dotfiles logs
 ```
 
-容量の確認は[開発環境の容量レポート](docs/guide/dotfiles-capacity.md)を参照。
+容量の確認は[開発環境の容量レポート](docs/guide/dotfiles-capacity.md)を参照する。
 
 ## ドキュメント
 

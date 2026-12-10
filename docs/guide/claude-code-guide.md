@@ -52,7 +52,7 @@ dotfiles環境でのagent-toolkitの導入・ランチャー利用・詳細ガ�
 `opus`、`sonnet`、`fable`、`poteto-mode`は、それぞれ既定モデルでClaude Codeを起動するランチャーである。
 
 - モデルの上書き: `--model VALUE`または`--model=VALUE`を指定すると既定モデルを渡さない（`fable`のfallbackと`poteto-mode`のプラグイン設定は維持）
-- ヘルプ表示: `opus --help`等はランチャーのヘルプ、`claude --help`は本体のヘルプを表示する
+- ヘルプ表示: `opus --help`などはランチャーのヘルプ、`claude --help`は本体のヘルプを表示する
 - 自動連携の抑制と解除: 手動導入の開発機能を保ったままclaude.ai自動連携とChrome連携を止める。
   先頭に`--full`を置くと停止せずに起動する
 - 完了後の自動終了: 対話端末で`opus`・`sonnet`・`fable`から`/agent-toolkit:atk-mode`の`add-awi-by-user`・`implement`・`process-user-comments`を終えると、完了報告と再開コマンドを残して自動終了する。
@@ -61,7 +61,7 @@ dotfiles環境でのagent-toolkitの導入・ランチャー利用・詳細ガ�
 
 ### 委譲先の名前を付ける
 
-`atk agents list`等で委譲先を見分けるため、委譲を依頼する時に名前（例: `lane-01-exec`、`設計-review`）を伝えると起動時に付与される（形式はエージェントが整える。起動後の名前は変わらない）。
+`atk agents list`などで委譲先を見分けるため、委譲を依頼する時に名前（例: `lane-01-exec`、`設計-review`）を伝えると起動時に付与される（形式はエージェントが整える。起動後の名前は変わらない）。
 
 ## 更新と削除
 

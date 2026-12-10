@@ -111,10 +111,10 @@ turnの途中で上限を越えて安全網まで伸びた時は、ホストの�
 
 | 会話類型 | 使用量の取得元 | 判定の時機と処置 | ホストの安全網 |
 | --- | --- | --- | --- |
-| Claude Code・Codexの対話メイン | 当該会話の記録（第1段） | PostToolUseの通知と待機前の照会。明示圧縮 | 配布設定の500k（Claude Code 2.1.337の手元の記録では約467kで自動圧縮） |
-| agents_serverのClaude委譲先 | 当該会話の記録。SDKのhookは`agent_id`を持たずメインの文脈として通知が届く | 同上の時機。`context_handoff`で返して交代 | `setting_sources`に`user`があり、配布した`autoCompactWindow`を読む（2026年12月9日の集計で発動を確認） |
-| agents_serverのCodex委譲先 | 当該threadのロールアウト記録。`codex_instructions.py`が`hooks.codex.json`と`features.hooks`を渡す | 同上 | `config.toml`の`model_auto_compact_token_limit`（App Serverでの発動は未観測） |
-| process-loopのオーケストレーター | agents_serverの`context_tokens`（ClaudeはSDKの`get_context_usage`、Codexは当該turnの`thread/tokenUsage/updated`） | スーパーバイザーがturnの区切りで、境界超過で1回知らせ、上限で交代 | 委譲先と同じ |
+| Claude Code・Codexの対話メイン | その会話の記録（第1段） | PostToolUseの通知と待機前の照会。明示圧縮 | 配布設定の500k（Claude Code 2.1.337の手元の記録では約467kで自動圧縮） |
+| agents_serverのClaude委譲先 | その会話の記録。SDKのhookは`agent_id`を持たずメインの文脈として通知が届く | 同上の時機。`context_handoff`で返して交代 | `setting_sources`に`user`があり、配布した`autoCompactWindow`を読む（2026年12月9日の集計で発動を確認） |
+| agents_serverのCodex委譲先 | そのthreadのロールアウト記録。`codex_instructions.py`が`hooks.codex.json`と`features.hooks`を渡す | 同上 | `config.toml`の`model_auto_compact_token_limit`（App Serverでの発動は未観測） |
+| process-loopのオーケストレーター | agents_serverの`context_tokens`（ClaudeはSDKの`get_context_usage`、Codexはそのturnの`thread/tokenUsage/updated`） | スーパーバイザーがturnの区切りで、境界超過で1回知らせ、上限で交代 | 委譲先と同じ |
 | Antigravity・OpenCodeの委譲先 | agents_serverの`context_tokens`だけ（hookは通知しない） | 未対応 | Antigravityは`AGY_CLI_AUTO_COMPACT_OVERRIDE`。OpenCodeは未確認 |
 | Claude Codeの`Agent`の子 | 親の記録の横の`<会話ID>/subagents/agent-<agent_id>.jsonl`で、`isSidechain`かつ同じ`agentId`の行の`usage`（hookの`transcript_path`は親の記録を指す） | 子の中のPostToolUseの通知だけ（`context-boundary`は子を読まない）。`context_handoff`で返し、親が後任を起動 | 親の自動圧縮の窓を継ぐ。ユーザーやプロジェクトのエージェント定義（`.claude/agents/`）の`autoCompactWindow`は窓を下げるだけで、プラグインのエージェントの定義では無視される |
 | Codexの組み込みの子（`spawn_agent`） | hookの`transcript_path`が指す子自身のロールアウト記録。`token_usage_record`は`thread_id`が子の行だけを使う。`token_count`はthreadの欄を持たず、子自身の記録にある行をそのまま使う。`token_usage_record`の行の`session_id`とhookの`session_id`は、どちらも親の会話IDである | 同上。`turn_id`は子のturn | 親の`model_auto_compact_token_limit`（配布設定の500k）を継ぐ。機能`subagent_default_context_limits`を有効にした時だけモデルの既定へ戻る（既定は無効） |

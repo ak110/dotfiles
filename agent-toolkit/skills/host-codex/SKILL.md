@@ -86,7 +86,7 @@ SessionStartで起動だけを通知されたCodexは`atk-mode`の`SKILL.md`とC
 2. 次の任意の規範のうち、存在するものを全文読み、各条文の適用範囲に従う。
    - 作業の開始時に、ユーザー単位の`~/.claude/CLAUDE.md`と`~/.claude/rules/*.local.md`（ホスト固有の規範）。
    - 作業ディレクトリからファイルシステムのルートまでの各ディレクトリの`CLAUDE.local.md`と、同じディレクトリに`AGENTS.md`が無い場合の`CLAUDE.md`。
-   - 対象worktree直下の`.agents/skills/`と、作業内容に該当する`.claude/rules/`。
+   - 対象worktree直下の`.agents/skills/`と、作業内容に当てはまる`.claude/rules/`。
 3. 次は読む対象から除く。
    - `AGENTS.md`へ埋め込み済みの`~/.claude/rules/myprojects-common.md`と、Claude Code向けの一覧と同期方針を持つ`~/.claude/rules/myprojects.md`。
    - 旧い配布の残りである`~/.claude/rules/agent-toolkit/`（廃止したスキルを起動させる指示を含むため）。
