@@ -447,7 +447,7 @@ HELP["atk wi add"]["description"] += (
     "cooldown_untilなどの予約キーは本文で指定できない。廃止済みのキー（confirmationなど）は通常投入時に保存しない。"
     "--batchによる移行・復元では原文を保持する。"
     "作業完了報告は`--question-type post-approval`で表題（H1）を`# 報告:`で始め、inboxへ回答待ちとして保存する。"
-    "報告には質問の根拠（判断材料の2行）を求めない。`--question-type report`は回答を求めない通知で、adoptedで保存する。"
+    "報告には質問の根拠（判断材料の3行）を求めない。`--question-type report`は回答を求めない通知で、adoptedで保存する。"
     "run-skillの実行中（AGENT_TOOLKIT_RUN_SKILL_IDがある）に`source: run-skill`の作業完了報告を新しく保存する時、"
     "本文にrun_skill_reportが無ければ`run_skill_report: true`を補い、成功出力に示す。本文の明示値は優先する。"
     "scopeは補わないので、起動時と同じ範囲を指定する。"
