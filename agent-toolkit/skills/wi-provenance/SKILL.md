@@ -57,9 +57,9 @@ description: >
   値は起動中の作業かスキルの名前からプラグイン名の接頭辞を除いたもの（`add-awi-by-user`、`process-wi`など。`/atk-mode add-awi-by-user`の作業は`add-awi-by-user`）とし、該当が無い起票では`agent`とする。
   CLIでは`--source=add-awi-by-user`、frontmatterでは`source: add-awi-by-user`と書く。
   編集時も保存済みの出所を保ち、`source`を空にしない。
-- スキル名が`review-session`の場合、AWIの`source`は保存済み項目と表記をそろえて`session-review`とする。
+- 振り返りから投入するAWIの`source`はdraft-wi「通常AWIの基本基準」に従う。
 - ユーザーの要望に基づいて投入する場合も同じ規則で値を付け、人間由来の範囲は明示的な由来の記載で示す。
-- `atk run-skill`が起動したセッションのUWIでは`source`を`run-skill`とし、同じセッションのAWIには上の一般の規則を適用する。
+- `atk run-skill`で起票する場合はdraft-wi「保存前の確認」を参照し、AWIには上の一般の規則を適用する。
 
 一般の確認UWIと報告用UWIのどちらも、`--scope`にはSessionStartの起動入力の`skill`と`mode`から得た起動単位を渡す。
 モードがあればスキル名、半角空白、モードを連結し、モードが無い通常起動ではスキル名だけを使い、モード語より後の自由記述は入れない（対応の例は`agent-toolkit:draft-wi/references/origin-and-approval.md`）。
