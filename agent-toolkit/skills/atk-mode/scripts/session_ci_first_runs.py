@@ -19,6 +19,7 @@ LOOKBACK = datetime.timedelta(days=7)
 _LIST_LIMIT = 1000
 """条件を付けた実行一覧の照会でGitHubが返す件数の上限。超える時は期間を分けて照会する。  pyfltr: allow-comment"""
 
+_PAGE_SIZE = 100
 _MIN_WINDOW = datetime.timedelta(hours=1)
 _RUN_URL = re.compile(r"https://github\.com/([^/\s]+/[^/\s]+)/actions/runs/([0-9]+)")
 
@@ -43,13 +44,18 @@ def _stamp(moment: datetime.datetime) -> str:
 def _list_window(
     repo: str, start: datetime.datetime, end: datetime.datetime, github: GithubFn
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    endpoint = f"repos/{repo}/actions/runs?event=push&created={_stamp(start)}..{_stamp(end)}&per_page=100"
-    pages = github(endpoint, paginate=True)
-    if not isinstance(pages, list) or not all(isinstance(page, dict) for page in pages):
-        raise ValueError(f"{endpoint}: 想定外の応答")
-    total = max((page.get("total_count", 0) for page in pages), default=0)
-    if not isinstance(total, int):
-        raise ValueError(f"{endpoint}: 件数を確認できない")
+    endpoint = f"repos/{repo}/actions/runs?event=push&created={_stamp(start)}..{_stamp(end)}&per_page={_PAGE_SIZE}"
+    pages: list[dict[str, Any]] = []
+    total = 0
+    # 1回の照会の上限時間に収めるため、`--paginate`で全ページをまとめて取らず1ページずつ照会する。  # pyfltr: allow-comment
+    while len(pages) * _PAGE_SIZE < min(total, _LIST_LIMIT) or not pages:
+        page = github(f"{endpoint}&page={len(pages) + 1}")
+        if not isinstance(page, dict) or not isinstance(page.get("total_count"), int):
+            raise ValueError(f"{endpoint}: 想定外の応答")
+        pages.append(page)
+        total = page["total_count"]
+        if not page.get("workflow_runs"):
+            break
     if total >= _LIST_LIMIT and end - start > _MIN_WINDOW:
         middle = start + (end - start) / 2
         left, left_issues = _list_window(repo, start, middle, github)

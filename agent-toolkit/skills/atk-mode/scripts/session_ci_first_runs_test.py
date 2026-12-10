@@ -45,9 +45,10 @@ class _GitHub:
             if isinstance(attempt, Exception):
                 raise attempt
             return attempt
-        assert paginate
+        assert not paginate
+        page = int(endpoint.rsplit("&page=", 1)[1])
         total = len(self.runs) if self.total is None else self.total
-        return [{"total_count": total, "workflow_runs": self.runs}]
+        return {"total_count": total, "workflow_runs": self.runs[(page - 1) * 100 : page * 100]}
 
 
 def _outcomes(github: _GitHub) -> dict[str, str]:
@@ -163,3 +164,11 @@ def test_first_pass_groups_attach_the_recorded_wait_as_source() -> None:
     assert unit["work"] == f"push:github.com/owner/repo:develop:{'a' * 40}:CI"
     (unattributed,) = by_workflow["unknown"]["units"]
     assert (unattributed["first_outcome"], unattributed["source"]) == ("success", None)
+
+
+def test_listing_is_fetched_one_page_at_a_time() -> None:
+    runs = [_run(index, index, head_sha=f"{index:040x}") for index in range(1, 251)]
+    github = _GitHub(runs)
+    units, issues = first_runs_module.first_runs("owner/repo", _SINCE, _UNTIL, github)
+    assert not issues and len(units) == 250
+    assert [call.rsplit("&page=", 1)[1] for call in github.calls] == ["1", "2", "3"]

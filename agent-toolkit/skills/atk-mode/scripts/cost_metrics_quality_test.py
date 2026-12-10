@@ -34,8 +34,8 @@ def _github_runs(monkeypatch: pytest.MonkeyPatch, runs: list[dict[str, Any]], at
         calls.append(endpoint)
         if "/attempts/1" in endpoint:
             return attempts[int(endpoint.split("/runs/")[1].split("/")[0])]
-        assert paginate and "repos/example/project/actions/runs?event=push" in endpoint
-        return [{"total_count": len(runs), "workflow_runs": runs}]
+        assert not paginate and "repos/example/project/actions/runs?event=push" in endpoint
+        return {"total_count": len(runs), "workflow_runs": runs if endpoint.endswith("&page=1") else []}
 
     monkeypatch.setattr(session_ci_first_runs, "_github", github)
     monkeypatch.setattr(
