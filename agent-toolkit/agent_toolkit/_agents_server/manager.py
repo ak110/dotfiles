@@ -19,6 +19,7 @@ from agent_toolkit._agents_server import (
     lifetime,
     logging_config,
     manager_start,
+    responses,
     result_projection,
     resume_waits,
     retained_results,
@@ -162,6 +163,8 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         assert task is not None
         sends = self._active_sends.setdefault(session_id, set())
         sends.add(task)
+        before = self.sessions.get(session_id)
+        prior_turn = None if before is None else before.turn_seq
         reply_token = _REPLY_AT_TIMEOUT.set(None)
         try:
             async with asyncio.timeout(float(timeout)):
@@ -216,6 +219,19 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         except asyncio.CancelledError:
             if session_id not in self._force_stopping:
                 raise
+            interrupted = self.sessions.get(session_id)
+            if (
+                interrupted is not None
+                and interrupted.engine == "codex"
+                and (interrupted.turn_start_ambiguous or interrupted.turn_seq != prior_turn)
+            ):
+                raise delivery_class.mark(
+                    ActionableError(
+                        "強制停止により追送の受理を確定できません",
+                        next_action=responses.REPLY_NEXT_ACTIONS["reply_ambiguous"],
+                    ),
+                    delivery_class.UNDETERMINED,
+                ) from None
             raise delivery_class.mark(
                 ActionableError(
                     "強制停止により追送の処理を取り消しました",
@@ -284,7 +300,13 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
             known = self._deliveries().reserve(session_id, delivery_id)
             if known is not None:
                 return self._known_delivery(known, current)
-        response = await self._deliver_message(session_id, delivery_prompt)
+        try:
+            response = await self._deliver_message(session_id, delivery_prompt)
+        except asyncio.CancelledError:
+            session = self.sessions.get(session_id)
+            if delivery_id is not None and session is not None and session.engine == "codex" and session.turn_start_ambiguous:
+                self._deliveries().settle(session_id, delivery_id, "reply_ambiguous")
+            raise
         if delivery_id is not None:
             self._deliveries().settle(session_id, delivery_id, response["delivery"])
         _REPLY_AT_TIMEOUT.set({key: response[key] for key in ("delivery", "label", "error") if key in response})

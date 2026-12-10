@@ -16,6 +16,7 @@ from agent_toolkit._agents_server import (
     context_usage,
     result_contract,
     resume_waits,
+    turn_state,
     wait_output_tracking,
 )
 from agent_toolkit._agents_server.codex_mcp_recovery import MCP_NOTIFICATIONS
@@ -133,7 +134,13 @@ class CodexNotificationsMixin:
     AppServerManagerへ合成して使うため、各メソッドでは合成後の共有状態と他の責務を参照する。
     """
 
-    async def _handle_notification(self: CodexManager, message: dict[str, Any], *, client: Any = None) -> set[str]:
+    async def _handle_notification(
+        self: CodexManager,
+        message: dict[str, Any],
+        *,
+        client: Any = None,
+        replaying_reply: turn_state.CodexReplyStart | None = None,
+    ) -> set[str]:
         """App Server通知をsession状態へ反映する。
 
         Codex CLI 0.153.4では``contextCompaction``の``item/started``と
@@ -215,6 +222,21 @@ class CodexNotificationsMixin:
                         )
             return affected
         notification_turn_id = self._notification_turn_id(params)
+        if (reply := session.codex_reply_start) is not None and reply is not replaying_reply:
+            if notification_turn_id is not None:
+                reply.notifications.append(message)
+            return affected
+        if session.turn_completed and (
+            replaying_reply is not None
+            or (
+                notification_turn_id
+                and notification_turn_id == session.turn_id
+                and method in {"turn/started", "turn/completed"}
+            )
+        ):
+            return affected
+        if session.turn_start_ambiguous and not session.turn_id and not session.codex_start_requested:
+            return affected
         if notification_turn_id is not None and session.turn_id and notification_turn_id != session.turn_id:
             return affected
         affected.add(session.session_id)
@@ -525,6 +547,13 @@ class CodexNotificationsMixin:
         detail = str(error) or error.__class__.__name__
         changed = False
         for session in self._client_sessions(client):
+            if session.codex_reply_reconciled:
+                self._schedule_reply_completion(session, client)
+                continue
+            if session.codex_reply_start is not None or (
+                not session.turn_id and (session.codex_start_requested or session.turn_start_ambiguous)
+            ):
+                continue
             if not session.terminal or session.failure_pending_completion:
                 if session.awaiting_auto_resume and session.pending_result is not None:
                     resume_waits.finalize_pending_result(session, touch=False)

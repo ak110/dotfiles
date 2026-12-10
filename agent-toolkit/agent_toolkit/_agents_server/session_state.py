@@ -95,6 +95,10 @@ class SessionState:
     result_delivered: bool = False
     protocol_warnings: list[str] = dataclasses.field(default_factory=list)
     turn_start: turn_state.TurnStart = turn_state.TurnStart.UNSENT
+    codex_start_requested: bool = False
+    codex_reply_reconciled: bool = False
+    codex_reply_completion_scheduled: bool = False
+    codex_reply_start: turn_state.CodexReplyStart | None = dataclasses.field(default=None, repr=False)
     interrupt_requested: bool = False
     turn_end: turn_state.TurnEnd = turn_state.TurnEnd.IN_PROGRESS
     # モデル由来の出力（テキスト、思考、ツール呼び出し）を1回以上受信したか。
@@ -258,6 +262,17 @@ class SessionState:
     @property
     def turn_start_ambiguous(self) -> bool:
         return self.turn_start is turn_state.TurnStart.AMBIGUOUS
+
+    def codex_turn_start_fields(self) -> dict[str, Any]:
+        if self.engine != "codex":
+            return {}
+        pending = self.reply_start_pending and not self.turn_start_ambiguous
+        if not pending and not self.turn_start_ambiguous:
+            return {}
+        return {
+            "turn_start": "pending" if pending else self.turn_start.name.lower(),
+            "turn_id_known": not pending and bool(self.turn_id),
+        }
 
     def record_turn_sent(self) -> None:
         if self.turn_start is turn_state.TurnStart.UNSENT:

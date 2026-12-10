@@ -516,13 +516,25 @@ MCPサーバーの再起動後と、`show`が`ownership: owner_lost`を示した
 
 `send_message`の`reply_ambiguous`や応答の喪失は成否不明であり、`show`の`running`や活動の変化を到着とみなさない。
 読取権限のある受信側のセッション記録で、宛先、送信時刻、配送された本文を照合する。
+記録の特定には`atk run-script session-review-prepare -- --agents-session-id <session_id> --conversation-only`を使う。
+出力の`work_dir`直下の`bundle/scope.json`で対象の`records`の`path`を開く。
+整形済みの会話に本文が無いことは到着の判定に使わない。
+Codexの原本を読む箇所は`agent-toolkit:query-session-records/references/session-records.md`を参照する。
 
 - Codexでは、該当する`input_text`の最初の `<atk-auto source="agents-server" kind="delivery">` と最後の `</atk-auto>` の間の行を比べる。
 - 比べる本文には、自由文なら元の`prompt`、定型指示なら`instruction`の行の後に元の`extra_params`を送った順で`項目名: 値`として並べた文字列を使う。
   複数行の値は`項目名:`だけの行の次から各行の前に半角空白2個を付け、`supplement`は前後に空行のある`## 補足`の見出しと本文を含める。
   作業契約の反映を伴う時は、本文末尾の`kind="work-contract-update"`の生成案内を元の指示と区別する。
   役割が入力を展開した場合は、`launch_requests_continuation.py`の`continuation_prompt`から組み立てられる時だけ照合する。
-- 対応が一意なら到着（既読ではない）と判定し、タグ外の引用、部分一致、区別できない同文の複数送信、記録が無い場合は不明のまま扱う。
+- 対応が一意なら到着（既読ではない）と判定する。
+  タグ外の引用、部分一致、区別できない同文の複数送信、停止後も本文が見つからないことは、未配送の証拠にしない。
+- 不明の指示を照会目的で`send_message`しない。
+  未知の配送IDなら同じIDでも新規配送になる。
+- `atk agents show`で担当と所有を、`atk agents wait`で正式な終了または失敗を確かめる。
+  `wait`の終了結果だけでは当該指示の受理を証明しない。
+  書き込みの解放も「作業ツリーの保護」で確認し、受理の根拠と残る作業から後任の要否を決める。
+  未確定の指示と重複しうる作業は後任へ渡さない。
+  時間の経過や権限拒否を理由に強制停止しない。
 
 ## 委譲の受領と検収
 
@@ -744,7 +756,9 @@ Codexで元担当（同じ作業のために起動済みの委譲先）を回復
 守る結果は、旧い委譲先CLIと後任が同じ作業ツリーへ書き込む重複を作らないことである。
 同じ`session_id`は解決されるが、結果の観測と会話の再開に使えるのは終了が確定した記録だけである。
 
-- `ownership: owner_lost`の実行中のsessionは、`next_action`に従い終了を待つか`kill`で委譲先CLIを止めてから同じ`session_id`へ追送し、新しい`start`で後任を起動しない。
+- `ownership: owner_lost`の実行中のsessionは、`next_action`に従って終了を待つか`kill`で委譲先CLIを止める。
+  正式な終了と書き込みの解放を確かめ、続行は新しい`start`でなく同じ`session_id`へ指示する。
+  成否不明の指示には「追送の配送が未確定の場合」を適用し、停止後も当該指示を再送しない。
 - `error.recovery=turn_unobserved`は終了が未確定であり、新しい`start`でやり直さず、実行中の可能性を添えて委譲元へ報告する。
 - `missing`、`unreadable`、`no_resume_info`は、委譲先CLIのプロセスが残っていないことを確かめてから失われたものとして扱う。
 

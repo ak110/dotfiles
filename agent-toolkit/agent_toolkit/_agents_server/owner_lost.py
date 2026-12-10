@@ -25,7 +25,8 @@ from agent_toolkit._common import session_registry, status_reader
 OWNER_LOST_NEXT_ACTION = (
     "所有サーバーを失った実行中のため、次のどちらかを選ぶ。"
     "作業を続けさせる場合は`atk agents wait`で実行の終了を待つ。"
-    "続行の指示が必要な場合は`kill`で委譲先CLIを止めてから同じ`session_id`へ`send_message`する（実行中のturnは中断される）"
+    "続行のために`kill`する場合は、正式な終了と書き込みの解放を確かめてから同じ`session_id`へ新しい指示を送る。"
+    "未確定の指示は停止後も再送せず、受理の根拠と残作業を確かめる"
 )
 """所有サーバーを失った実行中のsessionへの照会と追送が返す次の操作。待つ操作を先に示し、停止は呼出側の明示操作に限る。"""
 
