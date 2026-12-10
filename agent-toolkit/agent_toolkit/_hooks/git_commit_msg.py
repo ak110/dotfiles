@@ -239,11 +239,19 @@ def _delegates_active(original: dict[str, str]) -> bool:
     try:
         worktree = pathlib.Path(_git_text(original, "rev-parse", "--show-toplevel").strip())
     except (OSError, subprocess.SubprocessError) as error:
-        print(f"警告: commitの作業ツリーを特定できず、稼働中の委譲先を確かめていません: {error}", file=sys.stderr)
+        outcome.report_warning(
+            f"commitの作業ツリーを特定できず、稼働中の委譲先を確かめていません: {error}",
+            next_action="委譲先が同じ作業ツリーで作業中でないかを`atk agents list`で確かめてからcommitしてください。",
+            source="commit_delegate_guard",
+        )
         return False
     finding = commit_delegate_guard.inspect(worktree, os.environ)
     if finding.warning is not None:
-        print(f"警告: {finding.warning}", file=sys.stderr)
+        outcome.report_warning(
+            finding.warning,
+            next_action="委譲先が同じ作業ツリーで作業中でないかを`atk agents list`で確かめてからcommitしてください。",
+            source="commit_delegate_guard",
+        )
     if not finding.blocking:
         return False
     sessions = ", ".join(f"{session}（{label}）" if label else session for session, label in finding.blocking)
