@@ -613,6 +613,66 @@ def handoff_observations(record_path: pathlib.Path, names: set[str]) -> list[str
     return sorted(names)
 
 
+RETURNED_KEY = "returned_wis"
+_SETTLED_STATES = frozenset({"adopted", "rejected"})
+
+
+def record_returns(names: set[str], at: float) -> list[str]:
+    """明示的にinboxへ戻したWIを、そのWIを割り当てた登録へ返却として残し、残した割当識別子を返す。
+
+    回収の判定（`settled_wis`）が、成果を残さずに返したWIを割当の処置済みと見分けるための記録である。
+    統合中で登録を書けない割当では例外になり、記録の無い割当は回収が従来どおり保持する。 pyfltr: allow-comment
+    """
+    recorded: list[str] = []
+    for row in list_resources()["records"]:
+        if not names & set(allocation(dict(row["record"]))["lane_wis"]):
+            continue
+        path = pathlib.Path(row["record_path"])
+        with lane_locked(path, blocking=False):
+            record = json.loads(path.read_text(encoding="utf-8"))
+            returned = names & set(allocation(dict(record))["lane_wis"])
+            if not returned:
+                continue
+            kept = [entry for entry in record.get(RETURNED_KEY, []) if entry.get("wi") not in returned]
+            record[RETURNED_KEY] = [*kept, *({"wi": name, "at": at} for name in sorted(returned))]
+            save(path, record)
+        recorded.append(str(record.get("lane")))
+    return recorded
+
+
+def settled_wis(record: dict[str, typing.Any], names: set[str]) -> set[str]:
+    """統合の記録の外で処置を終えた割当のWI（今の採否が確定したか、返却の後に着手し直していないinboxのWI）を返す。
+
+    統合入力で採否を省いたWIを後から採否したり、成果を残さずに返したりしたレーンを、強制なしで回収できるようにする。
+    状態・着手の時刻を読めないWIは処置済みに数えず、回収を保持させる。 pyfltr: allow-comment
+    """
+    notes = private_notes.default_private_notes()
+    returned = {
+        str(entry["wi"]): float(entry["at"])
+        for entry in record.get(RETURNED_KEY, [])
+        if isinstance(entry, dict) and isinstance(entry.get("wi"), str) and isinstance(entry.get("at"), (int, float))
+    }
+    settled: set[str] = set()
+    inbox: list[pathlib.Path] = []
+    for name in names:
+        path = _lease.unique_dated_entry_path(notes, name)
+        try:
+            parsed = None if path is None else _lease.parse_frontmatter(path.read_text(encoding="utf-8"))
+        except OSError:
+            continue
+        state = None if parsed is None else parsed[0].get("state")
+        if state in _SETTLED_STATES:
+            settled.add(name)
+        elif state == "inbox" and name in returned and path is not None:
+            inbox.append(path)
+    starts = _lease.last_start_times(notes, inbox) if inbox else {}
+    for path in inbox:
+        started = starts.get(path.name)
+        if started is not None and started.timestamp() <= returned[path.name]:
+            settled.add(path.name)
+    return settled
+
+
 def require_writable(record: dict[str, typing.Any], callers: frozenset[str]) -> None:
     if foreign := foreign_leases(record, callers):
         raise ValueError(

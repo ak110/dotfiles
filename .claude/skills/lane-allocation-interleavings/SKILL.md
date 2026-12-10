@@ -1,5 +1,5 @@
 ---
-verified-digest: b8a4e91643d7e8ec17ddd99b0a9773035064d94d77165e669edd3b6e44910569
+verified-digest: 2d7d4d601ae806301c3e833ac894f711310d185890551a8be3029695729896c1
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -34,7 +34,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 ```
 
 - 変数が無い時は全シナリオが`skip`になる。
-  全8シナリオは計43通りで約12秒（2026年12月8日、Linux、1つのプロセス）かかり、シナリオごとに実Gitの作業ツリーを作り直すため、通常の試験のCPU警告ライン（1試験0.5秒）を超える。
+  全9シナリオは計50通りで約16秒（2026年12月10日、Linux、1つのプロセス）かかり、シナリオごとに実Gitの作業ツリーを作り直すため、通常の試験のCPU警告ライン（1試験0.5秒）を超える。
 - 環境変数で実行される重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）で試験全体の打ち切りを外し、CPU上限を列挙の量に見合う値へ上げる。
   ホストの負荷で所要が延びても、上のコマンドとプロジェクトの既定の起動（`uv run --frozen pytest -n0 <試験ファイル>`に環境変数を付ける形）のどちらでも打ち切りで落ちない。
   ハングは手順ごとの上限（`step_timeout`、60秒）で検出する。
@@ -97,6 +97,9 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 失敗した`lane create`が先に保存した割当のWIを戻す変更と、統合準備中のレーンへbranchを動かさずにWIを足す経路（`lane_create._adds_wis_only`）である。
 その後にシナリオ`failed-reuse-vs-create`を足して全8シナリオ（43通り）を実行し、違反は無かった。
 同日、`lane_records.lane_limit`のdocstringを現行の算出（`min((N+9)//10, max(4, 論理CPU数//2))`）へ直した変更（WI 20261208-210517-001）の後にも全8シナリオ（43通り）を再実行し、違反は無かった。
+2026年12月10日、最終化の後に採否を確定したか明示的に返したWIを回収で処置済みに数える変更（`lane_records.settled_wis`・`record_returns`、WI 20261210-174447-001）を入れた。
+同じ割当の再開（`lane_create.create`の再利用）が前の回の返却の記録を消す経路も足し、シナリオ`returned-reuse-vs-delete`を加えた全9シナリオ（50通り）で違反は無かった。
+返却の記録（`record_returns`）と回収を並行させるシナリオは無い。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |
@@ -108,6 +111,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 | `handover-leased` | 同上で、XのリースをAが持つ | 6通り | 両方とも保持 |
 | `integrate-vs-delete` | commitを持つ`lane-<X>`を、Aが統合し、Bが回収 | 3通り | 統合の後の回収 2通り、回収の判定が先で保持 1通り |
 | `failed-reuse-vs-create` | `--wi X --wi Y`でXだけを統合・最終化し、branchが統合先より先行した`lane-<X>`を、Aが`--wi Z`で再開して早送りで失敗し、Bが`lane-<Y>`を`--wi Z`で作成 | 4通り | Aは拒否、Bの作成 3通り、Aが先に保存したZのためBも拒否 1通り（Aの失敗後の再実行で作成できる） |
+| `returned-reuse-vs-delete` | `--wi X --wi Y`でXだけを統合・最終化し、Yを成果なしで返した（返却の記録があるinbox）`lane-<X>`を、Aが再利用して未commitの変更を書いてcommitし、Bが回収 | 7通り | 再利用・commit・保持 6通り、回収の後にAが新しく作成 1通り |
 
 ## 検査が働く証拠
 
@@ -120,6 +124,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 - `lane_create._free_slot`の探索を上限+1まで広げる: `limit`が性質2に反した（`lane-02`へ配置）。
 - `lane_retirement.prove_heads`が統合先に含まれない先端も統合済みとする: `reuse-vs-delete`が性質3、`integrate-vs-delete`が性質4に反した。
 - `lane_retirement.prove`を、開始HEADのままの枠も統合先の祖先として回収できる2026年12月7日の修正前の版へ戻す: `reuse-vs-delete`が性質3に反した（29通り中16通りで、Aが再利用した作業ツリーと未commitの変更をBの回収が消した）。
+- 再利用で前の回の返却の記録を消す処理（`lane_create.create`）を外す（2026年12月10日）: `returned-reuse-vs-delete`が性質3に反した（29通り中16通りで、Aが再開した作業ツリーと未commitの変更をBの回収が消した）。
 - round 1の修正の版（一部のWIの統合・最終化を、最終化の記録が先端と一致することで回収してよいとした版、88e44488f）: `partial-reuse-vs-delete`が性質3に反した（29通り中16通りで、Aの作業ツリーと未commitの変更をBの回収が消した）。
   中身の有無だけを見て強制除去する中間の版でも、Bの判定の後にAが書く順序で性質3に反したため、準備済みの枠は中身に依らず保持する形にした。
 

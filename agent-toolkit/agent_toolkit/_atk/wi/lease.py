@@ -617,6 +617,11 @@ def _commit_times(
     return times
 
 
+def last_start_times(private_notes: pathlib.Path, paths: list[pathlib.Path]) -> dict[str, datetime.datetime]:
+    """項目ごとの最後の着手のcommitの時刻。履歴を読めない項目は含めない。  pyfltr: allow-comment"""
+    return {name: started for name, (started, _updated) in _commit_times(private_notes, paths).items() if started is not None}
+
+
 def unleased(private_notes: pathlib.Path) -> tuple[Unleased, ...]:
     paths = sorted(path for path, data in _processing(private_notes) if holder_of(data) is None)
     if not paths:

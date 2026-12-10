@@ -9,15 +9,17 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 from typing import Any
 
 import pytest
+import yaml
 
 from agent_toolkit import atk
 from agent_toolkit._atk import agents_exit_session, lane, lane_activity, lane_records, managed_temp, trial_worktree
 from agent_toolkit._atk.managed_temp import auto_sweep
 from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup, _legacy
 from agent_toolkit._testing.lane_support import _create, _invoke, allow_lanes, partially_integrated
 
@@ -572,3 +574,161 @@ def test_missing_integration_worktree_does_not_authorize_removing_main(tmp_path,
     assert "主・呼出元・統合先のworktree" in result["retained"][0]["reason"]
     assert path.read_bytes() == before
     assert git_repository.git_output(repo, "rev-parse", "refs/heads/main") == head
+
+
+_ADOPTED = "20261024-000000-001.md"
+_REJECTED = "20261024-000000-002.md"
+_RETURNED = "20261024-000000-003.md"
+
+
+def _notes_commit(notes: pathlib.Path, subject: str, at: int) -> None:
+    git_repository.run_git(notes, "add", "-A")
+    stamp = {"GIT_AUTHOR_DATE": f"@{at}", "GIT_COMMITTER_DATE": f"@{at}"}
+    subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", subject], cwd=notes, check=True, env={**os.environ, **stamp})
+
+
+def _settle_later(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    states: dict[str, str],
+    *,
+    selection: bool,
+) -> tuple[pathlib.Path, dict[str, Any], pathlib.Path, pathlib.Path]:
+    """統合入力で採否を省いた割当のWIを、最終化の後に別の入口で`states`の状態にしたレーンを作る。
+
+    private-notesはGitで、各WIは処理の回の着手（`chore: start processing`）を1000秒前にcommitしてある。 pyfltr: allow-comment
+    """
+    repo, record, worktree, _head = _finalize_lane_for_cleanup(
+        tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="統合済みの成果"
+    )
+    notes = tmp_path / "notes"
+    git_repository.run_git(notes, "init", "-q", "-b", "main")
+    now = int(time.time())
+    for name in states:
+        wi_entry_files.entry_path(notes, name).write_text(
+            f"---\ntype: awi\nstate: processing\nsource: test\ntarget_repo: github.com/test/repo\n---\n\n# {name}\n",
+            encoding="utf-8",
+        )
+    _notes_commit(notes, f"chore: start processing {len(states)} entries", now - 1000)
+    for name, state in states.items():
+        path = wi_entry_files.entry_path(notes, name)
+        path.write_text(path.read_text(encoding="utf-8").replace("state: processing", f"state: {state}"), encoding="utf-8")
+    _notes_commit(notes, "chore: settle entries", now - 500)
+    path = pathlib.Path(record["record_path"])
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    if selection:
+        selected = pathlib.Path(stored["selection_file"])
+        document = yaml.safe_load(selected.read_text(encoding="utf-8"))
+        document["選定"] += [{"WI": name, "レーン": "lane-01", "統合状態": "未統合"} for name in states]
+        selected.write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
+    else:
+        stored.update(selection_file=None, wis=sorted({*stored["wis"], *states}), processed_wis=stored["wis"])
+        path.write_text(json.dumps(stored, ensure_ascii=False), encoding="utf-8")
+    assert not lane_records.allocation(json.loads(path.read_text(encoding="utf-8")))["integrated"]
+    return repo, record, worktree, notes
+
+
+def _entries(notes: pathlib.Path) -> dict[str, str]:
+    return {path.name: path.read_text(encoding="utf-8") for path in sorted(notes.rglob("2026*.md"))}
+
+
+@pytest.mark.parametrize("selection", (True, False), ids=("選定原本あり", "選定原本なし"))
+def test_delete_collects_finalized_lane_whose_omitted_wis_were_decided_later(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    idle_lane: None,
+    selection: bool,
+) -> None:
+    """統合入力で採否を省いた2件を後から採用・不採用にしたレーンを、強制なしの回収が片付け、採否を保つ。
+
+    pyfltr: allow-comment
+    """
+    repo, record, worktree, notes = _settle_later(
+        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _REJECTED: "rejected"}, selection=selection
+    )
+    before = _entries(notes)
+
+    code, deleted, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+
+    assert code == 0, stderr
+    assert deleted["removed"] == ["lane-01"]
+    assert not pathlib.Path(record["record_path"]).exists()
+    assert not worktree.exists()
+    assert record["branch"] not in git_repository.git_output(repo, "branch", "--format=%(refname:short)").splitlines()
+    assert _entries(notes) == before, "回収はWIの状態を書き換えない"
+
+
+@pytest.mark.parametrize("selection", (True, False), ids=("選定原本あり", "選定原本なし"))
+def test_delete_collects_lane_mixing_decided_and_explicitly_returned_wis(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    idle_lane: None,
+    selection: bool,
+) -> None:
+    _repo, record, _worktree, notes = _settle_later(
+        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "inbox"}, selection=selection
+    )
+    assert lane_records.record_returns({_RETURNED}, time.time()) == ["lane-01"]
+    before = _entries(notes)
+
+    code, deleted, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+
+    assert code == 0, stderr
+    assert deleted["removed"] == ["lane-01"]
+    assert not pathlib.Path(record["record_path"]).exists()
+    assert _entries(notes) == before
+    assert "state: inbox" in before[_RETURNED], "返したWIはinboxのまま別のレーンで着手できる"
+
+
+@pytest.mark.parametrize(
+    "case",
+    ("返却の記録なし", "返却の後に着手し直した", "元のレーンにだけ成果がある", "WIを読めない"),
+)
+def test_delete_keeps_lane_whose_returned_wi_is_not_proven_settled(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None, case: str
+) -> None:
+    """返却の根拠が無い、古い、成果が元のレーンにだけ残る、状態を読めないinboxのWIがあれば、従来どおり保持する。
+
+    pyfltr: allow-comment
+    """
+    _repo, record, worktree, notes = _settle_later(
+        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "inbox"}, selection=False
+    )
+    if case != "返却の記録なし":
+        lane_records.record_returns({_RETURNED}, time.time() - 100)
+    if case == "返却の後に着手し直した":
+        path = wi_entry_files.entry_path(notes, _RETURNED)
+        path.write_text(path.read_text(encoding="utf-8") + "\n再着手\n", encoding="utf-8")
+        _notes_commit(notes, "chore: start processing 1 entry", int(time.time()))
+    elif case == "元のレーンにだけ成果がある":
+        (worktree / "later.txt").write_text("返したWIの未統合の成果", encoding="utf-8")
+        git_repository.commit_all(worktree, "統合後の追加成果")
+    elif case == "WIを読めない":
+        wi_entry_files.entry_path(notes, _RETURNED).unlink()
+
+    code, held, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+
+    assert code == 1, stderr
+    assert held["retained"]
+    assert pathlib.Path(record["record_path"]).exists()
+    assert worktree.exists()
+    if case != "元のレーンにだけ成果がある":
+        assert _RETURNED in held["retained"][0]["reason"]
+        assert _ADOPTED not in held["retained"][0]["reason"], "採否済みのWIは未処置に挙げない"
+
+
+def test_delete_keeps_finalized_lane_with_omitted_wi_still_undecided(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None
+) -> None:
+    """最終化と統合入力の省略だけでは回収を許さない。  pyfltr: allow-comment"""
+    _repo, record, _worktree, _notes = _settle_later(tmp_path, monkeypatch, capsys, {_ADOPTED: "processing"}, selection=False)
+    monkeypatch.setattr(lane_records, "processing_wis", lambda _record: [])
+
+    code, held, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+
+    assert code == 1, stderr
+    assert _ADOPTED in held["retained"][0]["reason"]
+    assert pathlib.Path(record["record_path"]).exists()

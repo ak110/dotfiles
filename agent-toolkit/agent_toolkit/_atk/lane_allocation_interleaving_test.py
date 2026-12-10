@@ -26,7 +26,7 @@ from pytilpack import modelcheck
 from agent_toolkit._atk import lane, lane_cleanup, lane_create, lane_integration, lane_records, lane_worktree_cleanup
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._common import state_paths
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
 _X = "20261207-110000-001.md"
@@ -61,6 +61,7 @@ _SCENARIOS = (
     _Scenario("handover-leased", 2, ("lane", "commit", "integrated", "settled"), leased=True),
     _Scenario("integrate-vs-delete", 2, ("lane", "commit")),
     _Scenario("failed-reuse-vs-create", 2, ("lane", "commit", "integrated", "partial", "ahead"), wis=(_X, _Y)),
+    _Scenario("returned-reuse-vs-delete", 2, ("lane", "commit", "integrated", "partial", "returned"), wis=(_X, _Y)),
 )
 _CONVERSATIONS = {"A": "conversation-a", "B": "conversation-b", "C": "conversation-c"}
 
@@ -175,6 +176,16 @@ def _mutate(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
     monkeypatch.setattr(lane_records, "processing_wis", processing_wis)
 
 
+def _returned(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    """`name`を、処理の回の着手の後に成果を残さず明示的に返したinboxのWIにする。  pyfltr: allow-comment"""
+    notes = tmp_path / "notes"
+    wi_entry_files.entry_path(notes, name).write_text("---\ntype: awi\nstate: inbox\n---\n\n# 返したWI\n", encoding="utf-8")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    started = datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=1)
+    monkeypatch.setattr(lease, "last_start_times", lambda _notes, paths: {path.name: started for path in paths})
+    assert lane_records.record_returns({name}, time.time()) == [_LANE_X]
+
+
 def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: _Scenario) -> _World:
     monkeypatch.setattr(lane_records, "lane_limit", lambda *_a, **_k: scenario.limit)
     _leases(monkeypatch, {_X: _CONVERSATIONS["A"]} if scenario.leased else {})
@@ -203,6 +214,8 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
                 record = json.loads(path.read_text(encoding="utf-8"))
                 record.update(processed_wis=processed, integration={"phase": "finalized", "new_head": world.head})
                 lane_records.save(path, record)
+            if "returned" in scenario.prepared:
+                _returned(tmp_path, monkeypatch, _Y)
             if "ahead" in scenario.prepared:
                 (worktree / "pending").write_text("統合を待つ成果\n", encoding="utf-8")
                 world.head = git_repository.commit_all(worktree, "統合を待つ成果")
@@ -303,7 +316,7 @@ def _actors(world: _World, scenario: _Scenario) -> dict[str, Callable[[], Any]]:
             return {"A": create("A", _LANE_X, _X), "B": create("B", _LANE_Y, _Y)}
         case "same-wi":
             return {"A": create("A", _LANE_X, _X), "B": create("B", _LANE_Y, _Y, _X)}
-        case "reuse-vs-delete" | "partial-reuse-vs-delete":
+        case "reuse-vs-delete" | "partial-reuse-vs-delete" | "returned-reuse-vs-delete":
             return {"A": reuse_and_commit, "B": delete("B")}
         case "handover" | "handover-leased":
             return {"B": delete("B"), "C": delete("C")}
