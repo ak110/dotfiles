@@ -1,5 +1,5 @@
 ---
-verified-digest: 3ec58cadc8066290f441ec208606ae6cf6627392ee01bdbb180757858ea9ab90
+verified-digest: 0e17fb1a8d893327ced1b806a84e1a3861c607b83b11bd8dd7e37e347cf91240
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -27,8 +27,10 @@ agents_serverだけを、操作ごとに結果を選べる代用（`_World`）�
 
 ## 実行
 
+dotfilesの作業ツリーのルートで実行する。
+
 ```bash
-cd <dotfilesのworktree> && AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py
+AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/loop/supervisor_interleaving_test.py
 ```
 
 - 変数が無い時は`short`だけを通常の試験（`make test`、CI）で実行し、`wide`と`deep`を`skip`にする。
@@ -46,6 +48,9 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --
 | 起動 | 成功、確定待ち（会話が動く場合と動かない場合）、失敗、利用枠の不足、接続拒否、起動した後の応答の消失 | `Operations.start` |
 | 照会 | 成功、接続できない | `Operations.info` |
 | 送信 | 受理、失敗、時間切れ、配送の失敗の確定 | `Operations.send` |
+| 起こし | 受理、確定未配送（同じ宛先へ再試行する失敗または後任へ交代する拒否）、応答喪失（受理した場合と受理が分からない場合） | `Operations.send_wake` |
+| 配送の照会 | 宛先と配送IDが一致する受理、その組の未確定と照会不能 | `Operations.wake_status` |
+| 前任の解放 | 解放済み、前任が実行中か書き込みが残り未解放 | `Operations.release_predecessor` |
 
 - 範囲は、点検の回数と、出来事と成功以外の結果を合わせた数の上限で決める。
   従量課金を使える場合と使えない場合を別に調べる。
@@ -74,21 +79,31 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --
 | 性質6: モデルのturnが進む間と1回目の照会の失敗を除き、停止要求に次の点検で従う | 止めたつもりのprocess-loopが後任を起動し続ける |
 | 性質7: 外部の操作が成功するようになれば、4時間以内に動くオーケストレーターへ項目が届く | 原因が消えた後もprocess-loopが止まり続ける |
 | 性質8: 従量課金で起動できる間は、使える候補が無いとして待たない | 予算が残るのに週次の解除まで止まる |
+| 性質9: 保留中の担当終了の行を含む送信を受理せず、同じ担当終了の行を起こしで二重受理しない | 前任か後任が同じ項目に重ねて着手する |
+| 性質10: 列挙した交代理由で、スーパーバイザーが起こしを保留したことのある前任を解放するまで後任を起動しない | 前任と後任が同時に書き込む |
 
 性質2は、停止の上限による休止の間の、失敗したとみなした会話を除く。
 性質7の「成功するようになれば」は、以後の外部の操作が全て成功し、動く会話のturnが点検ごとに終わることを指す。
 性質8は、5時間枠など解除を待つ上限を含まない（従量課金より待ちを優先する仕様のため）。
 
+性質9は待機記録の担当終了の行の受理を数え、受理に至らない送信試行は判定しない。
+ユーザーの伝言、取消・置換と、応答喪失後の受理や未配送の証拠を使う再開は`supervisor_delivery_test.py`が確かめる。
+網羅モデルで照会から判明するのは受理だけで、未配送の確定はモデル外である。
+実managerが送出前の拒否を記録し、再起動したスーパーバイザーが再試行する対照は `process_loop_scope_test.py::test_manager_receipt_controls_which_pending_wake_can_be_retried` にある。
+別の宛先・未知の配送IDの照会で保留を解かない対照は `process_loop_scope_test.py::test_wake_checks_the_existing_receipt_without_sending_again` にある。
+CLIの確定未配送と判定不能を区別できることは `runner_test.py` が確かめる。
+性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
+これらの契機は`supervisor_test.py`、自主交代と解放確認を組み合わせた対照は`supervisor_delivery_test.py`が確かめる。
+
 ## 範囲と結果
 
-2026年12月10日、Linuxで全ての範囲に違反は無い。
-同日、キューの再判定の伝言へ処理量の未達の行を添える変更（`Operations.throughput_shortfall`の追加）の後にも全ての範囲（`short`・`wide`・`deep`、従量課金の有無）を再実行し、違反は無かった（所要は計約8分）。
+2026年12月11日、Linuxで起こしの配送照会と交代前の解放確認を加え、全範囲で違反はなかった。
 
 | 範囲 | 点検の回数 | 出来事と失敗の数 | 状態 | 実行した点検 | 所要 |
 | --- | --- | --- | --- | --- | --- |
-| `short` | 2 | 2 | 237 | 約2,000 | 1秒 |
-| `wide` | 3 | 3 | 約6,650 | 約121,000 | 35秒 |
-| `deep` | 4 | 2 | 7,655 | 約385,000 | 115秒 |
+| `short` | 2 | 2 | 239 | 約2,000 | 1秒未満 |
+| `wide` | 3 | 3 | 約6,850 | 約129,000 | 約41秒 |
+| `deep` | 4 | 2 | 7,772 | 約401,000 | 約132秒 |
 
 状態・点検・所要は、従量課金の有無のそれぞれ1回分である。
 点検5回・出来事と失敗2個は8分で終わらなかったため範囲に入れない。

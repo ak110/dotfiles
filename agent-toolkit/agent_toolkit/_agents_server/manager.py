@@ -6,6 +6,7 @@ import contextvars
 import datetime
 import logging
 import pathlib
+import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Self, cast
 
@@ -18,6 +19,7 @@ from agent_toolkit._agents_server import (
     launch_requests,
     lifetime,
     logging_config,
+    manager_resume,
     manager_start,
     responses,
     result_projection,
@@ -67,6 +69,10 @@ REPLY_DELIVERIES = frozenset({"reply_started", "reply_failed", "reply_ambiguous"
 
 
 START_AVAILABILITY_TIMEOUT = state.START_AVAILABILITY_TIMEOUT
+
+
+class _InterruptBeforeDelivery(ActionableError):
+    delivery_class = delivery_class.RESENDABLE
 
 
 class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-many-ancestors  # 責務別のmixinへ分割したため。
@@ -166,10 +172,19 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         before = self.sessions.get(session_id)
         prior_turn = None if before is None else before.turn_seq
         reply_token = _REPLY_AT_TIMEOUT.set(None)
+        attempt = uuid.uuid4().hex if delivery_id is not None else None
         try:
             async with asyncio.timeout(float(timeout)):
                 return await self._send_message_response(
-                    session_id, prompt, instruction, extra_params, contract_changes, supplement, new_assignment, delivery_id
+                    session_id,
+                    prompt,
+                    instruction,
+                    extra_params,
+                    contract_changes,
+                    supplement,
+                    new_assignment,
+                    delivery_id,
+                    attempt,
                 )
         except TimeoutError as exc:
             if (reply := _REPLY_AT_TIMEOUT.get()) is not None and reply["delivery"] != "reply_ambiguous":
@@ -186,8 +201,8 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                     ],
                 }
             if isinstance(exc.__cause__, AdmissionWaitCancelled):
-                if delivery_id is not None:
-                    self._deliveries().settle(session_id, delivery_id, None)
+                if delivery_id is not None and attempt is not None:
+                    self._deliveries().settle(session_id, delivery_id, None, attempt=attempt)
                 raise delivery_class.mark(
                     ActionableTimeoutError(
                         f"send_message timed out: {session_id}; message was not delivered (waiting for a slot)",
@@ -207,8 +222,8 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
             ) from exc
         except admission.CallerGone as exc:
             # 起動枠の許可の前に依頼元が去った追送は配送していないので、配送IDの予約を消して再送を許す。  pyfltr: allow-comment
-            if delivery_id is not None:
-                self._deliveries().settle(session_id, delivery_id, None)
+            if delivery_id is not None and attempt is not None:
+                self._deliveries().settle(session_id, delivery_id, None, attempt=attempt)
             raise delivery_class.mark(
                 ActionableError(
                     f"send_message cancelled: {session_id}; message was not delivered (caller left while waiting for a slot)",
@@ -255,6 +270,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         supplement: str | None,
         new_assignment: bool,
         delivery_id: str | None = None,
+        attempt: str | None = None,
     ) -> dict[str, Any]:
         await self._drain_diagnostics()
         pending = self._pending_resumes.get(session_id)
@@ -297,18 +313,28 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         delivery_prompt = subagent_contract.mark_contract_update(prompt) if contract_changes else prompt
         if delivery_id is not None:
             validate_prompt(delivery_prompt)
-            known = self._deliveries().reserve(session_id, delivery_id)
+            known = self._deliveries().reserve(session_id, delivery_id, attempt=attempt)
             if known is not None:
                 return self._known_delivery(known, current)
         try:
             response = await self._deliver_message(session_id, delivery_prompt)
         except asyncio.CancelledError:
             session = self.sessions.get(session_id)
-            if delivery_id is not None and session is not None and session.engine == "codex" and session.turn_start_ambiguous:
-                self._deliveries().settle(session_id, delivery_id, "reply_ambiguous")
+            if (
+                delivery_id is not None
+                and attempt is not None
+                and session is not None
+                and session.engine == "codex"
+                and session.turn_start_ambiguous
+            ):
+                self._deliveries().settle(session_id, delivery_id, "reply_ambiguous", attempt=attempt)
+            raise
+        except manager_resume.ResumeClaimBusy, _InterruptBeforeDelivery:
+            if delivery_id is not None and attempt is not None:
+                self._deliveries().not_delivered(session_id, delivery_id, attempt)
             raise
         if delivery_id is not None:
-            self._deliveries().settle(session_id, delivery_id, response["delivery"])
+            self._deliveries().settle(session_id, delivery_id, response["delivery"], attempt=attempt)
         _REPLY_AT_TIMEOUT.set({key: response[key] for key in ("delivery", "label", "error") if key in response})
         if contract_changes:
             launch_prompt = current.prompt if current is not None and current.launch_kind != "shell" else ""
@@ -453,12 +479,9 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                 session = await self._get_session(session_id)
             async with session.turn_control_lock:
                 if session.interrupt_requested and not session.terminal:
-                    raise delivery_class.mark(
-                        ActionableError(
-                            f"session is being interrupted: {session_id}",
-                            next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION,
-                        ),
-                        delivery_class.RESENDABLE,
+                    raise _InterruptBeforeDelivery(
+                        f"session is being interrupted: {session_id}",
+                        next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION,
                     )
             if self._status_writer is not None and session.result_available and not session.result_delivered:
                 # 配送の打ち切りで追送の応答が無くても、直前の結果はCLIに残す。

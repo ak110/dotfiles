@@ -75,7 +75,9 @@ function displayStatus(data) {
   // pyfltr: allow-comment 旧版のホストの集計は要打ち手に回答待ちのUWIを含むため、件数の欄と重ねないよう外す。
   const entries = Object.entries(data.actions).filter(([name]) => name !== "回答待ちのUWI");
   // pyfltr: allow-comment スーパーバイザーの失敗が続く操作は、通知から開いた時に理由と打てる手を読めるよう先頭に置く。
-  const failures = (data.failures ?? []).map(failure => {
+  const reportedFailures = data.failures ?? [];
+  const automaticChecks = reportedFailures.filter(failure => failure.automatic_check);
+  const failures = reportedFailures.filter(failure => !failure.automatic_check).map(failure => {
     const detail = [failure.since == null ? null : `${formatDisplayTime(failure.since * 1000)}から`, failure.shown || null].filter(Boolean);
     return `${failure.label}の失敗（${detail.join("、")}）` + (failure.hint ? `：${failure.hint}` : "");
   });
@@ -109,6 +111,9 @@ function displayStatus(data) {
   statusSummary.replaceChildren(...summary);
   // pyfltr: allow-comment serveと別のホストで動くスーパーバイザーを表示している時だけ、そのホストを示す。
   const rows = data.host ? [["スーパーバイザーのホスト", data.host]] : [];
+  for (const check of automaticChecks) {
+    rows.push(["次の点検で確認", `${check.label}：${[check.shown, check.hint].filter(Boolean).join("。")}`]);
+  }
   for (const [index, label] of ["直近30分", "直近3時間"].entries()) {
     const values = data.windows[index];
     rows.push([label, `採用 ${amount(values.adopted_regular)}（マージ用AWIを含めると ${amount(values.adopted)}）、統合済み（観測待ち） ${amount(values.observation)}、` +

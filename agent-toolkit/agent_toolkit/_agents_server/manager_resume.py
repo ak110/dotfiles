@@ -77,6 +77,10 @@ class ResumeDeferred(ActionableError):
     delivery_class = RESENDABLE
 
 
+class ResumeClaimBusy(ResumeDeferred):
+    """backendの再開より前に、別の処理が再開を確保していた。  pyfltr: allow-comment"""
+
+
 class ManagerResume(manager_registry.ManagerRegistry):
     """孫sessionの終了と待機の解除を観測して自動で継続し、保存済みsessionを再開する。"""
 
@@ -595,7 +599,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 session_registry.claim_resume, session_id, resume_state.turn_seq, state_root=self._state_root()
             )
             if not claimed:
-                raise ResumeDeferred(
+                raise ResumeClaimBusy(
                     f"同じsessionの再開が別の処理で進行しています: {session_id}",
                     next_action="同じ`session_id`を`show`で確認し、`atk agents wait`で終了を観測する",
                 )

@@ -416,6 +416,16 @@ class _Orchestrator:
         self.status = "running"
         return "reply_started"
 
+    def send_wake(self, session_id: str, text: str, delivery_id: str) -> supervisor_records.WakeResult:
+        del delivery_id
+        return supervisor_records.wake_result(self.send(session_id, text))
+
+    def wake_status(self, session_id: str, delivery_id: str) -> supervisor_records.WakeResult:
+        raise AssertionError("起こしの応答は失われない")
+
+    def release_predecessor(self, session_id: str) -> bool:
+        raise AssertionError(f"オーケストレーター{session_id}を交代しない")
+
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return list(self.entries)
 
@@ -467,6 +477,7 @@ async def test_excessive_window_reaches_the_process_loop_orchestrator_once(tmp_p
     """
     directory = tmp_path / "agent-toolkit" / "services" / "agents-server"
     monkeypatch.setattr(progress_service_load.service_distribution, "normal_namespace", lambda _caller: directory)
+    monkeypatch.setattr(runner.children, "_service_scope", None)
     _publish(directory, "gen-a", "100:123")
     io = ("linux_syscalls", 300, 200, 8000, 4000)
     await _record(

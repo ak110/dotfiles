@@ -54,6 +54,17 @@ class _Agents:
             self.turns.pop(0)(session_id)
         return "reply_started"
 
+    def send_wake(self, session_id: str, text: str, delivery_id: str) -> supervisor_records.WakeResult:
+        del delivery_id
+        return supervisor_records.wake_result(self.send(session_id, text))
+
+    def wake_status(self, session_id: str, delivery_id: str) -> supervisor_records.WakeResult:
+        return supervisor_records.WakeResult.UNCONFIRMED
+
+    def release_predecessor(self, session_id: str) -> bool:
+        self.stop(session_id)
+        return True
+
     def journal(self) -> Iterable[Mapping[str, Any]]:
         # 待機記録の行はスーパーバイザーの待機が案内した宛先を持つ。  pyfltr: allow-comment
         # スーパーバイザーの会話IDは起動後に決まるため、読む時に補う。  pyfltr: allow-comment

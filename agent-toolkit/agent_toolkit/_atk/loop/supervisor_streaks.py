@@ -64,6 +64,7 @@ class FailureStreaks:
         detail: str = "",
         *,
         show_reason: bool = True,
+        notify_user: bool = True,
         hint: str = AGENTS_HINT,
         stale_after: float = FAILURE_STALE_SECONDS,
     ) -> None:
@@ -88,8 +89,10 @@ class FailureStreaks:
         since = float(streak["since"])
         if streak.get("notified") or now - since < FAILURE_NOTICE_SECONDS:
             return
-        noticed = any(other.get("notified") and alive(other, now) for name, other in streaks.items() if name != key)
-        if noticed and streak.get("logged"):
+        notify = notify_user and not any(
+            other.get("notified") and alive(other, now) for name, other in streaks.items() if name != key
+        )
+        if not notify and streak.get("logged"):
             return
         minutes = int((now - since) // 60)
         if not streak.get("logged"):
@@ -99,10 +102,10 @@ class FailureStreaks:
                 f"最後の失敗: {detail or reason}",
                 flush=True,
             )
-        if not noticed:
+        if notify:
             streak["notified"] = True
         self._save()
-        if not noticed:
+        if notify:
             self.ops.notify(f"process-loopの{label}が{minutes}分失敗し続けている" + (f"（{reason}）" if show_reason else ""))
 
     def _failure_ended(self, key: str) -> None:

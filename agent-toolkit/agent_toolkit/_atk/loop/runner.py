@@ -42,6 +42,7 @@ from agent_toolkit._common import (
     plugin_environment,
     progress_service_load,
     service_load,
+    session_registry,
     state_paths,
 )
 from agent_toolkit._common import private_notes as _private_notes
@@ -214,6 +215,27 @@ class AgentsOperations:
             if not ok:
                 print(f"会話{session_id}を{command}できない（後任・次の監査は続ける）: {detail}", flush=True)
 
+    def release_predecessor(self, session_id: str) -> bool:
+        record = session_registry.resolve(session_id)
+        if record.resume_pending or record.inferred_terminal:
+            return False
+        if record.state == session_registry.Resolution.RELEASED and record.released_reason == "stopped":
+            return True
+        if record.state not in (session_registry.Resolution.TERMINAL, session_registry.Resolution.RELEASED):
+            return False
+        if record.resume_info is None or record.resume_info.status not in ("completed", "failed", "interrupted"):
+            return False
+        try:
+            self._ensure_service()
+            result = children.atk(
+                ["agents", "stop", "--arguments", json.dumps({"session_id": session_id})],
+                session_id=self.supervisor_id,
+                timeout=children.KILL_SECONDS,
+            )
+        except OSError, ValueError, subprocess.SubprocessError:
+            return False
+        return result.returncode == 0
+
     def info(self, session_id: str) -> sv.SessionInfo:
         try:
             result = children.atk(["agents", "show", session_id], session_id=self.supervisor_id, timeout=60)
@@ -272,30 +294,82 @@ class AgentsOperations:
             print(f"オーケストレーターの利用上限の解除待ちを記録できない: {error}", flush=True)
 
     def send(self, session_id: str, text: str) -> str | None:
-        arguments = json.dumps({"session_id": session_id, "prompt": text, "timeout": 120}, ensure_ascii=False)
+        return self._send(session_id, text)
+
+    def send_wake(self, session_id: str, text: str, delivery_id: str) -> supervisor_records.WakeResult:
+        return supervisor_records.wake_result(self._send(session_id, text, delivery_id))
+
+    def wake_status(self, session_id: str, delivery_id: str) -> supervisor_records.WakeResult:
+        try:
+            mark = self._wake_mark(session_id, delivery_id)
+        except OSError, ValueError:
+            mark = None
+        if mark == "accepted":
+            return supervisor_records.WakeResult.ACCEPTED
+        if mark == "not_delivered":
+            return supervisor_records.WakeResult.RETRY
+        return supervisor_records.WakeResult.UNCONFIRMED
+
+    def _wake_mark(self, session_id: str, delivery_id: str) -> str | None:
+        return children.agents_server().delivery(self.supervisor_id, session_id, delivery_id)
+
+    def _failed_wake(self, result: subprocess.CompletedProcess[str], session_id: str, delivery_id: str) -> str | None:
+        classification = delivery_class.parse(result.stdout + "\n" + result.stderr)
+        if classification == delivery_class.REJECTED:
+            return supervisor_records.UNRESUMABLE
+        if classification == delivery_class.RESENDABLE:
+            try:
+                mark = self._wake_mark(session_id, delivery_id)
+            except OSError, ValueError:
+                return None
+            if mark == "accepted":
+                return "reply_duplicate"
+            return sv.SEND_FAILED if mark in (None, "not_delivered") else None
+        if (
+            classification is None
+            and result.returncode == 1
+            and (
+                result.stdout.startswith("追送は未配送です: ")
+                or result.stderr.startswith(
+                    "失敗: 管理サービスが起動していないため、send_messageを実行していません。管理領域: "
+                )
+            )
+        ):
+            return sv.SEND_FAILED
+        return None
+
+    def _send(self, session_id: str, text: str, delivery_id: str | None = None) -> str | None:
+        arguments = {"session_id": session_id, "prompt": text, "timeout": 120}
+        if delivery_id is not None:
+            arguments["delivery_id"] = delivery_id
         path = self.directory / "launch" / "send.json"
         path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write(path, arguments)
+        atomic_write(path, json.dumps(arguments, ensure_ascii=False))
         try:
             self._ensure_service()
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            print(f"オーケストレーターへ送れない: {error}", flush=True)
+            return sv.SEND_FAILED
+        try:
             result = children.atk(
                 ["agents", "send-message", "--arguments-file", str(path)], session_id=self.supervisor_id, timeout=180
             )
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(f"オーケストレーターへ送れない: {error}", flush=True)
-            return sv.SEND_FAILED
+            return sv.SEND_FAILED if delivery_id is None else None
         ok, detail = children.outcome(result)
         if not ok:
             print(f"オーケストレーターへ送れない: {detail}", flush=True)
-            # 管理サービスが同じ内容では送れないと示した会話だけを再開不能とする。  pyfltr: allow-comment
-            # 他は一時的な失敗として、続いた時間でスーパーバイザーが判定する。  pyfltr: allow-comment
+            if delivery_id is not None:
+                return self._failed_wake(result, session_id, delivery_id)
             rejected = delivery_class.parse(result.stdout + "\n" + result.stderr) == delivery_class.REJECTED
-            return sv.UNRESUMABLE if rejected else sv.SEND_FAILED
+            return supervisor_records.UNRESUMABLE if rejected else sv.SEND_FAILED
         try:
-            delivery = children.json_output(result).get("delivery")
+            value = children.json_output(result)
         except ValueError:
-            delivery = None
-        return str(delivery) if delivery else None
+            return None
+        delivery = value.get("delivery") if isinstance(value, dict) else None
+        return delivery if isinstance(delivery, str) and delivery else None
 
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return children.agents_server().journal(self.supervisor_id)
@@ -492,7 +566,9 @@ class _Loop:
         starting = st.pending_handoff is not None or st.orchestrator is None
         if starting and not self.supervisor.retries_at_check_interval():
             return True
-        return (self.directory / "stop.json").exists() or (self.directory / "handoff.json").exists()
+        return (self.directory / "stop.json").exists() or (
+            st.pending_handoff is None and (self.directory / "handoff.json").exists()
+        )
 
     def _poll_waiters(self) -> bool:
         if self.supervisor.state.orchestrator is None:

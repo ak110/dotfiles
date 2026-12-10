@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import enum
 import pathlib
 import re
 import uuid
 from collections.abc import Iterable, Mapping
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, TypedDict
 
 from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk.loop import state_file
@@ -178,6 +179,34 @@ def launch_releases(launch: Launch, engines: Iterable[str], now: float, wait: fl
     return releases
 
 
+class WakeResult(enum.StrEnum):
+    ACCEPTED = "accepted"
+    RETRY = "not_delivered_retry"
+    HANDOFF = "not_delivered_handoff"
+    UNCONFIRMED = "unconfirmed"
+
+
+class WakeAttempt(TypedDict):
+    session: str
+    items: list[str]
+    at: float
+    periodic: dict[str, float | None]
+    rotation: str | None
+    cutoff: float | None
+    load_seen: dict[str, int]
+    token_notice: bool
+
+
+def wake_result(delivery: str | None) -> WakeResult:
+    if delivery in DELIVERED:
+        return WakeResult.ACCEPTED
+    if delivery in ("reply_handoff_required", UNRESUMABLE):
+        return WakeResult.HANDOFF
+    if delivery == SEND_FAILED:
+        return WakeResult.RETRY
+    return WakeResult.UNCONFIRMED
+
+
 class Operations(Protocol):
     """スーパーバイザーが外部（agents_server）へ行う操作。試験では偽物に差し替える。  pyfltr: allow-comment"""
 
@@ -185,6 +214,9 @@ class Operations(Protocol):
     def stop(self, session_id: str) -> None: ...
     def info(self, session_id: str) -> SessionInfo: ...
     def send(self, session_id: str, text: str) -> str | None: ...
+    def send_wake(self, session_id: str, text: str, delivery_id: str) -> WakeResult: ...
+    def wake_status(self, session_id: str, delivery_id: str) -> WakeResult: ...
+    def release_predecessor(self, session_id: str) -> bool: ...
     def journal(self) -> Iterable[Mapping[str, Any]]: ...
     def notify(self, title: str) -> None: ...
     def read_service_load(self) -> service_load.Snapshot | None: ...
@@ -210,8 +242,6 @@ Outcome = Literal["continue", "stop"]
 
 DELIVERED = frozenset({"reply_started", "steered", "reply_duplicate"})
 """agents_serverが本文をオーケストレーターへ渡したと確定した配送の結果。  pyfltr: allow-comment"""
-UNDELIVERABLE = frozenset({"reply_handoff_required", "reply_ambiguous", "reply_failed"})
-"""このオーケストレーターへは届けられない（成否を照合できない）配送の結果。後任へ同じ項目を送る。  pyfltr: allow-comment"""
 UNRESUMABLE = "unresumable"
 """送信先の会話の記録が無く、どの送信でも再開できない送信の結果。後任へ同じ項目を送る。  pyfltr: allow-comment"""
 SEND_FAILED = "send_failed"
@@ -255,7 +285,7 @@ IN_TURN_RETRY_SECONDS = 60
 
 def deliverable(item: Mapping[str, Any]) -> bool:
     """届けるべき項目か。伝言の無い監査結果（`quiet`）はそれだけでは起こさないので除く。  pyfltr: allow-comment"""
-    return not ("audit" in item and item.get("quiet"))
+    return "message_change" not in item and not ("audit" in item and item.get("quiet"))
 
 
 AUDIT_INTERVAL_SECONDS = 3600
@@ -385,11 +415,13 @@ class State:
     """
     in_turn_retry_at: float | None = None
     """turnの途中か保留中の送信が届かなかった時、次に送り直してよい時刻。  pyfltr: allow-comment"""
-    wake_unconfirmed: dict[str, Any] | None = None
-    """配送を確定できなかった起こし。送った会話、送る前のturnの開始時刻、結果、同じ会話で続いた回数。  pyfltr: allow-comment
+    wake_attempts: dict[str, WakeAttempt] = dataclasses.field(default_factory=dict)
+    wake_sequence: int = 0
+    wake_release_required: bool = False
+    """現在のオーケストレーターへの起こしが一時でも未確定なら、交代時に書き込みの解放を先に確かめる。  pyfltr: allow-comment"""
 
-    次の点検で新しいturnが始まっていなければ、再開が失敗したと判定する。
-    """
+    def held_wake_items(self) -> set[str]:
+        return {item for attempt in self.wake_attempts.values() for item in attempt["items"]}
 
 
 def load(directory: pathlib.Path) -> State:
@@ -397,4 +429,21 @@ def load(directory: pathlib.Path) -> State:
     if raw is None or not isinstance(raw.get("supervisor_id"), str):
         return State(supervisor_id=str(uuid.uuid4()))
     fields = {field.name for field in dataclasses.fields(State)}
-    return State(**{key: value for key, value in raw.items() if key in fields})
+    state = State(**{key: value for key, value in raw.items() if key in fields})
+    legacy_unconfirmed = raw.get("wake_unconfirmed") or state.send_failed_since is not None
+    if "wake_attempts" not in raw and legacy_unconfirmed and state.orchestrator:
+        state.wake_release_required = True
+        state.send_failed_since = None
+        if state.pending_handoff is not None:
+            state.pending_handoff["release"] = "waiting"
+        state.wake_attempts["legacy"] = WakeAttempt(
+            session=state.orchestrator,
+            items=[item["id"] for item in state.pending],
+            at=state.last_wake_at,
+            periodic={},
+            rotation=None,
+            cutoff=None,
+            load_seen={},
+            token_notice=False,
+        )
+    return state
