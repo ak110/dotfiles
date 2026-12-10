@@ -1,7 +1,7 @@
 """Windows 専用のユーティリティ関数。
 
-Windows専用標準モジュール（winreg・msvcrt・ctypes.windll等）はLinux上の型チェッカ
-（pyright・ty・mypy）が属性アクセスを`reportAttributeAccessIssue`等として誤検出するため、
+Windows専用標準モジュール（winreg・msvcrt・ctypes.windllなど）はLinux上の型チェッカ
+（pyright・ty・mypy）が属性アクセスを`reportAttributeAccessIssue`などとして誤検出するため、
 `importlib.import_module()`経由で`typing.Any`型として取り扱う方針とする。
 実行はWindows限定のため、`Any`型で動的アクセスして型解析を回避する。
 """
@@ -78,7 +78,7 @@ def delete_user_env_var(name: str) -> None:
 
 
 def broadcast_environment_change() -> None:
-    """Explorer等に環境変数変更を通知する（`WM_SETTINGCHANGE` / `Environment`）。
+    """Explorerなどに環境変数変更を通知する（`WM_SETTINGCHANGE` / `Environment`）。
 
     `ctypes.windll`はWindows専用属性のためモジュールdocstringの方針に従いgetattrで取得する。
     通知失敗は致命的でないため、例外は吸収してログ出力に留める。

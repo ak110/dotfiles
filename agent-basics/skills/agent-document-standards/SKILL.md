@@ -825,7 +825,7 @@ Codexでは `hookSpecificOutput.hookEventName` に `UserPromptSubmit` も指定�
 Claude Code 2.1.304以降で`cc-plugin-sec-default`が有効な管理環境（Team・Enterpriseなど）では、ユーザーが導入したプラグインの一部のFunction hooksの実行が省略される。
 組織のmodとして認識される条件は、[公式の組織向け設定](https://code.claude.com/docs/en/plugins/mods/admin#install-your-organizations-mods-and-set-the-order)でバージョンごとに確かめる。
 2.1.324以降のremote marketplaceでは、管理設定の`enabledPlugins`・`extraKnownMarketplaces`と、`prependPlugins`か`appendPlugins`を組み合わせる。
-マーケットプレイスの許可リストは導入元を制限する設定であり、組織のmodの登録は前記の管理設定で行う。
+マーケットプレイスの許可リストは導入元を制限する設定であり、組織のmodの登録は上の管理設定で行う。
 全ての配布先で実行する必要がある処理は、`hooks.json`のコマンドhookか、次の省略対象の外のイベントに置く。
 
 - `classic.`で始まるイベント

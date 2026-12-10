@@ -679,12 +679,12 @@ def _extract_archive(archive: pathlib.Path, dest: pathlib.Path, compiled: _Compi
     r"""アーカイブ形式に応じて展開エンジンを切り替える。
 
     ZIPはPython標準の ``zipfile`` を使い、エンコーディング判定とパス検証を本ツール側で掌握する。
-    Windows版libarchive-cは非UTF-8エントリ名（CP932等）をLatin-1相当でstr化するため、
+    Windows版libarchive-cは非UTF-8エントリ名（CP932など）をLatin-1相当でstr化するため、
     SJISの2バイト目に含まれる ``0x5C`` がバックスラッシュとして混入し
     Python側でディレクトリ区切りと誤認される事故が起きる。zipfileは
     中央ディレクトリのバイト列とbit 11（Unicode flag）を直接扱えるため、
     本ツール側でエンコーディング判定を掌握できる。
-    ZIP以外（RAR / 7z / tar等）はlibarchive-cに委ねる。個別エントリの ``OSError`` は
+    ZIP以外（RAR / 7z / tarなど）はlibarchive-cに委ねる。個別エントリの ``OSError`` は
     捕捉してスキップし、（エントリパス, severity, エラー文字列）のリストとして戻り値で返す。
     アーカイブ全体での致命的エラーは再送出する。
 

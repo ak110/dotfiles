@@ -27,7 +27,7 @@ CLIはhubの応答を待たずに原本を回収でき、転送元は応答後�
 | --- | --- | --- | --- |
 | statusline・CLI向けの状態ファイルと、書いたプロセスの識別`writer_process` | `<状態ディレクトリ>/<ルートsession識別子>/<書込主体>.json`（起動時に同名ファイルを別の生存プロセスが使用していれば`<書込主体>-p<pid>.json`） | statusline、`atk agents wait`、`atk agents list`、`atk agents show`、同一ルートに属する他のMCPサーバー（稼働中の子孫を持つ終了セッションの表示判定時）、および全ルートを参照するリソース監視処理 | そのルートに属する各MCPサーバー。各MCPサーバーは自身が担当するファイルのみを更新する |
 | 書き込み主体からホストsessionへの索引 | `<状態ディレクトリ>/<ルートsession識別子>/hosts/<書込主体>.json` | 状態ファイル内の`host_session_id`を委譲元のセッション識別子へ解決する処理、PostToolUseフック、`atk agents wait` | そのセッションを起動したMCPサーバー |
-| 状態ファイルの`host_session_id`（そのファイルが載せるsessionの委譲元） | 状態ファイル | statuslineおよび`atk agents list`のツリー表示（親子の関連付けにおける親IDとして利用。`status_reader.load_root`が各セッションに付与する）、同一ルートに属する他のMCPサーバー（稼働中の子孫プロセスの判定） | その状態ファイルを書き込むMCPサーバー。なお、状態ファイルのファイル名（`owner_status_file`）は書き込み主体の識別子であり、結果の所有権判定にのみ用い、親IDとして転用しない |
+| 状態ファイルの`host_session_id`（そのファイルが載せるsessionの委譲元） | 状態ファイル | statuslineおよび`atk agents list`のツリー表示（親子の関連付けの親IDとして利用。`status_reader.load_root`が各セッションに付与する）、同一ルートに属する他のMCPサーバー（稼働中の子孫プロセスの判定） | その状態ファイルを書き込むMCPサーバー。なお、状態ファイルのファイル名（`owner_status_file`）は書き込み主体の識別子であり、結果の所有権判定にのみ用い、親IDとして転用しない |
 | 状態ファイルの生存の印`heartbeat_at` | 状態ファイル内 | statusline、同一ルートに属する他のMCPサーバー | その状態ファイルを書き込むMCPサーバー |
 | ルートsession識別子の索引 | `<状態ディレクトリ>/aliases/<現行のsession識別子>.json` | statusline、`atk agents wait`、`atk agents list`、`atk agents show` | PostToolUseフック（レスポンスの`root_session_id`を保存）、MCPの要求単位の初期化（`_meta.threadId`に対応するrootを公開後に保存） |
 
@@ -54,8 +54,8 @@ PostToolUseフックと`atk agents wait`は、`hosts`索引が存在していれ
 情報源はエンジンごとに以下の通りである。
 
 - Claude: SDKの`get_context_usage()`から取得する`totalTokens`および`rawMaxTokens`
-- Codex: 同一thread・ターンの`thread/tokenUsage/updated`イベントにおける`last.totalTokens`および`modelContextWindow`
-- Antigravity: 最新の`agent_response`ステップにおける`total_tokens`と`cache_read_tokens`の合計（上限値は保持しない）
+- Codex: 同一thread・ターンの`thread/tokenUsage/updated`イベントの`last.totalTokens`および`modelContextWindow`
+- Antigravity: 最新の`agent_response`ステップの`total_tokens`と`cache_read_tokens`の合計（上限値は保持しない）
 
 有限の非負の数値のみを受け付け、不明な値は項目ごと省略する。
 この更新処理も最終アクティビティ時刻を進めることはなく、表示更新通知のみを発行する。
@@ -71,7 +71,7 @@ MCPの通常レスポンスには絶対時刻を直接含めず、`show(verbose=
 このように用途別の射影（Projection）を徹底することで内部管理項目の意図しない流出を防ぎ、所有者確認や安全な退避には既存のデータ構造を利用する。
 
 索引ファイルを参照するのは、現在のセッション識別子からルートセッション識別子を特定する必要があるコンポーネントのみである。
-MCPサーバーは、`start`、`send_message`、`list`のレスポンスにおいて、自身の状態ファイルの書き込み先となる`root_session_id`を明示して返す。
+MCPサーバーは、`start`、`send_message`、`list`のレスポンスで、自身の状態ファイルの書き込み先となる`root_session_id`を明示して返す。
 `list`はセッション一覧が空であっても同様にこの項目を含める。
 PostToolUseフックは、レスポンス内に`root_session_id`が含まれていれば操作名に関わらずその値を索引へ直接書き込み、子セッション識別子から状態ディレクトリを逆引きしない。
 これは、`claude --resume`で起動した会話ではMCPサーバーと会話側の識別子が異なり、最初のMCP操作が`send_message`になる可能性があるためである。
