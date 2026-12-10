@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import pathlib
@@ -16,8 +17,20 @@ import pytest
 import yaml
 
 from agent_toolkit import atk
-from agent_toolkit._atk import agents_exit_session, lane, lane_activity, lane_records, managed_temp, trial_worktree
+from agent_toolkit._atk import (
+    agents_exit_session,
+    git_sync_lock,
+    lane,
+    lane_activity,
+    lane_records,
+    lane_worktree_cleanup,
+    managed_temp,
+    trial_worktree,
+)
 from agent_toolkit._atk.managed_temp import auto_sweep
+from agent_toolkit._atk.serve import wi_operations
+from agent_toolkit._atk.wi import mutations as awi_mutations
+from agent_toolkit._atk.wi.mutations import transitions as wi_transitions
 from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup, _legacy
@@ -681,6 +694,94 @@ def test_delete_collects_lane_mixing_decided_and_explicitly_returned_wis(
     assert not pathlib.Path(record["record_path"]).exists()
     assert _entries(notes) == before
     assert "state: inbox" in before[_RETURNED], "返したWIはinboxのまま別のレーンで着手できる"
+
+
+def _return_from_processing(notes: pathlib.Path, entry: str, how: str) -> list[str]:
+    now = datetime.datetime.now()
+    if how == "Web":
+        return wi_operations.Operations(notes).transition("return-to-inbox", [entry])
+    if how == "個別":
+        return awi_mutations.transition_entries(notes, action="return-to-inbox", filenames=[entry], now=now, skip_push=True)
+    path = wi_entry_files.entry_path(notes, entry)
+    with git_sync_lock.repo_lock(notes):
+        return wi_transitions.apply_bulk_transition(
+            notes,
+            [(path, entry, "", "processing", None)],
+            action="return-to-inbox",
+            target_repo=[],
+            now=now,
+            note=None,
+            commit=None,
+            cooldown=None,
+            local_worktree=None,
+            skip_push=True,
+            inbox_with_commit=[],
+        )
+
+
+@pytest.mark.parametrize("how", ("Web", "個別", "一括"))
+def test_delete_collects_lane_after_return_from_any_entry_point(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None, how: str
+) -> None:
+    """Web・個別・一括のどの差し戻しも共通の遷移で返却を残し、WIをinboxのまま通常の回収を通す。  pyfltr: allow-comment"""
+    _repo, record, _worktree, notes = _settle_later(
+        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "processing"}, selection=False
+    )
+
+    assert _return_from_processing(notes, _RETURNED, how) == [_RETURNED]
+    stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
+    assert [entry["wi"] for entry in stored[lane_records.RETURNED_KEY]] == [_RETURNED]
+
+    code, deleted, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+
+    assert code == 0, stderr
+    assert deleted["removed"] == ["lane-01"]
+    assert "state: inbox" in wi_entry_files.entry_path(notes, _RETURNED).read_text(encoding="utf-8")
+
+
+def test_reopening_a_decided_wi_is_not_recorded_as_a_return(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None
+) -> None:
+    """採否済みのWIをinboxへ再オープンしても、レーンからの返却に数えず回収を保持する。  pyfltr: allow-comment"""
+    _repo, record, worktree, notes = _settle_later(
+        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _REJECTED: "rejected"}, selection=False
+    )
+
+    assert wi_operations.Operations(notes).transition("return-to-inbox", [_ADOPTED], state="adopted") == [_ADOPTED]
+
+    assert lane_records.RETURNED_KEY not in json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
+    code, held, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+    assert code == 1, stderr
+    assert _ADOPTED in held["retained"][0]["reason"]
+    assert worktree.exists()
+
+
+def test_reopen_and_new_work_after_final_judgement_are_refused_by_git(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None
+) -> None:
+    """最終判定と除去の間に再オープンして作業ツリーへ書いても、強制しない除去をGitが拒み、成果を消さない。
+
+    pyfltr: allow-comment
+    """
+    _repo, record, worktree, notes = _settle_later(
+        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _REJECTED: "rejected"}, selection=False
+    )
+    original = lane_worktree_cleanup.remove_registered_worktree
+    marker = worktree / "resumed.txt"
+
+    def reopen_then_remove(*args: Any, **kwargs: Any) -> None:
+        wi_operations.Operations(notes).transition("return-to-inbox", [_ADOPTED], state="adopted")
+        marker.write_text("再開後の作業", encoding="utf-8")
+        original(*args, **kwargs)
+
+    monkeypatch.setattr(lane_worktree_cleanup, "remove_registered_worktree", reopen_then_remove)
+
+    code, held, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+
+    assert code == 1, stderr
+    assert held["retained"]
+    assert marker.read_text(encoding="utf-8") == "再開後の作業"
+    assert pathlib.Path(record["record_path"]).exists()
 
 
 @pytest.mark.parametrize("selection", (True, False), ids=("選定原本あり", "選定原本なし"))

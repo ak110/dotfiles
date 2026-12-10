@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import lane, lane_records
-from agent_toolkit._atk.wi.mutations import transition_cli
+from agent_toolkit._atk.wi.mutations import transitions as wi_transitions
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing.lane_support import _invoke
 
@@ -97,8 +97,9 @@ def test_return_during_integration_warns_and_keeps_the_return(
     """統合中で登録を書けなくても差し戻しは成立したまま、発火元付きの警告で保持される理由を示す。  pyfltr: allow-comment"""
     path = _registered(monkeypatch, tmp_path, "lane-20261207-133253-001", [_DEFERRED])
     with lane_records.lane_locked(path):
-        transition_cli._record_lane_returns([_DEFERRED])  # noqa: SLF001  # pylint: disable=protected-access
+        wi_transitions._record_lane_returns([_DEFERRED])  # noqa: SLF001  # pylint: disable=protected-access
     error = capsys.readouterr().err
     assert "返却として残せなかった" in error
     assert 'source="lane-return-record"' in error
+    assert "--discard" in error, "差し戻しを再発行せずに進められる回収の手段を示す"
     assert lane_records.RETURNED_KEY not in json.loads(path.read_text(encoding="utf-8"))

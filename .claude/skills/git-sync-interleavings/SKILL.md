@@ -1,5 +1,5 @@
 ---
-verified-digest: b38b44bf38ca59448d217a0a7067899abae6bb6aebfbffda7a4a8c108a49c740
+verified-digest: c57688b154500a3d2a62bdbff809a3859f25b24d76d049cb7cfd95fa3c9d4bcb
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -274,3 +274,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   対象のうち`wi/mutations/transitions.py`と`transition_preflight.py`の所有の照合と保留の判定だけを変え、`Storage.mutation`の呼び方、`push_pending`、commitの単位、`commit_guarded`への渡し方は変えていない。
   この網羅検査の主体は`transitions.py`を通らないため、検査が実行するコードと網羅検査の枠組みは前回と同じである。
   Linuxで`shared-clone`（17通り）を実行して違反は無く、補助試験と関連試験137件の成功（7件は網羅検査の変数が無くskip）を確かめて、全シナリオを再実行せずに記録を進めた。
+- 2026年12月10日に、`wi/mutations/transitions.py`の差し戻しの確定後に、レーンの登録へ返却を記録する処理を足した（WI 20261210-174447-001）。
+  commitの単位、`push_pending`、Gitの操作と順序は変えていない。
+  Linuxで全6シナリオの1,639通りを実行し、性質の違反は無かった。
+  裏の同期と一括の補助試験も26件成功した。

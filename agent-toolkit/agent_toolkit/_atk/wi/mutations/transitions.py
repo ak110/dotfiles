@@ -4,6 +4,7 @@ import contextlib
 import dataclasses
 import datetime
 import pathlib
+import time
 import typing
 
 from agent_toolkit._atk import outcome as _outcome
@@ -145,6 +146,37 @@ def _transition_commit_message(action: str, count: int, note: str | None) -> str
     }[action]
 
 
+def _returned_from_processing(action: str, states: dict[pathlib.Path, str]) -> list[str]:
+    """レーンからの返却に当たる差し戻し（processingからinbox）の項目名。再オープンは数えない。  pyfltr: allow-comment"""
+    if action != "return-to-inbox":
+        return []
+    return [path.name for path, state in states.items() if state == WI_STATE_PROCESSING]
+
+
+def _record_lane_returns(names: list[str]) -> None:
+    """processingから差し戻したWIを、そのWIを割り当てたレーンの登録へ返却として残す。
+
+    最終化したレーンを`atk lane delete`が強制なしで回収できるよう、返却をレーンの処置に数える根拠にする。
+    CLI・Web・一括のどの差し戻しもここを通る。残せなくても差し戻しは成立しているため、警告だけを出す。 pyfltr: allow-comment
+    """
+    if not names:
+        return
+    from agent_toolkit._atk import lane_records  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+    try:
+        lane_records.record_returns(set(names), time.time())
+    except (OSError, ValueError) as error:
+        _outcome.report_warning(
+            f"差し戻しは成立したが、レーンの登録へ返却として残せなかった（{', '.join(names)}: {error}）",
+            next_action=(
+                "そのWIを割り当てたレーンは`atk lane delete`で未処置として保持される。"
+                "`atk lane list`で割当識別子を確かめ、レーンの成果が不要と確定したら"
+                "`atk lane delete --lane <割当識別子> --discard`で回収する"
+            ),
+            source="lane-return-record",
+        )
+
+
 def transition_entries(
     private_notes: pathlib.Path,
     *,
@@ -231,6 +263,7 @@ def transition_entries(
             )
         attachment_paths = _attachments.paths_for_removal(private_notes, paths) if action == "remove" else []
         originals = _wi_sync.claim_snapshot(private_notes, paths) if action == "start-processing" else None
+        returned = _returned_from_processing(action, {path: _wi_entries.entry_state_of(path) for path in paths})
         _apply_transition(
             paths,
             action=action,
@@ -251,6 +284,7 @@ def transition_entries(
             mutation.commit_guarded(message, changed, lease_check)
         else:
             mutation.commit(message, changed)
+    _record_lane_returns(returned)
     return [path.name for path in paths]
 
 
@@ -308,4 +342,5 @@ def apply_bulk_transition(
         _wi_sync.commit_guarded(notes, message, changed, lease_check)
     else:
         _wi_sync.commit_and_push(notes, message, changed, skip_push=skip_push)
+    _record_lane_returns(_returned_from_processing(action, {entry[0]: entry[3] for entry in candidates}))
     return [path.name for path in paths]

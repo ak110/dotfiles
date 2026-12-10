@@ -4,10 +4,8 @@ import argparse
 import datetime
 import pathlib
 import shlex
-import time
 import typing
 
-from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import add as _add
@@ -265,25 +263,6 @@ def cmd_unhold(args: argparse.Namespace, private_notes: pathlib.Path, now: datet
     _report_user_fields(private_notes, filenames)
 
 
-def _record_lane_returns(filenames: list[str]) -> None:
-    """差し戻したWIを、そのWIを割り当てたレーンの登録へ返却として残す。
-
-    最終化したレーンを`atk lane delete`が強制なしで回収できるよう、返却をレーンの処置に数える根拠にする。
-    残せなくても差し戻しは成立しているため、警告だけを出す。 pyfltr: allow-comment
-    """
-    try:
-        _lane_records.record_returns(set(filenames), time.time())
-    except (OSError, ValueError) as error:
-        _outcome.report_warning(
-            f"差し戻したWIをレーンの登録へ返却として残せなかった（{error}）",
-            next_action=(
-                "そのWIを割り当てたレーンは`atk lane delete`で未処置として保持される。"
-                "統合の終了後に同じWIを差し戻し直すと記録される"
-            ),
-            source="lane-return-record",
-        )
-
-
 def cmd_return_to_inbox(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> None:
     """return-to-inboxサブコマンド: processingからinbox/へ戻しcommit・push。  pyfltr: allow-comment
 
@@ -295,7 +274,6 @@ def cmd_return_to_inbox(args: argparse.Namespace, private_notes: pathlib.Path, n
         filenames = _bulk_transition(args, private_notes, now, action="return-to-inbox")
         if filenames:
             _outcome.report_success(f"{len(filenames)}件をinboxへ差し戻した: {', '.join(filenames)}")
-            _record_lane_returns(filenames)
             _report_user_fields(private_notes, filenames)
         return
     args.filenames = _wi_filenames.dedup_positional_filenames(args.filenames, "return-to-inbox")
@@ -311,7 +289,6 @@ def cmd_return_to_inbox(args: argparse.Namespace, private_notes: pathlib.Path, n
         force_lease_reason=getattr(args, "force_lease", None),
     )
     _outcome.report_success(f"{len(filenames)}件をinboxへ差し戻した: {', '.join(filenames)}")
-    _record_lane_returns(filenames)
     _report_user_fields(private_notes, filenames)
 
 

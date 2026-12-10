@@ -68,7 +68,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 | --- | --- | --- |
 | 性質1: 同じ統合先で未処置のWIを2つの割当が持たない。失敗した作成は割当のWIを実行前へ戻す | 2つの担当が同じWIを実装し、統合で衝突するか片方の成果が無駄になる。失敗した作成のWIが残り、別の割当へ回せなくなる | `same-wi`、`failed-reuse-vs-create` |
 | 性質2: 新しい配置の番号は上限以内で、空きがあればどれかの作成は成功する | 上限外の番号のレーンが増え、資源とレビューの枠を超える。空きがあるのに全て拒否すれば処理が止まる | `limit`、`same-wi` |
-| 性質3: 準備を終えた枠のうち、割当の全WIの処置を確かめていない枠を回収しない（準備未完了の枠は変更が無い時だけ回収する）。作成・再利用が成功した主体の作業ツリーと未commitの変更が、成果の統合前に消えず、未統合のcommitがどのbranchからも辿れなくならない | 引き継いだ担当の作業場と成果が失われる | `reuse-vs-delete`、`partial-reuse-vs-delete` |
+| 性質3: 準備を終えた枠のうち、割当の全WIの処置を確かめていない枠を回収しない（準備未完了の枠は変更が無い時だけ回収する）。最終化の後は、今の採否が確定したWIと、返却の記録の後に着手し直していないinboxのWIを処置済みに数えるが、その枠も未commit・未追跡の変更があれば回収しない。作成・再利用が成功した主体の作業ツリーと未commitの変更が、成果の統合前に消えず、未統合のcommitがどのbranchからも辿れなくならない | 引き継いだ担当の作業場と成果が失われる | `reuse-vs-delete`、`partial-reuse-vs-delete`、`returned-reuse-vs-delete` |
 | 性質4: 統合と回収のどの順序でも、レーンの成果のcommitが統合先かレーンのbranchから辿れ、統合が成功したら統合先が成果を含む | 統合途中の回収で成果が失われる | `integrate-vs-delete` |
 | 性質5: 作った会話が終わっても、使い終えた枠は他の会話の回収で解放される。割当のWIを別の会話が処理中（リースを持つprocessing）なら回収しない | 枠が誰にも回収されずに番号を占め続ける。処理中の作業場が消える | `handover`、`handover-leased` |
 | 停止: どの順序でも、全ての主体が例外も待ち続けもせずに終わる（CLIが終了2で報告する失敗は結果として扱う） | 作成・統合・回収がロック待ちで止まる | 全て |
@@ -100,6 +100,9 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 2026年12月10日、最終化の後に採否を確定したか明示的に返したWIを回収で処置済みに数える変更（`lane_records.settled_wis`・`record_returns`、WI 20261210-174447-001）を入れた。
 同じ割当の再開（`lane_create.create`の再利用）が前の回の返却の記録を消す経路も足し、シナリオ`returned-reuse-vs-delete`を加えた全9シナリオ（50通り）で違反は無かった。
 返却の記録（`record_returns`）と回収を並行させるシナリオは無い。
+同日、この経路の回収を強制除去から、未commit・未追跡の変更を保持の理由にする除去へ改めた後にも全9シナリオ（50通り）を再実行し、違反は無かった。
+WIの採否・差し戻し・着手（private-notesの更新）と回収を並行させるシナリオは無い。
+最終の判定と作業ツリーの除去の間にWIを開き直した順序は、強制しない`git worktree remove`が除去の時点の未commitの変更を拒むことを`lane_cleanup_test.py`の試験で確かめた。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |
@@ -124,7 +127,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 - `lane_create._free_slot`の探索を上限+1まで広げる: `limit`が性質2に反した（`lane-02`へ配置）。
 - `lane_retirement.prove_heads`が統合先に含まれない先端も統合済みとする: `reuse-vs-delete`が性質3、`integrate-vs-delete`が性質4に反した。
 - `lane_retirement.prove`を、開始HEADのままの枠も統合先の祖先として回収できる2026年12月7日の修正前の版へ戻す: `reuse-vs-delete`が性質3に反した（29通り中16通りで、Aが再利用した作業ツリーと未commitの変更をBの回収が消した）。
-- 再利用で前の回の返却の記録を消す処理（`lane_create.create`）を外す（2026年12月10日）: `returned-reuse-vs-delete`が性質3に反した（29通り中16通りで、Aが再開した作業ツリーと未commitの変更をBの回収が消した）。
+- 再利用で前の回の返却の記録を消す処理（`lane_create.create`）を外す（2026年12月10日）: `returned-reuse-vs-delete`が性質3に反した（17通り中4通りで、Aが再開した作業ツリーと未commitの変更をBの回収が消した）。
 - round 1の修正の版（一部のWIの統合・最終化を、最終化の記録が先端と一致することで回収してよいとした版、88e44488f）: `partial-reuse-vs-delete`が性質3に反した（29通り中16通りで、Aの作業ツリーと未commitの変更をBの回収が消した）。
   中身の有無だけを見て強制除去する中間の版でも、Bの判定の後にAが書く順序で性質3に反したため、準備済みの枠は中身に依らず保持する形にした。
 
