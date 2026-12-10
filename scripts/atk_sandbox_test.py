@@ -86,13 +86,23 @@ def test_run_refuses_links_out_of_sandbox(tmp_path: pathlib.Path, escape: str) -
     assert not list(evidence.iterdir())
 
 
+def _wait_until_exec_publishes_home(child: subprocess.Popen[bytes], home: str) -> None:
+    deadline = time.monotonic() + 10
+    while (observed := psutil.Process(child.pid).environ()).get("HOME") != home:
+        assert child.poll() is None and time.monotonic() < deadline, (
+            "Popenの直後はexecの途中で子の環境が空か親の値に見えうるが、期限内に隔離のHOMEが現れない: "
+            f"HOME={observed.get('HOME')!r}, 終了コード={child.poll()}"
+        )
+        time.sleep(0.01)
+
+
 def test_remaining_processes_detects_only_sandbox_home(tmp_path: pathlib.Path) -> None:
     scratch, _ = _scratch(tmp_path)
     home = str(pathlib.Path(os.path.realpath(scratch)) / "home")
     environment = {**os.environ, "HOME": home, "USERPROFILE": home}
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], env=environment)
     try:
-        psutil.Process(child.pid).environ()
+        _wait_until_exec_publishes_home(child, home)
         assert child.pid in [process.pid for process in atk_sandbox.remaining_processes(scratch)]
         assert child.pid not in [process.pid for process in atk_sandbox.remaining_processes(tmp_path / "other")]
         assert atk_sandbox.cleanup(scratch) == 1
