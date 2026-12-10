@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import time
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -167,6 +168,36 @@ def _read_release_history(*args: str) -> str:
     return result.stdout.rstrip("\n")
 
 
+def _read_pypi_name(commit: str) -> str:
+    try:
+        result = run_with_timeout(
+            ["git", "show", "--no-textconv", f"{commit}:pyproject.toml"],
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=30,
+        )
+    except (subprocess.SubprocessError, OSError) as error:
+        raise PublicationLookupError(f"タグの pyproject.toml を取得できません: {error}") from error
+    if result.returncode != 0:
+        diagnostic = subprocess.CompletedProcess(
+            result.args,
+            result.returncode,
+            result.stdout.decode("utf-8", errors="replace"),
+            result.stderr.decode("utf-8", errors="replace"),
+        )
+        raise PublicationLookupError(f"タグの pyproject.toml を取得できません: {format_cli_error(diagnostic)}")
+    try:
+        project = tomllib.loads(result.stdout.decode("utf-8")).get("project")
+    except UnicodeDecodeError as error:
+        raise PublicationLookupError("タグの pyproject.toml をUTF-8として読めません") from error
+    except tomllib.TOMLDecodeError as error:
+        raise PublicationLookupError("タグの pyproject.toml をTOMLとして読めません") from error
+    name = project.get("name") if isinstance(project, dict) else None
+    if not isinstance(name, str) or not name:
+        raise PublicationLookupError("タグの pyproject.toml に [project].name がありません")
+    return name
+
+
 def _publication_repository() -> str:
     try:
         data = _run_gh_json_read(["gh", "repo", "view", "--json=nameWithOwner,url,isPrivate"], attempts=1, timeout=10)
@@ -237,7 +268,7 @@ def _show_unreleased(parser: argparse.ArgumentParser) -> None:
     tags = _reachable_release_tags(repository, head)
     try:
         with httpx.Client(timeout=5.0) as client:
-            base = _confirmed_release_base(PublicationReader(client, repository), tags)
+            base = _confirmed_release_base(PublicationReader(client, repository, read_pypi_name=_read_pypi_name), tags)
     except PublicationLookupError as error:
         raise _ReleaserError(f"リリース要否は未判定です。{error}") from error
     revisions = head if base is None else f"{base[1]}..{head}"
