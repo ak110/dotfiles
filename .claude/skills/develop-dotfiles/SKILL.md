@@ -309,12 +309,12 @@ pytestの分割間で所要に偏りがあれば本書「pytest分割の所要�
    統合の種類で変わるのは、その後のCLIの実行だけである。
    既定の統合ではmanifestの`verification`に入れず、CLIは実行しない。
    `--run-verification`を付ける統合では、同じargvをmanifestの`verification`へ入れ、CLIが統合の時に再実行する（`agent-toolkit:process-wi/SKILL.md`の同じ規定）。
-   次の5行は、どちらの場合もレーン固有の検証のargvに当てる。
+   この時だけ、同じ候補HEADで済んだ成功をmanifestの`verification_records`へ渡すと、CLIは再実行せずに再利用する。
+   次の4行は、どちらの場合もレーン固有の検証のargvに当てる。
    画面試験（`browser`マーカーの試験）は`pyproject.toml`の`addopts`が既定で除くため、ファイル名を並べただけでは0件の選択で終了5になる。
    操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の引数で渡し、manifestの配列では引用符を除いて`-o`、`addopts=`と書く。
    同じargvに`--collect-only`を付けて1件以上選ばれることを先に確かめ、成功記録は同じargvの`verify-command`で作る（収集は成功記録にしない）。
    マーカー無しの補助試験は通常のpytestとして別に渡す。
-   同じ候補HEADで済んだ成功は`verification_records`で再利用する。
    CLIはmanifestの`verification`の空の配列も受け付けるが、`--run-verification`で統合先のmergeが要る時は空だと止まる。
    統合許可を求める前に、承認を求めるHEADを`--reviewed-head`に渡した`atk lane integrate --check-only`を常に実行する。
    出力の`target_contained`が偽の時は`project_verification`が空で返るため、検証不要とは扱わず、統合先を候補へmergeしてから再検査する。
