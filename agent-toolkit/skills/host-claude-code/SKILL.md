@@ -33,7 +33,7 @@ Claude Codeで動く担当が共通の手順をこのホストのツールと通
   modのない対話会話では`/mcp`を案内する。
 - Windowsで動くBashツールは引用符付きのheredocや単一引用符の中でも`\\`を`\`へ縮めるため、エスケープを含むコードはWriteでmanaged-tempへ保存して実行する。
 - 後にツールを呼ぶ本文は、使える場合は`send_to_user`で送る（送り方と再送はconfirm-with-userが扱う）。
-- hookが入力を書き換える`agents_server`の`start`、メインの`send_to_user_preflight`、`body_ref`付きの`send_to_user`は、それぞれ単独の応答で呼び出す。
+- hookが入力を書き換えるメインの`send_to_user_preflight`と`body_ref`付きの`send_to_user`は、それぞれ単独の応答で呼び出す（`start`の同じ規則はツール説明にある）。
   他の呼び出しと並べると、Claude Codeのauto modeが同じ応答内の判定を取り消すことがある。
 
 ## ユーザー確認（AskUserQuestion）
