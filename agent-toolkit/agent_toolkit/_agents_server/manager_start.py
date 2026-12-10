@@ -41,6 +41,7 @@ from agent_toolkit._agents_server.manager_start_lifecycle import (
     HANDOFF_CANDIDATE,
     HANDOFF_FINISH,
     HANDOFF_RESERVE,
+    PAYG_ONLY_ENGINES,
     START_RESOURCE_GUARD,
     _confirm_prelaunch_failure,
     _finish_unstarted_handoff,
@@ -56,9 +57,8 @@ from agent_toolkit._agents_server.session_errors import (
 )
 from agent_toolkit._agents_server.session_state import StartRequest
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionState
-from agent_toolkit._atk import candidate_exclusions
+from agent_toolkit._atk import candidate_exclusions, payg_launch
 from agent_toolkit._atk import claude_connection as _claude_connection
-from agent_toolkit._atk import codex_connection as _codex_connection
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import config_resolution as _config_resolution
 from agent_toolkit._atk import usage_refresh as _usage_refresh
@@ -88,6 +88,7 @@ __all__ = [
     "HANDOFF_CANDIDATE",
     "HANDOFF_FINISH",
     "HANDOFF_RESERVE",
+    "PAYG_ONLY_ENGINES",
     "START_RESOURCE_GUARD",
     "ManagerStart",
     "_finish_unstarted_handoff",
@@ -141,16 +142,18 @@ def check_claude_quota(model_type: str) -> None:
             )
         if not available or available[0].kind != "subscription":
             return
-    threshold = claude_quota_guard.threshold_percent(
+    configured = claude_quota_guard.threshold_percent(
         _atk_config.resolve_for_current_account("claude_worker_quota_margin_percent")
     )
     window, prediction = claude_quota_guard.observed()
     if claude_quota_guard.stale(window):
         _refresh_claude_quota(role)
         window, prediction = claude_quota_guard.observed()
-    threshold = claude_quota_guard.effective_threshold(threshold, window)
+    threshold = claude_quota_guard.effective_threshold(configured, window)
     if window is None or not claude_quota_guard.exceeds_threshold(prediction, threshold=threshold):
         return
+    now = datetime.datetime.now(datetime.UTC)
+    released_at = claude_quota_guard.released_at(window, threshold=configured, now=now.timestamp())
     used = window.get("used_percent")
     used_text = f"{used:g}%" if isinstance(used, (int, float)) else "不明"
     reset_text = display_time.format_display_time(window.get("resets_at"), weekday=True)
@@ -165,28 +168,13 @@ def check_claude_quota(model_type: str) -> None:
             '`start`へ`claude_quota_override="<理由>"`を渡して再実行する（基準はdelegateスキル「利用枠の配分」）。'
         ),
         scope="launch_engine",
+        retain_until=None if released_at is None else datetime.datetime.fromtimestamp(released_at, datetime.UTC),
     )
 
 
 def _payg_pass_candidates(candidates: list[ModelCandidate], model_type: str) -> list[ModelCandidate]:
-    role = _codex_connection.role_of(model_type)
-    eligible: list[ModelCandidate] = []
-    for candidate in candidates:
-        engine = candidate[0]
-        if engine == "claude":
-            if (
-                _config_resolution.payg_budget_status("claude").allowed
-                and _claude_connection.managed()
-                and bool(_claude_connection.candidates(role, payg_mode="only").connections)
-            ):
-                eligible.append(candidate)
-        elif engine == "codex" and (
-            _config_resolution.payg_budget_status("codex").allowed
-            and _codex_connection.managed()
-            and bool(_codex_connection.provider_entries(role, payg_mode="only"))
-        ):
-            eligible.append(candidate)
-    return eligible
+    engines = {engine for engine in {candidate[0] for candidate in candidates} if payg_launch.available(engine, model_type)}
+    return [candidate for candidate in candidates if candidate[0] in engines]
 
 
 class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: disable=too-many-ancestors  # 責務別のmixinへ分割したため。
@@ -355,8 +343,13 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             passes = [("all", candidates)]
         else:
             payg_candidates = await run_file_operation(_payg_pass_candidates, candidates, model_type)
-            passes = [("exclude", [candidate for candidate in candidates if candidate not in recorded])]
-            passes.append(("recorded", [candidate for candidate in candidates if candidate in recorded]))
+            # サブスクリプションで拒否済みのengineは、従量課金の巡だけで試す。  # pyfltr: allow-comment
+            payg_only = {candidate for candidate in candidates if candidate[0] in PAYG_ONLY_ENGINES.get()}
+            for candidate in payg_only:
+                excluded[candidate] = CALLER_EXCLUDED_REASON
+            regular = [candidate for candidate in candidates if candidate not in payg_only]
+            passes = [("exclude", [candidate for candidate in regular if candidate not in recorded])]
+            passes.append(("recorded", [candidate for candidate in regular if candidate in recorded]))
             if payg_candidates:
                 passes.append(("only", payg_candidates))
         if last_candidate in candidates:
@@ -463,6 +456,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             engine_items = {item: exc.reason for item in candidates if item[0] == engine}
                             excluded.update(engine_items)
                             pass_excluded.update(engine_items)
+                            if exc.retain_until is not None:
+                                excluded_resets.update(dict.fromkeys(engine_items, exc.retain_until))
                             if exc.next_action:
                                 candidate_actions.update({item: exc.next_action for item in candidates if item[0] == engine})
                         else:

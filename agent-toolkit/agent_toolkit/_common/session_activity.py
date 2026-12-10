@@ -8,7 +8,7 @@ import math
 import os
 import pathlib
 import time
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 lazy import psutil
@@ -34,6 +34,24 @@ if TYPE_CHECKING:
 class HostProcess:
     engine: str
     identity: ProcessIdentity
+
+
+LAUNCHER_PID_ENV = "AGENT_TOOLKIT_SESSION_LAUNCHER_PID"
+"""`atk run-skill`などが起動した会話へ渡す自身のPID。  pyfltr: allow-comment
+
+祖先にこのプロセスがいれば、ツールからの直接起動とみなさない。
+
+環境変数は先に起動した`tmux`サーバーを通じてユーザーの会話へ漏れうるため、祖先に実在するPIDとだけ照合する。
+"""
+_TOOL_LAUNCH_ENGINES = frozenset({"claude", "codex"})
+
+
+@dataclasses.dataclass(frozen=True)
+class Ancestor:
+    pid: int
+    engine: str | None
+    shared_server: bool
+    """Codexの`app-server`。対話の会話が共有する常駐プロセスで、祖先は最初に起動した会話のものになる。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -76,6 +94,53 @@ def host_process() -> HostProcess | None:
     except psutil.Error, OSError:
         pass
     return None
+
+
+def ancestors() -> tuple[Ancestor, ...]:
+    """自プロセスから祖先へ順に並べる。読めない祖先があれば、その手前までを返す。  pyfltr: allow-comment"""
+    found: list[Ancestor] = []
+    try:
+        current = psutil.Process()
+        for process in (current, *process_identity.parents(current)):
+            engine = _engine(process, launch_name=True)
+            found.append(Ancestor(process.pid, engine, engine == "codex" and "app-server" in process.cmdline()))
+    except psutil.Error, OSError:
+        pass
+    return tuple(found)
+
+
+def launched_by_agent_tool(chain: Iterable[Ancestor], launcher_pid: str | None) -> bool:
+    """エージェントのツールから直接起動した会話かを祖先の並びで判定する。  pyfltr: allow-comment
+
+    会話自身のClaude・Codexより上に別のClaude・Codexがいれば、ツールからの直接起動とみなす。
+
+    `chain`は自プロセスから祖先への並び。
+    直に連なる同じエンジンは同じ会話のプロセス（Codexの対話の`app-server`など）として1つに数える。
+    共有の`app-server`の下では祖先が会話の起動元を表さないため外さない。
+    `tmux`を経た会話は祖先の並びがサーバーで終わるため対象外になる（`docs/development/design-session-review-startup.md`）。
+    """
+    own: str | None = None
+    previous: str | None = None
+    for item in chain:
+        if launcher_pid is not None and str(item.pid) == launcher_pid:
+            return False
+        engine = item.engine if item.engine in _TOOL_LAUNCH_ENGINES else None
+        if engine is not None:
+            if own is None:
+                if item.shared_server:
+                    return False
+                own = engine
+            elif engine != previous:
+                return True
+        previous = engine
+    return False
+
+
+def started_by_agent_tool(event: object) -> bool:
+    """振り返りの待ちへ登録するhookの時だけ祖先をたどる。  pyfltr: allow-comment"""
+    if event not in {"SessionStart", "UserPromptSubmit"}:
+        return False
+    return launched_by_agent_tool(ancestors(), os.environ.get(LAUNCHER_PID_ENV))
 
 
 def host_processes() -> tuple[HostProcess, ...]:

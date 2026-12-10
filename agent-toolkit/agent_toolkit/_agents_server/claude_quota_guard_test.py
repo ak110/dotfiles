@@ -402,6 +402,77 @@ async def test_two_pass_payg_fallback_order(tmp_path, monkeypatch: pytest.Monkey
     assert session2.claude_connection == "payg"
 
 
+@pytest.mark.parametrize("model_type", ["orchestrate", "execute"])
+@pytest.mark.parametrize(
+    ("observed_age", "reset_credits", "limit_type", "switched"),
+    [
+        (0, 0, "seven_day", True),
+        (0, 1, "seven_day", False),
+        (86400, 0, "seven_day", False),
+        (0, 0, "five_hour", None),
+    ],
+    ids=["codex-limited", "codex-resettable", "codex-observation-stale", "claude-five-hour-waits"],
+)
+@pytest.mark.asyncio
+async def test_claude_weekly_limit_moves_to_payg_when_codex_is_limited(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, model_type, observed_age, reset_credits, limit_type, switched
+) -> None:
+    """2026-12-10、取り置きが無効だと残量0%のCodexを起動できる候補に数え、従量課金へ移らずに終わった。  pyfltr: allow-comment"""
+    from agent_toolkit._agents_server import resume_waits, state
+    from agent_toolkit._common import claude_usage_limit
+
+    now = 2_000_000_000
+    monkeypatch.setattr(time, "time", lambda: now)
+    monkeypatch.setattr(
+        atk_config,
+        "parse_unresolved_model_candidates",
+        lambda *_a, **_kw: [("claude", "opus[1m]", "medium"), ("codex", "gpt-test", "medium")],
+    )
+    atk_config.save_mutable_settings(
+        {
+            "claude_payg_env": "ANTHROPIC_API_KEY=payg-test\n",
+            "claude_payg_weekly_budget_usd": "50",
+            "codex_payg_weekly_budget_usd": "0",
+        }
+    )
+    monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
+    for key, value in {
+        "codex_worker_quota_guard": "false",
+        "codex_auto_reset": "true",
+        "codex_usage_limit_wait": "five-hour",
+        "claude_usage_limit_wait": "five-hour",
+    }.items():
+        monkeypatch.setenv(atk_config_settings.config_env_name(key), value)
+    usage_refresh.record_codex(
+        {
+            "rateLimits": {
+                "limitId": "codex",
+                "planType": "promax",
+                "secondary": {"usedPercent": 100.0, "windowDurationMins": 10080, "resetsAt": now + 86400},
+            },
+            "rateLimitResetCredits": {"availableCount": reset_credits, "credits": []},
+        },
+        account="limit-test",
+        contract="promax",
+        observed_at=now - observed_age,
+    )
+    session = state.SessionState(
+        session_id="running-claude",
+        cwd=str(tmp_path),
+        model_type=model_type,
+        engine="claude",
+        claude_connection="subscription",
+        claude_role="delegate",
+    )
+    session.usage_limit = claude_usage_limit.UsageLimitState("rejected", limit_type, now + 86400)
+    result: dict[str, object] = {"status": "failed", "error": {"apiErrorStatus": 429}, "agent_message": ""}
+
+    held = resume_waits.begin_usage_limit_wait(session, result)
+
+    assert held is (switched is not False)
+    assert session.claude_connection == ("payg" if switched else "subscription")
+
+
 @pytest.mark.parametrize(
     ("row", "saved", "stopped"),
     [

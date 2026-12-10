@@ -127,7 +127,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     startup_environment = sorted((name, value) for name, value in _host_environment().items() if name not in update_markers)
     key = post_apply_cache.fingerprint(paths, values=[repr(commands), repr(startup_environment)])
     # 昇格したプロセスが起動した管理サービスが受付先になると、同じユーザーの非昇格の会話は接続を認証できない。
-    # 起動確認を省略した回は起動条件を記録せず、次の非昇格の実行で起動確認と公開を行う。
+    # 起動確認を省略した回は起動条件を記録せず、次の非昇格の実行で起動確認と公開を済ませる。
     elevated = windows_security.is_elevated_above_user_processes()
     if elevated:
         checks = _check_targets(commands, skip_startup=_ELEVATED)
@@ -207,7 +207,7 @@ async def _check_targets(
     隔離領域の管理サービスは配布先ごとに別で、確認用の接続より先にMCP SDKのJobの外で起動するため、
     先に終わった確認の接続の終了が、他の確認の管理サービスを止めない。
     同じ更新の途中で通常受付を別系統へ切り替えない。
-    `skip_startup`を指定すると起動確認を行わず、その理由を確認結果として返す。
+    `skip_startup`を指定すると起動確認を省き、その理由を確認結果として返す。
     """
     dependencies = await asyncio.gather(
         *(plugin_warmup.check_command([*command, "--check-dependencies"]) for command in commands), return_exceptions=True
@@ -470,7 +470,7 @@ def _checkout_skip(checkout: Path | None, registered: Path | None) -> str | None
 def _warn_skip(reason: str, registered: Path | None, checkout: Path | None) -> None:
     logger.warning(
         "共有管理サービスの起動と公開を省略: %s。登録先: %s、更新元: %s。"
-        "atk config repos add または atk config repos set の --path で登録を主checkoutに合わせ、通常の更新を行ってください。"
+        "atk config repos add または atk config repos set の --path で登録を主checkoutに合わせ、通常どおり更新してください。"
         "linked worktreeを登録したまま通常の更新で復旧することには対応していません",
         reason,
         registered if registered is not None else "なし・未確認",

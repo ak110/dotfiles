@@ -1,6 +1,6 @@
 # agent-toolkitの環境別導入
 
-本書では、マーケットプレイス・ZIPアップロード・Claude Codeクラウド環境へのagent-toolkit導入手順と、旧環境に残る常時規範ファイルの回収手順を説明する。
+マーケットプレイス・ZIPアップロード・Claude Codeクラウド環境へのagent-toolkit導入手順と、旧環境に残る常時規範ファイルの回収手順をまとめる。
 環境ごとの対応機能は[READMEの対応ホストと機能](../../agent-toolkit/README.md#対応ホストと機能)を参照。
 
 ## Claudeの各環境への導入

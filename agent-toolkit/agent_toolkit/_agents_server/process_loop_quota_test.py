@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import datetime
 import io
 import json
 import pathlib
@@ -33,11 +34,12 @@ from agent_toolkit._agents_server import (
     wait_journal,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._atk import config_settings, usage_limit_policy, usage_refresh
-from agent_toolkit._atk.loop import children, runner, supervisor_records
+from agent_toolkit._atk import claude_connection, config_resolution, config_settings, usage_limit_policy, usage_refresh
+from agent_toolkit._atk import config as atk_config
+from agent_toolkit._atk.loop import children, runner, supervisor_payg, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import quota_failure, state_paths
 from agent_toolkit._testing import quota_failure_samples as samples
 from agent_toolkit._testing.agents_server_support import install_backend
 from agent_toolkit._testing.status_file_checkpoints import StartedBackend
@@ -176,6 +178,7 @@ class _ServedOps(FakeOps):
         self.server = server
         self.real = runner.AgentsOperations(tmp_path / "supervisor")
         monkeypatch.setattr(children, "atk", server.atk)
+        monkeypatch.setattr(children, "ensure_service", lambda _session_id: None)
         self.server_start = self._serve
         self.served: dict[str, str] = {}
         """起動の鍵から、実際のagents_serverが起動した会話ID。  pyfltr: allow-comment"""
@@ -490,6 +493,135 @@ async def test_observed_codex_limit_waits_without_starting_codex_and_logs_once(
         assert len(codex.start_calls) == 1 and supervisor.state.orchestrator is not None
         assert "待機を終え" in capsys.readouterr().out
         assert supervisor.state.launch_wait_engines is None
+
+
+def _subscription_weekly_error(resets_at: int) -> dict[str, Any]:
+    """2026-12-10の失敗の形。サブスクリプションだけが拒否され、接続ごとの内訳を持たない。  pyfltr: allow-comment"""
+    stamp = datetime.datetime.fromtimestamp(resets_at, datetime.UTC).isoformat()
+    return {
+        "message": "Claudeのサブスクリプションが利用上限に達した。",
+        "apiErrorStatus": 429,
+        "usageLimit": {"type": "seven_day", "resetsAt": stamp},
+        "cause": {"message": samples.WEEKLY_LIMIT_MESSAGE, "apiErrorStatus": 429},
+    }
+
+
+def _allow_payg(monkeypatch: pytest.MonkeyPatch, budget: str) -> None:
+    atk_config.save_mutable_settings(
+        {
+            "claude_payg_env": "ANTHROPIC_API_KEY=payg-test\n",
+            "claude_payg_weekly_budget_usd": budget,
+            "codex_payg_weekly_budget_usd": "0",
+        }
+    )
+    monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
+
+
+class _ModeBackend(StartedBackend):
+    """起動ごとに、従量課金の巡かを記録する。  pyfltr: allow-comment"""
+
+    def __init__(self, *args: Any) -> None:
+        super().__init__(*args)
+        self.modes: list[str] = []
+
+    async def start(self, *args: Any, **kwargs: Any) -> state.SessionState:
+        self.modes.append(config_resolution.PAYG_MODE.get())
+        return await super().start(*args, **kwargs)
+
+
+async def test_weekly_limit_with_codex_limited_restarts_on_payg(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """2026-12-10、従量課金の予算が残るのに、Claudeを丸ごと外して週次の解除まで止まり続けた。  pyfltr: allow-comment"""
+    monkeypatch.setenv(config_settings.config_env_name("codex_worker_quota_guard"), "false")
+    async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
+        claude = _ModeBackend(server.manager.sessions, "claude")
+        codex = StartedBackend(server.manager.sessions, "codex")
+        install_backend(server.manager, "claude", claude)
+        install_backend(server.manager, "codex", codex)
+        _allow_payg(monkeypatch, "50")
+        _record_codex_weekly(100.0)
+        error = _subscription_weekly_error(int(NOW + 4 * 86400))
+        supervisor, orchestrator = await _orchestrator_failed(server, ops, tmp_path, error)
+        claude.modes.clear()
+        capsys.readouterr()
+
+        assert await _step(supervisor, NOW + 10) == "continue"
+
+        successor = supervisor.state.orchestrator
+        assert successor not in (None, orchestrator) and server.manager.sessions[successor].engine == "claude"
+        assert claude.modes == ["only"], "拒否されたサブスクリプションを試し直さず、従量課金だけで起動する"
+        assert not codex.start_calls and not supervisor.state.failures
+        assert "excluded_engines" not in ops.arguments[-1] and ops.arguments[-1]["payg_only_engines"] == ["claude"]
+        assert "従量課金の接続だけを残して" in capsys.readouterr().out
+
+
+async def test_payg_is_used_only_after_other_subscription_candidates(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(config_settings.config_env_name("codex_worker_quota_guard"), "false")
+    async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
+        _install_started(server)
+        _allow_payg(monkeypatch, "50")
+        _record_codex_weekly(10.0)
+        error = _subscription_weekly_error(int(NOW + 4 * 86400))
+        supervisor, _orchestrator = await _orchestrator_failed(server, ops, tmp_path, error)
+        assert await _step(supervisor, NOW + 10) == "continue"
+        assert server.manager.sessions[str(supervisor.state.orchestrator)].engine == "codex"
+
+
+async def test_waiting_supervisor_resumes_when_payg_becomes_usable(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """予算が0の間は待ち、予算を設定したら週次の解除を待たずに起動する。修正前の版が残した除外の記録からも復帰する。
+
+    pyfltr: allow-comment
+    """
+    monkeypatch.setenv(config_settings.config_env_name("codex_worker_quota_guard"), "false")
+    async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
+        claude = _ModeBackend(server.manager.sessions, "claude")
+        install_backend(server.manager, "claude", claude)
+        install_backend(server.manager, "codex", StartedBackend(server.manager.sessions, "codex"))
+        _allow_payg(monkeypatch, "0")
+        _record_codex_weekly(100.0)
+        error = _subscription_weekly_error(int(NOW + 4 * 86400))
+        supervisor, orchestrator = await _orchestrator_failed(server, ops, tmp_path, error)
+        claude.modes.clear()
+        assert await _step(supervisor, NOW + 10) == "continue"
+        assert await _step(supervisor, NOW + 20) == "continue"
+        assert not claude.modes and supervisor.state.orchestrator in (None, orchestrator)
+        assert ops.arguments[-1]["excluded_engines"] == ["claude"] and not supervisor.state.failures
+
+        _allow_payg(monkeypatch, "50")
+        assert await _step(supervisor, NOW + 20 + supervisor_payg.CHECK_SECONDS) == "continue"
+        assert claude.modes == ["only"] and supervisor.state.orchestrator not in (None, orchestrator)
+
+
+async def test_rejected_payg_is_not_retried_until_the_wait_ends(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """従量課金も残高不足で拒否されたら、予算が残っていても続けて起動し直さない。  pyfltr: allow-comment"""
+    monkeypatch.setenv(config_settings.config_env_name("codex_worker_quota_guard"), "false")
+    async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
+        claude = _ModeBackend(server.manager.sessions, "claude")
+        install_backend(server.manager, "claude", claude)
+        install_backend(server.manager, "codex", StartedBackend(server.manager.sessions, "codex"))
+        _allow_payg(monkeypatch, "50")
+        _record_codex_weekly(100.0)
+        stamp = datetime.datetime.fromtimestamp(NOW + 4 * 86400, datetime.UTC).isoformat()
+        error = {
+            "message": "Claude接続候補が全て不成立。",
+            "connectionFailures": {"subscription": "weekly", "payg": "credit"},
+            quota_failure.CONNECTION_DETAILS_KEY: {
+                "subscription": {"reason": "usage_limit", "waits": False, "limitType": "seven_day", "resetsAt": stamp},
+                "payg": {"reason": "api_credits", "waits": False},
+            },
+        }
+        supervisor, _orchestrator = await _orchestrator_failed(server, ops, tmp_path, error)
+        claude.modes.clear()
+        for offset in (10, 20, 10 + supervisor_payg.CHECK_SECONDS * 2):
+            assert await _step(supervisor, NOW + offset) == "continue"
+        assert not claude.modes and not supervisor.state.failures
 
 
 async def test_ordinary_launch_failure_is_still_counted(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

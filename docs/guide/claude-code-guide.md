@@ -1,6 +1,6 @@
 # agent-toolkit導入ガイド（Agent Plugins・Claude Code・Codex）
 
-本書は、dotfiles環境でのagent-toolkitの導入・ランチャー利用・詳細ガイドへの案内・更新と移行をまとめる。
+dotfiles環境でのagent-toolkitの導入・ランチャー利用・詳細ガイドへの案内・更新と移行をまとめる。
 概要・前提CLI・初回導入と動作確認は[agent-toolkitのREADME](../../agent-toolkit/README.md)を参照。
 
 ## 詳細設定と操作

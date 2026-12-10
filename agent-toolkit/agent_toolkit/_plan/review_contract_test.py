@@ -1,4 +1,5 @@
 import pathlib
+import re
 
 import pytest
 
@@ -168,6 +169,13 @@ def test_numbered_conditions_preserve_multiline_content_for_each_wi() -> None:
 def test_numbered_condition_rejects_truncation_with_same_count_and_number() -> None:
     with pytest.raises(ValueError, match="補足条件 1 が原本の全文と一致しない"):
         review_contract.validate(_TABLE.replace("<br>末尾も保つ。", ""), _REQUIRED, originals=_ORIGINALS)
+
+
+def test_unescaped_pipe_in_content_is_rejected_with_its_position() -> None:
+    table = _TABLE.replace("| 変更する。 | 反映内容1 |", "| 変更 | する。 | 反映内容1 |", 1)
+    expected = f"{_FIRST} 2（5行目）: 欄が見出しより多い（6/5）。内容の`|`は`\\|`と書く"
+    with pytest.raises(ValueError, match=re.escape(expected)):
+        review_contract.validate(table, _REQUIRED, originals=_ORIGINALS)
 
 
 def test_numbered_conditions_reject_extra_requirement() -> None:

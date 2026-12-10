@@ -11,7 +11,7 @@ from agent_toolkit._atk.serve.browser_web_push_test import (  # noqa: F401  # py
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries  # noqa: F401  # pylint: disable=unused-import
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_app,
-    _isolate_creation_time_index,
+    _isolate_screen_server,
     _serve,
 )
 
@@ -42,7 +42,7 @@ _CLICK = """async url => {
 async def _worker_app(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncGenerator[tuple[playwright.async_api.BrowserContext, playwright.async_api.Page, str]]:
-    _isolate_creation_time_index(tmp_path, monkeypatch)
+    _isolate_screen_server(tmp_path, monkeypatch)
     plans = tmp_path / "plans"
     plans.mkdir()
     _write_entries(tmp_path)

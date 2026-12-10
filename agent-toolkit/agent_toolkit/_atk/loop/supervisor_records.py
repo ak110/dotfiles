@@ -12,12 +12,16 @@ from typing import Any, Literal, Protocol
 
 from agent_toolkit._atk import candidate_exclusions
 from agent_toolkit._atk.loop import state_file
-from agent_toolkit._common import quota_failure, service_load
+from agent_toolkit._common import claude_quota_guard, quota_failure, service_load
 
 KEPT_HEADING = "## 有効なユーザーの指示"
 """続けて守る指示（`tell --keep`）をスーパーバイザーが書く契約の節。オーケストレーターは書き換えない。  pyfltr: allow-comment"""
 DIRECTIVE_HEADING = "## 有効なオーケストレーターの判断"
 """前任までのオーケストレーターが`judgment directive`で残した判断をスーパーバイザーが書く契約の節。  pyfltr: allow-comment"""
+
+
+_RELEASE_RETRY_SECONDS = 60.0
+"""解除の見込みがすぐでも、起動を試し直すまでに空ける間隔。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -148,23 +152,30 @@ def launch_quota(launch: Launch, excluded: Iterable[str]) -> tuple[bool, set[str
     return False, set()
 
 
-def launch_resets_at(launch: Launch, excluded: Iterable[str]) -> float | None:
-    """利用枠で外れた候補が全て解除の時刻（`resets_at`）を持てば、最も早い時刻を返す。  pyfltr: allow-comment
+def launch_releases(launch: Launch, engines: Iterable[str], now: float, wait: float) -> dict[str, float]:
+    """利用枠で外れた`engines`ごとに、起動を試し直す時刻を返す。  pyfltr: allow-comment
 
-    時刻の無い候補が1件でもあれば、いつ回復するか分からないためNoneを返す。
+    利用枠で外れた候補の全てが解除の時刻（`resets_at`）を持つengineは最も早い時刻、時刻の無い候補があるengineは`wait`秒後とする。
+    Claudeの週次枠の保護は設定の変更でも解けるため、解除の見込みが遠くても`wait`秒後には試し直す。
     """
-    wanted = set(excluded)
-    times: list[float] = []
-    for item in (launch.failure or {}).get("excluded") or ():
-        if not isinstance(item, Mapping) or not isinstance(engine := item.get("engine"), str) or engine in wanted:
-            continue
-        if not candidate_exclusions.quota_exclusion(engine, str(item.get("reason") or "")):
-            continue
-        try:
-            times.append(datetime.datetime.fromisoformat(str(item.get("resets_at"))).timestamp())
-        except ValueError:
-            return None
-    return min(times, default=None)
+    releases = {}
+    for engine in engines:
+        times: list[float] = []
+        for item in (launch.failure or {}).get("excluded") or ():
+            if not isinstance(item, Mapping) or item.get("engine") != engine:
+                continue
+            reason = str(item.get("reason") or "")
+            if not candidate_exclusions.quota_exclusion(engine, reason):
+                continue
+            try:
+                at = datetime.datetime.fromisoformat(str(item.get("resets_at"))).timestamp()
+            except ValueError:
+                at = now + wait
+            if at <= now or reason.startswith(claude_quota_guard.REASON_PREFIX):
+                at = min(max(at, now + _RELEASE_RETRY_SECONDS), now + wait)
+            times.append(at)
+        releases[engine] = min(times, default=now + wait)
+    return releases
 
 
 class Operations(Protocol):
@@ -300,6 +311,8 @@ class State:
 
     期限は拒否された接続のどれかが回復しうる最も早い時刻（解除予定、取れなければ`USAGE_LIMIT_WAIT_SECONDS`後）。
     """
+    rejected_payg: dict[str, float] = dataclasses.field(default_factory=dict)
+    """`rejected_engines`のうち従量課金の接続も使えなかったengineと、従量課金も外しておく期限。  pyfltr: allow-comment"""
     quota_seen: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
     """オーケストレーターの会話ごとに、待機記録の行から読んだ利用上限・残高不足の判定（`quota_failure`の公開形）。
 
@@ -337,7 +350,7 @@ class State:
     取り消しか置き換えが届くまで契約の節に書き、全ての後任へ渡す。
     """
     failure_streaks: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
-    """外部操作（`launch`、`stops`、`audit_query`、`send`）ごとに、同じ理由で失敗し続けている理由・最初と最後の時刻・知らせたか。
+    """操作（`launch`、`launch_query`、`info`、`stops`、`audit_query`、`send`、`step`）ごとに、同じ理由で失敗し続けている理由・最初と最後の時刻・知らせたか。
 
     成功したら消し、最後の失敗から時間が過ぎた記録は止んだとみなす（`supervisor_streaks.alive`）。
     交代の後も同じ理由の失敗なら続きとして数える。  pyfltr: allow-comment
@@ -359,7 +372,10 @@ class State:
     audit_abandoned: dict[str, float] = dataclasses.field(default_factory=dict)
     """結果が確定しないまま見限った監査役の起動の鍵と、見限った時刻。後から現れた会話を破棄する。  pyfltr: allow-comment"""
     audit_discarded: list[str] = dataclasses.field(default_factory=list)
-    """見限った起動から後で現れて破棄した監査役の会話。そのturn終了を担当の終了として転送しない。  pyfltr: allow-comment"""
+    """見限った起動から後で現れて破棄した監査役とオーケストレーターの会話。そのturn終了を担当の終了として転送しない。
+
+    pyfltr: allow-comment
+    """
     in_turn_retry_at: float | None = None
     """turnの途中か保留中の送信が届かなかった時、次に送り直してよい時刻。  pyfltr: allow-comment"""
     wake_unconfirmed: dict[str, Any] | None = None

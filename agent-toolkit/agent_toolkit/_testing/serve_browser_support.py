@@ -19,7 +19,7 @@ import pytest_asyncio
 
 from agent_toolkit._atk import usage_refresh
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, timings, wi_operations
+from agent_toolkit._atk.serve import config, timings, usage_exchange, wi_operations
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
@@ -349,7 +349,7 @@ async def _browser_fixture(
     shared_serve_browser: playwright.async_api.Browser,
     browser_evidence_root: Path,
 ) -> AsyncGenerator[playwright.async_api.Browser]:
-    _isolate_creation_time_index(tmp_path, monkeypatch)
+    _isolate_screen_server(tmp_path, monkeypatch)
     if os.name != "posix":
         pytest.skip("browser試験はSSHを遮断できるPOSIXだけで実行する（CIのbrowser-e2eはubuntu）")
     guard_ssh(tmp_path_factory.mktemp("ssh-guard"), monkeypatch)
@@ -436,8 +436,10 @@ async def _shift_click_default_prevented(link: playwright.async_api.Locator) -> 
     return bool(default_prevented)
 
 
-def _isolate_creation_time_index(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _isolate_screen_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(plan_creation_times, "index_path", lambda: tmp_path / "cache" / "index.json")
+    # どの画面を開いても従量課金を裏で取得するため、換算レートの外部への照会を全ての画面試験で止める。  # pyfltr: allow-comment
+    monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
 
 
 @contextlib.asynccontextmanager

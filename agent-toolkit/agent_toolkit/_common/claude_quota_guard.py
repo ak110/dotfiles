@@ -67,6 +67,26 @@ def exceeds_threshold(prediction: usage_forecast.Forecast, *, threshold: float) 
     return prediction.kind == "sufficient" and prediction.percent is not None and prediction.percent > threshold
 
 
+def released_at(window: Mapping[str, Any], *, threshold: float, now: float) -> float | None:
+    """使用率が今のまま増えない時に保護が解ける時刻。リセットの時刻を観測できなければNone。  pyfltr: allow-comment
+
+    `threshold`は設定の閾値。週が進むほど見込みは下がり閾値は上がるため、停止の判定そのものを時刻で二分探索する。
+    """
+    resets_at = _number(window.get("resets_at"))
+    if resets_at is None or resets_at <= now:
+        return None
+
+    def blocked(at: float) -> bool:
+        prediction = usage_forecast.forecast({**window, "observed_at": at, "usage_observed_at": at}, now=at)
+        return exceeds_threshold(prediction, threshold=effective_threshold(threshold, window, now=at))
+
+    low, high = now, resets_at
+    while high - low > 1.0:
+        middle = (low + high) / 2
+        low, high = (middle, high) if blocked(middle) else (low, middle)
+    return high
+
+
 def _observed_windows(current: float) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
     try:
         profile = usage_settings.read_metadata("claude")

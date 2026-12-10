@@ -91,16 +91,14 @@ async def test_weekly_payg_remote_observation_states(
     await page.route("**/api/settings?host=*", remote_settings)
     try:
         await page.goto(root + "/")
+        # 利用枠を開く前から、登録済みの端末の値を裏で取得する。  # pyfltr: allow-comment
+        await expect(page.locator(f'.payg-host-row[data-payg-host="{ready_host}"]')).to_have_count(2)
+        assert set(contacted) == {ready_host, delayed_host}
         if width == 320:
             await page.get_by_label("画面を切り替える").locator("visible=true").select_option("usage")
         else:
             await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
-        await expect(_rows(page, ready_host)).to_have_count(0)
-        await expect(_rows(page, delayed_host)).to_have_count(0)
-        assert contacted == []
-
         refresh = page.locator("#usage-refresh")
-        await refresh.click()
         claude = page.locator('[data-payg-engine="claude"]')
         # pyfltr: allow-comment 端末ごとの区画を作らず、製品の区画に端末の行を並べる。
         await expect(claude.locator(".payg-host-row h6")).to_have_text(["browser-test", ready_host, delayed_host])
@@ -111,7 +109,8 @@ async def test_weekly_payg_remote_observation_states(
         await expect(_rows(page, delayed_host).locator("p")).to_have_text(["取得中", "取得中"])
         await expect(refresh).to_be_enabled()
         release.set()
-        await expect(_status(page, delayed_host)).to_contain_text("取得できません")
+        await expect(_status(page, delayed_host)).to_contain_text("取得できません", timeout=10_000)
+        assert contacted.count(delayed_host) == 3, "失敗と示す前に読み直す"
         await expect(_rows(page, delayed_host)).to_have_count(0)
         await expect(_status(page, delayed_host)).to_contain_text("接続できません")
         destination = os.environ.get("ATK_PAYG_SCREENSHOTS")
@@ -231,6 +230,12 @@ async def test_weekly_payg_rereads_host_list_after_failure(
     middle = _row(page, "claude", "remote-mid")
     await expect(middle).to_contain_text(re.compile(r"USD\s+5\.00"))
     await expect(old).to_have_count(0)
+    fail = True
+    async with page.expect_response("**/api/usage/payg-hosts"), page.expect_response("**/api/settings?host=remote-mid*"):
+        await page.clock.fast_forward(300_000)
+    await expect(notice).to_be_empty()
+    await expect(middle).to_contain_text(re.compile(r"USD\s+5\.00"))
+    fail = False
     config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": '["remote-new", "remote-legacy"]'})
     await page.clock.fast_forward(300_000)
     await expect(_row(page, "claude", "remote-new")).to_contain_text(re.compile(r"USD\s+5\.00"))
@@ -336,7 +341,7 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
             await page.reload()
         else:
             await page.locator("#usage-refresh").click()
-        await expect(_status(page, "peer-a")).to_contain_text("取得できません")
+        await expect(_status(page, "peer-a")).to_contain_text("取得できません", timeout=10_000)
         await expect(team).to_contain_text(re.compile(r"USD\s+12\.00\s*/\s*USD\s+10\.00（120%）"))
         await expect(
             team.get_by_text(re.compile(r"^peer-aは確認不能（最終取得 .+）。最後に取得した使用額で合算しています。$"))
@@ -452,7 +457,7 @@ async def test_weekly_payg_same_account_failure_without_value_is_not_loading(
     await page.route("**/api/settings?host=peer-a*", without_spend)
     await page.goto(screen_harness.base_url + "/usage")
     team = page.locator('[data-payg-engine="claude"] .payg-host-row[data-payg-account="team"]')
-    await expect(_status(page, "peer-a")).to_contain_text("取得できません")
+    await expect(_status(page, "peer-a")).to_contain_text("取得できません", timeout=10_000)
     await expect(team.locator(".payg-share-note")).to_have_text(["peer-aの使用額を取得できないため、合計に含めていません。"])
     await expect(team).to_contain_text(re.compile(r"USD\s+6\.00\s*/\s*USD\s+10\.00（60%）"))
     await expect(team).not_to_contain_text("取得中")

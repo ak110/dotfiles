@@ -26,7 +26,15 @@ from agent_toolkit._common import claude_usage_limit as _claude_usage_limit
 from agent_toolkit._common import codex_usage_limit as _codex_usage_limit
 from agent_toolkit._common import display_time as _display_time
 from agent_toolkit._common import host_homes as _host_homes
-from agent_toolkit._common import mcp_environment, recorded_process, session_review, skill_modes, startup_features, weekly_work
+from agent_toolkit._common import (
+    mcp_environment,
+    recorded_process,
+    session_activity,
+    session_review,
+    skill_modes,
+    startup_features,
+    weekly_work,
+)
 from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._common import session_registry as _registry
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
@@ -171,6 +179,7 @@ def run_locked(
     env = _orchestrator.child_env(drop=(_orchestrator.RESTART_SPEC_ENV,))
     run_id = getattr(args, "run_id", None) or ((_run_state.ISOLATED_ID_PREFIX if notes else "") + uuid.uuid4().hex)
     env[_run_state.RUN_ID_ENV] = run_id
+    env[session_activity.LAUNCHER_PID_ENV] = str(os.getpid())
     if notes is not None:
         env.update(run_skill_isolation.child_environment(notes))
     if requires_weekly_result:

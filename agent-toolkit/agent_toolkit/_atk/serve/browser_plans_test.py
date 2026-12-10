@@ -27,7 +27,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pyli
     _BrowserOperations,
     _hold_event_subscription,
     _hold_route,
-    _isolate_creation_time_index,
+    _isolate_screen_server,
     _observe_screen_requests,
     _serve,
     _shift_click_default_prevented,

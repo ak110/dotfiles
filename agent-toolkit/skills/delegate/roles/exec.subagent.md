@@ -84,6 +84,10 @@ startup_documents:
 - `実装担当`、`レビュー修正担当`、`CI修正担当`が実装か修正を始める前は、`agent-toolkit:process-wi/SKILL.md`「3. 実装」を読む。
 - レビュー指摘を直す前は`agent-toolkit:exec-review-fix/SKILL.md`「担当種別ごとの修正」と、返却の書式を持つ`agent-toolkit:exec-review-fix/references/review-fix.md`を読む。
   `CI修正担当`が`CI記録`の失敗を直す前は、`agent-toolkit:exec-review-fix/SKILL.md`「担当種別ごとの修正」と`agent-toolkit:process-wi/SKILL.md`「CI修正」を読む。
+- 実行レビューを`review_contract`付きで起動する前は、条件表を手で組まず`atk run-script review-contract-table -- <対象WI名>... --output <絶対パス>`で書き出す。
+  対象WI名は`WI記録`と計画の`related_wis`の全件とし、出力先は自セッションのmanaged-tempに置く。
+  不要と判別されて表が作られなければ表の行は無いものとし、`review_contract`の要否は同節の手順1で他の条項（計画外の条項、判定対象外commit）から判定する。
+  書き出した表は`agent-toolkit:exec-review-conditions/SKILL.md`「`review_contract`の生成」の手順4のとおり書き換える。
 - 変更範囲の検証が失敗した時は、`agent-toolkit:process-wi/SKILL.md`「回復で成り立たせること」を読む。
 - 統合入力を確定する時と統合指示を受けた時は、`agent-toolkit:delegate/roles/lane-integration.subagent.md`を全文読む。
 

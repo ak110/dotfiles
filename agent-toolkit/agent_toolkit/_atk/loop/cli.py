@@ -393,12 +393,17 @@ def cmd_judgment(args: argparse.Namespace) -> int:
     if args.clear:
         if not args.directive_id:
             raise ValueError("外すdirectiveを--id <ID>で指定する")
-        judgment.release_directive(runner.root(), _own_session(), args.directive_id)
-        outcome.report_success(f"判断{args.directive_id}を外した。次の後任の契約から消える")
+        released = judgment.release_directive(runner.root(), _own_session(), args.directive_id)
+        outcome.report_success(f"判断{args.directive_id}を外した（{_summary(released)}）。次の後任の契約から消える")
         return 0
     ident = judgment.add_directive(runner.root(), _own_session(), text)
-    outcome.report_success(f"判断{ident}を記録した。交代の後の後任の契約に載る")
+    outcome.report_success(f"判断{ident}を記録した（{_summary(text)}）。交代の後の後任の契約に載る")
     return 0
+
+
+def _summary(text: str, limit: int = 80) -> str:
+    flat = " ".join(text.split())
+    return flat if len(flat) <= limit else flat[: limit - 1] + "…"
 
 
 def build_periodic_done_parser(parser: argparse.ArgumentParser) -> None:

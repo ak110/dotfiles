@@ -242,6 +242,31 @@ def condition_rows(text: str) -> list[list[str]]:
     return rows
 
 
+_UNESCAPED_PIPE = re.compile(r"(?<!\\)\|")
+_DELIMITER_CELL = re.compile(r":?-+:?")
+
+
+def _overflowing_rows(text: str) -> list[str]:
+    """見出しより欄の多い条件表の行を、位置と`\\|`の書き方とともに示す。  pyfltr: allow-comment
+
+    表の解析は見出しより多い欄を捨てるため、内容の`|`で列が崩れた行は別の理由で拒否される。
+    """
+    errors: list[str] = []
+    width: int | None = None
+    for number, line in enumerate(text.splitlines(), 1):
+        stripped = line.strip()
+        if not stripped.startswith("|"):
+            width = None
+            continue
+        cells = [cell.strip() for cell in _UNESCAPED_PIPE.split(stripped.strip("|"))]
+        if width is None:
+            width = len(cells) if {"WI", "条件番号", "区分", "内容", "出典"}.issubset(cells) else 0
+        elif width and len(cells) > width and not all(_DELIMITER_CELL.fullmatch(cell) for cell in cells):
+            label = f"{cells[0].strip('`')} {cells[1].strip('`')}（{number}行目）"
+            errors.append(f"{label}: 欄が見出しより多い（{len(cells)}/{width}）。内容の`|`は`\\|`と書く")
+    return errors
+
+
 def _quote_range(source: str, name: str) -> tuple[int | None, int]:
     match = re.fullmatch(rf"(?:{re.escape(name)} )?引用([1-9][0-9]*)(?:-([1-9][0-9]*))?", source)
     if match is None:
@@ -311,7 +336,7 @@ def validate(
     original_paths: Mapping[str, pathlib.Path] | None = None,
 ) -> None:
     rows = condition_rows(text)
-    errors: list[str] = []
+    errors: list[str] = _overflowing_rows(text)
     for name, (count, reflection_count) in required.items():
         own = [row for row in rows if row[0] == name]
         major = sum(row[2] == "主要完成状態" for row in own)

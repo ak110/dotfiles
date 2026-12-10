@@ -21,7 +21,7 @@ trap 'rm -rf "$tmpdir"' EXIT
 
 # pre-commit はリポジトリルートから呼び出される前提。
 # .chezmoiroot を読み取り、working-tree と source を明示指定することで
-# chezmoi のデフォルト source (~/.local/share/chezmoi) に依存しない検証を行う
+# chezmoi のデフォルト source (~/.local/share/chezmoi) に依存せず検証する
 # （CI など chezmoi init 未実施の環境でも動作させるため）。
 working_tree="$(pwd)"
 if [ -f "$working_tree/.chezmoiroot" ]; then
@@ -66,7 +66,7 @@ for file in "$@"; do
         ;;
     *.ps1.tmpl)
         if command -v pwsh >/dev/null 2>&1; then
-            # pwsh の Parser で構文チェックのみを実施する。
+            # pwsh の Parser で構文チェックだけを実行する。
             if ! pwsh -NoProfile -NonInteractive -Command "
                     \$ErrorActionPreference = 'Stop'
                     \$tokens = \$null

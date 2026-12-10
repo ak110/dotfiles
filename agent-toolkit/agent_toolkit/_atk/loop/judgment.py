@@ -110,7 +110,7 @@ def add_directive(directory: pathlib.Path, session_id: str | None, text: str) ->
     return ident
 
 
-def release_directive(directory: pathlib.Path, session_id: str | None, ident: str) -> None:
+def release_directive(directory: pathlib.Path, session_id: str | None, ident: str) -> str:
     record = _current_record(directory, session_id)
     rows = list(record.get("directives", []))
     kept = [row for row in rows if row["id"] != ident]
@@ -118,6 +118,7 @@ def release_directive(directory: pathlib.Path, session_id: str | None, ident: st
         raise ValueError(f"記録中の判断に{ident}が無い")
     record["directives"] = kept
     atomic_write(directory / "judgment.json", json.dumps(record, ensure_ascii=False))
+    return next(str(row.get("text", "")) for row in rows if row["id"] == ident)
 
 
 def update(directory: pathlib.Path, session_id: str | None, field: str, text: str) -> None:
