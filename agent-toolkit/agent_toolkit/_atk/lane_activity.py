@@ -393,7 +393,7 @@ def _external_process_paths(*, unresolved: list[tuple[int, Uncertainty]] | None 
             cwd = None
         if cwd is not None:
             yield cwd, f"外部プロセスが使用中: pid={process.pid}"
-        # 所属の分からない別プロセスの取得失敗を、当該レーンの保持条件へ広げない。
+        # 所属の分からない別プロセスの取得失敗を、そのレーンの保持条件へ広げない。
         try:
             argv = process.cmdline()
         except psutil.NoSuchProcess, psutil.AccessDenied:

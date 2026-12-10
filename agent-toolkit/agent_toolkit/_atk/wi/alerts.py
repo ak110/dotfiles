@@ -5,7 +5,7 @@ AWIへの重複投入を防いだうえで`add_entries`へ引き渡す本文を�
 定期実行の失敗は、同じブランチで後に起動した別の起動元（push、別のスケジュール）の実行に隠れないよう、
 GitHubではワークフローとイベントの組ごと、GitLabでは有効なPipeline Scheduleごとに直近の実行を確かめる。
 GitHubのDependabotアラートはprocess-wiの実行ごとの自動コードレビュー監査（`atk review-audit pending`）が扱い、
-本モジュールはAWIを起票しない。GitLabの脆弱性アラート（Dependency Scanning等）は
+本モジュールはAWIを起票しない。GitLabの脆弱性アラート（Dependency Scanningなど）は
 GitLab Ultimateプラン限定機能のため対象外とする。
 """
 
@@ -67,7 +67,7 @@ ALERT_FAILURE_NEXT_ACTION = (
 
 
 class AlertCollectError(RuntimeError):
-    """CI状態の収集中に発生した回復不能な失敗（CLI不在・非ゼロ終了・JSON不正等）。"""
+    """CI状態の収集中に発生した回復不能な失敗（CLI不在・非ゼロ終了・JSON不正など）。"""
 
 
 @dataclasses.dataclass(frozen=True)

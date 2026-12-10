@@ -24,7 +24,7 @@ Codexの失敗の`message`がJSONの`error`オブジェクトを持ち、その`
 モデルIDの拒否は同じ候補で再試行しても解消せず、別候補なら結果が変わる。
 Claudeのモデル不受理は400と自由文の本文で届き、他の不正な要求と区別できないため含めない。
 Claudeでは、Claude Agent SDKが`ResultMessage.api_error_status`へ載せるHTTPステータスのうち429と529を用いる。
-待機方針に該当するClaudeの利用上限はこの判定の例外とし、同じsessionの解除待ちで扱う（`design-agents-runtime-usage-wait.md`）。
+待機方針に当てはまるClaudeの利用上限はこの判定の例外とし、同じsessionの解除待ちで扱う（`design-agents-runtime-usage-wait.md`）。
 候補を変えても結果が変わらない失敗では候補を進めない。
 Claude側で500を対象へ含めないのは、Claude APIの公式なエラーコード表が429を流量制限、529をサーバー側の過負荷とする一方、500をサービス内部の失敗とし、候補の変更で解決するとは限らないためである。
 上限を過ぎてから可用性の失敗が判明した場合は、呼び出し側が同じ起動条件で`start`を呼び直す。

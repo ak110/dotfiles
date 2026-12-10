@@ -516,7 +516,7 @@ MCPサーバーの再起動後と、`show`が`ownership: owner_lost`を示した
 読取権限のある受信側のセッション記録で、宛先、送信時刻、配送された本文を照合する。
 
 - Codexでは、該当する`input_text`の最初の `<atk-auto source="agents-server" kind="delivery">` と最後の `</atk-auto>` の間の行を比べる。
-- 比べる本文は、自由文なら元の`prompt`、定型指示なら`instruction`の行の後に元の`extra_params`を送った順で`項目名: 値`として並べたものとする。
+- 比べる本文には、自由文なら元の`prompt`、定型指示なら`instruction`の行の後に元の`extra_params`を送った順で`項目名: 値`として並べた文字列を使う。
   複数行の値は`項目名:`だけの行の次から各行の前に半角空白2個を付け、`supplement`は前後に空行のある`## 補足`の見出しと本文を含める。
   作業契約の反映を伴う時は、本文末尾の`kind="work-contract-update"`の生成案内を元の指示と区別する。
   役割が入力を展開した場合は、`launch_requests_continuation.py`の`continuation_prompt`から組み立てられる時だけ照合する。

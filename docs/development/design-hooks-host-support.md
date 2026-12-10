@@ -28,7 +28,7 @@ Codex欄の「対応」「部分対応」「非対応」は、Codex 0.154.0の�
 | 個人設定 `PreToolUse/pretooluse` | dotfilesの配布元ファイルと個人の命名規約に基づく編集前のチェック | 対応 | 非対応。dotfiles固有の配布構成を前提とするため、プラグインへ移さない |
 
 Codexはplugin同梱フックの定義が変わると、ユーザーが変更後の定義を再び信頼するまでそのフックを実行しない。
-条件は、`pluginId`が対象pluginと一致し、`source`が`plugin`、`enabled`が`true`、`isManaged`が`false`、`trustStatus`が`untrusted`または`modified`であることとする。
+対象は、`pluginId`が対象pluginと一致し、`source`が`plugin`、`enabled`が`true`、`isManaged`が`false`、`trustStatus`が`untrusted`または`modified`の項目とする。
 全9イベントの登録は案内の条件に含めない。
 他のhookにエラーや承認済みの状態があっても、この条件を満たすhookがあれば案内する。
 再信頼の操作だけではSessionStartの通知を検収できないため、案内は信頼後に新しいセッションを開始して、`atk-mode`の起動を求める通知が届くことを確かめることも求める。

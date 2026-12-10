@@ -15,7 +15,7 @@
 
 `atk lane integrate`・`atk lane report`・`atk lane delete`の検査は、回復不能な実害を防ぐ硬い制約と、エージェントのうっかり対策の2層に分ける。
 硬い制約は、未commit差分の非破壊、主・統合先worktreeと共有・upstream付きbranchの保護、統合先のfast-forward整合、他会話がリース中のWI保護である。
-うっかり対策は、`--reviewed-head`不一致、`WI:` trailer欠落、所有登録の`finalized`要件、未処置WIや稼働プロセス誤検出等である。
+うっかり対策は、`--reviewed-head`不一致、`WI:` trailer欠落、所有登録の`finalized`要件、未処置WIや稼働プロセス誤検出などである。
 既定ではうっかり対策をエラーで止めて再考を促し、コマンドの不具合や誤判定で進行不可になった時は`--force`（任意の`--reason`）で警告へ降格して通過できる。
 手動統合（`git merge --ff-only`・`atk wi adopt`）の後も、`atk lane report --force`でGit上の統合事実を照合して所有登録の`integration.phase`と`processed_wis`を整合させ、後続の`atk lane delete`へ合流できる。
 `atk wi`の状態遷移（`adopt`・`reject`・`return-to-inbox`・`hold`）も個別指定に限り`--force-lease <理由>`でリース不一致検査を警告へ降格できる。

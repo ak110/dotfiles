@@ -11,7 +11,7 @@
 
 `agents_server`が起動した委譲先は、どの実行エンジンでも`atk run-script session-review-prepare -- --agents-session-id <session_id>`が登録簿から記録を解決する。
 Claude CodeとCodexの記録はJSON Linesで、各レコードの時刻の欄は共通して`timestamp`である。
-Codexのファイル名に含まれる`<thread-id>`はUUIDであり、末尾の5区画がthread IDに該当する。
+Codexのファイル名に含まれる`<thread-id>`はUUIDであり、末尾の5区画がthread IDに当たる。
 OpenCodeの記録は読み取り専用で取得され、照会結果の`line`はmessageとpartの順から得た論理位置で、元の表と行IDは`opencode_source`に残る。
 
 コンパクション（会話圧縮）の記録形式は、実行環境（runtime）によって異なる。
