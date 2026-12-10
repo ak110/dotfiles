@@ -634,8 +634,8 @@ def _transition_event(subject: str) -> str | None:
     return None
 
 
-def transition_positions(private_notes: pathlib.Path, paths: list[pathlib.Path]) -> dict[str, tuple[int, str]]:
-    """項目名ごとに、状態遷移のcommitの通し番号（1始まり）と最後の遷移の種類を返す。履歴を読めない項目は含めない。
+def transition_positions(private_notes: pathlib.Path, paths: list[pathlib.Path]) -> dict[str, tuple[int, str]] | None:
+    """項目名ごとに、状態遷移のcommitの通し番号（1始まり）と最後の遷移の種類を返す。履歴を読めなければNone。
 
     返却の記録が、同じ処理回の差し戻しを指すかを時計や件名の並びに依らず確かめるために使う。
     遷移を重ねると番号が増えるため、記録した番号と今の番号が一致し最後が差し戻しなら、その後の遷移は無い。
@@ -645,16 +645,19 @@ def transition_positions(private_notes: pathlib.Path, paths: list[pathlib.Path])
         return {}
     relative = [path.relative_to(private_notes).as_posix() for path in paths]
     names = {path.name for path in paths}
-    result = _git_command.run(
-        ["log", "--format=%x1e%s", "--name-only", "-z", "HEAD", "--", *relative],
-        cwd=private_notes,
-        capture_output=True,
-        text=True,
-        timeout=10.0,
-        recover_stale_lock=False,
-    )
+    try:
+        result = _git_command.run(
+            ["log", "--format=%x1e%s", "--name-only", "-z", "HEAD", "--", *relative],
+            cwd=private_notes,
+            capture_output=True,
+            text=True,
+            timeout=10.0,
+            recover_stale_lock=False,
+        )
+    except OSError, subprocess.SubprocessError:
+        return None
     if result.returncode:
-        return {}
+        return None
     counts: dict[str, int] = dict.fromkeys(names, 0)
     latest: dict[str, str] = {}
     for block in result.stdout.split("\x1e")[1:]:

@@ -32,6 +32,7 @@ from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.wi import mutations as awi_mutations
 from agent_toolkit._atk.wi.mutations import transitions as wi_transitions
 from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
+from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup, _legacy
 from agent_toolkit._testing.lane_support import _create, _invoke, allow_lanes, partially_integrated
@@ -947,6 +948,36 @@ def test_owner_update_before_the_return_does_not_cancel_it(
     code, result, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
 
     assert (code, worktree.exists()) == (0, False), (result, stderr)
+
+
+@pytest.mark.parametrize("failure", ("timeout", "nonzero"))
+def test_history_read_failure_after_the_return_warns_and_keeps_the_return(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None, failure: str
+) -> None:
+    """差し戻しのcommitの後に履歴を読めなくても差し戻しは成功のまま、記録できなかったと警告する。  pyfltr: allow-comment"""
+    _repo, _record, worktree, notes = _settle_later(
+        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "processing"}, selection=False
+    )
+    original = git_command.run
+
+    def fail_history(args: list[str], *rest: Any, **kwargs: Any) -> Any:
+        if args[0] == "log" and "--format=%x1e%s" in args:
+            if failure == "timeout":
+                raise subprocess.TimeoutExpired(args, 10)
+            return subprocess.CompletedProcess(args, 128, "", "fatal: could not read history")
+        return original(args, *rest, **kwargs)
+
+    with monkeypatch.context() as broken:
+        broken.setattr(git_command, "run", fail_history)
+        result = wi_transitions.transition_entries(
+            notes, action="return-to-inbox", filenames=[_RETURNED], now=datetime.datetime.now(datetime.UTC), skip_push=True
+        )
+
+    assert result == [_RETURNED]
+    assert "state: inbox" in wi_entry_files.entry_path(notes, _RETURNED).read_text(encoding="utf-8")
+    assert "返却として残せなかった" in capsys.readouterr().err
+    code, _held, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
+    assert (code, worktree.exists()) == (1, True), stderr
 
 
 def test_delete_keeps_finalized_lane_with_omitted_wi_still_undecided(

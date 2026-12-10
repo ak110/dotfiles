@@ -625,11 +625,17 @@ def record_returns(names: set[str], at: float) -> list[str]:
     最後の遷移が差し戻しでないWIと、履歴を読めないWIは残さない。
     統合中で登録を書けない割当では例外になり、記録の無い割当は回収が従来どおり保持する。 pyfltr: allow-comment
     """
+    rows = [row for row in list_resources()["records"] if names & set(allocation(dict(row["record"]))["lane_wis"])]
+    if not rows:
+        return []
     notes = private_notes.default_private_notes()
     paths = [path for name in sorted(names) if (path := _lease.unique_dated_entry_path(notes, name)) is not None]
-    positions = {name: count for name, (count, event) in _lease.transition_positions(notes, paths).items() if event == "return"}
+    found = _lease.transition_positions(notes, paths)
+    if found is None:
+        raise ValueError("private-notesの履歴を読めず、差し戻しの状態遷移の通し番号を取得できなかった")
+    positions = {name: count for name, (count, event) in found.items() if event == "return"}
     recorded: list[str] = []
-    for row in list_resources()["records"]:
+    for row in rows:
         if not set(positions) & set(allocation(dict(row["record"]))["lane_wis"]):
             continue
         path = pathlib.Path(row["record_path"])
@@ -678,7 +684,7 @@ def settled_wis(record: dict[str, typing.Any], names: set[str]) -> set[str]:
             settled.add(name)
         elif state == "inbox" and name in returned and path is not None:
             inbox.append(path)
-    positions = _lease.transition_positions(notes, inbox)
+    positions = _lease.transition_positions(notes, inbox) or {}
     return settled | {name for name, position in positions.items() if position == (returned[name], "return")}
 
 
