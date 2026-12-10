@@ -3,6 +3,7 @@ import os
 import pathlib
 import re
 from types import SimpleNamespace
+from typing import Any
 
 import playwright.async_api
 import pytest
@@ -20,6 +21,11 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pyli
 )
 
 pytestmark = [pytest.mark.browser]
+
+
+def _detail_value(status: playwright.async_api.Locator, label: str) -> playwright.async_api.Locator:
+    term = status.locator("#process-loop-status-values dt").get_by_text(label, exact=True)
+    return term.locator("xpath=following-sibling::dd[1]")
 
 
 async def _within_status_without_scrolling(status: playwright.async_api.Locator, *labels: str) -> list[str]:
@@ -86,8 +92,11 @@ async def test_status_updates_at_boundary_without_new_utterances(
     state["orchestrators"][0]["started_at"] = at - 10
     state["orchestrators"][1].update(predecessor=_SESSIONS[0], started_at=at - 5)
     state_file.write_text(json.dumps(state), encoding="utf-8")
-    judgment.update(supervisor, _SESSIONS[-1], "lane_reason", "対象が重なる")
-    judgment.update(supervisor, _SESSIONS[-1], "action", "ユーザー判断が必要")
+    judgment.update_lane_reason(supervisor, _SESSIONS[-1], "対象が重なる")
+    # pyfltr: allow-comment 撤去前のオーケストレーターが書いた打ち手（action）が残っていても、要打ち手には出さない。
+    recorded = json.loads((supervisor / "judgment.json").read_text(encoding="utf-8"))
+    recorded["action"] = {"text": "ユーザー判断が必要", "at": at}
+    (supervisor / "judgment.json").write_text(json.dumps(recorded, ensure_ascii=False), encoding="utf-8")
 
     def history(_notes: pathlib.Path, stamp: float, *, observations: bool = False):
         if observations:
@@ -110,6 +119,15 @@ async def test_status_updates_at_boundary_without_new_utterances(
         dict(filename="question.md", kind="uwi", state="inbox", ready=False, answered=False, awaiting_observation=False),
     ]
     monkeypatch.setattr(process_loop_status, "_queue", lambda _ops: records)
+    # pyfltr: allow-comment 旧版のホストの集計は要打ち手に回答待ちのUWIを含むため、その形でも件数の欄と重ねずに描画する。
+    collect = process_loop_status.collect
+
+    def legacy_collect(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        data = collect(*args, **kwargs)
+        data["actions"]["回答待ちのUWI"] = True
+        return data
+
+    monkeypatch.setattr(process_loop_status, "collect", legacy_collect)
     expect = playwright.async_api.expect
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.clock.install()
@@ -124,6 +142,11 @@ async def test_status_updates_at_boundary_without_new_utterances(
         )
         await expect(_summary_value(status, "処理可能なWI")).to_have_text("1件（うち通常のAWI 1件）")
         await expect(_summary_value(status, "回答待ちのUWI")).to_have_text("1件")
+        # pyfltr: allow-comment 回答待ちのUWIは要打ち手に重ねず、件数の欄で強調する。
+        await expect(_summary_value(status, "要打ち手")).not_to_contain_text("回答待ち")
+        await expect(_summary_value(status, "回答待ちのUWI").locator("xpath=..")).to_have_class(
+            re.compile("process-loop-status-attention")
+        )
         await expect(status).to_contain_text("ready 0件、保留 1件、処理中 0件")
         await expect(status).to_contain_text("対象が重なる")
         await expect(status).to_contain_text("現在のレーン構成")
@@ -135,15 +158,14 @@ async def test_status_updates_at_boundary_without_new_utterances(
         await expect(status).to_contain_text("5.00（2コア）")
         # pyfltr: allow-comment 確かめられない要因は内訳の各欄が「未確認」と示すため、要打ち手には並べない。
         await expect(_summary_value(status, "要打ち手")).not_to_contain_text("未確認: ")
-        await expect(status).to_contain_text("ユーザー判断が必要")
+        await expect(status).not_to_contain_text("ユーザー判断が必要")
         await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(texts[-1])
 
         await page.reload()
-        await expect(status).to_contain_text("ユーザー判断が必要")
+        await expect(status).to_contain_text("対象が重なる")
         assert run_times == [at]
         stamp = page.locator("#process-loop-status-at")
         value_before = await stamp.inner_text()
-        judgment.update(supervisor, _SESSIONS[-1], "action", "")
         _record_lanes({"lane-2": ()})
         now = at + 1800
         await page.clock.fast_forward(11_000)
@@ -153,7 +175,6 @@ async def test_status_updates_at_boundary_without_new_utterances(
         )
         await expect(status).to_contain_text("古い記録")
         await expect(status).not_to_contain_text("Claude・予算内の従量課金")
-        await expect(status).not_to_contain_text("ユーザー判断が必要")
         assert run_times == [at, at + 1800]
 
 
@@ -192,13 +213,15 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         (supervisor / "judgment.json").write_text("{broken", encoding="utf-8")
         now = start + 1800
         await page.clock.fast_forward(11_000)
-        # pyfltr: allow-comment 確かめられない要因は列挙せず、該当が無いと言い切らない。
-        await expect(actions).to_have_text("未確認")
+        # pyfltr: allow-comment 判断の記録はレーンを増やさない理由だけを持つため、読めない時はその欄だけを「未確認」にする。
+        await expect(_detail_value(status, "レーンを増やさない理由")).to_have_text("未確認")
+        await expect(actions).to_have_text("なし")
         (supervisor / "judgment.json").write_text("{}", encoding="utf-8")
         records = [dict(kind="awi", ready=True, answered=None)]
         now = start + 3600
         await page.clock.fast_forward(11_000)
         await expect(actions).to_have_text("残りが減らない")
+        await expect(_detail_value(status, "レーンを増やさない理由")).to_have_text("記録なし")
 
         records = []
         now = start + 5400
@@ -211,6 +234,8 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         await expect(status).to_contain_text(
             "採用 未確認（マージ用AWIを含めると 未確認）、統合済み（観測待ち） 未確認、新規 未確認"
         )
+        # pyfltr: allow-comment 確かめられない要因は列挙せず、該当が無いと言い切らない。
+        await expect(actions).to_have_text("未確認")
         await expect(actions).not_to_contain_text("未確認: ")
 
 
@@ -247,6 +272,17 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
             await page.set_viewport_size({"width": width, "height": 640})
             outside = await _within_status_without_scrolling(status, "要打ち手", "稼働中のレーン")
             assert not outside, f"{width}pxで{outside}が状態欄の表示範囲の外にある"
+            # pyfltr: allow-comment 介入・内訳はタッチで押すため、狭い画面でも押せる高さを保つ。
+            for toggle in ("#process-loop-intervene", "#process-loop-status-details"):
+                box = await status.locator(f"{toggle} > summary").bounding_box()
+                assert box and box["height"] >= 24, f"{width}pxで{toggle}の高さが{box}"
+                # pyfltr: allow-comment 広げた範囲の上端と下端の付近を押しても、他の要素に隠れずその操作に当たる。
+                for y in (box["y"] + 1, box["y"] + box["height"] - 1):
+                    hit = await page.evaluate(
+                        "([x, y, selector]) => document.elementFromPoint(x, y)?.closest(selector) !== null",
+                        [box["x"] + box["width"] / 2, y, f"{toggle} > summary"],
+                    )
+                    assert hit, f"{width}pxで{toggle}の高さ{y}を押しても当たらない"
 
         # 要因の多くが未確認になっても、  pyfltr: allow-comment
         # レーンの行と要打ち手の見出しは欄の先頭の表示範囲に残る。  pyfltr: allow-comment

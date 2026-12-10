@@ -192,14 +192,12 @@ async def test_claude_reload_appends_only_when_not_yet_delivered(tmp_path: pathl
         async def query(self, body: str) -> None:
             queries.append(body)
 
-    reloader = cast(Any, SimpleNamespace(resource_root=None, updated=updated))
-    options = type("Options", (), {"plugins": [{"path": str(plugin_root.SERVER_PLUGIN_ROOT)}]})()
+    reloader = cast(Any, SimpleNamespace(plugin_path=plugin_root.SERVER_PLUGIN_ROOT, updated=updated))
     deliveries = ContextDeliveries()
     server = launch_prompts.resource_prefix(deliveries, "server", plugin_root.SERVER_PLUGIN_ROOT, "claude", str(tmp_path))
     for body in (server.apply("初回"), "継続1", "継続2"):
         await claude.ClaudeServerManager._query_with_resources(
             Client(),
-            options,
             reloader,
             str(tmp_path),
             deliveries,
@@ -210,7 +208,6 @@ async def test_claude_reload_appends_only_when_not_yet_delivered(tmp_path: pathl
         deliveries.forget()
         await claude.ClaudeServerManager._query_with_resources(
             Client(),
-            options,
             reloader,
             str(tmp_path),
             deliveries,

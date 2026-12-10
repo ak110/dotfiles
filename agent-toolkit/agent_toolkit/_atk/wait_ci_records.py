@@ -9,7 +9,7 @@ import pathlib
 import re
 import sys
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from agent_toolkit._atk import wait_ci_failed_tests as _failed_tests
 from agent_toolkit._common import next_action as _next_action
@@ -86,10 +86,20 @@ WaitRunListFn = Callable[[str], list[RunRecord] | RunDiscovery]
 JobListFn = Callable[[RunRecord], list[JobRecord]]
 
 
-AncestorCheckFn = Callable[[str], bool]
+@dataclasses.dataclass(frozen=True)
+class FollowTarget:
+    """push先のブランチの先端と、取り消されたrunの対象SHAとの関係。
+
+    `relation`は、先端が対象SHAの子孫なら`descendant`、対象SHAのままなら`same`、
+    対象SHAを祖先に持たない（置き換え・削除）なら`diverged`とする。
+    `follow_shas`は`descendant`の時の後続commit（対象SHAを除き、先端を含む）。  pyfltr: allow-comment
+    """
+
+    relation: Literal["descendant", "same", "diverged"]
+    follow_shas: tuple[str, ...] = ()
 
 
-FollowShasFn = Callable[[str], list[str]]
+FollowTargetFn = Callable[[str], FollowTarget]
 
 
 _NEXT_ACTION_TIMEOUT = "同じ引数で再実行すると待機を続けられる。CIの所要時間が長い場合は`--timeout`を延ばして再実行する"
@@ -117,6 +127,19 @@ _NEXT_ACTION_NO_CI_CONFIG = "CI定義なしとして、ローカル検証の成�
 
 _NEXT_ACTION_CI_EXCLUDED = "ローカル検証の成功を確認し、CI実行対象外の証拠と合わせて公開判定へ進む"
 
+
+_NEXT_ACTION_FOLLOW_DIVERGED = (
+    "push先のブランチが対象SHAを含まなくなった（force pushでの置き換えかブランチの削除）。"
+    "置き換えた主体と理由を確かめ、対象SHAのCI結果が必要なら改めてpushして待機する"
+)
+
+
+_NEXT_ACTION_FOLLOW_REPLACED = (
+    "後続runの完了までに、push先のブランチの先端が判定した後続commitを含まない形に置き換えられた"
+    "（対象SHAへの巻き戻しか、別の子孫への置き換え）。"
+    "置き換えた主体と理由を確かめ、今の先端のCI結果が必要なら、先端のSHAのrunを確かめて"
+    "（取り消し済みなら再実行して）そのSHAで改めて待機する"
+)
 
 _NEXT_ACTION_INTERRUPTED = "同じ引数で再実行すると待機を再開できる"
 

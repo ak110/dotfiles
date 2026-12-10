@@ -173,6 +173,11 @@ def _mock_publications(monkeypatch, repository, responses, *, tag_source=None, b
     return requests
 
 
+def _stage_distribution_name(repository: Path, name: str) -> None:
+    (repository / "pyproject.toml").write_text(f'[project]\nname = "{name}"\ndescription = "配布物"\n', encoding="utf-8")
+    git_repository.run_git(repository, "add", "pyproject.toml")
+
+
 class TestMainSmoke:
     @pytest.mark.parametrize(
         ("repository", "base", "partial", "missing"),
@@ -197,6 +202,7 @@ class TestMainSmoke:
     ) -> None:
         setup_git_repo(tmp_path)
         monkeypatch.chdir(tmp_path)
+        _stage_distribution_name(tmp_path, repository)
         make_commit(tmp_path, "shipped")
         git_repository.run_git(tmp_path, "tag", base)
         make_commit(tmp_path, "not yet distributed")
@@ -230,6 +236,107 @@ class TestMainSmoke:
         assert git_repository.run_git(tmp_path, "show-ref").stdout == before.stdout
         if repository == "pyfltr":
             assert [url.rsplit("/", 1)[-1] for method, url in requests if method == "HEAD"] == [partial, base]
+
+    @pytest.mark.parametrize(
+        ("repository", "state"),
+        [
+            (repo, state)
+            for repo in ("pyfltr", "pytilpack")
+            for state in ("complete", "missing", "sdist-missing", "release-error", "pypi-error")
+        ]
+        + [("pyfltr", "image-missing"), ("pyfltr", "image-error")],
+    )
+    def test_release_base_uses_the_name_declared_by_each_tag(
+        self, tmp_path, monkeypatch, capsys, caplog, repository, state
+    ) -> None:
+        setup_git_repo(tmp_path)
+        monkeypatch.chdir(tmp_path)
+        _stage_distribution_name(tmp_path, repository)
+        make_commit(tmp_path, "old distribution")
+        git_repository.run_git(tmp_path, "tag", "v1.0.0")
+        new_name = repository + "2"
+        _stage_distribution_name(tmp_path, new_name)
+        make_commit(tmp_path, "new distribution")
+        git_repository.run_git(tmp_path, "tag", "-am", "new distribution", "v2.0.0")
+        _stage_distribution_name(tmp_path, "unrelated")
+        make_commit(tmp_path, "later change")
+        (tmp_path / "pyproject.toml").write_text("[project]\nname = false\n", encoding="utf-8")
+        refs = git_repository.run_git(tmp_path, "show-ref").stdout
+        old_url = f"https://pypi.org/pypi/{repository}/1.0.0/json"
+        new_url = f"https://pypi.org/pypi/{new_name}/2.0.0/json"
+        release_url = f"https://api.github.com/repos/ak110/{repository}/releases/tags"
+        responses = {
+            f"{release_url}/v1.0.0": httpx.Response(200, json=_released("v1.0.0")),
+            f"{release_url}/v2.0.0": (
+                httpx.Response(502) if state == "release-error" else httpx.Response(200, json=_released("v2.0.0"))
+            ),
+            old_url: httpx.Response(200, json=_PYPI_FILES),
+            f"https://pypi.org/pypi/{repository}/2.0.0/json": httpx.Response(200, json=_PYPI_FILES),
+            new_url: {
+                "missing": httpx.Response(404),
+                "sdist-missing": httpx.Response(200, json={"urls": _PYPI_FILES["urls"][:1]}),
+                "pypi-error": httpx.Response(503),
+            }.get(state, httpx.Response(200, json=_PYPI_FILES)),
+        }
+        if repository == "pyfltr":
+            responses["https://ghcr.io/token"] = httpx.Response(200, json={"token": "anonymous-read"})
+            for tag in ("v1.0.0", "v2.0.0"):
+                status = {"image-missing": 404, "image-error": 502}.get(state, 200) if tag == "v2.0.0" else 200
+                responses[f"https://ghcr.io/v2/ak110/pyfltr/manifests/{tag}"] = httpx.Response(
+                    status, headers={"Docker-Content-Digest": _DIGEST}
+                )
+        requests = _mock_publications(monkeypatch, repository, responses)
+        with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
+            main()
+        output = capsys.readouterr().out
+        pypi = [url for _, url in requests if url.startswith("https://pypi.org/")]
+        assert git_repository.run_git(tmp_path, "show-ref").stdout == refs
+        if state in {"missing", "sdist-missing", "image-missing"}:
+            assert exc_info.value.code == 0 and pypi == [new_url, old_url]
+            missing = "GHCR v2.0.0" if state == "image-missing" else f"PyPI {new_name}"
+            assert f"部分公開 v2.0.0: 不足 {missing}" in output
+            assert "公開済みタグ: v1.0.0" in output
+            assert "new distribution" in output and "later change" in output
+        elif state == "complete":
+            assert exc_info.value.code == 0 and pypi == [new_url]
+            assert "公開済みタグ: v2.0.0" in output and "later change" in output
+            assert "new distribution" not in output
+        else:
+            assert exc_info.value.code == 1 and pypi == [new_url]
+            assert "リリース要否は未判定" in caplog.text
+            assert all(text not in output for text in ("初回公開", "公開済みタグ:", "未リリースコミット ("))
+
+    @pytest.mark.parametrize(
+        "manifest",
+        [
+            None,
+            b"[project",
+            b"[project]\nversion = '2.0.0'\n",
+            b"[project]\nname = ['pytilpack2']\n",
+            b"[project]\nname = 'pyfltr2'\n",
+            b"[project]\nname = 'pytilpack2'\ndescription = '\xff'\n",
+        ],
+        ids=["missing-file", "invalid-toml", "missing-name", "invalid-type", "wrong-repository", "invalid-utf8"],
+    )
+    def test_unreadable_tag_distribution_name_leaves_release_unconfirmed(
+        self, tmp_path, monkeypatch, capsys, caplog, manifest
+    ) -> None:
+        setup_git_repo(tmp_path)
+        monkeypatch.chdir(tmp_path)
+        if manifest is not None:
+            (tmp_path / "pyproject.toml").write_bytes(manifest)
+            git_repository.run_git(tmp_path, "add", "pyproject.toml")
+        make_commit(tmp_path, "unknown distribution")
+        git_repository.run_git(tmp_path, "tag", "v2.0.0")
+        (tmp_path / "pyproject.toml").write_text("[project]\nname = 'pytilpack2'\n", encoding="utf-8")
+        url = "https://api.github.com/repos/ak110/pytilpack/releases/tags/v2.0.0"
+        requests = _mock_publications(monkeypatch, "pytilpack", {url: httpx.Response(200, json=_released("v2.0.0"))})
+        with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
+            main()
+        output = capsys.readouterr().out
+        assert exc_info.value.code == 1 and requests == [("GET", url)]
+        assert "未確認 PyPI" in output and "リリース要否は未判定" in caplog.text
+        assert all(text not in output for text in ("初回公開", "公開済みタグ:", "未リリースコミット ("))
 
     @pytest.mark.parametrize(
         ("repository", "artifact"),
@@ -280,6 +387,7 @@ class TestMainSmoke:
     def test_tag_is_not_a_stable_release_without_all_artifacts(self, tmp_path, monkeypatch, capsys, state) -> None:
         setup_git_repo(tmp_path)
         monkeypatch.chdir(tmp_path)
+        _stage_distribution_name(tmp_path, "pytilpack")
         make_commit(tmp_path, "tagged change")
         tag = "v1.54.5"
         git_repository.run_git(tmp_path, "tag", tag)
@@ -303,33 +411,38 @@ class TestMainSmoke:
             main()
         assert exc_info.value.code == 0
         value = capsys.readouterr().out
-        missing = "GitHub Release" if state in {"draft", "prerelease"} else "PyPI"
+        missing = "GitHub Release" if state in {"draft", "prerelease"} else "PyPI pytilpack"
         assert f"部分公開 {tag}: 不足 {missing}" in value
         assert "初回公開" not in value and "tagged change" in value
 
-    @pytest.mark.parametrize("unavailable", [False, True])
+    @pytest.mark.parametrize(("old_status", "new_status"), [(404, 404), (404, 200), (404, 502), (502, 404), (200, 404)])
     def test_no_tags_distinguishes_first_release_from_unconfirmed(
         self,
         tmp_path,
         monkeypatch,
         capsys,
         caplog,
-        unavailable,
+        old_status,
+        new_status,
     ) -> None:
         setup_git_repo(tmp_path)
         monkeypatch.chdir(tmp_path)
         make_commit(tmp_path, "init")
-        _mock_publications(
+        requests = _mock_publications(
             monkeypatch,
             "pytilpack",
             {
                 "https://api.github.com/repos/ak110/pytilpack/releases": httpx.Response(200, json=[]),
-                "https://pypi.org/pypi/pytilpack/json": httpx.Response(502 if unavailable else 404),
+                "https://pypi.org/pypi/pytilpack/json": httpx.Response(old_status, json={"urls": []}),
+                "https://pypi.org/pypi/pytilpack2/json": httpx.Response(new_status, json={"urls": []}),
             },
         )
         with patch.object(sys, "argv", ["releaser"]), pytest.raises(SystemExit) as exc_info:
             main()
+        unavailable = old_status != 404 or new_status != 404
         assert exc_info.value.code == int(unavailable)
+        if old_status == 404:
+            assert requests[-1] == ("GET", "https://pypi.org/pypi/pytilpack2/json")
         captured = capsys.readouterr()
         if unavailable:
             assert "要否は未判定" in caplog.text
@@ -340,6 +453,7 @@ class TestMainSmoke:
     def test_incomplete_lookup_does_not_omit_tagged_changes(self, tmp_path, monkeypatch, capsys, caplog) -> None:
         setup_git_repo(tmp_path)
         monkeypatch.chdir(tmp_path)
+        _stage_distribution_name(tmp_path, "pytilpack")
         make_commit(tmp_path, "tagged change")
         git_repository.run_git(tmp_path, "tag", "v1.54.5")
         _mock_publications(
@@ -356,7 +470,7 @@ class TestMainSmoke:
             main()
         assert exc_info.value.code == 1
         captured = capsys.readouterr()
-        assert "確認済み GitHub Release" in captured.out and "未確認 PyPI（HTTP 503）" in captured.out
+        assert "確認済み GitHub Release" in captured.out and "未確認 PyPI pytilpack（HTTP 503）" in captured.out
         assert "要否は未判定" in caplog.text
         assert "公開済みタグ:" not in captured.out and "未リリースコミット (" not in captured.out
 
@@ -365,6 +479,7 @@ class TestMainSmoke:
         local = tmp_path / "local"
         remote = tmp_path / "remote"
         setup_git_repo(local)
+        _stage_distribution_name(local, "pytilpack")
         make_commit(local, "first distributed")
         git_repository.run_git(local, "tag", "v1.0.0")
         make_commit(local, "second distributed")
@@ -419,6 +534,7 @@ class TestMainSmoke:
     ) -> None:
         setup_git_repo(tmp_path)
         monkeypatch.chdir(tmp_path)
+        _stage_distribution_name(tmp_path, "pytilpack")
         make_commit(tmp_path, "first distributed")
         git_repository.run_git(tmp_path, "tag", "v1.0.0")
         make_commit(tmp_path, "second distributed")

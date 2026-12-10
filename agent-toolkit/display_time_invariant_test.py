@@ -47,6 +47,7 @@ _ALLOWED = (
     ("agent-toolkit/agent_toolkit/_hooks/clock_claims.py", '"%Y-%m-%d %H:%M"', "表示形式の申告値との照合"),
     ("agent-toolkit/skills/atk-mode/scripts/append_progress_log.py", '"%Y-%m-%dT%H:%M:%SZ"', "進捗記録の機械向けの時刻"),
     ("agent-toolkit/skills/atk-mode/scripts/session_review_prepare.py", '"%Y-%m-%dT%H:%M:%SZ"', "エージェントへ返すJSONの欄"),
+    ("agent-toolkit/skills/atk-mode/scripts/session_ci_first_runs.py", '"%Y-%m-%dT%H:%M:%SZ"', "外部APIの引数"),
     ("agent-toolkit/agent_toolkit/_agents_server/claude_messages.py", "resets_at_iso()", "APIエラーの状態の欄"),
     ("agent-toolkit/agent_toolkit/_agents_server/codex_reset.py", "resets_at_iso()", "応答のusageLimitと状態の欄"),
     ("agent-toolkit/agent_toolkit/_agents_server/resume_waits.py", "resets_at_iso()", "応答のusageLimitと状態の欄"),

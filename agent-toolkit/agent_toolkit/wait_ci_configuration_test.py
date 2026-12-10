@@ -200,7 +200,6 @@ class TestGitlabCiExclusion:
                 1,
                 repository=repository,
                 ref="refs/heads/main",
-                source_ref="HEAD",
                 baseline_ids=frozenset(),
                 forge="gitlab",
             )
@@ -303,7 +302,6 @@ class TestGitlabCiExclusion:
                 1,
                 repository="group/repo",
                 ref="refs/heads/main",
-                source_ref="HEAD",
                 baseline_ids=frozenset(),
                 forge="gitlab",
                 run_list_fn=(lambda _sha: []) if custom_fetcher in {"run", "both"} else None,

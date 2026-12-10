@@ -175,6 +175,11 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "description": "private-notesを明示的に同期する。\n\n目的: private-notesをupstreamと明示的に同期する。\n利用場面: キュー本文を表示せず、後続操作の前に最新状態だけを取得するとき。\n対象と出力: private-notesへfast-forward同期と既存のlegacy予約移行を適用し、成功時は同期対象の絶対パスを1行だけ表示する。キュー項目の本文は表示しない。\n前提: private-notesが有効なGitリポジトリで、upstreamとfast-forward同期できること。\n復元・後始末: fast-forwardで取得した履歴は通常のGit履歴として残る。失敗時は既存のGit回復手順に従う。",
         "epilog": "実行例:\n\n  atk wi pull",
     },
+    "atk wi reconcile-remote": {
+        "summary": "別ホストが所有する処理中の項目を、所有者のホストの照合で確かめさせる",
+        "description": "別ホストが所有する処理中の項目を、所有者のホストの照合で確かめさせる。\n\n目的: 所有者の生死は所有者のホストだけが判定するため、そのホストで`atk`を動かす主体が居ない間も、終わった担当の項目をinboxへ戻して選定の候補にする。\n利用場面: オーケストレーターが`atk wi list`か`atk status`で、所有者の判定が`other_host`の処理中を見つけたとき。\n対象と出力: このホストで`other_host`と判定した処理中の項目を所有者のホストごとにまとめ、ホスト名が一致する`remote_hosts`の接続先へSSHで接続し、そのホストで`atk wi list --count`を実行させる（Windowsは非昇格で実行する）。そのホストの照合が所有者の終了を確かめた項目を、経緯を`## 着手の解放`へ残してinboxへ戻す。このホストからは他のホストの所有を書き換えない。照合したホストを成功行に書く。対象が無ければ終了コード0、対応する接続先が無いか照合を実行できないホストがあれば、その項目を戻さずに理由を示して終了コード1で終わる。\n前提: `remote_hosts`に所有者のホストへの接続先があり、そのホストに`atk`が導入されていること。\n復元・後始末: 不要。戻った項目は通常のキュー操作で扱う。",
+        "epilog": "実行例:\n\n  atk wi reconcile-remote",
+    },
     "atk wi check-alerts": {
         "summary": "CI失敗を1回確認して新規AWIを投入する",
         "description": "CI失敗を1回確認して新規AWIを投入する。\n\n目的: 常駐監視と共有するCI収集・重複除外・本文生成・保存を1回実行する。CIの失敗を見落とさず、重複なくAWIとして処理へ回す。\n利用場面: process-loopの定期の仕事や、エージェントがprocess-wiの実行途中などにCI失敗を確認するとき。\n対象と出力: --target-repoのローカル作業ツリー、未指定時は現在の作業ツリーを対象とする。GitHubのワークフローとイベント別の直近完了run、GitLabの最新pipelineと有効なPipeline Scheduleを確認し、未投入の失敗をsource=alert-monitor・alert_keys付きのAWIへ保存する。GitHubでは、Issue・PRの取り込みを有効にした登録（`atk config repos`の`github_issues`）に限り、続けてIssue・PRも取り込む。CIの確認と、取り込みを有効にした登録の取り込みは、呼び出しごとに毎回行う。成功行へ投入件数を書き、0件を含め終了コード0で終わる。CIの全体・一部の取得失敗は理由と投入件数を分けて示し、Issue・PRの取り込みの失敗は取り込みの成功行を出さずに理由を示し、どちらも終了コード1で終わる。対象・引数の不正は終了コード2、保存失敗は非0で終わる。\n前提: private-notes、対象のorigin、追跡先またはorigin/HEADとforgeの認証が有効であること。\n復元・後始末: 実行後に終了する。保存したAWIは通常のキュー操作で扱う。process-loop・process-wi・Dependabot監査は起動せず、呼び出す時機は各環境が選ぶ。",
@@ -221,9 +226,9 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop judgment": {
         "summary": "オーケストレーターの判断を記録・取消する",
-        "description": "現在のオーケストレーターが、レーンを増やさない理由、判断が要る打ち手、交代の後も有効な判断を記録する。\n\n目的: オーケストレーターの判断をprocess-loop画面でユーザーが読めるようにし、交代の後も有効な判断を交代の理由によらず後任へ渡す。\n利用場面: オーケストレーターがレーンを増やさないと決めたとき、ユーザーの判断が要る打ち手を示すとき、稼働中のレーンへの指示を改めたか複数のレーンに交代の後も有効な判断を決めたとき（directive）。\n対象と出力: process-loopの状態ディレクトリの`judgment.json`の指定した欄を、500文字以内の本文で置き換える。`lane-reason`には記録時点のレーン一覧も残す。`directive`は置き換えずに1件を足して`dir-<番号>`のIDを示し（20件まで）、スーパーバイザーが後任を起動する時に作業契約`contract.md`の「有効なオーケストレーターの判断」の節へ載せる。\n前提: 現在のオーケストレーターの会話から実行する。他の会話からは失敗し、記録を変えない。\n復元・後始末: `--clear`で同じ欄の記録を取り消す。`directive`は`--clear --id <ID>`で1件を外す。",
+        "description": "現在のオーケストレーターが、レーンを増やさない理由と、交代の後も有効な判断を記録する。\n\n目的: オーケストレーターの判断をprocess-loop画面でユーザーが読めるようにし、交代の後も有効な判断を交代の理由によらず後任へ渡す。\n利用場面: オーケストレーターがレーンを増やさないと決めたとき、稼働中のレーンへの指示を改めたか複数のレーンに交代の後も有効な判断を決めたとき（directive）。\n対象と出力: process-loopの状態ディレクトリの`judgment.json`の指定した欄を、500文字以内の本文で置き換える。`lane-reason`には記録時点のレーン一覧も残す。`directive`は置き換えずに1件を足して`dir-<番号>`のIDを示し（20件まで）、スーパーバイザーが後任を起動する時に作業契約`contract.md`の「有効なオーケストレーターの判断」の節へ載せる。\n前提: 現在のオーケストレーターの会話から実行する。他の会話からは失敗し、記録を変えない。\n復元・後始末: `--clear`で同じ欄の記録を取り消す。`directive`は`--clear --id <ID>`で1件を外す。",
         "epilog": "実行例:\n\n  atk wi process-loop judgment lane-reason --text '変更範囲が重なる'\n"
-        "  atk wi process-loop judgment action --clear\n"
+        "  atk wi process-loop judgment lane-reason --clear\n"
         "  atk wi process-loop judgment directive --text 'lane-13: 起動指示の候補CIの条件を取り消す（根拠: 16:27のユーザーの指摘）'\n"
         "  atk wi process-loop judgment directive --clear --id dir-3",
     },

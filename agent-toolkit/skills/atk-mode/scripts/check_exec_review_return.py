@@ -23,6 +23,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--start-head", default="", help="起動時の入力`開始時のHEAD`（あれば）")
     parser.add_argument("--round", default="1", help="起動時か再レビューの`round`")
     parser.add_argument("--plan", action="append", default=[], help="起動時の入力`計画`の絶対パス（複数なら反復）")
+    parser.add_argument("--review-contract", default="", help="起動時と同じ review_contract")
+    parser.add_argument("--originals", default="", help="起動時に明示した保存WI原本一覧の絶対パス")
+    parser.add_argument("--review-basis", default="", help="起動時の入力 `レビュー基準`")
+    parser.add_argument("--wi-record", default="", help="起動時の入力 `WI記録`")
     parser.add_argument("--rewrite-map", default="", help="再レビューで受けた`rewrite_map`（あれば）")
     args = parser.parse_args(argv)
     try:
@@ -33,6 +37,16 @@ def main(argv: list[str] | None = None) -> int:
     inputs = {"round": args.round, "開始時のHEAD": args.start_head, "rewrite_map": args.rewrite_map}
     if args.plan:
         inputs["計画"] = args.plan[0] if len(args.plan) == 1 else json.dumps(args.plan, ensure_ascii=False)
+    if args.review_contract:
+        inputs["review_contract"] = args.review_contract
+    if args.originals:
+        inputs["評価用WI原本"] = args.originals
+        if not (args.plan or args.wi_record):
+            parser.error("--originals には起動時の --plan または --wi-record が必要")
+    if args.review_basis:
+        inputs["レビュー基準"] = args.review_basis
+    if args.wi_record:
+        inputs["WI記録"] = args.wi_record
     reason = exec_review_reason(text, cwd=str(pathlib.Path(args.cwd).resolve()), inputs=inputs)
     if reason is None:
         print("合格: 受領側と同じ判定で受理される")

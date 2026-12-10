@@ -110,6 +110,7 @@ startup_documents:
 
 `agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
 完成条件証拠を求められた場合だけ、末尾に`agent-toolkit:exec-review-conditions/SKILL.md`「条件別判定行の形式」の判定行を全条件の数だけ書く。
+対象WIが無くても、直接入力の単一条項は `条項1`、契約ファイルの `## 条項N` は各番号で、条項の判定行を1行ずつ書く。
 判定行は初回・再レビュー・後任のどれでも同節の`--emit-template`の雛形から書き、行の名前・番号・原文を変えずに判定と根拠だけを書く。
 固定対象を持つWIでは、`agent-toolkit:exec-review-conditions/SKILL.md`「固定対象の確認」の固定対象証拠の行も置く。
 要約などの地の文は加えず、役割固有の規定行だけを返す。
@@ -125,6 +126,7 @@ startup_documents:
 前回確認版HEAD: <前回のレビューHEADの完全OID|なし>
 再レビュー: <要（範囲・失われる前提・理由）|不要（評価前提の所在）>
 要求外の追加: <なし|原文要求に対応付かない新機能・表示・説明・状態・設定・防御の列挙>
+条項<N>: 達成|未達|根拠不足 — 根拠: <実行結果またはパス:行>
 <WI> 完成条件<N>: 達成|未達|根拠不足 — 根拠: <実行結果またはパス:行>
 <WI> 原文要求<N>「<要求単位の逐語>」: 達成|未達|根拠不足 — 根拠: <実行結果またはパス:行>
 <WI> 引用照合<N>（同じ理由で除外する連続したブロックは<N>-<M>）: 達成|未達|根拠不足|除外 — 根拠: <原文要求行への対応または除外の分類と根拠>
@@ -145,6 +147,9 @@ startup_documents:
   対象worktreeのHEADとbranchは変えず（`git checkout`・`git switch`・`git reset`をしない）、別のHEADで確かめる時は後者の節で作る作業ツリーを使う。
   レーンの担当がその後のcommitをbranchの外へ積み、統合の報告が拒否されるためである。
 - 正式原本は保存後に全文を読み戻し、条件番号と根拠が判定結果と一致しなければ同じ原本へ補う。
-  続けて`atk run-script check-exec-review-return -- <正式原本> --cwd <対象worktree> --start-head <開始時のHEAD> --round <round> --plan <計画>`を実行する。
+  続けて`atk run-script check-exec-review-return -- <正式原本> --cwd <対象worktree> --start-head <開始時のHEAD> --round <round>` に起動時の `計画` の全要素を各 `--plan` で反復して渡し、実行する。
+  契約があれば同じものを `--review-contract` に渡す。
+  起動時に `レビュー基準` と `WI記録` があれば、契約の有無によらず `--review-basis` と `--wi-record` で渡す。
+  保存版を指定されたら、同じ一覧を `--originals` に渡す。
   受領側と同じ判定でHEAD・管理表・読者の対象・走査記録を確かめるため、通るまで同じ原本を直してから返す。
 - 見つけた指摘候補は実害の大小で除かずに管理表へ登録し、採否は起動元に任せる（差分外・担当範囲外の候補はスキル本文の走査記録の区分に従う）。

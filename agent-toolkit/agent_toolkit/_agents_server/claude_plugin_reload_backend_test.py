@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import json
 import pathlib
+import shutil
 import subprocess
 from types import SimpleNamespace
 from typing import Any, cast
@@ -11,12 +12,221 @@ import claude_agent_sdk
 import psutil
 import pytest
 
-from agent_toolkit._agents_server import claude, claude_plugins, claude_stream, launch_prompts, launch_requests
+from agent_toolkit._agents_server import (
+    claude,
+    claude_plugins,
+    claude_stream,
+    launch_prompts,
+    launch_requests,
+    plugin_root,
+    service_io,
+    service_rpc,
+)
+from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.agents_server_support import AssistantMessage, ManualObserver, QueueClaudeClient, ResultMessage
 
 # 所有loopと実helperの接続、およびSDK制御リクエストの故障境界を直接検証する。
 # pylint: disable=protected-access
+
+
+@pytest.mark.parametrize("layout", ["version", "content", "content-stale", "content-catalogue-ahead"])
+@pytest.mark.asyncio
+async def test_adopted_cli_reloads_at_its_original_launch_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, layout: str
+) -> None:
+    def make_plugin(name: str, version: str) -> pathlib.Path:
+        root = tmp_path / name
+        (root / ".claude-plugin").mkdir(parents=True)
+        (root / ".claude-plugin/plugin.json").write_text(
+            json.dumps({"name": "agent-toolkit", "version": version}), encoding="utf-8"
+        )
+        (root / "skills").mkdir()
+        return root
+
+    def release(number: int) -> tuple[pathlib.Path, pathlib.Path]:
+        version = f"{number}.0.0"
+        if layout == "version":
+            root = make_plugin(version, version)
+            return root, root
+        source = make_plugin(f"releases/content-{number}/agent-toolkit", version)
+        shared = make_plugin(f"shared-{number}/agent-toolkit", version)
+        (shared.parent / plugin_root._SHARED_MARKER).write_text(
+            json.dumps({"root_name": shared.name, "source": str(source)}), encoding="utf-8"
+        )
+        return source, shared
+
+    started_version = 2 if layout in {"content-stale", "content-catalogue-ahead"} else 1
+    old_source, old_root = release(1)
+    new_source, new_root = release(started_version + 1)
+    later_source, _ = release(started_version + 2)
+    basics = tmp_path / "agent-basics"
+    (basics / ".claude-plugin").mkdir(parents=True)
+    (basics / ".claude-plugin/plugin.json").write_text('{"name":"agent-basics"}', encoding="utf-8")
+    (basics / "skills").mkdir()
+    installed = old_source if started_version == 1 else release(2)[0]
+    if started_version == 2:
+        published = new_source if layout == "content-catalogue-ahead" else installed
+        catalogue = tmp_path / ".claude-plugin/marketplace.json"
+        catalogue.parent.mkdir()
+        catalogue.write_text(
+            json.dumps(
+                {"name": "mine", "plugins": [{"name": "agent-toolkit", "source": str(published.relative_to(tmp_path))}]}
+            ),
+            encoding="utf-8",
+        )
+    options_builder = claude._build_options
+    starting_root = old_root
+    reloaders: list[claude_plugins.ClaudePluginReloader] = []
+    reloaded = asyncio.Queue()
+    checked = asyncio.Event()
+    broker = ResourceBroker("old")
+    clients = []
+    ended = asyncio.Event()
+
+    def boundary(_session: Any, client: Any) -> None:
+        client.pause()
+        clients.append(client)
+        ended.set()
+
+    def build_options(*args: Any, **kwargs: Any) -> Any:
+        options = options_builder(*args, **kwargs)
+        options.plugins = [{"type": "local", "path": str(starting_root)}]
+        return options
+
+    class Reloader(claude_plugins.ClaudePluginReloader):
+        async def prepare(self) -> None:
+            await super().prepare()
+            shutil.copytree(basics, pathlib.Path(self.options["plugins"][0]["path"]).parent / "agent-basics")
+            reloaders.append(self)
+
+        def _inventory(self) -> list[claude_plugins._InstalledPlugin | claude_plugins._WatchPlugin]:
+            return [claude_plugins._InstalledPlugin(id="agent-toolkit@mine", installPath=str(installed))]
+
+        async def reload(self, client: Any) -> dict[str, Any]:
+            try:
+                return await super().reload(client)
+            finally:
+                checked.set()
+
+    class Client(QueueClaudeClient):
+        def __init__(self, options: Any) -> None:
+            super().__init__(
+                [
+                    [
+                        claude_agent_sdk.SystemMessage("init", {"session_id": "reload-adoption"}),
+                        claude_agent_sdk.SystemMessage("session_state_changed", {"state": "running"}),
+                        claude_agent_sdk.ResultMessage(
+                            "success", 1, 1, False, 1, "reload-adoption", result="状態: completed\n結果: 初回"
+                        ),
+                        claude_agent_sdk.SystemMessage("session_state_changed", {"state": "idle"}),
+                    ],
+                    [
+                        claude_agent_sdk.SystemMessage("session_state_changed", {"state": "running"}),
+                        claude_agent_sdk.ResultMessage(
+                            "success", 1, 1, False, 1, "reload-adoption", result="状態: completed\n結果: 後続"
+                        ),
+                        claude_agent_sdk.SystemMessage("session_state_changed", {"state": "idle"}),
+                    ],
+                ]
+            )
+            self.launch_path = pathlib.Path(options.plugins[0]["path"])
+            launch_version = json.loads((self.launch_path / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))[
+                "version"
+            ]
+            assert launch_version == f"{started_version}.0.0"
+            self._query = SimpleNamespace(_send_control_request=self.control)
+
+        async def connect(self, prompt: Any = None) -> None:
+            assert prompt is None
+            await super().connect()
+
+        async def query(self, prompt: str, session_id: str = "default") -> None:
+            assert session_id == "default"
+            await super().query(prompt)
+
+        async def get_context_usage(self) -> dict[str, int]:
+            return {"total_tokens": 0, "max_tokens": 200000}
+
+        async def control(self, request: dict[str, Any], **_kwargs: Any) -> dict[str, Any]:
+            assert request == {"subtype": "reload_plugins"}
+            manifest = json.loads((self.launch_path / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+            reloaded.put_nowait(manifest["version"])
+            return {"plugins": [{**manifest, "path": str(self.launch_path)}], "error_count": 0}
+
+    async def request(_origin: dict, name: str, params: dict) -> Any:
+        return await getattr(broker, name)(**params)
+
+    monkeypatch.setattr(claude, "_build_options", build_options)
+    monkeypatch.setattr(claude_stream, "ClaudePluginReloader", Reloader)
+    monkeypatch.setattr(claude_plugins.watchdog.observers, "Observer", ManualObserver)
+    monkeypatch.setattr(service_rpc, "request", request)
+    async with (
+        claude.ClaudeServerManager(client_factory=Client) as first,
+        claude.ClaudeServerManager(client_factory=lambda _options: pytest.fail("既存CLIを再起動した")) as second,
+    ):
+        with service_io.bind(service_io.Runtime("old", {"generation": "old"}, broker, boundary=boundary)):
+            session = await first.start("初回", str(tmp_path))
+            await asyncio.wait_for(ended.wait(), timeout=5)
+            await asyncio.gather(*tuple(first._tasks))
+        client = clients[0]
+        descriptor = await client.detach()
+        assert await client.resource.operation("transfer", expected_owner="old", new_owner="new")
+        starting_root = new_root
+        with service_io.bind(service_io.Runtime("new", {"generation": "new"}, ResourceBroker("new"))):
+            await second.adopt_session(session, descriptor, {})
+        installed = new_source
+        reloaders[0].mark_changed()
+        if len(reloaders) > 1:
+            reloaders[1].mark_changed()
+        await asyncio.wait_for(checked.wait(), timeout=5)
+        assert "claude_plugin_reload_failed" not in caplog.text
+        assert await asyncio.wait_for(reloaded.get(), timeout=5) == f"{started_version + 1}.0.0"
+        installed = later_source
+        reloaders[0].mark_changed()
+        assert await asyncio.wait_for(reloaded.get(), timeout=5) == f"{started_version + 2}.0.0"
+        assert (await second.send_message(session, "後続"))["delivery"] == "reply_started"
+        async with second._condition:
+            await asyncio.wait_for(second._condition.wait_for(lambda: session.result_available), timeout=5)
+        assert session.agent_message == "状態: completed\n結果: 後続"
+        assert "claude_plugin_reload_failed" not in caplog.text
+    assert not broker._resources
+    assert len(reloaders) == 1
+    assert json.loads((old_root / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))["version"] == "1.0.0"
+
+
+@pytest.mark.parametrize("unmatched", ["checkout", "ambiguous"])
+@pytest.mark.asyncio
+async def test_held_plugin_keeps_explicit_input_without_unique_matching_install(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, unmatched: str
+) -> None:
+    explicit = tmp_path / "shared/agent-toolkit"
+    checkout = tmp_path / "develop/agent-toolkit"
+    old_install = tmp_path / "releases/previous/agent-toolkit"
+    current = tmp_path / "releases/current/agent-toolkit"
+    for root in (explicit, checkout, old_install, current):
+        (root / ".claude-plugin").mkdir(parents=True)
+        (root / ".claude-plugin/plugin.json").write_text('{"name":"agent-toolkit","version":"1.0.0"}', encoding="utf-8")
+    (explicit.parent / plugin_root._SHARED_MARKER).write_text(
+        json.dumps({"root_name": explicit.name, "source": str(checkout if unmatched == "checkout" else old_install)}),
+        encoding="utf-8",
+    )
+    catalogue = tmp_path / ".claude-plugin/marketplace.json"
+    catalogue.parent.mkdir()
+    catalogue.write_text(
+        json.dumps({"name": "mine", "plugins": [{"name": "agent-toolkit", "source": str(current.relative_to(tmp_path))}]}),
+        encoding="utf-8",
+    )
+    installed = [claude_plugins._InstalledPlugin(id="agent-toolkit@mine", installPath=str(current))]
+    if unmatched == "ambiguous":
+        installed.append(claude_plugins._InstalledPlugin(id="agent-toolkit@other", installPath=str(checkout)))
+    monkeypatch.setattr(claude_plugins.ClaudePluginReloader, "_inventory", lambda _self: installed)
+    monkeypatch.setattr(claude_plugins.watchdog.observers, "Observer", ManualObserver)
+
+    options = {"cwd": str(tmp_path), "plugins": [{"type": "local", "path": str(explicit)}]}
+    async with claude_plugins.ClaudePluginReloader(options, asyncio.get_running_loop()) as reloader:
+        assert reloader.plugin_path == explicit
+        assert reloader.resource_root is None
 
 
 @pytest.mark.parametrize("versioned_input", [False, True])

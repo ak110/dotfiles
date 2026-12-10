@@ -224,8 +224,13 @@ def _exec_review_inputs(session: SessionState) -> dict[str, str] | None:
         inputs = task_documents.task_prompt_inputs(session.prompt)
     except ActionableError:
         return None
-    if any(followup.strip().startswith("再レビューせよ") for followup in session.followup_prompts):
-        inputs["round"] = "2"
+    for followup in session.followup_prompts:
+        lines = named_followup_body(followup).strip().splitlines()
+        if lines and lines[0] == "再レビューせよ":
+            params = task_documents.parse_named_inputs(lines[1:])
+            inputs["round"] = params.get("round", "2")
+            if "review_contract" in params:
+                inputs["review_contract"] = params["review_contract"]
     return inputs
 
 

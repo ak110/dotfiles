@@ -7,7 +7,6 @@ import contextlib
 # Codexだけを使う場合はClaude Agent SDKを読み込まない。
 # pylint: disable=import-outside-toplevel
 import logging
-import pathlib
 import re
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -60,8 +59,7 @@ class ClaudeTurns(ClaudeRuntime):
     @staticmethod
     async def _query_with_resources(
         client: Any,
-        options: Any,
-        reloader: ClaudePluginReloader,
+        reloader: ClaudePluginReloader | SdkResource,
         cwd: str,
         deliveries: ContextDeliveries,
         body: str,
@@ -70,8 +68,8 @@ class ClaudeTurns(ClaudeRuntime):
         # 管理サービスの配布物と子が再読込する役割資源は寿命が異なるため、最新の参照先を入力へ添える。  pyfltr: allow-comment
         # managerの前置は差し替え、前置の無い入力へは再読込後の本文が未送達の時だけ追記する。  pyfltr: allow-comment
         prefix = None
-        root = reloader.resource_root or pathlib.Path(options.plugins[0]["path"])
-        if root != plugin_roots.SERVER_PLUGIN_ROOT or reloader.updated:
+        root = reloader.plugin_path
+        if root is not None and (root != plugin_roots.SERVER_PLUGIN_ROOT or reloader.updated):
             match = _RESOURCE_BLOCK.search(body)
             prefix = await run_file_operation(
                 resource_prefix, deliveries, "reload", root, "claude", cwd, required=match is not None
@@ -175,7 +173,7 @@ class ClaudeTurns(ClaudeRuntime):
         iterator: Any,
         *,
         query: Callable[..., Awaitable[None]] | None = None,
-        reloader: ClaudePluginReloader | None = None,
+        reloader: ClaudePluginReloader | SdkResource | None = None,
     ) -> Any:
         command_kind, prompt, future, child_delivery = command
         if command_kind == "plugin_reload":
