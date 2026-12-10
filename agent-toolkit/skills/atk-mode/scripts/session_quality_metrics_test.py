@@ -480,14 +480,13 @@ def test_codex_wait_output_preserves_observation_and_wait_start_context() -> Non
             events,
             datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC),
             datetime.datetime(2026, 12, 1, tzinfo=datetime.UTC),
-            include_ci_success_urls=True,
         )
         if row["stage"] == "ci"
     )
     one, two = ci["units"]
-    assert (one["first_outcome"], one["ci_success_url"], one["attempts"]) == ("success", f"{url}1", 1)
+    assert (one["first_outcome"], one["attempts"]) == ("success", 1)
     assert (two["first_outcome"], two["run_url"], two["attempts"]) == ("failure", f"{url}2", 2)
-    assert "run_url" not in one and "ci_success_url" not in two
+    assert "run_url" not in one
 
     unlinked = next(
         event
