@@ -3,7 +3,7 @@ name: review-session-weekly
 user-invocable: false
 description: >
   `review-session`の週次のモード（meta・research・architecture・ui-sweep）で、
-  メタ分析、外部情報の調査、設計の点検、画面の巡回と、結果の報告用UWIの保存を行う時に使う。
+  メタ分析、外部情報の調査、設計の点検、画面の巡回と、結果の報告用UWIの保存を進める時に使う。
 ---
 
 # セッション点検の週次手順

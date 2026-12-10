@@ -1,7 +1,7 @@
 # agent-toolkitの接続設定
 
 agent-toolkitは、サブスクリプション・APIクレジット・従量課金APIの3種類の接続を役割ごとに自動で使い分ける。
-本書では、接続種別の概要と使い分け、起動ごとの明示指定、認証の用意、緊急時の従量課金許可、委譲先の上限設定を説明する。
+接続種別の概要と使い分け、起動ごとの明示指定、認証の用意、緊急時の従量課金許可、委譲先の上限設定をまとめる。
 具体的な設定例は[接続の設定例](claude-code-connection-examples.md)を参照。
 
 認証の所在は`atk serve`の「設定」→「接続・資格情報」から、従量課金の週予算は[利用枠画面](claude-code-settings.md#設定の共有)から変更できる（画面を使えない場合は`atk config set`を使う）。
@@ -98,7 +98,7 @@ atk config temporary set codex_usage_limit_wait never
 atk config temporary show
 ```
 
-解除は`atk config temporary clear`で行う（通常設定へ戻る）。
+`atk config temporary clear`で解除すると通常設定へ戻る。
 設定変更だけで実行中CLIの接続は変わらず次の継続境界から適用され、モデルの一時指定だけでは従量課金やreset消費を許可しない。
 仕事の社内プロキシ実値や認証情報はリポジトリへ保存しない。
 

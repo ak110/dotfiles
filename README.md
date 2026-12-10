@@ -83,9 +83,9 @@ winget install twpayne.chezmoi && chezmoi init ak110 --source=%USERPROFILE%\dotf
 | Claude Code・Codex・Antigravity・OpenCode・Gemini CLI・Herdr、プラグイン・MCP・statusline | 導入 | 導入を省く |
 | dotnet・node・pnpm・rust・gcloud・aws-cdk、開発用linter・formatter | 導入 | 導入を省く |
 
-Windows x64のfullモードでシンボリックリンクを作る特権がない場合、通常の更新はgcloudの導入・更新だけを見送り、導入済みのgcloudは削除しない。
-更新先のgcloudが未導入で`gcloud`が見つからない場合は、`mise ls --installed gcloud`で導入済みのgcloudのバージョンを調べる。
-`mise exec gcloud@590.0.0 -- gcloud --version`のようにバージョンを指定して導入済みのgcloudを使える（`590.0.0`は導入済みのgcloudのバージョンに置き換える）。
+Windows x64のfullモードでシンボリックリンクを作る特権がない場合、通常の更新はgcloudの導入・更新だけを見送り、導入済み分は削除しない。
+`gcloud`が見つからない場合は、`mise ls --installed gcloud`で導入済みのバージョンを調べる。
+`mise exec gcloud@590.0.0 -- gcloud --version`のようにバージョンを指定して実行できる（`590.0.0`は確認したバージョンへ置き換える）。
 私用端末では許可されている場合に[Google公式のユーザー単位の導入](https://docs.cloud.google.com/sdk/docs/downloads-interactive)を検討する。
 組織管理端末では承認済みの導入経路を利用するか、管理者に相談する。
 更新は端末の権限やOS設定を変更しない。
@@ -100,15 +100,15 @@ update-dotfiles --mode minimal
 update-dotfiles --mode full
 ```
 
-どちらのモードでも、通常の`update-dotfiles`の更新のたびに不要なツールと整理可能なキャッシュを削除する。
+どちらのモードでも、通常の`update-dotfiles`のたびに不要なツールと整理可能なキャッシュを削除する。
 minimalでは対象外の導入済みツールを削除する。
 fullでは他のプロジェクトの設定と稼働中のプロセスが必要とするツールの版を保持する。
-minimalでは共有ランタイム領域とAIエージェントの実体も対象となる。
+minimalでは共有ランタイム領域とAIエージェントの実体も削除対象になる。
 Claude CodeとCodexの設定・会話履歴は保持する。
 使用中のエージェントや旧Python環境を検出した場合は保持し、終了後に`update-dotfiles`を再実行すると整理する旨を案内する。
 fullの通常更新では共有Python依存環境を保持し、どちらのモードでも使用中の旧環境は削除しない。
 
-miseが導入するコマンドと同じ名前のコマンドをdotfiles外で導入している場合、`update-dotfiles`はmiseが同じ名前のコマンドを解決できる場合に、導入元の手順で削除する。
+dotfiles外で導入したコマンドと同名のコマンドをmiseが解決できる場合、`update-dotfiles`は導入元の手順で削除する。
 対象はWinGetのportable導入、npmのグローバル導入、pnpmのstandalone導入（`PNPM_HOME`とその環境変数・PATHの登録）である。
 管理者権限が要る導入（Program Filesなど）は削除せず、Windowsでmiseで管理する同名のコマンドより先にPATHにある場合に削除を案内する。
 
@@ -118,7 +118,7 @@ miseが導入するコマンドと同じ名前のコマンドをdotfiles外で�
 update-dotfiles
 ```
 
-更新が失敗したときや、直近の更新で何が実行されたかを確認したいときは、直近1回の実行の保存ログを表示する。
+更新が失敗したときや直近の実行内容を確認したいときは、直近1回の保存ログを表示する。
 
 ```bash
 update-dotfiles logs

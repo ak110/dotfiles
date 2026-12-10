@@ -327,7 +327,7 @@ register_start_request_tools(mcp)
 @mcp.tool(
     name="transfer_ownership",
     title="委譲先の所有を引き取る",
-    description="実行中の作業を止めず、待機・追送・停止を行う委譲元を呼出元へ移す。",
+    description="実行中の作業を止めず、待機・追送・停止を担う委譲元を呼出元へ移す。",
     annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True),
     structured_output=True,
 )
@@ -461,7 +461,7 @@ async def send_to_user(
         _LOG.exception("報告の取得案内を作成できない")
         guidance = (
             "報告の案内を取得できなかった。報告した改善点は原因と影響を確かめてその場で是正するか、是正しない理由と担当を報告へ書く。"
-            "報告した逸脱は`agent-basics:bugfix`を起動して診断と是正を行う。"
+            "報告した逸脱は`agent-basics:bugfix`を起動して診断・是正する。"
         )
 
     visible = normalize_completion_message(message) if kind == COMPLETION_KIND else message

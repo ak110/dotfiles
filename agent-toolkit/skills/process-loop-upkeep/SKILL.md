@@ -66,7 +66,7 @@ CI失敗のAWIは原因に合う担当（CI修正）へ、取り込んだIssue�
 
 続けて`atk wi process-loop status`の件数と、`atk status`の「見込み超過」「未確認」の全件（レーンと止まっている工程）を読み、`agent-toolkit:process-loop/SKILL.md`「処理量の目標と未達時の処置」に従う。
 
-着手する候補が無かった時に限り、CIと同じ対象のうちGitHubのリポジトリで`agent-toolkit:process-wi/SKILL.md`「オーケストレーターの手順」を行う。
+着手する候補が無かった時に限り、CIと同じ対象のうちGitHubのリポジトリで`agent-toolkit:process-wi/SKILL.md`「オーケストレーターの手順」を進める。
 
 ### 公開待ちと放置されたレーン（`publication`）
 

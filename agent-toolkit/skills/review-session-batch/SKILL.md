@@ -3,7 +3,7 @@ name: review-session-batch
 user-invocable: false
 description: >
   複数セッションの非同期振り返り（`review-session batch`）を手動で起動する時と、
-  起動されたbatchのメインが対象ごとの分析、横断の集計、AWIの起草、報告用UWIの保存、分析完了の記録を行う時に使う。
+  起動されたbatchのメインが対象ごとの分析、横断の集計、AWIの起草、報告用UWIの保存、分析完了の記録を進める時に使う。
 ---
 
 # 複数セッションの非同期振り返り
@@ -47,7 +47,7 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
    終了を確かめられない回は起動し直さず`起動済み`の記録に理由を添えて引き継ぐ（`agent-toolkit:run-commands/SKILL.md`「待機とバックグラウンド実行」）。
    目標の所要では打ち切らず、必須の上限で終わった時か終了して結果が無い時に延ばして一度起動し直し所要を記録し、なお無ければ欄を結果なしの`確定`とする。
    止まったかはCPU累積時間・子の資源使用・終了状態の進みで、外部の応答待ち（`gh api`など）はその上限で判断し、止まったら経過時間と観測を欄に添える。
-2. 未完了の対象ごとに`agent-toolkit:review-session/SKILL.md`の工程2〜4を行う。
+2. 未完了の対象ごとに`agent-toolkit:review-session/SKILL.md`の工程2〜4を進める。
    記録にある各対象の`conversation_path`を通読し、`reference_document`があれば読む。
    同じ原因をセッション横断で整理し、対象IDと候補IDの組で出典を保つ。
    対象の行に結論と状態を書いてから、次の対象の`conversation_path`を読む。

@@ -58,7 +58,7 @@ def _add_wi_add_parser(sub: Any) -> None:
         help=(
             "`atk wi show --all`の出力形式で複数エントリを一括登録する。"
             "移行・復元用途であり、frontmatter・本文を原文保持で取り込み"
-            "（target_commitの再取得・UWI見出しの再生成を行わない）、"
+            "（target_commitの再取得・UWI見出しの再生成はしない）、"
             "ファイル名は取り込み先と衝突しない限り元名を維持する。"
             "対象リポジトリは各エントリのfrontmatterのtarget_repoだけを用いる。"
             "--type・--scope・--question-type・--choices・--depends-on・"
@@ -120,7 +120,7 @@ def _add_wi_add_parser(sub: Any) -> None:
         "--dry-run",
         action="store_true",
         help=(
-            "本文と引数の検証だけを行い、private-notes、remoteおよび対象リポジトリのいずれも変更せずに終了する。"
+            "本文と引数の検証だけにとどめ、private-notes、remoteおよび対象リポジトリのいずれも変更せずに終了する。"
             "原稿ごとの冒頭抜粋を標準出力とmanaged-tempへ出し、AWIでは先送りの候補を標準出力へ示す。"
             "--opening-outputが無い時の冒頭抜粋は「出力保存先:」と同じディレクトリに置き、"
             "単一原稿ではdraft-opening.md、複数原稿では--body-fileの入力順に1から数えたdraft-opening-<番号>.mdとする。"
@@ -428,7 +428,7 @@ def _add_mq_edit_parsers(sub: Any) -> None:
         "--draft-base",
         nargs=2,
         metavar=("BRANCH", "OID"),
-        help="AWIを調べ直した宛先ブランチと完全OID。投入時と同じ基点の照合を行い、target_commitに記録する。",
+        help="AWIを調べ直した宛先ブランチと完全OID。投入時と同じ基点で照合し、target_commitに記録する。",
     )
     edit.add_argument("--force", action="store_true", help="--draft-baseの拒否を警告に変えて指定した基点を記録する。")
     edit.add_argument(
