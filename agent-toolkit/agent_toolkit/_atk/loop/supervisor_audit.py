@@ -17,9 +17,11 @@ from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_TIMEOUT_SECONDS,
     LAUNCH_TIMEOUT_SECONDS,
     Operations,
+    SessionInfo,
     State,
 )
 from agent_toolkit._atk.loop.supervisor_streaks import FailureStreaks
+from agent_toolkit._common import quota_failure
 from agent_toolkit._common.atomic_file import atomic_write
 
 AUDIT_QUERY = "audit_query"
@@ -32,6 +34,8 @@ class Audits(FailureStreaks):
     directory: pathlib.Path
     ops: Operations
     state: State
+    _orchestrator_seen: tuple[str, SessionInfo] | None = None
+    """この点検で照会したオーケストレーターと結果。点検の始めに消し、同じ点検の照会を1回にする。  pyfltr: allow-comment"""
 
     if TYPE_CHECKING:
 
@@ -82,6 +86,10 @@ class Audits(FailureStreaks):
             undelivered = any(not item.get("quiet") for item in st.pending)
             if now - since < AUDIT_INTERVAL_SECONDS or (st.last_wake_at < since and not undelivered):
                 return
+            # 解除待ちの間は監査役も同じ上限で失敗するため、解除の後の点検で起動する。  # pyfltr: allow-comment
+            quota = self._orchestrator_info().quota
+            if quota is not None and quota.kind == quota_failure.USAGE_LIMIT:
+                return
             st.audit_started_at = now
             st.audit_launching = True
             self._save()
@@ -106,6 +114,19 @@ class Audits(FailureStreaks):
         st.audit_attempt += 1
         st.audit_launching = False
         self._save()
+
+    def _orchestrator_info(self) -> SessionInfo:
+        """オーケストレーターの照会結果。同じ点検で照会済みならそれを返す。  pyfltr: allow-comment
+
+        監査役の判定と点検の本体が同じ時点の状態を読み、照会を1点検に1回へ保つ。
+        """
+        orchestrator = self.state.orchestrator
+        assert orchestrator is not None
+        seen = self._orchestrator_seen
+        if seen is None or seen[0] != orchestrator:
+            seen = (orchestrator, self.ops.info(orchestrator))
+            self._orchestrator_seen = seen
+        return seen[1]
 
     def _reap_audits(self, now: float) -> None:
         """見限った起動から後で現れた監査役を破棄する。監査役は常に1つにする。

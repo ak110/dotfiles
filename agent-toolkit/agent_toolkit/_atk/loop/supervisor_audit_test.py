@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import datetime
 import pathlib
 import re
 
@@ -207,3 +208,26 @@ def test_only_the_nothing_line_itself_makes_an_audit_quiet(tmp_path: pathlib.Pat
     supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 30, "gen-1")
     assert len(ops.sent) == sent + 1, "伝言を引用しただけの返却は伝言ありとして起こす"
     assert supervisor_records.AUDIT_LINE_FINDINGS in ops.sent[-1][1]
+
+
+def test_audit_waits_while_the_orchestrator_waits_for_the_usage_limit(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """2026-12-10、5時間枠の解除待ちの間に監査役を4回起動し、全て同じ上限で失敗した。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    interval = supervisor_records.AUDIT_INTERVAL_SECONDS
+    resets = NOW + 3 * interval
+    error = {
+        "type": "usage_limit",
+        "limit_type": "five_hour",
+        "resets_at": datetime.datetime.fromtimestamp(resets, datetime.UTC).isoformat(),
+    }
+    waiting = supervisor_records.quota({"status": "running", "engine": "claude", "api_error": error})
+    assert waiting is not None
+    ops.quota[orchestrator] = waiting
+    for at in (NOW + interval, NOW + 2 * interval, resets - 1):
+        supervisor.step(at, "gen-1")
+    assert not _audits(ops), "解除待ちの間は間隔を過ぎても起動しない"
+    assert supervisor.state.orchestrator == orchestrator
+
+    del ops.quota[orchestrator]
+    supervisor.step(resets + 60, "gen-1")
+    assert _audits(ops) == ["audit:0"], "解除待ちが終わった最初の点検で起動する"

@@ -1,5 +1,5 @@
 ---
-verified-digest: e7be24838305f1b73261666b33cc794abfad76b733386b750ef288e4456a9ec5
+verified-digest: 2988ecfe021cf515cb5dfe27cdbe80fe9174fcc1d2e05959098d0269d584b60a
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -84,9 +84,9 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --
 
 | 範囲 | 点検の回数 | 出来事と失敗の数 | 状態 | 実行した点検 | 所要 |
 | --- | --- | --- | --- | --- | --- |
-| `short` | 2 | 2 | 252 | 約2,200 | 1秒 |
-| `wide` | 3 | 3 | 約7,350 | 約132,000 | 45秒 |
-| `deep` | 4 | 2 | 7,996 | 約421,000 | 150秒 |
+| `short` | 2 | 2 | 237 | 約2,000 | 1秒 |
+| `wide` | 3 | 3 | 約6,650 | 約121,000 | 35秒 |
+| `deep` | 4 | 2 | 7,655 | 約385,000 | 115秒 |
 
 状態・点検・所要は、従量課金の有無のそれぞれ1回分である。
 点検5回・出来事と失敗2個は8分で終わらなかったため範囲に入れない。
