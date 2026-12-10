@@ -56,6 +56,8 @@ process-loopの処理対象はリポジトリと系統の組で、系統ごと�
 ## 要求の登録と判断待ちからの再開
 
 要求の登録経路には`atk wi add`、`/atk-mode add-awi-by-user`、`/atk-mode implement`、`atk serve`のWI管理画面、処理中のエージェントと振り返りがある。
+ユーザーの要求は、`add-awi-by-user`・`implement`で起草しても、原文のまま投入して`process-wi`が詳細化しても、同じ起草の調査と判断（`agent-toolkit:add-awi-by-user/SKILL.md`「起草の調査と判断の共通定義」）と独立検収を通る。
+入口ごとに違うのは、方針の報告と認識合わせ、隔離worktree、マージ用AWI、ユーザーへの確認の届け方だけである。
 回答の入力経路は`atk wi answer`と`atk serve`である。
 回答済みUWIを選定する契機は、process-loopではオーケストレーターの選定、手動の単回実行では後のprocess-wiの選定である。
 手順の定義元は、確認がconfirm-with-user、本文・由来がdraft-wi、状態・依存がmanage-wi、同じ実行への追加がprocess-wiである。

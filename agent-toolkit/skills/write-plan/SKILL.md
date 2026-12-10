@@ -47,7 +47,6 @@ process-wiのレーンと、WIを持つ作業は計画を作る（実行レビ�
 | 入力 | 扱い |
 | --- | --- |
 | `source`が`add-awi-by-user`・`process-user-comments`・`implement`のAWI、詳細化済みの印を持つAWI | 詳細化しない。本文をそのまま基準にする |
-| 印の無い`source: user`のAWI | 本文が十分なら、そのまま計画に載せる。本文を具体化する場合だけ`atk wi edit --detail`で保存する。印だけの保存は求めない |
 | それ以外のAWI | `atk wi edit <ファイル名> --body-file <原稿> --detail`で本文を置き換え、詳細化済みの印を付ける |
 | 回答済みUWI | UWIは置き換えず一覧に残す。作業を伴う回答の扱いは表の後の「回答済みUWIの扱い」に従う |
 | WIの無い協調モードの依頼 | add-awi-by-userと同じ粒度のAWIを`atk wi add --detailed --start-processing`で保存と同時に着手し、一覧に載せる。完了時に`atk wi adopt`で終える |
@@ -65,12 +64,13 @@ process-wiのレーンと、WIを持つ作業は計画を作る（実行レビ�
 - 作業を伴わない回答（質問への回答だけ、提案を退ける回答）はAWIを加えない。
 - 統合（single-laneでは終了処理）で、UWIはmanage-wiの回答の遷移のとおり`adopt`か`reject`で、加えたAWIは`atk wi adopt`で終える。
 
-- 詳細化は、add-awi-by-userの起草と同じ調査と判断（draft-wiの「起票目的別の調査出口」の手動作成で具体化を求めた要求の水準）で行い、本文はdraft-wiのAWI本文の書き方で書く。
+- 詳細化は、`agent-toolkit:add-awi-by-user/SKILL.md`「起草の調査と判断の共通定義」の調査と判断を同節の読み替えで行い、本文はdraft-wiのAWI本文の書き方で書く。
   元の要求と`## ユーザー指摘の逐語引用`は保ち、人間由来の要求を縮める時はdraft-wiの由来と承認の定めに従って承認を得る。
   追加要求の出所・根拠・採否を区別し、draft-wiの「AWIの粒度と統合」で別件となる要求だけを新しいAWIとしてinboxへ投入する。
   詳細化と実装中の判断で足す機能・表示・説明・防御は、どの要求に由来するかを示し、要求から導けないものはdraft-wiの「判断の印」を付けて書く。
   詳細化に計画を審査する別工程は設けない。
-  ユーザー起点の原文・対象・目的・完成条件を変える場合は、保存前に投入前レビューで原要求の検収に合格させる。
+  ユーザーが原文で投入したAWI（`source`が未設定か`user`）の詳細化は、常に`agent-toolkit:delegate/roles/wi-draft-review.parent.md`で検収してから`atk wi edit --detail`で保存し、`要求原本`にはAWIの原文を渡す。
+  それ以外のAWIでも、ユーザー起点の原文・対象・目的・完成条件を変える場合は、保存前に同じ検収で原要求の検収に合格させる。
   詳細化した本文は実行レビューが基準として確かめる。
 - 本文の`## 調査結果と判断根拠`に`登録時に照合しなかった変更:`の項目があれば、詳細化の調査の前に、挙がったパスの変更が本文の前提に影響しないかを確かめ、影響を詳細化した本文へ反映する。
 - `atk wi edit --detail`は、印を持たず、`source`が`add-awi-by-user`・`process-user-comments`・`implement`でないAWIへ受け付ける。

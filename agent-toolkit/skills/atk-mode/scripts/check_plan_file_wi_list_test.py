@@ -49,9 +49,16 @@ def _check(
     return check_plan_file.check_plan_set((plan_path,), work_dir, private_notes=_notes(tmp_path), **kwargs)
 
 
-def test_marked_exempt_unmarked_user_and_uwi_entries_pass(repo: tuple[pathlib.Path, str], tmp_path: pathlib.Path) -> None:
-    errors = _check(repo, tmp_path, (_MARKED, _EXEMPT, _UWI, _USER))
+def test_marked_exempt_and_uwi_entries_pass(repo: tuple[pathlib.Path, str], tmp_path: pathlib.Path) -> None:
+    errors = _check(repo, tmp_path, (_MARKED, _EXEMPT, _UWI))
     assert not errors, errors
+
+
+def test_unmarked_user_source_awi_needs_detail_like_unset_source(
+    repo: tuple[pathlib.Path, str], tmp_path: pathlib.Path
+) -> None:
+    errors = _check(repo, tmp_path, (_USER,))
+    assert any("詳細化済みの印が無い" in error and _USER in error for error in errors), errors
 
 
 @pytest.mark.parametrize("retired_detail", [{}, {"詳細化要否": "詳細化なし", "計画要否": "計画なし"}])
