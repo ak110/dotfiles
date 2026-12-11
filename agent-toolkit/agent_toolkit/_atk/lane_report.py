@@ -28,11 +28,19 @@ REPORTS = "reports"
 _PHASES = Literal["plan_ready", "integration_ready", "integrated", "blocked"]
 _PHASE_REQUIRED: dict[str, tuple[str, ...]] = {
     "plan_ready": ("merge",),
-    "integration_ready": ("review", "verification", "merge"),
+    "integration_ready": ("verification", "merge"),
     "integrated": ("integrated_head", "outcome"),
     "blocked": ("blocker",),
 }
 """phaseごとの必須欄。報告の検査と`--schema`の条件付きの必須の両方がこの表を使う。  pyfltr: allow-comment"""
+_PHASE_REQUIRED_WHEN_MERGE: dict[str, tuple[str, ...]] = {"integration_ready": ("review",)}
+"""キーは常に必須で、値は`merge: true`の時だけ必須とする欄。  pyfltr: allow-comment
+
+マージなしで実行レビューが無ければ`null`を明示し、省略と区別する。
+自己照合や直接観測の根拠は`verification`の記録に置き、`review.verdict: pass`で代用させない。
+報告の検査と`--schema`の両方がこの表を使う。
+pyfltr: allow-comment
+"""
 _PHASE_NON_EMPTY: dict[str, tuple[str, ...]] = {"plan_ready": ("wis",)}
 """phaseごとに空の配列を受け付けない欄。  pyfltr: allow-comment"""
 
@@ -56,7 +64,12 @@ class ReviewEvidence(_Strict):
 class VerificationEvidence(_Strict):
     commands: list[list[str]]
     passed: bool
-    record: str
+    record: Annotated[
+        str,
+        pydantic.Field(
+            description="検証の記録の絶対パス。マージなしで実行レビューが無い時の自己照合や直接観測の根拠もここへ置く。"
+        ),
+    ]
 
 
 class Blocker(_Strict):
@@ -93,11 +106,24 @@ def _phase_schema(schema: dict[str, Any]) -> None:
         {
             "if": {"properties": {"phase": {"const": phase}}, "required": ["phase"]},
             "then": {
-                "required": [*_PHASE_REQUIRED.get(phase, ()), *_PHASE_NON_EMPTY.get(phase, ())],
+                "required": [
+                    *_PHASE_REQUIRED.get(phase, ()),
+                    *_PHASE_REQUIRED_WHEN_MERGE.get(phase, ()),
+                    *_PHASE_NON_EMPTY.get(phase, ()),
+                ],
                 "properties": {name: {"minItems": 1} for name in _PHASE_NON_EMPTY.get(phase, ())},
             },
         }
         for phase in typing.get_args(_PHASES)
+    ] + [
+        {
+            "if": {
+                "properties": {"phase": {"const": phase}, "merge": {"const": True}},
+                "required": ["phase", "merge"],
+            },
+            "then": {"properties": {name: {"not": {"type": "null"}} for name in names}},
+        }
+        for phase, names in _PHASE_REQUIRED_WHEN_MERGE.items()
     ]
 
 
@@ -118,7 +144,15 @@ class LaneReport(_Strict):
     ]
     summary: Summary
     plan_files: tuple[str, ...] = ()
-    review: ReviewEvidence | None = None
+    review: Annotated[
+        ReviewEvidence | None,
+        pydantic.Field(
+            description=(
+                "実行レビューの証拠。integration_readyでmergeがtrueの時は必須。"
+                "マージなしで実行レビューが無い時はキーを省かずにnullを入れ、自己照合をverdict: passで代用しない。"
+            )
+        ),
+    ] = None
     verification: VerificationEvidence | None = None
     integrated_head: GitOid | None = None
     blocker: Blocker | None = None
@@ -350,6 +384,17 @@ def required_problems(phase: str, values: Mapping[str, Any]) -> list[str]:
                 empty = {field: [] for field in IntegrationOutcome.model_fields}
                 line += f"。WIを処理しない統合（CI修正など）では全ての欄を空の配列にする: {json.dumps(empty)}"
             found.append(line)
+    for name in _PHASE_REQUIRED_WHEN_MERGE.get(phase, ()):
+        if name not in values:
+            found.append(
+                f"{name}が無い（phaseが{phase}の時は必須。マージなしで実行レビューが無い時は"
+                f"nullを明示する）。求める形: {expected_shape((name,))}"
+            )
+        elif values.get("merge") is True and values[name] is None:
+            found.append(
+                f"{name}がnull（phaseが{phase}でmergeがtrueの時は実行レビューの証拠が必須。"
+                f"nullはマージなしで実行レビューが無い時だけ使う）。求める形: {expected_shape((name,))}"
+            )
     for name in _PHASE_NON_EMPTY.get(phase, ()):
         if not values.get(name):
             found.append(f"{name}が空（phaseが{phase}の時は計画が覆うAWIのファイル名を並べる）")
@@ -357,7 +402,8 @@ def required_problems(phase: str, values: Mapping[str, Any]) -> list[str]:
 
 
 def field_problems(report: LaneReport) -> list[str]:
-    found = required_problems(report.phase, {name: getattr(report, name) for name in LaneReport.model_fields})
+    # 省略と明示したnullを分けるため、報告が指定した欄だけを渡す。  pyfltr: allow-comment
+    found = required_problems(report.phase, {name: getattr(report, name) for name in report.model_fields_set})
     if report.outcome is not None and not set(report.outcome.agent_docs) <= set(report.outcome.agent_docs_total):
         found.append("outcome.agent_docs_totalがoutcome.agent_docsを含まない（累積は今回分と前回までの和集合）")
     return found

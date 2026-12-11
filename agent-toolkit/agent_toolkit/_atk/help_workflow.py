@@ -226,10 +226,11 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop judgment": {
         "summary": "オーケストレーターの判断を記録・取消する",
-        "description": "現在のオーケストレーターが、レーンを増やさない理由と、交代の後も有効な判断を記録する。\n\n目的: オーケストレーターの判断をprocess-loop画面でユーザーが読めるようにし、交代の後も有効な判断を交代の理由によらず後任へ渡す。\n利用場面: オーケストレーターがレーンを増やさないと決めたとき、稼働中のレーンへの指示を改めたか複数のレーンに交代の後も有効な判断を決めたとき（directive）。\n対象と出力: process-loopの状態ディレクトリの`judgment.json`の指定した欄を、500文字以内の本文で置き換える。`lane-reason`には記録時点のレーン一覧も残す。`directive`は置き換えずに1件を足して`dir-<番号>`のIDを示し（20件まで）、スーパーバイザーが後任を起動する時に作業契約`contract.md`の「有効なオーケストレーターの判断」の節へ載せる。\n前提: 現在のオーケストレーターの会話から実行する。他の会話からは失敗し、記録を変えない。\n復元・後始末: `--clear`で同じ欄の記録を取り消す。`directive`は`--clear --id <ID>`で1件を外す。",
+        "description": "現在のオーケストレーターが、レーンを増やさない理由と、交代の後も有効な判断を記録する。\n\n目的: オーケストレーターの判断をprocess-loop画面でユーザーが読めるようにし、交代の後も有効な判断を交代の理由によらず後任へ渡す。\n利用場面: オーケストレーターがレーンを増やさないと決めたとき、稼働中のレーンへの指示を改めたか複数のレーンに交代の後も有効な判断を決めたとき（directive）。\n対象と出力: process-loopの状態ディレクトリの`judgment.json`の指定した欄を、500文字以内の本文で置き換える。`lane-reason`には記録時点のレーン一覧も残す。`directive`は置き換えずに1件を足して`dir-<番号>`のIDを示し（20件まで）、`--replace <ID>`を併せると記録中の1件を外して新しいIDの判断を足す処理を1回の書き込みで行い（件数は変わらないため20件でも使える。現行のIDと本文は`process-loop status`の`記録:`が示すディレクトリの`judgment.json`にある）、スーパーバイザーが後任を起動する時に作業契約`contract.md`の「有効なオーケストレーターの判断」の節へ載せる。\n前提: 現在のオーケストレーターの会話から実行する。他の会話からは失敗し、記録を変えない。\n復元・後始末: `--clear`で同じ欄の記録を取り消す。`directive`は`--clear --id <ID>`で1件を外す。`--replace`が失敗した時は記録を変えない。",
         "epilog": "実行例:\n\n  atk wi process-loop judgment lane-reason --text '変更範囲が重なる'\n"
         "  atk wi process-loop judgment lane-reason --clear\n"
         "  atk wi process-loop judgment directive --text 'lane-13: 起動指示の候補CIの条件を取り消す（根拠: 16:27のユーザーの指摘）'\n"
+        "  atk wi process-loop judgment directive --text 'lane-13: 候補CIだけを待つ（根拠: 新しいCIの記録）' --replace dir-3\n"
         "  atk wi process-loop judgment directive --clear --id dir-3",
     },
     "atk wi process-loop periodic-done": {

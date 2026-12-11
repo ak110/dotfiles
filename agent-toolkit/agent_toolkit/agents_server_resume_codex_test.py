@@ -15,8 +15,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent_toolkit._agents_server import codex as codex_backend
+from agent_toolkit._agents_server import codex_protocol, shared_layout, shared_roots, state, status_file, wait_targets
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import shared_layout, shared_roots, state, status_file, wait_targets
 from agent_toolkit._common import session_registry, state_paths
 from agent_toolkit._testing.agents_server_resume_support import (
     _RESUME_WAIT_TIMEOUT,
@@ -313,7 +313,7 @@ async def test_send_message_preserves_child_wait_until_completion(
                     return {"thread": {"id": session.session_id}}
                 assert method == "turn/start"
                 if self.fail:
-                    raise codex_backend.JsonRpcResponseError(method, -32602, "配送拒否")
+                    raise codex_protocol.TurnStartNotSentError("Codex App Server client is closed")
                 if completion_order == "during":
                     session_registry.publish(child, state=session_registry.PublicationState.RESULT_COMPLETED)
                 self.turns += 1
