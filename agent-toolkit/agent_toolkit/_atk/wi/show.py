@@ -10,7 +10,6 @@ from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import sections as _wi_sections
-from agent_toolkit._atk.wi import show_attachments as _show_attachments
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import uwi as _uwi
 from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
@@ -20,6 +19,7 @@ from agent_toolkit._atk.wi.formatters import (
     uwi_body_summary,
 )
 from agent_toolkit._atk.wi.repo import resolve_repo_id
+from agent_toolkit._common import wi_show_attachments as _show_attachments
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._git import remote as _git_remote
 from agent_toolkit._plan.owner_records import resolve_conversation_session_id

@@ -37,7 +37,6 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import repo as _wi_repo
-from agent_toolkit._atk.wi import show_attachments as _show_attachments
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import web_input as _wi_web_input
@@ -49,11 +48,11 @@ from agent_toolkit._atk.wi.formatters import shorten_home
 from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths
 from agent_toolkit._atk.wi.uwi_body import is_report_entry
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common import wi_show_attachments as _show_attachments
 from agent_toolkit._git import remote as _git_remote
 
 _ENTRY_HEADING_RE = re.compile(
-    r"### (?P<name>\S+\.md)(?: \[[^\]]*\])?(?: target_branch=\S+)?"
-    rf"(?: {_show_attachments.COUNT_KEY}=(?P<attachments>[1-9][0-9]*))?"
+    r"### (?P<name>\S+\.md)(?: \[[^\]]*\])?(?: target_branch=\S+)?" + _show_attachments.HEADING_SUFFIX_PATTERN
 )
 """エントリ境界となる`show`の見出し行。
 
@@ -215,8 +214,8 @@ def _without_attachment_list(name: str, entry_lines: list[str], count: int) -> l
     形が合わなければ本文を推測で削らず拒否する。
     pyfltr: allow-comment
     """
-    tail = entry_lines[-(count + 1) :]
-    if len(tail) != count + 1 or not _show_attachments.is_list_block(tail):
+    remaining = _show_attachments.without_list(entry_lines, count)
+    if remaining is None:
         raise WebInputError(
             f"エントリ見出しの添付の件数（{count}件）と、本文の後の添付一覧の行が一致しない: {name}",
             next_action=(
@@ -224,7 +223,6 @@ def _without_attachment_list(name: str, entry_lines: list[str], count: int) -> l
                 f"エントリ見出しの` {_show_attachments.COUNT_KEY}=<件数>`と本文の後の添付一覧の行を一緒に削除して再実行する"
             ),
         )
-    remaining = entry_lines[: -(count + 1)]
     while remaining and _is_structural_line(remaining[-1]):
         remaining.pop()
     return remaining

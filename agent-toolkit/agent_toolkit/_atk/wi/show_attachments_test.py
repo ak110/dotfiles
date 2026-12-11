@@ -4,9 +4,10 @@ import subprocess
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk.wi import show_attachments
 from agent_toolkit._atk.wi.batch import parse_show_batch
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common import wi_show_attachments as show_attachments
+from agent_toolkit._plan import review_contract
 from agent_toolkit._testing.atk_support import _make_subprocess_fake
 from agent_toolkit.atk_test import _setup_notes, _write_awi_file
 
@@ -57,6 +58,8 @@ def test_show_output_round_trips_to_the_stored_body(
     assert (f" attachments={len(attached)}" in out) is bool(attached)
     entries = parse_show_batch(out)
     assert [entry.raw_text for entry in entries] == [stored]
+    if not listing:
+        assert review_contract.normalize_wi_original(out, _NAME) == stored
 
 
 def test_target_branch_label_is_an_entry_heading(
@@ -72,6 +75,7 @@ def test_target_branch_label_is_an_entry_heading(
 
     assert f"### {_NAME} [inbox] target_branch=develop attachments=1" in out.splitlines()
     assert [entry.raw_text for entry in parse_show_batch(out)] == [stored]
+    assert review_contract.normalize_wi_original(out, _NAME) == stored
 
 
 @pytest.mark.parametrize(
@@ -88,6 +92,8 @@ def test_declared_count_mismatch_is_rejected_without_trimming(tail: str) -> None
 
     with pytest.raises(WebInputError, match="添付の件数"):
         parse_show_batch(text)
+    with pytest.raises(ValueError, match="添付の件数"):
+        review_contract.normalize_wi_original(f"## target_repo: github.com/example/foo\n{text}", _NAME)
 
 
 def test_old_output_without_count_keeps_attachment_lines_in_the_body() -> None:

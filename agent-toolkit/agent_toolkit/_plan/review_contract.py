@@ -11,6 +11,7 @@ from functools import partial
 
 from markdown_it import MarkdownIt
 
+from agent_toolkit._common import wi_show_attachments
 from agent_toolkit._common.frontmatter import normalize_newlines, parse_frontmatter
 from agent_toolkit._common.markdown_headings import (
     h2_section_bodies,
@@ -155,7 +156,9 @@ def numbered_items(original: str, heading: str) -> list[tuple[int, str, str | No
 
 
 _SHOW_REPO = re.compile(r"## target_repo: [^\n]+")
-_SHOW_WI = re.compile(r"### ([0-9]{8}-[0-9]{6}-[0-9]{3}\.md) \[([^]\n]+)\](?: target_branch=[^\s]+)?")
+_SHOW_WI = re.compile(
+    r"### ([0-9]{8}-[0-9]{6}-[0-9]{3}\.md) \[([^]\n]+)\](?: target_branch=[^\s]+)?" + wi_show_attachments.HEADING_SUFFIX_PATTERN
+)
 _UNEXPECTED_FRONTMATTER = re.compile(r"(?m)^---\n(?=(?:target_repo|type|state|source):)")
 _ORIGINAL_GUIDANCE = "単件の atk wi show の出力、または先頭のfrontmatterを保った保存本文を取得し直す"
 
@@ -166,6 +169,28 @@ def _frontmatter_after_prelude(text: str) -> bool:
         return False
     titles = top_level_atx_headings(text, 1)
     return not titles or titles[0][0].map is None or text.count("\n", 0, candidate.start()) < titles[0][0].map[0]
+
+
+def _show_body(content: str, count: str | None, header: str) -> str:
+    """単件の`atk wi show`が本文の後に付けた空行と、見出しの件数が示す添付一覧を除いた保存本文を返す。
+
+    添付一覧は`atk wi add --batch`と同じ定義で除き、本文の末尾に著者が書いた同じ形の行は残す。
+    pyfltr: allow-comment
+    """
+    lines = content.split("\n")
+    while lines and not lines[-1]:
+        lines.pop()
+    if count is not None:
+        remaining = wi_show_attachments.without_list(lines, int(count))
+        if remaining is None:
+            raise ValueError(
+                f"WI原本の表示見出しの添付の件数（{count}件）と、本文の後の添付一覧の行が一致しない: {header}。"
+                f"{_ORIGINAL_GUIDANCE}"
+            )
+        lines = remaining
+        while lines and not lines[-1]:
+            lines.pop()
+    return "\n".join(lines) + "\n" if lines else ""
 
 
 def normalize_wi_original(original: str, name: str | None = None) -> str:
@@ -181,7 +206,7 @@ def normalize_wi_original(original: str, name: str | None = None) -> str:
             or any(heading.startswith("target_repo: ") for heading, _ in h2_sections(content))
         ):
             raise ValueError(f"WI原本の表示見出しが不正か対象WI名と一致しない: {header}。{_ORIGINAL_GUIDANCE}")
-        text = content
+        text = _show_body(content, match["attachments"], header)
     if text.startswith("---\n"):
         if parse_frontmatter(text) is None:
             raise ValueError(f"WI原本の先頭のfrontmatterを読めない。{_ORIGINAL_GUIDANCE}")
