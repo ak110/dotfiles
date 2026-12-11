@@ -271,6 +271,12 @@ def merge_selection(
         for key in ("未割当", "公開待ち"):
             if waiting := added.get(key):
                 result[key] = waiting
+        key = _selection.OLDER_DEFERRALS_KEY
+        reasons = typing.cast(dict[str, list[str]], existing.get(key, {}))
+        for name, latest in typing.cast(dict[str, list[str]], added.get(key, {})).items():
+            reasons.setdefault(name, []).extend(latest)
+        if reasons:
+            result[key] = reasons
     else:
         result.update({"続行できない理由": ["なし"], correction_key: correction})
     if not compact and correction_key in added:

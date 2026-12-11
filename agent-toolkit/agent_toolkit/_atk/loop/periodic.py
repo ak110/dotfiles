@@ -50,7 +50,8 @@ JOBS: tuple[Job, ...] = (
     Job(
         "queue",
         "キューの再判定",
-        "atk wi listで新着のAWI・回答済みのUWI・期限を過ぎた候補を確かめ、着手するかを判定する",
+        "atk wi list --helpの候補取得例で対象系統の全候補を取り直し、"
+        "先行の例外とレーン枠を含む配分はprocess-loopの「選定」に従う",
     ),
 )
 KEYS = tuple(job.key for job in JOBS)
