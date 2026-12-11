@@ -79,7 +79,8 @@ function displayStatus(data) {
   const automaticChecks = reportedFailures.filter(failure => failure.automatic_check);
   const failures = reportedFailures.filter(failure => !failure.automatic_check).map(failure => {
     const detail = [failure.since == null ? null : `${formatDisplayTime(failure.since * 1000)}から`, failure.shown || null].filter(Boolean);
-    return `${failure.label}の失敗（${detail.join("、")}）` + (failure.hint ? `：${failure.hint}` : "");
+    const host = data.host && failure.hint?.startsWith("atk wi process-loop logs") ? `${data.host} で ` : "";
+    return `${failure.label}の失敗（${detail.join("、")}）` + (failure.hint ? `：${host}${failure.hint}` : "");
   });
   const supervisorStopped = data.actions[SUPERVISOR_STOPPED] === true;
   // pyfltr: allow-comment オーケストレーターの起動や稼働の失敗の行が既に同じ状態を示す時は、「停止」を重ねて出さない。

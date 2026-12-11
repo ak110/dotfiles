@@ -8,7 +8,6 @@ from typing import Any
 from agent_toolkit._agents_server import shared_layout, wait_file, wait_journal
 from agent_toolkit._atk.managed_temp.creation import find_session_temp
 from agent_toolkit._common import session_registry, session_state
-lazy from agent_toolkit._agents_server import wait_legacy
 
 BODY_DIRECTORY = "agents-wait"
 
@@ -69,15 +68,9 @@ def was_delivered(recipient: str, session_id: str, reference: dict) -> bool:
     if not shared_layout.valid_session_id(session_id):
         return False
     path_text, seq, turn = reference.get("path"), reference.get("seq"), reference.get("turn")
-    if not isinstance(path_text, str) or type(turn) is not int:
+    if not isinstance(path_text, str) or type(seq) is not int or type(turn) is not int:
         return False
     try:
-        if type(seq) is not int:
-            # 更新前の版が残した参照は`seq`を持たず、待機runを指す。  # pyfltr: allow-comment
-            located = wait_legacy.journal_reference(path_text, session_id)
-            if located is None:
-                return False
-            path_text, seq = str(located[0]), located[1]
         journal = pathlib.Path(path_text)
         if not journal.is_absolute():
             return False

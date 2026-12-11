@@ -207,6 +207,37 @@ def test_no_merge_plan_distinguishes_zero_from_missing(tmp_path: pathlib.Path, m
     assert lane_timeline.collect(record, record_path, NOW, {})["review_count"] is None
 
 
+@pytest.mark.parametrize("problem", [None, "missing", "duplicate", "wrong-head", "unreadable"])
+def test_snapshot_counts_long_formal_review_originals(tmp_path, monkeypatch, problem):
+    record, record_path = _setup(tmp_path, monkeypatch)
+    reports = lane_timeline.lane_report.reports_directory(record_path)
+    for path in reports.glob("*-integration_ready.json"):
+        path.unlink()
+    monkeypatch.setattr("agent_toolkit._atk.managed_temp.find_session_temp", lambda _session: tmp_path)
+    short, long = (tmp_path / f"original-{n}.md" for n in (1, 2))
+    short.write_text(_return_body(1), encoding="utf-8")
+    _report(reports, 600, "integration_ready", review=str(long))
+    readers = {"files": {f"docs/{i:04}.md": {"sessions": ["reviewer"]} for i in range(600)}, "external": {}}
+    base = _return_body()
+    if problem == "missing":
+        base = base.replace(f"レビュー開始時点: {HEAD}\n", "")
+    elif problem == "wrong-head":
+        base = base.replace(f"レビューHEAD: {HEAD}", f"レビューHEAD: {'b' * 40}")
+    body = base.replace("レビュー開始時点:", f"読者別探索: {json.dumps(readers)}\nレビュー開始時点:", 1)
+    if problem == "duplicate":
+        body += f"\nレビューHEAD: {HEAD}"
+    if problem == "missing":
+        body = f"読者別探索: {json.dumps(readers)}\n{body}"
+    if problem != "unreadable":
+        long.write_text(body, encoding="utf-8")
+        assert body.encode().index("再レビュー:".encode()) > 16 * 1024
+    formal = _review_session(2)
+    formal["final_responses"] = [[n, f"状態: completed\n正式原本: {path}"] for n, path in enumerate((short, long), 1)]
+
+    row = snapshot._lane_row(record, record_path, [], NOW, {}, {LANE: [("review", formal)]})  # noqa: SLF001
+    assert row["timeline"]["review_count"] == (2 if problem is None else None)
+
+
 def test_no_merge_review_counts_formal_results_with_one_ready_report(tmp_path, monkeypatch):
     record, record_path = _setup(tmp_path, monkeypatch)
     directory = lane_timeline.lane_report.reports_directory(record_path)

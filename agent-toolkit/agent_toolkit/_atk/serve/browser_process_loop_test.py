@@ -166,6 +166,10 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
         await expect(newest).to_be_in_viewport()
         assert await events.count() < len(texts)
         await expect(page.locator(".screen:not([hidden]) nav.app-nav a[aria-current='page']")).to_have_text("process-loop")
+        response = await page.request.get(f"http://127.0.0.1:{port}/api/process-loop/status")
+        assert response.ok
+        resources = await response.json()
+        assert resources["load"] == [0.25, 8] and resources["pressure"] == [4, 0, 0.0]
 
         anchor = events.first
         anchor_text = await anchor.locator(".markdown-body, pre").first.inner_text()
@@ -343,8 +347,9 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
 
 
 @pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("failure_host", [None, "fixture-remote"])
 async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
-    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failure_host: str | None
 ) -> None:
     """失敗継続の通知から開いた時に、続いている操作と理由、打てる手が要打ち手に出る。  pyfltr: allow-comment"""
     _write_orchestrators(tmp_path, monkeypatch, running=True)
@@ -367,7 +372,7 @@ async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
             "logged": True,
             "label": "オーケストレーター",
             "last": now - 60,
-            "hint": "journalctl --user -u atk-process-loop.serviceで止まった理由を確かめる",
+            "hint": "atk wi process-loop logs（前景起動では起動元の端末）で止まった理由を確かめる",
         },
         "send": {
             "reason": "send_failed",
@@ -406,12 +411,21 @@ async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
     (state_path.parent / "judgment.json").write_text("{}", encoding="utf-8")
     expect = playwright.async_api.expect
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        if failure_host is not None:
+
+            async def add_host(route: playwright.async_api.Route) -> None:
+                response = await route.fetch()
+                await route.fulfill(response=response, json={**await response.json(), "host": failure_host})
+
+            await page.route("**/api/process-loop/status", add_host)
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         actions = _summary_value(page.locator("#process-loop-status"), "要打ち手")
         await expect(actions).to_contain_text("オーケストレーターの起動の失敗（")
         await expect(actions).to_contain_text(
             "agy: agy CLI failed）：atk agents listで管理サービスが応答するかと、理由のengineを使えるかを確かめる"
         )
+        if failure_host is not None:
+            await expect(actions).to_contain_text(f"{failure_host} で atk wi process-loop logs")
         # 通知の上限前の失敗は自動の試し直しで解けることが多いため出さない。  # pyfltr: allow-comment
         await expect(actions).not_to_contain_text("オーケストレーターへの送信")
         await expect(actions).not_to_contain_text("send_failed")
@@ -442,12 +456,16 @@ async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
             await assert_identifiers_unbroken(
                 page,
                 context=f"要打ち手（幅{width}）",
-                required=("atk agents list", "journalctl --user -u atk-process-loop.service", "agy: agy CLI failed"),
+                required=("atk agents list", "atk wi process-loop logs", "agy: agy CLI failed"),
             )
             # pyfltr: allow-comment 識別子を次の行へ送っても、行末に開き括弧、行頭に閉じ括弧・句読点を残さない。
             lines = await assert_no_brackets_at_line_edges(actions, context=f"要打ち手（幅{width}）")
             if width == 390:
                 assert len(lines) > 2, lines
+            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+                await page.screenshot(
+                    path=pathlib.Path(directory) / f"process-loop-diagnostic-{failure_host or 'local'}-{width}.png"
+                )
         await page.locator("#process-loop-status-details summary").click()
         details = page.locator("#process-loop-status-values")
         diagnostics = details.locator("dt").get_by_text("次の点検で確認", exact=True).locator("xpath=following-sibling::dd[1]")

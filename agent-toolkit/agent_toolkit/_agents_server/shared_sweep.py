@@ -10,7 +10,7 @@ import pathlib
 import shutil
 from collections.abc import Callable
 
-from agent_toolkit._agents_server import compaction_metrics, logging_config, wait_legacy
+from agent_toolkit._agents_server import compaction_metrics, logging_config
 from agent_toolkit._agents_server.shared_layout import (
     RESERVED_DIRECTORY_NAMES,
     aliases_directory,
@@ -65,8 +65,6 @@ def sweep_stale_shared_state(
                     session_registry.resolve(identifier, state_root=root).owner_root_session_id == directory.name
                     for identifier in pending
                 ):
-                    continue
-                if wait_legacy.retains(directory.name, root):
                     continue
                 shutil.rmtree(directory)
         except OSError as exc:

@@ -30,6 +30,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.next_action import ActionableError
 
 UNIT = "atk-process-loop.service"
+LOGS_COMMAND = "atk wi process-loop logs"
 _COMMAND_SECONDS = 30.0
 _START_SECONDS = 120.0
 """有効にしてからスーパーバイザーがサービスの中で稼働するまでの待ち上限。初回の依存環境の準備を含む。  pyfltr: allow-comment"""
@@ -107,9 +108,7 @@ def _check(result: subprocess.CompletedProcess[str], action: str) -> None:
         return
     raise ActionableError(
         f"process-loopのサービスを{action}できない（{_detail(result)}）",
-        next_action=(
-            f"`systemctl --user status {UNIT}`と`journalctl --user -u {UNIT}`で原因を確かめて直し、設定をもう一度保存する"
-        ),
+        next_action=f"`{LOGS_COMMAND}`で原因を確かめて直し、設定をもう一度保存する",
     )
 
 
@@ -192,7 +191,7 @@ def _observed_state() -> tuple[bool, bool]:
         failed = enabled if not enabled_state else active
         raise ActionableError(
             f"process-loopのサービスの状態を確かめられないため、変更しない（{_detail(failed)}）",
-            next_action=f"`systemctl --user status {UNIT}`で状態を確かめてから、設定をもう一度保存する",
+            next_action=f"`{LOGS_COMMAND}`で状態を確かめてから、設定をもう一度保存する",
         )
     return enabled.returncode == 0, active_state == "active"
 
@@ -205,6 +204,14 @@ def status_line() -> str | None:
         return f"サービス: 未設定（`atk config set {SETTING} true`か設定画面で常駐させる）"
     enabled = "有効" if _enabled() else "無効"
     return f"サービス: {UNIT}（{enabled}、{_active_state() or '状態不明'}）"
+
+
+def diagnostic_status() -> subprocess.CompletedProcess[str]:
+    return _systemctl("show", "--no-pager", "--property=LoadState,ActiveState,SubState,Result", UNIT)
+
+
+def diagnostic_journal() -> subprocess.CompletedProcess[str]:
+    return _run(["journalctl", "--user", "-u", UNIT, "-n", "80", "--no-pager", "--full"])
 
 
 def enable() -> Restore:
@@ -287,9 +294,7 @@ def _snapshot() -> Restore:
         if failures:
             raise ActionableError(
                 f"process-loopのサービスを操作前の状態へ戻せなかった（{' / '.join(failures)}）",
-                next_action=(
-                    f"`systemctl --user status {UNIT}`で状態を確かめ、設定{SETTING}を望む値でもう一度保存してそろえる"
-                ),
+                next_action=f"`{LOGS_COMMAND}`で状態を確かめ、設定{SETTING}を望む値でもう一度保存してそろえる",
             )
 
     return restore
@@ -315,7 +320,7 @@ def _require_user_manager() -> None:
         return
     raise ActionableError(
         f"この端末のユーザーのsystemdに接続できないため、process-loopをサービスにできない（{_detail(result)}）",
-        next_action="ログインしたセッション（SSHを含む）から保存し直す。直らなければ`systemctl --user status`で状態を確かめる",
+        next_action=f"ログインしたセッション（SSHを含む）から保存し直す。直らなければ`{LOGS_COMMAND}`で状態を確かめる",
     )
 
 
@@ -353,5 +358,5 @@ def _wait_until_running() -> None:
         time.sleep(_POLL_SECONDS)
     raise ActionableError(
         f"process-loopのサービスを起動したが、スーパーバイザーが稼働しなかった（状態: {_active_state() or '不明'}）",
-        next_action=f"`journalctl --user -u {UNIT}`で起動の失敗を確かめて直し、設定をもう一度保存する",
+        next_action=f"`{LOGS_COMMAND}`で起動の失敗を確かめて直し、設定をもう一度保存する",
     )

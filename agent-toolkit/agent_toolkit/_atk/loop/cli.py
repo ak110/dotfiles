@@ -92,6 +92,55 @@ def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> 
     print(json.dumps(data, ensure_ascii=False))
 
 
+_FOREGROUND_LOGS = "前景で起動した場合は起動元の端末でログを確かめる"
+
+
+def cmd_logs() -> int:
+    if not service.supported():
+        outcome.report_failure("systemdのユーザーサービスを照会できるLinux環境ではない", next_action=_FOREGROUND_LOGS)
+        return 1
+    status = service.diagnostic_status()
+    journal = service.diagnostic_journal()
+    fields = dict(line.split("=", 1) for line in status.stdout.splitlines() if "=" in line)
+    load, active, substate, result = (fields.get(key, "") for key in ("LoadState", "ActiveState", "SubState", "Result"))
+    if load == "not-found":
+        print(f"サービス: {service.UNIT} は見つからない。")
+    elif load and active:
+        details = [f"稼働状態: {active}"]
+        if substate and substate != active:
+            details.append(f"詳細: {substate}")
+        if load != "loaded":
+            details.append(f"読込状態: {load}")
+        if result and result != "success":
+            details.append(f"実行結果: {result}")
+        print(f"サービス: {service.UNIT}（{'、'.join(details)}）")
+    print(f"直近ログ: {service.UNIT}（最大80行）")
+    has_entries = bool(journal.stdout.strip()) and journal.stdout.strip() != "-- No entries --"
+    if has_entries:
+        print(journal.stdout, end="" if journal.stdout.endswith("\n") else "\n")
+    elif journal.returncode == 0:
+        print("記録なし。")
+    if load == "not-found":
+        print("サービスの初回起動に失敗した場合は、設定保存時のエラーを確かめる。")
+        if not has_entries and journal.returncode == 0:
+            print(f"{_FOREGROUND_LOGS}。")
+
+    status_ok = (status.returncode == 0 and bool(load and active)) or load == "not-found"
+    if not status_ok:
+        why = (status.stderr or status.stdout).strip() or "状態が返らなかった"
+        outcome.report_failure(
+            f"サービスの状態を取得できない（終了{status.returncode}）: {why}",
+            next_action="サービスを設定したホストとOSアカウントを確かめ、systemdのユーザーバスに接続できる状態で再実行する",
+        )
+    if journal.returncode != 0:
+        why = journal.stderr.strip() or "journalを取得できなかった"
+        outcome.report_failure(
+            f"直近ログを取得できない（終了{journal.returncode}）: {why}",
+            next_action="サービスを設定したホストとOSアカウントで、journalの読み取り権限を確かめる",
+        )
+    return 0 if status_ok and journal.returncode == 0 else 1
+
+
 def print_status(private_notes: pathlib.Path | None = None) -> None:
     directory = runner.root()
     if state_file.is_running(directory):

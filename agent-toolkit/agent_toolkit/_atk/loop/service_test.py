@@ -256,7 +256,7 @@ def test_a_service_whose_supervisor_never_runs_is_rolled_back(
 ) -> None:
     host.service_starts_supervisor = False
     assert _main(tmp_path, "config", "set", service.SETTING, "true") == 2
-    assert "journalctl --user -u" in capsys.readouterr().err
+    assert "atk wi process-loop logs" in capsys.readouterr().err
     assert not host.enabled
     assert f"disable --now {service.UNIT}" in host.systemctl_commands()
     assert not service.unit_path().exists()
@@ -270,7 +270,7 @@ def test_a_rollback_that_fails_reports_both_failures_and_how_to_check(tmp_path: 
     with pytest.raises(ActionableError) as caught:
         service.enable()
     assert "スーパーバイザーが稼働しなかった" in caught.value.reason and "戻せなかった" in caught.value.reason
-    assert f"systemctl --user status {service.UNIT}" in caught.value.next_action
+    assert "atk wi process-loop logs" in caught.value.next_action
 
 
 def test_a_failed_save_keeps_an_enabled_but_stopped_service_stopped(

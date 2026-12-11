@@ -1,5 +1,5 @@
 ---
-verified-digest: 36d00f044ed9b1d5ef94da3f811c593f3b2fbd3e9c8354e7d0435c59b0a323ee
+verified-digest: cc454c2a64eb9a9b69cb381e8dcb08c5166659219689865d6ac5df4700b6ca5a
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -69,6 +69,8 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
     配送の受理（宛先と配送IDの照合）はUWIに固有でなく、本書の網羅検査と`supervisor_delivery_test.py`の起こしの扱いで確かめる。
   - 点検には待機記録へ載った行を与え、`root.json`と`<スーパーバイザーの会話ID>.json`の2つの待機（`runner.py`）は扱わない。
     その回収と起動の抑止は`_agents_server/process_loop_writer_test.py`で確かめる。
+  - 与える担当の終了の行は現行の`end:`の鍵を持つ行で、旧形式の行を終了と見なさないことはモデルの外である。
+    鍵で終了を見分け、終了以外の行では読み位置だけを進めることは`supervisor_test.py`の`test_rows_other_than_turn_ends_only_advance_the_read_position`が確かめる。
   - キューの再判定に添える処理量の集計（`Operations.throughput_shortfall`）は、本番の実装が失敗を行として返して例外を出さないため、代用は空を返す。
   - `runner_test.py`は起動と送信の入口が起動確認を呼ぶこと、および`test_release_requires_formal_end_and_successful_stop_or_a_durable_stop`で前任の解放前に起動確認を呼ぶことを確かめる。
     受付世代が無い状態の照会は実CLIがローカル記録を読み、点検が起動確認と送信をこの順で呼ぶことを代用で確かめる。

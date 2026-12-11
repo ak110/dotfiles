@@ -188,7 +188,8 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     "atk wi process-loop": {
         "summary": "process-loopのスーパーバイザーを起動し、稼働を照会し、オーケストレーターへ伝える",
         "description": "process-loopのスーパーバイザーを起動し、稼働を照会し、オーケストレーターへ伝える。\n\n目的: LLMのオーケストレーターのセッションをスーパーバイザーが起動・起こし・交代・停止し、WI処理を常駐して進める。\n利用場面: スーパーバイザーを起動するとき（run）、稼働を確かめるとき（status）、処理量・滞留・レーン・負荷の機械集計を読むとき（snapshot）、/interveneからオーケストレーターへ伝えるとき（tell）、オーケストレーターが交代を求めるとき（handoff）、オーケストレーターがatkの操作をスーパーバイザーの会話IDで行うとき（exec）、オーケストレーターが判断を記録するとき（judgment）、オーケストレーターが定期の仕事の実施を記録するとき（periodic-done）、止めるとき（stop）。\n対象と出力: 各サブコマンドを参照する。\n前提: 同じOSアカウントの状態ディレクトリ`process-loop/supervisor/`を使う。\n復元・後始末: 各サブコマンドを参照する。",
-        "epilog": "実行例:\n\n  atk wi process-loop run\n  atk wi process-loop status\n  atk wi process-loop snapshot",
+        "epilog": "実行例:\n\n  atk wi process-loop run\n  atk wi process-loop status\n  atk wi process-loop logs\n"
+        "  atk wi process-loop snapshot",
     },
     "atk wi process-loop run": {
         "summary": "process-loopのスーパーバイザーを前景で起動する",
@@ -199,6 +200,19 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "summary": "process-loopのスーパーバイザーの稼働と採用件数を表示する",
         "description": "process-loopのスーパーバイザーの稼働と採用件数を表示する。\n\n目的: スーパーバイザー（`atk wi process-loop run`）が動いているかと、今のオーケストレーター、処理量の目標と比べる採用件数を確かめる。\n利用場面: 稼働を確認するとき。オーケストレーターと監査役が処理量を目標と比べるとき。\n対象と出力: `run.lock`の保持者（`runner.json`のプロセス）が生きていれば稼働中とこのホスト名・PIDを書く。いなければ、設定`remote_hosts`の各ホストへatk serveのprocess-loop画面と同じ判定で稼働を単発SSHで照会し（各ホスト数秒まで）、稼働しているホストか、応答しないホストか、`remote_hosts`が空であることを添えて「このホストでは停止」と書く。起動の案内は、すべての`remote_hosts`が応答して停止していたときだけ出す。Linuxではサービス`atk-process-loop.service`の有効・稼働の状態（未設定ならその旨）、今のオーケストレーターの会話IDと世代、スーパーバイザーの会話ID（担当・レーン・WIのリースの所有者）、スーパーバイザーが止まった理由（あれば）、記録の場所も書く。process-loop画面と同じ定義で、手元のprivate-notesの履歴から数えた直近3時間と30分の採用件数（マージ用AWIを除く値と含めた値）と、着手できる通常のAWIの件数も書く（読めない値は「未確認」）。`--json`はprocess-loop画面と同じ集計（`--at`の時刻、`--previous`は1時間前の境界の処理可能なWIの件数）をJSONで書き、スーパーバイザーと別のホストで動く`atk serve`がSSH先のヘルパー経由で読む。ファイルは変更しない。\n前提: スーパーバイザーと同じ状態ディレクトリを使う。採用件数は同期（pull）せずに手元の履歴から数える。\n復元・後始末: 変更がないため不要。",
         "epilog": "実行例:\n\n  atk wi process-loop status\n  atk wi process-loop status --json",
+    },
+    "atk wi process-loop logs": {
+        "summary": "このホストのprocess-loopのサービス状態と直近ログを表示する",
+        "description": "このホストのprocess-loopのサービス状態と直近ログを表示する。\n\n"
+        "目的: process-loopが停止したり起動を繰り返したりするとき、現在の状態と直前の失敗を確かめる。\n"
+        "利用場面: Linuxでprocess-loopをサービスとして動かしているときの障害調査。\n"
+        "対象と出力: 現在のユーザーのatk-process-loop.serviceの状態とjournalの末尾80行をページャーなしで示す。"
+        "長いログ行も省略しない。どちらかの取得に失敗しても読めた方を表示する。"
+        "照会の失敗や未対応の環境では理由と案内を出して終了コード1で戻る。"
+        "サービスや設定は変更しない。\n"
+        "前提: systemdを使えるLinux。前景起動のログは起動元の端末で読む。\n"
+        "復元・後始末: 読み取り専用のため不要。",
+        "epilog": "実行例:\n\n  atk wi process-loop logs",
     },
     "atk wi process-loop snapshot": {
         "summary": "process-loopの処理量・滞留・レーン・負荷を1回で集計する",

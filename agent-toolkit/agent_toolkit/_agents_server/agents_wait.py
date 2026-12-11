@@ -33,7 +33,6 @@ from agent_toolkit._agents_server import (
     state,
     wait_body_observation,
     wait_journal,
-    wait_legacy,
     wait_origins,
     wait_output,
     wait_status,
@@ -157,7 +156,6 @@ def wait_for_result(
         state_root=state_root,
         scope=env.get(service_distribution.SCOPE_ENV),
     )
-    wait_legacy.record_delivered(route.legacy_route, state_root, deadline=min(deadline, started + _LOCK_WAIT_SECONDS))
     released_interruptions: list[dict[str, Any]] = []
     origins, _transferred, target_error = route.origins(released_interruptions)
     if target_error is not None:
@@ -237,12 +235,9 @@ class _Route:
     ) -> None:
         self.root_session_id = root_session_id
         self.scope = scope
-        self.legacy: dict[str, list[wait_legacy.Item]] = {}
-        """旧版の退避物にあるこの待機宛ての未案内の項目（sessionごと）。対象を求めるたびに読み直す。  pyfltr: allow-comment"""
         self.writer = writer
         self.recipient = recipient
         self.state_root = state_root
-        self.legacy_route = wait_legacy.Route(root_session_id, writer, recipient)
         self.own_status_path = shared_layout.status_directory(root_session_id, state_root) / writer
         self.result_directory = shared_layout.results_directory(root_session_id, state_root)
         self.watched_ids: set[str] = set()
@@ -252,7 +247,7 @@ class _Route:
     def origins(
         self, interrupted: list[dict[str, Any]]
     ) -> tuple[dict[str, set[str]], dict[str, delegation_ownership.Transfer], tuple[str, WaitExit, str] | None]:
-        origins, transferred, error = wait_origins.target_origins(
+        return wait_origins.target_origins(
             self.own_status_path,
             self.result_directory,
             self.root_session_id,
@@ -262,15 +257,6 @@ class _Route:
             recipient_session_id=self.recipient,
             memo=self.memo,
         )
-        self.legacy = {}
-        if error is None:
-            for item in wait_legacy.unannounced(self.legacy_route, self.state_root):
-                if item.addressed_to(self.root_session_id, self.writer, self.recipient):
-                    self.legacy.setdefault(item.session_id, []).append(item)
-                    origins.setdefault(item.session_id, set()).add("legacy")
-                    if item.transfer is not None:
-                        transferred.setdefault(item.session_id, item.transfer)
-        return origins, transferred, error
 
     def absent(self, interrupted: list[dict[str, Any]]) -> int:
         awaiting = continuation_wait.continuation_notices(self.recipient, set(), self.state_root)
@@ -488,10 +474,9 @@ class _Route:
                 (grant.source_root, grant.source_writer) if grant is not None else (self.root_session_id, self.writer)
             )
             # 無変化の周回の仕事を対象数に比例させないため、所有・登録簿・所有プロセスの照合は、  # pyfltr: allow-comment
-            # 待ち行列・旧版の退避物・APIの再試行のどれかに項目がある対象に限る。  # pyfltr: allow-comment
+            # 待ち行列・APIの再試行のどれかに項目がある対象に限る。  # pyfltr: allow-comment
             if not (
-                session_id in self.legacy
-                or _may_contain(queued_in(queue_root), session_id)
+                _may_contain(queued_in(queue_root), session_id)
                 or (grant is None and _may_contain(queued_elsewhere(), session_id))
                 or wait_status.unnotified_api_retry(retry_status.find(session_id), announced(queue_root)) is not None
             ):
@@ -545,25 +530,8 @@ class _Route:
                     fresh.append(notice)
             notices = [notice_inbox.wait_notice(notice) for notice in fresh]
             notice_keys = [wait_status.notice_key(session_id, notice) for notice in notices]
-            # 旧版の退避物は読むだけで、案内しても消さない（`_Collected`の原本に入れない）。  # pyfltr: allow-comment
-            legacy = [item for item in self.legacy.get(session_id, ()) if item.key not in seen]
-            for item in legacy:
-                if item.notice is not None and item.key not in notice_keys:
-                    notices.append(notice_inbox.wait_notice(item.notice))
-                    notice_keys.append(item.key)
-            # 旧版が取り出した結果は待ち行列の結果より前の終了のため先に案内する。  # pyfltr: allow-comment
-            legacy_result = min(
-                (item.result for item in legacy if item.result is not None),
-                key=lambda payload: retained_results.result_end(payload) or (0, ""),
-                default=None,
-            )
-            found: tuple[dict[str, Any], tuple[int, str] | None, retained_results.Queued | None] | None = None
-            if legacy_result is not None:
-                found = dict(legacy_result), retained_results.result_end(legacy_result), None
-            elif queued is not None:
-                found = dict(queued.payload), queued.end, queued
-            if found is not None:
-                payload, end, retired = found
+            if queued is not None:
+                payload, end, retired = dict(queued.payload), queued.end, queued
                 row = self.result_row(
                     session_id,
                     retained_results.project_retained_result(payload, self.state_root),

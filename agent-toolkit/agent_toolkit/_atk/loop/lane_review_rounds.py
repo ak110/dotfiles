@@ -18,7 +18,15 @@ _OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 _ROUND = re.compile(r"[1-9][0-9]{0,5}")
 _HISTORIC_REVIEW = re.compile(r"^(?:再レビュー（round ([0-9]+)）|round ([0-9]+)の再レビュー)を依頼します。")
 _HISTORIC_HEAD = re.compile(r"対象HEAD[: ]+([0-9a-f]{7,64})\b")
-_REVIEW_HEADER_BYTES = 16 * 1024
+_EVIDENCE_PREFIXES = (
+    "状態: ",
+    "続行できない区分:",
+    "続行できない理由:",
+    "レビュー開始時点: ",
+    "再レビュー: ",
+    "レビューHEAD: ",
+    "未解決の指摘数: ",
+)
 
 
 def collect_sessions(state_root: pathlib.Path, lanes: set[str]) -> dict[str, list[tuple[str, dict[str, Any]]]]:
@@ -76,11 +84,8 @@ def _return_evidence(session: str, body: str) -> tuple[str, str | None] | None:
                 or not path.is_file()
             ):
                 return None
-            with path.open("rb") as stream:
-                header = stream.read(_REVIEW_HEADER_BYTES)
-                if len(header) == _REVIEW_HEADER_BYTES:
-                    header = header.rpartition(b"\n")[0]
-            lines = header.decode("utf-8").splitlines()
+            with path.open(encoding="utf-8") as stream:
+                lines = [line for line in stream if line.startswith(_EVIDENCE_PREFIXES)]
         except OSError, UnicodeError, ValueError:
             return None
     if (
