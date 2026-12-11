@@ -9,6 +9,7 @@ import re
 import stat
 import subprocess
 import sys
+from collections.abc import Callable, Iterable
 
 # 1回のcommitでGitは全hook名ぶんこのモジュールを起動し、多くは既存hookへの転送だけで終わる。  # pyfltr: allow-comment
 # commit本文の検査と一時リポジトリの判定だけが使う依存は、使う時まで読み込まない。  # pyfltr: allow-comment
@@ -160,25 +161,33 @@ _AGENT_TRAILER = re.compile(r"^Co-Authored-By:.*<noreply@[^>]*>\s*$", re.IGNOREC
 
 def _git_text(original: dict[str, str], *arguments: str) -> str:
     return git_command.run(
-        list(arguments), env=original, capture_output=True, check=True, text=True, recover_stale_lock=False
+        list(arguments), None, env=original, capture_output=True, check=True, text=True, recover_stale_lock=False
     ).stdout
 
 
 def _push_format_violations(refs: bytes, original: dict[str, str]) -> list[tuple[str, str, list[str]]]:
     """pushする未公開のcommitのうち、エージェントが作ったcommitの書式の違反を古い順に返す。pyfltr: allow-comment"""
-    if not _git_text(original, "for-each-ref", "--format=%(refname)", "refs/remotes").strip():
-        return []
-    commits: dict[str, None] = {}
+    updates = []
     for line in refs.decode("utf-8", errors="replace").splitlines():
         fields = line.split()
-        if len(fields) != 4 or _ZERO_OID.fullmatch(fields[1]):
-            continue
-        excluded = [] if _ZERO_OID.fullmatch(fields[3]) else [fields[3]]
-        listed = _git_text(original, "rev-list", "--reverse", fields[1], "--not", *excluded, "--remotes")
+        if len(fields) == 4 and not _ZERO_OID.fullmatch(fields[1]):
+            updates.append((fields[1], fields[3]))
+    return _publication_format_violations(updates, lambda *args: _git_text(original, *args))
+
+
+def _publication_format_violations(
+    updates: Iterable[tuple[str, str]], git: Callable[..., str]
+) -> list[tuple[str, str, list[str]]]:
+    if not git("for-each-ref", "--format=%(refname)", "refs/remotes").strip():
+        return []
+    commits: dict[str, None] = {}
+    for local_oid, remote_oid in updates:
+        excluded = [] if _ZERO_OID.fullmatch(remote_oid) else [remote_oid]
+        listed = git("rev-list", "--reverse", local_oid, "--not", *excluded, "--remotes")
         commits.update(dict.fromkeys(listed.split()))
     found = []
     for oid in commits:
-        message = _git_text(original, "log", "-1", "--format=%B", oid).rstrip("\n")
+        message = git("log", "-1", "--format=%B", oid).rstrip("\n")
         if not _AGENT_TRAILER.search(message):
             continue
         violations = shell_checks_git._git_commit_format_violations((message,))  # noqa: SLF001  # pylint: disable=protected-access
@@ -187,13 +196,43 @@ def _push_format_violations(refs: bytes, original: dict[str, str]) -> list[tuple
     return found
 
 
+def verify_publication_candidate(worktree: pathlib.Path, candidate: str, destination_branch: str) -> dict[str, str]:
+    """取得済みの公開基点と候補を、pre-pushと同じ書式で検査する。pyfltr: allow-comment"""
+    env = {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
+
+    def git(*args: str) -> str:
+        return _git_text(env, "-C", str(worktree), *args)
+
+    try:
+        if _push_check_disabled(env, worktree=worktree):
+            return {"status": "unverified", "reason": f"{_PUSH_CHECK_KEY}がfalse"}
+        destination = f"refs/heads/{destination_branch}"
+        tracking = git("for-each-ref", "--format=%(upstream)", destination).strip()
+        if not tracking.startswith("refs/remotes/"):
+            return {"status": "unverified", "reason": "公開先のリモート追跡refを確定できない"}
+        base = git("rev-parse", "--verify", f"{tracking}^{{commit}}").strip()
+        found = _publication_format_violations([(candidate, base)], git)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise ValueError(f"公開候補のcommit書式を検査できない: {error}。公開先の取得済みの基点を確かめる") from error
+    if found:
+        raise ValueError(
+            f"公開候補の未公開commitの書式に誤りがある（基点: {tracking} {base}）:\n" + "\n".join(_violation_lines(found))
+        )
+    return {"status": "passed", "tracking_ref": tracking, "base": base, "candidate": candidate}
+
+
+def _violation_lines(found: Iterable[tuple[str, str, list[str]]]) -> list[str]:
+    return [f"- {oid[:12]} {subject}: {' '.join(violations)}" for oid, subject, violations in found]
+
+
 _PUSH_CHECK_KEY = "agent-toolkit.pushFormatCheck"
 
 
-def _push_check_disabled(original: dict[str, str]) -> bool:
+def _push_check_disabled(original: dict[str, str], *, worktree: pathlib.Path | None = None) -> bool:
     """別の場所で公開済みの履歴を取り込むリポジトリが、設定で検査を外したかを返す。pyfltr: allow-comment"""
     result = git_command.run(
         ["config", "--type=bool", "--get", _PUSH_CHECK_KEY],
+        worktree,
         env=original,
         capture_output=True,
         check=False,
@@ -222,8 +261,7 @@ def _check_push(refs: bytes, original: dict[str, str]) -> int:
     if not found:
         return 0
     lines = ["pushを拒否した: commitメッセージの書式に誤りのある未公開のcommitがある。"]
-    for oid, subject, violations in found:
-        lines.append(f"- {oid[:12]} {subject}: {' '.join(violations)}")
+    lines.extend(_violation_lines(found))
     oldest = found[0][0]
     fix = (
         "HEADだけなら`git commit --amend`で本文を直してください。"
