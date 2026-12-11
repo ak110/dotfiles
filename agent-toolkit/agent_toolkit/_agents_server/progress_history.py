@@ -147,6 +147,7 @@ def progress_coverage(
 
     from agent_toolkit._agents_server import (  # pylint: disable=import-outside-toplevel
         delegation_ownership,
+        session_listing,
         shared_layout,
         shared_roots,
     )
@@ -231,6 +232,10 @@ def progress_coverage(
                 if not moved_here and (not current_path or identifier in transferred or identifier in outgoing):
                     continue
                 parent = session_id if moved_here else host
+                if status == "running" and payload.get("aggregate_projection") is True:
+                    row = dict(row)
+                    session_listing.apply_owner_exit(row)
+                    status = row["status"]
                 if sessions is not None:
                     sessions[identifier] = {**row, "parent_session_id": parent}
                 if status not in _agents_server_state.TERMINAL_STATUSES:

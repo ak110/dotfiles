@@ -7,7 +7,8 @@ import pathlib
 import re
 from typing import Any
 
-from agent_toolkit._common import session_layout, session_registry
+from agent_toolkit._common import service_alive, session_layout, session_registry, state_paths
+from agent_toolkit._common.process_identity import recorded_processes
 
 HEARTBEAT_EXPIRY_SECONDS = 120
 _ACTIVE_STATUSES = frozenset({"starting", "running"})
@@ -59,6 +60,44 @@ def ownerless_root_session_ids(exclude: str | None, state_root: pathlib.Path | N
         for root_session_id in session_layout.list_root_session_ids(state_root)
         if root_session_id != exclude and not root_has_live_writer(root_session_id, state_root, cutoff=cutoff)
     ]
+
+
+def owner_processes_exited(
+    session_id: str, resolution: session_registry.SessionResolution, state_root: pathlib.Path | None = None
+) -> bool:
+    """投影の更新は所有の証拠にせず、記録した実行主体と他の実writerの両方を照合する。 pyfltr: allow-comment"""
+    if (
+        not resolution.inferred_terminal
+        or resolution.interruption != session_registry.OWNER_PROCESSES_EXITED
+        or resolution.resume_pending
+    ):
+        return False
+    cutoff = heartbeat_cutoff()
+    try:
+        owner = resolution.owner_process
+        if owner is not None and service_alive.owner_held(
+            state_paths.state_dir() if state_root is None else state_root, owner.pid, owner.start_id
+        ):
+            return False
+        for root in session_layout.list_root_session_ids(state_root, strict=True):
+            for path in session_layout.list_status_files(root, state_root, strict=True):
+                try:
+                    payload = read_payload(path)
+                except FileNotFoundError:
+                    continue
+                if payload.get("aggregate_projection") is True or not heartbeat_is_current(payload, cutoff):
+                    continue
+                rows = payload.get("sessions")
+                if not isinstance(rows, list) or not any(
+                    isinstance(row, dict) and row.get("session_id") == session_id for row in rows
+                ):
+                    continue
+                processes = recorded_processes({"processes": [payload.get("writer_process")]})
+                if not processes or processes[0].exists():
+                    return False
+    except OSError, UnicodeError, ValueError:
+        return False
+    return True
 
 
 def registry_end_status(session_id: str, turn_seq: object, state_root: pathlib.Path | None = None) -> str | None:

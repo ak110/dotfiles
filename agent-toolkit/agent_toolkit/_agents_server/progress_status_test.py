@@ -381,20 +381,33 @@ def test_progress_coverage_checks_the_transferred_sources(monkeypatch, tmp_path,
             "version": 1,
             "heartbeat_at": stamp,
             "writer_process": session_registry.process_payload(process),
-            "sessions": [{"session_id": name, "status": "running", "updated_at": stamp} for name in identifiers],
+            "aggregate_projection": True,
+            "sessions": [{"session_id": name, "status": "running", "updated_at": stamp, "turn_seq": 1} for name in identifiers],
         }
         (directory / filename).write_text(json.dumps(payload), encoding="utf-8")
 
-    write("next", [])
+    ended = session_registry.ProcessIdentity(2147483647, 1.0)
+    session_registry.publish(
+        "orphan",
+        state=session_registry.PublicationState.PENDING_RUNNING,
+        engine="claude",
+        cwd=str(tmp_path),
+        turn_seq=1,
+        processes=(ended, ended),
+    )
+    write("next", ["orphan"])
     write("old-a", ["transferred-a", "unrelated"])
     if source != "unavailable":
         write("old-b", ["transferred-b"], filename=f"root-p{os.getpid()}.json" if source == "alias" else "root.json")
     for owner, identifier in (("old-a", "transferred-a"), ("old-b", "transferred-b")):
         delegation_ownership.move(identifier, previous=owner, successor="next", source=(owner, "root.json"), root=tmp_path)
     env = {"CLAUDE_CODE_SESSION_ID": "next"}
-    owner, active = progress_history.progress_coverage("next", environment=env)
+    rows = {}
+    owner, active = progress_history.progress_coverage("next", environment=env, sessions=rows)
     assert owner == "next"
     assert active == ({"transferred-a": "next", "transferred-b": "next"} if source != "unavailable" else None)
+    if source != "unavailable":
+        assert rows["orphan"]["status"] == "interrupted"
 
 
 def test_status_reconciles_processing_owners_only_after_pull(tmp_path):

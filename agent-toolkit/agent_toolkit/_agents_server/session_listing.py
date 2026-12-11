@@ -273,6 +273,7 @@ def _elapsed(start: object, end: object) -> str | None:
 def load_sessions(root_session_id: str, *, owner_status_file: str | None = None) -> list[dict[str, Any]]:
     by_id = status_reader.load_root(root_session_id, owner_status_file=owner_status_file).sessions
     for session in by_id.values():
+        apply_owner_exit(session)
         session["result_available"] = (
             retained_results.read_retained_result(
                 root_session_id,
@@ -285,6 +286,21 @@ def load_sessions(root_session_id: str, *, owner_status_file: str | None = None)
         )
         add_output_activity(session)
     return sorted(by_id.values(), key=lambda session: str(session.get("started_at", "")))
+
+
+def apply_owner_exit(session: dict[str, Any]) -> None:
+    if session.get("status") != "running":
+        return
+    identifier = session["session_id"]
+    if not shared_layout.valid_session_id(identifier):
+        return
+    resolution = session_registry.resolve(identifier)
+    turn = session.get("turn_seq")
+    if type(turn) is not int or resolution.recorded_turn_seq != turn:
+        return
+    if status_reader.owner_processes_exited(identifier, resolution):
+        session["status"] = "interrupted"
+        session["error"] = result_projection.resolution_interruption_error(resolution)
 
 
 def add_output_activity(session: dict[str, Any]) -> None:
@@ -405,7 +421,9 @@ def _registry_row(
             "next_action": RELEASED_NEXT_ACTION,
         }
     error = result_projection.resolution_interruption_error(resolution)
-    if error is not None:
+    if resolution.inferred_terminal and not status_reader.owner_processes_exited(session_id, resolution):
+        session["status"] = "running"
+    elif error is not None:
         session["error"] = error
     diagnosis = owner_lost.diagnose(session_id, resolution, own_root_session_id=root_session_id)
     if diagnosis is not None:

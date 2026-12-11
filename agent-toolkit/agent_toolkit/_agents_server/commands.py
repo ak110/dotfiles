@@ -297,7 +297,7 @@ def _public_session(session: Mapping[str, Any], *, detailed: bool = False, human
         result["api_error"] = {
             key: result["api_error"][key] for key in result_projection.API_ERROR_PUBLIC_KEYS if key in result["api_error"]
         }
-    if detailed and session.get("error"):
+    if (detailed or session.get("status") == "interrupted") and session.get("error"):
         result["error"] = result_projection.refresh_error_diagnostics(session["error"])
     if detailed:
         result.update((key, session[key]) for key in _OWNER_LOST_FIELDS if key in session)

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
 # pylint: disable=protected-access
+import contextlib
+import datetime
 import json
+import os
 import pathlib
 from typing import Any
 
@@ -16,12 +19,14 @@ from agent_toolkit._agents_server import (
     logging_config,
     resume_waits,
     retained_results,
+    session_listing,
+    shared_layout,
     shared_roots,
     state,
     status_file,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._common import session_registry, state_paths
+from agent_toolkit._common import registry_forwarding, service_alive, session_registry, state_paths
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
@@ -139,6 +144,123 @@ def _publish_record_with_processes(
         turn_seq=2,
         processes=processes,
     )
+
+
+@pytest.mark.parametrize("writer_alive", [False, True])
+def test_cli_list_projects_interruption_without_publishing_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], writer_alive: bool
+) -> None:
+    ended = exited_process_identity()
+    _publish_record_with_processes(monkeypatch, tmp_path, "claude", (ended, ended))
+    root = "orphan-list-root"
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", root)
+    monkeypatch.setenv("AI_AGENT", "1")
+    directory = shared_layout.status_directory(root)
+    directory.mkdir(parents=True)
+    writer = session_registry.owner_process() if writer_alive else ended
+    assert writer is not None
+    (directory / "root.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "heartbeat_at": datetime.datetime.now(datetime.UTC).isoformat(),
+                "writer_process": session_registry.process_payload(writer),
+                "aggregate_projection": not writer_alive,
+                "sessions": [{"session_id": _ORPHANED_SESSION_ID, "status": "running", "turn_seq": 2}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "list", "--include-terminated"])
+    output = json.loads(capsys.readouterr().out)
+    [row] = [row for row in output["sessions"] if row["session_id"] == _ORPHANED_SESSION_ID]
+    assert row["status"] == ("running" if writer_alive else "interrupted")
+    assert session_listing.activity_summary([row])["running"] == int(writer_alive)
+    if not writer_alive:
+        assert row["error"]["interruptionReason"] == session_registry.OWNER_PROCESSES_EXITED
+    with pytest.raises(SystemExit, match="0"):
+        atk.main(["agents", "list"])
+    output = json.loads(capsys.readouterr().out)
+    assert any(row["session_id"] == _ORPHANED_SESSION_ID for row in output["sessions"]) is writer_alive
+    assert session_registry.resolve(_ORPHANED_SESSION_ID).inferred_terminal
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "race",
+    [
+        None,
+        "writer",
+        "claim",
+        "next-turn",
+        "executor",
+        pytest.param("marker", marks=pytest.mark.skipif(os.name == "nt", reason="POSIXの生存印")),
+    ],
+)
+async def test_stop_releases_only_the_same_confirmed_orphan(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, race: str | None
+) -> None:
+    ended = exited_process_identity()
+    if race == "marker":
+        ended = session_registry.ProcessIdentity(ended.pid, ended.create_time, "linux:fixture:987")
+    owner = session_registry.owner_process()
+    assert owner is not None
+    prior_owner = registry_forwarding.PublicationIdentity(ended, "old-server", None)
+    with registry_forwarding.bind(None, owner=prior_owner):
+        _publish_record_with_processes(monkeypatch, tmp_path, "claude", (ended, ended))
+    with contextlib.ExitStack() as marks:
+        async with server_manager.AgentsServerManager(None) as manager:
+            release = session_registry.release
+
+            def before_release(identifier: str, **kwargs: Any) -> bool:
+                if race == "claim":
+                    assert session_registry.claim_resume(_ORPHANED_SESSION_ID, 2)
+                elif race == "next-turn" or race == "executor":
+                    with registry_forwarding.bind(None):
+                        session_registry.publish(
+                            _ORPHANED_SESSION_ID,
+                            state=session_registry.PublicationState.PENDING_RUNNING,
+                            engine="claude",
+                            cwd=str(tmp_path),
+                            turn_seq=3 if race == "next-turn" else 2,
+                            processes=(ended, owner),
+                        )
+                elif race == "writer":
+                    directory = shared_layout.status_directory("new-owner-root")
+                    directory.mkdir(parents=True)
+                    (directory / "root.json").write_text(
+                        json.dumps(
+                            {
+                                "version": 1,
+                                "writer_process": session_registry.process_payload(owner),
+                                "sessions": [{"session_id": _ORPHANED_SESSION_ID, "status": "running", "turn_seq": 2}],
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+                elif race == "marker":
+                    marks.enter_context(
+                        service_alive.hold(tmp_path / "services" / "agents-server-isolated-test", f"{ended.pid}:987")
+                    )
+                return release(identifier, **kwargs)
+
+            monkeypatch.setattr(session_registry, "release", before_release)
+            with registry_forwarding.bind(None, owner=registry_forwarding.PublicationIdentity(owner, "new-server", None)):
+                if race is None:
+                    assert await manager.stop(_ORPHANED_SESSION_ID) == {}
+                else:
+                    with pytest.raises(ActionableError, match="停止を拒否"):
+                        await manager.stop(_ORPHANED_SESSION_ID)
+    result = session_registry.resolve(_ORPHANED_SESSION_ID)
+    if race is None:
+        assert result.state is session_registry.Resolution.RELEASED
+        assert result.released_reason == "stopped"
+        assert result.resume_info is not None and result.resume_info.status == "interrupted"
+        assert result.interrupted_turns[-1].reason == session_registry.OWNER_PROCESSES_EXITED
+    else:
+        assert result.state is not session_registry.Resolution.RELEASED
 
 
 @pytest.mark.asyncio

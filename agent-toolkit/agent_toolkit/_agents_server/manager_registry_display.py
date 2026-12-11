@@ -144,6 +144,8 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
         end = await run_file_operation(status_reader.registry_end_status, session_id, entry.get("turn_seq"))
         if end is not None:
             entry["status"] = end
+        else:
+            await run_file_operation(session_listing.apply_owner_exit, entry)
 
     def status_owner(self) -> tuple[str | None, str | None]:
         writer = self._status_writer
