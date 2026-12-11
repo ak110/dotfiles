@@ -112,3 +112,29 @@ SDK・process-loop・可用性確認の起動環境と合成settingsを合わせ
   Aは`local-0.txt`の欠落、Bは`base.txt`の内容の差で失敗することを確かめる。
   各対照の後は`git checkout -- agent-toolkit/agent_toolkit/_atk/git_sync.py`で戻し、`git diff --quiet`の成功と試験の成功を確かめる。
   最後に`atk trial-worktree finish <id> --expected-path <作成先> --discard`で作業ツリーを回収する。
+
+## agent-basics/skills/coding-standards/references/alpinejs.md：CSP対応とセキュリティ：2026年12月12日
+
+- 観測日: 2026年12月12日。
+  公式のCSPビルドの資料は、非対応の例に`x-html`と、`x-init`のインライン式から呼ぶ`$el.insertAdjacentHTML()`を挙げる。
+  `x-html`の実装と資料をcommit `5e024b4aa33a39cbbc3cafbf5d52cf2e3be2d040`で照合し、リリースタグの版と一致した。
+- 観測したバージョン: `@alpinejs/csp` 3.17.6。
+- 再検証手段: Alpine.jsの公式資料のCSPの節と、対象版のタグの`x-html`の実装を取得して非対応の範囲を比べる。
+
+## agent-basics/skills/coding-standards/references/gitlab-ci.md：lint / 検証：2026年12月12日
+
+- 観測日: 2026年12月12日。
+  公式APIの資料では、CI lintの入口は`POST /projects/:id/ci/lint`（送ったYAMLを検査）と`GET /projects/:id/ci/lint`（リポジトリの構成を検査）だけである。
+  GETは`content_ref`を省くと既定ブランチを検査し、どちらも静的チェックと生成のシミュレーション（`dry_run`）を区別する。
+  版別資料はSelf-Managed 17.11と既定版で照合した。
+  実サーバーでのlintとパイプラインの実行は行っていない。
+- 観測したバージョン: GitLab 17.11の版別資料、2026年12月12日時点の既定版の資料。
+- 再検証手段: 対象ホストの`/api/v4/version`で版を確かめ、その版の資料のCI lint APIの節で引数と既定値を比べる。
+
+## agent-basics/skills/coding-standards/references/svelte.md：Svelte／SvelteKit：2026年12月12日
+
+- 観測日: 2026年12月12日。
+  公式資料はattachmentを「available in Svelte 5.29 and newer」とし、attachmentはeffectの中で動き、同期的に読んだリアクティブな値だけを追跡して再実行する。
+  5.29.0の実装を照合し、資料と一致した。
+- 観測したバージョン: Svelte 5.29.0。
+- 再検証手段: Svelteの公式資料のattachmentとeffectの節と、対象版の実装を取得して追跡の範囲と版の境界を比べる。
