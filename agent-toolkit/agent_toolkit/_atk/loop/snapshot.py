@@ -138,8 +138,7 @@ def _scan_queue(notes: pathlib.Path, now: float) -> dict[str, Any] | None:
     }
 
 
-def _lane_reports_summary(record_path: pathlib.Path, lane_name: str, now: float) -> tuple[str | None, int | None, int]:
-    entries = lane_timeline.report_entries(record_path, lane_name)
+def _lane_reports_summary(entries: Sequence[tuple[float, str, pathlib.Path]], now: float) -> tuple[str | None, int | None, int]:
     if not entries:
         return None, None, 0
     latest_stamp, latest_phase, _path = entries[-1]
@@ -188,11 +187,11 @@ def _fully_processed(record: dict[str, Any]) -> bool:
         return (record.get("integration") or {}).get("phase") == "finalized"
 
 
-def _integrated_at(record: dict[str, Any], record_path: pathlib.Path) -> float | None:
+def _integrated_at(record: dict[str, Any], record_path: pathlib.Path, now: float) -> float | None:
     reported = [
         stamp
         for stamp, phase, _path in lane_timeline.report_entries(record_path, str(record.get("lane") or ""))
-        if phase == "integrated"
+        if phase == "integrated" and stamp <= now
     ]
     if reported:
         return reported[-1]
@@ -211,7 +210,8 @@ def _lane_row(
 ) -> dict[str, Any]:
     lane_name = str(record.get("lane") or "")
     repo_raw = str(record.get("repo") or "")
-    latest_phase, latest_age, ready_count = _lane_reports_summary(record_path, lane_name, now)
+    entries = [entry for entry in lane_timeline.report_entries(record_path, lane_name) if entry[0] <= now]
+    latest_phase, latest_age, ready_count = _lane_reports_summary(entries, now)
     return {
         "lane": lane_name,
         "display_lane": record.get("display_lane"),
@@ -223,7 +223,9 @@ def _lane_row(
         "latest_report_age_seconds": latest_age,
         "integration_ready": latest_phase == "integration_ready",
         "integration_ready_count": ready_count,
-        "timeline": lane_timeline.collect(record, record_path, now, permits, review_sessions=reviews.get(lane_name, [])),
+        "timeline": lane_timeline.collect(
+            record, record_path, now, permits, entries, review_sessions=reviews.get(lane_name, [])
+        ),
     }
 
 
@@ -259,7 +261,7 @@ def _event_report_entries(directory: pathlib.Path, now: float) -> dict[str, list
             continue
         for match in _EVENT_REPORT.finditer(text):
             report = pathlib.Path(match.group(1))
-            if (parsed := lane_report.parse_report_name(report)) is not None:
+            if (parsed := lane_report.parse_report_name(report)) is not None and parsed[1] / 1_000_000_000 <= now:
                 found.setdefault(parsed[0], set()).add((parsed[1] / 1_000_000_000, parsed[2], report))
     return {lane: sorted(entries, key=lambda item: item[0]) for lane, entries in found.items()}
 
@@ -310,7 +312,7 @@ def _collect_lanes(
         return None, None
     callers = frozenset({supervisor_id}) if known_owner else frozenset()
     active: list[tuple[dict[str, Any], pathlib.Path, list[str]]] = []
-    integrated: list[tuple[dict[str, Any], pathlib.Path, list[str] | None]] = []
+    integrated: list[tuple[dict[str, Any], pathlib.Path, list[str] | None, float]] = []
     for row in registrations.get("records", ()):
         record = row.get("record")
         record_path_raw = row.get("record_path")
@@ -320,9 +322,9 @@ def _collect_lanes(
             continue
         record_path = pathlib.Path(record_path_raw)
         if _fully_processed(record):
-            finished = _integrated_at(record, record_path)
+            finished = _integrated_at(record, record_path, now)
             if finished is not None and now - process_loop_status.WINDOW < finished <= now:
-                integrated.append((record, record_path, _allocated_wis(record)))
+                integrated.append((record, record_path, _allocated_wis(record), finished))
             continue
         if not known_owner:
             unattributed = True
@@ -339,12 +341,20 @@ def _collect_lanes(
         if lane not in registered
         and any(phase == "integrated" and now - process_loop_status.WINDOW < stamp <= now for stamp, phase, _path in entries)
     }
-    live_names = {str(record.get("lane") or "") for record, _path, _wis in (*active, *integrated)}
+    live_names = {str(record.get("lane") or "") for record, *_ in (*active, *integrated)}
     permits = _permit_counts(live_names | set(retired))
     reviews = lane_review_rounds.collect_sessions(state_paths.state_dir(), live_names)
     lanes = [_lane_row(record, path, wis, now, permits, reviews) for record, path, wis in active]
     lanes.sort(key=lambda item: (item["age_seconds"] is None, -(item["age_seconds"] or 0), item["lane"]))
-    recent = [_lane_row(record, path, wis, now, permits, reviews) for record, path, wis in integrated]
+    recent = [
+        row
+        for row in lanes
+        if (finished := row["timeline"]["integrated_at"]) is not None and now - process_loop_status.WINDOW < finished <= now
+    ]
+    for record, path, wis, finished in integrated:
+        row = _lane_row(record, path, wis, now, permits, reviews)
+        row["timeline"]["integrated_at"] = finished
+        recent.append(row)
     recent.extend(_retired_row(lane, entries, now, permits) for lane, entries in retired.items())
     recent.sort(key=lambda item: (-(item["timeline"]["integrated_at"] or 0), item["lane"]))
     return (None if unattributed else lanes), recent

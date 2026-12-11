@@ -41,6 +41,7 @@ ROOT_EPILOG += """
 
 目的から操作を探す（ここでは実行しない）:
   利用枠を確かめる: atk config usage --help
+  process-loopのサービス状態と直近ログを調べる: atk wi process-loop logs --help
   結果・通知を待つ:
     通常の委譲元は atk agents wait --help。MCPのlist・showは状態照会であり、結果回収ではない。
     process-loopのオーケストレーターはスーパーバイザーの伝言を受け取る。atk agents waitは使わない。

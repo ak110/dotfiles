@@ -31,7 +31,7 @@ from agent_toolkit._atk.loop import (
     supervisor_records,
     supervisor_streaks,
 )
-from agent_toolkit._atk.loop.service import UNIT
+from agent_toolkit._atk.loop.service import LOGS_COMMAND
 from agent_toolkit._atk.loop.supervisor_inbox import Inbox
 from agent_toolkit._atk.loop.supervisor_lines import clock, integration_line, item_line, kept_line, periodic_line
 from agent_toolkit._atk.loop.supervisor_records import (
@@ -158,7 +158,7 @@ class Supervisor(Inbox):
                 STEP_LABEL,
                 type(error).__name__,
                 str(error),
-                hint=f"journalctl --user -u {UNIT}（端末で動かす時はその出力）で例外の内容を確かめる",
+                hint=f"{LOGS_COMMAND}（前景起動では起動元の端末）で例外の内容を確かめる",
             )
             return "stop" if self._take_stop() else "continue"
         self._failure_ended(STEP)
@@ -611,7 +611,7 @@ class Supervisor(Inbox):
                 STOPS_LABEL,
                 "起動しても止まる",
                 reason,
-                hint=f"journalctl --user -u {UNIT}で止まった理由を確かめる",
+                hint=f"{LOGS_COMMAND}（前景起動では起動元の端末）で止まった理由を確かめる",
                 stale_after=supervisor_streaks.STOPS_FAILURE_STALE_SECONDS,
             )
             return self._failed(now, f"オーケストレーターが{FAILURE_LIMIT}回止まった。最後: {reason}")

@@ -17,7 +17,7 @@ import playwright.async_api
 import pytest
 import pytest_asyncio
 
-from agent_toolkit._atk import usage_refresh
+from agent_toolkit._atk import status_resources, usage_refresh
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import config, timings, usage_exchange, wi_operations
 from agent_toolkit._atk.serve import plans as serve_plans
@@ -436,8 +436,14 @@ async def _shift_click_default_prevented(link: playwright.async_api.Locator) -> 
     return bool(default_prevented)
 
 
+def _isolate_process_loop_pressure(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(status_resources, "queue_pressure", lambda _now: (4, 0, 0.0))
+    patch.setattr(status_resources, "load_pressure", lambda: (0.25, 8))
+
+
 def _isolate_screen_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(plan_creation_times, "index_path", lambda: tmp_path / "cache" / "index.json")
+    _isolate_process_loop_pressure(monkeypatch)
     # どの画面を開いても従量課金を裏で取得するため、換算レートの外部照会をすべての画面試験で止める。  # pyfltr: allow-comment
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
 

@@ -367,6 +367,7 @@ def dispatch(
         process_loop_dispatch = {
             "run": lambda: _loop_cli.cmd_run(args),
             "status": lambda: _process_loop_status(args, home),
+            "logs": _loop_cli.cmd_logs,
             "snapshot": lambda: _loop_cli.cmd_snapshot(args),
             "tell": lambda: _loop_cli.cmd_tell(args, home),
             "judgment": lambda: _loop_cli.cmd_judgment(args),

@@ -36,6 +36,9 @@ dotfilesがユーザーに見せる画面と通知（`atk serve`の画面とWeb 
   - `atk wi show --all --skip-pull <FILTER>`
   - `atk wi rm --all --skip-pull <FILTER>`
 
+サービスの障害調査には `atk wi process-loop logs` も使う（2026年12月11日のユーザーの依頼）。
+状態とログを同じ入口で読み、サービスを操作しない。
+
 ## 画面の表示
 
 - `atk serve`のWI一覧のラベル列（状態のチップを並べる列）は幅を狭く保ち、ユーザーが求めた情報だけを置く。

@@ -5,9 +5,32 @@ from typing import Any, cast
 import playwright.async_api
 import pytest
 
+from agent_toolkit._atk import status_resources
 from agent_toolkit._atk.serve import plans as serve_plans
-from agent_toolkit._testing import serve_browser_support
+from agent_toolkit._atk.serve import process_loop_status, wi_operations
+from agent_toolkit._testing import serve_browser_manual, serve_browser_support
 from agent_toolkit._testing.serve_browser_support import _browser_app, _isolate_screen_server, _serve
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_browser_isolation_supplies_both_pressure_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, manual: bool) -> None:
+    monkeypatch.setattr(status_resources, "load_pressure", lambda: pytest.fail("ホストの負荷を読んだ"))
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: pytest.fail("ホストの検証枠を読んだ"))
+    monkeypatch.setattr(process_loop_status, "_history", lambda *_args, **_kwargs: ({}, {}))
+    monkeypatch.setattr(process_loop_status, "_usage", lambda _now: {"Claude": None, "Codex": None})
+    if manual:
+        serve_browser_manual._seed_manual_fixture_states(tmp_path, monkeypatch)
+    else:
+        _isolate_screen_server(tmp_path, monkeypatch)
+
+    def collect() -> dict[str, Any]:
+        return process_loop_status.collect(wi_operations.Operations(tmp_path), tmp_path / "supervisor", 1_796_640_000, None)
+
+    data = collect()
+    assert data["load"] == (0.25, 8) and data["pressure"] == (4, 0, 0.0)
+    assert data["actions"]["検証枠の飽和"] is False
+    monkeypatch.setattr(status_resources, "queue_pressure", lambda _now: (4, 1, 900.0))
+    assert collect()["actions"]["検証枠の飽和"] is True
 
 
 @pytest.mark.parametrize("blocked", ["home", "state", "plan", "index", "remote"])

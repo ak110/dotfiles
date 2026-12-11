@@ -14,11 +14,12 @@ from agent_toolkit import atk as atk_cli
 from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.loop import judgment as loop_judgment
-from agent_toolkit._atk.loop import periodic, snapshot
+from agent_toolkit._atk.loop import periodic, snapshot, supervisor
 from agent_toolkit._atk.loop.runner import AgentsOperations
+from agent_toolkit._atk.loop.supervisor_test import FakeOps
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._atk.wi import lease
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import private_notes, state_paths
 
 
 def _git(repo: pathlib.Path, *args: str, env: dict[str, str] | None = None) -> None:
@@ -635,15 +636,9 @@ def _attached_timeline(data: dict[str, Any], key: str, lane_name: str) -> list[s
     return [f"  {line}" for line in expected]
 
 
-def test_shortfall_uses_longest_running_lane_when_partial_integration_hides_recent_integrations(
+def test_shortfall_includes_recent_partial_integration_and_its_verification(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """部分統合したレーンが進行中に残り、直近3時間の統合が0本の時は、最長稼働中のレーンの工程と統合時検証を添える。
-
-    2026-12-10 17:59の監査の観測（部分統合したlane-103427が登録に残り、直近の統合は0本と表示）と同じ形の入力で、
-    同じ観測時点のsnapshotと実績・目標・工程の行が一致し、失敗後に再実行した統合時検証の回数と失敗時刻が読める。
-    pyfltr: allow-comment
-    """
     notes, sup_dir, now = _shortfall_case(tmp_path, monkeypatch)
     lanes_dir = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
     record = {
@@ -677,13 +672,82 @@ def test_shortfall_uses_longest_running_lane_when_partial_integration_hides_rece
     data = snapshot.collect(sup_dir, notes, now=now)
     lines = snapshot.shortfall_lines(sup_dir, notes, now=now)
 
-    assert data["recent_integrated_lanes"] == []
+    assert [row["lane"] for row in data["recent_integrated_lanes"]] == ["lane-05"]
     assert lines == [
         f"  - 処理量: 3時間の非マージ採用 {data['windows']['3h']['adopted_non_merge']}件 / 目標{data['target_non_merge_3h']}件"
-        "（未達）。直近3時間の統合が無いため最長稼働中のレーン: lane-05",
-        *_attached_timeline(data, "lanes", "lane-05"),
+        "（未達）。直近に統合したレーン: lane-05",
+        *_attached_timeline(data, "recent_integrated_lanes", "lane-05"),
     ]
     assert "統合時検証 2回・失敗 1回（" in lines[-1]
+
+
+@pytest.mark.parametrize(
+    ("partial_offsets", "expected"),
+    [
+        ((600,), "lane-01"),
+        ((1500,), "lane-09"),
+        ((1500, 600), "lane-01"),
+        ((10800,), "lane-09"),
+        ((-1,), "lane-09"),
+        ((600, -1), "lane-01"),
+        ((), "lane-09"),
+    ],
+)
+def test_snapshot_and_queue_choose_the_same_latest_integration(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, partial_offsets: tuple[int, ...], expected: str
+) -> None:
+    notes, directory, now = _shortfall_case(tmp_path, monkeypatch)
+    monkeypatch.setattr(private_notes, "default_private_notes", lambda *_args: notes)
+    lane_dir = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
+    record_path = lane_dir / "lane-01.json"
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    record["selection"]["processed_wis"] = record["selection"]["lane_wis"][:1]
+    record["integration"] = {"phase": "finalized"}
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+    event = directory / "events" / "2.md"
+    reports = lane_dir / "reports"
+    paths = [reports / f"lane-01-{(now - age) * 10**9}-integrated.json" for age in partial_offsets]
+    for path in paths:
+        path.write_text("{}", encoding="utf-8")
+    archived = reports / f"lane-09-{(now - 900) * 10**9}-integrated.json"
+    event.write_text("".join(f"報告: {path}\n" for path in [archived, *paths]), encoding="utf-8")
+    os.utime(event, (now - 600, now - 600))
+
+    ops = FakeOps(tmp_path)
+    actual = AgentsOperations(directory)
+    monkeypatch.setattr(ops, "throughput_shortfall", actual.throughput_shortfall)
+    sv = supervisor.Supervisor(directory, ops)
+    sv.state.pending.clear()
+    orchestrator = sv.state.orchestrator
+    assert orchestrator is not None
+    ops.status[orchestrator] = "running"
+    periodic.record(directory, orchestrator, list(periodic.KEYS), at=now - periodic.INTERVAL_SECONDS)
+    ops.end("worker", recipient=sv.state.supervisor_id)
+    sv.step(now - 1, "gen-1")
+    assert not ops.sent
+    assert len(sv.state.pending) == 1 and sv.state.pending[0]["queued_at"] == now - 1
+    sv.step(now, "gen-1")
+    assert len(ops.sent) == 1
+
+    data = snapshot.collect(directory, notes, now=now)
+    assert any(row["lane"] == "lane-01" for row in data["lanes"])
+    recent = [row["lane"] for row in data["recent_integrated_lanes"]]
+    assert recent[0] == expected and recent.count("lane-01") == int(any(0 <= age < 10800 for age in partial_offsets))
+    body = ops.sent[-1][1]
+    assert f"直近に統合したレーン: {expected}" in body
+    assert all(line in body.splitlines() for line in _attached_timeline(data, "recent_integrated_lanes", expected))
+    actual_count = data["windows"]["3h"]["adopted_non_merge"]
+    assert f"非マージ採用 {actual_count}件 / 目標{data['target_non_merge_3h']}件" in body
+
+    periodic.record(directory, orchestrator, list(periodic.KEYS), at=now + 1)
+    ops.end("worker-next", recipient=sv.state.supervisor_id)
+    sv.step(now + 2, "gen-1")
+    assert len(ops.sent) == 1
+    due = now + 2 + supervisor.DELIVERY_DEADLINE_SECONDS
+    sv.step(due - 1, "gen-1")
+    assert len(ops.sent) == 1
+    sv.step(due, "gen-1")
+    assert len(ops.sent) == 2 and "処理量:" not in ops.sent[-1][1]
 
 
 def test_shortfall_prefers_the_latest_integrated_lane(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

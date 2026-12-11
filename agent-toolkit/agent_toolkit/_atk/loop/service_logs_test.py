@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+import subprocess
+from collections.abc import Sequence
+from pathlib import Path
+
+import pytest
+
+from agent_toolkit._atk.loop import service
+from agent_toolkit._testing.config_support import _main
+
+
+@pytest.mark.parametrize(
+    ("state", "status_rc", "log_rc", "part", "diagnostic", "expected"),
+    [
+        ("active", 0, 0, "active", "", 0),
+        ("inactive", 0, 0, "inactive", "", 0),
+        ("failed", 0, 0, "failed", "", 0),
+        ("activating", 0, 0, "activating", "", 0),
+        ("not-found", 0, 0, "見つからない", "", 0),
+        ("", 1, 0, "長い例外", "Failed to connect to bus", 1),
+        ("active", 0, 1, "active", "Permission denied", 1),
+    ],
+)
+def test_process_loop_logs_preserves_available_status_and_journal(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    state: str,
+    status_rc: int,
+    log_rc: int,
+    part: str,
+    diagnostic: str,
+    expected: int,
+) -> None:
+    log = "長い例外: " + "詳" * 2570
+    calls: list[list[str]] = []
+
+    def run(argv: Sequence[str], *, restoring: bool = False) -> subprocess.CompletedProcess[str]:
+        assert not restoring
+        calls.append(list(argv))
+        if argv[0] == "systemctl":
+            load = "not-found" if state == "not-found" else "loaded"
+            text = f"LoadState={load}\nActiveState={state}\n"
+            if state == "failed":
+                text += "SubState=failed\nResult=exit-code\n"
+            return subprocess.CompletedProcess(argv, status_rc, text if not status_rc else "", "Failed to connect to bus")
+        body = "-- No entries --" if state == "not-found" else log
+        return subprocess.CompletedProcess(argv, log_rc, body if not log_rc else "", "Permission denied")
+
+    monkeypatch.setattr(service, "supported", lambda: True)
+    monkeypatch.setattr(service, "_run", run)
+    assert _main(tmp_path, "wi", "process-loop", "logs") == expected
+    out, err = capsys.readouterr()
+    assert part in out
+    if diagnostic:
+        assert diagnostic in err
+    else:
+        assert err == ""
+    if state == "not-found":
+        assert "記録なし" in out and "起動元の端末" in out
+    elif not log_rc:
+        assert log in out
+    if state == "failed":
+        assert "稼働状態: failed、実行結果: exit-code" in out
+    assert calls == [
+        ["systemctl", "--user", "show", "--no-pager", "--property=LoadState,ActiveState,SubState,Result", service.UNIT],
+        ["journalctl", "--user", "-u", service.UNIT, "-n", "80", "--no-pager", "--full"],
+    ]
+
+
+def test_process_loop_logs_reports_unsupported_host_without_running_commands(monkeypatch, capsys, tmp_path) -> None:
+    monkeypatch.setattr(service, "supported", lambda: False)
+    monkeypatch.setattr(service, "_run", lambda *_args: pytest.fail("未対応の環境で外部コマンドを実行した"))
+    assert _main(tmp_path, "wi", "process-loop", "logs") == 1
+    err = capsys.readouterr().err
+    assert "systemd" in err and "起動元の端末" in err

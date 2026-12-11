@@ -22,6 +22,7 @@ from agent_toolkit._testing import git_repository, isolation, wi_entry_files
 from agent_toolkit._testing.serve_browser_harness_support import _write_entries, _write_session_records
 from agent_toolkit._testing.serve_browser_support import (
     _browser_app,
+    _isolate_process_loop_pressure,
     _require_browser_paths,
     guard_process_launch,
     guard_ssh,
@@ -153,6 +154,7 @@ def _seed_manual_fixture_states(root: Path, patch: pytest.MonkeyPatch) -> dict[s
 
     2台目のホストへの読み取りと`atk`の起動は応答を合成する。それ以外の経路のSSHは`guard_manual_ssh`が止める。
     """
+    _isolate_process_loop_pressure(patch)
     supervisor = orchestrator_identity.supervisor_directory()
     supervisor.mkdir(parents=True, exist_ok=True)
     identity = ProcessIdentity.of(os.getpid())
