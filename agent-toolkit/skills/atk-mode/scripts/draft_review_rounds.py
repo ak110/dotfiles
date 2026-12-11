@@ -661,7 +661,7 @@ def _request_identity(
 
 def _classifications(fields: dict[str, str], names: tuple[str, ...]) -> Counter[str]:
     values = fields.get("区分", "").splitlines()
-    counts = Counter(value if value in names else "区分なし" for value in values)
+    counts = Counter(next((name for name in names if value.strip().endswith(name)), "区分なし") for value in values)
     unresolved = fields.get("未解決指摘", "")
     if unresolved.isascii() and unresolved.isdigit():
         counts["区分なし"] += max(0, int(unresolved) - len(values))
