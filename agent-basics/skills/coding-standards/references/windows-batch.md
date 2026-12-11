@@ -19,8 +19,9 @@ Windowsのスクリプトを書く担当は、まずPowerShellで必要な環境
   cmd.exeはシステムのACP（日本語のWindowsではCP932）で解析し、`chcp 65001`はコンソールの入出力のコードページだけを変える。
 - 読み書きは`agent-basics:coding-standards/SKILL.md`「書込ツールの改行・BOM保全」に従う。
   CP932を変換するときは`iconv`の文字コード名に`cp932`を指定する。
-- `git show`は保存されたバイト列をそのまま出すため、文字化けの回避には使えない。
-- 改行はCRLFにし、`.gitattributes`で`*.cmd text eol=crlf`と`*.bat text eol=crlf`を指定する。
+- `.gitattributes`に`*.cmd text eol=crlf`と`*.bat text eol=crlf`を指定する（格納時はLF、チェックアウト時はCRLF）。
+  新規の`.cmd`・`.bat`は作業ツリーでCRLFにする。
+  改行は格納側を出す`git show`ではなく作業ツリーで確かめる。
 
 ## 仕様と例
 

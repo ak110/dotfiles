@@ -8,7 +8,9 @@
   公式のCSPビルドの資料は、非対応の例に`x-html`と、`x-init`のインライン式から呼ぶ`$el.insertAdjacentHTML()`を挙げる。
   `x-html`の実装と資料をcommit `5e024b4aa33a39cbbc3cafbf5d52cf2e3be2d040`で照合し、リリースタグの版と一致した。
 - 観測したバージョン: `@alpinejs/csp` 3.17.6。
-- 再検証手段: Alpine.jsの公式資料のCSPの節と、対象版のタグの`x-html`の実装を取得して非対応の範囲を比べる。
+- 再検証手段: [3.17.6のCSP資料「HTML Injection」](https://github.com/alpinejs/alpine/blob/5e024b4aa33a39cbbc3cafbf5d52cf2e3be2d040/packages/docs/src/en/advanced/csp.md#html-injection)で、非対応の2つの例と呼び出し位置を確かめる。
+  [同版のCSPビルドの`x-html`実装](https://github.com/alpinejs/alpine/blob/5e024b4aa33a39cbbc3cafbf5d52cf2e3be2d040/packages/csp/src/directives/x-html.js)で、`html`ディレクティブが挿入せずエラーを通知することを確かめる。
+  別の版を調べるときは、対象版で同じ資料と実装を確認する。
 
 ## agent-basics/skills/coding-standards/references/drizzle.md：仕様と例：2026年9月16日
 
@@ -23,9 +25,17 @@
   公式APIの資料では、CI lintの入口は`POST /projects/:id/ci/lint`（送ったYAMLを検査）と`GET /projects/:id/ci/lint`（リポジトリの構成を検査）だけである。
   GETは`content_ref`を省くと既定ブランチを検査し、どちらも静的チェックと生成のシミュレーション（`dry_run`）を区別する。
   版別資料はSelf-Managed 17.11と既定版で照合した。
+  2版の実装では、GET・POSTのどちらも生成シミュレーションに`:push`を渡す。
   実サーバーでのlintとパイプラインの実行は行っていない。
 - 観測したバージョン: GitLab 17.11の版別資料、2026年12月12日時点の既定版の資料。
-- 再検証手段: 対象ホストの`/api/v4/version`で版を確かめ、その版の資料のCI lint APIの節で引数と既定値を比べる。
+  実装はタグ `v17.11.0`と、観測日当時のcommit `d7b9a6176ab4e279465ba3ee09922cde2b74de47`。
+- 再検証手段: [17.11のCI Lint API](https://archives.docs.gitlab.com/17.11/api/lint/)と[既定版のCI Lint API](https://docs.gitlab.com/api/lint/)で、GET・POSTの引数と既定値を比べる。
+  イベントはAPI資料ではなく、次の実装で確かめる。
+  - `v17.11.0`では、[`lib/api/lint.rb`](https://github.com/gitlabhq/gitlabhq/blob/v17.11.0/lib/api/lint.rb#L31-L70)のGET・POSTから[`lib/gitlab/ci/lint.rb`](https://github.com/gitlabhq/gitlabhq/blob/v17.11.0/lib/gitlab/ci/lint.rb#L37-L53)の`validate`をたどる。
+  - 当時のcommitでは、[`lib/api/lint.rb`](https://github.com/gitlabhq/gitlabhq/blob/d7b9a6176ab4e279465ba3ee09922cde2b74de47/lib/api/lint.rb#L45-L89)のGET・POSTから[`lib/gitlab/ci/lint.rb`](https://github.com/gitlabhq/gitlabhq/blob/d7b9a6176ab4e279465ba3ee09922cde2b74de47/lib/gitlab/ci/lint.rb#L57-L141)の`legacy_validate`をたどる。
+  - 両版とも`dry_run`が真なら`simulate_pipeline_creation`に入り、GETの`dry_run_ref`・POSTの`ref`で対象を選んでも、`Ci::CreatePipelineService#execute`に渡すイベントは`:push`であることを確かめる。
+  - 現行環境を再検証するときは、対象ホストの`/api/v4/version`で`version`と`revision`を確認し、その版のAPI資料と対応する実装をたどる。
+    当時のcommitの結果とは区別して記録する。
 
 ## agent-basics/skills/text-checks/references/textlint-violations.md：逐語引用の検出範囲：2026年9月5日
 
@@ -79,13 +89,15 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
 あわせて、保留中のUPDATEとINSERTの後にORMへ問い合わせるテストで、問い合わせ前に各制約違反が送出されることを確認する。
 問い合わせを属性代入前かつ入力検証後へ移し、保留変更の反映が必要な箇所だけ明示的にflushした状態で、入力エラーと同じ処理単位の読み取りを対にして確認する。
 
-## agent-basics/skills/coding-standards/references/svelte.md：Svelte／SvelteKit：2026年12月12日
+## agent-basics/skills/coding-standards/references/svelte.md：attachmentとDOMの同期：2026年12月12日
 
 - 観測日: 2026年12月12日。
   公式資料はattachmentを「available in Svelte 5.29 and newer」とし、attachmentはeffectの中で動き、同期的に読んだリアクティブな値だけを追跡して再実行する。
   5.29.0の実装を照合し、資料と一致した。
 - 観測したバージョン: Svelte 5.29.0。
-- 再検証手段: Svelteの公式資料のattachmentとeffectの節と、対象版の実装を取得して追跡の範囲と版の境界を比べる。
+- 再検証手段: [`{@attach}`の公式資料](https://svelte.dev/docs/svelte/@attach)の冒頭で、利用可能な版と実行・再実行・後片付けの条件を確かめる。
+  [`$effect`の依存の説明](https://svelte.dev/docs/svelte/$effect#Understanding-dependencies)で、同期的に読む値と`await`の後などで読む値の扱いを比べる。
+  [Svelte 5.29.0の`attachments.js`](https://github.com/sveltejs/svelte/blob/svelte%405.29.0/packages/svelte/src/internal/client/dom/elements/attachments.js)の`attach`で、関数の取得と実行が`effect`の内側にあることを確かめる。
 
 ## agent-basics/skills/agent-document-standards/SKILL.md：Claude Codeのfrontmatter：2026年8月19日
 
