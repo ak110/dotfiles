@@ -58,3 +58,26 @@ def put(notes: pathlib.Path, text: str) -> str:
     posted = message_box.post(notes, {"text": text, "at": NOW})
     assert posted.pushed
     return f"msg-{posted.stem}"
+
+
+class FakeBox:
+    """共有の受付を置き換え、保存した伝言と配達の印を記録する。画面試験が実Gitを使わずに使う。  pyfltr: allow-comment"""
+
+    def __init__(self, *, pushed: bool = True, has_remote: bool = True) -> None:
+        self.posted: list[dict[str, object]] = []
+        self.mark: message_box.Mark | None = None
+        self.pushed = pushed
+        self.has_remote = has_remote
+
+    def post(self, _notes: pathlib.Path, record: dict[str, object], **_kwargs: object) -> message_box.Posted:
+        self.posted.append(dict(record))
+        return message_box.Posted(f"{len(self.posted)}-browser-1", pushed=self.pushed, has_remote=self.has_remote)
+
+    def status(self, _notes: pathlib.Path, ident: str) -> tuple[dict[str, object] | None, message_box.Mark | None, list[str]]:
+        index = int(message_box.stem_of(ident).split("-", 1)[0]) - 1
+        return self.posted[index], self.mark, []
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(message_box, "available", lambda _notes: True)
+        monkeypatch.setattr(message_box, "post", self.post)
+        monkeypatch.setattr(message_box, "status", self.status)

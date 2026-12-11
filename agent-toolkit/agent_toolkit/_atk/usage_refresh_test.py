@@ -614,3 +614,69 @@ def test_antigravity_usage_launch_does_not_raise_windows_terminal(monkeypatch: p
     windows = sys.platform == "win32"
     assert options["env"].get("AGY_CLI_DISABLE_AUTO_UPDATE") == ("true" if windows else None)
     assert options["creationflags"] == (windows_job.CREATE_NO_WINDOW if windows else 0)
+
+
+def test_launch_refresh_skips_fetch_within_retry_window_after_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [1000.0]
+    monkeypatch.setattr(usage_refresh.time, "monotonic", lambda: clock[0])
+    calls: list[str] = []
+
+    def failing() -> None:
+        calls.append("fetch")
+        raise ValueError("回線の切断")
+
+    assert usage_refresh.refresh_for_launch("claude", failing) is False
+    assert usage_refresh.refresh_for_launch("claude", failing) is False
+    assert calls == ["fetch"], "失敗の直後の起動は取得を待たない"
+    assert usage_refresh.refresh_for_launch("agy", failing) is False
+    assert calls == ["fetch", "fetch"], "間隔は製品ごとに数える"
+    clock[0] += usage_refresh.LAUNCH_RETRY_SECONDS
+    assert usage_refresh.refresh_for_launch("claude", lambda: calls.append("ok")) is True
+    assert usage_refresh.refresh_for_launch("claude", failing) is False
+    assert calls == ["fetch", "fetch", "ok", "fetch"], "成功した後は間隔を持ち越さない"
+    assert usage_refresh.LAUNCH_RETRY_SECONDS < usage_observation.FRESH_SECONDS
+
+
+def test_launch_refresh_failure_does_not_hold_back_display_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    """画面でユーザーが押した再取得は、起動の判定の失敗の間隔に関わらず取得する。  pyfltr: allow-comment"""
+    refreshed: list[bool] = []
+
+    def failing() -> None:
+        raise OSError("接続できない")
+
+    for product in ("claude", "codex", "agy"):
+        usage_refresh.refresh_for_launch(product, failing)
+    monkeypatch.setattr(usage_refresh, "refresh", lambda **kwargs: refreshed.append(kwargs["force"]) or [])
+    usage_refresh.refresh_for_display(force=True)
+    assert refreshed == [True]
+
+
+def test_concurrent_launch_refreshes_share_one_fetch(monkeypatch: pytest.MonkeyPatch) -> None:
+    release = threading.Event()
+    started = threading.Event()
+    calls: list[str] = []
+    waiting = threading.Semaphore(0)
+
+    class _JoinedEvent(threading.Event):
+        def wait(self, timeout: float | None = None) -> bool:
+            waiting.release()
+            return super().wait(timeout)
+
+    flight = usage_refresh._LaunchFlight  # pylint: disable=protected-access
+    monkeypatch.setattr(usage_refresh, "_LaunchFlight", lambda: flight(done=_JoinedEvent()))
+
+    def fetch() -> None:
+        calls.append("fetch")
+        started.set()
+        assert release.wait(5)
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        owner = executor.submit(usage_refresh.refresh_for_launch, "agy", fetch)
+        assert started.wait(5)
+        joined = [executor.submit(usage_refresh.refresh_for_launch, "agy", fetch) for _ in range(3)]
+        for _ in joined:
+            assert waiting.acquire(timeout=5)
+        release.set()
+        results = [owner.result(5), *(future.result(5) for future in joined)]
+    assert calls == ["fetch"], "同時の取り直しは取得を1回に合流する"
+    assert results == [True] * 4

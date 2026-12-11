@@ -148,14 +148,8 @@ def _lane_reports_summary(record_path: pathlib.Path, lane_name: str, now: float)
 
 
 def _owned_wis(record: dict[str, Any], callers: frozenset[str]) -> list[str] | None:
-    """`callers`がリースを持つレーンなら割当のWIを、そうでないか割当を読めなければNoneを返す。
-
-    持ち主は割当のWIのリースで決まる。  pyfltr: allow-comment
-    """
     try:
-        if not lane_records.processing_wis(dict(record)) or lane_records.foreign_leases(dict(record), callers):
-            return None
-        return list(lane_records.allocation(dict(record))["lane_wis"])
+        return lane_records.owned_lane_wis(dict(record), callers)
     except Exception:  # noqa: BLE001  # 割当を読めない登録は持ち主を判定できないので数えない
         return None
 

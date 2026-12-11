@@ -410,13 +410,12 @@ class AgentsOperations:
             def owned(record: dict[str, Any], report: pathlib.Path) -> bool:
                 nonlocal delivered
                 try:
-                    if lane_records.foreign_leases(record, callers):
-                        return False
-                    if lane_records.processing_wis(record):
-                        return True
+                    ownership, _ = lane_records.lane_wi_ownership(record, callers)
                 except Exception as error:  # noqa: BLE001  # 割当の読み取りの失敗で伝言を止めない
                     print(f"レーン{record.get('lane')}の割当を読めないため、集約の候補から外す: {error}", flush=True)
                     return False
+                if ownership != "unleased":
+                    return ownership == "owned"
                 integration = record.get("integration")
                 if not isinstance(integration, dict) or integration.get("phase") != "finalized":
                     return False

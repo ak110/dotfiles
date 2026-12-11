@@ -18,6 +18,7 @@ from agent_toolkit._atk.serve.browser_process_loop_test import (
     _write_orchestrators,
 )
 from agent_toolkit._atk.serve.process_loop_intervene_test import _Launches, _repos
+from agent_toolkit._testing.message_box_support import FakeBox
 from agent_toolkit._testing.serve_browser_records_support import _record_lanes
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
@@ -136,6 +137,7 @@ async def test_launch_from_the_screen_goes_to_the_launch_guard_without_a_real_pr
     [
         (False, True, "スーパーバイザーが動いていないため起動できません"),
         (True, False, "process-loopが有効で作業ツリーのパスを持つ登録がありません"),
+        (True, None, "対象リポジトリを取得できません"),
     ],
 )
 @pytest.mark.asyncio(loop_scope="session")
@@ -144,22 +146,40 @@ async def test_intervene_is_disabled_with_the_reason(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     running: bool,
-    registered: bool,
+    registered: bool | None,
     reason: str,
 ) -> None:
+    """起動できない間は起動の欄を隠して理由を示し、起動に依らない「伝言を送る」だけを使える。  pyfltr: allow-comment"""
     _write_orchestrators(tmp_path, monkeypatch, running=running)
     _steady_status(monkeypatch)
     repos, _first, _second = _repos(tmp_path)
     launches = _Launches(repos if registered else {})
     launches.install(monkeypatch)
+    if registered is None:
+        monkeypatch.setattr(process_loop_intervene, "targets", _unreachable)
+    box = FakeBox()
+    box.install(monkeypatch)
     expect = playwright.async_api.expect
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.set_viewport_size({"width": 390, "height": 844})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         await page.locator("#process-loop-intervene > summary").click()
         await expect(page.locator("#process-loop-intervene-reason")).to_contain_text(reason)
-        # pyfltr: allow-comment 起動できない間は、空の選択肢や押せないボタンを並べず、理由の1行だけを示す。
-        await expect(page.locator("#process-loop-intervene-fields")).to_be_hidden()
+        # pyfltr: allow-comment 起動できない間は、空の選択肢や押せない「起動」と、出していない操作の説明を並べない。
+        await expect(page.locator("#process-loop-intervene-reason")).not_to_contain_text("「伝言を送る」")
         await expect(page.locator("#process-loop-intervene-repo")).to_be_hidden()
         await expect(page.locator("#process-loop-intervene-submit")).to_be_hidden()
+        await expect(page.locator("#process-loop-intervene-modes")).to_be_hidden()
+        if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+            await page.screenshot(path=pathlib.Path(directory) / f"process-loop-unavailable-{registered}-{running}-390x844.png")
+        await page.locator("#process-loop-intervene-text").fill("レーン2を止めて")
+        await page.locator("#process-loop-tell-submit").click()
+        result = page.locator("#process-loop-intervene-result")
+        await expect(result).to_contain_text("伝言msg-1-browser-1を送りました。状態: 未配達")
+        await expect(result.get_by_role("button", name="配達を確認")).to_be_focused()
+    assert [record["text"] for record in box.posted] == ["レーン2を止めて"]
     assert launches.started == []
+
+
+def _unreachable() -> list[dict[str, str]]:
+    raise OSError("ssh: connect to host stheno: Connection timed out")
