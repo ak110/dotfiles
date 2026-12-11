@@ -102,9 +102,10 @@ startup_documents:
 - 報告の形は`atk lane report --record <所有登録> --schema`で確かめ、誤りを返されたら直して出し直す。
 - 計画は`plan_ready`で報告する（`agent-toolkit:process-wi/SKILL.md`「2. 詳細化と計画」の手順11）。
   統合準備は`integration_ready`（`head`、実行レビューの`review`、変更範囲の検証の`verification`、統合区分の`merge`、UWI保存状況の`uwi_drafts`）で報告する。
-  `review`は独立した実行レビューの証拠だけを入れ、`merge: true`では必須とする。
-  マージなしで独立した実行レビューが無い時は欄を省かずに`review: null`とし、自己照合や直接観測の根拠は`verification`の記録に置いて`review.verdict: pass`で代用しない。
-  レーンの種類によらず、報告の前に統合入力のmanifestを用意し、承認を求めるHEADを`--reviewed-head`に渡した`atk lane integrate --check-only`を通す。
+  `review`は実行レビューの証拠だけを入れ、`merge: true`では必須とする。
+  マージなしで実行レビューが無い時は欄を省かずに`review: null`とし、自己照合や直接観測の根拠は`verification`の記録に置いて`review.verdict: pass`で代用しない。
+  この時の完成条件は、レビューの返却の代わりにWIの完成条件を現物と`verification`の原本へ照合して確かめる。
+  レーンの種類によらず、報告の前に統合入力のmanifestを用意し、承認を求めるHEADを`--reviewed-head`に渡した`atk lane integrate --check-only`を通す（`merge: false`では`--no-merge`も付け、統合先を取り込まない）。
   不合格なら直して再実行し、合格の出力の`project_verification`にある検証もそのHEADの作業ツリーで成功を確かめてから報告する。
   統合の報告は`agent-toolkit:delegate/roles/lane-integration.subagent.md`「出力」に従う。
 - `plan_ready`の後は`実装開始`か`実装なし`を、`integration_ready`の後は`統合許可`を受けるまで次の工程へ進まない（レーンの数に依らない）。

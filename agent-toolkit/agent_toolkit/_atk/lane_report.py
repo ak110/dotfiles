@@ -36,7 +36,7 @@ _PHASE_REQUIRED: dict[str, tuple[str, ...]] = {
 _PHASE_REQUIRED_WHEN_MERGE: dict[str, tuple[str, ...]] = {"integration_ready": ("review",)}
 """キーは常に必須で、値は`merge: true`の時だけ必須とする欄。  pyfltr: allow-comment
 
-マージなしで独立した実行レビューが無ければ`null`を明示し、省略と区別する。
+マージなしで実行レビューが無ければ`null`を明示し、省略と区別する。
 自己照合や直接観測の根拠は`verification`の記録に置き、`review.verdict: pass`で代用させない。
 報告の検査と`--schema`の両方がこの表を使う。
 pyfltr: allow-comment
@@ -67,7 +67,7 @@ class VerificationEvidence(_Strict):
     record: Annotated[
         str,
         pydantic.Field(
-            description="検証の記録の絶対パス。マージなしで独立した実行レビューが無い時の自己照合や直接観測の根拠もここへ置く。"
+            description="検証の記録の絶対パス。マージなしで実行レビューが無い時の自己照合や直接観測の根拠もここへ置く。"
         ),
     ]
 
@@ -148,8 +148,8 @@ class LaneReport(_Strict):
         ReviewEvidence | None,
         pydantic.Field(
             description=(
-                "独立した実行レビューの証拠。integration_readyでmergeがtrueの時は必須。"
-                "マージなしで独立した実行レビューが無い時はキーを省かずにnullを入れ、自己照合をverdict: passで代用しない。"
+                "実行レビューの証拠。integration_readyでmergeがtrueの時は必須。"
+                "マージなしで実行レビューが無い時はキーを省かずにnullを入れ、自己照合をverdict: passで代用しない。"
             )
         ),
     ] = None
@@ -387,12 +387,12 @@ def required_problems(phase: str, values: Mapping[str, Any]) -> list[str]:
     for name in _PHASE_REQUIRED_WHEN_MERGE.get(phase, ()):
         if name not in values:
             found.append(
-                f"{name}が無い（phaseが{phase}の時は必須。マージなしで独立した実行レビューが無い時は"
+                f"{name}が無い（phaseが{phase}の時は必須。マージなしで実行レビューが無い時は"
                 f"nullを明示する）。求める形: {expected_shape((name,))}"
             )
         elif values.get("merge") is True and values[name] is None:
             found.append(
-                f"{name}がnull（phaseが{phase}でmergeがtrueの時は独立した実行レビューの証拠が必須。"
+                f"{name}がnull（phaseが{phase}でmergeがtrueの時は実行レビューの証拠が必須。"
                 f"nullはマージなしで実行レビューが無い時だけ使う）。求める形: {expected_shape((name,))}"
             )
     for name in _PHASE_NON_EMPTY.get(phase, ()):

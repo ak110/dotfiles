@@ -285,7 +285,7 @@ def test_schema_and_save_agree_on_review_by_merge(
 ) -> None:
     """同じ統合準備の報告を公開スキーマと保存に渡し、reviewの要否がmergeで同じく決まる。  pyfltr: allow-comment
 
-    マージなしで独立した実行レビューが無いレーンは`review: null`で報告し、自己照合を`review.verdict: pass`で代用しない
+    マージなしで実行レビューが無いレーンは`review: null`で報告し、自己照合を`review.verdict: pass`で代用しない
     （2026-12-11、スキーマは通るのに保存が拒み、自己照合をpassとして入れ直した報告）。マージありは従来どおり拒む。
     キーの省略は書き漏らしと区別できないため、mergeによらず拒む。
     pyfltr: allow-comment
