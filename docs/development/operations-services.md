@@ -52,6 +52,7 @@
    developでは公開コミットのプラグインのバージョンに、対象コミットまでのコミット数を第4成分として加えた開発バージョンを使う。
 3. 今回の公開系統を追跡する認可済みのホストに限り、そのホストの接続規範に従って `update-dotfiles` を実行する（Windowsへの書き込みは非昇格）。
    初回・再開とも、対象checkoutで追跡先remoteへの `git fetch` が成功し、追跡refを更新したことを確かめてから `update-dotfiles --published-head <検収済み公開OID>` を実行する。
+   sthenoでのfetchもGitHubへ認証して接続するため、接続規範（`ssh-peer-hosts.local.md`）のとおり `ssh-unelevated` で行い、失敗しても昇格したSSHへ振り替えない。
    この指定は取得済みの追跡先がそのOIDを含む（同じか子孫の）場合に、cleanな作業ツリーを固定OIDまでfast-forwardして反映し、それより後のcommitは取り込まない。
    process-loopは統合のたびにpushするため、追跡先が先へ進んでいても、CIと必要なリリースを検収した途中のOIDを公開OIDにできる。
    公開中の配布物が公開OIDより新しい版（公開OIDの子孫から作った版）なら、配布物を古い版へ戻さず、理由を案内して終了0とする。
@@ -151,6 +152,7 @@ git ls-remote --exit-code --refs origin <確認した上流の完全ref>
 - commitを読めても履歴の包含を判定できなければ、照会不能として扱い、対象のcheckoutと追跡系統を確かめる。
 
 照会時にコミットは暗黙に取得しない（`GIT_NO_LAZY_FETCH=1`）。
+エージェントがsthenoで`git ls-remote`・`git fetch`と、公開OIDを渡さない`atk serve versions`（originを照会する）を実行する時は、上の反映と同じく `ssh-unelevated` を使い、失敗しても昇格したSSHへ振り替えない。
 公開先や稼働サービスに接続できない場合は、ネットワーク、`update-dotfiles logs`、サービスの稼働状態を確認する。
 照会できなければ、不一致とも反映済みとも判定しない。
 
