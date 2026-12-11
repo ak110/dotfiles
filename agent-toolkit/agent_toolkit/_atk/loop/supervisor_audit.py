@@ -7,6 +7,7 @@ import subprocess
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from agent_toolkit._atk.loop import periodic
 from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_DIRECTORY,
     AUDIT_INTERVAL_SECONDS,
@@ -47,6 +48,17 @@ class Audits(FailureStreaks):
 
         def _discard(self, session_id: str) -> None: ...
 
+    def _due_jobs(self, now: float) -> list[periodic.Due]:
+        """期日を過ぎた定期の仕事。判定は`periodic.due_jobs`が持つ。  pyfltr: allow-comment"""
+        st = self.state
+        return periodic.due_jobs(
+            periodic.read(self.directory),
+            st.periodic_sent,
+            st.periodic_origin,
+            (attempt["periodic"] for attempt in st.wake_attempts.values()),
+            now,
+        )
+
     def _audit(self, now: float) -> None:
         """監査役を1時間ごとに独立した会話で起動し、turnの終了か打ち切りで破棄する。
 
@@ -83,7 +95,10 @@ class Audits(FailureStreaks):
             ):
                 return
             since = st.audit_started_at if st.audit_started_at is not None else st.periodic_origin
-            undelivered = any(not item.get("quiet") for item in st.pending)
+            # 定期の仕事が単独で起こす期限を過ぎたまま届かない時も、伝言の積残と同じく監査する。  # pyfltr: allow-comment
+            undelivered = any(not item.get("quiet") for item in st.pending) or any(
+                item.standalone for item in self._due_jobs(now)
+            )
             if now - since < AUDIT_INTERVAL_SECONDS or (st.last_wake_at < since and not undelivered):
                 return
             # 解除待ちの間は監査役も同じ上限で失敗するため、解除の後の点検で起動する。  # pyfltr: allow-comment

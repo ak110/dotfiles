@@ -3,7 +3,8 @@
 常駐のオーケストレーター（agents_server上のLLMのセッション）を起こし、交代させ、生かしておく。
 
 スーパーバイザーは判断をしない。担当のturn終了・ユーザーの伝言・時刻の契機・定期の仕事の期日をオーケストレーターのturnの区切りで1通にまとめて送り
-（結果の保留中はすぐに、モデルのturnが続く間は最古の項目が`DELIVERY_DEADLINE_SECONDS`を超えた時に送る）、
+（結果の保留中はすぐに、モデルのturnが続く間は最古の項目が`DELIVERY_DEADLINE_SECONDS`を超えた時か、
+定期の仕事が単独で起こす期限（`periodic.due_jobs`）を過ぎた時に送る）、
 オーケストレーターが止まったか交代を求めた時に後任を起動するだけである（設計は`docs/development/design-process-loop-llm-orchestrator.md`）。
 スーパーバイザーの記録（`state.json`）は配送の読み位置とオーケストレーターの会話IDだけで、
 レーンとWIの状態は持たない（正はレーンの登録・WIのリース・Git）。
@@ -920,17 +921,6 @@ class Supervisor(Inbox):
             if st.rotation_notice is not None and st.rotation_notice["predecessor"] == attempt["rotation"]:
                 st.rotation_notice = None
             st.token_notice = st.token_notice or attempt["token_notice"]
-
-    def _due_jobs(self, now: float) -> list[periodic.Due]:
-        """期日を過ぎた定期の仕事。判定は`periodic.due_jobs`が持つ。  pyfltr: allow-comment"""
-        st = self.state
-        return periodic.due_jobs(
-            periodic.read(self.directory),
-            st.periodic_sent,
-            st.periodic_origin,
-            (attempt["periodic"] for attempt in st.wake_attempts.values()),
-            now,
-        )
 
     def _load_notice(self, lines: list[str]) -> dict[str, int] | None:
         """agents_serverが過大と判定した負荷区間を、他の契機で起こす伝言に1回だけ添える。

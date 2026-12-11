@@ -1,5 +1,5 @@
 ---
-verified-digest: fcf8cfdfcb0463114558fbaad4f83203f72c04ad30b7865d60f8aa273442d6c6
+verified-digest: 15455593f7afe3517dd05a4deacf926e89796b232d225a23fe9929ab1a9c3254
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -8,6 +8,7 @@ description: >
   監査役の扱いを変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
   異常終了、止まり続け、会話の二重起動、停止要求の無視、終了の取りこぼしが起きないかを確かめる時に起動する。
 verifies:
+  - agent-toolkit/agent_toolkit/_atk/loop/periodic.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_audit.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_inbox.py
@@ -97,13 +98,15 @@ CLIの確定未配送と判定不能を区別できることは `runner_test.py`
 
 ## 範囲と結果
 
-2026年12月11日、Linuxで、実行中の会話へ定期の仕事の単独の起こしを期限で送る変更を加え、全範囲で違反はなかった。
+2026年12月11日、Linuxで、実行中の会話へ定期の仕事の単独の起こしを期限で送る変更（期日の判定は`periodic.py`）を加えた後に全範囲を実行し、性質1〜10に違反はなかった。
+この網羅検査は定期の起こしの期限と再通知の間隔そのものは確かめない。
+それらは`supervisor_delivery_test.py`と`supervisor_audit_test.py`の定期の試験が直接確かめる。
 
 | 範囲 | 点検の回数 | 出来事と失敗の数 | 状態 | 実行した点検 | 所要 |
 | --- | --- | --- | --- | --- | --- |
 | `short` | 2 | 2 | 254 | 約2,300 | 1秒未満 |
-| `wide` | 3 | 3 | 約8,010 | 約159,000 | 約52秒 |
-| `deep` | 4 | 2 | 9,239 | 約560,000 | 約210〜254秒 |
+| `wide` | 3 | 3 | 約8,020 | 約161,000 | 約66〜70秒 |
+| `deep` | 4 | 2 | 9,239 | 約565,000 | 約244〜266秒 |
 
 状態・点検・所要は、従量課金の有無のそれぞれ1回分である。
 点検5回・出来事と失敗2個は8分で終わらなかったため範囲に入れない。
