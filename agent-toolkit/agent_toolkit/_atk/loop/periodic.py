@@ -121,12 +121,23 @@ def read(directory: pathlib.Path) -> dict[str, float]:
 
     読めない記録と不正な値は無いものとして扱い、次の起こしで渡し直す。  pyfltr: allow-comment
     """
+    return read_observed(directory) or {}
+
+
+def read_observed(directory: pathlib.Path) -> dict[str, float] | None:
+    """`read`と同じ値。ただし記録があるのに読めない時は、初回の記録なし（空）と区別してNoneを返す。
+
+    監査の読み取りが、実施の記録を観測できない時に未配送と誤認しないため。  pyfltr: allow-comment
+    """
+    path = directory / FILE
+    if not path.exists():
+        return {}
     try:
-        raw = json.loads((directory / FILE).read_text(encoding="utf-8"))
+        raw = json.loads(path.read_text(encoding="utf-8"))
     except OSError, ValueError:
-        return {}
+        return None
     if not isinstance(raw, dict):
-        return {}
+        return None
     done: dict[str, float] = {}
     for key in KEYS:
         item: Any = raw.get(key)

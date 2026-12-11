@@ -759,3 +759,15 @@ def test_overdue_periodic_jobs_are_visible_without_pending_items(tmp_path: pathl
     unread = snapshot._supervisor_summary(tmp_path, None, now)  # noqa: SLF001  # pylint: disable=protected-access
     assert unread["overdue_periodic"] is None, "状態を読めない時は空の配列（超過なし）と区別する"
     assert unread["periodic_in_flight"] is None
+
+    stale = {**state, "wake_attempts": {"w-0": {"periodic": {"alerts": None}}}}
+    stale_summary = snapshot._supervisor_summary(tmp_path, stale, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert stale_summary["periodic_in_flight"] == [], "前回の実施より前の回を運ぶ照会は今回の期日の照会中に数えない"
+    (tmp_path / periodic.FILE).write_text("{", encoding="utf-8")
+    broken = snapshot._supervisor_summary(tmp_path, state, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert broken["overdue_periodic"] is None, "実施の記録が壊れている時は、初回の記録なしと区別して未確認にする"
+    assert broken["periodic_in_flight"] is None
+    (tmp_path / periodic.FILE).unlink()
+    first = snapshot._supervisor_summary(tmp_path, state, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert first["overdue_periodic"] is not None, "初回で実施の記録が無い時は未確認にせず起動から数える"
+    assert {"dotfiles-update", "publication"} <= {item["job"] for item in first["overdue_periodic"]}

@@ -385,27 +385,30 @@ def _float_map(raw: object) -> dict[str, float]:
     }
 
 
-def _overdue_periodic(directory: pathlib.Path, state: Mapping[str, Any], now: float) -> list[dict[str, Any]]:
+def _periodic_flights(state: Mapping[str, Any]) -> list[dict[str, float | None]]:
+    attempts = state.get("wake_attempts")
+    return [
+        {str(key): value for key, value in attempt["periodic"].items()}
+        for attempt in (attempts.values() if isinstance(attempts, Mapping) else ())
+        if isinstance(attempt, Mapping) and isinstance(attempt.get("periodic"), Mapping)
+    ]
+
+
+def _overdue_periodic(done: Mapping[str, float], state: Mapping[str, Any], now: float) -> list[dict[str, Any]]:
     """単独で起こす期限を過ぎた定期の仕事と、その期限からの経過秒。
 
     スーパーバイザーの配送と同じ`periodic.due_jobs`で判定し、未達の伝言が0件でも定期の起こしの遅れを監査が区別できるようにする。
     pyfltr: allow-comment
     """
     origin = state.get("periodic_origin")
-    attempts = state.get("wake_attempts")
-    flights = [
-        {str(key): value for key, value in attempt["periodic"].items()}
-        for attempt in (attempts.values() if isinstance(attempts, Mapping) else ())
-        if isinstance(attempt, Mapping) and isinstance(attempt.get("periodic"), Mapping)
-    ]
+    sent = _float_map(state.get("periodic_sent"))
     due = periodic.due_jobs(
-        periodic.read(directory),
-        _float_map(state.get("periodic_sent")),
+        done,
+        sent,
         float(origin) if isinstance(origin, (int, float)) and not isinstance(origin, bool) else None,
-        flights,
+        _periodic_flights(state),
         now,
     )
-    sent = _float_map(state.get("periodic_sent"))
     return [
         {
             "job": item.job.key,
@@ -418,17 +421,13 @@ def _overdue_periodic(directory: pathlib.Path, state: Mapping[str, Any], now: fl
     ]
 
 
-def _periodic_in_flight(state: Mapping[str, Any]) -> list[str]:
-    """配送の成否を照会中の伝言が運ぶ定期の仕事。`overdue_periodic`からは除かれる。  pyfltr: allow-comment"""
-    attempts = state.get("wake_attempts")
-    return sorted(
-        {
-            str(key)
-            for attempt in (attempts.values() if isinstance(attempts, Mapping) else ())
-            if isinstance(attempt, Mapping) and isinstance(attempt.get("periodic"), Mapping)
-            for key in attempt["periodic"]
-        }
-    )
+def _periodic_in_flight(done: Mapping[str, float], state: Mapping[str, Any]) -> list[str]:
+    """今回の期日の分を配送の成否の照会中の伝言が運ぶ定期の仕事。`overdue_periodic`から除かれる仕事と一致する。
+
+    前回の実施より前の回を運ぶ照会は今回の期日を覆わないため含めない（`periodic.due_jobs`と同じ扱い）。
+    pyfltr: allow-comment
+    """
+    return sorted({key for flight in _periodic_flights(state) for key, value in flight.items() if value == done.get(key)})
 
 
 def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None, now: float) -> dict[str, Any]:
@@ -442,6 +441,7 @@ def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None
         and (stamp := _pending_item_timestamp(item)) is not None
     ]
     oldest_pending = max(0, int(now - min(pending_times))) if pending_times else None
+    done = periodic.read_observed(directory)
     raw_wake = (state or {}).get("last_wake_at")
     last_wake = (
         float(raw_wake) if isinstance(raw_wake, (int, float)) and not isinstance(raw_wake, bool) and raw_wake > 0 else None
@@ -456,9 +456,9 @@ def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None
         "last_wake_age_seconds": _age_seconds(last_wake, now),
         "pending_count": pending_count,
         "oldest_pending_age_seconds": oldest_pending,
-        # 状態を読めない時は定期の期限超過を判定できないためNoneにし、空の配列（超過なし）と区別する。  pyfltr: allow-comment
-        "overdue_periodic": None if state is None else _overdue_periodic(directory, state, now),
-        "periodic_in_flight": None if state is None else _periodic_in_flight(state),
+        # 状態か実施の記録を読めない時は期限超過を判定できずNoneにし、空の配列（超過なし）と区別する。  pyfltr: allow-comment
+        "overdue_periodic": None if state is None or done is None else _overdue_periodic(done, state, now),
+        "periodic_in_flight": None if state is None or done is None else _periodic_in_flight(done, state),
     }
 
 
@@ -590,7 +590,7 @@ def format_text(data: Mapping[str, Any]) -> str:
     if sup["pending_count"] and sup["oldest_pending_age_seconds"] is not None:
         pending_text += f"（最古 {_fmt_age(sup['oldest_pending_age_seconds'])}）"
     if sup.get("overdue_periodic") is None:
-        pending_text += "、定期の期限超過 未確認（状態を読めない）"
+        pending_text += "、定期の期限超過 未確認（状態か実施の記録を読めない）"
     elif overdue := sup["overdue_periodic"]:
         oldest = max(item["overdue_seconds"] for item in overdue)
         delivered = sum(1 for item in overdue if item["delivered_unperformed"])
