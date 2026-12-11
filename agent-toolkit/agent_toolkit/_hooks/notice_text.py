@@ -458,8 +458,8 @@ ASSEMBLY: dict[str, str] = {
     "POWERSHELL_LINE_ENDINGS_FIX": "`agent-basics:coding-standards/references/encoding.md`「書込ツールの改行・BOM保全」に従い"
     "、既存ファイルには`Edit`ツールを使ってください。新規ファイルは`Bash`で`UTF-8`の`BOM`と`CRLF`改行を指定して"
     "書き込んでください。",
-    "UNQUOTED_HEREDOC_BLOCK": "本文のバッククォートが展開されるため、呼び出し全体を遮断した。連結した処理やファイルの"
-    "作成も実行していない。",
+    "UNQUOTED_HEREDOC_BLOCK": "本文のバッククォートが展開されるため、ファイルの作成や連結した処理を含め、"
+    "呼び出し全体を実行しなかった。",
     "UNQUOTED_HEREDOC_TOPIC": "区切り語を引用しないヒアドキュメントの本文にコマンド置換がある。`bash`はこの本文を展開し、置換"
     "の中のコマンドを実行する。コマンド置換: ",
     "UNQUOTED_HEREDOC_FIX": "本文をそのまま書く場合は区切り語を引用してください（`<<'EOF'`）。置換の結果を本文へ入れる場合は"

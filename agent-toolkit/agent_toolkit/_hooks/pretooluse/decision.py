@@ -20,6 +20,7 @@ class Decision:
     """
 
     block: str | None = None
+    shell_context_in_block: bool = False
     context: str | None = None
     notices: tuple[str, ...] = ()
     allow: bool = False

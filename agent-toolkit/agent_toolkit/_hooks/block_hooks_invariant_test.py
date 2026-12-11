@@ -33,6 +33,10 @@ ALLOWED_PRETOOLUSE_BLOCK_FUNCTIONS = {
         "回答待ちとして登録した適用先の編集を回答の前に遮断する。他の箇所は編集でき、回答の記録か登録の取り下げで解消する"
     ),
     ("dispatch", "_decide"): "メイン専用MCPツールの委譲先呼出とsend_to_userの入力契約違反を遮断する",
+    (
+        "shell_checks",
+        "_check_bash_unquoted_heredoc_substitution",
+    ): "文書のバッククォートが本文の文字列ではなくコマンドとして実行される時だけ止める",
     ("shell_checks_process", "_check_bash_process_kill_by_pattern"): "所有確認不能なpkill・killallによる一括終了を遮断する",
     ("user_facing_checks", "_confirmation_block"): (
         "確認区分か確認の対象を欠く質問を表示前に遮断する。区分と対象を書き足すか、調査で決まる問いを取り下げて解消する"

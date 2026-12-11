@@ -168,11 +168,22 @@ class TestBashUnquotedHeredocSubstitution:
             reason = _denial_reason(result)
             assert body.splitlines()[0] in reason
             assert "$(git rev-parse HEAD)" in reason
-            assert "ファイルの作成も実行していない" in reason
+            assert "ファイルの作成や連結した処理を含め" in reason
+            assert "このコマンドは全体が実行されていない" not in reason
             assert "区切り語を引用してください" in reason
         else:
             assert "deny" not in result.stdout
             assert body in _additional_context(result)
+
+    def test_oversized_block_keeps_the_scope_of_denial(self, tmp_path: pathlib.Path) -> None:
+        body = "\n".join(f"`printf 'sample-{index:02}-{('x' * 220)}'`" for index in range(20))
+        result = _run(
+            {"tool_name": "Bash", "tool_input": {"command": f"cat <<EOF\n{body}\nEOF"}, "session_id": "large-denial"},
+            _plan_file_state_env(tmp_path),
+        )
+        reason = _denial_reason(result)
+        assert "ファイルの作成や連結した処理を含め" in reason
+        assert "呼び出し全体を実行しなかった" in reason
 
     def test_long_substitution_list_keeps_recovery_action(self, tmp_path: pathlib.Path) -> None:
         substitutions = "\n".join(f"$(printf 'sample-{index:02}-{('x' * 70)}')" for index in range(16))

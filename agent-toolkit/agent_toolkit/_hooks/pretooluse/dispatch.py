@@ -430,7 +430,7 @@ def _emit(
     if decision.block is not None:
         hook_output["permissionDecision"] = "deny"
         reason = decision.block
-        if shell_tool:
+        if shell_tool and not decision.shell_context_in_block:
             reason += "\n\n" + llm_notice(SHELL_BLOCK_NOT_EXECUTED_NOTICE, "pretooluse")
         hook_output["permissionDecisionReason"] = reason
     elif decision.ask is not None and not is_codex:
@@ -545,7 +545,7 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
     if heredoc := _check_bash_unquoted_heredoc_substitution(command):
         message, block = heredoc
         if block:
-            return Decision(block=message)
+            return Decision(block=message, shell_context_in_block=True)
         warnings.append(message)
     if role_read := subagent_definition_read_notice("Bash", tool_input, cwd, session_id, payload):
         warnings.append(role_read)
