@@ -139,19 +139,25 @@ def _review_plans(value: str) -> frozenset[str]:
 
 
 def count(lane: str, reports: Sequence[lane_report.LaneReport], sessions: Sequence[tuple[str, dict[str, Any]]]) -> int | None:
-    plans = {plan for report in reports if report.phase == "plan_ready" and report.merge for plan in report.plan_files}
+    planned = [report for report in reports if report.phase == "plan_ready"]
+    plans = {plan for report in planned for plan in report.plan_files}
+    required = {plan for report in planned if report.merge for plan in report.plan_files}
     targets = {
         (report.review.head, report.review.record)
         for report in reports
         if report.phase == "integration_ready" and report.review is not None
     }
+    if not sessions and not targets and planned and all(report.merge is False for report in planned):
+        return 0
     if not plans:
-        if not sessions and not targets and any(report.phase == "plan_ready" and report.merge is False for report in reports):
-            return 0
         return None
-    observed: dict[frozenset[str], dict[int, str]] = defaultdict(dict)
-    originals: set[str] = set()
+    observed: dict[frozenset[str], set[int]] = defaultdict(set)
+    results: set[tuple[str, int, str]] = set()
+    heads: set[str] = set()
+    originals: set[tuple[str, str]] = set()
     for session, raw in sessions:
+        if raw.get("task_role") != _REVIEW_ROLE:
+            continue
         inputs = task_documents.task_prompt_inputs(raw["prompt"])
         group = _review_plans(inputs.get("計画", ""))
         if not group or not group <= plans or inputs.get("レーン識別子", lane) != lane:
@@ -160,15 +166,16 @@ def count(lane: str, reports: Sequence[lane_report.LaneReport], sessions: Sequen
         if rounds is None:
             return None
         for round_number, (head, source) in rounds.items():
-            if observed[group].setdefault(round_number, head) != head:
-                return None
-            if source is not None:
-                originals.add(source)
-    if plans != {plan for group in observed for plan in group} or any(
+            observed[group].add(round_number)
+            if source is None:
+                heads.add(head)
+                results.add((session, round_number, head))
+            else:
+                originals.add((head, source))
+    if not required <= {plan for group in observed for plan in group} or any(
         sorted(rounds) != list(range(1, len(rounds) + 1)) for rounds in observed.values()
     ):
         return None
-    heads = {head for rounds in observed.values() for head in rounds.values()}
-    if any(head not in heads and source not in originals for head, source in targets):
+    if any(head not in heads and (head, source) not in originals for head, source in targets):
         return None
-    return sum(map(len, observed.values()))
+    return len(results) + len(originals) if results or originals else None

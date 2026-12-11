@@ -32,7 +32,15 @@ from typing import Any
 from filelock import FileLock, Timeout
 
 from agent_toolkit._atk import lane_records, lane_report, outcome
-from agent_toolkit._atk.loop import children, launches, leases, orchestrator_identity, sessions, supervisor_records
+from agent_toolkit._atk.loop import (
+    children,
+    lane_report_owners,
+    launches,
+    leases,
+    orchestrator_identity,
+    sessions,
+    supervisor_records,
+)
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.state_file import read_heartbeat
 from agent_toolkit._atk.run_skill_batch_evidence import plugin_version
@@ -397,14 +405,27 @@ class AgentsOperations:
             directories = [path for path in sorted(root.iterdir()) if path.is_dir()] if root.is_dir() else []
             callers = frozenset({self.supervisor_id})
 
-            def owned(record: dict[str, Any]) -> bool:
-                # 持ち主は割当のWIのリースで決まる。スーパーバイザーがリースを持つレーンだけを数える。  # pyfltr: allow-comment
-                # 割当を読めない登録は、旧来の読めない登録と同じく数えない。  # pyfltr: allow-comment
+            delivered: dict[pathlib.Path, set[str]] | None = None
+
+            def owned(record: dict[str, Any], report: pathlib.Path) -> bool:
+                nonlocal delivered
                 try:
-                    return bool(lane_records.processing_wis(record)) and not lane_records.foreign_leases(record, callers)
+                    if lane_records.foreign_leases(record, callers):
+                        return False
+                    if lane_records.processing_wis(record):
+                        return True
                 except Exception as error:  # noqa: BLE001  # 割当の読み取りの失敗で伝言を止めない
                     print(f"レーン{record.get('lane')}の割当を読めないため、集約の候補から外す: {error}", flush=True)
                     return False
+                integration = record.get("integration")
+                if not isinstance(integration, dict) or integration.get("phase") != "finalized":
+                    return False
+                if delivered is None:
+                    delivered = lane_report_owners.delivered_reports(self.journal(), self.directory)
+                return any(
+                    lane_report_owners.belongs_to_lane(sender, self.supervisor_id, record["lane"])
+                    for sender in delivered.get(report.resolve(), ())
+                )
 
             return lane_report.integration_groups(*directories, include=owned)
         except (OSError, ValueError) as error:

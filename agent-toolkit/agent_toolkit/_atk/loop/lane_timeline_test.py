@@ -198,3 +198,28 @@ def test_no_merge_plan_distinguishes_zero_from_missing(tmp_path: pathlib.Path, m
 
     assert lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[])["review_count"] == 0
     assert lane_timeline.collect(record, record_path, NOW, {})["review_count"] is None
+
+
+def test_no_merge_review_counts_formal_results_with_one_ready_report(tmp_path, monkeypatch):
+    record, record_path = _setup(tmp_path, monkeypatch)
+    directory = lane_timeline.lane_report.reports_directory(record_path)
+    for path in directory.glob("*.json"):
+        path.unlink()
+    _report(directory, 10_200, "plan_ready", merge=False)
+    _report(directory, 3_600, "integration_ready", review="/reviews/r3.md", merge=False)
+    formal = _review_session(3)
+    formal["final_responses"] = [
+        [round_number, f"レビューHEAD: {HEAD}\n未解決の指摘数: {3 - round_number}"] for round_number in range(1, 4)
+    ]
+    sessions = [("review", formal), ("review", formal)]
+    timeline = lane_timeline.collect(record, record_path, NOW, {}, review_sessions=sessions)
+    assert timeline["review_count"] == 3
+    assert timeline["integration_ready_count"] == 1
+    text = " ".join(snapshot._timeline_lines(timeline))  # pylint: disable=protected-access  # noqa: SLF001
+    assert "統合準備 1回" in text and "実行レビュー 3回" in text
+    broken = {**formal, "final_responses": formal["final_responses"][1:]}
+    assert lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[("review", broken)])["review_count"] is None
+
+    independent = _review_session(1)
+    timeline = lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[*sessions, ("independent", independent)])
+    assert timeline["review_count"] == 4
