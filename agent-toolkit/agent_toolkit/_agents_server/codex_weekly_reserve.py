@@ -1,28 +1,12 @@
 from __future__ import annotations
 
-import asyncio
-import dataclasses
-import logging
-import pathlib
-
 from agent_toolkit._agents_server import codex_spawn_diagnostics
 from agent_toolkit._agents_server.codex_protocol import StartCandidateUnavailable
-from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
+from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._atk import codex_connection, config_resolution, usage_refresh
 from agent_toolkit._atk.usage_limit_policy import should_wait
-from agent_toolkit._common import codex_models, codex_reserve, connection_limit, state_paths, usage_settings
+from agent_toolkit._common import codex_models, codex_reserve, connection_limit, usage_settings
 from agent_toolkit._common.next_action import ActionableError
-
-_LOG = logging.getLogger("agent-toolkit.agents-server.codex")
-
-
-@dataclasses.dataclass
-class _Refresh:
-    task: asyncio.Task[None]
-    waiters: int = 0
-
-
-_pending: dict[tuple[asyncio.AbstractEventLoop, pathlib.Path, str], _Refresh] = {}
 
 NEXT_ACTION = (
     "Codexの委譲は週次枠のリセット後に再開する。急ぎの作業はClaudeなど別エンジンの候補で起動する。"
@@ -35,38 +19,16 @@ LIMIT_NEXT_ACTION = (
 )
 
 
-async def refresh() -> None:
-    if usage_refresh.refresh_disabled():
-        return
-    try:
-        await codex_models.with_app_server(
-            usage_refresh.read_codex_usage, on_spawn=codex_spawn_diagnostics.observe("weekly_usage")
-        )
-    except (OSError, RuntimeError, ValueError) as error:
-        _LOG.warning("Codexの週次の使用率を取得し直せないため、直近の観測で判定する: %s", error)
+async def _fetch() -> None:
+    await codex_models.with_app_server(usage_refresh.read_codex_usage, on_spawn=codex_spawn_diagnostics.observe("weekly_usage"))
 
 
-async def _refresh_once() -> None:
-    try:
-        key = (asyncio.get_running_loop(), state_paths.state_dir(), usage_settings.context_id())
-    except ValueError:
-        await refresh()
-        return
-    pending = _pending.get(key)
-    if pending is None or pending.task.done():
-        pending = _Refresh(asyncio.create_task(refresh()))
-        _pending[key] = pending
-    pending.waiters += 1
-    try:
-        await asyncio.shield(pending.task)
-    finally:
-        pending.waiters -= 1
-        if not pending.waiters:
-            if _pending.get(key) is pending:
-                del _pending[key]
-            if not pending.task.done():
-                pending.task.cancel()
-                await finish_task(asyncio.gather(pending.task, return_exceptions=True))
+async def refresh() -> bool:
+    """起動・継続の判定の前に観測を取り直す。  pyfltr: allow-comment
+
+    失敗の扱いと合流は`usage_refresh.refresh_for_launch_async`に従う。
+    """
+    return await usage_refresh.refresh_for_launch_async("codex", _fetch)
 
 
 def _observed() -> tuple[bool, codex_reserve.Reserve | None]:
@@ -78,8 +40,7 @@ def _observed() -> tuple[bool, codex_reserve.Reserve | None]:
 
 async def current() -> codex_reserve.Reserve | None:
     enabled, reserve = await run_file_operation(_observed)
-    if enabled and codex_reserve.stale(reserve):
-        await _refresh_once()
+    if enabled and codex_reserve.stale(reserve) and await refresh():
         _, reserve = await run_file_operation(_observed)
     return reserve
 
@@ -113,7 +74,7 @@ async def reached_limit() -> codex_reserve.Limit | None:
     """
     limit = await run_file_operation(codex_reserve.limit_reached)
     if limit is not None and codex_reserve.stale(limit):
-        await _refresh_once()
+        await refresh()
     return await run_file_operation(blocking_limit)
 
 

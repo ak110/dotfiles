@@ -4,7 +4,6 @@ import datetime
 import json
 import logging
 import pathlib
-import subprocess
 from collections.abc import Mapping
 from typing import Any
 
@@ -96,19 +95,20 @@ __all__ = [
 ]
 
 
-def _refresh_claude_quota(role: str) -> None:
-    try:
-        if connection_limit.current() == ("claude", "subscription"):
-            selected = _claude_connection.configured_connection("subscription")
-        else:
-            selected = next(
-                item
-                for item in _claude_connection.candidates(role, payg_mode="exclude").connections
-                if item.kind in {"subscription", "inherit"}
-            )
-        _usage_refresh.refresh_claude(selected, None)
-    except (OSError, ValueError, StopIteration, subprocess.TimeoutExpired) as error:
-        _LOG.warning("Claudeの使用率を取得し直せないため、直近の観測で判定する: %s", error)
+def _fetch_claude_quota(role: str) -> None:
+    if connection_limit.current() == ("claude", "subscription"):
+        selected = _claude_connection.configured_connection("subscription")
+    else:
+        selected = next(
+            item
+            for item in _claude_connection.candidates(role, payg_mode="exclude").connections
+            if item.kind in {"subscription", "inherit"}
+        )
+    _usage_refresh.refresh_claude(selected, None)
+
+
+def _refresh_claude_quota(role: str) -> bool:
+    return _usage_refresh.refresh_for_launch("claude", lambda: _fetch_claude_quota(role))
 
 
 def check_antigravity_quota(model: str | None) -> None:
@@ -146,8 +146,7 @@ def check_claude_quota(model_type: str) -> None:
         _atk_config.resolve_for_current_account("claude_worker_quota_margin_percent")
     )
     window, prediction = claude_quota_guard.observed()
-    if claude_quota_guard.stale(window):
-        _refresh_claude_quota(role)
+    if claude_quota_guard.stale(window) and _refresh_claude_quota(role):
         window, prediction = claude_quota_guard.observed()
     threshold = claude_quota_guard.effective_threshold(configured, window)
     if window is None or not claude_quota_guard.exceeds_threshold(prediction, threshold=threshold):

@@ -16,6 +16,8 @@ from agent_toolkit._common import file_lock, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 
 CREDIT_SHORTAGE_TTL_SECONDS = 60 * 60
+# 起動の判定が観測を新しいとみなす期間。Claude・Codex・agyで同じ値を使い、過ぎたら取り直す。  pyfltr: allow-comment
+FRESH_SECONDS = 300.0
 
 _PRODUCER = uuid.uuid4().hex
 
