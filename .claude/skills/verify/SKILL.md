@@ -176,29 +176,33 @@ Linuxの端末から `claude -p` を直接起動すると、非対話でも通�
 これとは別に、起動のしかた（Bashからの直接起動、端末、tmux）ごとに待ちへ登録されるかを確かめる時だけ、`claude -p`・`codex exec`を直接起動する。
 委譲先（agents_serverの担当など）のBashから直接起動すると、子が委譲の印を引き継ぎ、確かめたい判定より前に委譲先として除外される。
 印は`agent-toolkit/agent_toolkit/_common/delegated_session.py`の`is_delegated`が読む`AGENT_TOOLKIT_DELEGATED_SESSION`と`AGENT_TOOLKIT_OWNER_SESSION`である。
-印を外し、agent-toolkitの保存先とCLI自身の保存先の両方を同じ試行領域へ付け替えて起動する。
-`AGENT_TOOLKIT_STORAGE_ROOT`はagent-toolkitの保存先だけを付け替え、`~/.claude`・`~/.codex`のセッション記録は付け替えない（`agent-toolkit/agent_toolkit/_common/storage_locations.py`）。
-CLIの保存先はClaude Codeでは`CLAUDE_CONFIG_DIR`、Codexでは`CODEX_HOME`で付け替える。
+印を外したうえで、`agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」の隔離を、直接起動にもそのまま当てる。
+`HOME`、XDGの各保存先、CLIの保存先（Claude Codeは`CLAUDE_CONFIG_DIR`、Codexは`CODEX_HOME`）、agent-toolkitの保存先（`AGENT_TOOLKIT_STORAGE_ROOT`）を全て同じ試行領域へ置く。
+`AGENT_TOOLKIT_STORAGE_ROOT`だけではCLIのセッション記録や設定を付け替えない（`agent-toolkit/agent_toolkit/_common/storage_locations.py`）。
+`HOME`を替えるとmiseの信頼の記録も外れるため、試行領域の専用`MISE_STATE_DIR`で`mise trust`する（`develop-dotfiles`「作業ツリーの準備」）。
 
 ```bash
 env -u AGENT_TOOLKIT_DELEGATED_SESSION -u AGENT_TOOLKIT_OWNER_SESSION -u AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND \
-  AGENT_TOOLKIT_STORAGE_ROOT=<試行領域>/root CLAUDE_CONFIG_DIR=<試行領域>/claude claude -p --output-format json ...
+  HOME=<試行領域>/home CLAUDE_CONFIG_DIR=<試行領域>/home/.claude XDG_CONFIG_HOME=<試行領域>/home/.config \
+  XDG_DATA_HOME=<試行領域>/home/.local/share XDG_STATE_HOME=<試行領域>/home/.local/state XDG_CACHE_HOME=<試行領域>/home/.cache \
+  AGENT_TOOLKIT_STORAGE_ROOT=<試行領域>/root MISE_STATE_DIR=<試行領域>/mise-state claude -p --output-format json ...
 ```
 
-`HOME`や`XDG_STATE_HOME`だけを替えるとmiseの信頼の記録が外れ、一部だけの付け替えは`atk`が拒否する。
-起動の前に、付け替えた環境で`atk run-script session-review-state -- show`が応答し、CLIの保存先が試行領域の内側を指すことを確かめる。
-付け替えた保存先では認証できない場合や、照会できない場合は起動せず、実際の保存先へ書き込む起動に切り替えない。
+Codexは`CLAUDE_CONFIG_DIR`の代わりに`CODEX_HOME=<試行領域>/home/.codex`を置き、`codex exec --json`で起動する。
+起動の前に、同じ環境で各保存先の実体パスと`atk run-script session-review-state -- show`の照会先を解決し、全て試行領域の内側にあることを確かめる。
+確かめられない場合、試行領域では認証できない場合、起動のしかた（祖先のプロセス）を保ったまま隔離できない場合は起動しない。
 この時は合成の試験までの結果を返し、直接起動による登録は未確認として残す。
 
-起動したら結果を次の順に判定し、待ちの件数の増減だけで判定しない。
+起動したら次の順に判定し、待ちの件数の増減だけで判定しない。
 
-1. 子が終了0で終わり、出力から会話ID（Claude Codeは`session_id`、Codexは`thread.started`の`thread_id`）を得たことを確かめる。
+1. 子が終了0で終わり、出力から会話ID（Claude Codeは`--output-format json`の`session_id`、Codexは`--json`の`thread.started`の`thread_id`）を得たことを確かめる。
    得られなければ起動の失敗とする。
 2. 付け替えた環境の`session-review-state -- show`の`targets`に、`host`と`session_id`が子と一致する項目があれば登録されたと判定する。
-3. 項目が無い時は、付け替えた保存先の子の会話の一時領域にある`hook-timings.jsonl`（`agent-toolkit/agent_toolkit/_hooks/timing.py`）にhookの行があれば、hookが動いたうえで登録から外れたと判定する。
-   hookの行が無ければ、意図した除外ではなくhookの未到達として未確認に残す。
-4. 付け替えない環境の`show`の`targets`に子の会話IDが無いことを確かめ、実際の待ちへ書き込んでいないことを示す。
-   実際の待ちは他の会話でも増減するため、件数や集合の前後比較では判定しない。
+3. 項目が無い時は、付け替えた保存先の子の会話の一時領域にある`hook-timings.jsonl`（`agent-toolkit/agent_toolkit/_hooks/timing.py`）を読む。
+   登録を判定する`rules_context`の`review-session-request`の行があれば、登録の判定まで届いたうえで外れたと判定する。
+   その行が無ければ、他のhookの行（`normative-content`など、登録の判定より前に記録される）があっても判定に届いていないとして未確認に残す。
+4. `show`は照会した時点の待ちだけを示し、過去に書き込まれて処理済みになった項目は示さない。
+   実際の待ちへ書き込んでいないことは、手順の前提（保存先が全て試行領域の内側）で示し、照会時点に子の会話IDが無いことはその補助として扱う。
 
 評価では `agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従い、検証記録は残して状態だけを分ける。
 
