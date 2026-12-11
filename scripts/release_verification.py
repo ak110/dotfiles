@@ -21,6 +21,11 @@ _TYPES = "function-hooks-types"
 _PLUGINS = "claude-plugin-validate"
 _PYFLTR = ("uv", "run", "--frozen", "pyfltr")
 _RUN_ID = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")
+_HOOK_SOURCES = (":(glob)agent-toolkit/hooks/**/*.ts", ":(glob)agent-toolkit/hooks/**/*.tsx")
+_COMMON_ENV = {"PATH", "HOME", "LANG", "CI", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "TMP", "TEMP", "TMPDIR"}
+_COMMON_PREFIXES = ("CLAUDE_", "PYFLTR_", "UV_", "PYTHON", "LC_", "XDG_")
+_TYPE_ENV = {"FUNCTION_HOOKS_TYPES", "AI_AGENT"}
+_TYPE_PREFIXES = ("NODE_", "NPM_", "npm_", "COREPACK_")
 
 
 def _run(repo: pathlib.Path, *args: str, timeout: int | None = None) -> subprocess.CompletedProcess[str]:
@@ -64,11 +69,23 @@ def _type_inputs(repo: pathlib.Path) -> list[str]:
     return [_digest(path) for path in dict.fromkeys(path.resolve() for path in paths)]
 
 
+def _relevant_environment(command: str) -> dict[str, str]:
+    names, prefixes = _COMMON_ENV, _COMMON_PREFIXES
+    if command == _TYPES:
+        names = names | _TYPE_ENV
+        prefixes += _TYPE_PREFIXES
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if (key in names or key.startswith(prefixes)) and key != "UV_PROJECT_ENVIRONMENT"
+    }
+
+
 def _environment(repo: pathlib.Path, command: str, version: str) -> str | None:
     try:
         if any(os.environ.get(key) for key in ("PYTHONPATH", "UV_PROJECT", "UV_WORKING_DIR", "BASH_ENV", "NODE_OPTIONS")):
             return None
-        scopes = ("agent-toolkit/hooks",) if command == _TYPES else (":(glob)**/.claude-plugin/**",)
+        scopes = _HOOK_SOURCES if command == _TYPES else (":(glob)**/.claude-plugin/**",)
         if _output(repo, "git", "ls-files", "--others", "--ignored", "--exclude-standard", "--", *scopes).strip():
             return None
         tools = ("uv", "claude", "node", "npm", "npx") if command == _TYPES else ("uv", "claude", "/bin/bash")
@@ -80,14 +97,9 @@ def _environment(repo: pathlib.Path, command: str, version: str) -> str | None:
             actual = pathlib.Path(path).resolve(strict=True)
             stat = actual.stat()
             binaries.append((path, str(actual), stat.st_size, stat.st_mtime_ns, _digest(actual)))
-        ambient = {
-            key: value
-            for key, value in os.environ.items()
-            if key not in {"PWD", "OLDPWD", "_", "SHLVL", "VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT"}
-        }
         evidence = (
             platform.platform(),
-            ambient,
+            _relevant_environment(command),
             version,
             binaries,
             _output(repo, "uv", "run", "--frozen", "python", "--version").strip(),

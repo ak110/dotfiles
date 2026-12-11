@@ -92,9 +92,13 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    このコマンドは公開済み`master`を取り込み、採番と生成物の同期をcommitしてから`plugin-version`を検査する。
    続けて、作った候補の作業ツリーで、develop-dotfiles「push前のチェックとCIだけが実行するチェック」のうちCIでは実行しない`function-hooks-types`と`claude-plugin-validate`を確かめてからpushする。
    検査ごとに同じtree・検査環境の確定成功だけを再利用する。
-   stderrに検査名・tree・pyfltrのrun IDと、保存した照合記録の所在が出る。
+   成功時はstderrに検査名・tree・pyfltrのrun IDが出る。
+   次回も成功を再利用できる場合は、照合記録の所在も出る。
    未実行・暫定成功を含めて検査を満たさなければpushしない。
-   診断とrun IDを残して原因を直し、採番前の候補から新しい作業ツリーでやり直す。
+   失敗時は検査名と診断を残し、run IDが得られた場合はそれも記録する。
+   型が未展開など環境を直せば済む場合は、採番前の同じ候補から新しい作業ツリーでやり直す。
+   候補の修正が要る場合は、修正を`develop`へ統合し、工程8に従って次の便か緊急便の工程1からやり直す。
+   どちらの場合も採番済みのHEADを採番前の候補にしない。
    pushは、作ったcommitの完全OIDを送信元、`refs/heads/release/<名前>`を宛先とし、originに同名のbranchがないときだけ新しく作る。
    同名のbranchがあれば、`prepare`はpushせずに失敗する。
    このpushには`agent-toolkit:publish-changes/SKILL.md`「push前」の手順4・5を適用しない。
@@ -140,7 +144,7 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    `develop`を追跡するホストでは、工程6で公開した取り込み込みの`develop`のCIが成功した後、稼働中のバージョンを確かめる。
    手順は`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従い、ホストごとの追跡系統に対応する公開OID・配布物のバージョンを渡す。
    反映に失敗したら`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」に従う。
-   - 完了条件: 各対象ホストで、追跡系統に対応する公開OIDとすべての照合対象サービスの稼働版が一致する。
+   - 完了条件: 各対象ホストで、追跡系統に対応する公開OIDを渡した同節の手順4の`atk serve versions`が、すべての対象サービスで一致を返す。
      同節の手順4で対象外と判定したサービス（`serve_installed=false`の`atk serve`、受付が未起動の`agents_server`など）は理由を記録する。
      照合対象の不一致・取得不能は未達とし、`update-dotfiles`の終了0だけで反映成功としない。
 8. 結果を分けて報告する。

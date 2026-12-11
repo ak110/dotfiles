@@ -257,6 +257,55 @@ def test_release_verification_only_reuses_confirmed_success_for_tree_and_environ
     assert [call[0] for call in local_checks.calls[2:]] == list(recheck)
 
 
+def test_release_verification_reuses_success_across_sessions_but_not_changed_inputs(repo, tmp_path, monkeypatch):
+    _write(repo, ".gitignore", "__pycache__/\n*.tsx\n")
+    _git(repo, "add", ".gitignore")
+    _git(repo, "commit", "-m", "ignore test files")
+    tools = tmp_path / "tool"
+    tools.write_text("tool fixture", encoding="utf-8")
+    node = tmp_path / "node"
+    node.write_text("node fixture", encoding="utf-8")
+    declaration = tmp_path / "types.d.ts"
+    declaration.write_text("type Example = string;\n", encoding="utf-8")
+    checks = _LocalChecks()
+    original_output = release_verification._output
+
+    def output(repo, *args):
+        if args[3:] in {
+            ("python", "--version"),
+            ("pyfltr", "--version"),
+            ("pyfltr", "config", "list", "--all", "--output-format", "json"),
+        }:
+            return "version and configuration"
+        return original_output(repo, *args)
+
+    for variable in ("PYTHONPATH", "UV_PROJECT", "UV_WORKING_DIR", "BASH_ENV", "NODE_OPTIONS", "NPM_CONFIG_REGISTRY"):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setenv("FUNCTION_HOOKS_TYPES", str(declaration))
+    monkeypatch.setattr(release_verification, "state_dir", lambda: tmp_path / "state")
+    monkeypatch.setattr(release_verification, "_run", checks.run)
+    monkeypatch.setattr(release_verification, "_output", output)
+    monkeypatch.setattr(release_verification.shutil, "which", lambda name: str(node if name == "node" else tools))
+    head = _git(repo, "rev-parse", "HEAD")
+    release_verification.verify(repo, head)
+    assert [check[0] for check in checks.calls] == ["function-hooks-types", "claude-plugin-validate"]
+    monkeypatch.setenv("CODEX_THREAD_ID", "different-review-session")
+    release_verification.verify(repo, head)
+    assert len(checks.calls) == 2
+    _write(repo, "agent-toolkit/hooks/__pycache__/example.pyc", "fixture")
+    release_verification.verify(repo, head)
+    assert len(checks.calls) == 2
+    declaration.write_text("type Example = number;\n", encoding="utf-8")
+    release_verification.verify(repo, head)
+    assert [check[0] for check in checks.calls[2:]] == ["function-hooks-types"]
+    node.write_text("new node fixture", encoding="utf-8")
+    release_verification.verify(repo, head)
+    assert [check[0] for check in checks.calls[2:]] == ["function-hooks-types"] * 2
+    _write(repo, "agent-toolkit/hooks/hidden/ignored.tsx", "fixture")
+    release_verification.verify(repo, head)
+    assert [check[0] for check in checks.calls[2:]] == ["function-hooks-types"] * 3
+
+
 @pytest.mark.parametrize(
     ("command", "failure", "diagnostic"),
     [
