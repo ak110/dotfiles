@@ -42,18 +42,29 @@ def awi_body_problems(text: str, *, allow_legacy: bool = False) -> list[str]:
     if nested := _nested_quotation_headings(text):
         problems.append(
             f"{REQUEST_H2_QUOTATION}をH3以下の見出しに置いています（{'、'.join(nested)}）。"
-            f"引用の照合は末尾のH2「{REQUEST_H2_QUOTATION}」だけを読むため、引用は出所を添えてその節へ集めてください"
+            f"引用は出所を添えてH2「{REQUEST_H2_QUOTATION}」に置くか、"
+            f"「## 追記: <主題>」の直下の「### {REQUEST_H2_QUOTATION}（追加）」に置いてください"
         )
     return problems
 
 
 def _nested_quotation_headings(text: str) -> list[str]:
-    return [
-        content.strip()
-        for level in range(3, 7)
-        for _token, content in markdown_headings.top_level_atx_headings(text, level)
-        if content.strip().startswith(REQUEST_H2_QUOTATION)
+    children = [
+        (token.map[0], level, content.strip())
+        for level in range(2, 7)
+        for token, content in markdown_headings.top_level_atx_headings(text, level)
+        if token.map is not None
     ]
+    appendix = False
+    invalid: list[str] = []
+    for _line, level, name in sorted(children):
+        if level == 2:
+            appendix = name.startswith("追記:")
+        elif name.startswith(REQUEST_H2_QUOTATION) and not (
+            appendix and level == 3 and name == f"{REQUEST_H2_QUOTATION}（追加）"
+        ):
+            invalid.append(name)
+    return invalid
 
 
 def request_section_problems(sections: list[tuple[str, bool]], *, allow_legacy: bool = False) -> list[str]:

@@ -258,6 +258,9 @@ class DraftBasis:
     oid: str
     force: bool = False
 
+    def label(self) -> str:
+        return f"起草の基点: {self.branch_ref} {self.oid}"
+
     def verify(self, registered_branch: str | None, bodies: collections.abc.Sequence[str] | None = None) -> BasisAdvance | None:
         """基点を取得済みの宛先refと照合し、先端が基点より進んでいれば進んだ分を返す。  pyfltr: allow-comment
 
@@ -298,40 +301,47 @@ class DraftBasis:
         else:
             current_branch = git("symbolic-ref", "--quiet", "HEAD")
             if current_branch.returncode != 0:
-                raise BasisMismatch(f"基点{branch}の宛先worktreeがブランチを指していない", next_action=DRAFT_BASIS_NEXT)
+                raise BasisMismatch(
+                    f"基点{branch}の宛先worktreeがブランチを指していない（{self.label()}）", next_action=DRAFT_BASIS_NEXT
+                )
             destination = current_branch.stdout.strip()
             result = git("for-each-ref", "--format=%(refname)%09%(upstream)", destination)
             if result.returncode != 0:
-                raise WebInputError("起草のベースrefを照会できない", next_action=DRAFT_BASIS_NEXT)
+                raise WebInputError(f"起草のベースrefを照会できない（{self.label()}）", next_action=DRAFT_BASIS_NEXT)
             selected = next(
                 (line.partition("\t")[2] for line in result.stdout.splitlines() if line.partition("\t")[0] == destination),
                 None,
             )
             if selected is None:
-                raise WebInputError("起草のベースrefが宛先のリポジトリに無い", next_action=DRAFT_BASIS_NEXT)
+                raise WebInputError(f"起草のベースrefが宛先のリポジトリに無い（{self.label()}）", next_action=DRAFT_BASIS_NEXT)
             if not selected:
                 destination_branch = destination.removeprefix("refs/heads/")
                 configured = (git("config", "--get", f"branch.{destination_branch}.{key}") for key in ("remote", "merge"))
                 if any(setting.returncode != 1 for setting in configured):
-                    raise WebInputError("設定済みの宛先上流を解決できない", next_action=DRAFT_BASIS_NEXT)
+                    raise WebInputError(f"設定済みの宛先上流を解決できない（{self.label()}）", next_action=DRAFT_BASIS_NEXT)
             ref = selected or destination
         current = git("rev-parse", "--verify", f"{ref}^{{commit}}")
         if current.returncode != 0:
-            raise WebInputError(f"取得済みの宛先refを解決できない: {ref}", next_action=DRAFT_BASIS_NEXT)
+            raise WebInputError(f"取得済みの宛先refを解決できない: {ref}（{self.label()}）", next_action=DRAFT_BASIS_NEXT)
         tip = current.stdout.strip()
         separate = branch_ref != destination
         base = self.oid
         if separate:
             if git("show-ref", "--verify", "--quiet", branch_ref).returncode != 0:
-                raise BasisMismatch(f"基点のローカルブランチが無い: {branch}（宛先: {ref}）", next_action=DRAFT_BASIS_NEXT)
+                raise BasisMismatch(
+                    f"基点のローカルブランチが無い: {branch}（宛先: {ref}、{self.label()}）", next_action=DRAFT_BASIS_NEXT
+                )
             if git("merge-base", "--is-ancestor", self.oid, branch_ref).returncode != 0:
                 raise BasisMismatch(
-                    f"基点のコミットがローカルブランチ{branch}の先端または祖先でない（宛先: {ref}）",
+                    f"基点のコミットがローカルブランチ{branch}の先端または祖先でない（宛先: {ref}、{self.label()}）",
                     next_action=DRAFT_BASIS_NEXT,
                 )
             common = git("merge-base", self.oid, tip)
             if common.returncode != 0 or not common.stdout.strip():
-                raise BasisMismatch(f"基点のブランチ{branch}と宛先{ref}の共通祖先を取得できない", next_action=DRAFT_BASIS_NEXT)
+                raise BasisMismatch(
+                    f"基点のブランチ{branch}と宛先{ref}の共通祖先を取得できない（{self.label()}）",
+                    next_action=DRAFT_BASIS_NEXT,
+                )
             base = common.stdout.strip()
         elif tip == self.oid:
             return None
@@ -341,12 +351,15 @@ class DraftBasis:
                 if ancestor.returncode == 1
                 else f"起草の基点を取得済みの宛先refと照合できない: {ref}"
             )
-            self._reject(reason, DRAFT_BASIS_NEXT)
+            self._reject(f"{reason}（{self.label()}）", DRAFT_BASIS_NEXT)
             return None
         if bodies is None:
             return None
-        advance = self._advance(git, base, tip)
-        roots, root_files = self._roots(git, tip)
+        try:
+            advance = self._advance(git, base, tip)
+            roots, root_files = self._roots(git, tip)
+        except WebInputError as error:
+            raise WebInputError(f"{error.reason}（宛先: {ref}、{self.label()}）", next_action=error.next_action) from error
         missing: list[str] = []
         overlaps: list[str] = []
         for position, body in enumerate(bodies):
@@ -361,7 +374,7 @@ class DraftBasis:
             interval = f"起草の基点（{branch}）との共通祖先" if separate else "起草の基点"
             reason = (
                 f"{interval}から取得済みの宛先refの先端までの{advance.commits}件のコミットが、"
-                f"原稿の参照するパスを変えた: {ref}\n" + "\n".join(overlaps)
+                f"原稿の参照するパスを変えた: {ref}（{self.label()}）\n" + "\n".join(overlaps)
             )
             action = (
                 "重なったファイルを同期先の先端から読み直して原稿を直し、取得済みの宛先refの先端を新しい基点として検収し直す"
@@ -372,7 +385,7 @@ class DraftBasis:
         if missing:
             reason = (
                 f"{'、'.join(missing)}の原稿の本文にリポジトリ相対パスが無く、"
-                f"基点（{branch}）と取得済みの宛先ref（{ref}）を照合する範囲を決められない"
+                f"基点（{branch}）と取得済みの宛先ref（{ref}）を照合する範囲を決められない（{self.label()}）"
             )
             if separate:
                 raise BasisMismatch(reason, next_action=DRAFT_BASIS_NEXT)
@@ -385,7 +398,7 @@ class DraftBasis:
                 relation = f"起草の基点は取得済みの宛先ref（{ref}）の先端の祖先で、その間の"
             outcome.report_info(
                 f"{relation}{advance.commits}件のコミットが変えたパスは"
-                "原稿の参照するパスと重ならない。照合しなかった変更を本文の「調査結果と判断根拠」へ書き添える"
+                "原稿の参照するパスと重ならない。照合しなかった変更の件数を本文の「調査結果と判断根拠」へ書き添える"
             )
         return advance
 
@@ -491,12 +504,12 @@ class BasisAdvance:
     paths: tuple[str, ...]
 
     def note(self) -> str:
-        lines = [
-            f"- {_NOTE_LABEL} 起草の基点から取得済みの宛先refの先端までの{self.commits}件のコミットで次のパスが変わった。"
-            "処理担当は着手前に、これらの変更が本文の前提に影響しないかを確かめる。",
-            *(f"  - `{path}`" for path in self.paths),
-        ]
-        return "\n".join(lines)
+        return (
+            f"- {_NOTE_LABEL} 取得済みの宛先refとの照合範囲では、{self.commits}件のコミットで"
+            f"{len(self.paths)}パスが変わった。"
+            "処理担当は必要に応じて、保存済みのtarget_commitと現在の宛先ref"
+            "（別系統ならその共通祖先からの差分）で、本文の前提に関わる範囲を確かめる。"
+        )
 
     def annotate(self, body: str) -> str:
         text = frontmatter.normalize_newlines(body)

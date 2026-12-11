@@ -21,14 +21,25 @@ dotfilesの公開担当の返却の検収は`agent-toolkit:process-loop-upkeep/r
 
 処理中のリポジトリがdotfilesかどうか、このホストが公開を担当するかによらず行い、自ホストだけを更新する。
 
-1. 作業ツリーが実際に追跡する系統（`develop`、`master`など）を`git rev-parse --abbrev-ref @{upstream}`で確かめ、上流を`git fetch`する。
-2. 候補は上流に含まれるcommitのうち、`develop`ではCIの全実行が成功した（`gh run list --commit <OID>`）、`master`ではリリースを要する最新の完全OIDとする。
-   先端が未完了か失敗なら、`gh run list --branch <追跡系統> --workflow CI --status success`から上流の祖先で最新のものを選ぶ。
-   候補で`atk serve versions --published <OID> --published-branch <追跡系統>`が一致し、前回の`update-dotfiles`が終了0なら実行しない。
+1. `git rev-parse --abbrev-ref @{upstream}`で追跡ref（例: `origin/develop`）を確かめ、追跡先を`git fetch`する。
+   Gitの履歴は取得した追跡refで読み、GitHubの`--branch`と版照会の`--published-branch`にはリモート名を含まない枝名（例: `develop`）を使う。
+2. dotfilesの`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従って公開候補の完全OIDを選ぶ。
+   - `develop`: `gh run list -R <owner/repo> --commit <完全OID> --branch develop --event push --workflow CI`で照会する。
+     各runの`gh api repos/<owner/repo>/actions/runs/<run ID>/attempts/1`で、該当するpushの初回試行が完了・成功したことを確かめる。
+     対象が0件、取得不能、初回が未完了・失敗・取消であれば、そのOIDは選ばない。
+     先端が未検収なら、追跡refの祖先のうち同じ根拠を満たす最新のOIDを選ぶ。
+     成功したrunの一覧から祖先候補を探した場合も、反映前に同じ条件で初回を確認する。
+   - `master`: 既存のリリースの検収を終えた最新のOIDを使う。
+     リリースの検収が済んでいない先端や祖先を、CIの成功だけで候補にしない。
+
+   候補で`atk serve versions --published <OID> --published-branch <枝名>`を実行する。
+   前回の`update-dotfiles`が終了0で、照会が成功したか、`atk serve`の公開OIDの包含を確認できてHEADとの差だけが残る場合は更新しない。
 3. 実行する時は、担当への指示を出し終えた区切りでオーケストレーター自身が`update-dotfiles --published-head <候補>`（Windowsは通常ユーザー権限の`update-dotfiles.cmd`）を実行し、終了コードと手順2の照会の一致を確かめる。
    同時の実行は`update-dotfiles`自身の排他に任せる。
-   push前の統合でHEADが先行していても、照会は「公開OIDを含む」で一致とする。
-   候補が無い回と、候補との分岐で止まった回は、失敗とせず理由をturnの出力に残して次の期日に確かめ直す（CI失敗は`alerts`が扱う）。
+   `atk serve`の稼働版が公開OIDを含む場合でも、起動時のコミットが公開OIDと異なり、作業ツリーのHEADとも異なれば照会は終了1となる。
+   HEADとの差だけが残る場合は更新・再起動を繰り返さず、全サービスの検収も未達のままとする。
+   他サービスの不一致、稼働版を確認できない場合、反映自体の失敗は手順4で調べる。
+   検収済みの候補が無い回と、候補との分岐で止まった回は、失敗とせず理由をturnの出力に残して次の期日に確かめ直す（CI失敗は`alerts`が扱う）。
    cleanでないと止まった時は、`mise.lock`だけの差分なら破棄して実行し直し、他は手順4で調べる。
 4. 失敗、不一致、時間切れ、普段より明らかに遅い実行は、`update-dotfiles logs`と`sync-report.json`で原因を調べて対処し、自分で直せないものはWIにする。
    直るまでは今のバージョンで巡回を続け、診断と再開の条件をturnの出力に残す。

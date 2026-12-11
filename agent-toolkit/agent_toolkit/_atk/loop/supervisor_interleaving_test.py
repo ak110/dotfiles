@@ -78,6 +78,12 @@ class _World:
         """会話は動いているが、照会にはまだ`pending`と答える起動の鍵。  pyfltr: allow-comment"""
         self.entries: list[dict[str, Any]] = []
         self.delivered: set[str] = set()
+        self.wake_deliveries: dict[str, int] = {}
+        self.receipts: set[tuple[str, str]] = set()
+        self.held_wake_destinations: set[str] = set()
+        self.held_wake_items: set[str] = set()
+        self.forwarded_held_item = False
+        self.conflicting_launch = False
         self.supervisor_id = ""
         self.choices: _Choices | None = None
         self.excluded: list[str] = []
@@ -95,6 +101,10 @@ class _World:
         self.excluded = list(arguments.get("excluded_engines") or ())
         known = self.keys.get(key)
         if known is None:
+            if key.startswith("orchestrator:"):
+                self.conflicting_launch |= any(
+                    self.sessions[session].status is not None for session in self.held_wake_destinations
+                )
             result = self._pick(
                 f"start {key}", "started", "pending", "pending-running", "failed", "quota", "refused", "lost-response"
             )
@@ -149,16 +159,46 @@ class _World:
         session = self.sessions[session_id]
         return sv.SessionInfo(session.status, quota=session.quota, started_at=str(session.turn), engine="claude")
 
+    def _receive(self, session_id: str, text: str) -> list[str]:
+        ids = [f"end-{entry['seq']}" for entry in self.entries if f"end-{entry['seq']}]" in text]
+        self.forwarded_held_item |= any(ident in self.held_wake_items for ident in ids)
+        self.delivered.update(entry["row"]["session_id"] for entry in self.entries if f"end-{entry['seq']}]" in text)
+        session = self.sessions[session_id]
+        session.status = "running"
+        session.turn += 1
+        return ids
+
     def send(self, session_id: str, text: str) -> str | None:
         session = self.sessions[session_id]
         if session.status is None:
-            return sv.UNRESUMABLE
+            return supervisor_records.UNRESUMABLE
         result = self._pick("send", "reply_started", sv.SEND_FAILED, "timed_out", "reply_failed")
         if result == "reply_started":
-            self.delivered.update(entry["row"]["session_id"] for entry in self.entries if f"end-{entry['seq']}]" in text)
-            session.status = "running"
-            session.turn += 1
+            self._receive(session_id, text)
         return result
+
+    def send_wake(self, session_id: str, text: str, delivery_id: str) -> supervisor_records.WakeResult:
+        if self.sessions[session_id].status is None:
+            return supervisor_records.WakeResult.HANDOFF
+        kind = self._pick("wake", "reply_started", "reply_handoff_required", sv.SEND_FAILED, "timed_out", "lost_response")
+        if kind in ("reply_started", "lost_response"):
+            for ident in self._receive(session_id, text):
+                self.wake_deliveries[ident] = self.wake_deliveries.get(ident, 0) + 1
+            self.receipts.add((session_id, delivery_id))
+        return supervisor_records.wake_result(kind)
+
+    def wake_status(self, session_id: str, delivery_id: str) -> supervisor_records.WakeResult:
+        if (session_id, delivery_id) not in self.receipts or self._pick("receipt", "accepted", "unreachable") == "unreachable":
+            return supervisor_records.WakeResult.UNCONFIRMED
+        return supervisor_records.WakeResult.ACCEPTED
+
+    def release_predecessor(self, session_id: str) -> bool:
+        if self.sessions[session_id].status in ("running", "pending", "starting"):
+            return False
+        if self._pick("release", "released", "writer_busy") == "writer_busy":
+            return False
+        self.stop(session_id)
+        return True
 
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return list(self.entries)
@@ -255,6 +295,10 @@ class _Explorer:
         self.supervisor.state = node.state
         self.supervisor.ops = node.world
         node.world.supervisor_id = node.state.supervisor_id
+        node.world.held_wake_destinations = (
+            {node.state.orchestrator} if node.state.wake_release_required and node.state.orchestrator else set()
+        )
+        node.world.held_wake_items = node.state.held_wake_items()
         # 点検の間隔を空けるための手元の記録は状態の外にあり、枝の間で混ざる。毎回確かめる側に寄せる。  # pyfltr: allow-comment
         self.supervisor._payg_checked_at = float("-inf")  # noqa: SLF001  # pylint: disable=protected-access
         outcome = self.supervisor.step(node.world.now, "gen")
@@ -309,6 +353,11 @@ class _Explorer:
         # 待つ上限（`usage_limit_until`）は、従量課金より解除の待ちを優先する仕様のため含めない。  # pyfltr: allow-comment
         if st.launch_wait_until is not None and st.launch_wait_until > world.now and supervisor_payg.usable(st, world.now):
             self._violate("性質8: 従量課金で起動できるのに、使える候補が無いとして待った", node)
+
+        if world.forwarded_held_item or any(count > 1 for count in world.wake_deliveries.values()):
+            self._violate("性質9: 判定保留又は受理済みの起こしを送り直した", node)
+        if world.conflicting_launch:
+            self._violate("性質10: 判定保留の起こしの前任の解放より先に後任を起動した", node)
 
     def _probe_stop(self, node: _Node) -> None:
         """停止要求を置いて次の点検を行う。モデルのturnが進む間と、1回目の照会の失敗だけは続けてよい。  pyfltr: allow-comment"""
@@ -376,7 +425,7 @@ class _Explorer:
 def _fingerprint(node: _Node) -> str:
     """同じ振る舞いをする状態を1つにまとめる鍵。時刻は今からの差にし、履歴の表示だけに使う値を除く。  pyfltr: allow-comment"""
     raw = dataclasses.asdict(node.state)
-    for name in ("supervisor_id", "orchestrators", "generation"):
+    for name in ("supervisor_id", "orchestrators", "generation", "wake_sequence"):
         raw.pop(name)
 
     def relative(value: Any) -> Any:
@@ -387,10 +436,25 @@ def _fingerprint(node: _Node) -> str:
         return [relative(item) for item in value] if isinstance(value, (list, tuple)) else value
 
     world = node.world
+    raw["wake_attempts"] = [
+        (attempt, (attempt["session"], ident) in world.receipts) for ident, attempt in node.state.wake_attempts.items()
+    ]
     sessions = {key: (item.role, item.status, item.turn, _resets(item, world.now)) for key, item in world.sessions.items()}
     rows = [(entry["seq"], entry["row"]) for entry in world.entries]
     return json.dumps(
-        [relative(raw), sessions, world.keys, sorted(world.hidden), rows, sorted(world.delivered)], sort_keys=True, default=str
+        [
+            relative(raw),
+            sessions,
+            world.keys,
+            sorted(world.hidden),
+            rows,
+            sorted(world.delivered),
+            world.wake_deliveries,
+            world.forwarded_held_item,
+            world.conflicting_launch,
+        ],
+        sort_keys=True,
+        default=str,
     )
 
 

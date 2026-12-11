@@ -54,6 +54,10 @@ _GitResultRunner = _diagnostics.GitResultRunner
 _report_sync_failure = _diagnostics.report_sync_failure
 
 
+class CommitIdentityError(subprocess.CalledProcessError):
+    pass
+
+
 def keep_remote_initial_file(notes: pathlib.Path, filename: str, migration_message: str) -> bool:
     """排他中に競合した初回移行だけを除き、後続のローカルcommitを共有先に対して適用する。  pyfltr: allow-comment"""
     commits = _git_command.output(["rev-list", "--reverse", "--parents", "@{u}..HEAD"], notes).splitlines()
@@ -658,6 +662,7 @@ def commit_and_push(
     rel_paths: Iterable[str],
     *,
     skip_push: bool = False,
+    diagnose_commit_identity: bool = False,
     run_git: _GitRunner = _run_git,
     result_runner: _GitResultRunner = _run_git_result,
     push_pending_fn: Callable[[pathlib.Path], int | None] | None = None,
@@ -681,7 +686,22 @@ def commit_and_push(
         if not skip_push:
             return push_fn(private_notes)
         return 0
-    run_git(["commit", "-m", message, "--", *stage_paths], private_notes)
+    try:
+        run_git(
+            ["commit", "-m", message, "--", *stage_paths],
+            private_notes,
+            forward_error_output=not diagnose_commit_identity,
+        )
+    except subprocess.CalledProcessError as error:
+        if not diagnose_commit_identity:
+            raise
+        if any(
+            result_runner(["var", identity], private_notes).returncode != 0
+            for identity in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT")
+        ):
+            raise CommitIdentityError(error.returncode, error.cmd) from None
+        _forward_error_output(error)
+        raise
     _SYNC_ATTEMPT.sync_attempted = True
     if skip_push:
         return 0

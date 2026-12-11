@@ -6,16 +6,20 @@ import asyncio
 import contextlib
 import logging
 import typing
+import uuid
 from collections.abc import AsyncGenerator
 from typing import Any
 
 from agent_toolkit._agents_server import (
+    codex_reply_evidence,
     codex_resume_state,
     codex_weekly_reserve,
     launch_requests,
     result_projection,
     resume_waits,
+    service_io,
     service_turns,
+    turn_state,
 )
 from agent_toolkit._agents_server.codex_protocol import (
     DEFAULT_WAIT_TIMEOUT,
@@ -35,6 +39,9 @@ if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
+REPLY_START_RESPONSE_TIMEOUT = 30.0
+REPLY_EVIDENCE_TIMEOUT = 5.0
+REPLY_COMPLETION_READ_INTERVAL = 3.0
 
 
 class CodexRepliesMixin:
@@ -43,10 +50,14 @@ class CodexRepliesMixin:
     AppServerManagerへ合成して使うため、各メソッドでは合成後の共有状態と他の責務を参照する。
     """
 
-    async def send_message(self: CodexManager, session: SessionState, prompt: str) -> dict[str, Any]:
+    async def send_message(
+        self: CodexManager, session: SessionState, prompt: str, *, provider_retry: bool = False
+    ) -> dict[str, Any]:
         """実行中turnへ追加指示を送り、終了競合時は同じthreadのreplyを開始する。"""
         validate_prompt(prompt)
         async with self._input_turn_control(session):
+            if session.turn_start_ambiguous and not session.turn_id:
+                return {"delivery": "reply_ambiguous", "previous_result": {}, **session.public_status()}
             if (
                 session.awaiting_auto_resume
                 and not resume_waits.is_observation_preserving_reply(session)
@@ -55,12 +66,12 @@ class CodexRepliesMixin:
             ):
                 resume_waits.finalize_pending_result(session, touch=False)
             if session.awaiting_auto_resume and session.pending_result is not None:
-                delivery, status, _ = await self._start_reply_locked(session, prompt)
+                delivery, status, _ = await self._start_reply_locked(session, prompt, provider_retry=provider_retry)
                 return {"delivery": delivery, "previous_result": {}, **status}
             if session.terminal:
                 previous_result = self._capture_result(session)
                 previous_turn = session.turn_seq
-                delivery, status, error = await self._start_reply_locked(session, prompt)
+                delivery, status, error = await self._start_reply_locked(session, prompt, provider_retry=provider_retry)
                 if error is not None and delivery not in {"reply_failed", "reply_ambiguous"}:
                     raise error from None
                 result = {
@@ -95,7 +106,7 @@ class CodexRepliesMixin:
                 if outcome == "completed":
                     previous_result = self._capture_result(session)
                     previous_turn = session.turn_seq
-                    delivery, status, error = await self._start_reply_locked(session, prompt)
+                    delivery, status, error = await self._start_reply_locked(session, prompt, provider_retry=provider_retry)
                     if error is not None and delivery not in {"reply_failed", "reply_ambiguous"}:
                         raise error from None
                     return {
@@ -147,7 +158,7 @@ class CodexRepliesMixin:
         client = self._owned_client(session)
         if client is None:
             failed = self._clients.get(session.session_id)
-            if failed is None or getattr(failed, "reader_failure", None) is None:
+            if session.codex_reply_reconciled or failed is None or getattr(failed, "reader_failure", None) is None:
                 raise ActionableError(
                     "Codex App Server client is unavailable for interrupt",
                     next_action=KILL_NOT_DELIVERED_NEXT_ACTION,
@@ -197,6 +208,8 @@ class CodexRepliesMixin:
         self: CodexManager,
         session: SessionState,
         prompt: str,
+        *,
+        provider_retry: bool = False,
     ) -> tuple[str, dict[str, Any], BaseException | None]:
         await launch_requests.reject_stale_role_reply(session)
         await codex_weekly_reserve.check_reply(
@@ -207,17 +220,24 @@ class CodexRepliesMixin:
             await asyncio.shield(archive)
         gate = service_turns.current()
         session.reply_start_pending = True
+        prior_retention = session.retention_deadline
+        prior_turn = session.turn_seq
+        session.retention_deadline = None
         try:
             async with gate.admit(new_turn=True, session_id=session.session_id) if gate else contextlib.nullcontext():
-                return await self._start_reply_accepted(session, prompt)
+                return await self._start_reply_accepted(session, prompt, provider_retry=provider_retry)
         finally:
             session.reply_start_pending = False
+            if session.turn_seq == prior_turn and session.terminal:
+                session.retention_deadline = prior_retention
             await self._notify_waiters()
 
     async def _start_reply_accepted(
         self: CodexManager,
         session: SessionState,
         prompt: str,
+        *,
+        provider_retry: bool = False,
     ) -> tuple[str, dict[str, Any], BaseException | None]:
         """lock取得済みのsessionへreplyを開始し、公開状態と失敗分類を返す。"""
         held = resume_waits.HeldTurn.capture(session)
@@ -256,7 +276,6 @@ class CodexRepliesMixin:
                 writer_session_id = await self._resume_thread(session, client, writer_session_id)
             if writer_session_id is not None:
                 self._writer_session_ids[session.session_id] = writer_session_id
-            begin_reply(session, preserve_waits=held is not None)
         except asyncio.CancelledError:
             if held is not None:
                 held.restore(session)
@@ -284,27 +303,145 @@ class CodexRepliesMixin:
             # まだ新しいturnを所有していない。失敗はこの送信だけに返し、旧結果はwaitへ残す。
             await self._notify_waiters()
             return "reply_failed", session.public_status(), exc
+        session.codex_start_requested = False
+        reply = turn_state.CodexReplyStart(str(uuid.uuid4()))
+        session.codex_reply_start = reply
         try:
             await self._reset_before_reply(session, client)
-            await self._start_turn(session, prompt, client)
-        except asyncio.CancelledError:
-            if held is not None and not session.turn_start_sent:
-                held.restore(session)
+            async with asyncio.timeout(REPLY_START_RESPONSE_TIMEOUT):
+                turn_id = await self._start_turn(session, prompt, client)
+        except asyncio.CancelledError as exc:
+            if session.codex_start_requested:
+                begin_reply(session, preserve_waits=held is not None)
+                await self._mark_turn_start_ambiguous(session, exc, client, notified_sent=reply.notified_sent)
             elif held is not None:
-                session.record_turn_ambiguous()
+                held.restore(session)
+            elif switched:
+                session.status = previous_status
                 session.touch()
             raise
         except Exception as exc:  # noqa: BLE001  # 送信失敗を結果へ変換する
-            if self._turn_start_response_is_ambiguous(client, exc):
-                await self._mark_turn_start_ambiguous(session, exc)
-                return "reply_ambiguous", session.public_status(), None
-            if held is not None:
-                held.restore(session)
+            if provider_retry and isinstance(exc, JsonRpcResponseError) and exc.method == "turn/start":
+                begin_reply(session, preserve_waits=held is not None)
+                await self._mark_failed(session, exc)
+                return "reply_failed", session.public_status(), exc
+            if not self._turn_start_response_is_ambiguous(session, exc):
+                if held is not None:
+                    held.restore(session)
+                elif switched:
+                    session.status = previous_status
+                    session.touch()
                 await self._notify_waiters()
                 return "reply_failed", session.public_status(), exc
-            await self._mark_failed(session, exc)
-            return "reply_failed", session.public_status(), exc
+            begin_reply(session, preserve_waits=held is not None)
+            await self._mark_turn_start_ambiguous(session, exc, client, notified_sent=reply.notified_sent)
+            turn = await self._read_started_reply(session, client, reply.correlation, prompt)
+            if turn is None:
+                return "reply_ambiguous", session.public_status(), None
+            await self._record_started_reply(session, client, reply, turn["id"], turn)
+        else:
+            begin_reply(session, preserve_waits=held is not None)
+            await self._record_started_reply(session, client, reply, turn_id)
+        finally:
+            session.codex_reply_start = None
         return "reply_started", session.public_status(), None
+
+    async def _read_started_reply(
+        self: CodexManager, session: SessionState, client: Any, correlation: str, prompt: str
+    ) -> dict[str, Any] | None:
+        arguments = {"threadId": session.session_id, "includeTurns": True}
+        try:
+            async with asyncio.timeout(REPLY_EVIDENCE_TIMEOUT):
+                if getattr(client, "closed", False) or getattr(client, "reader_failure", None) is not None:
+                    async with contextlib.AsyncExitStack() as resources:
+                        reader = await self._ensure_client()
+                        resources.push_async_callback(self._discard_client, reader)
+                        response = await reader.request("thread/read", arguments)
+                else:
+                    response = await client.request("thread/read", arguments)
+        except Exception as error:  # noqa: BLE001  # 照会の失敗では配送の保留を解かない
+            _LOG.info("Codex 追送照合を保留しました: exception_type=%s", type(error).__name__)
+            return None
+        return codex_reply_evidence.matching_turn(response, session.session_id, correlation, prompt)
+
+    async def _record_started_reply(
+        self: CodexManager,
+        session: SessionState,
+        client: Any,
+        reply: turn_state.CodexReplyStart,
+        turn_id: str,
+        observed: dict[str, Any] | None = None,
+    ) -> None:
+        session.error = None
+        session.record_turn_started(turn_id)
+        session.codex_reply_reconciled = observed is not None
+        runtime = service_io.current()
+        if runtime is not None and runtime.started is not None:
+            runtime.started(session)
+        while reply.notifications:
+            message = reply.notifications.popleft()
+            if self._notification_turn_id(message["params"]) != turn_id:
+                continue
+            await self._handle_notification(message, replaying_reply=reply)
+        if observed is not None and not session.turn_completed and codex_reply_evidence.is_terminal(observed):
+            await self._handle_notification(
+                {"method": "turn/completed", "params": {"threadId": session.session_id, "turn": observed}},
+                replaying_reply=reply,
+            )
+        session.codex_reply_start = None
+        if observed is not None and (getattr(client, "closed", False) or getattr(client, "reader_failure", None) is not None):
+            self._schedule_reply_completion(session, client)
+        elif getattr(client, "reader_failure", None) is not None and not session.turn_completed:
+            await self._handle_client_failure(client.reader_failure, client)
+        if runtime is not None and runtime.boundary is not None and session.turn_completed:
+            runtime.boundary(session, client)
+        session.touch()
+        await self._notify_waiters()
+
+    def _schedule_reply_completion(self: CodexManager, session: SessionState, client: Any) -> None:
+        if session.codex_reply_completion_scheduled or session.turn_completed or not session.turn_id:
+            return
+        session.codex_reply_completion_scheduled = True
+        self._schedule(self._recover_reply_completion(session, client, session.turn_id))
+
+    async def _recover_reply_completion(self: CodexManager, session: SessionState, client: Any, turn_id: str) -> None:
+        def current() -> bool:
+            return (
+                self.sessions.get(session.session_id) is session
+                and self._clients.get(session.session_id) is client
+                and session.turn_id == turn_id
+                and not session.turn_completed
+            )
+
+        try:
+            while current():
+                async with asyncio.timeout(REPLY_EVIDENCE_TIMEOUT):
+                    reader = await self._ensure_client()
+                try:
+                    while current():
+                        try:
+                            async with asyncio.timeout(REPLY_EVIDENCE_TIMEOUT):
+                                evidence = await reader.request(
+                                    "thread/read", {"threadId": session.session_id, "includeTurns": True}
+                                )
+                        except AppServerError, OSError, RuntimeError, EOFError:
+                            break
+                        turn = codex_reply_evidence.completed_turn(evidence, session.session_id, turn_id)
+                        if turn is not None and current():
+                            affected = await self._handle_notification(
+                                {"method": "turn/completed", "params": {"threadId": session.session_id, "turn": turn}}
+                            )
+                            runtime = service_io.current()
+                            if session.session_id in affected and session.turn_completed and runtime and runtime.boundary:
+                                runtime.boundary(session, client)
+                            return
+                        await asyncio.sleep(REPLY_COMPLETION_READ_INTERVAL)
+                finally:
+                    await self._discard_client(reader)
+                if current():
+                    await asyncio.sleep(REPLY_COMPLETION_READ_INTERVAL)
+        except Exception as error:  # noqa: BLE001  # 回収を確認できなければ次の接続を作らない
+            _LOG.warning("Codex 追送の終了照会を保留する: exception_type=%s", type(error).__name__)
 
     async def _wait_after_steer_rejection(
         self: CodexManager,

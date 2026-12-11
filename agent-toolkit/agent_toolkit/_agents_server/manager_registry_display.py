@@ -190,7 +190,8 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
         owner = queried if locally_owned else None
         if not locally_owned and resolution is not None and resolution.recorded_turn_seq in (None, session.turn_seq):
             owner = resolution.server_instance
-        status = "running" if session_id in self._pending_resumes else session.status
+        pending_reply = isinstance(session, SessionState) and session.reply_start_pending and not session.turn_start_ambiguous
+        status = "starting" if pending_reply else "running" if session_id in self._pending_resumes else session.status
         if status == "running" and session_id not in self._pending_resumes:
             status = (await run_file_operation(status_reader.registry_end_status, session_id, session.turn_seq)) or status
         result_available = bool(
@@ -214,6 +215,8 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
             "owner_server_instance": owner,
             "launch_preference": session.launch_preference or {"reason": "unknown"},
         }
+        if isinstance(session, SessionState):
+            response.update(session.codex_turn_start_fields())
         activity = result_projection.activity_projection(
             updated_at=session.updated_at,
             output_updated_at=session.output_updated_at,

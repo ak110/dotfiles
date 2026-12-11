@@ -49,6 +49,10 @@ class FakeOps:
         self.seq = 0
         self.sent: list[tuple[str, str]] = []
         self.replies: list[str | None] = []
+        self.wakes: list[tuple[str, str, str]] = []
+        self.wake_receipts: dict[tuple[str, str], supervisor_records.WakeResult] = {}
+        self.hidden_wake_receipts = False
+        self.writers: set[str] = set()
         self.launches: list[str] = []
         self.launch_results: dict[str, str] = {}
         self.started: list[str] = []
@@ -112,7 +116,7 @@ class FakeOps:
 
     def send(self, session_id: str, text: str) -> str | None:
         if session_id in self.unresumable or (self.status.get(session_id) is None and session_id not in self.released):
-            return sv.UNRESUMABLE
+            return supervisor_records.UNRESUMABLE
         reply = self.replies.pop(0) if self.replies else "reply_started"
         if reply in sv.DELIVERED:
             self.sent.append((session_id, text))
@@ -120,6 +124,34 @@ class FakeOps:
             self.turn_started[session_id] = f"turn-{len(self.sent)}"
         self._crash("send")
         return reply
+
+    def send_wake(self, session_id: str, text: str, delivery_id: str) -> supervisor_records.WakeResult:
+        self.wakes.append((session_id, delivery_id, text))
+        if self.wake_receipts.get((session_id, delivery_id)) == supervisor_records.WakeResult.ACCEPTED:
+            return supervisor_records.WakeResult.ACCEPTED
+        lost = self.replies[:1] == ["lost_response"]
+        if lost:
+            self.replies[0] = "reply_started"
+        before = len(self.sent)
+        try:
+            reply = self.send(session_id, text)
+        finally:
+            if len(self.sent) > before:
+                self.wake_receipts[(session_id, delivery_id)] = supervisor_records.WakeResult.ACCEPTED
+        return supervisor_records.wake_result(None if lost else reply)
+
+    def wake_status(self, session_id: str, delivery_id: str) -> supervisor_records.WakeResult:
+        if self.hidden_wake_receipts:
+            return supervisor_records.WakeResult.UNCONFIRMED
+        return self.wake_receipts.get((session_id, delivery_id), supervisor_records.WakeResult.UNCONFIRMED)
+
+    def release_predecessor(self, session_id: str) -> bool:
+        if session_id in self.stopped:
+            return True
+        if session_id in self.writers or self.status[session_id] not in ("completed", "failed", "interrupted"):
+            return False
+        self.stop(session_id)
+        return True
 
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return list(self.entries)
@@ -244,12 +276,12 @@ def test_only_turn_ends_addressed_to_the_supervisor_wake_the_orchestrator(tmp_pa
         else:
             ops.end(orchestrator)
     ops.status[orchestrator] = "completed"
-    ops.replies = [None]
+    ops.replies = [sv.SEND_FAILED]
     supervisor.step(NOW + 10, "gen-1")
     assert not ops.sent and supervisor.state.ingested == 51, "受け取らない行も読み位置は進める"
     supervisor.step(NOW + 15, "gen-1")
     expected = ["end-3", "end-5", "notice-9", "notice-17", "end-20"]
-    assert [_ids(text) for _, text in ops.sent] == [expected], "受理されるまで同じIDで送り直す"
+    assert [_ids(text) for _, text in ops.sent] == [expected], "確定未配送の項目は同じIDで送り直す"
 
     ops.notice("fixer-52", recipient="lane-worker")
     ops.end("reviewer-53", recipient="lane-worker")
@@ -393,11 +425,11 @@ def test_a_restarted_supervisor_neither_loses_nor_repeats(tmp_path: pathlib.Path
     assert ops.started == ["orchestrator:0"], "起動し直しでオーケストレーターを二重に起動しない"
 
 
-def test_a_failed_send_is_retried(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+def test_a_definitely_undelivered_wake_is_retried(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.end("worker-a")
     ops.status[orchestrator] = "completed"
-    ops.replies = [None]
+    ops.replies = [sv.SEND_FAILED]
     supervisor.step(NOW + 10, "gen-1")
     supervisor.step(NOW + 20, "gen-1")
     assert len(ops.sent) == 1 and "worker-a" in ops.sent[0][1]

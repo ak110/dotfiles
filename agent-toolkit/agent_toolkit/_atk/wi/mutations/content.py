@@ -312,7 +312,10 @@ def _cmd_edit(
 
     from agent_toolkit._atk.wi import merge_verification  # pylint: disable=import-outside-toplevel
 
-    if (merge := merge_verification.merge_input(edited)) is not None and merge != merge_verification.merge_input(original):
+    original_merge = merge_verification.merge_input(original)
+    merge = merge_verification.merge_input(edited)
+    merge_cleared = message is not None and not is_uwi and original_merge is not None and merge is None
+    if merge is not None and merge != original_merge:
         try:
             merge_verification.validate_input(merge)
         except ActionableError as error:
@@ -373,7 +376,8 @@ def _cmd_edit(
         except WebInputError as error:
             _outcome.report_failure(f"編集を拒否した: {error.reason}", next_action=error.next_action)
             sys.exit(1)
-        _add.report_dry_run_result("編集前の検証", path.name)
+        target = f"{path.name}（保存するとAWIのマージ指定が外れる。対象リポジトリのGitブランチは変更しない）"
+        _add.report_dry_run_result("編集前の検証", target if merge_cleared else path.name)
         if not is_uwi:
             _add.print_deferral_candidates([message], [str(pathlib.Path(args.body_file).expanduser().resolve())])
         if _replaces_requirements(args, edited, is_uwi=is_uwi, message=message):
@@ -410,7 +414,8 @@ def _cmd_edit(
         sys.exit(1)
     if tmp_path is not None:
         tmp_path.unlink(missing_ok=True)
-    _outcome.report_success(f"編集を反映した: {path.name}")
+    change = "（AWIのマージ指定を解除した。対象リポジトリのGitブランチは変更していない）" if merge_cleared else ""
+    _outcome.report_success(f"編集を反映した: {path.name}{change}")
     details = _add.read_saved_entry_details(
         path,
         expected_body=finalized_content["content"],

@@ -415,3 +415,153 @@ def test_builtin_launch_role_is_not_inferred_from_reference_names(
     assert bool(check["role_unresolved_launch_lines"]) is role_unresolved
     assert ("同じ役割を起動した" in check["reason"]) is same_role
     assert (candidates[0]["candidate_id"] in output["mandatory_candidates"]) is (same_role or role_unresolved)
+
+
+_CELL_CLEARED = {
+    "literal-array-map": (
+        'const cmds = ["sed -n 1,80p /plugin/skills/draft-wi/SKILL.md", "rg -n wi /plugin/skills/manage-wi/SKILL.md",'
+        ' "atk wi --help"];\nawait Promise.all(cmds.map((cmd) => tools.exec_command({cmd})));'
+    ),
+    "literal-array-async-map": (
+        "const cmds = ['ls /plugin/skills', 'cat /plugin/skills/draft-wi/SKILL.md'];"
+        "for (const r of await Promise.all(cmds.map(async cmd => await tools.exec_command({cmd: cmd})))) text(r);"
+    ),
+    "literal-constants": (
+        'const p = "/plugin/skills/";\nconst atk = p + "../scripts/atk";\n'
+        "await tools.exec_command({cmd: `${atk} wi add --help`});\n"
+        "await tools.exec_command({cmd: `cat ${p}delegate/roles/wi-draft-review.parent.md`});"
+    ),
+}
+
+_CELL_KEPT = {
+    "outside-value": 'const p = load("p");\nawait tools.exec_command({cmd: `${p}/scripts/atk wi add --help`});',
+    "pattern-expansion": (
+        'const cmds = ["ls /plugin", "cat *.md"];\nawait Promise.all(cmds.map((cmd) => tools.exec_command({cmd})));'
+    ),
+    "mutated-array": (
+        'const cmds = ["ls /plugin"];\ncmds.push(next);\nawait Promise.all(cmds.map((cmd) => tools.exec_command({cmd})));'
+    ),
+    "shadowed-constant": (
+        'const p = "/plugin/skills/";\nfunction run(p) { return tools.exec_command({cmd: `cat ${p}`}); }\nawait run(load("p"));'
+    ),
+    "opaque-script": 'const s = "/plugin/scripts/collect.sh";\nawait tools.exec_command({cmd: `bash ${s}`});',
+}
+
+
+def _cell_with_launch(cell: str) -> list[dict]:
+    return [
+        {"type": "user", "message": {"role": "user", "content": "作業依頼"}},
+        support.codex_item(
+            "2026-10-21T00:00:02Z", {"type": "custom_tool_call", "name": "functions.exec", "call_id": "read", "input": cell}
+        ),
+        support.claude_call("2026-10-21T00:00:04Z", "launch", "mcp__agents_server__start", {"subagent_md_path": "add-wi"}),
+    ]
+
+
+@pytest.mark.parametrize("context", [*_CELL_CLEARED, *_CELL_KEPT])
+def test_cell_literal_commands_clear_only_reads_that_cannot_name_a_definition(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], context: str
+) -> None:
+    """同じセルの文字列で確定でき手順書を読まない操作だけを未確定の読取から外し、確定できない形は起動の後に疑いへ残す。
+
+    pyfltr: allow-comment
+    """
+    cell = _CELL_CLEARED.get(context) or _CELL_KEPT[context]
+    output, candidates = reads_support.prepare(tmp_path, monkeypatch, capsys, _cell_with_launch(cell), kind=None)
+    unresolved = [row for row in candidates if row["candidate_kind"] == "definition-read-unresolved"]
+    if context in _CELL_CLEARED:
+        assert not unresolved
+        assert not [row for row in candidates if row["candidate_kind"] == "definition-body-read"]
+        return
+    assert len(unresolved) == 1
+    call = unresolved[0]["calls"][0]
+    assert call["launch_check"]["status"] == "suspected" and call["launch_check"]["launch_lines"]
+    assert call["operations"]
+    assert unresolved[0]["candidate_id"] in output["mandatory_candidates"]
+    index = [json.loads(line) for line in Path(output["review_index_path"]).read_text(encoding="utf-8").splitlines()]
+    assert next(row for row in index if row["candidate_id"] == unresolved[0]["candidate_id"])["mandatory"] is True
+
+
+def test_cell_literal_array_element_that_reads_a_definition_is_detected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """配列の1要素だけが手順書を読むセルは、その要素を静的な読取として検出し、後の同じ役割の起動で疑いにする。
+
+    pyfltr: allow-comment
+    """
+    cell = (
+        f'const cmds = ["ls /plugin", "cat -- {reads_support.ROLE_PATH}"];\n'
+        "await Promise.all(cmds.map((cmd) => tools.exec_command({cmd})));"
+    )
+    entries = _cell_with_launch(cell)
+    entries[-1] = support.claude_call(
+        "2026-10-21T00:00:04Z", "launch", "mcp__agents_server__start", {"subagent_md_path": "reader-fit-review"}
+    )
+    output, candidates = reads_support.prepare(tmp_path, monkeypatch, capsys, entries, kind=None)
+    reads = next(row for row in candidates if row["candidate_kind"] == "definition-body-read")
+    call = reads["calls"][0]
+    assert call["targets"] == [reads_support.ROLE_PATH]
+    assert [(row["element"], row["targets"]) for row in call["operations"]] == [(2, [reads_support.ROLE_PATH])]
+    assert call["launch_check"]["status"] == "suspected"
+    assert reads["candidate_id"] in output["mandatory_candidates"]
+    assert not [row for row in candidates if row["candidate_kind"] == "definition-read-unresolved"]
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        "await tools.exec_command({cmd: `cat ${base}/task.log`});",
+        'const base = "/work";\nawait tools.exec_command({cmd: `cat ${base}/task.log`});',
+        'await tools.exec_command({cmd: "cat /plugin/skills/draft-wi/SKILL.md"});',
+    ],
+)
+def test_cell_resolution_keeps_operations_already_cleared(cell: str) -> None:
+    assert _definition_read_operations("functions.exec", {}, cell) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        'const p = "/a"; { let p = load("p"); await tools.exec_command({cmd: `cat ${p}.md`}); }',
+        'const p = "/a"; const {p: q, r} = load("x"); await tools.exec_command({cmd: `cat ${q}.md`});',
+        'const cmds = ["ls"]; await Promise.all(cmds.map((cmd) => tools.exec_command({cmd, ...extra})));',
+        'const cmds = ["ls"]; await Promise.all(cmds.map((cmd) => tools.exec_command({cmd: cmd, cmd: other})));',
+        'const cmds = ["ls"]; await Promise.all(cmds.map((cmd) => { return tools.exec_command({cmd}); }));',
+        'const cmds = ["ls"]; cmds[0] = other; await Promise.all(cmds.map((cmd) => tools.exec_command({cmd})));',
+        'const cmds = ["ls", other]; await Promise.all(cmds.map((cmd) => tools.exec_command({cmd})));',
+        'const c = "cat"; eval("c = x"); await tools.exec_command({cmd: `${c} ${d}.md`});',
+    ],
+)
+def test_cell_resolution_keeps_uncertain_values_unresolved(cell: str) -> None:
+    reads, unresolved = _definition_read_operations("functions.exec", {}, cell)
+    assert not reads and unresolved
+    assert all("resolution" not in row for row in unresolved)
+
+
+@pytest.mark.parametrize(
+    ("command", "outcome"),
+    [
+        ("atk wi --help", "cleared"),
+        ("/plugin/scripts/atk wi add -h", "cleared"),
+        ("ls /plugin/skills", "cleared"),
+        ("echo $(cat /plugin/notes.md)", "cleared"),
+        ("atk wi add", "unresolved"),
+        ("atk wi show x.md", "unresolved"),
+        ("python3 --help", "unresolved"),
+        ("bash /plugin/run.sh --help", "unresolved"),
+        ("rg -n instructions .", "unresolved"),
+        ("rg -n instructions", "unresolved"),
+        ("grep -nR instructions .", "unresolved"),
+        ("grep --recursive instructions .", "unresolved"),
+        ("ls /plugin < /plugin/share/x.subagent.md", "unresolved"),
+        ("atk wi --help < /plugin/input", "unresolved"),
+        ("atk $(cat /plugin/args) --help", "unresolved"),
+        ("echo $(cat /plugin/share/x.subagent.md)", "read"),
+    ],
+)
+def test_cell_resolved_command_is_cleared_only_for_known_non_reading_calls(command: str, outcome: str) -> None:
+    reads, unresolved = _definition_read_operations(
+        "functions.exec", {}, f'const c = "{command}";\nawait tools.exec_command({{cmd: `${{c}}`}});'
+    )
+    assert ("read" if reads else "unresolved" if unresolved else "cleared") == outcome
+    assert all(row["resolution"] for row in [*reads, *unresolved])

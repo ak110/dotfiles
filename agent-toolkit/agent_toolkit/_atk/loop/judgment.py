@@ -97,7 +97,10 @@ def add_directive(directory: pathlib.Path, session_id: str | None, text: str) ->
     _check_length(text)
     rows = list(record.get("directives", []))
     if len(rows) >= DIRECTIVE_LIMIT:
-        raise ValueError(f"判断は{DIRECTIVE_LIMIT}件までで、当てはまらない判断を--clear --idで外してから記録する")
+        raise ValueError(
+            f"判断は{DIRECTIVE_LIMIT}件までで、同じ事項の判断を改めるなら--replace <ID>で置き換え、"
+            "当てはまらない判断は--clear --idで外してから記録する"
+        )
     sequence = int(record.get("directive_seq", 0)) + 1
     ident = f"dir-{sequence}"
     rows.append({"id": ident, "text": text, "at": time.time()})
@@ -105,6 +108,28 @@ def add_directive(directory: pathlib.Path, session_id: str | None, text: str) ->
     record["directive_seq"] = sequence
     atomic_write(directory / "judgment.json", json.dumps(record, ensure_ascii=False))
     return ident
+
+
+def replace_directive(directory: pathlib.Path, session_id: str | None, ident: str, text: str) -> tuple[str, str]:
+    """記録中の判断identを新しい判断へ1回の書き込みで置き換え、新しいIDと置き換えた本文を返す。  pyfltr: allow-comment
+
+    件数は変わらないため上限の検査を当てない。検査が1つでも失敗すれば書き込まず、元の記録を残す。
+    pyfltr: allow-comment
+    """
+    record = _current_record(directory, session_id)
+    _check_length(text)
+    rows = list(record.get("directives", []))
+    replaced = next((row for row in rows if row["id"] == ident), None)
+    if replaced is None:
+        raise ValueError(f"記録中の判断に{ident}が無い")
+    sequence = int(record.get("directive_seq", 0)) + 1
+    new_ident = f"dir-{sequence}"
+    kept = [row for row in rows if row["id"] != ident]
+    kept.append({"id": new_ident, "text": text, "at": time.time()})
+    record["directives"] = kept
+    record["directive_seq"] = sequence
+    atomic_write(directory / "judgment.json", json.dumps(record, ensure_ascii=False))
+    return new_ident, str(replaced.get("text", ""))
 
 
 def release_directive(directory: pathlib.Path, session_id: str | None, ident: str) -> str:

@@ -70,12 +70,17 @@ def _recorded_input(entry: dict[str, Any], call_id: str | None) -> dict[str, Any
     return {}
 
 
-def _recorded_result(entry: dict[str, Any], call_id: str | None) -> str | None:
+def _recorded_result(entry: dict[str, Any], call_id: str | None, *, restore_virtual: bool = False) -> str | None:
     message = entry.get("message", {})
     if isinstance(message, dict) and isinstance(message.get("content"), list):
         for block in message["content"]:
             if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("tool_use_id") == call_id:
-                return "\n".join(_text_blocks(block.get("content")))
+                body = "\n".join(_text_blocks(block.get("content")))
+                if body or not restore_virtual or entry.get("isVirtual") is not True:
+                    return body
+                virtual_result = entry.get("toolUseResult")
+                value = virtual_result.get("stdout") if isinstance(virtual_result, dict) else virtual_result
+                return value if isinstance(value, str) else body
     payload = entry.get("payload", {})
     item = payload.get("item") if isinstance(payload, dict) else None
     if isinstance(item, dict) and item.get("type") in {"McpToolCall", "CommandExecution"}:

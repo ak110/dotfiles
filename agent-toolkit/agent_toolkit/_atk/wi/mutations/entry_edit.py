@@ -34,7 +34,9 @@ from agent_toolkit._atk.wi.repo import (
     resolve_repo_id,
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common import frontmatter as _raw_frontmatter
 from agent_toolkit._common.next_action import recover_from_failure
+from agent_toolkit._git import command as _git_command
 
 _USER_COMMENT_EDIT_NEXT_ACTION = (
     "本文からユーザーコメント節（`## ユーザーコメント`見出し以降）を除いて再実行する。"
@@ -379,6 +381,25 @@ def _build_noninteractive_edit_content(path: pathlib.Path, original: str, messag
                 ),
             )
     updated_data = {**stored_data, **updates}
+    if entry_type != WI_TYPE_UWI and "merge_branch" in updates:
+        branch = updates["merge_branch"]
+        typed = _raw_frontmatter.parse_frontmatter(
+            _frontmatter.normalize_newlines(message), typed_keys=frozenset({"merge_branch"})
+        )
+        if branch == "" and typed is not None and typed[0]["merge_branch"] == "":
+            for key in ("merge_branch", "merge_local_verification", "merge_ci_workflow"):
+                updated_data.pop(key, None)
+        elif (
+            not isinstance(branch, str)
+            or not branch.strip()
+            or typed is None
+            or typed[0]["merge_branch"] is None
+            or _git_command.run(["check-ref-format", f"refs/heads/{branch}"], check=False, capture_output=True).returncode != 0
+        ):
+            raise WebInputError(
+                "merge_branchは有効なブランチ名か明示解除の空文字で指定してください",
+                next_action='マージ指定を解除する場合はmerge_branch: ""と書く',
+            )
     for retired_key in (
         "important",
         "priority",

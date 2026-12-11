@@ -74,6 +74,29 @@ class _Log:
 _ROLE = "/example/roles/wi-draft-review.subagent.md"
 
 
+@pytest.mark.parametrize("virtual", [False, True], ids=["ordinary", "repl"])
+def test_review_rounds_from_claude_tool_results(tmp_path: Path, virtual: bool) -> None:
+    log = _Log(tmp_path / "parent.jsonl")
+    log.start("reviewer", subagent_md_path=_ROLE)
+    log.wait("reviewer", _judgment("/draft.md", "修正要", "item"))
+    log.call("mcp__agents_server__send_message", {"session_id": "reviewer", "message": "再判定せよ"}, {})
+    log.wait("reviewer", _judgment("/draft.md", "合格"), day=27)
+    if virtual:
+        for index in range(1, len(log.entries), 2):
+            entry = log.entries[index]
+            block = entry["message"]["content"][0]
+            body = block["content"]
+            block["content"] = ""
+            entry["isVirtual"] = True
+            entry["toolUseResult"] = (
+                {"stdout": body} if log.entries[index - 1]["message"]["content"][0]["name"] == "Bash" else body
+            )
+
+    result = draft_review_rounds.period(log.collect(), _time(26), _time(26))
+    assert result["passed"] == 1
+    assert result["failed"] == result["no_second"] == 0
+
+
 def _wrap_codex(entries: list[dict[str, object]], code: str, output: str, *, day: int = 26) -> None:
     call_id = str(len(entries))
     for payload in (

@@ -14,10 +14,12 @@ import json
 import re
 import secrets
 import shlex
+import subprocess
 import sys
 from collections.abc import Sequence
 from typing import Any
 
+from agent_toolkit._atk import git_sync_diagnostics as _git_sync_diagnostics
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.config_settings import ENGINE_ORDER_SHOW, MODEL_DEFAULTS
@@ -314,18 +316,28 @@ def cmd_approval_request(args: argparse.Namespace) -> int:
     if root is None:
         raise ValueError("private-notesが見つからないため承認のUWIを保存できません")
     target_repo, _worktree = _wi_repo.resolve_add_target(args.target_repo)
-    filename = _wi_add.add_entries(
-        root,
-        messages=[message],
-        target_repo=target_repo,
-        source="agent",
-        now=datetime.datetime.now(datetime.UTC),
-        entry_type="uwi",
-        question_type="choice",
-        choices=f"{ALLOW_CHOICE},{DENY_CHOICE}",
-        storage=_wi_sync.DEFAULT_STORAGE,
-        submitter_session=_wi_add.resolve_submitter_session(),
-    )[0]
+    try:
+        filename = _wi_add.add_entries(
+            root,
+            messages=[message],
+            target_repo=target_repo,
+            source="agent",
+            now=datetime.datetime.now(datetime.UTC),
+            entry_type="uwi",
+            question_type="choice",
+            choices=f"{ALLOW_CHOICE},{DENY_CHOICE}",
+            storage=_wi_sync.DEFAULT_STORAGE,
+            submitter_session=_wi_add.resolve_submitter_session(),
+            diagnose_commit_identity=True,
+        )[0]
+    except _wi_add.AddCommitError as error:
+        _outcome.report_failure(error.reason, next_action=error.next_action)
+        return 1
+    except subprocess.CalledProcessError as error:
+        if not _git_sync_diagnostics.is_reported(error):
+            raise
+        _outcome.report_info("再実行の前に承認のUWIが既に保存されていないか確認する。保存済みなら承認依頼を出し直さない")
+        return 1
     _outcome.report_success(f"承認のUWIを保存した: {filename}")
     print(f"「{ALLOW_CHOICE}」の回答の後に、次のコマンドをそのまま実行する（値を変える時はUWIを出し直す）:")
     print(command)

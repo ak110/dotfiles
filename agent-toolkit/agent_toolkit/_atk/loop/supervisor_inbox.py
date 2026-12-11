@@ -171,19 +171,45 @@ class Inbox(Audits):
         対象が取り下げの印で取り下げ済みなら、対象が置き換えていた配達済みの指示を引き継ぐ。
         配達済みの対象の取り消しは定型の知らせの項目にし、続けて守る指示の契約の節は知らせが届いた時に直す。
         """
-        st = self.state
         raw = view.messages.get(stem) or {}
         ident = message_box.ident_of(stem, raw)
         if not any(isinstance(raw.get(key), str) for key in ("text", "release", "note")):
-            st.pending.append({"id": ident, "text": f"（読めない伝言 {stem}.json）"})
+            self.state.pending.append({"id": ident, "text": f"（読めない伝言 {stem}.json）"})
             return
+        target = raw.get("release") or raw.get("replaces")
+        inherited = None
+        if isinstance(target, str) and view.withdrawn(target):
+            replaced, keep = view.inherited(target)
+            inherited = {"id": target, "replaces": replaced, "keep": keep}
+        if self._message_change_waits(target):
+            self.state.pending.append({"id": ident, "message_change": raw, "inherited": inherited})
+        else:
+            self._queue_message(ident, raw, inherited)
+
+    def _message_change_waits(self, target: object) -> bool:
+        if not isinstance(target, str):
+            return False
+        st = self.state
+        return target in st.held_wake_items() or any(item["id"] == target and "message_change" in item for item in st.pending)
+
+    def _release_message_changes(self) -> None:
+        for item in list(self.state.pending):
+            if "message_change" not in item:
+                continue
+            raw = item["message_change"]
+            target = raw.get("release") or raw.get("replaces")
+            if not self._message_change_waits(target):
+                self.state.pending.remove(item)
+                self._queue_message(item["id"], raw, item.get("inherited"))
+
+    def _queue_message(self, ident: str, raw: Mapping[str, Any], inherited: dict[str, Any] | None) -> None:
+        st = self.state
         target = raw.get("release") or raw.get("replaces")
         withdrawn = next((item for item in st.pending if isinstance(target, str) and item["id"] == target), None)
         if withdrawn is not None:
             st.pending.remove(withdrawn)
-        elif isinstance(target, str) and view.withdrawn(target):
-            replaced, keep = view.inherited(target)
-            withdrawn = {"id": target, "replaces": replaced, "keep": keep}
+        else:
+            withdrawn = inherited
         if "release" in raw:
             # 取り下げた置き換えが指していた配達済みの指示も、ユーザーは取り消している。  # pyfltr: allow-comment
             released = target if withdrawn is None else withdrawn.get("replaces")

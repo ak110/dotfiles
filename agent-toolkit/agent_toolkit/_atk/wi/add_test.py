@@ -16,6 +16,77 @@ from agent_toolkit._testing.wi_add_support import _patch_add_editor, _patch_add_
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 
 
+@pytest.mark.parametrize("approval", [False, True])
+def test_registration_keeps_new_staged_item_when_git_identity_is_missing(tmp_path, monkeypatch, capsys, approval):
+    notes = git_repository.init_repository(_setup_notes(tmp_path), commit_message="notes")
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    monkeypatch.delenv("GIT_AUTHOR_NAME", raising=False)
+    monkeypatch.delenv("GIT_COMMITTER_NAME", raising=False)
+    head = git_repository.git_output(notes, "rev-parse", "HEAD")
+    (notes / "unrelated.txt").write_text("別の作業\n", encoding="utf-8")
+    git_repository.run_git(notes, "add", "unrelated.txt")
+    git_repository.run_git(notes, "config", "user.name", "")
+    target = ["--target-repo", "github.com/example/repo"]
+    marker = "診断に表示してはいけない原稿"
+    if approval:
+        argv = ["config", "approval-request", *target, "--reason", marker, "--", "engine-order", "claude-primary"]
+    else:
+        body = tmp_path / "body.md"
+        body.write_text(f"# {marker}\n", encoding="utf-8")
+        argv = ["wi", "add", *target, "--body-file", str(body)]
+
+    with pytest.raises(SystemExit) as failure:
+        atk.main(argv, home=tmp_path, now=_FIXED_DT)
+    assert failure.value.code == 1
+    output = capsys.readouterr()
+    staged = git_repository.git_output(notes, "diff", "--cached", "--name-only").splitlines()
+    (entry,) = set(staged) - {"unrelated.txt"}
+    assert (notes / entry).is_file()
+    assert f"`{entry}`" in output.err
+    assert "失敗: Gitの著者設定" in output.err and "ローカルcommitに失敗" in output.err
+    assert "未commit・未同期" in output.err and "再投入しない" in output.err
+    assert "Traceback" not in output.err and marker not in output.err
+    assert "成功:" not in output.out and "engine-order" not in output.out
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") == head
+
+    git_repository.run_git(notes, "config", "user.name", "Test Author")
+    git_repository.run_git(notes, "commit", "-m", "Recover the existing item", "--", entry)
+    assert git_repository.git_output(notes, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD") == entry
+    assert git_repository.git_output(notes, "diff", "--cached", "--name-only") == "unrelated.txt"
+
+
+def test_approval_request_keeps_local_commit_when_push_fails(tmp_path, monkeypatch, capsys):
+    origin = git_repository.init_bare_repository(tmp_path / "remote.git")
+    notes = git_repository.init_repository(
+        _setup_notes(tmp_path), initial_branch="main", origin=str(origin), commit_message="notes"
+    )
+    git_repository.run_git(notes, "push", "--set-upstream", "origin", "main")
+    before = git_repository.git_output(notes, "rev-parse", "HEAD")
+    git_repository.run_git(notes, "config", "remote.origin.pushurl", str(tmp_path / "unavailable.git"))
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
+    argv = [
+        "config",
+        "approval-request",
+        "--target-repo",
+        "github.com/example/repo",
+        "--reason",
+        "隔離試験",
+        "--",
+        "engine-order",
+        "claude-primary",
+    ]
+    with pytest.raises(SystemExit) as failure:
+        atk.main(argv, home=tmp_path)
+    assert failure.value.code == 1
+    output = capsys.readouterr()
+    assert "pushに失敗" in output.err and "ローカルcommitに失敗" not in output.err
+    assert "承認依頼を出し直さない" in output.out and "成功:" not in output.out
+    assert git_repository.git_output(notes, "rev-parse", "HEAD^") == before
+    assert git_repository.git_output(origin, "rev-parse", "HEAD") == before
+    (entry,) = git_repository.git_output(notes, "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD").splitlines()
+    assert (notes / entry).is_file()
+
+
 @pytest.mark.parametrize("short", [False, True])
 @pytest.mark.parametrize(
     "case", ["upstream", "rewound", "missing-upstream", "local", "other-repo", "other-branch", "other-line"]

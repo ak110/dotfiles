@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from agent_toolkit._atk import lane_records, lane_report
+from agent_toolkit._atk.loop import lane_review_rounds
 from agent_toolkit._common import session_launchers, task_documents
 
 LANE_INPUT = "レーン識別子"
@@ -62,18 +63,16 @@ def _verification_runs(record: dict[str, Any]) -> list[dict[str, Any]] | None:
     return sorted(runs, key=lambda item: item["at"])
 
 
-def _review_count(entries: list[tuple[float, str, pathlib.Path]]) -> int | None:
-    records: set[str] = set()
-    for _stamp, phase, path in entries:
-        if phase != "integration_ready":
-            continue
-        try:
-            report = lane_report.read_report(path)
-        except OSError, ValueError:
-            return None
-        if report.review is not None:
-            records.add(report.review.record)
-    return len(records)
+def _review_count(
+    lane: str, entries: list[tuple[float, str, pathlib.Path]], sessions: list[tuple[str, dict[str, Any]]]
+) -> int | None:
+    try:
+        reports = [
+            lane_report.read_report(path) for _stamp, phase, path in entries if phase in {"plan_ready", "integration_ready"}
+        ]
+    except OSError, UnicodeError, ValueError:
+        return None
+    return lane_review_rounds.count(lane, reports, sessions)
 
 
 def permit_counts(state_root: pathlib.Path, lanes: set[str]) -> dict[str, int]:
@@ -125,6 +124,8 @@ def collect(
     now: float,
     permits: dict[str, int] | None,
     entries: list[tuple[float, str, pathlib.Path]] | None = None,
+    *,
+    review_sessions: list[tuple[str, dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """`entries`を渡すと報告のファイルの代わりに使う（回収で報告が消えたレーン）。  pyfltr: allow-comment"""
     lane = str(record.get("lane") or "")
@@ -163,5 +164,5 @@ def collect(
         "integration_permits": None if permits is None else permits.get(lane),
         "verification_runs": None if runs is None else len(runs),
         "verification_failures": None if runs is None else [run["at"] for run in runs if run["failed"]],
-        "review_count": _review_count(entries),
+        "review_count": None if review_sessions is None else _review_count(lane, entries, review_sessions),
     }

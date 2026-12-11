@@ -46,6 +46,32 @@ def test_detail_saves_and_marks_processing_awi(agent_env: pathlib.Path, tmp_path
     assert "詳細化した要求" in parsed[1]
 
 
+@pytest.mark.parametrize(
+    ("heading", "quotation", "expected"),
+    [
+        ("## 追記: 要求の訂正", "### ユーザー指摘の逐語引用（追加）", 0),
+        ("## 調査結果と判断根拠", "### ユーザー指摘の逐語引用（追加）", 1),
+        ("## 追記: 要求の訂正", "#### ユーザー指摘の逐語引用（追加）", 1),
+        ("## 追記: 要求の訂正", "### ユーザー指摘の逐語引用", 1),
+    ],
+)
+def test_detail_preserves_only_supported_appendix_quotes(
+    agent_env: pathlib.Path, tmp_path: pathlib.Path, heading: str, quotation: str, expected: int
+) -> None:
+    path = _processing_entry(agent_env)
+    body = f"{AGENT_AWI_BODY}\n\n{heading}\n\n{quotation}\n\n> 元の要求を保持する。"
+    original = path.read_bytes()
+
+    assert _detail(tmp_path, body) == expected
+    if expected:
+        assert path.read_bytes() == original
+    else:
+        parsed = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
+        assert parsed is not None
+        assert parsed[0]["detailed"] in (True, "true")
+        assert parsed[1].strip() == body.strip()
+
+
 def test_detail_quoted_user_awi_without_review_record(agent_env: pathlib.Path, tmp_path: pathlib.Path, capsys) -> None:
     path = _processing_entry(agent_env, source="user")
     quote = "請求書の取引日を表示する"

@@ -158,7 +158,14 @@ class ManagerBase:
 
     def _expire_retained_session(self, session: SessionState) -> None:
         """期限通知が指す同じ終了状態だけを解放し、再開後のturnを解放しない。"""
-        if self.sessions.get(session.session_id) is not session or session.retention_deadline is None:
+        if self.sessions.get(session.session_id) is not session:
+            return
+        if session.reply_start_pending:
+            self._retention_timers[session.session_id] = asyncio.get_running_loop().call_later(
+                1.0, self._expire_retained_session, session
+            )
+            return
+        if session.retention_deadline is None:
             return
         if asyncio.get_running_loop().time() < session.retention_deadline:
             self._schedule_session_expiry(session)

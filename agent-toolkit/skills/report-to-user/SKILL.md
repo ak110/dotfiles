@@ -304,7 +304,7 @@ process-wi・process-loop以外のメインが担当から受け取った改善�
 ## 目的との一致と方針の保持
 
 1. 作業契約を作る時と、目的・現行要求を原本で確かめる時は、work-contractの「作成と所有」「工程境界での要求と成果の確認」に従う。
-2. 継続的な方針の候補はresolve-user-inputの「方針の候補の取り込み」で分け、保存先をdraft-wiの「継続的な方針の保存」で決める。
+2. 継続的な方針の候補はresolve-user-inputの「方針の候補の取り込み」で分け、保存先をawi-specificationの「継続的な方針の保存」で決める。
    計画の凍結後は、変更の受入とレビュー指摘管理表を使う。
    担当外の方針は、方針と出所を所有者へ渡す。
 
@@ -668,7 +668,7 @@ process-wiの担当だけが行う。
 3. 確かめた原稿をdraft-wiの「投入と取得」「保存結果の検収」に従って保存する。
    新規は`atk wi add --type=uwi --question-type=post-approval --body-file <原稿の絶対パス> --source <起動スキルに対応するsource>`を使う。
    更新は`atk wi edit <UWI名> --body-file <原稿の絶対パス>`を使う。
-   sourceはdraft-wiの「由来と`source`」に従い、原稿のfrontmatterで指定済みなら`--source`を省ける。
+   sourceはwi-provenanceの「由来と`source`」に従い、原稿のfrontmatterで指定済みなら`--source`を省ける。
    表記の警告は該当行を確かめ、それ以外の警告とエラーは直す。
    失敗した時にファイル名を取得済みなら、同じUWIを`atk wi edit --body-file`で直す。
    未プッシュの通知は既存の投入手順で反映し、保存の成功と警告の検収を終えた時点で伝達を完了とする。

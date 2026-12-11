@@ -1,0 +1,238 @@
+from __future__ import annotations
+
+import datetime
+import difflib
+import hashlib
+import json
+import pathlib
+import re
+import subprocess
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+from agent_toolkit._atk.wi import frontmatter, sections
+from agent_toolkit._common import json_lines, review_quality, session_review, skill_modes
+from agent_toolkit._common.wi_layout import DATED_NAME
+from agent_toolkit._git import command as git
+
+ATTACHMENT = "process-loop-quality.json"
+_UNFINISHED = re.compile(r"未解消|未完了|未実施|残工程|残って|残る|まだ[^。\n]*していない|not yet|remaining work", re.I)
+_QUESTION = re.compile(
+    r"[?？]|(?:教えて|指定して|選んで|答えて|回答して|指示して)(?:ください|下さい)|(?:どちら|どれ)にしますか"
+)
+
+
+def reports(notes: pathlib.Path) -> list[review_quality.QualityBatch]:
+    head = git.output(["rev-parse", "HEAD"], notes).strip()
+    paths = git.output(["ls-tree", "-r", "--name-only", "-z", head, "--", "attachments"], notes)
+    found = []
+    for name in paths.split("\0"):
+        if not name.endswith(f"/{ATTACHMENT}"):
+            continue
+        wi = pathlib.PurePosixPath(name).parent.name + ".md"
+        if not DATED_NAME.fullmatch(wi):
+            continue
+        path = f"{wi[:4]}/{wi[4:6]}/{wi}"
+        result = git.run(["show", f"{head}:{path}"], notes, capture_output=True, text=True, check=False)
+        parsed = frontmatter.parse_frontmatter(result.stdout) if result.returncode == 0 else None
+        metadata = parsed[0] if parsed is not None else {}
+        scope = metadata.get("scope")
+        if (
+            metadata.get("source") != "run-skill"
+            or metadata.get("run_skill_report") != "true"
+            or not isinstance(scope, str)
+            or skill_modes.canonical_scope(scope) != skill_modes.canonical_scope(session_review.BATCH_SCOPE)
+        ):
+            continue
+        batch = review_quality.QualityBatch.model_validate_json(git.output(["show", f"{head}:{name}"], notes))
+        if batch.id != metadata.get("run_skill_run_id"):
+            raise ValueError(f"品質の添付の実行IDが、報告用UWIと一致しない: {wi}")
+        found.append(batch)
+    return found
+
+
+def _unclassified_id(parts: list[object]) -> str:
+    return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
+
+
+def _candidates_from_records(prepared: Iterable[Mapping[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
+    items: list[dict[str, Any]] = []
+    gaps: list[str] = []
+    for target in prepared:
+        session = str(target.get("session_id") or "unknown")
+        path = target.get("candidates_path")
+        if not path:
+            gaps.append(f"会話の候補を参照できない: {session}")
+            continue
+        source = pathlib.Path(path).parent / "bundle" / "review-index.jsonl"
+        try:
+            lines = json_lines.split_lines(source.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            gaps.append(f"会話の候補索引が無い: {session}")
+            continue
+        if target.get("partial_analysis"):
+            gaps.append(f"会話の一部が取れていない: {session}")
+        for raw in lines:
+            row = json.loads(raw)
+            kind = row.get("candidate_kind")
+            if kind not in {"user-intervention", "wi-user-response", "confirmation-request", "user-correction"}:
+                continue
+            for location in row["locators"]:
+                identity = _unclassified_id([kind, location["record"], location["line"]])
+                evidence_path = row.get("evidence_path")
+                items.append(
+                    {
+                        "id": identity,
+                        "kind": kind,
+                        "location": location,
+                        "evidence": str(source.parent / evidence_path) if evidence_path else None,
+                    }
+                )
+        final_source = source.with_name("timeline.jsonl")
+        try:
+            timeline = json_lines.split_lines(final_source.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            gaps.append(f"最終応答の索引が無い: {session}")
+            continue
+        last_finals: dict[str, dict[str, Any]] = {}
+        for raw in timeline:
+            event = json.loads(raw)
+            if event.get("kind") != "final-result" and not (event.get("kind") == "assistant" and event.get("phase") == "final"):
+                continue
+            record = event.get("record")
+            if not record:
+                continue
+            location = {"record": record, "line": event.get("line")}
+            item = {
+                "id": _unclassified_id(["completion-review", record, location["line"]]),
+                "kind": "completion-review",
+                "location": location,
+                "evidence": str(final_source),
+                "mentions_unfinished": bool(_UNFINISHED.search(str(event.get("text") or ""))),
+            }
+            last_finals[record] = item
+            if item["mentions_unfinished"]:
+                items.append(item)
+        items.extend(last_finals.values())
+        conversation = source.with_name("conversation.jsonl")
+        try:
+            dialogue = json_lines.split_lines(conversation.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            gaps.append(f"問い合わせの送出を確認できない: {session}")
+            continue
+        for raw in dialogue:
+            event = json.loads(raw)
+            text = str(event.get("text") or "")
+            tool = str(event.get("tool") or "").casefold().rsplit("__", 1)[-1].rsplit(".", 1)[-1]
+            question_call = event.get("kind") == "tool-call" and tool in {
+                "askuserquestion",
+                "request_user_input",
+                "request_user_input_async",
+            }
+            question_text = (
+                event.get("kind") == "utterance" and event.get("role") == "assistant" and _QUESTION.search(text) is not None
+            )
+            if not (question_call or question_text) or not event.get("record"):
+                continue
+            location = {"record": event["record"], "line": event.get("line")}
+            items.append(
+                {
+                    "id": _unclassified_id(["question-sent", location["record"], event.get("call_id") or location["line"]]),
+                    "kind": "question-sent",
+                    "location": location,
+                    "evidence": str(conversation),
+                }
+            )
+    return items, gaps
+
+
+def _reviewed_revision(batches: list[review_quality.QualityBatch], notes: pathlib.Path, head: str) -> str | None:
+    for batch in sorted(
+        batches,
+        key=lambda row: max(
+            (obs.until for obs in row.observations), default=datetime.datetime.min.replace(tzinfo=datetime.UTC)
+        ),
+        reverse=True,
+    ):
+        rev = batch.notes_revision
+        if rev is None:
+            continue
+        result = git.run(["merge-base", "--is-ancestor", rev, head], notes, capture_output=True, check=False)
+        if result.returncode == 0:
+            return rev
+        if result.returncode != 1:
+            raise ValueError("品質報告が記録したWIの観測位置を検証できない")
+    return None
+
+
+def _wi_entries(notes: pathlib.Path, head: str, previous: str | None, since: str) -> Iterable[dict[str, Any]]:
+    # マージ前に別ブランチで追加・移動された記入欄も、当時のcommitの本文から取得する。  pyfltr: allow-comment
+    if previous:
+        revisions = git.output(["rev-list", "--reverse", "--topo-order", head, f"^{previous}"], notes).splitlines()
+    else:
+        # `--since-as-filter`はGit 2.37以降のため、対応下限のGit 2.34でも使えるcommit日時で限定する。  pyfltr: allow-comment
+        start = int(datetime.datetime.fromisoformat(since).timestamp())
+        listed = git.output(["rev-list", "--reverse", "--topo-order", "--timestamp", head], notes).splitlines()
+        revisions = [revision for stamp, revision in (line.split(" ", 1) for line in listed) if int(stamp) >= start]
+    for revision in revisions:
+        paths = git.output(
+            ["diff-tree", "--root", "-m", "--no-commit-id", "--diff-filter=AMR", "--name-only", "-r", "-z", revision],
+            notes,
+        )
+        for path in sorted(set(paths.split("\0"))):
+            wi = pathlib.PurePosixPath(path).name
+            if DATED_NAME.fullmatch(wi) is None or path.startswith("attachments/"):
+                continue
+            result = git.run(["show", f"{revision}:{path}"], notes, capture_output=True, text=True, check=False)
+            if result.returncode != 0:
+                raise subprocess.CalledProcessError(result.returncode, result.args, stderr=result.stderr)
+            parent = git.run(["show", f"{revision}^:{path}"], notes, capture_output=True, text=True, check=False)
+            earlier = sections.h2_sections(parent.stdout) if parent.returncode == 0 else {}
+            for section, kind in (("ユーザーコメント", "awi-comment"), ("回答", "uwi-answer")):
+                content = sections.h2_sections(result.stdout).get(section, "").strip()
+                previous_lines = earlier.get(section, "").strip().splitlines()
+                current_lines = content.splitlines()
+                for operation, _, _, start, stop in difflib.SequenceMatcher(a=previous_lines, b=current_lines).get_opcodes():
+                    change = "\n".join(current_lines[start:stop]).strip()
+                    if operation not in {"insert", "replace"} or not change:
+                        continue
+                    yield {
+                        "id": _unclassified_id([kind, wi, change]),
+                        "kind": kind,
+                        "wi": wi,
+                        "evidence": f"{revision}:{path}#{section}",
+                        "text": change,
+                    }
+
+
+def candidates(
+    notes: pathlib.Path, prepared: Iterable[Mapping[str, Any]], saved: list[review_quality.QualityBatch], since: str
+) -> dict[str, Any]:
+    head: str | None = git.output(["rev-parse", "HEAD"], notes).strip()
+    previous = _reviewed_revision(saved, notes, head)
+    items, gaps = _candidates_from_records(prepared)
+    known = {evidence for batch in saved for row in batch.decisions if row.status != "unknown" for evidence in row.evidence}
+    try:
+        items.extend(_wi_entries(notes, head, previous, since))
+    except OSError, subprocess.SubprocessError, ValueError:
+        gaps.append("AWIコメント・UWI回答のGit差分を取得できなかった")
+        head = None
+    distinct = {item["id"]: item for item in reversed(items) if item["id"] not in known}
+    latest: dict[str, review_quality.Decision] = {}
+    for batch in saved:
+        for row in batch.decisions:
+            if row.id not in latest or latest[row.id].at < row.at:
+                latest[row.id] = row
+    return {
+        "notes_revision": head,
+        "previous_notes_revision": previous,
+        "gaps": gaps,
+        "candidates": list(distinct.values()),
+        "pending": [row.model_dump(mode="json") for row in latest.values() if row.status == "unknown"],
+    }
+
+
+def committed_report(notes: pathlib.Path, batch_id: str, notes_revision: str | None) -> bool:
+    return any(
+        batch.id == batch_id and batch.notes_revision == notes_revision and bool(batch.observations) for batch in reports(notes)
+    )
