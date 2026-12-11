@@ -85,7 +85,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
 
 
 def _enable_tmpfiles_clean_timer() -> bool:
-    """ユーザーの経過削除タイマーを有効化する。ユーザーsystemdが無い環境では見送る。"""
+    """ユーザーの経過削除タイマーを有効化する。ユーザーsystemdがない環境では見送る。"""
     tag = "tmpfiles-clean"
     next_action = "systemdのユーザーセッションがある環境で`update-dotfiles`を再実行する"
     if shutil.which("systemctl") is None:

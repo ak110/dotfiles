@@ -25,7 +25,7 @@ nativeの`original token count`が設定予算を超えた場合は、その値�
 
 2026年10月30日から31日まで、PostToolUseが省略された読取を元turnのsandbox読み取り権限の範囲で再取得し、本文を追加コンテキストへ配送していた（`codex_read_delivery.py`）。
 この補完読み取りと、それに合わせてPreの容量案内を省く判定は、2026年10月31日に本文配送とともに撤去した。
-当時は`codex_read_observation.py`が省略の無い成功読取だけを読了としていた。
+当時は`codex_read_observation.py`が省略のない成功読取だけを読了としていた。
 読了の記録は2026年11月20日に撤去した。
 現在のPostToolUseは、`agent-toolkit/agent_toolkit/_hooks/codex_truncation.py`で省略の包絡（`Warning: truncated output (original token count: <数>)`）を識別する。
 省略を識別した結果へは、元の量と回収の操作を示す通知を返す。

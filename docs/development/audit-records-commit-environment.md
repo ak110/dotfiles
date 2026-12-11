@@ -5,7 +5,7 @@
 ## agent-toolkit/skills/publish-changes/SKILL.md：検証とCI：2026年10月11日
 
 uv 0.13.0で、`UV_PROJECT_ENVIRONMENT`で隔離した仮想環境を使い、dotfilesのリポジトリ直下を`UV_FROZEN=1`のもとで同期した。
-リポジトリ直下をPython 3.15で`uv sync --all-groups --all-extras`した環境へ、ロックファイルに無い`toolz`を`uv pip install`で加えた。
+リポジトリ直下をPython 3.15で`uv sync --all-groups --all-extras`した環境へ、ロックファイルにない`toolz`を`uv pip install`で加えた。
 この環境では`uv run`の後も`import toolz`が成功し、続く`uv sync --all-groups --all-extras`の後は`ModuleNotFoundError`になった。
 2026年10月15日、uv 0.13.1で同じ観測を取り直し、同じ結果だった。
 

@@ -15,7 +15,7 @@ def main(payload_text: str) -> int:
     records = find_claude_records(session_id)
     if len(records) != 1 or not records[0].is_file():
         return 0
-    # PreCompactのstdoutはモデルへの要約指示であり、要約API呼出し自体を省く契約ではない。
+    # PreCompactのstdoutはモデルへの要約指示であり、要約API呼び出し自体を省く契約ではない。
     print(
         "圧縮後は原本記録から復元できるため、要約は次の復元案内を中心に短くしてください。"
         "要約にはSessionStartの復元通知に従う旨を残せ。"

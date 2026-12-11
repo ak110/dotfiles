@@ -104,7 +104,7 @@ def from_rate_limits(rate_limits: Any) -> UsageLimitState:
                 else None
             )
             windows.append((used, limit_type, reset))
-    # 同時に枯渇した窓は、全てが解除される時刻まで待つ。
+    # 同時に枯渇した窓は、すべてが解除される時刻まで待つ。
     if not windows:
         return UsageLimitState(None)
     kinds = {window[1] for window in windows}

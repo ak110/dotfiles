@@ -104,7 +104,7 @@ def _extract_legacy_repo_path(argv: list[str]) -> tuple[list[str], str | None]:
 _PROCESSING_LIST_COMMAND = "wi-processing-lists"
 
 
-# 関数の参照もlazy importを解決するため、属性へは呼び出し時に触れる。
+# 関数の参照もlazy importを解決するため、属性へは呼び出しときに触れる。
 # pylint: disable=unnecessary-lambda
 _PARSER_REGISTRATIONS: tuple[tuple[str, Callable[[argparse.ArgumentParser], None]], ...] = (
     ("info", lambda parser: _info.build_parser(parser)),
@@ -246,7 +246,7 @@ class _OutputAsFile:
 _OUTPUT_AS_FILE_CALLS = (
     _OutputAsFile(
         applies=lambda args: args.command == "review-audit" and args.review_audit_subcommand == "pending",
-        # pendingの保存を使う時に監査moduleを読み込む。
+        # pendingの保存を使うときに監査moduleを読み込む。
         # pylint: disable-next=unnecessary-lambda
         after_save=lambda path, _remaining: _review_audit.summarize_saved_pending(path),
         reason="監査担当へ生成元のJSONファイルを渡す。保存後は起動判断に必要な件数と取得状態だけを表示する",

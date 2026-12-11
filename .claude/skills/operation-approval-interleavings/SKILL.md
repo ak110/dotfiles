@@ -1,5 +1,5 @@
 ---
-verified-digest: 132b7c0aed9dcde812bb74bc93ba30b0061c73a039bf80baf7abab712a1d3d7f
+verified-digest: 2fe3a3d7218c319ffdb21566c20765e293db56745bded17ed3ae00bef24a46a3
 name: operation-approval-interleavings
 user-invocable: false
 description: >
@@ -18,7 +18,7 @@ verifies:
 このスキルが扱う網羅検査は、並行する要求と取消のどの順序でも、承認を超える許可や承認済みの操作の拒否が起きないことを確かめるためにある。
 
 `agent-toolkit/agent_toolkit/_atk/wi/operation_permissions_interleaving_test.py`は、操作承認の有界の網羅検査である。
-実際の`operation_permissions`と`operation_approvals`のコードで、同じセッションの2つの実行要求と1回の取消の順序を全て列挙して性質を確かめる。
+実際の`operation_permissions`と`operation_approvals`のコードで、同じセッションの2つの実行要求と1回の取消の順序をすべて列挙して性質を確かめる。
 スレッドの停止・再開と順序の列挙は`pytilpack.modelcheck.ThreadExplorer`が担う。
 検証の作り方と追従の一般の手順は`agent-basics:formal-verification`にある。
 
@@ -28,7 +28,7 @@ verifies:
 cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/wi/operation_permissions_interleaving_test.py
 ```
 
-- 変数が無い時は、取消を含まない10シナリオ（各10通り以下）だけを通常の試験（`make test`、CI）で実行し、取消を含む10シナリオは`skip`になる。
+- 変数がないときは、取消を含まない10シナリオ（各10通り以下）だけを通常の試験（`make test`、CI）で実行し、取消を含む10シナリオは`skip`になる。
   全20シナリオは約1,430通りで約20〜26秒（2026年11月24日、Linux、1つのプロセス）かかり、通常の試験のCPU警告ライン（1試験0.5秒）を超えるためである。
   取消を含まない10シナリオは、通常の試験の設定で合計約2.5秒である。
 - 環境変数で実行される重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）で試験全体の打ち切りを外し、CPU上限を列挙の量に見合う値へ上げる。
@@ -57,26 +57,26 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
 文面は、実装を担当していない実行レビュー担当が契約と照らして確定した。
 対象は直接回答と構造化UWIの承認で、通常のツール権限規則と旧形式のUWIは含めない。
 
-| 性質 | 破れた時の害 |
+| 性質 | 破れたときの害 |
 | --- | --- |
 | 性質1（照合と回数上限）: 操作承認による許可は、承認に結び付いた対象リポジトリ・作業ディレクトリ・ツール・実入力が一致し、未取消で残り回数のある同一の承認を保存排他の中で1回消費した場合に限る。1つの承認による許可の件数は承認の回数を超えない | 認可していない操作や回数の書込・外部操作が実行される |
 | 性質2（取消）: 取消が完了した後に始まった要求を、取り消した承認で許可しない。取消と重なった要求で、取消の前に消費が成立したものは対象外とする | 取り消した承認で操作が実行される |
-| 性質3（有効な承認の受理）: 2件の要求がともに同じ有効な承認に一致し、取消も保存の失敗も無く、実効設定と対話の条件が保たれるなら、承認の回数と要求の件数の小さい方の件数を許可する（`once`は1件、`count:2`は2件） | 承認済みの作業が通常の権限確認へ戻り、止まる |
-| 性質4（永続化）: 直接回答は、消費と実行記録のセッション状態への保存が成功してから許可する。構造化UWIは、消費のUWIへの保存・commitと、実行記録のセッション状態への保存の両方が成功してから許可する。必要な保存のどれかに失敗した要求は許可しない。失敗の時に保存済みの消費を戻すことは求めない | 記録の無い許可が残り、取消や回数の管理が機能しない |
-| 停止: どの順序でも、全ての主体が例外も待ち続けもせずに終わる（`result.deadlock`と`result.exceptions`の判定） | 実行要求か取消がロック待ちで止まり、操作も取消も進まない |
+| 性質3（有効な承認の受理）: 2件の要求がともに同じ有効な承認に一致し、取消も保存の失敗もなく、実効設定と対話の条件が保たれるなら、承認の回数と要求の件数の小さい方の件数を許可する（`once`は1件、`count:2`は2件） | 承認済みの作業が通常の権限確認へ戻り、止まる |
+| 性質4（永続化）: 直接回答は、消費と実行記録のセッション状態への保存が成功してから許可する。構造化UWIは、消費のUWIへの保存・commitと、実行記録のセッション状態への保存の両方が成功してから許可する。必要な保存のどれかに失敗した要求は許可しない。失敗のときに保存済みの消費を戻すことは求めない | 記録のない許可が残り、取消や回数の管理が機能しない |
+| 停止: どの順序でも、すべての主体が例外も待ち続けもせずに終わる（`result.deadlock`と`result.exceptions`の判定） | 実行要求か取消がロック待ちで止まり、操作も取消も進まない |
 
 この検査が扱うのは、同じ入力の要求の順序である。
 性質1の照合の軸は、`agent-toolkit/agent_toolkit/_common/operation_approvals_test.py`の`test_approval_does_not_match_operation_differing_in_one_field`が逐次で確かめる。
 この試験は、対象リポジトリ、作業ディレクトリ、ツール、実入力のうち1つだけが違う操作を照合しないことを確かめる。
 検査の`_violations`は、性質1を許可の件数と、保存後の承認から導いた消費の回数（許可の件数がそれを超えないこと）で判定する。
 `once`を取り消した後は消費の有無が承認に残らないため、消費の回数との比較を省く。
-性質2は取消の完了後に始まった要求と取消後の新しい要求の許可で、性質3は取消も保存の失敗も無い時の許可の件数で判定する。
+性質2は取消の完了後に始まった要求と取消後の新しい要求の許可で、性質3は取消も保存の失敗もないときの許可の件数で判定する。
 性質4は、保存に失敗した要求の許可に加え、許可した要求ごとに、セッション状態の実行記録（`operation_permission_results`）があること、UWIの経路では消費のcommitが成功したことで判定する。
 
 ## シナリオと結果
 
 2026年11月24日の結果（`verified-digest`を書いたcommitで実行）。
-全シナリオで違反は無い。
+全シナリオで違反はない。
 
 | 承認 | 取消なし | 取消あり |
 | --- | --- | --- |
@@ -85,8 +85,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
 | `uwi-once` | 6通り。`session-write`で5通り、`uwi-commit`で4通り | 121通り。`session-write`で119通り、`uwi-commit`で41通り |
 | `uwi-count2` | 10通り。`session-write`で9通り、`uwi-commit`で4通り | 401通り。`session-write`で351通り、`uwi-commit`で81通り |
 
-- 保存の失敗を注入したシナリオでは、失敗した要求の分の承認が消費済みのまま残ることがある（例: `uwi-once-session-write`は5通り全てで許可0件・`consumed`）。
-  保存できない時に許可しない方向の振る舞いで、性質4の契約どおりである。
+- 保存の失敗を注入したシナリオでは、失敗した要求の分の承認が消費済みのまま残ることがある（例: `uwi-once-session-write`は5通りすべてで許可0件・`consumed`）。
+  保存できないときに許可しない方向の振る舞いで、性質4の契約どおりである。
 - この検査の作成時に、`count:2`で並行する2件目の要求を拒否する反例（性質3）が見つかった。
   直接回答とUWIのどちらの経路も、保存排他の中で読取時点の記録との完全一致を求めており、先の要求が残り回数を減らしただけで照合をやめていた。
   `fix(operation-permissions): 並行する要求が回数付きの承認の残りを拒否しないようにする`で、同一性の照合を質問・回答・要求に限り、状態と残り回数を`consume`で判定する形に直した。
@@ -95,7 +95,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
 
 反例の各行は、主体と、その主体が実行した手順の名前である。
 各行を実際のコードの分岐で起こりうるかを確かめ、起こらない行があれば検査の枠組み（`_instrument`の差し替え、`_FakeStorage`、前提）の誤りとして直す。
-全て起こりうる場合は、`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
+すべて起こりうる場合は、`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
 性質の判定は`_violations`にあり、性質を変えるのは意図した契約の変更の根拠（試験またはcommitの説明）がある場合だけにする。
 
 ## 追従
@@ -104,7 +104,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
   本リポジトリでは、pyfltrの`ci`と`fast`のサブコマンド（`--review-static`、統合時の検証、CI、`make format`）が全スキルの記録を検査する。
   commit時は`verification-records`のhookが変更に当たるスキルの記録だけを検査し、`pyfltr run --commands=fast`は照合しない。
   確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/operation-approval-interleavings/SKILL.md`で記録を進める。
-- 永続状態への新しい読取・書込の経路を足した時は、`_instrument`で手順として止める。
+- 永続状態への新しい読取・書込の経路を足したときは、`_instrument`で手順として止める。
   止めない経路の順序は列挙されない。
 - 検査が働くことは、作業ツリーのコードへ次の変異を一時的に適用し、`AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all`で確かめてから戻した。
   - `operation_approvals.matches`の`state == "approved"`の照合を外す: `direct-once`・`uwi-once`とその取消ありで性質1が破れた。
@@ -116,8 +116,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
   - `_consume_uwi`で実行記録の保存を省く: UWIの12シナリオのうち10シナリオ（失敗を注入しない`uwi-once`・`uwi-count2`を含む）で性質4（実行記録）が破れた。
   - `_consume_uwi`で消費のcommitを省く: UWIの12シナリオのうち10シナリオ（失敗を注入しない`uwi-once`・`uwi-count2`を含む）で性質4（commit）が破れた。
   - 直接回答の経路で`consume`を呼ばずに消費したことにする: 直接回答の8シナリオのうち7シナリオで性質1（回数か消費の回数）が破れ、一部では性質3も破れた。
-  - 直接回答の経路で実行記録の保存を省く: 直接回答の8シナリオ全てで性質4（実行記録）が破れた。
+  - 直接回答の経路で実行記録の保存を省く: 直接回答の8シナリオすべてで性質4（実行記録）が破れた。
   - `operation_approvals.matches`の`request_hash`の照合を外す: 照合の軸の契約試験`test_approval_does_not_match_operation_differing_in_one_field`の4件と既存の1件が失敗した。
   - 変異を戻した後、全20シナリオで違反なしの結果へ戻ったことを確かめた。
-  - 実行レビュー担当が性質の文面を確定した後（2026年11月24日）、確定した文面に検査の判定を照らし、上記の全ての変異を再実行して同じ結果を得た。
+  - 実行レビュー担当が性質の文面を確定した後（2026年11月24日）、確定した文面に検査の判定を照らし、上記のすべての変異を再実行して同じ結果を得た。
 - 変更後も、守る性質の向きにコードを一時的に壊して失敗することを確かめてから戻す。

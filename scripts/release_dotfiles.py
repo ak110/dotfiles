@@ -3,7 +3,7 @@
 
 `candidate`は便の締切までにpush CIが成功したdevelopの最新のcommitを選び、採番が要るプラグインを示す。
 `prepare`は候補をcheckoutした別のworktreeで、公開済みmasterの取り込み・採番・生成物の同期・commitを行い、
-originに無いrelease branchを作ってpushする。同名のbranchがoriginにあればpushせずに失敗する。
+originにないrelease branchを作ってpushする。同名のbranchがoriginにあればpushせずに失敗する。
 `release-assets`はrelease branchの先端に対応するatk-launcherと（statuslineに差分がある便では）statusLineの
 GitHub Releaseが公開済みかを確かめる。masterを追跡するホストは取り込んだソースのReleaseを名指しで取得するため、
 マージ前にこの確認を通す。
@@ -145,7 +145,7 @@ def prepare(repo: pathlib.Path, candidate: str, branch: str, bumps: list[str]) -
     if failures := check_plugin_version.check(repo, base=master, current="HEAD"):
         raise ValueError("採番が足りない: " + " ".join(failures))
     head = _oid(repo, "HEAD")
-    # 確認からpushまでの間に作られたbranchへも積まないよう、宛先が無いことをpushの条件にする。  pyfltr: allow-comment
+    # 確認からpushまでの間に作られたbranchへも積まないよう、宛先がないことをpushの条件にする。  pyfltr: allow-comment
     pushed = _git(repo, "push", "--porcelain", f"--force-with-lease={ref}:", "origin", f"{head}:{ref}", check=False)
     # 同じOIDのbranchが先に作られるとpushは「up to date」で成功するため、新規作成だけを成功とする。  pyfltr: allow-comment
     if not any(line.split("\t")[:2] == ["*", f"{head}:{ref}"] for line in pushed.stdout.splitlines()):

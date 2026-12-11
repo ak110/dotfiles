@@ -194,7 +194,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         help=f"スクリプトの実行の上限秒（既定{_DEFAULT_TIMEOUT_SECONDS}）",
     )
     parser.add_argument("--control-path", type=pathlib.Path, help="既存のPOSIX OpenSSH管理接続の絶対パス")
-    # pyfltr: allow-comment 接続を別の主体（atk serveの集約したSSH接続）が持つ時の分割実行。
+    # pyfltr: allow-comment 接続を別の主体（atk serveの集約したSSH接続）が持つときの分割実行。
     # pyfltr: allow-comment 前半で要求を出力し、後半で結果を解釈する。
     parser.add_argument("--emit-request", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--interpret-result", metavar="RUN_ID", help=argparse.SUPPRESS)

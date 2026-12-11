@@ -17,7 +17,7 @@ pytestのマーカーでも識別する案は、fastがマーカーを選択に�
 隠しディレクトリのchezmoi配布原本はpytestの通常の収集では対象に入らないため、その契約を読むrootのテストを維持する。
 近接のためだけにpytestの再帰設定やconftestを増やす案は、収集と隔離の別系統を生むため採らない。
 リポジトリ直下の`pyproject.toml`で単一globを使う。
-`pytest-fast-targets`は横断テストだけを手動で実行する時に使い、`pytest-always-targets`は通常のpytest検証に横断テストを加える。
+`pytest-fast-targets`は横断テストだけを手動で実行するときに使い、`pytest-always-targets`は通常のpytest検証に横断テストを加える。
 commitフックでは実行せず、統合前の変更範囲の検証とCIで組み合わせを確かめる。
 Codex投影は既存の除外で収集対象から外す。
 検証する主体は近くのテストを探索の起点にし、`agent-basics:check-execution/references/verification-scope.md`「直接影響範囲の類型」でパッケージ境界を越える対象も集める。

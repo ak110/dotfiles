@@ -3,7 +3,7 @@
 commitのpre-commit hook（prekなど）は未stageの変更を退避し、hookの間だけ作業ツリーをindexの内容へ戻す。
 同じ作業ツリーで稼働中の委譲先は、その間に古い内容で試験やアプリを動かし、偽の失敗になる。
 止めるのは、commitする会話の子孫だと共有状態の親子関係で確かめられた、稼働中（turnの実行中）の委譲先だけとする。
-共有状態の全体か一部を読めない時と、commitする会話を識別できないか親子関係へ対応付けられない時は止めずに警告する。
+共有状態の全体か一部を読めない時と、commitする会話を識別できないか親子関係へ対応付けられないときは止めずに警告する。
 止めると、委譲先であるレーン担当の自分のcommitまで止まり、元の害より重くなるためである。
 
 2026-12-10、レーン担当が実装担当の稼働中に同じ作業ツリーでcommitし、実装担当の試験と配備が古い内容を読んだ。
@@ -54,7 +54,7 @@ def _inside(cwd: pathlib.Path, top: pathlib.Path) -> bool:
 
 
 def _own_state(own: str, directory: pathlib.Path) -> session_registry.Resolution | None:
-    """commitする会話の記録が無ければNone、あれば読めたかを含む解決の状態を返す。  pyfltr: allow-comment"""
+    """commitする会話の記録がなければNone、あれば読めたかを含む解決の状態を返す。  pyfltr: allow-comment"""
     if not (directory / f"{own}.json").exists():
         return None
     try:

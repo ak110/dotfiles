@@ -17,7 +17,7 @@ Claude Code 2.1.292のセッションで、要求本文を`extra_params`へ埋�
 
 ## agent-toolkit/skills/exec-review/SKILL.md：指摘管理表：2026年10月8日
 
-agent-toolkit 2.199.0の基準commitは2026年10月8日「Merge pull request #147 from ak110/develop」、`3b3932b5`で、review-table実装の差分は無い。
+agent-toolkit 2.199.0の基準commitは2026年10月8日「Merge pull request #147 from ak110/develop」、`3b3932b5`で、review-table実装の差分はない。
 公開CLIで、通常名と`ci-3b3932b.exec-review.tsv`の表をそれぞれ`atk review-table init <パス>`で作成した。
 両方とも終了コード0で、`wc -c <パス>`は0バイトを示した。
 `atk review-table validate <パス>`も両方が終了コード0で、応答欄を含めた検証結果は0件だった。

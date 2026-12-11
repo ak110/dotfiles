@@ -59,7 +59,7 @@ _AGENT_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 def check_generic_agent_launch(payload: dict, tool_name: str, tool_input: dict) -> tuple[str | None, str | None]:
     """組み込みの汎用定義による起動を、主体が拒否を受け取った後に同じ入力で再発行するまで拒否する。 pyfltr: allow-comment
 
-    戻り値は（拒否の通知, 非拒否の警告）で、どちらも無ければ対象外である。
+    戻り値は（拒否の通知, 非拒否の警告）で、どちらもなければ対象外である。
     警告は起動を止めないため、1回の操作で並べた起動にも、警告を処置せずに続けた起動にも作用しない。
     拒否した呼び出しの指紋と`tool_use_id`を、同じ入力ごとに直近4件、主体ごとに32件まで保つ。
     拒否した呼び出しのいずれかがセッション記録にあり、現在の呼び出しと別のassistantメッセージに属する場合だけ
@@ -180,12 +180,12 @@ def _check_task_stop(session_id: str, tool_input: dict) -> str | None:
     このキーは、PostToolUseがBashの`run_in_background`指定の応答とバックグラウンドタスクへの移行通知から取得したタスクID、
     およびAgent・Taskの背景起動の応答が返した`agentId`を記録したものであり、
     自セッションが起動して停止用の識別子を保持している対象を表す。
-    起動主体の確認を要する遮断の対象は、自セッションの起動記録が無い停止に限る。
+    起動主体の確認を要する遮断の対象は、自セッションの起動記録がない停止に限る。
 
     `stall_detection_completed_at_by_task`に5分以内の一致記録がある場合も遮断しない。
     この記録は待機手順を完了した主体が対象別に作成し、成功したPostToolUse(TaskStop)が消費する。
 
-    いずれの記録も無い対象は、再実行回数にかかわらず遮断する。
+    いずれの記録もない対象は、再実行回数にかかわらず遮断する。
     """
     now = time.time()
     state = read_state(session_id)

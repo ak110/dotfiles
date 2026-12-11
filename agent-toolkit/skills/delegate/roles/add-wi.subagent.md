@@ -32,7 +32,7 @@ WI投入担当は、処理する担当が本文だけで正しく作業できる
 `投入する要求`は通常managed-temp内のファイルの絶対パスで受け取り、本文の直接指定も受け付ける。
 欄の意味は`agent-toolkit:delegate/roles/add-wi.parent.md`「投入する要求の欄」と「要求の種類ごとの追加の欄」にある。
 `確定済みの観測`と、review-sessionから受けた確定済みの原因・類似調査・具体策は、再確認が要らない範囲で再利用する。
-観測の記録位置が無ければ、入力の特徴と日時から委譲元のセッション記録を照会する（`agent-toolkit:query-session-records/references/session-records.md`）。
+観測の記録位置がなければ、入力の特徴と日時から委譲元のセッション記録を照会する（`agent-toolkit:query-session-records/references/session-records.md`）。
 
 ## 手順
 
@@ -48,7 +48,7 @@ WI投入担当は、処理する担当が本文だけで正しく作業できる
      印は`保存開始`の補足が付与を指定した同じ検収済み原稿だけに付け、候補だったことからは推定しない。
    - 専念型: `agent-toolkit:delegate/roles/wi-draft-review.parent.md`で独立した担当の指摘を解消してから、保存と、押さえた既存項目を戻す操作まで行う。
      既存項目が全要求を覆えば重複登録せず`reused`で返す。
-     `reused`や投入不要で返す時も、押さえた既存項目を戻してから返す。
+     `reused`や投入不要で返すときも、押さえた既存項目を戻してから返す。
      投入不要と結論した要求も、必要と判断すれば同じ役割へ`確認段階: 投入不要`で判定を頼める。
      `判定の記録`には「起草の返却」の`成立性の証拠`として作るファイルを渡す。
    - 確認事項は`agent-toolkit:delegate/references/subagent.md`「確認事項の即時通知」で送り、回答後は該当する工程から続ける。

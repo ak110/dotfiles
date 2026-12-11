@@ -218,7 +218,7 @@ def find_dotfiles_root() -> Path | None:
     pytoolsは作業ツリーから`uv tool install --editable`で導入されるため、本ファイルの位置から作業ツリーを求める。
     dotfilesルートは`.claude-plugin/marketplace.json`を持つ。
     本ファイルは`dotfiles/pytools/_internal/`に置かれるため、3階層上がルートとなる。
-    ルートの目印が無い場合（作業ツリー外へ複製された場合など）は`None`を返す。
+    ルートの目印がない場合（作業ツリー外へ複製された場合など）は`None`を返す。
     """
     candidate = Path(__file__).resolve().parent.parent.parent
     if (candidate / ".claude-plugin" / "marketplace.json").is_file():

@@ -1,7 +1,7 @@
 {{- $hostname := lower .chezmoi.hostname -}}
 {{- /*
   接続先（.ssh_rule.targets）ごとのOSとユーザー名と、規範を配る接続元（.ssh_rule.sources）は.chezmoidata.tomlが定める
-  接続元には自分以外の全ての接続先を並べ、接続元でないホストでは出力が空になり、chezmoiは配布先にファイルを作らない
+  接続元には自分以外のすべての接続先を並べ、接続元でないホストでは出力が空になり、chezmoiは配布先にファイルを作らない
 */ -}}
 {{- if has $hostname .ssh_rule.sources -}}
 {{- $peers := list -}}
@@ -13,7 +13,7 @@
 {{- $hasStheno := has "stheno" $peers -}}
 # ssh-peer-hosts.local.md: 私用ホストへの接続
 
-このホストから私用ホストへsshで接続し、別OSで調査や認可済みの操作を進める時に使う。
+このホストから私用ホストへsshで接続し、別OSで調査や認可済みの操作を進めるときに使う。
 ユーザーの手を借りずに別OSでの検証やホストごとの操作を済ませ、接続先の既存の作業ツリーを変えないためである。
 各ホストでの結果は、そのホストの環境の結果として記録する。
 
@@ -30,7 +30,7 @@ sthenoでは次を守る。
 
 - 接続先の中で完結する読み取り（`git status`、`git log`、ログや設定の確認など）は `ssh ms@stheno` で行う。
   既定シェルはcmd.exeで、UACにより昇格している。
-  PowerShellで読み取る時は、命令をUTF-16LEのバイト列からBase64へ変換し、`powershell -NoProfile -NonInteractive -EncodedCommand <Base64>` で渡すか、`ssh-unelevated ms@stheno <PowerShellスクリプトのファイル>` を使う。
+  PowerShellで読み取るときは、命令をUTF-16LEのバイト列からBase64へ変換し、`powershell -NoProfile -NonInteractive -EncodedCommand <Base64>` で渡すか、`ssh-unelevated ms@stheno <PowerShellスクリプトのファイル>` を使う。
   `-Command "…"` では、PowerShellに届く前にcmd.exeが引用符を解釈し、`%…%` を環境変数として展開する。
   `-EncodedCommand` の命令の先頭で `$ProgressPreference='SilentlyContinue'` を設定すると、進捗表示が標準エラーにCLIXMLで出るのを防げる。
 - `update-dotfiles`、`codex`、`claude`、`uv`、ファイルの作成など状態を書く操作は、`ssh-unelevated ms@stheno <PowerShellスクリプトのファイル>` で非昇格の権限で行う。

@@ -5,11 +5,11 @@
 ## メインの会話圧縮予約
 
 Claude Codeのメイン会話の圧縮（手動の`/compact`、自動、`compact_conversation`の予約）は、要約モデルを呼ばずに復元通知へ置き換わる。
-要約の料金と待ちは無く、復元で原本や作業契約を読み直す分の費用だけが残る。
-原本の記録を解決できない時（解決のスクリプトの失敗・例外・標準出力の切り詰め）と、組織設定で`session.compact`の置換が省かれる時は、標準の要約になる。
+要約の料金と待ちはなく、復元で原本や作業契約を読み直す分の費用だけが残る。
+原本の記録を解決できない時（解決のスクリプトの失敗・例外・標準出力の切り詰め）と、組織設定で`session.compact`の置換が省かれるときは、標準の要約になる。
 Agentツールの子は標準の要約になる。
-先行要約（`precompute`）は、メインでは原本の記録を解決できた時に見送り、子では常に見送る。
-子は後任へ渡す設計なので、先行要約は使う前に渡されて無駄になりやすいと推論した（子の`precompute`は実機で観測していない。2.1.336の子の圧縮36件は全て先行要約を使っていた）。
+先行要約（`precompute`）は、メインでは原本の記録を解決できたときに見送り、子では常に見送る。
+子は後任へ渡す設計なので、先行要約は使う前に渡されて無駄になりやすいと推論した（子の`precompute`は実機で観測していない。2.1.336の子の圧縮36件はすべて先行要約を使っていた）。
 代償として、子が後任への渡しに失敗して自動圧縮まで進むと、同期の要約を待つ（窓100kで1回約12〜18秒）。
 Codexの圧縮はこの仕組みの対象外で、ホストがLLMで要約を作る。
 実機の観測と再検証は[監査記録](audit-records-compaction.md)「agent-toolkit/hooks/compact_conversation.ts：要約モデルを呼ばない圧縮：2026年12月8日」にある。
@@ -31,7 +31,7 @@ turn実行中の予約はturn完了へ持ち越す。
 同じpluginが呼ぶ`$.session.compact()`は、ホストが再入として扱って置換hookを実行しないため、標準の要約になる。
 観測は監査記録の2026年11月2日（2.1.316）と12月8日（2.1.339）の項にある。
 そのため予約はホストの`compact`コマンド（`command.run`）で実行し、原本置換hookを通す。
-自動再開つきの予約は、対話画面が無ければ圧縮ごと取り消して通知する。
+自動再開つきの予約は、対話画面がなければ圧縮ごと取り消して通知する。
 `command.run`が例外なく戻れば圧縮済みとして扱い、自動再開へ進む。
 組織ガードで置換hookが省かれる環境でも、ホストの標準の圧縮は実行されるためである。
 原本を使う復元は要約を生成するホストでも共通とし、目的・最新訂正・認可・未完了を発話順・主体・参照位置から確認する。
@@ -47,13 +47,13 @@ PreCompactは要約APIそのものを省略する契約ではない。
 modからの`/restart`制限を回避する経路は作らない。
 
 `apply_runtime_changes` はメインから対象を予約する。
-受付を回収した予約は、メインの次のモデル呼出しの境界でそのターンを区切って反映する。
+受付を回収した予約は、メインの次のモデル呼び出しの境界でそのターンを区切って反映する。
 巡回のオーケストレーターのようにREPLやStop hookの追加文脈でターンを終えない会話では、ターンの完了を待つと反映されないためである。
 受付期限を過ぎた予約も、同じターンが続く限り区切って反映する。
 ユーザーがターンを中断したときは取り消す。
 ホストがアイドルになった後、公開のMCP再接続コマンドを先に実行し、プラグインを再読み込みする。
 受付から最大1分間は、反映を予約した会話のStopで巡回の終了操作だけを求めない。
-MCPを呼べない時は、対話会話に登録したmodの `mcp__agent-toolkit__reconnect_mcp` から `agents_server` の再接続を予約する。
+MCPを呼べないときは、対話会話に登録したmodの `mcp__agent-toolkit__reconnect_mcp` から `agents_server` の再接続を予約する。
 再読み込み前に消費状態と個別応答を会話状態へ保存し、操作の重複実行を防ぐ。
 途中でmodが再読み込みされた場合は、応答済みと未確認を区別して継続を通知する。
 受付、コマンド応答、反映後の動作確認はそれぞれ独立した結果として扱う。
@@ -62,7 +62,7 @@ MCPを呼べない時は、対話会話に登録したmodの `mcp__agent-toolkit
 
 メインの利用上限では、StopFailureのコマンドhookが再開要求を保存し、Function hooksの`turn.complete`が既存の再開予約へ接続する。
 Remote Control接続ではホストの自動継続が自動で始まらないため、起動形態に対応した再開の契機を確保する。
-`turn.complete`の時点で`five_hour`か`seven_day`の使用率が100%以上の場合も、要求の保存が無くても同じ予約へ進む。
+`turn.complete`の時点で`five_hour`か`seven_day`の使用率が100%以上の場合も、要求の保存がなくても同じ予約へ進む。
 `usage_limit_resume.ts`は要求を`consumed`へ変え、解除予定後に同じ会話へ継続指示を送る予約をsessionごとに1件保持する。
 解除予定後に別turnが始まっていれば重複投入せず、予約の表示は投入・取消時に除く。
 `isDelegated`が真のsessionと`agentId`を持つturnは対象から外す。
@@ -70,14 +70,14 @@ Remote Control接続ではホストの自動継続が自動で始まらないた
 agents_serverは委譲先の解除待ちを所有する。
 解除待ちの委譲先と背景waitは保持する。
 猶予通知の実行中サブエージェントの説明は同じ会話のAgentを指し、独立したagents_serverの解除待ちへ当てはめない。
-猶予時にモデルがcronを予約する案は、最初から拒否されたturnでは操作機会が無く、規範の想起も必要となるため採らない。
+猶予時にモデルがcronを予約する案は、最初から拒否されたturnでは操作機会がなく、規範の想起も必要となるため採らない。
 Remote Controlを無効にする案はユーザーの遠隔操作を失わせるため採らない。
 組織設定で省略される`classic.*`への依存を外し、コマンドhookの要求を`turn.complete`へ渡す。
 予約のタイマーはsession内にあり、module再読み込みで失われる。
 ホスト挙動の典拠は[mods API](https://code.claude.com/docs/en/plugins/mods/api)と[reference](https://code.claude.com/docs/en/plugins/mods/reference)で、2026年10月14日にClaude Code 2.1.299で確かめた。
 再検証ではStopFailureの`rate_limit`からメインだけが再開要求を作ることを`agent-toolkit/agent_toolkit/_hooks/stopfailure_notifier_test.py`で確かめる。
 要求の消費と予約は`agent-toolkit/hooks/usage_limit_resume.test.ts`で偽の使用率・時計・turnを与え、猶予後のturn完了、予定時刻不明、既再開、委譲先除外と表示回収を分けて確かめる。
-実上限時の`percentUsed`と、猶予後の打切り時のStopFailure発火は観測しておらず、予約の永続化は検証の範囲に含めない。
+実上限時の`percentUsed`と、猶予後にターンが打ち切られたときのStopFailureの発火は観測しておらず、予約の永続化は検証の範囲に含めない。
 Remote Control接続での猶予通知と解除後のturnの対応付けは[audit-records-usage-limit.md](audit-records-usage-limit.md)「agent-toolkit/skills/report-to-user/SKILL.md：利用上限の猶予通知を受けたときの続行と再開：2026年10月14日」にある。
 
 ## 会話の容量の区切り（委譲先とオーケストレーター）
@@ -104,7 +104,7 @@ hookはスーパーバイザーがオーケストレーターを起動する作�
 オーケストレーターの交代の目安は同じ境界を使い、区切りを待たずに交代させる上限`ROTATION_CEILING_TOKENS`はホストの安全網`HOST_FALLBACK_TOKENS`の9割（450k）に置く。
 旧値の目安400k・上限600kでは、配布するホストの安全網500kが上限より先に発動し、オーケストレーターの会話の途中で強制圧縮が起きえた。
 上限を安全網より下に置けば、turnの区切りで判定するスーパーバイザーが先に交代させる。
-turnの途中で上限を越えて安全網まで伸びた時は、ホストの強制圧縮が安全網として残る。
+turnの途中で上限を越えて安全網まで伸びたときは、ホストの強制圧縮が安全網として残る。
 目安と上限の初期値は、公開後にオーケストレーターの交代の頻度と処置点の観測で決め直す。
 
 会話類型ごとの使用量の取得元と処置は次のとおりである（2026年12月7日、Claude Code 2.1.337、codex-cli 0.174.0の手元のコードと記録で確かめた）。
@@ -117,13 +117,13 @@ turnの途中で上限を越えて安全網まで伸びた時は、ホストの�
 | process-loopのオーケストレーター | agents_serverの`context_tokens`（ClaudeはSDKの`get_context_usage`、Codexはそのturnの`thread/tokenUsage/updated`） | スーパーバイザーがturnの区切りで、境界超過で1回知らせ、上限で交代 | 委譲先と同じ |
 | Antigravity・OpenCodeの委譲先 | agents_serverの`context_tokens`だけ（hookは通知しない） | 未対応 | Antigravityは`AGY_CLI_AUTO_COMPACT_OVERRIDE`。OpenCodeは未確認 |
 | Claude Codeの`Agent`の子 | 親の記録の横の`<会話ID>/subagents/agent-<agent_id>.jsonl`で、`isSidechain`かつ同じ`agentId`の行の`usage`（hookの`transcript_path`は親の記録を指す） | 子の中のPostToolUseの通知だけ。`context_handoff`で返し、親が後任を起動 | 親の自動圧縮の窓を継ぐ。ユーザーやプロジェクトのエージェント定義（`.claude/agents/`）の`autoCompactWindow`は窓を下げるだけで、プラグインのエージェントの定義では無視される |
-| Codexの組み込みの子（`spawn_agent`） | hookの`transcript_path`が指す子自身のロールアウト記録。`token_usage_record`は`thread_id`が子の行だけを使う。`token_count`はthreadの欄を持たず、子自身の記録にある行をそのまま使う。`token_usage_record`の行の`session_id`とhookの`session_id`は、どちらも親の会話IDである | 同上。`turn_id`は子のturn | 親の`model_auto_compact_token_limit`（配布設定の500k）を継ぐ。機能`subagent_default_context_limits`を有効にした時だけモデルの既定へ戻る（既定は無効） |
+| Codexの組み込みの子（`spawn_agent`） | hookの`transcript_path`が指す子自身のロールアウト記録。`token_usage_record`は`thread_id`が子の行だけを使う。`token_count`はthreadの欄を持たず、子自身の記録にある行をそのまま使う。`token_usage_record`の行の`session_id`とhookの`session_id`は、どちらも親の会話IDである | 同上。`turn_id`は子のturn | 親の`model_auto_compact_token_limit`（配布設定の500k）を継ぐ。機能`subagent_default_context_limits`を有効にしたときだけモデルの既定へ戻る（既定は無効） |
 
 手動照会は会話IDから記録を検索した。
 PostToolUseは同じ境界で判定する。
-子のIDが無い場合、記録パスと、Codexではturn IDがある時に限り使用量を調べる。
-失敗hookでは観測せず、必要な入力が無い場合も通知しない。
-通知が無くても境界未到達とは限らない。
+子のIDがない場合、記録パスと、Codexではturn IDがあるときに限り使用量を調べる。
+失敗hookでは観測せず、必要な入力がない場合も通知しない。
+通知がなくても境界未到達とは限らない。
 手動照会の撤去はホストの自動圧縮を変更しない。
 未対応の行は合格扱いにしない。
 
@@ -147,10 +147,10 @@ Codexの子では、PostToolUseのhookが`session_id`に親の会話ID、`agent_
 2026年12月5日のcodex-cli 0.173.0の子について、agent-toolkitのhook状態に子のthread IDの通知記録が残っていたことで確かめた。
 hookの入力の組み立てはcodex-cli 0.174.0のソース（タグ`rust-v0.174.0`の`codex-rs/core/src/hook_runtime.rs`の`run_post_tool_use_hooks`）で確かめた。
 `session_id`はagentの系列の識別子（親の会話ID）、`turn_id`は子のturn、`transcript_path`は子自身のロールアウト記録、`agent_id`は子のthread IDである。
-`transcript_path`が無い時は`agent_id`からロールアウト記録を探す。
+`transcript_path`がないときは`agent_id`からロールアウト記録を探す。
 子の設定は親の設定の複製で（`codex-rs/core/src/agent/child_config.rs`の`build_agent_shared_config`）、自動圧縮の上限も親の値を継ぐ。
-機能`subagent_default_context_limits`（開発中、既定は無効）を有効にした時だけ、上限を外してモデルの既定（窓の9割）に戻す。
-通常の自動圧縮は子にも働き、子を対象から外す設定は無い。
+機能`subagent_default_context_limits`（開発中、既定は無効）を有効にしたときだけ、上限を外してモデルの既定（窓の9割）に戻す。
+通常の自動圧縮は子にも働き、子を対象から外す設定はない。
 開発中の機能`async_compaction_root_only`は、ターンと並行して先に要約を作る圧縮（機能`async_compaction`、既定は無効）だけを親に限るもので、通常の自動圧縮は変えない。
 子で境界を超えた事例と、子の自動圧縮の実機の発動はまだ観測していない。
 
@@ -172,7 +172,7 @@ hookの入力の組み立てはcodex-cli 0.174.0のソース（タグ`rust-v0.17
   400kは、2026年11月23日のユーザーの指示で強制圧縮の境界をそろえた値を引き継ぐ。
   初期境界は、以前の境界350kに対し実際の処置が約365kだった1件を手掛かりに、400kから上振れの15kを引いて選んだ。
   平均への到達は公開後に観測して判断する。
-- ホストの強制圧縮は、区切りでの処置が機能しない時の安全網として残す。
+- ホストの強制圧縮は、区切りでの処置が機能しないときの安全網として残す。
   Claude Code、Codex、Antigravityの配布設定は、`agent_toolkit._common.context_policy`にある同じ安全網の値から生成する。
   Antigravityには現段階で区切りでの処置を追加しない。
 - 設定値はCodexへの宣言であり、モデルが実際に受理できる上限とは別である。

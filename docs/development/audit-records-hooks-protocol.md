@@ -43,7 +43,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 配送先を観測する追加試行では`UserPromptSubmit`の記録コマンドも設定する。
 明示指定で失敗するBashを起動し、そのhookの入力の`prompt`から`<tool-use-id>`・`<status>`・`<output-file>`付きの`<task-notification>`を確認した。
 同じ2.1.332で、明示指定と時間上限の2件が近接して終了する試行も行った。
-`UserPromptSubmit`に`source`は無く、後続のセッション記録の`origin.kind: task-notification`でホストの配送を識別できた。
+`UserPromptSubmit`に`source`はなく、後続のセッション記録の`origin.kind: task-notification`でホストの配送を識別できた。
 同じバージョンで、明示指定のBashを前景の短いBashと重ねると、通知は新規のユーザー入力ではなく、実行中のターンの`queued_command`添付として記録された。
 5秒待って終了1を返す背景Bashの直後に12秒待つ前景Bashを起動する。
 `UserPromptSubmit`の`prompt_id`が、セッション記録で直前のユーザー行に付く`promptId`と一致するか確かめる。
@@ -133,7 +133,7 @@ claude -p --setting-sources '' --strict-mcp-config --mcp-config "$D/mcp.json" \
 
 2026年9月6日、Claude Code 2.1.263で次を確認した。
 地の文を1文書いた直後に同じ応答で`Bash`を1回呼ぶ指示を与え、その呼び出しの`PreToolUse`が受領した`transcript_path`の内容を捕捉した。
-フックの発火時点では、JSONLにアシスタントのエントリが1件も無かった。
+フックの発火時点では、JSONLにアシスタントのエントリが1件もなかった。
 実行後の同じJSONLには、同一の`message.id`を持つ思考ブロック、テキストブロックおよびツール呼び出しの3エントリが並んでいた。
 再検証は同じ指示を与えて発火時点のJSONLの内容と実行後の内容を比較する。
 

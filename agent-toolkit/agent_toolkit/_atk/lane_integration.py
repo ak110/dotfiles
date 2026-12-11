@@ -59,7 +59,7 @@ def _accept_restart_from(tree: pathlib.Path, previous: str, reviewed: str, manif
 
     合成候補から一部のレーンの成果を外す再レビューは正しい手順で、前回の記録は`previous_integration`へ移して
     検証からやり直す。止めるのは、外したcommitの`WI:`が今回最終化するWIを指し、再レビューしたHEADの側に
-    同じWIのcommitが無い場合で、統合先に成果の無いWIを採用する誤りを防ぐ。
+    同じWIのcommitがない場合で、統合先に成果のないWIを採用する誤りを防ぐ。
     """
     if _lane_records.is_ancestor(tree, previous, reviewed):
         return

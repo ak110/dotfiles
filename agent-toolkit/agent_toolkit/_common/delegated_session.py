@@ -5,7 +5,7 @@ Pythonの環境変数名と判定を本モジュールだけに置く。
 Function hooks moduleはPythonの関数を呼べないため、`agent-toolkit/hooks/register.ts`の`isDelegated`が同じ条件を持つ。
 条件を変える場合は両方を変える。両者の環境変数名の一致は`delegated_session_env_invariant_test.py`が、
 判定結果の一致は`delegated_session.test.ts`が確かめる。
-起動区分の`LAUNCH_KIND_ENV`はPythonのhookだけが読み、Function hooks moduleには消費者が無いため`register.ts`へ置かない。
+起動区分の`LAUNCH_KIND_ENV`はPythonのhookだけが読み、Function hooks moduleには消費者がないため`register.ts`へ置かない。
 """
 
 import pathlib

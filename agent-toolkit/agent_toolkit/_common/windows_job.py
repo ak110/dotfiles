@@ -20,7 +20,7 @@ CREATE_NEW_PROCESS_GROUP = 0x00000200
 CREATE_NO_WINDOW = 0x08000000
 # 起動元が属するJobのうち離脱を許すJobから子を外す。離脱を許さないJobの中ではCreateProcessが失敗する。
 # 子を自動で離脱させるJob（JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK。venvのpython.exeが作るJobなど）の中でも、
-# 指定が無ければ子は外側のJobに残る（2026-11-19、SSHのセッションのJobで観測）。
+# 指定がなければ子は外側のJobに残る（2026-11-19、SSHのセッションのJobで観測）。
 CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 # 端末から切り離して背景で動かす子の生成フラグ。DETACHED_PROCESSはコンソール自体を持たせないため、
 # その子が起動するコンソールアプリ（venvのpython.exeが中継する本体を含む）へWindowsが新しい可視コンソールを割り当てる。

@@ -30,7 +30,7 @@ AWI処理の選定を担当するメインは、個人プロジェクトの選�
 
 ## 公開後の案内を受け取る利用環境
 
-使い方が変わる時は、私用のstheno（Windows）とeuryale（Linux）、仕事のWindowsとLinuxの各環境で、実施済み・要操作・不要のどれかを示す。
+使い方が変わるときは、私用のstheno（Windows）とeuryale（Linux）、仕事のWindowsとLinuxの各環境で、実施済み・要操作・不要のどれかを示す。
 接続できる私用ホストでも操作はそのホストの認可内に限る。
 
 ## pytilpackに無い汎用処理の改善要望

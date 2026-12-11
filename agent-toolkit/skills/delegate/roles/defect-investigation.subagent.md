@@ -22,7 +22,7 @@ writes_worktree: false
 
 1. bugfixの「7つの問い」に答える。
    対象リポジトリとキューは読み取り専用とし、一時ファイルはmanaged-tempに置く。
-2. 類似見直しを分担する時は`agent-toolkit:delegate/roles/similar-review.parent.md`を読んで入力を組み、原因の判断と採否は自分が持つ。
+2. 類似見直しを分担するときは`agent-toolkit:delegate/roles/similar-review.parent.md`を読んで入力を組み、原因の判断と採否は自分が持つ。
 3. 詳細な分析はmanaged-tempの`分析記録`へ保存し、返却の欄には結論と根拠の所在を書く。
    取得できない前提は未確認とし、確定できる処置と追加の観測が要る範囲を分ける。
 4. 要件や結果を変える未確定事項は、回答なしで進められる調査を終えてから続行できない理由として返す。

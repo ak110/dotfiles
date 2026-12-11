@@ -234,8 +234,8 @@ def _parent_pids(pids: set[int]) -> dict[int, int]:
     """`pids`と、その直接の子のPIDから親PIDへの対応を返す。他のプロセスを含む場合がある。
 
     Linuxは`/proc/<pid>/task/*/children`から`pids`の子だけを読み、ホストの総プロセス数に比例しない。
-    読めないカーネル（`CONFIG_PROC_CHILDREN`なし）と読取権限の無い場合は、全プロセスの一覧へ戻る。
-    psutilの公開APIには、全プロセスの親PIDを1回で得る手段が無い（`Process.children`も内部で`_ppid_map`を使う）。
+    読めないカーネル（`CONFIG_PROC_CHILDREN`なし）と読取権限のない場合は、全プロセスの一覧へ戻る。
+    psutilの公開APIには、全プロセスの親PIDを1回で得る手段がない（`Process.children`も内部で`_ppid_map`を使う）。
     全件の一覧は、Linuxは`/proc/<pid>/stat`を1回ずつ、Windowsは1回のsnapshotで得る。非公開APIへの依存はここに閉じる。
     """
     if _children_readable():
@@ -255,7 +255,7 @@ def _parent_pids(pids: set[int]) -> dict[int, int]:
         except psutil.AccessDenied:
             # 他ユーザーの/proc/<pid>を読めない環境（hidepid=1）では一括取得が失敗するため、読めるプロセスだけで作る。
             pass
-    # psutilのバージョンが変わって非公開関数が無い場合も、公開APIだけで作る。
+    # psutilのバージョンが変わって非公開関数がない場合も、公開APIだけで作る。
     result: dict[int, int] = {}
     for pid in psutil.pids():
         with contextlib.suppress(psutil.NoSuchProcess, psutil.AccessDenied):
@@ -270,7 +270,7 @@ def _children_readable() -> bool:
 
 @functools.cache
 def _kernel_lists_children() -> bool:
-    # カーネルの`CONFIG_PROC_CHILDREN`が無いと、このファイルは存在しない。
+    # カーネルの`CONFIG_PROC_CHILDREN`がないと、このファイルは存在しない。
     return os.path.exists(f"/proc/{os.getpid()}/task/{os.getpid()}/children")
 
 

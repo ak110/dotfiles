@@ -80,7 +80,7 @@ def permit_counts(state_root: pathlib.Path, lanes: set[str]) -> dict[str, int]:
 
     レーン担当（`exec.subagent.md`）の会話は、起動の入力の`レーン識別子`でレーンに結び付ける。
     1行目が`統合許可`の継続指示と、文中で`統合許可。`と許可を伝えた追送を数える。担当の交代で会話が複数あれば合算する。
-    記録は回ごとの時刻を持たないため、回数だけを返す。会話の記録が無いレーンは結果に含めない。  pyfltr: allow-comment
+    記録は回ごとの時刻を持たないため、回数だけを返す。会話の記録がないレーンは結果に含めない。  pyfltr: allow-comment
     """
     found: dict[str, int] = {}
     directory = session_launchers.registry_directory(state_root)
@@ -139,7 +139,7 @@ def collect(
         previous = at
     ready_times = [stamp for stamp, phase, _path in entries if phase == "integration_ready"]
     integrated_times = [stamp for stamp, phase, _path in entries if phase == "integrated"]
-    # 統合の後に同じレーンを再利用した時は、直近の周回（最後の統合準備を含む周回）の待ちを出す。  # pyfltr: allow-comment
+    # 統合の後に同じレーンを再利用したときは、直近の周回（最後の統合準備を含む周回）の待ちを出す。  # pyfltr: allow-comment
     pending = [stamp for stamp in ready_times if not integrated_times or stamp > integrated_times[-1]]
     if pending:
         cycle_ready, cycle_end = pending[0], None

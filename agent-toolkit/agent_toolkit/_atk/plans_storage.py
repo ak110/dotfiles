@@ -176,7 +176,7 @@ def finalize_plan_file(source: pathlib.Path, destination: pathlib.Path, content:
     確認から読取までの間に作業ファイルが書き換わった場合は、作業ファイルを移さずに失敗させる。
 
     `atk serve`の計画ファイル画面は作成日時を計画の並び順へ使う。Linuxには作成日時を設定するAPIが
-    無いため、移し元のinodeを`os.replace`で移して作成日時を保つ。
+    ないため、移し元のinodeを`os.replace`で移して作成日時を保つ。
     """
     if source.read_bytes() != content:
         raise _wi_web_input.WebInputError(

@@ -33,7 +33,7 @@ Windows x64のfullモードでシンボリックリンクの作成が特権不�
 後処理は`mise install`の後、`mise prune`の前に、設定済みツールの実行ファイルの配置先（引数なしの`mise bin-paths`が返すディレクトリ）の実在を確かめる。
 実在しない配置先は、`mise ls --current --installed --json`の`install_path`を親に持つツールとバージョンへ対応付け、同じ実行位置で`mise install --force <ツール>@<バージョン>`により再導入する。
 `symlink_bins`など配置先を変えるツールオプションはmiseが導入時にだけ配置を生成し、`mise install`は導入済みのバージョンを再導入せず、`mise install --dry-run-code`と`mise doctor`も欠落を示さないためである。
-どの`install_path`の配下にも無い配置先（共有ランタイムへのリンクで導入されるツール）は再導入しない。
+どの`install_path`の配下にもない配置先（共有ランタイムへのリンクで導入されるツール）は再導入しない。
 再導入にはlockedモードの環境変数を与えない。
 mise 2026.9.17では、lockにURLがあってもlockedモードの`mise install --force <ツール>@<バージョン>`は失敗し、バージョンを明示した再導入はlockfileを書き戻さないためである。
 検出と再導入の失敗、および再導入後も残る欠落は警告を出力して後処理を続け、残る欠落の警告には手動の復旧コマンドを含める。
@@ -46,7 +46,7 @@ chezmoiの後処理の`mise install`へは環境変数`MISE_LOCKED=1`と`MISE_LO
 このため`MISE_LOCKED`を与えない場合は、dotfilesの作業ツリーの`mise.lock`に差分が残る（Windowsで`mise.toml`がLinux x64だけに指定した配布物のエントリが消えた）。
 global設定は`npm:`系などlockにURLを持たないツールを含むため、`MISE_LOCKED_SCOPES=project`でlockedの対象から外す。
 lockedモードの`install`が失敗しても、lockを書き戻すlockedなしの再実行はしない。
-`mise.toml`にあってlockに無いツールによる失敗はlockの更新不足であり、`make update-mise-locks`で解消する。
+`mise.toml`にあってlockにないツールによる失敗はlockの更新不足であり、`make update-mise-locks`で解消する。
 `update-dotfiles`はgit pull工程の前にルート`mise.lock`の差分を破棄してHEADの内容へ戻し、それ以外の未コミット差分だけを退避して復元する。
 
 `update-dotfiles`の各段は、後続の段の前提になる段と、失敗しても後続の段の前提を壊さない段に分ける。

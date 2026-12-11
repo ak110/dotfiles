@@ -25,7 +25,7 @@ description: >
 - 全プロジェクト編集者: 配布された設定（`agent-toolkit`本体と`~/.claude/rules/`の規範）を読んで様々なプロジェクトを編集するコーディングエージェント。
 - dotfiles編集者: 本リポジトリと`agent-toolkit`本体を変えるコーディングエージェント。
   全プロジェクト編集者の設定に加えて、リポジトリ直下の`.claude/`と`AGENTS.md`を読む。
-  Claude Codeは`CLAUDE.md`と`CLAUDE.local.md`が無いプロジェクトでは`AGENTS.md`を直接読む。
+  Claude Codeは`CLAUDE.md`と`CLAUDE.local.md`がないプロジェクトでは`AGENTS.md`を直接読む。
   観測記録は`docs/development/audit-records-project-instructions.md`「プロジェクト指示のCLAUDE.mdアダプター：2026年9月26日」にある。
 
 | ファイル群 | 対象読者 | 役割 |
@@ -52,7 +52,7 @@ Claude CodeとCodexの設定ディレクトリは複数あり、取り違える�
 - `.chezmoi-source/dot_claude/`: `~/.claude/`への配布元。
   `~/.claude/`配下は`chezmoi apply`で上書きされるため直接編集しない（「`~/.claude`の設定を変えて」はここの編集を指す）。
 - `.claude/`（リポジトリ直下）: 本リポジトリ自身のClaude Codeのプロジェクト設定で、配布しない。
-  Codexにも同じスキルを見せる時は`.agents/skills`から`.claude/skills`へのシンボリックリンクを作る。
+  Codexにも同じスキルを見せるときは`.agents/skills`から`.claude/skills`へのシンボリックリンクを作る。
 - `.chezmoi-source/dot_codex/`: `~/.codex/`への配布元。
   - `AGENTS.md`はCodex用のアダプターで、`scripts/sync_codex_agents.py`（`scripts/sync_generated_files.py`から起動）が生成するため、生成元を変える。
     生成元は個人用の規範`.chezmoi-source/dot_claude/rules/myprojects-common.md`だけで、agent-toolkitの規範は埋め込まない。

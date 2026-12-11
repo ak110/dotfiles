@@ -4,7 +4,7 @@
 所有の照合（`lease.reconcile`）は`atk wi list`・`atk status`・agents_serverの照会でも実行するが、
 照会する主体が居ない時間にも、所有者が終わった項目をinboxへ戻すため、スーパーバイザーが定期的に行う。
 照会者はスーパーバイザーの会話ID（`supervisor_id`）とし、旧版の`lease`をスーパーバイザーの会話IDで持つ項目を
-期限の無い`owner`へ移す。
+期限のない`owner`へ移す。
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ INTERVAL_SECONDS = 900.0
 def reconcile(supervisor_id: str, now: datetime.datetime, notes: pathlib.Path | None = None) -> lease.Result | None:
     """スーパーバイザーの会話IDを照会者として照合し、結果を返す。
 
-    private-notesが無いか照合できなければ`None`を返す。  pyfltr: allow-comment
+    private-notesがないか照合できなければ`None`を返す。  pyfltr: allow-comment
     """
     location = _private_notes.default_private_notes() if notes is None else notes
     if not (location / ".git").exists():

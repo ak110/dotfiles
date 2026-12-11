@@ -329,7 +329,7 @@ def review_reruns(reviews: list[dict[str, Any]]) -> dict[str, Any]:
 
     同じレーン・役割・種類と系統・`対象HEAD`・評価前提の2回目以降を、やり直しとする。
     同じ会話の継続は`repeated_same_owner`、別の会話からの起動は`repeated_after_rotation`に分ける。
-    `対象HEAD`が無いか継続で省かれた起動は対応付けられないため、未測定として別に数える。
+    `対象HEAD`がないか継続で省かれた起動は対応付けられないため、未測定として別に数える。
     各起動の消費は、その起動から次の起動までの同じ担当のturnの合計である。
     pyfltr: allow-comment
     """

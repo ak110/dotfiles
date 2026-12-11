@@ -268,7 +268,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
     ) -> str:
         """起動の本文へ入れる資料を、候補のhostとcwdで解決する。
 
-        役割の起動の失敗は、役割文書の配布元と対応付けて起動前に返す。役割文書の無い起動は資料を入れない。
+        役割の起動の失敗は、役割文書の配布元と対応付けて起動前に返す。役割文書のない起動は資料を入れない。
         """
         if role_document is None:
             return ""
@@ -304,7 +304,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
 
         起動直後にengineの可用性を理由として終了した候補とagyの失敗候補を
         除外集合へ加えて次候補へ進む。Claudeの依存読込失敗も型付きの候補不成立として扱う。
-        engine共通能力の不成立は同じ要求内の同engine候補を全て除外し、永続記録へ渡さない。
+        engine共通能力の不成立は同じ要求内の同engine候補をすべて除外し、永続記録へ渡さない。
         Claude/Codexで候補を変えても結果が変わらない失敗は、そのまま委譲元へ返す。
         候補を除外して後続の候補で成立した場合は、除外した候補と除外の根拠を応答へ加える。
         """

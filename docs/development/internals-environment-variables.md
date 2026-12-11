@@ -31,7 +31,7 @@
 - `AGENT_TOOLKIT_SLOT_PRIORITY`: `agents_server`が`exec`の`担当種別: CI修正担当`の起動本文から導き、Claude・Codex・CLI turnの委譲先のプロセスへ`1`を渡す。
   直接pytest（共通pytestプラグイン）、`atk run-script verify-command`、commitの枠取得、`scripts/pyfltr_precommit.py`が読み、pyfltrの共有実行枠と少数の試験の専用枠を優先で要求する。
   pyfltr自身が枠を選ぶ実行（先頭の引数がpyfltrの`pyfltr run --short-static`と、統合時検証でpyfltrに枠を任せる工程）はこの値を読まないため、優先されない。
-  その実行で優先が要る時は、pyfltrへ`--slot-priority`を明示する（この場合は枠外の実行をせず、共有実行枠を優先で要求する）。
+  その実行で優先が要るときは、pyfltrへ`--slot-priority`を明示する（この場合は枠外の実行をせず、共有実行枠を優先で要求する）。
   値はCI修正担当のプロセスの環境にあり、担当の終了で消える。
   CI修正担当がさらに起動する担当へは渡さない（`child_environment`が環境から除く）。
   `atk lane integrate`は、CI修正担当を起動したレーンの印（所有登録と同じ場所の`<レーン>.ci-fix`）があれば、統合時検証の子へ同じ値を渡す。
@@ -42,14 +42,14 @@
   無指定時はhook自身の配布物を使う。
   新しい会話への一般的な環境継承では除去し、起動側が選んだ値を設定する。
 - `AGENT_TOOLKIT_CALLER_PLUGIN_ROOT`: `agents_server`の転送側が、接続元のCLIの配布物の絶対パスを呼出元の環境に入れて管理サービスへ渡す（継承した値は上書きする）。
-  受付中の管理サービスの世代は接続元のCLIのバージョンと異なる場合があり（世代選択の条件は`design-agents-server-service.md`）、その時の委譲先は委譲元と異なるバージョンのCLIで動く。
-  委譲元が委譲先でない時、管理サービスは接続元CLIと自分の配布物のバージョンを比較する。
+  受付中の管理サービスの世代は接続元のCLIのバージョンと異なる場合があり（世代選択の条件は`design-agents-server-service.md`）、そのときの委譲先は委譲元と異なるバージョンのCLIで動く。
+  委譲元が委譲先でないとき、管理サービスは接続元CLIと自分の配布物のバージョンを比較する。
   異なれば委譲元の起動部分を委譲先へ伝え（`caller-runtime`）、委譲元がやり直す検査を委譲元のCLIで行わせる。
   この変数を渡さない転送側からの接続では委譲元のCLIのバージョンが分からないため、明示された委譲元の起動部分か委譲元での実行結果を使うよう案内する。
   その結果を得られない場合は合否を確定せず、委譲元へ同じ原稿と引数で再実行する操作を返すよう案内する。
   検証用の起動が本来の名前空間へ開発用の配布物の世代を公開する原因は、別のAWIで扱う。
 - `AGENT_TOOLKIT_PROCESS_LOOP_MCP_ROOT`: 通常のClaudeのオーケストレーターを起動する時点で確認した公開済み配布物の絶対パス。
-  通常のClaudeのオーケストレーターのMCPと対象の管理操作は、実会話IDがオーケストレーターの会話IDと一致する時に通常の管理領域の受付世代を優先する。
+  通常のClaudeのオーケストレーターのMCPと対象の管理操作は、実会話IDがオーケストレーターの会話IDと一致するときに通常の管理領域の受付世代を優先する。
   受付世代がない場合に限り、この配布物を接続候補にする。
   対象の管理操作は `atk agents` の `list`、`show`、`wait`、`start`、`send-message`、`kill`、`stop` の実行に限る。
   `notify` や `--help`・`-h`・`--schema` を指定した表示では、この配布先を選択しない。
@@ -66,11 +66,11 @@
 - `AGENT_TOOLKIT_RUN_SKILL_ID`: run-skillが子へ渡す実行識別子。
   明示隔離した実行の識別子は`isolated-`で始まる。
   子はこの値に対応する起動入力と実行記録を使う。
-- `AGENT_TOOLKIT_STORAGE_ROOT`: agent-toolkit自身の保存先（状態、設定、データ、キャッシュ、private-notes）を全てこの絶対パスの配下へ付け替える。
+- `AGENT_TOOLKIT_STORAGE_ROOT`: agent-toolkit自身の保存先（状態、設定、データ、キャッシュ、private-notes）をすべてこの絶対パスの配下へ付け替える。
   `AGENT_TOOLKIT_PRIVATE_NOTES`の指定はこれより優先し、HOME・XDG・`LOCALAPPDATA`はこれに従う。
   解決は`_common/storage_locations.py`が持ち、試験の隔離はこの変数を除く。
 - `AGENT_TOOLKIT_TEST_ISOLATION`: 試験の隔離が設定し、子プロセスへ継承する標識。
-  ある時は、agent-toolkit自身の保存先が実ユーザーの位置（環境変数に依らず求めたOSアカウントのホームの既定の配置）へ解決されると拒否する。
+  あるときは、agent-toolkit自身の保存先が実ユーザーの位置（環境変数に依らず求めたOSアカウントのホームの既定の配置）へ解決されると拒否する。
 - `AGENT_TOOLKIT_ALLOW_USER_STORAGE`: 実ホストを意図して使う試験の補助（`host_environ`・`restore_host_environment`）だけが設定し、実ユーザーの保存先への解決の拒否を外す。
   ユーザーの通常の操作では設定しない。
 - `AGENT_TOOLKIT_SERVICE_READY_UNBOUNDED`: 実launcherを子プロセスで起動する試験だけが`1`を設定し、`agents_server`の転送側が管理サービスの起動後に待つreadyの期限（30秒）の判定を外す。
@@ -103,7 +103,7 @@
 
 Claude Code公式の`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`は対応する対話ターミナルの通常起動で有効にする。
 Agent SDKを使う`claude_options.py`は接続環境と親設定を合成した後に`0`を指定し、通常起動の`1`をSDKへ継承しない。
-Claude Codeが起動の種類として設定する`CLAUDE_CODE_ENTRYPOINT`は、SessionStartの`rules_context.py`が読み、`sdk-cli`（`claude -p`の起動）を画面の無い起動として扱う。
+Claude Codeが起動の種類として設定する`CLAUDE_CODE_ENTRYPOINT`は、SessionStartの`rules_context.py`が読み、`sdk-cli`（`claude -p`の起動）を画面のない起動として扱う。
 対話の`cli`、agents_serverの委譲先の`sdk-py`、未観測の値と未設定は画面のある起動の文面のままにする。
 Claude Codeはユーザー設定（`~/.claude/settings.json`）の`env`をプロセスの環境変数より優先する（2026年12月1日、2.1.333で観測）。
 このため起動ごとに変える値はプロセスの環境変数ではなく`--settings`の`env`で渡す。
@@ -113,10 +113,10 @@ Claude Codeはユーザー設定（`~/.claude/settings.json`）の`env`をプロ
 会話内パネルのeffort操作は、`$.session.id()`の実会話IDを`process.run`の`CLAUDE_CODE_SESSION_ID`へ渡す。
 `effort_requests.py`の既存の呼び出し元セッション・直接の親の判定を使い、対象担当のIDを呼び出し元として渡さない。
 
-Antigravity・OpenCodeの委譲先とAntigravityのオーケストレーターを起動する時は、親の会話環境を除去した後に`AI_AGENT=1`を設定する。
+Antigravity・OpenCodeの委譲先とAntigravityのオーケストレーターを起動するときは、親の会話環境を除去した後に`AI_AGENT=1`を設定する。
 親のホスト名は継承せず、端末上でもエージェント実行と判断できるようにする。
 
-Windowsでは、atkがagyを起動する全ての箇所（委譲先の`agy acp`、オーケストレーターと可用性判定、`agy models`、`agy -p /usage`）で`AGY_CLI_DISABLE_AUTO_UPDATE=true`を加える。
+Windowsでは、atkがagyを起動するすべての箇所（委譲先の`agy acp`、オーケストレーターと可用性判定、`agy models`、`agy -p /usage`）で`AGY_CLI_DISABLE_AUTO_UPDATE=true`を加える。
 環境は`_common/antigravity_cli.py`の`launch_environment`で作る。
 agyの更新確認（`agy --bg-updater`）はコンソールを持たずに`agy --version`を起動し、そのコンソールが既定の端末（Windows Terminal）へ引き渡されて新しいタブが前面に出るためである。
 起動フラグは孫の起動へ届かず、値は`1`では止まらない（2026年12月9日、agy 1.5.27で観測）。

@@ -15,7 +15,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
 _PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 # 配布形式ごとの正規manifest。Codex配布物はroot直下の`plugin.json`を持たず、
-# Claude Code配布物とソース配置は全てを持つため、実在する最初のmanifestを使う。
+# Claude Code配布物とソース配置はすべてを持つため、実在する最初のmanifestを使う。
 _MANIFEST_CANDIDATES = (
     pathlib.Path(".codex-plugin/plugin.json"),
     pathlib.Path(".claude-plugin/plugin.json"),

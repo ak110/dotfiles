@@ -484,7 +484,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                         next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION,
                     )
             if self._status_writer is not None and session.result_available and not session.result_delivered:
-                # 配送の打ち切りで追送の応答が無くても、直前の結果はCLIに残す。
+                # 配送の打ち切りで追送の応答がなくても、直前の結果はCLIに残す。
                 await self._status_writer.retain_result_async(session)
             try:
                 await launch_requests.reject_stale_role_reply(session)

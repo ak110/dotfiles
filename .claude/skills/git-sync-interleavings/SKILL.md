@@ -1,5 +1,5 @@
 ---
-verified-digest: 912114442569c84f7449dd19671f3d5742460b4f7081fe38b4e99b4785c655de
+verified-digest: 05d1583f563020ea07d2b3e4af54d5cb5b2bc98625dae947b83d02821a2c7d4f
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -28,7 +28,7 @@ verifies:
 
 このスキルが扱う網羅検査は、private-notesの同期を並行して動かしても、どの実行順序でも更新が失われないことを確かめるためにある。
 
-`agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py`は、実際の`wi/sync.py`・`git_sync.py`と実Gitで、並行する実行主体の操作の順序を全て列挙して性質を確かめる有界の網羅検査である。
+`agent-toolkit/agent_toolkit/_atk/git_sync_interleaving_test.py`は、実際の`wi/sync.py`・`git_sync.py`と実Gitで、並行する実行主体の操作の順序をすべて列挙して性質を確かめる有界の網羅検査である。
 スレッドの停止・再開と順序の列挙は `pytilpack.modelcheck.ThreadExplorer` が担い、この検査はGit操作の分類と性質の判定を渡す。
 検証の作り方と追従の一般の手順は`agent-basics:formal-verification`にある。
 
@@ -55,7 +55,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 
 - 値を`first`にすると、シナリオごとに、既知として登録していない性質の違反を初めて見つけた時点で止まる。
   既知かどうかは手順の列ではなく性質名で判定し、`_KNOWN_FINDINGS`に登録した性質の違反は数えて続ける。
-  変数が無ければ全て`skip`になり、通常のテスト（`make test`、CI）はこの検査を省いて進む。
+  変数がなければすべて`skip`になり、通常のテスト（`make test`、CI）はこの検査を省いて進む。
 - 所要時間は4シナリオの合計で約13分（2026年11月19日、Linux、1つのプロセス）で、実Gitの境界を使うテストの改善判断値（2秒）を大きく超えるため通常のテストから外した。
   改善判断値は、超えたら改善を検討する所要時間で、`.claude/skills/develop-dotfiles/SKILL.md`「テストとCIの所要基準」が定める。
   シナリオを2つのプロセスへ分けて同時に起動すると、実時間は約8分になる。
@@ -64,7 +64,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   ホストの負荷で所要が延びても、上のコマンドとプロジェクトの既定の起動（`uv run --frozen pytest -n0 <試験ファイル>`に環境変数を付ける形）のどちらでも打ち切りで落ちない。
   ハングは手順ごとの上限（`step_timeout`、60秒）で検出する。
 - 出力はシナリオごとに、順序の数、所要時間、内容が衝突した順序の数、違反した性質、終了状態の分布、性質ごとの最初の反例（主体ごとの手順の列）である。
-  競合のシナリオで内容が衝突した順序が1つも無ければ、性質2を確かめていないためテストは失敗する。
+  競合のシナリオで内容が衝突した順序が1つもなければ、性質2を確かめていないためテストは失敗する。
 
 ## 対応と前提
 
@@ -76,7 +76,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 - sleep set（入れ替えても結果が変わらない操作の順序を、既に探索した分として省く仕組み）は、別の資源への操作やremoteの読み取り同士の重複探索を省く。
   参照を変えなかった`push`は実行後に読み取りとして報告し、分岐点に戻るときの判定には実行前の操作種別を使う。
   等価と記された実行も最後まで進め、性質を判定して順序数に含める。
-  workerを含む時は、remoteへの操作と共有cloneへの操作を独立とせずに列挙する。
+  workerを含むときは、remoteへの操作と共有cloneへの操作を独立とせずに列挙する。
   fetchが同期専用refへ書き、pushが通常の追跡refへ及ぶことがあるためである。
 - 停止の上限を超えた主体の終了が確認できない場合は、主体名と手順の列を出力し、そのpytestプロセスで後続のシナリオを実行しない。
 - 主体の更新は`wi/mutations/transitions.py`の状態遷移と同じ`Storage.mutation(push_pending=True)`と`Mutation.commit`で行う。
@@ -101,16 +101,16 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 
 ## 性質と害
 
-| 性質 | 破れた時の害 |
+| 性質 | 破れたときの害 |
 | --- | --- |
 | 受理した更新を失わない（commitした更新は、後続の同期の後もremoteか自分のcloneのmainにある） | WIの状態遷移や結果がエラーも出ずに消える |
 | 同期した操作が成功した更新はremoteにある。非同期操作の成功はローカルのcommitの受理を表す | 同期成功の報告を誤るか、ローカル保存が完了していない |
 | 成功は受理を伴う、受理前の失敗は変更を残さない | 失敗した操作の書きかけが作業ツリーに残り、後の操作のcommitへ混ざる |
-| 競合が無い操作は成功する（失敗は、他の主体が操作の間にremoteを変えた場合に限る） | 競合の無いWIの操作が失敗し、処理が止まるかやり直しになる（常に失敗する変更は、更新を失わない性質だけでは検出されない） |
-| 性質1（後続の同期の後）: 別々の項目の更新は、受理したものが次の同期で全てremoteに届く | 未pushのcommitが残り続ける |
-| 性質1（操作の終了時）: 2つの更新と別ホストのcommitが、両方の操作の終了時に全てremoteにある。非同期の更新は終了時のremote到達を求めない | 更新が他のホストへ届くのが次の操作まで遅れるか、操作をやり直す必要がある |
+| 競合がない操作は成功する（失敗は、他の主体が操作の間にremoteを変えた場合に限る） | 競合のないWIの操作が失敗し、処理が止まるかやり直しになる（常に失敗する変更は、更新を失わない性質だけでは検出されない） |
+| 性質1（後続の同期の後）: 別々の項目の更新は、受理したものが次の同期ですべてremoteに届く | 未pushのcommitが残り続ける |
+| 性質1（操作の終了時）: 2つの更新と別ホストのcommitが、両方の操作の終了時にすべてremoteにある。非同期の更新は終了時のremote到達を求めない | 更新が他のホストへ届くのが次の操作まで遅れるか、操作をやり直す必要がある |
 | 性質2: rebaseの途中で止まったcloneでは、pullとpushが`RebaseInProgressError`で拒否し、HEADと本文を変えない。止まったことを操作が失敗として返す | 競合の解消前の上書きで、ローカルかremoteのcommitの内容が消える |
-| 停止: 全ての主体がロック待ちで止まった状態に至らず、各主体が停止の上限内に終わる（`_schedules`のdeadlockの判定と停止の上限） | WIの操作と同期が止まり、後続の操作も同じロックを待ち続ける |
+| 停止: すべての主体がロック待ちで止まった状態に至らず、各主体が停止の上限内に終わる（`_schedules`のdeadlockの判定と停止の上限） | WIの操作と同期が止まり、後続の操作も同じロックを待ち続ける |
 | 性質2（内容の衝突で止まる）: 2つの主体が同じ項目を互いの更新を見ずに書き換えた順序（両方の更新のcommitの親で項目が変更前の本文）では、後続の同期の後に、片方のcloneが競合を保った（`git ls-files --unmerged`に項目がある）rebaseの途中で止まる | 後から統合する側が競合を自動で解決し、先の更新をremoteの先端で通知なく上書きする。先の更新は履歴に残るため、受理した更新を失わない性質では検出されない |
 
 ## シナリオと結果
@@ -120,10 +120,10 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 
 | シナリオ（テストのID） | 主体と項目 | 順序 | 所要時間 | 結果 |
 | --- | --- | ---: | ---: | --- |
-| `separate-clones` | A@x項目1、B@y項目2、C@z項目3 | 403 | 337秒 | 2026年12月8日より前は性質1（操作の終了時）だけ98通りで違反（既知の反例）。同日以降は違反なし（本書「既知の反例」）。他の性質は全て成立 |
-| `shared-clone` | A@x項目1、B@x項目2、C@z項目3 | 17 | 8秒 | 全て成立 |
-| `conflict` | A@x項目1、B@y項目1、C@z項目3 | 395 | 351秒 | 全て成立。内容が衝突した240通りの全てで競合を保って止まり、うち180通りは操作の終了時にrebaseの途中で、性質2の拒否を確かめた |
-| `conflict-shared-clone` | A@x項目1、B@y項目1、D@x項目4 | 199 | 94秒 | 全て成立。内容が衝突した94通りの全てで競合を保って止まり、うち78通りは操作の終了時にrebaseの途中で、4通りでDが`RebaseInProgressError`で拒否された |
+| `separate-clones` | A@x項目1、B@y項目2、C@z項目3 | 403 | 337秒 | 2026年12月8日より前は性質1（操作の終了時）だけ98通りで違反（既知の反例）。同日以降は違反なし（本書「既知の反例」）。他の性質はすべて成立 |
+| `shared-clone` | A@x項目1、B@x項目2、C@z項目3 | 17 | 8秒 | すべて成立 |
+| `conflict` | A@x項目1、B@y項目1、C@z項目3 | 395 | 351秒 | すべて成立。内容が衝突した240通りのすべてで競合を保って止まり、うち180通りは操作の終了時にrebaseの途中で、性質2の拒否を確かめた |
+| `conflict-shared-clone` | A@x項目1、B@y項目1、D@x項目4 | 199 | 94秒 | すべて成立。内容が衝突した94通りのすべてで競合を保って止まり、うち78通りは操作の終了時にrebaseの途中で、4通りでDが`RebaseInProgressError`で拒否された |
 
 2026年11月25日に裏の同期を加えたシナリオを、Linuxで2プロセスに分けて全順序を実行した。
 両方で性質は成立した。
@@ -149,10 +149,10 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 
 ## 既知の反例
 
-現在登録している既知の反例は無い（`_KNOWN_FINDINGS`は空）。
+現在登録している既知の反例はない（`_KNOWN_FINDINGS`は空）。
 2026年12月8日まで、`separate-clones`の性質1（操作の終了時）を98通りの既知の反例として`xfail(strict=True)`で記録していた。
 別ホストのpushが自分の取り込みと再送の間に入ると、再送の後に上流が再び進み、取り込みを1回に限っていた`_retry_push`が失敗を返していた（受理前の失敗30通り、受理後の未push68通り）。
-上流が進むたびに回数と期限の内側で取り込む形（WI 20261208-051836-004）へ改めた後、`separate-clones`の403通りで違反は無く、xfailを外した。
+上流が進むたびに回数と期限の内側で取り込む形（WI 20261208-051836-004）へ改めた後、`separate-clones`の403通りで違反はなく、xfailを外した。
 
 ## tellの共有の受付
 
@@ -166,28 +166,28 @@ Wの起動1回の内側にある再試行は、製品コードの上限を使う
 cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/loop/message_box_interleaving_test.py
 ```
 
-| 性質 | 破れた時の害 |
+| 性質 | 破れたときの害 |
 | --- | --- |
 | 伝言を失わない（後続の取得の後にremoteにある） | `/intervene`の依頼がどのオーケストレーターにも届かない |
-| 最初の印は全ての複製で同じ | ホストごとに配達者の判定が分かれ、二重配達か未配達になる |
+| 最初の印はすべての複製で同じ | ホストごとに配達者の判定が分かれ、二重配達か未配達になる |
 | 取り下げの印が最初でない伝言は1つのスーパーバイザーからだけ届く | 同じ依頼が2つのオーケストレーターへ届くか、どこにも届かない |
 | 取り下げの印が最初の伝言はどこからも届かない | 取り消した依頼が担当へ伝わる |
 
-2026年12月8日（Linux、Git 2.47.3、負荷平均約20の共有ホスト）に、`tell-two-supervisors`（伝言1件、9通り、10秒）と`release-two-supervisors`（先に置いた未配達の伝言の取り消し、98通り、196秒）を実行し、どちらも違反は無かった。
+2026年12月8日（Linux、Git 2.47.3、負荷平均約20の共有ホスト）に、`tell-two-supervisors`（伝言1件、9通り、10秒）と`release-two-supervisors`（先に置いた未配達の伝言の取り消し、98通り、196秒）を実行し、どちらも違反はなかった。
 `first_marks`の`git log`から`--reverse`を外し、最後に現れた印を有効とする変異では、`tell-two-supervisors`の9通りのうち2通りで同じ伝言が2回届いた（worktreeには適用せず、戻した後に元の結果へ戻ることを確かめた）。
 
 ## pushの送り直しの有界検査
 
 `agent-toolkit/agent_toolkit/_atk/git_sync_push_retry_bounded_test.py`は、通常の経路と上流の照合付きの経路で、pushの拒否からの回復を列挙する。
-対象は、remoteが直前のpushの処理中に返す一時的な拒否と、remoteが手元のHEADを既に持つ時の拒否である。
+対象は、remoteが直前のpushの処理中に返す一時的な拒否と、remoteが手元のHEADを既に持つときの拒否である。
 通常のテストに含まれる。
-`git_sync.push_with_retry`とその呼び出し元を変える時は、範囲・性質・負の対照・実行コマンドを`.claude/skills/git-sync-interleavings/references/push-retry-bounded.md`で読んで再実行する。
+`git_sync.push_with_retry`とその呼び出し元を変えるときは、範囲・性質・負の対照・実行コマンドを`.claude/skills/git-sync-interleavings/references/push-retry-bounded.md`で読んで再実行する。
 
 ## 欠陥と検証の誤りの区別
 
 反例の各行は、主体と、その主体が実行したGitのコマンドである。
 各行を実際のコードの分岐で起こりうるかを確かめ、起こらない行があれば検査の枠組み（`_git_op`の分類、`_atk_update`の流れ、前提）の誤りとして直す。
-全て起こりうる場合は、`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
+すべて起こりうる場合は、`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
 性質の判定は`_judge`と`_follow_up`にあり、性質を変えるのは意図した契約の変更の根拠（テストまたはcommitの説明）がある場合だけにする。
 
 ## 追従
@@ -198,43 +198,43 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/git-sync-interleavings/SKILL.md`で記録を進める。
 - 一括操作の取得・適用直前の受信、排他と候補の同一性照合は`wi/bulk_sync.py`、承認済みの状態遷移の確定は`wi/mutations/transitions.py`が担う。
   境界と実Gitの補助試験は`verifies`の対象に含める。
-  既に受け取った候補を限定する処理や表示だけを変えた時は、一括CLIの試験で確かめる。
-  `wi/bulk.py`で受信・確認・適用の順序を変える時や、`wi/mutations/transition_cli.py`で送信設定の渡し方を変える時は、同期境界の変更として検証する。
+  既に受け取った候補を限定する処理や表示だけを変えたときは、一括CLIの試験で確かめる。
+  `wi/bulk.py`で受信・確認・適用の順序を変える時や、`wi/mutations/transition_cli.py`で送信設定の渡し方を変えるときは、同期境界の変更として検証する。
   一括の候補取得と適用直前の受信は`pull_remote`を使い、旧形式の移行も送信もしない。
 - Gitの起動、ロックの区間、remoteへの操作の追加と順序の変更は、`_launch`と`_RepoLock`を差し替える枠組みが自動で対象に含める。
-  WIの状態遷移の流れ（`push_pending`の有無、commitの単位）を変えた時は`_atk_update`を合わせる。
+  WIの状態遷移の流れ（`push_pending`の有無、commitの単位）を変えたときは`_atk_update`を合わせる。
 - 検査が働くことは、`git_sync.py`の一時的な複製へ次の変異を適用し、`AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=first`で確かめた。
   複製は`PYTHONPATH`で開発環境の`agent_toolkit`より先に読ませ、worktreeの`git_sync.py`はそのまま保つ。
   - `_recover_redundant_divergence`の冗長性の確認を削る: `shared-clone`の2通り目で、成功を返したBの更新が失われた。
   - `_push_pending_commits_impl`の`fetch`を祖先関係の判定の後へ移す: `shared-clone`の2通り目で性質1（操作の終了時）が破れた。
   - `_pull_impl`と`_push_pending_commits_impl`の`ensure_not_rebasing`を削る: `conflict-shared-clone`の35通り目で性質2が破れた。
   - `_pull_impl`と`_push_pending_commits_impl`の`rebase @{u}`を`rebase -Xtheirs @{u}`にする: `conflict`の10通り目と`conflict-shared-clone`の35通り目で性質2（内容の衝突で止まる）が破れた。
-    この性質を加える前の検査は、この変異でも`conflict`の403通り全てで違反なしと判定した。
+    この性質を加える前の検査は、この変異でも`conflict`の403通りすべてで違反なしと判定した。
     この変異は複製の代わりに、読み込んだ`git_sync`の2つの関数だけを変異後の定義へ差し替えるpytestのプラグインで適用した。
   - 変異を戻した複製は、worktreeと同じ内容であることを`diff`で確かめ、`shared-clone`で元の結果（17通り、違反なし）へ戻った。
-- 2026年12月1日に、共有設定の合成を加えた`git_sync.py`・`background_sync.py`で全シナリオを実行し、性質は全て成立した（`separate-clones`の既知の反例を除く）。
-  一時複製の`config_shared_merge.continue_rebase`を、共有設定に限らず全ての競合を載せ直すcommit側で解決するよう変異させると、`conflict`の10通り目で性質2（内容の衝突で止まる）が破れた。
-- 2026年12月1日に、人向けの時刻の表示だけを変えた`git_sync_lock.py`・`background_sync.py`（2daeac0d8）で全シナリオを実行し、性質は全て成立した（`separate-clones`の既知の反例は同じ98通り）。
+- 2026年12月1日に、共有設定の合成を加えた`git_sync.py`・`background_sync.py`で全シナリオを実行し、性質はすべて成立した（`separate-clones`の既知の反例を除く）。
+  一時複製の`config_shared_merge.continue_rebase`を、共有設定に限らずすべての競合を載せ直すcommit側で解決するよう変異させると、`conflict`の10通り目で性質2（内容の衝突で止まる）が破れた。
+- 2026年12月1日に、人向けの時刻の表示だけを変えた`git_sync_lock.py`・`background_sync.py`（2daeac0d8）で全シナリオを実行し、性質はすべて成立した（`separate-clones`の既知の反例は同じ98通り）。
 - 2026年12月1日のef3a2f197は対象のうち`background_sync_test.py`の単体試験（予約の入口の判定）だけを変え、検査が実行するコードと網羅検査の枠組みは前回の全シナリオの実行時と同じだったため、全シナリオを再実行せずに記録を進めた。
 - 2026年12月2日に、WIの一括指定を復元した実装で全6シナリオの1,639通りをLinuxで実行した。
-  `separate-clones`の既知の98通りを除き、性質の違反は無かった。
+  `separate-clones`の既知の98通りを除き、性質の違反はなかった。
   裏の同期の補助試験も18件成功した。
   網羅検査は共有の同期処理の性質を確かめる。
   一括指定の候補選定・確認・適用直前の照合は、一括操作のCLI試験で別に確かめる。
 - 2026年12月2日の境界分離後、Linuxで全6シナリオの1,639通りと実Gitの補助試験19件を実行した。
-  既知の98通り以外の違反は無かった。
+  既知の98通り以外の違反はなかった。
   一括の補助試験では、変更のない確認済みの候補だけが処理されることを確認した。
 - 2026年12月2日に受信を旧形式の移行から分け、Linuxで全6シナリオの1,639通りを再検査した。
-  既知の98通り以外の違反は無かった。
+  既知の98通り以外の違反はなかった。
   一括のadoptとrejectに`--skip-push`を渡す実Gitの対照では、旧予約があってもremoteの参照を変えずに対象の変更をローカルへ確定した。
 - workerの場合は一時複製の`background_sync.py`のrebaseに`-Xtheirs`を加えた。
   `worker-conflict`の最初の順序で、worker側の送信によって競合を保つ性質が破れた。
   worktreeには変異を適用していない。
 - 変更後も、守る性質の向きにコードを一時的に変えて失敗することを確かめてから戻す。
 - 2026年12月3日に着手識別子を進捗点検の記録にも渡す実装で、Linuxの全6シナリオの1,639通りを検証した。
-  既知の98通り以外の違反は無かった。
+  既知の98通り以外の違反はなかった。
 - 2026年12月5日に、pushの一時的な拒否の送り直しを`git_sync.push_with_retry`へまとめた実装で、Linux（Git 2.34.1）の全6シナリオの1,639通りを検証した。
-  `separate-clones`の既知の98通りのほかに違反は無かった。
+  `separate-clones`の既知の98通りのほかに違反はなかった。
   履歴が進んだための拒否は従来どおり1回だけ送り直すため、既知の反例は変わらない。
 - 同日、拒否の後は文言によらず上流の前進を先に確かめる形（`git_sync.upstream_advanced`）へ改め、Linux（Git 2.34.1）で全6シナリオを再検証し、6件成功・既知の反例1件の想定どおりの失敗だった（940秒）。
 - 同日、上流が進んでいない`failed to update ref`（他の主体が参照をロック中）も一時的な拒否に加え、全6シナリオを再検証した（6件成功・既知の反例1件、795秒）。
@@ -243,7 +243,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 - 2026年12月5日に、エージェントがリースを持つ`processing`の項目を変える状態遷移を、ローカル保存でなく同期した`Storage.mutation`と既存の`commit_guarded`（push競合の再試行前に上流のリースを照合）へ通した。
   この網羅検査の主体は`Storage.mutation`と`Mutation.commit`を直接呼び、`transitions.py`の分岐も`commit_guarded`も通らないため、検査が実行するコードは前回と同じで、全シナリオを再実行せずに記録を進めた。
   照合した側が上流の着手し直しで拒否されて変更を残さないことは、`wi/lease_test.py`の実Gitの2クローンの試験で確かめる。
-- 2026年12月5日の`atk serve`の回線回復の変更（WI 20261204-093627-001）は、対象のうち`background_sync_test.py`へ、送信結果が届かない時に再送の前に同期先を読み直す単体試験を足しただけで、検査が実行するコードと網羅検査の枠組みは変えていない。
+- 2026年12月5日の`atk serve`の回線回復の変更（WI 20261204-093627-001）は、対象のうち`background_sync_test.py`へ、送信結果が届かないときに再送の前に同期先を読み直す単体試験を足しただけで、検査が実行するコードと網羅検査の枠組みは変えていない。
   補助試験25件の成功を確かめ、全シナリオを再実行せずに記録を進めた。
 - 2026年12月5日に、pushの送り直しの変更（WI 20261204-132810-001）とdevelopの`background_sync_test.py`の追加を統合した版で、Linux（Git 2.34.1）の全6シナリオを再検証した（6件成功・既知の反例1件、988秒）。
   補助試験と関連試験279件も成功した。
@@ -256,7 +256,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
   対象のうち`wi/mutations/transitions.py`から採否の版の照合（`commit_guarded`へ渡す上流の確認から版の確認）を除き、リースの照合だけを渡すようにした。
   `git_sync_push_retry_bounded_test.py`は結果の名前と診断の文言だけを変えた。
   この網羅検査の主体は`Storage.mutation`と`Mutation.commit`を直接呼び、`transitions.py`を通らないため、検査が実行するコードと網羅検査の枠組みは前回と同じで、全シナリオを再実行せずに記録を進めた。
-  補助試験と関連試験（`git_sync_interleaving_test.py`、`git_sync_push_retry_bounded_test.py`、`background_sync_test.py`、`bulk_sync_test.py`、`lease_test.py`、`transitions_test.py`）の105件の成功（7件は網羅検査の変数が無くskip）を確かめた。
+  補助試験と関連試験（`git_sync_interleaving_test.py`、`git_sync_push_retry_bounded_test.py`、`background_sync_test.py`、`bulk_sync_test.py`、`lease_test.py`、`transitions_test.py`）の105件の成功（7件は網羅検査の変数がなくskip）を確かめた。
 - 2026年12月7日に、`background_sync.schedule`の待つ指定（`wait_for_worker`）で、稼働中のworkerがあっても終了をロックで待ってから同期のworkerを実行する形へ改めた（WI 20261207-173625-001）。
   検査のWは`background_sync.run`を既定の引数で呼ぶため、検査が実行するコードは変わらないが、全6シナリオを再検証した（Linux、Git 2.47.3、405ab357c2）。
   6件成功・既知の反例1件（98通り）の想定どおりの失敗で、順序の数は403・17・395・199・38・587通りと前回と同じだった（2024秒）。
@@ -264,23 +264,23 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 - 2026年12月8日に、WIの操作の成功時に裏の同期の不健全を理由に終了コード3を返さず、警告と終了コード0にした（WI 20261208-004501-001）。
   対象のうち`wi/background_sync.py`の`finish_local_save`の戻り値と、その単体試験の期待値だけを変えた。
   網羅検査のWは`background_sync.run`を呼び、`finish_local_save`を通らないため、検査が実行するコードと網羅検査の枠組みは前回と同じで、全シナリオを再実行せずに記録を進めた。
-  補助試験と関連試験113件の成功（7件は網羅検査の変数が無くskip）を確かめた。
+  補助試験と関連試験113件の成功（7件は網羅検査の変数がなくskip）を確かめた。
 - 2026年12月8日に、pushの拒否行の照合を、Gitが状態の列を揃えて入れる複数の空白に対応させ、上流の前進の取り込みを1回に限る制限を外した（WI 20261208-051836-004）。
-  Linux（Git 2.47.3、負荷平均約20の共有ホスト）で`separate-clones`（403通り、370秒）と`shared-clone`（17通り、12秒）を実行し、どちらも違反は無かった。
+  Linux（Git 2.47.3、負荷平均約20の共有ホスト）で`separate-clones`（403通り、370秒）と`shared-clone`（17通り、12秒）を実行し、どちらも違反はなかった。
   `separate-clones`の既知の反例（98通り）は解消したため、`_KNOWN_FINDINGS`と`xfail`を外した。
-  残る`conflict`（395通り、774秒）・`conflict-shared-clone`（199通り、407秒）・`worker-external`（38通り、18秒）・`worker-conflict`（587通り、588秒）も同じ日に同じ環境で実行し、全て違反は無かった。
+  残る`conflict`（395通り、774秒）・`conflict-shared-clone`（199通り、407秒）・`worker-external`（38通り、18秒）・`worker-conflict`（587通り、588秒）も同じ日に同じ環境で実行し、すべて違反はなかった。
   有界検査は2回目の他の主体のpushと複数の空白の拒否行へ範囲を広げ、負の対照を`.claude/skills/git-sync-interleavings/references/push-retry-bounded.md`に記した。
-- 2026年12月8日に、着手の所有を期限の無い`owner`へ改め、エージェントの保留を拒否した（WI 20261208-102619-001）。
+- 2026年12月8日に、着手の所有を期限のない`owner`へ改め、エージェントの保留を拒否した（WI 20261208-102619-001）。
   対象のうち`wi/mutations/transitions.py`と`transition_preflight.py`の所有の照合と保留の判定だけを変え、`Storage.mutation`の呼び方、`push_pending`、commitの単位、`commit_guarded`への渡し方は変えていない。
   この網羅検査の主体は`transitions.py`を通らないため、検査が実行するコードと網羅検査の枠組みは前回と同じである。
-  Linuxで`shared-clone`（17通り）を実行して違反は無く、補助試験と関連試験137件の成功（7件は網羅検査の変数が無くskip）を確かめて、全シナリオを再実行せずに記録を進めた。
+  Linuxで`shared-clone`（17通り）を実行して違反はなく、補助試験と関連試験137件の成功（7件は網羅検査の変数がなくskip）を確かめて、全シナリオを再実行せずに記録を進めた。
 - 2026年12月10日に、`wi/mutations/transitions.py`の差し戻しの確定後に、レーンの登録へ返却を記録する処理を足した（WI 20261210-174447-001）。
   commitの単位、`push_pending`、Gitの操作と順序は変えていない。
-  Linuxで全6シナリオの1,639通りを実行し、性質の違反は無かった。
+  Linuxで全6シナリオの1,639通りを実行し、性質の違反はなかった。
   この網羅検査の主体は`transitions.py`を通らないため、確かめたのはGit同期の順序と性質が保たれることだけである。
   返却の記録（private-notesのロック中に待たずに取るレーンのロック）と回収の競合は対象外である。
-  この競合そのものを並行させて確かめた検査は無い。
+  この競合そのものを並行させて確かめた検査はない。
   別に確かめたのは、返却を記録した後の再利用と回収の並行（`lane-allocation-interleavings`の`returned-reuse-vs-delete`）と、入口ごとに返却を終えてから回収する逐次の操作（`lane_cleanup_test.py`）である。
-  同日、個別の差し戻しでも返却の記録をprivate-notesのロックの中へ移し、記録の時に履歴を読むようにした。
-  commitの単位、`push_pending`、Gitの更新の操作と順序は変えていないため、Linuxで`shared-clone`（17通り）を実行して違反は無く、補助試験と遷移の試験655件の成功を確かめて記録を進めた。
+  同日、個別の差し戻しでも返却の記録をprivate-notesのロックの中へ移し、記録のときに履歴を読むようにした。
+  commitの単位、`push_pending`、Gitの更新の操作と順序は変えていないため、Linuxで`shared-clone`（17通り）を実行して違反はなく、補助試験と遷移の試験655件の成功を確かめて記録を進めた。
   裏の同期と一括の補助試験も26件成功した。

@@ -85,7 +85,7 @@ def session_output_activity(paths: list[pathlib.Path], session_id: str) -> dict[
 
 
 def seconds_since_start(paths: list[pathlib.Path], session_id: str, state_root: pathlib.Path | None) -> int | None:
-    """担当の開始からの経過秒数を、状態投影の開始時刻、無ければ登録簿の記録から求める。  pyfltr: allow-comment"""
+    """担当の開始からの経過秒数を、状態投影の開始時刻、なければ登録簿の記録から求める。  pyfltr: allow-comment"""
     for path in paths:
         for session in read_sessions(path) or ():
             if session["session_id"] != session_id:

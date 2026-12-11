@@ -398,7 +398,7 @@ def saving_dry_run_output() -> Generator[Callable[[], pathlib.Path]]:
 
     レビュー担当へ先送りの候補を含む出力をファイルで渡せるよう、呼び出し元にリダイレクトさせずに保存する。
     保存を終えてから標準出力へ書くため、保存に失敗した実行は表示を有効な結果として残さずに非0で終了する。
-    検証の失敗など本体が正常に終わらなかった時は、保存せずに受け取った出力をそのまま標準出力へ書く。
+    検証の失敗など本体が正常に終わらなかったときは、保存せずに受け取った出力をそのまま標準出力へ書く。
     pyfltr: allow-comment
     """
     buffer = io.StringIO(newline="")
@@ -489,7 +489,7 @@ _REVIEW_NOTICE_TAIL = (
 
 
 def appended_requirement_heading(message: str) -> str | None:
-    """追記原稿のうち、要件を足す追記の見出し（`## 追記:`で始まるH2）を返す。無ければ`None`。  pyfltr: allow-comment"""
+    """追記原稿のうち、要件を足す追記の見出し（`## 追記:`で始まるH2）を返す。なければ`None`。  pyfltr: allow-comment"""
     for _token, heading in _markdown_headings.parse_headings(_frontmatter.normalize_newlines(message), 2):
         if heading.strip().startswith("追記:"):
             return heading.strip()
@@ -497,12 +497,12 @@ def appended_requirement_heading(message: str) -> str | None:
 
 
 def print_requirement_review_notice(reason: str, filename: str) -> None:
-    """エージェントがAWIの要件を変えうる保存をした時に、別の担当の検収が要ることを`情報:`の行で示す。  pyfltr: allow-comment"""
+    """エージェントがAWIの要件を変えうる保存をしたとき、別担当の検収が要ることを`情報:`行で示す。  pyfltr: allow-comment"""
     _outcome.report_info(f"要件を変えうる保存（{filename}、{reason}）。{_REVIEW_NOTICE_TAIL}")
 
 
 def print_deferral_candidates(messages: list[str], sources: list[str], *, previous: str | None = None) -> None:
-    """AWIの原稿ごとに先送りの候補を`情報:`の行で示す。候補が無い原稿は何も出さない。"""
+    """AWIの原稿ごとに先送りの候補を`情報:`の行で示す。候補がない原稿は何も出さない。"""
     for message, source in zip(messages, sources, strict=True):
         candidates = _deferral_rows(message)
         if previous is not None:

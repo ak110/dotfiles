@@ -1,7 +1,7 @@
 """撤去表の期限切れ・期限間近の項目を報告するCLI。
 
 定期実行のAudit workflowが`uv run --frozen python -m pytools._internal.removal_registry_report`で毎日実行する。
-該当項目があれば項目と対処を標準エラーへ出して終了1、無ければ終了0とする。
+該当項目があれば項目と対処を標準エラーへ出して終了1、なければ終了0とする。
 規則と、commit hookで判定しない理由は`removal_registry.py`の説明を参照する。
 """
 

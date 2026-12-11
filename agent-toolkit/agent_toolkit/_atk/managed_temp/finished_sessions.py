@@ -98,7 +98,7 @@ def processing_sessions(notes: pathlib.Path) -> set[str]:
 def _lease_session(text: str) -> str | None:
     """frontmatterの`state`と、所有（`owner`か旧版の`lease`）の`session`を行から読む。  pyfltr: allow-comment
 
-    YAMLの解析器は`update-dotfiles`など掃引を呼ぶ起動部分の依存に無いため、書き手（`atk wi start-processing`）の形だけを読む。
+    YAMLの解析器は`update-dotfiles`など掃引を呼ぶ起動部分の依存にないため、書き手（`atk wi start-processing`）の形だけを読む。
     """
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
@@ -131,7 +131,7 @@ def _leased_areas() -> set[pathlib.Path] | None:
 
 
 class FinishedSessions:
-    """判定の材料（登録簿と処理中のAWI）を最初に要る時に1回だけ読む。  pyfltr: allow-comment"""
+    """判定の材料（登録簿と処理中のAWI）を最初に要るときに1回だけ読む。  pyfltr: allow-comment"""
 
     def __init__(self, recorded: SessionAreas) -> None:
         self._recorded = recorded

@@ -164,7 +164,7 @@ class _Segment:
             self.state, self.lead, self.saved = "excerpt", _notice_excerpt(self.item, lead), self.text
 
     def split(self, cap: int, size: Callable[[str], int]) -> bool:
-        """詳細だけを退避へ回す。本文と次の操作が上限を超える時は抜粋を残し、全文を退避する。  pyfltr: allow-comment"""
+        """詳細だけを退避へ回す。本文と次の操作が上限を超えるときは抜粋を残し、全文を退避する。  pyfltr: allow-comment"""
         if self.state != "keep":
             return False
         if self.item is None:
@@ -244,7 +244,7 @@ class _Field:
 def _shrink(fields: Sequence[_Field], fits: Callable[[], bool], size: Callable[[str], int], cap: int) -> None:
     """収まるまで、長い通知の詳細、生成元の外の本文、短い通知の詳細の順に退避する。
 
-    それでも収まらない時は長い通知を大きい順に中央省略へ、次に全文の退避へ回し、短い通知を残す。 pyfltr: allow-comment
+    それでも収まらないときは長い通知を大きい順に中央省略へ、次に全文の退避へ回し、短い通知を残す。 pyfltr: allow-comment
     """
     notices = sorted((s for field in fields for s in field.notices()), key=lambda s: size(s.text), reverse=True)
     steps = [

@@ -270,7 +270,7 @@ _FOREIGN_TOOLS = "mise 管理ツールと重複する導入物の削除"
 # plugin cache、Claude Code pluginの複製元である`agent-toolkit/`（`.venv`を含む）、systemd、
 # codexプロセスの稼働判定）を扱うステップの組と、先行ステップが導入する実行ファイルを使うステップへ宣言する。
 # 資源は子プロセスやサービスの再起動を経由して間接的に書き換える場合も含める。
-# 宣言の無いステップは他と同時に実行してよい。
+# 宣言のないステップは他と同時に実行してよい。
 DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec(_BIN_PATH, setup_bin_path.run, platforms=_WINDOWS),
     _StepSpec("MSYS 環境変数 (Windows)", setup_msys_env.run, platforms=_WINDOWS),

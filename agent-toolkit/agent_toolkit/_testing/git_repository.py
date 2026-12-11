@@ -66,7 +66,7 @@ def init_repository(
 
     `initial_branch`を省略すると、branch名はGitの`init.defaultBranch`の解決に従う。`origin`はremoteの`origin`へ登録するURLかパス。
     `files`は作業ツリーへ書くファイル（相対パスと本文）。`commit_message`を指定すると、作業ツリーの全ファイルを
-    最初のcommitへ記録する（ファイルが無い場合は空のcommit）。`env`は最初のcommitの環境（作成日時の指定など）。
+    最初のcommitへ記録する（ファイルがない場合は空のcommit）。`env`は最初のcommitの環境（作成日時の指定など）。
     """
     path.mkdir(parents=True, exist_ok=True)
     branch_arguments = () if initial_branch is None else (f"--initial-branch={initial_branch}",)

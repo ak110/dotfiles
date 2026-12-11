@@ -23,7 +23,7 @@ _STATE_END = r"(?:$|[ ：:（(])"
 
 
 def aggregate_expected(status: str) -> bool | None:
-    """横断の集計欄の値から、今回の実行で集計を見込むかを返す。定義に無い値は判定しない。  pyfltr: allow-comment"""
+    """横断の集計欄の値から、今回の実行で集計を見込むかを返す。定義にない値は判定しない。  pyfltr: allow-comment"""
     for state, (expected, _meaning) in AGGREGATE_STATES.items():
         if re.match(rf"^{re.escape(state)}{_STATE_END}", status):
             return expected

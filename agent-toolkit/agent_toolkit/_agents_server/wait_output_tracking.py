@@ -230,7 +230,7 @@ def consume_agents_wait_output(session: SessionState, text: str) -> None:
 def consume_agents_wait_background_outputs(session: SessionState) -> None:
     """背景実行の`atk agents wait`が出力ファイルへ書いた終了時の結果の孫sessionを追跡から外す。
 
-    孫sessionの終了判定と未観測の記録の直前に呼ぶ。出力ファイルが無い、読めない、終了statusの行が無い
+    孫sessionの終了判定と未観測の記録の直前に呼ぶ。出力ファイルがない、読めない、終了statusの行がない
     （待機が未完了、または`status: running`だけ）場合は追跡に残す。
     """
     collected = _read_background_outputs(tuple(session.agents_wait_background_outputs))

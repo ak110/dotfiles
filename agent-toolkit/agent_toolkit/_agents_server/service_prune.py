@@ -42,7 +42,7 @@ def _label(target: dict[str, Any]) -> str:
 
 
 def _service_processes() -> list[tuple[int, list[str]]]:
-    """起動形が管理サービス本体（とそのランチャー）のプロセスを、全ての管理領域の分まとめて返す。  pyfltr: allow-comment"""
+    """起動形が管理サービス本体（とそのランチャー）のプロセスを、すべての管理領域の分まとめて返す。  pyfltr: allow-comment"""
     found = []
     for process in psutil.process_iter(["pid", "cmdline"]):
         argv = process.info.get("cmdline") or []
@@ -164,7 +164,7 @@ def namespaces(base: pathlib.Path) -> list[pathlib.Path]:
 def prune_all(
     base: pathlib.Path, *, wait_seconds: float = _EXIT_WAIT_SECONDS
 ) -> list[tuple[pathlib.Path, PruneReport | OSError | ValueError]]:
-    """全ての管理領域を片付け、領域ごとの報告か失敗を返す。1つの領域の失敗で他の領域を止めない。  pyfltr: allow-comment"""
+    """すべての管理領域を片付け、領域ごとの報告か失敗を返す。1つの領域の失敗で他の領域を止めない。  pyfltr: allow-comment"""
     candidates = _service_processes()
     results: list[tuple[pathlib.Path, PruneReport | OSError | ValueError]] = []
     for directory in namespaces(base):

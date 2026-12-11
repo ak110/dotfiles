@@ -132,7 +132,7 @@ def configure_persistent_log(run_id: str) -> Generator[logging.Handler | None]:
 def finish(returncode: int) -> int:
     """実行終了を記録し、失敗時は次の操作と診断ログの位置・表示コマンドを1回だけ案内する。
 
-    同期結果の構造化記録も本関数だけが確定させる。全ての終了経路で本関数を実行するため、
+    同期結果の構造化記録も本関数だけが確定させる。すべての終了経路で本関数を実行するため、
     記録の欠落と、成功した段を失敗として残す書き分けの誤りを避けられる。
     """
     if current_run_id is not None:
@@ -283,9 +283,9 @@ _WINDOWS = sys.platform == "win32"
 def chezmoi_executable() -> str:
     """更新の各段がchezmoiを起動する実行ファイルを返す。
 
-    WindowsのCreateProcessは拡張子の無い名前に`.exe`だけを補うため、PATHにmiseのshim（`chezmoi.cmd`）しか無いと
+    WindowsのCreateProcessは拡張子のない名前に`.exe`だけを補うため、PATHにmiseのshim（`chezmoi.cmd`）しかないと
     名前での直接起動がWinError 2になる。cmdを介すと引数の解釈がcmdの規則に変わるため、実体のexeを絶対パスで起動する。
-    PATH上のchezmoi.exeを優先し、無ければ`mise which chezmoi`を各段と同じ作業ディレクトリと環境で実行して、
+    PATH上のchezmoi.exeを優先し、なければ`mise which chezmoi`を各段と同じ作業ディレクトリと環境で実行して、
     導入済みの実体を取得する（`child_env`の`MISE_AUTO_INSTALL=0`により追加の導入はしない）。
     POSIXの起動経路は変えず、名前のまま起動する。pyfltr: allow-comment
     """

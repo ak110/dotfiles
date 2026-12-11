@@ -176,10 +176,10 @@ def _resolve_conversation_root(
 def persisted_wait_identity(session_id: str, state_root: pathlib.Path | None) -> StatusFileIdentity | None:
     """会話の環境を持たない側（移譲）が、待機側と同じ索引から会話の待機の経路を復元する。  pyfltr: allow-comment
 
-    経路はルート索引を一度だけ読んだ結果から決める。索引が無い時だけ会話自身の状態ディレクトリへ倒し、
-    索引も状態ディレクトリも無い会話は待機していないため、自身の`root.json`を返す。
-    索引がある時は参照先だけを使い、参照先の状態ディレクトリか書込主体を確定できなければNoneを返す。
-    索引や状態ディレクトリを権限・I/Oの失敗で確かめられない時は`OSError`、索引が壊れている時は`ValueError`を送出する。
+    経路はルート索引を一度だけ読んだ結果から決める。索引がないときだけ会話自身の状態ディレクトリへ倒し、
+    索引も状態ディレクトリもない会話は待機していないため、自身の`root.json`を返す。
+    索引があるときは参照先だけを使い、参照先の状態ディレクトリか書込主体を確定できなければNoneを返す。
+    索引や状態ディレクトリを権限・I/Oの失敗で確かめられないときは`OSError`、索引が壊れているときは`ValueError`を送出する。
     """
     if not valid_session_id(session_id):
         return None

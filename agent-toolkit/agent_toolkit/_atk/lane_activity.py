@@ -255,7 +255,7 @@ def _is_service(process: psutil.Process) -> bool:
 def released_delegate_leftovers(worktree: pathlib.Path) -> list[LeftoverDelegate]:
     """終了済みの委譲先だけが使った作業ツリーで、管理サービスの子として残るCLIを返す。  pyfltr: allow-comment
 
-    作業ツリーを指す登録が、解放済み（`released_reason`あり）か完了（`status: completed`）だけの時に限る。
+    作業ツリーを指す登録が、解放済み（`released_reason`あり）か完了（`status: completed`）だけのときに限る。
     実行中・保留・再開予約の登録や、完了以外の終了の登録があれば何も返さず、実行中のturnを持つ委譲先を止めない。
     解放済みの登録は索引に作業ツリーを持たず、残るCLIも登録の`processes`に載らない場合がある
     （取り込みに失敗した旧CLIを新しいCLIが置き換えた場合）ため、プロセスの親と作業ディレクトリで照合する。
@@ -357,7 +357,7 @@ def _process_argument_paths(argument: str, *, strict: bool, shell_body: bool) ->
 
 def _overlong_shell_paths(body: str) -> Iterator[pathlib.Path]:
     # シェル本文全体で失敗した要素から、後続の文や別のファイル名の参照までは否定できない。  # pyfltr: allow-comment
-    # Bashツールの前置きは展開を含むため、作る側と同じ形の時だけ外して静的な値と残りを走査する。  # pyfltr: allow-comment
+    # Bashツールの前置きは展開を含むため、作る側と同じ形のときだけ外して静的な値と残りを走査する。  # pyfltr: allow-comment
     parts = claude_bash_wrapper.split(body)
     bodies, prefix_words = (body,), ()
     if parts is not None:
@@ -425,7 +425,7 @@ def worktree_activity(
 
     `stop_released_delegates`（`lane delete --discard`）では、終了済みの委譲先だけが使った作業ツリーに
     管理サービスの子として残るCLI（`released_delegate_leftovers`）を止めてから判定し直す。
-    指定が無ければ、そのCLIが保持の理由の時に、止める操作を理由へ添える。
+    指定がなければ、そのCLIが保持の理由のときに、止める操作を理由へ添える。
     """
     state_root = state_paths.state_dir()
     directory = session_launchers.registry_directory(state_root)

@@ -138,7 +138,7 @@ def _resolve_shared_root(root: Path) -> Path:
                 )
                 # pyfltr: allow-comment Windowsでは書いた直後のファイルの初回の読み取りが遅く、
                 # pyfltr: allow-comment 複製先の指紋は複製元の約20倍かかる。複製の前後で複製元の内容が
-                # pyfltr: allow-comment 同じなら複製はその内容を写したものとし、違う時だけ複製先から求める。
+                # pyfltr: allow-comment 同じなら複製はその内容を写したものとし、違うときだけ複製先から求める。
                 copied = service_distribution.content_digest(root)
                 if copied != identity["digest"]:
                     copied = service_distribution.content_digest(destination)

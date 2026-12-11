@@ -1,6 +1,6 @@
 """process-wiのレーンとオーケストレーターの利用量を、工程・役割・round別に集計する。
 
-`lane`はレーン担当のIDから、`period`は期間に統合を終えたレーンの全てと、レーンを起動した主体（オーケストレーター）から集計する。
+`lane`はレーン担当のIDから、`period`は期間に統合を終えたレーンのすべてと、レーンを起動した主体（オーケストレーター）から集計する。
 担当の木と役割は`agents_server`の登録記録（`launcher_session_id`・`task_role`・`label`・`handoff_successor`）、
 トークンは各担当のセッション記録（Claude Codeのtranscript、Codexのrollout）から取る。
 pyfltr: allow-comment
@@ -81,7 +81,7 @@ def lane_instances(
     cache: dict[str, _Usage],
     only: str | None = None,
 ) -> list[dict[str, Any]]:
-    """レーン担当を所有登録（無ければ交代の列）ごとにまとめ、統合を区切りとしてレーンの1回分に分ける。
+    """レーン担当を所有登録（なければ交代の列）ごとにまとめ、統合を区切りとしてレーンの1回分に分ける。
 
     同じレーン識別子は統合と削除の後に別の割当で作り直されるため、統合までの担当を1回分とする。
     交代と担当の起動し直しは同じ所有登録を受け取るため、同じ1回分に入る。

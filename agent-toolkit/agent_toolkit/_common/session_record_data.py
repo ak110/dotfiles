@@ -97,7 +97,7 @@ _PARTIAL_HEAD = re.compile(rb'^\{"timestamp":"[^"]*","ordinal":(\d+),"type":"([^
 
 
 def _superseding_line(broken: bytes, following: list[tuple[int, bytes]]) -> _RecordRecovery | None:
-    """成立しない行が、直後の完全な行の途中までの書込みであれば対応を返す。 pyfltr: allow-comment
+    """成立しない行が、直後の完全な行の途中までの書き込みであれば対応を返す。 pyfltr: allow-comment
 
     Codexのrolloutでは、途中で終わった行（JSONの文字列やUTF-8の多バイト文字の途中で終わった行）の直後に、
     同じ`ordinal`の完全な行が書かれた記録を観測した。
@@ -132,7 +132,7 @@ def _skipped_zero_filled_lines(
     """NULで始まる成立しない行の連続が、`ordinal`の欠けない記録の間にある場合だけ解析対象から除く。 pyfltr: allow-comment
 
     OSの異常終了後のCodexのrolloutで、NULの並びに続いて断片だけが残る行を観測した。
-    直前の完全な行と直後の完全な行の`ordinal`が連続していれば記録の欠落は無いため、
+    直前の完全な行と直後の完全な行の`ordinal`が連続していれば記録の欠落はないため、
     間にある行を解析対象から除き、直後の完全な行の番号を`superseded_by`に記録する。
     それ以外は記録の欠落を否定できないため、読込失敗として扱う。
     """
@@ -191,11 +191,11 @@ def _joined_fragment_recovery(path: Path, number: int, fragment: bytes) -> _Reco
 
 
 def _iter_record_lines(raw_path: str | None, recoveries: list[_RecordRecovery]) -> Iterator[_Record]:
-    """JSONLをLF単位で読み、記録の欠落が無いか欠落を診断へ残せる破損だけを回復する。 pyfltr: allow-comment
+    """JSONLをLF単位で読み、記録の欠落がないか欠落を診断へ残せる破損だけを回復する。 pyfltr: allow-comment
 
     回復は記録の書式ごとに条件を足すのではなく、欠落の有無を同じファイル内の証拠で確かめられるか、
     失われた範囲を回復の記録（`recoveries`）へ残して後続の記録を失わない場合に限る。
-    現在の回復は、部分書込みの直後の完全行による置換、欠落の無いNUL始まりの行の除外、
+    現在の回復は、部分書き込みの直後の完全行による置換、欠落のないNUL始まりの行の除外、
     途切れた断片と完全な記録が連結された行からの断片の除外である。
     それ以外の破損は欠落を否定できないため受理せず、呼出側がそれまでの結果を破棄してファイル全体を不成立にする。
     バイナリ反復を使い、JSON文字列内のU+2028を行区切りとしない。
@@ -224,7 +224,7 @@ def _iter_record_lines(raw_path: str | None, recoveries: list[_RecordRecovery]) 
                     elif raw.startswith(b"\0"):
                         raise _RecordReadError(_RecordLoadFailure(f"{number}行目を読めない: {error}", number)) from error
                     elif _PARTIAL_HEAD.match(raw) is None and (joined := split_joined_line(raw)) is not None:
-                        # Codexの部分書込みは置換で扱い、それ以外の連結行では後半を保つ。 pyfltr: allow-comment
+                        # Codexの部分書き込みは置換で扱い、それ以外の連結行では後半を保つ。 pyfltr: allow-comment
                         start = joined[0]
                         recoveries.append(_joined_fragment_recovery(path, number, raw[:start]))
                         raw = raw[start:]

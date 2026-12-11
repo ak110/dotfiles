@@ -20,7 +20,7 @@ Linuxでは、旧版からの更新（`test-linux (upgrade)`）と新規導入�
 再適用では最初に選んだ旧版を変えない。
 別候補の通常CIでは旧版の選定結果も変わりうる。
 候補を変えても同じ旧版で比べるときは `--old-ref` で指定する。
-再適用でも失敗した場合は、更新前の状態が無いと更新経路を検証できないため、更新を実行せずに失敗とする。
+再適用でも失敗した場合は、更新前の状態がないと更新経路を検証できないため、更新を実行せずに失敗とする。
 実行中のOSアカウントのHOMEと外部remoteは変更対象にしない。
 
 | イベント | head repository | head branch | base branch | 共通8 jobの実処理所有者 | 表示名 |
@@ -38,11 +38,11 @@ masterのpushでは2親のmergeで、第一親が第二親の祖先、mergeと�
 再利用には、同じリポジトリの正規CIが成功し、同じattemptで必須jobが成功している必要がある。
 Linuxの更新と新規導入、Rust、ブラウザー、直下pytestの各分割は、実処理のstepが成功していることも確かめる。
 master固有の `plugin-version` は、完了・スキップの場合に限り共通検証の成功に数えない。
-配布専用の `statusline-build` は、release branchでstatuslineに差分がある時だけ実行されるため、成功・スキップのどちらでも再利用を許し、失敗なら再利用しない。
+配布専用の `statusline-build` は、release branchでstatuslineに差分があるときだけ実行されるため、成功・スキップのどちらでも再利用を許し、失敗なら再利用しない。
 `statusline-build` は、GitHubがmatrix展開前の名前を返した場合も同じように扱う。
 廃止した横断Pylintのjobが実行記録にある場合は成功を要求するが、現行の必須jobには数えない。
 `develop`へのpushでは、同じcommitの`ci-candidate/*`へのpushのrunを照会し、同じ条件で再利用する。
-欠落や結果の不一致、APIから取得できない時はそのpushのrunで実行する。
+欠落や結果の不一致、APIから取得できないときはそのpushのrunで実行する。
 atk-launcherとstatusLineの配布物は、release branchへのpushのCIでビルドして来歴を証明・保存し、その成功を契機にマージより前にReleaseへ公開する。
 `master`へのpushでは配布物をビルドせず、`release-atk-launcher.yaml`は対応するReleaseが公開済みかを確かめるだけで、未公開なら作り直さずに失敗する。
 concurrencyはeventとrefを分け、master runとrelease branchのrunを相互取消しの対象にしない。
@@ -84,7 +84,7 @@ statuslineのCargo versionとbase・head versionおよびtagの確認は、共�
 比較基点はpull request起点では`github.event.pull_request.base.sha`、push起点では`git fetch --no-tags origin master`の後の`git merge-base`が返す`master`との共通祖先とする。
 push起点を加えるのは、バージョン更新の抜けをrelease pull requestの必須check一式が実行される前に検出するためである。
 statuslineを変更したレーンは同じ変更でバージョンを上げ、統合後の`develop`のpushでこのjobが確かめる。
-pyfltr側は`pyproject.toml`で無効にしておき、手元で確かめる時だけ明示的に有効化する。
+pyfltr側は`pyproject.toml`で無効にしておき、手元で確かめるときだけ明示的に有効化する。
 比較先は作業ツリーとしてcommit前の変更も判定し、push前にバージョンの更新忘れを見つける。
 pre-commitの`pyfltr fast`でバージョン更新前の途中commitを遮断しないよう非fastとし、浅いcheckoutの`python-lint` jobでは無効化する。
 同一repositoryのreleaseおよびnon-release pull requestとfork pull requestが同じ検証対象となり、`rust-lint`というrequired名の重複を生成しない。

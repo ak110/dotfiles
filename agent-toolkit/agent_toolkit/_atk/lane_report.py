@@ -218,7 +218,7 @@ def _shape(annotation: Any, metadata: tuple[Any, ...] = (), depth: int = 0) -> s
 
 
 def expected_shape(location: tuple[str | int, ...]) -> str | None:
-    """報告の中の位置（pydanticの誤りの位置）の欄が求める形を返す。モデルに無い位置は`None`を返す。  pyfltr: allow-comment"""
+    """報告の中の位置（pydanticの誤りの位置）の欄が求める形を返す。モデルにない位置は`None`を返す。  pyfltr: allow-comment"""
     if not location:
         return None
     annotation: Any = LaneReport

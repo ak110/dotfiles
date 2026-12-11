@@ -75,7 +75,7 @@ def list_local_sessions(context: SessionsContext) -> list[SessionSummary]:
     変更監視が動いている場合は、判定した発話の有無を監視側の判定へ引き継ぐ。
     サーバーの停止要求を受けた場合は記録1件ごとの確認で`ServeStopping`を送出して打ち切る。
 
-    変更監視が動いている間は、一覧の集合か親子関係を変え得る変更が無ければ前回の結果を再利用し、
+    変更監視が動いている間は、一覧の集合か親子関係を変え得る変更がなければ前回の結果を再利用し、
     追記された記録の更新日時と大きさだけを取り直す。全件の走査は記録数千件で1秒前後かかるためである。
     """
     tracker = context.state.record_watch.tracker if context.state.record_watch is not None else None

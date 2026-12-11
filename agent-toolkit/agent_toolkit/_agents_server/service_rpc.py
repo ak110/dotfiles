@@ -22,7 +22,7 @@ class RequestNotSentError(OSError):
 
 
 class HandoverDeferred(RuntimeError):
-    """旧世代の引継ぎ準備が成立せず、受付を移さないまま公開を見送ったことを示す。  pyfltr: allow-comment
+    """旧世代の引き継ぎ準備が成立せず、受付を移さないまま公開を見送ったことを示す。  pyfltr: allow-comment
 
     旧世代は受付と書き込みの所有を保つ。呼出元は現行の受付先へ接続を続け、後で公開を再試行できる。
     """

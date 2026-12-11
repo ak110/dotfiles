@@ -1,8 +1,7 @@
 # agent-toolkit
 
-コーディングエージェントへ作業を依頼し、調査・計画・実装・レビュー・公開まで進めるためのツールキットである。
+コーディングエージェントへ作業を依頼し、調査・計画・実装・レビュー・公開まで一貫して進めるツールキットである。
 スキル、行動規範、フック、委譲用の`agents_server` MCP、作業要求を管理する`atk` CLIを提供する。
-後で自動処理する作業要求をAWI、ユーザーの回答・判断・操作待ちと結果報告をUWIと呼び、ユーザーの手元のキュー（private-notesリポジトリ）で管理する。
 
 品質判断には[agent-basics](https://github.com/ak110/dotfiles/blob/master/agent-basics/README.md)を使う。
 agent-toolkitは認可・WI・委譲・セッション管理・完了報告を担当し、agent-basicsはコード・設計・テスト・レビュー・文章の品質基準を担当する。
@@ -15,7 +14,7 @@ agent-toolkitはローカルではdotfilesと一緒に使う。
 
 | ホスト | 利用できる機能と導入方法 |
 | --- | --- |
-| ローカルClaude Code・Claude DesktopのCode | dotfilesの導入でスキル・フック・MCP・CLIを設定する。dotfilesを入れない端末へagent-toolkitだけを導入する経路は無い |
+| ローカルClaude Code・Claude DesktopのCode | dotfilesの導入でスキル・フック・MCP・CLIを設定する。dotfilesを入れない端末へagent-toolkitだけを導入する経路はない |
 | Codex | dotfilesの導入でプラグインと共有MCP・CLIを設定する。フックはユーザーによる信頼確認が必要 |
 | claude.aiのChat・Claude DesktopのChat | マーケットプレイスまたはZIPからスキルを利用する。CLI・hook・local MCPは使えない |
 | Claude DesktopのCowork | プラグインを追加する。hook・local MCPの利用にはホストの対応、uvとネットワーク、組織の許可が必要 |
@@ -105,7 +104,7 @@ atk serve
 警告や遮断が表示された場合は、本文が示す次の操作に従う。
 ホストごとのフックの対応範囲は[フックの設計資料](https://github.com/ak110/dotfiles/blob/master/docs/development/design-hooks-host-support.md)を参照。
 
-Claude Codeで応答が終わって入力待ちになったときは、全てのOSで端末ベルを鳴らす（設定は無い）。
+Claude Codeで応答が終わって入力待ちになったときは、すべてのOSで端末ベルを鳴らす（設定はない）。
 
 ## 更新と削除
 

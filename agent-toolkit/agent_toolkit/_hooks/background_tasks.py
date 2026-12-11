@@ -1,7 +1,7 @@
 """Claude Code agent-toolkit: バックグラウンドタスクと非同期待機の追跡から、セッションが構造的に継続中かを判定する。
 
 Claude CodeのStop入力に完全に有効な`background_tasks`一覧が含まれる場合は、現在のtask申告から実行中のtaskを確定する。
-フィールドが無い旧ホスト、無効な申告およびCodexでは、transcript JSONLから復元した判定へフォールバックする。
+フィールドがない旧ホスト、無効な申告およびCodexでは、transcript JSONLから復元した判定へフォールバックする。
 本モジュールは構造的な継続判定（`is_pending_async_work`）を提供する。
 完了文言・質問・待機語など言語面の判定はLLM側（スキル本体の起動方針節）へ委譲する。
 
@@ -38,7 +38,7 @@ SubagentStop判定ではsidechainを含める。
 永続ログへ明示出力して未解決状態を可視化する（起動時に記録した全background taskが
 完了通知または停止成功結果のいずれかで完了集合へ解決できることを不変条件として維持する）。
 判定は`launched - completed`の残りが空でないことで行う
-（起動集合だけで判定すると完了通知を受け取った後も真を返し続け、以後のターンが状態を述べただけで終わっても全て判定を通過する）。
+（起動集合だけで判定すると完了通知を受け取った後も真を返し続け、以後のターンが状態を述べただけで終わってもすべて判定を通過する）。
 
 判定根拠の常時ログは`stop_session.append_stop_log`へ書き、詳細stderr出力（`_emit_debug`）は
 環境変数`AGENT_TOOLKIT_STOP_GATE_DEBUG`が真値の場合のみ発火するDEBUG相当
@@ -165,7 +165,7 @@ def _describe_background_tasks(background_tasks: object) -> tuple[int, int, bool
 def is_pending_async_work_from_payload(payload: dict, session_id: str, *, session_state: object) -> bool:
     """Stop入力のtranscriptパスを正規化し、入力と保存状態から非同期待機を判定する。
 
-    Codexの入力では常に偽を返す。Codexの最上位には背景の完了通知で同じ会話を再開する待機が無く、
+    Codexの入力では常に偽を返す。Codexの最上位には背景の完了通知で同じ会話を再開する待機がなく、
     待機を理由に終了を許すと対話のオーケストレーターが入力待ちで止まるためである（結果は同じターンの中で回収する）。
     """
     if is_codex_payload(payload):

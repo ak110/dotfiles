@@ -17,7 +17,7 @@ run `36791008397`が進行中でjob `110143643856`が`completed/success`のと�
 同じ対象へ`gh run view <run ID> --repo <OWNER>/<REPO> --job <job ID> --log-failed`を実行し、出力と終了コードを比較する。
 取得後もrunが進行中であることを確認し、終了済みの失敗runとjobにも後者を適用する。
 APIは全jobログ、`--log-failed`は失敗ステップを返すため、出力件数の一致は求めない。
-進行中runが無い場合はその条件を未観測とし、新しいCIの起動や事象の発生待ちは行わない。
+進行中runがない場合はその条件を未観測とし、新しいCIの起動や事象の発生待ちは行わない。
 
 ## agent-toolkit/skills/publish-changes/SKILL.md：CI失敗の証拠と対処：2026年10月24日
 
@@ -29,7 +29,7 @@ GitHub CLIの[該当source](https://github.com/cli/cli/blob/v2.102.0/pkg/cmd/run
 [`bufio.Scanner`の既定の上限](https://pkg.go.dev/bufio#MaxScanTokenSize)は64KiBである。
 
 再検証では`gh version`を取得し、64KiBを超える行を含む失敗jobへ両コマンドを適用して、終了コード・行数・bytes・末尾の行を比較する。
-該当する失敗jobが無い場合は条件を未観測とし、新しいCIの起動や事象の発生待ちは行わない。
+該当する失敗jobがない場合は条件を未観測とし、新しいCIの起動や事象の発生待ちは行わない。
 
 ## agent-basics/skills/bugfix/SKILL.md：分類：2026年10月7日
 

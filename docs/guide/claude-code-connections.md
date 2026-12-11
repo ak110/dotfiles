@@ -32,22 +32,22 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 
 接続の使用順は役割ごとに固定されており、ユーザーは並べ替えられない（認証未設定の種別は自動で候補から外れる）。
 
-- 委譲先と`orchestrate_model`: 1巡目で全モデル候補のサブスクリプション（Claude・Codexの委譲先は`credits`→`subscription`、agyは自身の認証）を試し、どの候補も起動できない時だけ2巡目で予算内の`payg`を使う
+- 委譲先と`orchestrate_model`: 1巡目で全モデル候補のサブスクリプション（Claude・Codexの委譲先は`credits`→`subscription`、agyは自身の認証）を試し、どの候補も起動できないときだけ2巡目で予算内の`payg`を使う
 - Claudeのオーケストレーター（`atk run-skill`のClaude起動を含む）: サブスクリプションを優先する。
-  次の安全な作業区切りまでに枯渇する見込みがあるか上限に達しており、週予算が残る時だけ`payg`を優先する（`claude` CLI起動のため[APIクレジット](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)は対象外。Claudeで`credits`を自動利用するのはAgent SDKで起動する`agents_server`の委譲先のみ）
-- Codexのオーケストレーター: クレジットは自動では使わず、従量課金の週予算が無制限、残額が半分以上、またはサブスクリプション週間枠の使用率が90%以上の時、`payg`を優先する
+  次の安全な作業区切りまでに枯渇する見込みがあるか上限に達しており、週予算が残るときだけ`payg`を優先する（`claude` CLI起動のため[APIクレジット](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)は対象外。Claudeで`credits`を自動利用するのはAgent SDKで起動する`agents_server`の委譲先のみ）
+- Codexのオーケストレーター: クレジットは自動では使わず、従量課金の週予算が無制限、残額が半分以上、またはサブスクリプション週間枠の使用率が90%以上のとき、`payg`を優先する
 
 従量課金は、該当製品の週次上限へ正の数値または`unlimited`を設定した端末だけで使い、今週（月曜0:00 JST起点）の推定使用額が上限に達すると新規起動とフォールバックを抑止する。
 
 - エンジンごとのAPI接続キーが空の場合: Claudeは`claude_credits_env`・`claude_payg_env`、Codexは`codex_credits_provider`・`codex_payg_provider`がいずれも空なら、親の環境変数と通常の認証をそのまま使い接続切替を行わない
-- 接続を設定しているのに使える接続が1つも無い場合は、原因と設定方法を表示して起動を止める
+- 接続を設定しているのに使える接続が1つもない場合は、原因と設定方法を表示して起動を止める
 - 認証を設定したのに読めない、または必須変数が欠けている場合は、キー名と修正方法を表示して候補から除く
 - CodexでAPIキーログインしている場合は`subscription`対象外となるため、`codex_payg_provider`へ`openai`を設定する
 
 ### 切替とフォールバックの挙動
 
 - 実行中の切替: 委譲先は`subscription`の利用上限、`credits`の残高不足、`payg`の不受理で同じ会話のまま次の接続へ移る。
-  ただし、待たない利用上限で拒否された時に別モデル候補が1巡目（サブスクリプション等）で起動できるなら、`payg`へ移らず別モデルへの引き継ぎを案内する。
+  ただし、待たない利用上限で拒否されたときに別モデル候補が1巡目（サブスクリプション等）で起動できるなら、`payg`へ移らず別モデルへの引き継ぎを案内する。
   解除待機設定（`claude_usage_limit_wait`・`codex_usage_limit_wait`）の対象上限では移らずに待機する
 - 設定変更後の引き継ぎ: 工程別モデル設定を変えた後に旧モデルの委譲先が利用上限で拒否された場合は、変更後設定での新しい会話への引き継ぎを案内する（[引き継ぎ起動の設計](../development/design-agents-runtime-handoff-resume.md)）
 - `credits`残高不足の扱い: 観測から1時間は、新しい委譲先で`credits`を優先順の最後へ回す
@@ -55,7 +55,7 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
   利用上限で移ったClaude委譲先は解除予定時刻後の最初の継続で`subscription`へ戻るが、Codex会話は移った接続を使い続け新しい会話だけ先頭から評価する
 - オーケストレーターの切替: Claudeは起動・再開時に見積りで判定し（[接続切替の設計](../development/design-agents-runtime-connections.md#api失敗過負荷利用上限の待機)）、Codexは起動時に先頭の接続を選んで途中では切り替えない
 - 環境変数と一時指定: `AGENT_TOOLKIT_CONFIG_<キー名の大文字>`は保存値より優先する。
-  特定ホストだけ変える時は`atk config temporary`か環境変数を使う（共有設定ファイルの場所は`atk config show`の標準エラーで確認）
+  特定ホストだけ変えるときは`atk config temporary`か環境変数を使う（共有設定ファイルの場所は`atk config show`の標準エラーで確認）
 
 ## 起動ごとに接続を指定する
 

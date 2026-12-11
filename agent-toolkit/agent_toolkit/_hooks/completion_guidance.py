@@ -1,7 +1,7 @@
 """完了報告と自動終了の手順を持つ作業で、WIを保存・更新した直後に完了報告の残りの工程を案内する。  pyfltr: allow-comment
 
 `implement`はマージ用AWIをキューへ戻した直後、`add-awi-by-user`と`process-user-comments`は
-`--dry-run`の無い`atk wi add`・`atk wi edit`・`atk wi return-to-inbox`が成功した直後に、
+`--dry-run`のない`atk wi add`・`atk wi edit`・`atk wi return-to-inbox`が成功した直後に、
 未保存の原稿の保存、未処理の是正の解消、完了報告の書式・送達と自動終了の要点を届ける。
 手順書を開かずに報告を書いて終える会話（2026年11月30日の2件、12月6日の`add-awi-by-user`）で、残りの工程へ届かせるためである。
 
@@ -145,6 +145,6 @@ def _notice(session_id: str, state: dict, *, released: Sequence[str] = (), saved
     if isinstance(guidance, dict) and guidance.get(_FULL_KEY):
         return completion_guidance(released=released, saved=saved, short=True)
     notice = completion_guidance(released=released, saved=saved)
-    # 全文が実際に配送された時だけ、以後を1行にする。  pyfltr: allow-comment
+    # 全文が実際に配送されたときだけ、以後を1行にする。  pyfltr: allow-comment
     stage_delivery(notice.body, session_id, _STATE_KEY, _FULL_KEY, "delivered")
     return notice

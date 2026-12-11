@@ -92,7 +92,7 @@ class FollowTarget:
 
     `relation`は、先端が対象SHAの子孫なら`descendant`、対象SHAのままなら`same`、
     対象SHAを祖先に持たない（置き換え・削除）なら`diverged`とする。
-    `follow_shas`は`descendant`の時の後続commit（対象SHAを除き、先端を含む）。  pyfltr: allow-comment
+    `follow_shas`は`descendant`のときの後続commit（対象SHAを除き、先端を含む）。  pyfltr: allow-comment
     """
 
     relation: Literal["descendant", "same", "diverged"]

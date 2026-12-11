@@ -20,17 +20,17 @@ run `37327087407`と`37329129743`を個別に取得し、event、head SHA、work
 2026年10月1日、uv 0.12.21を使い、専用worktreeのrootで`env --unset=UV_FROZEN uv sync --locked --all-groups --all-extras`を実行した。
 終了コードは0で、標準エラーには135パッケージの解決と133パッケージの確認が記録された。
 続く`uv run --frozen python`でpytools、agent_toolkit、pytestのimportが成功した。
-同期の前後で、`uv tool dir`配下の導入記録と共有ツールのPythonから取得したeditable導入元を比較し、変更が無いことを確認した。
+同期の前後で、`uv tool dir`配下の導入記録と共有ツールのPythonから取得したeditable導入元を比較し、変更がないことを確認した。
 Git共通dirのhookの内容・実行権限・リンク先と、`git config --local --get commit.template`の値も変わらなかった。
 アクセス時刻は比較対象へ含めていない。
 共有ツールの導入記録とeditable導入元、Git共通dirのhook、commit.templateを保存した後、回収予定の作業場所で上記の同期を1回実行して再検証する。
 importの成功と登録内容の一致を確認する。
-恒久作業ツリーの初期導入を検証用に再実行する必要は無い。
+恒久作業ツリーの初期導入を検証用に再実行する必要はない。
 
 ## develop-dotfiles：ホスト本体のバイナリの検索：2026年10月4日
 
 ホスト本体の検索手順に関する変更は、2026年10月4日「fix: ホスト本体の検索手順をdotfilesの開発スキルへ集める」、`a896a6d06`である。
-要求を起草した時点の測定環境はClaude Code 2.1.288、codex-cli 0.160.0、ripgrep 15.2.0、GNU grep 3.11、Claude Code組込みugrep 7.8.4で、UTF-8ロケールだった。
+要求を起草した時点の測定環境はClaude Code 2.1.288、codex-cli 0.160.0、ripgrep 15.2.0、GNU grep 3.11、Claude Code組み込みugrep 7.8.4で、UTF-8ロケールだった。
 Claude CodeのBashツールでgrepはugrepを呼ぶシェル関数として観測された。
 
 | 対象とコマンド | 起草時の測定 |
@@ -47,7 +47,7 @@ Claude CodeのBashツールでgrepはugrepを呼ぶシェル関数として観�
 
 実装時は`command -v`と`readlink -f`でClaude Code 2.1.289とcodex-cli 0.160.0の実体を解決した。
 同じripgrep 15.2.0で、60秒上限の`-a -c -F`はClaudeが7行・0.04秒、Codexが9行・0.05秒だった。
-`-a -o`の前後0〜200文字の文脈はそれぞれ0.04秒・0.05秒で、全て終了0・stderr空。
+`-a -o`の前後0〜200文字の文脈はそれぞれ0.04秒・0.05秒で、すべて終了0・stderr空。
 ClaudeではJSの設定説明、Codexではfork_turnsのヘルプ文を含む全出力をファイルへ保存した。
 再検証は実体を同じ解決形で取得し、上記の語をdevelop-dotfilesの一致行数と文脈取得の各コマンドへ渡す。
 ホストと検索ツールのバージョン、ロケール、所要時間と一致行数を保持し、文字列表より後ろにある文脈も使って判断する。

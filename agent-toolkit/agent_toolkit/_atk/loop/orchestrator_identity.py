@@ -2,7 +2,7 @@
 
 担当・レーン・WIのリースの所有者はスーパーバイザーの会話IDにそろえる（`children.py`）。
 オーケストレーターが`atk wi process-loop exec --`を付け忘れても所有を交代で失わないよう、atkの入口で呼出元を判定する。
-atkの全ての起動で通るため、判定に要る記録の読み取りだけを置き、子の起動の部品は一致した時だけ読み込む。
+atkのすべての起動で通るため、判定に要る記録の読み取りだけを置き、子の起動の部品は一致したときだけ読み込む。
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ def rerun_as_supervisor(argv: Sequence[str]) -> int | None:
     state = state_file.current(supervisor_directory(), own_session())
     if state is None or not isinstance(supervisor := state.get("supervisor_id"), str) or not supervisor:
         return None
-    # 子の起動の部品は重いため、オーケストレーターの呼び出しと分かった時だけ読み込む。  # pyfltr: allow-comment
+    # 子の起動の部品は重いため、オーケストレーターの呼び出しと分かったときだけ読み込む。  # pyfltr: allow-comment
     from agent_toolkit._atk.loop import children  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
     return subprocess.run(children.argv(list(argv)), env=environment(supervisor), check=False).returncode

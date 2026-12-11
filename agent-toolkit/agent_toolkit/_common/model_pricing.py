@@ -1,7 +1,7 @@
 """保存記録のAPI相当額に使う、基準日付きのUSD/100万トークン単価。
 
 請求書の支払額とは区別する。価格はこの表だけに置き、CLIと画面は同じ解決処理を使う。
-ClaudeのTTLが記録に無いcache creationは、1時間単価で見積もる。
+ClaudeのTTLが記録にないcache creationは、1時間単価で見積もる。
 """
 
 from __future__ import annotations
