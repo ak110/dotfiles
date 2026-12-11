@@ -53,8 +53,7 @@ def source_for_relative_commit(private_notes: pathlib.Path, filename: str) -> pa
         return root / relative
     if _plans_checkout.read_checkout_record(relative, directory=directory) is not None:
         return root / relative.name
-    source = root / relative
-    return source if source.is_file() else _plan_file.saved_plan_path(private_notes, directory, relative)
+    return root / relative
 
 
 def commit_plan(

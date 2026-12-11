@@ -378,7 +378,7 @@ def test_plan_path_checked_before_git_and_valid_input_finalizes(tmp_path, monkey
     execute, _, execute_error = _invoke(capsys, *args)
     assert (check, execute) == (2, 2)
     assert check_error == execute_error and f"plans:{name}:0" in execute_error
-    assert initial in execute_error and "作業先直下" in execute_error
+    assert repr(initial) in execute_error and "作業先直下" in execute_error
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_before
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == notes_before
     assert [path.read_bytes() for path in files] == contents

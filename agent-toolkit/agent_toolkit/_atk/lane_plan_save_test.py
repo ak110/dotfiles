@@ -43,6 +43,7 @@ def _working_plan(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     "case",
     [
         "cleaned",
+        "dated-relative-cleaned",
         "same",
         "rejected",
         "working-diff",
@@ -76,7 +77,11 @@ def test_next_partial_integration_reuses_only_proven_finalization(
     git_repository.run_git(notes, "push", "-u", "origin", "main")
     config = tmp_path / "claude"
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
-    source, sidecar = _working_plan(config / "plans")
+    working = config / "plans"
+    if case == "dated-relative-cleaned":
+        working /= _RELATIVE.parent
+    source, sidecar = _working_plan(working)
+    plan_input = _RELATIVE.as_posix() if case == "dated-relative-cleaned" else str(source)
     original = source.read_bytes(), sidecar.read_bytes()
     worktree = pathlib.Path(record["worktree"])
     prefix = [sys.executable, "-m", "agent_toolkit.atk"]
@@ -85,7 +90,7 @@ def test_next_partial_integration_reuses_only_proven_finalization(
     previous_transition = [*prefix, "wi", transition, _WI, "--target-repo", str(repo), "--note=検収"]
     manifest = tmp_path / "integration.json"
     body = {
-        "plans": [{"name": _NAME, "commands": [[*prefix, "wi-processing-lists", "commit", str(source)]]}],
+        "plans": [{"name": _NAME, "commands": [[*prefix, "wi-processing-lists", "commit", plan_input]]}],
         "wis": [{"name": _WI, "commands": [previous_transition]}, {"name": _OTHER_WI, "commands": []}],
         "processed_wis": [_WI],
     }
@@ -141,7 +146,15 @@ def test_next_partial_integration_reuses_only_proven_finalization(
     code, check, stderr = _invoke(capsys, *args, "--check-only")
     assert record_path.read_bytes() == registration
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == first
-    if case in {"cleaned", "same", "rejected", "previous-clean", "same-adopt-commit", "same-reject-commit"}:
+    if case in {
+        "cleaned",
+        "dated-relative-cleaned",
+        "same",
+        "rejected",
+        "previous-clean",
+        "same-adopt-commit",
+        "same-reject-commit",
+    }:
         assert (code, check.get("passed"), check.get("adoptions")) == (0, True, []), stderr
         assert source.exists() is (case == "same")
         code, result, stderr = _invoke(capsys, *args)
@@ -354,7 +367,7 @@ def test_amended_plan_saves_other_name_only_with_proven_rejection(
     for name, content in expected.items():
         assert (destination.parent / name).read_bytes() == content
         at_commit = git_repository.git_output(notes, "show", f"{proof['commit']}:{directory}/2026/10/{name}")
-        assert at_commit == content.decode().rstrip("\n")
+        assert at_commit == content.decode().rstrip("\r\n")
     assert wi_entry_files.entry_path(notes, _WI, state="adopted").is_file()
     after = git_repository.git_output(notes, "rev-parse", "HEAD")
     assert int(git_repository.git_output(notes, "rev-list", "--count", f"{before}..{after}")) == 2
