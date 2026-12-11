@@ -23,16 +23,18 @@ import os
 import pathlib
 import re
 
+from agent_toolkit._common.correction_evidence import classified, latest_turn, unquoted_lines
 from agent_toolkit._common.session_conversation_rows import CORRECTION_CATEGORY
 lazy from agent_toolkit._common import full_reads, transcript
 lazy from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 lazy from agent_toolkit._common.bash_invocations import atk_advisory_tokens, extract_bash_effects
+lazy from agent_toolkit._common.claude_turn import latest_human_turn_context
 lazy from agent_toolkit._common.json_lines import split_lines
 lazy from agent_toolkit._common.session_conversation_rows import interpretation_categories
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command
-lazy from agent_toolkit._hooks import correction_record, notice, termination_evidence_state
+lazy from agent_toolkit._hooks import notice, termination_evidence_state
 lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, is_main_agent_context, resolve_hook_agent_id
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.notice_text import (
@@ -41,7 +43,6 @@ lazy from agent_toolkit._hooks.notice_text import (
     RECURRENCE_REVIEW_NOT_STARTED,
 )
 lazy from agent_toolkit._hooks.pretooluse import intake_edit, operation_skills
-lazy from agent_toolkit._hooks.user_response_advisor import latest_human_turn_context
 
 CORRECTION_SOURCE = "bugfix-correction"
 RECURRENCE_SOURCE = "recurrence-review"
@@ -128,10 +129,10 @@ def observe(payload: dict, session_id: str, tool_name: str, tool_input: dict, cw
 
 def _classified_as_correction(entries: list[dict], last_message: object) -> bool:
     if isinstance(last_message, str):
-        for line in reversed(list(correction_record.unquoted_lines(last_message))):
+        for line in reversed(list(unquoted_lines(last_message))):
             if categories := interpretation_categories(line):
                 return CORRECTION_CATEGORY in categories
-    return correction_record.classified(entries)
+    return classified(entries)
 
 
 def _claim(session_id: str, kind: str, value: str) -> bool:
@@ -154,7 +155,7 @@ def _correction_turn(payload: dict, session_id: str, last_message: object) -> tu
     path = payload.get("transcript_path")
     if not isinstance(path, str) or not path or not _may_classify_correction(path, last_message):
         return None
-    current = correction_record.latest_turn(path)
+    current = latest_turn(path)
     if current is None or not current[2]:
         return None
     return current[1], current[2]
@@ -207,9 +208,7 @@ def _starts_recurrence_review(name: object, args: object) -> bool:
 
 def _recurrence_notice(payload: dict, session_id: str, last_message: object) -> str:
     """是正への`再発防止:`を、独立した検収の担当を起動せずに報告するときに一度だけ案内する。  pyfltr: allow-comment"""
-    if not isinstance(last_message, str) or not any(
-        _RECURRENCE_LINE.match(line) for line in correction_record.unquoted_lines(last_message)
-    ):
+    if not isinstance(last_message, str) or not any(_RECURRENCE_LINE.match(line) for line in unquoted_lines(last_message)):
         return ""
     if (turn := _correction_turn(payload, session_id, last_message)) is None:
         return ""

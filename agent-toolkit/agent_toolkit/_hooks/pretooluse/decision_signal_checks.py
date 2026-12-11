@@ -19,8 +19,8 @@ from agent_toolkit._hooks import tool_input as _hook_tool_input
 from agent_toolkit._hooks.pretooluse.notices import _block_notice
 lazy from agent_toolkit._atk import decision_signal as _decision_signal
 lazy from agent_toolkit._common import transcript
+lazy from agent_toolkit._common.claude_turn import human_prompt_text
 lazy from agent_toolkit._hooks.notice_render import decision_fact_question, decision_pending_edit
-lazy from agent_toolkit._hooks.user_response_advisor import human_prompt_text
 
 
 def question_fact_block(session_id: str, tool_input: dict) -> str | None:

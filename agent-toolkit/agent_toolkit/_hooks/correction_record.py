@@ -4,19 +4,23 @@ from __future__ import annotations
 
 import itertools
 import json
-import os
 import pathlib
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from enum import Enum
 
-from agent_toolkit._common import transcript
 from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES, START_OPERATIONS
 from agent_toolkit._common.bash_invocations import extract_bash_effects
+from agent_toolkit._common.correction_evidence import (
+    CLAUDE_ORIGIN,
+    classified,
+    latest_turn,
+    message_blocks,
+    source_lines_match,
+    unquoted_lines,
+)
 from agent_toolkit._common.git_invocation import git_subcommand_tokens
-from agent_toolkit._common.json_lines import split_lines
-from agent_toolkit._common.session_conversation_rows import CORRECTION_CATEGORY, interpretation_categories
 from agent_toolkit._common.session_state import read_state, update_state
 from agent_toolkit._common.shell_segments import ExecutionSegment
 from agent_toolkit._common.shell_tokens import is_atk_command
@@ -24,16 +28,12 @@ from agent_toolkit._hooks import notice
 from agent_toolkit._hooks import tool_input as edits
 lazy from agent_toolkit._atk.managed_temp.creation import find_session_temp
 lazy from agent_toolkit._common.heredocs import heredoc_bodies
-lazy from agent_toolkit._hooks import delivered_repost_gate, user_response_advisor
 
 _STATE_KEY = "correction_record_notices"
-_TAIL_BYTES = 1024 * 1024
 _ARGUMENT_BYTES = 128 * 1024
-_SOURCE_LOOKUP_BYTES = 16 * _TAIL_BYTES
 _RECORD_BYTES = 256 * 1024
 _RECORD_LABEL = re.compile(r"^\s*(?:[-*] )?(期待|原因|構造|対策|回帰防止|類似見直し|再発防止|確認)[：:][ \t]*\S")
 _ORIGIN_LINE = re.compile(r"^\s*(?:[-*] )?出所[：:]")
-_CLAUDE_ORIGIN = re.compile(r"(?<![\w-])claude:([0-9a-zA-Z_.-]+):([1-9][0-9]{0,8})(?![0-9])")
 _UUID = re.compile(r"(?<![\w-])[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(?![\w-])")
 _REQUIRED_FIELDS = {"期待", "原因", "構造", "対策", "回帰防止", "類似見直し", "再発防止", "確認"}
 _GIT_MUTATIONS = {
@@ -59,59 +59,6 @@ class RecordStatus(Enum):
     MISSING = "missing"
     SAVED = "saved"
     UNOBSERVABLE = "unobservable"
-
-
-def latest_turn(path: str) -> tuple[str, list[dict], str | None] | None:
-    try:
-        offset = max(0, os.stat(path).st_size - _TAIL_BYTES)
-        raw = transcript.read_transcript_bytes(path, offset=offset)
-        if raw is None:
-            return None
-        if offset:
-            raw = raw.partition(b"\n")[2]
-        # pyfltr: allow-comment -- 不完全な末尾を含む時点では、直前の書き込みの結果を否定できない。
-        if not raw.endswith(b"\n"):
-            return None
-        lines = split_lines(raw.decode("utf-8"))
-        if any(not isinstance(json.loads(line), dict) for line in lines):
-            return None
-        return user_response_advisor.latest_human_turn_context(lines)
-    except OSError, ValueError:
-        return None
-
-
-def unquoted_lines(text: str) -> Iterator[str]:
-    fence: str | None = None
-    for line in text.splitlines():
-        stripped = line.lstrip()
-        if stripped.startswith(("~~~", "```")):
-            marker = stripped[0]
-            fence = marker if fence is None else None if fence == marker else fence
-        elif fence is None and not stripped.startswith(">"):
-            yield line
-
-
-def _blocks(entries: list[dict]) -> Iterator[tuple[int, dict, dict]]:
-    for index, entry in enumerate(entries):
-        message = entry.get("message")
-        content = message.get("content") if isinstance(message, dict) else None
-        for block in content if isinstance(content, list) else ():
-            if isinstance(block, dict):
-                yield index, entry, block
-
-
-def classified(entries: list[dict]) -> bool:
-    responses = [(index, text) for _, index, text in delivered_repost_gate.delivered_messages(entries)]
-    responses.extend(
-        (index, block["text"])
-        for index, entry, block in _blocks(entries)
-        if entry.get("type") == "assistant" and block.get("type") == "text" and isinstance(block.get("text"), str)
-    )
-    for _, response in sorted(responses, reverse=True):
-        for line in unquoted_lines(response):
-            if categories := interpretation_categories(line):
-                return CORRECTION_CATEGORY in categories
-    return False
 
 
 def _anchored(text: str, utterance: str, human_id: str) -> bool:
@@ -226,32 +173,13 @@ class _EvidenceScope:
         # pyfltr: allow-comment -- 原因などの根拠を是正自体の出所と取り違えない。
         subject = "\n".join(itertools.takewhile(lambda line: not _RECORD_LABEL.match(line), unquoted_lines(text)))
         origins = "\n".join(line for line in subject.splitlines() if _ORIGIN_LINE.match(line))
-        if references := _CLAUDE_ORIGIN.findall(origins or subject):
+        if references := CLAUDE_ORIGIN.findall(origins or subject):
             if any(session != self.session_id for session, _ in references):
                 return False
-            return self._matches_source_lines({int(line) for _, line in references})
+            return source_lines_match(self.transcript_path, self.human_id, {int(line) for _, line in references})
         if identifiers := _UUID.findall(origins):
             return {self.human_id} == set(identifiers)
         return _anchored(subject, self.utterance, self.human_id)
-
-    def _matches_source_lines(self, numbers: set[int]) -> bool | None:
-        try:
-            with pathlib.Path(self.transcript_path).open("rb") as stream:
-                remaining = _SOURCE_LOOKUP_BYTES
-                for number in range(1, max(numbers) + 1):
-                    line = stream.readline(remaining + 1)
-                    remaining -= len(line)
-                    if not line:
-                        return False
-                    if remaining <= 0:
-                        return None
-                    if number in numbers:
-                        record = json.loads(line)
-                        if not isinstance(record, dict) or record.get("uuid") != self.human_id:
-                            return False
-        except OSError, ValueError:
-            return None
-        return True
 
 
 def _sections(text: str) -> Iterator[str]:
@@ -329,7 +257,7 @@ def _record_status(entries: list[dict], cwd: str, scope: _EvidenceScope) -> Reco
     pending: dict[str, list[tuple[pathlib.Path, str]]] = {}
     written: dict[pathlib.Path, list[str]] = {}
     uncertain = False
-    for _, entry, block in _blocks(entries):
+    for _, entry, block in message_blocks(entries):
         if entry.get("type") == "assistant" and block.get("type") == "tool_use":
             args, name = block.get("input"), block.get("name")
             if not isinstance(args, dict) or not isinstance(name, str):

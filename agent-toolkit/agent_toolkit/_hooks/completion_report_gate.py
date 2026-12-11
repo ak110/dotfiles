@@ -13,7 +13,7 @@ from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_ag
 from agent_toolkit._hooks.host import is_antigravity_payload
 from agent_toolkit._hooks.notice import formatter
 from agent_toolkit._hooks.stop_session import append_stop_log, parse_stop_session
-lazy from agent_toolkit._common.markdown_headings import h2_section_bodies
+lazy from agent_toolkit._atk.completion_correction import unresolved_corrections as read_unresolved_corrections
 lazy from agent_toolkit._hooks import agents_server_session_advisor, clock_claims, work_contract
 lazy from agent_toolkit._hooks.notice_render import (
     completion_ending_missing,
@@ -32,8 +32,6 @@ _UNCHECKED = re.compile(
     r"未確認|要らなければ|可能性が高い|判断がつか(?:ない|ず)|確認(?:していない|せず)"
     r"|(?:現物を確認|実測|試験|検証|照合)すれば[^。！？\n]{0,60}(?:判定|判断|確認)できる"
 )
-# `agent-toolkit:work-contract/SKILL.md`「記録する内容」が定める完遂事項の行。  pyfltr: allow-comment
-_UNRESOLVED_CORRECTION = re.compile(r"^\s*[-*+]\s+未処理の是正[:：]\s*(.*\S)\s*$")
 _EXTERNAL = re.compile(r"(?:認可|権限|入力|環境|反映)(?:の不足|待ち|がな[いく])|続行できない理由[:：]")
 
 
@@ -58,19 +56,7 @@ def retained_item_notice(text: str) -> str:
 
 
 def unresolved_corrections(session_id: str) -> list[str]:
-    """作業契約の「完遂事項」に残る`- 未処理の是正:`の行の内容を返す。読めない契約は空とする。  pyfltr: allow-comment"""
-    path = work_contract.record_path(session_id)
-    try:
-        body = path.read_text(encoding="utf-8") if path is not None and path.is_file() else ""
-    except OSError, UnicodeError:
-        return []
-    return [
-        match[1]
-        for heading, lines in h2_section_bodies(body)
-        if heading == "完遂事項"
-        for line in without_literal_blocks("\n".join(lines)).splitlines()
-        if (match := _UNRESOLVED_CORRECTION.fullmatch(line))
-    ]
+    return read_unresolved_corrections(work_contract.record_path(session_id))
 
 
 def ending_notice(text: str) -> str:

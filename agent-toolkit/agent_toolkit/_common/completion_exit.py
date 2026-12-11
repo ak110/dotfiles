@@ -185,6 +185,39 @@ def current_reports(entries: list[dict], *, session: str = "") -> dict[str, str]
     return reports(entries[current_turn_start(entries) :], session=session)
 
 
+def send_attempts(entries: list[dict]) -> Iterator[tuple[int, int, str | None, dict, dict]]:
+    calls: dict[str, tuple[int, str | None]] = {}
+    for index, entry in enumerate(entries):
+        message = entry.get("message")
+        blocks = message.get("content") if isinstance(message, dict) else None
+        for block in blocks if isinstance(blocks, list) else ():
+            if not isinstance(block, dict):
+                continue
+            if (
+                entry.get("type") == "assistant"
+                and block.get("type") == "tool_use"
+                and is_send_to_user_tool(block.get("name"))
+                and isinstance(identifier := block.get("id"), str)
+            ):
+                args = block.get("input")
+                text = args.get("message") if isinstance(args, dict) else None
+                calls[identifier] = index, text if isinstance(text, str) else None
+            elif (
+                entry.get("type") == "user"
+                and block.get("type") == "tool_result"
+                and isinstance(identifier := block.get("tool_use_id"), str)
+                and (request := calls.pop(identifier, None)) is not None
+            ):
+                sent_at, sent_text = request
+                yield sent_at, index, sent_text, entry, block
+
+
+def delivered_messages(entries: list[dict]) -> Iterator[tuple[int, int, str]]:
+    for sent, index, text, entry, block in send_attempts(entries):
+        if text is not None and block.get("is_error") is not True and ui_receipt(entry, block) is not None:
+            yield sent, index, text
+
+
 def has_delivered_result(entries: list[dict]) -> bool:
     calls: set[str] = set()
     for entry, block in conversation_tool_blocks(entries):
