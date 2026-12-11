@@ -65,7 +65,7 @@ def render(rows: Iterable[Mapping[str, Any]], *, reserved_bytes: int = 0, notice
     notice_line = f"通知: {notice_count}件（session_id: {', '.join(sorted(notice_session_ids))}）\n" if notice_count else ""
     terminal_header = f"終了: {len(terminal_lines)}件\n" if terminal_lines else ""
     notice_file_line = f"{notices_reference}\n" if notice_bodies and notices_reference is not None else ""
-    # 全文のファイルが無い通知の本文は、他に読む手段が無いため必須として扱う。  # pyfltr: allow-comment
+    # 全文のファイルがない通知の本文は、他に読む手段がないため必須として扱う。  # pyfltr: allow-comment
     required_notices = "" if notice_file_line else "".join(body_block(*entry) for entry in notice_bodies)
     actions = "".join(next_actions) + overview
     remaining = (

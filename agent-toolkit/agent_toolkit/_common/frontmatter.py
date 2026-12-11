@@ -57,7 +57,7 @@ def normalize_newlines(text: str) -> str:
 def parse_frontmatter(text: str, *, typed_keys: frozenset[str] = frozenset()) -> tuple[dict[str, typing.Any], str] | None:
     r"""先頭のYAML frontmatterをマッピングとして解析し、本文とともに返す。 pyfltr: allow-comment
 
-    frontmatter区切り（先頭`---\\n`と閉じ`\\n---\\n`）が無い場合、YAML構文が不正な場合、
+    frontmatter区切り（先頭`---\\n`と閉じ`\\n---\\n`）がない場合、YAML構文が不正な場合、
     トップレベルがマッピングでない場合はNoneを返す。空のfrontmatter（`---\\n---\\n`）は
     空dictとして扱う。
     スカラーは暗黙の型推論を経ない字面のままの文字列とする。`typed_keys`に属する項目だけは

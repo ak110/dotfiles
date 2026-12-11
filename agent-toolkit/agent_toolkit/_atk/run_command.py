@@ -253,7 +253,7 @@ def execute(
 
     `descendant_slot`は、子孫（pyfltrなど）が共有の実行枠を取る検証を示す。
     外側は枠を取らず、枠を子孫以外が埋めている区間を待ちとして`timeout`の計時から除き、`slot_waits`へ残す。
-    `slot_wait_timeout`は検証が外側で枠を取る時の待ちの上限（秒）で、`None`なら上限なく待つ。
+    `slot_wait_timeout`は検証が外側で枠を取るときの待ちの上限（秒）で、`None`なら上限なく待つ。
     上限に達したら子を起動せず、記録の`slot_wait_timed_out`を真にして`_EXIT_SLOT_WAIT_TIMEOUT`を返す。
     """
     started = time.monotonic()
@@ -609,7 +609,7 @@ _SLOT_POLL_SECONDS = 1.0
 
 
 def _slots_held_by_others(pid: int) -> list[execution_slot.SlotOwner] | None:
-    """枠の全てを子孫以外が保持していれば保持者を返し、そうでなければ`None`を返す。  pyfltr: allow-comment"""
+    """枠のすべてを子孫以外が保持していれば保持者を返し、そうでなければ`None`を返す。  pyfltr: allow-comment"""
     owners = execution_slot.read_owners()
     if len(owners) < execution_slot.slot_count():
         return None
@@ -623,8 +623,8 @@ def _wait_processing(
     """子孫が実行枠を待つ区間を除いた処理時間が`timeout`を超えたら`TimeoutExpired`を送出する。  pyfltr: allow-comment
 
     子孫が枠を取る検証では、外側の待機時間に枠の待ちが混ざると、他の検証が枠を持つ間に打ち切られる。
-    枠の全てを子孫以外が保持している区間を待ちとみなし、上限の計時から除く。待ちには上限を設けない。
-    最初に待ちへ入った時に、外側で枠を待つ場合と同じ通知を標準エラーへ1回出す。
+    枠のすべてを子孫以外が保持している区間を待ちとみなし、上限の計時から除く。待ちには上限を設けない。
+    最初に待ちへ入ったときに、外側で枠を待つ場合と同じ通知を標準エラーへ1回出す。
     """
     processed = 0.0
     last = time.monotonic()
@@ -865,7 +865,7 @@ def main() -> int:
 def _print_result(observed: dict[str, Any], *, reused_from: pathlib.Path | None = None) -> None:
     fields = ("record_path", "git_head", "git_status", "stdout_path", "stderr_path", "wrapper_exit_code", "failure")
     result = {key: observed[key] for key in fields}
-    # この欄の追加前に保存した成功記録を再利用する時は、待ちの上限で終えていない。  pyfltr: allow-comment
+    # この欄の追加前に保存した成功記録を再利用するときは、待ちの上限で終えていない。  pyfltr: allow-comment
     result["slot_wait_timed_out"] = observed.get("slot_wait_timed_out", False)
     if reused_from is not None:
         result["reused_from"] = str(reused_from)

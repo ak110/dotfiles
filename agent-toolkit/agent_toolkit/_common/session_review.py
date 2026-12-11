@@ -295,7 +295,7 @@ class BatchWriter:
             if diagnostics is not None:
                 value["failure_diagnostics"] = diagnostics
             elif value.get("error") != reason:
-                # 未報告の失敗を同じ理由で報告し直す時だけ、前回の診断を保つ。  # pyfltr: allow-comment
+                # 未報告の失敗を同じ理由で報告し直すときだけ、前回の診断を保つ。  # pyfltr: allow-comment
                 value.pop("failure_diagnostics", None)
             return self._save(
                 {
@@ -400,7 +400,7 @@ class BatchWriter:
             return self._save({**value, "status": BatchStatus.RESOLVED, "error": reason, "interrupted_retry": True})
 
     def resolve(self, *, waiting: set[str] | None = None) -> dict[str, Any]:
-        """通常対象が無い回、または失敗対象が解消した回を終了する。"""
+        """通常対象がない回、または失敗対象が解消した回を終了する。"""
         with locked():
             value = self._active()
             if value["status"] == BatchStatus.FAILED:
@@ -596,7 +596,7 @@ def record(payload: Mapping[str, Any], *, host: str, target_repo: str | None = N
         prior = state.pending.model_dump(exclude_unset=True) if state.pending is not None else {}
         previous = state.reviewed.model_dump(exclude_unset=True) if state.reviewed is not None else {}
         transcript = payload.get("transcript_path") or prior.get("transcript_path")
-        # Claudeの準備はtranscript指定で始める。記録先の無いhook再生入力を実対象へ登録しない。
+        # Claudeの準備はtranscript指定で始める。記録先のないhook再生入力を実対象へ登録しない。
         if host == "claude" and (not isinstance(transcript, str) or pathlib.Path(transcript).name != f"{session_id}.jsonl"):
             return False
         value = {

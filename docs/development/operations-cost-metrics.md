@@ -16,13 +16,13 @@
 | `unsaved_table_count` | Claude Codeの設定ディレクトリ直下の`wi-processing-lists/`と旧`plans/`にある表のうち、対応する保存先区分に同名の表がない件数。集計からは除く |
 | `missing_token_records` | 最古の読めた記録より前に始まる週ではtrueとなる。この週の0は使用量0の証拠にならない |
 
-`first_pass` の `stage: ci`（公開CIの初回）は、`--only ci` か `--ci-failure-evidence` を指定した時だけ、GitHub Actionsの実行一覧から数える。
+`first_pass` の `stage: ci`（公開CIの初回）は、`--only ci` か `--ci-failure-evidence` を指定したときだけ、GitHub Actionsの実行一覧から数える。
 会話の記録でCIを待ったかどうかは数え方に関わらず、誰も待たなかったpushも数える。
 対象は `atk config repos` に登録したGitHubのリポジトリで、`gh` で実行一覧と最初の試行を読み取れる権限が要る。
 数えるのは `push` イベントで起動したrunだけで、`pull_request`・`schedule`・`workflow_dispatch`・`release` などのrunは数えない。
 commit・workflow・ブランチ・起動元リポジトリが同じrunのうち実行番号が最小のrunを初回とし、先行runは期間の開始の7日前から探す。
-`--previous-since` で前期と当期を比べる時は、両期の早い方（前期の開始）の7日前から1回だけ照会し、両期に同じ一覧を使う。
-commitの日時が探す範囲の開始より古いrunと、commitの日時が無いか読めないrunは、範囲の外に先行runがありうるため初回と確定せず、`rerun_comparison_missing` に理由を示す。
+`--previous-since` で前期と当期を比べるときは、両期の早い方（前期の開始）の7日前から1回だけ照会し、両期に同じ一覧を使う。
+commitの日時が探す範囲の開始より古いrunと、commitの日時がないか読めないrunは、範囲の外に先行runがありうるため初回と確定せず、`rerun_comparison_missing` に理由を示す。
 単位はpushしたcommitの単位（`push:<リポジトリ>:<ブランチかタグ>:<SHA>:<workflow名>`）とする。
 同じSHAでもリポジトリやブランチが異なるrunは同じ単位に数えない。
 初回の成否は最初の試行の結論で決める（一覧の値は最新の試行のため、再試行されたrunは試行1を照会する）。
@@ -33,9 +33,9 @@ commitの日時が探す範囲の開始より古いrunと、commitの日時が�
 実行一覧そのものを取得できなかったリポジトリのrunは、集計行にも `unknown_count` にも現れない。
 照会したリポジトリ、先行runを探すために期間の開始から前へ広げた日数（`lookback_days`）、取得できなかったリポジトリと理由は `cost-metrics-coverage` の `ci_runs`（`repositories`・`issues`）に示す。
 照会した範囲は、最も早い期間の開始の`lookback_days`日前から、最も遅い期間の終わりまでである。
-集計行が無いことや `unknown_count` が0であることを、欠測なしと読まない。
+集計行がないことや `unknown_count` が0であることを、欠測なしと読まない。
 会話の記録でCIを待ったrunには、その記録を出典（`source`）として添え、実行レビューの管理表へ結び付く場合は `review_tables` に示す。
-集計行の `workflow` は出典の会話の作業の種類で、出典が無いrunは `unknown` の行に入る。
+集計行の `workflow` は出典の会話の作業の種類で、出典がないrunは `unknown` の行に入る。
 GitHub Actionsのworkflow名は、各単位（`units[]`）の `work` の末尾にある。
 `--ci-failure-evidence` と `--only ci` では、初回が失敗したrunに外部から分類材料を取得し、同じ単位の `ci_failure_evidence` に加える。
 GitHub Actionsでは初回試行のcommit、失敗jobとstep、取得できるJUnitのnode ID、同じcommitのhook設定を示す。
@@ -46,7 +46,7 @@ GitHub Actionsでは初回試行のcommit、失敗jobとstep、取得できるJU
 
 `cost-metrics-mcp-tool-call` は、週・ツール・サーバーのバージョンごとに結果別件数と所要の中央値・95パーセンタイルを返す。
 `input_errors` は入力不正の種類別件数（`unknown_tool`・`missing_required`・`type_mismatch`・`other`。種類を記録する前の行は数えない）、`calls_with_ignored_fields` は宣言外の引数をSDKが捨てた呼び出しの件数である。
-`start`が入力を拒否した呼び出しは、必須入力の欠落を`missing_required`、`label`の形式違反を`type_mismatch`、それ以外を`other`に数える（この区分より前の版は全て`other`）ため、版をまたいで比べる時は種類の合計と入力エラー率で比べる。
+`start`が入力を拒否した呼び出しは、必須入力の欠落を`missing_required`、`label`の形式違反を`type_mismatch`、それ以外を`other`に数える（この区分より前の版はすべて`other`）ため、版をまたいで比べるときは種類の合計と入力エラー率で比べる。
 呼び出しは開始週に数える。
 所要は期間内の開始と終了を同じサーバー起動・呼び出しIDで照合できたものだけを、ミリ秒で集計する。
 終了だけが残った呼び出しは件数に加えない。
@@ -73,10 +73,10 @@ JSONを1つ返し、永続状態を持たない。
 
 - `lane --agents-session-id <レーン担当のID>`は、指定した担当を含むレーンの1回分と、その配下の全担当を集計する。
   読む記録は、指定した担当と同じ所有登録のレーン担当とその配下に限る。
-- `period --since <開始> --until <終了> --wi-dir <private-notes>`は、期間内に統合したレーンの全てを、レーンを起動した主体で3つの方式に分けて集計する。
+- `period --since <開始> --until <終了> --wi-dir <private-notes>`は、期間内に統合したレーンのすべてを、レーンを起動した主体で3つの方式に分けて集計する。
   スーパーバイザー（`process-loop/supervisor/state.json`の`supervisor_id`）が起動したレーンを`llm-orchestrator`とする。
   常駐スケジューラー（`process-loop/state.json`の`scheduler_id`）が起動したレーンは`scheduler`、それ以外は`previous-orchestrator`とする。
-  どちらかの記録が無い時は標準エラーと`warnings`に示し、JSONとして読めなければ終了2で止める。
+  どちらかの記録がないときは標準エラーと`warnings`に示し、JSONとして読めなければ終了2で止める。
 
 レーンの1回分は、同じ所有登録を受けたレーン担当（交代と起動し直しを含む）のうち、統合までの担当である。
 `atk lane integrate`の`phase: finalized`の出力か`atk lane report`の`integrated`の出力が会話に残ったレーンを、統合したレーンとする。
@@ -89,7 +89,7 @@ WI 1件あたりの分母は、母集団のレーンが処理したWI（採用�
 UI/UXレビューの改名（2026-12-10）より前の役割名は、レビューとして数えない。
 その期間のレーンは実行レビューの起動を最初のレビューとして区切るため、画面のレビューを先に起動したレーンでは`実装・セルフレビュー`が長く出る。
 `atk lane report`を持たない旧方式のレーンは、最初のレビューの起動までを`計画・実装・セルフレビュー`、最後のレビューの終了までを`実行レビュー対応`、その後を`統合`と推定する。
-報告もレビューも無いレーンは`レーン担当（区切り不明）`になる。
+報告もレビューもないレーンは`レーン担当（区切り不明）`になる。
 レーンを起動した主体が直接起動したレーン担当以外の担当（公開、WIの登録、回復・検収など）は、期間内の消費と所要・turnを、その役割の工程か`オーケストレーター配下のその他`と、役割別（`roles`）へ数える。
 `llm-orchestrator`はスーパーバイザーの歴代のオーケストレーター、`previous-orchestrator`はレーンを起動したルートの会話の期間内の消費・所要・turnを、工程と役割の`オーケストレーター`へ数える。
 オーケストレーターの`wakes`は起こされたturnの数で、交代後の最初のturnの消費は、後のturnの中央値を引いた下限と、turn全体の上限で示す。
@@ -99,7 +99,7 @@ turnで最初に見つかった指示がそのturnを始めた指示で、同じ
 起動時の指示と`round`を持つ指示が始めたturnをレビューの起動（`starts`）とする。
 `round:`の行を持たない指示も、依頼の語（再レビュー、レビュー第N回、round Nとして・round Nの依頼など）を持つか、訂正・追記の語を持たずに新しい`対象HEAD`を渡せば起動とし、本文の回数をroundにする（`rounds_from_text`）。
 回数を本文から読めない起動は直前のroundの次とし、`rounds_inferred`に数える。
-それ以外の指示が始めたturnと指示の無いturnは直前のroundへ含める。
+それ以外の指示が始めたturnと指示のないturnは直前のroundへ含める。
 トークンはCodexの`task_started`とClaude Codeの`promptId`の変わり目で区切ったturnに分ける。
 同じ担当が一度読んだ資料（ファイルの読取と`cat`・`sed -n`などの表示の対象のパス）を、範囲や書き方を変えても再び読んだ件数と結果のバイト数を、読み直しの指標（`rereads`）として工程ごとに示す。
 担当をまたぐ読み直し（交代の後任、レビュー担当とその子）は含まないため、回数は読み直しの下限である。
@@ -110,30 +110,30 @@ Codexは`exec_command`の呼び出しと、`exec`のセルの中の`tools.exec_c
 各起動の消費は、その起動から次の起動までの同じ担当のturnの合計である。
 同じ組の2回目以降を、同じ会話の継続（`repeated_same_owner`）と別の会話からの起動（`repeated_after_rotation`）に分ける。
 同じ`対象HEAD`で種類や評価前提が異なる起動は`required_same_head`に入る。
-`対象HEAD`が無い起動と継続で`対象HEAD`を省いた起動は`unmatched`に入り、0件と区別する。
+`対象HEAD`がない起動と継続で`対象HEAD`を省いた起動は`unmatched`に入り、0件と区別する。
 
 `period`に`--private-notes <private-notesの作業ツリー>`を渡すと、実行レビューの管理表（`*.exec-review.tsv`）の指摘の区分を、レーンのroundの消費へ結ぶ。
 
 - 対象はprivate-notesのGit履歴で最初に追加された時刻が、期間の開始の2日前から終了までの表である。
   処理対象WI一覧と同名の表は同名の一覧（`<stem>.md`）のfrontmatterの`related_wis`から、直接実装の表（`wi-<短縮OID>-<先頭WIのstem>.exec-review.tsv`）は名前の先頭WIから、表が扱うWIを得る。
 - 表のWIを`wis`に持つレーンが1つなら、そのレーンへ結ぶ（`linked.wi`）。
-  複数なら、表を保存した時刻（Git履歴で最初に追加した時刻）が稼働期間に入るレーンが1つの時に結ぶ。
+  複数なら、表を保存した時刻（Git履歴で最初に追加した時刻）が稼働期間に入るレーンが1つのときに結ぶ。
   稼働期間は、レーンの起動から最後の統合の1時間後までである。
-- WIで1つに決まらなければ、表のファイル名を会話に含み、保存した時刻が稼働期間に入るレーン（WIで候補が複数ならその中）が1つの時に結ぶ（`linked.mention`）。
+- WIで1つに決まらなければ、表のファイル名を会話に含み、保存した時刻が稼働期間に入るレーン（WIで候補が複数ならその中）が1つのときに結ぶ（`linked.mention`）。
   前例として他のレーンの表を読んだ会話を除くため、稼働期間の外のレーンには結ばない。
   同名の表が複数ある名前は会話では結ばない。
   1つの表が複数のWIを持っても、結ぶ先はレーンの1回分である。
-  1つのレーンが複数の表を持つ時は、同じround番号の指摘を合算する。
+  1つのレーンが複数の表を持つときは、同じround番号の指摘を合算する。
 - `exec_review_tables`は期間内に追加した表について、結んだ件数と、結べなかった件数を理由（`複数のレーンに該当`、`会話にあるレーンの稼働期間外`、`WIのレーンが母集団に無い`、`WIを読めずレーンの会話にも無い`）と命名（`plan`・`direct`）別に示す。
-  直接実装の表（implement）と期間内に統合しなかったレーンの表は、母集団のレーンが無いため結べない。
+  直接実装の表（implement）と期間内に統合しなかったレーンの表は、母集団のレーンがないため結べない。
 - 指摘は`exec-review`の行のうち、担当の記録・実装時の判断の行と取り下げた行を除いて数える。
   round 1の指摘は`初回の指摘`、round 2以降は`区分:`の値（読めなければ`区分なし`）とする。
 - round k（2以上）は、round k-1の指摘を直した後の再レビューとして生じたとみなす。
-  round kの消費（実行レビューの担当とその配下のturn）をround k-1の指摘の区分へ件数の比で配り、round k-1に指摘が無ければ`前roundの指摘なし`へ入れる。
+  round kの消費（実行レビューの担当とその配下のturn）をround k-1の指摘の区分へ件数の比で配り、round k-1に指摘がなければ`前roundの指摘なし`へ入れる。
   レーン担当の修正の消費（`実行レビュー対応`）はroundに分かれないため、この配分に含めない。
 - 方式ごとの`exec_review_findings`は区分ごとに、指摘数（`findings`）、生んだround数（`generated_rounds`）、配った消費を示す。
   配った消費が表を結べたレーンのround 2以降の消費に占める割合は`share_of_later_rounds`、キャッシュ読取を除いた割合は`share_of_later_rounds_non_cache`である。
-  表を結べなかったレーンのround 2以降は`later_rounds_unlinked`に、表にだけあり消費の無いroundの数は`table_rounds_without_cost`に分ける。
+  表を結べなかったレーンのround 2以降は`later_rounds_unlinked`に、表にだけあり消費のないroundの数は`table_rounds_without_cost`に分ける。
   レーンごとの結んだ表と、roundごとの区分の件数は`lanes`の`exec_review_tables`と`exec_review_findings_by_round`にある。
 
 `period`に`--self-reviews`を渡すと、母集団のレーン担当の配下（孫以下を含む）のセルフレビューの担当（工程が`セルフレビュー`の役割）を、役割ごとに方式別の`self_reviews`へまとめる。

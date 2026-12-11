@@ -21,9 +21,9 @@ def lower() -> None:
 
 
 def lower_for_direct_run(script: str) -> None:
-    """インタープリターが`script`を直接起動した時だけ下げる。  pyfltr: allow-comment
+    """インタープリターが`script`を直接起動したときだけ下げる。  pyfltr: allow-comment
 
-    優先度は非特権では戻せないため、`atk run-script`や試験のworkerなど他の処理と同じプロセスで動く時は変えない。
+    優先度は非特権では戻せないため、`atk run-script`や試験のworkerなど他の処理と同じプロセスで動くときは変えない。
     """
     if (entry := _interpreter_script()) is not None and pathlib.Path(entry).resolve() == pathlib.Path(script).resolve():
         lower()

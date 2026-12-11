@@ -1,7 +1,7 @@
 """`atk agents wait`が案内した終了と通知の鍵を、委譲の木（root）ごとに1つ持つ追記記録。  pyfltr: allow-comment
 
 未案内の終了と通知は、委譲元の経路の結果ファイルと通知ファイル（待ち行列）にある。
-待機は待ち行列のrootの記録をロックし、所有を確かめて鍵の無いものを出力し、鍵を追記してから原本を消す。
+待機は待ち行列のrootの記録をロックし、所有を確かめて鍵のないものを出力し、鍵を追記してから原本を消す。
 移譲は待ち行列の場所（移譲前の経路のroot）を変えず、所有の書き換えも同じロックの下で行う。
 このため何代移譲しても同じ記録で案内済みを判定し、移譲と案内が並行しても同じ結果を二度案内しない。
 配送の保証は「失わない（at-least-once）」である。出力の後・追記の前に止まった待機の項目は次の待機が案内し直すため、
@@ -167,7 +167,7 @@ class Writer:
         self._added_keys: set[str] = set()
 
     def announced(self, keys: list[str]) -> bool:
-        """全ての鍵を案内済みか。  pyfltr: allow-comment"""
+        """すべての鍵を案内済みか。  pyfltr: allow-comment"""
         return bool(keys) and all(key in self._snapshot or key in self._added_keys for key in keys)
 
     def add(self, keys: list[str], row: Mapping[str, Any], *, recipient: str | None) -> int:
@@ -203,7 +203,7 @@ def record(
     state_root: pathlib.Path | None = None,
     deadline: float | None = None,
 ) -> list[int]:
-    """行をrootの記録へ追記し、各行の`seq`を返す。全ての鍵を記録済みの行は書かない。  pyfltr: allow-comment"""
+    """行をrootの記録へ追記し、各行の`seq`を返す。すべての鍵を記録済みの行は書かない。  pyfltr: allow-comment"""
     with locked(root_session_id, state_root, deadline=deadline) as path:
         writer = Writer(path)
         seqs = [writer.add(keys, row, recipient=recipient) for keys, row in items if not writer.announced(keys)]

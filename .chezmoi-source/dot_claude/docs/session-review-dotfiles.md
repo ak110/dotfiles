@@ -50,10 +50,10 @@ pyfltrを使った場合は、検索・置換・自動チェックの結果と�
 ## dotfiles配布物
 
 dotfilesまたはその配布物では、原本と配布先、Claude CodeとCodex、POSIXとWindowsの間の同期と、plugin・rules・skills・agents・hooks・settings・生成物の責務を点検する。
-規範や通知の分量を不遵守の原因候補にする時は、判断前にdotfiles作業ツリーの`docs/development/audit-records-agent-documents.md`を開く。
+規範や通知の分量を不遵守の原因候補にするときは、判断前にdotfiles作業ツリーの`docs/development/audit-records-agent-documents.md`を開く。
 参照するのは「.chezmoi-source/dot_claude/docs/session-review-dotfiles.md：dotfiles配布物：2026年11月18日」の比較結果である。
 比較が測った成果物と、測っていない長い会話の手順遵守を分ける。
-記録を取得できない時は、分量の影響は仮説とする。
+記録を取得できないときは、分量の影響は仮説とする。
 読み込み時点に合う参照の配置と、不要な状態・フック・リンクの整理、配布・更新・旧資産の回収・バージョン・生成物の追随を評価する。
 規範の反映先は、プロジェクト固有か全エンドユーザー向けかの適用範囲に合わせる。
 対象が別リポジトリの場合は、観測事象がdotfilesの配布物に起因すると裏付けられた候補だけをdotfiles向けの提案とし、対象プロジェクトの改善提案と混同しない。

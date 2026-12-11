@@ -50,7 +50,7 @@ def directory(
             yield opened
         return
     _require_owner(before, display)
-    # O_PATHは読取権限が無い実体も固定できる。procfsのfd参照は保持した実体だけを指す。
+    # O_PATHは読取権限がない実体も固定できる。procfsのfd参照は保持した実体だけを指す。
     if not hasattr(os, "O_PATH"):
         raise ManagedTempError(
             f"記述子による権限回復を利用できない: {path}", next_action=ManagedTempError.PERMISSION_NEXT_ACTION

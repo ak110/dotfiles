@@ -25,13 +25,13 @@ Codex 0.154.0はプラグイン導入時にsourceをsnapshotするため、`agen
 Claude CodeとAgent Pluginsは引き続き`agent-toolkit/`を参照する。
 
 `atk-hook`はlive sessionが保持する`PLUGIN_ROOT`を優先し、その変数が指すバージョンごとのCodexキャッシュが欠落した場合は、Claude Code側に残る同じバージョンのキャッシュを同じCodex絶対パスへ原子的に復旧する。
-同じバージョンが無い場合はClaude Codeに導入済みのプラグインからhookを起動し、編集途中のdotfiles作業ツリーは自動fallbackに使わない。
+同じバージョンがない場合はClaude Codeに導入済みのプラグインからhookを起動し、編集途中のdotfiles作業ツリーは自動fallbackに使わない。
 現行バージョンの導入と有効状態の管理はCodex公式CLIへ委ね、古いバージョンの保存台帳は設けない。
 共有するCodex hook定義は、ホストが渡す`${PLUGIN_ROOT}/scripts/launch.py`からそのプラグインのhookを起動する。
 dotfilesが生成する`agent-toolkit-codex/`のhook定義は、個人binの`atk-hook`を安定した起動コマンドにし、dotfilesの更新処理（`install_codex_plugins.py`）は`codex plugin add`より先にこのコマンドを配置する。
 
 Codexは`.codex-plugin/plugin.json`が指すMCP設定の`${PLUGIN_ROOT}`を展開せず、相対の`cwd`だけをplugin rootから解決する。
-`cwd`の無いserverは会話のcwdで起動する（Codex 0.170の`codex-mcp/src/plugin_config.rs`で確認）。
+`cwd`のないserverは会話のcwdで起動する（Codex 0.170の`codex-mcp/src/plugin_config.rs`で確認）。
 Codex向け`agents_server`は`cwd`をplugin rootに固定し、Claude Code向けの`${CLAUDE_PLUGIN_ROOT}`展開をCodexの起動契約へ流用しない。
 
 既存の外部参照を維持するため、`install-claude.sh`・`install-claude.ps1`と`docs/guide/claude-code-guide.md`の名前は変更しない。

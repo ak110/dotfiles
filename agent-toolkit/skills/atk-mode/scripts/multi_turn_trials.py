@@ -152,7 +152,7 @@ def _dialogue(data: dict[str, Any], trial: dict[str, Any], condition: str) -> tu
     sessions = data["sessions"]
     if not isinstance(sessions, dict) or not sessions.get("candidate"):
         raise ValueError("sessions.candidateが必要です。評価対象の実session識別子を入力してください")
-    # 初期依頼の後にuserターンが無ければユーザー役は応答していないため、起動しない試行を認める。  pyfltr: allow-comment
+    # 初期依頼の後にuserターンがなければユーザー役は応答していないため、起動しない試行を認める。  pyfltr: allow-comment
     user_replied = any(turn["role"] == "user" for turn in turns[1:])
     if user_replied and not sessions.get("user"):
         raise ValueError("ユーザー役が応答した対話には両役のsession識別子が必要です。実際の起動記録を入力してください")

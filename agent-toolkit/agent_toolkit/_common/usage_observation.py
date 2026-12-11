@@ -112,7 +112,7 @@ def _settled_row(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def carry_claude_usage(latest: dict[str, Any], earlier: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    """使用率の無いClaudeの最新の観測へ、同じ枠の直前の値ありの観測の使用率と観測時刻を補う。 pyfltr: allow-comment
+    """使用率のないClaudeの最新の観測へ、同じ枠の直前の値ありの観測の使用率と観測時刻を補う。 pyfltr: allow-comment
 
     同じ枠はアカウント・正規化済みの枠名・範囲・分の境界にそろえたリセット時刻の一致で判定する。補えなければlatestをそのまま返す。
     """

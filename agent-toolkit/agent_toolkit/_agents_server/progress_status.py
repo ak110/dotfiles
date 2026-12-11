@@ -180,7 +180,7 @@ _UNDERFILLED_MEAN = 5
 def _regular_lane_sizes(
     scope: listing.RepositorySnapshot, assigned: progress_evidence.Assignments, live_lanes: set[str]
 ) -> tuple[int, ...] | None:
-    """稼働中の通常のAWIのレーンごとのWI件数を返す。WIの記録が無いレーンがあればNone。
+    """稼働中の通常のAWIのレーンごとのWI件数を返す。WIの記録がないレーンがあればNone。
 
     統合レーン（`filters.is_integration_lane`）は数えない。
     pyfltr: allow-comment

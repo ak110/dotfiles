@@ -210,7 +210,7 @@ def ensure_service(
     source = root
     requested, version = code_identity(source, directory)
     registry = GenerationRegistry(directory)
-    # pyfltr: allow-comment 接続口の閉鎖で起動をやり直す時は、取得済みのrootから退役したコードを再予約しない。
+    # pyfltr: allow-comment 接続口の閉鎖で起動をやり直すときは、取得済みのrootから退役したコードを再予約しない。
     if for_update:
         target = registry.reserve(requested, source, version, for_update=True)
     else:
@@ -384,7 +384,7 @@ def ensure_service(
 
 
 def _publish_or_keep_current(registry: GenerationRegistry, record: dict[str, Any]) -> dict[str, Any]:
-    """候補を公開し、旧世代の引継ぎ準備が成立しなければ応答する現行の受付先へ接続を続ける。  pyfltr: allow-comment
+    """候補を公開し、旧世代の引き継ぎ準備が成立しなければ応答する現行の受付先へ接続を続ける。  pyfltr: allow-comment
 
     公開を見送った候補は受付先にならず、旧世代が書き込みの所有を保つため、現行の受付先へつないでも二重の書き込みは起きない。
     現行の受付先も応答しなければ、見送りの理由と次の操作を呼出元へ返す。

@@ -110,7 +110,7 @@ def runtime_impact_problems(text: str) -> list[str]:
 def wi_list_target_checks(text: str, private_notes: pathlib.Path | str | None) -> list[str]:
     """一覧が列挙したWIの実在と、計画で印を要する起票元のAWIの詳細化済みの印を確かめる。  pyfltr: allow-comment
 
-    選定結果を使わないため、選定の無い協調モードの計画にも同じ検査が働く。
+    選定結果を使わないため、選定のない協調モードの計画にも同じ検査が働く。
     """
     metadata, metadata_errors = structure.parse_plan_metadata(text)
     if metadata_errors or metadata is None:

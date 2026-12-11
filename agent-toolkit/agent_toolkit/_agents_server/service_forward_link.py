@@ -79,8 +79,8 @@ class ForwardDiagnostics:
     """転送側の要求単位の失敗と異常終了を、管理サービスと同じ起動単位の終了診断へ残す。
 
     ホストのMCPログは転送側の標準エラーを残さないため、ここが転送側の失敗を後から調べる唯一の記録になる。
-    正常な接続ではファイルを作らず、最初の失敗の時に作る。保持期間と容量の上限は管理サービスの終了診断と同じ掃引が持つ。
-    記録先を決められない時も転送は続け、標準エラーへだけ残す。  pyfltr: allow-comment
+    正常な接続ではファイルを作らず、最初の失敗のときに作る。保持期間と容量の上限は管理サービスの終了診断と同じ掃引が持つ。
+    記録先を決められないときも転送は続け、標準エラーへだけ残す。  pyfltr: allow-comment
     """
 
     def __init__(self, caller: runtime_environment.CallerContext) -> None:
@@ -393,7 +393,7 @@ class Forwarder:
             self._write_output(response)
 
     def _send(self, message: dict, *, already_replied: bool = False) -> None:
-        # pyfltr: allow-comment 送信が止まっても受信側は期限と応答を確定できる。書込みの直列化は状態ロックから分ける。
+        # pyfltr: allow-comment 送信が止まっても受信側は期限と応答を確定できる。書き込みの直列化は状態ロックから分ける。
         with self.condition:
             peer = self._prepare_send(message, already_replied)
         if peer is None:

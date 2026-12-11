@@ -1,17 +1,17 @@
-"""是正の分類の後と、外部資料からAWIを起草する時の、スキルの未起動を一度だけ案内する。  pyfltr: allow-comment
+"""是正の分類の後と、外部資料からAWIを起草するときの、スキルの未起動を一度だけ案内する。  pyfltr: allow-comment
 
 判定は入力から確定できる条件（`分類:`の行、起動入力のURL、`atk wi add`の実行、スキルの起動の観測）に限る。
 どの案内も遮断せず、是正の案内は直近のユーザー発話ごと、AWIの案内は作業の起動ごとに1回とする。
 
-- 是正（Claude Codeのメインだけ）: `send_to_user`の本文か応答に`分類:`の行があり、最後の行の値が是正を含む時に、
+- 是正（Claude Codeのメインだけ）: `send_to_user`の本文か応答に`分類:`の行があり、最後の行の値が是正を含むときに、
   直近のユーザー発話の後に`agent-basics:bugfix`の起動を観測しないまま次のツールを呼ぶか、ターンを終えると案内する。
-  Codexは応答本文をStopの`last_assistant_message`でしか受け取れず、Stopの非遮断の通知をモデルへ返す経路が無いため対象外とする
+  Codexは応答本文をStopの`last_assistant_message`でしか受け取れず、Stopの非遮断の通知をモデルへ返す経路がないため対象外とする
   （`docs/development/internals-session-state-operation-skills.md`）。
 - 再発防止の検収（Claude Codeのメインだけ）: 是正に分類した直近のユーザー発話の後、最終応答に`再発防止:`の行があり、
   同じ発話の後に役割`recurrence-review`の起動（agents_serverの`start`・`start_submit`か`atk agents start`）を
-  セッション記録に観測できない時に、ターンの終わりで案内する。
+  セッション記録に観測できないときに、ターンの終わりで案内する。
 - AWIの起草: 作業`add-awi-by-user`の起動入力にURLがあり、起動の後に`agent-toolkit:intake-request`の起動を観測しないまま
-  `atk wi add`（`--dry-run`を含む）を実行する時に案内する。
+  `atk wi add`（`--dry-run`を含む）を実行するときに案内する。
 
 委譲先での実行可否: 最上位セッションのメインだけを対象とし、サブエージェントと委譲先は判定しない。
 """
@@ -206,7 +206,7 @@ def _starts_recurrence_review(name: object, args: object) -> bool:
 
 
 def _recurrence_notice(payload: dict, session_id: str, last_message: object) -> str:
-    """是正への`再発防止:`を、独立した検収の担当を起動せずに報告する時に一度だけ案内する。  pyfltr: allow-comment"""
+    """是正への`再発防止:`を、独立した検収の担当を起動せずに報告するときに一度だけ案内する。  pyfltr: allow-comment"""
     if not isinstance(last_message, str) or not any(
         _RECURRENCE_LINE.match(line) for line in correction_record.unquoted_lines(last_message)
     ):

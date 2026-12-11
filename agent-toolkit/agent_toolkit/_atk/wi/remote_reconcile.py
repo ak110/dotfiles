@@ -39,7 +39,7 @@ def other_host_items(private_notes: pathlib.Path, *, now: datetime.datetime, obs
 
 
 def match_hosts(owners: Iterable[str], remote_hosts: Iterable[str]) -> dict[str, str | None]:
-    """所有者のホスト名ごとに、接続に使う`remote_hosts`の値を返す。対応する値が無ければNone。  pyfltr: allow-comment"""
+    """所有者のホスト名ごとに、接続に使う`remote_hosts`の値を返す。対応する値がなければNone。  pyfltr: allow-comment"""
     entries = list(remote_hosts)
     return {owner: next((entry for entry in entries if _host_key(entry) == _host_key(owner)), None) for owner in owners}
 

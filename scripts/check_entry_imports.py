@@ -6,7 +6,7 @@
 r"""入口ごとに実際に動く環境で、遅延importが隠す読み込みの失敗を検出する。
 
 agent-toolkitとpytoolsはPython 3.15の`lazy`構文で多くのimportを遅延している。遅延importは外部依存の不足と循環importを、
-起動時ではなくその名前を初めて使う操作の時まで隠す。そこで入口の環境ごとに、`sys.set_lazy_imports_filter`で遅延を無効にして
+起動時ではなくその名前を初めて使う操作のときまで隠す。そこで入口の環境ごとに、`sys.set_lazy_imports_filter`で遅延を無効にして
 読み込み、外部依存の不足と循環importを失敗にする。
 
 入口と環境は`_ENTRIES`が持つ。
@@ -16,13 +16,13 @@ agent-toolkitとpytoolsはPython 3.15の`lazy`構文で多くのimportを遅延�
   たどって標準ライブラリ外のimportを失敗にする。入口が呼ばない関数だけが遅延か関数内のimportで読み込む辺は
   `_STDLIB_ALLOWED_EDGES`に根拠とともに置き、その辺の先は読まない。
 - 依存を伴う入口: SSH先で動く`atk serve`のリモートヘルパー、hook・`atk`のCLI・管理サービスが動くagent-toolkitの共有依存環境、
-  pytoolsのCLI、pre-commitの静的検査。開発環境の仮想環境のPythonで、入口の環境に無い配布物のimportを拒否して読み込む。
+  pytoolsのCLI、pre-commitの静的検査。開発環境の仮想環境のPythonで、入口の環境にない配布物のimportを拒否して読み込む。
   hookとCLIは処理するモジュールを実行時に選ぶため、パッケージは全モジュールを入口とみなして1つのプロセスで読み込む。
   循環importの失敗は最初に読み込んだモジュールで決まるため、循環の一部をなすモジュールはそれぞれ読み込み直して調べる。
 - `lazy`構文を使うファイルが上のどの入口にも属さなければ失敗にし、入口の追加を求める。
 
 2026-12-04に転送側が`send_message`のたびに`psutil`を読み込もうとして終了し、ホストのMCP接続が切断された。
-循環importの修正も2026-11-20以降に5件あり、うち1件は遅延を無効にした実行で初めて見えた。本スクリプト自体は依存の無い環境で動く。
+循環importの修正も2026-11-20以降に5件あり、うち1件は遅延を無効にした実行で初めて見えた。本スクリプト自体は依存のない環境で動く。
 pyfltr: allow-comment
 """
 
@@ -51,7 +51,7 @@ def _display_path(path: pathlib.Path) -> pathlib.Path:
 class _RuntimeImportVisitor(check_script_imports._ImportVisitor):  # pylint: disable=protected-access
     """実行時に読み込みうるimportを集める。`if TYPE_CHECKING:`だけを除く。
 
-    例外の捕捉で囲んだimportも集める。捕捉した後に再送出して処理を止める場合があるため、依存が無くても続けられると
+    例外の捕捉で囲んだimportも集める。捕捉した後に再送出して処理を止める場合があるため、依存がなくても続けられると
     確かめた辺だけを`_STDLIB_ALLOWED_EDGES`へ置く。
 
     遅延（`lazy`）か関数内のimportは、referencesでの位置を`deferred`に持つ。  pyfltr: allow-comment
@@ -98,12 +98,12 @@ class _RuntimeImportVisitor(check_script_imports._ImportVisitor):  # pylint: dis
 
 @dataclasses.dataclass(frozen=True)
 class _Entry:
-    """入口と、その入口が動く環境。パスはリポジトリ相対。入口を足す時は`_ENTRIES`へ加える。  pyfltr: allow-comment
+    """入口と、その入口が動く環境。パスはリポジトリ相対。入口を足すときは`_ENTRIES`へ加える。  pyfltr: allow-comment
 
     scriptsは起動されるファイル、modulesは起動時に読み込むモジュールのうちscriptsの関数内からだけ読み込まれるもの、
     packageは全モジュールを入口とみなすパッケージ（hookとCLIは処理するモジュールを実行時に選ぶため）。
-    環境は、lockの配布物（projectを指定した時はuv.lockのそのプロジェクトから開発用の依存を除いてたどれるもの）と
-    distributionsだけを読み込める。どちらも無い入口は依存を入れていないPythonで動き、静的な読み込み範囲も調べる。
+    環境は、lockの配布物（projectを指定したときはuv.lockのそのプロジェクトから開発用の依存を除いてたどれるもの）と
+    distributionsだけを読み込める。どちらもない入口は依存を入れていないPythonで動き、静的な読み込み範囲も調べる。
     """
 
     name: str
@@ -200,7 +200,7 @@ def _stdlib_module_name(root: pathlib.Path, path: pathlib.Path) -> str:
 
 
 def _check_stdlib_entry_points() -> list[str]:
-    """依存を入れていないPythonで動く入口の読み込み範囲に、標準ライブラリ外のimportが無いことを静的に検査する。
+    """依存を入れていないPythonで動く入口の読み込み範囲に、標準ライブラリ外のimportがないことを静的に検査する。
 
     遅延import（`lazy`）と関数内のimportもたどる。実行される関数が使わない辺は`_STDLIB_ALLOWED_EDGES`に理由とともに置き、
     その辺の先はたどらない。許容できるのは遅延か関数内の辺だけで、起動時に読み込む辺は許容しても読み込みで失敗する。
@@ -482,7 +482,7 @@ def _check_eager_load() -> list[str]:
     """入口ごとの環境で、遅延を無効にして入口を読み込み、外部依存の不足と循環importを検出する。
 
     依存を入れていない入口は、site-packagesを外したPythonで、許容一覧の辺だけを遅延のまま残して読み込む。
-    他の入口は開発環境の仮想環境のPythonで、入口の環境に無い配布物のimportを拒否して読み込む。
+    他の入口は開発環境の仮想環境のPythonで、入口の環境にない配布物のimportを拒否して読み込む。
     パッケージは全モジュールを1つのプロセスで読み込み、循環importの一部をなすモジュールはそれぞれ新しいプロセスで読み込む。
     循環importの失敗は最初に読み込んだモジュールで決まるため。  pyfltr: allow-comment
     """

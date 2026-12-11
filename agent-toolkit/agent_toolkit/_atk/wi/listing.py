@@ -170,7 +170,7 @@ def selection_target(worktree: pathlib.Path) -> _config.ConfiguredRepository:
     try:
         branch = _wi_branches.resolve_filter(_wi_branches.AUTO, location.repo_id, worktree, _wi_branches.registry())
     except _wi_branches.WebInputError as error:
-        # pyfltr: allow-comment 選定の検査には系統を指定する引数が無いため、対象の作業ツリーで系統を選ばせる。
+        # pyfltr: allow-comment 選定の検査には系統を指定する引数がないため、対象の作業ツリーで系統を選ばせる。
         raise _wi_branches.WebInputError(
             error.reason,
             next_action=(
@@ -358,8 +358,8 @@ def _staleness(
 
     履歴は項目の`target_repo`に対応するローカル作業ツリーで調べる。
     frontmatterの`target_repo`は正規化リモートURLであり`git -C`へ渡せないため、引数を作業ツリーのパスに限る。
-    対応する作業ツリーが無い場合は`git`を起動せず`local-worktree-unavailable`を返し、
-    作業ツリーで`git rev-list`が失敗した場合（`target_commit`が履歴に無い場合など）の`history-unavailable`と区別する。
+    対応する作業ツリーがない場合は`git`を起動せず`local-worktree-unavailable`を返し、
+    作業ツリーで`git rev-list`が失敗した場合（`target_commit`が履歴にない場合など）の`history-unavailable`と区別する。
     """
     parsed = parse_frontmatter(text)
     target_commit = parsed[0].get("target_commit") if parsed is not None else None

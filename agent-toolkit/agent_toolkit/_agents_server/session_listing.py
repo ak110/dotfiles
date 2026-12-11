@@ -375,7 +375,7 @@ def _registry_row(
 ) -> dict[str, Any] | None:
     """登録簿の記録から、照会に出す委譲先の行を作る。  pyfltr: allow-comment
 
-    解放済みは、送信で再開できるか中断したturnがある時だけ出す。
+    解放済みは、送信で再開できるか中断したturnがあるときだけ出す。
     """
     info = resolution.resume_info or resolution.handoff_info
     shown = {session_registry.Resolution.RUNNING, session_registry.Resolution.TERMINAL}

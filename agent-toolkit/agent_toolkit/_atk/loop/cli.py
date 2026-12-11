@@ -181,10 +181,10 @@ def orchestrator_line(state: dict[str, Any], status: str | None) -> str:
 
 
 def _stopped_text() -> str:
-    """手元で止まっている時の稼働の行。  pyfltr: allow-comment
+    """手元で止まっているときの稼働の行。  pyfltr: allow-comment
 
     remote_hostsのホストをatk serveの画面と同じ判定で照会し、確かめた範囲を示す。
-    起動の案内は、全てのremote_hostsが応答して動いていなかった時だけ出す。
+    起動の案内は、すべてのremote_hostsが応答して動いていなかったときだけ出す。
     """
     from agent_toolkit._atk import config  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.serve import process_loop_remote  # noqa: PLC0415  # pylint: disable=import-outside-toplevel

@@ -244,7 +244,7 @@ def duplicate_autosquash_subject(command: str, cwd: str) -> tuple[str, bool] | N
     """未公開の履歴の同じ件名で統合先を決められない`--fixup`・`--squash`の通知と、遮断するかを返す。
 
     通常の`--fixup`・`--squash`は`-m 'fixup! <完全OID>'`で作り直せるため遮断し、
-    作り直す一意の操作が無い`amend:`・`reword:`は警告に留める。
+    作り直す一意の操作がない`amend:`・`reword:`は警告に留める。
     pyfltr: allow-comment
     """
     for invocation, current in shell_cwd.bash_invocation_cwds(command, cwd):

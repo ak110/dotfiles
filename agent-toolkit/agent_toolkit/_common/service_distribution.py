@@ -61,7 +61,7 @@ def normal_namespace(caller: runtime_environment.CallerContext) -> pathlib.Path:
 
 
 def targets_normal_namespace(scope: str | None) -> bool:
-    """`SCOPE_ENV`の値が通常の管理領域を指すか（値が無いか`NORMAL_SCOPE`）を返す。  pyfltr: allow-comment"""
+    """`SCOPE_ENV`の値が通常の管理領域を指すか（値がないか`NORMAL_SCOPE`）を返す。  pyfltr: allow-comment"""
     return not scope or scope == NORMAL_SCOPE
 
 
@@ -89,7 +89,7 @@ def source_root(root: pathlib.Path) -> pathlib.Path:
 
 
 def service_root(root: pathlib.Path) -> pathlib.Path:
-    """配布物の写しが記録した実行基盤の場所を返す。記録が無いか不正なら`root`をそのまま返す。  pyfltr: allow-comment"""
+    """配布物の写しが記録した実行基盤の場所を返す。記録がないか不正なら`root`をそのまま返す。  pyfltr: allow-comment"""
     try:
         record = json.loads((root / SERVICE_ROOT_MARKER).read_bytes())
     except OSError, ValueError:
@@ -191,7 +191,7 @@ def _store_path(store: pathlib.Path, root: pathlib.Path) -> pathlib.Path:
 
     保存先はサービスの名前空間の隣に置く（中継はsite-packagesなしで動くため、`state_paths`の解決に頼らない）。
     配布物の中は書かない（内容の指紋が変わり、Codexの照合にも掛かる）。
-    読む側は同じ時刻と構成の確認（`_Distribution.reusable`）を通った時だけ使う。  pyfltr: allow-comment
+    読む側は同じ時刻と構成の確認（`_Distribution.reusable`）を通ったときだけ使う。  pyfltr: allow-comment
     """
     name = hashlib.sha256(os.fsencode(os.path.normcase(str(root)))).hexdigest()
     return store / f"{name}.json"

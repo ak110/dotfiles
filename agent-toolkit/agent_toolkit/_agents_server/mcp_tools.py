@@ -86,27 +86,27 @@ def _manager() -> AgentsServerManager:
     return _SELECTED_MANAGER.get() or _default_manager()
 
 
-# 会話内modが応答しない場合（ホストUIの無い実行、mod未導入、Codex）の、要求とホストごとの回復操作。
-# Codexには会話内modが無く、MCPサーバーとpluginは会話の起動時に読み込まれる。
+# 会話内modが応答しない場合（ホストUIのない実行、mod未導入、Codex）の、要求とホストごとの回復操作。
+# Codexには会話内modがなく、MCPサーバーとpluginは会話の起動時に読み込まれる。
 _UI_UNAVAILABLE_NEXT_ACTIONS: dict[str, dict[str, str]] = {
     "apply_runtime_changes": {
         "claude": (
             "反映は予約されていない。対話版のmodツール `mcp__agent-toolkit__reconnect_mcp` があれば自分でMCPを再接続する。"
             "なければユーザーに `/mcp` を案内する。"
-            "プラグインは `/reload-plugins` を案内する。ホストUIの無い実行（`claude -p`など）では次の起動から反映される"
+            "プラグインは `/reload-plugins` を案内する。ホストUIのない実行（`claude -p`など）では次の起動から反映される"
         ),
         "codex": (
-            "Codexには会話内modが無く、反映を予約できない。"
+            "Codexには会話内modがなく、反映を予約できない。"
             "ユーザーへ、この会話を終了して`codex resume`で再開し、MCPサーバーとpluginを読み込み直すよう依頼する"
         ),
     },
     "compact_conversation": {
         "claude": "圧縮は予約されていない。ユーザーへ`/compact`の実行を依頼する",
-        "codex": "Codexには会話内modが無く、圧縮を予約できない。ユーザーへ`/compact`の実行を依頼する",
+        "codex": "Codexには会話内modがなく、圧縮を予約できない。ユーザーへ`/compact`の実行を依頼する",
     },
     "send_to_user": {
         "claude": "本文は表示されていない。同じ本文を最終応答に書く",
-        "codex": "Codexには会話内modが無く、本文を表示できない。同じ本文を最終応答に書く",
+        "codex": "Codexには会話内modがなく、本文を表示できない。同じ本文を最終応答に書く",
     },
 }
 
@@ -214,7 +214,7 @@ class _RequestManagers:
 
         async with self._locks.setdefault(identifier, asyncio.Lock()):
             if identifier not in self._managers:
-                # Codexの通常MCP起動には会話IDの環境値が無い。リクエストのthreadIdを元に既存のrootを確定する。
+                # Codexの通常MCP起動には会話IDの環境値がない。リクエストのthreadIdを元に既存のrootを確定する。
                 sessions: dict[str, state.SessionState] = {}
                 writer = status_file.StatusFileWriter(sessions, shared_roots.StatusFileIdentity(identifier, "root.json", None))
                 manager = AgentsServerManager(writer, launcher_environment={"CODEX_THREAD_ID": identifier})
@@ -227,7 +227,7 @@ _REQUEST_MANAGERS: contextvars.ContextVar[_RequestManagers | None] = contextvars
     "agents_server_request_managers", default=None
 )
 _TOOL_USE_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("agents_server_tool_use_id", default=None)
-"""Claude CodeがMCPリクエストの`_meta`へ渡す呼出しのtool_use_id。送達表示を呼出し単位で区別するために使う。"""
+"""Claude CodeがMCPリクエストの`_meta`へ渡す呼び出しのtool_use_id。送達表示を呼び出し単位で区別するために使う。"""
 
 
 @contextlib.asynccontextmanager
@@ -336,7 +336,7 @@ async def transfer_ownership(
         str | None, Field(description="前任の会話ID。省略してsession_idを渡すと孫を引き取る。")
     ] = None,
     session_id: Annotated[
-        str | None, Field(description="対象のsession_id。前任のみを指定した場合はその子を全て引き取る。")
+        str | None, Field(description="対象のsession_id。前任のみを指定した場合はその子をすべて引き取る。")
     ] = None,
 ) -> dict[str, Any]:
     del predecessor_session_id, session_id
@@ -501,7 +501,7 @@ async def send_to_user(
         and sent_warnings.stash(session_id, tool_use_id, warnings)
     ):
         # pyfltr: allow-comment -- 警告は送信結果の本文（データとして読まれる）に入れない。
-        # pyfltr: allow-comment -- PostToolUseのhookが同じ呼出しの添付として届ける。預けられなければ結果に残す。
+        # pyfltr: allow-comment -- PostToolUseのhookが同じ呼び出しの添付として届ける。預けられなければ結果に残す。
         pass
     elif warnings:
         reason = result.get("reason")
@@ -515,16 +515,16 @@ async def send_to_user(
     name="permissions",
     title="操作権限の状態・要求・取消",
     description=(
-        "操作の承認をユーザーが決めた範囲に限って準備・引継ぎ・取消し、承認の範囲を超える操作を防ぐ。"
+        "操作の承認をユーザーが決めた範囲に限って準備・引き継ぎ・取消し、承認の範囲を超える操作を防ぐ。"
         "listで入力本文を除く一覧、getとrequest_idで1要求の全文を得る。"
-        "prepare/adopt/revokeは要求の準備・子からの引継ぎ・取消。承認や回答は書き込まない。scopeはonceかcount:N。"
+        "prepare/adopt/revokeは要求の準備・子からの引き継ぎ・取消。承認や回答は書き込まない。scopeはonceかcount:N。"
     ),
     annotations=ToolAnnotations(destructive_hint=True),
 )
 async def permissions(
     action: Annotated[
         Literal["list", "get", "prepare", "adopt", "revoke"],
-        Field(description="一覧・詳細取得・要求準備・所有子からの引継ぎ・取消を選ぶ。承認は書き込まない"),
+        Field(description="一覧・詳細取得・要求準備・所有子からの引き継ぎ・取消を選ぶ。承認は書き込まない"),
     ] = "list",
     request_id: Annotated[str | None, Field(description="list以外で対象とする要求ID")] = None,
     source_session: Annotated[
@@ -565,7 +565,7 @@ async def permissions(
     else:
         raise ValueError("actionはlist、get、prepare、adopt、revokeだけを指定する")
     if request is None:
-        raise ValueError("要求が存在しないか、指定した範囲で準備・引継ぎできない")
+        raise ValueError("要求が存在しないか、指定した範囲で準備・引き継ぎできない")
     display = request_display(request)
     status = await run_file_operation(operation_permissions.permission_status, identifier, request_id=request["request_id"])
     if status["legacy_answers"]:

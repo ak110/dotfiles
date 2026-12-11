@@ -580,7 +580,7 @@ def ensure_windows_user_path_has_shims() -> bool:
     # コマンドを参照できるようにするため)。冪等性のため重複追加は避ける。
     # 並列に動く他工程のPATH追加を失わないよう、読み取りから書き戻しまでを直列化する。
     # shimはPATHからmise本体を探して起動するため、本体の配置（WinGetのLinksなど）が
-    # 現プロセスのPATHに無ければ併せて加える。無いとshim経由の実行がすべて失敗する。
+    # 現プロセスのPATHになければ併せて加える。ないとshim経由の実行がすべて失敗する。
     mise_bin = setup_mise_binary.find_mise_binary()
     with setup_cli_common.PROCESS_PATH_LOCK:
         entries = [entry for entry in os.environ.get("PATH", "").split(os.pathsep) if entry]

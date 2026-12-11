@@ -584,7 +584,7 @@ def _narrowed_tests(root: pathlib.Path, previous: str | None, *, label: str) -> 
     """前回の失敗した統合時検証から、今回のpytestへ渡す試験を返す。絞る条件を欠けば理由を示して`None`を返す。
 
     前回（H1）がlintを通りpytestの試験の失敗だけで終わり、失敗ファイルを取り出せ、HEADの外の入力が同じで、
-    H1からHEADまでに試験の前提ファイルが変わっていない時だけ、前回の失敗ファイルとH1から変わった試験を返す。
+    H1からHEADまでに試験の前提ファイルが変わっていないときだけ、前回の失敗ファイルとH1から変わった試験を返す。
     常時対象の試験は呼び出し側が加える。
     pyfltr: allow-comment
     """
@@ -702,7 +702,7 @@ def _previous_failures(root: pathlib.Path, output: str) -> tuple[set[str] | None
 
 
 def _maxfail(root: pathlib.Path) -> int | None:
-    """pytestの設定と環境変数のaddoptsが指定する失敗の上限を返す。指定が無ければ`None`。
+    """pytestの設定と環境変数のaddoptsが指定する失敗の上限を返す。指定がなければ`None`。
 
     pyfltr: allow-comment
     """

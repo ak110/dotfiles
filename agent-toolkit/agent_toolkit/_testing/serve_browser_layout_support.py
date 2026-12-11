@@ -95,7 +95,7 @@ async def assert_identifiers_unbroken(
 ) -> None:
     """表示中の識別子が、行に収まる長さなら1行のまま（途中で折れていない）ことを確かめる。  pyfltr: allow-comment
 
-    `required`は識別子として描かれるべき文字列で、識別子の部品を通らずに描いた時に失敗させる。
+    `required`は識別子として描かれるべき文字列で、識別子の部品を通らずに描いたときに失敗させる。
     """
     found = await page.locator(".identifier").evaluate_all(_IDENTIFIER_LINES_SCRIPT)
     assert len(found) >= minimum, f"{context}: 識別子が{minimum}件未満です（{[item['text'] for item in found]}）"

@@ -29,7 +29,7 @@ class _IntakeError(ValueError):
 def _repo(value: str, cache: dict[str, str | None]) -> str:
     """リポジトリの表記（URL、作業ツリーのパス）を正規化する。
 
-    正規化できない表記（ホストの無いowner/repo）は、ホストを推測せず元のまま返す。
+    正規化できない表記（ホストのないowner/repo）は、ホストを推測せず元のまま返す。
 
     pyfltr: allow-comment
     """
@@ -71,7 +71,7 @@ def _now() -> str:
 
 
 def _row(row: dict[str, Any]) -> dict[str, Any]:
-    """時刻を記録する前の受付と処置も、時刻が無いことを`null`で示して返す。pyfltr: allow-comment"""
+    """時刻を記録する前の受付と処置も、時刻がないことを`null`で示して返す。pyfltr: allow-comment"""
     decision = row.get("decision")
     return {
         **row,

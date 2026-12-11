@@ -135,7 +135,7 @@ class ManagerRegistryDisplay(manager_registry_restore.ManagerRegistryRestore):
         return response
 
     async def _apply_registry_end(self, session_id: str, entry: dict[str, Any]) -> None:
-        """稼働中の表示が登録簿の同じか後のturnの確定済み終端・解放に反する時、登録簿の終了状態を表示する。
+        """稼働中の表示が登録簿の同じか後のturnの確定済み終端・解放に反するとき、登録簿の終了状態を表示する。
 
         pyfltr: allow-comment
         """

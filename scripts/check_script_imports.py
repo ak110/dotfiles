@@ -33,14 +33,14 @@ r"""PEP 723スクリプトと`[project.scripts]`のimport解決可能性を検�
   注入する構造を許し、静的解析が名前を解決できなくなるため。行単位の`# noqa: F821`は前方参照など
   特定の1行だけを抑止し、注入を必要としないため対象から外す。
   同じ走査で、層の外から起動されるスクリプト（`agent_toolkit/`直下の公開スクリプトと`skills/*/scripts/`配下）のimportも検査する。
-  起動スクリプトは全ての層をimportできるが、`_hooks`をimportできるのは`hook.py`だけとし、`_testing`はimportできない。
+  起動スクリプトはすべての層をimportできるが、`_hooks`をimportできるのは`hook.py`だけとし、`_testing`はimportできない。
   hook以外の起動スクリプトが`_hooks`へ依存すると、hookの実装の層にhook以外から使う部品が残るため
   同じ走査で、`_git/`と`_testing/`の外から`subprocess`へ`["git", ...]`を渡して起動する箇所も失敗にする。
   Gitの起動は`_git/command.py`の共通関数へ集め、時間上限・終了コードの扱い・文字コードの指定を1か所で保つため。
   さらに同じ走査で、リポジトリ直下の`pyproject.toml`が宣言し、agent-toolkitの実行依存の固定内容
-  （`agent-toolkit/scripts/launch.py.lock`）に無いパッケージのimportを失敗にする（`_testing`配下を除く）。
+  （`agent-toolkit/scripts/launch.py.lock`）にないパッケージのimportを失敗にする（`_testing`配下を除く）。
   開発環境は直下の1つの仮想環境にpytoolsと開発用の依存も導入するためテストは成功するが、
-  配布先の環境には無く、そのモジュールを読み込んだ時点で失敗するため。`_testing`配下は本番のコードから
+  配布先の環境にはなく、そのモジュールを読み込んだ時点で失敗するため。`_testing`配下は本番のコードから
   importできないことを対象種別3が保証するため、テスト専用の依存を使ってよい
 
 スクリプトをimportまたは実行する方式は採らない。生成処理・ファイル書き込みなどの副作用を
@@ -54,7 +54,7 @@ r"""PEP 723スクリプトと`[project.scripts]`のimport解決可能性を検�
 一覧を機械取得する」設計は現構造では成立しないため、対象ディレクトリの走査で代替する。
 
 error・warning区分: 本スクリプトが報告する全項目は`error`区分（exit code 1）とする。
-importが解決できない状態は起動時に確実に失敗する致命的な問題であり、警告に留める余地が無いため。
+importが解決できない状態は起動時に確実に失敗する致命的な問題であり、警告に留める余地がないため。
 """
 
 from __future__ import annotations
@@ -623,7 +623,7 @@ def _git_subprocess_problems(source: _AgentToolkitSource) -> list[str]:
 
 
 def _agent_toolkit_unavailable_imports() -> frozenset[str]:
-    """直下の`pyproject.toml`が宣言し、agent-toolkitの実行依存の固定内容に無いパッケージのimport名を返す。"""
+    """直下の`pyproject.toml`が宣言し、agent-toolkitの実行依存の固定内容にないパッケージのimport名を返す。"""
     data = tomllib.loads(_PYPROJECT_PATH.read_text(encoding="utf-8"))
     declared = {
         _dependency_import_name(dep)

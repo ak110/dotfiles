@@ -83,27 +83,27 @@ winget install twpayne.chezmoi && chezmoi init ak110 --source=%USERPROFILE%\dotf
 | Claude Code・Codex・Antigravity・OpenCode・Gemini CLI・Herdr、プラグイン・MCP・statusline | 導入 | 導入を省く |
 | dotnet・node・pnpm・rust・gcloud・aws-cdk、開発用linter・formatter | 導入 | 導入を省く |
 
-Windows x64のfullモードでシンボリックリンクを作る特権がない場合、通常の更新はgcloudの導入・更新だけを見送り、導入済みのgcloudは削除しない。
-更新先のgcloudが未導入で`gcloud`が見つからない場合は、`mise ls --installed gcloud`で導入済みのバージョンを調べる。
-`mise exec gcloud@590.0.0 -- gcloud --version`のようにバージョンを指定して実行できる（`590.0.0`は確認したバージョンへ置き換える）。
-私用端末では許可されている場合に[Google公式のユーザー単位の導入](https://docs.cloud.google.com/sdk/docs/downloads-interactive)を検討する。
-組織管理端末では承認済みの導入経路を利用するか、管理者に相談する。
-更新は端末の権限やOS設定を変更しない。
+Windows x64のfullモードでシンボリックリンクの作成権限がない場合、通常の更新はgcloudの導入・更新を見送る。
+導入済みのgcloudは削除しない。
+更新先が未導入で`gcloud`が見つからない場合は、`mise ls --installed gcloud`で導入済みバージョンを確認する。
+バージョンを指定すれば`mise exec gcloud@590.0.0 -- gcloud --version`のように実行できる（`590.0.0`は確認したバージョンへ置き換える）。
+私用端末では[Google公式のユーザー単位の導入](https://docs.cloud.google.com/sdk/docs/downloads-interactive)を検討し、組織管理端末では承認済みの導入経路を使うか管理者へ相談する。
+更新処理は端末の権限やOS設定を変更しない。
 
-モードはagent-toolkitの設定ファイルの`dotfiles_mode`へ保存され、次回以降の更新にも適用される。
-設定だけを変更する場合は、`atk config set dotfiles_mode minimal`を実行する。
-`atk config get dotfiles_mode`で現在値を確認できる。
-この2コマンドはAI用のPython依存環境が未準備でも使える。
+モードはagent-toolkitの設定ファイルの`dotfiles_mode`へ保存され、次回以降の更新にも引き継がれる。
+設定だけを変更するには`atk config set dotfiles_mode minimal`を実行し、現在値は`atk config get dotfiles_mode`で確認できる。
+この2コマンドはAI用のPython依存環境が未準備でも動く。
 
 ```bash
 update-dotfiles --mode minimal
 update-dotfiles --mode full
 ```
 
-どちらのモードでも、通常の`update-dotfiles`のたびに不要なツールと整理可能なキャッシュを削除する。
-fullでは共有Python依存環境と、他プロジェクトの設定や稼働中プロセスが必要とするツールのバージョンを保持する。
-minimalでは対象外の導入済みツールに加え、共有ランタイム領域とAIエージェントの実体も削除対象になる。
-どちらのモードでもClaude CodeとCodexの設定・会話履歴は保持し、使用中のエージェントや旧Python環境は削除しない（検出時は終了後に`update-dotfiles`を再実行すると整理する旨を案内する）。
+どちらのモードでも、通常の`update-dotfiles`で不要なツールと整理可能なキャッシュを削除する。
+fullでは共有Python依存環境と、他プロジェクトの設定や稼働中プロセスが使うツールのバージョンを残す。
+minimalでは対象外の導入済みツールに加え、共有ランタイム領域とAIエージェント本体も削除する。
+どちらのモードでもClaude CodeとCodexの設定・会話履歴は保持し、使用中のエージェントや旧Python環境は削除しない。
+使用中を検出した場合は、終了後に`update-dotfiles`を再実行すれば整理できる旨を案内する。
 
 dotfiles外で導入したコマンドと同名のコマンドをmiseが解決できる場合、`update-dotfiles`は導入元の手順で削除する。
 対象はWinGetのportable導入、npmのグローバル導入、pnpmのstandalone導入（`PNPM_HOME`とその環境変数・PATHの登録）である。

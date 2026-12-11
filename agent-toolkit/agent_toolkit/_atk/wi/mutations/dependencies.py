@@ -183,7 +183,7 @@ def _dependency_cycle(
     name: str,
     dependencies: typing.Iterable[str],
 ) -> tuple[str, ...] | None:
-    """nameから依存先を経てnameへ戻る循環を構成する依存先の並びを返す。循環が無い場合は`None`を返す。
+    """nameから依存先を経てnameへ戻る循環を構成する依存先の並びを返す。循環がない場合は`None`を返す。
 
     受信側が循環の原因となる依存先を特定できるよう、拒否の理由へ依存先の並びを載せるために使う。
     """

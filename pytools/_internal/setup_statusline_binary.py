@@ -47,8 +47,8 @@ def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutco
     `CHEZMOI_WORKING_TREE`が`develop`のGit作業ツリーを指し、
     `origin/master`との差分がある場合は、解決済みmiseからstatuslineをビルドする。
     それ以外の場合は、作業ツリーのバージョンに対応するGitHub Release（`statusline-v<version>`）から取得する。
-    差分があってmiseが無い場合は、作業ツリーのバージョンが未公開のため`origin/master`のバージョンを取得する。
-    上流が`origin/master`の作業ツリーで対応するリリースが無い場合は、リリース手順の破綻として失敗にする。 pyfltr: allow-comment
+    差分があってmiseがない場合は、作業ツリーのバージョンが未公開のため`origin/master`のバージョンを取得する。
+    上流が`origin/master`の作業ツリーで対応するリリースがない場合は、リリース手順の破綻として失敗にする。 pyfltr: allow-comment
     それ以外の判定・ビルド・取得・配置の失敗は警告を出力してスキップと数える。
     """
     if dotfiles_mode.is_minimal():

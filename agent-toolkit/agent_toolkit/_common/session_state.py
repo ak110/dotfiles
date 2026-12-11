@@ -85,7 +85,7 @@ def sweep_stale_states(
     `keep_session_id`を渡すと、指定したセッションの状態を
     期限にかかわらず回収対象から除く。セッション終了イベントを契機に呼ぶ場合、
     そのセッションは`--continue`・`--resume`・`/resume`で戻れる一方、
-    更新時刻は最後の記録時点のままとなり、長く記録が無いだけで削除されうるため。
+    更新時刻は最後の記録時点のままとなり、長く記録がないだけで削除されうるため。
 
     更新時刻が期限を超えた場合に削除する。
     固定1個の共有ロックは保持する。
@@ -210,7 +210,7 @@ def _scan_cursor_path(target: pathlib.Path) -> pathlib.Path:
 def _transcript_predecessors(session_id: str, transcript_path: str, target: pathlib.Path) -> list[str]:
     """記録に現れた別の会話IDを出現順に返し、読んだ位置を次の呼び出しへ残して追記分だけを読む。  pyfltr: allow-comment
 
-    状態ファイルが無い会話では、hookが呼ばれるたびに継承元を探す。
+    状態ファイルがない会話では、hookが呼ばれるたびに継承元を探す。
     大きな記録を毎回全体から読み直さないよう、読み終えた完全な行の位置と、そこまでに見た会話IDを保存する。
     記録の置き換え（識別子か直前の内容の不一致、縮小）を検知したら先頭から読み直す。
     Antigravityの記録を変換した行は会話IDの鍵を持たないため、変換前の行は継承元の候補から外す。
@@ -392,7 +392,7 @@ def _read_locked(path: pathlib.Path) -> dict:
 
 
 def _migrate_legacy_state(path: pathlib.Path) -> None:
-    """現行状態が無い場合だけ、同じsessionの旧JSONを排他下で移す。"""
+    """現行状態がない場合だけ、同じsessionの旧JSONを排他下で移す。"""
     if path.exists():
         return
     legacy = pathlib.Path(tempfile.gettempdir()) / path.name

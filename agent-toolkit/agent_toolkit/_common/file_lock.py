@@ -165,7 +165,7 @@ def acquire_with_deadline(
 def acquire_until(fh: IO, deadline: float, *, target: str = "", poll_interval: float = 0.05) -> None:
     """`fh`のロックの取得を`deadline`（`time.monotonic`の時刻）まで試み、取れなければ`OSError`を送出する。
 
-    競合が無ければ時刻を読まずに取得する。  pyfltr: allow-comment
+    競合がなければ時刻を読まずに取得する。  pyfltr: allow-comment
     """
     try:
         acquire_lock(fh, blocking=False)

@@ -46,7 +46,7 @@ DEFAULT_SETTING = "1.5x"
 POLL_SECONDS = 1.0
 
 ADMITTED_GRACE_SECONDS = 60.0
-# 待機中の記録は毎回の照会で更新する。長く更新の無い記録は、共有サービスのように生存し続けるプロセス内で
+# 待機中の記録は毎回の照会で更新する。長く更新のない記録は、共有サービスのように生存し続けるプロセス内で
 # 待機が失われたものとして削除し、依頼順の先頭を塞がないようにする。
 WAITING_STALE_SECONDS = 30.0
 _WORKING_STATUSES = frozenset({"starting", "running"})

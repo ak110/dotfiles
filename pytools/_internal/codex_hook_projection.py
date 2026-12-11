@@ -1,6 +1,6 @@
 """agent-toolkitのhook定義をCodexとローカル導入用へ射影する規則。
 
-`codex_plugin_manifests`がCodex向け配布物とローカル導入用の配布物を作る時に使う。pyfltr: allow-comment
+`codex_plugin_manifests`がCodex向け配布物とローカル導入用の配布物を作るときに使う。pyfltr: allow-comment
 """
 
 import json

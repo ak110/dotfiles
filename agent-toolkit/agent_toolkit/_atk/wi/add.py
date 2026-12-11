@@ -175,7 +175,7 @@ def validate_report_destination(
 def needs_run_skill_report_mark(
     data: dict[str, object], *, source: str | None, question_type: str | None, body: str = ""
 ) -> bool:
-    """run-skillの実行中に新しく保存する作業完了の報告で、本文に`run_skill_report`が無いかを返す。  pyfltr: allow-comment
+    """run-skillの実行中に新しく保存する作業完了の報告で、本文に`run_skill_report`がないかを返す。  pyfltr: allow-comment
 
     印の要否は実行中か、`source`、報告の判定から機械的に決まるため、担当の書き忘れをCLIが補う。
     本文の明示値は`false`も含めて優先する。
@@ -521,8 +521,8 @@ def add_entries(
     `target_repo`を省略（`None`）した場合は、各メッセージのfrontmatterの`target_repo`を必須とし、
     `_wi_sync.repo_lock`取得前に全件の型・非空・解決可否を検証する。
     `submitter_session`はUWI種別のfrontmatterへだけ保存し、回答の通知先としてその会話のセッション状態へファイル名を記録する。
-    `target_branch`はfrontmatterに`target_branch`の無い`target_repo`宛ての項目の宛先の系統とする。
-    系統を登録したrepository宛てで省略した項目はdefault_branchの系統で保存し、登録に無い系統は保存前に拒否する。
+    `target_branch`はfrontmatterに`target_branch`のない`target_repo`宛ての項目の宛先の系統とする。
+    系統を登録したrepository宛てで省略した項目はdefault_branchの系統で保存し、登録にない系統は保存前に拒否する。
     `initial_state`は保存する状態で、`WI_STATE_HOLD`なら保存した時点から自動処理の対象に入れない。
     `WI_STATE_PROCESSING`では`owner`の所有を書き、保存と同時に着手した状態にする。
     `recheck`はAWIへ再確認の冷却期限（ツールが決めた間隔の後）を書く。
@@ -530,7 +530,7 @@ def add_entries(
     作業完了の報告（事後承認型）は回答を待つため、指定どおりの状態で保存する。
     `target_commit`は`target_repo`と`target_branch`の解決結果が一致する項目にだけ記録する。
     `detailed`はAWIへ詳細化済みの印（`detailed: true`）を付け、計画を作る時点の詳細化の対象から外す。
-    `draft_sources`は`messages`と同じ順の原稿の所在で、複数の原稿の時に原稿の内容に由来する警告へ添える。
+    `draft_sources`は`messages`と同じ順の原稿の所在で、複数の原稿のときに原稿の内容に由来する警告へ添える。
     """
     auto_marked: set[str] = set()
     if question_type == QUESTION_TYPE_REPORT and initial_state == WI_STATE_INBOX:

@@ -1,12 +1,12 @@
-"""dotfilesの作業ツリーにcommit時とpush前の検査のhookが無ければ導入する。
+"""dotfilesの作業ツリーにcommit時とpush前の検査のhookがなければ導入する。
 
 pre-commitはprekの検査、pre-pushは配布プラグインのバージョン検査（`make install-plugin-version-hook`と同じ本文）である。
-hookが無いと、エージェントのセッションが設定する`core.hooksPath`の転送は何もせずに終わり、
+hookがないと、エージェントのセッションが設定する`core.hooksPath`の転送は何もせずに終わり、
 検査が何も出さずに省かれ、CIで初めて失敗が見つかる。
 両hookは本リポジトリの検査に必要なため、消えていればupdate-dotfilesのたびに入れ直す（入れない設定は持たない）。
-prekが無い環境はdotfilesを開発に使っていないため、どちらのhookも入れず、案内もしない。
-prekがあって導入できない時は、検査が省かれたままになるため案内する。
-既存のhookは変えない。ユーザーが`core.hooksPath`でGitディレクトリの外にhookを置いている時は、
+prekがない環境はdotfilesを開発に使っていないため、どちらのhookも入れず、案内もしない。
+prekがあって導入できないときは、検査が省かれたままになるため案内する。
+既存のhookは変えない。ユーザーが`core.hooksPath`でGitディレクトリの外にhookを置いているときは、
 その先が他のリポジトリと共有されうるため書き込まず、案内もしない。
 pyfltr: allow-comment
 """

@@ -445,10 +445,10 @@ _EXTRACTION_MODULES = ("agent_toolkit._common.session_record_data", "session_evi
 def _index_version() -> str:
     """派生索引の指紋を、記録ごとの抽出の結果を左右するソースと定数だけから求める。
 
-    本モジュールの推移的なimportを全て辿ると、`wait_summary`などを経て抽出に使わない約200モジュールが入り、
-    関係の無い変更のたびに全記録を解析し直すことになる。そこで、本モジュール、記録の読み取りと呼出しの復元に使う
+    本モジュールの推移的なimportをすべて辿ると、`wait_summary`などを経て抽出に使わない約200モジュールが入り、
+    関係のない変更のたびに全記録を解析し直すことになる。そこで、本モジュール、記録の読み取りと呼び出しの復元に使う
     `_EXTRACTION_MODULES`の推移的なimport、抽出が値だけを使う定数を指紋に含める。
-    importを加える時の判定は`draft_review_rounds_test`の一覧で強制する。pyfltr: allow-comment
+    importを加えるときの判定は`draft_review_rounds_test`の一覧で強制する。pyfltr: allow-comment
     """
     constants = [
         wait_summary.TERMINAL_LINE_PREFIX,
@@ -688,7 +688,7 @@ def period(collected: _Collected, since: datetime, until: datetime) -> dict[str,
         judged = 0
         for fields in receipt.judgments:
             verdict = fields.get("判定")
-            # 原稿の版の往復を数える集計のため、原稿の無い方針段階と投入不要段階の判定は対象外とする。pyfltr: allow-comment
+            # 原稿の版の往復を数える集計のため、原稿のない方針段階と投入不要段階の判定は対象外とする。pyfltr: allow-comment
             if fields.get("確認段階") != "本文" or verdict not in {"合格", "修正要"}:
                 continue
             judged += 1

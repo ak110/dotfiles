@@ -3,7 +3,7 @@
 冷却期限は「決まった時刻まで待つ」手段で、期限の時刻をエージェントが選ばない。
 既知の時刻は根拠（`cooldown_reason`）と一緒に、時刻の分からない外部の出来事は再確認（`cooldown_recheck`）として
 ツールが`RECHECK_INTERVAL_HOURS`後の期限と待ち直した回数を書く。どちらも期限が来れば通常の候補に戻る。
-`frontmatter.serialize_frontmatter`が、期限の無い保存で根拠と回数を除く。
+`frontmatter.serialize_frontmatter`が、期限のない保存で根拠と回数を除く。
 pyfltr: allow-comment
 """
 
@@ -124,7 +124,7 @@ def clear_deadline(data: MutableMapping[str, object]) -> None:
 
 
 def basis_line(data: Mapping[str, object]) -> str | None:
-    """保存結果の表示で、期限の根拠か再確認の回数を1行で返す。期限が無ければNone。  pyfltr: allow-comment"""
+    """保存結果の表示で、期限の根拠か再確認の回数を1行で返す。期限がなければNone。  pyfltr: allow-comment"""
     if data.get("cooldown_until") is None:
         return None
     recheck = data.get(WI_COOLDOWN_RECHECK_KEY)

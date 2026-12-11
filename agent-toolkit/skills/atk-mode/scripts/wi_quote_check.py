@@ -20,7 +20,7 @@ textフェンスの番号付け、文字範囲の数え方、確認回答の記�
 modeはfull、range（1始まり・両端を含むstart/end）、command-args、answerから選び、省略時はfullを使う。
 answerはassistant_contextの質問と全選択肢、user_responseの回答と自由記述を区別して生成する。
 全選択を検証してから引用節を更新し、一致と引用位置を返す。入力不成立と不一致では原稿を変更しない。
-引用節に保存する出所はrecord・line・任意のsequenceである。sourceは取り込み時の読取先として使う。
+引用節に保存する出所はrecord・line・任意のsequenceである。sourceは取り込みときの読取先として使う。
 取り込みの一致表示は各フェンスに選択したイベントの位置を示す。`--source`との比較は各フェンスに一致する全候補を示す。
 """
 

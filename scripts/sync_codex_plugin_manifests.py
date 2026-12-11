@@ -2,7 +2,7 @@
 
 `scripts/sync_generated_files.py`がプロジェクト環境で起動する。
 生成と検査の処理は`pytools/_internal/codex_plugin_manifests.py`が持ち、本ファイルは引数の解釈と終了コードだけを持つ。
-`--check`は派生JSONを変更せず、差が無ければ終了コード0、差があれば差の相対パスと種類を標準エラーへ出力して1を返す。
+`--check`は派生JSONを変更せず、差がなければ終了コード0、差があれば差の相対パスと種類を標準エラーへ出力して1を返す。
 """
 
 import argparse

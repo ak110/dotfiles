@@ -64,7 +64,7 @@ class View:
     def inherited(self, ident: str) -> tuple[str | None, bool]:
         """取り下げた伝言が置き換えていた配達済みの指示と、続けて守る指示だったか。  pyfltr: allow-comment
 
-        取り下げた置き換えが、さらに取り下げた置き換えを指す時は、配達済みの指示まで遡る。
+        取り下げた置き換えが、さらに取り下げた置き換えを指すときは、配達済みの指示まで遡る。
         """
         replaced: str | None = ident
         keep = False
@@ -140,7 +140,7 @@ def first_marks(private_notes: pathlib.Path, revision: str = "HEAD") -> dict[str
 
 
 def _confirmed(private_notes: pathlib.Path) -> bool:
-    """手元の履歴がpush済みか。remoteが無ければ手元の履歴が唯一の履歴である。  pyfltr: allow-comment"""
+    """手元の履歴がpush済みか。remoteがなければ手元の履歴が唯一の履歴である。  pyfltr: allow-comment"""
     if not wi_sync.has_remote(private_notes):
         return True
     return git_command.optional_stdout(["merge-base", "--is-ancestor", "HEAD", "@{u}"], private_notes) is not None
@@ -164,7 +164,7 @@ def post(
     """伝言を共有の受付へ書き、commitしてpushする。  pyfltr: allow-comment
 
     `target`（取り消しか置き換えの対象）は、取得し直した受付の伝言か`known`（このホストの契約に残る指示）にあり、
-    まだ取り消されていない時だけ受け付ける。満たさなければ`ValueError`で何も書かない。
+    まだ取り消されていないときだけ受け付ける。満たさなければ`ValueError`で何も書かない。
     remoteとの通信の失敗では手元の受付で照合してcommitを残し、`pushed=False`で返す（次の同期で送る）。
     """
     stem = new_stem()
@@ -197,7 +197,7 @@ def _check_target(messages: Mapping[str, Mapping[str, Any]], target: str, known:
 
 
 def claim(private_notes: pathlib.Path, owner: str, *, now: float) -> View | None:
-    """取得し直した受付のうち、まだ印の無い伝言へ自分の印をpushし、push済みの履歴の最初の印を返す。  pyfltr: allow-comment
+    """取得し直した受付のうち、まだ印のない伝言へ自分の印をpushし、push済みの履歴の最初の印を返す。  pyfltr: allow-comment
 
     取り消しか置き換えの対象になった伝言には取り下げの印、他は配達の印を書く。
     手元の履歴がpush済みと確かめられなければNoneを返す（自分の印が最初かを決められないので、次の点検で確かめ直す）。
@@ -227,7 +227,7 @@ def claim(private_notes: pathlib.Path, owner: str, *, now: float) -> View | None
         if written:
             mutation.commit(f"process-loop: 伝言の印{len(written)}件", written)
         elif git_sync.pending_commit_count(private_notes):
-            # 前の点検でpushできなかった印を送る。送る物が無い点検ではpushしない。  # pyfltr: allow-comment
+            # 前の点検でpushできなかった印を送る。送る物がない点検ではpushしない。  # pyfltr: allow-comment
             wi_sync.push_pending_commits(private_notes)
         if not _confirmed(private_notes):
             return None

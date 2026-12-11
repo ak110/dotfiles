@@ -46,7 +46,7 @@ class ReferencingProcess:
 
     `values`はplugin実体を指し得る値（作業ディレクトリ、実行ファイル、command lineの各要素、`CLAUDE_PLUGIN_ROOT`、
     `VIRTUAL_ENV`）である。
-    `complete`は、これらの値を全て取得できたかを示す。
+    `complete`は、これらの値をすべて取得できたかを示す。
     """
 
     pid: int

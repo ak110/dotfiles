@@ -11,7 +11,7 @@ run-skillが保持する元の実行入力・会話・時間予算は、[共有�
 - `whole_contract_notified`: 委譲先の主体ごとに、最後の案内で使った全体作業契約の比較用SHA-256を保持する。
   PreToolUseの`work_contract.delegated_notice`が`whole_contract_launch`の比較用SHA-256を原本と照合する。
   比較範囲は「[作業契約の読込](read-triggers-contract.md)」を参照。
-  案内は最終出力へ採用した時に記録し、本文は配送しない。
+  案内は最終出力へ採用したときに記録し、本文は配送しない。
   compactのSessionStartがこの記録を削除する。
   セッション状態と同じ寿命で保持する。
 - `exec_review_receipt_sources`: 実行レビューの終了行が指定した取得資料と、主体が取得した資料の識別情報を保持する。
@@ -25,7 +25,7 @@ run-skillが保持する元の実行入力・会話・時間予算は、[共有�
   Claude CodeのFunction hook（[internals-session-state-function-hooks.md](internals-session-state-function-hooks.md)）は、`send_to_user`の成功応答を書いた後、同じキーと形式でプラグイン状態へ記録する。
   この記録はPythonのhookのセッション状態とは別のファイルにある。
 - `whole_contract_launch`: 委譲先が起動時に受け取った全体作業契約の所在と本文識別子（起動の本文の`kind="work-contract-reference"`の要素が示す本文識別子）。
-  最初の判定で`agents_server`の登録簿の起動本文から求めて保持し、登録簿にまだ無いsessionは記録せず次の操作で求め直す。
+  最初の判定で`agents_server`の登録簿の起動本文から求めて保持し、登録簿にまだないsessionは記録せず次の操作で求め直す。
   節を比較する場合は、起動時の「目的」と「守る制約」を合わせたSHA-256も保持する。
   起動本文の契約参照に原本の絶対パスとSHA-256がそろわない場合は空の値を記録し、更新を案内しない。
   セッション状態と同じ寿命で保持する。

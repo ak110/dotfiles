@@ -48,14 +48,14 @@ pyfltrの公開ツールは`build_server`が登録する11件である。
   MCPのstdoutへは書かず、ログを標準エラーへ向ける
 - 任意の改善候補: 公開される説明は`description=`の文字列だけで、引数の意味、組み合わせ条件、省略時の動作はクライアントへ届かないdocstringにある。
   例として`grep`の`max_count`の0の意味、`replace`の`within`と文脈行数の組み合わせ、`config`の`action`ごとの必須引数がある。
-  全ツールの引数に説明が無い。
-  `run`の`mode`、`replace_history`と`config`の`action`は文字列型で列挙値がスキーマに無い。
+  全ツールの引数に説明がない。
+  `run`の`mode`、`replace_history`と`config`の`action`は文字列型で列挙値がスキーマにない。
   `show_run_output`は出力ログの全文、`show_run_diagnostics`は指定コマンドの診断の全件を返し、範囲・件数の指定と省略の通知を持たない。
   annotationsは全ツールで未設定で、書き込みを伴う`replace_undo`と`config`の説明は書き換えを明示しない。
   説明の言語が日本語と英語で混在する。
   instructionsは未設定である
 - 仕様上の是正: 確定した該当なし。
-  未確定として、workerプロセスからの結果JSONの読み取りに例外処理が無く、外部ツールがファイル記述子1へ直接書いた場合は汎用のエラー本文になる可能性がある（プロトコル違反ではない）。
+  未確定として、workerプロセスからの結果JSONの読み取りに例外処理がなく、外部ツールがファイル記述子1へ直接書いた場合は汎用のエラー本文になる可能性がある（プロトコル違反ではない）。
   子プロセスの標準出力が常に取り込まれるかは確認していない
 
 ## agent-basics/skills/design-standards/SKILL.md：ホスト固有の条件：2026年10月13日

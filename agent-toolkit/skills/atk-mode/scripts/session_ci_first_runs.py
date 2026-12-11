@@ -77,7 +77,7 @@ def _created(run: dict[str, Any]) -> datetime.datetime | None:
 
 
 def _commit_time(run: dict[str, Any]) -> datetime.datetime | None:
-    """commitの日時。欠けているか時差の無い値・解釈できない値はNone。  pyfltr: allow-comment"""
+    """commitの日時。欠けているか時差のない値・解釈できない値はNone。  pyfltr: allow-comment"""
     commit = run.get("head_commit")
     value = commit.get("timestamp") if isinstance(commit, dict) else None
     try:

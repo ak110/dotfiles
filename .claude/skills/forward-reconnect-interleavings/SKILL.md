@@ -1,5 +1,5 @@
 ---
-verified-digest: a3691bc7c60b5fb7463b2aeec5a62a81cdec32eab85b84960e0f47fa5c69be29
+verified-digest: e9f6f327c7513a2b3a65ac78058c96235bb06f20f2cfb0d69cc0127598d410af
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -21,7 +21,7 @@ verifies:
 # 転送プロセスの再接続と受付世代の切替の網羅検査
 
 `agent-toolkit/agent_toolkit/_agents_server/service_forward_reconnect_interleaving_test.py`は、転送プロセスの再接続の有界の網羅検査である。
-実際の`forward`・`ensure_service`・`GenerationRegistry`を動かし、転送プロセスの手順と環境の出来事の全ての合流を、選択を記録して再実行する深さ優先の探索で列挙する。
+実際の`forward`・`ensure_service`・`GenerationRegistry`を動かし、転送プロセスの手順と環境の出来事のすべての合流を、選択を記録して再実行する深さ優先の探索で列挙する。
 検証の作り方と追従の一般の手順は`agent-basics:formal-verification`にある。
 
 ## 実行
@@ -38,7 +38,7 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
   逆に、後発が生存する先発（常駐）を生存と判定できずに（アクセス拒否など）その記録を上書きした場合も検査する。
   常駐の`ServiceCoordinator.tick`による受付の取り戻しを、後発の終了処理（`withdraw_idle`、`remove_ready`、終了）と強制終了の各区切りへ入れた6通りである。
   後発の終了後に旧版の世代の`GenerationRegistry.restore`が受付を戻す場合も検査する。
-  後発の終了（`exit`）を先頭に固定し、その後の`restore`・`remove_ready`・`retire`の全ての並び（6通り）について、`exit`の前を含む5か所の区切りのどれか1つへ常駐の点検を入れた30通りである。
+  後発の終了（`exit`）を先頭に固定し、その後の`restore`・`remove_ready`・`retire`のすべての並び（6通り）について、`exit`の前を含む5か所の区切りのどれか1つへ常駐の点検を入れた30通りである。
   各順序の末尾でも必ず点検する。
   `exit`の前の点検は、後発の生存中に受付を変えないことを確かめる。
   プロセスの生死は代用する。
@@ -57,7 +57,7 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 | 旧世代A | `A.close`、`A.retire`、`A.exit` | `service.run`の受付終了と接続の切断、`finally`の`GenerationRegistry.retire`、プロセス終了 |
 | 別の処理 | `holder.acquire`、`holder.release` | `startup.lock`の保持と解放 |
 
-- 1手順は、転送プロセスが次の区切りへ着くまでに実行する全ての処理（登録簿の読み書き、予約、起動）か、環境の1つの出来事である。
+- 1手順は、転送プロセスが次の区切りへ着くまでに実行するすべての処理（登録簿の読み書き、予約、起動）か、環境の1つの出来事である。
   登録簿の操作はそれぞれ`agents_generation_index`のロック区間で不可分になる。
   転送プロセスが区切りの間に行う登録簿の読み取りと、その後の接続の間には出来事が入り、古い読み取りで接続する順序も列挙される。
 - 環境の出来事の順序はシナリオごとに固定し、転送プロセスの手順とだけ合流させる。
@@ -68,7 +68,7 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
   - `late-publish`: Bの準備後、`A.close`と`A.exit`の間にBが公開される。
     旧コードを再予約せず、新しい公開先へ切り替える。
   - `switch-shutdown`: `switch`の後に`holder.acquire`、`B.close`、`B.exit`、`holder.release`。
-  - `new-style-switch-shutdown`: `switch-shutdown`と同じ順序で、切替後にホスト要求への応答が無い。
+  - `new-style-switch-shutdown`: `switch-shutdown`と同じ順序で、切替後にホスト要求への応答がない。
 - 前提:
   - 配布ルートRから計算するコード識別子はAである（`code_identity`を固定する）。
     Bの登録簿のrootはRで、Bの実際のコードは別の場所にある（同じバージョン番号でコードが異なる開発中の配布物と、WIの順序固定の再現と同じ形）。
@@ -77,9 +77,9 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
     起動は同期的にreadyを書き、直後のpingに応答する。
     公開を見送る経路（`DEFER_PUBLISH_ENV`）で動かすため、起動した代替サービスの公開は列挙しない。
   - 通常の場面では、接続後のホスト要求への応答で進捗が進む場合を模擬する。
-    `new-style-switch-shutdown`では、成功したinitializeの再送もホスト要求への応答も無い場合を模擬し、進捗を加えない。
+    `new-style-switch-shutdown`では、成功したinitializeの再送もホスト要求への応答もない場合を模擬し、進捗を加えない。
     `attach`と受信の本体、終了を待つ間の実時間は代用する。
-  - 接続先が接続を閉じず、残る出来事も無ければ、ホストの入力終了で転送プロセスを終える。
+  - 接続先が接続を閉じず、残る出来事もなければ、ホストの入力終了で転送プロセスを終える。
   - 範囲は、旧世代1つ、新世代1つ、別の処理による起動ロックの保持1回、転送プロセス1つである。
 
 ## 性質と害
@@ -87,12 +87,12 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 性質は、WI 20261130-021716-001の反映内容と完成条件、`forward`の再接続のコメント、commit `01e31f5c1`の説明から導いた。
 文面は、実装を担当していない別の担当が契約と照らしてレビューし、指摘に沿って`switch-shutdown`と、ホストの入力終了の前提を加えた。
 
-| 性質 | 破れた時の害 |
+| 性質 | 破れたときの害 |
 | --- | --- |
 | 性質1（退役したコードを予約しない）: 受付先が公開済みで接続できる間、転送プロセスは代替サービスを起動しない。`switch`と`late-publish`では、Aを再予約せず（登録簿のAのepochがBを超えない）、再接続先と最後の受付先はBである | 退役した旧コードが稼働中の新世代から受付先を取り戻し、新旧の世代が並行して受け付ける |
-| 性質2（閉じた公開先からの復旧）: 受付先が接続口を閉じて終了した後は、転送プロセスは代替サービスを1回だけ起動し、その代替へ接続する | 公開先の終了で、その会話の`agents_server`のツールが全て使えなくなる |
+| 性質2（閉じた公開先からの復旧）: 受付先が接続口を閉じて終了した後は、転送プロセスは代替サービスを1回だけ起動し、その代替へ接続する | 公開先の終了で、その会話の`agents_server`のツールがすべて使えなくなる |
 | 性質1・2共通: 転送プロセスは終了コード0で終わる | 同上 |
-| 性質3（停止しない）: 転送プロセスが待つ出来事も、環境の次の出来事も無い状態に至らない | 転送プロセスが応答を返さず止まる |
+| 性質3（停止しない）: 転送プロセスが待つ出来事も、環境の次の出来事もない状態に至らない | 転送プロセスが応答を返さず止まる |
 | 性質4（受付先を戻さない）: 公開済みの受付先は、更新候補の再予約と通常接続の索引予約のどの順序でも、最後に公開した世代から変わらない | 性質1と同じ（予約だけで受付先が旧世代へ戻る） |
 | 性質5（同世代の生存する先発を守る）: 同じ世代の後発は、先発を生存と判定できる間はその発見記録を上書きできず、先発の遅れた後処理は後発の記録を消さない | 生存する先発の記録が失われて接続先を見失うか、後発の記録が消えて稼働中の受付先を見失う |
 | 性質6（上書きされた常駐の取り戻し）: 後発が先発を生存と判定できずに（アクセス拒否など）発見記録を上書きした場合、上書きされた常駐は、後発の生存中は記録を変えず、後発の終了後の点検で受付と発見記録を取り戻し、後発の遅れた終了処理はそれを消さない | 受付が終了したプロセスを指したまま残り、照会と停止が失敗し、常駐の自動再開の監視も止まる |
@@ -104,24 +104,24 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 性質6は`test_resident_reclaims_same_generation_only_after_duplicate_exits`が判定する。
 性質7は`test_resident_reclaims_from_older_generation_in_every_order`が判定する。
 
-生存の判定は代用し、全ての主体が同じ名前空間で動く前提とする（`process_visible`は`process_alive`と同じ値を返す）。
+生存の判定は代用し、すべての主体が同じ名前空間で動く前提とする（`process_visible`は`process_alive`と同じ値を返す）。
 名前空間の違う後発が先発を生存と判定できない原因は、`_common/service_alive.py`の印（flock）で除いた。
 その印の判定と、名前空間の違う記録への`ensure_service`の扱いは、`service_acceptance_namespace_test.py`の単体の試験が確かめる。
 
 ## 結果
 
-実装に検査を同期した後は、全シナリオで違反は無い。
+実装に検査を同期した後は、全シナリオで違反はない。
 
 | シナリオ | 順序の数 | 結果の分布 |
 | --- | --- | --- |
-| `switch` | 6 | 全て終了コード0、起動なし |
-| `shutdown` | 6 | 全て終了コード0、起動1回 |
-| `unlocked-shutdown` | 4 | 全て終了コード0、起動1回 |
-| `late-publish` | 28 | 全て終了コード0、起動なし |
-| `switch-shutdown` | 78 | 全て終了コード0、起動1回 |
-| `new-style-switch-shutdown` | 78 | 全て終了コード0、起動1回 |
+| `switch` | 6 | すべて終了コード0、起動なし |
+| `shutdown` | 6 | すべて終了コード0、起動1回 |
+| `unlocked-shutdown` | 4 | すべて終了コード0、起動1回 |
+| `late-publish` | 28 | すべて終了コード0、起動なし |
+| `switch-shutdown` | 78 | すべて終了コード0、起動1回 |
+| `new-style-switch-shutdown` | 78 | すべて終了コード0、起動1回 |
 
-性質7の30通りは全て、最後の点検で常駐の世代が受付先に戻り、退役の印が無い（2026-12-10、合計49件の試験が成功）。
+性質7の30通りはすべて、最後の点検で常駐の世代が受付先に戻り、退役の印がない（2026-12-10、合計49件の試験が成功）。
 
 検査が働くことは、作業ツリーのコードへ次の変異を一時的に適用して確かめてから戻した。
 
@@ -145,13 +145,13 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 
 反例は、手順の名前の列である。
 各手順を実際のコードで起こりうるかを確かめ、起こらない手順があれば検査の枠組み（シナリオの順序、代用、前提）の誤りとして直す。
-全て起こりうる場合は、`agent-basics:bugfix/SKILL.md`に従う。
+すべて起こりうる場合は、`agent-basics:bugfix/SKILL.md`に従う。
 性質を変えるのは、意図した契約の変更の根拠（docstring、設計資料、試験、commitの説明）がある場合だけにする。
 
 ## 追従
 
 - 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
   確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/forward-reconnect-interleavings/SKILL.md`で記録を進める。
-- `forward`か`ensure_service`へ新しい待ち・接続・ロックを足した時は、代用の関数を区切りとして手順へ加える。
+- `forward`か`ensure_service`へ新しい待ち・接続・ロックを足したときは、代用の関数を区切りとして手順へ加える。
   区切りにしない処理の中の順序は列挙されない。
-- 受付世代の切替に新しい出来事（例えば`restore`による受付先の戻し）を足した時は、シナリオへ加える。
+- 受付世代の切替に新しい出来事（例えば`restore`による受付先の戻し）を足したときは、シナリオへ加える。

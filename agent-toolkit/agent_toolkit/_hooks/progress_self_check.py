@@ -107,7 +107,7 @@ def answered_wi_notice(session_id: str) -> str:
 
 
 def _orphan_worktree_notice(cwd: object, now: float) -> tuple[str, str]:
-    """登録外worktreeの件数の案内と、一覧を取得できなかった時の診断（詳細）を返す。 pyfltr: allow-comment"""
+    """登録外worktreeの件数の案内と、一覧を取得できなかったときの診断（詳細）を返す。 pyfltr: allow-comment"""
     if not isinstance(cwd, str) or not pathlib.Path(cwd).is_absolute():
         return "", ""
     try:

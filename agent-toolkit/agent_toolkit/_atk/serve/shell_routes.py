@@ -104,7 +104,7 @@ def register_error_handlers(app: quart.Quart) -> None:
 
     @app.errorhandler(subprocess.CalledProcessError)
     async def git_error(error: subprocess.CalledProcessError) -> tuple[quart.Response, int]:
-        # WI変更はローカル書込みの後にgit add・commitする。読み取りや明示同期の失敗と区別し、
+        # WI変更はローカル書き込みの後にgit add・commitする。読み取りや明示同期の失敗と区別し、
         # 保存前の検証で起きたGitエラーを保存済みと誤表示しない。
         command = error.cmd
         mutation = quart.request.path.rsplit("/", 1)[-1]
@@ -187,7 +187,7 @@ def register_shell_routes(app: quart.Quart) -> None:
 
     @app.get("/static/<name>.js")
     async def javascript(name: str) -> quart.Response:
-        # 3画面のESモジュールは全て同じ方式で配信する。モジュールは相対パスで互いを読み込み、
+        # 3画面のESモジュールはすべて同じ方式で配信する。モジュールは相対パスで互いを読み込み、
         # リクエストごとに変わる値はHTMLのJSONブロックから読むため、本文をリクエストごとに書き換えない。  pyfltr: allow-comment
         body = assets.SCRIPTS.get(f"{name}.js")
         if body is None:

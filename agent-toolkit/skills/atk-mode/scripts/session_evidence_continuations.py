@@ -40,10 +40,10 @@ INFRA_RESUME_PATTERN = re.compile(
     r"\A(?:直前のturnはモデルの過負荷|直前のturnは\S+の利用上限|"
     r"直前のturnはClaudeの接続の失敗|" + re.escape(_CODEX_PROVIDER_CONTINUE) + ")"
 )
-# 完了を示した返却の後の追送は、継続を求める語を含む時だけ新しい作業と区別できない。  # pyfltr: allow-comment
+# 完了を示した返却の後の追送は、継続を求める語を含むときだけ新しい作業と区別できない。  # pyfltr: allow-comment
 CONTINUATION_CUE = re.compile(r"続け|続行|完遂|再開|最後まで|残り|残工程|未完了|途中")
 _CUE_NEGATION = re.compile(r"(?:続け|続行|再開)(?:せず|ず|ないで|しないで|不要)|だけ教えて|状況だけ|進捗だけ")
-# 未完了の返却への追送は、本文全体が対象を特定しない継続の命令だけの時に継続指示とする。  # pyfltr: allow-comment
+# 未完了の返却への追送は、本文全体が対象を特定しない継続の命令だけのときに継続指示とする。  # pyfltr: allow-comment
 # 継続の語を含んでも別の対象や引用を伴う追送は前の返却の続きと確かめられないため判別不能へ倒す。  # pyfltr: allow-comment
 _PURE_CONTINUE = re.compile(
     r"(?:(?:では|じゃあ|はい|了解|OK)[、。,]?)?"
@@ -237,7 +237,7 @@ def _claude_turns(path: pathlib.Path, turn_seq: int) -> list[Turn] | None:
     """配送ごとの区間を、前の区間の終わりの観測で新しいturnか実行中の追加指示へ分ける。  pyfltr: allow-comment
 
     終わりの観測は直前のassistant行の`end_turn`の停止理由かAPIエラーの行とする。
-    道具の結果を待つ間とその直後の配送は追加指示とし、どちらの観測も無い配送はturn数が合う側へ寄せる。
+    道具の結果を待つ間とその直後の配送は追加指示とし、どちらの観測もない配送はturn数が合う側へ寄せる。
     どちらに寄せてもturn数が合わなければ境界を確定できないとしてNoneを返す。
     道具を待つ間に終わったturnの後の配送は追加指示と区別できないため、turn数が合わない限り除外される。
     """

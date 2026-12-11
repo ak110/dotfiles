@@ -2,7 +2,7 @@
 
 ## Claude Codeで再開する条件
 
-Claude Codeのメインエージェントでは、agent-toolkitの`hooks/usage_limit_resume.ts`（Function hooks module）が、利用上限に当たった時に同じ会話への再開プロンプトを予約し、解除予定時刻の後に投入する。
+Claude Codeのメインエージェントでは、agent-toolkitの`hooks/usage_limit_resume.ts`（Function hooks module）が、利用上限に当たったときに同じ会話への再開プロンプトを予約し、解除予定時刻の後に投入する。
 Remote Controlの接続によらず対象で、`agents_server`の委譲先と、`agentId`を持つサブエージェントのターンは対象外である。
 別のターンが始まると予約は取り消される。
 `atk run-skill`の会話では予約しない。

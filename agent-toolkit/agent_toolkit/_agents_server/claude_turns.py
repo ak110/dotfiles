@@ -66,7 +66,7 @@ class ClaudeTurns(ClaudeRuntime):
         child_delivery: ChildCompletionDelivery | None = None,
     ) -> None:
         # 管理サービスの配布物と子が再読込する役割資源は寿命が異なるため、最新の参照先を入力へ添える。  pyfltr: allow-comment
-        # managerの前置は差し替え、前置の無い入力へは再読込後の本文が未送達の時だけ追記する。  pyfltr: allow-comment
+        # managerの前置は差し替え、前置のない入力へは再読込後の本文が未送達のときだけ追記する。  pyfltr: allow-comment
         prefix = None
         root = reloader.plugin_path
         if root is not None and (root != plugin_roots.SERVER_PLUGIN_ROOT or reloader.updated):
@@ -209,7 +209,7 @@ class ClaudeTurns(ClaudeRuntime):
             return iterator
         if command_kind == "effort":
             try:
-                # Python SDK 0.2.179に公開setterが無いため、CLIの既存制御プロトコルを所有キューから送る。
+                # Python SDK 0.2.179に公開setterがないため、CLIの既存制御プロトコルを所有キューから送る。
                 # 起動時の--effortを重ねるだけでは、CLIが自発的に始める次turnへ反映できない。
                 await client._query._send_control_request(  # pylint: disable=protected-access
                     {"subtype": "apply_flag_settings", "settings": {"effortLevel": prompt}}

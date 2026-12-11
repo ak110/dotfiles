@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-# JSONの組込み型と許可したSDK型だけを受理し、同名の派生型を混ぜない。
+# JSONの組み込み型と許可したSDK型だけを受理し、同名の派生型を混ぜない。
 # pylint: disable=unidiomatic-typecheck
 import asyncio
 import dataclasses

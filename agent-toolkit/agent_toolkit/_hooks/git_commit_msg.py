@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 # 1回のcommitでGitは全hook名ぶんこのモジュールを起動し、多くは既存hookへの転送だけで終わる。  # pyfltr: allow-comment
-# commit本文の検査と一時リポジトリの判定だけが使う依存は、使う時まで読み込まない。  # pyfltr: allow-comment
+# commit本文の検査と一時リポジトリの判定だけが使う依存は、使うときまで読み込まない。  # pyfltr: allow-comment
 lazy import psutil
 
 from agent_toolkit._common import commit_hook_environment, inherited_venv, process_scan

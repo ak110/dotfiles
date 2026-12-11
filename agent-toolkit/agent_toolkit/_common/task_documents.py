@@ -117,7 +117,7 @@ def find_role_document(plugin_root: pathlib.Path, name: str) -> pathlib.Path | N
 
 
 def require_role_document(plugin_root: pathlib.Path, role: str) -> pathlib.Path:
-    """役割名に対応する`<役割名>.subagent.md`を返す。無ければ探した置き場所を示して失敗する。"""
+    """役割名に対応する`<役割名>.subagent.md`を返す。なければ探した置き場所を示して失敗する。"""
     document = find_role_document(plugin_root, role + TASK_DOCUMENT_SUFFIX)
     if document is None:
         raise ValueError(f"役割文書が存在しない: {role_document_directory(plugin_root)}に{role}.subagent.mdが無い")

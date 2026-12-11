@@ -31,11 +31,11 @@
 
 統合の結果は`atk lane report --record <所有登録> --file <報告のJSON>`の`integrated`で報告する（形は`--schema`で確かめる）。
 `integrated_head`は統合後の統合先branchの先端、`head`は`--reviewed-head`の承認HEADではなく報告時点のレーンのbranchの先端とする。
-`outcome`は、保存した計画ファイル名（入力と同じ順序で重複なし。計画なしで進行中のレーンは空）、adopt・rejectしたWI、adoptを延期したAWIと実装commit（実装差分が無ければ空文字列）、エージェント向け文書とする。
+`outcome`は、保存した計画ファイル名（入力と同じ順序で重複なし。計画なしで進行中のレーンは空）、adopt・rejectしたWI、adoptを延期したAWIと実装commit（実装差分がなければ空文字列）、エージェント向け文書とする。
 `outcome.agent_docs`は、統合先worktreeで`atk run-script agent-doc-changes -- <統合前HEAD> <統合後のHEAD>`を単独実行して終了コード0で得たJSON配列とする。
 `マージなし`と集約の代表以外のレーンは空配列とする（合成候補の文書は代表の報告が含む）。
-統合前HEADは所有登録の`.integration.new_base`（手動統合で所有登録に無い場合は手動統合直前の統合先HEAD）とする。
-`outcome.agent_docs_total`は、今回分と前回までの累積（初回は空）の重複の無い和集合とし、再統合と交代では前回受理済みの報告から取り、取れなければ委譲元へ求める。
+統合前HEADは所有登録の`.integration.new_base`（手動統合で所有登録にない場合は手動統合直前の統合先HEAD）とする。
+`outcome.agent_docs_total`は、今回分と前回までの累積（初回は空）の重複のない和集合とし、再統合と交代では前回受理済みの報告から取り、取れなければ委譲元へ求める。
 
 報告を保存したら、最終応答には次の形式だけを返す。
 

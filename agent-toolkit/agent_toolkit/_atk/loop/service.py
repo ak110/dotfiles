@@ -5,7 +5,7 @@
 unitは`WantedBy=default.target`とlingerにより、PCの再起動後にログインを待たずに起動する。
 異常終了（強制終了を含む）は`Restart=on-failure`で起動し直す。スーパーバイザーの状態はファイルにあるので、起動し直したスーパーバイザーが続きから動く。
 `atk wi process-loop stop`による終了は終了コード0なので、systemdは起動し直さない。
-オーケストレーターが続けて止まった時はスーパーバイザーが終わらずに休止して再び試すので（`supervisor.py`の`FAILURE_PAUSE_SECONDS`）、systemdの起動し直しに頼らない。
+オーケストレーターが続けて止まったときはスーパーバイザーが終わらずに休止して再び試すので（`supervisor.py`の`FAILURE_PAUSE_SECONDS`）、systemdの起動し直しに頼らない。
 
 unitの`ExecStart`はログインシェルの`atk`を使う。配布物のパス（`releases/<ハッシュ>/`）は更新で退役するため書かない。
 `KillMode=process`にするのは、スーパーバイザーが起動したagents_server（ホストの全会話が共有する）と担当のCLIを、
@@ -128,7 +128,7 @@ def in_service(pid: int) -> bool:
 
 def _state_directory() -> pathlib.Path:
     # スーパーバイザーの部品は設定のモジュールを読む。  # pyfltr: allow-comment
-    # 設定の保存から呼ばれる時の循環を避けて、使う時だけ読む。  # pyfltr: allow-comment
+    # 設定の保存から呼ばれるときの循環を避けて、使うときだけ読む。  # pyfltr: allow-comment
     from agent_toolkit._atk.loop import runner  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
     return runner.root()
@@ -150,7 +150,7 @@ def saving(value: str) -> Generator[Restore]:
 
     サービスの操作と設定の書き込みを同じ排他の中で行い、画面・CLI・SSH先の保存が重なっても、
     最後に成功した保存の値とサービスの状態をそろえる。別の保存が進行中なら待たずに`ActionableError`を送出する。
-    返す操作は、設定の書き込みに失敗した時に呼出元がサービスを戻すために使う。  pyfltr: allow-comment
+    返す操作は、設定の書き込みに失敗したときに呼出元がサービスを戻すために使う。  pyfltr: allow-comment
     """
     global _deadline  # noqa: PLW0603  # pylint: disable=global-statement
     lock_path = _state_directory().parent / "service.lock"
@@ -329,7 +329,7 @@ def _require_login_atk() -> None:
 
 
 def _require_linger() -> None:
-    """再起動後にログイン無しで起動させるため、lingerを有効にする。sudoが要る時は案内して止める。  pyfltr: allow-comment"""
+    """再起動後にログインなしで起動させるため、lingerを有効にする。sudoが要るときは案内して止める。  pyfltr: allow-comment"""
     user = getpass.getuser()
     state = _run(["loginctl", "show-user", user, "--property=Linger", "--value"])
     if state.returncode == 0 and state.stdout.strip() == "yes":

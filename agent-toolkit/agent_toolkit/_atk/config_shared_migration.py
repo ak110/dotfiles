@@ -22,8 +22,8 @@ _REPOSITORIES = "repositories"
 def shared_write_path() -> pathlib.Path | None:
     """共有設定の保存先を返す。  pyfltr: allow-comment
 
-    private-notesにremoteが無い時も同じファイルへ書き、同期はremoteができてから行う。
-    private-notesが無いかGitの作業ツリーでない時は`None`を返し、呼び出し元は端末側へ書く。
+    private-notesにremoteがないときも同じファイルへ書き、同期はremoteができてから行う。
+    private-notesがないかGitの作業ツリーでないときは`None`を返し、呼び出し元は端末側へ書く。
     """
     return _settings.shared_storage_path()
 

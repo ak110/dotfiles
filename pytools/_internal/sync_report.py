@@ -113,7 +113,7 @@ def write_finish(
 def write_post_apply(run_id: str, post_apply: dict[str, Any]) -> None:
     """post-apply段の結果を記録する。
 
-    `chezmoi apply`を単独で実行した場合は`update-dotfiles`の記録が無いため、
+    `chezmoi apply`を単独で実行した場合は`update-dotfiles`の記録がないため、
     post-apply段の結果だけを持つ記録を新規に書く。書式のバージョンと実行識別子は、
     消費側が記録の形式と出所を判定するために併せて書く。
     """

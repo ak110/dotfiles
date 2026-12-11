@@ -335,7 +335,7 @@ def shared_settings_path(*, fetch_if_stale: bool = False) -> pathlib.Path | None
         return None
     if fetch_if_stale:
         # background_syncは同期を経て本モジュールの定数を読み返すため、遅延importを無効にした実行でも  # pyfltr: allow-comment
-        # 循環しないよう、定数の定義を終えた後の呼び出し時に読む。  # pyfltr: allow-comment
+        # 循環しないよう、定数の定義を終えた後の呼び出しときに読む。  # pyfltr: allow-comment
         from agent_toolkit._atk.wi import background_sync  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,cyclic-import
 
         background_sync.schedule_if_stale(root)
@@ -345,7 +345,7 @@ def shared_settings_path(*, fetch_if_stale: bool = False) -> pathlib.Path | None
 def shared_storage_path() -> pathlib.Path | None:
     """共有する値の保存先を返す。  pyfltr: allow-comment
 
-    private-notesが無いかGitの作業ツリーでない端末は共有先が無いため`None`を返す。
+    private-notesがないかGitの作業ツリーでない端末は共有先がないため`None`を返す。
     """
     path = shared_settings_path()
     return path if path is not None and (path.parent / ".git").exists() else None
@@ -585,7 +585,7 @@ def account_identifier(engine: str, raw: object) -> str | None:
 def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[str, dict[str, str]]:
     """`account_settings`の値を検査し、行のキーごとの設定値の表として返す。  pyfltr: allow-comment
 
-    `keep_unknown`は保存済みの表を読む時に使う。
+    `keep_unknown`は保存済みの表を読むときに使う。
     共有設定は版の異なる端末が読み書きするため、新しい版が足したengineの行とキーを検査せずに保ち、
     書き戻しても消さない（共有設定の最上位の未知のキーを読み飛ばすのと同じ扱い）。
     """
@@ -621,7 +621,7 @@ def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[st
 
 
 def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> None:
-    """設定値を検査する。`stored`は保存済みの値を読む時に付け、版の差で増えた項目を拒否しない。  pyfltr: allow-comment"""
+    """設定値を検査する。`stored`は保存済みの値を読むときに付け、版の差で増えた項目を拒否しない。  pyfltr: allow-comment"""
     if key in env_values.SETTING_FILES:
         env_values.parse(value)
     elif key in SETTING_CHOICES:
@@ -692,7 +692,7 @@ def resolve_configured_repositories(*, settings: dict[str, dict[str, Any]] | Non
         repositories = repository_settings() if settings is None else settings
         result = []
         for repo_id, item in repositories.items():
-            # pathの無い共有登録は、この端末にcloneを関連付けるまで巡回しない。  # pyfltr: allow-comment
+            # pathのない共有登録は、この端末にcloneを関連付けるまで巡回しない。  # pyfltr: allow-comment
             if not item["process_loop"] or not item.get("path"):
                 continue
             location = config_repositories.locate(pathlib.Path(item["path"]))
@@ -833,7 +833,7 @@ def raw_mutable_setting(
     未知のキーは`KeyError`を送出する。
 
     `account`は`account_identifier`の形の行のキーで、アカウントごとに値を持てるキーだけが表を引く。
-    アカウントごとに値を持てるキーはホストの保存値を読まず、行に値が無ければ初期値を返す。
+    アカウントごとに値を持てるキーはホストの保存値を読まず、行に値がなければ初期値を返す。
     """
     default = mutable_setting_default(key)
     explicit = runtime_environment.environment().get(config_env_name(key), "")
@@ -861,7 +861,7 @@ def raw_mutable_setting(
 def account_row(
     account: str, *, local: Mapping[str, str] | None = None, shared: Mapping[str, str] | None = None
 ) -> dict[str, str]:
-    """共有設定の`account_settings`から、アカウントの行を返す。行が無ければ空にする。  pyfltr: allow-comment"""
+    """共有設定の`account_settings`から、アカウントの行を返す。行がなければ空にする。  pyfltr: allow-comment"""
     table = raw_mutable_setting("account_settings", local=local, shared=shared)
     return parse_account_settings(table, keep_unknown=True).get(account, {})
 

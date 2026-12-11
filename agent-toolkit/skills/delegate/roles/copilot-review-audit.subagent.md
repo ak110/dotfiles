@@ -31,14 +31,14 @@ writes_worktree: false
 ### 取得
 
 1. Copilot由来は、authorの`__typename`が`Bot`で、loginが大文字小文字を区別せず`copilot`を含むものに限る（login名だけで判定すると人間のアカウントへ返信・解決してしまう）。
-2. レビュー本文は状態（open、closed、merged）を問わず全てのPull Requestから、インラインコメントとthreadは未解決のthreadがあるPull Requestからだけ取得する。
+2. レビュー本文は状態（open、closed、merged）を問わずすべてのPull Requestから、インラインコメントとthreadは未解決のthreadがあるPull Requestからだけ取得する。
    本文だけのレビューもあるため、本文は未解決threadの有無によらず列挙する。
    要修正として残したthreadは未解決のままなので、以降の監査でも取得対象に入る。
 3. 通常は`pending取得結果`の`reviews`と`threads`を使う。
-   受け取れない時は、GraphQLで全Pull Requestの`reviews`と`reviewThreads`（各`author{__typename login}`とthreadの`isResolved`）を、全コレクションの`pageInfo.hasNextPage`がfalseになるまでページングして取得する。
+   受け取れないときは、GraphQLで全Pull Requestの`reviews`と`reviewThreads`（各`author{__typename login}`と`isResolved`）を、`pageInfo.hasNextPage`がfalseになるまでページングして取得する。
 4. インラインコメントは`gh api --paginate 'repos/{owner}/{repo}/pulls/<PR>/comments?per_page=100'`で全ページを取得する。
 5. 各応答はmanaged-tempのJSONファイルへ保存し、件数とdatabaseIdはそこから確かめる。
-   監査の完了とするのは、全てのAPI呼び出しが終了コード0で終わり、pendingの成功かページングの終端を確かめた場合に限る。
+   監査の完了とするのは、すべてのAPI呼び出しが終了コード0で終わり、pendingの成功かページングの終端を確かめた場合に限る。
 
 ### 判定
 

@@ -473,7 +473,7 @@ def reject_saved_plans_root_write(
     *,
     private_notes: pathlib.Path | str | None = None,
 ) -> None:
-    """保存済み計画rootの配下を指すパスへの直接書込みを`ActionableError`で拒否する。 pyfltr: allow-comment
+    """保存済み計画rootの配下を指すパスへの直接書き込みを`ActionableError`で拒否する。 pyfltr: allow-comment
 
     書込補助処理が保存済みのファイルを直接書き換えると、private-notesに所有者のいない未コミット差分が残る。
     """

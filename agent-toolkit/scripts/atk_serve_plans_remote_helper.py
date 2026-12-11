@@ -293,7 +293,7 @@ def _watch_files() -> int:
            "host_info":{"root":..., "home":..., "os_type":..., "os_name":...}}
         - {"type":"upsert","path":..., "name":..., "mtime_epoch":..., "ctime_epoch":...}
         - {"type":"deleted","path":...}
-        - {"type":"ping"}  ※30秒間隔。SSHの切断後は書込みがSIGPIPEを起こすため、生存確認に使う
+        - {"type":"ping"}  ※30秒間隔。SSHの切断後は書き込みがSIGPIPEを起こすため、生存確認に使う
     """
     stop_event = threading.Event()
     observer = _start_observer(stop_event)

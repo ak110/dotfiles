@@ -211,7 +211,7 @@ def run_upgrade_check(
             "使い捨てのGitHub-hosted Windows CIの update-dotfiles-upgrade (windows) ジョブで実行してください。"
         )
     # 名前解決は親のmiseのshimを返し得るため、このスクリプトを起動したuv本体を環境変数`UV`から取る。
-    # uvは0.6.0以降、起動した全ての子プロセスへ`UV`を渡す（https://docs.astral.sh/uv/reference/environment/ ）。
+    # uvは0.6.0以降、起動したすべての子プロセスへ`UV`を渡す（https://docs.astral.sh/uv/reference/environment/ ）。
     uv_path = os.environ.get("UV")
     if not uv_path:
         raise UpgradeCheckError(
@@ -312,7 +312,7 @@ def verify_upgrade_inputs(
     requirement = script_python_requirement(script)
     env.pop("UV_PYTHON", None)
     if platform_name == "windows":
-        # 初期適用が成功しても検証先に管理Pythonが無い場合がある。  # pyfltr: allow-comment
+        # 初期適用が成功しても検証先に管理Pythonがない場合がある。  # pyfltr: allow-comment
         run_command(
             (uv, "python", "install", "--no-bin", "--no-registry", "--", requirement), cwd=checkout, env=env, runner=runner
         )
@@ -433,7 +433,7 @@ def _perform_isolated_upgrade(
     run_command(("git", "clone", "--branch", _BRANCH, bare_repo, checkout), runner=runner)
     env = isolated_environment(home, pathlib.Path(uv_path), platform_name, temp_root)
     verify_upgrade_environment(temp_root.resolve(), env, platform_name)
-    # 更新元のlockに対応するwheelが無いPythonをuvが選ばないよう、初期適用だけ固定する。  pyfltr: allow-comment
+    # 更新元のlockに対応するwheelがないPythonをuvが選ばないよう、初期適用だけ固定する。  pyfltr: allow-comment
     initial_env = dict(env)
     if (pin := old_python_pin(source_repo, old_oid, runner=runner)) is not None:
         initial_env["UV_PYTHON"] = pin

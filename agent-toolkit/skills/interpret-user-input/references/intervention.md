@@ -6,7 +6,7 @@
 | 区分 | 根拠 |
 | --- | --- |
 | `single-inquiry`（単発の照会） | 発話の本文 |
-| `non-changing-request`（判断を変えない追加要求） | 変更が無いことを示す本文の箇所 |
-| `unexplained-refusal`（理由のない拒否・中断） | 直後の発話の本文か、発話が無いこと |
+| `non-changing-request`（判断を変えない追加要求） | 変更がないことを示す本文の箇所 |
+| `unexplained-refusal`（理由のない拒否・中断） | 直後の発話の本文か、発話がないこと |
 | `credential-report`（資格情報の所在の報告） | 発見箇所の位置と、所在ごとの報告UWIか同じ所在の既存報告（値は再掲しない） |
 | `necessary-confirmation`（必要な確認） | 判断に必要だった値 |

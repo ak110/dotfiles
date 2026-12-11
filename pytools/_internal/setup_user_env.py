@@ -1,7 +1,7 @@
 r"""`share/user.env`の値をユーザー環境変数へ反映する（Windowsのみ）。
 
 Linuxでは`~/.bashrc`が`set -a`の下で同じファイルを読み込む。
-Windowsには対応する読み込み経路が無いため、`chezmoi apply`後処理で`HKCU\Environment`へ書き込む。
+Windowsには対応する読み込み経路がないため、`chezmoi apply`後処理で`HKCU\Environment`へ書き込む。
 現在値と異なる値だけを書き込み、書き込んだ場合だけ環境変数の変更を通知する。
 """
 

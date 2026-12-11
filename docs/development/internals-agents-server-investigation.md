@@ -60,7 +60,7 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
    親側が終了を開始した直接の理由は親側の記録にのみ残るため、`parent_connection_log.path`の親CLI接続ログと終了イベント（`exited`・`signal_received`・`process_exited`）の時刻（`at`）を突き合わせる。
 
    `parent_connection_log`が`path`でなく`reason`を返す場合は、親接続ログの所在を特定できないため別の方法で親側の記録を確認する。
-   `unsupported_parent`は`CLAUDECODE`が`1`以外（親がClaude Code以外）、`not_found`はClaude CLIのキャッシュを解決できないか、該当スラッグ配下に起動時刻以前の`mcp-logs-*agents*server*`ログが無いことを示す。
+   `unsupported_parent`は`CLAUDECODE`が`1`以外（親がClaude Code以外）、`not_found`はClaude CLIのキャッシュを解決できないか、該当スラッグ配下に起動時刻以前の`mcp-logs-*agents*server*`ログがないことを示す。
 
    保存場所の報告前にクラッシュした場合（依存解決失敗や起動直後のエラーなど）は、診断ファイルも登録簿の`server_instance`も作られない。
    ランチャーが標準エラーへ出す1行（診断ファイル未作成と推奨操作を含む）が親CLI接続ログに残る唯一の手掛かりとなる。

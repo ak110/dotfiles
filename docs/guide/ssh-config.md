@@ -19,7 +19,7 @@
 ## 生成のしかた
 
 - `~/.ssh/config`: `conf.d/*.conf`をファイル名順に結合し、`localconfig`があれば末尾に追加して毎回上書きする。
-  初回だけ（`config.bk`が無い場合）既存のconfigを`config.bk`へ退避する。
+  初回だけ（`config.bk`がない場合）既存のconfigを`config.bk`へ退避する。
   上書きされるため、configは直接編集せず`localconfig`を使う
 - `~/.ssh/authorized_keys`: `conf.d/authorized_keys`と`local_authorized_keys`の鍵のうち、未登録のものだけを追加する。
   コメントだけが違う鍵は登録済みとして扱う（比較の方法は[SSH設定の生成](../development/operations-chezmoi.md#ssh設定の生成)を参照）。

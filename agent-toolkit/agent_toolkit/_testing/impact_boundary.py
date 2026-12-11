@@ -4,7 +4,7 @@ testscopeは子プロセスの依存を、子が`sitecustomize`で読む記録�
 環境変数を引き継いでも、隔離オプション（`-I`・`-S`・`-E`）、別の仮想環境、`atexit`を実行せずに終わった子（シグナルでの停止など）は記録を書かない。
 本プラグインは試験ごとの起動記録（`impact_launches`）を子孫へ環境変数で引き継ぎ、pytestと子孫の各Pythonに自分の起動を書かせる。
 試験の終わりにpytestから子孫をたどり、記録できない起動（記録の環境変数を外した、隔離オプション、別の仮想環境、multiprocessing、
-シェル・fork・別のプログラム）があるか、たどれたPythonの子孫に起動記録かtestscopeの記録が無ければ、その試験を
+シェル・fork・別のプログラム）があるか、たどれたPythonの子孫に起動記録かtestscopeの記録がなければ、その試験を
 `.testscope/boundary.json`へ残す。Gitの子は本リポジトリのPythonを実行しないため数えない。
 testscopeはファイルの内容だけを比べるため、記録時のGitのファイルモードを`.testscope/modes.json`へ残す。
 CIの記録の実行は`-p agent_toolkit._testing.impact_boundary`で本プラグインを読み、選定（`scripts/ci_pytest_select.py`）は
@@ -124,7 +124,7 @@ def _recorded_pids(out: str | None) -> set[int]:
 
 
 def _descendants_recorded(launches: pathlib.Path, recorded: set[int]) -> bool:
-    """pytestから子孫をたどり、全てに起動記録とtestscopeの記録があり、記録の届かない起動が無いか。  pyfltr: allow-comment"""
+    """pytestから子孫をたどり、すべてに起動記録とtestscopeの記録があり、記録の届かない起動がないか。  pyfltr: allow-comment"""
     root = os.getpid()
     pending, seen = [root], set()
     while pending:

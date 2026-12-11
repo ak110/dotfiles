@@ -115,7 +115,7 @@ def registry_directory(state_root: pathlib.Path | None = None) -> pathlib.Path:
 
 @contextlib.contextmanager
 def registry_lock(session_id: str, *, state_root: pathlib.Path | None = None) -> Generator[None]:
-    """公開・比較更新・掃引をsession単位で直列化する。登録簿の無い7日超の実体だけ掃引が消す。  pyfltr: allow-comment"""
+    """公開・比較更新・掃引をsession単位で直列化する。登録簿のない7日超の実体だけ掃引が消す。  pyfltr: allow-comment"""
     validate_session_id(session_id)
     directory = registry_directory(state_root) / ".locks"
     directory.mkdir(mode=private_directory.MODE, parents=True, exist_ok=True)
@@ -480,7 +480,7 @@ def claim_handoff(predecessor: str, *, state_root: pathlib.Path | None = None) -
     """同じ前任の後任起動を1件に限る予約を取る。  pyfltr: allow-comment
 
     確定済みなら`("started", 後任ID)`、別のプロセスが予約中なら`("busy", None)`を返す。
-    登録の無い前任は記録先が無いため`("unregistered", None)`を返し、予約しない。
+    登録のない前任は記録先がないため`("unregistered", None)`を返し、予約しない。
     予約は起動中に登録ロックを保持せずに直列化するためのもので、予約したプロセスが消失すれば次の要求が取り直せる。
     予約と確定は前任の登録に置き、公開・解放で登録を置き換えても引き継ぐため、管理サービスの名前空間をまたいで同じ判定になる。
     2026-11-29、交代の確定を会話のメモリーだけで判定していたため、同じ前任から後任が2件起動した。
