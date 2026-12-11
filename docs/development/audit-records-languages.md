@@ -2,7 +2,7 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
-## agent-basics/skills/coding-standards/references/drizzle.md：Drizzle ORM／Drizzle Kitの仕様と例：2026年9月16日
+## agent-basics/skills/coding-standards/references/drizzle.md：仕様と例：2026年9月16日
 
 2026年9月16日、参考実利用バージョンの取得元を確認した。
 `~/glatasks/package.json`は`drizzle-orm`を`^0.45.2`、`drizzle-kit`を`^0.31.10`で指定する。
@@ -22,13 +22,13 @@
 em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`にかけたところ、引用ブロックでは検出され、フェンス付きコードブロックでは検出されなかった。
 再検証は同じ3つのサンプルファイルを再度作成し、同じ手順で検出の有無を対にして確認する。
 
-## agent-basics/skills/coding-standards/SKILL.md：実行環境：2026年8月17日
+## agent-basics/skills/coding-standards/references/python.md：実行環境：2026年8月17日
 
 2026年8月17日、Linux・uv 0.12.3で、依存メタデータが同一でパスだけが異なるPEP 723スクリプトを`uv run --script`で実行すると、スクリプトごとにvenvを再構築することを確認した。
 パッケージと解決結果のキャッシュは共有され、ウォーム状態での再構築は1秒未満だった。
 再検証は同じ`# /// script`ブロックを持つスクリプトを2つのパスへ置き、`uv --version`を記録したうえで順に実行し、uvのキャッシュディレクトリ配下の環境の数と所要時間を比べる。
 
-## agent-basics/skills/coding-standards/SKILL.md：静的解析の誤検出と抑制：2026年10月20日
+## agent-basics/skills/coding-standards/references/python.md：静的解析の誤検出と抑制：2026年10月20日
 
 - 観測日: 既存調査記録を2026年10月20日に確認した。
   元の観測日は未確認。
@@ -39,7 +39,7 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
   Windowsでは`fcntl`側の診断を対照取得する。
   pylintの`checkers/imports.py`にある`_ignore_import_failure`がOS分岐を除外しないことも確認する
 
-## agent-basics/skills/coding-standards/SKILL.md：テストコード（pytest）：2026年10月20日
+## agent-basics/skills/coding-standards/references/python.md：テストコード（pytest）：2026年10月20日
 
 - 観測日: 既存調査記録を2026年10月20日に確認した。
   元の観測日は未確認。
@@ -52,7 +52,7 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
 - 再検証手段: Windows仮想環境の`sys.executable`で子を起動し、`Popen.pid`と子の`os.getpid()`の標準出力を比べる。
   子の自己申告PIDとの一致を求める試験と、`Popen.pid`をプロセスの木の根として停止・生存確認に使うテストを分けて確認する
 
-## agent-basics/skills/coding-standards/SKILL.md：問い合わせと属性代入の順序：2026年9月14日
+## agent-basics/skills/coding-standards/references/sqlalchemy.md：問い合わせと属性代入の順序：2026年9月14日
 
 2026年9月14日、SQLAlchemy 2.0.52の公式文書で、`autoflush`を無効にしていない`Session`がORM対応の問い合わせ前に保留変更をflushすることと、`Session.flush()`で明示的にflushできることを確認した。
 2026年9月13日のAWIは、SQLAlchemy 2.0.51を使うアプリケーションで、保留中のUPDATEが一意制約へ違反するケースと、保留中のINSERTが`NOT NULL`制約へ違反するケースを確認した記録を持つ。

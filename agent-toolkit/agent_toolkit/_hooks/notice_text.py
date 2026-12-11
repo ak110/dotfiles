@@ -198,7 +198,7 @@ CONTAINER_WRITABLE_HOST_MOUNT = NoticeText(
     '元の起動のマウントを`--mount "type=bind,src=$PWD,dst=/source,readonly" '
     "--mount type=volume,dst=/work`にし、コンテナー内で`cp -a /source/. /work/`として専用領域で作業してください。"
     'ホストへ書く必要があれば`--user "$(id -u):$(id -g)"`で起動してください。'
-    "非`root`実行の原則は`agent-basics:coding-standards/SKILL.md`「Dockerfile」を確認してください。"
+    "非`root`実行の原則は`agent-basics:coding-standards/references/dockerfiles.md`を確認してください。"
     "正当な`root`実行は、所有者と回収方法を確認した上で継続してよい。",
 )
 GIT_STASH_SHARED = NoticeText(

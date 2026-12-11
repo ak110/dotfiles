@@ -126,7 +126,7 @@ description: >
 
 ## ローカルとCIの分担
 
-CI・公開手順そのものを変更するときは、coding-standardsの「CIと公開の設計」で、検証の並べ方と既存結果の再利用を比較する。
+CI・公開手順そのものを変更するときは、`agent-basics:coding-standards/references/github-actions.md`「CIと公開の設計」（GitHub Actions以外のCIでも同じ比較に使う）で、検証の並べ方と既存結果の再利用を比較する。
 
 | 公開先・実行条件 | ローカルで選ぶ対象 |
 | --- | --- |
