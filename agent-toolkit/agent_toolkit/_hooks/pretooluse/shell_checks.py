@@ -89,7 +89,7 @@ def _is_atk_resident_display(tokens: tuple[str, ...]) -> bool:
     )
 
 
-def _check_bash_atk_output_loss(command: str) -> str | None:
+def _check_bash_atk_output_loss(command: str, *, is_claude: bool) -> str | None:
     """atkの出力接続とwaitの背景化へ、結果を受領する手段を警告する。 pyfltr: allow-comment
 
     `atk`はエージェント環境で短い出力を直接表示し、長い出力を自ら保存して保存先を示す。
@@ -106,16 +106,18 @@ def _check_bash_atk_output_loss(command: str) -> str | None:
             continue
         is_wait = tokens[1:3] == ("agents", "wait")
         shell_background = is_wait and invocation.background
-        redirected = invocation.output_redirected and not _is_atk_resident_display(tokens)
+        redirected = invocation.outputs_without_pipes != (1, 2) and not _is_atk_resident_display(tokens)
         if not (shell_background or invocation.output_pipe or redirected):
             continue
+        claude_bash = is_claude and "CLAUDECODE" in os.environ
         return _llm_notice(
             atk_output_loss(
                 is_wait=is_wait,
                 shell_background=shell_background,
                 output_pipe=invocation.output_pipe,
                 redirected=redirected,
-                host_background="CLAUDECODE" in os.environ and not wait_schedule.background_tasks_disabled(),
+                host_background=claude_bash and not wait_schedule.background_tasks_disabled(),
+                claude_bash=claude_bash,
             ),
             tag=_WARN_TAG,
             subject=command,

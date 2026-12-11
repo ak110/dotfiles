@@ -599,30 +599,25 @@ def replacement_character(*, tool_name: str, field: str, value: str, position: i
 
 
 def atk_output_loss(
-    *, is_wait: bool, shell_background: bool, output_pipe: bool, redirected: bool, host_background: bool
+    *, is_wait: bool, shell_background: bool, output_pipe: bool, redirected: bool, host_background: bool, claude_bash: bool
 ) -> NoticeText:
     label = "atk agents wait" if is_wait else "atk"
     causes = []
-    removals = []
     if shell_background:
         causes.append(templates.ASSEMBLY["ATK_OUTPUT_LOSS_PART"])
     if output_pipe:
         causes.append(templates.ASSEMBLY["ATK_OUTPUT_LOSS_PART_2"])
-    elif redirected:
+    if redirected:
         causes.append(templates.ASSEMBLY["ATK_OUTPUT_LOSS_PART_3"])
-    if output_pipe or redirected:
-        removals.append(templates.ASSEMBLY["ATK_OUTPUT_LOSS_PART_4"])
-    if shell_background:
-        removals.append(templates.ASSEMBLY["ATK_OUTPUT_LOSS_PART_5"])
-    action = templates.ASSEMBLY["ATK_OUTPUT_LOSS_ACTION"].join(removals) + templates.ASSEMBLY[
-        "ATK_OUTPUT_LOSS_ACTION_2"
-    ].format(label=label)
+    action = templates.ASSEMBLY["ATK_OUTPUT_LOSS_ACTION"].format(causes="と".join(causes))
     if output_pipe or redirected:
         action += templates.ASSEMBLY["ATK_OUTPUT_LOSS_PART_6"]
     if shell_background:
         action += (
             templates.ASSEMBLY["ATK_OUTPUT_LOSS_PART_7"] if host_background else templates.ASSEMBLY["ATK_OUTPUT_LOSS_PART_8"]
         )
+        if claude_bash and not host_background:
+            action += templates.ASSEMBLY["ATK_OUTPUT_LOSS_TIMEOUT"]
     return NoticeText(
         templates.ASSEMBLY["ATK_OUTPUT_LOSS_BODY"].format(label=label, causes="、".join(causes)),
         action,
