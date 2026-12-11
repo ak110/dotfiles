@@ -6,7 +6,7 @@ MQ固有のfrontmatterや状態遷移を持たず、同じGit作業コピーを�
 
 private-notesへcommitしたか、未pushのcommitの送信を試みた実行は、副作用を確定した後も未pushのcommitが
 残る場合に、呼び出し元のCLIが専用の終了コードで同期未達を通知する。commitも送信も試みない実行
-（保存しない検証、差分の無い編集など）は、他の主体が残した未pushを自分の結果として通知しない。
+（保存しない検証、差分のない編集など）は、他の主体が残した未pushを自分の結果として通知しない。
 commitと送信の試行、同期の保留は本モジュールの内部分岐で決まり、各サブコマンドからは観測できないため、
 通知の判定材料（`sync_attempted`、`push_was_deferred`）を本モジュールが提供する。
 pullとpushの失敗も呼び出し元の実行主体が次の操作を決められる必要があるため、
@@ -407,7 +407,7 @@ _GIT_COLOR = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def _temporary_remote_rejection(error: subprocess.CalledProcessError) -> bool:
-    """全ての拒否行が`! [remote rejected]`で、括弧内の理由が一時的な拒否の理由に当たるかを返す。
+    """すべての拒否行が`! [remote rejected]`で、括弧内の理由が一時的な拒否の理由に当たるかを返す。
 
     `remote:`行の説明文は拒否行ではないため、同じ語があっても判定に使わない。  pyfltr: allow-comment
     """
@@ -424,7 +424,7 @@ def push_refused(error: subprocess.CalledProcessError) -> bool:
     """pushの失敗が、remoteが参照の更新を拒否したもの（上流が今回のcommitを受け取っていない）かを返す。
 
     `! [rejected]`（非fast-forwardなど）と`! [remote rejected]`だけを拒否とみなす。
-    拒否の行が無い失敗（通信の途切れなど）は、上流への反映を確かめられないので偽を返す。  pyfltr: allow-comment
+    拒否の行がない失敗（通信の途切れなど）は、上流への反映を確かめられないので偽を返す。  pyfltr: allow-comment
     """
     if not isinstance(error.stderr, str):
         return False
@@ -450,16 +450,16 @@ def push_with_retry(
     - 上流が進んでいれば取り込んで送り直す。送り直しの間に上流がまた進めば、回数と期限の内側でその都度取り込む。
     - remoteが参照の更新を拒否し、上流が進んでおらず手元のHEADを含めば、送る内容は既にremoteにあるので、
       追加のpushをせずに成功を返す。拒否の文言によらない判定で、remoteが直前のpushの反映前の値で照合した拒否
-      （GitHubの`cannot lock ref`など）が当たる。拒否行の無い失敗（通信の途切れなど）は、remoteが受け取っていても
+      （GitHubの`cannot lock ref`など）が当たる。拒否行のない失敗（通信の途切れなど）は、remoteが受け取っていても
       今までどおり失敗とし、次の同期で揃える。
-    - どちらでもなければ、拒否行の括弧内の理由が参照更新の競合による一時的な拒否に当たる時だけ待って送り直す。
+    - どちらでもなければ、拒否行の括弧内の理由が参照更新の競合による一時的な拒否に当たるときだけ待って送り直す。
       `remote:`行の説明文と、認証・ネットワーク・権限・保護ブランチ・remote不在の失敗は待たずに失敗とする。
 
     拒否の文言では上流の前進を判定しない。標準のGitは並行するpushとの競合を`failed to update ref`などでも返すためである。
     `advanced`はremoteを取り直して上流の前進を返し、`integrate`は上流を取り込んで送り直しが要るかを返す。
     `delivered`は取り直した上流が手元のHEADを含むかを返し、送り直しを使い切った後の拒否でも確かめる。
     一時的な拒否の理由の採否と見直した文面の母集団は`docs/development/design-wi-queue.md`に記す。
-    回数と期限は全ての経路で共有し、回復しなければ最初のpushの例外を送出する。  pyfltr: allow-comment
+    回数と期限はすべての経路で共有し、回復しなければ最初のpushの例外を送出する。  pyfltr: allow-comment
     """
     try:
         push()

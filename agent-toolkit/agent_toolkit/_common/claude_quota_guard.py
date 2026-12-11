@@ -7,7 +7,7 @@ from typing import Any
 
 from agent_toolkit._common import usage_forecast, usage_observation, usage_settings
 
-# 週次枠の保護で止めた時の除外理由の書き出し。使用量の記録が利用枠による除外を見分けるのに使う。 pyfltr: allow-comment
+# 週次枠の保護で止めたときの除外理由の書き出し。使用量の記録が利用枠による除外を見分けるのに使う。 pyfltr: allow-comment
 REASON_PREFIX = "Claude週次枠の保護により新規Claudeサブスク委譲を抑制した"
 
 STALE_SECONDS = usage_observation.FRESH_SECONDS
@@ -68,7 +68,7 @@ def exceeds_threshold(prediction: usage_forecast.Forecast, *, threshold: float) 
 
 
 def released_at(window: Mapping[str, Any], *, threshold: float, now: float) -> float | None:
-    """使用率が今のまま増えない時に保護が解ける時刻。リセットの時刻を観測できなければNone。  pyfltr: allow-comment
+    """使用率が今のまま増えないときに保護が解ける時刻。リセットの時刻を観測できなければNone。  pyfltr: allow-comment
 
     `threshold`は設定の閾値。週が進むほど見込みは下がり閾値は上がるため、停止の判定そのものを時刻で二分探索する。
     """

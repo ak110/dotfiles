@@ -75,7 +75,7 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
 ## agent-basics/skills/text-checks/SKILL.md：チェッカーが扱う規則：2026年9月10日
 
 2026年9月10日、pyfltr 3.17.9のtextlintと本リポジトリの`.textlintrc.yaml`（`preset-jtf-style`の`1.1.3.箇条書き`を`shouldUsePoint: false`で運用する設定）で確認した。
-全ての項目が句点で終わる順序付きリストは同ルールへ一致0件であった。
+すべての項目が句点で終わる順序付きリストは同ルールへ一致0件であった。
 同じリストの1項目へ空行で区切った入れ子の箇条書きと段落を追加すると、句点で終わる他の4項目へ箇条書きの文末から句点を外す指摘が返った。
 入れ子を独立した節へ移して各項目を1行に戻すと、再び一致0件であった。
 再検証は同じ順序付きリストについて入れ子を含む写しと含まない写しを作成し、`--commands=textlint`を指定した同じコマンドで一致件数を比べる。
@@ -85,7 +85,7 @@ em-dash（U+2014）を含む同じ形のサンプルを`scripts/check_dash.py`�
 Claude Codeの[公式環境変数資料](https://code.claude.com/docs/en/env-vars)と[settings資料](https://code.claude.com/docs/en/settings)を参照する。
 settingsのenvは変数を削除できず、空の値はBash・MCPサーバー・hookへ継承される。
 SDK 0.2.168の起動環境はos.environへoptions.envを重ねるため、agents_serverの起動時に隔離対象を取り除く。
-2026年10月21日の観測では、設定に接続変数が無い環境でも、委譲先のBashへ26変数が空の値で渡った。
+2026年10月21日の観測では、設定に接続変数がない環境でも、委譲先のBashへ26変数が空の値で渡った。
 再検証はAPI環境ファイルを設定し、user・project・local設定のenvへ同じキーを持つ場合と持たない場合で、新規・再開した子の変数名と空値の件数だけを比較する。
 SDK・process-loop・可用性確認の起動環境と合成settingsを合わせた結果は、claude_connection_test.pyとruntime_isolation_test.pyの回帰検証で確認する。
 本記録の過去の実機観測はリポジトリ外の作業記録に記された結果であり、今回の原稿作成担当による認証を伴う実機再測定は未実施である。
@@ -99,12 +99,12 @@ SDK・process-loop・可用性確認の起動環境と合成settingsを合わせ
   負の対照Aは、`agent-toolkit/agent_toolkit/_atk/git_sync.py`の`_pull_impl`の末尾の`try`にある`_rebase_onto_upstream(private_notes, run_git=run_git)`（基点の276行）を置き換えた。
   置換後は`run_git(["reset", "--keep", "@{u}"], private_notes)`で、同じファイルの`_recover_push_divergence`側の同名の呼び出しは変えない。
   `assert observed == local_changes`が`local-0.txt`の欠落で失敗し、縮小を含む所要は164.66秒だった（CPUの上限超過も報告）。
-  負の対照Bは、`_pull_impl`の`if is_worktree_dirty(private_notes, result_runner=result_runner):`（基点の270行、2つの回復関数の後で分岐とdirtyが重なる時だけ通る分岐）の内側の先頭へ1行を足した。
+  負の対照Bは、`_pull_impl`の`if is_worktree_dirty(private_notes, result_runner=result_runner):`（基点の270行、2つの回復関数の後で分岐とdirtyが重なるときだけ通る分岐）の内側の先頭へ1行を足した。
   足した行は`run_git(["checkout", "--", "."], private_notes)`で、直後の`_forward_error_output(merge_error)`以降は変えない。
   dirty判定より前に置くと別の経路と失敗になるため、この位置に限る。
   `base.txt`の内容の比較が`'base\n' == 'uncommitted\n'`で失敗し、所要は84.10秒だった。
   どちらも縮小後の反例は`choices=[0, 0, 0, 0, 0, 0, 0, 0]`で、固定の前置きの列だけで失敗した。
-  対照の後に`git checkout -- agent-toolkit/agent_toolkit/_atk/git_sync.py`で戻し、差分が無いことを確かめてから同じコマンドで成功した（1 passed）。
+  対照の後に`git checkout -- agent-toolkit/agent_toolkit/_atk/git_sync.py`で戻し、差分がないことを確かめてから同じコマンドで成功した（1 passed）。
 - 観測したバージョン: Hypothesis 6.170.24、pytest 9.2.0、Git 2.34.1、基点commit `25566573beef57c1924f59c27830ac4a021fd8e3`。
 - 再検証手段: 既存の差分を壊さないよう、`.claude/skills/develop-dotfiles/references/worktree.md`「作業ツリーの準備」の手順で回収予定の作業ツリーを作り、`make sync`で環境をそろえる。
   その作業ツリーで、変更なし、負の対照A、負の対照Bの各状態について次のコマンドを実行する。

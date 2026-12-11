@@ -143,7 +143,7 @@ def main() -> int:
     if options.prepare:
         return _prepare(root, uv, caller_environment)
     if python is None and options.prepare_if_missing:
-        # dotfilesの更新直後は依存の固定内容が変わり、後段の準備まで共有依存環境が無い。
+        # dotfilesの更新直後は依存の固定内容が変わり、後段の準備まで共有依存環境がない。
         # CLIは呼び出し元が結果を待つため、準備してから起動する。hook・MCPと関数hookから起動する`atk.py`は
         # ホストの短い時間上限で起動されるため待たせず、CLIの起動部分だけがこの指定を渡す。
         print(

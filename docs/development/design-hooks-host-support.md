@@ -15,10 +15,10 @@ Codex欄の「対応」「部分対応」「非対応」は、Codex 0.154.0の�
 | --- | --- | --- | --- |
 | plugin `PreToolUse/pretooluse` | 所有を確認できない終了・追送、heredocの検査で直接検出したバッククォート置換、pattern killを遮断する。`$(...)` としてだけ検出した置換はheredocの検査では警告し、他の保護は別に評価する。commitの書式、定型委譲の入力不足は警告する。起動ツール自体の入力検査は別に行う。資料不足は初回だけ案内し、再書込を許可する | 対応 | 部分対応。共通の保護と資料選択を使う。PowerShell改行・AskUserQuestionなどホスト固有入力の判定は除く |
 | plugin `PostToolUse/posttooluse` | 成功したツール実行の観測結果を記録し、計画構造の自動チェックの案内、投入したUWIへの回答の通知、退避したBash・PowerShell結果の抜粋の置き換えを行う | 対応 | 部分対応。成功した編集による計画ファイルの記録と計画構造の自動チェックの案内、`agents_server` sessionの状態記録、Bashで実行した振り返りの準備結果の記録に対応する。Codexはシェル出力を退避せず切り詰めて返すため、退避した結果の置き換えは対象外 |
-| plugin `SessionStart/rules_context` | コンテキストを引き継がずに始まる会話（`source`が`startup`・`clear`・`compact`）のメインエージェントへ、入口のスキル`agent-toolkit:atk-mode`の起動を求める1行を追加する。コンテキストを引き継ぐ`resume`・`fork`では案内しない。あわせて、その場で決まる値（セッション識別子・managed-tempなど）をコンテキストへ追加する。規範の本文は載せない。`agents_server`が起動した委譲先ではメインの案内を追加しない | 対応 | 対応。`rules_context_codex`として射影し、Claude Code固有の値を除いて追加する。メインの入口の案内には、出力の上限を指定せず既定に任せる方針と、省略された時に届いていない部分だけを取る案内を添える。handlerの`additionalContextLimit`は0とし、切り詰めない |
+| plugin `SessionStart/rules_context` | コンテキストを引き継がずに始まる会話（`source`が`startup`・`clear`・`compact`）のメインエージェントへ、入口のスキル`agent-toolkit:atk-mode`の起動を求める1行を追加する。コンテキストを引き継ぐ`resume`・`fork`では案内しない。あわせて、その場で決まる値（セッション識別子・managed-tempなど）をコンテキストへ追加する。規範の本文は載せない。`agents_server`が起動した委譲先ではメインの案内を追加しない | 対応 | 対応。`rules_context_codex`として射影し、Claude Code固有の値を除いて追加する。メインの入口の案内には、出力の上限を指定せず既定に任せる方針と、省略されたときに届いていない部分だけを取る案内を添える。handlerの`additionalContextLimit`は0とし、切り詰めない |
 | plugin `SubagentStart/rules_context` | サブエージェントの起動時に、委譲先の入口文書`agent-toolkit:delegate/references/subagent.md`の所在とCLIの所在をコンテキストへ追加する。規範の本文は載せない | 対応 | 対応。handlerの`additionalContextLimit`は0とし、切り詰めない |
 | plugin `SubagentStop/subagent_stop_advisor` | 空の完了報告での終了をブロックする | 対応 | 対応。空の完了報告をブロックし、内部返却の言語は判定しない |
-| plugin `SessionEnd/session_end_cleanup` | 期限を過ぎたセッション状態を回収する。会話を破棄する時だけ、そのセッションの状態を削除する | 対応 | 対応。終了理由が`other`固定のため、期限切れ状態の回収だけを実行する |
+| plugin `SessionEnd/session_end_cleanup` | 期限を過ぎたセッション状態を回収する。会話を破棄するときだけ、そのセッションの状態を削除する | 対応 | 対応。終了理由が`other`固定のため、期限切れ状態の回収だけを実行する |
 | plugin `Stop/stop` | 最終応答の言語、常駐ループの無進捗、未回収の結果などを終了を止めずに知らせる | 対応 | 部分対応。判定の警告は`systemMessage`へ返す |
 | plugin `UserPromptSubmit/user_prompt_submit` | 実入力・手動スキル起動を記録し、例示・調査語の注記の反復を抑える | 対応 | 対応。sessionTitleは付けない |
 | plugin `PermissionRequest/permissionrequest` | 全ツールの確認ダイアログを自動許可し、許可した要求をJSON Lines形式のログへ記録する | 対応 | 非対応。`approvalPolicy: "never"`では危険と判定するコマンドを承認なしに拒否し、PermissionRequest hookを呼ばない。Codex委譲先の標準手順は承認を要しないコマンドで組む |
@@ -40,7 +40,7 @@ process-loopの環境印と会話IDが一致するオーケストレーターは
 常駐と単回で同じ名前を使うと、一覧で常駐のオーケストレーターと手動の単回実行を区別できないためである（2026年11月29日のユーザー指摘）。
 オーケストレーターは複数の個別計画を順に扱うため、最後の計画名を連結すると会話全体の処理範囲を誤認させる。
 常駐のオーケストレーターの中で単一処理の種別が記録されてもオーケストレーターの名前を保ち、子セッションは会話IDの照合で区別して通常の命名に従う。
-その他は計画名だけにし、計画が無ければホストの名前を保つ。
+その他は計画名だけにし、計画がなければホストの名前を保つ。
 `add-awi-by-user`には種別だけの名前を付けず、依頼の内容を区別できるClaude Codeの自動題名に任せる。
 
 入力の現在名`session_title`が空か前回自動設定した名前と一致する場合だけ更新する。

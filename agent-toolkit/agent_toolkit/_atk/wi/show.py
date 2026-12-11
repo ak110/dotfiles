@@ -146,7 +146,7 @@ def _report_missing(
 
 
 def _warn_unanswered(name: str, *, pulled: bool) -> None:
-    """名前で指定したUWIが未回答の時に、尋ね直す前に取り直す操作を標準エラーへ示す。
+    """名前で指定したUWIが未回答のときに、尋ね直す前に取り直す操作を標準エラーへ示す。
 
     標準出力の本文は`parse_show_batch`が取り込むため、警告は標準エラーへ出す。
     pyfltr: allow-comment

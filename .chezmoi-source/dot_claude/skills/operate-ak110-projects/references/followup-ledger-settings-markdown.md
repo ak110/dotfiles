@@ -20,7 +20,7 @@
 - 当てはまる条件: 日本語のMarkdown文書を持つ
 - 適用方法: 適用方法は公開されたバージョンでは未整備であり、現在はdotfilesの`scripts/check_markdown_structure.py`と`pyproject.toml`のカスタムコマンド登録を参照し、名称を保って外側の括弧を読点や別文へ直す
 - 参照先: `github.com/ak110/dotfiles`の`scripts/check_markdown_structure.py`と`pyproject.toml`
-- 適用済みの見分け方: コードや引用の外に全角丸括弧の入れ子が無く、表・見出し・行をまたぐ入れ子を検査が報告する
+- 適用済みの見分け方: コードや引用の外に全角丸括弧の入れ子がなく、表・見出し・行をまたぐ入れ子を検査が報告する
 
 ## 自然な日本語を保つtextlint設定へ改める
 

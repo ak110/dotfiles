@@ -34,7 +34,7 @@ def split_lines(text: str | bytes) -> list[str] | list[bytes]:
 def split_joined_line(line: bytes) -> tuple[int, dict[str, typing.Any]] | None:
     """途中で途切れた記録の断片の直後へ、次の記録が改行なしで続く1行を分ける。
 
-    Claude Codeのセッション記録で、書込みの途中で途切れた断片に完全な記録が連結された行を観測した。
+    Claude Codeのセッション記録で、書き込みの途中で途切れた断片に完全な記録が連結された行を観測した。
     行の途中の`{"`から行末までが単独でJSONのobjectとして成立し、`type`キーを持つ最も早い位置を境界とし、
     境界のバイト位置と後半の記録を返す。`type`を要件にするのは、途切れた文字列の中のJSONらしい文字列を
     記録と誤認しないためである。断片のUTF-8の破損は判定を妨げない。

@@ -28,7 +28,7 @@ def command_reads_path(command: str, paths: set[str]) -> bool:
 def reads_pending_output(command: str, transcript_path: str, session_id: str) -> bool:
     """コマンドが未完了の背景Bashの出力ファイルを読むかを返す。  pyfltr: allow-comment
 
-    出力パスは記録の本文の絶対パスに限るため、読み取りの引数に絶対パスが無いか、
+    出力パスは記録の本文の絶対パスに限るため、読み取りの引数に絶対パスがないか、
     どの引数も記録のバイト列に現れなければ、記録を解釈せずに偽を返す。
     大きな記録でBashのたびに全体を解釈する所要を、出力ファイルを読む呼び出しだけに限るためである。
     """
@@ -51,7 +51,7 @@ def _read_operands(command: str) -> list[str]:
 
 
 def _absent_from_record(operands: set[str], transcript_path: str) -> bool:
-    """JSONの文字列で書き換わらない文字だけのパスが、どれも記録に無いと確かめられた時だけ真を返す。  pyfltr: allow-comment"""
+    """JSONの文字列で書き換わらない文字だけのパスが、どれも記録にないと確かめられたときだけ真を返す。  pyfltr: allow-comment"""
     if not all(_VERBATIM_PATH_RE.fullmatch(operand) for operand in operands):
         return False
     data = transcript.read_transcript_bytes(transcript_path)

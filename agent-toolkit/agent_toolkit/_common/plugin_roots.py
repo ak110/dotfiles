@@ -77,7 +77,7 @@ _selected: contextvars.ContextVar[dict[pathlib.Path, SelectedInstallation] | Non
 def raise_for_incomplete_installation(missing: Iterable[pathlib.Path]) -> None:
     """要求内で選んだ導入先の配下に欠けた資料があれば、修復する導入を示して失敗させる。
 
-    導入先の外の欠落は文書の誤りとして、呼出し元の診断へ任せる。
+    導入先の外の欠落は文書の誤りとして、呼び出し元の診断へ任せる。
     """
     paths = tuple(missing)
     for root, installation in (_selected.get() or {}).items():

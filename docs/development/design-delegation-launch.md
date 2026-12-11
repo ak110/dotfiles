@@ -97,7 +97,7 @@ Codex 0.151.0はスキルのfrontmatterの`context: fork`を分離コンテキ�
   付随型の原稿返却、委譲元の意味の検収、保存開始の二段階と、専念型の投入前レビューは保つ（`agent-toolkit/skills/delegate/roles/add-wi.parent.md`）
 - レーン: レーン数によらず各レーンの同じ担当が計画・実装・実行レビューの調整・指摘対応を続ける。
   メインは選定、レーン間の書き込み競合と依存の調停、ユーザー判断の中継、主作業ツリーへの統合の許可と最終結果の検収を所有する。
-  選定・配分と統合の許可・検収の手順は`agent-toolkit/skills/process-wi/SKILL.md`「レーン分けと配分」「処理中の取り込みと追加」「レーンの統合」にあり、競合と依存の調停とユーザー判断の中継を定めるスキル本文の節は2026年12月時点で無い
+  選定・配分と統合の許可・検収の手順は`agent-toolkit/skills/process-wi/SKILL.md`「レーン分けと配分」「処理中の取り込みと追加」「レーンの統合」にあり、競合と依存の調停とユーザー判断の中継を定めるスキル本文の節は2026年12月時点でない
 - 探索・原因分析・単純作業: 作業の細分化と起動単位の数を区別し、同じ背景と実行条件を使う確定済みの作業は1件の起動へまとめる。
   調査担当は詳細な分析を保存原本へ置き、結論と原本の所在を返す。
   定義は`agent-toolkit/skills/delegate/SKILL.md`「委譲単位の確定」と`agent-toolkit/skills/delegate/roles/defect-investigation.subagent.md`にある

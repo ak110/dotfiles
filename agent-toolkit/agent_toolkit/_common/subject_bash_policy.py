@@ -159,7 +159,7 @@ def _git_reason(arguments: Sequence[str]) -> str | None:
 
 
 def _command_reason(name: str, arguments: Sequence[str]) -> str | None:
-    """命令が書き込みうるのに書込先を静的に求められない時、その理由を返す。  pyfltr: allow-comment"""
+    """命令が書き込みうるのに書込先を静的に求められないとき、その理由を返す。  pyfltr: allow-comment"""
     if name in _READ_ONLY:
         return None
     if name == "find":
@@ -188,7 +188,7 @@ def _command_reason(name: str, arguments: Sequence[str]) -> str | None:
 
 
 def unresolved_reasons(command: str, cwd: str) -> list[str]:
-    """書込先を静的に確かめられない理由を返す。空なら全ての書込先を`written_paths`で求められる。  pyfltr: allow-comment"""
+    """書込先を静的に確かめられない理由を返す。空ならすべての書込先を`written_paths`で求められる。  pyfltr: allow-comment"""
     reasons: list[str] = []
     if _XARGS.search(command):
         reasons.append("`xargs`は標準入力から書込先を受け取る")
@@ -206,7 +206,7 @@ def unresolved_reasons(command: str, cwd: str) -> list[str]:
                 writes = writes or not pathlib.PurePath(target).is_absolute()
         tokens = invocation.variable_tokens
         if not invocation.execution_known:
-            # `[[ … ]]`は条件式で、書き込む展開は別の呼出しとして列挙される。  pyfltr: allow-comment
+            # `[[ … ]]`は条件式で、書き込む展開は別の呼び出しとして列挙される。  pyfltr: allow-comment
             conditional = invocation.static_tokens[:1] == (STATIC_UNKNOWN * 2,) and invocation.segment.tokens[-1:] == ("]]",)
             if invocation.segment.tokens and not conditional:
                 reasons.append(f"実行する命令`{invocation.segment.tokens[0]}`を静的に決められない")

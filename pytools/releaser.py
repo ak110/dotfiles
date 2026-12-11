@@ -577,7 +577,7 @@ def _wait_for_non_release_runs(target: _ReleaseTarget, release_name: str) -> lis
 
 
 def _wait_for_runs_complete(target: _ReleaseTarget, release_name: str) -> list[dict[str, Any]]:
-    """非release runが全て完了するまで待機する。"""
+    """非release runがすべて完了するまで待機する。"""
     deadline = time.monotonic() + _CI_COMPLETE_TIMEOUT_SEC
     while time.monotonic() < deadline:
         runs = _list_runs_for_commit(target.gh_repo, target.sha)

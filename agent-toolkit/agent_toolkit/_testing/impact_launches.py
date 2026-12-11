@@ -32,7 +32,7 @@ _which = shutil.which
 
 
 def testscope_boot() -> str | None:
-    """testscopeが子に読ませる`sitecustomize`のディレクトリ。testscopeが無ければNone。  pyfltr: allow-comment"""
+    """testscopeが子に読ませる`sitecustomize`のディレクトリ。testscopeがなければNone。  pyfltr: allow-comment"""
     spec = importlib.util.find_spec("testscope")
     if spec is None or not spec.submodule_search_locations:
         return None

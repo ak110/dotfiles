@@ -519,12 +519,12 @@ class InstallSync(NamedTuple):
 def sync_install(root: Path, *, published_head: str | None = None) -> InstallSync:
     """派生JSONを同期し、ローカル導入用の配布物を公開する。
 
-    HEADに追跡先に無いcommit（push前の統合など）があれば、CIを経ていない内容を配布物にしないため、
+    HEADに追跡先にないcommit（push前の統合など）があれば、CIを経ていない内容を配布物にしないため、
     公開中の配布物を残して新しい配布物の公開を見送り、その件数を`held_commits`に返す。
     作業ツリーを読み終えた後に判定するので、読み取りの間にHEADが進んだ場合も見送る。
-    追跡先が無い作業ツリー（初回導入の直後など）は判定できず、配布物が無いと導入できないため公開する。
+    追跡先がない作業ツリー（初回導入の直後など）は判定できず、配布物がないと導入できないため公開する。
 
-    `published_head`（`update-dotfiles --published-head`の検収済み公開OID）が追跡先に含まれ、HEADより前にある時は、
+    `published_head`（`update-dotfiles --published-head`の検収済み公開OID）が追跡先に含まれ、HEADより前にあるときは、
     作業ツリーを戻さずに公開OIDの内容と版から配布物を作って公開する。作業ツリーの派生JSONは今のHEADに合わせる。
     公開中の配布物が`published_head`より新しい版なら作り直さず、理由を`kept_reason`に返す。
     pyfltr: allow-comment

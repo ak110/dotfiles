@@ -140,8 +140,8 @@ def auto_resume_wait_deadline(session: SessionState) -> float | None:
     """待機対象自身の終了上限を根拠に適用できる通知期限だけを返す。
 
     子session・Codexの子thread・Claude背景エージェントの寿命にはBashの上限を適用できない。
-    種類が未判明のtaskと、task無しでCLIが継続を報告する間も、終了の観測まで追跡する。
-    上限の無い対象を観測した保留は、その対象の終了後に届く再開turnまで期限無しを維持する。
+    種類が未判明のtaskと、taskなしでCLIが継続を報告する間も、終了の観測まで追跡する。
+    上限のない対象を観測した保留は、その対象の終了後に届く再開turnまで期限なしを維持する。
     対象の終了通知から次のturnの開始通知までの間にも、古いBash期限を復活させない。
     """
     if session.live_child_session_ids or session.codex_live_subagent_thread_ids:

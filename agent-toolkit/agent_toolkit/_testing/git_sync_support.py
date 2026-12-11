@@ -97,8 +97,8 @@ def reject_pushes(
     """bareのremoteのmainへのpushを`times`回だけ拒否し、送信側のGitに`! [remote rejected] main -> main (<reason>)`を表示させる。
 
     proc-receive hookが拒否の理由を返すため、送信側のGitの状態行（色の装飾を含む）は実物になる。
-    `advance_to`を渡すと、拒否する時にmainをそのcommitへ移し、他の主体のpushとの競合を模す。
-    `deliver`を真にすると、拒否する時にmainを送られたcommitへ移し、remoteが手元のHEADを既に持つ状態を模す。
+    `advance_to`を渡すと、拒否するときにmainをそのcommitへ移し、他の主体のpushとの競合を模す。
+    `deliver`を真にすると、拒否するときにmainを送られたcommitへ移し、remoteが手元のHEADを既に持つ状態を模す。
     `reason`の`{old}`と`{new}`は、送信側が期待した値と送ったcommitのOIDに置き換える。
     `only_if`の(パス, 文字列)は、送られたcommitのそのパスに文字列を含むpushだけを拒否の対象にする。
     返す記録ファイルには、受け取ったpushごとに`rejected`か`accepted`を1行ずつ書く。  pyfltr: allow-comment

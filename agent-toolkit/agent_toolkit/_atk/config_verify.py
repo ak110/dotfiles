@@ -45,7 +45,7 @@ def mutable_source(key: str, local: dict[str, Any], shared: dict[str, str], temp
 
 
 def override_note(key: str) -> str:
-    """保存値を外しても一時指定・環境変数が実効値を決めている時に、その優先元を示す文を返す。  pyfltr: allow-comment"""
+    """保存値を外しても一時指定・環境変数が実効値を決めているときに、その優先元を示す文を返す。  pyfltr: allow-comment"""
     path = _config_settings.shared_settings_path()
     shared = _config_settings.load_shared_settings(path) if path is not None else {}
     source = mutable_source(key, _config_settings.load_config(), shared, usage_settings.temporary_settings())

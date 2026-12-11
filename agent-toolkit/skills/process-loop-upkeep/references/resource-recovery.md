@@ -2,7 +2,7 @@
 
 process-loopのオーケストレーターが、一次回収から漏れた資源を回収の判定と同じ入口から見つけ、利用中の資源を消さずに残りを放置しないための手順である。
 
-- `lane delete --list`には、作った会話に依らず全ての割当の登録が載る。
+- `lane delete --list`には、作った会話に依らずすべての割当の登録が載る。
 - レーンの回収は、終了した作成者の試行（`agent-toolkit:run-commands/SKILL.md`「試行用worktree」）も扱う。
   originの作業branchは、担当の引き継ぎ記録（`agents start`が返す`handoff_record_path`）の予定の行で候補を見つけ、作成済みの行と`agent-toolkit:commit-changes`「作業用ブランチと退避物の扱い」の確認を満たすものだけを消す。
   予定だけ・所有か用途の不明なrefは保持して報告する。

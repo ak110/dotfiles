@@ -259,8 +259,8 @@ def migrate_legacy_reservations(
     reservation_paths: set[pathlib.Path] = set()
 
     texts = [(path, path.read_text(encoding="utf-8")) for path in iter_entry_paths(private_notes) if path.is_file()]
-    # 移行済みの保存先では該当が無く、`pull`ごとに全件のYAMLを解析するとロック保持中の処理が件数に比例して伸びるため、
-    # 予約・付随項目のキーを持つ項目が無ければ解析せずに終える。該当がある場合は依存の付け替えも含め全件を従来どおり解析する。
+    # 移行済みの保存先では該当がなく、`pull`ごとに全件のYAMLを解析するとロック保持中の処理が件数に比例して伸びるため、
+    # 予約・付随項目のキーを持つ項目がなければ解析せずに終える。該当がある場合は依存の付け替えも含め全件を従来どおり解析する。
     if not any(_LEGACY_RESERVATION_KEY.search(_frontmatter_source(text)) for _, text in texts):
         return 0
 

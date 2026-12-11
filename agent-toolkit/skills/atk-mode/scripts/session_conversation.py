@@ -405,7 +405,7 @@ def digest_document(
     ユーザー発話と委譲元の依頼は全文を保ち、エージェント発話は直近を長く、古いものを短く示す。
     予算を超える分は古いエージェント発話と到着の行から古い順に省き、なお超える場合は直近のエージェント発話を短くする。
     それでも超える場合だけ、ユーザー発話と委譲元の依頼を長いものから順に、中ほどを省いて字数を行内へ示す。
-    記録位置と時刻は行へ付けない。必要になった時に冒頭の照会コマンドで本文から調べる。  pyfltr: allow-comment
+    記録位置と時刻は行へ付けない。必要になったときに冒頭の照会コマンドで本文から調べる。  pyfltr: allow-comment
     """
     if main_record is None:
         main_record = next((str(event["record"]) for event in events if event.get("record")), None)

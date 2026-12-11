@@ -246,7 +246,7 @@ class _OutputAsFile:
 _OUTPUT_AS_FILE_CALLS = (
     _OutputAsFile(
         applies=lambda args: args.command == "review-audit" and args.review_audit_subcommand == "pending",
-        # pendingの保存を使う時に監査moduleを読み込む。
+        # pendingの保存を使うときに監査moduleを読み込む。
         # pylint: disable-next=unnecessary-lambda
         after_save=lambda path, _remaining: _review_audit.summarize_saved_pending(path),
         reason="監査担当へ生成元のJSONファイルを渡す。保存後は起動判断に必要な件数と取得状態だけを表示する",

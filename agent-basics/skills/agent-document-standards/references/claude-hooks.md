@@ -3,7 +3,7 @@
 ## 公式リファレンス（Claude Code）
 
 一次資料は、公式マーケットプレイス（`anthropics/claude-plugins-official`）の`skill-creator:skill-creator`と`plugin-dev`のスキル、Claude Codeの公式ドキュメント、Codexの<https://learn.chatgpt.com/docs/hooks>である。
-両プラグインは有効化しなくても`~/.claude/plugins/marketplaces/claude-plugins-official/plugins/<プラグイン名>/`から読め、そこに無い仕様と手元の認識と違う点は公式ドキュメントで確かめる。
+両プラグインは有効化しなくても`~/.claude/plugins/marketplaces/claude-plugins-official/plugins/<プラグイン名>/`から読め、そこにない仕様と手元の認識と違う点は公式ドキュメントで確かめる。
 公式ドキュメントは`https://code.claude.com/docs/ja/`の各ページ（hooksやskillsの頁など）で、他のページは索引`https://code.claude.com/docs/llms.txt`の英語版URLの`/en/`を`/ja/`に替えて読む。
 
 ## モデル別の公式プロンプトガイド
@@ -16,7 +16,7 @@
 ## matcher設定
 
 ツール名で`matcher`を評価するイベントは、`PreToolUse`、`PostToolUse`、`PostToolUseFailure`、`PermissionRequest`、`PermissionDenied`の5つである。
-`"*"`、空文字列、キーの省略は全てのツールに一致する。
+`"*"`、空文字列、キーの省略はすべてのツールに一致する。
 英数字と`_`、`-`、空白、`,`、`|`だけの文字列は`|`か`,`で区切ったツール名の完全一致として評価する。
 それ以外の文字を含む文字列は、先頭と末尾を固定しないJavaScriptの正規表現として評価する（公式の`Matcher patterns`節）。
 
@@ -31,9 +31,9 @@ Codexの`apply_patch`はmatcherでは`Edit`・`Write`の別名として一致す
 | --- | --- | --- |
 | `hookSpecificOutput.additionalContext` | エージェント | `PreToolUse`・`PostToolUse`・`UserPromptSubmit`では継続を強制せず、`Stop`・`SubagentStop`では強制する |
 | `hookSpecificOutput.updatedToolOutput` | エージェント | `PostToolUse`でモデルへ渡すツール結果の置き換え。同じイベントの複数のhookは元の出力に対して並行に動き、最後に返った置き換えが採られる |
-| `reason` | エージェント（`decision: "block"`の時だけ） | 遮断の理由 |
+| `reason` | エージェント（`decision: "block"`のときだけ） | 遮断の理由 |
 | `permissionDecisionReason` | denyではエージェント、allow・askではユーザーだけ | `PreToolUse`の決定の理由 |
-| `systemMessage`・`stopReason` | ユーザーだけ | 情報の通知、是正を求める通知の写し、`continue: false`の時の終了メッセージ |
+| `systemMessage`・`stopReason` | ユーザーだけ | 情報の通知、是正を求める通知の写し、`continue: false`のときの終了メッセージ |
 | `decision.*` | `PermissionRequest`専用 | 許可・拒否の決定。`hookSpecificOutput`の直下に置く |
 
 公式の[JSON output](https://code.claude.com/docs/en/hooks#json-output)は、`additionalContext`、`systemMessage`、`initialUserMessage`の各文字列と通常の標準出力に10,000文字の上限を定める。

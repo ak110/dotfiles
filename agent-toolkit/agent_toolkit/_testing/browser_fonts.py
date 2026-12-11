@@ -52,7 +52,7 @@ def fetch_command(root: pathlib.Path) -> list[str]:
 
 
 def ensure(root: pathlib.Path) -> None:
-    """展開先にフォントが無ければ取得する。取得できなければ理由と取得のコマンドを示して失敗する。  pyfltr: allow-comment"""
+    """展開先にフォントがなければ取得する。取得できなければ理由と取得のコマンドを示して失敗する。  pyfltr: allow-comment"""
     if (root / _COMPLETE).is_file():
         return
     command = fetch_command(root)
@@ -83,7 +83,7 @@ def _download(name: str, digest: str, url: str) -> bytes:
         with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310
             content = response.read()
     except OSError as error:
-        # trixieの更新で版が消えた時はCIの版も変わるため、_PACKAGESをCIの版へ更新する。  pyfltr: allow-comment
+        # trixieの更新で版が消えたときはCIの版も変わるため、_PACKAGESをCIの版へ更新する。  pyfltr: allow-comment
         raise FontFetchError(f"{name}を取得できない（{url}: {error}）") from error
     if hashlib.sha256(content).hexdigest() != digest:
         raise FontFetchError(f"{name}のSHA-256が一致しない（{url}）")

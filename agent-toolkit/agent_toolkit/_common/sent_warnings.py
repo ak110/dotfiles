@@ -1,4 +1,4 @@
-"""`send_to_user`で送達した報告への警告を、呼出しごとに預けて同じ呼出しのPostToolUseで取り出す。
+"""`send_to_user`で送達した報告への警告を、呼び出しごとに預けて同じ呼び出しのPostToolUseで取り出す。
 
 警告を送信結果の本文に入れると、モデルはツール結果の中身をデータとして読み、指示として扱いにくい。
 MCPの`send_to_user`が預け、PostToolUseのhookが結果の外の添付として届ける。
@@ -14,7 +14,7 @@ _HELD_LIMIT = 20
 
 
 def stash(session_id: str, tool_use_id: str, warnings: list[str]) -> bool:
-    """警告を預ける。預けられなかった時は偽を返し、呼出し側は警告を結果に残す。 pyfltr: allow-comment"""
+    """警告を預ける。預けられなかったときは偽を返し、呼び出し側は警告を結果に残す。 pyfltr: allow-comment"""
 
     def put(state: dict) -> dict:
         held = state.get(_STATE_KEY)

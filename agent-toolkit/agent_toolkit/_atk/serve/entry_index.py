@@ -191,10 +191,10 @@ class EntryIndex:
         self._pending: set[pathlib.Path] = set()
 
     def enable_change_tracking(self) -> None:
-        """ファイル監視の変更通知を受ける前提で、変更の無い間の全件走査を省く。
+        """ファイル監視の変更通知を受ける前提で、変更のない間の全件走査を省く。
 
         監視が動いていない構成（試験や単発の利用）では呼ばず、毎回全件を走査する。
-        通知の取りこぼしに備え、変更の通知が無くても`_RESCAN_SECONDS`ごとに全件を走査し直す。
+        通知の取りこぼしに備え、変更の通知がなくても`_RESCAN_SECONDS`ごとに全件を走査し直す。
         """
         self._tracking = True
 

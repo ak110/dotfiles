@@ -10,7 +10,7 @@
 責務の分け方は[manager.py](../../agent-toolkit/agent_toolkit/_agents_server/manager.py)にある。
 各責務が同じsession集合と条件変数を共有するため、状態を持つ1つのインスタンスの中でモジュールだけを分ける。
 責務ごとに別のオブジェクトへ分け、状態を引数で渡し合う案は採らない。
-session集合・待機中の再開・条件変数を全てのオブジェクトが参照するため、受け渡しの箇所が増えるだけで依存は減らない。
+session集合・待機中の再開・条件変数をすべてのオブジェクトが参照するため、受け渡しの箇所が増えるだけで依存は減らない。
 
 engineごとの差は[backends.py](../../agent-toolkit/agent_toolkit/_agents_server/backends.py)に閉じ、manager側にengine名の判定を重ねない。
 

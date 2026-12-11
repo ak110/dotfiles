@@ -72,7 +72,7 @@ _HELPER_CRASH_MARKER = b"traceback (most recent call last)"
 
 
 def _ssh_read_failure_kind(returncode: int, stderr: bytes) -> str:
-    """SSHの終了コード255を、認証拒否・設定不良・ヘルパーの異常終了と確認できた時だけ再試行の対象外とする。
+    """SSHの終了コード255を、認証拒否・設定不良・ヘルパーの異常終了と確認できたときだけ再試行の対象外とする。
 
     pyfltr: allow-comment
 
@@ -238,7 +238,7 @@ def remote_bootstrap(helper_name: str) -> str:
     標準出力の改行は、bootstrap本文へ逆斜線を含めないよう`chr(10)`で指定する。
 
     ヘルパー本体は`exec`で読み込むため、`python -c`が用意する実行名前空間をそのまま使う。
-    この名前空間には`__file__`が無く、ヘルパーが自身の設置場所を`__file__`から解決できないため、
+    この名前空間には`__file__`がなく、ヘルパーが自身の設置場所を`__file__`から解決できないため、
     `exec`の前にヘルパー本体の絶対パスを`__file__`へ束縛し、通常のスクリプト実行と同じ属性を与える。
     """
     return (
@@ -271,7 +271,7 @@ async def _resolved_pythons(host: str, *, ssh_options: tuple[str, ...], deadline
     uvは`3.15`の指定を、管理Pythonのマイナーバージョンを指すjunction（`cpython-3.15-windows-x86_64-none`）を経由して解決する。
     junctionは非昇格のuvが作り、WindowsのSSHのセッションは昇格したtokenで動くため、RedirectionGuardがjunctionを
     たどらせず、`os error 448`で起動できない。パッチバージョンまで指定すると、uvは実体のディレクトリのPythonを使う。
-    一覧を得られない場合と正式リリースのバージョンが無い場合は`3.15`を返し、起動時のuv自身の探索と診断に任せる。
+    一覧を得られない場合と正式リリースのバージョンがない場合は`3.15`を返し、起動時のuv自身の探索と診断に任せる。
     照会が`_RESOLVE_TIMEOUT_SEC`に達し、`deadline`まで時間が残る場合は、先に`3.15`を返す。
     `3.15`で起動できずに次の候補を求められた場合は、`deadline`を上限に再照会してバージョンを返す。
     接続先へ接続できない場合は、起動しても同じく失敗するため`RemoteHelperError`を送出する。
@@ -313,7 +313,7 @@ def _uv_run_python(python: str, *, offline: bool) -> list[str]:
     uvは`--with`の依存を起動のたびに解決し、索引の応答のキャッシュの期限（PyPIは600秒）を過ぎると索引へ問い合わせ、
     索引へ到達できなければ依存が専用キャッシュにあっても起動に失敗する。`offline`はキャッシュだけで解決させる。
     WindowsのSSHのセッションは昇格したtokenで動くため、`-B`でcheckoutへ`.pyc`を書かない。
-    `--no-python-downloads`は、指定のバージョンが無いときに管理Pythonを昇格したtokenで導入せず、起動を失敗させて
+    `--no-python-downloads`は、指定のバージョンがないときに管理Pythonを昇格したtokenで導入せず、起動を失敗させて
     `_attempts`の次の試行でバージョンを選び直させる。
     `watchdog`は常駐モードの変更監視に、`platformdirs`は状態ディレクトリの解決
     （計画ファイル画面の作成日時の索引と、セッション画面が読むagents_serverの登録簿）に使う。
@@ -453,7 +453,7 @@ async def _launch(
     単発のリクエストでは、同じリクエストの開始・結果の通知を標準エラー出力の独立した行から読む。
     開始後の操作の失敗や結果不明では起動し直さず、起動前の失敗だけを次の試行へ渡す。
     接続先へ接続できない失敗は、選び直しても変わらないためそのまま送出する。
-    Pythonのバージョンの照会と全ての起動試行は`timeout`秒の1つの期限を共有し、期限に達すると上限を`timeout`秒とする`subprocess.TimeoutExpired`を送出する。
+    Pythonのバージョンの照会とすべての起動試行は`timeout`秒の1つの期限を共有し、期限に達すると上限を`timeout`秒とする`subprocess.TimeoutExpired`を送出する。
     期限を過ぎた後は、照会も試行も新しいSSHを始めない。
     呼び出し元がキャンセルされた場合は子プロセスを終了させてから`CancelledError`を送出する。
     """

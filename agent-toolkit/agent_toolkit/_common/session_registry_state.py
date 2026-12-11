@@ -31,7 +31,7 @@ RELEASED_IDENTITY_KEY = "released_identity"
 def released_identity(payload: dict[str, Any]) -> dict[str, Any] | None:
     """解放の前後の記録から、作業ディレクトリと記録したプロセスの一覧を取り出す。  pyfltr: allow-comment
 
-    このキーを持たない古い解放の記録では、再開情報か引継ぎ情報に残る元の記録から取り出す。
+    このキーを持たない古い解放の記録では、再開情報か引き継ぎ情報に残る元の記録から取り出す。
     """
     for source in (payload.get(RELEASED_IDENTITY_KEY), payload, *(payload.get(key) for key in RELEASED_INFO_KEYS)):
         if isinstance(source, dict) and isinstance(processes := source.get("processes"), list) and processes:

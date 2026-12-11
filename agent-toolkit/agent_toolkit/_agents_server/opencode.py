@@ -50,7 +50,7 @@ class OpenCodeManager(CliTurnManager):
     LOG = logging.getLogger("agent-toolkit.agents-server.opencode")
 
     RUN_TIMEOUT = 3600.0
-    # CLIのJSONイベントには起動入力が無いため、ログの消費側へturn入力を補う。
+    # CLIのJSONイベントには起動入力がないため、ログの消費側へturn入力を補う。
     RECORD_INPUT = True
     build_command = staticmethod(build_command)
     system_prompt = staticmethod(system_prompt)

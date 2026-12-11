@@ -113,7 +113,7 @@ def owner_processes_exited(
 
 
 def registry_end_status(session_id: str, turn_seq: object, state_root: pathlib.Path | None = None) -> str | None:
-    """登録簿が同じか後のturnの確定済み終端か解放を示す時、その終了状態を返す。 pyfltr: allow-comment
+    """登録簿が同じか後のturnの確定済み終端か解放を示すとき、その終了状態を返す。 pyfltr: allow-comment
 
     投影の稼働行は書込主体が消えると更新されずに残るため、行ごとに登録簿の記録と突き合わせる。
     再開予約中、終了の推定（記録プロセスの不在）、読めない・未登録の記録、前のturnの終端は終端と判定しない。

@@ -56,7 +56,7 @@ def start_id(process: psutil.Process) -> str | None:
 def matches(process: psutil.Process, created: float, saved_start_id: str | None = None, *, conservative: bool = False) -> bool:
     """保存した世代と同じプロセスかを返す。旧記録の不確定な不一致は、保持判定に限り生存として扱う。
 
-    Linux/macOSの旧形式には時計補正とPID再利用を区別する情報が無い。
+    Linux/macOSの旧形式には時計補正とPID再利用を区別する情報がない。
     conservativeは資源の保持にだけ使い、シグナル送信の認可には使わない。
     """
     if saved_start_id is not None:

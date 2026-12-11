@@ -73,7 +73,7 @@ def publish(root: Path, outputs: dict[Path, tuple[bytes, int]], *, source_commit
     公開済みのディレクトリを書き換えると、更新の途中で起動したhookが新旧の混ざったモジュールを読む。
     そのため完成した配布物を別名で用意してから、1ファイルのmarketplace記述を原子的に置き換えて切り替える。
     起動中の会話は開始時の参照先を使い続けるため、旧版は切り替えの完了を記録し、
-    `LOCAL_RELEASE_RETENTION`を過ぎて参照するプロセスが無くなるまで残す。
+    `LOCAL_RELEASE_RETENTION`を過ぎて参照するプロセスがなくなるまで残す。
     切り替えた後に配布物の元commit（`source_commit`）を記録し、`newer_release_reason`が古い版へ戻すかの判定に使う。
     pyfltr: allow-comment
     """
@@ -218,7 +218,7 @@ def _record_retirement(local: Path, retired: list[Path]) -> None:
 
 
 def _remove_expired_releases(local: Path, current: Path) -> None:
-    """退役の記録から保持期間を過ぎ、参照するプロセスも無い旧版だけを回収する。pyfltr: allow-comment"""
+    """退役の記録から保持期間を過ぎ、参照するプロセスもない旧版だけを回収する。pyfltr: allow-comment"""
     now = time.time()
     releases = local / LOCAL_RELEASES
     for path in releases.iterdir():
@@ -296,10 +296,10 @@ def precedes_head(root: Path, commit: str) -> bool:
 
 
 def newer_release_reason(root: Path, commit: str) -> str | None:
-    """公開中の配布物が公開OID`commit`より新しい版の時に、作り直さない理由を返す。
+    """公開中の配布物が公開OID`commit`より新しい版のときに、作り直さない理由を返す。
 
     環境変数の残留や古い候補での再実行で古い公開OIDが指定されても、古い版へ戻さないためにある。
-    元commitを読めない時は新旧を比べられないため、追跡先が公開OIDと一致する時だけ作り直してよいとする。
+    元commitを読めないときは新旧を比べられないため、追跡先が公開OIDと一致するときだけ作り直してよいとする。
     pyfltr: allow-comment
     """
     if not (root / LOCAL_MARKETPLACE / MARKETPLACE_SOURCE).is_file():

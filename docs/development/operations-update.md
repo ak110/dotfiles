@@ -54,13 +54,13 @@ dotfiles本体の`plugins/<プラグイン名>/`へ拡張を置く。
 各プラグインでは`.chezmoi-source/`があればchezmoiで強制適用し、続いて`post_apply.py`があればuvで実行する。
 後処理の作業ディレクトリは各プラグインのルートとし、chezmoiの永続状態もプラグインごとに分離する。
 本体と配布先が重なる場合は警告を表示し、プラグインの内容で上書きする。
-`plugins/`が無い場合と空の場合は変更なしで終了する。
+`plugins/`がない場合と空の場合は変更なしで終了する。
 
 プラグインのapplyに失敗した場合は、そのプラグインの`post_apply.py`を省略する。
 他のプラグインの適用は続け、applyと後処理の失敗を集約して更新結果へ返す。
 失敗したプラグインの配布物・スクリプトとコマンド出力を確認し、原因を解消して`update-dotfiles`を再実行する。
 `update-dotfiles`は本体のpull後、chezmoiの初期化・適用前に、Git管理されたプラグインを名前順で取得（fetch）し、上流のcommitを自動退避なしのrebaseで取り込む。
-取り込むcommitが無ければ作業ツリーに触れない。
+取り込むcommitがなければ作業ツリーに触れない。
 未commitの変更があれば取り込まずにその段を失敗とし、他の編集者の変更を退避・復元しない（全体設定の`rebase.autoStash=true`の退避は、復元の競合で他の編集者の変更を退避に残しうるため）。
 Git管理されていないプラグインはそのまま適用する。
 pullの失敗と時間切れでは、プラグイン名と出力を更新ログへ残す。
@@ -71,7 +71,7 @@ pullの失敗と時間切れでは、プラグイン名と出力を更新ログ�
 ## 導入モードと不要ツール・キャッシュの整理
 
 `agent_toolkit._common.dotfiles_mode`が、初回導入前の素のPythonからも使える設定取得機能を提供する。
-保存先は`storage_locations`で解決し、platformdirsを読めない時は同モジュールが同じ規則を標準ライブラリだけで適用する。
+保存先は`storage_locations`で解決し、platformdirsを読めないときは同モジュールが同じ規則を標準ライブラリだけで適用する。
 `install.sh --mode`・`install.ps1 -Mode`・`update-dotfiles --mode`・`dotfiles-post-apply --mode`は指定値を保存し、`AGENT_TOOLKIT_CONFIG_DOTFILES_MODE`で後続のテンプレートと後処理へ渡す。
 引数を省略した実行は環境変数、保存値、既定値の順に解決する。
 `atk config get dotfiles_mode`と`atk config set dotfiles_mode <mode>`は共有依存環境の準備前にも使える。
@@ -171,7 +171,7 @@ Codexは共有対象を写した`.mcp.codex.json`、Agent Pluginsは同じ原本
 Codexは配布内容を照合するため、起動で増えるキャッシュを配布rootに置くとフックが変更済みになる。
 `agent-toolkit/hooks/hooks.codex.json`のコマンドをPOSIXで直接起動する場合も、ユーザーキャッシュの`agent-toolkit/launch-uv-cache`を使う。
 専用キャッシュにはPythonの探索結果程度しか入らず、整理の対象にしない。
-agents_serverが配布rootを複製する時は、従来の起動部分が配布root内に作った`.launch-uv-cache`を引き続き除外する。
+agents_serverが配布rootを複製するときは、従来の起動部分が配布root内に作った`.launch-uv-cache`を引き続き除外する。
 共有依存環境の内側syncは通常キャッシュを使う。
 起動中のプロセスは起動時の設定を使うため、活動中セッションを停止せず、再接続後の通常更新で古いバージョンの配布物を回収する。
 

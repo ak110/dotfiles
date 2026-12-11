@@ -291,7 +291,7 @@ def _check_pair(
 ) -> None:
     """旧commitと対応先の1組を検収する。
 
-    競合解消の組で増えた変更パスは`added_paths`へ、統合先に無いため外れた旧パスは`removed_paths`へ記録する。
+    競合解消の組で増えた変更パスは`added_paths`へ、統合先にないため外れた旧パスは`removed_paths`へ記録する。
     除外を指定した旧commitは、指定したパスを除いた変更を対応先と比べる。
     """
     excluded = exclusions.get(oid, frozenset())
@@ -304,7 +304,7 @@ def _check_pair(
     if _same_content(work_dir, oid, target, excluded):
         raise ValueError(f"--resolved-conflictに指定した旧commitの内容が変わっていません: {oid}")
     paths, target_paths = _changed_paths(work_dir, oid) - excluded, _changed_paths(work_dir, target)
-    # 統合先で新しく入ったファイルへの追随は旧commitに無いパスを増やし、統合先の改名・削除への追随は旧パスを外す。
+    # 統合先で新しく入ったファイルへの追随は旧commitにないパスを増やし、統合先の改名・削除への追随は旧パスを外す。
     # 外れてよい旧パスは、旧commitの親にあった既存ファイルで、対応先の親（統合先側）から消えたものだけとする。
     # 旧commitが新設したパスや統合先に残るパスを変更しない解消は、追随ではなく変更の欠落として拒否する。
     # 増えたパスと外れた旧パスは検収の入力として成功出力へ示す。

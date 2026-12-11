@@ -18,14 +18,14 @@ Claude Code・VSCode側の推奨設定（`settings.json`・Code Mode・プラグ
 | `env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE` | `"1"` | 新規ターミナル会話でCode Modeを有効化（`claude_code_mode`が`false`なら`"0"`） |
 | `env.PLAYWRIGHT_MCP_OUTPUT_DIR` | `~/.cache/playwright-mcp`の絶対パス | 作業リポジトリへの`.playwright-mcp/`残留を防止 |
 | `permissions` | [管理設定の例](https://github.com/ak110/dotfiles/blob/master/share/claude_settings_json_managed.json) | 許可・拒否するツールやパターンを指定 |
-| `autoCompactWindow` | 配布値（共通定義から生成） | 作業区切りでの圧縮ができなかった時の安全網 |
+| `autoCompactWindow` | 配布値（共通定義から生成） | 作業区切りでの圧縮ができなかったときの安全網 |
 
 - 圧縮の費用: Claude Codeのメイン会話の圧縮は、agent-toolkitが要約を作らずに元の会話の記録を参照する形へ置き換える。
-  要約の料金と待ちは無く、復元で読み直す分の費用だけが残る（仕組みと例外は[設計記録](../development/design-hooks-compaction-resume.md#メインの会話圧縮予約)）。
+  要約の料金と待ちはなく、復元で読み直す分の費用だけが残る（仕組みと例外は[設計記録](../development/design-hooks-compaction-resume.md#メインの会話圧縮予約)）。
 - 上書きに注意する配布値: `full`モードの`update-dotfiles`はClaude設定の更新でトップレベルの`autoCompactWindow`と`feedbackDrafts`を毎回配布値で上書きする。
   同じ更新で、`/autocompact <値>`が保存したモデルごとの境界（`modelSettings.<モデル>.autoCompactWindow`）も消し、全モデルの境界を配布値へ戻す（`/autocompact auto`で保存した値も消す。仕様は[設定の仕様](https://code.claude.com/docs/en/settings-reference#modelsettings)）。
   このため`/autocompact`による変更は、次に`full`モードの`update-dotfiles`でClaude設定の更新が反映されるまでの一時的な変更である。
-  設定ファイルを読めない・書けないなどでClaude設定の更新が完了しなかった時は、これらの値は変わらずに残る。
+  設定ファイルを読めない・書けないなどでClaude設定の更新が完了しなかったときは、これらの値は変わらずに残る。
   `minimal`モードの`update-dotfiles`はClaude設定を更新しないため、これらの値をどれも変えない。
   `feedbackDrafts`を恒久的に変える場合は配布原本`share/claude_settings_json_managed.json`を編集して`full`モードで`update-dotfiles`を実行する。
 
@@ -33,7 +33,7 @@ Claude Code・VSCode側の推奨設定（`settings.json`・Code Mode・プラグ
 
 dotfilesは、入力欄でのEscキーの割り当てを外したキー割り当てを配る。
 押し間違いで実行中の処理が止まるのを防ぐためである。
-処理を止める時はCtrl+Xに続けてCtrl+Cを押す。
+処理を止めるときはCtrl+Xに続けてCtrl+Cを押す。
 変更は`/keybindings`で開くファイルではなく、配布元の`.chezmoi-source/dot_claude/keybindings.json`を編集する（`update-dotfiles`で上書きされるため）。
 
 ### Code Mode
@@ -45,7 +45,7 @@ Code Modeは、Claude Code 2.1.323以降のネイティブ実行ファイルと�
 
 - `opus`・`sonnet`・`fable`などのラッパー: 起動のたびに設定値を渡すため、どのホストで変えても次の起動から反映される（Code Modeで始めた会話は`claude_code_mode`が`true`の間にラッパーの`--resume`で再開する）
 - 素の`claude`: `~/.claude/settings.json`の`env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`に従う。
-  同ホストで変えた時は即時書き換わり次の起動から、別ホストで変えた時は初回起動時に書き換わりその次の起動から反映される
+  同ホストで変えたときは即時書き換わり次の起動から、別ホストで変えたときは初回起動時に書き換わりその次の起動から反映される
 - 対象外と制限: Agent SDK、`-p`、VSCodeパネルは対象外。
   Remote Control・Chrome連携・computer useとは併用できず、Desktopやcloudへの会話移動もできない（再開もCode Mode有効なターミナルで行う）
 
@@ -64,7 +64,7 @@ Modsを使うにはCLIが2.1.287以降であることを`claude --version`で確
 読み込み状況の確認と個別停止は`/plugin`のInstalledタブから行う（`disableAllHooks: true`は設定hookやstatuslineも止めるため個別停止を優先する。読み込み条件は[公式の読み込み条件](https://code.claude.com/docs/en/plugins/mods/overview#turn-mods-on-or-off)）。
 
 - 対話パネル（`/atk`）: agent-toolkitのModを読み込んだメインのターミナル会話で`/atk`を実行すると、担当の選択、指示の追送、effortの相対変更（次ターンから適用）、会話と子孫の推定費用確認を行える（「閉じる」またはEscで閉じる）
-- 再読み込みと再接続: Modを読み込んだ会話では、更新後に`apply_runtime_changes`で再読み込みを予約でき、MCP接続失敗時もClaudeが自分で再接続を予約できる（Mod無しでは`/reload-plugins`・`/mcp`を使う）
+- 再読み込みと再接続: Modを読み込んだ会話では、更新後に`apply_runtime_changes`で再読み込みを予約でき、MCP接続失敗時もClaudeが自分で再接続を予約できる（Modなしでは`/reload-plugins`・`/mcp`を使う）
 - 再起動をまたぐ待機: Mod有効のメイン会話で単独バックグラウンド処理として`atk agents wait`を実行していた場合、手動の`/restart`や`/update`の後も同じ会話で待機を続ける。
   条件は[背景完了と自動再開の設計](../development/design-agents-server-background-resume.md#再起動をまたぐ待機)を参照（他のバックグラウンド処理やREPL実行中は本体が再起動を拒否する場合がある）
 
@@ -129,15 +129,15 @@ agent-toolkitの設定は、`atk serve`の「設定」画面（CLIと同じキ�
 | 端末ごと（`config.json`） | 待受設定・同時実行数、cloneのパス、process-loop対象の有無、資格情報（`claude_credits_env`・`claude_payg_env`・`weekly_research_x_env`）、`codex_payg_provider`、従量課金の週次上限（`claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`） |
 
 - 従量課金の週予算変更: ブラウザーでは`atk serve`の「利用枠」→「従量課金」の「週予算を変更」から端末行へ米ドルで入力して保存する（一時指定が有効な間は一時指定が優先。資格情報と課金設定は共有先へ複製しない。認証の用意は[認証の用意](claude-code-connections.md#認証の用意)）
-- 別端末でのリポジトリ関連付け: 共有済みのリポジトリはcloneを1コマンドで関連付けられる（`origin`が異なる場合は関連付けない。新規端末で巡回する時は`--process-loop`を追加）
+- 別端末でのリポジトリ関連付け: 共有済みのリポジトリはcloneを1コマンドで関連付けられる（`origin`が異なる場合は関連付けない。新規端末で巡回するときは`--process-loop`を追加）
 
 ```bash
 atk config repos set github.com/example/project --path ~/project
 ```
 
-- 同期の挙動と競合解決: remoteが無い間も`atk-config.json`へ保存・commitし、同期先ができたら反映する（private-notes自体が無い端末はすべて端末保存）。
+- 同期の挙動と競合解決: remoteがない間も`atk-config.json`へ保存・commitし、同期先ができたら反映する（private-notes自体がない端末はすべて端末保存）。
   オフライン中の変更は同期先の上へ載せ直し、他端末が変えた別キーは保持、同じキーの競合は先に同期先へ届いた値を優先する（使われなかったキー名だけ警告表示。必要なら`atk config set`で再設定）
-- ローカル専用登録と自動移行: `path`の無い登録は「この端末には未登録」、`origin`の無い登録は「この端末だけ」と表示される。
+- ローカル専用登録と自動移行: `path`のない登録は「この端末には未登録」、`origin`のない登録は「この端末だけ」と表示される。
   旧形式の端末`config.json`に残る共通値は、次の`atk`実行時に自動で共有設定へ移行する（共有側と競合時は共有側を優先し、不採用の端末値は警告と設定画面に表示。共有側で削除済みの登録は端末からも削除）
 - 優先順位: 環境変数と一時指定は保存値より優先する
 
