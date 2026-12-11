@@ -187,9 +187,39 @@ def resolve_add_target(value: str | None) -> tuple[str, pathlib.Path | None]:
                 f"ローカルworktreeではない: {local_worktree}", next_action="Gitの作業ツリーのパスを指定して再実行する"
             )
             sys.exit(2)
-        return resolve_repo_id(str(local_worktree)), local_worktree
+        return _worktree_origin_repo_id(local_worktree), local_worktree
 
     return resolve_repo_id(value, warn_non_origin=True), None
+
+
+def _worktree_origin_repo_id(worktree: pathlib.Path) -> str:
+    """解決済みの作業ツリーのoriginから対象リポジトリの識別子を得る。
+
+    作業ツリーは特定できているため、失敗はパスの再指定ではなくoriginの設定で直すと案内する。
+    pyfltr: allow-comment
+    """
+    url = _git_remote.origin_url(worktree)
+    if url is None:
+        _outcome.report_failure(
+            f"作業ツリーにoriginが設定されていない: {worktree}（対象リポジトリはoriginのURLから識別する）",
+            next_action=(
+                f"`git -C {worktree} remote add origin <URL>`で対象を識別できるURL"
+                "（例: https://github.com/<owner>/<repo>）を設定し、同じコマンドを再実行する"
+            ),
+        )
+        sys.exit(2)
+    try:
+        return _git_remote.normalize_remote_url(url)
+    except ValueError:
+        _outcome.report_failure(
+            f"作業ツリーのoriginを対象リポジトリの識別子へ変換できない: {url}（{worktree}）",
+            next_action=(
+                f"`git -C {worktree} remote set-url origin <URL>`でoriginを"
+                "`<ホスト>/<owner>/<repo>`を表すURL（https・ssh・scp形式）へ直し、同じコマンドを再実行する。"
+                "ローカルのbareリポジトリへ送るときは`remote.origin.pushurl`へ設定する"
+            ),
+        )
+        sys.exit(2)
 
 
 def resolve_head_commit(local_worktree: pathlib.Path, *, revision: str = "HEAD") -> str:
