@@ -89,7 +89,12 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    引数は`--worktree <作業ツリーの絶対パス> --candidate <OID> --branch release/<YYYY-MM-DD>-<HH> --bump <プラグイン>=<種別> ...`とする。
    候補が本スクリプトを持たない世代でも、採番と生成物の同期は候補自身の`scripts/`で行われる。
    緊急便のbranchは`release/<YYYY-MM-DD>-urgent-<HHMM>`とする。
-   このコマンドは公開済み`master`の取り込み、採番、生成物の同期、commit、`plugin-version`の検査、release branchへのpushを行う。
+   このコマンドは公開済み`master`を取り込み、採番と生成物の同期をcommitしてから`plugin-version`を検査する。
+   続けて、作った候補の作業ツリーで、develop-dotfiles「push前のチェックとCIだけが実行するチェック」のうちCIでは実行しない`function-hooks-types`と`claude-plugin-validate`を確かめてからpushする。
+   検査ごとに同じtree・検査環境の確定成功だけを再利用する。
+   stderrに検査名・tree・pyfltrのrun IDと、保存した照合記録の所在が出る。
+   未実行・暫定成功を含めて検査を満たさなければpushしない。
+   診断とrun IDを残して原因を直し、採番前の候補から新しい作業ツリーでやり直す。
    pushは、作ったcommitの完全OIDを送信元、`refs/heads/release/<名前>`を宛先とし、originに同名のbranchがないときだけ新しく作る。
    同名のbranchがあれば、`prepare`はpushせずに失敗する。
    このpushには`agent-toolkit:publish-changes/SKILL.md`「push前」の手順4・5を適用しない。

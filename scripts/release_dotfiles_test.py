@@ -7,6 +7,7 @@ import typing
 
 import pytest
 import release_dotfiles
+import release_verification
 from agent_toolkit._testing import git_repository
 
 _JST = datetime.timezone(datetime.timedelta(hours=9))
@@ -133,16 +134,156 @@ def _prepare_origin(repo: pathlib.Path, tmp_path: pathlib.Path) -> tuple[pathlib
     return origin, candidate
 
 
-def test_prepare_bumps_with_candidate_scripts_and_pushes_release_branch(repo, tmp_path):
+@pytest.fixture
+def local_checks(monkeypatch, tmp_path):
+    checks = _LocalChecks()
+    monkeypatch.setattr(release_verification, "state_dir", lambda: tmp_path / "state")
+    monkeypatch.setattr(release_verification, "_environment", lambda *args: checks.environments[args[1]])
+    monkeypatch.setattr(release_verification, "_run", checks.run)
+    return checks
+
+
+class _LocalChecks:
+    def __init__(self):
+        self.environments = {"function-hooks-types": "types-env", "claude-plugin-validate": "validate-env"}
+        self.version = "2.1.20"
+        self.failure = {}
+        self.runs = {}
+        self.calls = []
+        self._original_run = release_verification._run
+
+    def run(self, repo, *args, timeout=None):
+        if args == ("claude", "--version"):
+            return subprocess.CompletedProcess(args, 0, f"{self.version} (Claude Code)\n", "")
+        if args[:4] != ("uv", "run", "--frozen", "pyfltr"):
+            return self._original_run(repo, *args, timeout=timeout)
+        if args[4] == "run":
+            command = args[5].split("=")[1]
+            run_id = f"{len(self.calls) + 1:026d}"
+            tree = _git(repo, "rev-parse", "HEAD^{tree}")
+            self.calls.append((command, repo, tree))
+            mode = self.failure.get(command, "")
+            self.runs[run_id] = {
+                "meta": {"run_id": run_id, "argv": list(args[4:]), "cwd": str(repo), "exit_code": 0, "status": "completed"},
+                "commands": [{"command": command, "status": "skipped" if mode == "skipped" else "succeeded"}],
+                "output": "" if mode == "provisional" else release_verification.MATCH_LABEL + self.version,
+            }
+            if mode == "nonzero":
+                return subprocess.CompletedProcess(args, 1, "", "検査が失敗")
+            return subprocess.CompletedProcess(args, 0, json.dumps({"kind": "header", "run_id": run_id}), "")
+        assert args[4] == "show-run"
+        if args[5] not in self.runs:
+            return subprocess.CompletedProcess(args, 1, "", "runがない")
+        archived = self.runs[args[5]]
+        payload = (
+            {"kind": "output", "command": args[6].split("=")[1], "content": archived["output"]}
+            if "--output" in args
+            else archived
+        )
+        return subprocess.CompletedProcess(args, 0, json.dumps(payload), "")
+
+
+def test_prepare_bumps_with_candidate_scripts_and_pushes_release_branch(repo, tmp_path, local_checks, capsys):
     origin, candidate = _prepare_origin(repo, tmp_path)
 
-    result = release_dotfiles.prepare(repo, candidate, "release/2026-12-05-08", ["demo=patch"])
+    argv = [
+        "prepare",
+        "--worktree",
+        str(repo),
+        "--candidate",
+        candidate,
+        "--branch",
+        "release/2026-12-05-08",
+        "--bump",
+        "demo=patch",
+    ]
+    assert release_dotfiles.main(argv) == 0
+    result = json.loads(capsys.readouterr().out)
 
     head = str(result["head"])
     assert _git(origin, "rev-parse", "refs/heads/release/2026-12-05-08") == head
     assert _git(repo, "merge-base", "--is-ancestor", "origin/master", head) == ""
     assert '"1.0.1"' in _git(repo, "show", f"{head}:demo/.claude-plugin/plugin.json")
     assert not (repo / "scripts/release_dotfiles.py").exists()
+    tree = _git(origin, "rev-parse", "refs/heads/release/2026-12-05-08^{tree}")
+    assert tree != _git(repo, "rev-parse", f"{candidate}^{{tree}}")
+    assert local_checks.calls == [(name, repo.resolve(), tree) for name in local_checks.environments]
+    for number, name in enumerate(local_checks.environments, 1):
+        record = release_verification._record_path(tree, name)
+        assert json.loads(record.read_text(encoding="utf-8")) == {
+            "tree": tree,
+            "command": name,
+            "environment": local_checks.environments[name],
+            "run_id": f"{number:026d}",
+        }
+
+
+@pytest.mark.parametrize(
+    ("change", "recheck"),
+    [
+        ("same-tree", ()),
+        ("other-tree", ("function-hooks-types", "claude-plugin-validate")),
+        ("version", ("function-hooks-types",)),
+        ("type-input", ("function-hooks-types",)),
+        ("unknown", ("claude-plugin-validate",)),
+        ("partial", ("claude-plugin-validate",)),
+        ("archive-missing", ("function-hooks-types",)),
+        ("output-missing", ("function-hooks-types",)),
+    ],
+)
+def test_release_verification_only_reuses_confirmed_success_for_tree_and_environment(repo, local_checks, change, recheck):
+    old_head = _git(repo, "rev-parse", "HEAD")
+    release_verification.verify(repo, old_head)
+    tree = _git(repo, "rev-parse", "HEAD^{tree}")
+    if change == "other-tree":
+        _commit(repo, "different")
+    else:
+        _git(repo, "commit", "--allow-empty", "-m", "same tree")
+    if change == "version":
+        local_checks.version = "2.1.21"
+    elif change == "type-input":
+        local_checks.environments["function-hooks-types"] = "new-type-env"
+    elif change == "unknown":
+        local_checks.environments["claude-plugin-validate"] = None
+    elif change == "partial":
+        release_verification._record_path(tree, "claude-plugin-validate").unlink()
+    elif change == "archive-missing":
+        local_checks.runs.pop(f"{1:026d}")
+    elif change == "output-missing":
+        local_checks.runs[f"{1:026d}"]["output"] = ""
+    head = _git(repo, "rev-parse", "HEAD")
+    assert head != old_head
+    release_verification.verify(repo, head)
+    assert [call[0] for call in local_checks.calls[2:]] == list(recheck)
+
+
+@pytest.mark.parametrize(
+    ("command", "failure", "diagnostic"),
+    [
+        ("function-hooks-types", "nonzero", "検査が失敗"),
+        ("function-hooks-types", "provisional", "暫定成功"),
+        ("function-hooks-types", "skipped", "検査が実行され成功した記録がない"),
+        ("claude-plugin-validate", "nonzero", "検査が失敗"),
+        ("claude-plugin-validate", "skipped", "検査が実行され成功した記録がない"),
+    ],
+)
+def test_prepare_does_not_create_remote_release_ref_if_required_check_fails(
+    repo, tmp_path, local_checks, command, failure, diagnostic
+):
+    origin, candidate = _prepare_origin(repo, tmp_path)
+    branch = "release/2026-12-05-urgent-0800"
+    local_checks.failure[command] = failure
+    with pytest.raises(ValueError, match=rf"(?s){command}:.*{diagnostic}"):
+        release_dotfiles.prepare(repo, candidate, branch, ["demo=patch"])
+    assert _git(origin, "for-each-ref", f"refs/heads/{branch}") == ""
+
+    _git(repo, "switch", "--quiet", "--detach", candidate)
+    local_checks.failure.clear()
+    local_checks.calls.clear()
+    release_dotfiles.prepare(repo, candidate, branch, ["demo=patch"])
+    expected = list(local_checks.environments) if command == "function-hooks-types" else [command]
+    assert [call[0] for call in local_checks.calls] == expected
+    assert _git(origin, "rev-parse", f"refs/heads/{branch}") == _git(repo, "rev-parse", "HEAD")
 
 
 def test_prepare_refuses_worktree_other_than_candidate(repo):
@@ -166,7 +307,7 @@ def test_prepare_refuses_release_branch_already_on_origin(repo, tmp_path):
 
 
 @pytest.mark.parametrize("same_oid", [True, False])
-def test_prepare_fails_when_release_branch_appears_before_push(repo, tmp_path, monkeypatch, same_oid):
+def test_prepare_fails_when_release_branch_appears_before_push(repo, tmp_path, monkeypatch, same_oid, local_checks):
     origin, candidate = _prepare_origin(repo, tmp_path)
     ref = "refs/heads/release/2026-12-05-08"
     original = release_dotfiles._git
