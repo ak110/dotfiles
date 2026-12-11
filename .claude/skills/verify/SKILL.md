@@ -62,9 +62,13 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
    `git fetch origin`や`ls-remote origin`のようにoriginを名指しする取得は、識別用のURLへ向かって失敗する。
    `url.<base>.insteadOf`は`git remote get-url`の結果も書き換えて識別子を変えるため使わない。
    系統の登録（`atk config repos add --branches`）は`ls-remote origin`を使うため隔離した試行には使えず、系統を使う投入は試行しない。
-6. 投入の成功は`<S>/private-notes`への保存を示し、送り先への同期の到達は別に確かめる。
-   `git -C <S>/notes-remote.git log`に投入のcommitが届いていれば、その保存本文で`target_repo`が識別用の値（`github.com/example/verify`）、`target_commit`が試行に使ったrevision（HEADなら`git -C <S>/target rev-parse HEAD`）と一致することを確かめる。
-   届いていなければ同期は未到達として記録し、`<S>/private-notes`の保存本文の照合を投入の結果とする。
+6. `atk wi add`の成功は`<S>/private-notes`への保存を示す。
+   裏の同期の完了を待たないため、直後の送り先に投入のcommitがなければ、照会時点の未到達として扱う。
+   到達が完成条件なら、まだ届いていない場合は`<sandbox> run <S> notes-sync atk wi commit`で隔離先への同期を指示する。
+   `<sandbox> run <S> notes-log git -C <S>/notes-remote.git log`で投入のcommitを確認し、`<sandbox> run <S> notes-body git -C <S>/notes-remote.git show <投入のcommit>:<年>/<月>/<WI名>`で送り先の保存本文を読む。
+   `target_repo`が識別用の値（`github.com/example/verify`）、`target_commit`が試行に使ったrevision（HEADなら`git -C <S>/target rev-parse HEAD`）と一致すれば到達とする。
+   明示した同期が失敗したか、試行で設けた待機上限までに到達を確認できなければ、同期の終了コード・診断または待機上限と最後の照会結果を記録する。
+   この場合も、`<S>/private-notes`で確かめた本文は投入の結果として別に残す。
 
 private-notesの同期先は「起動」で作った`<S>/notes-remote.git`のままとし、外向きの取得や公開を前提にしない。
 原稿は`<S>/work`へ書いて`--body-file`で渡す。
@@ -75,7 +79,7 @@ private-notesの同期先は「起動」で作った`<S>/notes-remote.git`のま
 
 - 公開のサブコマンドだけで操作し、内部の関数やテストの補助で得た結果は証拠から外す。
 - 状態を変えた操作は、`成功:`で始まる行と終了コード0に加えて、送り先の裸のリポジトリの履歴で確かめる。
-  WIの投入で送り先に届いていないときは、「操作」の手順6のとおり投入の結果と同期の未到達を分けて記録する。
+  WIの投入では「操作」の手順6に従い、ローカル保存、照会時点の未到達、到達を完成条件とする試行の最終結果（送り先の本文、同期の失敗または待機上限）を分けて記録する。
 - `--dry-run`では送り先の履歴が変わらないことを確かめる。
 
 ## 後始末
