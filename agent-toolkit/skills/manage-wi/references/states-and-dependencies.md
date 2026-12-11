@@ -11,8 +11,8 @@ WIの固定パスは`private-notes/yyyy/MM/<filename>`、種別と保存状態�
 | 保存状態 | `processing` | `process-wi`などが着手し、所有者（`owner`）が処理を進めているか押さえている |
 | 保存状態 | `hold` | ユーザーが保留したため、ユーザーが解くまで自動処理の対象から外れている |
 | 保存状態 | `adopted` | 採用した要求の実施が完了した |
-| 保存状態 | `rejected` | 全ての要求を採用しないことが確定した |
-| 導出判定 | `ready` | 全ての依存先が終了し、UWIの回答、metadata、計画が有効で着手できる |
+| 保存状態 | `rejected` | すべての要求を採用しないことが確定した |
+| 導出判定 | `ready` | すべての依存先が終了し、UWIの回答、metadata、計画が有効で着手できる |
 | 導出判定 | `blocked` | 依存の未完了、cooldownの未到来、metadataの不備で着手できない。回答が未保存のUWI自身も`blocked`とする |
 | 一覧集合 | `active` | `inbox`、`processing`、`hold`の総称。未終了の項目を一覧する範囲 |
 | 一覧集合 | `processable` | `inbox`と`processing`の総称。着手できるか（`ready`）は個別に判定する |
@@ -20,7 +20,7 @@ WIの固定パスは`private-notes/yyyy/MM/<filename>`、種別と保存状態�
 ## 依存先の解決
 
 依存先には、`target_repo`が異なるリポジトリの項目も指定できる。
-同じファイル名の項目が複数の`target_repo`にある時は、依存元と同じ`target_repo`の項目を依存先とし、それが無ければそのファイル名を持つ全ての項目を依存先とする。
+同じファイル名の項目が複数の`target_repo`にあるときは、依存元と同じ`target_repo`の項目を依存先とし、それがなければそのファイル名を持つすべての項目を依存先とする。
 依存は`atk wi set-dependencies <filename> --add <filename>`（既存の依存を保つ。`--depends-on`は一覧全体の置換）で、`inbox`、`processing`、`hold`の項目へ登録する。
 このコマンドは保存状態を変えないため、着手して押さえている間に本文の修正と依存の確定をまとめて行える。
 依存による`blocked`はメタデータの依存から導く。

@@ -112,7 +112,7 @@ def set_connections(monkeypatch, order: str = "subscription,payg", *, payg: str 
 
 
 def clear_connections(monkeypatch) -> None:
-    """Codexの接続設定を全て外し、config.tomlの通常設定へ戻す。"""
+    """Codexの接続設定をすべて外し、config.tomlの通常設定へ戻す。"""
     for key in _CODEX_CONNECTION_KEYS:
         monkeypatch.delenv(config._config_env_name(key), raising=False)
 

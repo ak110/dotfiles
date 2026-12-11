@@ -109,7 +109,7 @@ def _retrieve_exception(task: asyncio.Future[typing.Any]) -> None:
 async def list_sessions(context: SessionsContext) -> tuple[list[SessionSummary], list[dict[str, str]]]:
     """ローカルと設定済みリモートホストの一覧を、到達できないホストの警告とともに返す。  pyfltr: allow-comment
 
-    進行中の取得があればその結果を共有し、無ければ新しく取得する。同時に届いたリクエストごとに取得すると、
+    進行中の取得があればその結果を共有し、なければ新しく取得する。同時に届いたリクエストごとに取得すると、
     ローカルの重い走査がスレッドで重なってGILを奪い合い、他の画面のリクエストも待たされる。
     リモートホストからの取得は常駐接続を使い、順に処理する。
     共有する取得はリクエストのキャンセルで止めない（`asyncio.shield`）。1つのリクエストの打ち切りが、

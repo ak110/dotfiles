@@ -2,7 +2,7 @@
 
 agents_serverは失敗で終わったsessionの`error`をこのモジュールで分類し、結果が未回収の間は`atk agents show`の
 `quota_failure`（`status_file.py`）へ、回収の後は回収した待機が追記する待機記録の行（`agents_wait.py`）へ出す。
-process-loopのスーパーバイザーはそのどちらか（無ければ`error`）を同じ分類で読み、
+process-loopのスーパーバイザーはそのどちらか（なければ`error`）を同じ分類で読み、
 失敗に数えるか、待つか、拒否されたengineを外して後任を起動するかを決める（`_atk/loop/supervisor.py`）。
 公開する欄は失敗の種類、接続ごとの理由と待機の判断、解除予定、上限の種類に限り、本文や資格情報を含めない。
 """
@@ -131,7 +131,7 @@ def classify(error: object, *, engine: str | None = None) -> Failure | None:
 
     次の形を読む。
     - Claudeの全接続候補の不成立（`resume_waits.py`）。接続ごとの判定の構造化欄があればそれを使い、
-      無い旧来の形は`connectionFailures`の各文字列と`cause`を本文の印で分類する。
+      ない旧来の形は`connectionFailures`の各文字列と`cause`を本文の印で分類する。
     - Claudeの単一の失敗（`usageLimit`、`apiErrorStatus`と本文の印）とCodexの`codexErrorInfo: usageLimitExceeded`。
     利用上限・残高不足と無関係な400・429（入力の誤り、一時的な流量制限）は分類しない。
     """
@@ -202,7 +202,7 @@ def _combine(connections: Mapping[str, Connection], engine: str | None) -> Failu
         return None
     waiting = [item for item in quota if item.waits]
     limits = [item for item in quota if item.reason == USAGE_LIMIT]
-    # 待つ上限が残高不足と同居する時は、待てば回復する接続があるので待つ上限の値を代表にする。  # pyfltr: allow-comment
+    # 待つ上限が残高不足と同居するときは、待てば回復する接続があるので待つ上限の値を代表にする。  # pyfltr: allow-comment
     representative = waiting or limits
     resets = sorted(stamp for item in representative if (stamp := item.resets_at) is not None and _epoch(stamp) is not None)
     return Failure(

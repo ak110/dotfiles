@@ -483,9 +483,9 @@ def record_decision(path: str | Path, row_id: int, body: str) -> int:
     """実行レビューの指摘へ採否を記録し、続く応答に要る項目を成功の出力へ添える。  pyfltr: allow-comment
 
     採否が空の行には、roundと応答の有無によらず初めての採否を記録できる。
-    別の行の再確認で現在のroundが進んでも、採否の無い指摘を残さないため。
+    別の行の再確認で現在のroundが進んでも、採否のない指摘を残さないため。
     応答がある行は、応答に合う採否だけを受け付ける。記録済みの採否の書き換えは、
-    応答の無い現在のroundの行に限る。前のroundの記録と、応答と組になった採否を変えさせないため。
+    応答のない現在のroundの行に限る。前のroundの記録と、応答と組になった採否を変えさせないため。
     """
     target = _path(str(path))
     recorded: list[tuple[list[str], str]] = []

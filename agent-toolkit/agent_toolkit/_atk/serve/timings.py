@@ -58,7 +58,7 @@ def default_log_path() -> pathlib.Path:
 class TimingLog:
     """記録ファイルへの追記と世代の回転を、プロセス内で直列に行う。
 
-    書込みの失敗は警告ログだけで終え、操作そのものを失敗させない（記録は補助機能であるため）。
+    書き込みの失敗は警告ログだけで終え、操作そのものを失敗させない（記録は補助機能であるため）。
     """
 
     def __init__(self, path: pathlib.Path | None, *, max_bytes: int = MAX_LOG_BYTES) -> None:

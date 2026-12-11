@@ -56,8 +56,8 @@ def quota_exclusion(engine: str, reason: str) -> bool:
 def excludes_recorded(engine: str, reason: str) -> bool:
     """記録済みの理由が、そのengineの候補を次の起動で除外する根拠になるかを返す。
 
-    Codexの利用上限の記録も除外の根拠にする。起動は記録の無い候補を先に試し、
-    利用枠による記録（`quota_exclusion`）の候補は他が尽きた時の回で試し直す。  pyfltr: allow-comment
+    Codexの利用上限の記録も除外の根拠にする。起動は記録のない候補を先に試し、
+    利用枠による記録（`quota_exclusion`）の候補は他が尽きたときの回で試し直す。  pyfltr: allow-comment
     """
     if engine == "claude":
         return reason != LEGACY_CLAUDE_RATE_LIMIT_REASON

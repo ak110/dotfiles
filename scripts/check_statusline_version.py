@@ -12,11 +12,11 @@
 指定なしの起動（バージョン更新の検査）は、CIの`statusline-version` jobと、公開前のローカル検証で
 明示的に有効化するpyfltrの`statusline-version`の双方が呼ぶ。
 
-- 比較基点: 環境変数`BASE_SHA`があればその値、無ければ`git fetch --no-tags origin master`の後の
+- 比較基点: 環境変数`BASE_SHA`があればその値、なければ`git fetch --no-tags origin master`の後の
   `git merge-base FETCH_HEAD <比較先>`とする
-- 比較先: 環境変数`CURRENT_SHA`があればそのcommit、無ければ作業ツリー（未commitの変更と未追跡ファイルを含む）とする。
+- 比較先: 環境変数`CURRENT_SHA`があればそのcommit、なければ作業ツリー（未commitの変更と未追跡ファイルを含む）とする。
   ローカル検証はcommit前にも実行されるため、作業ツリーを比較先にする
-- 差分が無ければ成功とし、差分があり基点と現在の`[package].version`が等しければ失敗とする
+- 差分がなければ成功とし、差分があり基点と現在の`[package].version`が等しければ失敗とする
 - `cargo metadata --locked`で`Cargo.lock`との整合を確かめ、`statusline-v<version>`タグがoriginに既にあれば失敗とする。
   ただしタグのcommitの`rust/claude-statusline/`が比較先と同一なら、release branchで公開済みの同じソースとして成功とする
   比較先がcommitなら、そのcommitの`rust/claude-statusline/`を一時ディレクトリへ取り出して確かめ、
@@ -26,7 +26,7 @@
 いずれも環境変数`CURRENT_SHA`（release branchの先端）を対象にし、
 バージョンの据え置きは指定なしの起動が検査済みのため検査しない。
 
-- `--release-prepare`: 比較基点を公開済みの`master`と`CURRENT_SHA`のmerge-baseとし、差分が無ければ`changed=false`を書く。
+- `--release-prepare`: 比較基点を公開済みの`master`と`CURRENT_SHA`のmerge-baseとし、差分がなければ`changed=false`を書く。
   差分があれば`cargo metadata --locked`を確かめ、`changed=true`、`version`、`tag`を書く
 - `--release-tag-state`: タグの有無を`tag_exists`へ書く。cargoを起動しない
 
@@ -185,7 +185,7 @@ def _release_tag_failure(repo_root: pathlib.Path, tag: str, current: str) -> tup
     """originのタグを取得し、`current`以外を指すタグの失敗理由とタグの有無を返す。"""
     _require(_git(repo_root, "fetch", "--tags", "--force", "origin"), "git fetch --tags origin")
     tagged = _git(repo_root, "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}")
-    # `--quiet`はタグが無い場合だけ診断を出さずに終了1を返す。commit以外を指すタグ（終了1と診断）と
+    # `--quiet`はタグがない場合だけ診断を出さずに終了1を返す。commit以外を指すタグ（終了1と診断）と
     # 参照の読取失敗（終了128）は不在として扱わず、前提の失敗としてリリースを止める。
     if tagged.returncode == 1 and not tagged.stderr.strip():
         return None, False

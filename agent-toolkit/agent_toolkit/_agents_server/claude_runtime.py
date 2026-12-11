@@ -151,7 +151,7 @@ class ClaudeRuntime:
         if reasons:
             if unresolved:
                 self._unresolved_runtime[session_id] = unresolved
-            # 未確認の間は、残存一覧に無い子孫も次の再試行で辿れるよう所有対象全体を保持する。
+            # 未確認の間は、残存一覧にない子孫も次の再試行で辿れるよう所有対象全体を保持する。
             self._residual_processes[session_id] = result.targets
             raise session_errors.DelegateBackendError(
                 f"Claude CLIの所有資源について生成の停止を確認できない: {reasons}。"

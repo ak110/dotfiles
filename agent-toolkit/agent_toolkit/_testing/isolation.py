@@ -1,9 +1,9 @@
 """テストを開発機だけにある状態から切り離す隔離の共通定義。
 
 リポジトリ直下の`conftest.py`（`pytools/`・`scripts/`）と`agent-toolkit/conftest.py`
-（`agent_toolkit/`・`skills/`）は、本モジュールのfixtureを自身の名前空間へ代入し、全てのテストへ自動で適用する。
+（`agent_toolkit/`・`skills/`）は、本モジュールのfixtureを自身の名前空間へ代入し、すべてのテストへ自動で適用する。
 隔離を起動範囲ごとに別定義にすると、範囲によって隔離する次元の集合が異なり、
-開発機で成功したテストがCIだけで失敗する。定義をここへ1つにまとめ、全ての起動範囲へ同じ集合を適用する。
+開発機で成功したテストがCIだけで失敗する。定義をここへ1つにまとめ、すべての起動範囲へ同じ集合を適用する。
 
 隔離する次元は次の6つとする。
 
@@ -148,7 +148,7 @@ def build_isolated_path(path_value: str, link_root: pathlib.Path) -> str:
     """PATHのうちエージェントCLIを含むディレクトリを、CLI以外の項目へのリンクだけを持つディレクトリへ置き換える。
 
     ディレクトリごと外すと、同じ場所にある`uv`などテストが使うツールまで解決できなくなるため、
-    CLI以外の項目はシンボリックリンクで残す。リンクを作成できない環境（権限の無いWindowsなど）では、
+    CLI以外の項目はシンボリックリンクで残す。リンクを作成できない環境（権限のないWindowsなど）では、
     CLIを解決できない状態を優先し、そのディレクトリをPATHから外す。
     """
     entries: list[str] = []
@@ -253,7 +253,7 @@ def apply_development_state_isolation(tmp_path: pathlib.Path, monkeypatch: pytes
     }
     for name, value in git_environment.items():
         monkeypatch.setenv(name, value)
-    # CIにはエージェントCLIが無い。開発機でも同じ条件にし、偽の実装へ差し替えていないテストを開発機で失敗させる。
+    # CIにはエージェントCLIがない。開発機でも同じ条件にし、偽の実装へ差し替えていないテストを開発機で失敗させる。
     monkeypatch.setenv("PATH", path_value)
     # 明示操作を残し、試験から起動する別のCLIにも自動処理を止める環境を渡す。  # pyfltr: allow-comment
     monkeypatch.setenv(auto_sweep.DISABLE_AUTOMATIC_SWEEP_ENV, "1")
@@ -400,7 +400,7 @@ def _is_loopback(host: object) -> bool:
 
 @pytest.fixture(name="_forbid_real_host", autouse=True)
 def forbid_real_host(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
-    """markerの無い試験から、実OSのプロセス走査・実インストーラー・SSH・外部への接続を拒否する。  pyfltr: allow-comment
+    """markerのない試験から、実OSのプロセス走査・実インストーラー・SSH・外部への接続を拒否する。  pyfltr: allow-comment
 
     拒否した操作は記録し、製品の処理が例外を捕まえて続けた場合も試験の終了時に失敗させる。
     実プロセスやOSの状態そのものが契約の試験は`real_host`のmarkerを付けて通常の実行に残し、
@@ -548,7 +548,7 @@ def host_environ() -> Callable[[], dict[str, str]]:
 def package_cache_environ(environ: Mapping[str, str], platform: str) -> dict[str, str]:
     """`environ`のホームと設定ディレクトリから、pnpmとcorepackが使う取得物の保存先を環境変数の形で返す。
 
-    `PACKAGE_CACHE_ENVIRONMENT_NAMES`の変数が`environ`にあればその値を使い、無ければ各ツールの規則で求める。
+    `PACKAGE_CACHE_ENVIRONMENT_NAMES`の変数が`environ`にあればその値を使い、なければ各ツールの規則で求める。
     pnpmはキャッシュを`cacheDir`、ストアを`storeDir`の公式資料（https://pnpm.io/settings/other 、
     https://pnpm.io/settings/store ）の順で決め、corepackは実装（`COREPACK_HOME`、`XDG_CACHE_HOME`、
     `LOCALAPPDATA`、ホーム配下の順）で決める。`platform`は`sys.platform`の値を受け取る。

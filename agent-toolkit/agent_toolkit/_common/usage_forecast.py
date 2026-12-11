@@ -49,8 +49,8 @@ def known_window_duration_seconds(window_id: Any) -> int | None:
 def window_duration_seconds(window_id: Any) -> int | None:
     """窓の識別子から窓の期間（秒）を返す。分からなければNoneを返す。  pyfltr: allow-comment
 
-    観測の`duration_seconds`が欠けるか`null`の時に、選択・見込みが同じ期間を補うための対応である。
-    既知の種類に無ければ、識別子の`weekly`・`five_hour`の部分一致で補う。
+    観測の`duration_seconds`が欠けるか`null`のときに、選択・見込みが同じ期間を補うための対応である。
+    既知の種類になければ、識別子の`weekly`・`five_hour`の部分一致で補う。
     """
     known = known_window_duration_seconds(window_id)
     if known is not None:

@@ -260,7 +260,7 @@ def patch_windows_processes(monkeypatch: pytest.MonkeyPatch, processes: Sequence
 def windows_process(exe: str, *arguments: str, denied: Sequence[str] = ()) -> types.SimpleNamespace:
     """Windowsのpsutilが返す形の実行名・実行ファイル・command lineを持つプロセスを作る。
 
-    `denied`に挙げた属性は、権限の無いプロセスと同じく`psutil.AccessDenied`を送出する。
+    `denied`に挙げた属性は、権限のないプロセスと同じく`psutil.AccessDenied`を送出する。
     """
 
     def reader(key: str, value: object) -> Callable[[], object]:

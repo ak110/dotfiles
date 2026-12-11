@@ -232,7 +232,7 @@ def _is_normal_atk_no_match(event: dict[str, Any]) -> bool:
 def _is_normal_negative_tool_failure(event: dict[str, Any]) -> bool:
     """Claude CodeのBashで、読取専用の述語または検索が出力なしで偽を返した事象を区分する。
 
-    Claude Codeは出力の無い非0終了を`Exit code <N>`だけの失敗として記録する。
+    Claude Codeは出力のない非0終了を`Exit code <N>`だけの失敗として記録する。
     `&&`の全段が読取専用の述語であれば、どの段が偽でも正常な否定結果とする。
     """
     matched = re.fullmatch(r"Exit code (\d+)", str(event.get("text", "")).strip())

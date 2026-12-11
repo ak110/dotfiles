@@ -174,7 +174,7 @@ def _pattern_command_slot(arguments: Sequence[str], *, command: str) -> set[int]
 def _check_bash_option_after_terminator(command: str, session_id: str, actor: str) -> str | None:
     """読取コマンドのオプション終端の後ろにあるオプションへ警告する。
 
-    `--`の後ろは全てデータとして扱われるため、後ろへ置いた`--glob`などは`rg`・`grep`系・`git grep`では
+    `--`の後ろはすべてデータとして扱われるため、後ろへ置いた`--glob`などは`rg`・`grep`系・`git grep`では
     存在しないパスとして失敗し、`git log`・`git diff`・`git show`ではエラーを出力せずにパス指定として扱われ、誤った結果を返す。
     条文で配置を定めた後も同じ誤りが反復したため、実行の直前に判定する。
     読取入力を修正して再取得できるため警告し、通常の実行を続ける。

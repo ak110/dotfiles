@@ -8,7 +8,7 @@
 | `make test-browser` | `-p agent_toolkit._testing.pytest_plugin`を指定するため使う |
 | `-o addopts=''`のpytest | 同じプラグインを明示しない場合は使わない |
 | `--collect-only`のpytest | 使わない |
-| `atk run-script verify-command` | 検証を実行する時は使う（子のpytestと`pyfltr run --short-static`は上の各行と同じ）。成功記録の再利用時は取らない。待ち始めに保持者を標準エラーへ出す。`--slot-wait-timeout <秒>`の上限（省略時は無し）に達すると、検証を起動せず終了コード75と`slot_wait_timed_out: true`で終える。これは未実行の初回であり、同じ対象を起動し直してよい |
+| `atk run-script verify-command` | 検証を実行するときは使う（子のpytestと`pyfltr run --short-static`は上の各行と同じ）。成功記録の再利用時は取らない。待ち始めに保持者を標準エラーへ出す。`--slot-wait-timeout <秒>`の上限（省略時はなし）に達すると、検証を起動せず終了コード75と`slot_wait_timed_out: true`で終える。これは未実行の初回であり、同じ対象を起動し直してよい |
 | `git diff --check`（ラッパー・統合で引数がHEADか完全OIDだけの形） | 使わない |
 
 枠はホスト全体で2つ（pyfltr 3.30.0以降）。

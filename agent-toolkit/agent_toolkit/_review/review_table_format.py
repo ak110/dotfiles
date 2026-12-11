@@ -219,8 +219,8 @@ def _key(row: list[str]) -> tuple[str, str, str, str]:
 def _validate_rows(rows: list[list[str]], *, require_responses: bool = False, require_decisions: bool = False) -> None:
     """表の行の形式を検査する。  pyfltr: allow-comment
 
-    `require_decisions`は、応答があり採否が無い実行レビューの指摘を拒否する。
-    更新の前後の検査には使わない。採否が無い応答を持つ既存の表でも、採否の記録で直せるようにするため。
+    `require_decisions`は、応答があり採否がない実行レビューの指摘を拒否する。
+    更新の前後の検査には使わない。採否がない応答を持つ既存の表でも、採否の記録で直せるようにするため。
     """
     keys: set[tuple[str, str, str, str]] = set()
     for index, row in enumerate(rows, start=1):
@@ -474,7 +474,7 @@ def _related_row_matches(rows: list[list[str]], row: list[str], related: str, or
 def _requires_method_review(related: str | None, disposition: str | None, origin: int | None) -> bool:
     """方式の見直しの5項目が要るか、本文と行から独立に判定できる範囲で返す。  pyfltr: allow-comment
 
-    採否が読めない時は採用の場合に備えて求める。前回から残存の行は前回行が直前ラウンドの元の指摘に決まるため、
+    採否が読めないときは採用の場合に備えて求める。前回から残存の行は前回行が直前ラウンドの元の指摘に決まるため、
     同一論点の前回行の記述によらず求める。
     """
     if disposition not in (None, "採用"):
@@ -486,7 +486,7 @@ def require_decision(rows: list[list[str]], row_id: int, body: str, *, response_
     """採否本文を検査し、採否の値を返す。  pyfltr: allow-comment
 
     ラベルの欠落・重複・空欄、採否と判定対象の値、同一論点の前回行の照合の不備は、
-    独立に判定できるものを1回の拒否にまとめる。不備が値か照合の1件だけの時は、その不備に合う案内で拒否する。
+    独立に判定できるものを1回の拒否にまとめる。不備が値か照合の1件だけのときは、その不備に合う案内で拒否する。
     """
     row = rows[row_id - 1]
     issue = issue_content(row)
@@ -567,7 +567,7 @@ def response_disposition(row: list[str]) -> str | None:
 
 
 def undecided_response_rows(rows: list[list[str]]) -> list[int]:
-    """応答があり採否が無い実行レビューの指摘の行IDを返す。  pyfltr: allow-comment
+    """応答があり採否がない実行レビューの指摘の行IDを返す。  pyfltr: allow-comment
 
     recheckが完了へ記録し直して取り下げた前回から残存の行（対応不要理由をCLIが書く）は除く。
     """

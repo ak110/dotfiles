@@ -136,7 +136,7 @@ def _sweep_unused_registry_locks(state_root: pathlib.Path, cutoff: float) -> Non
 def _sweep_unused_result_locks(base: pathlib.Path, state_root: pathlib.Path, cutoff: float) -> None:
     """結果のロックは会話のディレクトリが動いていてもファイルごとに消す。  pyfltr: allow-comment
 
-    結果の取り出しと公開は登録簿のロックで直列化しないため、結果も登録簿も無いことを両方が起きない根拠とする。
+    結果の取り出しと公開は登録簿のロックで直列化しないため、結果も登録簿もないことを両方が起きない根拠とする。
     """
     registry = session_registry.registry_directory(state_root)
     try:

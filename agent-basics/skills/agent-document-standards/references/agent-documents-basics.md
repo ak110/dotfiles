@@ -14,7 +14,7 @@
 ## 読込表の例
 
 <例>
-同じ原因の箇所を探す時は、対象の分類例を知るため `agent-basics:bugfix/references/similar-review.md` を読む
+同じ原因の箇所を探すときは、対象の分類例を知るため `agent-basics:bugfix/references/similar-review.md` を読む
 </例>
 
 役割文書の「読込表」の列は「時点または条件」と「全文読む資料」であり、委譲の契約テストが解析する。

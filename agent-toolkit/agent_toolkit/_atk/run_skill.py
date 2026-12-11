@@ -461,7 +461,7 @@ def _session_readers(
 def _stop_executor(process: subprocess.Popen[bytes], executor: _registry.ProcessIdentity | None) -> list[str]:
     """子セッションを子孫ごと停止し、回収できなかった所有対象を同じ実行の再開時の停止へ引き継ぐ。
 
-    子が終了すると残った子孫は子から辿れず、再開時の`stop_recorded_executor`は記録が無ければ停止済みと判定する。
+    子が終了すると残った子孫は子から辿れず、再開時の`stop_recorded_executor`は記録がなければ停止済みと判定する。
     回収待ちとして記録し、再開前に同じ対象の回収を再試行させる。
     """
     failure = _process_tree.stop_owned_process(process, context="run-skill")

@@ -1,5 +1,5 @@
 ---
-verified-digest: 85c5324b7a892de6800182978512befed343278dbbff73ce1c4709f87602701c
+verified-digest: 251e42dcee67051c3228e83d0b0e291260d6af4b6dbf82d9233c5127acdac7be
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -22,7 +22,7 @@ verifies:
 このスキルが扱う網羅検査は、process-loopと単回のprocess-wiが並行してレーンを作り、統合し、回収しても、どの実行順序でもレーンの枠とWIの割当の約束が破れないことを確かめるためにある。
 
 `agent-toolkit/agent_toolkit/_atk/lane_allocation_interleaving_test.py`は有界の網羅検査である。
-実際の`lane_create.create`・`lane_integration.integrate`・`lane_cleanup.cleanup`と実Gitで、2つの主体の手順の順序を全て列挙して性質を確かめる。
+実際の`lane_create.create`・`lane_integration.integrate`・`lane_cleanup.cleanup`と実Gitで、2つの主体の手順の順序をすべて列挙して性質を確かめる。
 スレッドの停止・再開と順序の列挙は`pytilpack.modelcheck.ThreadExplorer`が担う。
 検証の作り方と追従の一般の手順は`agent-basics:formal-verification`にある。
 重要経路の台帳`scripts/golden_paths.json`の`process-loop-lanes`がこのスキルを`formal_verification`に持つ。
@@ -33,7 +33,7 @@ verifies:
 cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen pytest -s -n0 -p no:cacheprovider agent-toolkit/agent_toolkit/_atk/lane_allocation_interleaving_test.py
 ```
 
-- 変数が無い時は全シナリオが`skip`になる。
+- 変数がないときは全シナリオが`skip`になる。
   全9シナリオは計50通りで約16秒（2026年12月10日、Linux、1つのプロセス）かかり、シナリオごとに実Gitの作業ツリーを作り直すため、通常の試験のCPU警告ライン（1試験0.5秒）を超える。
 - 環境変数で実行される重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）で試験全体の打ち切りを外し、CPU上限を列挙の量に見合う値へ上げる。
   ホストの負荷で所要が延びても、上のコマンドとプロジェクトの既定の起動（`uv run --frozen pytest -n0 <試験ファイル>`に環境変数を付ける形）のどちらでも打ち切りで落ちない。
@@ -57,21 +57,21 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
   - 割当のWIのリース（`wi.lease.current_leases`）と上限（`lane_records.lane_limit`）は、シナリオごとの固定値へ差し替える。
     private-notesの同期と上限の算出は範囲の外とする（同期の順序は`.claude/skills/git-sync-interleavings/SKILL.md`）。
   - 作業ツリーを使うプロセスの検査（`lane_activity.worktree_activity`）は実際の判定を使い、試験の外のプロセスは作業ツリーを使わない。
-  - 範囲は主体2つ、割当2つ、WI2件、統合先branch1つ、手順・hook・準備の出力の無いレーンである。
+  - 範囲は主体2つ、割当2つ、WI2件、統合先branch1つ、手順・hook・準備の出力のないレーンである。
 
 ## 性質と害
 
 性質は、`docs/development/design-lane-allocation.md`と、`lane_create.py`・`lane_cleanup.py`・`lane_worktree_cleanup.eligibility`のdocstringから導いた。
 代表AWI（20261207-114819-001.md、20261207-014301-001.md）の完成条件も根拠にした。
 
-| 性質 | 破れた時の害 | シナリオ |
+| 性質 | 破れたときの害 | シナリオ |
 | --- | --- | --- |
 | 性質1: 同じ統合先で未処置のWIを2つの割当が持たない。失敗した作成は割当のWIを実行前へ戻す | 2つの担当が同じWIを実装し、統合で衝突するか片方の成果が無駄になる。失敗した作成のWIが残り、別の割当へ回せなくなる | `same-wi`、`failed-reuse-vs-create` |
-| 性質2: 新しい配置の番号は上限以内で、空きがあればどれかの作成は成功する | 上限外の番号のレーンが増え、資源とレビューの枠を超える。空きがあるのに全て拒否すれば処理が止まる | `limit`、`same-wi` |
-| 性質3: 準備を終えた枠のうち、割当の全WIの処置を確かめていない枠を回収しない（準備未完了の枠は変更が無い時だけ回収する）。最終化の後は、今の採否が確定したWIと、返却の記録の後に着手し直していないinboxのWIを処置済みに数えるが、その枠も未commit・未追跡の変更があれば回収しない。作成・再利用が成功した主体の作業ツリーと未commitの変更が、成果の統合前に消えず、未統合のcommitがどのbranchからも辿れなくならない | 引き継いだ担当の作業場と成果が失われる | `reuse-vs-delete`、`partial-reuse-vs-delete`、`returned-reuse-vs-delete` |
+| 性質2: 新しい配置の番号は上限以内で、空きがあればどれかの作成は成功する | 上限外の番号のレーンが増え、資源とレビューの枠を超える。空きがあるのにすべて拒否すれば処理が止まる | `limit`、`same-wi` |
+| 性質3: 準備を終えた枠のうち、割当の全WIの処置を確かめていない枠を回収しない（準備未完了の枠は変更がないときだけ回収する）。最終化の後は、今の採否が確定したWIと、返却の記録の後に着手し直していないinboxのWIを処置済みに数えるが、その枠も未commit・未追跡の変更があれば回収しない。作成・再利用が成功した主体の作業ツリーと未commitの変更が、成果の統合前に消えず、未統合のcommitがどのbranchからも辿れなくならない | 引き継いだ担当の作業場と成果が失われる | `reuse-vs-delete`、`partial-reuse-vs-delete`、`returned-reuse-vs-delete` |
 | 性質4: 統合と回収のどの順序でも、レーンの成果のcommitが統合先かレーンのbranchから辿れ、統合が成功したら統合先が成果を含む | 統合途中の回収で成果が失われる | `integrate-vs-delete` |
 | 性質5: 作った会話が終わっても、使い終えた枠は他の会話の回収で解放される。割当のWIを別の会話が処理中（リースを持つprocessing）なら回収しない | 枠が誰にも回収されずに番号を占め続ける。処理中の作業場が消える | `handover`、`handover-leased` |
-| 停止: どの順序でも、全ての主体が例外も待ち続けもせずに終わる（CLIが終了2で報告する失敗は結果として扱う） | 作成・統合・回収がロック待ちで止まる | 全て |
+| 停止: どの順序でも、すべての主体が例外も待ち続けもせずに終わる（CLIが終了2で報告する失敗は結果として扱う） | 作成・統合・回収がロック待ちで止まる | すべて |
 
 性質の文面の独立した確認は、この検査を作った担当と別の実行レビュー担当が行った（2026年12月7日、round 1）。
 結果は「不足あり」で、性質3・4がcommitの到達だけを判定し、作業ツリーと未commitの変更の喪失を見ていなかった。
@@ -80,34 +80,34 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 ## シナリオと結果
 
 2026年12月7日の結果（round 2の修正の後。割当の全WIの処置を確かめられない準備済みの枠を、Gitの状態に依らず保持する）。
-全シナリオで違反は無い。
-2026年12月8日、中断した登録も回収の判定（`lane_worktree_cleanup.eligibility`）に掛ける`lane_cleanup.cleanup`の変更の後に、全シナリオ（39通り）を再実行して違反が無かった。
-同日、`atk lane delete`で残ったCLIを止める`lane_worktree_cleanup.py`の変更（WI 20261208-051836-003）の後にも、全7シナリオ（39通り）を再実行して違反が無かった。
-中断した登録（`atk lane recover`の後）を回収と並行させるシナリオは無く、その順序はこの検査の範囲外である。
-同日、延期adoptのWIへ観測担当を記録して割当から外す変更（`lane_records.handoff_observations`）と統合した後にも全シナリオ（39通り）を再実行し、違反は無かった。
-観測担当の記録と回収を並行させるシナリオは無い。
-同日、CI修正担当を起動したレーンの印（`lane_records.ci_fix_marker`、登録の回収と`sweep`で消す）を足した変更（WI 20261127-042112-001）の後にも全7シナリオ（39通り）を再実行し、違反は無かった。
-印を付ける操作（`mark_ci_fix`）と回収を並行させるシナリオは無い。
-同日、着手の所有を期限の無い`owner`へ改めた変更（WI 20261208-102619-001）で、検査のリースの差し替えを`lease.Owner`へ追従させた後に全7シナリオ（39通り）を再実行し、違反は無かった。
-同日、`--integration-worktree`の作成で上限の算出にupstreamの登録した系統を使う変更（`lane_records.registered_branch`、WI 20261208-094225-002）の後にも全7シナリオ（39通り）を再実行し、違反は無かった。
+全シナリオで違反はない。
+2026年12月8日、中断した登録も回収の判定（`lane_worktree_cleanup.eligibility`）に掛ける`lane_cleanup.cleanup`の変更の後に、全シナリオ（39通り）を再実行して違反がなかった。
+同日、`atk lane delete`で残ったCLIを止める`lane_worktree_cleanup.py`の変更（WI 20261208-051836-003）の後にも、全7シナリオ（39通り）を再実行して違反がなかった。
+中断した登録（`atk lane recover`の後）を回収と並行させるシナリオはなく、その順序はこの検査の範囲外である。
+同日、延期adoptのWIへ観測担当を記録して割当から外す変更（`lane_records.handoff_observations`）と統合した後にも全シナリオ（39通り）を再実行し、違反はなかった。
+観測担当の記録と回収を並行させるシナリオはない。
+同日、CI修正担当を起動したレーンの印（`lane_records.ci_fix_marker`、登録の回収と`sweep`で消す）を足した変更（WI 20261127-042112-001）の後にも全7シナリオ（39通り）を再実行し、違反はなかった。
+印を付ける操作（`mark_ci_fix`）と回収を並行させるシナリオはない。
+同日、着手の所有を期限のない`owner`へ改めた変更（WI 20261208-102619-001）で、検査のリースの差し替えを`lease.Owner`へ追従させた後に全7シナリオ（39通り）を再実行し、違反はなかった。
+同日、`--integration-worktree`の作成で上限の算出にupstreamの登録した系統を使う変更（`lane_records.registered_branch`、WI 20261208-094225-002）の後にも全7シナリオ（39通り）を再実行し、違反はなかった。
 上限は検査で固定値へ差し替えるため、系統の解決そのものは範囲外である。
-同日、統合の結果の受領記録（`lane_records.command_receipt`）へ`narrowed_from`を足した変更（WI 20261208-163839-001）の後にも全7シナリオ（39通り）を再実行し、違反は無かった。
+同日、統合の結果の受領記録（`lane_records.command_receipt`）へ`narrowed_from`を足した変更（WI 20261208-163839-001）の後にも全7シナリオ（39通り）を再実行し、違反はなかった。
 登録・排他・Gitの状態の読み書きの経路は変えていない。
 同日、WI 20261208-164434-001で2つの変更を入れた。
 失敗した`lane create`が先に保存した割当のWIを戻す変更と、統合準備中のレーンへbranchを動かさずにWIを足す経路（`lane_create._adds_wis_only`）である。
-その後にシナリオ`failed-reuse-vs-create`を足して全8シナリオ（43通り）を実行し、違反は無かった。
-同日、`lane_records.lane_limit`のdocstringを現行の算出（`min((N+9)//10, max(4, 論理CPU数//2))`）へ直した変更（WI 20261208-210517-001）の後にも全8シナリオ（43通り）を再実行し、違反は無かった。
+その後にシナリオ`failed-reuse-vs-create`を足して全8シナリオ（43通り）を実行し、違反はなかった。
+同日、`lane_records.lane_limit`のdocstringを現行の算出（`min((N+9)//10, max(4, 論理CPU数//2))`）へ直した変更（WI 20261208-210517-001）の後にも全8シナリオ（43通り）を再実行し、違反はなかった。
 2026年12月10日、最終化の後に採否を確定したか明示的に返したWIを回収で処置済みに数える変更（`lane_records.settled_wis`・`record_returns`、WI 20261210-174447-001）を入れた。
-同じ割当の再開（`lane_create.create`の再利用）が前の回の返却の記録を消す経路も足し、シナリオ`returned-reuse-vs-delete`を加えた全9シナリオ（50通り）で違反は無かった。
-返却の記録（`record_returns`）と回収を並行させるシナリオは無い。
-同日、この経路の回収を強制除去から、未commit・未追跡の変更を保持の理由にする除去へ改めた後にも全9シナリオ（50通り）を再実行し、違反は無かった。
-同日、返却の後に着手し直していないことを時刻の比較から履歴の順序（`lease.returned_from_processing`、最後の状態遷移が着手の直後の差し戻し）へ改めた後にも全9シナリオ（50通り）を再実行し、違反は無かった。
-同日、その判定を、返却の時に記録した状態遷移の通し番号と今の最後の遷移の照合（`lease.transition_positions`）へ改め、記録をprivate-notesのロックの中へ移した後にも全9シナリオ（50通り）を再実行し、違反は無かった。
-同日、返却の記録で履歴を読めない時（timeout・非0）に警告を出して記録しないよう改めた後にも全9シナリオ（50通り）を再実行し、違反は無かった。
+同じ割当の再開（`lane_create.create`の再利用）が前の回の返却の記録を消す経路も足し、シナリオ`returned-reuse-vs-delete`を加えた全9シナリオ（50通り）で違反はなかった。
+返却の記録（`record_returns`）と回収を並行させるシナリオはない。
+同日、この経路の回収を強制除去から、未commit・未追跡の変更を保持の理由にする除去へ改めた後にも全9シナリオ（50通り）を再実行し、違反はなかった。
+同日、返却の後に着手し直していないことを時刻の比較から履歴の順序（`lease.returned_from_processing`、最後の状態遷移が着手の直後の差し戻し）へ改めた後にも全9シナリオ（50通り）を再実行し、違反はなかった。
+同日、その判定を、返却のときに記録した状態遷移の通し番号と今の最後の遷移の照合（`lease.transition_positions`）へ改め、記録をprivate-notesのロックの中へ移した後にも全9シナリオ（50通り）を再実行し、違反はなかった。
+同日、返却の記録で履歴を読めない時（timeout・非0）に警告を出して記録しないよう改めた後にも全9シナリオ（50通り）を再実行し、違反はなかった。
 このシナリオは返却の判定を差し替えるため、履歴の読み取りそのものは範囲外で、`lane_cleanup_test.py`の試験で確かめる。
-その試験は、同じprivate-notesで後の差し戻しの時だけレーンの登録一覧を空にして別ホストを模擬し、古いローカルの記録が残っても保持することと、所有者の更新を挟んだ差し戻しを確かめる。
+その試験は、同じprivate-notesで後の差し戻しのときだけレーンの登録一覧を空にして別ホストを模擬し、古いローカルの記録が残っても保持することと、所有者の更新を挟んだ差し戻しを確かめる。
 ホスト間の同期そのものは実行していない。
-WIの採否・差し戻し・着手（private-notesの更新）と回収を並行させるシナリオは無い。
+WIの採否・差し戻し・着手（private-notesの更新）と回収を並行させるシナリオはない。
 最終の判定と作業ツリーの除去の間にWIを開き直した順序は、強制しない`git worktree remove`が除去の時点の未commitの変更を拒むことを`lane_cleanup_test.py`の試験で確かめた。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
@@ -142,7 +142,7 @@ WIの採否・差し戻し・着手（private-notesの更新）と回収を並�
 
 反例の各行は、主体と、その主体が止まった手順の名前（`lock:`、`try-lock:`、`list`、`save:`、`prove`、`remove-worktree`、`write`、`commit`）である。
 各行を実際のコードの分岐で起こりうるかを確かめ、起こらない行があれば検査の枠組み（`_instrument`の差し替え、`_restore`の作り直し、前提）の誤りとして直す。
-全て起こりうる場合は、`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
+すべて起こりうる場合は、`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
 性質の判定は`_violations`にあり、性質を変えるのは意図した契約の変更の根拠（試験、設計文書、commitの説明）がある場合だけにする。
 
 ## 追従
@@ -151,6 +151,6 @@ WIの採否・差し戻し・着手（private-notesの更新）と回収を並�
   本リポジトリでは、pyfltrの`ci`と`fast`のサブコマンド（`--review-static`、統合時の検証、CI、`make format`）が全スキルの記録を検査する。
   commit時は`verification-records`のhookが変更に当たるスキルの記録だけを検査し、`pyfltr run --commands=fast`は照合しない。
   確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/lane-allocation-interleavings/SKILL.md`で記録を進める。
-- 登録・排他・Gitの状態へ新しい読み書きの経路を足した時は、`_instrument`で手順として止める。
+- 登録・排他・Gitの状態へ新しい読み書きの経路を足したときは、`_instrument`で手順として止める。
   止めない経路の順序は列挙されない。
-- 新しい回収・作成の経路（`atk lane recover`の再開、`--integration-worktree`の作成など）を性質の範囲へ入れる時は、シナリオを足し、上の変異で反例が出ることを確かめる。
+- 新しい回収・作成の経路（`atk lane recover`の再開、`--integration-worktree`の作成など）を性質の範囲へ入れるときは、シナリオを足し、上の変異で反例が出ることを確かめる。

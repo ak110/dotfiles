@@ -25,7 +25,7 @@ dotfiles環境では`update-dotfiles`または`chezmoi apply`が、Codex向け`A
 - 対話の自動復旧: 同じ端末・会話・作業ディレクトリで再開する（通常終了・Ctrl+C・完了済み仕事は再実行しない。権限方針を保持し、再起動前の承認応答は転用しないため、新しい承認・認証は画面に従って操作する）
 - 非対話と委譲先: `atk run-skill`の非対話Codexと`agents_server`の委譲先も再起動後に継続し、親へ結果を返す（仕組みは[Codexの実行基盤の設計](../development/design-hosts-codex-runtime.md)。明示した`--remote`や`--no-daemon`はその指定に従う）
 - 失敗時の対処とアーカイブ: 自動復旧に失敗した場合は診断を確認し、`codex doctor`で状態を調べてから`codex resume`で元の会話を開く。
-  終了済みの委譲先を手動で開く時は`codex unarchive <thread ID>`の後に`codex resume <thread ID>`を実行する
+  終了済みの委譲先を手動で開くときは`codex unarchive <thread ID>`の後に`codex resume <thread ID>`を実行する
 - WindowsのPATH反映: 公式CLIを導入した後は新しい端末を開いて更新されたPATHを使う
 
 ## プラグイン更新の反映
@@ -86,7 +86,7 @@ try {
 
 ## フックの信頼確認
 
-通常は`update-dotfiles`が正規配布のCodexフックを自動で信頼登録するため、手動操作は不要である（稼働中のCodexが旧プラグインを使用中で回収できない時は延期の案内が出るため、全セッション終了後に`update-dotfiles`を再実行する）。
+通常は`update-dotfiles`が正規配布のCodexフックを自動で信頼登録するため、手動操作は不要である（稼働中のCodexが旧プラグインを使用中で回収できないときは延期の案内が出るため、全セッション終了後に`update-dotfiles`を再実行する）。
 別経路で変更した定義や未信頼の案内が出た場合だけ、内容を確認して次の手順で信頼する。
 
 1. Codexの会話入力欄に`/hooks`を入力して実行する（PowerShellやbashのコマンドではない）
@@ -142,7 +142,7 @@ Codexの週次枠を使い果たすとChatGPTでのチャットも止まるた�
 
 新規起動はClaudeなど次の候補へ進み、既存会話への送信は理由と次回リセット時刻を返す。
 アカウント別設定`codex_auto_reset`（初期値`false`）がONのアカウントでは取り置きを無効扱いとし、委譲は週次の利用上限まで続けて上限到達時にリセット権があれば1回使って続ける。
-在庫が無い時は`codex_usage_limit_wait`に従い待つか、理由と次回リセット時刻を返して止まる。
+在庫がないときは`codex_usage_limit_wait`に従い待つか、理由と次回リセット時刻を返して止まる。
 サブスクリプションで起動する新規の委譲では、取り置きの有効・無効によらず、観測でCodexの利用枠（5時間枠と週次枠）が上限に達していると分かっている間はCodexを起動せずにClaudeなど次の候補へ進む。
 ただし`codex_usage_limit_wait`が解除を待つ種類の上限（初期値`five-hour`では5時間枠）と、`codex_auto_reset`がONで在庫のあるリセット権で回復できる週次枠の上限では、従来どおり起動して解除を待つかリセット権を使う。
 閾値とプラン、および`codex_auto_reset`による無効扱いの状態は、`atk config usage`の`Codex 週次の取り置き`欄と`atk serve`の利用枠画面で確認する。
@@ -158,7 +158,7 @@ dotfiles環境では、`chezmoi apply`後の処理が公式インストーラー
 ### Windowsでの更新延期とnpm・pnpm版の扱い
 
 - WindowsでCodex実行中: 公式版の導入・更新・旧パッケージ整理を次回へ延期し、miseで導入した除去対象のCodexを実行中ならその除去だけを次回へ延期する（デスクトップアプリ、app-server daemon、npx起動は延期理由にしない。詳細は[Codex CLI本体の整理](../development/operations-codex.md#codex-cli本体の古いバージョンの整理)）。
-  除去を延期した起動ファイルが残る時は、除去対象の配置から起動したと確認できたプロセスを終了して表示された削除コマンドをPowerShellで実行する（PATHで先に見つかる間は`dotfiles\bin\codex.cmd`をフルパス指定する）
+  除去を延期した起動ファイルが残るときは、除去対象の配置から起動したと確認できたプロセスを終了して表示された削除コマンドをPowerShellで実行する（PATHで先に見つかる間は`dotfiles\bin\codex.cmd`をフルパス指定する）
 - npm・pnpm版が残る場合: 自動削除しない（公式より先に見つかる間は警告の公式起動先をフルパス指定）。
   不要と確認できた場合だけ、次を順に実行する
 

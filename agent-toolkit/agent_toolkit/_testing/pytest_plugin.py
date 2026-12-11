@@ -126,7 +126,7 @@ def pytest_timeout_set_timer(item: pytest.Item, settings: Any) -> Generator[None
 
 
 def _report_awaited_tasks_on_timeout() -> None:
-    """時間切れの時、主threadで動くイベントループの各タスクが待っている箇所を標準エラーへ出す。
+    """時間切れのとき、主threadで動くイベントループの各タスクが待っている箇所を標準エラーへ出す。
 
     pytest-timeoutのstack出力は、非同期の試験ではイベントループのselect待ちしか示さない。
     試験の中で個別の短い期限を掛けずに、時間切れの報告から何を待っていたかを読めるようにする。
@@ -315,7 +315,7 @@ class _StubPluginReloader:
     def __init__(self, options: dict[str, Any], _loop: asyncio.AbstractEventLoop) -> None:
         plugins = options.setdefault("plugins", [{"type": "local", "path": str(claude.plugin_roots.SERVER_PLUGIN_ROOT)}])
         self.plugin_path = pathlib.Path(plugins[0]["path"]) if plugins else None
-        # 外部CLIを起動しないため、所有タスクへ引き渡す未回収の子孫は無い。
+        # 外部CLIを起動しないため、所有タスクへ引き渡す未回収の子孫はない。
         self.unreclaimed: list[Any] = []
 
     async def prepare(self) -> None:
@@ -438,7 +438,7 @@ def reclaim_stale_pytest_fixtures() -> list[pathlib.Path]:
     """作成プロセスが終了した`pytest-fixtures-*`を回収し、回収したパスを返す。
 
     異常終了したpytestの領域は正常終了時の後始末が働かず、7日の期限まで残る。実行中のpytestの領域を
-    消すと試験が壊れるため、作成プロセスの終了を確認できた領域に限る。識別の記録が無い領域は、
+    消すと試験が壊れるため、作成プロセスの終了を確認できた領域に限る。識別の記録がない領域は、
     作成途中か従来形式の領域かを区別できないので期限の掃引へ任せる。
     """
     try:
@@ -723,7 +723,7 @@ def _clear_wait_schedule_environment(request: pytest.FixtureRequest, monkeypatch
 def _single_execution_slot_in_tests(monkeypatch: pytest.MonkeyPatch) -> None:
     """試験が起動する検証を、実行枠1つの構成で動かす。
 
-    pyfltr 3.30.0以降は、環境変数の指定が無ければ枠が2つあり、保持者1件の間にもう1件が待たずに実行枠を取る。
+    pyfltr 3.30.0以降は、環境変数の指定がなければ枠が2つあり、保持者1件の間にもう1件が待たずに実行枠を取る。
     実行枠の待ちと区間の直列を確かめる試験は、一時の保存先で保持者1件の後ろに後続が並ぶ構成を前提にする。
     外側のpytest自身の枠の取得は、試験より前の`pytest_configure`で済んでいるため、この指定の影響を受けない。
     """

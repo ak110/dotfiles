@@ -129,8 +129,8 @@ def run_git_pull(
 def _rebase_plugin(step_no: int, total: int, plugin: pathlib.Path, remaining: Callable[[], float | None]) -> int:
     """取得済みの上流をプラグインへ取り込む。
 
-    自動退避は他の編集者の未commitの変更と競合しうるため使わない。取り込むcommitが無ければ作業ツリーに触れず、
-    未commitの変更がある時は作業ツリーとstageを変えずに失敗とする。
+    自動退避は他の編集者の未commitの変更と競合しうるため使わない。取り込むcommitがなければ作業ツリーに触れず、
+    未commitの変更があるときは作業ツリーとstageを変えずに失敗とする。
     pyfltr: allow-comment
     """
     behind = _retry_git_value("rev-list", "--count", "HEAD..@{upstream}", plugin=plugin, timeout=remaining())
@@ -301,7 +301,7 @@ def _run_git_pull_once(
     `_child_env`の`MISE_AUTO_INSTALL=0`と同じく、工程がユーザー環境の設定を引き継いで停止する経路を抑止する。
 
     子のセッションとプロセスグループは変更せず、SSH鍵のパスフレーズを制御端末から入力できる状態を保つ。
-    `timeout=None`は待機上限を設けない。上限超過時は子を終了する前に子孫を列挙して全て強制終了し、
+    `timeout=None`は待機上限を設けない。上限超過時は子を終了する前に子孫を列挙してすべて強制終了し、
     出力回収にも上限を設ける。POSIXでは回収に失敗しても呼出側が両pipeを閉じる。
     Windowsではcommunicateのreader threadが閉じるため、読み取りロックを待ち得る主スレッドのcloseは行わない。
     """

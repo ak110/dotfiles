@@ -14,7 +14,7 @@ description: >
 変更した`atk`をユーザーと同じ操作で動かして結果を確かめ、ユーザーの実環境やキューを汚さずに検証できるようにする。
 検証対象のworktreeの`atk`を、実ユーザーのホーム、設定、private-notes、依存環境から切り離した作業領域で、実プロセスとして動かす。
 本書の操作と証拠の保存はLinuxとWindowsのCLIを対象とする。
-CLIを確かめる時は「起動」から「後始末」までと、対象の「機能一覧」を使う。
+CLIを確かめるときは「起動」から「後始末」までと、対象の「機能一覧」を使う。
 画面・hook・MCPは「機能一覧」から該当する隔離経路を選ぶ。
 テストの選び方はdevelop-dotfiles「変更範囲の検証の値」、この手順の保守は`agent-basics:verify-skill`に従う。
 
@@ -35,7 +35,7 @@ CLIを確かめる時は「起動」から「後始末」までと、対象の�
 ## 状態確認
 
 実ユーザーの記録へのcommitやpushを防ぐため、最初の操作の前と想定外の結果の後に`<sandbox> doctor <S>`を実行する。
-次の3つが全て一致する時だけ操作に進む。
+次の3つがすべて一致するときだけ操作に進む。
 
 - `atk info`のplugin root: 検証対象の`agent-toolkit`
 - `atk config get private_notes`: `<S>/private-notes`
@@ -46,7 +46,7 @@ CLIを確かめる時は「起動」から「後始末」までと、対象の�
 `<sandbox> run <S> <ラベル> <コマンド...>`で1コマンドずつ実行する。
 コマンドはGitの作業ツリーの外の`<S>/work`をcwdとし、試験の隔離と同じ定義の保存先の変数と記録した値だけを持つ環境で動く。
 `atk`は検証対象のworktreeの起動部分を、`git`は`<S>/gitconfig`を使う。
-Claude Codeを別途起動する時は、この隔離環境で`agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従う。
+Claude Codeを別途起動するときは、この隔離環境で`agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動するときの隔離」に従う。
 対象リポジトリは`--target-repo github.com/example/verify`のように実在しないURLで指定する。
 原稿は`<S>/work`へ書いて`--body-file`で渡す。
 
@@ -62,8 +62,8 @@ Claude Codeを別途起動する時は、この隔離環境で`agent-basics:evid
 
 `<sandbox> cleanup <S>`を、成功した後と、失敗した反復の後に実行する。
 環境変数`HOME`か`USERPROFILE`が`<S>/home`のプロセスが残っていれば、一覧を出して何も消さずに失敗する。
-その時は残ったプロセスを起動した時の識別子で止めてから再実行する（名前で止めない）。
-残りが無ければ`<S>`だけを消して不在を確かめ、`<E>`に残った証拠の件数を示す。
+そのときは残ったプロセスを起動したときの識別子で止めてから再実行する（名前で止めない）。
+残りがなければ`<S>`だけを消して不在を確かめ、`<E>`に残った証拠の件数を示す。
 
 ## 機能一覧
 
@@ -96,7 +96,7 @@ hook入力には`hook_event_name: SessionStart`、`source: startup`、合成の`
 
 ### 委譲先の起動本文とhookの案内の参照の確認
 
-スキル・参照資料・役割文書の移動、改名、節名の変更の後と、役割の起動入力に求める内容を変えた時は、`.claude/skills/verify/references/startup-body-references.md`を全文読んで従う。
+スキル・参照資料・役割文書の移動、改名、節名の変更の後と、役割の起動入力に求める内容を変えたときは、`.claude/skills/verify/references/startup-body-references.md`を全文読んで従う。
 
 ### WIの投入から採用まで
 
@@ -119,7 +119,7 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
 8. `<sandbox> run <S> adopted atk wi list --state adopted --target-repo github.com/example/verify`を実行する。
    `<WI名>`が`[adopted/`で始まる状態で並ぶ。
 9. `<sandbox> run <S> remote-log git -C <S>/notes-remote.git log --stat`を実行する。
-   初期化の後に投入、処理開始、採用の3件のcommitがあり、どれも`<WI名>`の1ファイルを変えている（dry-runのcommitは無い）。
+   初期化の後に投入、処理開始、採用の3件のcommitがあり、どれも`<WI名>`の1ファイルを変えている（dry-runのcommitはない）。
 10. `<sandbox> run <S> remote-body git -C <S>/notes-remote.git show HEAD:<年>/<月>/<WI名>`を実行する。
    `state: adopted`と、`## 処理結果`の下に`メモ: 検証で採用`がある。
 
@@ -176,7 +176,7 @@ Linuxの端末から `claude -p` を直接起動すると、非対話でも通�
 これとは別に、起動のしかた（Bashからの直接起動、端末、tmux）ごとに待ちへ登録されるかを確かめる時だけ、`claude -p`・`codex exec`を直接起動する。
 委譲先（agents_serverの担当など）のBashから直接起動すると、子が委譲の印を引き継ぎ、確かめたい判定より前に委譲先として除外される。
 印は`agent-toolkit/agent_toolkit/_common/delegated_session.py`の`is_delegated`が読む`AGENT_TOOLKIT_DELEGATED_SESSION`と`AGENT_TOOLKIT_OWNER_SESSION`である。
-印を外したうえで、`agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」の隔離を、直接起動にもそのまま当てる。
+印を外したうえで、`agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動するときの隔離」の隔離を、直接起動にもそのまま当てる。
 `HOME`、XDGの各保存先、CLIの保存先（Claude Codeは`CLAUDE_CONFIG_DIR`、Codexは`CODEX_HOME`）、agent-toolkitの保存先（`AGENT_TOOLKIT_STORAGE_ROOT`）を全て同じ試行領域へ置く。
 `AGENT_TOOLKIT_STORAGE_ROOT`だけではCLIのセッション記録や設定を付け替えない（`agent-toolkit/agent_toolkit/_common/storage_locations.py`）。
 `HOME`を替えるとmiseの信頼の記録も外れるため、試行領域の専用`MISE_STATE_DIR`で`mise trust`する（`develop-dotfiles`「作業ツリーの準備」）。
@@ -208,7 +208,7 @@ Codexは`CLAUDE_CONFIG_DIR`の代わりに`CODEX_HOME=<試行領域>/home/.codex
    付け替えた保存先の子の会話の一時領域にある`hook-timings.jsonl`（`agent-toolkit/agent_toolkit/_hooks/timing.py`）に`rules_context`の`review-session-request`の行があれば、登録の判定まで届いたことだけを添える（行は登録したか外したかを記録しない）。
 4. 実際の待ちへ書き込んでいないことは、起動前に確かめた隔離で示し、`show`の不在を書き込まなかった証拠に使わない。
 
-評価では `agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従い、検証記録は残して状態だけを分ける。
+評価では `agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動するときの隔離」に従い、検証記録は残して状態だけを分ける。
 
 1. 各評価入力は`atk run-script claude-eval-launch`から起動し、`env -i`やシェルスクリプトから`claude`を直接起動しない。
    評価領域はログインホームを含まない絶対パスのディレクトリとし、作業ディレクトリと検証するプラグインの複製をその中に置く。
@@ -220,8 +220,8 @@ Codexは`CLAUDE_CONFIG_DIR`の代わりに`CODEX_HOME=<試行領域>/home/.codex
    空の作業ディレクトリやplan権限だけでは隔離にならない。
    合成のSessionStartを再生する場合も同じ状態ルートの境界で確認する。
 2. 同じ配布版のClaude Code・プラグイン・規範・hookと、資格情報を複製せずに使える同じ認証経路をそろえる。
-   隔離したホームには通常の資格情報が無いため、起動元の環境から渡せる認証経路がある場合だけ評価入力を送る。
-   起動口が拒否した時と認証できない時は、通常環境に切り替えない。
+   隔離したホームには通常の資格情報がないため、起動元の環境から渡せる認証経路がある場合だけ評価入力を送る。
+   起動口が拒否した時と認証できないときは、通常環境に切り替えない。
    欠けた実認証の観測と合成で確認した範囲を分けて残す。
 3. 入力、応答、起動ログを評価の証拠として保存する。
    通常側の対照は、評価ではない非対話の起動を別の評価領域から同じ起動口で起動し、通常の実ホームと実状態を使わない。

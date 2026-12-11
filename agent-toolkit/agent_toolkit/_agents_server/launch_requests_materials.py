@@ -268,7 +268,7 @@ def _check_reader_materials(params: Mapping[str, str], *, continuation: bool = F
 
 
 def _scope_text(params: Mapping[str, str], *, continuation: bool) -> str:
-    """継続で`修正範囲`を省いた時は、担当が前回の影響先を捨てないよう引き継ぎを明示する。
+    """継続で`修正範囲`を省いたときは、担当が前回の影響先を捨てないよう引き継ぎを明示する。
 
     担当は継続で渡された入力で前回の値を置き換えるため、比較元と対象コミットだけの値を送ると初回の影響先を失う。
     pyfltr: allow-comment

@@ -13,5 +13,5 @@
 | 設計への問いと確定した仕様の区別 | `design-question-defect`、`design-question-control`、`design-fixed-defect`、`design-fixed-control` |
 | 外部資料の主張の網羅と既存との差分を支える参照の判定 | `external-source-defect`、`external-source-control` |
 | 投入前レビューの削れる部分 | `removal-unexamined-defect`、`removal-compared-control`、`removal-wordless-control` |
-| 工程の省略判定後に前提が変わる時の判断者と戻り先 | `review-shift-defect`、`review-shift-control` |
+| 工程の省略判定後に前提が変わるときの判断者と戻り先 | `review-shift-defect`、`review-shift-control` |
 | 大量の文章や複数の契約の組み合わせを探索する判断（走査の範囲、読者確認の分担など） | `correct-verification-table-scope`、`missed-known-consumer-tests` |

@@ -1,4 +1,4 @@
-"""スーパーバイザーの外部操作が同じ理由で失敗し続けた時に、ユーザーへ1回通知する。  pyfltr: allow-comment
+"""スーパーバイザーの外部操作が同じ理由で失敗し続けたときに、ユーザーへ1回通知する。  pyfltr: allow-comment
 
 監査役の起動照会とオーケストレーターへの送信は、失敗しても数えずに次の点検で試し直す。
 管理サービスの受付が終了済みのプロセスを指したまま残るなど、試し直しでは解けない失敗が続いても誰も気付かないため、
@@ -6,7 +6,7 @@
 失敗が止まった後に再び続けば、もう一度通知する。
 管理サービスの停止のように1つの原因で複数の操作が失敗するため、通知済みの失敗が続く間は他の操作の失敗をjournalにだけ書き、
 通知済みの失敗が止んでも続いていれば通知する。
-成功の呼び出しが来ないまま失敗も止んだ記録（送る伝言が無い間の送信など）は`alive`が偽になり、
+成功の呼び出しが来ないまま失敗も止んだ記録（送る伝言がない間の送信など）は`alive`が偽になり、
 抑止にもprocess-loop画面にも使わず、次の失敗から数え直す。
 """
 
@@ -81,7 +81,7 @@ class FailureStreaks:
             streak = streaks[key] = {"reason": reason, "since": now, "notified": False, "last": now, **shown}
             self._save()
         else:
-            # 表示の項目が変わった時と、最後の失敗の時刻が保存の間隔だけ進んだ時だけ保存する。  # pyfltr: allow-comment
+            # 表示の項目が変わった時と、最後の失敗の時刻が保存の間隔だけ進んだときだけ保存する。  # pyfltr: allow-comment
             changed = any(streak.get(name) != value for name, value in shown.items())
             if changed or now - float(streak.get("last", streak["since"])) >= SAVE_INTERVAL_SECONDS:
                 streak.update(last=now, **shown)

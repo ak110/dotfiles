@@ -157,7 +157,7 @@ def parse_plan_metadata(content: str) -> tuple[PlanMetadata | None, list[str]]:
     """計画メタ情報を正規配置優先で解析し、(解析結果, 曖昧性エラー)を返す。 pyfltr: allow-comment
 
     WIリスト形式とAWI書式の計画はfrontmatterを読む。旧形式の計画は`## 概要`直下かH1直下の`### 計画メタ情報`を読む。
-    どちらも無い既存計画に限り`PLAN_METADATA_FALLBACK_H2`の旧配置を読み取り互換として使う。
+    どちらもない既存計画に限り`PLAN_METADATA_FALLBACK_H2`の旧配置を読み取り互換として使う。
     同一親に複数の`### 計画メタ情報`がある場合と、旧配置の候補が複数の親に散在する場合は
     曖昧として解析結果を返さない。
     """

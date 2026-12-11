@@ -279,7 +279,7 @@ def _serve() -> None:  # pylint: disable=import-outside-toplevel
 
 
 def _handle_request(request: dict) -> dict:
-    pid = os.fork()  # type: ignore[attr-defined]  # Windows型スタブにはPOSIX専用APIが無いため
+    pid = os.fork()  # type: ignore[attr-defined]  # Windows型スタブにはPOSIX専用APIがないため
     if pid == 0:
         _run_child(request)
     if ready := request.get("ready_path"):

@@ -106,7 +106,7 @@ def defer_delivery() -> Generator[None]:
 
 
 def record_delivery(text: str) -> None:
-    # pyfltr: allow-comment 通知元はNoticeTextとformatterを参照するため、受渡し時まで読み込まない。
+    # pyfltr: allow-comment 通知元はNoticeTextとformatterを参照するため、受渡しときまで読み込まない。
     if _output_context["deferred"]:
         return
     for receipt in sorted(delivery_receipts(text), key=lambda item: not item.get("effect")):

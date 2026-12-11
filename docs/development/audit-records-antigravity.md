@@ -18,7 +18,7 @@
 `agy models`は終了コード0で14件を返し、各行は推論の深さを含む完全スラッグと表示名をタブで区切る。
 完全スラッグは`gemini-3.8-flash-high`、`gemini-3.8-flash-medium`、`gemini-3.8-flash-low`のように、ベース名へ`-high`・`-medium`・`-low`を付けた形である。
 `gemini-3.1-pro`は`-high`と`-low`だけを持つ。
-一方、`claude-sonnet-4-6`・`claude-opus-4-6-thinking`・`gpt-oss-120b-medium`には推論の深さごとに接尾辞を変える分岐が無い。
+一方、`claude-sonnet-4-6`・`claude-opus-4-6-thinking`・`gpt-oss-120b-medium`には推論の深さごとに接尾辞を変える分岐がない。
 `--model`は推論の深さを含まないベース名も受理する。
 `agy -p 'reply with OK only' --model gemini-3.8-flash`は終了コード1で終わった。
 標準エラーの本文は次のとおりである。
@@ -56,13 +56,13 @@ agy -p 'reply with OK only' --model gemini-3.8-flash --effort medium --output-fo
 `session/new`は`model`・`thought_level`・`mode`の設定を返した。
 `gemini-4-hydrogen`・`low`で短い異なる返却を2回要求し、`session/load`で同じ会話IDに続く結果を受けた。
 2回とも`end_turn`と使用量を観測した。
-先行turnが`sleep 12`のツール呼出しに達してから追送し、先行結果は`interrupted`、同じIDの新turnの結果は`completed`となった。
+先行turnが`sleep 12`のツール呼び出しに達してから追送し、先行結果は`interrupted`、同じIDの新turnの結果は`completed`となった。
 別の実行中turnを明示中断し、同じIDで次の指示へ続いた。
 移行前の起動で作成した会話を`session/load`で開き、同じIDで新たな回答を受け取った。
 `atk agents logs`は新規会話の2つの回答と、移行前の会話の新旧2つの回答を表示した。
 
 読み取り専用の子に定型句を返させる試行では、`invoke_subagent`の`tool_call`と、同じ`toolCallId`の完了更新が届き、親は同じturnで子の返却を受け取った。
-ACP通知のどちらにも子の会話IDや結果原本が無く、親の生成した文章にだけ会話IDが現れた。
+ACP通知のどちらにも子の会話IDや結果原本がなく、親の生成した文章にだけ会話IDが現れた。
 この文を機械の追跡根拠にはせず、別turnへの自動再開は保証しない案内を維持する。
 再検証は隔離ディレクトリで実際の`agy acp`を接続し、同じ会話IDへの追送・実行中の中断と`session/update`を採取する。
 子の試行では子の開始と完了が別turnにまたがる入力を与え、通知の識別子・結果と再開を別々に観測する。
@@ -74,5 +74,5 @@ ACP通知のどちらにも子の会話IDや結果原本が無く、親の生成
 プロセスは終了コード0で終わり、標準エラーは空だった。
 同時刻のACPのログ（`~/.gemini/antigravity-cli/log/acp-server-*.log`）は`transport error (ResourceExhausted, HTTP 429)`を記録した。
 同じ候補を`agy -p`で起動すると終了コード3で、標準エラーに同じ本文と`AGY_ERROR`（`error_code: 429`）を出した。
-agents_serverは本文の最後の行がこの通知の時に利用上限の失敗とし（`_common/antigravity_cli.py`の`quota_notice`）、`Resets in`から解除の時刻を求める。
+agents_serverは本文の最後の行がこの通知のときに利用上限の失敗とし（`_common/antigravity_cli.py`の`quota_notice`）、`Resets in`から解除の時刻を求める。
 再検証は上限中のモデルへ`agy acp`で`initialize`・`session/new`・`session/set_config_option`・`session/prompt`を順に送り、`session/update`と応答を採取する。

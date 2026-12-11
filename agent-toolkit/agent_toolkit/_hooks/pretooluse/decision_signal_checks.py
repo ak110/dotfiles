@@ -1,11 +1,11 @@
 """回答待ちと確定した事実の信号（`_common/decision_signals.py`）で質問と編集を前に止める。  pyfltr: allow-comment
 
-どちらも担当が登録した明示の結び付きだけを判定し、登録の無い質問・編集は通す。
+どちらも担当が登録した明示の結び付きだけを判定し、登録のない質問・編集は通す。
 遮断は表示・反映の前に働く必要がある（`PreToolUse`の警告はツールの結果と一緒に届き、質問の表示や編集の後になる）。
 
 - 質問: `AskUserQuestion`の問いの`確認区分`の対象が確定した事実として登録済みで、区分が認可でない問いだけを示して拒否する。
-- 編集: Claude Codeのファイル編集ツールの対象が、未回答の回答待ちの適用先に当たる時に拒否する。
-  項目の文字列を登録した回答待ちは、その文字列を含む行が編集の前後で変わる時だけ当たるとみなす。
+- 編集: Claude Codeのファイル編集ツールの対象が、未回答の回答待ちの適用先に当たるときに拒否する。
+  項目の文字列を登録した回答待ちは、その文字列を含む行が編集の前後で変わるときだけ当たるとみなす。
   回答の逐語はセッション記録の人間の入力で確かめる。セッション記録を持たないCodexとAntigravityでは判定しない。
 """
 
@@ -84,7 +84,7 @@ def _changes_item(operation: _hook_tool_input.EditOperation, items: tuple[str, .
     image = _hook_tool_input.materialize(operation)
     if image is not None:
         return any(decision_signals.item_changed(item, image.before_image, image.after_image) for item in items)
-    # 変更前の全文を復元できない時は、断片のどちらかが項目を含めば当たるとみなす。  pyfltr: allow-comment
+    # 変更前の全文を復元できないときは、断片のどちらかが項目を含めば当たるとみなす。  pyfltr: allow-comment
     return any(item in fragment.before or item in fragment.after for fragment in operation.fragments for item in items)
 
 

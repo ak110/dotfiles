@@ -400,7 +400,7 @@ def _run_ci_step(root: pathlib.Path, tmp_path: pathlib.Path, job: str, shard: st
 
 @pytest.mark.timeout(240)
 @pytest.mark.parametrize(
-    ("job", "prefix", "shards"), [("pytest-root", "", ["1/1"]), ("pytest-toolkit", "agent-toolkit/", ["1/2", "2/2"])]
+    ("job", "prefix", "shards"), [("pytest-root", "", ["1/2", "2/2"]), ("pytest-toolkit", "agent-toolkit/", ["1/2", "2/2"])]
 )
 @pytest.mark.parametrize("failing", [True, False])
 def test_ci_step_records_then_fails_when_a_test_added_to_a_recorded_file_fails(

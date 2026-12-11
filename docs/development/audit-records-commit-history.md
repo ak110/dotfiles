@@ -18,7 +18,7 @@ PowerShell 7.6.0では、未引用の`git rev-parse --verify HEAD^{commit}`が�
 ## agent-toolkit/skills/commit-changes/SKILL.md：fixupの実行上の制約：2026年10月8日
 
 Git 2.47.3で、`commit.verbose=true`を設定した隔離リポジトリ2つへ同じ変更をstageし、`#`で始まる行だけを取り除く同じ`GIT_EDITOR`で`--fixup=amend:<sha>`を実行した。
-`--no-verbose`付きでは`git log -1 --format=%B`の本文に`diff --git`が無く、外した対照では差分が本文へ入った。
+`--no-verbose`付きでは`git log -1 --format=%B`の本文に`diff --git`がなく、外した対照では差分が本文へ入った。
 両方とも終了コード0、作業ツリーはcleanだった。
 
 再検証では新規の隔離リポジトリで初期commitを作成し、`git config commit.verbose true`を設定する。

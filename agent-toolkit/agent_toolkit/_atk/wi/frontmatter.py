@@ -42,7 +42,7 @@ def has_merge_branch(metadata: typing.Mapping[str, typing.Any]) -> bool:
 def serialize_frontmatter(data: typing.Mapping[str, typing.Any], body: str) -> str:
     """WIを保存する唯一の書き出しで、役目を終えた付随の記録を削除する。
 
-    processing以外の項目から所有を、冷却期限の無い項目から根拠を、冷却期限の無いprocessing以外の項目から再確認の回数を、全ての項目から撤去した記録を除く。
+    processing以外の項目から所有を、冷却期限のない項目から根拠を、冷却期限のないprocessing以外の項目から再確認の回数を、すべての項目から撤去した記録を除く。
     状態や期限を変える経路ごとに消すと、消し忘れた経路で役目を終えた記録が残る。
     pyfltr: allow-comment
     """
@@ -71,7 +71,7 @@ def decode_entry_text(data: bytes) -> str:
 def write_entry_text(path: pathlib.Path, content: str) -> None:
     """キュー項目の本文をLF改行のUTF-8で保存する。
 
-    テキストモードは指定が無ければプラットフォームの改行へ変換するため、Windowsで保存した本文がCRLFとなり、
+    テキストモードは指定がなければプラットフォームの改行へ変換するため、Windowsで保存した本文がCRLFとなり、
     bytesで読み直す処理がfrontmatterを解析できなくなる。本文をLFへ正規化したうえでテキストモードを
     経ずに符号化して書き込み、保存形式を実行環境から独立させる。
     """

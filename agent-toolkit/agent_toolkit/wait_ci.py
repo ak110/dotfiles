@@ -7,7 +7,7 @@ GitHub ActionsまたはGitLab CIの実行一覧からbaselineに存在しないI
 未報告の失敗を検出し未終了が残る場合は6を返す。同じbaselineまたは--failure-recordで再開すると、
 既報の失敗では返らず残りを待つ。全体終了では全失敗を出力し、成功0・失敗1を返す。
 GitLabは実行IDを指定すれば、その実行と子を待つ。
-CI Lintでpushの非生成が確定し、対象の実行が無い場合は8（CI実行対象外）を返す。
+CI Lintでpushの非生成が確定し、対象の実行がない場合は8（CI実行対象外）を返す。
 `agent-toolkit:publish-changes/references/ci.md`から参照される。
 """
 
@@ -116,7 +116,7 @@ __all__ = [
 
 @contextlib.contextmanager
 def _signal_handlers() -> Generator[None]:
-    """待機の間だけSIGINT・SIGTERMで終了し、抜ける時に前の処理系へ戻す。  pyfltr: allow-comment
+    """待機の間だけSIGINT・SIGTERMで終了し、抜けるときに前の処理系へ戻す。  pyfltr: allow-comment
 
     `atk run-script`は同じプロセスで`main`を呼ぶため、戻さないと呼び出し元に処理系が残る。
     """

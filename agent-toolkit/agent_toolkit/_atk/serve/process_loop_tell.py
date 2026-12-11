@@ -51,7 +51,7 @@ def tell(private_notes: pathlib.Path, text: str, *, keep: bool) -> dict[str, typ
 
 
 def status(private_notes: pathlib.Path, ident: str) -> dict[str, typing.Any] | None:
-    """`tell --status`と同じく取得し直した受付で、伝言の配達の状態を返す。受付に無ければNone。  pyfltr: allow-comment"""
+    """`tell --status`と同じく取得し直した受付で、伝言の配達の状態を返す。受付になければNone。  pyfltr: allow-comment"""
     record, mark, followers = message_box.status(private_notes, ident)
     if record is None:
         return None

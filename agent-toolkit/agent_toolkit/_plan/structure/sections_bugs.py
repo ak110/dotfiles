@@ -1,7 +1,7 @@
 """原因分析の記録（AWIの`## 原因分析`と計画のバグ調査の記録）の行頭語の解析と検査。  pyfltr: allow-comment
 
 記録の形は`agent-basics:bugfix`の`SKILL.md`「記録」が定める。
-バグ単位ごとに`期待:`・`原因:`・`構造:`・`対策:`・`回帰防止:`・`類似見直し:`・`再発防止:`・`確認:`の行を置き、条件が成立した時だけ`再発:`の行を加える。
+バグ単位ごとに`期待:`・`原因:`・`構造:`・`対策:`・`回帰防止:`・`類似見直し:`・`再発防止:`・`確認:`の行を置き、条件が成立したときだけ`再発:`の行を加える。
 """
 
 from __future__ import annotations
@@ -173,7 +173,7 @@ def findings_recurrence_errors(findings_content: str) -> list[str]:
 
 
 def recurrence_quote_errors(cause_content: str, quote_content: str) -> list[str]:
-    """ユーザーの原文が反復に触れるのに、原因分析に`再発:`の行が無い時の違反を返す。 pyfltr: allow-comment"""
+    """ユーザーの原文が反復に触れるのに、原因分析に`再発:`の行がないときの違反を返す。 pyfltr: allow-comment"""
     if not mentions_recurrence(quote_content):
         return []
     if any(line.label == "再発" and line.text for line in cause_record_lines(cause_content)):
@@ -188,7 +188,7 @@ def cause_record_errors(content: str, *, accept_legacy: bool = False, saved_reco
     """原因分析をバグ単位で調べ、必須の行頭語や本文などの違反を返す。  pyfltr: allow-comment
 
     `content`はAWIの`## 原因分析`節の本文か、計画のバグ調査の記録（H1やH2の見出しを含んでよい）とする。
-    H3が無ければ全体を1単位とし、H3があれば各H3の配下を1単位とする。
+    H3がなければ全体を1単位とし、H3があれば各H3の配下を1単位とする。
     最初のH3より前の本文は、行頭語の行を含む場合だけ1単位として検査する。
     H3がある場合の診断には、単位の所在を前置する。
 
@@ -198,8 +198,8 @@ def cause_record_errors(content: str, *, accept_legacy: bool = False, saved_reco
     `saved_record`が真（新旧を区別できない計画の検査）では、保存済みの記録が持たない行頭語（`再発防止:`）の行の有無を問わない。
     従来の行頭語の組だけを持つ記録では、旧名を読み替え、当時存在しない回帰防止の行は求めない。
     行がある場合の本文の有無は検査する。省略時は`accept_legacy`と同じ値とする。
-    `saved_record`が偽（AWIの新規保存と原因分析を変える編集）の時だけ、`再発防止:`の行が対策の種類の語で始まることを求める。
-    保存済みの記録は種類の語を持たず、計画の検査は新旧を区別できないため、真の時は求めない。
+    `saved_record`が偽（AWIの新規保存と原因分析を変える編集）のときだけ、`再発防止:`の行が対策の種類の語で始まることを求める。
+    保存済みの記録は種類の語を持たず、計画の検査は新旧を区別できないため、真のときは求めない。
     記入内容の妥当性は検収が判断し、ここでは行の有無と本文の有無だけを確かめる。
     """
     saved = accept_legacy if saved_record is None else saved_record

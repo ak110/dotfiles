@@ -23,7 +23,7 @@ Claude CodeのBashとPowerShellは、出力が上限（`bashOutputMaxChars`、�
 
 そこで`posttooluse.py`が、`tool_response`に空でない文字列の`persistedOutputPath`を持つBashとPowerShellの結果へ`hookSpecificOutput.updatedToolOutput`を返す（判定と本文は`persisted_output.py`）。
 次の操作の行では、保存先を`Read`で範囲を指定せず`allow_large: true`を付けて読み、`PARTIAL view`の部分取得かエラーが返った場合だけ残りを`offset`と`limit`で読むよう案内する。
-ホストは置き換えた値を`Preview`として示すため、受け取る本文から元の出力の先頭が消え、抜粋を全体として扱う余地が無くなる。
+ホストは置き換えた値を`Preview`として示すため、受け取る本文から元の出力の先頭が消え、抜粋を全体として扱う余地がなくなる。
 保存先のファイルは元の全量を保持する。
 
 Claude Code 2.1.296の`Read`は`allow_large: true`を受け付け、通常の上限（25,000トークン、全文で256KB）の代わりにコンテキストの空きに応じた量を1回で返す。
@@ -36,7 +36,7 @@ Claude Code 2.1.296の`Read`は`allow_large: true`を受け付け、通常の上
 PowerShellもBashと同じ出力スキーマと上限を持つため`hooks.json`の`matcher`へ加えた。
 `updatedToolOutput`を選んだのは、本体の出力スキーマがこの項目を「Replaces the tool output before it is sent to the model」と説明し、`updatedMCPToolOutput`より全ツールへ働く項目として案内しているためである。
 既存のPostToolUseの起動で、退避先の未取得と全文取得を主体ごとに記録する。
-ユーザーへの送達でそのパスを取得済みの根拠として明示する時は、全文を取得するまで止める。
+ユーザーへの送達でそのパスを取得済みの根拠として明示するときは、全文を取得するまで止める。
 未確認としての案内や、別の限定した結果に基づく報告は止めない。
 transcriptの`toolUseResult.stdout`も置き換えた本文になるため、`session_review_evidence.py`は`persistedOutputPath`が実在するファイルを指せばその内容を検索と警告の抽出の実体とする。
 CodexのPostToolUseは`persistedOutputPath`を持たず（出力は切り詰めて返る）、置き換えは発動しない。
@@ -51,10 +51,10 @@ CodexのPostToolUseは`persistedOutputPath`を持たず（出力は切り詰め�
 | --- | --- |
 | 規範の条文だけを改める | 該当条文がコンテキストにある状態で、エージェント向け文書をまとめて読んだ取得の未読が8件起きていた。条文の想起だけを前提とする構造が残る |
 | PostToolUseでMCPツールの退避も置き換える | MCPツールのPostToolUseの`tool_response`は退避の有無を示す項目を持たない元の出力であり、判定にホストの上限の再実装を要する。MCPの退避は集計期間に1件で、規範の書き直しで覆う |
-| PostToolBatchで`<persisted-output>`を検出して通知する | 全ツールを覆えるが、全ての呼び出しの組ごとにhookの起動（約0.35秒）を加える。MCPの退避は集計期間に1件だった |
-| 次のツール呼び出しで保存先を読んだかを判定して警告・遮断する | 置き換えの後は全体と誤認される抜粋が残らないため防ぐ誤りが無く、件数や対象を限定して取り直す正当な操作を誤検出する |
+| PostToolBatchで`<persisted-output>`を検出して通知する | 全ツールを覆えるが、すべての呼び出しの組ごとにhookの起動（約0.35秒）を加える。MCPの退避は集計期間に1件だった |
+| 次のツール呼び出しで保存先を読んだかを判定して警告・遮断する | 置き換えの後は全体と誤認される抜粋が残らないため防ぐ誤りがなく、件数や対象を限定して取り直す正当な操作を誤検出する |
 | 取得量から省略を推定する判定をClaude Codeへ広げる | 未読8件のうち`cat`へ複数ファイルを渡す単純な形の3件しか静的に判定できない |
-| Bashの退避を失敗として返す | 検証に用いたClaude Codeの設定スキーマにその設定が無い。置き換えでツール結果そのものが未読を示す形にする |
+| Bashの退避を失敗として返す | 検証に用いたClaude Codeの設定スキーマにその設定がない。置き換えでツール結果そのものが未読を示す形にする |
 | 上限を最大の128,000にする | 1回のツール出力が約41,000トークンとなり、Codexへ配布する上限（20,000トークン）を超える。退避した全量は`Read`の`allow_large: true`で読めるため、上限を上げて退避を避ける利点も小さい |
 
 ## ユーザーの要求と見直しの基準

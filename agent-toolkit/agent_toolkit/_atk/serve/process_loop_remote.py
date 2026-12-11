@@ -1,6 +1,6 @@
 """process-loop画面が、スーパーバイザーの動くホストの集計と発話を読む。  pyfltr: allow-comment
 
-スーパーバイザーは起動したホストの状態ディレクトリへ記録を書く。serveが別のホストで動く時にserveのホストの記録を読むと、
+スーパーバイザーは起動したホストの状態ディレクトリへ記録を書く。serveが別のホストで動くときにserveのホストの記録を読むと、
 動いているスーパーバイザーを「止まっています」と表示する。そこで、serveのホストで動いていなければ、remote_hostsの
 常駐接続でスーパーバイザーが動くホストを探し、そのホストのセッション画面のヘルパーで集計と発話を読む。
 ヘルパー側（`payload`）は接続元が用意する依存だけで動く。集計はpyfltrなどを読むため、ヘルパーのホストのatk
@@ -84,7 +84,7 @@ async def read(context: SessionsContext, host: str, op: str, args: Mapping[str, 
 
 
 def cli_argv(op: str, args: Mapping[str, typing.Any]) -> list[str]:
-    """常駐接続が使えない時の単発SSHへ渡す引数。SSH先のシェルが解釈する文字を含まない値だけを渡す。  pyfltr: allow-comment"""
+    """常駐接続が使えないときの単発SSHへ渡す引数。SSH先のシェルが解釈する文字を含まない値だけを渡す。  pyfltr: allow-comment"""
     if op == STATUS:
         previous = args.get("previous")
         return [str(int(args["at"])), _NONE if previous is None else str(int(previous))]

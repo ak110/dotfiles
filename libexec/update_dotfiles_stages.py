@@ -1,7 +1,7 @@
 """update-dotfilesの全段の宣言表と、表を順に実行する実行器。
 
 段の分類は本ファイルの`STAGES`だけが持つ。既定は「失敗を記録して続行し、次回の起動で再試行する」であり、
-中断してよい段は`abort=True`と理由を宣言したものだけである。宣言に無い段と想定外の例外は続行として扱う。
+中断してよい段は`abort=True`と理由を宣言したものだけである。宣言にない段と想定外の例外は続行として扱う。
 中断集合は`STAGES`から導出し、別に手書きしない。
 続けると不確定な内容を配備する段だけを中断にするのは、後続の段が前提にする状態を壊さない失敗では、
 更新を止めてもユーザーの手作業が増えるだけだからである。
@@ -171,7 +171,7 @@ def _run_stage(item: Stage, runner: Runner, *, fatal: tuple[type[BaseException],
             code = runner(item)
         except fatal:
             raise
-        except Exception as error:  # noqa: BLE001 -- 宣言に無い失敗は止めず、記録して続行する境界。
+        except Exception as error:  # noqa: BLE001 -- 宣言にない失敗は止めず、記録して続行する境界。
             update_dotfiles_runtime.logger.exception("stage例外: %s", item.name)
             update_dotfiles_runtime.last_stderr_tail = update_dotfiles_runtime.sync_report.truncate_tail(
                 f"{type(error).__name__}: {error}"

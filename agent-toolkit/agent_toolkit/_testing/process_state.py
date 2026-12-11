@@ -9,7 +9,7 @@ import psutil
 
 
 def stopped(pid: int) -> bool:
-    """`pid`のプロセスが無いか、ゾンビ・終了の状態ならTrueを返す。  pyfltr: allow-comment"""
+    """`pid`のプロセスがないか、ゾンビ・終了の状態ならTrueを返す。  pyfltr: allow-comment"""
     try:
         return psutil.Process(pid).status() in (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD)
     except psutil.NoSuchProcess:

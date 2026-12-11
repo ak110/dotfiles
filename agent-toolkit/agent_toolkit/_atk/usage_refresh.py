@@ -150,7 +150,7 @@ async def _fetch_for_launch_async(product: str, key: _LaunchKey | None, fetch: C
 def refresh_for_launch(product: str, fetch: Callable[[], object]) -> bool:
     """起動の判定の前に古い観測を取り直し、取り直せたらTrueを返す（呼び出し側は観測を読み直す）。  pyfltr: allow-comment
 
-    取り直せない時は呼び出し側が直近の観測で判定する。
+    取り直せないときは呼び出し側が直近の観測で判定する。
     失敗から`LAUNCH_RETRY_SECONDS`の間は同じ製品の取得を試さず、同時の取り直しは1回の取得に合流する。
     画面でユーザーが押した再取得（`refresh_for_display`）はこの間隔を使わない。
     """
@@ -183,7 +183,7 @@ def refresh_for_launch(product: str, fetch: Callable[[], object]) -> bool:
 async def refresh_for_launch_async(product: str, fetch: Callable[[], Awaitable[object]]) -> bool:
     """`refresh_for_launch`のイベントループ版。同じループの同時の取り直しを1つのtaskに合流させる。  pyfltr: allow-comment
 
-    待つ側は個別に中断でき、最後に待つ側が中断した時だけ取得を止める。
+    待つ側は個別に中断でき、最後に待つ側が中断したときだけ取得を止める。
     """
     if refresh_disabled():
         return False
@@ -794,7 +794,7 @@ def refresh_for_display(*, force: bool = False) -> dict[str, Any]:
 
 
 def _antigravity_buckets() -> list[dict[str, Any]] | None:
-    """`agy -p /usage`の系統ごとの枠を返す。agyが無い時と取得を止めた環境ではNoneを返す。  pyfltr: allow-comment
+    """`agy -p /usage`の系統ごとの枠を返す。agyがない時と取得を止めた環境ではNoneを返す。  pyfltr: allow-comment
 
     実測（agy 1.5.27、2026-12-10）では1回4〜5秒で、ターンを起動せず利用枠を消費しない。  pyfltr: allow-comment
     """
@@ -866,7 +866,7 @@ def read_antigravity_usage() -> list[dict[str, Any]]:
 
 
 def refresh_antigravity() -> list[usage_observation.QuotaWindow]:
-    """agyの利用枠を取得し、engine`agy`の観測として保存する。agyが無ければ何もしない。  pyfltr: allow-comment
+    """agyの利用枠を取得し、engine`agy`の観測として保存する。agyがなければ何もしない。  pyfltr: allow-comment
 
     系統名を`limit_name`、系統に属するモデル名を`group`（`,`区切り）、枠の識別子を`window_id`に置く。
     """
@@ -897,7 +897,7 @@ def refresh_antigravity() -> list[usage_observation.QuotaWindow]:
 def antigravity_exhausted_until(model: str | None, *, now: float) -> float | None:
     """`model`の系統に残量0%で解除が未来の枠があれば、その解除時刻（複数なら最も遅いもの）を返す。  pyfltr: allow-comment
 
-    観測の無いモデルと系統の分からないモデルはNoneを返し、起動を試させる。
+    観測のないモデルと系統の分からないモデルはNoneを返し、起動を試させる。
     該当する観測が`usage_observation.FRESH_SECONDS`より古ければ、早い回復を見落とさないよう`refresh_for_launch`で取り直してから判定する。
     """
     if not model:

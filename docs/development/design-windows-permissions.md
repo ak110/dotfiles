@@ -24,7 +24,7 @@ OWNER RIGHTSは対象の所有者を指し、昇格したプロセスが作成�
 非昇格の管理サービスは世代索引を読めずに起動できなかった。
 
 従来の実装が設定したACEを明示したディレクトリだけを対象にした判定は、この形を直さなかった。
-OWNER RIGHTSのACEが無ければ、所有者は暗黙にREAD_CONTROLとWRITE_DACを持つ（Microsoftの資料「Owner of a New Object」と、MS-DTYPのOWNER_RIGHTSの定義）。
+OWNER RIGHTSのACEがなければ、所有者は暗黙にREAD_CONTROLとWRITE_DACを持つ（Microsoftの資料「Owner of a New Object」と、MS-DTYPのOWNER_RIGHTSの定義）。
 所有者がユーザーの項目を非昇格の実行で戻せることは、Administratorsを拒否専用にしたtokenを使うWindowsのCIのテストで確かめた。
 ただし`CreateFileW`は要求にSYNCHRONIZEを加え（`FILE_FLAG_OVERLAPPED`を付けても同じ）、所有者の暗黙の権限だけでは開けなかった。
 変更するハンドルは`NtOpenFile`でREAD_CONTROL・WRITE_DAC・FILE_READ_ATTRIBUTESだけを求めて開く。
@@ -80,7 +80,7 @@ sshのセッションは既に管理者の権限を持つため、任意のス�
 
 sshのコマンド行には短い起動部だけを置き、接続先の処理とスクリプトは標準入力からbase64で渡す。
 sshの既定シェルのcmd.exeの1行の上限（8191文字）に掛からないためである。
-Windowsの`atk serve`が接続を集約している時は、`--emit-request`で起動部と標準入力を受け取って集約した接続で実行し、結果を`--interpret-result`で解釈させる（[design-serve-shell.md](design-serve-shell.md)「WindowsからのSSH接続の集約」）。
+Windowsの`atk serve`が接続を集約しているときは、`--emit-request`で起動部と標準入力を受け取って集約した接続で実行し、結果を`--interpret-result`で解釈させる（[design-serve-shell.md](design-serve-shell.md)「WindowsからのSSH接続の集約」）。
 接続先はスクリプトをユーザーの`%TEMP%`の作業ディレクトリへ置き、タスクの引数にはそのパスだけを渡し、タスクは出力と終了コードを同じディレクトリへ書く。
 作業ディレクトリは昇格したセッションが作るが、`%TEMP%`から継承するACLでユーザーが読み書きでき、実行の終わりに消す。
 
@@ -94,7 +94,7 @@ FileStreamは同じ2つの条件の計20回のすべてで、本文とEOFが届�
 通常の実行でも、sshdが本文かEOFを書き込む前に読み始めると、同じ待ちに入る（推論）。
 `ssh-unelevated`を8件同時に実行し続けた条件では、修正前の起動部は200回のうち8回が手元の上限まで止まり、接続先のpowershellはsshの切断後も残った。
 同じ時間帯に修正前と交互に実行した修正後の起動部は、200回中0回だった。
-同時実行の無い150回と4件同時の150回では、修正前も修正後も止まらなかった。
+同時実行のない150回と4件同時の150回では、修正前も修正後も止まらなかった。
 修正後は1回の実行の中央値も0.5〜1.9秒短くなった（同日、sthenoで観測）。
 本文の長さを先に送る方式や、改行までを読む方式は採らない。
 読み始めた時点でパイプが空なら同じ待ちに入るためである。
@@ -115,7 +115,7 @@ FileStreamは同じ2つの条件の計20回のすべてで、本文とEOFが届�
 
 名前を指定したタスクの照会、開始、停止、削除は、タスクスケジューラーのCOM（`Schedule.Service`）で名前から直接引いて行う。
 `Get-ScheduledTask`は名前を指定してもフォルダーのタスクを列挙し、列挙中に別のタスクが消えると`0x80070002`で失敗する。
-同時に動く別の実行がその実行のタスクを消した時に、待っている実行がこの失敗で終了コード125を返し、実行中のスクリプトを止めて片付けていた（同日、sthenoで観測）。
+同時に動く別の実行がその実行のタスクを消したときに、待っている実行がこの失敗で終了コード125を返し、実行中のスクリプトを止めて片付けていた（同日、sthenoで観測）。
 別の実行がタスクの登録と削除を繰り返す間に名前の照会を繰り返した測定では、`Get-ScheduledTask`が456回中2回失敗し、COMの`GetTask`は352回中1回も失敗しなかった。
 期限切れの残骸を探す列挙も同じ理由で失敗しうるが、取りこぼした残骸は次回以降の実行が片付けるため、列挙の失敗は無視する。
 
@@ -123,7 +123,7 @@ FileStreamは同じ2つの条件の計20回のすべてで、本文とEOFが届�
 試作では`conhost.exe --headless powershell.exe ... -EncodedCommand <base64>`で起動した予定タスクが、スクリプトの内容によってMicrosoft Defenderに遮断された。
 検出名は`Trojan:Win32/ConAtt.SE`である（Defender Operationalのイベント1116・1117）。
 遮断されたタスクは結果を残さずに`LastTaskResult=0x80070005`で終わった。
-コマンド行の長さは原因ではなく、同じスクリプトが`-File`の形では通り、検出も無かった（同日、sthenoで観測）。
+コマンド行の長さは原因ではなく、同じスクリプトが`-File`の形では通り、検出もなかった（同日、sthenoで観測）。
 `-EncodedCommand`へ戻す変更は、同様に遮断されうるため行わない。
 
 スクリプトは予定タスクのジョブの外で実行する。

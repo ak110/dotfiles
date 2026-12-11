@@ -3,7 +3,7 @@
 解決は2つの区分に分ける。
 
 - agent-toolkit自身の保存先（状態、設定、データ、キャッシュ、private-notes）: `AGENT_TOOLKIT_STORAGE_ROOT`の
-  1つの指定で全てを付け替えられ、実ユーザーの位置への解決を次の時に拒否する。
+  1つの指定ですべてを付け替えられ、実ユーザーの位置への解決を次のときに拒否する。
   - 試験中の標識（`AGENT_TOOLKIT_TEST_ISOLATION`）がある。
   - 隔離が混在している。保存先のどれかが一時領域へ付け替えられているのに、解決しようとした保存先が実ユーザーの位置を指す。
     HOME・XDG・private-notesの差し替えの一部を忘れた手動の検証が、実データへ書き込む型である。
@@ -11,7 +11,7 @@
   環境変数と既定の規則で求め、付け替えと拒否の対象にしない。
 
 実ユーザーの位置は、環境変数に依らずに求めたOSアカウントのホーム（POSIXはパスワードデータベース、WindowsはKnownFolder）
-の既定の配置で判定する。全てを既定のまま使う通常の利用と、全てを付け替えた隔離環境は拒否しない。
+の既定の配置で判定する。すべてを既定のまま使う通常の利用と、すべてを付け替えた隔離環境は拒否しない。
 SSH先のヘルパーは標準ライブラリと`platformdirs`だけを前提に本モジュールを読む。
 """
 
@@ -121,7 +121,7 @@ def mise_directories(environ: Mapping[str, str] | None = None) -> dict[str, str]
     """miseの設定・取得物・状態（信頼登録を含む）・キャッシュの保存先を返す。  pyfltr: allow-comment
 
     `environ`のホームと保存先の変数から求める。
-    `MISE_*`の指定があればその値を使い、無ければXDGの各ディレクトリ（WindowsはLocal AppData）の下の`mise`とする。
+    `MISE_*`の指定があればその値を使い、なければXDGの各ディレクトリ（WindowsはLocal AppData）の下の`mise`とする。
     `environ`を省くと現在の環境から求める。
     """
     current = runtime_environment.environment() if environ is None else environ
@@ -200,10 +200,10 @@ def private_notes_dir(home_directory: pathlib.Path | None = None) -> pathlib.Pat
 
 
 def implicit_private_notes_dir(home_directory: pathlib.Path | None = None) -> pathlib.Path:
-    """`AGENT_TOOLKIT_PRIVATE_NOTES`を使わない時のprivate-notesの位置を返す。  pyfltr: allow-comment
+    """`AGENT_TOOLKIT_PRIVATE_NOTES`を使わないときのprivate-notesの位置を返す。  pyfltr: allow-comment
 
     ルートの指定があればその配下の`private-notes`、次に実在する`~/private-notes`、
-    どちらも無ければ`platformdirs`の`user_data_dir`配下の`private-notes`を返す。
+    どちらもなければ`platformdirs`の`user_data_dir`配下の`private-notes`を返す。
     """
     return _checked(_implicit_private_notes_dir(home_directory))
 

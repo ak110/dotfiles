@@ -92,7 +92,7 @@ def remove_legacy_area(state_root: pathlib.Path, area: pathlib.Path, marker: dic
 
 
 def sweep_legacy_state(state_root: pathlib.Path) -> None:
-    """旧形式の登録簿・会話参照・cleanupロックのうち、対象が無くロックを取れたものだけを個別に回収する。
+    """旧形式の登録簿・会話参照・cleanupロックのうち、対象がなくロックを取れたものだけを個別に回収する。
 
     旧形式を使うプロセスが解決に使う間は残すため、対象が実在する登録・参照と、消費途中状態を持つ登録は保持する。
     """

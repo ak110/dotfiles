@@ -95,8 +95,8 @@ def _child_environment(value: str) -> dict[str, str]:
     """更新本体へ渡す環境を返す。中継自身の仮想環境の実行ファイルの場所はPATHから外す。 pyfltr: allow-comment
 
     `uv run --no-cache`で起動した中継は実行ごとに名前の変わる一時環境で動き、uvがその場所をPATHの先頭へ加える。
-    中継は依存を持たず、更新本体は自分の`uv run`環境を使うため、この場所を子へ渡す必要は無い。
-    渡すと、post-applyが起動条件の同一性に使うPATHが実行ごとに変わり、変更が無い回の再利用判定が成立しなくなる。
+    中継は依存を持たず、更新本体は自分の`uv run`環境を使うため、この場所を子へ渡す必要はない。
+    渡すと、post-applyが起動条件の同一性に使うPATHが実行ごとに変わり、変更がない回の再利用判定が成立しなくなる。
     """
     environment = {**os.environ, _STDERR: value}
     if sys.prefix == sys.base_prefix:
