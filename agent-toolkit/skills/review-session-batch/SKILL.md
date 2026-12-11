@@ -119,7 +119,9 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
      終了未確認の期があるうちはMCP欄を確定せず、その期だけを起動済みで引き継ぐ。
      `cost-metrics-mcp-period` のツール・版別の件数、中央値・p95を比較し、入力不正（種類別）、予期しない失敗、`quota_exhausted`、所要が増えたツールを調べる。
      要約行がなくても、終了0で `cost-metrics-coverage` が得られれば結果を回収できた期である。
-     要約行なし、未計測、期またぎ、記録の欠けは `docs/development/operations-cost-metrics.md`「週次の費用指標（cost-metrics）の出力」のMCPの説明に照らす。
+     要約行がなければ期内の開始を観測しておらず、行があっても `latency_count` が0なら所要は未計測である。
+     期をまたぐ呼び出しは開始のある期で結果不明、終了のある期では件数に含めない。
+     この境界で照合できないことと、`cost-metrics-coverage` が示す記録の欠けを区別する。
      記録の欠けや未計測を0件や0ミリ秒にせず、比較できない期と指標を書く。
    - レーンを独立の対象として準備した場合、起動元の会話の確認には `session-review-evidence --claude-session-id <起動元ID>` を使う（Codexは `--codex-thread-id`）。
      起動元からレーンの記録を取得するには `session-review-prepare --agents-session-id <レーンID>` を使う。
