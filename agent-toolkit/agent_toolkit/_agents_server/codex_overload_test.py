@@ -128,7 +128,7 @@ async def test_send_message_during_overload_wait_delivers_instruction_as_reply(
         await manager.handle_notification(_overloaded_turn(session))
         delivered: list[str] = []
 
-        async def start_reply(_session: state.SessionState, prompt: str) -> tuple[str, dict[str, Any], None]:
+        async def start_reply(_session: state.SessionState, prompt: str, **_kwargs: Any) -> tuple[str, dict[str, Any], None]:
             delivered.append(prompt)
             _session.turn_seq += 1
             return "reply_started", {}, None

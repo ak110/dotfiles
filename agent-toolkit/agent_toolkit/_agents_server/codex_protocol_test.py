@@ -92,6 +92,13 @@ async def test_rejection_diagnostics_redact_credentials(monkeypatch, tmp_path, p
                 with pytest.raises(codex.AppServerError) as raised:
                     await asyncio.wait_for(root.start("codex:gpt-6-sol/high", "作業", str(tmp_path)), 5)
                 public = str(raised.value)
+            elif not rpc:
+                started = await asyncio.wait_for(root.start("codex:gpt-6-sol/high", "作業", str(tmp_path)), 5)
+                shown = await root.show_session("thread-codex")
+                assert shown["status"] == "running"
+                assert shown["turn_start"] == "ambiguous" and not shown["turn_id_known"]
+                public = json.dumps([started, await root.list_sessions(), shown])
+                assert "authentication denied" not in public
             else:
                 started = await asyncio.wait_for(root.start("codex:gpt-6-sol/high", "作業", str(tmp_path)), 5)
                 root._wait_timeouts["main"] = 3
@@ -100,10 +107,16 @@ async def test_rejection_diagnostics_redact_credentials(monkeypatch, tmp_path, p
                 public = json.dumps([started, result, await root.list_sessions(), await root.show_session("thread-codex")])
                 assert "authentication denied" not in public
                 assert "paid-a" not in public and "paid-b" not in public
-            logged = [record.getMessage() for record in caplog.records if "authentication denied" in record.getMessage()]
-            assert logged
-            assert all("401" in line for line in logged)
-            assert all(("code=-32600" if rpc else "OSError") in line for line in logged)
+            if rpc:
+                logged = [record.getMessage() for record in caplog.records if "authentication denied" in record.getMessage()]
+                assert logged
+                assert all("401" in line for line in logged)
+                assert all("code=-32600" in line for line in logged)
+            else:
+                logged = [record.getMessage() for record in caplog.records if "開始不確定" in record.getMessage()]
+                assert logged
+                assert all("exception_type=OSError" in line for line in logged)
+                assert "authentication denied" not in caplog.text
             for value in secrets:
                 assert value not in public
                 assert value not in caplog.text
