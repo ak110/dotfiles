@@ -337,7 +337,7 @@ def shared_settings_path(*, fetch_if_stale: bool = False) -> pathlib.Path | None
         return None
     if fetch_if_stale:
         # background_syncは同期を経て本モジュールの定数を読み返すため、遅延importを無効にした実行でも  # pyfltr: allow-comment
-        # 循環しないよう、定数の定義を終えた後の呼び出しときに読む。  # pyfltr: allow-comment
+        # 循環しないよう、定数の定義を終えた後の呼び出し時に読む。  # pyfltr: allow-comment
         from agent_toolkit._atk.wi import background_sync  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,cyclic-import
 
         background_sync.schedule_if_stale(root)

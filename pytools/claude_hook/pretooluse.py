@@ -13,7 +13,7 @@
 判定基準は`agent-basics:agent-document-standards/SKILL.md`「遮断と警告の選択」が定める。
 各チェックの詳細仕様は対応する実装関数のdocstringを参照する。
 検査対象は「新規に書き込まれる側」（`content`/`new_string`）のみとする。
-本フックはPreToolUse登録matcherが`Write|Edit|MultiEdit`のみのため、`Bash`ツール呼び出しときは起動しない。
+本フックはPreToolUse登録matcherが`Write|Edit|MultiEdit`のみのため、`Bash`ツール呼び出し時は起動しない。
 予期せぬ例外の処理は共通エントリポイント（`pytools/claude_hook/__init__.py`）が担う。
 エージェント宛てのメッセージは日本語の事実と命令形の次の操作で記述する。
 

@@ -7275,7 +7275,7 @@
     "本文としての空メッセージ（UWIの空質問等）を誤ってREPO_PATHと誤認するため除外する。": 1,
     "空文字列は`Path(\"\").expanduser()`がカレントディレクトリ（常に実在）へ解決され、": 1,
     "結果をファイルとして消費する呼び出しの一覧。単発の`wi show`と他の証拠照会はその場で読むため、通常の量の判定に従う。": 1,
-    "関数の参照もlazy importを解決するため、属性へは呼び出しときに触れる。": 1
+    "関数の参照もlazy importを解決するため、属性へは呼び出し時に触れる。": 1
   },
   "agent-toolkit/agent_toolkit/atk_add_test.py": {
     "`AGENT_TOOLKIT_PRIVATE_NOTES`で明示指定したパスが不在の場合にexit 1とディレクトリ不在案内を返すこと。 conftestが適用する隔離（`agent_toolkit._testing.isolation`）が全テストへ`AGENT_TOOLKIT_PRIVATE_NOTES=tmp_path/private-notes`を 設定するため、このディレクトリを作成しない限り「明示指定パスが不在」の分岐（自動生成の対象外）を検証できる。": 1,
@@ -11084,7 +11084,7 @@
     "--- PowerShell 必須ディレクティブ check (warn) ---": 1,
     "--- warn 系 check ---": 1,
     "BOM（U+FEFF）は chezmoi テンプレートで使われることがあるため除去してから判定する。": 1,
-    "Claude Code PreToolUseフック: dotfiles個人環境専用チェック集。 汎用的なチェック（mojibake検出・PowerShell LF-only検出など）は`agent-toolkit` プラグインが担当する。本スクリプトはdotfiles個人環境を前提とする汎用性の 低いチェックをまとめる。 統合しているチェック: 1. PowerShellスクリプトの必須ディレクティブ欠落警告（warn、Writeのみ） 2. agent-toolkit配布物へのdotfiles固有名混入検出（warn） 本フックが扱う検査は、いずれも書き込んだファイルの再編集で結果を復元できるため遮断を用いない。 判定基準は`agent-basics:agent-document-standards/SKILL.md`「遮断と警告の選択」が定める。 各チェックの詳細仕様は対応する実装関数のdocstringを参照する。 検査対象は「新規に書き込まれる側」（`content`/`new_string`）のみとする。 本フックはPreToolUse登録matcherが`Write|Edit|MultiEdit`のみのため、`Bash`ツール呼び出しときは起動しない。 予期せぬ例外の処理は共通エントリポイント（`pytools/claude_hook/__init__.py`）が担う。 エージェント宛てのメッセージは日本語の事実と命令形の次の操作で記述する。 LLM宛て出力は`agent_toolkit._hooks.notice`の整形関数経由で整形する。 プレフィックス／サフィックス規約と出力先フィールド（`reason`・`additionalContext`）の詳細は `_message_format`モジュールのdocstringを参照する。 agent-toolkitはpytoolsの依存パッケージとして通常のimportで解決する。": 1,
+    "Claude Code PreToolUseフック: dotfiles個人環境専用チェック集。 汎用的なチェック（mojibake検出・PowerShell LF-only検出など）は`agent-toolkit` プラグインが担当する。本スクリプトはdotfiles個人環境を前提とする汎用性の 低いチェックをまとめる。 統合しているチェック: 1. PowerShellスクリプトの必須ディレクティブ欠落警告（warn、Writeのみ） 2. agent-toolkit配布物へのdotfiles固有名混入検出（warn） 本フックが扱う検査は、いずれも書き込んだファイルの再編集で結果を復元できるため遮断を用いない。 判定基準は`agent-basics:agent-document-standards/SKILL.md`「遮断と警告の選択」が定める。 各チェックの詳細仕様は対応する実装関数のdocstringを参照する。 検査対象は「新規に書き込まれる側」（`content`/`new_string`）のみとする。 本フックはPreToolUse登録matcherが`Write|Edit|MultiEdit`のみのため、`Bash`ツール呼び出し時は起動しない。 予期せぬ例外の処理は共通エントリポイント（`pytools/claude_hook/__init__.py`）が担う。 エージェント宛てのメッセージは日本語の事実と命令形の次の操作で記述する。 LLM宛て出力は`agent_toolkit._hooks.notice`の整形関数経由で整形する。 プレフィックス／サフィックス規約と出力先フィールド（`reason`・`additionalContext`）の詳細は `_message_format`モジュールのdocstringを参照する。 agent-toolkitはpytoolsの依存パッケージとして通常のimportで解決する。": 1,
     "PowerShell スクリプトの冒頭ディレクティブ欠落を検出したら警告本文を返す。 Edit / MultiEdit の `new_string` はファイル先頭を含まないことが多いため Write のみを対象とする。 LF/CRLF 改行のチェックは `agent-toolkit` プラグイン側で実施しているため重複させない。": 1,
     "`agent-basics:agent-document-standards/references/claude-hooks-block-warn.md`": 1,
     "`pyproject.toml` の `[project.scripts]` キー名を返す。読み込み失敗時は空集合。": 1,
