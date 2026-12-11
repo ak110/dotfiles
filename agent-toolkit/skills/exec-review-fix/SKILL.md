@@ -166,7 +166,7 @@ description: >
 
 ## 実行レビュー反復での記録
 
-採用した指摘の `検収:` を修正後のHEADで実行し、管理表の応答に `検収結果:` を記録する（`agent-toolkit:exec-review-fix/references/review-record-response.md`）。
+採用した指摘の `検収:` を修正後のHEADで実行し、挙げられた場合や経路ごとの結果と証拠を管理表の同じ `検収結果:` に対応付ける（`agent-toolkit:exec-review-fix/references/review-record-response.md`）。
 履歴統合でHEADを変えたときは、結果が適用できることを確かめ、履歴統合後の短縮OIDを応答へ反映する。
 修正担当は検証の証拠までを記録する。
 再レビュー不要の修正を受けた担当は、`agent-toolkit:exec-review-conditions`「統合時の完成条件判定」の手順6で証拠を検収し、受理した完成条件を応答へ記録する。
