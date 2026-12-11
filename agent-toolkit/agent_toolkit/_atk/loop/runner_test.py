@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import io
 import json
 import os
 import pathlib
@@ -21,11 +20,17 @@ from typing import Any, cast
 
 import pytest
 
-from agent_toolkit import atk
-from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._atk.loop import runner, supervisor_records
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
-from agent_toolkit._common import display_time, plugin_environment, service_distribution, session_registry, state_paths
+from agent_toolkit._common import (
+    agents_generation_index,
+    display_time,
+    plugin_environment,
+    runtime_environment,
+    service_distribution,
+    session_registry,
+    storage_locations,
+)
 
 
 class _Restarted(Exception):
@@ -286,7 +291,7 @@ def test_supervisor_queries_local_records_then_wakes_without_an_accepting_genera
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """受付なしでも公開CLIのshowを通り、同じ点検の送信の入口が既存の起動処理を使う。 pyfltr: allow-comment"""
-    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    monkeypatch.setenv(storage_locations.STORAGE_ROOT_ENV, str(tmp_path / "state-fixture"))
     fake = FakeOps(tmp_path)
     supervisor, orchestrator = _started(tmp_path, fake)
     session_registry.publish(
@@ -301,25 +306,27 @@ def test_supervisor_queries_local_records_then_wakes_without_an_accepting_genera
     ops.supervisor_id = supervisor.supervisor_id
     monkeypatch.setattr(fake, "info", ops.info)
     monkeypatch.setattr(fake, "send_wake", ops.send_wake)
-    registry = GenerationRegistry(tmp_path / "services" / "agents-server")
+    directory = service_distribution.normal_namespace(runtime_environment.CallerContext(os.environ, tmp_path))
     calls = []
+    started = False
 
     def ensure(_session_id: str) -> None:
+        nonlocal started
         calls.append("ensure")
-        assert registry.current() is None
-        registry.reserve("local", tmp_path, "1.0.0")
-        registry.publish("local", endpoint="fixture", process="1:fixture")
+        assert agents_generation_index.current_generation(directory) is None
+        started = True
 
     def child(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
         calls.append(args[1])
         if args[1] == "show":
-            assert registry.current() is None
-            output = io.StringIO()
-            with contextlib.redirect_stdout(output), pytest.raises(SystemExit, match="0"):
-                atk.main(args)
-            assert json.loads(output.getvalue())["status"] == "completed"
-            return subprocess.CompletedProcess(args, 0, output.getvalue(), "")
-        assert args[1] == "send-message" and registry.current() is not None
+            assert agents_generation_index.current_generation(directory) is None
+            result = subprocess.run(
+                runner.children.argv(args), cwd=tmp_path, capture_output=True, encoding="utf-8", timeout=20, check=False
+            )
+            assert result.returncode == 0, result.stderr
+            assert json.loads(result.stdout)["status"] == "completed"
+            return result
+        assert args[1] == "send-message" and started
         request = json.loads(pathlib.Path(args[-1]).read_text(encoding="utf-8"))
         assert request["session_id"] == orchestrator and "worker" in request["prompt"]
         return subprocess.CompletedProcess(args, 0, '{"delivery":"reply_started"}', "")
