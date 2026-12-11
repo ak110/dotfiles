@@ -91,7 +91,7 @@ function displayStatus(data) {
   const summary = statusPairs([
     ["稼働中のレーン", data.lanes == null ? UNKNOWN : `${data.lanes}本` + laneDetail(data)],
     ["要打ち手", lines.join("、") || (unconfirmed ? UNKNOWN : "なし")],
-    ["処理可能なWI", `${amount(data.ready)}（うち通常のAWI ${amount(data.ready_regular)}）`],
+    ["処理可能なWI", `${amount(data.ready)}（着手できる通常のAWI ${amount(data.ready_regular)}）`],
     ["回答待ちのUWI", amount(data.unanswered)],
     ["直近30分の採用", amount(recent.adopted_regular)],
   ]);

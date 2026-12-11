@@ -336,6 +336,60 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
     assert "直近3時間 未確認、直近30分 未確認" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    ("rows", "ready", "regular", "ready_merge"),
+    [
+        (None, None, None, None),
+        ([], 0, 0, 0),
+        ([("processing", True, False)], 1, 0, 0),
+        ([("processing", True, False), ("inbox", True, False)], 2, 1, 0),
+        (
+            [
+                ("processing", True, False),
+                ("inbox", True, False),
+                ("inbox", True, True),
+                ("inbox", False, False),
+            ],
+            3,
+            1,
+            1,
+        ),
+    ],
+)
+def test_status_counts_only_unstarted_ready_regular_wis(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    rows: list[tuple[str, bool, bool]] | None,
+    ready: int | None,
+    regular: int | None,
+    ready_merge: int | None,
+) -> None:
+    queue = (
+        None
+        if rows is None
+        else [
+            dict(kind="awi", state=state, ready=eligible, merge_branch=merge, answered=None) for state, eligible, merge in rows
+        ]
+    )
+    monkeypatch.setattr(status, "_queue", lambda _ops: queue)
+    monkeypatch.setattr(status, "_history", lambda *_args, **_kwargs: ({}, {}))
+    monkeypatch.setattr(status, "_merge_names", lambda _notes: frozenset())
+    monkeypatch.setattr(status, "_usage", lambda _now: {})
+    monkeypatch.setattr(status, "_alternatives", lambda *_args: {})
+    now = 1796562000
+
+    loop_cli.print_throughput(tmp_path, now)
+    text = "未確認" if regular is None else f"{regular}件"
+    assert f"着手できる通常のAWI: {text}" in capsys.readouterr().out
+
+    loop_cli.print_status_json(tmp_path, argparse.Namespace(at=now, previous=None))
+    result = json.loads(capsys.readouterr().out)
+    assert (result["ready"], result["ready_regular"]) == (ready, regular)
+    assert result["merge"] == (None if ready_merge is None else {"ready": ready_merge, "processing": 0, "hold": 0})
+    assert [window["adopted_regular"] for window in result["windows"]] == [0, 0]
+
+
 def test_failures_lists_only_operations_past_the_notice_limit_with_shown_reason() -> None:
     now = 10_000.0
     stale = now - supervisor_streaks.FAILURE_STALE_SECONDS - 1
