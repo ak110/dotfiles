@@ -405,11 +405,30 @@ def _overdue_periodic(directory: pathlib.Path, state: Mapping[str, Any], now: fl
         flights,
         now,
     )
+    sent = _float_map(state.get("periodic_sent"))
     return [
-        {"job": item.job.key, "overdue_seconds": max(0, int(now - item.standalone_at))}
+        {
+            "job": item.job.key,
+            "overdue_seconds": max(0, int(now - item.standalone_at)),
+            # 配送済みで実施の記録が無い仕事は、届いていない仕事と区別する（期限は再通知の期限）。  pyfltr: allow-comment
+            "delivered_unperformed": item.job.key in sent and (item.last is None or sent[item.job.key] > item.last),
+        }
         for item in due
         if item.standalone_at is not None
     ]
+
+
+def _periodic_in_flight(state: Mapping[str, Any]) -> list[str]:
+    """配送の成否を照会中の伝言が運ぶ定期の仕事。`overdue_periodic`からは除かれる。  pyfltr: allow-comment"""
+    attempts = state.get("wake_attempts")
+    return sorted(
+        {
+            str(key)
+            for attempt in (attempts.values() if isinstance(attempts, Mapping) else ())
+            if isinstance(attempt, Mapping) and isinstance(attempt.get("periodic"), Mapping)
+            for key in attempt["periodic"]
+        }
+    )
 
 
 def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None, now: float) -> dict[str, Any]:
@@ -437,7 +456,9 @@ def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None
         "last_wake_age_seconds": _age_seconds(last_wake, now),
         "pending_count": pending_count,
         "oldest_pending_age_seconds": oldest_pending,
-        "overdue_periodic": _overdue_periodic(directory, state or {}, now),
+        # 状態を読めない時は定期の期限超過を判定できないためNoneにし、空の配列（超過なし）と区別する。  pyfltr: allow-comment
+        "overdue_periodic": None if state is None else _overdue_periodic(directory, state, now),
+        "periodic_in_flight": None if state is None else _periodic_in_flight(state),
     }
 
 
@@ -568,9 +589,12 @@ def format_text(data: Mapping[str, Any]) -> str:
     pending_text = f"{sup['pending_count']}件"
     if sup["pending_count"] and sup["oldest_pending_age_seconds"] is not None:
         pending_text += f"（最古 {_fmt_age(sup['oldest_pending_age_seconds'])}）"
-    if overdue := sup.get("overdue_periodic"):
+    if sup.get("overdue_periodic") is None:
+        pending_text += "、定期の期限超過 未確認（状態を読めない）"
+    elif overdue := sup["overdue_periodic"]:
         oldest = max(item["overdue_seconds"] for item in overdue)
-        pending_text += f"、定期の期限超過 {len(overdue)}件（最古 {_fmt_age(oldest)}）"
+        delivered = sum(1 for item in overdue if item["delivered_unperformed"])
+        pending_text += f"、定期の期限超過 {len(overdue)}件（最古 {_fmt_age(oldest)}、うち配送済み未実施 {delivered}件）"
 
     w3_nm = _fmt_count(win3h["adopted_non_merge"], "件")
     w3_all = _fmt_count(win3h["adopted_total"], "件")

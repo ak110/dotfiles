@@ -5,7 +5,7 @@ user-invocable: false
 description: >
   process-loopのスーパーバイザーの点検（`agent-toolkit/agent_toolkit/_atk/loop/supervisor.py`・`supervisor_inbox.py`・
   `supervisor_audit.py`・`supervisor_records.py`・`supervisor_payg.py`・`supervisor_streaks.py`）の起動、照会、待ち、交代、停止、
-  監査役の扱いを変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
+  監査役の扱いと、定期の仕事の単独で起こす期日（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
   異常終了、止まり続け、会話の二重起動、停止要求の無視、終了の取りこぼしが起きないかを確かめる時に起動する。
 verifies:
   - agent-toolkit/agent_toolkit/_atk/loop/periodic.py

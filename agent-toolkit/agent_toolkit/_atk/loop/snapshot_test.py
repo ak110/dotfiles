@@ -739,9 +739,14 @@ def test_overdue_periodic_jobs_are_visible_without_pending_items(tmp_path: pathl
     summary = snapshot._supervisor_summary(tmp_path, state, now)  # noqa: SLF001  # pylint: disable=protected-access
     assert summary["oldest_pending_age_seconds"] is None
     assert summary["overdue_periodic"] == [
-        {"job": "dotfiles-update", "overdue_seconds": 300},
-        {"job": "publication", "overdue_seconds": 300},
+        {"job": "dotfiles-update", "overdue_seconds": 300, "delivered_unperformed": False},
+        {"job": "publication", "overdue_seconds": 300, "delivered_unperformed": False},
     ], "実施を記録した仕事と、届け済みで再通知の間隔内の仕事は含めない"
+    assert summary["periodic_in_flight"] == []
+    renotify = snapshot._supervisor_summary(tmp_path, state, origin + 2 * interval + 60)  # noqa: SLF001  # pylint: disable=protected-access
+    assert {"job": "queue", "overdue_seconds": 60, "delivered_unperformed": True} in renotify["overdue_periodic"], (
+        "配送済みで実施の記録が無い仕事は、再通知の期限の超過として届いていない仕事と区別する"
+    )
 
     before = snapshot._supervisor_summary(tmp_path, state, origin + interval - 1)  # noqa: SLF001  # pylint: disable=protected-access
     assert before["overdue_periodic"] == []
@@ -749,3 +754,8 @@ def test_overdue_periodic_jobs_are_visible_without_pending_items(tmp_path: pathl
     assert snapshot._supervisor_summary(tmp_path, in_flight, now)["overdue_periodic"] == [], (  # noqa: SLF001  # pylint: disable=protected-access
         "配送の成否を照会中の仕事は数えない"
     )
+    flying = snapshot._supervisor_summary(tmp_path, in_flight, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert flying["periodic_in_flight"] == ["dotfiles-update", "publication"], "照会中の仕事は別の欄で示す"
+    unread = snapshot._supervisor_summary(tmp_path, None, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert unread["overdue_periodic"] is None, "状態を読めない時は空の配列（超過なし）と区別する"
+    assert unread["periodic_in_flight"] is None
