@@ -1,7 +1,8 @@
 """WI原稿の投入前レビューへ`再判定せよ`を送る前に、`指摘の扱い`の欄を確かめる。
 
 修正済みと書いた指摘に検収の結果が無い依頼は、レビュー担当が本文を読む前に差し戻すだけの往復になる。
-書かれた欄の形式は配送前に確かめ、前回の指摘との対応と欄の中身はレビュー担当が判定する。
+配送前に確かめるのは、記載された欄と区切りの形式だけである。
+原稿や前回の指摘との対応と、欄の中身はレビュー担当が判定する。
 pyfltr: allow-comment
 """
 
@@ -10,17 +11,12 @@ import re
 
 from agent_toolkit._common.next_action import ActionableError
 
-_FIELD_RE = re.compile(
-    r"^\s*(?:[-*+]\s+)?"
-    r"(?P<name>要求識別子|扱い|検収結果|根拠|前回指摘|差分と直接の影響範囲|同じ原因の他の箇所)"
-    r"\s*[:：]\s*(?P<value>.*?)\s*$"
-)
-_BULLET_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])(?:\s+|$)")
+_FIELD_RE = re.compile(r"^\s*(?:[-*+]\s+)?(?P<name>要求識別子|扱い|検収結果|根拠|前回指摘)\s*[:：]\s*(?P<value>.*?)\s*$")
 _DISPOSITIONS = ("修正済み", "不採用", "解釈相違")
 _NEXT_ACTION = (
     "前回の指摘ごとに`扱い: 修正済み|不採用|解釈相違`の行を置き、修正済みには`検収結果:`"
     "（元の`検収:`を修正版に当てた箇所かコマンドと観測した結果）、不採用と解釈相違には`根拠:`を書いて"
-    "`再判定せよ`を送り直す。欄の値は同じ行か直後の行に書く。複数原稿では`要求識別子: <識別子>`で区切り、"
+    "`再判定せよ`を送り直す。値は欄名と同じ行に書き、詳細だけを後続の行に書く。複数原稿では`要求識別子: <識別子>`で区切り、"
     "前回の指摘が0件の原稿には`前回指摘: なし`と差分を書く"
     "（`agent-toolkit:review-wi-draft/SKILL.md`「初回と再判定・差戻し」手順2）"
 )
@@ -32,27 +28,24 @@ def require_draft_responses(path: pathlib.Path) -> None:
     except (OSError, UnicodeError) as error:
         raise ActionableError(f"指摘の扱いを読めません: {path}（{error}）。再判定は未配送", next_action=_NEXT_ACTION) from error
     sections: list[tuple[str | None, list[tuple[str, str]]]] = [(None, [])]
-    for index, line in enumerate(lines):
+    for line in lines:
         match = _FIELD_RE.match(line)
         if match is None:
             continue
         name, value = match.group("name"), match.group("value")
         if name == "要求識別子":
             sections.append((value, []))
-            continue
-        if name in {"差分と直接の影響範囲", "同じ原因の他の箇所"}:
-            continue
-        if not value and index + 1 < len(lines):
-            value_line = _BULLET_RE.sub("", lines[index + 1]).strip()
-            if not _FIELD_RE.match(value_line) and not value_line.startswith("#"):
-                value = value_line
-        sections[-1][1].append((name, value))
+        else:
+            sections[-1][1].append((name, value))
     problems = []
     for request_id, fields in sections:
         if request_id is None and len(sections) > 1 and not fields:
             continue
-        if request_id == "" or (request_id is None and len(sections) > 1):
-            problems.append("各原稿の区切りに`要求識別子: <識別子>`の行が必要")
+        if request_id == "":
+            problems.append("`要求識別子:`の値が空欄")
+            continue
+        if request_id is None and len(sections) > 1:
+            problems.append("`要求識別子:`で区切る場合は、最初の記録も`要求識別子: <識別子>`の行から始める")
             continue
         prefix = f"要求識別子 {request_id}: " if request_id is not None else ""
         problems.extend(prefix + issue for issue in _section_problems(fields))

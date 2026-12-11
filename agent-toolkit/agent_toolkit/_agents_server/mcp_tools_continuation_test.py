@@ -541,19 +541,26 @@ async def test_continuation_recovery_without_readable_declaration(
     [
         ("- 扱い: 修正済み\n  検収結果: 2節を元の検収に当て、条件の全分岐が残ることを確かめた\n", False),
         (
-            "### 指摘1\n扱い:\n修正済み\n検収結果:\n- 2節の条件の全分岐が残ることを確かめた\n"
-            "### 指摘2\n扱い: 不採用\n根拠:\n原要求の対象外\n",
+            "### 指摘1\n扱い: 修正済み\n検収結果: 2節の分岐を確認\n- 起動と再開の両条件が残る\n"
+            "### 指摘2\n扱い: 不採用\n根拠: 原要求の対象外\n",
             False,
         ),
         ("前回指摘: なし\n差分と直接の影響範囲: 2節の例と、その例を参照する3節を更新\n", False),
         (
             "要求識別子: A\n前回指摘: なし\n差分と直接の影響範囲: 2節の例と、その例を参照する3節を更新\n\n"
             "要求識別子: B\n差分と直接の影響範囲: 2節の再開条件を更新\n### 指摘1\n"
-            "扱い: 修正済み\n検収結果:\n- 修正版の2節で起動と再開の両条件を確かめ、どちらも到達可\n",
+            "扱い: 修正済み\n検収結果: 修正版の2節で起動と再開の両条件を確認し、どちらも到達可\n",
             True,
         ),
+        ("前回指摘: なし\n差分と直接の影響範囲: 原稿A・Bを改稿\n", True),
     ],
-    ids=["same-line", "next-line", "no-previous-findings", "mixed-requests"],
+    ids=[
+        "same-line",
+        "same-line-with-details",
+        "no-previous-findings",
+        "mixed-requests",
+        "missing-identifiers-reach-reviewer",
+    ],
 )
 async def test_wi_policy_review_continues_to_draft_in_same_session(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, responses: str, multiple: bool
