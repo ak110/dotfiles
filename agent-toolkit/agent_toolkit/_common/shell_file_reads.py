@@ -153,6 +153,21 @@ def is_dynamic_read_operand(operand: str) -> bool:
     )
 
 
+def _brace_read_operands(operand: str) -> tuple[str, ...]:
+    if "{" not in operand:
+        return (operand,)
+    match = re.fullmatch(r"([^{}]*)(\{([^,{}]+(?:,[^,{}]+)+)\})([^{}]*)", operand)
+    if match is None:
+        return (operand,)
+    prefix, group, alternatives, suffix = match.groups()
+    if isinstance(operand, ShellWord) and group not in operand.unquoted:
+        return (operand,)
+    expanded = tuple(prefix + item + suffix for item in alternatives.split(","))
+    if any(path.startswith("-") or is_dynamic_read_operand(path) for path in expanded):
+        return (operand,)
+    return expanded
+
+
 def bash_read_paths(
     command: str, cwd: str, *, include_partial: bool = False, first_line_only: bool = False, include_piped: bool = False
 ) -> Iterator[tuple[pathlib.Path, ...]]:
@@ -189,10 +204,16 @@ def invocation_read_paths(
         )
         if not include_partial and any(is_dynamic_read_operand(token) for token in tokens):
             return ()
+    operands = _read_operands(tokens, include_partial=include_partial, first_line_only=first_line_only)
+    paths = (
+        (path for operand in operands for path in _brace_read_operands(operand))
+        if invocation.arguments_known and tokens and pathlib.PurePath(tokens[0]).name == "cat"
+        else iter(operands)
+    )
     return tuple(
-        _resolve_path(operand, current.path)
-        for operand in _read_operands(tokens, include_partial=include_partial, first_line_only=first_line_only)
-        if not is_dynamic_read_operand(operand) and (current.resolved or pathlib.Path(operand).expanduser().is_absolute())
+        _resolve_path(path, current.path)
+        for path in paths
+        if not is_dynamic_read_operand(path) and (current.resolved or pathlib.Path(path).expanduser().is_absolute())
     )
 
 

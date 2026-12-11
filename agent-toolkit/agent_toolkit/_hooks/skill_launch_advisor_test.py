@@ -12,6 +12,7 @@ import shlex
 
 import pytest
 
+from agent_toolkit._common.full_reads import shell_full_reads
 from agent_toolkit._hooks import termination_evidence
 from agent_toolkit._testing.pretooluse_support import _run, _run_hook_in_process, _run_posttooluse
 
@@ -390,6 +391,34 @@ def test_intake_request_before_the_launch_does_not_count(tmp_path: pathlib.Path,
     case.start_skill("agent-toolkit:intake-request")
     case.launch(_URL_PROMPT, "add-awi-by-user")
     assert _count(case.pre("Bash", _ADD), _INTAKE) == 1
+
+
+@pytest.mark.parametrize(
+    ("operand", "omit_intake", "observed"),
+    [
+        ("{intake-request,confirm-with-user,host-codex}", False, 3),
+        ("{intake-request,confirm-with-user,host-codex}", True, 2),
+        ("'{intake-request,confirm-with-user,host-codex}'", False, 0),
+        ("{intake-request\\,confirm-with-user,host-codex}", False, 0),
+        ("{intake-request,{confirm-with-user,host-codex}}", False, 0),
+        ("{1..3}", False, 0),
+    ],
+)
+@pytest.mark.parametrize("directory", ["plain", "path with spaces"])
+def test_cat_brace_reads_start_only_skills_whose_full_body_was_returned(
+    tmp_path, monkeypatch, operand, omit_intake, observed, directory
+):
+    cwd = tmp_path / directory
+    cwd.mkdir()
+    case = Case(cwd, monkeypatch)
+    names = ("intake-request", "confirm-with-user", "host-codex")
+    paths = [case.skill_file("agent-toolkit", name) for name in names]
+    case.launch(_URL_PROMPT, "add-awi-by-user")
+    command = f"cat -- {shlex.quote(str(paths[0].parents[1]))}/{operand}/SKILL.md"
+    text = "".join(path.read_text(encoding="utf-8") for path in paths[int(omit_intake) :])
+    assert list(shell_full_reads(command, str(cwd), text, lambda _: True)) == paths[int(omit_intake) :][:observed]
+    case.post("Bash", {"command": command}, text, turn_id="brace-read")
+    assert _count(case.pre("Bash", _ADD), _INTAKE) == (observed != 3)
 
 
 @pytest.mark.parametrize(
