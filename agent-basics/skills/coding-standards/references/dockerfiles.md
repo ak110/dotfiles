@@ -1,6 +1,6 @@
 # Dockerfile
 
-本書は`agent-basics:coding-standards`のうちDockerfileに固有の基準と、その仕様と例を持つ。
+本書は、Dockerfileとコンテナーの実行設定を書く・直す時に、Dockerfileに固有の誤りを避けて正しく保守しやすい成果物にするための基準と、その仕様と例を持つ。
 
 - 先頭の`# syntax`ディレクティブで、BuildKitの安定したバージョンのフロントエンドを指定する。
   通常はメジャーバージョンのタグ（例: `# syntax=docker/dockerfile:1`）で同じメジャーバージョンの安定リリースを受ける。

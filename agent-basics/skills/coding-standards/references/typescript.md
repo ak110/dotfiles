@@ -1,6 +1,6 @@
 # TypeScript
 
-本書は`agent-basics:coding-standards`のうちTypeScriptに固有の基準と、その仕様と例を持つ。
+本書は、TypeScriptのコードとテストを書く・直す時に、TypeScriptに固有の誤りを避けて正しく保守しやすい成果物にするための基準と、その仕様と例を持つ。
 
 Biomeやtypescript-eslintなどの検査が導入済みなら、その診断に従う。
 

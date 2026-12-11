@@ -1,6 +1,6 @@
 # Svelte／SvelteKit
 
-本書は`agent-basics:coding-standards`のうちSvelte／SvelteKitに固有の基準と、その仕様と例を持つ。
+本書は、Svelte／SvelteKitのコンポーネントとload関数を書く時に、Svelte／SvelteKitに固有の誤りを避けて正しく保守しやすい成果物にするための基準と、その仕様と例を持つ。
 
 - リアクティブな状態は、トップレベルの`let`ではなく`$state`で宣言する。
 - 派生する値は`$effect`の中で同期せず`$derived`で宣言し、副作用だけを`$effect`に置く。

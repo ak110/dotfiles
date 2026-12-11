@@ -1,6 +1,6 @@
 # Alpine.js
 
-本書は`agent-basics:coding-standards`のうちAlpine.jsに固有の基準と、その仕様と例を持つ。
+本書は、Alpine.jsを使うかを選ぶ時と使う時に、Alpine.jsに固有の誤りを避けて正しく保守しやすい成果物にするための基準と、その仕様と例を持つ。
 
 ## 適用範囲の判断
 

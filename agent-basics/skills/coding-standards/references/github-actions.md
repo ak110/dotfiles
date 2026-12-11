@@ -1,6 +1,6 @@
 # GitHub Actions
 
-本書は`agent-basics:coding-standards`のうちGitHub Actionsに固有の基準と、その仕様と例を持つ。
+本書は、GitHub Actionsのworkflowを書く・直す時と、CI・公開の構成を決める時に、GitHub Actionsに固有の誤りを避けて正しく保守しやすい成果物にするための基準と、その仕様と例を持つ。
 
 ## 検証と依存
 

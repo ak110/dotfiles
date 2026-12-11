@@ -1,6 +1,6 @@
 # Windowsバッチ
 
-本書は`agent-basics:coding-standards`のうちWindowsバッチに固有の基準と、その仕様と例を持つ。
+本書は、Windowsで動くスクリプトの方式（PowerShellかバッチか）を選ぶ時と、`.cmd`・`.bat`を書く時に、Windowsバッチに固有の誤りを避けて正しく保守しやすい成果物にするための基準と、その仕様と例を持つ。
 
 まずPowerShellで必要な環境を扱えるかを確かめ、以前のWindowsとの互換が必要かPowerShellを使えない場合にバッチを選ぶ。
 

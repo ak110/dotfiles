@@ -1,6 +1,6 @@
 # Tailwind CSS
 
-本書は`agent-basics:coding-standards`のうちTailwind CSSに固有の基準と、その仕様と例を持つ。
+本書は、Tailwind CSSの設定とクラスを書く時に、Tailwind CSSに固有の誤りを避けて正しく保守しやすい成果物にするための基準と、その仕様と例を持つ。
 
 ## セットアップと設定（v4のCSSファースト設定）
 

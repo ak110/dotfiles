@@ -1,6 +1,6 @@
 # PowerShell
 
-本書は`agent-basics:coding-standards`のうちPowerShellに固有の基準と、その仕様と例を持つ。
+本書は、`.ps1`などを書く時、改行・BOMを決める時、COMを操作する時に、PowerShellに固有の誤りを避けて正しく保守しやすい成果物にするための基準と、その仕様と例を持つ。
 
 PSScriptAnalyzerが導入されていれば、対象バージョンで実際の誤りを示すか確かめて直す。
 

@@ -1,6 +1,6 @@
 # SQLAlchemy
 
-本書は`agent-basics:coding-standards`のうちSQLAlchemyに固有の基準と、その仕様と例を持つ。
+本書は、SQLAlchemyで問い合わせを書く時に、SQLAlchemyに固有の誤りを避けて正しく保守しやすい成果物にするための基準と、その仕様と例を持つ。
 
 ## 問い合わせの書き方
 

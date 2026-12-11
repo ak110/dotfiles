@@ -24,26 +24,26 @@ description: >
 pytilpackへ依存するプロジェクトでPythonの汎用処理を新規実装する前は、対象にimportがなくても「pytilpack」を使う。
 Playwrightはtesting-standards、設計はdesign-standards、画面はui-ux-standardsが扱う。
 
-言語・ツールに固有の基準は、扱う対象の参照資料にあり、それを書く・直す・レビューする前に読む。
+言語・ツールに固有の基準は対象ごとの参照資料にあり、次の表の時点か、その対象をレビューする前に読む。
 
-| 対象 | 参照資料 |
-| --- | --- |
-| Python（pytest、静的解析の抑制を含む） | `agent-basics:coding-standards/references/python.md` |
-| TypeScript（vitestを含む） | `agent-basics:coding-standards/references/typescript.md` |
-| Rust | `agent-basics:coding-standards/references/rust.md` |
-| C# | `agent-basics:coding-standards/references/csharp.md` |
-| Bash | `agent-basics:coding-standards/references/bash.md` |
-| PowerShell | `agent-basics:coding-standards/references/powershell.md` |
-| Windowsバッチ | `agent-basics:coding-standards/references/windows-batch.md` |
-| Dockerfile | `agent-basics:coding-standards/references/dockerfiles.md` |
-| GitHub Actions | `agent-basics:coding-standards/references/github-actions.md` |
-| GitLab CI | `agent-basics:coding-standards/references/gitlab-ci.md` |
-| Alpine.js | `agent-basics:coding-standards/references/alpinejs.md` |
-| Tailwind CSS | `agent-basics:coding-standards/references/tailwindcss.md` |
-| Svelte／SvelteKit | `agent-basics:coding-standards/references/svelte.md` |
-| React | `agent-basics:coding-standards/references/react.md` |
-| SQLAlchemy | `agent-basics:coding-standards/references/sqlalchemy.md` |
-| Drizzle ORM／Drizzle Kit | `agent-basics:coding-standards/references/drizzle.md` |
+| 対象 | 読む時点 | 参照資料 |
+| --- | --- | --- |
+| Python（pytest、静的解析の抑制を含む） | Pythonのコード・テスト・CLIを書く・直す時、静的解析の診断を抑える時 | `agent-basics:coding-standards/references/python.md` |
+| TypeScript（vitestを含む） | TypeScriptのコードとテストを書く・直す時 | `agent-basics:coding-standards/references/typescript.md` |
+| Rust | Rustのコードとテストを書く・直す時 | `agent-basics:coding-standards/references/rust.md` |
+| C# | C#のコードとテストを書く・直す時 | `agent-basics:coding-standards/references/csharp.md` |
+| Bash | シェルスクリプトを書く時、外部入力を扱うか削除をする時 | `agent-basics:coding-standards/references/bash.md` |
+| PowerShell | `.ps1`などを書く時、改行・BOMを決める時、COMを操作する時 | `agent-basics:coding-standards/references/powershell.md` |
+| Windowsバッチ | Windowsで動くスクリプトの方式（PowerShellかバッチか）を選ぶ時と、`.cmd`・`.bat`を書く時 | `agent-basics:coding-standards/references/windows-batch.md` |
+| Dockerfile | Dockerfileとコンテナーの実行設定を書く・直す時 | `agent-basics:coding-standards/references/dockerfiles.md` |
+| GitHub Actions | GitHub Actionsのworkflowを書く・直す時と、CI・公開の構成を決める時 | `agent-basics:coding-standards/references/github-actions.md` |
+| GitLab CI | `.gitlab-ci.yml`を編集・検証する時と、私設GitLabへの`glab`の照会がTLS検証エラーになった時 | `agent-basics:coding-standards/references/gitlab-ci.md` |
+| Alpine.js | Alpine.jsを使うかを選ぶ時と使う時 | `agent-basics:coding-standards/references/alpinejs.md` |
+| Tailwind CSS | Tailwind CSSの設定とクラスを書く時 | `agent-basics:coding-standards/references/tailwindcss.md` |
+| Svelte／SvelteKit | Svelte／SvelteKitのコンポーネントとload関数を書く時 | `agent-basics:coding-standards/references/svelte.md` |
+| React | Reactのコンポーネントを書く時 | `agent-basics:coding-standards/references/react.md` |
+| SQLAlchemy | SQLAlchemyで問い合わせを書く時 | `agent-basics:coding-standards/references/sqlalchemy.md` |
+| Drizzle ORM／Drizzle Kit | Drizzleのスキーマ・マイグレーション・クエリを書く時 | `agent-basics:coding-standards/references/drizzle.md` |
 
 ## 実装の共通基準
 

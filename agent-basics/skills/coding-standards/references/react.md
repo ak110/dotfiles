@@ -1,6 +1,6 @@
 # React
 
-本書は`agent-basics:coding-standards`のうちReactに固有の基準と、その仕様と例を持つ。
+本書は、Reactのコンポーネントを書く時に、Reactに固有の誤りを避けて正しく保守しやすい成果物にするための基準と、その仕様と例を持つ。
 
 propsやstateからの計算は描画中、ユーザー操作への応答はイベントハンドラー、外部のAPI・ネットワーク・Reactが管理しないDOMなどとの同期はEffectに置く。
 `useEffect`の関数は匿名にせず、処理を表す名前を付ける。

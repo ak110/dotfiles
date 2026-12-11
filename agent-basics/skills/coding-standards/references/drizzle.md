@@ -1,6 +1,6 @@
 # Drizzle ORM／Drizzle Kit
 
-本書は`agent-basics:coding-standards`のうちDrizzle ORM／Drizzle Kitに固有の基準と、その仕様と例を持つ。
+本書は、Drizzleのスキーマ・マイグレーション・クエリを書く時に、Drizzle ORM／Drizzle Kitに固有の誤りを避けて正しく保守しやすい成果物にするための基準と、その仕様と例を持つ。
 
 - TypeScriptの型はスキーマから推論させて二重に管理せず、Relational Query APIで使うリレーションは明示して定義する。
 
