@@ -202,8 +202,8 @@ async def test_bom_preserves_cli_and_web_summaries(
                 atk.main(["wi", *command, "--skip-pull", "--summary-only"], home=tmp_path)
             assert raised.value.code == 0
             captured = capsys.readouterr()
-            # 名前で表示した未回答のUWIだけは、取り直しの警告を標準エラーへ出す。  # pyfltr: allow-comment
-            assert bool(captured.err) == (command[0] == "show" and kind == "uwi"), captured.err
+            # 要約だけの表示は回答を待たないため、名前で表示した未回答のUWIでも警告しない。  # pyfltr: allow-comment
+            assert not captured.err, captured.err
             current.extend((captured.out, captured.err))
         outputs.append(current)
         parsed_inputs.clear()
