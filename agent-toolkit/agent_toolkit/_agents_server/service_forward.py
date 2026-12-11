@@ -31,6 +31,7 @@ from agent_toolkit._common import (
     plugin_environment,
     plugin_root_leases,
     runtime_environment,
+    service_alive,
     service_distribution,
     windows_job,
 )
@@ -240,9 +241,10 @@ def ensure_service(
                     exited = None
                     break
                 exited = record["process"]
-                if not service_transport.process_alive(exited):
-                    break
+                # pyfltr: allow-comment 可視性を二度調べると、その間に終了した同じ名前空間のプロセスを別名前空間と誤認する。
                 if not service_transport.process_visible(exited):
+                    if not service_alive.held(exited):
+                        break
                     raise RuntimeError(
                         with_next_action(
                             f"同じ世代の管理サービスが別のPID・ネットワーク名前空間で稼働中のため、"

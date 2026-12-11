@@ -38,6 +38,7 @@ from agent_toolkit._common import (
     process_identity,
     process_tree,
     runtime_environment,
+    service_alive,
     service_distribution,
     session_registry,
 )
@@ -648,19 +649,24 @@ service._IDLE_SECONDS = 3600.0
 
 # pyfltr: allow-comment MCPの転送プロセス。配布物の識別と起動経路は_launchable_sourceと同じ置換を当てる。
 _FORWARDER = """
-import contextlib, pathlib, sys
+import contextlib, pathlib, sys, time
 from agent_toolkit._agents_server import service_forward, service_forward_link, service_transport
 service_forward.code_identity = lambda *_args: ("G1", "1.0.0")
 service_forward.plugin_environment.prepared_python = lambda *_args: None
 service_forward_link.StartupDiscovery.start = lambda _self: False
 _connect = service_transport.connect
+_visible = service_transport.process_visible
+_markers = pathlib.Path(sys.argv[2]).parent
+_refused_process = None
 @contextlib.contextmanager
 def trace_connect(endpoint, expected_process):
+    global _refused_process
     try:
         with _connect(endpoint, expected_process) as peer:
             yield peer
     except (FileNotFoundError, ConnectionRefusedError):
         pathlib.Path(sys.argv[2]).touch()
+        _refused_process = expected_process
         raise
 service_transport.connect = trace_connect
 _attach = service_forward_link.Forwarder.attach
@@ -671,6 +677,17 @@ def trace_attach(self, peer):
             markers.write("attached")
     return attached
 service_forward_link.Forwarder.attach = trace_attach
+if len(sys.argv) == 4:
+    def exit_after_visible(identity):
+        visible = _visible(identity)
+        if visible and identity == _refused_process and (_markers / "gate").exists():
+            (_markers / "visible").write_text(str(identity), encoding="utf-8")
+            deadline = time.monotonic() + 15
+            while not (_markers / "reaped").exists():
+                assert time.monotonic() < deadline, "G2の終了を待てなかった"
+                time.sleep(0.02)
+        return visible
+    service_transport.process_visible = exit_after_visible
 raise SystemExit(service_forward.forward(root=pathlib.Path(sys.argv[1])))
 """
 
@@ -833,11 +850,18 @@ def test_modern_forwarder_lists_after_second_generation_change(tmp_path: pathlib
                 second = service_forward.ensure_service(caller, source)
                 assert first["process"] != second["process"] and first["epoch"] < second["epoch"]
                 await_condition(lambda: trace.is_file() and trace.read_text(encoding="utf-8").count("attached") == 2)
+                marker = service_alive.marker(directory, second["process"])
+                assert marker.is_file()
                 gate.touch()
                 processes[1].send_signal(signal.SIGTERM)
                 await_condition(lambda: (tmp_path / f"closed-{processes[1].pid}").is_file())
+                assert not marker.exists()
+                # pyfltr: allow-comment 接続拒否後に転送側がG2を可視と判定した直後、次の観測の前にG2を終了させる。
+                visible = tmp_path / "visible"
+                await_condition(lambda: visible.is_file() and visible.read_text(encoding="utf-8") == second["process"])
                 gate.unlink()
                 assert processes[1].wait(timeout=15) == 0
+                (tmp_path / "reaped").touch()
                 await_condition(lambda: trace.read_text(encoding="utf-8").count("attached") == 3)
                 list_lanes(2)
                 third = GenerationRegistry(directory).current()
