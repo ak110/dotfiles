@@ -93,7 +93,10 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
       release branchへのpushの同一試行で、共通CIの所有判定が必須ジョブと必要なステップの成功を確認した場合は、その再利用を含むCI成功を受理する。
       release branchで実行しないプラグインバージョン検査の完了・スキップと、statusLine配布ジョブの成功・スキップは、再利用の失敗に数えない。
       `master`で必要なバージョン検査は別に確かめる。
-      `master`のCI成功を契機に起動する`release-atk-launcher.yaml`のrunが失敗したときは、マージ前に公開されるはずのReleaseが欠けている（手順2の5を確かめずにマージした）ため、本書「失敗時の対応」に従う。
+      `master`のCI成功を契機に起動する`release-atk-launcher.yaml`の対象runが失敗したときは、本書「失敗時の対応」に従って失敗job・stepのログを確認する。
+      未公開や配布物不足の専用診断が出たときか、対象タグのReleaseと必須配布物を照合して不足を確認したときは、該当するrelease branchの公開結果を手順2の5と照合する。
+      checkoutや`gh release view`の失敗だけでは不足と判定せず、確認できた失敗か原因未確認として記録する。
+      不足が確認できないまま再公開しない。
       所有判定は、共通jobをどのrunで実行するかを決める先行job`common-ci-owner`である（`docs/development/design-release-ci-ownership.md`）。
       それ以外は`master`側で全体を実行するため、結果を待つ。
       statusLineを含む場合は手順6で配布を検収する。
