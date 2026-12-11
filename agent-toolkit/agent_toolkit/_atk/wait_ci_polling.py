@@ -355,6 +355,12 @@ def wait_for_ci(
     expected_ids: set[int] = set()
     reported = set(reported_failures)
 
+    discovery_recovery = (
+        "起動応答の実行IDと、指定したGitLabのプロジェクト・ref・完全SHAを照合し、同じ実行を再照会する"
+        if pipeline_id is not None
+        else _forge_error_next_action(repository)
+    )
+
     while True:
         last_call_failed = False
         try:
@@ -372,12 +378,12 @@ def wait_for_ci(
             last_call_failed = True
             _print(now_fn() - start, f"run list error (attempt {consecutive_failures}): {exc}")
             if consecutive_failures >= _MAX_CONSECUTIVE_SNAPSHOT_FAILURES:
-                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository))
+                return _finish(EXIT_GH_ERROR, discovery_recovery)
         elapsed = now_fn() - start
         if elapsed >= registration_grace:
             if last_call_failed:
                 _print(elapsed, "CI実行一覧またはジョブ一覧の取得失敗により期待run集合を確定できないまま登録猶予が経過")
-                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository))
+                return _finish(EXIT_GH_ERROR, discovery_recovery)
             if not expected_ids:
                 _print(elapsed, f"run未登録のまま登録猶予{registration_grace:.0f}秒超過")
                 return _finish(EXIT_NO_RUNS, _NEXT_ACTION_NO_RUNS)

@@ -191,7 +191,11 @@ def _main(argv: list[str] | None) -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--write-baseline", type=pathlib.Path, metavar="PATH", help="push前の実行IDを保存するJSONパス")
     mode.add_argument("--baseline", type=pathlib.Path, metavar="PATH", help="push前に保存したbaseline JSONパス")
-    mode.add_argument("--wait-sha", type=_full_sha, help="baselineを使わず全実行を待つ完全長commit SHA")
+    mode.add_argument(
+        "--wait-sha",
+        type=_full_sha,
+        help="baselineを使わず待つ完全長commit SHA。--pipeline-idを併用する場合は指定の実行とその子だけを待つ",
+    )
     parser.add_argument("--pipeline-id", type=int, help="今回の明示起動に対応するGitLabの実行ID")
     parser.add_argument(
         "--failure-record",
