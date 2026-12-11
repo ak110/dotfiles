@@ -6,6 +6,7 @@ import contextlib
 import errno
 import io
 import logging
+import os
 import pathlib
 import subprocess
 import sys
@@ -99,6 +100,50 @@ def test_logs_cli_shows_latest_update_only(logs_path: pathlib.Path) -> None:
     assert result.returncode == 0, result.stderr
     assert result.stdout == latest
     assert not result.stderr
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Linuxの不正UTF-8を含むファイル名の診断")
+def test_update_logs_retains_path_limit_diagnostics_without_requesting_retry(
+    logs_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(update_dotfiles_runtime, "LOG_PATH", logs_path)
+    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", logs_path.with_suffix(".lock"))
+    monkeypatch.setattr(update_dotfiles.update_dotfiles_stages, "run_stages", lambda *_args, **_kwargs: 0)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
+    child = r"""
+import os
+import pathlib
+import sys
+from agent_toolkit._atk.managed_temp import sweep
+
+sys.path.insert(0, str(pathlib.Path('libexec').resolve()))
+import update_dotfiles
+
+sys.stdin.isatty = lambda: True
+sweep.sweep_managed_temp = lambda **kwargs: sweep.SweepResult(
+    [],
+    ((pathlib.Path('permission'), 'アクセス拒否'),),
+    path_limited=((pathlib.Path(os.fsdecode(b'held-\xff')), '走査不能: File name too long'),),
+)
+raise SystemExit(update_dotfiles._post_update(sys.argv[1:]))
+"""
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        assert argv[-2:] == ["_post-update", "--no-sudo"]
+        kwargs.pop("timeout")
+        return subprocess.run([sys.executable, "-c", child, argv[-1]], timeout=30, **kwargs)
+
+    monkeypatch.setattr(update_dotfiles.process_tree, "run_with_timeout", run)
+    assert update_dotfiles.main(["--no-sudo"]) == 0
+    output = _run_logs_cli()
+    assert output.returncode == 0 and not output.stderr
+    lines = output.stdout.splitlines()
+    assert any(r"パス長の上限で保持: held-\udcff: 走査不能: File name too long" in line for line in lines)
+    assert [line for line in lines if "通常のupdate-dotfilesを再実行" in line] == [
+        next(line for line in lines if "permission: アクセス拒否" in line)
+    ]
+    assert "永続ログへ保存できません" not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("parent_exit", [None, 0, 7], ids=["standalone", "update-success", "update-failure"])

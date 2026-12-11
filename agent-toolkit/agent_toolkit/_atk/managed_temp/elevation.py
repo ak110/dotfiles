@@ -105,6 +105,9 @@ def sweep_interactively(*, no_sudo: bool, logger: logging.Logger) -> None:
     remaining = {
         target: reason for target, reason in result.failed if target not in removed and removed.isdisjoint(target.parents)
     }
+    for target, reason in dict.fromkeys(result.path_limited):
+        if target not in removed and removed.isdisjoint(target.parents):
+            logger.info("管理一時資源をパス長の上限で保持: %s: %s", target, reason)
     for target, reason in remaining.items():
         logger.warning(
             "管理一時資源を回収できませんでした: %s: %s。解消後に通常のupdate-dotfilesを再実行してください。",

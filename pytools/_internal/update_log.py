@@ -51,7 +51,9 @@ class ProcessSafeRotatingFileHandler(logging.handlers.RotatingFileHandler):
 
         self._post_apply_hint = diagnostic_hint
         self._stderr_notified = False
-        super().__init__(filename, maxBytes=max_bytes, backupCount=backup_count, encoding=encoding, delay=True)
+        super().__init__(
+            filename, maxBytes=max_bytes, backupCount=backup_count, encoding=encoding, delay=True, errors="backslashreplace"
+        )
         # 開始時の書込可否は従来どおり確認するが、待機中にファイルを開いたままにしない。
         with self._file_lock, self._open():
             pass

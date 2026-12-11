@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import datetime
 import enum
 import errno
@@ -81,6 +82,19 @@ class SweepResult(typing.NamedTuple):
     """空きが下限を割った起動の回収結果。空きが下限以上の通常時はNone。"""
     permission_candidates: tuple[pathlib.Path, ...] = ()
     """期限前の圧力回収やパス不明の失敗と分けた、通常権限での権限不足候補。"""
+
+    path_limited: tuple[tuple[pathlib.Path, str], ...] = ()
+    """安全に回収できないパス長上限での保持。権限障害や手動再実行とは区別する。 pyfltr: allow-comment"""
+
+
+@dataclasses.dataclass
+class _SweepIssues:
+    failed: list[tuple[pathlib.Path, str]] = dataclasses.field(default_factory=list)
+    path_limited: list[tuple[pathlib.Path, str]] = dataclasses.field(default_factory=list)
+
+    def record(self, target: pathlib.Path, error: OSError | ManagedTempError, *, reason: str | None = None) -> None:
+        issues = self.path_limited if resources.path_length_limited(error) else self.failed
+        issues.append((target, _failure_reason(error, target) if reason is None else reason))
 
 
 class SpacePressure(typing.NamedTuple):
@@ -298,8 +312,8 @@ def _examine(
 
 def _remove(state_root: pathlib.Path, child: pathlib.Path, metadata: os.stat_result) -> bool:
     if stat.S_ISDIR(metadata.st_mode):
-        with permissions.directory(child, expected=metadata) if _DESCRIPTOR_WALK else contextlib.nullcontext():
-            if resources.is_tagged_cache(child):
+        with permissions.directory(child, expected=metadata) if _DESCRIPTOR_WALK else contextlib.nullcontext() as opened:
+            if resources.is_tagged_cache(child if opened is None else pathlib.Path(), dir_fd=opened):
                 observed = resources.process_references()
                 if observed is None or any(reference.is_relative_to(child) for reference in observed):
                     return False
@@ -385,7 +399,7 @@ def _clean_finished_work(
     recorded_sessions: typing.Callable[[], dict[pathlib.Path, str]],
     registered_sessions: typing.Callable[[], dict[pathlib.Path, str]],
     references: typing.Callable[[], list[pathlib.Path] | None],
-    failed: list[tuple[pathlib.Path, str]],
+    issues: _SweepIssues,
     now_ns: int,
     times: CleanupTimes,
     notes: list[str] | None = None,
@@ -448,9 +462,11 @@ def _clean_finished_work(
                 elif notes is not None:
                     notes.append(f"{directory.name}: 変更・固有コミットまたはロックを持つ登録済みworktree")
             except subprocess.CalledProcessError as error:
-                failed.append((directory, error.stderr.strip() if error.stderr else str(error)))
-            except (OSError, ManagedTempError, subprocess.TimeoutExpired) as error:
-                failed.append((directory, str(error)))
+                issues.failed.append((directory, error.stderr.strip() if error.stderr else str(error)))
+            except subprocess.TimeoutExpired as error:
+                issues.failed.append((directory, str(error)))
+            except (OSError, ManagedTempError) as error:
+                issues.record(directory, error, reason=str(error))
 
     for verification in area.glob(f"{PYTEST_WORK_PREFIX}*"):
         try:
@@ -462,8 +478,8 @@ def _clean_finished_work(
                 remove_tree(verification)
                 removed.append(verification)
         except (OSError, ManagedTempError) as error:
-            if os.path.lexists(verification):
-                failed.append((verification, _failure_reason(error, verification)))
+            if resources.path_length_limited(error) or os.path.lexists(verification):
+                issues.record(verification, error)
 
     work_notes = notes if notes is not None else []
     for work in area.iterdir() if notes is not None else ():
@@ -488,15 +504,15 @@ def _clean_finished_work(
             else:
                 work_notes.append(f"{work.name}: 使用中のプロセスが参照している")
         except (OSError, ManagedTempError) as error:
-            if os.path.lexists(work):
-                failed.append((work, _failure_reason(error, work)))
+            if resources.path_length_limited(error) or os.path.lexists(work):
+                issues.record(work, error)
     return removed
 
 
 def _clean_regenerable(
     area: pathlib.Path,
     references: typing.Callable[[], list[pathlib.Path] | None],
-    failed: list[tuple[pathlib.Path, str]],
+    issues: _SweepIssues,
     last_use_ns: int | None,
     times: CleanupTimes,
     now_ns: int,
@@ -508,7 +524,11 @@ def _clean_regenerable(
             functools.partial(times.observe_parent, last_use_ns=last_use_ns, now_ns=now_ns) if last_use_ns is not None else None
         ),
     )
-    failed.extend((pathlib.Path(row["path"]), row["reason"]) for row in cleaned["retained"] if row.get("failed"))
+    for row in cleaned["retained"]:
+        if row.get("failed"):
+            issues.failed.append((pathlib.Path(row["path"]), row["reason"]))
+        elif row.get("path_limited"):
+            issues.path_limited.append((pathlib.Path(row["path"]), row["reason"]))
     resources.log_retained(cleaned["retained"])
     return [pathlib.Path(path) for path in cleaned["removed"]]
 
@@ -519,7 +539,7 @@ def _reclaim_space(
     now_ns: int,
     protected_sessions: set[pathlib.Path],
     deleted: list[pathlib.Path],
-    failed: list[tuple[pathlib.Path, str]],
+    issues: _SweepIssues,
     *,
     cutoff_ns: int,
     after_daily_sweep: bool,
@@ -540,7 +560,7 @@ def _reclaim_space(
         references = legacy_state.legacy_session_references(state_root, skip_unreadable=False)
         legacy_sessions = {pathlib.Path(target) for _, target in references}
     except OSError as error:
-        failed.append((pathlib.Path(error.filename or state_root / ".sessions"), _failure_reason(error)))
+        issues.record(pathlib.Path(error.filename or state_root / ".sessions"), error)
         legacy_sessions = None
     references = functools.cache(resources.process_references)
     recorded_sessions = functools.cache(_recorded_sessions)
@@ -552,7 +572,11 @@ def _reclaim_space(
         if _protected(child, metadata, protected_sessions):
             return None
         directory = stat.S_ISDIR(metadata.st_mode)
-        with permissions.directory(child, expected=metadata) if directory and _DESCRIPTOR_WALK else contextlib.nullcontext():
+        with (
+            permissions.directory(child, expected=metadata)
+            if directory and _DESCRIPTOR_WALK
+            else contextlib.nullcontext() as opened
+        ):
             session = (
                 legacy_sessions is None
                 or child in legacy_sessions
@@ -579,7 +603,10 @@ def _reclaim_space(
             elif (
                 directory
                 and not session
-                and (resources.is_tagged_cache(child) or plugin_root_leases.completed_plugin_copy(child) is not None)
+                and (
+                    resources.is_tagged_cache(child if opened is None else pathlib.Path(), dir_fd=opened)
+                    or plugin_root_leases.completed_plugin_copy(child) is not None
+                )
             ):
                 if hasattr(os, "getuid") and metadata.st_uid != os.getuid():
                     return None
@@ -598,7 +625,7 @@ def _reclaim_space(
         except FileNotFoundError:
             continue
         except (OSError, ManagedTempError) as error:
-            failed.append((child, _failure_reason(error, child)))
+            issues.record(child, error)
     candidates.sort(key=lambda item: (item.latest, item.path.name))
     sizes: list[tuple[str, int]] = []
     free = usage.free
@@ -627,7 +654,7 @@ def _reclaim_space(
                         recorded_sessions=recorded_sessions,
                         registered_sessions=registered_sessions,
                         references=references,
-                        failed=failed,
+                        issues=issues,
                         now_ns=now_ns,
                         times=times,
                         notes=notes,
@@ -636,7 +663,7 @@ def _reclaim_space(
                     else []
                 )
                 if scope == _ReclaimScope.CONTENTS:
-                    removed.extend(_clean_regenerable(child, references, failed, latest, times, now_ns))
+                    removed.extend(_clean_regenerable(child, references, issues, latest, times, now_ns))
                 left = _tree_bytes(child) if removed or notes else size
                 if left:
                     retained[child] = (left, "、".join(notes) or "期限内で、回収できる作業用ディレクトリや再生成物がない")
@@ -649,8 +676,8 @@ def _reclaim_space(
                     continue
                 deleted.append(child)
         except (OSError, ManagedTempError) as error:
-            if os.path.lexists(child):
-                failed.append((child, _failure_reason(error, child)))
+            if resources.path_length_limited(error) or os.path.lexists(child):
+                issues.record(child, error)
                 retained[child] = (size, "回収処理が失敗した")
             continue
         sizes.append((child.name, size))
@@ -748,7 +775,9 @@ def sweep_managed_temp(
                 retry_trials=retry_trials,
             )
     except OSError as error:
-        return SweepResult([], ((pathlib.Path(error.filename or state_root), _failure_reason(error)),))
+        issues = _SweepIssues()
+        issues.record(pathlib.Path(error.filename or state_root), error)
+        return SweepResult([], tuple(issues.failed), path_limited=tuple(issues.path_limited))
 
 
 def _sweep_locked(
@@ -775,12 +804,12 @@ def _sweep_locked(
     }
     protected_sessions.update(_review_preparations(temp_root))
     deleted: list[pathlib.Path] = []
-    failed: list[tuple[pathlib.Path, str]] = []
+    issues = _SweepIssues()
     permission_candidates: list[pathlib.Path] = []
-    trials = trial_registry.sweep_trials(state_root, retry_trials, deleted, failed)
+    trials = trial_registry.sweep_trials(state_root, retry_trials, deleted, issues.failed)
     if daily:
         _daily_sweep(
-            temp_root, state_root, now_ns, cutoff_ns, protected_sessions, times, deleted, failed, permission_candidates, trials
+            temp_root, state_root, now_ns, cutoff_ns, protected_sessions, times, deleted, issues, permission_candidates, trials
         )
     pressure = None
     if pressure_due:
@@ -790,24 +819,26 @@ def _sweep_locked(
             now_ns,
             protected_sessions,
             deleted,
-            failed,
+            issues,
             cutoff_ns=cutoff_ns,
             after_daily_sweep=daily,
             caches_only=caches_only,
             times=times,
             trials=trials,
         )
-    if failed and deleted:
-        # 再生成物の回収に失敗しても、続く期限・空き容量の掃引で親ごと回収できれば対処は不要。
-        removed = set(deleted)
-        failed = [(path, reason) for path, reason in failed if path not in removed and removed.isdisjoint(path.parents)]
+    # 続く掃引で親ごと回収できれば対処は不要。  # pyfltr: allow-comment
+    removed = set(deleted)
+    failed = tuple((path, reason) for path, reason in issues.failed if path not in removed and removed.isdisjoint(path.parents))
+    path_limited = tuple(
+        (path, reason) for path, reason in issues.path_limited if path not in removed and removed.isdisjoint(path.parents)
+    )
     if daily:
         with contextlib.suppress(OSError):
             legacy_state.sweep_legacy_state(state_root)
         _save_sweep_time(state_root, now_ns)
     still_failed = {path for path, _reason in failed}
     candidates = tuple(path for path in permission_candidates if path in still_failed)
-    return SweepResult(deleted, tuple(failed), pressure, candidates)
+    return SweepResult(deleted, failed, pressure, candidates, path_limited)
 
 
 def _review_preparations(temp_root: pathlib.Path) -> set[pathlib.Path]:
@@ -839,7 +870,7 @@ def _daily_sweep(
     protected_sessions: set[pathlib.Path],
     times: CleanupTimes,
     deleted: list[pathlib.Path],
-    failed: list[tuple[pathlib.Path, str]],
+    issues: _SweepIssues,
     permission_candidates: list[pathlib.Path],
     trials: frozenset[pathlib.Path] | None,
 ) -> None:
@@ -870,7 +901,7 @@ def _daily_sweep(
                         recorded_sessions=recorded_sessions,
                         registered_sessions=finished_sessions.registered,
                         references=references,
-                        failed=failed,
+                        issues=issues,
                         now_ns=now_ns,
                         times=times,
                     )
@@ -898,12 +929,12 @@ def _daily_sweep(
                 deleted.append(child)
                 continue
         except (OSError, ManagedTempError) as error:
-            if os.path.lexists(child):
-                failed.append((child, _failure_reason(error, child)))
+            if resources.path_length_limited(error) or os.path.lexists(child):
+                issues.record(child, error)
         # 全体の走査・削除が失敗しても、別に確認できる未使用キャッシュは回収する。
         try:
             if child.is_dir() and not _protected(child, child.lstat(), protected_sessions):
-                deleted.extend(_clean_regenerable(child, references, failed, latest, times, now_ns))
+                deleted.extend(_clean_regenerable(child, references, issues, latest, times, now_ns))
         except (OSError, ManagedTempError) as error:
-            if os.path.lexists(child):
-                failed.append((child, _failure_reason(error, child)))
+            if resources.path_length_limited(error) or os.path.lexists(child):
+                issues.record(child, error)
