@@ -5,7 +5,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._atk import lane_integration_input
+from agent_toolkit._atk import lane_integration_steps
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
@@ -47,14 +47,14 @@ def test_integrate_checks_wi_trailer_before_moving_target(
         head = git_repository.commit_all(worktree, f"実装\n\nWI: {wi}" if trailer else "対応付けの無い実装")
     else:
         head = base
-    run = lane_integration_input.integration_command
+    run = lane_integration_steps.integration_command
 
     def finalization(*args, **kwargs):
         if args[2].startswith("wis:"):
             return
         run(*args, **kwargs)
 
-    monkeypatch.setattr(lane_integration_input, "integration_command", finalization)
+    monkeypatch.setattr(lane_integration_steps, "integration_command", finalization)
 
     rc, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
 

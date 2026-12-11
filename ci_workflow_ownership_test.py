@@ -482,8 +482,9 @@ def test_launcher_publish_uses_artifacts_from_the_same_ci_run(workflow_data: dic
     )
     upload = next(step for step in workflow_steps(launcher) if "upload-artifact@" in str(step.get("uses", "")))
     assert upload["if"] == publication
-    attestation = next(step for step in workflow_steps(launcher) if "attest@" in str(step.get("uses", "")))
+    attestation = next(step for step in workflow_steps(launcher) if step.get("uses") == "./.github/actions/attest-release-file")
     assert attestation["if"] == publication
+    assert workflow_mapping(attestation["with"])["subject-path"] == "${{ env.ASSET }}"
     assert workflow_mapping(upload["with"])["name"] == "atk-launcher-release-${{ env.ASSET }}"
     assert workflow_mapping(upload["with"])["path"] == "${{ env.ASSET }}"
     release = workflow_mapping(

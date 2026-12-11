@@ -748,9 +748,16 @@ def persist_observed(record: dict[str, typing.Any], key: str, observed: dict[str
 
 
 def integration_receipt(state: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    checks = {
+        key: {**check, "evidence": check.get("evidence") or state.get("plan_saves", {}).get(key, {}).get("evidence")}
+        for key, check in state.get("plan_save_checks", {}).items()
+    }
     return {
         key: state[key] for key in ("phase", "old_head", "new_head", "integrated_head", "finalization_values") if key in state
-    } | {"results": {key: command_receipt(value) for key, value in state.get("results", {}).items() if isinstance(value, dict)}}
+    } | {
+        "results": {key: command_receipt(value) for key, value in state.get("results", {}).items() if isinstance(value, dict)},
+        **({"plan_save_checks": checks} if checks else {}),
+    }
 
 
 def command_receipt(observed: dict[str, typing.Any]) -> dict[str, typing.Any]:
@@ -767,6 +774,7 @@ def command_receipt(observed: dict[str, typing.Any]) -> dict[str, typing.Any]:
             "failure",
             "reused_from",
             "narrowed_from",
+            "wi_transition",
         )
         if key in observed
     }

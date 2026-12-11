@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from agent_toolkit._atk import lane_integration_input, run_command, verification_inputs
+from agent_toolkit._atk import lane_integration_steps, run_command, verification_inputs
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
@@ -204,7 +204,7 @@ def test_restart_review_hands_previous_failure_to_project_verification_of_fixed_
         "-c",
         "from pathlib import Path; import os, sys; seen = Path(sys.argv[1]); "
         "seen.write_text((seen.read_text() if seen.exists() else '') "
-        f"+ os.environ.get('{lane_integration_input.PREVIOUS_RECORD_ENV}', '-') + '\\n'); "
+        f"+ os.environ.get('{lane_integration_steps.PREVIOUS_RECORD_ENV}', '-') + '\\n'); "
         "raise SystemExit(0 if Path('fixed').exists() else 1)",
         str(seen),
     ]
@@ -257,4 +257,4 @@ def test_narrowing_compares_conditions_like_reuse(
     record = tmp_path / "record.json"
     record.write_text(json.dumps({"execution_conditions": run_command.execution_conditions()}), encoding="utf-8")
     monkeypatch.setenv(name, "second")
-    assert lane_integration_input._same_conditions(str(record), None) is same
+    assert lane_integration_steps._same_conditions(str(record), None) is same

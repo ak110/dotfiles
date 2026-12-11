@@ -1,0 +1,50 @@
+name: attest-release-file
+description: 同じ配布物の来歴発行を一度だけ再試行する
+inputs:
+  subject-path:
+    description: ビルドと配置が済んだ配布物のパス
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: 来歴を付ける配布物の確認
+      id: subject
+      env:
+        SUBJECT_PATH: ${{ inputs.subject-path }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [[ ! -f "$SUBJECT_PATH" || ! -s "$SUBJECT_PATH" ]]; then
+          printf '配布物がないか空です: %s。ビルドとバイナリ配置のログを確認してください。\n' "$SUBJECT_PATH" >&2
+          exit 1
+        fi
+    - name: 配布物の来歴を発行
+      id: attest
+      continue-on-error: true
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-path: ${{ inputs.subject-path }}
+    - name: 来歴の再発行前の待機
+      id: retry-delay
+      if: success() && !cancelled() && steps.attest.outcome == 'failure'
+      shell: bash
+      run: sleep 5
+    - name: 同じ配布物の来歴を再発行
+      id: attest-retry
+      if: success() && !cancelled() && steps.retry-delay.outcome == 'success'
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-path: ${{ inputs.subject-path }}
+    - name: 来歴発行の成功確認
+      id: verify
+      if: success() && !cancelled()
+      env:
+        ATTEST_OUTCOME: ${{ steps.attest.outcome }}
+        RETRY_OUTCOME: ${{ steps.attest-retry.outcome }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [[ "$ATTEST_OUTCOME" != success && "$RETRY_OUTCOME" != success ]]; then
+          printf '来歴の発行成功を確認できません。「配布物の来歴を発行」と「同じ配布物の来歴を再発行」のログを確認してください。\n' >&2
+          exit 1
+        fi

@@ -19,7 +19,7 @@ import pytest
 import yaml
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane, lane_integration_input, lane_records
+from agent_toolkit._atk import lane, lane_integration_steps, lane_records
 from agent_toolkit._common import file_lock
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _integration_args
@@ -276,7 +276,7 @@ def test_target_advance_before_short_update_keeps_target(
     repo, records = _prepare(tmp_path, monkeypatch, capsys)
     record = records["lane-01"]
     manifest = _manifest(tmp_path / "first.json", "lane-01", verification=[[sys.executable, "-c", "pass"]], wi_commands=[])
-    original = lane_integration_input.verify
+    original = lane_integration_steps.verify
     advanced: list[str] = []
 
     def advance_target(*arguments: Any) -> None:
@@ -286,7 +286,7 @@ def test_target_advance_before_short_update_keeps_target(
             (repo / "other.txt").write_text("別の統合", encoding="utf-8")
             advanced.append(git_repository.commit_all(repo, "別の統合"))
 
-    monkeypatch.setattr(lane_integration_input, "verify", advance_target)
+    monkeypatch.setattr(lane_integration_steps, "verify", advance_target)
     code, result, stderr = _invoke(
         capsys, *_integration_args(record, repo, manifest, record["reviewed_head"]), "--run-verification"
     )
@@ -296,7 +296,7 @@ def test_target_advance_before_short_update_keeps_target(
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == advanced[0]
     stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
     assert stored["integration"]["phase"] == "verified"
-    monkeypatch.setattr(lane_integration_input, "verify", original)
+    monkeypatch.setattr(lane_integration_steps, "verify", original)
     args = (*_integration_args(record, repo, manifest, record["reviewed_head"]), "--run-verification")
     code, result, stderr = _invoke(capsys, *args, "--restart-review")
     assert result["new_base"] == advanced[0], stderr
