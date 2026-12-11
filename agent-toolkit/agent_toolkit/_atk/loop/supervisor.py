@@ -766,7 +766,12 @@ class Supervisor(Inbox):
         st = self.state
         assert st.orchestrator is not None
         held = st.held_wake_items()
-        items = [item for item in st.pending if item["id"] not in held and "message_change" not in item]
+        # UWIの回答は配送IDのあるturnの区切りでだけ送る。追送は応答を失うと送り直すため、二度届きうる。  # pyfltr: allow-comment
+        items = [
+            item
+            for item in st.pending
+            if item["id"] not in held and "message_change" not in item and not (in_turn and "uwi_answered" in item)
+        ]
         # 監査役の結果は返却の本文を含むので末尾に置く。  # pyfltr: allow-comment
         # 画面は最初の監査の行より前の行を他の項目として数える。  # pyfltr: allow-comment
         # 伝言の無い結果だけでは起こさない。  # pyfltr: allow-comment

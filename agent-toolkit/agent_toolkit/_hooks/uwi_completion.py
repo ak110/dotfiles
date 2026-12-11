@@ -12,15 +12,11 @@ PostToolUseフックから毎回呼ばれる。確かめる対象は、`atk wi a
 実行されるまで観測できない。
 """
 
-lazy import pathlib
 lazy import time
 
+lazy from agent_toolkit._atk.wi import uwi_answers as _uwi_answers
 lazy from agent_toolkit._atk.wi import uwi_scan as _uwi_scan
-lazy from agent_toolkit._atk.wi.constants import WI_PROCESSABLE_STATES, WI_STATE_ADOPTED, WI_STATE_REJECTED
-lazy from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
-lazy from agent_toolkit._atk.wi.layout import entry_path, entry_state_from_metadata
 lazy from agent_toolkit._common import uwi_watch as _uwi_watch
-lazy from agent_toolkit._common.next_action import ActionableError
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._hooks import notice_render
 lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID
@@ -46,14 +42,6 @@ _ADOPT_RETRY_KEY = "uwi_adopt_retry_at"
 
 _ADOPT_RETRY_SECONDS = 60.0
 """引き継ぎを終えられなかった後、次に走査するまで空ける秒数。"""
-
-
-_DELIVERED_KEY = "uwi_answers_delivered"
-
-
-def delivered(state: dict, filename: str) -> bool:
-    recorded = state.get(_DELIVERED_KEY)
-    return isinstance(recorded, list) and filename in recorded
 
 
 def _baseline(state: dict) -> dict | None:
@@ -110,14 +98,8 @@ def _adopt_scan_state(session_id: str, state: dict) -> list[str]:
 
 
 def _discard(session_id: str, finished: list[str], answered: dict[str, list[str]]) -> bool:
-    removed = set(finished)
-
     def _update(current: dict) -> dict:
-        current[_uwi_watch.STATE_KEY] = [name for name in _uwi_watch.awaiting(current) if name not in removed]
-        if answered:
-            current[_DELIVERED_KEY] = sorted(
-                set(current.get(_DELIVERED_KEY, ())) | {name for names in answered.values() for name in names}
-            )
+        _uwi_answers.record_settled(current, finished, answered)
         baseline = _baseline(current)
         if baseline is not None:
             for target_repo, filenames in answered.items():
@@ -127,29 +109,6 @@ def _discard(session_id: str, finished: list[str], answered: dict[str, list[str]
         return current
 
     return update_state(session_id, _update)
-
-
-def _settled(root: pathlib.Path, filename: str) -> tuple[bool, str | None]:
-    """UWIの確認を終えてよいかと、回答済みの場合の対象リポジトリIDを返す。
-
-    終了したUWIは`(True, None)`、回答済みのUWIは`(True, 対象リポジトリID)`を返す。
-    未回答・保留中のUWIと、同期の途中などで読めないUWIは`(False, None)`を返し、次の呼び出しで確かめ直す。
-    """
-    try:
-        path = entry_path(root, filename)
-        text = path.read_text(encoding="utf-8")
-        parsed = parse_frontmatter(text)
-        if parsed is None:
-            return False, None
-        state = entry_state_from_metadata(path, parsed[0])
-    except ActionableError, OSError, UnicodeDecodeError:
-        return False, None
-    if state in (WI_STATE_ADOPTED, WI_STATE_REJECTED):
-        return True, None
-    target_repo = parsed[0].get("target_repo")
-    if state in WI_PROCESSABLE_STATES and isinstance(target_repo, str) and _uwi_scan.is_uwi_answered(text):
-        return True, target_repo
-    return False, None
 
 
 def build_notice(session_id: str) -> str | None:
@@ -164,16 +123,7 @@ def build_notice(session_id: str) -> str | None:
     if root is None:
         return None
 
-    finished: list[str] = []
-    answered: dict[str, list[str]] = {}
-    for filename in awaiting:
-        settled, target_repo = _settled(root, filename)
-        if not settled:
-            continue
-        finished.append(filename)
-        if target_repo is not None:
-            answered.setdefault(target_repo, []).append(filename)
-
+    finished, answered = _uwi_answers.find_settled(root, awaiting)
     if not finished or not _discard(session_id, finished, answered) or not answered:
         return None
 

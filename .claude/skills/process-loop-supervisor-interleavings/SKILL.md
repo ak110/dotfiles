@@ -1,5 +1,5 @@
 ---
-verified-digest: 6932c0df058bb2b82cc6c5a3f12493a6a9bf77edb5fdba8242a04c96287a81f4
+verified-digest: 4e91735c309c7e10c7a75a9b043d84f6da17070e0f8e77abfc4d512984515f47
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -61,6 +61,12 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
   - 状態の保存は省く。
     保存の前後で落ちた時の復帰は`supervisor_delivery_test.py`が確かめる。
   - 伝言の受付、配布物の更新、レーン、負荷の告知は起こさない。
+  - private-notesを渡さない（`box=None`）ため、オーケストレーターが投入したUWIへの回答の判定と項目化は列挙しない。
+    `supervisor_uwi_test.py`は代用の操作（`FakeOps`）で、回答の項目が次のturnの区切りで1回だけ送られること、交代した後任へ送られること、待機記録を外す保存の失敗で重ねないことを、送信の回数で確かめる。
+    `supervisor_uwi_pull_test.py`は実Gitの複製で既存の受付の取得を通る取り込みを確かめ、送信は同じ代用で数える。
+    配送の受理（宛先と配送IDの照合）はUWIに固有でなく、本書の網羅検査と`supervisor_delivery_test.py`の起こしの扱いで確かめる。
+  - 点検には待機記録へ載った行を与え、`root.json`と`<スーパーバイザーの会話ID>.json`の2つの待機（`runner.py`）は扱わない。
+    その回収と起動の抑止は`_agents_server/process_loop_writer_test.py`で確かめる。
   - キューの再判定に添える処理量の集計（`Operations.throughput_shortfall`）は、本番の実装が失敗を行として返して例外を出さないため、代用は空を返す。
   - `runner_test.py`は起動と送信の入口が起動確認を呼ぶこと、および`test_release_requires_formal_end_and_successful_stop_or_a_durable_stop`で前任の解放前に起動確認を呼ぶことを確かめる。
     受付世代が無い状態の照会は実CLIがローカル記録を読み、点検が起動確認と送信をこの順で呼ぶことを代用で確かめる。
@@ -101,6 +107,8 @@ CLIの確定未配送と判定不能を区別できることは `runner_test.py`
 ## 範囲と結果
 
 2026年12月11日、Linuxで、実行中の会話へ定期の仕事の単独の起こしを期限で送る変更（期日の判定は`periodic.py`）の後に、commit `2934b60d29`で全範囲を実行し、性質1〜10に違反はなかった。
+同日、オーケストレーターが投入したUWIへの回答を項目にする変更（`uwi_answers_queued`を含む）の後に全範囲（6件、567秒）を実行し、違反はなかった（UWIの経路自体は前提のとおり列挙の外）。
+同日、UWIの回答の項目を実行中のturnへの追送に載せない変更（`_wake`の項目の選択）の後に全範囲（6件、615秒）を実行し、違反はなかった。
 その後、監査の読み取りだけが使う`periodic.read_observed`で、記録のある仕事の実施時刻が不正な時も未確認にした。
 スーパーバイザーが使う`periodic.read`の結果は、正常・欠落・不正な値・壊れたJSONを組み合わせた203通りの入力で`2934b60d29`の`periodic.py`と一致し、検証の対象の他のファイルは変わらないため、`2934b60d29`の全範囲の結果をそのまま使った。
 この網羅検査は定期の起こしの期限と再通知の間隔そのものは確かめない。

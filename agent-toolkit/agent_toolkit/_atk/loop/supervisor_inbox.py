@@ -12,6 +12,7 @@ import filelock
 
 from agent_toolkit._atk.loop import message_box, retention
 from agent_toolkit._atk.loop.supervisor_audit import Audits
+from agent_toolkit._atk.wi import uwi_answers
 from agent_toolkit._common import quota_failure, runtime_inserted, session_registry_state
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -100,8 +101,52 @@ class Inbox(Audits):
                 st.pending.append(item)
             st.ingested = entry["seq"]
         claimed = self._claim_messages(now)
-        if entries or claimed:
+        finished, answered, pruned = self._settled_uwis()
+        queued = self._queue_uwi_answers(answered)
+        if entries or claimed or queued or pruned:
             self._save()
+        # 起こしの項目を保存してから記録を外す。外す保存に失敗しても次の点検で判定し直し、  # pyfltr: allow-comment
+        # 項目は重ねない。  # pyfltr: allow-comment
+        if finished:
+            uwi_answers.forget(st.supervisor_id, finished, answered)
+
+    def _settled_uwis(self) -> tuple[list[str], dict[str, list[str]], bool]:
+        """自分の会話IDが投入元として記録したUWIのうち、回答済みと終了済みのものと、項目にした記録を刈ったか。
+
+        オーケストレーターが投入したUWIの投入元はスーパーバイザーの会話IDになり、その会話ではhookが働かないため、
+        回答済みかを受付の取得（pull）の後の点検で確かめる。private-notesを扱わない時は確かめない。
+        待機記録から外れたUWIは項目にした記録（`uwi_answers_queued`）からも外す。
+        pyfltr: allow-comment
+        """
+        if self.box is None:
+            return [], {}, False
+        st = self.state
+        awaiting = uwi_answers.awaiting(st.supervisor_id)
+        kept = [name for name in st.uwi_answers_queued if name in awaiting]
+        pruned = kept != st.uwi_answers_queued
+        st.uwi_answers_queued = kept
+        if not awaiting:
+            return [], {}, pruned
+        finished, answered = uwi_answers.find_settled(self.box, awaiting)
+        return finished, answered, pruned
+
+    def _queue_uwi_answers(self, answered: Mapping[str, list[str]]) -> bool:
+        """回答済みのUWIを1件ずつ起こしの項目にする。一度項目にしたUWIは、待機記録から外れるまで重ねない。
+
+        項目はスーパーバイザーの状態に残るため、オーケストレーターが交代しても後任へ届く。
+        項目にした記録は項目と同じ保存で残るため、待機記録を外す保存が配送の後まで失敗し続けても二度届けない。
+        pyfltr: allow-comment
+        """
+        st = self.state
+        queued = False
+        for target_repo, filenames in sorted(answered.items()):
+            for filename in filenames:
+                if filename in st.uwi_answers_queued:
+                    continue
+                st.pending.append({"id": f"uwi-{filename}", "uwi_answered": filename, "target_repo": target_repo})
+                st.uwi_answers_queued.append(filename)
+                queued = True
+        return queued
 
     def _claim_early_end(self, session_id: str) -> tuple[int, Mapping[str, Any]] | None:
         """起動の結果が確定する前に取り込んだ`session_id`の行を担当の項目から除き、turn終了の行があれば返す。

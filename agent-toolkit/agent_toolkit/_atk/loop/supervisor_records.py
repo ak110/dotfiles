@@ -381,6 +381,12 @@ class State:
 
     印が保持期間より古くなったら刈り込む。  pyfltr: allow-comment
     """
+    uwi_answers_queued: list[str] = dataclasses.field(default_factory=list)
+    """回答済みとして起こしの項目にしたUWIのファイル名。会話の待機記録から外れるまで、同じUWIを項目にし直さない。
+
+    待機記録を外す保存が項目の配送の後まで失敗し続けても、同じ回答を二度届けないために、項目と同じ保存で残す。
+    pyfltr: allow-comment
+    """
     kept: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     """届けた続けて守る指示（`tell --keep`）。  pyfltr: allow-comment
 
