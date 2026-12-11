@@ -183,13 +183,16 @@ Linuxの端末から `claude -p` を直接起動すると、非対話でも通�
 
 ```bash
 env -u AGENT_TOOLKIT_DELEGATED_SESSION -u AGENT_TOOLKIT_OWNER_SESSION -u AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND \
+  -u AGENT_TOOLKIT_PRIVATE_NOTES -u AGENT_TOOLKIT_ALLOW_USER_STORAGE \
   HOME=<試行領域>/home CLAUDE_CONFIG_DIR=<試行領域>/home/.claude XDG_CONFIG_HOME=<試行領域>/home/.config \
   XDG_DATA_HOME=<試行領域>/home/.local/share XDG_STATE_HOME=<試行領域>/home/.local/state XDG_CACHE_HOME=<試行領域>/home/.cache \
   AGENT_TOOLKIT_STORAGE_ROOT=<試行領域>/root MISE_STATE_DIR=<試行領域>/mise-state claude -p --output-format json ...
 ```
 
 Codexは`CLAUDE_CONFIG_DIR`の代わりに`CODEX_HOME=<試行領域>/home/.codex`を置き、`codex exec --json`で起動する。
-起動の前に、同じ環境で各保存先の実体パスと`atk run-script session-review-state -- show`の照会先を解決し、全て試行領域の内側にあることを確かめる。
+個別の保存先を指す継承の変数（`AGENT_TOOLKIT_PRIVATE_NOTES`）と実ユーザーの保存先を許す`AGENT_TOOLKIT_ALLOW_USER_STORAGE`は外す。
+`show`は待ちの中身だけを返し、照会先のパスを示さないため、`show`の成功を隔離の確認に使わない。
+起動の前に、同じ環境で上の各変数の値を`realpath`で解決し、`atk config get private_notes`の出力も含めて全て試行領域の内側にあることを確かめる。
 確かめられない場合、試行領域では認証できない場合、起動のしかた（祖先のプロセス）を保ったまま隔離できない場合は起動しない。
 この時は合成の試験までの結果を返し、直接起動による登録は未確認として残す。
 
@@ -199,10 +202,12 @@ Codexは`CLAUDE_CONFIG_DIR`の代わりに`CODEX_HOME=<試行領域>/home/.codex
    得られなければ起動の失敗とする。
 2. 付け替えた環境の`session-review-state -- show`の`targets`に、`host`と`session_id`が子と一致する項目があれば登録されたと判定する。
 3. 項目が無い時は、付け替えた保存先の子の会話の一時領域にある`hook-timings.jsonl`（`agent-toolkit/agent_toolkit/_hooks/timing.py`）を読む。
-   登録を判定する`rules_context`の`review-session-request`の行があれば、登録の判定まで届いたうえで外れたと判定する。
-   その行が無ければ、他のhookの行（`normative-content`など、登録の判定より前に記録される）があっても判定に届いていないとして未確認に残す。
-4. `show`は照会した時点の待ちだけを示し、過去に書き込まれて処理済みになった項目は示さない。
-   実際の待ちへ書き込んでいないことは、手順の前提（保存先が全て試行領域の内側）で示し、照会時点に子の会話IDが無いことはその補助として扱う。
+   登録を判定する`rules_context`の`review-session-request`の行は判定まで届いたことだけを示し、登録したか外したかを記録しない。
+   その行が無い場合（`normative-content`など判定より前の行だけがある場合と、記録の失敗で行が欠けた場合を含む）は未確認に残す。
+4. `show`は照会した時点の待ちだけを示し、登録された後に処理済みになった項目は示さない。
+   このため、手順3の行があり項目が無いことを外れたと判定するのは、子の終了の直後に照会し、試行領域の待ちを処理する主体（試行領域の保存先で動く振り返りのbatchや`atk wi process-loop run`）をその間に起動していない時に限る。
+   この条件を示せなければ、外れたか処理済みかを区別できないため未確認に残す。
+   実際の待ちへ書き込んでいないことは、起動前に確かめた隔離（保存先が全て試行領域の内側）で示し、`show`の不在を書き込まなかった証拠に使わない。
 
 評価では `agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従い、検証記録は残して状態だけを分ける。
 
