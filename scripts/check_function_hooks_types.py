@@ -136,6 +136,14 @@ def _report_types(label: str, paths: list[pathlib.Path], remedy: str, current: s
     )
 
 
+def worktree_definitions(root: pathlib.Path) -> list[pathlib.Path]:
+    plugin = root / "agent-toolkit"
+    definitions = sorted((plugin / ".claude-plugin/types").rglob("*.d.ts"))
+    definitions += sorted((root / ".claude-plugin/types").rglob("*.d.ts"))
+    definitions += [path for path in (plugin / "types/claude-code.d.ts", root / "types/claude-code.d.ts") if path.is_file()]
+    return definitions
+
+
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
@@ -150,9 +158,7 @@ def main() -> int:
     if args.types is not None:
         definitions = [args.types.resolve()]
     else:
-        definitions = sorted((plugin / ".claude-plugin/types").rglob("*.d.ts"))
-        definitions += sorted((root / ".claude-plugin/types").rglob("*.d.ts"))
-        definitions += [path for path in (plugin / "types/claude-code.d.ts", root / "types/claude-code.d.ts") if path.is_file()]
+        definitions = worktree_definitions(root)
         worktree_types = bool(definitions)
         if not definitions:
             try:

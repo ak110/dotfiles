@@ -24,6 +24,7 @@ import sys
 import tomllib
 
 import check_plugin_version
+import release_verification
 from agent_toolkit._git import release_content
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -145,6 +146,7 @@ def prepare(repo: pathlib.Path, candidate: str, branch: str, bumps: list[str]) -
     if failures := check_plugin_version.check(repo, base=master, current="HEAD"):
         raise ValueError("採番が足りない: " + " ".join(failures))
     head = _oid(repo, "HEAD")
+    release_verification.verify(repo, head)
     # 確認からpushまでの間に作られたbranchへも積まないよう、宛先がないことをpushの条件にする。  pyfltr: allow-comment
     pushed = _git(repo, "push", "--porcelain", f"--force-with-lease={ref}:", "origin", f"{head}:{ref}", check=False)
     # 同じOIDのbranchが先に作られるとpushは「up to date」で成功するため、新規作成だけを成功とする。  pyfltr: allow-comment
@@ -212,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
     select.add_argument(
         "--require-wi", action="append", default=[], help="緊急便で候補に含める修正のWI名（commitのWI:行）。複数指定可能。"
     )
-    prepare_help = "候補をcheckoutした作業ツリーで採番し、originに無いrelease branchを作ってpushする。"
+    prepare_help = "候補の作業ツリーで採番・検証し、originに無いrelease branchを作ってpushする。"
     build = commands.add_parser(
         "prepare",
         help=prepare_help,
