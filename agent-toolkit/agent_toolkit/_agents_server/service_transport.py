@@ -11,6 +11,7 @@ import pathlib
 import select
 import socket
 import struct
+import sys
 import threading
 from collections.abc import Callable, Generator, Mapping
 from multiprocessing import connection
@@ -206,6 +207,16 @@ def process_visible(identity: object) -> bool:
 def process_alive(identity: object) -> bool:
     """識別子のプロセスが生きているかを、名前空間の違う管理サービスの印も含めて返す。  pyfltr: allow-comment"""
     return process_visible(identity) or service_alive.held(identity)
+
+
+def other_network_namespace(identity: str) -> bool:
+    if sys.platform != "linux":
+        return False
+    pid = identity.split(":", 1)[0]
+    try:
+        return os.readlink(f"/proc/{pid}/ns/net") != os.readlink("/proc/self/ns/net")
+    except OSError:
+        return False
 
 
 def authenticate(peer: connection.Connection, *, server: bool, expected_process: str | None = None) -> int:

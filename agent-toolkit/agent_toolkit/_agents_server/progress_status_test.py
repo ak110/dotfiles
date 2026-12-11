@@ -15,8 +15,10 @@ from agent_toolkit._agents_server import (
     progress_findings,
     progress_history,
     progress_status,
+    service_transport,
     shared_layout,
 )
+from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.wi import lease, listing
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
@@ -367,12 +369,16 @@ def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, cap
     assert observed["agents_server"]["published"].partition("/")[0] == version
 
 
-@pytest.mark.parametrize("source", ("normal", "alias", "unavailable"))
+@pytest.mark.parametrize("source", ("normal", "legacy", "alias", "unavailable"))
 def test_progress_coverage_checks_the_transferred_sources(monkeypatch, tmp_path, source):
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     stamp = datetime.datetime.now(datetime.UTC).isoformat()
     process = session_registry.ProcessIdentity.of(os.getpid())
     assert process is not None
+    if source == "legacy":
+        registry = GenerationRegistry(tmp_path / "services" / "agents-server")
+        registry.reserve("fixture", tmp_path, "2.355.0.13619")
+        registry.publish("fixture", endpoint="fixture", process=service_transport.process_identity(process.pid))
 
     def write(owner, identifiers, filename="root.json"):
         directory = shared_layout.status_directory(owner, tmp_path)
@@ -381,20 +387,33 @@ def test_progress_coverage_checks_the_transferred_sources(monkeypatch, tmp_path,
             "version": 1,
             "heartbeat_at": stamp,
             "writer_process": session_registry.process_payload(process),
-            "sessions": [{"session_id": name, "status": "running", "updated_at": stamp} for name in identifiers],
+            **({"aggregate_projection": True} if source != "legacy" else {}),
+            "sessions": [{"session_id": name, "status": "running", "updated_at": stamp, "turn_seq": 1} for name in identifiers],
         }
         (directory / filename).write_text(json.dumps(payload), encoding="utf-8")
 
-    write("next", [])
+    ended = session_registry.ProcessIdentity(2147483647, 1.0)
+    session_registry.publish(
+        "orphan",
+        state=session_registry.PublicationState.PENDING_RUNNING,
+        engine="claude",
+        cwd=str(tmp_path),
+        turn_seq=1,
+        processes=(ended, ended),
+    )
+    write("next", ["orphan"])
     write("old-a", ["transferred-a", "unrelated"])
     if source != "unavailable":
         write("old-b", ["transferred-b"], filename=f"root-p{os.getpid()}.json" if source == "alias" else "root.json")
     for owner, identifier in (("old-a", "transferred-a"), ("old-b", "transferred-b")):
         delegation_ownership.move(identifier, previous=owner, successor="next", source=(owner, "root.json"), root=tmp_path)
     env = {"CLAUDE_CODE_SESSION_ID": "next"}
-    owner, active = progress_history.progress_coverage("next", environment=env)
+    rows = {}
+    owner, active = progress_history.progress_coverage("next", environment=env, sessions=rows)
     assert owner == "next"
     assert active == ({"transferred-a": "next", "transferred-b": "next"} if source != "unavailable" else None)
+    if source != "unavailable":
+        assert rows["orphan"]["status"] == "interrupted"
 
 
 def test_status_reconciles_processing_owners_only_after_pull(tmp_path):
@@ -561,6 +580,92 @@ def test_cpu_saturation_names_the_action_to_take(monkeypatch: pytest.MonkeyPatch
     assert "長い試行・計測・分析スクリプトの開始" in issue["description"]
     report.freshness["checked_at"] = "2026-12-07T13:18:00+09:00"
     assert "長い試行・計測・分析スクリプトの開始" in progress_status.format_text(report)
+
+
+@pytest.mark.parametrize(
+    ("assigned_value", "record", "deadline_delta", "expected"),
+    [
+        (True, "observation", 1, set()),
+        (True, "observation", 0, {"processing_long", "time_overrun", "observation_deadline"}),
+        (True, "observation", -1, {"processing_long", "time_overrun", "observation_deadline"}),
+        (True, "reflected-record", 1, set()),
+        (True, "reflected-record", 0, {"processing_long", "time_overrun", "observation_deadline"}),
+        (True, "observation", None, {"processing_long", "time_overrun", "observation_deadline"}),
+        (True, "invalid", None, {"processing_long", "time_overrun", "observation_deadline"}),
+        (False, "observation", 1, {"processing_long", "time_overrun"}),
+        (None, "observation", 1, {"processing_long", "time_overrun"}),
+        (True, "empty", 1, {"processing_long", "time_overrun"}),
+        (True, "replan", 1, {"processing_long", "time_overrun"}),
+    ],
+)
+def test_observation_deadline_only_suppresses_a_confirmed_assignment_until_its_deadline(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    assigned_value: bool | None,
+    record: str,
+    deadline_delta: int | None,
+    expected: set[str],
+) -> None:
+    now = datetime.datetime(2026, 12, 11, 12, tzinfo=datetime.UTC)
+    repo = ConfiguredRepository("example.test/team/repo", tmp_path, tmp_path / ".git", None)
+    wi = "20261211-000001-001.md"
+    owner = lease.Owner("abcd" * 4, "here", lease.Kind.CONVERSATION, "live", None, now - datetime.timedelta(days=2))
+    observation = "## 反映後の観測の再開記録\n\n- 再開区分: 反映後の観測だけが残る\n"
+    body = "# WI\n\n"
+    if record != "empty":
+        body += observation
+        if deadline_delta is not None:
+            body += f"- 確認期限: {(now + datetime.timedelta(seconds=deadline_delta)).isoformat()}\n"
+        if record == "invalid":
+            body += "- 確認期限: 2026-12-14 12:00 JST\n"
+        if record == "replan":
+            body += "\n## 反映後の観測の再開記録\n\n- 再開区分: 再実装へ戻す\n"
+        elif record == "reflected-record":
+            assert deadline_delta is not None
+            body += "\n" + observation
+            body += f"- 確認期限: {(now + datetime.timedelta(seconds=deadline_delta)).isoformat()}\n"
+            body += "- 観測環境: euryale\n"
+    completed = now - datetime.timedelta(days=1)
+    adopted = [
+        (
+            tmp_path / f"20261201-00000{n}-001.md",
+            repo.repo_id,
+            f"# 採用済み\n\n## 処理結果\n\n- 処理日時: {completed.isoformat()}\n",
+            "adopted",
+            "awi",
+        )
+        for n in range(3)
+    ]
+    scope = RepositorySnapshot(
+        repo,
+        ((tmp_path / wi, repo.repo_id, serialize_frontmatter(_owned(owner), body), "processing", "awi"), *adopted),
+        ReadinessResult(),
+        tmp_path,
+    )
+    assigned = progress_evidence.Assignments(complete=assigned_value is not None)
+    if assigned_value:
+        assigned.wis.add((repo.key, wi))
+    else:
+        assigned.wis.add(("example.test/other/repo", wi))
+    times = {row[0].name: completed.timestamp() - 3600 for row in adopted}
+    times[wi] = owner.acquired.timestamp()
+    observer = lease.Observer("here", frozenset({"live"}), lambda _session: "missing")
+    monkeypatch.setattr(lease, "observer", lambda: observer)
+    monkeypatch.setattr(listing, "_lane_wis", frozenset)
+    observed = progress_findings.inspect_scope(scope, assigned, now.timestamp(), lambda *_: times)
+    if record == "observation":
+        assert observed.reflections[wi][0] is None
+    report = progress_status.Report()
+    progress_status._repository(  # pylint: disable=protected-access
+        report, scope, observed, assigned, now.timestamp(), listing.OwnerView(now)
+    )
+    rows = {row["kind"]: row for row in report.attention if row.get("wi") == wi}
+    assert set(rows).intersection({"processing_long", "time_overrun", "observation_deadline"}) == expected
+    if "observation_deadline" in rows:
+        reason = "invalid" if record == "invalid" else "missing" if deadline_delta is None else "expired"
+        assert rows["observation_deadline"]["reason"] == reason
+        report.freshness["checked_at"] = now.isoformat()
+        assert "反映後の観測の確認期限" in progress_status.format_text(report)
 
 
 def test_overrun_without_a_live_lane_shows_the_registered_lane(monkeypatch: pytest.MonkeyPatch) -> None:

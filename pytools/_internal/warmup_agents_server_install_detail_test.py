@@ -167,6 +167,7 @@ def test_warmup_starts_shared_service_only_from_registered_locations(
     monkeypatch.setattr(_warmup.plugin_warmup, "check_command", check)
     monkeypatch.setattr(mcp.client.stdio, "stdio_client", stdio)
     monkeypatch.setattr(mcp, "ClientSession", Client)
+    monkeypatch.setattr(service_forward, "update_can_use_shared_acceptance", lambda _registry: True)
     monkeypatch.setattr(service_forward, "publish_service", publish)
 
     assert _warmup.run().failure is None

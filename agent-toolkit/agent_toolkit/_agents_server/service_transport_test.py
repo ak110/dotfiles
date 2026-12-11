@@ -590,6 +590,16 @@ async def _publish_service(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPat
     request.assert_not_called()
 
 
+async def _update_can_use_shared_acceptance(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    registry = GenerationRegistry(tmp_path)
+    registry.reserve("G1", tmp_path, "1.0.0")
+    registry.publish("G1", endpoint="G1", process=_REUSED)
+    request = Mock()
+    monkeypatch.setattr(service_rpc, "request_sync", request)
+    assert service_forward.update_can_use_shared_acceptance(registry) is (sys.platform != "linux")
+    request.assert_not_called()
+
+
 async def _foreign_owner_scopes(tmp_path: pathlib.Path, _monkeypatch: pytest.MonkeyPatch) -> None:
     current = tmp_path / "agents-server"
     foreign = current.with_name("agents-server-isolated-" + "a" * 64)
@@ -663,6 +673,7 @@ DENIED_GENERATION_SCENES: dict[str, Callable[[pathlib.Path, pytest.MonkeyPatch],
     "service_forward.ensure_service": _ensure_service,
     "service_forward._record_service_launch.identity": _record_service_launch,
     "service_forward.publish_service": _publish_service,
+    "service_forward.update_can_use_shared_acceptance": _update_can_use_shared_acceptance,
     "service_generations.GenerationRegistry.restore": _restore,
     "service_generations.GenerationRegistry.forget_exited": _forget_exited,
     "service_prune._targets": _prune_targets,

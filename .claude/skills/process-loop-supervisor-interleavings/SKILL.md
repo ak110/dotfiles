@@ -47,7 +47,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 | 時間の経過 | 30秒、30分余り、1時間余り | 点検の間隔、起動の待ち、監査役の間隔 |
 | 出来事 | 無し、担当の終了、会話のturnの完了・失敗、待つ上限と待たない上限による失敗、会話の中の解除待ち | 待機記録の行と、`atk agents show`の状態 |
 | 起動 | 成功、確定待ち（会話が動く場合と動かない場合）、失敗、利用枠の不足、接続拒否、起動した後の応答の消失 | `Operations.start` |
-| 照会 | 成功、接続できない | `Operations.info` |
+| 照会 | 成功、照会不能（`UNREACHABLE`） | `Operations.info` |
 | 送信 | 受理、失敗、時間切れ、配送の失敗の確定 | `Operations.send` |
 | 起こし | 受理、確定未配送（同じ宛先へ再試行する失敗または後任へ交代する拒否）、応答喪失（受理した場合と受理が分からない場合） | `Operations.send_wake` |
 | 配送の照会 | 宛先と配送IDが一致する受理、その組の未確定と照会不能 | `Operations.wake_status` |
@@ -62,7 +62,9 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
     保存の前後で落ちた時の復帰は`supervisor_delivery_test.py`が確かめる。
   - 伝言の受付、配布物の更新、レーン、負荷の告知は起こさない。
   - キューの再判定に添える処理量の集計（`Operations.throughput_shortfall`）は、本番の実装が失敗を行として返して例外を出さないため、代用は空を返す。
-  - 管理サービスの起動し直し（`AgentsOperations._ensure_service`）は代用の外にあり、`runner_test.py`が確かめる。
+  - `runner_test.py`は起動と送信の入口が起動確認を呼ぶこと、および`test_release_requires_formal_end_and_successful_stop_or_a_durable_stop`で前任の解放前に起動確認を呼ぶことを確かめる。
+    受付世代が無い状態の照会は実CLIがローカル記録を読み、点検が起動確認と送信をこの順で呼ぶことを代用で確かめる。
+    新しい管理サービスの実起動や実配送の成功は、この試験では確かめない。
   - 起動が未確定の間に終わった会話の行が、確定の前に担当の終了として届く順序は違反としない。
     確定した時に残っている項目を除くことだけを確かめる。
 

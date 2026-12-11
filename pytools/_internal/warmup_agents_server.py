@@ -183,6 +183,7 @@ class _StartupOutcome:
     ok: bool
     message: str
     inherited_job: bool = False
+    shared_deferred: bool = False
 
 
 type _Outcome = tuple[plugin_warmup.CommandOutcome, _StartupOutcome | None] | BaseException
@@ -245,7 +246,9 @@ async def _check_targets(
             continue
         outcomes[index] = outcome = await check(index)
         if shared_root is not None and roots[index] == shared_root:
-            shared_ok = isinstance(outcome, tuple) and outcome[1] is not None and outcome[1].ok
+            shared_ok = (
+                isinstance(outcome, tuple) and outcome[1] is not None and outcome[1].ok and not outcome[1].shared_deferred
+            )
     async with asyncio.TaskGroup() as group:
         tasks = {index: group.create_task(check(index, permit_alias=shared_ok)) for index in isolated}
     outcomes.update((index, task.result()) for index, task in tasks.items())
@@ -271,6 +274,7 @@ async def _check_startup(command: Sequence[str], *, publish_shared: bool = True,
     root = _service_root(command)
     environment = {**_host_environment(), "PYTHONIOENCODING": "utf-8"}
     approved = None
+    deferred_registry = None
     if root is not None:
         environment[service_forward.DEFER_PUBLISH_ENV] = "1"
         environment[service_distribution.UPDATE_ENV] = "1"
@@ -282,7 +286,13 @@ async def _check_startup(command: Sequence[str], *, publish_shared: bool = True,
             if root is not None:
                 if scope := environment.get(service_distribution.SCOPE_ENV):
                     raise ValueError(f"明示した隔離（{scope}）の環境から通常側の管理サービスへ公開できません")
-                if publish_shared or permit_alias:
+                if publish_shared:
+                    caller = runtime_environment.CallerContext(environment, Path.cwd())
+                    registry = GenerationRegistry(service_distribution.normal_namespace(caller))
+                    if not await asyncio.to_thread(service_forward.update_can_use_shared_acceptance, registry):
+                        publish_shared = False
+                        deferred_registry = registry
+                if publish_shared or permit_alias or deferred_registry is not None:
                     approved = service_distribution.identity(root)
                 if not publish_shared:
                     environment[service_distribution.SCOPE_ENV] = (
@@ -322,6 +332,12 @@ async def _check_startup(command: Sequence[str], *, publish_shared: bool = True,
                 await asyncio.to_thread(
                     service_forward.publish_service, caller, root, timeout=_STARTUP_TIMEOUT, approved=approved
                 )
+            elif deferred_registry is not None and root is not None and approved is not None:
+                phase = "distribution-approval"
+                if service_distribution.identity(root) != approved:
+                    raise ValueError("隔離領域で確認した配布物と通常起動の許可対象が一致しません")
+                # pyfltr: allow-comment 配布物の照合だけ保存し、通常受付・通常readyは通常起動が書く。
+                await asyncio.to_thread(service_distribution.publish, deferred_registry.directory, approved)
             elif root is not None and approved is not None:
                 phase = "distribution-alias"
                 await asyncio.to_thread(_publish_distribution_alias, root, approved)
@@ -347,10 +363,15 @@ async def _check_startup(command: Sequence[str], *, publish_shared: bool = True,
                 raise
             return _StartupOutcome(False, message, inherited_job)
     published = "・管理サービスの公開" if root is not None and publish_shared else ""
+    shared_deferred = deferred_registry is not None
+    note = (
+        "（隔離側で確認。通常受付と通信できる名前空間を確認できないため、通常側の起動・公開は延期）" if shared_deferred else ""
+    )
     return _StartupOutcome(
         True,
-        f"MCPのinitialize・tools/list・終了{published}を確認 ({time.monotonic() - started:.1f}秒): {command[-1]}",
+        f"MCPのinitialize・tools/list・終了{published}を確認 ({time.monotonic() - started:.1f}秒): {command[-1]}{note}",
         inherited_job,
+        shared_deferred,
     )
 
 

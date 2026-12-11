@@ -106,6 +106,8 @@ def listed_public_session(session: dict[str, Any]) -> dict[str, Any]:
         public["api_error"] = session["api_error"]
     if "owner_server_instance" in session:
         public["owner_server_instance"] = session["owner_server_instance"]
+    if session["status"] == "interrupted" and (error := session.get("error")):
+        public["error"] = error
     return public
 
 

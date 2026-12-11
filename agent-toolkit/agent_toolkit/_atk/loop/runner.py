@@ -49,6 +49,7 @@ from agent_toolkit._common import (
     display_time,
     plugin_environment,
     progress_service_load,
+    service_distribution,
     service_load,
     session_registry,
     state_paths,
@@ -517,7 +518,9 @@ class _Loop:
         (self.directory / "stopped.json").unlink(missing_ok=True)
         started = time.monotonic()
         try:
-            self._ensure_service(started)
+            if not self._ensure_service(started):
+                print("管理サービスの起動待ちを止める", flush=True)
+                return 0, None
         except KeyboardInterrupt:
             print(f"管理サービスの起動待ちを中断した（{time.monotonic() - started:.0f}秒経過）", flush=True)
             return 130, None
@@ -558,7 +561,7 @@ class _Loop:
         if result is not None and result.updated:
             print(f"WIの所有の記録を更新した: {', '.join(result.updated)}", flush=True)
 
-    def _ensure_service(self, started: float) -> None:
+    def _ensure_service(self, started: float) -> bool:
         print("管理サービスの起動を確かめている", flush=True)
         done = threading.Event()
 
@@ -569,10 +572,32 @@ class _Loop:
         reminder = threading.Thread(target=remind, daemon=True)
         reminder.start()
         try:
-            children.ensure_service(self.supervisor.supervisor_id)
+            try:
+                children.ensure_service(self.supervisor.supervisor_id)
+            except service_distribution.AcceptanceOutsideNamespace as error:
+                print(f"別名前空間にある管理サービスの受付を利用できないため、起動できるまで待つ: {error}", flush=True)
+            else:
+                return not self.stopping
         finally:
             done.set()
             reminder.join()
+        if hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, self._signal)
+        stop = self.directory / "stop.json"
+        deadline = time.monotonic() + _CHECK_SECONDS
+        while not self.stopping:
+            if stop.exists():
+                stop.unlink(missing_ok=True)
+                return False
+            if time.monotonic() >= deadline:
+                try:
+                    children.ensure_service(self.supervisor.supervisor_id)
+                except service_distribution.AcceptanceOutsideNamespace:
+                    deadline = time.monotonic() + _CHECK_SECONDS
+                else:
+                    return not self.stopping
+            time.sleep(_TICK_SECONDS)
+        return False
 
     def _signal(self, number: int, _frame: object) -> None:
         self.stop_signal = signal.Signals(number).name

@@ -403,6 +403,8 @@ class StatusFileWriter:
             "writer_process": _writer_process_payload(),
             "sessions": self._projection_rows(visible),
         }
+        if self._rows is not None:
+            payload["aggregate_projection"] = True
         return visible, now, payload
 
     def _projection_rows(self, visible: list[SessionState | SessionResumeState]) -> list[dict[str, Any]]:
