@@ -27,6 +27,7 @@ from agent_toolkit._common.runtime_environment import CallerContext
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
+STATUS_HOST_ENV = "AGENT_TOOLKIT_STATUS_HOST_SESSION"
 KILL_WAIT_SECONDS = 270
 """`atk agents kill`でagents_serverに担当の終了を待たせる上限（`timeout`の引数で渡す）。  pyfltr: allow-comment"""
 KILL_SECONDS = KILL_WAIT_SECONDS + 30
@@ -39,11 +40,14 @@ def pin_service_scope(scope: str) -> None:
     _service_scope = scope
 
 
-def environment(session_id: str | None) -> dict[str, str]:
+def environment(session_id: str | None, *, status_host: str | None = None) -> dict[str, str]:
     # 起動した端末の会話・委譲の印を子へ漏らさず、呼出元の会話はスーパーバイザーの会話IDにする。  # pyfltr: allow-comment
+    # `status_host`は、agents_serverの状態の書込主体を`<status_host>.json`にする（既定は`root.json`）。  # pyfltr: allow-comment
     env = plugin_environment.direct_environment(PLUGIN_ROOT, orchestrator.child_env())
     if session_id:
         env[SESSION_ENV] = session_id
+    if status_host:
+        env[STATUS_HOST_ENV] = status_host
     if _service_scope is not None:
         env[service_distribution.SCOPE_ENV] = _service_scope
     return env
@@ -101,6 +105,11 @@ class AgentsServer:
     delivery: Callable[[str, str, str], str | None]
     scope: Callable[[CallerContext], str]
     """呼出元が今つながる管理領域の値（通常領域は`service_distribution.NORMAL_SCOPE`）。  pyfltr: allow-comment"""
+    backlog: Callable[[str, str], tuple[str, ...]]
+    """rootと書込主体を受け、その書込主体の宛先に残る待機の材料の識別を返す（空なら待っても回収できない）。
+
+    pyfltr: allow-comment
+    """
 
 
 _server: AgentsServer | None = None

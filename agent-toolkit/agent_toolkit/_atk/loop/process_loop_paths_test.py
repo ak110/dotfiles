@@ -88,8 +88,16 @@ class _Agents:
 
 
 class _Waiter:
-    def __init__(self, log: pathlib.Path) -> None:
+    def __init__(self, log: pathlib.Path, *, status_host: str | None = None, retry_absent: bool = True) -> None:
         self.log = log
+        self.status_host = status_host
+        self.retry_absent = retry_absent
+
+    def busy(self) -> bool:
+        return False
+
+    def exit_code(self) -> int | None:
+        return None
 
     def poll(self, session_id: str, wanted: bool) -> bool:
         return False

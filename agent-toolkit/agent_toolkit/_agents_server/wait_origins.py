@@ -65,6 +65,8 @@ class Memo:
     def __init__(self) -> None:
         self._payloads: dict[pathlib.Path, tuple[tuple[int, int, int], Any]] = {}
         self._children: tuple[tuple[Any, ...], list[delegation_ownership.Transfer]] | None = None
+        self.counts: dict[str, int | None] | None = None
+        """最後の`target_origins`が対象を決めるのに読んだ件数。0件の判定の診断へ判定に使った値を渡す。  pyfltr: allow-comment"""
 
     def load_registry(self, path: pathlib.Path) -> Any:
         signature = _signature(path)
@@ -194,6 +196,12 @@ def target_origins(
             interrupted = wait_summary.interrupted_target(session_id, resolution, state_root)
             if interrupted is not None and interrupted_sessions is not None:
                 interrupted_sessions.append(interrupted)
+    memo.counts = {
+        "status_sessions": None if listed is None else len(listed_ids),
+        "results": len(result_ids),
+        "registered": len(registered_ids),
+        "transferred": len(transferred),
+    }
     origins: dict[str, set[str]] = {}
     for origin, identifiers in (
         ("status", listed_ids),
@@ -216,3 +224,67 @@ def may_collect(
 ) -> bool:
     transfer = delegation_ownership.lookup(session_id, state_root) if transfers is None else transfers.get(session_id)
     return transfer is None or transfer.owner == recipient
+
+
+def writer_backlog(root_session_id: str, writer: str, state_root: pathlib.Path | None = None) -> tuple[str, ...]:
+    """書込主体`writer`の宛先に残る待機の材料（状態ファイルのsession、未回収の結果、待機対象の登録）の識別を返す。
+
+    空なら、その書込主体で待っても回収できるものが無い。待つ側が前回の0件の終了と同じ値かを比べ、
+    変化の無い間は待機を起動し直さないために使う（古い登録だけが残る時の無益な起動を防ぐ）。  pyfltr: allow-comment
+    """
+    listed = wait_status.read_sessions(shared_layout.status_directory(root_session_id, state_root) / writer) or []
+    results = wait_status.retained_result_session_ids(
+        shared_layout.results_directory(root_session_id, state_root), owner_status_file=writer
+    )
+    registered, _error = wait_targets.read_wait_targets(root_session_id, writer, state_root)
+    return tuple(
+        sorted(
+            {f"status:{session['session_id']}" for session in listed}
+            | {f"result:{session_id}" for session_id in results}
+            | {f"registered:{session_id}" for session_id in registered}
+        )
+    )
+
+
+def absent_diagnostics(
+    root_session_id: str,
+    writer: str,
+    recipient_session_id: str | None,
+    state_root: pathlib.Path | None,
+    scope: str | None,
+    counts: Mapping[str, int | None] | None,
+) -> str:
+    """待機対象が0件と判定した時の判定値を1行にする。
+
+    `counts`は判定に使った`target_origins`の件数で、判定値として出す。
+    続く補足の他の書込主体に残る結果の件数は判定の後に読んだ値で、判定には使っていない。
+    待機の書込主体と結果の書込主体が一致しないと、結果が残っていても0件と判定され続けるため、
+    その食い違いを後から確かめられるようにする。  pyfltr: allow-comment
+    """
+
+    def count(name: str) -> str:
+        if counts is None:
+            return "未取得"
+        value = counts.get(name)
+        return "読めない" if value is None else str(value)
+
+    result_directory = shared_layout.results_directory(root_session_id, state_root)
+    others: dict[str, int] = {}
+    try:
+        paths = sorted(result_directory.iterdir())
+    except OSError:
+        paths = []
+    for path in paths:
+        if shared_layout.result_session_id(path) is None or not path.is_file():
+            continue
+        result, _read_error = wait_status.read_result(path)
+        owner = (result or {}).get("owner_status_file") or "root.json"
+        if owner != writer:
+            others[owner] = others.get(owner, 0) + 1
+    other_text = ",".join(f"{owner}:{number}" for owner, number in sorted(others.items())) or "なし"
+    return (
+        f"root={root_session_id} writer={writer} recipient={recipient_session_id or 'なし'} "
+        f"status_sessions={count('status_sessions')} results={count('results')} "
+        f"registered={count('registered')} transferred={count('transferred')} scope={scope or '指定なし'}; "
+        f"判定後に読んだ補足: other_writer_results={other_text}"
+    )

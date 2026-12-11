@@ -16,34 +16,71 @@ from agent_toolkit._common import process_tree
 
 _RETRY_SECONDS = 30.0
 UNKNOWN = "unknown session"
+ABSENT = 10
+"""`atk agents wait`が待機対象を0件と判定した時の終了コード（`WaitExit.ABSENT`）。  pyfltr: allow-comment"""
+_ABSENT_MARK = "待機対象の登録が0件"
 
 
 class Waiter:
-    """担当がいる間だけ`atk agents wait`を動かす。終了したら待機記録に新しい行がありうる。  pyfltr: allow-comment"""
+    """担当がいる間だけ`atk agents wait`を動かす。終了したら待機記録に新しい行がありうる。  pyfltr: allow-comment
 
-    def __init__(self, log: pathlib.Path) -> None:
+    `status_host`を渡すと、agents_serverの状態の書込主体を`<status_host>.json`にして待つ（既定は`root.json`）。
+    `retry_absent`が偽なら、0件の終了（`ABSENT`）に再起動の待ちを掛けない。起動するかを呼び出し側が材料の変化で決める時に使う。
+    """
+
+    def __init__(self, log: pathlib.Path, *, status_host: str | None = None, retry_absent: bool = True) -> None:
         self.log = log
+        self.status_host = status_host
+        self.retry_absent = retry_absent
         self.process: subprocess.Popen[bytes] | None = None
         self.not_before = 0.0
+        self._reported_absent: str | None = None
+
+    def busy(self) -> bool:
+        return self.process is not None and self.process.poll() is None
+
+    def exit_code(self) -> int | None:
+        """終わったがまだ回収していない子の終了コード。子が無いか動いていればNone。  pyfltr: allow-comment"""
+        return None if self.process is None else self.process.poll()
 
     def poll(self, session_id: str, wanted: bool) -> bool:
         if self.process is not None and self.process.poll() is None:
             return False
         finished = self.process is not None
-        if finished and self.process is not None and self.process.returncode not in (0, 3):
-            self.not_before = time.time() + _RETRY_SECONDS
+        if finished and self.process is not None:
+            if self.process.returncode not in (0, 3) and (self.retry_absent or self.process.returncode != ABSENT):
+                self.not_before = time.time() + _RETRY_SECONDS
+            if self.process.returncode == ABSENT:
+                self._report_absent()
         self.process = None
         if wanted and time.time() >= self.not_before:
             self.log.parent.mkdir(parents=True, exist_ok=True)
             with self.log.open("wb") as stream:
                 self.process = subprocess.Popen(
                     children.argv(["agents", "wait"]),
-                    env=children.environment(session_id),
+                    env=children.environment(session_id, status_host=self.status_host),
                     stdin=subprocess.DEVNULL,
                     stdout=stream,
                     stderr=subprocess.STDOUT,
                 )
         return finished
+
+    def _report_absent(self) -> None:
+        """0件と判定した理由と判定値をjournald（標準出力）へ1行で残す。前回と同じ行なら出さない。  pyfltr: allow-comment
+
+        `wait.log`は子を起動するたびに上書きされるため、判定した時の状態を後から確かめられるよう別に残す。
+        """
+        try:
+            text = self.log.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return
+        line = next((row.strip() for row in text.splitlines() if _ABSENT_MARK in row), None)
+        if line is None or line == self._reported_absent:
+            return
+        self._reported_absent = line
+        print(
+            f"atk agents waitの子が待機対象を0件と判定した（書込主体の指定 {self.status_host or 'なし'}）: {line}", flush=True
+        )
 
     def close(self) -> None:
         if self.process is not None and self.process.poll() is None:

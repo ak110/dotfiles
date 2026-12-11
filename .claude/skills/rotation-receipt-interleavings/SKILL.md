@@ -1,5 +1,5 @@
 ---
-verified-digest: 21a1191643722fa9eb4304cd835d9d18e16030674ee7dce737105c05f88a3f4e
+verified-digest: 6fca0bea7d92a4d45c9cff95d78bb133b87812a9c3997f348274e46df5c3946f
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -42,6 +42,7 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 ```
 
 モデルの出力には到達状態数、重複した案内の状態数、各負の対照の最短反例を含む。
+2026年12月11日、0件の判定の診断へ判定に使った件数を渡す変更（`wait_origins.Memo.counts`）の後に上の3コマンドを実行し、到達状態7788で負の対照を含め成功した。
 旧判定による正当な所有者の拒否、受理済み予約の置換を、それぞれ対応する性質違反として検出する。
 宛先ごとに記録を持つ旧設計（`per-recipient-journal`）と、記録のロックで移譲と確定を直列化しない変更（`unlocked`）は、停止の無い重複（`once-unless-crashed`）として検出する。
 所有を確かめ直さずに前任が出力する変更、出力の前に記録する変更、記録の前に原本を消す変更は、所有者へ案内せず読めもしない結果（`lost`）として検出する。
@@ -89,6 +90,10 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
   実際の系列の確認と旧所有者の拒否は実操作試験で扱う。
 - モデルの成功は宣言した状態の内側の結果であり、実装の全順序・複数の担当・任意回数の移譲や必ず将来に回収できることは保証しない。
   実装との対応は後段の実操作試験で別に確かめる。
+- 待機は書込主体ごとの経路で数え、同じ宛先を2つの書込主体（`root.json`と`<会話ID>.json`）で待つ構成はモデルの外である。
+  process-loopのスーパーバイザーは両方で待つ。
+  他の書込主体に残る結果の回収・0件の判定値・重複の防止は`_agents_server/wait_origins_test.py`で確かめる。
+  実際の待機から点検への取り込みと、材料が変わらない時の起動の抑止は`_agents_server/process_loop_writer_test.py`で確かめる。
 
 ## 追従
 
