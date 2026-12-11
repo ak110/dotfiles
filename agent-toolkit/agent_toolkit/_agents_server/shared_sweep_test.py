@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from agent_toolkit._agents_server import logging_config, shared_layout, shared_sweep, wait_journal
+from agent_toolkit._agents_server import logging_config, shared_layout, shared_sweep
 from agent_toolkit._common import session_registry
 
 _DAY = 24 * 60 * 60
@@ -109,35 +109,24 @@ def test_instance_diagnostics_capacity_keeps_referenced(monkeypatch: pytest.Monk
     assert not oldest.exists() and not middle.exists()
 
 
-@pytest.mark.parametrize("record", ("running", "consumed", "announced"))
-def test_sweep_keeps_a_root_until_legacy_undelivered_results_are_announced(tmp_path: pathlib.Path, record: str) -> None:
-    """旧版の退避物に記録の鍵の無い結果が残るrootは保持し、旧形式のファイルを読むだけで変えない。
-
-    退避物が残る`consumed`のrunは、旧版が出力から除いた（移譲済みの）子の結果で、未案内である。  pyfltr: allow-comment
-    """
+def test_sweep_removes_a_stale_root_that_only_holds_old_format_wait_runs(tmp_path: pathlib.Path) -> None:
+    """旧版の待機runと移譲の受領記録だけが残る更新の止まったrootは、期限で丸ごと回収する。  pyfltr: allow-comment"""
     now = time.time()
     root = shared_layout.status_directory("old-root", tmp_path)
     directory = root / "wait-results" / "root.json"
-    run = {"run_id": "run-1", "targets": ["session-a"], "status": "running" if record == "running" else "consumed"}
     stashed = directory / "run-1" / "results" / "session-a.json"
     stashed.parent.mkdir(parents=True)
     stashed.write_text(json.dumps({"status": "completed", "turn_seq": 1, "finalized_at": "t"}), encoding="utf-8")
-    paths = [directory / "run-1.json", stashed]
-    paths[0].write_text(json.dumps(run), encoding="utf-8")
-    if record == "announced":
-        wait_journal.record(
-            "old-root", [(["end:session-a:1:t"], {"session_id": "session-a"})], recipient=None, state_root=tmp_path
-        )
-        paths.extend(wait_journal.journal_path("old-root", tmp_path).parent.iterdir())
-    for path in paths:
+    (directory / "run-1.json").write_text(json.dumps({"run_id": "run-1", "status": "running"}), encoding="utf-8")
+    receipt = root / "results" / "handoff-receipts" / "session-a.json"
+    receipt.parent.mkdir(parents=True)
+    receipt.write_text("{}", encoding="utf-8")
+    for path in (stashed, directory / "run-1.json", receipt):
         _age(path, days=8, now=now)
 
     shared_sweep.sweep_stale_shared_state(keep_root_session_id=None, state_root=tmp_path, now=now)
 
-    assert root.exists() == (record != "announced")
-    assert not (shared_layout.results_directory("old-root", tmp_path) / "session-a.json").exists()
-    if record != "announced":
-        assert stashed.is_file() and (directory / "run-1.json").is_file()
+    assert not root.exists()
 
 
 def _old_file(path: pathlib.Path, *, now: float, days: float = 8, text: str = "") -> pathlib.Path:

@@ -130,7 +130,7 @@ def _prepare_batch_run(engine_env: _Env, tmp_path: pathlib.Path, monkeypatch: py
 
 
 @pytest.mark.cpu_limit(1.0, reason="実prepare・偽ホストの子プロセス・実Gitの報告同期を通してbatchの完了を検収する。")
-def test_batch_finishes_codex_target_with_completed_legacy_run(engine_env, tmp_path, monkeypatch, capsys) -> None:
+def test_batch_finishes_codex_target_with_completed_old_format_record(engine_env, tmp_path, monkeypatch, capsys) -> None:
     """旧形式の完了記録が残っていても、Codexの待ち対象を準備し、同期済み報告と処理済み範囲を残す。"""
 
     monkeypatch.setattr(session_activity, "host_processes", lambda: ())

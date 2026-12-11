@@ -362,10 +362,10 @@ def test_notice_collected_with_the_end_is_delivered_once_with_both_bodies(tmp_pa
 
 
 def test_rows_other_than_turn_ends_only_advance_the_read_position(tmp_path: pathlib.Path, ops: FakeOps) -> None:
-    """スーパーバイザー宛てでも、API再試行の通知や旧版のrunの印など終了でない行では起こさない。  pyfltr: allow-comment"""
+    """スーパーバイザー宛てでも、API再試行の通知など終了でない行では起こさない。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     recipient = supervisor.supervisor_id
-    ops.seq = 3
+    ops.seq = 1
     ops.entries += [
         {
             "seq": 1,
@@ -373,21 +373,14 @@ def test_rows_other_than_turn_ends_only_advance_the_read_position(tmp_path: path
             "recipient": recipient,
             "row": {"session_id": "worker", "status": "running"},
         },
-        {
-            "seq": 2,
-            "keys": ["legacy-run:root.json/run-1:worker", "legacy-run:root.json/run-1"],
-            "recipient": recipient,
-            "row": {"session_id": "worker", "status": "running", "legacy_run": "root.json/run-1"},
-        },
-        {"seq": 3, "keys": ["legacy-run:root.json/run-2"], "recipient": recipient, "row": {"legacy_run": "root.json/run-2"}},
     ]
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + 10, "gen-1")
     assert not ops.sent and not supervisor.state.pending
-    assert supervisor.state.ingested == 3
+    assert supervisor.state.ingested == 1
 
 
-def test_turn_ends_with_notices_and_legacy_turn_ends_are_kept(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+def test_turn_ends_with_notices_are_kept(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     recipient = supervisor.supervisor_id
     ops.seq = 2
@@ -400,9 +393,9 @@ def test_turn_ends_with_notices_and_legacy_turn_ends_are_kept(tmp_path: pathlib.
         },
         {
             "seq": 2,
-            "keys": ["legacy-run:root.json/run-1:worker-b", "legacy-run:root.json/run-1"],
+            "keys": ["end:worker-b:2:turn-2"],
             "recipient": recipient,
-            "row": {"session_id": "worker-b", "status": "failed", "legacy_run": "root.json/run-1"},
+            "row": {"session_id": "worker-b", "status": "failed"},
         },
     ]
     ops.status[orchestrator] = "completed"
