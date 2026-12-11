@@ -95,7 +95,7 @@ def test_statusline_release_consumes_attested_artifacts_from_triggering_ci() -> 
         "artifact-metadata": "write",
     }
     attest, upload = build["steps"][-2:]
-    assert attest["uses"].startswith("actions/attest@")
+    assert attest["uses"] == "./.github/actions/attest-release-file"
     assert "if" not in attest and "continue-on-error" not in attest
     assert attest["with"]["subject-path"] == upload["with"]["path"] == "${{ matrix.asset }}"
     assert upload["uses"].startswith("actions/upload-artifact@")

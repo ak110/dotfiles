@@ -343,7 +343,7 @@ jobs:
         shell: pwsh
         run: Copy-Item rust/claude-statusline/target/release/claude-statusline.exe "${{ matrix.asset }}"
       # push CIでcheckoutしたcommitが、署名時のOIDCクレームにも入る。
-      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      - uses: ./.github/actions/attest-release-file
         with:
           subject-path: ${{ matrix.asset }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -415,7 +415,7 @@ jobs:
           (github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true'))
         shell: bash
         run: cp "rust/atk-launcher/target/$TARGET/release/$BINARY" "$ASSET"
-      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      - uses: ./.github/actions/attest-release-file
         if: >-
           github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') ||
           (github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true'))
