@@ -37,8 +37,15 @@ description: >
 パターンと引数には、照合したい秘匿値そのものを置かない。
 
 ```bash
-( set +x; rg -o -N --no-filename '<パターン>' <パス> | while IFS= read -r v; do printf '%s' "$v" | sha256sum; done )
+( set +x
+  rg -o -N --no-filename '<パターン>' <パス> | while IFS= read -r v; do printf '%s' "$v" | sha256sum || exit 3; done
+  s=("${PIPESTATUS[@]}"); printf 'search=%s hash=%s\n' "${s[0]}" "${s[1]}" >&2 )
 ```
+
+最後の行が検索（`rg`）とハッシュ化の段の終了状態を示す。
+`search=0 hash=0`は一致あり、`search=1 hash=0`は一致なしで、出力されたハッシュで照合する。
+それ以外（`rg`の2はパスの不在・権限などのエラーで、一部のファイルに一致があっても2になる）は処理の失敗であり、途中に出たハッシュも結論に使わず、原因を直して照合し直す。
+パイプ全体の終了状態は最後の段の値になり、`set -o pipefail`だけでも一致なしと失敗を区別できないため、段ごとの値で判定する。
 
 この例を使えるのは、OSによらずBash・`rg`・`sha256sum`を使え、その範囲でトレースを止められる場合に限る。
 PowerShellやcmd.exeしか使えない場合、必要なコマンドがない場合、値の取得より前にトレースを止められない場合は、値を読み取らずに同一性の照合を中止する。
