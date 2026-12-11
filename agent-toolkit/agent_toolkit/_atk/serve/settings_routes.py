@@ -598,6 +598,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                     snapshot["listen"] = {
                         "serve_host": [serve.host, serve.host_source],
                         "serve_port": [serve.port, serve.port_source],
+                        "serve_encrypted_transport": [str(serve.encrypted_transport).lower(), "atk config"],
                     }
                 hosts = await asyncio.to_thread(_remote_hosts)
                 return with_host_status(snapshot, hosts)

@@ -2,6 +2,7 @@ import asyncio
 import pathlib
 
 import pytilpack.quart
+import pytilpack.secrets
 import pytilpack.sse
 import quart
 
@@ -26,6 +27,11 @@ from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import timings as _timings
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
 from agent_toolkit._atk.serve import wi_routes as _wi_routes
+from agent_toolkit._common import state_paths as _state_paths
+
+
+def secret_key_path() -> pathlib.Path:
+    return _state_paths.state_dir() / "serve" / "secret_key"
 
 
 def _plans_context(config: serve_config.ServeConfig) -> serve_plans.PlansContext:
@@ -72,6 +78,8 @@ def create_app(
     agent_listing: agent_routes.AgentListing | None = None,
 ) -> quart.Quart:
     app = quart.Quart(__name__)
+    # 暗号化の鍵を導く値。無効な時も作り、解除モードが有効だった時の要求を同じ鍵で処理する。  pyfltr: allow-comment
+    app.secret_key = pytilpack.secrets.generate_secret_key(secret_key_path())
     app.config["SERVE_CONFIG"] = config
     app.config["SERVE_STATE"] = state
     timing_log = _timings.TimingLog(timing_log_path if timing_log_path is not None else _timings.default_log_path())
@@ -111,6 +119,14 @@ def create_app(
 
     plans.state.stop_requested = state.stop_requested
     sessions.state.stop_requested = state.stop_requested
+    # 無効な時も解除モードで包み、有効だった時に端末へ残ったService Workerの登録を解除させる。  pyfltr: allow-comment
+    # `ProxyFix`はその外側に置き、前置きの下で受付パスとService Workerのスコープを動かす。  pyfltr: allow-comment
+    app.asgi_app = pytilpack.quart.EncryptedTransport(  # type: ignore[method-assign,assignment]
+        app,
+        exclude_paths=[versions.IDENTITY_PATH],
+        service_worker_script_file=web_push.WORKER_SCRIPT if config.encrypted_transport else None,
+        uninstall=not config.encrypted_transport,
+    )
     app.asgi_app = _runtime.ShutdownAwareAsgi(  # type: ignore[method-assign,assignment]  # ty: ignore[invalid-assignment]
         pytilpack.quart.ProxyFix(app), state.shutdown_requested
     )

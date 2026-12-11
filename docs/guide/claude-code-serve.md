@@ -163,6 +163,34 @@ HTTPSと認証を備えたリバースプロキシ経由でWI画面を開いた�
 - 注意: ロック画面や外部配信サービスを通るため、通知本文にWIのタイトル・対象リポジトリ・本文は含めない。
   購読が失効した場合はWI画面で再購読する（未購読端末では開いているWI画面の従来通知を使える）
 
+### 通信をアプリケーション層でも暗号化する
+
+`atk serve`とブラウザーの間の要求と応答を、HTTPSの暗号化に重ねてアプリケーション層でも暗号化できる。
+HTTPSとリバースプロキシの認証は置き換えず、それらと併用する。
+暗号化には[pytilpackの`EncryptedTransport`](https://ak110.github.io/pytilpack/guide/encrypted-transport/)を使い、既定は無効である。
+
+1. `atk serve`が動くホストの設定`serve_encrypted_transport`を`true`にする（設定画面でそのホストの行を変えるか、そのホストで`atk config set serve_encrypted_transport true`）
+2. 次回の`atk serve`起動から有効になる（常駐させている端末ではそのサービスを再起動する）
+
+- 設定の対象: 設定はブラウザーごとではなく、そのホストで動く`atk serve`に掛かり、そのサーバーを開く全てのブラウザーに及ぶ。
+  ブラウザーのService Workerを使うため、HTTPSか`127.0.0.1`・`localhost`で開いた画面でだけ表示できる。
+  HTTPで別のホスト名から開くブラウザーが1つでもあるサーバーでは有効にしない
+- リバースプロキシ経由の前提: 暗号化した要求は前置きの下の`__transport`（前置きが無ければ`/__transport`）へPOSTで送る。
+  プロキシが認証にCookieを使う場合、そのCookieのPathが前置き（または`/`）でなければ`__transport`へ届かず、画面を開けない
+- 守られる範囲: 暗号化した通信の確立後の要求のパス・クエリ・本文と、応答の本文（WI・計画・セッションの内容と、開いている画面への更新通知を含む）。
+  接続先のホスト名、最初のアクセスのURL、Cookie、通信量と時刻は暗号化されない（詳細はpytilpackの文書の「保護の範囲」）
+- 前提と限界: 起動用のページとService Workerのスクリプトを配信する通信が途中で書き換えられると保護されないため、その配信を守るHTTPSは引き続き要る。
+  再送の防止は行わず、WebSocketは対象外である（詳細は[pytilpackの文書の「限界」](https://github.com/ak110/pytilpack/blob/v1.56.2/docs/guide/encrypted-transport.md#限界)）
+- Web Push: 画面を閉じていても届く通知は外部の配信サービスを通るため、この暗号化の対象ではない（通知の本文に内容を含めないのは[前節](#wi画面を閉じていても通知を受け取る)のとおり）。
+  有効・無効を切り替えると各ブラウザーの通知用のService Workerが入れ替わるため、WI画面に「閉じていても通知する」が出たら押して購読し直す
+- 鍵: `atk config get state_dir`配下の`serve/secret_key`に作り、再起動や有効・無効の切り替えでも同じ鍵を使う
+- 画面を開けなくなった時: 設定画面を使わず、`atk serve`が動くホストで次の順に戻す。
+  1. `atk serve`を起動する環境に環境変数`AGENT_TOOLKIT_CONFIG_SERVE_ENCRYPTED_TRANSPORT`が無いか確かめる（環境変数は保存値より優先される）。
+     常駐サービス（Linuxの`atk-serve.service`）では`systemctl --user cat atk-serve.service`と`systemctl --user show-environment`で、手動で起動する場合は起動するシェルで確かめ、あれば外すか`false`にする
+  2. `atk config set serve_encrypted_transport false`を実行する
+  3. `atk serve`を起動し直す（常駐サービスでは`systemctl --user restart atk-serve.service`。unitを変えた時は先に`systemctl --user daemon-reload`）
+  4. ブラウザーにエラー画面が出たら「再読み込み」を押すと通常の表示に戻る
+
 ### WIに検証の画像やログを添付する
 
 `atk wi attach <WIファイル名> <パス>...`で添付し、`atk wi attachments <WIファイル名>`で一覧できる。

@@ -69,6 +69,14 @@ function createStream(path, limit) {
   };
 }
 
+// 暗号化した通信では、このworkerの要求がService Workerを経由しないブラウザだと要求が拒否される。 pyfltr: allow-comment
+// 購読の前に1回確かめ、届かなければページ側の接続へ切り替えるよう伝える（平文へは切り替えない）。 pyfltr: allow-comment
+let reachable;
+function checkReachable() {
+  reachable ??= fetch(self.location.href, {cache: "no-store"}).then(response => response.ok, () => false);
+  return reachable;
+}
+
 self.addEventListener("connect", ({ports: [port]}) => {
   let stream;
   function detach() {
@@ -78,18 +86,23 @@ self.addEventListener("connect", ({ports: [port]}) => {
   }
   port.addEventListener("message", ({data: request}) => {
     if (!Array.isArray(request)) return;
-    const [action, path, limit] = request;
+    const [action, path, limit, encrypted] = request;
     if (action === "close") {
       detach();
       port.close();
     }
     else if (action === "retry") stream?.reconnect();
     else if (action === "subscribe" && !stream && paths.has(path) && Number.isFinite(limit) && limit > 0) {
-      if (!streams.has(path)) streams.set(path, createStream(path, limit));
-      stream = streams.get(path);
-      stream.attach(port);
+      if (!encrypted) subscribe(path, limit);
+      else void checkReachable().then(ok => ok ? subscribe(path, limit) : port.postMessage(["unsupported", ""]));
     }
   });
+  function subscribe(path, limit) {
+    if (stream) return;
+    if (!streams.has(path)) streams.set(path, createStream(path, limit));
+    stream = streams.get(path);
+    stream.attach(port);
+  }
   port.addEventListener("close", detach, {once: true});
   port.start();
 });

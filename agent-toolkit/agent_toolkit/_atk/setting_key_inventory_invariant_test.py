@@ -76,6 +76,10 @@ _SETTING_USES = {
         "この端末でprocess-loopを常駐させ、再起動後も自動で起動する",
     ),
     "serve_host": ("serve.configとserve.commandの待受設定", "アクセスを許す待受アドレスを決める"),
+    "serve_encrypted_transport": (
+        "serve.configとserve.appのEncryptedTransport",
+        "HTTPSに重ねてアプリケーション層でも通信を暗号化する端末を選ぶ",
+    ),
     "serve_installed": ("serve.cliのversions", "未導入のホストではatk serveの版の照合を省く"),
     "serve_port": ("serve.configとserve.commandの待受設定", "同じホストの起動済みサービスとポートを分ける"),
     "remote_hosts": ("serveのリモート計画・セッション・設定", "この端末から扱うSSH接続先を指定する"),

@@ -126,6 +126,7 @@ def serve_default_port(platform: str | None = None) -> int:
 
 SERVE_KEY_DEFAULTS = {
     "serve_host": "127.0.0.1",
+    "serve_encrypted_transport": "false",
     "serve_installed": "true",
     "serve_port": str(serve_default_port()),
     "remote_hosts": "[]",
@@ -204,6 +205,7 @@ HOST_SETTING_REASONS = {
     "dotfiles_mode": "端末の役割に応じた導入範囲のため",
     PROCESS_LOOP_SERVICE_SETTING: "process-loopを常駐させる端末を1台に選ぶため",
     "serve_host": "各端末の待受アドレスと到達を許す範囲のため",
+    "serve_encrypted_transport": "画面を開くURLが安全な文脈（HTTPSかlocalhost）かが端末ごとに異なるため",
     "serve_installed": "サービスの導入有無が端末ごとに異なるため",
     "serve_port": "端末ごとの使用状況とポート転送時の衝突を避けるため",
     "remote_hosts": "接続元ごとにSSHの別名の対応先と許す接続が異なるため",
@@ -452,6 +454,7 @@ def parse_agents_concurrency(value: str) -> tuple[str, float] | None:
 
 
 SETTING_CHOICES = {
+    "serve_encrypted_transport": ("true", "false"),
     "serve_installed": ("true", "false"),
     "dotfiles_mode": ("full", "minimal"),
     PROCESS_LOOP_SERVICE_SETTING: ("true", "false"),
@@ -523,6 +526,10 @@ _SETTING_DESCRIPTIONS = {
         "有効にすると保存時に起動し、PCの再起動後も自動で起動する。端末から既に動いている時は保存できない"
     ),
     "serve_host": "ブラウザーから接続するサーバーの待受アドレス",
+    "serve_encrypted_transport": (
+        "ブラウザーとの通信を、HTTPSに重ねてアプリケーション層でも暗号化するか（HTTPSと認証は置き換えない）。"
+        "HTTPSか127.0.0.1・localhostで開いた画面でだけ使える"
+    ),
     "serve_installed": "この端末のatk serveを稼働バージョンの照合に含めるか",
     "serve_port": "ブラウザーから接続するサーバーの待受ポート",
     "remote_hosts": "設定・処理対象WI一覧・エージェント・セッションのSSH接続先",
