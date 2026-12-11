@@ -2,10 +2,11 @@
 
 import os
 import pathlib
+import subprocess
+import sys
 
 import pytest
 
-from agent_toolkit._hooks import git_commit_msg
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
@@ -45,14 +46,21 @@ def test_check_only_rejects_message_violations_from_composed_candidate(tmp_path,
     assert "書式に誤り" in stderr and "trailer`として読まれない" in stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
 
-    environment = {
-        **os.environ,
-        "GIT_DIR": git_repository.git_output(source, "rev-parse", "--absolute-git-dir"),
-        "GIT_WORK_TREE": str(source),
-    }
-    refs = f"HEAD {head} refs/heads/main {base}\n".encode()
-    assert git_commit_msg._check_push(refs, environment) == 1  # noqa: SLF001  # pylint: disable=protected-access
-    push_output = capsys.readouterr().err
+    plugin = pathlib.Path(__file__).resolve().parents[2]
+    hook = plugin / "agent_toolkit/_hooks/git_commit_msg.py"
+    refs = f"HEAD {head} refs/heads/main {base}\n"
+    pushed = subprocess.run(
+        [sys.executable, str(hook), str(tmp_path / "hooks"), "pre-push", str(source), "publication", str(remote)],
+        input=refs,
+        text=True,
+        encoding="utf-8",
+        capture_output=True,
+        check=False,
+        timeout=30,
+        env={**os.environ, "PYTHONPATH": str(plugin), "CODEX_THREAD_ID": "test"},
+    )
+    assert pushed.returncode == 1, pushed.stderr
+    push_output = pushed.stderr
     notes = [line for line in stderr.splitlines() if line.startswith("- ")]
     assert len(notes) == 2
     assert notes == [line for line in push_output.splitlines() if line.startswith("- ")]
