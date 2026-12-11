@@ -13,7 +13,7 @@ import filelock
 from agent_toolkit._atk.loop import message_box, retention
 from agent_toolkit._atk.loop.supervisor_audit import Audits
 from agent_toolkit._atk.wi import uwi_answers
-from agent_toolkit._common import quota_failure, runtime_inserted
+from agent_toolkit._common import delivery_diagnostic, quota_failure, runtime_inserted
 from agent_toolkit._common.atomic_file import atomic_write
 
 
@@ -94,6 +94,8 @@ class Inbox(Audits):
                 }
                 if isinstance(row.get("next_action"), str) and row["next_action"]:
                     item["next_action"] = row["next_action"]
+                if isinstance(diagnostic := row.get(delivery_diagnostic.JOURNAL_KEY), Mapping) and diagnostic:
+                    item["diagnostic"] = dict(diagnostic)
                 if notices := self._keep_body(entry["seq"], row.get("notice_path"), suffix="-notices"):
                     item["notices"] = notices
                 if improvements := _improvement_count(item["body"], notices):

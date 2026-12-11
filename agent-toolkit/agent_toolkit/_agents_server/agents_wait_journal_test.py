@@ -120,6 +120,25 @@ def test_the_next_action_of_an_end_is_recorded_for_the_supervisor(wait_environme
     assert entries[0]["row"]["next_action"] == rows[0]["next_action"]
 
 
+def test_failed_end_records_only_the_masked_delivery_diagnostic(wait_environment, tmp_path, capsys):
+    """失敗の終了は、配送の判断に要る項目だけを待機記録に残し、例外の文面と本文は残さない。  pyfltr: allow-comment"""
+    _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
+    error = {
+        "message": "Codex App Server is not running: token=sk-test-secret-value-1234567890",
+        "exceptionType": "RequestNotSentError",
+        "requestNotSent": True,
+    }
+    _publish(wait_environment, "session-1", status="failed", agent_message="", error=error)
+
+    code, rows = _wait(capsys)
+    assert code == 0
+    assert rows[0]["status"] == "failed"
+    journal = wait_journal.journal_path("root-session", tmp_path)
+    row = wait_journal.entries(journal)[0]["row"]
+    assert row["delivery_diagnostic"] == {"exceptionType": "RequestNotSentError", "requestNotSent": True}
+    assert "message" not in row and "sk-test-secret" not in journal.read_text(encoding="utf-8")
+
+
 def test_notice_is_announced_once_and_its_body_is_not_recorded(wait_environment, tmp_path, capsys):
     _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
     notices = wait_environment.parent / "notices"

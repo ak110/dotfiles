@@ -13,6 +13,7 @@ from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import state
 from agent_toolkit._agents_server.codex_protocol import AppServerError
+from agent_toolkit._common import state_paths
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, install_backend
 from agent_toolkit._testing.helpers import delivery_payload
 
@@ -22,6 +23,28 @@ pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots", "agents_server
 
 _SESSION = "thread-saved"
 _DELIVERY = "save-1"
+
+
+@pytest.mark.asyncio
+async def test_caller_leaving_at_cleanup_does_not_withdraw_an_accepted_ticket(monkeypatch: pytest.MonkeyPatch) -> None:
+    pending = state.ResumePrompt("保存開始")
+    ticket = pending.initial_ticket
+    observed: list[str] = []
+    pending.watch(ticket, observed.append)
+    gather = asyncio.gather
+
+    def cancel_at_cleanup(*tasks, **kwargs):
+        pending.cancel(ticket)
+        return gather(*tasks, **kwargs)
+
+    async def accepted(_prompt: str) -> None:
+        pass
+
+    with monkeypatch.context() as patch:
+        patch.setattr(asyncio, "gather", cancel_at_cleanup)
+        await pending.deliver(accepted)
+    assert observed == ["delivered"]
+    assert pending.delivery == "reply_started"
 
 
 class _GatedClient(FakeCodexClient):
@@ -66,6 +89,7 @@ async def _abandon(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, client: _GatedClient
 ) -> server_manager.AgentsServerManager:
     """再開が止まった要求に達した時点で呼び出し元を去らせ、止めた要求を解放して台帳の確定を待つ。  pyfltr: allow-comment"""
+    assert pathlib.Path.home().is_relative_to(tmp_path) and state_paths.state_dir().is_relative_to(tmp_path)
     manager = server_manager.AgentsServerManager()
     await manager.__aenter__()
     backend = subject.AppServerManager(manager.sessions, manager._condition)

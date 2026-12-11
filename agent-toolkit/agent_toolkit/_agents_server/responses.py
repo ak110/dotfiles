@@ -11,6 +11,7 @@ from uuid import UUID
 
 from agent_toolkit._agents_server import (
     codex_resume_state,
+    delivery_records,
     handoff_next_action,
     manager_base,
     notice_inbox,
@@ -186,6 +187,8 @@ def public_send_message_response(response: Mapping[str, Any], *, recipient: str 
     if response.get("delivery_evidence"):
         public["delivery_evidence"] = response["delivery_evidence"]
     next_action = REPLY_NEXT_ACTIONS.get(response["delivery"])
+    if (response.get("delivery_evidence") or {}).get("mark") == "not_delivered":
+        next_action = delivery_records.RESEND_ACTION
     error = response.get("error")
     if (
         response["delivery"] == "reply_failed"
@@ -464,6 +467,8 @@ class ManagerResponses(manager_base.ManagerBase):
             raise
         delivery = pending.delivery
         response: dict[str, Any] = {"delivery": delivery, "label": session.label}
+        if delivery == "reply_failed" and isinstance(session.error, dict) and session.error.get("requestNotSent") is True:
+            response["error"] = {"requestNotSent": True}
         if (
             delivery == "reply_failed"
             and isinstance(session.error, dict)

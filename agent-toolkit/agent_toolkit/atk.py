@@ -326,7 +326,7 @@ def _dispatch_wi(invocation: _Invocation) -> int:
         server = _loop_children.AgentsServer(
             ensure=lambda caller: _service_forward.ensure_service(caller, _loop_children.PLUGIN_ROOT),
             journal=lambda root: _wait_journal.entries(_wait_journal.journal_path(root)),
-            delivery=lambda root, session, ident: _delivery_records.DeliveryRecords.under(root, None).known(session, ident),
+            delivery=lambda root, session, ident: _delivery_records.DeliveryRecords.under(root, None).receipt(session, ident),
             scope=lambda caller: _service_transport.current_scope(caller, _loop_children.PLUGIN_ROOT),
             backlog=lambda root, writer: _wait_origins.writer_backlog(root, writer),
         )

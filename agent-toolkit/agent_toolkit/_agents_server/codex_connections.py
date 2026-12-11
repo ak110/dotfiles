@@ -152,8 +152,6 @@ class CodexConnectionsMixin:
         try:
             return client, await self._resume_thread(session, client, writer_session_id)
         except RequestNotSentError as error:
-            if session.turn_start_sent:
-                raise
             _LOG.warning(
                 "保持したCodex接続が送出前に失敗したため、新しい接続で再開をやり直します: session=%s error=%s",
                 session.session_id,

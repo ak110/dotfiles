@@ -22,6 +22,14 @@ from agent_toolkit._common.atomic_file import atomic_write
 Mark = Literal["reserved", "accepted", "unconfirmed", "not_delivered"]
 _MARKS = frozenset({"reserved", "accepted", "unconfirmed", "not_delivered"})
 _ACCEPTED = frozenset({"reply_started", "steered"})
+RESEND_ACTION = "同じ本文と配送IDで`send_message`を再実行する"
+_CHECK_ACTION = "同じ指示を再送せず、`show`と`atk agents wait`で受理の根拠を確認する"
+_RECEIPT_ACTION = {
+    "accepted": "同じ指示を再送せず、`atk agents wait`で結果を受け取る",
+    "not_delivered": RESEND_ACTION,
+    "unconfirmed": _CHECK_ACTION,
+    "reserved": _CHECK_ACTION,
+}
 
 
 class DeliveryRecords:
@@ -68,6 +76,19 @@ class DeliveryRecords:
             return None
         return {key: value[key] for key in ("stage", "reason") if isinstance(value.get(key), str)}
 
+    def receipt(self, session_id: str, delivery_id: str) -> dict[str, str] | None:
+        """状態を変えずに確定区分・根拠・次の操作を返す。  pyfltr: allow-comment"""
+        marks = self._read(session_id)
+        return self._receipt(marks[delivery_id]) if delivery_id in marks else None
+
+    @classmethod
+    def _receipt(cls, value: object) -> dict[str, str]:
+        mark = cls._mark(value)
+        receipt = {"mark": mark, "next_action": _RECEIPT_ACTION[mark]}
+        if isinstance(value, dict):
+            receipt.update({key: value[key] for key in ("stage", "reason") if isinstance(value.get(key), str)})
+        return receipt
+
     def reserve(self, session_id: str, delivery_id: str, *, attempt: str | None = None) -> Mark | None:
         with self._lock(session_id):
             marks = self._read(session_id)
@@ -88,11 +109,11 @@ class DeliveryRecords:
         attempt: str | None = None,
         stage: str | None = None,
         reason: str | None = None,
-    ) -> None:
+    ) -> dict[str, str] | None:
         with self._lock(session_id):
             marks = dict(self._read(session_id))
             if attempt is not None and marks.get(delivery_id) != self._reservation(attempt):
-                return
+                return None
             mark: str | None = None
             if delivery in _ACCEPTED:
                 mark = "accepted"
@@ -107,6 +128,7 @@ class DeliveryRecords:
             else:
                 marks[delivery_id] = mark
             self._write(session_id, marks)
+            return self._receipt(marks[delivery_id]) if mark is not None else None
 
     def _path(self, session_id: str) -> pathlib.Path | None:
         return None if self.directory is None else self.directory / f"{session_id}.json"

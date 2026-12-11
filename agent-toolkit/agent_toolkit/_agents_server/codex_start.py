@@ -462,7 +462,7 @@ class CodexStartMixin:
                 await self._mark_turn_start_ambiguous(session, exc, client)
             else:
                 prompt.record_delivery("reply_failed")
-                await self._mark_failed(session, exc)
+                await self._mark_failed(session, exc, followup=True)
         await session.drain_registration()
         return session
 

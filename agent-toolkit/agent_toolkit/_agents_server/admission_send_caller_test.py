@@ -57,7 +57,9 @@ async def test_send_message_dropped_when_caller_leaves_before_admission(
         await _leave_before_admission(manager, state_root, session.session_id, "d-1")
         await asyncio.sleep(0.1)
         assert backend.send_calls == 0
-        assert manager._deliveries().known(session.session_id, "d-1") is None
+        receipt = manager._deliveries().receipt(session.session_id, "d-1")
+        assert receipt is not None and receipt["mark"] == "not_delivered"
+        assert receipt["stage"] == "before_admission" and receipt["reason"] and receipt["next_action"]
 
         resent = await manager.send_message(session.session_id, "続行", delivery_id="d-1")
         again = await manager.send_message(session.session_id, "続行", delivery_id="d-1")
@@ -118,4 +120,5 @@ async def test_send_message_to_released_session_dropped_when_caller_leaves_befor
         await asyncio.sleep(0.1)
         assert resumed == 0
         assert session.session_id in manager.expired_sessions
-        assert manager._deliveries().known(session.session_id, "d-3") is None
+        receipt = manager._deliveries().receipt(session.session_id, "d-3")
+        assert receipt is not None and receipt["mark"] == "not_delivered" and receipt["stage"] == "before_admission"

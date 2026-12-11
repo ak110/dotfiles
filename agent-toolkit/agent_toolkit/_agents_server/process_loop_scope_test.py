@@ -183,8 +183,8 @@ def test_wake_checks_the_existing_receipt_without_sending_again(
     assert records.reserve("orch", "before-send", attempt="attempt") is None
     records.not_delivered("orch", "before-send", "attempt")
 
-    def delivery(root: str, session: str, ident: str) -> str | None:
-        return delivery_records.DeliveryRecords.under(root, tmp_path).known(session, ident)
+    def delivery(root: str, session: str, ident: str) -> dict[str, str] | None:
+        return delivery_records.DeliveryRecords.under(root, tmp_path).receipt(session, ident)
 
     server = children.AgentsServer(
         ensure=lambda _caller: pytest.fail("照会から起動しない"),
@@ -257,8 +257,8 @@ async def test_manager_receipt_controls_which_pending_wake_can_be_retried(
                 raise subprocess.TimeoutExpired(args, 180)
             return response
 
-        def delivery(root: str, recipient: str, ident: str) -> str | None:
-            return delivery_records.DeliveryRecords.under(root, tmp_path).known(recipient, ident)
+        def delivery(root: str, recipient: str, ident: str) -> dict[str, str] | None:
+            return delivery_records.DeliveryRecords.under(root, tmp_path).receipt(recipient, ident)
 
         monkeypatch.setattr(children, "atk", command)
         with children.bind_agents_server(

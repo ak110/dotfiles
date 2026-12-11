@@ -102,7 +102,7 @@ class AgentsServer:
 
     ensure: Callable[[CallerContext], object]
     journal: Callable[[str], Iterable[dict[str, Any]]]
-    delivery: Callable[[str, str, str], str | None]
+    delivery: Callable[[str, str, str], dict[str, str] | None]
     scope: Callable[[CallerContext], str]
     """呼出元が今つながる管理領域の値（通常領域は`service_distribution.NORMAL_SCOPE`）。  pyfltr: allow-comment"""
     backlog: Callable[[str, str], tuple[str, ...]]

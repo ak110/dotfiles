@@ -361,6 +361,42 @@ def test_notice_collected_with_the_end_is_delivered_once_with_both_bodies(tmp_pa
     assert len(ops.sent) == 1
 
 
+def test_failed_end_with_an_empty_body_carries_only_its_own_delivery_diagnostic(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """本文が空の失敗でも、その担当の配送判断の診断だけを終了の項目で届け、他の会話の診断を混ぜない。  pyfltr: allow-comment"""
+    supervisor, orchestrator = _started(tmp_path, ops)
+    empty = tmp_path / "worker.md"
+    empty.write_text("", encoding="utf-8")
+    diagnostics = {
+        "worker": {"exceptionType": "RequestNotSentError", "requestNotSent": True},
+        "reviewer": {"exceptionType": "AppServerError", "codexErrorInfo": "other"},
+    }
+    for seq, (session, recipient) in enumerate((("worker", supervisor.supervisor_id), ("reviewer", "lane-worker")), 1):
+        ops.seq = seq
+        ops.entries.append(
+            {
+                "seq": seq,
+                "keys": [f"end:{session}:2:turn-2"],
+                "recipient": recipient,
+                "row": {
+                    "session_id": session,
+                    "status": "failed",
+                    "agent_message_path": str(empty),
+                    "delivery_diagnostic": diagnostics[session],
+                },
+            }
+        )
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    assert len(ops.sent) == 1
+    sent = ops.sent[0][1]
+    assert _ids(sent) == ["end-1"]
+    assert (
+        '失敗の診断（同じ追送を再送してよいかの判断に使う）: {"exceptionType": "RequestNotSentError", "requestNotSent": true}'
+        in sent
+    )
+    assert "codexErrorInfo" not in sent
+
+
 def test_rows_other_than_turn_ends_only_advance_the_read_position(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     """スーパーバイザー宛てでも、API再試行の通知など終了でない行では起こさない。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)

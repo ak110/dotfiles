@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import pathlib
 from collections.abc import Callable
 from typing import Any, cast
@@ -10,8 +11,9 @@ import pytest
 
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import state
-from agent_toolkit._agents_server.codex_protocol import AppServerError, RequestNotSentError
+from agent_toolkit._agents_server import responses, state
+from agent_toolkit._agents_server.codex_protocol import AppServerError, RequestNotSentError, TurnStartNotSentError
+from agent_toolkit._common import delivery_diagnostic, state_paths
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, install_backend
 from agent_toolkit._testing.helpers import delivery_payload
 
@@ -66,7 +68,9 @@ async def _resume(
     fresh: list[FakeCodexClient],
     *,
     delivery_id: str | None = None,
+    retained: bool = False,
 ) -> tuple[server_manager.AgentsServerManager, dict[str, Any]]:
+    assert pathlib.Path.home().is_relative_to(tmp_path) and state_paths.state_dir().is_relative_to(tmp_path)
     manager = server_manager.AgentsServerManager()
     await manager.__aenter__()
     backend = subject.AppServerManager(manager.sessions, manager._condition)
@@ -79,9 +83,17 @@ async def _resume(
     monkeypatch.setattr(backend, "_ensure_client", ensure_client)
     install_backend(manager, "codex", backend)
     backend._clients[_SESSION] = cast(Any, held)
-    manager.expired_sessions[_SESSION] = state.SessionResumeState(
-        session_id=_SESSION, cwd=str(tmp_path), model="gpt-test", effort="high", engine="codex"
-    )
+    if retained:
+        session = state.SessionState(_SESSION, str(tmp_path), model="gpt-test", effort="high", engine="codex")
+        session.record_turn_started("prior-turn")
+        session.record_turn_completed()
+        session.status = "completed"
+        assert session.turn_start_sent
+        manager.sessions[_SESSION] = session
+    else:
+        manager.expired_sessions[_SESSION] = state.SessionResumeState(
+            session_id=_SESSION, cwd=str(tmp_path), model="gpt-test", effort="high", engine="codex"
+        )
     response = await manager.send_message(_SESSION, "保存開始", delivery_id=delivery_id)
     return manager, response
 
@@ -92,12 +104,38 @@ def _delivered(client: FakeCodexClient) -> list[str]:
 
 
 @pytest.mark.asyncio
-async def test_stale_held_connection_is_replaced_and_the_instruction_arrives_once(
+async def test_retained_session_preserves_unsent_turn_start_receipt(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    client = FakeCodexClient()
+    request = client.request
+
+    async def reject_turn_start(method, params=None, **kwargs):
+        if method == "turn/start":
+            raise TurnStartNotSentError("送出前の拒否")
+        return await request(method, params, **kwargs)
+
+    monkeypatch.setattr(client, "request", reject_turn_start)
+    manager, response = await _resume(monkeypatch, tmp_path, client, [], delivery_id="save-1", retained=True)
+    try:
+        public = responses.public_send_message_response(response)
+        receipt = manager._deliveries().receipt(_SESSION, "save-1")
+        assert receipt == public["delivery_evidence"]
+        assert receipt is not None and (receipt["mark"], receipt["stage"]) == ("not_delivered", "before_send")
+        assert receipt["reason"] and public["next_action"] == receipt["next_action"]
+        assert _delivered(client) == []
+    finally:
+        await manager.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retained", [False, True], ids=["released", "retained"])
+async def test_stale_held_connection_is_replaced_and_the_instruction_arrives_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, retained: bool
 ) -> None:
     """保持接続が送出前に失敗した時は、新しい接続で同じ会話を再開し、指示を1回だけ届ける。  pyfltr: allow-comment"""
     held, fresh = _StaleClient(), FakeCodexClient()
-    manager, response = await _resume(monkeypatch, tmp_path, held, [fresh], delivery_id="save-1")
+    manager, response = await _resume(monkeypatch, tmp_path, held, [fresh], delivery_id="save-1", retained=retained)
     try:
         assert response["delivery"] == "reply_started"
         assert held.requests == [] and held.attempted and held.closed
@@ -120,6 +158,14 @@ async def test_reconnect_failure_before_send_allows_a_resend_with_the_same_deliv
     try:
         assert response["delivery"] == "reply_failed"
         assert held.requests == [] and retry.requests == []
+        error = manager.sessions[_SESSION].error
+        assert isinstance(error, dict)
+        assert (error["exceptionType"], error["requestNotSent"]) == ("RequestNotSentError", True)
+        public = responses.public_send_message_response(response)
+        receipt = manager._deliveries().receipt(_SESSION, "save-1")
+        assert receipt == public["delivery_evidence"]
+        assert receipt is not None and (receipt["mark"], receipt["stage"]) == ("not_delivered", "before_send")
+        assert receipt["reason"] and public["next_action"] == receipt["next_action"]
         assert recovered.requests == []
         resent = await manager.send_message(_SESSION, "保存開始", delivery_id="save-1")
         assert resent["delivery"] == "reply_started"
@@ -137,9 +183,26 @@ async def test_response_lost_after_send_is_not_retried_or_resent(
     manager, response = await _resume(monkeypatch, tmp_path, held, [], delivery_id="save-1")
     try:
         assert response["delivery"] == "reply_ambiguous"
+        assert response["delivery_evidence"]["stage"] == "after_send"
         assert _delivered(held) == ["保存開始"]
         again = await manager.send_message(_SESSION, "保存開始", delivery_id="save-1")
         assert again["delivery"] == "reply_ambiguous"
         assert _delivered(held) == ["保存開始"]
     finally:
         await manager.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["openai", "fixture-provider"])
+@pytest.mark.parametrize("followup", [False, True], ids=["initial", "followup"])
+async def test_delivery_diagnostic_is_for_followups_on_either_provider(
+    tmp_path: pathlib.Path, provider: str, followup: bool
+) -> None:
+    assert pathlib.Path.home().is_relative_to(tmp_path) and state_paths.state_dir().is_relative_to(tmp_path)
+    session = state.SessionState(
+        _SESSION, str(tmp_path), engine="codex", codex_model_provider=provider, codex_subscription_provider="openai"
+    )
+    async with subject.AppServerManager({}, asyncio.Condition()) as backend:
+        await backend._mark_failed(session, RequestNotSentError("送出前の診断本文"), followup=followup)
+    expected = {"exceptionType": "RequestNotSentError", "requestNotSent": True}
+    assert delivery_diagnostic.from_error(session.error) == (expected if followup else None)

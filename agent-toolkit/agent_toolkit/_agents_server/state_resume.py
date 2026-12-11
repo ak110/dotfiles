@@ -94,10 +94,11 @@ class ResumePrompt:
         current = self._current
         if current is None or current[0] != ticket:
             return
-        if self._sending != ticket:
-            self._settle(ticket, "withdrawn")
-        self._current = None
         current[2].set()
+        if self._sending == ticket:
+            return
+        self._settle(ticket, "withdrawn")
+        self._current = None
         self._signal_change()
 
     def close(self) -> None:
@@ -128,34 +129,31 @@ class ResumePrompt:
                     {delivery_task, cancellation_task},
                     return_when=asyncio.FIRST_COMPLETED,
                 )
-            except BaseException:
-                self._sending = None
-                self._settle(ticket, "interrupted")
-                delivery_task.cancel()
-                cancellation_task.cancel()
-                await asyncio.gather(delivery_task, cancellation_task, return_exceptions=True)
-                raise
-            self._sending = None
-            if delivery_task in done:
-                cancellation_task.cancel()
-                await asyncio.gather(cancellation_task, return_exceptions=True)
-                try:
-                    await delivery_task
-                except BaseException:
-                    self._settle(ticket, "interrupted")
-                    raise
+                if delivery_task not in done:
+                    delivery_task.cancel()
+                    await asyncio.gather(delivery_task, return_exceptions=True)
+                    if delivery_task.cancelled():
+                        continue
+                delivery_task.result()
                 self._settle(ticket, "delivered")
                 if self.context is not None:
                     self.deliveries.record(self.context)
                 self.record_delivery("reply_started")
-                if self._current is not None and self._current[0] == ticket:
-                    self._current = None
                 self._closed = True
-                self._signal_change()
                 return
-            self._settle(ticket, "interrupted")
-            delivery_task.cancel()
-            await asyncio.gather(delivery_task, return_exceptions=True)
+            except BaseException:
+                self._settle(ticket, "interrupted")
+                delivery_task.cancel()
+                await asyncio.gather(delivery_task, return_exceptions=True)
+                raise
+            finally:
+                self._settle(ticket, "interrupted")
+                self._sending = None
+                if self._current is current:
+                    self._current = None
+                self._signal_change()
+                cancellation_task.cancel()
+                await asyncio.gather(cancellation_task, return_exceptions=True)
 
     def _signal_change(self) -> None:
         changed = self._changed

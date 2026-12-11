@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -69,6 +70,8 @@ def item_line(item: Mapping[str, Any]) -> str:
             f"\n  同じ回収で届いた通知（返却の本文とは別）: {notices}"
             "\n  通知のファイルも読み、返却に無い事項（後から失敗したCIのjobなど）にも対処する。"
         )
+    if diagnostic := item.get("diagnostic"):
+        line += "\n  失敗の診断（同じ追送を再送してよいかの判断に使う）: " + json.dumps(diagnostic, ensure_ascii=False)
     if action := item.get("next_action"):
         line += "\n  次の操作（atk agents waitの案内）: " + str(action).replace("\n", "\n  ")
     return line + _improvement_note(item)
