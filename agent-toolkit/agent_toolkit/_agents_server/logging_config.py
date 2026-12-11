@@ -31,7 +31,7 @@ from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.next_action import next_action_line
 
-LOG_MAX_BYTES = 2 * 1024 * 1024
+LOG_MAX_BYTES = 8 * 1024 * 1024
 LOG_BACKUP_COUNT = 3
 
 INSTANCE_DIRECTORY_NAME = "agents-server-instances"

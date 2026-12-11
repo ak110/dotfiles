@@ -2,6 +2,8 @@ import asyncio
 import json
 import logging
 import pathlib
+import subprocess
+import sys
 
 import pytest
 
@@ -28,6 +30,45 @@ def test_configure_logging_reuses_handlers_and_rotation(
     logging_config.flush_logging()
     assert first.read_text(encoding="utf-8").count(message) == 1
     assert capsys.readouterr().err.count(message) == 1
+
+
+@pytest.mark.windows
+def test_writer_uses_current_log_after_another_process_rotates(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(logging_config, "LOG_MAX_BYTES", 1024)
+    logger = logging.getLogger("agent-toolkit.agents-server")
+    path = logging_config.configure_logging()
+    logger.info("parent-before %s", "a" * 400)
+    child = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import logging
+import pathlib
+import sys
+from agent_toolkit._agents_server import logging_config
+from agent_toolkit._common import state_paths
+
+state_paths.state_dir = lambda: pathlib.Path(sys.argv[1])
+logging_config.LOG_MAX_BYTES = 1024
+logging_config.configure_logging()
+logging.getLogger("agent-toolkit.agents-server").info("child-rotated %s", "b" * 700)
+logging_config.close_logging()
+""",
+            str(tmp_path),
+        ],
+        capture_output=True,
+        check=False,
+        timeout=20,
+    )
+    assert child.returncode == 0, child.stderr
+    logger.info("parent-after")
+    logging_config.flush_logging()
+    previous = (tmp_path / "agents-server.log.1").read_text(encoding="utf-8")
+    current = path.read_text(encoding="utf-8")
+    assert "parent-before" in previous and "parent-after" not in previous
+    assert "child-rotated" in current and "parent-after" in current
 
 
 def test_instance_diagnostics_independent_of_log_rotation(
