@@ -1,6 +1,6 @@
 # GitHub Actions
 
-本書は、GitHub Actionsのworkflowを書く・直す時と、CI・公開の構成を決める時に、GitHub Actionsに固有の誤りを避けて正しく保守しやすい成果物にするための基準と、その仕様と例を持つ。
+本書は、GitHub Actionsのworkflowを書く・直す時と、CI・公開の構成を決める時に、外部actionの固定、権限と秘密情報、並行実行と冪等性、破壊的な手順の事前検証を誤らないための基準と、その仕様と例を持つ。
 
 ## 検証と依存
 

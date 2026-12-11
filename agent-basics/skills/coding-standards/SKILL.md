@@ -4,7 +4,7 @@ user-invocable: false
 description: >
   コード・スクリプト・CI設定・Dockerfileを書く・直す・レビューする時、既存ファイルを編集・上書きする時と
   複数ファイルを機械変換する時、文字コード・改行・BOMを扱う時、依存とバージョンの指定を選ぶ・変える時、既存依存を整理する時に使う。
-  `.gitlab-ci.yml`を編集・確認する時とGitLab CIのキーワード仕様・lintの実行方法を参照する時、
+  `.gitlab-ci.yml`を編集・確認する時とGitLab CIのキーワード仕様・lintの実行方法を参照する時、私設GitLabへの`glab`の照会でTLS検証エラーが出た時、
   `import pytilpack`を含むコードを読み書きする時、pytilpackのAPI・CLIを参照する時、
   pytilpackへ依存するプロジェクトでPythonの汎用的な処理を新しく実装する時も使う。
 ---
@@ -24,7 +24,8 @@ description: >
 pytilpackへ依存するプロジェクトでPythonの汎用処理を新規実装する前は、対象にimportがなくても「pytilpack」を使う。
 Playwrightはtesting-standards、設計はdesign-standards、画面はui-ux-standardsが扱う。
 
-言語・ツールに固有の基準は対象ごとの参照資料にあり、次の表の時点か、その対象をレビューする前に読む。
+言語・ツールに固有の誤りを防ぐ基準は対象ごとの参照資料にある。
+対象のコードや設定を新しく書く時、既存のものを直す時、レビューする時は、次の表の時点で読む。
 
 | 対象 | 読む時点 | 参照資料 |
 | --- | --- | --- |
@@ -32,18 +33,18 @@ Playwrightはtesting-standards、設計はdesign-standards、画面はui-ux-stan
 | TypeScript（vitestを含む） | TypeScriptのコードとテストを書く・直す時 | `agent-basics:coding-standards/references/typescript.md` |
 | Rust | Rustのコードとテストを書く・直す時 | `agent-basics:coding-standards/references/rust.md` |
 | C# | C#のコードとテストを書く・直す時 | `agent-basics:coding-standards/references/csharp.md` |
-| Bash | シェルスクリプトを書く時、外部入力を扱うか削除をする時 | `agent-basics:coding-standards/references/bash.md` |
-| PowerShell | `.ps1`などを書く時、改行・BOMを決める時、COMを操作する時 | `agent-basics:coding-standards/references/powershell.md` |
-| Windowsバッチ | Windowsで動くスクリプトの方式（PowerShellかバッチか）を選ぶ時と、`.cmd`・`.bat`を書く時 | `agent-basics:coding-standards/references/windows-batch.md` |
+| Bash | Bashのスクリプトを書く・直す時（外部入力を扱う処理や削除を含む） | `agent-basics:coding-standards/references/bash.md` |
+| PowerShell | `.ps1`などを書く・直す時、改行・BOMを決める時、COMを操作する時 | `agent-basics:coding-standards/references/powershell.md` |
+| Windowsバッチ | Windowsで動くスクリプトの方式（PowerShellかバッチか）を選ぶ時と、`.cmd`・`.bat`を書く・直す時 | `agent-basics:coding-standards/references/windows-batch.md` |
 | Dockerfile | Dockerfileとコンテナーの実行設定を書く・直す時 | `agent-basics:coding-standards/references/dockerfiles.md` |
 | GitHub Actions | GitHub Actionsのworkflowを書く・直す時と、CI・公開の構成を決める時 | `agent-basics:coding-standards/references/github-actions.md` |
-| GitLab CI | `.gitlab-ci.yml`を編集・検証する時と、私設GitLabへの`glab`の照会がTLS検証エラーになった時 | `agent-basics:coding-standards/references/gitlab-ci.md` |
-| Alpine.js | Alpine.jsを使うかを選ぶ時と使う時 | `agent-basics:coding-standards/references/alpinejs.md` |
-| Tailwind CSS | Tailwind CSSの設定とクラスを書く時 | `agent-basics:coding-standards/references/tailwindcss.md` |
-| Svelte／SvelteKit | Svelte／SvelteKitのコンポーネントとload関数を書く時 | `agent-basics:coding-standards/references/svelte.md` |
-| React | Reactのコンポーネントを書く時 | `agent-basics:coding-standards/references/react.md` |
-| SQLAlchemy | SQLAlchemyで問い合わせを書く時 | `agent-basics:coding-standards/references/sqlalchemy.md` |
-| Drizzle ORM／Drizzle Kit | Drizzleのスキーマ・マイグレーション・クエリを書く時 | `agent-basics:coding-standards/references/drizzle.md` |
+| GitLab CI | `.gitlab-ci.yml`を書く・直す・検証する時と、私設GitLabへの`glab`の照会がTLS検証エラーになった時 | `agent-basics:coding-standards/references/gitlab-ci.md` |
+| Alpine.js | Alpine.jsを使うかを選ぶ時と、それを使うコードを書く・直す時 | `agent-basics:coding-standards/references/alpinejs.md` |
+| Tailwind CSS | Tailwind CSSの設定とクラスを書く・直す時 | `agent-basics:coding-standards/references/tailwindcss.md` |
+| Svelte／SvelteKit | Svelte／SvelteKitのコンポーネント・load関数・サーバー側の処理を書く・直す時 | `agent-basics:coding-standards/references/svelte.md` |
+| React | Reactのコンポーネントを書く・直す時 | `agent-basics:coding-standards/references/react.md` |
+| SQLAlchemy | SQLAlchemyで問い合わせや属性の更新を書く・直す時 | `agent-basics:coding-standards/references/sqlalchemy.md` |
+| Drizzle ORM／Drizzle Kit | Drizzleのスキーマ・マイグレーション・クエリを書く・直す時 | `agent-basics:coding-standards/references/drizzle.md` |
 
 ## 実装の共通基準
 
