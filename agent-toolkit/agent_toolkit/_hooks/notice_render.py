@@ -538,13 +538,6 @@ def user_output_invalid_reference(*, diagnostic: str) -> NoticeText:
     return NoticeText(diagnostic, templates.ASSEMBLY["USER_OUTPUT_INVALID_REFERENCE_FIX"])
 
 
-def git_commit_work_item_filename(*, filename: str) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["GIT_COMMIT_WORK_ITEM_FILENAME_BODY"].format(filename=filename),
-        templates.ASSEMBLY["GIT_COMMIT_WORK_ITEM_FILENAME_FIX"],
-    )
-
-
 def git_commit_guidance(*, violations: Sequence[NoticeText]) -> NoticeText:
     # 修正箇所を特定するには全項目が要る。長い場合は共通の出力制限で全文を保存する。  pyfltr: allow-comment
     return NoticeText(

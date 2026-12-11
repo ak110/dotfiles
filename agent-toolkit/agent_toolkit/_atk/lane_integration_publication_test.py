@@ -1,9 +1,11 @@
 """通常の統合の入口で合成候補の未公開コミットを検査する。pyfltr: allow-comment"""
 
+import os
 import pathlib
 
 import pytest
 
+from agent_toolkit._hooks import git_commit_msg
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
@@ -42,6 +44,21 @@ def test_check_only_rejects_message_violations_from_composed_candidate(tmp_path,
     assert first[:12] in stderr and second[:12] in stderr
     assert "書式に誤り" in stderr and "trailer`として読まれない" in stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == base
+
+    environment = {
+        **os.environ,
+        "GIT_DIR": git_repository.git_output(source, "rev-parse", "--absolute-git-dir"),
+        "GIT_WORK_TREE": str(source),
+    }
+    refs = f"HEAD {head} refs/heads/main {base}\n".encode()
+    assert git_commit_msg._check_push(refs, environment) == 1  # noqa: SLF001  # pylint: disable=protected-access
+    push_output = capsys.readouterr().err
+    notes = [line for line in stderr.splitlines() if line.startswith("- ")]
+    assert len(notes) == 2
+    assert notes == [line for line in push_output.splitlines() if line.startswith("- ")]
+    code, outcome, stderr = _invoke(capsys, *args, "--check-only", "--no-merge")
+    assert code == 0, stderr
+    assert outcome["publication_commit_format"]["status"] == "not_applicable"
 
     git_repository.run_git(repo, "update-ref", "refs/remotes/publication/main", second)
     code, outcome, stderr = _invoke(capsys, *args, "--check-only")

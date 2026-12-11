@@ -14,7 +14,7 @@ from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk import plans_wi_review, selection_validation
-lazy from agent_toolkit._hooks.git_commit_msg import verify_publication_candidate
+lazy from agent_toolkit._git.commit_format import verify_publication_candidate
 
 
 def _update_target(
