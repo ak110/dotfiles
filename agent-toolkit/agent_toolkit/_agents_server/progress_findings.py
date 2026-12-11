@@ -295,6 +295,42 @@ class ScopeEvidence:
     assignment: CheckStatus
     available_wis: tuple[str, ...] | None
     overruns: tuple[tuple[Overrun, ...], tuple[str, ...]] | None
+    scheduled_observations: frozenset[str] = frozenset()
+    observation_deadlines: tuple[tuple[str, str], ...] = ()
+
+
+def observation_deadlines(
+    scope: RepositorySnapshot, assigned: progress_evidence.Assignments, observations: frozenset[str], now: float
+) -> tuple[frozenset[str], tuple[tuple[str, str], ...]]:
+    from functools import partial  # pylint: disable=import-outside-toplevel
+
+    from agent_toolkit._agents_server import progress_history  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi import constants, observation_record  # pylint: disable=import-outside-toplevel
+
+    scheduled = set()
+    problems = []
+    for path, _, text, state, _kind in scope.entries:
+        if (
+            state != constants.WI_STATE_PROCESSING
+            or path.name not in observations
+            or assigned.for_wi(scope.repository.key, path.name) is not True
+        ):
+            continue
+        lines = observation_record.latest_lines(text) or ()
+        if next((line.rstrip() for line in lines if line.strip()), "") != constants.OBSERVATION_ONLY_RESUME_LINE:
+            continue
+        value = progress_history.evidence_field(lines, "確認期限")
+        deadline = progress_history.checked(partial(progress_history.read_timestamp, value, now, future=True), None)
+        if deadline is not None and now < deadline:
+            scheduled.add(path.name)
+        else:
+            reason = (
+                "expired"
+                if deadline is not None
+                else ("invalid" if any(line.startswith("- 確認期限:") for line in lines) else "missing")
+            )
+            problems.append((path.name, reason))
+    return frozenset(scheduled), tuple(sorted(problems))
 
 
 def inspect_scope(
@@ -309,6 +345,7 @@ def inspect_scope(
     key = scope.repository.key
     selected = frozenset(name for target, name in assigned.observation_only if target == key)
     observations = frozenset(listing.recorded_observation_wis(scope, selected=selected))
+    scheduled_observations, deadline_problems = observation_deadlines(scope, assigned, observations, now)
     reflections = progress_evidence_lifecycle.read_reflections(scope, observations, now)
     ready = set(scope.readiness.ready).intersection(entry[0].name for entry in scope.candidates)
     unassigned = {
@@ -332,7 +369,8 @@ def inspect_scope(
             now,
             selection=frozenset(assigned.selection),
             completed=frozenset(wi for wi, (reflected, _, _) in reflections.items() if reflected is True),
-            waiting=frozenset(
+            waiting=scheduled_observations
+            | frozenset(
                 wi
                 for wi, (_, waiting, available) in reflections.items()
                 if waiting is True or (available is not None and available > now)
@@ -356,7 +394,18 @@ def inspect_scope(
             )
             if not available and any((key, wi) not in assigned.writes for wi in unassigned):
                 available = None
-    return ScopeEvidence(observations, reflections, ready, unassigned, live_lanes, assignment, available, overruns)
+    return ScopeEvidence(
+        observations,
+        reflections,
+        ready,
+        unassigned,
+        live_lanes,
+        assignment,
+        available,
+        overruns,
+        scheduled_observations,
+        deadline_problems,
+    )
 
 
 def classify_new_wis(rows: Sequence[NewWorkItem]) -> tuple[list[NewWorkItem], list[NewWorkItem], list[NewWorkItem]]:
