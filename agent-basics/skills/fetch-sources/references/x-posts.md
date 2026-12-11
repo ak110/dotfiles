@@ -43,17 +43,56 @@ jq -e 'select(.code == 200 and (.status | type == "object")) | .status |
 ## 投稿者のスレッドの取得例
 
 `/2/status/<投稿ID>`は親の投稿だけを返し、投稿者が続きをリプライで書いた分は含まない。
-`/2/thread/<投稿ID>`の`thread[]`は投稿者の続きを投稿順に返すため、投稿者のIDが一致する要素だけを本文として連結する。
-保存と応答の確認は前節と同じで、URLのパスだけを`/2/thread/`に替える。
+`/2/thread/<投稿ID>`の`thread[]`には対象の前後の投稿も含まれうる。
+前節の保存手順でURLのパスだけを`/2/thread/`に替え、別のファイルへ保存する。
+`curl`の成功と最終HTTP 200を確認してから、同じ`post_id`を使って次を実行する。
 
 ```sh
 response_file='<thread応答JSONの絶対パス>'
-jq -e 'select(.code == 200 and (.thread | type == "array")) |
-  .status.author.id as $author |
-  [.thread[] | select(.author.id == $author) | {id, created_at, text}]' -- "$response_file"
+jq -es --arg post_id "$post_id" '
+  def valid_id: type == "string" and test("^[0-9]+$");
+  def author_id: if (.author | type) == "object" then .author.id else null end;
+  def body:
+    {created_at, text, article: (.article | if . == null then null else
+      {title, created_at, text: (.content.blocks | map(.text // "") | join("\n"))} end)};
+  if length != 1 or (.[0] | type) != "object" then error("invalid JSON response") else .[0] end |
+  if .code != 200 then error("API code is not 200")
+  elif has("thread") | not then error("thread key missing")
+  elif .thread == null then error("thread is null")
+  elif (.thread | type) != "array" then error("thread is not an array")
+  else . end |
+  .status as $target |
+  if ($target | type) != "object" or ($post_id | valid_id | not)
+  then error("invalid target") else . end |
+  ($target | author_id) as $author |
+  if $target.id != $post_id or ($author | valid_id | not)
+  then error("unverified target ID or author ID") else . end |
+  (.thread | to_entries) as $entries |
+  ($entries | map(select(.value | objects | .id == $post_id))) as $matches |
+  if ($matches | length) != 1 or ($matches[0].value | author_id) != $author
+  then error("target not uniquely verified in thread") else . end |
+  $matches[0].key as $at |
+  {target: {id: $post_id, author_id: $author}, target_only: (.thread | length == 1),
+    posts: [$entries[] | select(.key != $at) |
+      .key as $index | (.value | if type == "object" then . else {} end) |
+      author_id as $entry_author |
+      {index: $index, id, author_id: $entry_author,
+        kind: (if (.id | valid_id | not) or ($entry_author | valid_id | not) then "unidentified"
+          elif $entry_author != $author then "other_author"
+          elif $index < $at then "preceding"
+          else "continuation" end)} as $post |
+      if $post.kind == "continuation" then $post + body else $post end]}' -- "$response_file"
 ```
 
-`thread`が`null`か要素が親の投稿1件だけなら、投稿者の続きはない。
+対象投稿の本文は前節で得たものを1回だけ使い、`continuation`（対象より後にある同じ著者の投稿）の本文を配列順に加える。
+`preceding`（同じ著者の先行投稿）、`other_author`（別の著者）、`unidentified`（投稿IDか著者IDを確認できない要素）は続きに含めない。
+記事がある後続は`article.text`と`article.created_at`を使う。
+記事本文や作成日時を確認できない場合は、投稿の短文で代用せず、記事の未取得範囲を記録する。
+
+`target_only: true`なら「この応答には対象投稿だけがあり、後続は含まれていない」と記録する。
+複数件の応答も、確認した投稿IDと未同定の要素を分け、応答外に続きがないとは判断しない。
+`thread`の明示的な`null`、キーの欠落、通信・HTTP・JSON解析などの失敗は理由を区別してスレッド未取得と記録する。
+未取得を「続きがない」根拠に使わない。
 
 ## 添付写真の保存例
 
