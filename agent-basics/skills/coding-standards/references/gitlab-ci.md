@@ -3,7 +3,9 @@
 本書に従ってGitLab CIを書く・直す・レビューする担当は、対象のGitLabで有効な設定だけを使い、意図した条件でパイプラインが動き、検証の結果を信頼できる構成を保つ。
 
 - 新しいキーワード、改訂の多いキーワード、構文が不確かな項目は、対象のバージョンの公式資料で確かめてから使う。
-- 機能の説明ページの`Tier`と`Offering`で、YAMLで書ける項目かAPI専用かを見分ける。
+- 機能の説明ページの`Tier`（Free・Premium・Ultimate）は使える契約、`Offering`（GitLab.com・GitLab Self-Managed・GitLab Dedicated）は使える提供形態を示す。
+  導入先で使えるかは`Tier`と`Offering`、YAMLで書けるかは対象の版の[キーワードの全リファレンス](https://docs.gitlab.com/ci/yaml/)、APIで設定できるかは該当するエンドポイントの定義で、それぞれ確かめる。
+  キーワードの一覧に載らないことだけで、APIで設定できると判断しない。
 - エディションは、対象のホストが確定していれば`glab api version`の`enterprise`で判定する（`false`はCommunity Edition）。
 
 ## `rules:changes`とスケジュール実行
@@ -15,7 +17,9 @@
 ## lint / 検証
 
 - ローカルでしか見つからない問題を確かめるか反復を短くできる場合は、[`gitlab-ci-local`](https://github.com/firecow/gitlab-ci-local)などを先に使う。
-- 最終の確認は、`include`、`workflow`、変数をまとめて評価するGitLab本体のlint（`/api/v4/ci/lint`の`content`へYAML全文を渡すか、Web UIの`/-/ci/lint`）で行う。
+- 最終の確認は、`include`、`workflow`、変数をまとめて評価するGitLab本体のlintで行う。
+  任意のYAMLを検証するときは`POST /projects/:id/ci/lint`の`content`へYAML全文を渡し、プロジェクトの既存の構成を検証するときは`GET /projects/:id/ci/lint`を使う（Web UIなら`/-/ci/lint`）。
+  対象のGitLabのバージョンで入口が違う場合は、そのバージョンの資料で確かめる。
 - GitLabに接続できない環境では、検討した設定と本体のlintへ渡す入力を返し、構文の判定はGitLabへ接続できる環境で行う。
 
 ## 自己署名証明書の私設GitLabで`glab`がTLS検証エラーを返す場合

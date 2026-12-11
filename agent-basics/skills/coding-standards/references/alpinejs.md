@@ -27,7 +27,9 @@
 - CSPで`unsafe-eval`を許可できない環境では`@alpinejs/csp`のビルドを使う。
   `nonce`による`strict-dynamic`だけを許し`unsafe-eval`を許さないCSPでも、標準ビルドは動かない。
 - CSPビルドはJavaScript式の安全な部分集合だけを解釈するため、複雑なインライン式は`Alpine.data()`の関数やgetterへ移す。
-- 信頼できないデータを`x-html`や`$el.insertAdjacentHTML()`へ渡さず、テキストは`x-text`か補間で描画し、HTMLはサニタイズ済みの文字列だけを挿入する。
+- 信頼できないデータを`x-html`や`$el.insertAdjacentHTML()`へ渡さず、テキストは`x-text`か補間で描画する。
+  標準ビルドで`x-html`を使う場合は、サニタイズ済みの文字列だけを挿入する。
+- 現行のCSPビルドでは`x-html`も`$el.insertAdjacentHTML()`も使えないため、HTMLの挿入を前提にしない（旧版のCSPビルドで同じかは対象の版の実装か動作で確かめる）。
 
 ## 初期化のタイミングとFOUC対策
 
@@ -43,4 +45,4 @@
 
 Alpine.js v3系の[公式資料](https://alpinejs.dev/start-here)。
 標準ビルドはテンプレート式の評価に`eval`相当の仕組みを使い、CSPビルドは安全な部分集合だけを解釈する。
-CSPビルドでは`$el.insertAdjacentHTML()`を利用できない。
+現行のCSPビルドでは`x-html`と`$el.insertAdjacentHTML()`を利用できない（[CSPビルドの資料](https://alpinejs.dev/advanced/csp)の「HTML Injection」）。

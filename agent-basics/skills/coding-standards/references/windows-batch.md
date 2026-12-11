@@ -20,7 +20,7 @@ Windowsのスクリプトを書く担当は、まずPowerShellで必要な環境
 - 読み書きは`agent-basics:coding-standards/SKILL.md`「書込ツールの改行・BOM保全」に従う。
   CP932を変換するときは`iconv`の文字コード名に`cp932`を指定する。
 - `git show`は保存されたバイト列をそのまま出すため、文字化けの回避には使えない。
-- 改行はCRLFにし、`.gitattributes`で`*.cmd text eol=crlf`を指定する。
+- 改行はCRLFにし、`.gitattributes`で`*.cmd text eol=crlf`と`*.bat text eol=crlf`を指定する。
 
 ## 仕様と例
 

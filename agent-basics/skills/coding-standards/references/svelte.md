@@ -5,7 +5,9 @@
 - リアクティブな状態は、トップレベルの`let`ではなく`$state`で宣言する。
 - 派生する値は`$effect`の中で同期せず`$derived`で宣言し、副作用だけを`$effect`に置く。
   runesモードでは`$:`の代わりに`$derived`と`$effect`を使う。
-- 外部ライブラリとのDOMの同期は、`$effect`より`{@attach ...}`を選ぶ（公式の推奨）。
+- 外部ライブラリとのDOMの同期は、`$effect`より`{@attach ...}`を選ぶ。
+  attachmentは要素がDOMへマウントされた時と、関数の中で読んだ状態が更新された時に実行される（[公式資料](https://svelte.dev/docs/svelte/@attach)）。
+  `{@attach}`はSvelte 5.29以降で使え、5.29未満の対象ではactions（`use:`）か`$effect`を使う。
 - propsは`$props()`の分割代入で宣言し、`export let`はレガシーモードだけで使う。
 
 ## スニペットとコンポーネント分割
