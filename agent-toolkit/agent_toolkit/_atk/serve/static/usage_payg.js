@@ -1,9 +1,9 @@
-import {BASE_PATH, SERVE_HOST, formatDisplayTime, formatUsd, identifierElement, readWithRetries, recentlyObserved, textWithIdentifiers} from "./common.js";
+import {BASE_PATH, SERVE_HOST, formatDisplayTime, formatUsd, readWithRetries, recentlyObserved, textWithIdentifiers} from "./common.js";
 import {LegacySettingsError, readBudgetSettings, saveBudgetSetting} from "./settings.js";
 import {createSettingsHostRow, hostLabel} from "./settings_parts.js";
+import {DAY, appendForecast, element, forecast, percent, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
 
 const engines = {claude: "Claude", codex: "Codex"};
-const percent = new Intl.NumberFormat("ja-JP", {style: "percent", maximumFractionDigits: 0});
 const currencies = {
   jpy: new Intl.NumberFormat("ja-JP", {style: "currency", currency: "JPY", maximumFractionDigits: 0}),
 };
@@ -15,7 +15,6 @@ const form = document.getElementById("usage-payg-form");
 const save = document.getElementById("usage-payg-save");
 const cancel = document.getElementById("usage-payg-cancel");
 const budgetStatus = document.getElementById("usage-payg-budget-status");
-const week = document.getElementById("usage-payg-week");
 const remoteHostStatus = document.getElementById("usage-payg-remote-host-status");
 const remoteEntries = new Map();
 let activeHostListReceived = false;
@@ -28,6 +27,8 @@ let rate;
 let rateExpiry;
 const budgets = {};
 const budgetTimes = {};
+// pyfltr: allow-comment 自端末の使用額を観測した時刻（秒）。見込みの算出に使う。
+const budgetObservedAt = {};
 let budgetFailures = new Set();
 let budgetLoading = false;
 let editor;
@@ -53,56 +54,52 @@ function setRate(value) {
   if (value) rateExpiry = setTimeout(renderPayg, Math.max(0, value.expiresAt - Date.now()));
 }
 
-function amount(value, includeReference = true) {
-  if (!Number.isFinite(value)) return "—";
-  const usd = formatUsd(value);
-  const yen = includeReference ? value * currentRate()?.jpy_per_usd : NaN;
-  return Number.isFinite(yen) ? `${usd}（約${currencies.jpy.format(yen)}）` : usd;
+function amount(value) {
+  return Number.isFinite(value) ? formatUsd(value) : "—";
 }
 
 function budgetText(value) {
   if (value === "unlimited") return "無制限";
   if (typeof value !== "string" || !value.trim() || !Number.isFinite(Number(value))) return "—";
-  return Number(value) === 0 ? "無効（USD 0）" : amount(Number(value), false);
+  return Number(value) === 0 ? "無効（USD 0）" : amount(Number(value));
 }
 
-// pyfltr: allow-comment 週の使用額と予算を、サブスクリプションの枠と同じ使用率の行で示す。残額は2つの値から読めるため示さない。
-function hostRow(hosts, budget, waiting, account = "") {
-  const row = document.createElement("article");
-  row.className = "list-row payg-host-row";
+// pyfltr: allow-comment 週の使用額と予算を、サブスクリプションの枠と同じ形式（使用率、週の目盛りと経過、次回リセット、見込み）で示す。
+// pyfltr: allow-comment 判断に使う使用額と上限との比を先に置き、円の目安は行の末尾の補足に下げる。残額は2つの値から読めるため示さない。
+// pyfltr: allow-comment timing.endは週の終わり、timing.observedは使用額を観測した時刻（どちらも秒）。分からなければ期間と見込みを示さない。
+function hostRow(id, hosts, budget, waiting, account = "", timing = {}) {
+  const row = element("article", "", "list-row metric-row payg-host-row");
   row.dataset.paygHost = hosts.join(" ");
   if (account) row.dataset.paygAccount = account;
-  const heading = document.createElement("h6");
   const names = hosts.map(hostLabel).join("・");
-  heading.textContent = account ? `${account}（${names}）` : names;
-  const reading = document.createElement("p");
-  reading.className = "metric-reading";
-  row.append(heading, reading);
+  const heading = element("h6", account ? `${account}（${names}）` : names);
+  heading.id = id;
+  heading.tabIndex = -1;
+  const reading = element("p", "", "metric-reading");
   if (!budget) {
     reading.textContent = waiting;
+    row.append(rowHead(heading, ""), reading);
     return row;
   }
-  const used = amount(budget.used_usd);
+  const now = Date.now() / 1000;
+  const end = Number.isFinite(timing.end) && timing.end > now ? timing.end : NaN;
   const limit = budget.budget_usd;
-  if (budget.unlimited === true) {
-    reading.textContent = `${used} · 予算 無制限`;
-    return row;
-  }
-  if (!(limit > 0)) {
-    reading.textContent = limit === 0 ? `${used} · 予算 無効` : used;
-    return row;
-  }
-  const ratio = budget.used_usd / limit;
-  reading.textContent = `${used} / ${amount(limit)}（${percent.format(ratio)}）`;
-  const track = document.createElement("div");
-  track.className = "metric-track";
-  const progress = document.createElement("progress");
-  progress.max = 100;
-  progress.value = Math.min(100, 100 * ratio);
-  progress.setAttribute("aria-label", `${heading.textContent}の週予算の使用率`);
-  if (ratio >= 1) progress.dataset.warning = "";
-  track.append(progress);
-  row.append(track);
+  const limited = budget.unlimited !== true && limit > 0;
+  const ratio = limited ? budget.used_usd / limit : NaN;
+  const status = budget.unlimited === true ? "週予算 無制限" : limit === 0 ? "週予算 無効" : "";
+  row.append(rowHead(heading, limited ? `使用率 ${percent.format(ratio)}` : status));
+  reading.textContent = limited ? `${amount(budget.used_usd)} / ${amount(limit)}` : amount(budget.used_usd);
+  row.append(reading);
+  const prediction = limited ?
+    forecast({used_percent: 100 * ratio, resets_at: end, duration_seconds: 7 * DAY, observed_at: timing.observed}, now) :
+    {kind: "missing"};
+  // pyfltr: allow-comment 週の目盛りは期間が分かる行にだけ描く（週の長さを渡さなければ目盛りを描かない）。
+  const duration = Number.isFinite(end) ? 7 * DAY : undefined;
+  windowTrack(row, `${heading.textContent}の週予算`, limited ? Math.min(100, 100 * ratio) : null, duration, end, now, warned(prediction));
+  if (Number.isFinite(end)) values(row, [["次回リセット", resetTime(end, now)]]);
+  appendForecast(row, id, prediction, limited);
+  const yen = budget.used_usd * currentRate()?.jpy_per_usd;
+  if (Number.isFinite(yen)) row.append(element("p", `使用額の目安 約${currencies.jpy.format(yen)}`, "secondary-text payg-reference"));
   return row;
 }
 
@@ -119,6 +116,20 @@ function sharedBudget(members) {
   const used = members.reduce((total, member) => total + (member.budget.own_used_usd ?? member.budget.used_usd), 0);
   const limit = Math.min(...members.map(member => limitOf(member.budget)));
   return Number.isFinite(limit) ? {used_usd: used, budget_usd: limit, unlimited: false} : {used_usd: used, unlimited: true};
+}
+
+// pyfltr: allow-comment 同じアカウントの端末は同じ週を数えるため、週の終わりは分かる端末の値を使い、観測時刻は最も新しい端末の時刻とする。
+function sharedTiming(members) {
+  const end = members.map(member => member.end).find(Number.isFinite);
+  const observed = Math.max(...members.map(member => member.observed).filter(Number.isFinite));
+  return {end, observed: Number.isFinite(observed) ? observed : undefined};
+}
+
+function weekEnd(budget) {
+  const end = Date.parse(budget?.resets_at ?? "");
+  if (Number.isFinite(end)) return end / 1000;
+  const start = Date.parse(budget?.week_start ?? "");
+  return Number.isFinite(start) ? start / 1000 + 7 * DAY : undefined;
 }
 
 function note(text) {
@@ -139,7 +150,9 @@ function accountRows(engine, members) {
   if (localAccount && members.some(member => accountOf(member) === localAccount)) {
     for (const peer of budgets[engine].peers ?? []) {
       const member = byHost.get(peer.host);
-      const stored = {budget: {...peer, account: localAccount}, staleAt: peer.fetched_at * 1000};
+      const stored = {
+        budget: {...peer, account: localAccount}, staleAt: peer.fetched_at * 1000, end: weekEnd(budgets[engine]), observed: peer.fetched_at,
+      };
       if (!member) byHost.set(peer.host, {host: peer.host, ...stored});
       else if (!member.budget || (member.stale && member.at < stored.staleAt)) Object.assign(member, stored);
     }
@@ -156,9 +169,10 @@ function accountRows(engine, members) {
     groups.get(key).members.push(member);
   }
   const shown = [];
+  const rowId = () => `usage-payg-${engine}-${shown.length}`;
   for (const {account, members: group} of groups.values()) {
     if (group.length === 1) {
-      shown.push(hostRow([group[0].host], group[0].budget, "取得中"));
+      shown.push(hostRow(rowId(), [group[0].host], group[0].budget, "取得中", "", group[0]));
       continue;
     }
     for (const member of group) {
@@ -169,8 +183,8 @@ function accountRows(engine, members) {
     const waiting = group.filter(member => !member.budget && member.state !== "failed");
     const failed = group.filter(member => !member.budget && member.state === "failed");
     const row = valued.length ?
-      hostRow(group.map(member => member.host), sharedBudget(valued), "", account) :
-      hostRow(group.map(member => member.host), undefined, waiting.length ? "取得中" : "取得できません", account);
+      hostRow(rowId(), group.map(member => member.host), sharedBudget(valued), "", account, sharedTiming(valued)) :
+      hostRow(rowId(), group.map(member => member.host), undefined, waiting.length ? "取得中" : "取得できません", account);
     const limits = valued.map(member => limitOf(member.budget));
     if (new Set(limits).size > 1) {
       const values = valued.map(member => `${hostLabel(member.host)} ${settingText(member.budget)}`).join("、");
@@ -325,32 +339,30 @@ async function refreshRemotePaygHosts(manual) {
 export function renderPayg() {
   const now = Date.now();
   for (const entry of remoteEntries.values()) renderRemoteStatus(entry, now);
-  let reset;
   const notices = [];
   for (const engine of Object.keys(engines)) {
     const rows = view.querySelector(`[data-payg-engine="${engine}"] .payg-host-rows`);
     const budget = budgets[engine];
     const expired = budget?.resets_at && Date.parse(budget.resets_at) <= now;
-    if (budget?.resets_at && !expired && budget.budget_usd > 0) reset = budget.resets_at;
     if (budgetFailures.has(engine)) notices.push(engines[engine]);
     const members = [];
-    if (budgetLoading || (budget && !expired)) members.push({host: "", budget: expired ? undefined : budget});
+    if (budgetLoading || (budget && !expired)) {
+      members.push(expired ? {host: ""} : {host: "", budget, end: weekEnd(budget), observed: budgetObservedAt[engine]});
+    }
     for (const entry of remoteEntries.values()) {
       const value = entry.values[engine];
       const current = value && value.end > now;
       // pyfltr: allow-comment 値の無い端末は空の行を出さず、失敗は状態の文だけで示す。
-      if (current) members.push({host: entry.host, budget: value.budget, stale: entry.failed.has(engine), at: value.at});
+      if (current) {
+        members.push({
+          host: entry.host, budget: value.budget, stale: entry.failed.has(engine), at: value.at, end: value.end / 1000, observed: value.at / 1000,
+        });
+      }
       else if (entry.pending && !Object.keys(entry.values).length) members.push({host: entry.host});
     }
     rows.replaceChildren(...accountRows(engine, members));
   }
-  for (const entry of remoteEntries.values()) {
-    for (const value of Object.values(entry.values)) {
-      if (!reset && value.end > now && value.budget.budget_usd > 0) reset = value.end;
-    }
-  }
   budgetStatus.textContent = notices.length ? `${SERVE_HOST}の従量課金の額を取得できません（${notices.join("・")}）。再取得を試してください。` : "";
-  week.replaceChildren(...(reset ? ["次の区切り: ", identifierElement(formatDisplayTime(reset))] : []));
 }
 
 export function usePaygSnapshot(snapshot, requestedAt) {
@@ -358,6 +370,7 @@ export function usePaygSnapshot(snapshot, requestedAt) {
   for (const engine of Object.keys(engines)) {
     if (!budgets[engine] && snapshot.budgets?.[engine] && Number.isFinite(snapshot.budget_observed_at?.[engine])) {
       budgets[engine] = snapshot.budgets[engine];
+      budgetObservedAt[engine] = snapshot.budget_observed_at[engine];
     }
   }
   if (!budgetGeneration) budgetFailures = new Set(snapshot.budget_failures ?? []);
@@ -381,6 +394,7 @@ async function updateBudget(manual) {
       if (result[engine] && Object.keys(result[engine]).length) {
         budgets[engine] = result[engine];
         budgetTimes[engine] = Date.now();
+        budgetObservedAt[engine] = budgetTimes[engine] / 1000;
       } else {
         budgetFailed(engine, manual);
       }

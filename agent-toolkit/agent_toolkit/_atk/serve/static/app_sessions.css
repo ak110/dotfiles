@@ -171,20 +171,22 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* pyfltr: allow-comment 開閉で見出しの行と枠の上端が動かないよう、行の間隔と見出しの寸法は開閉の状態に依らず一定にし、行は境界線で区切る。 */
 :is(#screen-sessions, #screen-process-loop) .event {
-  margin-block-start: var(--space-2);
   border-block-end: 1px solid var(--color-border);
   overflow: hidden;
 }
 :is(#screen-sessions, #screen-process-loop) .event > summary {
   cursor: pointer;
-  padding: var(--space-2) var(--space-3);
+  box-sizing: border-box;
+  block-size: var(--control-height);
+  padding: 0 var(--space-3);
   background: var(--color-surface);
   display: flex;
   gap: var(--space-2);
   align-items: center;
-  flex-wrap: wrap;
-  overflow-wrap: anywhere;
+  flex-wrap: nowrap;
+  white-space: nowrap;
 }
 :is(#screen-sessions, #screen-process-loop) .event > summary:focus-visible { outline-offset: -2px; }
 :is(#screen-sessions, #screen-process-loop) .event > summary::before {
@@ -192,73 +194,63 @@
   color: var(--color-secondary-text);
 }
 :is(#screen-sessions, #screen-process-loop) .event[open] > summary::before { content: "▾"; }
-:is(#screen-sessions, #screen-process-loop) .event .event-kind { flex: 0 1 auto; max-inline-size: 100%; white-space: normal; }
 :is(#screen-sessions, #screen-process-loop) .event .event-time {
   flex: 0 0 auto;
   color: var(--color-secondary-text);
   font-size: var(--font-size-secondary);
   white-space: nowrap;
 }
-:is(#screen-sessions, #screen-process-loop) .event .event-input-summary {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-:is(#screen-sessions, #screen-process-loop) .event .event-input-summary:has(a) {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-:is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary {
-  box-sizing: border-box;
-  block-size: var(--control-height);
-  padding-block: 0;
-  flex-wrap: nowrap;
-  white-space: nowrap;
-}
-:is(#screen-sessions, #screen-process-loop) .event:not([open]) + .event:not([open]) { margin-block-start: 0; }
-:is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary .event-kind {
+:is(#screen-sessions, #screen-process-loop) .event > summary .event-kind {
   flex: none;
   white-space: nowrap;
 }
-:is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary :is(.event-name, .event-input-summary) {
+:is(#screen-sessions, #screen-process-loop) .event > summary :is(.event-name, .event-input-summary) {
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-:is(#screen-sessions, #screen-process-loop) .kind-tool_call:not([open]) > summary .event-name {
+:is(#screen-sessions, #screen-process-loop) .kind-tool_call > summary .event-name {
   flex: 0 0 auto;
   max-inline-size: 45%;
   direction: rtl;
   text-align: left;
 }
-:is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary :is(.event-name, .event-input-summary):has(a) {
+:is(#screen-sessions, #screen-process-loop) .event > summary :is(.event-name, .event-input-summary):has(a) {
   flex-shrink: 0;
   max-inline-size: 45%;
   overflow-x: auto;
   scrollbar-width: none;
 }
 :is(#screen-sessions, #screen-process-loop) .event-time-short { display: none; }
+:is(#screen-sessions, #screen-process-loop) .event > .event-date { display: none; }
 @media (width <= 480px) {
-  :is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary .event-time:has(.event-time-short) > :first-child { display: none; }
-  :is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary .event-time-short { display: inline; }
-  :is(#screen-sessions, #screen-process-loop) .kind-tool_call:not([open]) > summary:has(.event-input-summary a) > .event-name:not(:has(a)) {
+  :is(#screen-sessions, #screen-process-loop) .event > .event-date {
+    display: block;
+    margin: 0;
+    padding: var(--space-2) var(--space-3) 0;
+    background: var(--color-surface);
+    color: var(--color-secondary-text);
+    font-size: var(--font-size-secondary);
+  }
+  :is(#screen-sessions, #screen-process-loop) .event > summary .event-time:has(.event-time-short) > :first-child { display: none; }
+  :is(#screen-sessions, #screen-process-loop) .event > summary .event-time-short { display: inline; }
+  :is(#screen-sessions, #screen-process-loop) .kind-tool_call > summary:has(.event-input-summary a) > .event-name:not(:has(a)) {
     flex-shrink: 1;
   }
-  :is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary :is(.event-name, .event-input-summary):has(a) {
+  :is(#screen-sessions, #screen-process-loop) .event > summary :is(.event-name, .event-input-summary):has(a) {
     flex: 1 1 auto;
     min-inline-size: 2rem;
   }
-  :is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary .event-reference-text {
+  :is(#screen-sessions, #screen-process-loop) .event > summary .event-reference-text {
     display: none;
   }
-  :is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary a[data-wi-reference-name] {
+  :is(#screen-sessions, #screen-process-loop) .event > summary a[data-wi-reference-name] {
     display: inline-flex;
     align-items: center;
     min-block-size: var(--control-height);
   }
-  :is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary a[data-wi-reference-name]::after {
+  :is(#screen-sessions, #screen-process-loop) .event > summary a[data-wi-reference-name]::after {
     content: "WI" / "";
     display: inline-block;
     font-size: var(--font-size-secondary);
@@ -266,17 +258,17 @@
   }
 }
 @media (width <= 360px) {
-  :is(#screen-sessions, #screen-process-loop) .kind-tool_call:not([open]) > summary:has(.event-input-summary a) {
+  :is(#screen-sessions, #screen-process-loop) .kind-tool_call > summary:has(.event-input-summary a) {
     column-gap: var(--space-1);
   }
-  :is(#screen-sessions, #screen-process-loop) .kind-user_report:not([open]) > summary .event-kind {
+  :is(#screen-sessions, #screen-process-loop) .kind-user_report > summary .event-kind {
     flex: 0 1 auto;
     min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  :is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary .report-recipient { display: none; }
-  :is(#screen-sessions, #screen-process-loop) .event:not([open]) > summary .event-link-caption { display: none; }
+  :is(#screen-sessions, #screen-process-loop) .event > summary .report-recipient { display: none; }
+  :is(#screen-sessions, #screen-process-loop) .event > summary .event-link-caption { display: none; }
 }
 /* 整形しない本文の`<pre>`に限る。整形したアシスタントの発言の中のコードブロックへ及ぼさない。 */
 :is(#screen-sessions, #screen-process-loop) .event > pre {
@@ -684,12 +676,6 @@ body[data-screen="agents"] {
 }
 :is(#screen-sessions, #screen-process-loop) .event:is(.kind-tool_result, .kind-tool_call, .kind-injected) > pre { font-family: var(--font-family-code); }
 :is(#screen-sessions, #screen-process-loop) .event-link { text-decoration: none; color: var(--color-secondary-text); }
-:is(#screen-sessions, #screen-process-loop) .event-payload {
-  margin: 0 var(--space-3) var(--space-2);
-  color: var(--color-secondary-text);
-  font-size: var(--font-size-secondary);
-}
-:is(#screen-sessions, #screen-process-loop) .event-payload summary { cursor: pointer; }
 :is(#screen-sessions, #screen-process-loop) .event-link:is(:hover, :focus-visible) {
   color: var(--color-primary);
   background: var(--color-primary-quiet);

@@ -63,8 +63,8 @@ export function renderSessionEvent(event, index, {formatTime, scope, linked = fa
   } else kind.textContent = event.conversationLabel || KIND_LABELS[event.kind] || event.kind;
   const time = document.createElement("time");
   time.className = "event-time";
-  if (event.timestamp) {
-    const full = formatTime(event.timestamp);
+  const full = event.timestamp ? formatTime(event.timestamp) : "";
+  if (full) {
     const clock = full.match(/\b\d{2}:\d{2}/)?.[0];
     const label = document.createElement("span");
     label.textContent = full;
@@ -125,6 +125,13 @@ export function renderSessionEvent(event, index, {formatTime, scope, linked = fa
     summary.append(anchor);
   }
   block.append(summary);
+  // pyfltr: allow-comment 狭い幅の見出しは時刻だけを示すため、開いた本文の先頭に日付付きの時刻を置き、別の日の発話を区別できるようにする（表示はCSSが狭い幅に限る）。
+  if (full) {
+    const date = document.createElement("p");
+    date.className = "event-date";
+    date.textContent = full;
+    block.append(date);
+  }
 
   // アシスタントの発言はサーバーが生HTMLを無効にして整形したHTMLを持ち、本文の装飾で表示する。  // pyfltr: allow-comment
   // 他の種別はツールの入出力や挿入本文の記号をそのまま読めるよう、等幅の`<pre>`で表示する。  // pyfltr: allow-comment
@@ -140,22 +147,7 @@ export function renderSessionEvent(event, index, {formatTime, scope, linked = fa
   }
   const body = document.createElement("pre");
   if (typeof event.text === "string" && event.text !== "") {
-    const message = event.initial_work && event.kind === "injected" ?
-      event.text.trim().match(/^<atk-auto\b[^>]*>([\s\S]*)<\/atk-auto>$/u) : null;
-    body.textContent = message && !message[1].includes("<atk-auto") ? message[1].trim() : event.text;
-    if (body.textContent !== event.text) {
-      const payload = document.createElement("details");
-      payload.className = "event-payload";
-      const label = document.createElement("summary");
-      label.textContent = "配送時の原文";
-      const source = document.createElement("pre");
-      source.textContent = event.text;
-      payload.append(label, source);
-      block.append(body, payload);
-      decorateWiReferences(body);
-      decorateWiReferences(source);
-      return block;
-    }
+    body.textContent = event.text;
   } else if (event.detail !== null && event.detail !== undefined) {
     body.textContent = JSON.stringify(event.detail, null, 2);
   }

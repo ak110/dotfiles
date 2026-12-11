@@ -5,6 +5,8 @@
 設定画面の入力と保存はbrowser_settings_layout_test.pyが確かめる。
 """
 
+import re
+
 import playwright.async_api
 import pytest
 
@@ -13,11 +15,13 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _ScreenHarness,
 )
 from agent_toolkit._testing.serve_browser_layout_support import (
+    TOLERANCE,
     assert_aligned,
     assert_identifiers_unbroken,
     assert_unmoved,
     element_boxes,
 )
+from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
 )
@@ -221,3 +225,89 @@ async def test_symbol_only_runs_are_not_identifiers(screen_harness: _ScreenHarne
         ["identifier-unit", "（2026-12-09 20:53"],
         ["text", "から）"],
     ], parts
+
+
+# pyfltr: allow-comment 各発話を開閉し、開閉した発話とそれより上の発話の見出しの矩形と枠の上端・左右を、開閉の前後で返す。
+_TOGGLE_SCRIPT = """events => events.map((event, index) => {
+  const boxes = () => events.slice(0, index + 1).map(item => {
+    const summary = item.querySelector(':scope > summary').getBoundingClientRect();
+    const frame = item.getBoundingClientRect();
+    return [summary.left, summary.top, summary.width, summary.height, frame.left, frame.top, frame.width];
+  });
+  const before = boxes();
+  event.open = !event.open;
+  const after = boxes();
+  event.open = !event.open;
+  return {kind: event.className, open: event.open, before, after};
+})"""
+
+
+@pytest.mark.parametrize("width", _WIDTHS)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_session_event_toggle_keeps_headings_in_place(screen_harness: _ScreenHarness, width: int) -> None:
+    """発話の開閉の前後で、その見出しと枠の上端・左右、上の発話が動かない。  pyfltr: allow-comment
+
+    開いた中身の表示と、その高さの分だけ下の発話が動くことは開閉に必要な変化として比べない。
+    """
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/sessions")
+    await page.locator('#sessions .session-item[data-engine="codex"]').click()
+    await _show_all_events(page)
+    events = page.locator("#detail > details.event")
+    await playwright.async_api.expect(events.first).to_be_visible()
+    results = await events.evaluate_all(_TOGGLE_SCRIPT)
+    assert {result["open"] for result in results} == {True, False}, results
+    moved = [
+        result
+        for result in results
+        if any(
+            abs(before - after) > TOLERANCE
+            for row_before, row_after in zip(result["before"], result["after"], strict=True)
+            for before, after in zip(row_before, row_after, strict=True)
+        )
+    ]
+    assert not moved, f"幅{width}で開閉により見出しか上の発話が動いた: {moved}"
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_narrow_session_events_show_dates_when_opened(screen_harness: _ScreenHarness) -> None:
+    """狭い幅でも、別の日の同じ時刻の発話を、開いた発話の日付で区別できる。  pyfltr: allow-comment"""
+    page = screen_harness.page
+
+    async def detail(route: playwright.async_api.Route) -> None:
+        response = await route.fetch()
+        payload = await response.json()
+        if payload.get("engine") == "codex":
+            day = 86_400_000
+            first = 1785823200000
+            payload["events"] = [
+                {
+                    "kind": "tool_result",
+                    "text": f"結果 {index}",
+                    "timestamp": first + index * day,
+                    "line": index + 1,
+                    "ordinal": 0,
+                }
+                for index in range(2)
+            ]
+        await route.fulfill(response=response, json=payload)
+
+    await page.route("**/api/sessions/detail?*", detail)
+    await page.set_viewport_size({"width": 390, "height": 844})
+    await page.goto(screen_harness.base_url + "/sessions")
+    await page.locator('#sessions .session-item[data-engine="codex"]').click()
+    await _show_all_events(page)
+    events = page.locator("#detail > details.event")
+    await playwright.async_api.expect(events).to_have_count(2)
+    await playwright.async_api.expect(events.locator(".event-date")).to_have_count(2)
+    await events.evaluate_all("rows => rows.forEach(row => { row.open = false; })")
+    await playwright.async_api.expect(events.locator(".event-date").first).to_be_hidden()
+    await events.evaluate_all("rows => rows.forEach(row => { row.open = true; })")
+    dates = events.locator(":scope > .event-date")
+    await playwright.async_api.expect(dates.first).to_be_visible()
+    shown = await dates.all_inner_texts()
+    assert len(set(shown)) == 2, shown
+    assert all(re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", text) for text in shown), shown
+    await page.set_viewport_size({"width": 1280, "height": 900})
+    await playwright.async_api.expect(dates.first).to_be_hidden()
