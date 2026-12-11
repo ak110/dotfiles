@@ -16,7 +16,7 @@ lazy from agent_toolkit._common.bash_invocations import (
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import is_atk_command
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
-lazy from agent_toolkit._hooks.notice_render import atk_output_loss, git_bash_path, unquoted_heredoc
+lazy from agent_toolkit._hooks.notice_render import atk_output_loss, blocked_unquoted_heredoc, git_bash_path, unquoted_heredoc
 lazy from agent_toolkit._hooks.notice_text import SHELL_READ_DROPS_ERRORS
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
 lazy from agent_toolkit._hooks.pretooluse.shell_checks_container import (
@@ -128,9 +128,10 @@ def _check_bash_unquoted_heredoc_substitution(command: str) -> tuple[str, bool] 
     found = heredoc_command_substitutions(command)
     if not found:
         return None
-    block = any(text.startswith("`") for text in found)
-    notice = unquoted_heredoc(substitutions=found, blocked=block)
-    return (_block_notice(notice) if block else _llm_notice(notice, tag=_WARN_TAG, removable_cause=True)), block
+    if any(text.startswith("`") for text in found):
+        reason, details = blocked_unquoted_heredoc(substitutions=found)
+        return _block_notice(reason, details=details), True
+    return _llm_notice(unquoted_heredoc(substitutions=found), tag=_WARN_TAG, removable_cause=True), False
 
 
 _SHELL_ASSIGNMENT_PATTERN = re.compile(r"^([A-Za-z_]\w*)=(.*)$", re.DOTALL)

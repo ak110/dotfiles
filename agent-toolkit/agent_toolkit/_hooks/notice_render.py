@@ -371,14 +371,17 @@ def powershell_line_endings(*, tool_name: str, field: str, path: str) -> NoticeT
     )
 
 
-def unquoted_heredoc(*, substitutions: Sequence[str], blocked: bool = False) -> NoticeText:
-    topic = templates.ASSEMBLY["UNQUOTED_HEREDOC_TOPIC"]
-    if blocked:
-        topic = templates.ASSEMBLY["UNQUOTED_HEREDOC_BLOCK"] + topic
-    return NoticeText(
-        topic + "、".join(f"「{text}」" for text in substitutions),
-        templates.ASSEMBLY["UNQUOTED_HEREDOC_FIX"],
-    )
+def _heredoc_substitutions(substitutions: Sequence[str]) -> str:
+    return templates.ASSEMBLY["UNQUOTED_HEREDOC_TOPIC"] + "、".join(f"「{text}」" for text in substitutions)
+
+
+def unquoted_heredoc(*, substitutions: Sequence[str]) -> NoticeText:
+    return NoticeText(_heredoc_substitutions(substitutions), templates.ASSEMBLY["UNQUOTED_HEREDOC_FIX"])
+
+
+def blocked_unquoted_heredoc(*, substitutions: Sequence[str]) -> tuple[NoticeText, str]:
+    reason = NoticeText(templates.ASSEMBLY["UNQUOTED_HEREDOC_BLOCK"], templates.ASSEMBLY["UNQUOTED_HEREDOC_FIX"])
+    return reason, _heredoc_substitutions(substitutions)
 
 
 def git_bash_path(*, entries: Sequence[str]) -> NoticeText:
