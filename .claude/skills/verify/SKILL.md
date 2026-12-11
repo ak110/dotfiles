@@ -48,10 +48,17 @@ CLIを確かめるときは「起動」から「後始末」までと、対象�
 `atk`は検証対象のworktreeの起動部分を、`git`は`<S>/gitconfig`を使う。
 Claude Codeを別途起動するときは、この隔離環境で`agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動するときの隔離」に従う。
 対象リポジトリは`--target-repo github.com/example/verify`のように実在しないURLで指定する（作業ツリーのHEADを使わない試行）。
-作業ツリーのHEADを`target_commit`へ入れる試行では、`<S>`の中に作った試行用の作業ツリーのパスを`--target-repo`へ渡す。
-その作業ツリーのoriginは対象の識別だけに使う実在しないURLにする（`git -C <作業ツリー> remote set-url origin https://github.com/example/verify`）。
-外部のGit通信は`git -C <作業ツリー> config protocol.allow never`と`git -C <作業ツリー> config protocol.file.allow always`で止める。
-通信が要る操作の送り先は`git -C <作業ツリー> config remote.origin.pushurl <S>/<試行用の裸のリポジトリ>`で試行内に置く。
+作業ツリーのHEADを`target_commit`へ入れる試行では、Gitの設定と履歴が`<S>`の中に閉じる使い捨てのリポジトリを作り、そのパスを`--target-repo`へ渡す。
+`git worktree add`や`atk trial-worktree create`で作る作業ツリーは試行元とGitの設定を共有し、下の`git config`が試行元を書き換えるため使わない。
+
+1. `git init <S>/target`でリポジトリを作り、ファイルを1つ加えて初回のcommitを作る。
+2. originは対象の識別だけに使う実在しないURLで加える（`git -C <S>/target remote add origin https://github.com/example/verify`）。
+3. 外部のGit通信を`git -C <S>/target config protocol.allow never`と`git -C <S>/target config protocol.file.allow always`で止める。
+4. `--target-branch`を渡さず、系統も登録しない。
+   系統があると`atk wi add`はHEADではなく`refs/remotes/origin/<系統>`を読み、その取得（`fetch origin`）は識別用のURLへ向かって失敗する。
+   `remote.origin.pushurl`はpush先だけを変え、取得先は変えないため、この試行には使わない。
+5. 投入後、`<S>/notes-remote.git`に届いたWIの保存本文で、`target_repo`が識別用の値（`github.com/example/verify`）、`target_commit`が`git -C <S>/target rev-parse HEAD`と一致することを確かめる。
+
 private-notesの同期先は「起動」で作った`<S>/notes-remote.git`のままとし、外向きの取得や公開を前提にしない。
 原稿は`<S>/work`へ書いて`--body-file`で渡す。
 
