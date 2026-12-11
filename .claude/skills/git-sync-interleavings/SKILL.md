@@ -179,8 +179,9 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 待つ照会（`tell --status <ID> --wait <秒数>`）では、`message_box.observe`が1回の照会で受付を取得して印を読む（未送信のcommitのpushと旧形式の移行をしない）。
 CLIの`_tell_wait`がその照会を繰り返し、結果を4つ（配達の印あり・上限まで未配達・取り下げ・確認不能）に分ける。
 上限まで未配達は、最後に終えた照会で確認できる履歴に印が無かったという意味で、上限の時刻まで印が無いことは確かめない（上限で打ち切った照会と上限後に終えた照会は数えない）。
-使用法の誤り（終了コード2）で返すのは、上限内に終えた照会で確認できる履歴に伝言が無かった時だけで、4つの結果に含めない。
-確認できる履歴は、remoteがあればupstreamと一致した共有側の履歴、remoteが無ければ唯一の履歴である手元である（`message_box.observe`の`confirmed`）。
+使用法の誤り（終了コード2）で返すのは、上限内に終えた照会で次の2つがそろった時だけで、4つの結果に含めない。
+1つは手元の履歴を確かめられたこと（`message_box.observe`の`confirmed`。remoteがあれば手元がupstreamと一致し、remoteが無ければ手元が唯一の履歴）、もう1つはその照会が作業ツリーから読んだ受付に伝言が無いことである。
+履歴の上の不在そのものは検査しない（未commitの削除などは区別しない）。
 同じIDでも、同期の失敗、上限内に照会を終えられない時、remoteがあるのにupstreamが無いか未送信のcommitがある時、保存先を読めない時は確認不能とする。
 これらと取得の性質は`uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/loop/message_box_wait_test.py`の直接試験で確かめる。
 2026年12月11日（Linux）に、`message_box.status`から待つ照会を分けた変更で、上の2シナリオ（9通り・98通り）を実行し、違反は無かった。
