@@ -25,6 +25,7 @@ class ServeConfig:
     sessions: SessionsConfig = dataclasses.field(default_factory=SessionsConfig)
     host_source: str = "atk config"
     port_source: str = "atk config"
+    encrypted_transport: bool = False
 
 
 def resolve_config(*, host: str | None = None, port: int | None = None, read_only: bool = False) -> ServeConfig:
@@ -56,6 +57,7 @@ def resolve_config(*, host: str | None = None, port: int | None = None, read_onl
     if not isinstance(resolved_port, int) or isinstance(resolved_port, bool) or not 1 <= resolved_port <= 65535:
         raise ValueError("portは1から65535までの整数で指定してください")
     remote_hosts = _config.parse_remote_hosts(_config.resolve_mutable_setting("remote_hosts", shared=shared))
+    encrypted_transport = _config.resolve_mutable_setting("serve_encrypted_transport", shared=shared) == "true"
     return ServeConfig(
         resolved_host,
         resolved_port,
@@ -75,4 +77,5 @@ def resolve_config(*, host: str | None = None, port: int | None = None, read_onl
             if "AGENT_TOOLKIT_SERVE_PORT" in os.environ
             else "atk config"
         ),
+        encrypted_transport=encrypted_transport,
     )

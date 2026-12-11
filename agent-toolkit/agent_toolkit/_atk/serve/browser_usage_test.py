@@ -73,12 +73,12 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
     screen = page.locator("#screen-usage")
     await expect(page.locator("#update-status")).to_be_hidden()
     await expect(screen.get_by_role("progressbar", name="週 · 第1枠の使用率")).to_have_attribute("value", "80")
-    await expect(screen.locator(".metric-tick")).to_have_count(6)
-    await expect(screen.locator(".metric-warning")).to_contain_text("上限に達する見込み")
+    await expect(screen.locator("#usage-content .metric-tick")).to_have_count(6)
+    await expect(screen.locator("#usage-content .metric-warning")).to_contain_text("上限に達する見込み")
     await expect(screen).to_contain_text("0回")
     await expect(screen).not_to_contain_text("fixture-account")
     await expect(screen.locator("#usage-attention")).to_have_count(0)
-    await expect(screen.locator(".metric-row")).not_to_contain_text("観測")
+    await expect(screen.locator("#usage-content .metric-row")).not_to_contain_text("観測")
     try:
         await screen.get_by_role("button", name="再取得").click()
         button = screen.locator("#usage-refresh")
@@ -306,7 +306,7 @@ async def test_same_period_quota_rows_show_their_own_name_values_and_deadline(
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
     for slot, value, deadline in [("第1枠", "20%", reset), ("第2枠", "75%", reset + datetime.timedelta(days=1))]:
-        row = page.locator(".metric-row").filter(has=page.get_by_text(f"{label} · {slot}", exact=True))
+        row = page.locator("#usage-content .metric-row").filter(has=page.get_by_text(f"{label} · {slot}", exact=True))
         await expect(row.get_by_text(f"使用率 {value}", exact=True)).to_be_visible()
         await expect(row.get_by_text(deadline.date().isoformat(), exact=False)).to_be_visible()
     other = page.locator(".metric-quota-group").filter(has=page.get_by_role("heading", name="別枠", exact=True))
@@ -342,7 +342,7 @@ async def test_usage_distinguishes_observation_age_elapsed_and_forecast(screen_h
     await expect(loading).to_be_hidden()
     await expect(screen.get_by_role("button", name="再取得")).to_be_enabled()
 
-    rows = screen.locator(".metric-row")
+    rows = screen.locator("#usage-content .metric-row")
     fresh = rows.filter(has=page.get_by_role("heading", name="週 · 第1枠", exact=True))
     stale = rows.filter(has=page.get_by_role("heading", name="週 · 全体", exact=True))
     expired = rows.filter(has=page.get_by_role("heading", name="5時間 · 第2枠", exact=True))

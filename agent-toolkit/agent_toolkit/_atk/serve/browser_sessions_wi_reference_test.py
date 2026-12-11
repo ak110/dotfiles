@@ -99,7 +99,7 @@ async def _open_reference_in_new_page(page: playwright.async_api.Page, link: pla
 
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.cpu_limit(0.7, reason="セッション詳細の所有ワーカーと別タブを含む。正常な単独実行で0.634秒。")
-@pytest.mark.parametrize("surface", ["label", "tool_call", "tool_result", "injected", "payload", "delegate", "missing"])
+@pytest.mark.parametrize("surface", ["label", "tool_call", "tool_result", "injected", "initial_work", "delegate", "missing"])
 async def test_session_reference_links_keep_their_own_actions(screen_harness: _ScreenHarness, surface: str) -> None:
     _write_reference(screen_harness)
     page = screen_harness.page
@@ -124,7 +124,7 @@ async def test_session_reference_links_keep_their_own_actions(screen_harness: _S
         return
 
     if surface in {"tool_call", "tool_result", "injected"}:
-        block = page.locator(f"#detail > .kind-{surface}:not(:has(.event-payload))")
+        block = page.locator(f"#detail > .kind-{surface}").first
         summary = block.locator(":scope > summary")
         await expect(summary).to_contain_text(_PREVIEW)
         assert await summary.locator("b").count() == 0
@@ -138,13 +138,14 @@ async def test_session_reference_links_keep_their_own_actions(screen_harness: _S
         await expect(block).to_have_attribute("open", "")
         return
 
-    if surface == "payload":
-        payload = page.locator("#detail .event-payload")
-        await payload.locator("summary").click()
-        source = payload.locator("pre").get_by_role("link", name=_FILENAME, exact=True)
+    if surface == "initial_work":
+        initial = page.locator("#detail > .kind-injected[open]")
+        await expect(initial.locator(":scope > pre")).to_contain_text(f'<atk-auto file="{_FILENAME}">')
+        await expect(initial.locator("details")).to_have_count(0)
+        source = initial.locator(":scope > pre").get_by_role("link", name=_FILENAME, exact=True)
         await _open_reference(page, source)
         await _open_reference_in_new_page(page, source)
-        await expect(payload).to_have_attribute("open", "")
+        await expect(initial).to_have_attribute("open", "")
         return
 
     delegates = page.locator("#detail .subagents")

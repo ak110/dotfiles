@@ -13,7 +13,7 @@
 #     "pydantic>=2",
 #     "pyfltr>=3.34.3",
 #     "pygments",
-#     "pytilpack[quart]>=1.54.1",
+#     "pytilpack2[quart]>=1.56.2",
 #     "pywebpush>=2.5.0",
 #     "pyyaml",
 #     # 再帰inotify監視がKeyErrorで停止するバージョンを除外する（PYTHONDEVMODE=1のbrowser-e2eで再現）。
@@ -24,7 +24,7 @@
 # [tool.uv]
 # # サプライチェーン攻撃対策: 公開直後の新バージョンは1日待ってから取り込む
 # exclude-newer = "1 day"
-# exclude-newer-package = { pyfltr = false, pytilpack = false }
+# exclude-newer-package = { pyfltr = false, pytilpack2 = false }
 # # pyfltrをGitHubのタグから取得する理由と戻す契機は、リポジトリ直下のpyproject.tomlの注記を参照する。
 # sources = { pyfltr = { git = "https://github.com/ak110/pyfltr", tag = "v3.36.1" } }
 # ///

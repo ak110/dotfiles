@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.15"
-# dependencies = ["psutil", "pytilpack[quart]>=1.47.0"]
+# dependencies = ["psutil", "pytilpack2[quart]>=1.56.2"]
 # ///
 """Codex向けAGENTS.mdを個人用の規範から生成する。
 

@@ -42,7 +42,7 @@ async def test_weekly_payg_budget_display_and_local_save(
     claude_card = section.get_by_role("region", name="Claude", exact=True)
     codex_card = section.get_by_role("region", name="Codex", exact=True)
     # pyfltr: allow-comment 使用額と予算の2つの値と使用率で示し、残額は示さない。
-    await expect(claude_card).to_contain_text(re.compile(r"USD\s+7\.50.*/\s*USD\s+20\.00.*（38%）"))
+    await expect(claude_card).to_contain_text(re.compile(r"使用率\s*38%\s*USD\s+7\.50\s*/\s*USD\s+20\.00"))
     await expect(claude_card.get_by_role("progressbar", name="browser-testの週予算の使用率")).to_have_attribute("value", "37.5")
     await expect(claude_card).not_to_contain_text(re.compile(r"USD\s+12\.50"))
     await expect(section).not_to_contain_text("残額")
@@ -309,8 +309,8 @@ async def test_weekly_payg_is_prepared_in_the_background_and_keeps_small_values(
     async with page.expect_response("**/api/usage/exchange-rate"):
         await refresh.click()
     await expect(section).to_contain_text(re.compile(r"USD\s+0\.0012"))
-    await expect(section).to_contain_text(re.compile(r"USD\s+0\.0012\s*/\s*USD\s+0\.008（15%）"))
-    await expect(section.get_by_text("次の区切り", exact=False)).to_have_count(1)
+    await expect(section).to_contain_text(re.compile(r"使用率\s*15%\s*USD\s+0\.0012\s*/\s*USD\s+0\.008"))
+    await expect(section.get_by_text("次回リセット", exact=True)).to_have_count(2)
     healthy = False
     async with page.expect_response("**/api/usage/exchange-rate"):
         await refresh.click()

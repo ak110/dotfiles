@@ -70,7 +70,7 @@
   justify-content: space-between;
   gap: var(--space-1) var(--space-2);
 }
-.metric-row-head > h5 { margin: 0; font-size: var(--font-size-base); font-weight: var(--weight-label); }
+.metric-row-head > :is(h5, h6) { margin: 0; font-size: var(--font-size-base); font-weight: var(--weight-label); }
 .metric-percent {
   color: var(--color-secondary-text);
   font-size: var(--font-size-small);
@@ -125,16 +125,9 @@
 #usage-payg .payg-remote-status { margin-block: var(--space-2) 0; overflow-wrap: anywhere; }
 #usage-payg .payg-remote-status:empty { display: none; }
 #usage-payg .payg-host-row { padding-block: var(--space-2); }
-#usage-payg .payg-host-row > h6 {
-  margin-block: 0 var(--space-1);
-  font-size: var(--font-size-base);
-  overflow-wrap: anywhere;
-}
-#usage-payg .payg-host-row > p { margin: 0; }
-#usage-payg .payg-host-row > p + p { margin-block-start: var(--space-1); }
-#usage-payg .payg-host-row > .metric-track { margin-block-start: var(--space-2); }
+#usage-payg .payg-host-row .metric-row-head > h6 { overflow-wrap: anywhere; }
 #usage-payg .payg-host-rows:empty { display: none; }
-#usage-payg :is(#usage-payg-budget-status, #usage-payg-week, #usage-payg-remote-host-status):empty { margin: 0; }
+#usage-payg :is(#usage-payg-budget-status, #usage-payg-remote-host-status):empty { margin: 0; }
 #usage-payg-save { min-inline-size: 6rem; }
 @media (height <= 30rem) {
   #usage-payg-dialog :is(.dialog-header, .dialog-body, .dialog-footer) { padding-block: var(--space-2); }

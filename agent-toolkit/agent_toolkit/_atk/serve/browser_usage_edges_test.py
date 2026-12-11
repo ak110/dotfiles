@@ -56,7 +56,7 @@ async def test_claude_report_and_sdk_windows_render_once(
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
-    rows = page.locator("#screen-usage article.metric-row")
+    rows = page.locator("#usage-content article.metric-row")
     await expect(rows).to_have_count(2)
     unknown = rows.filter(has=page.get_by_role("heading", name="weekly_new_kind", exact=True))
     await expect(unknown).to_contain_text("期間")
@@ -276,7 +276,7 @@ async def test_model_quota_displays_names_and_claude_states_after_refresh(
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
-    rows = page.locator("article.metric-row")
+    rows = page.locator("#usage-content article.metric-row")
     name = "週 · Fable（CLI）"
     model = rows.filter(has=page.get_by_role("heading", name=name, exact=True))
     for refresh in (False, True):
@@ -337,7 +337,7 @@ async def test_failed_refresh_displays_newer_independent_observation(
     await expect(status).to_contain_text("利用枠を取得できません。")
     await expect(page.get_by_role("progressbar")).to_have_attribute("value", "45")
     await expect(page.get_by_text("取得失敗: Codex:", exact=False)).to_have_count(0)
-    await expect(page.locator(".metric-row")).not_to_contain_text("1時間以上前")
+    await expect(page.locator("#usage-content .metric-row")).not_to_contain_text("1時間以上前")
 
 
 @pytest.mark.cpu_limit(
@@ -407,7 +407,7 @@ async def test_claude_team_and_max_reports_display_all_observed_windows(
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
-    cards = page.locator("#screen-usage article.metric-row")
+    cards = page.locator("#usage-content article.metric-row")
     await expect(cards).to_have_count(len(expected_headings))
     for heading in expected_headings:
         await expect(cards.get_by_role("heading", name=heading, exact=True)).to_be_visible()

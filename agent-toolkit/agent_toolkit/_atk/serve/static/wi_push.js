@@ -1,4 +1,4 @@
-import {BASE_PATH} from "./common.js";
+import {BASE_PATH, ENCRYPTED_TRANSPORT} from "./common.js";
 import {api, setGlobalError} from "./wi_feedback.js";
 import {byId} from "./wi_state.js";
 
@@ -38,10 +38,23 @@ async function setup() {
       !('PushManager' in window) || !('Notification' in window) || !('serviceWorker' in navigator)) return;
   const settings = await api(route);
 
-  const installed = await navigator.serviceWorker.register(`${BASE_PATH}/wi-push-worker.js`);
-  const ready = await navigator.serviceWorker.ready;
-  if (ready.scope !== installed.scope) return;
-  registration = ready;
+  if (ENCRYPTED_TRANSPORT) {
+    // 暗号化した通信のService WorkerがPushの処理を取り込んでいる。自前の登録はそれを置き換えるため行わない。 pyfltr: allow-comment
+    registration = await navigator.serviceWorker.ready;
+  } else {
+    // 暗号化を無効へ戻した端末に残った暗号化のService Workerは、自前の登録で置き換えずに登録を解除して読み直す。 pyfltr: allow-comment
+    // 置き換えると、Push用のService Workerは暗号化のService Workerが制御する画面を閉じるまで待機したままになる。 pyfltr: allow-comment
+    const current = await navigator.serviceWorker.getRegistration();
+    const script = current?.active?.scriptURL;
+    if (script && new URL(script).pathname === `${BASE_PATH}/__transport/sw.js`) {
+      if (await current.unregister()) location.reload();
+      return;
+    }
+    const installed = await navigator.serviceWorker.register(`${BASE_PATH}/wi-push-worker.js`);
+    const ready = await navigator.serviceWorker.ready;
+    if (ready.scope !== installed.scope) return;
+    registration = ready;
+  }
   publicKey = settings.public_key;
   subscribe.addEventListener('click', () => { void changeSubscription(false); });
   unsubscribe.addEventListener('click', () => { void changeSubscription(true); });
