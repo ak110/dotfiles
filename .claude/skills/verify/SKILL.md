@@ -192,7 +192,9 @@ env -u AGENT_TOOLKIT_DELEGATED_SESSION -u AGENT_TOOLKIT_OWNER_SESSION -u AGENT_T
 Codexは`CLAUDE_CONFIG_DIR`の代わりに`CODEX_HOME=<試行領域>/home/.codex`を置き、`codex exec --json`で起動する。
 個別の保存先を指す継承の変数（`AGENT_TOOLKIT_PRIVATE_NOTES`）と実ユーザーの保存先を許す`AGENT_TOOLKIT_ALLOW_USER_STORAGE`は外す。
 `show`は待ちの中身だけを返し、照会先のパスを示さないため、`show`の成功を隔離の確認に使わない。
+試行領域は新しく作った空のディレクトリとし、既存の領域を使い回さない。
 起動の前に、同じ環境で上の各変数の値を`realpath`で解決し、`atk config get private_notes`の出力も含めて全て試行領域の内側にあることを確かめる。
+あわせて`find <試行領域> -type l`で試行領域の中にリンクが無いことを確かめ、配下の保存先（振り返りの待ちなど）が外を指していないと示す。
 確かめられない場合、試行領域では認証できない場合、起動のしかた（祖先のプロセス）を保ったまま隔離できない場合は起動しない。
 この時は合成の試験までの結果を返し、直接起動による登録は未確認として残す。
 
@@ -201,13 +203,10 @@ Codexは`CLAUDE_CONFIG_DIR`の代わりに`CODEX_HOME=<試行領域>/home/.codex
 1. 子が終了0で終わり、出力から会話ID（Claude Codeは`--output-format json`の`session_id`、Codexは`--json`の`thread.started`の`thread_id`）を得たことを確かめる。
    得られなければ起動の失敗とする。
 2. 付け替えた環境の`session-review-state -- show`の`targets`に、`host`と`session_id`が子と一致する項目があれば登録されたと判定する。
-3. 項目が無い時は、付け替えた保存先の子の会話の一時領域にある`hook-timings.jsonl`（`agent-toolkit/agent_toolkit/_hooks/timing.py`）を読む。
-   登録を判定する`rules_context`の`review-session-request`の行は判定まで届いたことだけを示し、登録したか外したかを記録しない。
-   その行が無い場合（`normative-content`など判定より前の行だけがある場合と、記録の失敗で行が欠けた場合を含む）は未確認に残す。
-4. `show`は照会した時点の待ちだけを示し、登録された後に処理済みになった項目は示さない。
-   このため、手順3の行があり項目が無いことを外れたと判定するのは、子の終了の直後に照会し、試行領域の待ちを処理する主体（試行領域の保存先で動く振り返りのbatchや`atk wi process-loop run`）をその間に起動していない時に限る。
-   この条件を示せなければ、外れたか処理済みかを区別できないため未確認に残す。
-   実際の待ちへ書き込んでいないことは、起動前に確かめた隔離（保存先が全て試行領域の内側）で示し、`show`の不在を書き込まなかった証拠に使わない。
+3. 項目が無い時は、外されたとは判定せず未確認に残す。
+   `show`は照会した時点の待ちだけを示し、登録を記録したhookが続けて振り返りのbatchを起動しうるため、登録された後に処理済みになった項目と区別できない。
+   付け替えた保存先の子の会話の一時領域にある`hook-timings.jsonl`（`agent-toolkit/agent_toolkit/_hooks/timing.py`）に`rules_context`の`review-session-request`の行があれば、登録の判定まで届いたことだけを添える（行は登録したか外したかを記録しない）。
+4. 実際の待ちへ書き込んでいないことは、起動前に確かめた隔離で示し、`show`の不在を書き込まなかった証拠に使わない。
 
 評価では `agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従い、検証記録は残して状態だけを分ける。
 
