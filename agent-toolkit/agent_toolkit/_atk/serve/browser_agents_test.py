@@ -362,6 +362,48 @@ async def test_agent_activity_records_drive_root_states(
 
 
 @pytest.mark.asyncio(loop_scope="session")
+async def test_agent_state_labels_do_not_highlight_rows_without_other_attention(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+
+    async def agents(route: playwright.async_api.Route) -> None:
+        await route.fulfill(
+            json={
+                "roots": [
+                    {
+                        "id": "unknown-root",
+                        "status": "不明",
+                        "children": [
+                            {"id": "failed-result", "name": "失敗結果を保持", "status": "failed", "result_available": True},
+                            {
+                                "id": "failed-record",
+                                "name": "記録を確認",
+                                "status": "failed",
+                                "result_available": True,
+                                "record_error": "記録の所在を確認できません。",
+                            },
+                            {"id": "active", "name": "稼働中の委譲", "status": "running"},
+                        ],
+                    }
+                ]
+            }
+        )
+
+    await page.route("**/api/agents/list?*", agents)
+    await page.goto(screen_harness.base_url + "/agents")
+    expect = playwright.async_api.expect
+    for width in (1280, 360):
+        await page.set_viewport_size({"width": width, "height": 900})
+        for identifier, state in (("unknown-root", "unknown"), ("failed-result", "failed"), ("failed-record", "failed")):
+            row = page.locator(f'[data-agent-id="{identifier}"] > .agent-row')
+            badge = row.get_by_text(state, exact=True)
+            await expect(badge).to_be_visible()
+            await expect(badge).to_be_in_viewport()
+            await expect(row.locator(":scope[data-attention]")).to_have_count(int(identifier == "failed-record"))
+        await expect(page.get_by_text("記録の所在を確認できません。").first).to_be_visible()
+        await expect(page.locator('[data-agent-id="active"] > .agent-row .agent-status')).to_have_count(0)
+
+
+@pytest.mark.asyncio(loop_scope="session")
 async def test_agent_screen_always_excludes_terminated_without_result(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     async with page.expect_request("**/api/agents/list?*") as observed:

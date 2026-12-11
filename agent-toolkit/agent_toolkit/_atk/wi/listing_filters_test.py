@@ -3,6 +3,7 @@
 import datetime
 import json
 import pathlib
+import shlex
 import subprocess
 
 import pytest
@@ -643,6 +644,12 @@ def test_candidate_order_does_not_mean_every_candidate_is_ready(
     notes = _setup_notes(tmp_path)
     repo = git_repository.init_repository(tmp_path / "repo", origin="https://github.com/example/foo.git")
     waiting, prerequisite = "20261210-000000-001.md", "20261211-000000-001.md"
+    processing = "20261210-010000-001.md"
+    owned = _write_awi_file(notes, processing)
+    owned.write_text(
+        owned.read_text(encoding="utf-8").replace("state: inbox\n", f"state: processing\n{HELD_LEASE}"),
+        encoding="utf-8",
+    )
     path = _write_awi_file(notes, waiting)
     _write_awi_file(notes, prerequisite)
     path.write_text(
@@ -652,7 +659,40 @@ def test_candidate_order_does_not_mean_every_candidate_is_ready(
     args = ["wi", "list", "--state=processable", "--selection-candidates", f"--target-repo={repo}", "--skip-pull"]
     output = _run_wi(capsys, tmp_path, 0, [*args, "--target-branch=auto"])
     rows = [json.loads(line) for line in output.out.splitlines()]
-    assert [(row["filename"], row["ready"], row["prerequisites"]) for row in rows] == [
-        (waiting, False, [prerequisite]),
-        (prerequisite, True, []),
+    assert [(row["filename"], row["state"], row["ready"], row["prerequisites"]) for row in rows] == [
+        (waiting, "inbox", False, [prerequisite]),
+        (processing, "processing", True, []),
+        (prerequisite, "inbox", True, []),
     ]
+
+
+@pytest.mark.usefixtures("real_git")
+def test_candidate_examples_pass_paths_with_spaces_as_single_arguments(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    repo = git_repository.init_repository(tmp_path / "repo with spaces", origin="https://github.com/example/foo.git")
+    name = "20261211-000000-001.md"
+    _write_awi_file(notes, name)
+    snapshot_path = tmp_path / "snapshot with spaces.json"
+    help_output = _run_wi(capsys, tmp_path, 0, ["wi", "list", "--help"]).out
+    examples = [
+        line.strip()
+        for line in help_output.splitlines()
+        if line.strip().startswith("atk wi list --jsonl --state=processable --selection-candidates")
+    ]
+    guide = pathlib.Path(__file__).resolve().parents[4] / "docs/guide/claude-code-wi.md"
+    (guide_example,) = [
+        segment
+        for segment in guide.read_text(encoding="utf-8").split("`")
+        if segment.startswith("atk wi list --state=processable --selection-candidates")
+    ]
+    assert len(examples) == 2
+    for example in (*examples, guide_example):
+        expanded = example.replace("<対象worktreeの絶対パス>", str(repo)).replace(
+            "<開始時集合JSONの絶対パス>", str(snapshot_path)
+        )
+        args = [arg for arg in shlex.split(expanded)[1:] if arg != "--pull"]
+        result = _run_wi(capsys, tmp_path, 0, [*args, "--skip-pull"])
+        assert [json.loads(line)["filename"] for line in result.out.splitlines()] == [name]
+    assert snapshot_path.is_file()

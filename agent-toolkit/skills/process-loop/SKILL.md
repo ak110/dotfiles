@@ -126,7 +126,7 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 - 先行WIと事象を取り除く根拠は`judgment lane-reason`に1行ずつ、見送った古いWIと理由は`pick-wi-check`の判断入力に残す（書式は`atk run-script pick-wi-check -- --help`）。
   作業契約か`agents send-message`で先行着手を伝え、そのWIが計画になければレーンの遅れとして扱う。
 - `atk wi list --help`の候補取得例で対象系統の全候補を取り直す。
-  通常は`ready`が真の最古の未割当WIを新設レーンの起点にし、依存待ちの候補は`prerequisites`で先行WIを確かめる。
+  通常は`ready`が真で`state`が`inbox`の最古の未割当WIを起点にし、依存待ちの候補は`prerequisites`で先行WIを確かめる。
 - 対象・系統の範囲と所有の分け方は`agent-toolkit:process-wi`「対象と系統」、レーン数の上限、1レーンの件数の基本と減らす条件は`agent-toolkit:process-wi`「レーン分けと配分」に従う。
 - 並行するレーンの数は、この上限の内側で、稼働中のレーンの残りの工程が使う枠を先に見込んだ配分（`agent-toolkit:delegate/SKILL.md`「利用枠の配分」）と目的関数の制約で決める。
   Codexのサブスクリプションでは、取り置きに達すると既存会話の新しいturnも拒否されうる。

@@ -106,8 +106,10 @@ atk wi answer <UWIファイル名> '<回答本文>'
 | `atk wi list --merge-branch yes` | `implement`で実装を終えた取り込み待ちのマージ用AWIを表示（`source`は変わらないためこの指定で探す） |
 | `atk wi grep --summary-only --state=all <語>` | 一致項目の表題・一致行数・状態を1件1行で表示（本文比較は`atk wi show`を使う） |
 
-候補を古い順に確認するには `atk wi list --state=processable --selection-candidates --target-repo=<対象worktreeの絶対パス> --target-branch=auto` を使う。
-着手できる候補は `ready: true`、同じ対象内で依存を待つ候補は `ready: false` で、先行WIは `prerequisites` に出る。
+候補を古い順に確認するには `atk wi list --state=processable --selection-candidates --target-repo="<対象worktreeの絶対パス>" --target-branch=auto` を使う。
+`ready: true` は依存などの待ちが解消していることを示す。
+新たな着手の候補は `ready: true` かつ `state: inbox` のうち未割当のWIで、`processing` は今の担当や再開を確認する。
+同じ対象内で先行WIを待つ候補は `ready: false` で、先行WIは `prerequisites` に出る。
 候補がなければ理由を標準エラーに表示して正常終了する。
 系統を明示して未登録と出た場合は、登録済みの系統を指定し直すか `auto` を使う。
 

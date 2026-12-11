@@ -85,14 +85,15 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             "現在の重複確認にはactiveを、過去の存在確認にはallを指定し、本文を比べて一致を確かめる。\n\n実行例:\n\n"
             "  atk wi list --state=active\n  atk wi list --state=all\n\n"
             "着手するWIを古い順に選ぶための全候補の取得（初回は1行目で開始時集合を保存する。再判定は2行目で取り直す）:\n\n"
-            "  atk wi list --jsonl --state=processable --selection-candidates --target-repo=<対象worktreeの絶対パス> "
-            "--target-branch=auto --pull --snapshot-output <開始時集合JSONの絶対パス>\n"
-            "  atk wi list --jsonl --state=processable --selection-candidates --target-repo=<対象worktreeの絶対パス> "
+            '  atk wi list --jsonl --state=processable --selection-candidates --target-repo="<対象worktreeの絶対パス>" '
+            '--target-branch=auto --pull --snapshot-output "<開始時集合JSONの絶対パス>"\n'
+            '  atk wi list --jsonl --state=processable --selection-candidates --target-repo="<対象worktreeの絶対パス>" '
             "--target-branch=auto --pull\n\n"
             "候補取得ではコミットの比較に使う対象worktreeの絶対パスを指定する。登録済みの系統の選定に渡す場合は、選定先と同じ系統を指定する。\n"
             "終了0を確認し、標準出力だけを候補JSONLとして保存してatk run-script pick-wi-checkの--candidate-fileへ渡す。"
             "選定の入力例はatk run-script pick-wi-check -- --helpを参照する。\n"
-            "着手できる候補はreadyがtrue。同じ対象内で先行WIを待つ候補はreadyがfalseで、prerequisitesに先行WIを示す。\n"
+            "readyがtrueなら依存などの待ちは解消している。新たな着手の候補はreadyがtrueかつstateがinboxの中から、割当済みを除いて選ぶ。\n"
+            "processingは新たに着手させず、現在の担当や再開を確認する。同じ対象内で先行WIを待つ候補はprerequisitesに先行WIを示す。\n"
             "候補がない場合は終了0で理由を標準エラーへ示す。明示した系統が未登録なら非0で理由と次の操作を示す。\n"
             "--new-sinceは開始時集合からの差分の確認に使う。選定時は差分に限定せず、全候補を使う。"
         ),
