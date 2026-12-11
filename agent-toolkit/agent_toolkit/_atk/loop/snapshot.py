@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from agent_toolkit._atk import lane_records, lane_report, status_resources
-from agent_toolkit._atk.loop import lane_review_rounds, lane_timeline, runner, state_file, supervisor_records
+from agent_toolkit._atk.loop import lane_review_rounds, lane_timeline, periodic, runner, state_file, supervisor_records
 from agent_toolkit._atk.serve import entry_index, process_loop_status, wi_operations
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
@@ -377,6 +377,41 @@ def _pending_item_timestamp(item: Mapping[str, Any]) -> float | None:
     return None
 
 
+def _float_map(raw: object) -> dict[str, float]:
+    if not isinstance(raw, Mapping):
+        return {}
+    return {
+        str(key): float(value) for key, value in raw.items() if isinstance(value, (int, float)) and not isinstance(value, bool)
+    }
+
+
+def _overdue_periodic(directory: pathlib.Path, state: Mapping[str, Any], now: float) -> list[dict[str, Any]]:
+    """単独で起こす期限を過ぎた定期の仕事と、その期限からの経過秒。
+
+    スーパーバイザーの配送と同じ`periodic.due_jobs`で判定し、未達の伝言が0件でも定期の起こしの遅れを監査が区別できるようにする。
+    pyfltr: allow-comment
+    """
+    origin = state.get("periodic_origin")
+    attempts = state.get("wake_attempts")
+    flights = [
+        {str(key): value for key, value in attempt["periodic"].items()}
+        for attempt in (attempts.values() if isinstance(attempts, Mapping) else ())
+        if isinstance(attempt, Mapping) and isinstance(attempt.get("periodic"), Mapping)
+    ]
+    due = periodic.due_jobs(
+        periodic.read(directory),
+        _float_map(state.get("periodic_sent")),
+        float(origin) if isinstance(origin, (int, float)) and not isinstance(origin, bool) else None,
+        flights,
+        now,
+    )
+    return [
+        {"job": item.job.key, "overdue_seconds": max(0, int(now - item.standalone_at))}
+        for item in due
+        if item.standalone_at is not None
+    ]
+
+
 def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None, now: float) -> dict[str, Any]:
     pending = (state or {}).get("pending")
     pending_count = len(pending) if isinstance(pending, list) else 0
@@ -402,6 +437,7 @@ def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None
         "last_wake_age_seconds": _age_seconds(last_wake, now),
         "pending_count": pending_count,
         "oldest_pending_age_seconds": oldest_pending,
+        "overdue_periodic": _overdue_periodic(directory, state or {}, now),
     }
 
 
@@ -532,6 +568,9 @@ def format_text(data: Mapping[str, Any]) -> str:
     pending_text = f"{sup['pending_count']}件"
     if sup["pending_count"] and sup["oldest_pending_age_seconds"] is not None:
         pending_text += f"（最古 {_fmt_age(sup['oldest_pending_age_seconds'])}）"
+    if overdue := sup.get("overdue_periodic"):
+        oldest = max(item["overdue_seconds"] for item in overdue)
+        pending_text += f"、定期の期限超過 {len(overdue)}件（最古 {_fmt_age(oldest)}）"
 
     w3_nm = _fmt_count(win3h["adopted_non_merge"], "件")
     w3_all = _fmt_count(win3h["adopted_total"], "件")

@@ -183,7 +183,8 @@ class Supervisor(Inbox):
         """点検の本体。  pyfltr: allow-comment
 
         担当の終了は毎回取り込み、交代はオーケストレーターのturnの区切りでだけ行う。
-        送信はturnの区切りと結果の保留中に行い、モデルのturnが続く間は最古の項目が期限を超えた時だけ行う。
+        送信はturnの区切りと結果の保留中に行い、モデルのturnが続く間は最古の項目が期限を超えた時か、
+        定期の仕事が単独で起こす期限を過ぎた時だけ行う。
         停止要求には、モデルのturnが進んでいる間を除くどの状態でも従う。
         """
         st = self.state
@@ -228,7 +229,7 @@ class Supervisor(Inbox):
             # 交代は保留中のバックグラウンドの処理も止めるので、turnの区切りまで待つ。  # pyfltr: allow-comment
             if (
                 info.status == "running"
-                and (info.result_held or self._overdue(now))
+                and (info.result_held or self._overdue(now) or any(item.standalone for item in self._due_jobs(now)))
                 and (st.in_turn_retry_at is None or now >= st.in_turn_retry_at)
             ):
                 return self._wake(now, distribution, info, in_turn=True)
@@ -792,8 +793,9 @@ class Supervisor(Inbox):
             )
         due = self._due_jobs(now)
         sent_periodic: dict[str, float | None] = {}
-        if lines or loud or any(standalone for _, _, standalone in due):
-            for job, done, _ in due:
+        if lines or loud or any(item.standalone for item in due):
+            for item in due:
+                job, done = item.job, item.last
                 sent_periodic[job.key] = done
                 lines.append(periodic_line(job, done))
                 if job.key == periodic.SHORTFALL_JOB:
@@ -919,32 +921,16 @@ class Supervisor(Inbox):
                 st.rotation_notice = None
             st.token_notice = st.token_notice or attempt["token_notice"]
 
-    def _due_jobs(self, now: float) -> list[tuple[periodic.Job, float | None, bool]]:
-        """期日を過ぎた定期の仕事と、前回の実施時刻、単独でも起こすか。
-
-        期日はオーケストレーターが記録した前回の実施から数え、一度も記録も配送もしていない仕事は最初のオーケストレーターの起動から数える。
-        他の契機の伝言には期日の仕事を毎回含める。
-        記録が無いまま届け済みの仕事は、単独では間隔ごとに1回だけ起こし直す（オーケストレーターが記録しないまま起こし続けないため）。
-        pyfltr: allow-comment
-        """
+    def _due_jobs(self, now: float) -> list[periodic.Due]:
+        """期日を過ぎた定期の仕事。判定は`periodic.due_jobs`が持つ。  pyfltr: allow-comment"""
         st = self.state
-        done = periodic.read(self.directory)
-        first = st.periodic_origin if st.periodic_origin is not None else now
-        due = []
-        for job in periodic.JOBS:
-            last = done.get(job.key)
-            if any(
-                job.key in attempt["periodic"] and attempt["periodic"][job.key] == last for attempt in st.wake_attempts.values()
-            ):
-                continue
-            sent = st.periodic_sent.get(job.key)
-            # 記録が無く届け済みの仕事は、期日を過ぎたまま未実施なので毎回含める。  # pyfltr: allow-comment
-            since = last if last is not None else (first if sent is None else None)
-            if since is not None and now - since < job.interval:
-                continue
-            standalone = sent is None or (last is not None and sent <= last) or now - sent >= job.interval
-            due.append((job, last, standalone))
-        return due
+        return periodic.due_jobs(
+            periodic.read(self.directory),
+            st.periodic_sent,
+            st.periodic_origin,
+            (attempt["periodic"] for attempt in st.wake_attempts.values()),
+            now,
+        )
 
     def _load_notice(self, lines: list[str]) -> dict[str, int] | None:
         """agents_serverが過大と判定した負荷区間を、他の契機で起こす伝言に1回だけ添える。

@@ -11,6 +11,7 @@ import dataclasses
 import json
 import pathlib
 import time
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from agent_toolkit._atk.loop import state_file
@@ -61,6 +62,58 @@ def interval_text(keys: list[str]) -> str:
     """指定した仕事の次の期日までの間隔を表示用の文にする。  pyfltr: allow-comment"""
     minutes = sorted({int(job.interval // 60) for job in JOBS if job.key in keys})
     return "・".join(f"{value}分" for value in minutes) + "後"
+
+
+@dataclasses.dataclass(frozen=True)
+class Due:
+    """期日を過ぎた定期の仕事。  pyfltr: allow-comment
+
+    `standalone_at`は単独でも起こす時刻で、単独で起こさない間はNone。
+    """
+
+    job: Job
+    last: float | None
+    standalone_at: float | None
+
+    @property
+    def standalone(self) -> bool:
+        return self.standalone_at is not None
+
+
+def due_jobs(
+    done: Mapping[str, float],
+    sent: Mapping[str, float],
+    origin: float | None,
+    in_flight: Iterable[Mapping[str, float | None]],
+    now: float,
+) -> list[Due]:
+    """期日を過ぎた定期の仕事と、単独でも起こす時刻。
+
+    スーパーバイザーの配送と`snapshot`の監査の読み取りが同じ定義で判定するための計算。
+    期日はオーケストレーターが記録した前回の実施（`done`）から数え、一度も記録も配送もしていない仕事は
+    最初のオーケストレーターの起動（`origin`、未定なら`now`）から数える。
+    配送の成否を照会中の伝言（`in_flight`）が同じ前回の実施で運ぶ仕事は除く。
+    記録が無いまま届け済み（`sent`）の仕事は、期日を過ぎたまま未実施なので他の契機の伝言には毎回含めるが、
+    単独では配送から間隔ごとに1回だけ起こし直す（オーケストレーターが記録しないまま起こし続けないため）。
+    pyfltr: allow-comment
+    """
+    flights = list(in_flight)
+    first = origin if origin is not None else now
+    due = []
+    for job in JOBS:
+        last = done.get(job.key)
+        if any(job.key in flight and flight[job.key] == last for flight in flights):
+            continue
+        delivered = sent.get(job.key)
+        since = last if last is not None else (first if delivered is None else None)
+        if since is not None and now - since < job.interval:
+            continue
+        thresholds = [since + job.interval] if since is not None else []
+        if delivered is not None and not (last is not None and delivered <= last):
+            thresholds.append(delivered + job.interval)
+        standalone_at = max(thresholds)
+        due.append(Due(job, last, standalone_at if now >= standalone_at else None))
+    return due
 
 
 def read(directory: pathlib.Path) -> dict[str, float]:

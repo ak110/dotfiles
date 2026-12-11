@@ -37,7 +37,7 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
 | --- | --- |
 | 処理量と進み | `atk wi process-loop snapshot`（処理量、キューの状態別の件数、レーンの経過と直近の報告）、`atk wi process-loop status`の採用件数（マージ用AWIを除く値）と着手できる通常のAWI、`atk status`の「見込み超過」と「未確認」の全件（既定のローカル読取。`--pull`は使わない） |
 | オーケストレーターの会話 | `state.json`の`orchestrator`（現在）と`orchestrators`（世代、起動時刻、交代の理由、前任）を読み、各会話を`atk agents logs <会話ID>`で読む。前回の監査より後の発話は全文読む |
-| 起こしの配送 | `atk wi process-loop snapshot`の`oldest_pending_age_seconds`（届けるべき項目の最古の経過秒。伝言の無い監査結果を除く）と、`state.json`の`last_wake_at`（最後に起こしが届いた時刻か、後任を起動した時刻）と`pending` |
+| 起こしの配送 | `atk wi process-loop snapshot`の`oldest_pending_age_seconds`（届けるべき項目の最古の経過秒。伝言の無い監査結果を除く）と`overdue_periodic`（定期の仕事のうち、単独で起こす期限を過ぎて未配送のものと、その期限からの経過秒。スーパーバイザーの配送と同じ定義で判定する）、`state.json`の`last_wake_at`（最後に起こしが届いた時刻か、後任を起動した時刻）と`pending` |
 | スーパーバイザーの出力 | `journalctl --user -u atk-process-loop.service --since "<前回の監査の時刻>"`。オーケストレーターへ送れなかった行も読む（サービスで動かしていない端末では読めないので、その旨を返却に書く） |
 | 改善点の受付 | `atk run-script improvement-intake -- list --undecided`（処置が無いか保留の受付だけ。全リポジトリが対象）。保留の滞留は`captured_at`を持つ行だけ、その時刻（処置の時刻は`decision.decided_at`）から数え、`captured_at`が`null`の行（時刻の記録を始める前の受付）は滞留時間を未計測として別に数え、短い滞留と見なさない。処置済みの根拠を読む時と、改善点が受付に記録されたかを照合する時は`--undecided`を外す |
 | 伝言と担当の返却 | private-notesの`process-loop/messages/`（`/intervene`経由の伝言）、`process-loop/marks/<伝言のファイル名の拡張子を除いた名前>/`（配達の印。委譲された監査役は`tell --status`を使えない。有効なのは共有されたprivate-notesの履歴で最初に追加された印だけで、`git -C <private-notes> fetch`の後に`git -C <private-notes> log --reverse --first-parent --diff-filter=A --name-only --format= @{u} -- process-loop/marks/<名前>/`の先頭で読む。手元にだけある未pushの印は数えない。先頭が`withdrawn-*.json`なら取り下げで届かず、`delivered-<スーパーバイザーの会話ID>.json`ならそのスーパーバイザーが引き受けた印で、オーケストレーターが読んだ証拠ではない）、`events/`（担当のturn終了の本文）、`handoffs/`（交代の引き継ぎ）。オーケストレーターへ実際に届いたかは、オーケストレーターの会話のturnに`- [<伝言ID>]`で始まる行が現れるかで確かめる（本文だけでは同じ文面の別の伝言と区別できない）。会話の記録が省略されて表示された時は、省略の無い取得で確かめ直し、取れなければ見つからないことを未配送の証拠にしない。スーパーバイザーの出力の配送の行は補助で、出ないこともあるため、無いことを未配送の証拠にしない。turnを読めなければ、印までを確かめた到達点として未確認とする |
@@ -74,6 +74,7 @@ process-loopのスーパーバイザーは1時間ごとに独立した会話で�
 1. 処理量を`agent-toolkit:process-loop`「処理量の目標と未達時の処置」の目標と比べ、最も長く滞留するレーンの経過時間と、起こしの途絶を確かめる。
    途絶は、`oldest_pending_age_seconds`が600秒を超える、前回の監査より後に`last_wake_at`が進まず`pending`が残る、journalに送れなかった行がある、のいずれかである。
    スーパーバイザーは会話の実行中も、届けるべき最古の項目が600秒を超えれば送るので、`last_wake_at`が交代で進んでもこの経過が長ければ途絶とする。
+   未達の項目が0件でも、`overdue_periodic`が600秒を超えて残れば定期の起こしの途絶として区別する（スーパーバイザーは会話の実行中も、定期の仕事が単独で起こす期限を過ぎれば送る）。
    起こしの途絶の間は監査役の返却もオーケストレーターへ届かないので、既存のAWIが覆うかを確かめた上でAWIかUWIで扱う。
 2. 未達か遅れ（統合準備から統合されないレーン、developが進まない、見込み超過など）があれば、オーケストレーターの説明を読む前に、直近に統合したレーン（無ければ最も長く動くレーン）の時間を同節の工程ごとに自分で`atk wi process-loop snapshot`と記録から集計する。
    自分が書く律速と原因にも、同節の数字で裏付ける条文を当てる。

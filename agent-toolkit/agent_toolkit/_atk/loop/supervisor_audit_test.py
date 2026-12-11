@@ -117,11 +117,12 @@ def test_audit_findings_reach_the_orchestrator_and_the_next_audit(tmp_path: path
     _audit_end(ops, auditor, report)
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 30, "gen-1")
-    assert len(ops.sent) == 1
-    assert "監査役" in ops.sent[0][1]
-    assert auditor not in ops.sent[0][1], "監査役のturn終了を担当の終了として送らない"
-    assert re.search(r"^- \[audit-\d+\] ", ops.sent[0][1], re.M), "画面が監査の項目を見分ける見出し"
-    assert "統合レーンを2件ずつに分けた" in ops.sent[0][1], "結果はオーケストレーターの会話に残す"
+    # 監査の間隔では定期の仕事も期限を過ぎているため、実行中の会話へ先に定期の伝言が届く。  # pyfltr: allow-comment
+    audited = [text for _, text in ops.sent if "監査役" in text]
+    assert len(audited) == 1
+    assert auditor not in audited[0], "監査役のturn終了を担当の終了として送らない"
+    assert re.search(r"^- \[audit-\d+\] ", audited[0], re.M), "画面が監査の項目を見分ける見出し"
+    assert "統合レーンを2件ずつに分けた" in audited[0], "結果はオーケストレーターの会話に残す"
     last = tmp_path / "supervisor" / supervisor_records.AUDIT_DIRECTORY / supervisor_records.AUDIT_LAST
     assert last.read_text(encoding="utf-8") == report, "次の監査役へ直近の返却だけを残す"
 

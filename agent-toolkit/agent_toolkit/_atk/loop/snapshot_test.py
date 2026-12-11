@@ -14,7 +14,7 @@ from agent_toolkit import atk as atk_cli
 from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.loop import judgment as loop_judgment
-from agent_toolkit._atk.loop import snapshot
+from agent_toolkit._atk.loop import periodic, snapshot
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import state_paths
 
@@ -727,3 +727,25 @@ def test_shortfall_is_empty_without_lane_scan_when_target_is_met(
 
     monkeypatch.setattr(snapshot, "_collect_lanes", unexpected)
     assert snapshot.shortfall_lines(sup_dir, notes, now=now) == []
+
+
+def test_overdue_periodic_jobs_are_visible_without_pending_items(tmp_path: pathlib.Path) -> None:
+    """未達の伝言が0件でも、単独で起こす期限を過ぎた定期の仕事を配送と同じ定義で示す。  pyfltr: allow-comment"""
+    interval = periodic.JOBS[0].interval
+    origin = 1000.0
+    state = {"pending": [], "periodic_origin": origin, "periodic_sent": {"queue": origin + interval}}
+    (tmp_path / periodic.FILE).write_text(json.dumps({"alerts": {"at": origin + 600, "session_id": "orch"}}), encoding="utf-8")
+    now = origin + interval + 300
+    summary = snapshot._supervisor_summary(tmp_path, state, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert summary["oldest_pending_age_seconds"] is None
+    assert summary["overdue_periodic"] == [
+        {"job": "dotfiles-update", "overdue_seconds": 300},
+        {"job": "publication", "overdue_seconds": 300},
+    ], "実施を記録した仕事と、届け済みで再通知の間隔内の仕事は含めない"
+
+    before = snapshot._supervisor_summary(tmp_path, state, origin + interval - 1)  # noqa: SLF001  # pylint: disable=protected-access
+    assert before["overdue_periodic"] == []
+    in_flight = {**state, "wake_attempts": {"w-1": {"periodic": {"dotfiles-update": None, "publication": None}}}}
+    assert snapshot._supervisor_summary(tmp_path, in_flight, now)["overdue_periodic"] == [], (  # noqa: SLF001  # pylint: disable=protected-access
+        "配送の成否を照会中の仕事は数えない"
+    )
