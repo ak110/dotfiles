@@ -70,9 +70,9 @@ def _published(repo: pathlib.Path, integrated: str | None, public: str | None) -
 
 
 def _wait_receipt_names(reference: str, session: str, current: SessionResolution, root: pathlib.Path) -> frozenset[str]:
-    from agent_toolkit._agents_server import wait_journal, wait_legacy  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import wait_journal  # pylint: disable=import-outside-toplevel
 
-    parsed = wait_journal.parse_reference(reference) or wait_legacy.journal_reference(reference, session)
+    parsed = wait_journal.parse_reference(reference)
     if parsed is None:
         return frozenset()
     path, seq = parsed

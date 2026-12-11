@@ -634,3 +634,25 @@ def test_candidate_branch_registry_read_failure_is_not_a_valid_empty_target(
     assert not result.out and "系統登録を確認できない" in result.err and "次の操作:" in result.err
     ordinary = _run_wi(capsys, tmp_path, 0, args)
     assert not ordinary.out and "登録を読めない" in ordinary.err
+
+
+@pytest.mark.usefixtures("real_git")
+def test_candidate_order_does_not_mean_every_candidate_is_ready(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    repo = git_repository.init_repository(tmp_path / "repo", origin="https://github.com/example/foo.git")
+    waiting, prerequisite = "20261210-000000-001.md", "20261211-000000-001.md"
+    path = _write_awi_file(notes, waiting)
+    _write_awi_file(notes, prerequisite)
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("type: awi\n", f"type: awi\ndepends_on: [{prerequisite}]\n"),
+        encoding="utf-8",
+    )
+    args = ["wi", "list", "--state=processable", "--selection-candidates", f"--target-repo={repo}", "--skip-pull"]
+    output = _run_wi(capsys, tmp_path, 0, [*args, "--target-branch=auto"])
+    rows = [json.loads(line) for line in output.out.splitlines()]
+    assert [(row["filename"], row["ready"], row["prerequisites"]) for row in rows] == [
+        (waiting, False, [prerequisite]),
+        (prerequisite, True, []),
+    ]

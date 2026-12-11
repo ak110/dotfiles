@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult
 
 from agent_toolkit._agents_server import (
     launch_requests,
@@ -187,6 +188,49 @@ async def test_followup_updates_only_explicit_contract_changes_after_delivery(
         body = contract.read_text(encoding="utf-8")
         assert body.endswith(request.replace("担当B", "担当C").replace("担当A", "担当B") + "\n")
         assert prompt not in body and "進捗を教えて" not in body
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("instruction", [None, "前任の保存を引き取って続ける。"])
+async def test_handoff_successor_contract_accepts_contract_changes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, instruction: str | None
+) -> None:
+    """`handoff_from`の後任と後任の後任へ送る作業契約の変更が、警告なしに後任の契約へ反映される。
+
+    追加の指示つきの後任では、指示が作業契約の通知より後ろにあると通知を読めず「作業契約を更新できない」と警告した。
+    pyfltr: allow-comment
+    """
+    _recording_candidates(monkeypatch)
+    async with _manager_with_fake("codex") as (manager, backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        monkeypatch.setattr(session_handoff, "prepare_prompt", lambda source, **_kwargs: "前任の会話の抽出\n")
+        request = "## 目的\n\n原稿を整える。\n\n## 完遂事項\n\n- 担当A: 書式確認\n\n## 守る制約\n\n- 公開しない。"
+        started = await mcp_tools.start(str(tmp_path), prompt=request, mode="explore")
+        current = started["session_id"]
+        root = managed_temp.temp_root_path()
+        for generation in ("担当B", "担当C"):
+            _complete(manager.sessions[current])
+            successor = await mcp_tools.start(handoff_from=current, prompt=instruction)
+            current = successor["session_id"]
+            received = manager.sessions[current].prompt
+            if instruction is not None:
+                assert instruction in received
+            contract = delegated_session.prompt_own_contract_path(received, root)
+            assert contract is not None
+            _complete(manager.sessions[current])
+            previous = "担当A" if generation == "担当B" else "担当B"
+            result = await mcp_tools.mcp.call_tool(
+                "send_message",
+                {
+                    "session_id": current,
+                    "prompt": f"{previous}を{generation}へ訂正する。",
+                    "contract_changes": {previous: generation},
+                },
+            )
+            assert isinstance(result, CallToolResult) and not result.is_error
+            assert not (result.structured_content or {}).get("warnings"), result
+            assert 'kind="work-contract-update"' in delivery_payload(backend.prompts[-1])
+            assert f"- {generation}: 書式確認" in contract.read_text(encoding="utf-8")
 
 
 @pytest.mark.asyncio

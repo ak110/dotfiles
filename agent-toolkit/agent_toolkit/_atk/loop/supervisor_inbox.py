@@ -13,7 +13,7 @@ import filelock
 from agent_toolkit._atk.loop import message_box, retention
 from agent_toolkit._atk.loop.supervisor_audit import Audits
 from agent_toolkit._atk.wi import uwi_answers
-from agent_toolkit._common import quota_failure, runtime_inserted, session_registry_state
+from agent_toolkit._common import quota_failure, runtime_inserted
 from agent_toolkit._common.atomic_file import atomic_write
 
 
@@ -339,15 +339,5 @@ def _recent(mark: message_box.Mark, cutoff: float) -> bool:
 
 
 def _turn_end(entry: Mapping[str, Any]) -> bool:
-    """turn終了を案内した行か。通知・API再試行など終了でない行と、行のない旧版のrunの印は除く。
-
-    現行の終了は`end:`の鍵を持つ（同じ配送の通知の鍵が並ぶことがある）。旧版の待機から写した行は
-    `legacy-run:<run>:<session>`の鍵を持ち、終了の行だけが終了状態を持つ。  pyfltr: allow-comment
-    """
-    keys = [key for key in entry.get("keys") or () if isinstance(key, str)]
-    if any(key.startswith("end:") for key in keys):
-        return True
-    raw = entry.get("row")
-    row: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
-    legacy = any(key.startswith("legacy-run:") and key.endswith(f":{row.get('session_id')}") for key in keys)
-    return legacy and row.get("status") in session_registry_state.TERMINAL_STATUSES
+    """turn終了を案内した行か。終了は`end:`の鍵を持ち、通知・API再試行の行は除く。  pyfltr: allow-comment"""
+    return any(isinstance(key, str) and key.startswith("end:") for key in entry.get("keys") or ())
