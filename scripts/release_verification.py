@@ -22,10 +22,23 @@ _PLUGINS = "claude-plugin-validate"
 _PYFLTR = ("uv", "run", "--frozen", "pyfltr")
 _RUN_ID = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")
 _HOOK_SOURCES = (":(glob)agent-toolkit/hooks/**/*.ts", ":(glob)agent-toolkit/hooks/**/*.tsx")
-_COMMON_ENV = {"PATH", "HOME", "LANG", "CI", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "TMP", "TEMP", "TMPDIR"}
-_COMMON_PREFIXES = ("CLAUDE_", "PYFLTR_", "UV_", "PYTHON", "LC_", "XDG_")
-_TYPE_ENV = {"FUNCTION_HOOKS_TYPES", "AI_AGENT"}
-_TYPE_PREFIXES = ("NODE_", "NPM_", "npm_", "COREPACK_")
+_COMMON_ENV = {
+    "APPDATA",
+    "CI",
+    "CLAUDE_CONFIG_DIR",
+    "HOME",
+    "LANG",
+    "LOCALAPPDATA",
+    "PATH",
+    "PYFLTR_GLOBAL_CONFIG",
+    "SYSTEMROOT",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "USERPROFILE",
+}
+_COMMON_PREFIXES = ("UV_", "PYTHON", "LC_", "XDG_")
+_TYPE_PREFIXES = ("NODE_", "NPM_CONFIG_", "npm_config_", "COREPACK_")
 
 
 def _run(repo: pathlib.Path, *args: str, timeout: int | None = None) -> subprocess.CompletedProcess[str]:
@@ -72,7 +85,7 @@ def _type_inputs(repo: pathlib.Path) -> list[str]:
 def _relevant_environment(command: str) -> dict[str, str]:
     names, prefixes = _COMMON_ENV, _COMMON_PREFIXES
     if command == _TYPES:
-        names = names | _TYPE_ENV
+        names = names | {"FUNCTION_HOOKS_TYPES"}
         prefixes += _TYPE_PREFIXES
     return {
         key: value

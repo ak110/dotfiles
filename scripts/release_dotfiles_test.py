@@ -292,6 +292,12 @@ def test_release_verification_reuses_success_across_sessions_but_not_changed_inp
     monkeypatch.setenv("CODEX_THREAD_ID", "different-review-session")
     release_verification.verify(repo, head)
     assert len(checks.calls) == 2
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "different-claude-session")
+    monkeypatch.setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
+    monkeypatch.setenv("AI_AGENT", "claude-code_2-1-20")
+    monkeypatch.setenv("PYFLTR_EXECUTION_SLOTS", "2")
+    release_verification.verify(repo, head)
+    assert len(checks.calls) == 2
     _write(repo, "agent-toolkit/hooks/__pycache__/example.pyc", "fixture")
     release_verification.verify(repo, head)
     assert len(checks.calls) == 2
