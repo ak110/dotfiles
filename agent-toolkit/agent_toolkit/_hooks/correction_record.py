@@ -12,14 +12,6 @@ from enum import Enum
 
 from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES, START_OPERATIONS
 from agent_toolkit._common.bash_invocations import extract_bash_effects
-from agent_toolkit._common.correction_evidence import (
-    CLAUDE_ORIGIN,
-    classified,
-    latest_turn,
-    message_blocks,
-    source_lines_match,
-    unquoted_lines,
-)
 from agent_toolkit._common.git_invocation import git_subcommand_tokens
 from agent_toolkit._common.session_state import read_state, update_state
 from agent_toolkit._common.shell_segments import ExecutionSegment
@@ -27,6 +19,14 @@ from agent_toolkit._common.shell_tokens import is_atk_command
 from agent_toolkit._hooks import notice
 from agent_toolkit._hooks import tool_input as edits
 lazy from agent_toolkit._atk.managed_temp.creation import find_session_temp
+lazy from agent_toolkit._common.correction_evidence import (
+    CLAUDE_ORIGIN,
+    classified,
+    latest_turn,
+    message_blocks,
+    source_lines_match,
+    unquoted_lines,
+)
 lazy from agent_toolkit._common.heredocs import heredoc_bodies
 
 _STATE_KEY = "correction_record_notices"

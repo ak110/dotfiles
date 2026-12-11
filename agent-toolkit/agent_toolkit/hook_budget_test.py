@@ -13,7 +13,11 @@ _HOOK = pathlib.Path(__file__).resolve().parent / "hook.py"
 _MODULE_BUDGETS = {"PreToolUse": 250, "PostToolUse": 250, "UserPromptSubmit": 410, "Stop": 480}
 # 登録簿の本体と期限掃引は、登録簿の照会と一時領域の回収だけが使う。通常のツール呼び出しの活動記録は、
 # 定義元の`process_identity`だけでホスト祖先を記録する。
-_UNUSED_ON_PLAIN_CALLS = ("agent_toolkit._common.session_registry", "agent_toolkit._atk.managed_temp.sweep")
+_UNUSED_ON_PLAIN_CALLS = (
+    "agent_toolkit._common.session_registry",
+    "agent_toolkit._atk.managed_temp.sweep",
+    "agent_toolkit._common.correction_evidence",
+)
 _UNUSED_ON_PLAIN_USER_PROMPT = (
     "agent_toolkit._atk.config",
     "agent_toolkit._atk.weekly_schedule",
