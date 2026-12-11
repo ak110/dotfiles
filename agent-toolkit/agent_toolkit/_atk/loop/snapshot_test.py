@@ -767,6 +767,9 @@ def test_overdue_periodic_jobs_are_visible_without_pending_items(tmp_path: pathl
     broken = snapshot._supervisor_summary(tmp_path, state, now)  # noqa: SLF001  # pylint: disable=protected-access
     assert broken["overdue_periodic"] is None, "実施の記録が壊れている時は、初回の記録なしと区別して未確認にする"
     assert broken["periodic_in_flight"] is None
+    (tmp_path / periodic.FILE).write_text(json.dumps({"alerts": {"at": "昨日"}}), encoding="utf-8")
+    invalid = snapshot._supervisor_summary(tmp_path, state, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert invalid["overdue_periodic"] is None, "記録のある仕事の実施時刻が不正な時は、未配送と表示せず未確認にする"
     (tmp_path / periodic.FILE).unlink()
     first = snapshot._supervisor_summary(tmp_path, state, now)  # noqa: SLF001  # pylint: disable=protected-access
     assert first["overdue_periodic"] is not None, "初回で実施の記録が無い時は未確認にせず起動から数える"

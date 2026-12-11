@@ -121,11 +121,16 @@ def read(directory: pathlib.Path) -> dict[str, float]:
 
     読めない記録と不正な値は無いものとして扱い、次の起こしで渡し直す。  pyfltr: allow-comment
     """
-    return read_observed(directory) or {}
+    try:
+        raw = json.loads((directory / FILE).read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return {}
+    done, _ = _parse(raw)
+    return done
 
 
 def read_observed(directory: pathlib.Path) -> dict[str, float] | None:
-    """`read`と同じ値。ただし記録があるのに読めない時は、初回の記録なし（空）と区別してNoneを返す。
+    """`read`と同じ値。ただし記録があるのに読めない時と、記録のある仕事の実施時刻が不正な時は、初回の記録なし（空）と区別してNoneを返す。
 
     監査の読み取りが、実施の記録を観測できない時に未配送と誤認しないため。  pyfltr: allow-comment
     """
@@ -136,15 +141,26 @@ def read_observed(directory: pathlib.Path) -> dict[str, float] | None:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except OSError, ValueError:
         return None
+    done, complete = _parse(raw)
+    return done if complete else None
+
+
+def _parse(raw: object) -> tuple[dict[str, float], bool]:
+    """有効な実施時刻と、記録のある仕事が全て有効だったか。  pyfltr: allow-comment"""
     if not isinstance(raw, dict):
-        return None
+        return {}, False
     done: dict[str, float] = {}
+    complete = True
     for key in KEYS:
-        item: Any = raw.get(key)
+        if key not in raw:
+            continue
+        item: Any = raw[key]
         at = item.get("at") if isinstance(item, dict) else None
         if isinstance(at, (int, float)) and not isinstance(at, bool) and 0 <= at <= 8.64e12:
             done[key] = float(at)
-    return done
+        else:
+            complete = False
+    return done, complete
 
 
 def record(directory: pathlib.Path, session_id: str | None, keys: list[str], at: float | None = None) -> None:

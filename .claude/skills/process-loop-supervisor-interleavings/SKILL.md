@@ -1,5 +1,5 @@
 ---
-verified-digest: 8eb06bb263b3feb648eb747cbe892a61cea2f1f3bac3609119527b3e6a6833ad
+verified-digest: 6932c0df058bb2b82cc6c5a3f12493a6a9bf77edb5fdba8242a04c96287a81f4
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -99,6 +99,8 @@ CLIの確定未配送と判定不能を区別できることは `runner_test.py`
 ## 範囲と結果
 
 2026年12月11日、Linuxで、実行中の会話へ定期の仕事の単独の起こしを期限で送る変更（期日の判定は`periodic.py`）と、監査の読み取りで実施の記録を読めない時を区別する`periodic.read_observed`の追加の後に全範囲を実行し、性質1〜10に違反はなかった。
+その後、記録のある仕事の実施時刻が不正な時も未確認にするよう`periodic.read_observed`を変えた。
+スーパーバイザーが使う`periodic.read`の結果は、正常・欠落・不正な値・壊れたJSONを組み合わせた203通りの入力で変更前と一致したため、上の全範囲の結果をそのまま使った。
 この網羅検査は定期の起こしの期限と再通知の間隔そのものは確かめない。
 それらは`supervisor_delivery_test.py`と`supervisor_audit_test.py`の定期の試験が直接確かめる。
 
