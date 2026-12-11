@@ -47,7 +47,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 | 時間の経過 | 30秒、30分余り、1時間余り | 点検の間隔、起動の待ち、監査役の間隔 |
 | 出来事 | 無し、担当の終了、会話のturnの完了・失敗、待つ上限と待たない上限による失敗、会話の中の解除待ち | 待機記録の行と、`atk agents show`の状態 |
 | 起動 | 成功、確定待ち（会話が動く場合と動かない場合）、失敗、利用枠の不足、接続拒否、起動した後の応答の消失 | `Operations.start` |
-| 照会 | 成功、接続できない | `Operations.info` |
+| 照会 | 成功、照会不能（`UNREACHABLE`） | `Operations.info` |
 | 送信 | 受理、失敗、時間切れ、配送の失敗の確定 | `Operations.send` |
 | 起こし | 受理、確定未配送（同じ宛先へ再試行する失敗または後任へ交代する拒否）、応答喪失（受理した場合と受理が分からない場合） | `Operations.send_wake` |
 | 配送の照会 | 宛先と配送IDが一致する受理、その組の未確定と照会不能 | `Operations.wake_status` |

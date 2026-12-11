@@ -517,9 +517,6 @@ class _Loop:
         )
         (self.directory / "stopped.json").unlink(missing_ok=True)
         started = time.monotonic()
-        for name in ("SIGTERM", "SIGINT"):
-            if hasattr(signal, name):
-                signal.signal(getattr(signal, name), self._signal)
         try:
             if not self._ensure_service(started):
                 print("管理サービスの起動待ちを止める", flush=True)
@@ -527,6 +524,9 @@ class _Loop:
         except KeyboardInterrupt:
             print(f"管理サービスの起動待ちを中断した（{time.monotonic() - started:.0f}秒経過）", flush=True)
             return 130, None
+        for name in ("SIGTERM", "SIGINT"):
+            if hasattr(signal, name):
+                signal.signal(getattr(signal, name), self._signal)
         current = generation(_ROOT)
         print(f"スーパーバイザーを起動した（{current}、コード {_ROOT}、記録 {self.directory}）", flush=True)
         last_check = 0.0
@@ -581,6 +581,8 @@ class _Loop:
         finally:
             done.set()
             reminder.join()
+        if hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, self._signal)
         stop = self.directory / "stop.json"
         deadline = time.monotonic() + _CHECK_SECONDS
         while not self.stopping:

@@ -471,14 +471,24 @@ def test_long_service_wait_is_announced_until_it_ends(
 def test_ctrl_c_during_service_wait_reports_the_wait_and_returns_130(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    register = signal.signal
+    prior_int = signal.getsignal(signal.SIGINT)
+    prior_term = signal.getsignal(signal.SIGTERM)
+    assert prior_int is not None and prior_term is not None
     loop = _loop(tmp_path, monkeypatch)
+    monkeypatch.setattr(runner.signal, "signal", register)
 
     def ensure_service(_supervisor_id: str) -> None:
-        raise KeyboardInterrupt
+        signal.raise_signal(signal.SIGINT)
 
     monkeypatch.setattr(runner.children, "ensure_service", ensure_service)
 
-    assert loop.run() == (130, None)
+    try:
+        register(signal.SIGINT, signal.default_int_handler)
+        assert loop.run() == (130, None)
+    finally:
+        register(signal.SIGINT, prior_int)
+        register(signal.SIGTERM, prior_term)
     lines = capsys.readouterr().out.splitlines()
     assert lines[-1].startswith("管理サービスの起動待ちを中断した（") and lines[-1].endswith("秒経過）")
 
