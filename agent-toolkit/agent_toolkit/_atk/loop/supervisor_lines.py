@@ -36,6 +36,11 @@ def item_line(item: Mapping[str, Any]) -> str:
             f"スーパーバイザー宛ての担当のturn終了を含みうる行{item['lost']}件を読めなかった。"
             "atk agents list --include-terminatedで担当の状態を確かめる。"
         )
+    if "uwi_answered" in item:
+        return (
+            f"{head} ユーザーがUWI {item['uwi_answered']}（{item.get('target_repo')}）に回答した。"
+            f"atk wi show {item['uwi_answered']}で回答を読み、その回答を待っていた作業へ反映する。"
+        )
     if "release" in item:
         return f"{head} ユーザーが伝言[{item['release']}]を取り消した。その伝言に基づいて担当へ伝えた指示も取り消す。"
     if "text" in item:

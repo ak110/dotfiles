@@ -24,6 +24,7 @@ lazy from agent_toolkit._agents_server import service_forward as _service_forwar
 lazy from agent_toolkit._agents_server import service_transport as _service_transport
 lazy from agent_toolkit._agents_server import shared_roots as _shared_roots
 lazy from agent_toolkit._agents_server import wait_journal as _wait_journal
+lazy from agent_toolkit._agents_server import wait_origins as _wait_origins
 lazy from agent_toolkit._agents_server.session_listing import serve_agent_listing as _agent_listing  # noqa: E402
 lazy from agent_toolkit._atk import agents_exit_session as _agents_exit_session  # noqa: E402
 lazy from agent_toolkit._atk import cli_support as _cli_support
@@ -327,6 +328,7 @@ def _dispatch_wi(invocation: _Invocation) -> int:
             journal=lambda root: _wait_journal.entries(_wait_journal.journal_path(root)),
             delivery=lambda root, session, ident: _delivery_records.DeliveryRecords.under(root, None).known(session, ident),
             scope=lambda caller: _service_transport.current_scope(caller, _loop_children.PLUGIN_ROOT),
+            backlog=lambda root, writer: _wait_origins.writer_backlog(root, writer),
         )
         with _loop_children.bind_agents_server(server):
             return _wi_cli.dispatch(args, home=invocation.home, now=invocation.now)

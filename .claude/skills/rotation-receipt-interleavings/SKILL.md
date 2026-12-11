@@ -1,5 +1,5 @@
 ---
-verified-digest: 312d63d49c9a21b7a9d475994ffd0b330f450934bbf71d037de0a7d2b90fd0d2
+verified-digest: 7646184e6e33c8695143410ad94ad978326d2aea995789ef864b9ef21aa17803
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -46,6 +46,11 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 宛先ごとに記録を持つ旧設計（`per-recipient-journal`）と、記録のロックで移譲と確定を直列化しない変更（`unlocked`）は、停止のない重複（`once-unless-crashed`）として検出する。
 所有を確かめ直さずに前任が出力する変更、出力の前に記録する変更、記録の前に原本を消す変更は、所有者へ案内せず読めもしない結果（`lost`）として検出する。
 
+2026年12月11日、0件の判定の診断へ判定に使った件数を渡す変更（`wait_origins.Memo.counts`）の後に上の3コマンドを実行し、到達状態7788で負の対照を含め成功した。
+同日、この変更へdevelopの`0228c0f7d9`を取り込んだ後にも上の3コマンドを実行し、到達状態7788で性質の違反はなく、実操作の試験36件も成功した。
+この2回は、2つの書込主体の待機と0件の診断の変更が回収のモデルに触れないことの回帰の確認であり、変更そのものはモデルの外である（前提の節）。
+変更そのものは`_agents_server/wait_origins_test.py`と`_agents_server/process_loop_writer_test.py`が直接確かめる。
+
 ## 性質と害
 
 `rotation_receipt_model_test.py`の`_contract`が、到達した全状態の全遷移で判定する。
@@ -89,6 +94,10 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
   実際の系列の確認と旧所有者の拒否は実操作試験で扱う。
 - モデルの成功は宣言した状態の内側の結果であり、実装の全順序・複数の担当・任意回数の移譲や必ず将来に回収できることは保証しない。
   実装との対応は後段の実操作試験で別に確かめる。
+- 待機は書込主体ごとの経路で数え、同じ宛先を2つの書込主体（`root.json`と`<会話ID>.json`）で待つ構成はモデルの外である。
+  process-loopのスーパーバイザーは両方で待つ。
+  他の書込主体に残る結果の回収・0件の判定値・重複の防止は`_agents_server/wait_origins_test.py`で確かめる。
+  実際の待機から点検への取り込みと、材料が変わらない時の起動の抑止は`_agents_server/process_loop_writer_test.py`で確かめる。
 
 ## 追従
 

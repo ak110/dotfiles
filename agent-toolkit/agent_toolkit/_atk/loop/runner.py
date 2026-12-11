@@ -502,9 +502,16 @@ class _Loop:
             scope = children.current_scope(self.supervisor.supervisor_id)
             self.supervisor.record_service_scope(scope)
         children.pin_service_scope(scope)
-        # オーケストレーターと担当はスーパーバイザーの会話IDを呼出元に起動する。  # pyfltr: allow-comment
-        # そのため1つの待機で両方のturn終了を受け取る。  # pyfltr: allow-comment
+        # オーケストレーターと担当はスーパーバイザーの会話IDを呼出元に起動するが、  # pyfltr: allow-comment
+        # agents_serverがその会話の状態を書く書込主体は`root.json`とは限らず、  # pyfltr: allow-comment
+        # `<スーパーバイザーの会話ID>.json`にもなる。  # pyfltr: allow-comment
+        # 待機は自分の書込主体の宛先しか回収しないため、両方の書込主体で待つ。  # pyfltr: allow-comment
         self.waiter = sessions.Waiter(directory / "wait.log")
+        self.host_waiter = sessions.Waiter(
+            directory / "wait-host.log", status_host=self.supervisor.supervisor_id, retry_absent=False
+        )
+        self._host_absent_backlog: tuple[str, ...] | None = None
+        self._host_started_backlog: tuple[str, ...] | None = None
         self.stopping = False
         self.stop_signal: str | None = None
 
@@ -553,6 +560,7 @@ class _Loop:
             return 0, None
         finally:
             self.waiter.close()
+            self.host_waiter.close()
 
     def _reconcile_leases(self) -> None:
         # 所有者が終わったWIを戻し、旧版のリースを移す。  # pyfltr: allow-comment
@@ -618,4 +626,29 @@ class _Loop:
     def _poll_waiters(self) -> bool:
         if self.supervisor.state.orchestrator is None:
             return False
-        return self.waiter.poll(self.supervisor.supervisor_id, True)
+        supervisor_id = self.supervisor.supervisor_id
+        woke = self.waiter.poll(supervisor_id, True)
+        return self._poll_host_waiter(supervisor_id) or woke
+
+    def _poll_host_waiter(self, supervisor_id: str) -> bool:
+        """`<スーパーバイザーの会話ID>.json`の書込主体に回収できる材料がある間だけ、その書込主体で待つ。
+
+        材料が前回0件で終わった子の起動の時から変わらなければ起動しない（古い登録だけが残る時に、無益な起動と0件の行を繰り返さない）。
+        比べる基準は子を起動した時の材料とする。子の終了を拾った時の材料は、子が0件と判定した後に現れた結果を含みうる。
+        この待機は0件の終了に再起動の待ちを掛けず（`retry_absent=False`）、材料が変われば次の巡回で起動する。
+        pyfltr: allow-comment
+        """
+        waiter = self.host_waiter
+        if waiter.busy():
+            return False
+        try:
+            backlog = children.agents_server().backlog(supervisor_id, f"{supervisor_id}.json")
+        except OSError as error:
+            print(f"書込主体{supervisor_id}.jsonの待機の材料を確かめられなかった（次の巡回で確かめ直す）: {error}", flush=True)
+            backlog = ()
+        if waiter.exit_code() == sessions.ABSENT:
+            self._host_absent_backlog = self._host_started_backlog
+        wanted = bool(backlog) and backlog != self._host_absent_backlog
+        if wanted:
+            self._host_started_backlog = backlog
+        return waiter.poll(supervisor_id, wanted)

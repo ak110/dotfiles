@@ -288,6 +288,14 @@ def deliverable(item: Mapping[str, Any]) -> bool:
     return "message_change" not in item and not ("audit" in item and item.get("quiet"))
 
 
+def boundary_only(item: Mapping[str, Any]) -> bool:
+    """配送IDのあるturnの区切りでだけ送る項目か（UWIの回答）。  pyfltr: allow-comment
+
+    実行中のturnへの追送は応答を失うと送り直すため、二度届けない項目は追送に載せず、追送の期限判定にも数えない。
+    """
+    return "uwi_answered" in item
+
+
 AUDIT_INTERVAL_SECONDS = 3600
 """監査役を起動する間隔。前回の監査の起動から数える。  pyfltr: allow-comment"""
 AUDIT_TIMEOUT_SECONDS = 3600
@@ -380,6 +388,12 @@ class State:
     """共有の受付で印の判定が済んだ伝言のファイル名（拡張子なし）。自分が取った伝言は項目に写し済みである。
 
     印が保持期間より古くなったら刈り込む。  pyfltr: allow-comment
+    """
+    uwi_answers_queued: list[str] = dataclasses.field(default_factory=list)
+    """回答済みとして起こしの項目にしたUWIのファイル名。会話の待機記録から外れるまで、同じUWIを項目にし直さない。
+
+    待機記録を外す保存が項目の配送の後まで失敗し続けても、同じ回答を二度届けないために、項目と同じ保存で残す。
+    pyfltr: allow-comment
     """
     kept: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     """届けた続けて守る指示（`tell --keep`）。  pyfltr: allow-comment

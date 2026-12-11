@@ -135,7 +135,7 @@ def init_local_private_notes_repo(root: pathlib.Path) -> None:
 
 
 def ensure_environment(home: pathlib.Path) -> pathlib.Path:
-    """WI保存ディレクトリの存在を確認し、rootパスを返す。
+    """WI保存ディレクトリの存在を確認し、rootパスを返す。  pyfltr: allow-comment
 
     `AGENT_TOOLKIT_PRIVATE_NOTES`で明示指定されたパスが不在の場合はexit 1で原因を案内する。
     未指定かつ省略時に使うパスも不在の場合は`init_local_private_notes_repo`でローカルリポジトリを自動生成する。
@@ -165,6 +165,15 @@ def ensure_environment(home: pathlib.Path) -> pathlib.Path:
             f"AGENT_TOOLKIT_PRIVATE_NOTES={root}を設定すると、この警告は出力されなくなります",
         )
     return root
+
+
+def existing_environment(home: pathlib.Path) -> pathlib.Path | None:
+    """WI保存ディレクトリの位置を、作成・初期化・移行・排他をせずに返す。無ければNone。  pyfltr: allow-comment
+
+    排他を待てない読み取り（上限付きで待つ照会など）が使う。準備の副作用は`ensure_environment`が持つ。
+    """
+    root = _private_notes.default_private_notes(home)
+    return root if root.is_dir() else None
 
 
 def _has_no_items(root: pathlib.Path) -> bool:

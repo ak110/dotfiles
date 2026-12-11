@@ -43,7 +43,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.wait_exit import WaitExit
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._atk.environment import is_human_terminal
-from agent_toolkit._common import delegated_session, quota_failure, session_registry, status_reader
+from agent_toolkit._common import delegated_session, quota_failure, service_distribution, session_registry, status_reader
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure, report_failure
 from agent_toolkit._common.wait_schedule import get_cli_wait_timeout
@@ -155,6 +155,7 @@ def wait_for_result(
             or (identity.root_session_id if not identity.root_session_id.startswith(shared_roots.PROCESS_ROOT_PREFIX) else None)
         ),
         state_root=state_root,
+        scope=env.get(service_distribution.SCOPE_ENV),
     )
     wait_legacy.record_delivered(route.legacy_route, state_root, deadline=min(deadline, started + _LOCK_WAIT_SECONDS))
     released_interruptions: list[dict[str, Any]] = []
@@ -232,8 +233,10 @@ class _Route:
         writer: str,
         recipient: str | None,
         state_root: pathlib.Path | None,
+        scope: str | None = None,
     ) -> None:
         self.root_session_id = root_session_id
+        self.scope = scope
         self.legacy: dict[str, list[wait_legacy.Item]] = {}
         """旧版の退避物にあるこの待機宛ての未案内の項目（sessionごと）。対象を求めるたびに読み直す。  pyfltr: allow-comment"""
         self.writer = writer
@@ -275,6 +278,9 @@ class _Route:
             continuation_wait.add_integration_queue_actions(awaiting, self.recipient, self.state_root)
             print("\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in awaiting), flush=True)
         message = f"待機対象の登録が0件で、保持中のsessionも0件です: owner={self.writer}"
+        message += "; 判定値: " + wait_origins.absent_diagnostics(
+            self.root_session_id, self.writer, self.recipient, self.state_root, self.scope, self.memo.counts
+        )
         if interrupted:
             message += "; " + wait_summary.interrupted_targets_text(interrupted)
         _LOG.info("wait_return reason=absent owner=%s", self.writer)

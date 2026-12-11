@@ -210,7 +210,9 @@ def test_resendable_wake_only_retries_when_no_acceptance_or_unsettled_reservatio
     result = subprocess.CompletedProcess([], 1, "", "配送区分: resendable")
     monkeypatch.setattr(runner.children, "atk", lambda *_args, **_kwargs: result)
     with runner.children.bind_agents_server(
-        runner.children.AgentsServer(ensure=lambda _: None, journal=lambda _: [], delivery=delivery, scope=lambda _: "test")
+        runner.children.AgentsServer(
+            ensure=lambda _: None, journal=lambda _: [], delivery=delivery, scope=lambda _: "test", backlog=lambda _r, _w: ()
+        )
     ):
         ops = runner.AgentsOperations(tmp_path)
         assert ops.send_wake("orch", "起こす", "d-1") == expected
@@ -433,6 +435,7 @@ def _loop(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> runner._Lo
     loop.directory = tmp_path
     loop.supervisor = cast(Any, types.SimpleNamespace(supervisor_id="sup"))
     loop.waiter = cast(Any, types.SimpleNamespace(close=lambda: None))
+    loop.host_waiter = cast(Any, types.SimpleNamespace(close=lambda: None))
     loop.stopping = False
     loop.stop_signal = None
     loop.launched_code = False
@@ -629,8 +632,8 @@ def _run_loop(
     supervisor = _FakeSupervisor(actions)
 
     class Waiter:
-        def __init__(self, path: pathlib.Path) -> None:
-            del path
+        def __init__(self, path: pathlib.Path, *, status_host: str | None = None, retry_absent: bool = True) -> None:
+            del path, status_host, retry_absent
 
         def close(self) -> None:
             pass
