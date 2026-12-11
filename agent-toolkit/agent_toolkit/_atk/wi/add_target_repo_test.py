@@ -683,11 +683,11 @@ def test_add_preserves_remote_entry_and_draft(
         pytest.param("bare", "作業ツリーのoriginを対象リポジトリの識別子へ変換できない", id="local-bare-origin"),
     ],
 )
-@pytest.mark.parametrize("directory", ["repo", "repo path"], ids=["plain", "with-space"])
+@pytest.mark.parametrize("directory", ["repo", "repo path", "R&D"], ids=["plain", "with-space", "with-ampersand"])
 def test_add_local_worktree_diagnoses_origin_instead_of_reasking_the_path(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], origin: str | None, expected: str, directory: str
 ) -> None:
-    """案内のコマンドへURLを入れてそのまま実行すれば、空白を含むパスでも同じ投入が通る。  pyfltr: allow-comment"""
+    """案内の作業ツリーでコマンドへURLを入れて実行すれば、空白や`&`を含むパスでも同じ投入が通る。  pyfltr: allow-comment"""
     _setup_notes(tmp_path)
     bare = git_repository.init_bare_repository(tmp_path / "target.git")
     worktree = git_repository.init_repository(
@@ -705,10 +705,12 @@ def test_add_local_worktree_diagnoses_origin_instead_of_reasking_the_path(
     assert f"失敗: {expected}" in stderr
     next_action = next(line for line in stderr.splitlines() if line.startswith("次の操作: "))
     assert "--target-repo" not in next_action
+    assert f"作業ツリー（{worktree}）の中で" in next_action
     suggested = next_action.split("`")[1]
-    assert suggested.startswith("git -C ") and suggested.endswith(" origin <URL>")
-    subprocess.run(  # noqa: S602  # pylint: disable=subprocess-run-check
-        suggested.replace("<URL>", "https://github.com/example/verify"), shell=True, check=True
+    assert suggested.startswith("git remote ") and suggested.endswith(" origin <URL>")
+    assert str(worktree) not in suggested, "コマンドへパスを埋め込むとシェルごとの引用が要る"
+    subprocess.run(  # noqa: S603  # pylint: disable=subprocess-run-check
+        suggested.replace("<URL>", "https://github.com/example/verify").split(), cwd=worktree, check=True
     )
 
     with pytest.raises(SystemExit) as retried:

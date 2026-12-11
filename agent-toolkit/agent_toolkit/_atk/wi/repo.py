@@ -1,8 +1,6 @@
 import os
 import pathlib
 import re
-import shlex
-import subprocess
 import sys
 import typing
 
@@ -74,7 +72,8 @@ def _origin_url(worktree: pathlib.Path) -> str:
         raise WebInputError(
             f"リモートURLを取得できない（git remote get-url origin）: {worktree}",
             next_action=(
-                f"`{_git_in(worktree, 'remote', 'add', 'origin')} <URL>`でoriginを設定するか、{_TARGET_REPO_NEXT_ACTION}"
+                f"{_in_worktree(worktree, 'git remote add origin <URL>')}を実行してoriginを設定するか、"
+                f"{_TARGET_REPO_NEXT_ACTION}"
             ),
         )
     return url
@@ -207,7 +206,7 @@ def _worktree_origin_repo_id(worktree: pathlib.Path) -> str:
         _outcome.report_failure(
             f"作業ツリーにoriginが設定されていない: {worktree}（対象リポジトリはoriginのURLから識別する）",
             next_action=(
-                f"`{_git_in(worktree, 'remote', 'add', 'origin')} <URL>`で対象を識別できるURL"
+                f"{_in_worktree(worktree, 'git remote add origin <URL>')}を実行して対象を識別できるURL"
                 "（例: https://github.com/<owner>/<repo>）を設定し、同じコマンドを再実行する"
             ),
         )
@@ -218,7 +217,7 @@ def _worktree_origin_repo_id(worktree: pathlib.Path) -> str:
         _outcome.report_failure(
             f"作業ツリーのoriginを対象リポジトリの識別子へ変換できない: {url}（{worktree}）",
             next_action=(
-                f"`{_git_in(worktree, 'remote', 'set-url', 'origin')} <URL>`でoriginを"
+                f"{_in_worktree(worktree, 'git remote set-url origin <URL>')}を実行してoriginを"
                 "`<ホスト>/<owner>/<repo>`を表すURL（https・ssh・scp形式）へ直し、同じコマンドを再実行する。"
                 "ローカルのbareリポジトリへ送るときは`remote.origin.pushurl`へ設定する"
             ),
@@ -226,13 +225,13 @@ def _worktree_origin_repo_id(worktree: pathlib.Path) -> str:
         sys.exit(2)
 
 
-def _git_in(worktree: pathlib.Path, *args: str) -> str:
-    """案内に載せる`git -C <worktree> ...`を、空白を含むパスでも引数が分かれないよう実行環境のシェルで引用して返す。
+def _in_worktree(worktree: pathlib.Path, command: str) -> str:
+    """案内に載せる操作を、作業ツリーのパスとパスを含まないコマンドに分けて返す。
 
+    パスをコマンドへ埋め込むと、空白や`&`を含むパスで実行するシェル（POSIXシェル・PowerShell・cmd.exe）ごとに引用が要るため。
     pyfltr: allow-comment
     """
-    argv = ["git", "-C", str(worktree), *args]
-    return subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
+    return f"作業ツリー（{worktree}）の中で`{command}`"
 
 
 def resolve_head_commit(local_worktree: pathlib.Path, *, revision: str = "HEAD") -> str:
@@ -248,10 +247,11 @@ def resolve_head_commit(local_worktree: pathlib.Path, *, revision: str = "HEAD")
         _outcome.report_failure(
             f"HEADコミットを取得できない（git rev-parse --verify {revision}^{{commit}}）{suffix}",
             next_action=(
-                f"`{_git_in(local_worktree, 'log', '-1')}`でコミットが1件以上あるか確認し、"
+                f"{_in_worktree(local_worktree, 'git log -1')}を実行してコミットが1件以上あるか確認し、"
                 "無い場合は最初のコミットを作成してから再実行する"
                 if revision == "HEAD"
-                else f"`{_git_in(local_worktree, 'fetch', 'origin')}`で系統のリモートブランチを取得してから再実行する"
+                else f"{_in_worktree(local_worktree, 'git fetch origin')}を実行して"
+                "系統のリモートブランチを取得してから再実行する"
             ),
         )
         sys.exit(2)
@@ -262,7 +262,7 @@ def resolve_head_commit(local_worktree: pathlib.Path, *, revision: str = "HEAD")
             next_action=recover_from_failure(
                 component="GitのHEAD",
                 evidence="Gitの診断と元の出力",
-                first_step=f"`{_git_in(local_worktree, 'rev-parse', 'HEAD')}`の出力が有効なOIDか確認する",
+                first_step=f"{_in_worktree(local_worktree, 'git rev-parse HEAD')}の出力が有効なOIDか確認する",
                 retry="有効なOIDを確認してから未反映の処理を再試行する",
             ),
         )
