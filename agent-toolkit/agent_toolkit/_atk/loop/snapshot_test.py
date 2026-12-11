@@ -15,7 +15,9 @@ from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.loop import judgment as loop_judgment
 from agent_toolkit._atk.loop import snapshot
+from agent_toolkit._atk.loop.runner import AgentsOperations
 from agent_toolkit._atk.serve import process_loop_status
+from agent_toolkit._atk.wi import lease
 from agent_toolkit._common import state_paths
 
 
@@ -175,13 +177,23 @@ def _setup_supervisor_and_lanes(tmp_path: pathlib.Path, now: int, monkeypatch: p
 
     lanes_dir = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
     lanes_dir.mkdir(parents=True)
+
     # 持ち主は割当のWIのリースで決まる。lane-04だけ別の会話がリースを持つ。  # pyfltr: allow-comment
-    monkeypatch.setattr(lane_records, "processing_wis", lambda record: lane_records.allocation(record)["lane_wis"])
-    monkeypatch.setattr(
-        lane_records,
-        "foreign_leases",
-        lambda record, callers: ["other-supervisor"] if record["lane"] == "lane-04" else [],
-    )
+    def current_leases(_notes: pathlib.Path, names: list[str]) -> dict[str, lease.Holder]:
+        return {
+            name: lease.Owner(
+                id=name,
+                host=lease.host_name(),
+                kind=lease.Kind.PROCESS_LOOP,
+                session="other-supervisor" if name == "20261207-100400-001.md" else supervisor_id,
+                process=None,
+                acquired=datetime.datetime.fromtimestamp(now, tz=datetime.UTC),
+            )
+            for name in names
+            if name != "20261207-100700-001.md"
+        }
+
+    monkeypatch.setattr(lease, "current_leases", current_leases)
     reports_dir = lanes_dir / "reports"
     reports_dir.mkdir()
 
@@ -224,7 +236,12 @@ def _setup_supervisor_and_lanes(tmp_path: pathlib.Path, now: int, monkeypatch: p
     }
     (lanes_dir / "lane-03.json").write_text(json.dumps(recovered_record), encoding="utf-8")
 
-    foreign_record = {**active_record, "lane": "lane-04", "branch": "process-wi-lane-04"}
+    foreign_record = {
+        **active_record,
+        "lane": "lane-04",
+        "branch": "process-wi-lane-04",
+        "selection": {"lane_wis": ["20261207-100400-001.md"]},
+    }
     (lanes_dir / "lane-04.json").write_text(json.dumps(foreign_record), encoding="utf-8")
     return sup_dir
 
@@ -279,6 +296,29 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
     assert "統合待ち" in text
     assert "統合準備2回" in text
     assert "load1 12.50 / 6コア" in text
+
+
+def test_integration_queue_and_snapshot_use_the_same_lane_owner(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 1_796_640_000
+    notes = _init_notes(tmp_path, now)
+    supervisor = _setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
+    lanes = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
+    record = json.loads((lanes / "lane-01.json").read_text(encoding="utf-8"))
+    for name, wis in {
+        "lane-04": ["20261207-100200-001.md", "20261207-100400-001.md"],
+        "lane-05": ["20261207-100300-001.md"],
+        "lane-06": ["20261207-100700-001.md"],
+    }.items():
+        candidate = {**record, "lane": name, "branch": f"branch-{name}", "selection": {"lane_wis": wis}}
+        (lanes / f"{name}.json").write_text(json.dumps(candidate), encoding="utf-8")
+        (lanes / "reports" / f"{name}-{now * 1_000_000_000}-integration_ready.json").write_text("{}", encoding="utf-8")
+
+    operations = AgentsOperations(supervisor)
+    operations.supervisor_id = "sup-session-1"
+    assert operations.integration_queue() == [("/tmp/dotfiles", "develop", ["lane-01", "lane-05"])]
+    assert {row["lane"] for row in snapshot.collect(supervisor, notes, now=now)["lanes"]} == {"lane-01", "lane-05"}
 
 
 def test_snapshot_and_status_count_adoptions_with_one_definition(
@@ -562,11 +602,6 @@ def test_integrating_lane_after_releasing_leases_is_counted_as_active(
         "integration": {"phase": "merging"},
     }
     (lanes_dir / "lane-06.json").write_text(json.dumps(integrating), encoding="utf-8")
-    leased = lane_records.processing_wis
-    monkeypatch.setattr(
-        lane_records, "processing_wis", lambda record: [] if record.get("lane") == "lane-06" else leased(record)
-    )
-
     data = snapshot.collect(sup_dir, notes, now=now)
 
     lane = next((lane for lane in data["lanes"] if lane["lane"] == "lane-06"), None)

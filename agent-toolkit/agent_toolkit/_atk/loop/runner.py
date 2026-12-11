@@ -398,10 +398,8 @@ class AgentsOperations:
             callers = frozenset({self.supervisor_id})
 
             def owned(record: dict[str, Any]) -> bool:
-                # 持ち主は割当のWIのリースで決まる。スーパーバイザーがリースを持つレーンだけを数える。  # pyfltr: allow-comment
-                # 割当を読めない登録は、旧来の読めない登録と同じく数えない。  # pyfltr: allow-comment
                 try:
-                    return bool(lane_records.processing_wis(record)) and not lane_records.foreign_leases(record, callers)
+                    return lane_records.owned_lane_wis(record, callers) is not None
                 except Exception as error:  # noqa: BLE001  # 割当の読み取りの失敗で伝言を止めない
                     print(f"レーン{record.get('lane')}の割当を読めないため、集約の候補から外す: {error}", flush=True)
                     return False
