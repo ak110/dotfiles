@@ -683,26 +683,38 @@ def test_add_preserves_remote_entry_and_draft(
         pytest.param("bare", "作業ツリーのoriginを対象リポジトリの識別子へ変換できない", id="local-bare-origin"),
     ],
 )
+@pytest.mark.parametrize("directory", ["repo", "repo path"], ids=["plain", "with-space"])
 def test_add_local_worktree_diagnoses_origin_instead_of_reasking_the_path(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], origin: str | None, expected: str
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], origin: str | None, expected: str, directory: str
 ) -> None:
+    """案内のコマンドへURLを入れてそのまま実行すれば、空白を含むパスでも同じ投入が通る。  pyfltr: allow-comment"""
     _setup_notes(tmp_path)
     bare = git_repository.init_bare_repository(tmp_path / "target.git")
     worktree = git_repository.init_repository(
-        tmp_path / "repo", origin=None if origin is None else str(bare), commit_message="initial"
+        tmp_path / directory, origin=None if origin is None else str(bare), commit_message="initial"
     )
     body = tmp_path / "input.md"
     body.write_text(_AGENT_AWI_BODY, encoding="utf-8")
+    command = ["wi", "add", "--dry-run", "--target-repo", str(worktree), "--body-file", str(body)]
 
     with pytest.raises(SystemExit) as completed:
-        atk.main(["wi", "add", "--dry-run", "--target-repo", str(worktree), "--body-file", str(body)], home=tmp_path)
+        atk.main(command, home=tmp_path)
 
     stderr = capsys.readouterr().err
     assert completed.value.code == 2
     assert f"失敗: {expected}" in stderr
     next_action = next(line for line in stderr.splitlines() if line.startswith("次の操作: "))
-    assert f"git -C {worktree} remote" in next_action
     assert "--target-repo" not in next_action
+    suggested = next_action.split("`")[1]
+    assert suggested.startswith("git -C ") and suggested.endswith(" origin <URL>")
+    subprocess.run(  # noqa: S602  # pylint: disable=subprocess-run-check
+        suggested.replace("<URL>", "https://github.com/example/verify"), shell=True, check=True
+    )
+
+    with pytest.raises(SystemExit) as retried:
+        atk.main(command, home=tmp_path)
+
+    assert retried.value.code == 0, capsys.readouterr().err
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
