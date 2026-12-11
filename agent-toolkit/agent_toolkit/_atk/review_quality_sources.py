@@ -167,8 +167,13 @@ def _reviewed_revision(batches: list[review_quality.QualityBatch], notes: pathli
 
 def _wi_entries(notes: pathlib.Path, head: str, previous: str | None, since: str) -> Iterable[dict[str, Any]]:
     # マージ前に別ブランチで追加・移動された記入欄も、当時のcommitの本文から取得する。  pyfltr: allow-comment
-    revision_range = [head, f"^{previous}"] if previous else [f"--since-as-filter={since}", head]
-    revisions = git.output(["rev-list", "--reverse", "--topo-order", *revision_range], notes).splitlines()
+    if previous:
+        revisions = git.output(["rev-list", "--reverse", "--topo-order", head, f"^{previous}"], notes).splitlines()
+    else:
+        # `--since-as-filter`はGit 2.37以降のため、対応下限のGit 2.34でも使えるcommit日時で限定する。  pyfltr: allow-comment
+        start = datetime.datetime.fromisoformat(since).timestamp()
+        listed = git.output(["rev-list", "--reverse", "--topo-order", "--timestamp", head], notes).splitlines()
+        revisions = [revision for stamp, revision in (line.split(" ", 1) for line in listed) if int(stamp) >= start]
     for revision in revisions:
         paths = git.output(
             ["diff-tree", "--root", "-m", "--no-commit-id", "--diff-filter=AMR", "--name-only", "-r", "-z", revision],
