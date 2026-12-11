@@ -80,7 +80,8 @@ Claude Codeの`Agent`経由で入口が案内だけの場合は、SubagentStart�
   この2つでは、切り替えた工程、本来のengine・モデル・effort、理由を報告し、モデルは本書「工程別モデル設定」の手順5で選ぶ。
   ほかに、どの`mode`でも候補のエンジンで同等の結果を得られない専用のagent定義を使う時、ユーザーの明示がある時、本書「会話を引き継ぐ委譲」でforkを選んだ時である。
   依頼文には`agent-toolkit:delegate/references/subagent.md`と役割文書の絶対パスを書き、役割文書を指定する時は会話を引き継がない形（Codexでは`fork_turns: "none"`）で起動する。
-- Claude Codeの組み込みの`web-fetch`は、直接の`WebFetch`を持たない会話でWebページを読む標準の手段とする。
+- Webページを読む時は、シェルを使える会話では`agent-basics:fetch-sources`の`pytilpack fetch`を先に使う。
+  Claude Codeの組み込みの`web-fetch`は、シェルを使えない時と要約で十分な時の手段とし、要約モデルを経由するため逐語引用の原本には使わない。
 - 認可の範囲でCodex CLIを直接使う時は本書「Codex CLIの非対話の直接起動」に従う。
 
 ### 会話を引き継ぐ委譲

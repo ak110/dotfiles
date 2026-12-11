@@ -175,6 +175,7 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
   共有のGit処理では`libexec/update_dotfiles.py`・`update_dotfiles_stash.py`とそのテストも追跡する。
 - 配布パッケージのバージョンの指定を変えたら、post-applyの`uv tool install`を実際に確かめる`uv run --frozen pytest -v -p no:cacheprovider install_sh_test.py`を含める。
   指定は`agent-toolkit/.mcp.json`と生成物、直下の`pyproject.toml`と`agent-toolkit/scripts/launch.py`の`dependencies`、`.chezmoi-source/`の導入・更新処理が渡す値である。
+  直下の`pyproject.toml`の`dependencies`か`override-dependencies`を変えたら、`docs/development/development.md`「依存のバージョン指定を変えるときの検証」の`uvx`による配布時の解決も確かめる。
 - Function hooksモジュール（`agent-toolkit/hooks/`の`*.ts`・`*.tsx`）: 変更パスを渡した`pyfltr run`で`function-hooks-types`を実行する。
   CIは生成型を用意しない。
   検査はPATH上の`claude`と同じバージョンの`plugin-authoring`の型を一時領域から自動で探し、見つからない時は出力が実行中のセッションのバージョンに応じた次の操作と、使える別バージョンの型のパスを示す（一時設定と型はcommitしない）。

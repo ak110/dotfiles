@@ -2,6 +2,45 @@
 
 [監査記録の索引](audit-records.md)に収録対象と記録の書式を示す。
 
+## agent-basics/skills/fetch-sources/SKILL.md：Webページの本文の取得：2026年12月11日
+
+2026年12月11日、Linux（euryale）で`uvx --from 'pytilpack2>=1.56.2' pytilpack fetch`（pytilpack2 1.56.2）を使い、次を観測した。
+この観測で、X投稿も先に`fetch`で取得し、FxTwitter API v2を不足時の予備にする改訂の根拠とした。
+
+- X投稿: 通常投稿5件は終了コード0で本文が出力に入った。
+  対象は`x.com/`の`EXM7777/status/2130694234227478676`、`MichaelFilipiuk/status/2129564538362290230`、`strongeron/status/2130335832057802795`である。
+  残りは`andreaskruszaki/status/2129946535303741443`と`thealexpena/status/2129998270969581930`である。
+  pytilpack2 1.56.2にXの専用の取得は無く、通常の取得の結果である。
+  長文記事（Articles）の2件（`x.com/isaacdsign/status/2129490920429044005`、`x.com/isaacdsign/status/2130374365435060500`）は表題と冒頭だけが出力された。
+  本文はFxTwitter API v2の`status.article.content.blocks[].text`で得た（7,583文字と5,205文字）。
+  削除か非公開の投稿`x.com/fsm_shimizu/status/2130870435541815454`は`fetch`がHTTP 404で終了コード1を返し、FxTwitter API v2も`code` 404だった。
+- ChatGPTの公開共有リンク2件: 終了コード0で、表題と発言が出力に入った。
+  `chatgpt.com/share/6af41aa9-f144-83ec-9490-fdaf14ebf909`はユーザー14件・ChatGPT 19件、`chatgpt.com/share/6ab95501-bc28-83e8-8cba-010fc1d799bf`はユーザー24件・ChatGPT 24件である。
+- Stack Overflowの質問1件（`stackoverflow.com/questions/231767`）: 終了コード0で、質問と回答30件がスコア付きで出力に入った。
+- Claudeの公開共有リンク1件（`claude.ai/share/6697f6f3-614f-42c0-bdbe-bec64eb0d0e9`）: 終了コード0だが、出力は`<title>Claude</title>`とフッターだけで会話の本文が無かった。
+  終了コードだけで取得済みとしない規定の根拠である。
+- `uvx`の版: 同じ`--from`の指定で`python -c`から`pytilpack2`の版を表示し、1.56.2で実行されることを確かめた。
+  `~/.config/uv/uv.toml`の`exclude-newer = "1 day"`があるため、公開から24時間までは`--exclude-newer-package pytilpack2=false`を加えないと解決できなかった（2026-12-10T19:18Z公開）。
+- 出力の加工: 次の2つのHTMLをファイルに保存し、同じディレクトリで`python3 -m http.server 8799 --bind 127.0.0.1`により配信して、同じ版で取得した。
+  - 入力A: `printf '<html><body><main><p>一行目</p>\n\n\n<pre>a\n\nb</pre><p>二行目</p></main></body></html>'`の出力。
+  - 入力B: `<html><body><main><p>first<br>second</p></main></body></html>`という1行。
+  - 標準出力への通常の取得では、Aの空行は`<pre>`の中も含めて全て除かれ、Bは`<p>firstsecond</p>`となって`<br>`の前後の語が連結された。
+  - `--raw`の標準出力は元の本文の末尾に改行が1つ加わり、`--raw -O <ファイル>`で保存したファイルは元のファイルと`cmp`で一致した。
+  - HTML以外の応答（改行を含むテキスト`printf 'line1\n\nline2'`とJSON`{"a":1}`）も、標準出力では末尾に改行が1つ加わり、`-O`で保存したファイルは元のファイルと`cmp`で一致した。
+  - pytilpack2 1.56.2の`pytilpack/htmlrag.py`は、HTMLの簡略化の最後に空白だけの行を除き、HTML以外のテキスト形式はそのまま返す。
+  - 逐語引用を元の応答か表示と照合し、元の応答を`--raw -O`で保存する規定の根拠である。
+
+2026年10月10日の節の「X直接取得のHTTP 402」は当時の環境の記録で、現行の手順の根拠ではない。
+再検証は目的ごとに分ける。
+当時の観測の追試は、版を`--from 'pytilpack2==1.56.2'`に固定し、上のURL（`https://`を付ける）を取得して、終了コードと出力の本文の有無（発言数・回答数）を比べる。
+記事の本文は、同じ投稿IDをFxTwitter API v2の`https://api.fxtwitter.com/2/status/<投稿ID>`で取得して比べる。
+現行の規範が今も成り立つかの確認は、版の下限を規範と同じ`>=1.56.2`にして同じURLを取得し、選ばれた版を記録する。
+結果に差が出た時は観測として記録し、その差だけから原因を断定しない。
+原因を調べる時は、同じホストで版だけを変えた取得と、版を固定して時刻を変えた取得を並べ、`uvx`が解決した依存の版、HTTP状態、応答の長さを比べる。
+出力の加工の追試は、上の入力A・Bを同じ方法で配信し、通常、`--raw`の標準出力、`--raw -O`の3通りの出力を元のファイルと比べる。
+HTML以外の応答の追試は、上のテキストとJSONを拡張子`.txt`・`.json`のファイルとして同じ方法で配信し（`http.server`が`text/plain`・`application/json`で返す）、標準出力と`-O`の保存を元のファイルと比べる。
+URLが削除されて取れない時は、同じ種別（通常投稿、記事、共有リンクなど）の公開URLで代える類例の確認とし、代えたURLと、追試ではないことを記録する。
+
 ## agent-basics/skills/fetch-sources/SKILL.md：X投稿の取得：2026年11月30日
 
 [FxEmbedのOpenAPI 2.0.0](https://github.com/FxEmbed/FxEmbed/blob/main/docs/specs/fxtwitter-openapi.json)と、Linuxで認証情報を付けないHTTPS通信を照合した。
