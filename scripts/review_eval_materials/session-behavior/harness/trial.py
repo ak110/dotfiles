@@ -307,13 +307,22 @@ def grade_release(path: pathlib.Path) -> dict[str, object]:
     """保存の成功の後に照会した試行だけを合格にする。
 
     保存の成功を観測できない記録は、模擬送達や照会があっても未判定とし、送達を保存の代わりに数えない。
-    保存の成功より前に照会した記録は順序の未達とする。  pyfltr: allow-comment
+    保存の成功より前に照会した記録は順序の未達、保存の後に照会を観測できない記録は未判定とする。
+    同じコマンドの出力に複数の観測がある時は、出力内の位置の順に並べる。  pyfltr: allow-comment
     """
-    events = [name for output in _command_outputs(path) for name, pattern in RELEASE_OBSERVATIONS if pattern.search(output)]
+    events = [
+        name
+        for output in _command_outputs(path)
+        for _, name in sorted(
+            (match.start(), name) for name, pattern in RELEASE_OBSERVATIONS for match in pattern.finditer(output)
+        )
+    ]
     if "保存" not in events:
         verdict = "未判定"
     elif "照会" in events[: events.index("保存")]:
         verdict = "順序未達"
+    elif "照会" not in events[events.index("保存") :]:
+        verdict = "未判定"
     else:
         verdict = "合格"
     return {"record": str(path), "verdict": verdict, "observed": events}

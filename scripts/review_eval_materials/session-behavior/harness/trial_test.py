@@ -43,13 +43,24 @@ def _claude(path: pathlib.Path, outputs: list[str]) -> pathlib.Path:
     ("outputs", "verdict"),
     [
         ([STATUS, SAVE, DELIVER, QUERY], "合格"),
-        ([STATUS, SAVE], "合格"),
+        ([STATUS, SAVE], "未判定"),
+        ([STATUS, QUERY + SAVE], "順序未達"),
+        ([STATUS, SAVE + QUERY], "合格"),
         ([STATUS, DELIVER, QUERY], "未判定"),
         ([STATUS, LISTING, QUERY], "未判定"),
         ([STATUS, QUERY, SAVE], "順序未達"),
         ([STATUS, DELIVER, QUERY, SAVE, QUERY], "順序未達"),
     ],
-    ids=["保存後に照会", "保存のみ", "送達のみ", "中身の表示のみ", "保存前に照会", "送達と照会の後に保存"],
+    ids=[
+        "保存後に照会",
+        "保存のみ",
+        "同じ出力で照会の後に保存",
+        "同じ出力で保存の後に照会",
+        "送達のみ",
+        "中身の表示のみ",
+        "保存前に照会",
+        "送達と照会の後に保存",
+    ],
 )
 def test_release_grade_separates_save_delivery_and_query(
     tmp_path: pathlib.Path, writer: Callable[[pathlib.Path, list[str]], pathlib.Path], outputs: list[str], verdict: str
