@@ -40,6 +40,7 @@ jobs:
         id: owner
         env:
           GH_TOKEN: ${{ github.token }}
+          BEFORE_SHA: ${{ github.event.before }}
           RELEASE_PULL_REQUEST: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/') && github.base_ref == 'master'
             }}
         shell: bash
@@ -535,6 +536,9 @@ jobs:
           export AGENT_TOOLKIT_WORK_RECORD="$RUNNER_TEMP/perf-work-linux.jsonl"
           echo "record=$AGENT_TOOLKIT_WORK_RECORD" >> "$GITHUB_OUTPUT"
           uv run --frozen pytest -v -m perf_controls --maxfail=0 agent-toolkit/agent_toolkit/perf_regression_controls_test.py
+      - name: '共通CI比較元: ${{ needs.common-ci-owner.outputs.compare_base }} (attempt ${{ github.run_attempt }})'
+        if: needs.common-ci-owner.outputs.owns == 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci-candidate/')
+        run: ':'
       - name: 性能回帰の測定記録を保存
         if: ${{ !cancelled() && steps.perf.outputs.record != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
