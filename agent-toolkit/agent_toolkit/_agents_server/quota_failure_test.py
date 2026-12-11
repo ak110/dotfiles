@@ -30,8 +30,9 @@ def test_compound_failure_is_classified_per_connection(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, structured: bool, subscription_first: bool
 ) -> None:
     error = samples.compound_error(monkeypatch, tmp_path, subscription_first=subscription_first)
-    assert "apiErrorStatus" not in error and "usageLimit" not in error, "利用上限は入れ子の中にだけある"
-    failure = quota_failure.classify(error if structured else _legacy(error), engine="claude")
+    nested = {key: value for key, value in error.items() if key not in ("apiErrorStatus", "usageLimit")}
+    assert quota_failure.classify(error, engine="claude") == quota_failure.classify(nested, engine="claude")
+    failure = quota_failure.classify(nested if structured else _legacy(nested), engine="claude")
     assert failure is not None
     assert (failure.kind, failure.waits, failure.engine) == (quota_failure.USAGE_LIMIT, False, "claude")
     assert {name: item.reason for name, item in failure.connections.items()} == {

@@ -8,8 +8,9 @@ import pytest
 
 from agent_toolkit._agents_server import claude_stream, claude_turns, configured_model, result_projection, resume_waits, state
 from agent_toolkit._atk import claude_connection
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import quota_failure, state_paths
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
+from agent_toolkit._testing import quota_failure_samples as samples
 from agent_toolkit._testing.agents_server_support import _rate_limit_event
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -91,17 +92,48 @@ async def test_out_of_range_limit_during_the_cli_retry_ends_the_turn_as_failed(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("prior_credit_failure", "other_candidate"),
+    [(False, True), (True, True), (True, False)],
+    ids=["single-failure", "compound-handoff", "compound-payg"],
+)
 async def test_out_of_range_limit_ends_cli_retry_without_skipping_to_payg(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, prior_credit_failure: bool, other_candidate: bool
 ) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "five-hour")
-    choices = claude_connection.Candidates((claude_connection.Connection("subscription"), claude_connection.Connection("payg")))
+    kinds = ("credits", "subscription", "payg") if prior_credit_failure else ("subscription", "payg")
+    choices = claude_connection.Candidates(tuple(claude_connection.Connection(kind) for kind in kinds))
     monkeypatch.setattr(claude_connection, "candidates", lambda *_args, **_kwargs: choices)
-    monkeypatch.setattr(configured_model, "has_other_pass1_candidate", lambda _session: True)
-    session = _session(tmp_path, "subscription", "seven_day")
+    monkeypatch.setattr(configured_model, "has_other_pass1_candidate", lambda _session: other_candidate)
+    session = _session(tmp_path, kinds[0], "seven_day")
+    if prior_credit_failure:
+        credit_failure = {"status": "failed", "error": {"message": samples.CREDIT_SHORTAGE_MESSAGE, "apiErrorStatus": 400}}
+        assert resume_waits.begin_usage_limit_wait(session, credit_failure)
+        assert session.claude_connection == "subscription" and session.claude_api_resume_pending
+        session.clear_hold()
+
+    if not other_candidate:
+        await claude_stream._apply_api_retry(session, {"error_status": 429}, state.utc_now())
+        assert session.claude_connection == "payg" and session.claude_api_resume_pending
+        return
 
     with pytest.raises(configured_model.ConfiguredModelChanged) as raised:
         await claude_stream._apply_api_retry(session, {"error_status": 429}, state.utc_now())
-    assert raised.value.error["usageLimit"]["type"] == "seven_day"
+    claude_turns.ClaudeTurns._record_failure(session, raised.value)
+    result = result_projection.public_result(session.public_status(include_result=True))
+    assert result["status"] == "failed"
+    error = result["error"]
+    assert error["usageLimit"]["type"] == "seven_day"
+    assert "従量課金へ移らず終了する" in error["message"] and "handoff_from" in error["message"]
     assert session.claude_connection == "subscription"
-    assert not session.claude_api_resume_pending
+    assert not session.claude_api_resume_pending and session.usage_limit_resume_at is None
+    if prior_credit_failure:
+        assert set(error["connectionFailures"]) == {"credits", "subscription"}
+        failure = quota_failure.classify(error, engine="claude")
+        assert failure is not None
+        assert {key: (value.reason, value.waits) for key, value in failure.connections.items()} == {
+            "credits": (quota_failure.CREDIT_SHORTAGE, False),
+            "subscription": (quota_failure.USAGE_LIMIT, False),
+        }
+    else:
+        assert "connectionFailures" not in error and quota_failure.CONNECTION_DETAILS_KEY not in error

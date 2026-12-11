@@ -26,7 +26,7 @@ pytestmark = [
 @pytest.mark.parametrize(
     ("scenario", "delivery", "mark"),
     [
-        ("direct_unsent", "reply_failed", None),
+        ("direct_unsent", "reply_failed", "not_delivered"),
         ("relay_loss", "reply_ambiguous", "unconfirmed"),
         ("matched", "reply_started", "accepted"),
         ("other_body", "reply_ambiguous", "unconfirmed"),
@@ -100,6 +100,7 @@ async def test_codex_reply_delivery(
             assert manager._deliveries().known(session_id, body["delivery_id"]) == mark
             turns = fake.events("turn/start")
             if scenario == "direct_unsent":
+                assert response["delivery_evidence"]["stage"] == "before_send"
                 assert len(turns) == original_count
                 assert session.status == "completed" and session.turn_id == original_turn
                 assert (await mcp_tools.send_message(session_id, **body))["delivery"] == "reply_started"

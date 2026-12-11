@@ -31,6 +31,7 @@ from agent_toolkit._agents_server.session_errors import (
     SessionInitializationTimeoutError,
     StartInputError,
     attach_start_failure,
+    mark_start_not_created,
 )
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionResumeState, SessionState
 from agent_toolkit._atk import candidate_exclusions
@@ -523,6 +524,10 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
                     session.session_id,
                 )
                 return session
+            except backends.StartCandidateUnavailable as exc:
+                if last_timeout is None:
+                    mark_start_not_created(exc, "backend_candidate_preflight")
+                raise
             except ImportError as exc:
                 reason = backends.start_dependency_failure(engine, exc)
                 if reason is None:
