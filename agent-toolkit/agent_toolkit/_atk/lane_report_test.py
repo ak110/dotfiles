@@ -272,12 +272,13 @@ def _published_schema(lane: dict[str, Any], capsys: pytest.CaptureFixture[str]) 
     ("merge", "review", "accepted"),
     [
         (False, None, True),
-        (False, _ABSENT, True),
+        (False, _ABSENT, False),
         (False, _REVIEW, True),
         (True, None, False),
         (True, _ABSENT, False),
         (True, _REVIEW, True),
     ],
+    ids=["no_merge_null", "no_merge_omitted", "no_merge_review", "merge_null", "merge_omitted", "merge_review"],
 )
 def test_schema_and_save_agree_on_review_by_merge(
     lane: dict[str, Any], capsys: pytest.CaptureFixture[str], merge: bool, review: Any, accepted: bool
@@ -286,6 +287,7 @@ def test_schema_and_save_agree_on_review_by_merge(
 
     マージなしで独立した実行レビューが無いレーンは`review: null`で報告し、自己照合を`review.verdict: pass`で代用しない
     （2026-12-11、スキーマは通るのに保存が拒み、自己照合をpassとして入れ直した報告）。マージありは従来どおり拒む。
+    キーの省略は書き漏らしと区別できないため、mergeによらず拒む。
     pyfltr: allow-comment
     """
     schema = _published_schema(lane, capsys)
@@ -300,14 +302,13 @@ def test_schema_and_save_agree_on_review_by_merge(
             jsonschema.validate(body, schema)
     code, output, saved = _report(lane, capsys, wis=[], **fields)
     if not accepted:
-        assert code == 1 and saved == [] and "reviewが無い" in output and "mergeがtrue" in output
+        assert code == 1 and saved == []
+        assert ("reviewが無い" if review is _ABSENT else "reviewがnull（phaseがintegration_readyでmergeがtrue") in output
         return
     assert code == 0, output
     stored = json.loads(saved[0].read_text(encoding="utf-8"))
-    assert stored["review"] == (None if review is _ABSENT else review)
-    assert lane_report.read_report(saved[0]).review == (
-        None if review in (None, _ABSENT) else lane_report.ReviewEvidence(**review)
-    )
+    assert stored["review"] == review
+    assert lane_report.read_report(saved[0]).review == (None if review is None else lane_report.ReviewEvidence(**review))
 
 
 @pytest.mark.parametrize(

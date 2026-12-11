@@ -103,7 +103,7 @@ startup_documents:
 - 計画は`plan_ready`で報告する（`agent-toolkit:process-wi/SKILL.md`「2. 詳細化と計画」の手順11）。
   統合準備は`integration_ready`（`head`、実行レビューの`review`、変更範囲の検証の`verification`、統合区分の`merge`、UWI保存状況の`uwi_drafts`）で報告する。
   `review`は独立した実行レビューの証拠だけを入れ、`merge: true`では必須とする。
-  マージなしで独立した実行レビューが無い時は`review: null`とし、自己照合や直接観測の根拠は`verification`の記録に置いて`review.verdict: pass`で代用しない。
+  マージなしで独立した実行レビューが無い時は欄を省かずに`review: null`とし、自己照合や直接観測の根拠は`verification`の記録に置いて`review.verdict: pass`で代用しない。
   レーンの種類によらず、報告の前に統合入力のmanifestを用意し、承認を求めるHEADを`--reviewed-head`に渡した`atk lane integrate --check-only`を通す。
   不合格なら直して再実行し、合格の出力の`project_verification`にある検証もそのHEADの作業ツリーで成功を確かめてから報告する。
   統合の報告は`agent-toolkit:delegate/roles/lane-integration.subagent.md`「出力」に従う。
