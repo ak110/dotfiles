@@ -15,6 +15,14 @@ from agent_toolkit._testing.git_repository import commit_all, run_git
 from pyfltr.command.targets import filter_by_globs
 from pyfltr.config.config import load_config
 
+_REAL_NETWORK_ISOLATION_PREFIX = pyfltr_precommit._network_isolation_prefix
+
+
+@pytest.fixture(autouse=True)
+def _no_network_isolation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """起動の記録はpyfltrを先頭の引数で見分けるため、名前空間の前置きは専用の試験だけで確かめる。  pyfltr: allow-comment"""
+    monkeypatch.setattr(pyfltr_precommit, "_network_isolation_prefix", list)
+
 
 @pytest.mark.parametrize(
     ("script", "candidate"),
@@ -682,6 +690,41 @@ def test_marked_tests_collection_failure_is_not_treated_as_none(
     assert code == 1
     assert not launched
     assert "収集できなかった" in capsys.readouterr().err
+
+
+def test_marked_tests_run_inside_the_network_isolation_prefix(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    test_file = tmp_path / "browser_test.py"
+    test_file.write_text("import pytest\n\n\n@pytest.mark.browser\ndef test_marked():\n    pass\n", encoding="utf-8")
+    monkeypatch.setattr(pyfltr_precommit, "_collected_files", lambda *_args: {str(test_file)})
+    monkeypatch.setattr(pyfltr_precommit, "_network_isolation_prefix", lambda: ["isolate", "--"])
+    launched: list[list[str]] = []
+    monkeypatch.setattr(
+        pyfltr_precommit.subprocess,
+        "run",
+        lambda argv, **_kw: launched.append(argv) or subprocess.CompletedProcess(argv, 0),
+    )
+
+    code = pyfltr_precommit._run_marked_tests(tmp_path, "pyfltr", [], [str(test_file)], label="統合時検証")
+
+    assert code == 0
+    assert launched[0][:3] == ["isolate", "--", "pyfltr"]
+
+
+def test_network_isolation_prefix_is_empty_outside_linux(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pyfltr_precommit.sys, "platform", "win32")
+
+    assert _REAL_NETWORK_ISOLATION_PREFIX() == []
+
+
+def test_network_isolation_prefix_hides_host_interfaces() -> None:
+    prefix = _REAL_NETWORK_ISOLATION_PREFIX()
+    if not prefix:
+        pytest.skip("この環境では非特権のネットワーク名前空間を作れない")
+
+    result = subprocess.run([*prefix, "cat", "/proc/net/dev"], capture_output=True, text=True, check=True, timeout=60)
+
+    interfaces = {line.split(":")[0].strip() for line in result.stdout.splitlines()[2:]}
+    assert interfaces == {"lo"}
 
 
 @pytest.mark.parametrize(

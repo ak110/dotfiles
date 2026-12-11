@@ -807,7 +807,32 @@ def _run_marked_tests(root: pathlib.Path, executable: str, excluded: list[str], 
     print(f"{label}: 既定で外れる印（{_MARKED_EXPRESSION}）の試験を実行する: {', '.join(targets)}")
     env = _integration_test_environment()
     env["PYTEST_ADDOPTS"] = " ".join(filter(None, [env.get("PYTEST_ADDOPTS", ""), f'"-m={_MARKED_EXPRESSION}"']))
-    return _run_pyfltr(root, executable, excluded, targets, env=env)
+    return _run_pyfltr(root, executable, excluded, targets, env=env, prefix=_network_isolation_prefix())
+
+
+def _network_isolation_prefix() -> list[str]:
+    """画面試験を、ホストのリンク・アドレスの変化が届かないloだけのネットワーク名前空間で起動する前置きを返す。
+
+    Chromiumはホストのネットワークの変化を検知すると読み込み中の要求を`net::ERR_NETWORK_CHANGED`で打ち切る。
+    同じホストで他の作業のコンテナがブリッジやvethを増減させると、画面のモジュールの取得が打ち切られて画面が初期化されない。
+    名前空間を作れない環境（Linux以外、非特権のユーザー名前空間が無効）では空を返し、今までどおり起動する。
+    pyfltr: allow-comment
+    """
+    if not sys.platform.startswith("linux"):
+        return []
+    unshare = shutil.which("unshare")
+    ip = shutil.which("ip") or next((path for path in ("/usr/sbin/ip", "/sbin/ip") if os.access(path, os.X_OK)), None)
+    if unshare is None or ip is None:
+        return []
+    try:
+        probe = process_tree.run_with_timeout(
+            [unshare, "-rn", ip, "link", "set", "lo", "up"], capture_output=True, timeout=_QUERY_TIMEOUT_SECONDS
+        )
+    except OSError, subprocess.SubprocessError:
+        return []
+    if probe.returncode != 0:
+        return []
+    return [unshare, "-rn", "sh", "-c", f'{shlex.quote(ip)} link set lo up && exec "$@"', "sh"]
 
 
 def _mentions_marks(path: pathlib.Path) -> bool:
@@ -847,9 +872,11 @@ def _run_pyfltr(
     *,
     env: dict[str, str] | None = None,
     always_targets: bool = False,
+    prefix: list[str] | None = None,
 ) -> int:
     return subprocess.run(
         [
+            *(prefix or []),
             executable,
             "ci",
             "--disable",
