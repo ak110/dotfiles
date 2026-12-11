@@ -183,6 +183,13 @@ class _LocalChecks:
         return subprocess.CompletedProcess(args, 0, json.dumps(payload), "")
 
 
+def test_archive_records_preserve_unicode_separators_within_json_strings():
+    content = "first\u2028second\u2029last"
+    record = {"kind": "output", "content": content}
+    output = json.dumps(record, ensure_ascii=False) + "\r\n"
+    assert list(release_verification._records(output)) == [record]
+
+
 def test_prepare_bumps_with_candidate_scripts_and_pushes_release_branch(repo, tmp_path, local_checks, capsys):
     origin, candidate = _prepare_origin(repo, tmp_path)
 

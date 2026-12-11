@@ -12,6 +12,7 @@ import sys
 from collections.abc import Iterator
 from typing import Any
 
+from agent_toolkit._common import json_lines, process_tree
 from agent_toolkit._common.state_paths import state_dir
 from check_function_hooks_types import MATCH_LABEL, _bundled_types, worktree_definitions
 
@@ -43,7 +44,9 @@ _TYPE_PREFIXES = ("NODE_", "NPM_CONFIG_", "npm_config_", "COREPACK_")
 
 def _run(repo: pathlib.Path, *args: str, timeout: int | None = None) -> subprocess.CompletedProcess[str]:
     environment = {key: value for key, value in os.environ.items() if key not in {"VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT"}}
-    return subprocess.run(args, cwd=repo, env=environment, text=True, encoding="utf-8", capture_output=True, timeout=timeout)
+    return process_tree.run_with_timeout(
+        args, cwd=repo, env=environment, text=True, encoding="utf-8", capture_output=True, timeout=timeout
+    )
 
 
 def _output(repo: pathlib.Path, *args: str) -> str:
@@ -126,7 +129,7 @@ def _environment(repo: pathlib.Path, command: str, version: str) -> str | None:
 
 
 def _records(output: str) -> Iterator[dict[str, Any]]:
-    for line in output.splitlines():
+    for line in json_lines.split_lines(output):
         record = json.loads(line)
         if not isinstance(record, dict):
             raise ValueError("pyfltrのJSONLレコードが不正")
