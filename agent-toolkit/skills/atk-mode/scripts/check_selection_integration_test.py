@@ -216,8 +216,11 @@ def test_handoff_survives_unavailable_selection(
     (lane / "feature.txt").write_text("new", encoding="utf-8")
     head = git_repository.commit_all(lane, "実装")
     manifest = tmp_path / "integration.json"
-    plan = tmp_path / "plan.md"
+    notes = git_repository.init_repository(tmp_path / "notes", commit_message="WIを保存")
+    plan = notes / "plans" / "2026" / "10" / "23-0000_計画.md"
+    plan.parent.mkdir(parents=True)
     plan.write_text("検収済み", encoding="utf-8")
+    git_repository.commit_all(notes, "計画を保存")
     manifest.write_text(
         json.dumps({"plans": [{"name": plan.name, "commands": [], "saved": str(plan)}], "wis": [{"name": wi, "commands": []}]}),
         encoding="utf-8",
@@ -898,8 +901,11 @@ def test_finalized_lane_with_only_deferred_observation_is_reclaimed_after_handof
     (lane / "feature.txt").write_text("new", encoding="utf-8")
     head = git_repository.commit_all(lane, f"実装\n\nWI: {deferred}")
     manifest = tmp_path / "integration.json"
-    plan = tmp_path / "plan.md"
+    notes = git_repository.init_repository(tmp_path / "notes", commit_message="WIを保存")
+    plan = notes / "plans" / "2026" / "10" / "23-0000_計画.md"
+    plan.parent.mkdir(parents=True)
     plan.write_text("検収済み", encoding="utf-8")
+    git_repository.commit_all(notes, "計画を保存")
     manifest.write_text(
         json.dumps(
             {

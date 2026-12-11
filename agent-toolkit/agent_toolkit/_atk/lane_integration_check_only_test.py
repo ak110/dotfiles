@@ -292,3 +292,44 @@ def _saved_integration(record: dict[str, Any]) -> Any:
 
 def _unchanged_saved(repo: pathlib.Path, record: dict[str, Any], before: tuple[str, str]) -> None:
     assert (git_repository.git_output(repo, "rev-parse", "HEAD"), json.dumps(_saved_integration(record))) == before
+
+
+def test_explicit_saved_plan_requires_local_commit(tmp_path, monkeypatch, capsys) -> None:
+    repo, record, worktree, manifest = _prepare(tmp_path, monkeypatch, capsys)
+    notes = git_repository.init_repository(tmp_path / "notes", commit_message="WIを保存")
+    plan = notes / "plans" / "2026" / "10" / "23-0000_計画.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("# 計画\n", encoding="utf-8")
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    data["plans"] = [{"name": plan.name, "commands": [], "saved": str(plan)}]
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    head = _commit(worktree, "feat: 実装")
+    before = git_repository.git_output(repo, "rev-parse", "HEAD"), json.dumps(record.get("integration"))
+    for args in ((), ("--check-only",)):
+        rc, _, error = _invoke(capsys, *_integration_args(record, repo, manifest, head), *args)
+        assert rc == 2 and "ローカルcommit" in error
+        _unchanged(repo, record, before)
+    git_repository.commit_all(notes, "計画を保存")
+    assert _check(capsys, record, repo, manifest, head)[0] == 0
+
+
+def test_local_saved_plan_accepts_clean_crlf_checkout(tmp_path, monkeypatch, capsys) -> None:
+    repo, record, worktree, manifest = _prepare(tmp_path, monkeypatch, capsys)
+    notes = git_repository.init_repository(tmp_path / "notes", commit_message="WIを保存")
+    git_repository.run_git(notes, "config", "core.autocrlf", "true")
+    relative = pathlib.Path("plans/2026/10/23-0000_計画.md")
+    plan = notes / relative
+    plan.parent.mkdir(parents=True)
+    plan.write_bytes(b"# plan\r\n")
+    git_repository.commit_all(notes, "計画を保存")
+    assert git_repository.git_output(notes, "status", "--porcelain") == ""
+    assert plan.read_bytes() == b"# plan\r\n"
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    data["plans"] = [{"name": plan.name, "commands": [], "saved": str(plan)}]
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    head = _commit(worktree, "feat: 実装")
+    code, _, error = _check(capsys, record, repo, manifest, head)
+    assert code == 0, error
+    plan.write_bytes(b"# changed\r\n")
+    code, _, error = _check(capsys, record, repo, manifest, head)
+    assert code == 2 and "ローカルcommit" in error

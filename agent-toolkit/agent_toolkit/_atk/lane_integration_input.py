@@ -9,7 +9,7 @@ import sys
 import time
 import typing
 
-from agent_toolkit._atk import lane_integration_steps, run_command
+from agent_toolkit._atk import lane_integration_steps, plans_save_evidence, run_command
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX
 
@@ -71,6 +71,11 @@ def _input_rows(manifest: dict[str, typing.Any], name: str, issues: list[str]) -
             path = pathlib.Path(saved) if isinstance(saved, str) else None
             if path is None or not path.is_absolute() or not path.is_file() or path.name != row_name:
                 issues.append(f"保存済み計画の所在をsavedへ絶対パスで指定する: {row_name}")
+            elif problem := plans_save_evidence.explicit_saved_problem(path):
+                issues.append(
+                    f"{label}.saved（{row_name}）: {problem}。正規の保存済み原本を指定するか、"
+                    "commandsでatk wi-processing-lists commitを実行する"
+                )
     return (names if names_complete else None), commands
 
 
