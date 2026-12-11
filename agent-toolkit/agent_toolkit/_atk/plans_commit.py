@@ -17,6 +17,39 @@ from agent_toolkit._plan import locations as _plan_file
 from agent_toolkit._plan import owner_records as _owner_records
 
 
+def _plan_commit_input(
+    private_notes: pathlib.Path, plan_file: str, home: pathlib.Path | str | None
+) -> tuple[_plan_file.PlanDirectory | None, pathlib.Path, bool, bool]:
+    directory, path, explicit_saved = _plan_file.locate_plan_input(plan_file, private_notes=private_notes, home=home)
+    plan_file = path.as_posix()
+    try:
+        working_relative = _plan_file.validate_working_plan_relative_path(plan_file)
+        return directory, working_relative, explicit_saved, True
+    except ValueError as working_error:
+        try:
+            relative_main = _plan_file.validate_plan_relative_path(plan_file)
+        except ValueError as saved_error:
+            try:
+                relative_main = _plan_file.validate_migrated_plan_relative_path(plan_file)
+            except ValueError:
+                raise _wi_web_input.web_input_error_from(
+                    working_error, next_action=_plans_bundle.PLAN_PATH_NEXT_ACTION
+                ) from saved_error
+    return directory, relative_main, explicit_saved, False
+
+
+def validate_commit_path(private_notes: pathlib.Path, value: str) -> None:
+    if not _bundle_kinds.EXEC_REVIEW.matches(value):
+        _plan_commit_input(private_notes, value, None)
+        return
+    _ci_review_commit_input(private_notes, value, None)
+
+
+def working_path_for_commit_filename(private_notes: pathlib.Path, filename: pathlib.Path) -> pathlib.Path:
+    directory = _commit_directory(private_notes, None, filename, None)
+    return _plan_file.working_lists_root(None, directory) / filename
+
+
 def commit_plan(
     private_notes: pathlib.Path,
     plan_file: str,
@@ -33,22 +66,8 @@ def commit_plan(
             lock_timeout=lock_timeout,
             skip_push=skip_push,
         )
-    directory, path, explicit_saved = _plan_file.locate_plan_input(plan_file, private_notes=private_notes, home=home)
-    plan_file = path.as_posix()
-    working_relative: pathlib.Path | None = None
-    try:
-        working_relative = _plan_file.validate_working_plan_relative_path(plan_file)
-        relative_main = working_relative
-    except ValueError as working_error:
-        try:
-            relative_main = _plan_file.validate_plan_relative_path(plan_file)
-        except ValueError as saved_error:
-            try:
-                relative_main = _plan_file.validate_migrated_plan_relative_path(plan_file)
-            except ValueError:
-                raise _wi_web_input.web_input_error_from(
-                    working_error, next_action=_plans_bundle.PLAN_PATH_NEXT_ACTION
-                ) from saved_error
+    directory, relative_main, explicit_saved, is_working = _plan_commit_input(private_notes, plan_file, home)
+    working_relative = relative_main if is_working else None
     requested_relative = working_relative or relative_main
     explicit_dated_work = directory is not None and not explicit_saved and working_relative is None
     directory = _commit_directory(private_notes, home, requested_relative, directory)
@@ -252,14 +271,9 @@ def _commit_directory(
     return candidates[0] if candidates else _plan_file.NEW_PLANS_DIRECTORY
 
 
-def commit_ci_review(
-    private_notes: pathlib.Path,
-    review_table: str,
-    *,
-    home: pathlib.Path | str | None = None,
-    lock_timeout: float | None = None,
-    skip_push: bool = False,
-) -> dict[str, object]:
+def _ci_review_commit_input(
+    private_notes: pathlib.Path, review_table: str, home: pathlib.Path | str | None
+) -> tuple[_plan_file.PlanDirectory | None, pathlib.Path, pathlib.Path, bool]:
     directory, input_path, explicit_saved = _plan_file.locate_plan_input(review_table, private_notes=private_notes, home=home)
     review_table = input_path.as_posix()
     try:
@@ -272,6 +286,18 @@ def commit_ci_review(
             raise working_error from saved_error
         requested_relative = saved_relative
         working_relative = pathlib.Path(saved_relative.name)
+    return directory, requested_relative, working_relative, explicit_saved
+
+
+def commit_ci_review(
+    private_notes: pathlib.Path,
+    review_table: str,
+    *,
+    home: pathlib.Path | str | None = None,
+    lock_timeout: float | None = None,
+    skip_push: bool = False,
+) -> dict[str, object]:
+    directory, requested_relative, working_relative, explicit_saved = _ci_review_commit_input(private_notes, review_table, home)
     directory = _commit_directory(private_notes, home, requested_relative, directory)
     checkout_record = _plans_checkout.read_checkout_record(requested_relative, directory=directory, home=home)
     recorded_contents: dict[str, bytes] = {}

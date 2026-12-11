@@ -8,7 +8,13 @@ import sys
 import pytest
 import yaml
 
-from agent_toolkit._atk import lane_integration_steps, lane_plan_selection, plans_save_evidence, plans_storage
+from agent_toolkit._atk import (
+    lane_integration_input,
+    lane_integration_steps,
+    lane_plan_selection,
+    plans_save_evidence,
+    plans_storage,
+)
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.git_sync_support import reject_pushes
@@ -194,6 +200,98 @@ def test_retry_reports_failed_plan_command_before_evidence(
     assert "前回の保存コマンドが終了" in stderr and str(log) in stderr
     assert "commands: []とsaved:" in stderr
     assert "FileNotFoundError" not in stderr
+
+
+@pytest.mark.parametrize(
+    ("old_stderr_available", "use_filename"),
+    [
+        pytest.param(True, False, id="absolute"),
+        pytest.param(True, True, id="filename"),
+        pytest.param(False, False, id="unknown"),
+    ],
+)
+def test_amended_plan_saves_other_name_only_with_proven_rejection(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    old_stderr_available: bool,
+    use_filename: bool,
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    notes = git_repository.init_repository(tmp_path / "notes", commit_message="最終化前")
+    config = tmp_path / "claude"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    original, original_review = _working_plan(config / "plans")
+    invalid, invalid_review = _working_plan(config / "plans" / "subdir")
+    renamed = original.with_name("23-1023_別名.md")
+    review = renamed.with_suffix(".exec-review.tsv")
+    renamed.write_text("# 別名の計画\n", encoding="utf-8")
+    review.write_text("別名の付属物\n", encoding="utf-8")
+    renamed.with_suffix(".created.json").write_text('{"date":"2026-10-23"}', encoding="utf-8")
+    expected = {path.name: path.read_bytes() for path in (renamed, review)}
+    untouched = {path: path.read_bytes() for path in (original, original_review, invalid, invalid_review)}
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "feature").touch()
+    head = git_repository.commit_all(worktree, f"実装\n\nWI: {_WI}")
+    prefix = [sys.executable, "-m", "agent_toolkit.atk"]
+    old = [*prefix, "wi-processing-lists", "commit", str(invalid)]
+    new = [*prefix, "wi-processing-lists", "commit", renamed.name if use_filename else str(renamed)]
+    adopt = [*prefix, "wi", "adopt", _WI, "--target-repo", str(repo), "--note=検収"]
+    body = {"plans": [{"name": _NAME, "commands": [old]}], "wis": [{"name": _WI, "commands": [adopt]}]}
+    manifest = tmp_path / "integration.json"
+    manifest.write_text(json.dumps(body), encoding="utf-8")
+    args = _integration_args(record, repo, manifest, head)
+    key = f"plans:{_NAME}:0"
+    # 旧版の事前検査だけを再現し、保存の子プロセスには現行と同じパス判定を通す。  # pyfltr: allow-comment
+    with monkeypatch.context() as old_version:
+        old_version.setattr(lane_integration_input, "check_initial_plan_paths", lambda *_args, **_kwargs: None)
+        code, result, stderr = _invoke(capsys, *args)
+    assert (code, result.get("phase"), result.get("failed_step")) == (2, "git-integrated", key), stderr
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
+    failed_command = result["results"][key]
+    assert failed_command["child_exit_code"] == 1
+    assert "作業先直下" in pathlib.Path(failed_command["stderr_path"]).read_text(encoding="utf-8")
+    if not old_stderr_available:
+        pathlib.Path(failed_command["stderr_path"]).unlink()
+
+    body["plans"][0]["commands"] = [new]
+    manifest.write_text(json.dumps(body), encoding="utf-8")
+    before = git_repository.git_output(notes, "rev-parse", "HEAD")
+    code, result, stderr = _invoke(capsys, *args, "--amend-finalization")
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
+    assert {path: path.read_bytes() for path in untouched} == untouched
+    if not old_stderr_available:
+        assert (code, result.get("phase"), result.get("failed_step")) == (2, "git-integrated", key), stderr
+        assert "旧argvでの保存の存否を確定できない" in stderr
+        assert git_repository.git_output(notes, "rev-parse", "HEAD") == before
+        assert wi_entry_files.entry_path(notes, _WI, state="processing").is_file()
+        assert renamed.is_file() and review.is_file()
+        return
+
+    assert (code, result.get("phase")) == (0, "finalized"), stderr
+    state = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))["integration"]
+    attempt = state["plan_saves"][key]
+    save = state["plan_save_checks"][key]
+    assert attempt["argv"] == new and attempt["evidence"] == save["evidence"]
+    assert attempt["previous_rejection"]["argv"] == old
+    assert attempt["previous_rejection"]["result"]["record_path"] == failed_command["record_path"]
+    assert not renamed.exists() and not review.exists()
+    destination = pathlib.Path(save["destination"])
+    assert destination == notes / "plans" / "2026" / "10" / renamed.name
+    proof = json.loads(pathlib.Path(save["evidence"]).read_text(encoding="utf-8"))
+    assert proof["commit"] and proof["relative"] == f"2026/10/{renamed.name}"
+    for name, content in expected.items():
+        assert (destination.parent / name).read_bytes() == content
+        at_commit = git_repository.git_output(notes, "show", f"{proof['commit']}:plans/2026/10/{name}")
+        assert at_commit == content.decode().rstrip("\n")
+    assert wi_entry_files.entry_path(notes, _WI, state="adopted").is_file()
+    after = git_repository.git_output(notes, "rev-parse", "HEAD")
+    assert int(git_repository.git_output(notes, "rev-list", "--count", f"{before}..{after}")) == 2
+
+    code, result, stderr = _invoke(capsys, *args)
+    assert (code, result.get("phase")) == (0, "finalized"), stderr
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") == after
 
 
 @pytest.mark.cpu_limit(3.0, reason="ローカルbare remoteに計画とWIを送る実統合を確かめる。")

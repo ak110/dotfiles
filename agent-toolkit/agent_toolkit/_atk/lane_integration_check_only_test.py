@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import json
 import pathlib
+import sys
 from typing import Any
 
 import pytest
 
 from agent_toolkit._atk import lane_integration_steps
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
     _integration_selection,
@@ -333,3 +334,58 @@ def test_local_saved_plan_accepts_clean_crlf_checkout(tmp_path, monkeypatch, cap
     plan.write_bytes(b"# changed\r\n")
     code, _, error = _check(capsys, record, repo, manifest, head)
     assert code == 2 and "ローカルcommit" in error
+
+
+@pytest.mark.parametrize("form", ["absolute", "filename", "dated"])
+def test_plan_path_checked_before_git_and_valid_input_finalizes(tmp_path, monkeypatch, capsys, form: str) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    notes = git_repository.init_repository(tmp_path / "notes", commit_message="最終化前")
+    root = tmp_path / "claude" / "plans"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root.parent))
+    name = "23-0000_計画.md"
+    plan = (root / "2026" / "10" if form == "dated" else root) / name
+    invalid = root / "group" / "23-0001_複製.md"
+    for path in (plan, invalid):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# 計画\n", encoding="utf-8")
+        path.with_suffix(".exec-review.tsv").write_text("付属物\n", encoding="utf-8")
+    (root / name).with_suffix(".created.json").write_text('{"date":"2026-10-23"}', encoding="utf-8")
+    files = [plan, invalid, plan.with_suffix(".exec-review.tsv"), invalid.with_suffix(".exec-review.tsv"), selected]
+    contents = [path.read_bytes() for path in files]
+    tracking = wi_entry_files.entry_path(notes, _WI, state="processing")
+    wi = tracking.read_bytes()
+    manifest = tmp_path / "integration.json"
+    head = _commit(pathlib.Path(record["worktree"]), f"実装\n\nWI: {_WI}")
+    prefix = [sys.executable, "-m", "agent_toolkit.atk"]
+    save = [*prefix, "plans", "commit", str(invalid if form == "absolute" else invalid.relative_to(root)), "--skip-push"]
+    adopt = [*prefix, "wi", "adopt", _WI, "--target-repo", str(repo), "--note=検収"]
+    data = {"plans": [{"name": name, "commands": [save]}], "wis": [{"name": _WI, "commands": [adopt]}]}
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    args = _integration_args(record, repo, manifest, head)
+    target_before = git_repository.git_output(repo, "rev-parse", "HEAD")
+    notes_before = git_repository.git_output(notes, "rev-parse", "HEAD")
+    record_path = pathlib.Path(record["record_path"])
+    record_before = record_path.read_bytes()
+    check, _, check_error = _invoke(capsys, *args, "--check-only")
+    execute, _, execute_error = _invoke(capsys, *args)
+    assert (check, execute) == (2, 2)
+    assert check_error == execute_error and f"plans:{name}:0" in execute_error
+    assert save[-2] in execute_error and "作業先直下" in execute_error
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_before
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") == notes_before
+    assert [path.read_bytes() for path in files] == contents
+    assert tracking.read_bytes() == wi and record_path.read_bytes() == record_before
+
+    save[-2] = name if form == "filename" else str(plan)
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    assert _check(capsys, record, repo, manifest, head)[0] == 0
+    code, result, stderr = _invoke(capsys, *args)
+    assert (code, result.get("phase")) == (0, "finalized"), stderr
+    saved = notes / "plans" / "2026" / "10" / name
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") != notes_before
+    assert saved.read_bytes() == contents[0]
+    assert saved.with_suffix(".exec-review.tsv").read_bytes() == contents[2]
+    assert not plan.exists()
+    assert wi_entry_files.entry_path(notes, _WI, state="adopted").is_file()
