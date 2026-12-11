@@ -259,7 +259,14 @@ def _upgrade_mise_with_winget() -> bool:
         if "remove_all" in output and "access is denied" in output.lower():
             manual = (
                 "miseの配置先を使用中の可能性があるため、miseを使うターミナルやエディターを終了し、"
-                "新しいターミナルで`update-dotfiles`を再実行する。プロセスの強制終了や自動昇格は行わない"
+                "新しいターミナルで`update-dotfiles`を再実行する。"
+                "同じ拒否が続く場合は、`update-dotfiles logs`で拒否された配置先と本体の終了結果を確認する。"
+                "非昇格のPowerShellで`Get-Process -Name mise -ErrorAction SilentlyContinue"
+                " | Select-Object -ExpandProperty Path`を実行する。"
+                "表示されたパスが拒否された配置先の配下なら、使用元の通常終了を待つ。"
+                "パスが確認できなくても占有がないとは限らない。"
+                "使用元を確認できないか拒否が続く場合は、再実行を繰り返さず、配置先とWinGetの出力を調査用に残す。"
+                "プロセスの強制終了や自動昇格は行わない"
             )
         setup_mise_common.logger.warning(
             log_format.format_status(
