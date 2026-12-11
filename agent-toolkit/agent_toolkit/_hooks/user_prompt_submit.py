@@ -34,7 +34,7 @@ Codexは`$agent-toolkit:<name>`・`$<name>`）で発話した手動のスキル�
 
 1. payloadの`source`が存在し、値が`user`以外であること
 2. 委譲先として起動されていること
-3. `prompt`が`<task-notification`で始まること
+3. `prompt`がタスク通知か委譲先の返却の枠で始まること
 4. `prompt`の1行目が新旧の自動挿入要素の開始タグを含むこと
 
 例外時はfail-openで exit 0 を返す。
@@ -65,6 +65,7 @@ lazy from agent_toolkit._common import (
 lazy from agent_toolkit._common.delegated_session import (
     is_delegated,  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 )
+lazy from agent_toolkit._common.runtime_inserted import is_subagent_hand_back
 lazy from agent_toolkit._common.session_state import (  # noqa: E402  # pylint: disable=wrong-import-position,import-error
     set_process_wi_invoked,
     update_state,
@@ -113,7 +114,7 @@ def _is_machine_injected(payload: dict, prompt: str) -> bool:
         return True
     if automated_prompt.contains(prompt):
         return True
-    return _is_harness_message(prompt)
+    return _is_harness_message(prompt) or is_subagent_hand_back(prompt)
 
 
 def _emit_hook_output(*, additional_context: str | None, title: str | None = None) -> None:

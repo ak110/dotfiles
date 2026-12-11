@@ -45,13 +45,18 @@ _RUNTIME_INSERTED_PREFIXES = (
     "<subagent_notification>",
     "Another Claude session sent a message:",
 )
+_SUBAGENT_HAND_BACK = re.compile(r'^\s*<agent-message from="[^"\r\n]+">\s*\[Subagent hand-back\]')
+
+
+def is_subagent_hand_back(text: str) -> bool:
+    return _SUBAGENT_HAND_BACK.match(text) is not None
 
 
 def is_runtime_inserted_text(text: str) -> bool:
     stripped = text.lstrip()
     if stripped.startswith("<skill>") and "</skill>" in stripped:
         return True
-    return stripped.startswith(_RUNTIME_INSERTED_PREFIXES)
+    return stripped.startswith(_RUNTIME_INSERTED_PREFIXES) or is_subagent_hand_back(stripped)
 
 
 def is_runtime_generated(entry: dict[str, Any]) -> bool:

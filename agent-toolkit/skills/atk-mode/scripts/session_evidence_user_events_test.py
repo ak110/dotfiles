@@ -376,6 +376,10 @@ def test_user_events_excludes_runtime_markers_and_keeps_human_forms(
             _claude_user_record(_CLAUDE_BASH_INPUT, "2026-09-01T00:00:06Z"),
             _claude_user_record(_CLAUDE_BASH_STDOUT, "2026-09-01T00:00:07Z", turnOrigin="human"),
             _claude_user_record(_CLAUDE_PASTED, "2026-09-01T00:00:08Z", origin={"kind": "human"}),
+            _claude_user_record(
+                '<agent-message from="reviewer">[Subagent hand-back]\n20261211-100837-001.md\n</agent-message>',
+                "2026-09-01T00:00:09Z",
+            ),
         ]
         expected = [
             (1, "最初の依頼"),
