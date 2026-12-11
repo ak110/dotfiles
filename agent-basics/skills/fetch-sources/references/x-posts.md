@@ -40,6 +40,21 @@ jq -e 'select(.code == 200 and (.status | type == "object")) | .status |
     {title, created_at, text: (.content.blocks | map(.text // "") | join("\n"))} end)}' -- "$response_file"
 ```
 
+## 投稿者のスレッドの取得例
+
+`/2/status/<投稿ID>`は親の投稿だけを返し、投稿者が続きをリプライで書いた分は含まない。
+`/2/thread/<投稿ID>`の`thread[]`は投稿者の続きを投稿順に返すため、投稿者のIDが一致する要素だけを本文として連結する。
+保存と応答の確認は前節と同じで、URLのパスだけを`/2/thread/`に替える。
+
+```sh
+response_file='<thread応答JSONの絶対パス>'
+jq -e 'select(.code == 200 and (.thread | type == "array")) |
+  .status.author.id as $author |
+  [.thread[] | select(.author.id == $author) | {id, created_at, text}]' -- "$response_file"
+```
+
+`thread`が`null`か要素が親の投稿1件だけなら、投稿者の続きはない。
+
 ## 添付写真の保存例
 
 ```sh
