@@ -29,6 +29,8 @@ class AppServerError(session_errors.DelegateBackendError):
 
 
 class StartCandidateUnavailable(AppServerError):
+    """backendから直接送出する場合は、この候補の試行で会話を作っていないことを表す。  pyfltr: allow-comment"""
+
     def __init__(
         self,
         reason: str,

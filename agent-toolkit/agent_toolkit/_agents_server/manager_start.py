@@ -55,6 +55,7 @@ from agent_toolkit._agents_server.session_errors import (
     attach_start_failure,
     confirm_before_creation,
     mark_start_not_created,
+    start_not_created_evidence,
 )
 from agent_toolkit._agents_server.session_state import StartRequest
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionState
@@ -336,7 +337,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
         candidate_actions: dict[ModelCandidate, str] = {}
         preferred_codex_quota: dict[str, Any] | None = None
         uncertain_start = False
-        generation_attempted = False
+        creation_possible = False
         display_label = label if label is not None else launch_kind
         result_guidance = result_contract.initial_result_guidance(launch_kind, role_document or task_role)
         async with _confirm_prelaunch_failure():
@@ -435,6 +436,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             permanent_excluded.update(engine_items)
                             _LOG.warning("startup_material_unavailable engine=%s reason=%s", engine, reason)
                             continue
+                    earlier_creation_possible = creation_possible
                     try:
                         if engine == "claude":
                             await run_file_operation(check_claude_quota, model_type)
@@ -442,7 +444,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             await codex_weekly_reserve.check_start(model_type)
                         elif engine == "agy":
                             await run_file_operation(check_antigravity_quota, model)
-                        generation_attempted = True
+                        creation_possible = True
                         session = await self._start_until_initialized(
                             engine,
                             delivery_body,
@@ -455,6 +457,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             request_prompt=prompt,
                         )
                     except backends.StartCandidateUnavailable as exc:
+                        if start_not_created_evidence(exc) is not None:
+                            creation_possible = earlier_creation_possible
                         if candidate == preferred and isinstance(exc, CodexQuotaUnavailable):
                             preferred_codex_quota = exc.origin  # pylint: disable=no-member
                         if exc.scope == "launch_engine":
@@ -674,6 +678,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                 for engine, model, effort in sorted(excluded)
             ),
         )
-        if not generation_attempted:
+        if not creation_possible:
             mark_start_not_created(failure, "candidate_selection")
         raise attach_start_failure(failure, "quota_exhausted" if quota_only else "unavailable", payload)

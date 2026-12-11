@@ -279,6 +279,15 @@ def clear_usage_limit_wait(session: SessionState) -> None:
         session.clear_hold()
 
 
+def _connection_failure_fields(session: SessionState, *, only_multiple: bool = False) -> dict[str, Any]:
+    if only_multiple and len(session.claude_connection_failures) <= 1:
+        return {}
+    return {
+        "connectionFailures": dict(session.claude_connection_failures),
+        quota_failure.CONNECTION_DETAILS_KEY: dict(session.claude_connection_failure_details),
+    }
+
+
 def begin_usage_limit_wait(session: SessionState, result: dict[str, Any], *, report_outside: bool = False) -> bool:
     """利用枠・API残高・認証の失敗を、次の接続または解除待ちへ進める。
 
@@ -373,6 +382,7 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any], *, rep
             "apiErrorStatus": 429,
             "usageLimit": {"type": limit.limit_type, "resetsAt": resets_at},
             "cause": original_error,
+            **_connection_failure_fields(session, only_multiple=True),
         }
         if reason == "usage_limit" and report_outside:
             result["error"][OUTSIDE_WAIT_SETTING_KEY] = True
@@ -404,7 +414,7 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any], *, rep
         state_publication.notify_touch_listeners(session)
         return True
     if reason == "usage_limit" and scoped_limit is not None and not waits_for_limit:
-        result["error"] = {
+        outside_error = {
             "message": (
                 f"Claudeの利用上限（{scoped_limit.limit_type}）は設定`claude_usage_limit_wait`の待つ範囲の外のため、"
                 "解除を待たずに終了する。"
@@ -412,9 +422,11 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any], *, rep
             "apiErrorStatus": 429,
             "usageLimit": {"type": scoped_limit.limit_type, "resetsAt": scoped_limit.resets_at_iso()},
             "cause": original_error,
+            **_connection_failure_fields(session, only_multiple=True),
         }
         if report_outside:
-            result["error"][OUTSIDE_WAIT_SETTING_KEY] = True
+            outside_error[OUTSIDE_WAIT_SETTING_KEY] = True
+        result["error"] = outside_error
         return False
     if (
         auth_error
@@ -429,8 +441,7 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any], *, rep
             "message": "Claude接続候補が全て不成立。APIの残高とサブスクリプションの利用枠を確認する。"
             + "; ".join(choices.diagnostics),
             "cause": original_error,
-            "connectionFailures": dict(session.claude_connection_failures),
-            quota_failure.CONNECTION_DETAILS_KEY: dict(session.claude_connection_failure_details),
+            **_connection_failure_fields(session),
         }
         return False
     if credit_error and limit is None:

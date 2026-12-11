@@ -541,16 +541,15 @@ async def test_api_switch_serializes_kill_and_reports_switch_failure(
         assert cli.disconnected and resumed.disconnected
 
 
-@pytest.mark.parametrize("policy", ["five-hour", "always"])
+@pytest.mark.parametrize(
+    ("policy", "limit_type", "waits"),
+    [("five-hour", "seven_day", False), ("five-hour", "five_hour", True), ("always", "seven_day", True)],
+)
 @pytest.mark.asyncio
 async def test_sleeping_retry_resumes_when_usage_recovers(
-    policy: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    policy: str, limit_type: str, waits: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """CLIの再試行待ちで眠るturnを、利用枠の回復の観測で同じ会話へ再開し、眠っている間の追送を届ける。  pyfltr: allow-comment
-
-    five-hourは2026-12-08の事象（credits切替後のseven_dayの429で解除待ちの保留を作らない）、
-    alwaysは解除予定時刻までの保留を持つ経路である。
-    """
+    """credits切替後の429は、設定内なら同じ会話で回復を待ち、設定外ならCLIの再試行を切り上げる。  pyfltr: allow-comment"""
     credit_file = tmp_path / "credits.env"
     credit_file.write_text("ANTHROPIC_API_KEY=credits-test\n", encoding="utf-8")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", policy)
@@ -573,7 +572,6 @@ async def test_sleeping_retry_resumes_when_usage_recovers(
     monkeypatch.setattr(resume_waits, "usage_recovered", observed)
     initial, sleeping, resumed = _RetryCLI("sleep"), _RetryCLI("sleep"), _RetryCLI("sleep")
     clients = iter((initial, sleeping, resumed))
-    followup = "索引には作成者名も含める"
     async with (
         manager.AgentsServerManager(None) as owner,
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: next(clients)) as backend,
@@ -587,23 +585,31 @@ async def test_sleeping_retry_resumes_when_usage_recovers(
             while not sleeping.queries:
                 await asyncio.sleep(0)
         assert session.claude_connection == "subscription"
-        sleeping.messages.put_nowait(_limit("seven_day"))
+        sleeping.messages.put_nowait(_limit(limit_type))
         sleeping.messages.put_nowait(_retry())
+        if not waits:
+            owner._wait_timeouts["main"] = math.inf
+            async with asyncio.timeout(5):
+                result = await owner.wait()
+            assert result["status"] == "failed" and result["session_id"] == session.session_id
+            assert result["error"]["usageLimit"]["type"] == limit_type
+            assert result["error"]["connectionDetails"]["credits"]["reason"] == "api_credits"
+            assert result["error"]["connectionDetails"]["subscription"]["waits"] is False
+            assert session.usage_limit_resume_at is None and not resumed.queries
+            return
+
         async with asyncio.timeout(5):
             while not checks:
                 await asyncio.sleep(0)
-        if policy == "five-hour":
-            assert session.usage_limit_resume_at is None
-            assert (await owner.send_message(session.session_id, followup))["delivery"] == "steered"
-        else:
-            assert session.usage_limit_resume_at is not None
+        assert session.usage_limit_resume_at is not None
+        assert (await owner.show_session(session.session_id))["api_error"]["limit_type"] == limit_type
         sleeping.messages.put_nowait(_retry())
         async with asyncio.timeout(5):
             while len(checks) < 2:
                 await asyncio.sleep(0)
         assert checks == [False, False] and not resumed.queries and not sleeping.disconnected
         usage_refresh.record_claude_event(
-            {"status": "allowed", "rateLimitType": "seven_day", "utilization": 0.03, "resetsAt": 2000000000}
+            {"status": "allowed", "rateLimitType": limit_type, "utilization": 0.03, "resetsAt": 2000000000}
         )
         sleeping.messages.put_nowait(_retry())
         async with asyncio.timeout(5):
@@ -611,4 +617,3 @@ async def test_sleeping_retry_resumes_when_usage_recovers(
                 await asyncio.sleep(0)
         assert checks[-1] and sleeping.disconnected
         assert "解除を待った" in resumed.queries[0]
-        assert (followup in resumed.queries[0]) == (policy == "five-hour")
