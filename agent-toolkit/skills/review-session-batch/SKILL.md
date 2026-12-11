@@ -114,9 +114,11 @@ manifest、着眼点、実行識別子はSessionStartの起動入力から取る
      設定変更に当たる原因があれば手順3でAWIにし、hookで増える所要と省けるCIの往復を比べる。
    - MCPは `atk run-script cost-metrics -- --since <下限> --until <上限> --only mcp` を前期と当期に1回ずつ実行し、公開CIの取得とは分ける。
      下限を含み上限を含まないため、前期は当期の開始の7日前から当期の開始まで、当期は開始から終了までを同じ時差付きの日時で渡す。
-     実行識別子と結果を期ごとに記録し、両期の結果を回収してからMCP欄を確定する。
+     実行識別子と回収結果を期ごとに記録する。
+     結果なしと確定した期も区別して残し、終了未確認の期だけを起動済みで引き継ぐ。
      `cost-metrics-mcp-period` のツール・版別の件数、中央値・p95を比較し、入力不正（種類別）、予期しない失敗、`quota_exhausted`、所要が増えたツールを調べる。
-     `cost-metrics-coverage` の記録の欠けと所要の未計測は、0件や0ミリ秒と区別する。
+     `cost-metrics-coverage` で記録の欠けと期間の境界を確かめる。
+     欠けや所要の未計測を0件や0ミリ秒にせず、比較できない範囲を書く。
    - レーンを独立の対象として準備した場合、起動元の会話の確認には `session-review-evidence --claude-session-id <起動元ID>` を使う（Codexは `--codex-thread-id`）。
      起動元からレーンの記録を取得するには `session-review-prepare --agents-session-id <レーンID>` を使う。
      オーケストレーターが検収後に `stop` していないレーンは従来どおりオーケストレーターの素材に含める。
