@@ -12,6 +12,7 @@ import pytest
 import yaml
 from agent_toolkit._atk import run_script
 from agent_toolkit._common import commit_hook_environment, process_tree
+from agent_toolkit._hooks.pretooluse import shell_checks
 from agent_toolkit._testing import git_repository
 
 
@@ -424,7 +425,7 @@ def test_commit_goes_only_to_the_specified_repository_and_shows_it_first(
 
 @pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
 @pytest.mark.parametrize("kind", ["missing", "relative", "not-worktree"])
-def test_commit_without_an_absolute_worktree_fails_before_git(
+def test_commit_without_an_absolute_worktree_fails_before_commit(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], kind: str
 ) -> None:
     current = git_repository.init_repository(tmp_path / "current", files={"a": "base"}, commit_message="基点")
@@ -444,3 +445,76 @@ def test_commit_without_an_absolute_worktree_fails_before_git(
     assert {path: git_repository.git_output(path, "rev-parse", "HEAD") for path in heads} == heads
     error = capsys.readouterr().err
     assert "commitは開始していない" in error and "-C <commit先の作業ツリーの絶対パス>" in error
+
+
+@pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
+def test_slow_target_query_counts_in_timeout_and_does_not_start_commit(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """commit先の確認も`--timeout`の上限に含め、確認の段階で止まったことを示す。  pyfltr: allow-comment"""
+    target = git_repository.init_repository(tmp_path / "target", files={"b": "base"}, commit_message="基点")
+    head = git_repository.git_output(target, "rev-parse", "HEAD")
+    real_git = pathlib.Path(git_repository.git_output(target, "--exec-path")).parent.parent / "bin" / "git"
+    if not real_git.exists():
+        real_git = pathlib.Path("/usr/bin/git")
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "git").write_text(
+        f'#!/bin/sh\ncase " $* " in *" rev-parse --show-toplevel "*) sleep 5;; esac\nexec "{real_git}" "$@"\n', encoding="utf-8"
+    )
+    (fake / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake}{os.pathsep}{os.environ['PATH']}")
+    started = time.monotonic()
+    result = run_script.dispatch(
+        argparse.Namespace(
+            script_name="commit-with-timeout",
+            script_args=["-C", str(target), "--timeout", "0.5", "--", "--allow-empty", "-m", "起動しないcommit"],
+        )
+    )
+    assert result == 124
+    assert time.monotonic() - started < 4, "commit先の確認を上限で打ち切る"
+    assert git_repository.git_output(target, "rev-parse", "HEAD") == head
+    error = capsys.readouterr().err
+    assert "確認中に時間上限" in error and "commitは開始していない" in error
+
+
+@pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["-C", "{target}", "--timeout", "30", "--"],
+        ["--timeout", "30", "-C", "{target}", "--"],
+        ["-C", "{target}", "--timeout=30", "--"],
+        ["-C", "{target}", "-C", "{target}", "--timeout", "30", "--"],
+        ["-C", "{target}", "--timeout", "30", "--timeout", "30", "--"],
+        ["-C={target}", "--timeout", "30", "--"],
+        ["-C", "{target}", "--timeo", "30", "--"],
+        ["-C", "{target}", "--"],
+        ["-C", "{target}", "--timeout", "30"],
+    ],
+)
+def test_runner_accepts_exactly_the_forms_the_hook_reads_as_a_commit(
+    tmp_path: pathlib.Path, options: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """実行側が受け付ける形と、hookがcommitと読む形を一致させる。
+
+    hookが別の先と読むcommitを実行しない。  pyfltr: allow-comment
+    """
+    target = git_repository.init_repository(tmp_path / "target", files={"b": "base"}, commit_message="基点")
+    head = git_repository.git_output(target, "rev-parse", "HEAD")
+    arguments = [option.format(target=target) for option in options] + ["--allow-empty", "-m", "形の確認"]
+    segments = shell_checks.extract_execution_segments(
+        shlex.join(["atk", "run-script", "commit-with-timeout", "--", *arguments])
+    )
+    hook_reads = shell_checks.git_subcommand_tokens(segments[0])
+    try:
+        result = run_script.dispatch(argparse.Namespace(script_name="commit-with-timeout", script_args=arguments))
+    except SystemExit as error:
+        result = error.code
+    capsys.readouterr()
+    if hook_reads is None:
+        assert result == 2
+        assert git_repository.git_output(target, "rev-parse", "HEAD") == head
+    else:
+        assert result == 0
+        assert git_repository.git_output(target, "log", "-1", "--format=%P %s") == f"{head} 形の確認"

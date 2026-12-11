@@ -265,8 +265,11 @@ _USAGE_EXAMPLE = (
 
 
 def _describe_target(repository: pathlib.Path) -> str | None:
-    """commit先の作業ツリーの最上位・branch・HEADを1行で返す。作業ツリーでなければNone。  pyfltr: allow-comment"""
-    top = git_command.run(["rev-parse", "--show-toplevel"], cwd=repository, capture_output=True, text=True, timeout=30)
+    """commit先の作業ツリーの最上位・branch・HEADを1行で返す。作業ツリーでなければNone。
+
+    読み取りのGitだけを起動し、呼び出し側の`git_command.timeout_scope`の期限に従う。  pyfltr: allow-comment
+    """
+    top = git_command.run(["rev-parse", "--show-toplevel"], cwd=repository, capture_output=True, text=True)
     if top.returncode != 0 or not top.stdout.strip():
         return None
     branch = git_command.run(["symbolic-ref", "--quiet", "--short", "HEAD"], cwd=repository, capture_output=True, text=True)
@@ -291,7 +294,7 @@ def _resolve_repository(value: str | None) -> tuple[pathlib.Path, str] | str:
     return repository, line
 
 
-def main(argv: list[str] | None = None) -> int:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, epilog=f"実行例: {_USAGE_EXAMPLE}")
     parser.add_argument(
         "-C",
@@ -300,20 +303,48 @@ def main(argv: list[str] | None = None) -> int:
         help="commit先の作業ツリーの絶対パス（必須。作業ディレクトリには依存しない）",
     )
     parser.add_argument(
-        "--timeout", required=True, type=float, help="実行枠の順番待ちを含むcommit全体の時間上限（正の有限秒数）"
+        "--timeout",
+        required=True,
+        help="commit先の確認と実行枠の順番待ちを含むcommit全体の時間上限（正の有限秒数）",
     )
     parser.add_argument("commit_args", nargs=argparse.REMAINDER, help="--の後にgit commitの引数を指定する")
-    args = parser.parse_args(argv)
-    if not math.isfinite(args.timeout) or args.timeout <= 0:
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    arguments_in = sys.argv[1:] if argv is None else argv
+    parser = _parser()
+    parser.parse_args(arguments_in)
+    # argparseが受け付ける省略形や重複のうち、hookがcommitと読まない形を実行しないよう、  pyfltr: allow-comment
+    # hookと同じ関数で分け直す。  pyfltr: allow-comment
+    parsed = git_invocation.parse_commit_with_timeout(arguments_in)
+    if parsed is None:
+        parser.error(
+            f"引数は`-C <パス>`と`--timeout <秒>`を1回ずつ並べ、`--`の後にcommitの引数を続ける。実行例: {_USAGE_EXAMPLE}"
+        )
+    try:
+        timeout = float(parsed.timeout)
+    except ValueError:
+        timeout = math.nan
+    if not math.isfinite(timeout) or timeout <= 0:
         parser.error("--timeoutは正の有限秒数で指定する")
     if os.name != "posix":
         parser.error("この中断・退避復元の実行方法はPOSIX専用。Windowsでは確認済みのホスト実行手段を使う")
-    arguments = args.commit_args[1:] if args.commit_args[:1] == ["--"] else args.commit_args
-    deadline = time.monotonic() + args.timeout
+    arguments = list(parsed.commit_arguments)
+    deadline = time.monotonic() + timeout
     try:
-        resolved = _resolve_repository(args.repository)
+        with git_command.timeout_scope(timeout):
+            resolved = _resolve_repository(parsed.repository)
+    except subprocess.TimeoutExpired:
+        next_action.report_failure(
+            f"commit先（{parsed.repository}）の確認中に時間上限（{timeout:g}秒）に達した。commitは開始していない",
+            next_action=(
+                "commit先の作業ツリーで`git rev-parse --show-toplevel`が応答するかを確かめてから、同じcommitを再実行する"
+            ),
+        )
+        return 124
     except (OSError, subprocess.SubprocessError) as error:
-        resolved = f"`-C`の値（{args.repository}）の作業ツリーを確かめられない: {error}"
+        resolved = f"`-C`の値（{parsed.repository}）の作業ツリーを確かめられない: {error}"
     if isinstance(resolved, str):
         next_action.report_failure(
             f"{resolved}。commitは開始していない",
@@ -365,7 +396,7 @@ def main(argv: list[str] | None = None) -> int:
             except subprocess.TimeoutExpired:
                 _interrupt(process)
                 next_action.report_failure(
-                    f"Gitの起動後に時間上限（{args.timeout:.0f}秒）に達した",
+                    f"Gitの起動後に時間上限（{timeout:.0f}秒）に達した",
                     next_action="hookの実行枠待ちと処理の出力、未ステージ差分が復元されたことを確認してから再実行する",
                 )
                 return 124
@@ -380,7 +411,7 @@ def main(argv: list[str] | None = None) -> int:
             raise
 
         next_action.report_failure(
-            f"実行枠の順番待ちのまま時間上限（{args.timeout:.0f}秒）に達した。commitは開始していない",
+            f"実行枠の順番待ちのまま時間上限（{timeout:.0f}秒）に達した。commitは開始していない",
             next_action="実行枠を保持している検証の終了を待つか、上限を延ばして同じcommitを再実行する",
         )
         return 124
