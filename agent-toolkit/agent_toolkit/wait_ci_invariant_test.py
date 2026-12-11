@@ -39,6 +39,8 @@ def _documented_wait_ci_examples() -> list[str]:
 def _parse_documented_example(example: str, tmp_path: pathlib.Path) -> argparse.Namespace:
     replacements = {
         "<owner/repo>": "owner/repository",
+        "<公開先>": "gitlab.example.com/owner/repository",
+        "<実行ID>": "42",
         "<destination-ref>": "refs/heads/main",
         "<source-ref>": "HEAD",
         "<40桁のSHA>": "a" * 40,
@@ -61,12 +63,14 @@ def _parse_documented_example(example: str, tmp_path: pathlib.Path) -> argparse.
         captured.append(namespace)
         return namespace
 
+    forge = tokens[tokens.index("--forge") + 1] if "--forge" in tokens else "github"
+    repository = tokens[tokens.index("--repo") + 1] if "--repo" in tokens else "owner/repository"
     (tmp_path / "placeholder.json").write_text(
         json.dumps(
             {
                 "version": 2,
-                "forge": "github",
-                "repository": "owner/repository",
+                "forge": forge,
+                "repository": repository,
                 "ref": "refs/heads/main",
                 "source_ref": "HEAD",
                 "sha": "a" * 40,

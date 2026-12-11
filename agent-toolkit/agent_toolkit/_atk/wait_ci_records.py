@@ -201,6 +201,7 @@ class CiBaseline:
     run_ids: frozenset[int]
     reported_failures: frozenset[str] = frozenset()
     inferred_from: str | None = None
+    pipeline_id: int | None = None
 
 
 RepositoryTarget = _git_remote.RemoteLocation
@@ -222,6 +223,8 @@ def _write_baseline(path: pathlib.Path, baseline: CiBaseline) -> None:
     }
     if baseline.inferred_from is not None:
         payload["inferred_from"] = baseline.inferred_from
+    if baseline.pipeline_id is not None:
+        payload["pipeline_id"] = baseline.pipeline_id
     path.write_text(f"{json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True)}\n", encoding="utf-8")
 
 
@@ -251,6 +254,9 @@ def _load_baseline(path: pathlib.Path) -> CiBaseline:
     inferred_from = payload.get("inferred_from")
     if inferred_from is not None and (not isinstance(inferred_from, str) or not inferred_from):
         raise RunListError(f"baselineのinferred_fromが不正: {path}")
+    pipeline_id = payload.get("pipeline_id")
+    if pipeline_id is not None and (type(pipeline_id) is not int or pipeline_id <= 0 or payload["forge"] != "gitlab"):
+        raise RunListError(f"待機記録のpipeline_idが不正: {path}")
     return CiBaseline(
         forge=payload["forge"],
         repository=payload["repository"],
@@ -260,6 +266,7 @@ def _load_baseline(path: pathlib.Path) -> CiBaseline:
         run_ids=frozenset(validated_run_ids),
         reported_failures=frozenset(reported),
         inferred_from=inferred_from,
+        pipeline_id=pipeline_id,
     )
 
 

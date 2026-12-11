@@ -130,6 +130,7 @@ CIの照会不能や公開後の操作の前提不足は`CI修正待ち`とせ�
      別の宛先の結果は受理しない。
    - `ベースbranchのHEAD`が、`git ls-remote`で照会した同じ公開先refと一致する。
    - `CIの結果`を、`CI成功`ならCIの照会、`CI実行対象外`なら終了コード8の出力、`CI定義なし`なら`agent-toolkit:publish-changes/SKILL.md`「公開先に対応するCI定義の判定」で、同じ公開先と`ベースbranchのHEAD`について確かめる。
+     GitLabで明示起動した実行なら、起動応答、待機記録の実行ID、検収対象の実行が同じであることも確かめる。
    - `CIで検証したcommit`と`ベースbranchのHEAD`が異なり、後者のCI成功を確かめていなければ、`git rev-list <CIで検証したcommit>..<ベースbranchのHEAD>`が`実行した公開工程`の生成commitと過不足なく一致する。
      後者がマージcommitなら`--not <ベースbranchのHEAD>^1`を加える。
    - `ベースbranchの状態`をpublish-changes「公開状態の4項目」で判定し、差し戻しても`公開済み`にならなければUWIの登録へ回す。

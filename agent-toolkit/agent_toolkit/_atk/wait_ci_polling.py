@@ -12,7 +12,10 @@ from agent_toolkit._atk.wait_ci_forge import (
     _gh_job_list,
     _github_ci_configured,
     _gitlab_ci_exclusion,
+    _glab_expand_pipelines,
     _glab_job_list,
+    _glab_named_pipeline,
+    _glab_published_pipelines,
     _parse_repository,
     _waiting_run_list_fn,
 )
@@ -272,6 +275,7 @@ def wait_for_ci(
     ref: str,
     baseline_ids: frozenset[int],
     forge: str = "github",
+    pipeline_id: int | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
     now_fn: Callable[[], float] = time.monotonic,
     run_list_fn: WaitRunListFn | None = None,
@@ -280,7 +284,7 @@ def wait_for_ci(
     reported_failures: frozenset[str] = frozenset(),
     save_failures: Callable[[set[str]], None] | None = None,
 ) -> int:
-    """未報告失敗と全体終了の早い方を待ち、部分結果6・成功0・失敗1を返す。
+    """未報告失敗と全体終了の早い方を待ち、部分結果6・成功0・失敗1を返す。 pyfltr: allow-comment
 
     - 毎pollでbaseline IDを除いたrun一覧とジョブ一覧を、通常は`_fetch_snapshot`、
       後続SHA追跡時は`_fetch_follow_snapshot`で不可分なスナップショットとして取得し、
@@ -292,7 +296,8 @@ def wait_for_ci(
     - 完了待ちフェーズでも対象shaのrunを毎pollで取り込み、猶予後に登録されたrunを期待集合へ加える
       （run一覧は対象shaで限定するため、猶予後のrunも同じcommitに対する実行である）
     - 期間末で0件ならEXIT_NO_RUNS
-    - GitLabで取得関数の指定がない場合は登録猶予前にCI Lintを照会し、確定的な非生成だけをEXIT_CI_EXCLUDEDとする
+    - GitLabの実行IDを指定したら、その実行と子だけを待機する
+    - GitLabで実行IDと取得関数を省く場合、確定した非生成と照会済みの監視対象不在の組でEXIT_CI_EXCLUDEDとする
     - run一覧・ジョブ一覧いずれかの取得失敗を含むスナップショット取得の連続失敗が閾値到達でEXIT_GH_ERROR
       （1回でも全取得成功したスナップショットで連続失敗カウンターをリセットする。
       登録猶予末・後続SHA登録猶予末は、猶予末に到達した回の取得失敗のみでも
@@ -307,7 +312,15 @@ def wait_for_ci(
       `run_list_fn`・`job_list_fn`の明示指定有無によらず常に使う
     """
     use_default_fetchers = run_list_fn is None and job_list_fn is None
-    if run_list_fn is None:
+    if pipeline_id is not None:
+        if forge != "gitlab" or type(pipeline_id) is not int or pipeline_id <= 0 or pipeline_id in baseline_ids:
+            return _finish(EXIT_GH_ERROR, "GitLabの今回の実行IDを指定し、baseline内の既存実行と区別する")
+        run_list_fn = functools.partial(
+            _glab_named_pipeline, repository=repository, ref=ref, pipeline_id=pipeline_id, subprocess_timeout=subprocess_timeout
+        )
+        follow_cancelled = False
+        registration_grace = 0
+    elif run_list_fn is None:
         run_list_fn = _waiting_run_list_fn(forge, repository, ref, subprocess_timeout)
     if job_list_fn is None:
         job_fetcher = _glab_job_list if forge == "gitlab" else _gh_job_list
@@ -317,13 +330,26 @@ def wait_for_ci(
     if forge == "github" and use_default_fetchers and _github_ci_configured(repository, sha, subprocess_timeout) is False:
         _print(0.0, "CI定義が無いため監視対象なし")
         return _finish(EXIT_NO_CI_CONFIG, _NEXT_ACTION_NO_CI_CONFIG)
-    if forge == "gitlab" and use_default_fetchers:
+    if forge == "gitlab" and use_default_fetchers and pipeline_id is None:
         errors = _gitlab_ci_exclusion(repository, sha, ref, subprocess_timeout)
         if errors is not None:
-            target = _parse_repository(repository)
-            project = f"{target.authority}/{target.project_path}" if target.hostname is not None else target.project_path
-            _print(0.0, f"CI実行対象外: project={project}, commit={sha}, ref={ref}, errors={json.dumps(errors)}")
-            return _finish(EXIT_CI_EXCLUDED, _NEXT_ACTION_CI_EXCLUDED)
+            try:
+                listed = _glab_published_pipelines(repository, ref, sha, subprocess_timeout)
+            except RunListError as exc:
+                _print(0.0, f"GitLabの監視対象の照会に失敗: {exc}")
+                return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository))
+            if all(item["id"] in baseline_ids for item in listed):
+                target = _parse_repository(repository)
+                project = f"{target.authority}/{target.project_path}" if target.hostname is not None else target.project_path
+                _print(0.0, f"CI実行対象外: project={project}, commit={sha}, ref={ref}, errors={json.dumps(errors)}")
+                return _finish(EXIT_CI_EXCLUDED, _NEXT_ACTION_CI_EXCLUDED)
+
+            def list_excluded_ref_pipelines(selected: str) -> list[RunRecord]:
+                pipelines = _glab_published_pipelines(repository, ref, selected, subprocess_timeout)
+                roots = [item for item in pipelines if item["id"] not in baseline_ids]
+                return _glab_expand_pipelines(repository, roots, subprocess_timeout)
+
+            run_list_fn = list_excluded_ref_pipelines
     runs: list[RunRecord] = []
     consecutive_failures = 0
     expected_ids: set[int] = set()

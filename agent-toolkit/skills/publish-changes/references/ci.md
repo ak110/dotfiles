@@ -30,6 +30,19 @@ push前のbaselineが無い場合と、他の主体がpushしたcommitを待つ�
 atk run-script wait-ci -- --wait-sha <40桁のSHA> --failure-record <待機専用JSONの絶対パス> --repo <owner/repo> --forge github --ref <destination-ref> --source-ref <source-ref>
 ```
 
+GitLabで既に明示起動した実行を待つ場合は、起動応答の実行IDを指定する。
+同じリポジトリ・ref・完全SHAを確認して、その実行と子を待つ。
+
+```sh
+atk run-script wait-ci -- --wait-sha <40桁のSHA> --failure-record <待機専用JSON> \
+  --repo <公開先> --forge gitlab --ref <destination-ref> --source-ref <source-ref> --pipeline-id 42
+```
+
+対象と一致するbaselineがあれば、`--baseline <baselineの絶対パス> --sha <40桁のSHA> --pipeline-id <実行ID>` を使える。
+baselineに含まれる実行は今回の対象としない。
+途中の失敗報告や中断からは、同じ待機記録と同じ実行IDで再開する。
+実行を作り直した場合は、元の待機記録を使わない。
+
 ## wait_ciの終了コード
 
 | 終了コード | 意味 |
@@ -42,7 +55,7 @@ atk run-script wait-ci -- --wait-sha <40桁のSHA> --failure-record <待機専�
 | 5 | CI定義が無く、監視の対象が無い |
 | 6 | 未報告の新しい失敗を検出し、実行中のrunかjobが残っている。GitHubの失敗ジョブには終了コード1と同じものを添える |
 | 7 | コマンドの引数の誤り |
-| 8 | GitLab CI Lintで、対象commit・refのpipelineの非生成を確定した（CI実行対象外） |
+| 8 | GitLab CI Lintで対象commit・refへのpushではパイプラインが生成されず、完全な照会で今回の監視対象も無いと確定した（CI実行対象外） |
 | 130 | 処理の中断 |
 
 添える項目は場合で異なる。
