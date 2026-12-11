@@ -8,11 +8,14 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import math
 import os
 import pathlib
 import subprocess
 import time
 from typing import Any
+
+import filelock
 
 from agent_toolkit._atk import outcome
 from agent_toolkit._atk.loop import (
@@ -30,7 +33,9 @@ from agent_toolkit._atk.loop import (
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import delegated_session, display_time
+from agent_toolkit._common import private_notes as notes_location
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._git import command as git_command
 
 USAGE_ERROR = 2
 
@@ -227,7 +232,28 @@ def build_tell_parser(parser: argparse.ArgumentParser) -> None:
     target = parser.add_mutually_exclusive_group()
     target.add_argument("--release", metavar="ID", help="送った伝言をIDで取り消す（TEXTは渡さない）")
     target.add_argument("--replace", metavar="ID", help="送った伝言をIDで指し、TEXTの新しい伝言で置き換える")
-    target.add_argument("--status", metavar="ID", help="伝言の配達の印を、private-notesを取得して示す（他の指定は渡さない）")
+    target.add_argument(
+        "--status", metavar="ID", help="伝言の配達の印を、private-notesを取得して示す（併せて渡せるのは--waitだけ）"
+    )
+    parser.add_argument(
+        "--wait",
+        type=_wait_seconds,
+        metavar="SECONDS",
+        help="--statusと一緒に渡し、配達の印か取り下げが付くまで最大SECONDS秒（照会の同期を含む）待つ。"
+        "1行目の語と終了コードで結果を分ける: 結果: 配達の印あり（0）、結果: 上限まで未配達（3）、"
+        "結果: 取り下げ（4）、"
+        "結果: 確認不能（5。同期に失敗したか、共有側の履歴を確かめられないか、上限までに照会を終えられなかった）",
+    )
+
+
+def _wait_seconds(value: str) -> float:
+    try:
+        seconds = float(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"秒数を読めない: {value}") from error
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise argparse.ArgumentTypeError(f"正の秒数を渡す: {value}")
+    return seconds
 
 
 def _said_at(value: str) -> float:
@@ -288,10 +314,22 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
             next_action="ユーザーに/interveneの会話から伝えてもらう",
         )
         return USAGE_ERROR
+    if args.wait is not None and args.status is None:
+        outcome.report_failure("--waitは--statusと一緒に渡す", next_action="--status <ID> --wait <秒数>で渡す")
+        return USAGE_ERROR
     if args.status is not None:
         if args.text or args.note or args.said_at or args.keep:
-            outcome.report_failure("配達の照会には他の指定を渡さない", next_action="--status <ID>だけを渡す")
+            outcome.report_failure(
+                "配達の照会には--wait以外の指定を渡さない", next_action="--status <ID>だけか、--status <ID> --wait <秒数>で渡す"
+            )
             return USAGE_ERROR
+        if args.wait is not None:
+            deadline = time.monotonic() + args.wait
+            # 待つ照会は保存先の準備（初期化・除外の登録・移行）をせず、上限を超えて排他を待たない。  # pyfltr: allow-comment
+            notes = wi_sync.existing_environment(home)
+            if notes is None:
+                return _report_unconfirmed(args.status, *_missing_storage(home))
+            return _tell_wait(notes, args.status, deadline)
         return _tell_status(wi_sync.ensure_environment(home), args.status)
     record = tell_record(
         args.text, note=args.note, said_at=args.said_at, keep=args.keep, release=args.release, replace=args.replace
@@ -347,6 +385,11 @@ def _tell_status(private_notes: pathlib.Path, ident: str) -> int:
     if record is None:
         outcome.report_failure(f"伝言{ident}は共有の受付に無い", next_action="tellが示したIDを確かめる")
         return USAGE_ERROR
+    print("\n".join(_status_lines(ident, mark, followers)))
+    return 0
+
+
+def _status_lines(ident: str, mark: message_box.Mark | None, followers: list[str]) -> list[str]:
     lines = [f"伝言: {ident}"]
     if mark is None:
         lines.append("状態: 未配達（どのスーパーバイザーも配達の印をpushしていない）")
@@ -359,8 +402,116 @@ def _tell_status(private_notes: pathlib.Path, ident: str) -> int:
             lines.append(f"状態: 取り下げ（{who}、{at}）。配達されない")
     if followers:
         lines.append(f"取り消し・置き換え: {'、'.join(followers)}")
-    print("\n".join(lines))
-    return 0
+    return lines
+
+
+WAIT_DELIVERED = 0
+WAIT_UNDELIVERED = 3
+WAIT_WITHDRAWN = 4
+WAIT_UNCONFIRMED = 5
+_WAIT_INTERVAL_SECONDS = 10.0
+"""`--wait`の照会の間隔。照会の間は受付の排他を持たず、スーパーバイザーが印を書くのを妨げない。  pyfltr: allow-comment"""
+
+
+def _report_unconfirmed(ident: str, reason: str, recovery: str) -> int:
+    print("\n".join(["結果: 確認不能", f"伝言: {ident}", f"理由: {reason}"]))
+    outcome.report_failure(f"伝言{ident}の配達の印の有無を確かめられない", next_action=recovery)
+    return WAIT_UNCONFIRMED
+
+
+def _missing_storage(home: pathlib.Path) -> tuple[str, str]:
+    """保存先を読めず共有側を照会できない時の理由と次の操作。保存先は作らない。  pyfltr: allow-comment"""
+    root = notes_location.default_private_notes(home)
+    if notes_location.private_notes_override() is not None:
+        return (
+            f"環境変数AGENT_TOOLKIT_PRIVATE_NOTESが指すprivate-notesを読めない: {root}",
+            "環境変数AGENT_TOOLKIT_PRIVATE_NOTESの値を実在するprivate-notesへ直すか未設定にしてから"
+            "同じ--status --waitを再実行する。未配達とは報告しない",
+        )
+    return (
+        f"このホストにprivate-notesが無い: {root}",
+        "伝言を送ったホストで同じ--status --waitを実行するか、このホストでprivate-notesを用意してから再実行する。"
+        "未配達とは報告しない",
+    )
+
+
+def _tell_wait(private_notes: pathlib.Path, ident: str, deadline: float) -> int:
+    """配達の印か取り下げが付くまで、取得だけの照会を間隔を置いて繰り返す。  pyfltr: allow-comment
+
+    照会は印の確認に要らない書き込み（未送信のcommitのpush、旧形式の移行）をしない。
+    `deadline`（`time.monotonic()`の値）は入口で起算した全体の上限で、照会の同期と排他の待ちにも残り時間を課す。
+    照会の間は前回の照会の所要を残して眠り、上限までに残りがあれば次の照会を試す。
+    上限で打ち切られた照会と、上限を過ぎてから終えた照会は、終えた照会に数えない。
+    上限に達した時は最後に終えた照会の結果で、確かめたうえで印が無い（未配達）か、確かめられなかった（確認不能）かを分ける。
+    照会を1回も終えられなければ確認不能とする。
+    """
+    no_query = ("上限までに照会を終えられなかった", "上限を延ばして同じ--status --waitを再実行する。未配達とは報告しない")
+    unconfirmed: tuple[str, str] | None = no_query
+    followers: list[str] = []
+    checked_at: float | None = None
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        began = time.monotonic()
+        try:
+            with git_command.timeout_scope(remaining):
+                seen = message_box.observe(private_notes, ident, lock_timeout=remaining)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, filelock.Timeout) as error:
+            if time.monotonic() >= deadline:
+                break
+            unconfirmed = (
+                f"private-notesを取得できない: {error}",
+                "理由の同期の失敗を解消してから同じ--status --waitを再実行する。未配達とは報告しない",
+            )
+        else:
+            if time.monotonic() > deadline:
+                break
+            if seen.record is None and seen.confirmed:
+                outcome.report_failure(f"伝言{ident}は共有の受付に無い", next_action="tellが示したIDを確かめる")
+                return USAGE_ERROR
+            if seen.mark is not None:
+                kind = "配達の印あり" if seen.mark.kind == message_box.DELIVERED else "取り下げ"
+                print("\n".join([f"結果: {kind}", *_status_lines(ident, seen.mark, seen.followers)]))
+                if seen.mark.kind == message_box.DELIVERED:
+                    return WAIT_DELIVERED
+                outcome.report_failure(
+                    f"伝言{ident}は取り下げられ、配達されない", next_action="伝える内容が残っていれば新しい伝言を送る"
+                )
+                return WAIT_WITHDRAWN
+            followers = seen.followers
+            checked_at = time.time()
+            unconfirmed = (
+                None
+                if seen.confirmed
+                else (
+                    "共有側の履歴を確かめられず、印の有無を判定できない",
+                    "private-notesのupstreamと未送信のcommitを確かめてから同じ--status --waitを再実行する。"
+                    "未配達とは報告しない",
+                )
+            )
+        rest = deadline - time.monotonic()
+        if rest <= 0:
+            break
+        time.sleep(min(_WAIT_INTERVAL_SECONDS, max(0.0, rest - (time.monotonic() - began))))
+    if unconfirmed is not None:
+        return _report_unconfirmed(ident, *unconfirmed)
+    at = display_time.format_display_time(checked_at) if checked_at is not None else "時刻不明"
+    print(
+        "\n".join(
+            [
+                "結果: 上限まで未配達",
+                *_status_lines(ident, None, followers),
+                f"確認時刻: {at}（共有側の履歴で印が無かった最後の照会）",
+            ]
+        )
+    )
+    outcome.report_failure(
+        f"伝言{ident}は上限までに配達の印が付かなかった",
+        next_action="未配達と報告する。待ち続けるなら同じ--status --waitを再実行する"
+        "（伝言は受付に残り、次に取得したスーパーバイザーが届ける）",
+    )
+    return WAIT_UNDELIVERED
 
 
 def build_handoff_parser(parser: argparse.ArgumentParser) -> None:

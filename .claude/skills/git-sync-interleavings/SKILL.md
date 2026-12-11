@@ -1,5 +1,5 @@
 ---
-verified-digest: 912114442569c84f7449dd19671f3d5742460b4f7081fe38b4e99b4785c655de
+verified-digest: dac9c4de343bc2851cbfce375e40528e9ba570828250d5b0b08d90bc2d7e62ad
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -175,6 +175,18 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS=all uv run --fr
 
 2026年12月8日（Linux、Git 2.47.3、負荷平均約20の共有ホスト）に、`tell-two-supervisors`（伝言1件、9通り、10秒）と`release-two-supervisors`（先に置いた未配達の伝言の取り消し、98通り、196秒）を実行し、どちらも違反は無かった。
 `first_marks`の`git log`から`--reverse`を外し、最後に現れた印を有効とする変異では、`tell-two-supervisors`の9通りのうち2通りで同じ伝言が2回届いた（worktreeには適用せず、戻した後に元の結果へ戻ることを確かめた）。
+この網羅検査は`post`と`claim`を列挙し、送り手の照会（`--status`）は列挙しない。
+待つ照会（`tell --status <ID> --wait <秒数>`）では、`message_box.observe`が1回の照会で受付を取得して印を読む（未送信のcommitのpushと旧形式の移行をしない）。
+CLIの`_tell_wait`がその照会を繰り返し、結果を4つ（配達の印あり・上限まで未配達・取り下げ・確認不能）に分ける。
+上限まで未配達は、最後に終えた照会で共有側の履歴に印が無かったという意味で、上限の時刻まで印が無いことは確かめない（上限で打ち切った照会と上限後に終えた照会は数えない）。
+使用法の誤り（終了コード2）で返すのは、上限内に終えた照会で確認できる履歴に伝言が無かった時だけで、4つの結果に含めない。
+確認できる履歴は、remoteがあればupstreamと一致した共有側の履歴、remoteが無ければ唯一の履歴である手元である（`message_box.observe`の`confirmed`）。
+同じIDでも、同期の失敗、上限内に照会を終えられない時、remoteがあるのにupstreamが無いか未送信のcommitがある時、保存先を読めない時は確認不能とする。
+これらと取得の性質は`uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_atk/loop/message_box_wait_test.py`の直接試験で確かめる。
+2026年12月11日（Linux）に、`message_box.status`から待つ照会を分けた変更で、上の2シナリオ（9通り・98通り）を実行し、違反は無かった。
+同じ日に、送信を従来の取得へ戻し、待つ照会の入口を保存先の解決だけ（`wi_sync.existing_environment`）にした変更の後に、同期の網羅検査の7項目と伝言の2シナリオを再実行し、どれも違反は無かった。
+7項目は`test_every_interleaving_keeps_sync_contract`の6シナリオと`test_separate_clones_publish_every_update_by_operation_end`である。
+網羅検査は配達側の回帰の確認であり、待つ照会の契約は上の直接試験で確かめる。
 
 ## pushの送り直しの有界検査
 
