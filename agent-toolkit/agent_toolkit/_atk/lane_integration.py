@@ -14,6 +14,7 @@ from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk import plans_wi_review, selection_validation
+lazy from agent_toolkit._git.commit_format import verify_publication_candidate
 
 
 def _update_target(
@@ -178,6 +179,7 @@ def _check_input(
     target_head = _lane_records.git(target, "rev-parse", "HEAD")
     contained = True
     project: list[list[str]] = []
+    publication = {"status": "not_applicable", "reason": "マージなし"}
     if not args.no_merge:
         try:
             _missing_trailers(worktree, reviewed, target_head, manifest)
@@ -187,6 +189,7 @@ def _check_input(
             else:
                 raise
         contained = _lane_records.is_ancestor(worktree, target_head, reviewed)
+        publication = verify_publication_candidate(worktree, reviewed, args.target_branch)
         if contained:
             project = [argv for argv, _ in _lane_integration_input.project_verification(worktree, target_head, reviewed)]
     result: dict[str, typing.Any] = {
@@ -199,6 +202,7 @@ def _check_input(
         "wis": sorted(row["name"] for row in manifest["wis"]),
         "adoptions": sorted(_lane_integration_input.implementation_adoptions(manifest)),
         "project_verification": project,
+        "publication_commit_format": publication,
         "next_action": (
             "入力検査に合格した。project_verificationの各argvを承認するHEADの作業ツリーで実行し、成功を統合準備の報告へ含める"
             if contained
@@ -464,21 +468,14 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             else:
                 state.pop("merge_verification_required", None)
             _lane_records.save(path, record)
-            if merged_target and not run_verification and not force:
-                return dict(
-                    state,
-                    record_path=str(path),
-                    merge_verification_required=current,
-                    next_action=(
-                        f"統合先（{base}）をレーンへmergeした（新HEAD: {current}）。"
-                        "必要な検証をレーンの作業ツリーで実行してから、新HEADを--reviewed-headへ渡して"
-                        "--restart-reviewで再実行するか、コマンド内で自動検証する場合は--run-verificationを付けて再実行する"
-                        "（検証不要と確認済みなら--forceで続行する）"
-                    ),
-                )
             if merged_target and not run_verification and force:
                 bypass_warnings.append(f"統合先をレーンへmergeした新HEAD（{current}）の自動検証を--forceによりスキップした")
         if state["phase"] == "verified" or (state["phase"] == "prepared" and args.no_merge):
+            if not args.no_merge:
+                state["publication_commit_format"] = verify_publication_candidate(
+                    worktree, state["new_head"], args.target_branch
+                )
+                _lane_records.save(path, record)
             pending_merge_head = state.get("merge_verification_required")
             if pending_merge_head and not run_verification and not force:
                 return dict(

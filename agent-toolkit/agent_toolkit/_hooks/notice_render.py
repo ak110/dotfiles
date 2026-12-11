@@ -371,12 +371,17 @@ def powershell_line_endings(*, tool_name: str, field: str, path: str) -> NoticeT
     )
 
 
+def _heredoc_substitutions(substitutions: Sequence[str]) -> str:
+    return templates.ASSEMBLY["UNQUOTED_HEREDOC_TOPIC"] + "、".join(f"「{text}」" for text in substitutions)
+
+
 def unquoted_heredoc(*, substitutions: Sequence[str]) -> NoticeText:
-    topic = templates.ASSEMBLY["UNQUOTED_HEREDOC_TOPIC"]
-    return NoticeText(
-        topic + "、".join(f"「{text}」" for text in substitutions),
-        templates.ASSEMBLY["UNQUOTED_HEREDOC_FIX"],
-    )
+    return NoticeText(_heredoc_substitutions(substitutions), templates.ASSEMBLY["UNQUOTED_HEREDOC_FIX"])
+
+
+def blocked_unquoted_heredoc(*, substitutions: Sequence[str]) -> tuple[NoticeText, str]:
+    reason = NoticeText(templates.ASSEMBLY["UNQUOTED_HEREDOC_BLOCK"], templates.ASSEMBLY["UNQUOTED_HEREDOC_FIX"])
+    return reason, _heredoc_substitutions(substitutions)
 
 
 def git_bash_path(*, entries: Sequence[str]) -> NoticeText:
@@ -534,13 +539,6 @@ def uwi_answered(*, answered: Mapping[str, Sequence[str]]) -> str:
 
 def user_output_invalid_reference(*, diagnostic: str) -> NoticeText:
     return NoticeText(diagnostic, templates.ASSEMBLY["USER_OUTPUT_INVALID_REFERENCE_FIX"])
-
-
-def git_commit_work_item_filename(*, filename: str) -> NoticeText:
-    return NoticeText(
-        templates.ASSEMBLY["GIT_COMMIT_WORK_ITEM_FILENAME_BODY"].format(filename=filename),
-        templates.ASSEMBLY["GIT_COMMIT_WORK_ITEM_FILENAME_FIX"],
-    )
 
 
 def git_commit_guidance(*, violations: Sequence[NoticeText]) -> NoticeText:

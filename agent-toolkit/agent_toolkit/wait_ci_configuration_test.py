@@ -131,14 +131,15 @@ class TestGithubCiConfiguration:
 
 class TestGitlabCiExclusion:
     @pytest.mark.parametrize("ref", ["refs/heads/release/v2", "refs/tags/v2"])
-    def test_lint_exclusion_exits_before_listing(self, monkeypatch, capsys, ref):
+    def test_lint_exclusion_checks_absence_before_waiting(self, monkeypatch, capsys, ref):
         """確定的なworkflow除外は登録待機せず、対象と理由を証拠として返す。"""
         error = "The pipeline did not run. Review the workflow:rules configuration for the pipeline."
         calls = []
 
         def run(command, **kwargs):
             calls.append(command)
-            if command[:3] == ["glab", "ci", "list"]:
+            if command[:2] == ["glab", "api"] and "/pipelines?" in command[2]:
+                assert "--paginate" in command
                 return subprocess.CompletedProcess(command, 0, b"[]", b"")
             assert command[:2] == ["glab", "api"]
             assert kwargs["env"]["GITLAB_HOST"] == "gitlab.example.com:8443"
@@ -157,7 +158,7 @@ class TestGitlabCiExclusion:
         args = _port_endpoint_options(repository)
         args[args.index("refs/heads/main")] = ref
         assert wait_ci.main(["--wait-sha", _FULL_SHA, *args]) == 8
-        assert len(calls) == 1
+        assert len(calls) == 2
         output = capsys.readouterr().err
         for value in (
             "CI実行対象外",
@@ -188,7 +189,9 @@ class TestGitlabCiExclusion:
         monkeypatch.setattr(
             json_command.subprocess,
             "run",
-            lambda command, **_kwargs: subprocess.CompletedProcess(command, 0, json.dumps(payload).encode(), b""),
+            lambda command, **_kwargs: subprocess.CompletedProcess(
+                command, 0, json.dumps([] if "/pipelines?" in command[2] else payload).encode(), b""
+            ),
         )
         assert (
             wait_ci.wait_for_ci(
@@ -310,3 +313,108 @@ class TestGitlabCiExclusion:
             == wait_ci.EXIT_NO_RUNS
         )
         assert bool(calls) is (custom_fetcher == "job")
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [("success", 0), ("failed", 1), ("wrong-id", 3), ("wrong-sha", 3), ("wrong-ref", 3), ("not-found", 3)],
+)
+def test_explicit_gitlab_pipeline_uses_only_the_named_project_and_id(tmp_path, monkeypatch, capsys, state, expected):
+    root = "projects/group%2Frepo/pipelines/42"
+    calls = []
+
+    def run(command, **_kwargs):
+        assert command[:2] == ["glab", "api"]
+        endpoint = command[2]
+        calls.append(endpoint)
+        if endpoint == root:
+            if state == "not-found":
+                return subprocess.CompletedProcess(command, 1, b"", b"404")
+            response = {
+                "id": 7 if state == "wrong-id" else 42,
+                "ref": "other" if state == "wrong-ref" else "main",
+                "sha": "b" * 40 if state == "wrong-sha" else _FULL_SHA,
+                "project_id": 3,
+                "source": "api",
+                "status": state,
+            }
+        else:
+            assert endpoint.startswith(f"{root}/bridges?") or endpoint.startswith(f"{root}/jobs?")
+            response = []
+        return subprocess.CompletedProcess(command, 0, json.dumps(response).encode(), b"")
+
+    monkeypatch.setattr(json_command.subprocess, "run", run)
+    record = tmp_path / "wait.json"
+    args = ["--wait-sha", _FULL_SHA, "--failure-record", str(record), *_port_endpoint_options("group/repo")]
+    assert wait_ci.main([*args, "--pipeline-id", "42"]) == expected, capsys.readouterr().err
+    assert json.loads(record.read_text())["pipeline_id"] == 42
+    original_calls = len(calls)
+    with pytest.raises(SystemExit) as rejected:
+        wait_ci.main([*args, "--pipeline-id", "43"])
+    assert rejected.value.code == wait_ci.EXIT_USAGE
+    assert len(calls) == original_calls
+    assert wait_ci.main(args) == expected
+    assert calls.count(root) > 1
+
+
+@pytest.mark.parametrize("with_baseline", [False, True])
+def test_gitlab_can_recover_from_initial_wrong_pipeline_id(tmp_path, monkeypatch, capsys, with_baseline):
+    def run(command, **_kwargs):
+        if command[:3] == ["glab", "ci", "list"]:
+            return subprocess.CompletedProcess(command, 0, b"[]", b"")
+        assert command[:2] == ["glab", "api"]
+        endpoint = command[2]
+        if endpoint.endswith(("/pipelines/41", "/pipelines/42")):
+            wrong = endpoint.endswith("/41")
+            payload = {
+                "id": 41 if wrong else 42,
+                "ref": "other" if wrong else "main",
+                "sha": _FULL_SHA,
+                "project_id": 3,
+                "source": "api",
+                "status": "success",
+            }
+        else:
+            assert "/pipelines?" in endpoint or "/pipelines/42/" in endpoint
+            payload = []
+        return subprocess.CompletedProcess(command, 0, json.dumps(payload).encode(), b"")
+
+    monkeypatch.setattr(json_command.subprocess, "run", run)
+    opts = _port_endpoint_options("group/repo")
+    original = tmp_path / "original.json"
+    corrected = tmp_path / "corrected.json"
+    if with_baseline:
+        assert wait_ci.main(["--write-baseline", str(original), "--sha", _FULL_SHA, *opts]) == 0
+        corrected.write_bytes(original.read_bytes())
+        args = ["--baseline", str(original), "--sha", _FULL_SHA]
+        recovery = ["--baseline", str(corrected), "--sha", _FULL_SHA]
+    else:
+        args = ["--wait-sha", _FULL_SHA, "--failure-record", str(original), *opts]
+        recovery = ["--wait-sha", _FULL_SHA, "--failure-record", str(corrected), *opts]
+    assert wait_ci.main([*args, "--pipeline-id", "41"]) == 3
+    assert "初回のIDを誤指定" in capsys.readouterr().err
+    unchanged = original.read_bytes()
+    assert wait_ci.main([*recovery, "--pipeline-id", "42"]) == 0
+    assert original.read_bytes() == unchanged
+    assert json.loads(corrected.read_text())["pipeline_id"] == 42
+    with pytest.raises(SystemExit) as rejected:
+        wait_ci.main([*recovery, "--pipeline-id", "41"])
+    assert rejected.value.code == wait_ci.EXIT_USAGE
+
+
+@pytest.mark.parametrize("complete", [False, True])
+def test_gitlab_exclusion_needs_a_complete_lookup_of_matching_pipelines(monkeypatch, complete):
+    error = "The pipeline did not run. Review the workflow:rules configuration for the pipeline."
+
+    def run(command, **_kwargs):
+        if "/ci/lint?" in command[2]:
+            payload = {"valid": False, "jobs": [], "errors": [error]}
+        else:
+            assert "/pipelines?" in command[2] and "--paginate" in command
+            payload = [] if complete else [{"id": 42}]
+        return subprocess.CompletedProcess(command, 0, json.dumps(payload).encode(), b"")
+
+    monkeypatch.setattr(json_command.subprocess, "run", run)
+    assert wait_ci.main(["--wait-sha", _FULL_SHA, *_port_endpoint_options("group/repo")]) == (
+        wait_ci.EXIT_CI_EXCLUDED if complete else wait_ci.EXIT_GH_ERROR
+    )

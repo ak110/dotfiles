@@ -30,6 +30,18 @@ if ($LeaveTaskJob) {
     }
     # 既に終わっていれば待つものは無い。
     Wait-Process -Id $created.ProcessId -ErrorAction SilentlyContinue
+    # 起動したconhost.exeだけが先に終わってもrunner本体（その子）は動き続けるため、ここで終わるとタスクが終了コードの記録より先に終わる。  pyfltr: allow-comment
+    # 呼出側が結果を回収できなくなるので（2026年12月11日、sthenoで再現）、runner本体がexit.txtを書くか終了するまで待つ。  pyfltr: allow-comment
+    $exitFile = Join-Path $PSScriptRoot 'exit.txt'
+    while (-not (Test-Path -LiteralPath $exitFile)) {
+        $inner = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object {
+                $_.CommandLine -and $_.CommandLine.Contains($PSCommandPath) -and -not $_.CommandLine.Contains('-LeaveTaskJob')
+            })
+        if ($inner.Count -eq 0) {
+            break
+        }
+        Wait-Process -Id ($inner | ForEach-Object { $_.ProcessId }) -Timeout 5 -ErrorAction SilentlyContinue
+    }
     exit 0
 }
 $scriptPath = Join-Path $PSScriptRoot 'script.ps1'

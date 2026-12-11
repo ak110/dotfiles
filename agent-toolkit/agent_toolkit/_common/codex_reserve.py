@@ -34,7 +34,7 @@ PLAN_MULTIPLIERS: Mapping[str, float] = {"promax": 50.0, "pro": 20.0, "prolite":
 _RESERVE_BASE_PLAN = "promax"
 _RESERVE_PERCENT_OF_BASE = 5.0
 FLOOR_THRESHOLD = 50.0
-STALE_SECONDS = 300.0
+STALE_SECONDS = usage_observation.FRESH_SECONDS
 # 取り置きで止めた時の除外理由の書き出し。使用量の記録が利用枠による除外を見分けるのに使う。 pyfltr: allow-comment
 REASON_PREFIX = "Codexの週次枠をユーザーのチャット用に残すため、Codexの委譲を止めている"
 # 観測で上限到達が分かっている時の除外理由の書き出し。取り置きの有効・無効によらない。 pyfltr: allow-comment

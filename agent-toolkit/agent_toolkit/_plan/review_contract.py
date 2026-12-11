@@ -263,7 +263,9 @@ def clause_numbers(contract: str) -> list[str]:
     return numbers
 
 
-def validate_clause_verdicts(contract: str, lines: list[str], *, require_achieved: bool = False) -> None:
+def validate_clause_verdicts(
+    contract: str, lines: list[str], *, require_achieved: bool = False, corrected: Set[str] = frozenset()
+) -> None:
     expected = clause_numbers(contract)
     if not expected:
         return
@@ -275,7 +277,7 @@ def validate_clause_verdicts(contract: str, lines: list[str], *, require_achieve
             "契約の各条項を `条項<N>: 達成|未達|根拠不足 — 根拠: <根拠>` の1行で判定する"
         )
 
-    if require_achieved and (unmet := [number for number, verdict in verdicts if verdict != "達成"]):
+    if require_achieved and (unmet := [n for n, verdict in verdicts if verdict != "達成" and n not in corrected]):
         raise ValueError(f"達成していない条項: {'、'.join(unmet)}。採用前に根拠を確認し、条項を達成する")
 
 

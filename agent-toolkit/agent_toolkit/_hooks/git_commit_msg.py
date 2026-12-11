@@ -19,6 +19,7 @@ from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._atk import outcome
 lazy from agent_toolkit._common import next_action
 lazy from agent_toolkit._common.shell_segments import ExecutionSegment
+lazy from agent_toolkit._git import commit_format
 lazy from agent_toolkit._hooks import commit_delegate_guard
 lazy from agent_toolkit._hooks.notice_text import GIT_COMMIT_RECHECK_FIX
 lazy from agent_toolkit._hooks.pretooluse import shell_checks_git
@@ -154,76 +155,46 @@ def _warn_message(body: bytes, original: dict[str, str]) -> None:
             )
 
 
-_ZERO_OID = re.compile(r"0+")
-_AGENT_TRAILER = re.compile(r"^Co-Authored-By:.*<noreply@[^>]*>\s*$", re.IGNORECASE | re.MULTILINE)
-
-
 def _git_text(original: dict[str, str], *arguments: str) -> str:
     return git_command.run(
-        list(arguments), env=original, capture_output=True, check=True, text=True, recover_stale_lock=False
+        list(arguments), None, env=original, capture_output=True, check=True, text=True, recover_stale_lock=False
     ).stdout
 
 
-def _push_format_violations(refs: bytes, original: dict[str, str]) -> list[tuple[str, str, list[str]]]:
-    """pushする未公開のcommitのうち、エージェントが作ったcommitの書式の違反を古い順に返す。pyfltr: allow-comment"""
-    if not _git_text(original, "for-each-ref", "--format=%(refname)", "refs/remotes").strip():
-        return []
-    commits: dict[str, None] = {}
+def _scan_push_format(refs: bytes, original: dict[str, str]) -> commit_format.PublicationScan:
+    updates = []
     for line in refs.decode("utf-8", errors="replace").splitlines():
         fields = line.split()
-        if len(fields) != 4 or _ZERO_OID.fullmatch(fields[1]):
-            continue
-        excluded = [] if _ZERO_OID.fullmatch(fields[3]) else [fields[3]]
-        listed = _git_text(original, "rev-list", "--reverse", fields[1], "--not", *excluded, "--remotes")
-        commits.update(dict.fromkeys(listed.split()))
-    found = []
-    for oid in commits:
-        message = _git_text(original, "log", "-1", "--format=%B", oid).rstrip("\n")
-        if not _AGENT_TRAILER.search(message):
-            continue
-        violations = shell_checks_git._git_commit_format_violations((message,))  # noqa: SLF001  # pylint: disable=protected-access
-        if violations:
-            found.append((oid, message.partition("\n")[0], [violation.body for violation in violations]))
-    return found
-
-
-_PUSH_CHECK_KEY = "agent-toolkit.pushFormatCheck"
-
-
-def _push_check_disabled(original: dict[str, str]) -> bool:
-    """別の場所で公開済みの履歴を取り込むリポジトリが、設定で検査を外したかを返す。pyfltr: allow-comment"""
-    result = git_command.run(
-        ["config", "--type=bool", "--get", _PUSH_CHECK_KEY],
-        env=original,
-        capture_output=True,
-        check=False,
-        text=True,
-        recover_stale_lock=False,
-    )
-    return result.returncode == 0 and result.stdout.strip() == "false"
+        if len(fields) == 4 and any(digit != "0" for digit in fields[1]):
+            updates.append((fields[1], fields[3]))
+    return commit_format.scan_publication(updates, lambda *args: _git_text(original, *args), env=original)
 
 
 def _check_push(refs: bytes, original: dict[str, str]) -> int:
-    if _push_check_disabled(original):
+    if commit_format.check_disabled(original):
         next_action.report(
-            f"情報: `{_PUSH_CHECK_KEY}`がfalseのため、pushするcommitの書式を検査しない。",
-            next_action=f"検査を戻す時は`git config --unset {_PUSH_CHECK_KEY}`を実行してください。",
+            "情報: `agent-toolkit.pushFormatCheck`がfalseのため、pushするcommitの書式を検査しない。",
+            next_action="検査を戻す時は`git config --unset agent-toolkit.pushFormatCheck`を実行してください。",
         )
         return 0
     try:
-        found = _push_format_violations(refs, original)
-        head = _git_text(original, "rev-parse", "HEAD").strip() if found else ""
+        found, errors = _scan_push_format(refs, original)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
+        found, errors = [], [str(error)]
+    if errors:
+        effect = "確認済みの違反でpushを拒否する" if found else "検査不能だけではpushを止めない"
         next_action.report(
-            f"警告: pushするcommitの書式を検査できなかった（{error}）。pushは止めない",
-            next_action="pushしたcommitの本文を`git log`で確かめ、書式の誤りがあれば直して再度pushしてください。",
+            f"警告: pushするcommitの書式を検査できなかった（{'。'.join(errors)}）。{effect}。",
+            next_action="対象commitの本文を`git log`で確かめ、書式の誤りがあれば直して再度pushしてください。",
         )
-        return 0
     if not found:
         return 0
+    try:
+        head = _git_text(original, "rev-parse", "HEAD").strip()
+    except OSError, ValueError, subprocess.SubprocessError:
+        head = ""
     lines = ["pushを拒否した: commitメッセージの書式に誤りのある未公開のcommitがある。"]
-    for oid, subject, violations in found:
-        lines.append(f"- {oid[:12]} {subject}: {' '.join(violations)}")
+    lines.extend(commit_format.diagnostic_lines(found))
     oldest = found[0][0]
     fix = (
         "HEADだけなら`git commit --amend`で本文を直してください。"

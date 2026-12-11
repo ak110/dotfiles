@@ -14,8 +14,10 @@ from agent_toolkit import atk as atk_cli
 from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.loop import judgment as loop_judgment
-from agent_toolkit._atk.loop import snapshot
+from agent_toolkit._atk.loop import periodic, snapshot
+from agent_toolkit._atk.loop.runner import AgentsOperations
 from agent_toolkit._atk.serve import process_loop_status
+from agent_toolkit._atk.wi import lease
 from agent_toolkit._common import state_paths
 
 
@@ -175,13 +177,23 @@ def _setup_supervisor_and_lanes(tmp_path: pathlib.Path, now: int, monkeypatch: p
 
     lanes_dir = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
     lanes_dir.mkdir(parents=True)
+
     # 持ち主は割当のWIのリースで決まる。lane-04だけ別の会話がリースを持つ。  # pyfltr: allow-comment
-    monkeypatch.setattr(lane_records, "processing_wis", lambda record: lane_records.allocation(record)["lane_wis"])
-    monkeypatch.setattr(
-        lane_records,
-        "foreign_leases",
-        lambda record, callers: ["other-supervisor"] if record["lane"] == "lane-04" else [],
-    )
+    def current_leases(_notes: pathlib.Path, names: list[str]) -> dict[str, lease.Holder]:
+        return {
+            name: lease.Owner(
+                id=name,
+                host=lease.host_name(),
+                kind=lease.Kind.PROCESS_LOOP,
+                session="other-supervisor" if name == "20261207-100400-001.md" else supervisor_id,
+                process=None,
+                acquired=datetime.datetime.fromtimestamp(now, tz=datetime.UTC),
+            )
+            for name in names
+            if name != "20261207-100700-001.md"
+        }
+
+    monkeypatch.setattr(lease, "current_leases", current_leases)
     reports_dir = lanes_dir / "reports"
     reports_dir.mkdir()
 
@@ -224,7 +236,12 @@ def _setup_supervisor_and_lanes(tmp_path: pathlib.Path, now: int, monkeypatch: p
     }
     (lanes_dir / "lane-03.json").write_text(json.dumps(recovered_record), encoding="utf-8")
 
-    foreign_record = {**active_record, "lane": "lane-04", "branch": "process-wi-lane-04"}
+    foreign_record = {
+        **active_record,
+        "lane": "lane-04",
+        "branch": "process-wi-lane-04",
+        "selection": {"lane_wis": ["20261207-100400-001.md"]},
+    }
     (lanes_dir / "lane-04.json").write_text(json.dumps(foreign_record), encoding="utf-8")
     return sup_dir
 
@@ -279,6 +296,38 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
     assert "統合待ち" in text
     assert "統合準備2回" in text
     assert "load1 12.50 / 6コア" in text
+
+
+def test_integration_queue_and_snapshot_use_the_same_lane_owner(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 1_796_640_000
+    notes = _init_notes(tmp_path, now)
+    supervisor = _setup_supervisor_and_lanes(tmp_path, now, monkeypatch)
+    lanes = lane_records.record_directory("/tmp/dotfiles/.git", "develop")
+    record = json.loads((lanes / "lane-01.json").read_text(encoding="utf-8"))
+    reports = lanes / "reports"
+    latest = reports / f"lane-01-{(now - 300) * 1_000_000_000}-integration_ready.json"
+
+    def ready(name: str) -> str:
+        return json.dumps(
+            {"lane_id": name, "phase": "integration_ready", "head": "a" * 40, "merge": True, "summary": "準備済み"}
+        )
+
+    latest.write_text(ready("lane-01"), encoding="utf-8")
+    for name, wis in {
+        "lane-04": ["20261207-100200-001.md", "20261207-100400-001.md"],
+        "lane-05": ["20261207-100300-001.md"],
+        "lane-06": ["20261207-100700-001.md"],
+    }.items():
+        candidate = {**record, "lane": name, "branch": f"branch-{name}", "selection": {"lane_wis": wis}}
+        (lanes / f"{name}.json").write_text(json.dumps(candidate), encoding="utf-8")
+        (reports / f"{name}-{now * 1_000_000_000}-integration_ready.json").write_text(ready(name), encoding="utf-8")
+
+    operations = AgentsOperations(supervisor)
+    operations.supervisor_id = "sup-session-1"
+    assert operations.integration_queue() == [("/tmp/dotfiles", "develop", ["lane-01", "lane-05"])]
+    assert {row["lane"] for row in snapshot.collect(supervisor, notes, now=now)["lanes"]} == {"lane-01", "lane-05"}
 
 
 def test_snapshot_and_status_count_adoptions_with_one_definition(
@@ -562,11 +611,6 @@ def test_integrating_lane_after_releasing_leases_is_counted_as_active(
         "integration": {"phase": "merging"},
     }
     (lanes_dir / "lane-06.json").write_text(json.dumps(integrating), encoding="utf-8")
-    leased = lane_records.processing_wis
-    monkeypatch.setattr(
-        lane_records, "processing_wis", lambda record: [] if record.get("lane") == "lane-06" else leased(record)
-    )
-
     data = snapshot.collect(sup_dir, notes, now=now)
 
     lane = next((lane for lane in data["lanes"] if lane["lane"] == "lane-06"), None)
@@ -727,3 +771,50 @@ def test_shortfall_is_empty_without_lane_scan_when_target_is_met(
 
     monkeypatch.setattr(snapshot, "_collect_lanes", unexpected)
     assert snapshot.shortfall_lines(sup_dir, notes, now=now) == []
+
+
+def test_overdue_periodic_jobs_are_visible_without_pending_items(tmp_path: pathlib.Path) -> None:
+    """未達の伝言が0件でも、単独で起こす期限を過ぎた定期の仕事を配送と同じ定義で示す。  pyfltr: allow-comment"""
+    interval = periodic.JOBS[0].interval
+    origin = 1000.0
+    state = {"pending": [], "periodic_origin": origin, "periodic_sent": {"queue": origin + interval}}
+    (tmp_path / periodic.FILE).write_text(json.dumps({"alerts": {"at": origin + 600, "session_id": "orch"}}), encoding="utf-8")
+    now = origin + interval + 300
+    summary = snapshot._supervisor_summary(tmp_path, state, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert summary["oldest_pending_age_seconds"] is None
+    assert summary["overdue_periodic"] == [
+        {"job": "dotfiles-update", "overdue_seconds": 300, "delivered_unperformed": False},
+        {"job": "publication", "overdue_seconds": 300, "delivered_unperformed": False},
+    ], "実施を記録した仕事と、届け済みで再通知の間隔内の仕事は含めない"
+    assert summary["periodic_in_flight"] == []
+    renotify = snapshot._supervisor_summary(tmp_path, state, origin + 2 * interval + 60)  # noqa: SLF001  # pylint: disable=protected-access
+    assert {"job": "queue", "overdue_seconds": 60, "delivered_unperformed": True} in renotify["overdue_periodic"], (
+        "配送済みで実施の記録が無い仕事は、再通知の期限の超過として届いていない仕事と区別する"
+    )
+
+    before = snapshot._supervisor_summary(tmp_path, state, origin + interval - 1)  # noqa: SLF001  # pylint: disable=protected-access
+    assert before["overdue_periodic"] == []
+    in_flight = {**state, "wake_attempts": {"w-1": {"periodic": {"dotfiles-update": None, "publication": None}}}}
+    assert snapshot._supervisor_summary(tmp_path, in_flight, now)["overdue_periodic"] == [], (  # noqa: SLF001  # pylint: disable=protected-access
+        "配送の成否を照会中の仕事は数えない"
+    )
+    flying = snapshot._supervisor_summary(tmp_path, in_flight, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert flying["periodic_in_flight"] == ["dotfiles-update", "publication"], "照会中の仕事は別の欄で示す"
+    unread = snapshot._supervisor_summary(tmp_path, None, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert unread["overdue_periodic"] is None, "状態を読めない時は空の配列（超過なし）と区別する"
+    assert unread["periodic_in_flight"] is None
+
+    stale = {**state, "wake_attempts": {"w-0": {"periodic": {"alerts": None}}}}
+    stale_summary = snapshot._supervisor_summary(tmp_path, stale, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert stale_summary["periodic_in_flight"] == [], "前回の実施より前の回を運ぶ照会は今回の期日の照会中に数えない"
+    (tmp_path / periodic.FILE).write_text("{", encoding="utf-8")
+    broken = snapshot._supervisor_summary(tmp_path, state, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert broken["overdue_periodic"] is None, "実施の記録が壊れている時は、初回の記録なしと区別して未確認にする"
+    assert broken["periodic_in_flight"] is None
+    (tmp_path / periodic.FILE).write_text(json.dumps({"alerts": {"at": "昨日"}}), encoding="utf-8")
+    invalid = snapshot._supervisor_summary(tmp_path, state, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert invalid["overdue_periodic"] is None, "記録のある仕事の実施時刻が不正な時は、未配送と表示せず未確認にする"
+    (tmp_path / periodic.FILE).unlink()
+    first = snapshot._supervisor_summary(tmp_path, state, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert first["overdue_periodic"] is not None, "初回で実施の記録が無い時は未確認にせず起動から数える"
+    assert {"dotfiles-update", "publication"} <= {item["job"] for item in first["overdue_periodic"]}

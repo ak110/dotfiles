@@ -419,13 +419,15 @@
         <summary>介入</summary>
         <form id="process-loop-intervene-form" class="process-loop-overlay" novalidate>
           <p id="process-loop-intervene-reason" class="notice notice-warning" role="status" hidden></p>
-          <div id="process-loop-intervene-fields" hidden>
-            <label for="process-loop-intervene-repo">対象リポジトリ</label>
-            <select id="process-loop-intervene-repo" name="path"></select>
+          <div id="process-loop-intervene-fields">
+            <label id="process-loop-intervene-repo-label" for="process-loop-intervene-repo" hidden>対象リポジトリ（「起動」だけで使う）</label>
+            <select id="process-loop-intervene-repo" name="path" hidden></select>
             <label for="process-loop-intervene-text">依頼文</label>
             <textarea id="process-loop-intervene-text" name="text" rows="4" maxlength="8000" required></textarea>
+            <div class="process-loop-intervene-option"><input id="process-loop-tell-keep" name="keep" type="checkbox"><label for="process-loop-tell-keep">解除まで続けて守る指示にする（伝言だけ）</label></div>
+            <p id="process-loop-intervene-modes" class="secondary-text" hidden>「起動」は介入の会話が記録を調べてから伝えます。「伝言を送る」は会話を起動せず、依頼文をそのまま届けます。</p>
             <p id="process-loop-intervene-result" class="notice" role="status" hidden></p>
-            <div class="form-actions"><button id="process-loop-intervene-submit" class="button-primary" type="submit">起動</button></div>
+            <div class="form-actions"><button id="process-loop-tell-submit" class="button-secondary" type="submit">伝言を送る</button><button id="process-loop-intervene-submit" class="button-primary" type="submit" hidden>起動</button></div>
           </div>
         </form>
       </details>
@@ -613,7 +615,6 @@
         </div>
         <section id="usage-payg" aria-labelledby="usage-payg-heading">
           <h3 id="usage-payg-heading" class="section-heading">従量課金</h3>
-          <p id="usage-payg-week" class="secondary-text"></p>
           <p id="usage-payg-budget-status" class="secondary-text" role="status"></p>
           <p id="usage-payg-remote-host-status" class="secondary-text" role="status"></p>
           <div class="metric-columns">

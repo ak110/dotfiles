@@ -1,36 +1,62 @@
-import {BASE_PATH, repositoryShortName} from "./common.js";
+import {BASE_PATH, formatDisplayTime, repositoryShortName, textWithIdentifiers} from "./common.js";
 
-// process-loop画面の「介入」。依頼文を入れて、スーパーバイザーの動くホストで`agent-toolkit:intervene`をrun-skillで起動する。  // pyfltr: allow-comment
+// process-loop画面の「介入」。依頼文を入れて、スーパーバイザーの動くホストで`agent-toolkit:intervene`をrun-skillで起動するか、  // pyfltr: allow-comment
+// 会話を起動せずに`atk wi process-loop tell`と同じ伝言としてそのまま送る。  // pyfltr: allow-comment
 // 発話を読む妨げにならないよう既定で畳み、開いた時に起動するホストと対象リポジトリを読み直す。  // pyfltr: allow-comment
 const details = document.getElementById("process-loop-intervene");
 const breakdown = document.getElementById("process-loop-status-details");
 const form = document.getElementById("process-loop-intervene-form");
+const repositoryLabel = document.getElementById("process-loop-intervene-repo-label");
 const repository = document.getElementById("process-loop-intervene-repo");
 const request = document.getElementById("process-loop-intervene-text");
 const reason = document.getElementById("process-loop-intervene-reason");
-const fields = document.getElementById("process-loop-intervene-fields");
 const result = document.getElementById("process-loop-intervene-result");
 const submit = document.getElementById("process-loop-intervene-submit");
+const tellSubmit = document.getElementById("process-loop-tell-submit");
+const keep = document.getElementById("process-loop-tell-keep");
+const modes = document.getElementById("process-loop-intervene-modes");
 const API = `${BASE_PATH}/api/process-loop/intervene`;
+const TELL_API = `${BASE_PATH}/api/process-loop/tell`;
+const RELEASE_COMMAND = "atk wi process-loop tell --release";
 let loading = 0;
 let sending = false;
+let launchable = false;
+// pyfltr: allow-comment 結果の欄が示している伝言（ID、送信時に分かった届く範囲、確かめるボタン）。
+// pyfltr: allow-comment 照会の応答はこれと一致する時だけ反映し、後から送った伝言や起動の結果を古い応答で上書きしない。
+let shown = null;
 
 function hostLabel(host) {
   return host ? `ホスト${host}` : "serveのホスト";
 }
 
-// pyfltr: allow-comment 起動できない間は入力欄を出さず、理由の1行だけを示す（空の選択肢や押せないボタンを並べない）。
+// pyfltr: allow-comment 起動できない間は起動の欄（対象の選択、「起動」、2つの操作の使い分け）を出さず、理由の1行を示す（空の選択肢や押せないボタンを並べない）。
+// pyfltr: allow-comment 伝言は共有の受付を経て届き、起動の対象やスーパーバイザーの稼働に依らないため、「伝言を送る」はその間も使える。
 function setReason(message) {
+  launchable = !message;
   reason.textContent = message ?? "";
   reason.hidden = !message;
-  fields.hidden = Boolean(message);
-  submit.disabled = Boolean(message) || sending;
+  repositoryLabel.hidden = !launchable;
+  repository.hidden = !launchable;
+  submit.hidden = !launchable;
+  modes.hidden = !launchable;
+  setSending(sending);
 }
 
-function showResult(message, ok) {
-  result.textContent = message;
-  result.classList.toggle("notice-success", ok);
-  result.classList.toggle("notice-error", !ok);
+function setSending(value) {
+  sending = value;
+  submit.disabled = value || !launchable;
+  tellSubmit.disabled = value;
+}
+
+// pyfltr: allow-comment levelはsuccess・warning・errorのどれか。
+// pyfltr: allow-comment 伝言のIDやホスト名を途中で折らないよう、文中の識別子を共通の部品で包む。
+// pyfltr: allow-comment actionは結果の後ろに置くボタン。同じボタンが既に欄にあれば文だけを替え、ボタンのフォーカスを保つ。
+const resultText = document.createElement("span");
+function showResult(message, level, action = null) {
+  resultText.replaceChildren(...textWithIdentifiers(message));
+  const kept = action !== null && action.parentNode === result && resultText.parentNode === result;
+  if (!kept) result.replaceChildren(resultText, ...(action ? [" ", action] : []));
+  for (const name of ["success", "warning", "error"]) result.classList.toggle(`notice-${name}`, level === name);
   result.hidden = false;
 }
 
@@ -51,44 +77,163 @@ async function loadTargets() {
   repository.replaceChildren(...data.targets.map(target => new Option(repositoryShortName(target.repo, target.short_name), target.path)));
   if (data.targets.some(target => target.path === selected)) repository.value = selected;
   if (!data.running) {
-    setReason("スーパーバイザーが動いていないため起動できません。");
+    setReason("スーパーバイザーが動いていないため起動できません。伝言は次に起動したスーパーバイザーが届けます。");
     return;
   }
-  if (data.error) setReason(data.error);
+  if (data.error) setReason(`${data.error}。`);
   else if (!data.targets.length) {
     setReason(`${hostLabel(data.host)}に、process-loopが有効で作業ツリーのパスを持つ登録がありません。そのホストで atk config repos set <リポジトリ> --process-loop --path <作業ツリー> を実行します。`);
   } else setReason(null);
 }
 
-async function launch(event) {
-  event.preventDefault();
-  if (sending || submit.disabled) return;
-  if (!request.value.trim()) {
-    showResult("依頼文を入力してください。", false);
-    request.focus();
-    return;
-  }
-  sending = true;
-  submit.disabled = true;
-  result.hidden = true;
+// pyfltr: allow-comment 送信中も入力欄は操作できるため、送った値を控えて結果の表示に使い、
+// pyfltr: allow-comment 応答を待つ間にユーザーが変えた入力は、送信後の片付けで消さない。
+async function launch() {
+  let message;
+  let level = "error";
+  const text = request.value;
   try {
     const response = await fetch(API, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({path: repository.value, text: request.value}),
+      body: JSON.stringify({path: repository.value, text}),
     });
     const body = await response.json().catch(() => ({}));
     if (response.status === 202) {
-      showResult("起動を受け付けました。", true);
-      request.value = "";
+      message = "起動を受け付けました。";
+      level = "success";
+      if (request.value === text) request.value = "";
     } else {
-      showResult(`起動できませんでした: ${body.error ?? `HTTP ${response.status}`}`, false);
+      message = `起動できませんでした: ${body.error ?? `HTTP ${response.status}`}`;
     }
   } catch (error) {
-    showResult(`起動できませんでした: ${error.message}`, false);
+    message = `起動できませんでした: ${error.message}`;
+  }
+  shown = null;
+  showResult(message, level);
+  return null;
+}
+
+// pyfltr: allow-comment `atk wi process-loop tell --status`と同じ区分で配達の状態を言い表す。
+// pyfltr: allow-comment 配達の印は届ける役のスーパーバイザーが決まった印であり、オーケストレーターが受け取って処置したことは示さない。
+function deliveryText(status) {
+  const who = `${status.host ?? "ホスト不明"}のスーパーバイザー、${formatDisplayTime(status.at == null ? null : status.at * 1000)}`;
+  if (status.state === "delivered") {
+    return `配達の印あり（${who}）。turnの区切りで届きます（処置は発話で確かめます）。`;
+  }
+  if (status.state === "withdrawn") return `取り下げ（${who}）。配達されません。`;
+  return "未配達（どのスーパーバイザーも配達の印をpushしていません）。";
+}
+
+// pyfltr: allow-comment 送信時に分かった届く範囲の注意。remoteが無いことは照会で変わらないため残し、
+// pyfltr: allow-comment pushできていない注意は、配達の印が付いた（受付が他のホストへ届いた）時だけ外す。
+function reachNotes(entry, status) {
+  if (!entry.hasRemote) return ["private-notesにremoteが無いため、serveのホストのスーパーバイザーにしか届きません。"];
+  if (!entry.pushed && status.state === "undelivered") {
+    return ["private-notesへpushできていないため、他のホストのスーパーバイザーへはまだ届きません（次の同期でpushされます）。"];
+  }
+  return [];
+}
+
+function showDelivery(entry, status) {
+  const notes = reachNotes(entry, status);
+  const release = entry.keep && status.state !== "withdrawn" ? `解除: ${RELEASE_COMMAND} ${entry.id}` : "";
+  const level = notes.length ? "warning" : "success";
+  shown = entry;
+  // pyfltr: allow-comment 同じ伝言の照会では既存のボタンを使い続け、押した後のフォーカスの位置を保つ。
+  showResult(`伝言${entry.id}を送りました。状態: ${deliveryText(status)}${notes.join("")}${release}`, level, entry.check);
+}
+
+function showCheckError(entry, message) {
+  shown = entry;
+  showResult(`伝言${entry.id}の配達を確認できませんでした: ${message}`, "error", entry.check);
+}
+
+// pyfltr: allow-comment 配達はオーケストレーターのturnの区切りで後から起きるため、結果の行から何度でも確かめ直せるようにする。
+// pyfltr: allow-comment 照会中もボタンは無効にせず（フォーカスを失わせない）、二重の照会だけを止める。
+function checkButton(entry) {
+  const check = document.createElement("button");
+  check.type = "button";
+  check.className = "button-text";
+  check.textContent = "配達を確認";
+  check.addEventListener("click", () => void checkDelivery(entry));
+  return check;
+}
+
+async function checkDelivery(entry) {
+  if (entry.checking) return;
+  entry.checking = true;
+  entry.check.setAttribute("aria-busy", "true");
+  let status = null;
+  let failure = null;
+  try {
+    const response = await fetch(`${TELL_API}/${encodeURIComponent(entry.id)}`, {cache: "no-store"});
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`);
+    status = body;
+  } catch (error) {
+    failure = error.message;
   } finally {
-    sending = false;
-    submit.disabled = !reason.hidden;
+    entry.checking = false;
+    entry.check.removeAttribute("aria-busy");
+  }
+  // pyfltr: allow-comment 照会の間に結果の欄が別の伝言か別の操作の結果へ替わっていれば、古い応答を捨てる。
+  if (shown !== entry) return;
+  if (failure === null) showDelivery(entry, status);
+  else showCheckError(entry, failure);
+}
+
+async function tell() {
+  let message;
+  const text = request.value;
+  const keepValue = keep.checked;
+  try {
+    const response = await fetch(TELL_API, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({text, keep: keepValue}),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (response.status === 202) {
+      const entry = {id: body.id, hasRemote: body.has_remote, pushed: body.pushed, keep: keepValue, checking: false};
+      entry.check = checkButton(entry);
+      if (request.value === text) request.value = "";
+      if (keep.checked === keepValue) keep.checked = false;
+      showDelivery(entry, body);
+      return entry.check;
+    }
+    message = `伝言を送れませんでした: ${body.error ?? `HTTP ${response.status}`}`;
+  } catch (error) {
+    message = `伝言を送れませんでした: ${error.message}`;
+  }
+  shown = null;
+  showResult(message, "error");
+  return null;
+}
+
+// pyfltr: allow-comment 「起動」と「伝言を送る」は同じ依頼文を使い、押したボタンで送り先を分ける。
+async function send(event) {
+  event.preventDefault();
+  const telling = event.submitter === tellSubmit || !launchable;
+  if (sending || (telling ? tellSubmit.disabled : submit.disabled)) return;
+  if (!request.value.trim()) {
+    shown = null;
+    showResult("依頼文を入力してください。", "error");
+    request.focus();
+    return;
+  }
+  const pressed = telling ? tellSubmit : submit;
+  setSending(true);
+  let next = null;
+  try {
+    next = await (telling ? tell() : launch());
+  } finally {
+    setSending(false);
+  }
+  // pyfltr: allow-comment 押したボタンは送信中に無効になりフォーカスを失う。他へフォーカスを移していなければ、
+  // pyfltr: allow-comment 送った伝言の「配達を確認」へ、それ以外は押したボタンへ戻す。
+  if (document.activeElement === null || document.activeElement === document.body || document.activeElement === pressed) {
+    (next ?? (pressed.hidden ? tellSubmit : pressed)).focus();
   }
 }
 
@@ -101,4 +246,4 @@ details.addEventListener("toggle", () => {
 breakdown.addEventListener("toggle", () => {
   if (breakdown.open) details.open = false;
 });
-form.addEventListener("submit", launch);
+form.addEventListener("submit", send);

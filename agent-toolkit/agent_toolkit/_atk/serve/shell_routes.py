@@ -147,6 +147,7 @@ def render_index(
         "host_name": plans_context.hostname,
         "wi_root": str(quart.current_app.config["SERVE_STATE"].root),
         "assets": assets.ASSET_VERSION,
+        "encrypted_transport": quart.current_app.config["SERVE_CONFIG"].encrypted_transport,
     }
     plans_bootstrap = {
         "local_host_name": plans_context.hostname,

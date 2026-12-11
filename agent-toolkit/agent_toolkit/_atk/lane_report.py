@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -264,40 +265,31 @@ def parse_report_name(path: pathlib.Path) -> tuple[str, int, str] | None:
 
 
 def integration_groups(
-    *directories: pathlib.Path, include: Callable[[dict[str, Any]], bool] | None = None
+    *directories: pathlib.Path, include: Callable[[dict[str, Any], pathlib.Path], bool] | None = None
 ) -> list[tuple[str, str, list[str]]]:
-    """所有登録のディレクトリ群から、同じ取り込み先で統合を待つレーンが2本以上ある組を返す。
-
-    `include`を渡すと、それが真を返す登録のレーンだけを数える（持ち主を限定するために使う）。
-
-    統合を待つレーンは、最新の報告が`integration_ready`で、所有登録の統合が`finalized`でないレーンとする
-    （統合許可を受けて番を待つレーンと、統合の途中のレーンを含む）。
-    取り込み先は所有登録の`repo`と`base_branch`の組で、各組のレーンは統合準備を報告した順に並べる。
-    読めない登録と報告は除いて残りで判定する。  pyfltr: allow-comment
-    """
-    groups: dict[tuple[str, str], list[tuple[int, str]]] = {}
-    seen: set[str] = set()
+    """最新の有効な報告がマージありの統合準備であるレーンを、取り込み先と準備順でまとめる。pyfltr: allow-comment"""
+    latest: dict[str, tuple[int, str, pathlib.Path]] = {}
     for directory in directories:
-        latest: dict[str, tuple[int, str]] = {}
         for path in (directory / REPORTS).glob("*.json"):
             if (parsed := parse_report_name(path)) is None:
                 continue
             lane, stamp, phase = parsed
             if lane not in latest or stamp > latest[lane][0]:
-                latest[lane] = (stamp, phase)
-        for path in directory.glob("*.json"):
-            try:
-                record = read_record(path)
-            except OSError, ValueError:
+                latest[lane] = (stamp, phase, path)
+    groups: dict[tuple[str, str], list[tuple[int, str]]] = {}
+    for lane, (stamp, phase, path) in latest.items():
+        if phase != "integration_ready":
+            continue
+        try:
+            record = read_record(path.parent.parent / f"{lane}.json")
+            report = read_report(path)
+            if record["lane"] != lane or report.lane_id != lane or report.phase != phase or report.merge is not True:
                 continue
-            lane = record["lane"]
-            integration = record.get("integration")
-            finalized = isinstance(integration, dict) and integration.get("phase") == "finalized"
-            waiting = lane in latest and latest[lane][1] == "integration_ready" and not finalized
-            # 旧い置き場所に残った登録で同じレーンが2回現れても、最初の1回だけ数える。  # pyfltr: allow-comment
-            if waiting and lane not in seen and (include is None or include(record)):
-                seen.add(lane)
-                groups.setdefault((record["repo"], record["base_branch"]), []).append((latest[lane][0], lane))
+            if not _waiting_after_integration(record, report) or include is not None and not include(record, path):
+                continue
+        except OSError, ValueError:
+            continue
+        groups.setdefault((record["repo"], record["base_branch"]), []).append((stamp, lane))
     return [
         (repo, branch, [lane for _, lane in sorted(members)])
         for (repo, branch), members in sorted(groups.items())
@@ -305,8 +297,27 @@ def integration_groups(
     ]
 
 
+def _waiting_after_integration(record: dict[str, Any], report: LaneReport) -> bool:
+    state = record.get("integration")
+    if not isinstance(state, dict) or state.get("phase") != "finalized":
+        return True
+    previous = state.get("integrated_head")
+    if not isinstance(previous, str) or re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", previous) is None:
+        return False
+    if report.head in {previous, state.get("new_head"), state.get("old_head")}:
+        return False
+    return (
+        _git(record["repo"], "merge-base", "--is-ancestor", report.head, previous).returncode == 1
+        and _git(record["repo"], "merge-base", "--is-ancestor", report.head, f"refs/heads/{record['base_branch']}").returncode
+        == 1
+        and facts(record, report).head_is_tip
+    )
+
+
 def read_record(record_path: pathlib.Path) -> dict[str, Any]:
     record = json.loads(record_path.read_text(encoding="utf-8"))
+    if not isinstance(record, dict):
+        raise ValueError(f"所有登録がJSONオブジェクトではない: {record_path}")
     missing = [key for key in ("lane", "repo", "branch", "base_branch") if not isinstance(record.get(key), str)]
     if missing:
         raise ValueError(f"所有登録に{'、'.join(missing)}が無い: {record_path}")

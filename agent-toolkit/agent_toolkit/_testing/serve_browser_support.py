@@ -487,6 +487,7 @@ def _browser_app(
     agent_listing: Any = None,
     current_state: serve_state.ServeState | None = None,
     operations: _BrowserOperations | None = None,
+    encrypted_transport: bool = False,
     **sessions_options: Any,
 ) -> Any:
     if (plans_root is None) == (not plan_roots):
@@ -520,7 +521,7 @@ def _browser_app(
     )
     return serve_app.create_app(
         tmp_path,
-        config.ServeConfig("127.0.0.1", 28766),
+        config.ServeConfig("127.0.0.1", 28766, encrypted_transport=encrypted_transport),
         current_state if current_state is not None else serve_state.ServeState(tmp_path),
         operations=operations if operations is not None else _BrowserOperations(tmp_path),
         agent_listing=agent_listing,

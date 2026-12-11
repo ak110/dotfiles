@@ -28,6 +28,7 @@ _FIXED_HOSTS = frozenset({"fcm.googleapis.com", "updates.push.services.mozilla.c
 _DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:notify\.windows\.com|push\.apple\.com)")
 _KEY = re.compile(r"[A-Za-z0-9_-]+")
 _SEND_TIMEOUT = 5.0
+WORKER_SCRIPT = Path(__file__).with_name("static") / "wi_push_worker.js"
 
 
 def _endpoint(value: object) -> str:
@@ -335,7 +336,7 @@ def register(
     @app.get("/wi-push-worker.js")
     async def push_worker():
         return await quart.send_file(
-            Path(__file__).with_name("static") / "wi_push_worker.js",
+            WORKER_SCRIPT,
             mimetype="text/javascript",
             cache_timeout=0,
         )

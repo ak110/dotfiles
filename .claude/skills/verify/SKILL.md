@@ -170,6 +170,44 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
 
 Linuxの端末から `claude -p` を直接起動すると、非対話でも通常の振り返り待ちに登録される。
 エージェントのツールから直接起動した会話は登録されないが、起動口から起動した評価と対照は評価領域の待ちに登録される。
+発話分類の評価と対照は、下の手順のとおり起動口`atk run-script claude-eval-launch`だけで起動する。
+起動口は会話の文脈の変数（`agent-toolkit/agent_toolkit/_common/mcp_environment.py`の`_NON_INHERITABLE_NAMES`）を外すため、委譲先から起動しても委譲の印は子へ渡らない。
+
+これとは別に、起動のしかた（Bashからの直接起動、端末、tmux）ごとに待ちへ登録されるかを確かめる時だけ、`claude -p`・`codex exec`を直接起動する。
+委譲先（agents_serverの担当など）のBashから直接起動すると、子が委譲の印を引き継ぎ、確かめたい判定より前に委譲先として除外される。
+印は`agent-toolkit/agent_toolkit/_common/delegated_session.py`の`is_delegated`が読む`AGENT_TOOLKIT_DELEGATED_SESSION`と`AGENT_TOOLKIT_OWNER_SESSION`である。
+印を外したうえで、`agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」の隔離を、直接起動にもそのまま当てる。
+`HOME`、XDGの各保存先、CLIの保存先（Claude Codeは`CLAUDE_CONFIG_DIR`、Codexは`CODEX_HOME`）、agent-toolkitの保存先（`AGENT_TOOLKIT_STORAGE_ROOT`）を全て同じ試行領域へ置く。
+`AGENT_TOOLKIT_STORAGE_ROOT`だけではCLIのセッション記録や設定を付け替えない（`agent-toolkit/agent_toolkit/_common/storage_locations.py`）。
+`HOME`を替えるとmiseの信頼の記録も外れるため、試行領域の専用`MISE_STATE_DIR`で`mise trust`する（`develop-dotfiles`「作業ツリーの準備」）。
+
+```bash
+env -u AGENT_TOOLKIT_DELEGATED_SESSION -u AGENT_TOOLKIT_OWNER_SESSION -u AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND \
+  -u AGENT_TOOLKIT_PRIVATE_NOTES -u AGENT_TOOLKIT_ALLOW_USER_STORAGE \
+  HOME=<試行領域>/home CLAUDE_CONFIG_DIR=<試行領域>/home/.claude XDG_CONFIG_HOME=<試行領域>/home/.config \
+  XDG_DATA_HOME=<試行領域>/home/.local/share XDG_STATE_HOME=<試行領域>/home/.local/state XDG_CACHE_HOME=<試行領域>/home/.cache \
+  AGENT_TOOLKIT_STORAGE_ROOT=<試行領域>/root MISE_STATE_DIR=<試行領域>/mise-state claude -p --output-format json ...
+```
+
+Codexは`CLAUDE_CONFIG_DIR`の代わりに`CODEX_HOME=<試行領域>/home/.codex`を置き、`codex exec --json`で起動する。
+個別の保存先を指す継承の変数（`AGENT_TOOLKIT_PRIVATE_NOTES`）と実ユーザーの保存先を許す`AGENT_TOOLKIT_ALLOW_USER_STORAGE`は外す。
+`show`は待ちの中身だけを返し、照会先のパスを示さないため、`show`の成功を隔離の確認に使わない。
+試行領域は新しく作った空のディレクトリとし、既存の領域を使い回さない。
+起動の前に、同じ環境で上の各変数の値を`realpath`で解決し、`atk config get private_notes`の出力も含めて全て試行領域の内側にあることを確かめる。
+あわせて`find <試行領域> -type l`で試行領域の中にリンクが無いことを確かめ、配下の保存先（振り返りの待ちなど）が外を指していないと示す。
+確かめられない場合、試行領域では認証できない場合、起動のしかた（祖先のプロセス）を保ったまま隔離できない場合は起動しない。
+この時は合成の試験までの結果を返し、直接起動による登録は未確認として残す。
+
+起動したら次の順に判定し、待ちの件数の増減だけで判定しない。
+
+1. 子が終了0で終わり、出力から会話ID（Claude Codeは`--output-format json`の`session_id`、Codexは`--json`の`thread.started`の`thread_id`）を得たことを確かめる。
+   得られなければ起動の失敗とする。
+2. 付け替えた環境の`session-review-state -- show`の`targets`に、`host`と`session_id`が子と一致する項目があれば登録されたと判定する。
+3. 項目が無い時は、外されたとは判定せず未確認に残す。
+   `show`は照会した時点の待ちだけを示し、登録を記録したhookが続けて振り返りのbatchを起動しうるため、登録された後に処理済みになった項目と区別できない。
+   付け替えた保存先の子の会話の一時領域にある`hook-timings.jsonl`（`agent-toolkit/agent_toolkit/_hooks/timing.py`）に`rules_context`の`review-session-request`の行があれば、登録の判定まで届いたことだけを添える（行は登録したか外したかを記録しない）。
+4. 実際の待ちへ書き込んでいないことは、起動前に確かめた隔離で示し、`show`の不在を書き込まなかった証拠に使わない。
+
 評価では `agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従い、検証記録は残して状態だけを分ける。
 
 1. 各評価入力は`atk run-script claude-eval-launch`から起動し、`env -i`やシェルスクリプトから`claude`を直接起動しない。

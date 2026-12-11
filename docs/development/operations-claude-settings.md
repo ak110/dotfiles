@@ -74,6 +74,16 @@ How many characters of a successful Bash or PowerShell command's output Claude r
 ユーザー向けの推奨設定は[Claude Codeの推奨設定](../guide/claude-code-settings.md)にある。
 
 - 以前に配布していた`env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`と`env.CLAUDE_CODE_AUTO_COMPACT_WINDOW`は、`/autocompact`より優先されて会話の途中で変えられないため、設定更新時に除去する。
+- `/autocompact`が保存するモデルごとの`modelSettings.<モデル>.autoCompactWindow`は、`full`モードの設定更新（`update_claude_settings.py`）で、値を問わず全モデルから一律に除去する。
+  空になったモデルの項目も除去する。
+  `minimal`モードはClaude設定の更新を実行しないため、上書きを除去しない。
+  除去する理由: agent-toolkitの会話の容量の区切り（`context_policy.py`の`BOUNDARY_TOKENS`、385,000）は、配布値500,000での実際の自動圧縮より前に置かれている。
+  Claude Codeの自動圧縮は設定値（名目）より手前で始まる（配布値500,000では約467,000で圧縮した記録がある。[設計記録](design-hooks-compaction-resume.md)）。
+  このため名目が区切りより大きい上書きでも、実際の圧縮開始が区切りより手前になれば、区切りの判定より先に自動圧縮が起きて作業の途中で文脈を失う。
+  2026年12月10日には、名目400,000の上書きが残ったホストで、約378,773トークン（区切りの手前）で自動圧縮が起きた。
+  一律に除去する理由: 実際の圧縮開始は名目の値から正確には決まらないため、害の有無を値ごとに判定せず、配布値と同じ値も含めて全ての上書きを除去する。
+  `"auto"`はモデル標準の値へ戻す指定で配布値へは戻らないため、同じく除去する。
+  `/autocompact`による変更は次の設定更新まで有効なため、会話の途中で境界を変える使い方は保たれる。
 - 旧`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS`はFunction hooksに不要になったため、設定更新時に除去する。
 - `context7`は認証が必要なため推奨を廃止し、インストール済みなら自動で無効化する。
 - `pyright-lsp`はClaude Codeがインストールを推奨するが、誤動作が発生するため無効にする。

@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 from typing import Any
 
 import pytest
 
-from agent_toolkit._atk.loop import message_box, runner, supervisor_records
+from agent_toolkit._atk.loop import message_box, periodic, runner, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, Crash, FakeOps, _ids, _started
 from agent_toolkit._common import service_load
@@ -572,3 +573,53 @@ def test_items_left_by_a_predecessor_reach_the_successor_by_the_deadline(tmp_pat
     ops.replies.append("steered")
     supervisor.step(NOW + 10 + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
     assert ops.sent and ops.sent[-1][0] == successor and "worker-a" in ops.sent[-1][1]
+
+
+def _periodic_keys(text: str) -> list[str]:
+    return re.findall(r"periodic-done (\S+)で記録する", text)
+
+
+def test_due_periodic_jobs_reach_a_busy_orchestrator_without_any_event(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """モデルのturnが続き伝言の積残が0件でも、定期の仕事が単独で起こす期限を過ぎたら1通にまとめて送る。
+
+    期限前には割り込まず、届け済みで未実施の仕事は間隔より早く送り直さない。  pyfltr: allow-comment
+    """
+    supervisor, orchestrator = _started(tmp_path, ops)
+    interval = periodic.JOBS[0].interval
+    supervisor.step(NOW + interval - 1, "gen-1")
+    assert not ops.sent, "期限前はturnの途中へ割り込まない"
+    supervisor.step(NOW + interval, "gen-1")
+    assert len(ops.sent) == 1 and ops.sent[0][0] == orchestrator
+    assert _periodic_keys(ops.sent[0][1]) == list(periodic.KEYS), "同時に期限を過ぎた仕事は1通にまとめる"
+    assert not supervisor.state.pending and supervisor.state.orchestrator == orchestrator and not ops.stopped
+    assert set(supervisor.state.periodic_sent) == set(periodic.KEYS), "配送を記録し、実施済みにはしない"
+    assert periodic.read(tmp_path / "supervisor") == {}
+
+    supervisor.step(NOW + 2 * interval - 1, "gen-1")
+    assert len(ops.sent) == 1, "届け済みで未実施の仕事は、再通知の間隔より早く送り直さない"
+    supervisor.step(NOW + 2 * interval, "gen-1")
+    assert len(ops.sent) == 2 and _periodic_keys(ops.sent[1][1]) == list(periodic.KEYS)
+
+
+def test_a_recorded_periodic_job_does_not_interrupt_a_busy_orchestrator_before_its_next_due_time(
+    tmp_path: pathlib.Path, ops: FakeOps
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    interval = periodic.JOBS[0].interval
+    periodic.record(tmp_path / "supervisor", orchestrator, list(periodic.KEYS), at=NOW + 60)
+    supervisor.step(NOW + interval, "gen-1")
+    assert not ops.sent, "実施を記録した仕事は、記録から間隔が過ぎるまで起こさない"
+    supervisor.step(NOW + 60 + interval, "gen-1")
+    assert len(ops.sent) == 1 and _periodic_keys(ops.sent[0][1]) == list(periodic.KEYS)
+
+
+def test_a_failed_periodic_send_during_a_turn_is_retried_after_the_retry_interval(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, _ = _started(tmp_path, ops)
+    due = NOW + periodic.JOBS[0].interval
+    ops.replies.append(supervisor_records.SEND_FAILED)
+    supervisor.step(due, "gen-1")
+    assert not ops.sent and not supervisor.state.periodic_sent, "届かなかった仕事は配送済みにしない"
+    supervisor.step(due + 1, "gen-1")
+    assert not ops.sent
+    supervisor.step(due + supervisor_records.IN_TURN_RETRY_SECONDS, "gen-1")
+    assert len(ops.sent) == 1 and _periodic_keys(ops.sent[0][1]) == list(periodic.KEYS)

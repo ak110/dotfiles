@@ -28,7 +28,7 @@
 {{ if $hasStheno -}}
 sthenoでは次を守る。
 
-- 読み取りは `ssh ms@stheno` で行う。
+- 接続先の中で完結する読み取り（`git status`、`git log`、ログや設定の確認など）は `ssh ms@stheno` で行う。
   既定シェルはcmd.exeで、UACにより昇格している。
   PowerShellで読み取る時は、命令をUTF-16LEのバイト列からBase64へ変換し、`powershell -NoProfile -NonInteractive -EncodedCommand <Base64>` で渡すか、`ssh-unelevated ms@stheno <PowerShellスクリプトのファイル>` を使う。
   `-Command "…"` では、PowerShellに届く前にcmd.exeが引用符を解釈し、`%…%` を環境変数として展開する。
@@ -36,6 +36,12 @@ sthenoでは次を守る。
 - `update-dotfiles`、`codex`、`claude`、`uv`、ファイルの作成など状態を書く操作は、`ssh-unelevated ms@stheno <PowerShellスクリプトのファイル>` で非昇格の権限で行う。
   ユーザーがsthenoにログオンしていることが前提で、スクリプトのファイル名を省くと標準入力を使う。
   昇格したセッションで作ったファイルは、普段の非昇格のプロセスから読めなくなる。
+- sthenoからGitHubなど外部へ認証して接続する操作は、読み取りでも `ssh-unelevated ms@stheno` で行う。
+  `git fetch`・`git ls-remote`・`git pull`のほか、内部でremoteを照会するコマンド（公開OIDを渡さない`atk serve versions`など）も含む。
+  昇格したSSHではユーザーの普段の認証を使えず、認証待ちで止まった取得処理が手元の終了後も残る。
+  ユーザーが未ログオンか非昇格の接続が失敗した時は、昇格した `ssh ms@stheno` で再試行せず、未実施と理由を報告する。
+  手元で打ち切った時は、後続の操作へ進む前に、その要求から起動した処理が残っていないかを`ssh-unelevated`の要求単位の結果（要求ID）で確かめる。
+  自分の要求の処理だと特定できない時は、実行ファイル名やPIDだけで止めず、未確認として報告し、後続の操作を保留する。
 
 `update-dotfiles`のような長い処理では`--timeout`（秒）を指定する。
 手元でCtrl-Cしても接続先の処理は上限まで続く。
@@ -54,7 +60,7 @@ sthenoでは次を守る。
 - 接続先の既存の作業ツリーは変更しない。
   ユーザーや他の会話が使っている場合があり、sthenoの`C:\Users\ms\dotfiles`はchezmoiの配布元でもある。
 - 検証は接続先に作った一時的な複製で行い、変更はGitHubなど外部へpushせずに渡し（`git bundle`と`scp`など）、終わったら複製を消す。
-- 手元で打ち切った処理が接続先に残っていないかを確かめ、残っていれば片付ける。
+- 手元で打ち切った処理が接続先に残っていないかを確かめ、自分の要求の処理と特定できたものだけを片付ける（特定できなければ未確認として報告する）。
 
 ## ホストごとの操作と確認
 

@@ -302,6 +302,8 @@ def test_short_static_checks_and_commits_finish_with_both_slots_occupied(
         "run-script",
         "commit-with-timeout",
         "--",
+        "-C",
+        str(repo),
         "--timeout",
         "20",
         "--",

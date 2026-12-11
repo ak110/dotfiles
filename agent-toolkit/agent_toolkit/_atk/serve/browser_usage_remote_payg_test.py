@@ -325,7 +325,7 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
     team = claude.locator('.payg-host-row[data-payg-account="team"]')
     await expect(team.locator("h6")).to_have_text("team（browser-test・peer-a）")
     # pyfltr: allow-comment 上限は判定と同じく全端末の最小値（10 USD）で示し、設定不一致と各端末の値を添える。
-    await expect(team).to_contain_text(re.compile(r"USD\s+12\.00\s*/\s*USD\s+10\.00（120%）"))
+    await expect(team).to_contain_text(re.compile(r"使用率\s*120%\s*USD\s+12\.00\s*/\s*USD\s+10\.00"))
     # pyfltr: allow-comment peer-aの取得が終わる前は、保存済みの値に取得中の注記が並ぶ。配列で比べ、注記が1件になるまで待つ。
     await expect(team.locator(".payg-share-note")).to_have_text(
         ["設定不一致: 端末ごとの週予算が異なります（browser-test USD 10.00、peer-a USD 20.00）。最小の週予算で判定します。"]
@@ -342,7 +342,7 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
         else:
             await page.locator("#usage-refresh").click()
         await expect(_status(page, "peer-a")).to_contain_text("取得できません", timeout=10_000)
-        await expect(team).to_contain_text(re.compile(r"USD\s+12\.00\s*/\s*USD\s+10\.00（120%）"))
+        await expect(team).to_contain_text(re.compile(r"使用率\s*120%\s*USD\s+12\.00\s*/\s*USD\s+10\.00"))
         await expect(
             team.get_by_text(re.compile(r"^peer-aは確認不能（最終取得 .+）。最後に取得した使用額で合算しています。$"))
         ).to_be_visible()
@@ -400,13 +400,13 @@ async def test_weekly_payg_same_account_marks_peer_as_loading_until_fetched(
         await page.goto(screen_harness.base_url + "/usage")
         team = page.locator('[data-payg-engine="claude"] .payg-host-row[data-payg-account="team"]')
         await expect(team.locator(".payg-share-note")).to_have_text([_MISMATCH_NOTE, _LOADING_NOTE])
-        await expect(team).to_contain_text(re.compile(r"USD\s+12\.00\s*/\s*USD\s+10\.00（120%）"))
+        await expect(team).to_contain_text(re.compile(r"使用率\s*120%\s*USD\s+12\.00\s*/\s*USD\s+10\.00"))
         await expect(team).not_to_contain_text("確認不能")
         # pyfltr: allow-comment 取得中のpeer-aを、合算の行とは別の単独の行に重ねて出さない。
         await expect(page.locator('[data-payg-engine="claude"] .payg-host-row')).to_have_count(1)
         release.set()
         await expect(team.locator(".payg-share-note")).to_have_text([_MISMATCH_NOTE])
-        await expect(team).to_contain_text(re.compile(r"USD\s+12\.00\s*/\s*USD\s+10\.00（120%）"))
+        await expect(team).to_contain_text(re.compile(r"使用率\s*120%\s*USD\s+12\.00\s*/\s*USD\s+10\.00"))
     finally:
         release.set()
 
@@ -431,7 +431,7 @@ async def test_weekly_payg_same_account_stored_value_before_host_list_is_not_unc
         await page.goto(screen_harness.base_url + "/usage")
         team = page.locator('[data-payg-engine="claude"] .payg-host-row[data-payg-account="team"]')
         await expect(team.locator("h6")).to_have_text("team（browser-test・peer-a）")
-        await expect(team).to_contain_text(re.compile(r"USD\s+12\.00\s*/\s*USD\s+10\.00（120%）"))
+        await expect(team).to_contain_text(re.compile(r"使用率\s*120%\s*USD\s+12\.00\s*/\s*USD\s+10\.00"))
         await expect(team.locator(".payg-share-note")).to_have_text([_MISMATCH_NOTE, _LOADING_NOTE])
         await expect(team).not_to_contain_text("確認不能")
         assert not release.is_set()
@@ -459,7 +459,7 @@ async def test_weekly_payg_same_account_failure_without_value_is_not_loading(
     team = page.locator('[data-payg-engine="claude"] .payg-host-row[data-payg-account="team"]')
     await expect(_status(page, "peer-a")).to_contain_text("取得できません", timeout=10_000)
     await expect(team.locator(".payg-share-note")).to_have_text(["peer-aの使用額を取得できないため、合計に含めていません。"])
-    await expect(team).to_contain_text(re.compile(r"USD\s+6\.00\s*/\s*USD\s+10\.00（60%）"))
+    await expect(team).to_contain_text(re.compile(r"使用率\s*60%\s*USD\s+6\.00\s*/\s*USD\s+10\.00"))
     await expect(team).not_to_contain_text("取得中")
 
 
@@ -487,5 +487,5 @@ async def test_weekly_payg_peer_answering_another_account_is_not_merged_by_store
     await expect(claude.locator(".payg-host-row")).to_have_count(2)
     # pyfltr: allow-comment 応答で外れたpeer-aの保存済みの値は、teamの合計にも残さない（自端末の6 USDだけ）。
     local = _row(page, "claude", "")
-    await expect(local).to_contain_text(re.compile(r"USD\s+6\.00\s*/\s*USD\s+10\.00（60%）"))
+    await expect(local).to_contain_text(re.compile(r"使用率\s*60%\s*USD\s+6\.00\s*/\s*USD\s+10\.00"))
     await expect(claude).not_to_contain_text(re.compile(r"USD\s+1[24]\.00"))

@@ -12,14 +12,14 @@ lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations
 lazy from agent_toolkit._common.heredocs import mask_heredoc_bodies
 lazy from agent_toolkit._common.shell_tokens import is_atk_command, strip_redirections
 lazy from agent_toolkit._git import command as git_command
+lazy from agent_toolkit._git import commit_format
 lazy from agent_toolkit._hooks.notice import _WARN_TAG, NoticeText
 lazy from agent_toolkit._hooks.notice_render import (
     git_autosquash_ambiguous,
     git_commit_guidance,
-    git_commit_work_item_filename,
     git_multiple_revisions,
 )
-lazy from agent_toolkit._hooks.notice_text import GIT_COMMIT_SEPARATOR_MISSING, GIT_COMMIT_WI_NOT_TRAILER, GIT_STASH_SHARED
+lazy from agent_toolkit._hooks.notice_text import GIT_STASH_SHARED
 lazy from agent_toolkit._hooks.pretooluse.notices import _block_notice, _llm_notice
 
 _GLOBAL_OPTIONS_WITH_VALUE = git_invocation.GLOBAL_OPTIONS_WITH_VALUE
@@ -228,7 +228,9 @@ def _git_commit_messages(command: str, *, cwd: str = "") -> Iterable[str]:
             else:
                 body = _read_commit_message_file(
                     message_file,
-                    ("git", "commit") if is_atk_command(invocation.segment.tokens) else invocation.segment.tokens,
+                    ("git", *(git_invocation.git_global_options(invocation.segment) or ()), "commit")
+                    if is_atk_command(invocation.segment.tokens)
+                    else invocation.segment.tokens,
                     cwd=current.path if current.resolved and not location_unknown else "",
                 )
             if body is None:
@@ -248,11 +250,10 @@ def duplicate_autosquash_subject(command: str, cwd: str) -> tuple[str, bool] | N
     pyfltr: allow-comment
     """
     for invocation, current in shell_cwd.bash_invocation_cwds(command, cwd):
-        tokens = invocation.segment.tokens
         parsed = git_subcommand_tokens(invocation.segment)
         if parsed is None or parsed[0] != "commit" or not current.resolved:
             continue
-        prefix = () if is_atk_command(tokens) else tokens[1 : len(tokens) - len(parsed[1]) - 1]
+        prefix = git_invocation.git_global_options(invocation.segment) or ()
         if len(prefix) % 2 or any(key != "-C" for key in prefix[::2]) or any(is_unknown_word(x) for x in prefix):
             continue
         for flag, argument in git_commit_options(parsed[1]):
@@ -312,39 +313,8 @@ def _unknown_global_words(prefix: Sequence[str]) -> bool | None:
     return location_unknown
 
 
-_WORK_ITEM_FILENAME_PATTERN = re.compile(r"(?<![0-9A-Za-z_-])\d{8}-\d{6}-\d{3}\.md(?![0-9A-Za-z_.-])")
-_WI_TRAILER_PATTERN = re.compile(r"(?m)^WI: \d{8}-\d{6}-\d{3}\.md[ \t]*$")
-
-
-_WI_LINE_PATTERN = re.compile(r"(?m)^WI: *(\S.*?)[ \t]*$")
-
-
-def _wi_lines_outside_trailers(message: str) -> bool:
-    """Gitの`interpret-trailers`が読まない`WI:`行があるかを返し、Gitを起動できない時は違反としない。  pyfltr: allow-comment"""
-    lines = {match.group(1) for match in _WI_LINE_PATTERN.finditer(message)}
-    if not lines:
-        return False
-    try:
-        parsed = git_command.run(
-            ["interpret-trailers", "--parse"], input=message, capture_output=True, text=True, check=True, timeout=10
-        ).stdout
-    except OSError, subprocess.SubprocessError:
-        return False
-    trailers = {match.group(1) for match in _WI_LINE_PATTERN.finditer(parsed)}
-    return not lines <= trailers
-
-
 def _git_commit_format_violations(messages: Iterable[str]) -> list[NoticeText]:
-    violations: list[NoticeText] = []
-    for message in messages:
-        if match := _WORK_ITEM_FILENAME_PATTERN.search(_WI_TRAILER_PATTERN.sub("", message)):
-            violations.append(git_commit_work_item_filename(filename=match.group()))
-        lines = message.splitlines()
-        if len(lines) > 1 and lines[1].strip():
-            violations.append(GIT_COMMIT_SEPARATOR_MISSING)
-        if _wi_lines_outside_trailers(message):
-            violations.append(GIT_COMMIT_WI_NOT_TRAILER)
-    return violations
+    return [NoticeText(item.body, item.fix) for item in commit_format.message_violations(messages)]
 
 
 def _git_commit_warning(messages: Iterable[str]) -> str | None:

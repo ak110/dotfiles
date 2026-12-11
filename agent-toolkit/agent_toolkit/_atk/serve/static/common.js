@@ -10,6 +10,8 @@ const bootstrap = readBootstrap();
 export const BASE_PATH = typeof bootstrap.base_path === "string" ? bootstrap.base_path : "";
 export const SERVE_HOST = bootstrap.host_name || location.hostname;
 export const WI_ROOT = bootstrap.wi_root || "WI保存元";
+// アプリケーション層の暗号化（`atk config`の`serve_encrypted_transport`）が有効か。 pyfltr: allow-comment
+export const ENCRYPTED_TRANSPORT = bootstrap.encrypted_transport === true;
 
 // 開いたままの画面より新しい資産をサーバーが配る時は、入力中の値が無い時点で画面を読み直す。 pyfltr: allow-comment
 let assetsChanged = false;
@@ -502,7 +504,11 @@ export function connectEvents(path, handlers) {
   function receive({data: packet}) {
     if (!Array.isArray(packet) || packet.length !== 2 || typeof packet[1] !== "string") return;
     const [name, data] = packet;
-    if (name === "probe" && source && subscribed) broadcast("available");
+    if (name === "unsupported" && !source && shared) {
+      close();
+      startSource();
+    }
+    else if (name === "probe" && source && subscribed) broadcast("available");
     else if (name === "retry" && source) reconnect();
     else if (!source && name === "available" && !subscribed) deliver("subscribed", new MessageEvent("subscribed"));
     else if (!source && eventNames.has(name)) deliver(name, new MessageEvent(name, {data}));
@@ -555,7 +561,7 @@ export function connectEvents(path, handlers) {
       }, {once: true});
       channel.addEventListener("message", receive);
       channel.start();
-      channel.postMessage(["subscribe", path, limit]);
+      channel.postMessage(["subscribe", path, limit, ENCRYPTED_TRANSPORT]);
       return true;
     } catch {
       return false;

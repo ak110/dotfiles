@@ -242,6 +242,9 @@ _LABELED_LIST_ITEM_PATTERN = re.compile(r"^([A-Za-z][A-Za-z0-9 -]*): ")
 # `_SETTINGS_PATH`向けの呼び出しでのみ明示指定する（`_REMOVED_LIST_ITEM_SUBSTRINGS`と同じ設計）。
 _STALE_LABELED_LIST_PATHS: tuple[str, ...] = ("autoMode.allow",)
 
+_MODEL_SETTINGS_KEY = "modelSettings"
+_MODEL_SETTINGS_AUTO_COMPACT_KEY = "autoCompactWindow"
+
 _MAX_VALUE_LEN = 60
 _MAX_INLINE_DIFF = 3
 
@@ -275,6 +278,7 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         removed_list_item_substrings=removal_registry.values(_REMOVED_LIST_ITEM_SUBSTRINGS),
         removed_list_items=removal_registry.values(_REMOVED_LIST_ITEMS),
         stale_labeled_list_paths=_STALE_LABELED_LIST_PATHS,
+        strip_model_auto_compact_window=True,
     )
     changed_config = update_claude_settings(
         dotfiles_root / _MANAGED_CONFIG_RELATIVE,
@@ -321,10 +325,13 @@ def _updated_settings_data(
     stale_labeled_list_paths: tuple[str, ...],
     *,
     strip_legacy_codex_timeout: bool,
+    strip_model_auto_compact_window: bool,
 ) -> dict:
     data = copy.deepcopy(original)
     if strip_legacy_codex_timeout:
         _strip_legacy_codex_timeout(data)
+    if strip_model_auto_compact_window:
+        _strip_model_auto_compact_window(data)
     _strip_removed_hooks(data, removed_hook_substrings)
     _strip_managed_hooks(data, managed)
     _strip_removed_env_keys(data, removed_env_keys)
@@ -355,6 +362,7 @@ def preview_managed_settings_update(original: dict, managed: dict) -> dict:
         removal_registry.values(_REMOVED_LIST_ITEMS),
         _STALE_LABELED_LIST_PATHS,
         strip_legacy_codex_timeout=False,
+        strip_model_auto_compact_window=True,
     )
 
 
@@ -369,6 +377,7 @@ def update_claude_settings(
     removed_list_items: tuple[tuple[str, str], ...] = (),
     stale_labeled_list_paths: tuple[str, ...] = (),
     strip_legacy_codex_timeout: bool = False,
+    strip_model_auto_compact_window: bool = False,
 ) -> bool | None:
     """`managed_path` の設定を `settings_path` にマージして書き込む。
 
@@ -419,6 +428,7 @@ def update_claude_settings(
             removed_list_items,
             stale_labeled_list_paths,
             strip_legacy_codex_timeout=strip_legacy_codex_timeout,
+            strip_model_auto_compact_window=strip_model_auto_compact_window,
         )
         return source, original, data
 
@@ -456,6 +466,32 @@ def _strip_legacy_codex_timeout(data: dict) -> None:
     codex.pop("timeout", None)
 
 
+def _strip_model_auto_compact_window(data: dict) -> None:
+    """`/autocompact`が`modelSettings`の各モデルへ保存した自動圧縮の境界を除去する。
+
+    モデルごとの値は配布したトップレベルの`autoCompactWindow`より優先される。
+    agent-toolkitの会話の容量の区切りは配布値での自動圧縮より前に置かれているため、
+    上書きが残ると区切りの判定より先に自動圧縮が起きる。
+    `"auto"`もモデル標準の値へ戻す指定で配布値へは戻らないため、値を問わず除去する。
+    空になったモデルの項目と、除去で空になった`modelSettings`も除去する。
+    `_diff_lines`は`modelSettings`配下で削除したdictだけを葉まで展開するため、消えた値は更新の出力に表れる。
+    """
+    model_settings = data.get(_MODEL_SETTINGS_KEY)
+    if not isinstance(model_settings, dict):
+        return
+    removed = False
+    for model in list(model_settings):
+        entry = model_settings[model]
+        if not isinstance(entry, dict) or _MODEL_SETTINGS_AUTO_COMPACT_KEY not in entry:
+            continue
+        del entry[_MODEL_SETTINGS_AUTO_COMPACT_KEY]
+        removed = True
+        if not entry:
+            del model_settings[model]
+    if removed and not model_settings:
+        del data[_MODEL_SETTINGS_KEY]
+
+
 def _substitute_home_placeholder(value: object) -> object:
     """`_HOME_PLACEHOLDER` をホームディレクトリの絶対パスへ再帰的に置換する。
 
@@ -484,7 +520,10 @@ def _diff_lines(before: dict, after: dict, path: str = "") -> list[str]:
         if not b_exists:
             lines.append(f"      {full_path}: (新規) {_value_summary(av)}")
         elif not a_exists:
-            lines.append(f"      {full_path}: {_value_summary(bv)} → (削除)")
+            if isinstance(bv, dict) and bv and full_path.split(".", 1)[0] == _MODEL_SETTINGS_KEY:
+                lines.extend(_diff_lines(bv, {}, path=full_path))
+            else:
+                lines.append(f"      {full_path}: {_value_summary(bv)} → (削除)")
         elif bv != av:
             if isinstance(bv, dict) and isinstance(av, dict):
                 lines.extend(_diff_lines(bv, av, path=full_path))

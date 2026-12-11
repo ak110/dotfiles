@@ -1,6 +1,6 @@
 import {formatDisplayTime, textWithIdentifiers, valueLabel, recordUpdateSuccess, readWithRetries, recentlyObserved, retryDisplayedRead, EMPTY_LABELS, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
 import {registerScreen} from "./shell.js";
-import {DAY, displayTimeFromSeconds, forecast, quotaName, quotaRowTitle, quotaScope} from "./usage_display.js";
+import {appendForecast, DAY, displayTimeFromSeconds, element, forecast, percent, quotaName, quotaRowTitle, quotaScope, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
 import {initializePayg, renderPayg, usePaygSnapshot, updatePayg, updateRemotePaygHosts} from "./usage_payg.js";
 import {createSettingsHostRow} from "./settings_parts.js";
 
@@ -9,7 +9,6 @@ const refreshButton = document.getElementById("usage-refresh");
 const antigravity = document.getElementById("usage-antigravity");
 const antigravityLoading = document.getElementById("usage-antigravity-loading");
 const antigravityWindows = document.getElementById("usage-antigravity-windows");
-const percent = new Intl.NumberFormat("ja-JP", {style: "percent", maximumFractionDigits: 0});
 let antigravityPending = false;
 let antigravityData;
 const providerNames = {claude: "Claude", codex: "Codex"};
@@ -19,94 +18,18 @@ let manualPaygPending = false;
 let timer;
 let data;
 
-function element(tag, text, className) {
-  const node = document.createElement(tag);
-  if (text) node.textContent = text;
-  if (className) node.className = className;
-  return node;
-}
-
 function link(text, href) {
   const node = element("a", text);
   node.href = href;
   return node;
 }
 
-function values(parent, pairs) {
-  const list = element("dl", "", "metric-details");
-  for (const [label, value] of pairs) {
-    if (value == null) continue;
-    const row = element("div");
-    const description = element("dd");
-    description.append(...textWithIdentifiers(String(value)));
-    row.append(element("dt", label), description);
-    list.append(row);
-  }
-  if (list.childElementCount) parent.append(list);
-}
-
 function namedStatus(value, names) {
   return value != null && Object.hasOwn(names, value) ? names[value] : "";
 }
 
-function remaining(seconds) {
-  const hours = Math.max(0, Math.floor(seconds / 3600));
-  const days = Math.floor(hours / 24);
-  if (!hours) return "1時間未満";
-  return (days ? `${days}日` : "") + (hours % 24 ? `${hours % 24}時間` : "") + "後";
-}
-
-function resetTime(seconds, now) {
-  const clock = displayTimeFromSeconds(seconds);
-  return Number.isFinite(seconds) && seconds > now ? `${clock}（${remaining(seconds - now)}）` : clock;
-}
-
-function forecastText(result) {
-  switch (result.kind) {
-    case "reached": return "上限に到達";
-    case "exhausted": return `上限に達する見込み: ${displayTimeFromSeconds(result.at)}`;
-    case "expired":
-    case "zero": return "";
-    default: return "";
-  }
-}
-
 function predictionFor(window, now) {
   return Number.isFinite(window.resets_at) && window.resets_at <= now ? {kind: "expired"} : forecast(window, now);
-}
-
-function usageProgress(title, fraction, warned) {
-  const progress = element("progress");
-  progress.max = 100;
-  progress.value = fraction;
-  progress.setAttribute("aria-label", `${title}の使用率`);
-  progress.title = `使用率 ${percent.format(fraction / 100)}`;
-  if (warned) progress.dataset.warning = "";
-  return progress;
-}
-
-function windowTrack(row, title, fraction, duration, resetAt, now, reached = false) {
-  const elapsed = (now - resetAt + duration) / duration;
-  const hasElapsed = Number.isFinite(resetAt) && elapsed >= 0 && elapsed < 1;
-  if (!Number.isFinite(fraction) && !hasElapsed) return;
-  const bar = element("div", "", "metric-track");
-  if (Number.isFinite(fraction)) bar.append(usageProgress(title, fraction, reached));
-  const segments = duration === 7 * DAY ? 7 : duration === 5 * 3600 ? 5 : 0;
-  if (segments === 5) bar.dataset.period = "five-hour";
-  for (let index = 1; index < segments; index += 1) {
-    const tick = element("span", "", "metric-tick");
-    tick.style.insetInlineStart = `${100 * index / segments}%`;
-    tick.setAttribute("aria-hidden", "true");
-    bar.append(tick);
-  }
-  if (hasElapsed) {
-    const marker = element("span", `期間の経過 ${Math.round(100 * elapsed)}%`, "metric-marker");
-    bar.style.setProperty("--metric-marker-position", `${100 * elapsed}%`);
-    const needle = element("span", "", "metric-needle");
-    needle.setAttribute("aria-hidden", "true");
-    bar.append(needle, marker);
-  }
-  row.append(bar);
 }
 
 // pyfltr: allow-comment リセット予定を過ぎた枠は今の値を持たないため、行を出さない。
@@ -126,31 +49,6 @@ function mergedWindow(windows) {
   if (!readings.length) return latest;
   const reading = readings.reduce((kept, window) => measuredAt(window) > measuredAt(kept) ? window : kept);
   return {...latest, used_percent: reading.used_percent, usage_observed_at: measuredAt(reading)};
-}
-
-// pyfltr: allow-comment 枠の名前を主に、使用率は同じ行の補助の文字に下げる。値はバーのツールチップと読み上げでも得られる。
-function rowHead(heading, percentText) {
-  const head = element("div", "", "metric-row-head");
-  head.append(heading);
-  if (percentText) head.append(element("span", percentText, "metric-percent"));
-  return head;
-}
-
-function warned(prediction) {
-  return ["reached", "exhausted"].includes(prediction.kind);
-}
-
-function appendForecast(row, id, prediction, measured) {
-  const forecastLabel = measured || prediction.kind === "reached" ? forecastText(prediction) : "";
-  if (!forecastLabel) return;
-  const warning = warned(prediction);
-  const forecastNote = element("p", "", warning ? "metric-warning" : "");
-  forecastNote.append(...textWithIdentifiers(forecastLabel));
-  if (warning) {
-    forecastNote.id = `${id}-forecast`;
-    forecastNote.tabIndex = -1;
-  }
-  row.append(forecastNote);
 }
 
 function quota(window, now, id, prediction, sharedPeriod) {

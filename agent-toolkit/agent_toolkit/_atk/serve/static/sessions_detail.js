@@ -287,7 +287,8 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     const toolbarBottom = document.getElementById("session-reading").getBoundingClientRect().bottom;
     const landingMargin = Number.parseFloat(getComputedStyle(blocks[0]).scrollMarginBlockStart);
     const top = Math.ceil(Math.max(toolbarBottom, scrollerTop + landingMargin));
-    return blocks.find(block => block.getBoundingClientRect().bottom > top)?.dataset.eventIndex ?? 0;
+    // pyfltr: allow-comment 発話は間隔を空けずに並ぶため、移動先の直前の発話の下端は着地位置と小数点以下でずれうる。1px以内のずれは着地位置より上として扱う。
+    return blocks.find(block => block.getBoundingClientRect().bottom > top + 1)?.dataset.eventIndex ?? 0;
   }
   function moveToEvent(index) {
     const position = visibleEvents.findIndex(item => item.index === index ||

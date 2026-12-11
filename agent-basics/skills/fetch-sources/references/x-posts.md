@@ -1,5 +1,7 @@
 # X投稿のAPIと応答の例
 
+本書は、X投稿を`pytilpack fetch`で取得した出力では足りない時（`agent-basics:fetch-sources/SKILL.md`「X投稿の取得」に挙げた場合）に使う手順である。
+
 | 対象 | 属性またはAPI v2のパス |
 | --- | --- |
 | 通常投稿 | `status.text`（本文）、`status.created_at`（投稿日時） |

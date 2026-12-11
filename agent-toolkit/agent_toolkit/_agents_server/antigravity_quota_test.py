@@ -14,11 +14,12 @@ import time
 
 import pytest
 
-from agent_toolkit._agents_server import antigravity, cli_turn, engine_availability, session_errors
+from agent_toolkit._agents_server import antigravity, backends, cli_turn, engine_availability, manager_start, session_errors
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import state as shared_state
 from agent_toolkit._atk import candidate_exclusions, config, usage_refresh
 from agent_toolkit._common import antigravity_cli, quota_failure, unavailable_candidates, usage_observation
+from agent_toolkit._testing import isolation
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend, _manager_with_fake
 
 # agy 1.5.27のACPが`agent_message_chunk`で返した本文（2026-12-09、euryale）。 pyfltr: allow-comment
@@ -242,8 +243,9 @@ async def test_observed_exhausted_agy_group_is_not_started(
 @pytest.mark.usefixtures("agents_server_isolation")
 def test_stale_exhausted_observation_is_refreshed_before_excluding(monkeypatch: pytest.MonkeyPatch) -> None:
     """古い観測で外し続けず、取り直して回復を見たら起動を試させる。  pyfltr: allow-comment"""
+    isolation.allow_usage_refresh(monkeypatch)
     now = time.time()
-    _observe_agy(100.0, now + 86400, observed_at=now - usage_refresh.DISPLAY_REFRESH_INTERVAL_SEC - 1)
+    _observe_agy(100.0, now + 86400, observed_at=now - usage_observation.FRESH_SECONDS - 1)
     refreshed: list[bool] = []
 
     def recovered() -> list[usage_observation.QuotaWindow]:
@@ -255,3 +257,27 @@ def test_stale_exhausted_observation_is_refreshed_before_excluding(monkeypatch: 
     assert usage_refresh.antigravity_exhausted_until("claude-sonnet-5-5", now=now) is None
     assert refreshed == [True]
     assert usage_refresh.antigravity_exhausted_until(None, now=now) is None, "モデルの分からない候補は試す"
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+def test_stale_exhausted_observation_after_failed_refresh_is_judged_without_refetching(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """取得が失敗し続けても、2回目の起動は取得を待たずに直近の観測で外す。  pyfltr: allow-comment"""
+    isolation.allow_usage_refresh(monkeypatch)
+    now = time.time()
+    resets_at = now + 86400
+    _observe_agy(100.0, resets_at, observed_at=now - usage_observation.FRESH_SECONDS - 1)
+    calls: list[bool] = []
+
+    def failing() -> list[usage_observation.QuotaWindow]:
+        calls.append(True)
+        raise ValueError("Antigravityの利用枠を取得できません（終了1）")
+
+    monkeypatch.setattr(usage_refresh, "refresh_antigravity", failing)
+    for _ in range(2):
+        with pytest.raises(backends.StartCandidateUnavailable) as raised:
+            manager_start.check_antigravity_quota("claude-sonnet-5-5")
+        assert raised.value.retain_until is not None
+        assert raised.value.retain_until.timestamp() == pytest.approx(resets_at)
+    assert calls == [True]

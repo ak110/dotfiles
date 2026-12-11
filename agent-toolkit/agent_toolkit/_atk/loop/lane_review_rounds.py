@@ -83,6 +83,13 @@ def _return_evidence(session: str, body: str) -> tuple[str, str | None] | None:
             lines = header.decode("utf-8").splitlines()
         except OSError, UnicodeError, ValueError:
             return None
+    if (
+        _field(lines, "状態") != "completed"
+        or any(line.startswith(("続行できない区分:", "続行できない理由:")) for line in lines)
+        or not _OID.fullmatch(_field(lines, "レビュー開始時点"))
+        or not _field(lines, "再レビュー").startswith(("要", "不要"))
+    ):
+        return None
     review_head = _field(lines, "レビューHEAD")
     remaining = _field(lines, "未解決の指摘数")
     return (review_head, source or None) if _OID.fullmatch(review_head) and re.fullmatch(r"[0-9]{1,6}", remaining) else None
@@ -108,6 +115,8 @@ def _session_rounds(session: str, raw: dict[str, Any], inputs: Mapping[str, str]
     turn_seq = raw.get("turn_seq")
     if not info.final_responses and raw.get("status") == "failed":
         return found
+    if raw.get("status") == "failed":
+        return None
     if not _ROUND.fullmatch(initial) or type(turn_seq) is not int or turn_seq < 1:
         return None
     if len(info.final_responses) != turn_seq or any(turn != index for index, (turn, _) in enumerate(info.final_responses, 1)):
@@ -139,19 +148,25 @@ def _review_plans(value: str) -> frozenset[str]:
 
 
 def count(lane: str, reports: Sequence[lane_report.LaneReport], sessions: Sequence[tuple[str, dict[str, Any]]]) -> int | None:
-    plans = {plan for report in reports if report.phase == "plan_ready" and report.merge for plan in report.plan_files}
+    planned = [report for report in reports if report.phase == "plan_ready"]
+    plans = {plan for report in planned for plan in report.plan_files}
+    required = {plan for report in planned if report.merge for plan in report.plan_files}
     targets = {
         (report.review.head, report.review.record)
         for report in reports
         if report.phase == "integration_ready" and report.review is not None
     }
+    if not sessions and not targets and planned and all(report.merge is False for report in planned):
+        return 0
     if not plans:
-        if not sessions and not targets and any(report.phase == "plan_ready" and report.merge is False for report in reports):
-            return 0
         return None
-    observed: dict[frozenset[str], dict[int, str]] = defaultdict(dict)
-    originals: set[str] = set()
+    observed: dict[frozenset[str], set[int]] = defaultdict(set)
+    results: set[tuple[str, int, str]] = set()
+    heads: set[str] = set()
+    originals: set[tuple[str, str]] = set()
     for session, raw in sessions:
+        if raw.get("task_role") != _REVIEW_ROLE:
+            continue
         inputs = task_documents.task_prompt_inputs(raw["prompt"])
         group = _review_plans(inputs.get("計画", ""))
         if not group or not group <= plans or inputs.get("レーン識別子", lane) != lane:
@@ -160,15 +175,16 @@ def count(lane: str, reports: Sequence[lane_report.LaneReport], sessions: Sequen
         if rounds is None:
             return None
         for round_number, (head, source) in rounds.items():
-            if observed[group].setdefault(round_number, head) != head:
-                return None
-            if source is not None:
-                originals.add(source)
-    if plans != {plan for group in observed for plan in group} or any(
+            observed[group].add(round_number)
+            if source is None:
+                heads.add(head)
+                results.add((session, round_number, head))
+            else:
+                originals.add((head, source))
+    if not required <= {plan for group in observed for plan in group} or any(
         sorted(rounds) != list(range(1, len(rounds) + 1)) for rounds in observed.values()
     ):
         return None
-    heads = {head for rounds in observed.values() for head in rounds.values()}
-    if any(head not in heads and source not in originals for head, source in targets):
+    if any(head not in heads and (head, source) not in originals for head, source in targets):
         return None
-    return sum(map(len, observed.values()))
+    return len(results) + len(originals) if results or originals else None

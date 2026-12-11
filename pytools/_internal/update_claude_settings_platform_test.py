@@ -343,8 +343,8 @@ class TestDiffLogging:
         existing = {"env": {"OLD": "1"}}
         managed: dict = {}
         text = "\n".join(self._update_and_capture(tmp_path, managed, existing, caplog, removed_env_keys=("OLD",)))
-        assert "env:" in text
-        assert "→ (削除)" in text
+        assert "env: {...} (1 keys) → (削除)" in text
+        assert "env.OLD" not in text
 
     def test_no_change_logs_no_diff_rows(self, tmp_path: Path, caplog: pytest.LogCaptureFixture):
         existing = {"language": "japanese"}

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from agent_toolkit._common import commit_hook_environment
+from agent_toolkit._git import command as git_command
 from agent_toolkit._hooks import git_commit_msg
 from agent_toolkit._testing.git_repository import init_bare_repository, init_repository
 
@@ -17,6 +18,34 @@ pytestmark = pytest.mark.windows
 _TRAILER = "Co-Authored-By: テスト用モデル <noreply@example.com>"
 _BAD = f"件名\n空行のない本文\n\n{_TRAILER}"
 _GOOD = f"件名\n\n本文\n\n{_TRAILER}"
+
+
+@pytest.mark.parametrize("order", ["before", "after", "same", "error-only"])
+def test_push_retains_proven_violations_when_trailer_parse_fails(monkeypatch, capsys, order):
+    bad, unknown, base = "b" * 40, "a" * 40, "c" * 40
+    bad_msg = f"件名\n\n本文に 20261023-000000-001.md を記す。\n\n{_TRAILER}"
+    trailer = "WI: 20261023-000000-002.md"
+    messages = {
+        bad: f"{bad_msg}\n{trailer}" if order == "same" else bad_msg,
+        unknown: f"{_GOOD}\n{trailer}",
+    }
+    commits = {"before": [unknown, bad], "after": [bad, unknown], "same": [bad], "error-only": [unknown]}[order]
+
+    def run(args, *_positional, **_keywords):
+        if args[0] == "interpret-trailers":
+            raise subprocess.TimeoutExpired(args, 10)
+        outputs = {"for-each-ref": "refs/remotes/origin/main", "rev-list": "\n".join(commits), "rev-parse": bad, "config": ""}
+        stdout = messages[args[-1]] if args[0] == "log" else outputs[args[0]]
+        return subprocess.CompletedProcess(args, 0, stdout, "")
+
+    monkeypatch.setattr(git_command, "run", run)
+    refs = f"HEAD {commits[-1]} refs/heads/main {base}\n".encode()
+    assert git_commit_msg._check_push(refs, {}) == (0 if order == "error-only" else 1)  # pylint: disable=protected-access  # noqa: SLF001
+    output = capsys.readouterr().err
+    assert "pushするcommitの書式を検査できなかった" in output
+    assert ("pushを拒否した" in output) is (order != "error-only")
+    if order != "error-only":
+        assert bad[:12] in output and "作業項目のファイル名" in output
 
 
 @pytest.fixture(name="repo")

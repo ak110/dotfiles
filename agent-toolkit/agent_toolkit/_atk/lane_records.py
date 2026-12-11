@@ -572,6 +572,10 @@ def foreign_leases(record: dict[str, typing.Any], callers: frozenset[str]) -> li
     """
     notes = private_notes.default_private_notes()
     leases = _lease.current_leases(notes, allocation(record)["lane_wis"])
+    return _foreign_leases(notes, leases, callers)
+
+
+def _foreign_leases(notes: pathlib.Path, leases: dict[str, _lease.Holder], callers: frozenset[str]) -> list[str]:
     host = _lease.host_name()
     owned = {lease_id for session in callers for lease_id in _lease.held(session, notes).values()} if leases else set()
     return [
@@ -583,6 +587,24 @@ def foreign_leases(record: dict[str, typing.Any], callers: frozenset[str]) -> li
 
 def processing_wis(record: dict[str, typing.Any]) -> list[str]:
     return sorted(_lease.current_leases(private_notes.default_private_notes(), allocation(record)["lane_wis"]))
+
+
+def owned_lane_wis(record: dict[str, typing.Any], callers: frozenset[str]) -> list[str] | None:
+    """リースが1件以上あり全てを呼出元が持つレーンの割当を返す。  pyfltr: allow-comment"""
+    state, wis = lane_wi_ownership(record, callers)
+    return wis if state == "owned" else None
+
+
+def lane_wi_ownership(
+    record: dict[str, typing.Any], callers: frozenset[str]
+) -> tuple[typing.Literal["owned", "unleased", "foreign"], list[str]]:
+    """1回のリース照会で、所有・リースなし・外部所有と割当を返す。pyfltr: allow-comment"""
+    notes = private_notes.default_private_notes()
+    wis = list(allocation(record)["lane_wis"])
+    leases = _lease.current_leases(notes, wis)
+    if not leases:
+        return "unleased", wis
+    return ("foreign" if _foreign_leases(notes, leases, callers) else "owned"), wis
 
 
 OBSERVATION_HANDOFF_KEY = "observation_handoff"

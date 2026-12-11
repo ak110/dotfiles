@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 from collections.abc import Iterable, Sequence
 
@@ -42,18 +43,72 @@ _GLOBAL_OPTIONS_WITHOUT_VALUE: frozenset[str] = frozenset(
 )
 
 
+@dataclasses.dataclass(frozen=True)
+class CommitWithTimeoutArguments:
+    """`commit-with-timeout`の`--`より後の引数を分けた結果。  pyfltr: allow-comment"""
+
+    repository: str | None
+    timeout: str
+    commit_arguments: tuple[str, ...]
+
+
+def parse_commit_with_timeout(arguments: Sequence[str]) -> CommitWithTimeoutArguments | None:
+    """`commit-with-timeout`の引数を、commit先・時間上限・commitの引数に分ける。
+
+    受け付けるのは`-C <パス>`と`--timeout <秒>`（`--timeout=<秒>`）を任意の順に1回ずつ並べ、
+    `--`の後にcommitの引数を続けた形だけで、
+    それ以外はNoneを返す。実行側（`run_commit.py`）とhookが同じ関数で分け、両者が受け付ける形を一致させる。
+    pyfltr: allow-comment
+    """
+    repository: str | None = None
+    timeout: str | None = None
+    index = 0
+    while index < len(arguments):
+        token = arguments[index]
+        if token == "--":
+            if timeout is None:
+                return None
+            return CommitWithTimeoutArguments(repository, timeout, tuple(arguments[index + 1 :]))
+        if token == "-C" and repository is None and index + 1 < len(arguments):
+            repository = arguments[index + 1]
+            index += 2
+            continue
+        if token == "--timeout" and timeout is None and index + 1 < len(arguments):
+            timeout = arguments[index + 1]
+            index += 2
+            continue
+        if token.startswith("--timeout=") and timeout is None:
+            timeout = token.removeprefix("--timeout=")
+            index += 1
+            continue
+        return None
+    return None
+
+
+def git_global_options(segment: ExecutionSegment) -> tuple[str, ...] | None:
+    """Gitの呼び出しのサブコマンドより前の全体オプション。
+
+    `atk run-script commit-with-timeout`では、commit先の指定を`("-C", <パス>)`として返す（指定が無ければ空）。
+    Gitの呼び出しでなければNone。  pyfltr: allow-comment
+    """
+    parsed = git_subcommand_tokens(segment)
+    if parsed is None:
+        return None
+    tokens = segment.tokens
+    if is_atk_command(tokens):
+        parts = parse_commit_with_timeout(tokens[4:])
+        return () if parts is None or parts.repository is None else ("-C", parts.repository)
+    return tuple(tokens[1 : len(tokens) - len(parsed[1]) - 1])
+
+
 def git_subcommand_tokens(segment: ExecutionSegment) -> tuple[str, tuple[str, ...]] | None:
     if not segment.resolved or not segment.tokens:
         return None
     tokens = segment.tokens
 
     if is_atk_command(tokens) and tokens[1:4] == ("run-script", "commit-with-timeout", "--"):
-        arguments = tokens[4:]
-        if len(arguments) >= 3 and arguments[0] == "--timeout" and arguments[2] == "--":
-            return "commit", arguments[3:]
-        if len(arguments) >= 2 and arguments[0].startswith("--timeout=") and arguments[1] == "--":
-            return "commit", arguments[2:]
-        return None
+        parts = parse_commit_with_timeout(tokens[4:])
+        return None if parts is None else ("commit", parts.commit_arguments)
     if pathlib.PurePath(tokens[0]).name != "git":
         return None
     index = 1

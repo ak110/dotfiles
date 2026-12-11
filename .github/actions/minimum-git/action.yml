@@ -19,14 +19,38 @@ runs:
         root="$RUNNER_TEMP/minimum-git"
         deb_dir="$RUNNER_TEMP/minimum-git-deb"
         mkdir -p "$root" "$deb_dir"
-        # キャッシュが無いときだけ取得する。取得先の名前解決などの一時的な失敗でjob全体が失敗しないよう、
-        # 各取得先を3回まで再試行し、運営元の異なるミラーへ順に切り替える（同じファイルをsha256で検証する）。
+        # キャッシュが無いときだけ取得する。運営元の異なるミラーへ順に切り替え、同じファイルをsha256で検証する。
+        # 応答しない配信先やRetry-Afterの長い待機でjobの上限（9分）まで止まらないよう、待機をcurlに任せず、
+        # 各ミラーは30秒×2回＋待機2秒まで、全ミラーでも約3分で次のミラーか失敗へ進む。
         if [ ! -s "$deb_dir/$GIT_DEB" ]; then
-          for base in http://azure.archive.ubuntu.com/ubuntu http://archive.ubuntu.com/ubuntu https://mirrors.edge.kernel.org/ubuntu; do
-            if curl -sSfL --retry 3 --retry-all-errors --retry-delay 5 -o "$deb_dir/$GIT_DEB" "$base/pool/main/g/git/$GIT_DEB"; then
-              break
-            fi
+          mirrors=(http://azure.archive.ubuntu.com/ubuntu http://archive.ubuntu.com/ubuntu https://mirrors.edge.kernel.org/ubuntu)
+          tried=()
+          fetched=false
+          for base in "${mirrors[@]}"; do
+            url="$base/pool/main/g/git/$GIT_DEB"
+            for attempt in 1 2; do
+              curl_status=0
+              http_status=$(curl --disable -sSfL --connect-timeout 10 --max-time 30 -o "$deb_dir/$GIT_DEB" --write-out '%{http_code}' "$url") || curl_status=$?
+              if [ "$curl_status" -eq 0 ]; then
+                fetched=true
+                break 2
+              fi
+              tried+=("$url（HTTP ${http_status:-000}、curl $curl_status）")
+              # 名前解決・接続・時間切れ・一時的な応答だけ同じミラーで再試行し、それ以外は次のミラーへ進む。
+              case "$curl_status:$http_status" in
+                6:*|7:*|28:*|22:408|22:500|22:502|22:503|22:504|22:522|22:524) ;;
+                *) break ;;
+              esac
+              if [ "$attempt" -lt 2 ]; then
+                sleep 2
+              fi
+            done
           done
+          if [ "$fetched" != true ]; then
+            rm -f "$deb_dir/$GIT_DEB"
+            echo "::error::最低対応Gitの資材 $GIT_DEB を全てのミラーから取得できません。試した取得先: $(printf '%s ／ ' "${tried[@]}")各ミラーの配信状態とこのstepのcurl出力を確認してください。" >&2
+            exit 1
+          fi
         fi
         echo "$GIT_DEB_SHA256  $deb_dir/$GIT_DEB" | sha256sum -c -
         dpkg -x "$deb_dir/$GIT_DEB" "$root/extract"

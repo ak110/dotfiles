@@ -3,6 +3,7 @@
 # pylint: disable=protected-access
 
 import json
+import logging
 from pathlib import Path
 
 import pytest
@@ -363,3 +364,71 @@ def test_run_removes_only_distributed_cron_permissions(tmp_path: Path, monkeypat
     mod.run()
 
     assert json.loads(settings_path.read_text(encoding="utf-8"))["permissions"]["allow"] == [*user_rules, "Read"]
+
+
+class TestStripModelAutoCompactWindow:
+    def test_run_removes_numeric_and_auto_overrides_and_keeps_others(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        settings_path = _setup_run_paths(tmp_path, monkeypatch, {"autoCompactWindow": 500000})
+        existing = {
+            "autoCompactWindow": 400000,
+            "language": "japanese",
+            "modelSettings": {
+                "claude-opus-5-5": {"autoCompactWindow": 400000},
+                "claude-sonnet-5-5": {"autoCompactWindow": "auto", "effortLevel": "high"},
+                "claude-haiku-5-5": {"effortLevel": "low"},
+            },
+        }
+        settings_path.write_text(json.dumps(existing, ensure_ascii=False), encoding="utf-8")
+
+        with caplog.at_level(logging.INFO, logger="pytools._internal.update_claude_settings"):
+            mod.run()
+
+        assert json.loads(settings_path.read_text(encoding="utf-8")) == {
+            "autoCompactWindow": 500000,
+            "language": "japanese",
+            "modelSettings": {
+                "claude-sonnet-5-5": {"effortLevel": "high"},
+                "claude-haiku-5-5": {"effortLevel": "low"},
+            },
+        }
+        text = "\n".join(caplog.messages)
+        assert "modelSettings.claude-opus-5-5.autoCompactWindow: 400000 → (削除)" in text
+        assert 'modelSettings.claude-sonnet-5-5.autoCompactWindow: "auto" → (削除)' in text
+
+    def test_run_removes_model_settings_emptied_by_removal(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        settings_path = _setup_run_paths(tmp_path, monkeypatch, {})
+        settings_path.write_text(
+            json.dumps({"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 400000}}}), encoding="utf-8"
+        )
+
+        mod.run()
+
+        assert json.loads(settings_path.read_text(encoding="utf-8")) == {}
+
+    def test_run_keeps_settings_without_override(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        settings_path = _setup_run_paths(tmp_path, monkeypatch, {})
+        existing = {"modelSettings": {}, "other": {"autoCompactWindow": 1}}
+        settings_path.write_text(json.dumps(existing), encoding="utf-8")
+
+        mod.run()
+
+        assert json.loads(settings_path.read_text(encoding="utf-8")) == existing
+
+    def test_claude_json_is_not_touched(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        _setup_run_paths(tmp_path, monkeypatch, {})
+        config_path = tmp_path / "claude.json"
+        existing = {"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 400000}}}
+        config_path.write_text(json.dumps(existing), encoding="utf-8")
+
+        mod.run()
+
+        assert json.loads(config_path.read_text(encoding="utf-8")) == existing

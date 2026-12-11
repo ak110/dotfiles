@@ -275,9 +275,10 @@ async def test_session_details_open_run_skill_goal(screen_harness: _ScreenHarnes
     await _show_all_events(page)
     expect = playwright.async_api.expect
     initial = page.locator("#detail .kind-injected[open]")
+    await expect(initial.locator(":scope > pre")).to_have_count(1)
     await expect(initial.locator(":scope > pre")).to_contain_text("工程を完遂する")
-    await expect(initial.locator(":scope > pre")).not_to_contain_text("<atk-auto")
-    await expect(initial.locator(".event-payload pre")).to_be_hidden()
+    await expect(initial.locator(":scope > pre")).to_contain_text("<atk-auto")
+    await expect(initial.locator("details")).to_have_count(0)
     await expect(page.locator("#detail .kind-injected:not([open])")).to_have_count(1)
     if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
         await page.screenshot(path=Path(directory) / f"007-{engine}.png")

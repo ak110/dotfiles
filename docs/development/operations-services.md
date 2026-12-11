@@ -52,6 +52,7 @@
    developでは公開コミットのプラグインのバージョンに、対象コミットまでのコミット数を第4成分として加えた開発バージョンを使う。
 3. 今回の公開系統を追跡する認可済みのホストに限り、そのホストの接続規範に従って `update-dotfiles` を実行する（Windowsへの書き込みは非昇格）。
    初回・再開とも、対象checkoutで追跡先remoteへの `git fetch` が成功し、追跡refを更新したことを確かめてから `update-dotfiles --published-head <検収済み公開OID>` を実行する。
+   sthenoでのfetchもGitHubへ認証して接続するため、接続規範（`ssh-peer-hosts.local.md`）のとおり `ssh-unelevated` で行い、失敗しても昇格したSSHへ振り替えない。
    この指定は取得済みの追跡先がそのOIDを含む（同じか子孫の）場合に、cleanな作業ツリーを固定OIDまでfast-forwardして反映し、それより後のcommitは取り込まない。
    process-loopは統合のたびにpushするため、追跡先が先へ進んでいても、CIと必要なリリースを検収した途中のOIDを公開OIDにできる。
    公開中の配布物が公開OIDより新しい版（公開OIDの子孫から作った版）なら、配布物を古い版へ戻さず、理由を案内して終了0とする。
@@ -121,23 +122,41 @@ CLIが配布物別の隔離領域を選ぶ場合は、その領域と稼働プ�
 再起動の終了コードやHTTP 200だけでは反映を確認できない。
 各段階の結果と未完了の操作を記録し、失敗した時は成功済みのpush・リリースをやり直さず未完了段階から再開する。
 
-### 画面で稼働中のバージョンを確認する
+### 端末で稼働中のバージョンを確認する
 
-dotfilesのcheckoutから起動した `atk serve` では、公開されたバージョンで稼働していないサービスを画面上部に表示する。
-`agents_server` の表示は共有領域についてのもので、CLIの隔離領域は対象にしない。
-公開されたバージョンはcheckoutが追跡するoriginのブランチから取得する。
-未公開のローカルコミットは比較に使わない。
-画面の再確認ボタンを押すか画面を開き直すと再照会し、一致すれば表示が消える。
-GitコミットのOIDを比較し、表示には配布バージョン（developの例: `2.317.0.1234`）を使ってOIDは出さない。
-公開先に接続できないなどで比較に必要な公開OIDまたは配布情報を取得できなければ「バージョンを取得できません」と表示する。
-`atk serve` は公開コミットを特定できても、そのオブジェクトがローカルになければ公開側を「配布バージョン不明」と表示する。
-稼働中と公開側の対象が一致しなければ、状態は「不一致（未反映）」のままになる。
-`agents_server` は公開コミットを特定できても、そのオブジェクトがローカルになければ「公開commitが未取得」と公開コミットの短縮OIDを表示し、接続できない場合の「バージョンを取得できません」と分ける。
-日常の端末確認も `atk serve versions` を使う。
-「公開commitが未取得」の時は、`atk serve versions` が示すとおりcheckoutで `git fetch origin` を実行して公開済みの更新を取り込み、同じコマンドで再確認する。
-読み取りでは暗黙に取得しない（`GIT_NO_LAZY_FETCH=1`）。
-公開先や稼働サービスに接続できない場合は、ネットワーク・`update-dotfiles logs`・サービスの稼働状態を確認する。
-サービスの運用担当は公開後の案内で、この表示と再確認の操作を必要なユーザーへ伝える。
+日常の確認と再照会には `atk serve versions` を使う。
+`atk serve` と共有の `agents_server` の稼働版を、dotfilesのcheckoutが追跡するorigin上のブランチと比べる。
+未公開のローカルコミットやCLIの隔離領域は比較の対象にしない。
+
+公開コミットを特定できてもローカルに取得していない場合がある。
+共有の `agents_server` の照合では「公開commitが未取得」と表示されることがある。
+`atk serve` が「公開OIDを含むか確認できません」と表示しても、完全OIDが出力されるとは限らない。
+公開時の検収なら `--published` に渡した完全OIDを使う。
+日常照会では、先に `atk serve versions` が選ぶcheckoutを確かめる。
+`~/dotfiles` に `libexec/update_dotfiles.py` があればそこを使い、無ければ実行している `atk` のコードを置くdotfilesのcheckoutを使う。
+どちらも特定できない場合や、現在の作業場所が別のcheckoutの場合は、現在の作業場所で代用しない。
+選んだcheckoutで `git symbolic-ref HEAD` が返すrefを次のコマンドに渡し、上流のremoteと完全refを確かめる。
+
+```sh
+git for-each-ref --format='%(upstream:remotename) %(upstream:remoteref)' <現在の完全ref>
+git ls-remote --exit-code --refs origin <確認した上流の完全ref>
+```
+
+上流が `origin` のブランチなら、2番目の出力で完全refが一致する行のOIDを使う。
+接続失敗や、上流・公開OIDを特定できない時は照会不能として区別する。
+公開OIDを得たら対象のcheckoutで次を確かめる。
+
+- `git cat-file -e '<公開OID>^{commit}'` でそのコミットがあるかを見る。
+  暗黙の取得を避けるには `GIT_NO_LAZY_FETCH=1` を設定する。
+- commitが未取得なら `git fetch origin` で取得し、同じバージョン照会を再実行する。
+- commitを読めても履歴の包含を判定できなければ、照会不能として扱い、対象のcheckoutと追跡系統を確かめる。
+
+照会時にコミットは暗黙に取得しない（`GIT_NO_LAZY_FETCH=1`）。
+エージェントがsthenoで`git ls-remote`・`git fetch`と、公開OIDを渡さない`atk serve versions`（originを照会する）を実行する時は、上の反映と同じく `ssh-unelevated` を使い、失敗しても昇格したSSHへ振り替えない。
+公開先や稼働サービスに接続できない場合は、ネットワーク、`update-dotfiles logs`、サービスの稼働状態を確認する。
+照会できなければ、不一致とも反映済みとも判定しない。
+
+公開時の検収では、[公開単位ごとの反映と稼働中のバージョンの確認](#公開単位ごとの反映と稼働中のバージョンの確認)に従い、公開コミットの完全OIDとホストの追跡系統を明示する。
 
 ## process-loopのサービス化
 

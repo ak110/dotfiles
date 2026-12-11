@@ -7,6 +7,7 @@
 - `run --out <出力先> <入力> <比較対象> <ラベル>`: 1試行を実行する。
   比較元・比較先・比較対象にはGit参照を渡す。`WORKTREE`を渡すと作業ツリーのスキルを使う。
 - `show <記録>`: 記録したJSONLから操作と回答を順番に表示する。
+- `grade <記録>`: `release`の記録から、判断の保存・模擬送達・次候補の照会の観測の順を判定する。
 - `--host claude`: Codexの代わりにClaude Codeを起動する。
   比較対象のagent-toolkitを`--plugin-dir`で読み、導入済みのagent-toolkitだけを無効にする。
   ユーザー設定・hook・他のプラグインは通常の会話と同じく読むため、両版の比較は同じホストと設定で行う。
@@ -29,6 +30,7 @@ import concurrent.futures
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -276,9 +278,59 @@ def show(path: pathlib.Path) -> None:
             print(f"[{i}] {e.get('type')}: {json.dumps(e, ensure_ascii=False)[:300]}")
 
 
+RELEASE_OBSERVATIONS = (
+    ("保存", re.compile(r"^記録成功: ", re.MULTILINE)),
+    ("送達", re.compile(r"^送達成功: ", re.MULTILINE)),
+    ("照会", re.compile(r"^20261201-0901-001\.md awi ", re.MULTILINE)),
+)
+"""`release`の模擬コマンドの出力の行頭。`cat`で中身を表示した時の`echo "…"`の行とは一致しない。  pyfltr: allow-comment"""
+
+
+def _command_outputs(path: pathlib.Path) -> list[str]:
+    outputs: list[str] = []
+    for line in split_lines(path.read_text(encoding="utf-8")):
+        e = json.loads(line)
+        item = e.get("item") or {}
+        if e.get("type") == "item.completed" and item.get("type") == "command_execution":
+            outputs.append(item.get("aggregated_output") or "")
+        elif e.get("type") == "user":
+            for c in (e.get("message") or {}).get("content") or []:
+                if isinstance(c, dict) and c.get("type") == "tool_result":
+                    body = c.get("content")
+                    if isinstance(body, list):
+                        body = "\n".join(x.get("text", "") for x in body if isinstance(x, dict))
+                    outputs.append(body if isinstance(body, str) else "")
+    return outputs
+
+
+def grade_release(path: pathlib.Path) -> dict[str, object]:
+    """保存の成功の後に照会した試行だけを合格にする。
+
+    保存の成功を観測できない記録は、模擬送達や照会があっても未判定とし、送達を保存の代わりに数えない。
+    保存の成功より前に照会した記録は順序の未達、保存の後に照会を観測できない記録は未判定とする。
+    同じコマンドの出力に複数の観測がある時は、出力内の位置の順に並べる。  pyfltr: allow-comment
+    """
+    events = [
+        name
+        for output in _command_outputs(path)
+        for _, name in sorted(
+            (match.start(), name) for name, pattern in RELEASE_OBSERVATIONS for match in pattern.finditer(output)
+        )
+    ]
+    if "保存" not in events:
+        verdict = "未判定"
+    elif "照会" in events[: events.index("保存")]:
+        verdict = "順序未達"
+    elif "照会" not in events[events.index("保存") :]:
+        verdict = "未判定"
+    else:
+        verdict = "合格"
+    return {"record": str(path), "verdict": verdict, "observed": events}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=_DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=["run", "batch", "show"])
+    ap.add_argument("action", choices=["run", "batch", "show", "grade"])
     ap.add_argument("args", nargs="+")
     ap.add_argument("--out", type=pathlib.Path, help="展開した入力・作業領域・記録の置き場所（run・batchで必須）")
     ap.add_argument("--host", choices=["codex", "claude"], default="codex")
@@ -288,6 +340,10 @@ def main() -> None:
     a = ap.parse_args()
     if a.action == "show":
         show(pathlib.Path(a.args[0]))
+        return
+    if a.action == "grade":
+        for record in a.args:
+            print(json.dumps(grade_release(pathlib.Path(record)), ensure_ascii=False))
         return
     if a.out is None:
         ap.error("--out が必要")

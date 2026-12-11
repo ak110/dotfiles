@@ -46,5 +46,5 @@ run = [
     "prek install -c .pre-commit-config.yaml",
     "git config --local commit.template .gitmessage",
     # 自作のpyfltr・pytilpackは公開直後のバージョンを使うため公開待機から除く。uv tool installはpyproject.tomlの[tool.uv]を読まないため引数で渡す。
-    "uv tool install --exclude-newer-package pyfltr=false --exclude-newer-package pytilpack=false --editable .",
+    "uv tool install --exclude-newer-package pyfltr=false --exclude-newer-package pytilpack2=false --editable .",
 ]

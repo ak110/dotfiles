@@ -1,4 +1,4 @@
-"""push前後の実行ID差分でCI通過確認を待機する補助スクリプト。
+"""push前後の実行ID差分でCI通過確認を待機する補助スクリプト。 pyfltr: allow-comment
 
 push前に対象repository・destination ref・source refから解決したcommit SHAの実行IDをbaselineへ保存し、push後は
 GitHub ActionsまたはGitLab CIの実行一覧からbaselineに存在しないIDだけを待機する。
@@ -6,7 +6,8 @@ GitHub ActionsまたはGitLab CIの実行一覧からbaselineに存在しないI
 境界条件（run未登録・コマンド失敗・登録遅延・cancelled後の後続run追跡・タイムアウト・シグナル）を明示的に扱う。
 未報告の失敗を検出し未終了が残る場合は6を返す。同じbaselineまたは--failure-recordで再開すると、
 既報の失敗では返らず残りを待つ。全体終了では全失敗を出力し、成功0・失敗1を返す。
-GitLab CI Lintで対象commit・refのパイプライン非生成を確定した場合は8（CI実行対象外）を返す。
+GitLabは実行IDを指定すれば、その実行と子を待つ。
+CI Lintでpushの非生成が確定し、対象の実行が無い場合は8（CI実行対象外）を返す。
 `agent-toolkit:publish-changes/references/ci.md`から参照される。
 """
 
@@ -190,7 +191,16 @@ def _main(argv: list[str] | None) -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--write-baseline", type=pathlib.Path, metavar="PATH", help="push前の実行IDを保存するJSONパス")
     mode.add_argument("--baseline", type=pathlib.Path, metavar="PATH", help="push前に保存したbaseline JSONパス")
-    mode.add_argument("--wait-sha", type=_full_sha, help="baselineを使わず全実行を待つ完全長commit SHA")
+    mode.add_argument(
+        "--wait-sha",
+        type=_full_sha,
+        help="baselineを使わず待つ完全長commit SHA。--pipeline-idを併用する場合は指定の実行とその子だけを待つ",
+    )
+    parser.add_argument(
+        "--pipeline-id",
+        type=int,
+        help="今回の明示起動に対応するGitLabの実行ID。初回の誤指定が確認できた場合は、新しい待機記録か固定前のbaselineを使う",
+    )
     parser.add_argument(
         "--failure-record",
         type=pathlib.Path,
@@ -255,6 +265,8 @@ def _main(argv: list[str] | None) -> int:
         help="全runがcancelledの場合に、push先のref（--ref）の先端までの後続commitで実行されたrunの成功を追跡する",
     )
     args = parser.parse_args(argv)
+    if args.pipeline_id is not None and (args.pipeline_id <= 0 or args.write_baseline is not None):
+        parser.error("--pipeline-idには待機するGitLabの正の実行IDを指定してください")
     if args.wait_sha is not None and args.sha is not None:
         parser.error("--wait-shaと--shaは同時に指定できません")
     if args.failure_record is not None and args.wait_sha is None:
@@ -300,6 +312,19 @@ def _main(argv: list[str] | None) -> int:
         return _finish(
             EXIT_GH_ERROR, "ホストを含む `--repo` を指定し、必要なら `--forge github` または `--forge gitlab` を明示する"
         )
+    pinned = baseline.pipeline_id if baseline is not None else None
+    if pinned is not None and args.pipeline_id is not None and pinned != args.pipeline_id:
+        parser.error(
+            "待機記録の実行IDは変更できません。初回の誤指定と確認した場合に限り、"
+            "新しい--failure-recordか、実行IDを固定する前に保存した--baselineで始め直してください"
+        )
+    if (
+        args.pipeline_id is not None
+        and forge != "gitlab"
+        or (args.pipeline_id is not None or pinned is not None)
+        and args.follow_cancelled
+    ):
+        parser.error("--pipeline-idはGitLabの元の待機対象と同じ値を指定し、--follow-cancelledと組み合わせない")
     token = _INFERRED_GITLAB_HOST.set(forge == "gitlab" and inferred_from is not None)
     try:
         return _run_wait(args, forge, baseline, inferred_from)
@@ -355,7 +380,14 @@ def _run_wait(args: argparse.Namespace, forge: str, baseline: CiBaseline | None,
                     raise RunListError("--wait-shaの記録にbaselineの除外runが含まれている")
             else:
                 baseline = CiBaseline(
-                    forge, args.repo, args.ref, args.source_ref, args.wait_sha, frozenset(), inferred_from=inferred_from
+                    forge,
+                    args.repo,
+                    args.ref,
+                    args.source_ref,
+                    args.wait_sha,
+                    frozenset(),
+                    inferred_from=inferred_from,
+                    pipeline_id=args.pipeline_id,
                 )
                 if record_path is not None:
                     _write_baseline(record_path, baseline)
@@ -400,6 +432,16 @@ def _wait_from_record(args: argparse.Namespace, baseline: CiBaseline, path: path
         if path is not None:
             _write_baseline(path, dataclasses.replace(baseline, reported_failures=frozenset(reported)))
 
+    if args.pipeline_id is not None and baseline.pipeline_id is None:
+        if args.pipeline_id in baseline.run_ids:
+            return _finish(EXIT_GH_ERROR, "baselineの取得後に起動した実行のIDを指定する")
+        baseline = dataclasses.replace(baseline, pipeline_id=args.pipeline_id)
+        if path is not None:
+            try:
+                _write_baseline(path, baseline)
+            except OSError as exc:
+                print(f"[wait_ci] 待機記録の準備に失敗: {exc}", file=sys.stderr)
+                return _finish(EXIT_GH_ERROR, "対象に一致する書込可能な待機記録を指定して再実行する")
     with _failed_tests.enabled(args.repo, _failure_log_dir(path)):
         return wait_for_ci(
             baseline.sha,
@@ -412,6 +454,7 @@ def _wait_from_record(args: argparse.Namespace, baseline: CiBaseline, path: path
             ref=args.ref,
             baseline_ids=baseline.run_ids,
             forge=baseline.forge,
+            pipeline_id=baseline.pipeline_id,
             reported_failures=baseline.reported_failures,
             save_failures=save if path is not None else None,
         )

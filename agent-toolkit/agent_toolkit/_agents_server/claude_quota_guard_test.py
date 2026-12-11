@@ -12,6 +12,7 @@ from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk import config_settings as atk_config_settings
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import claude_quota_guard, runtime_environment, usage_settings
+from agent_toolkit._testing import isolation
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -131,6 +132,49 @@ def test_claude_guard_uses_recent_credit_shortage_for_same_configuration(tmp_pat
             manager_start.check_claude_quota("execute")
     finally:
         api_credits.clear()
+
+
+_STALE_NOW = 2_000_000_000 + int(claude_quota_guard.STALE_SECONDS) + 60
+
+
+def test_claude_guard_after_failed_refresh_judges_without_refetching(monkeypatch: pytest.MonkeyPatch) -> None:
+    """取得が失敗し続けても、2回目の起動は取得を待たずに直近の観測で判定する。  pyfltr: allow-comment"""
+    isolation.allow_usage_refresh(monkeypatch)
+    _record_claude_weekly(monkeypatch, percent=100.0, remaining_seconds=86400)
+    monkeypatch.setattr(time, "time", lambda: _STALE_NOW)
+    calls: list[str] = []
+
+    def failing(role: str) -> None:
+        calls.append(role)
+        raise ValueError("/usageが終了1で失敗した")
+
+    monkeypatch.setattr(manager_start, "_fetch_claude_quota", failing)
+    for _ in range(2):
+        with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
+            manager_start.check_claude_quota("execute")
+    assert calls == ["delegate"]
+
+
+@pytest.mark.parametrize(("refreshed", "blocked"), [(20.0, False), (100.0, True)])
+def test_claude_guard_judges_the_refreshed_observation(
+    monkeypatch: pytest.MonkeyPatch, refreshed: float, blocked: bool
+) -> None:
+    isolation.allow_usage_refresh(monkeypatch)
+    _record_claude_weekly(monkeypatch, percent=100.0, remaining_seconds=86400)
+    monkeypatch.setattr(time, "time", lambda: _STALE_NOW)
+    calls: list[str] = []
+
+    def fetch(role: str) -> None:
+        calls.append(role)
+        _record_claude_weekly(monkeypatch, percent=refreshed, remaining_seconds=86400 - 360, now=_STALE_NOW)
+
+    monkeypatch.setattr(manager_start, "_fetch_claude_quota", fetch)
+    if blocked:
+        with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
+            manager_start.check_claude_quota("execute")
+    else:
+        manager_start.check_claude_quota("execute")
+    assert calls == ["delegate"]
 
 
 def test_claude_five_hour_forecast_over_limit_does_not_block_with_weekly_headroom(monkeypatch: pytest.MonkeyPatch) -> None:
