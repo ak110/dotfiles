@@ -1,4 +1,6 @@
 import argparse
+import hashlib
+import json
 import pathlib
 
 import pytest
@@ -29,7 +31,7 @@ from agent_toolkit._atk import run_script
         ("原本にない引用", 1),
         ("別HEAD", 1),
         ("固定対象変更", 1),
-        ("局所修正", 2),
+        ("局所修正の管理表なし", 1),
     ],
 )
 def test_origin_acceptance_defers_only_matching_units(
@@ -94,7 +96,7 @@ def test_origin_acceptance_defers_only_matching_units(
     ]
     if case not in {"通常採用", "通常採用句点"}:
         argv.append("--pending-observation")
-    if case == "局所修正":
+    if case == "局所修正の管理表なし":
         argv.extend(["--local-fix", str(table), "1", "--adoption-head", "a" * 40])
     original_result = report.read_bytes()
     request = argparse.Namespace(script_name="check-exec-review-origin", script_args=argv)
@@ -117,3 +119,96 @@ def test_raw_adoption_checks_head_without_condition_table(tmp_path: pathlib.Path
     )
     args = [str(report), str(original), "--review-head", head]
     assert run_script.dispatch(argparse.Namespace(script_name="check-exec-review-origin", script_args=args)) == expected
+
+
+@pytest.mark.parametrize(
+    ("case", "diagnostic"),
+    [
+        ("both", ""),
+        ("clause-proof-missing", "達成していない条項: 3"),
+        ("wrong-digest", "契約・HEADが異なる"),
+        ("wrong-clause", "契約・HEADが異なる"),
+        ("wrong-wi", "契約・HEADが異なる"),
+        ("wrong-head", "契約・HEADが異なる"),
+        ("wrong-proof-label", "条項の検証記録が無い"),
+        ("no-original-clause", "条項の判定行の過不足"),
+        ("duplicate-original-clause", "条項の判定行の過不足"),
+        ("review-required", "再レビュー不要"),
+        ("unanswered", "未応答"),
+        ("adopt", "達成していない条項: 3"),
+    ],
+)
+def test_pending_observation_with_accepted_local_condition_and_clause(tmp_path, capsys, case, diagnostic):
+    original = tmp_path / "20261201-113807-001.md"
+    report = tmp_path / "review.md"
+    contract = tmp_path / "contract.md"
+    verification = tmp_path / "verification.md"
+    findings = tmp_path / "findings.tsv"
+    name = original.name
+    head, repaired = "a" * 40, "b" * 40
+    steps = ["修正した入口で確認する。", "配布してから確認する。"]
+    original.write_text(f"# 受入\n\n## 完成条件\n\n1. {steps[0]}\n2. {steps[1]}\n", encoding="utf-8")
+    table = (
+        "| WI | 条件番号 | 区分 | 内容 | 出典 |\n"
+        "| --- | --- | --- | --- | --- |\n"
+        f"| {name} | 1 | 補足条件 | {steps[0]} | 完成条件1 |\n"
+        f"| {name} | 2 | 補足条件 | {steps[1]} | 完成条件2 |\n"
+        "\n## 条項3\n\n修正した利用ガイドから入口へ進める。\n"
+    )
+    contract.write_text(table, encoding="utf-8")
+    digest = hashlib.sha256(table.encode()).hexdigest()
+    clause = "条項3: 未達 — 根拠: 入口が説明されていない\n"
+    recheck = "要（別の結果を検収する）" if case == "review-required" else "不要（評価の前提は同じ）"
+    report.write_text(
+        f"レビューHEAD: {head}\n前回確認版HEAD: なし\n再レビュー: {recheck}\n"
+        f"{name} 完成条件1: 未達 — 根拠: 操作不能\n"
+        f"{name} 完成条件2: 根拠不足 — 根拠: 公開後: 公開担当が配布後に確かめる\n"
+        + clause
+        * (0 if case == "no-original-clause" else 2 if case == "duplicate-original-clause" else 1),
+        encoding="utf-8",
+    )
+    label = f"{name} 条項3 契約 {digest}"
+    row_label = {
+        "wrong-digest": label.replace(digest, "0" * 64),
+        "wrong-clause": label.replace("条項3", "条項2"),
+        "wrong-wi": label.replace(name, "20261201-113807-002.md"),
+    }.get(case, label)
+    proof_label = label.replace("条項3", "条項2") if case == "wrong-proof-label" else label
+    verification.write_text(
+        f"検証HEAD: {repaired}\n{name} 完成条件1: 修正後の操作が成功した\n{proof_label}: ガイドの案内から起動できた\n",
+        encoding="utf-8",
+    )
+    rows = f"受理した完成条件: {name} 完成条件1 @ {repaired} — {verification}"
+    if case != "clause-proof-missing":
+        clause_head = head if case == "wrong-head" else repaired
+        rows += f"\n受理した条項: {row_label} @ {clause_head} — {verification}"
+    findings.write_text(
+        "\t".join(
+            json.dumps(cell, ensure_ascii=False)
+            for cell in ("1", "exec-review", "入口", "未達", "仕様", "" if case == "unanswered" else rows, "")
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    argv = [
+        str(report),
+        str(original),
+        "--review-head",
+        head,
+        "--review-contract",
+        str(contract),
+        "--local-fix",
+        str(findings),
+        "1",
+        "--adoption-head",
+        repaired,
+    ]
+    if case != "adopt":
+        argv.append("--pending-observation")
+    source = report.read_bytes()
+    request = argparse.Namespace(script_name="check-exec-review-origin", script_args=argv)
+    status = run_script.dispatch(request)
+    output = capsys.readouterr()
+    assert status == bool(diagnostic), output.err
+    assert diagnostic in output.err
+    assert report.read_bytes() == source

@@ -12,6 +12,7 @@
 | --- | --- |
 | 製品の`atk serve`を合成データで隔離起動する | 空のディレクトリを先に作り、`uv run --frozen python -m agent_toolkit._testing.serve_browser_manual cli <その空のディレクトリの絶対パス> --port <空きポート>`。`http://127.0.0.1:<空きポート>/`を開く。中身のあるディレクトリは拒否される |
 | 製品のCLIを通さず、画面の試験と同じ試験用アプリを合成データで起動する | 同コマンドの `cli` を `fixture` にした形式（空のディレクトリの要件と確認先は同じ）。2台目のホストは応答を合成し、`ssh`は記録して失敗する代わりに置き換えるため、起動ログに接続の失敗が出る |
+| 短い表示の観測（共有の実行枠を待たない） | 上の`fixture`の形式で起動し、`uv run --frozen playwright screenshot --viewport-size 390,844 --wait-for-timeout 2000 http://127.0.0.1:<空きポート>/<画面のパス> <保存先.png>`で撮る。操作を伴う観測は同じ起動先へPlaywrightのスクリプトから接続する。必須の画面試験（`-m browser`）の代わりにはしない |
 | Chromiumとシステム依存、Ubuntu/Debian用PowerShell | `make setup-browser`、 `make setup-pwsh`（端末所有者向け） |
 | ブラウザーバイナリ | `~/.cache/ms-playwright` |
 | Trace Viewer | `uv run --frozen playwright show-trace <trace.zipの絶対パス>` |
@@ -22,3 +23,15 @@
 `atk serve`は静的資産（`agent-toolkit/agent_toolkit/_atk/serve/static/`）を起動時に読み込むため、資産を変えたら描画を確かめる前に手動の起動を止めて起動し直す。
 
 ローカルの失敗証拠はmanaged-tempの保持期限内、CIではブラウザー失敗証拠のartifactにある。
+
+CIの画面試験（`browser-e2e`）の失敗をCIと同じコンテナーで再現する時は、`docs/development/development.md`「CI環境のDocker再現検証」の起動形（`--entrypoint bash --user root`、読み取り専用の複製元と専用ボリューム）を使う。
+画面試験では、CIのjob（`.github/workflows/ci.yaml`の`browser-e2e-shards`）に合わせて`--init`と`--env PYTHONDEVMODE=1 --env UV_FROZEN=1 --env UV_PYTHON=3.15`を加える。
+コンテナー内の準備は`.github/actions/ci-browser-e2e/action.yml`の手順と同じである。
+複製の後に`apt-get update`、`apt-get install -y --no-install-recommends make`、`uv sync --all-groups --all-extras`、`make setup-browser`を実行する。
+個別の試験を確かめる時は、`uv run pytest -m browser <試験ファイル> -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin`で実行する。
+`addopts`を空にしないと既定の並列実行が残り、コンテナー内では起動準備が時間切れで失敗することがある。
+CIの制限は2段あり、試験ごとの上限（`PYTEST_TIMEOUT=90`秒）と、jobごとの上限（`browser-e2e-shards`の`timeout-minutes: 16`）である。
+試験単位の時間切れや分割に関わる失敗は、`ci-browser-e2e/action.yml`の「ブラウザーE2E」と同じ条件で再現する。
+`--env PYTEST_TIMEOUT=90`を加え、対象を`agent-toolkit/agent_toolkit/_atk/serve`全体にして、失敗したjobの`--test-shard=<番号>/2`を付ける。
+個々の試験は90秒未満でもjob全体が16分を超えて取り消された場合は、この再現では同じ条件にならない。
+CIのjobのログで、準備の各段と試験の所要、最後に動いていた試験を確かめ、手元では同じ分割の合計所要を測って比べる。

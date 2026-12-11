@@ -377,6 +377,8 @@
 #process-loop-intervene-form, #process-loop-intervene-fields:not([hidden]) { display: grid; gap: var(--space-2); }
 #process-loop-intervene-form :is(p, label) { margin: 0; }
 #process-loop-intervene-form label { font-weight: var(--weight-label); }
+.process-loop-intervene-option { display: flex; align-items: center; gap: var(--space-1); }
+#process-loop-intervene-form .process-loop-intervene-option label { font-weight: normal; }
 /* pyfltr: allow-comment 狭い画面では要点の文字を小さくし、最初の表示で発話の本文を読める高さに抑える。 */
 @media (width <= 30rem) {
   #process-loop-status .process-loop-status-tools { gap: var(--space-2); margin-inline-start: var(--space-2); }

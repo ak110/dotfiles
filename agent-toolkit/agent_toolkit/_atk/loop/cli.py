@@ -235,33 +235,41 @@ def _said_at(value: str) -> float:
     return (stamp if stamp.tzinfo is not None else stamp.astimezone()).timestamp()
 
 
-def _tell_record(args: argparse.Namespace) -> dict[str, object] | str:
-    """`tell`の伝言の記録。指定の誤りは理由の文字列を返す。  pyfltr: allow-comment"""
+def tell_record(
+    text: str | None,
+    *,
+    note: str | None = None,
+    said_at: str | None = None,
+    keep: bool = False,
+    release: str | None = None,
+    replace: str | None = None,
+) -> dict[str, object] | str:
+    """`tell`の伝言の記録。指定の誤りは理由の文字列を返す。CLIとatk serveの画面が同じ形で作る。  pyfltr: allow-comment"""
     record: dict[str, object] = {"at": time.time()}
-    text = (args.text or "").strip()
-    note = (args.note or "").strip()
-    if args.release is not None:
-        if text or note or args.said_at or args.keep:
+    text = (text or "").strip()
+    note = (note or "").strip()
+    if release is not None:
+        if text or note or said_at or keep:
             return "取り消しには本文や他の指定を渡さない"
-        record["release"] = args.release
+        record["release"] = release
         return record
     if not text and not note:
         return "伝える本文が空"
-    if not text and (args.keep or args.said_at or args.replace):
+    if not text and (keep or said_at or replace):
         return "注記だけの伝言には--keep・--said-at・--replaceを渡さない"
     if text:
         record["text"] = text
     if note:
         record["note"] = note
-    if args.said_at:
+    if said_at:
         try:
-            record["said_at"] = _said_at(args.said_at)
+            record["said_at"] = _said_at(said_at)
         except ValueError:
-            return f"時刻を読めない: {args.said_at}（--said-atにISO 8601の時刻、例: 2026-12-07T11:19を渡す）"
-    if args.keep:
+            return f"時刻を読めない: {said_at}（--said-atにISO 8601の時刻、例: 2026-12-07T11:19を渡す）"
+    if keep:
         record["keep"] = True
-    if args.replace is not None:
-        record["replaces"] = args.replace
+    if replace is not None:
+        record["replaces"] = replace
     return record
 
 
@@ -285,7 +293,9 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
             outcome.report_failure("配達の照会には他の指定を渡さない", next_action="--status <ID>だけを渡す")
             return USAGE_ERROR
         return _tell_status(wi_sync.ensure_environment(home), args.status)
-    record = _tell_record(args)
+    record = tell_record(
+        args.text, note=args.note, said_at=args.said_at, keep=args.keep, release=args.release, replace=args.replace
+    )
     if isinstance(record, str):
         outcome.report_failure(
             record,

@@ -435,6 +435,52 @@ def _glab_pipeline_list(repository: str, ref: str, sha: str, subprocess_timeout:
     )
     if not isinstance(payload, list) or not all(isinstance(item, dict) for item in payload):
         raise RunListError(f"glab ci list returned unexpected JSON shape: {payload!r}")
+    return _glab_expand_pipelines(repository, payload, subprocess_timeout)
+
+
+def _glab_published_pipelines(repository: str, ref: str, sha: str, subprocess_timeout: float) -> list[dict[str, Any]]:
+    target = _parse_repository(repository)
+    endpoint = (
+        f"projects/{quote(target.project_path, safe='')}/pipelines?ref={quote(_short_ref(ref), safe='')}&sha={sha}&per_page=100"
+    )
+    payload = _run_forge_json_command(
+        ["glab", "api", endpoint, "-X", "GET", "--paginate", "--output", "json"],
+        subprocess_timeout,
+        "glab api pipelines",
+        env=_glab_environment(repository),
+    )
+    if not isinstance(payload, list) or not all(
+        isinstance(item, dict)
+        and type(item.get("id")) is int
+        and item["id"] > 0
+        and item.get("sha") == sha
+        and item.get("ref") == _short_ref(ref)
+        for item in payload
+    ):
+        raise RunListError("GitLabの実行一覧が不完全か、公開先ref・SHAと異なります")
+    return payload
+
+
+def _glab_named_pipeline(
+    sha: str, *, repository: str, ref: str, pipeline_id: int, subprocess_timeout: float
+) -> list[RunRecord]:
+    payload = _glab_api(repository, f"pipelines/{pipeline_id}", subprocess_timeout, "glab api pipeline")
+    if (
+        not isinstance(payload, dict)
+        or type(payload.get("id")) is not int
+        or payload["id"] != pipeline_id
+        or type(payload.get("project_id")) is not int
+        or payload["project_id"] <= 0
+        or payload.get("sha") != sha
+        or payload.get("ref") != _short_ref(ref)
+        or "tag" in payload
+        and payload["tag"] is not ref.startswith("refs/tags/")
+    ):
+        raise RunListError(f"GitLabの実行 {pipeline_id} を公開先プロジェクト・ref・SHAに対応付けられません")
+    return _glab_expand_pipelines(repository, [payload], subprocess_timeout)
+
+
+def _glab_expand_pipelines(repository: str, payload: list[dict[str, Any]], subprocess_timeout: float) -> list[RunRecord]:
     roots = [_normalize_gitlab_pipeline(item) for item in payload]
     pipelines = list(roots)
     seen_ids = {item.get("databaseId") for item in pipelines}

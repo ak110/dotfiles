@@ -100,7 +100,7 @@ class TestBashUnquotedHeredocSubstitution:
         1.75,
         reason=("heredoc展開の拒否と非展開側の通過を、同じ公開Pre入口で検証する（Linux限定再確認のCPU合計最大0.707秒）。"),
     )
-    def test_unquoted_heredoc_substitution_warns(
+    def test_unquoted_heredoc_substitution(
         self,
         tmp_path: pathlib.Path,
         operator: str,
@@ -115,7 +115,9 @@ class TestBashUnquotedHeredocSubstitution:
             {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": "heredoc-substitution"},
             _plan_file_state_env(tmp_path),
         )
-        if expands and substitution is not None:
+        if expands and substitution is not None and substitution.startswith("\x60"):
+            assert substitution in _denial_reason(result)
+        elif expands and substitution is not None:
             assert "deny" not in result.stdout
             assert substitution in _additional_context(result)
         else:
@@ -136,15 +138,59 @@ class TestBashUnquotedHeredocSubstitution:
             pytest.param("cat <<EOF\nline\n$(date)", "$(date)", id="unterminated"),
         ],
     )
-    def test_substitution_in_nested_or_unterminated_heredoc_warns(
+    def test_substitution_in_nested_or_unterminated_heredoc(
         self, tmp_path: pathlib.Path, command: str, substitution: str
     ) -> None:
         result = _run(
             {"tool_name": "Bash", "tool_input": {"command": command}, "session_id": "heredoc-substitution-nested"},
             _plan_file_state_env(tmp_path),
         )
-        assert "deny" not in result.stdout
-        assert substitution in _additional_context(result)
+        if substitution.startswith("\x60"):
+            assert substitution in _denial_reason(result)
+        else:
+            assert "deny" not in result.stdout
+            assert substitution in _additional_context(result)
+
+    @pytest.mark.parametrize("codex", [False, True])
+    @pytest.mark.parametrize("backtick", [False, True])
+    def test_combined_command_denied_only_for_backticks(self, tmp_path, codex, backtick):
+        body = "`printf text`\n$(git rev-parse HEAD)" if backtick else "$(git rev-parse HEAD)"
+        command = f"cat > note.md <<EOF\n{body}\nEOF\nprintf done"
+        result = _run(
+            {
+                "tool_name": "exec_command" if codex else "Bash",
+                "tool_input": {"command": command},
+                **({"turn_id": "codex-turn"} if codex else {}),
+            },
+            _plan_file_state_env(tmp_path),
+        )
+        if backtick:
+            reason = _denial_reason(result)
+            assert body.splitlines()[0] in reason
+            assert "$(git rev-parse HEAD)" in reason
+            assert "ファイルの作成や連結した処理を含め" in reason
+            assert "このコマンドは全体が実行されていない" not in reason
+            assert "区切り語を引用してください" in reason
+        else:
+            assert "deny" not in result.stdout
+            assert body in _additional_context(result)
+
+    @pytest.mark.parametrize("codex", [False, True])
+    def test_oversized_block_keeps_the_scope_of_denial(self, tmp_path: pathlib.Path, codex: bool) -> None:
+        body = "\n".join(f"`printf 'sample-{index:02}-{('x' * 220)}'`" for index in range(20))
+        result = _run(
+            {
+                "tool_name": "exec_command" if codex else "Bash",
+                "tool_input": {"command": f"cat <<EOF\n{body}\nEOF"},
+                "session_id": "large-denial",
+                **({"turn_id": "codex-turn"} if codex else {}),
+            },
+            _plan_file_state_env(tmp_path),
+        )
+        reason = _denial_reason(result)
+        assert "ファイルの作成や連結した処理を含め" in reason
+        assert "呼び出し全体を実行しなかった" in reason
+        assert (reason + _additional_context(result)).count("ファイルの作成や連結した処理を含め") == 1
 
     def test_long_substitution_list_keeps_recovery_action(self, tmp_path: pathlib.Path) -> None:
         substitutions = "\n".join(f"$(printf 'sample-{index:02}-{('x' * 70)}')" for index in range(16))

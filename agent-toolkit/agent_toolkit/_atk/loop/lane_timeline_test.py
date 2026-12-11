@@ -45,6 +45,13 @@ def _session(state_root: pathlib.Path, name: str, lane: str, followups: list[str
     (directory / f"{name}.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
+def _return_body(remaining: int = 0) -> str:
+    return (
+        f"状態: completed\nレビューHEAD: {HEAD}\n未解決の指摘数: {remaining}\n"
+        f"レビュー開始時点: {HEAD}\n再レビュー: {'要' if remaining else '不要'}（テストコード）"
+    )
+
+
 def _review_session(rounds: int) -> dict:
     return {
         "prompt": f"次の文書の手順を実行せよ。\n入力:\n計画: {PLAN}\n対象HEAD: {HEAD}\nround: 1",
@@ -52,7 +59,7 @@ def _review_session(rounds: int) -> dict:
         "status": "completed",
         "turn_seq": rounds,
         "followup_prompts": [f"再レビューせよ\nround: {number}\n対象HEAD: {HEAD}" for number in range(2, rounds + 1)],
-        "final_responses": [[number, f"レビューHEAD: {HEAD}\n未解決の指摘数: 0"] for number in range(1, rounds + 1)],
+        "final_responses": [[number, _return_body()] for number in range(1, rounds + 1)],
     }
 
 
@@ -198,3 +205,59 @@ def test_no_merge_plan_distinguishes_zero_from_missing(tmp_path: pathlib.Path, m
 
     assert lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[])["review_count"] == 0
     assert lane_timeline.collect(record, record_path, NOW, {})["review_count"] is None
+
+
+def test_no_merge_review_counts_formal_results_with_one_ready_report(tmp_path, monkeypatch):
+    record, record_path = _setup(tmp_path, monkeypatch)
+    directory = lane_timeline.lane_report.reports_directory(record_path)
+    for path in directory.glob("*.json"):
+        path.unlink()
+    _report(directory, 10_200, "plan_ready", merge=False)
+    _report(directory, 3_600, "integration_ready", review="/reviews/r3.md", merge=False)
+    formal = _review_session(3)
+    formal["final_responses"] = [[round_number, _return_body(3 - round_number)] for round_number in range(1, 4)]
+    sessions = [("review", formal), ("review", formal)]
+    timeline = lane_timeline.collect(record, record_path, NOW, {}, review_sessions=sessions)
+    assert timeline["review_count"] == 3
+    assert timeline["integration_ready_count"] == 1
+    text = " ".join(snapshot._timeline_lines(timeline))  # pylint: disable=protected-access  # noqa: SLF001
+    assert "統合準備 1回" in text and "実行レビュー 3回" in text
+    broken = {**formal, "final_responses": formal["final_responses"][1:]}
+    assert lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[("review", broken)])["review_count"] is None
+
+    independent = _review_session(1)
+    timeline = lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[*sessions, ("independent", independent)])
+    assert timeline["review_count"] == 4
+
+
+@pytest.mark.parametrize("merge", [False, True])
+@pytest.mark.parametrize("file_result", [False, True])
+def test_reviews_do_not_count_partial_or_blocked_results(tmp_path, monkeypatch, merge, file_result):
+    record, record_path = _setup(tmp_path, monkeypatch)
+    directory = lane_timeline.lane_report.reports_directory(record_path)
+    for path in directory.glob("*.json"):
+        path.unlink()
+    _report(directory, 10_200, "plan_ready", merge=merge)
+    original = tmp_path / "original.md"
+    monkeypatch.setattr("agent_toolkit._atk.managed_temp.find_session_temp", lambda _session: tmp_path)
+    report_body = f"状態: completed\n正式原本: {original}"
+    if file_result:
+        original.write_text(_return_body(1), encoding="utf-8")
+    formal = _review_session(1)
+    formal["final_responses"] = [[1, report_body if file_result else _return_body(1)]]
+    timeline = lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[("review", formal)])
+    assert timeline["review_count"] == 1
+    assert "実行レビュー 1回" in " ".join(snapshot._timeline_lines(timeline))  # pylint: disable=protected-access  # noqa: SLF001
+
+    for incomplete in [
+        f"レビューHEAD: {HEAD}\n未解決の指摘数: 0",
+        _return_body() + "\n続行できない区分: 対象がない",
+        _return_body().replace("レビュー開始時点:", "別の欄:"),
+    ]:
+        if file_result:
+            original.write_text(incomplete, encoding="utf-8")
+        else:
+            formal["final_responses"] = [[1, incomplete]]
+        timeline = lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[("review", formal)])
+        assert timeline["review_count"] is None
+        assert "実行レビュー 未記録" in " ".join(snapshot._timeline_lines(timeline))  # pylint: disable=protected-access  # noqa: SLF001

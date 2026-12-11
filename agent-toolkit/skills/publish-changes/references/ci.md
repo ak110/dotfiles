@@ -30,6 +30,37 @@ push前のbaselineが無い場合と、他の主体がpushしたcommitを待つ�
 atk run-script wait-ci -- --wait-sha <40桁のSHA> --failure-record <待機専用JSONの絶対パス> --repo <owner/repo> --forge github --ref <destination-ref> --source-ref <source-ref>
 ```
 
+GitLabで既に明示起動した実行を待つ場合は、起動応答の実行IDを指定する。
+同じリポジトリ・ref・完全SHAを確認して、その実行と子を待つ。
+認可を確認した公開先の実リポジトリはホスト付きで `--repo` へ、宛先の完全refは `--ref` へ渡す。
+pushを伴う場合、`<source-ref>` には今回送信したrefspecの左辺を渡す。
+pushせずブランチを指定して起動した場合は、起動応答の実行IDと、その応答に含まれる完全SHAを使う。
+起動応答に完全SHAが無い時は、同じGitLabのプロジェクトで[そのIDのパイプラインを個別照会する](https://docs.gitlab.com/api/pipelines/#retrieve-a-single-pipeline)。
+応答の `id` と `ref` が今回の実行IDと起動時のブランチに対応することを確かめ、応答の `sha` を使う。
+完全SHAと対象の一致を確認できなければ未検収とする。
+現在のブランチ先端や別の実行からSHAを補わない。
+pushなしの場合は、こうして得た完全SHAを `--wait-sha` と `--source-ref` の両方に渡す。
+再開では同じ待機記録を使う。
+`--wait-sha` の形式で再開する時も、元の `--repo`・`--ref`・`--source-ref`・`--wait-sha`・`--pipeline-id` を渡す。
+APIの接続先やprotocolを別に設定している場合は、GitのHTTP・HTTPS URLではなく、例のようにAPI側のホスト付きプロジェクト名を渡す。
+GitのHTTP・HTTPS URLを渡すと、そのURLの接続先とprotocolでAPI設定を上書きする。
+
+```sh
+atk run-script wait-ci -- --wait-sha <40桁のSHA> --failure-record <待機専用JSON> \
+  --repo gitlab.example.test/team/project --forge gitlab --ref refs/heads/main \
+  --source-ref <source-ref> --pipeline-id 42
+```
+
+対象と一致するbaselineがあれば、`--baseline <baselineの絶対パス> --sha <40桁のSHA> --pipeline-id <実行ID>` を使える。
+baselineに含まれる実行は今回の対象としない。
+途中の失敗報告や中断からは、同じ待機記録と同じ実行IDで再開する。
+実行を作り直した場合は、元の待機記録を使わない。
+初回のIDを誤指定したと起動応答で確認した時は、元の記録を変更しない。
+`--wait-sha` の場合は新しい `--failure-record` を用意し、正しいIDを指定する。
+`--baseline` の場合は、IDを固定する前に保ったbaselineの複製を使う。
+その複製がなければ起動後にbaselineを取り直さず、新しい待機専用記録と `--wait-sha` に切り替える。
+照会の一時的な失敗だけを理由に、IDを変更してはならない。
+
 ## wait_ciの終了コード
 
 | 終了コード | 意味 |
@@ -42,7 +73,7 @@ atk run-script wait-ci -- --wait-sha <40桁のSHA> --failure-record <待機専�
 | 5 | CI定義が無く、監視の対象が無い |
 | 6 | 未報告の新しい失敗を検出し、実行中のrunかjobが残っている。GitHubの失敗ジョブには終了コード1と同じものを添える |
 | 7 | コマンドの引数の誤り |
-| 8 | GitLab CI Lintで、対象commit・refのpipelineの非生成を確定した（CI実行対象外） |
+| 8 | GitLab CI Lintで対象commit・refへのpushではパイプラインが生成されず、完全な照会で今回の監視対象も無いと確定した（CI実行対象外） |
 | 130 | 処理の中断 |
 
 添える項目は場合で異なる。
@@ -54,6 +85,20 @@ atk run-script wait-ci -- --wait-sha <40桁のSHA> --failure-record <待機専�
 runだけの失敗とGitLabでは何も添えない。
 
 ## 私設GitLabのCLI失敗からの回復の照会例
+
+実行IDの指定があれば、一覧ではなく個別照会で元の実行を確かめる。
+プロジェクト、ref、完全SHA、IDが一致した時だけ、その実行と、同じプロジェクト内のbridgeから得た子をたどる。
+同じSHAの別IDや照会の欠落を成功としない。
+
+```sh
+curl --cacert "${GITLAB_CA_CERT}" -H "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+  "${API_BASE_URL}/api/v4/projects/<project-id>/pipelines/<pipeline-id>"
+curl --cacert "${GITLAB_CA_CERT}" -H "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+  "${API_BASE_URL}/api/v4/projects/<project-id>/pipelines/<pipeline-id>/bridges?per_page=100&page=<page>"
+```
+
+実行IDの指定が無い場合だけ次の一覧を使う。
+ジョブの照会は照合した実行IDについて行う。
 
 ```sh
 curl --cacert "${GITLAB_CA_CERT}" -H "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \

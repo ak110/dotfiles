@@ -10900,6 +10900,7 @@
     "Windows向けPreToolUseは、複合構文を外側のシェルへ渡さず、`-File`でPowerShellスクリプトを起動する。": 1,
     "Windows環境ではGit Bash経由でシェルへ渡される場合バックスラッシュがエスケープシーケンスとして": 1,
     "`-Command`の引用符は起動経路によって除去の有無が異なり、argvへ引用符が残る経路では実行されない。": 1,
+    "`/autocompact`が`modelSettings`の各モデルへ保存した自動圧縮の境界を除去する。 モデルごとの値は配布したトップレベルの`autoCompactWindow`より優先される。 agent-toolkitの会話の容量の区切りは配布値での自動圧縮より前に置かれているため、 上書きが残ると区切りの判定より先に自動圧縮が起きる。 `\"auto\"`もモデル標準の値へ戻す指定で配布値へは戻らないため、値を問わず除去する。 空になったモデルの項目と、除去で空になった`modelSettings`も除去する。 `_diff_lines`は`modelSettings`配下で削除したdictだけを葉まで展開するため、消えた値は更新の出力に表れる。": 1,
     "`_HOME_PLACEHOLDER` をホームディレクトリの絶対パスへ再帰的に置換する。 Windows環境ではGit Bash経由でシェルへ渡される場合バックスラッシュがエスケープ シーケンスとして解釈され`command`文字列が破壊されるため、置換後の絶対パスは フォワードスラッシュ表記へ正規化する。": 1,
     "`_SETTINGS_PATH`向けの呼び出しでのみ明示指定する（`_REMOVED_LIST_ITEM_SUBSTRINGS`と同じ設計）。": 1,
     "`_strip_stale_labeled_list_items`の対象パス一覧（ドット区切り）。": 1,

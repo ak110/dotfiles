@@ -66,7 +66,7 @@ def test_block_notices_preserve_cause_and_next_action(
         payload["turn_id"] = "codex-turn"
     code = dispatch.main(json.dumps(payload, ensure_ascii=False))
     captured = capsys.readouterr()
-    if case in {"atk_pipe", "heredoc", "options", "revisions", "commit_format", "free_start", "agent_prompt"}:
+    if case in {"atk_pipe", "options", "revisions", "commit_format", "free_start", "agent_prompt"}:
         assert code == 0
         assert _RESULT not in captured.err
         message = json.loads(captured.out)["hookSpecificOutput"]["additionalContext"]

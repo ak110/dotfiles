@@ -202,16 +202,6 @@ GIT_STASH_SHARED = NoticeText(
     "担当の差分は一時コミットにするか、元の作業ツリーに残したまま別の`専用worktree`へ移ってください。"
     "認可済みの既存差分の退避・復元には、作業用ブランチと退避物の手順に従ってください。",
 )
-GIT_COMMIT_SEPARATOR_MISSING = NoticeText(
-    "`commit`の件名と本文の間の空行が欠けている。",
-    "件名の次に空行を1行入れてください。",
-)
-GIT_COMMIT_WI_NOT_TRAILER = NoticeText(
-    "`WI:`行がGitの`trailer`として読まれない（末尾の段落の外にあるか、`trailer`でない行と同じ段落にある）。"
-    "統合の事前検査は`trailer`でWIと`commit`の対応を読むため、統合の時点で止まる。",
-    "`WI:`行を末尾の`Co-Authored-By:`行と同じ段落へ、空行を入れずに置いてください。"
-    "`commit`済みなら`git commit --amend`で本文を直してください。",
-)
 GIT_COMMIT_RECHECK_FIX = "`git commit`の件名と本文の書式を確認してください。"
 
 # Gitとファイルの編集  # pyfltr: allow-comment
@@ -468,6 +458,8 @@ ASSEMBLY: dict[str, str] = {
     "POWERSHELL_LINE_ENDINGS_FIX": "`agent-basics:coding-standards/references/encoding.md`「書込ツールの改行・BOM保全」に従い"
     "、既存ファイルには`Edit`ツールを使ってください。新規ファイルは`Bash`で`UTF-8`の`BOM`と`CRLF`改行を指定して"
     "書き込んでください。",
+    "UNQUOTED_HEREDOC_BLOCK": "本文のバッククォートが展開されるため、ファイルの作成や連結した処理を含め、"
+    "呼び出し全体を実行しなかった。",
     "UNQUOTED_HEREDOC_TOPIC": "区切り語を引用しないヒアドキュメントの本文にコマンド置換がある。`bash`はこの本文を展開し、置換"
     "の中のコマンドを実行する。コマンド置換: ",
     "UNQUOTED_HEREDOC_FIX": "本文をそのまま書く場合は区切り語を引用してください（`<<'EOF'`）。置換の結果を本文へ入れる場合は"
@@ -540,9 +532,6 @@ ASSEMBLY: dict[str, str] = {
     "INTAKE_EDIT_TARGET_BODY": "作業は `add-awi-by-user` です。編集対象: {path!r}。",
     # 出力の上限、回答通知と報告  # pyfltr: allow-comment
     "USER_OUTPUT_INVALID_REFERENCE_FIX": "同じ会話の拒否通知にある`body_ref`を指定してください。",
-    "GIT_COMMIT_WORK_ITEM_FILENAME_BODY": "コミットメッセージに作業項目のファイル名（`{filename}`）が含まれている。",
-    "GIT_COMMIT_WORK_ITEM_FILENAME_FIX": "公開するコミットへ作業項目のファイル名を書かないでください。メッセージから作業項目"
-    "のファイル名を含む行を除いてください。",
     # Gitとファイルの編集  # pyfltr: allow-comment
     "GIT_AUTOSQUASH_AMBIGUOUS_ACTION": "`amend/reword`の`fixup`を作らず`autosquash`を中止してください。",
     "GIT_AUTOSQUASH_AMBIGUOUS_ACTION_2": "`{flag}`を外し、`git commit -m '{value}! {oid}'` で作り直してください。",
