@@ -24,7 +24,7 @@ class _LivenessCalls(ast.NodeVisitor):
             isinstance(function, ast.Attribute)
             and isinstance(function.value, ast.Name)
             and function.value.id == "service_transport"
-            and function.attr in {"process_alive", "process_identity"}
+            and function.attr in {"process_alive", "process_identity", "process_visible"}
             and not (function.attr == "process_identity" and ast.unparse(node.args[0]) == "os.getpid()")
         ):
             self.found.add(".".join(self.scope))
