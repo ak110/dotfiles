@@ -70,7 +70,13 @@ _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 _PYPROJECT_PATH = _REPO_ROOT / "pyproject.toml"
 
 _SHEBANG = "#!/usr/bin/env -S uv run --script"
-_DEPENDENCY_IMPORT_NAMES = {"libarchive-c": "libarchive", "markdown-it-py": "markdown_it", "pillow": "PIL", "pyyaml": "yaml"}
+_DEPENDENCY_IMPORT_NAMES = {
+    "libarchive-c": "libarchive",
+    "markdown-it-py": "markdown_it",
+    "pillow": "PIL",
+    "pytilpack2": "pytilpack",
+    "pyyaml": "yaml",
+}
 _LAYER_ORDER = ("_common", "_git", "_plan", "_atk", "_agents_server", "_hooks")
 # 直下へ置ける名前。公開スクリプトの集合は
 # `.claude/skills/agent-toolkit-edit/SKILL.md`「agent_toolkitパッケージの配置と層」が定める。

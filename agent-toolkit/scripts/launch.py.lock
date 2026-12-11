@@ -8,7 +8,7 @@ exclude-newer-span = "P1D"
 
 [options.exclude-newer-package]
 pyfltr = false
-pytilpack = false
+pytilpack2 = false
 
 [manifest]
 requirements = [
@@ -24,7 +24,7 @@ requirements = [
     { name = "pydantic", specifier = ">=2" },
     { name = "pyfltr", git = "https://github.com/ak110/pyfltr?tag=v3.36.1" },
     { name = "pygments" },
-    { name = "pytilpack", extras = ["quart"], specifier = ">=1.54.1" },
+    { name = "pytilpack2", extras = ["quart"], specifier = ">=1.56.2" },
     { name = "pywebpush", specifier = ">=2.5.0" },
     { name = "pyyaml" },
     { name = "requests", specifier = ">=2.32.5" },
@@ -1510,8 +1510,8 @@ wheels = [
 ]
 
 [[package]]
-name = "pytilpack"
-version = "1.54.4"
+name = "pytilpack2"
+version = "1.56.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "beautifulsoup4" },
@@ -1520,13 +1520,14 @@ dependencies = [
     { name = "tzdata", marker = "sys_platform == 'win32'" },
     { name = "werkzeug" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6c/f2/d26f7c09e31e2e140e8f5f1a354d6e5794a620855e4acc55cb3c204e94f0/pytilpack-1.54.4.tar.gz", hash = "sha256:d2408bf2b6c729823d062b09c73a2891df9598bbd7ae589ef22f31a4234c1df6", size = 448983, upload-time = "2026-11-26T23:26:45.288Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8d/ef/b1d05f56320d1a669666190c0fc8c518d64f23eddcf4f022aa94b01c9afa/pytilpack2-1.56.2.tar.gz", hash = "sha256:a65fc618268083a461947c71b4006531b0efbf392434691a81bc66d3fe43b5f7", size = 514543, upload-time = "2026-12-10T19:18:54.283Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cc/bf/44313abbb3dca4eb42bed97e3996e2d39d3dc8acd2620da0e78100a098d2/pytilpack-1.54.4-py3-none-any.whl", hash = "sha256:9c0c96a2f76602d6de4f35c101237461dc21f9040986df36fb2b1579bb1cde09", size = 111321, upload-time = "2026-11-26T23:26:43.951Z" },
+    { url = "https://files.pythonhosted.org/packages/24/6e/a173d7e67ed644438d8e2db33e07d1619818ba818010176fbfab0399bc44/pytilpack2-1.56.2-py3-none-any.whl", hash = "sha256:76fdd7206422ce8a8d08753e5e8fab3f790d188b9a196ceb2e73aa9ec1ffee8b", size = 140583, upload-time = "2026-12-10T19:18:53.08Z" },
 ]
 
 [package.optional-dependencies]
 quart = [
+    { name = "cryptography" },
     { name = "defusedxml" },
     { name = "html5lib" },
     { name = "hypercorn" },
