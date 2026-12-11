@@ -14,7 +14,15 @@ import pytest
 import yaml
 from pyfltr.command import execution_slot
 
-from agent_toolkit._atk import lane, lane_integration, lane_integration_input, lane_records, run_command, run_script
+from agent_toolkit._atk import (
+    lane,
+    lane_integration,
+    lane_integration_input,
+    lane_integration_steps,
+    lane_records,
+    run_command,
+    run_script,
+)
 from agent_toolkit._common import session_registry
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
@@ -35,7 +43,7 @@ def test_project_verification_can_check_saved_success_without_claiming_slot(
     policy = '[tool.agent-toolkit.lane-integration]\nverification = ["checker"{}]\n'
     repo = git_repository.init_repository(tmp_path / "repo", files={"pyproject.toml": policy.format("")}, commit_message="基点")
     base = git_repository.git_output(repo, "rev-parse", "HEAD")
-    assert lane_integration_input.project_verification(repo, base, base) == [(["checker", base], True)]
+    assert lane_integration_steps.project_verification(repo, base, base) == [(["checker", base], True)]
     (repo / "pyproject.toml").write_text(policy.format(', "--verification-manages-slot"'), encoding="utf-8")
     candidate = git_repository.commit_all(repo, "担当が再実行時に実行枠を取る")
 
@@ -44,13 +52,13 @@ def test_project_verification_can_check_saved_success_without_claiming_slot(
     def command(_record, _state, key, argv, cwd, *, timeout, shared_slot=None, narrow_from=None):
         launches.append((key, argv, cwd, timeout, shared_slot))
 
-    monkeypatch.setattr(lane_integration_input, "integration_command", command)
-    required = lane_integration_input.project_verification(repo, base, candidate)
+    monkeypatch.setattr(lane_integration_steps, "integration_command", command)
+    required = lane_integration_steps.project_verification(repo, base, candidate)
     assert required == [(["checker", "--verification-manages-slot", base], False)]
     state = {"input": {"manifest": {}}, "completed": []}
-    lane_integration_input.verify({}, state, required, repo, prefix="verification-project", reuse_records=False)
-    lane_integration_input.verify({}, state, [["legacy"]], repo)
-    lane_integration_input.verify({}, state, [["git", "diff", "--check", base, "HEAD"]], repo)
+    lane_integration_steps.verify({}, state, required, repo, prefix="verification-project", reuse_records=False)
+    lane_integration_steps.verify({}, state, [["legacy"]], repo)
+    lane_integration_steps.verify({}, state, [["git", "diff", "--check", base, "HEAD"]], repo)
     assert launches == [
         ("verification-project-0", ["checker", "--verification-manages-slot", base], repo, None, False),
         ("verification-0", ["legacy"], repo, None, True),
@@ -193,7 +201,7 @@ def test_integrate_public_lifecycle(
     args = _integration_args(record, repo, manifest, head)
     late_wi = "20261023-000000-004.md"
     if late:
-        execute = lane_integration_input.integration_command
+        execute = lane_integration_steps.integration_command
 
         def interrupt(_record, state, key, *_args, **_kwargs):
             assert key.startswith("plans:")
@@ -210,7 +218,7 @@ def test_integrate_public_lifecycle(
             raise ValueError("選定追加後の中断")
 
         with monkeypatch.context() as after_git:
-            after_git.setattr(lane_integration_input, "integration_command", interrupt)
+            after_git.setattr(lane_integration_steps, "integration_command", interrupt)
             code, _, stderr = _invoke(capsys, *args)
         assert code != 0 and "選定追加後の中断" in stderr
         assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
@@ -705,12 +713,12 @@ def test_integrate_resumes_with_current_launcher_when_old_generation_disappears(
     old.touch()
     argv = [str(old), "--help"]
     other = [str(old.with_name("other")), "--help"]
-    assert lane_integration_input.expand(record, None, argv) == argv
-    assert lane_integration_input.expand(record, None, other) == other
+    assert lane_integration_steps.expand(record, None, argv) == argv
+    assert lane_integration_steps.expand(record, None, other) == other
     payload = {"plans": [], "wis": [{"name": "20261023-000000-001.md", "commands": [argv]}], "verification": []}
     manifest.write_text(json.dumps(payload), encoding="utf-8")
     args = _integration_args(record, repo, manifest, head)
-    execute = lane_integration_input.integration_command
+    execute = lane_integration_steps.integration_command
 
     def stop_before_wi(*args: Any, **kwargs: Any) -> None:
         if args[2].startswith("wis:"):
@@ -718,7 +726,7 @@ def test_integrate_resumes_with_current_launcher_when_old_generation_disappears(
         execute(*args, **kwargs)
 
     with monkeypatch.context() as interrupted:
-        interrupted.setattr(lane_integration_input, "integration_command", stop_before_wi)
+        interrupted.setattr(lane_integration_steps, "integration_command", stop_before_wi)
         code, _, stderr = _invoke(capsys, *args)
     assert code != 0 and "旧世代終了前の中断" in stderr
     old.unlink()

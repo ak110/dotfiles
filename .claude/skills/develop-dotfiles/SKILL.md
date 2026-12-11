@@ -228,7 +228,14 @@ Codexで共有枠を取るpyfltr検証は、操作例2（`.claude/skills/develop
 
 1. 対象を本書「変更範囲の検証の値」で確定する。
    `.venv`を作り直しうるチェック（`uv run --python`や依存の更新など）は、同じ仮想環境のパスでは直列に、並行するなら別のパスで実行する。
-2. 自動修正は`make format`（`uv run --frozen pyfltr fast`）、調査と計測は`--no-fix`を使い、commitの前に整形と生成物の更新を済ませて内容を確定する。
+2. レーンや統合前の自動修正は、変更したファイルと、そのファイルに必要な整形ツールを明示して実行する。
+   例: Pythonファイルの整形は`uv run --frozen pyfltr run --no-always-targets --commands=ruff-format <変更したPythonファイル...>`を使う。
+   ファイル名が得られなければ実行しない。
+   整形設定を変更した場合など、全体への適用が必要なときだけ`make format`を使う。
+   対象と設定だけを調べるなら`--plan`を使う。
+   調査・計測では対象ファイルを変更しない検査を選び、`--no-fix`で自動修正を抑える。
+   `--no-fix`だけでは`ruff-format`などのformatterの書き換えは止まらない。
+   commitの前に整形と生成物の更新を済ませて内容を確定する。
    分岐の効果を確かめる差分は`git diff --no-ext-diff --src-prefix=a/ --dst-prefix=b/`で保存し、`git apply`・`git apply -R`で適用・復元する（`diff.noprefix=true`でも解決できる形）。
 3. 変更したPythonファイルのコメントは、重い検証やcommitの前に`uv run --frozen python -m pyfltr.comment_check <変更したPythonファイル...>`で確かめる。
    ソースの初回編集では代表ファイル1件で検査が対象へ到達したかと診断の有無を別々に確かめ、違反を直してから同じ書き方を他のファイルへ展開する（対象の限定に失敗しても全体へ広げず、未実行と診断なしを区別する）。

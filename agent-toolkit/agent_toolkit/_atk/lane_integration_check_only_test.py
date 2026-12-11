@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_integration_input
+from agent_toolkit._atk import lane_integration_steps
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
@@ -126,15 +126,15 @@ def test_check_only_passes_and_integrate_accepts_same_input(
     assert result["project_verification"] == [["python", "check.py", target]]
     _unchanged(repo, record, before)
 
-    run = lane_integration_input.integration_command
+    run = lane_integration_steps.integration_command
 
     def finalization(*args: Any, **kwargs: Any) -> None:
         if args[2].startswith("wis:"):
             return
         run(*args, **kwargs)
 
-    monkeypatch.setattr(lane_integration_input, "integration_command", finalization)
-    monkeypatch.setattr(lane_integration_input, "project_verification", lambda *_: [])
+    monkeypatch.setattr(lane_integration_steps, "integration_command", finalization)
+    monkeypatch.setattr(lane_integration_steps, "project_verification", lambda *_: [])
     rc, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
     assert rc == 0 and result["phase"] == "finalized", stderr
 
@@ -152,7 +152,7 @@ def test_check_only_and_integrate_accept_transition_with_finalization_references
     rc, result, stderr = _check(capsys, record, repo, manifest, head)
 
     assert rc == 0 and result["passed"], stderr
-    run = lane_integration_input.integration_command
+    run = lane_integration_steps.integration_command
     finalized: list[list[str]] = []
 
     def finalization(*args: Any, **kwargs: Any) -> None:
@@ -161,8 +161,8 @@ def test_check_only_and_integrate_accept_transition_with_finalization_references
             return
         run(*args, **kwargs)
 
-    monkeypatch.setattr(lane_integration_input, "integration_command", finalization)
-    monkeypatch.setattr(lane_integration_input, "project_verification", lambda *_: [])
+    monkeypatch.setattr(lane_integration_steps, "integration_command", finalization)
+    monkeypatch.setattr(lane_integration_steps, "project_verification", lambda *_: [])
     rc, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
     assert rc == 0 and result["phase"] == "finalized", stderr
     assert finalized and not any("{{" in value for value in finalized[0])

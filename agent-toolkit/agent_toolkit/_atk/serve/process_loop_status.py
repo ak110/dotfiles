@@ -320,7 +320,10 @@ def _throughput(
         ],
         "ready_regular": None
         if queue is None
-        else sum(row["ready"] is True and row["kind"] == "awi" and not row.get("merge_branch") for row in queue),
+        else sum(
+            row["ready"] is True and row["kind"] == "awi" and row["state"] == "inbox" and not row.get("merge_branch")
+            for row in queue
+        ),
     }
 
 
