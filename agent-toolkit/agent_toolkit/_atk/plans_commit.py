@@ -45,9 +45,16 @@ def validate_commit_path(private_notes: pathlib.Path, value: str) -> None:
     _ci_review_commit_input(private_notes, value, None)
 
 
-def working_path_for_commit_filename(private_notes: pathlib.Path, filename: pathlib.Path) -> pathlib.Path:
-    directory = _commit_directory(private_notes, None, filename, None)
-    return _plan_file.working_lists_root(None, directory) / filename
+def source_for_relative_commit(private_notes: pathlib.Path, filename: str) -> pathlib.Path:
+    _, relative, _, working = _plan_commit_input(private_notes, filename, None)
+    directory = _commit_directory(private_notes, None, relative, None)
+    root = _plan_file.working_lists_root(None, directory)
+    if working:
+        return root / relative
+    if _plans_checkout.read_checkout_record(relative, directory=directory) is not None:
+        return root / relative.name
+    source = root / relative
+    return source if source.is_file() else _plan_file.saved_plan_path(private_notes, directory, relative)
 
 
 def commit_plan(

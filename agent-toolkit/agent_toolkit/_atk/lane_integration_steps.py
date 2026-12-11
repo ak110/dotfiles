@@ -204,7 +204,8 @@ def integration_command(
     plan_args = lane_plan_save.arguments(key, argv)
     if key in state["completed"] and plan_args is None:
         return
-    recovered, environment, error = lane_plan_save.prepare(record, state, key, argv)
+    recovered, launch, error = lane_plan_save.prepare(record, state, key, argv)
+    environment = launch.environment if launch is not None else None
     if error is not None:
         raise IntegrationStepError(error, state, record["record_path"], key)
     if recovered or key in state["completed"]:
@@ -220,8 +221,10 @@ def integration_command(
         environment = {**(environment or {}), PREVIOUS_RECORD_ENV: narrow_from}
     else:
         narrow_from = None
+    guard = launch.guard if launch is not None else None
+    command = atk_script(*plan_args, start_guard=guard) if plan_args is not None else argv
     observed, code, failure = run_command.execute(
-        atk_script(*plan_args) if plan_args is not None else argv,
+        command,
         cwd,
         timeout,
         verification=require_slot,
@@ -497,13 +500,13 @@ def verify(
             )
 
 
-def atk_script(*arguments: str) -> list[str]:
+def atk_script(*arguments: str, start_guard: pathlib.Path | None = None) -> list[str]:
     """統合先cwdやPATH上のプラグインへ切り替えず、現在のCLIと同じ実体・依存環境を使う。  pyfltr: allow-comment"""
     root = pathlib.Path(__file__).resolve().parents[2]
-    source = (
-        f"import sys; sys.path.insert(0, {str(root)!r}); from agent_toolkit import atk; "
-        "raise SystemExit(atk.main(sys.argv[1:]))"
-    )
+    source = f"import sys; sys.path.insert(0, {str(root)!r}); "
+    if start_guard is not None:
+        source += f"from agent_toolkit._atk.lane_plan_save import claim_start; claim_start({str(start_guard)!r}); "
+    source += "from agent_toolkit import atk; raise SystemExit(atk.main(sys.argv[1:]))"
     return [sys.executable, "-c", source, *arguments]
 
 

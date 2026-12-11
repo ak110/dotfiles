@@ -358,7 +358,14 @@ def test_plan_path_checked_before_git_and_valid_input_finalizes(tmp_path, monkey
     manifest = tmp_path / "integration.json"
     head = _commit(pathlib.Path(record["worktree"]), f"実装\n\nWI: {_WI}")
     prefix = [sys.executable, "-m", "agent_toolkit.atk"]
-    save = [*prefix, "plans", "commit", str(invalid if form == "absolute" else invalid.relative_to(root)), "--skip-push"]
+    initial = str(invalid if form == "absolute" else invalid.relative_to(root))
+    save = [*prefix, "plans", "commit"]
+    if form == "filename":
+        save.extend(["--skip-pu", initial])
+    elif form == "dated":
+        save.extend(["--skip-push", "--", initial])
+    else:
+        save.extend(["--skip-push", initial])
     adopt = [*prefix, "wi", "adopt", _WI, "--target-repo", str(repo), "--note=検収"]
     data = {"plans": [{"name": name, "commands": [save]}], "wis": [{"name": _WI, "commands": [adopt]}]}
     manifest.write_text(json.dumps(data), encoding="utf-8")
@@ -371,13 +378,13 @@ def test_plan_path_checked_before_git_and_valid_input_finalizes(tmp_path, monkey
     execute, _, execute_error = _invoke(capsys, *args)
     assert (check, execute) == (2, 2)
     assert check_error == execute_error and f"plans:{name}:0" in execute_error
-    assert save[-2] in execute_error and "作業先直下" in execute_error
+    assert initial in execute_error and "作業先直下" in execute_error
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_before
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == notes_before
     assert [path.read_bytes() for path in files] == contents
     assert tracking.read_bytes() == wi and record_path.read_bytes() == record_before
 
-    save[-2] = name if form == "filename" else str(plan)
+    save[-1] = name if form == "filename" else str(plan)
     manifest.write_text(json.dumps(data), encoding="utf-8")
     assert _check(capsys, record, repo, manifest, head)[0] == 0
     code, result, stderr = _invoke(capsys, *args)
