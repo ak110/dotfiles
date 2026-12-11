@@ -67,6 +67,11 @@ Windows固有pytest、Codex統合、公開ランチャーは`test-windows (tests
 
 GitHub Actionsのpost工程もworkspace上のローカルaction定義を読み直すため、元のcheckoutはjob終了まで保持する。
 
+直下pytestは影響選択の有無にかかわらず、同じ試験集合を2分割する。
+作業ブランチのpushでは分割ごとの履歴を使い、全件へ戻る場合はその分割の全試験を実行して記録する。
+履歴の保存キーと復元キーに分割番号と分割数を含め、別の分割や単一jobで作った履歴は復元しない。
+必須checkの`pytest (3.15)`は両分割の結果を集約する。
+
 toolkitの検証matrixは`fail-fast: false`で全分割の結果を取得する。
 toolkitの各分割jobは同じ集合を収集し、`agent_toolkit._testing.pytest_plugin`の`--test-shard`が所要降順・同値node ID昇順で、合計所要が最小の分割へ各テストをちょうど1回割り当てる。
 新しい外部plugin、CI中の前run取得、分割数増加は採らない。

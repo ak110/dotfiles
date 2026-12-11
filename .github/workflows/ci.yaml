@@ -556,9 +556,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: >-
-          ${{ fromJSON(needs.common-ci-owner.outputs.pytest_impact != 'true' &&
-          '["1/2", "2/2"]' || '["1/1"]') }}
+        shard:
+          - 1/2
+          - 2/2
     container:
       image: ghcr.io/ak110/pyfltr:latest
       options: --user root --init
@@ -588,8 +588,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .testscope
-          key: pytest-root-impact-v2-${{ runner.os }}-${{ runner.arch }}-3.15-${{ hashFiles('uv.lock') }}-${{ github.event.before }}
-          restore-keys: pytest-root-impact-v2-${{ runner.os }}-${{ runner.arch }}-3.15-${{ hashFiles('uv.lock') }}-
+          key: pytest-root-impact-v2-${{ runner.os }}-${{ runner.arch }}-3.15-${{ matrix.shard }}-${{ hashFiles('uv.lock') }}-${{ github.event.before }}
+          restore-keys: pytest-root-impact-v2-${{ runner.os }}-${{ runner.arch }}-3.15-${{ matrix.shard }}-${{ hashFiles('uv.lock') }}-
       - uses: ./.github/actions/prepare-python-check
         with:
           native: 'true'
@@ -645,7 +645,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .testscope
-          key: pytest-root-impact-v2-${{ runner.os }}-${{ runner.arch }}-3.15-${{ hashFiles('uv.lock') }}-${{ github.sha }}
+          key: pytest-root-impact-v2-${{ runner.os }}-${{ runner.arch }}-3.15-${{ matrix.shard }}-${{ hashFiles('uv.lock') }}-${{ github.sha }}
       - name: Prune uv cache for CI
         if: needs.common-ci-owner.outputs.owns == 'true'
         run: uv cache prune --ci

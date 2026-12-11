@@ -293,11 +293,20 @@ def test_root_pytest_result_depends_on_all_shards(workflow_data: dict[str, objec
     result = workflow_mapping(jobs["pytest-root-result"])
     strategy = workflow_mapping(root["strategy"])
     assert strategy["fail-fast"] == "false"
-    expression = str(workflow_mapping(strategy["matrix"])["shard"])
-    assert '\'["1/2", "2/2"]\'' in expression and "'[\"1/1\"]'" in expression
+    assert workflow_mapping(strategy["matrix"])["shard"] == ["1/2", "2/2"]
     assert result["needs"] == ["common-ci-owner", "pytest-root"]
     assert result["if"] == "${{ !cancelled() }}"
     assert workflow_steps(result)[-1]["run"] == "python3 scripts/ci_result.py"
+
+
+def test_root_pytest_impact_cache_is_isolated_by_shard(workflow_data: dict[str, object]) -> None:
+    steps = workflow_steps(workflow_mapping(workflow_jobs(workflow_data)["pytest-root"]))
+    restore = workflow_mapping(next(step["with"] for step in steps if step.get("id") == "impact-history"))
+    save = workflow_mapping(next(step["with"] for step in steps if str(step.get("uses", "")).startswith("actions/cache/save@")))
+    prefix = str(restore["restore-keys"])
+    assert "${{ matrix.shard }}" in prefix
+    assert restore["key"] == prefix + "${{ github.event.before }}"
+    assert save["key"] == prefix + "${{ github.sha }}"
 
 
 def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workflow_data: dict[str, object]) -> None:
