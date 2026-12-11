@@ -185,7 +185,7 @@ def test_reintegration_group_requires_fresh_report_and_supervisor_ownership(tmp_
         "base_branch": "master" if case == "other-target" else "develop",
         "wis": [first_wi],
     }
-    placed.mkdir()
+    placed.mkdir(parents=True)
     first.write_text(json.dumps(first_record), encoding="utf-8")
     lane_report.save(
         first, lane_report.LaneReport(lane_id="lane-first", phase="integration_ready", head=old, merge=True, summary="先行候補")
