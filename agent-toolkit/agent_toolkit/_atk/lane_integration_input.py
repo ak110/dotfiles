@@ -9,7 +9,7 @@ import sys
 import time
 import typing
 
-from agent_toolkit._atk import lane_integration_steps, plans_save_evidence, run_command
+from agent_toolkit._atk import lane_integration_steps, lane_plan_save, plans_save_evidence, run_command
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX
 
@@ -100,6 +100,22 @@ def _check_finalization_references(commands: list[list[str]], *, has_started_at:
             "`--lane`・`--selection-file`・統合先を指定して`atk lane create`を再実行し、"
             "値が記録されたことを確かめてからmanifestに時刻を記さずに統合を再開する"
         )
+
+
+def check_initial_plan_paths(manifest: dict[str, typing.Any], *, reused: typing.Container[str]) -> None:
+    for row in manifest["plans"]:
+        for index, argv in enumerate(row["commands"]):
+            key = f"plans:{row['name']}:{index}"
+            if key in reused or (args := lane_plan_save.commit_arguments(key, argv)) is None:
+                continue
+            value = lane_plan_save.input_file(args)
+            if value is None or lane_integration_steps.REFERENCE.search(value):
+                continue
+            if problem := lane_plan_save.path_problem(value):
+                raise ValueError(
+                    f"統合の{key}: 計画保存引数 {value!r}: {problem.reason}。"
+                    f"manifestのplans[].commandsの引数を指定し直す: {problem.next_action}"
+                )
 
 
 def integration_input(

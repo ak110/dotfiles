@@ -342,6 +342,8 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 attempted.update(state.get("completed", []), state.get("results", {}), state.get("plan_saves", {}))
             used_plans, used_wis = _lane_integration_steps.prior_finalization(record, prior, manifest, attempted=attempted)
         adoptions = _lane_integration_input.implementation_adoptions(manifest, reused=used_wis)
+        if state is None or restart is not None or (state["phase"] not in {"git-integrated", "finalized"}):
+            _lane_integration_input.check_initial_plan_paths(manifest, reused=used_plans)
         if check_only:
             return _check_input(
                 args, worktree, target, reviewed, manifest, path, adoptions, force=force, bypass_warnings=bypass_warnings
