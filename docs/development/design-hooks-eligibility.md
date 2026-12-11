@@ -19,7 +19,7 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | 生成元 | 分類と出力 | 残す目的と境界 |
 | --- | --- | --- |
 | `pretooluse/agent_checks.py` TaskStop・継続対象 | 実害保護、block | 起動と所有を確かめられない対象の停止・追送を防ぐ。対象IDと記録を照合する |
-| `pretooluse/shell_checks.py` heredoc置換・pattern kill | warn・block | 意図しない置換を警告し、所有を確かめられない一括終了は拒否する |
+| `pretooluse/shell_checks.py` heredoc置換・pattern kill | block・warn | 本文のバッククォート置換と所有を確かめられない一括終了は拒否し、`$(...)` だけのheredoc置換は警告する |
 | 同 Git commitの書式 | warn | ローカルコミットを止めず、本文の書式とWIファイル名を警告する |
 | 同 終端後option・atk出力接続・読み取り述語stderr・rev-parse | 回復可能な支援、warn | 失敗や結果誤認の原因と正しい入力を一度示す。実害保護へ一般化しない |
 | 同 WindowsのPATH | 回復可能な支援、warn | Windows上のClaude CodeのBashに限り、ドライブ文字の分断を案内する |

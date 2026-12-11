@@ -30,7 +30,7 @@ Agent / Task:
 
 Bash:
 
-- 区切り語を引用しないheredocの本文にあるコマンド置換の案内 (warn)
+- 区切り語を引用しないheredocの本文にあるバッククォート置換 (block) とその他のコマンド置換 (warn)
 - パターン一致によるプロセス終了（`pkill`・`killall`等）の遮断 (block)
 - 読取の引数・診断破棄、atk出力の接続とwaitの背景化の警告 (warn)
 - 未完了のバックグラウンドタスクが書き込む出力ファイルの読取の警告 (warn)
@@ -533,7 +533,7 @@ def _decide_model_settings(payload: dict, command: str, session_id: str, shell: 
 
 
 def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_codex: bool) -> Decision:
-    """プロセスの一括終了を遮断し、回復可能な問題は警告する。 pyfltr: allow-comment"""
+    """一括終了とheredoc本文のバッククォート置換を遮断し、回復可能な問題は警告する。 pyfltr: allow-comment"""
     command = tool_input.get("command")
     if not isinstance(command, str):
         return Decision()
@@ -542,6 +542,11 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
     if block := _check_bash_process_kill_by_pattern(command):
         return Decision(block=block)
     warnings: list[str] = []
+    if heredoc := _check_bash_unquoted_heredoc_substitution(command):
+        message, block = heredoc
+        if block:
+            return Decision(block=message)
+        warnings.append(message)
     if role_read := subagent_definition_read_notice("Bash", tool_input, cwd, session_id, payload):
         warnings.append(role_read)
     if duplicate_subject := duplicate_autosquash_subject(command, cwd):
@@ -565,7 +570,6 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
     if timing := clock_claims.warning(clock_claims.wi_bodies(command, cwd), payload):
         warnings.append(timing)
     for check in (
-        _check_bash_unquoted_heredoc_substitution,
         _check_bash_self_matching_pgrep,
         _check_bash_atk_output_loss,
         _check_read_predicate_stderr_discard,

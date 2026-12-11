@@ -371,8 +371,10 @@ def powershell_line_endings(*, tool_name: str, field: str, path: str) -> NoticeT
     )
 
 
-def unquoted_heredoc(*, substitutions: Sequence[str]) -> NoticeText:
+def unquoted_heredoc(*, substitutions: Sequence[str], blocked: bool = False) -> NoticeText:
     topic = templates.ASSEMBLY["UNQUOTED_HEREDOC_TOPIC"]
+    if blocked:
+        topic = templates.ASSEMBLY["UNQUOTED_HEREDOC_BLOCK"] + topic
     return NoticeText(
         topic + "、".join(f"「{text}」" for text in substitutions),
         templates.ASSEMBLY["UNQUOTED_HEREDOC_FIX"],
