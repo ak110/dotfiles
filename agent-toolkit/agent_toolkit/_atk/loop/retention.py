@@ -55,7 +55,7 @@ Report = Callable[[str], None]
 
 
 def remove_legacy(state_dir: pathlib.Path, report: Report) -> list[pathlib.Path]:
-    """旧方式の記録を消し、消したパスを返す。無ければ何もしない。  pyfltr: allow-comment"""
+    """旧方式の記録を消し、消したパスを返す。なければ何もしない。  pyfltr: allow-comment"""
     loop = state_dir / "process-loop"
     removed = []
     for path in [loop / name for name in LEGACY_LOOP_ENTRIES] + [state_dir / name for name in LEGACY_STATE_ENTRIES]:
@@ -74,7 +74,7 @@ def sweep(
     """`process-loop/`配下の現行の記録のうち、最終更新から保持期間を過ぎたものを消し、消したパスを返す。
 
     `keep`（未配達の項目と今の世代の引き継ぎ）は期限を過ぎても消さない。
-    `process-loop/lanes/`は、レーンの登録に名前が無く、中の最新の更新も期限を過ぎたディレクトリだけを消す。
+    `process-loop/lanes/`は、レーンの登録に名前がなく、中の最新の更新も期限を過ぎたディレクトリだけを消す。
     登録を読めない時（`registered_lanes`がNone）は`lanes/`に触れない。  pyfltr: allow-comment
     """
     cutoff = now - RETENTION_SECONDS

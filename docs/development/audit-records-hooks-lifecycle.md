@@ -14,7 +14,7 @@ goalありでは実際の`Goal set`、待機時の未充足評価、結果受領
 追加のgoal観測では`--debug-file`を指定した。
 同じ条件の評価は待機時に`ok: false`、通知からの再開後に`ok: true`となり、その後にsessionのStop評価hookが除去された。
 この追加観測の実行記録は`atk-command-t1dania1/record.json`、詳細索引は`session-4bef2h87/goal-evaluation-observation.json`にある。
-バックグラウンドコマンドの再発行と追加のユーザー入力は無かった。
+バックグラウンドコマンドの再発行と追加のユーザー入力はなかった。
 
 証拠索引は管理対象一時領域の`session-4bef2h87/delivery-observations.json`で、各条件のargv・session・両出力・StopログとCLI終了を保持する。
 外側の実行記録は`atk-command-pez6xwtn/record.json`へ保存した。
@@ -83,7 +83,7 @@ SessionEnd hook自体は完了状態0だった。
 外側に時間制限は設けなかった。
 7秒で終了コード0となり、結果JSONは`terminal_reason: completed`、`result: OK`、`is_error: false`を返した。
 7秒はCLI全体の所要であり、非同期hookの実行時間はdebugログから分離できない。
-標準エラーは空で、debugログは予算`600000ms`と完了状態0を記録し、`Hook cancelled`は無かった。
+標準エラーは空で、debugログは予算`600000ms`と完了状態0を記録し、`Hook cancelled`はなかった。
 
 再検証では`claude -p`へ同じSessionEnd設定、専用の`--session-id`、`--debug-file`を指定し、CLIの終了コードと結果JSON、標準エラー、debugログの登録・完了状態・予算・`Hook cancelled`の有無を確認する。
 常駐ループ用の環境変数を検証用CLIへ継承させない。

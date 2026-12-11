@@ -37,7 +37,7 @@ description: >
   `CHEZMOI_WORKING_TREE`の読み取りは対象外とする。
 - bash、PowerShell、JSON、chezmoiテンプレートの`~/dotfiles`の固定パスは`install.sh`のクローン先を前提にしている。
   該当は`.chezmoi-source/dot_bashrc`、`share/claude_settings_json_managed.win32.json`、`bin/lab-bg`などである。
-  クローン先の前提を変える時はこれらもそろえる。
+  クローン先の前提を変えるときはこれらもそろえる。
 - Claude Codeに依存しない共通処理は`pytools/_internal/common.py`に置く（`find_dotfiles_root()`、`run_subprocess()`、`atomic_write_*()`、`format_cli_error()`など）。
   Claude Code固有の定数と`run_claude()`は`pytools/_internal/claude_common.py`に置く。
   関数を新しく作る前に既存の公開APIを確かめる（努力目標）。
@@ -45,10 +45,10 @@ description: >
 ### エンコーディングと失敗時の案内
 
 - `bin/`配下の`*.cmd`はCP932（Shift_JIS）である。
-  書き込みツールで編集する時は`agent-basics:coding-standards/references/encoding.md`「書込ツールの改行・BOM保全」に従い、ASCII文字だけの修正は`sed -i`で行う。
+  書き込みツールで編集するときは`agent-basics:coding-standards/references/encoding.md`「書込ツールの改行・BOM保全」に従い、ASCII文字だけの修正は`sed -i`で行う。
 - 非ASCII文字を標準出力・標準エラーへ書くPythonのCLIは、開始時に両ストリームを`io.TextIOWrapper`でUTF-8かつ`errors="replace"`に再構成する（英語版Windowsなどで既定の文字コードに依存すると、日本語の出力で停止するため）。
   再構成を通さずに出すログと標準出力の文面は、`str.encode("cp932")`が成功する文字に収める（U+20BB7などの一部の漢字、em dash、en dash、`✓`、`•`は使わない）。
-- 外部コマンドの失敗をエラーメッセージ、例外、警告へ変える時は、`format_cli_error()`の結果（標準エラーと標準出力の併記、両方が空なら終了コード、実行できなければその旨）を含める。
+- 外部コマンドの失敗をエラーメッセージ、例外、警告へ変えるときは、`format_cli_error()`の結果（標準エラーと標準出力の併記、両方が空なら終了コード、実行できなければその旨）を含める。
   終了コードだけでは原因と復旧の操作が伝わらないためである。
   接続不能などの環境の異常（`systemctl --user`がユーザーマネージャーに接続できない、など）は、対象サービスの状態と区別して環境側の問題として復旧手順を案内する。
 
@@ -61,7 +61,7 @@ description: >
   使用中の環境を守るために延期する場合は、利用の終了後に再実行する手段を案内する。
   結果の型は`pytools/_internal/post_apply_outcome.py`、分類の保護は`pytools/post_apply_failure_classification_test.py`にある。
   対象OSは`_StepSpec.platforms`だけで指定する。
-- post_applyのステップで外部ツールが無いことを理由にステップ全体を省く場合は、そのツールを同じか先行するステップで自動導入するか、`README.md`に手動の復旧手順を書く（導入先をユーザーが選ぶアプリケーションは除く）。
+- post_applyのステップで外部ツールがないことを理由にステップ全体を省く場合は、そのツールを同じか先行するステップで自動導入するか、`README.md`に手動の復旧手順を書く（導入先をユーザーが選ぶアプリケーションは除く）。
 - post_applyが配置するファイル（ランチャー、フラグファイル、systemd unitなど）はchezmoiの管理外である。
   配置先を変えたか処理を廃止した場合は、同じ変更で旧パスを`pytools/_internal/removed_paths.py`の`_REMOVED_PATHS`（ユーザーが編集しうるファイルは`_REMOVED_PATHS_IF_CONTENT`）へ登録する。
   撤去テーブル（この2つと`update_claude_settings.py`の除去テーブル）の登録日と6か月後の削除は`.claude/skills/dotfiles-repo-layout/SKILL.md`「ディレクトリ構造に関する注意点」に従う。

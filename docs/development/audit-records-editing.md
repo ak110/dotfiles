@@ -20,7 +20,7 @@
 単独の`cat`の成功は2.1.292でも同じであり、拒否はBashでの作成、変数を含むパスや複数コマンドの連結、別パスのReadという取得手段の違いで生じる。
 どのBashの読み取りをRead状態として扱うかは公開されていないため、条文はBashでの表示を前提として扱わない。
 
-Claude Code本体（`~/.local/share/claude/versions/2.1.292`）を`rg -a`で検索すると、Editの検証は読取状態の記録（`readFileState`）にパスが無い場合に前記の文面を返す。
+Claude Code本体（`~/.local/share/claude/versions/2.1.292`）を`rg -a`で検索すると、Editの検証は読取状態の記録（`readFileState`）にパスがない場合に前記の文面を返す。
 Editのツール説明は、編集の前に同じ会話でファイルを読むことを求め、読まずに編集すると失敗すると述べる。
 Writeのツール説明は「Overwriting an existing file you haven't Read will fail.」を含む。
 

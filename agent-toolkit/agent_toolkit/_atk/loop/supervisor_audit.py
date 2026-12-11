@@ -63,7 +63,7 @@ class Audits(FailureStreaks):
         """監査役を1時間ごとに独立した会話で起動し、turnの終了か打ち切りで破棄する。
 
         同時には1つだけ起動する。前回の監査の起動から間隔が過ぎても、その後にオーケストレーターを起こしておらず、
-        届けるべき項目（それだけでは起こさない伝言の無い監査結果を除く）も残っていなければ省く（点検する新しい行動が無いため）。
+        届けるべき項目（それだけでは起こさない伝言のない監査結果を除く）も残っていなければ省く（点検する新しい行動がないため）。
         起こしの配送が失敗し続けて項目が残る間は、止まっている状態を見つけるために起動する。監査役はスーパーバイザーが起動し、結果はスーパーバイザーがオーケストレーターへ渡す。
         オーケストレーターに起動と受領を任せると、都合の悪い指摘を起動しないか、受け取っても処置せずに済ませられるためである。
         監査役の起動・停止の失敗はオーケストレーターの運転を止めないので、記録して次の点検へ回す。  pyfltr: allow-comment
@@ -74,7 +74,7 @@ class Audits(FailureStreaks):
             assert st.audit_started_at is not None
             if st.audit_ended or now - st.audit_started_at >= AUDIT_TIMEOUT_SECONDS:
                 if not st.audit_ended:
-                    # 待機記録が畳まれて終了の行を読めなかった時も、実際の状態を理由に残す。  # pyfltr: allow-comment
+                    # 待機記録が畳まれて終了の行を読めなかったときも、実際の状態を理由に残す。  # pyfltr: allow-comment
                     status = self.ops.info(st.audit_session).status
                     print(
                         f"監査役{st.audit_session}の終了を{AUDIT_TIMEOUT_SECONDS}秒受け取れないため破棄する"
@@ -95,7 +95,7 @@ class Audits(FailureStreaks):
             ):
                 return
             since = st.audit_started_at if st.audit_started_at is not None else st.periodic_origin
-            # 定期の仕事が単独で起こす期限を過ぎたまま届かない時も、伝言の積残と同じく監査する。  # pyfltr: allow-comment
+            # 定期の仕事が単独で起こす期限を過ぎたまま届かないときも、伝言の積残と同じく監査する。  # pyfltr: allow-comment
             undelivered = any(not item.get("quiet") for item in st.pending) or any(
                 item.standalone for item in self._due_jobs(now)
             )
@@ -210,6 +210,6 @@ class Audits(FailureStreaks):
         atomic_write(self.directory / AUDIT_DIRECTORY / AUDIT_LAST, text)
         # 結果はオーケストレーターの会話に残し、process-loop画面の会話の表示に時系列で出す。  # pyfltr: allow-comment
         # 監査のための別の記録は溜めない。  # pyfltr: allow-comment
-        # 伝言の無い結果は、それだけでは起こさずに次の起こしへ添える。  # pyfltr: allow-comment
+        # 伝言のない結果は、それだけでは起こさずに次の起こしへ添える。  # pyfltr: allow-comment
         quiet = any(line.strip() == AUDIT_NOTHING for line in text.splitlines())
         st.pending.append({"id": f"audit-{seq}", "audit": text.strip(), "quiet": quiet})

@@ -622,7 +622,7 @@ def check_and_submit_alerts(
     """共有の収集・重複除外・AWI保存を実行し、保存件数と取得失敗を返す。
 
     系統（`branch`）を渡した場合はそのブランチのCIを照会し、起票するAWIの`target_branch`をその系統にする。
-    渡さない場合は作業ツリーの追跡先（無ければorigin/HEAD）を照会する。
+    渡さない場合は作業ツリーの追跡先（なければorigin/HEAD）を照会する。
     """
     failures: list[str] = []
     alerts = collect_new_alerts(

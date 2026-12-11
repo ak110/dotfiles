@@ -15,7 +15,7 @@ description: >
 CIが成功した`develop`のcommitを起点に`release/<名前>`を作り、採番のcommitはそのbranchだけに積み、PRは`release/<名前>`から`master`へ出す。
 公開範囲はユーザーの明示の指示に従う。
 対象は`agent-toolkit:atk-mode`の作業`process-wi`と、`operate-ak110-projects`「リリース運用」の恒常的な認可か明示の指定で公開まで担当する協調モードである。
-オーケストレーターはprocess-wiを進めるメインを指し、公開を委譲する時は公開担当に本書の工程1から8を割り当てる。
+オーケストレーターはprocess-wiを進めるメインを指し、公開を委譲するときは公開担当に本書の工程1から8を割り当てる。
 process-loop（`atk wi process-loop run`）では、オーケストレーターが公開担当を起動する。
 branchの設計と便の時刻の根拠は`docs/development/design-release-branches.md`にある。
 
@@ -31,11 +31,11 @@ branchの設計と便の時刻の根拠は`docs/development/design-release-branc
 | 緊急便 | 判定した時刻 | 進行に支障が出る不具合の修正を含み、push CIが成功した`develop`の最新のcommit |
 
 時刻はホストのローカル時刻とする。
-process-loopのオーケストレーターは、スーパーバイザーが締切を過ぎたと知らせた後、未反映の変更がある時に便の公開を始める。
-進行に支障が出る不具合を直すWIが`master`へ未反映の時は、便を待たず緊急便を始める。
-緊急便は、そのWI本文で進行に支障が出る不具合の修正だと確かめた時だけ進める。
+process-loopのオーケストレーターは、スーパーバイザーが締切を過ぎたと知らせた後、未反映の変更があるときに便の公開を始める。
+進行に支障が出る不具合を直すWIが`master`へ未反映のときは、便を待たず緊急便を始める。
+緊急便は、そのWI本文で進行に支障が出る不具合の修正だと確かめたときだけ進める。
 進行中の緊急便があれば重ねない。
-オーケストレーターの居ない協調モードでは、公開担当が締切の時刻か緊急便の要否を確かめた時に工程1から始める。
+オーケストレーターの居ない協調モードでは、公開担当が締切の時刻か緊急便の要否を確かめたときに工程1から始める。
 
 ## 前提: statuslineのバージョン
 
@@ -55,7 +55,7 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    そのルートで`uv run --frozen python scripts/release_dotfiles.py candidate --cutoff <締切の時差付きISO 8601>`を実行する（引数は`--help`で確かめる）。
    緊急便では判定した時刻を締切に渡し、項目が示すWIごとに`--require-wi <WI名>`を付けて、その修正を含む候補だけを選ぶ。
    修正のCIが未完了なら`candidate`は`null`になり、CIの完了後に判定し直す。
-   - 完了条件: 出力の`candidate`が完全OIDで、`ci_run`がそのOIDの成功したpush CIを指し、下の既知の退行の確認で該当が無い。
+   - 完了条件: 出力の`candidate`が完全OIDで、`ci_run`がそのOIDの成功したpush CIを指し、下の既知の退行の確認で該当がない。
    - `candidate`が`null`（終了1）なら、理由を記録してこの便を終える。
      未反映の変更が締切の後に入っただけなら次の便で扱う。
    - 既知の退行を含む状態を`master`へ入れない（定時の便と緊急便の両方）。
@@ -64,7 +64,7 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
      報告済みの退行は、dotfilesの未終了のAWI（`atk wi list --summary-only --type awi --target-repo github.com/ak110/dotfiles`。inbox・processing・hold）から探す。
      候補より後に`origin/develop`へ入った修正（`git log --format='%h %s' <候補>..origin/develop`の`fix`）も読む。
      退行を述べる項目は本文を読み、原因のcommitが候補に含まれ、修正のcommitが含まれないかを`git merge-base --is-ancestor`で確かめる。
-     該当したら、退行を含まない手前のpush CI成功commitを候補にする、`develop`で退行のcommitを取り消して候補を作り直す、修正を含む候補を待つ、から選ぶ（急ぎの修正を届ける時は待つ以外の案を先に比べる）。
+     該当したら、退行を含まない手前のpush CI成功commitを候補にする、`develop`で退行のcommitを取り消して候補を作り直す、修正を含む候補を待つ、から選ぶ（急ぎの修正を届けるときは待つ以外の案を先に比べる）。
      報告されていない不具合はpush CIと重要経路の試験が見つける前提とし、この確認は報告済みの退行を見落とさないことに限る。
      候補を確定した後に起票された退行を見落とさないよう、`merge-pr`の工程4がマージの直前にこの確認をやり直す。
 2. 採番の種別を決める。
@@ -90,31 +90,31 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    候補が本スクリプトを持たない世代でも、採番と生成物の同期は候補自身の`scripts/`で行われる。
    緊急便のbranchは`release/<YYYY-MM-DD>-urgent-<HHMM>`とする。
    このコマンドは公開済み`master`の取り込み、採番、生成物の同期、commit、`plugin-version`の検査、release branchへのpushを行う。
-   pushは、作ったcommitの完全OIDを送信元、`refs/heads/release/<名前>`を宛先とし、originに同名のbranchが無い時だけ新しく作る。
+   pushは、作ったcommitの完全OIDを送信元、`refs/heads/release/<名前>`を宛先とし、originに同名のbranchがないときだけ新しく作る。
    同名のbranchがあれば、`prepare`はpushせずに失敗する。
    このpushには`agent-toolkit:publish-changes/SKILL.md`「push前」の手順4・5を適用しない。
-   送信元と宛先はコードが固定するためdry-runで確かめる不確かさが無く、新しいbranchにはpush前のCIのrunが無いため、baselineで除くrunが無い。
+   送信元と宛先はコードが固定するためdry-runで確かめる不確かさがなく、新しいbranchにはpush前のCIのrunがないため、baselineで除くrunがない。
    - 完了条件: 出力の`head`が`origin/release/<名前>`の先端と一致する。
-   - 一致を確かめた後、`atk trial-worktree finish <ID> --expected-path <作業ツリーの絶対パス> --discard`で回収する（`prepare`がHEADを進めるため、`--discard`が無いと保持される）。
-     一致しない時と`prepare`が失敗した時は回収せず、工程8に従う。
+   - 一致を確かめた後、`atk trial-worktree finish <ID> --expected-path <作業ツリーの絶対パス> --discard`で回収する（`prepare`がHEADを進めるため、`--discard`がないと保持される）。
+     一致しない時と`prepare`が失敗したときは回収せず、工程8に従う。
 4. release branchのCIを待つ。
    `head`のpush CIを`agent-toolkit:publish-changes/SKILL.md`「CIの待機」で待つ。
-   工程3のpushにはbaselineが無いため、同書「待機の起動と回収」のpush前のbaselineが無い場合として、`head`を`--wait-sha`へ渡す。
+   工程3のpushにはbaselineがないため、同書「待機の起動と回収」のpush前のbaselineがない場合として、`head`を`--wait-sha`へ渡す。
    `--ref`には`refs/heads/release/<名前>`を、`--source-ref`には工程3の出力の`head`（完全OID）を渡す。
    release branchのpushは全ジョブを実行し、その成功がマージ後の`master`のCIで再利用される。
    手元で広域の検証を重ねない（候補のOIDで成功したCIと、このrunが根拠である）。
    CIの成功を受けて、`release-atk-launcher.yaml`と（statuslineに差分があれば）`release-statusline.yaml`が`head`に対応するリリースをマージ前に公開する。
-   `master`を追跡するホストはマージ直後から取り込んだソースに対応するリリースを名指しで取得し、無ければ`update-dotfiles`の失敗にするため、公開を確かめてからPRへ進む。
+   `master`を追跡するホストはマージ直後から取り込んだソースに対応するリリースを名指しで取得し、なければ`update-dotfiles`の失敗にするため、公開を確かめてからPRへ進む。
    - 完了条件: `head`のpush CIが成功し、ツールのcheckoutのルートで`uv run --frozen python scripts/release_dotfiles.py release-assets --head <head>`が終了0である。
      終了0は、対象のリリースが下書きでもプレリリースでもなく、2つの配布物を持つことを示す。
    - `release-assets`が非0なら、出力が示すリリースのワークフローのrunを確かめる。
      `workflow_run`で起動したrunは`headBranch`と`headSha`が`master`の先端を示し、release branchやheadで限定できないため、release branchのCIのrunの完了時刻（`updatedAt`）以降に作られたrunから選ぶ。
-     `gh run list --workflow <ワークフローのファイル名> --event workflow_run --created ">=<完了時刻>" --limit 100 --json databaseId,displayTitle,createdAt,status,conclusion`で候補を全て取得する。
+     `gh run list --workflow <ワークフローのファイル名> --event workflow_run --created ">=<完了時刻>" --limit 100 --json databaseId,displayTitle,createdAt,status,conclusion`で候補をすべて取得する。
      どちらのワークフローも他の枝（`release-atk-launcher.yaml`は`develop`・`master`、`release-statusline.yaml`は別のrelease branch）のCIでも起動するため、時刻で選ばず、表題（`displayTitle`）が`(release/<名前>, push)`で終わる候補を対象とする（同じ枝のpull_requestのCIで起動したrunを除くため）。
-     表題に起動元の枝名が無い候補（`master`の定義が表題を出す前の版）は、完了した候補だけ`gh run view <databaseId> --log`の`HEAD_BRANCH`と起動元のイベントで起動元を確かめる（実行中のrunのログは取得できない）。
+     表題に起動元の枝名がない候補（`master`の定義が表題を出す前の版）は、完了した候補だけ`gh run view <databaseId> --log`の`HEAD_BRANCH`と起動元のイベントで起動元を確かめる（実行中のrunのログは取得できない）。
      実行中で起動元を確かめられない候補が残る間は対象を確定せず、完了を待って確かめ直す。
-     候補が無ければ、数分後に同じ照会をやり直し、それでも無ければrelease branchのCIのrunが`push`で起動して成功したかを確かめ、成功しているのに無ければ工程8に従う。
-     全ての候補が完了しても対象が見つからない時も工程8に従う。
+     候補がなければ、数分後に同じ照会をやり直し、それでもなければrelease branchのCIのrunが`push`で起動して成功したかを確かめ、成功しているのになければ工程8に従う。
+     すべての候補が完了しても対象が見つからないときも工程8に従う。
      対象のrunが実行中なら完了を待って再実行し、失敗していれば工程8に従う。
    - 失敗したら`agent-toolkit:process-wi/SKILL.md`「CI修正」で修正を`develop`へ統合し、次の便か緊急便で新しい候補から作り直す。
      release branchへ直接修正を積まない。
@@ -135,7 +135,7 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    `develop`を追跡するホストでは、工程6で公開した取り込み込みの`develop`のCIが成功した後、稼働中のバージョンを確かめる。
    手順は`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従い、ホストごとの追跡系統に対応する公開OID・配布物のバージョンを渡す。
    反映に失敗したら`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」に従う。
-   - 完了条件: 対象ホスト全てで、公開OIDと導入済みの両サービスのバージョンの一致を確かめている。
+   - 完了条件: 対象ホストすべてで、公開OIDと導入済みの両サービスのバージョンの一致を確かめている。
 8. 結果を分けて報告する。
    - 従来の操作で直る不具合は、公開した配布物の機能を確かめた証拠と工程7の範囲を報告する。
      証拠が足りなければ、公開した配布物を対象にした試験、CI、認可済みで到達できる環境で先に確かめる。
@@ -144,8 +144,8 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    - 途中で止まった場合は、止まった工程、外部の状態（branch、PR、run）と再開に必要な情報を記録する。
      マージ前に止まって候補を作り直す場合（工程4の失敗など）は、次の便か緊急便で工程1から判定し直す。
      マージ後の工程は、`agent-toolkit:publish-changes/SKILL.md`「公開工程の続行不能からの再開」のとおり未完了の工程だけを再開する。
-     ユーザーの権限や操作が要る原因の時だけUWIにする。
-   - 完了条件: 下の報告の項目が全て埋まっている。
+     ユーザーの権限や操作が要る原因のときだけUWIにする。
+   - 完了条件: 下の報告の項目がすべて埋まっている。
 
 返す報告に含める項目: 便と締切、候補のOIDとCIのrun、release branchと採番の結果、PRのURL、マージコミットの完全OID、`master`のCIとReleaseのrunの結果、統合先への取り込みの結果。
 環境別の公開OIDと両サービスの確認結果、登録した案内UWIとユーザーにしかできない残作業も含める。

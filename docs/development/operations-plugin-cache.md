@@ -5,7 +5,7 @@
 UACの管理者承認モードのWindowsで昇格したプロセスから実行した回は、管理サービスの起動確認と公開を省いて成功記録も残さず、次の非昇格の実行で行う（[design-windows-permissions.md](design-windows-permissions.md)）。
 
 Claude Codeは`plugin install`と`plugin update`で`~/.claude/plugins/cache/<marketplace>/<name>/<version>/`を新設するだけで、古いバージョンのキャッシュを削除しない。
-`claude plugin`にもキャッシュ整理のサブコマンドは無く、2026年9月26日のeuryaleではagent-toolkitだけで75のバージョン（約3.9GB）が残っていた。
+`claude plugin`にもキャッシュ整理のサブコマンドはなく、2026年9月26日のeuryaleではagent-toolkitだけで75のバージョン（約3.9GB）が残っていた。
 
 - 対象は`~/.claude/plugins/installed_plugins.json`に載っているmarketplaceとpluginの組に限る。
   導入時刻が新しい3件と、`installPath`に登録されている導入先は削除候補から外す。

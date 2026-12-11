@@ -2,7 +2,7 @@
 
 `gh run view`の概要にはジョブの終了コードしか出ず、失敗した検査と箇所はログの末尾まで読まないと分からない。
 pyfltrの`--output-format=github-annotations`は、出力の順で非失敗の検査の警告を先に出し、
-重大度の無い診断を警告に、診断を解析できない検査を注釈なしにするため、失敗が概要の先頭に出ない。
+重大度のない診断を警告に、診断を解析できない検査を注釈なしにするため、失敗が概要の先頭に出ない。
 本スクリプトは失敗した検査だけを、検査ごとの要約を先に、個別の診断を後にしてerrorで出す。
 警告は注釈にしない（失敗の注釈の位置と件数の枠を譲らないため）。
 
@@ -134,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("path", type=pathlib.Path)
     args = parser.parse_args(argv)
     convert: typing.Callable[[str], list[str]] = from_pyfltr_jsonl if args.kind == "pyfltr" else from_junit
-    # 注釈の作成の失敗でジョブの失敗理由を上書きしないよう、変換できない時も注釈で知らせて正常終了する。  pyfltr: allow-comment
+    # 注釈作成の失敗でジョブの失敗理由を上書きしないよう、変換できないときも注釈を出して正常終了する。  pyfltr: allow-comment
     try:
         lines = convert(args.path.read_text(encoding="utf-8"))
     except (OSError, ValueError, ET.ParseError) as error:

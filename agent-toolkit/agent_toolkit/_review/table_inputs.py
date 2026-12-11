@@ -78,8 +78,8 @@ def _is_repair_finding(row: list[str]) -> bool:
 def require_repair_decisions(path: str | Path) -> None:
     """修正着手の前に、実行レビューの指摘の採否を検査する。  pyfltr: allow-comment
 
-    未応答の指摘は、roundによらず採否の記録を求める。応答があり採否が無い指摘も拒否する。
-    採否の要否を表の現在のroundで決めると、別の行の再確認でroundが進んだ時に、採否の無い指摘を見逃すため。
+    未応答の指摘は、roundによらず採否の記録を求める。応答があり採否がない指摘も拒否する。
+    採否の要否を表の現在のroundで決めると、別の行の再確認でroundが進んだときに、採否のない指摘を見逃すため。
     """
     target = _path(str(path))
     rows = _read(target)

@@ -1,5 +1,5 @@
 ---
-verified-digest: 21a1191643722fa9eb4304cd835d9d18e16030674ee7dce737105c05f88a3f4e
+verified-digest: 312d63d49c9a21b7a9d475994ffd0b330f450934bbf71d037de0a7d2b90fd0d2
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -43,7 +43,7 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 
 モデルの出力には到達状態数、重複した案内の状態数、各負の対照の最短反例を含む。
 旧判定による正当な所有者の拒否、受理済み予約の置換を、それぞれ対応する性質違反として検出する。
-宛先ごとに記録を持つ旧設計（`per-recipient-journal`）と、記録のロックで移譲と確定を直列化しない変更（`unlocked`）は、停止の無い重複（`once-unless-crashed`）として検出する。
+宛先ごとに記録を持つ旧設計（`per-recipient-journal`）と、記録のロックで移譲と確定を直列化しない変更（`unlocked`）は、停止のない重複（`once-unless-crashed`）として検出する。
 所有を確かめ直さずに前任が出力する変更、出力の前に記録する変更、記録の前に原本を消す変更は、所有者へ案内せず読めもしない結果（`lost`）として検出する。
 
 ## 性質と害
@@ -54,11 +54,11 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 | --- | --- |
 | `owner`: 予約は現在の所有者か正当な後続系列にだけ許し、それ以外は拒否する | 正当な所有者が拒否されて後任が起動しないか、所有していない担当が後任を作る |
 | `one-successor`: 同じ前任への予約は1つに限り、受理済みの予約を置き換えない | 同じ前任に後任が複数でき、処置が重なる |
-| `lost`: 公開した結果が、どの所有者へも一度も案内されず（案内の回数は全所有者の合計で数える）、進行中の読み取りも無く、現在の所有者が読める未記録の原本も待ち行列に無い状態に至らない | 結果がどの担当にも案内されないまま消え、処置できない |
+| `lost`: 公開した結果が、どの所有者へも一度も案内されず（案内の回数は全所有者の合計で数える）、進行中の読み取りもなく、現在の所有者が読める未記録の原本も待ち行列にない状態に至らない | 結果がどの担当にも案内されないまま消え、処置できない |
 | `once-unless-crashed`: 全所有者への案内と所有を失った待機の出力の合計が2回以上になるのは、それまでに出力の後・記録の前に止まった待機があった順序に限る | 同じ結果に処置を重ねる |
 
 `lost`の保証は全宛先を通じた1回以上（at-least-once）で、移譲の後に後任へ配り直すことは求めない。
-そのため、先任へ案内してから原本を消した後に移譲した状態は、後任への案内も原本も無いが違反としない。
+そのため、先任へ案内してから原本を消した後に移譲した状態は、後任への案内も原本もないが違反としない。
 進行中の読み取りがある間は、その待機が出力か停止まで進めば判定の対象に戻るため、判定から除く。
 
 照会が状態を変えないことと、終了した子を実行中と答えないことは、モデルの照会の定義から必ず真になり、実装の誤りを検出できないため性質に数えない。
@@ -92,6 +92,6 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 
 ## 追従
 
-対象を変更した時は、`agent-basics:formal-verification`の追従の手順に従う。
+対象を変更したときは、`agent-basics:formal-verification`の追従の手順に従う。
 正常な予約と拒否、2回の所有移譲、照会の前後、取消と応答消失からの再取得に実際に到達したことを確かめ、負の対照が構文エラーでなく元の性質違反で失敗することを確かめる。
 検証と対応関係を確認した後に、`uv run --frozen pyfltr verification-sync --update .claude/skills/rotation-receipt-interleavings/SKILL.md`で記録を更新する。

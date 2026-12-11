@@ -15,35 +15,35 @@ marketplaceを作業ツリー直下に登録していた11/28以前は、fast-fo
 記録から7日を過ぎた旧版だけを後の公開で回収し、その直前にplugin cacheの回収と同じ`claude_plugin_references`の判定で保持の理由を探す。
 起動引数・実行ファイル・作業ディレクトリ・`CLAUDE_PLUGIN_ROOT`で旧版を指すプロセスと、初回の判定で記録したClaude Codeのプロセスが残る間は残す。
 Claude Codeの会話プロセスは起動引数にも開いたファイルにも配布先のパスを持たず（2.1.337で確認）、MCPサーバーが止まった会話は参照先から見分けられないためである。
-参照先を取得できないClaude Codeのプロセスがある時も残す。
-記録の無い旧版（公開の中断で切り替わらなかった版を含む）は回収せず、旧版を再び公開する時は切り替えの前に記録を消す。
+参照先を取得できないClaude Codeのプロセスがあるときも残す。
+記録のない旧版（公開の中断で切り替わらなかった版を含む）は回収せず、旧版を再び公開するときは切り替えの前に記録を消す。
 作成途中で失敗した配布物は公開せず、直前の配布物を公開したまま残す。
 作業ツリー版を`--plugin-dir`で明示して起動する検証は、この公開を経由しない。
-同じ考えで、作業ツリーのHEADに追跡先（`@{upstream}`）へ無いcommitがある時は、新しい配布物を公開せず公開中の配布物を残す（`codex_plugin_manifests.py`の`sync_install`）。
+同じ考えで、作業ツリーのHEADに追跡先（`@{upstream}`）へないcommitがあるときは、新しい配布物を公開せず公開中の配布物を残す（`codex_plugin_manifests.py`の`sync_install`）。
 process-loopのホストは統合先の作業ツリーで`update-dotfiles`も動くため、統合からpushまでの間に実行すると、push前でCIを経ていない統合が配布物とCodexのplugin cacheへ入った（2026-12-06、AWI 20261207-110253-001）。
 判定は作業ツリーを読み終えた後、公開の直前に行い、読み取りの間に統合でHEADが進んだ場合も見送る。
-未commitの変更は条件にしない（手元に変更を持つ全てのホストで配布物が更新されなくなるため）。
-追跡先が無い作業ツリー（初回導入の直後など）はpush前かを判定できず、配布物が無いと導入できないため公開する。
+未commitの変更は条件にしない（手元に変更を持つすべてのホストで配布物が更新されなくなるため）。
+追跡先がない作業ツリー（初回導入の直後など）はpush前かを判定できず、配布物がないと導入できないため公開する。
 見送った回は件数と解除の方法（pushする、上流へ合わせる）をpost-applyの案内に出し、update-dotfilesは失敗にしない。
 push済みでCIが未完了か失敗した先端は防がない（CIの照会をupdate-dotfilesへ持ち込むと全ホストの更新がネットワークと認証に依存するため）。
 process-loopの定期の更新は、上流に含まれCIが成功した最新のcommit（先端のCIが未完了か失敗なら、CIが成功した最新の祖先）を候補にし、`update-dotfiles --published-head`で取り込む（`agent-toolkit:process-loop-upkeep`）。
 process-loopのホストはCIの所要（約10分）の間に次の統合がHEADへ入るため、HEADが公開OIDに一致する時がほとんど無く、見送りが続いて配布物が古いまま残った（2026-12-07、AWI 20261207-224636-001）。
-そのため`--published-head`の指定があり、追跡先がそのOIDを含みHEADがその子孫の時は、作業ツリーとHEADを戻さない。
+そのため`--published-head`の指定があり、追跡先がそのOIDを含みHEADがその子孫のときは、作業ツリーとHEADを戻さない。
 配布物の原本には、公開OIDの`git archive`のtarを`releases/.staging-snapshot-*`へ展開したものを使う（`local_plugin_release.py`）。
 改行変換はcheckoutと同じく`.gitattributes`に従い、modeはtarの値を使わずに実行ビットの有無から0755か0644に決め直す。
 `update-dotfiles`は公開OIDを環境変数`UPDATE_DOTFILES_PUBLISHED_HEAD`でpost-applyへ渡す。
-版の第4成分は公開OIDまでのcommit数で、modeはGitの記録から決めるため、HEADが公開OIDに一致する時に作業ツリーから作る配布物と同じ内容・同じ`release_id`になる。
+版の第4成分は公開OIDまでのcommit数で、modeはGitの記録から決めるため、HEADが公開OIDに一致するときに作業ツリーから作る配布物と同じ内容・同じ`release_id`になる。
 process-loopは統合のたびにpushするため、公開OIDのCIが成功するころには追跡先が次のOIDへ進んでいることが多い。
 追跡先との一致を求めると、先端のCIが1回失敗するだけで、その前に成功したOIDも反映できなかった（2026-12-08、AWI 20261208-192840-001）。
 そのため追跡先は公開OIDを含めばよく、Gitの更新は`merge --ff-only <公開OID>`で公開OIDまでに留め、それより後のcommitは作業ツリーにも配布物にも入れない。
 追跡先との一致が防いでいたのは、後続の操作へ残った環境変数や古い候補での再実行で、今より古い版の配布物を作ることだった。
 この害は公開ごとに配布物の元commitを`.local-plugin-marketplace/published-source.json`へ記録し、公開OIDがその真の祖先なら作り直さないことで防ぐ（`local_plugin_release.py`の`newer_release_reason`）。
 作り直さなかった回はpost-applyの案内に理由を出し、終了コードは0とする。
-記録の無い配布物（この変更より前に作った配布物）は新旧を比べられないため、追跡先が公開OIDと一致する時だけ作り直し、追跡先が先へ進んでいれば次の検収済み公開まで残す。
+記録のない配布物（この変更より前に作った配布物）は新旧を比べられないため、追跡先が公開OIDと一致するときだけ作り直し、追跡先が先へ進んでいれば次の検収済み公開まで残す。
 古い版へ戻す害を、反映が1回遅れる害より重く見るためである。
 元commitの取り方には、版の第4成分（commit数）を比べる案もあったが、commit数の大小は祖先関係を表さないため、記録する方式を選んだ。
-chezmoiの設定とrulesは今どおり作業ツリーから写すため、この時はrulesと設定がHEAD、pluginが公開OIDの版になる（素の実行の見送りと同じずれ）。
-`atk serve`は作業ツリーのコードで動くため、起動時のコミットが公開OIDの子孫で作業ツリーのHEADと一致する時は、版の確認で「公開OIDを含む」として一致と同じに扱う。
+chezmoiの設定とrulesは今どおり作業ツリーから写すため、このときはrulesと設定がHEAD、pluginが公開OIDの版になる（素の実行の見送りと同じずれ）。
+`atk serve`は作業ツリーのコードで動くため、起動時のコミットが公開OIDの子孫で作業ツリーのHEADと一致するときは、版の確認で「公開OIDを含む」として一致と同じに扱う。
 公開OIDそのもので起動した場合は、その後にHEADが変わっても一致と扱う。
 公開OIDと異なる子孫で起動し、作業ツリーのHEADがさらに進んだ場合は、公開OIDの包含とHEADとの差を別に示す。
 照会全体の成功条件は維持し、HEADとの差だけで指定した公開が未反映とは判断しない。
@@ -89,15 +89,15 @@ Codex 0.173.0のマーケットプレイス更新は無効なプラグインのc
 目標versionと、Windowsで使用中のファイルを含むなどの理由で移動できないversionは元の場所に残して複製し、元の実体はCLIの処理に任せる。
 使用中で移動できないversionには退避先へ`<version>~copied`の印を置く。
 Windowsでは使用中のファイルとそれを含むディレクトリを削除できないため、CLIの削除は元のパスにそれらを残して途中で止まる。
-印のあるversionの復元は元のパスを置き換えず、元のパスに無いファイルとディレクトリだけを退避した内容から補う。
+印のあるversionの復元は元のパスを置き換えず、元のパスにないファイルとディレクトリだけを退避した内容から補う。
 各ファイルは隣（`<name>~restoring`）で複製を仕上げてから名前の変更で置くため、途中で止まっても欠けたファイルを元の名前で残さない。
 2026年11月19日のsthenoでは、agent-toolkit 2.272.0がファイル0件のディレクトリとして元のパスに残っていた。
-ディレクトリの更新時刻が2.272.2の導入と同じ07:13であり、補完の無い復元が残したキャッシュと推定する。
+ディレクトリの更新時刻が2.272.2の導入と同じ07:13であり、補完のない復元が残したキャッシュと推定する。
 移動先と同じversionが元のパスに再作成されていた場合（`atk-hook`の復旧など）は、再作成された実体を残して退避した側を削除する。
 `plugin add`の失敗後の巻き戻しは元のパスの内容を退避した内容で置き換える（`~copied`の印のあるversionは置き換えずに補う）。
 元のパスの削除が途中で失敗した場合に備えて、削除の前に退避先へ`<version>~replace`の印を置き、置き換えを終えてから消す。
 印の残るversionは、次回の実行も途中まで消えた元のパスより退避した内容を優先して置き換える。
-キャッシュを元のパスへ戻した直後の中断で退避の無い印だけが残った場合や、`~restoring`の複製が残った場合は、次回の実行がそれらを消す。
+キャッシュを元のパスへ戻した直後の中断で退避のない印だけが残った場合や、`~restoring`の複製が残った場合は、次回の実行がそれらを消す。
 `~`を含む名前はキャッシュとして退避しない。
 強制終了などで復元前に中断した場合は退避先が残り、次回の更新処理が`plugin add`の判定より前に同じ規則で戻す。
 Codex 0.163.0では、App Serverの`plugin/list` RPCもlocal marketplaceの新versionを自動導入し、更新関数の外で全旧cacheを削除する。
@@ -105,7 +105,7 @@ Codex 0.163.0では、App Serverの`plugin/list` RPCもlocal marketplaceの新ve
 この上流のcache寿命不整合は[openai/codex#31383](https://github.com/openai/codex/issues/31383)で0.142.5から0.162.0までの複数のバージョンとOSから報告され、live hookの再読み込みも[openai/codex#36605](https://github.com/openai/codex/issues/36605)などで未解決である。
 dotfiles向けの生成済みhook定義は、バージョン別のキャッシュの外へ先に配置する`atk-hook`を使う。
 `PLUGIN_ROOT`が指すバージョン別のCodexキャッシュが欠落した場合、同じバージョンのClaude Codeプラグインキャッシュを検証して元のCodex pathへ原子的に復旧する。
-同じバージョンが無い場合はClaude Codeに導入済みのプラグインからhookだけを起動し、編集途中の作業ツリーは使わない。
+同じバージョンがない場合はClaude Codeに導入済みのプラグインからhookだけを起動し、編集途中の作業ツリーは使わない。
 共有配布物のhook定義は、dotfilesとClaude Code cacheを前提にできないため`${PLUGIN_ROOT}`から起動する可搬契約を維持する。
 `plugin add`が失敗した場合は退避した全versionを更新前の状態へ戻す。
 目標versionはCLIが作成した内容を維持し、復元対象から外す。
@@ -158,7 +158,7 @@ agent-toolkitの更新では旧versionを自動復旧し、Codexの稼働状態�
 | Codexの名前の順で優先される旧versionの回収（`codex_plugin_cache.py`の`retire_shadowing_versions`） | Codex 0.172.0はバージョンのディレクトリの名前を文字列の順で比べて最後に並ぶバージョンを使うため、目標より後ろに並ぶバージョンは経過日数によらず回収する（`2.326.0.9995`は`2.326.0.10035`より後ろに並ぶ）。`codex_processes.py`の`session`と`claude_plugin_references.py`の直接参照があれば使用中とみなし、導入したバージョンの信頼を登録しない | post-applyの`deferred`と延期の案内。Codexの終了後に`update-dotfiles`を再実行する |
 | 単体インストーラー（`install-claude.sh --basics-only`・`install-claude.ps1 -BasicsOnly`。agent-basicsだけが対象） | post-apply更新と同じ退避先へ、更新前の全通常versionディレクトリを移動する。旧versionの回収は持たない | 同じ実行で更新と旧versionの復旧を完了する。復旧失敗時は退避先と報告先を表示して非0で終わり、次回の実行で戻す |
 | Claude Codeの古いバージョンcache整理（`prune_claude_plugin_cache.py`） | [通常整理の候補選定と保持者記録](operations-plugin-cache.md#claude-code-plugin-cacheの旧版削除)。直接参照と初回に記録した保持者の稼働を判定し、参照先や保持者記録を確認できないキャッシュも残す | 参照の終了後の`update-dotfiles`で再判定する |
-| Claude Codeの有効なバージョンのキャッシュ欠落の修復（`install_claude_plugins.py`） | `claude_plugin_references.py`。導入先を指すプロセスと、起動時刻を問わない稼働中のClaude Codeセッション | Claude Codeのセッションが全て終了した後に`update-dotfiles`を再実行する |
+| Claude Codeの有効なバージョンのキャッシュ欠落の修復（`install_claude_plugins.py`） | `claude_plugin_references.py`。導入先を指すプロセスと、起動時刻を問わない稼働中のClaude Codeセッション | Claude Codeのセッションがすべて終了した後に`update-dotfiles`を再実行する |
 | Codexの不要pluginの除去（`install_codex_plugins.py`の`_remove_unused_plugins`） | `codex_processes.py`の役割分類。`session`だけを数え、管理daemonとその補助実行体・更新ループは数えない | 対象を利用するCodexが終了した後に`update-dotfiles`を再実行する |
 
 延期した処理専用の自動再試行は行わない。

@@ -89,7 +89,7 @@ def _tree_fingerprint(source: Path) -> str:
 
     監視は導入先の木と設定の親ディレクトリを広く見るため、内容の変わらないイベントでも再読み込みを要求する。
     1回の全量複製はCPUを約0.85秒使い、全sessionが同じイベントで別々に複製するため、
-    複製の前に指紋を比べ、変化が無ければ複製を省く。
+    複製の前に指紋を比べ、変化がなければ複製を省く。
     """
     digest = hashlib.blake2b(digest_size=16)
     for directory, subdirectories, files in os.walk(source):
@@ -119,7 +119,7 @@ class _MarketplaceDigests:
     """`known_marketplaces.json`の、再読み込みに関わる部分の指紋をパスごとに覚える。  pyfltr: allow-comment
 
     Claude CLIはマーケットプレイスの自動更新で各項目の`lastUpdated`だけを書き換える。
-    プラグイン入力の意味は変わらないのに、全ての委譲先が一覧取得・指紋・`reload_plugins`を別々に行い、
+    プラグイン入力の意味は変わらないのに、すべての委譲先が一覧取得・指紋・`reload_plugins`を別々に行い、
     稼働中のagents_serverのCPUを使っていた（2026-12-09、24分で156件）。
     `lastUpdated`を除いた内容が前回と同じ変更は、再読み込みの契機にしない。
     """
@@ -259,7 +259,7 @@ class _SharedWatch:
     watchdogが標準で選ぶObserver（Linuxでは`InotifyObserver`）は監視先ごとにinotifyのインスタンスを確保し、
     その上限はOSアカウント全体で共有される。接続ごとにObserverを持つと、同じ監視先も接続の数だけ確保し、
     数件の並行委譲で上限に届く。同じ監視先（パスと再帰指定の組）は参照数付きで1件だけ登録し、
-    最後の参照の解除で登録を外す。全参照が無くなったら監視threadを停止・joinし、資源を残さない。
+    最後の参照の解除で登録を外す。全参照がなくなったら監視threadを停止・joinし、資源を残さない。
     """
 
     def __init__(self) -> None:
@@ -284,7 +284,7 @@ class _SharedWatch:
             raise
 
     def release(self, owner: ClaudePluginReloader, keys: set[_WatchKey]) -> None:
-        """`keys`から`owner`の参照を外し、参照の無くなった監視先とObserverを停止する。
+        """`keys`から`owner`の参照を外し、参照のなくなった監視先とObserverを停止する。
 
         停止の失敗は監視の縮退と区別し、所有タスクの回収へ渡す`_PluginCleanupError`として送出する。
         """
@@ -441,7 +441,7 @@ class ClaudePluginReloader:
         try:
             installed = self._inventory()
         except _InventoryUnavailable as error:
-            # 一覧が無いと導入先のバージョンを選べない。明示入力を確定済みの入力としてそのまま使い、監視だけを無効にする。
+            # 一覧がないと導入先のバージョンを選べない。明示入力を確定済みの入力としてそのまま使い、監視だけを無効にする。
             # 保持複製の導入元（`self._source`）は既に消えている場合があり、複製元にできない。
             self._follow_installation = False
             self._disable_watch(error)
@@ -849,7 +849,7 @@ class ClaudePluginReloader:
     async def close(self, *, retain_input: bool = False) -> None:
         self._closed = True
         try:
-            # 縮退時の停止失敗で残ったObserverも、ほかの参照が無ければここで停止を再試行する。
+            # 縮退時の停止失敗で残ったObserverも、ほかの参照がなければここで停止を再試行する。
             keys, self._watch_keys = self._watch_keys or set(), None
             await run_file_operation(_shared_watch.release, self, keys)
         finally:

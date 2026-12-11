@@ -234,7 +234,7 @@ def _read_payload(path_b64: str) -> dict[str, typing.Any]:
         "path": str(path),
         "data": base64.b64encode(data).decode("ascii"),
         "omitted_bytes": omitted,
-        # サブエージェント記録が無い場合も空のリストを返す。応答が本欄を持つこと自体を、
+        # サブエージェント記録がない場合も空のリストを返す。応答が本欄を持つこと自体を、
         # 本欄を返さないヘルパーとサーバー側が区別する根拠とするためである。
         "subagents": session_record_format.claude_subagents(path) or [],
         "cost": session_cost_records.estimate_detail_cost(
@@ -382,7 +382,7 @@ def _serve() -> int:
     稼働の照会（5秒の上限）と記録の読み取りを待たせない。
     介入の起動と対象の取得もヘルパーのホストのatkを起動するため、別の列で処理する。
     エージェント一覧の識別子から記録パスへの対応は、変更監視が記録の集合の変化を観測するまで再利用する。
-    画面は一覧を数秒ごとに取得し直し、全記録の列挙は記録の総数に比例するためである。監視を起動できない時は要求ごとに列挙する。
+    画面は一覧を数秒ごとに取得し直し、全記録の列挙は記録の総数に比例するためである。監視を起動できないときは要求ごとに列挙する。
     """
     watch, tracker = _start_watch()
     index = session_watch.RecordSummaryIndex()

@@ -59,7 +59,7 @@ def _assign(target: dict[str, Any], key: str, value: object) -> None:
 def _merge_table(base: object, ours: object, theirs: object, depth: int) -> tuple[str, list[str]] | None:
     """JSON文字列の表を`depth`段の入れ子まで合成する。表として読めなければ`None`を返す。  pyfltr: allow-comment
 
-    基点に表が無い時は、両方の端末が表を初めて作った場合として空の表から合成する。
+    基点に表がないときは、両方の端末が表を初めて作った場合として空の表から合成する。
     """
     if base is _MISSING:
         base = "{}"

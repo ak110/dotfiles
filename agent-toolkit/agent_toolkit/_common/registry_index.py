@@ -107,7 +107,7 @@ def pending_session_ids(state_root: pathlib.Path | None = None) -> set[str]:
 
 
 def result_collected(session_id: str, turn_seq: int, *, state_root: pathlib.Path | None = None) -> bool:
-    """turn番号`turn_seq`の結果を公開した後に回収し、保留の対象にも残らないと観測できる時だけ真を返す。
+    """turn番号`turn_seq`の結果を公開した後に回収し、保留の対象にも残らないと観測できるときだけ真を返す。
 
     公開の印を持たない結果（所有側の記憶にだけある結果、所有側が直接受け渡した結果）は回収を確かめられないため偽とする。
     状態ディレクトリを走査できない場合は`OSError`を送出する。

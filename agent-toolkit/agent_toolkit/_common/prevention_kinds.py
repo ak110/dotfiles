@@ -80,7 +80,7 @@ def _segments(text: str) -> list[tuple[str, str]] | None:
 
 
 def kinds_missing_location(text: str) -> list[str]:
-    """`再発防止:`の行の本文で、所在を要する語のうち要旨に所在が無いものを返す。 pyfltr: allow-comment"""
+    """`再発防止:`の行の本文で、所在を要する語のうち要旨に所在がないものを返す。 pyfltr: allow-comment"""
     return [kind for kind, summary in _segments(text) or () if kind in LOCATED_KINDS and _LOCATION.search(summary) is None]
 
 
@@ -120,7 +120,7 @@ RECURRENCE_GUIDANCE = (
 
 
 def recurrence_reason(text: str) -> str:
-    """`再発:`の行の本文から、区分の語と区切りを除いた理由を返す。区分が無ければ空文字列を返す。 pyfltr: allow-comment"""
+    """`再発:`の行の本文から、区分の語と区切りを除いた理由を返す。区分がなければ空文字列を返す。 pyfltr: allow-comment"""
     body = text.lstrip(_LEADING_DECORATION)
     match = _RECURRENCE_HEAD.match(body)
     if match is None:
@@ -129,7 +129,7 @@ def recurrence_reason(text: str) -> str:
 
 
 def recurrence_kind(text: str) -> str | None:
-    """`再発:`の行の本文の先頭にある区分の語を返す。無ければNoneを返す。 pyfltr: allow-comment"""
+    """`再発:`の行の本文の先頭にある区分の語を返す。なければNoneを返す。 pyfltr: allow-comment"""
     match = _RECURRENCE_HEAD.match(text.lstrip(_LEADING_DECORATION))
     return match.group(0) if match is not None else None
 

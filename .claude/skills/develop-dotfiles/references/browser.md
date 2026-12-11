@@ -24,11 +24,11 @@
 
 ローカルの失敗証拠はmanaged-tempの保持期限内、CIではブラウザー失敗証拠のartifactにある。
 
-CIの画面試験（`browser-e2e`）の失敗をCIと同じコンテナーで再現する時は、`docs/development/development.md`「CI環境のDocker再現検証」の起動形（`--entrypoint bash --user root`、読み取り専用の複製元と専用ボリューム）を使う。
+CIの画面試験（`browser-e2e`）の失敗をCIと同じコンテナーで再現するときは、`docs/development/development.md`「CI環境のDocker再現検証」の起動形（`--entrypoint bash --user root`、読み取り専用の複製元と専用ボリューム）を使う。
 画面試験では、CIのjob（`.github/workflows/ci.yaml`の`browser-e2e-shards`）に合わせて`--init`と`--env PYTHONDEVMODE=1 --env UV_FROZEN=1 --env UV_PYTHON=3.15`を加える。
 コンテナー内の準備は`.github/actions/ci-browser-e2e/action.yml`の手順と同じである。
 複製の後に`apt-get update`、`apt-get install -y --no-install-recommends make`、`uv sync --all-groups --all-extras`、`make setup-browser`を実行する。
-個別の試験を確かめる時は、`uv run pytest -m browser <試験ファイル> -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin`で実行する。
+個別の試験を確かめるときは、`uv run pytest -m browser <試験ファイル> -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin`で実行する。
 `addopts`を空にしないと既定の並列実行が残り、コンテナー内では起動準備が時間切れで失敗することがある。
 CIの制限は2段あり、試験ごとの上限（`PYTEST_TIMEOUT=90`秒）と、jobごとの上限（`browser-e2e-shards`の`timeout-minutes: 16`）である。
 試験単位の時間切れや分割に関わる失敗は、`ci-browser-e2e/action.yml`の「ブラウザーE2E」と同じ条件で再現する。

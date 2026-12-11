@@ -19,7 +19,7 @@
     `mise exec -- dotnet --list-sdks`と`mise exec -- pnpm exec markdownlint-cli2 --version`の成功で、対象SDKとworktreeのNode依存を使えることを確かめる。
   - gv: ホストにclang・lld・llvm、対象のRustツールチェーンとWindows用ターゲット、cargo-xwinがあることを確かめる。
     同じホストで検証済みの`.mise.local.toml`のクロスビルド設定をworktreeへ渡し、絶対パスのcargo runnerをworktree自身の`scripts/cargo_runner_linux.sh`へ付け替えてから`mise trust`する。
-    設定が指す共有のツール・SDKのディレクトリとpnpmの依存が実在することを確かめ、前提が無ければ不足項目を返し、`sudo apt-get`などのホスト側の導入を起動しない。
+    設定が指す共有のツール・SDKのディレクトリとpnpmの依存が実在することを確かめ、前提がなければ不足項目を返し、`sudo apt-get`などのホスト側の導入を起動しない。
 cargo-denyの導入例は `taiki-e/install-action@v2` と `with: tool: cargo-deny`。
 ツール名をタグにする `taiki-e/install-action@cargo-deny` はSHA固定後に更新で参照できなくなる場合がある。
 
@@ -39,7 +39,7 @@ Markdownの軽量検査は `markdownlint-fast` と `textlint-fast` が受け持�
 dotfilesで直接比較される定義は `uv.lock`、 `rust/claude-statusline/Cargo.lock`、workflowのaction、miseロック配下の `package.json`。
 `agent-toolkit/scripts/launch.py.lock` は直接対象外で、 `agent_toolkit_dependencies_invariant_test.py::test_locked_versions_match_root_lock` とルートの監査によって間接的に覆う。
 `mise.lock` と `.chezmoi-source/dot_config/mise/mise.lock` のツール版はPRチェック・既存定期監査とも対象外。
-定期監査の `audit.yaml` では、後から判明した `uv.lock` とGit管理下の全ての `Cargo.lock`（`rust/atk-launcher` と `rust/claude-statusline`）の脆弱性も対象となる。
+定期監査の `audit.yaml` では、後から判明した `uv.lock` とGit管理下のすべての `Cargo.lock`（`rust/atk-launcher` と `rust/claude-statusline`）の脆弱性も対象となる。
 
 | リポジトリ | 対象または除外理由 |
 | --- | --- |

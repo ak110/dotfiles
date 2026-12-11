@@ -229,7 +229,7 @@ def _collect_nested_agent_launches(
     破損または不正なmetadataは、最上位transcriptの既存判定を維持するため無視する。
 
     子ごとの結果は、子transcriptとmetadataのサイズ・更新時刻を鍵に保存し、変わった子だけを解析し直す。
-    Stopごとに全ての子を解析すると、子の多い会話（子149件・207MB）でStop 1回にCPU約1.9秒を使っていた。
+    Stopごとにすべての子を解析すると、子の多い会話（子149件・207MB）でStop 1回にCPU約1.9秒を使っていた。
     """
     if not isinstance(transcript_path, str) or not transcript_path:
         return set(), {}

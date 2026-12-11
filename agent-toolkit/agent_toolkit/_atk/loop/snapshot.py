@@ -162,7 +162,7 @@ def _allocated_wis(record: dict[str, Any]) -> list[str] | None:
 
 
 def _integrating_wis(record: dict[str, Any], callers: frozenset[str]) -> list[str] | None:
-    """統合中（統合段階が`finalized`の前）で、他の会話のリースが無いレーンの割当のWIを返す。  pyfltr: allow-comment
+    """統合中（統合段階が`finalized`の前）で、他の会話のリースがないレーンの割当のWIを返す。  pyfltr: allow-comment
 
     統合でWIを処置してリースが外れても、統合を終えるまでは処理中に数える。
     """
@@ -273,7 +273,7 @@ def _retired_row(
     """
     latest_stamp, latest_phase, _path = entries[-1]
     timeline = lane_timeline.collect({"lane": lane}, pathlib.Path(), now, permits, entries)
-    # 統合準備の報告が残らない時は、統合準備とレビューの回数を0回でなく未記録とする。  # pyfltr: allow-comment
+    # 統合準備の報告が残らないときは、統合準備とレビューの回数を0回でなく未記録とする。  # pyfltr: allow-comment
     ready_count: int | None = sum(phase == "integration_ready" for _stamp, phase, _path in entries) or None
     if ready_count is None:
         timeline["integration_ready_count"] = None
@@ -297,8 +297,8 @@ def _retired_row(
 def _collect_lanes(
     supervisor_id: object, now: float, directory: pathlib.Path | None = None
 ) -> tuple[list[dict[str, Any]] | None, list[dict[str, Any]] | None]:
-    # 統合を終えたレーンは割当のWIのリースを返していて持ち主を判定できないため、登録を全て数える。  # pyfltr: allow-comment
-    # 識別子が無い時は未統合のレーンの持ち主を判定できないので、稼働中だけ取得不能とする。  # pyfltr: allow-comment
+    # 統合を終えたレーンは割当のWIのリースを返していて持ち主を判定できないため、登録をすべて数える。  # pyfltr: allow-comment
+    # 識別子がないときは未統合のレーンの持ち主を判定できないので、稼働中だけ取得不能とする。  # pyfltr: allow-comment
     known_owner = isinstance(supervisor_id, str) and bool(supervisor_id)
     unattributed = False
     try:
@@ -407,7 +407,7 @@ def _overdue_periodic(done: Mapping[str, float], state: Mapping[str, Any], now: 
         {
             "job": item.job.key,
             "overdue_seconds": max(0, int(now - item.standalone_at)),
-            # 配送済みで実施の記録が無い仕事は、届いていない仕事と区別する（期限は再通知の期限）。  pyfltr: allow-comment
+            # 配送済みで実施の記録がない仕事は、届いていない仕事と区別する（期限は再通知の期限）。  pyfltr: allow-comment
             "delivered_unperformed": item.job.key in sent and (item.last is None or sent[item.job.key] > item.last),
         }
         for item in due
@@ -450,7 +450,7 @@ def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None
         "last_wake_age_seconds": _age_seconds(last_wake, now),
         "pending_count": pending_count,
         "oldest_pending_age_seconds": oldest_pending,
-        # 状態か実施の記録を読めない時は期限超過を判定できずNoneにし、空の配列（超過なし）と区別する。  pyfltr: allow-comment
+        # 状態か実施の記録を読めないときは期限超過を判定できずNoneにし、空の配列（超過なし）と区別する。  pyfltr: allow-comment
         "overdue_periodic": None if state is None or done is None else _overdue_periodic(done, state, now),
         "periodic_in_flight": None if state is None or done is None else _periodic_in_flight(done, state),
     }
@@ -670,11 +670,11 @@ SNAPSHOT_GUIDE = "atk wi process-loop snapshotで確かめる"
 
 
 def shortfall_lines(directory: pathlib.Path, private_notes: pathlib.Path, *, now: float) -> list[str]:
-    """3時間の非マージ採用が目標に届かない時に、キューの再判定の伝言へ添える実績・目標と対象レーンの工程別所要。
+    """3時間の非マージ採用が目標に届かないときに、キューの再判定の伝言へ添える実績・目標と対象レーンの工程別所要。
 
     件数は`_adoptions`、レーンは`_collect_lanes`、工程の行は`_timeline_lines`を使い、同じ入力の`snapshot`と同じ値を示す。
-    対象は直近に統合したレーン、無ければ最長稼働中のレーンとする。
-    目標を満たす時はレーンを集計せず空を返し、読めない値は対象なしと区別して未取得と示す。  pyfltr: allow-comment
+    対象は直近に統合したレーン、なければ最長稼働中のレーンとする。
+    目標を満たすときはレーンを集計せず空を返し、読めない値は対象なしと区別して未取得と示す。  pyfltr: allow-comment
     """
     target = process_loop_status.TARGET_REGULAR_3H
     adoptions = _adoptions(private_notes, now)

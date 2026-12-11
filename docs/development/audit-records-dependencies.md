@@ -46,7 +46,7 @@ PyYAML 6.0.3のビルドは成功しており、ビルド発生だけを失敗�
 同commitではpydantic-core 2.50.0にcp315 wheelがある。
 この過去のCIの観測は入力WIに由来し、本レーンのローカル成功とは区別する。
 
-[uvのビルド失敗の公式説明](https://docs.astral.sh/uv/reference/troubleshooting/build-failures/#why-does-uv-build-a-package)では、導入環境に合うwheelが無ければsdistをビルドする。
+[uvのビルド失敗の公式説明](https://docs.astral.sh/uv/reference/troubleshooting/build-failures/#why-does-uv-build-a-package)では、導入環境に合うwheelがなければsdistをビルドする。
 [CIキャッシュの説明](https://docs.astral.sh/uv/concepts/cache/#caching-in-continuous-integration)では、ソースからビルドしたwheelもキャッシュする。
 ローカルでの成功は、別のCI環境のビルド用ツールとキャッシュの成立を保証しない。
 

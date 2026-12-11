@@ -115,7 +115,7 @@ def _raise(error: OSError) -> typing.Never:
 
 
 def _test_impact_records(path: pathlib.Path) -> bool:
-    """試験の影響範囲の記録か。道具が書く名前の通常ファイルだけから成る時に限る。  pyfltr: allow-comment
+    """試験の影響範囲の記録か。道具が書く名前の通常ファイルだけから成るときに限る。  pyfltr: allow-comment
 
     testscopeは置き場をCACHEDIR.TAGで印さないため、書くファイルの名前で同定する。他の名前が1つでもあれば保持する。
     """
@@ -502,15 +502,15 @@ def eligibility(
 
     割当のWIが処理中（リースを持つprocessing）の間は保持し、不要の明示（discard）はリースを持つ会話だけが行える。
     稼働中の利用、主・統合先のworktree、upstreamのbranch、ロック、別のworktreeの内包は常に保持する。
-    同じworktreeかbranchを別の登録が指す時は保持し、不要の明示では登録だけを外して資源には触れない。
+    同じworktreeかbranchを別の登録が指すときは保持し、不要の明示では登録だけを外して資源には触れない。
     不要の明示では、終了済みの委譲先だけが使った作業ツリーに管理サービスの子として残るCLIを止めてから利用を判定する。
-    branchのcommitは、統合先から辿れる時だけ回収する（`lane_retirement.prove`）。
+    branchのcommitは、統合先から辿れるときだけ回収する（`lane_retirement.prove`）。
     割当の全WIの処置（選定の統合状態か統合の記録）を確かめた登録だけを、作業ツリーの中身に依らず強制除去にする。
     最終化後に今の採否か返却の後に着手し直していないことで処置を確かめた登録は回収するが、未commit・未追跡の変更があれば保持する。
     処置を確かめられない割当は、Gitの状態（部分統合、最終化の未完了、branchの切替、開始HEADのまま）に依らず、
     準備を終えていれば保持する。担当がリースを取る前の再開と回収の競合で作業を失わないためである。
-    準備未完了の割当は、未commit・未追跡の変更が無い時だけ回収し、除去は強制せずGitの検査に任せる。
-    force=Trueの時は、主・呼出元・統合先worktree、共有・upstream付きbranch、他会話のリース中（foreign_leases）などの
+    準備未完了の割当は、未commit・未追跡の変更がないときだけ回収し、除去は強制せずGitの検査に任せる。
+    force=Trueのときは、主・呼出元・統合先worktree、共有・upstream付きbranch、他会話のリース中（foreign_leases）などの
     硬い制約を維持したまま、うっかり対策や誤検出（稼働プロセス・未処置WI・作業ツリーbranch不一致）を警告にして通過させる。
     """
     data = WorktreeData()

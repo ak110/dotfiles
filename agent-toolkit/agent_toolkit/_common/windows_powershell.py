@@ -9,7 +9,7 @@ lazy from agent_toolkit._common import process_tree
 
 
 def _execution_policy() -> str:
-    """通常の設定はレジストリから読み、グループポリシーがある場合と設定が無い場合はPowerShellに照会する。"""
+    """通常の設定はレジストリから読み、グループポリシーがある場合と設定がない場合はPowerShellに照会する。"""
     if sys.platform != "win32":
         return ""
     import winreg  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,import-error

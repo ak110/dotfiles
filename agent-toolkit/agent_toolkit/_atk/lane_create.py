@@ -452,7 +452,7 @@ _UNFINISHED_INTEGRATION = frozenset({"prepared", "merging", "verified", "git-int
 
 
 def _adds_wis_only(existing: dict[str, typing.Any], args: argparse.Namespace) -> bool:
-    """既存の割当を全て含めてWIを足すだけの指定かを返す。
+    """既存の割当をすべて含めてWIを足すだけの指定かを返す。
 
     統合準備中のレーンへ、branchを統合先へ進めずに割当だけを足すためにある（再開の経路は早送りを試みる）。
     `atk lane integrate`が入力を保存してから最終化するまでの間は、統合の集合が変わるため足さずに止める。

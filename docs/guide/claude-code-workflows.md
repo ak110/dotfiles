@@ -11,7 +11,7 @@ agent-toolkitでは、作業の頻度や進め方に合わせて4つのワーク
 | 対話型 | 要件をその場で確定しながら進めたい | 会話で直接依頼 |
 | 自律型 | AWIが継続して発生し、常駐実行で順に処理させたい | `atk wi process-loop run` |
 | まとめ処理型 | 数日に数件たまったAWIをまとめて処理したい | `/agent-toolkit:atk-mode process-wi` |
-| 定期実行型 | 決まったスキルを一定間隔で自動実行したい | `atk run-skill`（cron等） |
+| 定期実行型 | 決まったスキルを一定間隔で自動実行したい | `atk run-skill`（cronなど） |
 
 ### 対話型
 
@@ -37,9 +37,9 @@ atk wi process-loop run
 #### 2. リポジトリの主な設定オプション
 
 - 編集許可（`--edit`）: 直接編集可は`allow`、AWI投入のみは`awi`、編集不可は`deny`（未登録は編集不可扱いで編集ツールと`git commit`を拒否。登録していないリポジトリへもAWI登録自体は可能）
-- 別端末での共有とclone無し登録: 同じprivate-notesを使う端末では属性を共有し、cloneの場所と巡回有無だけ端末ごとに保存する（[設定の共有](claude-code-settings.md#設定の共有)）。
+- 別端末での共有とcloneなし登録: 同じprivate-notesを使う端末では属性を共有し、cloneの場所と巡回有無だけ端末ごとに保存する（[設定の共有](claude-code-settings.md#設定の共有)）。
   登録済みなら`atk config repos set github.com/example/project --path ~/project`で関連付けられる。
-  clone無し対象も`atk config repos add github.com/example/project --edit awi`で登録できる
+  cloneなし対象も`atk config repos add github.com/example/project --edit awi`で登録できる
 - 検証OSとブランチ系統: 検証OSの限定は`--platforms windows`（未指定はLinuxとWindows）。
   複数ブランチを扱うリポジトリは系統を登録する（[ブランチの系統](claude-code-wi.md#ブランチの系統)）
 - 配列設定の要素操作: `atk config add remote_hosts remote-host`・`atk config remove remote_hosts remote-host`で要素単位に操作できる
@@ -72,7 +72,7 @@ atk wi process-loop stop
 
 ログ点検など決まったスキルを一定間隔で実行する場合は、cronなどへ`atk run-skill`を登録する。
 モデル選択、利用上限の解除待ち、多重起動防止、時間上限（省略時6時間）、ログ保存と報告用UWIの保存をコマンドが行う（オプションは`atk run-skill --help`）。
-報告用UWIには、実行したホスト・作業ディレクトリと、その会話を対話で続ける再開コマンド（Claudeでは`cd <作業ディレクトリ> && opus --resume <セッションID>`、`opus`が無ければ`claude --resume`、Codexでは`codex resume <会話ID>`）が載る。
+報告用UWIには、実行したホスト・作業ディレクトリと、その会話を対話で続ける再開コマンド（Claudeでは`cd <作業ディレクトリ> && opus --resume <セッションID>`、`opus`がなければ`claude --resume`、Codexでは`codex resume <会話ID>`）が載る。
 
 cronは端末と異なる`PATH`で動くため、`atk`・`claude`・`codex`の場所を含める（標準出力を捨てると失敗時だけ標準エラーがメールで届く）。
 

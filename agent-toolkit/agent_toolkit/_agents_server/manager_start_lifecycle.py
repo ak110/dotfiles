@@ -140,7 +140,7 @@ def _selectable_phases(phase: str | None, launch_kind: LaunchKind) -> tuple[str,
 
 
 def _configured_selection_hint(phase: str | None, launch_kind: LaunchKind) -> str:
-    """直接指定できる設定済みの候補列を示し、委譲元が設定に無い値を推測して渡し直さないようにする。  pyfltr: allow-comment"""
+    """直接指定できる設定済みの候補列を示し、委譲元が設定にない値を推測して渡し直さないようにする。  pyfltr: allow-comment"""
     listed = []
     for candidate_phase in _selectable_phases(phase, launch_kind):
         try:

@@ -4,7 +4,7 @@
 組んだ候補列で本作業のClaude CodeまたはCodexを選ぶ。
 可用性判定は応答内容を使わず、engine単位の起動の成否と利用上限だけを観測するため、候補のengineの軽量段位のモデルと
 effort `low`を軽量起動で使う。候補モデル固有の利用上限とeffortの無視は判定しない。
-候補の解決、副作用の無い可用性判定、利用上限の解除待ちおよび正常終了の判定を本モジュールへ集め、両コマンドから同じ関数を呼ぶ。コマンドごとに異なるのは端末タイトル、可用性判定の
+候補の解決、副作用のない可用性判定、利用上限の解除待ちおよび正常終了の判定を本モジュールへ集め、両コマンドから同じ関数を呼ぶ。コマンドごとに異なるのは端末タイトル、可用性判定の
 プロンプトの生成元、利用上限の待機の記録先と失敗時の案内の文言だけであり、呼び出し側が`ProbeContext`で渡す。
 """
 
@@ -42,7 +42,7 @@ lazy from agent_toolkit._atk import usage_refresh
 
 RESTART_SPEC_ENV = "AGENT_TOOLKIT_RESTART_SPEC"
 
-# Claude Codeの`/exit`による終了は0、Function hooksが無い場合のSIGTERMによる終了は残りの値で正常終了とする。
+# Claude Codeの`/exit`による終了は0、Function hooksがない場合のSIGTERMによる終了は残りの値で正常終了とする。
 _CLAUDE_NORMAL_EXIT_CODES: frozenset[int] = frozenset({0, -15, 15, 143})
 
 # Codexがexit-sessionスキル経由で終了する場合のOS別正常終了集合。
@@ -108,7 +108,7 @@ def _notify(context: ProbeContext, message: str, next_action: str | None = None)
 
 
 class NoAvailableCandidateError(Exception):
-    """全ての候補の可用性判定に失敗したことを表す。最後に失敗した候補の内容を持つ。"""
+    """すべての候補の可用性判定に失敗したことを表す。最後に失敗した候補の内容を持つ。"""
 
     def __init__(self, orchestrator: str, returncode: int, detail: str) -> None:
         super().__init__(f"{orchestrator}: exit code {returncode}: {detail}")
@@ -171,7 +171,7 @@ def resolve_specs(
 ) -> list[tuple[str, str, str]]:
     """工程別の候補を解決し、解決できないCodexの候補だけを外して返す。  pyfltr: allow-comment
 
-    外した候補は`on_excluded`へ1件ずつ渡す。全ての候補を外した時だけ設定の失敗として扱う。
+    外した候補は`on_excluded`へ1件ずつ渡す。すべての候補を外したときだけ設定の失敗として扱う。
     """
     key = f"{model_type}_model"
     try:

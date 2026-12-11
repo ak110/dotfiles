@@ -1,4 +1,4 @@
-"""`atk agents wait`の全ての終了コードと、`--help`へ載せるその意味。  pyfltr: allow-comment"""
+"""`atk agents wait`のすべての終了コードと、`--help`へ載せるその意味。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 

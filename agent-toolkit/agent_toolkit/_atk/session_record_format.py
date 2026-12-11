@@ -441,7 +441,7 @@ def claude_session_name(records: typing.Iterable[dict[str, typing.Any]]) -> str 
     """Claude Codeの記録からセッション名を返す。
 
     `/rename`などで付けた名前（最後の`custom-title`の`customTitle`）を優先し、
-    無ければClaude Codeが生成した題名（最後の`ai-title`の`aiTitle`）を使う。どちらも無ければ`None`を返す。
+    なければClaude Codeが生成した題名（最後の`ai-title`の`aiTitle`）を使う。どちらもなければ`None`を返す。
     """
     custom: str | None = None
     generated: str | None = None
@@ -465,7 +465,7 @@ CODEX_SESSION_INDEX = "session_index.jsonl"
 def codex_thread_name(codex_home: pathlib.Path, thread_id: str) -> str | None:
     """`<codex_home>/session_index.jsonl`から、thread IDが一致する最後の行の`thread_name`を返す。
 
-    ファイルが無いか読めない場合と、一致する行が無い場合は`None`を返す。
+    ファイルがないか読めない場合と、一致する行がない場合は`None`を返す。
     同じthreadの行は名前の変更ごとに追記されるため、最後の行を現在の名前とする。
     """
     try:

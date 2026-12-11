@@ -55,7 +55,7 @@ def bounded_codex_context(  # noqa: PLR0913 -- 配送枠と通知の記録をキ
             return len(llm_notice(f"{item.body}\n{item.fix}", "pretooluse", tag="warn").encode("utf-8"))
 
         def unavailable(problem: Literal["session", "path", "storage"], error_type: str = "") -> str:
-            # 退避できない時も残り枠で本文と次の操作を残し、詳細を退避した通知は配送済みにしない。  pyfltr: allow-comment
+            # 退避できないときも残り枠で本文と次の操作を残し、詳細を退避した通知は配送済みにしない。  pyfltr: allow-comment
             item = notice_render.codex_notice_unavailable(
                 problem=problem, operation_denied=operation_denied, error_type=error_type
             )

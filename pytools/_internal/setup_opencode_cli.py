@@ -15,7 +15,7 @@ _SHIM_DIRECTORY_HINT = r"miseのshimディレクトリ（Linuxは`~/.local/share
 def find_launcher() -> Path | None:
     """Mise shimを含むPATH上の`opencode`を返す。
 
-    OpenCodeはmise管理のnodeに付属するnpmで導入するため、nodeの導入先がPATHに無いホスト
+    OpenCodeはmise管理のnodeに付属するnpmで導入するため、nodeの導入先がPATHにないホスト
     （Windowsの既定、`mise activate`を使わないLinux）ではmise shimからだけ起動できる。
     公式の導入手順で配置した実行ファイルを探す`common.resolve_executable`はshimを除外するため、ここでは使わない。
     """

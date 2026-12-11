@@ -176,7 +176,7 @@ def _apply(managed: dict, settings_path: Path, *, legacy_keys: tuple[str, ...] =
     仕組みで、Machine scopeから`markdown.styles`を削除する用途などで使う。
 
     Returns:
-        実際にファイルを書き換えた場合True、変更が無い場合False、書き込みに失敗した場合None。
+        実際にファイルを書き換えた場合True、変更がない場合False、書き込みに失敗した場合None。
     """
     data = pytilpack.jsonc.loads(settings_path.read_text(encoding="utf-8")) if settings_path.exists() else {}
     original = copy.deepcopy(data)

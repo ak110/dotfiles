@@ -496,7 +496,7 @@ def _term_matches(
 
 
 def _frontmatter_end(lines: list[str]) -> int:
-    """先頭のYAML frontmatterの次の行の添字を返し、frontmatterが無ければ0を返す。"""
+    """先頭のYAML frontmatterの次の行の添字を返し、frontmatterがなければ0を返す。"""
     if not lines or lines[0].strip() != _FRONTMATTER_DELIMITER:
         return 0
     for index, line in enumerate(lines[1:], start=1):
@@ -720,7 +720,7 @@ class Metrics:
 
     @property
     def density_metrics(self) -> tuple[DensityMetric, ...]:
-        """閾値で判定する全ての密度の指標を返す。"""
+        """閾値で判定するすべての密度の指標を返す。"""
         return (self.negative_ending, self.subject_word)
 
     @property
@@ -790,7 +790,7 @@ class _Diagnostics:
 
     @property
     def returncode(self) -> int:
-        """`error`の診断を1件でも書いていれば1、無ければ0を返す。"""
+        """`error`の診断を1件でも書いていれば1、なければ0を返す。"""
         return 1 if self._has_error else 0
 
 

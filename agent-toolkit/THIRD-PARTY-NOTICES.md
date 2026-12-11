@@ -8,7 +8,7 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
 ## pstack
 
 - 原典: [cursor/plugins](https://github.com/cursor/plugins/tree/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack)の`pstack/`（確認commit `bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7`）。
-  `skills/reframe/SKILL.md`は同commitに無いため、確認commit `9e278fe4d4ecd8bfe98b1b79bf4be662efb338cc`の内容を使った。
+  `skills/reframe/SKILL.md`は同commitにないため、確認commit `9e278fe4d4ecd8bfe98b1b79bf4be662efb338cc`の内容を使った。
 - 取り込んだ資料:
   - `skills/principle-never-block-on-the-human/SKILL.md`、`skills/bro/SKILL.md`、`skills/sharpen/SKILL.md`、`skills/reframe/SKILL.md`。
   - `skills/poteto-mode/playbooks/investigation.md`。
@@ -28,7 +28,7 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
   - `skills/write-plan/`（`SKILL.md`・`references/plan-format.md`）（1行を1つの作業単位とし証拠と対にする、記録の原本を1つにする）。
   - `skills/report-to-user/SKILL.md`（進捗・判断・報告の原本を1つの作業記録にする）。
   - `skills/report-to-user/`（`SKILL.md`・`references/report-formats.md`）（ユーザーの判断を待つ項目を報告の本文だけで決められるように書く）。
-  - `skills/verify-changes/SKILL.md`（簡単に成功しすぎた時は観測の方法を先に確かめる、安全の根拠になる1つの事実を確かめる、検証結果の3値）。
+  - `skills/verify-changes/SKILL.md`（簡単に成功しすぎたときは観測の方法を先に確かめる、安全の根拠になる1つの事実を確かめる、検証結果の3値）。
   - `skills/publish-changes/SKILL.md`（PRの本文は短い説明にする）。
   - `skills/publish-changes/`（`SKILL.md`・`references/ci.md`）（既知の修正を1回のpushへまとめる、自動マージの予約はマージの完了ではない）。
   - `skills/refine-prompt/SKILL.md`、`skills/refine-prompt/references/refine-prompt-trials.md`。
@@ -41,7 +41,7 @@ agent-toolkitへ取り込んだ第三者素材の原典、改変内容と許諾�
     整理は、構造を動かす前に今の挙動を固定する。
     速くする作業は実測の基準値から始める。
     繰り返して改善する作業は、1回に1つだけ変えて1回測る。
-    試作は、決める問いがある時だけ作る。
+    試作は、決める問いがあるときだけ作る。
   - `skills/verify-changes/SKILL.md`「見た目の完全一致の検収」（移行の前に比較の基準を作り、移行の間は比較の基準と仕組みを変えない）。
 - 改変: 該当の文を日本語へ翻訳し、既存の規範の手順へ要約・再構成して組み込んだ。
   目的の変更と公開の操作に事前の承認を求める条件を加えた。

@@ -224,7 +224,7 @@ def _wait_for_session(session: int, targets: list[psutil.Process]) -> list[psuti
 
     SIGINTを受けたgitは先に終わり、prekは退避の復元（`git apply`）を後から起動して親を失っても続けるため、
     根や列挙済みの対象の終了は復元の完了を意味しない。復元の所要は負荷で延びるので、
-    セッションに残る全てのプロセスの終了を待ち、上限はハングの検出だけに使う。
+    セッションに残るすべてのプロセスの終了を待ち、上限はハングの検出だけに使う。
 
     pyfltr: allow-comment
     """

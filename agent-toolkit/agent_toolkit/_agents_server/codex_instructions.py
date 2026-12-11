@@ -98,7 +98,7 @@ def _embedded_rule_paths() -> set[str]:
     """Codexが読む全体指示ファイルが`atk-auto`要素で埋め込む規範の`path`属性の集合を返す。
 
     全体指示ファイルは`CODEX_HOME`が設定済みなら`$CODEX_HOME/AGENTS.md`、未設定なら`~/.codex/AGENTS.md`とする。
-    ファイルが無いか読めない場合は空集合を返し、呼び出し側は`~/.claude/rules/`配下の全ファイルを委譲先へ渡す。
+    ファイルがないか読めない場合は空集合を返し、呼び出し側は`~/.claude/rules/`配下の全ファイルを委譲先へ渡す。
     """
     agents_md = _host_homes.codex_home() / "AGENTS.md"
     try:
@@ -116,7 +116,7 @@ def _user_rules_instructions() -> str:
     ファイル先頭の`atk-auto`要素の`path`属性が全体指示ファイルの埋め込みと一致するファイルは、同じ本文が
     既に届くため除く。`rules/agent-toolkit/`は旧い配布物の置き場で、更新時に回収するため読まない。
     ユーザーの編集を次の起動と再開から反映するため、呼び出しのたびに読み直す。
-    対象が無い場合は空文字列を返す。
+    対象がない場合は空文字列を返す。
     """
     rules_dir = _host_homes.claude_config_dir() / "rules"
     if not rules_dir.is_dir():
@@ -237,7 +237,7 @@ class CodexInstructionsMixin:
 
         `bypass_hook_trust`は、hookの定義が変わった後もcodexが承認済みの記録を要求せずにhookを実行するために渡す。
         `agents_server`が開始する委譲先は対話UIを持たず、承認リクエストへ応答する主体が存在しないため、
-        このキーが無いとプラグインの更新のたびに委譲先が起動しない。
+        このキーがないとプラグインの更新のたびに委譲先が起動しない。
         この制約は`launch_kind`によらず同じであるため、軽量起動と通常の委譲で分けない。
         `bypass_hook_trust`は`codex app-server`のコマンドラインオプションとしても`-c`による設定上書きとしても受理されず、
         `thread/start`系リクエストの`config`だけが受理する。

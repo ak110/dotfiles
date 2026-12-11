@@ -18,7 +18,7 @@ class SettingOverriddenError(_next_action.ActionableError):
 def follows_default(key: str) -> bool:
     """既定値と同じ値を保存せず、`--clear`で既定値へ戻せるキーかを返す。
 
-    アカウントごとの設定は端末の値を持たない。表を持つ設定は既定値が空の表であり、戻すと全ての行を消すため除く。
+    アカウントごとの設定は端末の値を持たない。表を持つ設定は既定値が空の表であり、戻すとすべての行を消すため除く。
     pyfltr: allow-comment
     """
     return (

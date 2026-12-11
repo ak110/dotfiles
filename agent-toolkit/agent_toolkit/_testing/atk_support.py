@@ -234,7 +234,7 @@ def _prepare_non_saving_operation(
         monkeypatch.setenv("EDITOR", "true")
         return ["wi", "answer"]
     del notes
-    # CIの照会は外部サービスを呼ぶため、失敗の無い監視結果（投入0件）へ差し替える。
+    # CIの照会は外部サービスを呼ぶため、失敗のない監視結果（投入0件）へ差し替える。
     monkeypatch.setattr(
         _wi_alerts, "check_and_submit_alerts", lambda *_args, **_kwargs: types.SimpleNamespace(submitted=0, failures=())
     )

@@ -45,7 +45,7 @@ def _compact_status_lines(text: str) -> tuple[str, int]:
 CORRECTION_CATEGORY = "是正"
 _CATEGORY = rf"(?:{CORRECTION_CATEGORY}|要望|質問|提案|承認|回答|補足)"
 _CLASSIFICATION_LINE = re.compile(rf"分類[：:]\s*({_CATEGORY}(?:・{_CATEGORY})*)")
-# pyfltr: allow-comment -- 旧記録を畳む時だけ、現行の分類にない過去の値も受け付ける。
+# pyfltr: allow-comment -- 旧記録を畳むときだけ、現行の分類にない過去の値も受け付ける。
 _HISTORICAL_CATEGORY = rf"(?:{_CATEGORY}|依頼)"
 _CATEGORIES = rf"({_HISTORICAL_CATEGORY}(?:・{_HISTORICAL_CATEGORY})*|非是正)"
 _COMPACT_UNDERSTANDING = re.compile(rf"発話の理解: ([^\n]+。)補う前提: ([^\n]+)\n別案: ([^\n]+)\n分類: {_CATEGORIES}")

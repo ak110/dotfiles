@@ -10,14 +10,14 @@ uv run --frozen python -m agent_toolkit._atk.run_command -- uv run --frozen pyth
 
 統合時の検証は`pyproject.toml`の`[tool.agent-toolkit.lane-integration]`が指す`scripts/pyfltr_precommit.py --integration`で、末尾に統合先の完全OIDを付けて実行する。
 担当は統合準備の報告の前に、`--check-only`の`project_verification`のargvを承認HEADの作業ツリーで実行する。
-`atk lane integrate`は`--run-verification`を付けた時だけ、統合の時にも統合先と合成した候補でこれを再実行する。
+`atk lane integrate`は`--run-verification`を付けたときだけ、統合のときにも統合先と合成した候補でこれを再実行する。
 共有実行枠を1回取り、次の順に`pyfltr ci`を起動し、どれかが失敗したら後を起動しない。
 
 1. lint: 統合先から候補HEADまでに変わったファイルに、下の規則で選んだ試験ファイルを加えて渡す。
 2. pytest: 統合先から候補HEADまでに変わった（追加・変更の）`*_test.py`と常時対象だけを、既定の`-m`（`browser`・`perf_controls`・`live_agents`の印の試験を除く）で実行する。
    常時対象は`pyproject.toml`の`pytest-always-targets`で、`*_invariant_test.py`と、atkの全リーフが結果区分に載ることを確かめる`agent-toolkit/agent_toolkit/atk_help_test.py`である。
    下の規則で選んだだけの変わっていない試験は、常時対象でなければ実行せず（lintには渡す）、`develop`へのpush後のCI全体が実行する。
-   `agent-toolkit/agent_toolkit/_atk/serve/static/`配下が変わった時は、模擬DOMで画面のスクリプトを動かすNodeの画面試験（`_run_node_ui`を使う試験）も変わった試験と同じく実行する。
+   `agent-toolkit/agent_toolkit/_atk/serve/static/`配下が変わったときは、模擬DOMで画面のスクリプトを動かすNodeの画面試験（`_run_node_ui`を使う試験）も変わった試験と同じく実行する。
    画面のスクリプトと模擬DOMの食い違いはimportで選べず、push後のCIで初めて見つかったためである（2026年12月8日、develop `e2aed6acd`の25件。15ファイルで約65秒、負荷平均10）。
 3. 印付きの試験: 2の変わった試験のうち`browser`か`perf_controls`の印を持つものを、印を含めて実行する。
    `live_agents`の印の試験は実行せず、印の式は収集と実行の両方に使う。
@@ -33,28 +33,28 @@ lintへ加える試験は、試験と、試験がimportする補助モジュー�
 選ぶ規則はimportの構造から決めるこの1つとし、取りこぼしの事象ごとに手書きの規則を足さない。
 次の3段落は、この規則でpytestの対象も選んでいた2026年12月8日の暫定化より前の観測である。
 2026年12月8日、直接importだけの選定はpush後のCIで初めて落ちた5系統（補助経由、文字列のコード片、画面試験の印、ファイル名で起動するスクリプトと`perf_controls`の印）を選ばなかった。
-今の規則は失敗を起こした4つの変更で5系統を全て選び（試験ファイル48→103、94→188、50→88、42→68件）、Pythonファイルを変えた直近40件のcommit（マージを除く、`4b5b9febf`まで）で879→1566件だった。
+今の規則は失敗を起こした4つの変更で5系統をすべて選び（試験ファイル48→103、94→188、50→88、42→68件）、Pythonファイルを変えた直近40件のcommit（マージを除く、`4b5b9febf`まで）で879→1566件だった。
 所要の増分はPythonファイルを変えたcommit1件あたり平均約1分と見込み、Pythonファイルを変えないcommitには当てはめない。
 この見込みは今の版での部分計測からの推定である（euryale、負荷平均17〜28で94件196秒、画面試験2件96秒、`perf_regression_controls_test.py` 291秒）。
 本体を含む推移的な閉包は全1350ファイルの大半（約950件）を選ぶため採らない。
 全体の所要の観測は、直接importする試験が107件以下の範囲で約36〜114秒（2026年12月5日）、マージ用AWI 27件の候補（pytestへ538ファイル）でeuryaleの負荷平均13〜15なら約919秒、20〜34なら約1626秒（2026年12月7日）だった。
 いずれもlintとpytestを並行させていた版の観測である（lintを先に実行する今の版の所要は未計測）。
 既定のpyfltrの検証は自身の上限（pytest 1500秒、他900秒）と試験ごとの60秒がハングを打ち切る。
-manifestの`verification_timeout`はレーン固有と既定の検証の両方に掛かるため、実行側に上限の無い検証を含む時だけ両方の所要を覆う値で渡す。
+manifestの`verification_timeout`はレーン固有と既定の検証の両方に掛かるため、実行側に上限のない検証を含むときだけ両方の所要を覆う値で渡す。
 渡した場合も、子孫（pyfltr）が共有実行枠を待つ区間は上限に数えず、実行記録の`slot_waits`へ`kind: descendant`で残る。
 
 ### 失敗後に直した候補の再実行
 
-`atk lane integrate --restart-review --run-verification`で再開した統合は、同じ段（`verification-project-<n>`）の前回の実行が次を全て満たす時だけ、前回の`record.json`を渡す。
+`atk lane integrate --restart-review --run-verification`で再開した統合は、同じ段（`verification-project-<n>`）の前回の実行が次をすべて満たすときだけ、前回の`record.json`を渡す。
 渡す経路は環境変数`AGENT_TOOLKIT_PREVIOUS_VERIFICATION_RECORD`で、渡した記録は結果の`narrowed_from`に残る。
 
-- argv（末尾の統合先の完全OIDを含む）が同じで、非0で終わり、時間切れ・シグナル・記録の保存の失敗が無い。
+- argv（末尾の統合先の完全OIDを含む）が同じで、非0で終わり、時間切れ・シグナル・記録の保存の失敗がない。
 - 前回のHEAD（H1）が今のHEAD（H2）の真の祖先である。
   同じ修正を別の親の上へ合成し直した候補は祖先にならず、初回と同じ範囲で実行する。
 - 実行条件（Pythonと環境変数）が、受け渡しの環境変数を除いて同じである。
 
 `scripts/pyfltr_precommit.py`は受けた記録の標準出力（pyfltrのJSONL）とGitの差分から次を確かめる。
-全て満たせばpytestを「前回の失敗ファイル、H1からH2までに変わった`*_test.py`（画面のスクリプトが変わればNodeの画面試験を含む）、常時対象」に絞り、参照した記録、pyfltrのrun_id、ファイル数を出力する。
+すべて満たせばpytestを「前回の失敗ファイル、H1からH2までに変わった`*_test.py`（画面のスクリプトが変わればNodeの画面試験を含む）、常時対象」に絞り、参照した記録、pyfltrのrun_id、ファイル数を出力する。
 
 - lintの実行が成功し、pytestの実行が`completion: completed`で、試験の失敗（`rc: 1`）だけで終わり、失敗したファイルを取り出せる。
 - 失敗の件数がaddoptsの`--maxfail`（dotfilesは5）に達していない（達していれば打ち切りで実行されなかった試験がある）。
@@ -65,7 +65,7 @@ manifestの`verification_timeout`はレーン固有と既定の検証の両方�
 lintと印付きの試験は絞らない（前回はpytestで止まり、印付きの段へ進んでいないため）。
 絞った実行が失敗すれば統合先を進めず、次の再開ではその実行を前回として同じ規則を当てる。
 同じHEADの成功を再利用しない規則は変えない。
-統合時の検証を`atk lane integrate`の前に`verify-command`で自分で実行する時は、前回の失敗した実行の`record_path`を同じ環境変数で渡すと、スクリプトの側の上の条件で同じように絞る。
+統合時の検証を`atk lane integrate`の前に`verify-command`で自分で実行するときは、前回の失敗した実行の`record_path`を同じ環境変数で渡すと、スクリプトの側の上の条件で同じように絞る。
 
 所要の比較（2026年12月8日、euryale、`-n 2`）の代表入力は、統合先`cbff920195`から226ファイルが変わった合成候補で、H1`5e3349804`が試験1ファイルの失敗、H2`27be03474`がその修正である。
 H2で変更前の選定はpytestへ655ファイル（常時対象を除く）を渡す。
@@ -80,7 +80,7 @@ H2から次の修正`755f22305`は合成し直した候補で祖先にならず�
 `make setup` はバージョン検査のGit pre-pushフックを導入する。
 フックは作業ツリーではなく、送信先が `refs/heads/master` の非削除行の新旧OIDを検査する。
 既存の別のpre-pushフックは上書きしない。
-送信先の `master` に比較基点が無いときは検査を失敗にする。
+送信先の `master` に比較基点がないときは検査を失敗にする。
 
 ## CIで持つ検証
 

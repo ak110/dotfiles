@@ -480,7 +480,7 @@ def _covers(reference: str, path: str) -> bool:
     """参照がファイルなら同じパス、ディレクトリならその直下のファイルを覆う。  pyfltr: allow-comment
 
     本文が名指しするファイルは読んだ前提であり、ディレクトリの言及は反映先や検索範囲を示すことが多い。
-    配下の全ての変更を重なりとすると、`agent-toolkit/skills`のような広い言及だけで無関係な変更が拒否の理由になるため、
+    配下のすべての変更を重なりとすると、`agent-toolkit/skills`のような広い言及だけで無関係な変更が拒否の理由になるため、
     ディレクトリは直下の追加・削除・変更だけを前提の変化として扱う。
     """
     return path == reference or (path.startswith(f"{reference}/") and "/" not in path[len(reference) + 1 :])

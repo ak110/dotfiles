@@ -267,7 +267,7 @@ class ServiceManagers:
     def _retain_credit_shortages(self, key: str, observations: dict[str, float]) -> None:
         """回収する会話の残高不足の観測を、期限まで同じ会話IDの次の会話へ引き継げるよう残す。  pyfltr: allow-comment
 
-        CLIの委譲元は接続を保たず、子が全て終わるたびに会話が回収されて次の`start`で作り直される。
+        CLIの委譲元は接続を保たず、子がすべて終わるたびに会話が回収されて次の`start`で作り直される。
         2026-12-07に、この回収で観測を失った同じ委譲元が22分後に再び`credits`で残高不足になった。
         """
         now = time.monotonic()
@@ -545,7 +545,7 @@ class ServiceManagers:
     async def _monitor_requests(self, group: asyncio.TaskGroup) -> None:
         active_controls: dict[str, asyncio.Task[None]] = {}
         next_heartbeat = 0.0
-        # 毎巡（1秒）同じ例外の全文を記録するとログが埋まるため、失敗の種類が変わった時と回復した時だけ記録する。
+        # 毎巡（1秒）同じ例外の全文を記録するとログが埋まるため、失敗の種類が変わった時と回復したときだけ記録する。
         migration_failure: tuple[str, str] | None = None
         repeated_failures = 0
         next_full = 0.0

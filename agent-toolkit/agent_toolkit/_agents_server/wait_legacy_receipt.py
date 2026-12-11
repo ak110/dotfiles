@@ -1,7 +1,7 @@
 """旧版の待機が移譲に備えて残したrun（`retain_for_handoff`）の受領の証拠を、セッション記録から読む。  pyfltr: allow-comment
 
 旧版はこのrunの結果を出力しただけでは受領済みとせず、呼び出した会話の記録に本文と通知が見えたかを結果・通知ごとに確かめた。
-新版はその判定を読むだけで写し、証拠の無い結果と通知を後任の待機が案内し直す（at-least-once）。
+新版はその判定を読むだけで写し、証拠のない結果と通知を後任の待機が案内し直す（at-least-once）。
 照合は旧版の出力の形（旧版の`_match_receipts`）に合わせる。本モジュールは`wait_legacy`と一緒に消す。
 """
 
@@ -59,7 +59,7 @@ def receipts(run_path: pathlib.Path, rows: Sequence[dict[str, Any]], state_root:
 
 
 def _printer(run_path: pathlib.Path) -> str:
-    """runを出力した会話。旧版の書込主体の索引が示す会話を優先し、無ければ書込主体の名前の会話とする。  pyfltr: allow-comment"""
+    """runを出力した会話。旧版の書込主体の索引が示す会話を優先し、なければ書込主体の名前の会話とする。  pyfltr: allow-comment"""
     root, writer = run_path.parent.parent.parent.name, run_path.parent.name
     with contextlib.suppress(OSError, ValueError):
         data = json.loads((run_path.parents[2] / "hosts" / writer).read_text(encoding="utf-8"))
@@ -226,7 +226,7 @@ def _visible_notices(
             pos += len(block)
     verified: dict[str, set[str]] = defaultdict(set)
     for block, pairs in blocks.items():
-        # 同文が一部だけ記録にある時は、どのIDだったかを確定できない。  # pyfltr: allow-comment
+        # 同文が一部だけ記録にあるときは、どのIDだったかを確定できない。  # pyfltr: allow-comment
         if has_reference or counts[block] == len(pairs):
             for session, notice_id in pairs:
                 if notice_id is not None:
@@ -251,7 +251,7 @@ def _terminal_visible(path: pathlib.Path, visible: str, lines: frozenset[str], r
 
 
 def _saved_result_body(path: pathlib.Path, identifier: str, row: dict) -> str | None:
-    """出力の行に本文が無い時は、同じrunの退避物から状態と終了が一致する本文を1つに決める。  pyfltr: allow-comment"""
+    """出力の行に本文がないときは、同じrunの退避物から状態と終了が一致する本文を1つに決める。  pyfltr: allow-comment"""
     stash = path.with_suffix("")
     candidates: list[object] = []
     with contextlib.suppress(OSError, ValueError):

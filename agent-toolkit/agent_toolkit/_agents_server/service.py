@@ -506,7 +506,7 @@ async def run(
                                         break
                                 if shutdown_requested is not None and shutdown_requested.is_set():
                                     # pyfltr: allow-comment 取り消せる準備だけを取り消し、作業を保持する間は終了しない。
-                                    # pyfltr: allow-comment 作業が無ければ、応答の無い接続が残っても猶予の後に終了する。
+                                    # pyfltr: allow-comment 作業がなければ、応答のない接続が残っても猶予の後に終了する。
                                     coordinator.cancel_preparations()
                                     held = coordinator.holdings()
                                     if held != reported_holdings:
@@ -660,7 +660,7 @@ def _lock_idle_exit(coordinator: ServiceCoordinator, cleanup: contextlib.ExitSta
 
 @contextlib.contextmanager
 def _listen_or_join(address: str, generation: str) -> Generator[Any]:
-    """受付口を開き、同じ世代の受付口を応答する常駐が持つ時は、その常駐へ受付を任せて終える。  pyfltr: allow-comment
+    """受付口を開き、同じ世代の受付口を応答する常駐が持つときは、その常駐へ受付を任せて終える。  pyfltr: allow-comment
 
     受付口の名前は状態ディレクトリと世代から決まるため、同じ世代の常駐が生きていれば同じ名前の受付口を持つ。
     常駐は受付記録から外れても自分で取り戻すため、新しい起動は`AcceptanceHeld`で終わり、起動した側が常駐の記録を待つ。

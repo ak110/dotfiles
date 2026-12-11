@@ -98,7 +98,7 @@ class SyncIncompleteError(Exception):
 
 
 def saved_commit_failure_message(root: pathlib.Path, operation: str) -> str:
-    """書込み後のcommit失敗に対して、操作別の保存状態と復旧手順を返す。"""
+    """書き込み後のcommit失敗に対して、操作別の保存状態と復旧手順を返す。"""
     if operation == "remove":
         saved = "このホストでは削除済み"
     elif operation in {"entries", "batch"}:

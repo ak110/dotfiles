@@ -210,7 +210,7 @@ def _sync_plugins(
     if is_directory_type and _remove_stale_source_environment(dotfiles_root):
         any_change = True
 
-    # GitHub型marketplaceでは、不一致がある時だけメタデータを更新してCLIの起動を減らす。  pyfltr: allow-comment
+    # GitHub型marketplaceでは、不一致があるときだけメタデータを更新してCLIの起動を減らす。  pyfltr: allow-comment
     # directory型ではrefreshでキャッシュが同期されない。  pyfltr: allow-comment
     if not is_directory_type and any(
         name in installed and installed[name] != target for name, target in target_versions.items() if target
@@ -379,7 +379,7 @@ def compute_recommended_commands(raw_data: object, enabled_map: dict[str, bool] 
 def _auto_disable_plugins(raw_data: object, enabled_map: dict[str, bool] | None) -> tuple[int, int]:
     """``_AUTO_DISABLED_PLUGIN_IDS`` のうち有効状態のものを自動で無効化する。
 
-    インストール済みかつ ``enabledPlugins[id]`` が ``false`` でない（設定が無ければ有効として扱う）対象に対し、
+    インストール済みかつ ``enabledPlugins[id]`` が ``false`` でない（設定がなければ有効として扱う）対象に対し、
     ``claude plugin disable <id> --scope=user`` を発行する。失敗しても他対象を続行する。
 
     Returns:
@@ -877,7 +877,7 @@ def _remove_development_artifacts(name: str) -> tuple[bool, int, bool]:
 
 
 def _remove_stale_source_environment(dotfiles_root: Path) -> bool:
-    """配布元に残った仮想環境を、参照するプロセスが無ければ導入の前に削除する。
+    """配布元に残った仮想環境を、参照するプロセスがなければ導入の前に削除する。
 
     削除できない場合も導入は続け、複製後の`_remove_development_artifacts`が導入先から回収する。
     """

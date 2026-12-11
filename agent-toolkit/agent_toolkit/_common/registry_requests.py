@@ -96,7 +96,7 @@ def pending_payload(path: pathlib.Path, response: pathlib.Path) -> dict[str, Any
     if deadline <= now:
         if deadline <= now - _EXPIRED_RETENTION_SECONDS:
             # pyfltr: allow-comment リクエスト側は期限で待機を終えている。
-            # pyfltr: allow-comment 全ての管理サービスの巡回が毎秒読み直さないよう削除する。
+            # pyfltr: allow-comment すべての管理サービスの巡回が毎秒読み直さないよう削除する。
             with contextlib.suppress(OSError):
                 path.unlink()
         return None
@@ -119,7 +119,7 @@ def read_result(request: pathlib.Path, legacy_response: pathlib.Path) -> tuple[s
 def read_response(response_path: pathlib.Path) -> tuple[str | None, PermissionError | None]:
     """公開済みの応答を読み、本文と読取拒否を返す。
 
-    応答が無い間と読取拒否の間は本文が`None`になり、呼出側がリクエストの期限内で次の巡回に読み直す。
+    応答がない間と読取拒否の間は本文が`None`になり、呼出側がリクエストの期限内で次の巡回に読み直す。
     一時的な共有拒否はこの再読で吸収される。期限まで拒否が続いた場合に原因を報告できるよう、拒否は呼出側へ返す。
     """
     try:
@@ -133,7 +133,7 @@ def read_response(response_path: pathlib.Path) -> tuple[str | None, PermissionEr
 
 
 def denial_detail(response_path: pathlib.Path, denial: PermissionError | None) -> str:
-    """期限まで応答を読めなかった理由の説明を返す。読取拒否が無ければ空文字列を返す。"""
+    """期限まで応答を読めなかった理由の説明を返す。読取拒否がなければ空文字列を返す。"""
     if denial is None:
         return ""
     return f"（応答ファイル{denial.filename or response_path}を読めなかった。最後のOSエラー: {denial}）"

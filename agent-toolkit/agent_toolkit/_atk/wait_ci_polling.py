@@ -302,7 +302,7 @@ def wait_for_ci(
       （1回でも全取得成功したスナップショットで連続失敗カウンターをリセットする。
       登録猶予末・後続SHA登録猶予末は、猶予末に到達した回の取得失敗のみでも
       3回連続を待たず即時EXIT_GH_ERRORとする）
-    - 早期失敗が無く期待run集合全runが`conclusion==success`のときのみEXIT_SUCCESS
+    - 早期失敗がなく期待run集合全runが`conclusion==success`のときのみEXIT_SUCCESS
     - `follow_cancelled=True`かつ全run cancelled時は、push先のブランチ（`ref`）の先端から求めた後続SHA上のrunで補完判定
       （手元にないpush先のcommitも後続として扱う）
     - push先のブランチの先端が対象SHAを祖先に持たない場合は待たずに`EXIT_GH_ERROR`
@@ -468,7 +468,7 @@ def _follow_cancelled(
     - 登録猶予終了後は収集済みrun ID集合（`expected_ids`）に属するrunのみを判定対象とし、
       主フェーズの`expected_ids`方式と同じ考え方で扱う
     - 成功を返す直前にpush先の先端を1回だけ照会し直し、猶予の後にforce pushやブランチの削除で
-      先端が判定した後続commitを全ては含まなくなっていれば（元のSHAへ戻した・別の子孫へ替えた場合を含む）、
+      先端が判定した後続commitをすべては含まなくなっていれば（元のSHAへ戻した・別の子孫へ替えた場合を含む）、
       成功を返さず`EXIT_GH_ERROR`を返す
     - 混在ケース（一部success/一部cancelled）は本処理の前提（全run cancelled）を満たさないため対象外  pyfltr: allow-comment
     """

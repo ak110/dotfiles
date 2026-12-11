@@ -567,7 +567,7 @@ def _clear_agents_server_pending_observation(session_id: str, owner_agent_id: st
     """呼出主体が所有する全sessionの観測待ちを解消する。
 
     待機は対象sessionを入力に持たず、呼出主体が保持するsession全体を観測するため、
-    所有者が一致する既存記録の全件を対象とする。記録が無いsessionへ新規の記録は作成しない。
+    所有者が一致する既存記録の全件を対象とする。記録がないsessionへ新規の記録は作成しない。
     """
 
     def _mutator(state: dict) -> dict | None:
@@ -600,7 +600,7 @@ def _record_agents_server_observation_attempt(
     `status`を入力とする`_record_agents_server_session_state`は何も更新せずに戻る。
     呼び出しが受理された時点で観測を試みたものとして扱い、応答境界へ到達しない場合でも
     `pending_observation`を偽にする。`tool_input`の`session_id`で解決した既存記録に限り、
-    記録が無いsessionへ新規の記録を作成しない。`status`・`turn_id`・`kill_requested`などの
+    記録がないsessionへ新規の記録を作成しない。`status`・`turn_id`・`kill_requested`などの
     公開状態は移行通知から確定できないため更新しない。
     """
     if operation != "kill":

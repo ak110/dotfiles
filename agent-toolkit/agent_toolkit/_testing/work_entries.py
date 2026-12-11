@@ -36,7 +36,7 @@ _AGENT_VARIABLES = (
     "AGENT_TOOLKIT_PRIVATE_NOTES",
     "PYTHONPATH",
 )
-# 利用時に無い開発用の診断。asyncioのdebugはタスクの生成ごとに呼び出し元のソースを読み、  pyfltr: allow-comment
+# 利用時にない開発用の診断。asyncioのdebugはタスクの生成ごとに呼び出し元のソースを読み、  pyfltr: allow-comment
 # ソースの大きさを仕事量へ混ぜる。  pyfltr: allow-comment
 _DEBUG_VARIABLES = ("PYTHONDEVMODE", "PYTHONASYNCIODEBUG")
 
@@ -71,7 +71,7 @@ def isolated_environment(workdir: pathlib.Path) -> dict[str, str]:
 
 
 def scenario(tree: pathlib.Path, name: str, workdir: pathlib.Path, size: int) -> dict[str, object]:
-    """同じプロセス内の操作を`work_scenarios.py`で数える。旧版に無い入口は`None`の代わりに例外で区別する。"""
+    """同じプロセス内の操作を`work_scenarios.py`で数える。旧版にない入口は`None`の代わりに例外で区別する。"""
     workdir.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(  # noqa: S603
         [sys.executable, str(SCENARIOS), str(tree), name, str(workdir), str(size)],
@@ -94,11 +94,11 @@ def scenario(tree: pathlib.Path, name: str, workdir: pathlib.Path, size: int) ->
 
 
 class EntryUnavailable(Exception):
-    """検査する版にその入口が無い（旧版の起動不能）。退行の検出には数えない。"""
+    """検査する版にその入口がない（旧版の起動不能）。退行の検出には数えない。"""
 
 
 def _checked(result: dict[str, object]) -> dict[str, float]:
-    """シナリオの機能の確認（必要な処理を省いていないこと）が全て成り立つ時だけ仕事量を返す。"""
+    """シナリオの機能の確認（必要な処理を省いていないこと）がすべて成り立つときだけ仕事量を返す。"""
     checks = result["checks"]
     assert isinstance(checks, dict)
     failed = [name for name, ok in checks.items() if not ok]
@@ -325,7 +325,7 @@ def record(name: str, revision: str, series: object) -> None:
 
 
 def extract_tree(repository: pathlib.Path, revision: str, destination: pathlib.Path) -> pathlib.Path:
-    """`revision`の`agent-toolkit`を取り出す。履歴に無ければ必須の測定の欠落として失敗する。"""
+    """`revision`の`agent-toolkit`を取り出す。履歴になければ必須の測定の欠落として失敗する。"""
     target = destination / revision.replace("^", "-parent")
     if not (target / "agent-toolkit").is_dir():
         target.mkdir(parents=True, exist_ok=True)

@@ -9,7 +9,7 @@ Claude Code 2.1.295で、基準commit `4573be59230a11bdc9d717a1a1e03d994abf284f`
 
 対話UIでは、モデルが`compact_conversation`へ任意指示を渡した後に現在ターンを終えた。
 PTYに予約の受付と、その後の`Conversation compacted`・`Compacted`表示が保存された。
-人による`/compact`入力は無く、セッションは正常終了した。
+人による`/compact`入力はなく、セッションは正常終了した。
 
 非対話では`claude -p --verbose --output-format stream-json --include-hook-events`を使用した。
 モデルがBashのバックグラウンドタスクで65秒待機を起動し、予約後にターンを終えた。
@@ -66,12 +66,12 @@ modの全136件は成功した。
 - 観測日: 2026年12月8日。
 - 確認した環境: Claude Code 2.1.339（一部は2.1.337の記録）。
 - 集計と実会話（`72bdfe8a`など）の記録は、リポジトリ外の手元の会話記録（`~/.claude/projects/`）にある。
-  直近7日の主会話の圧縮52件のうち、2.1.337・2.1.339の手動・自動の48件は全て原本参照だった。
+  直近7日の主会話の圧縮52件のうち、2.1.337・2.1.339の手動・自動の48件はすべて原本参照だった。
   LLM要約は2.1.336の1会話の4件だけだった。
-- `claude -p`に`--autocompact 100000`と`--debug-file`を付けたメイン会話: 自動圧縮6回が全て`session.compact (auto): a hook's 1 messages stand …; core never ran`で終わった。
-  API要求に`source=compact`は無かった。
+- `claude -p`に`--autocompact 100000`と`--debug-file`を付けたメイン会話: 自動圧縮6回がすべて`session.compact (auto): a hook's 1 messages stand …; core never ran`で終わった。
+  API要求に`source=compact`はなかった。
 - 同じ条件でAgentツールの子に読ませた会話: 子の自動圧縮4回で`source=compact`の要約要求が出た（窓100kで1回あたり約12〜18秒）。
-- tmux上の対話会話（同じ窓）: 自動圧縮11回が全て置き換えで終わり、`source=compact`は無かった。
+- tmux上の対話会話（同じ窓）: 自動圧縮11回がすべて置き換えで終わり、`source=compact`はなかった。
 - いずれも`routing through reactive`で、先行要約の経路は出なかった。
   hookの`precompute`の`skip`自体は実機で観測していない。
 - 予約の実行方法: tmux上の新しい対話会話で、修正前の`compact_conversation`の予約（`$.session.compact()`）を2回試した。

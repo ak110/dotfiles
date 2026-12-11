@@ -115,7 +115,7 @@ def _types_version(path: pathlib.Path) -> str | None:
 
 
 def _report_types(label: str, paths: list[pathlib.Path], remedy: str, current: str | None = None) -> None:
-    """使用した型の全てのバージョンを示し、全てがPATH上のclaudeと同じ時だけ一致を出力する。  pyfltr: allow-comment
+    """使用した型のすべてのバージョンを示し、すべてがPATH上のclaudeと同じときだけ一致を出力する。  pyfltr: allow-comment
 
     1つでも異なるか分からない型があれば、結果を暫定と警告する（tscの終了値は変えない）。
     """

@@ -49,7 +49,7 @@ def rates(attempts: list[Attempt]) -> dict[str, dict[str, typing.Any]]:
     """ツール別に、系列を識別できた呼び出しだけを母集団として率を返す。  pyfltr: allow-comment
 
     初回成功率は初回成功の系列数／系列数、回復率は初回が入力不正で後に成功した系列数／初回が入力不正の系列数。
-    系列の識別子が無い呼び出しは`unknown_series`へ件数だけを数え、率の母集団に入れない。
+    系列の識別子がない呼び出しは`unknown_series`へ件数だけを数え、率の母集団に入れない。
     """
     series: dict[tuple[str, str], list[Attempt]] = collections.defaultdict(list)
     unknown: collections.Counter[str] = collections.Counter()
