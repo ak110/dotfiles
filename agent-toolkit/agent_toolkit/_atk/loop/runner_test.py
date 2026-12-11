@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import io
 import json
 import os
 import pathlib
@@ -20,8 +21,11 @@ from typing import Any, cast
 
 import pytest
 
+from agent_toolkit import atk
+from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._atk.loop import runner, supervisor_records
-from agent_toolkit._common import display_time, plugin_environment, session_registry
+from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
+from agent_toolkit._common import display_time, plugin_environment, service_distribution, session_registry, state_paths
 
 
 class _Restarted(Exception):
@@ -275,6 +279,95 @@ def test_start_and_send_bring_back_a_service_that_ended_while_idle(
     assert operations.start("audit:0", {}).session_id == "s"
     alive = False
     assert operations.send("s", "起こす") == "reply_started"
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+def test_supervisor_queries_local_records_then_wakes_without_an_accepting_generation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """受付なしでも公開CLIのshowを通り、同じ点検の送信の入口が既存の起動処理を使う。 pyfltr: allow-comment"""
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    fake = FakeOps(tmp_path)
+    supervisor, orchestrator = _started(tmp_path, fake)
+    session_registry.publish(
+        orchestrator,
+        state=session_registry.PublicationState.RESULT_COMPLETED,
+        engine="claude",
+        cwd=str(tmp_path),
+        turn_seq=1,
+    )
+    fake.end("worker")
+    ops = runner.AgentsOperations(tmp_path)
+    ops.supervisor_id = supervisor.supervisor_id
+    monkeypatch.setattr(fake, "info", ops.info)
+    monkeypatch.setattr(fake, "send_wake", ops.send_wake)
+    registry = GenerationRegistry(tmp_path / "services" / "agents-server")
+    calls = []
+
+    def ensure(_session_id: str) -> None:
+        calls.append("ensure")
+        assert registry.current() is None
+        registry.reserve("local", tmp_path, "1.0.0")
+        registry.publish("local", endpoint="fixture", process="1:fixture")
+
+    def child(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(args[1])
+        if args[1] == "show":
+            assert registry.current() is None
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output), pytest.raises(SystemExit, match="0"):
+                atk.main(args)
+            assert json.loads(output.getvalue())["status"] == "completed"
+            return subprocess.CompletedProcess(args, 0, output.getvalue(), "")
+        assert args[1] == "send-message" and registry.current() is not None
+        request = json.loads(pathlib.Path(args[-1]).read_text(encoding="utf-8"))
+        assert request["session_id"] == orchestrator and "worker" in request["prompt"]
+        return subprocess.CompletedProcess(args, 0, '{"delivery":"reply_started"}', "")
+
+    monkeypatch.setattr(runner.children, "atk", child)
+    monkeypatch.setattr(runner.children, "ensure_service", ensure)
+    assert supervisor.step(NOW + 5, "gen-1") == "continue"
+    assert calls == ["show", "ensure", "send-message"]
+    assert not supervisor.state.failure_streaks
+
+
+@pytest.mark.parametrize("stop_early", [False, True])
+def test_supervisor_stays_running_or_stops_on_request_while_foreign_acceptance_is_held(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stop_early: bool
+) -> None:
+    fake = _FakeSupervisor([])
+    directory = tmp_path / "loop"
+    directory.mkdir()
+    monkeypatch.setattr(runner.sv, "Supervisor", lambda *args, **kwargs: fake)
+    monkeypatch.setattr(runner.children, "pin_service_scope", lambda _scope: None)
+    monkeypatch.setattr(runner.signal, "signal", lambda *_args: None)
+    monkeypatch.setattr(runner, "_CHECK_SECONDS", 4)
+    now = 0.0
+    checks = []
+
+    def ensure(_session_id: str) -> None:
+        checks.append(now)
+        if now < 8:
+            raise service_distribution.AcceptanceOutsideNamespace("生存する別受付")
+        (directory / "stop.json").write_text("{}", encoding="utf-8")
+
+    def sleep(seconds: float) -> None:
+        nonlocal now
+        now += seconds
+        if stop_early:
+            (directory / "stop.json").write_text("{}", encoding="utf-8")
+
+    def step(*_args: object) -> str:
+        return "stop"
+
+    monkeypatch.setattr(fake, "step", step)
+    monkeypatch.setattr(runner.leases, "reconcile", lambda *_args: None)
+    monkeypatch.setattr(runner.children, "ensure_service", ensure)
+    monkeypatch.setattr(runner.time, "monotonic", lambda: now)
+    monkeypatch.setattr(runner.time, "sleep", sleep)
+    assert runner._Loop(directory, launched_code=True).run() == (0, None)  # pylint: disable=protected-access
+    assert checks == ([0] if stop_early else [0, 4, 8])
+    assert capsys.readouterr().out.count("別名前空間の受付が終了するまで待つ") == 1
 
 
 def test_a_service_that_cannot_start_is_a_failed_query(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

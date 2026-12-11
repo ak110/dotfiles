@@ -188,6 +188,21 @@ def _record_service_launch(stderr: Any, process: subprocess.Popen[Any], *, reaso
         stderr.flush()
 
 
+def update_can_use_shared_acceptance(registry: GenerationRegistry) -> bool:
+    """Linuxの起動確認は、認証した通常受付と通信できる場合だけ通常領域を使う。 pyfltr: allow-comment"""
+    if sys.platform != "linux":
+        return True
+    current = registry.current()
+    if current is None or not service_transport.process_visible(current["process"]):
+        return False
+    try:
+        reply = service_rpc.request_sync(current, "ping", {}, timeout=service_forward_link.PROBE_SECONDS)
+    except OSError, EOFError, RuntimeError, ValueError:
+        return False
+    accepted = registry.current()
+    return reply == {"generation": current["generation"]} and accepted is not None and accepted["process"] == current["process"]
+
+
 def ensure_service(
     caller: runtime_environment.CallerContext,
     root: pathlib.Path,
@@ -210,6 +225,13 @@ def ensure_service(
     source = root
     requested, version = code_identity(source, directory)
     registry = GenerationRegistry(directory)
+    normal_deferred = (
+        not publish
+        and unavailable_process is None
+        and service_distribution.targets_normal_namespace(caller.environment.get(service_distribution.SCOPE_ENV))
+    )
+    if normal_deferred and not update_can_use_shared_acceptance(registry):
+        raise RuntimeError("通常受付と通信できる名前空間を確認できないため、管理サービスの起動・公開を通常側に委ねます")
     # pyfltr: allow-comment 接続口の閉鎖で起動をやり直す時は、取得済みのrootから退役したコードを再予約しない。
     if for_update:
         target = registry.reserve(requested, source, version, for_update=True)
@@ -242,10 +264,11 @@ def ensure_service(
                     break
                 exited = record["process"]
                 # pyfltr: allow-comment 可視性を二度調べると、その間に終了した同じ名前空間のプロセスを別名前空間と誤認する。
-                if not service_transport.process_visible(exited):
-                    if not service_alive.held(exited):
-                        break
-                    raise RuntimeError(
+                visible = service_transport.process_visible(exited)
+                if not visible and not service_alive.held(exited):
+                    break
+                if not visible or service_transport.other_network_namespace(exited):
+                    raise service_distribution.AcceptanceOutsideNamespace(
                         with_next_action(
                             f"同じ世代の管理サービスが別のPID・ネットワーク名前空間で稼働中のため、"
                             f"この名前空間から接続できません: generation={generation} process={exited}。"
@@ -427,6 +450,8 @@ def publish_service(
     registry = GenerationRegistry(directory)
     if approved is None:
         generation = registry.reserve(generation, root, version)["generation"]
+    elif not update_can_use_shared_acceptance(registry):
+        raise RuntimeError("通常受付と通信できる名前空間を確認できないため、起動確認した候補を公開しません")
     try:
         try:
             record = service_rpc.discovery(directory, generation)

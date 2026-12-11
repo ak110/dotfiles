@@ -62,7 +62,8 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
     保存の前後で落ちた時の復帰は`supervisor_delivery_test.py`が確かめる。
   - 伝言の受付、配布物の更新、レーン、負荷の告知は起こさない。
   - キューの再判定に添える処理量の集計（`Operations.throughput_shortfall`）は、本番の実装が失敗を行として返して例外を出さないため、代用は空を返す。
-  - 管理サービスの起動し直し（`AgentsOperations._ensure_service`）は代用の外にあり、`runner_test.py`が確かめる。
+  - 管理サービスの起動し直しは代用の外にあり、`runner_test.py`が起動・送信・前任の破棄を確かめる。
+    状態照会はローカル記録を読み、受付がなくても同じ点検が照会から送信の起動し直しへ進むことを同じ試験ファイルで確かめる。
   - 起動が未確定の間に終わった会話の行が、確定の前に担当の終了として届く順序は違反としない。
     確定した時に残っている項目を除くことだけを確かめる。
 

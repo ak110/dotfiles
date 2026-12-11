@@ -19,6 +19,11 @@ from agent_toolkit._common.atomic_file import atomic_write
 lazy from agent_toolkit._common import plugin_root_leases
 lazy from agent_toolkit._common.windows_elevation import current_process_elevated
 
+
+class AcceptanceOutsideNamespace(RuntimeError):
+    """生存している受付へこの名前空間から接続できない。 pyfltr: allow-comment"""
+
+
 SCOPE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE"
 UPDATE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_UPDATE"
 DISTRIBUTION_SCOPE_PREFIX = "distribution:"
