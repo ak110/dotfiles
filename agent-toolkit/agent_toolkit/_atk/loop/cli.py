@@ -121,9 +121,8 @@ def cmd_logs() -> int:
     elif journal.returncode == 0:
         print("記録なし。")
     if load == "not-found":
-        if has_entries:
-            print("サービスの初回起動に失敗した場合は、ログに加えて設定保存時のエラーも確かめる。")
-        elif journal.returncode == 0:
+        print("サービスの初回起動に失敗した場合は、設定保存時のエラーを確かめる。")
+        if not has_entries and journal.returncode == 0:
             print(f"{_FOREGROUND_LOGS}。")
 
     status_ok = (status.returncode == 0 and bool(load and active)) or load == "not-found"

@@ -347,7 +347,7 @@ def _collect_lanes(
     lanes = [_lane_row(record, path, wis, now, permits, reviews) for record, path, wis in active]
     lanes.sort(key=lambda item: (item["age_seconds"] is None, -(item["age_seconds"] or 0), item["lane"]))
     recent = [
-        {**row, "timeline": lane_timeline.completed_projection(row["timeline"])}
+        row
         for row in lanes
         if (finished := row["timeline"]["integrated_at"]) is not None and now - process_loop_status.WINDOW < finished <= now
     ]
@@ -357,7 +357,8 @@ def _collect_lanes(
         recent.append(row)
     recent.extend(_retired_row(lane, entries, now, permits) for lane, entries in retired.items())
     recent.sort(key=lambda item: (-(item["timeline"]["integrated_at"] or 0), item["lane"]))
-    return (None if unattributed else lanes), recent
+    completed = [{**row, "timeline": lane_timeline.completed_projection(row["timeline"])} for row in recent]
+    return (None if unattributed else lanes), completed
 
 
 def _pending_item_timestamp(item: Mapping[str, Any]) -> float | None:

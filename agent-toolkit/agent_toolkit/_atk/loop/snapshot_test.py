@@ -687,6 +687,16 @@ def test_shortfall_includes_recent_partial_integration_and_its_verification(
     assert "統合時検証 2回・失敗 1回（" in lines[-1]
     assert "統合準備から統合まで 45分" in lines[-1]
 
+    event = sup_dir / "events" / "2.md"
+    reports = (lanes_dir / "reports").glob("lane-05-*.json")
+    event.write_text("".join(f"報告: {path}\n" for path in reports), encoding="utf-8")
+    os.utime(event, (now, now))
+    (lanes_dir / "lane-05.json").unlink()
+    (retired,) = snapshot.collect(sup_dir, notes, now=now)["recent_integrated_lanes"]
+    assert retired["registration"] == "retired" and retired["timeline"]["ready_to_integrated_seconds"] == 2700
+    assert retired["timeline"]["stages"][-1]["phase"] == "integrated"
+    assert "統合準備から統合まで 45分" in snapshot.shortfall_lines(sup_dir, notes, now=now)[-1]
+
 
 @pytest.mark.parametrize(
     ("partial_offsets", "expected"),
