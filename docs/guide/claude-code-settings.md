@@ -22,10 +22,12 @@ Claude Code・VSCode側の推奨設定（`settings.json`・Code Mode・プラグ
 
 - 圧縮の費用: Claude Codeのメイン会話の圧縮は、agent-toolkitが要約を作らずに元の会話の記録を参照する形へ置き換える。
   要約の料金と待ちは無く、復元で読み直す分の費用だけが残る（仕組みと例外は[設計記録](../development/design-hooks-compaction-resume.md#メインの会話圧縮予約)）。
-- 上書きに注意する配布値: トップレベルの`autoCompactWindow`と`feedbackDrafts`は、`update-dotfiles`のたびに配布値で上書きされる。
-  自動圧縮の境界を恒久的に変えたい時はモデルごとの`/autocompact <値>`（`modelSettings`へ保存）を使う。
-  配布値へ戻す時は`modelSettings.<モデル>.autoCompactWindow`を削除する（`/autocompact auto`はモデル標準値へ戻る。仕様は[設定の仕様](https://code.claude.com/docs/en/settings-reference#modelsettings)）。
-  `feedbackDrafts`を恒久的に変える場合は配布原本`share/claude_settings_json_managed.json`を編集して`update-dotfiles`を実行する。
+- 上書きに注意する配布値: `full`モードの`update-dotfiles`はClaude設定の更新でトップレベルの`autoCompactWindow`と`feedbackDrafts`を毎回配布値で上書きする。
+  同じ更新で、`/autocompact <値>`が保存したモデルごとの境界（`modelSettings.<モデル>.autoCompactWindow`）も消し、全モデルの境界を配布値へ戻す（`/autocompact auto`で保存した値も消す。仕様は[設定の仕様](https://code.claude.com/docs/en/settings-reference#modelsettings)）。
+  このため`/autocompact`による変更は、次に`full`モードの`update-dotfiles`でClaude設定の更新が反映されるまでの一時的な変更である。
+  設定ファイルを読めない・書けないなどでClaude設定の更新が完了しなかった時は、これらの値は変わらずに残る。
+  `minimal`モードの`update-dotfiles`はClaude設定を更新しないため、これらの値をどれも変えない。
+  `feedbackDrafts`を恒久的に変える場合は配布原本`share/claude_settings_json_managed.json`を編集して`full`モードで`update-dotfiles`を実行する。
 
 ### `~/.claude/keybindings.json`
 
