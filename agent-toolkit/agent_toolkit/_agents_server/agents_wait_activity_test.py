@@ -1,6 +1,7 @@
 # pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 """待機CLIの活動時刻・通知・動的対象を検証する。"""
 
+import contextlib
 import datetime
 import json
 import pathlib
@@ -9,7 +10,7 @@ import re
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._agents_server import agents_wait, state, wait_status, wait_targets
+from agent_toolkit._agents_server import agents_wait, state, status_file, turn_state, wait_status, wait_targets
 from agent_toolkit._common import session_registry
 from agent_toolkit._testing.agents_wait_support import (
     _publish_result_on_sleep,
@@ -299,6 +300,69 @@ def test_agents_wait_notifies_long_codex_api_retry_once_per_retry(
     _write_own_status(wait_environment, [_codex_retrying(_seconds_ago(state.API_RETRY_NOTICE_SECONDS + 5))])
     assert _wait_for_session_1_result(wait_environment) == 0
     assert "handoff_from" in json.loads(capsys.readouterr().out)["next_action"]
+
+
+def _usage_limited(cwd: pathlib.Path, first_at: str, engine: str = "claude", *, switching: bool = False) -> dict[str, object]:
+    session = state.SessionState("session-1", str(cwd), engine=engine, status="running")
+    result = {"status": "failed", "error": {}, "agent_message": ""}
+    session.hold_result(turn_state.ClaudeConnectionWait(result) if switching else turn_state.UsageLimitWait(result, 100))
+    session.api_error = {
+        "type": "usage_limit",
+        "http_status": 429,
+        "first_at": first_at,
+        "count": 1,
+        "limit_type": "five_hour",
+        "resets_at": "2026-12-12T05:00:00+00:00",
+    }
+    return status_file._serialize_session(session)
+
+
+def test_agents_wait_reports_a_usage_limit_hold_at_once_and_only_once_per_hold(
+    wait_environment: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """保留開始時に利用上限の種類・解除予定・次の操作を1回だけ返す。  pyfltr: allow-comment"""
+    assert agents_wait._poll_seconds(float("inf")) <= 5.0, "再確認の周期は最大5秒"
+    first_at = _seconds_ago(1)
+    _write_own_status(wait_environment, [{"session_id": "session-1", "status": "running"}])
+    polls: list[float] = []
+
+    def enter_hold(seconds: float) -> None:
+        assert not polls
+        polls.append(seconds)
+        _write_own_status(wait_environment, [_usage_limited(wait_environment.parent, first_at)])
+
+    with monkeypatch.context() as patch:
+        patch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 30.0)
+        patch.setattr(agents_wait.agents_wait_changes, "observe", lambda *_args, **_kwargs: contextlib.nullcontext())
+        patch.setattr(agents_wait.time, "sleep", enter_hold)
+        assert _wait_for_session_1_result(wait_environment) == 0
+    assert len(polls) == 1 and 0 < polls[0] <= 5.0
+    response = json.loads(capsys.readouterr().out)
+    assert (response["session_id"], response["status"]) == ("session-1", "running")
+    assert response["usage_limit"] == {"limit_type": "five_hour", "resets_at": "2026-12-12T05:00:00+00:00"}
+    assert "`atk agents wait`を再実行する" in response["next_action"]
+    assert "ユーザーの明示の指示か工程別モデル設定の変更の後に限る" in response["next_action"]
+
+    with pytest.raises(SystemExit, match="3"):
+        atk.main(["agents", "wait"])
+    assert "usage_limit" not in json.loads(capsys.readouterr().out)
+
+    _write_own_status(wait_environment, [_usage_limited(wait_environment.parent, _seconds_ago(0))])
+    assert _wait_for_session_1_result(wait_environment) == 0
+    assert "usage_limit" in json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize(("engine", "switching"), [("codex", False), ("claude", True)])
+def test_agents_wait_does_not_announce_non_claude_recovery_wait(
+    wait_environment: pathlib.Path, capsys: pytest.CaptureFixture[str], engine: str, switching: bool
+) -> None:
+    _write_own_status(wait_environment, [_usage_limited(wait_environment.parent, _seconds_ago(1), engine, switching=switching)])
+    assert _wait_for_session_1_result(wait_environment) == 3
+    response = json.loads(capsys.readouterr().out)
+    assert response["api_error"]["type"] == "usage_limit"
+    assert "usage_limit" not in response
 
 
 def test_agents_wait_does_not_notify_short_codex_api_retry(

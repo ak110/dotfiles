@@ -59,6 +59,8 @@ OVERLOAD_ERROR_INFO = "serverOverloaded"
 # Claude CodeのWeekly limitと5時間の利用上限の解除待ちを`api_error`の`type`で示す値。
 # 解除まで待ち、別の候補には切り替えない。pyfltr: allow-comment
 USAGE_LIMIT_ERROR_TYPE = turn_state.USAGE_LIMIT_ERROR_TYPE
+OUTSIDE_WAIT_SETTING_KEY = "usageLimitOutsideWaitSetting"
+"""設定`claude_usage_limit_wait`が待たない利用上限で、保留せずに失敗とした`error`の印。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -277,7 +279,7 @@ def clear_usage_limit_wait(session: SessionState) -> None:
         session.clear_hold()
 
 
-def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> bool:
+def begin_usage_limit_wait(session: SessionState, result: dict[str, Any], *, report_outside: bool = False) -> bool:
     """利用枠・API残高・認証の失敗を、次の接続または解除待ちへ進める。
 
     最後に報告された利用枠が待機の対象でなければ保留せずに連鎖を終えて偽を返し、呼び出し元は従来どおり扱う。
@@ -345,12 +347,9 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
         and choice.kind not in session.claude_connection_failures
         and current != "inherit"
     )
-    wait_for_subscription = (
-        current == "subscription"
-        and limit is not None
-        and limit.is_wait_target
-        and usage_limit_policy.should_wait("claude", limit.limit_type)
-    )
+    scoped_limit = limit if current in {"subscription", "inherit"} and limit and limit.is_wait_target else None
+    waits_for_limit = scoped_limit is not None and usage_limit_policy.should_wait("claude", scoped_limit.limit_type)
+    wait_for_subscription = current == "subscription" and waits_for_limit
     session.claude_connection_failure_details[current] = _connection_detail(reason, limit, original_error)
     if wait_for_subscription:
         following = ()
@@ -375,6 +374,8 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
             "usageLimit": {"type": limit.limit_type, "resetsAt": resets_at},
             "cause": original_error,
         }
+        if reason == "usage_limit" and report_outside:
+            result["error"][OUTSIDE_WAIT_SETTING_KEY] = True
         return False
     if role == "delegate" and following:
         selected = following[0]
@@ -402,6 +403,19 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
         )
         state_publication.notify_touch_listeners(session)
         return True
+    if reason == "usage_limit" and scoped_limit is not None and not waits_for_limit:
+        result["error"] = {
+            "message": (
+                f"Claudeの利用上限（{scoped_limit.limit_type}）は設定`claude_usage_limit_wait`の待つ範囲の外のため、"
+                "解除を待たずに終了する。"
+            ),
+            "apiErrorStatus": 429,
+            "usageLimit": {"type": scoped_limit.limit_type, "resetsAt": scoped_limit.resets_at_iso()},
+            "cause": original_error,
+        }
+        if report_outside:
+            result["error"][OUTSIDE_WAIT_SETTING_KEY] = True
+        return False
     if (
         auth_error
         or not choices.connections

@@ -486,6 +486,7 @@ class _Route:
                 _may_contain(queued_in(queue_root), session_id)
                 or (grant is None and _may_contain(queued_elsewhere(), session_id))
                 or wait_status.unnotified_api_retry(retry_status.find(session_id), announced(queue_root)) is not None
+                or wait_status.unnotified_usage_limit(retry_status.find(session_id), announced(queue_root)) is not None
             ):
                 continue
             if not wait_origins.may_collect(session_id, self.recipient, self.state_root):
@@ -574,6 +575,14 @@ class _Route:
                 wait_status.add_session_label(response, status_paths, session_id)
                 response["next_action"] = wait_output.api_retry_next_action(retry_seconds)
                 collected.append(_Collected(queue_root, [f"api-retry:{session_id}:{first_at}"], response, None, []))
+            elif (held := wait_status.unnotified_usage_limit(retry_status.find(session_id), seen)) is not None:
+                response = wait_status.running_response(
+                    session_id, wait_status.session_output_activity(status_paths, session_id)
+                )
+                wait_status.add_session_label(response, status_paths, session_id)
+                response["usage_limit"] = {"limit_type": held["limit_type"], "resets_at": held["resets_at"]}
+                response["next_action"] = wait_output.usage_limit_next_action(held["limit_type"], held["resets_at"])
+                collected.append(_Collected(queue_root, [held["key"]], response, None, []))
         if collected and (outcome := self.announce(collected, ordered_ids, deadline, owners)) is not None:
             return outcome
         if read_failure is not None:

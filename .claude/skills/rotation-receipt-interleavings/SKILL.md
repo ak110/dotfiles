@@ -1,5 +1,5 @@
 ---
-verified-digest: 0fa9aa4d8676b20641eccd59d13eb72f7758534d5580120a8523f5c8736d0a7b
+verified-digest: be9bb3b33c08d465b4fbfe3914a151dc7b7ab994576034e1f32cf3c3ff174b63
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -82,6 +82,9 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
   移譲で引き取った子の未案内の項目は移譲前の経路に残り、後任はその経路と同じrootの記録を読む。
   `delegation_ownership.move`は同じ記録のロックの下で所有表を書き換える。
   記録に鍵（終了回、通知、API再試行）がある原本は、案内せずに消すだけにする。
+  Claudeの解除待ちの通知は原本を消費せず、案内済みの鍵だけを追記する。
+  モデルは鍵を記録する順序を扱い、通知する保留の種類は扱わない。
+  状態の投影・鍵の生成・保留の案内を変えた時は、`_agents_server/agents_wait_activity_test.py`の利用上限通知の試験で初回・重複抑止・別の保留と通知対象外を確かめる。
   モデルと実行の節の試験は現行の待ち行列と記録だけを扱い、撤去した旧形式の待機runを読まないことと、更新の止まったrootの期限掃引（`shared_sweep.py`）は扱わない。
   期限掃引は`shared_sweep_test.py`が確かめる。
 - モデルの1手順では移譲確定、予約確定、照会、読み取り、出力、記録、原本の削除、待機の停止を別々に進める。

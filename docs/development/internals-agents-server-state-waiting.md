@@ -15,7 +15,7 @@
 | --- | --- | --- | --- |
 | 終了時の結果と回収済み判定 | `<状態ディレクトリ>/<ルートsession識別子>/results/<session_id>.json`、同名の未回収結果があれば`<session_id>.<turn番号>-<終了時刻のSHA-256>.json`。各結果の公開記録は`results/.published/<session_id>/<turn番号>-<終了時刻のSHA-256>`に残る | MCPサーバー、`atk agents wait`、statusline | MCPサーバー（作成および削除）、待機CLI（自身と同じ書き込み主体が公開した結果のみを削除） |
 | CLI待機の所有権 | `<状態ディレクトリ>/<ルートsession識別子>/wait-locks/<書込主体>.lock`のファイルロック | `atk agents wait`、Stop処理時の未確認作業に関する助言機能 | `atk agents wait`。1つの書き込み主体に対して同時に1つの実行プロセスのみが全対象を待機する。ロックファイル自体はロック解放後も削除せず保持する |
-| CLI待機が案内した鍵の記録 | `<状態ディレクトリ>/<待ち行列のルートsession識別子>/wait-journal/journal.jsonl`と同名の`.lock`（委譲の木のrootごとに1つ。1行1件の追記記録で、`seq`・`at`・`keys`・`recipient`・`row`を持つ。`row`は`session_id`・`status`・`turn_seq`・`agent_message_path`・本文の照合値・通知が示す受領WIの`notice_wis`だけを持ち、本文と通知の内容は持たない。`keys`の各要素は`end:<sid>:<turn_seq>:<finalized_at>`・`notice:<sid>:<通知ID>`・`api-retry:<sid>:<first_at>`。先頭行の`folded`は畳んだ古い鍵のハッシュ） | `atk agents wait`（案内済みの鍵の照合）、statusとStopの受領の判定（`{path, seq}`の参照で本文受領と進捗の受領の証拠を引く）、Managerの子の配送判定、標準出力を失った後続の担当 | `atk agents wait`（ロックの下で所有を確かめて標準出力へ書き、その後に追記してfsyncする。追記の前に改行で終わらない末尾を切り詰める）、所有の移譲（同じロックの下で所有表を書き換える）。4096行か384KiBを超える追記で、直近1024行・128KiBを残して古い行の鍵を`folded`（上限8192件）へ畳む |
+| CLI待機が案内した鍵の記録 | `<状態ディレクトリ>/<待ち行列のルートsession識別子>/wait-journal/journal.jsonl`と同名の`.lock`（委譲の木のrootごとに1つ。1行1件の追記記録で、`seq`・`at`・`keys`・`recipient`・`row`を持つ。`row`は案内の識別・照合に必要な項目を持ち、本文と通知の内容は持たない。失敗の終了では利用枠の分類と配送判定用の`delivery_diagnostic`も必要に応じて記録するが、例外文面は記録しない。`keys`の各要素は`end:<sid>:<turn_seq>:<finalized_at>`・`notice:<sid>:<通知ID>`・`api-retry:<sid>:<first_at>`・`usage-limit:<sid>:<first_at>`。先頭行の`folded`は畳んだ古い鍵のハッシュ） | `atk agents wait`（案内済みの鍵の照合）、statusとStopの受領の判定（`{path, seq}`の参照で本文受領と進捗の受領の証拠を引く）、Managerの子の配送判定、標準出力を失った後続の担当 | `atk agents wait`（ロックの下で所有を確かめて標準出力へ書き、その後に追記してfsyncする。追記の前に改行で終わらない末尾を切り詰める）、所有の移譲（同じロックの下で所有表を書き換える）。4096行か384KiBを超える追記で、直近1024行・128KiBを残して古い行の鍵を`folded`（上限8192件）へ畳む |
 | CLI待機の対象登録 | `<状態ディレクトリ>/<ルートsession識別子>/wait-targets/<書込主体>/<session_id>.json` | `atk agents wait`、Stop処理時の未確認作業に関する助言機能 | PostToolUseフック（子セッション開始時およびreply再開時の追加。`atk agents wait`と同様に索引を経由したルートへ登録する）、`atk agents wait`（待機開始時の追加、および回収・破棄時の削除）。助言機能側は読み取りのみを行う |
 | 上り通知 | `<状態ディレクトリ>/<ルートsession識別子>/notices/<通知ファイル>` | 現在turnの状態ファイルの書き込み所有者と`atk agents wait`。状態投影の親IDまたは登録簿の`launcher_session_id`を受取会話と照合し、引き継ぎ後は現在の書き込み所有者を優先する | `notify.py`がCLIの委譲先通知とManagerの復旧失敗通知を作成主体付きで保存する。`notice_inbox.py`は帰属を確認した本文だけを回収する。待機登録とルート一致だけでは原本を削除しない |
 
@@ -90,7 +90,11 @@ LLMへの出力は受領を確かめられず一度きり（exactly-once）に�
 標準出力の後かつ追記の前に停止した場合に限り、次のwaitが同じ行をもう一度案内する。
 追記の後に停止しても、次のwaitは鍵を見て原本だけを削除する。
 退避先を持たないため、所有の移譲、旧ルートの階層、掃引の保護に別の扱いは要らない。
-標準出力を失った側は、記録の末尾の行の`row`の`agent_message_path`から本文を読む（通知の本文は記録にない）。
+結果の標準出力を失った側は、記録の該当行の`row.agent_message_path`から本文を読む。
+Claudeの利用上限の案内には別の通知ファイルや本文パスがない。
+現在の保留と解除予定は担当の公開状態（`claude_usage_limit_waiting`と`api_error`）を読む。
+同じ保留を案内済みかは、担当の状態ファイルにある`api_error.first_at`と待機記録の`usage-limit:<sid>:<first_at>`を照合する。
+失敗時の`row.delivery_diagnostic`はprocess-loopのスーパーバイザーが読み、空の本文とは別に追送の配送診断を伝える。
 受領確認の仕組みは持たない。
 一度案内したものは、受領の有無によらず、後の待機が返る理由にならない。
 待機対象が0件で終了した場合（終了コード10）は、応答待ちの催促があれば標準出力へ書き、診断は標準エラーへ書く。

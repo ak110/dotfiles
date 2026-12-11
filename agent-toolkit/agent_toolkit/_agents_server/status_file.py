@@ -961,6 +961,8 @@ def _serialize_session(session: SessionState | SessionResumeState) -> dict[str, 
         serialized["status"] = "starting"
     if session.status == "running" and session.api_error is not None:
         serialized["api_error"] = session.api_error
+        if session.engine == "claude" and session.usage_limit_resume_at is not None:
+            serialized["claude_usage_limit_waiting"] = True
     return serialized
 
 

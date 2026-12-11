@@ -93,7 +93,8 @@ async def _apply_api_retry(session: SessionState, data: dict[str, Any], started_
             matched,
         )
     await _raise_changed_model(session, data.get("error_status"))
-    recover_api_retry(session, data)
+    if (outside := recover_api_retry(session, data)) is not None:
+        raise configured_model.ConfiguredModelChanged(outside)
     limit = session.usage_limit
     if (
         data.get("error_status") == 429
@@ -123,7 +124,8 @@ async def _consume_rate_limit(message: Any, session: SessionState | None) -> cla
             and session.api_error.get("http_status") == 429
         ):
             await _raise_changed_model(session, 429)
-            recover_api_retry(session, {"error_status": 429}, record_notification=False)
+            if (outside := recover_api_retry(session, {"error_status": 429}, record_notification=False)) is not None:
+                raise configured_model.ConfiguredModelChanged(outside)
     return limit
 
 

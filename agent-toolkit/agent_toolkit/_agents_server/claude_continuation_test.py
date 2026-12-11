@@ -475,6 +475,7 @@ async def test_claude_reply_drains_old_events_before_new_query(
 async def test_usage_limit_idle_keeps_shared_stream_result_pending(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "always")
     idle = SystemMessage("claude-limited-queue")
     idle.subtype = "session_state_changed"
     idle.data = {"state": "idle"}

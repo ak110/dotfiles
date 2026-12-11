@@ -126,6 +126,22 @@ def unnotified_api_retry(session: dict[str, Any] | None, announced: Container[st
     return first_at, seconds
 
 
+def unnotified_usage_limit(session: dict[str, Any] | None, announced: Container[str]) -> dict[str, Any] | None:
+    """利用上限の保留に入ってまだ案内していない担当の、上限の種類・解除予定・案内の鍵を返す。  pyfltr: allow-comment"""
+    if session is None or session.get("claude_usage_limit_waiting") is not True:
+        return None
+    api_error = session.get("api_error")
+    if not isinstance(api_error, dict) or api_error.get("type") != resume_waits.USAGE_LIMIT_ERROR_TYPE:
+        return None
+    first_at = api_error.get("first_at")
+    if not isinstance(first_at, str):
+        return None
+    key = f"usage-limit:{session['session_id']}:{first_at}"
+    if key in announced:
+        return None
+    return {"key": key, "limit_type": api_error.get("limit_type"), "resets_at": api_error.get("resets_at")}
+
+
 def add_session_label(response: dict[str, Any], paths: list[pathlib.Path], session_id: str) -> None:
     for path in paths:
         for session in read_sessions(path) or ():

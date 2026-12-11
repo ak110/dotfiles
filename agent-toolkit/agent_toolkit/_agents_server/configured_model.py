@@ -17,7 +17,10 @@ _LIMIT_MARKERS = ("codexErrorInfo", "usageLimit")
 
 
 class ConfiguredModelChanged(Exception):
-    """下位CLIの再試行を終了し、委譲元へ引き継ぎ起動を返す。"""
+    """下位CLIの再試行を終了し、turnを`error`の失敗で確定する。
+
+    工程設定の変更で委譲元へ引き継ぎ起動を返す時と、設定が待たない利用上限で保留しない時に使う。  pyfltr: allow-comment
+    """
 
     def __init__(self, error: dict[str, Any]) -> None:
         super().__init__(error["message"])
