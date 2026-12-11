@@ -19,6 +19,7 @@ from agent_toolkit._agents_server import (
     logging_config,
     resume_waits,
     retained_results,
+    service_transport,
     session_listing,
     shared_layout,
     shared_roots,
@@ -26,7 +27,8 @@ from agent_toolkit._agents_server import (
     status_file,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._common import registry_forwarding, service_alive, session_registry, state_paths
+from agent_toolkit._agents_server.service_generations import GenerationRegistry
+from agent_toolkit._common import registry_forwarding, service_alive, session_registry, state_paths, status_reader
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import (
     FakeBackend,
@@ -134,6 +136,8 @@ def _publish_record_with_processes(
     tmp_path: pathlib.Path,
     engine: str,
     processes: tuple[session_registry.ProcessIdentity, ...],
+    *,
+    root: str | None = None,
 ) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     session_registry.publish(
@@ -143,29 +147,38 @@ def _publish_record_with_processes(
         cwd=str(tmp_path),
         turn_seq=2,
         processes=processes,
+        owner_root_session_id=root,
     )
 
 
-@pytest.mark.parametrize("writer_alive", [False, True])
+@pytest.mark.parametrize("projection", ["direct", "aggregate", "legacy-aggregate"])
 def test_cli_list_projects_interruption_without_publishing_it(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], writer_alive: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], projection: str
 ) -> None:
     ended = exited_process_identity()
-    _publish_record_with_processes(monkeypatch, tmp_path, "claude", (ended, ended))
     root = "orphan-list-root"
+    _publish_record_with_processes(monkeypatch, tmp_path, "claude", (ended, ended), root=root)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", root)
     monkeypatch.setenv("AI_AGENT", "1")
     directory = shared_layout.status_directory(root)
     directory.mkdir(parents=True)
-    writer = session_registry.owner_process() if writer_alive else ended
+    writer = session_registry.owner_process()
     assert writer is not None
+    if projection == "legacy-aggregate":
+        registry = GenerationRegistry(tmp_path / "services" / "agents-server")
+        registry.reserve("fixture", tmp_path, "2.355.0.13619")
+        registry.publish("fixture", endpoint="fixture", process=service_transport.process_identity(writer.pid))
+    writer_alive = projection == "direct"
+    unrelated = shared_layout.status_directory("unrelated")
+    unrelated.mkdir(parents=True)
+    (unrelated / "bad.json").write_text("{", encoding="utf-8")
     (directory / "root.json").write_text(
         json.dumps(
             {
                 "version": 1,
                 "heartbeat_at": datetime.datetime.now(datetime.UTC).isoformat(),
                 "writer_process": session_registry.process_payload(writer),
-                "aggregate_projection": not writer_alive,
+                **({"aggregate_projection": True} if projection == "aggregate" else {}),
                 "sessions": [{"session_id": _ORPHANED_SESSION_ID, "status": "running", "turn_seq": 2}],
             }
         ),
@@ -187,11 +200,32 @@ def test_cli_list_projects_interruption_without_publishing_it(
     assert session_registry.resolve(_ORPHANED_SESSION_ID).inferred_terminal
 
 
+def test_owner_exit_only_reads_the_recorded_root(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    ended = exited_process_identity()
+    _publish_record_with_processes(monkeypatch, tmp_path, "claude", (ended, ended), root="recorded")
+    for root, content in [("recorded", '{"sessions": []}'), *((f"unrelated-{i}", "{") for i in range(8))]:
+        target = shared_layout.status_directory(root) / "root.json"
+        target.parent.mkdir(parents=True)
+        target.write_text(content, encoding="utf-8")
+    read = status_reader.read_payload
+    paths = []
+
+    def observe(path: pathlib.Path) -> dict[str, Any]:
+        paths.append(path)
+        return read(path)
+
+    monkeypatch.setattr(status_reader, "read_payload", observe)
+    assert status_reader.owner_processes_exited(_ORPHANED_SESSION_ID, session_registry.resolve(_ORPHANED_SESSION_ID))
+    assert paths == [shared_layout.status_directory("recorded") / "root.json"]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "race",
     [
         None,
+        "legacy-aggregate",
+        "unknown-root",
         "writer",
         "claim",
         "next-turn",
@@ -209,7 +243,9 @@ async def test_stop_releases_only_the_same_confirmed_orphan(
     assert owner is not None
     prior_owner = registry_forwarding.PublicationIdentity(ended, "old-server", None)
     with registry_forwarding.bind(None, owner=prior_owner):
-        _publish_record_with_processes(monkeypatch, tmp_path, "claude", (ended, ended))
+        _publish_record_with_processes(
+            monkeypatch, tmp_path, "claude", (ended, ended), root=None if race == "unknown-root" else "old-owner-root"
+        )
     with contextlib.ExitStack() as marks:
         async with server_manager.AgentsServerManager(None) as manager:
             release = session_registry.release
@@ -227,8 +263,12 @@ async def test_stop_releases_only_the_same_confirmed_orphan(
                             turn_seq=3 if race == "next-turn" else 2,
                             processes=(ended, owner),
                         )
-                elif race == "writer":
-                    directory = shared_layout.status_directory("new-owner-root")
+                elif race in ("writer", "legacy-aggregate"):
+                    if race == "legacy-aggregate":
+                        registry = GenerationRegistry(tmp_path / "services" / "agents-server")
+                        registry.reserve("fixture", tmp_path, "2.355.0.13619")
+                        registry.publish("fixture", endpoint="fixture", process=service_transport.process_identity(owner.pid))
+                    directory = shared_layout.status_directory("old-owner-root")
                     directory.mkdir(parents=True)
                     (directory / "root.json").write_text(
                         json.dumps(
@@ -248,13 +288,13 @@ async def test_stop_releases_only_the_same_confirmed_orphan(
 
             monkeypatch.setattr(session_registry, "release", before_release)
             with registry_forwarding.bind(None, owner=registry_forwarding.PublicationIdentity(owner, "new-server", None)):
-                if race is None:
+                if race in (None, "legacy-aggregate"):
                     assert await manager.stop(_ORPHANED_SESSION_ID) == {}
                 else:
                     with pytest.raises(ActionableError, match="停止を拒否"):
                         await manager.stop(_ORPHANED_SESSION_ID)
     result = session_registry.resolve(_ORPHANED_SESSION_ID)
-    if race is None:
+    if race in (None, "legacy-aggregate"):
         assert result.state is session_registry.Resolution.RELEASED
         assert result.released_reason == "stopped"
         assert result.resume_info is not None and result.resume_info.status == "interrupted"

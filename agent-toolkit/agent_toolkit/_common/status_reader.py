@@ -7,7 +7,7 @@ import pathlib
 import re
 from typing import Any
 
-from agent_toolkit._common import service_alive, session_layout, session_registry, state_paths
+from agent_toolkit._common import agents_generation_index, service_alive, session_layout, session_registry, state_paths
 from agent_toolkit._common.process_identity import recorded_processes
 
 HEARTBEAT_EXPIRY_SECONDS = 120
@@ -63,7 +63,11 @@ def ownerless_root_session_ids(exclude: str | None, state_root: pathlib.Path | N
 
 
 def owner_processes_exited(
-    session_id: str, resolution: session_registry.SessionResolution, state_root: pathlib.Path | None = None
+    session_id: str,
+    resolution: session_registry.SessionResolution,
+    state_root: pathlib.Path | None = None,
+    *,
+    observed_root: str | None = None,
 ) -> bool:
     """投影の更新は所有の証拠にせず、記録した実行主体と他の実writerの両方を照合する。 pyfltr: allow-comment"""
     if (
@@ -73,13 +77,17 @@ def owner_processes_exited(
     ):
         return False
     cutoff = heartbeat_cutoff()
+    state_root = state_paths.state_dir() if state_root is None else state_root
     try:
         owner = resolution.owner_process
-        if owner is not None and service_alive.owner_held(
-            state_paths.state_dir() if state_root is None else state_root, owner.pid, owner.start_id
-        ):
+        if owner is not None and service_alive.owner_held(state_root, owner.pid, owner.start_id):
             return False
-        for root in session_layout.list_root_session_ids(state_root, strict=True):
+        roots = dict.fromkeys(
+            root
+            for root in (resolution.owner_root_session_id, observed_root)
+            if root is not None and session_layout.valid_session_id(root)
+        )
+        for root in roots:
             for path in session_layout.list_status_files(root, state_root, strict=True):
                 try:
                     payload = read_payload(path)
@@ -93,7 +101,11 @@ def owner_processes_exited(
                 ):
                     continue
                 processes = recorded_processes({"processes": [payload.get("writer_process")]})
-                if not processes or processes[0].exists():
+                if not processes:
+                    return False
+                writer = processes[0]
+                # pyfltr: allow-comment 旧版の集約状態には目印が無い。世代索引で起動単位を確認し、直接writerと区別する。
+                if writer.exists() and not agents_generation_index.registered_live_writer(state_root, writer.pid):
                     return False
     except OSError, UnicodeError, ValueError:
         return False

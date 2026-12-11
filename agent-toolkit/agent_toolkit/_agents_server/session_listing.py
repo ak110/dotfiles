@@ -273,7 +273,7 @@ def _elapsed(start: object, end: object) -> str | None:
 def load_sessions(root_session_id: str, *, owner_status_file: str | None = None) -> list[dict[str, Any]]:
     by_id = status_reader.load_root(root_session_id, owner_status_file=owner_status_file).sessions
     for session in by_id.values():
-        apply_owner_exit(session)
+        apply_owner_exit(session, observed_root=root_session_id)
         session["result_available"] = (
             retained_results.read_retained_result(
                 root_session_id,
@@ -288,7 +288,7 @@ def load_sessions(root_session_id: str, *, owner_status_file: str | None = None)
     return sorted(by_id.values(), key=lambda session: str(session.get("started_at", "")))
 
 
-def apply_owner_exit(session: dict[str, Any]) -> None:
+def apply_owner_exit(session: dict[str, Any], *, observed_root: str | None) -> None:
     if session.get("status") != "running":
         return
     identifier = session["session_id"]
@@ -298,7 +298,7 @@ def apply_owner_exit(session: dict[str, Any]) -> None:
     turn = session.get("turn_seq")
     if type(turn) is not int or resolution.recorded_turn_seq != turn:
         return
-    if status_reader.owner_processes_exited(identifier, resolution):
+    if status_reader.owner_processes_exited(identifier, resolution, observed_root=observed_root):
         session["status"] = "interrupted"
         session["error"] = result_projection.resolution_interruption_error(resolution)
 

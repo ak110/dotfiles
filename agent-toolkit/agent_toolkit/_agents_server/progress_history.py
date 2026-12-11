@@ -232,9 +232,9 @@ def progress_coverage(
                 if not moved_here and (not current_path or identifier in transferred or identifier in outgoing):
                     continue
                 parent = session_id if moved_here else host
-                if status == "running" and payload.get("aggregate_projection") is True:
+                if status == "running":
                     row = dict(row)
-                    session_listing.apply_owner_exit(row)
+                    session_listing.apply_owner_exit(row, observed_root=path.parent.name)
                     status = row["status"]
                 if sessions is not None:
                     sessions[identifier] = {**row, "parent_session_id": parent}

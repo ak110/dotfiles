@@ -71,11 +71,14 @@ def owner_held(state_root: pathlib.Path, pid: int, start_id: str | None) -> bool
     """登録簿を読むだけのCLIでも、未登録の管理領域の生存印を確かめる。 pyfltr: allow-comment"""
     if not isinstance(start_id, str) or not start_id.startswith("linux:"):
         return False
+    return _held_in(service_directories(state_root), f"{pid}:{start_id.rsplit(':', 1)[-1]}")
+
+
+def service_directories(state_root: pathlib.Path) -> tuple[pathlib.Path, ...]:
     try:
-        directories = tuple(path for path in (state_root / "services").iterdir() if path.name.startswith("agents-server"))
+        return tuple(path for path in (state_root / "services").iterdir() if path.name.startswith("agents-server"))
     except FileNotFoundError:
-        return False
-    return _held_in(directories, f"{pid}:{start_id.rsplit(':', 1)[-1]}")
+        return ()
 
 
 def _held_in(directories: tuple[pathlib.Path, ...], identity: str) -> bool:

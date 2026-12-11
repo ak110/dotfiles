@@ -485,7 +485,11 @@ def release_refusal(
     if orphaned:
         from agent_toolkit._common import status_reader  # pylint: disable=import-outside-toplevel
 
-        if expected_owner is None or not status_reader.owner_processes_exited(session_id, resolution, state_root):
+        if (
+            expected_owner is None
+            or resolution.owner_root_session_id is None
+            or not status_reader.owner_processes_exited(session_id, resolution, state_root)
+        ):
             return "owner_moved"
     return None
 

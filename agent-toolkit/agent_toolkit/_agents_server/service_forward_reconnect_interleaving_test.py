@@ -235,6 +235,7 @@ def _explore_one(scenario: str, prefix: list[int], tmp_path: pathlib.Path) -> _O
         patch.setattr(service_transport, "process_alive", process_alive)
         # pyfltr: allow-comment 全ての主体は同じ名前空間で動くため、生存するプロセスはこの名前空間から確かめられる。
         patch.setattr(service_transport, "process_visible", process_alive)
+        patch.setattr(service_transport, "other_network_namespace", lambda _identity: False)
         patch.setattr(service_forward.time, "sleep", wait_for_exit)
         patch.setattr(service_transport, "connect", connect)
         patch.setattr(service_transport, "send", lambda _peer, _payload: None)

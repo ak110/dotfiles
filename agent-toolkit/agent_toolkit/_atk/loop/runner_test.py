@@ -374,7 +374,7 @@ def test_supervisor_stays_running_or_stops_on_request_while_foreign_acceptance_i
     monkeypatch.setattr(runner.time, "sleep", sleep)
     assert runner._Loop(directory, launched_code=True).run() == (0, None)  # pylint: disable=protected-access
     assert checks == ([0] if stop_early else [0, 4, 8])
-    assert capsys.readouterr().out.count("別名前空間の受付が終了するまで待つ") == 1
+    assert capsys.readouterr().out.count("受付を利用できないため、起動できるまで待つ") == 1
 
 
 def test_a_service_that_cannot_start_is_a_failed_query(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -151,6 +151,19 @@ def generation_process_alive(value: object) -> bool:
     return generation_process_liveness(value) is not False or service_alive.held(value)
 
 
+def registered_live_writer(state_root: pathlib.Path, pid: int) -> bool:
+    for directory in service_alive.service_directories(state_root):
+        try:
+            entries = _read_index(directory / "generations.json")["generations"]
+        except OSError, ValueError:
+            continue
+        for entry in entries.values():
+            process = entry.get("process")
+            if isinstance(process, str) and process.startswith(f"{pid}:") and generation_process_liveness(process) is True:
+                return True
+    return False
+
+
 def generation_process_liveness(value: object) -> bool | None:
     if not isinstance(value, str):
         return False

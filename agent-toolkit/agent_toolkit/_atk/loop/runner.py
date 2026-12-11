@@ -575,7 +575,7 @@ class _Loop:
             try:
                 children.ensure_service(self.supervisor.supervisor_id)
             except service_distribution.AcceptanceOutsideNamespace as error:
-                print(f"管理サービスの別名前空間の受付が終了するまで待つ: {error}", flush=True)
+                print(f"別名前空間にある管理サービスの受付を利用できないため、起動できるまで待つ: {error}", flush=True)
             else:
                 return not self.stopping
         finally:

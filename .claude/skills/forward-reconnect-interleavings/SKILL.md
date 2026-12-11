@@ -1,5 +1,5 @@
 ---
-verified-digest: c714c50425aee233b1faddcc08d65f72857a621a5fa909d943947224d2f17385
+verified-digest: 76245f6430921e25d1e0f4028e52d03fe59d694eb9ad9b78eefc612e10f0ddbf
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -74,6 +74,7 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
     Bの登録簿のrootはRで、Bの実際のコードは別の場所にある（同じバージョン番号でコードが異なる開発中の配布物と、WIの順序固定の再現と同じ形）。
     `GenerationRegistry.publish`はrootを書き換えない。
   - プロセス、接続口、`_launch_service`は代用する。
+    全ての主体が同じ名前空間にいる前提のため、名前空間の比較も同一とし、合成したPIDで実ホストの`/proc`を読まない。
     起動は同期的にreadyを書き、直後のpingに応答する。
     公開を見送る経路（`DEFER_PUBLISH_ENV`）で動かすため、起動した代替サービスの公開は列挙しない。
   - 通常の場面では、接続後のホスト要求への応答で進捗が進む場合を模擬する。

@@ -15,8 +15,10 @@ from agent_toolkit._agents_server import (
     progress_findings,
     progress_history,
     progress_status,
+    service_transport,
     shared_layout,
 )
+from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._atk.config_settings import ConfiguredRepository
 from agent_toolkit._atk.wi import lease, listing
 from agent_toolkit._atk.wi.frontmatter import serialize_frontmatter
@@ -367,12 +369,16 @@ def test_dotfiles_status_uses_local_publication_route(tmp_path, monkeypatch, cap
     assert observed["agents_server"]["published"].partition("/")[0] == version
 
 
-@pytest.mark.parametrize("source", ("normal", "alias", "unavailable"))
+@pytest.mark.parametrize("source", ("normal", "legacy", "alias", "unavailable"))
 def test_progress_coverage_checks_the_transferred_sources(monkeypatch, tmp_path, source):
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     stamp = datetime.datetime.now(datetime.UTC).isoformat()
     process = session_registry.ProcessIdentity.of(os.getpid())
     assert process is not None
+    if source == "legacy":
+        registry = GenerationRegistry(tmp_path / "services" / "agents-server")
+        registry.reserve("fixture", tmp_path, "2.355.0.13619")
+        registry.publish("fixture", endpoint="fixture", process=service_transport.process_identity(process.pid))
 
     def write(owner, identifiers, filename="root.json"):
         directory = shared_layout.status_directory(owner, tmp_path)
@@ -381,7 +387,7 @@ def test_progress_coverage_checks_the_transferred_sources(monkeypatch, tmp_path,
             "version": 1,
             "heartbeat_at": stamp,
             "writer_process": session_registry.process_payload(process),
-            "aggregate_projection": True,
+            **({"aggregate_projection": True} if source != "legacy" else {}),
             "sessions": [{"session_id": name, "status": "running", "updated_at": stamp, "turn_seq": 1} for name in identifiers],
         }
         (directory / filename).write_text(json.dumps(payload), encoding="utf-8")
@@ -582,6 +588,8 @@ def test_cpu_saturation_names_the_action_to_take(monkeypatch: pytest.MonkeyPatch
         (True, "observation", 1, set()),
         (True, "observation", 0, {"processing_long", "time_overrun", "observation_deadline"}),
         (True, "observation", -1, {"processing_long", "time_overrun", "observation_deadline"}),
+        (True, "reflected-record", 1, set()),
+        (True, "reflected-record", 0, {"processing_long", "time_overrun", "observation_deadline"}),
         (True, "observation", None, {"processing_long", "time_overrun", "observation_deadline"}),
         (True, "invalid", None, {"processing_long", "time_overrun", "observation_deadline"}),
         (False, "observation", 1, {"processing_long", "time_overrun"}),
@@ -612,6 +620,11 @@ def test_observation_deadline_only_suppresses_a_confirmed_assignment_until_its_d
             body += "- 確認期限: 2026-12-14 12:00 JST\n"
         if record == "replan":
             body += "\n## 反映後の観測の再開記録\n\n- 再開区分: 再実装へ戻す\n"
+        elif record == "reflected-record":
+            assert deadline_delta is not None
+            body += "\n" + observation
+            body += f"- 確認期限: {(now + datetime.timedelta(seconds=deadline_delta)).isoformat()}\n"
+            body += "- 観測環境: euryale\n"
     completed = now - datetime.timedelta(days=1)
     adopted = [
         (

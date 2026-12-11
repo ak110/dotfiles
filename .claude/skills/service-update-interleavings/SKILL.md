@@ -36,7 +36,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS=all uv ru
   プロセスの生死は代用する。
   生存確認を無効にした対照では、生存中の上書きを拒否できず失敗した。
 - Linuxで更新の起動確認が先に通常受付を持つ条件は`service_acceptance_namespace_test.py`で検査する。
-  受付なし、PID非可視、ネットワークだけが非到達、確認中に別の受付へ切り替わる場合を区別し、通常領域に新しい候補を予約・公開しないことを確かめる。
+  受付なし、PID非可視、ネットワークだけが非到達、確認中に別の受付へ切り替わる各場合について、通常候補の予約前と公開前にそれぞれ拒否することを確かめる。
   通常領域への接続を確認できない時に隔離側だけで起動を確かめる経路は、`pytools/_internal/warmup_agents_server_protocol_test.py`が検査する。
 - 環境変数で実行される重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）で試験全体の打ち切りを外し、CPU上限を列挙の量に見合う値へ上げる。
   ホストの負荷で所要が延びても、上のコマンドとプロジェクトの既定の起動（`uv run --frozen pytest -n0 <試験ファイル>`に環境変数を付ける形）のどちらでも打ち切りで落ちない。
