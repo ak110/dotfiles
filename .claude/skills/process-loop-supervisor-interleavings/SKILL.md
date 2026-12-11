@@ -64,7 +64,8 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
   - private-notesを渡さない（`box=None`）ため、オーケストレーターが投入したUWIへの回答の判定と項目化は列挙しない。
     `supervisor_uwi_test.py`は代用の操作（`FakeOps`）で、回答の項目が次のturnの区切りで1回だけ送られること、交代した後任へ送られること、待機記録を外す保存の失敗で重ねないことを、送信の回数で確かめる。
     `supervisor_uwi_pull_test.py`は実Gitの複製で既存の受付の取得を通る取り込みを確かめ、送信は同じ代用で数える。
-    回答の項目を実行中のturnへの追送に載せず、追送の期限判定にも数えないこと（`supervisor_records.boundary_only`）も、同じ`supervisor_uwi_test.py`が結果の保留中・期限超過・定期仕事の期日の追送で確かめる。
+    回答の項目を実行中のturnへの追送に載せないことは、同じ`supervisor_uwi_test.py`の`test_an_answer_rides_only_the_turn_boundary_and_a_lost_steer_reply_does_not_repeat_it`が、結果の保留中・期限超過・定期仕事の期日で起きた追送に回答を混ぜないことで確かめる。
+    回答の項目を追送の期限判定に数えないこと（`supervisor_records.boundary_only`）は、`test_an_overdue_answer_alone_does_not_steer_an_end_before_its_own_deadline`が、古い回答だけでは期限前の担当の終了を追送しないことで確かめる（上の3契機の試験ではこの誤りを検出できない）。
     配送の受理（宛先と配送IDの照合）はUWIに固有でなく、本書の網羅検査と`supervisor_delivery_test.py`の起こしの扱いで確かめる。
   - 点検には待機記録へ載った行を与え、`root.json`と`<スーパーバイザーの会話ID>.json`の2つの待機（`runner.py`）は扱わない。
     その回収と起動の抑止は`_agents_server/process_loop_writer_test.py`で確かめる。
