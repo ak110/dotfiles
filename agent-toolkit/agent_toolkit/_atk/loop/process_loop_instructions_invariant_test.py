@@ -27,9 +27,10 @@ def _commands(text: str) -> list[list[str]]:
     for match in re.findall(r"`(atk [^`]+)`", text):
         words = shlex.split(re.sub(r"<[^>]+>", "PLACEHOLDER", match.strip()))[1:]
         if "--" in words:
-            commands.append(words[: words.index("--")])
+            prefix = words[: words.index("--")]
+            commands.append(prefix)
             words = words[words.index("--") + 1 :]
-            if not words or words[0] == "PLACEHOLDER":
+            if prefix[:3] != ["wi", "process-loop", "exec"] or not words or words[0] == "PLACEHOLDER":
                 continue
         commands.append(words)
     return commands

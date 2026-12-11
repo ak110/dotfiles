@@ -73,6 +73,7 @@ TOP_LEVEL_KEYS = frozenset(
         _selection.INITIAL_ALLOCATION_KEY,
         _selection.ADDED_WIS_KEY,
         _selection.ADDITION_ALLOCATIONS_KEY,
+        _selection.OLDER_DEFERRALS_KEY,
         EXCLUSION_RECORDS_KEY,
         "未割当",
         "公開待ち",
@@ -207,6 +208,8 @@ def structure_errors(selection: object) -> tuple[list[str], list[str]]:
     if not isinstance(selection, dict):
         return ["最上位が写像ではない"], []
     errors = [f"未知の欄: {key}" for key in selection if key not in TOP_LEVEL_KEYS]
+    if error := older_deferrals_error(selection.get(_selection.OLDER_DEFERRALS_KEY, {}), saved=True):
+        errors.append(error)
     count_key = _selection.LANE_CANDIDATE_COUNT_KEY
     if count_key in selection and _selection.compact_lane_candidate_count(selection) is None:
         errors.append(f"`{count_key}`は現形式の選定にだけ、0以上の整数で保存する")
@@ -311,6 +314,21 @@ def structure_errors(selection: object) -> tuple[list[str], list[str]]:
     ):
         errors.append("追加時の配分は、追加時点ごとの未終了WIファイル名からレーン名への写像の列にする")
     return errors, model_errors
+
+
+def older_deferrals_error(value: object, *, saved: bool = False) -> str | None:
+    def valid_reason(reason: object) -> bool:
+        if saved:
+            return isinstance(reason, list) and bool(reason) and all(has_text(item) for item in reason)
+        return has_text(reason)
+
+    if not isinstance(value, dict) or any(
+        not isinstance(name, str) or not name.endswith(".md") or "/" in name or "\\" in name or not valid_reason(reason)
+        for name, reason in value.items()
+    ):
+        contents = "空でない理由の列" if saved else "空でない理由"
+        return f"`{_selection.OLDER_DEFERRALS_KEY}`はWIファイル名から{contents}への写像にする"
+    return None
 
 
 _NEXT_STAGE_SEQUENCE = "`レーンの所要時間`の`段階`を1から欠番なく連続する値へ直す"

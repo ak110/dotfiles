@@ -139,7 +139,8 @@ _JUDGMENT_INPUT = f"""実行例（1行目は初回の生成、2行目は既存�
 {_EXAMPLES}
 
 初回は判断入力YAMLを位置引数に、追加は既存の選定原本を位置引数に置き、追加の判断入力YAMLを標準入力へ渡す。
-候補JSONLはatk wi list --selection-candidatesの標準出力（atk wi list --helpの実行例）である。
+候補JSONLはatk wi list --helpの候補取得例を使い、終了0を確認して標準出力だけを保存する。
+登録済みの系統では選定先と同じ系統を指定する。
 
 判断入力（--generate --candidate-fileと--merge -へ渡すYAML）:
 
@@ -154,8 +155,12 @@ _JUDGMENT_INPUT = f"""実行例（1行目は初回の生成、2行目は既存�
   - {_S.LANE_KEY}: '<lane-NN>'
     {_S.START_DEPENDENCIES_KEY}: ['<成果が着手に必要なレーン>']  # 省略時[]
   公開待ち: {{'<後続WI>': ['<未成立の先行WI>']}}  # 先行WIの公開を明示的に待つ後続だけ
+  {_S.OLDER_DEFERRALS_KEY}: {{'<見送った古いWI>': '<先行させる根拠>'}}  # 古い未割当候補を後に回すとき
 
 同じレーンのWIは実行順に並べる。鮮度・{_S.LANE_CANDIDATE_COUNT_KEY}・{_S.STAGE_KEY}・{_S.PRIOR_LANES_KEY}は検査が候補原本から確定するので書かない。
+通常は着手できる全候補を割り当てる。先行させるWIだけを今回割り当てるときは、そのWIを--wiで指定する（反復可）。
+候補JSONLは加工せず、見送る古い候補と理由を「{_S.OLDER_DEFERRALS_KEY}」に記録する。この欄だけでは割当対象は変わらない。同じWIの理由は選定原本に古い順で残す。
+新設レーンの起点より古い着手可能な未割当の通常AWIに理由がなければ、保存を止めずに標準エラーへ警告を出す。
 文字列は単一引用符で囲み、値の'は''と重ねる。候補が0件なら「{_S.DECISIONS_KEY}: []」を渡す。
 レーン担当へは、検査に成功して保存した選定YAMLの絶対パスだけを渡す。
 {_S.LANE_CANDIDATE_COUNT_KEY}だけが欠落・不正な現形式の原本（--mergeが拒否する）は、元を残して
@@ -180,7 +185,9 @@ def main(argv: list[str] | None = None) -> int:
         help="--generateでは判断入力YAMLの絶対パス、それ以外の操作では保存済みの選定原本の絶対パス",
     )
     parser.add_argument("--generate", action="store_true", help="対象系統の候補原本から初回の選定を生成する")
-    parser.add_argument("--wi", action="append", metavar="WI", help="生成対象のWIを限定する。反復指定可")
+    parser.add_argument(
+        "--wi", action="append", metavar="WI", help="今回割り当てる対象を限定する（初回生成・現形式の追加。反復可）"
+    )
     parser.add_argument("--work-dir", type=pathlib.Path, metavar="DIR", default=None, help="対象リポジトリの絶対パス")
     parser.add_argument("--body-wi", action="append", metavar="WI", help="本文検査するWIファイル名。反復指定可、省略時は全件")
     parser.add_argument(
@@ -421,6 +428,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         work_dir = _resolve_work_dir(args.work_dir)
         candidate_count: int | None = None
+        deferral_check: tuple[dict[str, object], dict[str, object]] | None = None
         scoped_names = set(args.wi) if args.wi else None
         reorder = args.output is not None and all(
             value is None
@@ -445,6 +453,7 @@ def main(argv: list[str] | None = None) -> int:
                 if structural or models:
                     raise ValueError("\n".join([*models, *structural]))
                 derive_lane_order(selection)
+                deferral_check = ({}, selection)
             except InputError:
                 raise
             except (OSError, ValueError, yaml.YAMLError, subprocess.TimeoutExpired) as error:
@@ -553,6 +562,8 @@ def main(argv: list[str] | None = None) -> int:
                 }
                 if inline_merge and body_wis is None:
                     body_wis = set(merged_wis)
+                if candidate_count is not None:
+                    deferral_check = (selection, addition)
                 selection = merged
             except TemporaryLaneCollisionError as error:
                 raise InputError(
@@ -617,6 +628,8 @@ def main(argv: list[str] | None = None) -> int:
             _next_action.report_failure(str(error), next_action="保存先を確認して同じ統合操作を再実行する")
             return 2
         print(f"統合結果: {args.output.resolve()}")
+        if deferral_check is not None:
+            check_selection_unassigned.warn_older_deferrals(work_dir, *deferral_check)
     # 目標の設定は先行する`check`の呼び出しで検証済みのため、ここでは読込の失敗が起きない。
     if not args.history and args.mark_integrated is None and _selection.LANE_ORDER_KEY not in selection:
         for warning in process_estimate_warnings(

@@ -25,9 +25,10 @@ _LANE = "lane-01"
 _START = "着手前に必要なレーン"
 _SELF = "自分のレーン"
 _FAULTS = {
-    "unknown-section": (("未知の区分",), True, "判断入力は選定・必要なレーン順序・公開待ちだけ"),
+    "unknown-section": (("未知の区分",), True, "判断入力は選定・必要なレーン順序・公開待ち・古い候補の見送り"),
     "selection-shape": (("選定",), {}, "判断入力の選定はWIごとの写像の列にする"),
     "order-shape": (("レーン順序",), {}, "レーン順序は列で指定する"),
+    "older-deferrals": (("古い候補の見送り",), {_WI: ""}, "WIファイル名から空でない理由への写像"),
     "waiting-shape": (("公開待ち",), [], "公開待ちは後続WIから"),
     "waiting-first": (("公開待ち", "first.md"), ["missing.md"], "first.md: 公開待ちには元WIの未成立の依存先だけ"),
     "waiting-first:syntax": (("公開待ち", _FOURTH), {}, f"{_FOURTH}: 公開待ちには元WIの未成立の依存先だけ"),

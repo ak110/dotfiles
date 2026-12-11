@@ -17,6 +17,7 @@ CHECK_INPUTS = (
     Check("unknown-section", "判断入力の許可欄", ("判断入力の写像",)),
     Check("selection-shape", "選定の型", ("判断入力の写像",)),
     Check("order-shape", "レーン順序の型", ("判断入力の写像",)),
+    Check("older-deferrals", "古い候補の見送り理由", ("判断入力の写像",)),
     Check("waiting-shape", "公開待ちの型", ("判断入力の写像",)),
     Check("candidate-uniqueness", "候補名の重複", ("候補原本のWI名",)),
     Check("waiting-first", "公開待ちの各行", ("公開待ちの写像",)),

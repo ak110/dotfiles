@@ -1,0 +1,248 @@
+import argparse
+import dataclasses
+import datetime
+import json
+import pathlib
+import sys
+
+from agent_toolkit._atk import config as _config
+from agent_toolkit._atk import config_repositories
+from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk.wi import branches as _wi_branches
+from agent_toolkit._atk.wi import entries as _wi_entries
+from agent_toolkit._atk.wi import filters as _wi_filters
+from agent_toolkit._atk.wi import readiness as _wi_readiness
+from agent_toolkit._atk.wi import uwi_scan as _wi_uwi_scan
+from agent_toolkit._atk.wi.constants import WI_PROCESSABLE_STATES, WI_STATES, WI_TYPE_UWI, is_detailed
+from agent_toolkit._atk.wi.entry_text import parse_frontmatter
+from agent_toolkit._atk.wi.formatters import body_summary, parse_source, uwi_body_summary
+from agent_toolkit._atk.wi.readiness import ReadinessResult
+from agent_toolkit._atk.wi.repo import resolve_repo_id
+from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._git import command as _git_command
+from agent_toolkit._plan import selection as _plan_selection
+
+
+@dataclasses.dataclass(frozen=True)
+class RepositorySnapshot:
+    repository: _config.ConfiguredRepository
+    entries: tuple[_wi_entries.EntryRecord, ...]
+    readiness: ReadinessResult
+    private_notes: pathlib.Path
+    problem: str | None = None
+    revision: str | None = None
+
+    @property
+    def candidates(self) -> tuple[_wi_entries.EntryRecord, ...]:
+        return selection_candidates(self.entries, self.readiness)
+
+    @property
+    def has_work(self) -> bool:
+        return bool(self.candidates or self.readiness.actionable_count)
+
+    @property
+    def lane_limit(self) -> int:
+        return _plan_selection.lane_bound(len(self.candidates))
+
+    def candidate_records(self) -> list[dict[str, object]]:
+        now = datetime.datetime.now(datetime.UTC)
+        branch = self.repository.branch
+        prerequisites = dict(self.readiness.internal_prerequisites)
+        base = "HEAD" if branch is None else f"refs/remotes/origin/{branch}"
+        return [
+            {
+                "filename": path.name,
+                "state": state,
+                "type": kind,
+                "target_repo": repo_id,
+                **({} if branch is None else {"target_branch": branch}),
+                "ready": state in WI_PROCESSABLE_STATES and path.name in self.readiness.ready,
+                "blocked_reason": self.readiness.blocked_reasons.get(path.name),
+                "prerequisites": prerequisites.get(path.name, ()),
+                "source": parse_source(text),
+                "detailed": is_detailed(metadata),
+                "depends_on": metadata.get("depends_on", []),
+                "summary": uwi_body_summary(text, sys.maxsize) if kind == WI_TYPE_UWI else body_summary(text, sys.maxsize),
+                "body": text,
+                "staleness": staleness(text, self.repository.worktree, now, base=base),
+            }
+            for path, repo_id, text, state, kind in self.candidates
+            for metadata, body in [parse_frontmatter(text) or ({}, "")]
+        ]
+
+
+def selection_candidates(
+    entries: tuple[_wi_entries.EntryRecord, ...], readiness: ReadinessResult
+) -> tuple[_wi_entries.EntryRecord, ...]:
+    names = {*readiness.ready, *readiness.internal_dependency_waits}
+    unique: dict[tuple[str, str], _wi_entries.EntryRecord] = {}
+    for entry in entries:
+        path, repo, text, state, kind = entry
+        if state not in WI_PROCESSABLE_STATES or path.name not in names:
+            continue
+        if kind == WI_TYPE_UWI and not _wi_uwi_scan.is_uwi_answered(text):
+            continue
+        unique.setdefault((repo, path.name), entry)
+    return tuple(sorted(unique.values(), key=lambda entry: (entry[0].name, entry[1] or "")))
+
+
+def configured_repo_snapshot(
+    private_notes: pathlib.Path,
+    repositories: tuple[_config.ConfiguredRepository, ...] | None = None,
+    *,
+    entries: tuple[_wi_entries.EntryRecord, ...] | None = None,
+    branch_settings: _wi_branches.Registry | None = None,
+    partial_results: bool = False,
+) -> tuple[RepositorySnapshot, ...]:
+    targets = _config.resolve_configured_repositories() if repositories is None else repositories
+    if not targets:
+        return ()
+    snapshot = tuple(_wi_entries.iter_entries(private_notes, WI_STATES, None)) if entries is None else entries
+
+    if branch_settings is None:
+        branch_settings = _wi_branches.registry() if any(repository.branch is not None for repository in targets) else {}
+    results = []
+    without_broken = tuple(entry for entry in snapshot if entry[4] is not None) if len(targets) > 1 else snapshot
+    for index, repository in enumerate(targets):
+        try:
+            entries_for_target = configured_entries(snapshot, repository, branch_settings, include_broken=index == 0)
+            readiness = _wi_readiness.calculate_readiness(
+                private_notes,
+                repository.repo_id,
+                snapshot=without_broken if index else snapshot,
+                branch_settings=branch_settings,
+                target_branch=repository.branch,
+            )
+        except (OSError, ValueError, ActionableError) as error:
+            if not partial_results:
+                raise
+            results.append(RepositorySnapshot(repository, (), ReadinessResult(), private_notes, type(error).__name__))
+        else:
+            results.append(RepositorySnapshot(repository, entries_for_target, readiness, private_notes))
+    return tuple(results)
+
+
+def selection_target(worktree: pathlib.Path) -> _config.ConfiguredRepository:
+    location = config_repositories.locate(worktree)
+    if location is None:
+        raise ValueError(f"候補の対象worktreeを解決できない: {worktree}")
+    try:
+        branch = _wi_branches.resolve_filter(_wi_branches.AUTO, location.repo_id, worktree, _wi_branches.registry())
+    except _wi_branches.WebInputError as error:
+        # pyfltr: allow-comment 選定の検査には系統を指定する引数がないため、対象の作業ツリーで系統を選ばせる。
+        raise _wi_branches.WebInputError(
+            error.reason,
+            next_action=(
+                "登録した系統のブランチを追跡する作業ツリー（`git worktree add <パス> -b <名前> --track origin/<系統>`など）を"
+                "対象worktree（pick-wi-checkの`--work-dir`）に指定して再実行する"
+            ),
+        ) from error
+    return _config.ConfiguredRepository(location.repo_id, location.worktree, location.common_dir, branch)
+
+
+def selection_snapshot(private_notes: pathlib.Path, worktree: pathlib.Path) -> RepositorySnapshot:
+    return configured_repo_snapshot(private_notes, (selection_target(worktree),))[0]
+
+
+def configured_entries(
+    entries: tuple[_wi_entries.EntryRecord, ...],
+    repository: _config.ConfiguredRepository,
+    branch_settings: _wi_branches.Registry,
+    *,
+    include_broken: bool,
+) -> tuple[_wi_entries.EntryRecord, ...]:
+    matcher = _wi_filters.TargetRepoMatcher(repository.repo_id)
+    return tuple(
+        entry
+        for entry in entries
+        if (entry[4] is None and include_broken)
+        or (
+            matcher.matches(entry[1])
+            and (
+                repository.branch is None
+                or _wi_branches.matches(entry[2], repository.repo_id, repository.branch, branch_settings)
+            )
+        )
+    )
+
+
+def staleness(
+    text: str, local_worktree: pathlib.Path | None, now: datetime.datetime, *, base: str = "HEAD"
+) -> dict[str, object]:
+    """target_commit以後に12時間以上経過したcommitがあるかを返す。  pyfltr: allow-comment
+
+    `base`は比較先のrevisionで、系統を持つ項目ではその系統のリモートブランチを渡す。
+
+    履歴は項目の`target_repo`に対応するローカル作業ツリーで調べる。
+    frontmatterの`target_repo`は正規化リモートURLであり`git -C`へ渡せないため、引数を作業ツリーのパスに限る。
+    対応する作業ツリーがない場合は`git`を起動せず`local-worktree-unavailable`を返し、
+    作業ツリーで`git rev-list`が失敗した場合（`target_commit`が履歴にない場合など）の`history-unavailable`と区別する。
+    """
+    parsed = parse_frontmatter(text)
+    target_commit = parsed[0].get("target_commit") if parsed is not None else None
+    if not isinstance(target_commit, str) or not target_commit:
+        return {"status": "indeterminate", "reason": "target-commit-missing"}
+    if local_worktree is None:
+        return {"status": "indeterminate", "reason": "local-worktree-unavailable"}
+    result = _git_command.run(
+        ["-C", str(local_worktree), "rev-list", "--format=%ct", "--no-commit-header", f"{target_commit}..{base}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return {"status": "indeterminate", "reason": "history-unavailable"}
+    timestamps = [int(line) for line in result.stdout.splitlines() if line.isdigit()]
+    cutoff = int((now - datetime.timedelta(hours=12)).timestamp())
+    old_count = sum(timestamp <= cutoff for timestamp in timestamps)
+    if old_count:
+        return {"status": "notice", "old_commit_count": old_count, "later_commit_count": len(timestamps)}
+    return {"status": "current", "later_commit_count": len(timestamps)}
+
+
+def print_candidates(snapshots: tuple[RepositorySnapshot, ...]) -> None:
+    records = [record for snapshot in snapshots for record in snapshot.candidate_records()]
+    if not records:
+        targets = "、".join(f"{item.repository.repo_id}（{item.repository.branch or '系統指定なし'}）" for item in snapshots)
+        reason = (
+            f"{targets}の選定候補は0件（着手可能または同じ対象内で依存する候補なし）"
+            if targets
+            else "選定の対象リポジトリがない"
+        )
+        print(f"{_outcome.INFO_PREFIX}{reason}", file=sys.stderr)
+    for record in sorted(records, key=lambda row: str(row["filename"])):
+        record.pop("body")
+        print(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
+
+
+def candidate_branch_registry(args: argparse.Namespace) -> _wi_branches.Registry | None:
+    branch = getattr(args, "target_branch", None)
+    if branch is None:
+        return None
+    targets = args.target_repo if isinstance(args.target_repo, list) else [args.target_repo] if args.target_repo else []
+    repos = tuple(dict.fromkeys(resolve_repo_id(target) for target in targets))
+    if len(repos) != 1:
+        args.subparser.error("--selection-candidatesで系統を指定するには対象リポジトリを1つ指定する")
+        return None
+    repo = repos[0]
+    try:
+        registry = _wi_branches.registry(strict=True)
+    except (OSError, UnicodeError, ValueError) as error:
+        raise ActionableError(
+            f"{repo}の系統登録を確認できない: {error}",
+            next_action="atk config repos list で登録の状態を確かめ、読み取れるようにして再実行する",
+        ) from error
+    if branch == _wi_branches.AUTO:
+        return registry
+    settings = registry.get(repo)
+    if settings is None:
+        raise ActionableError(
+            f"{repo}は系統を登録していないため、明示された系統 {branch} の候補を取得できない",
+            next_action="無系統として取得するには --target-branch=auto を使うか、系統の指定を外して再実行する",
+        )
+    if branch not in settings.branches:
+        raise ActionableError(
+            f"{repo}に候補取得の系統 {branch} が登録されていない（登録済み: {', '.join(settings.branches)}）",
+            next_action="登録済みの系統を指定するか、対象worktreeを指定して --target-branch=auto で再実行する",
+        )
+    return registry

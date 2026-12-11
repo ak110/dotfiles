@@ -8,6 +8,7 @@ from agent_toolkit._atk.selection_validation import (
     addition_exceeds_lane_bound,
     decision_metadata_errors,
     is_string_list,
+    older_deferrals_error,
     start_dependencies_error,
 )
 from agent_toolkit._plan import selection as _selection
@@ -332,19 +333,21 @@ def compact_selection(
     items = _selection.decisions(judgments)
     orders = document.get(_selection.LANE_ORDER_KEY, [])
     waiting = document.get("公開待ち", {})
-    fields = {_selection.DECISIONS_KEY, _selection.LANE_ORDER_KEY, "公開待ち"}
+    deferrals = document.get(_selection.OLDER_DEFERRALS_KEY, {})
+    fields = {_selection.DECISIONS_KEY, _selection.LANE_ORDER_KEY, "公開待ち", _selection.OLDER_DEFERRALS_KEY}
     top = {
         "unknown-section": [
             Call(
                 partial(
                     _error_if,
                     bool(no_document) or bool(set(document) - fields),
-                    "判断入力は選定・必要なレーン順序・公開待ちだけを指定する",
+                    "判断入力は選定・必要なレーン順序・公開待ち・古い候補の見送りを指定する",
                 )
             )
         ],
         "selection-shape": [Call(partial(_error_if, items is None, "判断入力の選定はWIごとの写像の列にする"), no_document)],
         "order-shape": [Call(partial(_error_if, not isinstance(orders, list), "レーン順序は列で指定する"), no_document)],
+        "older-deferrals": [Call(partial(older_deferrals_error, deferrals), no_document)],
         "candidate-uniqueness": [Call(partial(_error_if, inputs.has_duplicates, "対象系統の候補に同じWIが複数ある"))],
     }
     wait_checks, readable_waits = publication_input(waiting, inputs.wait_sources, no_document)
@@ -407,6 +410,8 @@ def compact_selection(
         generated["未割当"] = unassigned
     if waiting:
         generated["公開待ち"] = waiting
+    if deferrals:
+        generated[_selection.OLDER_DEFERRALS_KEY] = {name: [reason] for name, reason in deferrals.items()}
     return generated, count
 
 
