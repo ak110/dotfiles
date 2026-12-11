@@ -171,7 +171,7 @@ def _wi_entries(notes: pathlib.Path, head: str, previous: str | None, since: str
         revisions = git.output(["rev-list", "--reverse", "--topo-order", head, f"^{previous}"], notes).splitlines()
     else:
         # `--since-as-filter`はGit 2.37以降のため、対応下限のGit 2.34でも使えるcommit日時で限定する。  pyfltr: allow-comment
-        start = datetime.datetime.fromisoformat(since).timestamp()
+        start = int(datetime.datetime.fromisoformat(since).timestamp())
         listed = git.output(["rev-list", "--reverse", "--topo-order", "--timestamp", head], notes).splitlines()
         revisions = [revision for stamp, revision in (line.split(" ", 1) for line in listed) if int(stamp) >= start]
     for revision in revisions:

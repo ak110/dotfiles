@@ -28,8 +28,9 @@ def test_first_candidates_skip_commits_before_since(tmp_path: pathlib.Path) -> N
         env={**os.environ, "GIT_AUTHOR_DATE": old, "GIT_COMMITTER_DATE": old},
     )
     (notes / "2026" / "12" / _ANSWER).write_text("# Question\n\n## 回答\n\n新しい回答。\n", encoding="utf-8")
-    git.commit_all(notes, "answered")
-    output = sources.candidates(notes, [], [], "2026-12-01T00:00:00+00:00")
+    boundary = "2026-12-01T00:00:00+00:00"
+    git.commit_all(notes, "answered", env={**os.environ, "GIT_AUTHOR_DATE": boundary, "GIT_COMMITTER_DATE": boundary})
+    output = sources.candidates(notes, [], [], "2026-12-01T00:00:00.500000+00:00")
     assert output["gaps"] == []
     assert [(row["kind"], row["text"]) for row in output["candidates"]] == [("uwi-answer", "新しい回答。")]
 
