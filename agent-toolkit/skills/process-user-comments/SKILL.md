@@ -2,8 +2,7 @@
 name: process-user-comments
 argument-hint: "[入力]"
 description: >
-  ユーザーが`/atk-mode process-user-comments [入力]`か`/process-user-c
-  omments`で名指しした時に、未処理AWIのユーザーコメントを本文へ反映する。
+  ユーザーが`/atk-mode process-user-comments [入力]`か`/process-user-comments`で名指しした時に、未処理AWIのユーザーコメントを本文へ反映する。
 ---
 
 # ユーザーコメント付きAWIの整理
