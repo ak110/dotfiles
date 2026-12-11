@@ -76,6 +76,7 @@ import os
 lazy import dataclasses
 
 lazy from agent_toolkit._atk import config_approvals
+lazy from agent_toolkit._atk.completion_correction import HOLD_NEXT_ACTION, HOLD_REASON, claim_unresolved_correction_hold
 lazy from agent_toolkit._atk.send_to_user_recovery import load_body_reference
 lazy from agent_toolkit._atk.wi import operation_permissions
 lazy from agent_toolkit._common import commit_hook_environment, delegated_session, send_to_user
@@ -109,6 +110,7 @@ lazy from agent_toolkit._hooks.message_format import llm_notice
 lazy from agent_toolkit._hooks.norm_excuse_gate import warning_for_texts
 lazy from agent_toolkit._hooks.notice import (
     _WARN_TAG,
+    NoticeText,
     begin_delivery,
     emit_response,
     new_notices,
@@ -358,6 +360,17 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         return user_facing_checks.decide_user_facing_text_tool(payload, tool_name, tool_input)
     if tool_name in _MAIN_ONLY_MCP_TOOLS:
         message = tool_input.get("message")
+        if (
+            is_send_to_user_tool(tool_name)
+            and tool_input.get("kind") == "completion"
+            and isinstance(message, str)
+            and not is_codex
+            and payload.get("runtime") in (None, "claude")
+            and claim_unresolved_correction_hold(session_id, payload.get("transcript_path"))
+        ):
+            return Decision(
+                block=_block_notice(NoticeText(HOLD_REASON, HOLD_NEXT_ACTION + "処置を確認してから完了報告を送ってください。"))
+            )
         warnings = []
         if (
             is_send_to_user_tool(tool_name)

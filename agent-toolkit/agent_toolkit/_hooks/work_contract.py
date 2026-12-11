@@ -13,10 +13,10 @@ from agent_toolkit._hooks import notice as notice_module
 from agent_toolkit._hooks.notice import NoticeText, resolve_notice
 lazy from agent_toolkit._agents_server import delegation_ownership
 lazy from agent_toolkit._atk import managed_temp
+lazy from agent_toolkit._atk.completion_correction import RECORD_NAME
 lazy from agent_toolkit._common import markdown_headings, registry_index, session_registry, state_paths
 lazy from agent_toolkit._hooks.notice_render import delegated_work_contract_notice
 
-RECORD_NAME = "work-contract.md"
 DELEGATED_NOTICE_KEY = "whole_contract_notified"
 DELEGATED_LAUNCH_KEY = "whole_contract_launch"
 """委譲先が起動時に受け取った全体作業契約の所在と本文識別子。登録簿の起動本文から1回だけ求めて保持する。"""

@@ -25,7 +25,6 @@
 agent_idと委譲先の環境印でサブエージェントと委譲先を除く。
 """
 
-import json
 import pathlib
 import re
 import unicodedata
@@ -33,9 +32,9 @@ import unicodedata
 from agent_toolkit._hooks import agent_id, notice
 from agent_toolkit._hooks import stop_session as _stop_session
 from agent_toolkit._hooks.notice import _WARN_TAG
-lazy from agent_toolkit._common import message_format as _message_format
 lazy from agent_toolkit._common import transcript
 lazy from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
+lazy from agent_toolkit._common.claude_turn import human_prompt, input_text, latest_human_turn_context
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command
 lazy from agent_toolkit._hooks.background_tasks_entries import describe_pending_background_entries
@@ -58,11 +57,6 @@ _ACKNOWLEDGEMENT = re.compile(
 
 _TRAILING_MARKS = frozenset("!。.・…~〜ー♪")
 _TRAILING_CATEGORIES = frozenset({"So", "Sk", "Mn", "Me", "Cf"})
-# Claude Codeの組み込みコマンドはoriginを持たない。包装は区間の切断にだけ使い、内容の判定へは引数を渡す。
-_COMMAND_INPUT = re.compile(
-    r"\s*<command-name>/[^<\s]+</command-name>\s*"
-    r"<command-message>[^<]*</command-message>\s*<command-args>([\s\S]*)</command-args>\s*"
-)
 
 
 def _is_acknowledgement(prompt: str) -> bool:
@@ -116,19 +110,19 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     last_ellipsis = False
     for index, line, entry in entries:
         scanned.append(entry)
-        prompt = _input_text(entry)
-        human_prompt = _human_prompt(entry, prompt) if prompt is not None else None
+        prompt = input_text(entry)
+        prompt_from_user = human_prompt(entry, prompt) if prompt is not None else None
         answered = False
-        if human_prompt is not None:
+        if prompt_from_user is not None:
             question_id = None
         elif input_subject:
             question_id, answered = _question_update(entry, question_id)
-        if human_prompt is not None or answered:
+        if prompt_from_user is not None or answered:
             input_subject = f"{index}|{line}"
             human_start = len(scanned) - 1
             if not needs_response:
                 acknowledged_only, ellipsis_only = True, False
-            acknowledged_only = acknowledged_only and human_prompt is not None and _is_acknowledgement(human_prompt)
+            acknowledged_only = acknowledged_only and prompt_from_user is not None and _is_acknowledgement(prompt_from_user)
             needs_response = True
         elif prompt is not None and prompt.lstrip().startswith("<task-notification>"):
             needs_response = False
@@ -242,68 +236,6 @@ def resend_scope(payload: dict) -> str:
 def latest_human_turn(lines: list[str]) -> tuple[str, list[dict]] | None:
     context = latest_human_turn_context(lines)
     return None if context is None else (context[0], context[1])
-
-
-def latest_human_turn_context(lines: list[str]) -> tuple[str, list[dict], str | None] | None:
-    prompt: str | None = None
-    entries: list[dict] = []
-    human_id: str | None = None
-    for line in lines:
-        try:
-            entry = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(entry, dict) or entry.get("isSidechain"):
-            continue
-        raw_text = _input_text(entry)
-        text = _human_prompt(entry, raw_text) if raw_text is not None else None
-        if text is not None:
-            prompt, entries = text, []
-            value = entry.get("uuid")
-            human_id = value if isinstance(value, str) and value else None
-        elif prompt is not None:
-            entries.append(entry)
-    return None if prompt is None else (prompt, entries, human_id)
-
-
-def human_prompt_text(entry: dict) -> str | None:
-    if not isinstance(entry, dict) or entry.get("isSidechain"):
-        return None
-    raw_text = _input_text(entry)
-    return _human_prompt(entry, raw_text) if raw_text is not None else None
-
-
-def _input_text(entry: dict) -> str | None:
-    if entry.get("type") == "user":
-        message = entry.get("message")
-        content = message.get("content") if isinstance(message, dict) else None
-        return content if isinstance(content, str) else None
-    if entry.get("type") == "attachment":
-        attachment = entry.get("attachment")
-        if isinstance(attachment, dict) and attachment.get("type") == "queued_command":
-            return transcript.queued_prompt_text(attachment.get("prompt"))
-    return None
-
-
-def _is_hook_input(prompt: str) -> bool:
-    return _message_format.starts_with_auto_element(prompt)
-
-
-def _is_human_input(entry: dict) -> bool:
-    source = entry.get("attachment") if entry.get("type") == "attachment" else entry
-    origin = source.get("origin") if isinstance(source, dict) else None
-    return isinstance(origin, dict) and origin.get("kind") == "human"
-
-
-def _human_prompt(entry: dict, text: str) -> str | None:
-    if entry.get("isMeta") or _is_hook_input(text):
-        return None
-    human = _is_human_input(entry)
-    if entry.get("type") == "user" and (human or "origin" not in entry):
-        command = _COMMAND_INPUT.fullmatch(text)
-        if command is not None:
-            return command[1].strip()
-    return text if human else None
 
 
 def _resident_bash_ids(transcript_path: str) -> set[str]:

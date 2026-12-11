@@ -42,8 +42,9 @@ def normalize_newlines(text: str) -> str:
 class _VisibleHtmlLines(HTMLParser):
     _LITERALS = {"pre", "code", "script", "style"}
 
-    def __init__(self, line_count: int) -> None:
+    def __init__(self, line_count: int, *, exclude_html_quotes: bool) -> None:
         super().__init__(convert_charrefs=False)
+        self._excluded = self._LITERALS | {"blockquote", "q"} if exclude_html_quotes else self._LITERALS
         self.lines = [""] * line_count
         self._literals: list[str] = []
 
@@ -52,7 +53,7 @@ class _VisibleHtmlLines(HTMLParser):
         return bool(self._literals) or position < line
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in self._LITERALS:
+        if tag in self._excluded:
             self._literals.append(tag)
 
     def handle_endtag(self, tag: str) -> None:
@@ -89,8 +90,10 @@ def _visible_html_prose(
     lines: list[str],
     literals: list[tuple[int, int]],
     prose: list[tuple[int, int]],
+    *,
+    exclude_html_quotes: bool,
 ) -> list[str]:
-    reader = _VisibleHtmlLines(len(lines))
+    reader = _VisibleHtmlLines(len(lines), exclude_html_quotes=exclude_html_quotes)
     cursor = 0
     regions = [(start, end, False) for start, end in literals] + [(start, end, True) for start, end in prose]
     for start, end, visible in sorted(regions, key=lambda region: (region[0], region[2], -region[1])):
@@ -113,7 +116,7 @@ def _visible_html_prose(
     return visible
 
 
-def without_literal_blocks(text: str, *, exclude_html: bool = True) -> str:
+def without_literal_blocks(text: str, *, exclude_html: bool = True, exclude_html_quotes: bool = False) -> str:
     normalized = normalize_newlines(text.removeprefix("\ufeff"))
     lines = normalized.split("\n")
     tokens = _LITERAL_BLOCK_MARKDOWN.parse(normalized)
@@ -131,7 +134,7 @@ def without_literal_blocks(text: str, *, exclude_html: bool = True) -> str:
         prose = [
             (token.map[0], token.map[1]) for token in tokens if token.map is not None and token.type in {"inline", "html_block"}
         ]
-        return "\n".join(_visible_html_prose(lines, literals, prose))
+        return "\n".join(_visible_html_prose(lines, literals, prose, exclude_html_quotes=exclude_html_quotes))
     for start, end in literals:
         lines[start:end] = [""] * (end - start)
     return "\n".join(lines)

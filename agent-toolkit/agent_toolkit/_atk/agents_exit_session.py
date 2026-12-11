@@ -20,6 +20,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.delegated_session import is_delegated
 lazy from agent_toolkit._atk import lane as _lane
 lazy from agent_toolkit._atk import lane_cleanup, lane_records
+lazy from agent_toolkit._atk.completion_correction import HOLD_NEXT_ACTION, HOLD_REASON, claim_unresolved_correction_hold
 lazy from agent_toolkit._common import completion_exit, transcript
 
 _NO_VALUE = frozenset(
@@ -540,6 +541,12 @@ def request_completion_exit() -> int:
             reason = completion_exit.missing_delivery(entries)
             print(f"自動終了しない: {_COMPLETION_MISSING_NEXT_ACTION[reason]}")
             return 0
+        if record is not None and not is_delegated(os.environ) and claim_unresolved_correction_hold(session, str(record)):
+            print(
+                f"自動終了しない: {HOLD_REASON}\n次の操作: {HOLD_NEXT_ACTION}"
+                "送達済みの完了報告は再送せず、明示終了だけをやり直してください。"
+            )
+            return 0
         completion_exit.write_state(path, {"status": "requested", "session": session, "call": next(reversed(delivered))})
     except OSError as error:
         print(f"自動終了しない: 読込目印または状態ファイルを処理できない: {error}")
@@ -550,7 +557,11 @@ def request_completion_exit() -> int:
 
 def build_parser(parser: argparse.ArgumentParser) -> None:
     options = parser.add_mutually_exclusive_group()
-    options.add_argument("--after-completion", action="store_true", help="送達済みの完了報告と結び付けて自動終了を求める")
+    options.add_argument(
+        "--after-completion",
+        action="store_true",
+        help="送達済みの完了報告と結び付けて自動終了を求める。直近の発話の未処理の是正を確認した場合は一度だけ終了しない",
+    )
     options.add_argument("--repo", type=pathlib.Path, help="登録外資源の回収基準となる、確認済みの統合先worktree")
 
 
