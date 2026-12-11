@@ -78,7 +78,7 @@ def test_winget_skips_equal_or_older_candidate(mise, monkeypatch: pytest.MonkeyP
     assert len([call for call in calls if call[:2] == ["winget", "show"]]) == 1
 
 
-def test_winget_access_denied_identifies_holding_processes(mise, monkeypatch, caplog) -> None:
+def test_winget_repeated_access_denied_guides_diagnosis_without_assuming_a_holder(mise, monkeypatch, caplog) -> None:
     calls, responses, _config = mise
     responses["candidate"] = "2026.11.1"
     # Windowsでの報告出力から削除時の診断を抜粋し、パスを短縮した。
@@ -91,6 +91,15 @@ def test_winget_access_denied_identifies_holding_processes(mise, monkeypatch, ca
     assert any(call[:2] == ["winget", "upgrade"] for call in calls)
     assert "ターミナルやエディターを終了" in caplog.text
     assert "remove_all: Access is denied" in caplog.text
+    assert "同じ拒否が続く場合" in caplog.text
+    assert "`update-dotfiles logs`で拒否された配置先と本体の終了結果" in caplog.text
+    assert "非昇格のPowerShell" in caplog.text
+    assert "Get-Process -Name mise -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Path" in caplog.text
+    assert "表示されたパスが拒否された配置先の配下なら、使用元の通常終了を待つ" in caplog.text
+    assert "パスが確認できなくても占有がないとは限らない" in caplog.text
+    assert "使用元を確認できないか拒否が続く場合" in caplog.text
+    assert "配置先とWinGetの出力を調査用に残す" in caplog.text
+    assert any(call[1:2] == ["install"] for call in calls)
 
 
 def test_install_privilege_failure_preserves_error_and_guides_developer_mode(mise, caplog) -> None:
