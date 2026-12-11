@@ -327,7 +327,7 @@
   "agent-toolkit/agent_toolkit/_atk/run_skill_modes_test.py::test_batch_uses_existing_runner_and_report_receipt[codex-batch auto \\u4efb\\u610f\\u306e\\u7740\\u773c\\u70b9-agent-toolkit:review-session]": 3.755,
   "agent-toolkit/agent_toolkit/_atk/run_skill_modes_test.py::test_resume_completes_run_saved_with_unqualified_work_name[None-omitted]": 1.401,
   "agent-toolkit/agent_toolkit/_atk/run_skill_modes_test.py::test_weekly_run_record_is_completed_only_after_the_original_slot_report[architecture]": 1.036,
-  "agent-toolkit/agent_toolkit/_atk/run_skill_state_test.py::test_batch_finishes_codex_target_with_completed_legacy_run": 1.562,
+  "agent-toolkit/agent_toolkit/_atk/run_skill_state_test.py::test_batch_finishes_codex_target_with_completed_old_format_record": 1.562,
   "agent-toolkit/agent_toolkit/_atk/run_skill_streams_test.py::test_session_readers_close_both_pipes[timeout-124]": 3.295,
   "agent-toolkit/agent_toolkit/_atk/run_skill_streams_test.py::test_tty_progress_arrives_before_child_exits[claude-example:check-normal]": 1.519,
   "agent-toolkit/agent_toolkit/_atk/run_skill_streams_test.py::test_tty_progress_arrives_before_child_exits[claude-other-skill-failed]": 1.825,

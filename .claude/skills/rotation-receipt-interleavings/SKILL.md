@@ -1,5 +1,5 @@
 ---
-verified-digest: 7646184e6e33c8695143410ad94ad978326d2aea995789ef864b9ef21aa17803
+verified-digest: ff399a9d6c7a02bcb950301af849a273a90b1df9f9fd3068cf505c1c8cca5dd4
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -82,16 +82,16 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
   移譲で引き取った子の未案内の項目は移譲前の経路に残り、後任はその経路と同じrootの記録を読む。
   `delegation_ownership.move`は同じ記録のロックの下で所有表を書き換える。
   記録に鍵（終了回、通知、API再試行）がある原本は、案内せずに消すだけにする。
-  旧版の待機runの退避物（`wait_legacy.unannounced`）は同じ記録のロックと所有の確認で案内し、原本を消す段を持たない。
-  移譲は旧版の後任のために前任の経路の退避先（`wait_legacy.pending_stashes`）を所有表の旧版の列へ足すが、モデルの所有と記録の手順は変えない。
-  旧版の待機の退避と直列にするため、列挙から所有の確定まで前任の待機ロック（`wait_legacy.predecessor_wait_lock`）を持ち、取れなければ確定しない。
-  回収済みの前任の待機の経路は待機側と同じ索引から復元し（`shared_roots.persisted_wait_identity`）、確定できなければ確定しない。
-  この順序はモデルの外で、`delegation_ownership_test.py`の実操作試験が扱う。
+  モデルと実行の節の試験は現行の待ち行列と記録だけを扱い、撤去した旧形式の待機runを読まないことと、更新の止まったrootの期限掃引（`shared_sweep.py`）は扱わない。
+  期限掃引は`shared_sweep_test.py`が確かめる。
 - モデルの1手順では移譲確定、予約確定、照会、読み取り、出力、記録、原本の削除、待機の停止を別々に進める。
   モデルの`readings`は並行する待機（所有者ごとに1つ）の所有者と確定の段の進みで、移譲の前に読んだ前任の待機と後任の待機が並ぶ順序を含む。
   出力と記録の間は記録のロックを持つ区間で、移譲と他の待機の確定はその間待つ。
 - モデル中の正当な後続系列は所属が確認済みであることを前提にする。
   実際の系列の確認と旧所有者の拒否は実操作試験で扱う。
+  回収済みの中間の会話から二度目に移譲しても最初の待機の経路（所有表の`source`）を保つことはモデルの外である。
+  これは`delegation_ownership_test.py::test_second_transfer_of_a_collected_middle_keeps_the_first_wait_route`が確かめる。
+  移譲の経路を変えたときは、実行の節のコマンドと併せて実行する。
 - モデルの成功は宣言した状態の内側の結果であり、実装の全順序・複数の担当・任意回数の移譲や必ず将来に回収できることは保証しない。
   実装との対応は後段の実操作試験で別に確かめる。
 - 待機は書込主体ごとの経路で数え、同じ宛先を2つの書込主体（`root.json`と`<会話ID>.json`）で待つ構成はモデルの外である。

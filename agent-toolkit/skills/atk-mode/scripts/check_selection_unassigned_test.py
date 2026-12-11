@@ -1,10 +1,13 @@
 import argparse
+import io
 import json
 import pathlib
 
 import pytest
 import yaml
-from agent_toolkit._atk import run_script
+from agent_toolkit import atk
+from agent_toolkit._atk import lane_records, run_script
+from agent_toolkit._atk.wi.listing import selection_snapshot
 from agent_toolkit._testing import git_repository, wi_entry_files
 
 _REPO = "github.com/test/selection"
@@ -148,3 +151,136 @@ def test_unknown_assignment_is_not_an_empty_result(
     assert _command(repo, selected) == 2
     output = capsys.readouterr()
     assert not output.out and "復元" in output.err
+
+
+@pytest.mark.parametrize("record_reason", [False, True])
+def test_saving_selection_checks_older_unassigned_ready_in_target(
+    queue: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    record_reason: bool,
+) -> None:
+    repo, notes, saved = queue
+    young = "20261023-100000-010.md"
+    legacy = "000-legacy.md"
+    _write(notes, legacy)
+    answered = "20261022-100000-001.md"
+    _write(notes, answered, type="uwi")
+    answer_path = wi_entry_files.entry_path(notes, answered)
+    with answer_path.open("a", encoding="utf-8") as stream:
+        stream.write("\n## 回答\n\n回答済み\n")
+    assert answered in selection_snapshot(notes, repo).readiness.ready
+    _write(notes, young)
+    _write(notes, _ASSIGNED)
+    lane_record = {
+        "common_dir": str(repo / ".git"),
+        "base_branch": "main",
+        "wis": [_ASSIGNED],
+    }
+    monkeypatch.setattr(lane_records, "list_resources", lambda: {"records": [{"record": lane_record}], "errors": []})
+    reasons = (
+        {legacy: "旧名も含めて見送る", _URGENT: "処理を妨げる事象を先に直す", _NORMAL: "同じ事象を先に直す"}
+        if record_reason
+        else {}
+    )
+    judgment = tmp_path / "judgment.yaml"
+    judgment.write_text(
+        yaml.safe_dump({"選定": [{"WI": young, "レーン": "lane-01"}], "古い候補の見送り": reasons}, allow_unicode=True),
+        encoding="utf-8",
+    )
+    argv = ["--", str(judgment), "--work-dir", str(repo), "--generate", "--output", str(saved), "--wi", young]
+    assert run_script.dispatch(argparse.Namespace(script_name="pick-wi-check", script_args=argv)) == 0
+    capture = capsys.readouterr()
+    selection = yaml.safe_load(saved.read_text(encoding="utf-8"))
+    history = {name: [reason] for name, reason in reasons.items()}
+    assert selection.get("古い候補の見送り", {}) == history
+    assert [row["WI"] for row in selection["選定"]] == [young]
+    if record_reason:
+        assert "見送り理由がない" not in capture.err
+    else:
+        assert "見送り理由がない" in capture.err
+        assert all(name in capture.err for name in (legacy, _URGENT, _NORMAL))
+        for excluded in (answered, _ASSIGNED, _COOLDOWN, _DEPENDENT, _MERGE, _OTHER_REPO, _OTHER_BRANCH, _MERGE_OTHER_SOURCE):
+            assert excluded not in capture.err
+
+    later = "別の進行阻害を先に直す"
+    addition = {"選定": [{"WI": _NORMAL, "レーン": "lane-01"}], "古い候補の見送り": {_URGENT: later}}
+    monkeypatch.setattr("sys.stdin", io.StringIO(yaml.safe_dump(addition, allow_unicode=True)))
+    argv = ["--", str(saved), "--work-dir", str(repo), "--merge", "-", "--output", str(saved), "--wi", _NORMAL]
+    assert run_script.dispatch(argparse.Namespace(script_name="pick-wi-check", script_args=argv)) == 0
+    assert "見送り理由がない" not in capsys.readouterr().err
+    merged = yaml.safe_load(saved.read_text(encoding="utf-8"))
+    assert [row["WI"] for row in merged["選定"]] == [young, _NORMAL]
+    history.setdefault(_URGENT, []).append(later)
+    assert merged.get("古い候補の見送り", {}) == history
+
+
+def test_successful_empty_candidate_stdout_is_valid_selection_input(
+    queue: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _repo, _notes, saved = queue
+    repo = git_repository.init_repository(tmp_path / "empty", origin="https://github.com/test/empty.git", commit_message="基点")
+    with pytest.raises(SystemExit) as ended:
+        atk.main(
+            ["wi", "list", "--state=processable", "--selection-candidates", "--jsonl", "--skip-pull", f"--target-repo={repo}"]
+        )
+    assert ended.value.code == 0
+    captured = capsys.readouterr()
+    assert not captured.out and "選定候補は0件" in captured.err
+    candidates = tmp_path / "empty.jsonl"
+    candidates.write_text(captured.out, encoding="utf-8")
+    judgment = tmp_path / "judgment.yaml"
+    judgment.write_text("選定: []\n", encoding="utf-8")
+    argv = [
+        "--",
+        str(judgment),
+        "--work-dir",
+        str(repo),
+        "--generate",
+        "--candidate-file",
+        str(candidates),
+        "--output",
+        str(saved),
+    ]
+    assert run_script.dispatch(argparse.Namespace(script_name="pick-wi-check", script_args=argv)) == 0
+    assert yaml.safe_load(saved.read_text(encoding="utf-8"))["選定"] == []
+
+
+def test_older_deferral_history_does_not_replace_the_current_judgment(
+    queue: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo, notes, saved = queue
+    newer = [f"20261024-000000-{i:03d}.md" for i in range(1, 23)]
+    for name in newer:
+        _write(notes, name)
+    judgment = tmp_path / "initial.yaml"
+    judgment.write_text(
+        yaml.safe_dump(
+            {"選定": [{"WI": name, "レーン": "lane-01"} for name in newer[:20]], "古い候補の見送り": {_URGENT: "初回の理由"}},
+            allow_unicode=True,
+        ),
+        encoding="utf-8",
+    )
+    args = ["--work-dir", str(repo), "--output", str(saved)]
+    scoped = [word for name in newer[:20] for word in ("--wi", name)]
+    initial = ["--", str(judgment), "--generate", *args, *scoped]
+    assert run_script.dispatch(argparse.Namespace(script_name="pick-wi-check", script_args=initial)) == 0
+    assert _URGENT not in capsys.readouterr().err
+
+    for lane, name, reasons, warns in [
+        ("lane-02", newer[20], {_URGENT: "追加の理由"}, False),
+        ("lane-03", newer[21], {}, True),
+    ]:
+        addition = {"選定": [{"WI": name, "レーン": lane}], "古い候補の見送り": reasons}
+        monkeypatch.setattr("sys.stdin", io.StringIO(yaml.safe_dump(addition, allow_unicode=True)))
+        argv = ["--", str(saved), "--merge", "-", *args, "--wi", name]
+        assert run_script.dispatch(argparse.Namespace(script_name="pick-wi-check", script_args=argv)) == 0
+        assert (_URGENT in capsys.readouterr().err) is warns
+        document = yaml.safe_load(saved.read_text(encoding="utf-8"))
+        assert document["古い候補の見送り"][_URGENT] == ["初回の理由", "追加の理由"]

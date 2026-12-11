@@ -392,10 +392,11 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
             await reserve(cwd)
         async with _confirm_prelaunch_failure():
             prompt = await run_file_operation(prepare, predecessor)
-            if predecessor.launch_kind != "shell":
-                prompt = await subagent_contract.prepare_handoff(prompt, predecessor.session_id, predecessor.prompt, warnings)
             if instruction is not None:
                 prompt = launch_requests.append_handoff_instruction(prompt, instruction)
+            if predecessor.launch_kind != "shell":
+                # 作業契約の通知は本文の末尾にだけ認めるため、指示より後に足す。  # pyfltr: allow-comment
+                prompt = await subagent_contract.prepare_handoff(prompt, predecessor.session_id, predecessor.prompt, warnings)
             if isinstance(current, SessionState):
                 # 終了通知がCLIの後始末より先に届いても、後任と前任が同じworktreeへ同時に作用しない。
                 await self._backend(current.engine).release_session(current)

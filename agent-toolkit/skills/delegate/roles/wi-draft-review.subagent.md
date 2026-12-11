@@ -75,6 +75,12 @@ WIを処理する担当が原稿だけで正しい結果を作れるよう、要
 - `引き継ぎ記録先`: 引き継ぎ記録の記録先で、`（新規）`・`（継続）`の付け方と省略できる場合はdelegateが定める。
 <!-- caller-input:end -->
 
+会話原本を受け取ったら、`atk run-script session-review-evidence -- --transcript <原本の絶対パス> --user-events` で発話一覧を取得する。
+表示は抜粋なので、表示にない発話は `保存先:` が示す全量のJSONLを読み、`kind: user` の `record` と `line` から `<record>:<line>` を得る。
+確認への回答を含む発話の全文は、`atk run-script session-review-evidence -- --user-events-file <保存先> --user-event-at <record>:<line>` で読む。
+位置にある原本エントリの構造や文脈は、元の会話原本を `--transcript` に渡し、`--user-events` の代わりに `--detail <record>:<line>` を指定して調べる。
+記録位置の形式は `agent-toolkit:query-session-records/SKILL.md` を参照する。
+
 ## 手順
 
 判定の基準と順序は意味確認の手順に従い、本担当に固有の次を加える。

@@ -21,6 +21,12 @@ startup_documents:
 - `是正の記録`: bugfixの「記録」の形式（`期待:`から`確認:`まで）で書いた記録と、ユーザーへ送る予定の報告を含むファイルの絶対パス。
 - `原因の観測の所在`: 記録の`原因:`・`構造:`が根拠とする観測（ファイル、ログ、セッション記録の位置）の所在。
 
+会話原本を受け取ったら、`atk run-script session-review-evidence -- --transcript <原本の絶対パス> --user-events` で発話一覧を取得する。
+表示は抜粋なので、表示にない発話は `保存先:` が示す全量のJSONLを読み、`kind: user` の `record` と `line` から `<record>:<line>` を得る。
+確認への回答を含む発話の全文は、`atk run-script session-review-evidence -- --user-events-file <保存先> --user-event-at <record>:<line>` で読む。
+位置にある原本エントリの構造や文脈は、元の会話原本を `--transcript` に渡し、`--user-events` の代わりに `--detail <record>:<line>` を指定して調べる。
+記録位置の形式は `agent-toolkit:query-session-records/SKILL.md` を参照する。
+
 ## 検収
 
 `是正の記録`を読み、`原因の観測の所在`の現物で`原因:`・`構造:`の行が観測と合うかを確かめてから、次の3つを判定する。

@@ -13,6 +13,7 @@ import re
 import shlex
 
 from agent_toolkit import atk
+from agent_toolkit._atk.loop import periodic, supervisor_lines
 from agent_toolkit._atk.loop import supervisor as sv
 
 _SKILLS = [
@@ -27,9 +28,10 @@ def _commands(text: str) -> list[list[str]]:
     for match in re.findall(r"`(atk [^`]+)`", text):
         words = shlex.split(re.sub(r"<[^>]+>", "PLACEHOLDER", match.strip()))[1:]
         if "--" in words:
-            commands.append(words[: words.index("--")])
+            prefix = words[: words.index("--")]
+            commands.append(prefix)
             words = words[words.index("--") + 1 :]
-            if not words or words[0] == "PLACEHOLDER":
+            if prefix[:3] != ["wi", "process-loop", "exec"] or not words or words[0] == "PLACEHOLDER":
                 continue
         commands.append(words)
     return commands
@@ -58,3 +60,12 @@ def test_commands_the_orchestrator_is_told_to_use_exist() -> None:
     assert len(commands) >= 8
     rejected = [problem for words in commands if (problem := _rejection(words)) is not None]
     assert not rejected, f"atkが受け付けない操作の指示: {rejected}"
+
+
+def test_queue_notification_routes_the_default_and_exceptions_to_selection() -> None:
+    queue = next(job for job in periodic.JOBS if job.key == "queue")
+    line = supervisor_lines.periodic_line(queue, None)
+    assert "atk wi list --help" in line
+    assert "先行の例外とレーン枠を含む配分はprocess-loopの「選定」に従う" in line
+    assert "割り当てる" not in line
+    assert line.endswith("atk wi process-loop periodic-done queueで記録する。")
