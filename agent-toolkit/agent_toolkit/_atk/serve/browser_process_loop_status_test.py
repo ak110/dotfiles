@@ -140,7 +140,7 @@ async def test_status_updates_at_boundary_without_new_utterances(
         await expect(status).to_contain_text(
             "採用 1件（マージ用AWIを含めると 1件）、統合済み（観測待ち） 1件、新規 1件、交代 1件"
         )
-        await expect(_summary_value(status, "処理可能なWI")).to_have_text("1件（うち通常のAWI 1件）")
+        await expect(_summary_value(status, "処理可能なWI")).to_have_text("1件（着手できる通常のAWI 1件）")
         await expect(_summary_value(status, "回答待ちのUWI")).to_have_text("1件")
         # pyfltr: allow-comment 回答待ちのUWIは要打ち手に重ねず、件数の欄で強調する。
         await expect(_summary_value(status, "要打ち手")).not_to_contain_text("回答待ち")
@@ -205,7 +205,8 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         status = page.locator("#process-loop-status")
         actions = _summary_value(status, "要打ち手")
-        await expect(_summary_value(status, "処理可能なWI")).to_have_text("0件（うち通常のAWI 0件）")
+        ready = _summary_value(status, "処理可能なWI")
+        await expect(ready).to_have_text("0件（着手できる通常のAWI 0件）")
         await expect(status).to_contain_text("記録なし")
         await expect(status).to_contain_text("0本")
         await expect(actions).to_have_text("なし")
@@ -217,20 +218,33 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         await expect(_detail_value(status, "レーンを増やさない理由")).to_have_text("未確認")
         await expect(actions).to_have_text("なし")
         (supervisor / "judgment.json").write_text("{}", encoding="utf-8")
-        records = [dict(kind="awi", ready=True, answered=None)]
+        records = [dict(kind="awi", state="processing", ready=True, answered=None)]
         now = start + 3600
         await page.clock.fast_forward(11_000)
+        await expect(ready).to_have_text("1件（着手できる通常のAWI 0件）")
         await expect(actions).to_have_text("残りが減らない")
         await expect(_detail_value(status, "レーンを増やさない理由")).to_have_text("記録なし")
 
-        records = []
+        records.extend(
+            [
+                dict(kind="awi", state="inbox", ready=True, answered=None),
+                dict(kind="awi", state="inbox", ready=True, answered=None, merge_branch="feat/x"),
+                dict(kind="awi", state="inbox", ready=False, answered=None),
+            ]
+        )
         now = start + 5400
+        await page.clock.fast_forward(11_000)
+        await expect(ready).to_have_text("3件（着手できる通常のAWI 1件）")
+
+        records = []
+        now = start + 7200
         await page.clock.fast_forward(11_000)
         await expect(actions).to_have_text("なし")
 
         records = None
-        now = start + 7200
+        now = start + 9000
         await page.clock.fast_forward(11_000)
+        await expect(ready).to_have_text("未確認（着手できる通常のAWI 未確認）")
         await expect(status).to_contain_text(
             "採用 未確認（マージ用AWIを含めると 未確認）、統合済み（観測待ち） 未確認、新規 未確認"
         )

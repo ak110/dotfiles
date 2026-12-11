@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_integration_input
+from agent_toolkit._atk import lane_integration_steps
 from agent_toolkit._testing import git_repository, plan_fixture, wi_entry_files
 from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
 from agent_toolkit._testing.process_flow_support import _adopt as _adopt
@@ -278,7 +278,7 @@ def test_integration_manifest_examples_from_help_are_accepted(flow: _Flow, examp
         if isinstance(value, list) and all(isinstance(item, str) for item in value) and tuple(value) in commands:
             return commands[tuple(value)]
         if isinstance(value, list) and value[:1] == ["atk"]:
-            return lane_integration_input.atk_script(*concrete(value[1:]))
+            return lane_integration_steps.atk_script(*concrete(value[1:]))
         if isinstance(value, list):
             return [concrete(item) for item in value]
         return _fill(value, values) if isinstance(value, str) else value
@@ -321,7 +321,7 @@ def test_integration_resumes_after_generation_change(flow: _Flow) -> None:
     launcher = generation / "scripts" / "atk"
     launcher.parent.mkdir(parents=True)
     launcher.write_text(
-        "#!/bin/sh\nexec " + " ".join(f"'{part}'" for part in lane_integration_input.atk_script()) + ' "$@"\n',
+        "#!/bin/sh\nexec " + " ".join(f"'{part}'" for part in lane_integration_steps.atk_script()) + ' "$@"\n',
         encoding="utf-8",
     )
     launcher.chmod(0o755)

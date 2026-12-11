@@ -36,6 +36,64 @@ def _save_error(key: str, status: str, diagnostic: str, evidence: pathlib.Path) 
     return f"統合の{key}: {diagnostic}。{next_action}。証拠: {evidence}"
 
 
+def _evidence_from_command(record: dict[str, Any], result: dict[str, Any]) -> tuple[pathlib.Path | None, bool]:
+    """旧い統合結果が持つ子の実行記録から、証拠パスのハッシュを照合する。  pyfltr: allow-comment"""
+    run = result.get("record_path")
+    if not isinstance(run, str):
+        return None, True
+    try:
+        observed = json.loads(pathlib.Path(run).read_text(encoding="utf-8"))
+        variables = observed["execution_conditions"]["environment"]
+        digest = variables.get(plans_save_evidence.ENV)
+    except OSError, ValueError, KeyError, TypeError, AttributeError:
+        return None, True
+    if digest is None:
+        return None, False
+    folder = lane_records.integration_directory(record) / "plan-saves"
+    return next(
+        (
+            path
+            for path in folder.glob("*.json")
+            if not path.is_symlink() and hashlib.sha256(str(path).encode("utf-8")).hexdigest() == digest
+        ),
+        None,
+    ), True
+
+
+def prior_save(record: dict[str, Any], prior: dict[str, Any], key: str, argv: list[str]) -> pathlib.Path | None:
+    args = arguments(key, argv)
+    if prior.get("phase") != "finalized" or args is None:
+        return None
+    source = _source(args)
+    prefix = key.rsplit(":", 1)[0] + ":"
+    checks = prior.get("plan_save_checks", {})
+    previous = next((name for name in checks if name.startswith(prefix) and checks[name].get("retargeted")), None)
+    if previous is not None:
+        proof = checks[previous].get("evidence") or prior.get("plan_saves", {}).get(previous, {}).get("evidence")
+        evidence, possible_save = pathlib.Path(proof) if proof else None, True
+    else:
+        evidence, possible_save = None, False
+        for name, result in prior.get("results", {}).items():
+            if name.startswith(prefix) and result.get("child_exit_code") == result.get("wrapper_exit_code") == 0:
+                candidate, saved = _evidence_from_command(record, result)
+                if saved:
+                    evidence, possible_save = candidate, True
+    if not possible_save:
+        return None
+    if evidence is None:
+        raise ValueError(
+            f"統合の{key}: 前回の計画保存の存否を確定できません（証拠なし）。"
+            "内容を確かめ、保存済みの場合はcommands: []とsaved: <保存先の絶対パス>を指定する"
+        )
+    status, diagnostic = plans_save_evidence.status(evidence, source, local_only=True, check_cleanup=True)
+    if status != "local":
+        raise ValueError(
+            _save_error(key, status, diagnostic, evidence) + " 差や証拠を確認するまでは保存先と作業側を書き換えない。"
+            "保存済み計画を使うと確かめた場合はcommands: []とsaved: <保存先の絶対パス>を指定する"
+        )
+    return evidence
+
+
 def finish(
     record: dict[str, Any],
     state: dict[str, Any],
@@ -60,7 +118,12 @@ def finish(
         return _save_error(key, "unknown", str(error), evidence)
     if status != "local":
         return _save_error(key, status, diagnostic, evidence)
-    state.setdefault("plan_save_checks", {})[key] = {"state": saved_state, "destination": diagnostic, "retargeted": True}
+    state.setdefault("plan_save_checks", {})[key] = {
+        "state": saved_state,
+        "destination": diagnostic,
+        "retargeted": True,
+        "evidence": str(evidence),
+    }
     if key not in state["completed"]:
         state["completed"].append(key)
     lane_records.save(pathlib.Path(record["record_path"]), record)
@@ -89,6 +152,18 @@ def prepare(
             return True, None, None
         if completed or (recorded and recorded.get("child_exit_code") == recorded.get("wrapper_exit_code") == 0):
             return True, None, finish(record, state, key, args, evidence, saved_state="local")
+        if not evidence.exists() and recorded and recorded.get("child_exit_code"):
+            code = recorded["child_exit_code"]
+            log = recorded.get("stderr_path") or recorded.get("record_path")
+            return (
+                False,
+                None,
+                (
+                    f"統合の{key}: 前回の保存コマンドが終了{code}で止まり、保存証拠がない（診断: {log}）。"
+                    "保存の存否を確定できません。保存済みの場合はcommands: []とsaved: <保存先の絶対パス>を指定し、"
+                    "Git統合後なら--amend-finalizationで再開する"
+                ),
+            )
         status, destination = plans_save_evidence.status(evidence, source)
         if status == "synced":
             return True, None, finish(record, state, key, args, evidence, saved_state=status)

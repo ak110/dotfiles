@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_integration_input, run_command
+from agent_toolkit._atk import lane_integration_input, lane_integration_steps, run_command
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _selection_with
 
@@ -143,7 +143,7 @@ def test_previous_failure_is_handed_only_for_test_failure_of_ancestor_candidate(
     previous.write_text("{" if case == "unreadable" else json.dumps(observed), encoding="utf-8")
     record = {"previous_integration": {"results": {"verification-project-0": {"record_path": str(previous)}}}}
 
-    handed = lane_integration_input._previous_failure(record, "verification-project-0", argv, repo)  # noqa: SLF001
+    handed = lane_integration_steps._previous_failure(record, "verification-project-0", argv, repo)  # noqa: SLF001
 
     assert handed == (str(previous) if case == "narrowed" else None)
-    assert lane_integration_input._previous_failure(record, "verification-project-1", argv, repo) is None  # noqa: SLF001
+    assert lane_integration_steps._previous_failure(record, "verification-project-1", argv, repo) is None  # noqa: SLF001

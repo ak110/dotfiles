@@ -69,7 +69,8 @@ WIを操作する担当は、実行前に状態と所有を確かめ、対象の
    是正を求める回答は、draft-wiの「ユーザー専用の記入欄と是正要求」を適用し、新しいAWIを起票せずに、そのUWI自身を作業要求として処理する。
 2. 事前承認型UWIを保存したら、元の項目の`depends_on`へそのUWIを加える。
    `atk wi set-dependencies <元項目のファイル名> --add <UWIのファイル名>`を実行する。
-   このコマンドは依存を指定した集合で置き換えるため、元の項目が既に持つ依存先も`--depends-on`へ並べる。
+   `--add`は既存の依存先を保つ。
+   全置換は`agent-toolkit:manage-wi/references/states-and-dependencies.md`を参照する。
    続けて、別セッションで再開できるよう本書「回答済みUWIの取り込み」の手順4で再開条件を元の項目へ追記する。
    元の項目が`processing`なら、依存と再開条件の保存を確かめた後に`atk wi return-to-inbox <元項目のファイル名>`で`inbox`へ戻し、どちらかが保存できない間は`processing`のまま保つ。
    先に戻すと、依存か再開条件のない`inbox`の項目を別の処理主体が取得し得る。
@@ -170,7 +171,8 @@ WIを操作する担当は、実行前に状態と所有を確かめ、対象の
 `cooldown_until`はAWIだけに設定し、決まった時刻まで待つときにだけ使う。
 既に分かっている時刻は`--cooldown-until <時差付き時刻> --cooldown-reason <根拠の時刻と出所>`、時刻の分からない外部の出来事は`--recheck`で付け、どちらも`atk wi add`・`atk wi edit`・`atk wi return-to-inbox`で共通である。
 エージェントは日付を選ばない（設定の効果と再確認の手順は`agent-toolkit:manage-wi/references/wi-fields.md`「待ちの手段」）。
-`atk wi edit`に空文字列の期限を渡すと期限・根拠・回数を解除し、期限を付けずに`return-to-inbox`した項目からも外れる。
+待ちを指定せずに`atk wi return-to-inbox`で戻すと、既存の期限・根拠・再確認回数は残る。
+3項目を解除する場合は、`atk wi edit`または`atk wi return-to-inbox`に`--cooldown-until ''`を渡す。
 UWIに期限が保存されていると着手可否の判定で不正な期限になるため、同じ操作で解除する。
 期限の時刻を過ぎた後は、他に続けられない理由がなければ`ready`になる。
 期限の根拠と再確認の回数は`atk wi list`の着手不能の理由の行と`--jsonl`に並ぶ。

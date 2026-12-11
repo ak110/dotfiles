@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_integration_input, lane_records
+from agent_toolkit._atk import lane_integration_steps, lane_records
 from agent_toolkit._common import delegated_session
 
 
@@ -24,12 +24,12 @@ def _verification_environment(record: pathlib.Path, monkeypatch: pytest.MonkeyPa
         captured.append(kwargs)
         return {}, 0, None
 
-    monkeypatch.setattr(lane_integration_input.run_command, "execute", execute)
-    monkeypatch.setattr(lane_integration_input.lane_plan_save, "prepare", lambda *_args: (False, None, None))
-    monkeypatch.setattr(lane_integration_input, "_range_input_files", lambda *_args: [])
-    monkeypatch.setattr(lane_integration_input._lane_records, "persist_observed", lambda _record, _key, observed: observed)  # noqa: SLF001
+    monkeypatch.setattr(lane_integration_steps.run_command, "execute", execute)
+    monkeypatch.setattr(lane_integration_steps.lane_plan_save, "prepare", lambda *_args: (False, None, None))
+    monkeypatch.setattr(lane_integration_steps, "_range_input_files", lambda *_args: [])
+    monkeypatch.setattr(lane_integration_steps._lane_records, "persist_observed", lambda _record, _key, observed: observed)  # noqa: SLF001
     state: dict[str, Any] = {"completed": [], "input": {"manifest": {}}}
-    lane_integration_input.integration_command(
+    lane_integration_steps.integration_command(
         {**json.loads(record.read_text(encoding="utf-8")), "record_path": str(record)},
         state,
         key,
