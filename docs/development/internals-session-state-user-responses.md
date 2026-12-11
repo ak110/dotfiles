@@ -37,6 +37,7 @@
 
 - `decision_signals`: 判断対象（`確認区分`の対象）ごとの回答待ち（`pending`: 適用先、項目、UWI、登録時刻、回答の出所）と確定した事実（`facts`: 値、出所）（`_common/decision_signals.py`）。
   `atk run-script decision-signal`が会話の識別子の状態へ書き、PostToolUseが同じ対象の`AskUserQuestion`への回答を記録し、PreToolUseが質問と編集の判定に読む。
+  判定するホストと操作の条件は編集と質問で異なり、[設計記録](design-hooks-decision-signals.md#信号と判定)と`agent-toolkit:confirm-with-user/SKILL.md`「回答待ちと確定した事実の登録」にある。
   同じ対象の再登録は以前の回答を捨てる。
   セッション終了まで保持する。
 
