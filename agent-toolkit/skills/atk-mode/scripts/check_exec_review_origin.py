@@ -1,6 +1,7 @@
 """実行レビューの返却を原本の逐語引用と突き合わせて採用可否を確かめる。 pyfltr: allow-comment"""
 
 import argparse
+import hashlib
 import pathlib
 import re
 import sys
@@ -13,6 +14,7 @@ from agent_toolkit._review import review_table_format
 
 _OID = r"[0-9a-f]{40}"
 _LOCAL_FIX = re.compile(rf"受理した完成条件: (\S+) 完成条件([^\s:]+) @ ({_OID}) — (.+)")
+_LOCAL_CLAUSE_FIX = re.compile(rf"受理した条項: (\S+) 条項([1-9][0-9]*) 契約 ([0-9a-f]{{64}}) @ ({_OID}) — (.+)")
 
 
 def _originals(
@@ -133,18 +135,18 @@ def _qualifier(evidence: str) -> str:
     return re.split(r"[:：\s]", evidence, maxsplit=1)[0]
 
 
-def _verification_matches(path: pathlib.Path, name: str, number: str, head: str) -> bool:
+def _verification_matches(path: pathlib.Path, label: str, head: str) -> bool:
     if not path.is_absolute() or not path.is_file():
         return False
     lines = path.read_text(encoding="utf-8").splitlines()
     versions = [line for line in lines if line.startswith("検証HEAD:")]
-    condition = re.compile(rf"{re.escape(name)} 完成条件{re.escape(number)}: \S.*")
+    condition = re.compile(rf"{re.escape(label)}: \S.*")
     return versions == [f"検証HEAD: {head}"] and sum(bool(condition.fullmatch(line)) for line in lines) == 1
 
 
 def _local_fixes(
-    result: str, table: pathlib.Path, round_number: int, head: str, expected: dict[str, set[str]]
-) -> dict[str, set[str]]:
+    result: str, table: pathlib.Path, round_number: int, head: str, expected: dict[str, set[str]], contract: str | None
+) -> tuple[dict[str, set[str]], set[str]]:
     rechecks = [line for line in result.splitlines() if line.startswith("再レビュー:")]
     if len(rechecks) != 1 or not re.fullmatch(r"再レビュー: 不要（\S.*）", rechecks[0]):
         raise ValueError("再レビュー不要が独立コンテキストレビューの返却で確定していない")
@@ -158,8 +160,29 @@ def _local_fixes(
     if "前回確認版HEAD: なし" not in result.splitlines() and summary.get("recheck_pending_count"):
         raise ValueError("指摘管理表に前のラウンドの再確認待ちがある")
     corrected: dict[str, set[str]] = {name: set() for name in expected}
+    clauses: set[str] = set()
+    digest = hashlib.sha256(contract.encode("utf-8")).hexdigest() if contract is not None else None
+    numbers = set(review_contract.clause_numbers(contract)) if contract is not None else set()
     for row in current_rows:
         for line in review_table_format.response_content(row[5]).splitlines():
+            if digest is not None and line.startswith("受理した条項:"):
+                match = _LOCAL_CLAUSE_FIX.fullmatch(line)
+                if match is None:
+                    raise ValueError("受理した条項はWI、条項番号、契約のハッシュ、修正後HEAD、検証記録の絶対パスで指定する")
+                name, number, checked_digest, revision, location = match.groups()
+                label = f"{name} 条項{number} 契約 {digest}"
+                if (
+                    name not in expected
+                    or number not in numbers
+                    or number in clauses
+                    or checked_digest != digest
+                    or revision != head
+                ):
+                    raise ValueError(f"{label}: 修正後証拠のWI・条項・契約・HEADが異なるか重複している")
+                if not _verification_matches(pathlib.Path(location), label, head):
+                    raise ValueError(f"{label}: 指定の修正後HEADと条項の検証記録が無い")
+                clauses.add(number)
+                continue
             if not line.startswith("受理した完成条件:"):
                 continue
             match = _LOCAL_FIX.fullmatch(line)
@@ -170,12 +193,12 @@ def _local_fixes(
                 continue
             if number not in expected[name] or number in corrected[name] or revision != head:
                 raise ValueError(f"{name} 完成条件{number}: 修正後証拠の条件・HEADが異なるか重複している")
-            if not _verification_matches(pathlib.Path(location), name, number, head):
+            if not _verification_matches(pathlib.Path(location), f"{name} 完成条件{number}", head):
                 raise ValueError(f"{name} 完成条件{number}: 指定の修正後HEADと条件の検証記録が無い")
             corrected[name].add(number)
-    if not any(corrected.values()):
+    if not clauses and not any(corrected.values()):
         raise ValueError("指摘管理表にこの採用対象の受理した完成条件が無い")
-    return corrected
+    return corrected, clauses
 
 
 def _validate_scopes(
@@ -220,7 +243,7 @@ def main() -> int:
     parser.add_argument("--review-head", help="条件別判定の照合時に使う、受理対象のレビューHEAD。")
     parser.add_argument("--review-contract", metavar="契約", help="検収した条件表の絶対パスか、単一条項の本文。")
     parser.add_argument("--originals", type=pathlib.Path, metavar="PATH", help="起動時に明示した保存WI原本一覧の絶対パス。")
-    parser.add_argument("--adoption-head", help="再レビュー不要の修正後、実際に採用する完全OID。")
+    parser.add_argument("--adoption-head", help="再レビュー不要の修正後、採用または観測引継ぎの前に確かめる完全OID。")
     parser.add_argument("--local-fix", nargs=2, metavar=("TABLE", "ROUND"), help="受理した修正の指摘管理表とラウンド。")
     parser.add_argument(
         "--pending-observation", action="store_true", help="採用せず観測へ渡す時に限り、延期・公開後の判定を許す。"
@@ -240,8 +263,8 @@ def main() -> int:
     if args.pending_observation and not args.review_contract:
         parser.error("--pending-observationは条件別判定の検査と合わせて指定する")
     if args.local_fix or args.adoption_head:
-        if not args.local_fix or not args.adoption_head or not args.review_contract or args.pending_observation:
-            parser.error("--local-fixと--adoption-headは条件別判定を使う通常採用で一緒に指定する")
+        if not args.local_fix or not args.adoption_head or not args.review_contract:
+            parser.error("--local-fixと--adoption-headは条件別判定の検収で一緒に指定する")
         if not re.fullmatch(_OID, args.adoption_head) or args.adoption_head == args.review_head:
             parser.error("--adoption-headには初回のレビューHEADと異なる完全OIDを指定する")
     try:
@@ -267,12 +290,21 @@ def main() -> int:
             if any(name not in originals for name in scoped_names) or len(scoped_names) != len(set(scoped_names)):
                 raise ValueError("固定対象は原本と対応するWI名を重複せず指定する")
             table = review_contract.contract_text(args.review_contract)
-            review_contract.validate_clause_verdicts(table, visible_result_lines(result), require_achieved=True)
             conditions = _condition_ids(table, originals, paths, list(originals))
-            corrected = (
-                _local_fixes(result, pathlib.Path(args.local_fix[0]), int(args.local_fix[1]), args.adoption_head, conditions)
+            corrected, clauses = (
+                _local_fixes(
+                    result,
+                    pathlib.Path(args.local_fix[0]),
+                    int(args.local_fix[1]),
+                    args.adoption_head,
+                    conditions,
+                    table if args.pending_observation else None,
+                )
                 if args.local_fix
-                else {}
+                else ({}, set())
+            )
+            review_contract.validate_clause_verdicts(
+                table, visible_result_lines(result), require_achieved=True, corrected=clauses
             )
             for name, expected in conditions.items():
                 _check_verdicts(
