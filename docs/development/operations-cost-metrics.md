@@ -32,7 +32,7 @@ commitの日時が探す範囲の開始より古いrunと、commitの日時が�
 振り返りでCI失敗の原因を分類するときは、この欄が付いたrunを初回失敗の母数に含めない。
 実行一覧そのものを取得できなかったリポジトリのrunは、集計行にも `unknown_count` にも現れない。
 照会したリポジトリ、先行runを探すために期間の開始から前へ広げた日数（`lookback_days`）、取得できなかったリポジトリと理由は `cost-metrics-coverage` の `ci_runs`（`repositories`・`issues`）に示す。
-`--only ci` は進捗を標準エラーへ出し、標準出力の `cost-metrics-ci-period` に各期の初回失敗・初回未確定・会話記録の取得状況をまとめる。
+`--only ci` は進捗を標準エラーへ出し、標準出力の `cost-metrics-ci-period` に各期の初回失敗・初回未確定・セッション記録の取得状況をまとめる。
 初回失敗の `run_url` は、同じ期の `cost-metrics-week.first_pass[].units[]` の `ci_failure_evidence` を読むための照合キーである。
 2期で照会した一覧の共通欠測は `cost-metrics-ci-comparison-coverage` に出す。
 一覧の取得に欠けがあるときは、初回失敗と初回未確定を別々に数える。

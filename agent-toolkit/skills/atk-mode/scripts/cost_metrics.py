@@ -296,7 +296,7 @@ def _scan_sessions(
         )
     for runtime, root in roots.items():
         if reuse_metadata:
-            _ci_progress(f"会話記録の索引を確認中: {runtime}")
+            _ci_progress(f"セッション記録の索引を確認中: {runtime}")
         oldest: dict[datetime.datetime, datetime.datetime] = {}
         records = list(root.rglob("*.jsonl"))
         archives: list[Path] = []
@@ -757,7 +757,7 @@ def main(argv: list[str] | None = None) -> int:
         ci_sources: dict[tuple[str, int], dict[str, Any]] | None = {} if ci_only or args.ci_failure_evidence else None
         previous_coverage: dict[str, Any] = {}
         if ci_only:
-            _ci_progress("会話記録とCI実行の対応を収集中")
+            _ci_progress("セッション記録とCI実行の対応を収集中")
         coverage, session_rows = _session_metrics(
             roots,
             weeks,
