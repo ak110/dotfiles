@@ -11,10 +11,28 @@ from agent_toolkit._common.next_action import ActionableError
     [
         "### 指摘1\n- 扱い: 修正済み\n- 検収結果: 3節で全分岐を確かめた\n### 指摘2\n扱い: 不採用\n根拠: 原要求に無い\n",
         "扱い：解釈相違（範囲）\n根拠： 逐語引用の対象は画面だけ\n",
+        "### 指摘1\n扱い:\n修正済み\n検収結果:\n- 3節で全分岐を確かめた\n### 指摘2\n扱い: 不採用\n根拠:\n原要求に無い\n",
+        "前回指摘: なし\n差分と直接の影響範囲: 2節の例と、その例を参照する3節を更新\n",
+        "前回指摘:\nなし\n差分と直接の影響範囲: 2節の例と、その例を参照する3節を更新\n",
     ],
-    ids=["fixed-and-rejected", "fullwidth-colon"],
+    ids=["fixed-and-rejected", "fullwidth-colon", "next-line-values", "no-findings", "no-findings-next-line"],
 )
 def test_complete_responses_are_accepted(tmp_path: pathlib.Path, text: str) -> None:
+    path = tmp_path / "responses.md"
+    path.write_text(text, encoding="utf-8")
+
+    require_draft_responses(path)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "### 指摘1\n扱い: 修正済み\n検収結果: 起動を確認\n### 指摘2\n",
+        "### 指摘1\n扱い: 修正済み\n検収結果: 指摘2の停止を確認\n### 指摘2\n",
+    ],
+    ids=["missing-second-response", "second-result-under-first"],
+)
+def test_delivery_does_not_certify_correspondence_with_previous_findings(tmp_path: pathlib.Path, text: str) -> None:
     path = tmp_path / "responses.md"
     path.write_text(text, encoding="utf-8")
 
@@ -28,9 +46,29 @@ def test_complete_responses_are_accepted(tmp_path: pathlib.Path, text: str) -> N
         ("扱い: 修正済み\n直した箇所: 2節\n", "1件目（修正済み）に検収結果が無い"),
         ("扱い: 修正済み\n検収結果: 済\n扱い: 不採用\n", "2件目（不採用）に根拠が無い"),
         ("扱い: 修正済み\n検収結果:\n", "1件目（修正済み）に検収結果が無い"),
+        ("扱い: 修正済み\n検収結果:\n### 指摘2\n扱い: 不採用\n根拠: 範囲外\n", "1件目（修正済み）に検収結果が無い"),
+        ("扱い: 修正済み\n検収結果:\n### 指摘2\n検収結果: 別の結果\n", "1件目（修正済み）に検収結果が無い"),
+        ("扱い: 修正済み\n検収結果:\n根拠: 別の欄\n", "1件目（修正済み）に検収結果が無い"),
+        ("扱い: 不採用\n根拠:\n- \n", "1件目（不採用）に根拠が無い"),
+        ("扱い:\n検収結果: 済\n", "1件目の扱いが"),
         ("扱い: 対応した\n検収結果: 済\n", "1件目の扱いが"),
+        ("前回指摘:\n", "`前回指摘: なし`は"),
+        ("前回指摘: なし\n扱い: 修正済み\n検収結果: 済\n", "`前回指摘: なし`は"),
     ],
-    ids=["no-disposition", "fixed-without-result", "rejected-without-reason", "empty-result", "unknown-disposition"],
+    ids=[
+        "no-disposition",
+        "fixed-without-result",
+        "rejected-without-reason",
+        "empty-result",
+        "heading-is-not-result",
+        "later-result-does-not-fill-empty-field",
+        "next-field-is-not-result",
+        "empty-reason-bullet",
+        "empty-disposition",
+        "unknown-disposition",
+        "empty-no-findings",
+        "mixed-no-findings-and-disposition",
+    ],
 )
 def test_missing_fields_are_rejected_before_delivery(tmp_path: pathlib.Path, text: str, message: str) -> None:
     path = tmp_path / "responses.md"

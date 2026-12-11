@@ -536,8 +536,18 @@ async def test_continuation_recovery_without_readable_declaration(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "responses",
+    [
+        "- 扱い: 修正済み\n  検収結果: 2節を元の検収に当て、条件の全分岐が残ることを確かめた\n",
+        "### 指摘1\n扱い:\n修正済み\n検収結果:\n- 2節の条件の全分岐が残ることを確かめた\n"
+        "### 指摘2\n扱い: 不採用\n根拠:\n原要求の対象外\n",
+        "前回指摘: なし\n差分と直接の影響範囲: 2節の例と、その例を参照する3節を更新\n",
+    ],
+    ids=["same-line", "next-line", "no-previous-findings"],
+)
 async def test_wi_policy_review_continues_to_draft_in_same_session(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, responses: str
 ) -> None:
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
@@ -590,9 +600,8 @@ async def test_wi_policy_review_continues_to_draft_in_same_session(
                 },
             )
         assert len(manager.sessions[session_id].followup_prompts) == 1
-        pathlib.Path(materials["指摘の扱い"]).write_text(
-            "- 扱い: 修正済み\n  検収結果: 2節を元の検収に当て、条件の全分岐が残ることを確かめた\n", encoding="utf-8"
-        )
+        pathlib.Path(materials["原稿"]).write_text("# 改稿した原稿\n", encoding="utf-8")
+        pathlib.Path(materials["指摘の扱い"]).write_text(responses, encoding="utf-8")
         await mcp_tools.mcp.call_tool(
             "send_message",
             {
