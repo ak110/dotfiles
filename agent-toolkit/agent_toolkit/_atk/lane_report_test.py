@@ -313,22 +313,24 @@ def test_schema_and_save_agree_on_review_by_merge(
 
 @pytest.mark.parametrize(
     ("review", "expected"),
-    [(None, 0), (_REVIEW, 1)],
-    ids=["self_check_only", "independent_review"],
+    [(None, 0), (_REVIEW, None)],
+    ids=["self_check_only", "unverified_review"],
 )
-def test_merge_free_reports_count_only_real_independent_reviews(
-    lane: dict[str, Any], capsys: pytest.CaptureFixture[str], review: dict[str, Any] | None, expected: int
+def test_merge_free_reports_count_independent_reviews_only_from_records(
+    lane: dict[str, Any], capsys: pytest.CaptureFixture[str], review: dict[str, Any] | None, expected: int | None
 ) -> None:
-    """マージなしで自己照合だけのレーンはレビュー0回、真の独立レビューがあれば1回と集計する。  pyfltr: allow-comment
+    """マージなしで自己照合だけのレーンはレビュー0回、裏付けの無いレビュー参照は未判定と集計する。  pyfltr: allow-comment
 
-    自己照合の根拠は`verification`だけに置く。マージなしを理由に実在するレビューを0回にしない。
+    自己照合の根拠は`verification`だけに置く。レビューを指す報告をマージなしを理由に0回にせず、
+    原本や会話の記録で確かめられない参照は確認できた0回と区別する（集計の方式は`lane_review_rounds`）。
     pyfltr: allow-comment
     """
+    assert _report(lane, capsys, merge=False)[0] == 0
     code, output, _ = _report(
         lane, capsys, phase="integration_ready", merge=False, review=review, verification=_VERIFICATION, wis=[]
     )
     assert code == 0, output
-    timeline = lane_timeline.collect({"lane": "lane-01"}, lane["record"], 0, None)
+    timeline = lane_timeline.collect({"lane": "lane-01"}, lane["record"], 0, None, review_sessions=[])
     assert timeline["review_count"] == expected
 
 
@@ -336,9 +338,11 @@ def test_an_unreadable_report_leaves_the_review_count_undetermined(
     lane: dict[str, Any], capsys: pytest.CaptureFixture[str]
 ) -> None:
     """読めない報告がある時は、確認できた0回と区別してレビュー回数を判定しない（None）。  pyfltr: allow-comment"""
+    assert _report(lane, capsys, merge=False)[0] == 0
     code, output, saved = _report(
         lane, capsys, phase="integration_ready", merge=False, review=None, verification=_VERIFICATION, wis=[]
     )
     assert code == 0, output
-    saved[0].write_text("{", encoding="utf-8")
-    assert lane_timeline.collect({"lane": "lane-01"}, lane["record"], 0, None)["review_count"] is None
+    saved[-1].write_text("{", encoding="utf-8")
+    timeline = lane_timeline.collect({"lane": "lane-01"}, lane["record"], 0, None, review_sessions=[])
+    assert timeline["review_count"] is None
