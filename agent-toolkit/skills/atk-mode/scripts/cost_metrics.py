@@ -19,7 +19,7 @@ from typing import Any
 import session_ci_first_runs as ci_first_runs
 import yaml
 from agent_toolkit._agents_server import record_paths, tool_call_metrics
-from agent_toolkit._atk import config_settings, review_table, session_record_format
+from agent_toolkit._atk import config_settings, output_file, review_table, session_record_format
 from agent_toolkit._atk.wi import layout as wi_layout
 from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._common import (
@@ -543,7 +543,7 @@ def _session_cwd(records: list[_Record]) -> str | None:
 
 
 def _ci_progress(text: str) -> None:
-    print(f"cost-metrics: {text}", file=sys.stderr, flush=True)
+    output_file.write_progress(f"cost-metrics: {text}")
 
 
 def _add_ci_first_runs(

@@ -33,8 +33,12 @@ commitの日時が探す範囲の開始より古いrunと、commitの日時が�
 実行一覧そのものを取得できなかったリポジトリのrunは、集計行にも `unknown_count` にも現れない。
 照会したリポジトリ、先行runを探すために期間の開始から前へ広げた日数（`lookback_days`）、取得できなかったリポジトリと理由は `cost-metrics-coverage` の `ci_runs`（`repositories`・`issues`）に示す。
 `--only ci` は進捗を標準エラーへ出し、標準出力の `cost-metrics-ci-period` に各期の初回失敗・初回未確定・会話記録の取得状況をまとめる。
-初回失敗の `run_url` で詳細行の `ci_failure_evidence` を参照できる。
+初回失敗の `run_url` は、同じ期の `cost-metrics-week.first_pass[].units[]` の `ci_failure_evidence` を読むための照合キーである。
 2期で照会した一覧の共通欠測は `cost-metrics-ci-comparison-coverage` に出す。
+一覧の一部を取得できず該当単位を未観測なら、要約の初回失敗と初回未確定の件数は `null` になる。
+ほかの一覧で観測できた単位があっても、件数は照会できた範囲の分だけである。
+CIの比較は前期の開始・当期の開始・当期の終端を時差付きで指定する。
+当期の終端は含まれ、前期は当期の開始の1マイクロ秒前までを含む。
 照会した範囲は、最も早い期間の開始の`lookback_days`日前から、最も遅い期間の終わりまでである。
 集計行がないことや `unknown_count` が0であることを、欠測なしと読まない。
 会話の記録でCIを待ったrunには、その記録を出典（`source`）として添え、実行レビューの管理表へ結び付く場合は `review_tables` に示す。
@@ -50,6 +54,9 @@ GitHub Actionsでは初回試行のcommit、失敗jobとstep、取得できるJU
 `cost-metrics-mcp-tool-call` は、週・ツール・サーバーのバージョンごとに結果別件数と所要の中央値・95パーセンタイルを返す。
 `--only mcp` の `cost-metrics-mcp-period` は、指定期間全体のツール・版別の値を返す。
 期間内の個々の計測値から所要の統計を求め、計測件数を `latency_count` で示す。
+呼び出しが観測されていなければ要約行は出ず、呼び出しがあっても所要の計測値がなければ中央値・p95は `null` になる。
+期間の先頭や記録の欠けは `cost-metrics-coverage` で別に確かめる。
+MCPは下限を含み上限を含まないため、連続する2期の比較では前期の上限と当期の下限を同じ日時にする。
 `input_errors` は入力不正の種類別件数（`unknown_tool`・`missing_required`・`type_mismatch`・`other`。種類を記録する前の行は数えない）、`calls_with_ignored_fields` は宣言外の引数をSDKが捨てた呼び出しの件数である。
 `start`が入力を拒否した呼び出しは、必須入力の欠落を`missing_required`、`label`の形式違反を`type_mismatch`、それ以外を`other`に数える（この区分より前の版はすべて`other`）ため、版をまたいで比べるときは種類の合計と入力エラー率で比べる。
 呼び出しは開始週に数える。

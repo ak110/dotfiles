@@ -13,7 +13,7 @@ AGGREGATES = {"review-adoption": "採否集計", "review-second-round": "2回目
 AGGREGATE_ROWS = (*AGGREGATES.values(), "CI履歴", "MCP", "hookの所要")
 AGGREGATE_STATES = {
     "未着手": (True, "まだ集計していない"),
-    "起動済み": (True, "`起動済み（<実行識別子>、出力: <パス>）`。終了を確かめて結果を回収する"),
+    "起動済み": (True, "`起動済み（<実行識別子>）`。複数回は実行ごとに記録し、終了を確かめて結果を回収する"),
     "確定": (False, "`確定: <結果>`。結果が無い時は`確定: 結果なし（<経過と観測>）`で、再実行しない"),
 }
 """分析記録の横断の集計欄の状態。値は（今回の実行で集計を見込むか、意味）。  pyfltr: allow-comment"""
