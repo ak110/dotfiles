@@ -181,7 +181,7 @@ BACKGROUND_OUTPUT_INCOMPLETE = NoticeText(
 )
 SHELL_READ_DROPS_ERRORS = NoticeText(
     "読取・存在確認コマンドの標準エラーを`/dev/null`へ捨てるため、入力・パス・権限の異常の診断を失う。",
-    "標準エラーの破棄を外して再実行してください。出力量は標準出力の対象限定・保存で抑え、"
+    "次回の呼び出しでは標準エラーの破棄を外してください。出力量は標準出力の対象限定・保存で抑え、"
     "標準エラーは呼び出し元へ残すか別ファイルへ保存し、別の呼び出しで読んでください。",
 )
 BACKUP_COPY_OUTSIDE_TEMP = NoticeText(
@@ -553,15 +553,13 @@ ASSEMBLY: dict[str, str] = {
     "ATK_OUTPUT_LOSS_PART": "シェルの`&`によるバックグラウンド実行",
     "ATK_OUTPUT_LOSS_PART_2": "`atk`から後段へ出力を渡すパイプ",
     "ATK_OUTPUT_LOSS_PART_3": "出力のリダイレクト",
-    "ATK_OUTPUT_LOSS_PART_4": "パイプまたはリダイレクト",
-    "ATK_OUTPUT_LOSS_PART_5": "シェルの`&`",
-    "ATK_OUTPUT_LOSS_ACTION": "と",
-    "ATK_OUTPUT_LOSS_ACTION_2": "を外して`{label}`を単独で発行してください。",
+    "ATK_OUTPUT_LOSS_ACTION": "次回の呼び出しでは{causes}を外し、サブコマンドと引数は変えずに単独で実行してください。",
     "ATK_OUTPUT_LOSS_PART_6": "長い出力は`atk`が示す保存先から読んでください。",
     "ATK_OUTPUT_LOSS_PART_7": "`Claude Code`でバックグラウンドで待つ場合は`Bash`の`run_in_background`を使い、返されたタスクの"
     "識別子で結果を受領してください。",
-    "ATK_OUTPUT_LOSS_PART_8": "待機は単独のフォアグラウンド実行とし、CLI自身の期限で返る結果と終了コードを同じターン内に回収"
-    "してください。`Claude Code`の`Bash`では`timeout=600000`を指定し、未終了なら同じコマンドを再発行してください。",
+    "ATK_OUTPUT_LOSS_PART_8": "待機はフォアグラウンドで行い、"
+    "CLI自身の期限で返る結果と終了コードを同じターン内に回収してください。",
+    "ATK_OUTPUT_LOSS_TIMEOUT": "`Claude Code`の`Bash`では`timeout=600000`を指定してください。",
     "ATK_OUTPUT_LOSS_BODY": "`{label}`の結果と終了状態を直接受領できない入力（{causes}）を検出した。",
     # 出力の欠落とリポジトリの編集制約  # pyfltr: allow-comment
     "REPOSITORY_EDIT_RESTRICTION_FIX": "直接編集せず、`agent-toolkit:draft-wi/SKILL.md`を全文読んでください。同書の手順に従い"

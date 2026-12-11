@@ -301,6 +301,18 @@ class TestNonMatchingPrompts:
         assert not evidence["works"]
         assert evidence["inputs"][evidence["last_input"]] == {"text": "通常のユーザー発話です。", "human": True, "offset": 0}
 
+    @pytest.mark.parametrize(("preface", "human"), [("", False), ("この例を確認して:\n", True)])
+    def test_hand_back_frame_does_not_consume_human_prompt_notifications(self, tmp_path, preface, human):
+        sid = "hand-back"
+        prompt = preface + '<agent-message from="reviewer">[Subagent hand-back]\n20261211-100837-001.md\n</agent-message>'
+        result = _run({"session_id": sid, "prompt": prompt}, state_dir=tmp_path)
+        assert result.returncode == 0 and not result.stderr
+        assert ("発話の理解" in result.stdout) is human
+        assert ("発話にWIのファイル名がある" in result.stdout) is human
+        state = _read_state(tmp_path, sid)
+        assert ("work_contract_input_sequence" in state) is human
+        assert ("termination_evidence" in state) is human
+
     @pytest.mark.parametrize(
         ("prompt", "expected_keys"),
         [

@@ -569,9 +569,10 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
         warnings.append(warning)
     if timing := clock_claims.warning(clock_claims.wi_bodies(command, cwd), payload):
         warnings.append(timing)
+    if output_loss := _check_bash_atk_output_loss(command, is_claude=not is_codex and not is_antigravity_payload(payload)):
+        warnings.append(output_loss)
     for check in (
         _check_bash_self_matching_pgrep,
-        _check_bash_atk_output_loss,
         _check_read_predicate_stderr_discard,
         _warn_git_rev_parse_short_multiple,
         _warn_container_root_bind_mount,

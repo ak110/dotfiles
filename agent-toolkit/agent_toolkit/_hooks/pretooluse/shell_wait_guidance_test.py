@@ -20,10 +20,15 @@ def test_wait_warning_uses_available_recovery(monkeypatch, claude, disabled, lim
     result = _run({"tool_name": "Bash", "tool_input": {"command": "atk agents wait >/dev/null &"}})
     assert result.returncode == 0 and not result.stderr
     notice = _additional_context(result)
-    assert ("run_in_background" in notice) is (claude and disabled != "1")
+    host_background = claude and disabled != "1"
+    host_wait_timeout = claude and disabled == "1"
+    assert ("run_in_background" in notice) is host_background
+    assert ("timeout=600000" in notice) is host_wait_timeout
+    assert "結果と終了状態を直接受領できない入力" in notice
+    if not host_background:
+        assert "フォアグラウンド" in notice
+        assert "結果と終了コードを同じターン内に回収" in notice
     assert wait_schedule.get_cli_wait_timeout("main") == limit
-    if disabled == "1":
-        assert "timeout=600000" in notice and "同じターン内" in notice
     # 起動設定を継承する委譲先にもメインと同じ案内を届け、案内した前景上限の内側でCLIが先に返ることを確かめる。
     for delegated in (False, True):
         context = rules_context.compose_session_start("startup", delegated=delegated, host="claude" if claude else "codex")
@@ -32,6 +37,11 @@ def test_wait_warning_uses_available_recovery(monkeypatch, claude, disabled, lim
         if announced:
             assert "`timeout=600000`" in rules_context.BACKGROUND_TASKS_DISABLED_NOTICE
             assert limit * 1000 < 600000
-    corrected = _run({"tool_name": "Bash", "tool_input": {"command": "atk agents wait", "timeout": 600000}})
+    recovered_input = {"command": "atk agents wait"}
+    if host_wait_timeout:
+        recovered_input["timeout"] = 600000
+    elif host_background:
+        recovered_input["run_in_background"] = True
+    corrected = _run({"tool_name": "Bash", "tool_input": recovered_input})
     assert corrected.returncode == 0 and not corrected.stderr
     assert "結果と終了状態を直接受領できない入力" not in _additional_context(corrected)

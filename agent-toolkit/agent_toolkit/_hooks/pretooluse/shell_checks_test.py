@@ -104,7 +104,9 @@ def test_read_predicate_stderr_discard_is_warned(tmp_path, codex, predicate, sha
         env_overrides=_plan_file_state_env(tmp_path),
     )
     assert result.returncode == 0
-    assert "標準エラー" in _additional_context(result) and "再実行" in _additional_context(result)
+    context = _additional_context(result)
+    assert "次回の呼び出しでは標準エラーの破棄を外して" in context
+    assert "再実行" not in context and "再発行" not in context
 
 
 @pytest.mark.parametrize(

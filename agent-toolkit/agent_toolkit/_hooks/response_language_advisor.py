@@ -36,7 +36,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         payload = json.loads(payload_text)
     except ValueError, TypeError:
         return "", ""
-    if not isinstance(payload, dict) or payload.get("stop_hook_active") is True:
+    if not isinstance(payload, dict):
         return "", ""
     if not is_main_agent_context(payload):
         return "", ""
