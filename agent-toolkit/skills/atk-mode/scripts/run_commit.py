@@ -305,7 +305,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--timeout",
         required=True,
-        help="commit先の確認と実行枠の順番待ちを含むcommit全体の時間上限（正の有限秒数）",
+        help=f"commit先の確認と実行枠の順番待ちを含むcommit全体の時間上限（正の有限秒数）。到達後に退避の復元を最大{_SESSION_HANG_SECONDS:.0f}秒待つ",
     )
     parser.add_argument("commit_args", nargs=argparse.REMAINDER, help="--の後にgit commitの引数を指定する")
     return parser

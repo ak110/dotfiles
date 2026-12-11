@@ -115,15 +115,14 @@ commitの単位の判断は本節を定義元とし、計画と他の手順書�
 ### hookの打ち切りと退避の復元
 
 1. POSIXのホストでhookを伴う`git commit`は、`atk run-script commit-with-timeout -- -C <commit先の作業ツリーの絶対パス> --timeout <秒> -- <git commitの引数>`で時間の上限を設けて実行する。
-   `--`の後には`commit`を書かず、引数だけを渡す（例: `atk run-script commit-with-timeout -- -C /home/user/repo --timeout 560 -- -m '<本文>'`）。
+   `--`の後には`commit`を書かず、引数だけを渡す（例: `atk run-script commit-with-timeout -- -C /home/user/repo --timeout 420 -- -m '<本文>'`）。
    `-C`は本書「Git識別子の扱い」の`git -C <解決済みの絶対パス>`と同じ扱いで、作業ディレクトリによらず毎回commit先を絶対パスで指定する（省略・相対パス・作業ツリーでないパスはcommitを開始せずに失敗する。作業ツリーかの判定には読み取りのGitを使う）。
    commitの前にcommit先の最上位・branch・HEADを標準エラーへ1行出す。
-   表示を待って承認する仕組みではないため、作業ディレクトリと別のリポジトリへcommitする時は、本書「commitの実行前確認」のステージの確認も同じパスへ`git -C <同じ絶対パス> diff --cached`のように向ける。
-   中断後の退避の確認（手順3）も同じパスの作業ツリーで行う（例: `git -C <同じ絶対パス> diff --binary --src-prefix=a/ --dst-prefix=b/`、`git -C <同じ絶対パス> apply <退避ファイル>`）。
-   `--timeout`はcommit先の確認と実行枠の順番待ちを含むコマンド全体の上限であり、ホストがコマンドを止める上限より先に達する値にする。
+   表示は承認を待たないため、本書「commitの実行前確認」のステージの確認と中断後の退避の確認（手順3）は、同じリポジトリかによらず`git -C <同じ絶対パス> diff --cached`のように`-C`と同じ作業ツリーへ向ける（indexはworktreeごとに異なる）。
+   `--timeout`はcommit先の確認と実行枠の順番待ちを含む上限で、到達後も退避の復元を最大120秒待って残存を回収するため、この猶予（目安150秒）を足してもホストがコマンドを止める上限より短くする（例: 上限600秒なら`--timeout 420`）。
    commit先の確認中に上限へ達すると124を返し、確認の段階で止まったことと「commitは開始していない」を出す。
-   Claude Codeでは`Bash`の`run_in_background: true`で起動し、`Bash`の`timeout`を`--timeout`より長く、バックグラウンド実行の最大値（7,200,000ミリ秒）以下にする。
-   フォアグラウンドで実行する場合は、`--timeout`をフォアグラウンドの`timeout`の最大値（600,000ミリ秒）より短くする。
+   Claude Codeでは`Bash`の`run_in_background: true`で起動し、`Bash`の`timeout`を`--timeout`と猶予の和より長く、バックグラウンド実行の最大値（7,200,000ミリ秒）以下にする。
+   フォアグラウンドで実行する場合は、`--timeout`と猶予の和をフォアグラウンドの`timeout`の最大値（600,000ミリ秒）より短くする。
    Claude Code以外のホストは上限の値を確かめていないため、`Bash`の入力に関するこの指定から外す。
    Windowsのホストは同等の手段の挙動を確かめていないため、本節の手順の対象外とする。
 2. 強制終了で止めない。
