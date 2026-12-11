@@ -176,16 +176,29 @@ Linuxの端末から `claude -p` を直接起動すると、非対話でも通�
 これとは別に、起動のしかた（Bashからの直接起動、端末、tmux）ごとに待ちへ登録されるかを確かめる時だけ、`claude -p`・`codex exec`を直接起動する。
 委譲先（agents_serverの担当など）のBashから直接起動すると、子が委譲の印を引き継ぎ、確かめたい判定より前に委譲先として除外される。
 印は`agent-toolkit/agent_toolkit/_common/delegated_session.py`の`is_delegated`が読む`AGENT_TOOLKIT_DELEGATED_SESSION`と`AGENT_TOOLKIT_OWNER_SESSION`である。
-印を外し、agent-toolkitの保存先を`AGENT_TOOLKIT_STORAGE_ROOT`で試行領域へ付け替えて起動する。
+印を外し、agent-toolkitの保存先とCLI自身の保存先の両方を同じ試行領域へ付け替えて起動する。
+`AGENT_TOOLKIT_STORAGE_ROOT`はagent-toolkitの保存先だけを付け替え、`~/.claude`・`~/.codex`のセッション記録は付け替えない（`agent-toolkit/agent_toolkit/_common/storage_locations.py`）。
+CLIの保存先はClaude Codeでは`CLAUDE_CONFIG_DIR`、Codexでは`CODEX_HOME`で付け替える。
 
 ```bash
 env -u AGENT_TOOLKIT_DELEGATED_SESSION -u AGENT_TOOLKIT_OWNER_SESSION -u AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND \
-  AGENT_TOOLKIT_STORAGE_ROOT=<試行領域>/root claude -p ...
+  AGENT_TOOLKIT_STORAGE_ROOT=<試行領域>/root CLAUDE_CONFIG_DIR=<試行領域>/claude claude -p --output-format json ...
 ```
 
 `HOME`や`XDG_STATE_HOME`だけを替えるとmiseの信頼の記録が外れ、一部だけの付け替えは`atk`が拒否する。
-起動の前後に同じ環境と付け替えない環境で`atk run-script session-review-state -- show`を実行し、件数の増減が試行領域の待ちにだけ現れ、実際の待ちが変わらないことを確かめる。
-付け替えた環境で照会できない時は起動せず、実際の待ちへ書き込む起動に切り替えない。
+起動の前に、付け替えた環境で`atk run-script session-review-state -- show`が応答し、CLIの保存先が試行領域の内側を指すことを確かめる。
+付け替えた保存先では認証できない場合や、照会できない場合は起動せず、実際の保存先へ書き込む起動に切り替えない。
+この時は合成の試験までの結果を返し、直接起動による登録は未確認として残す。
+
+起動したら結果を次の順に判定し、待ちの件数の増減だけで判定しない。
+
+1. 子が終了0で終わり、出力から会話ID（Claude Codeは`session_id`、Codexは`thread.started`の`thread_id`）を得たことを確かめる。
+   得られなければ起動の失敗とする。
+2. 付け替えた環境の`session-review-state -- show`の`targets`に、`host`と`session_id`が子と一致する項目があれば登録されたと判定する。
+3. 項目が無い時は、付け替えた保存先の子の会話の一時領域にある`hook-timings.jsonl`（`agent-toolkit/agent_toolkit/_hooks/timing.py`）にhookの行があれば、hookが動いたうえで登録から外れたと判定する。
+   hookの行が無ければ、意図した除外ではなくhookの未到達として未確認に残す。
+4. 付け替えない環境の`show`の`targets`に子の会話IDが無いことを確かめ、実際の待ちへ書き込んでいないことを示す。
+   実際の待ちは他の会話でも増減するため、件数や集合の前後比較では判定しない。
 
 評価では `agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従い、検証記録は残して状態だけを分ける。
 
