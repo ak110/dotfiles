@@ -42,6 +42,7 @@ jq -e 'select(.code == 200 and (.status | type == "object")) | .status |
 
 ## 投稿者のスレッドの取得例
 
+`agent-basics:fetch-sources/SKILL.md`「投稿者のスレッドの既定取得」に従い、投稿を要求や判断の根拠に使う場合は、通常はこの手順で1回取得する。
 `/2/status/<投稿ID>`は親の投稿だけを返し、投稿者が続きをリプライで書いた分は含まない。
 `/2/thread/<投稿ID>`の`thread[]`には対象の前後の投稿も含まれうる。
 前節の保存手順でURLのパスだけを`/2/thread/`に替え、別のファイルへ保存する。
