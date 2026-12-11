@@ -166,8 +166,12 @@ def test_pretooluse_pass_has_required_native_decision(
     assert _run(raw, "PreToolUse", capsys) == {"decision": "allow"}
 
 
-def test_real_stop_allows_response_with_language_warning(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("continuing", [False, True])
+def test_real_stop_allows_response_with_language_warning(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], continuing: bool
+) -> None:
     raw = _payload(tmp_path, terminationReason="NO_TOOL_CALL")
+    assert session_state.update_state(raw["conversationId"], lambda state: {**state, antigravity.STOP_CONTINUING: continuing})
     pathlib.Path(raw["transcriptPath"]).write_text(
         json.dumps(
             {
