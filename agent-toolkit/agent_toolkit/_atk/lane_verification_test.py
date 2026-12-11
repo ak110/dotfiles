@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 import pytest
 
-from agent_toolkit._atk import lane, lane_integration_input
+from agent_toolkit._atk import lane, lane_integration_steps
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
     _integration_selection,
@@ -119,14 +119,14 @@ def test_integrate_verification_is_not_limited_by_procedure_timeout(
 ) -> None:
     repo, record, handoff, head, argv = _timed_integration(tmp_path, monkeypatch, capsys, rebased=rebased)
 
-    script = lane_integration_input.atk_script
+    script = lane_integration_steps.atk_script
 
     def verification_only(*arguments: str) -> list[str]:
         if arguments[:2] == ("run-script", "pick-wi-check"):
             return [sys.executable, "-c", "pass"]
         return script(*arguments)
 
-    monkeypatch.setattr(lane_integration_input, "atk_script", verification_only)
+    monkeypatch.setattr(lane_integration_steps, "atk_script", verification_only)
     manifest = tmp_path / "integration.json"
     manifest.write_text(
         json.dumps(

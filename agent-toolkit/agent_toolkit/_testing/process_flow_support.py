@@ -15,7 +15,7 @@ import pytest
 import yaml
 
 from agent_toolkit import atk
-from agent_toolkit._atk import lane_integration_input, lane_records
+from agent_toolkit._atk import lane_integration_steps, lane_records
 from agent_toolkit._plan import locations
 from agent_toolkit._testing import git_repository
 
@@ -253,7 +253,7 @@ def _adopt(
         commit,
     ]
     arguments.extend(["--skip-push"] if legacy_revision is None else ["--expect-revision", legacy_revision])
-    return [*atk_argv, *arguments] if atk_argv is not None else lane_integration_input.atk_script(*arguments)
+    return [*atk_argv, *arguments] if atk_argv is not None else lane_integration_steps.atk_script(*arguments)
 
 
 def _manifest(flow: _Flow, wis: list[dict[str, Any]], **extra: Any) -> pathlib.Path:
