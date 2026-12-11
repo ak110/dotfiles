@@ -357,6 +357,51 @@ def test_explicit_gitlab_pipeline_uses_only_the_named_project_and_id(tmp_path, m
     assert calls.count(root) > 1
 
 
+@pytest.mark.parametrize("with_baseline", [False, True])
+def test_gitlab_can_recover_from_initial_wrong_pipeline_id(tmp_path, monkeypatch, capsys, with_baseline):
+    def run(command, **_kwargs):
+        if command[:3] == ["glab", "ci", "list"]:
+            return subprocess.CompletedProcess(command, 0, b"[]", b"")
+        assert command[:2] == ["glab", "api"]
+        endpoint = command[2]
+        if endpoint.endswith(("/pipelines/41", "/pipelines/42")):
+            wrong = endpoint.endswith("/41")
+            payload = {
+                "id": 41 if wrong else 42,
+                "ref": "other" if wrong else "main",
+                "sha": _FULL_SHA,
+                "project_id": 3,
+                "source": "api",
+                "status": "success",
+            }
+        else:
+            assert "/pipelines?" in endpoint or "/pipelines/42/" in endpoint
+            payload = []
+        return subprocess.CompletedProcess(command, 0, json.dumps(payload).encode(), b"")
+
+    monkeypatch.setattr(json_command.subprocess, "run", run)
+    opts = _port_endpoint_options("group/repo")
+    original = tmp_path / "original.json"
+    corrected = tmp_path / "corrected.json"
+    if with_baseline:
+        assert wait_ci.main(["--write-baseline", str(original), "--sha", _FULL_SHA, *opts]) == 0
+        corrected.write_bytes(original.read_bytes())
+        args = ["--baseline", str(original), "--sha", _FULL_SHA]
+        recovery = ["--baseline", str(corrected), "--sha", _FULL_SHA]
+    else:
+        args = ["--wait-sha", _FULL_SHA, "--failure-record", str(original), *opts]
+        recovery = ["--wait-sha", _FULL_SHA, "--failure-record", str(corrected), *opts]
+    assert wait_ci.main([*args, "--pipeline-id", "41"]) == 3
+    assert "初回のIDを誤指定" in capsys.readouterr().err
+    unchanged = original.read_bytes()
+    assert wait_ci.main([*recovery, "--pipeline-id", "42"]) == 0
+    assert original.read_bytes() == unchanged
+    assert json.loads(corrected.read_text())["pipeline_id"] == 42
+    with pytest.raises(SystemExit) as rejected:
+        wait_ci.main([*recovery, "--pipeline-id", "41"])
+    assert rejected.value.code == wait_ci.EXIT_USAGE
+
+
 @pytest.mark.parametrize("complete", [False, True])
 def test_gitlab_exclusion_needs_a_complete_lookup_of_matching_pipelines(monkeypatch, complete):
     error = "The pipeline did not run. Review the workflow:rules configuration for the pipeline."

@@ -83,6 +83,13 @@ def _return_evidence(session: str, body: str) -> tuple[str, str | None] | None:
             lines = header.decode("utf-8").splitlines()
         except OSError, UnicodeError, ValueError:
             return None
+    if (
+        _field(lines, "状態") != "completed"
+        or any(line.startswith(("続行できない区分:", "続行できない理由:")) for line in lines)
+        or not _OID.fullmatch(_field(lines, "レビュー開始時点"))
+        or not _field(lines, "再レビュー").startswith(("要", "不要"))
+    ):
+        return None
     review_head = _field(lines, "レビューHEAD")
     remaining = _field(lines, "未解決の指摘数")
     return (review_head, source or None) if _OID.fullmatch(review_head) and re.fullmatch(r"[0-9]{1,6}", remaining) else None
@@ -108,6 +115,8 @@ def _session_rounds(session: str, raw: dict[str, Any], inputs: Mapping[str, str]
     turn_seq = raw.get("turn_seq")
     if not info.final_responses and raw.get("status") == "failed":
         return found
+    if raw.get("status") == "failed":
+        return None
     if not _ROUND.fullmatch(initial) or type(turn_seq) is not int or turn_seq < 1:
         return None
     if len(info.final_responses) != turn_seq or any(turn != index for index, (turn, _) in enumerate(info.final_responses, 1)):

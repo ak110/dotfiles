@@ -468,21 +468,14 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             else:
                 state.pop("merge_verification_required", None)
             _lane_records.save(path, record)
-            if merged_target and not run_verification and not force:
-                return dict(
-                    state,
-                    record_path=str(path),
-                    merge_verification_required=current,
-                    next_action=(
-                        f"統合先（{base}）をレーンへmergeした（新HEAD: {current}）。"
-                        "必要な検証をレーンの作業ツリーで実行してから、新HEADを--reviewed-headへ渡して"
-                        "--restart-reviewで再実行するか、コマンド内で自動検証する場合は--run-verificationを付けて再実行する"
-                        "（検証不要と確認済みなら--forceで続行する）"
-                    ),
-                )
             if merged_target and not run_verification and force:
                 bypass_warnings.append(f"統合先をレーンへmergeした新HEAD（{current}）の自動検証を--forceによりスキップした")
         if state["phase"] == "verified" or (state["phase"] == "prepared" and args.no_merge):
+            if not args.no_merge:
+                state["publication_commit_format"] = verify_publication_candidate(
+                    worktree, state["new_head"], args.target_branch
+                )
+                _lane_records.save(path, record)
             pending_merge_head = state.get("merge_verification_required")
             if pending_merge_head and not run_verification and not force:
                 return dict(
@@ -542,10 +535,6 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                         reason += "。--forceを指定していた"
                 _record_verification_skipped(state, reason)
                 _lane_records.save(path, record)
-            if not args.no_merge:
-                state["publication_commit_format"] = verify_publication_candidate(
-                    worktree, state["new_head"], args.target_branch
-                )
             advanced = _update_target(record, state, manifest, args, target, worktree, candidate)
             if advanced is not None:
                 return dict(

@@ -128,7 +128,28 @@ CLIが配布物別の隔離領域を選ぶ場合は、その領域と稼働プ�
 未公開のローカルコミットやCLIの隔離領域は比較の対象にしない。
 
 公開コミットを特定できてもローカルに取得していない場合がある。
-「公開commitが未取得」など、比較に必要な公開コミットが手元にない場合は、checkoutで `git fetch origin` を実行してから同じコマンドで再確認する。
+共有の `agents_server` の照合では「公開commitが未取得」と表示されることがある。
+`atk serve` が「公開OIDを含むか確認できません」と表示しても、完全OIDが出力されるとは限らない。
+公開時の検収なら `--published` に渡した完全OIDを使う。
+日常照会では、先に `atk serve versions` が選ぶcheckoutを確かめる。
+`~/dotfiles` に `libexec/update_dotfiles.py` があればそこを使い、無ければ実行している `atk` のコードを置くdotfilesのcheckoutを使う。
+どちらも特定できない場合や、現在の作業場所が別のcheckoutの場合は、現在の作業場所で代用しない。
+選んだcheckoutで `git symbolic-ref HEAD` が返すrefを次のコマンドに渡し、上流のremoteと完全refを確かめる。
+
+```sh
+git for-each-ref --format='%(upstream:remotename) %(upstream:remoteref)' <現在の完全ref>
+git ls-remote --exit-code --refs origin <確認した上流の完全ref>
+```
+
+上流が `origin` のブランチなら、2番目の出力で完全refが一致する行のOIDを使う。
+接続失敗や、上流・公開OIDを特定できない時は照会不能として区別する。
+公開OIDを得たら対象のcheckoutで次を確かめる。
+
+- `git cat-file -e '<公開OID>^{commit}'` でそのコミットがあるかを見る。
+  暗黙の取得を避けるには `GIT_NO_LAZY_FETCH=1` を設定する。
+- commitが未取得なら `git fetch origin` で取得し、同じバージョン照会を再実行する。
+- commitを読めても履歴の包含を判定できなければ、照会不能として扱い、対象のcheckoutと追跡系統を確かめる。
+
 照会時にコミットは暗黙に取得しない（`GIT_NO_LAZY_FETCH=1`）。
 公開先や稼働サービスに接続できない場合は、ネットワーク、`update-dotfiles logs`、サービスの稼働状態を確認する。
 照会できなければ、不一致とも反映済みとも判定しない。

@@ -357,6 +357,8 @@ def wait_for_ci(
 
     discovery_recovery = (
         "起動応答の実行IDと、指定したGitLabのプロジェクト・ref・完全SHAを照合し、同じ実行を再照会する"
+        "。初回のIDを誤指定したと確認した場合だけ、元の記録を残し、新しい`--failure-record`か"
+        "実行IDを固定する前に保存した`--baseline`で正しいIDの待機を始める"
         if pipeline_id is not None
         else _forge_error_next_action(repository)
     )

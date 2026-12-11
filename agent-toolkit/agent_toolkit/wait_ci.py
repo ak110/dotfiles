@@ -196,7 +196,11 @@ def _main(argv: list[str] | None) -> int:
         type=_full_sha,
         help="baselineを使わず待つ完全長commit SHA。--pipeline-idを併用する場合は指定の実行とその子だけを待つ",
     )
-    parser.add_argument("--pipeline-id", type=int, help="今回の明示起動に対応するGitLabの実行ID")
+    parser.add_argument(
+        "--pipeline-id",
+        type=int,
+        help="今回の明示起動に対応するGitLabの実行ID。初回の誤指定が確認できた場合は、新しい待機記録か固定前のbaselineを使う",
+    )
     parser.add_argument(
         "--failure-record",
         type=pathlib.Path,
@@ -309,12 +313,14 @@ def _main(argv: list[str] | None) -> int:
             EXIT_GH_ERROR, "ホストを含む `--repo` を指定し、必要なら `--forge github` または `--forge gitlab` を明示する"
         )
     pinned = baseline.pipeline_id if baseline is not None else None
+    if pinned is not None and args.pipeline_id is not None and pinned != args.pipeline_id:
+        parser.error(
+            "待機記録の実行IDは変更できません。初回の誤指定と確認した場合に限り、"
+            "新しい--failure-recordか、実行IDを固定する前に保存した--baselineで始め直してください"
+        )
     if (
         args.pipeline_id is not None
         and forge != "gitlab"
-        or pinned is not None
-        and args.pipeline_id is not None
-        and pinned != args.pipeline_id
         or (args.pipeline_id is not None or pinned is not None)
         and args.follow_cancelled
     ):

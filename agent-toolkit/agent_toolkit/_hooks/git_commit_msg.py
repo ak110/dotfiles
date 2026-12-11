@@ -161,14 +161,13 @@ def _git_text(original: dict[str, str], *arguments: str) -> str:
     ).stdout
 
 
-def _push_format_violations(refs: bytes, original: dict[str, str]) -> list[tuple[str, str, list[str]]]:
-    """pushする未公開のcommitのうち、エージェントが作ったcommitの書式の違反を古い順に返す。pyfltr: allow-comment"""
+def _scan_push_format(refs: bytes, original: dict[str, str]) -> commit_format.PublicationScan:
     updates = []
     for line in refs.decode("utf-8", errors="replace").splitlines():
         fields = line.split()
         if len(fields) == 4 and any(digit != "0" for digit in fields[1]):
             updates.append((fields[1], fields[3]))
-    return commit_format.publication_violations(updates, lambda *args: _git_text(original, *args), env=original)
+    return commit_format.scan_publication(updates, lambda *args: _git_text(original, *args), env=original)
 
 
 def _check_push(refs: bytes, original: dict[str, str]) -> int:
@@ -179,16 +178,21 @@ def _check_push(refs: bytes, original: dict[str, str]) -> int:
         )
         return 0
     try:
-        found = _push_format_violations(refs, original)
-        head = _git_text(original, "rev-parse", "HEAD").strip() if found else ""
+        found, errors = _scan_push_format(refs, original)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
+        found, errors = [], [str(error)]
+    if errors:
+        effect = "確認済みの違反でpushを拒否する" if found else "検査不能だけではpushを止めない"
         next_action.report(
-            f"警告: pushするcommitの書式を検査できなかった（{error}）。pushは止めない",
-            next_action="pushしたcommitの本文を`git log`で確かめ、書式の誤りがあれば直して再度pushしてください。",
+            f"警告: pushするcommitの書式を検査できなかった（{'。'.join(errors)}）。{effect}。",
+            next_action="対象commitの本文を`git log`で確かめ、書式の誤りがあれば直して再度pushしてください。",
         )
-        return 0
     if not found:
         return 0
+    try:
+        head = _git_text(original, "rev-parse", "HEAD").strip()
+    except OSError, ValueError, subprocess.SubprocessError:
+        head = ""
     lines = ["pushを拒否した: commitメッセージの書式に誤りのある未公開のcommitがある。"]
     lines.extend(commit_format.diagnostic_lines(found))
     oldest = found[0][0]
