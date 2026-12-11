@@ -347,7 +347,7 @@ def _collect_lanes(
     lanes = [_lane_row(record, path, wis, now, permits, reviews) for record, path, wis in active]
     lanes.sort(key=lambda item: (item["age_seconds"] is None, -(item["age_seconds"] or 0), item["lane"]))
     recent = [
-        row
+        {**row, "timeline": lane_timeline.completed_projection(row["timeline"])}
         for row in lanes
         if (finished := row["timeline"]["integrated_at"]) is not None and now - process_loop_status.WINDOW < finished <= now
     ]

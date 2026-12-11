@@ -118,6 +118,34 @@ def permit_counts(state_root: pathlib.Path, lanes: set[str]) -> dict[str, int]:
     return found
 
 
+def _integration_wait(ready_times: list[float], integrated_times: list[float], now: float) -> tuple[int | None, bool]:
+    if not integrated_times:
+        return (max(0, int(now - ready_times[0])), True) if ready_times else (None, False)
+    end = integrated_times[-1]
+    if pending := [stamp for stamp in ready_times if stamp > end]:
+        return max(0, int(now - pending[0])), True
+    floor = next((stamp for stamp in reversed(integrated_times) if stamp < end), float("-inf"))
+    ready = next((stamp for stamp in ready_times if floor < stamp <= end), None)
+    return (None if ready is None else max(0, int(end - ready))), False
+
+
+def completed_projection(timeline: dict[str, Any]) -> dict[str, Any]:
+    end = timeline["integrated_at"]
+    if end is None:
+        return timeline
+    started, *reports = timeline["stages"]
+    completed = [stage for stage in reports if stage["at"] <= end]
+    ready = [stage["at"] for stage in completed if stage["phase"] == "integration_ready"]
+    integrated = [stage["at"] for stage in completed if stage["phase"] == "integrated"]
+    seconds, _ = _integration_wait(ready, integrated, end)
+    return {
+        **timeline,
+        "stages": [started, *completed],
+        "ready_to_integrated_seconds": seconds if integrated else None,
+        "ready_to_integrated_running": False,
+    }
+
+
 def collect(
     record: dict[str, Any],
     record_path: pathlib.Path,
@@ -139,28 +167,14 @@ def collect(
         previous = at
     ready_times = [stamp for stamp, phase, _path in entries if phase == "integration_ready"]
     integrated_times = [stamp for stamp, phase, _path in entries if phase == "integrated"]
-    # 統合の後に同じレーンを再利用したときは、直近の周回（最後の統合準備を含む周回）の待ちを出す。  # pyfltr: allow-comment
-    pending = [stamp for stamp in ready_times if not integrated_times or stamp > integrated_times[-1]]
-    if pending:
-        cycle_ready, cycle_end = pending[0], None
-    elif integrated_times:
-        earlier = [stamp for stamp in integrated_times[:-1] if stamp < integrated_times[-1]]
-        floor = earlier[-1] if earlier else float("-inf")
-        cycle = [stamp for stamp in ready_times if floor < stamp <= integrated_times[-1]]
-        cycle_ready, cycle_end = (cycle[0] if cycle else None), integrated_times[-1]
-    else:
-        cycle_ready, cycle_end = None, None
-    if cycle_ready is None:
-        ready_to_integrated = None
-    else:
-        ready_to_integrated = max(0, int((cycle_end if cycle_end is not None else now) - cycle_ready))
+    seconds, waiting = _integration_wait(ready_times, integrated_times, now)
     runs = _verification_runs(record)
     return {
         "stages": stages,
         "integration_ready_count": len(ready_times),
         "integrated_at": integrated_times[-1] if integrated_times else None,
-        "ready_to_integrated_seconds": ready_to_integrated,
-        "ready_to_integrated_running": cycle_ready is not None and cycle_end is None,
+        "ready_to_integrated_seconds": seconds,
+        "ready_to_integrated_running": waiting,
         "integration_permits": None if permits is None else permits.get(lane),
         "verification_runs": None if runs is None else len(runs),
         "verification_failures": None if runs is None else [run["at"] for run in runs if run["failed"]],

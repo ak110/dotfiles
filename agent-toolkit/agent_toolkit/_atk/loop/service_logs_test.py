@@ -18,6 +18,7 @@ from agent_toolkit._testing.config_support import _main
         ("failed", 0, 0, "failed", "", 0),
         ("activating", 0, 0, "activating", "", 0),
         ("not-found", 0, 0, "見つからない", "", 0),
+        ("not-found-with-journal", 1, 0, "見つからない", "", 0),
         ("", 1, 0, "長い例外", "Failed to connect to bus", 1),
         ("active", 0, 1, "active", "Permission denied", 1),
     ],
@@ -40,11 +41,13 @@ def test_process_loop_logs_preserves_available_status_and_journal(
         assert not restoring
         calls.append(list(argv))
         if argv[0] == "systemctl":
-            load = "not-found" if state == "not-found" else "loaded"
+            load = "not-found" if state.startswith("not-found") else "loaded"
             text = f"LoadState={load}\nActiveState={state}\n"
             if state == "failed":
                 text += "SubState=failed\nResult=exit-code\n"
-            return subprocess.CompletedProcess(argv, status_rc, text if not status_rc else "", "Failed to connect to bus")
+            return subprocess.CompletedProcess(
+                argv, status_rc, text if load == "not-found" or not status_rc else "", "Failed to connect to bus"
+            )
         body = "-- No entries --" if state == "not-found" else log
         return subprocess.CompletedProcess(argv, log_rc, body if not log_rc else "", "Permission denied")
 
@@ -55,12 +58,17 @@ def test_process_loop_logs_preserves_available_status_and_journal(
     assert part in out
     if diagnostic:
         assert diagnostic in err
+        assert "サービスを設定したホストとOSアカウント" in err
+        assert ("ユーザーバス" if status_rc else "読み取り権限") in err
+        assert "起動元の端末" not in err
     else:
         assert err == ""
     if state == "not-found":
         assert "記録なし" in out and "起動元の端末" in out
     elif not log_rc:
         assert log in out
+    if state == "not-found-with-journal":
+        assert "設定保存時のエラー" in out and "起動元の端末" not in out
     if state == "failed":
         assert "稼働状態: failed、実行結果: exit-code" in out
     assert calls == [

@@ -673,12 +673,19 @@ def test_shortfall_includes_recent_partial_integration_and_its_verification(
     lines = snapshot.shortfall_lines(sup_dir, notes, now=now)
 
     assert [row["lane"] for row in data["recent_integrated_lanes"]] == ["lane-05"]
+    active = next(row for row in data["lanes"] if row["lane"] == "lane-05")["timeline"]
+    (latest,) = data["recent_integrated_lanes"]
+    assert active["ready_to_integrated_running"] is True and active["ready_to_integrated_seconds"] == 900
+    assert latest["timeline"]["ready_to_integrated_running"] is False
+    assert latest["timeline"]["ready_to_integrated_seconds"] == 2700
+    assert latest["timeline"]["stages"][-1]["phase"] == "integrated"
     assert lines == [
         f"  - 処理量: 3時間の非マージ採用 {data['windows']['3h']['adopted_non_merge']}件 / 目標{data['target_non_merge_3h']}件"
         "（未達）。直近に統合したレーン: lane-05",
         *_attached_timeline(data, "recent_integrated_lanes", "lane-05"),
     ]
     assert "統合時検証 2回・失敗 1回（" in lines[-1]
+    assert "統合準備から統合まで 45分" in lines[-1]
 
 
 @pytest.mark.parametrize(

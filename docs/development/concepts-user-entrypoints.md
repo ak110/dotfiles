@@ -27,17 +27,15 @@ dotfilesがユーザーに見せる画面と通知（`atk serve`の画面とWeb 
 - 基本は`atk serve`の画面だけを使う。
 - 画面の改修がまだ及ばない所と自動化のため、`atk config`や`atk wi list`などを部分的に使う。
   理想は`atk serve`で済むことだが、当面は残す。
-- `atk wi process-loop`は、サービスとしての起動と、ときどきの`atk wi process-loop run`・`stop`だけを使う。
-  他の操作は`/intervene`経由で扱い、ユーザーは直接使わない。
+- `atk wi process-loop`は、サービスとしての起動と、ときどきの`atk wi process-loop run`・`stop`を直接使う。
+  2026年12月11日の依頼により、サービスの障害調査には `atk wi process-loop logs` も直接使う。
+  これら以外の操作は`/intervene`経由で扱う。
 - `atk lane`は使わない。
 - 別環境からWIを移すbatファイルで、次の組を使う。
   `--target-repo`は複数付ける（例: `--target-repo=github.com/ak110/dotfiles --target-repo=github.com/ak110/pyfltr --target-repo=github.com/ak110/pytilpack`）。
   - `atk wi list --pull <FILTER>`
   - `atk wi show --all --skip-pull <FILTER>`
   - `atk wi rm --all --skip-pull <FILTER>`
-
-サービスの障害調査には `atk wi process-loop logs` も使う（2026年12月11日のユーザーの依頼）。
-状態とログを同じ入口で読み、サービスを操作しない。
 
 ## 画面の表示
 

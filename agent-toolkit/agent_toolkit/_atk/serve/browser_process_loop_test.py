@@ -347,8 +347,9 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
 
 
 @pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("failure_host", [None, "fixture-remote"])
 async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
-    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failure_host: str | None
 ) -> None:
     """失敗継続の通知から開いた時に、続いている操作と理由、打てる手が要打ち手に出る。  pyfltr: allow-comment"""
     _write_orchestrators(tmp_path, monkeypatch, running=True)
@@ -410,12 +411,21 @@ async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
     (state_path.parent / "judgment.json").write_text("{}", encoding="utf-8")
     expect = playwright.async_api.expect
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        if failure_host is not None:
+
+            async def add_host(route: playwright.async_api.Route) -> None:
+                response = await route.fetch()
+                await route.fulfill(response=response, json={**await response.json(), "host": failure_host})
+
+            await page.route("**/api/process-loop/status", add_host)
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         actions = _summary_value(page.locator("#process-loop-status"), "要打ち手")
         await expect(actions).to_contain_text("オーケストレーターの起動の失敗（")
         await expect(actions).to_contain_text(
             "agy: agy CLI failed）：atk agents listで管理サービスが応答するかと、理由のengineを使えるかを確かめる"
         )
+        if failure_host is not None:
+            await expect(actions).to_contain_text(f"{failure_host} で atk wi process-loop logs")
         # 通知の上限前の失敗は自動の試し直しで解けることが多いため出さない。  # pyfltr: allow-comment
         await expect(actions).not_to_contain_text("オーケストレーターへの送信")
         await expect(actions).not_to_contain_text("send_failed")
@@ -453,7 +463,9 @@ async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
             if width == 390:
                 assert len(lines) > 2, lines
             if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-                await page.screenshot(path=pathlib.Path(directory) / f"process-loop-diagnostic-{width}.png")
+                await page.screenshot(
+                    path=pathlib.Path(directory) / f"process-loop-diagnostic-{failure_host or 'local'}-{width}.png"
+                )
         await page.locator("#process-loop-status-details summary").click()
         details = page.locator("#process-loop-status-values")
         diagnostics = details.locator("dt").get_by_text("次の点検で確認", exact=True).locator("xpath=following-sibling::dd[1]")
