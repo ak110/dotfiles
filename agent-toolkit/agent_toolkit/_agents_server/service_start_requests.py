@@ -17,7 +17,11 @@ from agent_toolkit._agents_server.input_validation import validate_cwd
 from agent_toolkit._agents_server.launch_requests import REJECTED_START_VALUE
 from agent_toolkit._agents_server.mcp_transport import AgentsServerMCP
 from agent_toolkit._agents_server.service_transport import process_alive
-from agent_toolkit._agents_server.session_errors import START_FAILURE_KEY
+from agent_toolkit._agents_server.session_errors import (
+    START_FAILURE_KEY,
+    START_NOT_CREATED_EXCEPTION_KEY,
+    START_NOT_CREATED_KEY,
+)
 from agent_toolkit._agents_server.shared_roots import valid_session_id
 from agent_toolkit._common import agents_server_tools, file_lock, session_registry
 from agent_toolkit._common.atomic_file import atomic_write
@@ -25,10 +29,22 @@ from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.next_action import ActionableError
 
 _LOG = logging.getLogger(__name__)
-_USE_SAME_ID = "同じ要求IDで`start_status`を照会する。成否不明の要求を別のIDで起動し直さない"
+_USE_SAME_ID = "同じ要求IDで`start_status`を照会する。pending・unknownの間は別のIDで起動し直さない"
 _HANDOFF_PREFIX = "handoff-"
 HANDOFF_FAILED = "後任を起動できませんでした"
 _HANDOFF_ABANDONED = "起動の処理が打ち切られた（後任のsessionは作られていない）"
+
+
+def pre_start_failure(error: Exception, *, stage: str) -> CallToolResult:
+    reason = error.message if isinstance(error, ActionableError) else str(error)
+    diagnostic = f"担当の起動処理を呼ぶ前に失敗しました: stage={stage} ({type(error).__name__})"
+    if reason:
+        diagnostic += f": {redact_secrets(reason)}"
+    return CallToolResult(
+        content=[TextContent(type="text", text=diagnostic)],
+        is_error=True,
+        structured_content={START_NOT_CREATED_KEY: stage},
+    )
 
 
 def handoff_failure_diagnostics(response: dict[str, Any]) -> list[str]:
@@ -373,14 +389,20 @@ class StartRequests:
         try:
             result = await start(params)
             if isinstance(result, CallToolResult) and result.is_error:
-                record = {
-                    **record,
-                    "state": "failed",
-                    "diagnostics": [item.text for item in result.content if isinstance(item, TextContent)],
-                }
-                failure = (result.structured_content or {}).get(START_FAILURE_KEY)
-                if isinstance(failure, dict):
-                    record[START_FAILURE_KEY] = failure
+                detail = result.structured_content or {}
+                if isinstance((stage := detail.get(START_NOT_CREATED_KEY)), str) and stage:
+                    diagnostics = [item.text for item in result.content if isinstance(item, TextContent)]
+                    if isinstance(exception_name := detail.get(START_NOT_CREATED_EXCEPTION_KEY), str):
+                        diagnostics = [f"stage={stage} ({exception_name}): {item}" for item in diagnostics]
+                    record = {
+                        **record,
+                        "state": "failed",
+                        "diagnostics": diagnostics,
+                    }
+                    if isinstance(failure := detail.get(START_FAILURE_KEY), dict):
+                        record[START_FAILURE_KEY] = failure
+                else:
+                    record = {**record, "state": "unknown"}
             elif isinstance(result, CallToolResult) and (data := result.structured_content) and data.get("session_id"):
                 record = {**record, "state": "started", "result": data}
             else:
@@ -499,6 +521,7 @@ def register_start_request_tools(mcp: AgentsServerMCP) -> None:
         description=(
             "同じ会話の起動結果を照会する。request_statusはnot_found、pending、started、failed、unknownのいずれか。"
             "startedならstartと同じsession_idとroot_session_id（ある場合）を終了待機へ渡す。"
+            "新規起動はfailedの診断を解消してから新しいIDで再試行できる。pendingやunknownの間は再発行しない。"
         ),
         annotations=ToolAnnotations(read_only_hint=True),
         structured_output=True,

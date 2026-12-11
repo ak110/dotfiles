@@ -3,7 +3,7 @@ import threading
 import uuid
 
 import pytest
-from mcp.types import CallToolRequestParams, CallToolResult, TextContent
+from mcp.types import CallToolRequestParams, CallToolResult
 
 from agent_toolkit._agents_server import manager_start, service_start_requests, session_handoff
 from agent_toolkit._common import session_registry
@@ -275,7 +275,7 @@ async def test_lost_start_receipt_can_be_queried_without_second_start(tmp_path, 
         await release.wait()
         if started:
             return CallToolResult(content=[], structured_content={"session_id": "child", "root_session_id": "root"})
-        return CallToolResult(content=[TextContent(type="text", text="起動しませんでした")], is_error=True)
+        return service_start_requests.pre_start_failure(ValueError("起動しませんでした"), stage="caller_scope")
 
     request_id = str(uuid.uuid4())
     query = CallToolRequestParams(name="start_status", arguments={"request_id": request_id})
@@ -321,7 +321,7 @@ async def test_lost_start_receipt_can_be_queried_without_second_start(tmp_path, 
             assert result["root_session_id"] == "root"
         else:
             assert result["request_status"] == "failed"
-            assert result["diagnostics"] == ["起動しませんでした"]
+            assert "stage=caller_scope" in result["diagnostics"][0]
     finally:
         await requests.close()
 

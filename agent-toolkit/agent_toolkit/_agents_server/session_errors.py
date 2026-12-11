@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import typing
 
@@ -54,10 +55,40 @@ START_FAILURE_KINDS = ("no_candidates", "quota_exhausted", "unavailable")
 """
 
 
+START_NOT_CREATED_KEY = "start_not_created"
+START_NOT_CREATED_EXCEPTION_KEY = "start_not_created_exception"
+
+
+def mark_start_not_created(error: BaseException, stage: str) -> None:
+    setattr(error, START_NOT_CREATED_KEY, stage)
+
+
+@contextlib.contextmanager
+def confirm_before_creation(stage: str) -> typing.Generator[None]:
+    try:
+        yield
+    except Exception as error:
+        mark_start_not_created(error, stage)
+        raise
+
+
+def start_not_created_evidence(error: BaseException | None) -> tuple[str, str] | None:
+    seen: set[int] = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        value = getattr(error, START_NOT_CREATED_KEY, None)
+        if isinstance(value, str) and value:
+            return value, type(error).__name__
+        error = error.__cause__
+    return None
+
+
 def attach_start_failure(error: BaseException, kind: str, excluded: list[dict[str, typing.Any]]) -> BaseException:
     if kind not in START_FAILURE_KINDS:
         raise ValueError(kind)
     setattr(error, START_FAILURE_KEY, {"kind": kind, "excluded": excluded})
+    if kind == "no_candidates":
+        mark_start_not_created(error, "candidate_resolution")
     return error
 
 
