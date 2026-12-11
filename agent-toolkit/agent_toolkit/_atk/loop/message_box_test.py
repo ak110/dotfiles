@@ -14,6 +14,7 @@ import pytest
 from agent_toolkit._atk.loop import cli, message_box, runner, supervisor_inbox, supervisor_lines
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
+from agent_toolkit._atk.wi import lease
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.message_box_support import clone
@@ -43,13 +44,17 @@ class Host:
         self.monkeypatch.setenv(_private_notes.PRIVATE_NOTES_ENV, str(self.notes))
         parser = argparse.ArgumentParser(exit_on_error=False)
         cli.build_tell_parser(parser)
-        code = cli.cmd_tell(parser.parse_args(list(argv)), self.root)
+        with self.monkeypatch.context() as patch:
+            patch.setattr(lease, "host_name", lambda: self.name)
+            code = cli.cmd_tell(parser.parse_args(list(argv)), self.root)
         captured = self.capsys.readouterr()
         return code, captured.out + captured.err
 
     def start(self) -> sv.Supervisor:
         self.supervisor = sv.Supervisor(self.directory, self.ops, box=self.notes)
-        self.supervisor.step(NOW, "gen-1")
+        with self.monkeypatch.context() as patch:
+            patch.setattr(lease, "host_name", lambda: self.name)
+            self.supervisor.step(NOW, "gen-1")
         return self.supervisor
 
     def deliver(self, at: float) -> str | None:
@@ -59,7 +64,9 @@ class Host:
         assert orchestrator is not None
         self.ops.status[orchestrator] = "completed"
         count = len(self.ops.sent)
-        self.supervisor.step(at, "gen-1")
+        with self.monkeypatch.context() as patch:
+            patch.setattr(lease, "host_name", lambda: self.name)
+            self.supervisor.step(at, "gen-1")
         return self.ops.sent[-1][1] if len(self.ops.sent) > count else None
 
 
@@ -112,6 +119,7 @@ def test_a_message_from_another_host_reaches_exactly_one_of_two_supervisors(host
     assert winner.supervisor is not None
     code, out = sender.tell("--status", sent)
     assert code == 0 and "配達の印あり" in out and winner.supervisor.supervisor_id in out
+    assert f"{winner.name}のスーパーバイザー" in out
 
 
 def test_release_and_replace_from_another_host_are_delivered_once(hosts) -> None:

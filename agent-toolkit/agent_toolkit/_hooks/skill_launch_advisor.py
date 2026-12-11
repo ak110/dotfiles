@@ -23,12 +23,12 @@ import os
 import pathlib
 import re
 
-from agent_toolkit._common.correction_evidence import classified, latest_turn, unquoted_lines
 from agent_toolkit._common.session_conversation_rows import CORRECTION_CATEGORY
 lazy from agent_toolkit._common import full_reads, transcript
 lazy from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 lazy from agent_toolkit._common.bash_invocations import atk_advisory_tokens, extract_bash_effects
 lazy from agent_toolkit._common.claude_turn import latest_human_turn_context
+lazy from agent_toolkit._common.correction_evidence import classified, latest_turn, unquoted_lines
 lazy from agent_toolkit._common.json_lines import split_lines
 lazy from agent_toolkit._common.session_conversation_rows import interpretation_categories
 lazy from agent_toolkit._common.session_state import read_state, update_state
