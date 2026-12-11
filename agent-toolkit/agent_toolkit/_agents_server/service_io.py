@@ -14,7 +14,12 @@ from typing import Any
 import psutil
 
 from agent_toolkit._agents_server import codex_quota, service_rpc, service_transport, service_wire
-from agent_toolkit._agents_server.codex_protocol import AppServerError, JsonRpcResponseError, TurnStartNotSentError
+from agent_toolkit._agents_server.codex_protocol import (
+    AppServerError,
+    JsonRpcResponseError,
+    RequestNotSentError,
+    TurnStartNotSentError,
+)
 from agent_toolkit._agents_server.service_resources import ResourceBroker, ResourceCallNotStarted
 from agent_toolkit._common import codex_fast_mode, process_tree
 
@@ -226,6 +231,8 @@ class CodexResource:
                 return {"result": value, "service_tier": sent_tier()}
             except TurnStartNotSentError:
                 return {"turn_start_not_sent": True}
+            except RequestNotSentError as error:
+                return {"request_not_sent": str(error)}
             except JsonRpcResponseError as error:
                 return {
                     "response_error": {"method": method, "code": error.code, "message": str(error), "data": error.data},
@@ -379,6 +386,8 @@ class CodexResource:
                 raise TurnStartNotSentError("管理サービスはturn/startの資源操作を開始しなかった") from error
             if method == "turn/start" and response.get("turn_start_not_sent") is True:
                 raise TurnStartNotSentError("中継はApp Serverへの書き込みを開始しなかった")
+            if isinstance(not_sent := response.get("request_not_sent"), str):
+                raise RequestNotSentError(not_sent)
             if ticket is not None:
                 self.record_sent(ticket, response.get("service_tier"))
             if error := response.get("response_error"):

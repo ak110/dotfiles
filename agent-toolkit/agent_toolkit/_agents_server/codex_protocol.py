@@ -80,7 +80,11 @@ class JsonRpcResponseError(AppServerError):
         )
 
 
-class TurnStartNotSentError(AppServerError):
+class RequestNotSentError(AppServerError):
+    """App Serverへ要求を書き込む前の検査で失敗した（相手は要求を受け取っていない）。  pyfltr: allow-comment"""
+
+
+class TurnStartNotSentError(RequestNotSentError):
     pass
 
 

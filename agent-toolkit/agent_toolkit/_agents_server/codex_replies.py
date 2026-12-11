@@ -273,7 +273,7 @@ class CodexRepliesMixin:
                     return "reply_failed", session.public_status(), None
             writer_session_id = self._writer_session_ids.get(session.session_id)
             if not switched:
-                writer_session_id = await self._resume_thread(session, client, writer_session_id)
+                client, writer_session_id = await self._resume_thread_reconnecting(session, client)
             if writer_session_id is not None:
                 self._writer_session_ids[session.session_id] = writer_session_id
         except asyncio.CancelledError:

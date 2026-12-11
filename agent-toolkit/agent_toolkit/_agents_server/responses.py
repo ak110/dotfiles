@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import datetime
 import json
 import logging
@@ -33,6 +34,10 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.runtime_identity import distinct_identities
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
+ABANDONED_RESUME: contextvars.ContextVar[tuple[PendingResume, int] | None] = contextvars.ContextVar(
+    "abandoned_resume", default=None
+)
+"""呼び出し元が待たずに去った再開と、その要求の番号。配送台帳を再開の終了時に確定するために渡す。  pyfltr: allow-comment"""
 
 
 def observed_session_identity(session_id: str) -> dict[str, str] | None:
@@ -178,6 +183,8 @@ def public_send_message_response(response: Mapping[str, Any], *, recipient: str 
         )
     if response.get("notices"):
         public["notices"] = [result_projection.public_notice(notice) for notice in response["notices"]]
+    if response.get("delivery_evidence"):
+        public["delivery_evidence"] = response["delivery_evidence"]
     next_action = REPLY_NEXT_ACTIONS.get(response["delivery"])
     error = response.get("error")
     if (
@@ -453,6 +460,7 @@ class ManagerResponses(manager_base.ManagerBase):
             session = await asyncio.shield(pending.task)
         except asyncio.CancelledError:
             pending.prompt.cancel(ticket)
+            ABANDONED_RESUME.set((pending, ticket))
             raise
         delivery = pending.delivery
         response: dict[str, Any] = {"delivery": delivery, "label": session.label}

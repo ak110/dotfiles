@@ -28,6 +28,8 @@ from agent_toolkit._agents_server.codex_protocol import (
     DEFAULT_WAIT_TIMEOUT,
     AppServerError,
     JsonRpcResponseError,
+    RequestNotSentError,
+    _client_pid,
     redact_diagnostic,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
@@ -138,6 +140,30 @@ class CodexConnectionsMixin:
         finally:
             self._resume_close_events.pop(thread_id, None)
 
+    async def _resume_thread_reconnecting(
+        self: CodexManager, session: SessionState, client: Any, handoff_prompt: str = ""
+    ) -> tuple[Any, str | None]:
+        """保持した接続で会話を再開し、書き込む前の検査で失敗した時だけ新しい接続で1回やり直す。
+
+        書き込む前の失敗は相手が再開の要求を受け取っていないことを示すため、同じ会話を重ねずにやり直せる。
+        書込所有の衝突、互換性の不一致、送出後の失敗はやり直さず、そのまま送出する。  pyfltr: allow-comment
+        """
+        writer_session_id = self._writer_session_ids.get(session.session_id)
+        try:
+            return client, await self._resume_thread(session, client, writer_session_id)
+        except RequestNotSentError as error:
+            if session.turn_start_sent:
+                raise
+            _LOG.warning(
+                "保持したCodex接続が送出前に失敗したため、新しい接続で再開をやり直します: session=%s error=%s",
+                session.session_id,
+                error,
+            )
+        await self._release_owned_client(session.session_id)
+        client = await self._acquire_owned_client(session.session_id, session.launch_kind, handoff_prompt)
+        await session.attach_executor_async(_client_pid(client))
+        return client, await self._resume_thread(session, client, writer_session_id)
+
     async def _resume_thread(
         self: CodexManager,
         session: SessionState,
@@ -154,6 +180,8 @@ class CodexConnectionsMixin:
         selection = await self._apply_connection_order(session, client)
         try:
             target = await self._compatible_resume_provider(session, client)
+        except RequestNotSentError:
+            raise
         except (AppServerError, TimeoutError, OSError) as error:
             raise codex_resume_state.IncompatibleResumeError(
                 "Codexの再開条件を取得できず、再開先との状態互換性を確認できない"

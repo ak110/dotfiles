@@ -34,6 +34,7 @@ from agent_toolkit._agents_server.file_operations import finish_task, run_file_o
 from agent_toolkit._agents_server.input_validation import validate_prompt
 from agent_toolkit._agents_server.launch_requests import wrap_delivery_body
 from agent_toolkit._agents_server.launch_requests_preflight import require_working_directory
+from agent_toolkit._agents_server.manager_base import PendingResume
 from agent_toolkit._agents_server.service_forward_delivery import DEFAULT_SEND_MESSAGE_TIMEOUT
 from agent_toolkit._agents_server.session_errors import (
     KILL_NOT_DELIVERED_NEXT_ACTION,
@@ -51,6 +52,7 @@ from agent_toolkit._agents_server.state_publication import (
     remove_terminal_listener,
     remove_touch_listener,
 )
+from agent_toolkit._agents_server.state_resume import TicketOutcome
 from agent_toolkit._common import (
     delivery_class,
     process_tree,
@@ -294,9 +296,13 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
             supplement=supplement,
             cwd=current.cwd if current is not None else "",
         )
-        if delivery_id is not None and (known := self._deliveries().known(session_id, delivery_id)) is not None:
+        if (
+            delivery_id is not None
+            and (known := self._deliveries().known(session_id, delivery_id)) is not None
+            and known != "not_delivered"
+        ):
             # 既知の配送IDには続行や後任の判定より先に答える（受理済みの指示を後任へ重ねない）。  # pyfltr: allow-comment
-            return self._known_delivery(known, current)
+            return self._known_delivery(known, current, session_id, delivery_id)
         if current is not None and pending is None:
             handoff = await self._continuation_handoff_reason(current, new_assignment=new_assignment)
             if handoff is not None:
@@ -315,24 +321,31 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
             validate_prompt(delivery_prompt)
             known = self._deliveries().reserve(session_id, delivery_id, attempt=attempt)
             if known is not None:
-                return self._known_delivery(known, current)
+                return self._known_delivery(known, current, session_id, delivery_id)
+        abandoned_token = responses.ABANDONED_RESUME.set(None)
         try:
             response = await self._deliver_message(session_id, delivery_prompt)
         except asyncio.CancelledError:
             session = self.sessions.get(session_id)
-            if (
-                delivery_id is not None
-                and attempt is not None
-                and session is not None
-                and session.engine == "codex"
-                and session.turn_start_ambiguous
-            ):
-                self._deliveries().settle(session_id, delivery_id, "reply_ambiguous", attempt=attempt)
+            if delivery_id is not None and attempt is not None:
+                if session is not None and session.engine == "codex" and session.turn_start_ambiguous:
+                    self._deliveries().settle(
+                        session_id,
+                        delivery_id,
+                        "reply_ambiguous",
+                        attempt=attempt,
+                        stage="after_send",
+                        reason="turn/startを送出した後に応答を失い、受理を照合できなかった",
+                    )
+                elif (abandoned := responses.ABANDONED_RESUME.get()) is not None:
+                    self._settle_when_resume_ends(session_id, delivery_id, attempt, *abandoned)
             raise
         except manager_resume.ResumeClaimBusy, _InterruptBeforeDelivery:
             if delivery_id is not None and attempt is not None:
                 self._deliveries().not_delivered(session_id, delivery_id, attempt)
             raise
+        finally:
+            responses.ABANDONED_RESUME.reset(abandoned_token)
         if delivery_id is not None:
             self._deliveries().settle(session_id, delivery_id, response["delivery"], attempt=attempt)
         _REPLY_AT_TIMEOUT.set({key: response[key] for key in ("delivery", "label", "error") if key in response})
@@ -361,11 +374,47 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
             response["previous_result"] = dict(previous)
         return self._deliver_notices(response, notices)
 
-    @staticmethod
-    def _known_delivery(known: str, current: SessionState | SessionResumeState | None) -> dict[str, Any]:
+    def _settle_when_resume_ends(
+        self, session_id: str, delivery_id: str, attempt: str, pending: PendingResume, ticket: int
+    ) -> None:
+        """呼び出し元が去った追送の配送台帳を、残った再開で要求の扱いが決まった時に確定する。  pyfltr: allow-comment"""
+
+        def settle(outcome: TicketOutcome) -> None:
+            session = self.sessions.get(session_id)
+            if outcome == "delivered":
+                delivery, stage, reason = "reply_started", "accepted", "turn/startの受理を確認した"
+            elif outcome == "withdrawn":
+                delivery, stage = "not_delivered", "before_send"
+                reason = "呼び出し元が去った時点で、この指示のturn/startを始めていない"
+            elif session is not None and session.engine == "codex" and not session.codex_start_requested:
+                delivery, stage, reason = "not_delivered", "before_send", "この指示のturn/startを送出する前に再開が止まった"
+            else:
+                delivery, stage, reason = (
+                    "reply_ambiguous",
+                    "after_send",
+                    "turn/startの送出を否定できず、受理も確認できなかった",
+                )
+            try:
+                self._deliveries().settle(session_id, delivery_id, delivery, attempt=attempt, stage=stage, reason=reason)
+            except (OSError, TimeoutError, ValueError) as error:
+                _LOG.warning(
+                    "呼び出し元が去った追送の配送台帳を確定できませんでした: session_id=%s error=%s。"
+                    "台帳は予約のまま残り、同じ配送IDの再送は結果不明として止まる",
+                    session_id,
+                    error,
+                )
+
+        pending.prompt.watch(ticket, settle)
+
+    def _known_delivery(
+        self, known: str, current: SessionState | SessionResumeState | None, session_id: str, delivery_id: str
+    ) -> dict[str, Any]:
         # 確定済みは配送しない。予約のままか結果不明のIDも、成否を照合できないので配送しない。  # pyfltr: allow-comment
         label = current.label if current is not None else None
-        return {"delivery": "reply_duplicate" if known == "accepted" else "reply_ambiguous", "label": label}
+        response: dict[str, Any] = {"delivery": "reply_duplicate" if known == "accepted" else "reply_ambiguous", "label": label}
+        if evidence := self._deliveries().evidence(session_id, delivery_id):
+            response["delivery_evidence"] = {"mark": known, **evidence}
+        return response
 
     async def _continuation_handoff_reason(
         self, current: SessionState | SessionResumeState, *, new_assignment: bool

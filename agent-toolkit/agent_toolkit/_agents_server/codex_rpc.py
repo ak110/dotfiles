@@ -28,6 +28,7 @@ from agent_toolkit._agents_server.codex_mcp_recovery import McpRecovery
 from agent_toolkit._agents_server.codex_protocol import (
     AppServerError,
     JsonRpcResponseError,
+    RequestNotSentError,
     ResourceReleaseError,
     TurnStartNotSentError,
     _as_text,
@@ -277,7 +278,7 @@ class JsonRpcProcess:
         before_send: Callable[[], contextlib.AbstractContextManager[None]] | None = None,
         quota_stamps: list[codex_quota.Position] | None = None,
     ) -> dict[str, Any]:
-        error_type = TurnStartNotSentError if method == "turn/start" else AppServerError
+        error_type = TurnStartNotSentError if method == "turn/start" else RequestNotSentError
         if self.process is None or self.process.stdin is None:
             raise error_type("Codex App Server is not running")
         if self._closed or self._reader_failure is not None:
@@ -321,7 +322,7 @@ class JsonRpcProcess:
     async def _send(
         self, message: dict[str, Any], *, before_send: Callable[[], contextlib.AbstractContextManager[None]] | None = None
     ) -> None:
-        error_type = TurnStartNotSentError if message.get("method") == "turn/start" else AppServerError
+        error_type = TurnStartNotSentError if message.get("method") == "turn/start" else RequestNotSentError
         if self.process is None or self.process.stdin is None or self._closed:
             raise error_type("Codex App Server stdin is unavailable")
         async with self._write_lock:
@@ -332,7 +333,7 @@ class JsonRpcProcess:
                     try:
                         encoded = (json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
                     except (TypeError, ValueError) as exc:
-                        if error_type is AppServerError:
+                        if error_type is not TurnStartNotSentError:
                             raise
                         raise TurnStartNotSentError("turn/start could not be encoded") from exc
                     self.process.stdin.write(encoded)

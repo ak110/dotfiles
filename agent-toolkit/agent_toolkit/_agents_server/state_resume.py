@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionState
 
 ResumeDelivery = Literal["reply_started", "reply_failed", "reply_ambiguous"]
+TicketOutcome = Literal["delivered", "withdrawn", "interrupted"]
 
 
 def utc_now() -> str:
@@ -35,6 +36,9 @@ class ResumePrompt:
         self._changed = asyncio.Event()
         self._closed = False
         self._delivery: ResumeDelivery | None = None
+        self._sending: int | None = None
+        self._outcomes: dict[int, TicketOutcome] = {}
+        self._watchers: dict[int, list[Callable[[TicketOutcome], None]]] = {}
         self.context: ContextPrefix | None = None
         self.deliveries = ContextDeliveries()
 
@@ -47,6 +51,28 @@ class ResumePrompt:
         if self._delivery is not None and self._delivery != delivery:
             raise RuntimeError("再開要求の配送結果は確定済みです")
         self._delivery = delivery
+
+    def ticket_outcome(self, ticket: int) -> TicketOutcome | None:
+        """要求の扱いの結果を返す。
+
+        送出を始める前に取り下げた（`withdrawn`）、送出を始めたが届いたと確かめられなかった（`interrupted`）、
+        届いた（`delivered`）のいずれか。  pyfltr: allow-comment
+        """
+        return self._outcomes.get(ticket)
+
+    def watch(self, ticket: int, callback: Callable[[TicketOutcome], None]) -> None:
+        """要求の扱いが決まった時に一度だけ呼ぶ。既に決まっていればすぐに呼ぶ。  pyfltr: allow-comment"""
+        if (outcome := self._outcomes.get(ticket)) is not None:
+            callback(outcome)
+            return
+        self._watchers.setdefault(ticket, []).append(callback)
+
+    def _settle(self, ticket: int, outcome: TicketOutcome) -> None:
+        if ticket in self._outcomes:
+            return
+        self._outcomes[ticket] = outcome
+        for callback in self._watchers.pop(ticket, ()):
+            callback(outcome)
 
     @property
     def initial_ticket(self) -> int:
@@ -68,6 +94,8 @@ class ResumePrompt:
         current = self._current
         if current is None or current[0] != ticket:
             return
+        if self._sending != ticket:
+            self._settle(ticket, "withdrawn")
         self._current = None
         current[2].set()
         self._signal_change()
@@ -77,6 +105,8 @@ class ResumePrompt:
         current = self._current
         self._current = None
         if current is not None:
+            if self._sending != current[0]:
+                self._settle(current[0], "withdrawn")
             current[2].set()
         self._signal_change()
 
@@ -90,6 +120,7 @@ class ResumePrompt:
                 await changed.wait()
                 continue
             ticket, prompt, cancelled = current
+            self._sending = ticket
             delivery_task = asyncio.create_task(sender(self.context.apply(prompt) if self.context is not None else prompt))
             cancellation_task = asyncio.create_task(cancelled.wait())
             try:
@@ -98,14 +129,22 @@ class ResumePrompt:
                     return_when=asyncio.FIRST_COMPLETED,
                 )
             except BaseException:
+                self._sending = None
+                self._settle(ticket, "interrupted")
                 delivery_task.cancel()
                 cancellation_task.cancel()
                 await asyncio.gather(delivery_task, cancellation_task, return_exceptions=True)
                 raise
+            self._sending = None
             if delivery_task in done:
                 cancellation_task.cancel()
                 await asyncio.gather(cancellation_task, return_exceptions=True)
-                await delivery_task
+                try:
+                    await delivery_task
+                except BaseException:
+                    self._settle(ticket, "interrupted")
+                    raise
+                self._settle(ticket, "delivered")
                 if self.context is not None:
                     self.deliveries.record(self.context)
                 self.record_delivery("reply_started")
@@ -114,6 +153,7 @@ class ResumePrompt:
                 self._closed = True
                 self._signal_change()
                 return
+            self._settle(ticket, "interrupted")
             delivery_task.cancel()
             await asyncio.gather(delivery_task, return_exceptions=True)
 
