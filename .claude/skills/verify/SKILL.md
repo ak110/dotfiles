@@ -54,10 +54,14 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
 1. `git init <S>/target`でリポジトリを作り、ファイルを1つ加えて初回のcommitを作る。
 2. originは対象の識別だけに使う実在しないURLで加える（`git -C <S>/target remote add origin https://github.com/example/verify`）。
 3. 外部のGit通信を`git -C <S>/target config protocol.allow never`と`git -C <S>/target config protocol.file.allow always`で止める。
-4. `--target-branch`を渡さず、系統も登録しない。
-   系統があると`atk wi add`はHEADではなく`refs/remotes/origin/<系統>`を読み、その取得（`fetch origin`）は識別用のURLへ向かって失敗する。
-   `remote.origin.pushurl`はpush先だけを変え、取得先は変えないため、この試行には使わない。
-5. 投入後、`<S>/notes-remote.git`に届いたWIの保存本文で、`target_repo`が識別用の値（`github.com/example/verify`）、`target_commit`が`git -C <S>/target rev-parse HEAD`と一致することを確かめる。
+4. HEADを読む試行では`--target-branch`を渡さず、系統も登録しない。
+   系統があると`atk wi add`はHEADではなく`refs/remotes/origin/<系統>`を読む。
+5. 対象のGitへ送信が要る操作は、識別用のoriginのURLを変えずに`git -C <S>/target config remote.origin.pushurl <S>/target.git`で試行内の裸のリポジトリへ向ける。
+   取得（`fetch`、`ls-remote`）は識別用のURLへ向かって通信の制限で失敗し、`git remote get-url`は`url.<base>.insteadOf`の書き換えを反映して識別子を変えるため、取得先は試行内へ移せない。
+   系統の登録（`atk config repos add --branches`）は`ls-remote origin`を使うため、系統を使う試行はこの隔離では行わず、HEADの試行に限る。
+6. 投入の成功は`<S>/private-notes`への保存を示し、送り先への同期の到達は別に確かめる。
+   `git -C <S>/notes-remote.git log`に投入のcommitが届いていれば、その保存本文で`target_repo`が識別用の値（`github.com/example/verify`）、`target_commit`が試行に使ったrevision（HEADなら`git -C <S>/target rev-parse HEAD`）と一致することを確かめる。
+   届いていなければ同期は未到達として記録し、`<S>/private-notes`の保存本文の照合を投入の結果とする。
 
 private-notesの同期先は「起動」で作った`<S>/notes-remote.git`のままとし、外向きの取得や公開を前提にしない。
 原稿は`<S>/work`へ書いて`--body-file`で渡す。
