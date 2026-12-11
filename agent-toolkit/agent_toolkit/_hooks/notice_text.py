@@ -69,10 +69,10 @@ RECURRENCE_REVIEW_NOT_STARTED = NoticeText(
     "`agent-toolkit:delegate/roles/recurrence-review.parent.md`で検収の担当を起動し、指摘を直してから報告し直してください。",
 )
 INTAKE_REQUEST_NOT_STARTED = NoticeText(
-    "作業`add-awi-by-user`の起動入力にURLがあるが、`agent-toolkit:intake-request`の起動を確認できないまま"
+    "作業`add-awi-by-user`の起動後に、`agent-toolkit:intake-request`の起動を確認できないまま"
     "`atk wi add`を実行しようとしている。",
-    "`agent-toolkit:intake-request`を起動し、外部資料の主張を既存の仕組みと品質・費用・時間で比べて方針を組んでから"
-    "保存してください。",
+    "エージェントは`agent-toolkit:intake-request`を起動し、ユーザーの便益から方針と範囲を確かめてください。"
+    "保存済みなら本文を読み戻して必要な箇所を直し、未保存なら見直した原稿を保存してください。",
 )
 
 # タスク起動と発話  # pyfltr: allow-comment
@@ -95,6 +95,10 @@ _INTAKE_BOUNDARY = (
 
 # 実行の停止と進捗の報告  # pyfltr: allow-comment
 INTAKE_PROMPT = NoticeText("作業は `add-awi-by-user` です。この発話に変更の依頼があれば、" + _INTAKE_BOUNDARY)
+INTAKE_PROMPT_START_REQUEST = NoticeText(
+    INTAKE_PROMPT.body,
+    "依頼の方針を組む前に`agent-toolkit:intake-request`を起動してください。",
+)
 CLOCK_MASKED_TIME = NoticeText(
     "時刻の一部が伏せ字になっている。観測値か推定と分かる時間帯を示す。",
     "根拠とする時計の出力を確かめてください。",

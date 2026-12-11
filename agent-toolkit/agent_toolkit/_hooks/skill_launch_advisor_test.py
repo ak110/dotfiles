@@ -316,18 +316,57 @@ def test_root_cause_and_correction_notices_do_not_share_one_operation(
 
 
 _URL_PROMPT = "/add-awi-by-user https://x.com/example/status/1 の主張を取り込むAWIを作って"
+_LOCAL_PROMPT = "/add-awi-by-user 発話だけの要求をAWIにして"
 _ADD = {"command": "atk wi add --dry-run --source=add-awi-by-user draft.md"}
 
 
-def test_external_material_without_intake_request_warns_once_per_launch(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("prompt", [_URL_PROMPT, _LOCAL_PROMPT])
+def test_missing_intake_request_warns_once_per_launch(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, prompt: str
 ) -> None:
     case = Case(tmp_path, monkeypatch)
-    case.launch(_URL_PROMPT, "add-awi-by-user")
+    case.launch(prompt, "add-awi-by-user")
     assert _count(case.pre("Bash", _ADD), _INTAKE) == 1
     assert _count(case.pre("Bash", {"command": "atk wi add draft.md"}), _INTAKE) == 0
-    case.launch(_URL_PROMPT + "（2件目）", "add-awi-by-user")
+    case.launch(prompt + "（2件目）", "add-awi-by-user")
     assert _count(case.pre("Bash", _ADD), _INTAKE) == 1
+
+
+@pytest.mark.parametrize("launcher", ["/opt/atk", "A=/opt/atk; $A", 'A=/opt/atk; "$A"'])
+def test_intake_notice_detects_known_bash_launcher(tmp_path, monkeypatch, launcher):
+    case = Case(tmp_path, monkeypatch)
+    case.launch(_LOCAL_PROMPT, "add-awi-by-user")
+    result = _run({**case.base(), "tool_name": "Bash", "tool_input": {"command": f"{launcher} wi add --dry-run draft.md"}}, {})
+    assert result.returncode == 0 and not result.stderr
+    output = json.loads(result.stdout)
+    hook_output = output["hookSpecificOutput"]
+    assert hook_output.get("permissionDecision") != "deny"
+    assert _count(hook_output["additionalContext"], _INTAKE) == 1
+    for message in (hook_output["additionalContext"], output["systemMessage"]):
+        assert "エージェントは`agent-toolkit:intake-request`を起動" in message
+
+
+def test_prompt_requests_intake_only_until_skill_is_started(tmp_path, monkeypatch):
+    case = Case(tmp_path, monkeypatch)
+    case.launch(_LOCAL_PROMPT, "add-awi-by-user")
+    needed = "依頼の方針を組む前に"
+
+    def prompt(text):
+        result = _run_hook_in_process(
+            "user_prompt_submit",
+            {
+                **case.base(),
+                "hook_event_name": "UserPromptSubmit",
+                "prompt": text,
+            },
+            {},
+        )
+        assert result.returncode == 0
+        return result.stdout
+
+    assert needed in prompt("これも対象に入れて")
+    case.start_skill("agent-toolkit:intake-request")
+    assert needed not in prompt("こちらは既存のままで")
 
 
 @pytest.mark.parametrize("route", ["skill", "repl_skill", "codex_read"])
@@ -356,14 +395,15 @@ def test_intake_request_before_the_launch_does_not_count(tmp_path: pathlib.Path,
 @pytest.mark.parametrize(
     ("prompt", "work", "command"),
     [
-        ("/add-awi-by-user 発話だけの要求をAWIにして", "add-awi-by-user", _ADD["command"]),
+        (_LOCAL_PROMPT, "add-awi-by-user", "if false; then A=/x/atk; fi; $A wi add draft.md"),
+        (_LOCAL_PROMPT, "add-awi-by-user", "A=/x/atk; A=/x/other; $A wi add draft.md"),
         (_URL_PROMPT.replace("add-awi-by-user", "implement"), "implement", _ADD["command"]),
         (_URL_PROMPT, "add-awi-by-user", "atk wi list"),
         (_URL_PROMPT, "add-awi-by-user", "atk wi add --help"),
         (_URL_PROMPT, "add-awi-by-user", "echo atk wi add"),
     ],
 )
-def test_intake_notice_requires_external_material_named_work_and_wi_add(
+def test_intake_notice_requires_named_work_and_known_wi_add(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, prompt: str, work: str, command: str
 ) -> None:
     case = Case(tmp_path, monkeypatch)

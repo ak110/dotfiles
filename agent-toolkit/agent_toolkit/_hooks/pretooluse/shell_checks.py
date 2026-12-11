@@ -9,12 +9,13 @@ lazy from collections.abc import Sequence
 
 lazy from agent_toolkit._common import wait_schedule
 lazy from agent_toolkit._common.bash_invocations import (
+    atk_advisory_tokens,
+    extract_bash_effects,
     extract_bash_invocations,
     heredoc_command_substitutions,
     is_read_predicate,
 )
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
-lazy from agent_toolkit._common.shell_tokens import is_atk_command
 lazy from agent_toolkit._hooks.notice import _WARN_TAG
 lazy from agent_toolkit._hooks.notice_render import atk_output_loss, blocked_unquoted_heredoc, git_bash_path, unquoted_heredoc
 lazy from agent_toolkit._hooks.notice_text import SHELL_READ_DROPS_ERRORS
@@ -99,9 +100,9 @@ def _check_bash_atk_output_loss(command: str) -> str | None:
     引数やheredoc本文のリテラル、未知の実行位置は判定せず、ホストが管理する背景実行は通す。
     保存結果や状態の再照会で受領を回復できる手順支援のため、警告とする。
     """
-    for invocation in extract_bash_invocations(command):
-        tokens = invocation.segment.tokens
-        if not invocation.segment.resolved or not is_atk_command(tokens):
+    for invocation in extract_bash_effects(command):
+        tokens = atk_advisory_tokens(invocation)
+        if not tokens:
             continue
         is_wait = tokens[1:3] == ("agents", "wait")
         shell_background = is_wait and invocation.background

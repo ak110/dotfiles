@@ -9,7 +9,7 @@ import subprocess
 from graphlib import CycleError, TopologicalSorter
 
 from agent_toolkit._atk import outcome
-from agent_toolkit._atk.wi import filenames, frontmatter, headings, layout
+from agent_toolkit._atk.wi import filenames, frontmatter, layout
 from agent_toolkit._atk.wi.constants import WI_COOLDOWN_RECHECK_KEY, WI_OWNER_KEY, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -261,8 +261,8 @@ class DraftBasis:
     def label(self) -> str:
         return f"起草の基点: {self.branch_ref} {self.oid}"
 
-    def verify(self, registered_branch: str | None, bodies: collections.abc.Sequence[str] | None = None) -> BasisAdvance | None:
-        """基点を取得済みの宛先refと照合し、先端が基点より進んでいれば進んだ分を返す。  pyfltr: allow-comment
+    def verify(self, registered_branch: str | None, bodies: collections.abc.Sequence[str] | None = None) -> None:
+        """基点を取得済みの宛先refと照合する。  pyfltr: allow-comment
 
         `bodies`を渡すと、進んだ分の変更と原稿ごとの参照パスを比べ、重なりと参照パスの欠落を拒否する。
         """
@@ -344,7 +344,7 @@ class DraftBasis:
                 )
             base = common.stdout.strip()
         elif tip == self.oid:
-            return None
+            return
         elif (ancestor := git("merge-base", "--is-ancestor", self.oid, tip)).returncode != 0:
             reason = (
                 f"起草の基点が取得済みの宛先refの祖先でない: {ref}"
@@ -352,9 +352,9 @@ class DraftBasis:
                 else f"起草の基点を取得済みの宛先refと照合できない: {ref}"
             )
             self._reject(f"{reason}（{self.label()}）", DRAFT_BASIS_NEXT)
-            return None
+            return
         if bodies is None:
-            return None
+            return
         try:
             advance = self._advance(git, base, tip)
             roots, root_files = self._roots(git, tip)
@@ -396,11 +396,7 @@ class DraftBasis:
                 relation = f"{basis}ブランチ{branch}を受け付けた。共通祖先から宛先ref（{ref}）までの"
             else:
                 relation = f"起草の基点は取得済みの宛先ref（{ref}）の先端の祖先で、その間の"
-            outcome.report_info(
-                f"{relation}{advance.commits}件のコミットが変えたパスは"
-                "原稿の参照するパスと重ならない。照合しなかった変更の件数を本文の「調査結果と判断根拠」へ書き添える"
-            )
-        return advance
+            outcome.report_info(f"{relation}{advance.commits}件のコミットが変えたパスは原稿の参照するパスと重ならない")
 
     def _reject(self, reason: str, next_action: str) -> None:
         if not self.force:
@@ -446,12 +442,6 @@ class DraftBasis:
 # 本文の中で、ASCIIのパス文字の連続をリポジトリ相対パスの候補とする。 pyfltr: allow-comment
 _PATH_TOKEN = re.compile(r"[A-Za-z0-9_.@+\-/]+")
 _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://\S*")
-_NOTE_LABEL = "登録時に照合しなかった変更:"
-_LIST_LINE = re.compile(r"\s*(?:[-*+]|\d+\.)\s|\s+\S")
-_FINDINGS = "調査結果と判断根拠"
-_FINDINGS_SUCCESSORS = ("完成条件", "ユーザー指摘の逐語引用")
-
-
 # `<名前空間>:<スキル>/references/<文書>.md`の形の、名前空間付きのスキル参照。  pyfltr: allow-comment
 _NAMESPACED = re.compile(r"(?<![A-Za-z0-9_.@+\-/])([A-Za-z0-9_.\-]+):([A-Za-z0-9_.@+\-/]+)")
 
@@ -498,38 +488,10 @@ def _covers(reference: str, path: str) -> bool:
 
 @dataclasses.dataclass(frozen=True)
 class BasisAdvance:
-    """起草の基点から取得済みの宛先refの先端までの変更。先端のOIDは処理担当へ伝えない。  pyfltr: allow-comment"""
+    """起草の基点から取得済みの宛先refの先端までの変更。  pyfltr: allow-comment"""
 
     commits: int
     paths: tuple[str, ...]
-
-    def note(self) -> str:
-        return (
-            f"- {_NOTE_LABEL} 取得済みの宛先refとの照合範囲では、{self.commits}件のコミットで"
-            f"{len(self.paths)}パスが変わった。"
-            "処理担当は必要に応じて、保存済みのtarget_commitと現在の宛先ref"
-            "（別系統ならその共通祖先からの差分）で、本文の前提に関わる範囲を確かめる。"
-        )
-
-    def annotate(self, body: str) -> str:
-        text = frontmatter.normalize_newlines(body)
-        lines = text.split("\n")
-        found = headings.parse_h2_headings(text)
-        start = next((token.map[0] for token, name in found if name.strip() == _FINDINGS and token.map), None)
-        if start is not None:
-            end = next((token.map[0] for token, _ in found if token.map and token.map[0] > start), len(lines))
-            while end > start + 1 and not lines[end - 1].strip():
-                end -= 1
-            previous = lines[end - 1]
-            separator = [] if _LIST_LINE.match(previous) and end > start + 1 else [""]
-            following = [""] if end < len(lines) and lines[end].strip() else []
-            return "\n".join([*lines[:end], *separator, self.note(), *following, *lines[end:]])
-        section = [f"## {_FINDINGS}", "", self.note(), ""]
-        successor = next((token.map[0] for token, name in found if name.strip() in _FINDINGS_SUCCESSORS and token.map), None)
-        if successor is not None:
-            return "\n".join([*lines[:successor], *section, *lines[successor:]])
-        trailing = len(text) - len(text.rstrip("\n"))
-        return text.rstrip("\n") + "\n\n" + "\n".join(section).rstrip("\n") + "\n" * max(trailing, 1)
 
 
 def ensure_destinations(

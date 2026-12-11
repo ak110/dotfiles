@@ -17,7 +17,7 @@ from agent_toolkit._common.shell_segments import (
     resolve_execution_segment,
     shell_c_argument,
 )
-from agent_toolkit._common.shell_tokens import ShellWord
+from agent_toolkit._common.shell_tokens import ShellWord, is_atk_command
 
 
 class _BashOutput(enum.Enum):
@@ -152,6 +152,18 @@ _SELF_EXPANSION = r"\$(?:{name}\b|\{{{name}\}})"
 
 def extract_bash_effects(command: str) -> list[BashInvocation]:
     return list(_cached_bash_invocations(command, True, resolve_variables=True))
+
+
+def atk_advisory_tokens(invocation: BashInvocation) -> tuple[str, ...]:
+    if invocation.segment.resolved:
+        tokens = invocation.segment.tokens
+    elif invocation.segment.tokens[:1] == (_UNKNOWN_BASH_WORD,):
+        tokens = invocation.variable_tokens
+        if not tokens or STATIC_UNKNOWN in tokens[0]:
+            return ()
+    else:
+        return ()
+    return tokens if is_atk_command(tokens) else ()
 
 
 def extract_bash_invocations(command: str) -> list[BashInvocation]:

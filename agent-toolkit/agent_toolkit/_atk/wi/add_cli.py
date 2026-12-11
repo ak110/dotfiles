@@ -282,12 +282,11 @@ def _cmd_add(
                 draft_sources=sources,
             )
             item_branches, resolved_branch = add.resolve_item_branches(parsed_messages, normalized_target_repo, target_branch)
-            advance = None
             if draft_basis is not None:
                 _add_drafts.ensure_destinations(draft_basis, parsed_messages, item_branches, resolved_branch)
                 if basis_mismatch is None:
                     try:
-                        advance = draft_basis.verify(resolved_branch, [body for _, body in parsed_messages])
+                        draft_basis.verify(resolved_branch, [body for _, body in parsed_messages])
                     except _add_drafts.BasisMismatch as error:
                         basis_mismatch = _warn_basis_mismatch(error)
             preview_retries = (
@@ -337,8 +336,6 @@ def _cmd_add(
             )
             for key, name in key_names.items():
                 print(f"  原稿キー: {key} → {name}")
-            if advance is not None and args.type == WI_TYPE_AWI:
-                print(f"  {advance.note()}")
             base_label = draft_basis.label() if draft_basis is not None and basis_mismatch is None else ""
             report_dry_run_result("投入前の検証", base_label)
             if default_timing:

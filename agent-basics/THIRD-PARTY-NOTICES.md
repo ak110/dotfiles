@@ -213,7 +213,7 @@ agent-basicsへ取り込んだ第三者素材の原典、改変内容と許諾�
 
 - 原典: [cursor/plugins](https://github.com/cursor/plugins/tree/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack)の`pstack/`（確認commit `bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7`）。
 - 取り込んだ資料: `skills/figure-it-out/SKILL.md`。
-- 取り込み先: `skills/quality-principles/references/verification.md`。
+- 取り込み先: `skills/quality-principles/SKILL.md`「独立した検証の判定」。
 - 改変: 証拠の区分と判定不能の扱いの1文を日本語へ翻訳し、原則の要旨へ組み込んだ。
 - 許諾: [MIT License](https://github.com/cursor/plugins/blob/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack/LICENSE)。
 
