@@ -9,6 +9,9 @@
 2. 再採番が生じたエントリを参照する`depends_on`要素行の値の差し替え。
 3. 各エントリ先頭のBOMの除去（単体投入と同じ扱い）。
 
+見出しに添付の件数を持つエントリは、`show`が本文の後に付けた添付一覧を件数の分だけ除く（保存内容の変更ではなく表示の除去）。
+pyfltr: allow-comment
+
 `show --all`の出力は可逆な直列化ではないため、次の限界がある（ユーザー確認済み）。
 
 - 本文が完全な`show`形式エントリの引用を含む場合、エントリ境界を誤って分割し得る。
@@ -34,6 +37,7 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import repo as _wi_repo
+from agent_toolkit._atk.wi import show_attachments as _show_attachments
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import web_input as _wi_web_input
@@ -47,8 +51,15 @@ from agent_toolkit._atk.wi.uwi_body import is_report_entry
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._git import remote as _git_remote
 
-_ENTRY_HEADING_RE = re.compile(r"### (?P<name>\S+\.md)(?: \[[^\]]*\])?")
-"""エントリ境界となる`show`の見出し行。角括弧内の状態ラベルは無視する。"""
+_ENTRY_HEADING_RE = re.compile(
+    r"### (?P<name>\S+\.md)(?: \[[^\]]*\])?(?: target_branch=\S+)?"
+    rf"(?: {_show_attachments.COUNT_KEY}=(?P<attachments>[1-9][0-9]*))?"
+)
+"""エントリ境界となる`show`の見出し行。
+
+角括弧内の状態ラベルと`show`が付ける`target_branch=`は無視し、添付の件数は本文の後の添付一覧を除くのに使う。
+pyfltr: allow-comment
+"""
 
 _TYPE_HEADING_RE = re.compile("# (?:" + "|".join(WI_TYPES) + ")")
 _REPO_HEADING_RE = re.compile(r"## target_repo: .*")
@@ -191,8 +202,32 @@ def parse_show_batch(text: str) -> list[BatchEntry]:
         entry_lines[0] = entry_lines[0].removeprefix("\ufeff")
         while entry_lines and _is_structural_line(entry_lines[-1]):
             entry_lines.pop()
+        if heading.group("attachments") is not None:
+            entry_lines = _without_attachment_list(heading.group("name"), entry_lines, int(heading.group("attachments")))
         entries.append(_validate_entry(heading.group("name"), "\n".join(entry_lines) + "\n"))
     return entries
+
+
+def _without_attachment_list(name: str, entry_lines: list[str], count: int) -> list[str]:
+    """エントリ見出しの件数が示す、本文の後の添付一覧（見出し1行と添付の行）を除いた行を返す。
+
+    本文の末尾に同じ形の行を著者が書いていても、除くのは`show`が本文の後に書いた行数だけにする。
+    形が合わなければ本文を推測で削らず拒否する。
+    pyfltr: allow-comment
+    """
+    tail = entry_lines[-(count + 1) :]
+    if len(tail) != count + 1 or not _show_attachments.is_list_block(tail):
+        raise WebInputError(
+            f"エントリ見出しの添付の件数（{count}件）と、本文の後の添付一覧の行が一致しない: {name}",
+            next_action=(
+                "`atk wi show`の出力を編集せずに渡すか、"
+                f"エントリ見出しの` {_show_attachments.COUNT_KEY}=<件数>`と本文の後の添付一覧の行を一緒に削除して再実行する"
+            ),
+        )
+    remaining = entry_lines[: -(count + 1)]
+    while remaining and _is_structural_line(remaining[-1]):
+        remaining.pop()
+    return remaining
 
 
 def _existing_entry_path(private_notes: pathlib.Path, name: str) -> pathlib.Path | None:
