@@ -14,8 +14,17 @@ from agent_toolkit._common.next_action import ActionableError
         "### 指摘1\n扱い:\n修正済み\n検収結果:\n- 3節で全分岐を確かめた\n### 指摘2\n扱い: 不採用\n根拠:\n原要求に無い\n",
         "前回指摘: なし\n差分と直接の影響範囲: 2節の例と、その例を参照する3節を更新\n",
         "前回指摘:\nなし\n差分と直接の影響範囲: 2節の例と、その例を参照する3節を更新\n",
+        "要求識別子: A\n前回指摘: なし\n差分と直接の影響範囲: 例を更新\n"
+        "要求識別子: B\n### 指摘1\n扱い: 修正済み\n検収結果:\n- 起動と再開を確認\n",
     ],
-    ids=["fixed-and-rejected", "fullwidth-colon", "next-line-values", "no-findings", "no-findings-next-line"],
+    ids=[
+        "fixed-and-rejected",
+        "fullwidth-colon",
+        "next-line-values",
+        "no-findings",
+        "no-findings-next-line",
+        "mixed-requests",
+    ],
 )
 def test_complete_responses_are_accepted(tmp_path: pathlib.Path, text: str) -> None:
     path = tmp_path / "responses.md"
@@ -54,6 +63,20 @@ def test_delivery_does_not_certify_correspondence_with_previous_findings(tmp_pat
         ("扱い: 対応した\n検収結果: 済\n", "1件目の扱いが"),
         ("前回指摘:\n", "`前回指摘: なし`は"),
         ("前回指摘: なし\n扱い: 修正済み\n検収結果: 済\n", "`前回指摘: なし`は"),
+        (
+            "要求識別子: A\n扱い: 修正済み\n検収結果:\n要求識別子: B\n扱い: 修正済み\n検収結果: Bの結果\n",
+            "要求識別子 A: 1件目（修正済み）に検収結果が無い",
+        ),
+        (
+            "要求識別子: A\n扱い: 修正済み\n要求識別子: B\n検収結果: Bの結果\n扱い: 不採用\n根拠: 範囲外\n",
+            "要求識別子 A: 1件目（修正済み）に検収結果が無い",
+        ),
+        ("扱い: 修正済み\n検収結果:\n-\n", "1件目（修正済み）に検収結果が無い"),
+        ("扱い: 修正済み\n検収結果:\n1.\n", "1件目（修正済み）に検収結果が無い"),
+        (
+            "要求識別子: A\n前回指摘: なし\n扱い: 修正済み\n検収結果: 済\n要求識別子: B\n前回指摘: なし\n",
+            "要求識別子 A: `前回指摘: なし`は",
+        ),
     ],
     ids=[
         "no-disposition",
@@ -68,6 +91,11 @@ def test_delivery_does_not_certify_correspondence_with_previous_findings(tmp_pat
         "unknown-disposition",
         "empty-no-findings",
         "mixed-no-findings-and-disposition",
+        "next-request-is-not-result",
+        "result-cannot-cross-requests",
+        "empty-bullet-without-spaces",
+        "empty-ordered-bullet",
+        "contradictory-single-request",
     ],
 )
 def test_missing_fields_are_rejected_before_delivery(tmp_path: pathlib.Path, text: str, message: str) -> None:

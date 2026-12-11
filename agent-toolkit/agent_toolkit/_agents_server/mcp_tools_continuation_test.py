@@ -537,17 +537,26 @@ async def test_continuation_recovery_without_readable_declaration(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "responses",
+    ("responses", "multiple"),
     [
-        "- 扱い: 修正済み\n  検収結果: 2節を元の検収に当て、条件の全分岐が残ることを確かめた\n",
-        "### 指摘1\n扱い:\n修正済み\n検収結果:\n- 2節の条件の全分岐が残ることを確かめた\n"
-        "### 指摘2\n扱い: 不採用\n根拠:\n原要求の対象外\n",
-        "前回指摘: なし\n差分と直接の影響範囲: 2節の例と、その例を参照する3節を更新\n",
+        ("- 扱い: 修正済み\n  検収結果: 2節を元の検収に当て、条件の全分岐が残ることを確かめた\n", False),
+        (
+            "### 指摘1\n扱い:\n修正済み\n検収結果:\n- 2節の条件の全分岐が残ることを確かめた\n"
+            "### 指摘2\n扱い: 不採用\n根拠:\n原要求の対象外\n",
+            False,
+        ),
+        ("前回指摘: なし\n差分と直接の影響範囲: 2節の例と、その例を参照する3節を更新\n", False),
+        (
+            "要求識別子: A\n前回指摘: なし\n差分と直接の影響範囲: 2節の例と、その例を参照する3節を更新\n\n"
+            "要求識別子: B\n差分と直接の影響範囲: 2節の再開条件を更新\n### 指摘1\n"
+            "扱い: 修正済み\n検収結果:\n- 修正版の2節で起動と再開の両条件を確かめ、どちらも到達可\n",
+            True,
+        ),
     ],
-    ids=["same-line", "next-line", "no-previous-findings"],
+    ids=["same-line", "next-line", "no-previous-findings", "mixed-requests"],
 )
 async def test_wi_policy_review_continues_to_draft_in_same_session(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, responses: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, responses: str, multiple: bool
 ) -> None:
     _recording_candidates(monkeypatch)
     async with _manager_with_fake("codex") as (manager, backend):
@@ -557,6 +566,17 @@ async def test_wi_policy_review_continues_to_draft_in_same_session(
             path = tmp_path / f"{name}.md"
             path.write_text(f"# {name}\n", encoding="utf-8")
             materials[name] = str(path)
+        draft_paths = [pathlib.Path(materials["原稿"])]
+        if multiple:
+            draft_paths = [tmp_path / f"{name}.md" for name in ("A", "B")]
+            for path in draft_paths:
+                path.write_text(f"# 原稿 {path.stem}\n", encoding="utf-8")
+            draft_table = tmp_path / "原稿.json"
+            draft_table.write_text(
+                json.dumps([{"要求識別子": path.stem, "原稿": str(path)} for path in draft_paths], ensure_ascii=False),
+                encoding="utf-8",
+            )
+            materials["原稿"] = str(draft_table)
         common = {key: materials[key] for key in ("要求原本",)}
         started = await mcp_tools.start(
             str(tmp_path),
@@ -600,7 +620,8 @@ async def test_wi_policy_review_continues_to_draft_in_same_session(
                 },
             )
         assert len(manager.sessions[session_id].followup_prompts) == 1
-        pathlib.Path(materials["原稿"]).write_text("# 改稿した原稿\n", encoding="utf-8")
+        for path in draft_paths:
+            path.write_text(f"# 改稿した原稿 {path.stem}\n", encoding="utf-8")
         pathlib.Path(materials["指摘の扱い"]).write_text(responses, encoding="utf-8")
         await mcp_tools.mcp.call_tool(
             "send_message",
@@ -613,6 +634,10 @@ async def test_wi_policy_review_continues_to_draft_in_same_session(
         assert "再判定せよ" in backend.prompts[-1]
         assert materials["指摘の扱い"] in backend.prompts[-1]
         assert materials["原稿"] in backend.prompts[-1]
+        if multiple:
+            table = json.loads(pathlib.Path(materials["原稿"]).read_text(encoding="utf-8"))
+            assert [item["要求識別子"] for item in table] == ["A", "B"]
+            assert all(pathlib.Path(item["原稿"]).read_text(encoding="utf-8").startswith("# 改稿した原稿") for item in table)
         await mcp_tools.mcp.call_tool("send_message", {"session_id": session_id, "prompt": "訂正: 原稿の対象は開発用"})
         assert "訂正: 原稿の対象は開発用" in backend.prompts[-1]
         assert len(manager.sessions[session_id].followup_prompts) == 3
