@@ -196,3 +196,33 @@ def test_an_answer_rides_only_the_turn_boundary_and_a_lost_steer_reply_does_not_
     ops.status[orchestrator] = "completed"
     supervisor.step(steer_at + 10, "gen-1")
     assert [target for target, body in ops.sent if marker in body] == [orchestrator], "回答の受理は1回だけ"
+
+
+def test_an_overdue_answer_alone_does_not_steer_an_end_before_its_own_deadline(tmp_path: pathlib.Path) -> None:
+    """追送に載せないUWIの回答は、追送の期限判定にも数えない。
+
+    古い回答だけが期限を超えても、期限前の担当の終了を実行中のturnへ追送しない。
+    その終了は自身の期限を超えた時に追送し、回答は次のturnの区切りで1回だけ届く。  pyfltr: allow-comment
+    """
+    ops = FakeOps(tmp_path)
+    supervisor, orchestrator, notes = _boxed(tmp_path, ops)
+    sid = supervisor.supervisor_id
+    answered = _put(notes, 1, sid, answer="承認する\n")
+    assert uwi_watch.add(sid, [answered])
+    supervisor.step(NOW + 5, "gen-1")
+    assert not ops.sent and f"uwi-{answered}" in [item["id"] for item in supervisor.state.pending]
+
+    late = NOW + 5 + supervisor_records.DELIVERY_DEADLINE_SECONDS
+    assert not supervisor._due_jobs(late) and not ops.held
+    ops.end("worker-a")
+    supervisor.step(late, "gen-1")
+    assert not ops.sent, "期限を超えたのが追送に載せない回答だけなら、実行中のturnへ送らない"
+
+    ops.replies.append("steered")
+    supervisor.step(late + supervisor_records.DELIVERY_DEADLINE_SECONDS, "gen-1")
+    assert len(ops.sent) == 1 and "worker-a" in ops.sent[0][1] and f"UWI {answered}" not in ops.sent[0][1]
+
+    ops.status[orchestrator] = "completed"
+    ops.end(orchestrator)
+    supervisor.step(late + supervisor_records.DELIVERY_DEADLINE_SECONDS + 5, "gen-1")
+    assert [target for target, body in ops.sent if f"UWI {answered}" in body] == [orchestrator]

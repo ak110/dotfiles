@@ -1,5 +1,5 @@
 ---
-verified-digest: cfa440e4ccb32c979898e5c3e372edae5eeba145369641792f13c2f97c141e06
+verified-digest: 36d00f044ed9b1d5ef94da3f811c593f3b2fbd3e9c8354e7d0435c59b0a323ee
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -64,6 +64,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
   - private-notesを渡さない（`box=None`）ため、オーケストレーターが投入したUWIへの回答の判定と項目化は列挙しない。
     `supervisor_uwi_test.py`は代用の操作（`FakeOps`）で、回答の項目が次のturnの区切りで1回だけ送られること、交代した後任へ送られること、待機記録を外す保存の失敗で重ねないことを、送信の回数で確かめる。
     `supervisor_uwi_pull_test.py`は実Gitの複製で既存の受付の取得を通る取り込みを確かめ、送信は同じ代用で数える。
+    回答の項目を実行中のturnへの追送に載せず、追送の期限判定にも数えないこと（`supervisor_records.boundary_only`）も、同じ`supervisor_uwi_test.py`が結果の保留中・期限超過・定期仕事の期日の追送で確かめる。
     配送の受理（宛先と配送IDの照合）はUWIに固有でなく、本書の網羅検査と`supervisor_delivery_test.py`の起こしの扱いで確かめる。
   - 点検には待機記録へ載った行を与え、`root.json`と`<スーパーバイザーの会話ID>.json`の2つの待機（`runner.py`）は扱わない。
     その回収と起動の抑止は`_agents_server/process_loop_writer_test.py`で確かめる。
@@ -107,11 +108,14 @@ CLIの確定未配送と判定不能を区別できることは `runner_test.py`
 ## 範囲と結果
 
 2026年12月11日、Linuxで、実行中の会話へ定期の仕事の単独の起こしを期限で送る変更（期日の判定は`periodic.py`）の後に、commit `2934b60d29`で全範囲を実行し、性質1〜10に違反はなかった。
-同日、オーケストレーターが投入したUWIへの回答を項目にする変更（`uwi_answers_queued`を含む）の後に全範囲（6件、567秒）を実行し、違反はなかった（UWIの経路自体は前提のとおり列挙の外）。
+その後、監査の読み取りだけが使う`periodic.read_observed`で、記録のある仕事の実施時刻が不正なときも未確認にした。
+スーパーバイザーが使う`periodic.read`の結果は、正常・欠落・不正な値・壊れたJSONを組み合わせた203通りの入力で`2934b60d29`の`periodic.py`と一致し、この変更だけについては検証の対象の他のファイルが変わらないため、`2934b60d29`の全範囲の結果をそのまま使った。
+同日、オーケストレーターが投入したUWIへの回答を項目にする変更（`uwi_answers_queued`を含む）の後に全範囲（6件、567秒）を実行し、違反はなかった。
 同日、UWIの回答の項目を実行中のturnへの追送に載せない変更（`_wake`の項目の選択）の後に全範囲（6件、615秒）を実行し、違反はなかった。
 同日、この変更へdevelopの`0228c0f7d9`を取り込んだ後にも全範囲（6件、809秒）を実行し、違反はなかった。
-その後、監査の読み取りだけが使う`periodic.read_observed`で、記録のある仕事の実施時刻が不正なときも未確認にした。
-スーパーバイザーが使う`periodic.read`の結果は、正常・欠落・不正な値・壊れたJSONを組み合わせた203通りの入力で`2934b60d29`の`periodic.py`と一致し、検証の対象の他のファイルは変わらないため、`2934b60d29`の全範囲の結果をそのまま使った。
+同日、その後に回答の項目を追送の期限判定にも数えない変更（`supervisor_records.boundary_only`）の後に全範囲（6件、581秒）を実行し、違反はなかった。
+UWIの経路は前提のとおり列挙の外のため、この4回はUWIの変更そのものでなく、周辺の点検の性質1〜10の回帰を確かめたものである。
+UWIの回答の配送（次のturnの区切りで1回、追送に載せない、期限判定に数えない、後任・保存の失敗・再起動）は`supervisor_uwi_test.py`と`supervisor_uwi_pull_test.py`が直接確かめる。
 この網羅検査は定期の起こしの期限と再通知の間隔そのものは確かめない。
 それらは`supervisor_delivery_test.py`と`supervisor_audit_test.py`の定期の試験が直接確かめる。
 

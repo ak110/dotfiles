@@ -18,7 +18,8 @@
   項目は実行中のturnへの追送に載せず、配送IDを持つturnの区切りの送信でだけ届ける（`docs/development/design-process-loop-llm-orchestrator.md`「起こし方の形」）。
 - `uwi_answers_delivered`: 回答済みとして一覧から外したUWIのファイル名の一覧。
   hookとスーパーバイザーが一覧から外す時に追記し、回答の通知の振り分け（`_hooks/process_wi_notifications.py`）が重複を避けるために読む。
-  スーパーバイザーは項目を保存した後、送信の前に追記するため、オーケストレーターが受け取った証拠にはならない。
+  スーパーバイザーは項目を保存した後に一覧から外す書き込みで追記するが、その書き込みに失敗しても項目は配送するため、キーが無くても届いていることがあり、キーがあっても受け取った証拠にはならない。
+  配送の成否はキーの有無で判断せず、`docs/development/design-process-loop-llm-orchestrator.md`「起こし方の形」の同じ宛先・配送IDの受理で確かめる。
 - 両キーの寿命は状態ファイルに従う。
   状態ファイルを消すのは期限切れの回収と、終了理由が`clear`のSessionEndだけで、通常の終了と再開（`--continue`・`--resume`）では残る（`docs/development/internals-session-state-common.md`「状態ファイルの設計」）。
 - `uwi_answered_by_repo`・`uwi_fingerprint_by_repo`と、改名前の`tbd_answered_by_repo`・`tbd_fingerprint_by_repo`: 全WIを走査して回答を検出していた実装が記録したキー。
