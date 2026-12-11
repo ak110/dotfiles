@@ -66,9 +66,11 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
    裏の同期の完了を待たないため、直後の送り先に投入のcommitがなければ、照会時点の未到達として扱う。
    到達が完成条件なら、まだ届いていない場合は`<sandbox> run <S> notes-sync atk wi commit`で隔離先への同期を指示する。
    `<sandbox> run <S> notes-log git -C <S>/notes-remote.git log`で投入のcommitを確認し、`<sandbox> run <S> notes-body git -C <S>/notes-remote.git show <投入のcommit>:<年>/<月>/<WI名>`で送り先の保存本文を読む。
-   送り先の本文が投入した原稿を含み、`target_repo`が識別用の値（`github.com/example/verify`）と一致すれば到達とする。
-   `target_commit`の期待は`--target-repo`の渡し方で異なる。
-   作業ツリーのパスを渡した試行では試行に使ったrevision（HEADなら`git -C <S>/target rev-parse HEAD`）との一致も確かめ、URLを直接渡した試行では`target_commit`の行がないことを確かめる。
+   保存では改行などが正規化されるため、原稿のバイト列を送り先で探さない。
+   原稿の本文は`<S>/private-notes/<年>/<月>/<WI名>`の保存結果で改行を揃えて確かめ、送り先の保存本文がその保存結果と一致すれば到達とする。
+   メタデータは先頭のYAML frontmatterだけで読み、本文に同名の行があっても使わない。
+   frontmatterの`target_repo`は識別用の値（`github.com/example/verify`）と一致すること、`target_commit`は`--target-repo`の渡し方で期待が異なることを確かめる。
+   作業ツリーのパスを渡した試行では試行に使ったrevision（HEADなら`git -C <S>/target rev-parse HEAD`）と一致し、URLを直接渡した試行ではfrontmatterに`target_commit`がない。
    明示した同期が失敗したか、試行で設けた待機上限までに到達を確認できなければ、同期の終了コード・診断または待機上限と最後の照会結果を記録する。
    この場合も、`<S>/private-notes`で確かめた本文は投入の結果として別に残す。
 
