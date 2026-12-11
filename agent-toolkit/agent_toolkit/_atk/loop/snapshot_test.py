@@ -14,7 +14,7 @@ from agent_toolkit import atk as atk_cli
 from agent_toolkit._atk import lane_records, status_resources
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.loop import judgment as loop_judgment
-from agent_toolkit._atk.loop import snapshot
+from agent_toolkit._atk.loop import periodic, snapshot
 from agent_toolkit._atk.loop.runner import AgentsOperations
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._atk.wi import lease
@@ -771,3 +771,50 @@ def test_shortfall_is_empty_without_lane_scan_when_target_is_met(
 
     monkeypatch.setattr(snapshot, "_collect_lanes", unexpected)
     assert snapshot.shortfall_lines(sup_dir, notes, now=now) == []
+
+
+def test_overdue_periodic_jobs_are_visible_without_pending_items(tmp_path: pathlib.Path) -> None:
+    """未達の伝言が0件でも、単独で起こす期限を過ぎた定期の仕事を配送と同じ定義で示す。  pyfltr: allow-comment"""
+    interval = periodic.JOBS[0].interval
+    origin = 1000.0
+    state = {"pending": [], "periodic_origin": origin, "periodic_sent": {"queue": origin + interval}}
+    (tmp_path / periodic.FILE).write_text(json.dumps({"alerts": {"at": origin + 600, "session_id": "orch"}}), encoding="utf-8")
+    now = origin + interval + 300
+    summary = snapshot._supervisor_summary(tmp_path, state, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert summary["oldest_pending_age_seconds"] is None
+    assert summary["overdue_periodic"] == [
+        {"job": "dotfiles-update", "overdue_seconds": 300, "delivered_unperformed": False},
+        {"job": "publication", "overdue_seconds": 300, "delivered_unperformed": False},
+    ], "実施を記録した仕事と、届け済みで再通知の間隔内の仕事は含めない"
+    assert summary["periodic_in_flight"] == []
+    renotify = snapshot._supervisor_summary(tmp_path, state, origin + 2 * interval + 60)  # noqa: SLF001  # pylint: disable=protected-access
+    assert {"job": "queue", "overdue_seconds": 60, "delivered_unperformed": True} in renotify["overdue_periodic"], (
+        "配送済みで実施の記録が無い仕事は、再通知の期限の超過として届いていない仕事と区別する"
+    )
+
+    before = snapshot._supervisor_summary(tmp_path, state, origin + interval - 1)  # noqa: SLF001  # pylint: disable=protected-access
+    assert before["overdue_periodic"] == []
+    in_flight = {**state, "wake_attempts": {"w-1": {"periodic": {"dotfiles-update": None, "publication": None}}}}
+    assert snapshot._supervisor_summary(tmp_path, in_flight, now)["overdue_periodic"] == [], (  # noqa: SLF001  # pylint: disable=protected-access
+        "配送の成否を照会中の仕事は数えない"
+    )
+    flying = snapshot._supervisor_summary(tmp_path, in_flight, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert flying["periodic_in_flight"] == ["dotfiles-update", "publication"], "照会中の仕事は別の欄で示す"
+    unread = snapshot._supervisor_summary(tmp_path, None, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert unread["overdue_periodic"] is None, "状態を読めない時は空の配列（超過なし）と区別する"
+    assert unread["periodic_in_flight"] is None
+
+    stale = {**state, "wake_attempts": {"w-0": {"periodic": {"alerts": None}}}}
+    stale_summary = snapshot._supervisor_summary(tmp_path, stale, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert stale_summary["periodic_in_flight"] == [], "前回の実施より前の回を運ぶ照会は今回の期日の照会中に数えない"
+    (tmp_path / periodic.FILE).write_text("{", encoding="utf-8")
+    broken = snapshot._supervisor_summary(tmp_path, state, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert broken["overdue_periodic"] is None, "実施の記録が壊れている時は、初回の記録なしと区別して未確認にする"
+    assert broken["periodic_in_flight"] is None
+    (tmp_path / periodic.FILE).write_text(json.dumps({"alerts": {"at": "昨日"}}), encoding="utf-8")
+    invalid = snapshot._supervisor_summary(tmp_path, state, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert invalid["overdue_periodic"] is None, "記録のある仕事の実施時刻が不正な時は、未配送と表示せず未確認にする"
+    (tmp_path / periodic.FILE).unlink()
+    first = snapshot._supervisor_summary(tmp_path, state, now)  # noqa: SLF001  # pylint: disable=protected-access
+    assert first["overdue_periodic"] is not None, "初回で実施の記録が無い時は未確認にせず起動から数える"
+    assert {"dotfiles-update", "publication"} <= {item["job"] for item in first["overdue_periodic"]}

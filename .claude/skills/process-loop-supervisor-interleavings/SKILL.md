@@ -1,13 +1,14 @@
 ---
-verified-digest: 0e17fb1a8d893327ced1b806a84e1a3861c607b83b11bd8dd7e37e347cf91240
+verified-digest: 6932c0df058bb2b82cc6c5a3f12493a6a9bf77edb5fdba8242a04c96287a81f4
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
   process-loopのスーパーバイザーの点検（`agent-toolkit/agent_toolkit/_atk/loop/supervisor.py`・`supervisor_inbox.py`・
   `supervisor_audit.py`・`supervisor_records.py`・`supervisor_payg.py`・`supervisor_streaks.py`）の起動、照会、待ち、交代、停止、
-  監査役の扱いを変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
+  監査役の扱いと、定期の仕事の単独で起こす期日（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
   異常終了、止まり続け、会話の二重起動、停止要求の無視、終了の取りこぼしが起きないかを確かめる時に起動する。
 verifies:
+  - agent-toolkit/agent_toolkit/_atk/loop/periodic.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_audit.py
   - agent-toolkit/agent_toolkit/_atk/loop/supervisor_inbox.py
@@ -97,15 +98,20 @@ CLIの確定未配送と判定不能を区別できることは `runner_test.py`
 
 ## 範囲と結果
 
-2026年12月11日、Linuxで起こしの配送照会と交代前の解放確認を加え、全範囲で違反はなかった。
+2026年12月11日、Linuxで、実行中の会話へ定期の仕事の単独の起こしを期限で送る変更（期日の判定は`periodic.py`）の後に、commit `2934b60d29`で全範囲を実行し、性質1〜10に違反はなかった。
+その後、監査の読み取りだけが使う`periodic.read_observed`で、記録のある仕事の実施時刻が不正な時も未確認にした。
+スーパーバイザーが使う`periodic.read`の結果は、正常・欠落・不正な値・壊れたJSONを組み合わせた203通りの入力で`2934b60d29`の`periodic.py`と一致し、検証の対象の他のファイルは変わらないため、`2934b60d29`の全範囲の結果をそのまま使った。
+この網羅検査は定期の起こしの期限と再通知の間隔そのものは確かめない。
+それらは`supervisor_delivery_test.py`と`supervisor_audit_test.py`の定期の試験が直接確かめる。
+
+下表は`2934b60d29`の1回の実行の値である（左が従量課金なし、右があり）。
 
 | 範囲 | 点検の回数 | 出来事と失敗の数 | 状態 | 実行した点検 | 所要 |
 | --- | --- | --- | --- | --- | --- |
-| `short` | 2 | 2 | 239 | 約2,000 | 1秒未満 |
-| `wide` | 3 | 3 | 約6,850 | 約129,000 | 約41秒 |
-| `deep` | 4 | 2 | 7,772 | 約401,000 | 約132秒 |
+| `short` | 2 | 2 | 254・254 | 2,288・2,276 | 1.0秒・0.6秒 |
+| `wide` | 3 | 3 | 8,020・8,017 | 161,070・160,558 | 58.0秒・57.9秒 |
+| `deep` | 4 | 2 | 9,239・9,239 | 565,504・565,288 | 220.6秒・212.7秒 |
 
-状態・点検・所要は、従量課金の有無のそれぞれ1回分である。
 点検5回・出来事と失敗2個は8分で終わらなかったため範囲に入れない。
 
 ## 欠陥と検証の誤りの区別

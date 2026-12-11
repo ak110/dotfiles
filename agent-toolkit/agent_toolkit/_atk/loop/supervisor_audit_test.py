@@ -56,6 +56,10 @@ def test_audit_starts_hourly_only_after_orchestrator_turns(tmp_path: pathlib.Pat
     assert auditor in ops.stopped, "turnが終わった監査役の会話は破棄する"
     assert supervisor.state.audit_session is None
 
+    # 定期の仕事が単独で起こす期限を過ぎていると監査するため、実施を記録して期限前にする。  # pyfltr: allow-comment
+    periodic.record(
+        tmp_path / "supervisor", orchestrator, list(periodic.KEYS), at=NOW + 2 * supervisor_records.AUDIT_INTERVAL_SECONDS
+    )
     supervisor.step(NOW + 2 * supervisor_records.AUDIT_INTERVAL_SECONDS + 1, "gen-1")
     assert _audits(ops) == ["audit:0"], "前回の監査からオーケストレーターを起こしていなければ省く"
 
@@ -117,11 +121,12 @@ def test_audit_findings_reach_the_orchestrator_and_the_next_audit(tmp_path: path
     _audit_end(ops, auditor, report)
     ops.status[orchestrator] = "completed"
     supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 30, "gen-1")
-    assert len(ops.sent) == 1
-    assert "監査役" in ops.sent[0][1]
-    assert auditor not in ops.sent[0][1], "監査役のturn終了を担当の終了として送らない"
-    assert re.search(r"^- \[audit-\d+\] ", ops.sent[0][1], re.M), "画面が監査の項目を見分ける見出し"
-    assert "統合レーンを2件ずつに分けた" in ops.sent[0][1], "結果はオーケストレーターの会話に残す"
+    # 監査の間隔では定期の仕事も期限を過ぎているため、実行中の会話へ先に定期の伝言が届く。  # pyfltr: allow-comment
+    audited = [text for _, text in ops.sent if "監査役" in text]
+    assert len(audited) == 1
+    assert auditor not in audited[0], "監査役のturn終了を担当の終了として送らない"
+    assert re.search(r"^- \[audit-\d+\] ", audited[0], re.M), "画面が監査の項目を見分ける見出し"
+    assert "統合レーンを2件ずつに分けた" in audited[0], "結果はオーケストレーターの会話に残す"
     last = tmp_path / "supervisor" / supervisor_records.AUDIT_DIRECTORY / supervisor_records.AUDIT_LAST
     assert last.read_text(encoding="utf-8") == report, "次の監査役へ直近の返却だけを残す"
 
@@ -231,3 +236,38 @@ def test_audit_waits_while_the_orchestrator_waits_for_the_usage_limit(tmp_path: 
     del ops.quota[orchestrator]
     supervisor.step(resets + 60, "gen-1")
     assert _audits(ops) == ["audit:0"], "解除待ちが終わった最初の点検で起動する"
+
+
+def test_audit_starts_while_only_due_periodic_jobs_keep_failing_to_arrive(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    """伝言の積残が0件でも、定期の仕事が単独で起こす期限を過ぎたまま届かなければ、次の監査の間隔で起動する。
+
+    定期の仕事を記録済みで期限前なら、従来どおり起こしていない間は監査を省く。  pyfltr: allow-comment
+    """
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.replies = [supervisor_records.SEND_FAILED] * 1000
+    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS, "gen-1")
+    auditor = supervisor.state.audit_session
+    assert auditor is not None
+    _audit_end(ops, auditor, "状態: completed\n" + supervisor_records.AUDIT_NOTHING + "\n")
+    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 60, "gen-1")
+    assert not ops.sent and supervisor.state.orchestrator == orchestrator
+    assert all(item.get("quiet") for item in supervisor.state.pending), "届けるべき伝言の積残は無い"
+    supervisor.step(NOW + 2 * supervisor_records.AUDIT_INTERVAL_SECONDS + 1, "gen-1")
+    assert _audits(ops) == ["audit:0", "audit:1"], "定期の起こしが届かないまま期限を過ぎていれば監査する"
+
+
+def test_audit_is_skipped_when_periodic_jobs_are_recorded_and_nothing_was_woken(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    periodic.record(
+        tmp_path / "supervisor", orchestrator, list(periodic.KEYS), at=NOW + supervisor_records.AUDIT_INTERVAL_SECONDS
+    )
+    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS, "gen-1")
+    auditor = supervisor.state.audit_session
+    assert auditor is not None
+    _audit_end(ops, auditor, "状態: completed\n" + supervisor_records.AUDIT_NOTHING + "\n")
+    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 60, "gen-1")
+    sent = len(ops.sent)
+    later = NOW + 2 * supervisor_records.AUDIT_INTERVAL_SECONDS + 1
+    periodic.record(tmp_path / "supervisor", orchestrator, list(periodic.KEYS), at=later - 60)
+    supervisor.step(later, "gen-1")
+    assert len(ops.sent) == sent and _audits(ops) == ["audit:0"], "定期が期限前で起こしも無ければ省く"

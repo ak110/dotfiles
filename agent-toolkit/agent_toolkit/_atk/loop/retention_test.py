@@ -142,7 +142,7 @@ def test_a_state_saved_before_the_periodic_origin_takes_it_from_the_first_genera
     assert [row["session_id"] for row in supervisor.state.orchestrators] == ["old-2"]
     assert supervisor.state.periodic_origin == NOW - 30 * DAY
     due = supervisor._due_jobs(NOW)  # noqa: SLF001  # pylint: disable=protected-access
-    assert [job.key for job, _, _ in due] == list(periodic.KEYS), "起点は最初の世代のままで、期日を過ぎている"
+    assert [item.job.key for item in due] == list(periodic.KEYS), "起点は最初の世代のままで、期日を過ぎている"
 
 
 def test_lane_directories_are_matched_by_the_assignment_id_not_the_display_number(tmp_path: pathlib.Path) -> None:
