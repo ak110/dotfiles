@@ -419,7 +419,7 @@ def test_warning_count_pairs_emitter_with_result_and_keeps_repeated_markers(
             ("git -C repo commit --allow-empty -m check", notice, False),
             ("git --no-pager commit -m check", notice, False),
             ("set -o pipefail; atk wi add --dry-run", f"{notice}\n{draft}", False),
-            ("cd repo && atk run-script commit-with-timeout -- --timeout 30 -- -m check", notice, False),
+            ("atk run-script commit-with-timeout -- -C /work/repo --timeout 30 -- -m check", notice, False),
             ("cat captured.txt && atk wi add --dry-run", quoted, False),
             ("set -o pipefail && git commit -m check", host_block, True),
             ("cat captured.txt", notice, False),

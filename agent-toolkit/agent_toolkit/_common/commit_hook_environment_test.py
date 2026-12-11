@@ -60,6 +60,12 @@ def test_only_registered_git_scripts_retain_fixed_hooks(tmp_path: pathlib.Path) 
         "GIT_CONFIG_PARAMETERS": "'color.ui'='never' " + commit_hook_environment.config_parameter(hooks),
     }
     assert commit_hook_environment.atk_environment(["run-script", "commit-with-timeout", "--"], environment) == environment
+    assert (
+        commit_hook_environment.atk_environment(
+            ["run-script", "commit-with-timeout", "--", "-C", "/repo", "--timeout", "30", "--", "-m", "件名"], environment
+        )
+        == environment
+    ), "commit先の指定を足しても専用起動と判定する"
     for name in ("verification", "materialize-review-history", "plan-check"):
         assert commit_hook_environment.atk_environment(["run-script", name], environment) == {
             "GIT_CONFIG_PARAMETERS": "'color.ui'='never'",

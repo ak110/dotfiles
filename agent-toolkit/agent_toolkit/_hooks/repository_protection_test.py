@@ -116,6 +116,7 @@ def test_allowed_worktree_and_exempt_paths(tmp_path: pathlib.Path, monkeypatch: 
         "git --git-dir={target}/.git commit --amend --no-edit",
         "git -C {target} commit --fixup HEAD",
         "echo literal && git -C {target} commit -m text",
+        "atk run-script commit-with-timeout -- -C {target} --timeout 30 -- --amend --no-edit",
     ],
 )
 def test_commit_location_is_checked(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, command: str) -> None:

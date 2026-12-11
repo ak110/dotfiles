@@ -5,9 +5,9 @@ from __future__ import annotations
 import pathlib
 import subprocess
 
-from agent_toolkit._common import private_notes, shell_cwd
+from agent_toolkit._common import git_invocation, private_notes, shell_cwd
 from agent_toolkit._common.bash_invocations import is_unknown_word
-from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command
+from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS
 from agent_toolkit._git import remote
 from agent_toolkit._hooks import tool_input
 from agent_toolkit._hooks.notice import NoticeText, block_formatter
@@ -206,7 +206,7 @@ def check(tool_name: str, tool_input_value: dict, cwd: str) -> str | None:
             if unknown_index is not None:
                 expression = dict(invocation.unknown_word_sources).get(unknown_index, prefix[unknown_index])
                 return _unresolved_commit(expression, initialized_in_command=initialized)
-            options = () if is_atk_command(tokens) else tuple(prefix[1:])
+            options = git_invocation.git_global_options(invocation.segment) or ()
             if not current.resolved:
                 fixed_base = _fixed_git_base(options)
                 if fixed_base is None:

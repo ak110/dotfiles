@@ -42,18 +42,57 @@ _GLOBAL_OPTIONS_WITHOUT_VALUE: frozenset[str] = frozenset(
 )
 
 
+def _atk_commit_parts(arguments: Sequence[str]) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
+    """`commit-with-timeout`の`--`までのオプションを、Gitの全体オプション（`-C <パス>`）とcommitの引数に分ける。
+
+    受け付けるのは`-C <パス>`と`--timeout <秒>`（`--timeout=<秒>`）を任意の順に並べた形で、それ以外の並びはNoneを返す。
+    pyfltr: allow-comment
+    """
+    git_options: tuple[str, ...] = ()
+    index = 0
+    seen: set[str] = set()
+    while index < len(arguments):
+        token = arguments[index]
+        if token == "--":
+            return (git_options, tuple(arguments[index + 1 :])) if "--timeout" in seen else None
+        if token in {"-C", "--timeout"} and token not in seen and index + 1 < len(arguments):
+            if token == "-C":
+                git_options = ("-C", arguments[index + 1])
+            seen.add(token)
+            index += 2
+            continue
+        if token.startswith("--timeout=") and "--timeout" not in seen:
+            seen.add("--timeout")
+            index += 1
+            continue
+        return None
+    return None
+
+
+def git_global_options(segment: ExecutionSegment) -> tuple[str, ...] | None:
+    """Gitの呼び出しのサブコマンドより前の全体オプション。
+
+    `atk run-script commit-with-timeout`では、commit先の指定を`("-C", <パス>)`として返す（指定が無ければ空）。
+    Gitの呼び出しでなければNone。  pyfltr: allow-comment
+    """
+    parsed = git_subcommand_tokens(segment)
+    if parsed is None:
+        return None
+    tokens = segment.tokens
+    if is_atk_command(tokens):
+        parts = _atk_commit_parts(tokens[4:])
+        return () if parts is None else parts[0]
+    return tuple(tokens[1 : len(tokens) - len(parsed[1]) - 1])
+
+
 def git_subcommand_tokens(segment: ExecutionSegment) -> tuple[str, tuple[str, ...]] | None:
     if not segment.resolved or not segment.tokens:
         return None
     tokens = segment.tokens
 
     if is_atk_command(tokens) and tokens[1:4] == ("run-script", "commit-with-timeout", "--"):
-        arguments = tokens[4:]
-        if len(arguments) >= 3 and arguments[0] == "--timeout" and arguments[2] == "--":
-            return "commit", arguments[3:]
-        if len(arguments) >= 2 and arguments[0].startswith("--timeout=") and arguments[1] == "--":
-            return "commit", arguments[2:]
-        return None
+        parts = _atk_commit_parts(tokens[4:])
+        return None if parts is None else ("commit", parts[1])
     if pathlib.PurePath(tokens[0]).name != "git":
         return None
     index = 1

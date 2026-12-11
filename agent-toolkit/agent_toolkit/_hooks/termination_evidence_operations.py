@@ -9,7 +9,7 @@ lazy from typing import Any
 lazy from agent_toolkit._agents_server import tool_names
 lazy from agent_toolkit._atk.managed_temp import temp_root_path
 lazy from agent_toolkit._atk.wi import uwi_scan
-lazy from agent_toolkit._common import agents_server_tools, full_reads, shell_cwd, skill_modes
+lazy from agent_toolkit._common import agents_server_tools, full_reads, git_invocation, shell_cwd, skill_modes
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command, join_words
@@ -198,9 +198,7 @@ def _invocations(payload: dict[str, Any], *, after: bool, failed: bool) -> list[
 def _invocation_repository(invocation: shell_cwd.BashInvocation, cwd: shell_cwd.CwdResolution) -> pathlib.Path | None:
     if not cwd.resolved or not invocation.arguments_known:
         return None
-    tokens = invocation.segment.tokens
-    parsed = _git_subcommand_tokens(invocation.segment)
-    options = tokens[1 : len(tokens) - len(parsed[1]) - 1] if parsed is not None and not is_atk_command(tokens) else ()
+    options = git_invocation.git_global_options(invocation.segment) or ()
     return _git_root(cwd.path, options=options)
 
 

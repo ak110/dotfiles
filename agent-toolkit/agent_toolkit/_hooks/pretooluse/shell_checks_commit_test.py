@@ -30,9 +30,9 @@ def _hook_text(result) -> str:
         ("git commit -m '件名\n本文'", True),
         ("git commit --message='件名\nCo-Authored-By: 著者'", True),
         ("git commit -F - <<'EOF'\n件名\n本文\nEOF", True),
-        ("atk run-script commit-with-timeout -- --timeout 3 -- -F - <<'EOF'\n件名\n本文\nEOF", True),
+        ("atk run-script commit-with-timeout -- -C {cwd} --timeout 3 -- -F - <<'EOF'\n件名\n本文\nEOF", True),
         ("git commit --file=message.txt", True),
-        ("atk run-script commit-with-timeout -- --timeout 3 -- --file=message.txt", True),
+        ("atk run-script commit-with-timeout -- -C {cwd} --timeout 3 -- --file=message.txt", True),
         ("git commit -m 件名", False),
         ("git commit -m 件名 -m 本文", False),
         ("git commit -m '件名\n\n本文'", False),
@@ -51,6 +51,7 @@ def _hook_text(result) -> str:
 )
 def test_commit_message_blank_line_warning(tmp_path: pathlib.Path, command: str, warned: bool) -> None:
     (tmp_path / "message.txt").write_text("件名\n本文\n", encoding="utf-8")
+    command = command.replace("{cwd}", shlex.quote(str(tmp_path)))
     result = _run({"tool_name": "Bash", "cwd": str(tmp_path), "tool_input": {"command": command}})
     assert ("空行" in _hook_text(result)) is warned
 
@@ -87,7 +88,7 @@ def test_reserved_prefix_reaches_bash_hook_checks(
     "command_kind",
     ["message", "file", "heredoc", "am", "am-attached", "aF"],
 )
-@pytest.mark.parametrize("launcher", ["git commit", "atk run-script commit-with-timeout -- --timeout 3 --"])
+@pytest.mark.parametrize("launcher", ["git commit", "atk run-script commit-with-timeout -- -C {repo} --timeout 3 --"])
 def test_git_commit_with_work_item_filename_warns_in_public_hook(
     tmp_path: pathlib.Path, command_kind: str, extra_payload: dict[str, str], launcher: str
 ) -> None:
@@ -104,7 +105,9 @@ def test_git_commit_with_work_item_filename_warns_in_public_hook(
     else:
         command = "git commit -F - <<'EOF'\n" + message + "\nEOF"
 
-    result = _run_git_commit_message_hook(repo, tmp_path, command.replace("git commit", launcher, 1), extra_payload)
+    result = _run_git_commit_message_hook(
+        repo, tmp_path, command.replace("git commit", launcher.format(repo=shlex.quote(str(repo))), 1), extra_payload
+    )
 
     assert "deny" not in result.stdout
     reason = _additional_context(result)
@@ -117,7 +120,7 @@ def test_git_commit_with_work_item_filename_warns_in_public_hook(
     "command_kind",
     ["message", "file", "heredoc", "am", "am-attached", "aF"],
 )
-@pytest.mark.parametrize("launcher", ["git commit", "atk run-script commit-with-timeout -- --timeout 3 --"])
+@pytest.mark.parametrize("launcher", ["git commit", "atk run-script commit-with-timeout -- -C {repo} --timeout 3 --"])
 def test_git_commit_without_work_item_filename_passes_public_hook(
     tmp_path: pathlib.Path, command_kind: str, extra_payload: dict[str, str], launcher: str
 ) -> None:
@@ -134,16 +137,21 @@ def test_git_commit_without_work_item_filename_passes_public_hook(
     else:
         command = "git commit -F - <<'EOF'\n" + message + "\nEOF"
 
-    result = _run_git_commit_message_hook(repo, tmp_path, command.replace("git commit", launcher, 1), extra_payload)
+    result = _run_git_commit_message_hook(
+        repo, tmp_path, command.replace("git commit", launcher.format(repo=shlex.quote(str(repo))), 1), extra_payload
+    )
 
     assert result.returncode == 0
     assert result.stdout == ""
     assert result.stderr == ""
 
 
-def test_commit_wrapper_message_file_is_relative_to_current_directory(tmp_path: pathlib.Path) -> None:
-    (tmp_path / "-C").write_text("本文\n\n対応: 20261020-151224-001.md\n", encoding="utf-8")
-    command = "atk run-script commit-with-timeout -- --timeout 3 -- -F -C -m 追記"
+def test_commit_wrapper_message_file_is_relative_to_the_commit_target(tmp_path: pathlib.Path) -> None:
+    """専用起動のメッセージファイルの相対パスは、`git -C`と同じく指定したcommit先から解決する。  pyfltr: allow-comment"""
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "-C").write_text("本文\n\n対応: 20261020-151224-001.md\n", encoding="utf-8")
+    command = f"atk run-script commit-with-timeout -- -C {shlex.quote(str(target))} --timeout 3 -- -F -C -m 追記"
     result = _run({"tool_name": "Bash", "cwd": str(tmp_path), "tool_input": {"command": command}})
     assert "作業項目のファイル名" in _hook_text(result)
 

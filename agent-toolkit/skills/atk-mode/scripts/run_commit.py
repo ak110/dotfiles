@@ -101,10 +101,10 @@ def _has_configured_commit_hook(root: pathlib.Path, env: dict[str, str], *, amen
     return any(entry.partition(b"\n")[2] in events for entry in result.stdout.split(b"\0"))
 
 
-def _skip_outer_slot(arguments: list[str]) -> bool:
+def _skip_outer_slot(arguments: list[str], repository: pathlib.Path) -> bool:
     if "--" in arguments or any(name not in _INDEX_ONLY_OPTIONS for name, _ in git_invocation.git_commit_options(arguments)):
         return False
-    root_query = git_command.run(["rev-parse", "--show-toplevel"], capture_output=True, check=True)
+    root_query = git_command.run(["rev-parse", "--show-toplevel"], cwd=repository, capture_output=True, check=True)
     root = pathlib.Path(os.fsdecode(root_query.stdout.removesuffix(b"\n")))
     environment = dict(os.environ)
     directory = _hooks_directory(root, environment)
@@ -259,8 +259,46 @@ def _term_as_interrupt(_number: int, _frame: object) -> None:
     raise KeyboardInterrupt
 
 
+_USAGE_EXAMPLE = (
+    "atk run-script commit-with-timeout -- -C <commit先の作業ツリーの絶対パス> --timeout <秒> -- <git commitの引数>"
+)
+
+
+def _describe_target(repository: pathlib.Path) -> str | None:
+    """commit先の作業ツリーの最上位・branch・HEADを1行で返す。作業ツリーでなければNone。  pyfltr: allow-comment"""
+    top = git_command.run(["rev-parse", "--show-toplevel"], cwd=repository, capture_output=True, text=True, timeout=30)
+    if top.returncode != 0 or not top.stdout.strip():
+        return None
+    branch = git_command.run(["symbolic-ref", "--quiet", "--short", "HEAD"], cwd=repository, capture_output=True, text=True)
+    head = git_command.run(["log", "-1", "--format=%h %s"], cwd=repository, capture_output=True, text=True)
+    branch_text = branch.stdout.strip() if branch.returncode == 0 else "なし（detached HEAD）"
+    head_text = head.stdout.strip() if head.returncode == 0 and head.stdout.strip() else "なし（最初のcommit）"
+    return f"commit先: {top.stdout.strip()}（branch: {branch_text}、HEAD: {head_text}）"
+
+
+def _resolve_repository(value: str | None) -> tuple[pathlib.Path, str] | str:
+    """`-C`の値を検査し、commit先と表示の行を返す。不正なら失敗の理由を返す。  pyfltr: allow-comment"""
+    if value is None:
+        return "commit先の作業ツリーが指定されていない。作業ディレクトリの取り違えを防ぐため`-C`が必須"
+    repository = pathlib.Path(value)
+    if not repository.is_absolute():
+        return f"`-C`の値（{value}）が絶対パスでない"
+    if not repository.is_dir():
+        return f"`-C`の値（{value}）がディレクトリでない"
+    line = _describe_target(repository)
+    if line is None:
+        return f"`-C`の値（{value}）がGitの作業ツリーでない"
+    return repository, line
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, epilog=f"実行例: {_USAGE_EXAMPLE}")
+    parser.add_argument(
+        "-C",
+        dest="repository",
+        metavar="PATH",
+        help="commit先の作業ツリーの絶対パス（必須。作業ディレクトリには依存しない）",
+    )
     parser.add_argument(
         "--timeout", required=True, type=float, help="実行枠の順番待ちを含むcommit全体の時間上限（正の有限秒数）"
     )
@@ -272,6 +310,18 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("この中断・退避復元の実行方法はPOSIX専用。Windowsでは確認済みのホスト実行手段を使う")
     arguments = args.commit_args[1:] if args.commit_args[:1] == ["--"] else args.commit_args
     deadline = time.monotonic() + args.timeout
+    try:
+        resolved = _resolve_repository(args.repository)
+    except (OSError, subprocess.SubprocessError) as error:
+        resolved = f"`-C`の値（{args.repository}）の作業ツリーを確かめられない: {error}"
+    if isinstance(resolved, str):
+        next_action.report_failure(
+            f"{resolved}。commitは開始していない",
+            next_action=f"commit先を絶対パスで指定して再実行する: {_USAGE_EXAMPLE}",
+        )
+        return 2
+    repository, target_line = resolved
+    print(target_line, file=sys.stderr, flush=True)
     previous = signal.signal(signal.SIGTERM, _term_as_interrupt)
 
     try:
@@ -279,7 +329,7 @@ def main(argv: list[str] | None = None) -> int:
         if remaining > 0:
             try:
                 with git_command.timeout_scope(remaining):
-                    skip_outer_slot = _skip_outer_slot(arguments)
+                    skip_outer_slot = _skip_outer_slot(arguments, repository)
             except OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError, yaml.YAMLError, re.error:
                 skip_outer_slot = False
         else:
@@ -306,6 +356,7 @@ def main(argv: list[str] | None = None) -> int:
             slot,
             process_tree.process_scope(
                 git_command.command_line(["commit", *arguments]),
+                cwd=repository,
                 start_new_session=True,
             ) as process,
         ):

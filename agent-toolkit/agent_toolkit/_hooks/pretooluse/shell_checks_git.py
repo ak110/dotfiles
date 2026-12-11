@@ -228,7 +228,9 @@ def _git_commit_messages(command: str, *, cwd: str = "") -> Iterable[str]:
             else:
                 body = _read_commit_message_file(
                     message_file,
-                    ("git", "commit") if is_atk_command(invocation.segment.tokens) else invocation.segment.tokens,
+                    ("git", *(git_invocation.git_global_options(invocation.segment) or ()), "commit")
+                    if is_atk_command(invocation.segment.tokens)
+                    else invocation.segment.tokens,
                     cwd=current.path if current.resolved and not location_unknown else "",
                 )
             if body is None:
@@ -248,11 +250,10 @@ def duplicate_autosquash_subject(command: str, cwd: str) -> tuple[str, bool] | N
     pyfltr: allow-comment
     """
     for invocation, current in shell_cwd.bash_invocation_cwds(command, cwd):
-        tokens = invocation.segment.tokens
         parsed = git_subcommand_tokens(invocation.segment)
         if parsed is None or parsed[0] != "commit" or not current.resolved:
             continue
-        prefix = () if is_atk_command(tokens) else tokens[1 : len(tokens) - len(parsed[1]) - 1]
+        prefix = git_invocation.git_global_options(invocation.segment) or ()
         if len(prefix) % 2 or any(key != "-C" for key in prefix[::2]) or any(is_unknown_word(x) for x in prefix):
             continue
         for flag, argument in git_commit_options(parsed[1]):

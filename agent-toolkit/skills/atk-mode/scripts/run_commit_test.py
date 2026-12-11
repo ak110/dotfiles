@@ -30,7 +30,9 @@ def test_public_commit_forwards_git_exit_code(tmp_path: pathlib.Path, monkeypatc
     git_repository.run_git(repo, "add", "tracked")
     monkeypatch.chdir(repo)
     result = run_script.dispatch(
-        argparse.Namespace(script_name="commit-with-timeout", script_args=["--timeout", "10", "--", "-m", "終了コードの確認"])
+        argparse.Namespace(
+            script_name="commit-with-timeout", script_args=["-C", str(repo), "--timeout", "10", "--", "-m", "終了コードの確認"]
+        )
     )
 
     assert result == 1
@@ -88,6 +90,8 @@ def test_public_commit_finishes_hook_with_a_waiting_verification(tmp_path: pathl
         "run-script",
         "commit-with-timeout",
         "--",
+        "-C",
+        str(repo),
         "--timeout",
         "10",
         "--",
@@ -143,7 +147,7 @@ def test_public_commit_counts_slot_wait_in_timeout_and_does_not_start_commit(tmp
         "with slot.hold(label='holder'):\n pathlib.Path(sys.argv[1]).touch(); time.sleep(60)\n"
     )
     command = [sys.executable, "-m", "agent_toolkit.atk", "run-script", "commit-with-timeout", "--"]
-    command += ["--timeout", "2", "--", "-m", "枠待ちの上限の確認"]
+    command += ["-C", str(repo), "--timeout", "2", "--", "-m", "枠待ちの上限の確認"]
     stderr = tmp_path / "stderr"
     with process_tree.process_scope([sys.executable, "-c", holder_code, str(held)], env=environment) as holder:
         deadline = time.monotonic() + 10
@@ -211,6 +215,8 @@ def test_public_commit_without_executable_checks_finishes_before_slot_is_release
         "run-script",
         "commit-with-timeout",
         "--",
+        "-C",
+        str(repo),
         "--timeout",
         "12",
         "--",
@@ -295,6 +301,8 @@ def test_public_commit_reclaims_detached_verifier_and_restores_unstaged_changes(
         "run-script",
         "commit-with-timeout",
         "--",
+        "-C",
+        str(repo),
         "--timeout",
         "3" if termination == "timeout" else "20",
         "--",
@@ -371,7 +379,7 @@ def test_public_commit_interruption_waits_for_restore_slower_than_reclaim_grace(
     tracked.write_text("unstaged\n", encoding="utf-8")
     stderr = tmp_path / "stderr"
     command = [sys.executable, "-m", "agent_toolkit.atk", "run-script", "commit-with-timeout", "--"]
-    command += ["--timeout", "40", "--", "-m", "復元の待ちの確認"]
+    command += ["-C", str(repo), "--timeout", "40", "--", "-m", "復元の待ちの確認"]
     with (
         stderr.open("wb") as err,
         process_tree.process_scope(command, cwd=repo, env=environment, start_new_session=True, stderr=err) as owned,
@@ -384,3 +392,55 @@ def test_public_commit_interruption_waits_for_restore_slower_than_reclaim_grace(
         assert owned.wait() == 130, stderr.read_text(encoding="utf-8")
     assert tracked.read_text(encoding="utf-8") == "unstaged\n", stderr.read_text(encoding="utf-8")
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == initial
+
+
+@pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
+def test_commit_goes_only_to_the_specified_repository_and_shows_it_first(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """作業ディレクトリと別のリポジトリを指定すると、指定した方にだけcommitする。
+
+    Gitの起動前にcommit先を表示する。  pyfltr: allow-comment
+    """
+    current = git_repository.init_repository(tmp_path / "current", files={"a": "base"}, commit_message="作業ディレクトリ側")
+    target = git_repository.init_repository(tmp_path / "target", files={"b": "base"}, commit_message="指定した側")
+    current_head = git_repository.git_output(current, "rev-parse", "HEAD")
+    target_head = git_repository.git_output(target, "rev-parse", "HEAD")
+    monkeypatch.chdir(current)
+    result = run_script.dispatch(
+        argparse.Namespace(
+            script_name="commit-with-timeout",
+            script_args=["-C", str(target), "--timeout", "30", "--", "--allow-empty", "-m", "指定先へのcommit"],
+        )
+    )
+    assert result == 0
+    assert git_repository.git_output(current, "rev-parse", "HEAD") == current_head, "作業ディレクトリのリポジトリは変えない"
+    assert git_repository.git_output(target, "log", "-1", "--format=%P %s") == f"{target_head} 指定先へのcommit"
+    shown = capsys.readouterr().err
+    branch = git_repository.git_output(target, "symbolic-ref", "--short", "HEAD")
+    assert f"commit先: {target.resolve()}（branch: {branch}、HEAD: {target_head[:7]}" in shown
+    assert "指定した側" in shown
+
+
+@pytest.mark.skipif(os.name != "posix", reason="commit入口はPOSIX専用")
+@pytest.mark.parametrize("kind", ["missing", "relative", "not-worktree"])
+def test_commit_without_an_absolute_worktree_fails_before_git(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    current = git_repository.init_repository(tmp_path / "current", files={"a": "base"}, commit_message="基点")
+    target = git_repository.init_repository(tmp_path / "target", files={"b": "base"}, commit_message="基点")
+    heads = {path: git_repository.git_output(path, "rev-parse", "HEAD") for path in (current, target)}
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    monkeypatch.chdir(current)
+    option = {"missing": [], "relative": ["-C", "../target"], "not-worktree": ["-C", str(plain)]}[kind]
+    result = run_script.dispatch(
+        argparse.Namespace(
+            script_name="commit-with-timeout",
+            script_args=[*option, "--timeout", "30", "--", "--allow-empty", "-m", "起動しないcommit"],
+        )
+    )
+    assert result == 2
+    assert {path: git_repository.git_output(path, "rev-parse", "HEAD") for path in heads} == heads
+    error = capsys.readouterr().err
+    assert "commitは開始していない" in error and "-C <commit先の作業ツリーの絶対パス>" in error
