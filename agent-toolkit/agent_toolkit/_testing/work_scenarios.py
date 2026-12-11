@@ -3,7 +3,7 @@
 使い方: `python work_scenarios.py <agent-toolkitのディレクトリ> <シナリオ> <作業ディレクトリ> <件数>`
 指定したソースの`agent_toolkit`を読み込み、準備は数えずに行い、測る操作の仕事量だけを監査フックで数える。
 結果は1行のJSON（`counts`と、必要な処理を保ったことの確認`checks`）で標準出力へ書く。
-旧版に無い入口は終了コード3（起動不能）で返し、検出の失敗と区別する。
+旧版にない入口は終了コード3（起動不能）で返し、検出の失敗と区別する。
 """
 
 from __future__ import annotations
@@ -58,7 +58,7 @@ def _entries(value: object) -> int:
 
 
 def _from_import() -> bool:
-    """監査フックを呼んだ処理がimport機構か。呼出元のframeが無い時（起動直後）は偽。  pyfltr: allow-comment"""
+    """監査フックを呼んだ処理がimport機構か。呼出元のframeがない時（起動直後）は偽。  pyfltr: allow-comment"""
     try:
         return sys._getframe(2).f_code.co_filename.startswith("<frozen importlib")
     except ValueError:

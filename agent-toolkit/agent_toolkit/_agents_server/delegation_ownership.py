@@ -93,7 +93,7 @@ def lookup(session_id: str, root: pathlib.Path | None = None) -> Transfer | None
 
 
 def lookup_many(session_ids: Iterable[str], root: pathlib.Path | None = None) -> dict[str, Transfer]:
-    """複数のsessionの移譲を1回の接続で引く。移譲の無いsessionは結果に含めない。  pyfltr: allow-comment
+    """複数のsessionの移譲を1回の接続で引く。移譲のないsessionは結果に含めない。  pyfltr: allow-comment
 
     待機の1周で対象ごとに`lookup`を繰り返すと、対象数に比例してデータベースを開くため、1周の照会をこれへまとめる。
     """
@@ -249,7 +249,7 @@ def legacy_stashes(
                 connection, "SELECT session_id, source_root, source_writer, wait_stashes FROM ownership WHERE owner = ?", owner
             )
         except sqlite3.OperationalError:
-            # 旧版の列を消した版が作った表は列が無い。  # pyfltr: allow-comment
+            # 旧版の列を消した版が作った表は列がない。  # pyfltr: allow-comment
             rows = [
                 (*row, "[]")
                 for row in _select(

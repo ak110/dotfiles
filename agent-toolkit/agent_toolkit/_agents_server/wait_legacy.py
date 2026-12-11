@@ -4,14 +4,14 @@
 （`results/`、`notices/`、移譲時の`handoff-results/`）を置いた。
 更新途中は旧版の待機CLIが同じrunを読み書きし続けるため、新版はrun・退避物・旧版の受領記録を読むだけにする。
 ロックを取らず、何も消さず、移さない。
-案内前（`running`・`published`）のrunの退避物と、案内済み（`foreground-delivered`・`consumed`）のrunでも出力の行に無いsessionの退避物、
+案内前（`running`・`published`）のrunの退避物と、案内済み（`foreground-delivered`・`consumed`）のrunでも出力の行にないsessionの退避物、
 `handoff-results/`の未受領（`received: false`）の結果を候補とする。
 旧版は移譲済みの子の行を出力から除いて退避物を後任用に残したため、それらは案内されていない。
 移譲に備えて残したrun（`retain_for_handoff`）は出力しただけでは受領済みとせず、
-出力した会話の記録に受領の証拠が無い結果と通知を候補とする（`wait_legacy_receipt`）。
+出力した会話の記録に受領の証拠がない結果と通知を候補とする（`wait_legacy_receipt`）。
 通知は`notices/`の直下と、旧版が別のrootから回収した`notices/<元root>/`の両方を読む。
 読むrunは、待機の経路のrunと、所有表で受け取る子の待ち行列の経路のrun、旧版の列が示す退避先のrunに限る。
-候補のうち案内の記録に鍵の無いものを待機が案内し、鍵を新版の記録にだけ書く。
+候補のうち案内の記録に鍵のないものを待機が案内し、鍵を新版の記録にだけ書く。
 旧版の待機が同じ結果を同時に案内する重複は、at-least-onceの契約の内側として許す。
 読めないファイルと書きかけのファイルは候補に加えず、次の確認で読み直す。
 案内済みのrunの行は、本文の受領と進捗の受領の証拠を引き継ぐため、runの所在を添えて案内の記録へ写す。
@@ -19,7 +19,7 @@
 旧版の証拠はrunのパスを参照し、`journal_reference`がそれを記録の行へ読み替え、写していなければその場で写す。
 旧版が同じ表を読み書きする間は所有表の`wait_stashes`列を残し、新版の移譲も旧版の後任が辿れる退避先を書く（`pending_stashes`）。
 移譲だけは、旧版の待機の退避と直列にするため、退避先の列挙から所有の確定まで前任の待機ロックを持つ（`predecessor_wait_lock`）。
-旧形式のファイル・列・本モジュールは、全ての利用環境が新版になった後の版で消す。
+旧形式のファイル・列・本モジュールは、すべての利用環境が新版になった後の版で消す。
 """
 
 from __future__ import annotations
@@ -81,7 +81,7 @@ class Item:
 
 
 def unannounced(route: Route, state_root: pathlib.Path | None = None) -> list[Item]:
-    """待機の経路から辿れる旧版の退避物のうち、案内の記録に鍵の無い終了と通知を返す。  pyfltr: allow-comment"""
+    """待機の経路から辿れる旧版の退避物のうち、案内の記録に鍵のない終了と通知を返す。  pyfltr: allow-comment"""
     return _scan(_reachable(route, state_root), state_root)[0]
 
 
@@ -93,7 +93,7 @@ def retains(root: str, state_root: pathlib.Path | None = None) -> bool:
 
 
 def _scan(run_paths: Iterable[pathlib.Path], state_root: pathlib.Path | None) -> tuple[list[Item], bool]:
-    """runの候補から鍵の無いものを返す。第2要素は全てのファイルを読めたか。  pyfltr: allow-comment"""
+    """runの候補から鍵のないものを返す。第2要素はすべてのファイルを読めたか。  pyfltr: allow-comment"""
     snapshots: dict[str, wait_journal.Snapshot] = {}
     transfers: dict[str, delegation_ownership.Transfer | None] = {}
     items: dict[tuple[str, str], Item] = {}
@@ -204,7 +204,7 @@ def pending_stashes(
     """移譲する子について、前任の待機の経路にある旧版の退避先を、旧版の列の形で返す。  pyfltr: allow-comment
 
     旧版の後任はこの列にあるrunからしか退避物を探さないため、子の退避物があるrunと、
-    これから退避しうる案内前（`running`・`published`）か読めないrunを全て含める。受領の判定は旧版の後任が行う。
+    これから退避しうる案内前（`running`・`published`）か読めないrunをすべて含める。受領の判定は旧版の後任が行う。
     runの一覧を列挙できなければ不完全な一覧で移譲を確定しないよう`OSError`を送出し、退避物を列挙できないrunは含める。
     """
     root, writer = route
@@ -328,7 +328,7 @@ def _directory(state_root: pathlib.Path | None, root: str) -> pathlib.Path:
 
 
 def _runs(state_root: pathlib.Path | None, root: str, writer: str) -> tuple[list[pathlib.Path], bool]:
-    """経路（`writer`が`*`ならrootの全ての書込主体）のrun。第2要素は一覧を読めたか。  pyfltr: allow-comment"""
+    """経路（`writer`が`*`ならrootのすべての書込主体）のrun。第2要素は一覧を読めたか。  pyfltr: allow-comment"""
     if not shared_layout.valid_session_id(root):
         return [], True
     base = _directory(state_root, root) / "wait-results"
@@ -356,7 +356,7 @@ _CACHE: dict[pathlib.Path, tuple[tuple[Any, ...], tuple[_Candidate, ...]]] = {}
 
 
 def _candidates(run_path: pathlib.Path, state_root: pathlib.Path | None) -> tuple[tuple[_Candidate, ...], bool]:
-    """runの候補と、全てのファイルを読めたか。消えたrunは候補なしで読めたものとする。  pyfltr: allow-comment"""
+    """runの候補と、すべてのファイルを読めたか。消えたrunは候補なしで読めたものとする。  pyfltr: allow-comment"""
     stash = run_path.with_suffix("")
     try:
         stamp = _stamp(run_path, stash)
@@ -384,7 +384,7 @@ def _read_candidates(
     """runと退避物から候補を読む。  pyfltr: allow-comment
 
     読めないファイルを候補に加えなかった場合は第2要素を偽にし、次の確認で読み直す。
-    出力した行のsessionは、移譲に備えたrunなら受領の証拠の無い結果と通知だけを、それ以外は何も候補にしない。
+    出力した行のsessionは、移譲に備えたrunなら受領の証拠のない結果と通知だけを、それ以外は何も候補にしない。
     """
     try:
         run = _load(run_path)

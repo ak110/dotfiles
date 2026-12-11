@@ -305,7 +305,7 @@ def find_windows_cli_processes(
     `native`は導入・更新で置き換える実行ファイルの配置、`packages`は移行で削除するnpmまたはmiseのパッケージである。
     実行ファイルの所在と、パッケージについてはnode・miseが起動したスクリプトの所在でも判定する。
     ほかの場所から起動した同名の実行体（管理daemon、デスクトップアプリに同梱されたCLI、npxのキャッシュなど）は数えない。
-    権限が無く所在を読めず、書き換える配置からの起動を否定できないプロセスは数える。
+    権限がなく所在を読めず、書き換える配置からの起動を否定できないプロセスは数える。
     """
     if sys.platform != "win32":
         return []
@@ -328,7 +328,7 @@ def find_windows_cli_processes(
 
 
 class _NpmQueryError(Exception):
-    """npmのグローバル導入先の照会に失敗した。削除するパッケージが無いこととは区別し、移行を見送る。"""
+    """npmのグローバル導入先の照会に失敗した。削除するパッケージがないこととは区別し、移行を見送る。"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -549,12 +549,12 @@ def _iter_noncanonical_launchers(
 def _find_npm_launchers_left_without_package(
     cli_name: str, package_name: str, extra_search_directories: Iterable[Path]
 ) -> dict[Path, list[Path]]:
-    """パッケージ本体の無い配置に残ったnpmの起動スクリプト（Windowsでは拡張子なし・`.cmd`・`.ps1`）を、配置先ごとに返す。
+    """パッケージ本体のない配置に残ったnpmの起動スクリプト（Windowsでは拡張子なし・`.cmd`・`.ps1`）を、配置先ごとに返す。
 
-    PowerShellはPATH上の`.ps1`を`.cmd`より先に使うため、本体の無い起動スクリプトが残ると正規の起動先より前で起動に失敗する。
+    PowerShellはPATH上の`.ps1`を`.cmd`より先に使うため、本体のない起動スクリプトが残ると正規の起動先より前で起動に失敗する。
     npmの`uninstall`は起動スクリプトも削除するため、残るのは本体が手で削除された場合などに限られる。
     npmの起動スクリプトは自身のディレクトリ（`$basedir`・`$basedir_win`・`%dp0%`・`%~dp0`）からの相対で
-    `node_modules/<パッケージ>`を参照するため、その参照を含み、同じディレクトリに`node_modules/<パッケージ>`が無いものを集める。
+    `node_modules/<パッケージ>`を参照するため、その参照を含み、同じディレクトリに`node_modules/<パッケージ>`がないものを集める。
     シンボリックリンクは、リンク先の本文をリンクの置き場所から実行するものとして同じく判定する。
     エディターがBOM付きUTF-16で保存し直したもの（PowerShellは`.ps1`として実行する）も読む。
     """
@@ -654,7 +654,7 @@ def _launcher_belongs_to_package(launcher: Path, package: _NpmPackage, package_n
 
 
 def _readable[T](read: Callable[[], T]) -> T | None:
-    """プロセスの属性を読み、権限が無く読めない場合は`None`を返す。終了したプロセスの例外はそのまま送出する。"""
+    """プロセスの属性を読み、権限がなく読めない場合は`None`を返す。終了したプロセスの例外はそのまま送出する。"""
     try:
         return read()
     except psutil.AccessDenied:
@@ -685,7 +685,7 @@ def _process_conflicts(
     """読めた属性から、書き換える配置から起動したプロセスか、その可能性を否定できないプロセスかを判定する。
 
     数える場合は根拠と判定に使ったパスを返す。
-    `name`・`exe`・`cmdline`の`None`は、権限が無く読めなかったことを表す。
+    `name`・`exe`・`cmdline`の`None`は、権限がなく読めなかったことを表す。
     """
 
     executable = exe or (cmdline[0] if cmdline else "")

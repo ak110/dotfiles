@@ -130,7 +130,7 @@ class DelegatedLaunch:
 def delegated_launch(session_id: str) -> DelegatedLaunch | None:
     """`agents_server`の登録簿にある起動本文から、委譲先が受け取った全体作業契約と引き継ぎ記録の所在を返す。
 
-    登録簿に無いsession（組み込みの委譲機能の子や、登録前の起動）は`None`とする。
+    登録簿にないsession（組み込みの委譲機能の子や、登録前の起動）は`None`とする。
     """
     resolution = _resolve(session_id)
     return None if resolution is None else _launch_of(resolution)
@@ -261,7 +261,7 @@ def owned_contract_paths(session_id: str) -> set[pathlib.Path]:
 
 
 def notice(session_id: str) -> tuple[str, str] | None:
-    """圧縮後の作業契約の案内と、長さが変わる詳細（読めなかった時の診断）を返す。 pyfltr: allow-comment"""
+    """圧縮後の作業契約の案内と、長さが変わる詳細（読めなかったときの診断）を返す。 pyfltr: allow-comment"""
     path = record_path(session_id)
     if path is None or not path.is_file():
         return None

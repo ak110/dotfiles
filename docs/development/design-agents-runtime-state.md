@@ -29,7 +29,7 @@ MCPの起動スクリプト（`agents_server_mcp.py`の`main`）は共有サー�
 
 各書き込み主体は自身の状態ファイルと対応する一時ファイルだけを削除し、共有する終了時の結果と通知は保持期限を超えたものだけを回収する。
 別の書き込み主体の表示、未回収の終了時の結果、上り通知を起動または終了時の初期化で削除する案は、同じルートに属する並行した委譲の観測を失わせるため採用しない。
-ルートセッション識別子は`AGENT_TOOLKIT_OWNER_SESSION`、無ければMCPサーバー起動時の`CLAUDE_CODE_SESSION_ID`から取る。
+ルートセッション識別子は`AGENT_TOOLKIT_OWNER_SESSION`、なければMCPサーバー起動時の`CLAUDE_CODE_SESSION_ID`から取る。
 `CLAUDE_CODE_SESSION_ID`は子プロセスの起動時に現行のsession識別子が注入される値である。
 Claude Codeが同一プロセスのままsession識別子を切り替えると、長命なMCPサーバーだけが起動時の値を保持し、statuslineが受け取る入力JSONの`session_id`と一致しなくなる。
 `claude --resume`で起動した場合も、MCPサーバーへ渡る`CLAUDE_CODE_SESSION_ID`と、会話のBashとフックが受け取る再開した会話の識別子が異なり得る（2026年10月2日の観測）。
@@ -49,7 +49,7 @@ backendごとに環境から解決するとManagerの保存先と通知先が分
 Codex backendは起動通知に載せる`SERVER_PLUGIN_ROOT`を`AGENT_TOOLKIT_DELEGATED_PLUGIN_ROOT`としてApp Serverの子環境と開始・再開の内側MCPへ渡す。
 hookは通知が示す資料と終了工程の手順書をこのrootから解決する。
 異なる配布物の同名資料を同一視すると、バージョンの混在を見落とすため採らない。
-PostToolUseフックの環境に`CODEX_THREAD_ID`が無い場合は、フック入力の検証済み現行session識別子を既存の書き込み主体解決へ補完し、同じ書き込み主体の`wait-targets`へ子sessionの開始とreply再開を登録する。
+PostToolUseフックの環境に`CODEX_THREAD_ID`がない場合は、フック入力の検証済み現行session識別子を既存の書き込み主体解決へ補完し、同じ書き込み主体の`wait-targets`へ子sessionの開始とreply再開を登録する。
 フック入力を新しい台帳へ保存する案は、待機CLIとは別に基準となる記録を増やすため採用しない。
 Codex backendが子のApp Serverへ`AGENT_TOOLKIT_OWNER_SESSION`を渡し、継承した`AGENT_TOOLKIT_DELEGATED_SESSION`を除く扱いと、その理由は`design-hosts-rules-delivery.md`「ルールの配置と配送」にある。
 一方、Codexホストから直接起動したMCPサーバープロセスは、所有session識別子とCodex thread識別子のいずれも持たないため状態ファイルを書かない。
@@ -67,11 +67,11 @@ statuslineの実装とプラグインの実装は別々の仕組みで更新さ�
 第2の案は進捗の更新が届かない長時間のturnと書き込み主体の消失を区別できない。
 第3の案は読取側のstatuslineへOS別のプロセス照会を持ち込み、識別子の再利用を排除するために追加の情報を要する。
 Python側の解決規則は`agent-toolkit/agent_toolkit/_common/storage_locations.py`の`state_dir`だけが持つ。
-書き手と読み手が別のディレクトリを指さないよう、状態ファイルを扱う全ての処理が`_common/state_paths.py`の`state_dir`を経てこの関数を使う。
+書き手と読み手が別のディレクトリを指さないよう、状態ファイルを扱うすべての処理が`_common/state_paths.py`の`state_dir`を経てこの関数を使う。
 レビュー指摘管理表と監査のロックもここへ置き、`~/.claude`配下へは置かない。
 
 `atk agents wait`が読む状態ファイルは表示と外部待機のための投影である。
-取得済みのsession識別子は投影の消失後も保持し、結果または通知が無い間は`status: running`を返す。
+取得済みのsession識別子は投影の消失後も保持し、結果または通知がない間は`status: running`を返す。
 待機開始後に投影、未回収結果、登録済み待機対象へ現れた識別子も、待機ロックを取得した巡回から同じ保持対象へ加える。
 待機開始時から投影が空の場合も同じ未終了応答とする。
 投影の不在から`expired`を推論する案は、原子的な全置換、書き込み主体の終了および失効投影の回収を、権威あるsession喪失と区別できないため採用しない。

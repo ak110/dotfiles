@@ -65,7 +65,7 @@ async def _raise_changed_model(session: SessionState, status: object) -> None:
 
 
 async def _apply_api_retry(session: SessionState, data: dict[str, Any], started_at: str) -> None:
-    """SDK通知に無い利用枠を同じ試行の記録から補い、再試行の状態を更新する。"""
+    """SDK通知にない利用枠を同じ試行の記録から補い、再試行の状態を更新する。"""
     matched = "event"
     if session.usage_limit is None or not session.usage_limit.is_wait_target:
         limit = await run_file_operation(claude_retry_record.retry_usage_limit, session.session_id, data, started_at=started_at)

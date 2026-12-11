@@ -617,7 +617,7 @@ def main(argv: list[str] | None = None) -> int:
             _next_action.report_failure(str(error), next_action="保存先を確認して同じ統合操作を再実行する")
             return 2
         print(f"統合結果: {args.output.resolve()}")
-    # 目標の設定は先行する`check`の呼出しで検証済みのため、ここでは読込の失敗が起きない。
+    # 目標の設定は先行する`check`の呼び出しで検証済みのため、ここでは読込の失敗が起きない。
     if not args.history and args.mark_integrated is None and _selection.LANE_ORDER_KEY not in selection:
         for warning in process_estimate_warnings(
             selection,

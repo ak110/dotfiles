@@ -86,7 +86,7 @@ def _session_counts(
 
     for session in sessions.values():
         by_id[session.session_id] = (own_root, {"status": session.status})
-    counts: dict[str, int] = dict.fromkeys([*roots, own_root], 0)
+    counts: dict[str, int] = {}
     for root, entry in by_id.values():
         status = entry.get("status")
         if status == "running":

@@ -202,10 +202,10 @@ class ManagerRegistryRestore(responses.ManagerResponses):
         登録簿が終了を示さない記録は、別のプロセスがturnを実行している可能性を排除できないため再開しない。
         ただし所有側が終了を公開せずに終了した記録は、この拒否を続ける限り回収できない。
         そこで次のいずれかの場合に終了を公開し、後続の`show`と`send_message`が通常の復元へ進めるようにする。
-        1つはengineを問わず、記録された所有プロセスと実行プロセスが全て存在せず、`resolve`が`interrupted`の
+        1つはengineを問わず、記録された所有プロセスと実行プロセスがすべて存在せず、`resolve`が`interrupted`の
         終了と解決した場合である。もう1つは`ORPHAN_TAKEOVER`のengine（Codex）で、所有状態が
         `session_registry.RunningOwnership.ORPHANED`（記録プロセスを持たない旧形式の記録か、委譲先CLIが実在しない記録）
-        であり、`thread/read`が元turn（記録が無い場合は全turn）の終了を示し、それより後に進行中のturnが無い場合である。
+        であり、`thread/read`が元turn（記録がない場合は全turn）の終了を示し、それより後に進行中のturnがない場合である。
         委譲先CLIが実在する記録（所有サーバーを失った実行中を含む）は引き継がない。
         別プロセスで実行中のturnを、専用App Serverの`thread/read`が終了と返すことを観測したためである。
         どちらも生存の印が有効な状態ファイルがそのsessionを載せていない（書ける所有者がいない）ことを前提とする。
@@ -550,7 +550,7 @@ class ManagerRegistryRestore(responses.ManagerResponses):
         return claimed
 
     async def _expired_kill_response(self, session_id: str) -> dict[str, Any] | None:
-        """期限切れsessionなら中断対象が無いことを示す成功応答を返す。"""
+        """期限切れsessionなら中断対象がないことを示す成功応答を返す。"""
         resume_state = await self._resolve_expired_session(session_id)
         if resume_state is None:
             return None

@@ -111,6 +111,30 @@ def _workflow_job_names() -> set[str]:
     return names
 
 
+def test_develop_reuse_compares_the_base_used_by_candidate_checks() -> None:
+    root = Path(__file__).resolve().parents[1]
+    workflow = yaml.load((root / ".github/workflows/ci.yaml").read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    owner = workflow["jobs"]["common-ci-owner"]
+    owner_step = next(step for step in owner["steps"] if step.get("id") == "owner")
+    scope_step = next(step for step in owner["steps"] if step.get("id") == "scope")
+    assert owner_step["env"]["BEFORE_SHA"] == scope_step["env"]["BEFORE_SHA"] == "${{ github.event.before }}"
+    assert owner["outputs"]["compare_base"] == "${{ steps.scope.outputs.compare_base }}"
+
+    steps = workflow["jobs"]["python-lint"]["steps"]
+    lint = next(step for step in steps if step.get("id") == "pyfltr")
+    perf = next(step for step in steps if step.get("id") == "perf")
+    base = "${{ needs.common-ci-owner.outputs.compare_base }}"
+    assert (
+        lint["env"]["CLAUDE_SETTINGS_BASE"]
+        == lint["env"]["DOTFILES_FILE_LINES_BASE"]
+        == perf["env"]["AGENT_TOOLKIT_PERF_BASE"]
+        == base
+    )
+    marker = next(step for step in steps if step.get("name", "").startswith("共通CI比較元: "))
+    assert marker["name"] == f"共通CI比較元: {base} (attempt ${{{{ github.run_attempt }}}})"
+    assert steps.index(lint) < steps.index(perf) < steps.index(marker)
+
+
 @pytest.mark.parametrize(
     "evidence",
     [
@@ -128,6 +152,7 @@ def _workflow_job_names() -> set[str]:
         "unexpanded-success",
         "statusline-built",
         "statusline-build-failed",
+        "statusline-version-skipped",
         "unknown-skipped",
         "missing",
         "skipped",
@@ -191,6 +216,8 @@ def test_master_reuses_only_a_complete_owner_attempt(tmp_path: Path, monkeypatch
         for job in jobs:
             if job["name"].startswith("statusline-build ("):
                 job["conclusion"] = "success" if evidence == "statusline-built" else "failure"
+    elif evidence == "statusline-version-skipped":
+        next(job for job in jobs if job["name"] == "statusline-version")["conclusion"] = "skipped"
     elif evidence == "rust-step-missing":
         next(job for job in jobs if job["name"] == "rust-lint")["steps"].clear()
     elif evidence == "linux-upgrade-step-missing":
@@ -248,6 +275,7 @@ def _complete_owner_jobs() -> list[dict[str, Any]]:
         "browser-e2e (2/2)": "ブラウザーE2Eの実行",
         "pytest (3.15, 1/2)": "Python 3.15 pytest 直下",
         "pytest (3.15, 2/2)": "Python 3.15 pytest 直下",
+        **{f"pytest-toolkit (3.15, {shard}/3)": "Python 3.15 pytest toolkit" for shard in range(1, 4)},
         "rust-lint": "Rust検証の実行",
     }
     for job in jobs:
@@ -304,23 +332,77 @@ def test_master_ci_reuse_requires_a_same_tree_two_parent_merge(
     assert queried == ([second] if case == "same-tree" else [])
 
 
-@pytest.mark.parametrize("candidate", ["success", "failure", "other-branch", "absent"])
+@pytest.mark.parametrize(
+    "candidate",
+    [
+        "success",
+        "failure",
+        "other-branch",
+        "other-sha",
+        "other-repository",
+        "absent",
+        "failed-common-job",
+        "missing-common-job",
+        "unexecuted-common-step",
+        "unexecuted-toolkit-step",
+        "unexecuted-lint-step",
+        "unexecuted-comparison",
+        "failed-statusline-job",
+        "empty-base",
+        "different-base",
+        "missing-marker",
+        "conflicting-marker",
+        "wrong-attempt",
+        "unexecuted-marker",
+    ],
+)
 def test_develop_reuses_the_candidate_run_of_the_same_commit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, candidate: str
 ) -> None:
     project, sha = "example/dotfiles", "a" * 40
+    base = "c" * 40
     run = {
         "id": 31,
         "run_attempt": 1,
         "status": "completed",
         "conclusion": "failure" if candidate == "failure" else "success",
-        "head_sha": sha,
+        "head_sha": "b" * 40 if candidate == "other-sha" else sha,
         "head_branch": "feature/x" if candidate == "other-branch" else "ci-candidate/aaaaaaaaaaaa",
         "event": "push",
-        "head_repository": {"full_name": project},
+        "head_repository": {"full_name": "fork/dotfiles" if candidate == "other-repository" else project},
         "html_url": "https://example.org/actions/runs/31",
     }
     jobs = _complete_owner_jobs()
+    statusline = next(job for job in jobs if job["name"] == "statusline-version")
+    statusline["conclusion"] = "failure" if candidate == "failed-statusline-job" else "skipped"
+    linux = next(job for job in jobs if job["name"] == "test-linux (install)")
+    if candidate == "failed-common-job":
+        linux["conclusion"] = "failure"
+    elif candidate == "missing-common-job":
+        jobs.remove(linux)
+    elif candidate == "unexecuted-common-step":
+        linux["steps"][0]["conclusion"] = "skipped"
+    elif candidate == "unexecuted-toolkit-step":
+        next(job for job in jobs if job["name"] == "pytest-toolkit (3.15, 2/3)")["steps"][0]["conclusion"] = "skipped"
+    lint = next(job for job in jobs if job["name"] == "python-lint-other (3.15)")
+    lint["steps"] = [
+        {"name": "Python 3.15 pytest以外の検査", "conclusion": "skipped" if candidate == "unexecuted-lint-step" else "success"},
+        {
+            "name": "性能回帰の旧版対照と基点比較",
+            "conclusion": "skipped" if candidate == "unexecuted-comparison" else "success",
+        },
+    ]
+    if candidate != "missing-marker":
+        recorded_base = "d" * 40 if candidate == "different-base" else base
+        attempt = 2 if candidate == "wrong-attempt" else 1
+        lint["steps"].append(
+            {
+                "name": f"共通CI比較元: {recorded_base} (attempt {attempt})",
+                "conclusion": "skipped" if candidate == "unexecuted-marker" else "success",
+            }
+        )
+    if candidate == "conflicting-marker":
+        lint["steps"].append({"name": f"共通CI比較元: {'d' * 40} (attempt 1)", "conclusion": "success"})
 
     def pages(path: str, key: str) -> list[dict[str, Any]]:
         if key == "workflow_runs":
@@ -330,6 +412,7 @@ def test_develop_reuses_the_candidate_run_of_the_same_commit(
         return jobs
 
     monkeypatch.setattr(ci_owner, "_paginated", pages)
+    monkeypatch.setattr(ci_owner.ci_scope, "compare_base", lambda _event, _sha: "" if candidate == "empty-base" else base)
     output = _owner_input(tmp_path, monkeypatch, sha)
     monkeypatch.setenv("GITHUB_REF", "refs/heads/develop")
     ci_owner.main()

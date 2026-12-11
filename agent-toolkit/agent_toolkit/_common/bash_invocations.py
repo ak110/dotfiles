@@ -65,6 +65,7 @@ class BashInvocation:
     standalone_assignments: tuple[str, ...] = ()
     assignments_definite: bool = True
     unknown_word_sources: tuple[tuple[int, str], ...] = ()
+    outputs_without_pipes: tuple[_OutputTarget, _OutputTarget] = (1, 2)
 
     @property
     def output_pipe(self) -> bool:
@@ -537,7 +538,10 @@ def _bash_command_list(
             separator,
             coprocess=coprocess,
         )
-        current = [_inherit_bash_outputs(item, outputs, static_outputs, variable_outputs) for item in current]
+        outputs_without_pipes = _bash_output_targets(redirects, "") if coprocess or separator in PIPE_SEPARATORS else outputs
+        current = [
+            _inherit_bash_outputs(item, outputs, static_outputs, variable_outputs, outputs_without_pipes) for item in current
+        ]
         current = [*heredoc_commands, *current]
         if conditional:
             current = [dataclasses.replace(item, assignments_definite=False) for item in current]
@@ -814,6 +818,7 @@ def _inherit_bash_outputs(
     outputs: tuple[_OutputTarget, _OutputTarget],
     static_outputs: tuple[_OutputTarget, _OutputTarget],
     variable_outputs: tuple[_OutputTarget, _OutputTarget],
+    outputs_without_pipes: tuple[_OutputTarget, _OutputTarget],
 ) -> BashInvocation:
     inherited = tuple(
         outputs[value - 1] if isinstance(value, int) and not (invocation.captured and value == 1) else value
@@ -827,11 +832,16 @@ def _inherit_bash_outputs(
         variable_outputs[value - 1] if isinstance(value, int) and not (invocation.captured and value == 1) else value
         for value in invocation.variable_outputs
     )
+    inherited_without_pipes = tuple(
+        outputs_without_pipes[value - 1] if isinstance(value, int) and not (invocation.captured and value == 1) else value
+        for value in invocation.outputs_without_pipes
+    )
     return dataclasses.replace(
         invocation,
         outputs=(inherited[0], inherited[1]),
         static_outputs=(static_inherited[0], static_inherited[1]),
         variable_outputs=(variable_inherited[0], variable_inherited[1]),
+        outputs_without_pipes=(inherited_without_pipes[0], inherited_without_pipes[1]),
     )
 
 

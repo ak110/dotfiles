@@ -102,7 +102,7 @@ def find_session_record(
         state_root: turn型CLIのログがある状態root。省略時は通常の状態ディレクトリを使う。
 
     Returns:
-        最初に一致した実行系とその全候補。一致が無い場合は`None`。
+        最初に一致した実行系とその全候補。一致がない場合は`None`。
     """
     if _SESSION_ID_PATTERN.fullmatch(session_id) is None:
         return None
@@ -116,7 +116,7 @@ def find_session_record(
 
 
 def find_claude_records(session_id: str, *, claude_home: pathlib.Path | None = None) -> tuple[pathlib.Path, ...]:
-    """Claude Codeの親会話の記録を全projectから、無ければサブエージェントの記録をproject名の順で返す。
+    """Claude Codeの親会話の記録を全projectから、なければサブエージェントの記録をproject名の順で返す。
 
     `find_session_record`のうちClaude Codeの部分だけを行う。Claude Codeの記録だけを使う呼び出しは、
     一致しない場合に続くCodexの全ロールアウトの列挙を省ける。
@@ -161,7 +161,7 @@ class RecordLocator:
     子孫の多い記録の推定費用は数十件の委譲先を解決する。1件ごとにClaude Codeの全projectとCodexの全ロールアウトを
     列挙すると、解決だけで数秒かかる。一覧は最初の解決時に読み、同じ探索の間だけ使う。
     UUIDv7のCodexのthread IDは`find_codex_records`と同じく作成日の日付ディレクトリだけを探し、Codexの一覧は読まない。
-    一覧に無い識別子は、先にAntigravityとOpenCodeの記録を探し、無ければ`find_session_record`へ委ねる
+    一覧にない識別子は、先にAntigravityとOpenCodeの記録を探し、なければ`find_session_record`へ委ねる
     （一覧の後に作られた記録とサブエージェント）。識別子は実行系をまたいで一意であるため、探す順を変えても結果は同じである。
     Antigravityの委譲先を数十件持つ家族で、1件ごとにClaude CodeとCodexの保存先を走査し直さないためである。
     """
@@ -291,7 +291,7 @@ def moved_codex_record(path: pathlib.Path, codex_home: pathlib.Path) -> pathlib.
     """読めなかったロールアウト記録の、`sessions`と`archived_sessions`の間の現在の所在を返す。  pyfltr: allow-comment
 
     Codexはthreadのアーカイブと解除で記録をファイル名を保ったまま両方の保存先の間で移す。
-    探す間に元の場所へ戻っていれば元のパスを返す。所在が無いか一意でなければ`None`を返す。
+    探す間に元の場所へ戻っていれば元のパスを返す。所在がないか一意でなければ`None`を返す。
     """
     found = find_codex_rollout_copies(codex_session_id(path), path.name, codex_home=codex_home)
     return found[0] if len(found) == 1 else None
@@ -303,10 +303,10 @@ _MOVED_RECORD_ATTEMPTS = 3
 def read_codex_record[T](
     path: pathlib.Path, codex_home: pathlib.Path, read: Callable[[pathlib.Path], T]
 ) -> tuple[pathlib.Path, T]:
-    """Codexのロールアウト記録を読み、読んだパスと結果を返す。元のパスに無ければ移動先を読む。  pyfltr: allow-comment
+    """Codexのロールアウト記録を読み、読んだパスと結果を返す。元のパスになければ移動先を読む。  pyfltr: allow-comment
 
     アーカイブと解除は記録を保存先の間で移し、移動先を探す間にも戻り得る。
-    このため元のパスと移動先を数回読み直し、全て見つからない時だけ`FileNotFoundError`を送出する。
+    このため元のパスと移動先を数回読み直し、すべて見つからないときだけ`FileNotFoundError`を送出する。
     """
     for _ in range(_MOVED_RECORD_ATTEMPTS):
         try:
@@ -330,7 +330,7 @@ def codex_thread_directories(sessions: pathlib.Path, session_id: str) -> tuple[p
     """UUIDv7のthread IDから、作成時刻のUTC日付と前後1日の日付ディレクトリを返す。UUIDv7でなければ`None`を返す。
 
     Codexは記録をthread作成時のローカル日付のディレクトリ（`sessions/YYYY/MM/DD`）へ置き、resumeでも同じファイルへ追記する。
-    ローカル日付はUTC日付の前後1日に収まるため、3日分で全てのタイムゾーンを含む。
+    ローカル日付はUTC日付の前後1日に収まるため、3日分ですべてのタイムゾーンを含む。
     """
     try:
         value = uuid.UUID(session_id)

@@ -100,7 +100,7 @@ def compact_wait(pending: Sequence[str], own_wait: Sequence[str], missing: Seque
 def agents_server_pending_results(
     *, pending: Sequence[str], awaiting: dict[str, int], continued: bool, background_wait: bool, recover_wait: bool
 ) -> NoticeText:
-    # 全識別子を保ち、一覧が長い時は共通の出力制限で全文を保存する。  pyfltr: allow-comment
+    # 全識別子を保ち、一覧が長いときは共通の出力制限で全文を保存する。  pyfltr: allow-comment
     lines: list[str] = []
     actions: list[str] = []
     if pending:
@@ -172,7 +172,7 @@ def agents_server_missing_response(*, operation: str, missing: Sequence[str]) ->
 
 
 def agents_server_wait_registration_failed(*, error: str) -> NoticeText:
-    # 診断の全文が長い時は、共通の出力制限で保存する。  pyfltr: allow-comment
+    # 診断の全文が長いときは、共通の出力制限で保存する。  pyfltr: allow-comment
     return NoticeText(
         templates.ASSEMBLY["AGENTS_SERVER_WAIT_REGISTRATION_FAILED_BODY"].format(error=error),
         templates.ASSEMBLY["AGENTS_SERVER_WAIT_REGISTRATION_FAILED_FIX"],
@@ -199,7 +199,7 @@ def completion_guidance(*, released: Sequence[str] = (), saved: Sequence[str] = 
 
 
 def wi_queue_changes(*, changes: Sequence[Sequence[str] | str], guidance: str) -> NoticeText:
-    # 種類と対象repoが同じ項目は件数を添えてまとめる。長い時は共通の出力制限で全文を保存する。  pyfltr: allow-comment
+    # 種類と対象repoが同じ項目は件数を添えてまとめる。長いときは共通の出力制限で全文を保存する。  pyfltr: allow-comment
     groups: dict[tuple[str, ...], list[str]] = {}
     for change in changes:
         if isinstance(change, str):
@@ -247,7 +247,7 @@ def improvement_uninvestigated(*, lines: Sequence[str]) -> NoticeText:
 
 def review_receipt_materials(*, paths: Sequence[str]) -> NoticeText:
     topic = templates.ASSEMBLY["REVIEW_RECEIPT_MATERIALS_TOPIC"]
-    # 全ての資料名を共有の出力制限による保存・参照の対象にする。 pyfltr: allow-comment
+    # すべての資料名を共有の出力制限による保存・参照の対象にする。 pyfltr: allow-comment
     return NoticeText(topic + "、".join(paths))
 
 
@@ -441,7 +441,7 @@ def entry_work(*, work: str, mode: str | None) -> NoticeText:
 
 
 def free_text_task_launch(*, mode: str, document: str, role_name: str) -> NoticeText:
-    # 次回の起動に使う役割名・パスは省略せず、長い時は共通の出力制限で全文を保存する。  pyfltr: allow-comment
+    # 次回の起動に使う役割名・パスは省略せず、長いときは共通の出力制限で全文を保存する。  pyfltr: allow-comment
     return NoticeText(
         templates.ASSEMBLY["FREE_TEXT_TASK_LAUNCH_BODY"].format(mode=mode, document=document),
         templates.ASSEMBLY["FREE_TEXT_TASK_LAUNCH_FIX"].format(role_name=role_name, document=document),
@@ -449,7 +449,7 @@ def free_text_task_launch(*, mode: str, document: str, role_name: str) -> Notice
 
 
 def task_launch_missing_inputs(*, error: str, expected_first: str, accepted: Sequence[str]) -> NoticeText:
-    # 再起動に使う命令行と入力名は省略せず、長い時は共通の出力制限で全文を保存する。  pyfltr: allow-comment
+    # 再起動に使う命令行と入力名は省略せず、長いときは共通の出力制限で全文を保存する。  pyfltr: allow-comment
     return NoticeText(
         error,
         templates.ASSEMBLY["TASK_LAUNCH_MISSING_INPUTS_FIX"].format(
@@ -599,30 +599,25 @@ def replacement_character(*, tool_name: str, field: str, value: str, position: i
 
 
 def atk_output_loss(
-    *, is_wait: bool, shell_background: bool, output_pipe: bool, redirected: bool, host_background: bool
+    *, is_wait: bool, shell_background: bool, output_pipe: bool, redirected: bool, host_background: bool, claude_bash: bool
 ) -> NoticeText:
     label = "atk agents wait" if is_wait else "atk"
     causes = []
-    removals = []
     if shell_background:
         causes.append(templates.ASSEMBLY["ATK_OUTPUT_LOSS_PART"])
     if output_pipe:
         causes.append(templates.ASSEMBLY["ATK_OUTPUT_LOSS_PART_2"])
-    elif redirected:
+    if redirected:
         causes.append(templates.ASSEMBLY["ATK_OUTPUT_LOSS_PART_3"])
-    if output_pipe or redirected:
-        removals.append(templates.ASSEMBLY["ATK_OUTPUT_LOSS_PART_4"])
-    if shell_background:
-        removals.append(templates.ASSEMBLY["ATK_OUTPUT_LOSS_PART_5"])
-    action = templates.ASSEMBLY["ATK_OUTPUT_LOSS_ACTION"].join(removals) + templates.ASSEMBLY[
-        "ATK_OUTPUT_LOSS_ACTION_2"
-    ].format(label=label)
+    action = templates.ASSEMBLY["ATK_OUTPUT_LOSS_ACTION"].format(causes="と".join(causes))
     if output_pipe or redirected:
         action += templates.ASSEMBLY["ATK_OUTPUT_LOSS_PART_6"]
     if shell_background:
         action += (
             templates.ASSEMBLY["ATK_OUTPUT_LOSS_PART_7"] if host_background else templates.ASSEMBLY["ATK_OUTPUT_LOSS_PART_8"]
         )
+        if claude_bash and not host_background:
+            action += templates.ASSEMBLY["ATK_OUTPUT_LOSS_TIMEOUT"]
     return NoticeText(
         templates.ASSEMBLY["ATK_OUTPUT_LOSS_BODY"].format(label=label, causes="、".join(causes)),
         action,
@@ -651,7 +646,7 @@ def subagent_entry(*, playbook: str) -> NoticeText:
 def delegated_compaction(
     *, playbook: str, contract: str | None, whole_contract: str | None, handoff: str | None, warning: str = ""
 ) -> NoticeText:
-    # すべてのパスを示し、通知が長い時は共通の出力制限で全文を保存する。  pyfltr: allow-comment
+    # すべてのパスを示し、通知が長いときは共通の出力制限で全文を保存する。  pyfltr: allow-comment
     targets = [
         templates.ASSEMBLY["DELEGATED_COMPACTION_TARGETS"].format(playbook=playbook),
         templates.ASSEMBLY["DELEGATED_COMPACTION_TARGETS_2"],
@@ -673,7 +668,7 @@ def claude_conversation_source(*, command: str | None) -> NoticeText:
 
 
 def batch_analysis_record(*, path: str, missing: Sequence[str] | None) -> NoticeText:
-    # 未完了の対象を伝える一覧が長い時は、共通の出力制限で全文を保存する。  pyfltr: allow-comment
+    # 未完了の対象を伝える一覧が長いときは、共通の出力制限で全文を保存する。  pyfltr: allow-comment
     if missing is None:
         return NoticeText(templates.ASSEMBLY["BATCH_ANALYSIS_RECORD_BODY"].format(path=path))
     return NoticeText(
@@ -702,7 +697,7 @@ def subagent_temp(*, path: str, session_path: str) -> NoticeText:
 
 
 def claude_code_mode_synced(*, path: str, variable: str, value: str) -> NoticeText:
-    # 変更した設定を特定できるようパスを省略せず、長い時は共通の出力制限に任せる。  pyfltr: allow-comment
+    # 変更した設定を特定できるようパスを省略せず、長いときは共通の出力制限に任せる。  pyfltr: allow-comment
     return NoticeText(templates.ASSEMBLY["CLAUDE_CODE_MODE_SYNCED_BODY"].format(path=path, variable=variable, value=value))
 
 

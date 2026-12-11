@@ -115,12 +115,12 @@ def link_tables(
     """表をレーンの1回分へ結ぶ。
 
     表のWIを`lanes`の`wis`に持つレーンが1つなら、そのレーンへ結ぶ（`wi`）。
-    複数なら、表を保存した時刻（private-notesで最初に追加した時刻）が稼働期間に入るレーンが1つの時に結ぶ。
+    複数なら、表を保存した時刻（private-notesで最初に追加した時刻）が稼働期間に入るレーンが1つのときに結ぶ。
     WIで1つに決まらなければ、その表のファイル名を会話に含み、保存した時刻が稼働期間に入るレーン（WIで候補が複数ならその中）が
-    1つの時に結ぶ（`mention`）。
+    1つのときに結ぶ（`mention`）。
     稼働期間はレーンの起動から最後の統合の後`INTEGRATION_SLACK`までで、他のレーンの表を参照しただけの会話を除くために使う。
     同名の表が複数ある名前は会話から区別できないため、会話では結ばない。
-    1つのレーンが複数の表を持つ時は、同じround番号の指摘を合算する。
+    1つのレーンが複数の表を持つときは、同じround番号の指摘を合算する。
     pyfltr: allow-comment
     """
     links: dict[int, list[SavedReviewTable]] = collections.defaultdict(list)
@@ -179,7 +179,7 @@ def lane_findings(lane: dict[str, Any], tables: list[SavedReviewTable]) -> dict[
     """レーンの実行レビューのround k（2以上）の消費を、round k-1の指摘の区分へ件数の比で配る。
 
     round kは、round k-1の指摘を直した後の再レビューとして生じたものとみなす。
-    round k-1の指摘が表に無ければ`前roundの指摘なし`へ入れる。
+    round k-1の指摘が表になければ`前roundの指摘なし`へ入れる。
     pyfltr: allow-comment
     """
     found: dict[int, collections.Counter[str]] = collections.defaultdict(collections.Counter)
@@ -343,7 +343,7 @@ def self_review_costs(
 
     指摘数は各返却の`未解決の指摘数`で、担当ごとの最初の返却の値（`first_return_findings`）と全返却の合計を示す。
     再レビューの返却は直した後に残る指摘を数えるため、新しく見つかった欠陥の数は最初の返却の値に近い。
-    返却に`未解決の指摘数`が無い担当（`similar-review`など）は`returns_without_count`に数え、指摘数を0と区別する。
+    返却に`未解決の指摘数`がない担当（`similar-review`など）は`returns_without_count`に数え、指摘数を0と区別する。
     入力トークンは、新規入力・キャッシュ作成・キャッシュ読取の合計（読み込みの量）である。
     返却を記録から読めない担当もあるため、指摘1件あたりの消費は指摘数を読めた担当（`sessions_with_count`）の消費で割る。
     pyfltr: allow-comment

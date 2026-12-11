@@ -116,7 +116,7 @@ def reflection_problems(raw: str, now: float) -> list[str]:
 
 
 def appended_reflection_problems(message: str, now: float) -> list[str]:
-    """追記する再開記録が持つ`観測先への反映`の書式の誤りを返す。欄の無い再開記録は対象にしない。  pyfltr: allow-comment"""
+    """追記する再開記録が持つ`観測先への反映`の書式の誤りを返す。欄のない再開記録は対象にしない。  pyfltr: allow-comment"""
     prefix = f"- {REFLECTION_FIELD}: "
     lines = normalize_newlines(message).split("\n")
     problems = []

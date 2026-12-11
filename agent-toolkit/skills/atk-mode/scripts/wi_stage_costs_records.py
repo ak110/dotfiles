@@ -249,7 +249,7 @@ def _lane_events(at: datetime.datetime | None, text: str) -> tuple[list[dict[str
     """ツール出力から統合（`finalized`の統合か`integrated`の報告）と、レーンの報告の段階を読む。
 
     統合のコマンドは出力をファイルへ移すか背景で実行されることが多く、その後の`integrated`の報告の出力の方が会話に残る。
-    WIは`atk lane integrate`の出力が会話に残った時だけ、その`processed_wis`から得る。
+    WIは`atk lane integrate`の出力が会話に残ったときだけ、その`processed_wis`から得る。
     pyfltr: allow-comment
     """
     events: list[dict[str, Any]] = []
@@ -482,7 +482,7 @@ def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage
 def table_names(text: str) -> set[str]:
     """本文に現れる管理表のファイル名を、接尾辞の位置から区切りの文字まで戻って取り出す。
 
-    空白の無い長い本文（日本語の段落など）で正規表現が戻り読みを繰り返さないよう、接尾辞の出現ごとに1回だけ走査する。
+    空白のない長い本文（日本語の段落など）で正規表現が戻り読みを繰り返さないよう、接尾辞の出現ごとに1回だけ走査する。
     pyfltr: allow-comment
     """
     names: set[str] = set()

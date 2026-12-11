@@ -7,7 +7,7 @@ atkの操作はスーパーバイザーと同じ配布物のコードで動か�
 オーケストレーターと担当の起動・送信・待機・WIの着手はスーパーバイザーの会話ID
 （`supervisor_id`）を呼出元の会話として渡し、agents_serverのルートとWIのリースの所有者を1つにそろえる。
 子へ渡すagents_serverの管理領域は、スーパーバイザーが記録した値（`pin_service_scope`）に固定する。
-管理領域を呼出元のコードの位置から決めると、作業ツリーから公開中の配布物へ移った時に、同じ会話の状態を持たない領域へつながるためである。
+管理領域を呼出元のコードの位置から決めると、作業ツリーから公開中の配布物へ移ったときに、同じ会話の状態を持たない領域へつながるためである。
 """
 
 from __future__ import annotations
@@ -90,7 +90,7 @@ def tail(result: subprocess.CompletedProcess[str], limit: int = 600) -> str:
 
 
 def outcome(result: subprocess.CompletedProcess[str], limit: int = 300) -> tuple[bool, str]:
-    """終了コードと、atkが書く`成功:`・`失敗:`の行（無ければ出力の末尾）を返す。  pyfltr: allow-comment"""
+    """終了コードと、atkが書く`成功:`・`失敗:`の行（なければ出力の末尾）を返す。  pyfltr: allow-comment"""
     lines = [line for line in (result.stdout + "\n" + result.stderr).splitlines() if line.startswith(("成功:", "失敗:"))]
     detail = " / ".join(lines)[:limit] or (result.stderr or result.stdout).strip()[-limit:]
     return result.returncode == 0, detail

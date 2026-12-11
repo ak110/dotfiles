@@ -121,7 +121,7 @@ def integration_input(
     target: pathlib.Path,
     requires_verification: typing.Callable[[dict[str, typing.Any]], bool] | None = None,
 ) -> dict[str, typing.Any]:
-    """manifestを読み、入力の不正を全て集めて1回で拒否する。
+    """manifestを読み、入力の不正をすべて集めて1回で拒否する。
 
     `requires_verification`はmanifestを受けてmerge後の検証argvが要るかを返す。
     統合状態を保存する前に呼ぶため、この拒否の後はmanifestを直した同じコマンドで再実行できる。
@@ -610,7 +610,7 @@ _TRANSITION_STATES = {"adopt": "adopted", "reject": "rejected"}
 
 def _resumes_saved_transition(state: dict[str, typing.Any], key: str, argv: list[str]) -> bool:
     # 前回の実行が非0で止まり、ローカルで既に目的の状態にある採否だけを、この統合が済ませた操作とみなす。  pyfltr: allow-comment
-    # 前回の記録が無い場合は他の主体の操作と区別できないため、従来どおり実行して失敗させる。  pyfltr: allow-comment
+    # 前回の記録がない場合は他の主体の操作と区別できないため、従来どおり実行して失敗させる。  pyfltr: allow-comment
     previous = state.get("results", {}).get(key)
     group, _, rest = key.partition(":")
     if group != "wis" or not isinstance(previous, dict) or previous.get("child_exit_code") == 0:
@@ -919,7 +919,7 @@ def plan_check_location(argv: list[str], cwd: pathlib.Path, common_dir: str) -> 
     """計画の検査（`wi-processing-list-check`）を計画の`target_repo`の作業ツリーで実行する。  pyfltr: allow-comment
 
     検査は`--work-dir`のGitルートと`target_repo`の一致を求め、計画を作った作業ツリー（内部の作業用worktreeなど）と
-    統合する作業ツリーが異なると、manifestの書き手が統合側を渡した時に最終化が止まるため。
+    統合する作業ツリーが異なると、manifestの書き手が統合側を渡したときに最終化が止まるため。
     `target_repo`が同じリポジトリの実在する作業ツリーを1つだけ指す場合に限って置き換え、
     それ以外（回収済み、別リポジトリ、計画ごとに異なる）は渡されたargvのまま検査に判定させる。
     """

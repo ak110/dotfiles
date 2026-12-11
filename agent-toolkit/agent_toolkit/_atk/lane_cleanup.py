@@ -39,7 +39,7 @@ def _cleanup_state(record: dict[str, typing.Any], repo: pathlib.Path) -> _lane_r
 def _record_discarded_head(
     path: pathlib.Path, record: dict[str, typing.Any], repo: pathlib.Path, *, force: bool = False
 ) -> None:
-    """不要と確定した時のbranchの先端を登録へ保存し、再試行では同じ先端の時だけ処置を続ける。  pyfltr: allow-comment"""
+    """不要と確定したときのbranchの先端を登録へ保存し、再試行では同じ先端のときだけ処置を続ける。  pyfltr: allow-comment"""
     head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{record['branch']}^{{commit}}")
     saved = record.get("discarded_head")
     if saved is None or (force and saved != head):
@@ -63,7 +63,7 @@ def _last_head(record: dict[str, typing.Any]) -> str | None:
 
 
 def _delete_switched_branch(repo: pathlib.Path, record: dict[str, typing.Any], switched: dict[str, str | None]) -> dict | None:
-    """切り替えた先のbranchは、統合先から辿れ、upstreamが無く、他のworktreeと登録が使っていない時だけ消す。
+    """切り替えた先のbranchは、統合先から辿れ、upstreamがなく、他のworktreeと登録が使っていないときだけ消す。
 
     残したら名前と先端を返す。  pyfltr: allow-comment
     """
@@ -92,13 +92,13 @@ def cleanup(
     force: bool = False,
     reason: str | None = None,
 ) -> dict[str, typing.Any]:
-    """全ての割当の登録を先に判定し、安全な対象だけを回収する。結果は削除対象の外へ保持する。  pyfltr: allow-comment
+    """すべての割当の登録を先に判定し、安全な対象だけを回収する。結果は削除対象の外へ保持する。  pyfltr: allow-comment
 
     持ち主の会話に依らず、割当のWIの処理状態とGitの事実で判定するため、終了した会話の割当も回収できる。
     targetを指定すると、その1つの登録だけを同じ条件で判定・回収する。
     自動終了ではwait_release=Falseを渡し、終了資源の解放が未確認なら理由付きで保持する。
     discardは不要の明示で、未統合の成果と作業ツリーの中身を退避せずに捨てる。利用中と共有の資源は保持する。
-    forceは誤検出・破損登録などで回収が停止した時のバイパス。硬い制約（主・統合先worktree、共有branch、他会話リース）は維持する。
+    forceは誤検出・破損登録などで回収が停止したときのバイパス。硬い制約（主・統合先worktree、共有branch、他会話リース）は維持する。
     """
     result: dict[str, typing.Any] = {"removed": [], "retained": [], "recovered": [], "missing": [], "discard": discard}
     bypass_warnings: list[str] = []
@@ -148,7 +148,7 @@ def cleanup(
                     force=force,
                 )
                 bypass_warnings.extend(data.bypass_warnings)
-                # 中断した割当は保持の理由がある間だけ再開を待ち、無くなれば回収する。  # pyfltr: allow-comment
+                # 中断した割当は保持の理由がある間だけ再開を待ち、なくなれば回収する。  # pyfltr: allow-comment
                 if _lane_records.recovered(record) and not state.absent and data.reason:
                     result["recovered"].append({"record_path": str(path), **record["recovery"]})
                     continue
@@ -280,7 +280,7 @@ def _remove(
         if repo != pathlib.Path(record["repo"]) and record["base_branch"] not in _lane_records.branches(repo):
             raise ValueError("登録の統合先branchを確認できない")
         if discard:
-            # 不要と確定した時の先端のままの時だけ消し、別用途へ進んだbranchは保持する。  # pyfltr: allow-comment
+            # 不要と確定したときの先端のままのときだけ消し、別用途へ進んだbranchは保持する。  # pyfltr: allow-comment
             _record_discarded_head(path, record, repo, force=force)
             head = record["discarded_head"]
         else:
@@ -331,7 +331,7 @@ def _detach(
 ) -> None:
     """別の登録と資源を共有する不要な登録を、worktreeとbranchに触れずに外す。  pyfltr: allow-comment
 
-    branchは、discardが指定され、どのworktreeもcheckoutせず他の登録も指さない時だけ捨てる。
+    branchは、discardが指定され、どのworktreeもcheckoutせず他の登録も指さないときだけ捨てる。
     """
     shared = set(lane_worktree_cleanup.sharing_records(record, path, ignore_errors=force))
     branch_shared = any(
@@ -416,7 +416,7 @@ def _worktree_age(path: str | None, now: float) -> int | None:
         stat = (worktree / ".git").stat()
     except FileNotFoundError, NotADirectoryError:
         return None
-    # 作成時刻が無い場合はGit登録時に作る.gitファイルを使い、内容編集で古さが変わるworktree本体を使わない。pyfltr: allow-comment
+    # 作成時刻がない場合はGit登録時に作る.gitファイルを使い、内容編集で古さが変わるworktree本体を使わない。pyfltr: allow-comment
     return int(max(0, now - getattr(stat, "st_birthtime", stat.st_mtime)))
 
 
@@ -483,7 +483,7 @@ def cleanup_orphans(repo: pathlib.Path, base: str, caller: pathlib.Path) -> dict
 def exit_orphan_target(explicit: pathlib.Path | None) -> tuple[pathlib.Path, str] | None:
     """終了時に登録外資源を回収する統合先。
 
-    明示が無ければ、呼出元の作業ツリーが統合先branchを持つ時だけ使う。  pyfltr: allow-comment
+    明示がなければ、呼出元の作業ツリーが統合先branchを持つときだけ使う。  pyfltr: allow-comment
     """
     repo = repository_at(pathlib.Path.cwd() if explicit is None else explicit.resolve(strict=True))
     if repo is None:
@@ -495,7 +495,7 @@ def exit_orphan_target(explicit: pathlib.Path | None) -> tuple[pathlib.Path, str
     try:
         base = _lane_records.git(repo, "symbolic-ref", "HEAD")
     except ValueError:
-        # branchを持たない呼出元は統合先でないため、明示が無ければ対象外とする。  pyfltr: allow-comment
+        # branchを持たない呼出元は統合先でないため、明示がなければ対象外とする。  pyfltr: allow-comment
         if explicit is None:
             return None
         raise

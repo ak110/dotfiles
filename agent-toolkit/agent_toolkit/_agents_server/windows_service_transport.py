@@ -14,7 +14,7 @@ from typing import Any
 
 from agent_toolkit._agents_server.session_errors import ProcessIdentityMismatch
 
-# Windows専用属性はLinuxの型情報に無いため、OS境界内で動的に解決する。
+# Windows専用属性はLinuxの型情報にないため、OS境界内で動的に解決する。
 _windows: Any = ctypes
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _SYNCHRONIZE = 0x100000
@@ -235,7 +235,7 @@ class _Listener:
             kernel.LocalFree(descriptor)
 
     def accept(self, timeout: float = 0.5):
-        """接続を受理する。`timeout`秒で受理が無ければ受付を保ったまま`TimeoutError`を送出する。
+        """接続を受理する。`timeout`秒で受理がなければ受付を保ったまま`TimeoutError`を送出する。
 
         POSIXのsocket listenerと同じく呼出側へ定期的に戻り、退出条件を再確認させる。
         """

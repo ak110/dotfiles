@@ -73,6 +73,7 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
     release_expression = str(workflow_mapping(judgment["env"])["RELEASE_PULL_REQUEST"])
     assert release_expression == "${{ " + " && ".join(_RELEASE_PULL_REQUEST_CONDITIONS) + " }}"
     assert str(workflow_steps(owner)[0]["uses"]).startswith("actions/checkout@")
+    comparison_evidence_steps = 0
     for job_name in common_jobs:
         job = workflow_mapping(workflow_jobs(workflow_data)[job_name])
         assert "needs.common-ci-owner.outputs.owns == 'false'" in str(job["name"])
@@ -87,7 +88,6 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
             assert real[-1]["if"] == "steps.selection.outputs.selected == 'true'"
         else:
             assert "if" not in job
-            # JUnit XMLの保存だけは、pytestの失敗後も実行するため所有条件へ継続条件を加える。
             for index, step in enumerate(real):
                 action = str(step.get("uses", ""))
                 expected = _JUNIT_UPLOAD if "upload-artifact@" in action else _OWNS
@@ -104,6 +104,14 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
                 elif "steps.perf.outputs.record" in str(workflow_mapping(step.get("with", {})).get("path", "")):
                     # 測定記録の保存は、所有条件で実行した対照が記録先を出した時だけ行う。  pyfltr: allow-comment
                     expected = "${{ !cancelled() && steps.perf.outputs.record != '' }}"
+                elif str(step.get("name", "")).startswith("共通CI比較元: "):
+                    assert job_name == "python-lint"
+                    assert step["name"] == (
+                        "共通CI比較元: ${{ needs.common-ci-owner.outputs.compare_base }} (attempt ${{ github.run_attempt }})"
+                    )
+                    assert step["run"] == ":" and not action
+                    expected = _OWNS + " && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci-candidate/')"
+                    comparison_evidence_steps += 1
                 elif job_name in {"pytest-root", "pytest-toolkit"}:
                     if step.get("id") == "impact-history":
                         expected += " && needs.common-ci-owner.outputs.pytest_impact == 'true'"
@@ -111,6 +119,7 @@ def test_common_jobs_share_owner_output(workflow_data: dict[str, object]) -> Non
                         expected += " && steps.pytest.outputs.impact_baseline == 'true'"
                 assert step.get("if") == expected, step
 
+    assert comparison_evidence_steps == 1
     version = _statusline_job(workflow_data)
     assert "common-ci-owner" not in str(version.get("needs", ""))
     assert version["if"] == (

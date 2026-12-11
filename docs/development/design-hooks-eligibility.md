@@ -27,12 +27,12 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | `pretooluse/user_facing_checks.py` | 記述言語・支援、warn | AskUserQuestion・ExitPlanModeの本文の言語・文字化け・見送りの句を送る前に知らせ、ユーザーが読めない本文が届くのを防ぐ |
 | `pretooluse/task_document_launch.py` | 起動支援、warn | 必須入力の不足、宣言外の説明、自由本文の起動形式を知らせる |
 | `pretooluse/content_checks.py` | 回復可能な支援、warn | 文字化け、ツール境界タグ、PowerShellの改行、lockfile・manifestを対象とし、再編集・再生成を案内する |
-| `pretooluse/dispatch.py` 背景出力 | 関連操作の支援 | 途中出力の取扱いを案内する |
+| `pretooluse/dispatch.py` 背景出力 | 関連操作の支援 | 途中出力の取り扱いを案内する |
 | `work_contract.py` 委譲先の全体作業契約 | 関連操作の支援、warn | 原本の変更を「[作業契約の読込](read-triggers-contract.md)」の対象と照合し、各主体に案内する |
-| `posttooluse.py` | 観測・配送・出力の変換 | 所有と成果作業の対象を記録し、計画構造、回答UWI、Codexが省略した出力の回収（`codex_truncation.py`）の案内を共通noticeへ集約する。退避出力の置換は結果取得先を保つ。`send_to_user`で送達した報告への警告は、MCPが呼出しごとに預けた分を同じ呼出しの添付として届ける（`_common/sent_warnings.py`） |
+| `posttooluse.py` | 観測・配送・出力の変換 | 所有と成果作業の対象を記録し、計画構造、回答UWI、Codexが省略した出力の回収（`codex_truncation.py`）の案内を共通noticeへ集約する。退避出力の置換は結果取得先を保つ。`send_to_user`で送達した報告への警告は、MCPが呼び出しごとに預けた分を同じ呼び出しの添付として届ける（`_common/sent_warnings.py`） |
 | `bugfix_gate.py` | 実失敗の観測支援、warn | 検証・CIの実失敗を主体ごとに一度案内する。起動・分類・報告書式を送達とStopの資格にしない |
 | `pretooluse/operation_skills.py` 原因分析の記述 | 起動支援、warn | `## 原因分析`だけの行を書く操作で、主体と文脈ごとに`agent-basics:bugfix`の起動を観測していなければ1回案内する（`bugfix-root-cause`）。2026年11月27日（`fd87ad420`）に撤去したが、撤去後にbugfixを起動しないまま原因分析を書く誤りが再発したため2026年12月6日に戻した（AWI 20261205-231226-001） |
-| `skill_launch_advisor.py` | 起動支援、warn | `分類:`に是正を含む応答の後に`agent-basics:bugfix`を起動しないまま次のツールを呼ぶかターンを終える時（`bugfix-correction`、Claude Codeのメインだけ）。是正の案内は同じ操作で`correction_record.py`か原因分析の記述の案内が出た時は重ねない。最上位のメインが、ユーザーによる作業`add-awi-by-user`の明示起動後に`agent-toolkit:intake-request`を起動せず`atk wi add`（`--dry-run`を含む）を呼ぶ時は、作業の起動ごとに1回案内する（`intake-request-launch`）。いずれも遮断しない |
+| `skill_launch_advisor.py` | 起動支援、warn | `分類:`に是正を含む応答の後に`agent-basics:bugfix`を起動しないまま次のツールを呼ぶかターンを終える時（`bugfix-correction`、Claude Codeのメインだけ）。是正の案内は同じ操作で`correction_record.py`か原因分析の記述の案内が出たときは重ねない。最上位のメインが、ユーザーによる作業`add-awi-by-user`の明示起動後に`agent-toolkit:intake-request`を起動せず`atk wi add`（`--dry-run`を含む）を呼ぶときは、作業の起動ごとに1回案内する（`intake-request-launch`）。いずれも遮断しない |
 | `user_prompt_submit.py` | 状態観測・関連規範の配送 | 実ユーザー入力と機械生成を区別する。意味の判定は受領側が文書に従って行う |
 | `rules_context.py`・`rules_context_codex.py` | 起動時の案内の配送 | メインへ入口の起動、委譲先へ入口文書の所在を案内し、一時領域・原記録の所在を届ける。規範の本文は載せない。開始・圧縮という受領境界に対応する |
 | `response_language_advisor.py` | 記述言語、warn | メインの最終応答の判定結果を知らせ、再出力は求めない |
@@ -45,8 +45,8 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | `repository_protection.py` | 実害保護、block | 別の環境へ渡すべき変更をその場で直接編集・commitする事故を防ぐ。`atk config repos`の明示登録の編集可否だけで判定し、解除の手段を同じ通知で示す |
 | `completion_exit_gate.py`・`run_skill_report_gate.py`・`delivered_repost_gate.py` | 終了工程、Stopの判定 | 完了報告の後の自動終了、`atk run-skill`の報告保存、途中の本文の送り方を確かめ、ユーザーが終了を尋ね直す手戻りを防ぐ。判断の経緯は[Stopの判定](design-hooks-stop-handler.md)と[終了工程の証拠](design-hooks-termination-evidence.md)にある |
 | `norm_excuse_gate.py` | warn | 既存の規範を理由に再発防止を見送る報告を知らせ、起きた誤りへの対処が見送られるのを防ぐ（[確認と承認](concepts-confirmation-decisions.md#確認と承認)の決定）。言い回しは遮断しない |
-| `correction_prevention_advisor.py` | warn | 是正を受けたturnの最終応答と`send_to_user`の送達本文に、種類の語と要旨で始まる`再発防止:`の行が無ければ知らせる。言い回しでなく行の有無で見て、是正への再発防止の書き漏れを防ぐ。`被覆`・`引き継ぎ`の要旨にはWI名・commitのOID・原稿キーの参照のどれかの所在を求め（AWIの保存時の検査と同じ判定）、所在の実在と他の中身は判定せず、記録を読めない時とClaude Codeのメイン以外では判定しない |
-| `improvement_status_advisor.py` | warn | 原因を調べないままの`不要`と区分の無い後回しを送達・終了の前に知らせ、報告すべき改善点が登録されずに失われるのを防ぐ |
+| `correction_prevention_advisor.py` | warn | 是正を受けたturnの最終応答と`send_to_user`の送達本文に、種類の語と要旨で始まる`再発防止:`の行がなければ知らせる。言い回しでなく行の有無で見て、是正への再発防止の書き漏れを防ぐ。`被覆`・`引き継ぎ`の要旨にはWI名・commitのOID・原稿キーの参照のどれかの所在を求め（AWIの保存時の検査と同じ判定）、所在の実在と他の中身は判定せず、記録を読めない時とClaude Codeのメイン以外では判定しない |
+| `improvement_status_advisor.py` | warn | 原因を調べないままの`不要`と区分のない後回しを送達・終了の前に知らせ、報告すべき改善点が登録されずに失われるのを防ぐ |
 | `permission_denial_notice.py` | 回復可能な支援、warn | 権限拒否の後に質問・報告・終了へ進む前に既存の確認手順を一度示し、拒否の迂回や確認漏れを防ぐ。新しい許可や再試行はしない |
 | `clock_claims.py` | 事実の支援、warn | 報告や引数に書いた現在時刻を同じ主体の時刻観測と比べ、推測した時刻を事実として残すのを防ぐ |
 | `review_receipt.py` | 受領の支援、warn | レビュー結果の受領で案内した規範を読んだ証拠を、指摘の採否や報告の前に確かめる |
@@ -99,7 +99,7 @@ help・version・未知のオプションから全文取得を推測せず、sed
 規範の想起、CLI形式の事前検出または文体の検出を目的とするチェックは、可逆な失敗を防ぐに留まるとしてhookから外した。
 hookの静的な解析はシェル構文、作業ディレクトリの遷移、ホストの通知挙動を完全には再現できず、判定条件を広く取ったチェックは正当な操作を遮断・警告し、個別の是正を積み重ねる構造になる。
 この観測は現行の基準でも増やしすぎを防ぐ費用として扱う。
-2026年10月2日に基準をQCDの費用比較へ改めた際、旧基準を根拠に撤去・不採用とした判断と、表に行の無かった存続中のチェックを再評価し、区分に「2026年10月2日再評価」と付けた5行として表へ加えた。
+2026年10月2日に基準をQCDの費用比較へ改めた際、旧基準を根拠に撤去・不採用とした判断と、表に行のなかった存続中のチェックを再評価し、区分に「2026年10月2日再評価」と付けた5行として表へ加えた。
 秘匿ファイルの読み取りと編集はauto mode classifierと権限設定が担う（2026年9月26日、ユーザーの発話）。
 
 個人用hookに残るのは、PowerShellの必須ディレクティブ欠落と配布物へのdotfiles固有名混入の警告である。

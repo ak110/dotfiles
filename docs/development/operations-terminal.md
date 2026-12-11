@@ -11,7 +11,7 @@ tmuxセッション名は`main`に固定し、デタッチ時にSSH接続も終�
 ## Claude Code入力待ちの通知ベル
 
 Claude Codeの入力待ちでは端末ベルを鳴らす。
-応答の終了はagent-toolkitの`Stop`フックが全てのOSで鳴らす。
+応答の終了はagent-toolkitの`Stop`フックがすべてのOSで鳴らす。
 質問と許可待ちは`Notification`のhookが鳴らす。
 このhookは`share/claude_settings_json_managed.posix.json`がLinuxとmacOSへ、`share/claude_settings_json_managed.win32.json`がWindowsへ同じ内容で配布する。
 tmux内では`monitor-bell`（tmuxの初期値は有効）がwindowへベルフラグを設定し、catppuccinの`@catppuccin_window_flags "icon"`設定によりwindow名へベルアイコンが表示される。
@@ -24,7 +24,7 @@ catppuccinが提供する`icon`の書式はcurrent・lastなど全フラグを�
 - アイドル（`idle_prompt`）はベルの対象に含めない。
   応答終了の約60秒後に発火するため、背景のサブエージェント・コマンドの完了を待ってターンを終えた場合も入力待ちと同じ扱いで発火し、ユーザーの入力を要さない待機でベルが鳴るためである
 - 応答が終わって入力待ちに戻ったときは、agent-toolkitの`Stop`フックが最終判定と同じ応答でベルを返す。
-  全てのOSで鳴らし、鳴らすかどうかの設定を設けない（2026年12月1日のユーザーの要望）。
+  すべてのOSで鳴らし、鳴らすかどうかの設定を設けない（2026年12月1日のユーザーの要望）。
   常駐ループから起動した自律セッションと、背景のサブエージェント・コマンドが未完了の場合は鳴らさない。
   会話にcron（`CronCreate`・`/loop`）が登録されている間と、この会話が現在の所有者として待つagents_serverの委譲先が実行中の間も、続きが自動で届くため鳴らさない。
   委譲先は起動元の対応から移管済みのものを除き、引き取ったものを加えて数える。
@@ -32,9 +32,9 @@ catppuccinが提供する`icon`の書式はcurrent・lastなど全フラグを�
 - ベルを鳴らすかどうかは、遮断・継続の判定と並行して決めない。
   判定後の通知か、判定する主体の出力で鳴らす
 - Windowsでも`Notification`のベルを、POSIXと同じコマンドとmatcherで配布する。
-  Claude Codeはhookの`shell`の指定が無ければコマンドをbash（WindowsではGit Bash）で実行するため、`printf`の同じコマンドが動く。
+  Claude Codeはhookの`shell`の指定がなければコマンドをbash（WindowsではGit Bash）で実行するため、`printf`の同じコマンドが動く。
   出所はClaude Code公式のhooks仕様（<https://code.claude.com/docs/en/hooks>）の「Command hook fields」の`shell`と「Exec form and shell form」で、2026年12月6日にClaude Code 2.1.337の時点で確かめた。
-  同じ仕様では、Git Bashが無いWindowsは`shell`の既定がPowerShellになり、このコマンドは失敗してベルが鳴らない（`Notification`のhookの失敗は操作を止めない）。
+  同じ仕様では、Git BashがないWindowsは`shell`の既定がPowerShellになり、このコマンドは失敗してベルが鳴らない（`Notification`のhookの失敗は操作を止めない）。
   対処は同じ仕様の「Failed hooks on Windows without Git Bash」の節にあり、Git for Windowsを導入するか、非標準の場所にあれば`CLAUDE_CODE_GIT_BASH_PATH`で指定し、新しいセッションを始める。
   `update-dotfiles`の設定更新は、配布したベルをこのコマンドとmatcherの組で判別して重複を除くため、両OSの値をそろえる
 - tmux本体はアタッチ済みセッションの現在のwindowへベルフラグを設定しないため、アクティブなwindow自身ではベルアイコンが増えない（仕様どおりの挙動であり是正対象ではない）

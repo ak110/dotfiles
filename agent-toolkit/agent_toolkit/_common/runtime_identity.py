@@ -31,7 +31,7 @@ def observed_identity(entry: dict[str, Any], runtime: str) -> RuntimeIdentity | 
     `turn_context`の行の`payload.model`と`payload.effort`に組を持つ（Claude Code 2.1.291とCodex 0.160.1の記録で確認）。
     Claude Codeが合成した応答の行は`effort`がnullのため、組を持たない行として除く。
     OpenCode v1.19.3のSQLite入力は原本assistantの`providerID`・`modelID`・`variant`を使い、
-    `variant`が無い場合は推論量を未確認として返さない。
+    `variant`がない場合は推論量を未確認として返さない。
     """
     fields = _observed_model_effort(entry, runtime)
     if fields is None:

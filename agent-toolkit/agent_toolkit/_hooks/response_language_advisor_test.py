@@ -44,7 +44,9 @@ def test_codex_completion_rewrites_explanation_and_preserves_material(entrypoint
     assert "…" not in reason
     original_report = payload["last_assistant_message"]
     payload["stop_hook_active"] = True
-    assert "decision" not in invoke()
+    continuing = invoke()
+    assert "decision" not in continuing
+    assert "次の説明は日本語" in continuing["systemMessage"]
     assert payload["last_assistant_message"] == original_report
     payload["stop_hook_active"] = False
     payload["last_assistant_message"] = '```json\n[{"retain":"基準の所有位置。引用は「기준의」。"}]\n```'
@@ -60,7 +62,8 @@ def test_unavailable_or_other_host_input_is_not_blocked(payload):
 
 
 @pytest.mark.parametrize("event", [pretooluse.main, posttooluse.main, user_prompt_submit.main])
-def test_claude_stop_defers_language_advice_until_the_next_event(tmp_path, capsys, monkeypatch, event):
+@pytest.mark.parametrize("active", [False, True])
+def test_claude_stop_defers_language_advice_until_the_next_event(tmp_path, capsys, monkeypatch, event, active):
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
     monkeypatch.setattr(stop, "CHECK_MODULE_NAMES", ("response_language_advisor",))
@@ -69,6 +72,7 @@ def test_claude_stop_defers_language_advice_until_the_next_event(tmp_path, capsy
         json.dumps(
             {
                 **payload,
+                "stop_hook_active": active,
                 "background_tasks": [{"type": "Bash", "id": "pending-task"}],
                 "last_assistant_message": "The investigation will resume when the background task finishes.",
             }
@@ -133,7 +137,7 @@ def test_claude_english_completion_rewrites_once(delegated, child, monkeypatch, 
     assert reason.count("判定できない") == 1
     assert "`Now`" not in reason and "`Next`" not in reason
     payload["stop_hook_active"] = True
-    assert response_language_advisor.evaluate(json.dumps(payload)) == ("", "")
+    assert response_language_advisor.evaluate(json.dumps(payload))[0] == "notify_user"
 
 
 @pytest.mark.parametrize("codex", [False, True])
@@ -153,11 +157,14 @@ def test_stop_language_follows_user_delivery_path(tmp_path, monkeypatch, marker_
     warned = stop.evaluate(json.dumps(payload))
     assert "decision" not in warned and "日本語" in str(warned["systemMessage"])
     payload["stop_hook_active"] = True
-    assert "decision" not in stop.evaluate(json.dumps(payload))
-    payload["stop_hook_active"] = False
-    for text in ("作業が完了した。", "…", "> The work is complete.\n`response_language_advisor.py` を確認した。"):
-        payload["last_assistant_message"] = text
-        assert "decision" not in stop.evaluate(json.dumps(payload))
+    continuing = stop.evaluate(json.dumps(payload))
+    assert "decision" not in continuing and "日本語" in str(continuing["systemMessage"])
+    for active in (False, True):
+        payload["stop_hook_active"] = active
+        for text in ("作業が完了した。", "…", "> The work is complete.\n`response_language_advisor.py` を確認した。"):
+            payload["last_assistant_message"] = text
+            stopped = stop.evaluate(json.dumps(payload))
+            assert "decision" not in stopped and "書き直しや再出力は不要" not in str(stopped)
     payload["agent_id"] = "child"
     payload["last_assistant_message"] = "The work is complete."
     assert response_language_advisor.evaluate(json.dumps(payload)) == ("", "")

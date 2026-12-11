@@ -222,7 +222,7 @@ def warn_cause_analysis_format(
     記録の形は`agent-basics:bugfix`の`SKILL.md`「記録」が定め、検査は`cause_record_errors`が行う。
     UWIは`## 原因分析`の記録先ではないため対象外とする。
     既存項目の編集で`## 原因分析`節が変わらない場合（追記など）は、保存済みの旧形式の表を理由に警告しない。
-    `draft`は複数の原稿を検証する時の原稿の所在で、診断の行に添えてどの原稿を直すかを示す。
+    `draft`は複数の原稿を検証するときの原稿の所在で、診断の行に添えてどの原稿を直すかを示す。
     """
     if entry_type == WI_TYPE_UWI or not is_agent_environment():
         return

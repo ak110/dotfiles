@@ -166,7 +166,7 @@ def _summary_arrivals(text: str) -> list[dict[str, str]]:
             arrivals.append(arrival)
         elif line.startswith(_NOTICE_COUNT_PREFIX):
             notice_sessions.update(re.findall(r"[0-9a-f][0-9a-f-]{7,}", line))
-    # 本文を通知本文ファイルへ逃がして標準出力に区切り行が無い通知も、到着したことは示す。  pyfltr: allow-comment
+    # 本文を通知本文ファイルへ逃がして標準出力に区切り行がない通知も、到着したことは示す。  pyfltr: allow-comment
     shown = {arrival["who"] for arrival in arrivals if arrival["status"] == "即時通知"}
     arrivals[:0] = [
         {"who": session, "status": "即時通知", "text": ""} for session in sorted(notice_sessions) if session not in shown

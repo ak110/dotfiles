@@ -82,7 +82,7 @@ class ResourceReaper:
         return held if isinstance(held, bool) else None
 
     def _instance_alive(self, instance_id: str) -> bool | None:
-        """起動単位の診断記録の`started`から生死を返す。記録が無いか読めなければNone。  pyfltr: allow-comment"""
+        """起動単位の診断記録の`started`から生死を返す。記録がないか読めなければNone。  pyfltr: allow-comment"""
         if self._instance_directory is None:
             return None
         try:

@@ -170,7 +170,7 @@ def register(
     directory: Callable[[], pathlib.Path] = orchestrator_identity.supervisor_directory,
 ) -> None:
     # SSH先のヘルパーはページの読み取りだけを使い、quartを持たない。  pyfltr: allow-comment
-    # 画面の部品は遠隔の読み取りを経て本モジュールへ戻るため、登録の時に読む。  pyfltr: allow-comment
+    # 画面の部品は遠隔の読み取りを経て本モジュールへ戻るため、登録のときに読む。  pyfltr: allow-comment
     import quart  # pylint: disable=import-outside-toplevel
 
     from agent_toolkit._atk.serve import process_loop_remote  # pylint: disable=import-outside-toplevel

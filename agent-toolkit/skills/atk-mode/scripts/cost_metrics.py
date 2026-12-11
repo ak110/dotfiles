@@ -4,19 +4,22 @@ from __future__ import annotations
 
 import argparse
 import collections
+import concurrent.futures
 import dataclasses
 import datetime
 import json
 import re
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
 import session_ci_first_runs as ci_first_runs
 import yaml
 from agent_toolkit._agents_server import record_paths, tool_call_metrics
-from agent_toolkit._atk import config_settings, review_table, session_record_format
+from agent_toolkit._atk import config_settings, output_file, review_table, session_record_format
 from agent_toolkit._atk.wi import layout as wi_layout
 from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._common import (
@@ -24,6 +27,7 @@ from agent_toolkit._common import (
     host_homes,
     model_pricing,
     private_notes,
+    process_tree,
     record_metadata_index,
     review_batch_observation,
     session_cost,
@@ -291,6 +295,8 @@ def _scan_sessions(
             unknown_start_count=0,
         )
     for runtime, root in roots.items():
+        if reuse_metadata:
+            _ci_progress(f"セッション記録の索引を確認中: {runtime}")
         oldest: dict[datetime.datetime, datetime.datetime] = {}
         records = list(root.rglob("*.jsonl"))
         archives: list[Path] = []
@@ -407,7 +413,13 @@ def _session_metrics(
     unresolved: dict[datetime.datetime, set[tuple[str, int, str]]] = collections.defaultdict(set)
     unreadable: dict[datetime.datetime, set[Path]] = collections.defaultdict(set)
     session_rows: list[dict[str, Any]] = []
-    for session in sorted(sessions, key=lambda value: (value.start or until, str(value.item.path))):
+    session_progress = time.monotonic() + 20
+    if ci_only:
+        _ci_progress(f"候補セッション {len(sessions)} 件のCI実行を照合中")
+    for index, session in enumerate(sorted(sessions, key=lambda value: (value.start or until, str(value.item.path))), 1):
+        if ci_only and time.monotonic() >= session_progress:
+            _ci_progress(f"候補セッションのCI実行を照合中 ({index}/{len(sessions)} 件)")
+            session_progress = time.monotonic() + 20
         if session.start is None:
             continue
         eligible = [
@@ -530,13 +542,21 @@ def _session_cwd(records: list[_Record]) -> str | None:
     return None
 
 
-def _add_ci_first_runs(periods: list[_CiPeriod], sources: dict[tuple[str, int], dict[str, Any]]) -> dict[str, Any]:
+def _ci_progress(text: str) -> None:
+    output_file.write_progress(f"cost-metrics: {text}")
+
+
+def _add_ci_first_runs(
+    periods: list[_CiPeriod], sources: dict[tuple[str, int], dict[str, Any]], *, progress: bool = False
+) -> dict[str, Any]:
     repositories = ci_first_runs.github_repositories(config_settings.repository_settings(check_paths=False, read_only=True))
     since = min(period.since for period in periods)
     until = max(period.until for period in periods)
     issues: list[dict[str, str]] = []
     units: list[dict[str, Any]] = []
-    for repo in repositories:
+    for index, repo in enumerate(repositories, 1):
+        if progress:
+            _ci_progress(f"実行一覧・初回試行を取得中 ({index}/{len(repositories)}): {repo}")
         try:
             found, problems = ci_first_runs.first_runs(repo, since, until)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
@@ -550,18 +570,72 @@ def _add_ci_first_runs(periods: list[_CiPeriod], sources: dict[tuple[str, int], 
     return {"repositories": repositories, "lookback_days": ci_first_runs.LOOKBACK.days, "issues": issues}
 
 
-def _add_ci_failure_evidence(weeks: dict[str, dict[str, Any]], cache: dict[str, dict[str, Any]] | None = None) -> None:
+def _add_ci_failure_evidence(
+    weeks: dict[str, dict[str, Any]], cache: dict[str, dict[str, Any]] | None = None, *, progress: bool = False
+) -> None:
     if cache is None:
         cache = {}
-    for week in weeks.values():
-        for quality in week["first_pass"]:
-            if quality["stage"] != "ci":
-                continue
-            for unit in quality["units"]:
-                if unit["first_outcome"] == "failure" and (url := unit.get("run_url")):
-                    if url not in cache:
-                        cache[url] = collect_ci_failure(url)
-                    unit["ci_failure_evidence"] = cache[url]
+    units = [unit for unit in _ci_units(weeks) if unit["first_outcome"] == "failure" and unit.get("run_url")]
+    pending = dict.fromkeys(unit["run_url"] for unit in units if unit["run_url"] not in cache)
+    if progress and pending:
+        _collect_ci_evidence(pending, cache)
+    else:
+        for url in pending:
+            cache[url] = collect_ci_failure(url)
+    for unit in units:
+        unit["ci_failure_evidence"] = cache[unit["run_url"]]
+
+
+def _collect_ci_evidence(pending: dict[str, None], cache: dict[str, dict[str, Any]]) -> None:
+    cancelled = threading.Event()
+
+    def collect(url: str) -> dict[str, Any]:
+        with process_tree.cancel_scope(cancelled):
+            return collect_ci_failure(url)
+
+    _ci_progress(f"初回失敗の証拠を取得中 (0/{len(pending)} 件)")
+    next_report = time.monotonic() + 20
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+    try:
+        futures = {executor.submit(collect, url): url for url in pending}
+        for done, future in enumerate(concurrent.futures.as_completed(futures), 1):
+            cache[futures[future]] = future.result()
+            if done == len(pending) or time.monotonic() >= next_report:
+                _ci_progress(f"初回失敗の証拠の取得処理 ({done}/{len(pending)} 件)")
+                next_report = time.monotonic() + 20
+    finally:
+        cancelled.set()
+        executor.shutdown(cancel_futures=True)
+
+
+def _ci_units(weeks: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        unit for week in weeks.values() for group in week["first_pass"] if group["stage"] == "ci" for unit in group["units"]
+    ]
+
+
+def _print_ci_summary(period: _CiPeriod, coverage: dict[str, Any], period_name: str) -> None:
+    units = _ci_units(period.weeks)
+    failures = [
+        {key: unit[key] for key in ("work", "run_url", "latest_outcome")}
+        for unit in units
+        if unit["first_outcome"] == "failure"
+    ]
+    missing = collections.Counter(unit["rerun_comparison_missing"] for unit in units if "rerun_comparison_missing" in unit)
+    issues = coverage["ci_runs"]["issues"]
+    row = {
+        "kind": "cost-metrics-ci-period",
+        "period": period_name,
+        "since": period.since.isoformat(),
+        "until": period.until.isoformat(),
+        "listed_unit_count": len(units),
+        "first_failure_count": len(failures) if failures or not issues else None,
+        "first_failures": failures,
+        "rerun_comparison_missing_count": sum(missing.values()) if missing or not issues else None,
+        "rerun_comparison_missing": dict(missing),
+        "session_coverage": {key: value for key, value in coverage.items() if key != "ci_runs"},
+    }
+    print(json.dumps(row, ensure_ascii=False))
 
 
 def _fill_weeks(weeks: dict[str, dict[str, Any]], since: datetime.datetime, until: datetime.datetime) -> None:
@@ -647,7 +721,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.only == "mcp":
             mcp_rows, mcp_coverage = measure_mcp_tool_calls(
-                state_paths.state_dir() / tool_call_metrics.FILE_NAME, since, until, _week
+                state_paths.state_dir() / tool_call_metrics.FILE_NAME, since, until, _week, summarize_period=True
             )
             for row in mcp_rows:
                 print(json.dumps(row, ensure_ascii=False))
@@ -682,6 +756,8 @@ def main(argv: list[str] | None = None) -> int:
         ci_only = args.only == "ci"
         ci_sources: dict[tuple[str, int], dict[str, Any]] | None = {} if ci_only or args.ci_failure_evidence else None
         previous_coverage: dict[str, Any] = {}
+        if ci_only:
+            _ci_progress("セッション記録とCI実行の対応を収集中")
         coverage, session_rows = _session_metrics(
             roots,
             weeks,
@@ -695,7 +771,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         if ci_sources is not None:
             periods = [_CiPeriod(weeks, since, until)] if previous_ci is None else [previous_ci, _CiPeriod(weeks, since, until)]
-            coverage["ci_runs"] = previous_coverage["ci_runs"] = _add_ci_first_runs(periods, ci_sources)
+            coverage["ci_runs"] = previous_coverage["ci_runs"] = _add_ci_first_runs(periods, ci_sources, progress=ci_only)
         mcp_rows = []
         if not ci_only:
             notes = (args.private_notes or private_notes.default_private_notes()).expanduser().resolve()
@@ -717,11 +793,23 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if previous_ci is not None:
         evidence_cache: dict[str, dict[str, Any]] = {}
+        ci_issues = coverage["ci_runs"]["issues"]
+        print(
+            json.dumps(
+                {
+                    "kind": "cost-metrics-ci-comparison-coverage",
+                    "issues": ci_issues,
+                    "affected_repository_count": len({issue["repository"] for issue in ci_issues}),
+                },
+                ensure_ascii=False,
+            )
+        )
         for period_name, period, counters in (
             ("previous", previous_ci, previous_coverage),
             ("current", _CiPeriod(weeks, since, until), coverage),
         ):
-            _add_ci_failure_evidence(period.weeks, evidence_cache)
+            _add_ci_failure_evidence(period.weeks, evidence_cache, progress=True)
+            _print_ci_summary(period, counters, period_name)
             for week in period.weeks.values():
                 row = {key: week[key] for key in ("kind", "week", "first_pass")}
                 print(json.dumps({**row, "period": period_name}, ensure_ascii=False))
@@ -740,7 +828,9 @@ def main(argv: list[str] | None = None) -> int:
             )
         return 0
     if ci_only or args.ci_failure_evidence:
-        _add_ci_failure_evidence(weeks)
+        _add_ci_failure_evidence(weeks, progress=ci_only)
+    if ci_only:
+        _print_ci_summary(_CiPeriod(weeks, since, until), coverage, "current")
     for week in weeks.values():
         if ci_only:
             print(json.dumps({key: week[key] for key in ("kind", "week", "first_pass")}, ensure_ascii=False))

@@ -266,7 +266,7 @@ def judge_against_base(base: Series, candidate: Series, *, ratio: float = 1.25, 
     """同じ件数での単価の悪化（基点の版より仕事量が意味のある幅で多い）を検出する。
 
     基点と候補を同じ合成環境で数えた結果を、規模ごとに比べる。子孫の生成（`spawn`・`processes`）は1つでも増えれば
-    不合格にする。ホスト全体の`/proc`の列挙（`list_proc`）も同じく1回の増加で止める。基点に無い項目は比べない（旧版の起動不能や計測項目の追加を退行に数えない）。
+    不合格にする。ホスト全体の`/proc`の列挙（`list_proc`）も同じく1回の増加で止める。基点にない項目は比べない（旧版の起動不能や計測項目の追加を退行に数えない）。
     """
     worse = {}
     for size in sorted(set(base) & set(candidate)):
@@ -284,7 +284,7 @@ def judge_against_base(base: Series, candidate: Series, *, ratio: float = 1.25, 
 def judge_time(base: Sequence[float], candidate: Sequence[float], *, ratio: float = 1.5, slack: float = 0.0) -> Verdict:
     """交互に測った基点と候補の時間から、同じ負荷の下での単価の悪化を判定する。
 
-    基点の反復の揺れ（最大/最小）を見積もり、候補の中央値が基点の中央値の`ratio`倍と揺れの大きい方を超えた時だけ
+    基点の反復の揺れ（最大/最小）を見積もり、候補の中央値が基点の中央値の`ratio`倍と揺れの大きい方を超えたときだけ
     不合格にする。別の負荷で両方が遅くなった場合は比が変わらないため合格する。
     `slack`は、1回が短い入口でスケジューリングの遅れを許す絶対の差（秒）である。
     """

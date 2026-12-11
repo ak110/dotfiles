@@ -18,6 +18,7 @@ from agent_toolkit._agents_server import (
     logging_config,
     resource_snapshot,
     shared_roots,
+    state,
     status_file,
 )
 from agent_toolkit._agents_server.manager import AgentsServerManager
@@ -105,6 +106,7 @@ async def test_resource_snapshot_follows_public_session_lifecycle(
             assert [row["session_id"] for row in snapshots] == [session.session_id] * 6 + ["restored"] * 2
             assert all(datetime.datetime.fromisoformat(row["time"]).tzinfo is not None for row in snapshots)
             assert all(row["counts_complete"] and row["available_memory_bytes"] > 0 for row in snapshots)
+            assert all(row["running_by_root"] == {} for row in snapshots if row["event"] == "terminal")
             assert "秘密の本文" not in path.read_text(encoding="utf-8")
         finally:
             await manager.close()
@@ -158,6 +160,26 @@ async def test_resource_snapshot_counts_shared_live_sessions(
         assert all(row["counts_complete"] for row in rows)
 
 
+def test_inactive_roots_do_not_enlarge_resource_log(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    now = datetime.datetime(2026, 12, 11, tzinfo=datetime.UTC)
+    clock = SimpleNamespace(now=lambda _tz: now)
+    monkeypatch.setattr(resource_snapshot, "datetime", SimpleNamespace(datetime=clock, UTC=datetime.UTC))
+    monkeypatch.setattr(resource_snapshot, "os", SimpleNamespace(name="posix", getloadavg=lambda: (1.0, 1.0, 1.0)))
+    monkeypatch.setattr(resource_snapshot.psutil, "virtual_memory", lambda: SimpleNamespace(available=1024))
+    session = state.SessionState("live-session", str(tmp_path))
+    path = logging_config.configure_logging()
+    for inactive_count in (0, 128):
+        for index in range(inactive_count):
+            (tmp_path / "agents-server" / f"inactive-{index:04d}").mkdir(parents=True)
+        resource_snapshot.record(
+            "start", session, root_session_id="root-a", sessions={session.session_id: session}, state_root=tmp_path
+        )
+    logging_config.flush_logging()
+    first, second = path.read_bytes().splitlines(keepends=True)
+    assert b'"running_by_root": {"root-a": 1}' in first
+    assert len(first) == len(second)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("platform_name", ["posix", "nt"])
 @pytest.mark.parametrize("broken_payload", ["{", '{"heartbeat_at": 123, "sessions": []}'])
@@ -184,7 +206,9 @@ async def test_resource_snapshot_failure_does_not_fail_session(
         rows = _snapshots(caplog)
         assert len(rows) == 2
         assert all(row["running_total"] is None and row["counts_complete"] is False for row in rows)
+        assert all(row["running_by_root"] is None for row in rows)
         assert [row["observed_running_total"] for row in rows] == [1, 0]
+        assert [row["observed_running_by_root"] for row in rows] == [{"root-a": 1}, {}]
         assert all(row["available_memory_bytes"] is None and row["load_average_1_5_15"] is None for row in rows)
         assert all(row["state_read_failures"] and len(row["unavailable_fields"]) == 2 for row in rows)
         if platform_name == "nt":

@@ -264,7 +264,7 @@ def _prune_global_npm(command: list[str], root: Path, *, path: str | None = None
             metadata = json.loads(manifest.read_text(encoding="utf-8-sig"))
         except FileNotFoundError:
             if package_name in setup_cli_common.LEGACY_NPM_CLIS and (package.exists() or package.is_symlink()):
-                # package.jsonの無い古いnpmパッケージは、npmが一緒に削除する起動ファイルを特定できない。
+                # package.jsonのない古いnpmパッケージは、npmが一緒に削除する起動ファイルを特定できない。
                 _warn_unconfirmed_package(manifest, "package.jsonが無い")
                 kept = True
             continue
@@ -334,7 +334,7 @@ def _node_unconfirmed_entries(install_path: Path) -> list[str]:
     """mise管理のNodeの配下のうち、削除してよいと確認できない項目を返す。空ならNodeを削除してよい。
 
     削除できるのは、Node.jsの配布物、保持対象外と確認できたnpmのglobalパッケージ、その起動ファイルである。
-    確認できない項目は全て残す。
+    確認できない項目はすべて残す。
     POSIX（`lib/node_modules`と`bin`）とWindows（`node_modules`と導入先直下）の両方の配置を調べる。
     """
     if not install_path.exists():
@@ -414,7 +414,7 @@ def _unconfirmed_user_launcher(path: Path) -> str | None:
     """`~/.local/bin`の削除候補が、npmの起動ファイルでないと確認できない場合に理由を返す。
 
     npmのglobal prefixが`~/.local`なら、POSIXは`~/.local/lib/node_modules`、Windowsの配置なら
-    `~/.local/bin/node_modules`を持つ。そのどちらも無く、候補が`node_modules`を参照しない場合だけ削除してよい。
+    `~/.local/bin/node_modules`を持つ。そのどちらもなく、候補が`node_modules`を参照しない場合だけ削除してよい。
     """
     local = Path.home() / ".local"
     for modules in (local / "lib" / "node_modules", local / "bin" / "node_modules"):

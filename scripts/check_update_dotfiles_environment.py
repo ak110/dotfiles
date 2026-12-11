@@ -173,7 +173,7 @@ def isolated_environment(
         env["APPDATA"] = str(roaming_app_data)
         visible_bins.append(str(local_app_data / "Programs" / "Herdr" / "bin"))
         # Windowsのnpmは全体導入先の直下へランチャーを置く。親の導入先を外すと既定の`%APPDATA%\npm`（検証home内）になるが、
-        # 通常のユーザー環境と異なり`PATH`に無いため、導入したツールを名前で起動できない。
+        # 通常のユーザー環境と異なり`PATH`にないため、導入したツールを名前で起動できない。
         # 導入先を明示して可視binへ加え、Nodeの導入時にユーザーの`PATH`へ加わる通常の配置を再現する。
         npm_prefix = roaming_app_data / "npm"
         env["NPM_CONFIG_PREFIX"] = str(npm_prefix)

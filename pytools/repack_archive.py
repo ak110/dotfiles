@@ -496,8 +496,8 @@ def _process_target(
             )
             entry_failures.extend(_convert_work_dir(work_dir, config, log_root=target.parent))
             if compiled.ignore_dir_patterns and not is_pdf and not any(p.is_file() for p in work_dir.rglob("*")):
-                # 保持側が展開・変換の失敗で全て消えると、除外名の枝は単独ラッパーとして残る。  # pyfltr: allow-comment
-                # 名前だけの早期除外では判定できないため、この時だけ全体を展開してから除く。  # pyfltr: allow-comment
+                # 保持側が展開・変換の失敗ですべて消えると、除外名の枝は単独ラッパーとして残る。  # pyfltr: allow-comment
+                # 名前だけの早期除外では判定できないため、このときだけ全体を展開してから除く。  # pyfltr: allow-comment
                 deferred = _CompiledRules(
                     compiled.ignore_file_patterns, [], compiled.conditional_ignore_dirs, compiled.rename_rules
                 )
@@ -822,7 +822,7 @@ def _extract_with_libarchive(archive: pathlib.Path, dest: pathlib.Path, compiled
     展開順は元アーカイブ記録順のまま据え置く（逐次走査制約のため事前ソート不可）。
     最終ZIPのnatsort順揃えは後段の ``_write_uncompressed_zip`` が担当する。
     ZIP経路と同じ安全な相対パス検証を出力パス構築前に適用し、作業領域外への
-    書込みにつながるエントリはfailuresへ記録してスキップする。
+    書き込みにつながるエントリはfailuresへ記録してスキップする。
     ignoreフィルタ適用後の対象エントリが0件の場合は ``ValueError`` を送出する。
     """
     libarchive = _load_libarchive()

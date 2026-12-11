@@ -22,7 +22,7 @@ from pytools._internal import (
 def ensure_mise_installed(client: httpx.Client | None = None) -> bool:
     """mise本体を導入し、後続のmise管理ツール導入を同じ実行で可能にする。
 
-    mise不在を正常終了として扱うと管理ツールが全て未導入のまま残るため、不在時は
+    mise不在を正常終了として扱うと管理ツールがすべて未導入のまま残るため、不在時は
     Windowsではwinget、その他では公式インストーラーを使う。既存のself-update方針と
     矛盾させないため`MISE_VERSION`は渡さず、導入するmiseのバージョンを固定しない。
     """
@@ -102,7 +102,7 @@ def ensure_mise_installed(client: httpx.Client | None = None) -> bool:
 def find_mise_binary() -> Path | None:
     """Mise の実行ファイルを絶対パスで返す。
 
-    現プロセスの PATH に無い場合 (Windows で User PATH 更新直後など) も看過しないよう、
+    現プロセスの PATH にない場合 (Windows で User PATH 更新直後など) も看過しないよう、
     既知のインストールパスも併せて確認する。
     """
     from_path = shutil.which("mise")

@@ -359,7 +359,7 @@ def register(
 
         try:
             await asyncio.to_thread(push.public_key)
-        except Exception:  # noqa: BLE001  # 鍵を用意できない時はWeb Pushを使えないまま継続する
+        except Exception:  # noqa: BLE001  # 鍵を用意できないときはWeb Pushを使えないまま継続する
             _LOGGER.warning("Web Pushの鍵を準備できませんでした")
         task = asyncio.create_task(run())
         yield

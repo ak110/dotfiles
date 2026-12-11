@@ -270,7 +270,7 @@ def edit_entry(
     content_transformer: typing.Callable[[str, str], str] | None = None,
     finalized_content: dict[str, str] | None = None,
 ) -> bool:
-    """AWI・UWI共通の平引数編集操作。ロック内でpull・検証・書込み・commitまでを完結する。
+    """AWI・UWI共通の平引数編集操作。ロック内でpull・検証・書き込み・commitまでを完結する。
 
     `mutations.edit_entry_content`が呼び出す。
     編集後の本文frontmatterの`type`が編集前から変更・欠落していないかも検証する

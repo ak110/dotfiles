@@ -20,8 +20,8 @@ Modsは、Claude Codeの画面やツール呼び出しを拡張するプラグ�
 セッション開始時と会話圧縮の後には、フックが入口スキル`atk-mode`の起動を求める1行を通知し、エージェントが規範を読み直せるようにする（配置と配送は[入口のスキル](../../agent-toolkit/skills/atk-mode/SKILL.md)・[規範の配送の設計](../development/design-hosts-rules-delivery.md)、スキル・フック・MCPの役割は[READMEの構成と機能](../../agent-toolkit/README.md#構成と機能)を参照）。
 
 - 途中報告と完了の見分け方: 作業途中の報告は会話内Modが表示し、最後の回答はClaude Codeの通常テキストで表示される。
-  完了は末尾の「以上で、このセッションの作業は全て終わった」で見分けられる。
-  会話内の表示を担う`send_to_user`の本文検査が誤検出した時の扱いは[本文送信と再送](../../agent-toolkit/skills/confirm-with-user/SKILL.md#claude-codeの本文送信と再送)を参照
+  完了は末尾の`以上で、このセッションの作業は全て終わった。`で見分けられる。
+  会話内の表示を担う`send_to_user`の本文検査が誤検出したときの扱いは[本文送信と再送](../../agent-toolkit/skills/confirm-with-user/SKILL.md#claude-codeの本文送信と再送)を参照
 - フック仕様とCodex対応: 各フックの判定条件は[design-hooks-host-support.md](../development/design-hooks-host-support.md#フックごとの処理とcodexの対応範囲)、Codexでの信頼操作は[フックの信頼確認](codex-guide.md#フックの信頼確認)を参照
 
 ### 手動で起動する主なスキル
@@ -40,7 +40,7 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する（最初の操作�
 #### 週次分析と外部情報の調査
 
 週次ジョブ（`meta`・`research`・`architecture`・`ui-sweep`）は、Claude週間上限リセットの12時間後に始まる週枠ごとに1回、`atk serve`常駐か`atk weekly install`で登録したOSスケジューラから起動する。
-未完了時はセッション開始・終了時にも起動し、利用枠を観測できない時は見送るため`atk config usage --refresh`で取得する（詳細は[週枠による週次の起動](../development/design-session-review-startup.md#週枠による週次の起動)）。
+未完了時はセッション開始・終了時にも起動し、利用枠を観測できないときは見送るため`atk config usage --refresh`で取得する（詳細は[週枠による週次の起動](../development/design-session-review-startup.md#週枠による週次の起動)）。
 
 - 自動起動の切替（ホスト別設定。同じキューの複数ホストでは1台だけ残して止める）:
   - `weekly_meta_auto_start`: 初期値`true`（`session_review_auto_start`が`false`でも停止）
@@ -61,7 +61,7 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する（最初の操作�
 
 1. 週次調査を起動できる全端末で`atk config set weekly_research_x_api false`と`atk config set weekly_research_auto_start false`を実行し、環境変数による上書きも外して手動起動もしない
 2. 端末ごとに`atk config get state_dir`配下の`session-review/launches/`で起動記録を確認する。
-   開始済みの実行と子プロセスが全て終了したことをOSのプロセス一覧で確認する（Linux: `ps -eo pid,ppid,lstart,comm`、Windows: `Get-CimInstance Win32_Process`）
+   開始済みの実行と子プロセスがすべて終了したことをOSのプロセス一覧で確認する（Linux: `ps -eo pid,ppid,lstart,comm`、Windows: `Get-CimInstance Win32_Process`）
 3. Linuxの`atk-serve-weekly.service`（`atk serve`が起動。定時用`atk-weekly.service`とは別）は終了を確認する。
    `systemctl --user show atk-serve-weekly.service -p LoadState -p ActiveState -p MainPID -p ControlGroup`を実行し、制御グループが残る場合は`systemd-cgls --user-unit atk-serve-weekly.service`で配下プロセスまで待つ
 4. 起動元をたどれない、または実行全体の終了を確認できない場合は、有料送信を停止したままにする
@@ -84,7 +84,7 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する（最初の操作�
 | `weekly_cap`・`weekly_spent` | 週次配分とその確定消費（同請求周期の更新時は累計） |
 | `billing_cap`・`billing_spent`・`unconfirmed` | 請求枠、その確定消費、未確定分 |
 | `post_price`・`user_price` | 承認期間を通じた投稿・ユーザーごとの上限単価 |
-| `uncertain_slot` | 移行時に課金不明要求がある週の回識別子（起動時の`AGENT_TOOLKIT_WEEKLY_SLOT`や週次の記録からそのまま写す。`research@2026-11-29`や`research@u2026-12-01`）。該当無しと確認できた時のみ`null`（特定不能・複数時は停止のまま） |
+| `uncertain_slot` | 移行時に課金不明要求がある週の回識別子（起動時の`AGENT_TOOLKIT_WEEKLY_SLOT`や週次の記録からそのまま写す。`research@2026-11-29`や`research@u2026-12-01`）。該当なしと確認できたときのみ`null`（特定不能・複数時は停止のまま） |
 
 #### 4. 事前照合して登録する
 
@@ -116,4 +116,4 @@ atk run-script research-sources -- --install-x-approval approval.json --expected
 - 同じ承認は上書きできず、別承認は旧承認の期限後に登録できる（同じ請求周期では確保済みの最大費用を差し引いた残額を超えない）
 - 状態ファイル（`state_dir`配下の`session-review/weekly/research-x-approval.sqlite3`）の削除・複製・巻き戻しで残額を補充しない
 - 送信前に最大費用を確保し、成功や通信切断でも返却しない（課金不明の同情報源や停止済み旧回は再送しない）
-- 残額・認可・単価が不明になった時は`weekly_research_x_api`を`false`にして有料分だけを止め、結果へ確認項目を残す
+- 残額・認可・単価が不明になったときは`weekly_research_x_api`を`false`にして有料分だけを止め、結果へ確認項目を残す

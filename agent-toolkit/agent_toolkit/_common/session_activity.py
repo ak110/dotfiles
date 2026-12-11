@@ -137,7 +137,7 @@ def launched_by_agent_tool(chain: Iterable[Ancestor], launcher_pid: str | None) 
 
 
 def started_by_agent_tool(event: object) -> bool:
-    """振り返りの待ちへ登録するhookの時だけ祖先をたどる。  pyfltr: allow-comment"""
+    """振り返りの待ちへ登録するhookのときだけ祖先をたどる。  pyfltr: allow-comment"""
     if event not in {"SessionStart", "UserPromptSubmit"}:
         return False
     return launched_by_agent_tool(ancestors(), os.environ.get(LAUNCHER_PID_ENV))
@@ -370,7 +370,7 @@ def _sources(records: Mapping[str, Mapping[str, Any]]) -> list[session_parents.P
         )
         for session_id, record in records.items()
     ]
-    # 親自身の活動記録が無い場合も明示された親IDを解決できるよう、識別だけを補う。
+    # 親自身の活動記録がない場合も明示された親IDを解決できるよう、識別だけを補う。
     # launcherの環境値よりCodex自身の親threadを優先する規則は共通resolverへ残す。
     missing: dict[str, str] = {}
     for source in sources:

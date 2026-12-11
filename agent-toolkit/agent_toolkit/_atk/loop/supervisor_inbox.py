@@ -41,7 +41,7 @@ class Inbox(Audits):
     def _ingest(self, now: float) -> None:
         """待機記録の新しい行と、共有の受付で配達の印を取った伝言を、項目として状態へ写す。
 
-        待機記録はrootの木の全ての待機が案内した行を持つ。項目にするのはスーパーバイザー宛てのturn終了と
+        待機記録はrootの木のすべての待機が案内した行を持つ。項目にするのはスーパーバイザー宛てのturn終了と
         担当の`atk agents notify`の通知（委譲元の判断が要る事項に限る契約）で、他の担当宛ての行はその担当が
         受け取り済みであり、API再試行の案内など他の行は起こす契機に含めない。読み位置は全行で進める。  pyfltr: allow-comment
         """
@@ -214,7 +214,7 @@ class Inbox(Audits):
         """配達の印を取った1件を項目にする。取り消しと置き換えは、未配達の対象を配達せずに取り下げる。  pyfltr: allow-comment
 
         対象が取り下げの印で取り下げ済みなら、対象が置き換えていた配達済みの指示を引き継ぐ。
-        配達済みの対象の取り消しは定型の知らせの項目にし、続けて守る指示の契約の節は知らせが届いた時に直す。
+        配達済みの対象の取り消しは定型の知らせの項目にし、続けて守る指示の契約の節は知らせが届いたときに直す。
         """
         raw = view.messages.get(stem) or {}
         ident = message_box.ident_of(stem, raw)
@@ -339,7 +339,7 @@ def _recent(mark: message_box.Mark, cutoff: float) -> bool:
 
 
 def _turn_end(entry: Mapping[str, Any]) -> bool:
-    """turn終了を案内した行か。通知・API再試行など終了でない行と、行の無い旧版のrunの印は除く。
+    """turn終了を案内した行か。通知・API再試行など終了でない行と、行のない旧版のrunの印は除く。
 
     現行の終了は`end:`の鍵を持つ（同じ配送の通知の鍵が並ぶことがある）。旧版の待機から写した行は
     `legacy-run:<run>:<session>`の鍵を持ち、終了の行だけが終了状態を持つ。  pyfltr: allow-comment

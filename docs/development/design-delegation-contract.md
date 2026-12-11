@@ -49,7 +49,7 @@ forkは起動時点の会話を入力として共有するため、委譲プロ�
 agents_serverへfork機能を実装する案は、ホスト標準の起動手段でユーザーが選んだ結果へ到達でき、別の実装と保守を増やすため採用しない。
 
 委譲は入口`agent-toolkit:atk-mode`のスキルの地図から`agent-toolkit:delegate`を選び、対象、読み取り・書き込み権限、完了条件および受領後に成果物を直接確かめる検収を確定する。
-工程別モデル設定、継続、停滞検知または巻き取りでは、同書が条件ごとに示す次の資料を必要な時だけ読む。
+工程別モデル設定、継続、停滞検知または巻き取りでは、同書が条件ごとに示す次の資料を必要なときだけ読む。
 待機と受領の資料は`agent-toolkit:delegate/SKILL.md`と`agent-toolkit:delegate/references/delegation-receiving.md`である。
 継続と復旧の資料は`agent-toolkit:delegate/references/delegation-recovery.md`、工程別モデル設定の資料は`agent-toolkit:delegate/references/model-settings.md`である。
 
@@ -71,7 +71,7 @@ agents_serverへfork機能を実装する案は、ホスト標準の起動手段
 `agents_server`の`start`の`cwd`は委譲先が作業場所とGit状態を解決する起点とする。
 同じworktree、Git共通ディレクトリ（`--git-common-dir`）、linked worktree、現在branch、リポジトリ直下の規範は名前付き入力へ重ねない。
 名前付き入力は、対象識別子、成果物のパス、観測境界、別worktreeの統合先など、呼び出し側だけが保持する状態へ限定する。
-省略可能な入力の省略時の値と行が無い場合の解釈は`<役割名>.subagent.md`が持ち、呼び出し側は省略時の値と一致する行を送らない。
+省略可能な入力の省略時の値と行がない場合の解釈は`<役割名>.subagent.md`が持ち、呼び出し側は省略時の値と一致する行を送らない。
 この分離により、環境情報の基準をGitと`<役割名>.subagent.md`の契約へ集約し、委譲元との不一致を表現できない構造にする。
 
 Claude Codeで委譲先がさらに読み取り専用調査・レビューを委譲する場合は、起動前にmanaged-tempの中の成果ファイル絶対パスを確定する。

@@ -34,10 +34,10 @@
 列挙した項目数を数えるのは、旧版のSessionEndのように少数のディレクトリの列挙で全件を見る処理が、列挙の回数では件数に依存しないためである。
 importが`sys.path`のディレクトリを列挙した項目を除くのは、その数が件数ではなく実行環境（作業ツリーや依存の配置）の中身で決まるためである。
 2026-12-08のCIでは`atk_wi_list`の項目数が、列挙の回数は同じまま件数と無関係に約400揺れ、規模の判定が失敗した。
-import機構の`open`を分けるのも同じ理由で、`.pyc`の有無などで揺れ、同じ日のWindowsのCIでは`atk_wi_list`の件数10の時だけ約100多く、規模の判定が失敗した。
+import機構の`open`を分けるのも同じ理由で、`.pyc`の有無などで揺れ、同じ日のWindowsのCIでは`atk_wi_list`の件数10のときだけ約100多く、規模の判定が失敗した。
 基点との比較に残すのは、読み込むモジュールが増える退行を見つけるためである。
 自プロセスの`/proc`の読み取りを分けるのは、管理サービスが読む`/proc/self/task`の回数がスレッドプールのスレッド数で揺れるためである。
-`/proc`直下や他のプロセスを見るホスト全体の走査は揺れないため、周期処理を含む全ての入口で判定に残す。
+`/proc`直下や他のプロセスを見るホスト全体の走査は揺れないため、周期処理を含むすべての入口で判定に残す。
 I/Oの回数は、読み書きの単位（バッファの大きさ）で変わり、意味のある悪化と区別できないため判定に使わない。
 
 ## 規模軸と判定
@@ -54,7 +54,7 @@ I/Oの回数は、読み書きの単位（バッファの大きさ）で変わ�
 - 子孫の生成: 入口ごとの予算（`perf_regression_test.py`の`_SPAWN_BUDGETS`）を超えないこと。
   予算を増やす変更は、増えた起動と理由を予算の横へ記録する。
 - 同じ件数での単価の悪化: 基点（統合先との分岐点）と候補を同じ合成環境で3段階の件数ごとに数え、判定する項目が基点の1.25倍と小さな差（4回、4KiB）を超えたら止める（`judge_against_base`）。
-  基点に無い入口と項目は比べず、旧版の起動不能を退行に数えない。
+  基点にない入口と項目は比べず、旧版の起動不能を退行に数えない。
   子孫の生成（`spawn`・`processes`）とホスト全体の`/proc`の列挙（`list_proc`）は、1つでも増えたら止める。
 - 時間とCPU: 中規模（100件）の合成環境で基点と候補を交互に5回ずつ測り、候補の中央値が「基点の中央値 × max(1.5, 基点の最大/最小) + 絶対の許容差」を超えたら止める（`judge_time`）。
   絶対の許容差は、1回が短い入口で共有ランナーのスケジューリングの遅れを許す値で、時間は0.05秒、CPUは0.001秒とする。
@@ -79,8 +79,8 @@ I/Oの回数は、読み書きの単位（バッファの大きさ）で変わ�
 
 | 試験 | CIで実行する場所 | 実行の条件 |
 | --- | --- | --- |
-| 現行版の規模判定と判定の負例（`perf_regression_test.py`） | Linuxは`pytest-toolkit`、Windowsは`test-windows (tests)`（マーカー`windows`） | 統合先・公開・統合候補のbranchへのpushとPRは毎回実行する。作業branchへのpushは、影響する試験の選択（`scripts/ci_pytest_impact.sh`）で選ばれた時だけ実行する。Windowsは毎回実行する |
-| 旧版5対照と基点比較（`perf_regression_controls_test.py`、マーカー`perf_controls`） | Linuxの`python-lint-other`の手順「性能回帰の旧版対照と基点比較」 | このjobを実行する全てのpushとPRで毎回実行する |
+| 現行版の規模判定と判定の負例（`perf_regression_test.py`） | Linuxは`pytest-toolkit`、Windowsは`test-windows (tests)`（マーカー`windows`） | 統合先・公開・統合候補のbranchへのpushとPRは毎回実行する。作業branchへのpushは、影響する試験の選択（`scripts/ci_pytest_impact.sh`）で選ばれたときだけ実行する。Windowsは毎回実行する |
+| 旧版5対照と基点比較（`perf_regression_controls_test.py`、マーカー`perf_controls`） | Linuxの`python-lint-other`の手順「性能回帰の旧版対照と基点比較」 | このjobを実行するすべてのpushとPRで毎回実行する |
 
 現行版の規模判定は並列で約40秒で、間引いた軽い判定に分ける必要はなかった。
 旧版5対照と基点比較は旧版と基点の取り出しに全履歴が要るため、通常のpytestから外し、全履歴をcheckoutする既存のjobへ置いた。
@@ -88,11 +88,11 @@ I/Oの回数は、読み書きの単位（バッファの大きさ）で変わ�
 基点は環境変数`AGENT_TOOLKIT_PERF_BASE`（CIは`common-ci-owner`の比較元）で渡し、未設定なら`origin/develop`との分岐点を使う。
 測った仕事量は`AGENT_TOOLKIT_WORK_RECORD`のファイルへOS名付きで追記し、CIは`perf-work-linux`と`perf-work-windows-<試行番号>`として保存する。
 
-手元で失敗を再実行する時は次を使う。
+手元で失敗を再実行するときは次を使う。
 
 - 現行版: `uv run --frozen pytest -v agent-toolkit/agent_toolkit/perf_regression_test.py`（`-k <入口名>`で1つを選ぶ）。
 - 旧版対照と基点比較: `uv run --frozen pytest -v -m perf_controls agent-toolkit/agent_toolkit/perf_regression_controls_test.py`（全履歴のcheckoutで実行する）。
-  CIと同じ基点で比べる時は、`AGENT_TOOLKIT_PERF_BASE`にCIの比較元を渡す。
+  CIと同じ基点で比べるときは、`AGENT_TOOLKIT_PERF_BASE`にCIの比較元を渡す。
 
 ## 対象外と既知の制約
 

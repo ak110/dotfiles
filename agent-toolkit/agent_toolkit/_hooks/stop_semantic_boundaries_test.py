@@ -39,7 +39,8 @@ def test_codex_stop_returns_nonblocking_diagnostics(monkeypatch, capsys, scenari
 
 @pytest.mark.parametrize("runtime", ("claude", "codex", "agy"))
 @pytest.mark.parametrize("task_type", (None, "Agent", "Bash", "MCP"))
-def test_stop_language_distinguishes_pending_async_work(tmp_path, monkeypatch, runtime, task_type):
+@pytest.mark.parametrize("active", [False, True])
+def test_stop_language_distinguishes_pending_async_work(tmp_path, monkeypatch, runtime, task_type, active):
     """途中待機の免除はClaudeだけに限り、他ホストの完了本文を保護する。"""
     monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
     monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
@@ -49,6 +50,7 @@ def test_stop_language_distinguishes_pending_async_work(tmp_path, monkeypatch, r
         "session_id": tmp_path.name,
         "background_tasks": [] if task_type is None else [{"type": task_type, "id": "pending-task"}],
         "last_assistant_message": "The work is complete.",
+        "stop_hook_active": active,
     }
     if runtime == "codex":
         payload["turn_id"] = "turn"
@@ -57,9 +59,6 @@ def test_stop_language_distinguishes_pending_async_work(tmp_path, monkeypatch, r
     result = stop.evaluate(json.dumps(payload))
     assert "decision" not in result
     assert ("response-language" in str(result.get("systemMessage"))) is (runtime != "claude" or task_type is None)
-    payload["stop_hook_active"] = True
-    assert "response-language" not in str(stop.evaluate(json.dumps(payload)).get("systemMessage"))
-    payload["stop_hook_active"] = False
     payload["agent_id"] = "child"
     assert "response-language" not in str(stop.evaluate(json.dumps(payload)).get("systemMessage"))
 

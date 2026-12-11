@@ -161,7 +161,7 @@ def resolve_base_version(target: PluginTarget) -> tuple[str, str] | None:
     """公開済み時点のplugin.jsonから`version`と、取得に使った参照名を返す。  pyfltr: allow-comment
 
     masterへのpush前の検査はリモート先端を基点とする。採番は通信せず、その追跡refを優先する。
-    追跡refが無い場合だけ上流、origin/HEADの順に試す。追跡refのバージョン表記を解釈できなければ取得不能とする。
+    追跡refがない場合だけ上流、origin/HEADの順に試す。追跡refのバージョン表記を解釈できなければ取得不能とする。
     """
     published = _read_version_at(_PUBLISHED_MASTER_REF, target)
     if published is not None:

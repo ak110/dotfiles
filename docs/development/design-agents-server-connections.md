@@ -6,7 +6,7 @@
 
 Codexの接続先は工程別モデル候補と別に扱う。
 役割別の固定接続順、`codex_payg_weekly_budget_usd`、および種別ごとのprovider IDが、主接続先と後続の順を持つ。
-provider IDは`codex_credits_provider`と`codex_payg_provider`が持ち、`subscription`は`openai`とする（`credits`のproviderが`openai`か`codex_payg_provider`と同じ時は拒否する）。
+provider IDは`codex_credits_provider`と`codex_payg_provider`が持ち、`subscription`は`openai`とする（`credits`のproviderが`openai`か`codex_payg_provider`と同じときは拒否する）。
 Codexの委譲先はClaudeと同じく`credits`→`subscription`→予算内の`payg`の順で使い、オーケストレーターは`subscription`→予算内の`payg`の順でクレジットを自動では使わない（2026-12-08にユーザーが決めた方針。[週次利用枠の設計記録](design-agents-server-codex-reset.md)）。
 種別とprovider IDの対応は`_atk/codex_connection.py`が設定から解決する。
 `codex_credits_provider`・`codex_payg_provider`のどちらも設定しない場合はCodexの通常設定へ従い、冷再開の前に`config/read`から実効providerを解決する。
@@ -32,7 +32,7 @@ closingは既存の有限待機を使い、
 
 新規開始と互換性を確認した再開だけが生成元を確定するため、従来の移行処理が保存した不適合な移行先を生成元として扱わない。
 不透明な状態の生成元が再開先と異なるか不明な場合と、記録の欠落・不正では、次turnへ進めず`threadStateIncompatible`で終了する。
-生成元の印が無い旧移行記録は、選択先と初期`session_meta`のproviderが異なり不透明状態がある場合、現在の選択先への再開も拒否する。
+生成元の印がない旧移行記録は、選択先と初期`session_meta`のproviderが異なり不透明状態がある場合、現在の選択先への再開も拒否する。
 登録簿の`completed`だけでは状態生成先を確定できない。
 利用枠の回復と主接続先の指定は新規起動だけへ作用し、API会話の接続先を戻さない。
 後続候補は次の代替試行で現行列から選ぶ。
@@ -51,7 +51,7 @@ turn開始の拒否を汎用文言`Codex connection rejected the request`へ置�
 開始時の観測値は未確定とし、終了時に観測値を返す。
 既存の`engine`、`model`、`effort`を互換上の起動値として残す場合も意味を変えない。
 
-Codex backendの観測identityは`turn_context`を観測元とし、表示名はモデルカタログを優先し、無い完全IDだけを決定論的に変換する。
+Codex backendの観測identityは`turn_context`を観測元とし、表示名はモデルカタログを優先し、ない完全IDだけを決定論的に変換する。
 取得不能値を推測しない。
 
 選定結果の担当モデル、起動候補および終了後の観測identityを別の値として扱う。
@@ -64,10 +64,10 @@ SDKの環境継承と親settingsの認証設定を保ち、認証検出で起動
 接続を管理し始めた後は、これらの会話も使用順の種別ではないため次の継続で使用順の先頭の利用可能な候補へ移す。
 以下の役割別接続管理はいずれかのAPI接続のキーを設定した環境に適用する。
 委譲先は固定順（`credits`→`subscription`→予算内の`payg`）、`cli`用途はオーケストレーターとして固定順（`subscription`→予算内の`payg`。週次枠90%以上のひっ迫時は予算内の`payg`が先頭）の順に、認証のある種別を使う。
-使える候補が無い場合は起動を止める。
+使える候補がない場合は起動を止める。
 空か無効なAPI環境ファイルは候補から除き、非空の無効パスを修正操作とともに返す。
 通常の委譲先は起動前の利用不能や利用枠・API残高の不足で使用順の次の接続へ進み、同じsession ID・model・effortで継続する。
-待機対象外の上限で全候補が尽きた場合と認証手段が無い場合は、候補ごとの理由と復旧操作を返して終了する。
+待機対象外の上限で全候補が尽きた場合と認証手段がない場合は、候補ごとの理由と復旧操作を返して終了する。
 新規sessionは毎回先頭から評価する。
 役割と選択済みの接続（`credits`・`payg`・`subscription`・`inherit`）、APIの絶対パスを登録簿の再開情報へ保持し、設定変更・解除、stop・保持期限、サーバー再起動後も同じ接続を使う。
 保持した種別が認証の削除や従量課金の週次上限への到達で使用順から外れた場合だけ、次の継続で使用順の先頭の利用可能な候補へ移す。

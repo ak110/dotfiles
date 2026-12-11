@@ -23,7 +23,7 @@ dotfiles環境でのagent-toolkitの導入・ランチャー利用・詳細ガ�
 ## 前提条件と導入
 
 ローカル端末へのagent-toolkit導入はdotfiles全体（`update-dotfiles`または`chezmoi apply`）で行う。
-単体インストーラーは品質スキル（`agent-basics`）だけを導入するため、agent-toolkitだけをdotfilesなしで入れるインストーラーは無い。
+単体インストーラーは品質スキル（`agent-basics`）だけを導入するため、agent-toolkitだけをdotfilesなしで入れるインストーラーはない。
 
 1. [READMEの導入](../../agent-toolkit/README.md#導入)に従ってdotfilesを導入する（`chezmoi apply`後の処理で公式インストーラーによるClaude Code・Codex CLI導入と、`~/dotfiles/agent-toolkit/scripts`のPATH追加も完了する）
 2. [導入確認](../../agent-toolkit/README.md#導入確認)と[最初の操作](../../agent-toolkit/README.md#最初の操作)で動作を確かめる
@@ -61,7 +61,7 @@ dotfiles環境でのagent-toolkitの導入・ランチャー利用・詳細ガ�
 
 ### 委譲先の名前を付ける
 
-`atk agents list`などで委譲先を見分けるため、委譲を依頼する時に名前（例: `lane-01-exec`、`設計-review`）を伝えると起動時に付与される（形式はエージェントが整える。起動後の名前は変わらない）。
+`atk agents list`などで委譲先を見分けるため、委譲を依頼するときに名前（例: `lane-01-exec`、`設計-review`）を伝えると起動時に付与される（形式はエージェントが整える。起動後の名前は変わらない）。
 
 ## 更新と削除
 

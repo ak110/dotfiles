@@ -135,7 +135,7 @@ class CodexRepliesMixin:
         """sessionが所有するApp Serverと子孫（threadごとのMCPサーバーと子孫threadの資源）を終了させる。
 
         購読解除はApp Serverがthreadの資源を猶予の後に解放する非同期の要求であり、解放の完了を表さない。
-        このため所有するApp Serverそのものを終了させ、App Serverと全ての子孫の終了を確認してから戻る。
+        このため所有するApp Serverそのものを終了させ、App Serverとすべての子孫の終了を確認してから戻る。
         終了を確認できない対象が残る場合は`ResourceReleaseError`を送出し、接続の所有を保って再試行に備える。
         他のsessionの接続は変更しない。解放後の`send_message`は新しいApp Serverで`thread/resume`して会話を復元する。
         """
@@ -185,7 +185,7 @@ class CodexRepliesMixin:
             await self._wait_failure_published(session)
             return
         except asyncio.CancelledError:
-            # killの配送期限による取消。止まった段階と接続の状態が無いと、配送未確定の原因を切り分けられない。
+            # killの配送期限による取消。止まった段階と接続の状態がないと、配送未確定の原因を切り分けられない。
             _LOG.warning(
                 "Codexのturn/interruptを完了前に取り消しました: session_id=%s turn_id=%s stage=%s connection=%s。"
                 "backlogが上限なら受信処理が停滞している。送出確認待ちだけでは配送の有無は分からない",

@@ -59,7 +59,7 @@ def quota(value: Mapping[str, Any]) -> quota_failure.Failure | None:
     """`atk agents show`の結果から、利用上限・残高不足による失敗の判定を返す。  pyfltr: allow-comment
 
     agents_serverは失敗で終わったsessionの判定を、結果の回収の後も`quota_failure`に出す。
-    その欄の無い応答（旧版のagents_server）は、未回収の間だけ出る`error`を同じ分類で読む。
+    その欄のない応答（旧版のagents_server）は、未回収の間だけ出る`error`を同じ分類で読む。
     待つかどうかは失敗の時点に生成側が接続のアカウントの設定で確定した`waits`に従い、ここでは設定を読み直さない。
     """
     engine = value.get("engine") if isinstance(value.get("engine"), str) else None
@@ -113,7 +113,7 @@ def launch_failure_reason(launch: Launch, excluded: Iterable[str] = ()) -> str:
     """起動の不成立を、同じ失敗が続くかの照合に使う短い理由にする。  pyfltr: allow-comment
 
     利用枠で外れた候補と呼出元が外した候補は除き、それ以外の理由で外れたengineごとに`engine: 理由`を並べる。
-    試行ごとに変わる数字は照合を途切れさせるため`#`へ畳む。候補の内訳が無ければ要求の状態を返す。
+    試行ごとに変わる数字は照合を途切れさせるため`#`へ畳む。候補の内訳がなければ要求の状態を返す。
     """
     items = [item for item in (launch.failure or {}).get("excluded") or () if isinstance(item, Mapping)]
     _limited, other = _quota_split(items, set(excluded))
@@ -123,11 +123,11 @@ def launch_failure_reason(launch: Launch, excluded: Iterable[str] = ()) -> str:
 def launch_quota(launch: Launch, excluded: Iterable[str]) -> tuple[bool, set[str]]:
     """起動の不成立が利用上限・残高不足によるかと、新たに利用枠で外れたengineを返す。  pyfltr: allow-comment
 
-    候補が残らない（`no_candidates`）か試した候補が全て使えない（`unavailable`）のは、呼出元が外したengine（`excluded`）を除いた全てのengineが
-    利用枠で外れた時に利用枠によるとする。engineのどれかの候補が利用枠の理由で外れていれば、そのengineは利用枠で外れたとみなす
+    候補が残らない（`no_candidates`）か試した候補がすべて使えない（`unavailable`）のは、呼出元が外したengine（`excluded`）を除いたすべてのengineが
+    利用枠で外れたときに利用枠によるとする。engineのどれかの候補が利用枠の理由で外れていれば、そのengineは利用枠で外れたとみなす
     （同じengineの他の候補は、上限到達中のモデル一覧の取得など別の理由で先に外れることがある）。
-    試した候補が全て利用枠で外れた（`quota_exhausted`）時は、外していないengineを新たに外す対象として返す。
-    他の不成立（利用枠以外の理由を含む場合と構造の無い失敗）は通常の失敗とする。
+    試した候補がすべて利用枠で外れた（`quota_exhausted`）時は、外していないengineを新たに外す対象として返す。
+    他の不成立（利用枠以外の理由を含む場合と構造のない失敗）は通常の失敗とする。
     """
     failure = launch.failure
     if failure is None or launch.state != "failed":
@@ -156,7 +156,7 @@ def launch_quota(launch: Launch, excluded: Iterable[str]) -> tuple[bool, set[str
 def launch_releases(launch: Launch, engines: Iterable[str], now: float, wait: float) -> dict[str, float]:
     """利用枠で外れた`engines`ごとに、起動を試し直す時刻を返す。  pyfltr: allow-comment
 
-    利用枠で外れた候補の全てが解除の時刻（`resets_at`）を持つengineは最も早い時刻、時刻の無い候補があるengineは`wait`秒後とする。
+    利用枠で外れた候補のすべてが解除の時刻（`resets_at`）を持つengineは最も早い時刻、時刻のない候補があるengineは`wait`秒後とする。
     Claudeの週次枠の保護は設定の変更でも解けるため、解除の見込みが遠くても`wait`秒後には試し直す。
     """
     releases = {}
@@ -284,7 +284,7 @@ IN_TURN_RETRY_SECONDS = 60
 
 
 def deliverable(item: Mapping[str, Any]) -> bool:
-    """届けるべき項目か。伝言の無い監査結果（`quiet`）はそれだけでは起こさないので除く。  pyfltr: allow-comment"""
+    """届けるべき項目か。伝言のない監査結果（`quiet`）はそれだけでは起こさないので除く。  pyfltr: allow-comment"""
     return "message_change" not in item and not ("audit" in item and item.get("quiet"))
 
 

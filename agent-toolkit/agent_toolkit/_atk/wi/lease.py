@@ -15,8 +15,8 @@
 - `user`: エージェント環境でない着手。判定できないとし、戻さない。
 
 旧版が書く`lease`（期限付き）を持つ項目は、旧版と同じ期限と委譲先の消失で戻し、照会した会話自身か
-スーパーバイザーが自分の会話IDのリースを見つけたら`owner`へ移す。旧版は`lease`の無い処理中を自動で戻さないため、
-新版の所有を旧版が戻すことは無い。`lease`と`owner`を両方持つ項目は、旧版が着手し直した印として`lease`を現在の所有とする。
+スーパーバイザーが自分の会話IDのリースを見つけたら`owner`へ移す。旧版は`lease`のない処理中を自動で戻さないため、
+新版の所有を旧版が戻すことはない。`lease`と`owner`を両方持つ項目は、旧版が着手し直した印として`lease`を現在の所有とする。
 エージェントがprocessingの項目を変える操作は、着手した会話か委譲元が`remember`で控えた所有のidを持つ場合だけ`guard`が通す。
 pyfltr: allow-comment
 """
@@ -80,7 +80,7 @@ class Status(enum.StrEnum):
 
 @dataclasses.dataclass(frozen=True)
 class Owner:
-    """期限を持たない所有。`process`は対話の会話のプロセス（他の種類と記録できなかった時はNone）。  pyfltr: allow-comment"""
+    """期限を持たない所有。`process`は対話の会話のプロセス（他の種類と記録できなかったときはNone）。  pyfltr: allow-comment"""
 
     id: str
     host: str
@@ -90,7 +90,7 @@ class Owner:
     acquired: datetime.datetime
 
     def to_frontmatter(self) -> dict[str, object]:
-        # frontmatterの読取は値を全て文字列で返すため、書く時点で文字列にそろえる。  # pyfltr: allow-comment
+        # frontmatterの読取は値をすべて文字列で返すため、書く時点で文字列にそろえる。  # pyfltr: allow-comment
         return {
             "id": self.id,
             "host": self.host,
@@ -331,7 +331,7 @@ def current_leases(private_notes: pathlib.Path, filenames: Iterable[str]) -> dic
 
 def _not_held(reason: str) -> WebInputError:
     # 解放は照会時に起きるため、照会の結果でやり直しを決めさせる。  # pyfltr: allow-comment
-    # ユーザーの操作は自分で引き取る時の選択肢として最後に置き、依頼の文にしない。  # pyfltr: allow-comment
+    # ユーザーの操作は自分で引き取るときの選択肢として最後に置き、依頼の文にしない。  # pyfltr: allow-comment
     return WebInputError(
         reason,
         next_action=(
@@ -369,7 +369,7 @@ def guard(
     """エージェントがprocessingの項目を変える前に、現在の所有を自分が持つかを確かめる。
 
     同期後のロック内で呼ぶ。持たない項目があれば拒否し、持つ項目があればpush競合の再試行前に上流でも同じidかを確かめる関数を返す。
-    所有の記録の無い項目は照合できる着手が無いため通す。
+    所有の記録のない項目は照合できる着手がないため通す。
     pyfltr: allow-comment
     """
     environment = os.environ if environ is None else environ
@@ -440,7 +440,7 @@ def _delegator_continues(session_id: str) -> bool | None:
     """委譲先の起動元を登録の`launcher_session_id`でたどり、その会話を続けられる委譲元がこのホストで続いているかを返す。
 
     実行中の起動元は続いているとする。終了済みか保持期限で解放された起動元は、それを続けられる更に上の起動元で決める。
-    明示に停止された起動元は終わったとし、登録に無い起動元は対話の会話として記録したプロセスの存否で決める。
+    明示に停止された起動元は終わったとし、登録にない起動元は対話の会話として記録したプロセスの存否で決める。
     スーパーバイザーの会話IDの起動元は、スーパーバイザーが稼働中なら続いているとし、止まっている間は判定しない（再起動の間に戻さない）。
     pyfltr: allow-comment
     """
@@ -607,11 +607,11 @@ class Change:
 
 @dataclasses.dataclass(frozen=True)
 class Unleased:
-    """所有の記録の無いprocessingの項目（所有の導入前の着手）と、着手と最終更新のcommitの時刻。
+    """所有の記録のないprocessingの項目（所有の導入前の着手）と、着手と最終更新のcommitの時刻。
 
     旧版の担当は着手の会話もホストも記録せず、private-notesのcommitも全ホストで同じ作者になる。
     旧版は所有を照合せずに確定できるため、まだ処理中なら戻して別の担当が着手し直すと二重に処理する。
-    稼働を判定できる記録が無いため自動では戻さない。  pyfltr: allow-comment
+    稼働を判定できる記録がないため自動では戻さない。  pyfltr: allow-comment
     """
 
     name: str
@@ -694,7 +694,7 @@ def transition_positions(private_notes: pathlib.Path, paths: list[pathlib.Path])
     """項目名ごとに、状態遷移のcommitの通し番号（1始まり）と最後の遷移の種類を返す。履歴を読めなければNone。
 
     返却の記録が、同じ着手からの差し戻しを指すかを時計や件名の並びに依らず確かめるために使う。
-    遷移を重ねると番号が増えるため、記録した番号と今の番号が一致し最後が差し戻しなら、その後の遷移は無い。
+    遷移を重ねると番号が増えるため、記録した番号と今の番号が一致し最後が差し戻しなら、その後の遷移はない。
     pyfltr: allow-comment
     """
     if not paths:
@@ -868,7 +868,7 @@ def reconcile(
     observer: Observer,
     storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
 ) -> Result | None:
-    """所有者が終わった項目を戻し、照会者自身の所有の記録を更新する。所有の記録の無い項目は戻さずに`unleased`で返す。
+    """所有者が終わった項目を戻し、照会者自身の所有の記録を更新する。所有の記録のない項目は戻さずに`unleased`で返す。
 
     呼出元の読取を止めないよう、同期や競合の失敗は警告して`None`を返す。次の呼出が同じ判定をやり直す。
     pyfltr: allow-comment
@@ -893,7 +893,7 @@ def reconcile(
 
 
 def unleased_guidance(items: Iterable[Unleased]) -> tuple[str, str] | None:
-    """所有の記録の無い項目を示す文と、判断と戻し方を示す次の操作を返す。項目が無ければ`None`。  pyfltr: allow-comment"""
+    """所有の記録のない項目を示す文と、判断と戻し方を示す次の操作を返す。項目がなければ`None`。  pyfltr: allow-comment"""
 
     def stamp(value: datetime.datetime | None) -> str:
         return format_display_time(value) if value is not None else "不明"

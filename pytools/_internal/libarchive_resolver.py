@@ -11,7 +11,7 @@ DLL_NAME = "libarchive-13.dll"
 def prepare_dll_search(install_dir: pathlib.Path | None = None) -> None:
     """Windowsで自動配置先の本体DLLを`LIBARCHIVE`とDLL探索ディレクトリへ加える。
 
-    libarchive-cの`ffi.py`は`LIBARCHIVE`を最優先で参照し、無ければ`find_library("archive")`を使う。
+    libarchive-cの`ffi.py`は`LIBARCHIVE`を最優先で参照し、なければ`find_library("archive")`を使う。
     本体DLLは複数の依存DLLを持つため、同じディレクトリを`os.add_dll_directory`でDLL loaderへ渡す。
     既に`LIBARCHIVE`が設定されていれば上書きしない（別の導入先を保つ）。
     """

@@ -1,7 +1,7 @@
 """`atk agents wait`: 保持する委譲先の終了と通知を、未案内の新着が届くまで待って案内する。  pyfltr: allow-comment
 
 未案内の終了と通知は委譲元の経路の結果ファイルと通知ファイル（待ち行列）にあり、案内済みの鍵は待ち行列のrootごとの記録（`wait_journal`）にある。
-待機は待ち行列にあって記録に鍵の無いものを新着とし、記録のロックの下で所有を確かめて出力してから鍵を追記し、原本を待ち行列から消す。
+待機は待ち行列にあって記録に鍵のないものを新着とし、記録のロックの下で所有を確かめて出力してから鍵を追記し、原本を待ち行列から消す。
 配送は失わないこと（at-least-once）を保証し、出力の後・追記の前に止まった場合に限り次の待機が同じ行を再び案内する。
 """
 
@@ -94,7 +94,7 @@ def _preceding_wait_next_action(journal: pathlib.Path) -> str:
 
 
 def _rerun_wait_next_action(elapsed: Mapping[str, int | None]) -> str:
-    """待機上限で戻った時の次の操作を返す。  pyfltr: allow-comment
+    """待機上限で戻ったときの次の操作を返す。  pyfltr: allow-comment
 
     再発行だけを案内すると、待つ側が見込みを超えた担当の中身を確かめないまま待ち続けるため、比べる材料として開始からの経過を添える。
     """
@@ -125,7 +125,7 @@ def wait_for_result(
     対象は、自身の書込主体の状態ファイルへ載るsession、終了時の結果ファイルが残るsession、待機対象の登録簿にあるsession、
     移譲で引き取ったsessionである。
     対象が0件なら待機しても新着が生じないため、標準エラーへ理由を書いて終了コード10で終わる。
-    待機上限までに新着が無ければ`status: running`の行を書いて終了コード3で終わる。
+    待機上限までに新着がなければ`status: running`の行を書いて終了コード3で終わる。
     `deadline`（`time.monotonic`の時刻）を渡すと、先行する待機のロックの取得と待機の両方をその時刻で打ち切る。
     """
     logging_config.configure_logging()
@@ -443,7 +443,7 @@ class _Route:
         transferred: dict[str, delegation_ownership.Transfer],
         deadline: float,
     ) -> int | None:
-        """未案内の終了と通知を待ち行列に置いたまま読み、待ち行列のrootの記録に鍵の無いものを案内する。  pyfltr: allow-comment
+        """未案内の終了と通知を待ち行列に置いたまま読み、待ち行列のrootの記録に鍵のないものを案内する。  pyfltr: allow-comment
 
         記録に鍵がある原本は、前回の待機が記録の後・削除の前に止まった残りであり、案内せずに消す。
         期限までにロックを取れない待ち行列は、原本を残して次の確認へ回す。
@@ -676,7 +676,7 @@ class _Route:
         出力を記録より先にするため、出力の後・記録の前に止まった項目は次の待機が案内し直す（重複はこの場合に限る）。
         読んだ後に移譲された子の項目は案内せず、原本を後任の待機に残す。
         `deadline`までにロックを取れないrootの項目は案内せず、原本を次の確認へ残す。取れたrootの項目はこの回で案内する。
-        案内する行が無ければ`None`を返して待機を続ける。
+        案内する行がなければ`None`を返して待機を続ける。
         """
         delivered: list[tuple[_Collected, dict[str, Any], pathlib.Path, int]] = []
         settled: list[_Collected] = []
@@ -811,7 +811,7 @@ def _write_notice_body(
     """通知の本文をファイルへ書き、所在を`notice_path`に置く。  pyfltr: allow-comment
 
     待機記録から担当の通知を読むprocess-loopのスーパーバイザーが、本文をオーケストレーターへ届けるために置く。
-    書けない時は所在を置かずに案内を続ける（通知そのものは出力の`notices`で届く）。
+    書けないときは所在を置かずに案内を続ける（通知そのものは出力の`notices`で届く）。
     """
     text = "\n\n".join(notice["body"] for notice in notices if isinstance(notice.get("body"), str))
     try:

@@ -23,7 +23,7 @@ from collections.abc import Callable, Generator
 from ctypes import wintypes
 from typing import Any, NamedTuple
 
-# Windows専用属性はLinuxの型情報に無いため、OS境界内で動的に解決する。
+# Windows専用属性はLinuxの型情報にないため、OS境界内で動的に解決する。
 _windows: Any = ctypes
 
 _LEGACY_OWNER_RIGHTS_ACE = "(A;OICI;FA;;;OW)"
@@ -354,7 +354,7 @@ def _handle_descriptor(handle: Any, native: str) -> bytes:
 
 
 def create_user_only_file(path: pathlib.Path) -> int:
-    """書込みより先に、同じハンドルで作成時のDACLを確かめる。pyfltr: allow-comment"""
+    """書き込みより先に、同じハンドルで作成時のDACLを確かめる。pyfltr: allow-comment"""
     if sys.platform != "win32":
         raise NotImplementedError("Windowsのファイル作成時ACLが必要です")
     import msvcrt
@@ -413,7 +413,7 @@ def _user_token() -> Generator[Any]:
 
     偽装中のスレッドでは偽装したtokenを基にする。
     UACで通常のプロセスが非昇格で動く環境の昇格した実行では、Administratorsを拒否専用にして非昇格のtokenに近づける。
-    整合性レベルとAdministrators以外の管理者向けのグループは昇格したままだが、読取の判定に使うACLがそれらを名指しすることは無い。
+    整合性レベルとAdministrators以外の管理者向けのグループは昇格したままだが、読取の判定に使うACLがそれらを名指しすることはない。
     """
     advapi, kernel = _api()
     access = _TOKEN_QUERY | _TOKEN_DUPLICATE

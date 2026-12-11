@@ -75,7 +75,7 @@ def item_line(item: Mapping[str, Any]) -> str:
 
 
 def _improvement_note(item: Mapping[str, Any]) -> str:
-    """本文の改善点を受付へ残し、最終応答へ並べない扱い。改善点の無い項目では空。  pyfltr: allow-comment"""
+    """本文の改善点を受付へ残し、最終応答へ並べない扱い。改善点のない項目では空。  pyfltr: allow-comment"""
     if not (count := item.get("improvements")):
         return ""
     return (

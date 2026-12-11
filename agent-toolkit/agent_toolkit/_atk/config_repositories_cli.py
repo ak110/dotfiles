@@ -120,7 +120,7 @@ def update_repositories(args: argparse.Namespace, *, settings_form: bool = False
     fields = {key for unit in config_repositories.SHARED_UNITS if set(unit) & shared_fields for key in unit}
     changes_shared = args.repos_subcommand != "set" or bool(fields)
     if shared_path is not None and item is not None and repo_id not in shared:
-        # 共有に無い登録（共有へ移す前の端末側の登録）を変える時は、共有へ登録してから端末側を書く。  pyfltr: allow-comment
+        # 共有にない登録（共有へ移す前の端末側の登録）を変えるときは、共有へ登録してから端末側を書く。  pyfltr: allow-comment
         changes_shared = True
     short_name_argument = getattr(args, "short_name", None)
     if (

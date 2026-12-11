@@ -7,7 +7,7 @@
 照会が一瞬でもロックを取ると、その間の起動が稼働中と誤認して何もせずに終わるためである。
 スーパーバイザーは公開中の配布物（update-dotfilesが作るローカル導入用marketplaceのagent-toolkitの`source`が指す`releases/<ID>/agent-toolkit`）で動く。
 作業ツリーにはpush・CIの前のレーンの統合が入るため、作業ツリーから起動したら公開中の配布物へ移り、
-`source`が別の配布物へ変わった時だけ`os.execv`で自分を起動し直す。作業ツリーの変化では起動し直さない。
+`source`が別の配布物へ変わったときだけ`os.execv`で自分を起動し直す。作業ツリーの変化では起動し直さない。
 公開中の配布物を求められない時と、`--launched-code`で起動した時（隔離した試走）は、起動したコードのまま動き、その世代が変わったら起動し直す。
 スーパーバイザーの状態はファイルだけにあるので、どの時点でも起動し直せる。
 POSIXでは起動し直し先をuvを経由しない起動器（`scripts/launch.py`）にし、同じPIDのまま新しい世代の依存環境のPythonへ置き換わる。
@@ -85,7 +85,7 @@ def generation(plugin_root: pathlib.Path) -> str:
 
     試験と試験補助（`_testing/`）は実行時に読まないため含めず、
     それだけの変更でオーケストレーターを交代させない。
-    公開中の配布物で動く時は、配布物のディレクトリが不変なので値も変わらない。
+    公開中の配布物で動くときは、配布物のディレクトリが不変なので値も変わらない。
     `step`へ渡し、後任が読み込む配布物の変化を表す。  pyfltr: allow-comment
     """
     files = sorted(
@@ -133,8 +133,8 @@ def _launch_files(plugin_root: pathlib.Path) -> list[pathlib.Path]:
 def restart_target(running: pathlib.Path, current: str, *, launched_code: bool) -> pathlib.Path | None:
     """起動し直し先のroot。起動し直さないならNone。  pyfltr: allow-comment
 
-    公開中の配布物が求まれば、実行中のrootと異なる時だけその配布物へ移る（作業ツリーの変化を見ない）。
-    求まらない時と`launched_code`の時は、実行中のrootの世代が`current`から変わったら同じrootで起動し直す。
+    公開中の配布物が求まれば、実行中のrootと異なるときだけその配布物へ移る（作業ツリーの変化を見ない）。
+    求まらない時と`launched_code`のときは、実行中のrootの世代が`current`から変わったら同じrootで起動し直す。
     """
     if not launched_code and (published := published_root(running)) is not None:
         if published == running:
@@ -199,7 +199,7 @@ class AgentsOperations:
     def _ensure_service(self) -> None:
         """管理サービスが終了していれば起動し直す。受付中なら何もしない。  pyfltr: allow-comment
 
-        管理サービスは接続も保持する作業も無い状態が5分続くと終了するため、起動を休む間（30分）に消える。
+        管理サービスは接続も保持する作業もない状態が5分続くと終了するため、起動を休む間（30分）に消える。
         起動と送信の`atk agents`は管理サービスを起動しない。
         """
         try:
@@ -434,7 +434,7 @@ class AgentsOperations:
 
     def throughput_shortfall(self, now: float) -> list[str]:
         try:
-            # snapshotはrunnerを読むため、呼ぶ時に読む。  # pyfltr: allow-comment
+            # snapshotはrunnerを読むため、呼ぶときに読む。  # pyfltr: allow-comment
             from agent_toolkit._atk.loop import snapshot  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
             return snapshot.shortfall_lines(self.directory, _private_notes.default_private_notes(), now=now)

@@ -141,7 +141,7 @@ def ensure_environment(home: pathlib.Path) -> pathlib.Path:
     未指定かつ省略時に使うパスも不在の場合は`init_local_private_notes_repo`でローカルリポジトリを自動生成する。
     旧2階層レイアウトが残るリポジトリは`migrate_legacy_layout`が平坦レイアウトへ移行する。
 
-    環境変数が未設定で`~/private-notes/`も無く、保存先にWIも計画も無い場合は、保存先の場所と既存のprivate-notesを
+    環境変数が未設定で`~/private-notes/`もなく、保存先にWIも計画もない場合は、保存先の場所と既存のprivate-notesを
     使う設定方法を標準エラーへ警告する。既存のキューが別の場所にあるエンドユーザーが、空の保存先の結果を
     キューが空であることと取り違えないためである。終了コードと標準出力は変えない。
     """
@@ -438,7 +438,7 @@ def repo_lock(repo_path: pathlib.Path, *, timeout: float | None = None) -> filel
     待機時間を指定しなければ`git_sync.LOCK_WAIT_TIMEOUT_SECONDS`まで待ち、上限では保持者を示す
     `git_sync.RepoLockTimeoutError`を送出する。保持中のgit操作は合計で`git_sync.LOCK_HOLD_TIMEOUT_SECONDS`を
     上限とするため、正常に動いている保持者はこの待機の間に解放する。
-    リモートと通信するgit操作は短時間で終わる保証が無く、無期限の待機は保持者の停止を待つ全主体へ広げる。
+    リモートと通信するgit操作は短時間で終わる保証がなく、無期限の待機は保持者の停止を待つ全主体へ広げる。
     """
     return _atk_git_sync.repo_lock(repo_path, timeout=timeout)
 
@@ -462,7 +462,7 @@ def commit_and_push(
     stderrへ出力して元の例外を送出する。
     remoteが直前のpushの処理中に一時的に拒否した場合は、間隔を空けて上限内で送り直す。
     送り直しで回復しない場合と、その他の失敗では、最初のpushの例外を送出する。
-    `exclusive_claim=True`の場合は拒否の後に送り直さない。remoteが拒否した時は今回のcommitを取り消し、
+    `exclusive_claim=True`の場合は拒否の後に送り直さない。remoteが拒否したときは今回のcommitを取り消し、
     HEADをcommit前へ戻してから例外を送出する（拒否された着手を後の別の操作のpushで公開しないため）。
     `claim_originals`は着手で書き換える前の対象ファイルのindexと作業ツリーの内容（`claim_snapshot`）で、
     取り消しの後に書き戻して未commitの編集を保つ。
@@ -529,7 +529,7 @@ def commit_guarded(
 class ClaimOriginal:
     """着手で書き換える前の対象ファイル。
 
-    `index`はindexの`<mode>,<oid>`、indexに無ければ空文字列、indexを読めなければNone。  pyfltr: allow-comment
+    `index`はindexの`<mode>,<oid>`、indexになければ空文字列、indexを読めなければNone。  pyfltr: allow-comment
     """
 
     content: bytes

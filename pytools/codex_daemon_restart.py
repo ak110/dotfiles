@@ -1,4 +1,4 @@
-"""Codexの管理daemonへの接続を判定し、接続が無い時だけ再起動するCLI。 pyfltr: allow-comment"""
+"""Codexの管理daemonへの接続を判定し、接続がないときだけ再起動するCLI。 pyfltr: allow-comment"""
 
 import argparse
 import io
@@ -17,7 +17,7 @@ _POSTPONED = 2
 
 
 def main(argv: list[str] | None = None) -> int:
-    """判定結果を表示し、接続が無ければ再起動する。 pyfltr: allow-comment
+    """判定結果を表示し、接続がなければ再起動する。 pyfltr: allow-comment
 
     終了コードは、再起動した・不要・`--check`で接続なしが0、延期（接続あり・判定不能）が2、再起動の失敗が1。
     """

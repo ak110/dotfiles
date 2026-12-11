@@ -29,7 +29,7 @@ LAUNCH_ENV = "AGENT_TOOLKIT_SHORT_PYTEST_LAUNCH"
 """`atk run-command`が専用の枠を取って起動した子のpytestへ渡す印。子はworkerを使わずに動く。  pyfltr: allow-comment"""
 
 _DURATIONS = pathlib.Path(__file__).parents[1] / "_testing" / "test_durations.json"
-# 引数だけで判定する時に、対象から外すpytestの選択肢。  pyfltr: allow-comment
+# 引数だけで判定するときに、対象から外すpytestの選択肢。  pyfltr: allow-comment
 # マーカー選択、分割、設定やプラグインの差し替えは長い実行と同じに扱う。  pyfltr: allow-comment
 # プラグインを外すだけの`-p no:<plugin>`は対象に数える。ただし少数の試験の上限を担うプラグイン  pyfltr: allow-comment
 # （専用の枠と判定を持つ共通pytestプラグインと、それが登録する`dotfiles-`の補助、workerを扱うxdist、  pyfltr: allow-comment
@@ -37,7 +37,7 @@ _DURATIONS = pathlib.Path(__file__).parents[1] / "_testing" / "test_durations.js
 _EXCLUDED_OPTIONS = ("-m", "--test-shard", "-p", "-c", "--config-file", "-o", "--override-ini", "--rootdir", "--pyargs")
 _LIMIT_PLUGINS = frozenset({"xdist", "xdist.plugin", "xdist.looponfail", "timeout", "pytest_timeout"})
 _LIMIT_PLUGIN_PREFIXES = ("agent_toolkit.", "dotfiles-")
-# 引数だけで判定する時に、次の引数を選択肢の値として扱い、対象に数えない選択肢。  pyfltr: allow-comment
+# 引数だけで判定するときに、次の引数を選択肢の値として扱い、対象に数えない選択肢。  pyfltr: allow-comment
 # `uv run --with pytest ...`のように、起動側の選択肢の値としての`pytest`はpytestの起動と数えない。  pyfltr: allow-comment
 _LAUNCHER_VALUE_OPTIONS = frozenset({"--with", "--with-editable", "--from", "--package"})
 _INTERLEAVINGS_NAME = re.compile(r"AGENT_TOOLKIT_[A-Z_]+_INTERLEAVINGS(?:_MUTANT)?")

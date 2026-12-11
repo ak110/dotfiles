@@ -172,7 +172,7 @@ def _codex_token_usages(records: list[_Record]) -> list[tuple[_Record, dict[str,
     セッション全体の消費量が得られる（記録の確認結果: 走査した4398 rolloutの全`token_count`レコードに存在する）。
 
     ただしCodexは同一リクエストの`token_count`を複数回記録する（ターン終了時の再送、compact直後の
-    記録など。後者は`last_token_usage`の6成分が全て0となる）。重複記録では`total_token_usage`が
+    記録など。後者は`last_token_usage`の6成分がすべて0となる）。重複記録では`total_token_usage`が
     直前の採用レコードと完全に一致するため、一致するレコードを加算対象から除外する
     （記録の確認結果: `~/.codex/sessions/2026/08/`配下1942セッションのうち707セッションで無条件加算が実消費を
     上回り、最大54.8%の過大計上となった。除外方式を実rollout 476件へ適用すると474件で加算値が

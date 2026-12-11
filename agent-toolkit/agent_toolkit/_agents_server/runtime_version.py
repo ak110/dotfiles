@@ -13,8 +13,8 @@ _VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?")
 def observe() -> tuple[bool, str | None]:
     """共有領域の受付世代を`(稼働中か, 稼働バージョン)`で返す。 pyfltr: allow-comment
 
-    受付中の世代が無いか、その受付プロセスが終了していれば未起動の`(False, None)`とする。
-    MCP接続を持つ会話が無い間はアイドル終了して常駐しないため、未起動は版照合の失敗ではない。
+    受付中の世代がないか、その受付プロセスが終了していれば未起動の`(False, None)`とする。
+    MCP接続を持つ会話がない間はアイドル終了して常駐しないため、未起動は版照合の失敗ではない。
     受付プロセスが生きていて版を確かめられなければ`(True, None)`とする。
     """
     caller = runtime_environment.CallerContext(os.environ, pathlib.Path.cwd())
@@ -52,7 +52,7 @@ def _observe(directory: pathlib.Path) -> tuple[bool, str | None]:
             and _GENERATION.fullmatch(generation)
             and isinstance(version, str)
             and _VERSION.fullmatch(version)
-            # pyfltr: allow-comment 引継ぎの確定の追記は同じ起動単位のまま起きるため、pingした起動単位と版だけを照合する。
+            # pyfltr: allow-comment 引き継ぎの確定の追記は同じ起動単位のまま起きるため、pingした起動単位と版だけを照合する。
             and (after := registry.current()) is not None
             and (after.get("generation"), after.get("process"), after.get("version"))
             == (generation, current["process"], version)

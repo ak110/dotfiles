@@ -62,8 +62,8 @@ def _prepare() -> _ReaderReadiness:
             if None in legacy:
                 return _ReaderReadiness.INDETERMINATE
             # 旧版が使用中でないことは上で確かめたため、互換の世代の稼働は求めない。  pyfltr: allow-comment
-            # 稼働中の世代を優先し、無ければ記録だけの互換の世代を使う。  pyfltr: allow-comment
-            # それも無ければ起動情報を写さずに境界だけを書く。  pyfltr: allow-comment
+            # 稼働中の世代を優先し、なければ記録だけの互換の世代を使う。  pyfltr: allow-comment
+            # それもなければ起動情報を写さずに境界だけを書く。  pyfltr: allow-comment
             compatible = [current for _, data in snapshots if (current := _compatible_current(data)) is not None]
             anchor = next(
                 (

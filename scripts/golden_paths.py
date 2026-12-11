@@ -1,10 +1,10 @@
 """重要経路の台帳（`scripts/golden_paths.json`）から経路の試験を選び、実行されたかを確かめる。  pyfltr: allow-comment
 
 台帳の各経路は、持ち主のファイルのglob（`owners`）と経路を確かめる試験のpytest node ID（`tests`）を持つ。
-`shared`のglobに当たるファイルか台帳そのものを変えた時は全経路、それ以外は持ち主のglobに当たった経路を選ぶ。
+`shared`のglobに当たるファイルか台帳そのものを変えたときは全経路、それ以外は持ち主のglobに当たった経路を選ぶ。
 選定はCIの影響選択（`scripts/ci_pytest_select.py`）が呼び、ここは別の選定を持たない。
 
-`check-junit`はpytestのJUnit XMLから経路の試験の結果を読み、選んだ経路の試験がskipされたか実行されなかった時に、
+`check-junit`はpytestのJUnit XMLから経路の試験の結果を読み、選んだ経路の試験がskipされたか実行されなかったときに、
 経路の識別子と直し方を示して終了1で失敗する。全件の実行では、JUnitに現れた経路の試験のskipを失敗にする。
 """
 
@@ -41,7 +41,7 @@ class Ledger:
 
 
 def load(root: pathlib.Path) -> Ledger | None:
-    """台帳を読む。台帳が無ければNoneを返す。形式の誤りではValueErrorを送出する。  pyfltr: allow-comment"""
+    """台帳を読む。台帳がなければNoneを返す。形式の誤りではValueErrorを送出する。  pyfltr: allow-comment"""
     path = root / LEDGER_PATH
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -116,7 +116,7 @@ def select(
     """選んだ経路の試験のnode、選定の説明、収集できなかった指定の診断を返す。  pyfltr: allow-comment
 
     `collected`は今回の分割の収集、`spec_collected`は経路の試験のファイルだけを分割なしで収集した結果である。
-    分割の収集には他の分割のnodeが無いため、収集0件と指定の不在は`spec_collected`で判定する。
+    分割の収集には他の分割のnodeがないため、収集0件と指定の不在は`spec_collected`で判定する。
     """
     nodes: list[str] = []
     notes: list[str] = []
@@ -165,7 +165,7 @@ def _case_matches(spec: str, case: _Case) -> bool:
 def check_junit(ledger: Ledger, junit: pathlib.Path, selected: list[str] | None) -> list[str]:
     """経路の試験が実行されなかった指定の診断を返す。空なら合格。  pyfltr: allow-comment
 
-    `selected`はCIの影響選択が選んだnode。与えた時は選んだ経路の試験が全てJUnitにあり、skipでないことを求める。
+    `selected`はCIの影響選択が選んだnode。与えたときは選んだ経路の試験がすべてJUnitにあり、skipでないことを求める。
     与えない時（全件の実行）は、JUnitに現れた経路の試験がskipでないことを求める。
     """
     cases = _cases(junit)

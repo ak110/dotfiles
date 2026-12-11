@@ -656,7 +656,7 @@ def _record_failure(session: SessionState, error: BaseException, stderr_text: st
 async def _read_stderr(process: asyncio.subprocess.Process) -> str:
     """標準エラーの先頭を有界に読み、伏せてから従来の読取上限と同じ`_STDERR_LIMIT_CHARS`バイトに抜粋する。
 
-    伏せると短くなるため上限の倍まで読む。EOFに届かずに倍の上限に達した時だけ、途中までになった末尾の行を共通の抜粋が除く。
+    伏せると短くなるため上限の倍まで読む。EOFに届かずに倍の上限に達したときだけ、途中までになった末尾の行を共通の抜粋が除く。
     """
     if process.stderr is None:
         return ""

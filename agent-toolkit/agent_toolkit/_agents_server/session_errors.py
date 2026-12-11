@@ -34,7 +34,7 @@ class ActionableRuntimeError(ActionableError, RuntimeError):
 
 
 class CandidatesQuotaExhausted(ActionableRuntimeError):
-    """全ての起動候補が利用枠（利用上限、取り置き、週次枠の保護）で外れ、`start`が起動できなかった。  pyfltr: allow-comment"""
+    """すべての起動候補が利用枠（利用上限、取り置き、週次枠の保護）で外れ、`start`が起動できなかった。  pyfltr: allow-comment"""
 
 
 CALLER_EXCLUDED_REASON = "呼出元が`excluded_engines`で外した"

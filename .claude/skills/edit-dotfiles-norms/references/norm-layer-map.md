@@ -8,8 +8,8 @@
 | 層 | 所在 | 読む主体 | 読む契機 | 置く内容 | 置かない内容 |
 | --- | --- | --- | --- | --- | --- |
 | 入口 | `agent-toolkit/skills/atk-mode/SKILL.md` | agent-toolkitを導入した環境の全メイン | 作業の前と会話の圧縮後（SessionStartの案内。OpenCodeは `instructions`） | 9つの原則の中身、ユーザーの方針、用語集、場面とスキルの地図 | 1つの作業の手順、形式の定義。配送上限は `agent-toolkit:atk-mode/references/agent-documents.md`「置き場所と配送」で確かめる |
-| 委譲先の入口 | `agent-toolkit/skills/delegate/references/subagent.md` | 全ての委譲先 | `agents_server`の起動の本文（全mode）。`Agent`ツールの委譲先はSubagentStartの通知の案内で読む | 委譲先に共通の制約、委譲元と双方が守る受け渡し（状態行、続行不能の区分、通知）、起動の種類ごとの権限 | 役割固有の手順（役割文書へ置く） |
-| 場面ごとのスキル | `agent-toolkit/skills/<スキル>/SKILL.md`（ホスト固有の操作は`host-claude-code`・`host-codex`） | 場面に当たったエージェント | 入口のスキルの地図と各スキルの`description`の条件が成立した時 | 1つの作業の流れ（メインの報告と点検、委譲の起動・待機・受領・復旧、commitなど） | 全ての作業に当てはまる決まり（入口へ置く）、形式の定義 |
+| 委譲先の入口 | `agent-toolkit/skills/delegate/references/subagent.md` | すべての委譲先 | `agents_server`の起動の本文（全mode）。`Agent`ツールの委譲先はSubagentStartの通知の案内で読む | 委譲先に共通の制約、委譲元と双方が守る受け渡し（状態行、続行不能の区分、通知）、起動の種類ごとの権限 | 役割固有の手順（役割文書へ置く） |
+| 場面ごとのスキル | `agent-toolkit/skills/<スキル>/SKILL.md`（ホスト固有の操作は`host-claude-code`・`host-codex`） | 場面に当たったエージェント | 入口のスキルの地図と各スキルの`description`の条件が成立した時 | 1つの作業の流れ（メインの報告と点検、委譲の起動・待機・受領・復旧、commitなど） | すべての作業に当てはまる決まり（入口へ置く）、形式の定義 |
 | 形式の定義と細則 | `agent-toolkit/skills/<スキル>/references/` | スキルの本文が読む時機を示したエージェント | スキルの本文が書く読む時機に当たった時 | 1主題の形式の定義、条件表、仕様、例、測定結果 | 実行すべき行動、適用条件、例外、停止・再開の判断 |
 | 役割文書 | `agent-toolkit/skills/delegate/roles/<役割名>.parent.md`・`<役割名>.subagent.md` | 委譲元（`.parent.md`）、委譲先（`.subagent.md`） | `.subagent.md`は起動の本文として届き、`.parent.md`は委譲元が起動の前に読む | 役割固有の入力、手順、返却形式、受領と検収 | 他の役割や全エージェント共通の規定 |
 | agent-basicsのスキル | `agent-basics/skills/<スキル>/SKILL.md`と`references/` | 品質基準を適用する全プロジェクトのエージェント | 常時（frontmatterの`description`）、スキル起動時（本文）、本文が書く読む時機（references） | 成果物の品質基準（文章、コード、設計、レビュー、検索、不具合対応） | agent-toolkitの工程・WI・委譲の運用、dotfiles固有の事実 |

@@ -6,7 +6,7 @@
 
 `explore`と`delegate`を選ぶ目安（単一対象の調査か、複数の独立した対象の網羅か）は、`tool_descriptions.py`の`MODE_DESCRIPTION`（`start`の`mode`の引数説明）だけが持つ。
 server instructionsはmodeの種類を挙げ、条件は`start`と各引数の説明へ委ねる。
-`1a80b6b65`でinstructionsとツールの説明を入出力の決まりに限定した時、instructionsと`mode`の説明が共有していた定数`LIGHTWEIGHT_MODE_SELECTION`を除いた。
+`1a80b6b65`でinstructionsとツールの説明を入出力の決まりに限定したとき、instructionsと`mode`の説明が共有していた定数`LIGHTWEIGHT_MODE_SELECTION`を除いた。
 委譲元の起動から受領までの義務は`agent-toolkit:delegate/SKILL.md`「軽量の起動」へまとめ、共有資料は節名で参照する。
 起動のたびに共有資料の全文を読む案は、探索や出力分離が節約する量と同程度以上のコンテキストを先に消費するため採らない。
 作業全体の分割を判定する時点は、1件の探索・コマンドの起動とは分けて同書「委譲単位の確定」へ到達させる。
@@ -31,7 +31,7 @@ server instructionsはmodeの種類を挙げ、条件は`start`と各引数の�
 
 `start`の`shell`は`explore`と軽量な文書読み込み条件を共有し、コマンド実行専用の指示を渡す。
 共有するのはchores_fast_modelの候補列、Codex backendの`project_doc_max_bytes=0`、Claude backendのユーザー設定に限った設定読込元とスキルの省略であり、exploreの書き込み制限は共有しない。
-Claudeの軽量起動explore・write・shellは全て`disallowed_tools=["Skill"]`を指定し、新規とresumeでSkillを明示除外する。
+Claudeの軽量起動explore・write・shellはすべて`disallowed_tools=["Skill"]`を指定し、新規とresumeでSkillを明示除外する。
 通常起動にはこの除外を設けない。
 `explore`は`model_type`を省略すると`chores_fast`を使う。
 段位は作業の部分ごとに選ぶ。
@@ -43,7 +43,7 @@ Claudeの軽量起動explore・write・shellは全て`disallowed_tools=["Skill"]
 2026年11月1日のユーザーの発話では当時の `execute` を所定の役割に限った。
 計画起草や調査のために上位段位の担当を追加すると、費用が増えたことが契機だった。
 2026年10月24日のユーザーの発話により、それまでの「判定を含む調査は`explore`でも`execute`を明示する」規定を改めた。
-同日のprocess-wiのレーンで、内部の担当が現状調査と要約を主とする`explore`5件を全て`execute`で起動し、上位段位で読取を行った観測が契機である。
+同日のprocess-wiのレーンで、内部の担当が現状調査と要約を主とする`explore`5件をすべて`execute`で起動し、上位段位で読取を行った観測が契機である。
 判定を委譲元に残せば、判定の品質を保ったまま読取の費用を軽量段位へ移せる。
 実行レビューなどの工程別割当は維持し、調査の段位を起動方法だけで選ぶ案は採らない。
 走査を軽量段位へ分けるのは、案出しを含む調査の全体を上位段位で行うと、基準を渡せば軽量段位でも判定できる多数の対象の読み取りまで上位段位の料金で行い、範囲の広い見直しの費用が大きくなるためである。
@@ -56,7 +56,7 @@ Claudeの軽量起動explore・write・shellは全て`disallowed_tools=["Skill"]
 この起動方式はClaude Code組込Exploreとの完全一致を要件にせず、同一認証・設定ディレクトリを維持した軽量化として扱う。
 再検証ではCodexとClaude Agent SDKそれぞれのバージョンをそろえる。
 Codexの`thread/start`応答の`instructionSources`とSDKの`ClaudeAgentOptions`の公開フィールドを確認する。
-`CODEX_HOME`側のグローバル指示だけを読み込ませない設定は無い。
+`CODEX_HOME`側のグローバル指示だけを読み込ませない設定はない。
 `project_doc_max_bytes`は`AGENTS.md`から読む上限バイト数、`model_instructions_file`は組込指示の置換であり、いずれもグローバル指示だけを外す用途を持たない。
 再検証は同じ2つの一覧から`instruction`、`doc`、`agents`を含むキーを抽出して確認する。
 

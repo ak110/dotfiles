@@ -112,7 +112,7 @@ _CONFIRMED_UNKNOWN_READ = "同じセルで確定したコマンドが読む対�
 def _confirmed_non_reading(executable: str, args: Any, tokens: Any) -> bool:
     """同じセルで確定したコマンドが、ファイルの本文を読まないと分かっている呼び出しかを返す。
 
-    入力のリダイレクトがある呼び出しは読み得るとする。`atk`は引数が全て固定の語で`--help`か`-h`を含む呼び出しだけを、
+    入力のリダイレクトがある呼び出しは読み得るとする。`atk`は引数がすべて固定の語で`--help`か`-h`を含む呼び出しだけを、
     ヘルプの表示で終わるため読まないとする。他の実行ファイルの`--help`は実装によらず一律には扱わない。
 
     pyfltr: allow-comment
@@ -634,7 +634,7 @@ class _CallOperations(NamedTuple):
     `launch`は起動あり（`launched`）・起動なし（`not-launched`）・起動未確定（`unresolved`）の3値で、
     起動未確定は呼ぶツールを静的に決められない参照（`tools[式]`など）だけがある呼び出しを表す。
     `roles`は起動引数から確定した役割、`unresolved_roles`は役割を確定できなかった起動のツール名で、
-    空なら起動した役割は全て確定している。未特定を全役割の集合で代用しない。
+    空なら起動した役割はすべて確定している。未特定を全役割の集合で代用しない。
 
     pyfltr: allow-comment
     """
@@ -728,7 +728,7 @@ def _builtin_launch_roles(role: str | None, text: str | None, definitions: set[s
 
     役割欄（`subagent_type`・`agent_type`）が記録中で読んだ手順書の役割を指せばその役割とする。
     依頼本文に手順書名があるだけでは、起動した役割の指定か参考資料かを区別できないため役割未特定とする。
-    手順書名の無い依頼は役割欄の値を役割とし、役割欄も無ければ役割未特定とする。
+    手順書名のない依頼は役割欄の値を役割とし、役割欄もなければ役割未特定とする。
 
     pyfltr: allow-comment
     """

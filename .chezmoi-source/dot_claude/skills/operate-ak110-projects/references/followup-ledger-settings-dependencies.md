@@ -42,7 +42,7 @@
 - 当てはまる条件: pnpmを使い、導入・CI・更新手順にCorepackを前提とする記述がある
 - 適用方法: gv・lcの導入例を基に初回導入とpnpm自身のバージョン管理を分け、setup・hook・CI・監査・更新から同じバージョンを使うように移行する
 - 参照先: `github.com/ak110/gv`と`github.com/ak110/lc`の`mise.toml`、`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`
-- 適用済みの見分け方: Corepack無しで導入でき、`packageManager`とlock先頭のバージョンの記録が一致し、`pnpm self-update`が両方を更新し、公開待機が維持される
+- 適用済みの見分け方: Corepackなしで導入でき、`packageManager`とlock先頭のバージョンの記録が一致し、`pnpm self-update`が両方を更新し、公開待機が維持される
 
 ## 依存の定期脆弱性監査を加える
 

@@ -21,9 +21,30 @@ _RESULTS = (
 )
 _INPUT_ERRORS = ("unknown_tool", "missing_required", "type_mismatch", "other")
 
+_Call = tuple[str, float | None, str | None, int]
+
+
+def _statistics(calls: list[_Call]) -> dict[str, Any]:
+    latency = sorted(elapsed for _, elapsed, _, _ in calls if elapsed is not None)
+    counts = collections.Counter(result for result, _, _, _ in calls)
+    kinds = collections.Counter(kind for _, _, kind, _ in calls if kind is not None)
+    return {
+        "count": len(calls),
+        "results": {result: counts[result] for result in _RESULTS},
+        "input_errors": {kind: kinds[kind] for kind in _INPUT_ERRORS},
+        "calls_with_ignored_fields": sum(1 for _, _, _, ignored in calls if ignored),
+        "median_ms": statistics.median(latency) if latency else None,
+        "p95_ms": latency[math.ceil(len(latency) * 0.95) - 1] if latency else None,
+    }
+
 
 def measure(
-    path: Path, since: datetime.datetime, until: datetime.datetime, week: Callable[[datetime.datetime], str]
+    path: Path,
+    since: datetime.datetime,
+    until: datetime.datetime,
+    week: Callable[[datetime.datetime], str],
+    *,
+    summarize_period: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     starts: dict[tuple[str, str], tuple[datetime.datetime, str, str]] = {}
     ends: dict[tuple[str, str], tuple[datetime.datetime, str, str, str, float, str | None, int]] = {}
@@ -80,29 +101,36 @@ def measure(
         except OSError:
             unreadable += 1
 
-    values: dict[tuple[str, str, str], list[tuple[str, float | None, str | None, int]]] = collections.defaultdict(list)
+    values: dict[tuple[str, str, str], list[_Call]] = collections.defaultdict(list)
     for key, (started, tool, version) in starts.items():
         end = ends.get(key)
         matched = end is not None and end[0] >= started and end[1:3] == (tool, version)
         values[(week(started), tool, version)].append(end[3:] if matched else ("unknown", None, None, 0))
 
     rows = []
-    for (period, tool, version), calls in sorted(values.items()):
-        latency = sorted(elapsed for _, elapsed, _, _ in calls if elapsed is not None)
-        counts = collections.Counter(result for result, _, _, _ in calls)
-        kinds = collections.Counter(kind for _, _, kind, _ in calls if kind is not None)
+    by_period: dict[tuple[str, str], list[_Call]] = collections.defaultdict(list)
+    for (week_start, tool, version), calls in sorted(values.items()):
         rows.append(
             {
                 "kind": "cost-metrics-mcp-tool-call",
-                "week": period,
+                "week": week_start,
                 "tool": tool,
                 "version": version,
-                "count": len(calls),
-                "results": {result: counts[result] for result in _RESULTS},
-                "input_errors": {kind: kinds[kind] for kind in _INPUT_ERRORS},
-                "calls_with_ignored_fields": sum(1 for _, _, _, ignored in calls if ignored),
-                "median_ms": statistics.median(latency) if latency else None,
-                "p95_ms": latency[math.ceil(len(latency) * 0.95) - 1] if latency else None,
+                **_statistics(calls),
+            }
+        )
+        if summarize_period:
+            by_period[tool, version].extend(calls)
+    for (tool, version), calls in sorted(by_period.items()):
+        rows.append(
+            {
+                "kind": "cost-metrics-mcp-period",
+                "since": since.isoformat(),
+                "until": until.isoformat(),
+                "tool": tool,
+                "version": version,
+                "latency_count": sum(elapsed is not None for _, elapsed, _, _ in calls),
+                **_statistics(calls),
             }
         )
     return rows, {

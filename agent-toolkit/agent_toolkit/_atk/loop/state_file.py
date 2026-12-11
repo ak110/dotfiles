@@ -1,7 +1,7 @@
 """スーパーバイザーの記録（`state.json`・`runner.json`）の読み取りと、今のオーケストレーターかの判定。  pyfltr: allow-comment
 
 書くのはスーパーバイザーだけで、他の部品（CLI・画面）は読むだけにする。
-読み手と判定をここに1つにまとめ、記録の形を変えた時に読み手ごとの解釈がずれないようにする。
+読み手と判定をここに1つにまとめ、記録の形を変えたときに読み手ごとの解釈がずれないようにする。
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ HEARTBEAT = "runner.json"
 
 
 def read(directory: pathlib.Path) -> dict[str, Any] | None:
-    """`directory`（`process-loop/supervisor`）の記録。無いか読めない時はNone。  pyfltr: allow-comment"""
+    """`directory`（`process-loop/supervisor`）の記録。ないか読めないときはNone。  pyfltr: allow-comment"""
     try:
         value = json.loads((directory / NAME).read_text(encoding="utf-8"))
     except OSError, ValueError:

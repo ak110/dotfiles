@@ -17,6 +17,6 @@ description: >
    ほかの会話は、次の`atk agents logs`へ渡すセッション識別子、`--project-dir`、`--all`のいずれかで指定する。
 2. `atk agents logs <対象> --format markdown`で変換する。
    範囲と出力の指定（`--latest`、`--include-thinking`、`--include-subagents`、`--output-dir`など）は`atk agents logs --help`で選ぶ。
-3. 見出しや説明文を書き足す時は`agent-basics:writing-standards`に従う。
+3. 見出しや説明文を書き足すときは`agent-basics:writing-standards`に従う。
 
 返す報告に含める項目: 出力したファイルの絶対パス、対象のセッション、出力に含めなかった範囲。

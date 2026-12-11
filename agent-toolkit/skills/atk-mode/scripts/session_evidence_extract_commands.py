@@ -115,7 +115,7 @@ def _shell_tokens(command: str) -> list[str]:
 def _payload_command_tokens(payload: dict[str, Any]) -> list[str]:
     """Codexの記録から、実行したコマンドのトークン列を取得する。
 
-    カタログの操作集計は語の列を使い、自己呼出しの判定は改行を失わない元の入力を使う。
+    カタログの操作集計は語の列を使い、自己呼び出しの判定は改行を失わない元の入力を使う。
     """
     command = _payload_command_input(payload)
     return _shell_tokens(command) if isinstance(command, str) else command

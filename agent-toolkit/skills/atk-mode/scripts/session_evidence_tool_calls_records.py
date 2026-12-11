@@ -94,7 +94,7 @@ def _claude_result_status(entry: dict[str, Any], call_id: str | None) -> dict[st
 
 
 def _conversation_body(text: str, compact: bool) -> dict[str, Any]:
-    """概要は保存前から抜粋と原文量だけを持ち、全呼出しの巨大本文を同時に複製しない。"""
+    """概要は保存前から抜粋と原文量だけを持ち、全呼び出しの巨大本文を同時に複製しない。"""
     if not compact:
         return {"text": text}
     return {

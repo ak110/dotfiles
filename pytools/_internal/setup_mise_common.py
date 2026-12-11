@@ -101,7 +101,7 @@ def run_mise(
 
 
 def _mise_error_lines(stderr: str) -> str:
-    """miseの失敗出力から、色指定を除いた`mise ERROR`行以降を返す。該当行が無ければ色指定だけを除く。
+    """miseの失敗出力から、色指定を除いた`mise ERROR`行以降を返す。該当行がなければ色指定だけを除く。
 
     miseは非TTYかつ`CI=1`でも進捗表示と`WARN`行を標準エラー出力へ書く。
     mise 2026.10.17をネットワーク遮断下で失敗させた観測では、`mise ERROR`行以降は

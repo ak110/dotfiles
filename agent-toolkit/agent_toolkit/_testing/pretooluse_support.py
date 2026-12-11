@@ -100,7 +100,7 @@ def _run_posttooluse(payload: object, env_overrides: dict[str, str]) -> subproce
 
 
 def codex_execution_payload(payload: dict, directory: pathlib.Path, *, exit_code: int) -> dict:
-    """元の呼出しと同一のnative終了記録を添え、成功・失敗を本文と独立に指定する。"""
+    """元の呼び出しと同一のnative終了記録を添え、成功・失敗を本文と独立に指定する。"""
     payload = {"tool_use_id": "native-read", **payload}
     transcript = pathlib.Path(payload.get("transcript_path", directory / "native-read.jsonl"))
     turn = payload["turn_id"]

@@ -119,7 +119,7 @@ class ReclaimError(RuntimeError):
     def retry(self, *, timeout: float = RECLAIM_TIMEOUT_SECONDS) -> list[str]:
         result = stop_tree(None, known=self.processes, timeout=timeout)
         self.unresolved.extend(reason for reason in result.unresolved if reason not in self.unresolved)
-        # 生成停止を確認できない間は、残存一覧に無い子孫も次の再試行で辿れるよう所有対象全体を保持する。
+        # 生成停止を確認できない間は、残存一覧にない子孫も次の再試行で辿れるよう所有対象全体を保持する。
         self.processes = list(result.targets if self.unresolved else result.residual)
         residual = [result.describe_residual(process) for process in result.residual if process.pid != self._child_pid()]
         # zombie表示の直接の子は`stop_tree`の生存判定から外れるため、回収の完了を直接の待機で確かめる。
@@ -229,7 +229,7 @@ class ProcessIdentityPins:
             if self._closed:
                 return False
             if sys.platform != "win32":
-                # Windows以外ではhandleを保持しない。停止する時は別途、対象の世代を確認する。  # pyfltr: allow-comment
+                # Windows以外ではhandleを保持しない。停止するときは別途、対象の世代を確認する。  # pyfltr: allow-comment
                 return process.is_running()
             if (key := process_scan.key(process)) is None:
                 return False
@@ -384,7 +384,7 @@ def stop_owned_process(
     生成側が保持した起点とsnapshotは空の子孫集合も含めて検収する。
     一度も観測されず、既知の親から既に離れた子孫の回収は保証しない。
     `output_open`は、起点の出力の終端を観測する前に待機を打ち切ったこと（時間切れ・中断）を示す。
-    出力を引き継いだ子孫が残り得るため、既知の所有が全て終了していても起点から子孫を辿って回収する。
+    出力を引き継いだ子孫が残り得るため、既知の所有がすべて終了していても起点から子孫を辿って回収する。
     """
     known = list(known)
     returncode = process.poll()
@@ -409,7 +409,7 @@ def stop_owned_process(
     residual = result.descriptions(exclude_pid=process.pid)
     owned = [target for target in result.residual if target.pid != process.pid]
     if result.unresolved:
-        # 生成停止を確認できない場合は、残存一覧に無い子孫も再試行で辿れるよう所有対象全体を保持する。
+        # 生成停止を確認できない場合は、残存一覧にない子孫も再試行で辿れるよう所有対象全体を保持する。
         owned = [target for target in result.targets if target.pid != process.pid]
     if process.poll() is None:
         residual.append(f"{process.pid}: 回収未確認")
@@ -542,7 +542,7 @@ class _OwnedGroup:
     PIDの一覧を走査して所属を判定する回収も、走査中に入れ替わった子と、リーダースレッドだけが終了した孫を見失う。
     POSIXでは子を新しいプロセスグループ（セッション）の先頭として起動し、`killpg`でグループ全体へ一括して送る。
     起点を待つ（回収する）までPGIDは再利用されないので、強制終了は起点の回収より前に送る。
-    強制終了を受けた所属は子を起動できず、所属が全て終了したこと（ESRCHか、終了済みのzombieだけが残る）で確かめる。
+    強制終了を受けた所属は子を起動できず、所属がすべて終了したこと（ESRCHか、終了済みのzombieだけが残る）で確かめる。
     Windowsでは停止状態の子をJobへ所属させてから再開し、Jobの終了と所属数0で確かめる。
     `setsid`・`setpgid`でグループを離れた子孫と、Jobからの離脱を許した子孫は対象外とする。
     正常に終わった子の子孫は止めない（所有の範囲を時間切れと取消の後始末に限る）。

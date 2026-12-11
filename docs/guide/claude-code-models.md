@@ -37,7 +37,7 @@ atk config set review_model agy:gemini-4-argon/medium
 atk config set chores_model opencode:local/Qwen/Qwen3.8-27B@thinking,claude:sonnet/medium
 ```
 
-エージェントは、モデル・接続設定と一時指定をユーザーの指示がある時だけ書き換える。
+エージェントは、モデル・接続設定と一時指定をユーザーの指示があるときだけ書き換える。
 対話中のClaude Codeでは実行の直前に確認を出す。
 確認を出せないprocess-loopの担当とCodexは「モデル・接続設定の変更を許可するか」という質問のUWIを出す。
 「許可する」と答えると、エージェントはUWIに書かれたとおりのコマンドだけを実行できる。
@@ -55,8 +55,8 @@ atk config set chores_model opencode:local/Qwen/Qwen3.8-27B@thinking,claude:sonn
 | `write_model` | `agy:gemini-4-neon/medium` |
 
 - 工程とキーの対応: 実装・修正には`execute_model`を使う（全体の対応は[モデル設定](../../agent-toolkit/skills/delegate/references/model-settings.md)、ユーザーが候補を直接指定する手順は[ユーザー指定による上書き](../../agent-toolkit/skills/delegate/SKILL.md#ユーザー指定による上書き)を参照）
-- 執筆モデル（`write_model`）: PR・MR・イシュー・Releaseの日本語本文や、README・利用ガイドで日本語の節を追加・改稿する時に下書きの書き直しに使う（タイトルのみ・誤字訂正・表やコード例のみ・コメントは自動利用の対象外）。
-  執筆モデルが使えない時は下書きのまま文章チェックとレビューへ進む
+- 執筆モデル（`write_model`）: PR・MR・イシュー・Releaseの日本語本文や、README・利用ガイドで日本語の節を追加・改稿するときに下書きの書き直しに使う（タイトルのみ・誤字訂正・表やコード例のみ・コメントは自動利用の対象外）。
+  執筆モデルが使えないときは下書きのまま文章チェックとレビューへ進む
 - `agy`（Antigravity CLI）を使う前提: `agy`を導入して認証（GoogleアカウントまたはGemini APIキー）を済ませ、PATHから呼べるようにする。
   見つからなければ次の候補へ進む（改変しない`agy`のsubagent・headless利用は[Antigravityの追加規約](https://antigravity.google/terms)の6条が認めていることを2026年12月1日に確認）
 - OpenCodeを使う前提: 導入とprovider定義は[OpenCodeの委譲先](dotfiles-settings.md#opencodeの委譲先)を参照
@@ -64,11 +64,11 @@ atk config set chores_model opencode:local/Qwen/Qwen3.8-27B@thinking,claude:sonn
 ### エンジン順の一括切替
 
 `atk config engine-order <名前>`は、`write_model`を除く6工程について、agy・Codex・Claudeの優先順を一括で切り替える。
-各`*_model`に定義したモデル名とeffortを保ったまま並び替え、新しいエンジン順に含まれていて現在値に無いエンジンは既定値（`MODEL_DEFAULTS`）から補う（`orchestrate_model`は`agy`を補わない）。
+各`*_model`に定義したモデル名とeffortを保ったまま並び替え、新しいエンジン順に含まれていて現在値にないエンジンは既定値（`MODEL_DEFAULTS`）から補う（`orchestrate_model`は`agy`を補わない）。
 引数を省くか`show`を指定すると保存せずに結果を確認でき、`atk serve`の「設定」→「工程別モデル」でも変更前後を比べて適用できる。
 
 普段は`codex-balanced`（初期値と同じ）を使い、Claudeやagyの利用枠の偏りに合わせて他を選ぶ（配置の理由は[Antigravityの設計記録](../development/design-agents-server-antigravity.md)を参照）。
-`execute`は次のレーンから、`orchestrate`は担当が起動し直した時から有効になる。
+`execute`は次のレーンから、`orchestrate`は担当が起動し直したときから有効になる。
 
 | エンジン順 | execute | orchestrate | chores・chores_fast | review・review_fast |
 | --- | --- | --- | --- | --- |
@@ -82,7 +82,7 @@ atk config set chores_model opencode:local/Qwen/Qwen3.8-27B@thinking,claude:sonn
 
 #### 一時指定（通常設定の上書き）
 
-通常設定を保ったまま一時的にモデル候補を上書きしたい時は、`atk config temporary`を使う（モデルIDはホストが受理するものを指定する）。
+通常設定を保ったまま一時的にモデル候補を上書きしたいときは、`atk config temporary`を使う（モデルIDはホストが受理するものを指定する）。
 
 ```sh
 atk config temporary set execute_model 'codex:MODEL_ID/high,claude:MODEL_ID/low' --until 2027-01-01T00:00:00+09:00
@@ -109,7 +109,7 @@ atk agents effort down <子のsession_id>
 自身を変更した後は現在turn終了後に1回再開し、モデルと保存設定は変えない。
 
 モデルとeffortの費用は1回のトークン量ではなく、再試行・修正を含めて作業が完成するまでの総量で比べる。
-推論量の不足を示す根拠がある時は、次の順に試す（出典: [Which Claude model should you build with?](https://claude.dev/blog/which-claude-model-should-you-build-with)）。
+推論量の不足を示す根拠があるときは、次の順に試す（出典: [Which Claude model should you build with?](https://claude.dev/blog/which-claude-model-should-you-build-with)）。
 早期返却・停滞・入力不足の場合はeffortを上げず原因を直して続ける。
 
 1. 委譲先が自分で成果を確かめられる手段（テスト・ビルドなど）が用意されているか確認する
@@ -125,7 +125,7 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
 `--refresh`で最新を取り直し、`--json`で詳細を表示する（取得できない枠は不明とし、取得済みの観測は時刻とともに表示する。追加課金使用額、サブスクリプション使用率、トークン推定API料金は別の値である）。
 `atk serve`の利用枠画面では裏で自動再取得され、前回取得できた値は表示に残り、取得できない状態が続いたら「再取得」で取り直せる。
 
-- 週次のペース保護（Claude）: 窓の開始からの平均消費ペースから見込み使用率が閾値を超えた時、Claudeのサブスクリプション委譲の新規起動を抑止し、次の候補へ進む（5時間枠では止めない）。
+- 週次のペース保護（Claude）: 窓の開始からの平均消費ペースから見込み使用率が閾値を超えたとき、Claudeのサブスクリプション委譲の新規起動を抑止し、次の候補へ進む（5時間枠では止めない）。
   `atk config usage`の「週次のペース保護」で確認でき、急ぐ場合は理由を添えてエージェントへ依頼すると1回だけ保護を通さずに起動を試せる（プロバイダーの利用上限自体は変わらない）
 - 週次枠の取り置き（Codex）: 週次使用率が契約プランの閾値に達すると、サブスクリプションのCodex委譲の新規起動と既存会話の次turnを止める（[週次枠の取り置き](codex-guide.md#週次枠の取り置き)）。
   他のモデル候補と予算内の従量課金による起動は止めない。
@@ -134,7 +134,7 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
   待機中は`agents_server`の委譲先と`atk run-skill`が待機理由と予定時刻を表示し、解除後に同じ会話で再開する。
   ユーザーが起動したClaude Code会話もFunction hooks有効時は自動再開する（[Remote Control](https://code.claude.com/docs/en/remote-control)接続中も同様。待機中は起動したままにする）
 - リセット権: Claudeのリセット権は自動では使わず、[Claudeの利用状況画面](https://claude.ai/settings/usage)で確認して手動で使い、使用後に`atk config usage --refresh`で取り直す（Fable限定などの対象を他モデルや別枠へ読み替えない）。
-  Codexのリセット権はアカウント別の設定`codex_auto_reset`（初期値`false`）をONにすると、取り置きを無効扱いにして週次の利用上限に届いた時に1回自動で使い、回復後に委譲を続ける（在庫が無い時は`codex_usage_limit_wait`に従う）
+  Codexのリセット権はアカウント別の設定`codex_auto_reset`（初期値`false`）をONにすると、取り置きを無効扱いにして週次の利用上限に届いたときに1回自動で使い、回復後に委譲を続ける（在庫がないときは`codex_usage_limit_wait`に従う）
 
 ### アカウント別の設定と主な設定キー
 
@@ -145,9 +145,9 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
 | `codex_fast_mode` | 初期値`auto`（アカウント別）。対象契約のサブスクリプション接続で追加料金なしの提供期間中だけfast modeを使う（`true`常時有効、`false`常時無効） |
 | `claude_worker_quota_guard` | 初期値`true`（アカウント別）。Claude週次枠の見込み使用率が閾値（`100 - claude_worker_quota_margin_percent`、初期値90%）を超えた時または上限到達時に、Claudeサブスクリプション委譲の新規起動を止めるか |
 | `claude_worker_quota_margin_percent` | 初期値`10`（アカウント別）。Claude週次ペース保護の余裕幅（%、0以上100未満）。週の経過に合わせて直線で減らし、週の90%経過で0（閾値100%）にする（週の半ばでは約44%残る） |
-| `codex_worker_quota_guard` | 初期値`true`（アカウント別）。Codex週次枠が取り置き閾値に達した時に、Codexサブスクリプション委譲の新規起動と次turnを止めるか |
+| `codex_worker_quota_guard` | 初期値`true`（アカウント別）。Codex週次枠が取り置き閾値に達したときに、Codexサブスクリプション委譲の新規起動と次turnを止めるか |
 | `codex_worker_quota_margin_percent` | 初期値空欄（アカウント別）。Codex取り置き閾値を100から差し引く幅（%）。空欄時はプラン既定値（promax 95%、Pro 200 87.5%、Pro 100 75%、その他50%）を使い、週の経過に合わせて減らす |
-| `codex_auto_reset` | 初期値`false`（アカウント別）。ONのアカウントでは週次枠の取り置きを無効扱いとし、週次の利用上限に届いた時にリセット権を1回自動で使う（在庫が0・未取得でもONを保存できる） |
+| `codex_auto_reset` | 初期値`false`（アカウント別）。ONのアカウントでは週次枠の取り置きを無効扱いとし、週次の利用上限に届いたときにリセット権を1回自動で使う（在庫が0・未取得でもONを保存できる） |
 | `claude_usage_limit_wait`・`codex_usage_limit_wait` | 利用上限到達時の待機範囲（アカウント別）。`five-hour`（初期値）は5時間枠のみ、`always`は週次枠も待機、`never`は待たずに次の候補へ進む。Codexでは、サブスクリプションで起動する新規の委譲は、待たない種類の上限到達を観測済みならCodexを起動せずに次の候補へ進む（`codex_auto_reset`がONで在庫のあるリセット権で回復できる週次枠は除く。詳細は[Codexガイド](codex-guide.md#週次枠の取り置き)） |
 | `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値`0`（不使用）。正の数値または`unlimited`を指定 |
 | `account_settings` | アカウント別設定を持つ共有表。直接書かず`atk config set --account`または利用枠画面から変更する |
@@ -163,7 +163,7 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
 変更は`atk serve`の利用枠画面（アカウント節の「アカウントの設定」。設定画面には出ない）またはCLIで行う。
 利用枠画面の余裕幅（`*_worker_quota_margin_percent`）の行は同じ製品の週次枠の保護を有効で保存している間だけ出る。
 CLIでは保護が無効の間も余裕幅を設定できる。
-アカウントの値を消して既定値に従わせる操作は、CLIの`--clear`で行う（利用枠画面には無い）。
+アカウントの値を消して既定値に従わせる操作は、CLIの`--clear`で行う（利用枠画面にはない）。
 
 ```bash
 atk config set --account current claude_worker_quota_margin_percent 15

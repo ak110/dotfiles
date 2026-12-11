@@ -54,7 +54,7 @@ def _update_transition_metadata(
     now: datetime.datetime,
     cooldown: Cooldown,
 ) -> None:
-    """待ちは明示した時だけ変え、着手と差し戻しでは保つ。終了（採否）では役目を終えた待ちを外す。
+    """待ちは明示したときだけ変え、着手と差し戻しでは保つ。終了（採否）では役目を終えた待ちを外す。
 
     着手で待ちを外すと、本文だけ直して戻した項目が期限より前に選定へ戻り、再確認の回数も失うためである。
     pyfltr: allow-comment

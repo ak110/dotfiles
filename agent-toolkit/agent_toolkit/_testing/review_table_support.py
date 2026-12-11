@@ -123,7 +123,7 @@ def _isolated_home(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> p
     """ロック格納先の解決に使うホームをテスト専用ディレクトリへ向ける。
 
     `pathlib.Path.home`はPOSIXで`HOME`、Windowsで`USERPROFILE`と`HOMEDRIVE`・`HOMEPATH`を
-    参照するため、実行OSにかかわらず全てを差し替える。
+    参照するため、実行OSにかかわらずすべてを差し替える。
     """
     home = tmp_path / "home"
     home.mkdir()

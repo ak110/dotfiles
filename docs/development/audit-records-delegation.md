@@ -37,7 +37,7 @@ Claude Code 2.1.241で検証した設定は、対象キーを含まない一時J
 ## agent-toolkit/skills/host-codex/SKILL.md：ツール名の読み替え：2026年9月21日
 
 2026年9月21日、Codex CLI 0.155.1で確認した。
-`spawn_agent`は`fork_turns`で会話履歴の引継ぎ範囲を選ぶ。
+`spawn_agent`は`fork_turns`で会話履歴の引き継ぎ範囲を選ぶ。
 起動した委譲先は対象worktreeの`AGENTS.md`と`SubagentStart` hookの追加本文を別入力として受け取る。
 `send_message`は稼働中の主体への追加配送、`followup_task`は同じ主体の継続、`wait_agent`は終了待機、`interrupt_agent`は中断を担う。
 agent-toolkitのCodex hookを実起動したテストでは共通の`rules-subagent.md`が追加され、Claude Code固有の`rules-subagent.claude-code.md`は追加されない。
@@ -72,9 +72,9 @@ Codex CLI 0.157.1の`spawn_agent`公開スキーマは`fork_turns`省略また�
 
 2026-12-01、Codex CLI 0.172.0の`codex exec`で、合成依頼から`spawn_agent`を`fork_turns`の省略・`"none"`・`"all"`で1回ずつ呼ばせ、会話記録を読んだ。
 親の記録の`function_call`の`arguments`では、`task_name`と`fork_turns`は平文、`message`は`gAAAAA`で始まる暗号文だった。
-子へ届く`agent_message`の本文も同じ暗号文（`encrypted_content`）で、平文の依頼文はクライアントの記録のどこにも無かった。
+子へ届く`agent_message`の本文も同じ暗号文（`encrypted_content`）で、平文の依頼文はクライアントの記録のどこにもなかった。
 省略と`"all"`の子は記録の先頭に`forked_from_id`を持ち、`"none"`の子は`parent_thread_id`だけを持った。
-確かめたのはクライアントの記録に平文の依頼文が無いことまでである。
+確かめたのはクライアントの記録に平文の依頼文がないことまでである。
 同日のeuryaleではagent-toolkitのhookが未信頼で、PreToolUseが受け取る入力は記録できていない。
 このため、hookが依頼文から役割の起動の2つの形（`/atk-mode subagent <役割名>`と役割文書の絶対パス）を見分けられるかは確認できなかった。
 `fork_turns`だけでは正規のforkと区別できないため、起動前の遮断は置いていない（WI `20261130-041509-001.md`、到達点B）。
@@ -88,7 +88,7 @@ Codex CLI 0.157.1の`spawn_agent`公開スキーマは`fork_turns`省略また�
 ## agent-toolkit/skills/delegate/SKILL.md：候補列と設定の確認・変更：2026年12月7日
 
 WI `20261207-162015-001.md`で、`orchestrate`・`execute`を使う役割と起動元のうち、下位の工程のモデルへ下げられるものを点検した。
-変えたのは無く、各対象の判定と根拠は次のとおり。
+変えたのはなく、各対象の判定と根拠は次のとおり。
 `execute`の6役割のうち`exec`・`defect-investigation`・`lane-integration`・`add-wi`は、実装・原因分析・競合解消・成立性の判断を担うため試さずに維持した。
 費用は`atk run-script wi-stage-costs`の集計で、総トークンとcacheを除くトークンで比べた。
 
@@ -103,16 +103,16 @@ WI `20261207-162015-001.md`で、`orchestrate`・`execute`を使う役割と起�
   次の公開は5レーンを合成した大きな集約の公開で、公開担当の失敗はdevelopの全件の公開を遅らせ、節約できる費用に見合わないためである。
   実作業で確かめていないため、WIの基準どおり現行を維持した。
 - `atk run-skill`の3つの呼び出し元（`orchestrate`のまま）: 対象は`atk wi submit`の投入、週次の`review-session`、CLIの`atk run-skill`である。
-  `run_skill.py`は全モードで`orchestrator.resolve_specs`の`orchestrate`の候補を使い、モード別に工程を選ぶ仕組みは無い。
+  `run_skill.py`は全モードで`orchestrator.resolve_specs`の`orchestrate`の候補を使い、モード別に工程を選ぶ仕組みはない。
   下位の工程の先頭候補はCodexで、Codexの委譲は週次枠の保護で止まっている。
   隔離した起動はClaudeの候補だけを受け付け、`batch`と週次は隔離を受け付けない。
-  変更後の候補で公開前に安全に実作業を確かめられないため、モード別の工程の選択や起動元の引数での切り替えを足す保守費に見合う根拠が無く、現行を維持した。
+  変更後の候補で公開前に安全に実作業を確かめられないため、モード別の工程の選択や起動元の引数での切り替えを足す保守費に見合う根拠がなく、現行を維持した。
 - process-loopの常駐オーケストレーター（`orchestrate`のまま）: 2026-12-06 15:00〜12-07 19:00（JST）の集計では役割「オーケストレーター」の総トークンが役割別で最大だった。
   32セッション・391 turnで、総トークンは約5.79億（cacheを除く約871万）だった。
   下位のモデルでの品質は実作業で確かめていない。
   1回の稼働に限って`claude:sonnet[1m]/medium`で試す事前承認型UWIの原稿を作ったが、オーケストレーターの判断で投入しなかった。
   モデルの選択は技術とQCDで決めることで、ユーザーに尋ねないためである（2026-12-07 09:49のユーザーの指示）。
-  下位のモデルでの品質を確かめる手段が無いため、現行を維持した。
+  下位のモデルでの品質を確かめる手段がないため、現行を維持した。
 - process-loopの定期仕事（オーケストレーターのモデルのまま）: 定期仕事の完了の記録（`periodic-done`）はオーケストレーター自身のセッションIDでだけ記録でき、毎回別の担当へ切り出すと起動と初期読込の費用が増えるため、現行を維持した。
 
 再検証はCodexの週次枠が戻った後に同じ入力（過去の指摘とアラート）を`review`と`chores`の先頭候補で分類させ、判定の一致と費用を比べる。

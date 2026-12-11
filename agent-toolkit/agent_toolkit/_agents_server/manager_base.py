@@ -148,7 +148,7 @@ class ManagerBase:
             self._cancel_retention_timer(session.session_id)
 
     def _schedule_session_expiry(self, session: SessionState) -> None:
-        """終了の確定時に期限通知を登録し、ツール照会の無いsessionも解放する。"""
+        """終了の確定時に期限通知を登録し、ツール照会のないsessionも解放する。"""
         if self.sessions.get(session.session_id) is not session or session.retention_deadline is None:
             return
         self._cancel_retention_timer(session.session_id)

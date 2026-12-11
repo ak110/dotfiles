@@ -197,7 +197,7 @@ def report_fetch(account: object) -> dict[str, Any] | None:
 
 
 def drop_missing_from_report(windows: list[dict[str, Any]], fetch: dict[str, Any] | None) -> list[dict[str, Any]]:
-    # pyfltr: allow-comment 最新の完全取得より前の観測で、その取得に無いClaudeの枠だけを除く。後で届いたイベントの枠は残す。
+    # pyfltr: allow-comment 最新の完全取得より前の観測で、その取得にないClaudeの枠だけを除く。後で届いたイベントの枠は残す。
     if fetch is None:
         return windows
     reported = {tuple(key) for key in fetch["windows"] if isinstance(key, list)}
@@ -337,7 +337,7 @@ def _setting_origin(key: str, account: str) -> str:
 
 
 def fast_start_snapshot() -> dict[str, str] | None:
-    """このホストで最後にCodexの委譲を起動した時の速度の判定を、画面と一覧の表示の形で返す。  pyfltr: allow-comment"""
+    """このホストで最後にCodexの委譲を起動したときの速度の判定を、画面と一覧の表示の形で返す。  pyfltr: allow-comment"""
     previous = codex_fast_mode.latest_start_decision()
     if previous is None:
         return None

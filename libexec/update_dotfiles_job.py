@@ -134,7 +134,7 @@ def _cleanup() -> None:
 def _procfs_parents() -> list[tuple[int, int]]:
     """Linuxの全プロセスの`(pid, ppid)`をprocfsから返す。
 
-    最小構成のコンテナーなどprocpsの無い環境でも子孫を停止できるよう、`ps`を使わない。
+    最小構成のコンテナーなどprocpsのない環境でも子孫を停止できるよう、`ps`を使わない。
     """
     pairs: list[tuple[int, int]] = []
     for entry in pathlib.Path("/proc").iterdir():

@@ -26,7 +26,7 @@ Agent / Task:
 
 - 役割起動で不足する入力や宣言外の説明の案内 (warn)
 - 組み込みの汎用定義の起動を、同じ主体が同一入力で再発行するまで遮断 (block)
-- 汎用定義の再発行を通した後、セッション記録か`tool_use_id`が無い場合、再発行の記録を保存できない場合は案内だけ (warn)
+- 汎用定義の再発行を通した後、セッション記録か`tool_use_id`がない場合、再発行の記録を保存できない場合は案内だけ (warn)
 
 Bash:
 
@@ -260,7 +260,7 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
         if decision.block is None:
             skill_warnings = _operation_skills.notices(payload, tool_name, tool_input, session_id)
             pending_notices.extend(skill_warnings)
-            # pyfltr: allow-comment -- 同じ操作へ是正の記録やbugfixの案内を既に出した時は、是正のbugfixの案内を重ねない。
+            # pyfltr: allow-comment -- 同じ操作へ是正の記録やbugfixの案内を既に出したときは、是正のbugfixの案内を重ねない。
             if (
                 not correction_warning
                 and not skill_warnings
@@ -327,7 +327,7 @@ def _unread_material_notices(payload: dict, tool_name: str, tool_input: dict, se
 
 
 def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *, is_codex: bool) -> Decision:
-    # Code Modeも個々のMCP呼出しをこの設定hookへ通す。MCP起動環境には無い組込みagent_idもここで判定する。
+    # Code Modeも個々のMCP呼び出しをこの設定hookへ通す。MCP起動環境にはない組み込みagent_idもここで判定する。
     if tool_name in _MAIN_ONLY_MCP_TOOLS and (
         payload.get("agent_id") is not None or delegated_session.is_delegated(os.environ)
     ):
@@ -496,9 +496,9 @@ def _model_setting_writes(command: str, *, bash: bool = False) -> list[tuple[str
 
 
 def _decide_model_settings(payload: dict, command: str, session_id: str, shell: Decision, *, is_codex: bool) -> Decision:
-    """モデル・接続設定の書き換えは、回答済みの承認のUWIと中身が一致する時だけ確認なしで通す。  pyfltr: allow-comment
+    """モデル・接続設定の書き換えは、回答済みの承認のUWIと中身が一致するときだけ確認なしで通す。  pyfltr: allow-comment
 
-    一致しない時、確認に答える人がいない実行（agents_serverの担当）とCodexでは拒否し、承認のUWIを出す次の操作を示す。
+    一致しないとき、確認に答える人がいない実行（agents_serverの担当）とCodexでは拒否し、承認のUWIを出す次の操作を示す。
     対話中のClaude Codeでは確認を出す。`claude -p`の起動は見分けられないため、確認の文面にも同じ次の操作を書く。
     """
     writes = _model_setting_writes(command)
@@ -569,9 +569,10 @@ def _decide_bash_tool(payload: dict, tool_input: dict, session_id: str, *, is_co
         warnings.append(warning)
     if timing := clock_claims.warning(clock_claims.wi_bodies(command, cwd), payload):
         warnings.append(timing)
+    if output_loss := _check_bash_atk_output_loss(command, is_claude=not is_codex and not is_antigravity_payload(payload)):
+        warnings.append(output_loss)
     for check in (
         _check_bash_self_matching_pgrep,
-        _check_bash_atk_output_loss,
         _check_read_predicate_stderr_discard,
         _warn_git_rev_parse_short_multiple,
         _warn_container_root_bind_mount,
