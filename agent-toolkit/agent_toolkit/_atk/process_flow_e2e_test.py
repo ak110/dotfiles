@@ -20,6 +20,7 @@ import pytest
 
 from agent_toolkit._atk import lane_integration_steps
 from agent_toolkit._testing import git_repository, plan_fixture, wi_entry_files
+from agent_toolkit._testing.lane_support import allow_lanes
 from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
 from agent_toolkit._testing.process_flow_support import _adopt as _adopt
 from agent_toolkit._testing.process_flow_support import _advance_target as _advance_target
@@ -126,7 +127,12 @@ def test_plan_check_follows_generated_selection_through_integration(flow: _Flow,
     _review(flow, record, first)
     manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, head)]}])
     document = json.loads(manifest.read_text(encoding="utf-8"))
-    document["plans"] = [{"name": plan.name, "commands": [], "saved": str(plan)}]
+    saved = flow.notes / "plans" / "2026" / "10" / "23-0000_計画.md"
+    saved.parent.mkdir(parents=True)
+    saved.write_bytes(plan.read_bytes())
+    git_repository.commit_all(flow.notes, "計画を保存")
+    flow.ok("wi", "commit")
+    document["plans"] = [{"name": saved.name, "commands": [], "saved": str(saved)}]
     manifest.write_text(json.dumps(document), encoding="utf-8")
     code, result, err = _integrate(flow, record, head, manifest)
     assert code == 0 and result["phase"] == "finalized", err
@@ -260,8 +266,12 @@ def test_integration_manifest_examples_from_help_are_accepted(flow: _Flow, examp
     first, selection, record, head = _one_lane(flow)
     examples = [line for line in _help_lines(flow, "lane", "integrate") if line.startswith('{"plans"')]
     assert len(examples) == 2, examples
-    saved = flow.tmp / "plan.md"
-    saved.write_text("# 保存済み計画\n", encoding="utf-8")
+    saved = flow.notes / "plans" / "2026" / "10" / "23-0000_計画.md"
+    if example == "saved-plan-and-adopt":
+        saved.parent.mkdir(parents=True)
+        saved.write_text("# 保存済み計画\n", encoding="utf-8")
+        git_repository.commit_all(flow.notes, "計画を保存")
+        flow.ok("wi", "commit")
     values = {
         "<計画ファイル名>": saved.name,
         "<保存済み計画の絶対パス>": str(saved),
@@ -506,3 +516,205 @@ def test_dry_run_reports_opening_when_draft_base_is_stale(flow: _Flow) -> None:
     # 基点の食い違いは警告と原因で示し、投入前レビューに要る冒頭の抽出は出す。  pyfltr: allow-comment
     assert "# 下書きの題" in out, out + err
     assert "src/model.py" in out + err
+
+
+@pytest.mark.cpu_limit(3.0, reason="実Gitで部分統合し、同じ候補の読み取り専用検査を正負で対照する。")
+def test_publication_checks_partial_lane_without_selection(flow: _Flow) -> None:
+    prior, transitive, first, pending = (_add_awi(flow, title) for title in ("先行", "間接の先行", "今回", "未処置"))
+    flow.ok("wi", "set-dependencies", prior, "--add", transitive, "--target-repo", str(flow.repo))
+    flow.ok("wi", "set-dependencies", first, "--add", prior, "--target-repo", str(flow.repo))
+    repo = str(flow.repo)
+    external = "20261210-000000-001.md"
+    external_entry = wi_entry_files.entry_path(flow.notes, external, state="inbox")
+    external_entry.write_text(
+        "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/test/other\n---\n# 先行の反映\n",
+        encoding="utf-8",
+    )
+    no_code = _add_awi(flow, "差分なしの先行")
+    for dependency in (external, no_code):
+        flow.ok("wi", "set-dependencies", first, "--add", dependency, "--target-repo", repo)
+    published = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    commits = {}
+    for wi in (transitive, prior):
+        git_repository.run_git(flow.repo, "commit", "--allow-empty", "-m", f"feat: 先行\n\nWI: {wi}")
+        commits[wi] = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+    lane = json.loads(
+        flow.ok(
+            "lane",
+            "create",
+            "--repo",
+            repo,
+            "--base-branch",
+            "main",
+            "--lane",
+            f"lane-{pathlib.Path(first).stem}",
+            "--wi",
+            first,
+            "--wi",
+            pending,
+        )
+    )
+    assert lane["selection_file"] is None
+    flow.ok("wi", "start-processing", first, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    head = _implement(flow, lane, first)
+    manifest = _manifest(
+        flow,
+        [{"name": first, "commands": [_adopt(flow, first, head)]}, {"name": pending, "commands": []}],
+        processed_wis=[first],
+    )
+    code, result, error = _integrate(flow, lane, head, manifest)
+    assert code == 0 and result["phase"] == "finalized", error
+    assert _state(flow, pending) == "inbox"
+    owner = pathlib.Path(lane["record_path"])
+    before = owner.read_bytes()
+
+    def check(candidate: str, *names: str) -> tuple[int, str, str]:
+        return _check_publication(
+            flow, base, candidate, "--record", str(owner), *[arg for name in names for arg in ("--wi", name)]
+        )
+
+    code, _, error = check(head, first)
+    assert code == 1 and prior in error
+    for wi in (prior, transitive):
+        flow.ok("wi", "start-processing", wi, "--target-repo", repo)
+        flow.ok("wi", "adopt", wi, "--commit", commits[wi], "--target-repo", str(flow.repo))
+        flow.ok("wi", "commit")
+        if wi == prior:
+            code, _, error = check(head, first)
+            assert code == 1 and transitive in error
+    code, _, error = check(head, first)
+    assert code == 1 and external in error
+    flow.ok("wi", "start-processing", external, "--target-repo", "github.com/test/other")
+    flow.ok("wi", "adopt", external, "--target-repo", "github.com/test/other", "--note", "別リポジトリで反映済み")
+    flow.ok("wi", "commit")
+    code, _, error = check(head, first)
+    assert code == 1 and no_code in error
+    flow.ok("wi", "start-processing", no_code, "--target-repo", repo)
+    flow.ok("wi", "adopt", no_code, "--target-repo", repo, "--note", "既存の結果で充足した")
+    flow.ok("wi", "commit")
+    code, out, error = check(head, first)
+    assert code == 0, error
+    assert json.loads(out)["candidate"] == head and json.loads(out)["wis"] == [first]
+    assert owner.read_bytes() == before
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", published)
+    code, _, error = check(head, first)
+    assert code == 1 and "公開先の基点" in error
+    code, _, error = _check_publication(flow, published, head, "--record", str(owner), "--wi", first)
+    assert code == 1 and "実送信範囲に最終化を証明できないcommit" in error and commits[prior] in error
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+    assert check(head, first, pending)[0] == 1
+    assert check(base, first)[0] == 1
+    git_repository.run_git(flow.repo, "commit", "--allow-empty", "-m", "他レーンの統合")
+    code, _, error = check(head, first)
+    assert code == 1 and "先端" in error
+
+
+def _check_publication(flow: _Flow, base: str, candidate: str, *args: str) -> tuple[int, str, str]:
+    return flow.atk(
+        "run-script",
+        "check-lane-publication",
+        "--",
+        "--work-dir",
+        str(flow.repo),
+        "--branch",
+        "main",
+        "--repository",
+        "github.com/test/repo",
+        "--base",
+        base,
+        "--candidate",
+        candidate,
+        *args,
+    )
+
+
+@pytest.mark.cpu_limit(3.0, reason="同じ2レーンの送信前後で、実送信に対応する所有登録の過不足を対照する。")
+def test_publication_requires_exactly_the_records_for_the_outgoing_range(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    allow_lanes(monkeypatch, 2)
+    repo = str(flow.repo)
+    base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    first, second = (_add_awi(flow, title) for title in ("先に統合", "後で統合"))
+    heads = []
+    groups = []
+    for wi in (first, second):
+        record = json.loads(
+            flow.ok(
+                "lane", "create", "--repo", repo, "--base-branch", "main", "--lane", f"lane-{pathlib.Path(wi).stem}", "--wi", wi
+            )
+        )
+        flow.ok("wi", "start-processing", wi, "--target-repo", repo)
+        flow.ok("wi", "commit")
+        head = _implement(flow, record, wi)
+        manifest = _manifest(flow, [{"name": wi, "commands": [_adopt(flow, wi, head)]}])
+        code, result, error = _integrate(flow, record, head, manifest)
+        assert code == 0 and result["phase"] == "finalized", error
+        heads.append(head)
+        groups.append(("--record", record["record_path"], "--wi", wi))
+
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+    code, _, error = _check_publication(flow, base, heads[1], *groups[1])
+    assert code == 1 and "実送信範囲に最終化を証明できないcommit" in error and heads[0] in error
+    code, out, error = _check_publication(flow, base, heads[1], *groups[0], *groups[1])
+    assert code == 0, error
+    assert json.loads(out)["wis"] == [first, second]
+
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", heads[0])
+    code, out, error = _check_publication(flow, heads[0], heads[1], *groups[1])
+    assert code == 0, error
+    assert json.loads(out)["wis"] == [second]
+    code, _, error = _check_publication(flow, heads[0], heads[1], *groups[0], *groups[1])
+    assert code == 1 and "実送信範囲に当回の変更がない" in error and first in error
+
+    fetch_url = git_repository.git_output(flow.repo, "remote", "get-url", "origin")
+    git_repository.run_git(flow.repo, "remote", "set-url", "--push", "origin", "https://github.com/test/push-only.git")
+    code, _, error = _check_publication(flow, heads[0], heads[1], *groups[1])
+    assert code == 1 and "取得先と送信先が同じ公開先ではない" in error
+    git_repository.run_git(flow.repo, "remote", "set-url", "--push", "origin", fetch_url)
+    git_repository.run_git(flow.repo, "config", "--unset-all", "remote.origin.fetch")
+    git_repository.run_git(flow.repo, "config", "--add", "remote.origin.fetch", "+refs/heads/other:refs/remotes/origin/main")
+    code, _, error = _check_publication(flow, heads[0], heads[1], *groups[1])
+    assert code == 1 and "同名branch" in error
+
+
+@pytest.mark.cpu_limit(3.0, reason="集約候補のfast-forwardと代表以外のマージなし最終化を実Gitで対照する。")
+def test_publication_checks_finalized_aggregate(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    allow_lanes(monkeypatch, 2)
+    first, second = (_add_awi(flow, title) for title in ("代表", "合成する変更"))
+    repo = str(flow.repo)
+    base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+    records = []
+    for wi in (first, second):
+        record = json.loads(
+            flow.ok(
+                "lane", "create", "--repo", repo, "--base-branch", "main", "--lane", f"lane-{pathlib.Path(wi).stem}", "--wi", wi
+            )
+        )
+        records.append(record)
+        flow.ok("wi", "start-processing", wi, "--target-repo", repo)
+    first_head = _implement(flow, records[0], first)
+    second_head = _implement(flow, records[1], second)
+    worktree = pathlib.Path(records[0]["worktree"])
+    git_repository.run_git(worktree, "merge", "--no-ff", "-m", "レーンを集約", second_head)
+    candidate = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    flow.ok("wi", "commit")
+    manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, first_head)]}])
+    code, result, error = _integrate(flow, records[0], candidate, manifest)
+    assert code == 0 and result["phase"] == "finalized", error
+
+    def check(*pairs: tuple[str, str]) -> tuple[int, str, str]:
+        return _check_publication(flow, base, candidate, *[arg for rec, wi in pairs for arg in ("--record", rec, "--wi", wi)])
+
+    primary = (records[0]["record_path"], first)
+    secondary = (records[1]["record_path"], second)
+    assert check(primary)[0] == 1
+    assert check(primary, secondary)[0] == 1
+    manifest = _manifest(flow, [{"name": second, "commands": [_adopt(flow, second, second_head)]}])
+    code, result, error = _integrate(flow, records[1], second_head, manifest, "--no-merge")
+    assert code == 0 and result["phase"] == "finalized", error
+    code, out, error = check(primary, secondary)
+    assert code == 0, error
+    assert json.loads(out)["candidate"] == candidate and json.loads(out)["wis"] == [first, second]

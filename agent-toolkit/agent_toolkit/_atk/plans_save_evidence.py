@@ -20,6 +20,28 @@ DEFER_CLEANUP_ENV = "AGENT_TOOLKIT_PLAN_SAVE_DEFER_CLEANUP"
 SaveState = Literal["synced", "local", "absent", "different", "unknown"]
 
 
+def explicit_saved_problem(path: pathlib.Path) -> str | None:
+    notes = locations.private_notes_root()
+    try:
+        directory, relative, saved = locations.locate_plan_input(path, private_notes=notes, saved_only=True)
+        if directory is None or not saved or path.is_symlink():
+            return "private-notesの正規の保存先の原本ではない"
+        try:
+            locations.validate_plan_relative_path(relative.as_posix())
+        except ValueError:
+            locations.validate_migrated_plan_relative_path(relative.as_posix())
+        git_path = (pathlib.Path(directory) / relative).as_posix()
+        saved_object = git.run(["cat-file", "-t", f"HEAD:{git_path}"], notes, check=False, capture_output=True)
+        if saved_object.returncode != 0 or saved_object.stdout.strip() != b"blob":
+            return "private-notesのローカルcommitに保存されていない"
+        current = git.run(["diff", "--quiet", "--no-ext-diff", "HEAD", "--", git_path], notes, capture_output=True)
+        if current.returncode != 0:
+            return "指定ファイルの内容がprivate-notesのローカルcommitと一致しない"
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return f"private-notesの正規の保存先とローカルcommitを照合できない: {error}"
+    return None
+
+
 def _fingerprints(contents: dict[str, bytes]) -> dict[str, str]:
     return {name: hashlib.sha256(data).hexdigest() for name, data in contents.items()}
 

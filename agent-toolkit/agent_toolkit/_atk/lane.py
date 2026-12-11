@@ -209,7 +209,7 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
             "任意のverification_input_filesは範囲検証が候補外から読む入力と内側で呼ぶ実行ファイルの絶対パス配列。"
             "入力が変化したか同定できない場合は範囲検証を再実行する。"
             "計画なしはplans:[]。同じレーンで保存済みの計画を再びcommitで指定した場合は内容を照合し、"
-            "一致すれば再保存しない。保存済み計画はcommands:[]とsaved:ABSでも指定できる。延期wisはcommands:[]。"
+            "一致すれば再保存しない。保存済み計画はcommands:[]とsaved:ABS（private-notesの正規の保存先にあり、ローカルHEADと内容が同じ原本）でも指定できる。延期wisはcommands:[]。"
             "lane_started_atは省略可。省略すると所有登録の開始時刻を使う。plans/wisのargvの"
             "{{integrated_head_short}}・{{completed_at}}・{{lane_seconds}}を確定値で展開する。"
             "{{expand-file:ABS}}はテンプレートABSへ確定値を展開したファイルの絶対パスへ置き換わるため、"

@@ -609,11 +609,11 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                             cwd,
                             timeout=record["procedure_timeout"],
                         )
-            if not manifest["plans"] and "wi-review-archive" not in state["completed"]:
+            processed = _lane_integration_input.processed_wis(manifest)
+            if processed and not manifest["plans"] and "wi-review-archive" not in state["completed"]:
                 plans_wi_review.archive_lane_review(record["initial_head"], [row["name"] for row in manifest["wis"]])
                 state["completed"].append("wi-review-archive")
                 _lane_records.save(path, record)
-            processed = _lane_integration_input.processed_wis(manifest)
             # 選定原本への記録が必要かは、同じ統合先の他レーンの選定更新と同じ排他の中で判断する。  pyfltr: allow-comment
             with _lane_records.target_locked(record, record["base_branch"]):
                 _lane_integration_input.check_finalization_ownership(record, manifest)
