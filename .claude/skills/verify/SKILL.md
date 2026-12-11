@@ -170,10 +170,23 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
 
 Linuxの端末から `claude -p` を直接起動すると、非対話でも通常の振り返り待ちに登録される。
 エージェントのツールから直接起動した会話は登録されないが、起動口から起動した評価と対照は評価領域の待ちに登録される。
-委譲先（agents_serverの担当など）のBashから`claude -p`・`codex exec`を直接起動して登録の判定を確かめる時は、子が委譲の印を引き継ぎ、確かめたい判定より前に委譲先として除外される。
+発話分類の評価と対照は、下の手順のとおり起動口`atk run-script claude-eval-launch`だけで起動する。
+起動口は会話の文脈の変数（`agent-toolkit/agent_toolkit/_common/mcp_environment.py`の`_NON_INHERITABLE_NAMES`）を外すため、委譲先から起動しても委譲の印は子へ渡らない。
+
+これとは別に、起動のしかた（Bashからの直接起動、端末、tmux）ごとに待ちへ登録されるかを確かめる時だけ、`claude -p`・`codex exec`を直接起動する。
+委譲先（agents_serverの担当など）のBashから直接起動すると、子が委譲の印を引き継ぎ、確かめたい判定より前に委譲先として除外される。
 印は`agent-toolkit/agent_toolkit/_common/delegated_session.py`の`is_delegated`が読む`AGENT_TOOLKIT_DELEGATED_SESSION`と`AGENT_TOOLKIT_OWNER_SESSION`である。
-`env -u AGENT_TOOLKIT_DELEGATED_SESSION -u AGENT_TOOLKIT_OWNER_SESSION -u AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND claude -p ...`のように外して起動する。
-起動口`atk run-script claude-eval-launch`は会話の文脈の変数（`agent-toolkit/agent_toolkit/_common/mcp_environment.py`の`_NON_INHERITABLE_NAMES`）を外すため、追加の指定は要らない。
+印を外し、agent-toolkitの保存先を`AGENT_TOOLKIT_STORAGE_ROOT`で試行領域へ付け替えて起動する。
+
+```bash
+env -u AGENT_TOOLKIT_DELEGATED_SESSION -u AGENT_TOOLKIT_OWNER_SESSION -u AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND \
+  AGENT_TOOLKIT_STORAGE_ROOT=<試行領域>/root claude -p ...
+```
+
+`HOME`や`XDG_STATE_HOME`だけを替えるとmiseの信頼の記録が外れ、一部だけの付け替えは`atk`が拒否する。
+起動の前後に同じ環境と付け替えない環境で`atk run-script session-review-state -- show`を実行し、件数の増減が試行領域の待ちにだけ現れ、実際の待ちが変わらないことを確かめる。
+付け替えた環境で照会できない時は起動せず、実際の待ちへ書き込む起動に切り替えない。
+
 評価では `agent-basics:evidence-standards/SKILL.md`「エージェントCLIを検証で起動する時の隔離」に従い、検証記録は残して状態だけを分ける。
 
 1. 各評価入力は`atk run-script claude-eval-launch`から起動し、`env -i`やシェルスクリプトから`claude`を直接起動しない。
