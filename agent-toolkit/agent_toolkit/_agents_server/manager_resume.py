@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
@@ -76,6 +77,10 @@ class ResumeDeferred(ActionableError):
     delivery_class = RESENDABLE
 
 
+class ResumeClaimBusy(ResumeDeferred):
+    """backendの再開より前に、別の処理が再開を確保していた。  pyfltr: allow-comment"""
+
+
 class ManagerResume(manager_registry.ManagerRegistry):
     """孫sessionの終了と待機の解除を観測して自動で継続し、保存済みsessionを再開する。"""
 
@@ -97,6 +102,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
         prompt: str,
         *,
         result_recovery: bool = False,
+        codex_provider_retry: bool = False,
         child_delivery: ChildCompletionDelivery | None = None,
     ) -> dict[str, Any]:
         await run_file_operation(connection_limit.require_session_scope, session.session_id, self._state_root())
@@ -113,7 +119,11 @@ class ManagerResume(manager_registry.ManagerRegistry):
             send = backend.recover_result_contract
         else:
             cli_recovery = False
-            send = backend.send_message
+            send = (
+                functools.partial(backend.send_message, provider_retry=True)
+                if codex_provider_retry and isinstance(backend, codex.AppServerManager)
+                else backend.send_message
+            )
         ticket = None
         if cli_recovery or session.status != "running":
             launcher_id = await run_file_operation(self.launcher_session_id)
@@ -278,7 +288,9 @@ class ManagerResume(manager_registry.ManagerRegistry):
             pending = session.pending_result
             assert pending is not None
             try:
-                await self._send_with_resources(session, wrap_delivery_body(codex_providers.CONTINUE_PROMPT))
+                await self._send_with_resources(
+                    session, wrap_delivery_body(codex_providers.CONTINUE_PROMPT), codex_provider_retry=True
+                )
             except Exception:  # noqa: BLE001  # 送信失敗時は保留していた結果へ戻す
                 session.clear_hold()
                 session.status = pending["status"]
@@ -587,7 +599,7 @@ class ManagerResume(manager_registry.ManagerRegistry):
                 session_registry.claim_resume, session_id, resume_state.turn_seq, state_root=self._state_root()
             )
             if not claimed:
-                raise ResumeDeferred(
+                raise ResumeClaimBusy(
                     f"同じsessionの再開が別の処理で進行しています: {session_id}",
                     next_action="同じ`session_id`を`show`で確認し、`atk agents wait`で終了を観測する",
                 )

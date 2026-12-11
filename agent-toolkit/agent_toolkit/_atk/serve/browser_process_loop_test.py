@@ -377,6 +377,22 @@ async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
             "show_reason": False,
             "last": now - 60,
         },
+        "wake_receipt": {
+            "reason": "配送の成否を確定できない",
+            "since": now - 1800,
+            "logged": True,
+            "label": "起こしの受理照会",
+            "last": now - 60,
+            "hint": "配送IDを次の点検で確認する",
+        },
+        "wake_release": {
+            "reason": "終了と解放を確定できない",
+            "since": now - 1800,
+            "logged": True,
+            "label": "前任の書き込みの解放確認",
+            "last": now - 60,
+            "hint": "前任の正式な終了を次の点検で確認する",
+        },
     }
     state_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(process_loop_status, "clock", lambda: now)
@@ -399,6 +415,8 @@ async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
         # 通知の上限前の失敗は自動の試し直しで解けることが多いため出さない。  # pyfltr: allow-comment
         await expect(actions).not_to_contain_text("オーケストレーターへの送信")
         await expect(actions).not_to_contain_text("send_failed")
+        await expect(actions).not_to_contain_text("起こしの受理照会")
+        await expect(actions).not_to_contain_text("前任の書き込みの解放確認")
         # pyfltr: allow-comment 起動の失敗の行が同じ状態を示すため、オーケストレーターの「停止」は重ねて出さない。
         await expect(actions).not_to_contain_text("オーケストレーターの停止")
         # 項目の文の中にも読点があるため、1項目1行で並べる。  # pyfltr: allow-comment
@@ -430,3 +448,9 @@ async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
             lines = await assert_no_brackets_at_line_edges(actions, context=f"要打ち手（幅{width}）")
             if width == 390:
                 assert len(lines) > 2, lines
+        await page.locator("#process-loop-status-details summary").click()
+        details = page.locator("#process-loop-status-values")
+        diagnostics = details.locator("dt").get_by_text("次の点検で確認", exact=True).locator("xpath=following-sibling::dd[1]")
+        await expect(diagnostics).to_have_count(2)
+        await expect(diagnostics.first).to_be_visible()
+        await expect(diagnostics).to_contain_text(["配送IDを次の点検で確認する", "前任の正式な終了を次の点検で確認する"])

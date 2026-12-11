@@ -384,13 +384,18 @@ class ManagerRegistryRestore(responses.ManagerResponses):
             raise ActionableError(
                 f"kill stopped the delegate CLI but could not publish the terminal state of session {session_id}; "
                 f"registry={current.state}",
-                next_action="`show`で同じsessionの状態を確かめ、終了していれば同じ`session_id`へ`send_message`する",
+                next_action=(
+                    "`show`で正式な終了を確認し、書き込みの解放も確かめてから同じ`session_id`へ新しい指示を送る。"
+                    "配送の成否が不明な指示は再送しない"
+                ),
             )
         return {
             "status": current.resume_info.status,
             "kill_requested": True,
             "stopped_processes": [session_registry.process_payload(process) for process in stopped],
-            "next_action": "同じ`session_id`へ`send_message`すると、停止したturnの会話を再開する",
+            "next_action": (
+                "書き込みの解放を確認してから、同じ`session_id`へ新しい指示を送る。配送の成否が不明な指示は再送しない"
+            ),
         }
 
     async def _read_registry_notices(self, session_id: str) -> list[notice_inbox.PendingNotice]:

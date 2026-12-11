@@ -38,28 +38,20 @@ def test_an_orchestrator_released_while_waiting_is_woken_in_the_same_conversatio
     assert ops.sent[-1][0] == orchestrator and "worker-a" in ops.sent[-1][1]
 
 
-@pytest.mark.parametrize("failure", ["unresumable", "reply_failed"])
 @pytest.mark.parametrize("shown", ["completed", None], ids=["registry", "server-only"])
 def test_a_released_orchestrator_that_cannot_resume_is_replaced_with_the_pending_items(
-    tmp_path: pathlib.Path, ops: FakeOps, shown: str | None, failure: str
+    tmp_path: pathlib.Path, ops: FakeOps, shown: str | None
 ) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
     ops.status[orchestrator] = shown
     ops.released.add(orchestrator)
-    if failure == "unresumable":
-        ops.unresumable.add(orchestrator)
-    else:
-        ops.replies = ["reply_failed"]
+    ops.unresumable.add(orchestrator)
     ops.end("worker-a")
     supervisor.step(NOW + 1830, "gen-1")
     successor = supervisor.state.orchestrator
     assert successor not in (None, orchestrator) and ops.stopped == [orchestrator]
     assert len(supervisor.state.failures) == 1
-    expected = {
-        "unresumable": "オーケストレーターが止まった（送信で再開できない）",
-        "reply_failed": "オーケストレーターへ伝言を届けられない（reply_failed）",
-    }[failure]
-    assert supervisor.state.orchestrators[-1]["reason"] == expected
+    assert supervisor.state.orchestrators[-1]["reason"] == "オーケストレーターへ起こす伝言を届けられない（未配送確定）"
 
     ops.status[successor] = "completed"
     supervisor.step(NOW + 1840, "gen-1")

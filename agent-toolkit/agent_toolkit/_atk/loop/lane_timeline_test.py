@@ -8,18 +8,21 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk import lane_records
-from agent_toolkit._atk.loop import lane_timeline, snapshot
+from agent_toolkit._atk.loop import lane_review_rounds, lane_timeline, snapshot
 from agent_toolkit._common import state_paths
 
 NOW = 1_796_640_000
 LANE = "lane-20261207-100000-001"
 HEAD = "a" * 40
+PLAN = "/plans/plan.md"
 
 
-def _report(reports: pathlib.Path, offset: int, phase: str, review: str | None = None) -> None:
+def _report(reports: pathlib.Path, offset: int, phase: str, review: str | None = None, *, merge: bool = True) -> None:
     payload: dict[str, object] = {"lane_id": LANE, "phase": phase, "head": HEAD, "summary": "要約"}
     if review is not None:
         payload["review"] = {"verdict": "pass", "record": review, "head": HEAD}
+    if phase == "plan_ready":
+        payload.update({"plan_files": [PLAN], "merge": merge})
     (reports / f"{LANE}-{(NOW - offset) * 1_000_000_000}-{phase}.json").write_text(json.dumps(payload), encoding="utf-8")
 
 
@@ -40,6 +43,17 @@ def _session(state_root: pathlib.Path, name: str, lane: str, followups: list[str
     }
     payload = {"version": 2, "handoff_info": info} if nested else {"version": 2, **info}
     (directory / f"{name}.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+
+def _review_session(rounds: int) -> dict:
+    return {
+        "prompt": f"次の文書の手順を実行せよ。\n入力:\n計画: {PLAN}\n対象HEAD: {HEAD}\nround: 1",
+        "task_role": "exec-review.subagent.md",
+        "status": "completed",
+        "turn_seq": rounds,
+        "followup_prompts": [f"再レビューせよ\nround: {number}\n対象HEAD: {HEAD}" for number in range(2, rounds + 1)],
+        "final_responses": [[number, f"レビューHEAD: {HEAD}\n未解決の指摘数: 0"] for number in range(1, rounds + 1)],
+    }
 
 
 def _setup(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, object], pathlib.Path]:
@@ -78,7 +92,7 @@ def test_timeline_reports_stage_times_waits_and_counts(tmp_path: pathlib.Path, m
     permits = lane_timeline.permit_counts(state_paths.state_dir(), {LANE, "lane-none"})
     assert permits == {LANE: 3}, "補足の追送と他レーンの許可を数えず、会話の形式の違いを問わず合算する"
 
-    timeline = lane_timeline.collect(record, record_path, NOW, permits)
+    timeline = lane_timeline.collect(record, record_path, NOW, permits, review_sessions=[("review", _review_session(2))])
 
     assert [(stage["phase"], stage["at"]) for stage in timeline["stages"]] == [
         ("started", NOW - 10_800),
@@ -121,7 +135,7 @@ def test_timeline_running_lane_counts_wait_until_now(tmp_path: pathlib.Path, mon
     record, record_path = _setup(tmp_path, monkeypatch)
     next(lane_timeline.lane_report.reports_directory(record_path).glob("*-integrated.json")).unlink()
 
-    timeline = lane_timeline.collect(record, record_path, NOW, {LANE: 3})
+    timeline = lane_timeline.collect(record, record_path, NOW, {LANE: 3}, review_sessions=[("review", _review_session(2))])
 
     assert timeline["ready_to_integrated_seconds"] == 8_100
     assert timeline["ready_to_integrated_running"] is True
@@ -136,9 +150,51 @@ def test_reused_lane_reports_wait_of_the_latest_cycle(tmp_path: pathlib.Path, mo
     record, record_path = _setup(tmp_path, monkeypatch)
     _report(lane_timeline.lane_report.reports_directory(record_path), 600, "integration_ready", review="/reviews/r3.md")
 
-    timeline = lane_timeline.collect(record, record_path, NOW, {})
+    timeline = lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[("review", _review_session(3))])
 
     assert timeline["ready_to_integrated_seconds"] == 600, "統合の後の再度の統合準備から現在までを数える"
     assert timeline["ready_to_integrated_running"] is True
     assert timeline["integration_ready_count"] == 3
     assert timeline["review_count"] == 3
+
+
+def test_snapshot_counts_recorded_rounds_not_ready_reports(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    record, record_path = _setup(tmp_path, monkeypatch)
+    directory = state_paths.state_dir() / "agents-server" / "sessions"
+    for name, parent, role in (
+        ("review", "s1", "exec-review.subagent.md"),
+        ("other-lane", "s3", "exec-review.subagent.md"),
+        ("ui-review", "s1", "ui-ux-review.subagent.md"),
+    ):
+        info = {**_review_session(5), "task_role": role}
+        payload = {"launcher_session_id": parent, "handoff_info": info}
+        (directory / f"{name}.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    sessions = lane_review_rounds.collect_sessions(state_paths.state_dir(), {LANE})
+    item = snapshot._lane_row(record, record_path, [], NOW, {}, sessions)  # pylint: disable=protected-access  # noqa: SLF001
+    assert json.loads(json.dumps(item))["timeline"]["review_count"] == 5
+    text = " ".join(snapshot._timeline_lines(item["timeline"]))  # pylint: disable=protected-access  # noqa: SLF001
+    assert "統合準備 2回" in text
+    assert "実行レビュー 5回" in text
+
+    broken = {**_review_session(5), "final_responses": _review_session(5)["final_responses"][1:]}
+    assert lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[("review", broken)])["review_count"] is None
+    different_head = "b" * 40
+    for followups in (
+        ["元の返却をもう一度送ってください"],
+        [f"再レビューせよ\nround: 2\n対象HEAD: {different_head}"],
+    ):
+        broken = {**_review_session(2), "followup_prompts": followups}
+        assert lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[("review", broken)])["review_count"] is None
+    assert lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[])["review_count"] is None
+
+
+def test_no_merge_plan_distinguishes_zero_from_missing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    record, record_path = _setup(tmp_path, monkeypatch)
+    directory = lane_timeline.lane_report.reports_directory(record_path)
+    for path in directory.glob("*.json"):
+        path.unlink()
+    _report(directory, 10_200, "plan_ready", merge=False)
+
+    assert lane_timeline.collect(record, record_path, NOW, {}, review_sessions=[])["review_count"] == 0
+    assert lane_timeline.collect(record, record_path, NOW, {})["review_count"] is None

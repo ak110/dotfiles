@@ -39,22 +39,29 @@ class VersionCheck:
     published_label: str | None = None
     # 公開先のOIDは特定できたが、そのcommitが手元に無く公開側を読めない。接続の失敗と分けて示す。 pyfltr: allow-comment
     unfetched: str | None = None
-    # 稼働版が公開OIDの子孫で作業ツリーのHEADと一致する（手元の統合が先行する）。 pyfltr: allow-comment
-    # 一致と同じ扱いにし、表示だけ分ける。 pyfltr: allow-comment
-    contains_published: bool = False
+    contains_published: bool | None = False
+    at_checkout_head: bool | None = None
 
     @property
     def status(self) -> Literal["unavailable", "match", "mismatch"]:
         if self.running is None or self.published is None:
             return "unavailable"
-        return "match" if self.running == self.published or self.contains_published else "mismatch"
+        match = self.running == self.published or (self.contains_published is True and self.at_checkout_head is True)
+        return "match" if match else "mismatch"
 
     def message(self, *, explain_serve_oid: bool = False, other_publication: str | None = None) -> str:
         status = {"match": "一致", "mismatch": "公開バージョンと不一致（未反映）", "unavailable": "バージョンを取得できません"}[
             self.status
         ]
-        if self.contains_published and self.running != self.published:
-            status = "公開OIDを含む（手元の統合が先行）"
+        if self.contains_published is True:
+            if self.at_checkout_head is True:
+                status = "公開OIDを含む（手元の統合が先行）"
+            elif self.at_checkout_head is False:
+                status = "公開OIDを含むが、作業ツリーのHEADでは稼働していません"
+            else:
+                status = "公開OIDを含みます。作業ツリーのHEADとの一致は確認できません"
+        elif self.contains_published is None and self.status == "mismatch":
+            status = "公開OIDを含むか確認できません"
         elif explain_serve_oid and self.service == "atk serve":
             if self.status == "match":
                 status = "Git OIDが一致"
@@ -237,22 +244,28 @@ def serve_running(host: str, port: int) -> str | None:
     return None
 
 
-def _contains_published(repo: pathlib.Path, running: str | None, published: str | None) -> bool:
-    """稼働版が公開OIDの子孫で、作業ツリーのHEADと一致するかを返す。
-
-    `atk serve`は作業ツリーのコードで動くため、統合を続けるホストでは公開OIDより先行したHEADで稼働する。
-    その公開OIDの内容を含むので、`update-dotfiles --published-head`の反映後の照合では一致と同じに扱う。
-    pyfltr: allow-comment
-    """
-    if full_oid(running) is None or full_oid(published) is None or running == published:
-        return False
+def _contains_published(repo: pathlib.Path, running: str, published: str) -> bool | None:
     try:
-        if _git(repo, "rev-parse", "--verify", "HEAD") != running:
-            return False
-        _git(repo, "merge-base", "--is-ancestor", f"{published}^{{commit}}", running)
+        _git(repo, "merge-base", "--is-ancestor", f"{published}^{{commit}}", f"{running}^{{commit}}")
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode == 1:
+            try:
+                if _git(repo, "rev-parse", "--is-shallow-repository") == "false":
+                    return False
+            except _GIT_ERRORS:
+                pass
+        return None
     except _GIT_ERRORS:
-        return False
+        return None
     return True
+
+
+def _running_at_head(repo: pathlib.Path, running: str) -> bool | None:
+    try:
+        head = full_oid(_git(repo, "rev-parse", "--verify", "HEAD"))
+    except _GIT_ERRORS:
+        return None
+    return None if head is None else head == running
 
 
 def check_versions(
@@ -266,13 +279,23 @@ def check_versions(
 ) -> list[VersionCheck]:
     checks = []
     if include_serve:
+        contains_published: bool | None = False
+        at_checkout_head = None
+        if serve_revision is not None and published is not None and serve_revision != published:
+            if full_oid(serve_revision) is None or full_oid(published) is None:
+                contains_published = None
+            else:
+                contains_published = _contains_published(repo, serve_revision, published)
+                if contains_published is True:
+                    at_checkout_head = _running_at_head(repo, serve_revision)
         checks.append(
             VersionCheck(
                 "atk serve",
                 serve_revision,
                 published,
                 published_label=revision_version(repo, published, published_branch),
-                contains_published=_contains_published(repo, serve_revision, published),
+                contains_published=contains_published,
+                at_checkout_head=at_checkout_head,
             )
         )
     include_agents, agents_version = agents
@@ -340,11 +363,14 @@ def show_versions(
         print("共有の更新では隔離領域のagents_serverは置き換わりません。実際のMCP接続先は別に確認してください。")
     if agents[0] and target is not None and branch is None:
         print("公開の配布経路を特定できません。--published と --published-branch（develop または master）を指定してください。")
-    if any(check.status != "match" for check in checks):
+    mismatches = [check for check in checks if check.status != "match"]
+    if mismatches:
         if not unresolved:
             print("検収対象の配布系統を確認してください。")
         elif any(check.unfetched is not None for check in checks):
             print(f"`git -C {repo} fetch origin`で公開commitを取り込んだ後に、同じコマンドで再確認してください。")
+        elif all(check.contains_published is True and check.at_checkout_head is False for check in mismatches):
+            print("作業ツリーのHEADとの差だけでは、指定した公開OIDの反映のための再起動は不要です。")
         else:
             print("接続と稼働状態を確認し、必要な更新・再起動の後に同じコマンドで再確認してください。")
         return 1

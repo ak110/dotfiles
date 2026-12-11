@@ -338,11 +338,9 @@ def _cmd_add(
             for key, name in key_names.items():
                 print(f"  原稿キー: {key} → {name}")
             if advance is not None and args.type == WI_TYPE_AWI:
-                for index, (_, body) in enumerate(parsed_messages):
-                    print(f"  登録時に照合しなかった変更を書き添えた本文（{index + 1}件目の原稿）:")
-                    for line in advance.annotate(body).strip("\n").split("\n"):
-                        print(f"    {line}" if line else "")
-            report_dry_run_result("投入前の検証")
+                print(f"  {advance.note()}")
+            base_label = draft_basis.label() if draft_basis is not None and basis_mismatch is None else ""
+            report_dry_run_result("投入前の検証", base_label)
             if default_timing:
                 _outcome.report_info(_DEFAULT_TIMING_INFO)
             if args.type == WI_TYPE_AWI:
@@ -375,14 +373,18 @@ def _cmd_add(
             recheck=recheck,
             owner=owner,
             draft_sources=sources,
+            diagnose_commit_identity=True,
         )
+    except add.AddCommitError as error:
+        _outcome.report_failure(error.reason, next_action=error.next_action)
+        sys.exit(1)
     except WebInputError as error:
         _outcome.report_failure(f"投入を拒否した: {error.reason}", next_action=error.next_action)
         sys.exit(1)
     except subprocess.CalledProcessError:
         _outcome.report_failure(
             "remote同期に失敗した。確定済みの本文を以下に再表示する",
-            next_action=(f"再表示した本文を保存し、`git -C {private_notes} status`で同期状態を確認してから再投入する"),
+            next_action=(f"`git -C {private_notes} status`と既存の項目を確認する。保存先に項目が残っていれば再投入しない"),
         )
         for message in messages:
             print("---", file=sys.stderr)
@@ -394,7 +396,7 @@ def _cmd_add(
         _outcome.report_warning(warning, next_action=MISSING_DEPENDENCY_NEXT_ACTION, source="wi-missing-dependency")
     if owner is not None and generated:
         _lease.remember(private_notes, generated, owner.id)
-    _outcome.report_success(
+    summary = (
         f"{count}件をholdへ保存した"
         if hold
         else f"{count}件を保存して着手（processing）した"
@@ -403,6 +405,9 @@ def _cmd_add(
         if report
         else f"{count}件をinboxへ投入した"
     )
+    if draft_basis is not None:
+        summary = f"{summary}（{draft_basis.label()}）"
+    _outcome.report_success(summary)
     for filename in generated:
         print(f"  {shorten_home(_wi_entries.entry_path(private_notes, filename), home)}")
         add.print_entry_details(saved_details[filename])

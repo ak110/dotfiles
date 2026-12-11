@@ -8,7 +8,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import pathlib
+import subprocess
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock
@@ -16,9 +19,12 @@ from unittest.mock import AsyncMock
 import pytest
 from mcp.types import CallToolResult
 
-from agent_toolkit._agents_server import service, service_transport, service_wire
-from agent_toolkit._atk.loop import children, runner
-from agent_toolkit._common import delegated_session, runtime_environment, service_distribution
+from agent_toolkit._agents_server import delivery_records, manager, mcp_tools, service, service_transport, service_wire
+from agent_toolkit._atk.loop import children, runner, supervisor, supervisor_records
+from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _ids
+from agent_toolkit._common import delegated_session, runtime_environment, service_distribution, session_registry
+from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake
 
 _REAL_ROOT = children.PLUGIN_ROOT
 
@@ -34,6 +40,7 @@ def _home(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pa
     server = children.AgentsServer(
         ensure=lambda caller: None,
         journal=lambda root: [],
+        delivery=lambda root, session, ident: None,
         scope=lambda caller: service_transport.current_scope(caller, children.PLUGIN_ROOT),
     )
     monkeypatch.setattr(children, "_server", server)
@@ -161,3 +168,121 @@ def test_an_inherited_scope_is_recorded_and_kept_after_it_is_removed(
     assert service_transport.namespace(_child_caller(restarted.supervisor.supervisor_id)) == (
         service_distribution.scoped_namespace(normal, pinned)
     )
+
+
+def test_wake_checks_the_existing_receipt_without_sending_again(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    records = delivery_records.DeliveryRecords.under("root", tmp_path)
+    assert records.reserve("orch", "reserved") is None
+    assert records.reserve("orch", "unconfirmed") is None
+    records.settle("orch", "unconfirmed", "reply_ambiguous")
+    assert records.reserve("orch", "mine") is None
+    records.settle("orch", "mine", "reply_started")
+    assert records.reserve("orch", "before-send", attempt="attempt") is None
+    records.not_delivered("orch", "before-send", "attempt")
+
+    def delivery(root: str, session: str, ident: str) -> str | None:
+        return delivery_records.DeliveryRecords.under(root, tmp_path).known(session, ident)
+
+    server = children.AgentsServer(
+        ensure=lambda _caller: pytest.fail("照会から起動しない"),
+        journal=lambda _: [],
+        delivery=delivery,
+        scope=lambda _: "isolated",
+    )
+    monkeypatch.setattr(runner.children, "atk", lambda *_args, **_kwargs: pytest.fail("照会から送信しない"))
+    ops = runner.AgentsOperations(tmp_path)
+    ops.supervisor_id = "root"
+    with children.bind_agents_server(server):
+        assert ops.wake_status("orch", "mine") == supervisor_records.WakeResult.ACCEPTED
+        assert ops.wake_status("orch", "before-send") == supervisor_records.WakeResult.RETRY
+        for session, ident in (("other", "mine"), ("orch", "unknown"), ("orch", "reserved"), ("orch", "unconfirmed")):
+            assert ops.wake_status(session, ident) == supervisor_records.WakeResult.UNCONFIRMED
+        path = tmp_path / "agents-server" / "root" / "deliveries" / "orch.json"
+        path.write_text("壊れたJSON", encoding="utf-8")
+        assert ops.wake_status("orch", "mine") == supervisor_records.WakeResult.UNCONFIRMED
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation", "session_environment")
+@pytest.mark.parametrize("mode", ["claim_busy", "accepted", "lost_acceptance", "unreadable"])
+async def test_manager_receipt_controls_which_pending_wake_can_be_retried(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    loop = asyncio.get_running_loop()
+    async with _manager_with_fake("claude") as (service_manager, backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", service_manager)
+        session = manager.SessionState("8e1c6f0a-2b3d-4c5e-9f70-1a2b3c4d5e6f", str(tmp_path), engine="claude")
+        sid = session.session_id
+        fake = FakeOps(tmp_path)
+        directory = tmp_path / "supervisor"
+        checked = supervisor.Supervisor(directory, fake)
+        checked.state.orchestrator = sid
+        fake.status[sid] = "completed"
+        fake.end("isolated-worker")
+        records = delivery_records.DeliveryRecords.under(checked.supervisor_id, tmp_path)
+        monkeypatch.setattr(service_manager, "_delivery_store", records)
+        if mode == "claim_busy":
+            _complete(session)
+            service_manager.expired_sessions[sid] = manager.SessionResumeState.from_session(session)
+            monkeypatch.setattr(session_registry, "claim_resume", lambda *_args, **_kwargs: False)
+        else:
+            session.status = "running"
+            service_manager.sessions[sid] = session
+
+        operation = runner.AgentsOperations(directory)
+        operation.supervisor_id = checked.supervisor_id
+        monkeypatch.setattr(fake, "send_wake", operation.send_wake)
+        monkeypatch.setattr(fake, "wake_status", operation.wake_status)
+        requests: list[dict[str, Any]] = []
+
+        async def send(request: dict[str, Any]) -> dict[str, Any]:
+            return await mcp_tools.send_message(
+                request["session_id"], prompt=request["prompt"], delivery_id=request["delivery_id"]
+            )
+
+        def command(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            assert args[:-1] == ["agents", "send-message", "--arguments-file"]
+            request = json.loads(pathlib.Path(args[-1]).read_text(encoding="utf-8"))
+            requests.append(request)
+            result = asyncio.run_coroutine_threadsafe(send(request), loop)
+            try:
+                response = subprocess.CompletedProcess(args, 0, json.dumps(result.result(timeout=5)), "")
+            except ActionableError as error:
+                response = subprocess.CompletedProcess(args, 1, error.message, "")
+            if len(requests) == 1 and mode != "accepted":
+                raise subprocess.TimeoutExpired(args, 180)
+            return response
+
+        def delivery(root: str, recipient: str, ident: str) -> str | None:
+            return delivery_records.DeliveryRecords.under(root, tmp_path).known(recipient, ident)
+
+        monkeypatch.setattr(children, "atk", command)
+        with children.bind_agents_server(
+            children.AgentsServer(ensure=lambda _: None, journal=lambda _: [], delivery=delivery, scope=lambda _: "test")
+        ):
+            await asyncio.to_thread(checked.step, NOW + 10, "gen-1")
+            assert len(requests) == 1 and _ids(requests[0]["prompt"]) == ["end-1"]
+            ident = requests[0]["delivery_id"]
+            if mode == "claim_busy":
+                assert records.known(sid, ident) == "not_delivered"
+                assert not backend.send_calls and not backend.resume_calls
+                service_manager.expired_sessions.pop(sid)
+                session.status = "running"
+                service_manager.sessions[sid] = session
+            else:
+                assert records.known(sid, ident) == "accepted" and backend.send_calls == 1
+            if mode == "unreadable":
+                (tmp_path / "agents-server" / checked.supervisor_id / "deliveries" / f"{sid}.json").write_text(
+                    "[]", encoding="utf-8"
+                )
+            again = supervisor.Supervisor(directory, fake)
+            await asyncio.to_thread(again.step, NOW + 20, "gen-1")
+        assert bool(again.state.held_wake_items()) == (mode == "unreadable")
+        assert backend.send_calls == 1
+        if mode == "claim_busy":
+            assert len(requests) == 2 and _ids(requests[1]["prompt"]) == ["end-1"]
+            assert requests[1]["delivery_id"] != ident
+        else:
+            assert len(requests) == 1

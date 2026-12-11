@@ -16,7 +16,9 @@
   計画が無い時も同じ手順で検証結果を読み、WI記録が原本の所在を示す場合はそこから読める。
   `記録なし`は対象WIを持たず`review_contract`の条項だけを判定する（マージ用AWIの統合など）。
   計画・WI・CI記録の無い作業は`WI記録: 記録なし`と、作業の指示と手順書から作った`review_contract`を受け取る。
-- `review_contract`: `CI記録`、計画外の`WI`、新形式AWIで必須とする。
+- `review_contract`: 要否は`agent-toolkit:exec-review-conditions/SKILL.md`「`review_contract`の生成」に従う。
+  新形式AWI、`CI記録`、保存WIだけでは判定できない別途認可の条項には、その基準が求める条件表か契約を使う。
+  条件表も別途の条項も要らない旧形式・原文形式の保存WIだけであれば、計画なしでも省ける。
   単一条項の直接の契約か、契約を書いたMarkdownの絶対パスで受け取る（形式は`agent-toolkit:exec-review-conditions/references/review-contract.md`「review_contractの書式」）。
 - `評価用WI原本`: 版を固定する場合のWI本文の一覧（WIファイル名から保存本文の絶対パスへのJSON辞書）の絶対パス。
   省略時は現行のキューから取得する。

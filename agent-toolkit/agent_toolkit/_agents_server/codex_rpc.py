@@ -25,7 +25,13 @@ from agent_toolkit._agents_server import child_environment, codex_quota, lifetim
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server import state as shared_state
 from agent_toolkit._agents_server.codex_mcp_recovery import McpRecovery
-from agent_toolkit._agents_server.codex_protocol import AppServerError, JsonRpcResponseError, ResourceReleaseError, _as_text
+from agent_toolkit._agents_server.codex_protocol import (
+    AppServerError,
+    JsonRpcResponseError,
+    ResourceReleaseError,
+    TurnStartNotSentError,
+    _as_text,
+)
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError
 from agent_toolkit._agents_server.state import LaunchKind, utc_now
@@ -271,10 +277,11 @@ class JsonRpcProcess:
         before_send: Callable[[], contextlib.AbstractContextManager[None]] | None = None,
         quota_stamps: list[codex_quota.Position] | None = None,
     ) -> dict[str, Any]:
+        error_type = TurnStartNotSentError if method == "turn/start" else AppServerError
         if self.process is None or self.process.stdin is None:
-            raise AppServerError("Codex App Server is not running")
+            raise error_type("Codex App Server is not running")
         if self._closed or self._reader_failure is not None:
-            raise AppServerError("Codex App Server client is closed")
+            raise error_type("Codex App Server client is closed")
         request_id = self._next_id
         self._next_id += 1
         loop = asyncio.get_running_loop()
@@ -314,12 +321,20 @@ class JsonRpcProcess:
     async def _send(
         self, message: dict[str, Any], *, before_send: Callable[[], contextlib.AbstractContextManager[None]] | None = None
     ) -> None:
+        error_type = TurnStartNotSentError if message.get("method") == "turn/start" else AppServerError
         if self.process is None or self.process.stdin is None or self._closed:
-            raise AppServerError("Codex App Server stdin is unavailable")
+            raise error_type("Codex App Server stdin is unavailable")
         async with self._write_lock:
             try:
                 with before_send() if before_send is not None else contextlib.nullcontext():
-                    encoded = (json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+                    if self._closed or self._reader_failure is not None:
+                        raise error_type("Codex App Server client is closed")
+                    try:
+                        encoded = (json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+                    except (TypeError, ValueError) as exc:
+                        if error_type is AppServerError:
+                            raise
+                        raise TurnStartNotSentError("turn/start could not be encoded") from exc
                     self.process.stdin.write(encoded)
                 await self.process.stdin.drain()
             except (BrokenPipeError, ConnectionError) as exc:

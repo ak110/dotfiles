@@ -243,8 +243,8 @@ class CodexStartMixin:
                     auth_observed_at=selection.auth_observed_at,
                 )
         except Exception as exc:  # noqa: BLE001  # 起動失敗をsessionの状態へ記録する
-            if self._turn_start_response_is_ambiguous(client, exc):
-                await self._mark_turn_start_ambiguous(session, exc)
+            if self._turn_start_response_is_ambiguous(session, exc):
+                await self._mark_turn_start_ambiguous(session, exc, client)
             else:
                 await self._mark_failed(session, exc)
             await session.drain_registration()
@@ -446,16 +446,24 @@ class CodexStartMixin:
             )
             if writer_session_id is not None:
                 self._writer_session_ids[session.session_id] = writer_session_id
-            await prompt.deliver(lambda value: self._start_turn(session, value, client))
-        except asyncio.CancelledError:
-            await self._cancel_resume(session)
+
+            async def start_resumed_turn(value: str) -> None:
+                await self._start_turn(session, value, client)
+
+            await prompt.deliver(start_resumed_turn)
+        except asyncio.CancelledError as exc:
+            if session.codex_start_requested and not session.turn_id and not session.turn_completed:
+                prompt.record_delivery("reply_ambiguous")
+                await self._mark_turn_start_ambiguous(session, exc, client)
+            else:
+                await self._cancel_resume(session)
         except codex_resume_state.IncompatibleResumeError as exc:
             prompt.record_delivery("reply_failed")
             await self._mark_incompatible_resume(session, exc)
         except Exception as exc:  # noqa: BLE001  # 送信失敗をsessionの状態へ記録する
-            if self._turn_start_response_is_ambiguous(client, exc):
+            if self._turn_start_response_is_ambiguous(session, exc):
                 prompt.record_delivery("reply_ambiguous")
-                await self._mark_turn_start_ambiguous(session, exc)
+                await self._mark_turn_start_ambiguous(session, exc, client)
             else:
                 prompt.record_delivery("reply_failed")
                 await self._mark_failed(session, exc)

@@ -5,6 +5,7 @@
 
 import dataclasses
 import enum
+from collections import deque
 from typing import Any
 
 from agent_toolkit._common import session_registry_state
@@ -32,6 +33,13 @@ class TurnStart(enum.Enum):
     STARTED = enum.auto()
     AMBIGUOUS = enum.auto()
     REJECTED = enum.auto()
+
+
+@dataclasses.dataclass
+class CodexReplyStart:
+    correlation: str
+    notified_sent: bool = False
+    notifications: deque[dict[str, Any]] = dataclasses.field(default_factory=lambda: deque(maxlen=256))
 
 
 class TurnEnd(enum.Enum):

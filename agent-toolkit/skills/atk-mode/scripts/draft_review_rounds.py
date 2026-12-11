@@ -309,7 +309,7 @@ def _extract(path: Path) -> _Record | None:
         result = entries[call.result_line]
         payload = result.entry.get("payload")
         output = payload.get("output") if isinstance(payload, dict) else None
-        raw = _recorded_result(result.entry, call.call_id)
+        raw = _recorded_result(result.entry, call.call_id, restore_virtual=True)
         message = result.entry.get("message")
         content = message.get("content") if isinstance(message, dict) else None
         if isinstance(content, list) and any(

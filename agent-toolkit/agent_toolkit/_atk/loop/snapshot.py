@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from agent_toolkit._atk import lane_records, lane_report, status_resources
-from agent_toolkit._atk.loop import lane_timeline, runner, state_file, supervisor_records
+from agent_toolkit._atk.loop import lane_review_rounds, lane_timeline, runner, state_file, supervisor_records
 from agent_toolkit._atk.serve import entry_index, process_loop_status, wi_operations
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
@@ -208,7 +208,12 @@ def _integrated_at(record: dict[str, Any], record_path: pathlib.Path) -> float |
 
 
 def _lane_row(
-    record: dict[str, Any], record_path: pathlib.Path, lane_wis: list[str] | None, now: float, permits: dict[str, int] | None
+    record: dict[str, Any],
+    record_path: pathlib.Path,
+    lane_wis: list[str] | None,
+    now: float,
+    permits: dict[str, int] | None,
+    reviews: dict[str, list[tuple[str, dict[str, Any]]]],
 ) -> dict[str, Any]:
     lane_name = str(record.get("lane") or "")
     repo_raw = str(record.get("repo") or "")
@@ -224,7 +229,7 @@ def _lane_row(
         "latest_report_age_seconds": latest_age,
         "integration_ready": latest_phase == "integration_ready",
         "integration_ready_count": ready_count,
-        "timeline": lane_timeline.collect(record, record_path, now, permits),
+        "timeline": lane_timeline.collect(record, record_path, now, permits, review_sessions=reviews.get(lane_name, [])),
     }
 
 
@@ -340,10 +345,12 @@ def _collect_lanes(
         if lane not in registered
         and any(phase == "integrated" and now - process_loop_status.WINDOW < stamp <= now for stamp, phase, _path in entries)
     }
-    permits = _permit_counts({str(record.get("lane") or "") for record, _path, _wis in (*active, *integrated)} | set(retired))
-    lanes = [_lane_row(record, path, wis, now, permits) for record, path, wis in active]
+    live_names = {str(record.get("lane") or "") for record, _path, _wis in (*active, *integrated)}
+    permits = _permit_counts(live_names | set(retired))
+    reviews = lane_review_rounds.collect_sessions(state_paths.state_dir(), live_names)
+    lanes = [_lane_row(record, path, wis, now, permits, reviews) for record, path, wis in active]
     lanes.sort(key=lambda item: (item["age_seconds"] is None, -(item["age_seconds"] or 0), item["lane"]))
-    recent = [_lane_row(record, path, wis, now, permits) for record, path, wis in integrated]
+    recent = [_lane_row(record, path, wis, now, permits, reviews) for record, path, wis in integrated]
     recent.extend(_retired_row(lane, entries, now, permits) for lane, entries in retired.items())
     recent.sort(key=lambda item: (-(item["timeline"]["integrated_at"] or 0), item["lane"]))
     return (None if unattributed else lanes), recent
