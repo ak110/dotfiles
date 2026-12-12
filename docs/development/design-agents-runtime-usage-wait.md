@@ -17,7 +17,7 @@ Codexの`willRetry: false`は既存のturn終了処理が扱い、通知から�
 Claudeはturn途中の`api_retry`と`RateLimitEvent`の拒否を受信した時点で待機方針と代替接続を評価する。
 再試行通知に利用枠がない場合は、同じ会話の起動後に書かれた`system/api_error`から、試行番号・上限回数・待機時間・HTTP状態が通知と一致する利用枠情報を読む。
 Claudeの週次・5時間の拒否では、同じClaudeの許可内の別接続がなければ解除を待つ。
-Codexは`never`（待たない）・`five-hour`（5時間だけ）・`always`（すべて）を受理する。
+Codexは`never`（待たない）・`five-hour`（5時間枠の解除だけを待つ）・`always`（すべて）を受理する。
 `atk config usage --json`の`allocation.limits`で対象の`engine`の`wait`を読む。
 許可の版が一致する判断に対象製品の方針がなければ`origin`は`initial`で、Claudeは`always`（週次・5時間）、Codexは`five-hour`となる。
 
