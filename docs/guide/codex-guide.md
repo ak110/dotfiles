@@ -1,7 +1,8 @@
 # Codex利用ガイド
 
 dotfiles環境でのCodex固有の操作（モデル別ランチャー、daemon再起動時の継続、プラグイン更新、フック信頼、API接続、週次枠取り置き、Codex CLI本体管理）をまとめる。
-概要・導入・初回確認は[agent-toolkitのREADME](../../agent-toolkit/README.md)、共通の詳細操作は[agent-toolkit利用ガイド](claude-code-guide.md)を参照（モデルと接続の設定は`atk serve`の「設定」からも変更できる）。
+概要・導入・初回確認は[agent-toolkitのREADME](../../agent-toolkit/README.md)、共通の詳細操作は[agent-toolkit利用ガイド](claude-code-guide.md)を参照。
+`atk serve`では接続を「設定」で登録し、工程別のモデル候補と出所を利用枠画面で確認する（CLIでは`atk config usage`）。
 
 dotfiles環境では`update-dotfiles`または`chezmoi apply`が、Codex向け`AGENTS.md`、スキルリンク、プラグインをまとめて設定する。
 単体インストーラーは既存`~/.codex/AGENTS.md`を保護するため`agent-basics`だけを導入し、agent-toolkitはdotfiles更新で導入する（構成は[architecture-agents-codex.md](../development/architecture-agents-codex.md#codex向けの配布構成)）。
@@ -101,12 +102,18 @@ try {
 
 ## CodexのサブスクとAPI接続先
 
-`agents_server`のCodex委譲先はAPIクレジット・サブスクリプション・従量課金APIを、Codexオーケストレーターはサブスクリプションと従量課金APIを役割ごとの既定の順で使い分ける。
-期間配分の判断が支払い区分を選んでいれば、サブスクリプションとクレジットの順は判断に従う（オーケストレーターはクレジットを自動では使わない。全体の使用順は[接続の使い分け](claude-code-connections.md#接続の使い分け)を参照）。
+Codexの委譲先は既定ではAPIクレジット、サブスクリプション、従量課金APIの順に試す。
+期間配分に従ってクレジットとサブスクリプションの順を変え、従量課金を第一候補に選べば、他の枠が残っていても週予算内で先に使える。
+オーケストレーターはクレジットを自動では使わない（[接続の使い分け](claude-code-connections.md#接続の使い分け)）。
 
 - APIクレジット（`credits`）: `config.toml`へproviderを定義し、APIキーを環境変数へ設定して`codex_credits_provider`へ登録する（`openai`および`codex_payg_provider`と同値は不可）
 - サブスクリプション（`subscription`）: `codex login`でChatGPTログインし、provider `openai`を使う
 - 従量課金API（`payg`）: `config.toml`へproviderを定義し、APIキーを環境変数へ設定して`codex_payg_provider`へ登録する（APIキーでCodexへログインしている場合は`openai`を指定する）
+
+移行後に新しい接続を登録するときは、利用枠画面の「アカウントの設定」で対象の`codex_subscription_permitted`・`codex_credits_permitted`を確認する。
+新しく登録したクレジットは`inherit`では使えないため、利用する場合だけ`codex_credits_permitted`を`true`にする。
+従量課金は端末の週予算で許可する。
+次は週20 USDまで許可する例である（禁止するなら`0`）。
 
 ```toml
 [model_providers.my-payg]
@@ -120,6 +127,7 @@ requires_openai_auth = false
 ```bash
 export MY_PAYG_API_KEY='<従量課金APIのキー>'
 atk config set codex_payg_provider my-payg
+atk config set codex_payg_weekly_budget_usd 20
 ```
 
 - 注意点: `codex_credits_provider`・`codex_payg_provider`は端末ごとの設定で、他の端末へは共有しない。

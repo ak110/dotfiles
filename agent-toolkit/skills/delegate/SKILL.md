@@ -761,8 +761,8 @@ Codexで元担当（同じ作業のために起動済みの委譲先）を回復
   サーバーに任せるのは同じ経路での切替と解除待ちであり、起動が成立しないときに会話のホストが`Agent`ツールで代わりに起動すること（本書「実行手段」）は妨げない。
 - ユーザーが対象の担当の切替を明示したときだけ即時に切り替える。
   前任の終了を確かめ（実行中なら`kill`、即時停止の要求なら`force=true`）、`handoff_from`、後任の`model_type`、`model_override=user_instruction`で起動する。
-- `atk config`の工程別設定の変更だけでは稼働中の担当に触れない。
-  変更後に利用上限で拒否されると`agents_server`が前任を終了して引き継ぎを案内するため、その終了結果を受けてから`handoff_from`と現行の工程名（`model_type`）で後任を起動する（`model_override`は付けない）。
+- 期間配分が変わっても、稼働中や解除待ちの担当を止めない。
+  利用上限で終了し、終了結果が交代を案内した場合は、`handoff_from`と現行の工程名（`model_type`）で後任を起動する（`model_override`は付けない）。
 - `Agent`ツールの後任には、前任の起動時の本文、本書「引き継ぎ記録先」の記録、追加の入力と各ターンの最終応答を全文で渡す。
   前任の会話は`atk run-script session-review-prepare`の`conversation.md`で渡し、Antigravityの前任は`atk agents logs <session_id> --format markdown`の出力を渡す。
 - 起動後のターンで可用性の障害が確定したら、前任の終了と書き込み所有の解放を確かめ、終了結果の`next_action`に従い`handoff_from`で1回起動する。

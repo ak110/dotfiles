@@ -109,9 +109,18 @@ Codexはイベントループ版の`refresh_for_launch_async`を使う。
 - 既存の会話の次のturnの前に、直近の観測で週次の使用率が100%の時
 - 実行中のturnが週次の利用上限（`usageLimitExceeded`、5時間枠を除く）で止まった時（結果を保留してリセットを試し、回復したら直ちに継続のturnを送る。回復しなければ待つか停止へ戻す）
 
-消費の手順では、`account/read`から`account/rateLimits/read`を取り直し、週次枠がまだ100%のときだけ`account/rateLimitResetCredit/consume`を送る。
-消費の後に利用枠を取り直し、週次枠が100%未満かつ`ordinaryUsageAllowed`が`false`でないことで回復を確かめる。
-在庫がない、消費に失敗した、または回復を確認できないときは従来と同じ停止にする。
+消費の手順では、`account/read`から`account/rateLimits/read`を取り直し、週次枠の使用率がまだ100%のときだけ`account/rateLimitResetCredit/consume`を送る。
+5時間枠だけの枯渇では送らない。
+送信後は応答が失われても利用枠を取り直し、次の条件をすべて満たす場合だけ再開する（`codex_auto_reset.py`）。
+
+- 同じアカウントの同じ週窓（`codex:primary`か`codex:secondary`）があり、使用率が100%未満。
+  解除予定の`resetsAt`が変わっても新しい値を使う
+- 同じ利用枠の他の窓に使用率100%以上の観測がない。
+  週だけ回復して5時間枠が枯渇していれば再開しないが、5時間枠の欠測だけでは止めない
+- 消費結果が下記の4種類のいずれかなら`ordinaryUsageAllowed`が`false`でない。
+  応答喪失や未知の結果なら明示的に`true`である
+
+在庫がなく消費できないか回復を確認できなければ、待機方針に従って待つか停止する。
 照会の後にアカウントが切り替わった場合は消費を送らない。
 
 複数端末からの二重消費を防ぐため、撤去前の共有予約（private-notesの`usage_reset_permissions`・`reset_reservations`）は戻さず、`idempotencyKey`を使う。
