@@ -13,6 +13,7 @@ from agent_toolkit._atk import config, config_resolution, config_usage, usage_re
 from agent_toolkit._common import (
     antigravity_cli,
     display_time,
+    model_pricing,
     payg_budget,
     usage_allocation,
     usage_forecast,
@@ -340,11 +341,25 @@ def test_usage_output_includes_payg_weekly_budget_in_text_and_json(
 
     assert _main(tmp_path, "config", "usage", "--json") == 0
     payload = json.loads(capsys.readouterr().out)
-    assert "モデル単価" in payload["payg_budget"]["gemini"]["reason"]
+    gemini = payload["payg_budget"]["gemini"]
+    assert not gemini["allowed"]
+    assert gemini["reason"] == "agyの記録から単価のあるモデルの使用量を確認できません。"
     claude = payload["payg_budget"]["claude"]
     assert (claude["budget_usd"], claude["used_usd"], claude["remaining_usd"], claude["allowed"]) == (25.0, 7.5, 17.5, True)
     codex = payload["payg_budget"]["codex"]
     assert (codex["budget_usd"], codex["used_usd"], codex["allowed"]) == (0.0, 3.0, False)
+
+
+def test_usage_blocks_gemini_without_model_prices(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in list(model_pricing.MODEL_PRICES):
+        if name.startswith("gemini-"):
+            monkeypatch.delitem(model_pricing.MODEL_PRICES, name)
+    assert _main(tmp_path, "config", "usage", "--json") == 0
+    gemini = json.loads(capsys.readouterr().out)["payg_budget"]["gemini"]
+    assert not gemini["allowed"]
+    assert gemini["reason"] == "Geminiのモデル単価がないため従量課金を使えません。"
 
 
 def _assert_stops_only_subscription(line: str) -> None:
