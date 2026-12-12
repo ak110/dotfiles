@@ -27,7 +27,7 @@
 
 1. `uv run --frozen python scripts/review_eval.py prepare --case <ID> --out <managed-tempの絶対パス>` の出力を保存する。
    `start` だけを起動に使い、起動側は候補の `agent-toolkit/skills/delegate/roles/wi-draft-review.parent.md` に従う。
-   担当側の `wi-draft-review.subagent.md`、検収基準の `agent-toolkit/skills/review-wi-draft/SKILL.md`、起動と継続の入力配送に使った実装の版を、セッションの配送本文と読込記録に照らして残す。
+   担当側の `agent-toolkit/skills/delegate/roles/wi-draft-review.subagent.md`、検収基準の `agent-toolkit/skills/review-wi-draft/SKILL.md`、起動と継続の入力配送に使った実装の版を、セッションの配送本文と読込記録に照らして残す。
    役割名は稼働版を指す。
    担当側だけを候補の絶対パスに替えた場合など、旧版との混在や版の未確認は候補全体の結果に含めない。
 2. 再判定の5件では初回の方針レビューの返却原文を保存し、`previous` の見本と指摘の数・順番・検収内容を比べる。
