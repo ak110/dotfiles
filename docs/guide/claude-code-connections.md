@@ -18,6 +18,9 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 | `credits` | 有限のAPIクレジット（委譲先で自動利用。オーケストレーターでは使わない） | Claudeは対象端末の`claude_credits_env`、Codexは`config.toml`のprovider定義と`codex_credits_provider` |
 | `payg` | 従量課金API | Claudeは対象端末の`claude_payg_env`、Codexは`config.toml`のprovider定義 |
 
+`agy`のGemini系は、配分がAPI接続を選んだときだけ特典用の`gemini_credits_api_key`か従量課金用の`gemini_payg_api_key`を使う。
+特典用のキーは[前払いの準備と登録の条件](claude-code-models.md#agyでgemini-apiを使う)を確認してから登録する。
+
 関連する設定キーは次のとおり。
 従量課金の上限とprovider ID・認証情報は端末ごとに契約が異なるため、private-notes同期環境でも共有せず端末ごとに保存する。
 
@@ -26,7 +29,7 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 | `codex_credits_provider` | Codexの有限クレジット用provider ID（`config.toml`の`model_providers`に定義。`openai`および`codex_payg_provider`と同値は不可） | 空 |
 | `codex_payg_provider` | Codexの`config.toml`の`model_providers`に定義した従量課金用provider ID（`openai`も可。未定義時は設定画面に警告が出る） | 空 |
 | `claude_credits_env`・`claude_payg_env` | Claudeの有限クレジット・従量課金APIの環境変数（`KEY=VALUE`） | 空 |
-| `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金APIの週次上限（USD。`0`で禁止、数値で上限、`unlimited`で無制限） | `0` |
+| `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`・`gemini_payg_weekly_budget_usd` | 製品ごとの従量課金APIの週次上限（USD。`0`で禁止、数値で上限、`unlimited`で無制限） | `0` |
 
 ### 役割ごとの接続順
 

@@ -3,7 +3,7 @@ import {LegacySettingsError, readBudgetSettings, saveBudgetSetting} from "./sett
 import {createSettingsHostRow, hostLabel} from "./settings_parts.js";
 import {DAY, appendForecast, element, forecast, percent, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
 
-const engines = {claude: "Claude", codex: "Codex"};
+const engines = {claude: "Claude", codex: "Codex", gemini: "Gemini"};
 const currencies = {
   jpy: new Intl.NumberFormat("ja-JP", {style: "currency", currency: "JPY", maximumFractionDigits: 0}),
 };
@@ -90,6 +90,7 @@ function hostRow(id, hosts, budget, waiting, account = "", timing = {}) {
   row.append(rowHead(heading, limited ? `使用率 ${percent.format(ratio)}` : status));
   reading.textContent = limited ? `${amount(budget.used_usd)} / ${amount(limit)}` : amount(budget.used_usd);
   row.append(reading);
+  if (budget.reason) row.append(note(budget.reason));
   const prediction = limited ?
     forecast({used_percent: 100 * ratio, resets_at: end, duration_seconds: 7 * DAY, observed_at: timing.observed}, now) :
     {kind: "missing"};
@@ -185,6 +186,9 @@ function accountRows(engine, members) {
     const row = valued.length ?
       hostRow(rowId(), group.map(member => member.host), sharedBudget(valued), "", account, sharedTiming(valued)) :
       hostRow(rowId(), group.map(member => member.host), undefined, waiting.length ? "取得中" : "取得できません", account);
+    for (const member of valued) {
+      if (member.budget.reason) row.append(note(hostLabel(member.host) + ": " + member.budget.reason));
+    }
     const limits = valued.map(member => limitOf(member.budget));
     if (new Set(limits).size > 1) {
       const values = valued.map(member => `${hostLabel(member.host)} ${settingText(member.budget)}`).join("、");

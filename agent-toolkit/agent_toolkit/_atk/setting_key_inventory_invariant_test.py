@@ -4,11 +4,10 @@ _MODEL_CONSUMER = "config.resolve_model_candidatesとorchestratorの候補解決
 _CONNECTION_CONSUMER = "config_resolution の役割別接続解決"
 
 _SETTING_USES = {
-    "google_credits_permitted": (
-        "usage_controlの特典表示と期間配分",
-        "請求上の制限やキー登録と区別して特典の利用許可を保存する",
-    ),
-    "gemini_api_key": ("設定画面とconfig getの登録状態", "起動許可と切り離して環境単位でキーを準備・削除する"),
+    "gemini_credits_api_key": ("agyの特典接続", "前払いの請求先を指定して利用を許可する"),
+    "gemini_payg_api_key": ("agyの従量接続", "特典とは別の請求先で従量課金する"),
+    "gemini_payg_account": ("config_resolution.payg_budget_status", "複数端末の使用額を合算する"),
+    "gemini_payg_weekly_budget_usd": ("config_resolution.payg_budget_status", "Geminiの従量課金の上限を決める"),
     "claude_credits_env": ("claude_connectionの共有接続環境", "有限クレジットの認証と接続先を編集する"),
     "claude_payg_env": ("claude_connectionの共有接続環境", "従量課金APIの認証と接続先を編集する"),
     "weekly_research_x_env": ("research_sources.x_token", "X APIの共有認証を編集する"),

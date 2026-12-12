@@ -77,6 +77,7 @@ async def test_weekly_payg_remote_observation_states(
         spent = 0 if host == ready_host else 2.25
         budgets = {"claude": {"week_start": period, "used_usd": spent, "budget_usd": 40, "remaining_usd": 40 - spent}}
         if not fail_ready:
+            budgets["gemini"] = {"week_start": period, "used_usd": 0, "budget_usd": 0}
             budgets["codex"] = {"week_start": period, "used_usd": 3.5, "unlimited": True}
         await route.fulfill(
             json={
@@ -92,7 +93,7 @@ async def test_weekly_payg_remote_observation_states(
     try:
         await page.goto(root + "/")
         # 利用枠を開く前から、登録済みの端末の値を裏で取得する。  # pyfltr: allow-comment
-        await expect(page.locator(f'.payg-host-row[data-payg-host="{ready_host}"]')).to_have_count(2)
+        await expect(_rows(page, ready_host)).to_have_count(3)
         assert set(contacted) == {ready_host, delayed_host}
         if width == 320:
             await page.get_by_label("画面を切り替える").locator("visible=true").select_option("usage")
@@ -106,7 +107,7 @@ async def test_weekly_payg_remote_observation_states(
         await expect(_row(page, "claude", ready_host)).to_contain_text(re.compile(r"USD\s+0\.00\s*/\s*USD\s+40\.00"))
         await expect(_row(page, "codex", ready_host)).to_contain_text(re.compile(r"USD\s+3\.50"))
         await expect(_rows(page, ready_host)).not_to_contain_text(["取得時刻", "取得時刻"])
-        await expect(_rows(page, delayed_host).locator("p")).to_have_text(["取得中", "取得中"])
+        await expect(_rows(page, delayed_host).locator("p")).to_have_text(["取得中", "取得中", "取得中"])
         await expect(refresh).to_be_enabled()
         release.set()
         await expect(_status(page, delayed_host)).to_contain_text("取得できません", timeout=10_000)
@@ -169,7 +170,7 @@ async def test_remote_payg_explains_expired_week_while_idle_and_loading(
             json={
                 "settings_state": "ready",
                 "fetched_at": "2020-01-07T00:00:00+09:00",
-                "payg_budget": {"claude": old_budget, "codex": old_budget},
+                "payg_budget": dict.fromkeys(payg_budget.ENGINES, old_budget),
             }
         )
 

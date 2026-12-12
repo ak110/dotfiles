@@ -403,6 +403,8 @@ class ManagerBase:
 
 def _record_carried_over(session: SessionState, candidate: ModelCandidate, reason: str) -> None:
     assert session.model_type is not None
+    if session.gemini_connection == "credits" and "HTTP 402" in reason:
+        return
     now = datetime.datetime.now(datetime.UTC)
     unavailable_candidates.record_unavailable_candidate(
         session.model_type,

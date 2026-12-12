@@ -45,6 +45,8 @@ def payg_record_paths(
     if engine == "codex":
         paths = codex_rollouts(codex_home if codex_home is not None else host_homes.codex_home())
         return ((codex_session_id(path), path) for path in paths)
+    if engine == "gemini":
+        return ((agy_session_id(path), path) for path in agy_session_records(storage_locations.process_home() / ".gemini"))
     return ()
 
 

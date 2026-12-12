@@ -104,15 +104,16 @@ WEEKLY_FLAG_KEYS = frozenset({*(work.setting for work in weekly_work.DEFINITIONS
 
 PROCESS_LOOP_SERVICE_SETTING = "process_loop_service"
 # サービスの起動を伴うため、環境変数で上書きせず保存値だけを使う。 pyfltr: allow-comment
-SAVED_ONLY_KEYS = (PROCESS_LOOP_SERVICE_SETTING, env_values.GEMINI_KEY_SETTING, "google_credits_permitted")
+SAVED_ONLY_KEYS = (PROCESS_LOOP_SERVICE_SETTING, *env_values.GEMINI_KEYS)
 # 廃止したキーを実装している旧版のSSH先ホストはリセット権を使うため、汎用の設定画面から書かせない。 pyfltr: allow-comment
 RETIRED_RESET_KEYS = ("claude_auto_reset", "usage_reset_permissions")
 
 MUTABLE_KEY_DEFAULTS = {
     **CONNECTION_DEFAULTS,
     "codex_payg_weekly_budget_usd": "0",
-    env_values.GEMINI_KEY_SETTING: "",
-    "google_credits_permitted": "false",
+    **dict.fromkeys(env_values.GEMINI_KEYS, ""),
+    "gemini_payg_weekly_budget_usd": "0",
+    "gemini_payg_account": "",
     "claude_credits_env": "",
     "claude_payg_env": "",
     "claude_payg_weekly_budget_usd": "0",
@@ -140,7 +141,8 @@ MUTABLE_KEY_DEFAULTS = {
 
 # 同じprivate-notesを使う端末は共有を既定とし、端末ごとに残す設定だけを理由とともに列挙する。  # pyfltr: allow-comment
 HOST_SETTING_REASONS = {
-    "google_credits_permitted": "環境ごとにGoogle特典の請求先が異なるため",
+    "gemini_payg_weekly_budget_usd": "端末の請求先ごとに従量課金の上限を決めるため",
+    "gemini_payg_account": "端末ごとに従量課金の請求先が異なるため",
     "agents_concurrency": "CPU・メモリと他のプロセスの負荷に合わせる上限のため",
     "progress_report_minutes": "送信を担う端末ごとに間隔を設定するため",
     "progress_report_argv": "送信操作とその認可が端末に依存するため",
@@ -156,7 +158,7 @@ HOST_SETTING_REASONS = {
     "weekly_ui_sweep_auto_start": "画面の起動・検証環境を持つ端末を選ぶため",
     "weekly_research_auto_start": "週次調査の実行を認めた端末を選ぶため",
     "weekly_research_x_api": "有償取得の承認が実行端末の認証と支出上限に結び付くため",
-    env_values.GEMINI_KEY_SETTING: "環境の請求先を混ぜず、資格情報を共有しないため",
+    **dict.fromkeys(env_values.GEMINI_KEYS, "環境の請求先を混ぜず、資格情報を共有しないため"),
     "claude_credits_env": "端末ごとにログインするアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため",
     "claude_payg_env": "端末ごとにログインするアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため",
     "weekly_research_x_env": "資格情報を共有のリポジトリへ複製しないため",
@@ -258,7 +260,7 @@ def load_config_strict() -> dict[str, Any]:
         ) from error
 
 
-_SECRET_SETTINGS = frozenset(env_values.SETTING_FILES) | {env_values.GEMINI_KEY_SETTING}
+_SECRET_SETTINGS = frozenset(env_values.SETTING_FILES) | frozenset(env_values.GEMINI_KEYS)
 
 
 def _revealed_secrets(data: dict[str, Any]) -> dict[str, Any]:
@@ -348,8 +350,9 @@ def local_config_lock(path: pathlib.Path) -> Generator[None]:
 
 
 def write_config_locked(path: pathlib.Path, config: dict[str, Any]) -> None:
-    if isinstance(key := config.get(env_values.GEMINI_KEY_SETTING), str):
-        config = {**config, env_values.GEMINI_KEY_SETTING: env_values.obfuscate(key)}
+    for name in env_values.GEMINI_KEYS:
+        if isinstance(key := config.get(name), str):
+            config = {**config, name: env_values.obfuscate(key)}
     if _plaintext_secret_keys(config) and config_secret_readers.ready():
         config = {
             key: env_values.obfuscate(value) if key in _SECRET_SETTINGS and isinstance(value, str) else value
@@ -381,11 +384,7 @@ def config_env_name(key: str) -> str:
 
 
 def config_environment_variable_names() -> tuple[str, ...]:
-    return tuple(
-        config_env_name(key)
-        for key in (*MUTABLE_KEY_DEFAULTS, *MODEL_DEFAULTS)
-        if key not in (env_values.GEMINI_KEY_SETTING, "google_credits_permitted")
-    )
+    return tuple(config_env_name(key) for key in (*MUTABLE_KEY_DEFAULTS, *MODEL_DEFAULTS) if key not in env_values.GEMINI_KEYS)
 
 
 def validate_stage_model_candidates(value: str) -> None:
@@ -416,7 +415,6 @@ def parse_agents_concurrency(value: str) -> tuple[str, float] | None:
 
 
 SETTING_CHOICES = {
-    "google_credits_permitted": ("false", "true"),
     "serve_encrypted_transport": ("true", "false"),
     "serve_installed": ("true", "false"),
     "dotfiles_mode": ("full", "minimal"),
@@ -433,8 +431,10 @@ SETTING_CHOICES = {
 }
 
 _SETTING_DESCRIPTIONS = {
-    "google_credits_permitted": "Googleの付与済み特典だけを使ってよいか。許可しても特典で停止できない間はAPIを起動しません。",
-    env_values.GEMINI_KEY_SETTING: "Gemini APIキーの登録状態。登録してもGoogle特典や支払いを許可しない。",
+    "gemini_credits_api_key": env_values.GEMINI_NOTICE,
+    "gemini_payg_api_key": "agyの従量課金用キー。週予算の範囲で、使用量とモデル単価を確認できるときだけ使います。",
+    "gemini_payg_weekly_budget_usd": "Geminiの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
+    "gemini_payg_account": "同じ請求先の端末で同じ名前を指定すると、合計使用額を週次上限の最小値と比べます。",
     "execute_model": "実装を担当するモデル候補",
     "review_model": "通常のレビューを担当するモデル候補",
     "review_fast_model": "一括置換後レビューを担当するモデル候補",
@@ -491,7 +491,7 @@ _SETTING_DESCRIPTIONS = {
 
 
 def setting_format(key: str) -> str:
-    if key == env_values.GEMINI_KEY_SETTING:
+    if key in env_values.GEMINI_KEYS:
         return "空白を含まないキー1つ。空欄で削除"
     if key in env_values.SETTING_FILES:
         return "1行1つのKEY=VALUE。行を削除すると変数を削除"
@@ -579,7 +579,7 @@ def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[st
 
 def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> None:
     """設定値を検査する。`stored`は保存済みの値を読むときに付け、版の差で増えた項目を拒否しない。  pyfltr: allow-comment"""
-    if key == env_values.GEMINI_KEY_SETTING:
+    if key in env_values.GEMINI_KEYS:
         if (
             value == env_values.MASK
             or value.startswith(env_values.OBFUSCATED_PREFIX)

@@ -84,11 +84,7 @@ async function saveAccountSetting(host, engine, accountKey, key, value, statusId
   accountWrites.set(statusId, {pending: true});
   if (data) render(data);
   try {
-    if (!host && key === "google_credits_permitted") {
-      await request("/api/settings", {action: "set", key, value});
-    } else {
-      await request("/api/usage/account-setting", {host, engine, account_key: accountKey, key, value});
-    }
+    await request("/api/usage/account-setting", {host, engine, account_key: accountKey, key, value});
     accountWrites.set(statusId, {message: "保存しました。"});
     accountDrafts.delete(`${engine}:${key}`);
     if (host) await updateRemoteUsage(host, true);
@@ -412,23 +408,6 @@ function render(payload, reportFailure = lastReportFailure) {
       });
       return paragraph;
     };
-    const benefit = allocation.google_benefit;
-    if (benefit) {
-      const google = element("section", "", "metric-section");
-      google.append(element("h3", hostName(entry.host) + "のGoogle特典", "section-heading"));
-      if (!entry.host) {
-        google.append(settingGroup("この環境の許可", "usage-google", "", "google", null, [{
-          key: "google_credits_permitted", choices: ["false", "true"],
-          value: String(benefit.credits_permitted),
-          description: "付与済みの特典だけを対象にします。従量課金や入金の許可にはなりません。",
-        }]));
-      }
-      google.append(fields("google_benefit: ", [["key_registered", benefit.key_registered],
-        ["credits_permitted", benefit.credits_permitted], ["available", benefit.available]]));
-      google.append(fields("google_benefit: ", [["reason", benefit.reason]]));
-      google.append(element("p", "Antigravityの利用可能なサブスクリプション枠を使います。", "secondary-text"));
-      body.append(google);
-    }
     if (allocation.reason) {
       section.append(fields("", [["current", allocation.current], ["reason", allocation.reason]]));
       section.append(fields("", [["observed_at", stamp(allocation.observed_at)],

@@ -28,7 +28,9 @@ async def test_weekly_payg_budget_display_and_local_save(
     codex = "codex_payg_weekly_budget_usd"
     config_screen.update_settings({"action": "set", "key": claude, "value": "20"})
     config_screen.update_settings({"action": "set", "key": codex, "value": "unlimited"})
-    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda engine, **_: {"claude": 7.5, "codex": 3.25}[engine])
+    monkeypatch.setattr(
+        payg_budget, "weekly_payg_spend_usd", lambda engine, **_: {"claude": 7.5, "codex": 3.25, "gemini": 1.75}[engine]
+    )
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {"refresh_context": usage_settings.context_id()})
     rate = {"jpy_per_usd": 150, "reference_date": "2026-12-02"} if has_rate else None
@@ -48,6 +50,15 @@ async def test_weekly_payg_budget_display_and_local_save(
     await expect(section).not_to_contain_text("残額")
     await expect(section).not_to_contain_text("実効予算")
     await expect(codex_card).to_contain_text("無制限")
+    gemini_card = section.get_by_role("region", name="Gemini", exact=True)
+    await expect(gemini_card).to_contain_text(re.compile(r"USD\s+1\.75"))
+    await expect(gemini_card).to_contain_text("モデル単価")
+    await gemini_card.get_by_role("button", name="Geminiの週予算を変更").click()
+    gemini_editor = page.get_by_role("dialog", name="Geminiの週予算", exact=True)
+    await gemini_editor.get_by_label("browser-test", exact=True).fill("10")
+    await gemini_editor.get_by_role("button", name="保存", exact=True).click()
+    await expect(gemini_editor).to_be_hidden()
+    assert config_screen.saved_setting_value("gemini_payg_weekly_budget_usd") == "10"
     if has_rate:
         await expect(claude_card).to_contain_text("1,125")
     else:
@@ -183,7 +194,7 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="一時指定", exact=True).click()
     temporary = page.locator('[data-temporary-host=""]')
     await temporary.locator(":scope > summary").click()
-    for provider in ("claude", "codex"):
+    for provider in payg_budget.ENGINES:
         await expect(temporary.locator(f'option[value="{provider}_payg_weekly_budget_usd"]')).to_have_count(1)
 
 
@@ -281,6 +292,7 @@ async def test_weekly_payg_is_prepared_in_the_background_and_keeps_small_values(
                     "resets_at": "2026-12-07T00:00:00+09:00",
                 },
                 "codex": {"unlimited": True, "used_usd": 0, "resets_at": "2026-12-07T00:00:00+09:00"},
+                "gemini": {"budget_usd": 0, "used_usd": 0, "resets_at": "2026-12-07T00:00:00+09:00"},
             }
         )
 
@@ -310,7 +322,7 @@ async def test_weekly_payg_is_prepared_in_the_background_and_keeps_small_values(
         await refresh.click()
     await expect(section).to_contain_text(re.compile(r"USD\s+0\.0012"))
     await expect(section).to_contain_text(re.compile(r"使用率\s*15%\s*USD\s+0\.0012\s*/\s*USD\s+0\.008"))
-    await expect(section.get_by_text("次回リセット", exact=True)).to_have_count(2)
+    await expect(section.get_by_text("次回リセット", exact=True)).to_have_count(3)
     healthy = False
     async with page.expect_response("**/api/usage/exchange-rate"):
         await refresh.click()
@@ -483,7 +495,7 @@ async def test_weekly_payg_keeps_the_failed_engines_last_value(screen_harness: _
         await route.fulfill(
             json={
                 engine: {"used_usd": amount} if amount is not None else {}
-                for engine, amount in zip(("claude", "codex"), amounts, strict=True)
+                for engine, amount in zip(("claude", "codex", "gemini"), (*amounts, 0), strict=True)
             }
         )
 

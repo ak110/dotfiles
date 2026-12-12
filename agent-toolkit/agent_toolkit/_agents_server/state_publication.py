@@ -219,6 +219,7 @@ def _registration_parameters(self: SessionState) -> dict[str, Any] | None:
         "codex_subscription_provider": self.codex_subscription_provider,
         "codex_state_provider": self.codex_state_provider,
         "claude_api_env_file": self.claude_api_env_file,
+        "gemini_connection": self.gemini_connection,
         "claude_connection": self.claude_connection,
         "claude_role": self.claude_role,
         "model_type": self.model_type,
