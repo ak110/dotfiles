@@ -18,6 +18,16 @@ type IOSource = Literal["linux_syscalls", "windows_transfers"]
 type Counter = Annotated[int, Field(ge=0, lt=2**64)]
 
 
+class Breakdown(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    main_cpu_ns: Counter | None = None
+    calls: dict[str, Counter] = Field(default_factory=dict)
+    targets: dict[str, Counter] = Field(default_factory=dict)
+    cpu_ns: dict[str, Counter] = Field(default_factory=dict)
+    incomplete: dict[str, Counter] = Field(default_factory=dict)
+
+
 class Window(BaseModel):
     model_config = ConfigDict(strict=True, allow_inf_nan=False)
 
@@ -33,6 +43,7 @@ class Window(BaseModel):
     write_bytes: Counter | None
     active_agents_peak: Counter
     events: Counter
+    breakdown: Breakdown | None = None
     # 回収した子のCPUと、子の回収があった区間で子と終了したスレッドに分けられない読み書き。判定に含めない。pyfltr: allow-comment
     reaped_cpu_seconds: NonNegativeFloat | None = None
     unattributed_read_bytes: Counter | None = None
@@ -71,6 +82,16 @@ class Snapshot(BaseModel):
     generation: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")]
     process: Annotated[str, Field(pattern=r"^\d{1,20}:\d{1,24}$")]
     windows: Annotated[list[Window], Field(max_length=HISTORY_SIZE)]
+
+    def serialize(self) -> str:
+        """旧版の読取上限を超える場合は、負荷判定に使わない内訳だけを古い順に省く。  pyfltr: allow-comment"""
+        data = self.model_dump_json()
+        for row in self.windows:
+            if len(data.encode()) <= _MAX_FILE_BYTES:
+                break
+            row.breakdown = None
+            data = self.model_dump_json()
+        return data
 
 
 def read_current(directory: pathlib.Path, *, now: float) -> tuple[Status, Snapshot | None]:

@@ -106,6 +106,7 @@ async def test_gemini_key_is_masked_and_does_not_unlock_usage(
         await _screenshot(page, f"usage-google-benefit-{str(registered).lower()}")
 
     cli("config", "set", "gemini_api_key", keys[0])
+    await screen_harness.prepare_values()
     await agree(True, usage=True)
     await screen_save(keys[1])
     assert config_settings.load_config()["gemini_api_key"] == keys[1]
