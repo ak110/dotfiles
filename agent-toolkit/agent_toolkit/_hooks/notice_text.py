@@ -11,7 +11,7 @@ LANGUAGE_FINAL_REPLY = NoticeText(
 DECISION_REQUEST = NoticeText(
     "最後の本文に判断を求める表現があります。",
     "確定した事実と採用済みWIを確認し、技術判断か既決事項なら回答不要と訂正して自分で処置してください。"
-    "必要な問いはagent-toolkit:confirm-with-userの「手段の選択」に従い、既に届いた問いや報告は繰り返さないでください。",
+    "必要な問いは`agent-toolkit:confirm-with-user`の「手段の選択」に従い、既に届いた問いや報告は繰り返さないでください。",
 )
 COMPLETION_VERIFY = NoticeText(
     "作業契約に未検証の項目が残っている。",

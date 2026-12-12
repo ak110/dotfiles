@@ -438,7 +438,7 @@ def test_public_add_rejects_technical_or_missing_origin(
     ("question", "origin", "reason"),
     [
         ("バックアップを完全に削除してよいですか？", "なし", "削除を取り消せず、承認が必要です。"),
-        ("通知先のアドレスは何ですか？", "なし", "通知先は未登録で本人しか知りません。"),
+        ("通知先のアドレスは何ですか？", "なし", "通知先は未登録でユーザーしか知りません。"),
         ("一覧の初期表示を名前順に変えてよいですか？", "ユーザー要件: 初回の回答で指定した日付順を変更", "使い方によります。"),
     ],
 )
@@ -447,7 +447,7 @@ def test_public_add_accepts_user_decision(tmp_path, monkeypatch, question, origi
     _patch_cmd_add_operations(monkeypatch)
     message = (
         f"{question}\n\n## 判断材料\n\n- ユーザーにしか決められない点: {question}\n"
-        f"- エージェントが代われない理由: [出所: {origin}] {reason}\n- 確かめ方: 不要（本人の判断か入力）"
+        f"- エージェントが代われない理由: [出所: {origin}] {reason}\n- 確かめ方: 不要（ユーザーの判断か入力）"
     )
     args = _cmd_add_args(tmp_path, message, source="test", entry_type=WI_TYPE_UWI)
     _run_public_add(args, notes, _FIXED_DT, tmp_path)
