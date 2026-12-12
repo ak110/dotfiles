@@ -157,7 +157,8 @@ def test_batch_defers_before_spawn_and_retries_same_run(
         lock.release()
         monkeypatch.setattr(session_review.BatchWriter, "prepare", original_prepare)
         monkeypatch.setattr(run_skill_batch, "execution_live", inspect_then_contend)
-    assert code == 1 and "起動を保留" in error
+    assert code == 1 and _out == ""
+    assert error.startswith("警告: 回収と重なったため振り返りの起動を保留した\n次の操作: ")
     assert _records(engine_env, "session") == []
     (path,) = (session_review.directory() / "runs").glob("*.json")
     record = run_skill_state.load(path.stem)
@@ -179,7 +180,12 @@ def test_batch_defers_before_spawn_and_retries_same_run(
     monkeypatch.setattr(run_skill_batch, "launch_access", enter)
     old_prompt = f'<atk-auto source="run-skill" kind="goal">\n目的\n</atk-auto>\nbatch manifest: {path}'
     with late_descendant.held_process(tmp_path, old_prompt) as owner:
-        assert _run(retry_cli, capsys)[0] == 1
+        code, stdout, error = _run(retry_cli, capsys)
+        assert code == 1 and stdout == ""
+        if retry == "explicit":
+            assert error.startswith("警告: 振り返りの子が実行中\n次の操作: ")
+        else:
+            assert error == ""
         assert owner.poll() is None
         assert _records(engine_env, "session") == []
 
@@ -383,7 +389,7 @@ def test_abnormal_session_exit_propagates_code_with_failure_line(
 
     assert code == 3
     assert not out
-    assert err.startswith("失敗: ")
+    assert err.startswith("失敗: ") and "\n次の操作: " in err
     assert str(_log_files(engine_env)[0]) in err
     assert "原因を確かめ、解消してから`atk run-skill`を元の引数で再実行する" in err
     assert "次回の定期実行" not in err

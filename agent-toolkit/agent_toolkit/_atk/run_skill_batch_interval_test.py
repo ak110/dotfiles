@@ -101,7 +101,7 @@ def test_public_hook_launches_initial_meta_only_when_allowed(monkeypatch, event,
 
 
 @pytest.mark.parametrize("with_legacy_reports", [False, True])
-def test_public_meta_cli_selects_report_target_before_running(monkeypatch, tmp_path, with_legacy_reports):
+def test_public_meta_cli_selects_report_target_before_running(monkeypatch, tmp_path, with_legacy_reports, capsys):
     notes = private_notes.default_private_notes()
     now = datetime.datetime.now(datetime.UTC)
     samples = [
@@ -140,6 +140,8 @@ def test_public_meta_cli_selects_report_target_before_running(monkeypatch, tmp_p
     with filelock.FileLock(str(batch_lock)), pytest.raises(SystemExit) as result:
         atk.main(argv)
     assert result.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err.startswith("同じOSアカウントで振り返りのbatchかmetaが実行中")
     assert not calls
     with pytest.raises(SystemExit) as result:
         atk.main(argv)
