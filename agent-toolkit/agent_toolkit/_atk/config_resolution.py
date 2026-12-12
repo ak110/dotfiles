@@ -52,7 +52,12 @@ def payg_has_sufficient_remaining(budget: payg_budget.PaygBudgetStatus) -> bool:
 
 
 def payg_budget_status(
-    engine: str, *, include_usage_when_disabled: bool = False, include_peers: bool = True, refresh_peers: bool = False
+    engine: str,
+    *,
+    include_usage_when_disabled: bool = False,
+    include_peers: bool = True,
+    refresh_peers: bool = False,
+    include_reservations: bool = True,
 ) -> payg_budget.PaygBudgetStatus:
     """従量課金の週次予算の判定を返す。
 
@@ -74,7 +79,7 @@ def payg_budget_status(
     if include_peers and account:
         hosts = config_settings.parse_remote_hosts(resolve_mutable_setting("remote_hosts"))
         status = payg_peers.shared_status(status, hosts, refresh=refresh_peers)
-    return payg_spending.default().with_reservations(status)
+    return payg_spending.default().with_reservations(status) if include_reservations else status
 
 
 def open_payg_turn(
@@ -86,7 +91,7 @@ def open_payg_turn(
     pyfltr: allow-comment
     """
     return payg_spending.default().open(
-        payg_budget_status(engine, refresh_peers=True),
+        payg_budget_status(engine, refresh_peers=True, include_reservations=False),
         reserve_shared=payg_remote.reserve,
         codex_payg_provider=resolve_mutable_setting("codex_payg_provider"),
         launch=launch,

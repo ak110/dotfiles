@@ -506,3 +506,11 @@ def test_restart_requires_completion_of_same_turn_and_charges(spending, clock, t
     restarted.settle()
     clock.now += datetime.timedelta(days=7)
     assert restarted.reserved_usd("claude", "shared") == expected
+
+
+def test_local_retry_checks_current_capacity(spending, monkeypatch):
+    _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
+    first = _open(spending, "ten", "session", peers=90)
+    with pytest.raises(payg_spending.Refused):
+        _open(spending, "ten", "session", peers=90, budget=99)
+    assert _open(spending, "ten", "session", peers=90).receipt == first.receipt

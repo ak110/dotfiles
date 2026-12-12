@@ -374,12 +374,14 @@ class Ledger:
                 return None
             if accounted_active is not None and self._active_receipts(db, topology) != accounted_active:
                 return None
-            if (prior := _entry(db, topology, request)) is not None:
-                return prior.receipt if prior.active and prior.receipt.request == request else None
-            if not _fits(
-                db, key, policy, additional=request.estimate + outside_holds, margin=request.margin, observed=observed
-            ):
+            prior = _entry(db, topology, request)
+            if prior and (not prior.active or prior.receipt.week != week or prior.receipt.request.estimate != request.estimate):
                 return None
+            additional = outside_holds + (0 if prior else request.estimate)
+            if not _fits(db, key, policy, additional=additional, margin=request.margin, observed=observed):
+                return None
+            if prior:
+                return prior.receipt
             receipt = Receipt(topology=topology, request=request, week=week)
             _save_entry(db, key, _Entry(receipt=receipt))
             return receipt

@@ -275,10 +275,9 @@ def _issue(msg: _Message, week: datetime.date, source: wallet.Topology | None) -
     )
     if not ledger.record_policy(group, policy):
         raise ValueError("共有財布の予算を保存できない")
-    request = next((receipt.request for receipt in remaining if _same_turn(receipt.request, claims[0])), claims[0])
     issued = ledger.reserve(
         group,
-        request,
+        claims[0],
         approved=True,
         reachable=frozenset(item.host for item in observations),
         policy_revision=policy.revision,

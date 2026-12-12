@@ -224,13 +224,14 @@ class Spending:
                 (engine, launch, turn),
             ).fetchone()
         self._refresh_running(wallet_topology, now)
-        active = {receipt.request.key: receipt for receipt in ledger.unsettled(wallet_topology) or ()}
-        if latest is not None and (prior := active.get(latest[0])) is not None:
-            return Turn(engine, wallet_topology, prior, now)
+        attempt = 1
+        if latest is not None:
+            active = {receipt.request.key for receipt in ledger.unsettled(wallet_topology) or ()}
+            attempt = latest[1] if latest[0] in active else latest[1] + 1
         request = payg_wallet.Request(
             host=self._host.casefold() if status.requires_shared_authority else self._host,
             session=launch,
-            turn=f"{turn}#{1 if latest is None else latest[1] + 1}",
+            turn=f"{turn}#{attempt}",
             estimate=_micro(estimate),
             margin=_micro(status.margin_usd),
         )
@@ -289,7 +290,7 @@ class Spending:
                     status.account,
                     launch,
                     turn,
-                    1 if latest is None else latest[1] + 1,
+                    attempt,
                     model or "",
                     role,
                     session_id,

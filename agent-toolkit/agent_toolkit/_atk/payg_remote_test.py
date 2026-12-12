@@ -117,10 +117,12 @@ def test_disconnect_lost_reply_resend_and_release(network, monkeypatch):
     with pytest.raises(payg_spending.Refused):
         network.launch("a", "other")
     monkeypatch.setattr(payg_budget, "_cached_weekly_spend", lambda *a: (network.used[network.current.get()], 0.001))
+    with pytest.raises(payg_spending.Refused):
+        network.launch("b", "first")
+    monkeypatch.setattr(payg_budget, "_cached_weekly_spend", lambda *a: (network.used[network.current.get()], 0.0))
     first = network.launch("b", "first")
     assert network.launch("b", "first").receipt == first.receipt
     network.spending["b"].end(first, "launch_failed")
-    monkeypatch.setattr(payg_budget, "_cached_weekly_spend", lambda *a: (network.used[network.current.get()], 0.0))
     network.launch("a", "other")
 
 
@@ -275,3 +277,27 @@ def test_wallet_rpc_uses_unelevated_registered_route_only(network, monkeypatch):
     network.launch("b", "first")
     with pytest.raises(ValueError, match="登録"):
         settings_routes.wallet_rpc("other", {})
+
+
+@pytest.mark.parametrize("lost", [True, False])
+@pytest.mark.parametrize("change", ["budget", "usage"])
+def test_retry_checks_current_capacity(network, lost, change):
+    network.lose_reply = lost
+    first = None
+    if lost:
+        with pytest.raises(payg_spending.Refused):
+            network.launch("b", "first")
+    else:
+        first = network.launch("b", "first")
+    if change == "usage":
+        network.used["a"] = 96
+    else:
+        network.budget = {"a": 96, "b": 96}
+    with pytest.raises(payg_spending.Refused):
+        network.launch("b", "first")
+    limit = network.used["a"] + 5
+    network.budget = {"a": limit, "b": limit}
+    retried = network.launch("b", "first")
+    if first is not None:
+        assert retried.receipt == first.receipt
+    assert network.spending["b"].reserved_usd("claude", "team") == 5
