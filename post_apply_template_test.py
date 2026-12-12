@@ -621,3 +621,73 @@ public class Program {
     elif not missing:
         assert log.read_text(encoding="utf-8").splitlines() == ["install:cpython-3.15.3", "restart"]
         assert ("pre-release" in result.stderr) is preview
+
+
+@pytest.mark.skipif(POWERSHELL is None, reason="PowerShell実行体が見つからない")
+def test_mouse_prompt_preserves_profiles_and_redirected_output(tmp_path: Path) -> None:
+    assert POWERSHELL is not None
+    installer = REPO_ROOT / "libexec/install_mouse_prompt.ps1"
+    template = _read(WINDOWS_TEMPLATE)
+    install_index = template.index('joinPath .chezmoi.workingTree "libexec/install_mouse_prompt.ps1"')
+    assert install_index < template.index("Invoke-PytoolsMediaRemoteStop")
+    helper = Path("AppData/Roaming/dotfiles/mouse_prompt.ps1")
+    (tmp_path / helper).parent.mkdir(parents=True)
+    shutil.copyfile(REPO_ROOT / ".chezmoi-source" / helper, tmp_path / helper)
+    profiles = [tmp_path / edition / "Microsoft.PowerShell_profile.ps1" for edition in ("WindowsPowerShell", "PowerShell")]
+    original = 'function prompt { "original" } # 既存'.encode("utf-16")
+    profiles[0].parent.mkdir()
+    profiles[0].write_bytes(original)
+    command = [POWERSHELL, "-NoProfile", "-NonInteractive"]
+    install = [*command, "-File", str(installer), "-Documents", str(tmp_path)]
+    subprocess.run(install, check=True)
+    once = [path.read_bytes() for path in profiles]
+    assert once[0].startswith(original)
+    assert all(data for data in once)
+    subprocess.run(install, check=True)
+    assert [path.read_bytes() for path in profiles] == once
+    result = subprocess.run(
+        [*command, "-Command", ". $env:TEST_PROFILE; prompt"],
+        env={**os.environ, "USERPROFILE": str(tmp_path), "WT_SESSION": "test", "TEST_PROFILE": str(profiles[0])},
+        capture_output=True,
+        check=True,
+    )
+    assert result.stdout.strip() == b"original"
+    assert not result.stderr
+    signed = b"# SIG # Begin signature block"
+    profiles[0].write_bytes(signed)
+    failed = subprocess.run(install, capture_output=True, check=False)
+    assert failed.returncode != 0
+    assert profiles[0].read_bytes() == signed
+    assert profiles[1].read_bytes() == once[1]
+
+
+@pytest.mark.skipif(sys.platform != "linux" or POWERSHELL is None, reason="Linuxの疑似端末とpwshが必要")
+def test_mouse_prompt_composes_once_with_existing_status(tmp_path: Path) -> None:
+    assert POWERSHELL is not None
+    helper = REPO_ROOT / ".chezmoi-source/AppData/Roaming/dotfiles/mouse_prompt.ps1"
+    script = tmp_path / "test.ps1"
+    script.write_text(
+        'function prompt { "status=$? code=$LASTEXITCODE" }\n'
+        ". $env:TEST_HELPER\n. $env:TEST_HELPER\n/bin/false\nprompt\n[Environment]::Exit(0)\n",
+        encoding="utf-8",
+    )
+    for session, count in (("fixture", 1), ("", 0)):
+        master, slave = os.openpty()
+        try:
+            os.set_blocking(master, False)
+            subprocess.run(
+                [POWERSHELL, "-NoProfile", "-NoLogo", "-NoExit", "-File", str(script)],
+                env={**os.environ, "HOME": str(tmp_path), "WT_SESSION": session, "TEST_HELPER": str(helper)},
+                stdin=slave,
+                stdout=slave,
+                stderr=subprocess.PIPE,
+                check=True,
+                timeout=15,
+            )
+            output = os.read(master, 65536)
+            assert b"status=False code=1" in output
+            assert output.count(b"\033[?1003l") == output.count(b"\033[?1006l") == count
+            assert b"\033[?1004l" not in output
+        finally:
+            os.close(slave)
+            os.close(master)
