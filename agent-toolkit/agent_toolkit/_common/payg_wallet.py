@@ -103,6 +103,7 @@ class Report(_Record):
 class _Entry(_Record):
     receipt: Receipt
     report: Report | None = None
+    mirrored: bool = False
 
     @property
     def active(self) -> bool:
@@ -203,7 +204,7 @@ def _successor(source: Topology, target: Topology) -> bool:
     )
 
 
-def _totals(db: sqlite3.Connection, key: str, week: datetime.date) -> tuple[int, int]:
+def _totals(db: sqlite3.Connection, key: str, week: datetime.date, *, standalone: bool = False) -> tuple[int, int]:
     posted = unposted = 0
     for row in db.execute(
         """SELECT state FROM wallet_entry WHERE wallet=? AND active=1
@@ -212,6 +213,8 @@ def _totals(db: sqlite3.Connection, key: str, week: datetime.date) -> tuple[int,
         (key, key, week.isoformat()),
     ):
         entry = _Entry.model_validate_json(row[0])
+        if standalone and entry.mirrored:
+            continue
         unposted += entry.unposted
         posted += sum(charge.amount for charge in entry.charges if charge.week == week)
     return posted, unposted
@@ -305,13 +308,13 @@ class Ledger:
             record = _policy(db, _key(topology.wallet), week) if authority is not None else None
             return record.policy if record is not None and record.generation == topology.generation else None
 
-    def totals(self, topology: Topology, week: datetime.date) -> tuple[int, int]:
+    def totals(self, topology: Topology, week: datetime.date, *, standalone: bool = False) -> tuple[int, int]:
         with usage_observation.allocation_database(self._root, write=False) as db:
             if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='wallet_authority'").fetchone():
                 return 0, 0
             if self._owner(db, topology) is None:
                 return 0, 0
-            return _totals(db, _key(topology.wallet), week)
+            return _totals(db, _key(topology.wallet), week, standalone=standalone)
 
     def unsettled(self, topology: Topology) -> frozenset[Receipt] | None:
         with usage_observation.allocation_database(self._root, write=False) as db:
@@ -332,9 +335,11 @@ class Ledger:
         policy_revision: int | None,
         accounted_active: frozenset[Receipt] | None = None,
         observed: int = 0,
+        outside_holds: MicroUSD = 0,
     ) -> Receipt | None:
         if (
             approved is not True
+            or outside_holds < 0
             or topology is None
             or topology.representative != self._host
             or request.host not in topology.members
@@ -346,6 +351,15 @@ class Ledger:
         with self._write() as db:
             authority = self._owner(db, topology)
             if authority is None or authority.successor is not None:
+                return None
+            if (
+                len(topology.members) == 1
+                and topology.wallet.account
+                and db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_members'").fetchone()
+                and db.execute(
+                    "SELECT 1 FROM payg_members WHERE engine=? AND account=?", (topology.wallet.engine, topology.wallet.account)
+                ).fetchone()
+            ):
                 return None
             now = self._clock()
             week = payg_budget.week_start_jst(now).date()
@@ -362,11 +376,43 @@ class Ledger:
                 return None
             if (prior := _entry(db, topology, request)) is not None:
                 return prior.receipt if prior.active and prior.receipt.request == request else None
-            if not _fits(db, key, policy, additional=request.estimate, margin=request.margin, observed=observed):
+            if not _fits(
+                db, key, policy, additional=request.estimate + outside_holds, margin=request.margin, observed=observed
+            ):
                 return None
             receipt = Receipt(topology=topology, request=request, week=week)
             _save_entry(db, key, _Entry(receipt=receipt))
             return receipt
+
+    def mirror(self, local: Topology, receipt: Receipt) -> Receipt | None:
+        """代表の発行済み要求を端末の明細照合用に写す。pyfltr: allow-comment"""
+        if (
+            local.members != (self._host,)
+            or receipt.request.host != self._host.casefold()
+            or local.wallet.engine != receipt.topology.wallet.engine
+            or local.wallet.account != receipt.topology.wallet.account
+        ):
+            return None
+        with self._write() as db:
+            if self._owner(db, local) is None:
+                return None
+            copy = Receipt(topology=local, request=receipt.request, week=receipt.week)
+            prior = _entry(db, local, receipt.request)
+            if prior is not None:
+                return copy if prior.active and prior.receipt == copy else None
+            _save_entry(db, _key(local.wallet), _Entry(receipt=copy, mirrored=True))
+            return copy
+
+    def reports(self, local: Topology, requests: tuple[Request, ...]) -> dict[str, Report]:
+        with self._write() as db:
+            return {
+                request.key: entry.report
+                for request in requests
+                if request.host == self._host.casefold()
+                and (entry := _entry(db, local, request)) is not None
+                and entry.receipt.request == request
+                and entry.report is not None
+            }
 
     def report(self, topology: Topology, receipt: Receipt, report: Report) -> bool:
         report = Report.model_validate(report)
@@ -389,7 +435,7 @@ class Ledger:
                 amounts.get(item.week, 0) < item.amount for item in prior.charges
             ):
                 return False
-            _save_entry(db, _key(topology.wallet), _Entry(receipt=receipt, report=report))
+            _save_entry(db, _key(topology.wallet), _Entry(receipt=receipt, report=report, mirrored=prior.mirrored))
             return True
 
     def permits_start(self, receipt: Receipt, *, reachable: frozenset[str] | None, policy_revision: int | None) -> bool:
@@ -424,7 +470,7 @@ class Ledger:
                 and _fits(db, _key(topology.wallet), record.policy, additional=0, margin=receipt.request.margin)
             )
 
-    def freeze(self, source: Topology, target: Topology, *, approved: bool | None) -> bool:
+    def freeze(self, source: Topology, target: Topology, *, approved: bool | None, idle_only: bool = False) -> bool:
         if approved is not True or not _successor(source, target):
             return False
         with self._write() as db:
@@ -433,6 +479,8 @@ class Ledger:
                 return False
             if current.successor is not None:
                 return current.successor == target
+            if idle_only and self._active_receipts(db, source):
+                return False
             db.execute(
                 "UPDATE wallet_authority SET state=? WHERE wallet=?",
                 (_Authority(topology=source, successor=target).model_dump_json(), _key(source.wallet)),

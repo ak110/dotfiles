@@ -191,6 +191,7 @@ class Spending:
         model: str | None,
         role: str,
         session_id: str | None = None,
+        reserve_shared: Callable[[payg_budget.PaygBudgetStatus, payg_wallet.Request], payg_wallet.Receipt] | None = None,
     ) -> Turn:
         """新しいturnの見込み額を仮計上する。同じ起動要求の未確定の仮計上があればそれを返す。
 
@@ -199,7 +200,7 @@ class Spending:
         """
         engine = status.engine
         self.settle()
-        if status.requires_shared_authority:
+        if status.requires_shared_authority and (not status.wallet_protocol or reserve_shared is None):
             raise Refused(f"{engine}の共有財布の代表・構成世代を相互確認できない")
         if not status.allowed:
             raise Refused(f"{engine}の週予算が無効か上限に達している")
@@ -226,47 +227,52 @@ class Spending:
         active = {receipt.request.key: receipt for receipt in ledger.unsettled(wallet_topology) or ()}
         if latest is not None and (prior := active.get(latest[0])) is not None:
             return Turn(engine, wallet_topology, prior, now)
-        own = payg_budget.weekly_payg_spend_usd(
-            engine,
-            codex_payg_provider=codex_payg_provider,
-            now=now,
-            state_root=self._state_root,
-            excluded_windows=windows,
-            **self._homes,
-        )
-        peers = status.used_usd - (status.used_usd if status.own_used_usd is None else status.own_used_usd)
-        previous = ledger.current_policy(wallet_topology, week.date())
-        confirmed = _micro(own + max(0.0, peers))
-        if previous is not None and previous.other_confirmed is not None:
-            confirmed = max(confirmed, previous.other_confirmed)
-        ledger.record_policy(
-            wallet_topology,
-            payg_wallet.Policy(
-                week=week.date(),
-                revision=time.time_ns(),
-                budget=None if status.unlimited or status.budget_usd is None else _micro(status.budget_usd),
-                other_confirmed=confirmed,
-                valid_until=now.timestamp() + POLICY_SECONDS,
-            ),
-        )
-        policy = ledger.current_policy(wallet_topology, week.date())
-        if policy is None or now.timestamp() >= policy.valid_until:
-            raise Refused(f"{engine}の今週の確定額を記録できない")
         request = payg_wallet.Request(
-            host=self._host,
+            host=self._host.casefold() if status.requires_shared_authority else self._host,
             session=launch,
             turn=f"{turn}#{1 if latest is None else latest[1] + 1}",
             estimate=_micro(estimate),
             margin=_micro(status.margin_usd),
         )
-        receipt = ledger.reserve(
-            wallet_topology,
-            request,
-            approved=True,
-            reachable=frozenset(wallet_topology.members),
-            policy_revision=policy.revision,
-            observed=_micro(status.used_usd),
-        )
+        if status.requires_shared_authority:
+            assert reserve_shared is not None
+            remote = reserve_shared(status, request)
+            receipt = ledger.mirror(wallet_topology, remote)
+        else:
+            own = payg_budget.weekly_payg_spend_usd(
+                engine,
+                codex_payg_provider=codex_payg_provider,
+                now=now,
+                state_root=self._state_root,
+                excluded_windows=windows,
+                **self._homes,
+            )
+            peers = status.used_usd - (status.used_usd if status.own_used_usd is None else status.own_used_usd)
+            previous = ledger.current_policy(wallet_topology, week.date())
+            confirmed = _micro(own + max(0.0, peers))
+            if previous is not None and previous.other_confirmed is not None:
+                confirmed = max(confirmed, previous.other_confirmed)
+            ledger.record_policy(
+                wallet_topology,
+                payg_wallet.Policy(
+                    week=week.date(),
+                    revision=time.time_ns(),
+                    budget=None if status.unlimited or status.budget_usd is None else _micro(status.budget_usd),
+                    other_confirmed=confirmed,
+                    valid_until=now.timestamp() + POLICY_SECONDS,
+                ),
+            )
+            policy = ledger.current_policy(wallet_topology, week.date())
+            if policy is None or now.timestamp() >= policy.valid_until:
+                raise Refused(f"{engine}の今週の確定額を記録できない")
+            receipt = ledger.reserve(
+                wallet_topology,
+                request,
+                approved=True,
+                reachable=frozenset(wallet_topology.members),
+                policy_revision=policy.revision,
+                observed=_micro(status.used_usd),
+            )
         if receipt is None:
             raise Refused(
                 f"{engine}の実績・未計上の見込み・今回の見込み（${estimate:.2f}）と反映遅れの余裕の合計が週予算を超える"
@@ -412,6 +418,34 @@ class Spending:
             assert db is not None
             db.execute("UPDATE payg_turn SET actual=? WHERE request=?", (-1 if actual is None else actual, request))
 
+    @property
+    def host(self) -> str:
+        return self._host
+
+    def member_observation(
+        self, status: payg_budget.PaygBudgetStatus, provider: str, requests: tuple[payg_wallet.Request, ...]
+    ) -> tuple[int, int, int, dict[str, payg_wallet.Report]]:
+        self.settle()
+        local = topology(status.engine, status.account, self._host)
+        now = self._clock()
+        self._refresh_running(local, now)
+        with self._write() as db:
+            assert db is not None
+            self._execute_schema(db)
+            windows = self._windows(db, status.engine, status.account, status.week_start)
+        other = payg_budget.weekly_payg_spend_usd(
+            status.engine,
+            codex_payg_provider=provider,
+            now=now,
+            state_root=self._state_root,
+            excluded_windows=windows,
+            **self._homes,
+        )
+        ledger = self._ledger()
+        posted, unposted = ledger.totals(local, status.week_start.date(), standalone=True)
+        confirmed = _micro(other) + posted
+        return max(_micro(status.used_usd), confirmed), confirmed, unposted, ledger.reports(local, requests)
+
     def reserved_usd(self, engine: str, account: str) -> float:
         _, unposted = self._ledger().totals(
             topology(engine, account, self._host), payg_budget.week_start_jst(self._clock()).date()
@@ -422,7 +456,7 @@ class Spending:
         """未確定の仮計上を含めて、上限に達したかを判定し直す。 pyfltr: allow-comment"""
         self.settle()
         if status.requires_shared_authority:
-            return dataclasses.replace(status, allowed=False)
+            return dataclasses.replace(status, allowed=status.allowed and status.wallet_protocol)
         if not status.allowed or status.unlimited or status.budget_usd is None:
             return status
         wallet = topology(status.engine, status.account, self._host)

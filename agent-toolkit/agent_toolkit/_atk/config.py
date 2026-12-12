@@ -19,6 +19,7 @@ from agent_toolkit._atk import (
     config_stage_models,
     config_usage,
     config_verify,
+    payg_remote,
 )
 from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk import help_text as _atk_help
@@ -467,6 +468,8 @@ def build_parser(config: argparse.ArgumentParser) -> None:
     _atk_help.add_command(sub, "list", **_atk_help.HELP["atk config list"])
     for name in ("snapshot", "update"):
         parser = _atk_help.add_command(sub, name, **_atk_help.HELP[f"atk config {name}"])
+        if name == "update":
+            parser.add_argument("--wallet-rpc", action="store_true", help=argparse.SUPPRESS)
         if name == "snapshot":
             parser.add_argument("--read-only", action="store_true", help="設定を変更または保存せずに読み取る。")
             parser.add_argument("--observe-model-catalog", action="store_true", help="実行系が返すモデル候補を取得する。")
@@ -528,6 +531,9 @@ def dispatch(
             payload = json.load(sys.stdin.buffer)
             if not isinstance(payload, dict):
                 raise ValueError("標準入力に設定操作のJSONオブジェクトを指定してください")
+            if getattr(args, "wallet_rpc", False):
+                print(json.dumps(payg_remote.dispatch(payload)))
+                return 0
             try:
                 config_screen.update_settings(payload)
                 _outcome.report_success("設定操作を適用した")

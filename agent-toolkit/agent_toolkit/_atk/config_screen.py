@@ -115,6 +115,7 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
         "repositories": json.loads(repositories) if isinstance(repositories, str) else {},
         "repository_scopes": _repository_scopes(),
         "migration_notices": config_local_migration.notices(),
+        "payg_protocol": 1,
         "payg_budget": {
             engine: payg_budget_status(engine, include_usage_when_disabled=True, include_peers=False).to_json()
             for engine in ("claude", "codex")

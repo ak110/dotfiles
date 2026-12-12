@@ -32,17 +32,19 @@ def store_path() -> pathlib.Path:
     return state_paths.state_dir() / "payg-peers.json"
 
 
-def _read_store() -> dict[str, Any]:
+def _read_store() -> dict[str, Any] | None:
     try:
         value = json.loads(store_path().read_text(encoding="utf-8"))
-    except OSError, ValueError:
+    except FileNotFoundError:
         return {}
-    return value if isinstance(value, dict) else {}
+    except OSError, ValueError:
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def stored_peers(engine: str, account: str, week_start: str) -> dict[str, payg_budget.PeerUsage]:
     """最後に取得できた同じアカウント名の端末の値を、今週分だけ返す。 pyfltr: allow-comment"""
-    accounts = _read_store().get(engine)
+    accounts = (_read_store() or {}).get(engine)
     entries = accounts.get(account) if isinstance(accounts, dict) else None
     peers: dict[str, payg_budget.PeerUsage] = {}
     if not isinstance(entries, dict):
@@ -109,7 +111,7 @@ def _save(
     with path.with_suffix(".lock").open("a+", encoding="utf-8") as lock:
         acquire_lock(lock)
         try:
-            state = _read_store()
+            state = _read_store() or {}
             if fetched:
                 _remember(engine, account, tuple(peer.host for peer in fetched))
             accounts = state.setdefault(engine, {})
@@ -165,6 +167,7 @@ def _peer_usage(host: str, engine: str, account: str, week_start: str) -> payg_b
         budget_usd=None if unlimited else float(limit),
         unlimited=unlimited,
         fetched_at=time.time(),
+        wallet_protocol=snapshot.get("payg_protocol") == 1,
     )
 
 
@@ -198,7 +201,7 @@ def peer_usage(
                 else:
                     left.append((host, peer))
     # pyfltr: allow-comment 保存できなくても今回取得できた値で判定できるため、判定は止めない。次の取得で保存し直す。
-    with contextlib.suppress(OSError, sqlite3.Error):
+    with contextlib.suppress(OSError, ValueError, sqlite3.Error):
         _save(engine, account, week_start, fetched, tuple(left))
     stored = stored_peers(engine, account, week_start) if failures else {}
     peers = [*fetched, *(stored[host] for host in failures if host in stored)]
@@ -214,20 +217,35 @@ def shared_status(
     """アカウント名を設定した判定へ、同じ名前の端末の使用額と週次上限を合わせる。 pyfltr: allow-comment"""
     if not status.account or status.budget_usd == 0.0:
         return status
+    peers = []
     if hosts:
         peers, missing = peer_usage(status.engine, status.account, status.week_start.isoformat(), hosts, refresh=refresh)
         status = payg_budget.with_peers(status, peers, missing)
-    accounts = _read_store().get(status.engine, {})
+    stored = _read_store()
+    accounts = (stored or {}).get(status.engine, {})
     entries = accounts.get(status.account, {}) if isinstance(accounts, dict) else None
     if not isinstance(entries, dict):
         return dataclasses.replace(status, shared_unresolved=True)
     observed = tuple(host for host, entry in entries.items() if _shared_before(entry))
     try:
+        if stored is None:
+            with usage_observation.allocation_database(store_path().parent, write=False) as db:
+                if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_members'").fetchone():
+                    return dataclasses.replace(status, shared_unresolved=True)
         known = _remember(status.engine, status.account, ())
         if set(observed) - known:
             known = _remember(status.engine, status.account, observed)
-    except OSError, sqlite3.Error:
+    except OSError, ValueError, sqlite3.Error:
         return dataclasses.replace(status, shared_unresolved=True)
+    if (
+        stored is not None
+        and known
+        and known == set(status.shared_hosts)
+        and not status.missing_hosts
+        and not status.stale_hosts
+        and all(peer.wallet_protocol for peer in peers)
+    ):
+        return dataclasses.replace(status, wallet_protocol=True)
     if known:
         return dataclasses.replace(status, shared_unresolved=True)
     return status

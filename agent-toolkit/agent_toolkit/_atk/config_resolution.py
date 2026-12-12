@@ -7,7 +7,7 @@ import sqlite3
 import time
 from collections.abc import Generator, Mapping
 
-from agent_toolkit._atk import config_settings, payg_peers
+from agent_toolkit._atk import config_settings, payg_peers, payg_remote
 from agent_toolkit._common import (
     codex_models,
     env_values,
@@ -87,6 +87,7 @@ def open_payg_turn(
     """
     return payg_spending.default().open(
         payg_budget_status(engine, refresh_peers=True),
+        reserve_shared=payg_remote.reserve,
         codex_payg_provider=resolve_mutable_setting("codex_payg_provider"),
         launch=launch,
         turn=turn,

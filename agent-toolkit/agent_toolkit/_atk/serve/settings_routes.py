@@ -277,6 +277,16 @@ def run_remote_atk(host: str, operation: str, *, timeout: int) -> subprocess.Com
     return runner(host, operation, None, timeout=timeout)
 
 
+def wallet_rpc(host: str, payload: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    if host not in _remote_hosts():
+        raise ValueError("共有財布の接続先が登録されていない")
+    runner = _ssh if _posix_runner(host) else _ssh_unelevated
+    result = runner(host, "atk config update --wallet-rpc", payload, timeout=90)
+    if result.returncode or not isinstance(response := json.loads(result.stdout), dict):
+        raise ValueError("共有財布の応答を確認できない")
+    return response
+
+
 def _remote_snapshot(
     host: str, *, read_only: bool = False, observe_usage: bool = False
 ) -> tuple[dict[str, typing.Any], _ConfigRunner]:

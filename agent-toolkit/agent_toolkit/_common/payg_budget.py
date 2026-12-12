@@ -44,6 +44,7 @@ class PeerUsage:
     unlimited: bool
     fetched_at: float
     stale: bool = False
+    wallet_protocol: bool = False
 
     @property
     def setting(self) -> str:
@@ -68,6 +69,7 @@ class PaygBudgetStatus:
     reserved_usd: float = 0.0
     margin_usd: float = 0.0
     shared_unresolved: bool = False
+    wallet_protocol: bool = False
 
     @property
     def requires_shared_authority(self) -> bool:
