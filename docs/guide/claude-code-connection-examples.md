@@ -34,6 +34,8 @@ atk config set codex_payg_weekly_budget_usd 0
 
 Claudeは`claude_credits_env`、Codexは`codex_credits_provider`を登録し、従量課金予算は`0`にする。
 クレジットを使うために別の許可を設定する必要はない。
+次の例ではCodexの接続だけを登録し、週予算は両製品とも0にする。
+Claudeの専用接続は別に登録する。
 
 ```bash
 atk config set codex_credits_provider my-credits

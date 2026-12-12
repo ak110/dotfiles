@@ -227,7 +227,7 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
 
 設定のキーと対応する工程は`agent-toolkit:delegate/references/model-settings.md`にある。
 
-`model_type`は工程名か候補列で、工程名は期間配分の候補列か初回候補を使う。
+`model_type`は工程名か候補列で、工程名では環境変数、一時指定、端末の設定、期間配分の判断、初回候補の順に使う。
 候補列の形式、省略時の工程、直接指定と上書きの受理条件は`start`の`model_type`の説明にある。
 
 1. 既存のCLI・API・標準コマンドで済まない部分（本スキルの「要否判定」）にだけ工程を当てる。
@@ -252,7 +252,7 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
 5. `Agent`ツールで代わりに起動するときは、直前の`atk config usage --json`で確認した対象工程の最初の`claude:`候補を接尾辞（`[1m]`など）を除いて`Agent`の列挙値へ写し、`claude:`候補がないか写せなければ未完了として返す（定義側でモデルを固定した委譲先は上書きしない）。
    会話のホストと委譲先が同じ利用上限を共有するかは前提にせず、`Agent`の起動の結果で判断する。
    `Agent`も上限で失敗したら、待つ理由にせず未完了として返す。
-6. 起動応答の`launch_identity`が期待の先頭（役割とユーザー指定を適用した候補）と異なれば、`launch_preference`の`preferred`が期待の先頭と一致し`reason`に根拠があるときだけ理由の確認できた代替とし、他は理由不明の不一致とする。
+6. 起動応答の`launch_identity`が期待の先頭（役割、明示指定、端末の設定を反映した候補）と異なれば、`launch_preference`の`preferred`が期待の先頭と一致し`reason`に根拠があるときだけ理由の確認できた代替とし、他は理由不明の不一致とする。
    終了の`wait`で`model_type`、engine、model、effortをWIの指定値と比べる。
 
 ### 利用枠の回復と優先候補への引き継ぎ
@@ -300,7 +300,8 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
    `next_review_at`は次の回復・失効・締切と30分後の早い方にする。
    版が変われば取り直し、古い判断を再送しない。
    作業中のturnは中断しない。
-   見直し後の起動で`launch_identity`と判断を照合する。
+   見直し担当は保存応答を確かめて終える。
+   次に委譲する担当が、明示指定や端末の設定を反映した候補と起動応答の`launch_identity`を照合する。
 
 着手済みの作業を止めると使った枠と時間が無駄になり、追加消費が見込みを大きく変えない場合だけ、理由を付けて`claude_quota_override`を渡す。
 新しいレーンや作業のためには使わない。

@@ -90,7 +90,7 @@ def model_rejection(error: Mapping[str, Any]) -> str | None:
     for field in ("message", "stderr"):
         message = str(error.get(field) or "")
         if re.search(
-            r"\b(?:model_not_found|(?:unknown|invalid|unsupported) model(?: ID)?(?:[: ]|$)|"
+            r"\b(?:model_not_found|(?:unknown|invalid|unsupported) model(?: ID)?(?:\s*:|$)|"
             r"models?[/ :]+[\w.\[\]-]+ (?:is )?(?:not found|not supported|does not exist)|"
             r"not_found_error.{0,80}model:\s*[\w-]+)",
             message,

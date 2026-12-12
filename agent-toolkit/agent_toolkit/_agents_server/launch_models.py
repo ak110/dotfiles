@@ -105,12 +105,14 @@ class LaunchModels:
     explicit: bool
     configured: bool = False
     replace: bool = False
+    user_selected: bool = False
 
     def inspect_candidates(self, candidates: list[ModelCandidate], launch_kind: str) -> None:
         if self.stage not in config_settings.MODEL_TYPES:
             return
         value, origin = config_resolution.stage_model_candidates(self.stage, launch_kind=launch_kind)
         self.configured = set(config.parse_stage_model_candidates(value)) == set(candidates)
+        self.user_selected = self.configured and not self.explicit and origin == "user"
         self.replace = (
             self.configured
             and not self.explicit

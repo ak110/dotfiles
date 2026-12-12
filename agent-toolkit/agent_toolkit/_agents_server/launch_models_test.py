@@ -190,3 +190,44 @@ async def test_rejected_claude_uses_next_default_before_other_product(monkeypatc
             result = await owner.start("execute", "調査", str(tmp_path))
             assert result["model"] == "sonnet[1m]"
         assert [call[0] for call in backend.start_calls] == ["opus[1m]", "sonnet[1m]", "sonnet[1m]"]
+
+
+@pytest.mark.parametrize("field", ["message", "stderr"])
+def test_missing_effort_is_not_model_rejection(field):
+    message = 'invalid model selection (--model "gemini-3.8-flash" --effort ""): --model gemini-3.8-flash requires --effort'
+    assert engine_availability.model_rejection({field: message}) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("first", ["agy:gemini-4-neon/medium", "claude:missing/medium"])
+async def test_exhausted_host_override_uses_decision_on_same_start(tmp_path, monkeypatch, first):
+    from agent_toolkit._atk import config
+
+    config.save_mutable_settings({"execute_models": first})
+    decision = "agy:gemini-4-hydrogen/medium"
+    monkeypatch.setattr(config_resolution, "_allocated_stage_candidates", lambda *_: decision)
+    monkeypatch.setattr(config_stage_models.effort, "fetch_agy_models", lambda: {"gemini-4-hydrogen": ["medium"]})
+    assert config_resolution.stage_model_candidates("execute") == (first, "user")
+    async with manager.AgentsServerManager() as owner:
+        agy = FakeBackend(owner.sessions, "agy")
+        _install_backend(owner, "agy", agy)
+        error = {"apiErrorStatus": 404, "message": "not_found_error: model: missing"}
+        _install_backend(owner, "claude", UnavailableStartBackend(owner.sessions, "claude", error))
+        result = await owner.start("execute", "調査", str(tmp_path))
+        assert result["model"] == "gemini-4-hydrogen"
+        assert config_resolution.stage_model_candidates("execute") == (decision, "decision")
+        assert len(agy.start_calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_effort_error_at_start_does_not_exclude_model(tmp_path):
+    class Backend(FakeBackend):
+        async def start(self, *args, **kwargs):
+            raise ValueError('invalid model selection (--model "gemini-3.8-flash" --effort ""): requires --effort')
+
+    async with manager.AgentsServerManager() as owner:
+        _install_backend(owner, "agy", Backend(owner.sessions, "agy"))
+        _install_backend(owner, "claude", FakeBackend(owner.sessions, "claude"))
+        result = await owner.start("agy:gemini-3.8-flash/medium,claude:sonnet/medium", "調査", str(tmp_path))
+        assert result["engine"] == "claude"
+        assert not unavailable_candidates.rejected_models(model_catalog.scope("agy"))
