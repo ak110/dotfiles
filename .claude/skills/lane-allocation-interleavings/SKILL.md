@@ -1,5 +1,5 @@
 ---
-verified-digest: 664fcaad5c3f65c66c336aa09789e4720cb11c970fd67a2e07901f5a4c71eceb
+verified-digest: 12a668fa7a37422aa548b47b0fdc32a36cf2a34727bb600306d97d335b1b3014
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -34,7 +34,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 ```
 
 - 変数がないときは全シナリオが`skip`になる。
-  全9シナリオは計50通りで約16秒（2026年12月10日、Linux、1つのプロセス）かかり、シナリオごとに実Gitの作業ツリーを作り直すため、通常の試験のCPU警告ライン（1試験0.5秒）を超える。
+  全10シナリオは計56通りで約27秒（2026年12月12日、Linux、1つのプロセス）かかり、シナリオごとに実Gitの作業ツリーを作り直すため、通常の試験のCPU警告ライン（1試験0.5秒）を超える。
 - 環境変数で実行される重いシナリオは、試験ファイルの指定（`agent-toolkit/agent_toolkit/_testing/exhaustive_marks.py`）で試験全体の打ち切りを外し、CPU上限を列挙の量に見合う値へ上げる。
   ホストの負荷で所要が延びても、上のコマンドとプロジェクトの既定の起動（`uv run --frozen pytest -n0 <試験ファイル>`に環境変数を付ける形）のどちらでも打ち切りで落ちない。
   ハングは手順ごとの上限（`step_timeout`、60秒）で検出する。
@@ -70,7 +70,7 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 | 性質2: 新しい配置の番号は上限以内で、空きがあればどれかの作成は成功する | 上限外の番号のレーンが増え、資源とレビューの枠を超える。空きがあるのにすべて拒否すれば処理が止まる | `limit`、`same-wi` |
 | 性質3: 準備を終えた枠のうち、割当の全WIの処置を確かめていない枠を回収しない（準備未完了の枠は変更がないときだけ回収する）。最終化の後は、今の採否が確定したWIと、返却の記録の後に着手し直していないinboxのWIを処置済みに数えるが、その枠も未commit・未追跡の変更があれば回収しない。作成・再利用が成功した主体の作業ツリーと未commitの変更が、成果の統合前に消えず、未統合のcommitがどのbranchからも辿れなくならない | 引き継いだ担当の作業場と成果が失われる | `reuse-vs-delete`、`partial-reuse-vs-delete`、`returned-reuse-vs-delete` |
 | 性質4: 統合と回収のどの順序でも、レーンの成果のcommitが統合先かレーンのbranchから辿れ、統合が成功したら統合先が成果を含む | 統合途中の回収で成果が失われる | `integrate-vs-delete` |
-| 性質5: 作った会話が終わっても、使い終えた枠は他の会話の回収で解放される。割当のWIを別の会話が処理中（リースを持つprocessing）なら回収しない | 枠が誰にも回収されずに番号を占め続ける。処理中の作業場が消える | `handover`、`handover-leased` |
+| 性質5: 作った会話が終わっても、使い終えた枠は他の会話の回収で解放される。割当のWIを別の会話が処理中（リースを持つprocessing）なら回収しない | 枠が誰にも回収されずに番号を占め続ける。処理中の作業場が消える | `handover`、`handover-early`、`handover-leased` |
 | 停止: どの順序でも、すべての主体が例外も待ち続けもせずに終わる（CLIが終了2で報告する失敗は結果として扱う） | 作成・統合・回収がロック待ちで止まる | すべて |
 
 性質の文面の独立した確認は、この検査を作った担当と別の実行レビュー担当が行った（2026年12月7日、round 1）。
@@ -116,8 +116,9 @@ WIの採否・差し戻し・着手（private-notesの更新）と回収を並�
 | `same-wi`（上限2） | A: `lane-<X>`を`--wi X`、B: `lane-<Y>`を`--wi Y --wi X`で作成 | 6通り | どちらか一方だけが作成 |
 | `reuse-vs-delete` | 開始HEADのままの`lane-<X>`（Aが作成、WIは未処置）を、Aが同じ割当識別子で再利用して未commitの変更を書いてcommitし、Bが回収 | 7通り | 再利用・commit・保持 7通り |
 | `partial-reuse-vs-delete` | `--wi X --wi Y`の`lane-<X>`で、Xだけを統合・最終化した枠を、Aが再利用して未commitの変更を書いてcommitし、Bが回収 | 7通り | 再利用・commit・保持 7通り |
-| `handover` | Aが作り全WIを統合・最終化した`lane-<X>`を、BとCが並行して回収 | 6通り | どちらか一方だけが回収 |
-| `handover-leased` | 同上で、XのリースをAが持つ | 6通り | 両方とも保持 |
+| `handover` | Aが作り全WIを統合・最終化した`lane-<X>`を、BとCが並行して通常回収 | 6通り | どちらか一方だけが回収 |
+| `handover-early` | 同上で、BとCが送信の引き渡し後に早期回収 | 6通り | どちらか一方だけが回収 |
+| `handover-leased` | `handover`と同じ通常回収で、XのリースをAが持つ | 6通り | 両方とも保持 |
 | `integrate-vs-delete` | commitを持つ`lane-<X>`を、Aが統合し、Bが回収 | 3通り | 統合の後の回収 2通り、回収の判定が先で保持 1通り |
 | `failed-reuse-vs-create` | `--wi X --wi Y`でXだけを統合・最終化し、branchが統合先より先行した`lane-<X>`を、Aが`--wi Z`で再開して早送りで失敗し、Bが`lane-<Y>`を`--wi Z`で作成 | 4通り | Aは拒否、Bの作成 3通り、Aが先に保存したZのためBも拒否 1通り（Aの失敗後の再実行で作成できる） |
 | `returned-reuse-vs-delete` | `--wi X --wi Y`でXだけを統合・最終化し、Yを成果なしで返した（返却の記録があるinbox）`lane-<X>`を、Aが再利用して未commitの変更を書いてcommitし、Bが回収 | 7通り | 再利用・commit・保持 6通り、回収の後にAが新しく作成 1通り |
@@ -128,6 +129,9 @@ WIの採否・差し戻し・着手（private-notesの更新）と回収を並�
 
 - 既知の誤り（持ち主を作った会話のIDで判定する、2026年12月7日の作り直しの前の版）: `AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT=conversation-owner`で、`handover`が性質5に反した（BもCも回収できない）。
   変異は`lane_records.processing_wis`を、操作する会話が作った会話と違えば保持の理由を返す形へ差し替える。
+  2026年12月12日に早期回収を加えた後は全10シナリオ（56通り）で違反なし。
+  同じ変異で`handover-early`は6通りとも両者が保持し、性質5に反した。
+  送信と引き渡しは成立を前提とし、除去直前の書き込みは`lane_early_cleanup_test.py`で確かめる。
 - `lane_create._require_unshared_wis`の呼び出しを新しい登録の経路から外す: `same-wi`が性質1に反した（両方が作成）。
 - `lane_create._restore_wis`で保存前のWIへ戻す保存を外す（2026年12月8日）: `failed-reuse-vs-create`が性質1に反した（失敗したAの割当にZが残った）。
 - `lane_create._free_slot`の探索を上限+1まで広げる: `limit`が性質2に反した（`lane-02`へ配置）。
