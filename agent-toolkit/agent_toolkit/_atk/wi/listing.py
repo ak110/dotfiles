@@ -80,6 +80,7 @@ from agent_toolkit._atk.wi.listing_candidates import (
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._atk.wi.repo import resolve_local_worktree, resolve_repo_id
 from agent_toolkit._atk.wi.sections import summary_record
+from agent_toolkit._common import display_time
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_layout import DATED_NAME
@@ -128,7 +129,7 @@ class OwnerView:
             "host": holder.host,
             "status": str(status),
             "session": holder.session,
-            "acquired": holder.acquired.isoformat(timespec="seconds"),
+            "acquired": holder.acquired.astimezone().isoformat(timespec="seconds"),
             "elapsed_seconds": max(int((self.now - holder.acquired).total_seconds()), 0),
         }
 
@@ -218,7 +219,7 @@ def print_entries(
             if branch is not None:
                 reason_suffix = f" target_branch={branch}{reason_suffix}"
             if reason == "cooldown-until":
-                cooldown_until = dict(readiness.cooldown_values)[path.name]
+                cooldown_until = display_time.local_iso(dict(readiness.cooldown_values)[path.name])
                 reason_suffix += f" cooldown_until={cooldown_until} {_cooldown_basis(parsed[0] if parsed is not None else {})}"
             if state == WI_STATE_PROCESSING and parsed is not None:
                 reason_suffix += _owner_suffix(view, path.name, parsed[0])
@@ -270,7 +271,9 @@ def _print_json_entries(
             "source": parse_source(text),
             "has_merge_branch": entry_type == WI_TYPE_AWI and has_merge_branch(metadata),
             "merge_branch": _wi_filters.merge_branch(entry_type, metadata),
-            "cooldown_until": _json_text(metadata.get("cooldown_until")),
+            "cooldown_until": display_time.local_iso(deadline)
+            if (deadline := _json_text(metadata.get("cooldown_until"))) is not None
+            else None,
             "cooldown_reason": _json_text(metadata.get(WI_COOLDOWN_REASON_KEY)),
             "cooldown_recheck": _waits.recheck_count(dict(metadata)) if WI_COOLDOWN_RECHECK_KEY in metadata else None,
             "owner": view.describe(path.name, metadata) if state == WI_STATE_PROCESSING else None,

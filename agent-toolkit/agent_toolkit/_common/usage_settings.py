@@ -54,7 +54,19 @@ def deadline(value: str) -> float:
     return parsed.timestamp()
 
 
-TEMPORARY_KEYS = frozenset({"claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd", "claude_code_mode"})
+MODEL_TYPES = ("orchestrate", "execute", "review", "review_fast", "chores", "chores_fast", "write")
+STAGE_MODEL_KEYS = tuple(f"{stage}_models" for stage in MODEL_TYPES)
+
+
+TEMPORARY_KEYS = frozenset(
+    {
+        *STAGE_MODEL_KEYS,
+        "claude_payg_weekly_budget_usd",
+        "codex_payg_weekly_budget_usd",
+        "gemini_payg_weekly_budget_usd",
+        "claude_code_mode",
+    }
+)
 
 
 def temporary_values(state: dict[str, Any]) -> dict[str, str]:

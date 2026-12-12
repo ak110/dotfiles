@@ -34,9 +34,7 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.usage_settings import deadline, read_metadata, read_settings, settings_path, temporary_settings
 lazy from agent_toolkit._atk import usage_control
 
-MODEL_ORDER_POLICY = (
-    "工程別の候補は期間配分の判断が許可・予算の範囲で選び、判断がない工程は移行時の初回候補を使う。候補は示した順に試す。"
-)
+MODEL_ORDER_POLICY = "上書きのない工程は期間配分の判断に任せ、判断がなければ移行時の初回候補を使う。"
 _OTHER_CANDIDATES = "工程の他の候補と予算内の従量課金による起動は止めない"
 
 
@@ -76,9 +74,11 @@ def update_temporary(
     key: str | None, value: str | None, until: str | None, *, keep_until: bool = False
 ) -> tuple[str | None, tuple[str, ...]] | None:
     if key is not None:
+        if key in config_settings.RETIRED_PERMISSIONS:
+            raise ValueError(config_settings.PERMISSION_GUIDANCE)
         if key in config_settings.MODEL_DEFAULTS:
             raise ActionableError(
-                f"{key}は一時指定の対象外。{config_settings.STAGE_MODEL_GUIDANCE}",
+                f"{key}は一時指定の対象外。代わりに{key}sを指定してください。{config_settings.STAGE_MODEL_GUIDANCE}",
                 next_action="`atk config usage`で現在の候補を確認する",
             )
         if not allowed_temporary_key(key):
@@ -88,6 +88,8 @@ def update_temporary(
             )
         if value is not None:
             try:
+                if key in usage_settings.STAGE_MODEL_KEYS and not value:
+                    raise ValueError("候補を1つ以上指定してください")
                 config_settings.validate_mutable_setting(key, value)
             except ValueError as error:
                 raise ActionableError(
@@ -323,7 +325,6 @@ USAGE_METADATA_FIELDS = {
         "rateLimitReachedType",
         "credits",
         "reset_available_count",
-        "reset_credit_details",
     ),
 }
 
@@ -428,12 +429,6 @@ def usage_display_snapshot(observed: dict[str, Any], state: dict[str, Any]) -> d
         },
         "report_fetch": report_fetch(claude_account),
         "account_settings": account_settings_view(profiles),
-        "allocation": usage_control.projection(),
-        "stage_models": stage_models_view(),
-        "codex_fast_start": fast_start_snapshot(),
-        "unmoved_account_settings": [
-            {"key": key, "value": value} for key, value in config_resolution.legacy_account_settings().items()
-        ],
     }
     if state.get("refresh_context") == usage_settings.context_id():
         result.update(last_refresh_at=state.get("last_refresh_at"), refresh_failures=state.get("refresh_failures", []))
@@ -446,20 +441,30 @@ def build_parser(sub: Any) -> None:
         "usage",
         **help_text.HELP["atk config usage"],
     )
+    usage.add_argument("--json", action="store_true", help="詳細をJSONで表示する")
+    usage.add_argument("--refresh", action="store_true", help="両エンジンの利用枠を更新してから表示する")
     usage.add_argument(
         "--allocation",
-        choices=("snapshot", "claim", "commit"),
-        help="内部用。期間配分を読み取る、見直しを引き受ける、または判断を保存する",
+        "--work-revision",
+        "--decision-file",
+        dest="removed_allocation",
+        nargs="?",
+        const="",
+        help=argparse.SUPPRESS,
     )
-    usage.add_argument("--work-revision", help="claim用。締切・優先度・見込みを変えた仕事の版。変化がなければ省略")
-    usage.add_argument(
+    allocation = help_text.add_command(sub, "allocation", **help_text.HELP["atk config allocation"])
+    allocation.add_argument(
+        "action",
+        choices=("snapshot", "claim", "commit"),
+        help="snapshotは読み取りのみ。claimは見直しの所有を取り、commitは判断を保存する",
+    )
+    allocation.add_argument("--work-revision", help="claim用。締切・優先度・見込みを変えた仕事の版。変化がなければ省略")
+    allocation.add_argument(
         "--decision-file",
         type=pathlib.Path,
         help="commit用のJSON。claimの応答のsubmission_schemaに従い、受け取ったclaimをそのままdecisionと組にする。"
         "next_review_atは現在より後、30分以内のUnix時刻（秒）",
     )
-    usage.add_argument("--json", action="store_true", help="詳細をJSONで表示する")
-    usage.add_argument("--refresh", action="store_true", help="両エンジンの利用枠を更新してから表示する")
     temporary = help_text.add_command(
         sub,
         "temporary",
@@ -471,7 +476,7 @@ def build_parser(sub: Any) -> None:
         "set",
         **help_text.HELP["atk config temporary set"],
     )
-    set_.add_argument("key", help="一時指定する工程モデル・接続使用順・速度・待機方針の設定キー")
+    set_.add_argument("key", help="一時指定する工程別モデル（execute_modelsなど）・週予算・Code Modeの設定キー")
     set_.add_argument("value", help="通常設定と同じ書式の設定値")
     set_.add_argument("--until", help="タイムゾーンを含む期限。省略時は明示解除まで")
     clear = help_text.add_command(
@@ -641,22 +646,29 @@ def dispatch(
     resolve: Callable[..., str],
     refresh: Callable[..., None] | None,
 ) -> None:
-    work_revision = getattr(args, "work_revision", None)
-    if work_revision is not None and (getattr(args, "allocation", None) != "claim" or not work_revision.strip()):
-        raise ValueError("--work-revisionには配分のclaimで仕事の版を指定してください")
-    if action := getattr(args, "allocation", None):
-        if args.refresh or (action == "commit") != (args.decision_file is not None):
-            raise ValueError("配分操作に--refreshは指定できません。commitだけに--decision-fileを指定してください")
+    if args.config_subcommand == "usage" and args.removed_allocation is not None:
+        raise ActionableError(
+            "期間配分の操作はatk config allocationへ移りました",
+            next_action="読み取りにはatk config allocation snapshotを使い、変更する前にatk config allocation --helpを確認する",
+        )
+    if args.config_subcommand == "allocation":
+        if args.work_revision is not None and (args.action != "claim" or not args.work_revision.strip()):
+            raise ActionableError(
+                "--work-revisionには配分のclaimで仕事の版を指定してください",
+                next_action="atk config allocation --helpで引数を確認する",
+            )
+        if (args.action == "commit") != (args.decision_file is not None):
+            raise ActionableError(
+                "commitだけに--decision-fileを指定してください", next_action="atk config allocation --helpで引数を確認する"
+            )
         try:
-            result = usage_control.review(action, args.decision_file, work_revision=work_revision)
+            result = usage_control.review(args.action, args.decision_file, work_revision=args.work_revision)
         except (ValueError, OSError) as error:
             raise ActionableError(
-                str(error), next_action="atk config usage --allocation snapshotで前提を確認し、最新のclaimで見直す"
+                str(error), next_action="atk config allocation snapshotで前提を確認し、最新のclaimで見直す"
             ) from error
         print(json.dumps(result, ensure_ascii=False))
         return
-    if getattr(args, "decision_file", None) is not None:
-        raise ValueError("--decision-fileは--allocation commitに指定してください")
     if args.config_subcommand == "temporary":
         change = None
         if args.temporary_action == "set":
@@ -738,6 +750,8 @@ def dispatch(
                 )
             else:
                 print(f"{label}: 禁止（0）")
+            if budget.reason:
+                print(f"  {budget.reason}")
             for line in payg_share_lines(budget):
                 print(f"  {line}")
         for engine in config_resolution.INITIAL_LIMIT_POLICIES:

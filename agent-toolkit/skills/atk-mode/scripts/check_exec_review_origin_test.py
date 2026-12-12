@@ -216,6 +216,11 @@ def test_review_binds_verdict_zero_to_the_original(tmp_path: pathlib.Path, capsy
         ("not-achieved", "原文要求1: 重複または未達"),
         ("outside-record", "正式な返却と同じディレクトリ"),
         ("local-fixed", ""),
+        ("proof-only", ""),
+        ("proof-no-marker", "記録補完"),
+        ("proof-unmet", "根拠不足"),
+        ("proof-stale", "最新の実行レビュー"),
+        ("proof-wrong-scope", "不足 1件"),
         ("local-reused-first", ""),
         ("local-reused-repeat", "前のラウンドの再確認待ち"),
         ("local-no-evidence", "完成条件1: 未達"),
@@ -241,6 +246,7 @@ def test_review_condition_binding(
         "unexpected-path",
         "outside-record",
         "local-wrong-scope",
+        "proof-wrong-scope",
     }:
         pytest.skip("固定対象を照合する場合だけ対象一覧を必要とする")
     name = "20261128-232501-001.md"
@@ -270,6 +276,7 @@ def test_review_condition_binding(
     scope.write_text(
         {
             "missing-path": "features/a.md\n",
+            "proof-wrong-scope": "features/a.md\n",
             "local-wrong-scope": "features/a.md\n",
             "duplicate-path": targets + "features/a.md\n",
             "unexpected-path": targets + "features/c.md\n",
@@ -284,9 +291,9 @@ def test_review_condition_binding(
         condition = ""
     elif case == "condition-duplicate":
         condition *= 2
-    elif case == "supplement-failed" or case.startswith("local-"):
+    elif case in {"supplement-failed", "proof-unmet"} or case.startswith("local-"):
         condition = f"{name} 完成条件1: 未達 — 根拠: 動作未達\n"
-    elif case == "supplement-unsupported":
+    elif case == "supplement-unsupported" or case.startswith("proof-"):
         condition = f"{name} 完成条件1: 根拠不足 — 根拠: 観測なし\n"
     elif case == "supplement-unknown":
         condition += f"{name} 完成条件2: 達成 — 根拠: 受入操作\n"
@@ -319,8 +326,9 @@ def test_review_condition_binding(
             arguments.extend(["--scope", name, str(expected)])
     if case == "pending-observation":
         arguments.append("--pending-observation")
-    if case.startswith("local-") and case != "local-no-evidence":
-        adoption_head = "b" * 40
+    proof = case.startswith("proof-")
+    if proof or (case.startswith("local-") and case != "local-no-evidence"):
+        adoption_head = head if proof else "b" * 40
         recorded_head = "c" * 40 if case == "local-other-head" else adoption_head
         log_head = "c" * 40 if case == "local-other-log-head" else adoption_head
         log = tmp_path / "verification.md"
@@ -330,10 +338,13 @@ def test_review_condition_binding(
         finding = tmp_path / "findings.tsv"
         row = "2" if case == "local-other-condition" else "1"
         wi = "20261128-232501-002.md" if case == "local-other-wi" else name
-        response = f"受理した完成条件: {wi} 完成条件{row} @ {recorded_head} — {log}"
+        marker = " 記録補完" if proof and case != "proof-no-marker" else ""
+        response = f"受理した完成条件: {wi} 完成条件{row}{marker} @ {recorded_head} — {log}"
         number = "2" if case.startswith("local-reused-") else "1"
         records = [["1", "exec-review", "旧指摘", "別件の初回", "仕様", "不要判定により終了", ""]] if number == "2" else []
         records.append([number, "exec-review", "対象2件", "片方で機能が使えない", "仕様", response, ""])
+        if case == "proof-stale":
+            records.append(["2", "exec-review", "再確認", "別件", "仕様", "確認済み", ""])
         finding.write_text(
             "".join("\t".join(json.dumps(cell, ensure_ascii=False) for cell in fields) + "\n" for fields in records),
             encoding="utf-8",
@@ -345,7 +356,7 @@ def test_review_condition_binding(
     assert code == int(bool(diagnosis)), output.err
     assert diagnosis in output.err
     assert ("固定した元の対象" in output.out) == (
-        fixed_scope and case in {"actual", "pending-observation", "local-fixed", "local-reused-first"}
+        fixed_scope and case in {"actual", "pending-observation", "local-fixed", "local-reused-first", "proof-only"}
     )
     assert report.read_bytes() == original_report
 

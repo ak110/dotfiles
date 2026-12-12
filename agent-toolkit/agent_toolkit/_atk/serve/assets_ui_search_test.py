@@ -216,6 +216,7 @@ fetchHandler = async url => ({ok: true, status: 200, json: async () => url.inclu
      pagination: {page: Number(new URL(url, 'http://localhost').searchParams.get('page')) || 1,
        page_count: 2, page_size: 100, total_count: 101}, warnings: []}
 });
+replaceOptions(elements['target-filter'], ['missing/repo'], 'all', repositoryOptionNames);
 elements['search-input'].value = 'keyword';
 for (const [id, value] of Object.entries({
   'kind-filter': 'uwi', 'state-filter': 'adopted', 'period-filter': '8w', 'answer-filter': 'yes',
@@ -263,6 +264,7 @@ def test_assets_each_filter_enters_search_without_changing_other_manual_values()
     result = _run_node_ui(
         """
 bindEvents();
+replaceOptions(elements['target-filter'], ['chosen/repo'], 'all', repositoryOptionNames);
 const values = {'kind-filter': 'awi', 'state-filter': 'adopted', 'period-filter': '4w',
   'answer-filter': 'yes', 'target-filter': 'chosen/repo', 'source-filter': 'human',
   'merge-pending-filter': 'yes', 'cooldown-filter': 'yes'};

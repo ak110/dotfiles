@@ -6,6 +6,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk.wi.batch import parse_show_batch
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common import display_time
 from agent_toolkit._common import wi_show_attachments as show_attachments
 from agent_toolkit._plan import review_contract
 from agent_toolkit._testing.atk_support import _make_subprocess_fake
@@ -121,7 +122,11 @@ def test_show_history_is_separate_from_the_original(
     if selection == (_NAME,):
         assert review_contract.normalize_wi_original(out, _NAME) == stored
     expanded = _show(tmp_path, capsys, *selection, "--history")
-    assert expanded.index("現在の本文") < expanded.index("2026-12-12T08:00:00+00:00") < expanded.index("## 追記: 過去の記録0")
+    assert (
+        expanded.index("現在の本文")
+        < expanded.index(display_time.format_display_iso("2026-12-12T08:00:00+00:00", seconds=True))
+        < expanded.index("## 追記: 過去の記録0")
+    )
     assert expanded.count("過去の記録") == count
     assert "（--historyで表示）" not in expanded
 

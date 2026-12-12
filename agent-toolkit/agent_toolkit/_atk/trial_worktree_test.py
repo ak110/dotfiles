@@ -932,3 +932,64 @@ def test_cli_exception_has_only_diagnostic(arguments, message, capsys):
         atk.main(["trial-worktree", *arguments])
     captured = capsys.readouterr()
     assert captured.out == "" and captured.err == message + "\n"
+
+
+@pytest.mark.parametrize("changed", [None, "file", "empty"])
+def test_consumed_trial_rechecks_disposal_after_git_unlock(repo, changed):
+    trial = trial_worktree.create(repo, _target(), branch=True, hold=True)
+    (trial.path / "tracked.txt").write_text("試行", encoding="utf-8")
+    git_repository.commit_all(trial.path, "合成")
+    note = trial.path / "note"
+    note.write_text("処分してよい", encoding="utf-8")
+    git_repository.run_git(repo, "worktree", "lock", str(trial.path))
+    result = trial_worktree.finish(trial.id, consumed=True, discard=True, expected_path=trial.path)
+    assert not result.removed and "ロック" in result.reason
+    if changed == "empty":
+        (trial.path / "later").mkdir()
+    elif changed:
+        note.write_text("後から書いた", encoding="utf-8")
+    git_repository.run_git(repo, "worktree", "unlock", str(trial.path))
+    result = _one_retry()
+    if changed:
+        assert not result.removed and "変化" in result.reason
+        assert (trial.path / "later").is_dir() if changed == "empty" else note.read_text(encoding="utf-8") == "後から書いた"
+    else:
+        assert result.removed
+        _assert_removed(repo, trial)
+
+
+@pytest.mark.parametrize("remaining", ["none", "ref", "replacement"])
+def test_orphaned_ready_registration_never_deletes_other_resources(repo, remaining):
+    trial = trial_worktree.create(repo, _target(), branch=True)
+    assert trial.ref
+    git_repository.run_git(repo, "worktree", "remove", str(trial.path))
+    if remaining != "ref":
+        git_repository.run_git(repo, "update-ref", "-d", trial.ref)
+    if remaining == "replacement":
+        trial.path.mkdir()
+    result = trial_worktree.finish(trial.id)
+    assert result.removed == (remaining == "none")
+    assert trial.path.exists() == (remaining == "replacement")
+    assert bool(trial_registry.files(paths.state_root())) == (remaining != "none")
+    assert bool(git_repository.git_output(repo, "for-each-ref", trial.ref)) == (remaining == "ref")
+
+
+def test_sweep_retention_diagnostics_replace_previous_results(repo, monkeypatch):
+    now = datetime.datetime.now(datetime.UTC)
+    monkeypatch.setattr(resources, "process_references", lambda: [])
+    with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as owner:
+        identity = process_identity.ProcessIdentity.of(owner.pid)
+        assert identity
+        held = trial_worktree.create(repo, _target("held"), owner=identity, hold=True)
+        finished = trial_worktree.create(repo, _target("done"), owner=identity)
+        owner.communicate(timeout=10)
+    _wait_gone(identity)
+    report = paths.state_root() / ".sweep" / "last-trial-sweep.json"
+    result = sweep.sweep_managed_temp(now=now, force=True, retry_trials=trial_worktree.retry_for_sweep)
+    assert finished.path in result.deleted
+    first = json.loads(report.read_text(encoding="utf-8"))
+    assert first["retained"] == {held.id: "試行の消費完了が明示されていない"}
+    assert datetime.datetime.fromisoformat(first["at"]).tzinfo
+    assert trial_worktree.finish(held.id, consumed=True).removed
+    sweep.sweep_managed_temp(now=now, force=True, retry_trials=trial_worktree.retry_for_sweep)
+    assert json.loads(report.read_text(encoding="utf-8"))["retained"] == {}

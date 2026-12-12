@@ -429,8 +429,11 @@ class _Orchestrator:
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return list(self.entries)
 
-    def notify(self, title: str) -> None:
-        raise AssertionError(f"通知しない: {title}")
+    def open_failure(self, proposal: str, title: str) -> str:
+        pytest.fail(f"質問を作らない: {proposal} {title}")
+
+    def close_failure(self, proposal: str, name: str | None) -> None:
+        pytest.fail(f"質問を終了しない: {proposal} {name}")
 
     def read_service_load(self) -> projection.Snapshot | None:
         return self.reader.read_service_load()

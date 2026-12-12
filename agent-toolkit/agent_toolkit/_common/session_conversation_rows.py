@@ -4,6 +4,8 @@ import collections
 import re
 from typing import Any, NamedTuple
 
+from agent_toolkit._common import display_time
+
 _CODEX_EXIT_CODE = re.compile(r"^Process exited with code (\d+)$", re.MULTILINE)
 
 
@@ -231,7 +233,7 @@ def main_turn_rows(events: list[dict[str, Any]], *, compact_calls: int = 0) -> l
         if item["kind"] == "utterance":
             user = item.get("role") == "user"
             kind = "ユーザー" if user else "アシスタント"
-            prefix = f"- {kind} {item.get('timestamp') or '時刻なし'} {locator}: "
+            prefix = f"- {kind} {display_time.format_display_iso(item.get('timestamp') or '', unknown='時刻なし')} {locator}: "
             rank = _RANK_USER if user else _RANK_ASSISTANT
         else:
             kind = "操作"
@@ -266,7 +268,8 @@ def delegate_rows(events: list[dict[str, Any]]) -> list[ConversationRow]:
         locator = f"{first['record']}:{first['line']}"
         rows.append(
             ConversationRow(
-                f"- 委譲先への依頼 {first.get('timestamp') or '時刻なし'} {locator}: ",
+                "- 委譲先への依頼 "
+                f"{display_time.format_display_iso(first.get('timestamp') or '', unknown='時刻なし')} {locator}: ",
                 str(first.get("text", "")),
                 _RANK_DELEGATION,
                 locator,
@@ -288,7 +291,7 @@ def delegate_rows(events: list[dict[str, Any]]) -> list[ConversationRow]:
     locator = f"{last['record']}:{last['line']}"
     rows.append(
         ConversationRow(
-            f"- {label} {last.get('timestamp') or '時刻なし'} {locator}: ",
+            f"- {label} {display_time.format_display_iso(last.get('timestamp') or '', unknown='時刻なし')} {locator}: ",
             text,
             _RANK_DELEGATION,
             locator,

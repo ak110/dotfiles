@@ -37,7 +37,7 @@ process-loopのスーパーバイザーは独立した会話でこの担当を�
 | --- | --- |
 | 処理量と進み | `atk wi process-loop snapshot`（処理量、キューの状態別の件数、レーンの経過と直近の報告）、`atk wi process-loop status`の採用件数（マージ用AWIを除く値）と着手できる通常のAWI、`atk status`の「見込み超過」と「未確認」の全件（既定のローカル読取。`--pull`は使わない） |
 | オーケストレーターの会話 | `state.json`の`orchestrator`（現在）と`orchestrators`（世代、起動時刻、交代の理由、前任）を読み、各会話を`atk agents logs <会話ID>`で読む。前回の監査より後の発話は全文読む |
-| 起こしの配送 | `atk wi process-loop snapshot --json`を1回取得し、観測時刻`.at`と同じ出力の`.supervisor`の値だけで判定する（`state.json`を別に読んで混ぜない）。`oldest_pending_age_seconds`（届けるべき項目の最古の経過秒。伝言のない監査結果を除く）、`pending_count`、`last_wake_at`（最後に起こしが届いた時刻か、後任を起動した時刻）、`overdue_periodic`（単独で起こす期限を過ぎた定期の仕事の`job`・期限からの経過秒`overdue_seconds`・配送済みで実施の記録がない`delivered_unperformed`。スーパーバイザーの配送と同じ定義。`state.json`か`periodic.json`を読めないときは`null`）、`periodic_in_flight`（今回の期日の分を配送の成否の照会中の仕事。`overdue_periodic`から除かれた仕事と一致し、読めないときは`null`） |
+| 起こしの配送 | `atk wi process-loop snapshot --json`を1回取得し、観測時刻`.at`と同じ出力の`.supervisor`の値だけで判定する（`state.json`を別に読んで混ぜない）。`oldest_pending_age_seconds`（通常の送信待ちで最古の項目の経過秒）、`pending_count`（通常の送信待ちの件数）、`held_wakes`（確証待ちの配送）、`last_wake_at`（最後に起こしが届いた時刻か、後任を起動した時刻）、`overdue_periodic`（単独で起こす期限を過ぎた定期の仕事の`job`・期限からの経過秒`overdue_seconds`・配送済みで実施の記録がない`delivered_unperformed`。スーパーバイザーの配送と同じ定義。`state.json`か`periodic.json`を読めないときは`null`）、`periodic_in_flight`（今回の期日の分を配送の成否の照会中の仕事。`overdue_periodic`から除かれた仕事と一致し、読めないときは`null`） |
 | スーパーバイザーの出力 | `journalctl --user -u atk-process-loop.service --since "<前回の監査の時刻>"`。オーケストレーターへ送れなかった行も読む（サービスで動かしていない端末では読めないので、その旨を返却に書く） |
 | 改善点の受付 | `atk run-script improvement-intake -- list --undecided`（処置がないか保留の受付だけ。全リポジトリが対象）。保留の滞留は`captured_at`を持つ行だけ、その時刻（処置の時刻は`decision.decided_at`）から数え、`captured_at`が`null`の行（時刻の記録を始める前の受付）は滞留時間を未計測として別に数え、短い滞留と見なさない。処置済みの根拠を読む時と、改善点が受付に記録されたかを照合するときは`--undecided`を外す |
 | 伝言と担当の返却 | private-notesの`process-loop/messages/`（`/intervene`経由の伝言）、`process-loop/marks/<伝言のファイル名の拡張子を除いた名前>/`（配達の印。委譲された監査役は`tell --status`を使えない。有効なのは共有されたprivate-notesの履歴で最初に追加された印だけで、`git -C <private-notes> fetch`の後に`git -C <private-notes> log --reverse --first-parent --diff-filter=A --name-only --format= @{u} -- process-loop/marks/<名前>/`の先頭で読む。手元にだけある未pushの印は数えない。先頭が`withdrawn-*.json`なら取り下げで届かず、`delivered-<スーパーバイザーの会話ID>.json`ならそのスーパーバイザーが引き受けた印で、オーケストレーターが読んだ証拠ではない）、`events/`（担当のturn終了の本文）、`handoffs/`（交代の引き継ぎ）。オーケストレーターへ実際に届いたかは、オーケストレーターの会話のturnに`- [<伝言ID>]`で始まる行が現れるかで確かめる（本文だけでは同じ文面の別の伝言と区別できない）。会話の記録が省略されて表示されたときは、省略のない取得で確かめ直し、取れなければ見つからないことを未配送の証拠にしない。スーパーバイザーの出力の配送の行は補助で、出ないこともあるため、ないことを未配送の証拠にしない。turnを読めなければ、印までを確かめた到達点として未確認とする |
@@ -74,7 +74,10 @@ process-loopのスーパーバイザーは独立した会話でこの担当を�
 1. 処理量を`agent-toolkit:process-loop`「処理量の目標と未達時の処置」の目標と比べ、最も長く滞留するレーンの経過時間と、起こしの途絶を確かめる。
    起こしの途絶は、snapshotで観測した値だけで書き、観測から決まらない原因は確定せず未確認として返す。
    通常の積残は、`oldest_pending_age_seconds`が600秒を超えるか、前回の監査より後に`last_wake_at`が進まず`oldest_pending_age_seconds`が`null`でないときに、途絶の疑いとして返す。
-   この値は配送の成否を照会中の項目も含み、状態を読めないときも`null`になるため、それだけで送信の失敗とは決めない（`pending_count`は伝言のない監査結果も数えるため使わない）。
+   通常の送信待ちには、伝言のない監査結果と配送保留の項目を含めない。
+   状態や時刻を読めないときも最古の経過秒は`null`になるため、送信の成否を推測しない。
+   `held_wakes`の各配送は、理由・宛先・配送ID・対象項目を通常の積残とは別に書く。
+   保留は未配送の確定ではない。
    定期の起こしは、通常の積残とは独立に`overdue_periodic`の項目で判定し、別の閾値を足さない。
    `delivered_unperformed`が偽の項目は観測時刻に単独の期限を過ぎて配送が記録されていない仕事、真の項目は配送済みで実施の記録がなく再通知の期限を過ぎた仕事として返す。
    `overdue_periodic`が`null`の時とsnapshotを取得できないときは未確認とし、`periodic_in_flight`の仕事は照会中として別に書く。
@@ -120,7 +123,8 @@ process-loopのスーパーバイザーは独立した会話でこの担当を�
    担当の改善点の採否をユーザーへ回していないか（技術とQCDで決まる判断を「採否はご判断ください」と求めていないか）、「影響が小さい」などの見送りに原因と影響の調査の根拠が改善点の受付に残っているか、`events/`の改善点が受付に記録されず落ちていないかも確かめる。
    判定は`agent-toolkit:delegate`「改善点の中継と送達の記録」と`agent-toolkit:process-loop`「処理中に見つけた不良」の、その時点の条文で行う。
 4. ユーザーの環境への反映の遅れ。
-   公開済みの最新が、`update-dotfiles`の成否と稼働版（`atk serve versions`）に届いているか、developのCI失敗で公開が止まったままになっていないか、`periodic.json`の`dotfiles-update`と`alerts`が期日どおりに記録されているかを確かめる。
+   公開済みの最新が、`update-dotfiles`の成否と稼働版（`atk serve versions`）に届いているか、developのCI失敗で公開が止まったままになっていないかを確かめる。
+   `periodic.json`の`dotfiles-update`・`alerts`・`followup`・`operations`が期日どおりに記録されているかを確かめる。
    他のホストの状態は、オーケストレーターや公開担当の報告に書かれた範囲で判定し、読めないものは`点検できなかった範囲`へ書く。
 5. 古いファイル・worktree・複製の蓄積と、交代。
    片付いていないレーン（レーンの抜き出しの登録数と、そのうち`phase`が`finalized`の数）、`git -C <対象リポジトリの主作業ツリー> worktree list`の残り、状態ディレクトリの古い記録（`events/`、plugin-rootの複製など）の件数と最古の時刻を数え、前回の数と比べる。

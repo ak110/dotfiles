@@ -195,8 +195,8 @@ def summarize(batches: list[QualityBatch], since: datetime.datetime, until: date
     observed["incomplete-wi"] = len(incomplete_observed)
     occurred["incomplete-wi"] = len(incomplete_occurred)
     return {
-        "since": since.isoformat(),
-        "until": until.isoformat(),
+        "since": since.astimezone().isoformat(),
+        "until": until.astimezone().isoformat(),
         "coverage": channels,
         "gaps": sorted({gap for row in in_range for gap in row.gaps}),
         "adopted": len(adopted) if adopted is not None else None,

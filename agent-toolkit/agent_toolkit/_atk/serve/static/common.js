@@ -51,9 +51,10 @@ const USD_FORMAT = new Intl.NumberFormat("ja-JP", {
   style: "currency", currency: "USD", currencyDisplay: "code", minimumFractionDigits: 2, maximumFractionDigits: 4,
 });
 
-// pyfltr: allow-comment 全画面の費用の表示はこの関数を通し、「USD 1.23」の1つの書式（小数2〜4桁）で示す。
-export function formatUsd(value) {
+// pyfltr: allow-comment 費用は小数2〜4桁で示し、週予算と使用額を比べるときだけ整数で示す。
+export function formatUsd(value, {whole = false} = {}) {
   if (!Number.isFinite(value)) return "—";
+  if (whole) return `USD ${Math.round(value)}`;
   if (value > 0 && value < 0.0001) return "USD 0.0001未満";
   return USD_FORMAT.format(value);
 }
@@ -768,11 +769,16 @@ export function notifyDelayMs(event) {
   }
 }
 
+// pyfltr: allow-comment 自ホストを先頭にし、遠隔のホストは取得が終わった順でなく設定順にする。
+export function orderedHosts(remote, local = "") {
+  const hosts = Array.isArray(remote) ? remote.filter(name => typeof name === "string" && name) : [];
+  return [...new Set([local, ...hosts])];
+}
+
 export function attachScrollEdges(scroller, toolbar, observed, options = {}) {
   const activeScroller = () => options.scrollTarget?.() ?? scroller;
   const group = document.createElement("span");
   group.className = "scroll-edges";
-  group.hidden = true;
   const move = (label, bottom) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -790,6 +796,7 @@ export function attachScrollEdges(scroller, toolbar, observed, options = {}) {
       button.append(svg);
     } else button.textContent = label;
     button.addEventListener("click", () => {
+      if (button.getAttribute("aria-disabled") === "true") return;
       if (bottom) options.beforeEnd?.();
       const target = activeScroller();
       target.scrollTop = bottom ? target.scrollHeight : 0;
@@ -801,14 +808,15 @@ export function attachScrollEdges(scroller, toolbar, observed, options = {}) {
   toolbar.append(group);
   const update = () => {
     const target = activeScroller();
-    group.hidden = !target.clientHeight ||
-      !(options.hasMore?.() || target.scrollHeight > target.clientHeight + 1);
+    const disabled = !target.clientHeight || !(options.hasMore?.() || target.scrollHeight > target.clientHeight + 1);
+    for (const button of group.children) button.setAttribute("aria-disabled", String(disabled));
   };
   const resize = new ResizeObserver(update);
   resize.observe(scroller);
   resize.observe(observed);
   const mutation = new MutationObserver(update);
   mutation.observe(observed, {childList: true, subtree: true, characterData: true});
+  update();
   return update;
 }
 

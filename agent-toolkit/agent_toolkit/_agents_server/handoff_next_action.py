@@ -25,7 +25,9 @@ def _availability_failure(engine: str, status: str, error: Any) -> bool:
         return False
 
     def model_rejected(value: Mapping[str, Any]) -> str | None:
-        if engine == "codex" and engine_availability.rejected_parameter(value) == "model":
+        if engine == "claude":
+            return engine_availability.model_rejection(value)
+        if engine_availability.rejected_parameter(value) == "model":
             return engine_availability.ENGINE_MODEL_REJECTED_REASON
         return None
 

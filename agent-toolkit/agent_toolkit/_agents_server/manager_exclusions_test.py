@@ -91,7 +91,7 @@ async def test_carried_over_candidate_is_dropped_when_no_candidate_remains(
 
 
 @pytest.mark.asyncio
-async def test_shell_launch_carries_over_candidate_within_shell_launch_kind(
+async def test_model_rejection_applies_across_shell_and_explore(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
@@ -115,9 +115,9 @@ async def test_shell_launch_carries_over_candidate_within_shell_launch_kind(
         explored = await manager.start_explore("探索", str(tmp_path))
         shell = await manager.start_shell("make test", str(tmp_path), "終了状態だけ")
 
-        assert explored["model"] == "first"
+        assert explored["model"] == "second"
         assert shell["model"] == "second"
-        assert available.start_calls == [("first", "high", "explore"), ("second", "medium", "shell")]
+        assert available.start_calls == [("second", "medium", "explore"), ("second", "medium", "shell")]
 
 
 @pytest.mark.parametrize("providers", ["", "subscription,payg"])
@@ -848,8 +848,15 @@ async def test_only_implicit_orchestration_moves_codex_models_last(monkeypatch):
 @pytest.mark.parametrize(("budget", "expected"), [("50", ["payg"]), ("0", ["subscription"]), ("50", ["payg", "subscription"])])
 async def test_stage_payment_follows_effort_after_unavailable_candidate(monkeypatch, tmp_path, budget, expected):
     from agent_toolkit._atk import codex_connection
-    from agent_toolkit._common import usage_allocation, usage_permissions
+    from agent_toolkit._common import codex_models, usage_allocation, usage_permissions
 
+    monkeypatch.setattr(
+        codex_models,
+        "list_models_at",
+        lambda *args, **kwargs: [
+            {"model": "gpt-6-astra", "supportedReasoningEfforts": [{"reasoningEffort": level} for level in ("high", "medium")]}
+        ],
+    )
     _atk_config.save_mutable_settings(
         {
             "codex_credits_provider": "prepaid",
@@ -918,19 +925,15 @@ async def test_codex_unavailable_before_spawn_uses_claude(monkeypatch, tmp_path,
     _atk_config.save_mutable_settings({"codex_payg_weekly_budget_usd": "0"})
     if reason == "weekly":
         _exhaust_codex_weekly_reserve()
-    elif reason == "forbidden":
-        permitted = config_resolution.permitted
-        monkeypatch.setattr(
-            config_resolution,
-            "permitted",
-            lambda engine, *args, **kwargs: engine != "codex" and permitted(engine, *args, **kwargs),
-        )
     else:
+        from agent_toolkit._common.usage_permissions import Payment
+
         continuation = billing_connection.continuation
+        after = (Payment.CREDITS,) if reason == "forbidden" else None
         monkeypatch.setattr(
             billing_connection,
             "continuation",
-            lambda engine, profile: None if engine == "codex" else continuation(engine, profile),
+            lambda engine, profile: after if engine == "codex" else continuation(engine, profile),
         )
     async with server_manager.AgentsServerManager() as manager:
         codex = FakeBackend(manager.sessions, "codex")
@@ -942,3 +945,16 @@ async def test_codex_unavailable_before_spawn_uses_claude(monkeypatch, tmp_path,
         excluded = response["excluded_candidates"][0]
         assert excluded["engine"] == "codex"
         assert ("利用枠" if reason == "weekly" else reason) in excluded["reason"]
+
+
+@pytest.mark.asyncio
+async def test_host_override_preserves_order_and_falls_back_to_initial_candidates(tmp_path):
+    _atk_config.save_mutable_settings({"orchestrate_models": "codex:astra/high,claude:opus/medium"})
+    async with _manager_with_fake("codex") as (manager, backend):
+        _install_backend(manager, "claude", FakeBackend(manager.sessions, "claude"))
+        start = await manager.start("orchestrate", "進行", str(tmp_path))
+        assert start["engine"] == "codex"
+        assert backend.start_calls == [("gpt-6-astra", "high", "delegate")]
+        _atk_config.save_mutable_settings({"orchestrate_models": ""})
+        following = await manager.start("orchestrate", "進行", str(tmp_path))
+        assert following["engine"] == "claude"

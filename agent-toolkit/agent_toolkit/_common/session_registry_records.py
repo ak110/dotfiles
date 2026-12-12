@@ -160,6 +160,7 @@ class ResumeInfo:
     codex_subscription_provider: str | None = None
     codex_state_provider: str | None = None
     claude_api_env_file: str | None = None
+    gemini_connection: str | None = None
     claude_connection: str | None = None
     claude_role: str | None = None
     result_contract_recovery_consumed: bool = False
@@ -455,6 +456,7 @@ def parse_resume_info(payload: dict[str, Any]) -> ResumeInfo | None:
         if payload["engine"] == "claude" and isinstance(payload.get("claude_api_env_file"), str)
         else None,
         # `api`は課金方式を区別する前の保存値で、Claudeバックエンドが再開時に`credits`か`payg`へ読み替える。
+        gemini_connection=payload.get("gemini_connection") if payload.get("gemini_connection") in ("credits", "payg") else None,
         claude_connection=payload.get("claude_connection")
         if payload.get("claude_connection") in {"api", "credits", "payg", "subscription", "inherit"}
         else "api"

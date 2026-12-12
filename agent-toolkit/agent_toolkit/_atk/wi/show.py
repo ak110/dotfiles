@@ -19,6 +19,7 @@ from agent_toolkit._atk.wi.formatters import (
     uwi_body_summary,
 )
 from agent_toolkit._atk.wi.repo import resolve_repo_id
+from agent_toolkit._common import display_time
 from agent_toolkit._common import wi_show_attachments as _show_attachments
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._git import remote as _git_remote
@@ -80,7 +81,7 @@ class _ShowOutput:
             return
         self.write(f"経緯: {len(history)}件")
         for timestamp, body in history:
-            self.write(timestamp)
+            self.write(display_time.format_display_iso(timestamp, seconds=True))
             self.write(body)
 
     def finish(self) -> None:

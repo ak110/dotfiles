@@ -98,7 +98,11 @@ def _claude_usages(entries: list[dict[str, Any]]) -> list[tuple[int, dict[str, A
         key = f"message:{identity}" if isinstance(identity, str) else f"line:{line}"
         model = message.get("model")
         latest[key] = (line, entry, model if isinstance(model, str) else None, message["usage"])
-    return list(latest.values())
+    return [
+        sample
+        for sample in latest.values()
+        if sample[2] != "<synthetic>" or any(sample[3].get(key, 0) != 0 for key in model_pricing.TOKEN_COMPONENTS)
+    ]
 
 
 _UsageSample = tuple[int, dict[str, Any], str | None, dict[str, Any] | None]
@@ -167,7 +171,7 @@ def _codex_usages(entries: list[dict[str, Any]], *, recover_cumulative: bool = F
 def _other_usages(entries: list[dict[str, Any]], engine: str) -> list[tuple[int, dict[str, Any], str | None, dict[str, Any]]]:
     samples: list[tuple[int, dict[str, Any], str | None, dict[str, Any]]] = []
     for line, entry in enumerate(entries):
-        if engine == "agy":
+        if engine in ("agy", "gemini"):
             usage = usage_tokens(entry)
             if usage is not None:
                 original = entry.get("_agy_original", entry)
@@ -263,7 +267,11 @@ def weekly_record_ledger(record: CostRecord, start: datetime.datetime, end: date
                 ledger.snapshot = (snapshot.timestamp, snapshot.amount)
 
     samples = (
-        _claude_usages(record.entries) if record.engine == "claude" else _codex_usages(record.entries, recover_cumulative=True)
+        _other_usages(record.entries, "agy")
+        if record.engine == "gemini"
+        else _claude_usages(record.entries)
+        if record.engine == "claude"
+        else _codex_usages(record.entries, recover_cumulative=True)
     )
     for line, moment, model, usage, key in _identified_samples(record.engine, samples):
         if snapshot is not None and line <= snapshot.line:

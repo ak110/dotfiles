@@ -40,18 +40,25 @@ def test_account_settings_rejects_invalid_tables(value: str) -> None:
         config_settings.validate_mutable_setting("account_settings", value)
 
 
-def test_account_settings_accepts_rows_for_each_engine() -> None:
-    value = _table(
-        **{
-            "claude:abc": {"claude_subscription_permitted": "false", "claude_credits_permitted": "true"},
-            "codex:def": {"codex_credits_permitted": "true", "codex_auto_reset": "true"},
-        }
-    )
+def test_account_settings_accepts_reset() -> None:
+    value = _table(**{"codex:def": {"codex_auto_reset": "true"}})
     config_settings.validate_mutable_setting("account_settings", value)
-    assert config_settings.parse_account_settings(value)["codex:def"] == {
-        "codex_credits_permitted": "true",
-        "codex_auto_reset": "true",
-    }
+    assert config_settings.parse_account_settings(value)["codex:def"] == {"codex_auto_reset": "true"}
+
+
+@pytest.mark.parametrize("engine", ["claude", "codex"])
+@pytest.mark.parametrize("kind", ["subscription", "credits"])
+def test_permission_flags_are_retired(engine, kind, tmp_path, capsys):
+    key = f"{engine}_{kind}_permitted"
+    assert key not in config_settings.MUTABLE_KEY_DEFAULTS
+    for args in [
+        ("set", key, "true"),
+        ("set", "--account", "current", key, "false"),
+        ("temporary", "set", key, "true"),
+        ("get", key),
+    ]:
+        assert _main(tmp_path, "config", *args) == 2
+        assert "ログイン" in capsys.readouterr().err
 
 
 def _write_host_values(values: Mapping[str, str]) -> None:
@@ -62,15 +69,14 @@ def _write_host_values(values: Mapping[str, str]) -> None:
 
 
 def test_row_is_the_only_saved_source_and_environment_still_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
-    key = "claude_subscription_permitted"
-    config.save_mutable_settings({"account_settings": _table(**{"claude:a": {key: "false"}})})
-    _write_host_values({key: "false", "claude_credits_permitted": "true"})
-    assert config.resolve_mutable_setting(key, account="claude:a") == "false"
-    assert config.resolve_mutable_setting(key, account="claude:b") == "inherit"
-    assert config.resolve_mutable_setting(key, account=None) == "inherit"
-    assert config.resolve_mutable_setting("claude_credits_permitted", account="claude:a") == "inherit"
-    monkeypatch.setenv(config_settings.config_env_name(key), "true")
-    assert config.resolve_mutable_setting(key, account="claude:a") == "true"
+    key = "codex_auto_reset"
+    config.save_mutable_settings({"account_settings": _table(**{"codex:a": {key: "true"}})})
+    _write_host_values({key: "true"})
+    assert config.resolve_mutable_setting(key, account="codex:a") == "true"
+    assert config.resolve_mutable_setting(key, account="codex:b") == "false"
+    assert config.resolve_mutable_setting(key, account=None) == "false"
+    monkeypatch.setenv(config_settings.config_env_name(key), "false")
+    assert config.resolve_mutable_setting(key, account="codex:a") == "false"
 
 
 @pytest.mark.parametrize("key", sorted(config_settings.ACCOUNT_SETTING_ENGINE))
@@ -83,22 +89,26 @@ def test_account_keys_cannot_be_saved_as_host_values(key: str, tmp_path: pathlib
     assert key not in config_settings.load_config()
 
 
+def test_retired_settings_are_not_listed(tmp_path, capsys):
+    row = {"codex_credits_permitted": "inherit", "codex_auto_reset": "true"}
+    _write_host_values({"account_settings": _table(**{"codex:a": row, "claude:b": {"claude_subscription_permitted": "true"}})})
+    assert _main(tmp_path, "config", "get", "account_settings") == 0
+    assert json.loads(capsys.readouterr().out) == {"codex:a": {"codex_auto_reset": "true"}}
+
+
 def test_host_values_move_to_the_observed_account_row_once() -> None:
     _write_host_values({"claude_subscription_permitted": "false", "claude_credits_permitted": "true"})
     _write_host_values({"codex_fast_mode": "true", "codex_auto_reset": "true"})
-    config.save_mutable_settings({"account_settings": _table(**{"claude:key-a": {"claude_credits_permitted": "false"}})})
     assert config_accounts.migrate_host_account_settings() == []
-    usage_settings.record_metadata("claude", {"account": "host-a", "contract": "max", "account_key": "key-a"})
-    assert config_accounts.migrate_host_account_settings() == ["claude_subscription_permitted=false → claude:key-a"]
-    assert config_settings.parse_account_settings(config.resolve_mutable_setting("account_settings")) == {
-        "claude:key-a": {"claude_subscription_permitted": "false", "claude_credits_permitted": "false"}
-    }
+    usage_settings.record_metadata("claude", {"account": "host-a", "account_key": "key-a"})
+    assert config_accounts.migrate_host_account_settings() == []
     assert config_resolution.legacy_account_settings() == {"codex_auto_reset": "true"}
-    assert config.resolve_for_current_account("claude_subscription_permitted") == "false"
+    usage_settings.record_metadata("codex", {"account": "host-b"})
+    assert config_accounts.migrate_host_account_settings() == ["codex_auto_reset=true → codex:host-b"]
+    assert config.resolve_for_current_account("codex_auto_reset") == "true"
+    config_accounts.update_account_setting("codex:host-b", "codex_auto_reset", None)
     assert config_accounts.migrate_host_account_settings() == []
-    config_accounts.update_account_setting("claude:key-a", "claude_subscription_permitted", None)
-    assert config_accounts.migrate_host_account_settings() == []
-    assert config.resolve_for_current_account("claude_subscription_permitted") == "inherit"
+    assert config.resolve_for_current_account("codex_auto_reset") == "false"
 
 
 def test_temporary_setting_overrides_row(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -109,10 +119,8 @@ def test_temporary_setting_overrides_row(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_unknown_account_does_not_read_the_table() -> None:
-    key = "claude_subscription_permitted"
-    usage_settings.record_metadata("claude", {"account": "local-claude", "contract": "max"})
-    assert config_resolution.current_account("claude") is None
-    assert config.resolve_for_current_account(key) == "inherit"
+    assert config_resolution.current_account("codex") is None
+    assert config.resolve_for_current_account("codex_auto_reset") == "false"
 
 
 def test_current_account_uses_the_observed_identifier_and_drives_readers() -> None:
@@ -124,31 +132,29 @@ def test_current_account_uses_the_observed_identifier_and_drives_readers() -> No
         {
             "account_settings": _table(
                 **{
-                    "claude:key-a": {"claude_subscription_permitted": "false"},
                     "codex:codex-a": {"codex_auto_reset": "true"},
                 }
             )
         }
     )
-    assert config.resolve_for_current_account("claude_subscription_permitted") == "false"
     assert config.resolve_for_current_account("codex_auto_reset") == "true"
 
 
 def test_cli_reads_and_writes_account_rows_and_clears_them(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    usage_settings.record_metadata("claude", {"account": "host-a", "contract": "max", "account_key": "key-a"})
-    key = "claude_subscription_permitted"
-    assert _main(tmp_path, "config", "set", "--account", "current", key, "false") == 0
+    usage_settings.record_metadata("codex", {"account": "key-a"})
+    key = "codex_auto_reset"
+    assert _main(tmp_path, "config", "set", "--account", "current", key, "true") == 0
     capsys.readouterr()
     assert _main(tmp_path, "config", "get", "--account", "current", key) == 0
-    assert capsys.readouterr().out == "false\n"
+    assert capsys.readouterr().out == "true\n"
     assert _main(tmp_path, "config", "get", key) == 0
-    assert capsys.readouterr().out == "false\n"
+    assert capsys.readouterr().out == "true\n"
     assert _main(tmp_path, "config", "get", "account_settings") == 0
-    assert json.loads(capsys.readouterr().out) == {"claude:key-a": {key: "false"}}
+    assert json.loads(capsys.readouterr().out) == {"codex:key-a": {key: "true"}}
     assert _main(tmp_path, "config", "set", "--account", "current", key, "--clear") == 0
     capsys.readouterr()
     assert _main(tmp_path, "config", "get", "--account", "current", key) == 0
-    assert capsys.readouterr().out == "inherit\n"
+    assert capsys.readouterr().out == "false\n"
     assert _main(tmp_path, "config", "get", "account_settings") == 0
     assert json.loads(capsys.readouterr().out) == {}
 
@@ -199,12 +205,7 @@ def test_shared_values_move_to_every_known_row_and_leave_the_shared_file(
         tmp_path / "notes",
         initial_branch="main",
         origin=str(remote),
-        files={
-            "atk-config.json": json.dumps(
-                {"codex_auto_reset": "true", "codex_credits_permitted": "true", "account_settings": table}
-            )
-            + "\n"
-        },
+        files={"atk-config.json": json.dumps({"codex_auto_reset": "true", "account_settings": table}) + "\n"},
         commit_message="initialize",
     )
     git_repository.run_git(notes, "push", "-u", "origin", "main")
@@ -214,12 +215,11 @@ def test_shared_values_move_to_every_known_row_and_leave_the_shared_file(
     assert sorted(moved) == [
         "codex_auto_reset=true → codex:codex-a",
         "codex_auto_reset=true → codex:other",
-        "codex_credits_permitted=true → codex:codex-a",
     ]
     shared = json.loads(git_repository.git_output(remote, "show", "main:atk-config.json"))
     assert set(shared) == {"account_settings"}
     assert json.loads(shared["account_settings"]) == {
-        "codex:codex-a": {"codex_auto_reset": "true", "codex_credits_permitted": "true"},
+        "codex:codex-a": {"codex_auto_reset": "true"},
         "codex:other": {"codex_auto_reset": "true", "codex_credits_permitted": "false"},
     }
     assert config.resolve_for_current_account("codex_auto_reset") == "true"
@@ -246,7 +246,7 @@ def test_shared_rows_written_by_a_newer_version_stay_readable_and_are_kept(
     git_repository.run_git(notes, "push", "-u", "origin", "main")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     assert config.resolve_mutable_setting("claude_code_mode") == "false"
-    assert config.resolve_mutable_setting("codex_credits_permitted", account="codex:a") == "true"
+    assert config.resolve_mutable_setting("codex_auto_reset", account="codex:a") == "false"
     config_accounts.update_account_setting("codex:a", "codex_auto_reset", "true")
     shared = json.loads(git_repository.git_output(remote, "show", "main:atk-config.json"))
     assert json.loads(shared["account_settings"]) == {
@@ -268,13 +268,14 @@ def test_row_update_and_migration_without_shared_storage_keep_the_terminal_table
     )
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     terminal = {"codex:codex-a": {"codex_future_guard": "true"}, "future:x": {"future_setting": "1"}}
-    _write_host_values({"account_settings": _table(**terminal), "codex_credits_permitted": "true"})
-    config_accounts.update_account_setting("codex:codex-a", "codex_auto_reset", "true")
+    _write_host_values({"account_settings": _table(**terminal), "codex_auto_reset": "true"})
+    config_accounts.update_account_setting("codex:b", "codex_auto_reset", "false")
     usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
-    assert config_accounts.migrate_host_account_settings() == ["codex_credits_permitted=true → codex:codex-a"]
+    assert config_accounts.migrate_host_account_settings() == ["codex_auto_reset=true → codex:codex-a"]
     saved = config_settings.load_config_strict()
-    assert "codex_credits_permitted" not in saved
+    assert "codex_auto_reset" not in saved
     assert json.loads(saved["account_settings"]) == {
-        "codex:codex-a": {"codex_future_guard": "true", "codex_auto_reset": "true", "codex_credits_permitted": "true"},
+        "codex:codex-a": {"codex_future_guard": "true", "codex_auto_reset": "true"},
+        "codex:b": {"codex_auto_reset": "false"},
         "future:x": {"future_setting": "1"},
     }

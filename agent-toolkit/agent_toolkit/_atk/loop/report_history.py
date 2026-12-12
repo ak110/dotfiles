@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import pathlib
 import time
+import uuid
 from typing import Any
 
 from agent_toolkit._atk.loop import state_file
@@ -47,7 +48,13 @@ def record(directory: pathlib.Path, session: str | None, at: int, text: str) -> 
         try:
             if state_file.current(directory, session) is None:
                 raise ValueError("点検報告は現在のオーケストレーターの会話から行う")
-            rows = [row for row in read(directory) if (row["session"], row["at"]) != (session, at)]
+            try:
+                previous = read(directory)
+            except ValueError:
+                # pyfltr: allow-comment 読めない履歴の原本を保存し、次の点検を待たずに今回の報告から再開する。
+                (directory / NAME).rename(directory / f"report-history-{uuid.uuid4().hex}.invalid")
+                previous = []
+            rows = [row for row in previous if (row["session"], row["at"]) != (session, at)]
             rows.insert(0, {"session": session, "at": at, "text": text})
             rows.sort(key=lambda row: row["at"], reverse=True)
             atomic_write(directory / NAME, json.dumps(rows[:LIMIT], ensure_ascii=False))

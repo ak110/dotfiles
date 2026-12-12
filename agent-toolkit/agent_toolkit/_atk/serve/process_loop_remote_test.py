@@ -1,5 +1,6 @@
 """process-loop画面が、serveと別のホストで動くスーパーバイザーの発話と集計を表示することを確かめる。  pyfltr: allow-comment"""
 
+import asyncio
 import io
 import json
 import os
@@ -14,7 +15,7 @@ import quart
 
 from agent_toolkit import atk
 from agent_toolkit._atk.loop import orchestrator_identity
-from agent_toolkit._atk.serve import process_loop_remote, process_loop_status, process_loop_transcript, shell_routes
+from agent_toolkit._atk.serve import process_loop_remote, process_loop_status, process_loop_transcript, retained, shell_routes
 from agent_toolkit._common import host_homes
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing.serve_sessions_support import _context, _load_remote_helper
@@ -75,6 +76,12 @@ def _transcript_app(context: typing.Any, local: pathlib.Path) -> typing.Any:
     return app.test_client()
 
 
+async def _until(ready: typing.Callable[[], object]) -> None:
+    async with asyncio.timeout(5):
+        while not ready():
+            await asyncio.sleep(0.01)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("resident", [True, False])
 async def test_transcript_comes_from_the_host_where_the_supervisor_runs(
@@ -101,15 +108,20 @@ async def test_transcript_comes_from_the_host_where_the_supervisor_runs(
     context.state.clients.update(typing.cast(typing.Any, peers))
     client = _transcript_app(context, local)
 
-    first = await (await client.get("/api/process-loop/transcript?limit=2")).get_json()
-    second = await (await client.get(f"/api/process-loop/transcript?limit=2&before={first['before']}")).get_json()
+    async with client.app.test_app():
+        store = retained.for_app(client.app)
+        await _until(lambda: store.get("loop-log").value)
+        calls = list(peers["busy"].ops), list(single)
+        first = await (await client.get("/api/process-loop/transcript?limit=2")).get_json()
+        second = await (await client.get(f"/api/process-loop/transcript?limit=2&before={first['before']}")).get_json()
 
+        assert calls == (peers["busy"].ops, single)
     assert first["host"] == "busy" and first["running"] is True
     assert [event["text"] for event in first["events"]] == ["応答1", "応答2"]
     assert first["events"][0]["html"] == "<p>応答1</p>\n"
     assert [event["text"] for event in second["events"]] == ["応答0"] and second["before"] is None
     assert peers["down"].ops == []
-    assert single == ([] if resident else [["-", "2"], [first["before"], "2"]])
+    assert sorted(single) == ([] if resident else [[], ["-", str(process_loop_transcript.MAX_PAGE_LIMIT)]])
 
 
 @pytest.mark.asyncio
@@ -167,7 +179,12 @@ async def test_status_is_collected_on_the_host_where_the_supervisor_runs(tmp_pat
     app = quart.Quart(__name__)
     process_loop_status.register(app, typing.cast(typing.Any, None), context)
 
-    status = await (await app.test_client().get("/api/process-loop/status")).get_json()
+    await app.startup()
+    try:
+        await _until(lambda: retained.for_app(app).get("loop-status").value)
+        status = await (await app.test_client().get("/api/process-loop/status")).get_json()
+    finally:
+        await app.shutdown()
 
     assert status["host"] == "busy" and status["lanes"] == 4
     assert [args["at"] % process_loop_status.INTERVAL for args in requests] == [0]
@@ -282,13 +299,57 @@ async def test_remote_reports_are_separate_from_the_log(
     context.state.clients["busy"] = typing.cast(typing.Any, peer)
     client = _transcript_app(context, local)
     url = "/api/process-loop/reports"
-    assert (await (await client.get(url)).get_json())["state"] == "none"
-    row = {"session": _SESSION, "at": 123, "text": "## 公開\n\n<script>bad()</script>"}
-    (remote / "report-history.json").write_text(json.dumps([row]), encoding="utf-8")
-    data = await (await client.get(url)).get_json()
-    assert data["host"] == "busy" and data["state"] == "ok"
-    html = data["reports"][0]["html"]
-    assert "<h2>公開</h2>" in html and "<script>" not in html
-    unsupported = True
-    assert (await (await client.get(url)).get_json())["state"] == "unavailable"
-    assert len((await (await client.get("/api/process-loop/transcript")).get_json())["events"]) == 2
+    async with client.app.test_app():
+        store = retained.for_app(client.app)
+        await _until(lambda: store.get("loop-reports").value and store.get("loop-log").value)
+        assert (await (await client.get(url)).get_json())["state"] == "none"
+        row = {"session": _SESSION, "at": 123, "text": "## 公開\n\n<script>bad()</script>"}
+        (remote / "report-history.json").write_text(json.dumps([row]), encoding="utf-8")
+        store.request("loop-reports")
+        await _until(lambda: (store.get("loop-reports").value or {}).get("reports"))
+        data = await (await client.get(url)).get_json()
+        assert data["host"] == "busy" and data["state"] == "ok"
+        html = data["reports"][0]["html"]
+        assert "<h2>公開</h2>" in html and "<script>" not in html
+        unsupported = True
+        store.request("loop-reports")
+        await _until(lambda: store.get("loop-reports").error)
+        assert (await (await client.get(url)).get_json())["reports"] == data["reports"]
+        assert len((await (await client.get("/api/process-loop/transcript")).get_json())["events"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_running_timeout_preserves_history_until_confirmed_stop(tmp_path: pathlib.Path) -> None:
+    local = _supervisor(tmp_path / "local", running=False)
+    context = _context(tmp_path, remote_hosts=["busy"])
+    running: bool | None = True
+
+    async def request(op: str, _args: object = None) -> dict[str, typing.Any]:
+        if op == process_loop_remote.RUNNING:
+            if running is None:
+                raise TimeoutError("稼働照会だけが失敗")
+            return {"ok": True, "running": running}
+        if op == process_loop_remote.REPORTS:
+            return {"ok": True, "reports": ["前回の報告"]}
+        return {"ok": True, "events": [{"position": [1, 1, 0], "text": "発話"}]}
+
+    context.state.clients["busy"] = typing.cast(typing.Any, types.SimpleNamespace(is_connected=lambda: True, request=request))
+    client = _transcript_app(context, local)
+    async with client.app.test_app():
+        store = retained.for_app(client.app)
+        await _until(lambda: store.get("loop-log").value and store.get("loop-reports").value)
+        sample = store.get("loop-host")
+        running = None
+        store.request("loop-host")
+        await _until(lambda: sample.error)
+        assert sample.value == {"host": "busy", "running": True}
+        assert (store.get("loop-log").value or {})["events"][0]["text"] == "発話"
+        assert (store.get("loop-reports").value or {})["reports"] == ["前回の報告"]
+        running = True
+        store.request("loop-host")
+        await _until(lambda: sample.error is None)
+        assert sample.value == {"host": "busy", "running": True}
+        running = False
+        store.request("loop-host")
+        await _until(lambda: sample.value == {"host": None, "running": False})
+        assert not store.get("loop-log").value and not store.get("loop-reports").value

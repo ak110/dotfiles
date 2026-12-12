@@ -3,6 +3,7 @@ import json
 import pathlib
 import re
 import subprocess
+import sys
 import typing
 
 import pytest
@@ -159,15 +160,30 @@ class _LocalChecks:
             return self._original_run(repo, *args, timeout=timeout)
         if args[4] == "run":
             command = args[5].split("=")[1]
+            assert args[5:] == (f"--commands={command}", "--no-cache", "--output-format", "jsonl")
             run_id = f"{len(self.calls) + 1:026d}"
             tree = _git(repo, "rev-parse", "HEAD^{tree}")
             self.calls.append((command, repo, tree))
             mode = self.failure.get(command, "")
             self.runs[run_id] = {
-                "meta": {"run_id": run_id, "argv": list(args[4:]), "cwd": str(repo), "exit_code": 0, "status": "completed"},
+                "run_id": run_id,
+                "meta": {
+                    "run_id": run_id,
+                    "cwd": str(repo),
+                    "exit_code": 0,
+                    "status": "completed",
+                    "commands": [command],
+                    "verification_input": release_verification._verification_input(command),
+                },
                 "commands": [{"command": command, "status": "skipped" if mode == "skipped" else "succeeded"}],
                 "output": "" if mode == "provisional" else release_verification.MATCH_LABEL + self.version,
             }
+            if mode == "filtered":
+                self.runs[run_id]["meta"]["verification_input"]["targets"] = ["demo"]
+            elif mode == "missing":
+                del self.runs[run_id]["meta"]["verification_input"]
+            elif mode == "wrong-id":
+                self.runs[run_id]["run_id"] = "0" * 26
             if mode == "nonzero":
                 return subprocess.CompletedProcess(args, 1, "", "検査が失敗")
             return subprocess.CompletedProcess(args, 0, json.dumps({"kind": "header", "run_id": run_id}), "")
@@ -181,6 +197,56 @@ class _LocalChecks:
             else archived
         )
         return subprocess.CompletedProcess(args, 0, json.dumps(payload), "")
+
+
+def test_release_checks_accept_real_pyfltr_archives(tmp_path, monkeypatch):
+    monkeypatch.setattr(release_verification, "_PYFLTR", (sys.executable, "-m", "pyfltr"))
+    commands = ("function-hooks-types", "claude-plugin-validate")
+    (tmp_path / "check.py").write_text(f"print({release_verification.MATCH_LABEL!r} + '2.1.20')\n", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(
+        "".join(
+            f"[tool.pyfltr.custom-commands.{name}]\n"
+            f"path = {json.dumps(sys.executable)}\n"
+            'type = "linter"\nargs = ["check.py"]\ntargets = ["check.py"]\n'
+            for name in commands
+        ),
+        encoding="utf-8",
+    )
+    for name in commands:
+        run_id = release_verification._execute(tmp_path, name, "2.1.20")
+        assert release_verification._archived(tmp_path, name, run_id, "2.1.20", fresh=False) is None
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("run_id", "0" * 26),
+        ("meta.run_id", "0" * 26),
+        ("meta.exit_code", False),
+        ("meta.status", "running"),
+        ("meta.commands", ["function-hooks-types"]),
+        ("meta.verification_input", None),
+        ("meta.verification_input.additional_options_known", 1),
+        ("meta.verification_input.only_failed", True),
+        ("meta.verification_input.targets", ["demo"]),
+        ("meta.verification_input.non_pytest_tool_options_supplied", True),
+        ("meta.verification_input.pytest_options.workers", 2),
+        ("meta.verification_input.unknown", False),
+        ("commands", []),
+        ("commands", [{"command": "claude-plugin-validate", "status": "failed"}]),
+        ("commands", [{"command": "claude-plugin-validate", "status": "succeeded"}] * 2),
+    ],
+)
+def test_changed_archive_rechecks_only_affected_command(repo, local_checks, field, value):
+    head = _git(repo, "rev-parse", "HEAD")
+    release_verification.verify(repo, head)
+    record = local_checks.runs[f"{2:026d}"]
+    *parents, key = field.split(".")
+    for parent in parents:
+        record = record[parent]
+    record[key] = value
+    release_verification.verify(repo, head)
+    assert [call[0] for call in local_checks.calls[2:]] == ["claude-plugin-validate"]
 
 
 def test_archive_records_preserve_unicode_separators_within_json_strings():
@@ -322,6 +388,9 @@ def test_release_verification_reuses_success_across_sessions_but_not_changed_inp
 @pytest.mark.parametrize(
     ("command", "failure", "diagnostic"),
     [
+        ("function-hooks-types", "filtered", "検査が実行され成功した記録がない"),
+        ("claude-plugin-validate", "wrong-id", "検査が実行され成功した記録がない"),
+        ("claude-plugin-validate", "missing", "照合できない"),
         ("function-hooks-types", "nonzero", "検査が失敗"),
         ("function-hooks-types", "provisional", "暫定成功"),
         ("function-hooks-types", "skipped", "検査が実行され成功した記録がない"),

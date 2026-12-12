@@ -1,5 +1,6 @@
 import {BASE_PATH, formatDisplayTime, identifierElement, recordUpdateSuccess, recoverRead, setDisplayedReadError, textWithIdentifiers} from "./common.js";
 import {renderSessionEvent} from "./session_event.js";
+import {decorateWiReferences} from "./wi_reference.js";
 import {registerScreen} from "./shell.js";
 import "./process_loop_intervene.js";
 
@@ -35,9 +36,11 @@ let followingTail = true;
 let lastScrollTop = 0;
 
 const statusSummary = document.getElementById("process-loop-status-summary");
-const diagnostics = document.getElementById("process-loop-diagnostics");
 const overview = document.getElementById("process-loop-overview");
-const historySelect = document.getElementById("process-loop-history");
+const previousReport = document.getElementById("report-previous");
+const nextReport = document.getElementById("report-next");
+const latestReport = document.getElementById("report-latest");
+let reportIndex = 0;
 const reportBody = document.getElementById("process-loop-report");
 const reportState = document.getElementById("process-loop-report-state");
 const overviewButton = document.getElementById("process-loop-overview-button");
@@ -46,28 +49,10 @@ const statusAtText = document.getElementById("process-loop-status-at");
 const UNKNOWN = "未確認";
 const SUPERVISOR_STOPPED = "スーパーバイザーの停止";
 const ORCHESTRATOR_STOPPED = "オーケストレーターの停止";
-const amount = value => value == null ? UNKNOWN : `${value}件`;
 let statusPending = false;
+let statusChanged = false;
 let statusAt = null;
-
-function displayWindows(windows) {
-  const metrics = [
-    ["採用（通常AWI）", "adopted_regular"],
-    ["採用（マージ用AWIを含む）", "adopted"],
-    ["統合済み（観測待ち）", "observation"],
-    ["新規", "added"],
-    ["交代", "rotations"],
-  ];
-  document.getElementById("process-loop-windows").replaceChildren(...metrics.map(([name, key]) => {
-    const row = document.createElement("tr");
-    const label = document.createElement("th");
-    label.scope = "row";
-    label.textContent = name;
-    row.append(label);
-    for (const values of windows) row.insertCell().textContent = amount(values[key]);
-    return row;
-  }));
-}
+let sampleTime = null;
 
 function statusPairs(rows) {
   return rows.map(([label, value]) => {
@@ -81,93 +66,20 @@ function statusPairs(rows) {
   });
 }
 
-// pyfltr: allow-comment 一目で判断に使う値だけを要点の行へ出し、残りは「内訳」へ畳んで欄の縦幅を抑える。
 function displayStatus(data) {
-  statusAtText.replaceChildren("集計 ", identifierElement(formatDisplayTime(data.at * 1000)));
-  const recent = data.windows[0];
-  const reason = data.reason;
-  // 開いてすぐ、レーンが動いているかと自分の対応が要るかを読めるよう、この2つを要点の先頭に置く。  // pyfltr: allow-comment
-  // pyfltr: allow-comment 確かめられない要因は内訳の各欄が「未確認」と示すため並べず、該当する要因が無い時に「なし」と言い切らないことだけを示す。
-  // pyfltr: allow-comment スーパーバイザーが止まっている間は他の要因を確かめられないため、停止と起動の手だけを示す。
-  // pyfltr: allow-comment 旧版のホストの集計は要打ち手に回答待ちのUWIを含むため、件数の欄と重ねないよう外す。
-  const entries = Object.entries(data.actions).filter(([name]) => name !== "回答待ちのUWI");
-  // pyfltr: allow-comment スーパーバイザーの失敗が続く操作は、通知から開いた時に理由と打てる手を読めるよう先頭に置く。
-  const reportedFailures = data.failures ?? [];
-  const automaticChecks = reportedFailures.filter(failure => failure.automatic_check);
-  const failures = reportedFailures.filter(failure => !failure.automatic_check).map(failure => {
-    const detail = [failure.since == null ? null : `${formatDisplayTime(failure.since * 1000)}から`, failure.shown || null].filter(Boolean);
-    const host = data.host && failure.hint?.startsWith("atk wi process-loop logs") ? `${data.host} で ` : "";
-    return `${failure.label}の失敗（${detail.join("、")}）` + (failure.hint ? `：${host}${failure.hint}` : "");
-  });
-  const supervisorStopped = data.actions[SUPERVISOR_STOPPED] === true;
-  // pyfltr: allow-comment オーケストレーターの起動や稼働の失敗の行が既に同じ状態を示す時は、「停止」を重ねて出さない。
-  const orchestratorExplained = supervisorStopped || (data.failures ?? []).some(failure => failure.orchestrator);
-  const actions = entries.filter(([name, active]) => active && !(orchestratorExplained && name === ORCHESTRATOR_STOPPED))
-    .map(([name]) => name === SUPERVISOR_STOPPED ? `${name}（atk wi process-loop run で起動）` : name);
-  const lines = [...failures, ...actions];
-  const unconfirmed = !supervisorStopped && entries.some(([, active]) => active == null);
-  const summary = statusPairs([
-    ["稼働中のレーン", data.lanes == null ? UNKNOWN : `${data.lanes}本`],
-    ["要打ち手", lines[0] || (unconfirmed ? UNKNOWN : "なし")],
-    ["処理可能なWI", amount(data.ready)],
-    ["回答待ちのUWI", amount(data.unanswered)],
-    ["採用（通常AWI・30分）", amount(recent.adopted_regular)],
-    ["着手できる通常のAWI", amount(data.ready_regular)],
-  ]);
-  summary[1].classList.toggle("process-loop-status-attention", lines.length > 0);
-  // pyfltr: allow-comment 回答待ちのUWIは要打ち手に重ねず、件数の欄で強調する。
-  summary[3].classList.toggle("process-loop-status-attention", data.unanswered > 0);
-  if (lines.length) {
-    summary[1].querySelector("dd").replaceChildren(...lines.map(line => {
-      const item = document.createElement("span");
-      item.className = "process-loop-status-failure";
-      item.replaceChildren(...textWithIdentifiers(line));
-      return item;
-    }));
-  }
-  const groups = [["今の稼働", summary[0], summary[2], summary[5]], ["ユーザーの対応", summary[1], summary[3]], ["進み具合", summary[4]]];
-  statusSummary.classList.toggle("has-failures", failures.length > 0);
-  if (data.host) groups[0].push(...statusPairs([["スーパーバイザーのホスト", data.host]]));
-  statusSummary.replaceChildren(...groups.map(([label, ...pairs]) => {
-    const group = document.createElement("div");
-    const heading = document.createElement("dt");
-    heading.textContent = label;
-    const content = document.createElement("dd");
-    const values = document.createElement("dl");
-    values.append(...pairs);
-    content.append(values);
-    group.append(heading, content);
-    return group;
-  }));
-  displayWindows(data.windows);
-  document.getElementById("process-loop-lanes").replaceChildren(...statusPairs([
-    ["通常のレーンのWI", data.lanes === 0 ? "なし" : data.lane_wis == null ? UNKNOWN : data.lane_wis.map(amount).join("・") || "なし"],
-    ["統合レーン", data.lanes === 0 ? "0本" : data.integration_lanes == null ? UNKNOWN : `${data.integration_lanes}本`],
-    ["マージ用AWI ready", amount(data.merge?.ready)],
-    ["マージ用AWI 保留", amount(data.merge?.hold)],
-    ["マージ用AWI 処理中", amount(data.merge?.processing)],
-    ["レーンを増やさない理由", reason ?
-      `${reason.text}（${formatDisplayTime(reason.at * 1000)}、${reason.current == null ? UNKNOWN : reason.current ? "現在のレーン構成" : "古い記録"}）` : data.judgment_known ? "記録なし" : UNKNOWN],
+  const state = stopped => stopped == null ? UNKNOWN : stopped ? "停止" : "稼働中";
+  statusSummary.replaceChildren(...statusPairs([
+    ["スーパーバイザー", state(data.actions[SUPERVISOR_STOPPED])],
+    ["オーケストレーター", state(data.actions[ORCHESTRATOR_STOPPED])],
   ]));
-  const rows = [
-    ["検証枠の待ち", data.pressure ? `${data.pressure[1]}件（${data.pressure[0]}枠、最長 ${Math.round(data.pressure[2])}秒）` : UNKNOWN],
-    ["CPUの1分load", data.load ? `${data.load[0].toFixed(2)}（${data.load[1]}コア）` : UNKNOWN],
-  ];
-  for (const check of automaticChecks) {
-    rows.push(["次の点検で確認", `${check.label}：${[check.shown, check.hint].filter(Boolean).join("。")}`]);
-  }
-  appendUsage(rows, data);
-  diagnostics.replaceChildren(...statusPairs(rows));
 }
 
-function appendUsage(rows, data) {
-  for (const [engine, guard] of Object.entries(data.usage)) {
-    const protection = guard == null ? UNKNOWN : guard === false ? "保護による停止なし" : `停止：${guard}`;
-    rows.push([`${engine}のサブスクリプション`, protection]);
-  }
-  for (const [stage, candidates] of Object.entries(data.alternatives)) {
-    rows.push([`${stage}の起動候補（観測範囲）`, candidates == null ? UNKNOWN : candidates.join("、") || "なし"]);
-  }
+function showSampleTime(unavailable) {
+  const stale = sampleTime !== null && Date.now() - sampleTime >= 30 * 60_000;
+  statusAtText.hidden = !unavailable && !stale;
+  if (statusAtText.hidden) return;
+  if (sampleTime === null) statusAtText.textContent = "集計できません";
+  else statusAtText.replaceChildren("前回集計 ", identifierElement(formatDisplayTime(sampleTime)));
 }
 
 let reportHost = null;
@@ -191,11 +103,20 @@ function showLog(log) {
 overviewButton.addEventListener("click", () => showLog(false));
 logButton.addEventListener("click", () => showLog(true));
 
-function renderReport() {
+function renderReport(index) {
+  reportIndex = index;
+  const row = reports[index];
+  document.getElementById("report-navigation").hidden = !row;
+  document.getElementById("report-time").textContent = row ? formatDisplayTime(row.at * 1000) : "";
+  previousReport.disabled = index >= reports.length - 1;
+  nextReport.disabled = latestReport.disabled = index === 0;
   // pyfltr: allow-comment serveが生HTMLを無効にして整形した本文だけを使う。
-  reportBody.innerHTML = reports[historySelect.selectedIndex]?.html ?? "";
+  reportBody.innerHTML = row?.html ?? "";
+  decorateWiReferences(reportBody);
 }
-historySelect.addEventListener("change", renderReport);
+previousReport.addEventListener("click", () => renderReport(reportIndex + 1));
+nextReport.addEventListener("click", () => renderReport(reportIndex - 1));
+latestReport.addEventListener("click", () => renderReport(0));
 
 function reportUnavailable() {
   reportState.hidden = false;
@@ -207,9 +128,7 @@ async function refreshReports(host) {
     reportRequest?.abort();
     reportHost = host;
     reports = [];
-    historySelect.replaceChildren();
-    historySelect.hidden = true;
-    reportBody.replaceChildren();
+    renderReport(0);
     reportState.hidden = false;
     reportState.textContent = "取得中…";
   } else if (reportRequest && !reportRequest.signal.aborted) return;
@@ -226,13 +145,12 @@ async function refreshReports(host) {
     reportState.hidden = data.reports.length > 0;
     reportState.textContent = reportState.hidden ? "" : "まだ報告はありません。";
     if (JSON.stringify(reports) === JSON.stringify(data.reports)) return;
-    const selected = historySelect.selectedIndex > 0 ? historySelect.value : null;
+    const selected = reportIndex > 0 ? reports[reportIndex] : null;
     reports = data.reports;
-    historySelect.hidden = !reports.length;
-    historySelect.replaceChildren(...reports.map((row, index) =>
-      new Option(`${index ? "過去" : "最新"}　${formatDisplayTime(row.at * 1000)}`, `${row.session}:${row.at}`)));
-    if (selected && [...historySelect.options].some(option => option.value === selected)) historySelect.value = selected;
-    renderReport();
+    if (selected && reports.length && !reports.some(row => row.session === selected.session && row.at === selected.at)) {
+      reports.push(selected);
+    }
+    renderReport(selected ? Math.max(0, reports.findIndex(row => row.session === selected.session && row.at === selected.at)) : 0);
   } catch {
     if (!request.signal.aborted) reportUnavailable();
   } finally {
@@ -247,11 +165,14 @@ async function refreshStatus() {
     const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/status`);
     if (!response.ok) throw new Error(`オーケストレーターの状況を取得できません（HTTP ${response.status}）。`);
     const data = await response.json();
-    if (`${data.at}:${data.host}` !== statusAt) {
+    const key = JSON.stringify(data);
+    if (key !== statusAt) {
       displayStatus(data);
-      statusAt = `${data.at}:${data.host}`;
+      sampleTime = data.at * 1000;
+      statusAt = key;
     }
     // pyfltr: allow-comment 状況欄が示すホストが替わり発話のホストと違えば、読み込み中の旧ホストの応答を待たずに発話を読み直す。
+    showSampleTime(data.stale);
     const host = data.host ?? "";
     const previous = wantedHost;
     wantedHost = host;
@@ -260,6 +181,7 @@ async function refreshStatus() {
     recordUpdateSuccess(SCREEN, "status");
   } catch (error) {
     // pyfltr: allow-comment 状況欄のホストが分からない間は、古いホストに合わせず、サーバーが選んだホストの発話を採る。
+    showSampleTime(true);
     wantedHost = null;
     reportRequest?.abort();
     reportUnavailable();
@@ -267,6 +189,10 @@ async function refreshStatus() {
     setDisplayedReadError(SCREEN, "status", error.message, refreshStatus);
   } finally {
     statusPending = false;
+    if (statusChanged) {
+      statusChanged = false;
+      void refreshStatus();
+    }
   }
 }
 
@@ -517,4 +443,12 @@ setInterval(() => {
   if (document.body.dataset.screen === SCREEN || Date.now() - updatedAt >= BACKGROUND_REFRESH_MS) update();
 }, REFRESH_MS);
 
+document.addEventListener("atk-observation", ({detail}) => {
+  if (detail.kind === "loop-log") void refresh();
+  if (detail.kind === "loop-reports") void refreshReports(wantedHost);
+  if (detail.kind === "loop-status") {
+    if (statusPending) statusChanged = true;
+    else void refreshStatus();
+  }
+});
 registerScreen(SCREEN, {init: update});

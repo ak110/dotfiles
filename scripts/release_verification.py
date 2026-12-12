@@ -136,6 +136,24 @@ def _records(output: str) -> Iterator[dict[str, Any]]:
         yield record
 
 
+def _verification_input(command: str) -> dict[str, Any]:
+    return {
+        "mode": "run",
+        "targets": [],
+        "commands": [command],
+        "enable": None,
+        "disable": None,
+        "always_targets": True,
+        "changed_since": False,
+        "only_failed": False,
+        "from_run": False,
+        "non_pytest_tool_options_supplied": False,
+        "additional_options_known": True,
+        "no_fix": False,
+        "pytest_options": {"known": True, "basetemp": None, "workers": None, "maxfail": None},
+    }
+
+
 def _archived(repo: pathlib.Path, command: str, run_id: str, version: str, *, fresh: bool) -> str | None:
     try:
         if _RUN_ID.fullmatch(run_id) is None:
@@ -143,12 +161,16 @@ def _archived(repo: pathlib.Path, command: str, run_id: str, version: str, *, fr
         result = json.loads(_output(repo, *_PYFLTR, "show-run", run_id, "--output-format", "json"))
         meta = result["meta"]
         if (
-            meta["run_id"] != run_id
+            result["run_id"] != run_id
+            or meta["run_id"] != run_id
             or meta["status"] != "completed"
+            or type(meta["exit_code"]) is not int
             or meta["exit_code"] != 0
-            or meta["argv"] != list(_check_args(command))
-            or (fresh and pathlib.Path(meta["cwd"]).resolve() != repo)
-            or [item["status"] for item in result["commands"] if item["command"] == command] != ["succeeded"]
+            or meta["commands"] != [command]
+            or json.dumps(meta["verification_input"], sort_keys=True)
+            != json.dumps(_verification_input(command), sort_keys=True)
+            or (fresh and (not pathlib.Path(meta["cwd"]).is_absolute() or pathlib.Path(meta["cwd"]).resolve() != repo))
+            or [(item["command"], item["status"]) for item in result["commands"]] != [(command, "succeeded")]
         ):
             return "検査が実行され成功した記録がない"
         if command == _TYPES:

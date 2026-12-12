@@ -35,8 +35,10 @@ def catalog_levels(model: str, catalog: Iterable[Mapping[str, Any]]) -> tuple[st
     raise ValueError(f"model/listにモデル{model}が無い")
 
 
-def _agy_models() -> model_catalog.Catalog:
+def fetch_agy_models(key: str = "") -> model_catalog.Catalog:
     environment = antigravity_cli.launch_environment(runtime_environment.environment())
+    if key:
+        environment["GEMINI_API_KEY"] = key
     try:
         executable = antigravity_cli.binary(environment)
     except FileNotFoundError as error:
@@ -80,7 +82,7 @@ def _agy_models() -> model_catalog.Catalog:
 
 
 def agy_models() -> model_catalog.Catalog:
-    return model_catalog.get("agy", _agy_models)
+    return model_catalog.get("agy", fetch_agy_models)
 
 
 def cli_levels(engine: str, model: str | None) -> tuple[str, ...]:

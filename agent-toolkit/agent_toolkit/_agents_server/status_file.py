@@ -14,7 +14,7 @@ import pathlib
 import time
 from typing import Any
 
-from agent_toolkit._agents_server import context_usage, retained_results
+from agent_toolkit._agents_server import context_usage, load_breakdown, retained_results
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.notice_inbox import PendingNotice, consume_notices, read_notices
 from agent_toolkit._agents_server.retained_results import read_retained_result, take_result
@@ -40,11 +40,11 @@ from agent_toolkit._agents_server.state import (
     SessionState,
     fast_mode_fields,
     has_uncollected_result,
+    local_now,
     terminal_result_payload,
-    utc_now,
 )
 from agent_toolkit._agents_server.wait_targets import release_wait_target
-from agent_toolkit._common import interval_gate, quota_failure, session_launchers, session_registry, status_reader
+from agent_toolkit._common import display_time, interval_gate, quota_failure, session_launchers, session_registry, status_reader
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -340,7 +340,7 @@ class StatusFileWriter:
             turn_seq=previous.turn_seq,
             announced=True,
             status=previous.status,
-            started_at=previous.started_at or previous.updated_at or utc_now(),
+            started_at=previous.started_at or previous.updated_at or local_now(),
             last_action="中断結果の回収後に同じ会話を自動で再開する",
         )
         session_registry.LaunchInfo.of(previous).apply_to(waiting)
@@ -394,11 +394,11 @@ class StatusFileWriter:
             and session.session_id not in self._recovering
             and session.started_at is not None
         )
-        visible.sort(key=lambda session: session.started_at or "")
+        visible.sort(key=lambda session: display_time.iso_sort_key(session.started_at))
         payload: dict[str, Any] = {
             "version": 1,
             "host_session_id": host_session_id,
-            "heartbeat_at": datetime.datetime.now(datetime.UTC).isoformat(),
+            "heartbeat_at": datetime.datetime.now().astimezone().isoformat(),
             "updated_at": _updated_at(visible),
             "writer_process": _writer_process_payload(),
             "sessions": self._projection_rows(visible),
@@ -407,18 +407,18 @@ class StatusFileWriter:
             payload["aggregate_projection"] = True
         return visible, now, payload
 
+    @load_breakdown.measure("projection_rows")
     def _projection_rows(self, visible: list[SessionState | SessionResumeState]) -> list[dict[str, Any]]:
         if self._rows is None:
             return [_serialize_session(session) for session in visible]
         rows = {}
         for session in visible:
             cached = self._rows.get(session.session_id)
-            rows[session.session_id] = (
-                cached if cached is not None and cached[0] is session else (session, _serialize_session(session))
-            )
+            rows[session.session_id] = cached if cached and cached[0] is session else (session, _serialize_session(session))
         self._rows = rows
         return [row for _, row in rows.values()]
 
+    @load_breakdown.measure("write_projection")
     def _write_projection(self, payload: dict[str, Any]) -> None:
         body = {key: value for key, value in payload.items() if key != "heartbeat_at"}
         now = time.monotonic()
@@ -995,5 +995,5 @@ def _serialize_retained_session(session: SessionState | SessionResumeState) -> d
 def _updated_at(sessions: list[SessionState | SessionResumeState]) -> str:
     updated = [session.updated_at for session in sessions if session.updated_at is not None]
     if updated:
-        return max(updated)
-    return datetime.datetime.now(datetime.UTC).isoformat()
+        return max(updated, key=display_time.iso_sort_key)
+    return datetime.datetime.now().astimezone().isoformat()

@@ -371,7 +371,7 @@ def run_locked(
         except ValueError as error:
             args.batch_failure = f"connection-{orchestrator}: {error}"
             log_line(log, f"終了状態: {orchestrator}の接続を使えないため起動しなかった（{error}）")
-            _outcome.report_failure(str(error), next_action="利用枠画面で現在の許可と課金先を確認する")
+            _outcome.report_failure(str(error), next_action="設定画面で現在の接続と課金先を確認する")
             return 1
         output = _SessionOutput()
 

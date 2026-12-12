@@ -18,14 +18,13 @@ from agent_toolkit._atk import (
     config_settings,
     config_stage_models,
     git_sync,
-    usage_refresh,
 )
-from agent_toolkit._atk.serve import remote_reads, ssh_mux, ssh_transport
+from agent_toolkit._atk.serve import remote_reads, retained, ssh_mux, ssh_transport
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.serve.remote import SSH_CREATIONFLAGS, SSH_SESSION_OPTIONS
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError, web_input_error_from
-from agent_toolkit._common import network_failures, network_retry, storage_locations
+from agent_toolkit._common import env_values, network_failures, network_retry, storage_locations
 from agent_toolkit._common.process_tree import run_with_timeout
 lazy from agent_toolkit._atk.loop import service as loop_service
 
@@ -360,7 +359,7 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
     if not snapshot.get("legacy"):
         operation = "atk config update"
     else:
-        if action != "set" or payload.get("key") == "gemini_api_key":
+        if action != "set" or payload.get("key") in env_values.GEMINI_KEYS:
             raise ValueError("この操作を設定画面から行うにはSSH先のatkを更新してください")
         key, value = config_screen.operation_text(payload, "key"), config_screen.operation_text(payload, "value")
         # pyfltr: allow-comment 接続先のCLIが標準入力に対応しないため、cmd.exe・POSIXシェルの両方で引用が不要な1引数に限る。
@@ -417,180 +416,74 @@ def _request_host() -> str:
 
 def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
     locks: dict[str, asyncio.Lock] = {}
-    snapshots: dict[str, dict[str, typing.Any]] = {}
+    observations = retained.for_app(app)
 
-    unsupported: set[str] = set()
-    errors: dict[str, str] = {}
+    async def read_remote(host: str) -> dict[str, typing.Any]:
+        async with locks.setdefault(host, asyncio.Lock()):
+            snapshot, _runner = await remote_reads.run(app, _remote_snapshot, host, read_only=True)
+            snapshot["fetched_at"] = datetime.datetime.now().astimezone().isoformat()
+            return snapshot
 
-    def remember_snapshot(host: str, snapshot: dict[str, typing.Any]) -> None:
-        snapshot["fetched_at"] = datetime.datetime.now(datetime.UTC).isoformat()
-        snapshots[host] = snapshot
-        errors.pop(host, None)
+    observations.register("settings", read_remote, 60, lambda: _remote_hosts())
 
     def with_host_status(snapshot: dict[str, typing.Any], hosts: tuple[str, ...], **status: str) -> quart.Response:
-        return json_no_store(
-            {
-                **snapshot,
-                **status,
-                "hosts": hosts,
-                "automatic_errors": {key: errors[key] for key in hosts if key in errors},
-            }
-        )
+        errors = {
+            name: _read_failure_reason(error)
+            for name in hosts
+            if (error := observations.get("settings", name).error) is not None
+        }
+        return json_no_store({**snapshot, **status, "hosts": hosts, "automatic_errors": errors})
 
-    async def read_remote(host: str, observe_usage: bool) -> None:
-        async with locks.setdefault(host, asyncio.Lock()):
-            try:
-                if observe_usage:
-                    snapshot, runner = await remote_reads.run(app, _remote_snapshot, host, read_only=True, observe_usage=True)
-                else:
-                    snapshot, runner = await remote_reads.run(app, _remote_snapshot, host, read_only=True)
-            except remote_reads.Stopped:
-                return
-            except _ReadOnlyUnsupported:
-                unsupported.add(host)
-                errors.pop(host, None)
-            except (ValueError, TypeError, OSError, subprocess.TimeoutExpired, WebInputError) as error:
-                errors[host] = _read_failure_reason(error)
-            else:
-                unsupported.discard(host)
-                remember_snapshot(host, snapshot)
+    def select_remote(host: str, hosts: tuple[str, ...]) -> quart.Response:
+        sample = observations.get("settings", host)
+        if isinstance(sample.error, _ReadOnlyUnsupported):
+            state = "legacy"
+        elif sample.error is not None:
+            state = "error"
+        else:
+            state = "pending" if sample.value is None else "ready"
+        if quart.request.args.get("selection") == "1":
+            return with_host_status(sample.value or {}, hosts, settings_state=state)
+        if sample.value is None:
+            response = json_no_store({"error": _read_failure_reason(sample.error) if sample.error else "設定を取得中です。"})
+            response.status_code = 503
+            return response
+        return with_host_status(sample.value, hosts, settings_state=state)
 
-    pending: dict[str, asyncio.Task[None]] = {}
+    async def refresh_catalogs(_host: str) -> dict[str, typing.Any]:
+        await asyncio.to_thread(config_stage_models.refresh_model_catalogs)
+        return {}
 
-    def start_remote(host: str, *, observe_usage: bool = False) -> asyncio.Task[None]:
-        task = pending.get(host)
-        if task is None:
-            task = asyncio.create_task(read_remote(host, observe_usage))
-            pending[host] = task
-            task.add_done_callback(lambda _: pending.pop(host, None))
-        return task
-
-    async def refresh_remote(host: str, *, observe_usage: bool = False) -> None:
-        await asyncio.shield(start_remote(host, observe_usage=observe_usage))
-
-    async def select_remote(host: str, hosts: tuple[str, ...]) -> quart.Response:
-        args = quart.request.args
-        task = pending.get(host)
-        current = snapshots.get(host)
-        waiting = args.get("wait") == "1"
-        retry = args.get("retry") == "1"
-        if task is None and not waiting:
-            known = host in unsupported or host in errors
-            if retry or (not known and (current is None or current["fetched_at"] == args.get("after"))):
-                task = start_remote(host)
-        if task is not None and waiting:
-            await asyncio.shield(task)
-        state = (
-            "pending"
-            if task is not None and not task.done()
-            else "legacy"
-            if host in unsupported
-            else "error"
-            if host in errors or host not in snapshots
-            else "ready"
-        )
-        return with_host_status(snapshots.get(host, {}), hosts, settings_state=state)
-
-    async def refresh_remotes() -> None:
-        shutdown = typing.cast(asyncio.Event, app.shutdown_event)
-        while not shutdown.is_set():
-            try:
-                hosts = await asyncio.to_thread(_remote_hosts)
-            except ValueError, OSError:
-                app.logger.warning("自動更新の対象ホストを取得できません")
-            else:
-                await asyncio.gather(*(refresh_remote(host) for host in hosts if host not in unsupported))
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(shutdown.wait(), 60)
-
-    background_started = False
-    next_catalog_refresh = 0.0
-    catalog_refreshing = False
-
-    async def refresh_catalogs() -> None:
-        nonlocal catalog_refreshing
-        try:
-            await asyncio.to_thread(config_stage_models.refresh_model_catalogs)
-        finally:
-            catalog_refreshing = False
-
-    def start_catalog_refresh() -> None:
-        nonlocal next_catalog_refresh, catalog_refreshing
-        now = time.monotonic()
-        if not catalog_refreshing and now >= next_catalog_refresh:
-            next_catalog_refresh = now + 60
-            catalog_refreshing = True
-            app.add_background_task(refresh_catalogs)
-
-    def start_refresh() -> None:
-        nonlocal background_started
-        if not background_started:
-            background_started = True
-            app.add_background_task(refresh_remotes)
+    observations.register("catalog", refresh_catalogs, 60)
 
     @app.get("/settings")
     async def settings_index() -> quart.Response:
-        start_refresh()
-        start_catalog_refresh()
         return no_store(
             render_index(app.config["PLANS_CONTEXT"], safe_base_path(quart.request.root_path), "settings"),
             "text/html; charset=utf-8",
         )
 
-    @app.post("/api/settings/prepare")
-    async def settings_prepare() -> quart.Response:
-        start_refresh()
-        return json_no_store({})
+    @app.post("/api/settings/refresh")
+    async def settings_refresh() -> quart.Response:
+        host = await asyncio.to_thread(_request_host)
+        observations.request("settings", host or None)
+        return json_no_store({"requested": True})
 
     @app.get("/api/settings")
     async def settings_get() -> quart.Response:
         try:
             host = await asyncio.to_thread(_request_host)
-            if host and quart.request.args.get("selection") == "1":
-                hosts = await asyncio.to_thread(_remote_hosts)
-                return await select_remote(host, hosts)
-            background = quart.request.args.get("background") == "1"
-            observe_usage = background and quart.request.args.get("observe_usage") == "1"
-            if observe_usage and not host:
-                await asyncio.to_thread(usage_refresh.refresh_for_display)
-            if observe_usage and host and snapshots.get(host, {}).get("can_observe_usage"):
-                await refresh_remote(host, observe_usage=True)
-            elif background and quart.request.args.get("retry") == "1":
-                hosts = (host,) if host else await asyncio.to_thread(_remote_hosts)
-                if not host:
-                    hosts = tuple(name for name in hosts if name in errors)
-                await asyncio.gather(*(refresh_remote(name) for name in hosts if name not in unsupported))
-            if background and host:
-                current = snapshots.get(host)
-                if current is None or host in errors:
-                    response = json_no_store({"error": errors.get(host, "設定を取得できません。")})
-                    response.status_code = 503
-                    return response
-                hosts = await asyncio.to_thread(_remote_hosts)
-                return with_host_status(current, hosts)
-            if host and quart.request.args.get("cached") == "1" and host in snapshots:
-                hosts = await asyncio.to_thread(_remote_hosts)
-                cached = snapshots.get(host)
-                if cached is not None and host in hosts:
-                    return json_no_store({**cached, "cached": True, "hosts": hosts})
+            hosts = await asyncio.to_thread(_remote_hosts)
+            if host:
+                return select_remote(host, hosts)
             async with locks.setdefault(host, asyncio.Lock()):
-                if host:
-                    snapshot, runner = await asyncio.to_thread(_remote_snapshot, host, read_only=True)
-                    remember_snapshot(host, snapshot)
-                else:
-                    start_catalog_refresh()
-                    snapshot = await asyncio.to_thread(config_screen.settings_snapshot, storage_locations.process_home())
-                    snapshot["listen"] = {
-                        "serve_host": [serve.host, serve.host_source],
-                        "serve_port": [serve.port, serve.port_source],
-                        "serve_encrypted_transport": [str(serve.encrypted_transport).lower(), "atk config"],
-                    }
-                hosts = await asyncio.to_thread(_remote_hosts)
+                snapshot = await asyncio.to_thread(config_screen.settings_snapshot, storage_locations.process_home())
+                snapshot["listen"] = {
+                    "serve_host": [serve.host, serve.host_source],
+                    "serve_port": [serve.port, serve.port_source],
+                    "serve_encrypted_transport": [str(serve.encrypted_transport).lower(), "atk config"],
+                }
                 return with_host_status(snapshot, hosts)
-        except _ReadOnlyUnsupported as error:
-            raise web_input_error_from(
-                ValueError("SSH先のatkが旧バージョンです"), next_action="SSH先のatkを更新する"
-            ) from error
         except (ValueError, TypeError, OSError, subprocess.TimeoutExpired) as error:
             message = error if isinstance(error, ValueError) else ValueError("設定を読み込めませんでした")
             raise web_input_error_from(message, next_action="ホストの設定とSSHの接続を確認する") from error
@@ -607,17 +500,18 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             if not isinstance(key, str) or not config_screen.temporary_key_available(key):
                 raise WebInputError("一時指定の対象外です", next_action="一覧から一時指定できる項目を選ぶ")
         elif payload.get("action") != "account-setting" and payload.get("key") in config_settings.ACCOUNT_SETTING_ENGINE:
-            raise WebInputError(
-                "アカウントごとの設定は設定画面から変更できません", next_action="利用枠画面の「アカウントの設定」で変更する"
-            )
+            raise WebInputError("アカウントの指定が必要です", next_action="設定画面の「利用枠」で対象のアカウントを選ぶ")
         expected = payload.pop("expected", None)
         try:
             host = await asyncio.to_thread(_request_host)
             async with locks.setdefault(host, asyncio.Lock()):
                 if host:
                     # 失敗時も遠隔で変更が行われたか分からないため、保存前の値を再利用しない。 pyfltr: allow-comment
-                    snapshots.pop(host, None)
-                    await asyncio.to_thread(_remote_update, host, payload, expected)
+                    try:
+                        await asyncio.to_thread(_remote_update, host, payload, expected)
+                    finally:
+                        observations.request("settings", host, invalidate=True)
+                        observations.request("usage", host, invalidate=True)
                 else:
                     await asyncio.to_thread(_check_expected, payload, expected, _local_saved_value)
                     # 保存は済んでいて優先元は行の注記が示すため、保存の失敗と同じ警告にしない。 pyfltr: allow-comment
@@ -631,6 +525,11 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             return response
         except (ValueError, TypeError, OSError, subprocess.TimeoutExpired) as error:
             raise web_input_error_from(error, next_action="説明で受理される値を確認し、入力を直して保存する") from error
+        if not host:
+            observations.request("budget")
+            observations.request("local-usage", invalidate=True)
+        if not host and payload.get("key") == "remote_hosts":
+            await observations.replace_hosts(await asyncio.to_thread(_remote_hosts))
         return json_no_store({"saved": True})
 
 

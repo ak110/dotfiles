@@ -172,7 +172,7 @@ class Writer:
 
     def add(self, keys: list[str], row: Mapping[str, Any], *, recipient: str | None) -> int:
         self._last += 1
-        now = datetime.datetime.now(datetime.UTC).isoformat()
+        now = datetime.datetime.now().astimezone().isoformat()
         self._added.append({"seq": self._last, "at": now, "keys": keys, "recipient": recipient, "row": dict(row)})
         self._added_keys.update(keys)
         return self._last

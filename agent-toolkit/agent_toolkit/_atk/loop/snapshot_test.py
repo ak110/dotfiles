@@ -293,6 +293,7 @@ def test_collect_and_format_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest
     text = snapshot.format_text(data)
     assert f"スーパーバイザー: このホスト（{data['supervisor']['host']}）で停止（第2世代" in text
     assert "非マージ採用 2件 / 目標60件" in text
+    assert "選定候補 3件（依存先と一緒に処理できるWIを含む）" in text
     assert "未達積残 2件（最古 30分前）" in text
     assert "統合待ち" in text
     assert "統合準備2回" in text
@@ -478,7 +479,7 @@ def test_oldest_pending_age_counts_only_items_to_deliver(
 ) -> None:
     summary = snapshot._supervisor_summary(tmp_path, {"pending": pending, "last_wake_at": 4500.0}, 4800.0)
     assert summary["oldest_pending_age_seconds"] == expected
-    assert summary["pending_count"] == len(pending)
+    assert summary["pending_count"] == len(pending) - 1
 
 
 def test_retired_lanes_are_rebuilt_from_supervisor_events(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -945,3 +946,17 @@ def test_queue_distinguishes_lane_assignment_before_processing(tmp_path: pathlib
     assert all(name not in line for name in registered)
     monkeypatch.setattr(loop_judgment, "lane_wis", lambda: None)
     assert "未取得" in snapshot.queue_lines(directory, notes, now=now)[0]
+
+
+def test_unresolved_wake_is_not_an_overdue_unsent_item(tmp_path):
+    state = {
+        "pending": [{"id": "a", "queued_at": 0}, {"id": "b", "queued_at": 90}],
+        "wake_attempts": {"wake": {"items": ["a"], "session": "dest"}},
+    }
+    summary = snapshot._supervisor_summary(tmp_path, state, 100)
+    assert summary["pending_count"] == 1 and summary["oldest_pending_age_seconds"] == 10
+    assert summary["held_wakes"] == [
+        {"delivery_id": "wake", "session": "dest", "items": ["a"], "reason": "受理・未配送の確証待ち"}
+    ]
+    state["wake_attempts"] = {}
+    assert not snapshot._supervisor_summary(tmp_path, state, 100)["held_wakes"]

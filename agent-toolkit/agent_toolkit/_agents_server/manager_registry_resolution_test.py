@@ -6,6 +6,7 @@ from __future__ import annotations
 # pylint: disable=protected-access
 import asyncio
 import dataclasses
+import datetime
 import pathlib
 from unittest.mock import AsyncMock
 
@@ -229,7 +230,10 @@ async def test_session_released_by_another_server_is_reported_as_released(
             released_at = session_registry.resolve(session_id).released_at
             assert released_at is not None
             assert message.startswith(f"unknown session: {session_id}")
-            assert f"released by the owning agents_server ({reason_text}, {released_at})" in message
+            released = datetime.datetime.fromisoformat(released_at)
+            assert released.utcoffset() == datetime.timedelta(0)
+            shown = released.astimezone().strftime("%Y-%m-%d %H:%M")
+            assert f"released by the owning agents_server ({reason_text}, {shown})" in message
             assert "restarted" not in message
             assert "no agents_server on this host has a record" not in message
             await owner.close()

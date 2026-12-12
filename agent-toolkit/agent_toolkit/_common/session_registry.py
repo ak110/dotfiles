@@ -140,6 +140,7 @@ def publish(
     codex_subscription_provider: str | None = None,
     codex_state_provider: str | None = None,
     claude_api_env_file: str | None = None,
+    gemini_connection: str | None = None,
     claude_connection: str | None = None,
     claude_role: str | None = None,
     model_type: str | None = None,
@@ -213,6 +214,8 @@ def publish(
         payload["codex_state_provider"] = codex_state_provider
     if engine == "claude" and claude_api_env_file:
         payload["claude_api_env_file"] = claude_api_env_file
+    if engine == "agy" and gemini_connection in ("credits", "payg"):
+        payload["gemini_connection"] = gemini_connection
     if engine == "claude" and claude_connection:
         payload["claude_connection"] = claude_connection
         payload["claude_role"] = claude_role

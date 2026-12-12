@@ -14,10 +14,6 @@ from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import state_paths
 from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._common.process_identity import ProcessIdentity
-from agent_toolkit._testing.serve_browser_layout_support import (
-    assert_identifiers_unbroken,
-    assert_no_brackets_at_line_edges,
-)
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_app,
     _browser_fixture,
@@ -123,14 +119,15 @@ async def _status_layout(page: playwright.async_api.Page) -> dict[str, typing.An
 
 
 def _assert_status_is_compact(layout: dict[str, typing.Any]) -> None:
-    """開閉の操作と3群の要点が重ならず、横にあふれず、直下から本文を読める。  pyfltr: allow-comment"""
+    """開閉の操作と2つの値が重ならず、横にあふれず、直下から本文を読める。  pyfltr: allow-comment"""
     assert layout["headings"] == 0, layout
     tools = layout["tools"]
     assert tools["top"] <= layout["status"]["top"] + layout["items"][0]["height"], layout
     assert all(toggle["top"] < tools["bottom"] and toggle["bottom"] > tools["top"] for toggle in layout["toggles"]), layout
-    assert layout["stamp"]["top"] < tools["bottom"] and layout["stamp"]["bottom"] > tools["top"], layout
+    if layout["stamp"]["height"]:
+        assert layout["stamp"]["top"] < tools["bottom"] and layout["stamp"]["bottom"] > tools["top"], layout
     items = layout["items"]
-    assert len(items) == 3 and layout["overflow"] <= 1, layout
+    assert len(items) == 2 and layout["overflow"] <= 1, layout
     assert items[0]["top"] >= tools["bottom"], layout
     for previous, item in zip(items, items[1:], strict=False):
         assert item["left"] >= previous["right"] or item["top"] >= previous["bottom"], layout
@@ -158,7 +155,8 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
         response = await page.request.get(f"http://127.0.0.1:{port}/api/process-loop/status")
         assert response.ok
         resources = await response.json()
-        assert resources["load"] == [0.25, 8] and resources["pressure"] == [4, 0, 0.0]
+        assert "load" not in resources and "pressure" not in resources
+        assert list(resources["windows"][0]) == ["adopted_regular"]
 
         anchor = events.first
         anchor_text = await anchor.locator(".markdown-body, pre").first.inner_text()
@@ -177,7 +175,7 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
             await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
             await page.wait_for_timeout(100)
         assert await events.locator(".markdown-body, pre").all_inner_texts() == texts
-        # pyfltr: allow-comment 状況欄は要点の行と畳んだ内訳だけで低く保ち、欄の中にスクロールバーを出さない。
+        # pyfltr: allow-comment 状況欄は稼働だけで低く保ち、欄の中にスクロールバーを出さない。
         status = await page.locator("#process-loop-status").evaluate(
             "element => ({height: element.getBoundingClientRect().height / innerHeight,"
             " scroll: element.scrollHeight - element.clientHeight,"
@@ -205,7 +203,7 @@ async def test_new_utterances_appear_while_screen_is_open(
         # pyfltr: allow-comment 状況欄の表示を発話の初回表示より後にし、状況欄が伸びて発話の欄が縮む順序に固定する。
         await page.route("**/api/process-loop/status", hold_status, times=1)
         await page.clock.install()
-        # pyfltr: allow-comment 狭い幅で状況欄を折り返させ、発話の欄が末尾とみなす距離より大きく縮むようにする。
+        # pyfltr: allow-comment 状況欄の取得時に欄を広げ、発話の欄を末尾とみなす距離より大きく縮める。
         await page.set_viewport_size({"width": 360, "height": 800})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         await page.locator("#process-loop-log-button").click()
@@ -215,8 +213,9 @@ async def test_new_utterances_appear_while_screen_is_open(
             await expect(events.last).to_contain_text(f"世代3の応答{_PER_GENERATION - 1}")
             height_before = await scroller.evaluate("element => element.clientHeight")
         finally:
+            await page.locator("#process-loop-status-summary").evaluate("el => el.style.minHeight = '8rem'")
             status_release.set()
-        await expect(page.locator("#process-loop-status-at")).to_contain_text("集計")
+        await expect(page.locator("#process-loop-status-summary")).to_contain_text("オーケストレーター")
         # pyfltr: allow-comment 縮んだ量が末尾とみなす距離（48px）を超えないと、追従を保つ処理を通らない。
         assert height_before - await scroller.evaluate("element => element.clientHeight") > 48
         await expect(events.last).to_be_in_viewport()
@@ -261,7 +260,7 @@ async def test_utterances_arriving_after_an_empty_screen_can_be_read_to_the_firs
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_stopped_supervisor_shows_start_command(
+async def test_stopped_supervisor_shows_only_state(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     texts = _write_orchestrators(tmp_path, monkeypatch, running=False)
@@ -272,10 +271,9 @@ async def test_stopped_supervisor_shows_start_command(
         assert page.url == f"http://127.0.0.1:{port}/process-loop"
         await page.locator("#process-loop-log-button").click()
         await expect(page.locator("#process-loop-transcript > .event").filter(has_text=texts[-1])).to_be_in_viewport()
-        # pyfltr: allow-comment 停止と起動の手は要打ち手の1か所だけに示し、停止の結果として確かめられない要因を並べない。
-        actions = _summary_value(page.locator("#process-loop-status"), "要打ち手")
-        await expect(actions).to_have_text("スーパーバイザーの停止（atk wi process-loop run で起動）")
-        await expect(page.get_by_text("スーパーバイザーが止まっています")).to_have_count(0)
+        status = page.locator("#process-loop-status")
+        await expect(_summary_value(status, "スーパーバイザー")).to_have_text("停止")
+        await expect(status).not_to_contain_text("atk wi process-loop run")
         assert await page.title() == "process-loop - atk serve"
 
 
@@ -341,10 +339,10 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
 
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("failure_host", [None, "fixture-remote"])
-async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
+async def test_continuing_failures_do_not_create_another_request(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, failure_host: str | None
 ) -> None:
-    """失敗継続の通知から開いた時に、続いている操作と理由、打てる手が要打ち手に出る。  pyfltr: allow-comment"""
+    """失敗が続いていても、画面にユーザーへの依頼を重ねない。  pyfltr: allow-comment"""
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     state_path = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor" / "state.json"
     state = json.loads(state_path.read_text(encoding="utf-8"))
@@ -413,57 +411,7 @@ async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
             await page.route("**/api/process-loop/status", add_host)
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         await page.locator("#process-loop-log-button").click()
-        actions = _summary_value(page.locator("#process-loop-status"), "要打ち手")
-        await expect(actions).to_contain_text("オーケストレーターの起動の失敗（")
-        await expect(actions).to_contain_text(
-            "agy: agy CLI failed）：atk agents listで管理サービスが応答するかと、理由のengineを使えるかを確かめる"
-        )
-        if failure_host is not None:
-            await expect(actions).to_contain_text(f"{failure_host} で atk wi process-loop logs")
-        # 通知の上限前の失敗は自動の試し直しで解けることが多いため出さない。  # pyfltr: allow-comment
-        await expect(actions).not_to_contain_text("オーケストレーターへの送信")
-        await expect(actions).not_to_contain_text("send_failed")
-        await expect(actions).not_to_contain_text("起こしの受理照会")
-        await expect(actions).not_to_contain_text("前任の書き込みの解放確認")
-        # pyfltr: allow-comment 起動の失敗の行が同じ状態を示すため、オーケストレーターの「停止」は重ねて出さない。
-        await expect(actions).not_to_contain_text("オーケストレーターの停止")
-        # 項目の文の中にも読点があるため、1項目1行で並べる。  # pyfltr: allow-comment
-        lines = (await actions.inner_text()).split("\n")
-        assert len(lines) == 2, lines
-        assert lines[0].startswith("オーケストレーターの起動の失敗（"), lines
-        assert lines[1].startswith("オーケストレーターの失敗（") and lines[1].endswith("止まった理由を確かめる"), lines
-        # 折り返した2行目以降は字下げし、次の項目の行頭と見分けられるようにする。  # pyfltr: allow-comment
-        await page.set_viewport_size({"width": 390, "height": 900})
-        starts = await actions.locator(".process-loop-status-failure").first.evaluate(
-            """item => {
-              const range = document.createRange();
-              range.selectNodeContents(item);
-              const lefts = [...new Set([...range.getClientRects()].map(rect => Math.round(rect.top)))].map(top =>
-                Math.min(...[...range.getClientRects()].filter(rect => Math.round(rect.top) === top).map(rect => rect.left)));
-              return lefts;
-            }"""
-        )
-        assert len(starts) >= 2 and all(left > starts[0] for left in starts[1:]), starts
-        # 打てる手のコマンドと日時は、どの幅でも途中で折らない。  # pyfltr: allow-comment
-        for width in (1280, 390):
-            await page.set_viewport_size({"width": width, "height": 900})
-            await assert_identifiers_unbroken(
-                page,
-                context=f"要打ち手（幅{width}）",
-                required=("atk agents list", "atk wi process-loop logs", "agy: agy CLI failed"),
-            )
-            # pyfltr: allow-comment 識別子を次の行へ送っても、行末に開き括弧、行頭に閉じ括弧・句読点を残さない。
-            lines = await assert_no_brackets_at_line_edges(actions, context=f"要打ち手（幅{width}）")
-            if width == 390:
-                assert len(lines) > 2, lines
-            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-                await page.screenshot(
-                    path=pathlib.Path(directory) / f"process-loop-diagnostic-{failure_host or 'local'}-{width}.png"
-                )
-        await page.locator("#process-loop-status-details > summary").click()
-        details = page.locator("#process-loop-status-values")
-        await details.get_by_text("診断", exact=True).click()
-        diagnostics = details.locator("dt").get_by_text("次の点検で確認", exact=True).locator("xpath=following-sibling::dd[1]")
-        await expect(diagnostics).to_have_count(2)
-        await expect(diagnostics.first).to_be_visible()
-        await expect(diagnostics).to_contain_text(["配送IDを次の点検で確認する", "前任の正式な終了を次の点検で確認する"])
+        status = page.locator("#process-loop-status")
+        await expect(_summary_value(status, "スーパーバイザー")).to_have_text("稼働中")
+        await expect(status.locator("dt")).to_have_count(2)
+        await expect(status).not_to_contain_text(re.compile("要打ち手|失敗|atk agents|atk wi|回答待ち|診断"))

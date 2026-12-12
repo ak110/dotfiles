@@ -2,7 +2,7 @@
 
 dotfiles環境でのCodex固有の操作（モデル別ランチャー、daemon再起動時の継続、プラグイン更新、フック信頼、API接続、週次枠取り置き、Codex CLI本体管理）をまとめる。
 概要・導入・初回確認は[agent-toolkitのREADME](../../agent-toolkit/README.md)、共通の詳細操作は[agent-toolkit利用ガイド](claude-code-guide.md)を参照。
-`atk serve`では接続を「設定」で登録し、工程別のモデル候補と出所を利用枠画面で確認する（CLIでは`atk config usage`）。
+`atk serve`では接続を「設定」で登録し、工程別のモデル候補と出所は`atk config usage`で確認する。
 
 dotfiles環境では`update-dotfiles`または`chezmoi apply`が、Codex向け`AGENTS.md`、スキルリンク、プラグインをまとめて設定する。
 単体インストーラーは既存`~/.codex/AGENTS.md`を保護するため`agent-basics`だけを導入し、agent-toolkitはdotfiles更新で導入する（構成は[architecture-agents-codex.md](../development/architecture-agents-codex.md#codex向けの配布構成)）。
@@ -113,8 +113,7 @@ Codexの委譲先は既定ではAPIクレジット、サブスクリプション
 - サブスクリプション（`subscription`）: `codex login`でChatGPTログインし、provider `openai`を使う
 - 従量課金API（`payg`）: `config.toml`へproviderを定義し、APIキーを環境変数へ設定して`codex_payg_provider`へ登録する（APIキーでCodexへログインしている場合は`openai`を指定する）
 
-移行後に新しい接続を登録するときは、利用枠画面の「アカウントの設定」で対象の`codex_subscription_permitted`・`codex_credits_permitted`を確認する。
-新しく登録したクレジットは`inherit`では使えないため、利用する場合だけ`codex_credits_permitted`を`true`にする。
+クレジットを使わない場合は、`codex_credits_provider`の登録を解除する。
 従量課金は端末の週予算で許可する。
 次は週20 USDまで許可する例である（禁止するなら`0`）。
 
@@ -155,7 +154,7 @@ Codexの週次枠は、初回方針では取り置かず、適した仕事があ
 在庫がないときは上限での待機の方針に従い待つか、理由と次回リセット時刻を返して止まる。
 サブスクリプションで起動する新規の委譲では、取り置きの有効・無効によらず、観測でCodexの利用枠（5時間枠と週次枠）が上限に達していると分かっている間はCodexを起動せずにClaudeなど次の候補へ進む。
 ただし上限での待機の方針が解除を待つ種類の上限（初回方針では5時間枠）と、`codex_auto_reset`がONで在庫のあるリセット権で回復できる週次枠の上限では、従来どおり起動して解除を待つかリセット権を使う。
-方針とその出所は`atk config usage`の`Codex 上限の方針`欄と`atk serve`の利用枠画面の期間配分の節で、閾値と`codex_auto_reset`による無効扱いの状態は`Codex 週次の取り置き`欄で確認する。
+方針とその出所は`atk config usage`の`Codex 上限の方針`欄で、閾値と`codex_auto_reset`による無効扱いの状態は`Codex 週次の取り置き`欄で確認する。
 
 ## 委譲の起動速度
 

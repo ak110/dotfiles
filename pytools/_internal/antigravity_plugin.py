@@ -49,6 +49,22 @@ def plugin_directory(plugin_name: str) -> str:
     return f"{plugin_name}-agy"
 
 
+def _reading_ranges(body: str) -> str:
+    ranges = []
+    lines = body.splitlines(keepends=True)
+    start = 1
+    size = 0
+    for number, line in enumerate(lines, 1):
+        length = len(line.encode("utf-8"))
+        if size and size + length > RULE_FILE_BYTES:
+            ranges.append(f"{start}-{number - 1}")
+            start = number
+            size = 0
+        size += length
+    ranges.append(f"{start}-{len(lines)}")
+    return "、".join(ranges)
+
+
 def _split_skills(result: dict[Path, tuple[bytes, int]], target: Path) -> None:
     # SKILL.md本体にも同じ読込上限がある。frontmatterを維持した初期取得文書から本文全文を
     # 明示的に読むことで、既存スキルの契約を途中で切り捨てずに届ける。
@@ -63,9 +79,14 @@ def _split_skills(result: dict[Path, tuple[bytes, int]], target: Path) -> None:
         instruction = (
             f"---\n{metadata}\n---\n\n"
             f"このスキルを起動したら、`{target / full_path}`を全文読み、その指示に従う。\n"
+            f"Codexでは次の行範囲を順に、範囲ごとに別のセルで取得する。他の規範やWIと同じセルにまとめない。\n"
+            f"行範囲（両端を含む）: {_reading_ranges(body)}\n"
             f"本文の相対パスはスキルディレクトリ`{target / relative.parent}`を基準に解決する。\n"
         )
-        result[relative] = (instruction.encode("utf-8"), mode)
+        entry = instruction.encode("utf-8")
+        if len(entry) > RULE_FILE_BYTES:
+            raise ValueError(f"スキルの入口が読込上限を超えています: {relative}")
+        result[relative] = (entry, mode)
         result[full_path] = (body.encode("utf-8"), 0o644)
 
 

@@ -56,22 +56,20 @@ async def test_narrow_status_is_short_and_intervene_launches_on_the_supervisor_h
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.set_viewport_size({"width": 390, "height": 844})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        await expect(page.locator("#process-loop-status-summary")).to_contain_text("稼働中のレーン")
+        await expect(page.locator("#process-loop-status-summary")).to_contain_text("オーケストレーター")
         await page.locator("#process-loop-log-button").click()
         newest = page.locator("#process-loop-transcript > .event").filter(has_text=texts[-1])
         await expect(newest).to_be_in_viewport()
         narrow = await _status_layout(page)
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-status-390x844.png")
-        # pyfltr: allow-comment 3群を縦に並べても、ログの表示に画面の半分以上を残す。
+        # pyfltr: allow-comment 稼働と進捗を縦に並べても、ログの表示に画面の半分以上を残す。
         assert narrow["appTop"] <= 844 / 2
         _assert_status_is_compact(narrow)
 
         intervene = page.locator("#process-loop-intervene")
-        breakdown = page.locator("#process-loop-status-details")
-        await breakdown.locator(":scope > summary").click()
         await intervene.locator("summary").click()
-        await expect(breakdown).not_to_have_attribute("open", "")
+        await expect(page.locator("#process-loop-status-details")).to_have_count(0)
         repository = page.locator("#process-loop-intervene-repo")
         await expect(repository.locator("option")).to_have_text(["アルファ", "zeta"])
         await expect(repository).to_have_value(str(second))

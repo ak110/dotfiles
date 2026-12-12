@@ -1,5 +1,6 @@
-"""利用枠画面で、リセット権の在庫によらず`codex_auto_reset`をONにできる。  pyfltr: allow-comment"""
+"""設定画面で、リセット権の在庫によらず`codex_auto_reset`をONにできる。  pyfltr: allow-comment"""
 
+import hashlib
 import json
 import os
 import pathlib
@@ -9,7 +10,7 @@ import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config, usage_refresh
-from agent_toolkit._atk.serve import usage_routes
+from agent_toolkit._atk.serve import settings_routes, usage_routes
 from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _screen_harness_fixture,
@@ -29,7 +30,18 @@ def _observe_codex(now: float, stock: int | None) -> None:
     usage_settings.record_metadata("codex", metadata)
     window = usage_observation.QuotaWindow
     usage_observation.observe(
-        [window("codex", "codex-shared", "codex:primary", 96, now + 4 * _DAY, now - 600, duration_seconds=7 * _DAY)],
+        [
+            window(
+                "codex",
+                "codex-shared",
+                "codex:primary",
+                96,
+                now + 4 * _DAY,
+                now - 600,
+                duration_seconds=7 * _DAY,
+                contract="pro",
+            )
+        ],
         setting_signature="auto-reset",
         active_seconds=0,
     )
@@ -48,11 +60,7 @@ def _serve_local_only(monkeypatch: pytest.MonkeyPatch) -> None:
 async def _loaded_codex(page: playwright.async_api.Page, base_url: str) -> playwright.async_api.Locator:
     await page.goto(base_url + "/usage")
     await playwright.async_api.expect(page.locator("#usage-refresh")).to_have_attribute("aria-busy", "false", timeout=15_000)
-    return page.locator("#usage-content .metric-section").filter(has_text="Codex（browser-test")
-
-
-def _row(section: playwright.async_api.Locator, key: str) -> playwright.async_api.Locator:
-    return section.locator(f'.account-settings details.settings-row[data-setting="{key}"]')
+    return page.locator("#usage-content .metric-section").filter(has_text="Codex")
 
 
 async def _shot(page: playwright.async_api.Page, name: str) -> None:
@@ -66,29 +74,42 @@ async def test_codex_auto_reset_can_be_turned_on_without_reset_stock(
 ) -> None:
     _observe_codex(time.time(), stock)
     _serve_local_only(monkeypatch)
+    await screen_harness.prepare_values()
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.set_viewport_size({"width": width, "height": 900})
     codex = await _loaded_codex(page, screen_harness.base_url)
     if stock is not None:
         await expect(codex.locator(".metric-recovery")).to_contain_text("0回")
-    row = _row(codex, "codex_auto_reset")
-    await expect(row).to_have_count(1)
-    await row.locator("summary").click()
-    await row.get_by_label("codex_auto_reset", exact=True).select_option("true")
-    await row.get_by_role("button", name="保存").click()
-    await expect(row.locator('[id$="-status"]')).to_have_text("保存しました。")
-    assert json.loads(config.resolve_mutable_setting("account_settings")) == {
-        "codex:codex-shared": {"codex_auto_reset": "true"}
-    }
+    usage = page.locator("#usage-workspace")
+    await expect(
+        usage.locator(
+            "form, input, select, textarea, [data-setting], [data-payg-edit], a[href*='/settings?'], a[href$='/settings']"
+        )
+    ).to_have_count(0)
+    await expect(usage).not_to_contain_text("アカウントの設定")
+    await _shot(page, f"usage-read-only-{width}")
 
-    codex = await _loaded_codex(page, screen_harness.base_url)
-    row = _row(codex, "codex_auto_reset")
-    await expect(row.locator("summary .settings-current-values")).to_have_text("true")
-    await expect(row.locator("summary")).not_to_contain_text("アカウント別の値")
-    await codex.locator(".account-settings").scroll_into_view_if_needed()
-    await _shot(page, f"usage-codex-auto-reset-{width}")
-    overflow = await codex.locator(".account-settings").evaluate(
+    await page.goto(screen_harness.base_url + "/settings?group=usage")
+    group = page.locator("#settings-group-usage .account-settings")
+    await expect(group).to_have_count(1)
+    await expect(page.locator('[data-setting$="_permitted"]')).to_have_count(0)
+    row = group.locator('[data-setting="codex_auto_reset"]')
+    await row.locator("summary").click()
+    field = row.get_by_label("browser-test", exact=True)
+    for choice in ("true", "false", ""):
+        await field.select_option(choice)
+        await row.get_by_role("button", name="保存").click()
+        await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+        expected = {"codex:codex-shared": {"codex_auto_reset": choice}} if choice else {}
+        assert json.loads(config.resolve_mutable_setting("account_settings")) == expected
+        await expect(field).to_have_value(choice)
+        await row.locator("summary").click()
+        await expect(row.locator("summary .settings-current-values")).to_have_text(choice or "false")
+        await row.locator("summary").click()
+    await group.scroll_into_view_if_needed()
+    await _shot(page, f"settings-codex-auto-reset-{width}")
+    overflow = await group.evaluate(
         """node => {
           const edge = node.getBoundingClientRect().right;
           return [...node.querySelectorAll("label, input, select, button, span, p")]
@@ -96,3 +117,67 @@ async def test_codex_auto_reset_can_be_turned_on_without_reset_stock(
         }"""
     )
     assert overflow == []
+
+    await expect(group.get_by_role("heading")).to_have_text("codex:codex-shared")
+
+
+async def test_settings_target_only_the_selected_account(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _observe_codex(time.time(), 0)
+    _serve_local_only(monkeypatch)
+    host = "fixture-peer"
+    account = "codex:peer"
+    account_key = hashlib.sha256(account.encode()).hexdigest()
+    saved: str | None = None
+    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (host,))
+
+    def snapshot(target: str, **_options: bool) -> tuple[dict, None]:
+        assert target == host
+        item = {
+            "key": "codex_auto_reset",
+            "choices": ["true", "false"],
+            "origin": "account" if saved else "default",
+            "value": saved or "false",
+            "description": "Codexの自動リセット",
+        }
+        return {
+            "settings": {},
+            "codex_account": account,
+            "usage_display": {
+                "accounts": {"codex": {"key": account_key}},
+                "account_settings": {"codex": [item]},
+            },
+        }, None
+
+    def update(target: str, payload: dict, _expected: object) -> None:
+        nonlocal saved
+        assert target == host
+        assert payload == {
+            "action": "account-setting",
+            "engine": "codex",
+            "key": "codex_auto_reset",
+            "account_key": account_key,
+            "value": "true",
+        }
+        saved = payload["value"]
+
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    monkeypatch.setattr(settings_routes, "_remote_update", update)
+    await screen_harness.prepare_values()
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/settings?group=usage")
+    accounts = page.locator("#settings-group-usage .account-settings")
+    local = accounts.filter(has=page.get_by_role("heading", name="codex:codex-shared"))
+    remote = accounts.filter(has=page.get_by_role("heading", name=account))
+    await expect(accounts).to_have_count(2)
+    await local.locator("summary").click()
+    await local.get_by_label("browser-test", exact=True).select_option("false")
+    await remote.locator("summary").click()
+    await remote.get_by_label(host, exact=True).select_option("true")
+    await remote.get_by_role("button", name="保存").click()
+    await expect(remote.locator(".settings-item-result")).to_have_text("保存しました。")
+    assert saved == "true"
+    await expect(local.get_by_label("browser-test", exact=True)).to_have_value("false")
+    assert json.loads(config.resolve_mutable_setting("account_settings")) == {}

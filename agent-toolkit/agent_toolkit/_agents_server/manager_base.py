@@ -13,6 +13,7 @@ from typing import Any
 from agent_toolkit._agents_server import (
     backends,
     engine_availability,
+    launch_models,
     record_paths,
     resource_snapshot,
     session_identity,
@@ -403,6 +404,8 @@ class ManagerBase:
 
 def _record_carried_over(session: SessionState, candidate: ModelCandidate, reason: str) -> None:
     assert session.model_type is not None
+    if session.gemini_connection == "credits" and "HTTP 402" in reason:
+        return
     now = datetime.datetime.now(datetime.UTC)
     unavailable_candidates.record_unavailable_candidate(
         session.model_type,
@@ -411,4 +414,5 @@ def _record_carried_over(session: SessionState, candidate: ModelCandidate, reaso
         reason,
         now=now,
         retain_until=engine_availability.limit_retained_until(session, now),
+        scope=launch_models.session_scope(session) if reason == engine_availability.ENGINE_MODEL_REJECTED_REASON else None,
     )

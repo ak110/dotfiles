@@ -12,6 +12,8 @@ from typing import Any
 
 from agent_toolkit._agents_server import (
     backends,
+    engine_availability,
+    launch_models,
     launch_requests,
     manager_mode_start,
     session_handoff,
@@ -257,15 +259,19 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
         *,
         launch_kind: LaunchKind,
         excluded_candidates: Mapping[ModelCandidate, str] | None = None,
+        models: launch_models.LaunchModels | None = None,
     ) -> tuple[list[ModelCandidate], dict[ModelCandidate, str], ModelCandidate]:
         await self._drain_candidate_records()
         try:
             candidates = await run_file_operation(
                 _atk_config.parse_unresolved_model_candidates,
                 model_type,
+                launch_kind=launch_kind,
             )
         except ValueError as error:
             raise ActionableError(str(error), next_action=MODEL_TYPE_NEXT_ACTION) from error
+        if models is not None:
+            await run_file_operation(models.inspect_candidates, candidates, launch_kind)
         if limit := connection_limit.current():
             candidates = [candidate for candidate in candidates if candidate[0] == limit.engine]
             if not candidates:
@@ -273,12 +279,10 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
                     f"起点で指定した {limit.to_environment()} に一致する起動候補がありません。",
                     next_action=f"{limit.engine} のモデル候補を指定する",
                 )
-        if model_type == "orchestrate" and launch_kind == "delegate":
-            candidates = sorted(candidates, key=lambda candidate: candidate[0] == "codex")
         preferred = candidates[0] if candidates else None
         unsupported = dict(excluded_candidates or {})
         candidates = [candidate for candidate in candidates if candidate not in unsupported]
-        if codex_models.needs_catalog(candidates):
+        if (models is None or not models.configured) and codex_models.needs_catalog(candidates):
             catalog_error = None
             try:
                 catalog = await backends.model_catalog(self._backend(backends.CODEX_ENGINE)).list_models()
@@ -303,7 +307,9 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
         excluded = {
             candidate: recorded[candidate]
             for candidate in candidates
-            if candidate in recorded and candidate_exclusions.excludes_recorded(candidate[0], recorded[candidate])
+            if candidate in recorded
+            and not (models is not None and recorded[candidate] == engine_availability.ENGINE_MODEL_REJECTED_REASON)
+            and candidate_exclusions.excludes_recorded(candidate[0], recorded[candidate])
         }
         if all(item in excluded for item in candidates):
             return candidates, unsupported, preferred

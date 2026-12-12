@@ -60,6 +60,7 @@ def _split_stages(
     include_fix_stage: bool = False,
     fail_fast: bool = False,
     slot_priority: bool = False,
+    slot_short: bool = False,
     callbacks: stage_runner.StageCallbacks | None = None,
     results: list[core_.CommandResult] | None = None,
 ) -> list[core_.CommandResult]:
@@ -70,6 +71,7 @@ def _split_stages(
         include_fix_stage=include_fix_stage,
         fail_fast=fail_fast,
         slot_priority=slot_priority,
+        slot_short=slot_short,
         callbacks=callbacks,
     )
     short = [command for command in commands if _scoped(command, base_ctx)]

@@ -11,6 +11,7 @@ import pytest
 import pytest_asyncio
 
 from agent_toolkit._atk.serve import plans as serve_plans
+from agent_toolkit._atk.serve import retained
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
@@ -131,6 +132,20 @@ class _ScreenHarness:
     responses: list[tuple[str, int]]
     sessions_context: serve_sessions.SessionsContext
 
+    observations: retained.Observations
+
+    async def prepare_values(self) -> None:
+        """試験の代役を登録した後の状態で、画面を開く前に監視を開始する。  pyfltr: allow-comment"""
+        await self.observations.stop()
+        await self.observations.start()
+        async with asyncio.timeout(5):
+            while any(
+                sample.value is None and sample.error is None
+                for (source, _), sample in self.observations.samples.items()
+                if source in {"usage", "local-usage", "settings", "budget", "rate", "antigravity"}
+            ):
+                await asyncio.sleep(0.01)
+
     async def notify_file_update(self, markdown: str) -> None:
         for _ in range(100):
             if self.plans_state.subscribers:
@@ -179,6 +194,7 @@ async def _screen_harness_fixture(
             requests=requests,
             responses=responses,
             sessions_context=app.config["SESSIONS_CONTEXT"],
+            observations=retained.for_app(app),
         )
 
 

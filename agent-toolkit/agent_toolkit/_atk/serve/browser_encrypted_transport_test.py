@@ -339,3 +339,43 @@ async def test_switching_keeps_screen_and_web_push(
                 assert ("POST", "/__transport?") in recorder.requests
     finally:
         await context.close()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_shutdown_returns_an_encrypted_service_unavailable(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path
+) -> None:
+    _write_entries(tmp_path)
+    app, recorder = _app(tmp_path, encrypted=True)
+    entered = asyncio.Event()
+
+    @app.get("/pending-read")
+    async def pending() -> str:
+        entered.set()
+        await asyncio.Event().wait()
+        return ""
+
+    port = _reserve_port()
+    async with _running(app, port):
+        context = await browser.new_context()
+        try:
+            page = await context.new_page()
+            await _observe_screen_requests(page)
+            await page.goto(f"http://127.0.0.1:{port}/")
+            await _wait_controlled_by(page, _TRANSPORT_WORKER)
+            await _wait_wi_initial_load(page)
+            worker = context.service_workers[0]
+            await worker.evaluate("""() => {
+              self.transportWarnings = [];
+              const warn = console.warn;
+              console.warn = (...args) => { self.transportWarnings.push(args.map(String)); warn(...args); };
+            }""")
+            response = asyncio.create_task(page.evaluate("fetch('/pending-read').then(async r => [r.status, await r.json()])"))
+            await asyncio.wait_for(entered.wait(), 5)
+            app.config["SERVE_STATE"].request_shutdown()
+            status, body = await asyncio.wait_for(response, 5)
+            assert status == 503 and "停止処理中" in body["error"]
+            assert "transport: HTTP 503" not in str(await worker.evaluate("self.transportWarnings"))
+            assert "停止処理中".encode() not in recorder.data
+        finally:
+            await context.close()

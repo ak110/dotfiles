@@ -18,7 +18,7 @@ import pathlib
 import typing
 from collections.abc import Iterator
 
-from agent_toolkit._common import message_format
+from agent_toolkit._common import display_time, message_format
 from agent_toolkit._common import session_record_paths as _record_paths
 from agent_toolkit._common.agy_records import normalize_entries
 from agent_toolkit._common.json_lines import split_lines
@@ -94,6 +94,8 @@ class SessionEvent:
 
     def to_json(self) -> dict[str, typing.Any]:
         result = dataclasses.asdict(self)
+        if self.timestamp:
+            result["timestamp"] = display_time.local_iso(self.timestamp)
         result.pop("call_id")
         result.pop("message_id")
         if self.line is None:
@@ -523,7 +525,7 @@ def opencode_events(records: typing.Iterable[dict[str, typing.Any]]) -> list[Ses
         raw_time = record.get("timestamp")
         timestamp = raw_time if isinstance(raw_time, str) else None
         if isinstance(raw_time, (int, float)) and not isinstance(raw_time, bool):
-            timestamp = datetime.datetime.fromtimestamp(raw_time / 1000, datetime.UTC).isoformat()
+            timestamp = datetime.datetime.fromtimestamp(raw_time / 1000).astimezone().isoformat()
         kind = record.get("type")
         part = record.get("part")
         part = part if isinstance(part, dict) else {}

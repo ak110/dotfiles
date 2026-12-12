@@ -42,9 +42,9 @@ minimum_release_age = "168h"
 [tasks.bootstrap]
 description = "開発環境をセットアップする"
 run = [
-    "env --unset=UV_FROZEN uv sync --locked --all-groups --all-extras",
+    "env --unset=UV_FROZEN uv sync --locked --reinstall-package pyfltr2 --all-groups --all-extras",
     "prek install -c .pre-commit-config.yaml",
     "git config --local commit.template .gitmessage",
     # 自作のpyfltr・pytilpackは公開直後のバージョンを使うため公開待機から除く。uv tool installはpyproject.tomlの[tool.uv]を読まないため引数で渡す。
-    "uv tool install --exclude-newer-package pyfltr=false --exclude-newer-package pytilpack2=false --editable .",
+    "uv tool install --exclude-newer-package pyfltr2=false --exclude-newer-package pytilpack2=false --editable .",
 ]

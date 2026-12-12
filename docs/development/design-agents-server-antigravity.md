@@ -4,9 +4,13 @@
 
 `agents_server`はengineとしてAntigravity CLI（`agy`）を持つ。
 
-委譲起動は改変しない`agy acp`へ標準入出力のJSON-RPCで接続し、認証方式（個人ログインかGemini APIキー）は`agy`自身の設定に任せる。
-agents_serverは認証を上書きする引数を渡さず、資格情報も読まない。
-委譲時のagyはユーザーが端末で直接起動した場合と同じ認証で動くため、従量課金に同意したかの判定はagents_serverの責務に含めない。
+委譲起動は改変しない`agy acp`へ標準入出力のJSON-RPCで接続する。
+サブスクリプションでの起動では、環境からAPIキーを除く。
+配分がGemini系のAPI接続を選んだ場合だけ、セッションの`--settings`で`modelProvider`に`gemini`を指定し、子プロセスの`GEMINI_API_KEY`へ対応するキーを渡す。
+登録簿の`gemini_connection`で特典（`credits`）と従量課金（`payg`）を区別する。
+特典は同一ホストで子プロセスが終わるまで排他し、従量課金は起動前に週予算へ仮計上する。
+同じモデルの使用量を記録から読めないか単価表にないときは、従量課金で起動しない。
+
 [追加規約](https://antigravity.google/terms)の6条（2026年12月1日確認、2026年12月2日再確認）は、ACPを含む公認のインターフェースで改変せずに呼ぶことを認めている。
 根拠の原文は「running the unmodified Antigravity harness through its supported interfaces」の段落である。
 同条が禁止するのは、発行された資格情報（OAuthトークンなど）を公式runtimeの外で使うこと、runtimeの改変・迂回、生のモデルproxyとしての転用、権利の共有・転売で、この委譲はいずれにも当たらない。
@@ -21,7 +25,7 @@ agents_serverは認証を上書きする引数を渡さず、資格情報も読�
 最近のCodexは手を抜く癖と作り込みすぎる癖があり、オーケストレーターの判断と実装を任せにくい一方、レビューと雑務は1回で終わり目的がはっきりしているためCodexに向くと判断した（同日のユーザーの指示による配置）。
 各エンジンの利用枠の使い方は[工程別モデル設定とエンジン順の考え方](concepts-connections.md#工程別モデル設定とエンジン順の考え方)にある。
 `orchestrate_model`は引き続きClaudeとCodexの2エンジン順のまま扱い、`agy`は加えない。
-委譲先が失敗で終了した場合は、共通の`cli_turn.py`から継承する`unavailable_reason`が標準エラー出力か失敗の本文を除外理由として返し、記録した除外理由はすべてそのengineを除外する根拠になる。
+委譲先が失敗で終了した場合は、共通の`cli_turn.py`から継承する`unavailable_reason`が標準エラー出力か失敗の本文を除外理由として返し、特典のHTTP 402はそのキーに限って次の定期点検まで配分から外す。
 
 Antigravityのexploreも通常の候補選択と開始・再開処理を使う。
 読取責務は他backendと同じ共通プロンプトへ置き、実際の可用性失敗だけを候補切替へ使う。

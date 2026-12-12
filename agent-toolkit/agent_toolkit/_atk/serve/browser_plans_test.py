@@ -20,6 +20,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _valid_diagram_markdown,
     _write_entries,
 )
+from agent_toolkit._testing.serve_browser_mermaid_support import route_mermaid
 
 # pytestがテストの引数名で参照するfixtureを、このモジュールへ登録する。
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
@@ -262,6 +263,7 @@ async def test_mobile_plan_copy_buttons_stay_on_one_line(screen_harness: _Screen
 @pytest.mark.asyncio(loop_scope="session")
 async def test_same_mtime_rewrites_refresh_plan_preview(screen_harness: _ScreenHarness) -> None:
     harness = screen_harness
+    await route_mermaid(harness.page)
     harness.plan_path.write_text(_valid_diagram_markdown("初回"), encoding="utf-8")
     await harness.page.goto(harness.base_url + "/plans")
     await harness.page.locator("#preview h1", has_text="初回").wait_for()
@@ -314,6 +316,7 @@ class TestPlanOperationTimings:
         """
         harness = screen_harness
         page = harness.page
+        await route_mermaid(harness.page)
         harness.plan_path.write_text(_valid_diagram_markdown("初回"), encoding="utf-8")
         sent: list[dict] = []
         timings_changed = asyncio.Event()

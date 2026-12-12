@@ -1,3 +1,4 @@
+import datetime
 import json
 import pathlib
 import typing
@@ -7,7 +8,7 @@ import quart
 
 from agent_toolkit._atk.serve import process_loop_transcript, shell_routes
 from agent_toolkit._atk.serve.process_loop_transcript import Cursor, read_page
-from agent_toolkit._atk.serve.sessions_models import SessionsContext
+from agent_toolkit._testing.serve_sessions_support import _context
 
 _CLAUDE = ("11111111-0000-4000-8000-000000000001", "11111111-0000-4000-8000-000000000003")
 _CODEX = "22222222-0000-4000-8000-000000000002"
@@ -207,7 +208,8 @@ def test_send_to_user_report_is_shown_as_assistant_utterance_in_time_order(tmp_p
         ("assistant", "**送った報告**"),
         ("assistant", "報告の後"),
     ]
-    assert page.events[1]["timestamp"] == "2026-12-06T00:00:03Z"
+    assert page.events[1]["timestamp"] == datetime.datetime.fromisoformat("2026-12-06T00:00:03Z").astimezone().isoformat()
+    assert report["timestamp"] == "2026-12-06T00:00:03Z"
     texts, _ = _read_all(supervisor, tmp_path, 2)
     assert texts == [*_expected(), "**送った報告**", "報告の後"]
 
@@ -225,14 +227,7 @@ def test_generation_without_record_is_skipped(tmp_path: pathlib.Path) -> None:
 async def test_api_returns_pages_and_supervisor_state(tmp_path: pathlib.Path) -> None:
     supervisor, _ = _setup(tmp_path)
     app = quart.Quart(__name__)
-    context = typing.cast(
-        "SessionsContext",
-        type(
-            "Context",
-            (),
-            {"claude_home": tmp_path / "claude", "codex_home": tmp_path / "codex", "remote_hosts": (), "hostname": "here"},
-        ),
-    )
+    context = _context(tmp_path)
     shell_routes.register_error_handlers(app)
     process_loop_transcript.register(app, context, directory=lambda: supervisor)
     client = app.test_client()

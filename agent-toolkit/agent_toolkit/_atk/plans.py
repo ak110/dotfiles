@@ -14,7 +14,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk import plans_bundle as _plans_bundle
 from agent_toolkit._atk import plans_checkout as _plans_checkout
 from agent_toolkit._atk import plans_commit as _plans_commit
-from agent_toolkit._atk.help_workflow import CI_REVIEW_TABLE_NAME_FORMAT
+from agent_toolkit._atk.help_workflow import CI_REVIEW_TABLE_NAME_FORMAT, WI_REVIEW_TABLE_NAME_FORMAT
 from agent_toolkit._atk.plans_bundle import CHANGED_DURING_SAVE_NEXT_ACTION as _CHANGED_DURING_SAVE_NEXT_ACTION
 from agent_toolkit._atk.plans_bundle import saved_plan_bundle as _saved_plan_bundle
 from agent_toolkit._atk.plans_checkout import checkout_plan
@@ -71,6 +71,7 @@ def add_commit_arguments(parser: argparse.ArgumentParser) -> None:
             f"作業中の一覧のファイル名（{_plan_file.PLAN_NAME_FORMAT}）、保存先からの相対パス、"
             "新旧の作業先・保存先配下の絶対パス、または"
             f"{CI_REVIEW_TABLE_NAME_FORMAT}。"
+            f"WI単独の表は作業先（既定は~/.claude/{_plan_file.CREATION_DIRECTORY}）直下の{WI_REVIEW_TABLE_NAME_FORMAT}の絶対パス。"
         ),
     )
     parser.add_argument(
@@ -191,8 +192,10 @@ def dispatch(args, private_notes: pathlib.Path, home: pathlib.Path) -> int:
         return 0
     if args.plans_subcommand == "commit":
         result = _plans_commit.commit_plan(private_notes, args.plan_file, home=home, skip_push=args.skip_push)
-        action = "ローカルにcommitした"
-        subject = "CI対応レビュー指摘管理表" if result.get("kind") == "ci-review" else "処理対象WI一覧と付属記録"
+        action = "同期を確認した" if result.get("synced") else "ローカルにcommitした"
+        subject = {"ci-review": "CI対応レビュー指摘管理表", "wi-review": "WI単独のレビュー指摘管理表"}.get(
+            str(result.get("kind")), "処理対象WI一覧と付属記録"
+        )
         paths = result.get("paths")
         directory: _plan_file.PlanDirectory = _plan_file.NEW_PLANS_DIRECTORY
         if isinstance(paths, tuple) and paths and str(paths[0]).startswith(f"{_plan_file.WI_PROCESSING_LISTS_DIRECTORY}/"):

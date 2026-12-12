@@ -169,6 +169,7 @@ class Element {{
     this.replaceChildren();
     this.ownText = String(value);
   }}
+  get selectedOptions() {{ return this.children.filter(option => option.value === this.value); }}
   get firstChild() {{ return this.children[0] ?? null; }}
   get parentElement() {{ return this.parentNode; }}
   get nextSibling() {{

@@ -28,7 +28,7 @@ from agent_toolkit._atk.serve.sessions_models import (
     build_detail,
     read_record_tail,
 )
-from agent_toolkit._common import session_cost_records, session_cost_slim, session_launchers
+from agent_toolkit._common import display_time, session_cost_records, session_cost_slim, session_launchers
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.session_record_paths import codex_record_roots, read_codex_record
 
@@ -133,7 +133,7 @@ def _scan_local_sessions(context: SessionsContext, tracker: session_watch.Record
         parent = links.get(entry.path)
         label = index.delegation_labels(pathlib.Path(parent)).get(entry.session_id) if parent else None
         entries.append(dataclasses.replace(entry, parent_path=parent, label=label))
-    entries.sort(key=lambda entry: entry.started_at or "", reverse=True)
+    entries.sort(key=lambda entry: display_time.iso_sort_key(entry.started_at), reverse=True)
     limited = session_parents.limit_with_ancestors(
         entries, MAX_LIST_ENTRIES, path_of=lambda entry: entry.path, parent_of=lambda entry: entry.parent_path
     )
@@ -338,6 +338,25 @@ def read_local_cost(context: SessionsContext, engine: str, raw_path: str) -> dic
     return estimated.cost
 
 
+def _preceding_codex_context(path: pathlib.Path, omitted: int) -> dict[str, typing.Any] | None:
+    context = None
+    with path.open("rb") as stream:
+        while omitted > 0:
+            line = stream.readline(omitted)
+            if not line:
+                return None
+            omitted -= len(line)
+            if b'"turn_context"' not in line:
+                continue
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(entry, dict) and entry.get("type") == "turn_context":
+                context = entry
+    return context
+
+
 def estimate_local_family(
     engine: str,
     raw_path: str,
@@ -354,6 +373,8 @@ def estimate_local_family(
         raise SessionNotFoundError(raw_path) from error
     if size > DETAIL_RECORD_BYTES:
         path, records, broken, omitted = _read_record_file(raw_path)
+        if engine == "codex" and omitted and (context := _preceding_codex_context(path, omitted)):
+            records.insert(0, context)
         return session_cost_records.estimate_detail_family(
             engine, path, records, include_descendants=False, broken_lines=broken + bool(omitted)
         )

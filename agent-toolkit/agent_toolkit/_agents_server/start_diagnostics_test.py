@@ -45,6 +45,9 @@ class _LimitedClient(agents_server_support.FakeCodexClient):
         self.known_reset = known_reset
 
     async def request(self, method: str, params: dict[str, Any] | None = None, **kwargs: Any) -> dict[str, Any]:
+        if method == "model/list":
+            self.requests.append((method, params or {}))
+            return {"data": [{"model": "gpt-6-sol", "supportedReasoningEfforts": [{"reasoningEffort": "medium"}]}]}
         if method == "account/read":
             self.requests.append((method, params or {}))
             return {"account": {"type": "chatgpt"}}
@@ -92,7 +95,12 @@ async def test_public_start_usage_limit_and_mixed_causes(
             assert "agyが見つかりません" in reason
             assert action.index("導入") < action.index("codex:gpt-6-sol/medium")
         assert not current.sessions
-        assert [method for method, _ in client.requests] == ["config/read", "account/read", "account/rateLimits/read"]
+        assert [method for method, _ in client.requests] == [
+            "model/list",
+            "config/read",
+            "account/read",
+            "account/rateLimits/read",
+        ]
 
 
 @pytest.mark.parametrize("recorded", [False, True])

@@ -10,7 +10,7 @@ import re
 import pytest
 from agent_toolkit._agents_server.launch_requests import wrap_delivery_body
 from agent_toolkit._atk import run_script
-from agent_toolkit._common import message_format
+from agent_toolkit._common import display_time, message_format
 from agent_toolkit._testing import session_evidence_support as support
 
 
@@ -136,7 +136,9 @@ def test_prepare_shows_initial_delegate_request_and_user_query_keeps_human_origi
     work.mkdir()
     assert _run("session-review-prepare", ["--transcript", str(parent), "--work-dir", str(work), "--conversation-only"]) == 0
     document = pathlib.Path(json.loads(capsys.readouterr().out)["conversation_path"]).read_text(encoding="utf-8")
-    assert re.search(r"^- 委譲先への依頼 \S+ \S+: 最初の委譲依頼を実装する$", document, flags=re.MULTILINE)
+    assert re.search(
+        r"^- 委譲先への依頼 \d{4}-\d{2}-\d{2} \d{2}:\d{2} \S+: 最初の委譲依頼を実装する$", document, flags=re.MULTILINE
+    )
     assert "機械資料の先頭" not in document and "入れ子の資料" not in document
     assert "追送だけの指示" not in document
     child = parent.with_suffix("") / "subagents" / "agent-child.jsonl"
@@ -216,7 +218,7 @@ def test_codex_detail_exposes_inputs_outputs_and_execution_status(
     assert events[6]["call_id"] == "mcp" and events[6]["name"] == "mcp__files__read"
     assert events[7]["event_type"] == "future_item" and "text" not in events[7]
     assert [(event["record"], event["line"], event["timestamp"]) for event in events] == [
-        ("codex:codex", line, "2026-11-01T00:00:00Z") for line in range(1, 9)
+        ("codex:codex", line, display_time.local_iso("2026-11-01T00:00:00Z")) for line in range(1, 9)
     ]
 
 

@@ -46,6 +46,7 @@ def test_operations_reads_local_entries_and_detail_without_pull(
         "blocked": False,
         "blocked_reason": None,
         "ready": True,
+        "candidate": True,
         "waiting_for_answer": False,
         "cooldown_until": None,
         "plan": False,

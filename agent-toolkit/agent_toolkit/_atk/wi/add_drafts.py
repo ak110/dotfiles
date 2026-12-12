@@ -91,6 +91,12 @@ def _registered(private_notes: pathlib.Path, proposals: set[str], *, reject_dupl
     return result
 
 
+def registered_filename(private_notes: pathlib.Path, proposal: str) -> str | None:
+    """保存直後に応答を失った投入を、再投入せずに照合する。  pyfltr: allow-comment"""
+    item = _registered(private_notes, {proposal}, reject_duplicates=True).get(proposal)
+    return item[0] if item else None
+
+
 def retry_fingerprint(namespace: str, data: dict[str, object], body: str) -> str:
     # 起草の基点（target_commit）、着手の所有（owner）、再確認の期限（cooldown_untilと回数）は、 pyfltr: allow-comment
     # 同じ原稿の再投入でも変わるため除く。 pyfltr: allow-comment

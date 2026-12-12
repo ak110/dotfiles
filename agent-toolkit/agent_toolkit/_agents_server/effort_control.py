@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._agents_server.state import SessionState, utc_now
+from agent_toolkit._agents_server.state import SessionState, local_now
 from agent_toolkit._common import effort, effort_requests, message_format, session_registry
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.effort")
@@ -80,7 +80,7 @@ async def _process_session(
                     async with asyncio.timeout(max(0.0, payload["deadline"] - time.monotonic())):
                         await apply(session, updated)
                     session.effort = updated
-                    session.effort_history += ((utc_now(), previous or "", updated, actor),)
+                    session.effort_history += ((local_now(), previous or "", updated, actor),)
                     if actor == session.session_id:
                         session.reserve_effort_resume(session.turn_seq)
                     session.touch()

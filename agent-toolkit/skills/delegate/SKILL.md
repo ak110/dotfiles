@@ -227,7 +227,7 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
 
 設定のキーと対応する工程は`agent-toolkit:delegate/references/model-settings.md`にある。
 
-`model_type`は工程名か候補列で、工程名は期間配分の候補列か初回候補を使う。
+`model_type`は工程名か候補列で、工程名では環境変数、一時指定、端末の設定、期間配分の判断、初回候補の順に使う。
 候補列の形式、省略時の工程、直接指定と上書きの受理条件は`start`の`model_type`の説明にある。
 
 1. 既存のCLI・API・標準コマンドで済まない部分（本スキルの「要否判定」）にだけ工程を当てる。
@@ -252,7 +252,7 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
 5. `Agent`ツールで代わりに起動するときは、直前の`atk config usage --json`で確認した対象工程の最初の`claude:`候補を接尾辞（`[1m]`など）を除いて`Agent`の列挙値へ写し、`claude:`候補がないか写せなければ未完了として返す（定義側でモデルを固定した委譲先は上書きしない）。
    会話のホストと委譲先が同じ利用上限を共有するかは前提にせず、`Agent`の起動の結果で判断する。
    `Agent`も上限で失敗したら、待つ理由にせず未完了として返す。
-6. 起動応答の`launch_identity`が期待の先頭（役割とユーザー指定を適用した候補）と異なれば、`launch_preference`の`preferred`が期待の先頭と一致し`reason`に根拠があるときだけ理由の確認できた代替とし、他は理由不明の不一致とする。
+6. 起動応答の`launch_identity`が期待の先頭（役割、明示指定、端末の設定を反映した候補）と異なれば、`launch_preference`の`preferred`が期待の先頭と一致し`reason`に根拠があるときだけ理由の確認できた代替とし、他は理由不明の不一致とする。
    終了の`wait`で`model_type`、engine、model、effortをWIの指定値と比べる。
 
 ### 利用枠の回復と優先候補への引き継ぎ
@@ -262,19 +262,20 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
 ### 利用枠の配分
 
 ユーザーが決めるのは接続、支払い区分の許可、製品ごとの週予算、Codexのリセット権の自動消費許可である。
-許可の内側のモデル・effort・速度・支払い順・取り置きと見直し時機は、作業中の会話が期間全体の成果で決める。
+許可の内側のモデル・effort・速度・支払い順・取り置きと見直し時機は、見直し担当が期間全体の成果で決める。
 設定の書き換えや承認の申請は行わない。
 
-1. SessionStartの案内、巡回の30分点検、重要な締切や優先度の変更、実際の拒否が契機である。
-   仕事がなければ見送り、活動時に`atk config usage --allocation claim`を実行する。
+1. agents_serverは委譲の受付時に見直しが必要なら、元の委譲を待たせずに`allocation-review`を起動する。
+   同じ環境では30分に1回までとし、他の担当は重ねて起動しない。
+   見直し担当は`atk config allocation claim`で所有を取る。
+   初回は利用許可も記録する。
    締切・優先度・消費見込みを変えたときは`--work-revision <対象WIと変更の版>`を添え、同じ変更には同じ値を使う。
    `claim`がなければ現行判断を使う。
-   見直し専用の会話は起動しない。
 2. 所有を得たら、環境ごとに進行中と新着のWI、指示、リリースの予定、直近の実績と`snapshot`・`demand`を比べる。
    製品・契約・席と窓ごとの残量、回復、権利の期限、モデル版、手動と自動の消費を照合する。
    dotfilesの`docs/development/design-usage-vendor-rules.md`を参照できるときは実アカウント表示と比べ、未確認の回復や特典を当てにしない。
    着手済みの実装・検収・修正・統合を見込み、締切に間に合う並行数を資源上限内で選ぶ。
-3. 候補を選ぶ前に`agent-toolkit:delegate/references/model-reputation.md`（モデル使い分け指針）を読む。
+3. 配分を見直すたびに、候補を選ぶ前に`agent-toolkit:delegate/references/model-reputation.md`（モデル使い分け指針）を読む。
    工程ごとに精度と手戻り、支出と失効、納期を比べ、別モデル、得意な別の仕事の先行、回復待ちから選ぶ。
    新モデルは同じ版・用途の評判も参考に暫定評価し、実装の誤り、レビューの見逃し・誤指摘、日本語の自然さを採否と手戻りから見直す。
    - Codexに適した小修正や切り分けは週の前半で残量5%でも枯渇まで回す。
@@ -291,13 +292,16 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
    - 期限の近いクレジットは有益な仕事に回す。
      重要な修正の締切や他の仕事への影響から従量が有利なら、他の枠が残っていても第一候補にできる。
      残額は製品ごとに見て、共有時は代表で確認できた範囲だけを使う。
-4. `submission_schema`に従い、受け取った`claim`と`decision`をJSONで保存し、`atk config usage --allocation commit --decision-file <ファイル>`で反映する。
-   工程別の`candidates`は適用順とし、`limits`のClaudeの待機は`always`とする。
+4. `submission_schema`に従い、受け取った`claim`と`decision`をJSONで保存し、`atk config allocation commit --decision-file <ファイル>`で反映する。
+   工程別の`candidates`は適用順にする。
+   `limits`にClaudeとCodexの待機と取り置きを、`concurrency`に並行数を毎回指定する。
+   Claudeの待機は`always`とする。
    `reason`にはどの観測・締切から何を優先し何を見送ったかを書く。
    `next_review_at`は次の回復・失効・締切と30分後の早い方にする。
    版が変われば取り直し、古い判断を再送しない。
    作業中のturnは中断しない。
-   見直し後の起動で`launch_identity`と判断を照合する。
+   見直し担当は保存応答を確かめて終える。
+   次に委譲する担当が、明示指定や端末の設定を反映した候補と起動応答の`launch_identity`を照合する。
 
 着手済みの作業を止めると使った枠と時間が無駄になり、追加消費が見込みを大きく変えない場合だけ、理由を付けて`claude_quota_override`を渡す。
 新しいレーンや作業のためには使わない。
@@ -981,3 +985,49 @@ bugfixの「記録」が求める報告前の独立した検収は、`agent-tool
 - 担当の調査結果が要る事項（原因、対象範囲など）には、検収後に確定した結論か確定できない限界で答え、それまでは観測済みの事象と調査中であることだけを伝える。
   回答がWIの採否や内容を左右するときは、根拠が得られた時点で対話を終えて要求へ反映する（interpret-user-inputの「成果物の制限」）。
 - 先に伝えた説明が確定した内容と一致しなければ、次の報告で訂正する。
+
+## 期間配分の見直し担当の起動
+
+```text
+起動対象: allocation-review.subagent.md
+```
+
+### 起動と検収
+
+agents_serverが委譲を受け付けたときだけ、`subagent_md_path`に`allocation-review`を指定して起動する。
+追加の入力は渡さない。
+元の委譲は見直しの終了を待たずに進める。
+見直しの成否は担当の返答ではなく、対象の環境で判断が保存されたかで確かめる。
+
+### 入力
+
+<!-- input-contract:allocation-review:start -->
+<!-- 生成元: skills/delegate/roles/allocation-review.subagent.mdの入力と継続の宣言。手動編集しない。 -->
+入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
+役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
+起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
+通常起動の前に`agent-toolkit:work-contract/SKILL.md`に従う全体作業契約を用意する。
+`agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。
+`mode`は省略する（明示する場合は`mode: task`。役割文書のfrontmatterの`mode:`はサーバーが起動の種類を選ぶ値で、これとは別）。
+全体作業契約の絶対パスは`extra_params`の外の`whole_contract_path`に渡す。
+
+- 必須入力名: なし
+
+- 定型の継続指示（`send_message`）:
+  - この役割自身への定型の継続指示はない。
+  - 再依頼は`prompt`で送り、初回の入力を再掲しない。
+
+<!-- input-contract:allocation-review:end -->
+
+<!-- return-contract:allocation-review:start -->
+<!-- 生成元: skills/delegate/roles/allocation-review.subagent.md「出力」。手動編集しない。 -->
+### 期間配分の見直し担当の返却契約
+
+役割固有の結果は次の形式のみを返し、共通返却契約で求める行は同契約に従って返す（`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」）。
+
+```text
+状態: completed
+結果: <保存した判断の版、または所有を得なかったこと>
+根拠: <保存か所有の応答で確認した内容>
+```
+<!-- return-contract:allocation-review:end -->

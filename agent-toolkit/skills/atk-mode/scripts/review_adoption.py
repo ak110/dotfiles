@@ -360,8 +360,8 @@ def _period_events(
     summary: dict[str, Any] = {
         "kind": "review-adoption-period",
         "period": period,
-        "since": since.isoformat(),
-        "until": until.isoformat(),
+        "since": since.astimezone().isoformat(),
+        "until": until.astimezone().isoformat(),
         "table_count": len(tables),
         "excluded_judgment_count": 0,
         "excluded_judgments": [],

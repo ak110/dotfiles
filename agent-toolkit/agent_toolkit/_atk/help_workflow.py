@@ -194,18 +194,18 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi check-alerts": {
         "summary": "CI失敗を確認し、登録に応じてGitHubのIssue・PRも取り込む",
-        "description": "CI失敗を1回確認して新規AWIを投入する。\n\n目的: 常駐監視と共有するCI収集・重複除外・本文生成・保存を1回実行する。CIの失敗を見落とさず、重複なくAWIとして処理へ回す。\n利用場面: process-loopの定期の仕事や、エージェントがprocess-wiの実行途中などにCI失敗を確認するとき。\n対象と出力: --configured-reposでは巡回対象をまとめて確認し、対象ごとに結果を示す。一部でも失敗したら終了コードは非0。単体は--target-repoのローカル作業ツリー、未指定時は現在の作業ツリーを対象とする。GitHubのワークフローとイベント別の直近完了run、GitLabの最新pipelineと有効なPipeline Scheduleを確認し、未投入の失敗をsource=alert-monitor・alert_keys付きのAWIへ保存する。GitHubでは、Issue・PRの取り込みを有効にした登録（`atk config repos`の`github_issues`）に限り、続けてIssue・PRも取り込む。CIの確認と、取り込みを有効にした登録の取り込みは、呼び出しごとに毎回行う。成功行へ投入件数を書き、0件を含め終了コード0で終わる。CIの全体・一部の取得失敗は理由と投入件数を分けて示し、Issue・PRの取り込みの失敗は取り込みの成功行を出さずに理由を示し、どちらも終了コード1で終わる。対象・引数の不正は終了コード2、保存失敗は非0で終わる。\n前提: private-notes、対象のorigin、追跡先またはorigin/HEADとforgeの認証が有効であること。\n復元・後始末: 実行後に終了する。保存したAWIは通常のキュー操作で扱う。process-loop・process-wi・Dependabot監査は起動せず、呼び出す時機は各環境が選ぶ。",
+        "description": "CI失敗を1回確認して新規AWIを投入する。\n\n目的: 常駐監視と共有するCI収集・重複除外・本文生成・保存を1回実行する。CIの失敗を見落とさず、重複なくAWIとして処理へ回す。\n利用場面: process-loopの定期の仕事や、エージェントがprocess-wiの実行途中などにCI失敗を確認するとき。\n対象と出力: --configured-reposでは巡回対象をまとめて確認し、対象ごとに結果を示す。一部でも失敗したら終了コードは非0。単体は--target-repoのローカル作業ツリー、未指定時は現在の作業ツリーを対象とする。GitHubのワークフローとイベント別の直近完了run、GitLabの最新pipelineと有効なPipeline Scheduleを確認し、未投入の失敗をsource=alert-monitor・alert_keys付きのAWIへ保存する。GitHubでは、Issue・PRの取り込みを有効にした登録（`atk config repos`の`github_issues`）に限り、続けてIssue・PRも取り込む。--configured-reposでは最後に、同じホストの`atk serve`が保存した推定費用の結果（`serve/session-costs.json`）から単価表に無いモデルを集め、モデルごとに1件だけ単価の追加を求めるAWIをdotfiles宛てに保存する（alert_keysは`model-price:<モデル名>`）。dotfilesの登録が`edit=allow`でないとき、保存結果が無いか現行の単価表で算出したものでないときは保存せず、成功行に理由を書く。CIの確認と、取り込みを有効にした登録の取り込みは、呼び出しごとに毎回行う。成功行へ投入件数を書き、0件を含め終了コード0で終わる。CIの全体・一部の取得失敗は理由と投入件数を分けて示し、Issue・PRの取り込みの失敗は取り込みの成功行を出さずに理由を示し、どちらも終了コード1で終わる。対象・引数の不正は終了コード2、保存失敗は非0で終わる。\n前提: private-notes、対象のorigin、追跡先またはorigin/HEADとforgeの認証が有効であること。\n復元・後始末: 実行後に終了する。保存したAWIは通常のキュー操作で扱う。process-loop・process-wi・Dependabot監査は起動せず、呼び出す時機は各環境が選ぶ。",
         "epilog": "実行例:\n\n  atk wi check-alerts\n  atk wi check-alerts --configured-repos\n  atk wi check-alerts --target-repo <リポジトリの絶対パス> --forge github",
     },
     "atk wi process-loop": {
         "summary": "process-loopのスーパーバイザーを起動し、稼働を照会し、オーケストレーターへ伝える",
-        "description": "process-loopのスーパーバイザーを起動し、稼働を照会し、オーケストレーターへ伝える。\n\n目的: LLMのオーケストレーターのセッションをスーパーバイザーが起動・起こし・交代・停止し、WI処理を常駐して進める。\n利用場面: スーパーバイザーを起動するとき（run）、稼働を確かめるとき（status）、処理量・滞留・レーン・負荷の機械集計を読むとき（snapshot）、/interveneからオーケストレーターへ伝えるとき（tell）、オーケストレーターが交代を求めるとき（handoff）、オーケストレーターがatkの操作をスーパーバイザーの会話IDで行うとき（exec）、オーケストレーターが判断を記録するとき（judgment）、点検報告をprocess-loop画面の概要に表示するとき（judgment report）、オーケストレーターが定期の仕事の実施を記録するとき（periodic-done）、止めるとき（stop）。\n対象と出力: 各サブコマンドを参照する。\n前提: 同じOSアカウントの状態ディレクトリ`process-loop/supervisor/`を使う。\n復元・後始末: 各サブコマンドを参照する。",
+        "description": "process-loopのスーパーバイザーを起動し、稼働を照会し、オーケストレーターへ伝える。\n\n目的: LLMのオーケストレーターのセッションをスーパーバイザーが起動・起こし・交代・停止し、WI処理を常駐して進める。\n利用場面: スーパーバイザーを起動するとき（run）、稼働を確かめるとき（status）、次のリリースに入るAWIや処理量・滞留・レーン・負荷の集計を読むとき（snapshot）、/interveneからオーケストレーターへ伝えるとき（tell）、オーケストレーターが交代を求めるとき（handoff）、オーケストレーターがatkの操作をスーパーバイザーの会話IDで行うとき（exec）、オーケストレーターが判断を記録するとき（judgment）、点検報告をprocess-loop画面の概要に表示するとき（judgment report）、オーケストレーターが定期の仕事の実施を記録するとき（periodic-done）、止めるとき（stop）。\n対象と出力: 各サブコマンドを参照する。\n前提: 同じOSアカウントの状態ディレクトリ`process-loop/supervisor/`を使う。\n復元・後始末: 各サブコマンドを参照する。",
         "epilog": "実行例:\n\n  atk wi process-loop run\n  atk wi process-loop status\n  atk wi process-loop logs\n"
         "  atk wi process-loop snapshot",
     },
     "atk wi process-loop run": {
         "summary": "process-loopのスーパーバイザーを前景で起動する",
-        "description": "process-loopのスーパーバイザーを前景で起動する。\n\n目的: オーケストレーターのセッションを起動し、担当のturn終了などの契機で起こし、交代と停止を制御する。\n利用場面: WI処理を常駐して進めるとき。\n対象と出力: 状態ディレクトリの`process-loop/supervisor/`に`run.lock`、稼働の記録`runner.json`、配送の読み位置とオーケストレーターの会話IDの記録`state.json`（歴代のオーケストレーターの一覧を含む）を書く。オーケストレーターをagents_serverの委譲先として起動し、担当とオーケストレーターのturn終了・`tell`の伝言・リリースの便の締切・定期の仕事（自ホストのdotfilesの更新、CI失敗とIssue・PRの確認、公開待ちと放置されたレーンの点検、キューの再判定）の期日を、オーケストレーターのturnの区切りで1通にまとめて送る。定期の仕事の期日は、オーケストレーターが`periodic-done`で記録した前回の実施から30分で、記録がなければ次の起こしでまた渡す。オーケストレーターが止まったとき、`handoff`で交代を求めたとき、配布物が更新されたとき、コンテキスト使用量が上限を超えたときは後任を起動する。スーパーバイザーと、スーパーバイザーが起動するagents_serverは、update-dotfilesが作るローカル導入用marketplace（`.local-plugin-marketplace/.claude-plugin/marketplace.json`）のagent-toolkitの`source`が指す公開中の配布物で動く。作業ツリーから起動したときは公開中の配布物で起動し直し、`source`が別の配布物へ変わったときだけ自分を起動し直す（作業ツリーの変化では起動し直さない）。ローカル導入用marketplaceがないか`source`を読めない時と`--launched-code`を指定したときは、起動したコードのまま動き、その配布物の世代が変わったら自分を起動し直す。`stop`かシグナル（SIGTERM・SIGINT）で終了コード0で終わる。オーケストレーターの停止・起動失敗が1時間に3回に達すると、スーパーバイザーは終了せず、30分休んでから再試行する。休止だけでは通知せず、`status`が理由と再開予定を示す。起動失敗など、スーパーバイザーが追跡する失敗が同じ理由で30分続く場合は、Web Pushで一度知らせる。子のatkとagents_serverが使う管理領域は、最初の起動で`state.json`に記録した領域に固定し、公開中の配布物へ移った後も変えない。\nLinuxでは設定`process_loop_service`を`true`にすると（`atk config set process_loop_service true`か`atk serve`の設定画面）、systemdのユーザーサービス`atk-process-loop.service`として常駐し、異常終了とPCの再起動の後も自動で起動する。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: 終了時に`run.lock`を放す。",
+        "description": "process-loopのスーパーバイザーを前景で起動する。\n\n目的: オーケストレーターのセッションを起動し、担当のturn終了などの契機で起こし、交代と停止を制御する。\n利用場面: WI処理を常駐して進めるとき。\n対象と出力: 状態ディレクトリの`process-loop/supervisor/`に`run.lock`、稼働の記録`runner.json`、配送の読み位置とオーケストレーターの会話IDの記録`state.json`（歴代のオーケストレーターの一覧を含む）を書く。オーケストレーターをagents_serverの委譲先として起動し、担当とオーケストレーターのturn終了・`tell`の伝言・リリースの便の締切・定期の仕事（自ホストのdotfilesの更新、CI失敗とIssue・PRの確認、公開待ちと放置されたレーンの点検、キューの再判定、ログ点検、追従一覧の確認）の期日を、オーケストレーターのturnの区切りで1通にまとめて送る。定期の仕事の期日は、オーケストレーターが`periodic-done`で記録した前回の実施からログ点検は3時間、追従一覧は24時間、他は30分で、記録がなければ次の起こしでまた渡す。オーケストレーターが止まったとき、`handoff`で交代を求めたとき、配布物が更新されたとき、コンテキスト使用量が上限を超えたときは後任を起動する。スーパーバイザーと、スーパーバイザーが起動するagents_serverは、update-dotfilesが作るローカル導入用marketplace（`.local-plugin-marketplace/.claude-plugin/marketplace.json`）のagent-toolkitの`source`が指す公開中の配布物で動く。作業ツリーから起動したときは公開中の配布物で起動し直し、`source`が別の配布物へ変わったときだけ自分を起動し直す（作業ツリーの変化では起動し直さない）。ローカル導入用marketplaceがないか`source`を読めない時と`--launched-code`を指定したときは、起動したコードのまま動き、その配布物の世代が変わったら自分を起動し直す。`stop`かシグナル（SIGTERM・SIGINT）で終了コード0で終わる。オーケストレーターの停止・起動失敗が1時間に3回に達すると、スーパーバイザーは終了せず、30分休んでから再試行する。休止だけでは通知せず、`status`が理由と再開予定を示す。起動失敗など、スーパーバイザーが追跡する失敗が同じ理由で30分続く場合は、Web Pushで一度知らせる。子のatkとagents_serverが使う管理領域は、最初の起動で`state.json`に記録した領域に固定し、公開中の配布物へ移った後も変えない。\nLinuxでは設定`process_loop_service`を`true`にすると（`atk config set process_loop_service true`か`atk serve`の設定画面）、systemdのユーザーサービス`atk-process-loop.service`として常駐し、異常終了とPCの再起動の後も自動で起動する。\n前提: 同じOSアカウントで1つだけ動く。2つ目の起動は稼働中のPIDを示して終了コード0で戻る。\n復元・後始末: 終了時に`run.lock`を放す。",
         "epilog": "実行例:\n\n  atk wi process-loop run\n  agent-toolkit/scripts/atk wi process-loop run --launched-code  # 作業ツリーのコードのまま試走する",
     },
     "atk wi process-loop status": {
@@ -227,8 +227,8 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk wi process-loop logs",
     },
     "atk wi process-loop snapshot": {
-        "summary": "process-loopの処理量・滞留・レーン・負荷を1回で集計する",
-        "description": "process-loopの処理量・滞留・レーン・負荷を1回で集計する。\n\n目的: 監査役・/intervene・オーケストレーターが、オーケストレーターの会話を読む前に客観的な成果と停滞の事実を把握する。\n利用場面: 監査・継続監視の開始時、または定期の仕事で処理量と滞留を確かめるとき。\n対象と出力: このホストでのスーパーバイザーの稼働とホスト名・最終起こし経過時間・未達積残、直近30分と3時間の採用件数（全件およびマージ用AWIを除く件数）・新規件数・交代回数、キューのready・マージ用・hold・cooldown・未回答UWI件数、稼働中レーンと直近3時間に統合したレーンごとの経過時間・直近報告・段階（起動・plan_ready・integration_ready・integrated）の時刻と隣り合う段階の所要・統合準備から統合（未統合なら現在）までの待ち・統合準備・統合許可・統合時検証とその失敗・実行レビューの回数（記録にない値は「未記録」）、検証枠の混雑とCPU負荷を出力する。`--json`で機械可読なJSONを返す。ファイルは変更しない。\n前提: スーパーバイザーと同じ状態ディレクトリとprivate-notesを読む。\n復元・後始末: 読み取り専用のため不要。",
+        "summary": "process-loopの処理量・滞留・次のリリースに入るAWI・レーン・負荷を集計する",
+        "description": "process-loopの処理量・滞留・次のリリースに入るAWI・レーン・負荷を集計する。\n\n目的: 監査役・/intervene・オーケストレーターが、オーケストレーターの会話を読む前に客観的な成果と停滞の事実を把握する。\n利用場面: 監査・継続監視の開始時、または定期の仕事で処理量と滞留を確かめるとき。\n対象と出力: このホストでのスーパーバイザーの稼働とホスト名・最終起こし経過時間・未達積残（配送保留を除く）・確証待ちの配送と項目、直近30分と3時間の採用件数（全件およびマージ用AWIを除く件数）・新規件数・交代回数、次のリリースに入る採用済みAWI（origin/developだけに対応commitがあるもの）のファイル名と表題、キューの選定候補（ready）・マージ用・hold・cooldown・未回答UWI件数、稼働中レーンと直近3時間に統合したレーンごとの経過時間・直近報告・段階（起動・plan_ready・integration_ready・integrated）の時刻と隣り合う段階の所要・統合準備から統合（未統合なら現在）までの待ち・統合準備・統合許可・統合時検証とその失敗・実行レビューの回数（記録にない値は「未記録」）、検証枠の混雑とCPU負荷を出力する。選定候補は単独では着手できなくても依存先と一緒に処理できるWIを含む。`--json`で機械可読なJSONを返す。ファイルは変更しない。\n前提: スーパーバイザーと同じ状態ディレクトリとprivate-notesを読む。\n復元・後始末: 読み取り専用のため不要。",
         "epilog": "実行例:\n\n  atk wi process-loop snapshot\n  atk wi process-loop snapshot --json",
     },
     "atk wi process-loop tell": {
@@ -263,8 +263,8 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop periodic-done": {
         "summary": "オーケストレーターが済ませた定期の仕事を記録する",
-        "description": "現在のオーケストレーターが、スーパーバイザーから期日として渡された定期の仕事を済ませたことを記録する。\n\n目的: スーパーバイザーが仕事ごとの前回の実施から次の期日を数え、作業が続く間も定期の仕事を期日どおりに渡せるようにする。\n利用場面: オーケストレーターが`dotfiles-update`（自ホストのdotfilesの更新）・`alerts`（CI失敗とIssue・PRの確認）・`publication`（公開待ちと放置されたレーンの点検）・`queue`（キューの再判定）を済ませたとき。\n対象と出力: process-loopの状態ディレクトリの`periodic.json`へ、指定した仕事ごとに今の時刻を書く。スーパーバイザーは次の起こしからこの時刻の30分後まで、その仕事を伝言に入れない。\n前提: 現在のオーケストレーターの会話から実行する。他の会話からは失敗し、記録を変えない。\n復元・後始末: 不要。記録しなければスーパーバイザーは次の起こしで同じ仕事を再び渡す。",
-        "epilog": "実行例:\n\n  atk wi process-loop periodic-done alerts\n  atk wi process-loop periodic-done dotfiles-update queue",
+        "description": "現在のオーケストレーターが、スーパーバイザーから期日として渡された定期の仕事を済ませたことを記録する。\n\n目的: スーパーバイザーが仕事ごとの前回の実施から次の期日を数え、作業が続く間も定期の仕事を期日どおりに渡せるようにする。\n利用場面: オーケストレーターが`dotfiles-update`（自ホストのdotfilesの更新）・`alerts`（CI失敗とIssue・PRの確認）・`publication`（公開待ちと放置されたレーンの点検）・`queue`（キューの再判定）・`operations`（ログ点検）・`followup`（追従一覧の確認）を済ませたとき。\n対象と出力: process-loopの状態ディレクトリの`periodic.json`へ、指定した仕事ごとに今の時刻を書く。スーパーバイザーは次の起こしからこの時刻からoperationsは3時間、followupは24時間、他は30分間、その仕事を伝言に入れない。\n前提: 現在のオーケストレーターの会話から実行する。他の会話からは失敗し、記録を変えない。\n復元・後始末: 不要。記録しなければスーパーバイザーは次の起こしで同じ仕事を再び渡す。",
+        "epilog": "実行例:\n\n  atk wi process-loop periodic-done alerts\n  atk wi process-loop periodic-done dotfiles-update queue\n  atk wi process-loop periodic-done operations followup",
     },
     "atk wi process-loop stop": {
         "summary": "process-loopのスーパーバイザーとオーケストレーターを止める",
@@ -284,11 +284,11 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk wi-processing-lists list",
     },
     "atk wi-processing-lists checkout": {
-        "summary": "保存済みの一覧またはCI対応レビュー指摘管理表を作業先へ取得する",
+        "summary": "保存済みの一覧またはWI単独・CI対応のレビュー指摘管理表を作業先へ取得する",
         "description": (
             "保存済みの一覧と付属記録を作業先へ取得する。"
             "\n\n目的: 保存済みの記録を編集できるようにする。"
-            "\n利用場面: 保存済みの一覧やCI対応レビュー指摘管理表を更新するとき。"
+            "\n利用場面: 保存済みの一覧やCI対応の表を更新するとき、WI単独の表を参照するとき。"
             "\n対象と出力: 取得元と同じ名前の作業ディレクトリに複写し、取得したパスを表示する。"
             "\n前提: 新旧に同じ相対パスがある場合は絶対パスで指定する。同名の作業ファイルは上書きしない。"
             "\n復元・後始末: 更新後は `atk wi-processing-lists commit` で取得元へ保存する。"
@@ -296,13 +296,14 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk wi-processing-lists checkout <保存済み一覧の相対パス>",
     },
     "atk wi-processing-lists commit": {
-        "summary": "一覧と付属記録またはCI対応レビュー指摘管理表をprivate-notesへ保存する",
+        "summary": "一覧と付属記録またはWI単独・CI対応のレビュー指摘管理表をprivate-notesへ保存する",
         "description": (
-            "一覧と付属記録またはCI対応レビュー指摘管理表をprivate-notesへ保存する。"
+            "一覧と付属記録またはWI単独・CI対応のレビュー指摘管理表をprivate-notesへ保存する。"
             "\n\n目的: 作業中の記録を後から参照できるようにする。"
             "\n利用場面: 実行レビューの収束後やCI対応の記録を保存するとき。"
             "\n対象と出力: 新規の一覧は作業先と同じ名前の保存先、取得した一覧は取得元に保存する。"
-            "CI対応レビュー指摘管理表は保存先のciに置く。対象を限定してcommit・pushする。"
+            "WI単独の表は作業先直下の絶対パスで指定し、作成年月のディレクトリへ移動する。"
+            "CI対応の表は保存先のciに置く。対象を限定してcommit・pushする。"
             "\n前提: ローカルだけに保存する場合は --skip-push を指定する。"
             "\n復元・後始末: 保存に失敗した場合は作業ファイルを保持する。"
         ),

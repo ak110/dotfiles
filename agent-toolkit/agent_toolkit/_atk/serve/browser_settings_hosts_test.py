@@ -31,6 +31,7 @@ async def test_all_hosts_are_listed_in_one_item_and_saved_together(
     remotes = _remotes(tmp_path, monkeypatch, ("alpha", "beta"))
     page = screen_harness.page
     await page.set_viewport_size({"width": 1280, "height": 900})
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/settings")
     expect = playwright.async_api.expect
     await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
@@ -74,6 +75,7 @@ async def test_saving_keeps_the_screen_usable_and_the_latest_save_wins(
     first = threading.Event()
     remotes.holds[("alpha", "first")] = first
     page = screen_harness.page
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/settings")
     expect = playwright.async_api.expect
     await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
@@ -126,6 +128,7 @@ async def test_an_older_failed_save_does_not_replace_the_newer_input(
 
     monkeypatch.setattr(settings_routes, "_remote_update", update)
     page = screen_harness.page
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/settings")
     expect = playwright.async_api.expect
     await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
@@ -157,6 +160,7 @@ async def test_unreachable_host_row_explains_itself_while_other_hosts_save(
     )
     remotes.failures["legacy"] = settings_routes._ReadOnlyUnsupported()  # noqa: SLF001  # pylint: disable=protected-access
     page = screen_harness.page
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/settings")
     expect = playwright.async_api.expect
     await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
@@ -181,6 +185,17 @@ async def test_unreachable_host_row_explains_itself_while_other_hosts_save(
     await item.get_by_label("alpha").fill("alpha-new")
     await item.get_by_role("button", name="保存", exact=True).click()
     await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
-    del remotes.failures["offline"]
+
+    async def recover_on_retry(route: playwright.async_api.Route) -> None:
+        assert route.request.method == "POST"
+        del remotes.failures["offline"]
+        await route.continue_()
+
+    await page.route("**/api/settings/refresh?host=offline", recover_on_retry, times=1)
+    await screen_harness.prepare_values()
+    async with page.expect_response("**/api/settings?host=offline&selection=1") as refreshed:
+        await page.evaluate("""document.dispatchEvent(new CustomEvent("atk-observation",
+            {detail: {kind: "settings", host: "offline"}}))""")
+    await (await refreshed.value).finished()
     await failures.locator('[data-failed-host="offline"]').get_by_role("button", name="再取得").click()
     await expect(item.get_by_label("offline")).to_have_value("offline-host")

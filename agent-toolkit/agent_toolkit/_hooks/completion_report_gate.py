@@ -31,6 +31,7 @@ lazy from agent_toolkit._hooks.notice_render import (
     completion_outstanding,
     completion_retained,
     completion_unresolved_correction,
+    completion_unresolved_understanding,
 )
 lazy from agent_toolkit._hooks.notice_text import COMPLETION_DELEGATION_UNAVAILABLE, COMPLETION_NO_SESSION
 
@@ -86,6 +87,9 @@ def _issue(
     if corrections := unresolved_corrections(session_id):
         result["checks"] = corrections
         return result, completion_unresolved_correction(lines=corrections)
+    if topics := progress.unresolved_understanding(session_id):
+        result["checks"] = topics
+        return result, completion_unresolved_understanding(lines=topics)
     if checks := progress.unverified(session_id):
         result["checks"] = checks
         return result, notice_text.COMPLETION_VERIFY

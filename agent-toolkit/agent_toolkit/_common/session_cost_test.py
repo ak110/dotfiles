@@ -169,6 +169,11 @@ def test_sol_62_prices_full_request_at_context_boundary(uncached: int, expected:
         ("claude-mythos-5-2", 1_000_000, 0, 8 + 16 + 0.20 + 40),
         ("gpt-6.1-terra", 50_000, 0, (1 + 1.25 + 0.05 + 5) * 0.05),
         ("gpt-6.1-terra", 1_000_000, 0, 2 + 2.5 + 0.10 + 7.50),
+        ("gpt-6.3-astra", 50_000, 0, (8 + 10 + 0.40 + 40) * 0.05),
+        ("gpt-6.3-astra", 1_000_000, 0, 16 + 20 + 0.80 + 60),
+        ("gpt-6.2-astra", 50_000, 0, (8 + 10 + 0.40 + 40) * 0.05),
+        ("gpt-5.6-sol", 50_000, 0, (5 + 6.25 + 0.50 + 30) * 0.05),
+        ("gpt-5.6-sol", 1_000_000, 0, 10 + 12.50 + 1 + 45),
     ],
 )
 def test_added_models_use_published_rates(model: str, count: int, short_write: int, expected: float) -> None:
@@ -256,7 +261,9 @@ def test_weekly_codex_recovers_delta_before_discarding_outside_rows() -> None:
             count(end, 2_000_000),
         ],
     )
-    assert session_cost.weekly_record_cost_usd(record, start, end) == 1.0
+    assert session_cost.weekly_record_cost_usd(record, start, end) == pytest.approx(
+        model_pricing.response_price("gpt-5.6-sol", {"input_tokens": 250_000})
+    )
     record.entries.pop(1)
     assert session_cost.weekly_record_cost_usd(record, start, end) is None
 
@@ -271,3 +278,22 @@ def test_weekly_claude_keeps_the_boundary_and_counts_each_response_once() -> Non
         _claude("next", "claude-opus-5-5", {"input_tokens": 750_000}, timestamp=end.isoformat()),
     ]
     assert session_cost.weekly_record_cost_usd(session_cost.CostRecord("claude", "claude", entries), start, end) == 1.0
+
+
+def test_only_zero_usage_synthetic_responses_are_free() -> None:
+    start = datetime.datetime(2026, 10, 20, tzinfo=datetime.UTC)
+    end = start + datetime.timedelta(days=7)
+    entries = [_claude("empty", "<synthetic>", {"input_tokens": 0, "output_tokens": 0})]
+    record = session_cost.CostRecord("root", "claude", entries)
+    assert session_cost.estimate_family([record])["estimated_usd"] == 0
+    assert session_cost.weekly_record_cost_usd(record, start, end) == 0
+    entries.extend([_claude("paid", "<synthetic>", {"cache_read_input_tokens": 1}), _claude("other", "future", {})])
+    assert session_cost.estimate_family([record])["unknown_models"] == {"<synthetic>": 1, "future": 1}
+
+
+def test_neon_medium_standard_api_cost() -> None:
+    usage = {"input_tokens": 100_000, "cache_read_tokens": 200_000, "output_tokens": 1000}
+    entry = {"step_update": {"step_type": "agent_response", "model": "gemini-4-neon-medium", "usage": usage}}
+    cost = session_cost.estimate_family([session_cost.CostRecord("root", "agy", [entry])])
+    assert cost["estimated_usd"] == pytest.approx(0.345)
+    assert "https://aistudio.google.com/docs/pricing#gemini-4-neon" in cost["pricing"]["sources"]

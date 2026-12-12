@@ -211,7 +211,7 @@ class ClaudeStream(ClaudeTurns):
         # 発行するため、initより先に届き得る。捨てると最初のturnの判定が追跡集合だけの方法へ戻るため、
         # sessionの作成時に引き継ぐ。
         early_cli_turn_state: str | None = None
-        runtime_started_at = shared_state.utc_now()
+        runtime_started_at = shared_state.local_now()
         deliveries = (
             existing_session.context_deliveries
             if existing_session is not None
@@ -663,7 +663,7 @@ class ClaudeStream(ClaudeTurns):
             session.live_tasks[message.task_id] = shared_state.LiveTask(
                 task_type=str(getattr(message, "task_type", None) or ""),
                 description=str(getattr(message, "description", None) or ""),
-                started_at=datetime.datetime.now(datetime.UTC).isoformat(),
+                started_at=datetime.datetime.now().astimezone().isoformat(),
             )
             session.touch()
             await self._notify_waiters()

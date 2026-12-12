@@ -34,13 +34,14 @@ STATUS_SECONDS = 50.0
 """ヘルパーのホストのatkが集計を返すまでの上限。接続元の操作の上限（60秒）より短くする。  pyfltr: allow-comment"""
 
 
-async def supervisor_host(context: SessionsContext, local_running: bool) -> str | None:
+async def supervisor_host(context: SessionsContext, local_running: bool, previous: str | None = None) -> str | None:
     """スーパーバイザーが動くホストを返す。serveのホストで動いているか、どのホストでも見つからなければNone。
 
     探すのは接続済みの常駐接続だけとし、接続できないホストの単発SSHで画面の更新を待たせない。  pyfltr: allow-comment
     """
     if local_running:
         return None
+    unconfirmed = previous in context.remote_hosts
     for host in context.remote_hosts:
         client = context.state.clients.get(host)
         if client is None or not client.is_connected():
@@ -52,6 +53,10 @@ async def supervisor_host(context: SessionsContext, local_running: bool) -> str 
             continue
         if response.get("ok") and response.get("running") is True:
             return host
+        if host == previous and response.get("ok") and response.get("running") is False:
+            unconfirmed = False
+    if unconfirmed:
+        raise ConnectionError("前回のスーパーバイザーの稼働を確認できません")
     return None
 
 

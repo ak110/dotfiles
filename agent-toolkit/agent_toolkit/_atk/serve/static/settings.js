@@ -1,4 +1,4 @@
-import {BASE_PATH, readFailure, recordUpdateSuccess, setDisplayedReadError} from "./common.js";
+import {orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, setDisplayedReadError} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {rowDirty, rowSavable} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
@@ -9,7 +9,6 @@ const search = document.getElementById("settings-search");
 let hasUnsaved = false;
 const LEGACY_REASON = "SSH先のatkが旧バージョンのため取得できません。SSH先のatkを更新してください。";
 
-export class LegacySettingsError extends Error {}
 
 // ホストごとの取得結果。stateはloading・ready・errorで、取得に失敗しても前回の値（data）は残す。  pyfltr: allow-comment
 const entries = new Map([["", {state: "loading"}]]);
@@ -47,23 +46,16 @@ async function request(host, {payload, selection, wait = false, retry = false} =
 }
 
 async function readRemote(host, retry) {
-  let data = await request(host, {selection: true, retry});
-  if (data.settings_state === "pending") data = await request(host, {selection: true, wait: true});
-  if (data.settings_state === "legacy") throw new LegacySettingsError(LEGACY_REASON);
+  if (retry) await fetch(BASE_PATH + "/api/settings/refresh?host=" + encodeURIComponent(host), {method: "POST"});
+  const data = await request(host, {selection: true, retry});
+  if (data.settings_state === "pending") return null;
+  if (data.settings_state === "legacy") throw new Error(LEGACY_REASON);
   if (data.settings_state !== "ready") throw new Error(data.automatic_errors?.[host] || "設定を取得できません。");
   return data;
 }
 
-export function readBudgetSettings(host, {retry = false} = {}) {
-  return host ? readRemote(host, retry) : request("");
-}
-
-export function saveBudgetSetting(host, key, value, expected) {
-  return enqueue(host, () => request(host, {payload: {action: "set", key, value, expected, confirm_saved: true}}));
-}
-
 function setHosts(hosts) {
-  const next = ["", ...(hosts ?? [])];
+  const next = orderedHosts(hosts);
   if (next.join("\n") === names.join("\n")) return false;
   names = next;
   for (const name of entries.keys()) if (!names.includes(name)) entries.delete(name);
@@ -85,7 +77,7 @@ function loadHost(host, {retry = false, background = false, fresh = false} = {})
   const read = (async () => {
     try {
       const data = host ? await readRemote(host, retry) : await readLocal(background);
-      if (!entries.has(host)) return;
+      if (!entries.has(host) || !data) return;
       entries.set(host, {state: "ready", data});
       if (!host) {
         recordUpdateSuccess("settings", "refresh");
@@ -293,24 +285,17 @@ function restoreSettingsFromUrl() {
 async function refreshSettings() {
   if (document.hidden) return;
   await Promise.all(names.map(name => loadHost(name, {background: true})));
-  prepareRemotes();
-}
-
-let preparation;
-function prepareRemotes() {
-  if (preparation || names.length < 2) return;
-  preparation = fetch(BASE_PATH + "/api/settings/prepare", {method: "POST"}).then(response => {
-    if (!response.ok) preparation = undefined;
-  }, () => { preparation = undefined; });
 }
 
 function init() {
-  // pyfltr: allow-comment /settings の直ロードではサーバー側で先行取得を始めている。
-  if (document.body.dataset.screen === "settings") preparation = Promise.resolve();
+  document.addEventListener("atk-observation", ({detail}) => {
+    if (detail.kind === "settings") void loadHost(detail.host, {background: true, fresh: true});
+    if (detail.kind === "hosts" || detail.kind === "resync") void refreshSettings();
+  });
   restoreSettingsFromUrl();
   window.addEventListener("popstate", restoreSettingsFromUrl);
   setInterval(() => void refreshSettings(), 30_000);
-  return loadHost("").then(prepareRemotes);
+  return loadHost("");
 }
 
 registerScreen("settings", {init});

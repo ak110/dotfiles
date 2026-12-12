@@ -185,6 +185,31 @@ WIの宛先は`atk wi add --target-branch <系統>`またはfrontmatterの`targe
 スーパーバイザーがLLMオーケストレーターの起動・起こし・交代・停止を担い、WI選定・レーン担当の検収・統合・公開はオーケストレーターが判断する。
 同じOSアカウントで稼働できるのは1つだけで、2つ目の起動は終了コード0で戻る（詳細は`atk wi process-loop run --help`を参照）。
 
+### サービスのログを点検する
+
+巡回は3時間ごとにログを点検し、続く異常や操作を止める障害を既存のWIに結び付けるか起票する。
+手元で同じ点検をするには`atk ops check`を実行する。
+初回は直近24時間、以降は巡回と共通の前回位置から読むため、手動で読んだ候補はその場で確認する。
+このコマンド自体は起票しない。
+
+- 登録しなくてもprocess-loopとatk serveのjournal、agents_serverとupdate-dotfilesのログ、更新の成否と失敗の記録を調べる。
+  本番に接続できない環境では登録不要である。
+- 読み取りが許可されたサービスだけ、このホストの`ops_sources`に登録できる。
+  例の`read-app-log`を手元の読み取り専用コマンドに、`repo`を登録済みの起票先に置き換える。
+  引数と出力に鍵や個人情報を含めない。
+
+```sh
+atk config set ops_sources '[{"name":"app","repo":"example.org/team/app","argv":["read-app-log","{since}","{until}"]}]'
+```
+
+コマンドは開始時刻（含まない）と終了時刻（含む）を時差付きISO 8601で受け取り、1行1件のJSONを返す。
+例は`{"time":"2026-12-12T18:00:00+09:00","priority":3,"message":"同期失敗"}`で、重大度はjournalと同じく3以下がエラー、4が警告である。
+`candidates`で原因と件数、最初と最後の時刻を確認する。
+エラーと異常終了のほか、5分以内に繰り返す警告や再起動が対象になる。
+`対象外`は観測先がなく、`失敗`は読めなかったことを示す。
+失敗した観測元は設定と接続を確認して再実行する。
+`atk serve logs`と`atk wi process-loop logs`は`--since today --priority err`で今日のエラー以上に絞れる。
+
 ### 状況の確認とアラート取り込み
 
 - 横断状況（`atk status`）: ローカルのcloneやworktreeを関連付けて巡回を有効にした登録先の要対応・WI件数・レーン・取得不能情報を系統別に表示する。
@@ -196,6 +221,7 @@ WIの宛先は`atk wi add --target-branch <系統>`またはfrontmatterの`targe
   全件成功は終了コード0、一部でも取得に失敗すると1になる。
   対象ごとのCIと有効な取り込みの結果を見て、未確認の対象だけを再確認する。
   公開GitHubリポジトリでは`atk config repos set github.com/OWNER/REPO --github-issues`でIssue・PR取り込みを有効にできる。
+  dotfilesを`edit=allow`で登録した環境では、同じ実行が`atk serve`の推定費用で単価不明になったモデルを探し、単価の追加を求めるAWIをモデルごとに1件起こす。
   `gh`はGitHubでの認証が必要であり、`gh auth status --hostname github.com`で認証状態を確認できる。
   非公開リポジトリは対象外で、無効化は`--no-github-issues`で行う。
   信頼する作成者のIssueはAWI、それ以外のIssueとPRは確認UWIにし、信頼する作成者のPRは取り込まない。

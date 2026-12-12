@@ -150,15 +150,8 @@ def compose_session_start(
         parts.append(_llm_notice(ENTRY_COMPACT_NOTICE if source == "compact" else ENTRY_START_NOTICE))
         if host == "codex":
             parts.append(_llm_notice(CODEX_ENTRY_READ_NOTICE))
-    if not delegated and source == "startup":
-        with contextlib.suppress(OSError, ValueError):
-            if usage_control.review_due():
-                parts.append(
-                    _llm_notice(
-                        "次の活動時に`atk config usage --allocation claim`で利用枠の見直しが必要か確かめ、"
-                        "所有を得たときだけ期間配分を更新してください。"
-                    )
-                )
+    if not delegated and source == "startup" and (notice := usage_control.review_notice()):
+        parts.append(_llm_notice(notice))
     if host == "claude" and not delegated and _without_screen():
         parts.append(_llm_notice(FINAL_REPLY_WITHOUT_SCREEN))
     elif host == "claude" and not delegated:

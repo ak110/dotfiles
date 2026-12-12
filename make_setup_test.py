@@ -111,6 +111,23 @@ def test_check_entry_does_not_pass_parent_uv_python(tmp_path: pathlib.Path, targ
 
 
 @pytest.mark.skipif(shutil.which("make") is None, reason="make未インストール")
+@pytest.mark.parametrize("present", (False, True))
+def test_sync_repairs_only_a_missing_pyfltr(tmp_path: pathlib.Path, present: bool) -> None:
+    if present:
+        command = _venv_executable(tmp_path / ".venv", "pyfltr")
+        command.parent.mkdir(parents=True)
+        command.touch(mode=0o755)
+
+    result, calls = _make_stubbed_setup(tmp_path, "sync")
+    assert result.returncode == 0, result.stderr
+    syncs = [call for call in calls if call.startswith("uv sync ")]
+    assert len(syncs) == (1 if present else 2)
+    assert "--reinstall-package" not in syncs[0]
+    if not present:
+        assert syncs[1].replace(" --reinstall-package pyfltr2", "") == syncs[0]
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make未インストール")
 @pytest.mark.parametrize("target", ("sync", "format", "test", "test-browser", "test-agents-live"))
 def test_check_entries_override_parent_project_environment(tmp_path: pathlib.Path, target: str) -> None:
     result, calls = _make_stubbed_setup(

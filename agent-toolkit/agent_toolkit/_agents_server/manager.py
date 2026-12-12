@@ -55,6 +55,7 @@ from agent_toolkit._agents_server.state_publication import (
 from agent_toolkit._agents_server.state_resume import TicketOutcome
 from agent_toolkit._common import (
     delivery_class,
+    display_time,
     process_tree,
     recorded_process,
     runtime_environment,
@@ -162,7 +163,12 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                 ActionableError("timeout must be positive", next_action="`timeout`を省略して270秒で待つか、正の秒数を指定する"),
                 delivery_class.REJECTED,
             )
+        wake = delivery_class.wake_attempt(delivery_id) if delivery_id else None
+        if delivery_id and wake and (known := self._deliveries().reserve(session_id, delivery_id, attempt=wake)):
+            return self._known_delivery(known, self.sessions.get(session_id), session_id, delivery_id)
         if session_id in self._force_stopping:
+            if delivery_id and wake:
+                self._deliveries().not_delivered(session_id, delivery_id, wake)
             raise delivery_class.mark(
                 ActionableError("強制停止の処理中です。追送は未配送です", next_action="停止の結果を確認してから追送する"),
                 delivery_class.RESENDABLE,
@@ -174,7 +180,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         before = self.sessions.get(session_id)
         prior_turn = None if before is None else before.turn_seq
         reply_token = _REPLY_AT_TIMEOUT.set(None)
-        attempt = uuid.uuid4().hex if delivery_id is not None else None
+        attempt = wake or (uuid.uuid4().hex if delivery_id is not None else None)
         try:
             async with asyncio.timeout(float(timeout)):
                 return await self._send_message_response(
@@ -204,7 +210,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                 }
             if isinstance(exc.__cause__, AdmissionWaitCancelled):
                 if delivery_id is not None and attempt is not None:
-                    self._record_before_admission(session_id, delivery_id, attempt)
+                    self._deliveries().record_before_admission(session_id, delivery_id, attempt)
                 raise delivery_class.mark(
                     ActionableTimeoutError(
                         f"send_message timed out: {session_id}; message was not delivered (waiting for a slot)",
@@ -224,7 +230,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
             ) from exc
         except admission.CallerGone as exc:
             if delivery_id is not None and attempt is not None:
-                self._record_before_admission(session_id, delivery_id, attempt)
+                self._deliveries().record_before_admission(session_id, delivery_id, attempt)
             raise delivery_class.mark(
                 ActionableError(
                     f"send_message cancelled: {session_id}; message was not delivered (caller left while waiting for a slot)",
@@ -255,6 +261,10 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                 ),
                 delivery_class.RESENDABLE,
             ) from None
+        except ActionableError as error:
+            if delivery_id and wake and delivery_class.classify(error) in (delivery_class.RESENDABLE, delivery_class.REJECTED):
+                self._deliveries().not_delivered(session_id, delivery_id, wake)
+            raise
         finally:
             _REPLY_AT_TIMEOUT.reset(reply_token)
             sends.discard(task)
@@ -273,54 +283,64 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         delivery_id: str | None = None,
         attempt: str | None = None,
     ) -> dict[str, Any]:
-        await self._drain_diagnostics()
-        pending = self._pending_resumes.get(session_id)
-        current = (
-            pending.state if pending is not None else (self.sessions.get(session_id) or self.expired_sessions.get(session_id))
-        )
-        if current is None:
-            current = await self._resolve_stopped_session(session_id)
-        if current is None:
-            await self.take_over_orphaned_session(session_id)
-            await self._raise_if_owner_lost(session_id)
-            current = await self._restore_registry_session(session_id)
-        registry_resolved = self._is_registry_resume_state(current)
-        prompt = await run_file_operation(
-            launch_requests.continuation_prompt,
-            current.prompt if current is not None else "",
-            current.followup_prompts if current is not None else (),
-            prompt=prompt,
-            instruction=instruction,
-            extra_params=extra_params,
-            supplement=supplement,
-            cwd=current.cwd if current is not None else "",
-        )
-        if (
-            delivery_id is not None
-            and (known := self._deliveries().known(session_id, delivery_id)) is not None
-            and known != "not_delivered"
+        wake = delivery_class.wake_attempt(delivery_id) if delivery_id else None
+        with (
+            self._deliveries().before_wake(session_id, delivery_id, wake) if delivery_id and wake else contextlib.nullcontext()
         ):
-            # 既知の配送IDには続行や後任の判定より先に答える（受理済みの指示を後任へ重ねない）。  # pyfltr: allow-comment
-            return self._known_delivery(known, current, session_id, delivery_id)
-        if current is not None and pending is None:
-            handoff = await self._continuation_handoff_reason(current, new_assignment=new_assignment)
-            if handoff is not None:
-                validate_prompt(prompt)
-                return {
-                    "delivery": "reply_handoff_required",
-                    "label": current.label,
-                    "handoff_from": session_id,
-                    "handoff_record_only": True,
-                    "handoff_reason": handoff,
-                }
-        if current is not None and pathlib.PurePath(current.cwd).is_absolute():
-            require_working_directory(current.cwd, session_id)
-        delivery_prompt = subagent_contract.mark_contract_update(prompt) if contract_changes else prompt
-        if delivery_id is not None:
-            validate_prompt(delivery_prompt)
-            known = self._deliveries().reserve(session_id, delivery_id, attempt=attempt)
-            if known is not None:
+            await self._drain_diagnostics()
+            pending = self._pending_resumes.get(session_id)
+            current = (
+                pending.state
+                if pending is not None
+                else (self.sessions.get(session_id) or self.expired_sessions.get(session_id))
+            )
+            if current is None:
+                current = await self._resolve_stopped_session(session_id)
+            if current is None:
+                await self.take_over_orphaned_session(session_id)
+                await self._raise_if_owner_lost(session_id)
+                current = await self._restore_registry_session(session_id)
+            registry_resolved = self._is_registry_resume_state(current)
+            prompt = await run_file_operation(
+                launch_requests.continuation_prompt,
+                current.prompt if current is not None else "",
+                current.followup_prompts if current is not None else (),
+                prompt=prompt,
+                instruction=instruction,
+                extra_params=extra_params,
+                supplement=supplement,
+                cwd=current.cwd if current is not None else "",
+            )
+            if (
+                delivery_id is not None
+                and not wake
+                and (known := self._deliveries().known(session_id, delivery_id)) is not None
+                and known != "not_delivered"
+            ):
+                # 既知の配送IDには続行や後任の判定より先に答える（受理済みの指示を後任へ重ねない）。  # pyfltr: allow-comment
                 return self._known_delivery(known, current, session_id, delivery_id)
+            if current is not None and pending is None:
+                handoff = await self._continuation_handoff_reason(current, new_assignment=new_assignment)
+                if handoff is not None:
+                    validate_prompt(prompt)
+                    if delivery_id and wake:
+                        self._deliveries().not_delivered(session_id, delivery_id, wake)
+                    return {
+                        "delivery": "reply_handoff_required",
+                        "label": current.label,
+                        "handoff_from": session_id,
+                        "handoff_record_only": True,
+                        "handoff_reason": handoff,
+                    }
+            if current is not None and pathlib.PurePath(current.cwd).is_absolute():
+                require_working_directory(current.cwd, session_id)
+            delivery_prompt = subagent_contract.mark_contract_update(prompt) if contract_changes else prompt
+            if delivery_id is not None:
+                validate_prompt(delivery_prompt)
+            if delivery_id is not None and not wake:
+                known = self._deliveries().reserve(session_id, delivery_id, attempt=attempt)
+                if known is not None:
+                    return self._known_delivery(known, current, session_id, delivery_id)
         abandoned_token = responses.ABANDONED_RESUME.set(None)
         try:
             response = await self._deliver_message(session_id, delivery_prompt)
@@ -346,7 +366,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         finally:
             responses.ABANDONED_RESUME.reset(abandoned_token)
         if delivery_id is not None:
-            self._record_delivery_response(
+            self._deliveries().record_delivery_response(
                 session_id, delivery_id, attempt, response, codex=current is not None and current.engine == "codex"
             )
         _REPLY_AT_TIMEOUT.set(
@@ -376,33 +396,6 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         if previous:
             response["previous_result"] = dict(previous)
         return self._deliver_notices(response, notices)
-
-    def _record_before_admission(self, session_id: str, delivery_id: str, attempt: str) -> None:
-        self._deliveries().settle(
-            session_id,
-            delivery_id,
-            "not_delivered",
-            attempt=attempt,
-            stage="before_admission",
-            reason="起動枠が許可される前に呼び出し元が去った",
-        )
-
-    def _record_delivery_response(
-        self, session_id: str, delivery_id: str, attempt: str | None, response: dict[str, Any], *, codex: bool
-    ) -> None:
-        delivery = response["delivery"]
-        error = response.get("error")
-        stage = reason = None
-        if delivery == "reply_failed" and isinstance(error, dict) and error.get("requestNotSent") is True:
-            delivery, stage = "not_delivered", "before_send"
-            reason = "今回の要求を書き込む前に接続の検査で失敗した"
-        elif codex and delivery in {"reply_started", "steered"}:
-            stage, reason = "accepted", "応答で追送の受理を確認した"
-        elif codex and delivery == "reply_ambiguous":
-            stage, reason = "after_send", "追送の送出を否定できず、受理も確認できなかった"
-        receipt = self._deliveries().settle(session_id, delivery_id, delivery, attempt=attempt, stage=stage, reason=reason)
-        if stage is not None and receipt is not None:
-            response["delivery_evidence"] = receipt
 
     def _settle_when_resume_ends(
         self, session_id: str, delivery_id: str, attempt: str, pending: PendingResume, ticket: int
@@ -443,6 +436,8 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         label = current.label if current is not None else None
         receipt = self._deliveries().receipt(session_id, delivery_id)
         mark = receipt["mark"] if receipt is not None else known
+        if (wake := delivery_class.wake_attempt(delivery_id)) and (not receipt or receipt.get("attempt") != wake):
+            mark = "unconfirmed"
         delivery = {"accepted": "reply_duplicate", "not_delivered": "reply_failed"}.get(mark, "reply_ambiguous")
         response: dict[str, Any] = {"delivery": delivery, "label": label}
         if receipt is not None and "stage" in receipt:
@@ -497,7 +492,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                 and candidate.model_output_observed
                 and candidate.error is None
                 and candidate.api_error is None
-                and (candidate.last_model_response_at or "") > (current.started_at or "")
+                and display_time.iso_sort_key(candidate.last_model_response_at) > display_time.iso_sort_key(current.started_at)
             ]
         )
         if not observations and quota is None:
@@ -594,8 +589,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                         previous_result,
                     )
             delivery = result["delivery"]
-            _REPLY_AT_TIMEOUT.set({"delivery": delivery, "label": session.label})
-            await session.drain_registration()
+            # 受理は呼出元で登録の完了を待つ前に保存する。  # pyfltr: allow-comment
             if delivery in {"reply_started", "reply_ambiguous"}:
                 session.reset_progress()
             response: dict[str, Any] = {"delivery": delivery, "label": session.label}

@@ -55,3 +55,13 @@ dotfilesのcheckoutで、`tag` に検証するReleaseのタグを指定して実
 両方の検証が成功したことを出力で確かめる。
 [リポジトリの証明一覧](https://github.com/ak110/dotfiles/attestations)も参照できる。
 来歴証明の導入前に公開したリリースは対象外であり、`update-dotfiles` の取得処理は変更しない。
+
+## mypyのキャッシュ
+
+配布する`.bashrc`は保存先を指定せず、旧設定の`$HOME/.cache/mypy`を継承した場合だけ`MYPY_CACHE_DIR`を解除する。
+別の保存先を指定していれば、その値を使う。
+指定がなければpyfltrはworktreeごとに保存先を決め、依存が一致する別のworktreeのキャッシュを排他で読めるときは初回だけ複写する。
+
+配布前から動く親プロセスの環境は変わらない。
+旧設定が残るシェルでは`unset MYPY_CACHE_DIR`を実行し、tmuxや常駐の`atk serve`は旧設定のない環境から再起動する。
+旧共有先の`~/.cache/mypy`は、旧設定を継承したプロセス、mypyの直接起動、ユーザーの明示指定のどれも使っていないと確かめてから削除できる。

@@ -19,7 +19,7 @@ from agent_toolkit._agents_server.launch_prompts import (
     launch_prompt,
     python_runtime_instructions,
 )
-from agent_toolkit._agents_server.session_errors import ActionableRuntimeError, SessionOwnerGoneError
+from agent_toolkit._agents_server.session_errors import ActionableRuntimeError, DelegateBackendError, SessionOwnerGoneError
 from agent_toolkit._agents_server.state import START_AVAILABILITY_TIMEOUT, LaunchKind, SessionState
 from agent_toolkit._common import antigravity_cli, host_homes
 from agent_toolkit._common.message_format import auto_message
@@ -74,7 +74,7 @@ def result_values(session: SessionState, payload: dict[str, Any]) -> dict[str, A
     agent_message = session.agent_message
     if stop == "end_turn" and (notice := antigravity_cli.quota_notice(agent_message)) is not None:
         resets_at = antigravity_cli.quota_resets_at(notice, datetime.datetime.now(datetime.UTC))
-        window = {} if resets_at is None else {"resetsAt": resets_at.isoformat()}
+        window = {} if resets_at is None else {"resetsAt": resets_at.astimezone().isoformat()}
         return {"status": "failed", "agent_message": agent_message, "error": {"message": notice, "usageLimit": window}}
     if stop == "end_turn" and agent_message.strip():
         return {"status": "completed", "agent_message": agent_message, "error": None}
@@ -105,7 +105,7 @@ class AntigravityManager(CliTurnManager):
         if error is not None and isinstance(window := error.get("usageLimit"), dict):
             notice = str(error.get("message") or "")
             return antigravity_cli.describe_quota(notice, engine_availability.usage_limit_resets_at(window))
-        return CliTurnManager.unavailable_reason(session)
+        return engine_availability.model_rejection(error or {}) or CliTurnManager.unavailable_reason(session)
 
     @staticmethod
     def build_command(prompt: str, model: str | None, effort: str | None, conversation_id: str | None) -> list[str]:
@@ -211,6 +211,10 @@ class AntigravityManager(CliTurnManager):
         if payload.get("method") == "session/update":
             await self._update(session, payload.get("params"))
         elif isinstance(body := payload.get("result"), dict):
+            if session.gemini_connection and session.agent_message.lstrip("⚠ \n").startswith(
+                ("HTTP 402", "402 Payment Required")
+            ):
+                raise DelegateBackendError("Gemini API: HTTP 402")
             usage = body.get("usage")
             if session.context_tokens is None and isinstance(usage, dict):
                 context_usage.record_context_usage(session, usage.get("totalTokens"), session.context_window)

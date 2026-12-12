@@ -37,6 +37,8 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         choices=("logs", "versions"),
         help="ログの表示、または公開バージョンとの照合",
     )
+    parser.add_argument("--since", help="logsの開始日時（journalctl形式、指定時は行数制限なし）")
+    parser.add_argument("--priority", help="logsの重大度（例: err）")
     parser.add_argument("-f", "--follow", action="store_true", help="直近100行を表示して追従")
     parser.add_argument("--published", help="検収する公開コミットの完全OID（省略時はdotfilesのupstreamの公開先を照会）")
     parser.add_argument("--published-branch", choices=("develop", "master"), help="--publishedの配布経路")
@@ -66,6 +68,8 @@ def dispatch(
     agents_version: AgentsVersion | None = None,
     isolated_agents_version: IsolatedAgentsVersion | None = None,
 ) -> int:
+    if args.serve_action != "logs" and (args.since or args.priority):
+        args.serve_parser.error("--since・--priorityは`atk serve logs`で指定してください。")
     if args.serve_action == "versions":
         if args.follow:
             args.serve_parser.error("--followは`atk serve logs`で指定してください。")
@@ -81,7 +85,7 @@ def dispatch(
         )
     serve_cli = importlib.import_module("agent_toolkit._atk.serve.cli")
     if args.serve_action == "logs":
-        return serve_cli.show_logs(follow=args.follow)
+        return serve_cli.show_logs(follow=args.follow, since=args.since, priority=args.priority)
     if args.follow:
         args.serve_parser.error("--followは`atk serve logs`で指定してください。")
     try:

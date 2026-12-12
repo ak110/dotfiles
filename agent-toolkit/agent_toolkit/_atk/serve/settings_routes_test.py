@@ -231,7 +231,7 @@ def test_background_snapshot_never_falls_back_to_legacy_reads(monkeypatch, suppo
 
 
 @pytest.mark.asyncio
-async def test_opening_settings_prefetches_unselected_hosts_without_migrating_them(monkeypatch):
+async def test_startup_prefetches_unselected_hosts_without_migrating_them(monkeypatch):
     calls = []
     monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("current", "legacy"))
     monkeypatch.setattr(settings_routes.config_screen, "settings_snapshot", lambda *_args, **_kwargs: {"settings": {}})
@@ -254,8 +254,6 @@ async def test_opening_settings_prefetches_unselected_hosts_without_migrating_th
     try:
         client = app.test_client()
         assert (await client.get("/api/settings")).status_code == 200
-        assert not calls
-        assert (await client.post("/api/settings/prepare")).status_code == 200
         async with asyncio.timeout(3):
             while True:
                 states = {
@@ -265,8 +263,10 @@ async def test_opening_settings_prefetches_unselected_hosts_without_migrating_th
                 if states == {"current": "ready", "legacy": "legacy"}:
                     break
                 await asyncio.sleep(0.01)
+        count = len(calls)
         cached = await (await client.get("/api/settings?host=current&background=1")).get_json()
         assert cached["settings"] == {}
+        assert len(calls) == count
         assert set(calls) == {
             (host, operation) for host in ("current", "legacy") for operation in ("uname -s", "atk config snapshot --read-only")
         } | {("legacy", "atk config snapshot --help")}
@@ -307,7 +307,6 @@ async def test_selection_joins_one_read_and_saves_only_over_the_displayed_value(
     await app.startup()
     try:
         client = app.test_client()
-        assert (await client.post("/api/settings/prepare")).status_code == 200
         try:
             await asyncio.wait_for(started.wait(), 3)
             initial = await (await client.get(endpoint + "&selection=1")).get_json()
@@ -315,7 +314,9 @@ async def test_selection_joins_one_read_and_saves_only_over_the_displayed_value(
             assert "settings" not in initial
         finally:
             release.set()
-        ready = await (await client.get(endpoint + "&selection=1&wait=1")).get_json()
+        async with asyncio.timeout(3):
+            while (ready := await (await client.get(endpoint + "&selection=1")).get_json())["settings_state"] == "pending":
+                await asyncio.sleep(0.01)
         assert ready["settings_state"] == "ready"
         assert reads == [host]
         payload = {"action": "set", "key": "serve_host", "value": "first"}
@@ -345,8 +346,10 @@ async def test_remote_read_failure_reason_is_returned_for_the_host_row(monkeypat
     try:
         client = app.test_client()
         selected = await (await client.get("/api/settings?host=offline&selection=1")).get_json()
-        if selected["settings_state"] == "pending":
-            selected = await (await client.get("/api/settings?host=offline&selection=1&wait=1")).get_json()
+        async with asyncio.timeout(3):
+            while selected["settings_state"] == "pending":
+                await asyncio.sleep(0.01)
+                selected = await (await client.get("/api/settings?host=offline&selection=1")).get_json()
         assert selected["settings_state"] == "error"
         assert selected["automatic_errors"] == {"offline": "SSH先に接続できません。接続先とSSHの接続を確認する"}
     finally:
@@ -417,7 +420,14 @@ async def test_settings_save_distinguishes_unsent_from_unconfirmed_and_never_rep
         }
     else:
         assert (response.status_code, updates) == (200, 1)
-    read = await client.get("/api/settings?host=host")
+    await app.startup()
+    try:
+        async with asyncio.timeout(3):
+            while (read := await client.get("/api/settings?host=host")).status_code == 503:
+                await asyncio.sleep(0.01)
+    finally:
+        await app.shutdown()
+
     assert read.status_code == 200
     assert (await read.get_json())["settings"]["serve_host"]["saved"] == saved
     before = updates

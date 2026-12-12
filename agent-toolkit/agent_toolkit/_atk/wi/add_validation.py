@@ -401,12 +401,21 @@ def normalize_choices(value: object) -> str | None:
     return ",".join(part.strip() for part in parts if part.strip())
 
 
-def _remove_matching_uwi_fields(
-    frontmatter: dict[str, object], body: str, *, question_type: str | None, scope: str | None, choices: str | None
+def _remove_matching_fields(
+    frontmatter: dict[str, object],
+    body: str,
+    *,
+    entry_type: str,
+    question_type: str | None,
+    scope: str | None,
+    choices: str | None,
 ) -> str | None:
     body_scope = None
-    report = _uwi.is_report_entry(body, question_type=question_type, metadata=frontmatter)
-    for key, expected in (("type", WI_TYPE_UWI), ("question_type", question_type), ("scope", scope), ("choices", choices)):
+    fields: dict[str, str | None] = {"type": entry_type}
+    if entry_type == WI_TYPE_UWI:
+        fields.update(question_type=question_type, scope=scope, choices=choices)
+    report = entry_type == WI_TYPE_UWI and _uwi.is_report_entry(body, question_type=question_type, metadata=frontmatter)
+    for key, expected in fields.items():
         if key not in frontmatter:
             continue
         raw = frontmatter.pop(key)
@@ -416,7 +425,7 @@ def _remove_matching_uwi_fields(
             continue
         if value is None or value != expected:
             raise WebInputError(
-                f"UWIの{key}が本文frontmatterとCLIで一致しません",
+                f"{entry_type.upper()}の{key}が本文frontmatterとCLIで一致しません",
                 next_action=f"本文frontmatterの{key}を除くか、--{key.replace('_', '-')}と同じ値を指定する",
             )
     return body_scope
@@ -492,13 +501,11 @@ def _validate_add_entries(
             frontmatter, body = parse_entry_message(message, entry_type=entry_type)
         except WebInputError as error:
             raise WebInputError(f"{input_name}: {error.reason}", next_action=error.next_action) from error
-        body_scope = None
         for key in _RETIRED_ADD_KEYS:
             frontmatter.pop(key, None)
-        if entry_type == WI_TYPE_UWI:
-            body_scope = _remove_matching_uwi_fields(
-                frontmatter, body, question_type=question_type, scope=scope, choices=choices
-            )
+        body_scope = _remove_matching_fields(
+            frontmatter, body, entry_type=entry_type, question_type=question_type, scope=scope, choices=choices
+        )
         rejected_keys = [key for key in _RESERVED_ADD_KEY_NEXT_ACTIONS if key in frontmatter]
         if rejected_keys:
             raise WebInputError(

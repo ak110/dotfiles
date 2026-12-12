@@ -22,7 +22,10 @@ def test_mcp_setting_names_follow_public_config_keys(
     setting_names = config.config_environment_variable_names()
     names = mcp_environment.environment_variable_names(setting_names)
     assert "AGENT_TOOLKIT_CONFIG_GOOGLE_CREDITS_PERMITTED" not in names
-    for key in keys - {env_values.GEMINI_KEY_SETTING, "google_credits_permitted"}:
+    stored_only = {*env_values.GEMINI_KEYS, "ops_sources"}
+    for key in stored_only:
+        assert f"AGENT_TOOLKIT_CONFIG_{key.upper()}" not in names
+    for key in keys - stored_only:
         assert f"AGENT_TOOLKIT_CONFIG_{key.upper()}" in names
         config.resolve_mutable_setting(key)
     assert set(config_settings.MODEL_DEFAULTS).isdisjoint(keys)

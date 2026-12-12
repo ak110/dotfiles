@@ -57,7 +57,10 @@ test -f /etc/ssl/certs/ca-certificates.crt && export NODE_EXTRA_CA_CERTS=/etc/ss
 export ENV=$HOME/.bashrc
 export EDITOR=vim
 export LESS="--LONG-PROMPT --RAW-CONTROL-CHARS --quit-if-one-screen --no-init"
-export MYPY_CACHE_DIR=$HOME/.cache/mypy
+# 旧設定を継承した場合だけ、保存先をpyfltrに任せる。
+if [ "${MYPY_CACHE_DIR-}" = "$HOME/.cache/mypy" ]; then
+    unset MYPY_CACHE_DIR
+fi
 #export NODE_TLS_REJECT_UNAUTHORIZED=0  # oco用
 
 # poetry

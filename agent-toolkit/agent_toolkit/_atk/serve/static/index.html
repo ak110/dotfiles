@@ -416,7 +416,7 @@
       <div class="process-loop-status-tools">
       <button id="process-loop-overview-button" class="button-secondary" type="button" aria-pressed="true">概要</button>
       <button id="process-loop-log-button" class="button-secondary" type="button" aria-pressed="false">ログ</button>
-      <span id="process-loop-status-at" class="secondary-text"></span>
+      <span id="process-loop-status-at" hidden class="secondary-text"></span>
       <details id="process-loop-intervene">
         <summary>介入</summary>
         <form id="process-loop-intervene-form" class="process-loop-overlay" novalidate>
@@ -433,26 +433,21 @@
           </div>
         </form>
       </details>
-      <details id="process-loop-status-details">
-        <summary>内訳</summary>
-        <div id="process-loop-status-values" class="process-loop-overlay">
-          <details open><summary>期間別実績</summary>
-            <table><thead><tr><th scope="col">指標</th><th scope="col">直近30分</th><th scope="col">直近3時間</th></tr></thead>
-              <tbody id="process-loop-windows"></tbody>
-            </table>
-          </details>
-          <details><summary>レーンとマージ用AWI</summary><dl id="process-loop-lanes"></dl></details>
-          <details><summary>診断</summary><dl id="process-loop-diagnostics"></dl></details>
-        </div>
-      </details>
       </div>
       <dl id="process-loop-status-summary"><div><dt>集計</dt><dd>取得中…</dd></div></dl>
     </section>
     <main id="process-loop-app" tabindex="-1" aria-labelledby="process-loop-heading">
       <h2 id="process-loop-heading" class="visually-hidden">process-loop</h2>
       <section id="process-loop-overview" class="reading-column">
-        <label for="process-loop-history">点検報告</label>
-        <select id="process-loop-history" hidden></select>
+        <div id="process-loop-history">
+          <span>点検報告</span>
+          <span id="report-time"></span>
+          <div id="report-navigation" hidden>
+            <button type="button" id="report-previous" class="button-secondary" aria-label="前の報告">&lt;</button>
+            <button type="button" id="report-next" class="button-secondary" aria-label="次の報告">&gt;</button>
+            <button type="button" id="report-latest" class="button-secondary">最新</button>
+          </div>
+        </div>
         <p id="process-loop-report-state" role="status">取得中…</p>
         <article id="process-loop-report" class="markdown-body"></article>
       </section>
@@ -637,38 +632,26 @@
             <section class="metric-section" data-payg-engine="claude" aria-labelledby="usage-payg-claude">
               <header class="metric-provider">
                 <h5 id="usage-payg-claude" class="section-heading">Claude</h5>
-                <button class="button-secondary" type="button" data-payg-edit="claude" aria-haspopup="dialog" aria-label="Claudeの週予算を変更">週予算を変更</button>
               </header>
-              <p class="secondary-text payg-save-status" role="status"></p>
               <div class="payg-host-rows"></div>
               <div class="payg-remote-statuses"></div>
             </section>
             <section class="metric-section" data-payg-engine="codex" aria-labelledby="usage-payg-codex">
               <header class="metric-provider">
                 <h5 id="usage-payg-codex" class="section-heading">Codex</h5>
-                <button class="button-secondary" type="button" data-payg-edit="codex" aria-haspopup="dialog" aria-label="Codexの週予算を変更">週予算を変更</button>
               </header>
-              <p class="secondary-text payg-save-status" role="status"></p>
+              <div class="payg-host-rows"></div>
+              <div class="payg-remote-statuses"></div>
+            </section>
+            <section class="metric-section" data-payg-engine="gemini" aria-labelledby="usage-payg-gemini">
+              <header class="metric-provider">
+                <h5 id="usage-payg-gemini" class="section-heading">Antigravity（Gemini API）</h5>
+              </header>
               <div class="payg-host-rows"></div>
               <div class="payg-remote-statuses"></div>
             </section>
           </div>
         </section>
-        <dialog id="usage-payg-dialog" class="dialog-shell" aria-labelledby="usage-payg-dialog-heading">
-          <form id="usage-payg-form" class="dialog-frame">
-            <header class="dialog-header">
-              <h3 id="usage-payg-dialog-heading" class="page-heading" tabindex="-1" autofocus></h3>
-            </header>
-            <div class="dialog-body">
-              <p id="usage-payg-value-help" class="secondary-text">米ドルで入力します。0は無効、unlimitedは無制限です。</p>
-              <div id="usage-payg-rows" class="settings-host-rows"></div>
-            </div>
-            <footer class="dialog-footer form-actions">
-              <button id="usage-payg-cancel" type="button" class="button-secondary">キャンセル</button>
-              <button id="usage-payg-save" type="submit" class="button-primary" disabled>保存</button>
-            </footer>
-          </form>
-        </dialog>
       </div>
     </main>
   </section>

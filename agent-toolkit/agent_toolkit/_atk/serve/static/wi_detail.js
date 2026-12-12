@@ -129,6 +129,8 @@ function renderMetadata(entry, metadata) {
   for (const item of items) {
     const key = item.key;
     if (key?.type === 'str' && (key.value === 'state' || FRONTMATTER_EXCLUDED_KEYS.has(key.value))) continue;
+    if (entry.source === 'process-loop' && key?.type === 'str' &&
+        ['proposal_id', 'proposal_fingerprint'].includes(key.value)) continue;
     appendMetadataItem(metadata, formatMetadataKey(key), item.value, entry);
   }
   if (entry.updated_at && !items.some(({key}) => key?.type === 'str' && key.value === 'updated_at')) {
@@ -182,6 +184,14 @@ function renderDetailView(entry, part) {
   part('detail-view').hidden = false;
   const content = part('detail-content');
   content.innerHTML = entry.body_html ?? entry.content_html ?? '';
+  if (entry.source === 'process-loop' && entry.kind === 'uwi') {
+    for (const item of content.querySelectorAll('li')) {
+      const text = item.firstChild;
+      if (text?.nodeType === Node.TEXT_NODE) {
+        text.data = text.data.replace(/^エージェントが代われない理由: \[出所: なし\] /, 'エージェントが代われない理由: ');
+      }
+    }
+  }
   if (entry.kind === 'uwi') {
     for (const heading of content.querySelectorAll('h1, h2, h3')) {
       if (heading.textContent.trim() !== '回答') continue;

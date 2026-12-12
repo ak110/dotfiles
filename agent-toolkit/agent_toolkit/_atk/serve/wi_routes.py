@@ -148,6 +148,23 @@ def _validate_entry_filters(filters: dict[str, str]) -> None:
         raise _wi_operations.WebApiInputError("sourceのall・human・agentは否定できません")
 
 
+def state_counts(rows: list[dict[str, object]]) -> dict[str, int]:
+    counts = {"ready": 0, "processing": 0, "cooldown": 0, "dependency": 0}
+    for row in rows:
+        if row["kind"] == "uwi" and row.get("answered") is not True:
+            continue
+        if row.get("candidate"):
+            counts["ready"] += 1
+        if row["state"] == "processing":
+            counts["processing"] += 1
+        elif row["state"] == "inbox" and row["kind"] == "awi":
+            if row.get("blocked_reason") == "cooldown-until":
+                counts["cooldown"] += 1
+            elif row.get("blocked_reason") == "dependency-unmet-external":
+                counts["dependency"] += 1
+    return counts
+
+
 def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> None:
     """同期・一覧・詳細・イベント購読ルートを登録する。"""
     ops, workers = runtime.operations, runtime.read_workers
@@ -218,15 +235,7 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
                     "page_count": page_count,
                     "total_count": total_count,
                 },
-                **(
-                    {}
-                    if filters.get("view") == "waiting"
-                    else {
-                        "state_counts": {
-                            state: sum(item["state"] == state for item in result) for state in ("inbox", "processing")
-                        }
-                    }
-                ),
+                **({} if filters.get("view") == "waiting" else {"state_counts": state_counts(result)}),
             )
         return quart.jsonify(entries=result, warnings=warnings)
 

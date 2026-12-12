@@ -85,7 +85,7 @@ class ForwardDiagnostics:
 
     def __init__(self, caller: runtime_environment.CallerContext) -> None:
         self._caller = caller
-        self._stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        self._stamp = datetime.datetime.now().strftime("%Y%m%dT%H%M%S%f")
         self.path: pathlib.Path | None = None
         self._started = False
         self._lock = threading.Lock()
@@ -284,6 +284,12 @@ class Forwarder:
             self.failure = error
         finally:
             with self.condition:
+                if (
+                    self.failure is None
+                    and self.startup_messages
+                    and all(replied and message.get("method") == "initialize" for message, replied in self.startup_messages)
+                ):
+                    self.startup_messages.clear()
                 self.condition.wait_for(lambda: self.closed or (not self.startup_messages and not self._flushing))
                 self.input_closed = True
                 peer = self.peer

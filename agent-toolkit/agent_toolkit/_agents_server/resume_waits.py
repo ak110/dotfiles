@@ -18,7 +18,7 @@ from agent_toolkit._agents_server import (
     turn_state,
 )
 from agent_toolkit._agents_server.result_projection import nonempty_error
-from agent_toolkit._agents_server.state import SessionState, utc_now
+from agent_toolkit._agents_server.state import SessionState, local_now
 from agent_toolkit._atk import claude_connection, config_usage
 from agent_toolkit._common import claude_usage_limit, connection_limit, quota_failure, usage_observation, usage_settings
 
@@ -525,7 +525,7 @@ def _record_usage_limit_error(session: SessionState, limit: claude_usage_limit.U
         **previous,
         "type": USAGE_LIMIT_ERROR_TYPE,
         "http_status": http_status if isinstance(http_status, int) else None,
-        "first_at": previous.get("first_at") or session.usage_limit_first_at or utc_now(),
+        "first_at": previous.get("first_at") or session.usage_limit_first_at or local_now(),
         "count": max(1, session.usage_limit_wait_count, previous.get("count", 0)),
         "limit_type": limit.limit_type,
         "resets_at": limit.resets_at_iso() or previous.get("retry_at"),

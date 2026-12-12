@@ -7,10 +7,11 @@ ClaudeのTTLが記録にないcache creationは、1時間単価で見積もる�
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import re
 from typing import Any
 
-PRICE_DATE = "2026-11-20"
+PRICE_DATE = "2026-12-13"
 OPENAI_SOURCE = "https://developers.openai.com/api/docs/pricing"
 CLAUDE_SOURCE = "https://platform.claude.com/docs/en/about-claude/pricing"
 
@@ -39,14 +40,21 @@ def _claude(input_rate: float, read_rate: float, output_rate: float) -> ModelPri
     return ModelPrice((input_rate, input_rate * 2, read_rate, output_rate), CLAUDE_SOURCE, short_write_rate=input_rate * 1.25)
 
 
+# 2026年12月13日確認。Gemini 4 Neonの標準API単価を推論強度mediumにも使う。キャッシュは暗黙の読取のみ。  pyfltr: allow-comment
+_NEON = ModelPrice((3, 0, 0.15, 15), "https://aistudio.google.com/docs/pricing#gemini-4-neon")
+
+
 MODEL_PRICES = {
+    "gemini-4-neon": _NEON,
+    "gemini-4-neon-medium": _NEON,
+    **{name: _openai(8, 0.40, 40) for name in ("gpt-6.3-astra", "gpt-6.2-astra")},
     "gpt-6-astra": _openai(10, 1, 50),
     "gpt-6.2-sol": _openai(2, 0.10, 10, source="https://developers.openai.com/api/docs/models/gpt-6.2-sol"),
     "gpt-6.1-sol": _openai(2, 0.10, 10),
     "gpt-6.1-terra": _openai(1, 0.05, 5),
     "gpt-6-sol": _openai(2, 0.20, 10, source="https://developers.openai.com/api/docs/models/gpt-6-sol"),
     "gpt-6-luna": _openai(0.10, 0.01, 0.50),
-    "gpt-5.6-sol": _openai(4, 0.40, 20),
+    "gpt-5.6-sol": _openai(5, 0.50, 30),
     "gpt-5.6-terra": _openai(2, 0.20, 12, source="https://developers.openai.com/api/docs/models/gpt-5.6-terra"),
     "gpt-5.6-luna": _openai(0.20, 0.02, 1.20, source="https://developers.openai.com/api/docs/models/gpt-5.6-luna"),
     **{name: _claude(8, 0.20, 40) for name in ("claude-fable-5-2", "claude-mythos-5-2")},
@@ -63,6 +71,17 @@ MODEL_PRICES = {
     **{name: _claude(3, 0.30, 15) for name in ("claude-sonnet-4-6", "claude-sonnet-4-5")},
     "claude-haiku-4-5": _claude(1, 0.10, 5),
 }
+
+
+def price_table_id(prices: dict[str, ModelPrice]) -> str:
+    """保存した推定費用の算出に使った単価表の識別子を返す。
+
+    行を足す・変えると値が変わるため、古い単価で算出した保存結果を手作業なしで捨てられる。  pyfltr: allow-comment
+    """
+    return f"{PRICE_DATE}:" + hashlib.sha256(repr(sorted(prices.items())).encode()).hexdigest()[:16]
+
+
+PRICE_TABLE_ID = price_table_id(MODEL_PRICES)
 
 
 TOKEN_COMPONENTS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")

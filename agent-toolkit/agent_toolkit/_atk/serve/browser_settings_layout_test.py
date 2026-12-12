@@ -70,6 +70,7 @@ async def _prepare(screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monke
     _remotes(tmp_path, monkeypatch, ("alpha", "beta"))
     config_screen.update_settings({"action": "repo", "operation": "add", "repo": _REPO, "edit": "awi"})
     await screen_harness.page.set_viewport_size({"width": width, "height": 900})
+    await screen_harness.prepare_values()
     await screen_harness.page.goto(screen_harness.base_url + "/settings")
 
 

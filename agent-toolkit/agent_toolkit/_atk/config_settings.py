@@ -17,6 +17,7 @@ from agent_toolkit._common import (
     private_notes,
     runtime_environment,
     storage_locations,
+    usage_settings,
     weekly_work,
 )
 from agent_toolkit._common import next_action as _next_action
@@ -25,7 +26,7 @@ lazy from agent_toolkit._atk import config_repositories, config_secret_readers
 
 CONFIG_FILENAME = "config.json"
 
-MODEL_TYPES = ("orchestrate", "execute", "review", "review_fast", "chores", "chores_fast", "write")
+MODEL_TYPES = usage_settings.MODEL_TYPES
 
 """工程ごとに直接解決するモデル候補列の種別。"""
 
@@ -49,11 +50,11 @@ Codexの系列は現在の品質の選好（SolよりAstra）を表す初回の�
 """
 
 STAGE_MODEL_GUIDANCE = (
-    "工程別モデルは期間配分の判断が許可・予算の範囲で選ぶ。"
-    "現在の候補と出所は`atk config usage`か`atk serve`の利用枠画面で確認し、"
-    "特定のモデルを使わせたいときは委譲の依頼でそのモデルを指定する"
+    "工程別モデルは通常、期間配分の判断が許可・予算の範囲で選ぶ。"
+    "候補と出所は`atk config usage`で確認し、上書きは`atk serve`の設定画面か"
+    "`atk config set <工程>_models <候補列>`（例: execute_models）で行う"
 )
-"""工程別モデルの設定・engine-orderを撤去した後に、旧操作を使ったユーザーへ示す移行の案内。  pyfltr: allow-comment"""
+
 
 # IDEのリモート開発拡張はLinux側の待受ポートをWindows側へ自動転送するため、Windowsでも同じ番号を
 # 未指定時の値にすると、Windowsでローカル実行したatk serveの待受ポートが転送先と衝突する。
@@ -104,25 +105,22 @@ WEEKLY_FLAG_KEYS = frozenset({*(work.setting for work in weekly_work.DEFINITIONS
 
 PROCESS_LOOP_SERVICE_SETTING = "process_loop_service"
 # サービスの起動を伴うため、環境変数で上書きせず保存値だけを使う。 pyfltr: allow-comment
-SAVED_ONLY_KEYS = (PROCESS_LOOP_SERVICE_SETTING, env_values.GEMINI_KEY_SETTING, "google_credits_permitted")
+SAVED_ONLY_KEYS = ("ops_sources", PROCESS_LOOP_SERVICE_SETTING, *env_values.GEMINI_KEYS)
 # 廃止したキーを実装している旧版のSSH先ホストはリセット権を使うため、汎用の設定画面から書かせない。 pyfltr: allow-comment
 RETIRED_RESET_KEYS = ("claude_auto_reset", "usage_reset_permissions")
 
 MUTABLE_KEY_DEFAULTS = {
     **CONNECTION_DEFAULTS,
     "codex_payg_weekly_budget_usd": "0",
-    env_values.GEMINI_KEY_SETTING: "",
-    "google_credits_permitted": "false",
+    **dict.fromkeys(env_values.GEMINI_KEYS, ""),
+    "gemini_payg_weekly_budget_usd": "0",
+    "gemini_payg_account": "",
     "claude_credits_env": "",
     "claude_payg_env": "",
     "claude_payg_weekly_budget_usd": "0",
     "claude_payg_account": "",
     "codex_payg_account": "",
     "codex_auto_reset": "false",
-    "claude_subscription_permitted": "inherit",
-    "claude_credits_permitted": "inherit",
-    "codex_subscription_permitted": "inherit",
-    "codex_credits_permitted": "inherit",
     "account_settings": "{}",
     "claude_code_mode": "true",
     "weekly_research_x_env": "",
@@ -132,15 +130,20 @@ MUTABLE_KEY_DEFAULTS = {
     # 委譲先の同時作業上限（1.5x・絶対値・off）。根拠: docs/development/design-agents-server-start.md  pyfltr: allow-comment
     "agents_concurrency": "1.5x",
     "progress_report_minutes": "0",
+    "ops_sources": "[]",
     "progress_report_argv": "[]",
     "dotfiles_mode": "full",
     PROCESS_LOOP_SERVICE_SETTING: "false",
     **SERVE_KEY_DEFAULTS,
+    **dict.fromkeys(usage_settings.STAGE_MODEL_KEYS, ""),
 }
 
 # 同じprivate-notesを使う端末は共有を既定とし、端末ごとに残す設定だけを理由とともに列挙する。  # pyfltr: allow-comment
 HOST_SETTING_REASONS = {
-    "google_credits_permitted": "環境ごとにGoogle特典の請求先が異なるため",
+    **dict.fromkeys(usage_settings.STAGE_MODEL_KEYS, "端末とアカウントによって利用できるモデルが異なるため"),
+    "ops_sources": "読み取れるサービスと操作の認可がホストごとに異なるため",
+    "gemini_payg_weekly_budget_usd": "端末の請求先ごとに従量課金の上限を決めるため",
+    "gemini_payg_account": "端末ごとに従量課金の請求先が異なるため",
     "agents_concurrency": "CPU・メモリと他のプロセスの負荷に合わせる上限のため",
     "progress_report_minutes": "送信を担う端末ごとに間隔を設定するため",
     "progress_report_argv": "送信操作とその認可が端末に依存するため",
@@ -156,7 +159,7 @@ HOST_SETTING_REASONS = {
     "weekly_ui_sweep_auto_start": "画面の起動・検証環境を持つ端末を選ぶため",
     "weekly_research_auto_start": "週次調査の実行を認めた端末を選ぶため",
     "weekly_research_x_api": "有償取得の承認が実行端末の認証と支出上限に結び付くため",
-    env_values.GEMINI_KEY_SETTING: "環境の請求先を混ぜず、資格情報を共有しないため",
+    **dict.fromkeys(env_values.GEMINI_KEYS, "環境の請求先を混ぜず、資格情報を共有しないため"),
     "claude_credits_env": "端末ごとにログインするアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため",
     "claude_payg_env": "端末ごとにログインするアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため",
     "weekly_research_x_env": "資格情報を共有のリポジトリへ複製しないため",
@@ -169,17 +172,11 @@ HOST_SETTING_REASONS = {
 }
 
 # アカウントごとに値を持つ設定キー。値は共有設定の`account_settings`の行だけに置き、端末の値を持たない。  pyfltr: allow-comment
-ACCOUNT_SETTING_KEYS = {
-    "claude": (
-        "claude_subscription_permitted",
-        "claude_credits_permitted",
-    ),
-    "codex": (
-        "codex_subscription_permitted",
-        "codex_credits_permitted",
-        "codex_auto_reset",
-    ),
-}
+ACCOUNT_SETTING_KEYS = {"codex": ("codex_auto_reset",)}
+RETIRED_PERMISSIONS = frozenset(
+    f"{engine}_{kind}_permitted" for engine in ("claude", "codex") for kind in ("subscription", "credits")
+)
+PERMISSION_GUIDANCE = "サブスクリプションはログイン、クレジットは専用の接続の設定で利用を決める"
 ACCOUNT_SETTING_ENGINE = {key: engine for engine, keys in ACCOUNT_SETTING_KEYS.items() for key in keys}
 
 SPLIT_SETTING_KEYS = frozenset({"repositories"})
@@ -258,7 +255,7 @@ def load_config_strict() -> dict[str, Any]:
         ) from error
 
 
-_SECRET_SETTINGS = frozenset(env_values.SETTING_FILES) | {env_values.GEMINI_KEY_SETTING}
+_SECRET_SETTINGS = frozenset(env_values.SETTING_FILES) | frozenset(env_values.GEMINI_KEYS)
 
 
 def _revealed_secrets(data: dict[str, Any]) -> dict[str, Any]:
@@ -348,8 +345,9 @@ def local_config_lock(path: pathlib.Path) -> Generator[None]:
 
 
 def write_config_locked(path: pathlib.Path, config: dict[str, Any]) -> None:
-    if isinstance(key := config.get(env_values.GEMINI_KEY_SETTING), str):
-        config = {**config, env_values.GEMINI_KEY_SETTING: env_values.obfuscate(key)}
+    for name in env_values.GEMINI_KEYS:
+        if isinstance(key := config.get(name), str):
+            config = {**config, name: env_values.obfuscate(key)}
     if _plaintext_secret_keys(config) and config_secret_readers.ready():
         config = {
             key: env_values.obfuscate(value) if key in _SECRET_SETTINGS and isinstance(value, str) else value
@@ -384,7 +382,7 @@ def config_environment_variable_names() -> tuple[str, ...]:
     return tuple(
         config_env_name(key)
         for key in (*MUTABLE_KEY_DEFAULTS, *MODEL_DEFAULTS)
-        if key not in (env_values.GEMINI_KEY_SETTING, "google_credits_permitted")
+        if key not in (*env_values.GEMINI_KEYS, "ops_sources")
     )
 
 
@@ -416,25 +414,22 @@ def parse_agents_concurrency(value: str) -> tuple[str, float] | None:
 
 
 SETTING_CHOICES = {
-    "google_credits_permitted": ("false", "true"),
     "serve_encrypted_transport": ("true", "false"),
     "serve_installed": ("true", "false"),
     "dotfiles_mode": ("full", "minimal"),
     PROCESS_LOOP_SERVICE_SETTING: ("true", "false"),
     "codex_auto_reset": ("true", "false"),
-    **{
-        f"{engine}_{kind}_permitted": ("inherit", "true", "false")
-        for engine in ("claude", "codex")
-        for kind in ("subscription", "credits")
-    },
     "claude_code_mode": ("true", "false"),
     "session_review_auto_start": ("true", "false"),
     **dict.fromkeys(sorted(WEEKLY_FLAG_KEYS), ("true", "false")),
 }
 
 _SETTING_DESCRIPTIONS = {
-    "google_credits_permitted": "Googleの付与済み特典だけを使ってよいか。許可しても特典で停止できない間はAPIを起動しません。",
-    env_values.GEMINI_KEY_SETTING: "Gemini APIキーの登録状態。登録してもGoogle特典や支払いを許可しない。",
+    "ops_sources": "ログの観測元。読み取り専用のコマンドだけを登録し、引数や出力に秘匿値を含めない",
+    "gemini_credits_api_key": env_values.GEMINI_NOTICE,
+    "gemini_payg_api_key": "agyの従量課金用キー。週予算の範囲で、使用量とモデル単価を確認できるときだけ使います。",
+    "gemini_payg_weekly_budget_usd": "Geminiの従量課金APIの週次上限（USD）",
+    "gemini_payg_account": "同じ請求先の端末で同じ名前を指定すると、合計使用額を週次上限の最小値と比べます。",
     "execute_model": "実装を担当するモデル候補",
     "review_model": "通常のレビューを担当するモデル候補",
     "review_fast_model": "一括置換後レビューを担当するモデル候補",
@@ -444,8 +439,8 @@ _SETTING_DESCRIPTIONS = {
     "write_model": "文書執筆を担当するモデル候補",
     "codex_payg_provider": "Codexの従量課金用provider ID",
     "codex_credits_provider": "Codexの委譲先と--creditsで使うAPIクレジット用provider ID",
-    "claude_payg_weekly_budget_usd": "Claudeの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
-    "codex_payg_weekly_budget_usd": "Codexの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
+    "claude_payg_weekly_budget_usd": "Claudeの従量課金APIの週次上限（USD）",
+    "codex_payg_weekly_budget_usd": "Codexの従量課金APIの週次上限（USD）",
     "claude_payg_account": (
         "Claudeの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、その端末との使用額の合計を各端末の週次上限の最小値で判定する"
     ),
@@ -456,13 +451,7 @@ _SETTING_DESCRIPTIONS = {
         "Codexの週次の利用上限に届いた時に、リセット権を1回使って委譲を続けるか"
         "（trueの間は週次枠の取り置きで止めない。リセット権が無い時は期間配分の上限の方針に従う）"
     ),
-    "claude_subscription_permitted": "Claudeのサブスクリプション枠で起動・再開するか（inheritは移行で引き継いだ許可）",
-    "claude_credits_permitted": "ClaudeのAPIクレジットを使ってよいか（inheritは移行時に接続を設定済みだった場合だけ許可）",
-    "codex_subscription_permitted": (
-        "Codexのサブスクリプション（ChatGPTログイン）で起動・再開するか（inheritは移行で引き継いだ許可）"
-    ),
-    "codex_credits_permitted": "CodexのAPIクレジットを使ってよいか（inheritは移行時に接続を設定済みだった場合だけ許可）",
-    "account_settings": "アカウントごとの設定の表（支払い区分の利用許可、Codexの自動リセット）",
+    "account_settings": "アカウントごとの設定の表（Codexの自動リセット）",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
     "repositories": "処理対象リポジトリと編集可否・検証OS・系統の登録",
     "session_review_auto_start": "会話の終わりに振り返りの候補を自動で処理するか",
@@ -491,14 +480,16 @@ _SETTING_DESCRIPTIONS = {
 
 
 def setting_format(key: str) -> str:
-    if key == env_values.GEMINI_KEY_SETTING:
+    if key in usage_settings.STAGE_MODEL_KEYS:
+        return "<engine>:<model>[/<effort>]を試す順にカンマで区切る。空欄で期間配分の判断に任せる"
+    if key in env_values.GEMINI_KEYS:
         return "空白を含まないキー1つ。空欄で削除"
     if key in env_values.SETTING_FILES:
         return "1行1つのKEY=VALUE。行を削除すると変数を削除"
     if key in SETTING_CHOICES:
         return ", ".join(SETTING_CHOICES[key])
     if key in PAYG_BUDGET_KEYS:
-        return "0以上の数値（USD。0で従量課金禁止）、またはunlimited"
+        return "0以上の数値（0で従量課金禁止）、またはunlimited（無制限）"
     if key in PAYG_ACCOUNT_KEYS:
         return f"{payg_budget.ACCOUNT_NAME_MAX_LENGTH}文字以内の名前（空文字列でこの端末だけの枠）"
     if key in PROVIDER_KEYS:
@@ -506,6 +497,7 @@ def setting_format(key: str) -> str:
     if key in ARRAY_KEYS:
         return "SSHホスト名のJSON文字列配列"
     return {
+        "ops_sources": "名前name、起票先repo、読み取り専用の引数配列argvを持つJSONオブジェクトの配列",
         "repositories": "リポジトリIDと登録属性のJSONオブジェクト",
         "agents_concurrency": "上限の整数、論理CPU数への倍率（例: 1.5x）、またはoff",
         "account_settings": "<engine>:<アカウント識別子>をキーとし、対象の設定キーと値を持つJSONオブジェクト",
@@ -522,7 +514,26 @@ def setting_description(key: str) -> str:
             "このホストだけで使う接続の環境変数。KEY・TOKEN・SECRET・PASSWORDを含む変数名の値は[REDACTED]と表示し、"
             "[REDACTED]のまま保存すると元の値を保つ。"
         )
+    if key in usage_settings.STAGE_MODEL_KEYS:
+        return _SETTING_DESCRIPTIONS[key.removesuffix("s")]
     return _SETTING_DESCRIPTIONS.get(key, key)
+
+
+def parse_ops_sources(value: str) -> list[dict[str, Any]]:
+    sources = json.loads(value)
+    if not isinstance(sources, list):
+        raise ValueError(setting_format("ops_sources"))
+    names = {"process-loop", "serve", "agents-server.log", "update-dotfiles.log", "sync-report.json", "update-failures.json"}
+    for source in sources:
+        if not isinstance(source, dict) or set(source) != {"name", "repo", "argv"}:
+            raise ValueError(setting_format("ops_sources"))
+        name, repo, argv = source["name"], source["repo"], source["argv"]
+        if not isinstance(name, str) or not name.strip() or name in names or not isinstance(repo, str) or not repo.strip():
+            raise ValueError(setting_format("ops_sources"))
+        if not isinstance(argv, list) or not argv or any(not isinstance(s, str) or not s or "\0" in s for s in argv):
+            raise ValueError(setting_format("ops_sources"))
+        names.add(name)
+    return sources
 
 
 def parse_progress_report_argv(value: str) -> tuple[str, ...]:
@@ -559,7 +570,7 @@ def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[st
             parsed[account] = dict(row)
             continue
         if engine not in ACCOUNT_SETTING_KEYS or not separator or account_identifier(engine, identifier) is None:
-            raise ValueError(f"アカウントの行のキーが不正である: {account}（<claude|codex>:<識別子>で指定する）")
+            raise ValueError(f"アカウントの行のキーが不正である: {account}（codex:<識別子>で指定する）")
         if not isinstance(row, dict):
             raise ValueError(f"{account}の行はJSONオブジェクトで指定する")
         for key, setting in row.items():
@@ -579,7 +590,7 @@ def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[st
 
 def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> None:
     """設定値を検査する。`stored`は保存済みの値を読むときに付け、版の差で増えた項目を拒否しない。  pyfltr: allow-comment"""
-    if key == env_values.GEMINI_KEY_SETTING:
+    if key in env_values.GEMINI_KEYS:
         if (
             value == env_values.MASK
             or value.startswith(env_values.OBFUSCATED_PREFIX)
@@ -616,8 +627,13 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
         if not value.isascii() or not value.isdecimal():
             raise ValueError(setting_format(key))
         int(value)
+    elif key == "ops_sources":
+        parse_ops_sources(value)
     elif key == "progress_report_argv":
         parse_progress_report_argv(value)
+    elif key in usage_settings.STAGE_MODEL_KEYS:
+        if value:
+            validate_mutable_setting(key.removesuffix("s"), value)
     elif key in MODEL_DEFAULTS:
         validate_stage_model_candidates(value)
         if key == "orchestrate_model" and any(candidate.startswith("opencode:") for candidate in value.split(",")):

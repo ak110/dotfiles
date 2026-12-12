@@ -16,13 +16,13 @@ from agent_toolkit._testing.config_support import (
     _isolate_serve_environment_fixture,
     _main,
     _write_config,
-    permit_credits,
+    observe_stopping_subscriptions,
 )
 
 
 @pytest.fixture(autouse=True)
-def _credits_permitted(monkeypatch: pytest.MonkeyPatch, _isolate_platformdirs: None) -> None:
-    permit_credits(monkeypatch)
+def _observe_accounts(_isolate_platformdirs: None) -> None:
+    observe_stopping_subscriptions()
 
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
@@ -80,6 +80,13 @@ def test_unknown_and_removed_keys_are_ignored_when_loading(tmp_path, capsys, key
     assert config_settings.load_shared_settings(shared) == {"execute_model": "codex:sol/high"}
 
 
+@pytest.fixture
+def _credit_connections(monkeypatch):
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", "ANTHROPIC_API_KEY=credits-test")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", "credits-test")
+
+
+@pytest.mark.usefixtures("_credit_connections")
 def test_fixed_connection_order_and_payg_budget(monkeypatch):
     assert config_module.connection_order("claude", "cli") == ("subscription",)
     assert config_module.connection_order("claude", "orchestrate") == ("subscription",)
@@ -115,6 +122,7 @@ def test_fixed_connection_order_and_payg_budget(monkeypatch):
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription")
 
 
+@pytest.mark.usefixtures("_credit_connections")
 def test_each_product_budget_ignores_the_other_products_budget_and_spend(monkeypatch):
     spend = {"claude": 50.0, "codex": 5.0}
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda engine, **_kwargs: spend[engine])
@@ -134,6 +142,7 @@ def test_each_product_budget_ignores_the_other_products_budget_and_spend(monkeyp
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription", "payg")
 
 
+@pytest.mark.usefixtures("_credit_connections")
 def test_unposted_reservations_remove_payg_only_from_the_reserved_product(monkeypatch, tmp_path):
     monkeypatch.setattr(payg_budget, "monotonic", lambda: 100.0)
     spending = payg_spending.Spending(tmp_path / "wallet", "host-a")

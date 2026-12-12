@@ -261,3 +261,40 @@ def test_ci_checkout_does_not_remove_dangling_working_link(tmp_path: pathlib.Pat
 
     assert working.readlink() == target
     assert saved.is_file()
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.parametrize("directory", ["plans", "wi-processing-lists"])
+def test_explicit_wi_review_save_keeps_other_work_and_retries_conflict(
+    tmp_path: pathlib.Path, directory: _plan_file.PlanDirectory
+) -> None:
+    home = tmp_path / "home"
+    notes = tmp_path / "private-notes"
+    remote = tmp_path / "notes.git"
+    _init_remote_notes(notes, remote)
+    working = home / ".claude" / directory / "wi-b0529ce-20261207-171647-001.exec-review.tsv"
+    working.parent.mkdir(parents=True)
+    _review_table.init(working)
+    other = working.with_name("wi-c012345-20261207-171647-001.exec-review.tsv")
+    _review_table.init(other)
+    record = review_bodies.similar_review_record(working, 1)
+    content = record.read_bytes()
+    saved = notes / directory / _plan_file.file_birth_date(working).strftime("%Y/%m") / working.name
+    saved.parent.mkdir(parents=True, exist_ok=True)
+    saved.write_bytes(b"conflict")
+    with pytest.raises(_wi_web_input.WebInputError, match="異な"):
+        _atk_plans.commit_plan(notes, str(working), home=home, skip_push=True)
+    assert saved.read_bytes() == b"conflict"
+    assert working.read_bytes() == b""
+    assert record.read_bytes() == content
+    saved.unlink()
+    result = _atk_plans.commit_plan(notes, str(working), home=home, skip_push=True)
+    assert result["kind"] == "wi-review"
+    assert not working.exists() and not record.exists()
+    assert other.is_file()
+    assert saved.read_bytes() == b""
+    assert saved.with_name(record.name).read_bytes() == content
+    assert git_repository.run_git(notes, "status", "--short").stdout == ""
+    assert git_repository.run_git(notes, "rev-list", "--count", "@{u}..HEAD").stdout.strip() == "1"
+    assert _atk_plans.checkout_plan(notes, str(saved), home=home) == (working, record)
+    assert working.read_bytes() == b"" and record.read_bytes() == content

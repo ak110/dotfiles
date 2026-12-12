@@ -41,7 +41,7 @@ def _fix_creation_clock(monkeypatch: pytest.MonkeyPatch, clock: str) -> None:
     [
         ("2026-10-31T14:59:00+00:00", "--lane", "lane-02", "31-2359_process-wi_レーン02", "2026/10", "2026-10-31"),
         ("2026-12-31T14:59:00+00:00", "--lane", "lane-02", "31-2359_process-wi_レーン02", "2026/12", "2026-12-31"),
-        ("2026-10-31T15:01:00+00:00", "--name", "計画", "31-1501_計画", "2026/10", "2026-10-31"),
+        ("2026-10-31T15:01:00+00:00", "--name", "計画", "01-0001_計画", "2026/11", "2026-11-01"),
     ],
 )
 def test_created_date_survives_edit_save_checkout_and_resave(
@@ -236,8 +236,8 @@ def test_process_lane_plan_name_rejects_noncanonical_identifier(lane: str) -> No
         create_plan_files.process_lane_plan_name(lane)
 
 
-@pytest.mark.parametrize(("name", "stem"), [("計画", "18-1434_計画"), ("18-0334_計画", "18-0334_計画")])
-def test_cli_name_gets_utc_timestamp_only_when_bare(
+@pytest.mark.parametrize(("name", "stem"), [("計画", "18-2334_計画"), ("18-0334_計画", "18-0334_計画")])
+def test_cli_name_gets_local_timestamp_only_when_bare(
     repo: pathlib.Path,
     tmp_path: pathlib.Path,
     capsys: pytest.CaptureFixture[str],

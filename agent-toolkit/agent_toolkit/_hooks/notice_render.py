@@ -44,6 +44,13 @@ def completion_outstanding(*, pending: str) -> NoticeText:
     )
 
 
+def completion_unresolved_understanding(*, lines: Sequence[str]) -> NoticeText:
+    return NoticeText(
+        templates.ASSEMBLY["COMPLETION_UNDERSTANDING_BODY"].format(count=len(lines), first=lines[0][:160]),
+        templates.ASSEMBLY["COMPLETION_UNDERSTANDING_FIX"],
+    )
+
+
 def completion_unresolved_correction(*, lines: Sequence[str]) -> NoticeText:
     return NoticeText(
         templates.ASSEMBLY["COMPLETION_UNRESOLVED_CORRECTION_BODY"].format(count=len(lines), first=lines[0][:160]),
@@ -492,8 +499,8 @@ def utterance_work_contract_record_failed(*, error: str) -> NoticeText:
     )
 
 
-def example_scope(*, is_investigation: bool) -> NoticeText:
-    body = templates.ASSEMBLY["EXAMPLE_SCOPE_BODY"]
+def example_scope(*, sentences: Sequence[str], is_investigation: bool) -> NoticeText:
+    body = templates.ASSEMBLY["EXAMPLE_SCOPE_BODY"].format(sentences="\n".join(sentences))
     if is_investigation:
         body += templates.ASSEMBLY["EXAMPLE_SCOPE_PART"]
     return NoticeText(body)

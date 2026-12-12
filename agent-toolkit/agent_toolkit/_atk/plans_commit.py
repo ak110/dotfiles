@@ -8,6 +8,7 @@ from agent_toolkit._atk import plans_bundle as _plans_bundle
 from agent_toolkit._atk import plans_checkout as _plans_checkout
 from agent_toolkit._atk import plans_save_evidence as _save_evidence
 from agent_toolkit._atk import plans_storage as _plans_storage
+from agent_toolkit._atk import plans_wi_review
 from agent_toolkit._atk.help_workflow import CI_REVIEW_TABLE_NAME_FORMAT
 from agent_toolkit._atk.wi import background_sync as _background_sync
 from agent_toolkit._atk.wi import web_input as _wi_web_input
@@ -42,7 +43,8 @@ def validate_commit_path(private_notes: pathlib.Path, value: str) -> None:
     if not _bundle_kinds.EXEC_REVIEW.matches(value):
         _plan_commit_input(private_notes, value, None)
         return
-    _ci_review_commit_input(private_notes, value, None)
+    if plans_wi_review.working_review(private_notes, value, None) is None:
+        _ci_review_commit_input(private_notes, value, None)
 
 
 def source_for_relative_commit(private_notes: pathlib.Path, filename: str) -> pathlib.Path:
@@ -65,6 +67,8 @@ def commit_plan(
     skip_push: bool = False,
 ) -> dict[str, object]:
     if _bundle_kinds.EXEC_REVIEW.matches(plan_file):
+        if wi_review := plans_wi_review.working_review(private_notes, plan_file, home):
+            return plans_wi_review.archive_review(private_notes, *wi_review, skip_push=skip_push, lock_timeout=lock_timeout)
         return commit_ci_review(
             private_notes,
             plan_file,

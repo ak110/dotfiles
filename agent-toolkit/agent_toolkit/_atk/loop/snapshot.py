@@ -15,6 +15,7 @@ from agent_toolkit._atk.loop import (
     lane_review_rounds,
     lane_timeline,
     periodic,
+    release_items,
     runner,
     state_file,
     supervisor_records,
@@ -22,7 +23,7 @@ from agent_toolkit._atk.loop import (
 from agent_toolkit._atk.serve import entry_index, process_loop_status, wi_operations
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
-from agent_toolkit._atk.wi import lease
+from agent_toolkit._atk.wi import lease, listing_candidates
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
 from agent_toolkit._common import display_time, state_paths
@@ -89,7 +90,7 @@ def _age_seconds(timestamp: object, now: float) -> int | None:
     return None
 
 
-def _scan_queue(notes: pathlib.Path, now: float) -> dict[str, Any] | None:
+def _scan_entries(notes: pathlib.Path) -> list[entry_index.IndexedEntry] | None:
     if not notes.is_dir():
         return None
     try:
@@ -97,22 +98,27 @@ def _scan_queue(notes: pathlib.Path, now: float) -> dict[str, Any] | None:
         entries, warnings = index.scan(wi_constants.WI_STATES)
     except OSError, ValueError:
         return None
-    if warnings:
+    return None if warnings else entries
+
+
+def _scan_queue(notes: pathlib.Path, now: float, entries: list[entry_index.IndexedEntry] | None) -> dict[str, Any] | None:
+    if entries is None:
         return None
     now_utc = datetime.datetime.fromtimestamp(now, tz=datetime.UTC)
     try:
         resolver_cache: dict[str, str | None] = {}
+        snapshot = wi_readiness.snapshot_from_index(entries, resolver_cache=resolver_cache)
         readiness = wi_readiness.calculate_readiness(
             notes,
             None,
             now=now_utc,
-            snapshot=wi_readiness.snapshot_from_index(entries, resolver_cache=resolver_cache),
+            snapshot=snapshot,
             branch_settings=wi_branches.registry(),
             resolver_cache=resolver_cache,
         )
     except OSError, ValueError:
         return None
-    ready_set = set(readiness.ready)
+    ready_set = listing_candidates.selection_names(snapshot, readiness)
     merge_counts: Counter[str] = Counter()
     lanes = judgment.lane_wis()
     assigned = {name for names in (lanes or {}).values() for name in names}
@@ -456,14 +462,19 @@ def _periodic_in_flight(done: Mapping[str, float], state: Mapping[str, Any]) -> 
 
 def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None, now: float) -> dict[str, Any]:
     pending = (state or {}).get("pending")
-    pending_count = len(pending) if isinstance(pending, list) else 0
-    pending_times = [
-        stamp
-        for item in (pending if isinstance(pending, list) else ())
-        if isinstance(item, Mapping)
-        and supervisor_records.deliverable(item)
-        and (stamp := _pending_item_timestamp(item)) is not None
+    attempts = (state or {}).get("wake_attempts")
+    held = [
+        {"delivery_id": ident, "session": entry.get("session"), "items": entry["items"], "reason": "受理・未配送の確証待ち"}
+        for ident, entry in (attempts.items() if isinstance(attempts, Mapping) else ())
+        if isinstance(entry, Mapping) and isinstance(entry.get("items"), list)
     ]
+    excluded = {key for row in held for key in row["items"] if isinstance(key, str)}
+    waiting = [
+        item
+        for item in (pending if isinstance(pending, list) else ())
+        if isinstance(item, Mapping) and supervisor_records.deliverable(item) and item.get("id") not in excluded
+    ]
+    pending_times = [stamp for item in waiting if (stamp := _pending_item_timestamp(item)) is not None]
     oldest_pending = max(0, int(now - min(pending_times))) if pending_times else None
     done = periodic.read_observed(directory)
     raw_wake = (state or {}).get("last_wake_at")
@@ -478,7 +489,8 @@ def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None
         "supervisor_id": (state or {}).get("supervisor_id"),
         "last_wake_at": last_wake,
         "last_wake_age_seconds": _age_seconds(last_wake, now),
-        "pending_count": pending_count,
+        "pending_count": len(waiting),
+        "held_wakes": held,
         "oldest_pending_age_seconds": oldest_pending,
         # 状態か実施の記録を読めないときは期限超過を判定できずNoneにし、空の配列（超過なし）と区別する。  pyfltr: allow-comment
         "overdue_periodic": None if state is None or done is None else _overdue_periodic(done, state, now),
@@ -497,7 +509,8 @@ def collect(
     resolved_notes = wi_private_notes.default_private_notes() if private_notes is None else private_notes
     state = state_file.read(resolved_dir)
     supervisor = _supervisor_summary(resolved_dir, state, resolved_now)
-    queue = _scan_queue(resolved_notes, resolved_now)
+    entries = _scan_entries(resolved_notes)
+    queue = _scan_queue(resolved_notes, resolved_now, entries)
     history = _history(resolved_notes, resolved_now)
     rotations = _rotation_times(state)
     added_times = None if history is None else [float(stamp) for stamp in history[0].values()]
@@ -522,6 +535,7 @@ def collect(
         "supervisor": supervisor,
         "windows": windows,
         "queue": queue,
+        "next_release": None if entries is None else release_items.collect(entries),
         "lanes": lanes,
         "recent_integrated_lanes": recent_integrated,
         "resources": {
@@ -613,6 +627,8 @@ def format_text(data: Mapping[str, Any]) -> str:
     pending_text = f"{sup['pending_count']}件"
     if sup["pending_count"] and sup["oldest_pending_age_seconds"] is not None:
         pending_text += f"（最古 {_fmt_age(sup['oldest_pending_age_seconds'])}）"
+    if held := sup.get("held_wakes"):
+        pending_text += f"、受理・未配送の確証待ち {len(held)}配送"
     if sup.get("overdue_periodic") is None:
         pending_text += "、定期の期限超過 未確認（状態か実施の記録を読めない）"
     elif overdue := sup["overdue_periodic"]:
@@ -634,6 +650,20 @@ def format_text(data: Mapping[str, Any]) -> str:
         f"処理量(3時間): 非マージ採用 {w3_nm} / 目標{target}件（全採用 {w3_all}、新規 {w3_add}、交代 {w3_rot}）",
         f"処理量(30分): 非マージ採用 {w30_nm}（全採用 {w30_all}、新規 {w30_add}、交代 {w30_rot}）",
     ]
+    for row in sup.get("held_wakes", []):
+        lines.append(
+            f"配送保留: 宛先 {row['session']} / 配送ID {row['delivery_id']} / 項目 "
+            f"{', '.join(map(str, row['items'])) or '項目なし'}"
+        )
+    releases = data.get("next_release")
+    if releases is None:
+        lines.append("次のリリース: 取得できない")
+    elif not releases:
+        lines.append("次のリリース: 対象リポジトリなし")
+    else:
+        for repo, items in releases.items():
+            lines.append(f"次のリリース（{repo}）: {len(items)}件")
+            lines.extend(f"  {item['filename']} {item['title']}" for item in items)
     queue = data["queue"]
     if queue is None:
         lines.append("キュー: 取得不能")
@@ -641,7 +671,7 @@ def format_text(data: Mapping[str, Any]) -> str:
         merge = queue["merge"]
         merge_text = f"ready {merge['ready']}・hold {merge['hold']}・processing {merge['processing']}"
         lines.append(
-            f"キュー: ready {queue['ready']}件 / マージ用({merge_text})"
+            f"キュー: 選定候補 {queue['ready']}件（依存先と一緒に処理できるWIを含む） / マージ用({merge_text})"
             f" / hold {queue['hold']}件 / cooldown {queue['cooldown']}件 / 未回答UWI {queue['unanswered_uwi']}件"
         )
     res = data["resources"]
@@ -702,7 +732,7 @@ SNAPSHOT_GUIDE = "atk wi process-loop snapshotで確かめる"
 def queue_lines(directory: pathlib.Path, private_notes: pathlib.Path, *, now: float) -> list[str]:
     """採用数とは独立に、再配分を判断する材料をキューの再判定に添える。  pyfltr: allow-comment"""
     lines = []
-    queue = _scan_queue(private_notes, now)
+    queue = _scan_queue(private_notes, now, _scan_entries(private_notes))
     if queue is None or queue["unassigned"] is None:
         lines.append("  - 未割当WI: 未取得。候補一覧とレーン登録で確かめる。")
     else:

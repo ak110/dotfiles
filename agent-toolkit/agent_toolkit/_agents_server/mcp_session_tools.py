@@ -413,6 +413,9 @@ def register_session_tools(
         with contextlib.ExitStack() as scopes:
             with confirm_before_creation("start_inputs") if handoff_from is None else contextlib.nullcontext():
                 execute = await prepare(scopes)
+            service = service_managers()
+            if service is not None and service.review_on_start is not None:
+                service.review_on_start(subagent_md_path)
             return await execute()
 
     mcp.confirm_start_argument_boundary()

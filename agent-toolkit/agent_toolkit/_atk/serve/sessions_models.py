@@ -13,7 +13,13 @@ from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.serve import remote as _atk_serve_remote
 from agent_toolkit._atk.serve import session_costs as _session_costs
 from agent_toolkit._atk.serve import session_watch
-from agent_toolkit._common import agents_server_tools, message_format, session_conversation_rows, session_cost_slim
+from agent_toolkit._common import (
+    agents_server_tools,
+    display_time,
+    message_format,
+    session_conversation_rows,
+    session_cost_slim,
+)
 from agent_toolkit._common.send_to_user import UNKNOWN_DELIVERY_ACTION
 
 if typing.TYPE_CHECKING:
@@ -113,7 +119,10 @@ class SessionSummary:
     label: str | None = None
 
     def to_json(self) -> dict[str, typing.Any]:
-        return dataclasses.asdict(self)
+        result = dataclasses.asdict(self)
+        if self.started_at:
+            result["started_at"] = display_time.local_iso(self.started_at)
+        return result
 
 
 def record_matches(path: pathlib.Path, engine: str, query: str, *, deadline: float) -> bool:
@@ -143,8 +152,7 @@ def record_matches(path: pathlib.Path, engine: str, query: str, *, deadline: flo
 def _isoformat(epoch: float | None) -> str | None:
     if epoch is None:
         return None
-    tzinfo = datetime.datetime.now().astimezone().tzinfo
-    return datetime.datetime.fromtimestamp(epoch, tz=tzinfo).isoformat()
+    return datetime.datetime.fromtimestamp(epoch).astimezone().isoformat()
 
 
 _REPORT_UNAVAILABLE = (
@@ -208,7 +216,7 @@ def _detail_events(
             "source_index": index,
             "record": "record",
             "line": line,
-            "timestamp": event.timestamp,
+            "timestamp": display[index]["timestamp"],
             "kind": kind,
             "text": text,
             "call_id": event.call_id,
@@ -278,15 +286,15 @@ def _started_at(engine: str, records: list[dict[str, typing.Any]]) -> str | None
     if engine == "codex":
         started = session_record_format.codex_metadata(records).get("started_at")
         if isinstance(started, str):
-            return started
+            return display_time.local_iso(started)
     for record in records:
         timestamp = record.get("timestamp")
         if isinstance(timestamp, str):
-            return timestamp
+            return display_time.local_iso(timestamp)
     return None
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass
 class SessionsContext:
     hostname: str
     claude_home: pathlib.Path
@@ -308,6 +316,7 @@ class _LocalListCache:
 
 @dataclasses.dataclass(slots=True)
 class SessionsState:
+    record_changed: typing.Callable[[str], None] | None = None
     subscribers: set[asyncio.Queue[str]] = dataclasses.field(default_factory=set)
     lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
 

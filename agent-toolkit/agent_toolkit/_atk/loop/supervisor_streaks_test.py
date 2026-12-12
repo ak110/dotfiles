@@ -44,6 +44,12 @@ def _started(tmp_path: pathlib.Path, ops: FakeOps) -> tuple[sv.Supervisor, str]:
     return supervisor, orchestrator
 
 
+def _messages(supervisor: sv.Supervisor, ops: FakeOps) -> list[str]:
+    pending = [str(item["note"]) for item in supervisor.state.pending if str(item["id"]).startswith("failure-")]
+    sent = [line.split("）: ", 1)[-1] for _, body in ops.sent for line in body.splitlines() if "[failure-" in line]
+    return [note.split("。", 1)[0] for note in sent + pending] + ops.notified
+
+
 def _gone() -> Exception:
     return FileNotFoundError("発見記録の管理サービス世代が終了しました")
 
@@ -57,17 +63,17 @@ def test_audit_query_failing_for_the_same_reason_notifies_once_and_again_after_r
     first = NOW + supervisor_records.AUDIT_INTERVAL_SECONDS
     for offset in range(0, LIMIT, 30):
         supervisor.step(first + offset, "gen-1")
-    assert not ops.notified, "上限の前は知らせない"
+    assert not _messages(supervisor, ops), "上限の前は知らせない"
     capsys.readouterr()
 
     supervisor.step(first + LIMIT, "gen-1")
-    assert ops.notified == ["process-loopの監査役の起動照会が30分失敗し続けている"], (
+    assert _messages(supervisor, ops) == ["process-loopの監査役の起動照会が30分失敗し続けている"], (
         "例外の型名などの内部の識別子を題名に出さない"
     )
     assert "失敗し続けている" in capsys.readouterr().out, "journalにも残す"
     for offset in (30, 600, 3 * LIMIT):
         supervisor.step(first + LIMIT + offset, "gen-1")
-    assert len(ops.notified) == 1, "続く間は1回だけ"
+    assert len(_messages(supervisor, ops)) == 1, "続く間は1回だけ"
 
     ops.error = None
     recovered = first + 4 * LIMIT + 30
@@ -79,7 +85,7 @@ def test_audit_query_failing_for_the_same_reason_notifies_once_and_again_after_r
     supervisor.state.audit_launching = True
     for offset in (10, 10 + LIMIT):
         supervisor.step(recovered + offset, "gen-1")
-    assert len(ops.notified) == 2, "止まった後にまた続けば再び通知する"
+    assert len(_messages(supervisor, ops)) == 2, "止まった後にまた続けば再び通知する"
 
 
 def test_a_different_reason_restarts_the_count(tmp_path: pathlib.Path) -> None:
@@ -91,9 +97,9 @@ def test_a_different_reason_restarts_the_count(tmp_path: pathlib.Path) -> None:
     ops.error = ValueError("起動の記録を照会できない")
     supervisor.step(first + LIMIT - 30, "gen-1")
     supervisor.step(first + LIMIT, "gen-1")
-    assert not ops.notified, "理由が変われば、変わった時から数える"
+    assert not _messages(supervisor, ops), "理由が変われば、変わった時から数える"
     supervisor.step(first + 2 * LIMIT - 30, "gen-1")
-    assert len(ops.notified) == 1
+    assert len(_messages(supervisor, ops)) == 1
 
 
 def test_send_failing_for_thirty_minutes_notifies_once_and_again_after_a_delivery(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -108,12 +114,12 @@ def test_send_failing_for_thirty_minutes_notifies_once_and_again_after_a_deliver
         supervisor.step(at, "gen-1")
         at += supervisor_records.IN_TURN_RETRY_SECONDS
     assert supervisor.state.orchestrator == orchestrator and not ops.stopped
-    assert len(ops.notified) == 1 and "オーケストレーターへの送信" in ops.notified[0]
-    assert sv.SEND_FAILED not in ops.notified[0], "照合用の内部の識別子を題名に出さない"
+    assert len(_messages(supervisor, ops)) == 1 and "オーケストレーターへの送信" in _messages(supervisor, ops)[0]
+    assert sv.SEND_FAILED not in _messages(supervisor, ops)[0], "照合用の内部の識別子を題名に出さない"
     for _ in range(5):
         supervisor.step(at, "gen-1")
         at += supervisor_records.IN_TURN_RETRY_SECONDS
-    assert len(ops.notified) == 1
+    assert len(_messages(supervisor, ops)) == 1
 
     ops.replies = ["steered"]
     supervisor.step(at, "gen-1")
@@ -127,7 +133,7 @@ def test_send_failing_for_thirty_minutes_notifies_once_and_again_after_a_deliver
     while again <= end:
         supervisor.step(again, "gen-1")
         again += supervisor_records.IN_TURN_RETRY_SECONDS
-    assert len(ops.notified) == 2
+    assert len(_messages(supervisor, ops)) == 2
 
 
 def test_failures_of_other_operations_are_not_notified_while_one_is_notified(
@@ -141,12 +147,14 @@ def test_failures_of_other_operations_are_not_notified_while_one_is_notified(
     for at in (NOW, NOW + LIMIT, NOW + LIMIT + 60):
         for key, label in operations:
             supervisor._failure_continues(at, key, label, "FileNotFoundError")  # pylint: disable=protected-access
-    assert len(ops.notified) == 1 and "監査役の起動照会" in ops.notified[0]
+    assert len(_messages(supervisor, ops)) == 1 and "監査役の起動照会" in _messages(supervisor, ops)[0]
     assert capsys.readouterr().out.count("失敗し続けている") == 2, "journalには両方を1回ずつ書く"
 
     supervisor._failure_ended("audit_query")  # pylint: disable=protected-access
     supervisor._failure_continues(NOW + LIMIT + 120, "send", "オーケストレーターへの送信", "FileNotFoundError")  # pylint: disable=protected-access
-    assert len(ops.notified) == 2 and "オーケストレーターへの送信" in ops.notified[1], "通知済みの失敗が止んでも続けば通知する"
+    assert len(_messages(supervisor, ops)) == 2 and "オーケストレーターへの送信" in _messages(supervisor, ops)[1], (
+        "通知済みの失敗が止んでも続けば通知する"
+    )
     assert "失敗し続けている" not in capsys.readouterr().out, "journalには書き直さない"
 
 
@@ -157,14 +165,15 @@ def test_a_failure_that_stopped_without_a_success_neither_suppresses_others_nor_
     assert isinstance(ops, FakeOps)
     for at in (NOW, NOW + LIMIT):
         supervisor._failure_continues(at, "send", "オーケストレーターへの送信", "send_failed", show_reason=False)  # pylint: disable=protected-access
-    assert ops.notified == ["process-loopのオーケストレーターへの送信が30分失敗し続けている"]
+    assert _messages(supervisor, ops) == ["process-loopのオーケストレーターへの送信が30分失敗し続けている"]
 
     later = NOW + LIMIT + supervisor_streaks.FAILURE_STALE_SECONDS + 1
     for at in (later, later + LIMIT):
         supervisor._failure_continues(at, "launch", "オーケストレーターの起動", "agy: agy CLI failed")  # pylint: disable=protected-access
     assert (
-        len(ops.notified) == 2
-        and ops.notified[1] == "process-loopのオーケストレーターの起動が30分失敗し続けている（agy: agy CLI failed）"
+        len(_messages(supervisor, ops)) == 2
+        and _messages(supervisor, ops)[1]
+        == "process-loopのオーケストレーターの起動が30分失敗し続けている（agy: agy CLI failed）"
     )
     assert not supervisor_streaks.alive(supervisor.state.failure_streaks["send"], later + LIMIT), "画面にも出さない"
 

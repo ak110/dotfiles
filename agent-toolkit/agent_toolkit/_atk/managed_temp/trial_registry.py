@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import json
 import pathlib
 import re
@@ -156,6 +157,12 @@ def protected_paths(state_root: pathlib.Path) -> set[pathlib.Path]:
             raise ValueError(f"試行登録から保護対象を確認できない: {file}: {error}") from error
         protected.update(path for path in (target, *target.parents) if path != root and path.is_relative_to(root))
     return protected
+
+
+def save_sweep(state_root: pathlib.Path, retained: dict[str, str]) -> None:
+    """再試行した掃引の最新の結果だけを、保持がなくなった場合も置き換える。  pyfltr: allow-comment"""
+    report = {"at": datetime.datetime.now().astimezone().isoformat(), "retained": retained}
+    atomic_file.atomic_write(state_root / ".sweep" / "last-trial-sweep.json", json.dumps(report, ensure_ascii=False))
 
 
 def sweep_trials(

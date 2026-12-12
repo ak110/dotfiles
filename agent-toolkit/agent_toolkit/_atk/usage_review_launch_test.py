@@ -8,6 +8,7 @@ import pytest
 from agent_toolkit._atk import usage_control, usage_refresh
 from agent_toolkit._common import model_catalog, usage_allocation, usage_demand, usage_observation
 from agent_toolkit._testing.config_support import _main
+from agent_toolkit._testing.limit_policies import review_fields
 from agent_toolkit._testing.run_skill_support import _engine_env, _records, _run
 
 __all__ = ["_engine_env"]
@@ -38,7 +39,7 @@ def _prepare(monkeypatch, weekly, *, reset_in=86400):
 
 
 def _review(tmp_path, capsys, action, *args):
-    assert _main(tmp_path, "config", "usage", "--allocation", action, *args) == 0
+    assert _main(tmp_path, "config", "allocation", action, *args) == 0
     return json.loads(capsys.readouterr().out)
 
 
@@ -47,8 +48,8 @@ def _save(tmp_path, capsys, review, reason, engine, model):
     reserve = review["demand"]["claude"]["suggested_reserve_percent"]
     decision = {
         "reason": reason,
+        **review_fields(reserve),
         "next_review_at": time.time() + 120,
-        "limits": [{"engine": "claude", "wait": "always", "reserve_percent": reserve}],
         "candidates": [
             {
                 "engine": engine,
@@ -167,6 +168,7 @@ def test_standard_team_rejects_fable_charged_as_subscription(engine_env, tmp_pat
     review = _review(tmp_path, capsys, "claim")
     decision = {
         "reason": "Teamの共通枠だけを観測",
+        **review_fields(),
         "next_review_at": time.time() + 120,
         "candidates": [
             {
@@ -181,6 +183,6 @@ def test_standard_team_rejects_fable_charged_as_subscription(engine_env, tmp_pat
     }
     source = tmp_path / "decision.json"
     source.write_text(json.dumps({"claim": review["claim"], "decision": decision}), encoding="utf-8")
-    assert _main(tmp_path, "config", "usage", "--allocation", "commit", "--decision-file", str(source)) == 2
+    assert _main(tmp_path, "config", "allocation", "commit", "--decision-file", str(source)) == 2
     assert "Fable" in capsys.readouterr().err
     assert not _records(engine_env, "session")

@@ -3,13 +3,12 @@ import json
 import os
 import pathlib
 import shutil
-import sys
 import typing
 
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk.serve import process_loop_remote, process_loop_status, wi_operations
+from agent_toolkit._atk.serve import process_loop_remote, process_loop_status, retained, wi_operations
 from agent_toolkit._atk.serve.browser_process_loop_test import _app, _summary_value, _write_orchestrators
 from agent_toolkit._common import host_homes
 from agent_toolkit._common.process_identity import ProcessIdentity
@@ -23,13 +22,19 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pyli
 pytestmark = [pytest.mark.browser]
 
 
+async def _open_log(page: playwright.async_api.Page, port: int) -> None:
+    await page.clock.install()
+    await page.goto(f"http://127.0.0.1:{port}/process-loop")
+    await page.locator("#process-loop-log-button").click()
+
+
 @pytest.mark.asyncio(loop_scope="session")
-async def test_supervisor_on_another_host_is_shown_with_its_host(
+async def test_remote_supervisor_shows_status_without_host_name(
     browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """serveのホストで止まっていても、別のホストで動くスーパーバイザーの発話と稼働を表示する。
 
-    内訳にそのホストを示す。  pyfltr: allow-comment
+    接続先のホスト名は出さない。  pyfltr: allow-comment
     """
     texts = _write_orchestrators(tmp_path, monkeypatch, running=False)
     remote = tmp_path / "remote-supervisor"
@@ -40,7 +45,7 @@ async def test_supervisor_on_another_host_is_shown_with_its_host(
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
     operations = wi_operations.Operations(tmp_path / "notes")
 
-    async def supervisor_host(_context: object, local_running: bool) -> str | None:
+    async def supervisor_host(_context: object, local_running: bool, _previous: str | None = None) -> str | None:
         assert local_running is False
         return "scorpionfish04"
 
@@ -58,13 +63,9 @@ async def test_supervisor_on_another_host_is_shown_with_its_host(
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         await page.locator("#process-loop-log-button").click()
         await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(texts[-1])
-        await expect(_summary_value(page.locator("#process-loop-status"), "要打ち手")).not_to_contain_text(
-            "スーパーバイザーの停止、"
-        )
-        details = page.locator("#process-loop-status-details")
-        await details.locator(":scope > summary").click()
-        host = page.locator("#process-loop-status-summary dt").get_by_text("スーパーバイザーのホスト", exact=True)
-        await expect(host.locator("xpath=following-sibling::dd[1]")).to_have_text("scorpionfish04")
+        status = page.locator("#process-loop-status")
+        await expect(_summary_value(status, "スーパーバイザー")).to_have_text("稼働中")
+        await expect(status).not_to_contain_text("scorpionfish04")
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-remote-host-360x640.png")
 
@@ -108,7 +109,7 @@ async def test_switching_to_the_screen_shows_prepared_content_without_waiting(
         await page.goto(f"http://127.0.0.1:{port}/")
         events = page.locator("#process-loop-transcript > .event")
         await expect(events.last).to_contain_text(texts[-1])
-        await expect(page.locator("#process-loop-status-at")).to_contain_text("集計")
+        await expect(page.locator("#process-loop-status-summary")).to_contain_text("オーケストレーター")
         await page.route("**/api/process-loop/**", hold)
         try:
             for _ in range(2):
@@ -140,25 +141,27 @@ async def test_switching_the_supervisor_host_replaces_the_utterances(
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
     current: dict[str, str | None] = {"host": "host-a"}
 
-    async def supervisor_host(_context: object, _local_running: bool) -> str | None:
+    async def supervisor_host(_context: object, _local_running: bool, _previous: str | None = None) -> str | None:
         return current["host"]
 
     async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
-        assert op == process_loop_remote.TRANSCRIPT
+        if op == process_loop_remote.STATUS:
+            return {"status": {"at": args["at"]}}
         return process_loop_remote.payload(op, args, directory=hosts[host][0])
 
     monkeypatch.setattr(process_loop_remote, "supervisor_host", supervisor_host)
     monkeypatch.setattr(process_loop_remote, "read", read)
     expect = playwright.async_api.expect
-    async with _serve(_app(tmp_path), browser) as (_context, page, port):
-        await page.clock.install()
-        await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        await page.locator("#process-loop-log-button").click()
+    app = _app(tmp_path)
+    store = retained.for_app(typing.cast(typing.Any, app))
+    async with _serve(app, browser) as (_context, page, port):
+        await _open_log(page, port)
         events = page.locator("#process-loop-transcript > .event")
         await expect(events.last).to_contain_text(hosts["host-a"][1][-1])
 
         for host, expected in (("host-b", hosts["host-b"][1]), ("host-c", hosts["host-c"][1]), (None, local)):
             current["host"] = host
+            store.request("loop-host")
             await page.clock.fast_forward(11_000)
             await expect(events.last).to_contain_text(expected[-1])
             if host is not None:
@@ -166,9 +169,11 @@ async def test_switching_the_supervisor_host_replaces_the_utterances(
             await expect(page.locator("#process-loop-transcript")).not_to_contain_text("host-a")
 
         current["host"] = "host-a"
+        store.request("loop-host")
         await page.clock.fast_forward(11_000)
         await expect(events.last).to_contain_text(hosts["host-a"][1][-1])
         current["host"] = "host-b"
+        store.request("loop-host")
         await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
         await expect(events).to_have_count(len(hosts["host-b"][1]))
         await expect(page.locator("#process-loop-transcript")).not_to_contain_text("host-a")
@@ -195,53 +200,55 @@ async def test_host_switch_while_an_older_page_is_pending_hides_the_old_hosts_ut
     accepted = asyncio.Event()
     release = asyncio.Event()
 
-    async def supervisor_host(_context: object, _local_running: bool) -> str | None:
+    async def supervisor_host(_context: object, _local_running: bool, _previous: str | None = None) -> str | None:
         return current["host"]
 
     async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
         directory = hosts[host][0]
         if op == process_loop_remote.STATUS:
-            return {"status": process_loop_status.collect(operations, directory, args["at"], args["previous"])}
-        if host == "host-a" and args.get("before") is not None:
-            accepted.set()
-            await release.wait()
+            row = process_loop_status.collect(operations, directory, args["at"], args["previous"])
+            row["actions"]["オーケストレーターの停止"] = {"host-a": False, "host-b": True, "host-c": None}[host]
+            return {"status": row}
         return process_loop_remote.payload(op, args, directory=directory)
 
     monkeypatch.setattr(process_loop_remote, "supervisor_host", supervisor_host)
     monkeypatch.setattr(process_loop_remote, "read", read)
     expect = playwright.async_api.expect
-    async with _serve(_app(tmp_path), browser) as (_context, page, port):
-        await page.clock.install()
-        await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        await page.locator("#process-loop-log-button").click()
+    app = _app(tmp_path)
+    store = retained.for_app(typing.cast(typing.Any, app))
+    async with _serve(app, browser) as (_context, page, port):
+        await _open_log(page, port)
         transcript = page.locator("#process-loop-transcript")
-        details = page.locator("#process-loop-status-details")
-        await details.locator(":scope > summary").click()
-        host_term = page.locator("#process-loop-status-summary dt").get_by_text("スーパーバイザーのホスト", exact=True)
-        status_host = host_term.locator("xpath=following-sibling::dd[1]")
+
+        orchestrator = _summary_value(page.locator("#process-loop-status"), "オーケストレーター")
         report = page.locator("#process-loop-report")
         await expect(report).to_have_text("host-aの報告")
         await expect(transcript.locator(".event").last).to_contain_text(hosts["host-a"][1][-1])
-        await expect(status_host).to_have_text("host-a")
+        await expect(orchestrator).to_have_text("稼働中")
 
+        async def hold_older(route: playwright.async_api.Route) -> None:
+            response = await route.fetch()
+            accepted.set()
+            await release.wait()
+            await route.fulfill(response=response)
+
+        await page.route("**/api/process-loop/transcript?*before=*", hold_older)
         await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
         await asyncio.wait_for(accepted.wait(), timeout=5)
         current["host"] = "host-b"
+        store.request("loop-host")
         await page.clock.fast_forward(11_000)
-        await expect(status_host).to_have_text("host-b")
+        await expect(orchestrator).to_have_text("停止")
         await expect(report).to_have_text("host-bの報告")
         await expect(transcript).not_to_contain_text("host-a")
         await expect(transcript.locator(".event")).to_have_count(len(hosts["host-b"][1]))
         await expect(transcript.locator(".event").last).to_contain_text(hosts["host-b"][1][-1])
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=pathlib.Path(directory) / "process-loop-host-switch-pending-older-status.png")
-            await details.locator(":scope > summary").click()
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-host-switch-pending-older-transcript.png")
-            await details.locator(":scope > summary").click()
 
         release.set()
         await page.clock.fast_forward(11_000)
-        await expect(status_host).to_have_text("host-b")
+        await expect(orchestrator).to_have_text("停止")
         await expect(report).to_have_text("host-bの報告")
         await expect(transcript).not_to_contain_text("host-a")
         await expect(transcript.locator(".event")).to_have_count(len(hosts["host-b"][1]))
@@ -264,20 +271,20 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
     }
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
     operations = wi_operations.Operations(tmp_path / "notes")
-    # pyfltr: allow-comment 状況欄と発話はそれぞれ要求ごとにホストを決めるため、両者を別々に替えて遅れを作る。
-    current = {"status": "host-a", "transcript": "host-a"}
+    current = {"status": "host-a"}
     hold_b = asyncio.Event()
     b_accepted = asyncio.Event()
     release_b = asyncio.Event()
 
-    async def supervisor_host(_context: object, _local_running: bool) -> str | None:
-        caller = sys._getframe(1).f_code.co_name  # pylint: disable=protected-access
-        return current["transcript" if caller == "process_loop_transcript" else "status"]
+    async def supervisor_host(_context: object, _local_running: bool, _previous: str | None = None) -> str | None:
+        return current["status"]
 
     async def read(_context: object, host: str, op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
         directory = hosts[host][0]
         if op == process_loop_remote.STATUS:
-            return {"status": process_loop_status.collect(operations, directory, args["at"], args["previous"])}
+            row = process_loop_status.collect(operations, directory, args["at"], args["previous"])
+            row["actions"]["オーケストレーターの停止"] = {"host-a": False, "host-b": True, "host-c": None}[host]
+            return {"status": row}
         if host == "host-b" and op == process_loop_remote.TRANSCRIPT and hold_b.is_set():
             b_accepted.set()
             await release_b.wait()
@@ -286,51 +293,52 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
     monkeypatch.setattr(process_loop_remote, "supervisor_host", supervisor_host)
     monkeypatch.setattr(process_loop_remote, "read", read)
     expect = playwright.async_api.expect
-    async with _serve(_app(tmp_path), browser) as (_context, page, port):
-        await page.clock.install()
-        await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        await page.locator("#process-loop-log-button").click()
+    app = _app(tmp_path)
+    store = retained.for_app(typing.cast(typing.Any, app))
+    async with _serve(app, browser) as (_context, page, port):
+        await _open_log(page, port)
         transcript = page.locator("#process-loop-transcript")
         events = transcript.locator(".event")
-        details = page.locator("#process-loop-status-details")
-        await details.locator(":scope > summary").click()
-        host_term = page.locator("#process-loop-status-summary dt").get_by_text("スーパーバイザーのホスト", exact=True)
-        status_host = host_term.locator("xpath=following-sibling::dd[1]")
+
+        orchestrator = _summary_value(page.locator("#process-loop-status"), "オーケストレーター")
         await expect(events.last).to_contain_text(hosts["host-a"][1][-1])
-        await expect(status_host).to_have_text("host-a")
+        await expect(orchestrator).to_have_text("稼働中")
 
         # pyfltr: allow-comment A→B（Bの最新のページの応答を保留）→C。Bの応答はCの表示の後に届く。
         hold_b.set()
-        current.update(status="host-b", transcript="host-b")
+        current["status"] = "host-b"
+        store.request("loop-host")
         await page.clock.fast_forward(11_000)
         await asyncio.wait_for(b_accepted.wait(), timeout=5)
-        await expect(status_host).to_have_text("host-b")
+        await expect(orchestrator).to_have_text("停止")
         await expect(transcript).not_to_contain_text("host-a")
-        current.update(status="host-c", transcript="host-c")
+        current["status"] = "host-c"
+        store.request("loop-host")
         await page.clock.fast_forward(11_000)
-        await expect(status_host).to_have_text("host-c")
+        await expect(orchestrator).to_have_text("未確認")
         await expect(events).to_have_count(len(hosts["host-c"][1]))
         await expect(events.last).to_contain_text(hosts["host-c"][1][-1])
         release_b.set()
         hold_b.clear()
         await page.clock.fast_forward(11_000)
-        await expect(status_host).to_have_text("host-c")
+        await expect(orchestrator).to_have_text("未確認")
         await expect(transcript).not_to_contain_text("host-b")
         await expect(events).to_have_count(len(hosts["host-c"][1]))
 
-        # pyfltr: allow-comment 状況欄はAへ替わったが、発話の応答はまだBを返す。Bの発話を採らずに読み直し中と示す。
-        current.update(status="host-a", transcript="host-b")
+        async def delayed(route: playwright.async_api.Route) -> None:
+            await route.fulfill(json={"host": "host-b", "running": True, "events": [], "before": None})
+
+        await page.route("**/api/process-loop/transcript?*", delayed)
+        current["status"] = "host-a"
+        store.request("loop-host")
         await page.clock.fast_forward(11_000)
-        await expect(status_host).to_have_text("host-a")
+        await expect(orchestrator).to_have_text("稼働中")
         await expect(transcript).to_contain_text("host-aへ替わったため、発話を読み直しています。")
         await expect(events).to_have_count(0)
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
-            await page.screenshot(path=pathlib.Path(directory) / "process-loop-host-lagging-status.png")
-            await details.locator(":scope > summary").click()
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-host-lagging-transcript.png")
-            await details.locator(":scope > summary").click()
-        current["transcript"] = "host-a"
+        await page.unroute("**/api/process-loop/transcript?*", delayed)
         await page.clock.fast_forward(11_000)
         await expect(events.last).to_contain_text(hosts["host-a"][1][-1])
-        await expect(status_host).to_have_text("host-a")
+        await expect(orchestrator).to_have_text("稼働中")
         await expect(transcript).not_to_contain_text("host-b")

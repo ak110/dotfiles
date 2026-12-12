@@ -68,6 +68,7 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
 
     monkeypatch.setattr(usage_refresh, "refresh_for_display", refresh_for_display)
     page = screen_harness.page
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
     screen = page.locator("#screen-usage")
@@ -172,6 +173,7 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
     assert len(cli) == 3, report
 
     page = screen_harness.page
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     rows = page.locator("#usage-content .metric-row")
     await playwright.async_api.expect(rows).to_have_count(3)
@@ -206,7 +208,7 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
         codex.get_by_role("progressbar", name="5時間 · 第1枠の使用率", exact=True)
     ).to_have_attribute("value", "10")
     await playwright.async_api.expect(page.locator("#usage-content")).not_to_contain_text("観測")
-    await playwright.async_api.expect(page.locator("#usage-content summary:not(.account-settings summary)")).to_have_count(0)
+    await playwright.async_api.expect(page.locator("#usage-content summary")).to_have_count(0)
     await playwright.async_api.expect(rows.first.get_by_role("progressbar", name="週 · 全体の使用率")).to_have_attribute(
         "value", "32"
     )
@@ -227,22 +229,23 @@ async def test_usage_is_prepared_before_the_first_screen_switch(
     monkeypatch.setattr(usage_refresh, "refresh_for_display", refresh_for_display)
     page = screen_harness.page
     expect = playwright.async_api.expect
-    async with page.expect_response("**/api/usage/refresh"):
+    await screen_harness.prepare_values()
+    async with page.expect_response("**/api/usage"):
         await page.goto(screen_harness.base_url + "/")
     await expect(page.locator("#entry-list .entry-row").first).to_be_visible()
     await expect(page.locator("#screen-usage .metric-section").first).to_be_attached()
     await page.get_by_role("navigation", name="画面").get_by_role("link", name="利用枠").click()
     await expect(page).to_have_title("利用枠 - atk serve")
     await expect(page.locator("#screen-usage .metric-section").first).to_be_visible()
-    assert sum(url.endswith("/api/usage/refresh") for url in screen_harness.requests) == 1
+    assert sum(url.endswith("/api/usage/refresh") for url in screen_harness.requests) == 0
     await page.go_back()
     await expect(page).to_have_title("ワークアイテム - atk serve")
     await expect(page.locator("#entry-list .entry-row").first).to_be_visible()
-    assert sum(url.endswith("/api/usage/refresh") for url in screen_harness.requests) == 1
+    assert sum(url.endswith("/api/usage/refresh") for url in screen_harness.requests) == 0
     await page.go_forward()
     await expect(page).to_have_title("利用枠 - atk serve")
     await expect(page.locator("#screen-usage")).to_be_visible()
-    assert sum(url.endswith("/api/usage/refresh") for url in screen_harness.requests) == 1
+    assert sum(url.endswith("/api/usage/refresh") for url in screen_harness.requests) == 0
 
 
 def _quota_observation_cases() -> tuple[datetime.datetime, dict[str, object]]:
@@ -303,6 +306,7 @@ async def test_same_period_quota_rows_show_their_own_name_values_and_deadline(
     await page.clock.set_fixed_time(now)
     await page.route("**/api/usage", lambda route: route.fulfill(json=payload))
     await page.route("**/api/usage/refresh", lambda route: route.fulfill(json=payload))
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
     for slot, value, deadline in [("第1枠", "20%", reset), ("第2枠", "75%", reset + datetime.timedelta(days=1))]:
@@ -334,6 +338,7 @@ async def test_usage_distinguishes_observation_age_elapsed_and_forecast(screen_h
     screen = page.locator("#screen-usage")
     loading = screen.get_by_role("progressbar", name="利用枠を取得中", exact=True)
     try:
+        await screen_harness.prepare_values()
         await page.goto(screen_harness.base_url + "/usage")
         await expect(loading).to_be_visible()
         await expect(screen.get_by_role("button", name="再取得")).to_be_disabled()
@@ -392,6 +397,7 @@ async def test_usage_recovers_without_showing_first_failure(
     monkeypatch.setattr(usage_refresh, "refresh_for_display", refresh_for_display)
     page = screen_harness.page
     await page.clock.install()
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     banner = page.locator("#update-status")
     await playwright.async_api.expect(page.locator("#screen-usage .metric-section").first).to_be_visible()
@@ -421,27 +427,23 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
     monkeypatch.setattr(usage_refresh, "refresh_for_display", refresh_for_display)
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
-    budget_calls = 0
+    refresh_calls = 0
     release = asyncio.Event()
 
-    async def budget(route: playwright.async_api.Route) -> None:
-        nonlocal budget_calls
-        budget_calls += 1
-        if budget_calls == 2:
-            await release.wait()
-        await route.fulfill(json={})
+    async def hold_refresh(route: playwright.async_api.Route) -> None:
+        nonlocal refresh_calls
+        refresh_calls += 1
+        await release.wait()
+        await route.continue_()
 
-    await page.route("**/api/usage/payg-budget", budget)
-    await page.route("**/api/usage/exchange-rate", lambda route: route.fulfill(json={"rate": None}))
+    await page.route("**/api/usage/refresh", hold_refresh)
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
     banner = page.locator("#update-status")
-    await expect(banner).to_be_hidden()
     await expect(banner).to_contain_text("利用枠を取得できません。")
     assert attempts == 2
     await expect(page.get_by_role("button", name="再取得", exact=True)).to_have_count(1)
-    week_budget = page.get_by_role("button", name="Claudeの週予算を変更", exact=True)
-    await week_budget.focus()
     retry = banner.get_by_role("button", name="再取得")
     await retry.focus()
     retry_box = await retry.bounding_box()
@@ -449,10 +451,7 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
     link_box = await links.bounding_box()
     assert retry_box and link_box
     try:
-        async with (
-            page.expect_request("**/api/usage/payg-budget"),
-            page.expect_response("**/api/usage/exchange-rate"),
-        ):
+        async with page.expect_request("**/api/usage/refresh"):
             await retry.press("Enter")
         await expect(page.locator("#usage-refresh")).to_have_js_property("hidden", False)
         retrying = banner.get_by_role("button", name="再取得中")
@@ -464,17 +463,14 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
         await expect(banner.get_by_role("status")).to_have_class("visually-hidden")
         await expect(banner.get_by_role("status")).to_have_text("再取得しています。")
         await retrying.press("Enter")
-        assert budget_calls == 2
-        await week_budget.press("Enter")
-        dialog = page.get_by_role("dialog")
-        await expect(dialog.get_by_role("heading", name="Claudeの週予算")).to_be_focused()
-        await expect(dialog.locator("#update-status")).to_have_count(0)
-        await page.keyboard.press("Escape")
+        assert refresh_calls == 1
+        await links.focus()
+        await expect(links).to_be_focused()
     finally:
         release.set()
     await expect(banner).to_be_hidden()
     await expect(page.get_by_role("button", name="再取得", exact=True)).to_be_enabled()
-    await expect(week_budget).to_be_focused()
+    await expect(links).to_be_focused()
     assert attempts == 3
 
 
@@ -521,23 +517,21 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     expect = playwright.async_api.expect
-    async with page.expect_response("**/api/usage/antigravity"):
-        await page.goto(screen_harness.base_url + "/usage")
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/usage")
     main = page.locator("#usage-workspace")
-    card = main.get_by_role("region", name="Antigravity")
+    card = main.get_by_role("region", name="Antigravity", exact=True)
     refresh = main.get_by_role("button", name="再取得")
     subscriptions = main.locator("#usage-content")
     headings = subscriptions.locator("h3")
-    provider_heading = subscriptions.get_by_role("heading", name="Claude（browser-test）", exact=True)
+    provider_heading = subscriptions.get_by_role("heading", name="Claude", exact=True)
     await expect(provider_heading).to_be_visible()
     await expect(card).to_have_count(0)
 
     mode = "available"
     await refresh.click()
     await expect(card).to_be_visible()
-    await expect(headings).to_have_text(
-        ["Claude（browser-test）", "browser-testのGoogle特典", "browser-testの期間配分", "Antigravity"]
-    )
+    await expect(headings).to_have_text(["Claude", "Antigravity"])
     await expect(card.locator(".metric-row h5")).to_have_text("週")
     await expect(card.locator(".metric-percent")).to_have_text("使用率 60%")
     await expect(card.get_by_text("観測残量 40%")).to_have_count(0)
@@ -590,6 +584,7 @@ async def test_displayed_failure_clears_by_periodic_refresh_after_recovery(
     await page.route("**/api/usage/payg-budget", lambda route: route.fulfill(json={}))
     await page.route("**/api/usage/exchange-rate", lambda route: route.fulfill(json={"rate": None}))
     await page.clock.install()
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
     banner = page.locator("#update-status")
@@ -597,6 +592,7 @@ async def test_displayed_failure_clears_by_periodic_refresh_after_recovery(
     await expect(banner).to_contain_text("利用枠を取得できません。")
     assert attempts == 2
     recovered = True
+    screen_harness.observations.request("local-usage")
     await page.clock.fast_forward(300_000)
     await expect(banner).to_be_hidden()
     await expect(page.locator("#screen-usage").get_by_role("button", name="再取得", exact=True)).to_be_enabled()

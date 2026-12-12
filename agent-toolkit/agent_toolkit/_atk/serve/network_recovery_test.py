@@ -8,7 +8,15 @@ import typing
 import pytest
 import quart
 
-from agent_toolkit._atk.serve import agent_routes, remote, sessions_models, sessions_remote, settings_routes, shell_routes
+from agent_toolkit._atk.serve import (
+    agent_routes,
+    remote,
+    retained,
+    sessions_models,
+    sessions_remote,
+    settings_routes,
+    shell_routes,
+)
 from agent_toolkit._atk.serve.plans import remote as plans_remote
 from agent_toolkit._atk.serve.plans import views as plans_views
 from agent_toolkit._common import network_retry
@@ -174,21 +182,27 @@ async def test_agents_list_reports_and_recovers_from_a_remote_failure(tmp_path, 
     caplog.set_level("INFO")
     client = app.test_client()
     url = "/api/agents/list?host=peer"
+    store = retained.for_app(app)
+    sample = store.samples["agents-list", "peer"] = retained.Sample()
+    await store.refresh("agents-list", "peer", sample)
     for _ in range(3):
         response = await client.get(url)
         assert response.status_code == 503
         assert response.headers["X-Atk-Read-Failure"] == "timeout"
     assert caplog.text.count("kind=timeout") == 1
     error = ValueError("模擬した不正な応答")
+    await store.refresh("agents-list", "peer", sample)
     response = await client.get(url)
     assert response.status_code == 500
     assert response.headers["X-Atk-Read-Failure"] == "unknown"
     assert "模擬した不正な応答" in caplog.text
     error = PermissionError("模擬した読み取り拒否")
+    await store.refresh("agents-list", "peer", sample)
     response = await client.get(url)
     assert response.status_code == 403
     assert response.headers["X-Atk-Read-Failure"] == "permission"
     error = None
+    await store.refresh("agents-list", "peer", sample)
     response = await client.get(url)
     assert response.status_code == 200
     assert (await response.get_json())["roots"][0]["id"] == "new-root"

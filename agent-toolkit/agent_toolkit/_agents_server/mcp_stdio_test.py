@@ -12,7 +12,8 @@ import shutil
 import subprocess
 import sys
 import threading
-from collections.abc import AsyncGenerator, Generator
+import time
+from collections.abc import AsyncGenerator, Callable, Generator
 from types import SimpleNamespace
 from typing import Any
 
@@ -70,6 +71,45 @@ from agent_toolkit._testing.codex_plugin_support import _stop_mcp_services
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
+@contextlib.contextmanager
+def _stdio_deadline() -> Generator[Callable[[str], None]]:
+    started = time.monotonic()
+    phases = [("起動", 0.0)]
+    try:
+        # pyfltr: allow-comment readyの30秒に転送側の起動・初期化の時間を加え、ping成功後に操作の20秒を確保する。
+        with anyio.fail_after(45) as scope:
+
+            def enter(phase: str) -> None:
+                phases.append((phase, time.monotonic() - started))
+                if phase == "操作":
+                    scope.deadline = anyio.current_time() + 20
+
+            yield enter
+    except BaseException as error:
+        stages = " → ".join(f"{name} +{elapsed:.3f}s" for name, elapsed in phases)
+        error.add_note(f"MCP標準入出力: {stages}、失敗 +{time.monotonic() - started:.3f}s")
+        raise
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["initialize", "操作"])
+async def test_stdio_deadline_fails_in_each_phase(phase: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = anyio
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            sys.modules[__name__],
+            "anyio",
+            SimpleNamespace(
+                fail_after=lambda seconds: runtime.fail_after(0 if phase == "initialize" else seconds),
+                current_time=lambda: runtime.current_time() - 21,
+            ),
+        )
+        with pytest.raises(TimeoutError) as failure, _stdio_deadline() as enter:
+            enter(phase)
+            await runtime.sleep(0)
+    assert phase in failure.value.__notes__[-1]
+
+
 @contextlib.asynccontextmanager
 async def _stdio_client(tmp_path: pathlib.Path, host_environment: dict[str, str]) -> AsyncGenerator[ClientSession]:
     with service_lifetime.guard(tmp_path):
@@ -109,16 +149,20 @@ async def _owned_stdio_client(tmp_path: pathlib.Path, host_environment: dict[str
     supervisor: psutil.Process | None = None
     identity: process_identity.ProcessIdentity | None = None
     try:
-        with anyio.fail_after(20):
+        with _stdio_deadline() as enter:
             if os.name == "nt":
                 caller = runtime_environment.CallerContext(env, tmp_path)
                 existing = await anyio.to_thread.run_sync(service_forward.ensure_service, caller, plugin_root)
+            enter("転送開始")
             async with stdio_client(params) as streams:
                 read, write = streams
                 async with ClientSession(read, write) as client:
+                    enter("initialize")
                     initialized = await client.initialize()
                     assert initialized.protocol_version == "2025-11-25"
+                    enter("ping")
                     await client.send_ping()
+                    enter("操作")
                     path = registry_dir / "generations.json"
                     caller = runtime_environment.CallerContext(env, tmp_path)
                     actual = service_transport.namespace(service_transport.plugin_caller(caller, plugin_root))
@@ -169,7 +213,7 @@ async def _owned_stdio_client(tmp_path: pathlib.Path, host_environment: dict[str
         "（Linux CI CPU合計1.084秒）。"
     ),
 )
-@pytest.mark.timeout(35)
+@pytest.mark.timeout(90)
 async def test_stdio_lists_tools_and_returns_tool_results(tmp_path: pathlib.Path, launcher_environment: dict[str, str]) -> None:
     async with _stdio_client(tmp_path, launcher_environment) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
@@ -494,3 +538,79 @@ async def test_stdio_resumes_claude_conversation_after_collection(tmp_path, laun
     finally:
         stop.set()
         await asyncio.wait_for(server, timeout=10)
+
+
+@pytest.mark.asyncio
+async def test_peer_eof_before_first_request(monkeypatch, tmp_path, caplog):
+    from multiprocessing import Pipe
+
+    server, caller = Pipe()
+    monkeypatch.setattr(service_transport, "authenticate", lambda *_args, **_kwargs: 123)
+    caller.close()
+    caplog.set_level("INFO")
+    state = agents_service._PeerState()
+    unused: Any = None
+    await agents_service.serve_peer(server, tmp_path, unused, unused, unused, unused, state, unused)
+    assert server.closed and not state.pending
+    assert "初回要求前" in caplog.text
+    assert "接続が失敗" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_initialize_cancel_and_required_send_failure(caplog):
+    from mcp.types import JSONRPCNotification
+
+    caplog.set_level("INFO")
+    tracker = mcp_transport._InitializationLogTracker()
+    for identifier in (1, 3):
+        tracker.receive(SessionMessage(JSONRPCRequest(jsonrpc="2.0", method="initialize", id=identifier)))
+    tracker.receive(
+        SessionMessage(JSONRPCNotification(jsonrpc="2.0", method="notifications/cancelled", params={"requestId": 1}))
+    )
+    output = mcp_transport._InitializationLoggingSendStream(_FailingSend(), tracker)
+    with pytest.raises(OSError) as caught:
+        await output.send(SessionMessage(JSONRPCResponse(jsonrpc="2.0", id=3, result={})))
+    tracker.transport_closed()
+    assert "取り消しを受信しました: request_id=1" in caplog.text
+    assert "応答の送信に失敗しました: request_id=3" in caplog.text
+    assert "未完了" not in caplog.text
+    assert tracker.reported(ExceptionGroup("wrapper", [caught.value]))
+    assert not tracker.reported(ExceptionGroup("mixed", [caught.value, OSError()]))
+
+
+@pytest.mark.parametrize("extra", [None, "notifications/initialized", "tools/list", "initialize"])
+def test_input_eof_only_discards_locally_answered_initialization(monkeypatch, extra):
+    from agent_toolkit._agents_server import service_forward_link
+    from agent_toolkit._common import runtime_environment
+
+    bridge = service_forward_link.Forwarder(runtime_environment.CallerContext({}, pathlib.Path.cwd()))
+    initialize = {"jsonrpc": "2.0", "id": 1, "method": "initialize"}
+    bridge.startup_messages = [(initialize, True)]
+    if extra:
+        queued = {"jsonrpc": "2.0", "method": extra}
+        if extra != "notifications/initialized":
+            queued["id"] = 2
+        bridge.startup_messages.append((queued, False))
+    expected = list(bridge.startup_messages)
+    waiting = threading.Event()
+    wait_for = bridge.condition.wait_for
+
+    def wait(condition):
+        waiting.set()
+        return wait_for(condition)
+
+    monkeypatch.setattr(bridge.condition, "wait_for", wait)
+    os.close(bridge._stdin)
+    bridge._stdin, writer = os.pipe()
+    os.close(writer)
+    bridge.reader.start()
+    try:
+        assert waiting.wait(5)
+        with bridge.condition:
+            assert bridge.startup_messages == (expected if extra else [])
+            assert bridge.input_closed is (extra is None)
+            assert bridge.failure is None
+    finally:
+        bridge.close()
+        bridge.reader.join(5)
+    assert not bridge.reader.is_alive()

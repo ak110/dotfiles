@@ -56,7 +56,7 @@ def start(batch: pathlib.Path, log_path: pathlib.Path) -> Attempt:
 
 
 def _now() -> str:
-    return datetime.datetime.now(datetime.UTC).isoformat()
+    return datetime.datetime.now().astimezone().isoformat()
 
 
 def _log_events(path: pathlib.Path, offset: int) -> Iterator[dict[str, Any] | None]:

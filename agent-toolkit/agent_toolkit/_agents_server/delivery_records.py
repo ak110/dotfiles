@@ -4,7 +4,8 @@
 結果不明（`reply_ambiguous`）のIDは配送せず`reply_ambiguous`を返す。呼出元は照合できるまで保留する。
 送出前と確定した未配送（`not_delivered`）のIDは、同じIDで再送できる。
 呼び出し元が去った後に確定した値は、確定した段階と根拠を添えて`{"mark", "stage", "reason"}`で持つ。
-記録は委譲のルートの状態ディレクトリに会話ごとの1ファイルで置き、ルートの削除と共に消える。
+起こしは再試行ごとに別の配送IDを使い、予約時の試行識別子を結果にも残す。
+記録は委譲のルートの状態ディレクトリに会話ごとに置き、更新できなかった起こしの確証もルートの削除と共に消える。
 """
 
 from __future__ import annotations
@@ -12,11 +13,13 @@ from __future__ import annotations
 import contextlib
 import json
 import pathlib
-from typing import Literal, cast
+from collections.abc import Generator
+from typing import Any, Literal, cast
 
 from filelock import FileLock
 
 from agent_toolkit._agents_server import shared_layout
+from agent_toolkit._common import delivery_class
 from agent_toolkit._common.atomic_file import atomic_write
 
 Mark = Literal["reserved", "accepted", "unconfirmed", "not_delivered"]
@@ -79,23 +82,82 @@ class DeliveryRecords:
     def receipt(self, session_id: str, delivery_id: str) -> dict[str, str] | None:
         """状態を変えずに確定区分・根拠・次の操作を返す。  pyfltr: allow-comment"""
         marks = self._read(session_id)
-        return self._receipt(marks[delivery_id]) if delivery_id in marks else None
+        value = marks.get(delivery_id)
+        attempt = delivery_class.wake_attempt(delivery_id)
+        if attempt and value == self._reservation(attempt) and self.directory:
+            try:
+                saved = json.loads(self._recovery_path(session_id, attempt).read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                pass
+            else:
+                if (
+                    isinstance(saved, dict)
+                    and saved.get("delivery_id") == delivery_id
+                    and saved.get("session") == session_id
+                    and saved.get("attempt") == attempt
+                ):
+                    value = saved
+        return self._receipt(value) if value is not None else None
+
+    def _recovery_path(self, session_id: str, attempt: str) -> pathlib.Path:
+        assert self.directory is not None
+        return self.directory / f"{session_id}.{attempt}.receipt"
 
     @classmethod
     def _receipt(cls, value: object) -> dict[str, str]:
         mark = cls._mark(value)
         receipt = {"mark": mark, "next_action": _RECEIPT_ACTION[mark]}
         if isinstance(value, dict):
-            receipt.update({key: value[key] for key in ("stage", "reason") if isinstance(value.get(key), str)})
+            receipt.update({key: value[key] for key in ("stage", "reason", "attempt") if isinstance(value.get(key), str)})
+            if mark == "not_delivered" and "attempt" in receipt:
+                receipt["next_action"] = "手動で再送せず、スーパーバイザーの次の点検で新しい配送IDによる再試行を待つ"
         return receipt
 
     def reserve(self, session_id: str, delivery_id: str, *, attempt: str | None = None) -> Mark | None:
         with self._lock(session_id):
             marks = self._read(session_id)
-            if delivery_id in marks and self._mark(marks[delivery_id]) != "not_delivered":
+            if delivery_id in marks and (
+                delivery_class.wake_attempt(delivery_id) or self._mark(marks[delivery_id]) != "not_delivered"
+            ):
                 return self._mark(marks[delivery_id])
             self._write(session_id, {**marks, delivery_id: self._reservation(attempt)})
             return None
+
+    @contextlib.contextmanager
+    def before_wake(self, session_id: str, delivery_id: str, attempt: str) -> Generator[None]:
+        """起こしの送出処理に入る前の中断だけを未配送とする。  pyfltr: allow-comment"""
+        try:
+            yield
+        except BaseException:
+            self.not_delivered(session_id, delivery_id, attempt)
+            raise
+
+    def record_before_admission(self, session_id: str, delivery_id: str, attempt: str) -> None:
+        self.settle(
+            session_id,
+            delivery_id,
+            "not_delivered",
+            attempt=attempt,
+            stage="before_admission",
+            reason="起動枠が許可される前に呼び出し元が去った",
+        )
+
+    def record_delivery_response(
+        self, session_id: str, delivery_id: str, attempt: str | None, response: dict[str, Any], *, codex: bool
+    ) -> None:
+        delivery = response["delivery"]
+        error = response.get("error")
+        stage = reason = None
+        if delivery == "reply_failed" and isinstance(error, dict) and error.get("requestNotSent") is True:
+            delivery, stage = "not_delivered", "before_send"
+            reason = "今回の要求を書き込む前に接続の検査で失敗した"
+        elif codex and delivery in {"reply_started", "steered"}:
+            stage, reason = "accepted", "応答で追送の受理を確認した"
+        elif codex and delivery == "reply_ambiguous":
+            stage, reason = "after_send", "追送の送出を否定できず、受理も確認できなかった"
+        receipt = self.settle(session_id, delivery_id, delivery, attempt=attempt, stage=stage, reason=reason)
+        if stage is not None and receipt is not None:
+            response["delivery_evidence"] = receipt
 
     def not_delivered(self, session_id: str, delivery_id: str, attempt: str) -> None:
         self.settle(session_id, delivery_id, "not_delivered", attempt=attempt)
@@ -112,6 +174,9 @@ class DeliveryRecords:
     ) -> dict[str, str] | None:
         with self._lock(session_id):
             marks = dict(self._read(session_id))
+            wake = delivery_class.wake_attempt(delivery_id)
+            if wake is not None and wake != attempt:
+                return None
             if attempt is not None and marks.get(delivery_id) != self._reservation(attempt):
                 return None
             mark: str | None = None
@@ -121,6 +186,24 @@ class DeliveryRecords:
                 mark = "unconfirmed"
             elif delivery == "not_delivered":
                 mark = "not_delivered"
+            if wake is not None:
+                if self.directory and self._recovery_path(session_id, wake).exists():
+                    return None
+                result = {"mark": mark or "unconfirmed", "attempt": wake}
+                if stage and reason:
+                    result.update(stage=stage, reason=reason)
+                try:
+                    self._write(session_id, {**marks, delivery_id: result})
+                except OSError:
+                    if self.directory is None or mark not in ("accepted", "not_delivered"):
+                        raise
+                    # 予約を上書きできないときも、同じ予約からだけ照合できる確証を残す。  # pyfltr: allow-comment
+                    atomic_write(
+                        self._recovery_path(session_id, wake),
+                        json.dumps(dict(result, session=session_id, delivery_id=delivery_id)),
+                        fsync=True,
+                    )
+                return self._receipt(result)
             if mark is None:
                 marks.pop(delivery_id, None)
             elif stage is not None and reason is not None:

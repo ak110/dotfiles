@@ -189,11 +189,20 @@
   gap: var(--space-2);
   min-inline-size: 0;
 }
-#screen-wi #loading-indicator { flex: 0 0 auto; }
-#screen-wi #loading-indicator:not([hidden]) {
+#screen-wi #loading-indicator {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   min-block-size: 1lh;
+}
+/* pyfltr: allow-comment 件数が折り返す幅でもコピー操作を動かさないよう、読み込み表示の幅と取得中の旧件数の高さを保つ。 */
+#screen-wi #loading-indicator[hidden] {
+  display: inline-flex !important;
+  visibility: hidden;
+}
+#screen-wi .list-context:has(#loading-indicator:not([hidden])) #wi-state-counts[hidden] {
+  display: block !important;
+  visibility: hidden;
 }
 #screen-wi .wi-table-scroll { overflow-x: auto; }
 #screen-wi .wi-entry-table {
@@ -292,7 +301,7 @@
   #screen-wi .entry-row > .status-cell { grid-area: status; flex-wrap: wrap; white-space: normal; }
   #screen-wi .entry-row > .entry-kind { grid-area: kind; }
   #screen-wi .entry-row > .target-repo-cell { grid-area: repo; min-inline-size: 0; white-space: normal; overflow-wrap: break-word; }
-  #screen-wi .entry-row > .summary-cell { grid-area: summary; }
+  #screen-wi .entry-row > .summary-cell { grid-area: summary; overflow-wrap: anywhere; white-space: normal; }
   #screen-wi .entry-row > .row-copy-cell { grid-area: copy; }
   #screen-wi .status-cell > .status-chip { max-inline-size: 100%; overflow-wrap: anywhere; white-space: normal; }
   #screen-wi :is(.pagination button, #refresh-button) > span {

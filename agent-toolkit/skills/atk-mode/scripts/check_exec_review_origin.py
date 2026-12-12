@@ -13,8 +13,8 @@ from agent_toolkit._plan import review_contract
 from agent_toolkit._review import review_table_format
 
 _OID = r"[0-9a-f]{40}"
-_LOCAL_FIX = re.compile(rf"受理した完成条件: (\S+) 完成条件([^\s:]+) @ ({_OID}) — (.+)")
-_LOCAL_CLAUSE_FIX = re.compile(rf"受理した条項: (\S+) 条項([1-9][0-9]*) 契約 ([0-9a-f]{{64}}) @ ({_OID}) — (.+)")
+_LOCAL_FIX = re.compile(rf"受理した完成条件: (\S+) 完成条件([^\s:]+)( 記録補完)? @ ({_OID}) — (.+)")
+_LOCAL_CLAUSE_FIX = re.compile(rf"受理した条項: (\S+) 条項([1-9][0-9]*) 契約 ([0-9a-f]{{64}})( 記録補完)? @ ({_OID}) — (.+)")
 
 
 def _originals(
@@ -144,8 +144,22 @@ def _verification_matches(path: pathlib.Path, label: str, head: str) -> bool:
     return versions == [f"検証HEAD: {head}"] and sum(bool(condition.fullmatch(line)) for line in lines) == 1
 
 
+def _check_fix_kind(unsupported: set[str], label: str, marker: str | None, *, same_head: bool) -> None:
+    if bool(marker) != same_head:
+        raise ValueError(f"{label}: 同じHEADで検証記録だけを補ったときに限り、@の直前に「記録補完」を付ける")
+    if same_head and label not in unsupported:
+        raise ValueError(f"{label}: 同じHEADで補えるのは元の判定が根拠不足の行だけ")
+
+
 def _local_fixes(
-    result: str, table: pathlib.Path, round_number: int, head: str, expected: dict[str, set[str]], contract: str | None
+    result: str,
+    table: pathlib.Path,
+    round_number: int,
+    head: str,
+    expected: dict[str, set[str]],
+    contract: str | None,
+    *,
+    same_head: bool,
 ) -> tuple[dict[str, set[str]], set[str]]:
     rechecks = [line for line in result.splitlines() if line.startswith("再レビュー:")]
     if len(rechecks) != 1 or not re.fullmatch(r"再レビュー: 不要（\S.*）", rechecks[0]):
@@ -163,13 +177,16 @@ def _local_fixes(
     clauses: set[str] = set()
     digest = hashlib.sha256(contract.encode("utf-8")).hexdigest() if contract is not None else None
     numbers = set(review_contract.clause_numbers(contract)) if contract is not None else set()
+    unsupported = {
+        match[1] for line in visible_result_lines(result) if (match := re.fullmatch(r"([^:]+): 根拠不足 — 根拠: \S.*", line))
+    }
     for row in current_rows:
         for line in review_table_format.response_content(row[5]).splitlines():
             if digest is not None and line.startswith("受理した条項:"):
                 match = _LOCAL_CLAUSE_FIX.fullmatch(line)
                 if match is None:
                     raise ValueError("受理した条項はWI、条項番号、契約のハッシュ、修正後HEAD、検証記録の絶対パスで指定する")
-                name, number, checked_digest, revision, location = match.groups()
+                name, number, checked_digest, marker, revision, location = match.groups()
                 label = f"{name} 条項{number} 契約 {digest}"
                 if (
                     name not in expected
@@ -179,6 +196,7 @@ def _local_fixes(
                     or revision != head
                 ):
                     raise ValueError(f"{label}: 修正後証拠のWI・条項・契約・HEADが異なるか重複している")
+                _check_fix_kind(unsupported, f"条項{number}", marker, same_head=same_head)
                 if not _verification_matches(pathlib.Path(location), label, head):
                     raise ValueError(f"{label}: 指定の修正後HEADと条項の検証記録が無い")
                 clauses.add(number)
@@ -188,12 +206,14 @@ def _local_fixes(
             match = _LOCAL_FIX.fullmatch(line)
             if not match:
                 raise ValueError("管理表の受理した完成条件はWI、条件番号、修正後HEAD、検証記録の絶対パスで指定する")
-            name, number, revision, location = match.groups()
+            name, number, marker, revision, location = match.groups()
             if name not in expected:
                 continue
             if number not in expected[name] or number in corrected[name] or revision != head:
                 raise ValueError(f"{name} 完成条件{number}: 修正後証拠の条件・HEADが異なるか重複している")
-            if not _verification_matches(pathlib.Path(location), f"{name} 完成条件{number}", head):
+            label = f"{name} 完成条件{number}"
+            _check_fix_kind(unsupported, label, marker, same_head=same_head)
+            if not _verification_matches(pathlib.Path(location), label, head):
                 raise ValueError(f"{name} 完成条件{number}: 指定の修正後HEADと条件の検証記録が無い")
             corrected[name].add(number)
     if not clauses and not any(corrected.values()):
@@ -246,7 +266,9 @@ def main() -> int:
     )
     parser.add_argument("--review-contract", metavar="契約", help="検収した条件表の絶対パスか、単一条項の本文。")
     parser.add_argument("--originals", type=pathlib.Path, metavar="PATH", help="起動時に明示した保存WI原本一覧の絶対パス。")
-    parser.add_argument("--adoption-head", help="再レビュー不要の修正後、採用または観測引継ぎの前に確かめる完全OID。")
+    parser.add_argument(
+        "--adoption-head", help="再レビュー不要の修正後の完全OID。検証記録だけの補完ならレビュー時と同じ完全OID。"
+    )
     parser.add_argument("--local-fix", nargs=2, metavar=("TABLE", "ROUND"), help="受理した修正の指摘管理表とラウンド。")
     parser.add_argument(
         "--pending-observation", action="store_true", help="採用せず観測へ渡す時に限り、延期・公開後の判定を許す。"
@@ -268,8 +290,8 @@ def main() -> int:
     if args.local_fix or args.adoption_head:
         if not args.local_fix or not args.adoption_head or not args.review_contract:
             parser.error("--local-fixと--adoption-headは条件別判定の検収で一緒に指定する")
-        if not re.fullmatch(_OID, args.adoption_head) or args.adoption_head == args.review_head:
-            parser.error("--adoption-headには初回のレビューHEADと異なる完全OIDを指定する")
+        if not re.fullmatch(_OID, args.adoption_head):
+            parser.error("--adoption-headには完全OIDを指定する")
     try:
         paths, originals = _originals(original_paths, args.originals)
         result = report.read_text(encoding="utf-8")
@@ -302,6 +324,7 @@ def main() -> int:
                     args.adoption_head,
                     conditions,
                     table if args.pending_observation else None,
+                    same_head=args.adoption_head == args.review_head,
                 )
                 if args.local_fix
                 else ({}, set())

@@ -208,7 +208,7 @@ def test_wake_checks_the_existing_receipt_without_sending_again(
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation", "session_environment")
-@pytest.mark.parametrize("mode", ["claim_busy", "accepted", "lost_acceptance", "unreadable"])
+@pytest.mark.parametrize("mode", ["claim_busy", "accepted", "lost_acceptance", "write_failed", "unreadable"])
 async def test_manager_receipt_controls_which_pending_wake_can_be_retried(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
@@ -225,6 +225,15 @@ async def test_manager_receipt_controls_which_pending_wake_can_be_retried(
         fake.end("isolated-worker")
         records = delivery_records.DeliveryRecords.under(checked.supervisor_id, tmp_path)
         monkeypatch.setattr(service_manager, "_delivery_store", records)
+        if mode == "write_failed":
+            write = records._write
+
+            def fail_after_reservation(recipient, marks):
+                if any(isinstance(value, dict) and value.get("mark") == "accepted" for value in marks.values()):
+                    raise OSError("受理直後の台帳更新に失敗した")
+                write(recipient, marks)
+
+            monkeypatch.setattr(records, "_write", fail_after_reservation)
         if mode == "claim_busy":
             _complete(session)
             service_manager.expired_sessions[sid] = manager.SessionResumeState.from_session(session)
@@ -279,6 +288,8 @@ async def test_manager_receipt_controls_which_pending_wake_can_be_retried(
                 service_manager.expired_sessions.pop(sid)
                 session.status = "running"
                 service_manager.sessions[sid] = session
+            elif mode == "write_failed":
+                assert records.known(sid, ident) == "reserved" and backend.send_calls == 1
             else:
                 assert records.known(sid, ident) == "accepted" and backend.send_calls == 1
             if mode == "unreadable":

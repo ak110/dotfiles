@@ -10,8 +10,8 @@ from typing import Any
 import pytest
 
 from agent_toolkit._agents_server import codex as subject
+from agent_toolkit._agents_server import delivery_records, state
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._agents_server import state
 from agent_toolkit._agents_server.codex_protocol import AppServerError
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, install_backend
@@ -171,3 +171,56 @@ async def test_caller_leaving_before_an_accepted_turn_start_settles_accepted(
         assert _delivered(client) == ["保存開始"]
     finally:
         await manager.close()
+
+
+@pytest.mark.parametrize("delivery", ["steered", "not_delivered", "reply_failed"])
+def test_wake_settlement_survives_restart_without_accepting_a_late_result(tmp_path, monkeypatch, delivery):
+
+    records = delivery_records.DeliveryRecords(tmp_path)
+    token = "a" * 32
+    ident = f"root-wake-1-{token}"
+    assert records.reserve(_SESSION, ident, attempt=token) is None
+    assert records.settle(_SESSION, ident, "reply_started", attempt="stale") is None
+    assert records.known(_SESSION, ident) == "reserved"
+
+    def unavailable(*_args):
+        raise OSError("台帳を更新できない")
+
+    if delivery != "reply_failed":
+        monkeypatch.setattr(records, "_write", unavailable)
+    records.settle(_SESSION, ident, delivery, attempt=token)
+    restarted = delivery_records.DeliveryRecords(tmp_path)
+    assert restarted.settle(_SESSION, ident, "not_delivered", attempt="stale") is None
+    assert restarted.settle(_SESSION, ident, "not_delivered", attempt=token) is None
+    receipt = restarted.receipt(_SESSION, ident)
+    assert receipt and receipt["attempt"] == token
+    assert receipt["mark"] == {"steered": "accepted", "not_delivered": "not_delivered", "reply_failed": "unconfirmed"}[delivery]
+    assert restarted.receipt("other", ident) is None
+
+
+@pytest.mark.asyncio
+async def test_wake_stopped_before_admission_leaves_proof(tmp_path):
+
+    manager = server_manager.AgentsServerManager()
+    manager._delivery_store = delivery_records.DeliveryRecords(tmp_path)
+    manager._force_stopping.add(_SESSION)
+    ident = "root-wake-1-" + "b" * 32
+    with pytest.raises(server_manager.ActionableError, match="未配送"):
+        await manager.send_message(_SESSION, prompt="起こす", delivery_id=ident)
+    receipt = delivery_records.DeliveryRecords(tmp_path).receipt(_SESSION, ident)
+    assert receipt and receipt["mark"] == "not_delivered" and receipt["attempt"] == "b" * 32
+
+
+@pytest.mark.asyncio
+async def test_wake_rejected_during_preparation_recovers_without_starting_a_turn(tmp_path, monkeypatch):
+    manager = server_manager.AgentsServerManager()
+    manager._delivery_store = delivery_records.DeliveryRecords(tmp_path)
+    ident = "root-wake-2-" + "c" * 32
+
+    async def interrupted():
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(manager, "_drain_diagnostics", interrupted)
+    with pytest.raises(asyncio.CancelledError):
+        await manager.send_message(_SESSION, prompt="起こす", delivery_id=ident)
+    assert delivery_records.DeliveryRecords(tmp_path).known(_SESSION, ident) == "not_delivered"

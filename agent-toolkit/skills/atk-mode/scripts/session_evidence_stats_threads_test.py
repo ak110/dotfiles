@@ -5,6 +5,7 @@ import pathlib
 
 import pytest
 import session_review_evidence as evidence
+from agent_toolkit._common import display_time
 from agent_toolkit._testing import delegated_threads
 from agent_toolkit._testing.helpers import _write_transcript
 from agent_toolkit._testing.session_evidence_stats_support import _write_rollout
@@ -132,12 +133,12 @@ def test_stats_separates_turn_completion_from_trailing_records(
     thread = events_by_kind(events, "stats-agent-thread")[0]
     assert thread["elapsed_seconds"] == 2 * 3600 + 10 * 60 + 10
     assert thread["turn_elapsed_seconds"] == 10 * 60
-    assert thread["last_turn_completed_at"] == "2026-08-19T00:10:10Z"
+    assert thread["last_turn_completed_at"] == display_time.local_iso("2026-08-19T00:10:10Z")
     assert thread["after_last_turn_seconds"] == 2 * 3600
     rows = {row["agent"]: row for row in events_by_kind(events, "stats-subagent")}
     completed_row = next(row for agent, row in rows.items() if agent.endswith("agent-completed"))
     assert completed_row["turn_elapsed_seconds"] == 60
-    assert completed_row["last_turn_completed_at"] == "2026-08-19T00:01:30Z"
+    assert completed_row["last_turn_completed_at"] == display_time.local_iso("2026-08-19T00:01:30Z")
     assert completed_row["after_last_turn_seconds"] == 0
     unfinished_row = next(row for agent, row in rows.items() if agent.endswith("agent-unfinished"))
     assert "turn_elapsed_seconds" not in unfinished_row
