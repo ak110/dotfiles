@@ -153,3 +153,51 @@ for (const scenario of ["unrequested", "default", "resume", "guarded", "failure"
     expect(events).toEqual(expected[scenario]);
   });
 }
+
+test("完了後の自動終了が許可済みでも、予約した圧縮と再開を行い会話を終えない", async ($, on) => {
+  const launch = "a".repeat(32);
+  mock.env(on, { HOME: "/home/tester", AGENT_TOOLKIT_COMPLETION_LAUNCH_ID: launch });
+  const clock = mock.clock(on);
+  const events: string[] = [];
+  const writes = new Map<string, string>();
+  const id = "f".repeat(32);
+  const source = `ui-request-compact-exit-${id}.txt`;
+  const completion = `/home/tester/.claude/agent-toolkit-function-hooks/completion-exit-${launch}.txt`;
+  on("session.id", () => ({ value: "compact-exit" }));
+  on("tool.register", (_$, e) => ({ value: { tool: e.name } }));
+  on("session.start", (_$, e) => ({ cwd: e.cwd }));
+  on("command.register", (_$, e) => ({ value: { command: e.name } }));
+  on("session.messages", () => ({ value: [] }));
+  on("turn.start", (_$, e) => ({ turnId: e.turnId }));
+  on("turn.complete", () => ({ text: "" }));
+  on("fs.list", () => ({ value: [{ name: source, kind: "file", size: 1, mtimeMs: 0, isLink: false }] }));
+  on("fs.read", (_$, e) => {
+    if (writes.has(e.path)) return { value: writes.get(e.path) ?? "" };
+    if (e.path === completion) return { value: JSON.stringify({ session: "compact-exit", call: "report", status: "approved" }) };
+    return { value: e.path.endsWith(source) ? JSON.stringify({ id, operation: "compact_conversation", input: { resume: true }, expires: 99999999999 }) : "consumed" };
+  });
+  on("fs.write", (_$, e) => { writes.set(e.path, e.text); return { value: undefined }; });
+  on("fs.exists", () => ({ value: true }));
+  on("process.run", () => ({ value: { exitCode: 2, stdout: "", stderr: "", isStdoutTruncated: false, isStderrTruncated: false } }));
+  on("session.surfaces", () => ({ value: ["terminal"] }));
+  on("session.usage", () => ({ value: { startedAt: 0, context: { tokens: 1000, window: 1_000_000, percent: 1 }, rateLimits: [] } }));
+  on("session.compact", () => ({ messages: [{ role: "user", text: "圧縮結果", toolUses: [] }] }));
+  on("command.run", async (_$, e) => {
+    events.push(`command:${e.command}`);
+    if (e.command === "compact") await $.session.compact({ trigger: "manual", messages: [] });
+    return {};
+  });
+  on("prompt.submit", () => { events.push("resume"); return { text: "" }; });
+  on("ui.toast", () => ({ value: undefined }));
+  await $.session.start({ cwd: "/work", surface: null, isInteractive: true });
+  await $.turn.start({ text: "報告して圧縮を予約する", turnId: "report-turn" });
+  await clock.advance(200);
+  writes.delete(completion);
+  const finish = { answer: "", durationMs: 0, isAborted: false, turnId: "report-turn", reason: "answer" as const };
+  await $.turn.complete(finish);
+  await clock.advance(1);
+  expect(events).not.toContain("command:exit");
+  expect(events).toContain("command:compact");
+  expect(events).toContain("resume");
+  expect(writes.get(completion)).toBe("{}");
+});
