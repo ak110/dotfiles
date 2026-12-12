@@ -282,9 +282,12 @@ def cleanup_regenerable(
                 if parent_fd is None:
                     if not entry.is_dir():
                         continue
+                    # WindowsのDirEntry.statではファイルIDが0になり、削除直前の照合に使えない。  # pyfltr: allow-comment
+                    metadata = path.lstat()
                 elif not entry.is_dir(follow_symlinks=False) and not entry.is_symlink():
                     continue
-                metadata = entry.stat(follow_symlinks=False)
+                else:
+                    metadata = entry.stat(follow_symlinks=False)
                 if paths.is_link(metadata):
                     result["retained"].append(
                         {"path": str(path), "reason": "リンク先の所有と再生成指定を確認しない", "retryable": False}
