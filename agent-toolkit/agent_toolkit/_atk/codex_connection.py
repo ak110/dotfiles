@@ -28,7 +28,7 @@ _BARE_KEY = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 def managed() -> bool:
-    return config.connections_configured("codex")
+    return config.connections_managed("codex")
 
 
 def role_of(model_type: str | None) -> str:

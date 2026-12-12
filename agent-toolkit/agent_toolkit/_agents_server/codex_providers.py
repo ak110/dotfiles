@@ -211,6 +211,8 @@ async def select(
                     "Codexのサブスクリプション接続が無いため1巡目では起動せず、他候補を先に試す",
                     scope="launch_engine",
                 )
+            if config_resolution.allocation_kinds("codex") is not None:
+                diagnostics.append(config_resolution.ALLOCATION_DENIAL)
             raise ValueError(
                 "Codexの利用可能な接続がありません。"
                 + "".join(f"{message}。" for message in diagnostics)

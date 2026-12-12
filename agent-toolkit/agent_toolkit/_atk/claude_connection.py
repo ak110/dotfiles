@@ -15,7 +15,7 @@ import pathlib
 from collections.abc import Mapping
 
 from agent_toolkit._atk import config_env, config_resolution, config_settings
-from agent_toolkit._atk.config_resolution import connection_order, connections_configured, payg_budget_status
+from agent_toolkit._atk.config_resolution import connection_order, payg_budget_status
 from agent_toolkit._atk.config_settings import CONNECTION_KINDS
 from agent_toolkit._common import claude_connection as settings
 from agent_toolkit._common import next_action
@@ -64,7 +64,7 @@ class Candidates:
 
 
 def managed() -> bool:
-    return connections_configured("claude")
+    return config_resolution.connections_managed("claude")
 
 
 def _api_env_file(kind: str) -> tuple[str | None, str | None]:
@@ -167,6 +167,8 @@ def candidates(
                 warnings.append(CLI_CREDITS_EXCLUDED)
         elif kind in api_files:
             connections.append(Connection(kind, api_files[kind], isolation))
+    if not connections and config_resolution.allocation_kinds("claude") is not None:
+        diagnostics.append(config_resolution.ALLOCATION_DENIAL)
     return Candidates(tuple(connections), (*warnings, *diagnostics), tuple(warnings), role)
 
 

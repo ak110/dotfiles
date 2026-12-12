@@ -167,6 +167,20 @@ def allocation_kinds(engine: str, snapshot: usage_allocation.Snapshot | None = N
     )
 
 
+ALLOCATION_DENIAL = "期間配分の利用許可にない支払い区分は使わない（`atk config usage --allocation snapshot`で許可を確認する）"
+
+
+def connections_managed(engine: str) -> bool:
+    """接続を切り替えて起動するかを返す。  pyfltr: allow-comment
+
+    接続を設定していなくても、サブスクリプションの許可を外したら閉じるために管理する。
+    """
+    if connections_configured(engine):
+        return True
+    kinds = allocation_kinds(engine)
+    return kinds is not None and "subscription" not in kinds
+
+
 def allocated_stage_candidates(stage: str) -> str | None:
     """保存済みの配分判断が許可の版と一致すれば、その工程の候補を設定値の書式で返す。  pyfltr: allow-comment"""
     snapshot = _allocation_snapshot()

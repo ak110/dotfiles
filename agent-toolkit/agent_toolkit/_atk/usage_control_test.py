@@ -210,3 +210,32 @@ def test_unreadable_permissions_close_the_launch(monkeypatch):
     assert config_resolution.allocation_kinds("codex") == frozenset()
     assert config_resolution.connection_order("codex", "delegate") == ()
     assert config_resolution.allocated_stage_candidates("execute") is None
+
+
+def test_unconfigured_host_stops_only_after_subscription_is_revoked(tmp_path: Path):
+    from agent_toolkit._atk import codex_connection, config_resolution
+
+    _write_config(tmp_path, {})
+    store = _seed()
+    snapshot = usage_control.synchronize(store)
+    assert not codex_connection.managed()
+    (row,) = snapshot.permissions
+    revoked = row.model_copy(update={"account": dataclasses.replace(row.account, subscription=False)})
+    assert store.update_permissions(snapshot.revisions.permission, lambda _: (snapshot.cutover, (revoked,)))
+    assert codex_connection.managed()
+    assert codex_connection.provider_entries("delegate") == ()
+    assert config_resolution.connection_order("codex", "orchestrate") == ()
+
+
+@pytest.mark.parametrize(("kinds", "launch"), [(None, True), (frozenset({"subscription"}), True), (frozenset(), False)])
+def test_claude_without_connection_settings_follows_subscription_permission(tmp_path: Path, monkeypatch, kinds, launch):
+    from agent_toolkit._atk import claude_connection, config_resolution
+
+    _write_config(tmp_path, {})
+    monkeypatch.setattr(config_resolution, "allocation_kinds", lambda _engine, _snapshot=None: kinds)
+    candidates = claude_connection.candidates("delegate")
+    if launch:
+        assert candidates.require_first().kind == "inherit"
+    else:
+        with pytest.raises(ValueError, match="期間配分の利用許可"):
+            candidates.require_first()
