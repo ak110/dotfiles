@@ -419,7 +419,7 @@ async def test_list_rows_place_date_after_host_on_every_screen(screen_harness: _
 _IDENTIFIER_SCREENS = (
     ("/wi-processing-lists", "#screen-plans .file", 2),
     ("/sessions", "#screen-sessions .session-item", 2),
-    ("/process-loop", "#process-loop-status-summary > div:nth-child(4)", 1),
+    ("/process-loop", "#process-loop-status-at .identifier", 1),
     ("/agents", "#agents-hosts .agent-host-heading", 0),
     ("/usage", "#usage-refresh:enabled", 0),
     ("/settings", "#settings-content section", 0),
@@ -434,6 +434,13 @@ async def test_identifiers_are_not_broken_on_any_screen(screen_harness: _ScreenH
     """全画面で、識別子（ホスト名・日時・コマンドなど）が行に収まる長さなら途中で折れない。  pyfltr: allow-comment"""
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
+
+    # pyfltr: allow-comment 稼働状況には古い集計の時だけ日時の識別子が出る。
+    async def stale_status(route: playwright.async_api.Route) -> None:
+        response = await route.fetch()
+        await route.fulfill(response=response, json={**await response.json(), "stale": True})
+
+    await page.route("**/api/process-loop/status", stale_status)
     for path, ready, minimum in _IDENTIFIER_SCREENS:
         await page.goto(screen_harness.base_url + path)
         await page.locator(ready).first.wait_for(state="visible")
@@ -556,7 +563,7 @@ async def test_narrow_session_events_show_dates_when_opened(screen_harness: _Scr
         ("/settings", "#settings-content section", "#settings-app", "#settings-search"),
         ("/usage", "#usage-refresh:enabled", "#usage-workspace", "#usage-refresh"),
         ("/agents", ".agent-host-heading", "#agents-app", ".agent-host-heading"),
-        ("/process-loop", "#process-loop-status-summary > div:nth-child(4)", "#process-loop-app", "#process-loop-log-button"),
+        ("/process-loop", "#process-loop-status-summary > div:nth-child(2)", "#process-loop-app", "#process-loop-log-button"),
     ],
 )
 @pytest.mark.asyncio(loop_scope="session")

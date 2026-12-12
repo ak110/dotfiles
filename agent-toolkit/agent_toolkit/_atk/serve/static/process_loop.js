@@ -45,7 +45,6 @@ const statusAtText = document.getElementById("process-loop-status-at");
 const UNKNOWN = "未確認";
 const SUPERVISOR_STOPPED = "スーパーバイザーの停止";
 const ORCHESTRATOR_STOPPED = "オーケストレーターの停止";
-const amount = value => value == null ? UNKNOWN : `${value}件`;
 let statusPending = false;
 let statusChanged = false;
 let statusAt = null;
@@ -68,8 +67,6 @@ function displayStatus(data) {
   statusSummary.replaceChildren(...statusPairs([
     ["スーパーバイザー", state(data.actions[SUPERVISOR_STOPPED])],
     ["オーケストレーター", state(data.actions[ORCHESTRATOR_STOPPED])],
-    ["稼働中のレーン", data.lanes == null ? UNKNOWN : `${data.lanes}本`],
-    ["採用（通常AWI・30分）", amount(data.windows[0].adopted_regular)],
   ]));
 }
 

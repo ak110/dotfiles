@@ -11,7 +11,6 @@ import pytest
 from agent_toolkit._atk.serve import process_loop_status, retained
 from agent_toolkit._atk.serve.browser_process_loop_test import _SESSIONS, _app, _summary_value, _write_orchestrators
 from agent_toolkit._atk.serve.process_loop_intervene_test import _Launches, _repos
-from agent_toolkit._testing.serve_browser_records_support import _record_lanes
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_app,
     _browser_fixture,
@@ -29,18 +28,9 @@ async def test_status_updates_at_boundary_without_new_utterances(
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     start = 1_796_562_000
     now = start
-    _record_lanes({"lane-1": ()})
+    stopped = False
     monkeypatch.setattr(process_loop_status, "clock", lambda: now)
-    monkeypatch.setattr(process_loop_status, "_merge_names", lambda _ops: frozenset({"merge.md"}))
-
-    def history(_notes: pathlib.Path, stamp: float, *, observations: bool = False):
-        if observations:
-            return {}, {}
-        if stamp > start + 1800:
-            return None
-        return {}, {"regular.md": start - 1, "merge.md": start - 1}
-
-    monkeypatch.setattr(process_loop_status, "_history", history)
+    monkeypatch.setattr(process_loop_status, "_orchestrator_stopped", lambda *_args: stopped)
     expect = playwright.async_api.expect
     app = _app(tmp_path)
     store = retained.for_app(typing.cast(typing.Any, app))
@@ -48,22 +38,18 @@ async def test_status_updates_at_boundary_without_new_utterances(
         await page.clock.install(time=datetime.datetime.fromtimestamp(start, datetime.UTC))
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         status = page.locator("#process-loop-status")
-        adopted = _summary_value(status, "採用（通常AWI・30分）")
+        orchestrator = _summary_value(status, "オーケストレーター")
         stamp = page.locator("#process-loop-status-at")
-        await expect(adopted).to_have_text("1件")
-        await expect(_summary_value(status, "稼働中のレーン")).to_have_text("1本")
+        await expect(orchestrator).to_have_text("稼働中")
         await expect(stamp).to_be_hidden()
         await page.clock.fast_forward(1_801_000)
         await expect(stamp).to_contain_text("前回集計")
         now += 1800
+        stopped = True
         store.request("loop-status")
         await page.clock.fast_forward(11_000)
-        await expect(adopted).to_have_text("0件")
+        await expect(orchestrator).to_have_text("停止")
         await expect(stamp).to_be_hidden()
-        now += 1800
-        store.request("loop-status")
-        await page.clock.fast_forward(11_000)
-        await expect(adopted).to_have_text("未確認")
 
 
 @pytest.mark.cpu_limit(1.0, reason="3幅の概要を描画し、履歴と介入をキーボードで切り替える")
@@ -108,11 +94,12 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
             if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
                 await page.screenshot(path=pathlib.Path(directory) / f"process-loop-overview-{width}.png")
             status = page.locator("#process-loop-status")
-            for label in ("スーパーバイザー", "オーケストレーター", "稼働中のレーン", "採用（通常AWI・30分）"):
+            for label in ("スーパーバイザー", "オーケストレーター"):
                 await expect(_summary_value(status, label)).to_be_in_viewport(ratio=1)
             await expect(status.locator("details")).to_have_count(1)
             await expect(status.locator("summary")).to_have_text("介入")
-            assert not re.search("要打ち手|回答待ちのUWI|期間別実績|マージ用AWI|診断", await status.text_content() or "")
+            excluded = "稼働中のレーン|採用（通常AWI・30分）|要打ち手|回答待ちのUWI|期間別実績|マージ用AWI|診断"
+            assert not re.search(excluded, await status.text_content() or "")
             await select.press("Shift+Tab")
             intervention = page.locator("#process-loop-intervene > summary")
             await expect(intervention).to_be_focused()
