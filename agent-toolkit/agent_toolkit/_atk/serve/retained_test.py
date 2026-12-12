@@ -1,0 +1,167 @@
+"""監視の開始・再接続と画面からの読み取りを分けて確かめる。  pyfltr: allow-comment"""
+
+import asyncio
+import json
+import pathlib
+import typing
+
+import pytest
+import quart
+
+from agent_toolkit._atk.serve import (
+    agent_routes,
+    plans,
+    process_loop_remote,
+    process_loop_status,
+    process_loop_transcript,
+    retained,
+    sessions,
+    settings_routes,
+    usage_routes,
+)
+from agent_toolkit._atk.serve.config import ServeConfig
+from agent_toolkit._atk.serve.plans.remote import RemoteWatcher
+from agent_toolkit._testing.serve_sessions_support import _context
+
+
+@pytest.mark.asyncio
+async def test_reading_all_screens_twice_never_starts_ssh(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+    app = quart.Quart(__name__)
+
+    async def ssh(host, operation, _args):
+        calls.append((host, operation))
+        return json.dumps({"roots": [], "records": {}})
+
+    def snapshot(host, **options):
+        calls.append((host, "usage" if options.get("observe_usage") else "settings"))
+        return {"settings": {}, "usage_display": {"windows": []}}, None
+
+    async def locate(_context, _local):
+        calls.append(("zeta", "locate"))
+        return "zeta"
+
+    async def read(_context, host, operation, args):
+        calls.append((host, operation))
+        if operation == process_loop_remote.STATUS:
+            return {"status": {"at": args["at"], "lanes": 1}}
+        if operation == process_loop_remote.REPORTS:
+            return {"reports": []}
+        return {"events": [], "before": None}
+
+    context = _context(tmp_path, remote_hosts=["zeta", "alpha"], ssh_runner=ssh)
+    monkeypatch.setattr(process_loop_remote, "supervisor_host", locate)
+    monkeypatch.setattr(process_loop_remote, "read", read)
+    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: context.remote_hosts)
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: context.remote_hosts)
+    monkeypatch.setattr(usage_routes, "_display_data", lambda *_args: {"windows": []})
+    agent_routes.register_agent_routes(app, context, None)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    usage_routes.register_usage_routes(app)
+    process_loop_transcript.register(app, context, directory=lambda: tmp_path)
+    process_loop_status.register(app, typing.cast(typing.Any, None), context)
+    store = retained.for_app(app)
+    for source in ("catalog", "local-usage", "rate", "budget", "antigravity"):
+        del store.sources[source]
+
+    await app.startup()
+    try:
+        async with asyncio.timeout(4):
+            while not store.get("loop-log").value or any(sample.value is None for sample in store.samples.values()):
+                await asyncio.sleep(0.01)
+        before = list(calls)
+        for host in context.remote_hosts:
+            assert {"agents-list", "agents-list-all", "settings", "usage"} <= {op for name, op in before if name == host}
+        assert ("zeta", process_loop_remote.TRANSCRIPT) in before
+        client = app.test_client()
+        for _ in range(2):
+            for path in (
+                "usage",
+                "usage/payg-hosts",
+                "usage/payg-budget",
+                "agents/hosts",
+                "process-loop/reports",
+                "process-loop/transcript",
+                "process-loop/status",
+            ):
+                assert (await client.get("/api/" + path)).status_code == 200
+            for host in context.remote_hosts:
+                for path in ("settings", "agents/list"):
+                    assert (await client.get(f"/api/{path}?host={host}")).status_code == 200
+                assert (await client.post("/api/usage/remote", json={"host": host, "force": False})).status_code == 200
+        assert calls == before
+    finally:
+        await app.shutdown()
+    assert not store.samples
+
+
+@pytest.mark.asyncio
+async def test_reconnect_without_a_reader_preserves_the_previous_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = retained.for_app(quart.Quart(__name__))
+    monkeypatch.setattr(retained, "BACKOFF_INITIAL_SEC", 0.01)
+    hosts = ("zeta",)
+    calls = []
+    offline = False
+
+    async def read(host):
+        calls.append(host)
+        if offline:
+            raise ConnectionError("切断")
+        return {"version": len(calls)}
+
+    store.register("usage", read, 300, lambda: hosts)
+    await store.start()
+    try:
+        async with asyncio.timeout(3):
+            sample = store.get("usage", "zeta")
+            while sample.value is None:
+                await asyncio.sleep(0)
+            offline = True
+            store.request("usage")
+            while sample.error is None:
+                await asyncio.sleep(0)
+            assert sample.value == {"version": 1}
+            offline = False
+            while sample.error is not None:
+                await asyncio.sleep(0.01)
+            assert sample.value == {"version": 3}
+            hosts = ("alpha",)
+            await store.configure()
+            while store.get("usage", "alpha").value is None:
+                await asyncio.sleep(0)
+            assert calls == ["zeta", "zeta", "zeta", "alpha"]
+            assert sample.task and sample.task.done()
+            assert ("usage", "zeta") not in store.samples
+    finally:
+        await store.stop()
+
+
+@pytest.mark.asyncio
+async def test_changed_hosts_keep_connections_for_unchanged_hosts(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def stay(_self):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(sessions.RemoteSessionClient, "run", stay)
+    monkeypatch.setattr(RemoteWatcher, "run", stay)
+    app = quart.Quart(__name__)
+    records = app.config["SESSIONS_CONTEXT"] = _context(tmp_path)
+    documents = app.config["PLANS_CONTEXT"] = plans.create_context(root=tmp_path, hostname=records.hostname)
+    store = retained.for_app(app)
+    await app.startup()
+    try:
+        await store.replace_hosts(("zeta", "alpha"))
+        old = [*records.state.tasks, *documents.state.remote_tasks]
+        assert [task.get_name() for task in old] == ["zeta", "alpha"] * 2
+        documents.state.remote_files["alpha"] = []
+        await store.replace_hosts(("beta", "zeta"))
+        assert all(task.done() == (task.get_name() == "alpha") for task in old)
+        assert set(records.state.clients) == set(documents.state.remote_watchers) == {"beta", "zeta"}
+        assert documents.remote_hosts == ["beta", "zeta"]
+        assert "alpha" not in documents.state.remote_files
+    finally:
+        await sessions.stop_remote_clients(records)
+        await plans.stop_remote_watchers(documents)
+        await app.shutdown()

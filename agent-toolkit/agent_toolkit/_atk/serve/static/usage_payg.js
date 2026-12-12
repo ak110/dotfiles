@@ -1,4 +1,4 @@
-import {orderedHosts, BASE_PATH, SERVE_HOST, formatDisplayTime, formatUsd, readWithRetries, recentlyObserved, textWithIdentifiers} from "./common.js";
+import {orderedHosts, SERVE_HOST, formatDisplayTime, formatUsd, recentlyObserved, textWithIdentifiers} from "./common.js";
 import {LegacySettingsError, readBudgetSettings, saveBudgetSetting} from "./settings.js";
 import {createSettingsHostRow, hostLabel} from "./settings_parts.js";
 import {DAY, appendForecast, element, forecast, percent, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
@@ -17,28 +17,16 @@ const cancel = document.getElementById("usage-payg-cancel");
 const budgetStatus = document.getElementById("usage-payg-budget-status");
 const remoteHostStatus = document.getElementById("usage-payg-remote-host-status");
 const remoteEntries = new Map();
-let activeHostListReceived = false;
 let hostListFailed = false;
-let hostListTime;
-let remoteHostsGeneration = 0;
-let budgetGeneration = 0;
-let rateRequest;
 let rate;
 let rateExpiry;
 const budgets = {};
-const budgetTimes = {};
 // pyfltr: allow-comment 自端末の使用額を観測した時刻（秒）。見込みの算出に使う。
 const budgetObservedAt = {};
 let budgetFailures = new Set();
 let budgetLoading = false;
 let editor;
 const savingHosts = new Set();
-
-async function read(path, decode = response => response.json()) {
-  const response = await fetch(BASE_PATH + path, {signal: AbortSignal.timeout(30_000)});
-  if (!response.ok) throw new Error(response.statusText);
-  return decode(response);
-}
 
 function currentRate() {
   return rate?.expiresAt > Date.now() ? rate : null;
@@ -270,38 +258,15 @@ function acceptRemote(entry, data, products, quiet = false) {
   }
 }
 
-async function updateRemote(host, entry, manual) {
-  if (savingHosts.has(host) || entry.pending) return;
-  const generation = ++entry.generation;
-  entry.pending = true;
-  renderPayg();
-  let data;
-  let failure;
-  try {
-    data = await readWithRetries(() => readBudgetSettings(host, {retry: true}), {
-      manual, retryable: error => !(error instanceof LegacySettingsError),
-    });
-  } catch (error) {
-    failure = error;
-  }
-  if (entry.generation !== generation) return;
-  entry.pending = false;
-  entry.legacy = failure instanceof LegacySettingsError;
-  entry.error = entry.legacy ? "" : failure?.message ?? "";
-  acceptRemote(entry, data, Object.keys(engines), !manual && !entry.legacy);
-  renderPayg();
-}
-
-export function updateRemotePaygHosts(hosts, {refresh = false, manual = false} = {}) {
-  if (!refresh && activeHostListReceived) return;
+export function updateRemotePaygHosts(hosts, snapshots) {
   if (hosts === null) {
+    if (remoteEntries.size) return;
     hostListFailed = true;
     renderPayg();
     remoteHostStatus.textContent = "登録済み端末を取得できません。再取得を試してください。";
     return;
   }
   if (!Array.isArray(hosts)) return;
-  if (refresh) activeHostListReceived = true;
   hostListFailed = false;
   remoteHostStatus.textContent = "";
   const names = orderedHosts(hosts).slice(1);
@@ -321,24 +286,17 @@ export function updateRemotePaygHosts(hosts, {refresh = false, manual = false} =
       if (parent.children[index] !== status) parent.insertBefore(status, parent.children[index] ?? null);
     }
   }
-  renderPayg();
-  if (refresh && !document.hidden) {
-    for (const [host, entry] of remoteEntries) void updateRemote(host, entry, manual);
+  for (const [host, entry] of remoteEntries) {
+    if (savingHosts.has(host)) continue;
+    const sample = snapshots?.[host];
+    entry.pending = !sample || sample.pending;
+    if (entry.pending) continue;
+    entry.generation++;
+    entry.legacy = Boolean(sample.legacy);
+    entry.error = entry.legacy ? "" : sample.error ?? "";
+    acceptRemote(entry, sample, Object.keys(engines));
+    if (sample.error) entry.failed = new Set(Object.keys(engines));
   }
-}
-
-async function refreshRemotePaygHosts(manual) {
-  const generation = ++remoteHostsGeneration;
-  let hosts;
-  try {
-    ({hosts} = await readWithRetries(() => read("/api/usage/payg-hosts"), {manual}));
-  } catch {
-    hosts = null;
-  }
-  if (hosts !== null) hostListTime = Date.now();
-  // pyfltr: allow-comment 端末の一覧を最近取得できていれば、自動更新の失敗では知らせず、その一覧のまま各端末の値を更新する。
-  else if (!manual && recentlyObserved(hostListTime)) hosts = [...remoteEntries.keys()];
-  if (generation === remoteHostsGeneration) updateRemotePaygHosts(hosts, {refresh: true, manual});
 }
 
 export function renderPayg() {
@@ -365,70 +323,28 @@ export function renderPayg() {
       }
       else if (entry.pending && !Object.keys(entry.values).length) members.push({host: entry.host});
     }
-    rows.replaceChildren(...accountRows(engine, members));
+    const updated = accountRows(engine, members);
+    for (const [index, row] of updated.entries()) {
+      const previous = rows.children[index];
+      if (!previous) rows.append(row);
+      else if (!previous.isEqualNode(row)) previous.replaceWith(row);
+    }
+    while (rows.children.length > updated.length) rows.lastElementChild.remove();
   }
   budgetStatus.textContent = notices.length ? `${SERVE_HOST}の従量課金の額を取得できません（${notices.join("・")}）。再取得を試してください。` : "";
 }
 
 export function usePaygSnapshot(snapshot, requestedAt) {
-  if (!snapshot) return;
-  for (const engine of Object.keys(engines)) {
-    if (!budgets[engine] && snapshot.budgets?.[engine] && Number.isFinite(snapshot.budget_observed_at?.[engine])) {
-      budgets[engine] = snapshot.budgets[engine];
-      budgetObservedAt[engine] = snapshot.budget_observed_at[engine];
-    }
-  }
-  if (!budgetGeneration) budgetFailures = new Set(snapshot.budget_failures ?? []);
-  if (rate === undefined && snapshot.rate) setRate(rateWithExpiry(snapshot.rate, snapshot.rate_ttl, requestedAt));
-  renderPayg();
-}
-
-function budgetFailed(engine, manual) {
-  if (manual || !recentlyObserved(budgetTimes[engine])) budgetFailures.add(engine);
-}
-
-async function updateBudget(manual) {
-  const generation = ++budgetGeneration;
-  budgetLoading = true;
-  renderPayg();
-  try {
-    const result = await readWithRetries(() => read("/api/usage/payg-budget"), {manual});
-    if (generation !== budgetGeneration) return;
-    budgetFailures = new Set();
+  budgetLoading = !snapshot?.budgets;
+  if (snapshot?.budgets) {
     for (const engine of Object.keys(engines)) {
-      if (result[engine] && Object.keys(result[engine]).length) {
-        budgets[engine] = result[engine];
-        budgetTimes[engine] = Date.now();
-        budgetObservedAt[engine] = budgetTimes[engine] / 1000;
-      } else {
-        budgetFailed(engine, manual);
-      }
+      budgets[engine] = snapshot.budgets[engine];
+      budgetObservedAt[engine] = snapshot.budget_observed_at?.[engine];
     }
-  } catch {
-    if (generation !== budgetGeneration) return;
-    for (const engine of Object.keys(engines)) budgetFailed(engine, manual);
+    budgetFailures = new Set(snapshot.budget_failures ?? []);
   }
-  budgetLoading = false;
+  if (snapshot?.rate) setRate(rateWithExpiry(snapshot.rate, snapshot.rate_ttl, requestedAt));
   renderPayg();
-}
-
-function updateRate() {
-  if (rateRequest) return rateRequest;
-  const requestedAt = Date.now();
-  rateRequest = read("/api/usage/exchange-rate", async response => {
-    const result = await response.json();
-    return rateWithExpiry(result.rate, Number(response.headers.get("X-Atk-Rate-Ttl")), requestedAt);
-  }).then(setRate, () => setRate(null)).finally(() => {
-    rateRequest = undefined;
-    renderPayg();
-  });
-  renderPayg();
-  return rateRequest;
-}
-
-export function updatePayg({manual = false} = {}) {
-  void refreshRemotePaygHosts(manual);
-  return Promise.all([updateBudget(manual), updateRate()]);
 }
 
 function editorStatus(row, message, failed = false) {
@@ -561,7 +477,6 @@ async function saveHost(state, row) {
     renderPayg();
   }
   if (readBack) editorStatus(row, "保存しました。");
-  if (!row.host) void updateBudget(true);
   return {saved: true, readBack};
 }
 

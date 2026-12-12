@@ -201,7 +201,8 @@ async def test_agent_launch_reason_is_not_listed(
         await waiting.locator("summary").press("Space")
         await expect(waiting.locator("details[open] > p")).to_contain_text("利用上限の解除待ち")
         await expect(page.get_by_text("利用上限の解除待ち 1件", exact=True)).to_have_count(0)
-        assert await page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth")
+        scroll, client = await page.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
+        assert scroll <= client
         record_link = root.get_by_role("link", name="child-unavailable (claude)", exact=True)
         for width in (360, 768, 1200):
             await page.set_viewport_size({"width": width, "height": 650})
@@ -557,7 +558,8 @@ async def test_agent_row_values_match_shared_statusline_contract(screen_harness:
             status = row.locator(".agent-status .agent-value")
             if await status.count():
                 assert await _baseline_gap(row.locator(".agent-name"), status) <= 1, (case["id"], width)
-        assert await page.evaluate("document.documentElement.scrollWidth === document.documentElement.clientWidth")
+        scroll, client = await page.evaluate("[document.documentElement.scrollWidth, document.documentElement.clientWidth]")
+        assert scroll <= client
 
 
 @pytest.mark.asyncio(loop_scope="session")

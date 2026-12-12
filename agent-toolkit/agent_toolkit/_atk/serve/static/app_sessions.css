@@ -298,6 +298,7 @@
   font-style: normal;
 }
 #screen-process-loop main {
+  scrollbar-gutter: stable both-edges;
   overflow-anchor: none;
   background: var(--color-surface);
 }
@@ -650,7 +651,7 @@ body[data-screen="agents"] {
   }
   #screen-sessions .session-heading { display: contents; }
   #screen-sessions .session-heading > h2 { flex: 1 1 0; }
-  #session-record-meta { order: 1; flex-basis: 100%; }
+  #session-record-meta { order: 1; flex-basis: 100%; min-block-size: 3lh; }
 }
 :is(#screen-sessions, #screen-process-loop) .event > :is(pre, .event-markdown) {
   border: 0;

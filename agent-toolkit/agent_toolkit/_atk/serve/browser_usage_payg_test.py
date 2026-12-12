@@ -2,13 +2,14 @@ import asyncio
 import datetime
 import json
 import re
+import time
 from collections.abc import Callable
 
 import playwright.async_api
 import pytest
 
 from agent_toolkit._atk import config_screen, usage_refresh
-from agent_toolkit._atk.serve import settings_routes, usage_exchange
+from agent_toolkit._atk.serve import settings_routes, usage_exchange, usage_routes
 from agent_toolkit._common import payg_budget, usage_settings
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _screen_harness_fixture,
@@ -37,6 +38,7 @@ async def test_weekly_payg_budget_display_and_local_save(
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.set_viewport_size({"width": 1440 if has_rate else 390, "height": 900})
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     section = page.get_by_role("region", name="従量課金", exact=True)
     claude_card = section.get_by_role("region", name="Claude", exact=True)
@@ -132,6 +134,7 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     monkeypatch.setattr(settings_routes, "_remote_update", update)
     page = screen_harness.page
     expect = playwright.async_api.expect
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     card = page.locator('[data-payg-engine="claude"]')
     await expect(card).to_contain_text("無制限")
@@ -174,7 +177,8 @@ async def test_weekly_payg_editor_keeps_effective_overrides_and_remote_scope(
     await expect(remote).to_contain_text(re.compile(r"USD\s+60\.00"))
     codex_remote = page.locator(f'[data-payg-engine="codex"] .payg-host-row[data-payg-host="{host}"]')
     await expect(codex_remote).to_contain_text("無制限")
-    await expect(codex_remote).not_to_contain_text(re.compile(r"USD\s+8\.50"))
+    # pyfltr: allow-comment 保存後にホスト全体を再取得するので、同じ取得で更新された別製品の使用額も反映する。
+    await expect(codex_remote).to_contain_text(re.compile(r"USD\s+8\.50"))
     await expect(change).to_be_focused()
     await expect(card.locator(".payg-save-status")).to_contain_text(f"browser-test、{host}")
     assert remote_value == "60"
@@ -225,18 +229,16 @@ async def test_transient_usage_failures_stay_quiet_while_values_are_recent(scree
 
     remote_calls: list[bool] = []
 
-    async def remote(route: playwright.async_api.Route) -> None:
+    async def observation(route: playwright.async_api.Route) -> None:
         remote_calls.append(healthy)
         error = {} if healthy else {"error": "SSH先が時間内に応答しませんでした。"}
-        await route.fulfill(json={"host": "peer", "usage": usage([]), **error})
-
-    async def refresh(route: playwright.async_api.Route) -> None:
-        await route.fulfill(json=usage([] if healthy else ["Codex: 接続できない"]))
+        payload = usage([] if healthy else ["Codex: 接続できない"])
+        payload["remote_usage"] = {"peer": {"usage": usage([]), **error}}
+        await route.fulfill(json=payload)
 
     await page.clock.install(time=start)
-    await page.route("**/api/usage", lambda route: route.fulfill(json=usage([])))
-    await page.route("**/api/usage/refresh", refresh)
-    await page.route("**/api/usage/remote", remote)
+    await page.route("**/api/usage", observation)
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     content = page.locator("#usage-content")
     await expect(content).to_contain_text("Codex（browser-test・peer）")
@@ -261,77 +263,54 @@ async def test_transient_usage_failures_stay_quiet_while_values_are_recent(scree
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_weekly_payg_is_prepared_in_the_background_and_keeps_small_values(screen_harness: _ScreenHarness) -> None:
+async def test_weekly_payg_is_prepared_in_the_background_and_keeps_small_values(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
     page = screen_harness.page
     expect = playwright.async_api.expect
     healthy = False
     calls = []
 
-    async def budget(route: playwright.async_api.Route) -> None:
+    def budget():
         calls.append(healthy)
         if not healthy:
-            await route.fulfill(status=503)
-            return
-        await route.fulfill(
-            json={
-                "claude": {
-                    "budget_usd": 0.008,
-                    "remaining_usd": 0.0068,
-                    "used_usd": 0.0012,
-                    "resets_at": "2026-12-07T00:00:00+09:00",
-                },
-                "codex": {"unlimited": True, "used_usd": 0, "resets_at": "2026-12-07T00:00:00+09:00"},
-            }
-        )
+            return {}
+        return {
+            "claude": {
+                "budget_usd": 0.008,
+                "remaining_usd": 0.0068,
+                "used_usd": 0.0012,
+                "resets_at": "2026-12-07T00:00:00+09:00",
+            },
+            "codex": {"unlimited": True, "used_usd": 0, "resets_at": "2026-12-07T00:00:00+09:00"},
+        }
 
+    monkeypatch.setattr(usage_routes, "_payg_budgets", budget)
     await page.clock.install(time=datetime.datetime(2026, 12, 4, tzinfo=datetime.UTC))
-    await page.route("**/api/usage/payg-budget", budget)
-    await page.route("**/api/usage/exchange-rate", lambda route: route.fulfill(json={"rate": None}))
-    async with page.expect_response("**/api/usage/exchange-rate"):
-        await page.goto(screen_harness.base_url + "/")
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/")
     section = page.get_by_role("region", name="従量課金", exact=True)
     message = page.locator("#usage-payg-budget-status")
-    for attempts, delay in ((1, 1_500), (2, 3_000)):
-        await _until(lambda expected=attempts: len(calls) == expected)
-        await expect(message).to_be_empty()
-        await page.clock.run_for(delay)
     await expect(message).to_contain_text("browser-testの従量課金の額を取得できません")
-    assert calls == [False] * 3, "失敗と示す前に間隔を空けて読み直す"
-
     await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
     await page.go_back()
     await page.go_forward()
-    await expect(section).to_contain_text("browser-testの従量課金の額を取得できません")
-    assert len(calls) == 3, "画面の切替では取得しない"
-    calls.clear()
+    assert calls == [False]
     refresh = page.locator("#usage-refresh")
     healthy = True
-    async with page.expect_response("**/api/usage/exchange-rate"):
-        await refresh.click()
-    await expect(section).to_contain_text(re.compile(r"USD\s+0\.0012"))
+    await refresh.click()
     await expect(section).to_contain_text(re.compile(r"使用率\s*15%\s*USD\s+0\.0012\s*/\s*USD\s+0\.008"))
     await expect(section.get_by_text("次回リセット", exact=True)).to_have_count(2)
     healthy = False
-    async with page.expect_response("**/api/usage/exchange-rate"):
-        await refresh.click()
-    await expect(section).to_contain_text("browser-testの従量課金の額を取得できません")
+    await refresh.click()
+    await expect(message).to_contain_text("browser-testの従量課金の額を取得できません")
     await expect(section).not_to_contain_text("前回")
     await expect(section).to_contain_text(re.compile(r"USD\s+0\.0012"))
-    assert calls == [True, False]
-    assert sum(url.endswith("/api/usage/exchange-rate") for url in screen_harness.requests) == 3
+    assert calls == [False, True, False]
     healthy = True
-    async with page.expect_response("**/api/usage/exchange-rate"):
-        await refresh.click()
+    await refresh.click()
     await expect(message).to_be_empty()
-    healthy = False
-    calls.clear()
-    await page.locator(".app-nav:visible").get_by_role("link", name="ワークアイテム", exact=True).click()
-    await page.clock.run_for(301_000)
-    for attempts, delay in ((1, 1_500), (2, 3_000), (3, 1_000)):
-        await _until(lambda expected=attempts: len(calls) >= expected)
-        await page.clock.run_for(delay)
-    await expect(message).to_be_empty()
-    await expect(section.locator("visible=true")).to_have_count(0)
+    assert not any(url.endswith("/api/usage/exchange-rate") for url in screen_harness.requests)
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -345,8 +324,7 @@ async def test_weekly_payg_uses_passive_snapshot_without_waiting_to_switch(
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: {"jpy_per_usd": 150, "reference_date": "2026-12-02"})
     root = screen_harness.base_url
-    assert (await page.request.get(root + "/api/usage/payg-budget")).ok
-    assert (await page.request.get(root + "/api/usage/exchange-rate")).ok
+    await screen_harness.prepare_values()
     release = asyncio.Event()
 
     async def hold_usage(route: playwright.async_api.Route) -> None:
@@ -386,6 +364,7 @@ async def test_weekly_payg_editor_keeps_focused_input_visible_in_a_short_viewpor
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.set_viewport_size({"width": 360, "height": 225})
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     await page.get_by_role("button", name="Claudeの週予算を変更", exact=True).click()
     dialog = page.get_by_role("dialog", name="Claudeの週予算", exact=True)
@@ -415,24 +394,15 @@ async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
     exchange_requests = 0
     release = asyncio.Event()
 
-    async def exchange(route: playwright.async_api.Route) -> None:
+    async def exchange(_host: str):
         nonlocal exchange_requests
         exchange_requests += 1
         if exchange_requests == 2:
             await release.wait()
-        await route.fulfill(headers={"X-Atk-Rate-Ttl": "8"}, json={"rate": rate})
+        return {"rate": rate, "expires": time.monotonic() + 8}
 
-    async def usage(route: playwright.async_api.Route) -> None:
-        response = await route.fetch()
-        payload = await response.json()
-        payload["payg_snapshot"]["rate_ttl"] = 8
-        await route.fulfill(response=response, json=payload)
-
-    await page.route("**/api/usage/exchange-rate", exchange)
-    if passive:
-        assert (await page.request.get(root + "/api/usage/payg-budget")).ok
-        assert (await page.request.get(root + "/api/usage/exchange-rate")).ok
-        await page.route("**/api/usage", usage)
+    screen_harness.observations.register("rate", exchange, 1800)
+    await screen_harness.prepare_values()
     await page.goto(root + ("/" if passive else "/usage"))
     if passive:
         await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
@@ -462,8 +432,8 @@ async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
         await editor.get_by_role("button", name="キャンセル").click()
         refresh = page.locator("#usage-refresh")
         await refresh.click()
-        await expect(refresh).to_have_attribute("aria-busy", "true")
-        await expect(refresh).to_be_disabled()
+        await _until(lambda: exchange_requests == before + 1)
+        await expect(editor).to_be_hidden()
         release.set()
         await expect(section).to_contain_text("約")
         await expect(refresh).to_be_enabled()
@@ -473,22 +443,22 @@ async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_weekly_payg_keeps_the_failed_engines_last_value(screen_harness: _ScreenHarness) -> None:
+async def test_weekly_payg_keeps_the_failed_engines_last_value(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
     page = screen_harness.page
     expect = playwright.async_api.expect
     stage = 0
 
-    async def budgets(route: playwright.async_api.Route) -> None:
+    def budgets():
         amounts = [(7.5, 3.25), (None, 4.25), (8.5, 4.25)][stage]
-        await route.fulfill(
-            json={
-                engine: {"used_usd": amount} if amount is not None else {}
-                for engine, amount in zip(("claude", "codex"), amounts, strict=True)
-            }
-        )
+        return {
+            engine: {"used_usd": amount} if amount is not None else {}
+            for engine, amount in zip(("claude", "codex"), amounts, strict=True)
+        }
 
-    await page.route("**/api/usage/payg-budget", budgets)
-    await page.route("**/api/usage/exchange-rate", lambda route: route.fulfill(json={"rate": None}))
+    monkeypatch.setattr(usage_routes, "_payg_budgets", budgets)
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     claude = page.locator('[data-payg-engine="claude"]')
     codex = page.locator('[data-payg-engine="codex"]')

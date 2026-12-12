@@ -173,7 +173,7 @@ def register(
     # 画面の部品は遠隔の読み取りを経て本モジュールへ戻るため、登録のときに読む。  pyfltr: allow-comment
     import quart  # pylint: disable=import-outside-toplevel
 
-    from agent_toolkit._atk.serve import process_loop_remote  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve import loop_observations, process_loop_remote  # pylint: disable=import-outside-toplevel
     from agent_toolkit._atk.serve.shell_routes import (  # pylint: disable=import-outside-toplevel
         json_no_store,
         no_store,
@@ -182,6 +182,9 @@ def register(
         with_assistant_html,
     )
     from agent_toolkit._atk.serve.wi_operations import MARKDOWN, WebApiInputError  # pylint: disable=import-outside-toplevel
+
+    store = loop_observations.register(app, context, directory)
+    loop_observations.register_history(store, context)
 
     @app.get("/process-loop")
     async def process_loop_index() -> quart.Response:
@@ -193,11 +196,11 @@ def register(
     @app.get("/api/process-loop/reports")
     async def process_loop_reports() -> quart.Response:
         root = directory()
-        host = await process_loop_remote.supervisor_host(context, await asyncio.to_thread(state_file.is_running, root))
+        host = loop_observations.active(store)
         op = process_loop_remote.REPORTS
         try:
             result = (
-                await process_loop_remote.read(context, host, op, {})
+                store.get("loop-reports").value or {}
                 if host is not None
                 else await asyncio.to_thread(process_loop_remote.payload, op, {}, root)
             )
@@ -223,14 +226,13 @@ def register(
             raise WebApiInputError(f"limitは1から{MAX_PAGE_LIMIT}までで指定してください")
         root = directory()
         running = await asyncio.to_thread(state_file.is_running, root)
-        host = await process_loop_remote.supervisor_host(context, running)
+        host = loop_observations.active(store)
         if before is not None and "host" in arguments and arguments["host"] != (host or ""):
             # pyfltr: allow-comment 古い側の位置は読んだホストの記録の中の位置なので、表示するホストが替わったら空で返す。
             return json_no_store({"events": [], "before": None, "running": running, "host": host})
         if host is not None:
-            arguments = {"before": None if before is None else str(before), "limit": limit}
-            remote = await process_loop_remote.read(context, host, process_loop_remote.TRANSCRIPT, arguments)
-            events, older, running = remote["events"], remote["before"], remote["running"]
+            events, older = loop_observations.page_for(store, before, limit)
+            running = True
         else:
             try:
                 page = await asyncio.to_thread(

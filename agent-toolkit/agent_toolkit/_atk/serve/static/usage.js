@@ -1,7 +1,7 @@
-import {orderedHosts, formatDisplayTime, identifierElement, textWithIdentifiers, valueLabel, recordUpdateSuccess, readWithRetries, recentlyObserved, retryDisplayedRead, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
+import {orderedHosts, formatDisplayTime, identifierElement, textWithIdentifiers, valueLabel, recordUpdateSuccess, recentlyObserved, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {appendForecast, DAY, displayTimeFromSeconds, element, forecast, percent, quotaName, quotaRowTitle, quotaScope, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
-import {initializePayg, renderPayg, usePaygSnapshot, updatePayg, updateRemotePaygHosts} from "./usage_payg.js";
+import {initializePayg, renderPayg, usePaygSnapshot, updateRemotePaygHosts} from "./usage_payg.js";
 import {createSettingsHostRow} from "./settings_parts.js";
 
 const view = document.getElementById("usage-content");
@@ -9,12 +9,10 @@ const refreshButton = document.getElementById("usage-refresh");
 const antigravity = document.getElementById("usage-antigravity");
 const antigravityLoading = document.getElementById("usage-antigravity-loading");
 const antigravityWindows = document.getElementById("usage-antigravity-windows");
-let antigravityPending = false;
-let antigravityData;
+let waitingForUpdate = false;
 const providerNames = {claude: "Claude", codex: "Codex"};
 const providers = Object.keys(providerNames);
 let pending = false;
-let manualPaygPending = false;
 let timer;
 let data;
 
@@ -91,8 +89,7 @@ async function saveAccountSetting(host, engine, accountKey, key, value, statusId
     }
     accountWrites.set(statusId, {message: "保存しました。"});
     accountDrafts.delete(`${engine}:${key}`);
-    if (host) await updateRemoteUsage(host, true);
-    else {
+    if (!host) {
       const updated = await request("/api/usage");
       data = {...updated, refresh_failures: data?.refresh_failures, last_refresh_at: data?.last_refresh_at};
     }
@@ -304,7 +301,10 @@ function render(payload, reportFailure = lastReportFailure) {
     const name = providerNames[engine];
     const sections = new Map();
     for (const entry of entries) {
-      if (!entry.usage) continue;
+      if (!entry.usage) {
+        if (entry.pending) sections.set(`host:${entry.host}`, [{...entry, usage: {windows: []}}]);
+        continue;
+      }
       const account = entry.usage.accounts?.[engine]?.key;
       const key = account ? `account:${account}` : `host:${entry.host}`;
       if (!sections.has(key)) sections.set(key, []);
@@ -322,6 +322,12 @@ function render(payload, reportFailure = lastReportFailure) {
       section.setAttribute("aria-labelledby", heading.id);
       provider.append(heading);
       section.append(provider);
+      if (members[0].pending) {
+        section.setAttribute("aria-busy", "true");
+        section.append(element("p", "取得中…", "secondary-text"));
+        body.append(section);
+        continue;
+      }
       for (const member of members) {
         const failure = member.failure?.(engine);
         if (failure || member.failed?.(engine)) {
@@ -473,37 +479,23 @@ function render(payload, reportFailure = lastReportFailure) {
   if (!focusTarget && view.contains(active) && active.tagName === "A") {
     focusTarget = [...body.querySelectorAll("a")].find(link => link.href === active.href);
   }
-  for (const child of [...view.children]) {
-    if (child !== antigravity) child.remove();
+  const existing = new Map([...view.children].filter(child => child !== antigravity)
+    .map(child => [child.getAttribute("aria-labelledby") || child.querySelector("h3")?.textContent || child.className, child]));
+  let cursor = view.firstElementChild;
+  for (const next of [...body.children]) {
+    const key = next.getAttribute("aria-labelledby") || next.querySelector("h3")?.textContent || next.className;
+    const saved = existing.get(key);
+    existing.delete(key);
+    const node = saved?.isEqualNode(next) ? saved : next;
+    if (node !== cursor) view.insertBefore(node, cursor);
+    if (saved && saved !== node) saved.remove();
+    cursor = node.nextElementSibling;
   }
-  antigravity.before(body);
-  if (focusTarget) {
+  for (const child of existing.values()) child.remove();
+  if (focusTarget?.isConnected) {
     focusTarget.focus({preventScroll: true});
     if (wasVisibleSubmit) focusTarget.scrollIntoView({block: "nearest"});
   }
-}
-
-async function updateRemoteUsage(host, force) {
-  const state = remoteUsage.get(host) ?? {};
-  remoteUsage.set(host, {...state, pending: true});
-  try {
-    const result = await readWithRetries(() => request("/api/usage/remote", {host, force}), {manual: force});
-    remoteUsage.set(host, {usage: result.usage ?? state.usage, error: result.error, pending: false, manual: force});
-  } catch (error) {
-    remoteUsage.set(host, {usage: state.usage, error: error.message || "取得できません。", pending: false, manual: force});
-  }
-  if (data && remoteHostList.includes(host)) render(data);
-}
-
-function useRemoteHosts(payload) {
-  remoteHostList = orderedHosts(payload.payg_remote_hosts).slice(1);
-  for (const [host, cached] of Object.entries(payload.remote_usage ?? {})) {
-    if (!remoteUsage.has(host)) remoteUsage.set(host, {usage: cached.usage, error: cached.error, pending: false});
-  }
-}
-
-function updateRemotes(force) {
-  return Promise.all(remoteHostList.map(host => updateRemoteUsage(host, force)));
 }
 
 async function request(path, body) {
@@ -516,84 +508,44 @@ async function request(path, body) {
 }
 
 async function update(force) {
-  if (pending) return;
+  if (pending) {
+    waitingForUpdate = true;
+    return;
+  }
   pending = true;
-
+  if (!data) document.getElementById("usage-loading").hidden = false;
   renderRefreshButton();
-  const loading = document.getElementById("usage-loading");
-  loading.hidden = Boolean(data);
-  let displayedFailure = false;
-  let remotesStarted = false;
-  const startRemotes = () => {
-    if (remotesStarted) return;
-    remotesStarted = true;
-    void updateRemotes(force);
-  };
-  if (data) startRemotes();
   try {
-    for (const delay of [0, 1500]) {
-      if (delay) await new Promise(resolve => setTimeout(resolve, delay));
-      try {
-        if (!data) {
-          const requestedAt = Date.now();
-          data = await request("/api/usage");
-          usePaygSnapshot(data.payg_snapshot, requestedAt);
-          updateRemotePaygHosts(data.payg_remote_hosts);
-          useRemoteHosts(data);
-          startRemotes();
-          render(data, false);
-          loading.hidden = data.windows.length > 0 || Boolean(data.last_refresh_at);
-          if (!force && data.refresh_due === false) {
-            refreshButton.hidden = false;
-            recordUpdateSuccess("usage", "refresh");
-            return;
-          }
-        }
-        data = await request("/api/usage/refresh", {force: force && !delay});
-        const failed = Boolean(data.refresh_failures?.length);
-        displayedFailure = Boolean(delay) && failed && (force || !quietFailure(data));
-        render(data, displayedFailure);
-        if (!failed) {
-          refreshButton.hidden = false;
-          recordUpdateSuccess("usage", "refresh");
-          return;
-        }
-      } catch {
-        // pyfltr: allow-comment 前回の値は次の取得が成功するまで表示する。
-      }
+    const requestedAt = Date.now();
+    const next = force ? await request("/api/usage/refresh", {force: true}) : await request("/api/usage");
+    remoteHostList = orderedHosts(next.payg_remote_hosts).slice(1);
+    remoteUsage.clear();
+    for (const [host, sample] of Object.entries(next.remote_usage ?? {})) remoteUsage.set(host, sample);
+    updateRemotePaygHosts(next.payg_remote_hosts, next.remote_budgets);
+    usePaygSnapshot(next.payg_snapshot, requestedAt);
+    if (next.antigravity && JSON.stringify(next.antigravity) !== JSON.stringify(data?.antigravity)) {
+      renderAntigravity(next.antigravity);
     }
-    if (!force && quietFailure(data)) {
-      refreshButton.hidden = false;
-      retryDisplayedRead("usage", "refresh", () => update(false));
-      return;
+    data = next;
+    const failed = Boolean(data.refresh_failures?.length) && (data.manual || !quietFailure(data));
+    render(data, failed);
+    if (failed) {
+      setDisplayedReadError("usage", "refresh", "利用枠を取得できません。", () => update(false), retryFromNotice);
+    } else {
+      recordUpdateSuccess("usage", "refresh");
     }
-    if (data) {
-      if (!displayedFailure) render(data, true);
-    }
-    refreshButton.hidden = true;
+    refreshButton.style.visibility = failed && !data.refreshing ? "hidden" : "";
+  } catch {
     setDisplayedReadError("usage", "refresh", "利用枠を取得できません。", () => update(false), retryFromNotice);
   } finally {
     pending = false;
     renderRefreshButton();
-    loading.hidden = true;
-  }
-}
-
-async function updateAntigravity(force) {
-  if (antigravityPending) return;
-  antigravityPending = true;
-  if (!antigravity.hidden) {
-    antigravityLoading.hidden = false;
-  }
-  try {
-    const result = await request("/api/usage/antigravity", {force});
-    renderAntigravity(result);
-    antigravityData = result;
-  } catch {
-    if (antigravityData) renderAntigravity(antigravityData);
-  } finally {
-    antigravityPending = false;
-    antigravityLoading.hidden = true;
+    document.getElementById("usage-loading").hidden = true;
+    antigravityLoading.hidden = !data?.antigravity_refreshing;
+    if (waitingForUpdate) {
+      waitingForUpdate = false;
+      void update(false);
+    }
   }
 }
 
@@ -647,57 +599,39 @@ function renderAntigravity(result) {
   antigravity.hidden = !groups.size;
 }
 
-function updateProviders(force) {
-  void updateAntigravity(force);
-  return update(force);
-}
-
 function retryFromNotice() {
   return runUpdateRetry("usage", refreshProviders);
 }
 
-const REFRESH_MS = 300_000;
-let paygUpdatedAt = -Infinity;
-// pyfltr: allow-comment 利用枠を表示していない間も更新し、画面を切り替えた時に取得を待たせない。タブへ戻った時は間隔を過ぎた時だけ取り直す。
-function updateBackgroundPayg() {
-  paygUpdatedAt = Date.now();
-  void updatePayg();
-}
-
 function renderRefreshButton() {
-  const busy = pending || manualPaygPending;
-  if (busy) refreshButton.setAttribute("aria-disabled", "true");
-  else refreshButton.removeAttribute("aria-disabled");
+  const busy = pending || Boolean(data?.refreshing);
+  refreshButton.setAttribute("aria-disabled", String(busy));
   refreshButton.setAttribute("aria-busy", String(busy));
   refreshButton.classList.toggle("is-pending", busy);
 }
 
-async function refreshProviders() {
-  if (pending || manualPaygPending) return;
-  manualPaygPending = true;
-  renderRefreshButton();
-  try {
-    paygUpdatedAt = Date.now();
-    await Promise.all([updateProviders(true), updatePayg({manual: true})]);
-  } finally {
-    manualPaygPending = false;
-    renderRefreshButton();
-  }
+function refreshProviders() {
+  if (!pending && !data?.refreshing) return update(true);
 }
 
 function visibility() {
   clearInterval(timer);
   if (document.hidden) return;
-  updateProviders(false);
-  if (Date.now() - paygUpdatedAt >= REFRESH_MS) updateBackgroundPayg();
-  timer = setInterval(() => {
-    updateProviders(false);
-    updateBackgroundPayg();
-  }, REFRESH_MS);
+  void update(false);
+  timer = setInterval(() => void update(false), 300_000);
 }
 
 registerScreen("usage", {init: () => {
   initializePayg();
+  let scheduled = false;
+  document.addEventListener("atk-observation", ({detail}) => {
+    if (scheduled || document.hidden || !["resync", "hosts", "local-usage", "usage", "settings", "budget", "antigravity", "rate"].includes(detail.kind)) return;
+    scheduled = true;
+    requestAnimationFrame(() => {
+      scheduled = false;
+      void update(false);
+    });
+  });
   refreshButton.addEventListener("click", refreshProviders);
   document.addEventListener("visibilitychange", visibility);
   document.addEventListener("atk-screen-change", event => {

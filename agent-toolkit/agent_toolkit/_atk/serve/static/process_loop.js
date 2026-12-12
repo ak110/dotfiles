@@ -47,6 +47,7 @@ const SUPERVISOR_STOPPED = "スーパーバイザーの停止";
 const ORCHESTRATOR_STOPPED = "オーケストレーターの停止";
 const amount = value => value == null ? UNKNOWN : `${value}件`;
 let statusPending = false;
+let statusChanged = false;
 let statusAt = null;
 let sampleTime = null;
 
@@ -157,13 +158,14 @@ async function refreshStatus() {
     const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/status`);
     if (!response.ok) throw new Error(`オーケストレーターの状況を取得できません（HTTP ${response.status}）。`);
     const data = await response.json();
-    if (`${data.at}:${data.host}` !== statusAt) {
+    const key = JSON.stringify(data);
+    if (key !== statusAt) {
       displayStatus(data);
       sampleTime = data.at * 1000;
-      statusAt = `${data.at}:${data.host}`;
+      statusAt = key;
     }
     // pyfltr: allow-comment 状況欄が示すホストが替わり発話のホストと違えば、読み込み中の旧ホストの応答を待たずに発話を読み直す。
-    showSampleTime(false);
+    showSampleTime(data.stale);
     const host = data.host ?? "";
     const previous = wantedHost;
     wantedHost = host;
@@ -180,6 +182,10 @@ async function refreshStatus() {
     setDisplayedReadError(SCREEN, "status", error.message, refreshStatus);
   } finally {
     statusPending = false;
+    if (statusChanged) {
+      statusChanged = false;
+      void refreshStatus();
+    }
   }
 }
 
@@ -430,4 +436,12 @@ setInterval(() => {
   if (document.body.dataset.screen === SCREEN || Date.now() - updatedAt >= BACKGROUND_REFRESH_MS) update();
 }, REFRESH_MS);
 
+document.addEventListener("atk-observation", ({detail}) => {
+  if (detail.kind === "loop-log") void refresh();
+  if (detail.kind === "loop-reports") void refreshReports(wantedHost);
+  if (detail.kind === "loop-status") {
+    if (statusPending) statusChanged = true;
+    else void refreshStatus();
+  }
+});
 registerScreen(SCREEN, {init: update});

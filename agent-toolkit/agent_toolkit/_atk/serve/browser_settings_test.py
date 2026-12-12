@@ -15,7 +15,7 @@ from agent_toolkit._atk import (
     config_usage,
     usage_refresh,
 )
-from agent_toolkit._atk.serve import settings_routes
+from agent_toolkit._atk.serve import agent_routes, plans, sessions, settings_routes
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _screen_harness_fixture,
     _ScreenHarness,
@@ -296,6 +296,13 @@ async def test_settings_save_notice_is_visible_at_bottom_of_narrow_screen(
 async def test_settings_temporary_repository_and_array_operations(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    async def agents(*_args):
+        return {"roots": [], "records": {}}
+
+    monkeypatch.setattr(agent_routes, "_remote_call", agents)
+    monkeypatch.setattr(plans, "start_remote_watchers", lambda _documents: None)
+    monkeypatch.setattr(sessions, "start_remote_clients", lambda _records: None)
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", lambda *_args, **_kwargs: ({"settings": {}}, None))
     page = screen_harness.page
     await page.goto(screen_harness.base_url + "/settings")
 
@@ -439,6 +446,7 @@ async def test_closed_items_are_one_line_and_descriptions_are_hidden(
     _remotes(tmp_path, monkeypatch, ("alpha",))
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/settings")
     expect = playwright.async_api.expect
     await expect(page.locator('[data-setting="serve_host"] [data-host="alpha"] input')).to_have_count(1)

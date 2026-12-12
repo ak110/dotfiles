@@ -3,11 +3,12 @@ import json
 import os
 import pathlib
 import re
+import typing
 
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk.serve import process_loop_status
+from agent_toolkit._atk.serve import process_loop_status, retained
 from agent_toolkit._atk.serve.browser_process_loop_test import _SESSIONS, _app, _summary_value, _write_orchestrators
 from agent_toolkit._atk.serve.process_loop_intervene_test import _Launches, _repos
 from agent_toolkit._testing.serve_browser_records_support import _record_lanes
@@ -41,7 +42,9 @@ async def test_status_updates_at_boundary_without_new_utterances(
 
     monkeypatch.setattr(process_loop_status, "_history", history)
     expect = playwright.async_api.expect
-    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+    app = _app(tmp_path)
+    store = retained.for_app(typing.cast(typing.Any, app))
+    async with _serve(app, browser) as (_context, page, port):
         await page.clock.install(time=datetime.datetime.fromtimestamp(start, datetime.UTC))
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         status = page.locator("#process-loop-status")
@@ -53,10 +56,12 @@ async def test_status_updates_at_boundary_without_new_utterances(
         await page.clock.fast_forward(1_801_000)
         await expect(stamp).to_contain_text("前回集計")
         now += 1800
+        store.request("loop-status")
         await page.clock.fast_forward(11_000)
         await expect(adopted).to_have_text("0件")
         await expect(stamp).to_be_hidden()
         now += 1800
+        store.request("loop-status")
         await page.clock.fast_forward(11_000)
         await expect(adopted).to_have_text("未確認")
 

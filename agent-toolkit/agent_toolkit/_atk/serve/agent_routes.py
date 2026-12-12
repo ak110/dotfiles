@@ -1,9 +1,11 @@
 import asyncio
+import copy
 import typing
 from collections.abc import Callable
 
 import quart
 
+from agent_toolkit._atk.serve import retained
 from agent_toolkit._atk.serve.agent_records import AgentRecordIndex, TitleCache, agent_ids, single_record
 from agent_toolkit._atk.serve.sessions_models import SessionsContext
 from agent_toolkit._atk.serve.sessions_remote import _remote_call, is_safe_remote_record_path
@@ -40,6 +42,19 @@ def _empty_listing(_include_terminated: bool) -> list[dict[str, typing.Any]]:
 
 
 def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: AgentListing | None) -> None:
+    observations = retained.for_app(app)
+
+    def register_listing(op: str) -> None:
+        async def sample(host: str) -> dict[str, typing.Any]:
+            result = await _remote_call(context, host, op, {})
+            if not isinstance(result.get("roots"), list):
+                raise ValueError("一覧の形式が不正です")
+            return result
+
+        observations.register(op, sample, 10, lambda: context.remote_hosts)
+
+    register_listing("agents-list")
+    register_listing("agents-list-all")
     failures: dict[str, str] = {}
     record_index = AgentRecordIndex()
     titles = TitleCache()
@@ -79,10 +94,11 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
         else:
             op = "agents-list-all" if include_terminated == "1" else "agents-list"
             try:
-                payload = await _remote_call(context, host, op, {})
-                roots = payload["roots"]
-                if not isinstance(roots, list):
-                    raise ValueError("一覧の形式が不正です")
+                entry = observations.get(op, host)
+                if entry.value is None:
+                    raise entry.error or ConnectionError("エージェント一覧を取得中です")
+                payload = entry.value
+                roots = copy.deepcopy(payload["roots"])
             except Exception as error:  # noqa: BLE001  # リモート読取の失敗を分類して応答へ変換する
                 response = read_error_response(error)
                 kind = response.headers["X-Atk-Read-Failure"]

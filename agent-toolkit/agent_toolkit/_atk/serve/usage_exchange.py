@@ -4,6 +4,8 @@ import xml.etree.ElementTree as ET
 
 import requests
 
+from agent_toolkit._atk import usage_refresh
+
 _DAILY_RATES_URL = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
 _MAX_RESPONSE_BYTES = 64 * 1024
 
@@ -28,6 +30,8 @@ def parse_daily_rate(payload: bytes) -> dict[str, str | float]:
 
 
 def fetch_daily_rate() -> dict[str, str | float] | None:
+    if usage_refresh.refresh_disabled():
+        return None
     try:
         with requests.Session() as session:
             session.trust_env = False

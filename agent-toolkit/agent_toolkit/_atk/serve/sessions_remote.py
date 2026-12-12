@@ -138,6 +138,8 @@ class RemoteSessionClient:
                 self._connected = True
                 self._backoff = BACKOFF_INITIAL_SEC
                 await self._set_status("connected")
+                if self.state.record_changed is not None:
+                    self.state.record_changed(self.host)
                 continue
             if event.get("type") == "response":
                 self._resolve_response(event)

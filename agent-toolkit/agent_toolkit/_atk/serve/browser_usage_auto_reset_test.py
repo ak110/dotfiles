@@ -66,6 +66,7 @@ async def test_codex_auto_reset_can_be_turned_on_without_reset_stock(
 ) -> None:
     _observe_codex(time.time(), stock)
     _serve_local_only(monkeypatch)
+    await screen_harness.prepare_values()
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.set_viewport_size({"width": width, "height": 900})

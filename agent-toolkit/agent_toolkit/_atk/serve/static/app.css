@@ -95,7 +95,8 @@
 }
 
 html, body { height: 100%; }
-:where(html, .screen main, .pane-sidebar, .review-scroll, .dialog-body, .wi-screen-scroll,
+html:has(body[data-screen="agents"]) { overflow-y: scroll; scrollbar-gutter: stable; }
+:where(.screen main, .pane-sidebar, .review-scroll, .dialog-body, .wi-screen-scroll,
        dialog.detail-dialog, .process-loop-overlay, .event > pre) {
   scrollbar-gutter: stable;
 }
