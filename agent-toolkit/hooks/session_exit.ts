@@ -36,14 +36,14 @@ function isMissing(error: unknown): boolean {
   return String(error).includes("ENOENT");
 }
 
-async function completionPath($: EngineInterface): Promise<string | undefined> {
+export async function completionPath($: EngineInterface): Promise<string | undefined> {
   const launch = await $.env.get("AGENT_TOOLKIT_COMPLETION_LAUNCH_ID");
   if (!launch || !/^[0-9a-f]{32}$/.test(launch)) return undefined;
   const base = await statePath($, launch, "request");
   return base?.replace(/request-([^/]+)$/, "completion-exit-$1");
 }
 
-async function cancelCompletion($: EngineInterface, path: string | undefined): Promise<void> {
+export async function cancelCompletion($: EngineInterface, path: string | undefined): Promise<void> {
   if (path && await $.fs.exists(path)) await $.fs.write(path, "{}");
 }
 
@@ -60,6 +60,8 @@ async function completeAndExit(
     const terminalOnly = surfaces.includes("terminal") && surfaces.every((surface) => surface === "terminal");
     if (aborted || state.status !== "approved" || !terminalOnly ||
         Object.keys((await $.state.get({ plugin: "agent-toolkit", key: "backgroundWaits" })).value ?? {}).length > 0 ||
+        // 圧縮の予約は会話を続ける意思なので終了しない。圧縮の開始前の取り消しは compact_conversation.ts が行う。pyfltr: allow-comment
+        (await $.state.get({ plugin: "agent-toolkit", key: "compactRequested" })).value ||
         await $.fs.read(path) !== raw || !unchanged()) {
       await cancelCompletion($, path);
       return;
