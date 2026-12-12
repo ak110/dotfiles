@@ -178,8 +178,8 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
 3. `<sandbox> run <S> config-after atk config get session_review_auto_start`を実行する。
    `false`が出る。
 4. `<sandbox> run <S> config-info atk info`の`設定ファイル:`の行のファイルに`"session_review_auto_start": "false"`が保存されている（値は文字列で保存される）。
-5. アカウントごとの設定（`codex_fast_mode`など）は端末の値として保存できない。
-   `<sandbox> run <S> config-account atk config set codex_fast_mode true`は終了2で、`--account current`か利用枠画面を案内する。
+5. アカウントごとの設定（`codex_auto_reset`など）は端末の値として保存できない。
+   `<sandbox> run <S> config-account atk config set codex_auto_reset true`は終了2で、`--account current`か利用枠画面を案内する。
 
 ### 誤りやすい点と対象外
 
