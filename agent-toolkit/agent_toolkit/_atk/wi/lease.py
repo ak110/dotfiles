@@ -874,7 +874,7 @@ def reconcile(
         details = "、".join(f"{name}（{reason}）" for name, reason in result.released)
         _outcome.report_warning(
             f"所有者が終わった{len(result.released)}件をprocessingからinboxへ戻した: {details}",
-            next_action="経緯は`atk wi show <WI> --history`で確認する。作業を続ける場合は`atk wi start-processing`で着手し直す",
+            next_action="`atk wi show <WI> --history`で確認し、続けるなら`atk wi start-processing <WI>`で再着手してください",
         )
     return result
 
