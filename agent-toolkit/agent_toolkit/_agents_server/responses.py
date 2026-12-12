@@ -79,15 +79,6 @@ RUNNING_STOP_NEXT_ACTION = "中断が必要なら先に`kill`を発行し、終�
 _START_FAILED_NEXT_ACTION = "`atk agents wait`で終了時の結果の`error`を受領し、その案内に従う"
 
 
-UNCONFIRMED_REPLY_NEXT_ACTION = (
-    "同じIDでも別IDでも送り直さない。"
-    "`agent-toolkit:delegate/SKILL.md`「追送の配送が未確定の場合」に従い、受信側の記録から当該指示の受理の根拠を照合する。"
-    "根拠が不足する間は保留し、`atk agents wait`で正式な終了または失敗を受けたら再確認する。"
-    "`show`で担当の状態を確かめ、書き込みの解放と受理の根拠を照合して後任の要否を判断する。"
-    "停止後に本文が見つからないだけでは未配送としない"
-)
-
-
 REPLY_NEXT_ACTIONS = {
     "reply_handoff_required": (
         "前任には未配送。handoff_fromとhandoff_record_onlyに元の入力をpromptとして添えて後任を起動し、"
@@ -99,7 +90,7 @@ REPLY_NEXT_ACTIONS = {
     ),
     "reply_failed": "新しいturnを開始できなかった。`atk agents wait`で終了時の結果を受領して原因を確かめてから次の操作を選ぶ",
     "reply_duplicate": "同じ配送IDの指示は受理済みのため配送していない。再送せず、`atk agents wait`で結果を受け取る",
-    "reply_ambiguous": f"turnの開始を確定できなかった。{UNCONFIRMED_REPLY_NEXT_ACTION}",
+    "reply_ambiguous": f"turnの開始を確定できなかった。{delivery_class.UNCONFIRMED_REPLY_NEXT_ACTION}",
 }
 
 

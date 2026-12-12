@@ -8,8 +8,8 @@ import pathlib
 from typing import TYPE_CHECKING, Any, cast
 
 from agent_toolkit._agents_server import service_transport, service_wire
+from agent_toolkit._common import delivery_class
 from agent_toolkit._common.next_action import ActionableError
-lazy from agent_toolkit._agents_server.responses import UNCONFIRMED_REPLY_NEXT_ACTION
 lazy from agent_toolkit._agents_server.session_errors import DelegateBackendError
 
 if TYPE_CHECKING:
@@ -117,7 +117,9 @@ async def forward_tool_call(target: dict, operation: str, params: CallToolReques
         status = "所有元での操作の成否" if recovering_owner else "追送の配送成否" if sending else "停止の成否"
         raise ActionableError(
             f"{status}は未確定です: {type(error).__name__}: {error}",
-            next_action=UNCONFIRMED_REPLY_NEXT_ACTION if sending else "同じ操作を再送せず、`show`で成否を確かめる",
+            next_action=delivery_class.UNCONFIRMED_REPLY_NEXT_ACTION
+            if sending
+            else "同じ操作を再送せず、`show`で成否を確かめる",
         ) from error
 
 

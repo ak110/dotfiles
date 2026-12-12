@@ -14,6 +14,13 @@ REJECTED = "rejected"
 """この会話へは同じ内容では送れない（再開不能か入力の不備）。  pyfltr: allow-comment"""
 UNDETERMINED = "undetermined"
 """配送されたか不明。確かめてから判断する。  pyfltr: allow-comment"""
+UNCONFIRMED_REPLY_NEXT_ACTION = (
+    "同じIDでも別IDでも送り直さない。"
+    "`agent-toolkit:delegate/SKILL.md`「追送の配送が未確定の場合」に従い、受信側の記録から当該指示の受理の根拠を照合する。"
+    "根拠が不足する間は保留し、`atk agents wait`で正式な終了または失敗を受けたら再確認する。"
+    "`show`で担当の状態を確かめ、書き込みの解放と受理の根拠を照合して後任の要否を判断する。"
+    "停止後に本文が見つからないだけでは未配送としない"
+)
 VALUES = frozenset({RESENDABLE, REJECTED, UNDETERMINED})
 _ATTRIBUTE = "delivery_class"
 
