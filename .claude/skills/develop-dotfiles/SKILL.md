@@ -108,6 +108,8 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
    PyPIの名前解決に失敗し、許可されたローカルキャッシュ（`pyproject.toml`の`[tool.uv] sources`のGitHubのタグの依存を含む）が使えるときだけ`UV_OFFLINE=1 make sync`を試し、後続のuvにも同じ値を渡す。
    同期できなければ依存する検証を未実施とする。
    Makeの外からuvを起動するときも、この専用環境を使うことを確かめる。
+   公開CIの失敗を試行用worktreeで再現するときは、試行のルートで同期前に `export UV_PROJECT_ENVIRONMENT="$PWD/.venv"` とし、`make sync` が成功したら同じシェルで検査する。
+   この一連の操作はサブシェルに閉じ、子コマンドでも同期先を変えない（例は`.claude/skills/develop-dotfiles/references/worktree.md`）。
 4. 変更した`atk`を動かす担当とその委譲先・入れ子の操作へ、対象worktreeの`agent-toolkit/scripts/atk`の絶対パスを渡し、`info`のrootで照合する。
    `agents_server`を直接動かすときは親子とも通常の世代登録簿と分ける（解決順と環境変数は`.claude/skills/develop-dotfiles/references/worktree.md`）。
 5. プロセス終了後にrun-commandsの`finish`で回収し、変更・合成コミットを捨てるときだけ`--discard`を使う。
