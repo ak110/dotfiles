@@ -36,7 +36,7 @@ state: inbox
 
 
 def _read(out: str) -> dict:
-    match = re.search(r"次の判断前に(.+?\.json)とagent-toolkit", out)
+    match = re.search(r"次の判断前に(.+?\.json)と`agent-toolkit", out)
     assert match, out
     return json.loads(pathlib.Path(match[1]).read_text(encoding="utf-8"))
 

@@ -664,7 +664,7 @@ ASSEMBLY: dict[str, str] = {
 
 PROVISIONAL_CHANGES = (
     "AWIの先行適用（追加{added}・置換{changed}・解除{removed}）。"
-    "次の判断前に{path}とagent-toolkit:work-contractの「先行適用」を読み、同じ出所の旧判断を外してください。"
+    "次の判断前に{path}と`agent-toolkit:work-contract`の「先行適用」を読み、同じ出所の旧判断を外してください。"
     "認可や必須の確認は変わりません。"
 )
-PROVISIONAL_UNAVAILABLE = "AWIの先行適用を照合できません。旧判断を保留し、private-notesの同期と配布版を確認してください。"
+PROVISIONAL_UNAVAILABLE = "AWIの先行適用を照合できません。旧判断を保留し、`private-notes`の同期と配布版を確認してください。"
