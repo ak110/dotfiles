@@ -5,7 +5,7 @@
 未保存の原稿の保存、未処理の是正の解消、完了報告の書式・送達と自動終了の要点を届ける。
 手順書を開かずに報告を書いて終える会話（2026年11月30日の2件、12月6日の`add-awi-by-user`）で、残りの工程へ届かせるためである。
 
-ユーザーが明示の起動で作業を名指しした会話に限り、`process-wi`・`process-loop`の自律処理、
+対象の作業を選んだ会話に限り、`process-wi`・`process-loop`の自律処理、
 他の作業、作業を判定できない会話では出さない。
 巡回中の保存を終了へ導くと、`process-loop`の終了条件と衝突するためである。
 中止の後始末や途中の保存でも同じ操作を使うため、文面は完了で終える場合に限る条件付きにする。
@@ -29,7 +29,7 @@ lazy from agent_toolkit._hooks.background_tasks_launches import is_background_ba
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.notice import NoticeText, stage_delivery
 lazy from agent_toolkit._hooks.notice_render import completion_guidance
-lazy from agent_toolkit._hooks.termination_evidence_state import named_work
+lazy from agent_toolkit._hooks.termination_evidence_state import active_work
 
 _IMPLEMENT = "implement"
 _SAVING_WORKS = frozenset({"add-awi-by-user", "process-user-comments"})
@@ -123,7 +123,7 @@ def notice_body(payload: dict, session_id: str, tool_name: str, tool_input: dict
     state = session_state.read_state(session_id)
     if state.get(session_state.PROCESS_WI_STATE_KEY):
         return None
-    work = named_work(state, session_id)
+    work = active_work(state, session_id)
     if work == _IMPLEMENT:
         released = _released_merge_awis(command)
         if not released:

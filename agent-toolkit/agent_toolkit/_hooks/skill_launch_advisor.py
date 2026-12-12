@@ -246,9 +246,9 @@ def intake_notice(payload: dict, tool_name: str, tool_input: dict, session_id: s
     ):
         return ""
     state = read_state(session_id)
-    if termination_evidence_state.named_work(state, session_id) != _WORK:
+    if termination_evidence_state.active_work(state, session_id) != _WORK:
         return ""
-    origin = termination_evidence_state.named_work_origin(state, session_id)
+    origin = termination_evidence_state.active_work_origin(state, session_id)
     if intake_edit.intake_request_started(session_id, origin):
         return ""
     if not _claim(session_id, "intake", json.dumps(origin)):

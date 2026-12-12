@@ -9,7 +9,14 @@ lazy import argparse
 lazy from typing import Any
 
 lazy from agent_toolkit._atk.wi import uwi_scan
-lazy from agent_toolkit._common import agents_server_tools, automated_prompt, next_action, runtime_inserted, session_state
+lazy from agent_toolkit._common import (
+    agents_server_tools,
+    automated_prompt,
+    delegated_session,
+    next_action,
+    runtime_inserted,
+    session_state,
+)
 lazy from agent_toolkit._hooks import agent_id
 lazy from agent_toolkit._hooks.background_tasks_launches import is_background_bash_response
 lazy from agent_toolkit._hooks.termination_evidence_decisions import record_decision
@@ -90,6 +97,9 @@ def observe_user(payload_text: str, *, named_work: str | None = None) -> None:
                 data[NAMED_WORK_ORIGIN_KEY] = {"transcript_path": path, "offset": offset}
             else:
                 data.pop(NAMED_WORK_ORIGIN_KEY, None)
+            current = _current_work(data)
+            if current is None or current[1]["reference"] != data["last_human_input"]:
+                _new_work(data, data["last_human_input"])
         _compact(data)
         return state
 
@@ -195,19 +205,19 @@ def main(argv: list[str] | None = None) -> int:
         "--decision-file",
         type=pathlib.Path,
         metavar="PATH",
-        help="判断記録のJSONオブジェクトを保存したファイルのパス（JSON文字列そのものは受け取らない）",
+        help="判断記録のJSONファイルのパス。目的から選ぶときはsession_id、input_id、action=start、entry、reasonを指定する",
     )
     operation.add_argument(
         "--context",
         action="store_true",
-        help="現在のClaude Codeメインの会話・作業の識別子と、観測済みなら人間入力をJSONで取得する",
+        help="現在のClaude Code・Codexメインの会話・作業の識別子と、観測済みなら人間入力をJSONで取得する",
     )
     args = parser.parse_args(argv)
     try:
         if args.context:
-            session_id = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+            session_id = delegated_session.current_conversation_session_id(os.environ)
             if not session_id or not agent_id.is_main_agent_context({}):
-                raise ValueError("--contextは現在のClaude Codeメインで実行する")
+                raise ValueError("--contextは現在のClaude Code・Codexメインで実行する")
 
             def synchronize(state: dict[str, Any]) -> dict[str, Any] | None:
 
@@ -234,6 +244,11 @@ def main(argv: list[str] | None = None) -> int:
             work_id = current[0] if current is not None and _last_decision(current[1]) not in {"cancel", "replace"} else None
             if not human and work_id is None:
                 raise ValueError("現在の会話の作業と人間入力をまだ観測していない")
+            selections = {
+                key: {field: work.get(field) for field in ("entry", "entry_source", "reference", "transcript_path", "offset")}
+                for key, work in data["works"].items()
+                if "entry" in work and _last_decision(work) not in {"cancel", "replace"}
+            }
             print(
                 json.dumps(
                     {
@@ -241,6 +256,7 @@ def main(argv: list[str] | None = None) -> int:
                         "input_id": input_id if human else None,
                         "quote": entry["text"] if human and isinstance(entry, dict) else None,
                         "work_id": work_id,
+                        **({"selections": selections} if selections else {}),
                     },
                     ensure_ascii=False,
                 )

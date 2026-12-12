@@ -13,7 +13,7 @@ import pytest
 
 from agent_toolkit._atk import run_script
 from agent_toolkit._common import automated_prompt, session_state
-from agent_toolkit._hooks import termination_evidence
+from agent_toolkit._hooks import termination_evidence, termination_evidence_state
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.termination_evidence_support import (
     _queued_command,
@@ -247,3 +247,54 @@ def test_state_gives_identifiers_needed_for_decision(tmp_path: pathlib.Path) -> 
     reason = termination_evidence.decision_hint(payload)
     assert "evidence-test" in reason and "human-1" in reason
     assert [work_id for work_id, _ in termination_evidence.session_works(payload)] == ["work-1"]
+
+
+@pytest.mark.parametrize("codex", [False, True])
+def test_work_choice_follows_the_request_not_the_last_command(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], codex: bool
+) -> None:
+    session = "evidence-test"
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    monkeypatch.delenv("CODEX_THREAD_ID", raising=False)
+    monkeypatch.setenv("CODEX_THREAD_ID" if codex else "CLAUDE_CODE_SESSION_ID", session)
+    prompt = human_input if codex else automated_input
+    prompt(tmp_path, "named", ("$" if codex else "/") + "atk-mode add-awi-by-user 後で直せるよう残して")
+    status, first = public_context(capsys)
+    assert status == 0 and first is not None
+    original = first["work_id"]
+    assert first["selections"][original]["entry_source"] == "explicit"
+    decision = {"session_id": session, "action": "start", "input_id": "named", "reason": "依頼の目的"}
+    assert public_decision(tmp_path, {**decision, "entry": "implement"})[0] == 2
+    prompt(tmp_path, "follow", "修正して")
+    assert public_context(capsys)[1] == {**first, "input_id": "follow", "quote": "修正して"}
+    for index, (text, entry) in enumerate(
+        [
+            ("今直して", "implement"),
+            ("巡回担当に伝えて", "intervene"),
+            ("今どうなっている？", "answer"),
+            ("後で直せるよう残して", "add-awi-by-user"),
+        ]
+    ):
+        key = f"independent-{index}"
+        prompt(tmp_path, key, text)
+        decision["input_id"] = key
+        assert public_decision(tmp_path, {**decision, "entry": "process-wi"})[0] == 2
+        assert public_decision(tmp_path, {**decision, "entry": entry})[0] == 0
+        _, context = public_context(capsys)
+        assert context is not None and context["work_id"] != original
+        choice = context["selections"][context["work_id"]]
+        assert choice == {
+            "entry": entry,
+            "entry_source": "purpose",
+            "reference": key,
+            "transcript_path": str(tmp_path / "transcript.jsonl"),
+            "offset": 0,
+        }
+        state = session_state.read_state(session)
+        assert termination_evidence_state.active_work(state, session) == entry
+        assert termination_evidence_state.named_work(state, session) == "add-awi-by-user"
+    prompt(tmp_path, "return", "最初の件に戻って")
+    assert public_decision(tmp_path, {**decision, "input_id": "return", "action": "resume", "work_id": original})[0] == 0
+    _, resumed = public_context(capsys)
+    assert resumed is not None and resumed["work_id"] == original
+    assert resumed["selections"][original] == first["selections"][original]

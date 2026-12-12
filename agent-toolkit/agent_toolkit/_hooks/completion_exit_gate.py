@@ -1,14 +1,14 @@
 """完了報告を送達した後に自動終了の要求を呼ばずに終えるターンを止め、呼び出しを求める。  pyfltr: allow-comment
 
-ユーザーが明示の起動で`add-awi-by-user`・`implement`・`process-user-comments`を名指しした会話で、
+対話で`add-awi-by-user`・`implement`・`process-user-comments`を選んだ場合に、
 同じターンに`send_to_user`の`kind: "completion"`の送達が成功したのに`atk agents-exit-session --after-completion`を
 呼んでいなければ遮断する。呼び出しの手順は完了報告の手順書にだけあり、手順書を読まずに報告を送った会話では
 呼び出しが漏れた（2026年11月26日から30日の`add-awi-by-user`の19会話中15会話）。
 終了するかの判定は呼び出されたコマンドと終了時の判定に任せ、ここでは呼び出しだけを求める。
 
 作業の種類、作業の続きであること、待ちの有無のいずれかを記録から確認できないときは遮断しない。
-名指しの値は起動なしで別の作業へ移っても残るため、名指しした入力より後で今回のターンより前に完了報告の送達が
-成功していれば、名指しした作業は終わったものとして扱う。
+作業の選択が残っていても、選択の根拠の入力より後で今回のターンより前に完了報告の送達が
+成功していれば、選んだ作業は終わったものとして扱う。
 
 委譲先での実行可否: Claude Codeのメインだけを対象とし、サブエージェント・委譲先・Codex・Antigravityは判定しない。
 """
@@ -29,8 +29,8 @@ lazy from agent_toolkit._hooks.termination_evidence_state import (
     STATE_KEY,
     _current_work,
     _last_decision,
-    named_work,
-    named_work_origin,
+    active_work,
+    active_work_origin,
 )
 lazy from agent_toolkit._hooks.transcript_scan import read_stop_transcript
 
@@ -56,7 +56,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     if not isinstance(source, str) or not source:
         return "approve", ""
     state = session_state.read_state(session_id)
-    if state.get(session_state.PROCESS_WI_STATE_KEY) or named_work(state, session_id) not in TARGET_WORKS:
+    if state.get(session_state.PROCESS_WI_STATE_KEY) or active_work(state, session_id) not in TARGET_WORKS:
         return "approve", ""
     if not _requires_exit_call(state, session_id, source):
         return "approve", ""
@@ -64,7 +64,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
 
 
 def _requires_exit_call(state: dict[str, Any], session_id: str, source: str) -> bool:
-    origin = named_work_origin(state, session_id)
+    origin = active_work_origin(state, session_id)
     if origin is None or origin[0] != source:
         return False
     snapshot = read_stop_transcript(source)

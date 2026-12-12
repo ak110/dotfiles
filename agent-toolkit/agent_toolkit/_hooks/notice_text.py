@@ -94,7 +94,11 @@ _INTAKE_BOUNDARY = (
 )
 
 # 実行の停止と進捗の報告  # pyfltr: allow-comment
-INTAKE_PROMPT = NoticeText("作業は `add-awi-by-user` です。この発話に変更の依頼があれば、" + _INTAKE_BOUNDARY)
+INTAKE_PROMPT = NoticeText(
+    "直前の作業は `add-awi-by-user` です。独立した依頼なら目的から作業を選び直し、"
+    "`agent-toolkit:report-to-user/references/termination-evidence.md`で開始を記録してください。"
+    "起票の続きで変更を頼まれた場合は、" + _INTAKE_BOUNDARY
+)
 INTAKE_PROMPT_START_REQUEST = NoticeText(
     INTAKE_PROMPT.body,
     "依頼の方針を組む前に`agent-toolkit:intake-request`を起動してください。",
