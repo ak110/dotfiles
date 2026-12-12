@@ -98,7 +98,8 @@ try {
 
 ## CodexのサブスクとAPI接続先
 
-`agents_server`のCodex委譲先はAPIクレジット・サブスクリプション・従量課金APIを、Codexオーケストレーターはサブスクリプションと従量課金APIを役割ごとの固定順で使い分ける（オーケストレーターはクレジットを自動では使わない。全体の使用順は[接続の使い分け](claude-code-connections.md#接続の使い分け)を参照）。
+`agents_server`のCodex委譲先はAPIクレジット・サブスクリプション・従量課金APIを、Codexオーケストレーターはサブスクリプションと従量課金APIを役割ごとの既定の順で使い分ける。
+期間配分の判断が支払い区分を選んでいれば、サブスクリプションとクレジットの順は判断に従う（オーケストレーターはクレジットを自動では使わない。全体の使用順は[接続の使い分け](claude-code-connections.md#接続の使い分け)を参照）。
 
 - APIクレジット（`credits`）: `config.toml`へproviderを定義し、APIキーを環境変数へ設定して`codex_credits_provider`へ登録する（`openai`および`codex_payg_provider`と同値は不可）
 - サブスクリプション（`subscription`）: `codex login`でChatGPTログインし、provider `openai`を使う
@@ -118,7 +119,8 @@ export MY_PAYG_API_KEY='<従量課金APIのキー>'
 atk config set codex_payg_provider my-payg
 ```
 
-- 注意点: provider IDは同じprivate-notesを使う端末で共有するため、各端末の`config.toml`に同じIDの定義を置く。
+- 注意点: `codex_credits_provider`・`codex_payg_provider`は端末ごとの設定で、他の端末へは共有しない。
+  使う端末ごとに`config.toml`へproviderを定義し、その端末で登録する。
   ChatGPTのtokenをAPIキーとして使わない。
   API料金は接続先の課金規則に従い継続会話にも発生する。
   直接起動したCodexと`atk run-skill`の接続先は変えない

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import functools
 import json
 import logging
 import re
@@ -25,7 +26,7 @@ from agent_toolkit._agents_server.launch_prompts import (
     python_runtime_instructions,
 )
 from agent_toolkit._agents_server.state import LaunchKind
-from agent_toolkit._atk import config_resolution
+from agent_toolkit._atk import codex_connection, config_resolution
 from agent_toolkit._common import codex_fast_mode, inherited_venv, mcp_environment, plugin_environment, runtime_environment
 from agent_toolkit._common import delegated_session as _delegated_session
 from agent_toolkit._common import host_homes as _host_homes
@@ -59,7 +60,12 @@ async def _current_service_tier(
     期間配分の判断がその工程・モデルの速度を決めていればそれを使う。
     判断がなければ、契約・接続・提供期間から初回判断する（対象Businessの同額期間内だけ高速）。
     """
-    allocated = await run_file_operation(config_resolution.allocated_codex_fast, stage, model)
+    payment = (
+        "subscription"
+        if subscription
+        else await run_file_operation(functools.partial(codex_connection.provider_kind, provider, subscription_provider=None))
+    )
+    allocated = await run_file_operation(config_resolution.allocated_codex_fast, stage, model, payment)
     if allocated is not None:
         return codex_fast_mode.FastTier(
             "priority" if allocated else "default",

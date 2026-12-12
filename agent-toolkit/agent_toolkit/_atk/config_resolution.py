@@ -265,18 +265,28 @@ def allocated_stage_candidates(stage: str) -> str | None:
     return ",".join(candidates) or None
 
 
-def allocated_codex_fast(stage: str | None, model: str | None) -> bool | None:
-    """保存済みの配分判断がその工程・Codexモデルの速度を決めていれば返す。判断がなければ`None`を返す。  pyfltr: allow-comment"""
+def allocated_codex_fast(stage: str | None, model: str | None, payment: str | None = None) -> bool | None:
+    """保存済みの配分判断が工程・Codexモデル・支払い区分の速度を決めていれば返し、なければ`None`を返す。  pyfltr: allow-comment
+
+    支払い区分が分からない時は、同じ工程・モデルの候補の速度が全て同じ場合だけ使い、別の接続の判断を転用しない。
+    """
     if stage is None or model is None:
         return None
     snapshot = _allocation_snapshot()
     saved = snapshot.last_decision if snapshot else None
     if snapshot is None or saved is None or saved.revisions.permission != snapshot.revisions.permission:
         return None
-    for candidate in saved.decision.candidates:
-        if candidate.stage == stage and candidate.engine == "codex" and codex_models.same_model(candidate.model, model):
-            return candidate.fast
-    return None
+    matched = [
+        candidate.fast
+        for candidate in saved.decision.candidates
+        if candidate.stage == stage
+        and candidate.engine == "codex"
+        and codex_models.same_model(candidate.model, model)
+        and (payment is None or candidate.payment.value == payment)
+    ]
+    if not matched or (payment is None and len(set(matched)) > 1):
+        return None
+    return matched[0]
 
 
 def connection_order(

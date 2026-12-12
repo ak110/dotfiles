@@ -26,7 +26,7 @@ from agent_toolkit._agents_server import (
     state,
 )
 from agent_toolkit._agents_server.service_resources import ResourceBroker
-from agent_toolkit._atk import config_resolution, config_settings
+from agent_toolkit._atk import codex_connection, config_resolution, config_settings
 from agent_toolkit._common import (
     codex_fast_mode,
     process_identity,
@@ -633,3 +633,33 @@ async def test_transport_checks_generation_after_waiting_for_write_lock(tmp_path
     assert wire == delivered == ["default"]
     if brokered:
         await outgoing.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("subscription", "provider", "tier", "source"),
+    [
+        (True, "openai", "priority", "allocation"),
+        (False, "payg-fixture", "default", "allocation"),
+        (False, "unknown", "default", "current"),
+    ],
+)
+async def test_allocated_speed_applies_only_to_the_decided_connection(
+    monkeypatch: pytest.MonkeyPatch, subscription: bool, provider: str, tier: str, source: str
+) -> None:
+    candidates = tuple(
+        usage_allocation.Candidate(stage="execute", engine="codex", model="sol", payment=payment, fast=fast)
+        for payment, fast in ((usage_permissions.Payment.SUBSCRIPTION, True), (usage_permissions.Payment.PAYG, False))
+    )
+    decision = usage_allocation.Decision(reason="fixture", next_review_at=1.0, candidates=candidates)
+    saved = usage_allocation.SavedDecision(
+        revisions=usage_allocation.Revisions(), revision=1, updated_at=0.0, decision=decision
+    )
+    monkeypatch.setattr(config_resolution, "_allocation_snapshot", lambda: usage_allocation.Snapshot(last_decision=saved))
+    monkeypatch.setattr(codex_connection, "_api_providers", lambda: {"payg": "payg-fixture"})
+    now = datetime.datetime.fromisoformat("2027-02-01T00:00:00+09:00")
+    request = AsyncMock(return_value={"account": {"type": "chatgpt", "planType": "plus"}})
+    decision_tier = await codex_instructions._current_service_tier(
+        request, ".", subscription=subscription, provider=provider, now=now, stage="execute", model="gpt-6-sol"
+    )
+    assert (decision_tier.tier, decision_tier.source) == (tier, source)
