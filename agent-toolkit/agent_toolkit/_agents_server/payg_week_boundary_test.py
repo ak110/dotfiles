@@ -7,7 +7,7 @@ import quart
 
 from agent_toolkit._agents_server import manager_start
 from agent_toolkit._atk import claude_connection, codex_connection, config, config_resolution, config_usage, usage_refresh
-from agent_toolkit._atk.serve import usage_routes
+from agent_toolkit._atk.serve import retained, usage_routes
 from agent_toolkit._common import payg_budget, session_cost, session_registry, state_paths
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _isolate_serve_environment_fixture, _main
 
@@ -122,6 +122,9 @@ async def test_payg_week_boundary_corrects_accounting_and_permission(
     }
     app = quart.Quart(__name__)
     usage_routes.register_usage_routes(app)
+    store = retained.for_app(app)
+    sample = store.samples.setdefault(("budget", ""), retained.Sample())
+    await store.refresh("budget", "", sample)
     response = await app.test_client().get("/api/usage/payg-budget")
     assert response.status_code == 200
     display = (await response.get_json())[engine]
