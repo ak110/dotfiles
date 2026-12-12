@@ -339,6 +339,7 @@
   align-items: baseline;
   gap: var(--space-2);
 }
+#process-loop-status-summary > div:last-child dl > div { flex-wrap: wrap; row-gap: 0; }
 #process-loop-status-summary dl dt { flex-shrink: 0; color: var(--color-secondary-text); }
 #process-loop-status-summary dd { font-variant-numeric: tabular-nums; }
 #process-loop-overview { padding-block: var(--space-3); overflow-wrap: anywhere; }
