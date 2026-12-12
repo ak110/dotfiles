@@ -22,6 +22,9 @@ if ([Console]::IsOutputRedirected) {
 }
 try {
 
+# Windows PowerShellとPowerShell 7の既存プロファイルに読み込みだけを追加する。
+& "{{ joinPath .chezmoi.workingTree "libexec/install_mouse_prompt.ps1" }}" -Documents ([Environment]::GetFolderPath('MyDocuments'))
+
 . "{{ joinPath .chezmoi.workingTree "libexec/uv_output.ps1" }}"
 $cacheDir = Join-Path $env:LOCALAPPDATA 'dotfiles'
 $hashFile = Join-Path $cacheDir 'pytools.hash'
