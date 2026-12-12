@@ -275,7 +275,33 @@ def connection_order(
         raise KeyError(engine)
     order = _configured_connection_order(engine, role, orchestrator_prefer_payg=orchestrator_prefer_payg, payg_mode=payg_mode)
     kinds = allocation_kinds(engine)
-    return tuple(kind for kind in order if kind in kinds)
+    return _apply_decided_payments(engine, tuple(kind for kind in order if kind in kinds))
+
+
+def _decided_payments(engine: str) -> tuple[str, ...]:
+    """許可の版が一致する最新の判断が、このengineの候補に選んだ支払い区分を選んだ順に返す。  pyfltr: allow-comment"""
+    snapshot = _allocation_snapshot()
+    saved = snapshot.last_decision if snapshot else None
+    if snapshot is None or saved is None or saved.revisions.permission != snapshot.revisions.permission:
+        return ()
+    return tuple(dict.fromkeys(c.payment.value for c in saved.decision.candidates if c.engine == engine))
+
+
+def _apply_decided_payments(engine: str, order: tuple[str, ...]) -> tuple[str, ...]:
+    """サブスクリプションとクレジットの順を判断に合わせる。  pyfltr: allow-comment
+
+    従量課金の位置は週予算と役割の規則のまま保ち、判断が触れない区分は元の順で後ろに置く。
+    """
+    decided = [kind for kind in _decided_payments(engine) if kind != "payg"]
+    if not decided:
+        return order
+    slots = [index for index, kind in enumerate(order) if kind != "payg"]
+    movable = [order[index] for index in slots]
+    ranked = sorted(movable, key=lambda kind: decided.index(kind) if kind in decided else len(decided))
+    result = list(order)
+    for index, kind in zip(slots, ranked, strict=True):
+        result[index] = kind
+    return tuple(result)
 
 
 def _configured_connection_order(

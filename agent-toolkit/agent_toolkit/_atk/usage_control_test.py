@@ -185,6 +185,7 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
     )
     usage_control.review("commit", source)
     assert config.parse_unresolved_model_candidates("execute") == [("codex", "fixture", "high")]
+    assert config_resolution.connection_order("codex", "delegate") == ("subscription", "credits")
     assert config.parse_unresolved_model_candidates("review") == config.parse_stage_model_candidates(
         config_resolution.resolve_mutable_setting("review_model")
     )
@@ -331,3 +332,19 @@ def test_unknown_account_keeps_a_revoked_subscription_closed(tmp_path: Path):
     assert "subscription" not in config_resolution.allocation_kinds("codex")
     assert codex_connection.managed()
     assert codex_connection.provider_entries("delegate") == ()
+
+
+@pytest.mark.parametrize(
+    ("decided", "order", "expected"),
+    [
+        ((), ("credits", "subscription", "payg"), ("credits", "subscription", "payg")),
+        (("subscription",), ("credits", "subscription", "payg"), ("subscription", "credits", "payg")),
+        (("payg", "subscription"), ("payg", "credits", "subscription"), ("payg", "subscription", "credits")),
+        (("credits",), ("subscription",), ("subscription",)),
+    ],
+)
+def test_decided_payments_reorder_only_subscription_and_credits(monkeypatch, decided, order, expected):
+    from agent_toolkit._atk import config_resolution
+
+    monkeypatch.setattr(config_resolution, "_decided_payments", lambda _engine: decided)
+    assert config_resolution._apply_decided_payments("codex", order) == expected
