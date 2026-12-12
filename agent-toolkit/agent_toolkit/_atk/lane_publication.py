@@ -12,8 +12,8 @@ from typing import Any
 
 from agent_toolkit._atk import lane_integration_input, lane_records, lane_report
 from agent_toolkit._atk.outcome import report_failure
-from agent_toolkit._atk.wi import entries
-from agent_toolkit._atk.wi.constants import WI_STATE_ADOPTED
+from agent_toolkit._atk.wi import entries, observation_record
+from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, WI_STATE_ADOPTED, WI_STATE_PROCESSING
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._git import command as git_command
@@ -59,14 +59,18 @@ def _adopted_commits(wi: str, text: str) -> list[str]:
     raise ValueError(f"先行WIの正式な採用記録を取得できない: {wi}")
 
 
-def _check_dependencies(work: pathlib.Path, repository: str, base: str, candidate: str, names: list[str]) -> list[str]:
-    notes = locations.private_notes_root()
-    revision = lane_records.git(notes, "rev-parse", "HEAD")
+def _check_dependencies(
+    work: pathlib.Path,
+    repository: str,
+    base: str,
+    names: list[str],
+    included: set[str],
+    notes: pathlib.Path,
+    revision: str,
+) -> list[str]:
     visiting: set[str] = set()
     checked: set[str] = set()
     selected = set(names)
-    trailers = lane_records.git(work, "log", "--format=%(trailers:key=WI,valueonly)", f"{base}..{candidate}")
-    included = set(trailers.splitlines()) - {""}
     if included - selected:
         raise ValueError(f"公開差分に別のWIが含まれる: {', '.join(sorted(included - selected))}")
 
@@ -102,8 +106,6 @@ def _check_dependencies(work: pathlib.Path, repository: str, base: str, candidat
 
     for wi in names:
         visit(wi)
-    if lane_records.git(notes, "rev-parse", "HEAD") != revision:
-        raise ValueError("照合中にprivate-notesの先端が変わった")
     return sorted(checked - selected)
 
 
@@ -124,7 +126,7 @@ def _finalized(
     if not _OID.fullmatch(head) or not lane_records.is_ancestor(work, head, candidate):
         raise ValueError(f"候補OIDは最終化した統合結果を含まない: {path}")
     processed = lane_integration_input.processed_wis(saved["manifest"])
-    if not processed or len(processed) != len(set(processed)) or not set(processed) <= set(record["wis"]):
+    if len(processed) != len(set(processed)) or not set(processed) <= set(record["wis"]):
         raise ValueError(f"当回のWI集合を所有登録から確定できない: {path}")
     no_merge = saved["no_merge"] is True
     contribution = saved["reviewed_head"] if no_merge else head
@@ -138,6 +140,83 @@ def _finalized(
     if not _OID.fullmatch(base) or not lane_records.is_ancestor(work, base, head):
         raise ValueError(f"統合時の検証済み基点と統合結果を照合できない: {path}")
     return processed, set(lane_records.git(work, "rev-list", f"{base}..{head}").splitlines())
+
+
+def _wi_commits(work: pathlib.Path, base: str, candidate: str) -> dict[str, set[str]]:
+    log = lane_records.git(work, "log", "-z", "--format=%H%x00%(trailers:key=WI,valueonly)", f"{base}..{candidate}")
+    fields = iter(log.removesuffix("\0").split("\0")) if log else iter(())
+    result: dict[str, set[str]] = {}
+    for oid, trailers in zip(fields, fields, strict=True):
+        for wi in filter(None, trailers.splitlines()):
+            result.setdefault(wi, set()).add(oid)
+    return result
+
+
+def _latest_integrated(path: pathlib.Path) -> tuple[pathlib.Path, bytes] | None:
+    reports = {}
+    for report in lane_report.reports_directory(path).glob(f"{path.stem}-*-integrated.json"):
+        parsed = lane_report.parse_report_name(report)
+        if parsed is not None and parsed[0] == path.stem:
+            reports[parsed[1]] = report
+    if not reports:
+        return None
+    latest = reports[max(reports)]
+    return latest, latest.read_bytes()
+
+
+def _deferred_wis(
+    path: pathlib.Path,
+    head: str,
+    rows: dict[str, Any],
+    assigned: set[str],
+    evidence: tuple[pathlib.Path, bytes] | None,
+    commits: set[str],
+    trailers: dict[str, set[str]],
+    notes: pathlib.Path,
+    revision: str,
+    repository: str,
+) -> list[str]:
+    if evidence is None:
+        return []
+    report = lane_report.LaneReport.model_validate_json(evidence[1])
+    if report.integrated_head != head:
+        return []
+    if (
+        report.lane_id != path.stem
+        or report.phase != "integrated"
+        or lane_report.field_problems(report)
+        or report.outcome is None
+    ):
+        raise ValueError(f"当回の統合報告を確認できない: {evidence[0]}")
+    result = []
+    for item in report.outcome.deferred:
+        wi = item.awi
+        if (
+            wi not in assigned
+            or wi not in rows
+            or rows[wi]["commands"]
+            or wi in result
+            or wi in report.outcome.adopted
+            or wi in report.outcome.rejected
+            or item.commit not in commits
+            or not trailers.get(wi, set()) & commits
+        ):
+            raise ValueError(f"延期WIが実送信範囲内の当回の統合に帰属しない: {wi}")
+        _, repo, kind, state, text = _read_wi(notes, revision, wi)
+        lines = observation_record.latest_lines(text) or []
+        mode = next((line.rstrip() for line in lines if line.strip()), "")
+        prefix = "- 実装commit: "
+        oids = [line.removeprefix(prefix).strip() for line in lines if line.startswith(prefix)]
+        if (
+            repo != repository
+            or kind != "awi"
+            or state != WI_STATE_PROCESSING
+            or mode != OBSERVATION_ONLY_RESUME_LINE
+            or oids != [item.commit]
+        ):
+            raise ValueError(f"延期WIの状態・対象・最新の観測再開記録が当回の統合報告と一致しない: {wi}")
+        result.append(wi)
+    return result
 
 
 def _check_origin(work: pathlib.Path, repository: str, branch: str) -> None:
@@ -184,31 +263,52 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
     if args.base == args.candidate or not lane_records.is_ancestor(work, args.base, args.candidate):
         raise ValueError("候補は公開先の基点から進んだ統合結果ではない")
 
-    processed: list[str] = []
+    publication: list[str] = []
     covered: set[str] = set()
+    notes = locations.private_notes_root()
+    revision = lane_records.git(notes, "rev-parse", "HEAD")
+    reports = {}
     outgoing = set(lane_records.git(work, "rev-list", f"{args.base}..{args.candidate}").splitlines())
+    trailers = _wi_commits(work, args.base, args.candidate)
     for path, record in records.items():
-        group, commits = _finalized(work, path, record, args.branch, args.candidate, outgoing)
-        processed.extend(group)
+        processed, commits = _finalized(work, path, record, args.branch, args.candidate, outgoing)
+        state = record["integration"]
+        rows = {row["name"]: row for row in state["input"]["manifest"]["wis"]}
+        group = list(processed)
+        sent = commits & outgoing
+        if sent and (not processed or any(trailers.get(wi, set()) & sent for wi in rows.keys() - set(processed))):
+            reports[path] = evidence = _latest_integrated(path)
+            deferred = _deferred_wis(
+                path, state["integrated_head"], rows, set(record["wis"]), evidence, sent, trailers, notes, revision, repository
+            )
+            group.extend(wi for wi in deferred if wi not in processed)
+        if not group:
+            raise ValueError(f"当回の公開対象を所有登録と延期報告から確定できない: {path}")
+        publication.extend(group)
         covered.update(commits)
-    if len(processed) != len(set(processed)) or len(args.wi) != len(processed) or set(processed) != set(args.wi):
-        raise ValueError("公開対象のWI集合が今回の統合の処置集合と一致しない")
+    if len(publication) != len(set(publication)) or len(args.wi) != len(publication) or set(publication) != set(args.wi):
+        raise ValueError("公開対象のWI集合が今回の統合の公開集合と一致しない")
     if unseen := outgoing - covered:
         raise ValueError(f"実送信範囲に最終化を証明できないcommitがある: {', '.join(sorted(unseen))}")
-    requirements = _check_dependencies(work, repository, args.base, args.candidate, processed)
+    requirements = _check_dependencies(work, repository, args.base, publication, set(trailers), notes, revision)
     _check_origin(work, repository, args.branch)
     if (
         any(value != lane_report.read_record(path) for path, value in records.items())
+        or lane_records.git(work, "symbolic-ref", "HEAD") != ref
         or lane_records.git(work, "rev-parse", ref) != args.candidate
         or lane_records.git(work, "rev-parse", "--verify", tracking) != args.base
     ):
         raise ValueError("照合中に所有登録か公開先・追跡refの先端が変わった")
+    if any(evidence != _latest_integrated(path) for path, evidence in reports.items()):
+        raise ValueError("照合中に当回の統合報告が変わった")
+    if lane_records.git(notes, "rev-parse", "HEAD") != revision:
+        raise ValueError("照合中にprivate-notesの先端が変わった")
     return {
         "repository": repository,
         "ref": ref,
         "base": args.base,
         "candidate": args.candidate,
-        "wis": processed,
+        "wis": publication,
         "prerequisites": requirements,
     }
 
@@ -237,7 +337,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError) as error:
         report_failure(
             f"公開候補を渡せない: {error}",
-            next_action="公開先・候補・先行の原本を確かめ、選定原本のある割当はpick-wi-checkを使う",
+            next_action=(
+                "公開先・候補・先行の原本を確かめる。延期分は当回の統合報告と対象AWIの最新の観測再開記録を確認する。"
+                "記録やrefが変わったら入力を取り直す。選定原本のある割当はpick-wi-checkを使う"
+            ),
         )
         return 1
     print(json.dumps(result, ensure_ascii=False))

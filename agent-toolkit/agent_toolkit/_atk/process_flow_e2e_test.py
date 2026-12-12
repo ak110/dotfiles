@@ -12,13 +12,14 @@ from __future__ import annotations
 
 import json
 import pathlib
+import subprocess
 import sys
 import threading
 from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_integration_steps
+from agent_toolkit._atk import lane_integration_steps, lane_report
 from agent_toolkit._testing import git_repository, plan_fixture, wi_entry_files
 from agent_toolkit._testing.lane_support import allow_lanes
 from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
@@ -613,7 +614,11 @@ def test_publication_checks_partial_lane_without_selection(flow: _Flow) -> None:
 
 
 def _check_publication(flow: _Flow, base: str, candidate: str, *args: str) -> tuple[int, str, str]:
-    return flow.atk(
+    return flow.atk(*_publication_args(flow, base, candidate, *args))
+
+
+def _publication_args(flow: _Flow, base: str, candidate: str, *args: str) -> tuple[str, ...]:
+    return (
         "run-script",
         "check-lane-publication",
         "--",
@@ -718,3 +723,173 @@ def test_publication_checks_finalized_aggregate(flow: _Flow, monkeypatch: pytest
     code, out, error = check(primary, secondary)
     assert code == 0, error
     assert json.loads(out)["candidate"] == candidate and json.loads(out)["wis"] == [first, second]
+
+
+def _publication_lane(flow: _Flow, first: str, *other: str) -> dict[str, Any]:
+    return json.loads(
+        flow.ok(
+            "lane",
+            "create",
+            "--repo",
+            str(flow.repo),
+            "--base-branch",
+            "main",
+            "--lane",
+            f"lane-{pathlib.Path(first).stem}",
+            *[arg for wi in (first, *other) for arg in ("--wi", wi)],
+        )
+    )
+
+
+def _observation_resume(flow: _Flow, wi: str, commit: str, *, mode: str = "反映後の観測だけが残る") -> None:
+    draft = flow.tmp / "resume.md"
+    draft.write_text(
+        f"## 反映後の観測の再開記録\n\n- 再開区分: {mode}\n- 実装commit: {commit}\n- 確認期限: 2099-01-01T00:00:00+09:00\n",
+        encoding="utf-8",
+    )
+    flow.ok("wi", "edit", wi, "--append", "--body-file", str(draft), "--target-repo", str(flow.repo))
+    flow.ok("wi", "commit")
+
+
+def _integrated_report(flow: _Flow, owner: pathlib.Path, lane: str, head: str, deferred: str, commit: str) -> pathlib.Path:
+    payload = {
+        "lane_id": lane,
+        "phase": "integrated",
+        "head": head,
+        "integrated_head": head,
+        "summary": "観測の再開を残す",
+        "outcome": {
+            "plans": [],
+            "adopted": [],
+            "rejected": [],
+            "deferred": [{"awi": deferred, "commit": commit}],
+            "agent_docs": [],
+            "agent_docs_total": [],
+        },
+    }
+    path = flow.tmp / "integrated.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    output = flow.ok("lane", "report", "--record", str(owner), "--file", str(path))
+    return pathlib.Path(json.loads(output)["report"])
+
+
+@pytest.mark.parametrize("mixed", [False, True], ids=["deferred-only", "mixed"])
+@pytest.mark.cpu_limit(4.0, reason="正規CLIで延期の統合と報告、次の通常統合、公開前照合までを対照する。")
+def test_publication_checks_deferred_adopt_without_selection(flow: _Flow, monkeypatch: pytest.MonkeyPatch, mixed: bool) -> None:
+    allow_lanes(monkeypatch, 2)
+    repo = str(flow.repo)
+    deferred, regular, idle, correction = (_add_awi(flow, title) for title in ("延期", "採用", "未処置", "後続の修正"))
+    lane = _publication_lane(flow, deferred, regular, idle)
+    for wi in (deferred, regular) if mixed else (deferred,):
+        flow.ok("wi", "start-processing", wi, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    reviewed = _implement(flow, lane, deferred)
+    processed = []
+    if mixed:
+        reviewed = _implement(flow, lane, regular)
+        processed = [_adopt(flow, regular, reviewed)]
+    _advance_target(flow)
+    base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+    manifest = _manifest(
+        flow,
+        [{"name": deferred, "commands": []}, {"name": regular, "commands": processed}, {"name": idle, "commands": []}],
+        processed_wis=[regular] if mixed else [],
+    )
+    owner = pathlib.Path(lane["record_path"])
+    names = [regular, deferred] if mixed else [deferred]
+    args = ("--record", str(owner), *[arg for name in names for arg in ("--wi", name)])
+    assert _check_publication(flow, base, reviewed, *args)[0] == 1
+    code, integrated, err = _integrate(flow, lane, reviewed, manifest)
+    assert code == 0 and integrated["phase"] == "finalized", err
+    head = integrated["integrated_head"]
+    assert reviewed != head
+    assert not git_repository.git_output(flow.repo, "show", "-s", "--format=%(trailers:key=WI,valueonly)", head)
+    code, out, err = _check_publication(flow, base, head, *args)
+    assert code == 1 and not out and "当回の統合報告と対象AWIの最新の観測再開記録" in err
+    assert "選定原本のある割当はpick-wi-check" in err
+    _observation_resume(flow, deferred, head)
+    report = _integrated_report(flow, owner, lane["lane"], head, deferred, head)
+
+    paths = (owner, report, wi_entry_files.entry_path(flow.notes, deferred, state="processing"))
+    snapshot = [path.read_bytes() for path in paths]
+    notes = git_repository.git_output(flow.notes, "show-ref")
+    refs = git_repository.git_output(flow.repo, "show-ref")
+    code, out, err = _check_publication(flow, base, head, *args)
+    assert code == 0, err
+    assert json.loads(out)["wis"] == names and json.loads(out)["candidate"] == head
+    assert [path.read_bytes() for path in paths] == snapshot
+    assert git_repository.git_output(flow.notes, "show-ref") == notes
+    assert git_repository.git_output(flow.repo, "show-ref") == refs
+    assert _check_publication(flow, base, head, *args, "--wi", idle)[0] == 1
+
+    if mixed:
+        return
+
+    later = _publication_lane(flow, correction)
+    flow.ok("wi", "start-processing", correction, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    candidate = _implement(flow, later, correction)
+    manifest = _manifest(flow, [{"name": correction, "commands": [_adopt(flow, correction, candidate)]}])
+    code, integrated, err = _integrate(flow, later, candidate, manifest)
+    assert code == 0 and integrated["phase"] == "finalized", err
+    later_args = ("--record", later["record_path"], "--wi", correction)
+    assert _check_publication(flow, base, candidate, *later_args)[0] == 1
+    argv = _publication_args(flow, base, candidate, *args, *later_args)
+    launcher = pathlib.Path(__file__).parents[1] / "atk.py"
+    run = subprocess.run([sys.executable, str(launcher), *argv], capture_output=True, text=True, check=False)
+    assert run.returncode == 0, run.stderr
+    assert json.loads(run.stdout)["wis"] == [deferred, correction]
+    assert json.loads(run.stdout)["candidate"] == candidate
+    assert [path.read_bytes() for path in paths] == snapshot
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", head)
+    code, out, err = _check_publication(flow, head, candidate, *args, *later_args)
+    assert code == 1 and not out and "実送信範囲に当回の変更がない" in err
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+
+    saved = json.loads(snapshot[0])
+    data = json.loads(snapshot[1])
+    for path, bad, expected in (
+        (owner, {**saved, "integration": {**saved["integration"], "phase": "verified"}}, "最終化されていない"),
+        (owner, {**saved, "integration": {**saved["integration"], "integrated_head": candidate}}, "公開対象"),
+        (owner, {**saved, "wis": [idle]}, "帰属しない"),
+        (report, {**data, "lane_id": later["lane"]}, "統合報告"),
+        (report, {**data, "integrated_head": candidate}, "公開対象"),
+        (report, {**data, "outcome": {**data["outcome"], "deferred": [{"awi": deferred, "commit": candidate}]}}, "帰属しない"),
+    ):
+        original = path.read_bytes()
+        path.write_text(json.dumps(bad), encoding="utf-8")
+        code, out, err = _check_publication(flow, base, candidate, *args, *later_args)
+        assert code == 1 and not out and expected in err, (expected, err)
+        path.write_bytes(original)
+
+    def change_report(value: lane_report.LaneReport) -> list[str]:
+        report.write_text(json.dumps({**data, "summary": "更新"}), encoding="utf-8")
+        return original_fields(value)
+
+    def change_notes(value: lane_report.LaneReport) -> list[str]:
+        git_repository.run_git(flow.notes, "commit", "--allow-empty", "-m", "照合中にnotesを進める")
+        return original_fields(value)
+
+    original_fields = lane_report.field_problems
+    for change, diagnostic in ((change_report, "統合報告が変わった"), (change_notes, "private-notesの先端が変わった")):
+        with monkeypatch.context() as patch:
+            patch.setattr(lane_report, "field_problems", change)
+            code, out, err = _check_publication(flow, base, candidate, *args, *later_args)
+            assert code == 1 and not out and diagnostic in err
+            assert "記録やrefが変わったら入力を取り直す" in err
+        report.write_bytes(snapshot[1])
+    flow.ok("wi", "commit")
+
+    for replacement in ("a" * 40, candidate):
+        _observation_resume(flow, deferred, replacement)
+        code, out, err = _check_publication(flow, base, candidate, *args, *later_args)
+        assert code == 1 and not out and "最新の観測再開記録" in err
+    _observation_resume(flow, deferred, head, mode="再実装へ戻す")
+    code, out, err = _check_publication(flow, base, candidate, *args, *later_args)
+    assert code == 1 and not out and "最新の観測再開記録" in err
+    _observation_resume(flow, deferred, head)
+    flow.ok("wi", "adopt", deferred, "--commit", head, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    code, out, err = _check_publication(flow, base, candidate, *args, *later_args)
+    assert code == 1 and not out and "最新の観測再開記録" in err
