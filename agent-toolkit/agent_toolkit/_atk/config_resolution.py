@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import datetime
 import math
 import sqlite3
 import time
@@ -9,6 +10,7 @@ from collections.abc import Generator, Mapping
 
 from agent_toolkit._atk import config_settings, payg_peers, payg_remote
 from agent_toolkit._common import (
+    codex_fast_mode,
     codex_models,
     env_values,
     payg_budget,
@@ -29,13 +31,21 @@ _CLAUDE_CLI_NEXT_BOUNDARY = 31 * 60
 PAYG_MODE: contextvars.ContextVar[str] = contextvars.ContextVar("PAYG_MODE", default="all")
 
 
+type ModelCandidate = tuple[str, str, str]
+_LAUNCH_CHOICE: contextvars.ContextVar[tuple[str, ModelCandidate] | None] = contextvars.ContextVar(
+    "launch_choice", default=None
+)
+
+
 @contextlib.contextmanager
-def payg_mode_scope(mode: str) -> Generator[None]:
+def payg_mode_scope(mode: str, choice: tuple[str, ModelCandidate] | None = None) -> Generator[None]:
+    launch = _LAUNCH_CHOICE.set(choice)
     token = PAYG_MODE.set(mode)
     try:
         yield
     finally:
         PAYG_MODE.reset(token)
+        _LAUNCH_CHOICE.reset(launch)
 
 
 def payg_has_sufficient_remaining(budget: payg_budget.PaygBudgetStatus) -> bool:
@@ -281,25 +291,49 @@ def _allocated_stage_candidates(snapshot: usage_allocation.Snapshot | None, stag
     return ",".join(candidates) or None
 
 
-def prefer_metered(stage: str, candidate: tuple[str, str, str]) -> bool:
+def _matching_choices(
+    saved: usage_allocation.SavedDecision, stage: str, candidate: ModelCandidate
+) -> tuple[usage_allocation.Candidate, ...]:
     engine, model, effort = candidate
-    if engine not in payg_budget.ENGINES:
+    account = current_account(engine)
+    return tuple(
+        choice
+        for choice in saved.decision.candidates
+        if choice.stage == stage
+        and choice.engine == engine
+        and choice.account is not None
+        and account == f"{engine}:{choice.account}"
+        and (choice.effort or "medium") == effort
+        and (choice.model == model or engine == "codex" and codex_models.same_model(choice.model, model))
+    )
+
+
+def prefer_metered(stage: str, candidate: ModelCandidate) -> bool:
+    if candidate[0] not in payg_budget.ENGINES:
         return False
     snapshot = _allocation_snapshot()
     if snapshot is None or (saved := snapshot.current) is None or saved.decision.next_review_at <= time.time():
         return False
-    for choice in saved.decision.candidates:
-        if choice.stage != stage:
-            continue
-        return (
-            choice.engine == engine
-            and choice.payment == usage_permissions.Payment.PAYG
-            and choice.account is not None
-            and current_account(engine) == f"{engine}:{choice.account}"
-            and (choice.effort or "medium") == effort
-            and (choice.model == model or engine == "codex" and codex_models.same_model(choice.model, model))
-        )
-    return False
+    choices = _matching_choices(saved, stage, candidate)
+    return bool(choices and choices[0].payment == usage_permissions.Payment.PAYG)
+
+
+def payment_passes(
+    stage: str, regular: list[ModelCandidate], metered: list[ModelCandidate], allow_preference: bool
+) -> list[tuple[str, list[ModelCandidate]]]:
+    """各候補の従量優先をその候補の位置で試し、指定のない従量接続は最後に回す。  pyfltr: allow-comment"""
+    remaining = dict.fromkeys(metered)
+    passes: list[tuple[str, list[ModelCandidate]]] = []
+    for candidate in dict.fromkeys(regular):
+        if allow_preference and candidate in remaining and prefer_metered(stage, candidate):
+            passes.append(("only", [candidate]))
+            del remaining[candidate]
+        if not passes or passes[-1][0] != "exclude":
+            passes.append(("exclude", []))
+        passes[-1][1].append(candidate)
+    if remaining:
+        passes.append(("only", list(remaining)))
+    return passes
 
 
 def _legacy_stage_candidates(key: str) -> str | None:
@@ -357,27 +391,36 @@ def stage_model_candidates(stage: str) -> tuple[str, str]:
     return initial_stage_candidates(snapshot, stage), "initial"
 
 
-def allocated_codex_fast(stage: str | None, model: str | None, payment: str | None = None) -> bool | None:
-    """保存済みの配分判断が工程・Codexモデル・支払い区分の速度を決めていれば返し、なければ`None`を返す。  pyfltr: allow-comment
-
-    支払い区分が分からない時は、別の接続の判断を転用しないため`None`を返し、初回判断に任せる。
-    """
+def allocated_codex_fast(
+    stage: str | None,
+    model: str | None,
+    payment: str | None = None,
+    *,
+    effort: str | None = None,
+    now: datetime.datetime | None = None,
+) -> codex_fast_mode.FastTier | None:
+    """工程・候補・支払いの速度判断を、次の見直しと同額期間の境界まで使う。  pyfltr: allow-comment"""
     if stage is None or model is None or payment is None:
         return None
     snapshot = _allocation_snapshot()
     saved = snapshot.last_decision if snapshot else None
     if snapshot is None or saved is None or saved.revisions.permission != snapshot.revisions.permission:
         return None
-    matched = [
-        candidate.fast
-        for candidate in saved.decision.candidates
-        if candidate.stage == stage
-        and candidate.engine == "codex"
-        and codex_models.same_model(candidate.model, model)
-        and candidate.payment.value == payment
-        and current_account("codex") == f"codex:{candidate.account}"
-    ]
-    return matched[0] if matched else None
+    choices = _matching_choices(saved, stage, ("codex", model, effort or "medium"))
+    fast = next((choice.fast for choice in choices if choice.payment.value == payment), None)
+    if fast is None:
+        return None
+    instant = now or datetime.datetime.now(datetime.UTC)
+    deadline = codex_fast_mode.allocation_deadline(saved.updated_at, saved.decision.next_review_at)
+    if not saved.updated_at <= instant.timestamp() < deadline.timestamp():
+        return None
+    return codex_fast_mode.FastTier(
+        "priority" if fast else "default",
+        f"期間配分の判断: {stage}工程の{model}を{'高速' if fast else '通常'}にする",
+        "allocation",
+        allowed_until=deadline,
+        automatic=False,
+    )
 
 
 def connection_order(
@@ -395,17 +438,14 @@ def connection_order(
 
 
 def _decided_payments(engine: str) -> tuple[str, ...]:
-    """許可の版が一致する最新の判断が、このengineの候補に選んだ支払い区分を選んだ順に返す。  pyfltr: allow-comment"""
+    launch = _LAUNCH_CHOICE.get()
+    if launch is None or launch[1][0] != engine:
+        return ()
     snapshot = _allocation_snapshot()
     saved = snapshot.last_decision if snapshot else None
     if snapshot is None or saved is None or saved.revisions.permission != snapshot.revisions.permission:
         return ()
-    account = current_account(engine)
-    return tuple(
-        dict.fromkeys(
-            c.payment.value for c in saved.decision.candidates if c.engine == engine and account == f"{engine}:{c.account}"
-        )
-    )
+    return tuple(choice.payment.value for choice in _matching_choices(saved, *launch))
 
 
 def _apply_decided_payments(engine: str, order: tuple[str, ...]) -> tuple[str, ...]:

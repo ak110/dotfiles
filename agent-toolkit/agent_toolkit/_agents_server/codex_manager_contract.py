@@ -185,6 +185,7 @@ class CodexManager(typing.Protocol):
         *,
         role: str = "delegate",
         stage: str | None = None,
+        effort: str | None = None,
     ) -> tuple[dict[str, Any], codex_providers.ProviderSelection | None, set[str], str | None, str | None]: ...
 
     async def resume(

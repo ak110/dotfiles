@@ -205,6 +205,7 @@ class CodexConnectionsMixin:
             auth_observed_at=selection.auth_observed_at if selection is not None else auth_observed_at,
             stage=session.model_type,
             model=session.model,
+            effort=session.effort,
         )
         if session.model is not None:
             resume_params["model"] = session.model

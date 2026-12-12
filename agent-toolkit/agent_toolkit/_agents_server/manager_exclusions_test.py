@@ -842,3 +842,66 @@ async def test_only_implicit_orchestration_moves_codex_models_last(monkeypatch):
                 expected = ["gemini-4-neon", "opus", "gpt-6-astra", "gpt-6-sol"]
             assert [candidate[1] for candidate in candidates] == expected
             assert preferred == candidates[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("budget", "expected"), [("50", ["payg"]), ("0", ["subscription"]), ("50", ["payg", "subscription"])])
+async def test_stage_payment_follows_effort_after_unavailable_candidate(monkeypatch, tmp_path, budget, expected):
+    from agent_toolkit._atk import codex_connection
+    from agent_toolkit._common import usage_allocation, usage_permissions
+
+    _atk_config.save_mutable_settings(
+        {
+            "codex_credits_provider": "prepaid",
+            "codex_payg_provider": "metered",
+            "codex_payg_weekly_budget_usd": budget,
+        }
+    )
+
+    def choice(stage: usage_allocation.Stage, effort: str, payment: str):
+        return usage_allocation.Candidate(
+            stage=stage,
+            engine="codex",
+            model="astra",
+            effort=effort,
+            account="fixture",
+            payment=usage_permissions.Payment(payment),
+        )
+
+    choices = (
+        choice("execute", "medium", "credits"),
+        choice("review", "medium", "subscription"),
+        choice("review", "high", "payg"),
+        choice("review", "high", "subscription"),
+    )
+    now = time.time()
+    saved = usage_allocation.SavedDecision(
+        revision=1,
+        revisions=usage_allocation.Revisions(),
+        updated_at=now,
+        decision=usage_allocation.Decision(reason="締切", next_review_at=now + 300, candidates=choices),
+    )
+    monkeypatch.setattr(config_resolution, "_allocation_snapshot", lambda: usage_allocation.Snapshot(last_decision=saved))
+    monkeypatch.setattr(config_resolution, "current_account", lambda engine: "codex:fixture")
+    monkeypatch.setattr(config_resolution, "allocation_kinds", lambda engine: {"payg", "subscription", "credits"})
+    attempts = []
+
+    class Backend(FakeBackend):
+        async def start(self, prompt, cwd, model, effort, **kwargs):
+            stage = kwargs["model_type"]
+            attempts.append((stage, model, effort, codex_connection.provider_entries("delegate")[0][0]))
+            if stage == "review" and effort == "medium":
+                raise backends.StartCandidateUnavailable("usageLimitExceeded", scope="launch_engine")
+            if len(expected) == 2 and attempts[-1][-1] == "payg":
+                raise backends.StartCandidateUnavailable("従量接続が不成立")
+            return await super().start(prompt, cwd, model, effort, **kwargs)
+
+    async with server_manager.AgentsServerManager() as manager:
+        _install_backend(manager, "codex", Backend(manager.sessions, "codex"))
+        for stage in ("execute", "review"):
+            await manager.start(stage, "作業", str(tmp_path))
+    assert attempts == [
+        ("execute", "gpt-6-astra", "medium", "credits"),
+        ("review", "gpt-6-astra", "medium", "subscription"),
+        *(("review", "gpt-6-astra", "high", payment) for payment in expected),
+    ]

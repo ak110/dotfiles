@@ -247,23 +247,29 @@ async def test_start_and_resume_record_owner_and_app_server_processes(
 
 
 def _allocate_fast(
-    monkeypatch: pytest.MonkeyPatch, fast: bool | None, *, stage: usage_allocation.Stage = "execute", model: str = "sol"
+    monkeypatch: pytest.MonkeyPatch,
+    fast: bool | None,
+    *,
+    stage: usage_allocation.Stage = "execute",
+    model: str = "sol",
+    instant: datetime.datetime | None = None,
 ) -> None:
     usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
     candidate = usage_allocation.Candidate(
         account="codex-a", stage=stage, engine="codex", model=model, payment=usage_permissions.Payment.SUBSCRIPTION, fast=fast
     )
-    decision = usage_allocation.Decision(reason="fixture", next_review_at=1.0, candidates=(candidate,))
+    stamp = (instant or datetime.datetime.now(datetime.UTC)).timestamp()
+    decision = usage_allocation.Decision(reason="fixture", next_review_at=stamp + 300, candidates=(candidate,))
     saved = usage_allocation.SavedDecision(
-        revisions=usage_allocation.Revisions(), revision=1, updated_at=0.0, decision=decision
+        revisions=usage_allocation.Revisions(), revision=1, updated_at=stamp, decision=decision
     )
     monkeypatch.setattr(config_resolution, "_allocation_snapshot", lambda: usage_allocation.Snapshot(last_decision=saved))
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("initial", [True, False])
+@pytest.mark.parametrize(("initial", "expired"), [(True, False), (False, False), (True, True)])
 async def test_allocation_changes_apply_to_new_reply_and_restored_turns(
-    initial: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    initial: bool, expired: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(config_settings, "config_dir", lambda: tmp_path / "config")
     usage_settings.record_metadata("codex", {"account": "codex-a", "billing_account": "codex-a", "contract": "pro"})
@@ -288,7 +294,8 @@ async def test_allocation_changes_apply_to_new_reply_and_restored_turns(
         assert all(params["serviceTier"] == ("default" if initial else "priority") for _method, params in client.requests)
         assert session.fast_mode is (not initial)
 
-        _allocate_fast(monkeypatch, initial)
+        instant = datetime.datetime.now(datetime.UTC) - datetime.timedelta(minutes=6) if expired else None
+        _allocate_fast(monkeypatch, initial, instant=instant)
         restored_client = _TierClient()
         async with subject.AppServerManager({}, asyncio.Condition()) as restarted:
             monkeypatch.setattr(restarted, "_ensure_client", AsyncMock(return_value=restored_client))
@@ -304,11 +311,11 @@ async def test_allocation_changes_apply_to_new_reply_and_restored_turns(
             )
             assert [method for method, _params in restored_client.requests] == ["thread/read", "thread/resume", "turn/start"]
             assert all(
-                params["serviceTier"] == tier
+                params["serviceTier"] == ("default" if expired else tier)
                 for method, params in restored_client.requests
                 if method in {"thread/resume", "turn/start"}
             )
-            assert restored.fast_mode is initial
+            assert restored.fast_mode is (initial and not expired)
 
 
 @pytest.mark.asyncio
@@ -336,8 +343,8 @@ async def test_allocation_decides_speed_and_otherwise_same_price_period_decides(
     source: str,
 ) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE", legacy)
-    _allocate_fast(monkeypatch, allocated, stage=stage, model=model)
     now = datetime.datetime.fromisoformat("2027-01-01T00:00:00+09:00") - datetime.timedelta(seconds=1)
+    _allocate_fast(monkeypatch, allocated, stage=stage, model=model, instant=now)
     request = AsyncMock(return_value={"account": {"type": "chatgpt", "planType": plan}})
     decision = await codex_instructions._current_service_tier(
         request, ".", subscription=True, provider="openai", now=now, stage="execute", model="gpt-6-sol"
@@ -661,15 +668,41 @@ async def test_allocated_speed_applies_only_to_the_decided_connection(
         usage_allocation.Candidate(account="codex-a", stage="execute", engine="codex", model="sol", payment=payment, fast=fast)
         for payment, fast in (pairs if with_payg else pairs[:1])
     )
-    decision = usage_allocation.Decision(reason="fixture", next_review_at=1.0, candidates=candidates)
+    now = datetime.datetime.fromisoformat("2027-02-01T00:00:00+09:00")
+    stamp = now.timestamp()
+    decision = usage_allocation.Decision(reason="fixture", next_review_at=stamp + 300, candidates=candidates)
     saved = usage_allocation.SavedDecision(
-        revisions=usage_allocation.Revisions(), revision=1, updated_at=0.0, decision=decision
+        revisions=usage_allocation.Revisions(), revision=1, updated_at=stamp, decision=decision
     )
     monkeypatch.setattr(config_resolution, "_allocation_snapshot", lambda: usage_allocation.Snapshot(last_decision=saved))
     monkeypatch.setattr(codex_connection, "_api_providers", lambda: {"payg": "payg-fixture"})
-    now = datetime.datetime.fromisoformat("2027-02-01T00:00:00+09:00")
     request = AsyncMock(return_value={"account": {"type": "chatgpt", "planType": "plus"}})
     decision_tier = await codex_instructions._current_service_tier(
         request, ".", subscription=subscription, provider=provider, now=now, stage="execute", model="gpt-6-sol"
     )
     assert (decision_tier.tier, decision_tier.source) == (tier, source)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["review", "price"])
+async def test_fast_allocation_expires_at_review_or_price_change(monkeypatch, boundary):
+    end = datetime.datetime.fromisoformat("2027-01-01T00:00:00+09:00")
+    deadline = end if boundary == "price" else end - datetime.timedelta(minutes=5)
+    before = deadline - datetime.timedelta(seconds=1 if boundary == "price" else 300)
+    _allocate_fast(monkeypatch, True, instant=before)
+
+    async def tier(now, effort="medium"):
+        request = AsyncMock(return_value={"account": {"type": "chatgpt", "planType": "plus"}})
+        return await codex_instructions._current_service_tier(
+            request, ".", subscription=True, provider="openai", now=now, stage="execute", model="gpt-6-sol", effort=effort
+        )
+
+    active = await tier(before)
+    assert active.tier == "priority"
+    assert (await tier(before, "high")).tier == "default"
+    assert (await tier(deadline)).tier == "default"
+    with codex_fast_mode.outgoing_decision("openai", active, deadline) as sent:
+        assert sent.tier == "default"
+    if boundary == "price":
+        _allocate_fast(monkeypatch, True, instant=deadline)
+        assert (await tier(deadline)).tier == "priority"

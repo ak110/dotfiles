@@ -207,7 +207,9 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
     )
     usage_control.review("commit", source)
     assert config.parse_unresolved_model_candidates("execute") == [("codex", "fixture", "high")]
-    assert config_resolution.connection_order("codex", "delegate") == ("subscription", "credits")
+    with config_resolution.payg_mode_scope("all", ("execute", ("codex", "fixture", "high"))):
+        assert config_resolution.connection_order("codex", "delegate") == ("subscription", "credits")
+    assert config_resolution.connection_order("codex", "delegate") == ("credits", "subscription")
     assert config.parse_unresolved_model_candidates("review") == config.parse_stage_model_candidates(
         config_settings.MODEL_DEFAULTS["review_model"]
     )
@@ -537,7 +539,8 @@ def test_review_compares_model_versions_and_reuses_plan(tmp_path, monkeypatch, c
         assert saved["plan_revision"] == revision
         assert saved["reason"] == reason
         assert config.parse_unresolved_model_candidates("review") == [("codex", model, level)]
-        assert config_resolution.allocated_codex_fast("review", model, "subscription") is True
+        speed = config_resolution.allocated_codex_fast("review", model, "subscription", effort=level)
+        assert speed is not None and speed.tier == "priority"
         repeated = run("claim")
         assert repeated["claim"] is None and repeated["concurrency"] == 2
     usage_settings.record_metadata("codex", {"account": "other", "contract": "pro"})

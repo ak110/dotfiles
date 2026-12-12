@@ -346,25 +346,25 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             for candidate in payg_only:
                 excluded[candidate] = CALLER_EXCLUDED_REASON
             regular = [candidate for candidate in candidates if candidate not in payg_only]
-            passes = [("exclude", [candidate for candidate in regular if candidate not in recorded])]
-            passes.append(("recorded", [candidate for candidate in regular if candidate in recorded]))
-            if (
-                payg_candidates
-                and payg_candidates[0] == candidates[0]
-                and candidates[0] not in excluded
-                and not explicit_role_model
-                and await run_file_operation(_config_resolution.prefer_metered, model_type, candidates[0])
-            ):
-                passes.insert(0, ("only", [payg_candidates[0]]))
-                payg_candidates = payg_candidates[1:]
-            if payg_candidates:
-                passes.append(("only", payg_candidates))
+            passes = await run_file_operation(
+                _config_resolution.payment_passes,
+                model_type,
+                [candidate for candidate in regular if candidate not in excluded],
+                payg_candidates,
+                not explicit_role_model,
+            )
+            retry = [candidate for candidate in regular if candidate in recorded]
+            if retry:
+                index = len(passes) - int(bool(passes and passes[-1][0] == "only"))
+                passes.insert(index, ("recorded", retry))
         if last_candidate in candidates:
             others = [(mode, [candidate for candidate in batch if candidate != last_candidate]) for mode, batch in passes]
             fallback = [(mode, [candidate for candidate in batch if candidate == last_candidate]) for mode, batch in passes]
             passes = others + fallback
         passes = [(mode, batch) for mode, batch in passes if batch]
-        permanent_excluded: set[ModelCandidate] = set()
+        # 接続の拒否で同じ候補の別の支払いを除外しない。記録だけで外した候補は再試行の巡に残す。  pyfltr: allow-comment
+        regular_excluded = set(excluded) - set(recorded)
+        metered_excluded: set[ModelCandidate] = set()
         unavailable_candidate: ModelCandidate | None = None
 
         async def release_unavailable(*, successor_started: bool = False) -> None:
@@ -384,15 +384,12 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             unavailable_response, unavailable_session, unavailable_candidate = None, None, None
 
         for pass_index, (payg_mode, pass_candidates) in enumerate(passes):
-            if payg_mode == "only":
-                pass_excluded = set(permanent_excluded)
-            elif payg_mode == "recorded":
-                # 記録だけを理由に外した候補を戻す。この要求の中で別の理由で外した候補は試さない。 pyfltr: allow-comment
-                pass_excluded = {item for item in excluded if recorded.get(item) != excluded[item]} | permanent_excluded
-            else:
-                pass_excluded = set(excluded)
-            with _config_resolution.payg_mode_scope("exclude" if payg_mode == "recorded" else payg_mode):
-                for candidate_index, candidate in enumerate(pass_candidates):
+            pass_excluded = metered_excluded if payg_mode == "only" else regular_excluded
+            if payg_mode == "all":
+                pass_excluded.update(recorded)
+            for candidate_index, candidate in enumerate(pass_candidates):
+                choice = None if explicit_role_model or connection_limit.current() is not None else (model_type, candidate)
+                with _config_resolution.payg_mode_scope("exclude" if payg_mode == "recorded" else payg_mode, choice):
                     if candidate == last_candidate and uncertain_start:
                         continue
                     if candidate in pass_excluded:
@@ -434,8 +431,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             reason = str(exc)
                             engine_items = {item: reason for item in candidates if item[0] == engine}
                             excluded.update(engine_items)
-                            pass_excluded.update(engine_items)
-                            permanent_excluded.update(engine_items)
+                            regular_excluded.update(engine_items)
+                            metered_excluded.update(engine_items)
                             _LOG.warning("startup_material_unavailable engine=%s reason=%s", engine, reason)
                             continue
                     earlier_creation_possible = creation_possible
@@ -464,13 +461,19 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                         if candidate == preferred and isinstance(exc, CodexQuotaUnavailable):
                             preferred_codex_quota = exc.origin  # pylint: disable=no-member
                         if exc.scope == "launch_engine":
-                            engine_items = {item: exc.reason for item in candidates if item[0] == engine}
+                            # サブスク枠の不足は同じ製品でも別の候補のクレジットを妨げない。  pyfltr: allow-comment
+                            quota = candidate_exclusions.quota_exclusion(engine, exc.reason)
+                            engine_items = {
+                                item: exc.reason
+                                for item in candidates
+                                if item[0] == engine and (not quota or item == candidate)
+                            }
                             excluded.update(engine_items)
                             pass_excluded.update(engine_items)
                             if exc.retain_until is not None:
                                 excluded_resets.update(dict.fromkeys(engine_items, exc.retain_until))
                             if exc.next_action:
-                                candidate_actions.update({item: exc.next_action for item in candidates if item[0] == engine})
+                                candidate_actions.update(dict.fromkeys(engine_items, exc.next_action))
                         else:
                             excluded[candidate] = exc.reason
                             pass_excluded.add(candidate)

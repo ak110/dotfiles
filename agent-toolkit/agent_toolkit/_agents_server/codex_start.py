@@ -194,7 +194,7 @@ class CodexStartMixin:
             client = await self._ensure_client(launch_kind, prompt)
             resources.push_async_callback(self._discard_client, client)
             thread_response, selection, attempted, owner_session_id, writer_session_id = await self._start_thread(
-                client, cwd, model, launch_kind, role=codex_connection.role_of(model_type), stage=model_type
+                client, cwd, model, launch_kind, role=codex_connection.role_of(model_type), stage=model_type, effort=effort
             )
             session_id = thread_response["thread"]["id"]
             await session_identity.validate_identity(self._validate_session_id, session_id, None)
@@ -261,6 +261,7 @@ class CodexStartMixin:
         *,
         role: str = "delegate",
         stage: str | None = None,
+        effort: str | None = None,
     ) -> tuple[dict[str, Any], codex_providers.ProviderSelection | None, set[str], str | None, str | None]:
         params: dict[str, Any] = {
             "cwd": cwd,
@@ -350,6 +351,7 @@ class CodexStartMixin:
                                 auth_observed_at=selection.auth_observed_at,
                                 subscription=(selection.subscription if candidate == selection.primary else False),
                                 stage=stage,
+                                effort=effort,
                                 model=model,
                             )
                             thread_response = await _send_with_service_tier(
@@ -376,7 +378,9 @@ class CodexStartMixin:
                 else:
                     # 接続を登録していない場合も、設定ファイルの別の課金先を暗黙には使わない。  pyfltr: allow-comment
                     params["modelProvider"] = codex_connection.SUBSCRIPTION_PROVIDER
-                    tier = await _current_service_tier(client.request, cwd, subscription=None, stage=stage, model=model)
+                    tier = await _current_service_tier(
+                        client.request, cwd, subscription=None, stage=stage, model=model, effort=effort
+                    )
                     thread_response = await _send_with_service_tier(
                         client, "thread/start", params, tier, provider=None, record_start=True
                     )

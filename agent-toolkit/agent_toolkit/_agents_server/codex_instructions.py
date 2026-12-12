@@ -67,6 +67,7 @@ async def _current_service_tier(
     auth_observed_at: datetime.datetime | None = None,
     stage: str | None = None,
     model: str | None = None,
+    effort: str | None = None,
 ) -> codex_fast_mode.FastTier:
     """Codexに送る速度の候補を得る。  pyfltr: allow-comment
 
@@ -80,14 +81,9 @@ async def _current_service_tier(
     )
     if payment is None and stage is not None and provider is None:
         payment = await _logged_in_payment(request, auth)
-    allocated = await run_file_operation(config_resolution.allocated_codex_fast, stage, model, payment)
+    allocated = await run_file_operation(config_resolution.allocated_codex_fast, stage, model, payment, effort=effort, now=now)
     if allocated is not None:
-        return codex_fast_mode.FastTier(
-            "priority" if allocated else "default",
-            f"期間配分の判断: {stage}工程の{model}を{'高速' if allocated else '通常'}にする",
-            "allocation",
-            automatic=False,
-        )
+        return allocated
     decision = await codex_fast_mode.auto_service_tier(
         request,
         cwd,

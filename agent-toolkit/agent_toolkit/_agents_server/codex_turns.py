@@ -195,6 +195,7 @@ class CodexTurnsMixin:
             auth_observed_at=auth_observed_at,
             stage=session.model_type,
             model=session.model,
+            effort=session.effort,
         )
         if session.model is not None:
             params["model"] = session.model

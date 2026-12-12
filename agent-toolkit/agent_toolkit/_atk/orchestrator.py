@@ -311,26 +311,18 @@ def select_available_with_provider(
             tuple[str, list[tuple[str, str, str]], tuple[_connection.Connection, ...], tuple[str | None, ...]]
         ] = [("all", candidates, _claude_conns("all"), _codex_provs("all"))]
     else:
-        pass_configs = [
-            ("exclude", candidates, _claude_conns("exclude"), _codex_provs("exclude")),
-        ]
+        regular_claude = _claude_conns("exclude")
+        regular_codex = _codex_provs("exclude")
         payg_claude = _claude_conns("only")
         payg_codex = _codex_provs("only")
         payg_candidates = [
             item for item in candidates if (item[0] == "claude" and payg_claude) or (item[0] == "codex" and payg_codex)
         ]
-        if (
-            payg_candidates
-            and payg_candidates[0] == candidates[0]
-            and not context.subscription_only
-            and not context.codex_providers
-            and context.claude_connection is None
-            and config_resolution.prefer_metered(role, candidates[0])
-        ):
-            pass_configs.insert(0, ("only", [payg_candidates[0]], payg_claude, payg_codex))
-            payg_candidates = payg_candidates[1:]
-        if payg_candidates:
-            pass_configs.append(("only", payg_candidates, payg_claude, payg_codex))
+        prefer = not context.subscription_only and not context.codex_providers and context.claude_connection is None
+        pass_configs = [
+            (mode, batch, payg_claude, payg_codex) if mode == "only" else (mode, batch, regular_claude, regular_codex)
+            for mode, batch in config_resolution.payment_passes(role, candidates, payg_candidates, prefer)
+        ]
 
     if missing_claude is not None and not any(conns for _, _, conns, _ in pass_configs):
         if all(engine == "claude" for engine, _, _ in candidates):
