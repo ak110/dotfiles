@@ -251,19 +251,23 @@ def _iter_record_lines(raw_path: str | None, recoveries: list[_RecordRecovery]) 
 
 
 def _load_records_checked(raw_path: str | None, *, allow_partial_records: bool = False) -> _RecordLoad:
+    # 部分取得でも正常な全行を解析するため、先に厳密な読み取りを重ねない。  pyfltr: allow-comment
+    if allow_partial_records and raw_path and Path(raw_path).is_absolute():
+        return _partial_record_load(Path(raw_path))
     recoveries: list[_RecordRecovery] = []
     try:
         records = list(_iter_record_lines(raw_path, recoveries))
     except _RecordReadError as error:
-        if allow_partial_records and raw_path is not None and error.failure.line is not None:
-            return _partial_record_load(Path(raw_path))
         return _RecordLoad(None, failure=error.failure)
-    if allow_partial_records and raw_path is not None:
-        return _partial_record_load(Path(raw_path))
     normalized = normalize_entries([record.entry for record in records])
-    return _RecordLoad(
-        [record._replace(entry=entry) for record, entry in zip(records, normalized, strict=True)], tuple(recoveries)
-    )
+    return _RecordLoad(_with_entries(records, normalized), tuple(recoveries))
+
+
+def _with_entries(records: list[_Record], entries: list[dict[str, Any]]) -> list[_Record]:
+    return [
+        record if entry is record.entry else record._replace(entry=entry)
+        for record, entry in zip(records, entries, strict=True)
+    ]
 
 
 def _partial_record_load(path: Path) -> _RecordLoad:
@@ -271,7 +275,7 @@ def _partial_record_load(path: Path) -> _RecordLoad:
         with path.open("rb") as stream:
             lines = [(number, raw.removesuffix(b"\n").removesuffix(b"\r")) for number, raw in enumerate(stream, 1)]
     except OSError as error:
-        return _RecordLoad(None, failure=_RecordLoadFailure(str(error)))
+        return _RecordLoad(None, failure=_RecordLoadFailure(f"記録を読み取れない: {error}"))
     records = []
     recoveries = []
     gaps = []
@@ -308,8 +312,7 @@ def _partial_record_load(path: Path) -> _RecordLoad:
         ordinal = entry.get("ordinal")
         previous_ordinal = ordinal if isinstance(ordinal, int) else None
         records.append(_Record(number, text, _analysis_entry(entry)))
-    normalized = normalize_entries([record.entry for record in records])
-    records = [record._replace(entry=entry) for record, entry in zip(records, normalized, strict=True)]
+    records = _with_entries(records, normalize_entries([record.entry for record in records]))
     return _RecordLoad(_mark_record_gaps(records, gaps), tuple(recoveries), gaps=tuple(gaps))
 
 

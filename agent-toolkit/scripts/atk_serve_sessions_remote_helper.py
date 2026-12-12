@@ -25,6 +25,7 @@ import sys
 import threading
 import time
 import typing
+import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from agent_toolkit._atk import session_record_format  # noqa: E402  # pylint: disable=wrong-import-position
@@ -217,8 +218,12 @@ def _search_payload(
     }
 
 
-def _read_payload(path_b64: str) -> dict[str, typing.Any]:
-    """指定パスの記録本文をbase64で返す。サブエージェント記録の一覧も同時に返す。"""
+def _read_payload(path_b64: str, *, compress: str | None = None) -> dict[str, typing.Any]:
+    """指定パスの記録本文をbase64で返す。サブエージェント記録の一覧も同時に返す。 pyfltr: allow-comment
+
+    `compress`に`zlib`を渡すと、圧縮して小さくなる場合に限り、本文をzlibで圧縮して`data_zlib`で返す。
+    転送の待ちを減らすためである。圧縮を知らない古いサーバーは`compress`を要求しないため、従来の`data`を受け取る。
+    """
     raw = base64.b64decode(path_b64).decode("utf-8")
     if not _is_safe_record_path(raw):
         raise ValueError("invalid record path")
@@ -232,7 +237,6 @@ def _read_payload(path_b64: str) -> dict[str, typing.Any]:
     )
     payload: dict[str, typing.Any] = {
         "path": str(path),
-        "data": base64.b64encode(data).decode("ascii"),
         "omitted_bytes": omitted,
         # サブエージェント記録がない場合も空のリストを返す。応答が本欄を持つこと自体を、
         # 本欄を返さないヘルパーとサーバー側が区別する根拠とするためである。
@@ -245,6 +249,11 @@ def _read_payload(path_b64: str) -> dict[str, typing.Any]:
             broken_lines=broken + bool(omitted),
         ),
     }
+    compressed = zlib.compress(data, 1) if compress == "zlib" else None
+    if compressed is not None and len(compressed) < len(data):
+        payload["data_zlib"] = base64.b64encode(compressed).decode("ascii")
+    else:
+        payload["data"] = base64.b64encode(data).decode("ascii")
     if engine == "codex":
         # Codexのthread名はロールアウトの記録に無く、このホストの`session_index.jsonl`だけが持つ。
         payload["thread_name"] = session_record_format.codex_thread_name(
@@ -319,7 +328,8 @@ def _handle_request(
             payload = _search_payload(str(req.get("query", "")), tracker, index, str(req.get("paths", "")))
             return {"type": "response", "id": req_id, "ok": True, **payload}
         if op == "read":
-            return {"type": "response", "id": req_id, "ok": True, **_read_payload(str(req.get("path", "")))}
+            compress = req.get("compress") if isinstance(req.get("compress"), str) else None
+            return {"type": "response", "id": req_id, "ok": True, **_read_payload(str(req.get("path", "")), compress=compress)}
         if op in process_loop_remote.OPS:
             return {"type": "response", "id": req_id, "ok": True, **process_loop_remote.payload(op, req)}
         if op in process_loop_intervene.OPS:
@@ -365,7 +375,7 @@ def _serve() -> int:
 
     RPCプロトコル（行区切りJSON）:
         リクエスト（stdin）: {"id":<int>, "op":"list"}
-                            または{"id":<int>, "op":"read", "path":"<base64絶対パス>"}
+                            または{"id":<int>, "op":"read", "path":"<base64絶対パス>"[, "compress":"zlib"]}
                             または{"id":<int>, "op":"search", "query":"<base64検索語>"}
         応答（stdout）:
             成功: {"type":"response", "id":<int>, "ok":true, ...}
@@ -441,7 +451,7 @@ def _single_read(op: str) -> dict[str, typing.Any] | None:
         paths = sys.argv[3] if len(sys.argv) > 3 else ""
         return _search_payload(sys.argv[2], paths_b64=paths)
     if op == "read" and len(sys.argv) >= 3:
-        return _read_payload(sys.argv[2])
+        return _read_payload(sys.argv[2], compress=sys.argv[3] if len(sys.argv) > 3 else None)
     if op in {"agents-list", "agents-list-all"}:
         return _agents_payload(op)
     if op in process_loop_remote.OPS:

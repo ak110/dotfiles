@@ -1,4 +1,5 @@
 import dataclasses
+import hashlib
 import json
 import logging
 import math
@@ -14,6 +15,7 @@ from agent_toolkit._atk.serve import session_costs as _session_costs
 from agent_toolkit._atk.serve import session_parents, session_watch
 from agent_toolkit._atk.serve.sessions_events import deliver_refresh, schedule_delivery
 from agent_toolkit._atk.serve.sessions_models import (
+    DETAIL_CACHE_ENTRIES,
     DETAIL_RECORD_BYTES,
     LOCAL_LIST_REUSE_SEC,
     MAX_LIST_ENTRIES,
@@ -258,22 +260,6 @@ def is_local_record_path(context: SessionsContext, raw: str) -> bool:
     return False
 
 
-def _read_local_records(
-    context: SessionsContext, engine: str, raw_path: str
-) -> tuple[pathlib.Path, list[dict[str, typing.Any]], int, int]:
-    if engine not in {"claude", "codex"} or not is_local_record_path(context, raw_path):
-        raise SessionNotFoundError(raw_path)
-    if engine == "claude":
-        return _read_record_file(raw_path)
-    # 一覧の取得後にCodexがthreadをアーカイブ・解除すると、記録は同じファイル名で他方の保存先へ移る。  pyfltr: allow-comment
-    try:
-        path, (data, omitted) = read_codex_record(pathlib.Path(raw_path), context.codex_home, read_record_tail)
-    except FileNotFoundError as error:
-        raise SessionNotFoundError(raw_path) from error
-    records, broken = session_record_format.parse_records(data.decode("utf-8", errors="replace"), include_positions=True)
-    return path, records, broken, omitted
-
-
 def _read_record_file(raw_path: str) -> tuple[pathlib.Path, list[dict[str, typing.Any]], int, int]:
     path = pathlib.Path(raw_path)
     try:
@@ -284,21 +270,49 @@ def _read_record_file(raw_path: str) -> tuple[pathlib.Path, list[dict[str, typin
     return path, records, broken, omitted
 
 
-def read_local_detail(context: SessionsContext, engine: str, raw_path: str) -> dict[str, typing.Any]:
-    path, records, broken, omitted = _read_local_records(context, engine, raw_path)
-    subagents = session_record_format.claude_subagents(path) if engine == "claude" else None
+def _parsed_local_detail(context: SessionsContext, engine: str, raw_path: str) -> tuple[pathlib.Path, dict[str, typing.Any]]:
+    if engine not in {"claude", "codex"} or not is_local_record_path(context, raw_path):
+        raise SessionNotFoundError(raw_path)
+    path = pathlib.Path(raw_path)
+    try:
+        if engine == "codex":
+            path, (data, omitted) = read_codex_record(path, context.codex_home, read_record_tail)
+        else:
+            data, omitted = read_record_tail(path)
+    except FileNotFoundError as error:
+        raise SessionNotFoundError(raw_path) from error
 
-    detail = build_detail(engine, records, broken_lines=broken, subagents=subagents, subagents_unavailable=False)
+    # 同じサイズ・更新時刻の上書きも区別する。Windowsのctimeは変更時刻ではなく作成時刻を示しうる。  pyfltr: allow-comment
+    key = (engine, path)
+    version = (omitted, hashlib.sha256(data).digest())
+    cache = context.state.detail_cache
+    with context.state.detail_cache_lock:
+        cached = cache.get(key)
+        if cached is not None and cached[0] == version:
+            cache.move_to_end(key)
+            return path, cached[1]
+    records, broken = session_record_format.parse_records(data.decode("utf-8", errors="replace"), include_positions=True)
+    base = build_detail(engine, records, broken_lines=broken, subagents=None, subagents_unavailable=False)
+    base["omitted_bytes"] = omitted
+    base["started_at"] = None if omitted else _started_at(engine, records)
+    base["session_name"] = session_record_format.claude_session_name(records) if engine == "claude" else None
+    with context.state.detail_cache_lock:
+        cache[key] = (version, base)
+        cache.move_to_end(key)
+        while len(cache) > DETAIL_CACHE_ENTRIES:
+            cache.popitem(last=False)
+    return path, base
+
+
+def read_local_detail(context: SessionsContext, engine: str, raw_path: str) -> dict[str, typing.Any]:
+    path, base = _parsed_local_detail(context, engine, raw_path)
+    detail = dict(base)
+    detail["subagents"] = session_record_format.claude_subagents(path) if engine == "claude" else None
     detail["session_id"] = path.stem if engine == "claude" else session_record_format.codex_session_id(path)
     detail["host"] = context.hostname
     detail["path"] = str(path)
-    detail["omitted_bytes"] = omitted
-    detail["started_at"] = None if omitted else _started_at(engine, records)
-    detail["session_name"] = (
-        session_record_format.claude_session_name(records)
-        if engine == "claude"
-        else session_record_format.codex_thread_name(context.codex_home, detail["session_id"])
-    )
+    if engine == "codex":
+        detail["session_name"] = session_record_format.codex_thread_name(context.codex_home, detail["session_id"])
     detail["cost"] = None
     detail["cost_pending"] = True
     return detail

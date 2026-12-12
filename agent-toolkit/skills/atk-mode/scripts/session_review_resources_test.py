@@ -75,7 +75,7 @@ def test_prepare_exposes_generated_work_and_partial_repetition_without_replaying
     assert all(row["managed_temp_paths"] for row in owner["generated_inputs"])
     repeated = next(row for row in owner["partial_repetitions"] if row["excerpt"] == shared)
     assert repeated["count"] == 2
-    assert len({row["location"] for row in repeated["locations"]}) == 2
+    assert [row["location"].rsplit(":", 1)[1] for row in repeated["locations"]] == ["2", "4"]
     assert not any("件数0" in row["excerpt"] or "件数1" in row["excerpt"] for row in owner["partial_repetitions"])
     assert owner["hook_notices"][0]["source"] == "read-delivery"
     assert len(owner["hook_notices"][0]["locations"]) == 2
