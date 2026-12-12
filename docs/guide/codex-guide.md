@@ -6,6 +6,9 @@ dotfiles環境でのCodex固有の操作（モデル別ランチャー、daemon�
 dotfiles環境では`update-dotfiles`または`chezmoi apply`が、Codex向け`AGENTS.md`、スキルリンク、プラグインをまとめて設定する。
 単体インストーラーは既存`~/.codex/AGENTS.md`を保護するため`agent-basics`だけを導入し、agent-toolkitはdotfiles更新で導入する（構成は[architecture-agents-codex.md](../development/architecture-agents-codex.md#codex向けの配布構成)）。
 
+「後で直せるよう残して」「今直して」など、[目的に合わせて依頼](claude-code-workflows.md#対話型)できる。
+作業名を指定する場合は、例えば`$atk-mode add-awi-by-user`で起票に限定できる。
+
 ## モデル別ランチャー
 
 `astra`、`sol`、`terra`は、ローカルのCodexからモデル一覧を取得し、対応系列の利用可能な最新モデルで起動するランチャーである。

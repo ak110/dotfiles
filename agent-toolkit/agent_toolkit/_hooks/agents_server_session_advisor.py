@@ -34,7 +34,7 @@ import json
 import os
 import re
 
-from agent_toolkit._hooks.notice import _WARN_TAG, resolve_notice, set_warning_session_id, stage_delivery
+from agent_toolkit._hooks.notice import _WARN_TAG, NoticeText, resolve_notice, set_warning_session_id, stage_delivery
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
 lazy from agent_toolkit._agents_server.continuation_wait import continuation_wait_snapshot
 lazy from agent_toolkit._agents_server.result_contract import declared_result_heads, wait_statement_target
@@ -223,6 +223,19 @@ def evaluate(payload_text: str, *, entries: list[dict] | None = None) -> tuple[s
         return "approve", ""
 
     owner_agent_id = resolve_hook_agent_id(payload)
+    item, awaiting = stop_advice(payload, entries)
+    if not item:
+        return "approve", ""
+    identity = json.dumps([item.body, item.fix, sorted((child, seq) for child, (seq, _) in awaiting.items())])
+    text = _notice(item, removable_cause=True, summary=item.body, repeat_identity=identity if awaiting else None)
+    for child, (turn_seq, _) in awaiting.items():
+        stage_delivery(text, session_id, _REPLY_NOTICES, f"{owner_agent_id}:{child}", str(turn_seq), replace=True)
+    return "notify", text
+
+
+def stop_advice(payload: dict, entries: list[dict] | None) -> tuple[NoticeText | None, dict[str, tuple[int, int]]]:
+    session_id = payload["session_id"]
+    owner_agent_id = resolve_hook_agent_id(payload)
     state = read_state(session_id)
     pending_session_ids, continued, awaiting = _observation_status(state, owner_agent_id, session_id)
     sessions = state.get("agents_server_sessions")
@@ -235,7 +248,7 @@ def evaluate(payload_text: str, *, entries: list[dict] | None = None) -> tuple[s
         ):
             # 観測・破棄の証拠でだけ解除し、下の一時的な観測所有・待機表明では保持する。
             resolve_notice(session_id, _HOOK_ID, "evaluate", subject=owner_agent_id)
-        return "approve", ""
+        return None, {}
     observed = _observations.actively_waited_session_ids(pending_session_ids)
     if _continuation_owned(payload):
         observed |= _declared_waiting_target_ids(payload.get("last_assistant_message"), entries) & set(pending_session_ids)
@@ -251,7 +264,7 @@ def evaluate(payload_text: str, *, entries: list[dict] | None = None) -> tuple[s
     if not awaiting:
         queued = queued_task_notification_contents(entries) if entries and wait_ids else []
         if not pending_session_ids or any(_matching_wait_notices(text, wait_ids) for text in queued):
-            return "approve", ""
+            return None, {}
 
     item = agents_server_pending_results(
         pending=pending_session_ids,
@@ -260,8 +273,4 @@ def evaluate(payload_text: str, *, entries: list[dict] | None = None) -> tuple[s
         background_wait=not (is_codex_payload(payload) or is_antigravity_payload(payload)),
         recover_wait=bool(entries and wait_ids and _wait_output_needs_recovery(entries, wait_ids)),
     )
-    identity = json.dumps([item.body, item.fix, sorted((child, seq) for child, (seq, _) in awaiting.items())])
-    text = _notice(item, removable_cause=True, summary=item.body, repeat_identity=identity if awaiting else None)
-    for child, (turn_seq, _) in awaiting.items():
-        stage_delivery(text, session_id, _REPLY_NOTICES, f"{owner_agent_id}:{child}", str(turn_seq), replace=True)
-    return "notify", text
+    return item, awaiting

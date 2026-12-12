@@ -70,7 +70,7 @@ lazy from agent_toolkit._common.session_state import (  # noqa: E402  # pylint: 
     set_process_wi_invoked,
     update_state,
 )
-lazy from agent_toolkit._hooks import notice_render, session_title, termination_evidence, work_contract
+lazy from agent_toolkit._hooks import notice_render, provisional, session_title, termination_evidence, work_contract
 lazy from agent_toolkit._hooks import progress_self_check as _progress_self_check
 lazy from agent_toolkit._hooks.background_task_outputs import remember_completion_prompt
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload  # noqa: E402  # pylint: disable=wrong-import-position,import-error
@@ -181,6 +181,7 @@ def main(payload_text: str) -> int:
 
     set_warning_session_id(session_id)
     initial_notices: list[str] = []
+    policy = provisional.changes(session_id, resolve_hook_agent_id(payload), payload, "user_prompt_submit")
     if is_normal_prompt and (language_notice := deferred_language_notice(payload)):
         initial_notices.append(language_notice)
     try:
@@ -209,6 +210,8 @@ def main(payload_text: str) -> int:
         if not is_codex_payload(payload):
             harness_notices.append(informational(_llm_notice(TASK_COMPLETION_RESUMED, tag="notice")))
         harness_notices = new_notices(session_id, resolve_hook_agent_id(payload), "user_prompt_submit", harness_notices)
+        if policy:
+            harness_notices.append(policy)
         if self_check_notice is not None:
             harness_notices.append(self_check_notice)
         if harness_notices:
@@ -216,6 +219,8 @@ def main(payload_text: str) -> int:
         return 0
 
     notices: list[str] = list(initial_notices)
+    if policy:
+        notices.append(policy)
     if is_normal_prompt:
         try:
             contract_notice = work_contract.observe_input(session_id)

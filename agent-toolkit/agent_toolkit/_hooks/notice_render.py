@@ -776,3 +776,7 @@ def permission_denial(*, main_agent: bool, review_cancelled: bool = False) -> No
         )
     guidance = templates.ASSEMBLY["PERMISSION_DENIAL_GUIDANCE" if main_agent else "PERMISSION_DENIAL_GUIDANCE_2"]
     return NoticeText(templates.ASSEMBLY["PERMISSION_DENIAL_BODY"], templates._PERMISSION_DENIAL_COMMON + guidance)
+
+
+def provisional_changes(*, path: str, skill: str, full: bool) -> str:
+    return templates.PROVISIONAL_CHANGES.format(path=path, skill=skill, scope="全件" if full else "差分")

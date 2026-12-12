@@ -590,7 +590,7 @@ WI作成専用のセッションでは、件数によらずメイン自身が調
 
 ### 継続的な方針の保存
 
-`agent-toolkit:awi-specification/SKILL.md`「継続的な方針の保存」にある。
+`agent-toolkit:awi-specification/SKILL.md`「継続的な方針の保存」「先行適用」にある。
 
 ### 配置規約と導入目的の調査
 

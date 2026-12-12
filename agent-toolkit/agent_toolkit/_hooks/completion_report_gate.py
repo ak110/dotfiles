@@ -1,20 +1,31 @@
-"""作業完了報告で未回収の委譲結果、作業契約に残る未処理の是正と時刻の記述を警告する。  pyfltr: allow-comment
+"""送達前と終了時に残作業と報告の証拠を照合し、未処置なら続行に戻す。  pyfltr: allow-comment
 
 `send_to_user`の`kind: "completion"`で送る完了報告は、送信側のPreToolUseが同じ前提を確かめる。
 
 委譲先での実行可否: ユーザーへ報告するメインだけを対象とし、サブエージェント・委譲先とAntigravityは判定しない。
 """
 
+import os
 import re
 
 from agent_toolkit._common.markdown_headings import without_literal_blocks
 from agent_toolkit._common.send_to_user import COMPLETION_ENDING, is_completion
 from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
-from agent_toolkit._hooks.host import is_antigravity_payload
-from agent_toolkit._hooks.notice import formatter
+from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
+from agent_toolkit._hooks.notice import NoticeText, formatter
 from agent_toolkit._hooks.stop_session import append_stop_log, parse_stop_session
 lazy from agent_toolkit._atk.completion_correction import unresolved_corrections as read_unresolved_corrections
-lazy from agent_toolkit._hooks import agents_server_session_advisor, clock_claims, work_contract
+lazy from agent_toolkit._common import session_state
+lazy from agent_toolkit._hooks import (
+    agents_server_session_advisor,
+    clock_claims,
+    context_boundary,
+    notice_text,
+    run_skill_report_gate,
+    work_contract,
+)
+lazy from agent_toolkit._hooks import completion_progress as progress
+lazy from agent_toolkit._hooks.background_tasks import active_non_teammate_tasks, is_pending_async_work_from_payload
 lazy from agent_toolkit._hooks.notice_render import (
     completion_ending_missing,
     completion_outstanding,
@@ -65,40 +76,64 @@ def ending_notice(text: str) -> str:
     return _notice(completion_ending_missing(ending=COMPLETION_ENDING), tag="warn", removable_cause=True)
 
 
-def completion_prerequisite(payload: dict, session_id: str) -> str | None:
-    if not session_id:
-        return _notice(COMPLETION_NO_SESSION, tag="warn", removable_cause=False)
-    parts = []
+def _issue(
+    payload: dict, session_id: str, text: str, *, sending: bool, entries: list[dict] | None = None
+) -> tuple[dict, NoticeText | None]:
+    state = session_state.read_state(session_id)
+    result = progress.current(payload, state)
+    if result is None or (not sending and active_non_teammate_tasks(payload.get("background_tasks"))):
+        return {}, None
     if corrections := unresolved_corrections(session_id):
-        # 通知済みでも試行ごとに判定し、行が残る間は事前確認が未送信を返し続けるようにする。  pyfltr: allow-comment
-        identity = payload.get("tool_use_id")
-        parts.append(
-            _notice(
-                completion_unresolved_correction(lines=corrections),
-                tag="warn",
-                removable_cause=True,
-                subject="unresolved_correction",
-                repeat_identity="\n".join([identity if isinstance(identity, str) else "", *corrections]),
-            )
-        )
+        result["checks"] = corrections
+        return result, completion_unresolved_correction(lines=corrections)
+    if checks := progress.unverified(session_id):
+        result["checks"] = checks
+        return result, notice_text.COMPLETION_VERIFY
+    if result.get("recover"):
+        return result, notice_text.COMPLETION_RECOVER
     try:
-        pending = agents_server_session_advisor.outstanding_before_completion(session_id, resolve_hook_agent_id(payload))
+        if not sending and state.get("agents_server_sessions"):
+            advice, _ = agents_server_session_advisor.stop_advice(payload, entries)
+            if advice:
+                result["checks"] = re.sub(r"（返却から [0-9]+ 秒）", "", advice.body)
+                return result, advice
+            pending = None
+        else:
+            pending = agents_server_session_advisor.outstanding_before_completion(session_id, resolve_hook_agent_id(payload))
     except Exception as error:  # noqa: BLE001 -- 状態照会の障害で送達や終了を止めない
         _log_check_error(session_id, "delegation", error)
-        parts.append(_notice(COMPLETION_DELEGATION_UNAVAILABLE, tag="warn", removable_cause=False))
-    else:
-        if pending:
-            parts.append(
-                _notice(
-                    completion_outstanding(pending=pending),
-                    tag="warn",
-                    removable_cause=True,
-                )
-            )
-    return "\n\n".join(part for part in parts if part) or None
+        return result, COMPLETION_DELEGATION_UNAVAILABLE if sending else None
+    if pending:
+        result["checks"] = re.sub(r"（返却から [0-9]+ 秒）", "", pending)
+        return result, completion_outstanding(pending=pending)
+    if not result.get("call") or (not sending and is_pending_async_work_from_payload(payload, session_id, session_state=state)):
+        return result, None
+    filename = None
+    if target := run_skill_report_gate._run_target(os.environ):
+        if not sending:
+            return result, None
+        gap, filename = run_skill_report_gate.report_sync(target, local_only=True)
+        if gap and not gap.confirmed_unsynced:
+            return result, None
+    elif state.get(session_state.PROCESS_WI_STATE_KEY) or result.get("filename") or context_boundary._is_orchestrator(payload):
+        filename = result.get("filename", "")
+    return result, progress.report_gap(payload, result, text, filename=filename, sending=sending)
 
 
-def evaluate(payload_text: str) -> tuple[str, str]:
+def completion_prerequisite(payload: dict, session_id: str, text: object = None) -> str | None:
+    if not session_id:
+        return _notice(COMPLETION_NO_SESSION, tag="warn", removable_cause=False)
+    try:
+        _, issue = _issue(payload, session_id, text if isinstance(text, str) else "", sending=True)
+    except Exception as error:  # noqa: BLE001 -- 送達前の照会失敗では送信を遮断しない
+        _log_check_error(session_id, "prerequisite", error)
+        return None
+    if not issue:
+        return None
+    return _notice(issue, tag="warn", removable_cause=True, repeat_identity=str(payload.get("tool_use_id", "")))
+
+
+def evaluate(payload_text: str, *, entries: list[dict] | None = None) -> tuple[str, str]:
     resolved = parse_stop_session(payload_text, lambda: None)
     if resolved is None:
         return "approve", ""
@@ -106,10 +141,12 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     if is_antigravity_payload(payload) or not is_main_agent_context(payload):
         return "approve", ""
     text = payload.get("last_assistant_message")
-    if not isinstance(text, str) or not is_completion(text, None):
+    result, issue = _issue(payload, session_id, text if isinstance(text, str) else "", sending=False, entries=entries)
+    if issue:
+        return progress.continuation(payload, result, issue, subject=str(result.get("checks", "")))
+    if is_codex_payload(payload) or not isinstance(text, str) or not is_completion(text, None):
         return "approve", ""
 
-    prerequisite = completion_prerequisite(payload, session_id)
     warning = None
     try:
         warning = "\n\n".join(
@@ -117,7 +154,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         )
     except Exception as error:  # noqa: BLE001 -- 時刻の照会が故障しても委譲状態の判定を返す
         _log_check_error(session_id, "clock", error)
-    parts = (prerequisite, retained_item_notice(text), ending_notice(text), warning)
+    parts = (retained_item_notice(text), ending_notice(text), warning)
     body = "\n\n".join(part for part in parts if part)
     return ("notify", body) if body else ("approve", "")
 

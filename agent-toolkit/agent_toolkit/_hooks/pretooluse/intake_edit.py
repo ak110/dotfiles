@@ -23,7 +23,7 @@ _SEEN_INPUT = "intake_edit_notice_input"
 
 
 def _active(state: dict, session_id: str) -> dict | None:
-    if termination_evidence_state.named_work(state, session_id) != _WORK:
+    if termination_evidence_state.active_work(state, session_id) != _WORK:
         return None
     return state[termination_evidence_state.STATE_KEY]
 
@@ -53,7 +53,7 @@ def prompt_notice(payload: dict, session_id: str) -> str | None:
     if _active(state, session_id) is None:
         return None
     hook_notice.resolve_notice(session_id, "pretooluse", "prompt_notice")
-    origin = termination_evidence_state.named_work_origin(state, session_id)
+    origin = termination_evidence_state.active_work_origin(state, session_id)
     message = (
         notice_text.INTAKE_PROMPT if intake_request_started(session_id, origin) else notice_text.INTAKE_PROMPT_START_REQUEST
     )

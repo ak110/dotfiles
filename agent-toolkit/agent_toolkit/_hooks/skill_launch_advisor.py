@@ -7,7 +7,8 @@
   直近のユーザー発話の後に`agent-basics:bugfix`の起動を観測しないまま次のツールを呼ぶか、ターンを終えると案内する。
   Codexは応答本文をStopの`last_assistant_message`でしか受け取れず、Stopの非遮断の通知をモデルへ返す経路がないため対象外とする
   （`docs/development/internals-session-state-operation-skills.md`）。
-- 再発防止の検収（Claude Codeのメインだけ）: 是正に分類した直近のユーザー発話の後、最終応答に`再発防止:`の行があり、
+- 再発防止の検収（Claude Codeのメインだけ）: 是正に分類した直近のユーザー発話の後、`send_to_user`で完了報告を届けたか、
+  最終応答に`再発防止:`の行があり、
   同じ発話の後に役割`recurrence-review`の起動（agents_serverの`start`・`start_submit`か`atk agents start`）を
   セッション記録に観測できないときに、ターンの終わりで案内する。
 - AWIの起草: 作業`add-awi-by-user`の起動の後に`agent-toolkit:intake-request`の起動を観測しないまま
@@ -24,12 +25,11 @@ import pathlib
 import re
 
 from agent_toolkit._common.session_conversation_rows import CORRECTION_CATEGORY
-lazy from agent_toolkit._common import full_reads, transcript
+lazy from agent_toolkit._common import full_reads
 lazy from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 lazy from agent_toolkit._common.bash_invocations import atk_advisory_tokens, extract_bash_effects
-lazy from agent_toolkit._common.claude_turn import latest_human_turn_context
+lazy from agent_toolkit._common.completion_exit import has_delivered_result
 lazy from agent_toolkit._common.correction_evidence import classified, latest_turn, unquoted_lines
-lazy from agent_toolkit._common.json_lines import split_lines
 lazy from agent_toolkit._common.session_conversation_rows import interpretation_categories
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
@@ -43,16 +43,14 @@ lazy from agent_toolkit._hooks.notice_text import (
     RECURRENCE_REVIEW_NOT_STARTED,
 )
 lazy from agent_toolkit._hooks.pretooluse import intake_edit, operation_skills
+lazy from agent_toolkit._hooks.transcript_scan import read_correction_turn
 
 CORRECTION_SOURCE = "bugfix-correction"
 RECURRENCE_SOURCE = "recurrence-review"
 INTAKE_SOURCE = "intake-request-launch"
 _STATE_KEY = "skill_launch_notices"
 _WORK = "add-awi-by-user"
-_TAIL_BYTES = 1024 * 1024
 _SKILL_ENTRY_NAMES = frozenset({"SKILL.md", "antigravity-full-instructions.md"})
-_CLASSIFICATION_BYTES = "分類".encode()
-_CORRECTION_BYTES = CORRECTION_CATEGORY.encode()
 _RECURRENCE_ROLE = "recurrence-review"
 _RECURRENCE_LINE = re.compile(r"^\s*(?:[-*] )?再発防止[：:][ \t]*\S")
 _CLI_START = re.compile(r"\bagents\s+start(?:-submit)?\b")
@@ -61,30 +59,8 @@ _CLI_START = re.compile(r"\bagents\s+start(?:-submit)?\b")
 def _latest_human_id(path: object) -> str | None:
     if not isinstance(path, str) or not path:
         return None
-    try:
-        offset = max(0, os.stat(path).st_size - _TAIL_BYTES)
-        raw = transcript.read_transcript_bytes(path, offset=offset)
-    except OSError:
-        return None
-    if raw is None:
-        return None
-    if offset:
-        raw = raw.partition(b"\n")[2]
-    raw = raw[: raw.rfind(b"\n") + 1]
-    turn = latest_human_turn_context(split_lines(raw.decode("utf-8", errors="replace")))
+    turn = latest_turn(path)
     return turn[2] if turn is not None else None
-
-
-def _may_classify_correction(path: str, last_message: object) -> bool:
-    """JSONの解析の前に、セッション記録の末尾か最後の応答に分類と是正の語があるかを確かめる。  pyfltr: allow-comment"""
-    texts = [last_message.encode("utf-8")] if isinstance(last_message, str) else []
-    try:
-        offset = max(0, os.stat(path).st_size - _TAIL_BYTES)
-        raw = transcript.read_transcript_bytes(path, offset=offset)
-    except OSError:
-        raw = None
-    texts.append(raw or b"")
-    return any(_CLASSIFICATION_BYTES in text and _CORRECTION_BYTES in text for text in texts)
 
 
 def _position(path: object) -> int | None:
@@ -153,22 +129,17 @@ def _correction_turn(payload: dict, session_id: str, last_message: object) -> tu
     if not session_id or not is_main_agent_context(payload) or is_codex_payload(payload) or is_antigravity_payload(payload):
         return None
     path = payload.get("transcript_path")
-    if not isinstance(path, str) or not path or not _may_classify_correction(path, last_message):
+    if not isinstance(path, str) or not path:
         return None
-    current = latest_turn(path)
-    if current is None or not current[2]:
+    current = read_correction_turn(path)
+    if current is None or not current[2] or not _classified_as_correction(current[1], last_message):
         return None
     return current[1], current[2]
 
 
-def _correction_notice(payload: dict, session_id: str, *, last_message: object = None) -> str:
-    if (turn := _correction_turn(payload, session_id, last_message)) is None:
-        return ""
-    entries, human_id = turn
+def _correction_notice(session_id: str, human_id: str) -> str:
     records = read_state(session_id).get(_STATE_KEY)
     if isinstance(records, dict) and records.get("correction") == human_id:
-        return ""
-    if not _classified_as_correction(entries, last_message):
         return ""
     started = operation_skills.observation(session_id, MAIN_AGENT_ID, operation_skills.BUGFIX_SKILL)
     if started is not None and started.get("human") == human_id:
@@ -190,7 +161,8 @@ def correction_notice(payload: dict, tool_name: str, tool_input: dict, session_i
         tool_name == "Skill" and operation_skills.canonical_skill_name(tool_input.get("skill")) == operation_skills.BUGFIX_SKILL
     ):
         return ""
-    return _correction_notice(payload, session_id)
+    turn = _correction_turn(payload, session_id, None)
+    return _correction_notice(session_id, turn[1]) if turn else ""
 
 
 def _starts_recurrence_review(name: object, args: object) -> bool:
@@ -206,14 +178,10 @@ def _starts_recurrence_review(name: object, args: object) -> bool:
     return isinstance(role, str) and _RECURRENCE_ROLE in role
 
 
-def _recurrence_notice(payload: dict, session_id: str, last_message: object) -> str:
-    """是正への`再発防止:`を、独立した検収の担当を起動せずに報告するときに一度だけ案内する。  pyfltr: allow-comment"""
-    if not isinstance(last_message, str) or not any(_RECURRENCE_LINE.match(line) for line in unquoted_lines(last_message)):
-        return ""
-    if (turn := _correction_turn(payload, session_id, last_message)) is None:
-        return ""
-    entries, human_id = turn
-    if not _classified_as_correction(entries, last_message):
+def _recurrence_notice(session_id: str, last_message: object, entries: list[dict], human_id: str) -> str:
+    if not has_delivered_result(entries) and not (
+        isinstance(last_message, str) and any(_RECURRENCE_LINE.match(line) for line in unquoted_lines(last_message))
+    ):
         return ""
     for entry in entries:
         message = entry.get("message")
@@ -245,9 +213,11 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         return "approve", ""
     notice.set_warning_session_id(session_id)
     last_message = payload.get("last_assistant_message")
+    if (turn := _correction_turn(payload, session_id, last_message)) is None:
+        return "approve", ""
     texts = [
-        _correction_notice(payload, session_id, last_message=last_message),
-        _recurrence_notice(payload, session_id, last_message),
+        _correction_notice(session_id, turn[1]),
+        _recurrence_notice(session_id, last_message, *turn),
     ]
     text = "\n".join(text for text in texts if text)
     return ("notify", text) if text else ("approve", "")
@@ -276,9 +246,9 @@ def intake_notice(payload: dict, tool_name: str, tool_input: dict, session_id: s
     ):
         return ""
     state = read_state(session_id)
-    if termination_evidence_state.named_work(state, session_id) != _WORK:
+    if termination_evidence_state.active_work(state, session_id) != _WORK:
         return ""
-    origin = termination_evidence_state.named_work_origin(state, session_id)
+    origin = termination_evidence_state.active_work_origin(state, session_id)
     if intake_edit.intake_request_started(session_id, origin):
         return ""
     if not _claim(session_id, "intake", json.dumps(origin)):

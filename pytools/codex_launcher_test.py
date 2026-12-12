@@ -375,6 +375,37 @@ async def test_public_launcher_passes_launch_directory_without_cd(peer: _Peer) -
 @pytest.mark.cpu_limit(
     3.0,
     reason=(
+        "委譲の印を持つ親から起動した管理daemonの子環境を、実CLIのプロセス境界で確かめる。" + "Windows同群CPU最大1.313秒。"
+    ),
+)
+@pytest.mark.asyncio
+async def test_daemon_start_drops_the_launching_conversation_marks(peer: _Peer) -> None:
+    marked = dataclasses.replace(
+        peer,
+        environment=dict(
+            peer.environment,
+            AGENT_TOOLKIT_DELEGATED_SESSION="1",
+            AGENT_TOOLKIT_OWNER_SESSION="supervisor",
+            AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND="delegate",
+            CODEX_THREAD_ID="launching-thread",
+            CODEX_PEER_KEPT="kept",
+        ),
+    )
+    code, stdout, stderr = await marked.run(["--config", 'model_reasoning_effort="medium"', "owned work"], mode="completed")
+    assert code == 0, (stdout, stderr)
+    names = set(json.loads((peer.root / "control-start-environment.json").read_text(encoding="utf-8")))
+    assert {"CODEX_PEER_KEPT", "CODEX_HOME", "PATH"} <= names
+    assert not names & {
+        "AGENT_TOOLKIT_DELEGATED_SESSION",
+        "AGENT_TOOLKIT_OWNER_SESSION",
+        "AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND",
+        "CODEX_THREAD_ID",
+    }
+
+
+@pytest.mark.cpu_limit(
+    3.0,
+    reason=(
         "同じcwdの2会話を同時に再開しても、IDと起動条件を互いへ転用しない"
         + "。 実CLIのプロセス境界で引数/入力/終了状態と同じ仕事の再開を確認"
         + "する。Windows同群CPU最大1.313秒。"
