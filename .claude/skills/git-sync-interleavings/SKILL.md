@@ -213,7 +213,7 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を4つ（配達の印�
 - 一括操作の取得・適用直前の受信、排他と候補の同一性照合は`wi/bulk_sync.py`、承認済みの状態遷移の確定は`wi/mutations/transitions.py`が担う。
   境界と実Gitの補助試験は`verifies`の対象に含める。
   既に受け取った候補を限定する処理や表示だけを変えたときは、一括CLIの試験で確かめる。
-  `wi/bulk.py`で受信・確認・適用の順序を変える時や、`wi/mutations/transition_cli.py`で送信設定の渡す方法を変えるときは、同期境界の変更として検証する。
+  `wi/bulk.py`で受信・確認・適用の順序を変える時や、`wi/mutations/transition_cli.py`で送信設定を渡す方法を変えるときは、同期境界の変更として検証する。
   一括の候補取得と適用直前の受信は`pull_remote`を使い、旧形式の移行も送信もしない。
 - Gitの起動、ロックの区間、remoteへの操作の追加と順序の変更は、`_launch`と`_RepoLock`を差し替える枠組みが自動で対象に含める。
   WIの状態遷移の流れ（`push_pending`の有無、commitの単位）を変えたときは`_atk_update`を合わせる。
@@ -285,7 +285,7 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を4つ（配達の印�
   残る`conflict`（395通り、774秒）・`conflict-shared-clone`（199通り、407秒）・`worker-external`（38通り、18秒）・`worker-conflict`（587通り、588秒）も同じ日に同じ環境で実行し、すべて違反はなかった。
   有界検査は2回目の他の主体のpushと複数の空白の拒否行へ範囲を広げ、負の対照を`.claude/skills/git-sync-interleavings/references/push-retry-bounded.md`に記した。
 - 2026年12月8日に、着手の所有を期限のない`owner`へ改め、エージェントの保留を拒否した（WI 20261208-102619-001）。
-  対象のうち`wi/mutations/transitions.py`と`transition_preflight.py`の所有の照合と保留の判定だけを変え、`Storage.mutation`の呼び方、`push_pending`、commitの単位、`commit_guarded`への渡す方法は変えていない。
+  対象のうち`wi/mutations/transitions.py`と`transition_preflight.py`の所有の照合と保留の判定だけを変え、`Storage.mutation`の呼び方、`push_pending`、commitの単位、`commit_guarded`に引数を渡す方法は変えていない。
   この網羅検査の主体は`transitions.py`を通らないため、検査が実行するコードと網羅検査の枠組みは前回と同じである。
   Linuxで`shared-clone`（17通り）を実行して違反はなく、補助試験と関連試験137件の成功（7件は網羅検査の変数がなくskip）を確かめて、全シナリオを再実行せずに記録を進めた。
 - 2026年12月10日に、`wi/mutations/transitions.py`の差し戻しの確定後に、レーンの登録へ返却を記録する処理を足した（WI 20261210-174447-001）。

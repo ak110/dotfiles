@@ -790,7 +790,7 @@ Codexのシェル実行と統合実行（`exec_command`）はmatcherで`Bash`に
 ### 出力フィールドの使い分け
 
 イベントごとの出力契約は公式リファレンスからスキーマへコピーして登録したhookの応答を検証し、hookを追加・変更するときは出力契約と検証を同じ変更で直す。
-行動を促す通知は`hookSpecificOutput.additionalContext`を主に使い、挙動の強制が要らない`PreToolUse`・`PostToolUse`・`UserPromptSubmit`ではそれだけを出す。
+行動を促す通知は`hookSpecificOutput.additionalContext`を主に使い、挙動の強制が要らない`PreToolUse`・`PostToolUse`・`UserPromptSubmit`ではエージェント宛てにそれだけを出す。
 標準エラー出力は、終了コード2の遮断と組み合わせるときだけ使う。
 `systemMessage`は、ユーザーの判断や操作に関わる重要な情報と、エージェントに操作や是正を求める通知のユーザー向けのコピーに使う。
 ユーザーの対応が要らない定常の事象（失敗しない自動補正の発動など）と、測定値や規範本文の配送のように情報を渡すだけの通知は、画面を埋めるためコピーの対象外とする。
@@ -800,7 +800,7 @@ Codexのシェル実行と統合実行（`exec_command`）はmatcherで`Bash`に
 denyの理由は`permissionDecisionReason`と`additionalContext`の片方へまとめる（努力目標）。
 
 `decision: "block"`は、`Stop`・`SubagentStop`では停止を防いで継続を強制し、`PostToolUse`では直前のツール結果に理由を添えて返す。
-警告だけの`PreToolUse`は`additionalContext`だけを返して`permissionDecision`を省き、通常の権限判定に任せる。
+警告だけの`PreToolUse`はエージェント宛てに`additionalContext`だけを返して`permissionDecision`を省き、通常の権限判定に任せる。
 `PreToolUse`の`additionalContext`はその呼び出しの実行を止めず、エージェントは呼び出しの結果と同時に読むため、作用するのは次の操作からである。
 その呼び出しを別の手段へ替えさせるには、`permissionDecision: "deny"`で拒否する。
 `Stop hook error: JSON validation failed`は、プロンプト型hookの評価器がモデルの応答をJSONとして解析できなかったときに出る。
