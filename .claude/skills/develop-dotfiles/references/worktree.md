@@ -10,3 +10,15 @@
 | `agents_server`の保存先 | `AGENT_TOOLKIT_STORAGE_ROOT`にmanaged-tempの専用ディレクトリを設定すると通常の世代登録簿と分離される |
 
 環境準備の観測は`docs/development/audit-records-project-environment.md`「develop-dotfiles：回収予定の作業場所の環境準備：2026年10月1日」にある。
+
+公開CIを再現する例（Bash、試行用worktreeのルート）:
+
+```bash
+(
+  export UV_PROJECT_ENVIRONMENT="$PWD/.venv"
+  make sync && uv run --frozen pytest pytools/_internal/verify_worktree_venv_test.py
+)
+```
+
+`make sync`は同期前に`check-worktree-venv`で環境の所属を検査する。
+Make内の指定は呼び出し元に残らず、後続の`uv run --frozen`でも同期が起こり得るため、例では検査とその子まで試行側の絶対パスを渡している。
