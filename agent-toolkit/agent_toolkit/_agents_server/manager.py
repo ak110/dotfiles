@@ -479,6 +479,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         previous_head = (expected.get("engine"), expected.get("model"), expected.get("effort"))
         quota = current.preferred_codex_quota if reason == "usage_limit" and previous_head[0] == "codex" else None
         # 起動側の先頭と現在の役割の先頭が違う場合も、応答の実観測を要する。 pyfltr: allow-comment
+        codex_fallback = current.model_type == "orchestrate" and current.launch_kind == "delegate" and current.engine == "codex"
         match_previous_head = reason != "preferred"
         observations = (
             []
@@ -489,7 +490,10 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                 if candidate.session_id != current.session_id
                 and candidate.cwd == current.cwd
                 and candidate.launch_kind == current.launch_kind
-                and ((candidate.engine, candidate.model, candidate.effort) == previous_head) == match_previous_head
+                and (
+                    (codex_fallback and candidate.engine != "codex")
+                    or ((candidate.engine, candidate.model, candidate.effort) == previous_head) == match_previous_head
+                )
                 and candidate.model_output_observed
                 and candidate.error is None
                 and candidate.api_error is None
@@ -505,10 +509,16 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         if not observed and quota is None:
             return False
         with contextlib.suppress(ActionableError):
-            _, excluded, preferred = await self._resolve_start_candidates(
+            candidates, excluded, preferred = await self._resolve_start_candidates(
                 role,
                 launch_kind=current.launch_kind,
             )
+            if (
+                codex_fallback
+                and role == "orchestrate"
+                and any(item[0] != "codex" and item in observed and item not in excluded for item in candidates)
+            ):
+                return True
             if preferred in excluded:
                 return False
             if preferred in observed:

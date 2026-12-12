@@ -13,6 +13,7 @@ from agent_toolkit._agents_server import (
     api_credits,
     backends,
     codex_weekly_reserve,
+    configured_model,
     engine_availability,
     launch_prompts,
     launch_requests,
@@ -61,7 +62,6 @@ from agent_toolkit._agents_server.session_state import StartRequest
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionState
 from agent_toolkit._atk import candidate_exclusions, payg_launch
 from agent_toolkit._atk import claude_connection as _claude_connection
-from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._atk import config_resolution as _config_resolution
 from agent_toolkit._atk import usage_refresh as _usage_refresh
 from agent_toolkit._common import (
@@ -131,8 +131,6 @@ def check_claude_quota(model_type: str) -> None:
     if override and override.strip():
         _LOG.info("claude_quota_override reason=%s model_type=%s", override.strip(), model_type)
         return
-    if _atk_config.resolve_for_current_account("claude_worker_quota_guard") != "true":
-        return
     role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
     limit = connection_limit.current()
     if limit is not None and limit.kind != "subscription":
@@ -145,15 +143,10 @@ def check_claude_quota(model_type: str) -> None:
             )
         if not available or available[0].kind != "subscription":
             return
-    configured = claude_quota_guard.threshold_percent(
-        _atk_config.resolve_for_current_account("claude_worker_quota_margin_percent")
-    )
-    window, prediction = claude_quota_guard.observed()
-    if claude_quota_guard.stale(window) and _refresh_claude_quota(role):
-        window, prediction = claude_quota_guard.observed()
-    threshold = claude_quota_guard.effective_threshold(configured, window)
-    if window is None or not claude_quota_guard.exceeds_threshold(prediction, threshold=threshold):
+    block = configured_model.claude_quota_block(refresh=lambda: _refresh_claude_quota(role))
+    if block is None:
         return
+    window, prediction, configured, threshold = block
     now = datetime.datetime.now(datetime.UTC)
     released_at = claude_quota_guard.released_at(window, threshold=configured, now=now.timestamp())
     used = window.get("used_percent")

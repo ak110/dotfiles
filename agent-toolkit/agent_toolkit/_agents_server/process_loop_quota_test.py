@@ -625,6 +625,96 @@ async def test_rejected_payg_is_not_retried_until_the_wait_ends(
         assert not claude.modes and not supervisor.state.failures
 
 
+class _PaygOnlyBackend(_ModeBackend):
+    """サブスクリプションの接続は週次上限で外れ、従量課金の巡だけで起動できる候補。  pyfltr: allow-comment"""
+
+    async def start(self, *args: Any, **kwargs: Any) -> state.SessionState:
+        if config_resolution.PAYG_MODE.get() != "only":
+            self.modes.append(config_resolution.PAYG_MODE.get())
+            raise backends.StartCandidateUnavailable("usageLimitExceeded")
+        return await super().start(*args, **kwargs)
+
+
+async def _payg_orchestrator(
+    server: _Server, ops: _ServedOps, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[sv.Supervisor, _PaygOnlyBackend]:
+    """Claudeの週次上限とCodexの上限が重なり、後任のオーケストレーターが従量課金で動く状態。  pyfltr: allow-comment"""
+    monkeypatch.setenv(config_settings.config_env_name("codex_worker_quota_guard"), "false")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", _BOTH)
+    claude = _PaygOnlyBackend(server.manager.sessions, "claude")
+    install_backend(server.manager, "claude", claude)
+    install_backend(server.manager, "codex", StartedBackend(server.manager.sessions, "codex"))
+    _allow_payg(monkeypatch, "50")
+    _record_codex_weekly(100.0)
+    supervisor, _orchestrator = await _orchestrator_failed(
+        server, ops, tmp_path, _subscription_weekly_error(int(NOW + 4 * 86400))
+    )
+    assert await _step(supervisor, NOW + 10) == "continue"
+    assert supervisor.state.orchestrator is not None and claude.modes[-1] == "only"
+    assert "claude" in supervisor.state.rejected_engines and "claude" not in supervisor.state.rejected_payg
+    claude.modes.clear()
+    return supervisor, claude
+
+
+async def test_audit_runs_on_payg_while_claude_is_weekly_limited(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2026-12-11、従量課金で動くオーケストレーターの監査役だけが、毎回Claudeの週次上限で失敗した。
+
+    監査の期日から、mode=taskの起動、従量課金の巡での起動、turnの終了、監査結果のオーケストレーターへの配送までを通す。
+    pyfltr: allow-comment
+    """
+    async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
+        supervisor, claude = await _payg_orchestrator(server, ops, tmp_path, monkeypatch)
+        orchestrator = supervisor.state.orchestrator
+        due = NOW + 10 + supervisor_records.AUDIT_INTERVAL_SECONDS
+        assert await _step(supervisor, due) == "continue"
+
+        auditor = supervisor.state.audit_session
+        arguments = ops.arguments[-1]
+        assert arguments["mode"] == "task" and arguments["payg_only_engines"] == ["claude"]
+        assert auditor is not None and server.manager.sessions[auditor].engine == "claude"
+        assert claude.modes == ["only"], "拒否されたサブスクリプションを試し直さず、従量課金だけで起動する"
+
+        assert orchestrator is not None
+        sent = len(ops.sent)
+
+        async def finish(session_id: str, message: str) -> None:
+            session = server.manager.sessions[session_id]
+            session.status = "completed"
+            session.agent_message = message
+            session.record_turn_completed()
+            session.touch()
+            await server._flush()  # noqa: SLF001  # pylint: disable=protected-access
+
+        await finish(auditor, "状態: completed\nオーケストレーターへの伝言:\n- 監査の指摘\n")
+        await asyncio.to_thread(server.collect, auditor)
+        assert await _step(supervisor, due + 30) == "continue"
+        assert supervisor.state.audit_session is None and auditor in ops.stopped, "turnを終えた監査役は破棄する"
+        assert any("監査の指摘" in item.get("audit", "") for item in supervisor.state.pending), "turn中は配送を待つ"
+
+        # オーケストレーターのturnが終われば、監査結果を起こしの伝言で渡す。  # pyfltr: allow-comment
+        await finish(orchestrator, "報告")
+        await asyncio.to_thread(server.collect, orchestrator)
+        assert await _step(supervisor, due + 60) == "continue"
+        assert supervisor.state.orchestrator == orchestrator and not supervisor.state.failures
+        assert any(session == orchestrator and "監査の指摘" in text for session, text in ops.sent[sent:]), "監査結果を渡す"
+
+
+async def test_audit_does_not_use_payg_once_the_weekly_budget_is_spent(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
+        supervisor, claude = await _payg_orchestrator(server, ops, tmp_path, monkeypatch)
+        _allow_payg(monkeypatch, "0")
+        assert await _step(supervisor, NOW + 10 + supervisor_records.AUDIT_INTERVAL_SECONDS) == "continue"
+
+        arguments = ops.arguments[-1]
+        assert arguments["mode"] == "task" and "payg_only_engines" not in arguments
+        assert "only" not in claude.modes, "予算の尽きた従量課金で監査役を起動しない"
+        assert supervisor.state.audit_session is None
+
+
 async def test_ordinary_launch_failure_is_still_counted(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """(d) 利用枠と無関係な起動の不成立は従来どおり失敗に数える。  pyfltr: allow-comment"""
     async with _served(tmp_path, monkeypatch, "claude:test/medium") as (server, ops):

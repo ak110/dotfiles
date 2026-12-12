@@ -831,7 +831,10 @@ def test_cli_creates_and_finishes_trial_owned_by_given_process(repo, capsys):
         with pytest.raises(SystemExit) as rejected:
             atk.main(["trial-worktree", "finish", created["id"], "--expected-path", str(target)])
         assert rejected.value.code == 1
-        assert "所有プロセス" in json.loads(capsys.readouterr().out)["reason"]
+        captured = capsys.readouterr()
+        result = json.loads(captured.out)
+        assert captured.err == "" and result["path"] == str(target) and result["removed"] is False
+        assert "所有プロセス" in result["reason"]
         owner.communicate(timeout=10)
     _wait_gone(identity)
     with pytest.raises(SystemExit) as finished:
@@ -913,3 +916,19 @@ def test_git_config_parameters_allow_only_hooks_path(repo, monkeypatch, tmp_path
     trial = trial_worktree.create(repo, _target())
     assert trial_worktree.finish(trial.id).removed
     _assert_removed(repo, trial)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (["create", "relative"], "pathは絶対パスで指定する: relative"),
+        (["finish", "invalid"], "試行IDが不正"),
+    ],
+)
+def test_cli_exception_has_only_diagnostic(arguments, message, capsys):
+    if arguments[0] == "create":
+        arguments = [*arguments, "--owner-pid", str(os.getpid())]
+    with pytest.raises(SystemExit, match="1"):
+        atk.main(["trial-worktree", *arguments])
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err == message + "\n"
