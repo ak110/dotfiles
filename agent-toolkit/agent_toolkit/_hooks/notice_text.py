@@ -633,3 +633,10 @@ ASSEMBLY: dict[str, str] = {
     "PERMISSION_DENIAL_CANCELLED_GUIDANCE": " ホストの案内に従い、取り消された呼び出しを単独の応答で1回だけ出し直してください。"
     "この呼び出しが出し直しの場合と、既に出し直した場合は追加の操作は不要です。",
 }
+
+PROVISIONAL_CHANGES = (
+    "AWIの先行適用（追加{added}・置換{changed}・解除{removed}）。"
+    "次の判断前に{path}とagent-toolkit:work-contractの「先行適用」を読み、同じ出所の旧判断を外してください。"
+    "認可や必須の確認は変わりません。"
+)
+PROVISIONAL_UNAVAILABLE = "AWIの先行適用を照合できません。旧判断を保留し、private-notesの同期と配布版を確認してください。"

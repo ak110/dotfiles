@@ -95,6 +95,7 @@ lazy from agent_toolkit._hooks import (
     correction_record,
     delivered_repost_gate,
     permission_denial_notice,
+    provisional,
     repository_protection,
     skill_launch_advisor,
     work_contract,
@@ -277,6 +278,8 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
             and (boundary := intake_edit.notice(payload, tool_name, tool_input, session_id))
         ):
             pending_notices.append(boundary)
+        if policy := provisional.changes(session_id, actor, payload, "pretooluse"):
+            pending_notices.append(policy)
         contract_update = work_contract.delegated_notice(session_id, agent=_agent_id.resolve_hook_agent_id(payload))
         if contract_update:
             item, revision = contract_update

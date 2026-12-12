@@ -1,0 +1,55 @@
+import hashlib
+import json
+import subprocess
+
+from agent_toolkit._atk import managed_temp
+from agent_toolkit._atk.wi import provisional
+from agent_toolkit._common import atomic_file, plugin_roots, private_notes
+from agent_toolkit._common.session_state import read_state
+from agent_toolkit._hooks import message_format, notice, notice_render, notice_text, plugin_resources
+
+_FIELD = "provisional_policies"
+
+
+def _digest(data: object) -> str:
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+def changes(session: str, actor: str, payload: dict, hook: str, *, start: bool = False) -> str:
+    if not session:
+        return ""
+    previous = read_state(session).get(_FIELD, {}).get(actor, [])
+    before = json.loads(previous[0]) if previous else {}
+    suspended = before.pop("suspended", False)
+    root = private_notes.default_private_notes()
+    if not before and not suspended and not (root / ".git").exists():
+        return ""
+    try:
+        version = plugin_roots.installed_plugin_version(plugin_resources.plugin_root(), "agent-toolkit")
+        if not version:
+            raise ValueError("配布版が不明")
+        items = provisional.current(root, str(payload.get("cwd") or ""), version)
+        after = {key: _digest((str(root), policy, version)) for key, policy in items.items()}
+        if before == after and not suspended and not (start and items):
+            return ""
+        changed = {k for k in after.keys() & before.keys() if after[k] != before[k]}
+        added = after.keys() - before.keys()
+        removed = before.keys() - after.keys()
+        selected = after.keys() if start or suspended else added | changed
+        data = {
+            "原本": str(root),
+            "配布版": version,
+            "解除": sorted(removed),
+            "先行適用": {k: items[k]._asdict() for k in sorted(selected)},
+        }
+        path = managed_temp.resolve_session_temp(session) / f"wi-policy-{_digest(data)[:16]}.json"
+        atomic_file.atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2))
+        body = notice_render.provisional_changes(path=str(path), added=len(added), changed=len(changed), removed=len(removed))
+    except OSError, ValueError, RuntimeError, subprocess.SubprocessError, managed_temp.ManagedTempError:
+        if suspended and not start:
+            return ""
+        body = notice_text.PROVISIONAL_UNAVAILABLE
+        after = {**before, "suspended": True}
+    text = message_format.llm_notice(body, hook)
+    notice.stage_delivery(text, session, _FIELD, actor, json.dumps(after), replace=True)
+    return text
