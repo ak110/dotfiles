@@ -10,6 +10,7 @@ from collections.abc import Callable
 
 import psutil
 
+from agent_toolkit._agents_server import load_breakdown
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._common import service_load
 from agent_toolkit._common.atomic_file import atomic_write
@@ -199,6 +200,7 @@ class Recorder:
         self._sequence = 0
         self._write_failed = False
         self.ingress_events = 0
+        self.totals = load_breakdown.Totals()
 
     async def sample(self, *, at: float, wall_time: float, active: int, events: int) -> None:
         last_tick, self._last_tick = self._last_tick, (at, wall_time)
@@ -215,6 +217,7 @@ class Recorder:
         if previous is not None and at - previous.at < service_load.INTERVAL_SECONDS:
             return
         current = self._counters()
+        breakdown = self.totals.rotate() if load_breakdown.CURRENT.get() is self.totals else None
         self._previous = _Baseline(at, wall_time, events, current)
         peak, self._peak = self._peak, active
         if previous is None:
@@ -235,6 +238,7 @@ class Recorder:
         self._snapshot.windows.append(
             service_load.Window(
                 sequence=self._sequence,
+                breakdown=breakdown,
                 started_at=previous.wall_time,
                 ended_at=wall_time,
                 elapsed_seconds=at - previous.at,
@@ -258,7 +262,7 @@ class Recorder:
 
     async def _store(self) -> None:
         try:
-            await run_file_operation(atomic_write, self._path, self._snapshot.model_dump_json())
+            await run_file_operation(atomic_write, self._path, self._snapshot.serialize())
         except OSError:
             if not self._write_failed:
                 _LOG.exception("管理サービスの区間計測を保存できません。次の区間で再試行します")

@@ -26,6 +26,7 @@ from pydantic import TypeAdapter
 from agent_toolkit._agents_server import (
     admission,
     host_observation,
+    load_breakdown,
     logging_config,
     mcp_tools,
     mcp_transport,
@@ -426,7 +427,9 @@ async def run(
 
     handed_over = True
     try:
-        with registry_forwarding.bind(registry.forward):
+        process = service_transport.process_identity(os.getpid())
+        workload = service_load.Recorder(directory, generation, process)
+        with registry_forwarding.bind(registry.forward), load_breakdown.CURRENT.set(workload.totals):
             async with ServiceManagers(state_root=directory.parent.parent, projections=projections) as managers:
                 mcp_tools._SERVICE_MANAGERS = managers
                 coordinator: ServiceCoordinator | None = None
@@ -434,14 +437,13 @@ async def run(
                     target = {
                         "generation": generation,
                         "endpoint": address,
-                        "process": service_transport.process_identity(os.getpid()),
+                        "process": process,
                         "server_instance": instance.instance_id,
                         "root": str(pathlib.Path(__file__).resolve().parents[2]),
                         "epoch": GenerationRegistry(directory).generations().get(generation, {}).get("epoch", 0),
                     }
                     coordinator = ServiceCoordinator(target, directory, managers, projections, registry)
                     coordinator.mcp_connections = lambda: sum(1 for state in peer_states.values() if state.sender is not None)
-                    workload = service_load.Recorder(directory, generation, target["process"])
 
                     async def observe_load(active: int) -> None:
                         await workload.sample(
