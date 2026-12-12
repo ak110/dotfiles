@@ -278,6 +278,7 @@ class WorktreeData:
     generated_untracked: bool = False
     prepare_inventory: lane_prepare_outputs.Inventory = dataclasses.field(default_factory=dict)
     force: bool = False
+    early_head: str | None = None
     switched: dict[str, str | None] | None = None
     detached: bool = False
     bypass_warnings: list[str] = dataclasses.field(default_factory=list)
@@ -523,9 +524,14 @@ def eligibility(
             return WorktreeData(["早期回収には最終化済みの割当を指定し、破棄や強制は指定しない"])
         if record.get("project_hook") or record["commands"].get("delete"):
             return WorktreeData(["外部の削除手順を持つ割当は公開の検収後に回収する"])
-        if not (state.worktree_registered and state.worktree_path and state.branch):
+        if "early_removed_head" in record:
+            if state.worktree_registered or not _lane_records.path_absent(worktree):
+                return WorktreeData(["早期回収で除去した作業ツリーの場所に別の資源がある"])
+            if state.branch and not record["early_removed_head"]:
+                return WorktreeData(["早期回収で除去したbranchが再作成されている"])
+        elif not (state.worktree_registered and state.worktree_path and state.branch):
             return WorktreeData(["早期回収する作業ツリーとbranchの登録を確認できない"])
-    if state.absent:
+    if state.absent and not early:
         return data
     if discard:
         if foreign := _lane_records.foreign_leases(record, callers):
@@ -612,7 +618,11 @@ def eligibility(
         return data
     if state.branch:
         try:
-            lane_retirement.prove(record, repo)
+            head = lane_retirement.prove(record, repo)["head"]
+            if early:
+                if record.get("early_removed_head", head) != head:
+                    return WorktreeData(["早期回収の途中でbranchの先端が変わった"])
+                data.early_head = head
         except _lane_records.record_errors() as error:
             data.reasons.insert(0, str(error))
             return data
@@ -633,7 +643,11 @@ def eligibility(
             return WorktreeData(["早期回収には割当時のbranchが必要"])
         if remaining:
             return WorktreeData(["未処置の割当は早期回収しない"])
-        return inspect_worktree(worktree, trees, record=record, read_only=True)
+        if state.worktree_path:
+            checked = inspect_worktree(worktree, trees, record=record, read_only=True)
+            checked.early_head = data.early_head
+            return checked
+        return data
     if current["integrated"]:
         data.discard_contents()
         return data

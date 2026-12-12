@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from agent_toolkit._atk import lane_activity, lane_records, lane_worktree_cleanup
+from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup
 from agent_toolkit._testing.lane_support import _create, _invoke
 
@@ -109,3 +110,53 @@ def test_early_delete_requires_exclusive_and_inspectable_worktree(
     assert code == 1 and held["retained"], stderr
     assert (worktree / "feature.txt").read_text(encoding="utf-8") == "統合済み"
     assert path.exists() and not (worktree / "ran").exists()
+
+
+@pytest.mark.parametrize("failure", ["ref", "retire"])
+def test_retry_early_delete_only_finishes_the_original_resources(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None, failure: str
+) -> None:
+    repo, record, worktree, head = _finalize_lane_for_cleanup(
+        tmp_path, monkeypatch, capsys, feature_name="feature.txt", feature_text="統合済み"
+    )
+    path = pathlib.Path(record["record_path"])
+    ref = f"refs/heads/{record['branch']}"
+    args = ("delete", "--early", "--record", str(path))
+    git = lane_records.git
+
+    def unavailable(*_args: Any) -> None:
+        raise OSError("一時的な障害")
+
+    def fail_ref(root: pathlib.Path, *argv: str, **kwargs: Any) -> str:
+        if argv[:3] == ("update-ref", "-d", ref):
+            unavailable()
+        return git(root, *argv, **kwargs)
+
+    with monkeypatch.context() as patch:
+        if failure == "ref":
+            patch.setattr(lane_records, "git", fail_ref)
+        else:
+            patch.setattr(lane_records, "retire_record", unavailable)
+        code, held, stderr = _invoke(capsys, *args)
+    assert code == 1 and held["retained"] and not worktree.exists() and path.exists(), stderr
+
+    worktree.mkdir()
+    marker = worktree / "other"
+    marker.write_text("別の作業", encoding="utf-8")
+    assert _invoke(capsys, *args)[0] == 1
+    assert marker.read_text(encoding="utf-8") == "別の作業"
+    marker.unlink()
+    worktree.rmdir()
+
+    replacement = git_repository.git_output(repo, "commit-tree", "HEAD^{tree}", "-m", "別用途")
+    git_repository.run_git(repo, "update-ref", ref, replacement)
+    assert _invoke(capsys, *args)[0] == 1
+    assert git_repository.git_output(repo, "rev-parse", ref) == replacement
+    if failure == "ref":
+        git_repository.run_git(repo, "update-ref", ref, head, replacement)
+    else:
+        git_repository.run_git(repo, "update-ref", "-d", ref, replacement)
+    code, deleted, stderr = _invoke(capsys, *args)
+    assert code == 0 and deleted["removed"] == ["lane-01"], stderr
+    assert not path.exists() and not worktree.exists()
+    assert record["branch"] not in lane_records.branches(repo)

@@ -1,5 +1,5 @@
 ---
-verified-digest: f3529883a687e272763854e7f2ed987971db3ef0c8ee732c399c15de4c341f27
+verified-digest: 12a668fa7a37422aa548b47b0fdc32a36cf2a34727bb600306d97d335b1b3014
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -116,9 +116,9 @@ WIの採否・差し戻し・着手（private-notesの更新）と回収を並�
 | `same-wi`（上限2） | A: `lane-<X>`を`--wi X`、B: `lane-<Y>`を`--wi Y --wi X`で作成 | 6通り | どちらか一方だけが作成 |
 | `reuse-vs-delete` | 開始HEADのままの`lane-<X>`（Aが作成、WIは未処置）を、Aが同じ割当識別子で再利用して未commitの変更を書いてcommitし、Bが回収 | 7通り | 再利用・commit・保持 7通り |
 | `partial-reuse-vs-delete` | `--wi X --wi Y`の`lane-<X>`で、Xだけを統合・最終化した枠を、Aが再利用して未commitの変更を書いてcommitし、Bが回収 | 7通り | 再利用・commit・保持 7通り |
-| `handover` | Aが作り全WIを統合・最終化した`lane-<X>`を、BとCが並行して回収 | 6通り | どちらか一方だけが回収 |
+| `handover` | Aが作り全WIを統合・最終化した`lane-<X>`を、BとCが並行して通常回収 | 6通り | どちらか一方だけが回収 |
 | `handover-early` | 同上で、BとCが送信の引き渡し後に早期回収 | 6通り | どちらか一方だけが回収 |
-| `handover-leased` | 同上で、XのリースをAが持つ | 6通り | 両方とも保持 |
+| `handover-leased` | `handover`と同じ通常回収で、XのリースをAが持つ | 6通り | 両方とも保持 |
 | `integrate-vs-delete` | commitを持つ`lane-<X>`を、Aが統合し、Bが回収 | 3通り | 統合の後の回収 2通り、回収の判定が先で保持 1通り |
 | `failed-reuse-vs-create` | `--wi X --wi Y`でXだけを統合・最終化し、branchが統合先より先行した`lane-<X>`を、Aが`--wi Z`で再開して早送りで失敗し、Bが`lane-<Y>`を`--wi Z`で作成 | 4通り | Aは拒否、Bの作成 3通り、Aが先に保存したZのためBも拒否 1通り（Aの失敗後の再実行で作成できる） |
 | `returned-reuse-vs-delete` | `--wi X --wi Y`でXだけを統合・最終化し、Yを成果なしで返した（返却の記録があるinbox）`lane-<X>`を、Aが再利用して未commitの変更を書いてcommitし、Bが回収 | 7通り | 再利用・commit・保持 6通り、回収の後にAが新しく作成 1通り |

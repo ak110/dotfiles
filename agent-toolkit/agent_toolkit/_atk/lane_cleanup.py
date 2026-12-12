@@ -156,7 +156,7 @@ def cleanup(
                 if reason_text := data.reason:
                     result["retained"].append({"record_path": str(path), "lane": record["lane"], "reason": reason_text})
                     continue
-                if not state.worktree_path and (repo == pathlib.Path(record["repo"]) or state.absent):
+                if not early and not state.worktree_path and (repo == pathlib.Path(record["repo"]) or state.absent):
                     result["missing"].append(
                         {
                             "lane": record["lane"],
@@ -262,11 +262,17 @@ def _remove(
     elif state.worktree_registered:
         if state.worktree_path:
             lane_worktree_cleanup.remove_registered_worktree(repo, pathlib.Path(record["worktree"]), data)
+            if data.early_head is not None:
+                record["early_removed_head"] = data.early_head
+                _lane_records.save(path, record)
         else:
             _lane_records.git(repo, "worktree", "remove", "--force", record["worktree"])
     if data.switched is not None and (kept := _delete_switched_branch(repo, record, data.switched)):
         result.setdefault("kept_branches", []).append({"lane": record["lane"], **kept})
-    if _cleanup_state(record, repo).branch:
+    remaining = _cleanup_state(record, repo)
+    if "early_removed_head" in record and (remaining.worktree_registered or remaining.worktree_path):
+        raise ValueError("早期回収の途中で作業ツリーが再出現した")
+    if remaining.branch:
         if repo != pathlib.Path(record["repo"]) and record["base_branch"] not in _lane_records.branches(repo):
             raise ValueError("登録の統合先branchを確認できない")
         if discard:
@@ -277,9 +283,14 @@ def _remove(
             proof = lane_retirement.prove(record, repo)
             result.setdefault("proofs", {})[record["lane"]] = proof
             head = proof["head"]
+            if "early_removed_head" in record and record["early_removed_head"] != head:
+                raise ValueError("早期回収の途中でbranchの先端が変わった")
         if record["branch"] in _lane_records.worktrees(repo).values():
             raise ValueError(lane_worktree_cleanup.CHECKED_OUT_REASON)
         _lane_records.git(repo, "update-ref", "-d", f"refs/heads/{record['branch']}", head)
+        if "early_removed_head" in record:
+            record["early_removed_head"] = None
+            _lane_records.save(path, record)
     if record["managed_temp"]:
         managed_temp.cleanup_managed_temp(pathlib.Path(record["managed_temp"]))
     integration = record.get("integration")
