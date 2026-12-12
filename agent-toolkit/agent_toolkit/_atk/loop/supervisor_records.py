@@ -90,23 +90,22 @@ def _usage_wait(error: object, engine: str | None) -> quota_failure.Failure | No
     )
 
 
-def _quota_split(items: Iterable[Mapping[str, Any]], wanted: set[str]) -> tuple[set[str], dict[str, str]]:
-    """候補ごとの除外を、利用枠で外れたengineと、利用枠以外の理由で外れたengineごとの最初の理由に分ける。  pyfltr: allow-comment
+@dataclasses.dataclass(frozen=True)
+class _LaunchExclusion:
+    engine: str
+    reason: str
+    resets_at: object
+    quota: bool
 
-    呼出元が外したengine（`wanted`）の項目は、呼出元が外した印の理由しか持たないため除く。
-    """
-    limited: set[str] = set()
-    other: dict[str, str] = {}
-    for item in items:
-        engine = item.get("engine")
-        if not isinstance(engine, str) or engine in wanted:
+
+def _launch_exclusions(launch: Launch) -> Iterable[_LaunchExclusion]:
+    for item in (launch.failure or {}).get("excluded") or ():
+        if not isinstance(item, Mapping):
             continue
-        reason = str(item.get("reason") or "")
-        if candidate_exclusions.quota_exclusion(engine, reason):
-            limited.add(engine)
-        else:
-            other.setdefault(engine, reason.splitlines()[0] if reason else "理由なし")
-    return limited, other
+        engine = item.get("engine")
+        if isinstance(engine, str):
+            reason = str(item.get("reason") or "")
+            yield _LaunchExclusion(engine, reason, item.get("resets_at"), candidate_exclusions.quota_exclusion(engine, reason))
 
 
 def launch_failure_reason(launch: Launch, excluded: Iterable[str] = ()) -> str:
@@ -115,41 +114,36 @@ def launch_failure_reason(launch: Launch, excluded: Iterable[str] = ()) -> str:
     利用枠で外れた候補と呼出元が外した候補は除き、それ以外の理由で外れたengineごとに`engine: 理由`を並べる。
     試行ごとに変わる数字は照合を途切れさせるため`#`へ畳む。候補の内訳がなければ要求の状態を返す。
     """
-    items = [item for item in (launch.failure or {}).get("excluded") or () if isinstance(item, Mapping)]
-    _limited, other = _quota_split(items, set(excluded))
+    skipped = set(excluded)
+    other: dict[str, str] = {}
+    for item in _launch_exclusions(launch):
+        if item.engine not in skipped and not item.quota:
+            other.setdefault(item.engine, item.reason.splitlines()[0] if item.reason else "理由なし")
     return "; ".join(f"{engine}: {re.sub(r'[0-9]+', '#', reason)}" for engine, reason in sorted(other.items())) or launch.state
 
 
 def launch_quota(launch: Launch, excluded: Iterable[str]) -> tuple[bool, set[str]]:
     """起動の不成立が利用上限・残高不足によるかと、新たに利用枠で外れたengineを返す。  pyfltr: allow-comment
 
-    候補が残らない（`no_candidates`）か試した候補がすべて使えない（`unavailable`）のは、呼出元が外したengine（`excluded`）を除いたすべてのengineが
-    利用枠で外れたときに利用枠によるとする。engineのどれかの候補が利用枠の理由で外れていれば、そのengineは利用枠で外れたとみなす
-    （同じengineの他の候補は、上限到達中のモデル一覧の取得など別の理由で先に外れることがある）。
+    候補が残らない（`no_candidates`）ときは、呼出元が外したengine（`excluded`）を除いた各engineに、利用枠で外れた候補があれば待つ。
+    試した候補がすべて使えない（`unavailable`）ときは、呼出元が外したengineを除き、利用枠以外の理由が1件でもあれば通常の失敗とする。
     試した候補がすべて利用枠で外れた（`quota_exhausted`）時は、外していないengineを新たに外す対象として返す。
     他の不成立（利用枠以外の理由を含む場合と構造のない失敗）は通常の失敗とする。
     """
     failure = launch.failure
     if failure is None or launch.state != "failed":
         return False, set()
-    wanted = set(excluded)
-    items = [item for item in failure.get("excluded") or () if isinstance(item, Mapping)]
-    engines = {str(item["engine"]) for item in items if isinstance(item.get("engine"), str)}
+    skipped = set(excluded)
+    items = tuple(_launch_exclusions(launch))
+    engines = {item.engine for item in items}
+    limited = {item.engine for item in items if item.quota} - skipped
     kind = failure.get("kind")
     if kind == "no_candidates":
-        limited = {
-            str(item["engine"])
-            for item in items
-            if isinstance(item.get("engine"), str)
-            and candidate_exclusions.quota_exclusion(str(item["engine"]), str(item.get("reason") or ""))
-        }
-        return bool(engines) and engines - wanted <= limited, limited - wanted
+        return bool(engines) and engines - skipped <= limited, limited
     if kind == "unavailable":
-        # 試して使えなかった候補は、1件でも利用枠以外の理由があれば通常の失敗とする。  # pyfltr: allow-comment
-        limited, other = _quota_split(items, wanted)
-        return bool(limited) and not other, limited
+        return bool(limited) and all(item.quota or item.engine in skipped for item in items), limited
     if kind == "quota_exhausted":
-        return True, engines - wanted
+        return True, engines - skipped
     return False, set()
 
 
@@ -159,24 +153,18 @@ def launch_releases(launch: Launch, engines: Iterable[str], now: float, wait: fl
     利用枠で外れた候補のすべてが解除の時刻（`resets_at`）を持つengineは最も早い時刻、時刻のない候補があるengineは`wait`秒後とする。
     Claudeの週次枠の保護は設定の変更でも解けるため、解除の見込みが遠くても`wait`秒後には試し直す。
     """
-    releases = {}
-    for engine in engines:
-        times: list[float] = []
-        for item in (launch.failure or {}).get("excluded") or ():
-            if not isinstance(item, Mapping) or item.get("engine") != engine:
-                continue
-            reason = str(item.get("reason") or "")
-            if not candidate_exclusions.quota_exclusion(engine, reason):
-                continue
-            try:
-                at = datetime.datetime.fromisoformat(str(item.get("resets_at"))).timestamp()
-            except ValueError:
-                at = now + wait
-            if at <= now or reason.startswith(claude_quota_guard.REASON_PREFIX):
-                at = min(max(at, now + _RELEASE_RETRY_SECONDS), now + wait)
-            times.append(at)
-        releases[engine] = min(times, default=now + wait)
-    return releases
+    times: dict[str, list[float]] = {engine: [] for engine in engines}
+    for item in _launch_exclusions(launch):
+        if not item.quota or item.engine not in times:
+            continue
+        try:
+            at = datetime.datetime.fromisoformat(str(item.resets_at)).timestamp()
+        except ValueError:
+            at = now + wait
+        if at <= now or item.reason.startswith(claude_quota_guard.REASON_PREFIX):
+            at = min(max(at, now + _RELEASE_RETRY_SECONDS), now + wait)
+        times[item.engine].append(at)
+    return {engine: min(values, default=now + wait) for engine, values in times.items()}
 
 
 class WakeResult(enum.StrEnum):

@@ -110,6 +110,18 @@ def test_caller_excluded_engine_does_not_hide_another_engines_ordinary_failure()
     assert supervisor_records.launch_quota(mixed, ("claude",)) == (False, set())
 
 
+def test_quota_exhausted_uses_observed_engines_without_reclassifying_the_failure() -> None:
+    launch = supervisor_records.Launch(
+        "failed",
+        failure={
+            "kind": "quota_exhausted",
+            "excluded": [None, {"engine": 32}, {"engine": "claude"}, {"engine": "codex", "reason": "詳細なし"}],
+        },
+    )
+    assert supervisor_records.launch_quota(launch, ("claude",)) == (True, {"codex"})
+    assert supervisor_records.launch_releases(launch, ["codex"], NOW, 600) == {"codex": NOW + 600}
+
+
 def test_quota_only_resolution_failure_neither_counts_nor_notifies(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     """利用枠で候補が残らない起動は、ユーザーにできることが無いため、停止の回数に数えず通知もしない。  pyfltr: allow-comment"""
     ops.server_start = lambda _key, _arguments: _no_candidates(("claude", "test", _GUARDED), ("codex", "model-a", _LIMITED))
