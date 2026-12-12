@@ -14,6 +14,8 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
+import math
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
@@ -61,16 +63,56 @@ def _available_credit(selected: codex_weekly.Weekly) -> tuple[int, str | None]:
     credits = selected.reset_credits or {}
     count = credits.get("availableCount")
     available = count if isinstance(count, int) and not isinstance(count, bool) and count > 0 else 0
-    for item in credits.get("credits") or []:
-        if (
-            isinstance(item, dict)
-            and item.get("status") == "available"
-            and item.get("resetType") == "codexRateLimits"
-            and isinstance(item.get("id"), str)
-            and item["id"]
-        ):
-            return available, item["id"]
-    return available, None
+    items = credits.get("credits")
+    if items is None:
+        return available, None
+    if not isinstance(items, list):
+        return 0, None
+    candidates = []
+    now = time.time()
+    for item in items:
+        if not isinstance(item, dict) or item.get("status") != "available" or item.get("resetType") != "codexRateLimits":
+            continue
+        identifier = item.get("id")
+        if not isinstance(identifier, str) or not identifier:
+            continue
+        expiry = item.get("expiresAt")
+        if expiry is None:
+            candidates.append((math.inf, identifier))
+        elif type(expiry) in (int, float) and now < expiry < math.inf:
+            candidates.append((expiry, identifier))
+    if not candidates:
+        return 0, None
+    return available, min(candidates)[1]
+
+
+def _planned(identity: str, selected: codex_weekly.Weekly, credit_id: str | None) -> bool:
+    from agent_toolkit._atk import usage_control
+
+    snapshot = usage_control.local_store().snapshot()
+    if snapshot.cutover is None:
+        return True
+    saved = snapshot.current
+    if saved is None or saved.decision.next_review_at <= time.time():
+        return False
+    review = saved.decision.reset_review
+    if (
+        review is None
+        or review.account != identity
+        or selected.window is None
+        or review.right != credit_id
+        or time.time() >= review.expires_at
+        or selected.window_id not in review.targets
+        or (selected.window_id, selected.window.resetsAt) not in review.window_ends
+    ):
+        return False
+    return any(
+        isinstance(item, dict)
+        and item.get("id") == credit_id
+        and type(item.get("expiresAt")) in (int, float)
+        and time.time() < item["expiresAt"] <= review.expires_at
+        for item in (selected.reset_credits or {}).get("credits") or ()
+    )
 
 
 async def _rpc(request: Request, method: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -92,7 +134,7 @@ async def _record(auth: dict[str, Any], raw: dict[str, Any]) -> None:
         _LOG.warning("Codexの自動リセット後の利用枠を記録できない: %s", error)
 
 
-async def reset_if_exhausted(request: Request) -> Result:
+async def reset_if_exhausted(request: Request, *, verify_permission: bool = False, guarded: bool = False) -> Result:
     """週次枠が上限にあればリセット権を1回使い、取り直した利用枠で回復を確かめる。  pyfltr: allow-comment
 
     通信の失敗と不正な応答は回復を確かめられない結果として返し、呼出元は今の停止へ進む。
@@ -103,13 +145,16 @@ async def reset_if_exhausted(request: Request) -> Result:
         if not isinstance(account, dict) or account.get("type") != "chatgpt":
             return Result(False, diagnostic="ChatGPTアカウントではないため自動リセットを見送った")
         identity = usage_refresh.codex_account(auth)
-        if identity.startswith("unknown:"):
+        if identity == "unknown" or identity.startswith("unknown:") or identity.strip() != identity:
             return Result(False, diagnostic="アカウントを識別できないため自動リセットを見送った")
         raw = await _rpc(request, "account/rateLimits/read", {})
+        if raw.get("accountId", identity) != identity:
+            return Result(False, diagnostic="アカウントと利用枠が一致しない")
         reached, selected = _weekly_reached(raw)
         if selected.window is None:
             return Result(False, diagnostic=f"週次枠を確認できないため自動リセットを見送った: {selected.diagnostic}")
         if not reached:
+            await _record(auth, raw)
             usable = _usable(raw, selected)
             return Result(
                 usable, diagnostic="取り直した週次枠は上限に届いていない" + ("" if usable else "が、通常の利用を拒まれている")
@@ -117,16 +162,34 @@ async def reset_if_exhausted(request: Request) -> Result:
         available, credit_id = _available_credit(selected)
         if not available:
             return Result(False, diagnostic="利用できるリセット権が無い")
+        if verify_permission:
+            from agent_toolkit._atk import usage_control
+
+            current = await run_file_operation(usage_control.local_store().snapshot)
+            if current.cutover is not None and (not guarded or raw.get("accountId") != identity):
+                return Result(False, diagnostic="リセット対象の接続世代とアカウントを確認できない")
+            if not await run_file_operation(enabled) or not await run_file_operation(_planned, identity, selected, credit_id):
+                return Result(False, diagnostic="リセット権の使用許可または対象の判断を確認できない")
+            if _available_credit(selected) != (available, credit_id):
+                return Result(False, diagnostic="リセット権の期限または対象が変わった")
         params: dict[str, Any] = {"idempotencyKey": idempotency_key(identity, selected.window.resetsAt)}
         if credit_id is not None:
             params["creditId"] = credit_id
-        response = await _rpc(request, "account/rateLimitResetCredit/consume", params)
+        try:
+            response = await _rpc(request, "account/rateLimitResetCredit/consume", params)
+        except OSError, RuntimeError, TimeoutError:
+            response = {}
         outcome = response.get("outcome")
         if outcome not in ("reset", "alreadyRedeemed", "nothingToReset", "noCredit"):
-            return Result(False, diagnostic=f"リセット権の消費の応答を解釈できない: {outcome!r}")
+            outcome = None
         raw = await _rpc(request, "account/rateLimits/read", {})
+        if raw.get("accountId", identity) != identity:
+            return Result(False, diagnostic="再取得した利用枠のアカウントが異なる")
+        refreshed = codex_weekly.select_weekly(raw)
         await _record(auth, raw)
-        recovered = _usable(raw, codex_weekly.select_weekly(raw))
+        recovered = _usable(raw, refreshed) and refreshed.window_id == selected.window_id
+        if outcome is None:
+            recovered = recovered and raw.get("ordinaryUsageAllowed") is True
         _LOG.info("Codexの自動リセット: outcome=%s recovered=%s", outcome, recovered)
         return Result(recovered, outcome, "" if recovered else "リセット後の週次枠の回復を確認できない")
     except (OSError, RuntimeError, ValueError, TimeoutError) as error:
@@ -141,6 +204,9 @@ async def reset_with_client(client: Any) -> Result:
     async def request(method: str, params: dict[str, Any]) -> dict[str, Any]:
         if method == "account/rateLimitResetCredit/consume" and request_reset is not None and generation is not None:
             return await request_reset(method, params, generation=generation)
-        return await client.request(method, params)
+        result = await client.request(method, params)
+        if generation is not None and client.quota_generation != generation:
+            raise RuntimeError("利用枠の確認中に接続世代が変わった")
+        return result
 
-    return await reset_if_exhausted(request)
+    return await reset_if_exhausted(request, verify_permission=True, guarded=callable(request_reset) and generation is not None)

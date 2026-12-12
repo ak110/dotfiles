@@ -13,6 +13,7 @@ from agent_toolkit._atk import (
     config_defaults,
     config_env,
     config_repositories_cli,
+    config_resolution,
     config_screen,
     config_shared_migration,
     config_stage_models,
@@ -398,6 +399,11 @@ def parse_stage_model_candidates(value: str) -> list[tuple[str, str, str]]:
 
 def parse_unresolved_model_candidates(model_type: str) -> list[tuple[str, str, str]]:
     if model_type in _config_settings.MODEL_TYPES:
+        if allocated := config_resolution.allocated_stage_candidates(model_type):
+            try:
+                return parse_stage_model_candidates(allocated)
+            except ValueError:
+                pass
         key = f"{model_type}_model"
         value = resolve_mutable_setting(key)
         return parse_stage_model_candidates(value)

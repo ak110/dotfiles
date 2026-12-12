@@ -346,7 +346,7 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
     if not snapshot.get("legacy"):
         operation = "atk config update"
     else:
-        if action != "set":
+        if action != "set" or payload.get("key") == "gemini_api_key":
             raise ValueError("この操作を設定画面から行うにはSSH先のatkを更新してください")
         key, value = config_screen.operation_text(payload, "key"), config_screen.operation_text(payload, "value")
         # pyfltr: allow-comment 接続先のCLIが標準入力に対応しないため、cmd.exe・POSIXシェルの両方で引用が不要な1引数に限る。

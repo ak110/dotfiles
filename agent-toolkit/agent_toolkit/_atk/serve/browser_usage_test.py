@@ -527,7 +527,7 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     mode = "available"
     await refresh.click()
     await expect(card).to_be_visible()
-    await expect(headings).to_have_text(["Claude（browser-test）", "Antigravity"])
+    await expect(headings).to_have_text(["Claude（browser-test）", "browser-testの期間配分", "Antigravity"])
     await expect(card.locator(".metric-row h5")).to_have_text("週")
     await expect(card.locator(".metric-percent")).to_have_text("使用率 60%")
     await expect(card.get_by_text("観測残量 40%")).to_have_count(0)

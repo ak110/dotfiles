@@ -120,6 +120,7 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
                 "Claude（eco@circe）",
                 "Claude（no-account）",
                 "Codex（browser-test・stheno・eco@circe・no-account）",
+                "browser-testの期間配分",
                 "Antigravity",
             ]
         )

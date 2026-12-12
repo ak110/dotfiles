@@ -39,7 +39,7 @@ def launch_environment(environment: Mapping[str, str], *, windows: bool = sys.pl
     既定の端末（Windows Terminal）へ引き渡されて前面に出る。起動フラグは孫へ届かないため環境変数で止める。
     値は`true`に限る（`1`では止まらない）。止めた分の更新は`update-dotfiles`が行う。
     """
-    result = dict(environment)
+    result = {key: value for key, value in environment.items() if key.upper() not in {"GEMINI_API_KEY", "GOOGLE_API_KEY"}}
     if windows:
         result[AUTO_UPDATE_ENV] = "true"
     return result

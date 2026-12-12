@@ -161,7 +161,7 @@ WEEKLY_FLAG_KEYS = frozenset({*(work.setting for work in weekly_work.DEFINITIONS
 
 PROCESS_LOOP_SERVICE_SETTING = "process_loop_service"
 # サービスの起動を伴うため、環境変数で上書きせず保存値だけを使う。 pyfltr: allow-comment
-SAVED_ONLY_KEYS = (PROCESS_LOOP_SERVICE_SETTING,)
+SAVED_ONLY_KEYS = (PROCESS_LOOP_SERVICE_SETTING, env_values.GEMINI_KEY_SETTING)
 # 廃止したキーを実装している旧版のSSH先ホストはリセット権を使うため、汎用の設定画面から書かせない。 pyfltr: allow-comment
 RETIRED_RESET_KEYS = ("claude_auto_reset", "usage_reset_permissions")
 
@@ -170,6 +170,7 @@ MUTABLE_KEY_DEFAULTS = {
     "codex_fast_mode": "auto",
     **CONNECTION_DEFAULTS,
     "codex_payg_weekly_budget_usd": "0",
+    env_values.GEMINI_KEY_SETTING: "",
     "claude_credits_env": "",
     "claude_payg_env": "",
     "claude_payg_weekly_budget_usd": "0",
@@ -214,6 +215,7 @@ HOST_SETTING_REASONS = {
     "weekly_ui_sweep_auto_start": "画面の起動・検証環境を持つ端末を選ぶため",
     "weekly_research_auto_start": "週次調査の実行を認めた端末を選ぶため",
     "weekly_research_x_api": "有償取得の承認が実行端末の認証と支出上限に結び付くため",
+    env_values.GEMINI_KEY_SETTING: "環境の請求先を混ぜず、資格情報を共有しないため",
     "claude_credits_env": "端末ごとにログインするアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため",
     "claude_payg_env": "端末ごとにログインするアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため",
     "weekly_research_x_env": "資格情報を共有のリポジトリへ複製しないため",
@@ -311,9 +313,12 @@ def load_config_strict() -> dict[str, Any]:
         ) from error
 
 
+_SECRET_SETTINGS = frozenset(env_values.SETTING_FILES) | {env_values.GEMINI_KEY_SETTING}
+
+
 def _revealed_secrets(data: dict[str, Any]) -> dict[str, Any]:
     return {
-        key: env_values.reveal(value) if key in env_values.SETTING_FILES and isinstance(value, str) else value
+        key: env_values.reveal(value) if key in _SECRET_SETTINGS and isinstance(value, str) else value
         for key, value in data.items()
     }
 
@@ -321,7 +326,7 @@ def _revealed_secrets(data: dict[str, Any]) -> dict[str, Any]:
 def _plaintext_secret_keys(config: Mapping[str, Any]) -> list[str]:
     return [
         key
-        for key in env_values.SETTING_FILES
+        for key in _SECRET_SETTINGS
         if isinstance(value := config.get(key), str) and value and not value.startswith(env_values.OBFUSCATED_PREFIX)
     ]
 
@@ -392,9 +397,11 @@ def local_config_lock(path: pathlib.Path) -> Generator[None]:
 
 
 def write_config_locked(path: pathlib.Path, config: dict[str, Any]) -> None:
+    if isinstance(key := config.get(env_values.GEMINI_KEY_SETTING), str):
+        config = {**config, env_values.GEMINI_KEY_SETTING: env_values.obfuscate(key)}
     if _plaintext_secret_keys(config) and config_secret_readers.ready():
         config = {
-            key: env_values.obfuscate(value) if key in env_values.SETTING_FILES and isinstance(value, str) else value
+            key: env_values.obfuscate(value) if key in _SECRET_SETTINGS and isinstance(value, str) else value
             for key, value in config.items()
         }
     atomic_write(path, json.dumps(config, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
@@ -423,7 +430,7 @@ def config_env_name(key: str) -> str:
 
 
 def config_environment_variable_names() -> tuple[str, ...]:
-    return tuple(config_env_name(key) for key in MUTABLE_KEY_DEFAULTS)
+    return tuple(config_env_name(key) for key in MUTABLE_KEY_DEFAULTS if key != env_values.GEMINI_KEY_SETTING)
 
 
 def validate_stage_model_candidates(value: str) -> None:
@@ -470,6 +477,7 @@ SETTING_CHOICES = {
 }
 
 _SETTING_DESCRIPTIONS = {
+    env_values.GEMINI_KEY_SETTING: "Gemini APIキーの登録状態。登録してもGoogle特典や支払いを許可しない。",
     "execute_model": "実装を担当するモデル候補",
     "review_model": "通常のレビューを担当するモデル候補",
     "review_fast_model": "一括置換後レビューを担当するモデル候補",
@@ -537,6 +545,8 @@ _SETTING_DESCRIPTIONS = {
 
 
 def setting_format(key: str) -> str:
+    if key == env_values.GEMINI_KEY_SETTING:
+        return "空白を含まないキー1つ。空欄で削除"
     if key in env_values.SETTING_FILES:
         return "1行1つのKEY=VALUE。行を削除すると変数を削除"
     if key in SETTING_CHOICES:
@@ -629,7 +639,14 @@ def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[st
 
 def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> None:
     """設定値を検査する。`stored`は保存済みの値を読むときに付け、版の差で増えた項目を拒否しない。  pyfltr: allow-comment"""
-    if key in env_values.SETTING_FILES:
+    if key == env_values.GEMINI_KEY_SETTING:
+        if (
+            value == env_values.MASK
+            or value.startswith(env_values.OBFUSCATED_PREFIX)
+            or any(char.isspace() or not char.isprintable() for char in value)
+        ):
+            raise ValueError("Gemini APIキーは新しいキー1つ、または削除する場合は空欄を指定してください")
+    elif key in env_values.SETTING_FILES:
         env_values.parse(value)
     elif key in SETTING_CHOICES:
         if value not in SETTING_CHOICES[key]:

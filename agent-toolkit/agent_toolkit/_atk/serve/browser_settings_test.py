@@ -962,3 +962,24 @@ async def test_long_repository_url_is_shown_only_when_opened(
     await playwright.async_api.expect(url).to_have_text(repo)
     assert await url.evaluate("url => url.scrollWidth <= url.clientWidth")
     await _screenshot(page, f"settings-long-repository-{width}")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_gemini_key_is_masked_and_does_not_unlock_usage(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/settings")
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("接続・資格情報", exact=True).click()
+    row = page.locator('[data-setting="gemini_api_key"]')
+    await _open_setting(row)
+    field = row.get_by_label("browser-test", exact=True)
+    await expect(field).to_have_attribute("type", "password")
+    await field.fill("dummy-browser-key")
+    await row.get_by_role("button", name="保存").click()
+    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect(field).to_have_value("[REDACTED]")
+    assert config_settings.load_config()["gemini_api_key"] == "dummy-browser-key"
+    await page.goto(screen_harness.base_url + "/usage")
+    await expect(page.locator("#usage-content")).to_contain_text("gemini_api_key: 登録済み")
+    await expect(page.locator("#usage-content")).to_contain_text("キー登録や入金は不要")
+    assert "dummy-browser-key" not in await page.content()

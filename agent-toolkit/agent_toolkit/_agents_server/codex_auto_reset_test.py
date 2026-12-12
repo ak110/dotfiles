@@ -282,3 +282,45 @@ async def test_managed_start_at_the_weekly_limit_uses_a_reset(monkeypatch, tmp_p
     assert methods.count("account/rateLimitResetCredit/consume") == 1
     assert methods.index("account/rateLimitResetCredit/consume") < methods.index("thread/start")
     assert session.codex_subscription_provider == "openai" and client.credits == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["earliest", "expired", "other", "lost", "mismatch", "five-hour"])
+async def test_expiring_right_requires_valid_week_and_observed_recovery(case):
+    account = _Account()
+    sent = []
+    now = time.time()
+
+    async def rpc(method, params):
+        if method == "account/read":
+            return {"account": {"type": "chatgpt", "planType": "business"}, "workspaceRouting": {"chatgptAccountId": "known"}}
+        if method == "account/rateLimits/read":
+            raw = account.limits()
+            raw.update(accountId="wrong" if case == "mismatch" else "known", ordinaryUsageAllowed=account.used < 100)
+            if case == "five-hour":
+                raw["rateLimits"]["secondary"]["windowDurationMins"] = 300
+            items = [
+                {
+                    "id": "early",
+                    "status": "available",
+                    "resetType": "other" if case == "other" else "codexRateLimits",
+                    "expiresAt": now - 5 if case == "expired" else now + 60,
+                }
+            ]
+            if case in ("earliest", "lost"):
+                items.insert(0, items[0] | {"expiresAt": now + 120, "id": "late"})
+                items.insert(0, items[0] | {"expiresAt": None, "id": "unknown"})
+            raw["rateLimitResetCredits"]["credits"] = items
+            return raw
+        assert method == "account/rateLimitResetCredit/consume"
+        sent.append(params["creditId"])
+        result = account.consume(params["idempotencyKey"])
+        if case == "lost":
+            raise TimeoutError
+        return {"outcome": result}
+
+    result = await codex_auto_reset.reset_if_exhausted(rpc)
+    expected = case in ("earliest", "lost")
+    assert result.recovered == expected
+    assert sent == (["early"] if expected else [])
+    assert account.consumed == int(expected)

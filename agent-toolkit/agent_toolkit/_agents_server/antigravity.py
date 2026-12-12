@@ -119,7 +119,9 @@ class AntigravityManager(CliTurnManager):
     async def prepare_command(
         self, prompt: str, model: str | None, effort: str | None, conversation_id: str | None, environment: dict[str, str]
     ) -> list[str]:
-        environment |= antigravity_cli.launch_environment(environment)
+        subscription = antigravity_cli.launch_environment(environment)
+        environment.clear()
+        environment.update(subscription)
         executable = await run_file_operation(_delegation_binary, environment)
         command = self.build_command(prompt, model, effort, conversation_id)
         return [executable, *command[1:]]

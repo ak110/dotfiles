@@ -4,6 +4,7 @@ _MODEL_CONSUMER = "config.resolve_model_candidatesとorchestratorの候補解決
 _CONNECTION_CONSUMER = "config_resolution の役割別接続解決"
 
 _SETTING_USES = {
+    "gemini_api_key": ("設定画面とconfig getの登録状態", "起動許可と切り離して環境単位でキーを準備・削除する"),
     "claude_credits_env": ("claude_connectionの共有接続環境", "有限クレジットの認証と接続先を編集する"),
     "claude_payg_env": ("claude_connectionの共有接続環境", "従量課金APIの認証と接続先を編集する"),
     "weekly_research_x_env": ("research_sources.x_token", "X APIの共有認証を編集する"),

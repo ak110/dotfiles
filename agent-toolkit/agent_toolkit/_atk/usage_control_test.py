@@ -125,6 +125,13 @@ def test_public_review_round_trip(tmp_path: Path, capsys, monkeypatch):
     assert not usage_control.projection()["current"]
     with pytest.raises(ValueError, match="判断材料"):
         usage_control.review("commit", source)
+    result = run("claim")
+    assert result["claim"]
+    monkeypatch.setattr(model_catalog, "cached", lambda _: {"fixture": ["high"]})
+    write()
+    with pytest.raises(ValueError, match="判断材料"):
+        usage_control.review("commit", source)
+    assert run("claim")["claim"]
 
 
 def test_withdraw_budget_after_claim(tmp_path: Path):
@@ -140,3 +147,66 @@ def test_withdraw_budget_after_claim(tmp_path: Path):
         usage_control.review("commit", source)
     assert store.snapshot().last_decision is None
     assert usage_control.review("claim", None)["claim"] is not None
+
+
+def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, monkeypatch):
+    from agent_toolkit._atk import config, config_resolution
+
+    values = {
+        "execute_model": "codex:configured/low",
+        "codex_credits_provider": "credits-fixture",
+        "codex_payg_weekly_budget_usd": "0",
+    }
+    _write_config(tmp_path, values)
+    usage_settings.record_metadata("codex", {"account": "fixture", "contract": "pro", "reset_available_count": 0})
+    legacy = config_resolution.connection_order("codex", "delegate")
+    assert legacy == ("credits", "subscription")
+    store = _seed()
+    monkeypatch.setattr(model_catalog, "cached", lambda engine: {"fixture": ["high"]} if engine == "codex" else None)
+    claim = usage_control.review("claim", None)["claim"]
+    source = tmp_path / "decision.json"
+    source.write_text(
+        json.dumps(
+            {
+                "claim": claim,
+                "decision": {
+                    "reason": "精度を優先",
+                    "next_review_at": time.time() + 300,
+                    "candidates": [
+                        {
+                            "stage": "execute",
+                            "engine": "codex",
+                            "account": "fixture",
+                            "model": "fixture",
+                            "effort": "high",
+                            "payment": "subscription",
+                        }
+                    ],
+                },
+            }
+        )
+    )
+    usage_control.review("commit", source)
+    assert config_resolution.connection_order("codex", "delegate") == ("credits", "subscription")
+    assert config.parse_unresolved_model_candidates("execute") == [("codex", "fixture", "high")]
+    assert config.parse_unresolved_model_candidates("review") == config.parse_stage_model_candidates(
+        config_resolution.resolve_mutable_setting("review_model")
+    )
+    assert config.parse_unresolved_model_candidates("codex:explicit/low") == [("codex", "explicit", "low")]
+    snapshot = store.snapshot()
+    (row,) = snapshot.permissions
+    revoked = row.model_copy(update={"account": dataclasses.replace(row.account, subscription=False, credits=False)})
+    assert store.update_permissions(snapshot.revisions.permission, lambda _: (snapshot.cutover, (revoked,)))
+    assert config_resolution.connection_order("codex", "delegate") == ()
+    assert config.parse_unresolved_model_candidates("execute") == [("codex", "configured", "low")]
+    usage_settings.record_metadata("codex", {"account": "other", "contract": "pro", "reset_available_count": 0})
+    assert config_resolution.connection_order("codex", "delegate") == legacy
+
+
+def test_unreadable_permissions_close_the_launch(monkeypatch):
+    from agent_toolkit._atk import config_resolution
+
+    monkeypatch.setattr(config_resolution, "_allocation_snapshot", lambda: None)
+    assert config_resolution.allocation_kinds("codex") == frozenset()
+    assert config_resolution.connection_order("codex", "delegate") == ()
+    assert config_resolution.allocated_stage_candidates("execute") is None

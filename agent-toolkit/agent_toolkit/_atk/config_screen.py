@@ -96,6 +96,7 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
             ),
             "format": _config_settings.setting_format(key),
             "choices": _config_settings.SETTING_CHOICES.get(key),
+            **({"secret": True} if key == env_values.GEMINI_KEY_SETTING else {}),
             "array": key in _config_settings.ARRAY_KEYS,
             "temporary": config_usage.allowed_temporary_key(key),
             "host_reason": _config_settings.HOST_SETTING_REASONS.get(key),

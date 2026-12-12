@@ -319,6 +319,15 @@ class Store:
             _write(db, self._environment, snapshot, claim)
             return claim
 
+    def release(self, claim: Claim) -> None:
+        """判断材料が変わって保存できない所有を手放し、同じ担当が取り直せるようにする。  pyfltr: allow-comment"""
+        with usage_observation.allocation_database(self._root, write=True) as db:
+            assert db is not None
+            db.execute(_TABLE)
+            state = _read(db, self._environment)
+            if state.claim == claim:
+                _write(db, self._environment, state.snapshot, None)
+
     def commit(self, claim: Claim, decision: Decision) -> bool:
         if claim.environment != self._environment:
             return False

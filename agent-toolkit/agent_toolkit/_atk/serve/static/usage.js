@@ -430,6 +430,30 @@ function render(payload, reportFailure = lastReportFailure) {
       if (section.childElementCount > 1) body.append(section);
     }
   }
+  for (const entry of entries) {
+    const allocation = entry.usage?.allocation;
+    if (!allocation) continue;
+    const section = element("section", "", "metric-section");
+    section.append(element("h3", hostName(entry.host) + "の期間配分", "section-heading"));
+    const stamp = value => Number.isFinite(value) ? displayTimeFromSeconds(value) : "未取得";
+    if (allocation.reason) {
+      section.append(element("p", (allocation.current ? "" : "前回の判断: ") + allocation.reason));
+      section.append(element("p", "観測: " + stamp(allocation.observed_at) + " · 次回の見直し: " + stamp(allocation.next_check_at)));
+      for (const candidate of allocation.stage_candidates ?? []) {
+        section.append(element("p", candidate.stage + ": " + candidate.engine + ":" + candidate.model +
+          (candidate.effort ? "/" + candidate.effort : "") + " · " + candidate.payment + (candidate.fast ? " · fast" : "")));
+      }
+    } else {
+      section.append(element("p", "期間配分はまだありません。"));
+    }
+    const benefit = allocation.google_benefit;
+    if (benefit) {
+      section.append(element("p", "gemini_api_key: " + (benefit.key_registered ? "登録済み" : "未設定") +
+        " · Google特典: " + (benefit.credits_permitted ? "許可" : "不許可")));
+      section.append(element("p", benefit.reason + " Antigravityの利用可能なサブスクリプション枠を使います。"));
+    }
+    body.append(section);
+  }
   const active = document.activeElement;
   const activeSubmit = view.contains(active) && active.matches('button[type="submit"]') ? active.getBoundingClientRect() : null;
   const wasVisibleSubmit = activeSubmit && activeSubmit.bottom > 0 && activeSubmit.top < window.innerHeight;

@@ -40,7 +40,7 @@ function groupId(key) {
     key.endsWith("_model") ? "models" :
     (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
     /usage|reset|_payg_account$/.test(key) ? "usage" :
-    /provider|_env(?:_file)?$/.test(key) ? "connections" : "other";
+    /provider|_env(?:_file)?$|^gemini_api_key$/.test(key) ? "connections" : "other";
 }
 
 export function createSettingsView({content, navigation, actions}) {
@@ -160,6 +160,10 @@ export function createSettingsView({content, navigation, actions}) {
     } else {
       const multiline = item.environment || item.array || (!item.choices && (item.saved?.length ?? 0) > (key.endsWith("_model") ? 30 : 48));
       const input = control(item.choices, multiline);
+      if (item.secret) {
+        input.type = "password";
+        input.autocomplete = "off";
+      }
       if (key === "serve_port") input.inputMode = "numeric";
       row.element.querySelector("label").htmlFor = input.id;
       input.setAttribute("aria-describedby", `${row.item.description.id} ${row.result.id}`);

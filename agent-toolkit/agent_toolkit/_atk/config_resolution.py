@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import math
+import sqlite3
 import time
 from collections.abc import Generator, Mapping
 
@@ -11,6 +12,7 @@ from agent_toolkit._common import (
     env_values,
     payg_budget,
     runtime_environment,
+    usage_allocation,
     usage_forecast,
     usage_observation,
     usage_settings,
@@ -125,6 +127,63 @@ def claude_cli_subscription_pressure(observed: Mapping[str, object], profile: Ma
     return "imminent" if imminent else "sufficient" if sufficient else "unknown"
 
 
+def _allocation_snapshot() -> usage_allocation.Snapshot | None:
+    try:
+        return usage_allocation.Store(usage_observation.state_dir(), f"local:{usage_settings.context_id()}").snapshot()
+    except OSError, ValueError, sqlite3.Error:
+        return None
+
+
+def allocation_kinds(engine: str, snapshot: usage_allocation.Snapshot | None = None) -> frozenset[str] | None:
+    """期間配分の利用許可で、現在のアカウントに許した接続の種類を返す。  pyfltr: allow-comment
+
+    許可の行がない製品とアカウントは`None`（従来の接続設定だけで判定）とし、許可を読めなければ空集合にして閉じる。
+    """
+    if snapshot is None:
+        snapshot = _allocation_snapshot()
+        if snapshot is None:
+            return frozenset()
+    account = current_account(engine)
+    identity = account.partition(":")[2] if account else None
+    row = next(
+        (
+            row
+            for row in snapshot.permissions
+            if row.account.account.product == engine and identity and row.account.account.identity == identity
+        ),
+        None,
+    )
+    if row is None:
+        return None
+    payg = row.account.payg
+    return frozenset(
+        kind
+        for kind, allowed in (
+            ("subscription", row.account.subscription is True),
+            ("credits", row.account.credits is True),
+            ("payg", payg is not None and payg.weekly_budget_usd != 0),
+        )
+        if allowed
+    )
+
+
+def allocated_stage_candidates(stage: str) -> str | None:
+    """保存済みの配分判断が許可の版と一致すれば、その工程の候補を設定値の書式で返す。  pyfltr: allow-comment"""
+    snapshot = _allocation_snapshot()
+    saved = snapshot.last_decision if snapshot else None
+    if snapshot is None or saved is None or saved.revisions.permission != snapshot.revisions.permission:
+        return None
+    candidates = []
+    for candidate in saved.decision.candidates:
+        if candidate.stage != stage:
+            continue
+        kinds = allocation_kinds(candidate.engine, snapshot)
+        if kinds is not None and candidate.payment.value not in kinds:
+            continue
+        candidates.append(f"{candidate.engine}:{candidate.model}" + (f"/{candidate.effort}" if candidate.effort else ""))
+    return ",".join(candidates) or None
+
+
 def connection_order(
     engine: str,
     role: str,
@@ -134,6 +193,18 @@ def connection_order(
 ) -> tuple[str, ...]:
     if engine not in {"claude", "codex"}:
         raise KeyError(engine)
+    order = _configured_connection_order(engine, role, orchestrator_prefer_payg=orchestrator_prefer_payg, payg_mode=payg_mode)
+    kinds = allocation_kinds(engine)
+    return order if kinds is None else tuple(kind for kind in order if kind in kinds)
+
+
+def _configured_connection_order(
+    engine: str,
+    role: str,
+    *,
+    orchestrator_prefer_payg: bool | None,
+    payg_mode: str | None,
+) -> tuple[str, ...]:
     effective_mode = PAYG_MODE.get() if payg_mode is None else payg_mode
     budget = payg_budget_status(engine)
     if effective_mode == "only":
@@ -264,6 +335,6 @@ def resolve_mutable_setting(
             if env_value
             else f"`atk config set {key} <VALUE>`で受理可能書式の値へ直して再実行する"
         )
-        displayed = "[REDACTED]" if key in env_values.SETTING_FILES else value
+        displayed = "[REDACTED]" if key in env_values.SETTING_FILES or key == env_values.GEMINI_KEY_SETTING else value
         raise ActionableError(f"{source}の値が不正です（値: {displayed}）。{error}", next_action=next_action) from error
     return config_settings.normalize_setting(key, value)

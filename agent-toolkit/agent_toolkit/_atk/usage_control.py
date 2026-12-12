@@ -11,9 +11,19 @@ from typing import Any, cast
 import pydantic
 
 from agent_toolkit._atk import config_resolution, config_settings
-from agent_toolkit._common import antigravity_cli, effort, model_catalog, payg_budget, usage_observation, usage_settings
+from agent_toolkit._common import (
+    antigravity_cli,
+    effort,
+    env_values,
+    model_catalog,
+    payg_budget,
+    usage_observation,
+    usage_settings,
+)
 from agent_toolkit._common import usage_allocation as allocation
 from agent_toolkit._common import usage_permissions as permissions
+
+_CREDITS_KEYS = {"claude": "claude_credits_env", "codex": "codex_credits_provider"}
 
 
 def local_store() -> allocation.Store:
@@ -84,14 +94,16 @@ def synchronize(store: allocation.Store) -> allocation.Snapshot:
     temporary = usage_settings.temporary_settings()
     values = sources | {
         key: config_resolution.resolve_mutable_setting(key, local=sources, shared={}, temporary=temporary)
-        for key in config_settings.PAYG_BUDGET_KEYS | config_settings.PAYG_ACCOUNT_KEYS
+        for key in config_settings.PAYG_BUDGET_KEYS | config_settings.PAYG_ACCOUNT_KEYS | frozenset(_CREDITS_KEYS.values())
     }
     existing = {row.account.account: row for row in snapshot.permissions}
     for product, identity in products.items():
-        key = permissions.Account(product, identity)
-        if key not in existing:
-            existing[key] = allocation.Permission(
-                account=permissions.Permissions(key, subscription=True, credits=False),
+        account = permissions.Account(product, identity)
+        if account not in existing:
+            # 移行前に専用の接続を設定していたクレジットだけを許可として引き継ぐ。  pyfltr: allow-comment
+            credits = product != "agy" and bool(values.get(_CREDITS_KEYS[product]))
+            existing[account] = allocation.Permission(
+                account=permissions.Permissions(account, subscription=True, credits=credits),
                 connection_refs=("subscription",),
             )
     rows = tuple(_live(row, values) for row in existing.values())
@@ -122,6 +134,14 @@ def projection(snapshot: allocation.Snapshot | None = None) -> dict[str, Any]:
     saved = snapshot.last_decision
     return {
         "schema_version": snapshot.cutover.schema_version if snapshot.cutover else None,
+        "google_benefit": {
+            "key_registered": bool(config_settings.load_config().get(env_values.GEMINI_KEY_SETTING)),
+            "credits_permitted": any(
+                row.account.account.product == "agy" and row.account.credits for row in snapshot.permissions
+            ),
+            "available": False,
+            "reason": "Google特典だけではAPIの請求を止められません。キー登録や入金は不要です。",
+        },
         "permission_revision": snapshot.revisions.permission,
         "observation_revision": snapshot.revisions.observation,
         "permissions": [
@@ -230,6 +250,7 @@ def review(action: str, source: Path | None) -> dict[str, Any]:
     snapshot = synchronize(store)
     basis = _basis(snapshot)
     if submission.claim.basis != basis:
+        store.release(submission.claim)
         raise ValueError("判断材料が変わりました。配分を取り直してください")
     _validate(snapshot, submission.decision)
     if submission.decision.next_review_at > time.time() + 1800:
