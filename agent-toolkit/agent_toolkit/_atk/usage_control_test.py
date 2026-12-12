@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from agent_toolkit._atk import config_usage, usage_control
+from agent_toolkit._atk import config_usage, usage_control, usage_refresh
 from agent_toolkit._common import model_catalog, usage_allocation, usage_observation, usage_settings
 from agent_toolkit._testing.config_support import (
     _isolate_platformdirs,
@@ -92,12 +92,41 @@ def test_migrate_only_once_with_temporary_budget_and_revocation(tmp_path: Path, 
     assert usage_control.synchronize(store) == again
 
 
+@pytest.mark.parametrize("args", [(), ("--json",), ("--refresh",), ("--refresh", "--json")])
+def test_usage_leaves_allocation_unchanged(tmp_path: Path, monkeypatch, args):
+    store = _seed()
+    before = store.snapshot()
+
+    def refresh(*, force: bool):
+        assert force
+        usage_refresh.record_codex(
+            {"accountId": "fixture", "rateLimits": {"primary": {"usedPercent": 20, "resetsAt": time.time() + 60}}},
+            contract="pro",
+        )
+
+    monkeypatch.setattr(usage_refresh, "ensure_fresh", refresh)
+    assert _main(tmp_path, "config", "usage", *args) == 0
+    assert store.snapshot() == before
+
+
+@pytest.mark.parametrize("args", [("snapshot",), ("claim", "--work-revision", "work"), ("commit", "--decision-file", "input")])
+def test_usage_rejects_allocation(tmp_path: Path, capsys, args):
+    store = _seed()
+    before = store.snapshot()
+    code = _main(tmp_path, "config", "usage", "--allocation", *args)
+    assert store.snapshot() == before
+    assert code == 2
+    error = capsys.readouterr().err
+    assert "atk config allocation snapshot" in error
+    assert "atk config set" not in error
+
+
 def test_public_review_round_trip(tmp_path: Path, capsys, monkeypatch):
     store = _seed()
     monkeypatch.setattr(model_catalog, "cached", lambda engine: {"fixture": ["high"]} if engine == "codex" else None)
 
     def run(action, *args):
-        assert _main(tmp_path, "config", "usage", "--allocation", action, *args) == 0
+        assert _main(tmp_path, "config", "allocation", action, *args) == 0
         return json.loads(capsys.readouterr().out)
 
     assert run("snapshot")["cutover"] is None
@@ -464,7 +493,7 @@ def test_deadline_change_coalesces_and_replaces_inflight_review(tmp_path, capsys
     _seed()
 
     def claim(work):
-        assert _main(tmp_path, "config", "usage", "--allocation", "claim", "--work-revision", work) == 0
+        assert _main(tmp_path, "config", "allocation", "claim", "--work-revision", work) == 0
         return json.loads(capsys.readouterr().out)["claim"]
 
     first = claim("次版")
@@ -494,7 +523,7 @@ def test_review_compares_model_versions_and_reuses_plan(tmp_path, monkeypatch, c
     monkeypatch.setattr(model_catalog, "cached", lambda engine: models if engine == "codex" else None)
 
     def run(action, *args):
-        assert _main(tmp_path, "config", "usage", "--allocation", action, *args) == 0
+        assert _main(tmp_path, "config", "allocation", action, *args) == 0
         return json.loads(capsys.readouterr().out)
 
     cold = run("claim", "--work-revision", "1")

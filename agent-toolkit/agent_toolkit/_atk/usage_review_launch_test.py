@@ -38,7 +38,7 @@ def _prepare(monkeypatch, weekly, *, reset_in=86400):
 
 
 def _review(tmp_path, capsys, action, *args):
-    assert _main(tmp_path, "config", "usage", "--allocation", action, *args) == 0
+    assert _main(tmp_path, "config", "allocation", action, *args) == 0
     return json.loads(capsys.readouterr().out)
 
 
@@ -181,6 +181,6 @@ def test_standard_team_rejects_fable_charged_as_subscription(engine_env, tmp_pat
     }
     source = tmp_path / "decision.json"
     source.write_text(json.dumps({"claim": review["claim"], "decision": decision}), encoding="utf-8")
-    assert _main(tmp_path, "config", "usage", "--allocation", "commit", "--decision-file", str(source)) == 2
+    assert _main(tmp_path, "config", "allocation", "commit", "--decision-file", str(source)) == 2
     assert "Fable" in capsys.readouterr().err
     assert not _records(engine_env, "session")

@@ -536,7 +536,7 @@ def review(action: str, source: Path | None, *, work_revision: str | None = None
             "別仕事の先行や回復待ちとの得失をreasonに記し、Claudeの週次・5時間の待機はalwaysとする。"
             "agyのGemini系はconnection_refsの範囲で、枠切れや並列化の価値、付与から1年で失効する特典の使い残しを比べる。"
             "creditsは同時1担当、paygはgemini_payg_modelsに限る。次の回復・期限か30分以内を指定し、"
-            "claimとdecisionをJSONにしてatk config usage --allocation commit --decision-file <ファイル>で保存する",
+            "claimとdecisionをJSONにしてatk config allocation commit --decision-file <ファイル>で保存する",
         }
     if action != "commit" or source is None:
         raise ValueError("配分の保存にはclaimとdecisionを含むJSONファイルが必要です")

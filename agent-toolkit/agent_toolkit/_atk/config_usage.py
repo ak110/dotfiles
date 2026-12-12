@@ -448,20 +448,30 @@ def build_parser(sub: Any) -> None:
         "usage",
         **help_text.HELP["atk config usage"],
     )
+    usage.add_argument("--json", action="store_true", help="詳細をJSONで表示する")
+    usage.add_argument("--refresh", action="store_true", help="両エンジンの利用枠を更新してから表示する")
     usage.add_argument(
         "--allocation",
-        choices=("snapshot", "claim", "commit"),
-        help="内部用。期間配分を読み取る、見直しを引き受ける、または判断を保存する",
+        "--work-revision",
+        "--decision-file",
+        dest="removed_allocation",
+        nargs="?",
+        const="",
+        help=argparse.SUPPRESS,
     )
-    usage.add_argument("--work-revision", help="claim用。締切・優先度・見込みを変えた仕事の版。変化がなければ省略")
-    usage.add_argument(
+    allocation = help_text.add_command(sub, "allocation", **help_text.HELP["atk config allocation"])
+    allocation.add_argument(
+        "action",
+        choices=("snapshot", "claim", "commit"),
+        help="snapshotは読み取りのみ。claimは見直しの所有を取り、commitは判断を保存する",
+    )
+    allocation.add_argument("--work-revision", help="claim用。締切・優先度・見込みを変えた仕事の版。変化がなければ省略")
+    allocation.add_argument(
         "--decision-file",
         type=pathlib.Path,
         help="commit用のJSON。claimの応答のsubmission_schemaに従い、受け取ったclaimをそのままdecisionと組にする。"
         "next_review_atは現在より後、30分以内のUnix時刻（秒）",
     )
-    usage.add_argument("--json", action="store_true", help="詳細をJSONで表示する")
-    usage.add_argument("--refresh", action="store_true", help="両エンジンの利用枠を更新してから表示する")
     temporary = help_text.add_command(
         sub,
         "temporary",
@@ -643,22 +653,29 @@ def dispatch(
     resolve: Callable[..., str],
     refresh: Callable[..., None] | None,
 ) -> None:
-    work_revision = getattr(args, "work_revision", None)
-    if work_revision is not None and (getattr(args, "allocation", None) != "claim" or not work_revision.strip()):
-        raise ValueError("--work-revisionには配分のclaimで仕事の版を指定してください")
-    if action := getattr(args, "allocation", None):
-        if args.refresh or (action == "commit") != (args.decision_file is not None):
-            raise ValueError("配分操作に--refreshは指定できません。commitだけに--decision-fileを指定してください")
+    if args.config_subcommand == "usage" and args.removed_allocation is not None:
+        raise ActionableError(
+            "期間配分の操作はatk config allocationへ移りました",
+            next_action="読み取りにはatk config allocation snapshotを使い、変更する前にatk config allocation --helpを確認する",
+        )
+    if args.config_subcommand == "allocation":
+        if args.work_revision is not None and (args.action != "claim" or not args.work_revision.strip()):
+            raise ActionableError(
+                "--work-revisionには配分のclaimで仕事の版を指定してください",
+                next_action="atk config allocation --helpで引数を確認する",
+            )
+        if (args.action == "commit") != (args.decision_file is not None):
+            raise ActionableError(
+                "commitだけに--decision-fileを指定してください", next_action="atk config allocation --helpで引数を確認する"
+            )
         try:
-            result = usage_control.review(action, args.decision_file, work_revision=work_revision)
+            result = usage_control.review(args.action, args.decision_file, work_revision=args.work_revision)
         except (ValueError, OSError) as error:
             raise ActionableError(
-                str(error), next_action="atk config usage --allocation snapshotで前提を確認し、最新のclaimで見直す"
+                str(error), next_action="atk config allocation snapshotで前提を確認し、最新のclaimで見直す"
             ) from error
         print(json.dumps(result, ensure_ascii=False))
         return
-    if getattr(args, "decision_file", None) is not None:
-        raise ValueError("--decision-fileは--allocation commitに指定してください")
     if args.config_subcommand == "temporary":
         change = None
         if args.temporary_action == "set":

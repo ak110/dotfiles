@@ -529,7 +529,7 @@ def dispatch(
 ) -> int:
     sub = getattr(args, "config_subcommand", None) or "show"
     try:
-        if sub in {"usage", "temporary"}:
+        if sub in {"usage", "allocation", "temporary"}:
             config_usage.dispatch(args, resolve=resolve_mutable_setting, refresh=refresh)
         elif sub in {"show", "list"}:
             return _cmd_config_show(home)

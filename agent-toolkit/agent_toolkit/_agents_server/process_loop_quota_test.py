@@ -785,7 +785,7 @@ async def test_supervisor_uses_claimed_stage_then_follows_recovery(tmp_path, mon
         )
         assert store.record_inputs(store.snapshot().revisions, permissions=(), observations=(row,))
         capsys.readouterr()
-        command = ("config", "usage", "--allocation")
+        command = ("config", "allocation")
         assert _main(tmp_path, *command, "claim") == 0
         claim = json.loads(capsys.readouterr().out)["claim"]
         source = tmp_path / "review.json"

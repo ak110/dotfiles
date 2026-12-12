@@ -77,6 +77,11 @@ HELP: dict[str, dict[str, str]] = {
         "description": "利用枠・回復時刻とCodexのリセット権の在庫を確認する。\n\n目的: 残量、回復時刻、最終観測、Codexのリセット権の在庫、委譲の保護の状態を表示する。\n利用場面: 利用上限の回復やリセット権の在庫を確認するとき。\n対象と出力: ローカルの観測を表示する。--refreshで観測を更新する。resetの消費や許可の変更は行わない。\n前提: 更新するengineへのログインが必要。\n復元・後始末: 観測は状態ディレクトリへ保持する。",
         "epilog": "実行例:\n\n  atk config usage\n  atk config usage --refresh\n  atk config usage --json",
     },
+    "atk config allocation": {
+        "summary": "期間配分を読み取り、見直しの所有を取得し、判断を保存する（内部用）",
+        "description": "利用枠の期間配分を扱う（内部用）。\n\n目的: snapshotは読み取りのみ。claimは見直しの所有を取り、利用許可の初回記録がなければ作る。commitは判断を保存する。\n利用場面: エージェントが期間配分を確認、更新するとき。\n対象と出力: 配分の状態や操作の結果をJSONで返す。\n前提: commitにはclaimで取得した所有情報と判断を指定する。\n復元・後始末: 保存した判断は次の見直しで更新する。",
+        "epilog": "実行例:\n\n  atk config allocation snapshot\n  atk config allocation claim\n  atk config allocation commit --decision-file decision.json",
+    },
     "atk config temporary": {
         "summary": "通常設定に重ねる一時指定を操作する",
         "description": "通常設定に重ねる一時指定を操作する。\n\n目的: 従量課金の週予算とCode Modeを期限付きで上書きする。\n利用場面: 緊急時の追加課金接続などを一時的に指定するとき。\n対象と出力: ローカルの単一の上書き集合を操作する。通常設定は保存し直さない。\n前提: set、clear、showを指定する。\n復元・後始末: clearで解除する。期限後は最新の通常設定へ戻る。",
@@ -726,7 +731,11 @@ class GuidedSubcommandParser(argparse.ArgumentParser):
         return True
 
     def _accepted_form(self) -> str:
-        options = sorted(option for option in self._option_string_actions if option.startswith("--") and option != "--help")
+        options = sorted(
+            option
+            for option, action in self._option_string_actions.items()
+            if option.startswith("--") and option != "--help" and action.help != argparse.SUPPRESS
+        )
         accepted = "・".join(options) if options else "なし"
         return f"{self.prog}が受理するオプションは{accepted}"
 
