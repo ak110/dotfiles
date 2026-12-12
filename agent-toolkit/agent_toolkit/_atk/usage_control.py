@@ -67,7 +67,13 @@ def _products(snapshot: allocation.Snapshot) -> dict[str, str]:
             identity = account.partition(":")[2]
         if engine == "codex":
             if not any(row.engine == engine and row.account == identity and row.windows for row in snapshot.observations):
-                continue
+                profile = usage_settings.read_metadata(engine)
+                if (
+                    profile.get("billing_account") != identity
+                    or profile.get("account") != identity
+                    or not usage_observation.latest_windows(engine, identity)
+                ):
+                    continue
         elif not usage_observation.latest_windows(
             engine, usage_settings.read_metadata("claude").get("account", "") if engine == "claude" else identity
         ):
@@ -252,7 +258,11 @@ def _windows() -> dict[str, list[dict[str, Any]]]:
             {key: row.get(key) for key in ("window_id", "scope", "used_percent", "rejected", "resets_at", "contract")}
             for row in usage_observation.latest_windows(engine, identity)
         ]
-        for engine, identity in (("claude", account), ("agy", antigravity_cli.USAGE_ACCOUNT))
+        for engine, identity in (
+            ("claude", account),
+            ("codex", usage_settings.read_metadata("codex").get("billing_account")),
+            ("agy", antigravity_cli.USAGE_ACCOUNT),
+        )
         if identity
     }
 

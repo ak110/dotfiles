@@ -588,3 +588,27 @@ def test_only_material_changes_reopen_regular_review(tmp_path, monkeypatch):
     assert store.record_inputs(store.snapshot().revisions, permissions=(), observations=(rejected,))
     decide()
     assert not usage_control.review("claim", None)["claim"]
+
+
+@pytest.mark.parametrize("ordinary,expected", [(True, True), (False, False), (None, False)])
+def test_codex_subscription_from_authenticated_refresh_before_first_launch(tmp_path: Path, ordinary, expected):
+    from agent_toolkit._atk import codex_connection, usage_refresh
+
+    _write_config(tmp_path, {"codex_payg_weekly_budget_usd": "0"})
+    raw = {
+        "accountId": "fixture",
+        "ordinaryUsageAllowed": ordinary,
+        "spendControlReached": False,
+        "rateLimits": {
+            "credits": {"hasCredits": False, "unlimited": False, "balance": "0"},
+            "primary": {"usedPercent": 23, "windowDurationMins": 10080, "resetsAt": int(time.time()) + 86400},
+        },
+    }
+    usage_refresh.record_codex(raw, account="fixture", contract="promax")
+    snapshot = usage_control.synchronize(usage_control.local_store())
+    assert any(row.account.account.product == "codex" for row in snapshot.permissions)
+    assert usage_control._windows()["codex"][0]["used_percent"] == 23
+    for role in ("delegate", "orchestrate"):
+        assert codex_connection.provider_entries(role) == ((("subscription", "openai"),) if expected else ())
+    _permit(tmp_path, {}, subscription="false")
+    assert not codex_connection.provider_entries("delegate")

@@ -180,3 +180,20 @@ def test_zero_balance_does_not_establish_a_credit_cap(monkeypatch, cap, identity
         assert bool(codex_connection.provider_entries(role)) is allowed
     usage_refresh.record_codex({"accountId": "fixture", "rateLimits": {"limitId": "codex"}}, account="fixture")
     assert not codex_connection.provider_entries("delegate")
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"billing_account": "other"},
+        {"billing_observed_at": 1},
+        {"spendControlReached": True},
+        {"credits": {"hasCredits": False, "unlimited": True, "balance": "0"}},
+        {"credits": {"hasCredits": False, "unlimited": False, "balance": "1"}},
+        {"credits": {"hasCredits": False, "unlimited": False}},
+    ],
+)
+def test_remaining_subscription_requires_confirmed_empty_credit_and_current_account(changes):
+    facts = {"credits": {"hasCredits": False, "unlimited": False, "balance": "0"}, "ordinaryUsageAllowed": True}
+    _observe("codex", **(facts | changes))
+    assert "subscription" not in config_resolution.allocation_kinds("codex")
