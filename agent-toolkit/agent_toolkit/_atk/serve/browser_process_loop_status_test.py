@@ -11,6 +11,7 @@ import pytest
 from agent_toolkit._atk.loop import judgment
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._atk.serve.browser_process_loop_test import _SESSIONS, _app, _summary_value, _write_orchestrators
+from agent_toolkit._atk.serve.process_loop_intervene_test import _Launches, _repos
 from agent_toolkit._common import usage_forecast
 from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.serve_browser_records_support import _record_lanes
@@ -130,20 +131,19 @@ async def test_status_updates_at_boundary_without_new_utterances(
         url = f"http://127.0.0.1:{port}/process-loop"
         await page.goto(url)
         status = page.locator("#process-loop-status")
-        await expect(status).to_contain_text(
-            "採用 0件（マージ用AWIを含めると 0件）、統合済み（観測待ち） 1件、新規 1件、交代 1件"
-        )
-        await expect(status).to_contain_text(
-            "採用 1件（マージ用AWIを含めると 1件）、統合済み（観測待ち） 1件、新規 1件、交代 1件"
-        )
-        await expect(_summary_value(status, "処理可能なWI")).to_have_text("1件（着手できる通常のAWI 1件）")
+        cells = status.locator("#process-loop-windows td")
+        await expect(cells).to_have_text(["0件", "1件", "0件", "1件", "1件", "1件", "1件", "1件", "1件", "1件"])
+        await expect(_summary_value(status, "処理可能なWI")).to_have_text("1件")
+        await expect(_summary_value(status, "着手できる通常のAWI")).to_have_text("1件")
         await expect(_summary_value(status, "回答待ちのUWI")).to_have_text("1件")
         # pyfltr: allow-comment 回答待ちのUWIは要打ち手に重ねず、件数の欄で強調する。
         await expect(_summary_value(status, "要打ち手")).not_to_contain_text("回答待ち")
         await expect(_summary_value(status, "回答待ちのUWI").locator("xpath=..")).to_have_class(
             re.compile("process-loop-status-attention")
         )
-        await expect(status).to_contain_text("ready 0件、保留 1件、処理中 0件")
+        await expect(_detail_value(status, "マージ用AWI ready")).to_have_text("0件")
+        await expect(_detail_value(status, "マージ用AWI 保留")).to_have_text("1件")
+        await expect(_detail_value(status, "マージ用AWI 処理中")).to_have_text("0件")
         await expect(status).to_contain_text("対象が重なる")
         await expect(status).to_contain_text("現在のレーン構成")
         await expect(status).to_contain_text("停止：週次枠の保護")
@@ -166,9 +166,7 @@ async def test_status_updates_at_boundary_without_new_utterances(
         now = at + 1800
         await page.clock.fast_forward(11_000)
         await expect(stamp).not_to_have_text(value_before)
-        await expect(status).to_contain_text(
-            "採用 0件（マージ用AWIを含めると 0件）、統合済み（観測待ち） 0件、新規 1件、交代 0件"
-        )
+        await expect(cells).to_have_text(["0件", "1件", "0件", "1件", "0件", "1件", "1件", "2件", "0件", "1件"])
         await expect(status).to_contain_text("古い記録")
         await expect(status).not_to_contain_text("Claude・予算内の従量課金")
         assert run_times == [at, at + 1800]
@@ -202,7 +200,8 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         status = page.locator("#process-loop-status")
         actions = _summary_value(status, "要打ち手")
         ready = _summary_value(status, "処理可能なWI")
-        await expect(ready).to_have_text("0件（着手できる通常のAWI 0件）")
+        await expect(ready).to_have_text("0件")
+        await expect(_summary_value(status, "着手できる通常のAWI")).to_have_text("0件")
         await expect(status).to_contain_text("記録なし")
         await expect(status).to_contain_text("0本")
         await expect(actions).to_have_text("なし")
@@ -217,7 +216,8 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         records = [dict(kind="awi", state="processing", ready=True, answered=None)]
         now = start + 3600
         await page.clock.fast_forward(11_000)
-        await expect(ready).to_have_text("1件（着手できる通常のAWI 0件）")
+        await expect(ready).to_have_text("1件")
+        await expect(_summary_value(status, "着手できる通常のAWI")).to_have_text("0件")
         await expect(actions).to_have_text("残りが減らない")
         await expect(_detail_value(status, "レーンを増やさない理由")).to_have_text("記録なし")
 
@@ -230,7 +230,8 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         )
         now = start + 5400
         await page.clock.fast_forward(11_000)
-        await expect(ready).to_have_text("3件（着手できる通常のAWI 1件）")
+        await expect(ready).to_have_text("3件")
+        await expect(_summary_value(status, "着手できる通常のAWI")).to_have_text("1件")
 
         records = []
         now = start + 7200
@@ -240,10 +241,9 @@ async def test_status_distinguishes_absence_from_unavailable_input(
         records = None
         now = start + 9000
         await page.clock.fast_forward(11_000)
-        await expect(ready).to_have_text("未確認（着手できる通常のAWI 未確認）")
-        await expect(status).to_contain_text(
-            "採用 未確認（マージ用AWIを含めると 未確認）、統合済み（観測待ち） 未確認、新規 未確認"
-        )
+        await expect(ready).to_have_text("未確認")
+        await expect(_summary_value(status, "着手できる通常のAWI")).to_have_text("未確認")
+        await expect(status.locator("#process-loop-windows td").nth(0)).to_have_text("未確認")
         # pyfltr: allow-comment 確かめられない要因は列挙せず、該当が無いと言い切らない。
         await expect(actions).to_have_text("未確認")
         await expect(actions).not_to_contain_text("未確認: ")
@@ -277,7 +277,9 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         status = page.locator("#process-loop-status")
-        await expect(status).to_contain_text("4本（通常のレーンのWI 10・4・1件、統合レーン 1本）")
+        await expect(_summary_value(status, "稼働中のレーン")).to_have_text("4本")
+        await expect(_detail_value(status, "通常のレーンのWI")).to_have_text("10件・4件・1件")
+        await expect(_detail_value(status, "統合レーン")).to_have_text("1本")
         for width in (320, 1280):
             await page.set_viewport_size({"width": width, "height": 640})
             outside = await _within_status_without_scrolling(status, "要打ち手", "稼働中のレーン")
@@ -337,6 +339,7 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
             if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
                 await page.screenshot(path=pathlib.Path(directory) / f"process-loop-status-open-360x{height}.png")
         await page.set_viewport_size({"width": 360, "height": 800})
+        await status.get_by_text("診断", exact=True).click()
         detail_label = status.locator("#process-loop-status-values dt", has_text="検証枠の待ち")
         detail_value = detail_label.locator("xpath=following-sibling::dd[1]")
         detail_label_box, detail_value_box = await detail_label.bounding_box(), await detail_value.bounding_box()
@@ -359,4 +362,73 @@ async def test_lane_counts_separate_integration_lanes_and_stack_on_narrow_screen
         now = start + 5400
         await page.set_viewport_size({"width": 1280, "height": 800})
         await page.reload()
-        await expect(status).to_contain_text("4本（WIの件数は未確認）")
+        await expect(_detail_value(status, "通常のレーンのWI")).to_have_text("未確認")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_overview_shows_the_latest_report_and_keeps_history_separate(
+    browser: playwright.async_api.Browser, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_orchestrators(tmp_path, monkeypatch, running=True)
+    _Launches(_repos(tmp_path)[0]).install(monkeypatch)
+    history = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor" / "report-history.json"
+    first = {
+        "at": 1796562000,
+        "session": _SESSIONS[0],
+        "text": "## 公開時期は未定\n\nWindowsでの検証が終わり次第、公開を判断します。",
+    }
+    second = {
+        "at": 1796563800,
+        "session": _SESSIONS[1],
+        "text": "## dotfilesの設定画面を統合しました\n\n- 次の公開は17時の見込みです。\n- [変更点](https://example.org/)",
+    }
+    expect = playwright.async_api.expect
+    async with _serve(_app(tmp_path), browser) as (_context, page, port):
+        await page.clock.install()
+        await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        report = page.locator("#process-loop-report")
+        notice = page.locator("#process-loop-report-state")
+        select = page.locator("#process-loop-history")
+        await expect(page.locator("#process-loop-transcript")).to_be_hidden()
+        await expect(notice).to_contain_text("まだ報告はありません")
+        history.write_text(json.dumps([first]), encoding="utf-8")
+        await page.clock.fast_forward(11_000)
+        await expect(report.locator("h2")).to_have_text("公開時期は未定")
+        history.write_text(json.dumps([second, first]), encoding="utf-8")
+        await page.clock.fast_forward(11_000)
+        await expect(report.locator("li")).to_have_count(2)
+        await expect(report.locator("a")).to_have_attribute("href", "https://example.org/")
+        await expect(report).not_to_contain_text("公開時期は未定")
+        for width in (1280, 320):
+            await page.set_viewport_size({"width": width, "height": 800})
+            await expect(report.locator("h2")).to_be_in_viewport()
+            assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+                await page.screenshot(path=pathlib.Path(directory) / f"process-loop-overview-{width}.png")
+            await page.locator("#process-loop-status-details > summary").press("Enter")
+            table = page.locator("#process-loop-windows")
+            await expect(table).to_be_visible()
+            assert await table.evaluate("node => node.getBoundingClientRect().right <= innerWidth")
+            await page.locator("#process-loop-status-values summary").last.press("Tab")
+            await expect(select).to_be_focused()
+            await expect(table).to_be_hidden()
+            await select.press("Shift+Tab")
+            await expect(page.locator("#process-loop-status-details > summary")).to_be_focused()
+            await page.keyboard.press("Shift+Tab")
+            intervention = page.locator("#process-loop-intervene > summary")
+            await expect(intervention).to_be_focused()
+            await intervention.press("Enter")
+            await expect(page.locator("#process-loop-intervene-form")).to_be_visible()
+            await intervention.press("Shift+Tab")
+            await expect(page.locator("#process-loop-log-button")).to_be_focused()
+            await expect(page.locator("#process-loop-intervene-form")).to_be_hidden()
+        await select.press("ArrowDown")
+        await expect(report).to_contain_text("Windowsでの検証")
+        history.write_text("{", encoding="utf-8")
+        await page.clock.fast_forward(11_000)
+        await expect(notice).to_contain_text("前回取得")
+        await expect(report).to_contain_text("Windowsでの検証")
+        await page.locator("#process-loop-log-button").press("Enter")
+        await expect(page.locator("#process-loop-transcript > .event").last).to_be_in_viewport()
+        await page.locator("#process-loop-overview-button").press("Enter")
+        await expect(report).to_contain_text("Windowsでの検証")

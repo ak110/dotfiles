@@ -81,8 +81,8 @@ async def reached_limit() -> codex_reserve.Limit | None:
 def subscription_first(role: str) -> bool:
     if not codex_connection.managed():
         return True
-    order = config_resolution.connection_order("codex", role)
-    return bool(order) and order[0] == "subscription"
+    entries = codex_connection.provider_entries(role, payg_mode="exclude")
+    return bool(entries) and entries[0][0] == "subscription"
 
 
 async def check_start(model_type: str | None) -> None:

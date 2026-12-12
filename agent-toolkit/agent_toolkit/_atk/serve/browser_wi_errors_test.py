@@ -21,9 +21,11 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pyli
     _browser_fixture,
     _BrowserHarness,
     _BrowserOperations,
+    _CountedRoute,
     _observe_screen_requests,
     _open_filters,
     _serve,
+    _wait_read_retry,
     _wait_wi_initial_load,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
@@ -258,8 +260,10 @@ async def test_work_item_list_failure_names_server_and_operation(screen_harness:
     """API取得失敗の理由を保ち、通知自身が保存先と一覧操作を示す。"""
     harness = screen_harness
     page = harness.page
-    await page.route("**/api/entries?*", lambda route: route.fulfill(status=503, json={"error": "同じ取得失敗"}))
+    failing = _CountedRoute(lambda route: route.fulfill(status=503, json={"error": "同じ取得失敗"}))
+    await page.route("**/api/entries?*", failing)
     await page.goto(harness.base_url + "/")
+    await _wait_read_retry(lambda: failing.count)
     notice = page.locator("#update-status")
     await playwright.async_api.expect(notice).to_contain_text("WI一覧を取得できません。")
 
@@ -296,6 +300,7 @@ async def test_detail_retry_preserves_unsaved_input(browser_harness: _BrowserHar
     notice = detail.locator("#update-status")
     expect = playwright.async_api.expect
     await expect(notice).to_be_hidden()
+    await _wait_read_retry(lambda: attempts)
     await expect(notice).to_contain_text("WIの詳細を取得できません。")
     assert attempts == 2
     await expect(field).to_have_value("編集途中の本文")
@@ -310,9 +315,11 @@ async def test_detail_retry_preserves_unsaved_input(browser_harness: _BrowserHar
 @pytest.mark.asyncio(loop_scope="session")
 async def test_shared_failure_notice_has_one_sentence_and_one_action(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
-    for endpoint in ("entries?*", "branches"):
-        await page.route(f"**/api/{endpoint}", lambda route: route.fulfill(status=503))
+    failing = [_CountedRoute(lambda route: route.fulfill(status=503)) for _ in range(2)]
+    for endpoint, route in zip(("entries?*", "branches"), failing, strict=True):
+        await page.route(f"**/api/{endpoint}", route)
     await page.goto(screen_harness.base_url + "/")
+    await _wait_read_retry(*(lambda route=route: route.count for route in failing))
     notice = page.locator("#update-status")
     await playwright.async_api.expect(notice.get_by_role("status")).to_have_text("一部の情報を更新できません。")
     await playwright.async_api.expect(notice.get_by_role("button", name="再取得")).to_have_count(1)
@@ -334,6 +341,7 @@ async def test_normal_detail_deleted_after_retry_clears_common_notice(browser_ha
     browser_harness.current_state.publish()
     notice = page.locator("#update-status")
     expect = playwright.async_api.expect
+    await _wait_read_retry(lambda: attempts)
     await expect(notice).to_contain_text("WIの詳細を取得できません。")
     await notice.get_by_role("button", name="再取得").click()
     await expect(notice).to_be_hidden()

@@ -301,6 +301,8 @@ def _remote_snapshot(
         for key, item in snapshot["settings"].items():
             if not isinstance(item, dict):
                 raise ValueError("SSH先の設定一覧を解釈できません")
+            if item.get("temporary") and not config_screen.temporary_key_available(key):
+                item["temporary"] = False
             if key not in config_settings.MUTABLE_KEY_DEFAULTS:
                 item["read_only"] = True
         return snapshot, runner
@@ -346,10 +348,14 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
         raise _unsent_remote_save() from error
     _check_expected(payload, expected, lambda key: snapshot["settings"].get(key, {}).get("saved"))
     action = payload.get("action")
-    if action in ("set", "clear", "temporary", "array-add", "array-remove"):
+    if action in ("set", "clear", "temporary", "temporary-value", "temporary-remove", "array-add", "array-remove"):
         key = config_screen.operation_text(payload, "key")
-        if key is None or snapshot["settings"].get(key, {"read_only": True}).get("read_only"):
+        if key not in config_settings.MUTABLE_KEY_DEFAULTS or snapshot["settings"].get(key, {"read_only": True}).get(
+            "read_only"
+        ):
             raise ValueError("このホストで変更できる設定を選んでください")
+    if action in ("temporary-remove", "temporary-value") and not snapshot.get("temporary", {}).get("individual"):
+        raise ValueError("この操作を設定画面から行うにはSSH先のatkを更新してください")
     update_payload: dict[str, typing.Any] | None = payload
     if not snapshot.get("legacy"):
         operation = "atk config update"
@@ -596,7 +602,11 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             raise WebInputError("JSONオブジェクトを指定してください", next_action="画面から値を入力して保存する")
         if payload.get("action") == "reset-reissue" or payload.get("key") in config_settings.RETIRED_RESET_KEYS:
             raise WebInputError("撤去済みのリセット設定は変更できません", next_action="設定画面の他の項目を変更する")
-        if payload.get("action") != "account-setting" and payload.get("key") in config_settings.ACCOUNT_SETTING_ENGINE:
+        if payload.get("action") in ("temporary", "temporary-value", "temporary-remove"):
+            key = payload.get("key")
+            if not isinstance(key, str) or not config_screen.temporary_key_available(key):
+                raise WebInputError("一時指定の対象外です", next_action="一覧から一時指定できる項目を選ぶ")
+        elif payload.get("action") != "account-setting" and payload.get("key") in config_settings.ACCOUNT_SETTING_ENGINE:
             raise WebInputError(
                 "アカウントごとの設定は設定画面から変更できません", next_action="利用枠画面の「アカウントの設定」で変更する"
             )

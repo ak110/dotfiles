@@ -252,29 +252,32 @@ def _local_observer(*, alive: bool | None = False) -> lease.Observer:
     return dataclasses.replace(_observer(alive=alive), host=lease.host_name())
 
 
+def _remote_history(remote: pathlib.Path) -> str:
+    return git_repository.git_output(remote, "show", f"main:attachments/{pathlib.Path(_NAME).stem}/history.md")
+
+
 def test_ended_conversation_is_released_with_trace_and_pushed(tmp_path: pathlib.Path) -> None:
     remote, host_a, _ = _clones(tmp_path, _ended())
     result = lease.reconcile(host_a, now=_NOW, observer=_local_observer())
     assert result is not None and result.released == ((_NAME, "着手した会話のプロセスが終了した"),)
     data, body = _remote_state(remote)
     assert data["state"] == "inbox" and lease.KEY not in data
-    assert f"## {lease.RELEASE_HEADING}" in body
-    assert f"ホスト{lease.host_name()}" in body and "作業ブランチ: feature/x" in body
+    assert f"## {lease.RELEASE_HEADING}" not in body
+    trace = _remote_history(remote)
+    assert f"## {lease.RELEASE_HEADING}" in trace
+    assert f"ホスト{lease.host_name()}" in trace and "作業ブランチ: feature/x" in trace
     assert git_repository.git_output(remote, "log", "-1", "--format=%s", "main") == "chore: release 1 processing owner(s)"
 
 
-def test_release_trace_stays_before_the_user_comment(tmp_path: pathlib.Path) -> None:
-    """ユーザーコメント節は末尾に置く契約のため、解放の経緯はその手前へ入り、コメントは変わらない。  pyfltr: allow-comment"""
+def test_release_trace_keeps_the_user_comment(tmp_path: pathlib.Path) -> None:
+    """ユーザーコメント節は末尾に置く契約のため、解放の経緯は添付へ移し、コメントは変わらない。  pyfltr: allow-comment"""
     original = "\n# 要求\n\n本文\n\n## ユーザーコメント\n\n仕事環境でも起きる。\n"
     remote, host_a, _ = _clones(tmp_path, _ended(), body=original)
     lease.reconcile(host_a, now=_NOW, observer=_local_observer())
     _data, body = _remote_state(remote)
-    assert body.index(f"## {lease.RELEASE_HEADING}") < body.index("## ユーザーコメント")
+    assert body == original
     assert user_comment.extract_user_comment(body) == "仕事環境でも起きる。"
-    twice = lease._append_trace(body, "- 2回目")
-    assert twice.count(f"## {lease.RELEASE_HEADING}") == 1
-    assert twice.index("- 2回目") < twice.index("## ユーザーコメント")
-    assert user_comment.extract_user_comment(twice) == "仕事環境でも起きる。"
+    assert "仕事環境でも起きる。" not in _remote_history(remote)
 
 
 @pytest.mark.parametrize(
@@ -315,7 +318,8 @@ def test_retention_expired_delegate_is_released_with_trace(tmp_path: pathlib.Pat
     assert result is not None and [name for name, _ in result.released] == [_NAME]
     data, body = _remote_state(remote)
     assert data["state"] == "inbox" and lease.KEY not in data
-    trace = body[body.index(f"## {lease.RELEASE_HEADING}") :]
+    assert lease.RELEASE_HEADING not in body
+    trace = _remote_history(remote)
     assert "保持期限の失効" in trace and "委譲元もこのホストで終わった" in trace
 
 
@@ -405,11 +409,11 @@ def test_release_loses_to_a_concurrent_reclaim(tmp_path: pathlib.Path, monkeypat
     reclaimed = dataclasses.replace(held, id="b" * 32, session="session-b")
     original = lease._apply  # pylint: disable=protected-access
 
-    def reclaim_elsewhere_first(change: lease.Change, now: datetime.datetime) -> None:
+    def reclaim_elsewhere_first(change: lease.Change, now: datetime.datetime, records: dict[str, list[str]]) -> bytes:
         _write(host_b, reclaimed)
         git_repository.commit_all(host_b, "chore: start processing 1 entry")
         git_repository.run_git(host_b, "push", "--quiet")
-        original(change, now)
+        return original(change, now, records)
 
     monkeypatch.setattr(lease, "_apply", reclaim_elsewhere_first)
     assert lease.reconcile(host_a, now=_NOW, observer=_local_observer()) is None

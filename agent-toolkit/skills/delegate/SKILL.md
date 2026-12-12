@@ -301,6 +301,8 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
 新しいレーンや作業のためには使わない。
 律速の工程を優先し、レビューを束ね、待つだけの往復を減らす。
 
+process-loopのオーケストレーターを自動で選ぶときは、Codexを最後に試す。
+
 ### ユーザー指定による上書き
 
 - ユーザーが対象の委譲と使うモデルを明示した場合だけ、候補列か工程を`model_type`に、`user_instruction`を`model_override`に渡す。

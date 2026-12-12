@@ -128,6 +128,30 @@ export function closeOperationNotice() {
   wiState.noticeOrigin = null;
 }
 
+// 狭い幅で右下の通知が覆う操作を通知の上へスクロールできるよう、表示中は末尾へ通知の高さ分の余白を足す。 pyfltr: allow-comment
+// 消えた時は、外すとスクロール位置が戻される分だけ残し、上へスクロールした分を詰める。 pyfltr: allow-comment
+export function observeOperationNoticeClearance() {
+  const notice = byId('operation-notice');
+  const scrollArea = notice.closest('.wi-screen-scroll');
+  if (!scrollArea) return;
+  let clearance = 0;
+  const update = () => {
+    const visible = notice.hidden ? 0 :
+      Math.max(0, Math.ceil(scrollArea.getBoundingClientRect().bottom - notice.getBoundingClientRect().top));
+    const kept = scrollArea.scrollTop > 0 ?
+      Math.max(0, Math.ceil(scrollArea.scrollTop + scrollArea.clientHeight - (scrollArea.scrollHeight - clearance))) : 0;
+    const next = Math.max(visible, kept);
+    if (next !== clearance) {
+      clearance = next;
+      scrollArea.style.setProperty('--operation-notice-clearance', `${clearance}px`);
+    }
+    scrollArea.style.setProperty('--operation-notice-scroll-padding', `${visible}px`);
+  };
+  new ResizeObserver(update).observe(notice);
+  new ResizeObserver(update).observe(scrollArea);
+  scrollArea.addEventListener('scroll', () => { if (clearance > 0 && notice.hidden) update(); }, {passive: true});
+}
+
 function topmostDialog() {
   for (let index = wiState.dialogStack.length - 1; index >= 0; index -= 1) {
     const dialog = byId(wiState.dialogStack[index]);

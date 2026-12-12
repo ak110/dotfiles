@@ -53,6 +53,10 @@ def saved_setting_value(key: str) -> str:
     return _saved_public_value(key, local, shared, shared_sync)
 
 
+def temporary_key_available(key: str) -> bool:
+    return key != "codex_fast_mode" and config_usage.allowed_temporary_key(key)
+
+
 def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
     local, shared_path, shared, shared_sync = _setting_sources()
     temporary = usage_settings.temporary_settings()
@@ -95,7 +99,7 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
             "choices": _config_settings.SETTING_CHOICES.get(key),
             **({"secret": True} if key == env_values.GEMINI_KEY_SETTING else {}),
             "array": key in _config_settings.ARRAY_KEYS,
-            "temporary": config_usage.allowed_temporary_key(key),
+            "temporary": temporary_key_available(key),
             "host_reason": _config_settings.HOST_SETTING_REASONS.get(key),
             **({"account_setting": True} if key in _config_settings.ACCOUNT_SETTING_ENGINE else {}),
         }
@@ -107,7 +111,7 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
         "settings": settings,
         "shared_identity": _shared_settings_identity(shared_path) if shared_path is not None and shared_sync else None,
         "paths": _config.setting_paths(home),
-        "temporary": {"values": temporary, "until": state.get("until")},
+        "temporary": {"values": temporary, "until": state.get("until"), "individual": True},
         "repositories": json.loads(repositories) if isinstance(repositories, str) else {},
         "repository_scopes": _repository_scopes(),
         "migration_notices": config_local_migration.notices(),
@@ -158,6 +162,12 @@ def _update_account_setting_from_screen(payload: dict[str, Any]) -> None:
 
 def update_settings(payload: dict[str, Any]) -> None:
     action = payload.get("action")
+    if action == "temporary-remove":
+        key = operation_text(payload, "key")
+        if not key:
+            raise ValueError("解除する一時指定を選んでください")
+        config_usage.update_temporary(key, None, None)
+        return
     if action == "temporary-clear":
         config_usage.update_temporary(None, None, None)
         return
@@ -205,6 +215,8 @@ def update_settings(payload: dict[str, Any]) -> None:
                 raise ValueError(f"{key}の保存値を確認できません")
         else:
             config_verify.verify_saved_setting(key, normalized)
+    elif action == "temporary-value":
+        config_usage.update_temporary(key, value, None, keep_until=True)
     elif action == "temporary":
         config_usage.update_temporary(key, value, operation_text(payload, "until", optional=True))
     elif action in ("array-add", "array-remove") and key in _config_settings.ARRAY_KEYS:

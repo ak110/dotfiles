@@ -22,6 +22,15 @@ if ([Console]::IsOutputRedirected) {
 }
 try {
 
+# Windows PowerShellとPowerShell 7の既存プロファイルに読み込みだけを追加する。
+# 未作成でもリダイレクト先を含む設定上のパスを取得し、作成はインストーラーに任せる。
+$documents = [Environment]::GetFolderPath('MyDocuments', 'DoNotVerify')
+if ($documents) {
+    & "{{ joinPath .chezmoi.workingTree "libexec/install_mouse_prompt.ps1" }}" -Documents $documents
+} else {
+    Write-Warning 'ドキュメントの場所を取得できず、PowerShellのマウス報告解除を設定できません。保存先の設定を確認してupdate-dotfilesを再実行してください。'
+}
+
 . "{{ joinPath .chezmoi.workingTree "libexec/uv_output.ps1" }}"
 $cacheDir = Join-Path $env:LOCALAPPDATA 'dotfiles'
 $hashFile = Join-Path $cacheDir 'pytools.hash'

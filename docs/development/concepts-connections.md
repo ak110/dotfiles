@@ -49,3 +49,5 @@
   Fableの専用枠が共通週枠の内数なら独立した残量として足さない。
 - Antigravityは日本語の執筆・計画など、得意な仕事へモデル系統ごとに使う。
   配分の手順は`agent-toolkit/skills/delegate/SKILL.md`「利用枠の配分」にある。
+
+process-loopのオーケストレーターを自動で選ぶときは、Codexを最後に試す。

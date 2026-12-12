@@ -35,6 +35,7 @@ import threading
 import time
 from collections.abc import Generator, Iterable
 from typing import Any, Self
+lazy import asyncio
 
 lazy import psutil
 
@@ -877,3 +878,18 @@ def residual_message(residual: list[str], *, context: str, retryable: bool = Tru
         "（POSIXは`kill -KILL <PID>`、Windowsは`taskkill /PID <PID> /T /F`）。"
         f"{unresolved}"
     )
+
+
+async def close_pipes(process: asyncio.subprocess.Process) -> None:
+    """終了した子の標準入出力のパイプを閉じ、閉じ終えるまで待つ。  pyfltr: allow-comment
+
+    `wait`は子の終了で戻り、パイプの切断を待たない。
+    孫が標準出力を引き継いで持つ間に呼び出し側の`asyncio.run`がイベントループを閉じると、閉じていないtransportが残る。
+    WindowsではそのtransportのGC時に`ValueError: I/O operation on closed pipe`が出る。
+    """
+    transport = getattr(process, "_transport", None)
+    if transport is None:
+        return
+    transport.close()
+    # pyfltr: allow-comment パイプの切断の通知はclose()の後の反復で届く。
+    await asyncio.sleep(0)

@@ -441,7 +441,7 @@ async def test_refresh_keeps_keyboard_focus_while_and_after_refreshing(
     try:
         await refresh.focus()
         await refresh.press("Enter")
-        await expect(refresh).to_have_text("再取得中")
+        await expect(refresh).to_have_text("再取得")
         await expect(refresh).to_have_attribute("aria-busy", "true")
         await expect(refresh).to_be_disabled()
         await expect(refresh).to_be_focused()

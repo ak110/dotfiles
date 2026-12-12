@@ -1,12 +1,13 @@
 """設定画面の配置の不変条件（同じ節の入力欄の整列、入力と保存の前後の不動）を実ブラウザーで確かめる。  pyfltr: allow-comment"""
 
+import asyncio
 import pathlib
 import typing
 
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config_screen, usage_refresh
+from agent_toolkit._atk import config_screen, config_settings, config_usage, usage_refresh
 from agent_toolkit._atk.serve.browser_settings_test import _open_setting, _remotes
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _screen_harness_fixture,
@@ -42,6 +43,8 @@ _LABEL_LINES_SCRIPT = """labels => labels.filter(label => label.getClientRects()
 })"""
 # pyfltr: allow-comment 位置を比べる要素。ボタンは表示の有無で並びが変わるため、保存ボタンは個別に比べる。
 _WATCHED = ":is(summary, input, select, textarea)"
+# pyfltr: allow-comment 取得の前後で比べる要素。取得中の印は入力欄へ替わるため、周りの見出し・ラベル・ボタンで比べる。
+_LOADING_WATCHED = ":is(summary, legend, label, button, .settings-host-value)"
 
 
 @pytest.fixture(autouse=True)
@@ -113,6 +116,54 @@ async def _fill(control: playwright.async_api.Locator, value: str) -> None:
         await control.select_option(value)
     else:
         await control.fill(value)
+
+
+@pytest.mark.parametrize("width", (1280, 390))
+@pytest.mark.cpu_limit(1.5, reason="別ホストの設定の取得を止め、取得中と取得後の行の位置と高さを実ブラウザーで比べる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_loading_remote_host_keeps_rows_in_place(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    """別ホストの設定の取得中は入力欄と同じ高さを取り、取得の前後で行の高さと後続の行の位置を変えない。  pyfltr: allow-comment
+
+    工程別モデルは短い値と、30字を超えて複数行の入力欄になる値を比べる。
+    狭い幅では他の設定も開いて値の長さで伸びるため、比べる設定の枠の左上からの位置で比べる。
+    """
+    page = screen_harness.page
+    held = asyncio.Event()
+    release = asyncio.Event()
+
+    async def hold_alpha(route: playwright.async_api.Route) -> None:
+        if route.request.method != "GET" or "host=alpha" not in route.request.url:
+            await route.fallback()
+            return
+        held.set()
+        await release.wait()
+        await route.continue_()
+
+    await page.route("**/api/settings?*", hold_alpha)
+    await _prepare(screen_harness, tmp_path, monkeypatch, width)
+    await asyncio.wait_for(held.wait(), timeout=5)
+    rows = [
+        ("repos", f'[data-repository="{_REPO}"]'),
+        ("usage", '[data-setting="claude_payg_account"]'),
+        ("automation", '[data-setting="session_review_auto_start"]'),
+    ]
+    before = {}
+    for group, row in rows:
+        section = await _show_group(page, group)
+        item = section.locator(row)
+        await _open_setting(item)
+        await playwright.async_api.expect(item.locator(".inline-loading").first).to_be_visible()
+        before[row] = await _relative_boxes(item, item.locator(_LOADING_WATCHED))
+    release.set()
+    for group, row in rows:
+        section = await _show_group(page, group)
+        await playwright.async_api.expect(section.locator(f"{row} .inline-loading")).to_have_count(0)
+        item = section.locator(row)
+        after = await _relative_boxes(item, item.locator(_LOADING_WATCHED))
+        assert_unmoved(before[row], after, context=f"{row}の別ホストの取得の前後（幅{width}）")
+    await page.unroute("**/api/settings?*", hold_alpha)
 
 
 @pytest.mark.parametrize("width", (1280, 390))
@@ -220,3 +271,89 @@ async def test_clear_all_temporary_appears_only_while_overrides_exist(
     await expect(clear).to_be_hidden()
     assert_unmoved(before, await _relative_boxes(section, watched), context=f"一時指定の全解除（幅{width}）")
     assert_unmoved(save_before, await _relative_boxes(section, save), context=f"全解除の後の保存ボタン（幅{width}）")
+
+
+@pytest.mark.parametrize(
+    ("width", "deadline", "choice"),
+    [
+        (1280, "2099-01-01T00:00:23+09:00", "claude_code_mode"),
+        (390, None, "claude_code_mode"),
+        *(
+            (390, "2099-01-01T00:00:23+09:00", name)
+            for name in config_settings.ACCOUNT_SETTING_ENGINE
+            if config_usage.allowed_temporary_key(name) and name != "codex_fast_mode"
+        ),
+    ],
+)
+@pytest.mark.cpu_limit(2.0, reason="実ブラウザーで追加、編集、再読込、個別解除、期限の変更と解除を順番に検査する。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_temporary_edit_preserves_other_values_and_shared_deadline(
+    screen_harness: _ScreenHarness,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    width: int,
+    deadline: str | None,
+    choice: str,
+) -> None:
+    await _prepare(screen_harness, tmp_path, monkeypatch, width)
+    config_usage.update_temporary("codex_payg_weekly_budget_usd", "5", deadline)
+    page = screen_harness.page
+    await page.reload()
+    section = await _show_group(page, "temporary")
+    row = section.locator('[data-temporary-host=""]')
+    await _open_setting(row)
+    expect = playwright.async_api.expect
+    key = row.get_by_label("key", exact=True)
+    value = row.get_by_label("value", exact=True)
+    until = row.get_by_label("until", exact=True)
+    save = row.get_by_role("button", name="一時指定を保存")
+    remove = row.get_by_role("button", name="選択した1件を解除")
+    warning = row.get_by_text("このホストの一時指定すべての期限を", exact=False)
+    await expect(key.locator('option[value="codex_fast_mode"]')).to_have_count(0)
+    available = {name for name in config_settings.MUTABLE_KEY_DEFAULTS if config_usage.allowed_temporary_key(name)}
+    assert set(await key.locator("option").evaluate_all("items => items.map(item => item.value)")) == available - {
+        "codex_fast_mode"
+    }
+    await key.select_option(choice)
+    await expect(remove).to_be_hidden()
+    first, second = config_settings.SETTING_CHOICES[choice][:2]
+    await value.select_option(first)
+    await save.click()
+    await expect(row.locator("summary")).to_contain_text("2件")
+    assert config_usage.read_settings().get("until") == deadline
+    await key.select_option(choice)
+    await expect(value).to_have_value(first)
+    await value.select_option(second)
+    await expect(row.locator(".settings-item-result")).to_be_empty()
+    await expect(warning).to_have_count(0)
+    await save.click()
+    await expect(key.locator(f'option[value="{choice}"]')).to_have_text(f"{choice}: {second}")
+    assert config_usage.read_settings().get("until") == deadline
+    await page.reload()
+    await _show_group(page, "temporary")
+    await _open_setting(row)
+    await key.select_option(choice)
+    await expect(value).to_have_value(second)
+    await remove.click()
+    await expect(row.locator("summary")).to_contain_text("1件")
+    await expect(value).to_have_value("5")
+    await expect(until).to_have_value("2099-01-01T00:00:23" if deadline else "")
+    await expect(section.locator('[data-temporary-host="alpha"] summary')).to_contain_text("なし")
+    assert config_usage.temporary_settings() == {"codex_payg_weekly_budget_usd": "5"}
+    assert config_usage.read_settings().get("until") == deadline
+    await until.fill("2099-03-01T12:00")
+    await expect(warning).to_contain_text("変更")
+    await until.focus()
+    for _ in range(10):
+        await page.keyboard.press("Tab")
+        if not await until.evaluate("node => node === document.activeElement"):
+            break
+    await expect(save).to_be_focused()
+    await save.click()
+    await expect(warning).to_have_count(0)
+    assert config_usage.read_settings()["until"] not in (deadline, None)
+    await until.fill("")
+    await expect(warning).to_contain_text("解除")
+    await save.click()
+    await expect(warning).to_have_count(0)
+    assert config_usage.read_settings()["until"] is None

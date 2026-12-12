@@ -16,6 +16,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pyli
     _BrowserHarness,
     _observe_screen_requests,
     _open_filters,
+    _wait_read_retry,
     _wait_wi_initial_load,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _wait_for_detail_reload_deferred
@@ -175,13 +176,18 @@ async def test_waiting_reopened_after_save_accepts_new_edit(browser_harness: _Br
     save_next = page.get_by_role("button", name="保存して次へ", exact=True)
     await answer.fill("はい")
 
+    failed_lists = 0
+
     async def fail_list(route: playwright.async_api.Route) -> None:
+        nonlocal failed_lists
+        failed_lists += 1
         await route.fulfill(status=500, json={"error": "一覧の取得に失敗"})
 
     if advance_fails:
         await page.route("**/api/entries?*", fail_list)
     await save_next.click()
     if advance_fails:
+        await _wait_read_retry(lambda: failed_lists)
         await expect(page.locator("#detail-alert")).to_contain_text("次の項目を取得できませんでした")
         await expect(save_next).to_be_disabled()
         await page.unroute("**/api/entries?*", fail_list)
@@ -295,6 +301,7 @@ async def test_waiting_deleted_after_retry_clears_common_notice(browser_harness:
     harness.current_state.publish("changed")
     notice = page.locator("#update-status")
     expect = playwright.async_api.expect
+    await _wait_read_retry(lambda: attempts)
     await expect(notice).to_contain_text("WIの詳細を取得できません。")
     await notice.get_by_role("button", name="再取得").click()
     await expect(page.locator("#detail-alert")).to_contain_text("削除されました")

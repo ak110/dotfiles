@@ -79,7 +79,9 @@ private-notesの同期先は「起動」で作った`<S>/notes-remote.git`のま
 
 ## 証拠
 
-`run`と`doctor`はコマンドごとに、引数、標準出力、標準エラー、終了コードを`<E>/<連番>-<ラベル>.{cmd,out,err,rc}`へ保存する。
+`run`と`doctor`はコマンドごとに`<E>/<連番>-<ラベル>.{cmd,out,err,rc}`へ証拠を保存する。
+`.cmd`に記録するのは実行ファイル名だけで、引数は保存しない。
+`.out`は標準出力、`.err`は標準エラー、`.rc`は終了コードである。
 
 - 公開のサブコマンドだけで操作し、内部の関数やテストの補助で得た結果は証拠から外す。
 - 状態を変えた操作は、`成功:`で始まる行と終了コード0に加えて、送り先の裸のリポジトリの履歴で確かめる。
@@ -150,6 +152,17 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
    初期化の後に投入、処理開始、採用の3件のcommitがあり、どれも`<WI名>`の1ファイルを変えている（dry-runのcommitはない）。
 10. `<sandbox> run <S> remote-body git -C <S>/notes-remote.git show HEAD:<年>/<月>/<WI名>`を実行する。
    `state: adopted`と、`## 処理結果`の下に`メモ: 検証で採用`がある。
+
+### WIの添付
+
+添付を試すときだけ、上の投入例とは別に保存した隔離先のWIと、合成した`<S>/work/check.txt`を使う。
+`<E>`の実行記録はWIには添付されない。
+
+1. `<sandbox> run <S> attach atk wi attach <WI名> <S>/work/check.txt`で添付する。
+2. `<sandbox> run <S> attached atk wi attachments <WI名>`の一覧に`check.txt`がある。
+3. `<sandbox> run <S> detach atk wi detach <WI名> check.txt`で取り除く。
+4. `<sandbox> run <S> detached atk wi attachments <WI名>`の一覧から`check.txt`が消える。
+   「操作」の手順6で同期し、`<sandbox> run <S> history git -C <S>/notes-remote.git log --stat`で追加と削除の両方が履歴に残ることを確かめる。
 
 ### 処理対象WI一覧の作成・保存・取得
 

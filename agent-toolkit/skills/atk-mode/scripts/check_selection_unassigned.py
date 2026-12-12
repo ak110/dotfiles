@@ -8,15 +8,115 @@ from typing import Any, cast
 
 from agent_toolkit._atk import lane_records, outcome
 from agent_toolkit._atk.wi import listing
-from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_TYPE_AWI, WI_TYPE_UWI
+from agent_toolkit._atk.wi.constants import WI_STATE_INBOX, WI_STATE_PROCESSING, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.frontmatter import has_merge_branch
+from agent_toolkit._atk.wi.sections import h2_sections
 from agent_toolkit._common.frontmatter import parse_frontmatter
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._git import command as git_command
 from agent_toolkit._plan import locations, selection
 from check_selection_loading import compact_input, load_selection
 from selection_compact import MissingAllocations, partition_existing
 
 _WI = re.compile(r"(?<![\w.-])[0-9]{8}-[0-9]{6}-[0-9]{3}\.md(?![\w.-])")
+NEXT_STEP_LABEL = "次の一手:"
+_NEXT_STEP_PARTS = ("判定:", "担当:", "契機:")
+_WAIT_KEYS = ("depends_on", "cooldown_until", "cooldown_recheck")
+_RESULT_HEADING = "処理結果"
+
+
+def _next_steps(text: str) -> set[str]:
+    lines = h2_sections(text).get(_RESULT_HEADING, "").splitlines()
+    steps = {line.strip().removeprefix("- ").removeprefix("* ").strip() for line in lines}
+    return {line for line in steps if line.startswith(NEXT_STEP_LABEL) and all(part in line for part in _NEXT_STEP_PARTS)}
+
+
+def _waits(text: str) -> dict[str, object]:
+    parsed = parse_frontmatter(text)
+    meta = parsed[0] if parsed is not None else {}
+    return {key: meta.get(key) for key in _WAIT_KEYS if meta.get(key)}
+
+
+def _state(text: str) -> object:
+    parsed = parse_frontmatter(text)
+    return parsed[0].get("state") if parsed is not None else None
+
+
+def _returned(private_notes: pathlib.Path, commit: str, subject: str, relative: str) -> bool:
+    """差し戻しか所有の解放のcommitで、処理中からinboxへ移ったか。
+
+    差し戻しの件名は終了済みの項目の再オープンと共通で、解放の件名は所有を更新しただけの項目も含むため、前後の状態で見分ける。
+    pyfltr: allow-comment
+    """
+    if not subject.startswith(("chore: return ", "chore: release ")):
+        return False
+    after = _state(_show(private_notes, commit, relative))
+    return after == WI_STATE_INBOX and _state(_show(private_notes, f"{commit}^", relative)) == WI_STATE_PROCESSING
+
+
+def _show(private_notes: pathlib.Path, commit: str, relative: str) -> str:
+    result = git_command.run(
+        ["show", f"{commit}:{relative}"],
+        cwd=private_notes,
+        capture_output=True,
+        text=True,
+        timeout=10.0,
+        recover_stale_lock=False,
+    )
+    return result.stdout if result.returncode == 0 else ""
+
+
+def unattended_returns(private_notes: pathlib.Path, entries: list[tuple[pathlib.Path, str]]) -> dict[str, str]:
+    """処理中から戻った後に、次の一手も外部の待ちも残っていないAWIを、最後の戻りのcommitと共に返す。
+
+    戻りは差し戻し（`return-to-inbox`）と所有者の終了による着手の解放の両方で、private-notesの遷移のcommitから読む。
+    本文の経緯の節は添付へ移りうるため使わず、最後の着手の時点の本文と比べて、
+    `## 処理結果`の`次の一手:`の行と待ちの手段（依存・冷却期限・再確認）のどちらかが増えたかで確かめる。
+    pyfltr: allow-comment
+    """
+    if not entries:
+        return {}
+    relative = {path.name: path.relative_to(private_notes).as_posix() for path, _text in entries}
+    result = git_command.run(
+        ["log", "--format=%x1e%H%x00%s", "--name-only", "-z", "HEAD", "--", *relative.values()],
+        cwd=private_notes,
+        capture_output=True,
+        text=True,
+        timeout=20.0,
+        recover_stale_lock=False,
+    )
+    if result.returncode:
+        raise ValueError(f"private-notesの遷移の履歴を読めず、戻りの後の次の一手を確かめられない: {result.stderr.strip()}")
+    events: dict[str, list[tuple[str, str]]] = {}
+    for block in result.stdout.split("\x1e")[1:]:
+        header, _, files = block.partition("\n")
+        commit, _, subject = header.strip("\0").partition("\0")
+        for raw in files.strip("\n\0").split("\0"):
+            name = pathlib.PurePosixPath(raw).name
+            if name in relative:
+                events.setdefault(name, []).append((commit, subject))
+    found: dict[str, str] = {}
+    for path, text in entries:
+        name = path.name
+        returned: str | None = None
+        started: str | None = None
+        for commit, subject in events.get(name, []):
+            if returned is None:
+                if _returned(private_notes, commit, subject, relative[name]):
+                    returned = commit
+            elif subject.startswith("chore: start processing "):
+                started = commit
+                break
+        if returned is None:
+            continue
+        before = _show(private_notes, started, relative[name]) if started else ""
+        if _next_steps(text) - _next_steps(before):
+            continue
+        waits = _waits(text)
+        if waits and waits != _waits(before):
+            continue
+        found[name] = returned[:12]
+    return found
 
 
 def _references(records: list[pathlib.Path]) -> dict[str, list[str]]:
@@ -55,6 +155,7 @@ def show(
             details = f": {', '.join(sorted(outside)[:5])}（{len(outside)}件）"
             raise ValueError(f"選定原本の対象・系統を現行キューと照合できない{details}")
         candidates = _inbox_candidates(document, snapshot)
+        _mark_unattended(notes, snapshot, candidates)
     else:
         candidates = _addition_gaps(judgment, worktree, document, names, candidate_file)
     references = _references(records)
@@ -78,7 +179,28 @@ def _row(candidate: dict[str, Any], references: dict[str, list[str]]) -> dict[st
     }
     if kind == WI_TYPE_UWI:
         row["next_action"] = "回答の担当と反映状況を確認し、回答済みUWIの取り込み手順で処置する"
+    elif returned := candidate.get("unattended_return"):
+        row["unattended_return"] = returned
+        row["next_action"] = _UNATTENDED_ACTION
     return row
+
+
+_UNATTENDED_ACTION = (
+    f"処理中から戻った後に`## 処理結果`の`{NEXT_STEP_LABEL}`の行も待ちの手段もない。"
+    "既存の報告と判断から失敗した案と異なる次の一手（なければ切り分け）・判定・担当・契機を決めて記録し、今できるなら割り当てる"
+)
+
+
+def _mark_unattended(
+    private_notes: pathlib.Path, snapshot: listing.RepositorySnapshot, candidates: list[dict[str, Any]]
+) -> dict[str, str]:
+    names = {row["filename"] for row in candidates if row["type"] == WI_TYPE_AWI}
+    entries = [(path, text) for path, _repo, text, _state, _kind in snapshot.candidates if path.name in names]
+    found = unattended_returns(private_notes, entries)
+    for row in candidates:
+        if row["filename"] in found:
+            row["unattended_return"] = found[row["filename"]]
+    return found
 
 
 def _addition_gaps(
@@ -121,10 +243,11 @@ def warn_older_deferrals(worktree: pathlib.Path, existing: dict[str, object], ad
     existing_lanes = set(placed.values())
     rows = cast(list[dict[str, str]], selection.decisions(addition) or [])
     new_rows = [row for row in rows if row[selection.LANE_KEY] not in existing_lanes | {"なし"}]
-    if not new_rows:
+    if not rows:
         return
     try:
-        snapshot = listing.selection_snapshot(locations.private_notes_root(), worktree)
+        notes = locations.private_notes_root()
+        snapshot = listing.selection_snapshot(notes, worktree)
         held: set[str] = set()
         for resource in lane_records.list_resources()["records"]:
             record = resource["record"]
@@ -140,7 +263,27 @@ def warn_older_deferrals(worktree: pathlib.Path, existing: dict[str, object], ad
             next_action="対象worktreeとWIキューを確認してから古い候補の見送りを照合する",
         )
         return
-    ready = {row["filename"] for row in _inbox_candidates(existing, snapshot) if row["type"] == WI_TYPE_AWI} - held
+    candidates = [
+        row for row in _inbox_candidates(existing, snapshot) if row["type"] == WI_TYPE_AWI and row["filename"] not in held
+    ]
+    ready = {row["filename"] for row in candidates}
+    assigned = {row[selection.WI_KEY] for row in rows}
+    try:
+        unattended = _mark_unattended(notes, snapshot, [row for row in candidates if row["filename"] not in assigned])
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        outcome.report_warning(
+            f"処理中から戻ったWIの次の一手を照合できない: {error}",
+            next_action="private-notesの履歴を確認してから、戻ったWIの次の一手と待ちを照合する",
+        )
+    else:
+        if unattended:
+            outcome.report_warning(
+                f"処理中から戻った後に次の一手も待ちもない未割当WIがある: {'、'.join(sorted(unattended))}",
+                next_action=_UNATTENDED_ACTION,
+                source="pick-wi-check-unattended-returns",
+            )
+    if not new_rows:
+        return
     starts: dict[str, str] = {}
     for row in new_rows:
         name, lane = row[selection.WI_KEY], row[selection.LANE_KEY]
@@ -149,7 +292,6 @@ def warn_older_deferrals(worktree: pathlib.Path, existing: dict[str, object], ad
     if not starts:
         return
     reasons = cast(dict[str, list[str]], addition.get(selection.OLDER_DEFERRALS_KEY, {}))
-    assigned = {row[selection.WI_KEY] for row in rows}
     waiting = cast(dict[str, object], addition.get("公開待ち", {}))
     skipped = sorted(name for name in ready - assigned - reasons.keys() - waiting.keys() if name < max(starts.values()))
     if skipped:

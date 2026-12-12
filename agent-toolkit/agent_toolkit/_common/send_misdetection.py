@@ -22,6 +22,7 @@ class Claim(TypedDict):
 RETRY = frozenset(
     {
         "response-language",
+        "decision-request",
     }
 )
 DISPLAYED = frozenset(

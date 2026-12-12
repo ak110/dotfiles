@@ -40,7 +40,8 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 
 既定の順は次のとおり。
 
-- 委譲先と`orchestrate`工程: 1巡目で全モデル候補のサブスクリプション（Claude・Codexの委譲先は`credits`→`subscription`、agyは自身の認証）を試し、どの候補も起動できないときだけ2巡目で予算内の`payg`を使う
+- 委譲先と`orchestrate`工程: 1巡目で全モデル候補のサブスクリプション（Claude・Codexの委譲先は`credits`→`subscription`、agyは自身の認証）を試し、どの候補も起動できないときだけ2巡目で予算内の`payg`を使う。
+  process-loopのオーケストレーターを自動で選ぶときは、各巡でCodexの候補を最後に試す
 - Claudeのオーケストレーター（`atk run-skill`のClaude起動を含む）: サブスクリプションを優先する。
   次の安全な作業区切りまでに枯渇する見込みがあるか上限に達しており、週予算が残るときだけ`payg`を優先する（`claude` CLI起動のため[APIクレジット](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)は対象外。Claudeで`credits`を自動利用するのはAgent SDKで起動する`agents_server`の委譲先のみ）
 - Codexのオーケストレーター: クレジットは自動では使わず、従量課金の週予算が無制限、残額が半分以上、またはサブスクリプション週間枠の使用率が90%以上のとき、`payg`を優先する

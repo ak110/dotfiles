@@ -172,10 +172,7 @@ def _hard_constraints() -> str:
 
 
 def launch_prompt(kind: LaunchKind, *, notice_in_base: bool = False) -> str:
-    """起動の種類の本文を原本から組み立てる。全backendが最初の起動と再開・継続の両方で使う。
-
-    通常の委譲は役割ごとの節を除いた原本の全文と「通常の委譲」を、軽量の委譲は通知・硬い制約・役割・返却の決まりだけを渡す。
-    """
+    """軽量起動では「委譲時の厳守事項」から「作業対象と認可」だけを渡す。  pyfltr: allow-comment"""
     if kind == "delegate":
         excluded = [_section(2, ROLES_HEADING)]
         if notice_in_base:
@@ -186,7 +183,8 @@ def launch_prompt(kind: LaunchKind, *, notice_in_base: bool = False) -> str:
     role = _role_body(ROLE_HEADINGS[kind])
     if kind == "explore":
         role += f"\n\n{EXPLORE_CAPABILITIES}"
-    sections = [_hard_constraints(), role, result_contract()]
+    scope = _body(3, "作業対象と認可", within=_section(2, "委譲時の厳守事項"))
+    sections = [_hard_constraints(), scope, role, result_contract()]
     if not notice_in_base:
         sections.insert(0, base_instructions())
     return _normative("\n\n".join(sections), kind=kind)

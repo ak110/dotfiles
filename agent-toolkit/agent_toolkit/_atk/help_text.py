@@ -109,7 +109,7 @@ HELP: dict[str, dict[str, str]] = {
             "対象と出力: エージェント環境はJSON、人は要約。取得できない範囲は未確認に分ける。\n"
             "前提: 既定はローカル読取のみ。`--pull`を指定した場合だけprivate-notesを同期する。\n"
             "復元・後始末: 既定では作業状態を変えない。`--pull`のときは、同期に加えて所有を照合する。"
-            "所有者の終了を確かめた処理中の項目はinboxへ戻し、本文の`## 着手の解放`に経緯を追記してprivate-notesにcommit・pushする。"
+            "所有者の終了を確かめた処理中の項目はinboxへ戻し、添付`history.md`に経緯を追記してprivate-notesにcommit・pushする。"
         ),
         "epilog": "実行例:\n\n  atk status\n  atk status --target-repo github.com/owner/repo",
     },
@@ -372,7 +372,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk trial-worktree finish": {
         "summary": "試行用worktreeの使用を終え、処分条件を満たせば回収する",
-        "description": "試行用worktreeの使用を終え、処分条件を満たせば回収する。\n\n目的: 所有者の使用終了を記録し、Gitの登録・refと稼働中の利用を照合してから、Gitでworktreeを除去し専用refを削除する。\n利用場面: 試行の消費工程（検証、結果の受領、採点など）がすべて終わったとき。\n対象と出力: path・removed・reasonをJSONで返す。回収できなかった場合は終了コード1とし、保持の理由をreasonに示す。\n前提: --discardは試行の中の追跡ファイルの変更・未追跡ファイル・未統合の合成コミットを捨ててよいときだけ指定する。--discardで記録した状態から後で変わった内容は保持する。--holdで作った試行は--consumedが必要。\n復元・後始末: 保持された試行は理由を解消して同じfinishを再実行するか、日次掃引の再試行に任せる。",
+        "description": "試行用worktreeの使用を終え、処分条件を満たせば回収する。\n\n目的: 所有者の使用終了を記録し、Gitの登録・refと稼働中の利用を照合してから、Gitでworktreeを除去し専用refを削除する。\n利用場面: 試行の消費工程（検証、結果の受領、採点など）がすべて終わったとき。\n対象と出力: 回収結果をJSONで返す。\n前提: --discardは試行の中の追跡ファイルの変更・未追跡ファイル・未統合の合成コミットを捨ててよいときだけ指定する。--discardで記録した状態から後で変わった内容は保持する。--holdで作った試行は--consumedが必要。\n復元・後始末: 保持された試行は理由を解消して同じfinishを再実行するか、日次掃引の再試行に任せる。",
         "epilog": "実行例:\n\n  atk trial-worktree finish <id> --expected-path <作成先の絶対パス>\n  atk trial-worktree finish <id> --consumed --discard --expected-path <作成先の絶対パス>",
     },
     "atk worktree-stash": {
@@ -413,7 +413,7 @@ HELP["atk lane integrate"]["description"] += (
     "条件差・欠損・未完了・失敗した検証は実行する。--restart-reviewは最新統合先へ追随し検証して統合する。"
     "\n並行する統合: merge・検証・最終化は同じレーンの操作だけを排他し、統合先HEADの一致の確認とfast-forwardだけを"
     "同じ統合先への全レーンで直列にする。統合先が準備の時点から進んでいた場合は統合先を変えず、"
-    "target_advancedを返して終了1とする。同じ入力に--restart-reviewを付けて現在HEADで再開する。"
+    "同じ入力に--restart-reviewを付けて現在HEADで再開する。"
     "その実行がGit統合の後の最終化で止まったら、--restart-reviewを外して同じmanifest・--reviewed-headで再開する。"
     "\n競合の解消: mergeが競合で止まったら両側の要求を保って解消しmerge commitを作成する。"
     "新しい解消差分を影響するWIへ記録し、レビュー後に現在HEADと--restart-reviewで再開する。"
@@ -549,11 +549,11 @@ HELP["atk wi grep"]["description"] += (
 )
 HELP["atk wi grep"]["epilog"] += '\n  atk wi grep -F -e "worktree-stash" -e "stash-pop" --state=active'
 
-_STATE_CHANGE_RESULT_LINE = "状態変更が成立した実行は標準出力の1行目へ`成功: `で始まる行を書く。非0で終了する実行は標準エラーへ`失敗: `で始まる行を書く。"
-_VALUE_OUTPUT_RESULT_LINE = (
-    "成功結果は標準出力の値と構造化データで返す。非0で終了する実行は標準エラーへ`失敗: `で始まる行を書く。"
-)
-_READ_ONLY_RESULT_LINE = "成功行は書かない。非0で終了する実行は標準エラーへ`失敗: `で始まる行を書く。"
+_STATE_CHANGE_RESULT_LINE = f"状態変更が成立した実行は標準出力の1行目へ`{_outcome.SUCCESS_PREFIX}`で始まる行を書く。"
+_VALUE_OUTPUT_RESULT_LINE = "成功結果は標準出力の値と構造化データで返す。"
+_FAILURE_RESULT_LINE = f"非0で終了する実行は標準エラーへ`{_outcome.FAILURE_PREFIX}`で始まる行を書く。"
+_READ_ONLY_RESULT_LINE = f"成功行は書かない。{_FAILURE_RESULT_LINE}"
+_ARGUMENT_ERROR = "引数を解釈できないときは終了2で、標準エラーに使い方と`error:`の行を書く。"
 
 
 BULK_TRANSITION_COMMANDS = (
@@ -602,6 +602,8 @@ for _command, _result_line in (
     *((command, _STATE_CHANGE_RESULT_LINE) for command in _outcome.STATE_CHANGE_COMMANDS),
     *((command, _VALUE_OUTPUT_RESULT_LINE) for command in _outcome.VALUE_OUTPUT_COMMANDS),
 ):
+    _nonzero = _outcome.NONZERO_RESULT_HELP.get(_command)
+    _result_line += _nonzero + _ARGUMENT_ERROR if _nonzero else _FAILURE_RESULT_LINE
     HELP[_command]["description"] = _with_result_line(HELP[_command]["description"], _result_line)
 
 for _command in _outcome.READ_ONLY_COMMANDS - {"atk agents wait"}:

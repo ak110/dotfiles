@@ -14,7 +14,7 @@ from agent_toolkit._atk import config, outcome, run_skill, run_skill_state
 from agent_toolkit._common import session_activity, session_review
 from agent_toolkit._testing import git_repository, session_evidence_support
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions
-from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _records, _run
+from agent_toolkit._testing.run_skill_support import _batch_failure, _engine_env, _Env, _records, _run
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -142,10 +142,11 @@ def test_batch_finishes_codex_target_with_completed_old_format_record(engine_env
         {"kind": "subscription", "api_env_file": None, "isolation_env_file": "/old/credits.env"},
         status="completed",
     )
+    monkeypatch.setenv("FAKE_WAIT_BATCH_EXECUTOR", "1")
     session_id, notes, remote = _prepare_batch_run(engine_env, tmp_path, monkeypatch)
     code, _out, err = _run(["agent-toolkit:review-session", "--args", "batch"], capsys)
 
-    assert code == 0, err
+    assert code == 0, _batch_failure(engine_env, err)
     (child,) = _records(engine_env, "session")
     run_id = child["env"]["AGENT_TOOLKIT_RUN_SKILL_ID"]
     manifest = session_review.read(session_review.directory() / "runs" / f"{run_id}.json")

@@ -9,6 +9,7 @@ import logging
 import pytest
 
 from agent_toolkit._agents_server import codex, manager
+from agent_toolkit._atk import usage_refresh
 from agent_toolkit._testing.agents_server_support import install_backend
 from agent_toolkit._testing.codex_provider_support import ProviderClient, backend_with_client, set_connections
 
@@ -39,6 +40,8 @@ def test_jsonrpc_diagnostic_redacts_encoded_credentials(info):
 async def test_rejection_diagnostics_redact_credentials(monkeypatch, tmp_path, provider_environment, caplog, stage, rpc):
     """合成した拒否のcode・原因を保ち、全記録経路から認証値を取り除く。"""
     del provider_environment
+    monkeypatch.setattr(usage_refresh, "record_codex", lambda *_args, **_kwargs: None)
+    reached = False
     if stage == "thread/resume":
         set_connections(monkeypatch, "subscription,payg")
 
@@ -69,7 +72,9 @@ async def test_rejection_diagnostics_redact_credentials(monkeypatch, tmp_path, p
             original_request = client.request
 
             async def request(method, params=None, **kwargs):
+                nonlocal reached
                 if method == stage:
+                    reached = True
                     if not rpc:
                         client.reader_failure = OSError("connection closed")
                         raise OSError(reason)
@@ -107,6 +112,7 @@ async def test_rejection_diagnostics_redact_credentials(monkeypatch, tmp_path, p
                 public = json.dumps([started, result, await root.list_sessions(), await root.show_session("thread-codex")])
                 assert "authentication denied" not in public
                 assert "paid-a" not in public and "paid-b" not in public
+            assert reached, f"{stage}の拒否に到達しなかった"
             if rpc:
                 logged = [record.getMessage() for record in caplog.records if "authentication denied" in record.getMessage()]
                 assert logged

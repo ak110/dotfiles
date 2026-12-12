@@ -102,7 +102,7 @@ def _collect_user_events_since(
                 if source_positions:
                     event["line"] = record.line
                     event["timestamp"] = record.entry.get("timestamp")
-            timestamp = _record_timestamp(record)
+            timestamp = _record_timestamp(record) if since is not None else None
             if since is None or (timestamp is not None and timestamp > since):
                 selected_events.extend(record_events)
         user_events = [

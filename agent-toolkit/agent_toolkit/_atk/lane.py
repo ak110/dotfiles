@@ -130,6 +130,15 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
         ),
     )
     delete_parser.add_argument(
+        "--early",
+        action="store_true",
+        help=(
+            "送信済みの証拠を引き継いだ後に、公開の検収を待たずに回収する。"
+            "--laneか--recordで最終化した割当を指定する。未commit・未追跡の変更があれば保持する。"
+            "送信と引き継ぎは呼出側で確かめる。"
+        ),
+    )
+    delete_parser.add_argument(
         "--discard",
         action="store_true",
         help=(
@@ -339,11 +348,15 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
             elif args.record is not None:
                 target = _lane_records.registered_path(args.record)
             caller = pathlib.Path.cwd()
+            if args.early and (target is None or args.discard or force or args.handoff_observation):
+                raise ValueError("--earlyは--laneか--recordで指定し、--discard・--force・--handoff-observationと併用しない")
             if args.handoff_observation:
                 if target is None:
                     raise ValueError("--handoff-observationには観測を引き取る割当の--laneか--recordが必要")
                 _lane_records.handoff_observations(target, set(args.handoff_observation))
-            result = _lane_cleanup.cleanup(callers, target=target, discard=args.discard, force=force, reason=reason)
+            result = _lane_cleanup.cleanup(
+                callers, target=target, discard=args.discard, force=force, reason=reason, early=args.early
+            )
             if target is None:
                 # レーンの下位担当が残した試行も、同じ機会に試行の判定で回収する。  # pyfltr: allow-comment
                 result["trials"] = _trial_worktree.retry()

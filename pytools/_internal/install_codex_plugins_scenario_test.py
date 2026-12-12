@@ -254,6 +254,7 @@ def test_update_dotfiles_public_entry_restores_all_previous_plugin_caches(
     monkeypatch.setattr(install_codex_plugins, "CODEX_HOME", home / ".codex")
     monkeypatch.setattr(install_codex_plugins, "_hook_bin", lambda: home / ".local/bin")
     monkeypatch.setattr(install_codex_plugins, "_UNUSED_PLUGINS", ())
+    monkeypatch.setattr(install_codex_plugins.external_web_guidance, "run", lambda _host: False)
     monkeypatch.setattr(install_codex_plugins, "_hooks_list", lambda: None)
     monkeypatch.setattr(host_roles, "is_linux_server", lambda: False)
 
@@ -273,16 +274,29 @@ def test_update_dotfiles_public_entry_restores_all_previous_plugin_caches(
         }
 
     def command(args: list[str]) -> bool:
-        if args[:2] == ["plugin", "add"]:
-            shutil.rmtree(cache)
-            current_hook = cache / "1.2.3/agent_toolkit/hook.py"
+        assert args[:2] != ["plugin", "add"]
+        return args != ["app-server", "daemon", "version"]
+
+    def run(args: list[str], *, env_overrides: dict[str, str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        for previous in ("1.2.1", "1.2.2"):
+            assert (cache / previous / "version-marker").read_text(encoding="utf-8") == previous
+        staged = Path(env_overrides["CODEX_HOME"]) / "plugins/cache/ak110-dotfiles/agent-toolkit"
+        assert staged != cache
+        if args[1:3] == ["plugin", "add"]:
+            if staged.exists():
+                shutil.rmtree(staged)
+            current_hook = staged / "1.2.3/agent_toolkit/hook.py"
             current_hook.parent.mkdir(parents=True)
             current_hook.write_text("# current hook\n", encoding="utf-8")
+            assert not (cache / "1.2.3").exists()
             state.update(version="1.2.3", enabled=True)
-        return args != ["app-server", "daemon", "version"]
+        else:
+            assert args[1:] == ["plugin", "marketplace", "add", str(root)]
+        return subprocess.CompletedProcess(args, 0)
 
     monkeypatch.setattr(install_codex_plugins, "_codex_json", codex_json)
     monkeypatch.setattr(install_codex_plugins, "_command", command)
+    monkeypatch.setattr(common, "run_subprocess", run)
     monkeypatch.setattr(update_dotfiles.update_dotfiles_runtime, "DOTFILES_ROOT", root)
     monkeypatch.setattr(update_dotfiles.update_dotfiles_runtime, "LOCK_PATH", tmp_path / "state/update.lock")
     monkeypatch.setattr(update_dotfiles.update_dotfiles_runtime, "LOG_PATH", tmp_path / "state/update-dotfiles.log")

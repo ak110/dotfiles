@@ -68,6 +68,7 @@ _RESERVED_EDIT_KEY_NEXT_ACTIONS = {
         "frontmatterからcooldown_reasonを除き、解除の契機は"
         "`atk wi edit <FILE> --cooldown-until <日時> --cooldown-reason <文>`で設定する"
     ),
+    "cooldown_count": "frontmatterからcooldown_countを除く。見送りの回数はatkが記録する",
     "cooldown_recheck": "frontmatterからcooldown_recheckを除き、再確認は`atk wi edit <FILE> --recheck`で設定する",
     "owner": "frontmatterからownerを除いて再実行する（所有は`atk wi start-processing`が記録する）",
     "lease": "frontmatterからleaseを除いて再実行する（旧版の所有の記録で、atkが読み取りにだけ使う）",
@@ -309,6 +310,7 @@ def append_entry_content(
     expected_content: bytes | None = None,
     finalized_content: dict[str, str] | None = None,
     dry_run: bool = False,
+    history: list[str] | None = None,
 ) -> bool:
     if state not in WI_EDITABLE_STATES:
         raise WebInputError("追記可能状態はinbox、processingまたはholdです", next_action=_EDITABLE_STATE_NEXT_ACTION)
@@ -324,6 +326,7 @@ def append_entry_content(
         commit_message="chore: append wi item",
         finalized_content=finalized_content,
         dry_run=dry_run,
+        history=history,
     )
 
 

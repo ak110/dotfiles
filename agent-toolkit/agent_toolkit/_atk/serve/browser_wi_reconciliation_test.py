@@ -10,6 +10,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
     _BrowserHarness,
+    _wait_read_retry,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path, _set_entry_state, _wait_for_detail_reload_deferred
 
@@ -260,7 +261,11 @@ async def test_delete_confirmation_closes_on_detail_failure_and_content_conflict
     await page.locator('.entry-select[data-key="dialog-failure.md"]').click()
     await detail.get_by_role("button", name="削除").click()
 
+    detail_failures = 0
+
     async def fail_detail(route: playwright.async_api.Route) -> None:
+        nonlocal detail_failures
+        detail_failures += 1
         await route.fulfill(
             status=500,
             content_type="application/json",
@@ -274,6 +279,7 @@ async def test_delete_confirmation_closes_on_detail_failure_and_content_conflict
     )
     harness.current_state.publish()
     await delete_dialog.wait_for(state="hidden")
+    await _wait_read_retry(lambda: detail_failures)
     await playwright.async_api.expect(detail.locator("#update-status")).to_contain_text("WIの詳細を取得できません。")
     assert "削除操作をやり直してください" in await detail.locator("#detail-alert").inner_text()
     await playwright.async_api.expect(detail.locator("#detail-dialog-body")).to_be_focused()

@@ -244,6 +244,8 @@ async def read_remote(context: SessionsContext, host: str, op: str, args: dict[s
     argv = [str(args[argument])] if argument is not None else []
     if op == "search" and "paths" in args:
         argv.append(str(args["paths"]))
+    if op == "read" and isinstance(args.get("compress"), str):
+        argv.append(args["compress"])
     if op in process_loop_remote.OPS:
         argv = process_loop_remote.cli_argv(op, args)
     raw = await context.runner(host, op, argv)

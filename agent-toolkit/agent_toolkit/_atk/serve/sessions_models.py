@@ -1,4 +1,5 @@
 import asyncio
+import collections
 import dataclasses
 import datetime
 import json
@@ -31,6 +32,9 @@ MAX_RECORD_BYTES = 64 * 1024 * 1024
 
 
 DETAIL_RECORD_BYTES = 4 * 1024 * 1024
+# 詳細の解析結果を再利用する記録の件数。 pyfltr: allow-comment
+# 画面で移動しながら開く数件の再表示を賄い、1件で数MBになりうる保持量を抑える。 pyfltr: allow-comment
+DETAIL_CACHE_ENTRIES = 8
 
 
 def read_record_tail(path: pathlib.Path) -> tuple[bytes, int]:
@@ -68,6 +72,7 @@ OPERATION_TIMEOUT_SEC = {
     "process-loop-running": 5.0,
     "process-loop-status": 60.0,
     "process-loop-transcript": 30.0,
+    "process-loop-reports": 30.0,
     "process-loop-intervene-targets": 30.0,
     "process-loop-intervene": 30.0,
 }
@@ -346,6 +351,11 @@ class SessionsState:
     watch_loop: asyncio.AbstractEventLoop | None = None
     # 進行中の一覧の取得（ローカルの走査とリモートの取得）。同時に届いた一覧の要求はこの1回の結果を共有する。
     list_task: asyncio.Future[tuple[list[SessionSummary], list[dict[str, str]]]] | None = None
+    # ローカルの記録ごとの詳細の解析結果（省略量と本文のハッシュ、解析した詳細）。古い順に捨てる。 pyfltr: allow-comment
+    detail_cache: collections.OrderedDict[tuple[str, pathlib.Path], tuple[tuple[int, bytes], dict[str, typing.Any]]] = (
+        dataclasses.field(default_factory=collections.OrderedDict)
+    )
+    detail_cache_lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
 
 
 class SessionNotFoundError(Exception):

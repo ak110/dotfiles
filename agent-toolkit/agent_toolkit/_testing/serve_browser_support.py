@@ -9,7 +9,7 @@ import socket
 import stat
 import tempfile
 import threading
-from collections.abc import AsyncGenerator, Callable, Generator
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +29,7 @@ from agent_toolkit._plan import creation_times as plan_creation_times
 from agent_toolkit._testing.pytest_plugin import _BROWSER_CONTEXTS, _BROWSER_EVIDENCE, _BROWSER_SAVE_ERRORS
 
 _SERVER_START_TIMEOUT_SEC = 10.0
+_READ_RETRY_TIMEOUT_SEC = 10.0
 
 
 _SSH_GUARD_SCRIPT = """#!/bin/sh
@@ -105,6 +106,37 @@ async def _hold_event_subscription(page: playwright.async_api.Page, path: str) -
         yield
     finally:
         release.set()
+
+
+class _CountedRoute:
+    """経路の差し替えの応答を委ね、受けた要求の数を数える。  pyfltr: allow-comment"""
+
+    def __init__(self, respond: Callable[[playwright.async_api.Route], Awaitable[None]]) -> None:
+        self.count = 0
+        self._respond = respond
+
+    async def __call__(self, route: playwright.async_api.Route) -> None:
+        self.count += 1
+        await self._respond(route)
+
+
+async def _wait_read_retry(*attempts: Callable[[], int], count: int = 2) -> None:
+    """一時失敗した読み取りの読み直しが、差し替えの経路に届くまで待つ。  pyfltr: allow-comment
+
+    画面は一時失敗の後に1.5秒の間隔を空けて1回だけ読み直し、その失敗の後に表示を変える。
+    この間隔と2回の応答を`expect`の既定5秒に含めると、負荷で読み直しの送出が遅れた時に表示の前に打ち切られる。
+    読み直しの到達を条件に待ち、表示の確認には到達の後の描画だけを残す。
+    """
+    try:
+        async with asyncio.timeout(_READ_RETRY_TIMEOUT_SEC):
+            while any(attempt() < count for attempt in attempts):
+                await asyncio.sleep(0.02)
+    except TimeoutError:
+        reached = [attempt() for attempt in attempts]
+        raise AssertionError(
+            f"{_READ_RETRY_TIMEOUT_SEC}秒待っても読み直しの要求が届きません（各経路の要求の数: {reached}、期待: {count}）。"
+            "画面がこの経路を一時失敗として読み直すかを確かめてください。"
+        ) from None
 
 
 async def _observe_screen_requests(page: playwright.async_api.Page) -> None:

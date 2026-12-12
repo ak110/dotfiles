@@ -317,6 +317,10 @@ function _show_status() {
         echo "Exit code: ${status[*]}"
         echo -en "\\033[0;39m"
     fi
+    # 異常終了したTUIが残したマウス追跡と報告形式だけを解除する。
+    if [[ -t 0 && -t 1 && -n $TERM && $TERM != dumb ]]; then
+        printf '\e[?9l\e[?1000l\e[?1001l\e[?1002l\e[?1003l\e[?1005l\e[?1006l\e[?1015l\e[?1016l'
+    fi
     # ウィンドウタイトルをホスト名にする(念のため毎回)
     echo -en "\\e]2;$(hostname)\\a"
 }

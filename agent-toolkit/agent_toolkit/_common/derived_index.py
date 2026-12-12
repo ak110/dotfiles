@@ -26,18 +26,37 @@ def identity(stat: os.stat_result) -> list[int]:
     return [stat.st_ino, stat.st_mtime_ns, stat.st_size]
 
 
+def executable_tree(source: bytes) -> ast.Module:
+    """記録の抽出が参照しないコメント、位置、文書文字列を版の比較から除く。  pyfltr: allow-comment"""
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Module | ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
+            and ast.get_docstring(node) is not None
+        ):
+            del node.body[0]
+    return tree
+
+
 @functools.cache
-def code_version(module: str, *, script_root: pathlib.Path | None = None) -> str:
+def code_version(module: str, *, script_root: pathlib.Path | None = None, executable_only: bool = False) -> str:
     sources: dict[str, bytes] = {}
     pending = [module]
     while pending:
         name = pending.pop()
         if name in sources or (path := _module_file(name, script_root)) is None:
             continue
-        sources[name] = path.read_bytes()
+        source = path.read_bytes()
+        if executable_only:
+            tree = executable_tree(source)
+            sources[name] = ast.dump(tree).encode()
+            for node in ast.walk(tree):
+                pending.extend(_import_names(node))
+        else:
+            sources[name] = source
+            pending.extend(_imported_names(source, include_scripts=script_root is not None))
         parts = name.split(".")
         pending.extend(".".join(parts[:end]) for end in range(1, len(parts)))
-        pending.extend(_imported_names(sources[name], include_scripts=script_root is not None))
     digest = hashlib.sha256()
     for name in sorted(sources):
         for value in (name.encode("utf-8"), sources[name]):
@@ -72,11 +91,15 @@ def _imported_names(source: bytes, *, include_scripts: bool) -> Iterator[str]:
             node = ast.parse(statement.removeprefix("lazy ")).body[0]
         except SyntaxError:
             continue
-        if isinstance(node, ast.Import):
-            yield from (alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module is not None:
-            yield node.module
-            yield from (f"{node.module}.{alias.name}" for alias in node.names)
+        yield from _import_names(node)
+
+
+def _import_names(node: ast.AST) -> Iterator[str]:
+    if isinstance(node, ast.Import):
+        yield from (alias.name for alias in node.names)
+    elif isinstance(node, ast.ImportFrom) and node.module is not None:
+        yield node.module
+        yield from (f"{node.module}.{alias.name}" for alias in node.names)
 
 
 @dataclass

@@ -669,7 +669,7 @@ function renderRefreshButton() {
   if (busy) refreshButton.setAttribute("aria-disabled", "true");
   else refreshButton.removeAttribute("aria-disabled");
   refreshButton.setAttribute("aria-busy", String(busy));
-  refreshButton.textContent = busy ? "再取得中" : "再取得";
+  refreshButton.classList.toggle("is-pending", busy);
 }
 
 async function refreshProviders() {

@@ -9,6 +9,7 @@ pyfltr: allow-comment
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import copy
 import dataclasses
@@ -25,7 +26,7 @@ import pytest
 
 from agent_toolkit._atk import payg_launch
 from agent_toolkit._atk.loop import supervisor as sv
-from agent_toolkit._atk.loop import supervisor_payg, supervisor_records
+from agent_toolkit._atk.loop import supervisor_audit, supervisor_payg, supervisor_records
 from agent_toolkit._common import claude_quota_guard, codex_reserve, quota_failure, service_load
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
@@ -36,6 +37,8 @@ _RECOVERY_STEP = 300.0
 _RECOVERY_STEPS = 48
 """環境が回復してから4時間以内に、動くオーケストレーターへ全ての項目が届くことを求める。  pyfltr: allow-comment"""
 _GUARD_RELEASE = 600.0
+_AUDIT_PAYG_SUBMISSIONS: collections.Counter[str] = collections.Counter()
+"""監査役の起動の送信を、従量課金の指定の有無と見限った鍵の照会で数える。全枝を数える。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass
@@ -87,6 +90,9 @@ class _World:
         self.supervisor_id = ""
         self.choices: _Choices | None = None
         self.excluded: list[str] = []
+        self.state: supervisor_records.State | None = None
+        """点検中のスーパーバイザーの状態。起動を受け付けた時点の従量課金の判定と照らす。  pyfltr: allow-comment"""
+        self.wrong_audit_payg = False
 
     def _pick(self, label: str, *options: str) -> str:
         return options[0] if self.choices is None else self.choices.pick(label, options)
@@ -100,6 +106,8 @@ class _World:
     def start(self, key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
         self.excluded = list(arguments.get("excluded_engines") or ())
         known = self.keys.get(key)
+        if known is None and key.startswith("audit:"):
+            self._check_audit_payg(key, list(arguments.get("payg_only_engines") or ()))
         if known is None:
             if key.startswith("orchestrator:"):
                 self.conflicting_launch |= any(
@@ -141,6 +149,17 @@ class _World:
                 return supervisor_records.Launch("pending")
             self.hidden.discard(key)
         return supervisor_records.Launch("started", known)
+
+    def _check_audit_payg(self, key: str, payg: list[str]) -> None:
+        """受付に記録の無い監査役の起動が、その時点で従量課金を使えるengineだけに従量課金を指定するか。
+
+        見限った鍵の照会から現れた監査役は破棄するため、従量課金を指定しない。  pyfltr: allow-comment
+        """
+        assert self.state is not None
+        abandoned = key in self.state.audit_abandoned
+        expected = [] if abandoned else supervisor_payg.usable(self.state, self.now, supervisor_audit.AUDIT_MODEL_TYPE)
+        self.wrong_audit_payg |= payg != expected
+        _AUDIT_PAYG_SUBMISSIONS["見限り" if abandoned else ("従量課金あり" if payg else "従量課金なし")] += 1
 
     def _quota_failure(self) -> dict[str, Any]:
         release = datetime.datetime.fromtimestamp(self.now + _GUARD_RELEASE, datetime.UTC).isoformat()
@@ -295,6 +314,7 @@ class _Explorer:
         self.supervisor.state = node.state
         self.supervisor.ops = node.world
         node.world.supervisor_id = node.state.supervisor_id
+        node.world.state = node.state
         node.world.held_wake_destinations = (
             {node.state.orchestrator} if node.state.wake_release_required and node.state.orchestrator else set()
         )
@@ -358,6 +378,8 @@ class _Explorer:
             self._violate("性質9: 判定保留又は受理済みの起こしを送り直した", node)
         if world.conflicting_launch:
             self._violate("性質10: 判定保留の起こしの前任の解放より先に後任を起動した", node)
+        if world.wrong_audit_payg:
+            self._violate("性質11: 監査役の起動の従量課金の指定が、その時点の判定と一致しない", node)
 
     def _probe_stop(self, node: _Node) -> None:
         """停止要求を置いて次の点検を行う。モデルのturnが進む間と、1回目の照会の失敗だけは続けてよい。  pyfltr: allow-comment"""
@@ -452,6 +474,7 @@ def _fingerprint(node: _Node) -> str:
             world.wake_deliveries,
             world.forwarded_held_item,
             world.conflicting_launch,
+            world.wrong_audit_payg,
         ],
         sort_keys=True,
         default=str,
@@ -466,6 +489,7 @@ def _resets(session: _Session, now: float) -> tuple[bool, int] | None:
 
 def _explore(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch, bounds: tuple[int, int], payg: bool) -> _Explorer:
     monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: payg)
+    _AUDIT_PAYG_SUBMISSIONS.clear()
     started = time.monotonic()
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         explorer = _Explorer(directory)
@@ -475,6 +499,7 @@ def _explore(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch, bounds: t
         f"点検{bounds[0]}回・出来事と失敗{bounds[1]}個、従量課金{payg}: 状態{states}、点検{explorer.steps}回、{seconds:.1f}秒"
     )
     print("  " + ", ".join(f"{key} {count}" for key, count in sorted(explorer.outcomes.items())))
+    print("  監査役の起動の送信: " + ", ".join(f"{key} {count}" for key, count in sorted(_AUDIT_PAYG_SUBMISSIONS.items())))
     return explorer
 
 

@@ -26,34 +26,14 @@ INTERVAL_SECONDS = 1800.0
 @dataclasses.dataclass(frozen=True)
 class Job:
     key: str
-    title: str
-    action: str
     interval: float = INTERVAL_SECONDS
 
 
 JOBS: tuple[Job, ...] = (
-    Job(
-        "dotfiles-update",
-        "自ホストのdotfilesの更新",
-        "追跡系統の上流が適用済みの版より進んでいればupdate-dotfilesを実行し、終了コードと稼働版を確かめる",
-    ),
-    Job(
-        "alerts",
-        "CI失敗とIssue・PRの確認",
-        "巡回対象の各リポジトリでatk wi check-alertsを1回ずつ実行し、CI失敗と取り込んだIssue・PRを処理へ回す",
-    ),
-    Job(
-        "publication",
-        "公開待ちと放置されたレーンの点検",
-        "統合済みで未公開の変更と片付いていないレーンを確かめ、公開担当の起動か片付けを判断する",
-    ),
-    Job(
-        "queue",
-        "キューの再判定",
-        "atk wi list --helpの候補取得例で対象系統の全候補を取り直し、"
-        "先行の例外とレーン枠を含む配分はprocess-loopの「選定」に従う。"
-        "作業があればatk config usage --allocation claimで利用枠の見直しが必要か確かめ、claimがあるときだけ期間配分を更新する",
-    ),
+    Job("dotfiles-update"),
+    Job("alerts"),
+    Job("publication"),
+    Job("queue"),
 )
 KEYS = tuple(job.key for job in JOBS)
 SHORTFALL_JOB = "queue"

@@ -122,6 +122,16 @@
 #usage-content .settings-host-value input[inputmode="decimal"] { inline-size: min(100%, 9ch); }
 :is(#settings-content, #usage-content) .settings-input-unit { color: var(--color-secondary-text); }
 #settings-content .settings-host-error { color: var(--color-warning); }
+/* pyfltr: allow-comment 工程別モデルの値は取得するまで長さが分からないため、短い値でも複数行の入力欄と同じ場所を取る。 */
+#settings-group-models .settings-host-value {
+  min-block-size: calc(3lh + 2 * var(--space-2) + 2px);
+}
+/* pyfltr: allow-comment 取得中の表示は入力欄と同じ高さと文字の大きさで中央に置き、取得の前後で行の高さとラベルの位置を変えない。 */
+#settings-content :is(.settings-host-value, .settings-field) > .inline-loading {
+  display: inline-block;
+  font-size: inherit;
+  line-height: var(--control-height);
+}
 :is(#settings-content, #usage-content) :is(.settings-row-result, .settings-row-note, .settings-item-result):empty,
 #settings-content .settings-row-note[hidden] { display: none; }
 :is(#settings-content, #usage-content) .settings-row-result[role="alert"] { color: var(--color-warning); }

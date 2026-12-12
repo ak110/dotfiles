@@ -7,7 +7,7 @@ import {
   SERVE_HOST, WI_ROOT, beginOperation, connectEvents, diagnostic, notifyDelayMs, resyncWhenVisible, attachScrollEdges, recordUpdateSuccess, setUpdateError
 } from "./common.js";
 import {
-  api, closeDialog, closeOperationNotice, runPending, setGlobalError
+  api, closeDialog, closeOperationNotice, observeOperationNoticeClearance, runPending, setGlobalError
 } from "./wi_feedback.js";
 import {
   byId, wiState
@@ -181,6 +181,7 @@ function bindEvents() {
   globalThis.addEventListener?.('popstate', () => { void restoreEntryFromUrl(); });
   document.addEventListener('atk-notification-target-will-open', closeIdleDetailForNotification);
   byId('operation-notice-close-button').addEventListener('click', closeOperationNotice);
+  observeOperationNoticeClearance();
   byId('previous-page-button').addEventListener('click', () => { void movePage(-1); });
   byId('copy-all-button').addEventListener('click', () => { void copyAllEntries(); });
   byId('next-page-button').addEventListener('click', () => { void movePage(1); });

@@ -215,6 +215,7 @@ async def with_app_server(
             except TimeoutError:
                 process.kill()
                 await process.wait()
+            await process_tree.close_pipes(process)
             if result is not None:
                 process_tree.log_residual(result.descriptions(exclude_pid=process.pid), context="model/list")
 

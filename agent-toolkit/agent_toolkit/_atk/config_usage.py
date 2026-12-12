@@ -72,7 +72,9 @@ def _temporary_view(state: dict[str, Any]) -> dict[str, Any]:
     return {"values": values or None, "until": state.get("until") if values else None}
 
 
-def update_temporary(key: str | None, value: str | None, until: str | None) -> tuple[str | None, tuple[str, ...]] | None:
+def update_temporary(
+    key: str | None, value: str | None, until: str | None, *, keep_until: bool = False
+) -> tuple[str | None, tuple[str, ...]] | None:
     if key is not None:
         if key in config_settings.MODEL_DEFAULTS:
             raise ActionableError(
@@ -121,6 +123,8 @@ def update_temporary(key: str | None, value: str | None, until: str | None) -> t
             else:
                 values = temporary_settings()
                 previous_until = state.get("until")
+                if keep_until:
+                    until = previous_until if values else None
                 others = tuple(sorted(values.keys() - {key}))
                 old_time = deadline(previous_until) if isinstance(previous_until, str) and others else None
                 new_time = deadline(until) if until is not None else None

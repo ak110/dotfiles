@@ -3,8 +3,9 @@
 import asyncio
 import json
 import pathlib
+import sys
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -168,3 +169,34 @@ async def test_model_list_reclaims_descendant_started_after_first_listing(
     monkeypatch.setattr(codex_models, "fetch_catalog", fetch_after_spawner)
     assert await codex_models.list_models_from_app_server() == [model]
     late_descendant.assert_released(tmp_path)
+
+
+_GRANDCHILD_HOLDING_STDOUT_SERVER = """
+import json, subprocess, sys
+subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1)"])
+for line in sys.stdin:
+    request = json.loads(line)
+    if "id" in request:
+        print(json.dumps({"id": request["id"], "result": {}}), flush=True)
+"""
+
+
+def test_app_server_closes_pipes_held_by_grandchild_before_loop_closes(monkeypatch: pytest.MonkeyPatch) -> None:
+    # pyfltr: allow-comment 利用枠の更新と同じく、asyncio.runの中で使い、子の終了後も孫が標準出力を持つ場合。
+    processes: list[asyncio.subprocess.Process] = []
+    original = asyncio.create_subprocess_exec
+
+    async def start(*args: Any, **kwargs: Any) -> asyncio.subprocess.Process:
+        process = await original(*args, **kwargs)
+        processes.append(process)
+        return process
+
+    async def operation(request: Any) -> dict[str, Any]:
+        return await request("probe", {})
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", start)
+    monkeypatch.setattr(codex_models.process_tree, "stop_tree_by_pid", lambda _pid: None)
+    command = (sys.executable, "-c", _GRANDCHILD_HOLDING_STDOUT_SERVER)
+    assert asyncio.run(codex_models.with_app_server(operation, command=command)) == {}
+    [process] = processes
+    assert cast(Any, process)._transport.is_closing()  # noqa: SLF001  # pylint: disable=protected-access

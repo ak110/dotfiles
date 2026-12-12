@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import contextlib
+import functools
 import json
 import os
 import pathlib
@@ -88,6 +89,7 @@ def cleanup(
     *,
     target: pathlib.Path | None = None,
     wait_release: bool = True,
+    early: bool = False,
     discard: bool = False,
     force: bool = False,
     reason: str | None = None,
@@ -101,6 +103,14 @@ def cleanup(
     forceは誤検出・破損登録などで回収が停止したときのバイパス。硬い制約（主・統合先worktree、共有branch、他会話リース）は維持する。
     """
     result: dict[str, typing.Any] = {"removed": [], "retained": [], "recovered": [], "missing": [], "discard": discard}
+    judge = functools.partial(
+        lane_worktree_cleanup.eligibility,
+        wait_release=wait_release,
+        early=early,
+        callers=callers,
+        discard=discard,
+        force=force,
+    )
     bypass_warnings: list[str] = []
     paths = (
         [target]
@@ -137,16 +147,7 @@ def cleanup(
                     raise ValueError("登録のファイル名と割当識別子が異なる")
                 repo = _lane_records.cleanup_repository(record)
                 state = _lane_records.resource_state(record, lookup=repo)
-                data = lane_worktree_cleanup.eligibility(
-                    record,
-                    repo,
-                    state,
-                    record_path=path,
-                    wait_release=wait_release,
-                    callers=callers,
-                    discard=discard,
-                    force=force,
-                )
+                data = judge(record, repo, state, record_path=path)
                 bypass_warnings.extend(data.bypass_warnings)
                 # 中断した割当は保持の理由がある間だけ再開を待ち、なくなれば回収する。  # pyfltr: allow-comment
                 if _lane_records.recovered(record) and not state.absent and data.reason:
@@ -155,7 +156,7 @@ def cleanup(
                 if reason_text := data.reason:
                     result["retained"].append({"record_path": str(path), "lane": record["lane"], "reason": reason_text})
                     continue
-                if not state.worktree_path and (repo == pathlib.Path(record["repo"]) or state.absent):
+                if not early and not state.worktree_path and (repo == pathlib.Path(record["repo"]) or state.absent):
                     result["missing"].append(
                         {
                             "lane": record["lane"],
@@ -180,8 +181,7 @@ def cleanup(
                     record,
                     lock,
                     result,
-                    callers=callers,
-                    wait_release=wait_release,
+                    judge=judge,
                     discard=discard,
                     force=force,
                 )
@@ -207,8 +207,7 @@ def _remove(
     lock: _lane_records.LaneLock,
     result: dict[str, typing.Any],
     *,
-    callers: frozenset[str],
-    wait_release: bool,
+    judge: functools.partial[lane_worktree_cleanup.WorktreeData],
     discard: bool,
     force: bool = False,
 ) -> None:
@@ -222,16 +221,7 @@ def _remove(
         raise ValueError("回収直前にレーンの実体が見つかった。同じ回収操作を再実行する")
 
     def judged() -> lane_worktree_cleanup.WorktreeData:
-        data = lane_worktree_cleanup.eligibility(
-            record,
-            repo,
-            state,
-            record_path=path,
-            wait_release=wait_release,
-            callers=callers,
-            discard=discard,
-            force=force,
-        )
+        data = judge(record, repo, state, record_path=path)
         if reason := data.reason:
             raise ValueError(reason)
         return data
@@ -272,11 +262,17 @@ def _remove(
     elif state.worktree_registered:
         if state.worktree_path:
             lane_worktree_cleanup.remove_registered_worktree(repo, pathlib.Path(record["worktree"]), data)
+            if data.early_head is not None:
+                record["early_removed_head"] = data.early_head
+                _lane_records.save(path, record)
         else:
             _lane_records.git(repo, "worktree", "remove", "--force", record["worktree"])
     if data.switched is not None and (kept := _delete_switched_branch(repo, record, data.switched)):
         result.setdefault("kept_branches", []).append({"lane": record["lane"], **kept})
-    if _cleanup_state(record, repo).branch:
+    remaining = _cleanup_state(record, repo)
+    if "early_removed_head" in record and (remaining.worktree_registered or remaining.worktree_path):
+        raise ValueError("早期回収の途中で作業ツリーが再出現した")
+    if remaining.branch:
         if repo != pathlib.Path(record["repo"]) and record["base_branch"] not in _lane_records.branches(repo):
             raise ValueError("登録の統合先branchを確認できない")
         if discard:
@@ -287,9 +283,14 @@ def _remove(
             proof = lane_retirement.prove(record, repo)
             result.setdefault("proofs", {})[record["lane"]] = proof
             head = proof["head"]
+            if "early_removed_head" in record and record["early_removed_head"] != head:
+                raise ValueError("早期回収の途中でbranchの先端が変わった")
         if record["branch"] in _lane_records.worktrees(repo).values():
             raise ValueError(lane_worktree_cleanup.CHECKED_OUT_REASON)
         _lane_records.git(repo, "update-ref", "-d", f"refs/heads/{record['branch']}", head)
+        if "early_removed_head" in record:
+            record["early_removed_head"] = None
+            _lane_records.save(path, record)
     if record["managed_temp"]:
         managed_temp.cleanup_managed_temp(pathlib.Path(record["managed_temp"]))
     integration = record.get("integration")

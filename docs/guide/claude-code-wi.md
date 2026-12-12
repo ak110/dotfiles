@@ -18,6 +18,22 @@
 
 モデル別ランチャーで作業した場合の自動終了と再開は[Claude Codeのモデル別ランチャー](claude-code-guide.md#claude-codeのモデル別ランチャー)を参照。
 
+### 別環境へ経緯を残して移す
+
+`atk wi add --batch`と画面の一括登録では、添付ファイルは移らない。
+経緯のあるWIは、移送先で経緯の保存と照合が終わるまで、移送元の`atk wi rm`を実行しない。
+削除まで自動で行うバッチは使わない。
+添付の相対パスは、移送元と移送先のそれぞれで`private-notes`のルートからたどる。
+
+1. 移送元の`atk wi show --all`の出力で、添付一覧に`history.md`がある項目を確認する。
+   一括登録には`--history`を付けない出力を使う。
+2. 移送が許された環境間で、一覧の相対パスにある元のファイルを、例えば`history-source.md`の名前で別に渡す。
+   `history.md`は移送先で新しく生じる経緯のための予約名である。
+3. 移送先で登録結果のWI名を確かめ、`atk wi attach <移送先のWI名> <history-source.mdのパス>`で保存する。
+   `atk wi attachments <移送先のWI名>`で保存先を確認し、保存したファイルと移送元のファイルのSHA-256を比べる。
+   移送元で経緯が増えたときや照合できないときは、元の項目を残す。
+   別送分は通常の添付として読み、移送先で追加された経緯は`--history`で読む。
+
 ### コマンドで直接登録・編集する
 
 自分で書いた本文を登録するには`--body-file`を使う。
@@ -75,6 +91,19 @@ AWIの本文は原稿の本文に変わり、マージ指定と関連する検�
   着手後は`processing`へ移り、着手後の更新は統合・採否の前にエージェントが確かめる
 - 廃止オプション: `atk wi add`・`atk wi edit`の以前の`--origin-review`と`--compare-opening-file`は廃止され、指定するとエラーになる
 
+### 要望を正式配布より先に反映する
+
+対話で登録した要望のうち、現行の機能で守れると判断した方針はAWIの「先行適用」に残る。
+登録先のプロジェクトだけに適用するものと、agent-toolkitの利用先に共通するものがある。
+原文だけの登録は担当が内容を整理して採否を決めるまで対象にならない。
+
+この機能を導入した環境では、手元の保存分と同期済みの変更を、別の会話でも開始・再開時、発話時、ツールの操作前に確認する。
+未同期の環境や、この機能のない旧版で動く会話には届かない。
+正式な手順が使える環境ではそちらを使う。
+
+訂正や撤回は、該当するAWIにコメントを書いて対話で反映する。
+コメントの反映待ち、保留中、却下後は先行適用から外れる。
+
 ## UWIへの回答と状態確認
 
 ### UWIへ回答する
@@ -104,6 +133,7 @@ atk wi answer <UWIファイル名> '<回答本文>'
 | `atk wi list --type=uwi --answered=no` | 未回答のUWIを表示 |
 | `atk wi list --source=human` | 人が書いた項目を表示（`agent`はエージェント起票、`all`はすべて、特定値や`!値`で完全一致・否定も可能） |
 | `atk wi list --merge-branch yes` | `implement`で実装を終えた取り込み待ちのマージ用AWIを表示（`source`は変わらないためこの指定で探す） |
+| `atk wi show <WIのファイル名> --history` | 本文の後に経緯を表示（`--history`を省くと件数のみ）。`atk serve`ではWIの詳細で「経緯」を開く |
 | `atk wi grep --summary-only --state=all <語>` | 一致項目の表題・一致行数・状態を1件1行で表示（本文比較は`atk wi show`を使う） |
 
 候補を古い順に確認するには `atk wi list --state=processable --selection-candidates --target-repo="<対象worktreeの絶対パス>" --target-branch=auto` を使う。
@@ -160,7 +190,11 @@ WIの宛先は`atk wi add --target-branch <系統>`またはfrontmatterの`targe
 - 横断状況（`atk status`）: ローカルのcloneやworktreeを関連付けて巡回を有効にした登録先の要対応・WI件数・レーン・取得不能情報を系統別に表示する。
   `--target-repo ~/project`で限定でき、最新のprivate-notesが必要なときだけ`--pull`を付ける
 - スーパーバイザー稼働（`atk wi process-loop status`）: スーパーバイザー自身の稼働と、直近3時間・30分の採用件数（マージ用AWI除外・含む）を表示する
-- CI失敗とGitHub Issue・PRの取り込み: オーケストレーターは30分ごとに`atk wi check-alerts`でCI失敗を確認する（手動実行も同じ。失敗時は終了コード1）。
+- CI失敗とGitHub Issue・PRの取り込み: オーケストレーターは30分ごとに`atk wi check-alerts --configured-repos`で巡回が有効な手元の全リポジトリを確認する。
+  手動でも同じコマンドを使える。
+  現在の作業ツリーだけなら引数なし、別の1件なら`--target-repo <作業ツリー>`を指定する。
+  全件成功は終了コード0、一部でも取得に失敗すると1になる。
+  対象ごとのCIと有効な取り込みの結果を見て、未確認の対象だけを再確認する。
   公開GitHubリポジトリでは`atk config repos set github.com/OWNER/REPO --github-issues`でIssue・PR取り込みを有効にできる。
   `gh`はGitHubでの認証が必要であり、`gh auth status --hostname github.com`で認証状態を確認できる。
   非公開リポジトリは対象外で、無効化は`--no-github-issues`で行う。

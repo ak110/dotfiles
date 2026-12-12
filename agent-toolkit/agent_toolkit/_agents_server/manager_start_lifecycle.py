@@ -273,6 +273,8 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
                     f"起点で指定した {limit.to_environment()} に一致する起動候補がありません。",
                     next_action=f"{limit.engine} のモデル候補を指定する",
                 )
+        if model_type == "orchestrate" and launch_kind == "delegate":
+            candidates = sorted(candidates, key=lambda candidate: candidate[0] == "codex")
         preferred = candidates[0] if candidates else None
         unsupported = dict(excluded_candidates or {})
         candidates = [candidate for candidate in candidates if candidate not in unsupported]

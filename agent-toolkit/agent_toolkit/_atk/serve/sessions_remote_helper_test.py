@@ -82,6 +82,7 @@ with open(helper_path, encoding="utf-8") as file:
         ["agents-list"],
         ["agents-list-all"],
         ["process-loop-running"],
+        ["process-loop-reports"],
         ["process-loop-transcript", "-", "5"],
     ],
 )
@@ -108,6 +109,8 @@ def test_helper_imports_only_remote_runtime_dependencies(operation: list[str]) -
         assert payload["roots"] == []
     elif operation[0] == "process-loop-running":
         assert payload == {"running": False}
+    elif operation[0] == "process-loop-reports":
+        assert payload == {"reports": []}
     elif operation[0] == "process-loop-transcript":
         assert payload == {"events": [], "before": None, "running": False}
     else:
@@ -115,10 +118,12 @@ def test_helper_imports_only_remote_runtime_dependencies(operation: list[str]) -
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("compress", [True, False], ids=["helper-zlib", "old-helper-data"])
 @pytest.mark.parametrize("engine", ["claude", "codex"])
 async def test_remote_large_record_matches_local_tail(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str, compress: bool
 ) -> None:
+    """圧縮した本文と古いヘルパーの非圧縮の本文のどちらからも、ローカルと同じ詳細を返す。 pyfltr: allow-comment"""
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     helper = _load_remote_helper()
@@ -129,14 +134,23 @@ async def test_remote_large_record_matches_local_tail(
         if engine == "claude"
         else {"type": "response_item", "payload": {"role": "user", "content": [{"text": "最新の発話"}]}}
     )
+    filler = (
+        {"type": "user", "message": {"content": "繰り返し" * 20}}
+        if engine == "claude"
+        else {"type": "response_item", "payload": {"role": "user", "content": [{"text": "繰り返し" * 20}]}}
+    )
     with path.open("wb") as stream:
         stream.seek(128 * 1024 * 1024)
+        stream.write(b"\n" + json.dumps(filler, ensure_ascii=False).encode())
         stream.write(b"\n" + json.dumps(latest, ensure_ascii=False).encode() + b"\n")
     monkeypatch.setattr(sessions_models, "DETAIL_RECORD_BYTES", 512)
 
     async def runner(_host: str, op: str, args: list[str]) -> str:
         assert op == "read"
-        return json.dumps(helper._read_payload(args[0]))
+        assert args[1:] == ["zlib"]
+        payload = helper._read_payload(args[0], compress=args[1] if compress else None)
+        assert ("data_zlib" in payload, "data" in payload) == (compress, not compress)
+        return json.dumps(payload)
 
     context = sessions.create_context(
         hostname="local",
@@ -147,6 +161,10 @@ async def test_remote_large_record_matches_local_tail(
     )
     local = sessions.read_local_detail(context, engine, str(path))
     remote = await sessions.session_detail(context, engine, "remote", str(path))
+    # 遠隔のsession_idはCodexでもファイル名の語幹とする既存の挙動であり、本試験の対象外とする。 pyfltr: allow-comment
+    assert {key: value for key, value in remote.items() if key not in {"host", "cost", "session_id"}} == {
+        key: value for key, value in local.items() if key not in {"host", "cost", "cost_pending", "session_id"}
+    }
     assert remote["events"] == local["events"]
     assert remote["events"][-1]["text"] == "最新の発話"
     assert remote["omitted_bytes"] == local["omitted_bytes"] > 128 * 1024 * 1024
@@ -563,7 +581,7 @@ def test_remote_helper_serve_mode_answers_reads_while_process_loop_status_is_col
 
     monkeypatch.setattr(helper, "_start_watch", lambda: (None, None))
     monkeypatch.setattr(helper.process_loop_remote, "payload", payload)
-    monkeypatch.setattr(helper, "_read_payload", lambda _path: {"events": []})
+    monkeypatch.setattr(helper, "_read_payload", lambda _path, **_kwargs: {"events": []})
     requests = [
         {"id": 1, "op": "process-loop-status", "at": 0, "previous": None},
         {"id": 2, "op": "process-loop-running"},
@@ -708,7 +726,7 @@ async def test_search_retries_only_timed_out_records_and_keeps_other_matches(tmp
 async def test_remote_detail_api_preserves_read_failure(tmp_path, monkeypatch, caplog, rpc, failure, status, kind):
     helper = _load_remote_helper()
 
-    def read(_path):
+    def read(_path, *, compress=None):
         raise failure("診断対照 token=synthetic-test-value")
 
     monkeypatch.setattr(helper, "_read_payload", read)
