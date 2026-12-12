@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from agent_toolkit._agents_server import codex_spawn_diagnostics
+from agent_toolkit._agents_server import codex_providers, codex_spawn_diagnostics
 from agent_toolkit._agents_server.codex_protocol import StartCandidateUnavailable
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._atk import codex_connection, config_resolution, usage_refresh
@@ -85,14 +85,23 @@ def subscription_first(role: str) -> bool:
     return bool(entries) and entries[0][0] == "subscription"
 
 
+def _check_providers(role: str) -> bool:
+    if not codex_connection.managed():
+        return True
+    entries = codex_connection.provider_entries(role)
+    if not entries:
+        raise StartCandidateUnavailable(codex_providers.unavailable_message([]), scope="launch_engine")
+    return entries[0][0] == "subscription"
+
+
 async def check_start(model_type: str | None) -> None:
-    if config_resolution.PAYG_MODE.get() == "only":
-        return
     limit = connection_limit.current()
-    if limit is not None:
-        if limit != ("codex", "subscription"):
+    if limit is None:
+        if not await run_file_operation(_check_providers, codex_connection.role_of(model_type)):
             return
-    elif not await run_file_operation(subscription_first, codex_connection.role_of(model_type)):
+    elif limit != ("codex", "subscription"):
+        return
+    if config_resolution.PAYG_MODE.get() == "only":
         return
     reserve = await current()
     if reserve is not None and reserve.reached:

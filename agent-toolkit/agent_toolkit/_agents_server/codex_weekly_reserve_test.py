@@ -9,7 +9,7 @@ import pytest
 
 from agent_toolkit._agents_server import backends, codex_weekly_reserve, session_errors
 from agent_toolkit._atk import candidate_exclusions, config, config_resolution, usage_refresh
-from agent_toolkit._common import codex_reserve, runtime_environment, storage_locations
+from agent_toolkit._common import codex_reserve, runtime_environment, storage_locations, usage_allocation
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import codex_memory_app_server as harness
 from agent_toolkit._testing import isolation, limit_policies
@@ -173,7 +173,7 @@ async def test_check_start_threshold_follows_limit_policy_reserve(monkeypatch, r
 @pytest.mark.asyncio
 async def test_disabled_reserve_stops_neither_start_nor_reply(monkeypatch, tmp_path, initial) -> None:
     if initial:
-        monkeypatch.setattr(config_resolution, "_allocation_snapshot", lambda: None)
+        monkeypatch.setattr(config_resolution, "_allocation_snapshot", usage_allocation.Snapshot)
     else:
         limit_policies.use(monkeypatch, "codex", reserve_percent=None)
     _record(99.0)

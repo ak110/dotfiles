@@ -23,7 +23,7 @@ from agent_toolkit._testing.agents_server_status_file_support import (
 )
 from agent_toolkit._testing.agents_server_support import install_backend
 
-pytestmark = pytest.mark.usefixtures("_forbid_backend_process")
+pytestmark = pytest.mark.usefixtures("_forbid_backend_process", "subscription_only_backend")
 
 
 @pytest.mark.asyncio

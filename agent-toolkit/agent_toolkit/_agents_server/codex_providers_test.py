@@ -14,7 +14,7 @@ from agent_toolkit._agents_server import codex, codex_providers, codex_quota, co
 from agent_toolkit._atk import candidate_exclusions, codex_connection, config
 from agent_toolkit._common import connection_limit, display_time, usage_allocation, usage_observation, usage_settings
 from agent_toolkit._testing import limit_policies
-from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake
+from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake, install_backend
 from agent_toolkit._testing.codex_provider_support import (
     ProviderClient,
     backend_with_client,
@@ -620,3 +620,35 @@ async def test_exact_payg_still_requires_its_budget_and_auth(monkeypatch, tmp_pa
     monkeypatch.delenv("TEST_PROVIDER_KEY")
     with pytest.raises(ValueError, match="認証を確認できません"):
         await codex_providers.select(client.request, str(tmp_path))
+
+
+@pytest.mark.asyncio
+async def test_unusable_subscription_at_selection_falls_back_to_claude(monkeypatch, tmp_path, provider_environment):
+    del provider_environment
+    set_connections(monkeypatch, "subscription")
+    candidates = [("codex", "gpt-test", "medium"), ("claude", "opus[1m]", "medium")]
+    monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: candidates)
+    client = ProviderClient()
+    client.account_type = "apiKey"
+    async with _manager_with_fake("claude") as (root, claude), backend_with_client(monkeypatch, client, root) as backend:
+        install_backend(root, "codex", backend)
+        result = await root.start("execute", "作業", str(tmp_path))
+        assert result["engine"] == "claude" and len(claude.start_calls) == 1
+        assert "利用可能な接続がありません" in result["excluded_candidates"][0]["reason"]
+        assert not any(method == "thread/start" for method, _ in client.requests)
+
+
+@pytest.mark.asyncio
+async def test_existing_thread_without_providers_preserves_rejection(monkeypatch, tmp_path, provider_environment):
+    from agent_toolkit._agents_server import state
+
+    del provider_environment
+    client = ProviderClient()
+    monkeypatch.setattr(config, "connection_order", lambda *args, **kwargs: ())
+    async with backend_with_client(monkeypatch, client) as backend:
+        session = await backend.resume("thread-codex", state.ResumePrompt("継続"), str(tmp_path), model_provider="paid-b")
+        assert session.error["message"].startswith("Codex connection rejected the request")
+        assert "paid-b" not in session.error["message"]
+        assert session.codex_model_provider == "paid-b"
+        assert not any(method in {"thread/start", "turn/start"} for method, _ in client.requests)
+        assert not session.codex_provider_resume_pending

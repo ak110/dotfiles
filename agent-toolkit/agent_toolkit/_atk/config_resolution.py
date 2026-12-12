@@ -202,16 +202,20 @@ def allocation_kinds(engine: str) -> frozenset[str]:
 
     従量課金は週予算（`connection_order`の判定）で決めるため、ここでは常に含める。
     """
+    return allocation_with_reason(engine)[0]
+
+
+def allocation_with_reason(engine: str) -> tuple[frozenset[str], usage_permissions.Reason | None]:
     from agent_toolkit._atk import billing_connection
 
     snapshot = _allocation_snapshot()
     if snapshot is None:
-        return frozenset()
+        return frozenset(), usage_permissions.Reason.PERMISSION_UNKNOWN
     try:
         profile = billing_connection.profile_for_launch(engine)
     except OSError, ValueError:
         # 観測の記録を読めない時は、未観測と区別して全ての区分を閉じる。  pyfltr: allow-comment
-        return frozenset()
+        return frozenset(), usage_permissions.Reason.PERMISSION_UNKNOWN
     # 区分ごとに読み直すと途中の読取失敗で別の行へ切り替わるため、1回読んだアカウントを使い続ける。  pyfltr: allow-comment
     account = config_settings.account_identifier(engine, profile.get("account_key" if engine == "claude" else "account"))
     identity = account.partition(":")[2] if account else None
@@ -243,15 +247,18 @@ def allocation_kinds(engine: str) -> frozenset[str]:
             }
         )
         if "subscription" not in kinds:
-            return kinds
+            return kinds, usage_permissions.Reason.FORBIDDEN
         subject = usage_permissions.Account(engine, identity)
         permission = usage_permissions.Permissions(subject, subscription=True, credits="credits" in kinds)
         route = usage_permissions.Route(
             subject, usage_permissions.Payment.SUBSCRIPTION, billing_connection.continuation(engine, profile)
         )
-        return kinds if usage_permissions.check_route(route, permission) is None else kinds - {"subscription"}
+        denial = usage_permissions.check_route(route, permission)
+        if denial is not None:
+            return kinds - {"subscription"}, denial.reason
+        return kinds, None
     except OSError, ValueError:
-        return frozenset()
+        return frozenset(), usage_permissions.Reason.PERMISSION_UNKNOWN
 
 
 ALLOCATION_DENIAL = (
@@ -605,7 +612,7 @@ INITIAL_LIMIT_POLICIES = {
     "claude": usage_allocation.LimitPolicy(engine="claude", wait="always", reserve_percent=10),
     "codex": usage_allocation.LimitPolicy(engine="codex", wait="five-hour", reserve_percent=None),
 }
-"""判断がない時の上限の方針。Claudeは手動利用のため週枠を残し、Codexは使い切る。  pyfltr: allow-comment"""
+"""判断がない時の上限の方針。Claudeは手動利用のため週枠を残し、Codexは枠を残さない。  pyfltr: allow-comment"""
 
 
 def limit_policy_in(snapshot: usage_allocation.Snapshot | None, engine: str) -> tuple[usage_allocation.LimitPolicy, str]:

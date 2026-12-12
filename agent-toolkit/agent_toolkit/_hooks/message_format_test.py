@@ -141,6 +141,7 @@ def test_run_skill_generated_probe_and_goal_reach_shared_receiver(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_start_followup_and_auto_resume_generated_deliveries_reach_shared_receiver(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
