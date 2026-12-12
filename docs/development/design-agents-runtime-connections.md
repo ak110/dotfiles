@@ -37,12 +37,14 @@ Claudeの巡回のオーケストレーターは、同じアカウントと契�
 初回・交代・再開の候補順をそろえ、保存した接続で予算や順序を上書きしない。
 稼働中の枯渇予測と従量課金の予算消化は既存の交代で通知し、次の起動で可用性を判定する。
 
-Codexの接続先は、役割別の固定接続順、`codex_payg_weekly_budget_usd`、および種別ごとのprovider IDから決める。
-委譲先と`orchestrate_model`は1巡目で全モデル候補のサブスクリプション（Claude・Codexの委譲先は`credits`と`subscription`、agyは自身の認証）を試し、どの候補も起動できないときだけ2巡目で予算内の`payg`を使う。
-Codexの`atk wi process-loop`のオーケストレーターCLI（撤去済み）は、従量課金の週次予算が`unlimited`か残額が週次予算の半分以上の間は1巡目から`payg`を先頭にし、半分を下回ると通常どおり`subscription`を先頭にする（週次枠90%以上のひっ迫時は`payg`を先頭）。
-委譲先は待機対象外のサブスク利用上限とAPIの不受理で、状態互換性を確認して使用順の次の候補へ同じ会話を移すが、待たない利用上限で他に1巡目で起動できるモデル候補がある間は`payg`へ移らず引き継ぎを案内する。
+Codexの主接続と後続は、役割別の既定順と期間配分、種別ごとのprovider ID、利用許可、製品の週予算で決める。
+委譲先と`orchestrate_model`は通常、1巡目で各モデル候補の`subscription`や`credits`（agyは自身の認証）を試し、起動できなければ2巡目で予算内の`payg`を使う。
+期間配分が工程の第一候補に`payg`を選んだ場合は、他の枠が残っていても許可内で先に使える。
+オーケストレーターの優先条件は[役割ごとの接続順](../guide/claude-code-connections.md#役割ごとの接続順)を参照。
+委譲先は待機対象外のサブスク利用上限とAPIの不受理で、状態の互換性を確認して次の接続へ同じ会話を移す。
+[別engineの1巡目を調べる条件](design-agents-runtime-usage-wait.md)はサブスクリプションから移る場合とAPIから移る場合で異なる。
 オーケストレーターは会話の中で切り替えない。
-`codex_credits_provider`・`codex_payg_provider`のどちらも設定しない場合はCodex通常設定に従い代替試行しない。
+専用APIを登録していない場合も、管理下のサブスクリプションは`openai`を使い、利用許可を確認する。
 `codex` CLIで起動するprocess-loopのオーケストレーターは、可用性判定（`--ignore-user-config`を付けた`codex exec`）をproviderごとに行う。
 可用性判定は`config.toml`を読まないため、本起動が読む`config.toml`の`model_providers.<ID>`の定義を`-c`で同じ判定へ渡し、判定と本起動で同じ定義を評価させる。
 判定だけ`--ignore-user-config`を外す案は、ユーザー設定のMCPやrulesを判定へ持ち込むため採らない。

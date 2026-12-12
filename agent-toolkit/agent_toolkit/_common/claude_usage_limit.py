@@ -1,9 +1,9 @@
-"""Claude Codeの利用上限を、解除まで待つ対象かどうかで分類する。
+"""Claude Codeの利用上限を、解除まで待つ対象かどうかで分類する。  pyfltr: allow-comment
 
 agents_serverとprocess-loopの可用性判定は同じ分類を使う。
 Weekly limit（`seven_day`、`seven_day_opus`、`seven_day_sonnet`）と5時間の利用上限（`five_hour`）で
 拒否された場合は、通常は解除まで待って同じClaudeで続ける。
-agents_serverの委譲先についてユーザーがモデル切替を指示した場合と、工程設定変更後の拒否は、引き継ぎ起動で扱う。
+作業開始後の委譲先は期間配分の更新だけでは切り替えず、ユーザーが切替を明示した場合に引き継ぐ。
 HTTP状態の429・529だけからは種類を判別できないため推定せず、Claudeが出力する利用枠情報だけを根拠にする。
 """
 

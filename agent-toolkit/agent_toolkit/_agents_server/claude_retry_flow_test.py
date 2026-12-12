@@ -30,21 +30,22 @@ from agent_toolkit._testing.agents_server_support import (
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
 
-@pytest.mark.parametrize("kind", ["seven_day", "seven_day_overage_included"])
-@pytest.mark.parametrize("route", ["changed", "same", "direct"])
+@pytest.mark.parametrize("kind", ["five_hour", "seven_day", "seven_day_overage_included"])
+@pytest.mark.parametrize("route", ["changed", "same", "direct", "result"])
 @pytest.mark.asyncio
-async def test_retry_uses_changed_stage_model_before_waiting_or_connection_migration(
+async def test_started_claude_keeps_wait_target_despite_stage_model_change(
     kind: str, route: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """実SDKの拒否通知を通し、工程の別モデル設定だけが下位CLIの再試行を終える。"""
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:before/medium")
     limit_policies.use(monkeypatch, "claude", wait="always")
     monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
     cli = _RetryCLI("changed-model-retry")
+    resumed = _RetryCLI("changed-model-retry")
+    clients = iter([cli, resumed])
     async with (
         manager.AgentsServerManager(None) as owner,
-        claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: cli) as backend,
+        claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: next(clients)) as backend,
     ):
         install_backend(owner, "claude", backend)
         started = await owner.start(
@@ -52,11 +53,14 @@ async def test_retry_uses_changed_stage_model_before_waiting_or_connection_migra
         )
         if route != "same":
             monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:after/medium")
-        owner.sessions[started["session_id"]].model_output_observed = True
+        cli.messages.put_nowait(AssistantMessage("着手済みの作業"))
         cli.messages.put_nowait(_limit(kind))
-        cli.messages.put_nowait(_retry())
+        if route == "result":
+            cli.messages.put_nowait(ResultMessage("API Error: 429", is_error=True, api_error_status=429))
+        else:
+            cli.messages.put_nowait(_retry())
         owner._wait_timeouts["main"] = 5
-        if route == "changed":
+        if route in {"changed", "result"} and kind == "seven_day_overage_included":
             result = await owner.wait()
             assert result["status"] == "failed", result
             assert result["error"]["configuredModelChanged"] is True
@@ -64,8 +68,24 @@ async def test_retry_uses_changed_stage_model_before_waiting_or_connection_migra
             assert owner.sessions[started["session_id"]].usage_limit_resume_at is None
         else:
             await _wait_reason(owner, started["session_id"])
+            if kind in {"five_hour", "seven_day"}:
+                assert owner.sessions[started["session_id"]].usage_limit_resume_at is not None
             assert owner.sessions[started["session_id"]].status == "running"
             assert "configuredModelChanged" not in (owner.sessions[started["session_id"]].error or {})
+            if route == "result":
+                session = owner.sessions[started["session_id"]]
+                assert session.usage_limit is not None
+                assert resume_waits.resume_on_usage_recovery(session, session.usage_limit)
+                await owner.activate_async()
+                async with asyncio.timeout(5):
+                    while not resumed.queries:
+                        await asyncio.sleep(0.01)
+                resumed.messages.put_nowait(ResultMessage("状態: completed\n結果: 再開後の結果"))
+                result = await owner.wait()
+                assert result["status"] == "completed" and result["session_id"] == started["session_id"]
+            elif route == "changed":
+                stopped = await owner.kill(started["session_id"], timeout=5)
+                assert stopped["status"] == "interrupted"
 
 
 @pytest.mark.parametrize("kind", ["seven_day", "seven_day_overage_included"])

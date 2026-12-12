@@ -37,6 +37,13 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
     同じengineの別モデルは、1巡目の可否によらず工程設定の変更として扱う。
     自身の候補は1巡目に起動できなくても選び、待機とpaygへの移行を`resume_waits.begin_usage_limit_wait`へ任せる。
     """
+    if (
+        session.engine == "claude"
+        and session.usage_limit is not None
+        and session.usage_limit.is_wait_target
+        and session.has_started_work
+    ):
+        return None
     model_type = session.model_type
     if (
         session.model is None

@@ -5,11 +5,14 @@
 ## 起動候補と観測identity
 
 Codexの接続先は工程別モデル候補と別に扱う。
-役割別の固定接続順、`codex_payg_weekly_budget_usd`、および種別ごとのprovider IDが、主接続先と後続の順を持つ。
+主接続と後続は役割別の既定順に期間配分を反映し、認証・利用許可・週予算の範囲で選ぶ。
 provider IDは`codex_credits_provider`と`codex_payg_provider`が持ち、`subscription`は`openai`とする（`credits`のproviderが`openai`か`codex_payg_provider`と同じときは拒否する）。
-Codexの委譲先はClaudeと同じく`credits`→`subscription`→予算内の`payg`の順で使い、オーケストレーターは`subscription`→予算内の`payg`の順でクレジットを自動では使わない（2026-12-08にユーザーが決めた方針。[週次利用枠の設計記録](design-agents-server-codex-reset.md)）。
+ClaudeとCodexの委譲先の既定順は`credits`→`subscription`→予算内の`payg`である。
+期間配分が工程の第一候補に`payg`を選べば、他の枠が残っていても先に使える。
+オーケストレーターは`credits`を自動利用しない（[役割ごとの接続順](../guide/claude-code-connections.md#役割ごとの接続順)）。
 種別とprovider IDの対応は`_atk/codex_connection.py`が設定から解決する。
-`codex_credits_provider`・`codex_payg_provider`のどちらも設定しない場合はCodexの通常設定へ従い、冷再開の前に`config/read`から実効providerを解決する。
+専用APIを登録していない場合も、管理下のサブスクリプションには`openai`を指定し、許可と枯渇後の支払い先を確認する。
+冷再開の前に`config/read`から実効providerを解決する。
 `subscription`はChatGPTログインの場合だけ使い、APIキーのアカウントでは除いて`openai`をAPI種別へ設定する方法を診断へ出す。
 未定義・認証不備のAPIは後続候補へ進める。
 全候補が使えなければ指定外の通常接続へ戻さず失敗する。
@@ -63,7 +66,8 @@ SDKの環境継承と親settingsの認証設定を保ち、認証検出で起動
 接続情報もAPIパスも持たない旧形式の登録は同じ通常の認証解決で読む。
 接続を管理し始めた後は、これらの会話も使用順の種別ではないため次の継続で使用順の先頭の利用可能な候補へ移す。
 以下の役割別接続管理はいずれかのAPI接続のキーを設定した環境に適用する。
-委譲先は固定順（`credits`→`subscription`→予算内の`payg`）、`cli`用途はオーケストレーターとして固定順（`subscription`→予算内の`payg`。週次枠90%以上のひっ迫時は予算内の`payg`が先頭）の順に、認証のある種別を使う。
+委譲先には上記の既定順と期間配分を適用する。
+`cli`用途のオーケストレーターはサブスクリプションを優先し、上限到達時や次の区切りまでに枯渇する見込みがあるときは予算内の`payg`を先に試す。
 使える候補がない場合は起動を止める。
 空か無効なAPI環境ファイルは候補から除き、非空の無効パスを修正操作とともに返す。
 通常の委譲先は起動前の利用不能や利用枠・API残高の不足で使用順の次の接続へ進み、同じsession ID・model・effortで継続する。
