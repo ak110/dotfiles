@@ -168,6 +168,17 @@ def allocation_kinds(engine: str) -> frozenset[str]:
         return frozenset()
     account = current_account(engine)
     identity = account.partition(":")[2] if account else None
+
+    def explicit(kind: str) -> str:
+        key = f"{engine}_{kind}_permitted"
+        if identity:
+            return resolve_for_current_account(key)
+        # アカウントを識別できない時は、どれかのアカウントで外した区分を使わない。  pyfltr: allow-comment
+        table = config_settings.parse_account_settings(resolve_mutable_setting("account_settings"))
+        if any(row.get(key) == "false" for name, row in table.items() if name.startswith(f"{engine}:")):
+            return "false"
+        return resolve_mutable_setting(key)
+
     try:
         return frozenset(
             {"payg"}
@@ -178,7 +189,7 @@ def allocation_kinds(engine: str) -> frozenset[str]:
                     engine,
                     identity,
                     kind,
-                    explicit=resolve_for_current_account(f"{engine}_{kind}_permitted"),
+                    explicit=explicit(kind),
                     cutover=snapshot.cutover,
                     configured=bool(resolve_mutable_setting(CREDITS_CONNECTION_KEYS[engine])),
                 )

@@ -237,6 +237,7 @@ def test_unreadable_permissions_close_the_launch(monkeypatch):
     def unreadable(_key: str) -> str:
         raise ValueError("broken")
 
+    usage_settings.record_metadata("codex", {"account": "fixture", "contract": "pro", "reset_available_count": 0})
     monkeypatch.setattr(config_resolution, "resolve_for_current_account", unreadable)
     assert config_resolution.allocation_kinds("codex") == frozenset()
     assert config_resolution.connection_order("codex", "delegate") == ()
@@ -267,3 +268,13 @@ def test_claude_without_connection_settings_follows_subscription_permission(tmp_
     else:
         with pytest.raises(ValueError, match="利用を許可していない"):
             candidates.require_first()
+
+
+def test_unknown_account_keeps_a_revoked_subscription_closed(tmp_path: Path):
+    from agent_toolkit._atk import codex_connection, config_resolution
+
+    _permit(tmp_path, {}, subscription="false")
+    assert config_resolution.current_account("codex") is None
+    assert "subscription" not in config_resolution.allocation_kinds("codex")
+    assert codex_connection.managed()
+    assert codex_connection.provider_entries("delegate") == ()
