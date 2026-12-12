@@ -119,7 +119,7 @@ async def _status_layout(page: playwright.async_api.Page) -> dict[str, typing.An
 
 
 def _assert_status_is_compact(layout: dict[str, typing.Any]) -> None:
-    """開閉の操作と4つの値が重ならず、横にあふれず、直下から本文を読める。  pyfltr: allow-comment"""
+    """開閉の操作と2つの値が重ならず、横にあふれず、直下から本文を読める。  pyfltr: allow-comment"""
     assert layout["headings"] == 0, layout
     tools = layout["tools"]
     assert tools["top"] <= layout["status"]["top"] + layout["items"][0]["height"], layout
@@ -127,7 +127,7 @@ def _assert_status_is_compact(layout: dict[str, typing.Any]) -> None:
     if layout["stamp"]["height"]:
         assert layout["stamp"]["top"] < tools["bottom"] and layout["stamp"]["bottom"] > tools["top"], layout
     items = layout["items"]
-    assert len(items) == 4 and layout["overflow"] <= 1, layout
+    assert len(items) == 2 and layout["overflow"] <= 1, layout
     assert items[0]["top"] >= tools["bottom"], layout
     for previous, item in zip(items, items[1:], strict=False):
         assert item["left"] >= previous["right"] or item["top"] >= previous["bottom"], layout
@@ -175,7 +175,7 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
             await page.locator("#process-loop-app").evaluate("element => { element.scrollTop = 0; }")
             await page.wait_for_timeout(100)
         assert await events.locator(".markdown-body, pre").all_inner_texts() == texts
-        # pyfltr: allow-comment 状況欄は稼働と採用件数だけで低く保ち、欄の中にスクロールバーを出さない。
+        # pyfltr: allow-comment 状況欄は稼働だけで低く保ち、欄の中にスクロールバーを出さない。
         status = await page.locator("#process-loop-status").evaluate(
             "element => ({height: element.getBoundingClientRect().height / innerHeight,"
             " scroll: element.scrollHeight - element.clientHeight,"
@@ -203,7 +203,7 @@ async def test_new_utterances_appear_while_screen_is_open(
         # pyfltr: allow-comment 状況欄の表示を発話の初回表示より後にし、状況欄が伸びて発話の欄が縮む順序に固定する。
         await page.route("**/api/process-loop/status", hold_status, times=1)
         await page.clock.install()
-        # pyfltr: allow-comment 狭い幅で状況欄を折り返させ、発話の欄が末尾とみなす距離より大きく縮むようにする。
+        # pyfltr: allow-comment 状況欄の取得時に欄を広げ、発話の欄を末尾とみなす距離より大きく縮める。
         await page.set_viewport_size({"width": 360, "height": 800})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         await page.locator("#process-loop-log-button").click()
@@ -213,8 +213,9 @@ async def test_new_utterances_appear_while_screen_is_open(
             await expect(events.last).to_contain_text(f"世代3の応答{_PER_GENERATION - 1}")
             height_before = await scroller.evaluate("element => element.clientHeight")
         finally:
+            await page.locator("#process-loop-status-summary").evaluate("el => el.style.minHeight = '8rem'")
             status_release.set()
-        await expect(page.locator("#process-loop-status-summary")).to_contain_text("稼働中のレーン")
+        await expect(page.locator("#process-loop-status-summary")).to_contain_text("オーケストレーター")
         # pyfltr: allow-comment 縮んだ量が末尾とみなす距離（48px）を超えないと、追従を保つ処理を通らない。
         assert height_before - await scroller.evaluate("element => element.clientHeight") > 48
         await expect(events.last).to_be_in_viewport()
@@ -412,5 +413,5 @@ async def test_continuing_failures_do_not_create_another_request(
         await page.locator("#process-loop-log-button").click()
         status = page.locator("#process-loop-status")
         await expect(_summary_value(status, "スーパーバイザー")).to_have_text("稼働中")
-        await expect(status.locator("dt")).to_have_count(4)
+        await expect(status.locator("dt")).to_have_count(2)
         await expect(status).not_to_contain_text(re.compile("要打ち手|失敗|atk agents|atk wi|回答待ち|診断"))
