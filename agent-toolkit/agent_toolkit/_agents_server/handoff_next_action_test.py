@@ -30,6 +30,9 @@ from agent_toolkit._common import session_registry, state_paths
         {"apiErrorStatus": 429, "usageLimit": {"limit_type": "five_hour"}},
         {"apiErrorStatus": 503},
         {"message": json.dumps({"error": {"param": "model"}})},
+        {"message": json.dumps({"error": {"param": "effort"}})},
+        {"apiErrorStatus": 404, "stderr": "model_not_found"},
+        {"apiErrorStatus": 429, "message": "model_not_found", "usageLimit": {"limit_type": "five_hour"}},
     ],
 )
 def test_result_guidance_preserves_backend_availability_contract(engine: str, status: str, error: Any) -> None:
