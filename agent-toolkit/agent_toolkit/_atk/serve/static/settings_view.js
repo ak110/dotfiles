@@ -12,6 +12,7 @@ const usageBudgetSettings = new Set(["claude_payg_weekly_budget_usd", "codex_pay
 const GROUPS = [
   ["connections", "接続・資格情報", "claude-code-connections.md#接続の使い分け"],
   ["usage", "利用枠", "claude-code-models.md#利用枠とリセット設定"],
+  ["models", "工程別モデル", "claude-code-models.md#工程別モデル"],
   ["automation", "週次・自動実行", "claude-code-settings.md#atk-config"],
   ["repos", "リポジトリ", "claude-code-wi.md#処理対象と検証os"],
   ["serve", "atk serve", "claude-code-serve.md#atk-serveの画面"],
@@ -35,6 +36,7 @@ function reflection(key, item, data) {
 }
 
 function groupId(key) {
+  if (key.endsWith("_models")) return "models";
   return key.startsWith("weekly_") || key === "session_review_auto_start" ? "automation" :
     (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
     /usage|reset|_payg_account$|_payg_weekly_budget_usd$/.test(key) ? "usage" :
@@ -156,7 +158,7 @@ export function createSettingsView({content, navigation, actions}) {
     } else if (item.read_only) {
       value.append(element("span", valueLabel(key, item, item.effective)));
     } else {
-      const multiline = item.environment || item.array || (!item.choices && (item.saved?.length ?? 0) > 48);
+      const multiline = item.stage || item.environment || item.array || (!item.choices && (item.saved?.length ?? 0) > 48);
       const input = control(item.choices, multiline);
       if (item.secret) {
         input.type = "password";
@@ -166,6 +168,22 @@ export function createSettingsView({content, navigation, actions}) {
       row.element.querySelector("label").htmlFor = input.id;
       input.setAttribute("aria-describedby", `${row.item.description.id} ${row.result.id}`);
       value.append(input);
+      if (item.stage) {
+        const picker = control([]);
+        picker.setAttribute("aria-label", "候補を追加");
+        const edit = text => {
+          input.value = text;
+          input.dispatchEvent(new Event("input", {bubbles: true}));
+          input.focus();
+        };
+        picker.addEventListener("change", () => {
+          if (picker.value) edit([input.value, picker.value].filter(Boolean).join(","));
+          picker.value = "";
+        });
+        const clear = button("設定を削除", () => edit(""), "button-secondary");
+        value.append(picker, clear);
+        row.stageControls = {picker, clear};
+      }
       row.inputs = [input];
       row.saved = undefined;
       reconcileInputs(row, settingRowValues(key, item));
@@ -174,7 +192,32 @@ export function createSettingsView({content, navigation, actions}) {
     showNote(row, notes);
   }
 
+  function stageNotes(row, item) {
+    const {picker, clear} = row.stageControls;
+    const {origin, candidates, error} = item.stage;
+    const choices = Object.entries(data(row.host).model_catalogs ?? {}).flatMap(([engine, catalog]) =>
+      Object.entries(catalog ?? {}).flatMap(([model, levels]) =>
+        levels?.length ? levels.map(level => engine + ":" + model + "/" + level) : [engine + ":" + model]));
+    const automatic = origin === "initial" || origin === "decision";
+    if (automatic && candidates) choices.unshift(candidates);
+    const signature = JSON.stringify(choices);
+    if (picker.dataset.signature !== signature) {
+      picker.replaceChildren(new Option("候補を追加", ""), ...[...new Set(choices)].map(text => new Option(text, text)));
+      picker.dataset.signature = signature;
+      picker.hidden = !choices.length;
+    }
+    clear.hidden = !item.saved;
+    row.inputs[0].placeholder = "期間配分の判断に任せる";
+    if (error) return [error];
+    if (origin === "explicit") return ["環境変数で上書き: " + candidates];
+    if (origin === "temporary") return ["一時指定で上書き: " + candidates];
+    if (!automatic) return [];
+    return [item.saved ? "設定したモデルはこの環境で使えないため、判断の候補で起動: " + candidates :
+      "期間配分の判断に任せる: " + candidates];
+  }
+
   function valueNotes(row, key, item) {
+    if (item.stage) return stageNotes(row, item);
     const notes = [];
     const running = row.host ? undefined : data("")?.listen?.[key];
     if (running && String(running[0]) !== item.effective) notes.push(`実行中: ${running[0]}（${running[1]}）`);
@@ -229,7 +272,7 @@ export function createSettingsView({content, navigation, actions}) {
       const item = data(host).settings[key];
       if (!item) continue;
       const running = host ? undefined : data("").listen?.[key];
-      let text = valueLabel(key, item, item.effective);
+      let text = item.stage?.candidates ?? valueLabel(key, item, item.effective);
       if (running && String(running[0]) !== item.effective) text = `${running[0]}（次回起動: ${text}）`;
       parts.push([label, text]);
     }
@@ -297,7 +340,7 @@ export function createSettingsView({content, navigation, actions}) {
   function updateDetails(record, key, item) {
     const lines = [];
     if (item.format && !item.choices?.length && key !== "serve_port") lines.push(`形式: ${item.format}`);
-    if (item.default !== undefined && (!item.secret || item.default)) lines.push(`既定値: ${item.default || "未指定"}`);
+    if (!item.stage && item.default !== undefined && (!item.secret || item.default)) lines.push(`既定値: ${item.default || "未指定"}`);
     const timing = reflection(key, item, data(""));
     if (timing) lines.push(`反映: ${timing}`);
     if (item.environment && item.import_status) lines.push(item.import_status);

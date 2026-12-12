@@ -39,6 +39,22 @@ def needs_catalog(candidates: list[tuple[str, str, str]]) -> bool:
     return any(map(requires_catalog, candidates))
 
 
+def family_of(model: str) -> str | None:
+    if model in FAMILIES:
+        return model
+    match = _VERSIONED_MODEL.fullmatch(model)
+    return match.group(3) if match else None
+
+
+def versions(family: str, names: set[str]) -> list[str]:
+    versions = [
+        (int(match[1]), int(match[2] or 0), name)
+        for name in names
+        if (match := _VERSIONED_MODEL.fullmatch(name)) and match[3] == family
+    ]
+    return [name for _, _, name in sorted(versions, reverse=True)]
+
+
 def same_model(selected: str, resolved: str) -> bool:
     """設定や判断の指定（系列名か完全ID）が、起動時に解決したモデルIDを指すかを返す。  pyfltr: allow-comment"""
     if selected == resolved:
@@ -48,21 +64,15 @@ def same_model(selected: str, resolved: str) -> bool:
 
 
 def _latest_model(family: str, catalog: list[dict[str, Any]]) -> tuple[str, dict[str, Any]]:
-    available: list[tuple[tuple[int, int], str, dict[str, Any]]] = []
-    for item in catalog:
-        if item.get("hidden") is True:
-            continue
-        candidate_id = item.get("model") or item.get("id")
-        if not isinstance(candidate_id, str):
-            continue
-        match = _VERSIONED_MODEL.fullmatch(candidate_id)
-        if match is None or match.group(3) != family:
-            continue
-        available.append(((int(match.group(1)), int(match.group(2) or 0)), candidate_id, item))
+    by_name = {
+        name: item
+        for item in catalog
+        if item.get("hidden") is not True and isinstance(name := item.get("model") or item.get("id"), str)
+    }
+    available = versions(family, set(by_name))
     if not available:
         raise ValueError(f"Codex App Serverのmodel/listに利用可能な{family}系列がありません")
-    _version, identifier, item = max(available, key=lambda entry: (entry[0], entry[1]))
-    return identifier, item
+    return available[0], by_name[available[0]]
 
 
 def latest_model(family: str, catalog: list[dict[str, Any]]) -> str:

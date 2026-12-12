@@ -74,7 +74,7 @@ Qwen3.8-27BなどのOpenAI互換エンドポイントは、`opencode.json`の[Op
 
 ### 2. agent-toolkitの工程で使う
 
-工程ごとのモデルは期間配分の判断が選ぶため、`atk config set`では指定しない（[工程別モデル](claude-code-models.md#工程別モデル)）。
+工程ごとのモデルは`atk config set`で期間配分の判断を上書きできる（[工程別モデル](claude-code-models.md#工程別モデル)）。
 OpenCodeのモデルを使わせるときは、委譲の依頼で`opencode:<provider>/<model>[@<effort>]`の形式のモデルを指定する（例: `opencode:local/qwen3.8-27b`。モデルIDに`/`を含む場合もそのまま書き、推論の深さは`@`の後ろへ付ける）。
 
 ### 対話ホストとしてOpenCodeを使う場合

@@ -117,7 +117,9 @@ class ClaudeServerManager(ClaudeStream):
         def api_status_reason(status: Any) -> str:
             return str(status) if status != 429 else engine_availability.usage_limit_reason(session)
 
-        return engine_availability.unavailable_reason(session, api_status_reason=api_status_reason)
+        return engine_availability.unavailable_reason(
+            session, api_status_reason=api_status_reason, other_reason=engine_availability.model_rejection
+        )
 
     async def start(
         self,

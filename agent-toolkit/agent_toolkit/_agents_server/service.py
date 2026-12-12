@@ -25,6 +25,7 @@ from pydantic import TypeAdapter
 
 from agent_toolkit._agents_server import (
     admission,
+    allocation_review,
     host_observation,
     load_breakdown,
     logging_config,
@@ -443,6 +444,7 @@ async def run(
                         "epoch": GenerationRegistry(directory).generations().get(generation, {}).get("epoch", 0),
                     }
                     coordinator = ServiceCoordinator(target, directory, managers, projections, registry)
+                    managers.review_on_start = allocation_review.on_start(coordinator.start_requests, coordinator.call_tool)
                     coordinator.mcp_connections = lambda: sum(1 for state in peer_states.values() if state.sender is not None)
 
                     async def observe_load(active: int) -> None:

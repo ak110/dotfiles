@@ -34,9 +34,7 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.usage_settings import deadline, read_metadata, read_settings, settings_path, temporary_settings
 lazy from agent_toolkit._atk import usage_control
 
-MODEL_ORDER_POLICY = (
-    "工程別の候補は期間配分の判断が許可・予算の範囲で選び、判断がない工程は移行時の初回候補を使う。候補は示した順に試す。"
-)
+MODEL_ORDER_POLICY = "上書きのない工程は期間配分の判断に任せ、判断がなければ移行時の初回候補を使う。"
 _OTHER_CANDIDATES = "工程の他の候補と予算内の従量課金による起動は止めない"
 
 
@@ -80,7 +78,7 @@ def update_temporary(
             raise ValueError(config_settings.PERMISSION_GUIDANCE)
         if key in config_settings.MODEL_DEFAULTS:
             raise ActionableError(
-                f"{key}は一時指定の対象外。{config_settings.STAGE_MODEL_GUIDANCE}",
+                f"{key}は一時指定の対象外。代わりに{key}sを指定してください。{config_settings.STAGE_MODEL_GUIDANCE}",
                 next_action="`atk config usage`で現在の候補を確認する",
             )
         if not allowed_temporary_key(key):
@@ -90,6 +88,8 @@ def update_temporary(
             )
         if value is not None:
             try:
+                if key in usage_settings.STAGE_MODEL_KEYS and not value:
+                    raise ValueError("候補を1つ以上指定してください")
                 config_settings.validate_mutable_setting(key, value)
             except ValueError as error:
                 raise ActionableError(
@@ -483,7 +483,7 @@ def build_parser(sub: Any) -> None:
         "set",
         **help_text.HELP["atk config temporary set"],
     )
-    set_.add_argument("key", help="一時指定する工程モデル・接続使用順・速度・待機方針の設定キー")
+    set_.add_argument("key", help="一時指定する工程別モデル（execute_modelsなど）・週予算・Code Modeの設定キー")
     set_.add_argument("value", help="通常設定と同じ書式の設定値")
     set_.add_argument("--until", help="タイムゾーンを含む期限。省略時は明示解除まで")
     clear = help_text.add_command(

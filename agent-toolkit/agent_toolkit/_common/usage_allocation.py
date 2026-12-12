@@ -73,6 +73,11 @@ class Observation(_Record):
         return windows
 
 
+class ModelObservation(Observation):
+    connection: Identifier
+    rejected_models: tuple[Identifier, ...]
+
+
 class Candidate(_Record):
     stage: Stage
     engine: Engine
@@ -199,6 +204,39 @@ class Claim(_Record):
         return now < self.expires_at and (basis is None or self.basis is None or basis == self.basis)
 
 
+class AutomaticReview(_Record):
+    started_at: float | None = None
+    retry_after: float | None = None
+    process: str | None = None
+    failures: int = 0
+    failure_reason: str | None = None
+    stopped_on: str | None = None
+    revision: int = 0
+    checked_until: float | None = None
+
+    def resolved(self, snapshot: Snapshot, inputs: str) -> AutomaticReview:
+        saved = snapshot.last_decision
+        if (saved and (saved.revision != self.revision or saved.checked_until != self.checked_until)) or (
+            self.stopped_on and self.stopped_on != inputs
+        ):
+            return AutomaticReview(started_at=self.started_at, process=self.process, retry_after=self.retry_after)
+        return self
+
+    def finished(self, snapshot: Snapshot, inputs: str, reason: str, now: float) -> AutomaticReview:
+        saved = snapshot.last_decision
+        if saved and (saved.revision != self.revision or saved.checked_until != self.checked_until):
+            return AutomaticReview(started_at=self.started_at, revision=saved.revision, checked_until=saved.checked_until)
+        return AutomaticReview(
+            started_at=self.started_at,
+            failures=self.failures + 1,
+            retry_after=now + 1800,
+            failure_reason=reason,
+            revision=self.revision,
+            checked_until=self.checked_until,
+            stopped_on=inputs if self.failures >= 2 else None,
+        )
+
+
 class _State(_Record):
     snapshot: Snapshot = Snapshot()
     claim: Claim | None = None
@@ -253,6 +291,64 @@ class Store:
             return False
         previous = state.snapshot.current
         return previous is None or previous.check_at <= now or (basis is not None and previous.decision.basis != basis)
+
+    def automatic_review(self) -> AutomaticReview:
+        with usage_observation.allocation_database(self._root, write=False) as db:
+            if db is not None and db.execute("SELECT 1 FROM sqlite_schema WHERE name='automatic_review'").fetchone():
+                return self._automatic(db)
+        return AutomaticReview()
+
+    def _automatic(self, db: sqlite3.Connection) -> AutomaticReview:
+        row = db.execute("SELECT state FROM automatic_review WHERE environment=?", (self._environment,)).fetchone()
+        return AutomaticReview.model_validate_json(row[0]) if row else AutomaticReview()
+
+    def _save_automatic(self, db: sqlite3.Connection, review: AutomaticReview) -> None:
+        db.execute("INSERT OR REPLACE INTO automatic_review VALUES (?, ?)", (self._environment, review.model_dump_json()))
+
+    def begin_review(self, inputs: str, process: str, alive: Callable[[str], bool], expected: Snapshot) -> bool:
+        with usage_observation.allocation_database(self._root, write=True) as db:
+            assert db is not None
+            db.execute(_TABLE)
+            db.execute("CREATE TABLE IF NOT EXISTS automatic_review(environment TEXT PRIMARY KEY, state TEXT NOT NULL)")
+            state = _read(db, self._environment)
+            review = self._automatic(db)
+            if review.process:
+                if alive(review.process):
+                    return False
+                review = review.finished(
+                    state.snapshot, inputs, "判断を保存する前に管理サービスが終了", review.started_at or self._now()
+                )
+                self._save_automatic(db, review)
+            now = self._now()
+            review = review.resolved(state.snapshot, inputs)
+            if (
+                review.stopped_on
+                or (review.retry_after is not None and now < review.retry_after)
+                or (review.started_at is not None and now < review.started_at + 1800)
+                or state.snapshot != expected
+                or (state.claim and state.claim.expires_at > now)
+            ):
+                return False
+            saved = state.snapshot.last_decision
+            self._save_automatic(
+                db,
+                AutomaticReview(
+                    started_at=now,
+                    process=process,
+                    failures=review.failures,
+                    failure_reason=review.failure_reason,
+                    revision=saved.revision if saved else 0,
+                    checked_until=saved.checked_until if saved else None,
+                ),
+            )
+            return True
+
+    def finish_review(self, process: str, inputs: str, reason: str) -> None:
+        with usage_observation.allocation_database(self._root, write=True) as db:
+            assert db is not None
+            review = self._automatic(db)
+            if review.process == process:
+                self._save_automatic(db, review.finished(_read(db, self._environment).snapshot, inputs, reason, self._now()))
 
     def record_inputs(
         self,

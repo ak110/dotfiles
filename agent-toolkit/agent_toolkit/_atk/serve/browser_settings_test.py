@@ -16,6 +16,7 @@ from agent_toolkit._atk import (
     usage_refresh,
 )
 from agent_toolkit._atk.serve import agent_routes, plans, sessions, settings_routes
+from agent_toolkit._common import model_catalog
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _screen_harness_fixture,
     _ScreenHarness,
@@ -86,16 +87,40 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_settings_screen_has_no_stage_model_items(screen_harness: _ScreenHarness) -> None:
-    # pyfltr: allow-comment 工程別モデルは期間配分の判断が選ぶため、設定画面に区分・engine-order・モデル候補の一覧を出さない。
+@pytest.mark.parametrize("width", [1280, 390])
+async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int) -> None:
+    monkeypatch.setattr(model_catalog, "cached", lambda engine: {"fixture": ["high"]} if engine == "agy" else None)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", "claude:sonnet/low")
     page = screen_harness.page
     expect = playwright.async_api.expect
+    await page.set_viewport_size({"width": width, "height": 844})
     await page.goto(screen_harness.base_url + "/settings")
-    await expect(page.locator('[data-setting="agents_concurrency"]')).to_have_count(1)
-    navigation = page.get_by_role("navigation", name="設定の分類")
-    await expect(navigation.get_by_role("button", name="工程別モデル", exact=True)).to_have_count(0)
-    for selector in ("#settings-group-models", '[data-setting$="_model"]', "[data-engine-order]", "[data-model-candidates]"):
-        await expect(page.locator(selector)).to_have_count(0)
+    if width == 390:
+        await page.locator("#settings-group-picker").select_option(label="工程別モデル")
+    else:
+        await page.get_by_role("button", name="工程別モデル", exact=True).click()
+    await expect(page.locator('[data-setting$="_models"]')).to_have_count(7)
+    review = page.locator('[data-setting="review_models"]')
+    await _open_setting(review)
+    await expect(review.locator(".settings-row-note")).to_contain_text("環境変数で上書き: claude:sonnet/low")
+    row = page.locator('[data-setting="write_models"]')
+    await _open_setting(row)
+    note = row.locator(".settings-row-note")
+    await expect(note).to_contain_text("期間配分の判断に任せる: agy:gemini-4-neon/medium")
+    await row.get_by_label("候補を追加").select_option("agy:fixture/high")
+    save = row.get_by_role("button", name="保存", exact=True)
+    await save.click()
+    clear = row.get_by_role("button", name="設定を削除")
+    await expect(clear).to_be_visible()
+    assert config_screen.saved_setting_value("write_models") == "agy:fixture/high"
+    await row.locator("textarea").fill("agy:missing")
+    await save.click()
+    await expect(note).to_contain_text("設定したモデルはこの環境で使えないため、判断の候補で起動")
+    await clear.click()
+    await save.click()
+    await expect(clear).to_be_hidden()
+    assert config_screen.saved_setting_value("write_models") == ""
+    assert "write_models" not in config_settings.load_config()
 
 
 @pytest.mark.cpu_limit(1.0, reason="実サーバーでの入力検証、保存後の実効値、再読み込み後の設定値を確認する。")

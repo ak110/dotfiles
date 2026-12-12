@@ -25,6 +25,27 @@ atk run-script cost-metrics -- --since 2026-10-05 --until 2026-10-19
 
 ## 工程別モデル
 
+### ホストごとに候補を上書きする
+
+普段はエージェントが期間配分を見直す。
+特定のモデルに限りたいときは、`atk serve`の「設定」→「工程別モデル」で工程を開き、対象ホストの「候補を追加」から試す順に選んで保存する。
+一覧にない候補はカンマ区切りで直接入力できる。
+「設定を削除」を押して保存すると、その工程を再び期間配分の判断に任せる。
+待機・取り置き・速度は引き続きエージェントが決める。
+
+実装の候補をこのホストだけ変更し、元に戻す例:
+
+```sh
+atk config set execute_models agy:gemini-4-hydrogen/medium,claude:sonnet/low
+atk config get execute_models
+atk config usage
+atk config set execute_models --clear
+```
+
+設定キーは`orchestrate_models`、`execute_models`、`review_models`、`review_fast_models`、`chores_models`、`chores_fast_models`、`write_models`。
+使えない候補は別のモデルに置き換えずに飛ばし、系列名はその系列の最新版に解決する。
+すべて使えなければ期間配分の判断に戻り、設定画面のその欄に理由が出る。
+
 ### 候補の決まり方と確認
 
 エージェントが工程ごとに使うモデルと、その候補の順序は、期間配分の判断が利用許可と製品別の週予算の範囲で選ぶ。
@@ -32,14 +53,16 @@ atk run-script cost-metrics -- --since 2026-10-05 --until 2026-10-19
 期間配分の判断は許可や予算を編集せず、許可していない接続・課金を有効にしない。
 process-loopがオーケストレーターを自動で選ぶときは、Codexの候補を最後に試す。
 
-現在の各工程の候補と出所は、`atk config usage`（`--json`では`stage_models`）か`atk serve`の利用枠画面で確認する。
+現在の各工程の候補と出所は、`atk config usage`（`--json`では`stage_models`）で確認する。
 `atk config get execute_model`のように工程のキーを指定すると、その工程の現在の候補列を返す。
 候補は次の順で決まる。
 
 1. 起動ごとの明示: 環境変数`AGENT_TOOLKIT_CONFIG_<工程のキーの大文字>`（例: `AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL`）を指定した起動では、その候補を使う。
    明示しても利用許可と予算は広がらない
-2. 期間配分の判断: 利用許可を変えた後の判断がある工程では、その判断の候補のうち許可内のものを使う
-3. 初回候補: 判断がまだない工程、利用許可を変えて判断が古くなった工程、判断の候補がすべて許可外の工程では、初回候補を使う
+2. 一時指定: `atk config temporary set execute_models agy:gemini-4-hydrogen/medium`などで設定し、`atk config temporary clear execute_models`で解除する
+3. ユーザー設定: 上書きした工程はそのホストで使える候補を指定順に試す
+4. 期間配分の判断: 利用許可を変えた後の判断がある工程では、その判断の候補のうち許可内のものを使う
+5. 初回候補: 判断がまだない工程、利用許可を変えて判断が古くなった工程、判断の候補がすべて許可外の工程では、初回候補を使う
 
 特定のモデルを使わせたいときは、委譲の依頼でそのモデルを指定する（手順は[ユーザー指定による上書き](../../agent-toolkit/skills/delegate/SKILL.md#ユーザー指定による上書き)を参照）。
 
@@ -89,12 +112,12 @@ process-loopがオーケストレーターを自動で選ぶときは、Codexの
 
 工程別モデルの7キー（`orchestrate_model`・`execute_model`・`review_model`・`review_fast_model`・`chores_model`・`chores_fast_model`・`write_model`）は設定項目ではなくなった。
 `atk config set`・`atk config temporary set`で指定すると、変更せずに終了コード2で確認先を案内する。
-`atk serve`の設定画面からも「工程別モデル」の区分を外した。
+設定するには旧キーの末尾に`s`を付ける（例: `execute_models`）。
 エンジン順を一括で切り替える`atk config engine-order`は廃止し、引数によらず設定を変えずに終了コード2で確認先を案内する。
 
 保存済みの候補列は消さなくてよい。
 移行の時に初回候補として一度だけ読み、判断ができた工程の候補には影響しない。
-以前の一時指定に工程別モデルのキーが残っていても、候補には使わない。
+以前の一時指定に単数形のキーが残っていても、候補には使わない。
 
 ### 推論強度（effort）の調整
 

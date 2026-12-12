@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import json
 import time
 from pathlib import Path
@@ -8,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from agent_toolkit._atk import config_usage, usage_control, usage_refresh
-from agent_toolkit._common import model_catalog, usage_allocation, usage_observation, usage_settings
+from agent_toolkit._common import model_catalog, unavailable_candidates, usage_allocation, usage_observation, usage_settings
 from agent_toolkit._testing.config_support import (
     _isolate_platformdirs,
     _isolate_serve_environment_fixture,
@@ -16,6 +17,7 @@ from agent_toolkit._testing.config_support import (
     _write_config,
     zero_credit_cap,
 )
+from agent_toolkit._testing.limit_policies import review_fields
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
 
@@ -150,6 +152,7 @@ def test_public_review_round_trip(tmp_path: Path, capsys, monkeypatch):
                     "claim": result["claim"],
                     "decision": {
                         "reason": "期限と精度を優先",
+                        **review_fields(),
                         "next_review_at": time.time() + 300,
                         "candidates": [candidate | changes],
                     },
@@ -191,7 +194,9 @@ def test_withdraw_budget_after_claim(tmp_path: Path):
     _write_config(tmp_path, {"codex_payg_weekly_budget_usd": "0"})
     source = tmp_path / "decision.json"
     source.write_text(
-        json.dumps({"claim": result["claim"], "decision": {"reason": "旧版", "next_review_at": time.time() + 60}})
+        json.dumps(
+            {"claim": result["claim"], "decision": {"reason": "旧版", **review_fields(), "next_review_at": time.time() + 60}}
+        )
     )
     with pytest.raises(ValueError, match="判断材料"):
         usage_control.review("commit", source)
@@ -228,6 +233,7 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
                 "claim": claim,
                 "decision": {
                     "reason": "精度を優先",
+                    **review_fields(),
                     "next_review_at": time.time() + 300,
                     "candidates": [candidate | {"payment": "subscription"}],
                 },
@@ -243,7 +249,17 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
         config_settings.MODEL_DEFAULTS["review_model"]
     )
     assert config.parse_unresolved_model_candidates("codex:explicit/low") == [("codex", "explicit", "low")]
-    # 工程別モデルは一時指定の対象外で、残っていても判断の候補を使う。  pyfltr: allow-comment
+    _write_config(tmp_path, values | {"codex_credits_provider": "", "execute_models": "codex:missing/high,agy:one,agy:two"})
+    assert config.resolve_model_candidates("execute") == [("agy", "one", "medium"), ("agy", "two", "medium")]
+    for model in ("one", "two"):
+        unavailable_candidates.record_unavailable_candidate(
+            "execute", "delegate", ("agy", model, "medium"), "rejected", now=datetime.datetime.now(datetime.UTC)
+        )
+        if model == "one":
+            assert config.resolve_model_candidates("execute") == [("agy", "two", "medium")]
+    assert config_resolution.stage_model_candidates("execute") == ("codex:fixture/high", "decision")
+    _write_config(tmp_path, values)
+    # 旧キーが一時指定に残っていても判断の候補を使う。  pyfltr: allow-comment
     monkeypatch.setattr(config_resolution, "temporary_settings", lambda: {"execute_model": "codex:temporary/low"})
     assert config.parse_unresolved_model_candidates("execute") == [("codex", "fixture", "high")]
     monkeypatch.setattr(config_resolution, "temporary_settings", dict)
@@ -429,6 +445,7 @@ def test_explicit_payg_choice_is_scoped_to_current_account_and_stage(tmp_path, m
     candidate = {"stage": "execute", "engine": "codex", "account": "fixture", "model": "fixture", "effort": "high"}
     decision = {
         "reason": "金曜修正の期限を優先し、週枠は月曜のリリースに残す",
+        **review_fields(),
         "next_review_at": time.time() + 300,
         "candidates": [candidate | {"payment": "payg"}, candidate | {"payment": "subscription"}],
     }
@@ -504,7 +521,12 @@ def test_deadline_change_coalesces_and_replaces_inflight_review(tmp_path, capsys
 
     def submit(ticket):
         source.write_text(
-            json.dumps({"claim": ticket, "decision": {"reason": "金曜修正を優先", "next_review_at": time.time() + 600}})
+            json.dumps(
+                {
+                    "claim": ticket,
+                    "decision": {"reason": "金曜修正を優先", **review_fields(), "next_review_at": time.time() + 600},
+                }
+            )
         )
         return usage_control.review("commit", source)
 
@@ -543,7 +565,7 @@ def test_review_compares_model_versions_and_reuses_plan(tmp_path, monkeypatch, c
         level = models[model][0]
         decision = {
             "reason": reason,
-            "concurrency": 2,
+            **review_fields(),
             "next_review_at": time.time() + 300,
             "candidates": [
                 dict(
@@ -592,7 +614,7 @@ def test_only_material_changes_reopen_regular_review(tmp_path, monkeypatch):
         assert claim and not usage_control.review("claim", None)["claim"]
         path = tmp_path / "decision.json"
         path.write_text(
-            json.dumps({"claim": claim, "decision": {"reason": "継続", "next_review_at": now + 1800, "concurrency": 2}})
+            json.dumps({"claim": claim, "decision": {"reason": "継続", **review_fields(), "next_review_at": now + 1800}})
         )
         usage_control.review("commit", path)
         assert not usage_control.review_due()
@@ -646,3 +668,24 @@ def test_codex_subscription_from_authenticated_refresh_before_first_launch(tmp_p
         assert codex_connection.provider_entries(role) == ((("subscription", "openai"),) if expected else ())
     _permit(tmp_path, {}, subscription="false")
     assert bool(codex_connection.provider_entries("delegate")) is expected
+
+
+def test_claim_exposes_only_connection_specific_available_models(tmp_path, monkeypatch):
+    from agent_toolkit._atk import config_stage_models
+    from agent_toolkit._common import unavailable_candidates
+
+    _seed()
+    _write_config(tmp_path, {"codex_payg_weekly_budget_usd": "100", "codex_payg_provider": "metered"})
+    scope = config_stage_models.connection_scope("codex", "payg")
+    monkeypatch.setattr(
+        model_catalog, "cached", lambda engine: {"new": None, "old": None} if engine == scope else {"new": None}
+    )
+    unavailable_candidates.record_unavailable_candidate(
+        "execute", "delegate", ("codex", "new", "high"), "modelRejected", scope=scope, now=datetime.datetime.now(datetime.UTC)
+    )
+    result = usage_control.review("claim", None)
+    rows = {row["connection"]: row for row in result["model_observations"] if row["engine"] == "codex"}
+    assert rows["payg"]["models"] == ["old"]
+    assert rows["payg"]["rejected_models"] == ["new"]
+    assert rows["subscription"]["models"] == ["new"]
+    assert rows["subscription"]["rejected_models"] == []

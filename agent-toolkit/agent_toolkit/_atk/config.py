@@ -418,7 +418,7 @@ def _reject_stage_model_key(key: str) -> None:
     """撤去した工程別モデルの設定を指定したら、移行の案内を示して終了2で終える。  pyfltr: allow-comment"""
     if key in _config_settings.MODEL_DEFAULTS:
         _outcome.report_failure(
-            f"{key}は設定できない。{_config_settings.STAGE_MODEL_GUIDANCE}",
+            f"{key}の代わりに{key}sを指定してください。{_config_settings.STAGE_MODEL_GUIDANCE}",
             next_action="`atk config usage`で現在の候補を確認する",
         )
         sys.exit(2)
@@ -432,10 +432,13 @@ def parse_stage_model_candidates(value: str) -> list[tuple[str, str, str]]:
     ]
 
 
-def parse_unresolved_model_candidates(model_type: str) -> list[tuple[str, str, str]]:
+def parse_unresolved_model_candidates(model_type: str, *, launch_kind: str | None = None) -> list[tuple[str, str, str]]:
     if model_type in _config_settings.MODEL_TYPES:
-        value, _origin = config_resolution.stage_model_candidates(model_type)
-        return parse_stage_model_candidates(value)
+        value, origin = config_resolution.stage_model_candidates(model_type, launch_kind=launch_kind)
+        candidates = parse_stage_model_candidates(value)
+        if model_type == "orchestrate" and launch_kind == "delegate" and origin not in {"user", "temporary"}:
+            candidates.sort(key=lambda candidate: candidate[0] == "codex")
+        return candidates
     try:
         return parse_stage_model_candidates(model_type)
     except ValueError as error:

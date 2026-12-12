@@ -17,6 +17,7 @@ from agent_toolkit._common import (
     private_notes,
     runtime_environment,
     storage_locations,
+    usage_settings,
     weekly_work,
 )
 from agent_toolkit._common import next_action as _next_action
@@ -25,7 +26,7 @@ lazy from agent_toolkit._atk import config_repositories, config_secret_readers
 
 CONFIG_FILENAME = "config.json"
 
-MODEL_TYPES = ("orchestrate", "execute", "review", "review_fast", "chores", "chores_fast", "write")
+MODEL_TYPES = usage_settings.MODEL_TYPES
 
 """工程ごとに直接解決するモデル候補列の種別。"""
 
@@ -49,11 +50,11 @@ Codexの系列は現在の品質の選好（SolよりAstra）を表す初回の�
 """
 
 STAGE_MODEL_GUIDANCE = (
-    "工程別モデルは期間配分の判断が許可・予算の範囲で選ぶ。"
-    "現在の候補と出所は`atk config usage`か`atk serve`の利用枠画面で確認し、"
-    "特定のモデルを使わせたいときは委譲の依頼でそのモデルを指定する"
+    "工程別モデルは通常、期間配分の判断が許可・予算の範囲で選ぶ。"
+    "候補と出所は`atk config usage`で確認し、上書きは`atk serve`の設定画面か"
+    "`atk config set <工程>_models <候補列>`（例: execute_models）で行う"
 )
-"""工程別モデルの設定・engine-orderを撤去した後に、旧操作を使ったユーザーへ示す移行の案内。  pyfltr: allow-comment"""
+
 
 # IDEのリモート開発拡張はLinux側の待受ポートをWindows側へ自動転送するため、Windowsでも同じ番号を
 # 未指定時の値にすると、Windowsでローカル実行したatk serveの待受ポートが転送先と衝突する。
@@ -134,10 +135,12 @@ MUTABLE_KEY_DEFAULTS = {
     "dotfiles_mode": "full",
     PROCESS_LOOP_SERVICE_SETTING: "false",
     **SERVE_KEY_DEFAULTS,
+    **dict.fromkeys(usage_settings.STAGE_MODEL_KEYS, ""),
 }
 
 # 同じprivate-notesを使う端末は共有を既定とし、端末ごとに残す設定だけを理由とともに列挙する。  # pyfltr: allow-comment
 HOST_SETTING_REASONS = {
+    **dict.fromkeys(usage_settings.STAGE_MODEL_KEYS, "端末とアカウントによって利用できるモデルが異なるため"),
     "ops_sources": "読み取れるサービスと操作の認可がホストごとに異なるため",
     "gemini_payg_weekly_budget_usd": "端末の請求先ごとに従量課金の上限を決めるため",
     "gemini_payg_account": "端末ごとに従量課金の請求先が異なるため",
@@ -477,6 +480,8 @@ _SETTING_DESCRIPTIONS = {
 
 
 def setting_format(key: str) -> str:
+    if key in usage_settings.STAGE_MODEL_KEYS:
+        return "<engine>:<model>[/<effort>]を試す順にカンマで区切る。空欄で期間配分の判断に任せる"
     if key in env_values.GEMINI_KEYS:
         return "空白を含まないキー1つ。空欄で削除"
     if key in env_values.SETTING_FILES:
@@ -509,6 +514,8 @@ def setting_description(key: str) -> str:
             "このホストだけで使う接続の環境変数。KEY・TOKEN・SECRET・PASSWORDを含む変数名の値は[REDACTED]と表示し、"
             "[REDACTED]のまま保存すると元の値を保つ。"
         )
+    if key in usage_settings.STAGE_MODEL_KEYS:
+        return _SETTING_DESCRIPTIONS[key.removesuffix("s")]
     return _SETTING_DESCRIPTIONS.get(key, key)
 
 
@@ -624,6 +631,9 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
         parse_ops_sources(value)
     elif key == "progress_report_argv":
         parse_progress_report_argv(value)
+    elif key in usage_settings.STAGE_MODEL_KEYS:
+        if value:
+            validate_mutable_setting(key.removesuffix("s"), value)
     elif key in MODEL_DEFAULTS:
         validate_stage_model_candidates(value)
         if key == "orchestrate_model" and any(candidate.startswith("opencode:") for candidate in value.split(",")):

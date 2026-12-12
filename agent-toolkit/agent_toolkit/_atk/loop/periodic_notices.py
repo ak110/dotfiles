@@ -1,3 +1,5 @@
+lazy from agent_toolkit._atk import usage_control
+
 NOTICES = {
     "dotfiles-update": (
         "自ホストのdotfilesの更新",
@@ -15,7 +17,13 @@ NOTICES = {
     "followup": ("追従一覧の確認", "巡回対象の姉妹以外で未確認の項目を数え、重複を除いて適用AWIを起こす"),
     "queue": (
         "キューの再判定",
-        "atk wi list --helpの登録全体の例で全候補を取り直し、先行の例外とレーン枠を含む配分はprocess-loopの「選定」に従う。"
-        "作業があればatk config usage --allocation claimで利用枠の見直しが必要か確かめ、claimがあるときだけ期間配分を更新する",
+        "atk wi list --helpの登録全体の例で全候補を取り直し、先行の例外とレーン枠を含む配分はprocess-loopの「選定」に従う",
     ),
 }
+
+
+def periodic_notice(key: str) -> tuple[str, str]:
+    title, action = NOTICES[key]
+    if key == "queue" and (notice := usage_control.review_notice()):
+        action += "。" + notice
+    return title, action

@@ -114,6 +114,8 @@ class AcpSession:
                         "session/set_config_option", {"sessionId": identifier, "configId": name, "value": value}
                     )
                 except AcpRequestError as error:
+                    if name == "model" and error.code == _INVALID_PARAMS:
+                        raise AcpRequestError("model_not_found", error.code) from error
                     if name == "mode" and error.code == _INVALID_PARAMS:
                         raise AutoModeRejected(str(error)) from error
                     raise

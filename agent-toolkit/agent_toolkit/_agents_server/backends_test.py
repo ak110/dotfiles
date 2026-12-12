@@ -47,7 +47,10 @@ async def test_backends_satisfy_protocol(tmp_path: pathlib.Path) -> None:
         created["codex"].unavailable_reason(_failed("codex", {"message": rejected}))
         == engine_availability.ENGINE_MODEL_REJECTED_REASON
     )
-    assert created["claude"].unavailable_reason(_failed("claude", {"message": rejected})) is None
+    assert (
+        created["claude"].unavailable_reason(_failed("claude", {"message": rejected}))
+        == engine_availability.ENGINE_MODEL_REJECTED_REASON
+    )
     assert created["agy"].unavailable_reason(_failed("agy", {"stderr": "boom"})) == "boom"
     assert (
         created["opencode"].unavailable_reason(_failed("opencode", {"stderr": "authentication failed"}))

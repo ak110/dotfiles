@@ -15,6 +15,7 @@ from agent_toolkit._agents_server import (
     codex_weekly_reserve,
     configured_model,
     engine_availability,
+    launch_models,
     launch_prompts,
     launch_requests,
     manager_start_lifecycle,
@@ -315,8 +316,10 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             startup_features.effective(launch_kind)
             await launch_requests.check_plugin_commands(cwd)
             role_document = startup_document or task_documents.launched_task_document(prompt)
+            models = launch_models.LaunchModels(model_type, explicit_role_model)
             candidates, excluded, preferred = await self._resolve_start_candidates(
                 model_type,
+                models=models,
                 launch_kind=launch_kind,
                 excluded_candidates=excluded_candidates,
             )
@@ -389,13 +392,16 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             pass_excluded = metered_excluded if payg_mode == "only" else regular_excluded
             if payg_mode == "all":
                 pass_excluded.update(recorded)
-            for candidate_index, candidate in enumerate(pass_candidates):
-                choice = None if explicit_role_model or connection_limit.current() is not None else (model_type, candidate)
-                with _config_resolution.payg_mode_scope("exclude" if payg_mode == "recorded" else payg_mode, choice):
+            mode = "exclude" if payg_mode == "recorded" else payg_mode
+            async for candidate_index, original, candidate, scope in models.attempts(
+                pass_candidates, mode, excluded, pass_excluded, self._backend
+            ):
+                choice = None if explicit_role_model or connection_limit.current() is not None else (model_type, original)
+                with _config_resolution.payg_mode_scope(mode, choice):
                     if candidate == last_candidate and uncertain_start:
                         continue
-                    if candidate in pass_excluded:
-                        continue
+                    if original == preferred and original not in excluded:
+                        preferred = candidate
                     has_more = candidate_index + 1 < len(pass_candidates) or pass_index + 1 < len(passes)
                     async with _confirm_prelaunch_failure(confirmed=not uncertain_start and unavailable_session is None):
                         engine, model, effort = candidate
@@ -508,6 +514,9 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             raise
                         uncertain_start = True
                         reason = str(exc) or type(exc).__name__
+                        if engine == "agy" and engine_availability.model_rejection({"message": reason}):
+                            reason = engine_availability.ENGINE_MODEL_REJECTED_REASON
+                            await run_file_operation(launch_models.record_rejection, model_type, launch_kind, candidate, scope)
                         excluded[candidate] = reason
                         pass_excluded.add(candidate)
                         if isinstance(exc, ActionableError):

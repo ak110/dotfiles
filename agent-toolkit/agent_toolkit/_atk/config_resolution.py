@@ -9,7 +9,7 @@ import sqlite3
 import time
 from collections.abc import Generator, Mapping
 
-from agent_toolkit._atk import config_settings, payg_peers, payg_remote
+from agent_toolkit._atk import candidate_exclusions, config_settings, config_stage_models, payg_peers, payg_remote
 from agent_toolkit._common import (
     antigravity_cli,
     codex_fast_mode,
@@ -18,6 +18,7 @@ from agent_toolkit._common import (
     payg_budget,
     payg_spending,
     runtime_environment,
+    unavailable_candidates,
     usage_allocation,
     usage_forecast,
     usage_observation,
@@ -234,7 +235,13 @@ def connections_managed(engine: str) -> bool:
     return "subscription" not in allocation_kinds(engine)
 
 
-STAGE_ORIGINS = {"explicit": "環境変数", "decision": "期間配分の判断", "initial": "初回候補"}
+STAGE_ORIGINS = {
+    "explicit": "環境変数",
+    "temporary": "一時指定",
+    "user": "ユーザー設定",
+    "decision": "期間配分の判断",
+    "initial": "初回候補",
+}
 """工程の候補列の出所と表示名。  pyfltr: allow-comment"""
 
 
@@ -364,12 +371,49 @@ def initial_stage_candidates(snapshot: usage_allocation.Snapshot | None, stage: 
     return _legacy_stage_candidates(key) or config_settings.MODEL_DEFAULTS[key]
 
 
-def stage_model_candidates(stage: str) -> tuple[str, str]:
-    """工程の候補列（設定値の書式）と出所（`STAGE_ORIGINS`のキー）を返す。  pyfltr: allow-comment
+def _usable_user_candidates(stage: str, value: str, launch_kind: str | None) -> str:
+    """明示した候補は置換せず、許可された接続のいずれかで使えるものを残す。 pyfltr: allow-comment"""
+    recorded = unavailable_candidates.load_unavailable_candidates(
+        stage,
+        launch_kind or ("write" if stage == "write" else "delegate"),
+        now=datetime.datetime.now(datetime.UTC),
+        include_scoped=False,
+    )
+    role = "orchestrate" if stage == "orchestrate" else "delegate"
+    usable = []
+    for raw in value.split(","):
+        engine, model, effort = config_stage_models.parse_stage_model(raw)
+        kinds = connection_order(engine, role, payg_mode="all") if engine in CREDITS_CONNECTION_KEYS else ("subscription",)
+        for kind in kinds:
+            if kind == "subscription" and engine in CREDITS_CONNECTION_KEYS and not subscription_covers_model(engine, model):
+                continue
+            if kind == "payg" and not config_stage_models.reference(engine, kind):
+                continue
+            scope = config_stage_models.connection_scope(engine, kind)
+            rejected = unavailable_candidates.rejected_models(scope)
+            catalog = config_stage_models.connection_catalog(engine, kind, fetch=False)
+            resolved = model
+            if catalog is not None:
+                if engine == "codex" and model in codex_models.FAMILIES:
+                    try:
+                        resolved = codex_models.latest_model(
+                            model, [{"model": name} for name in catalog if name not in rejected]
+                        )
+                    except ValueError:
+                        continue
+                levels = catalog.get(resolved)
+                if resolved not in catalog or (levels and (effort or "medium") not in levels):
+                    continue
+            reason = recorded.get((engine, resolved, effort or "medium"))
+            if resolved in rejected or (reason and candidate_exclusions.excludes_recorded(engine, reason)):
+                continue
+            usable.append(raw)
+            break
+    return ",".join(usable)
 
-    起動の環境変数でユーザーが候補を明示した工程はそれを使い、次に許可の版が一致する期間配分の判断、
-    判断がない工程と判断の候補がすべて許可外の工程は初回候補を使う。
-    """
+
+def stage_model_candidates(stage: str, *, launch_kind: str | None = None) -> tuple[str, str]:
+    """環境変数、一時指定、端末の上書き、期間配分の判断、初回候補の順で候補列と出所を返す。  pyfltr: allow-comment"""
     key = f"{stage}_model"
     if key not in config_settings.MODEL_DEFAULTS:
         raise KeyError(stage)
@@ -383,6 +427,15 @@ def stage_model_candidates(stage: str) -> tuple[str, str]:
                 next_action=f"環境変数{env_name}を受理可能書式の値へ直すか解除して再実行する",
             ) from error
         return explicit, "explicit"
+    setting = f"{key}s"
+    temporary = temporary_settings()
+    if value := resolve_mutable_setting(setting, temporary=temporary):
+        if runtime_environment.environment().get(config_settings.config_env_name(setting)):
+            return value, "explicit"
+        if setting in temporary:
+            return value, "temporary"
+        if usable := _usable_user_candidates(stage, value, launch_kind):
+            return usable, "user"
     snapshot = _allocation_snapshot()
     if allocated := _allocated_stage_candidates(snapshot, stage):
         return allocated, "decision"

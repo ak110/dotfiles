@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import datetime
 import json
+import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -79,6 +80,24 @@ def rejected_parameter(error: Mapping[str, Any]) -> str | None:
     body = payload.get("error") if isinstance(payload, dict) else None
     param = body.get("param") if isinstance(body, dict) else None
     return param if isinstance(param, str) else None
+
+
+def model_rejection(error: Mapping[str, Any]) -> str | None:
+    if error.get("apiErrorStatus") not in (None, 400, 404) or waits_for_usage_limit(error):
+        return None
+    if rejected_parameter(error) == "model":
+        return ENGINE_MODEL_REJECTED_REASON
+    for field in ("message", "stderr"):
+        message = str(error.get(field) or "")
+        if re.search(
+            r"\b(?:model_not_found|(?:unknown|invalid|unsupported) model(?: ID)?(?:[: ]|$)|"
+            r"models?[/ :]+[\w.\[\]-]+ (?:is )?(?:not found|not supported|does not exist)|"
+            r"not_found_error.{0,80}model:\s*[\w-]+)",
+            message,
+            re.I,
+        ):
+            return ENGINE_MODEL_REJECTED_REASON
+    return None
 
 
 def unavailable_reason(

@@ -262,14 +262,15 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
 ### 利用枠の配分
 
 ユーザーが決めるのは接続、支払い区分の許可、製品ごとの週予算、Codexのリセット権の自動消費許可である。
-許可の内側のモデル・effort・速度・支払い順・取り置きと見直し時機は、作業中の会話が期間全体の成果で決める。
+許可の内側のモデル・effort・速度・支払い順・取り置きと見直し時機は、見直し担当が期間全体の成果で決める。
 設定の書き換えや承認の申請は行わない。
 
-1. SessionStartの案内、巡回の30分点検、重要な締切や優先度の変更、実際の拒否が契機である。
-   仕事がなければ見送り、活動時に`atk config usage --allocation claim`を実行する。
+1. agents_serverは委譲の受付時に見直しが必要なら、元の委譲を待たせずに`allocation-review`を起動する。
+   同じ環境では30分に1回までとし、他の担当は重ねて起動しない。
+   見直し担当は`atk config allocation claim`で所有を取る。
+   初回は利用許可も記録する。
    締切・優先度・消費見込みを変えたときは`--work-revision <対象WIと変更の版>`を添え、同じ変更には同じ値を使う。
    `claim`がなければ現行判断を使う。
-   見直し専用の会話は起動しない。
 2. 所有を得たら、環境ごとに進行中と新着のWI、指示、リリースの予定、直近の実績と`snapshot`・`demand`を比べる。
    製品・契約・席と窓ごとの残量、回復、権利の期限、モデル版、手動と自動の消費を照合する。
    dotfilesの`docs/development/design-usage-vendor-rules.md`を参照できるときは実アカウント表示と比べ、未確認の回復や特典を当てにしない。
@@ -291,8 +292,10 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
    - 期限の近いクレジットは有益な仕事に回す。
      重要な修正の締切や他の仕事への影響から従量が有利なら、他の枠が残っていても第一候補にできる。
      残額は製品ごとに見て、共有時は代表で確認できた範囲だけを使う。
-4. `submission_schema`に従い、受け取った`claim`と`decision`をJSONで保存し、`atk config usage --allocation commit --decision-file <ファイル>`で反映する。
-   工程別の`candidates`は適用順とし、`limits`のClaudeの待機は`always`とする。
+4. `submission_schema`に従い、受け取った`claim`と`decision`をJSONで保存し、`atk config allocation commit --decision-file <ファイル>`で反映する。
+   工程別の`candidates`は適用順にする。
+   `limits`にClaudeとCodexの待機と取り置きを、`concurrency`に並行数を毎回指定する。
+   Claudeの待機は`always`とする。
    `reason`にはどの観測・締切から何を優先し何を見送ったかを書く。
    `next_review_at`は次の回復・失効・締切と30分後の早い方にする。
    版が変われば取り直し、古い判断を再送しない。
