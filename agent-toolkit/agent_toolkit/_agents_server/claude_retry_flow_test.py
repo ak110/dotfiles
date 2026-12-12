@@ -22,6 +22,7 @@ from agent_toolkit._common import host_homes
 from agent_toolkit._testing import late_descendant, limit_policies
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
+    FakeBackend,
     ResultMessage,
     configure_claude_payg,
     install_backend,
@@ -225,6 +226,8 @@ async def test_long_five_hour_retry_waits_after_credit_shortage(tmp_path, monkey
         claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: next(clients)) as backend,
     ):
         install_backend(owner, "claude", backend)
+        if model_type == "review":
+            install_backend(owner, "codex", FakeBackend(owner.sessions, "codex"))
         started = await owner.start(model_type, "作業を継続する", str(tmp_path))
         await owner.activate_async()
         session_id = started["session_id"]

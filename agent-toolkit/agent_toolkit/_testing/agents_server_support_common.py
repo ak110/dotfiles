@@ -140,6 +140,18 @@ class FakeBackend:
                 ("gpt-6-luna", ("medium", "xhigh")),
                 ("gpt-5.6-terra", ("medium", "high")),
                 ("gpt-6-astra", ("medium", "high")),
+                ("before", ("medium",)),
+                ("after", ("medium",)),
+                ("configured", ("low", "medium", "high")),
+                ("configured-a", ("high",)),
+                ("configured-b", ("high",)),
+                ("original", ("high",)),
+                ("explicit", ("high",)),
+                ("drafting", ("medium",)),
+                ("revised-drafting", ("high",)),
+                ("implementation", ("high",)),
+                ("wi-owner", ("high",)),
+                ("gpt-test", ("medium",)),
             )
         ]
 
