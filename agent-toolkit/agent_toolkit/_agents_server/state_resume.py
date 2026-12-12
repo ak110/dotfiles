@@ -183,6 +183,7 @@ class SessionResumeState:
     codex_subscription_provider: str | None = None
     codex_state_provider: str | None = None
     claude_api_env_file: str | None = None
+    gemini_connection: str | None = None
     claude_connection: str | None = None
     claude_role: str | None = None
     model_type: str | None = None
@@ -247,6 +248,7 @@ class SessionResumeState:
             codex_subscription_provider=session.codex_subscription_provider,
             codex_state_provider=session.codex_state_provider,
             claude_api_env_file=session.claude_api_env_file,
+            gemini_connection=session.gemini_connection,
             claude_connection=session.claude_connection,
             claude_role=session.claude_role,
             status=session.status,

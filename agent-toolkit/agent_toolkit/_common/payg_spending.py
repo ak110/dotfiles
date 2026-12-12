@@ -348,7 +348,7 @@ class Spending:
                 or resolution.inferred_terminal
                 or info is None
                 or info.status != "completed"
-                or info.engine != engine
+                or info.engine != ("agy" if engine == "gemini" else engine)
                 or turn not in {str(info.turn_seq), f"turn-{info.turn_seq}", info.turn_id}
             ):
                 return None

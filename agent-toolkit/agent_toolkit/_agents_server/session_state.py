@@ -37,6 +37,7 @@ class SessionState:
     codex_attempted_provider_ids: set[str] = dataclasses.field(default_factory=set, repr=False)
     claude_api_env_file: str | None = None
     claude_credit_source: api_credits.CreditSource | None = dataclasses.field(default=None, repr=False)
+    gemini_connection: str | None = None
     claude_connection: str | None = None
     claude_role: str | None = None
     claude_connection_diagnostics: tuple[str, ...] = ()

@@ -64,9 +64,26 @@ process-loopがオーケストレーターを自動で選ぶときは、Codexの
   見つからなければ次の候補へ進む（改変しない`agy`のsubagent・headless利用は[Antigravityの追加規約](https://antigravity.google/terms)の6条が認めていることを2026年12月1日に確認）
 - OpenCodeを使う前提: 導入とprovider定義は[OpenCodeの委譲先](dotfiles-settings.md#opencodeの委譲先)を参照
 
-現在の`atk`が管理するAPI接続には、Google Cloudの付与クレジットだけを使うものはない。
-付与分だけを使う目的でGemini APIキーを登録したり、入金したりする必要はない。
-すでに利用を許可している`agy`のサブスクリプション接続は、そのまま使える。
+### agyでGemini APIを使う
+
+1. [Google Developer Program](https://developers.google.com/profile/help/faq)の特典を有効にし、請求先に適用する。
+2. その請求先を[前払い（Prepay）](https://aistudio.google.com/docs/billing)にして少額（最低5ドル）を入金し、自動チャージを無効にする。
+   後払いや請求書払いのキーは登録しない。
+   `atk`は請求方式を判別できないため、実費が上限なく発生する。
+3. その請求先のプロジェクトでAI Studioのキーを作り、1つの環境だけで、設定画面の「接続・資格情報」にある`gemini_credits_api_key`へ登録する。
+   登録を前払いの条件への同意とみなし、特典を使い始める。
+4. 残高が尽きて止まったら入金する。
+   次の定期点検後に利用を再開する。
+
+特典が尽きると前払い残高が減る。
+残高が尽きる直前の約10分間は、同時に1担当までの利用で残高を超えることがあり、超過分は次の入金から差し引かれる。
+利用をやめるには、キーの欄を空にして保存する。
+
+従量課金は別のキーを`gemini_payg_api_key`に登録し、`gemini_payg_weekly_budget_usd`で週予算を指定する（既定は0、無制限は`unlimited`）。
+同じ請求先の複数端末では`gemini_payg_account`に同じ名前を設定して使用額を合算する。
+特典と前払い分は週予算に含めない。
+モデルの単価や`agy`の使用量を確認できないときは、従量課金を使わず、利用枠画面の週予算欄に理由を表示する。
+通常のサブスクリプションはそのまま使える。
 
 ### 以前の工程別モデル設定からの移行
 
@@ -142,7 +159,7 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
 | `claude_subscription_permitted`・`codex_subscription_permitted` | 初期値`inherit`（アカウント別）。`inherit`は使う。`false`にすると、接続の設定によらずサブスクリプションで新規起動・再開しない |
 | `claude_credits_permitted`・`codex_credits_permitted` | 初期値`inherit`（アカウント別）。`inherit`は、移行時（最初の配分の見直し）にそのアカウントで`claude_credits_env`・`codex_credits_provider`を設定済みだった場合だけ使う。移行後に設定した接続や識別できないアカウントでは使わないため、使うときは`true`にする |
 | `codex_auto_reset` | 初期値`false`（アカウント別）。ONのアカウントではCodexの週次枠を取り置かず、週次の利用上限に届いたときにリセット権を1回自動で使う（在庫が0・未取得でもONを保存できる） |
-| `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値`0`（不使用）。正の数値または`unlimited`を指定 |
+| `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`・`gemini_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値`0`（不使用）。正の数値または`unlimited`を指定 |
 | `account_settings` | アカウント別設定を持つ共有表。直接書かず`atk config set --account`または利用枠画面から変更する |
 | `claude_code_mode` | 初期値`true`。対話Claude CodeでCode Modeを有効にするか（仕事環境で無効にする場合は`false`） |
 

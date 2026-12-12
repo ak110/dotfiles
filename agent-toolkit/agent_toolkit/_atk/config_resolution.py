@@ -11,6 +11,7 @@ from collections.abc import Generator, Mapping
 
 from agent_toolkit._atk import config_settings, payg_peers, payg_remote
 from agent_toolkit._common import (
+    antigravity_cli,
     codex_fast_mode,
     codex_models,
     env_values,
@@ -336,7 +337,7 @@ def _matching_choices(
     saved: usage_allocation.SavedDecision, stage: str, candidate: ModelCandidate
 ) -> tuple[usage_allocation.Candidate, ...]:
     engine, model, effort = candidate
-    account = current_account(engine)
+    account = f"agy:{antigravity_cli.USAGE_ACCOUNT}" if engine == "agy" else current_account(engine)
     return tuple(
         choice
         for choice in saved.decision.candidates
@@ -487,6 +488,12 @@ def _decided_payments(engine: str) -> tuple[str, ...]:
     if snapshot is None or saved is None or saved.revisions.permission != snapshot.revisions.permission:
         return ()
     return tuple(choice.payment.value for choice in _matching_choices(saved, *launch))
+
+
+def agy_payment() -> str:
+    """明示指定や初回候補にはAPI接続を足さず、配分が選んだ接続だけを使う。 pyfltr: allow-comment"""
+    payments = _decided_payments("agy")
+    return payments[0] if payments else "subscription"
 
 
 def _apply_decided_payments(engine: str, order: tuple[str, ...]) -> tuple[str, ...]:
@@ -685,6 +692,6 @@ def resolve_mutable_setting(
             if env_value
             else f"`atk config set {key} <VALUE>`で受理可能書式の値へ直して再実行する"
         )
-        displayed = "[REDACTED]" if key in env_values.SETTING_FILES or key == env_values.GEMINI_KEY_SETTING else value
+        displayed = "[REDACTED]" if key in env_values.SETTING_FILES or key in env_values.GEMINI_KEYS else value
         raise ActionableError(f"{source}の値が不正です（値: {displayed}）。{error}", next_action=next_action) from error
     return config_settings.normalize_setting(key, value)

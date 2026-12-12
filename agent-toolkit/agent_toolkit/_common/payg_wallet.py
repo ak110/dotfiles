@@ -23,7 +23,7 @@ class _Record(pydantic.BaseModel):
 
 class Wallet(_Record):
     environment: Identifier
-    engine: Literal["claude", "codex"]
+    engine: Literal["claude", "codex", "gemini"]
     account: str
 
     @pydantic.field_validator("account")

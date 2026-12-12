@@ -116,6 +116,8 @@ def _refresh_claude_quota(role: str) -> bool:
 
 def check_antigravity_quota(model: str | None) -> None:
     """agyの観測で`model`の系統の枠が尽きていれば、起動せずに解除の時刻まで候補を外す。  pyfltr: allow-comment"""
+    if _config_resolution.agy_payment() != "subscription":
+        return
     now = datetime.datetime.now(datetime.UTC)
     resets_at = _usage_refresh.antigravity_exhausted_until(model, now=now.timestamp())
     if resets_at is None:

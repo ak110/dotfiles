@@ -19,7 +19,7 @@ from agent_toolkit._agents_server.launch_prompts import (
     launch_prompt,
     python_runtime_instructions,
 )
-from agent_toolkit._agents_server.session_errors import ActionableRuntimeError, SessionOwnerGoneError
+from agent_toolkit._agents_server.session_errors import ActionableRuntimeError, DelegateBackendError, SessionOwnerGoneError
 from agent_toolkit._agents_server.state import START_AVAILABILITY_TIMEOUT, LaunchKind, SessionState
 from agent_toolkit._common import antigravity_cli, host_homes
 from agent_toolkit._common.message_format import auto_message
@@ -211,6 +211,10 @@ class AntigravityManager(CliTurnManager):
         if payload.get("method") == "session/update":
             await self._update(session, payload.get("params"))
         elif isinstance(body := payload.get("result"), dict):
+            if session.gemini_connection and session.agent_message.lstrip("⚠ \n").startswith(
+                ("HTTP 402", "402 Payment Required")
+            ):
+                raise DelegateBackendError("Gemini API: HTTP 402")
             usage = body.get("usage")
             if session.context_tokens is None and isinstance(usage, dict):
                 context_usage.record_context_usage(session, usage.get("totalTokens"), session.context_window)

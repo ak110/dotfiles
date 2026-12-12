@@ -13,6 +13,7 @@ from typing import Any
 
 from agent_toolkit._agents_server import (
     engine_availability,
+    gemini,
     launch_requests,
     result_contract,
     result_projection,
@@ -429,6 +430,19 @@ class CliTurnManager:
                             shared_roots.write_host_alias, root_session_id, writer_session_id, session.session_id
                         )
                 command = await self.prepare_command(prompt, model, effort, conversation_id, environment)
+                connection = None
+                if self.ENGINE == "agy":
+                    connection = await run_file_operation(
+                        gemini.acquire,
+                        resources,
+                        model,
+                        conversation_id,
+                        session.gemini_connection if session else None,
+                        turn_seq,
+                    )
+                if connection:
+                    environment["GEMINI_API_KEY"] = connection.key
+                    command.extend(["--settings", '{"modelProvider":"gemini"}'])
                 try:
                     process = await asyncio.create_subprocess_exec(
                         *command,
@@ -450,6 +464,8 @@ class CliTurnManager:
                 events = self.events(process, cwd, prompt, model, effort, conversation_id, launch_kind)
                 resources.push_async_callback(events.aclose)
                 async for payload in events:
+                    if connection and (identifier := self.event_session_id(payload)):
+                        await run_file_operation(connection.bind, identifier)
                     if self.INTERACTIVE_STDIO and session is not None and not initialized.done():
                         if self.event_session_id(payload) != session.session_id:
                             raise session_errors.DelegateBackendError(f"{self.NAME} returned an unexpected session_id")
@@ -467,6 +483,8 @@ class CliTurnManager:
                             turn_seq=turn_seq,
                             conversation_id=conversation_id,
                         )
+                        if connection:
+                            session.gemini_connection = connection.kind
                         if root_session_id is not None and writer_session_id is not None:
                             await run_file_operation(
                                 shared_roots.write_host_alias, root_session_id, writer_session_id, session.session_id
@@ -501,6 +519,8 @@ class CliTurnManager:
                         finalized = await self.process_event(session, payload) or finalized
                 stderr_text = await _read_stderr(process)
                 await process.wait()
+                if connection:
+                    stderr_text = stderr_text.replace(connection.key, "[REDACTED]")
                 if session is None:
                     raise session_errors.DelegateBackendError(f"{self.NAME} ended before the init event: stderr={stderr_text}")
                 self.finish_process(session, process.returncode, stderr_text, finalized)

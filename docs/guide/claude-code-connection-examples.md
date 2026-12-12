@@ -62,7 +62,7 @@ atk config set codex_payg_weekly_budget_usd unlimited
 
 ## 複数端末で同じ従量課金アカウントを合算する
 
-複数の端末で同じ従量課金アカウントを使う場合は、各端末で`claude_payg_account`・`codex_payg_account`に同じ名前を設定する。
+複数の端末で同じ従量課金アカウントを使う場合は、各端末で製品ごとの設定（`claude_payg_account`・`codex_payg_account`・`gemini_payg_account`）に同じ名前を設定する。
 `remote_hosts`に登録した同名端末の今週の使用額を合算し、各端末の週次上限のうち最小の値と比較して利用枠画面にも1行で表示する。
 
 - 週次上限が異なる端末がある場合: 画面とCLIに「設定不一致」と各端末の値を表示する

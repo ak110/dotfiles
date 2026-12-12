@@ -19,6 +19,7 @@ from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk.config_resolution import current_account, payg_budget_status, resolve_mutable_setting
 from agent_toolkit._common import (
     env_values,
+    payg_budget,
     runtime_environment,
     usage_observation,
     usage_settings,
@@ -88,6 +89,11 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
             "shared_sync": shared_key and shared_sync,
             "description": description,
             **(
+                {"migration": env_values.GEMINI_MIGRATION}
+                if key == "gemini_credits_api_key" and local.get("gemini_api_key")
+                else {}
+            ),
+            **(
                 {
                     "environment": True,
                     "storage": str(config_env.path()),
@@ -97,7 +103,7 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
             ),
             "format": _config_settings.setting_format(key),
             "choices": _config_settings.SETTING_CHOICES.get(key),
-            **({"secret": True} if key == env_values.GEMINI_KEY_SETTING else {}),
+            **({"secret": True} if key in env_values.GEMINI_KEYS else {}),
             "array": key in _config_settings.ARRAY_KEYS,
             "temporary": temporary_key_available(key),
             "host_reason": _config_settings.HOST_SETTING_REASONS.get(key),
@@ -118,7 +124,7 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
         "payg_protocol": 1,
         "payg_budget": {
             engine: payg_budget_status(engine, include_usage_when_disabled=True, include_peers=False).to_json()
-            for engine in ("claude", "codex")
+            for engine in payg_budget.ENGINES
         },
         "provider_warnings": codex_provider_check.provider_warnings(
             {

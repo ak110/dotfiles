@@ -328,7 +328,9 @@ def test_usage_output_includes_payg_weekly_budget_in_text_and_json(
 ) -> None:
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "25")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
-    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda engine, **_kwargs: {"claude": 7.5, "codex": 3.0}[engine])
+    monkeypatch.setattr(
+        payg_budget, "weekly_payg_spend_usd", lambda engine, **_kwargs: {"claude": 7.5, "codex": 3.0, "gemini": 0.0}[engine]
+    )
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
     assert _main(tmp_path, "config", "usage") == 0
     lines = capsys.readouterr().out.splitlines()
@@ -338,6 +340,7 @@ def test_usage_output_includes_payg_weekly_budget_in_text_and_json(
 
     assert _main(tmp_path, "config", "usage", "--json") == 0
     payload = json.loads(capsys.readouterr().out)
+    assert "モデル単価" in payload["payg_budget"]["gemini"]["reason"]
     claude = payload["payg_budget"]["claude"]
     assert (claude["budget_usd"], claude["used_usd"], claude["remaining_usd"], claude["allowed"]) == (25.0, 7.5, 17.5, True)
     codex = payload["payg_budget"]["codex"]
@@ -683,7 +686,12 @@ def test_serve_usage_snapshot_leaves_agy_to_its_direct_display(monkeypatch) -> N
 
 
 def test_old_host_temporary_values_never_reactivate(tmp_path, capsys):
-    allowed = {"claude_code_mode": "false", "claude_payg_weekly_budget_usd": "0", "codex_payg_weekly_budget_usd": "1"}
+    allowed = {
+        "claude_code_mode": "false",
+        "claude_payg_weekly_budget_usd": "0",
+        "codex_payg_weekly_budget_usd": "1",
+        "gemini_payg_weekly_budget_usd": "2",
+    }
     retired = {
         **dict.fromkeys(
             (

@@ -40,8 +40,8 @@ async def _tick(client, source: str, host: str = "") -> None:
 async def test_display_payg_budget_keeps_disabled_spend_and_jst_rollover(usage_client, monkeypatch: pytest.MonkeyPatch) -> None:
     one_second_before = datetime.datetime(2026, 11, 29, 14, 59, 59, tzinfo=datetime.UTC)
     current = one_second_before
-    raw = {"claude": "20", "codex": "unlimited"}
-    usage = {"claude": 7.5, "codex": 3.25}
+    raw = {"claude": "20", "codex": "unlimited", "gemini": "10"}
+    usage = {"claude": 7.5, "codex": 3.25, "gemini": 1.5}
 
     def snapshot(
         engine: str, *, include_usage_when_disabled: bool = False, include_peers: bool = True
@@ -68,6 +68,7 @@ async def test_display_payg_budget_keeps_disabled_spend_and_jst_rollover(usage_c
         "account": "",
         "peers": [],
     }
+    assert displays["gemini"]["used_usd"] == 1.5
     assert displays["codex"]["used_usd"] == 3.25
     assert displays["codex"]["unlimited"] and displays["codex"]["remaining_usd"] is None
     raw["claude"] = "0"

@@ -60,7 +60,12 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
                 "session_review_auto_start",
             ],
         ),
-        ("接続・資格情報", "connections", ["claude_credits_env", "codex_payg_provider"]),
+        (
+            "接続・資格情報",
+            "connections",
+            ["claude_credits_env", "codex_payg_provider", "gemini_credits_api_key", "gemini_payg_api_key"],
+        ),
+        ("利用枠", "usage", ["gemini_payg_account", "gemini_payg_weekly_budget_usd"]),
         ("環境", "other", ["agents_concurrency"]),
     ):
         if mobile:
@@ -69,7 +74,7 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
             await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name=title, exact=True).click()
         for key in keys:
             await expect(page.locator(f'#settings-group-{group} [data-setting="{key}"]')).to_be_visible()
-    await expect(page.locator('[data-setting$="_payg_weekly_budget_usd"]')).to_have_count(0)
+    await expect(page.locator('[data-setting$="_payg_weekly_budget_usd"]')).to_have_count(1)
     await expect(page.locator('[data-setting$="_model"]')).to_have_count(0)
     await page.locator("#settings-search").fill("weekly_research_x")
     rows = page.locator("[data-setting]:visible")
@@ -109,7 +114,7 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
             "progress_report_minutes",
             "account_settings",
         }
-        - config_settings.PAYG_BUDGET_KEYS
+        - {"claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd"}
         - config_settings.ACCOUNT_SETTING_ENGINE.keys()
     )
     rows = page.locator("[data-setting]")

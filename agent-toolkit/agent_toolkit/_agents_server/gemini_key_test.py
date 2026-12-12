@@ -1,25 +1,30 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import datetime
+import itertools
 import json
 import os
 import stat
 import sys
+import time
 from pathlib import Path
 
 import pytest
 import quart
 
-from agent_toolkit._agents_server import antigravity
-from agent_toolkit._atk import config_approvals, config_settings, usage_control
+from agent_toolkit._agents_server import antigravity, gemini, manager_start
+from agent_toolkit._atk import config_resolution, config_settings, usage_control
 from agent_toolkit._atk.serve import settings_routes, shell_routes
 from agent_toolkit._atk.serve.config import ServeConfig
-from agent_toolkit._common import env_values
+from agent_toolkit._common import env_values, model_catalog, model_pricing, payg_budget, session_registry, storage_locations
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _isolate_serve_environment_fixture, _main
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
 
-_KEY = "gemini_api_key"
+_KEY = "gemini_credits_api_key"
+_MODEL = "gemini-test"
 
 
 @pytest.mark.asyncio
@@ -30,7 +35,7 @@ async def test_key_changes_are_local_and_never_shown(tmp_path: Path, capsys, mon
     monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ())
     first, second = "dummy-for-cli", "dummy-for-settings"
     assert _KEY not in config_settings.SHARED_SETTING_KEYS
-    assert not usage_control.projection()["google_benefit"]["key_registered"]
+    assert "google_benefit" not in usage_control.projection()
     await app.startup()
     try:
         client = app.test_client()
@@ -56,14 +61,14 @@ async def test_key_changes_are_local_and_never_shown(tmp_path: Path, capsys, mon
         out, err = capsys.readouterr()
         assert env_values.MASK in out
         assert not any(secret in out + err for secret in (first, second))
-        assert usage_control.projection()["google_benefit"]["key_registered"]
+        assert env_values.GEMINI_NOTICE in err
         await save("", 200)
         assert not config_settings.load_config().get(_KEY)
         assert _main(tmp_path, "config", "get", _KEY) == 0
         assert not capsys.readouterr().out.strip()
         await save(first, 200)
         assert _main(tmp_path, "config", "set", _KEY, "--clear") == 0
-        assert not usage_control.projection()["google_benefit"]["key_registered"]
+        assert "google_benefit" not in usage_control.projection()
     finally:
         await app.shutdown()
 
@@ -73,10 +78,15 @@ import json
 import os
 import sys
 
+import time
+identifier = "conv-google-" + str(os.getpid())
 billing = json.loads({billing!r})
 keys = sorted(name for name in os.environ if name.upper() in {{"GEMINI_API_KEY", "GOOGLE_API_KEY"}})
 api = bool(keys) or "--settings" in sys.argv
 charge = {{"api": api, "keys": keys}}
+if api:
+    assert json.loads(sys.argv[sys.argv.index("--settings")+1]) == {{"modelProvider":"gemini"}}
+    assert os.environ["GEMINI_API_KEY"] == billing["expected"]
 if api:
     mode = billing["mode"]
     if mode is None or billing["account"] != billing["benefit_account"]:
@@ -97,58 +107,201 @@ for line in sys.stdin:
         case "initialize":
             emit(id=message["id"], result={{"protocolVersion": 1}})
         case "session/new":
-            emit(id=message["id"], result={{"sessionId": "conv-google"}})
+            emit(id=message["id"], result={{"sessionId": identifier}})
         case "session/set_config_option":
             emit(id=message["id"], result={{}})
         case "session/prompt":
+            while os.path.isfile({ledger!r}+".hold"):
+                time.sleep(0.01)
+            if api and billing["mode"]=="prepay" and billing["purchased"]==0:
+                emit(id=message["id"],error={{"code":402,"message":"Payment Required"}})
+                continue
             update = {{"sessionUpdate": "agent_message_chunk", "content": {{"type": "text", "text": "状態: completed"}}}}
-            emit(method="session/update", params={{"sessionId": "conv-google", "update": update}})
+            emit(method="session/update", params={{"sessionId": identifier, "update": update}})
             emit(id=message["id"], result={{"stopReason": "end_turn"}})
 """
 
-_BILLING: dict[str, dict[str, object]] = {
-    "prepay_with_purchase": {"mode": "prepay", "benefit": 10.0, "purchased": 5.0},
-    "prepay_without_purchase": {"mode": "prepay", "benefit": 10.0, "purchased": 0.0},
-    "postpay": {"mode": "postpay", "benefit": 10.0, "purchased": 0.0},
-    "billing_unknown": {"mode": None, "benefit": 10.0, "purchased": 0.0},
-    "billing_mismatch": {"mode": "postpay", "benefit": 10.0, "purchased": 0.0, "account": "billing-other"},
-    "benefit_expired": {"mode": "prepay", "benefit": 0.0, "purchased": 5.0},
-}
+
+def _install(tmp_path: Path, monkeypatch, kind: str, *, balance: int = 5) -> Path:
+    ledger = tmp_path / "ledger.jsonl"
+    state = {
+        "account": "one",
+        "benefit_account": "one",
+        "mode": "prepay",
+        "benefit": 10,
+        "purchased": balance,
+        "expected": "dummy-" + kind,
+    }
+    fake = tmp_path / "agy"
+    fake.write_text(_FAKE_AGY.format(python=sys.executable, billing=json.dumps(state), ledger=str(ledger)), encoding="utf-8")
+    fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    monkeypatch.setattr(storage_locations, "process_home", lambda: tmp_path)
+    monkeypatch.setattr(model_catalog, "cached", lambda _: {_MODEL: ["medium"]})
+    for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "Gemini_Api_Key"):
+        monkeypatch.setenv(name, "dummy-environment-key")
+    return ledger
+
+
+def _select(tmp_path: Path, kind: str):
+    result = usage_control.review("claim", None)
+    candidate = {"stage": "execute", "engine": "agy", "model": _MODEL, "account": "local-agy", "payment": kind}
+    source = tmp_path / "decision.json"
+    decision = {"reason": "並列で執筆", "next_review_at": time.time() + 1200, "candidates": [candidate]}
+    source.write_text(json.dumps({"claim": result["claim"], "decision": decision}))
+    usage_control.review("commit", source)
+
+
+def _refs():
+    snapshot = usage_control.synchronize(usage_control.local_store())
+    return next((row.connection_refs for row in snapshot.permissions if row.account.account.product == "agy"), ())
+
+
+def _usage(tmp_path: Path, name: str):
+    path = tmp_path / ".gemini" / "antigravity-cli" / "brain" / name / ".system_generated" / "logs" / "transcript_full.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "type": "PLANNER_RESPONSE",
+                "model": _MODEL,
+                "timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
+                "usage": {"input_tokens": 1000000, "output_tokens": 0},
+            }
+        )
+    )
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("revoked", [False, True])
-@pytest.mark.parametrize("billing", list(_BILLING))
-async def test_google_benefit_never_launches_api(tmp_path: Path, monkeypatch, billing: str, revoked: bool):
-    ledger = tmp_path / "ledger.jsonl"
-    state: dict[str, object] = {"account": "billing-1", "benefit_account": "billing-1"} | _BILLING[billing]
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    fake = bin_dir / "agy"
-    fake.write_text(_FAKE_AGY.format(python=sys.executable, billing=json.dumps(state), ledger=str(ledger)), encoding="utf-8")
-    fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
-    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
-    monkeypatch.setenv("USERPROFILE" if os.name == "nt" else "HOME", str(tmp_path / "agy-home"))
-    for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "Gemini_Api_Key"):
-        monkeypatch.setenv(name, "dummy-environment-key")
-    assert _main(tmp_path, "config", "set", _KEY, "dummy-registered-key") == 0
-    permission = "google_credits_permitted"
-    assert permission not in config_settings.SHARED_SETTING_KEYS
-    assert config_approvals.protects_arguments(("set", permission, "true"))
-    assert config_approvals.protects_update({"action": "set", "key": permission, "value": "true"})
-    assert not usage_control.projection()["google_benefit"]["credits_permitted"]
-    assert _main(tmp_path, "config", "set", permission, "true") == 0
-    if revoked:
-        assert _main(tmp_path, "config", "set", permission, "--clear") == 0
-    projected = usage_control.projection()["google_benefit"]
-    assert projected["key_registered"] and projected["credits_permitted"] is not revoked
-    assert not projected["available"]
-    async with antigravity.AntigravityManager() as backend:
-        session = await backend.start("通常の作業", str(tmp_path))
-        async with asyncio.timeout(10):
-            while not session.terminal:
-                await asyncio.sleep(0.01)
+@pytest.mark.parametrize("kind", ["subscription", "credits", "payg"])
+async def test_allocated_agy(tmp_path: Path, monkeypatch, kind):
+    ledger = _install(tmp_path, monkeypatch, kind)
+    config_settings.save_config({"gemini_api_key": "dummy-old", "google_credits_permitted": "true"})
+    assert "credits" not in _refs()
+    assert _main(tmp_path, "config", "set", "gemini_api_key", "dummy-forbidden") == 2
+    assert _main(tmp_path, "config", "set", _KEY, "dummy-credits") == 0
+    assert "credits" in _refs()
+    monkeypatch.setitem(model_pricing.MODEL_PRICES, _MODEL, model_pricing.ModelPrice((1, 1, 1, 1), "test"))
+    if kind == "payg":
+        assert _main(tmp_path, "config", "set", "gemini_payg_api_key", "dummy-payg") == 0
+        assert "payg" not in _refs()
+        assert _main(tmp_path, "config", "set", "gemini_payg_weekly_budget_usd", "20") == 0
+        assert "payg" not in _refs()
+        assert "使用量" in config_resolution.payg_budget_status("gemini").reason
+        _usage(tmp_path, "prior")
+        assert "payg" in _refs()
+    _select(tmp_path, kind)
+    with config_resolution.payg_mode_scope("exclude", ("execute", ("agy", _MODEL, "medium"))):
+        assert config_resolution.agy_payment() == kind
+        if kind != "subscription":
+            monkeypatch.setattr(manager_start._usage_refresh, "antigravity_exhausted_until", lambda *a, **kw: time.time() + 99)
+            manager_start.check_antigravity_quota(_MODEL)
+        async with antigravity.AntigravityManager(publish_registry=True) as backend:
+            session = await backend.start("通常の作業", str(tmp_path), _MODEL, "medium", model_type="execute")
+            async with asyncio.timeout(10):
+                while not session.terminal:
+                    await asyncio.sleep(0.01)
+            await session.drain_registration()
     assert session.status == "completed"
-    launches = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()]
-    assert launches == [{"api": False, "keys": []}]
+    info = session_registry.resolve(session.session_id).resume_info
+    assert info and info.gemini_connection == (None if kind == "subscription" else kind)
+    _usage(tmp_path, session.session_id)
+    assert [payg_budget.weekly_payg_spend_usd(engine) for engine in payg_budget.ENGINES] == [0, 0, float(kind == "payg")]
+    charge = json.loads(ledger.read_text())
+    if kind == "subscription":
+        assert charge == {"api": False, "keys": []}
+    else:
+        assert charge == {"api": True, "keys": ["GEMINI_API_KEY"], "benefit": 1}
+    if kind == "payg":
+        assert _main(tmp_path, "config", "set", "gemini_payg_weekly_budget_usd", "1") == 0
+        assert "payg" not in _refs()
+
+
+@pytest.mark.asyncio
+async def test_rejection_rechecked_and_scoped_to_key(tmp_path: Path, monkeypatch):
+    ledger = _install(tmp_path, monkeypatch, "credits", balance=0)
+    assert _main(tmp_path, "config", "set", _KEY, "dummy-credits") == 0
+    now = time.time()
+    for trial in range(2):
+        assert "credits" in _refs()
+        _select(tmp_path, "credits")
+        with config_resolution.payg_mode_scope("exclude", ("execute", ("agy", _MODEL, "medium"))):
+            async with antigravity.AntigravityManager() as backend:
+                session = await backend.start("執筆", str(tmp_path), _MODEL)
+                async with asyncio.timeout(10):
+                    while not session.terminal:
+                        await asyncio.sleep(0.01)
+        assert session.status == "failed" and "402" in str(session.error)
+        assert usage_control.review_due()
+        assert "credits" not in _refs()
+        if trial == 0:
+            monkeypatch.setattr(time, "time", lambda: now + 1210)
+    assert _main(tmp_path, "config", "set", _KEY, "dummy-other") == 0
+    assert "credits" in _refs()
+    assert _main(tmp_path, "config", "set", _KEY, "--clear") == 0
+    assert "credits" not in _refs()
+    assert [json.loads(line) for line in ledger.read_text().splitlines()] == [{"api": True, "keys": ["GEMINI_API_KEY"]}] * 2
+
+
+def test_two_credit_requests():
+    for order in set(itertools.permutations("AAABBB")):
+        for failures in (set(), {"A"}, {"B"}, {"A", "B"}):
+            active = set()
+            held = {}
+            steps = {"A": 0, "B": 0}
+            with contextlib.ExitStack() as cleanup:
+                for request in order:
+                    steps[request] += 1
+                    if steps[request] == 1:
+                        stack = cleanup.enter_context(contextlib.ExitStack())
+                        if held:
+                            with pytest.raises(gemini.StartCandidateUnavailable):
+                                stack.enter_context(gemini.credit_slot())
+                        else:
+                            stack.enter_context(gemini.credit_slot())
+                            held[request] = stack
+                    elif steps[request] == 2 and request in held:
+                        if request in failures:
+                            held.pop(request).close()
+                        else:
+                            active.add(request)
+                    elif request in held:
+                        active.remove(request)
+                        held.pop(request).close()
+                    assert len(active) <= 1
+                assert not active and not held
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("kind", "count"), [("credits", 1), ("payg", 2)])
+async def test_parallel_agy(tmp_path: Path, monkeypatch, kind, count):
+    ledger = _install(tmp_path, monkeypatch, kind)
+    gate = Path(str(ledger) + ".hold")
+    gate.touch()
+    assert _main(tmp_path, "config", "set", f"gemini_{kind}_api_key", "dummy-" + kind) == 0
+    if kind == "payg":
+        assert _main(tmp_path, "config", "set", "gemini_payg_weekly_budget_usd", "unlimited") == 0
+        assert "payg" not in _refs()
+        assert "単価" in config_resolution.payg_budget_status("gemini").reason
+        monkeypatch.setitem(model_pricing.MODEL_PRICES, _MODEL, model_pricing.ModelPrice((1, 1, 1, 1), "test"))
+        _usage(tmp_path, "prior")
+    _select(tmp_path, kind)
+    with config_resolution.payg_mode_scope("exclude", ("execute", ("agy", _MODEL, "medium"))):
+        async with antigravity.AntigravityManager() as backend:
+            try:
+                results = await asyncio.gather(
+                    *(backend.start("執筆", str(tmp_path), _MODEL) for _ in range(2)), return_exceptions=True
+                )
+                assert sum(isinstance(r, gemini.StartCandidateUnavailable) for r in results) == 2 - count, [
+                    str(r) for r in results if isinstance(r, BaseException)
+                ]
+                assert len(ledger.read_text().splitlines()) == count
+                active = [r for r in results if not isinstance(r, BaseException)]
+                assert len(active) == count and not any(r.terminal for r in active)
+            finally:
+                gate.unlink()
+            async with asyncio.timeout(10):
+                while not all(r.terminal for r in active):
+                    await asyncio.sleep(0.01)
+            assert all(r.status == "completed" for r in active)
