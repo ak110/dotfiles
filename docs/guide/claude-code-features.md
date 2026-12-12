@@ -46,6 +46,8 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する（最初の操作�
   - `weekly_meta_auto_start`: 初期値`true`（`session_review_auto_start`が`false`でも停止）
   - `weekly_research_auto_start`・`weekly_architecture_auto_start`・`weekly_ui_sweep_auto_start`: いずれも初期値`false`
 - 外部情報調査（`research`）の前提とX購読:
+  - dotfilesへのAWI投入が可能な環境では、モデルの評判に差分があれば調査担当がモデル使い分け指針の更新AWIを自動で投入する。
+    結果に「指針の更新:」とAWI名が表示され、回答で選ぶ必要はない
   - `atk config repos`の登録先を対象とするため、起動ホストに1件以上の実在Git作業ツリーを登録する
   - X購読はprivate-notesの`research-subscriptions.json`で共有する。
     結果UWIの回答、または`atk run-script research-sources -- --add-account=<アカウント>` / `--add-query=<検索語>`（削除は`--remove-account` / `--remove-query`）で編集する
