@@ -188,17 +188,18 @@ def allocation_kinds(engine: str) -> frozenset[str]:
     if snapshot is None:
         return frozenset()
     try:
-        usage_settings.read_metadata(engine)
+        profile = usage_settings.read_metadata(engine)
     except OSError, ValueError:
         # 観測の記録を読めない時は、未観測と区別して全ての区分を閉じる。  pyfltr: allow-comment
         return frozenset()
-    account = current_account(engine)
+    # 区分ごとに読み直すと途中の読取失敗で別の行へ切り替わるため、1回読んだアカウントを使い続ける。  pyfltr: allow-comment
+    account = config_settings.account_identifier(engine, profile.get("account_key" if engine == "claude" else "account"))
     identity = account.partition(":")[2] if account else None
 
     def explicit(kind: str) -> str:
         key = f"{engine}_{kind}_permitted"
         if identity:
-            return resolve_for_current_account(key)
+            return resolve_mutable_setting(key, account=account)
         # アカウントを識別できない時は、どれかのアカウントで外した区分を使わない。  pyfltr: allow-comment
         table = config_settings.parse_account_settings(resolve_mutable_setting("account_settings"))
         if any(row.get(key) == "false" for name, row in table.items() if name.startswith(f"{engine}:")):

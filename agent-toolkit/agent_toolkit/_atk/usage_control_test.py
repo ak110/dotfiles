@@ -241,11 +241,15 @@ def test_unknown_account_does_not_inherit_credits(tmp_path: Path):
 def test_unreadable_permissions_close_the_launch(monkeypatch):
     from agent_toolkit._atk import config_resolution
 
-    def unreadable(_key: str) -> str:
-        raise ValueError("broken")
+    original = config_resolution.resolve_mutable_setting
+
+    def unreadable(key: str, **kwargs) -> str:
+        if key.endswith("_permitted"):
+            raise ValueError("broken")
+        return original(key, **kwargs)
 
     usage_settings.record_metadata("codex", {"account": "fixture", "contract": "pro", "reset_available_count": 0})
-    monkeypatch.setattr(config_resolution, "resolve_for_current_account", unreadable)
+    monkeypatch.setattr(config_resolution, "resolve_mutable_setting", unreadable)
     assert config_resolution.allocation_kinds("codex") == frozenset()
     assert config_resolution.connection_order("codex", "delegate") == ()
 
@@ -287,6 +291,16 @@ def test_unreadable_observation_closes_every_launch_until_it_is_readable(
         assert codex_connection.managed() and codex_connection.provider_entries("delegate") == ()
     else:
         assert claude_connection.managed() and claude_connection.candidates("delegate").connections == ()
+    calls = []
+
+    def first_read_only(name: str):
+        calls.append(name)
+        if len(calls) > 1:
+            raise OSError(name)
+        return original(name)
+
+    monkeypatch.setattr(usage_settings, "read_metadata", first_read_only)
+    assert "subscription" not in config_resolution.allocation_kinds(engine)
     monkeypatch.setattr(usage_settings, "read_metadata", original)
     assert "subscription" not in config_resolution.allocation_kinds(engine)
     _write_config(tmp_path, values | {"account_settings": json.dumps({f"{engine}:fixture": {}})})
