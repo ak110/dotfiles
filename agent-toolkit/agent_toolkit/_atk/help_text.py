@@ -109,7 +109,7 @@ HELP: dict[str, dict[str, str]] = {
             "対象と出力: エージェント環境はJSON、人は要約。取得できない範囲は未確認に分ける。\n"
             "前提: 既定はローカル読取のみ。`--pull`を指定した場合だけprivate-notesを同期する。\n"
             "復元・後始末: 既定では作業状態を変えない。`--pull`のときは、同期に加えて所有を照合する。"
-            "所有者の終了を確かめた処理中の項目はinboxへ戻し、本文の`## 着手の解放`に経緯を追記してprivate-notesにcommit・pushする。"
+            "所有者の終了を確かめた処理中の項目はinboxへ戻し、添付`history.md`に経緯を追記してprivate-notesにcommit・pushする。"
         ),
         "epilog": "実行例:\n\n  atk status\n  atk status --target-repo github.com/owner/repo",
     },

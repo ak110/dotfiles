@@ -1,4 +1,4 @@
-import {formatDisplayTime, identifierElement} from "./common.js";
+import {formatCliTime} from "./common.js";
 import {button, control, element, hostLabel, setValue} from "./settings_parts.js";
 
 // pyfltr: allow-comment 設定画面の一時指定の行と、工程別モデルのengine-orderの行を作る。
@@ -20,18 +20,17 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
     replacement.dataset.temporaryHost = host;
     replacement.dataset.signature = signature;
     replacement.open = block?.open ?? false;
-    const entries = Object.entries(hostData.temporary.values);
+    const {values, until: deadline} = hostData.temporary;
+    const entries = Object.entries(values);
     const summary = element("summary");
     summary.append(element("strong", hostLabel(host), "settings-row-label"),
-      element("span", entries.length ? entries.map(([name, value]) => `${name}: ${value}`).join(" · ") : "なし", "settings-current-values"));
+      element("span", entries.length ? `${entries.length}件` : "なし", "settings-current-values"));
     replacement.append(summary);
     const body = element("div", "", "settings-row-body");
-    if (hostData.temporary.until) {
-      const until = element("p", "until: ");
-      until.append(identifierElement(formatDisplayTime(hostData.temporary.until)));
-      body.append(until);
-    }
-    const keys = Object.keys(hostData.settings).filter(key => hostData.settings[key].temporary && !hostData.settings[key].read_only);
+    const keys = Object.keys(hostData.settings).filter(key => {
+      const item = hostData.settings[key];
+      return item.temporary && !item.read_only;
+    });
     const output = element("p", "", "settings-item-result");
     // pyfltr: allow-comment 保存の後の再描画で行を作り直しても、直前の結果の表示を引き継ぐ。
     const previous = block?.querySelector(".settings-item-result");
@@ -39,8 +38,24 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
     output.textContent = previous?.textContent ?? "";
     if (keys.length) {
       const form = element("form", "", "settings-temporary-form");
-      const keyField = control(keys);
-      setValue(keyField, keys[0]);
+      form.addEventListener("input", () => {
+        if (output.getAttribute("role") === "status") output.textContent = "";
+      });
+      const keyField = control([]);
+      const current = element("optgroup");
+      current.label = "有効な一時指定";
+      const available = element("optgroup");
+      available.label = "新規追加";
+      for (const key of keys) {
+        if (Object.hasOwn(values, key)) current.append(new Option(`${key}: ${values[key]}`, key));
+        else available.append(new Option(key, key));
+      }
+      if (current.children.length) keyField.append(current);
+      if (available.children.length) keyField.append(available);
+      const remove = button("選択した1件を解除", () => {
+        const key = keyField.value;
+        if (Object.hasOwn(values, key)) void actions.run(host, {action: "temporary-remove", key}, output, `${key}を解除しました。`);
+      }, "button-secondary");
       const keyWrapper = element("div", "", "settings-field");
       const keyLabel = element("label", "key");
       keyLabel.htmlFor = keyField.id;
@@ -49,8 +64,9 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       let valueField;
       const renderValue = () => {
         const setting = hostData.settings[keyField.value];
+        remove.classList.toggle("settings-reserved", !Object.hasOwn(values, keyField.value));
         valueField = control(setting.choices, false);
-        setValue(valueField, setting.effective);
+        setValue(valueField, values[keyField.value] ?? setting.effective);
         const caption = element("label", "value");
         caption.htmlFor = valueField.id;
         valueWrapper.replaceChildren(caption, valueField);
@@ -60,6 +76,15 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       const untilWrapper = element("div", "", "settings-field");
       const until = control();
       until.type = "datetime-local";
+      until.step = "1";
+      if (entries.length && deadline) until.value = formatCliTime(deadline).slice(0, 19);
+      const initialUntil = until.value;
+      const warning = element("p", "", "settings-row-note");
+      warning.setAttribute("role", "status");
+      until.addEventListener("input", () => {
+        warning.textContent = entries.length && until.value !== initialUntil ?
+          `このホストの一時指定すべての期限を${until.value ? "変更" : "解除"}します。` : "";
+      });
       // pyfltr: allow-comment 語は`atk config temporary set`の引数にそろえる。入力はこのブラウザーの時刻で、保存時に時差付きへ直す。
       const untilLabel = element("label", "until");
       untilLabel.htmlFor = until.id;
@@ -68,18 +93,20 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
       submit.type = "submit";
       const footer = element("div", "", "form-actions settings-form-actions");
       footer.append(output, submit);
-      // pyfltr: allow-comment 全解除は保存ボタンから離した左端（狭い幅は保存の下の行）に置き、解除する一時指定が無い間は見せない。
+      // pyfltr: allow-comment 全解除は保存ボタンの下の行の左端に置き、解除する一時指定が無い間は見せない。
       // pyfltr: allow-comment 見せない間も場所は残し、保存や全解除の後に後続のホストの行を押し出さない。
       const clear = button("一時指定を全解除", () => {
         if (entries.length) void actions.run(host, {action: "temporary-clear"}, output);
       }, "button-secondary settings-form-start");
       clear.classList.toggle("settings-reserved", !entries.length);
-      footer.prepend(clear);
-      form.append(keyWrapper, valueWrapper, untilWrapper, footer);
+      const removal = element("div", "", "form-actions settings-form-actions");
+      removal.append(remove);
+      form.append(keyWrapper, valueWrapper, removal, untilWrapper, warning, footer, clear);
       form.addEventListener("submit", event => {
         event.preventDefault();
-        void actions.run(host, {action: "temporary", key: keyField.value, value: valueField.value,
-          until: until.value ? new Date(until.value).toISOString() : null}, output);
+        const change = until.value === initialUntil ? {action: "temporary-value"} :
+          {action: "temporary", until: until.value ? new Date(until.value).toISOString() : null};
+        void actions.run(host, {...change, key: keyField.value, value: valueField.value}, output);
       });
       body.append(form);
     } else body.append(output);

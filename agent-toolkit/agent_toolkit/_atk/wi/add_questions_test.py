@@ -243,7 +243,7 @@ def test_public_question_requires_decision_fields(tmp_path, monkeypatch, capsys,
 
 _STATE_QUESTION_FIELDS = (
     "ユーザーにしか決められない点: 仕事の環境のdotfilesの版（その環境での観測）。\n"
-    "エージェントが代われない理由: 仕事の環境へはエージェントから接続できない。"
+    "エージェントが代われない理由: [出所: なし] 仕事の環境へはエージェントから接続できない。"
 )
 
 
@@ -395,4 +395,60 @@ def test_add_accepts_fenced_user_comment_heading_in_agent_environment(
         )
 
     assert exc_info.value.code == 0
+    assert list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
+
+
+@pytest.mark.parametrize(
+    ("question", "point", "reason", "source"),
+    [
+        (
+            "統合前にCI全体を待ちますか？",
+            "統合の待ち時間と、push後のCI失敗による公開の遅れのどちらを受け入れるかという選好。12月5日にユーザーが「待たない」側を選んでいる。",
+            "どちらの運用も機能としては成り立ち、待ち時間と遅れの重み付けは試験では決まらない。過去のユーザー判断を変えるため、エージェントだけでは確定できない。",
+            "技術案の了承: 12月5日の回答",
+        ),
+        (
+            "是正の未処理がない場合を完了の停止から外しますか？",
+            "完了・終了を止める対象から、是正と結び付く未処理記録がないケースを外してよいか。",
+            "限定版では当初の完了条件より止められる範囲が狭くなり、元の事例が解決する保証はありません。",
+            "当初の完成条件",
+        ),
+    ],
+)
+@pytest.mark.parametrize("declared", [True, False])
+def test_public_add_rejects_technical_or_missing_origin(
+    tmp_path, monkeypatch, capsys, question, point, reason, source, declared
+):
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    prefix = f"[出所: {source}] " if declared else ""
+    message = (
+        f"{question}\n\n## 判断材料\n\nユーザーにしか決められない点: {point}\n"
+        f"エージェントが代われない理由: {prefix}{reason}\n確かめ方: 不要（判断を尋ねるため）"
+    )
+    args = _cmd_add_args(tmp_path, message, source="test", entry_type=WI_TYPE_UWI)
+    with pytest.raises(SystemExit) as failed:
+        _run_public_add(args, notes, _FIXED_DT, tmp_path)
+    assert failed.value.code == 1
+    assert "出所" in capsys.readouterr().err
+    assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
+
+
+@pytest.mark.parametrize(
+    ("question", "origin", "reason"),
+    [
+        ("バックアップを完全に削除してよいですか？", "なし", "削除を取り消せず、承認が必要です。"),
+        ("通知先のアドレスは何ですか？", "なし", "通知先は未登録でユーザーしか知りません。"),
+        ("一覧の初期表示を名前順に変えてよいですか？", "ユーザー要件: 初回の回答で指定した日付順を変更", "使い方によります。"),
+    ],
+)
+def test_public_add_accepts_user_decision(tmp_path, monkeypatch, question, origin, reason):
+    notes = _setup_notes(tmp_path)
+    _patch_cmd_add_operations(monkeypatch)
+    message = (
+        f"{question}\n\n## 判断材料\n\n- ユーザーにしか決められない点: {question}\n"
+        f"- エージェントが代われない理由: [出所: {origin}] {reason}\n- 確かめ方: 不要（ユーザーの判断か入力）"
+    )
+    args = _cmd_add_args(tmp_path, message, source="test", entry_type=WI_TYPE_UWI)
+    _run_public_add(args, notes, _FIXED_DT, tmp_path)
     assert list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))

@@ -23,7 +23,6 @@ WindowsのCodex App Serverでは、この漏れた孫が一時領域を保持し
 `run_with_timeout`と`process_scope`は回収不能を`ReclaimError`で送出し、所有対象を保持して同じ対象の回収を再試行できるようにする。
 """
 
-import asyncio
 import contextlib
 import contextvars
 import dataclasses
@@ -36,6 +35,7 @@ import threading
 import time
 from collections.abc import Generator, Iterable
 from typing import Any, Self
+lazy import asyncio
 
 lazy import psutil
 

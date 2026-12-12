@@ -1,3 +1,7 @@
+import re
+
+lazy from agent_toolkit._common.runtime_inserted import report_lines
+
 COMPLETION_KIND = "completion"
 COMPLETION_ENDING = "以上で、このセッションの作業は全て終わった。"
 CLAUDE_TOOL_NAME = "mcp__plugin_agent-toolkit_agents_server__send_to_user"
@@ -29,3 +33,24 @@ def is_completion(message: object, kind: object) -> bool:
 
 def from_repl(tool_use_id: object) -> bool:
     return isinstance(tool_use_id, str) and tool_use_id.startswith("repl_")
+
+
+_DECISION_REQUEST = re.compile(
+    r"(?:(?:判断|決定|選択)して|決めて)(?:ほしい|ください)"
+    r"|(?:か、|かを)[^。！？?]{1,120}ことを提案(?:する|します)"
+    r"|(?:として[一-龥]{2,8}しますか|しましょうか)[？?]"
+)
+_QUOTED = re.compile(r"「[^」]*」|『[^』]*』|“[^”]*”|`[^`]*`")
+
+
+def requests_decision(message: str) -> bool:
+    for line in report_lines(message):
+        if re.match(r"^\*\*Q[0-9]+\*\* - ", line):
+            continue
+        prose = _QUOTED.sub("", line)
+        for sentence in re.split(r"[。！]", prose):
+            if _DECISION_REQUEST.search(sentence) and not re.search(
+                r"(?:なら|場合は|れば|たら)、|[？?](?:と|\s*いいえ)", sentence
+            ):
+                return True
+    return False

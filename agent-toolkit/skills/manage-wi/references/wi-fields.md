@@ -20,9 +20,15 @@ WIを「今は着手しない」状態に置く担当と、frontmatterの値を�
 
 - 冷却期限の3つの設定は`atk wi add`・`atk wi edit`・`atk wi return-to-inbox`で共通である。
   待ちは明示したときだけ変わる。
-  着手と、待ちを指定しない`return-to-inbox`は期限・根拠・回数を保ち、外すときは`atk wi edit`か`return-to-inbox`に空文字列の`--cooldown-until ''`を渡す。
+  着手と、待ちを指定しない`return-to-inbox`は期限・根拠・再確認の回数を保ち、外すときは`atk wi edit`か`return-to-inbox`に空文字列の`--cooldown-until ''`を渡す。
   `processing`の項目にも`atk wi edit`で待ちを付けられる。
   `adopt`・`reject`は待ちを外す。
+- `processing`のAWIに`atk wi edit`か`atk wi return-to-inbox`で既知の期限を付けるたびに、見送りを1回数える（`cooldown_count`）。
+  着手前の期限、`--recheck`、依存は数えない。
+  3回目は保存できない。
+  できた分を採用して残りの具体的な修正案を別のAWIにするか、不採用にするか、ユーザーの判断が要れば事前承認型UWIへの依存にする。
+  採否を確定すると見送りの回数を消す。
+  期限の解除、期限なしの差し戻し、保留の解除で回数を消すのは、ユーザー自身が操作したときだけである。
 - 再確認の待ち直しが続くことは、上流を待つ項目では正常である。
   `cooldown_recheck`が7以上の項目は`atk status`の要対応に出る。
   process-loopの稼働中はオーケストレーターが待ち続けるか取り下げるかを決め、process-loopを使わないときは作業者が決める。

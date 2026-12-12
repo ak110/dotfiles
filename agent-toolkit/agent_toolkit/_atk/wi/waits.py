@@ -14,8 +14,10 @@ import re
 from collections.abc import Mapping, MutableMapping
 
 from agent_toolkit._atk.wi.constants import (
+    DEFERRAL_LIMIT,
     RECHECK_INTERVAL_HOURS,
     RECHECK_PROCEDURE_HEADING,
+    WI_COOLDOWN_COUNT_KEY,
     WI_COOLDOWN_REASON_KEY,
     WI_COOLDOWN_RECHECK_KEY,
 )
@@ -121,6 +123,39 @@ def set_recheck(data: MutableMapping[str, object], body: str, name: str, now: da
 def clear_deadline(data: MutableMapping[str, object]) -> None:
     for key in ("cooldown_until", WI_COOLDOWN_REASON_KEY, WI_COOLDOWN_RECHECK_KEY):
         data.pop(key, None)
+
+
+def deferral_count(data: Mapping[str, object]) -> int:
+    value = data.get(WI_COOLDOWN_COUNT_KEY)
+    try:
+        return max(int(str(value)), 0) if value is not None else 0
+    except ValueError:
+        return 0
+
+
+def count_deferral(data: MutableMapping[str, object], name: str) -> None:
+    """着手した項目を既知の時刻の期限付きで戻す見送りを1回数え、上限を超える見送りは保存前に拒否する。
+
+    観測と追記を足して期限を付け直すだけの見送りが、修正の入らないまま繰り返されるのを止める。
+    `--recheck`、着手前の項目への期限、依存は数えない。  pyfltr: allow-comment
+    """
+    count = deferral_count(data)
+    if count >= DEFERRAL_LIMIT:
+        raise WebInputError(
+            f"{name}は既に{count}回見送られており、{count + 1}回目の見送りは受け付けない",
+            next_action=(
+                "次のどれかで決着させる。"
+                "(1) できた分を`atk wi adopt`で採用し、残りは具体的な修正案を持つ小さなAWIへ切り出す。"
+                "(2) `atk wi reject`で不採用にする。"
+                "(3) ユーザーの判断が要るなら事前承認型のUWIを起こし、`atk wi set-dependencies`でその依存にする。"
+                "手段ごとの効果は`agent-toolkit:manage-wi/references/wi-fields.md`にある"
+            ),
+        )
+    data[WI_COOLDOWN_COUNT_KEY] = str(count + 1)
+
+
+def reset_deferrals(data: MutableMapping[str, object]) -> None:
+    data.pop(WI_COOLDOWN_COUNT_KEY, None)
 
 
 def basis_line(data: Mapping[str, object]) -> str | None:

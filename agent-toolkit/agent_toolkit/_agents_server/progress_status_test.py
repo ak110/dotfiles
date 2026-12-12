@@ -447,7 +447,9 @@ def test_status_reconciles_processing_owners_only_after_pull(tmp_path):
     assert git_repository.git_output(remote, "log", "-1", "--format=%s", "main") == "chore: release 2 processing owner(s)"
     for relative in paths:
         released = git_repository.git_output(remote, "show", f"main:{relative}")
-        assert "state: inbox" in released and "## 着手の解放" in released
+        assert "state: inbox" in released and "## 着手の解放" not in released
+        trace = git_repository.git_output(remote, "show", f"main:attachments/{pathlib.Path(relative).stem}/history.md")
+        assert "## 着手の解放" in trace
     assert git_repository.git_output(local, "status", "--porcelain") == ""
 
 
