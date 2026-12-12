@@ -114,6 +114,8 @@ def _scan_queue(notes: pathlib.Path, now: float) -> dict[str, Any] | None:
         return None
     ready_set = set(readiness.ready)
     merge_counts: Counter[str] = Counter()
+    lanes = judgment.lane_wis()
+    assigned = {name for names in (lanes or {}).values() for name in names}
     candidates: dict[str, list[str]] = {"通常": [], "マージ用": [], "回答済みUWI": []}
     ready_count = 0
     hold_count = 0
@@ -127,14 +129,14 @@ def _scan_queue(notes: pathlib.Path, now: float) -> dict[str, Any] | None:
         if row.kind == wi_constants.WI_TYPE_AWI:
             if row.state == "hold":
                 hold_count += 1
-            if row.state == "inbox" and is_ready:
+            if row.state == "inbox" and is_ready and row.path.name not in assigned:
                 candidates["マージ用" if row.metadata.get("merge_branch") else "通常"].append(row.path.name)
             if row.metadata.get("merge_branch"):
                 if row.state == "inbox" and is_ready:
                     merge_counts["ready"] += 1
                 elif row.state in {"hold", "processing"}:
                     merge_counts[row.state] += 1
-        elif row.kind == wi_constants.WI_TYPE_UWI and is_ready and row.state == "inbox":
+        elif row.kind == wi_constants.WI_TYPE_UWI and is_ready and row.state == "inbox" and row.path.name not in assigned:
             candidates["回答済みUWI"].append(row.path.name)
         elif (
             row.kind == wi_constants.WI_TYPE_UWI
@@ -144,7 +146,9 @@ def _scan_queue(notes: pathlib.Path, now: float) -> dict[str, Any] | None:
             unanswered_uwi += 1
     return {
         "ready": ready_count,
-        "unassigned": {kind: {"count": len(names), "oldest": min(names, default=None)} for kind, names in candidates.items()},
+        "unassigned": None
+        if lanes is None
+        else {kind: {"count": len(names), "oldest": min(names, default=None)} for kind, names in candidates.items()},
         "merge": {key: merge_counts[key] for key in ("ready", "hold", "processing")},
         "hold": hold_count,
         "cooldown": len(readiness.cooldown_pending),
@@ -698,8 +702,8 @@ def queue_lines(directory: pathlib.Path, private_notes: pathlib.Path, *, now: fl
     """採用数とは独立に、再配分を判断する材料をキューの再判定に添える。  pyfltr: allow-comment"""
     lines = []
     queue = _scan_queue(private_notes, now)
-    if queue is None:
-        lines.append("  - 未割当WI: 未取得。候補一覧で確かめる。")
+    if queue is None or queue["unassigned"] is None:
+        lines.append("  - 未割当WI: 未取得。候補一覧とレーン登録で確かめる。")
     else:
         pending = [
             f"{kind}{row['count']}件（最古{row['oldest']}）" for kind, row in queue["unassigned"].items() if row["count"]

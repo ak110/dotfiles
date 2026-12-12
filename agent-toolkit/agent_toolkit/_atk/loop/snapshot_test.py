@@ -751,7 +751,8 @@ def test_snapshot_and_queue_choose_the_same_latest_integration(
     recent = [row["lane"] for row in data["recent_integrated_lanes"]]
     assert recent[0] == expected and recent.count("lane-01") == int(any(0 <= age < 10800 for age in partial_offsets))
     body = ops.sent[-1][1]
-    assert "通常2件（最古20261207-100200-001.md）" in body
+    assert "通常1件（最古20261207-100550-001.md）" in body
+    assert "20261207-100300-001.md" not in body
     assert f"直近に統合したレーン: {expected}" in body
     assert all(line in body.splitlines() for line in _attached_timeline(data, "recent_integrated_lanes", expected))
     actual_count = data["windows"]["3h"]["adopted_non_merge"]
@@ -908,6 +909,7 @@ def test_queue_reassessment_includes_work_and_temporary_reset_even_at_target(
     notes, directory, now = _shortfall_case(tmp_path, monkeypatch)
     monkeypatch.setattr(private_notes, "default_private_notes", lambda *_args: notes)
     monkeypatch.setattr(process_loop_status, "TARGET_REGULAR_3H", 1)
+    monkeypatch.setattr(loop_judgment, "lane_wis", dict)
     operations = AgentsOperations(directory)
     _write_wi(
         notes / "2026" / "12" / "20261207-100010-001.md",
@@ -931,3 +933,15 @@ def test_queue_reassessment_includes_work_and_temporary_reset_even_at_target(
     assert operations.throughput_shortfall(now) == lines
     monkeypatch.setattr(private_notes, "default_private_notes", lambda *_args: tmp_path / "missing")
     assert "未取得" in operations.throughput_shortfall(now)[0]
+
+
+def test_queue_distinguishes_lane_assignment_before_processing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes, directory, now = _shortfall_case(tmp_path, monkeypatch)
+    monkeypatch.setattr(process_loop_status, "TARGET_REGULAR_3H", 1)
+    registered = frozenset({"20261207-100200-001.md", "20261207-100300-001.md"})
+    monkeypatch.setattr(loop_judgment, "lane_wis", lambda: {"lane": registered})
+    (line,) = snapshot.queue_lines(directory, notes, now=now)
+    assert "通常1件（最古20261207-100550-001.md）" in line
+    assert all(name not in line for name in registered)
+    monkeypatch.setattr(loop_judgment, "lane_wis", lambda: None)
+    assert "未取得" in snapshot.queue_lines(directory, notes, now=now)[0]
