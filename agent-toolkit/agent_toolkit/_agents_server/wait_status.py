@@ -126,12 +126,22 @@ def unnotified_api_retry(session: dict[str, Any] | None, announced: Container[st
     return first_at, seconds
 
 
-def unnotified_usage_limit(session: dict[str, Any] | None, announced: Container[str]) -> dict[str, Any] | None:
-    """利用上限の保留に入ってまだ案内していない担当の、上限の種類・解除予定・案内の鍵を返す。  pyfltr: allow-comment"""
-    if session is None or session.get("claude_usage_limit_waiting") is not True:
+def held_usage_limit(session: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """解除待ちの状態だけを返す。Claudeの接続切替にも利用上限の診断は付く。  pyfltr: allow-comment"""
+    if session is None or session.get("status") != "running":
+        return None
+    if session.get("engine") != "codex" and session.get("claude_usage_limit_waiting") is not True:
         return None
     api_error = session.get("api_error")
     if not isinstance(api_error, dict) or api_error.get("type") != resume_waits.USAGE_LIMIT_ERROR_TYPE:
+        return None
+    return api_error
+
+
+def unnotified_usage_limit(session: dict[str, Any] | None, announced: Container[str]) -> dict[str, Any] | None:
+    if session is None or session.get("claude_usage_limit_waiting") is not True:
+        return None
+    if (api_error := held_usage_limit(session)) is None:
         return None
     first_at = api_error.get("first_at")
     if not isinstance(first_at, str):

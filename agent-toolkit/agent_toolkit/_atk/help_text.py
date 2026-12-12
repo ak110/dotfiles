@@ -245,8 +245,9 @@ HELP: dict[str, dict[str, str]] = {
             "agent-toolkit:delegate/SKILL.md「待機区間の構成」を参照。\n"
             "\n"
             "対象のsession_idと終了statusを確認する。終了行がない、またはstatusがrunningなら未回収。\n"
-            "終了コード3なら同じコマンドで待機を続ける。そのときのrunning行は担当の開始からの経過秒数をseconds_since_startに持つ。\n"
-            "経過が見込みを超えていれば、成果物の側（commit、CIのrun、出力ファイル）を観測して進め方を確かめてから再実行する。\n"
+            "終了コード3ならrunning行のnext_actionに従い、同じコマンドで待機を続ける。\n"
+            "利用上限で保留中の担当は同じセッションの解除を待つ。保留中でない担当は開始からの経過を見込みと比べ、"
+            "見込みを超えていれば成果物の側（commit、CIのrun、出力ファイル）を観測してから再実行する。\n"
             "awaiting_replyは委譲元の応答待ちで、待機を終わらせない。\n"
             "終了コード10の場合は直ちに再実行せず、委譲元の応答や対象の有無を確認する。"
             "終了コード8の場合は先行する待機の出力を読む。他の失敗は診断に従う。\n"
@@ -577,6 +578,15 @@ def _with_result_line(description: str, result_line: str) -> str:
     return f"{head}{result_line}{separator}{tail}"
 
 
+def with_read_only_result(description: str, *, non_failure: str | None = None) -> str:
+    result_line = (
+        f"成功行は書かない。{non_failure}は失敗ではない。失敗時は標準エラーへ`失敗: `で始まる行を書く。"
+        if non_failure is not None
+        else _READ_ONLY_RESULT_LINE
+    )
+    return _with_result_line(description, result_line)
+
+
 def _with_bulk_transition_help(description: str) -> str:
     marker = "\n前提: "
     head, separator, tail = description.partition(marker)
@@ -592,9 +602,12 @@ for _command in BULK_TRANSITION_COMMANDS:
 for _command, _result_line in (
     *((command, _STATE_CHANGE_RESULT_LINE) for command in _outcome.STATE_CHANGE_COMMANDS),
     *((command, _VALUE_OUTPUT_RESULT_LINE) for command in _outcome.VALUE_OUTPUT_COMMANDS),
-    *((command, _READ_ONLY_RESULT_LINE) for command in _outcome.READ_ONLY_COMMANDS),
 ):
     HELP[_command]["description"] = _with_result_line(HELP[_command]["description"], _result_line)
+
+for _command in _outcome.READ_ONLY_COMMANDS - {"atk agents wait"}:
+    _non_failure = "終了コード1（該当0件）" if _command in _outcome.NO_MATCH_COMMANDS else None
+    HELP[_command]["description"] = with_read_only_result(HELP[_command]["description"], non_failure=_non_failure)
 
 
 class JapaneseHelpFormatter(argparse.HelpFormatter):

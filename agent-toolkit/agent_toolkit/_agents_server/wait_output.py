@@ -37,13 +37,21 @@ def api_retry_next_action(seconds: int) -> str:
     )
 
 
-def usage_limit_next_action(limit_type: object, resets_at: object) -> str:
+def usage_limit_hold(engine: object, limit_type: object, resets_at: object) -> str:
+    label = "Codex" if engine == "codex" else "Claude"
     window = limit_type if isinstance(limit_type, str) and limit_type else "種類不明"
     until = f"{resets_at}に解除予定" if isinstance(resets_at, str) and resets_at else "解除予定は不明"
+    return f"{label}の利用上限（{window}、{until}）"
+
+
+USAGE_LIMIT_WAIT = "同じセッションで解除を待つため、`atk agents wait`を再実行する"
+USAGE_LIMIT_HANDOFF = "`kill`や別の手段での起動は、ユーザーの明示の指示か工程別モデル設定の変更の後に限る"
+
+
+def usage_limit_next_action(limit_type: object, resets_at: object) -> str:
     return (
-        f"委譲先がClaudeの利用上限（{window}、{until}）で保留に入った。同じセッションで解除を待つため、"
-        "`atk agents wait`を再実行する（同じ保留は再通知しない）。"
-        "`kill`や別の手段での起動は、ユーザーの明示の指示か工程別モデル設定の変更の後に限る"
+        f"委譲先が{usage_limit_hold('claude', limit_type, resets_at)}で保留に入った。"
+        f"{USAGE_LIMIT_WAIT}（同じ保留は再通知しない）。{USAGE_LIMIT_HANDOFF}"
     )
 
 

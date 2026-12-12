@@ -431,6 +431,31 @@ def test_agents_wait_help_lists_every_supported_exit_code(capsys: pytest.Capture
 
 
 @pytest.mark.parametrize(
+    ("command", "result"),
+    [
+        (["agents", "wait"], "終了コード3（待機上限）は失敗ではない"),
+        (["wi", "grep"], "終了コード1（該当0件）は失敗ではない"),
+        (["wait-background"], "非0で終了する実行は標準エラーへ"),
+    ],
+)
+def test_read_only_help_distinguishes_non_failure_exit_codes(
+    command: list[str], result: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit, match="0"):
+        atk.main([*command, "--help"])
+    help_text = capsys.readouterr().out
+    assert result in " ".join(help_text.split())
+    if command[0] != "wait-background":
+        assert "非0で終了する実行は標準エラーへ" not in help_text
+    if command[0] == "agents":
+        assert re.search(r"^ +3 +.*同じコマンドを再発行する", help_text, re.MULTILINE)
+        assert "2以外の失敗" not in help_text
+        assert "running行のnext_actionに従い" in help_text
+        assert "利用上限で保留中の担当は同じセッションの解除を待つ" in " ".join(help_text.split())
+        assert "保留中でない担当は開始からの経過を見込みと比べ" in " ".join(help_text.split())
+
+
+@pytest.mark.parametrize(
     ("filenames", "saved"),
     [(["fb-001.md"], False), (["fb-001.md", "fb-002.md"], True), (["--all"], True)],
 )

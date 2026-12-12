@@ -46,7 +46,15 @@ _CLEAR_SCREEN = "\x1b[H\x1b[2J"
 def build_parser(parser: argparse.ArgumentParser) -> None:
     sub = _help.add_subcommands(parser, dest="agents_subcommand", required=False, show_help_when_missing=True)
     wait_help = _help.HELP["atk agents wait"]
-    wait = _help.add_command(sub, "wait", **{**wait_help, "epilog": f"{wait_exit.help_section()}\n\n{wait_help['epilog']}"})
+    wait = _help.add_command(
+        sub,
+        "wait",
+        summary=wait_help["summary"],
+        description=_help.with_read_only_result(
+            wait_help["description"], non_failure=f"終了コード{wait_exit.WaitExit.TIMEOUT.value}（待機上限）"
+        ),
+        epilog=f"{wait_exit.help_section()}\n\n{wait_help['epilog']}",
+    )
     wait.add_argument(
         "--root-session-id",
         help="agents_serverの起動応答が返した待機ルート。環境からルートを解決できない場合に指定する。",

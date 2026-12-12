@@ -15,7 +15,7 @@ import os
 import pathlib
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from contextlib import ExitStack
 from typing import Any
 
@@ -110,6 +110,34 @@ def _rerun_wait_next_action(elapsed: Mapping[str, int | None]) -> str:
         f"{since_start}を見込みと比べ、見込みを超えていれば成果物の側（commit、CIのrun、出力ファイル）を観測して"
         "進め方を確かめてから、同じ`atk agents wait`を再発行する"
     )
+
+
+def _timeout_next_action(elapsed: Mapping[str, int | None], running: Mapping[str, dict[str, Any]]) -> str:
+    holds = {}
+    for session_id, session in running.items():
+        if (limit := wait_status.held_usage_limit(session)) is not None:
+            holds[session_id] = wait_output.usage_limit_hold(
+                session.get("engine"), limit.get("limit_type"), limit.get("resets_at")
+            )
+    if not holds:
+        return _rerun_wait_next_action(elapsed)
+    held = "、".join(f"{session_id}: {limit}" for session_id, limit in holds.items())
+    action = f"{held}で保留中。{wait_output.USAGE_LIMIT_WAIT}。{wait_output.USAGE_LIMIT_HANDOFF}"
+    others = {session_id: seconds for session_id, seconds in elapsed.items() if session_id not in holds}
+    if others:
+        action += f"。保留中以外の担当（{'、'.join(others)}）は、" + _rerun_wait_next_action(others)
+    return action
+
+
+def _activity_summary(sessions: Iterable[Mapping[str, Any]]) -> dict[str, int]:
+    activities = (
+        {
+            "status": "running",
+            "seconds_since_activity": result_projection.elapsed_seconds(row.get("updated_at") or row.get("started_at")),
+        }
+        for row in sessions
+    )
+    return session_listing.activity_summary(activities)
 
 
 def fail(message: str, code: WaitExit, *, next_action: str, session_id: str | None = None) -> int:
@@ -394,8 +422,9 @@ class _Route:
             wait_status.add_session_label(response, status_paths, selected)
             if elapsed.get(selected) is not None:
                 response["seconds_since_start"] = elapsed[selected]
-        response["next_action"] = _rerun_wait_next_action(elapsed)
-        session_listing.add_activity_summary(response, self.activity_summary(ordered_ids))
+        running = self.running_sessions(ordered_ids)
+        response["next_action"] = _timeout_next_action(elapsed, running)
+        session_listing.add_activity_summary(response, _activity_summary(running.values()))
         awaiting = continuation_wait.continuation_notices(self.recipient, set(ordered_ids), self.state_root)
         print(
             "\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in (response, *awaiting)), flush=True
@@ -403,11 +432,15 @@ class _Route:
         _LOG.info("wait_return reason=timeout session_id=%s", selected or "none")
         return WaitExit.TIMEOUT
 
-    def activity_summary(self, ordered_ids: list[str], sessions: Mapping[str, dict[str, Any]] | None = None) -> dict[str, int]:
+    def running_sessions(
+        self,
+        ordered_ids: Iterable[str],
+        sessions: Mapping[str, dict[str, Any]] | None = None,
+    ) -> dict[str, dict[str, Any]]:
         if sessions is None:
             sessions = status_reader.load_root(self.root_session_id, self.state_root, reconcile_registry=False).sessions
         transferred: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
-        activity = []
+        running = {}
         for session_id in ordered_ids:
             if (grant := delegation_ownership.lookup(session_id, self.state_root)) is not None:
                 if grant.owner != self.recipient:
@@ -425,9 +458,8 @@ class _Route:
                 and session.get("status") == "running"
                 and not status_reader.registry_end_status(session_id, session.get("turn_seq"), state_root=self.state_root)
             ):
-                seconds = result_projection.elapsed_seconds(session.get("updated_at") or session.get("started_at"))
-                activity.append({"status": "running", "seconds_since_activity": seconds})
-        return session_listing.activity_summary(activity)
+                running[session_id] = session
+        return running
 
     def collect(
         self,
@@ -694,9 +726,8 @@ class _Route:
                     )
                 # 標準出力は自動保存を経ずに呼び出し元へ届く。書けた後にだけ記録する。  # pyfltr: allow-comment
                 ended_ids = {row["session_id"] for row in rows if row.get("status") in state.TERMINAL_STATUSES}
-                session_listing.add_activity_summary(
-                    everything[0], self.activity_summary([key for key in ordered_ids if key not in ended_ids], sessions)
-                )
+                running = self.running_sessions((key for key in ordered_ids if key not in ended_ids), sessions)
+                session_listing.add_activity_summary(everything[0], _activity_summary(running.values()))
                 wait_output.print_rows(everything)
                 for writer in writers.values():
                     writer.flush()

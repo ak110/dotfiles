@@ -347,7 +347,14 @@ def test_agents_wait_reports_a_usage_limit_hold_at_once_and_only_once_per_hold(
 
     with pytest.raises(SystemExit, match="3"):
         atk.main(["agents", "wait"])
-    assert "usage_limit" not in json.loads(capsys.readouterr().out)
+    timeout = capsys.readouterr()
+    assert not timeout.err
+    row = json.loads(timeout.out)
+    assert row["status"] == "running"
+    assert "usage_limit" not in row
+    assert "2026-12-12T05:00:00+00:00に解除予定" in row["next_action"]
+    assert "ユーザーの明示の指示か工程別モデル設定の変更の後に限る" in row["next_action"]
+    assert "成果物の側" not in row["next_action"]
 
     _write_own_status(wait_environment, [_usage_limited(wait_environment.parent, _seconds_ago(0))])
     assert _wait_for_session_1_result(wait_environment) == 0
@@ -363,6 +370,29 @@ def test_agents_wait_does_not_announce_non_claude_recovery_wait(
     response = json.loads(capsys.readouterr().out)
     assert response["api_error"]["type"] == "usage_limit"
     assert "usage_limit" not in response
+    assert ("解除予定" in response["next_action"]) == (engine == "codex")
+
+
+def test_timeout_guides_waiting_and_active_sessions_without_basing_hold_on_elapsed_time(
+    wait_environment: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    held = _usage_limited(wait_environment.parent, _seconds_ago(100), "codex")
+    assert isinstance(held["api_error"], dict)
+    del held["api_error"]["resets_at"]
+    held.update(session_id="session-2", started_at=_seconds_ago(3600))
+    active = {"session_id": "session-1", "status": "running", "started_at": _seconds_ago(600)}
+    _write_own_status(wait_environment, [active, held])
+    assert _wait_for_session_1_result(wait_environment) == 3
+    captured = capsys.readouterr()
+    assert not captured.err
+    row = json.loads(captured.out)
+    assert row["session_id"] == "session-1", "代表の応答を保留担当に変えない"
+    action = row["next_action"]
+    assert "session-2: Codexの利用上限" in action
+    assert "解除予定は不明" in action and "同じセッションで解除を待つ" in action
+    assert "ユーザーの明示の指示か工程別モデル設定の変更の後に限る" in action
+    assert "保留中以外の担当（session-1）" in action and "成果物の側" in action
+    assert re.search(r"session-1 6\d\d秒", action) and not re.search(r"session-2 \d+秒", action)
 
 
 def test_agents_wait_does_not_notify_short_codex_api_retry(
