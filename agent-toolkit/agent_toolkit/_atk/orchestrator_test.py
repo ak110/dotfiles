@@ -302,3 +302,32 @@ def test_deadline_can_move_paid_candidate_ahead_of_subscription(tmp_path, monkey
     monkeypatch.setattr(orchestrator, "_probe_candidate", probe)
     result = orchestrator.select_available_with_provider([candidate], {}, tmp_path, orchestrator.ProbeContext("t", "p"))
     assert result[-1] is not None and result[-1].kind == expected
+
+
+@pytest.mark.parametrize("role", ["cli", "orchestrate"])
+@pytest.mark.parametrize("fallback", [True, False])
+def test_missing_credit_cap_skips_probe_and_selects_only_safe_alternative(tmp_path, monkeypatch, role, fallback):
+    from agent_toolkit._common import usage_settings
+
+    calls = []
+
+    def probe(engine, *_args, codex_provider=None):
+        calls.append((engine, codex_provider))
+        return None
+
+    monkeypatch.setattr(orchestrator, "_probe_candidate", probe)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PERMITTED", "false")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_PERMITTED", "false")
+    usage_settings.record_metadata(
+        "codex", {"individual_limit": None, "credits": {"hasCredits": False, "unlimited": False, "balance": "0"}}
+    )
+    choices = [("codex", "preferred", "medium"), ("claude", "opus", "medium")]
+    context = orchestrator.ProbeContext("t", "p", role=role)
+    if fallback:
+        assert orchestrator.select_available_with_provider(choices, {}, tmp_path, context)[0] == "claude"
+        assert calls == [("claude", None)]
+    else:
+        usage_settings.record_metadata("claude", {"extra_usage_enabled": None})
+        with pytest.raises(orchestrator.NoAvailableCandidateError):
+            orchestrator.select_available_with_provider(choices, {}, tmp_path, context)
+        assert not calls

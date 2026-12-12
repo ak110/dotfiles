@@ -13,7 +13,7 @@ dotfiles環境でのagent-toolkitの導入・ランチャー利用・詳細ガ�
 | 日常の作業の進め方（対話・自律・まとめ・定期） | [推奨ワークフロー](claude-code-workflows.md) |
 | AWI・UWIの登録・回答と`process-loop`運用 | [WIの登録と回答](claude-code-wi.md) |
 | ローカルWeb UIでのWI確認・設定・利用枠 | [atk serveの画面と選定設定](claude-code-serve.md) |
-| 工程別モデル・エンジン順・利用枠・費用集計 | [設定確認と工程別モデル設定](claude-code-models.md) |
+| 工程別モデル・エンジン順・利用枠・費用集計 | [設定確認と工程別モデル](claude-code-models.md) |
 | サブスク・クレジット・従量課金APIの切替と認証 | [接続の使い分け](claude-code-connections.md) / [接続の設定例](claude-code-connection-examples.md) |
 | Claude Code・VSCodeの推奨設定と`atk config` | [Claude Codeの推奨設定](claude-code-settings.md) |
 | Mods・常時フック・手動スキル・週次調査 | [Claude Codeの機能と週次調査](claude-code-features.md) |

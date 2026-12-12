@@ -22,7 +22,6 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.usage_settings import temporary_settings
-lazy from agent_toolkit._atk import billing_connection
 
 ORCHESTRATOR_HIGH_UTILIZATION_THRESHOLD = 90.0
 _CLAUDE_USAGE_MAX_AGE = 15 * 60
@@ -192,6 +191,8 @@ def allocation_kinds(engine: str) -> frozenset[str]:
 
     従量課金は週予算（`connection_order`の判定）で決めるため、ここでは常に含める。
     """
+    from agent_toolkit._atk import billing_connection
+
     snapshot = _allocation_snapshot()
     if snapshot is None:
         return frozenset()

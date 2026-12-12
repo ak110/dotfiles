@@ -16,7 +16,7 @@ _VERSIONED_MODEL = re.compile(r"^gpt-(\d+)(?:\.(\d+))?-(astra|sol|terra|luna)$")
 _MODEL_LIST_TIMEOUT_SECONDS = 30.0
 _APP_SERVER_COMMAND = ("codex", "app-server", "--stdio")
 _CHANGE_CANDIDATES_NEXT_ACTION = (
-    "`atk config set <KEY> <VALUE>`で工程別モデル設定の候補を変えるか、`--model-type`に別の候補を指定して再実行する"
+    "`atk config usage`で工程別の候補を確認し、期間配分を見直すか、`--model-type`で別の候補を指定する"
 )
 """系列を完全IDへ解決できない場合に添える次の操作。"""
 
@@ -238,6 +238,6 @@ def list_models(*, on_spawn: Callable[[int], None] | None = None) -> list[dict[s
             f"Codexの利用可能モデル一覧を取得できません: {error}",
             next_action=(
                 "`codex login status`で`codex`へのログインを確認して再実行するか、"
-                "`atk config set <KEY> <VALUE>`でCodex以外の候補へ変える"
+                "`atk config usage`で候補を確認してCodex以外の許可された候補へ切り替える"
             ),
         ) from error

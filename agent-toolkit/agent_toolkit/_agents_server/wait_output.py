@@ -45,7 +45,7 @@ def usage_limit_hold(engine: object, limit_type: object, resets_at: object) -> s
 
 
 USAGE_LIMIT_WAIT = "同じセッションで解除を待つため、`atk agents wait`を再実行する"
-USAGE_LIMIT_HANDOFF = "`kill`や別の手段での起動は、ユーザーの明示の指示か工程別モデル設定の変更の後に限る"
+USAGE_LIMIT_HANDOFF = "`kill`や別の手段での起動は、ユーザーの明示の指示か期間配分の候補変更の後に限る"
 
 
 def usage_limit_next_action(limit_type: object, resets_at: object) -> str:

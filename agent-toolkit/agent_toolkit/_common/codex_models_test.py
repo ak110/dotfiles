@@ -73,7 +73,8 @@ def test_family_resolution_failure_names_candidate_change() -> None:
     """系列を解決できない失敗は候補を変える操作を次の操作として持つ。"""
     with pytest.raises(next_action.ActionableError) as exc_info:
         codex_models.resolve_candidates([("codex", "terra", "medium")], [])
-    assert "atk config set" in exc_info.value.next_action
+    assert "atk config usage" in exc_info.value.next_action
+    assert "atk config set" not in exc_info.value.next_action
     assert "--model-type" in exc_info.value.next_action
 
 
@@ -83,7 +84,8 @@ def test_model_list_failure_names_login_check_and_candidate_change(monkeypatch: 
     with pytest.raises(next_action.ActionableError) as exc_info:
         _UNPATCHED_LIST_MODELS()
     assert "codex login status" in exc_info.value.next_action
-    assert "atk config set" in exc_info.value.next_action
+    assert "atk config usage" in exc_info.value.next_action
+    assert "atk config set" not in exc_info.value.next_action
 
 
 @pytest.mark.asyncio
