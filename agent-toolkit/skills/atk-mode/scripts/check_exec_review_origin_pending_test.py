@@ -125,6 +125,12 @@ def test_raw_adoption_checks_head_without_condition_table(tmp_path: pathlib.Path
     ("case", "diagnostic"),
     [
         ("both", ""),
+        ("proof-only", ""),
+        ("proof-adopt", "完成条件2: 根拠不足"),
+        ("proof-unmet-clause", "根拠不足"),
+        ("proof-unmarked-clause", "記録補完"),
+        ("proof-missing-clause", "達成していない条項: 3"),
+        ("proof-wrong-digest", "契約・HEADが異なる"),
         ("clause-proof-missing", "達成していない条項: 3"),
         ("wrong-digest", "契約・HEADが異なる"),
         ("wrong-clause", "契約・HEADが異なる"),
@@ -146,6 +152,9 @@ def test_pending_observation_with_accepted_local_condition_and_clause(tmp_path, 
     findings = tmp_path / "findings.tsv"
     name = original.name
     head, repaired = "a" * 40, "b" * 40
+    proof = case.startswith("proof-")
+    if proof:
+        repaired = head
     steps = ["修正した入口で確認する。", "配布してから確認する。"]
     original.write_text(f"# 受入\n\n## 完成条件\n\n1. {steps[0]}\n2. {steps[1]}\n", encoding="utf-8")
     table = (
@@ -158,10 +167,17 @@ def test_pending_observation_with_accepted_local_condition_and_clause(tmp_path, 
     contract.write_text(table, encoding="utf-8")
     digest = hashlib.sha256(table.encode()).hexdigest()
     clause = "条項3: 未達 — 根拠: 入口が説明されていない\n"
+    condition = "根拠不足 — 根拠: 比較記録なし" if proof else "未達 — 根拠: 操作不能"
+    if proof:
+        clause = (
+            "条項3: 達成 — 根拠: 案内どおり起動できた\n" if case == "proof-adopt" else "条項3: 根拠不足 — 根拠: 起動記録なし\n"
+        )
+        if case == "proof-unmet-clause":
+            clause = "条項3: 未達 — 根拠: 起動できない\n"
     recheck = "要（別の結果を検収する）" if case == "review-required" else "不要（評価の前提は同じ）"
     report.write_text(
         f"レビューHEAD: {head}\n前回確認版HEAD: なし\n再レビュー: {recheck}\n"
-        f"{name} 完成条件1: 未達 — 根拠: 操作不能\n"
+        f"{name} 完成条件1: {condition}\n"
         f"{name} 完成条件2: 根拠不足 — 根拠: 公開後: 公開担当が配布後に確かめる\n"
         + clause
         * (0 if case == "no-original-clause" else 2 if case == "duplicate-original-clause" else 1),
@@ -172,16 +188,19 @@ def test_pending_observation_with_accepted_local_condition_and_clause(tmp_path, 
         "wrong-digest": label.replace(digest, "0" * 64),
         "wrong-clause": label.replace("条項3", "条項2"),
         "wrong-wi": label.replace(name, "20261201-113807-002.md"),
-    }.get(case, label)
+    }.get(case.removeprefix("proof-"), label)
     proof_label = label.replace("条項3", "条項2") if case == "wrong-proof-label" else label
     verification.write_text(
         f"検証HEAD: {repaired}\n{name} 完成条件1: 修正後の操作が成功した\n{proof_label}: ガイドの案内から起動できた\n",
         encoding="utf-8",
     )
-    rows = f"受理した完成条件: {name} 完成条件1 @ {repaired} — {verification}"
-    if case != "clause-proof-missing":
+    marker = " 記録補完" if proof else ""
+    rows = f"受理した完成条件: {name} 完成条件1{marker} @ {repaired} — {verification}"
+    if case not in {"clause-proof-missing", "proof-missing-clause", "proof-adopt"}:
+        if case == "proof-unmarked-clause":
+            marker = ""
         clause_head = head if case == "wrong-head" else repaired
-        rows += f"\n受理した条項: {row_label} @ {clause_head} — {verification}"
+        rows += f"\n受理した条項: {row_label}{marker} @ {clause_head} — {verification}"
     findings.write_text(
         "\t".join(
             json.dumps(cell, ensure_ascii=False)
@@ -203,7 +222,7 @@ def test_pending_observation_with_accepted_local_condition_and_clause(tmp_path, 
         "--adoption-head",
         repaired,
     ]
-    if case != "adopt":
+    if case not in {"adopt", "proof-adopt"}:
         argv.append("--pending-observation")
     source = report.read_bytes()
     request = argparse.Namespace(script_name="check-exec-review-origin", script_args=argv)
