@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import contextlib
+import functools
 import json
 import os
 import pathlib
@@ -88,6 +89,7 @@ def cleanup(
     *,
     target: pathlib.Path | None = None,
     wait_release: bool = True,
+    early: bool = False,
     discard: bool = False,
     force: bool = False,
     reason: str | None = None,
@@ -101,6 +103,14 @@ def cleanup(
     forceは誤検出・破損登録などで回収が停止したときのバイパス。硬い制約（主・統合先worktree、共有branch、他会話リース）は維持する。
     """
     result: dict[str, typing.Any] = {"removed": [], "retained": [], "recovered": [], "missing": [], "discard": discard}
+    judge = functools.partial(
+        lane_worktree_cleanup.eligibility,
+        wait_release=wait_release,
+        early=early,
+        callers=callers,
+        discard=discard,
+        force=force,
+    )
     bypass_warnings: list[str] = []
     paths = (
         [target]
@@ -137,16 +147,7 @@ def cleanup(
                     raise ValueError("登録のファイル名と割当識別子が異なる")
                 repo = _lane_records.cleanup_repository(record)
                 state = _lane_records.resource_state(record, lookup=repo)
-                data = lane_worktree_cleanup.eligibility(
-                    record,
-                    repo,
-                    state,
-                    record_path=path,
-                    wait_release=wait_release,
-                    callers=callers,
-                    discard=discard,
-                    force=force,
-                )
+                data = judge(record, repo, state, record_path=path)
                 bypass_warnings.extend(data.bypass_warnings)
                 # 中断した割当は保持の理由がある間だけ再開を待ち、なくなれば回収する。  # pyfltr: allow-comment
                 if _lane_records.recovered(record) and not state.absent and data.reason:
@@ -180,8 +181,7 @@ def cleanup(
                     record,
                     lock,
                     result,
-                    callers=callers,
-                    wait_release=wait_release,
+                    judge=judge,
                     discard=discard,
                     force=force,
                 )
@@ -207,8 +207,7 @@ def _remove(
     lock: _lane_records.LaneLock,
     result: dict[str, typing.Any],
     *,
-    callers: frozenset[str],
-    wait_release: bool,
+    judge: functools.partial[lane_worktree_cleanup.WorktreeData],
     discard: bool,
     force: bool = False,
 ) -> None:
@@ -222,16 +221,7 @@ def _remove(
         raise ValueError("回収直前にレーンの実体が見つかった。同じ回収操作を再実行する")
 
     def judged() -> lane_worktree_cleanup.WorktreeData:
-        data = lane_worktree_cleanup.eligibility(
-            record,
-            repo,
-            state,
-            record_path=path,
-            wait_release=wait_release,
-            callers=callers,
-            discard=discard,
-            force=force,
-        )
+        data = judge(record, repo, state, record_path=path)
         if reason := data.reason:
             raise ValueError(reason)
         return data

@@ -72,7 +72,12 @@ def test_records_past_the_retention_are_removed_but_pending_and_current_handoff_
         _old(directory / "work" / "sub" / "out.txt", old),
         _old(loop / "publications" / "publish-x" / "handoff-1.md", old),
     ]
+    publication = loop / "publications" / "awaiting-ci"
+    marker = _old(publication / "pending.md", old, "初回CIを監視中")
+    proof = _old(publication / "evidence" / "verification.json", old, "{}")
     kept = [
+        marker,
+        proof,
         _old(pathlib.Path(pending[0]), old),
         _old(directory / "handoffs" / f"{first}.md", old),
         _old(directory / "events" / "2.md", fresh),
@@ -94,9 +99,11 @@ def test_records_past_the_retention_are_removed_but_pending_and_current_handoff_
     assert not (directory / "work" / "sub").exists() and (directory / "work").is_dir()
     assert sorted(path.name for path in (loop / "lanes").iterdir()) == ["lane-02", "lane-20261201-000000-001"]
 
+    marker.rename(publication / "completed.md")
     ops.lanes = None
     os.utime(loop / "lanes" / "lane-02" / "selection.yaml", (old, old))
     supervisor.step(later + 2 * retention.SWEEP_INTERVAL_SECONDS, "gen-1")
+    assert not publication.exists()
     assert (loop / "lanes" / "lane-02").exists(), "レーンの登録を読めない時はlanes/に触れない"
 
 

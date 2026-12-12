@@ -58,6 +58,7 @@ _SCENARIOS = (
     _Scenario("reuse-vs-delete", 2, ("lane",)),
     _Scenario("partial-reuse-vs-delete", 2, ("lane", "commit", "integrated", "partial"), wis=(_X, _Y)),
     _Scenario("handover", 2, ("lane", "commit", "integrated", "settled")),
+    _Scenario("handover-early", 2, ("lane", "commit", "integrated", "settled")),
     _Scenario("handover-leased", 2, ("lane", "commit", "integrated", "settled"), leased=True),
     _Scenario("integrate-vs-delete", 2, ("lane", "commit")),
     _Scenario("failed-reuse-vs-create", 2, ("lane", "commit", "integrated", "partial", "ahead"), wis=(_X, _Y)),
@@ -262,7 +263,11 @@ def _actors(world: _World, scenario: _Scenario) -> dict[str, Callable[[], Any]]:
             found = lane_records.find_records(_LANE_X)
             if not found:
                 return {"removed": [], "retained": []}
-            return _attempt(lambda: lane_cleanup.cleanup(frozenset({_CONVERSATIONS[name]}), target=found[0]))
+            return _attempt(
+                lambda: lane_cleanup.cleanup(
+                    frozenset({_CONVERSATIONS[name]}), target=found[0], early=scenario.key == "handover-early"
+                )
+            )
 
         return run
 
@@ -317,7 +322,7 @@ def _actors(world: _World, scenario: _Scenario) -> dict[str, Callable[[], Any]]:
             return {"A": create("A", _LANE_X, _X), "B": create("B", _LANE_Y, _Y, _X)}
         case "reuse-vs-delete" | "partial-reuse-vs-delete" | "returned-reuse-vs-delete":
             return {"A": reuse_and_commit, "B": delete("B")}
-        case "handover" | "handover-leased":
+        case "handover" | "handover-leased" | "handover-early":
             return {"B": delete("B"), "C": delete("C")}
         case "integrate-vs-delete":
             return {"A": integrate, "B": delete("B")}
