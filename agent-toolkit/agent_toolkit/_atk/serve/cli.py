@@ -24,7 +24,7 @@ lazy from agent_toolkit._atk.wi import sync as _wi_sync
 logger = logging.getLogger(__name__)
 
 
-def show_logs(*, follow: bool = False) -> int:
+def show_logs(*, follow: bool = False, since: str | None = None, priority: str | None = None) -> int:
     command = [
         "journalctl",
         "--user",
@@ -33,9 +33,10 @@ def show_logs(*, follow: bool = False) -> int:
         "USER_UNIT=atk-serve.service",
         "+",
         "SYSLOG_IDENTIFIER=atk-serve-setup",
-        "-n",
-        "100",
     ]
+    command.extend(["--since", since] if since else ["-n", "100"])
+    if priority:
+        command.extend(["--priority", priority])
     if follow:
         command.append("-f")
     try:

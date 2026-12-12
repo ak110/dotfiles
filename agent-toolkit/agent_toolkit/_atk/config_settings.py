@@ -104,7 +104,7 @@ WEEKLY_FLAG_KEYS = frozenset({*(work.setting for work in weekly_work.DEFINITIONS
 
 PROCESS_LOOP_SERVICE_SETTING = "process_loop_service"
 # サービスの起動を伴うため、環境変数で上書きせず保存値だけを使う。 pyfltr: allow-comment
-SAVED_ONLY_KEYS = (PROCESS_LOOP_SERVICE_SETTING, env_values.GEMINI_KEY_SETTING, "google_credits_permitted")
+SAVED_ONLY_KEYS = ("ops_sources", PROCESS_LOOP_SERVICE_SETTING, env_values.GEMINI_KEY_SETTING, "google_credits_permitted")
 # 廃止したキーを実装している旧版のSSH先ホストはリセット権を使うため、汎用の設定画面から書かせない。 pyfltr: allow-comment
 RETIRED_RESET_KEYS = ("claude_auto_reset", "usage_reset_permissions")
 
@@ -132,6 +132,7 @@ MUTABLE_KEY_DEFAULTS = {
     # 委譲先の同時作業上限（1.5x・絶対値・off）。根拠: docs/development/design-agents-server-start.md  pyfltr: allow-comment
     "agents_concurrency": "1.5x",
     "progress_report_minutes": "0",
+    "ops_sources": "[]",
     "progress_report_argv": "[]",
     "dotfiles_mode": "full",
     PROCESS_LOOP_SERVICE_SETTING: "false",
@@ -140,6 +141,7 @@ MUTABLE_KEY_DEFAULTS = {
 
 # 同じprivate-notesを使う端末は共有を既定とし、端末ごとに残す設定だけを理由とともに列挙する。  # pyfltr: allow-comment
 HOST_SETTING_REASONS = {
+    "ops_sources": "読み取れるサービスと操作の認可がホストごとに異なるため",
     "google_credits_permitted": "環境ごとにGoogle特典の請求先が異なるため",
     "agents_concurrency": "CPU・メモリと他のプロセスの負荷に合わせる上限のため",
     "progress_report_minutes": "送信を担う端末ごとに間隔を設定するため",
@@ -384,7 +386,7 @@ def config_environment_variable_names() -> tuple[str, ...]:
     return tuple(
         config_env_name(key)
         for key in (*MUTABLE_KEY_DEFAULTS, *MODEL_DEFAULTS)
-        if key not in (env_values.GEMINI_KEY_SETTING, "google_credits_permitted")
+        if key not in (env_values.GEMINI_KEY_SETTING, "google_credits_permitted", "ops_sources")
     )
 
 
@@ -433,6 +435,7 @@ SETTING_CHOICES = {
 }
 
 _SETTING_DESCRIPTIONS = {
+    "ops_sources": "ログの観測元。読み取り専用のコマンドだけを登録し、引数や出力に秘匿値を含めない",
     "google_credits_permitted": "Googleの付与済み特典だけを使ってよいか。許可しても特典で停止できない間はAPIを起動しません。",
     env_values.GEMINI_KEY_SETTING: "Gemini APIキーの登録状態。登録してもGoogle特典や支払いを許可しない。",
     "execute_model": "実装を担当するモデル候補",
@@ -506,6 +509,7 @@ def setting_format(key: str) -> str:
     if key in ARRAY_KEYS:
         return "SSHホスト名のJSON文字列配列"
     return {
+        "ops_sources": "名前name、起票先repo、読み取り専用の引数配列argvを持つJSONオブジェクトの配列",
         "repositories": "リポジトリIDと登録属性のJSONオブジェクト",
         "agents_concurrency": "上限の整数、論理CPU数への倍率（例: 1.5x）、またはoff",
         "account_settings": "<engine>:<アカウント識別子>をキーとし、対象の設定キーと値を持つJSONオブジェクト",
@@ -523,6 +527,23 @@ def setting_description(key: str) -> str:
             "[REDACTED]のまま保存すると元の値を保つ。"
         )
     return _SETTING_DESCRIPTIONS.get(key, key)
+
+
+def parse_ops_sources(value: str) -> list[dict[str, Any]]:
+    sources = json.loads(value)
+    if not isinstance(sources, list):
+        raise ValueError(setting_format("ops_sources"))
+    names = {"process-loop", "serve", "agents-server.log", "update-dotfiles.log", "sync-report.json", "update-failures.json"}
+    for source in sources:
+        if not isinstance(source, dict) or set(source) != {"name", "repo", "argv"}:
+            raise ValueError(setting_format("ops_sources"))
+        name, repo, argv = source["name"], source["repo"], source["argv"]
+        if not isinstance(name, str) or not name.strip() or name in names or not isinstance(repo, str) or not repo.strip():
+            raise ValueError(setting_format("ops_sources"))
+        if not isinstance(argv, list) or not argv or any(not isinstance(s, str) or not s or "\0" in s for s in argv):
+            raise ValueError(setting_format("ops_sources"))
+        names.add(name)
+    return sources
 
 
 def parse_progress_report_argv(value: str) -> tuple[str, ...]:
@@ -616,6 +637,8 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
         if not value.isascii() or not value.isdecimal():
             raise ValueError(setting_format(key))
         int(value)
+    elif key == "ops_sources":
+        parse_ops_sources(value)
     elif key == "progress_report_argv":
         parse_progress_report_argv(value)
     elif key in MODEL_DEFAULTS:

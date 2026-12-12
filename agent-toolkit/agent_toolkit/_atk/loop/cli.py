@@ -96,12 +96,12 @@ def print_status_json(private_notes: pathlib.Path, args: argparse.Namespace) -> 
 _FOREGROUND_LOGS = "前景で起動した場合は起動元の端末でログを確かめる"
 
 
-def cmd_logs() -> int:
+def cmd_logs(since: str | None = None, priority: str | None = None) -> int:
     if not service.supported():
         outcome.report_failure("systemdのユーザーサービスを照会できるLinux環境ではない", next_action=_FOREGROUND_LOGS)
         return 1
     status = service.diagnostic_status()
-    journal = service.diagnostic_journal()
+    journal = service.diagnostic_journal(since, priority)
     fields = dict(line.split("=", 1) for line in status.stdout.splitlines() if "=" in line)
     load, active, substate, result = (fields.get(key, "") for key in ("LoadState", "ActiveState", "SubState", "Result"))
     if load == "not-found":
@@ -115,7 +115,7 @@ def cmd_logs() -> int:
         if result and result != "success":
             details.append(f"実行結果: {result}")
         print(f"サービス: {service.UNIT}（{'、'.join(details)}）")
-    print(f"直近ログ: {service.UNIT}（最大80行）")
+    print(f"ログ: {service.UNIT}" if since else f"直近ログ: {service.UNIT}（最大80行）")
     has_entries = bool(journal.stdout.strip()) and journal.stdout.strip() != "-- No entries --"
     if has_entries:
         print(journal.stdout, end="" if journal.stdout.endswith("\n") else "\n")

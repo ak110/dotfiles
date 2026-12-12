@@ -1,0 +1,208 @@
+"""サービスと登録した読み取りコマンドの増分を点検する。起票の判断は巡回が行う。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import datetime
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import time
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+from agent_toolkit._atk import config_settings, outcome
+from agent_toolkit._common import file_lock, state_paths
+from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
+
+_REPO = "github.com/ak110/dotfiles"
+_JOURNALS = {
+    "process-loop": ["-u", "atk-process-loop.service"],
+    "serve": [
+        "_SYSTEMD_USER_UNIT=atk-serve.service",
+        "+",
+        "USER_UNIT=atk-serve.service",
+        "+",
+        "SYSLOG_IDENTIFIER=atk-serve-setup",
+    ],
+}
+_FILES = ("agents-server.log", "update-dotfiles.log", "sync-report.json", "update-failures.json")
+_ERROR = re.compile(r"\b(?:ERROR|CRITICAL|FATAL|FAILED|FAILURE|exception|Traceback)\b|異常終了|失敗|できない", re.I)
+_WARNING = re.compile(r"\bWARN(?:ING)?\b|警告", re.I)
+_RESTART = re.compile(r"Scheduled restart job|restart counter|再起動", re.I)
+_LOG = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+) (\w+) (.*)")
+
+
+def _iso(ts: float) -> str:
+    return datetime.datetime.fromtimestamp(ts).astimezone().isoformat()
+
+
+def _journal_available(name: str) -> bool:
+    if not Path("/run/systemd/system").exists() or not shutil.which("journalctl"):
+        return False
+    unit = "atk-process-loop.service" if name == "process-loop" else "atk-serve.service"
+    state = _run(["systemctl", "--user", "show", "--value", "--property=LoadState", unit])
+    return state.strip() != "not-found"
+
+
+def _run(argv: list[str]) -> str:
+    return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", timeout=60, check=True).stdout
+
+
+def _events(name: str, argv: list[str], since: float, until: float) -> list[tuple[float, int, str]]:
+    if name in _JOURNALS:
+        argv = ["journalctl", "--user", *argv, "--since", f"@{since:.6f}", "--until", f"@{until:.6f}", "-o", "json"]
+    else:
+        argv = [arg.replace("{since}", _iso(since)).replace("{until}", _iso(until)) for arg in argv]
+    events = []
+    for line in _run(argv).splitlines():
+        data = json.loads(line)
+        if name in _JOURNALS:
+            ts = int(data["__REALTIME_TIMESTAMP"]) / 1_000_000
+            priority = int(data.get("PRIORITY", 6))
+            message = data["MESSAGE"]
+        else:
+            stamp = datetime.datetime.fromisoformat(data["time"])
+            if stamp.tzinfo is None:
+                raise ValueError("観測元の時差がない")
+            ts = stamp.timestamp()
+            priority = int(data["priority"])
+            message = data["message"]
+        if since < ts <= until:
+            events.append((ts, priority, str(message)))
+    return events
+
+
+def _local(path: Path, previous: dict[str, Any], cursor: dict[str, Any]) -> list[tuple[float, int, str]]:
+    stat = path.stat()
+    if path.name == "agents-server.log":
+        events = []
+        if previous.get("inode") != stat.st_ino:
+            for rotated in reversed(sorted(path.parent.glob("agents-server.log.[1-3]"))):
+                if rotated.stat().st_mtime > previous["at"]:
+                    events.extend(_read_agent_log(rotated, previous, {}))
+        events.extend(_read_agent_log(path, previous, cursor))
+        return events
+    return _update_events(path, previous)
+
+
+def _read_agent_log(path: Path, previous: dict[str, Any], cursor: dict[str, Any]) -> list[tuple[float, int, str]]:
+    stat = path.stat()
+    events = []
+    with path.open("rb") as stream:
+        if previous.get("inode") == stat.st_ino and stat.st_size >= previous.get("offset", 0):
+            stream.seek(previous["offset"])
+        while raw := stream.readline():
+            if not raw.endswith(b"\n"):
+                stream.seek(-len(raw), 1)
+                break
+            if m := _LOG.match(raw.decode("utf-8", errors="replace")):
+                stamp = datetime.datetime.fromisoformat(m[1]).timestamp()
+                if stamp > previous["at"]:
+                    events.append((stamp, 6, m[2] + " " + m[3]))
+        cursor.update(inode=stat.st_ino, offset=stream.tell())
+    return events
+
+
+def _update_events(path: Path, previous: dict[str, Any]) -> list[tuple[float, int, str]]:
+    stat = path.stat()
+    if stat.st_mtime <= previous["at"]:
+        return []
+    text = path.read_text(encoding="utf-8", errors="replace")
+    if path.name == "update-dotfiles.log":
+        return [(stat.st_mtime, 6, line) for line in text.splitlines()]
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise ValueError("更新記録の形式が不正")
+    if path.name == "sync-report.json":
+        if data.get("exit_code") or data.get("status") == "failed":
+            return [(stat.st_mtime, 3, str(data.get("failed_stage") or "update-dotfiles"))]
+        return []
+    return [(stat.st_mtime, 3, key) for key in data]
+
+
+def _candidates(events: list[tuple[float, int, str]]) -> list[dict[str, Any]]:
+    groups: dict[tuple[str, str], list[float]] = defaultdict(list)
+    for stamp, priority, text in events:
+        message = " ".join(redact_secrets(text).split())
+        if priority <= 3 or (priority != 4 and not _WARNING.search(message) and _ERROR.search(message)):
+            kind = "error"
+        elif _RESTART.search(message):
+            kind = "restart"
+        elif priority == 4 or _WARNING.search(message):
+            kind = "warning"
+        else:
+            continue
+        cause = re.sub(r"\b\d+\b", "#", message)
+        groups[kind, cause].append(stamp)
+    result = []
+    for (kind, cause), stamps in groups.items():
+        stamps.sort()
+        if kind != "error" and not any(b - a <= 300 for a, b in zip(stamps, stamps[1:], strict=False)):
+            continue
+        result.append({"kind": kind, "cause": cause, "count": len(stamps), "first": _iso(stamps[0]), "last": _iso(stamps[-1])})
+    return result
+
+
+def check(root: Path, sources: list[dict[str, Any]], now: float) -> list[dict[str, Any]]:
+    path = root / "operations.json"
+    saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    if not isinstance(saved, dict) or any(
+        not isinstance(row, dict) or not isinstance(row.get("at"), (float, int)) for row in saved.values()
+    ):
+        raise ValueError("点検記録の形式が不正")
+    updated = {}
+    results = []
+    tasks = [(name, _REPO, []) for name in (*_JOURNALS, *_FILES)]
+    tasks.extend((item["name"], item["repo"], item["argv"]) for item in sources)
+    for name, repo, argv in tasks:
+        key = hashlib.sha256(json.dumps([name, repo, argv]).encode()).hexdigest()
+        old = saved.get(key, {"at": now - 86400})
+        cursor = {"at": now}
+        row: dict[str, Any] = {"name": name, "repo": repo, "status": "ok", "candidates": []}
+        try:
+            if name in _JOURNALS and not _journal_available(name) or name in _FILES and not (root / name).exists():
+                row["status"] = "対象外"
+            else:
+                events = _local(root / name, old, cursor) if name in _FILES else _events(name, argv, old["at"], now)
+                row["candidates"] = _candidates(events)
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
+            cursor = {**old, "failures": old.get("failures", 0) + 1}
+            row.update(
+                status="失敗",
+                error=type(exc).__name__,
+                failures=cursor["failures"],
+                next_action="観測元の接続、読取権限、ログの形式を確認して再実行してください",
+            )
+        results.append(row)
+        updated[key] = cursor
+    atomic_write(path, json.dumps(updated))
+    return results
+
+
+def _inspect() -> list[dict[str, Any]]:
+    root = state_paths.state_dir()
+    root.mkdir(parents=True, exist_ok=True)
+    sources = config_settings.parse_ops_sources(config_settings.load_config_strict().get("ops_sources", "[]"))
+    with (root / "operations.lock").open("a+b") as handle:
+        file_lock.acquire_lock(handle)
+        try:
+            return check(root, sources, round(time.time(), 6))
+        finally:
+            file_lock.release_lock(handle)
+
+
+def dispatch() -> int:
+    try:
+        rows = _inspect()
+    except (OSError, ValueError, TypeError) as exc:
+        outcome.report_failure(
+            f"ログの点検を実行できません: {type(exc).__name__}",
+            next_action="ops_sourcesと状態ディレクトリのoperations.jsonの形式と読取・書込権限を確認してください",
+        )
+        return 1
+    print(json.dumps(rows, ensure_ascii=False))
+    return int(any(row["status"] == "失敗" for row in rows))
