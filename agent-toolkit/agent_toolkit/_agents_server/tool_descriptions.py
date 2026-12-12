@@ -173,7 +173,7 @@ PROMPT_DESCRIPTION = parameter_description(
     "delegate・explore・writeで必須、taskとshellでは指定しない。委譲先へ渡す依頼本文。"
     "delegateでは本文を保ち、記録先の行が無い場合にサーバーが専用の引き継ぎ記録先を加える。"
     "本文に記録先の行がある場合はその絶対パスを使い、同じパスをhandoff_record_pathで返す。"
-    "explore・writeの委譲先へは、この本文のほかに委譲先であることの通知、委譲先の硬い制約、modeの役割、返却の決まりだけが届く。"
+    "explore・writeの委譲先へは、この本文に加え、委譲先の通知、硬い制約、作業対象と認可、modeの役割、返却の決まりが届く。"
     "`<役割名>.subagent.md`を持つ定型作業はtaskで起動する。"
     "本文には委譲先が他から得られない情報だけを書き、役割文書・規範・参照先の資料が定める手順は再掲しない。"
 )
