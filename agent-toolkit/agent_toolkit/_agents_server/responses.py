@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import datetime
 import json
 import logging
@@ -10,6 +11,7 @@ from uuid import UUID
 
 from agent_toolkit._agents_server import (
     codex_resume_state,
+    delivery_records,
     handoff_next_action,
     manager_base,
     notice_inbox,
@@ -33,6 +35,10 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.runtime_identity import distinct_identities
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
+ABANDONED_RESUME: contextvars.ContextVar[tuple[PendingResume, int] | None] = contextvars.ContextVar(
+    "abandoned_resume", default=None
+)
+"""呼び出し元が待たずに去った再開と、その要求の番号。配送台帳を再開の終了時に確定するために渡す。  pyfltr: allow-comment"""
 
 
 def observed_session_identity(session_id: str) -> dict[str, str] | None:
@@ -79,16 +85,12 @@ REPLY_NEXT_ACTIONS = {
         "後任の最初のturnへ届ける。"
         "起動応答を失ったら、前任のshowが返すhandoff_request_idでstart_statusを照会する。"
         "起動の処理が打ち切られた要求は、照会の時に後任の候補の状態からstartedかfailedへ確定する。"
-        "pending・unknown（成否不明）の間は再起動も配送もしない。failedを確認し再起動するときは、そのIDをhandoff_retry_failedで指定する"
+        "pending・unknown（成否不明）の間は後任起動も配送も繰り返さない。"
+        "交代のfailedを確認して再起動するときは、そのIDをhandoff_retry_failedで指定する"
     ),
     "reply_failed": "新しいturnを開始できなかった。`atk agents wait`で終了時の結果を受領して原因を確かめてから次の操作を選ぶ",
     "reply_duplicate": "同じ配送IDの指示は受理済みのため配送していない。再送せず、`atk agents wait`で結果を受け取る",
-    "reply_ambiguous": (
-        "turnの開始を確定できなかった。同じIDでも別IDでも送り直さない。"
-        "`show`で担当の状態を、`atk agents wait`と受信側の記録で正式な結果と当該指示の受理の根拠を確認する。"
-        "担当の正式な終了または失敗と書き込みの解放を確認してから、受理の根拠に照らして後任が必要かを判断する。"
-        "停止後に本文が見つからないだけでは未配送とせず、根拠が不足する間は保留する"
-    ),
+    "reply_ambiguous": f"turnの開始を確定できなかった。{delivery_class.UNCONFIRMED_REPLY_NEXT_ACTION}",
 }
 
 
@@ -106,6 +108,8 @@ def listed_public_session(session: dict[str, Any]) -> dict[str, Any]:
         public["api_error"] = session["api_error"]
     if "owner_server_instance" in session:
         public["owner_server_instance"] = session["owner_server_instance"]
+    if session["status"] == "interrupted" and (error := session.get("error")):
+        public["error"] = error
     return public
 
 
@@ -176,7 +180,11 @@ def public_send_message_response(response: Mapping[str, Any], *, recipient: str 
         )
     if response.get("notices"):
         public["notices"] = [result_projection.public_notice(notice) for notice in response["notices"]]
+    if response.get("delivery_evidence"):
+        public["delivery_evidence"] = response["delivery_evidence"]
     next_action = REPLY_NEXT_ACTIONS.get(response["delivery"])
+    if (response.get("delivery_evidence") or {}).get("mark") == "not_delivered":
+        next_action = delivery_records.RESEND_ACTION
     error = response.get("error")
     if (
         response["delivery"] == "reply_failed"
@@ -451,9 +459,12 @@ class ManagerResponses(manager_base.ManagerBase):
             session = await asyncio.shield(pending.task)
         except asyncio.CancelledError:
             pending.prompt.cancel(ticket)
+            ABANDONED_RESUME.set((pending, ticket))
             raise
         delivery = pending.delivery
         response: dict[str, Any] = {"delivery": delivery, "label": session.label}
+        if delivery == "reply_failed" and isinstance(session.error, dict) and session.error.get("requestNotSent") is True:
+            response["error"] = {"requestNotSent": True}
         if (
             delivery == "reply_failed"
             and isinstance(session.error, dict)

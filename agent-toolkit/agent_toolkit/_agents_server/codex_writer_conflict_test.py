@@ -140,7 +140,7 @@ async def test_resume_keeps_unrecognized_writer_errors(
             assert prompt.delivery == "reply_failed"
         finally:
             prompt.close()
-        assert session.error == {"message": f"{method}: {message}"}
+        assert session.error == {"message": f"{method}: {message}", "exceptionType": "JsonRpcResponseError"}
         assert session.status == "failed" and not session.turn_start_ambiguous
         assert [method for method, _params in client.requests] == ["config/read", "thread/resume"]
 

@@ -50,7 +50,8 @@ JOBS: tuple[Job, ...] = (
     Job(
         "queue",
         "キューの再判定",
-        "atk wi listで新着のAWI・回答済みのUWI・期限を過ぎた候補を確かめ、着手するかを判定する",
+        "atk wi list --helpの候補取得例で対象系統の全候補を取り直し、"
+        "先行の例外とレーン枠を含む配分はprocess-loopの「選定」に従う",
     ),
 )
 KEYS = tuple(job.key for job in JOBS)
@@ -93,7 +94,7 @@ def due_jobs(
     期日はオーケストレーターが記録した前回の実施（`done`）から数え、一度も記録も配送もしていない仕事は
     最初のオーケストレーターの起動（`origin`、未定なら`now`）から数える。
     配送の成否を照会中の伝言（`in_flight`）が同じ前回の実施で運ぶ仕事は除く。
-    記録が無いまま届け済み（`sent`）の仕事は、期日を過ぎたまま未実施なので他の契機の伝言には毎回含めるが、
+    記録がないまま届け済み（`sent`）の仕事は、期日を過ぎたまま未実施なので他の契機の伝言には毎回含めるが、
     単独では配送から間隔ごとに1回だけ起こし直す（オーケストレーターが記録しないまま起こし続けないため）。
     pyfltr: allow-comment
     """
@@ -119,7 +120,7 @@ def due_jobs(
 def read(directory: pathlib.Path) -> dict[str, float]:
     """仕事ごとの前回の実施時刻（epoch秒）。
 
-    読めない記録と不正な値は無いものとして扱い、次の起こしで渡し直す。  pyfltr: allow-comment
+    読めない記録と不正な値はないものとして扱い、次の起こしで渡し直す。  pyfltr: allow-comment
     """
     try:
         raw = json.loads((directory / FILE).read_text(encoding="utf-8"))
@@ -130,9 +131,9 @@ def read(directory: pathlib.Path) -> dict[str, float]:
 
 
 def read_observed(directory: pathlib.Path) -> dict[str, float] | None:
-    """`read`と同じ値。ただし記録があるのに読めない時と、記録のある仕事の実施時刻が不正な時は、初回の記録なし（空）と区別してNoneを返す。
+    """`read`と同じ値。ただし記録があるのに読めない時と、記録のある仕事の実施時刻が不正なときは、初回の記録なし（空）と区別してNoneを返す。
 
-    監査の読み取りが、実施の記録を観測できない時に未配送と誤認しないため。  pyfltr: allow-comment
+    監査の読み取りが、実施の記録を観測できないときに未配送と誤認しないため。  pyfltr: allow-comment
     """
     path = directory / FILE
     if not path.exists():
@@ -146,7 +147,7 @@ def read_observed(directory: pathlib.Path) -> dict[str, float] | None:
 
 
 def _parse(raw: object) -> tuple[dict[str, float], bool]:
-    """有効な実施時刻と、記録のある仕事が全て有効だったか。  pyfltr: allow-comment"""
+    """有効な実施時刻と、記録のある仕事がすべて有効だったか。  pyfltr: allow-comment"""
     if not isinstance(raw, dict):
         return {}, False
     done: dict[str, float] = {}

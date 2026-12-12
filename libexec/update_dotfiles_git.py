@@ -94,7 +94,7 @@ def skip_message(reason: str, operation: str | bool, action: str | None) -> str:
 
 
 def _skip_git_update(reason: str, operation: str | bool = False, *, action: str | None = None) -> int:
-    """未完了の理由と再試行契機を全ての診断先へ残す。"""
+    """未完了の理由と再試行契機をすべての診断先へ残す。"""
     update_dotfiles_runtime.current_stage_title = "Git更新の所有確認"
     message = skip_message(reason, operation, action)
     update_dotfiles_runtime.last_stderr_tail = sync_report.truncate_tail(message)
@@ -150,7 +150,7 @@ def _locked_git_index(index: pathlib.Path, *, wait_seconds: float) -> Generator[
         yield
     finally:
         update_dotfiles_runtime.update_index = None
-        # 更新子は全て回収してからここへ戻る。完了済みGit操作のindexは失敗・中断時も公開する。
+        # 更新子はすべて回収してからここへ戻る。完了済みGit操作のindexは失敗・中断時も公開する。
         try:
             if alternate is not None:
                 current = lock.stat()

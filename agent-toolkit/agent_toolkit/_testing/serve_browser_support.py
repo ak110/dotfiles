@@ -17,7 +17,7 @@ import playwright.async_api
 import pytest
 import pytest_asyncio
 
-from agent_toolkit._atk import usage_refresh
+from agent_toolkit._atk import status_resources, usage_refresh
 from agent_toolkit._atk.serve import app as serve_app
 from agent_toolkit._atk.serve import config, timings, usage_exchange, wi_operations
 from agent_toolkit._atk.serve import plans as serve_plans
@@ -156,11 +156,11 @@ async def _observe_screen_requests(page: playwright.async_api.Page) -> None:
 
 
 async def _wait_wi_initial_load(page: playwright.async_api.Page) -> None:
-    """WIの画面の初期読み込みを、購読の合図が遅れた時の取り直しと新規UWIの通知の基準の取得まで待つ。  pyfltr: allow-comment
+    """WIの画面の初期読み込みを、購読の合図が遅れたときの取り直しと新規UWIの通知の基準の取得まで待つ。  pyfltr: allow-comment
 
     画面は一覧を表示した後もこれらの取得を続け、一覧を描き直す。
     接続の表示（`data-connected`）は取り直しの後に真になるが、取り直しが始める基準の取得は待たないため、
-    画面を開く前に`_observe_screen_requests`で要求を観測し、処理中の取得が無くなるまで待つ。
+    画面を開く前に`_observe_screen_requests`で要求を観測し、処理中の取得がなくなるまで待つ。
     """
     assert await page.evaluate("() => Boolean(window.__screenRequests)"), "_observe_screen_requests を画面を開く前に呼ぶ"
     await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
@@ -200,7 +200,7 @@ class _BrowserStorage(wi_sync.Storage):
 
 
 class _BrowserOperations(wi_operations.Operations):
-    """製品の更新処理を通し、画面の待機制御と呼出し記録を付加する。"""
+    """製品の更新処理を通し、画面の待機制御と呼び出し記録を付加する。"""
 
     def __init__(self, private_notes: Path) -> None:
         super().__init__(private_notes, index_cache_path=None)
@@ -436,9 +436,15 @@ async def _shift_click_default_prevented(link: playwright.async_api.Locator) -> 
     return bool(default_prevented)
 
 
+def _isolate_process_loop_pressure(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(status_resources, "queue_pressure", lambda _now: (4, 0, 0.0))
+    patch.setattr(status_resources, "load_pressure", lambda: (0.25, 8))
+
+
 def _isolate_screen_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(plan_creation_times, "index_path", lambda: tmp_path / "cache" / "index.json")
-    # どの画面を開いても従量課金を裏で取得するため、換算レートの外部への照会を全ての画面試験で止める。  # pyfltr: allow-comment
+    _isolate_process_loop_pressure(monkeypatch)
+    # どの画面を開いても従量課金を裏で取得するため、換算レートの外部照会をすべての画面試験で止める。  # pyfltr: allow-comment
     monkeypatch.setattr(usage_exchange, "fetch_daily_rate", lambda: None)
 
 

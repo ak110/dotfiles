@@ -5,7 +5,7 @@
 `_agents_server/claude_plugins.py`は有効なプラグインの実体と、子Claudeが読む設定・導入一覧のファイル変更を監視する。
 利用対象の不正や、入力と応答の不一致は診断可能な失敗とする。
 Claude backendの所有タスクは進行中のturnを中断せず、idleになってから同じSDK接続へ`reload_plugins`制御リクエストを送り、保留された次の入力より先に反映する。
-SDKの専用公開methodが無いため、制御リクエストのprivate APIへの依存は局所adapterに限定する。
+SDKの専用公開methodがないため、制御リクエストのprivate APIへの依存は局所adapterに限定する。
 
 サーバー自身が実行する`SERVER_PLUGIN_ROOT`が指す配布物と、子Claudeへ渡す更新可能なプラグイン実体を分離する。
 開発checkoutは元のrootを監視して再読み込みする。

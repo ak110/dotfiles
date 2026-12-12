@@ -47,8 +47,13 @@ def consume_api_retry(session: SessionState, data: dict[str, Any]) -> None:
         session.api_error.update(limit_type=limit.limit_type, resets_at=limit.resets_at_iso() or retry_at)
 
 
-def recover_api_retry(session: SessionState, data: dict[str, Any], *, record_notification: bool = True) -> None:
-    """途中通知と終了失敗を同じ接続選択へ渡し、下位CLIの再試行終了への依存を解く。"""
+def recover_api_retry(
+    session: SessionState, data: dict[str, Any], *, record_notification: bool = True
+) -> dict[str, Any] | None:
+    """途中通知と終了失敗を同じ接続選択へ渡し、下位CLIの再試行終了への依存を解く。
+
+    設定が待たない利用上限と判定した時は、下位CLIの再試行を終えてturnを失敗で確定する`error`を返す。  pyfltr: allow-comment
+    """
     if record_notification:
         consume_api_retry(session, data)
     elif session.api_error is not None and session.usage_limit is not None and session.usage_limit.is_wait_target:
@@ -60,15 +65,18 @@ def recover_api_retry(session: SessionState, data: dict[str, Any], *, record_not
     if data.get("error_status") != 429 and session.usage_limit_resume_at is not None:
         resume_waits.clear_usage_limit_wait(session)
     if session.interrupt_requested or session.claude_api_resume_pending or session.usage_limit_resume_at is not None:
-        return
+        return None
     if session.usage_limit is None or not session.usage_limit.is_wait_target or data.get("error_status") != 429:
-        return
-    failure = {
+        return None
+    failure: dict[str, Any] = {
         "status": "failed",
         "agent_message": session.agent_message,
         "error": {"message": session.usage_limit.describe(), "apiErrorStatus": 429},
     }
-    resume_waits.begin_usage_limit_wait(session, failure)
+    if resume_waits.begin_usage_limit_wait(session, failure, report_outside=True):
+        return None
+    error = failure["error"]
+    return error if isinstance(error, dict) and error.pop(resume_waits.OUTSIDE_WAIT_SETTING_KEY, None) is True else None
 
 
 def consume_assistant_message(session: SessionState, message: Any) -> None:

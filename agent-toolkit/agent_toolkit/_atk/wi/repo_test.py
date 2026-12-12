@@ -49,7 +49,7 @@ def test_resolve_head_commit_without_commit_asks_to_check_history(
 
     assert exc_info.value.code == 2
     _failure, next_action = _failure_and_next_action(capsys.readouterr().err)
-    assert f"`git -C {tmp_path} log -1`" in next_action
+    assert f"作業ツリー（{tmp_path}）の中で`git log -1`" in next_action
 
 
 @pytest.mark.parametrize(

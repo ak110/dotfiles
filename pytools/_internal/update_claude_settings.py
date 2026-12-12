@@ -401,7 +401,7 @@ def update_claude_settings(
     `removed_list_item_substrings`と同じ理由で呼び出し元が明示指定する。
 
     Returns:
-        実際にファイルを書き換えた場合は `True`、変更が無い場合は `False`、書き込みに失敗した場合は `None`。
+        実際にファイルを書き換えた場合は `True`、変更がない場合は `False`、書き込みに失敗した場合は `None`。
     """
     managed = effective_managed_settings(
         json.loads(managed_path.read_text(encoding="utf-8")),

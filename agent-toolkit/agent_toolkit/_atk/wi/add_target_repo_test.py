@@ -17,6 +17,7 @@ from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import private_notes
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.atk_support import _setup_notes_with_pending_commit
 from agent_toolkit._testing.git_fakes import _FIXED_HEAD_COMMIT
 from agent_toolkit._testing.git_fakes import fake_git_worktree_remote_response as _fake_git_worktree_remote_response
 from agent_toolkit._testing.wi_add_support import _isolate_managed_temp as _isolate_managed_temp
@@ -672,3 +673,71 @@ def test_add_preserves_remote_entry_and_draft(
     assert head == git_repository.git_output(origin, "rev-parse", "refs/heads/main"), "同期完了後もbareのrefがHEADと不一致"
     assert draft in git_repository.git_output(origin, "show", f"main:{saved.relative_to(notes).as_posix()}")
     assert git_repository.git_output(notes, "status", "--porcelain") == ""
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+@pytest.mark.parametrize(
+    ("origin", "expected"),
+    [
+        pytest.param(None, "作業ツリーにoriginが設定されていない", id="no-origin"),
+        pytest.param("bare", "作業ツリーのoriginを対象リポジトリの識別子へ変換できない", id="local-bare-origin"),
+    ],
+)
+@pytest.mark.parametrize("directory", ["repo", "repo path", "R&D"], ids=["plain", "with-space", "with-ampersand"])
+def test_add_local_worktree_diagnoses_origin_instead_of_reasking_the_path(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], origin: str | None, expected: str, directory: str
+) -> None:
+    """案内の作業ツリーでコマンドへURLを入れて実行すれば、空白や`&`を含むパスでも同じ投入が通る。  pyfltr: allow-comment"""
+    _setup_notes(tmp_path)
+    bare = git_repository.init_bare_repository(tmp_path / "target.git")
+    worktree = git_repository.init_repository(
+        tmp_path / directory, origin=None if origin is None else str(bare), commit_message="initial"
+    )
+    body = tmp_path / "input.md"
+    body.write_text(_AGENT_AWI_BODY, encoding="utf-8")
+    command = ["wi", "add", "--dry-run", "--target-repo", str(worktree), "--body-file", str(body)]
+
+    with pytest.raises(SystemExit) as completed:
+        atk.main(command, home=tmp_path)
+
+    stderr = capsys.readouterr().err
+    assert completed.value.code == 2
+    assert f"失敗: {expected}" in stderr
+    next_action = next(line for line in stderr.splitlines() if line.startswith("次の操作: "))
+    assert "--target-repo" not in next_action
+    assert f"作業ツリー（{worktree}）の中で" in next_action
+    suggested = next_action.split("`")[1]
+    assert suggested.startswith("git remote ") and suggested.endswith(" origin <URL>")
+    assert str(worktree) not in suggested, "コマンドへパスを埋め込むとシェルごとの引用が要る"
+    subprocess.run(  # noqa: S603  # pylint: disable=subprocess-run-check
+        suggested.replace("<URL>", "https://github.com/example/verify").split(), cwd=worktree, check=True
+    )
+
+    with pytest.raises(SystemExit) as retried:
+        atk.main(command, home=tmp_path)
+
+    assert retried.value.code == 0, capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_add_local_worktree_uses_identifying_origin_and_head_with_local_push_url(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    notes = _setup_notes_with_pending_commit(tmp_path, pending=False)
+    bare = git_repository.init_bare_repository(tmp_path / "target.git")
+    worktree = git_repository.init_repository(
+        tmp_path / "repo", origin="https://github.com/example/verify", commit_message="initial"
+    )
+    git_repository.run_git(worktree, "config", "remote.origin.pushurl", str(bare))
+    head = git_repository.run_git(worktree, "rev-parse", "HEAD").stdout.strip()
+    body = tmp_path / "input.md"
+    body.write_text(_AGENT_AWI_BODY, encoding="utf-8")
+
+    with pytest.raises(SystemExit) as completed:
+        atk.main(["wi", "add", "--target-repo", str(worktree), "--body-file", str(body)], home=tmp_path, now=_FIXED_DT)
+
+    captured = capsys.readouterr()
+    assert completed.value.code == 0, captured.err
+    saved = next(notes.rglob("*.md")).read_text(encoding="utf-8")
+    assert "target_repo: github.com/example/verify" in saved
+    assert f"target_commit: {head}" in saved

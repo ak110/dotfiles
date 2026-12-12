@@ -1,7 +1,7 @@
 """chezmoiとpost-applyの配布物から外した旧パスの一覧と、配布先からの削除。
 
 post-applyの「旧配布物の削除」のステップが`cleanup`を実行する。
-配布元のファイルを削除・改名した時と、post-applyが配置するファイルの配置先を変えた時は、同じ変更で旧パスを本書の表へ登録する。
+配布元のファイルを削除・改名した時と、post-applyが配置するファイルの配置先を変えたときは、同じ変更で旧パスを本書の表へ登録する。
 """
 
 import datetime
@@ -59,7 +59,7 @@ _REMOVED_PATHS: dict[Path, list[cleanup_paths.RemovedPath]] = {
         cleanup_paths.RemovedPath(Path("skills/sync-cross-project"), datetime.date(2026, 9, 13)),
         cleanup_paths.RemovedPath(Path("skills/ak110-projects-operations"), datetime.date(2026, 11, 1)),
         # 常時規範の配布の廃止に伴い、post-applyの同期が所有していたCodex向けの配布先を削除する。
-        # 親は他に配布物が無いため、空になった場合だけ削除する。
+        # 親は他に配布物がないため、空になった場合だけ削除する。
         cleanup_paths.RemovedPath(Path("agent-toolkit/rules"), datetime.date(2026, 11, 20)),
         cleanup_paths.RemovedPath(Path("agent-toolkit"), datetime.date(2026, 11, 20), empty_dir_only=True),
     ],

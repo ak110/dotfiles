@@ -110,7 +110,7 @@ class ControlledClaudeClient:
     def __init__(self, session_id: str = "claude-auto", *, report_state: bool = False, state_before_init: bool = False) -> None:
         self.messages: asyncio.Queue[Any] = asyncio.Queue()
         # 真の場合は実CLIと同じ順序でturn状態を報告する。turnの開始で`running`、
-        # 次のturnがキューに無い`ResultMessage`の直後に`idle`を発行する（`finish_turn`）。
+        # 次のturnがキューにない`ResultMessage`の直後に`idle`を発行する（`finish_turn`）。
         self.report_state = report_state
         # 真の場合は最初のturnの`running`を初期化メッセージより先に送る。CLIはコマンドループの先頭で
         # `running`を発行するため、初期化メッセージとの前後は固定されない。

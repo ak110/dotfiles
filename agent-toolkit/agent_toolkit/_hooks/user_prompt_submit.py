@@ -26,15 +26,15 @@ Codexは`$agent-toolkit:<name>`・`$<name>`）で発話した手動のスキル�
 成立した注記を1つの`additionalContext`へまとめる。
 
 発話ごとの初動（「発話の理解」）の案内は、指摘かどうかを受領側に判定させず、コンテキストごとに最初の実ユーザー発話へ届ける。
-時刻は毎回の案内に含めない。要る時は、受領側が現在時刻を`date`で、過去の送信や操作の時刻を会話の記録の記録時刻で観測する。
-ユーザー発話向けの注記の対象は、自動的なプロンプトを除く全てのユーザー発話とする。ユーザー自身が入力した発話は、
+時刻は毎回の案内に含めない。要るときは、受領側が現在時刻を`date`で、過去の送信や操作の時刻を会話の記録の記録時刻で観測する。
+ユーザー発話向けの注記の対象は、自動的なプロンプトを除くすべてのユーザー発話とする。ユーザー自身が入力した発話は、
 スラッシュコマンド（Claude Codeは`/`、Codexは`$`）で始まるものも対象に含める。
 機械注入ターンでは、実ユーザー発話向けの起動案内を返さず、配送待ちの状態も消費しない。
 機械注入ターンの判定入力は次の4系統とし、いずれかが成立したターンを対象とする。
 
 1. payloadの`source`が存在し、値が`user`以外であること
 2. 委譲先として起動されていること
-3. `prompt`が`<task-notification`で始まること
+3. `prompt`がタスク通知か委譲先の返却の枠で始まること
 4. `prompt`の1行目が新旧の自動挿入要素の開始タグを含むこと
 
 例外時はfail-openで exit 0 を返す。
@@ -65,6 +65,7 @@ lazy from agent_toolkit._common import (
 lazy from agent_toolkit._common.delegated_session import (
     is_delegated,  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 )
+lazy from agent_toolkit._common.runtime_inserted import is_subagent_hand_back
 lazy from agent_toolkit._common.session_state import (  # noqa: E402  # pylint: disable=wrong-import-position,import-error
     set_process_wi_invoked,
     update_state,
@@ -113,7 +114,7 @@ def _is_machine_injected(payload: dict, prompt: str) -> bool:
         return True
     if automated_prompt.contains(prompt):
         return True
-    return _is_harness_message(prompt)
+    return _is_harness_message(prompt) or is_subagent_hand_back(prompt)
 
 
 def _emit_hook_output(*, additional_context: str | None, title: str | None = None) -> None:

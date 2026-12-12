@@ -3,9 +3,9 @@
 管理サービスの受付記録は状態ディレクトリにあり、名前空間の違うプロセス（Claude CodeのBashのサンドボックスなど）とも共有される。
 記録のプロセス識別子（`<pid>:<開始時刻>`）は書いたプロセスの名前空間での値で、別の名前空間の`/proc`では確かめられない。
 管理サービスは状態ディレクトリの`alive/`に識別子ごとのファイルを置き、寿命の間そのファイルの排他ロックを保持する。
-ロックは同じファイルを開く全てのプロセスから確かめられるため、`/proc`で確かめられない識別子も、ロックを取れるかで生存を判定できる。
+ロックは同じファイルを開くすべてのプロセスから確かめられるため、`/proc`で確かめられない識別子も、ロックを取れるかで生存を判定できる。
 
-印を置かない旧版の管理サービスと、Windows（名前空間が無く、従来の判定で十分）は印を持たず、従来の判定だけに従う。
+印を置かない旧版の管理サービスと、Windows（名前空間がなく、従来の判定で十分）は印を持たず、従来の判定だけに従う。
 判定に使う状態ディレクトリは、管理サービスと転送側がそれぞれ`register`で登録する。
 
 2026-12-10、別の名前空間で動いた`update-dotfiles`の起動確認が、生きている常駐を終了と判定して受付を上書きした。
@@ -42,7 +42,7 @@ def register(directory: pathlib.Path) -> None:
 def hold(directory: pathlib.Path, identity: str) -> Generator[None]:
     """自分の識別子の印を作り、文脈の間だけ排他ロックを保持する。  pyfltr: allow-comment
 
-    受付記録を書く前に保持を始める。記録を読んで判定する側は、印が無ければ従来の判定に戻るためである。
+    受付記録を書く前に保持を始める。記録を読んで判定する側は、印がなければ従来の判定に戻るためである。
     """
     if os.name == "nt":
         yield
@@ -64,6 +64,24 @@ def held(identity: object) -> bool:
         return False
     with _directories_lock:
         directories = tuple(_directories)
+    return _held_in(directories, identity)
+
+
+def owner_held(state_root: pathlib.Path, pid: int, start_id: str | None) -> bool:
+    """登録簿を読むだけのCLIでも、未登録の管理領域の生存印を確かめる。 pyfltr: allow-comment"""
+    if not isinstance(start_id, str) or not start_id.startswith("linux:"):
+        return False
+    return _held_in(service_directories(state_root), f"{pid}:{start_id.rsplit(':', 1)[-1]}")
+
+
+def service_directories(state_root: pathlib.Path) -> tuple[pathlib.Path, ...]:
+    try:
+        return tuple(path for path in (state_root / "services").iterdir() if path.name.startswith("agents-server"))
+    except FileNotFoundError:
+        return ()
+
+
+def _held_in(directories: tuple[pathlib.Path, ...], identity: str) -> bool:
     for directory in directories:
         try:
             handle = marker(directory, identity).open("rb")

@@ -24,6 +24,7 @@ lazy from agent_toolkit._agents_server import service_forward as _service_forwar
 lazy from agent_toolkit._agents_server import service_transport as _service_transport
 lazy from agent_toolkit._agents_server import shared_roots as _shared_roots
 lazy from agent_toolkit._agents_server import wait_journal as _wait_journal
+lazy from agent_toolkit._agents_server import wait_origins as _wait_origins
 lazy from agent_toolkit._agents_server.session_listing import serve_agent_listing as _agent_listing  # noqa: E402
 lazy from agent_toolkit._atk import agents_exit_session as _agents_exit_session  # noqa: E402
 lazy from agent_toolkit._atk import cli_support as _cli_support
@@ -246,7 +247,7 @@ class _OutputAsFile:
 _OUTPUT_AS_FILE_CALLS = (
     _OutputAsFile(
         applies=lambda args: args.command == "review-audit" and args.review_audit_subcommand == "pending",
-        # pendingの保存を使う時に監査moduleを読み込む。
+        # pendingの保存を使うときに監査moduleを読み込む。
         # pylint: disable-next=unnecessary-lambda
         after_save=lambda path, _remaining: _review_audit.summarize_saved_pending(path),
         reason="監査担当へ生成元のJSONファイルを渡す。保存後は起動判断に必要な件数と取得状態だけを表示する",
@@ -325,8 +326,9 @@ def _dispatch_wi(invocation: _Invocation) -> int:
         server = _loop_children.AgentsServer(
             ensure=lambda caller: _service_forward.ensure_service(caller, _loop_children.PLUGIN_ROOT),
             journal=lambda root: _wait_journal.entries(_wait_journal.journal_path(root)),
-            delivery=lambda root, session, ident: _delivery_records.DeliveryRecords.under(root, None).known(session, ident),
+            delivery=lambda root, session, ident: _delivery_records.DeliveryRecords.under(root, None).receipt(session, ident),
             scope=lambda caller: _service_transport.current_scope(caller, _loop_children.PLUGIN_ROOT),
+            backlog=lambda root, writer: _wait_origins.writer_backlog(root, writer),
         )
         with _loop_children.bind_agents_server(server):
             return _wi_cli.dispatch(args, home=invocation.home, now=invocation.now)

@@ -12,6 +12,7 @@ import yaml
 
 from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
+from agent_toolkit._atk import lane_integration_steps as _lane_integration_steps
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk import plans_wi_review, selection_validation
 lazy from agent_toolkit._git.commit_format import verify_publication_candidate
@@ -59,7 +60,7 @@ def _accept_restart_from(tree: pathlib.Path, previous: str, reviewed: str, manif
 
     合成候補から一部のレーンの成果を外す再レビューは正しい手順で、前回の記録は`previous_integration`へ移して
     検証からやり直す。止めるのは、外したcommitの`WI:`が今回最終化するWIを指し、再レビューしたHEADの側に
-    同じWIのcommitが無い場合で、統合先に成果の無いWIを採用する誤りを防ぐ。
+    同じWIのcommitがない場合で、統合先に成果のないWIを採用する誤りを防ぐ。
     """
     if _lane_records.is_ancestor(tree, previous, reviewed):
         return
@@ -108,10 +109,8 @@ def _check_selection_before_merge(
         )
 
 
-def _missing_trailers(worktree: pathlib.Path, reviewed: str, target_head: str, manifest: dict[str, typing.Any]) -> None:
-    if missing := sorted(
-        _lane_integration_input.implementation_adoptions(manifest) - _wi_trailers(worktree, reviewed, target_head)
-    ):
+def _missing_trailers(worktree: pathlib.Path, reviewed: str, target_head: str, adoptions: set[str]) -> None:
+    if missing := sorted(adoptions - _wi_trailers(worktree, reviewed, target_head)):
         raise ValueError(
             f"統合前の承認HEADにWI: trailerが無い: {', '.join(missing)}。"
             "追加commitかrebaseで該当するWI: <ファイル名>を付け、再レビューし、"
@@ -161,6 +160,7 @@ def _check_input(
     reviewed: str,
     manifest: dict[str, typing.Any],
     path: pathlib.Path,
+    adoptions: set[str],
     *,
     force: bool = False,
     bypass_warnings: list[str] | None = None,
@@ -182,7 +182,7 @@ def _check_input(
     publication = {"status": "not_applicable", "reason": "マージなし"}
     if not args.no_merge:
         try:
-            _missing_trailers(worktree, reviewed, target_head, manifest)
+            _missing_trailers(worktree, reviewed, target_head, adoptions)
         except ValueError as error:
             if force:
                 warnings.append(f"{error}（--forceにより続行した）")
@@ -191,7 +191,7 @@ def _check_input(
         contained = _lane_records.is_ancestor(worktree, target_head, reviewed)
         publication = verify_publication_candidate(worktree, reviewed, args.target_branch)
         if contained:
-            project = [argv for argv, _ in _lane_integration_input.project_verification(worktree, target_head, reviewed)]
+            project = [argv for argv, _ in _lane_integration_steps.project_verification(worktree, target_head, reviewed)]
     result: dict[str, typing.Any] = {
         "check_only": True,
         "passed": True,
@@ -200,7 +200,7 @@ def _check_input(
         "target_head": target_head,
         "target_contained": contained,
         "wis": sorted(row["name"] for row in manifest["wis"]),
-        "adoptions": sorted(_lane_integration_input.implementation_adoptions(manifest)),
+        "adoptions": sorted(adoptions),
         "project_verification": project,
         "publication_commit_format": publication,
         "next_action": (
@@ -331,16 +331,30 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             saved_input["manifest"] = _lane_integration_input.manifest_snapshot(saved_input["manifest"])
             if "previous_manifest" in state:
                 state["previous_manifest"] = _lane_integration_input.manifest_snapshot(state["previous_manifest"])
-        if check_only:
-            return _check_input(args, worktree, target, reviewed, manifest, path, force=force, bypass_warnings=bypass_warnings)
         restart = _restarts_finalized(record, state, digest, amend=args.amend_finalization)
+        prior = (
+            state if restart is not None else (state or {}).get("prior_finalization", record.get("previous_integration"))
+        ) or {}
+        used_plans, used_wis = {}, {}
+        if prior.get("phase") == "finalized" and (state is None or state.get("phase") != "finalized" or restart is not None):
+            attempted = set()
+            if state is not None and state.get("phase") == "git-integrated":
+                attempted.update(state.get("completed", []), state.get("results", {}), state.get("plan_saves", {}))
+            used_plans, used_wis = _lane_integration_steps.prior_finalization(record, prior, manifest, attempted=attempted)
+        adoptions = _lane_integration_input.implementation_adoptions(manifest, reused=used_wis)
+        if state is None or restart is not None or (state["phase"] not in {"git-integrated", "finalized"}):
+            _lane_integration_input.check_initial_plan_paths(manifest, reused=used_plans)
+        if check_only:
+            return _check_input(
+                args, worktree, target, reviewed, manifest, path, adoptions, force=force, bypass_warnings=bypass_warnings
+            )
         if state is not None and restart is not None:
-            if restart == "reopened":
+            if restart == "reopened" or used_plans or used_wis:
                 record["previous_integration"] = _lane_records.integration_receipt(state)
             state = None
         if state is not None and args.restart_review:
             if state["phase"] in {"git-integrated", "finalized"}:
-                resume = _lane_integration_input.RESUME_WITHOUT_RESTART_REVIEW
+                resume = _lane_integration_steps.RESUME_WITHOUT_RESTART_REVIEW
                 raise ValueError(f"Git統合後は同じ入力で未完了の最終化を再開する。{resume}")
             current_head = _lane_records.git(worktree, "rev-parse", "HEAD")
             if current_head != reviewed and not (args.no_merge and _reviewed_in_target(worktree, target, reviewed)):
@@ -401,7 +415,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             target_head = _lane_records.git(target, "rev-parse", "HEAD")
             if not args.no_merge:
                 try:
-                    _missing_trailers(worktree, effective_old_head, target_head, manifest)
+                    _missing_trailers(worktree, effective_old_head, target_head, adoptions)
                 except ValueError as error:
                     if force:
                         bypass_warnings.append(f"{error}（--forceにより続行した）")
@@ -417,6 +431,14 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             }
             if integrated_elsewhere:
                 state["reviewed_in_target"] = True
+            if used_plans or used_wis:
+                receipt = _lane_records.integration_receipt(prior)
+                state["prior_finalization"] = {
+                    "phase": receipt["phase"],
+                    "plan_save_checks": receipt.get("plan_save_checks", {}),
+                    "results": {key: result for key, result in receipt["results"].items() if key.startswith(("plans:", "wis:"))}
+                    | {key: {"wi_transition": transition} for key, transition in used_wis.items()},
+                }
             if force and force_reason is not None:
                 state["bypass_reason"] = force_reason
             record["integration"] = state
@@ -499,14 +521,14 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 required = (
                     []
                     if args.no_merge
-                    else _lane_integration_input.project_verification(worktree, state["new_base"], state["new_head"])
+                    else _lane_integration_steps.project_verification(worktree, state["new_base"], state["new_head"])
                 )
                 skipped = []
                 if state.get("reviewed_in_target"):
                     # 統合済みの成果は統合した側で検証済みで、現在HEADは次の作業を含むため再検証しない。  pyfltr: allow-comment
                     skipped.append(_SKIPPED_REVIEWED_IN_TARGET)
                 elif manifest.get("verification"):
-                    _lane_integration_input.verify(record, state, manifest["verification"], worktree)
+                    _lane_integration_steps.verify(record, state, manifest["verification"], worktree)
                 elif not required:
                     skipped.append("--run-verificationを指定したが、manifestのverificationとproject_verificationが空だった")
                 if required:
@@ -514,7 +536,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                         bypass_warnings.append(f"project_verification（{len(required)}件）を--forceによりスキップした")
                         skipped.append(f"project_verification（{len(required)}件）を--forceにより実行しなかった")
                     else:
-                        _lane_integration_input.verify(
+                        _lane_integration_steps.verify(
                             record, state, required, worktree, prefix="verification-project", reuse_records=False
                         )
                 if skipped:
@@ -535,6 +557,11 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                         reason += "。--forceを指定していた"
                 _record_verification_skipped(state, reason)
                 _lane_records.save(path, record)
+            if (used_plans or used_wis) and _lane_integration_steps.prior_finalization(record, prior, manifest) != (
+                used_plans,
+                used_wis,
+            ):
+                raise ValueError("検証中に前回の計画保存または採否の前提が変わった。--check-onlyで入力を確認する")
             advanced = _update_target(record, state, manifest, args, target, worktree, candidate)
             if advanced is not None:
                 return dict(
@@ -559,13 +586,24 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                 for row in manifest[group]:
                     for index, argv in enumerate(row["commands"]):
                         key = f"{group}:{row['name']}:{index}"
-                        expanded = _lane_integration_input.expand(record, state.get("finalization_values"), argv, key=key)
+                        if key in used_wis:
+                            state.setdefault("results", {})[key] = {
+                                "wi_transition": used_wis[key],
+                                "skipped": "同じレーンの前回の採否を確認済み",
+                            }
+                            state["completed"].append(key)
+                            _lane_records.save(path, record)
+                            continue
+                        if key in used_plans:
+                            _lane_integration_steps.finish_prior_plan(record, state, key, argv, used_plans[key])
+                            continue
+                        expanded = _lane_integration_steps.expand(record, state.get("finalization_values"), argv, key=key)
                         cwd = target
                         if group == "plans":
-                            expanded, cwd = _lane_integration_input.plan_check_location(
+                            expanded, cwd = _lane_integration_steps.plan_check_location(
                                 expanded, worktree, record["common_dir"]
                             )
-                        _lane_integration_input.integration_command(
+                        _lane_integration_steps.integration_command(
                             record,
                             state,
                             key,
@@ -573,11 +611,11 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                             cwd,
                             timeout=record["procedure_timeout"],
                         )
-            if not manifest["plans"] and "wi-review-archive" not in state["completed"]:
+            processed = _lane_integration_input.processed_wis(manifest)
+            if processed and not manifest["plans"] and "wi-review-archive" not in state["completed"]:
                 plans_wi_review.archive_lane_review(record["initial_head"], [row["name"] for row in manifest["wis"]])
                 state["completed"].append("wi-review-archive")
                 _lane_records.save(path, record)
-            processed = _lane_integration_input.processed_wis(manifest)
             # 選定原本への記録が必要かは、同じ統合先の他レーンの選定更新と同じ排他の中で判断する。  pyfltr: allow-comment
             with _lane_records.target_locked(record, record["base_branch"]):
                 _lane_integration_input.check_finalization_ownership(record, manifest)
@@ -588,11 +626,11 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                         state["completed"].append("selection-mark")
                         state.setdefault("results", {})["selection-mark"] = {"skipped": f"{reason}ため登録へ記録した"}
                 else:
-                    _lane_integration_input.integration_command(
+                    _lane_integration_steps.integration_command(
                         record,
                         state,
                         "selection-mark",
-                        _lane_integration_input.atk_script(
+                        _lane_integration_steps.atk_script(
                             "run-script",
                             "pick-wi-check",
                             "--",
@@ -611,6 +649,7 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
                     )
             record["processed_wis"] = sorted({*record.get("processed_wis", []), *processed})
             state["phase"] = "finalized"
+            state.pop("prior_finalization", None)
             if force and force_reason is not None:
                 state["bypass_reason"] = force_reason
             _lane_records.allocation(record)

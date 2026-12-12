@@ -42,6 +42,7 @@ def _home(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> pathlib.Pa
         journal=lambda root: [],
         delivery=lambda root, session, ident: None,
         scope=lambda caller: service_transport.current_scope(caller, children.PLUGIN_ROOT),
+        backlog=lambda _root, _writer: (),
     )
     monkeypatch.setattr(children, "_server", server)
     return home
@@ -182,14 +183,15 @@ def test_wake_checks_the_existing_receipt_without_sending_again(
     assert records.reserve("orch", "before-send", attempt="attempt") is None
     records.not_delivered("orch", "before-send", "attempt")
 
-    def delivery(root: str, session: str, ident: str) -> str | None:
-        return delivery_records.DeliveryRecords.under(root, tmp_path).known(session, ident)
+    def delivery(root: str, session: str, ident: str) -> dict[str, str] | None:
+        return delivery_records.DeliveryRecords.under(root, tmp_path).receipt(session, ident)
 
     server = children.AgentsServer(
         ensure=lambda _caller: pytest.fail("照会から起動しない"),
         journal=lambda _: [],
         delivery=delivery,
         scope=lambda _: "isolated",
+        backlog=lambda _root, _writer: (),
     )
     monkeypatch.setattr(runner.children, "atk", lambda *_args, **_kwargs: pytest.fail("照会から送信しない"))
     ops = runner.AgentsOperations(tmp_path)
@@ -255,12 +257,18 @@ async def test_manager_receipt_controls_which_pending_wake_can_be_retried(
                 raise subprocess.TimeoutExpired(args, 180)
             return response
 
-        def delivery(root: str, recipient: str, ident: str) -> str | None:
-            return delivery_records.DeliveryRecords.under(root, tmp_path).known(recipient, ident)
+        def delivery(root: str, recipient: str, ident: str) -> dict[str, str] | None:
+            return delivery_records.DeliveryRecords.under(root, tmp_path).receipt(recipient, ident)
 
         monkeypatch.setattr(children, "atk", command)
         with children.bind_agents_server(
-            children.AgentsServer(ensure=lambda _: None, journal=lambda _: [], delivery=delivery, scope=lambda _: "test")
+            children.AgentsServer(
+                ensure=lambda _: None,
+                journal=lambda _: [],
+                delivery=delivery,
+                scope=lambda _: "test",
+                backlog=lambda _r, _w: (),
+            )
         ):
             await asyncio.to_thread(checked.step, NOW + 10, "gen-1")
             assert len(requests) == 1 and _ids(requests[0]["prompt"]) == ["end-1"]

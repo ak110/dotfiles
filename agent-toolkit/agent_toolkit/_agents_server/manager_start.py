@@ -53,6 +53,9 @@ from agent_toolkit._agents_server.session_errors import (
     ActionableRuntimeError,
     CandidatesQuotaExhausted,
     attach_start_failure,
+    confirm_before_creation,
+    mark_start_not_created,
+    start_not_created_evidence,
 )
 from agent_toolkit._agents_server.session_state import StartRequest
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionState
@@ -222,11 +225,13 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
         task_role: str | None = None,
     ) -> dict[str, Any]:
         async with _confirm_prelaunch_failure():
-            validate_prompt(prompt)
-            validate_cwd(cwd)
-            ticket = await admission.acquire(
-                await run_file_operation(self.launcher_session_id), state_root=self._state_root(), model_type=model_type
-            )
+            with confirm_before_creation("start_inputs"):
+                validate_prompt(prompt)
+                validate_cwd(cwd)
+            with confirm_before_creation("launch_admission"):
+                ticket = await admission.acquire(
+                    await run_file_operation(self.launcher_session_id), state_root=self._state_root(), model_type=model_type
+                )
         try:
             response = await self._start_admitted(
                 model_type,
@@ -268,7 +273,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
     ) -> str:
         """起動の本文へ入れる資料を、候補のhostとcwdで解決する。
 
-        役割の起動の失敗は、役割文書の配布元と対応付けて起動前に返す。役割文書の無い起動は資料を入れない。
+        役割の起動の失敗は、役割文書の配布元と対応付けて起動前に返す。役割文書のない起動は資料を入れない。
         """
         if role_document is None:
             return ""
@@ -304,7 +309,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
 
         起動直後にengineの可用性を理由として終了した候補とagyの失敗候補を
         除外集合へ加えて次候補へ進む。Claudeの依存読込失敗も型付きの候補不成立として扱う。
-        engine共通能力の不成立は同じ要求内の同engine候補を全て除外し、永続記録へ渡さない。
+        engine共通能力の不成立は同じ要求内の同engine候補をすべて除外し、永続記録へ渡さない。
         Claude/Codexで候補を変えても結果が変わらない失敗は、そのまま委譲元へ返す。
         候補を除外して後続の候補で成立した場合は、除外した候補と除外の根拠を応答へ加える。
         """
@@ -332,6 +337,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
         candidate_actions: dict[ModelCandidate, str] = {}
         preferred_codex_quota: dict[str, Any] | None = None
         uncertain_start = False
+        creation_possible = False
         display_label = label if label is not None else launch_kind
         result_guidance = result_contract.initial_result_guidance(launch_kind, role_document or task_role)
         async with _confirm_prelaunch_failure():
@@ -430,6 +436,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             permanent_excluded.update(engine_items)
                             _LOG.warning("startup_material_unavailable engine=%s reason=%s", engine, reason)
                             continue
+                    earlier_creation_possible = creation_possible
                     try:
                         if engine == "claude":
                             await run_file_operation(check_claude_quota, model_type)
@@ -437,6 +444,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             await codex_weekly_reserve.check_start(model_type)
                         elif engine == "agy":
                             await run_file_operation(check_antigravity_quota, model)
+                        creation_possible = True
                         session = await self._start_until_initialized(
                             engine,
                             delivery_body,
@@ -449,6 +457,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                             request_prompt=prompt,
                         )
                     except backends.StartCandidateUnavailable as exc:
+                        if start_not_created_evidence(exc) is not None:
+                            creation_possible = earlier_creation_possible
                         if candidate == preferred and isinstance(exc, CodexQuotaUnavailable):
                             preferred_codex_quota = exc.origin  # pylint: disable=no-member
                         if exc.scope == "launch_engine":
@@ -668,4 +678,6 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                 for engine, model, effort in sorted(excluded)
             ),
         )
+        if not creation_possible:
+            mark_start_not_created(failure, "candidate_selection")
         raise attach_start_failure(failure, "quota_exhausted" if quota_only else "unavailable", payload)

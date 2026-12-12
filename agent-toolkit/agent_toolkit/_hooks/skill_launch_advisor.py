@@ -1,17 +1,17 @@
-"""是正の分類の後と、外部資料からAWIを起草する時の、スキルの未起動を一度だけ案内する。  pyfltr: allow-comment
+"""是正の分類の後と、AWIを起草するときの、スキルの未起動を一度だけ案内する。  pyfltr: allow-comment
 
-判定は入力から確定できる条件（`分類:`の行、起動入力のURL、`atk wi add`の実行、スキルの起動の観測）に限る。
+判定は入力から確定できる条件（`分類:`の行、作業の起動、`atk wi add`の実行、スキルの起動の観測）に限る。
 どの案内も遮断せず、是正の案内は直近のユーザー発話ごと、AWIの案内は作業の起動ごとに1回とする。
 
-- 是正（Claude Codeのメインだけ）: `send_to_user`の本文か応答に`分類:`の行があり、最後の行の値が是正を含む時に、
+- 是正（Claude Codeのメインだけ）: `send_to_user`の本文か応答に`分類:`の行があり、最後の行の値が是正を含むときに、
   直近のユーザー発話の後に`agent-basics:bugfix`の起動を観測しないまま次のツールを呼ぶか、ターンを終えると案内する。
-  Codexは応答本文をStopの`last_assistant_message`でしか受け取れず、Stopの非遮断の通知をモデルへ返す経路が無いため対象外とする
+  Codexは応答本文をStopの`last_assistant_message`でしか受け取れず、Stopの非遮断の通知をモデルへ返す経路がないため対象外とする
   （`docs/development/internals-session-state-operation-skills.md`）。
 - 再発防止の検収（Claude Codeのメインだけ）: 是正に分類した直近のユーザー発話の後、最終応答に`再発防止:`の行があり、
   同じ発話の後に役割`recurrence-review`の起動（agents_serverの`start`・`start_submit`か`atk agents start`）を
-  セッション記録に観測できない時に、ターンの終わりで案内する。
-- AWIの起草: 作業`add-awi-by-user`の起動入力にURLがあり、起動の後に`agent-toolkit:intake-request`の起動を観測しないまま
-  `atk wi add`（`--dry-run`を含む）を実行する時に案内する。
+  セッション記録に観測できないときに、ターンの終わりで案内する。
+- AWIの起草: 作業`add-awi-by-user`の起動の後に`agent-toolkit:intake-request`の起動を観測しないまま
+  `atk wi add`（`--dry-run`を含む）を実行するときに案内する。
 
 委譲先での実行可否: 最上位セッションのメインだけを対象とし、サブエージェントと委譲先は判定しない。
 """
@@ -26,12 +26,15 @@ import re
 from agent_toolkit._common.session_conversation_rows import CORRECTION_CATEGORY
 lazy from agent_toolkit._common import full_reads, transcript
 lazy from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
+lazy from agent_toolkit._common.bash_invocations import atk_advisory_tokens, extract_bash_effects
+lazy from agent_toolkit._common.claude_turn import latest_human_turn_context
+lazy from agent_toolkit._common.correction_evidence import classified, latest_turn, unquoted_lines
 lazy from agent_toolkit._common.json_lines import split_lines
 lazy from agent_toolkit._common.session_conversation_rows import interpretation_categories
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command
-lazy from agent_toolkit._hooks import correction_record, notice, termination_evidence_state
+lazy from agent_toolkit._hooks import notice, termination_evidence_state
 lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, is_main_agent_context, resolve_hook_agent_id
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.notice_text import (
@@ -39,15 +42,13 @@ lazy from agent_toolkit._hooks.notice_text import (
     INTAKE_REQUEST_NOT_STARTED,
     RECURRENCE_REVIEW_NOT_STARTED,
 )
-lazy from agent_toolkit._hooks.pretooluse import operation_skills
-lazy from agent_toolkit._hooks.user_response_advisor import latest_human_turn_context
+lazy from agent_toolkit._hooks.pretooluse import intake_edit, operation_skills
 
 CORRECTION_SOURCE = "bugfix-correction"
 RECURRENCE_SOURCE = "recurrence-review"
 INTAKE_SOURCE = "intake-request-launch"
 _STATE_KEY = "skill_launch_notices"
 _WORK = "add-awi-by-user"
-_URL = re.compile(r"https?://[^\s<>]+")
 _TAIL_BYTES = 1024 * 1024
 _SKILL_ENTRY_NAMES = frozenset({"SKILL.md", "antigravity-full-instructions.md"})
 _CLASSIFICATION_BYTES = "分類".encode()
@@ -128,10 +129,10 @@ def observe(payload: dict, session_id: str, tool_name: str, tool_input: dict, cw
 
 def _classified_as_correction(entries: list[dict], last_message: object) -> bool:
     if isinstance(last_message, str):
-        for line in reversed(list(correction_record.unquoted_lines(last_message))):
+        for line in reversed(list(unquoted_lines(last_message))):
             if categories := interpretation_categories(line):
                 return CORRECTION_CATEGORY in categories
-    return correction_record.classified(entries)
+    return classified(entries)
 
 
 def _claim(session_id: str, kind: str, value: str) -> bool:
@@ -154,7 +155,7 @@ def _correction_turn(payload: dict, session_id: str, last_message: object) -> tu
     path = payload.get("transcript_path")
     if not isinstance(path, str) or not path or not _may_classify_correction(path, last_message):
         return None
-    current = correction_record.latest_turn(path)
+    current = latest_turn(path)
     if current is None or not current[2]:
         return None
     return current[1], current[2]
@@ -206,10 +207,8 @@ def _starts_recurrence_review(name: object, args: object) -> bool:
 
 
 def _recurrence_notice(payload: dict, session_id: str, last_message: object) -> str:
-    """是正への`再発防止:`を、独立した検収の担当を起動せずに報告する時に一度だけ案内する。  pyfltr: allow-comment"""
-    if not isinstance(last_message, str) or not any(
-        _RECURRENCE_LINE.match(line) for line in correction_record.unquoted_lines(last_message)
-    ):
+    """是正への`再発防止:`を、独立した検収の担当を起動せずに報告するときに一度だけ案内する。  pyfltr: allow-comment"""
+    if not isinstance(last_message, str) or not any(_RECURRENCE_LINE.match(line) for line in unquoted_lines(last_message)):
         return ""
     if (turn := _correction_turn(payload, session_id, last_message)) is None:
         return ""
@@ -254,14 +253,16 @@ def evaluate(payload_text: str) -> tuple[str, str]:
     return ("notify", text) if text else ("approve", "")
 
 
-def _adds_wi(command: str) -> bool:
-    return any(
-        segment.resolved
-        and is_atk_command(segment.tokens)
-        and segment.tokens[1:3] == ("wi", "add")
-        and not {"--help", "-h"} & set(segment.tokens)
-        for segment in extract_execution_segments(command)
-    )
+def _adds_wi(command: str, tool_name: str) -> bool:
+    if tool_name == "Bash":
+        commands = (atk_advisory_tokens(invocation) for invocation in extract_bash_effects(command))
+    else:
+        commands = (
+            segment.tokens
+            for segment in extract_execution_segments(command)
+            if segment.resolved and is_atk_command(segment.tokens)
+        )
+    return any(tokens[1:3] == ("wi", "add") and not {"--help", "-h"} & set(tokens) for tokens in commands)
 
 
 def intake_notice(payload: dict, tool_name: str, tool_input: dict, session_id: str) -> str:
@@ -271,22 +272,16 @@ def intake_notice(payload: dict, tool_name: str, tool_input: dict, session_id: s
         or tool_name not in ATK_SHELL_TOOLS
         or not isinstance(command, str)
         or not is_main_agent_context(payload)
-        or not _adds_wi(command)
+        or not _adds_wi(command, tool_name)
     ):
         return ""
     state = read_state(session_id)
     if termination_evidence_state.named_work(state, session_id) != _WORK:
         return ""
-    launch = termination_evidence_state.named_work_input(state, session_id)
-    if launch is None or _URL.search(launch) is None:
-        return ""
     origin = termination_evidence_state.named_work_origin(state, session_id)
-    started = operation_skills.observation(session_id, MAIN_AGENT_ID, operation_skills.INTAKE_REQUEST_SKILL)
-    if started is not None and (
-        origin is None or isinstance(position := started.get("position"), int) and position >= origin[1]
-    ):
+    if intake_edit.intake_request_started(session_id, origin):
         return ""
-    if not _claim(session_id, "intake", json.dumps([origin, launch], ensure_ascii=False)):
+    if not _claim(session_id, "intake", json.dumps(origin)):
         return ""
     return notice.warning_formatter(INTAKE_SOURCE)(
         INTAKE_REQUEST_NOT_STARTED,

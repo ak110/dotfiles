@@ -237,7 +237,7 @@ AUTOMATIC_CHECK_STREAKS = frozenset({supervisor.WAKE_RECEIPT, supervisor.WAKE_RE
 def _failures(state: dict[str, Any] | None, now: float) -> list[dict[str, Any]]:
     """長引く失敗の理由と次の操作。自動で再確認する2種類は打てる手と区別する。  pyfltr: allow-comment
 
-    上限より前の失敗は自動の試し直しで解けることが多く、ユーザーの打てる手が無いため出さない。
+    上限より前の失敗は自動の試し直しで解けることが多く、ユーザーの打てる手がないため出さない。
     止んだ失敗（`supervisor_streaks.alive`が偽）と、操作名を持たない旧版の記録も出さない。
     """
     streaks = (state or {}).get("failure_streaks")
@@ -320,7 +320,10 @@ def _throughput(
         ],
         "ready_regular": None
         if queue is None
-        else sum(row["ready"] is True and row["kind"] == "awi" and not row.get("merge_branch") for row in queue),
+        else sum(
+            row["ready"] is True and row["kind"] == "awi" and row["state"] == "inbox" and not row.get("merge_branch")
+            for row in queue
+        ),
     }
 
 

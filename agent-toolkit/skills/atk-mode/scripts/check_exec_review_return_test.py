@@ -2,6 +2,8 @@ import json
 import pathlib
 
 import check_exec_review_return
+import pytest
+from agent_toolkit._atk.managed_temp.creation import resolve_session_temp
 
 _HEAD = "0" * 40
 _START = "1" * 40
@@ -108,3 +110,84 @@ def test_requires_condition_rows_from_the_selected_wi_version(tmp_path, capsys):
     original.write_text(body + verdicts + verdicts, encoding="utf-8")
     assert check_exec_review_return.main(args) == 1
     assert "重複" in capsys.readouterr().err
+
+
+def test_save_rejects_the_verification_original_as_draft(tmp_path, capsys):
+    original = tmp_path / "verification.md"
+    original.write_bytes(b"verification")
+    assert check_exec_review_return.main([str(original), "--save", "--verification-original", str(original)]) == 2
+    assert "検証原本" in capsys.readouterr().err
+    assert original.read_bytes() == b"verification"
+
+
+def test_each_round_saves_a_new_original_and_preserves_inputs(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "review-return-isolated")
+    own_dir = resolve_session_temp("review-return-isolated")
+    record = tmp_path / "scan.md"
+    record.write_text("git grep -l 観点 終了コード1\n", encoding="utf-8")
+    draft = _original(tmp_path, f"確認済み（{record}）")
+    evidence = [tmp_path / f"evidence-{index}.md" for index in range(3)]
+    for path in evidence:
+        path.write_bytes(path.name.encode())
+    saved = []
+    for index, originals in enumerate((evidence[:1], evidence[1:], evidence[-1:]), start=1):
+        args = [draft, "--save", "--cwd", str(tmp_path), "--start-head", _START, "--round", str(index)]
+        for original in originals:
+            args.extend(("--verification-original", str(original)))
+        assert check_exec_review_return.main(args) == 0
+        output = capsys.readouterr().out.splitlines()
+        path = pathlib.Path(output[1].removeprefix("正式原本: "))
+        assert path.is_relative_to(own_dir)
+        saved.append(path)
+    assert len(set(saved)) == 3
+    assert all(path.read_bytes() == pathlib.Path(draft).read_bytes() for path in saved)
+    assert all(path.read_bytes() == path.name.encode() for path in evidence)
+    for key in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID"):
+        monkeypatch.delenv(key, raising=False)
+    assert check_exec_review_return.main([draft, "--save", "--cwd", str(tmp_path), "--start-head", _START]) == 2
+    assert all(path.read_bytes() == pathlib.Path(draft).read_bytes() for path in saved)
+
+
+def test_save_does_not_accept_an_output_path(tmp_path):
+    original = tmp_path / "evidence.md"
+    original.write_bytes(b"verification")
+    with pytest.raises(SystemExit, match="2"):
+        check_exec_review_return.main(["draft.md", str(original), "--save"])
+    assert original.read_bytes() == b"verification"
+
+
+def test_save_writes_fixed_target_lists_next_to_new_original(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "fixed-review-isolated")
+    record = tmp_path / "scan.md"
+    record.write_text("git grep -l 観点 終了コード1\n", encoding="utf-8")
+    draft = pathlib.Path(_original(tmp_path, f"確認済み（{record}）"))
+    inputs = []
+    for i in range(2):
+        item = tmp_path / f"input-{i}" / "targets.txt"
+        item.parent.mkdir()
+        item.write_bytes(f"対象{i}\n".encode())
+        inputs.append(item)
+    prefix = draft.read_text(encoding="utf-8")
+    proof = [f"20261212-000000-00{i + 1}.md 固定対象証拠: " for i in range(2)]
+    draft.write_text(prefix + "".join(f"{p}{source}\n" for p, source in zip(proof, inputs, strict=True)), encoding="utf-8")
+    assert check_exec_review_return.main([str(draft), "--save", "--cwd", str(tmp_path), "--start-head", _START]) == 0
+    saved = pathlib.Path(capsys.readouterr().out.splitlines()[1].removeprefix("正式原本: "))
+    for line, p, source in zip(saved.read_text(encoding="utf-8").splitlines()[-2:], proof, inputs, strict=True):
+        copy = pathlib.Path(line.removeprefix(p))
+        assert copy.parent == saved.parent and copy != source
+        assert copy.read_bytes() == source.read_bytes()
+        assert f"{p}{source}" in draft.read_text(encoding="utf-8")
+
+
+def test_failed_fixed_target_save_does_not_suggest_returning_the_body(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "failed-fixed-review-isolated")
+    record = tmp_path / "scan.md"
+    record.write_text("git grep -l 観点 終了コード1\n", encoding="utf-8")
+    draft = pathlib.Path(_original(tmp_path, f"確認済み（{record}）"))
+    body = draft.read_text(encoding="utf-8") + f"20261212-000000-001.md 固定対象証拠: {tmp_path / 'missing.txt'}\n"
+    draft.write_text(body, encoding="utf-8")
+    assert check_exec_review_return.main([str(draft), "--save", "--cwd", str(tmp_path), "--start-head", _START]) == 2
+    captured = capsys.readouterr()
+    assert "正式原本:" not in captured.out
+    assert "不足と再開条件" in captured.err and "本文で返す" not in captured.err
+    assert draft.read_text(encoding="utf-8") == body

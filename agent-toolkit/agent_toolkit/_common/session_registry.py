@@ -115,7 +115,7 @@ def registry_directory(state_root: pathlib.Path | None = None) -> pathlib.Path:
 
 @contextlib.contextmanager
 def registry_lock(session_id: str, *, state_root: pathlib.Path | None = None) -> Generator[None]:
-    """公開・比較更新・掃引をsession単位で直列化する。登録簿の無い7日超の実体だけ掃引が消す。  pyfltr: allow-comment"""
+    """公開・比較更新・掃引をsession単位で直列化する。登録簿のない7日超の実体だけ掃引が消す。  pyfltr: allow-comment"""
     validate_session_id(session_id)
     directory = registry_directory(state_root) / ".locks"
     directory.mkdir(mode=private_directory.MODE, parents=True, exist_ok=True)
@@ -401,8 +401,12 @@ def release(
     reason: ReleaseReason,
     state_root: pathlib.Path | None = None,
     expected_owner: tuple[str | None, int | None] | None = None,
+    orphaned: bool = False,
 ) -> bool:
-    forwarded, result = registry_forwarding.forward("release", locals())
+    arguments = locals()
+    if not orphaned:
+        arguments.pop("orphaned")
+    forwarded, result = registry_forwarding.forward("release", arguments)
     if forwarded:
         return bool(result)
     validate_session_id(session_id)
@@ -411,7 +415,10 @@ def release(
     with registry_lock(session_id, state_root=state_root):
         path = registry_directory(state_root) / f"{session_id}.json"
         prior_payload = _read_payload(path)
-        if release_refusal(session_id, prior_payload, state_root=state_root, expected_owner=expected_owner) is not None:
+        if (
+            release_refusal(session_id, prior_payload, state_root=state_root, expected_owner=expected_owner, orphaned=orphaned)
+            is not None
+        ):
             return False
         payload: dict[str, Any] = {
             "version": 3,
@@ -422,6 +429,8 @@ def release(
         }
         launcher = _recorded_launcher(path)
         resolution = resolve(session_id, state_root=state_root)
+        if orphaned:
+            prior_payload = dict(prior_payload, status="interrupted", terminal=True, interruption=OWNER_PROCESSES_EXITED)
         info = resolution.resume_info or resolution.handoff_info
         if info is not None and info.launch_info.prompt:
             payload["handoff_info"] = released_source(prior_payload)
@@ -434,6 +443,10 @@ def release(
         if (identity := released_identity(prior_payload)) is not None:
             payload[RELEASED_IDENTITY_KEY] = identity
         turns = recorded_interrupted_turns(prior_payload)
+        if orphaned and resolution.recorded_turn_seq is not None:
+            turns = with_interrupted_turn(
+                turns, InterruptedTurn(resolution.recorded_turn_seq, OWNER_PROCESSES_EXITED, instance, payload["updated_at"])
+            )
         if turns:
             payload["interrupted_turns"] = interrupted_turns_payload(turns)
         if launcher is not None:
@@ -450,6 +463,7 @@ def release_refusal(
     *,
     state_root: pathlib.Path | None = None,
     expected_owner: tuple[str | None, int | None] | None = None,
+    orphaned: bool = False,
 ) -> ReleaseRefusal | None:
     """`release`が登録を解放しない原因を返す。  pyfltr: allow-comment
 
@@ -459,14 +473,24 @@ def release_refusal(
     if payload is None:
         validate_session_id(session_id)
         payload = _read_payload(registry_directory(state_root) / f"{session_id}.json")
-    if not _proxy_owner_matches(payload):
+    if not orphaned and not _proxy_owner_matches(payload):
         return "owner_moved"
-    if resolve(session_id, state_root=state_root).resume_pending:
+    resolution = resolve_payload(session_id, payload)
+    if resolution.resume_pending:
         return "resume_pending"
     if expected_owner is not None and expected_owner[0] != recorded_server_instance(payload):
         return "server_changed"
     if expected_owner is not None and expected_owner[1] != recorded_turn(payload):
         return "turn_changed"
+    if orphaned:
+        from agent_toolkit._common import status_reader  # pylint: disable=import-outside-toplevel
+
+        if (
+            expected_owner is None
+            or resolution.owner_root_session_id is None
+            or not status_reader.owner_processes_exited(session_id, resolution, state_root)
+        ):
+            return "owner_moved"
     return None
 
 
@@ -480,7 +504,7 @@ def claim_handoff(predecessor: str, *, state_root: pathlib.Path | None = None) -
     """同じ前任の後任起動を1件に限る予約を取る。  pyfltr: allow-comment
 
     確定済みなら`("started", 後任ID)`、別のプロセスが予約中なら`("busy", None)`を返す。
-    登録の無い前任は記録先が無いため`("unregistered", None)`を返し、予約しない。
+    登録のない前任は記録先がないため`("unregistered", None)`を返し、予約しない。
     予約は起動中に登録ロックを保持せずに直列化するためのもので、予約したプロセスが消失すれば次の要求が取り直せる。
     予約と確定は前任の登録に置き、公開・解放で登録を置き換えても引き継ぐため、管理サービスの名前空間をまたいで同じ判定になる。
     2026-11-29、交代の確定を会話のメモリーだけで判定していたため、同じ前任から後任が2件起動した。

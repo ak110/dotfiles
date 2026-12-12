@@ -92,8 +92,8 @@ def resolve_available(
 ) -> tuple[list[tuple[tuple[str, str, str], tuple[str, str, str]]], dict[tuple[str, str, str], str]]:
     """候補ごとに解決し、解決できた（元の候補, 解決後）の対と、外した候補とその理由を返す。  pyfltr: allow-comment
 
-    一覧を取得できなかった時は`catalog_error`に理由を渡し、系列名を持つCodexの候補だけを外す。
-    解決できた候補は設定の順序を保つ。全ての候補を外したかの判定と失敗の扱いは呼び出し側が決める。
+    一覧を取得できなかったときは`catalog_error`に理由を渡し、系列名を持つCodexの候補だけを外す。
+    解決できた候補は設定の順序を保つ。すべての候補を外したかの判定と失敗の扱いは呼び出し側が決める。
     """
     resolved: list[tuple[tuple[str, str, str], tuple[str, str, str]]] = []
     excluded: dict[tuple[str, str, str], str] = {}

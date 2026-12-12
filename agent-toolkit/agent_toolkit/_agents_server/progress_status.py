@@ -107,6 +107,8 @@ def _repository(
             report.issue("observation_unassigned", key, wi=wi)
         elif result == "unknown":
             report.unknown("observation", "反映・待機・担当の根拠が不足", key, wi=wi)
+    for wi, reason in observed.observation_deadlines:
+        report.issue("observation_deadline", key, wi=wi, reason=reason)
     if observed.overruns is None:
         report.unknown("duration", "採用実績が不足し、見込み超過を判定できない", key)
     else:
@@ -131,7 +133,7 @@ def _repository(
             report.unknown("duration", "経過の起点または比較できる実績がない", key, wis=missing)
     for wi in progress_evidence_lifecycle.awaiting_push(scope, assigned, frozenset(entry[0].name for entry in scope.entries)):
         report.issue("integrated_not_published", key, wi=wi)
-    _waiting_long(report, scope, owners)
+    _waiting_long(report, scope, owners, scheduled_observations=observed.scheduled_observations)
 
 
 LONG_PROCESSING_SECONDS = 24 * 3600
@@ -144,7 +146,13 @@ REPEATED_RECHECK = 7
 """再確認の待ち直しが続く項目としてユーザーへ示す回数（間隔24時間で約1週間）。  pyfltr: allow-comment"""
 
 
-def _waiting_long(report: Report, scope: listing.RepositorySnapshot, owners: listing.OwnerView) -> None:
+def _waiting_long(
+    report: Report,
+    scope: listing.RepositorySnapshot,
+    owners: listing.OwnerView,
+    *,
+    scheduled_observations: frozenset[str] = frozenset(),
+) -> None:
     """長く処理中の項目・判定できない処理中・待ち直しの続く再確認を要対応へ出す。  pyfltr: allow-comment"""
     key = scope.repository.key
     for path, _, text, state, _ in scope.entries:
@@ -162,7 +170,7 @@ def _waiting_long(report: Report, scope: listing.RepositorySnapshot, owners: lis
             }
             if owner["status"] == str(lease.Status.UNKNOWN):
                 report.issue("processing_unknown", key, wi=path.name, **facts)
-            elif int(str(owner["elapsed_seconds"])) >= LONG_PROCESSING_SECONDS:
+            elif path.name not in scheduled_observations and int(str(owner["elapsed_seconds"])) >= LONG_PROCESSING_SECONDS:
                 report.issue("processing_long", key, wi=path.name, **facts)
         elif constants.WI_COOLDOWN_RECHECK_KEY in metadata:
             count = waits.recheck_count(dict(metadata))
@@ -180,7 +188,7 @@ _UNDERFILLED_MEAN = 5
 def _regular_lane_sizes(
     scope: listing.RepositorySnapshot, assigned: progress_evidence.Assignments, live_lanes: set[str]
 ) -> tuple[int, ...] | None:
-    """稼働中の通常のAWIのレーンごとのWI件数を返す。WIの記録が無いレーンがあればNone。
+    """稼働中の通常のAWIのレーンごとのWI件数を返す。WIの記録がないレーンがあればNone。
 
     統合レーン（`filters.is_integration_lane`）は数えない。
     pyfltr: allow-comment
@@ -506,6 +514,7 @@ _LABELS = {
     "lane_capacity_idle": "追加で配分できるレーンあり",
     "lane_underfilled": "レーンのWIが少なく着手可能なWIが待っている",
     "observation_unassigned": "反映後の観測担当なし",
+    "observation_deadline": "反映後の観測の確認期限",
     "time_overrun": "見込み超過",
     "integrated_not_published": "統合済み・未公開",
     "review_unresolved": "実行レビュー未収束",
@@ -535,6 +544,13 @@ def format_text(report: Report) -> str:
         if item["kind"] == "time_overrun":
             lanes = ", ".join(lane["lane"] for lane in item["lanes"]) or "レーン未確認"
             detail += f"（経過{item['elapsed_seconds']}秒、中央値{item['median_seconds']}秒、{lanes}）"
+        elif item["kind"] == "observation_deadline":
+            reason = {
+                "expired": "期限に到達。観測の結果を確かめ、必要なら代替の観測へ進む",
+                "missing": "未記録。観測担当と確認期限を記録する",
+                "invalid": "記録が不正。再開記録の確認期限を時差付きISO 8601で記録する",
+            }[item["reason"]]
+            detail += f"（{reason}）"
         elif item["kind"] == "lane_capacity_idle":
             detail += (
                 f"（空き{item['available']}レーンへ割り当てられるWI {len(item['wis'])}件。関連するWIをまとめて割り当てる）"

@@ -54,7 +54,7 @@ def select(value: str | None = None) -> str:
     if value is not None:
         validate(value)
         settings = _settings()
-        # 既定値は保存せず、既定値を変えた時に追随させる（atk configの保存と同じ扱い）。  pyfltr: allow-comment
+        # 既定値は保存せず、既定値を変えたときに追随させる（atk configの保存と同じ扱い）。  pyfltr: allow-comment
         if value == DEFAULT_MODE:
             settings.pop("dotfiles_mode", None)
         else:

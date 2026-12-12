@@ -115,7 +115,7 @@ def _build_options(
     env.update(_delegated_session.launch_environment(handoff_prompt))
     cli_instructions = cli_runtime_instructions(plugin_root)
     # CLIのturn状態の報告（`SystemMessage`のsubtype `session_state_changed`）を受け取る。
-    # Claude Agent SDKはこの変数が無い場合だけ報告を自身の判定用に要求し、呼び出し側のストリームから除く。
+    # Claude Agent SDKはこの変数がない場合だけ報告を自身の判定用に要求し、呼び出し側のストリームから除く。
     # 結果の公開の判定に`idle`を使うため、全起動区分で有効にする（`_run`の`ResultMessage`の分岐を参照）。
     env[_ENV_EMIT_SESSION_STATE_EVENTS] = "1"
     if root_session_id is not None:

@@ -125,6 +125,7 @@ READ_ONLY_COMMANDS = frozenset(
         "atk wi verify-merge",
         "atk wi grep",
         "atk wi process-loop status",
+        "atk wi process-loop logs",
         "atk wi process-loop snapshot",
         "atk wi-processing-lists list",
         "atk config",

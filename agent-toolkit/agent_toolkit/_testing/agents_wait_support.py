@@ -15,7 +15,7 @@ from agent_toolkit._common import state_paths, wait_schedule
 
 @pytest.fixture(autouse=True)
 def _short_wait(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """結果の無い待機を即時に返して公開引数へ上限を露出させない。"""
+    """結果のない待機を即時に返して公開引数へ上限を露出させない。"""
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0)
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(agents_wait, "is_human_terminal", lambda: False)

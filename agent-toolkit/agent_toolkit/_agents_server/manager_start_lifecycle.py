@@ -31,6 +31,7 @@ from agent_toolkit._agents_server.session_errors import (
     SessionInitializationTimeoutError,
     StartInputError,
     attach_start_failure,
+    mark_start_not_created,
 )
 from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, SessionResumeState, SessionState
 from agent_toolkit._atk import candidate_exclusions
@@ -140,7 +141,7 @@ def _selectable_phases(phase: str | None, launch_kind: LaunchKind) -> tuple[str,
 
 
 def _configured_selection_hint(phase: str | None, launch_kind: LaunchKind) -> str:
-    """直接指定できる設定済みの候補列を示し、委譲元が設定に無い値を推測して渡し直さないようにする。  pyfltr: allow-comment"""
+    """直接指定できる設定済みの候補列を示し、委譲元が設定にない値を推測して渡し直さないようにする。  pyfltr: allow-comment"""
     listed = []
     for candidate_phase in _selectable_phases(phase, launch_kind):
         try:
@@ -392,10 +393,11 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
             await reserve(cwd)
         async with _confirm_prelaunch_failure():
             prompt = await run_file_operation(prepare, predecessor)
-            if predecessor.launch_kind != "shell":
-                prompt = await subagent_contract.prepare_handoff(prompt, predecessor.session_id, predecessor.prompt, warnings)
             if instruction is not None:
                 prompt = launch_requests.append_handoff_instruction(prompt, instruction)
+            if predecessor.launch_kind != "shell":
+                # 作業契約の通知は本文の末尾にだけ認めるため、指示より後に足す。  # pyfltr: allow-comment
+                prompt = await subagent_contract.prepare_handoff(prompt, predecessor.session_id, predecessor.prompt, warnings)
             if isinstance(current, SessionState):
                 # 終了通知がCLIの後始末より先に届いても、後任と前任が同じworktreeへ同時に作用しない。
                 await self._backend(current.engine).release_session(current)
@@ -522,6 +524,10 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
                     session.session_id,
                 )
                 return session
+            except backends.StartCandidateUnavailable as exc:
+                if last_timeout is None:
+                    mark_start_not_created(exc, "backend_candidate_preflight")
+                raise
             except ImportError as exc:
                 reason = backends.start_dependency_failure(engine, exc)
                 if reason is None:

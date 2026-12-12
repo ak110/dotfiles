@@ -260,7 +260,7 @@ def _add_user_copy(
 
     PreToolUseの警告とUserPromptSubmitの通知は画面に出ず、拒否の理由も先頭の1行しか出ないため、
     ユーザーはエージェントが何を指摘されたかを読めない。エージェント宛ての欄の内容と配送は変えない。
-    サブエージェント内の呼出しと`agents_server`の委譲先はユーザーの画面を持たず、他ホストは対象外とする。
+    サブエージェント内の呼び出しと`agents_server`の委譲先はユーザーの画面を持たず、他ホストは対象外とする。
     """
     if subcommand not in _USER_COPY_SUBCOMMANDS or not isinstance(payload, dict):
         return False

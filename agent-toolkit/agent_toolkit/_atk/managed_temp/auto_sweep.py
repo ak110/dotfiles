@@ -74,6 +74,8 @@ def _collect_diagnostics() -> str:
                 f"managed-tempの対象を自動削除できなかった: {path}: {reason}",
                 next_action="表示された所有者と権限を確認してください。Dockerなど別の所有者で作った対象は、作成した手段で回収してください",
             )
+        for path, reason in dict.fromkeys(result.path_limited):
+            print(f"managed-tempの対象をパス長の上限で保持: {path}: {reason}", file=stream)
         if result.pressure is not None:
             _report_space_pressure(result.pressure)
     return stream.getvalue()
@@ -86,7 +88,7 @@ def _run_worker() -> None:
         diagnostics = _collect_diagnostics()
         if diagnostics:
             with contextlib.suppress(OSError, ManagedTempError):
-                atomic_write(paths.state_root() / _DIAGNOSTICS_NAME, diagnostics)
+                atomic_write(paths.state_root() / _DIAGNOSTICS_NAME, diagnostics.encode("utf-8", errors="backslashreplace"))
 
 
 def _report_space_pressure(pressure: sweep.SpacePressure) -> None:

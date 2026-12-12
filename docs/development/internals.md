@@ -1,14 +1,14 @@
 # 実装者向けの内部仕様の索引
 
-`agents_server`の共有状態、hookが共有するセッション状態とフラグ、委譲先が動かない事象の調査手順、環境変数の一覧を、実装を変更・調査する時に選んで読むための索引である。
-エージェントが作業のたびに読む規範ではなく、該当する実装に触れる時だけ読む。
+`agents_server`の共有状態、hookが共有するセッション状態とフラグ、委譲先が動かない事象の調査手順、環境変数の一覧を、実装を変更・調査するときに選んで読むための索引である。
+エージェントが作業のたびに読む規範ではなく、該当する実装に触れるときだけ読む。
 状態の保存先、更新する主体、状態ファイルの構成、ログの所在、診断項目、委譲先CLIへ渡す引数、環境変数を変える変更では、同じ変更で該当する資料も直す。
 
 ## 共有状態
 
 対象の実装は、`agent-toolkit/agent_toolkit/agents_server_mcp.py`と`agent-toolkit/agent_toolkit/_agents_server/`配下である。
 statuslineの`rust/claude-statusline/src/agents_server.rs`と`rust/claude-statusline/src/agents_server/`配下も含む。
-これらの共有状態の読み書き、保存先、更新主体、利用関係を変える・調べる時に読む。
+これらの共有状態の読み書き、保存先、更新主体、利用関係を変える・調べるときに読む。
 読み書きする状態、更新する主体、利用側との利用関係から必要な資料を選ぶ。
 複数の状態を扱う変更では、共通事項（`docs/development/internals-agents-server-state.md`）と該当する主題別資料の全文を読む。
 ファイル名だけで対象を限定せず、判断に必要な前提・例外が別の資料にある場合も、その資料を加える。
@@ -30,7 +30,7 @@ statuslineの`rust/claude-statusline/src/agents_server.rs`と`rust/claude-status
 hook間で共有する状態ファイルの設計、生存期間、排他制御、各フラグの記録元と参照先を扱う。
 状態ファイルの共通設計は`docs/development/internals-session-state-common.md`にあり、各主題の資料はそれを前提にする。
 複数の状態を扱う変更では、それぞれに当てはまる資料の和を全文で読む。
-フラグを追加・変更する時は、該当する主題別資料を同じ変更で直す。
+フラグを追加・変更するときは、該当する主題別資料を同じ変更で直す。
 
 | 変更・調査する対象 | 読む資料 |
 | --- | --- |
@@ -54,4 +54,4 @@ WindowsのCodex境界テストの記録と、pytestの回収失敗時の標準�
 
 ## 環境変数
 
-環境変数を新設・変更する時と、既存の環境変数の名前、用途、参照主体を確かめる時は、`docs/development/internals-environment-variables.md`の一覧を読む。
+環境変数を新設・変更する時と、既存の環境変数の名前、用途、参照主体を確かめるときは、`docs/development/internals-environment-variables.md`の一覧を読む。

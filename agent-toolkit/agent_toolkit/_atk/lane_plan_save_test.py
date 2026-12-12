@@ -8,7 +8,15 @@ import sys
 import pytest
 import yaml
 
-from agent_toolkit._atk import lane_integration_input, lane_plan_selection, plans_save_evidence, plans_storage
+from agent_toolkit._atk import (
+    lane_integration_input,
+    lane_integration_steps,
+    lane_plan_save,
+    lane_plan_selection,
+    lane_records,
+    plans_save_evidence,
+    plans_storage,
+)
 from agent_toolkit._common import state_paths
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.git_sync_support import reject_pushes
@@ -29,6 +37,344 @@ def _working_plan(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     review.write_text("付属記録\n", encoding="utf-8")
     main.with_suffix(".created.json").write_text('{"date":"2026-10-23"}', encoding="utf-8")
     return main, review
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "cleaned",
+        "dated-relative-cleaned",
+        "same",
+        "rejected",
+        "working-diff",
+        "saved-diff",
+        "missing-proof",
+        "other-transition",
+        "previous-clean",
+        "previous-diff",
+        "previous-no-evidence",
+        "other-commit",
+        "same-adopt-commit",
+        "same-reject-commit",
+    ],
+)
+def test_next_partial_integration_reuses_only_proven_finalization(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    case: str,
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    record_path = pathlib.Path(record["record_path"])
+    record.update(selection_file=None, wis=[_WI, _OTHER_WI])
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+    remote = git_repository.init_bare_repository(tmp_path / "remote", initial_branch="main")
+    notes = git_repository.init_repository(tmp_path / "notes", initial_branch="main", origin=str(remote))
+    wi_entry_files.entry_path(notes, _WI, state="processing")
+    wi_entry_files.write_awi(notes, _OTHER_WI, state="processing", target_repo="github.com/test/repo")
+    git_repository.commit_all(notes, "private-notes初期状態")
+    git_repository.run_git(notes, "push", "-u", "origin", "main")
+    config = tmp_path / "claude"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    working = config / "plans"
+    if case == "dated-relative-cleaned":
+        working /= _RELATIVE.parent
+    source, sidecar = _working_plan(working)
+    plan_input = _RELATIVE.as_posix() if case == "dated-relative-cleaned" else str(source)
+    original = source.read_bytes(), sidecar.read_bytes()
+    worktree = pathlib.Path(record["worktree"])
+    prefix = [sys.executable, "-m", "agent_toolkit.atk"]
+    transition = "reject" if case in {"rejected", "same-reject-commit"} else "adopt"
+    decision = "rejected" if transition == "reject" else "adopted"
+    previous_transition = [*prefix, "wi", transition, _WI, "--target-repo", str(repo), "--note=検収"]
+    manifest = tmp_path / "integration.json"
+    body = {
+        "plans": [{"name": _NAME, "commands": [[*prefix, "wi-processing-lists", "commit", plan_input]]}],
+        "wis": [{"name": _WI, "commands": [previous_transition]}, {"name": _OTHER_WI, "commands": []}],
+        "processed_wis": [_WI],
+    }
+    manifest.write_text(json.dumps(body), encoding="utf-8")
+    (worktree / "first").touch()
+    first = git_repository.commit_all(worktree, f"最初の成果\n\nWI: {_WI}")
+    if case in {"same-adopt-commit", "same-reject-commit"}:
+        previous_transition.append(f"--commit={first}")
+        manifest.write_text(json.dumps(body), encoding="utf-8")
+    code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, first))
+    assert (code, result.get("phase")) == (0, "finalized"), (stderr, result)
+    assert not source.exists() and not sidecar.exists()
+    assert f"state: {decision}" in wi_entry_files.entry_path(notes, _WI, state=decision).read_text(encoding="utf-8")
+
+    if case.startswith("previous-"):
+        stored = json.loads(record_path.read_text(encoding="utf-8"))
+        finalized = stored.pop("integration")
+        stored["previous_integration"] = {
+            "phase": finalized["phase"],
+            "integrated_head": finalized["integrated_head"],
+            "results": {
+                key: {field: raw for field, raw in item.items() if field != "wi_transition"}
+                for key, item in finalized["results"].items()
+            },
+        }
+        record_path.write_text(json.dumps(stored), encoding="utf-8")
+        body["wis"][0]["commands"] = []
+    if case in {"same", "working-diff", "previous-diff", "previous-no-evidence"}:
+        source.write_bytes(original[0])
+        sidecar.write_bytes(original[1] if case == "same" else b"other review\n")
+    if case == "saved-diff":
+        (notes / "plans" / _RELATIVE).with_suffix(".exec-review.tsv").write_text("変更\n", encoding="utf-8")
+        git_repository.commit_all(notes, "保存後に変更")
+    if case in {"missing-proof", "previous-no-evidence"}:
+        pathlib.Path(result["plan_saves"][f"plans:{_NAME}:0"]["evidence"]).unlink()
+    if case == "other-transition":
+        body["wis"][0]["commands"] = [[*prefix, "wi", "reject", _WI, "--target-repo", str(repo), "--note=別の採否"]]
+
+    body["processed_wis"] = [_WI, _OTHER_WI]
+    body["wis"][1]["commands"] = [[*prefix, "wi", "reject", _OTHER_WI, "--target-repo", str(repo), "--note=検収"]]
+    manifest.write_text(json.dumps(body), encoding="utf-8")
+    (worktree / "second").touch()
+    second = git_repository.commit_all(worktree, f"次の成果\n\nWI: {_OTHER_WI}")
+    if case == "other-commit":
+        previous_transition.append(f"--commit={second}")
+        manifest.write_text(json.dumps(body), encoding="utf-8")
+    if case in {"same-adopt-commit", "same-reject-commit"}:
+        previous_transition[previous_transition.index("--note=検収")] = "--note=前回とは異なる理由"
+        manifest.write_text(json.dumps(body), encoding="utf-8")
+    args = _integration_args(record, repo, manifest, second)
+    notes_head = git_repository.git_output(notes, "rev-parse", "HEAD")
+    registration = record_path.read_bytes()
+    code, check, stderr = _invoke(capsys, *args, "--check-only")
+    assert record_path.read_bytes() == registration
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == first
+    if case in {
+        "cleaned",
+        "dated-relative-cleaned",
+        "same",
+        "rejected",
+        "previous-clean",
+        "same-adopt-commit",
+        "same-reject-commit",
+    }:
+        assert (code, check.get("passed"), check.get("adoptions")) == (0, True, []), stderr
+        assert source.exists() is (case == "same")
+        code, result, stderr = _invoke(capsys, *args)
+        assert (code, result.get("phase")) == (0, "finalized"), (stderr, result)
+        assert not source.exists() and not sidecar.exists()
+        assert git_repository.git_output(repo, "rev-parse", "HEAD") == second
+        assert git_repository.git_output(notes, "rev-list", "--count", f"{notes_head}..HEAD") == "1"
+        previous_wi = wi_entry_files.entry_path(notes, _WI, state=decision).relative_to(notes)
+        git_repository.run_git(notes, "diff", "--exit-code", notes_head, "HEAD", "--", previous_wi.as_posix())
+        assert "state: rejected" in wi_entry_files.entry_path(notes, _OTHER_WI, state="rejected").read_text(encoding="utf-8")
+    else:
+        expected = {
+            "working-diff": "残っている作業ファイルが保存時と異なる",
+            "saved-diff": "保存した計画または付属記録が異なります",
+            "missing-proof": "保存の存否を確定できません",
+            "other-transition": "前回の採否と異なる",
+            "previous-diff": "残っている作業ファイルが保存時と異なる",
+            "previous-no-evidence": "保存の存否を確定できません",
+            "other-commit": "前回の採否と異なる",
+        }[case]
+        assert code == 2 and expected in stderr, stderr
+        code, _result, stderr = _invoke(capsys, *args)
+        assert code == 2 and expected in stderr, stderr
+        assert git_repository.git_output(repo, "rev-parse", "HEAD") == first
+        assert git_repository.git_output(notes, "rev-parse", "HEAD") == notes_head
+        assert record_path.read_bytes() == registration
+
+
+def test_retry_reports_failed_plan_command_before_evidence(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    notes = git_repository.init_repository(tmp_path / "notes", initial_branch="main")
+    git_repository.commit_all(notes, "private-notes初期状態")
+    config = tmp_path / "claude"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    source = config / "plans" / _NAME
+    worktree = pathlib.Path(record["worktree"])
+    manifest = tmp_path / "integration.json"
+    argv = [sys.executable, "-m", "agent_toolkit.atk", "wi-processing-lists", "commit", str(source), "--skip-push"]
+    manifest.write_text(
+        json.dumps({"plans": [{"name": _NAME, "commands": [argv]}], "wis": [{"name": _WI, "commands": []}]}),
+        encoding="utf-8",
+    )
+    head = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    args = _integration_args(record, repo, manifest, head)
+    code, result, stderr = _invoke(capsys, *args)
+    key = f"plans:{_NAME}:0"
+    assert (code, result.get("phase"), result.get("failed_step")) == (2, "git-integrated", key), stderr
+    log = pathlib.Path(result["results"][key]["stderr_path"])
+    assert "指定した作業中の計画バンドルが見つかりません" in log.read_text(encoding="utf-8")
+    restored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
+    assert not pathlib.Path(restored["integration"]["plan_saves"][key]["evidence"]).exists()
+
+    code, result, stderr = _invoke(capsys, *args)
+    assert (code, result.get("phase"), result.get("failed_step")) == (2, "git-integrated", key), stderr
+    assert "前回の保存コマンドが終了" in stderr and str(log) in stderr
+    assert "commands: []とsaved:" in stderr
+    assert "FileNotFoundError" not in stderr
+
+
+@pytest.mark.parametrize(
+    ("old_stderr_available", "form", "interrupt"),
+    [
+        pytest.param(True, "absolute", None, id="absolute"),
+        pytest.param(True, "filename", None, id="filename"),
+        pytest.param(True, "tilde", None, id="tilde"),
+        pytest.param(True, "dated-relative", None, id="dated-relative"),
+        pytest.param(False, "absolute", None, id="unknown"),
+        pytest.param(False, "tilde", None, id="unknown-tilde"),
+        pytest.param(False, "dated-relative", None, id="unknown-dated-relative"),
+        pytest.param(True, "absolute", "before-registration", id="before-registration"),
+        pytest.param(True, "absolute", "before-child", id="before-child"),
+        pytest.param(True, "absolute", "child-claimed", id="child-claimed"),
+        pytest.param(True, "absolute", "child-saved", id="child-saved"),
+    ],
+)
+def test_amended_plan_saves_other_name_only_with_proven_rejection(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    old_stderr_available: bool,
+    form: str,
+    interrupt: str | None,
+) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    notes = git_repository.init_repository(tmp_path / "notes", initial_branch="main", commit_message="最終化前")
+    if interrupt == "child-saved":
+        remote = git_repository.init_bare_repository(tmp_path / "notes-remote", initial_branch="main")
+        git_repository.run_git(notes, "remote", "add", "origin", str(remote))
+        git_repository.run_git(notes, "push", "-u", "origin", "main")
+    config = pathlib.Path.home() / "claude" if form == "tilde" else tmp_path / "claude"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    original, original_review = _working_plan(config / "plans")
+    invalid, invalid_review = _working_plan(config / "plans" / "subdir")
+    renamed = original.with_name("23-1023_別名.md")
+    directory = "plans"
+    if form == "dated-relative":
+        renamed = config / directory / "2026" / "10" / renamed.name
+        renamed.parent.mkdir(parents=True)
+    review = renamed.with_suffix(".exec-review.tsv")
+    renamed.write_text("# 別名の計画\n", encoding="utf-8")
+    review.write_text("別名の付属物\n", encoding="utf-8")
+    renamed.with_suffix(".created.json").write_text('{"date":"2026-10-23"}', encoding="utf-8")
+    expected = {path.name: path.read_bytes() for path in (renamed, review)}
+    untouched = {path: path.read_bytes() for path in (original, original_review, invalid, invalid_review)}
+    worktree = pathlib.Path(record["worktree"])
+    (worktree / "feature").touch()
+    head = git_repository.commit_all(worktree, f"実装\n\nWI: {_WI}")
+    prefix = [sys.executable, "-m", "agent_toolkit.atk"]
+    old = [*prefix, "wi-processing-lists", "commit", str(invalid)]
+    value = {
+        "absolute": str(renamed),
+        "filename": renamed.name,
+        "tilde": f"~/claude/plans/{renamed.name}",
+        "dated-relative": f"2026/10/{renamed.name}",
+    }[form]
+    new = [*prefix, "wi-processing-lists", "commit", value]
+    adopt = [*prefix, "wi", "adopt", _WI, "--target-repo", str(repo), "--note=検収"]
+    body = {"plans": [{"name": _NAME, "commands": [old]}], "wis": [{"name": _WI, "commands": [adopt]}]}
+    manifest = tmp_path / "integration.json"
+    manifest.write_text(json.dumps(body), encoding="utf-8")
+    args = _integration_args(record, repo, manifest, head)
+    key = f"plans:{_NAME}:0"
+    # 旧版の事前検査だけを再現し、保存の子プロセスには現行と同じパス判定を通す。  # pyfltr: allow-comment
+    with monkeypatch.context() as old_version:
+        old_version.setattr(lane_integration_input, "check_initial_plan_paths", lambda *_args, **_kwargs: None)
+        code, result, stderr = _invoke(capsys, *args)
+    assert (code, result.get("phase"), result.get("failed_step")) == (2, "git-integrated", key), stderr
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
+    failed_command = result["results"][key]
+    assert failed_command["child_exit_code"] == 1
+    assert "作業先直下" in pathlib.Path(failed_command["stderr_path"]).read_text(encoding="utf-8")
+    if not old_stderr_available:
+        pathlib.Path(failed_command["stderr_path"]).unlink()
+
+    body["plans"][0]["commands"] = [new]
+    manifest.write_text(json.dumps(body), encoding="utf-8")
+    before = git_repository.git_output(notes, "rev-parse", "HEAD")
+    if interrupt is not None:
+        persist = lane_records.save
+        script = lane_integration_steps.atk_script
+        receipt = lane_records.persist_observed
+
+        def interrupt_registration(path, state):
+            if interrupt == "before-registration" and state["integration"].get("plan_saves", {}).get(key, {}).get(
+                "guarded_start"
+            ):
+                raise KeyboardInterrupt
+            persist(path, state)
+
+        def interrupt_launch(*argv, start_guard=None):
+            if start_guard is not None and interrupt in {"before-child", "child-claimed"}:
+                if interrupt == "child-claimed":
+                    lane_plan_save.claim_start(str(start_guard))
+                raise KeyboardInterrupt
+            return script(*argv, start_guard=start_guard)
+
+        def interrupt_receipt(record, command_key, result):
+            if interrupt == "child-saved" and command_key == key and result.get("child_exit_code") == 0:
+                raise KeyboardInterrupt
+            return receipt(record, command_key, result)
+
+        with monkeypatch.context() as interrupted:
+            interrupted.setattr(lane_records, "persist_observed", interrupt_receipt)
+            interrupted.setattr(lane_records, "save", interrupt_registration)
+            interrupted.setattr(lane_integration_steps, "atk_script", interrupt_launch)
+            with pytest.raises(KeyboardInterrupt):
+                _invoke(capsys, *args, "--amend-finalization")
+        capsys.readouterr()
+        if interrupt == "child-saved":
+            local_saved = git_repository.git_output(notes, "rev-parse", "HEAD")
+            blocked, result, stderr = _invoke(capsys, *args, "--amend-finalization")
+            assert (blocked, result.get("phase")) == (2, "git-integrated"), stderr
+            assert "ローカル保存済み" in stderr
+            assert git_repository.git_output(notes, "rev-parse", "HEAD") == local_saved
+            git_repository.run_git(notes, "push", "origin", "main")
+    code, result, stderr = _invoke(capsys, *args, "--amend-finalization")
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
+    assert {path: path.read_bytes() for path in untouched} == untouched
+    if not old_stderr_available or interrupt == "child-claimed":
+        assert (code, result.get("phase"), result.get("failed_step")) == (2, "git-integrated", key), stderr
+        expected_error = (
+            "保存開始の記録はあるが保存証拠がない" if interrupt == "child-claimed" else "旧argvでの保存の存否を確定できない"
+        )
+        assert expected_error in stderr
+        assert git_repository.git_output(notes, "rev-parse", "HEAD") == before
+        assert wi_entry_files.entry_path(notes, _WI, state="processing").is_file()
+        assert renamed.is_file() and review.is_file()
+        return
+
+    if code and (log := result.get("results", {}).get(key, {}).get("stderr_path")):
+        pytest.fail(f"{stderr}\n{pathlib.Path(log).read_text(encoding='utf-8')}")
+    assert (code, result.get("phase")) == (0, "finalized"), stderr
+    state = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))["integration"]
+    attempt = state["plan_saves"][key]
+    save = state["plan_save_checks"][key]
+    assert attempt["argv"] == new and attempt["evidence"] == save["evidence"]
+    assert attempt["previous_rejection"]["argv"] == old
+    assert attempt["previous_rejection"]["result"]["record_path"] == failed_command["record_path"]
+    assert not renamed.exists() and not review.exists()
+    if interrupt == "child-saved":
+        assert save["state"] == "synced"
+    destination = pathlib.Path(save["destination"])
+    assert destination == notes / directory / "2026" / "10" / renamed.name
+    proof = json.loads(pathlib.Path(save["evidence"]).read_text(encoding="utf-8"))
+    assert proof["commit"] and proof["relative"] == f"2026/10/{renamed.name}"
+    for name, content in expected.items():
+        assert (destination.parent / name).read_bytes() == content
+        at_commit = git_repository.git_output(notes, "show", f"{proof['commit']}:{directory}/2026/10/{name}")
+        assert at_commit == content.decode().rstrip("\r\n")
+    assert wi_entry_files.entry_path(notes, _WI, state="adopted").is_file()
+    after = git_repository.git_output(notes, "rev-parse", "HEAD")
+    assert int(git_repository.git_output(notes, "rev-list", "--count", f"{before}..{after}")) == 2
+
+    code, result, stderr = _invoke(capsys, *args)
+    assert (code, result.get("phase")) == (0, "finalized"), stderr
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") == after
 
 
 @pytest.mark.cpu_limit(3.0, reason="ローカルbare remoteに計画とWIを送る実統合を確かめる。")
@@ -369,11 +715,11 @@ def test_no_merge_retargets_saved_plan_before_working_cleanup(
                 plans_storage.finalize_plan_file(sidecar, saved.with_suffix(".exec-review.tsv"), original[1])
             raise OSError("試験の中断")
 
-        original_command = lane_integration_input.integration_command
+        original_command = lane_integration_steps.integration_command
 
         def interrupt_mark(record, state, key, *args, **kwargs):
             if key == "selection-mark":
-                raise lane_integration_input.IntegrationStepError(
+                raise lane_integration_steps.IntegrationStepError(
                     "選定への統合状態反映前の中断", state, record["record_path"], key
                 )
             original_command(record, state, key, *args, **kwargs)
@@ -382,7 +728,7 @@ def test_no_merge_retargets_saved_plan_before_working_cleanup(
             if scenario in {"before_update", "expired_after_save"}:
                 failed.setattr(lane_plan_selection, "atomic_write", interrupt)
             elif scenario == "after_disposition":
-                failed.setattr(lane_integration_input, "integration_command", interrupt_mark)
+                failed.setattr(lane_integration_steps, "integration_command", interrupt_mark)
             else:
                 failed.setattr(plans_storage, "remove_checked_out_working_bundle", interrupt)
                 failed.setattr(plans_storage, "remove_finalized_working_bundle", interrupt)

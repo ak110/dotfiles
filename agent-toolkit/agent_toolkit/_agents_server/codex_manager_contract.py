@@ -70,6 +70,10 @@ class CodexManager(typing.Protocol):
 
     async def _close_thread(self, thread_id: str, client: Any, *, session: SessionState | None = None) -> None: ...
 
+    async def _resume_thread_reconnecting(
+        self, session: SessionState, client: Any, handoff_prompt: str = ""
+    ) -> tuple[Any, str | None]: ...
+
     async def _resume_thread(
         self,
         session: SessionState,
@@ -198,7 +202,7 @@ class CodexManager(typing.Protocol):
 
     async def _cancel_resume(self, session: SessionState) -> None: ...
 
-    async def _mark_failed(self, session: SessionState, error: BaseException) -> None: ...
+    async def _mark_failed(self, session: SessionState, error: BaseException, *, followup: bool = False) -> None: ...
 
     async def _mark_turn_start_ambiguous(
         self, session: SessionState, error: BaseException, client: Any, *, notified_sent: bool | None = None

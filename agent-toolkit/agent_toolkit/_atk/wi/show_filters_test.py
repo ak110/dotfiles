@@ -183,3 +183,34 @@ class TestShowUnansweredNextAction:
         captured = _run_wi(capsys, tmp_path, 0, ["wi", "show", *argv])
 
         assert "未回答として表示した" not in captured.err
+
+    @pytest.mark.parametrize(
+        ("frontmatter", "options", "warns"),
+        [
+            pytest.param("run_skill_report: 'true'\nsubmitter_session: sess-own\n", [], False, id="own-run-skill-report"),
+            pytest.param("", ["--summary-only"], False, id="summary-only"),
+            pytest.param("run_skill_report: 'true'\nsubmitter_session: sess-other\n", [], True, id="other-session-report"),
+            pytest.param("submitter_session: sess-own\n", [], True, id="own-confirmation-not-run-skill"),
+        ],
+    )
+    def test_warning_depends_on_whether_an_answer_is_expected(
+        self,
+        tmp_path: pathlib.Path,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+        frontmatter: str,
+        options: list[str],
+        warns: bool,
+    ) -> None:
+        monkeypatch.delenv("AGENT_TOOLKIT_OWNER_SESSION", raising=False)
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-own")
+        notes = _setup_notes(tmp_path)
+        path = _write_uwi_file(notes, self._NAME, question="q1", answer="")
+        text = path.read_text(encoding="utf-8")
+        path.write_text(
+            text.replace("question_type: free-form\n", f"question_type: post-approval\n{frontmatter}"), encoding="utf-8"
+        )
+
+        captured = _run_wi(capsys, tmp_path, 0, ["wi", "show", self._NAME, *options])
+
+        assert ("未回答として表示した" in captured.err) is warns

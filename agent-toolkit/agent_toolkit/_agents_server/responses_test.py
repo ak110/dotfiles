@@ -97,5 +97,10 @@ def test_reply_guidance_keeps_previous_wait_distinct_from_delivery(delivery: str
     if delivery in {"reply_started", "steered"}:
         assert "再送せず" in answer["next_action"]
         assert "`atk agents wait`" in answer["next_action"]
+    elif delivery == "reply_ambiguous":
+        action = answer["next_action"]
+        assert "同じIDでも別IDでも送り直さない" in action
+        assert "`agent-toolkit:delegate/SKILL.md`「追送の配送が未確定の場合」" in action
+        assert "根拠が不足する間は保留" in action and "`atk agents wait`で正式な終了または失敗" in action
     else:
         assert answer["next_action"] == responses.REPLY_NEXT_ACTIONS[delivery]

@@ -4,7 +4,7 @@ agent-toolkitの非テストのコードは`git`を直接起動せず、本モ�
 `scripts/check_script_imports.py`が`_git/`配下の外での`["git", ...]`の起動を失敗にする。
 テキストで受け取る出力は常にUTF-8として復号し、復号できないバイトは置換文字へ置き換える。
 
-デフォルトの時間上限: `run`は、呼び出し側が`timeout`を渡さず`timeout_scope`の期限も無い場合、
+デフォルトの時間上限: `run`は、呼び出し側が`timeout`を渡さず`timeout_scope`の期限もない場合、
 大域オプションを除いた最初のサブコマンドの区分から上限を決める。
 外部の応答が止まっても有限の時間で終わり、共有ロックを保持したまま後続を止めないためである。
 
@@ -208,7 +208,7 @@ def run(
     `cwd`を省略すると呼び出し元の作業ディレクトリで起動する。
     `check`・`timeout`・`input`・`env`・`stdout`・`stderr`は`subprocess.run`と同じ意味で、
     終了コードの扱いと時間切れの例外は呼び出し側が決める。
-    `timeout`を省略し`timeout_scope`の期限も無い場合は、`default_timeout`の値を上限にする。
+    `timeout`を省略し`timeout_scope`の期限もない場合は、`default_timeout`の値を上限にする。
     上限に達すると子孫のプロセスまで止め、`timeout_cwd`で作業ディレクトリを取り出せる`subprocess.TimeoutExpired`を送出する。
 
     `text=True`で`input`に文字列を渡すと、子プロセスの標準入力へその文字列のUTF-8のバイト列を、全OSで改行を変えずに渡す。

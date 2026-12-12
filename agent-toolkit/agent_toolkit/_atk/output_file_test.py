@@ -12,6 +12,19 @@ from agent_toolkit._atk import outcome, output_file
 from agent_toolkit._common import next_action
 
 
+def test_progress_is_visible_before_auto_save_finishes(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    body = "長い出力\n" * 5000
+    with output_file.auto_save(lambda: tmp_path):
+        print("診断", file=sys.stderr)
+        print(body, end="")
+        output_file.write_progress("取得中")
+        assert capsys.readouterr() == ("", "取得中\n")
+    captured = capsys.readouterr()
+    assert captured.err == "診断\n"
+    assert "保存先:" in captured.out
+    assert (tmp_path / "output.txt").read_text(encoding="utf-8") == body
+
+
 def test_saved_streams_report_path_and_line_count(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     bodies = ("標準出力\r\n" * 4000, "標準エラー\n" * 4000)
     with output_file.auto_save(lambda: tmp_path):

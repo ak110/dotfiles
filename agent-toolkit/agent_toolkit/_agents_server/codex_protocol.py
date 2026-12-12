@@ -29,6 +29,8 @@ class AppServerError(session_errors.DelegateBackendError):
 
 
 class StartCandidateUnavailable(AppServerError):
+    """backendから直接送出する場合は、この候補の試行で会話を作っていないことを表す。  pyfltr: allow-comment"""
+
     def __init__(
         self,
         reason: str,
@@ -80,7 +82,11 @@ class JsonRpcResponseError(AppServerError):
         )
 
 
-class TurnStartNotSentError(AppServerError):
+class RequestNotSentError(AppServerError):
+    """App Serverへ要求を書き込む前の検査で失敗した（相手は要求を受け取っていない）。  pyfltr: allow-comment"""
+
+
+class TurnStartNotSentError(RequestNotSentError):
     pass
 
 

@@ -71,7 +71,10 @@ def _origin_url(worktree: pathlib.Path) -> str:
     if url is None:
         raise WebInputError(
             f"リモートURLを取得できない（git remote get-url origin）: {worktree}",
-            next_action=f"`git -C {worktree} remote add origin <URL>`でoriginを設定するか、{_TARGET_REPO_NEXT_ACTION}",
+            next_action=(
+                f"{_in_worktree(worktree, 'git remote add origin <URL>')}を実行してoriginを設定するか、"
+                f"{_TARGET_REPO_NEXT_ACTION}"
+            ),
         )
     return url
 
@@ -187,9 +190,48 @@ def resolve_add_target(value: str | None) -> tuple[str, pathlib.Path | None]:
                 f"ローカルworktreeではない: {local_worktree}", next_action="Gitの作業ツリーのパスを指定して再実行する"
             )
             sys.exit(2)
-        return resolve_repo_id(str(local_worktree)), local_worktree
+        return _worktree_origin_repo_id(local_worktree), local_worktree
 
     return resolve_repo_id(value, warn_non_origin=True), None
+
+
+def _worktree_origin_repo_id(worktree: pathlib.Path) -> str:
+    """解決済みの作業ツリーのoriginから対象リポジトリの識別子を得る。
+
+    作業ツリーは特定できているため、失敗はパスの再指定ではなくoriginの設定で直すと案内する。
+    pyfltr: allow-comment
+    """
+    url = _git_remote.origin_url(worktree)
+    if url is None:
+        _outcome.report_failure(
+            f"作業ツリーにoriginが設定されていない: {worktree}（対象リポジトリはoriginのURLから識別する）",
+            next_action=(
+                f"{_in_worktree(worktree, 'git remote add origin <URL>')}を実行して対象を識別できるURL"
+                "（例: https://github.com/<owner>/<repo>）を設定し、同じコマンドを再実行する"
+            ),
+        )
+        sys.exit(2)
+    try:
+        return _git_remote.normalize_remote_url(url)
+    except ValueError:
+        _outcome.report_failure(
+            f"作業ツリーのoriginを対象リポジトリの識別子へ変換できない: {url}（{worktree}）",
+            next_action=(
+                f"{_in_worktree(worktree, 'git remote set-url origin <URL>')}を実行してoriginを"
+                "`<ホスト>/<owner>/<repo>`を表すURL（https・ssh・scp形式）へ直し、同じコマンドを再実行する。"
+                "ローカルのbareリポジトリへ送るときは`remote.origin.pushurl`へ設定する"
+            ),
+        )
+        sys.exit(2)
+
+
+def _in_worktree(worktree: pathlib.Path, command: str) -> str:
+    """案内に載せる操作を、作業ツリーのパスとパスを含まないコマンドに分けて返す。
+
+    パスをコマンドへ埋め込むと、空白や`&`を含むパスで実行するシェル（POSIXシェル・PowerShell・cmd.exe）ごとに引用が要るため。
+    pyfltr: allow-comment
+    """
+    return f"作業ツリー（{worktree}）の中で`{command}`"
 
 
 def resolve_head_commit(local_worktree: pathlib.Path, *, revision: str = "HEAD") -> str:
@@ -205,10 +247,11 @@ def resolve_head_commit(local_worktree: pathlib.Path, *, revision: str = "HEAD")
         _outcome.report_failure(
             f"HEADコミットを取得できない（git rev-parse --verify {revision}^{{commit}}）{suffix}",
             next_action=(
-                f"`git -C {local_worktree} log -1`でコミットが1件以上あるか確認し、無い場合は最初のコミットを作成してから"
-                "再実行する"
+                f"{_in_worktree(local_worktree, 'git log -1')}を実行してコミットが1件以上あるか確認し、"
+                "無い場合は最初のコミットを作成してから再実行する"
                 if revision == "HEAD"
-                else f"`git -C {local_worktree} fetch origin`で系統のリモートブランチを取得してから再実行する"
+                else f"{_in_worktree(local_worktree, 'git fetch origin')}を実行して"
+                "系統のリモートブランチを取得してから再実行する"
             ),
         )
         sys.exit(2)
@@ -219,7 +262,7 @@ def resolve_head_commit(local_worktree: pathlib.Path, *, revision: str = "HEAD")
             next_action=recover_from_failure(
                 component="GitのHEAD",
                 evidence="Gitの診断と元の出力",
-                first_step=f"`git -C {local_worktree} rev-parse HEAD`の出力が有効なOIDか確認する",
+                first_step=f"{_in_worktree(local_worktree, 'git rev-parse HEAD')}の出力が有効なOIDか確認する",
                 retry="有効なOIDを確認してから未反映の処理を再試行する",
             ),
         )
@@ -270,7 +313,7 @@ def edit_entry(
     content_transformer: typing.Callable[[str, str], str] | None = None,
     finalized_content: dict[str, str] | None = None,
 ) -> bool:
-    """AWI・UWI共通の平引数編集操作。ロック内でpull・検証・書込み・commitまでを完結する。
+    """AWI・UWI共通の平引数編集操作。ロック内でpull・検証・書き込み・commitまでを完結する。
 
     `mutations.edit_entry_content`が呼び出す。
     編集後の本文frontmatterの`type`が編集前から変更・欠落していないかも検証する

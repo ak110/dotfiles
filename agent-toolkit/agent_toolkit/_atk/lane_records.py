@@ -61,7 +61,7 @@ def current_session_id() -> str | None:
 
 
 def hook_session() -> str:
-    """WorktreeCreate・WorktreeRemove hookへ渡す会話ID。会話の外から呼ばれた時は固定の名前を渡す。  pyfltr: allow-comment"""
+    """WorktreeCreate・WorktreeRemove hookへ渡す会話ID。会話の外から呼ばれたときは固定の名前を渡す。  pyfltr: allow-comment"""
     return current_session_id() or "atk-lane"
 
 
@@ -81,7 +81,7 @@ def record_directory(common_dir: str, base_branch: str) -> pathlib.Path:
 
 
 def find_records(lane: str, common_dir: str | None = None, base_branch: str | None = None) -> list[pathlib.Path]:
-    """割当識別子の登録を全ての置き場所から探す。会話IDの置き場所に残る以前の登録も同じに扱う。  pyfltr: allow-comment"""
+    """割当識別子の登録をすべての置き場所から探す。会話IDの置き場所に残る以前の登録も同じに扱う。  pyfltr: allow-comment"""
     root = lanes_root()
     found = []
     for directory in sorted(root.iterdir()) if root.is_dir() else []:
@@ -154,7 +154,7 @@ class LaneLock:
         self.retired = False
 
     def retire(self) -> None:
-        """回収した登録のロックを、解放の時に消す。待つ側は取得後に同じ実体かを確かめて取り直す。  pyfltr: allow-comment"""
+        """回収した登録のロックを、解放のときに消す。待つ側は取得後に同じ実体かを確かめて取り直す。  pyfltr: allow-comment"""
         self.retired = True
 
 
@@ -235,10 +235,10 @@ def mark_ci_fix(worktree: pathlib.Path) -> pathlib.Path | None:
 
 
 def sweep(state_root: pathlib.Path | None = None) -> None:
-    """登録の無いロック・CI修正の印・旧形式の回収結果の索引・空の置き場所を消す。使用中のロックは残す。
+    """登録のないロック・CI修正の印・旧形式の回収結果の索引・空の置き場所を消す。使用中のロックは残す。
 
     回収の後とagents_serverの定期の片付けが呼ぶ。期限を待たないのは、
-    登録の無いロックと索引が判定に使われないためである。 pyfltr: allow-comment
+    登録のないロックと索引が判定に使われないためである。 pyfltr: allow-comment
     """
     root = lanes_root(state_root)
     for directory in sorted(root.iterdir()) if root.is_dir() else []:
@@ -447,7 +447,7 @@ def registered_branch(repo: pathlib.Path, branch: str) -> str:
     """作業branchのupstreamがoriginの登録した系統なら、その系統を返す。
 
     `--integration-worktree`の作業branch（`worktree-process-loop`など）は登録の系統に無く、
-    そのまま上限の算出に使うと候補が0件になる。upstreamが無いか登録に無ければ`branch`を返す。  pyfltr: allow-comment
+    そのまま上限の算出に使うと候補が0件になる。upstreamがないか登録になければ`branch`を返す。  pyfltr: allow-comment
     """
     try:
         settings = config_settings.repository_branch_settings()
@@ -471,7 +471,7 @@ def lane_limit(repo: pathlib.Path, base_branch: str, selection_file: pathlib.Pat
     `atk status`の「稼働X/上限」と同じ値で、呼び出し側の入力では広げない。
     単回のprocess-wiの選定原本が持つ候補数は、算出値より狭める方向にだけ使う。
     候補が0件でも統合先全体の修正などに1本は使えるよう、下限を1とする。
-    originからリポジトリを特定できない時は、そこを対象とするWIが無いため候補0件と同じ1とする。 pyfltr: allow-comment
+    originからリポジトリを特定できないときは、そこを対象とするWIがないため候補0件と同じ1とする。 pyfltr: allow-comment
     """
     from agent_toolkit._atk.wi import listing  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
@@ -532,7 +532,7 @@ def selection_snapshot(document: object, lane: str) -> dict[str, typing.Any]:
 
 
 def allocation(record: dict[str, typing.Any]) -> dict[str, typing.Any]:
-    """割当のWI（`lane_wis`）・処置済みのWI（`processed_wis`）・全て処置済みか（`integrated`）を返す。
+    """割当のWI（`lane_wis`）・処置済みのWI（`processed_wis`）・すべて処置済みか（`integrated`）を返す。
 
     選定原本が読めればその値を使い、登録の割当の記録（`wis`）を同じ値へそろえる（呼び出し側が保存する）。
     選定原本が失効した後は、登録の`wis`と、統合で処置した`processed_wis`から導く。 pyfltr: allow-comment
@@ -590,7 +590,7 @@ def processing_wis(record: dict[str, typing.Any]) -> list[str]:
 
 
 def owned_lane_wis(record: dict[str, typing.Any], callers: frozenset[str]) -> list[str] | None:
-    """リースが1件以上あり全てを呼出元が持つレーンの割当を返す。  pyfltr: allow-comment"""
+    """リースが1件以上ありすべてを呼出元が持つレーンの割当を返す。  pyfltr: allow-comment"""
     state, wis = lane_wi_ownership(record, callers)
     return wis if state == "owned" else None
 
@@ -645,7 +645,7 @@ def record_returns(names: set[str], at: float) -> list[str]:
     回収の判定（`settled_wis`）が、成果を残さずに返したWIを割当の処置済みと見分けるための記録である。
     差し戻しのcommitと同じprivate-notesのロックの中で呼び、その差し戻しの状態遷移の通し番号を残す。
     最後の遷移が差し戻しでないWIと、履歴を読めないWIは残さない。
-    統合中で登録を書けない割当では例外になり、記録の無い割当は回収が従来どおり保持する。 pyfltr: allow-comment
+    統合中で登録を書けない割当では例外になり、記録のない割当は回収が従来どおり保持する。 pyfltr: allow-comment
     """
     rows = [row for row in list_resources()["records"] if names & set(allocation(dict(row["record"]))["lane_wis"])]
     if not rows:
@@ -748,9 +748,16 @@ def persist_observed(record: dict[str, typing.Any], key: str, observed: dict[str
 
 
 def integration_receipt(state: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    checks = {
+        key: {**check, "evidence": check.get("evidence") or state.get("plan_saves", {}).get(key, {}).get("evidence")}
+        for key, check in state.get("plan_save_checks", {}).items()
+    }
     return {
         key: state[key] for key in ("phase", "old_head", "new_head", "integrated_head", "finalization_values") if key in state
-    } | {"results": {key: command_receipt(value) for key, value in state.get("results", {}).items() if isinstance(value, dict)}}
+    } | {
+        "results": {key: command_receipt(value) for key, value in state.get("results", {}).items() if isinstance(value, dict)},
+        **({"plan_save_checks": checks} if checks else {}),
+    }
 
 
 def command_receipt(observed: dict[str, typing.Any]) -> dict[str, typing.Any]:
@@ -767,6 +774,7 @@ def command_receipt(observed: dict[str, typing.Any]) -> dict[str, typing.Any]:
             "failure",
             "reused_from",
             "narrowed_from",
+            "wi_transition",
         )
         if key in observed
     }

@@ -89,7 +89,7 @@ def diagnostic_excerpt(
 ) -> str:
     """未切り詰めの診断を伏せてから、指定の単位で切り取る。UTF-8の端で分断した文字は捨てる。
 
-    `omission`は、`tail_chars`で先頭を省いた時に抜粋の前へ付ける印である（印は上限に数えない）。
+    `omission`は、`tail_chars`で先頭を省いたときに抜粋の前へ付ける印である（印は上限に数えない）。
     """
     safe = redact_secrets(text)
     if collapse_whitespace:

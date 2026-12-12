@@ -113,7 +113,7 @@ _AGENT_HOLD_NEXT_ACTION = (
 
 
 def reject_agent_hold(paths: list[pathlib.Path], *, action: str, actor_is_agent: bool, user_instruction: bool) -> None:
-    """エージェント環境の保留・保留解除・保留からの着手を、ユーザーの指示の指定が無ければ拒否する。  pyfltr: allow-comment"""
+    """エージェント環境の保留・保留解除・保留からの着手を、ユーザーの指示の指定がなければ拒否する。  pyfltr: allow-comment"""
     if not actor_is_agent or user_instruction:
         return
     if action in {"hold", "unhold"}:
@@ -201,8 +201,8 @@ def resolve_transition_paths(
 def _reject_unowned_processing_removal(private_notes: pathlib.Path, records: list[tuple[pathlib.Path, str, str]]) -> None:
     """エージェントがprocessingの項目を削除できるのは、所有を持つ会話（着手した会話か委譲元が控える会話）に限る。
 
-    中止や代表の組み替えで自分が押さえた項目を片付けるためで、別の担当の着手と所有の記録の無い着手は守る。
-    所有の照合は削除の時にも`lease.guard`が上流と突き合わせる。  pyfltr: allow-comment
+    中止や代表の組み替えで自分が押さえた項目を片付けるためで、別の担当の着手と所有の記録のない着手は守る。
+    所有の照合は削除のときにも`lease.guard`が上流と突き合わせる。  pyfltr: allow-comment
     """
     for path, text, actual in records:
         if actual != WI_STATE_PROCESSING:

@@ -5,7 +5,7 @@
 ## ルールの配置と配送
 
 agent-toolkitの規範は、全エージェントへ常に読み込ませるファイルを持たない。
-全ての作業に当てはまる原則と硬い制約は入口のスキル`agent-toolkit/skills/atk-mode/SKILL.md`に置き、作業ごとの手順は入口のスキルの地図から選ぶ各スキルの`SKILL.md`と`references/`に置く。
+すべての作業に当てはまる原則と硬い制約は入口のスキル`agent-toolkit/skills/atk-mode/SKILL.md`に置き、作業ごとの手順は入口のスキルの地図から選ぶ各スキルの`SKILL.md`と`references/`に置く。
 委譲先に共通の制約と返却の決まりは`agent-toolkit/skills/delegate/references/subagent.md`に置く。
 置き場所と読む契機の表と、起動区分ごとの配送範囲表は`agent-toolkit/skills/atk-mode/references/agent-documents.md`が持つ。
 
@@ -22,7 +22,7 @@ Codex backendの子のApp Serverへ`AGENT_TOOLKIT_DELEGATED_SESSION`を渡す案
 全エージェントへ常に読み込ませる規範ファイルを廃止した経緯は、削除前の撤去台帳`docs/development/removed-mechanisms-hooks.md`「常時規範と委譲のスキル」にある（読み方は[索引](index.md)）。
 
 Claude Codeが自動で読み込むユーザーとプロジェクトの規範は、Codexでは次のいずれかの手段で届けるか、対象外とする理由を記録する。
-Codexへの配送手段を追加・変更する主体は、この対応で届かない規範が無いかを確かめる。
+Codexへの配送手段を追加・変更する主体は、この対応で届かない規範がないかを確かめる。
 読込指示は`agent-toolkit/skills/host-codex/SKILL.md`「Claude Code向けに配置された規範の読込」が定め、Codexの各主体は入口から同書へ到達する。
 
 | Claude Codeの自動読込対象 | Codexでの届け方 |
@@ -31,7 +31,7 @@ Codexへの配送手段を追加・変更する主体は、この対応で届か
 | `~/.claude/rules/myprojects.md` | Codexのメインと組み込み委譲先には届けない。ホスト別のプロジェクト一覧と同期方針であり、`myprojects-common.md`冒頭がClaude Codeへの配布と定めるためである |
 | `~/.claude/rules/`直下の`*.local.md`と`~/.claude/CLAUDE.md` | `agent-toolkit:host-codex`の読み込み指示 |
 | プロジェクト直下の`.claude/rules/` | `agent-toolkit:host-codex`の読み込み指示 |
-| 作業ディレクトリからルートまでの各ディレクトリの`CLAUDE.local.md`と、同階層に`AGENTS.md`が無い場合の`CLAUDE.md` | `agent-toolkit:host-codex`の読み込み指示 |
+| 作業ディレクトリからルートまでの各ディレクトリの`CLAUDE.local.md`と、同階層に`AGENTS.md`がない場合の`CLAUDE.md` | `agent-toolkit:host-codex`の読み込み指示 |
 
 ユーザー単位の`*.local.md`と`~/.claude/CLAUDE.md`の2種類は実行ホストごとにユーザーが置くファイルであり、リポジトリから生成する`~/.codex/AGENTS.md`へ埋め込めない。
 dotfilesがホストを限って配る`*.local.md`もある。
@@ -57,7 +57,7 @@ SessionStartの整理後の水準は、長いパス・最大の追加指示・�
 超過時は固定の案内と可変の契約・パス・起動入力を分けて確認し、大入力の退避と予算内配送を維持する。
 この水準はエージェントが選んだ整理時の目安であり、10,000文字の合否上限は変えない。
 上限との差の2,000文字は段落の追記を吸収する余裕の見積もりであり、固定部分の必須条件を削る根拠にしない。
-再検証は`agent-toolkit/agent_toolkit/_hooks/rules_context_startup_test.py`が使うパス長・OS・契約の組み合わせで最終`additionalContext`の文字数を比べ、8,000文字との比較は超過を是正する時だけ行う。
-`agents_server`の各ツール説明とserver instructionsは4,096文字を合否上限とし、超過を是正する時だけ各3,200文字以下を整理後の目安にする（エージェントの選定値）。
+再検証は`agent-toolkit/agent_toolkit/_hooks/rules_context_startup_test.py`が使うパス長・OS・契約の組み合わせで最終`additionalContext`の文字数を比べ、8,000文字との比較は超過を是正するときだけ行う。
+`agents_server`の各ツール説明とserver instructionsは4,096文字を合否上限とし、超過を是正するときだけ各3,200文字以下を整理後の目安にする（エージェントの選定値）。
 上限以下の説明をこの目安だけで削らず、`tool_descriptions_test.py`の合否上限と全引数説明の検査を保つ。
 超過時の再検証は、`list_tools`の登録済み説明とinstructionsを取得し、必須引数と最小例を残して目安へ到達したかを確かめる。

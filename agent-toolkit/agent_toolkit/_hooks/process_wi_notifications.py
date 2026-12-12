@@ -19,10 +19,10 @@ lazy from agent_toolkit._atk.wi import (
     uwi_scan,
     wait,
 )
+lazy from agent_toolkit._atk.wi import uwi_answers as _uwi_answers
 lazy from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
 lazy from agent_toolkit._common import session_activity, uwi_watch
 lazy from agent_toolkit._common.next_action import ActionableError
-lazy from agent_toolkit._hooks import uwi_completion
 lazy from agent_toolkit._hooks.notice import NoticeText
 lazy from agent_toolkit._hooks.notice_render import wi_queue_changes
 
@@ -76,7 +76,7 @@ def _route_answers(
         submitter, line = answer
         filename = key.removeprefix(f"{WI_TYPE_UWI}:")
         sender = session_state.read_state(submitter)
-        if uwi_completion.delivered(sender, filename):
+        if _uwi_answers.delivered(sender, filename):
             continue
         if filename in uwi_watch.awaiting(sender):
             if active_submitters is None and submitter != session_id:
@@ -85,7 +85,7 @@ def _route_answers(
                 pending[key] = answer
                 continue
             # 生存判定の間に投入元が受領して終了した場合も、巡回へは重ねて通知しない。  # pyfltr: allow-comment
-            if uwi_completion.delivered(session_state.read_state(submitter), filename):
+            if _uwi_answers.delivered(session_state.read_state(submitter), filename):
                 continue
         result[key] = line
     return pending

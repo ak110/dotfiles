@@ -23,7 +23,7 @@ from typing import Any, BinaryIO, NoReturn, cast
 def environment_site_packages(python: Path, environment: Path) -> Path | None:
     """`python`が起動中の処理系と同じ実体なら、共有依存環境`environment`のsite-packagesを返す。  pyfltr: allow-comment
 
-    POSIXで`fork`・`pidfd_open`を使えない時、処理系の実体か版が違う時、他のスレッドが動いている時は`None`を返し、
+    POSIXで`fork`・`pidfd_open`を使えないとき、処理系の実体か版が違うとき、他のスレッドが動いているときは`None`を返し、
     呼び出し元は従来どおり子のPythonを起動する。
     """
     if os.name == "nt" or not hasattr(os, "fork") or not hasattr(os, "pidfd_open") or threading.active_count() != 1:

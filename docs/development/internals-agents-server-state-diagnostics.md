@@ -13,7 +13,7 @@ stdio転送のEOFと、会話を制御するserviceの終了は別々の停止�
 | 共有状態 | 基準となる保持先 | 読む主体 | 更新できる主体 |
 | --- | --- | --- | --- |
 | Codexコンパクションの計測記録 | `<状態ディレクトリ>/compaction/<thread_id>.jsonl` | `atk run-script session-review-evidence` | `agents_server`のCodexバックエンド |
-| MCPサーバーの起動単位の終了診断（開始、Managerの所属ルート、受信シグナル、stdio切断、停止で中断したturn、正常・例外終了、起動ランチャーが観測した終了状態と標準エラー末尾） | `<診断ログのディレクトリ>/agents-server-instances/<server_instance>.jsonl`（追記専用のJSON Lines形式。1ファイルあたり最大64KiB） | 中断を返すMCPツールの`show`、`atk agents show`、`atk agents wait`（表示時点で`diagnostics.status`を評価する）、MCPサーバー起動時およびSessionEnd時のクリーンアップ処理、終了の経緯を調査する処理 | 該当インスタンスのMCPサーバー（`_agents_server/logging_config.py`）、およびそのサーバーを子プロセスとして起動して終了を監視する`scripts/launch.py`（`process_exited`イベントのみ）。ランチャーは環境変数`AGENT_TOOLKIT_AGENTS_SERVER_LAUNCH_RECORD`で指定された一時ファイルを介してサーバーから出力先パスを受け取る。MCPホストが会話ごとに起動する転送側（`_agents_server/service_forward_link.py`の`ForwardDiagnostics`、`writer`は`forwarder`）は要求単位の失敗と異常終了を最初の失敗の時に`-forwarder-`を含む名前のファイルへ書き、所在を標準エラーへ出す |
+| MCPサーバーの起動単位の終了診断（開始、Managerの所属ルート、受信シグナル、stdio切断、停止で中断したturn、正常・例外終了、起動ランチャーが観測した終了状態と標準エラー末尾） | `<診断ログのディレクトリ>/agents-server-instances/<server_instance>.jsonl`（追記専用のJSON Lines形式。1ファイルあたり最大64KiB） | 中断を返すMCPツールの`show`、`atk agents show`、`atk agents wait`（表示時点で`diagnostics.status`を評価する）、MCPサーバー起動時およびSessionEnd時のクリーンアップ処理、終了の経緯を調査する処理 | 該当インスタンスのMCPサーバー（`_agents_server/logging_config.py`）、およびそのサーバーを子プロセスとして起動して終了を監視する`scripts/launch.py`（`process_exited`イベントのみ）。ランチャーは環境変数`AGENT_TOOLKIT_AGENTS_SERVER_LAUNCH_RECORD`で指定された一時ファイルを介してサーバーから出力先パスを受け取る。MCPホストが会話ごとに起動する転送側（`_agents_server/service_forward_link.py`の`ForwardDiagnostics`、`writer`は`forwarder`）は要求単位の失敗と異常終了を最初の失敗のときに`-forwarder-`を含む名前のファイルへ書き、所在を標準エラーへ出す |
 | 委譲先CLI自身の診断ログ | `<診断ログのディレクトリ>/delegate-debug/<起動時刻>-<session識別子>-<起動区分>.log` | 初期化失敗などのトラブルを事後調査する処理 | Claudeバックエンド（ファイルの作成、初期化完了後のリネーム、保持世代数を超えた古いログの削除を担当） |
 | Antigravityの公開イベントログ | `<状態ディレクトリ>/<ルートsession識別子>/logs/<session_id>.jsonl` | `atk agents logs`、`atk run-script session-review-evidence`、セッションのイベント推移を調査する処理 | Antigravityバックエンド。入力とACPの`session/update`・turnの応答を追記する。移行前の記録は従来の形式で読む |
 | OpenCodeの公開イベントログ | `<状態ディレクトリ>/<ルートsession識別子>/logs/opencode/<session_id>.jsonl` | `atk agents logs`、`atk run-script session-review-evidence`、推定利用料金の集計処理 | OpenCodeバックエンドおよび共通モジュールの`cli_turn.py`。公開JSONイベントとともに、入力内容や要求モデルを示す`agent_toolkit_input`を追記する。要求モデルの情報は、実際の観測モデル名とは区別して記録する |
@@ -27,7 +27,7 @@ stdio転送のEOFと、会話を制御するserviceの終了は別々の停止�
 サービスの既存監視周期で、同じ起動のCPU・I/Oの累積値から約5分ごとの差分を求める。
 世代とPIDの起動識別子、区間の開始・終了、単調時計で測った経過秒、巡回時に観測した稼働担当数の最大値、イベント数を残す。
 イベント数は受信したMCPメッセージ・内部RPCと、サービスが資源のキューに追加したイベントの合計であり、モデルの出力を数えた値ではない。
-サービスの監視が15秒を超えて途切れた時や時計が逆行した時は基準を取り直す。
+サービスの監視が15秒を超えて途切れた時や時計が逆行したときは基準を取り直す。
 
 CPUはサービス自身のプロセス時間（秒）であり、子プロセスのCPUは含まない。
 LinuxのI/Oは読み書き操作の回数とページキャッシュ経由を含む転送バイト数で、端末などや回収した子プロセスのI/Oも含みうる。
@@ -37,7 +37,7 @@ WindowsのI/Oはプロセスの読み書き転送の回数とバイト数で、�
 各世代のサービスが、そのサービス領域の `<generation>.load.json` に直近9区間までを原子的に保存する。
 点検側は既存の `generations.json` の現行受付先と世代・起動識別子が一致し、終了から40分以内の区間を使う。
 ファイルが未作成・旧形式・破損している場合や、起動が切り替わった直後は正常とは判定しない。
-空出力の理由を調べる時は、同じサービス領域の現行世代を `generations.json` で確かめ、対応する `<generation>.load.json` と起動識別子を照合する。
+空出力の理由を調べるときは、同じサービス領域の現行世代を `generations.json` で確かめ、対応する `<generation>.load.json` と起動識別子を照合する。
 セッション状態の確保記録は、通知の表示を証明しない。
 注意線は経過時間、担当数、イベント数に応じて設定し、公開の可否には使わない。
 

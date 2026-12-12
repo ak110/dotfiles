@@ -39,11 +39,25 @@ def _target(paths: list[str]) -> pathlib.Path | None:
     return None
 
 
+def intake_request_started(session_id: str, origin: tuple[str, int] | None) -> bool:
+    started = operation_skills.observation(session_id, agent_id.MAIN_AGENT_ID, operation_skills.INTAKE_REQUEST_SKILL)
+    return started is not None and (
+        origin is None or isinstance(position := started.get("position"), int) and position >= origin[1]
+    )
+
+
 def prompt_notice(payload: dict, session_id: str) -> str | None:
-    if not agent_id.is_main_agent_context(payload) or _active(session_state.read_state(session_id), session_id) is None:
+    if not agent_id.is_main_agent_context(payload):
+        return None
+    state = session_state.read_state(session_id)
+    if _active(state, session_id) is None:
         return None
     hook_notice.resolve_notice(session_id, "pretooluse", "prompt_notice")
-    return hook_notice.informational(_llm_notice(notice_text.INTAKE_PROMPT, tag="notice"))
+    origin = termination_evidence_state.named_work_origin(state, session_id)
+    message = (
+        notice_text.INTAKE_PROMPT if intake_request_started(session_id, origin) else notice_text.INTAKE_PROMPT_START_REQUEST
+    )
+    return hook_notice.informational(_llm_notice(message, tag="notice"))
 
 
 def notice(payload: dict, tool_name: str, tool_input: dict, session_id: str) -> str | None:

@@ -22,7 +22,7 @@ from pytools._internal import (
 def ensure_mise_installed(client: httpx.Client | None = None) -> bool:
     """mise本体を導入し、後続のmise管理ツール導入を同じ実行で可能にする。
 
-    mise不在を正常終了として扱うと管理ツールが全て未導入のまま残るため、不在時は
+    mise不在を正常終了として扱うと管理ツールがすべて未導入のまま残るため、不在時は
     Windowsではwinget、その他では公式インストーラーを使う。既存のself-update方針と
     矛盾させないため`MISE_VERSION`は渡さず、導入するmiseのバージョンを固定しない。
     """
@@ -102,7 +102,7 @@ def ensure_mise_installed(client: httpx.Client | None = None) -> bool:
 def find_mise_binary() -> Path | None:
     """Mise の実行ファイルを絶対パスで返す。
 
-    現プロセスの PATH に無い場合 (Windows で User PATH 更新直後など) も看過しないよう、
+    現プロセスの PATH にない場合 (Windows で User PATH 更新直後など) も看過しないよう、
     既知のインストールパスも併せて確認する。
     """
     from_path = shutil.which("mise")
@@ -259,7 +259,14 @@ def _upgrade_mise_with_winget() -> bool:
         if "remove_all" in output and "access is denied" in output.lower():
             manual = (
                 "miseの配置先を使用中の可能性があるため、miseを使うターミナルやエディターを終了し、"
-                "新しいターミナルで`update-dotfiles`を再実行する。プロセスの強制終了や自動昇格は行わない"
+                "新しいターミナルで`update-dotfiles`を再実行する。"
+                "同じ拒否が続く場合は、`update-dotfiles logs`で拒否された配置先と本体の終了結果を確認する。"
+                "非昇格のPowerShellで`Get-Process -Name mise -ErrorAction SilentlyContinue"
+                " | Select-Object -ExpandProperty Path`を実行する。"
+                "表示されたパスが拒否された配置先の配下なら、使用元の通常終了を待つ。"
+                "パスが確認できなくても占有がないとは限らない。"
+                "使用元を確認できないか拒否が続く場合は、再実行を繰り返さず、配置先とWinGetの出力を調査用に残す。"
+                "プロセスの強制終了や自動昇格は行わない"
             )
         setup_mise_common.logger.warning(
             log_format.format_status(

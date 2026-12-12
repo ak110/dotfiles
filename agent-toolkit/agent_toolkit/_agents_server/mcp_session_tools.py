@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import functools
 import pathlib
 from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
@@ -181,6 +183,7 @@ def register_session_tools(
         ] = None,
     ) -> dict[str, Any]:
         from agent_toolkit._agents_server import launch_requests  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._agents_server.input_validation import validate_prompt  # pylint: disable=import-outside-toplevel
         from agent_toolkit._agents_server.manager_start import (  # pylint: disable=import-outside-toplevel
             CLAUDE_QUOTA_OVERRIDE,
             HANDOFF_RESERVE,
@@ -188,96 +191,110 @@ def register_session_tools(
             check_model_override,
         )
         from agent_toolkit._agents_server.responses import public_start_response  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._agents_server.session_errors import confirm_before_creation  # pylint: disable=import-outside-toplevel
 
         CLAUDE_QUOTA_OVERRIDE.set(claude_quota_override)
         PAYG_ONLY_ENGINES.set(frozenset(payg_only_engines or ()))
 
         model_type = model_type or None
-        if (excluded_engines or payg_only_engines) and (handoff_from is not None or (mode or "delegate") != "delegate"):
-            raise ActionableError(
-                "excluded_enginesとpayg_only_enginesはmode=delegateの新規起動だけで指定できます",
-                next_action="引き継ぎと他のmodeではexcluded_enginesとpayg_only_enginesを省く",
-            )
-        if handoff_retry_failed is not None and (handoff_from is None or HANDOFF_RESERVE.get() is None):
-            raise ActionableError(
-                "管理サービスで前任の失敗を確認した引き継ぎだけを再試行できます",
-                next_action="前任のshowとstart_statusで要求IDとfailedを確認してから、handoff_fromと共に指定する",
-            )
-        if handoff_from is not None:
-            if startup_profile is not None:
-                raise ValueError("引き継ぎでは元のstartup_profileを使うため指定できない")
-            launch_requests.validate_handoff_inputs(
-                handoff_from,
-                cwd=cwd,
-                mode=mode,
-                subagent_md_path=subagent_md_path,
-                extra_params=extra_params,
-                prompt=prompt,
-                command=command,
-                summary_policy=summary_policy,
-                label=label,
-                model_type=model_type,
-                whole_contract_path=whole_contract_path,
-            )
-            override_args: _HandoffOptions = {}
-            if model_override is not None:
-                override_args["model_override"] = model_override
-            if model_override_evidence is not None:
-                override_args["model_override_evidence"] = model_override_evidence
+
+        async def prepare(scopes: contextlib.ExitStack) -> Callable[[], Awaitable[dict[str, Any]]]:
+            if (excluded_engines or payg_only_engines) and (handoff_from is not None or (mode or "delegate") != "delegate"):
+                raise ActionableError(
+                    "excluded_enginesとpayg_only_enginesはmode=delegateの新規起動だけで指定できます",
+                    next_action="引き継ぎと他のmodeではexcluded_enginesとpayg_only_enginesを省く",
+                )
+            if handoff_retry_failed is not None and (handoff_from is None or HANDOFF_RESERVE.get() is None):
+                raise ActionableError(
+                    "管理サービスで前任の失敗を確認した引き継ぎだけを再試行できます",
+                    next_action="前任のshowとstart_statusで要求IDとfailedを確認してから、handoff_fromと共に指定する",
+                )
+            if handoff_from is not None:
+                if startup_profile is not None:
+                    raise ValueError("引き継ぎでは元のstartup_profileを使うため指定できない")
+                launch_requests.validate_handoff_inputs(
+                    handoff_from,
+                    cwd=cwd,
+                    mode=mode,
+                    subagent_md_path=subagent_md_path,
+                    extra_params=extra_params,
+                    prompt=prompt,
+                    command=command,
+                    summary_policy=summary_policy,
+                    label=label,
+                    model_type=model_type,
+                    whole_contract_path=whole_contract_path,
+                )
+                override_args: _HandoffOptions = {}
+                if model_override is not None:
+                    override_args["model_override"] = model_override
+                if model_override_evidence is not None:
+                    override_args["model_override_evidence"] = model_override_evidence
+                if handoff_record_only:
+                    override_args["record_only"] = True
+                if cwd is not None:
+                    override_args["cwd"] = cwd
+                if prompt is not None:
+                    override_args["instruction"] = prompt
+                operation = functools.partial(_manager().start_handoff, handoff_from, model_type=model_type, **override_args)
+
+                async def handoff() -> dict[str, Any]:
+                    response = await operation()
+                    public = public_start_response(response)
+                    public["cwd"] = response["cwd"]
+                    public["model_type"] = response["model_type"]
+                    return public
+
+                return handoff
+
             if handoff_record_only:
-                override_args["record_only"] = True
-            if cwd is not None:
-                override_args["cwd"] = cwd
-            if prompt is not None:
-                override_args["instruction"] = prompt
-            response = await _manager().start_handoff(handoff_from, model_type=model_type, **override_args)
-            public = public_start_response(response)
-            public["cwd"] = response["cwd"]
-            public["model_type"] = response["model_type"]
-            return public
-        if handoff_record_only:
-            raise ActionableError("handoff_record_onlyにはhandoff_fromが必要です", next_action=HANDOFF_FROM_DESCRIPTION)
-        mode = mode or agents_server_tools.default_start_mode(
-            subagent_md_path=subagent_md_path, prompt=prompt, whole_contract_path=whole_contract_path
-        )
-        ignored_contract = whole_contract_path is not None and mode in {"explore", "write", "shell"}
-        if ignored_contract:
-            whole_contract_path = None
-        label = launch_requests.normalize_start_label(label)
-        launch_requests.validate_start_label(label)
-        if cwd is None:
-            launch_requests.require_start_cwd()
-        assert cwd is not None
-        inputs = {
-            "subagent_md_path": subagent_md_path,
-            "extra_params": extra_params,
-            "prompt": prompt,
-            "command": command,
-            "summary_policy": summary_policy,
-            "whole_contract_path": whole_contract_path,
-        }
-        launch_requests.validate_start_inputs(mode, model_type=model_type, label=label, **inputs)
-        launch = {**inputs, "cwd": cwd, "mode": mode, "label": label, "startup_profile": startup_profile}
-        effective_type = model_type or agents_server_tools.START_MODE_MODEL_TYPES.get(mode)
-        warnings = (
-            []
-            if mode == "task"
-            else await check_model_override(
-                _manager(),
-                effective_type,
-                reason=model_override,
-                evidence=model_override_evidence,
-                launch=launch,
-                launch_kind=mode,
-                fallback_phase=agents_server_tools.START_MODE_MODEL_TYPES.get(mode),
+                raise ActionableError("handoff_record_onlyにはhandoff_fromが必要です", next_action=HANDOFF_FROM_DESCRIPTION)
+            launch_mode = mode or agents_server_tools.default_start_mode(
+                subagent_md_path=subagent_md_path, prompt=prompt, whole_contract_path=whole_contract_path
             )
-        )
-        with (
-            startup_features.selection(startup_profile),
-            state.MODEL_OVERRIDE_RECORD.set(warnings[0]["message"] if warnings else None),
-            session_launchers.START_OBSERVATION.set(session_launchers.valid_start_observation(start_observation)),
-        ):
-            if mode == "task":
+            ignored_contract = whole_contract_path is not None and launch_mode in {"explore", "write", "shell"}
+            contract_path = None if ignored_contract else whole_contract_path
+            inputs = {
+                "subagent_md_path": subagent_md_path,
+                "extra_params": extra_params,
+                "prompt": prompt,
+                "command": command,
+                "summary_policy": summary_policy,
+                "whole_contract_path": contract_path,
+            }
+            launch_label = launch_requests.normalize_start_label(label)
+            launch_requests.validate_start_label(launch_label)
+            if cwd is None:
+                launch_requests.require_start_cwd()
+            launch_requests.validate_start_inputs(launch_mode, model_type=model_type, label=launch_label, **inputs)
+            if prompt is not None:
+                validate_prompt(prompt)
+            assert cwd is not None
+            launch = {**inputs, "cwd": cwd, "mode": launch_mode, "label": launch_label, "startup_profile": startup_profile}
+            default_type = agents_server_tools.START_MODE_MODEL_TYPES.get(launch_mode)
+            warnings = (
+                []
+                if launch_mode == "task"
+                else await check_model_override(
+                    _manager(),
+                    model_type or default_type,
+                    reason=model_override,
+                    evidence=model_override_evidence,
+                    launch=launch,
+                    launch_kind=launch_mode,
+                    fallback_phase=default_type,
+                )
+            )
+            scopes.enter_context(startup_features.selection(startup_profile))
+            scopes.enter_context(state.MODEL_OVERRIDE_RECORD.set(warnings[0]["message"] if warnings else None))
+            scopes.enter_context(
+                session_launchers.START_OBSERVATION.set(session_launchers.valid_start_observation(start_observation))
+            )
+            handoff_path = None
+            ci_fix = False
+            replacement_head = None
+            start_operation: Callable[[], Awaitable[dict[str, Any]]]
+            if launch_mode == "task":
                 assert subagent_md_path is not None
                 params = await run_file_operation(launch_requests.task_start_inputs, subagent_md_path, extra_params or {}, cwd)
                 launcher = await run_file_operation(_manager().launcher_session_id)
@@ -285,7 +302,7 @@ def register_session_tools(
                     launch_requests.task_document_request,
                     subagent_md_path,
                     params,
-                    whole_contract_path=whole_contract_path,
+                    whole_contract_path=contract_path,
                     launcher_session_id=launcher,
                 )
                 resolved_type = model_type or task_model_type
@@ -303,86 +320,95 @@ def register_session_tools(
                 role = pathlib.PurePath(subagent_md_path).name.removesuffix(task_documents.TASK_DOCUMENT_SUFFIX)
                 lane_label = await run_file_operation(lane_naming.role_label, cwd, role, params)
                 task_prompt = launch_requests.with_launcher_record(task_prompt, context)
-                state.MODEL_OVERRIDE_RECORD.set(warnings[0]["message"] if warnings else None)
+                scopes.enter_context(state.MODEL_OVERRIDE_RECORD.set(warnings[0]["message"] if warnings else None))
                 task_prompt = await subagent_contract.prepare_launch(
                     task_prompt, subagent_contract.task_request(subagent_md_path, params), warnings
                 )
-                response = await _manager().start(
+                start_operation = functools.partial(
+                    _manager().start,
                     resolved_type,
                     task_prompt,
                     cwd,
                     launch_kind=launch_kind,
-                    label=lane_naming.choose(lane_label, label)
+                    label=lane_naming.choose(lane_label, launch_label)
                     or launch_requests.task_document_label(subagent_md_path, params),
                     startup_document=document,
                     explicit_role_model=model_type is not None,
                     startup_inputs={**params, **({"引き継ぎ記録先": f"{handoff_path}（新規）"} if handoff_path else {})},
                 )
-                if document.name == "exec.subagent.md" and params.get("担当種別") == "CI修正担当":
-                    await run_file_operation(lane_records.mark_ci_fix, pathlib.Path(cwd))
-                if warnings:
-                    response.setdefault("warnings", []).extend(warnings)
-                if (requested_head := (extra_params or {}).get("対象HEAD", "").strip()) and requested_head != params.get(
-                    "対象HEAD"
-                ):
-                    response.setdefault("warnings", []).append(
-                        {
-                            "scope": "startup-input",
-                            "message": f"`対象HEAD`を完全OIDへ置き換えた: {requested_head} → {params['対象HEAD']}",
-                        }
-                    )
-                if handoff_path is not None:
-                    public = public_start_response(response)
-                    public["handoff_record_path"] = str(handoff_path)
-                    return public
-            elif mode == "delegate":
+                ci_fix = document.name == "exec.subagent.md" and params.get("担当種別") == "CI修正担当"
+                requested_head = (extra_params or {}).get("対象HEAD", "").strip()
+                if requested_head and requested_head != params.get("対象HEAD"):
+                    replacement_head = f"`対象HEAD`を完全OIDへ置き換えた: {requested_head} → {params['対象HEAD']}"
+            elif launch_mode == "delegate":
                 assert prompt is not None and model_type is not None
                 launcher = await run_file_operation(_manager().launcher_session_id)
                 delegate_prompt, handoff_path = await run_file_operation(
                     launch_requests.delegate_request,
                     prompt,
-                    whole_contract_path=whole_contract_path,
+                    whole_contract_path=contract_path,
                     launcher_session_id=launcher,
                 )
                 delegate_prompt = await subagent_contract.prepare_launch(delegate_prompt, prompt, warnings)
-                response = await _manager().start(
+                start_operation = functools.partial(
+                    _manager().start,
                     model_type,
                     delegate_prompt,
                     cwd,
-                    label=await run_file_operation(lane_naming.write_label, cwd, label),
+                    label=await run_file_operation(lane_naming.write_label, cwd, launch_label),
                     excluded_candidates=await run_file_operation(
                         _excluded_engine_candidates, model_type, excluded_engines or ()
                     ),
                 )
-                if warnings:
-                    response.setdefault("warnings", []).extend(warnings)
-                public = public_start_response(response)
-                public["handoff_record_path"] = str(handoff_path)
-                return public
-            elif mode == "explore":
+            elif launch_mode in {"explore", "write"}:
                 assert prompt is not None
                 delivered = await subagent_contract.prepare_launch(prompt, prompt, warnings)
-                response = await _manager().start_explore(delivered, cwd, label=label, model_type=model_type)
-            elif mode == "write":
-                assert prompt is not None
-                delivered = await subagent_contract.prepare_launch(prompt, prompt, warnings)
-                response = await _manager().start_write(
-                    delivered, cwd, label=await run_file_operation(lane_naming.write_label, cwd, label), model_type=model_type
-                )
+                if launch_mode == "write":
+                    start_operation = functools.partial(
+                        _manager().start_write,
+                        delivered,
+                        cwd,
+                        label=await run_file_operation(lane_naming.write_label, cwd, launch_label),
+                        model_type=model_type,
+                    )
+                else:
+                    start_operation = functools.partial(
+                        _manager().start_explore, delivered, cwd, label=launch_label, model_type=model_type
+                    )
             else:
                 assert command is not None and summary_policy is not None
-                response = await _manager().start_shell(command, cwd, summary_policy, label=label, model_type=model_type)
-        if mode != "task" and warnings:
-            response.setdefault("warnings", []).extend(warnings)
-        if ignored_contract:
-            response.setdefault("warnings", []).append(
-                {
-                    "scope": "startup-input",
-                    "message": f"`whole_contract_path`は軽量起動（mode={mode}）で使わないため無視しました",
-                }
-            )
-        return public_start_response(response)
+                start_operation = functools.partial(
+                    _manager().start_shell, command, cwd, summary_policy, label=launch_label, model_type=model_type
+                )
 
+            async def execute() -> dict[str, Any]:
+                response = await start_operation()
+                if ci_fix:
+                    await run_file_operation(lane_records.mark_ci_fix, pathlib.Path(cwd))
+                if warnings:
+                    response.setdefault("warnings", []).extend(warnings)
+                if replacement_head is not None:
+                    response.setdefault("warnings", []).append({"scope": "startup-input", "message": replacement_head})
+                if ignored_contract:
+                    response.setdefault("warnings", []).append(
+                        {
+                            "scope": "startup-input",
+                            "message": f"`whole_contract_path`は軽量起動（mode={launch_mode}）で使わないため無視しました",
+                        }
+                    )
+                public = public_start_response(response)
+                if handoff_path is not None:
+                    public["handoff_record_path"] = str(handoff_path)
+                return public
+
+            return execute
+
+        with contextlib.ExitStack() as scopes:
+            with confirm_before_creation("start_inputs") if handoff_from is None else contextlib.nullcontext():
+                execute = await prepare(scopes)
+            return await execute()
+
+    mcp.confirm_start_argument_boundary()
     # 実記録で多い`mode=delegate`の`model_type`欠落を、呼び出し前に読まれるスキーマで示す。 pyfltr: allow-comment
     mcp.require_when(
         "start",

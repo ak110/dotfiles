@@ -439,11 +439,7 @@ class CodexStartMixin:
         await session.attach_executor_async(_client_pid(client))
         initialize_turn(session)
         try:
-            writer_session_id = await self._resume_thread(
-                session,
-                client,
-                self._writer_session_ids.get(session.session_id),
-            )
+            client, writer_session_id = await self._resume_thread_reconnecting(session, client, handoff_prompt)
             if writer_session_id is not None:
                 self._writer_session_ids[session.session_id] = writer_session_id
 
@@ -466,7 +462,7 @@ class CodexStartMixin:
                 await self._mark_turn_start_ambiguous(session, exc, client)
             else:
                 prompt.record_delivery("reply_failed")
-                await self._mark_failed(session, exc)
+                await self._mark_failed(session, exc, followup=True)
         await session.drain_registration()
         return session
 

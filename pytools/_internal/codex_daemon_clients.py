@@ -1,10 +1,10 @@
 """Codexの管理daemonへ接続しているクライアントを数え、再起動してよいかを判定する。
 
-app-serverのRPCとCLIには接続中のクライアントを返す照会が無い（codex-cli 0.174.0）。
+app-serverのRPCとCLIには接続中のクライアントを返す照会がない（codex-cli 0.174.0）。
 `daemon version`と`thread/loaded/list`も接続の一覧ではないため、OSの観測で判定する。
 
 - Linux: `/proc/net/unix`で、daemonが待ち受けるソケットに確立した接続（状態03）を数える。
-  接続相手のプロセスは`ss -xpn`のpeer inodeで引き、`ss`が無ければ不明と示す。
+  接続相手のプロセスは`ss -xpn`のpeer inodeで引き、`ss`がなければ不明と示す。
 - Windows: AF_UNIXの接続はOSの標準の照会に現れない。稼働中のCodexの実行体のうち、
   daemonに接続しないと分かる起動形だけを除いた残りを接続とみなす。数えすぎは延期の側に倒れる。
 
@@ -170,7 +170,7 @@ def _socket_inodes(pid: int) -> set[str]:
 
 
 def _unix_peers() -> dict[str, int]:
-    """`ss -xpn`から、待ち受け側の接続のinodeを接続相手のPIDへ対応付ける。`ss`が無ければ空を返す。 pyfltr: allow-comment"""
+    """`ss -xpn`から、待ち受け側の接続のinodeを接続相手のPIDへ対応付ける。`ss`がなければ空を返す。 pyfltr: allow-comment"""
     ss = shutil.which("ss")
     result = common.run_subprocess([ss, "-xpn"], timeout=30, tag="ss") if ss is not None else None
     if result is None or result.returncode != 0:

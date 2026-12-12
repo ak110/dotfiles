@@ -1,5 +1,5 @@
 ---
-verified-digest: 21a1191643722fa9eb4304cd835d9d18e16030674ee7dce737105c05f88a3f4e
+verified-digest: 283fe3b8b75e48c8a55c5106305fab484f551d0bfea24fd80de9c76546e6c8dd
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -43,8 +43,13 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 
 モデルの出力には到達状態数、重複した案内の状態数、各負の対照の最短反例を含む。
 旧判定による正当な所有者の拒否、受理済み予約の置換を、それぞれ対応する性質違反として検出する。
-宛先ごとに記録を持つ旧設計（`per-recipient-journal`）と、記録のロックで移譲と確定を直列化しない変更（`unlocked`）は、停止の無い重複（`once-unless-crashed`）として検出する。
+宛先ごとに記録を持つ旧設計（`per-recipient-journal`）と、記録のロックで移譲と確定を直列化しない変更（`unlocked`）は、停止のない重複（`once-unless-crashed`）として検出する。
 所有を確かめ直さずに前任が出力する変更、出力の前に記録する変更、記録の前に原本を消す変更は、所有者へ案内せず読めもしない結果（`lost`）として検出する。
+
+2026年12月11日、0件の判定の診断へ判定に使った件数を渡す変更（`wait_origins.Memo.counts`）の後に上の3コマンドを実行し、到達状態7788で負の対照を含め成功した。
+同日、この変更へdevelopの`0228c0f7d9`を取り込んだ後にも上の3コマンドを実行し、到達状態7788で性質の違反はなく、実操作の試験36件も成功した。
+この2回は、2つの書込主体の待機と0件の診断の変更が回収のモデルに触れないことの回帰の確認であり、変更そのものはモデルの外である（「実装との対応」）。
+変更そのものは`_agents_server/wait_origins_test.py`と`_agents_server/process_loop_writer_test.py`が直接確かめる。
 
 ## 性質と害
 
@@ -54,11 +59,11 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 | --- | --- |
 | `owner`: 予約は現在の所有者か正当な後続系列にだけ許し、それ以外は拒否する | 正当な所有者が拒否されて後任が起動しないか、所有していない担当が後任を作る |
 | `one-successor`: 同じ前任への予約は1つに限り、受理済みの予約を置き換えない | 同じ前任に後任が複数でき、処置が重なる |
-| `lost`: 公開した結果が、どの所有者へも一度も案内されず（案内の回数は全所有者の合計で数える）、進行中の読み取りも無く、現在の所有者が読める未記録の原本も待ち行列に無い状態に至らない | 結果がどの担当にも案内されないまま消え、処置できない |
+| `lost`: 公開した結果が、どの所有者へも一度も案内されず（案内の回数は全所有者の合計で数える）、進行中の読み取りもなく、現在の所有者が読める未記録の原本も待ち行列にない状態に至らない | 結果がどの担当にも案内されないまま消え、処置できない |
 | `once-unless-crashed`: 全所有者への案内と所有を失った待機の出力の合計が2回以上になるのは、それまでに出力の後・記録の前に止まった待機があった順序に限る | 同じ結果に処置を重ねる |
 
 `lost`の保証は全宛先を通じた1回以上（at-least-once）で、移譲の後に後任へ配り直すことは求めない。
-そのため、先任へ案内してから原本を消した後に移譲した状態は、後任への案内も原本も無いが違反としない。
+そのため、先任へ案内してから原本を消した後に移譲した状態は、後任への案内も原本もないが違反としない。
 進行中の読み取りがある間は、その待機が出力か停止まで進めば判定の対象に戻るため、判定から除く。
 
 照会が状態を変えないことと、終了した子を実行中と答えないことは、モデルの照会の定義から必ず真になり、実装の誤りを検出できないため性質に数えない。
@@ -73,25 +78,33 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 - 結果の読み取り、案内、記録: `agents_wait`は未案内の項目を`retained_results.peek_result`・`notice_inbox.read_notices`で待ち行列に置いたまま読む。
   本文ファイルを書いてから`wait_journal.locked`で待ち行列のrootの記録をロックし、`wait_origins.may_collect`で所有を確かめ直して出力し、`wait_journal.Writer.flush`で鍵を追記する。
   ロックの外で`retire_result`・`consume_notices`で原本を消す。
-  出力する行へ足す待機対象の件数（`_Route.activity_summary`）は、同じロックの区間で所有表と状態ファイルを読むだけで、所有の確認・記録・原本の削除の順序を変えない。
+  案内行の待機対象数は、`_Route.running_sessions` が所有者を照合した担当の状態から `_activity_summary` が集計する。
+  所有の確認・記録・原本の削除の順序は変わらない。
   移譲で引き取った子の未案内の項目は移譲前の経路に残り、後任はその経路と同じrootの記録を読む。
   `delegation_ownership.move`は同じ記録のロックの下で所有表を書き換える。
   記録に鍵（終了回、通知、API再試行）がある原本は、案内せずに消すだけにする。
-  旧版の待機runの退避物（`wait_legacy.unannounced`）は同じ記録のロックと所有の確認で案内し、原本を消す段を持たない。
-  移譲は旧版の後任のために前任の経路の退避先（`wait_legacy.pending_stashes`）を所有表の旧版の列へ足すが、モデルの所有と記録の手順は変えない。
-  旧版の待機の退避と直列にするため、列挙から所有の確定まで前任の待機ロック（`wait_legacy.predecessor_wait_lock`）を持ち、取れなければ確定しない。
-  回収済みの前任の待機の経路は待機側と同じ索引から復元し（`shared_roots.persisted_wait_identity`）、確定できなければ確定しない。
-  この順序はモデルの外で、`delegation_ownership_test.py`の実操作試験が扱う。
+  Claudeの解除待ちの通知は原本を消費せず、案内済みの鍵だけを追記する。
+  モデルは鍵を記録する順序を扱い、通知する保留の種類は扱わない。
+  状態の投影・鍵の生成・保留の案内を変えた時は、`_agents_server/agents_wait_activity_test.py`の利用上限通知の試験で初回・重複抑止・別の保留と通知対象外を確かめる。
+  モデルと実行の節の試験は現行の待ち行列と記録だけを扱い、撤去した旧形式の待機runを読まないことと、更新の止まったrootの期限掃引（`shared_sweep.py`）は扱わない。
+  期限掃引は`shared_sweep_test.py`が確かめる。
 - モデルの1手順では移譲確定、予約確定、照会、読み取り、出力、記録、原本の削除、待機の停止を別々に進める。
   モデルの`readings`は並行する待機（所有者ごとに1つ）の所有者と確定の段の進みで、移譲の前に読んだ前任の待機と後任の待機が並ぶ順序を含む。
   出力と記録の間は記録のロックを持つ区間で、移譲と他の待機の確定はその間待つ。
 - モデル中の正当な後続系列は所属が確認済みであることを前提にする。
   実際の系列の確認と旧所有者の拒否は実操作試験で扱う。
+  回収済みの中間の会話から二度目に移譲しても最初の待機の経路（所有表の`source`）を保つことはモデルの外である。
+  これは`delegation_ownership_test.py::test_second_transfer_of_a_collected_middle_keeps_the_first_wait_route`が確かめる。
+  移譲の経路を変えたときは、実行の節のコマンドと併せて実行する。
 - モデルの成功は宣言した状態の内側の結果であり、実装の全順序・複数の担当・任意回数の移譲や必ず将来に回収できることは保証しない。
   実装との対応は後段の実操作試験で別に確かめる。
+- 待機は書込主体ごとの経路で数え、同じ宛先を2つの書込主体（`root.json`と`<会話ID>.json`）で待つ構成はモデルの外である。
+  process-loopのスーパーバイザーは両方で待つ。
+  他の書込主体に残る結果の回収・0件の判定値・重複の防止は`_agents_server/wait_origins_test.py`で確かめる。
+  実際の待機から点検への取り込みと、材料が変わらない時の起動の抑止は`_agents_server/process_loop_writer_test.py`で確かめる。
 
 ## 追従
 
-対象を変更した時は、`agent-basics:formal-verification`の追従の手順に従う。
+対象を変更したときは、`agent-basics:formal-verification`の追従の手順に従う。
 正常な予約と拒否、2回の所有移譲、照会の前後、取消と応答消失からの再取得に実際に到達したことを確かめ、負の対照が構文エラーでなく元の性質違反で失敗することを確かめる。
 検証と対応関係を確認した後に、`uv run --frozen pyfltr verification-sync --update .claude/skills/rotation-receipt-interleavings/SKILL.md`で記録を更新する。

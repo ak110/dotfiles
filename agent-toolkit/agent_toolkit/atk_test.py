@@ -64,9 +64,13 @@ __all__ = [
 
 
 @pytest.mark.usefixtures("_isolate_agent_and_managed_temp_environment")
-def test_worker_retains_deletion_diagnostics_after_a_noop(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("path_limited", [False, True])
+def test_worker_retains_deletion_diagnostics_after_a_noop(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, path_limited: bool
+) -> None:
     failure = ((tmp_path / "failed-area", "persistent deletion failure"),)
-    results = iter((_sweep.SweepResult([], failure), _sweep.SweepResult([], ())))
+    retained = ((tmp_path / "held-\udcff", "ファイル名が長すぎる"),) if path_limited else ()
+    results = iter((_sweep.SweepResult([], failure, path_limited=retained), _sweep.SweepResult([], ())))
     monkeypatch.setattr(_sweep, "sweep_managed_temp", lambda **_kwargs: next(results))
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
 
@@ -74,6 +78,10 @@ def test_worker_retains_deletion_diagnostics_after_a_noop(tmp_path: pathlib.Path
     log = _sweep.paths.state_root() / ".sweep/last-auto-sweep.log"
     report = log.read_text(encoding="utf-8")
     assert "persistent deletion failure" in report and "次の操作:" in report
+    if path_limited:
+        assert r"held-\udcff: ファイル名が長すぎる" in report
+        assert "パス長の上限で保持" in report
+        assert report.count("次の操作:") == 1
     _auto_sweep._run_worker()  # pylint: disable=protected-access
     assert log.read_text(encoding="utf-8") == report
 

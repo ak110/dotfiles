@@ -7,7 +7,7 @@
 照会が一瞬でもロックを取ると、その間の起動が稼働中と誤認して何もせずに終わるためである。
 スーパーバイザーは公開中の配布物（update-dotfilesが作るローカル導入用marketplaceのagent-toolkitの`source`が指す`releases/<ID>/agent-toolkit`）で動く。
 作業ツリーにはpush・CIの前のレーンの統合が入るため、作業ツリーから起動したら公開中の配布物へ移り、
-`source`が別の配布物へ変わった時だけ`os.execv`で自分を起動し直す。作業ツリーの変化では起動し直さない。
+`source`が別の配布物へ変わったときだけ`os.execv`で自分を起動し直す。作業ツリーの変化では起動し直さない。
 公開中の配布物を求められない時と、`--launched-code`で起動した時（隔離した試走）は、起動したコードのまま動き、その世代が変わったら起動し直す。
 スーパーバイザーの状態はファイルだけにあるので、どの時点でも起動し直せる。
 POSIXでは起動し直し先をuvを経由しない起動器（`scripts/launch.py`）にし、同じPIDのまま新しい世代の依存環境のPythonへ置き換わる。
@@ -49,6 +49,7 @@ from agent_toolkit._common import (
     display_time,
     plugin_environment,
     progress_service_load,
+    service_distribution,
     service_load,
     session_registry,
     state_paths,
@@ -84,7 +85,7 @@ def generation(plugin_root: pathlib.Path) -> str:
 
     試験と試験補助（`_testing/`）は実行時に読まないため含めず、
     それだけの変更でオーケストレーターを交代させない。
-    公開中の配布物で動く時は、配布物のディレクトリが不変なので値も変わらない。
+    公開中の配布物で動くときは、配布物のディレクトリが不変なので値も変わらない。
     `step`へ渡し、後任が読み込む配布物の変化を表す。  pyfltr: allow-comment
     """
     files = sorted(
@@ -132,8 +133,8 @@ def _launch_files(plugin_root: pathlib.Path) -> list[pathlib.Path]:
 def restart_target(running: pathlib.Path, current: str, *, launched_code: bool) -> pathlib.Path | None:
     """起動し直し先のroot。起動し直さないならNone。  pyfltr: allow-comment
 
-    公開中の配布物が求まれば、実行中のrootと異なる時だけその配布物へ移る（作業ツリーの変化を見ない）。
-    求まらない時と`launched_code`の時は、実行中のrootの世代が`current`から変わったら同じrootで起動し直す。
+    公開中の配布物が求まれば、実行中のrootと異なるときだけその配布物へ移る（作業ツリーの変化を見ない）。
+    求まらない時と`launched_code`のときは、実行中のrootの世代が`current`から変わったら同じrootで起動し直す。
     """
     if not launched_code and (published := published_root(running)) is not None:
         if published == running:
@@ -198,7 +199,7 @@ class AgentsOperations:
     def _ensure_service(self) -> None:
         """管理サービスが終了していれば起動し直す。受付中なら何もしない。  pyfltr: allow-comment
 
-        管理サービスは接続も保持する作業も無い状態が5分続くと終了するため、起動を休む間（30分）に消える。
+        管理サービスは接続も保持する作業もない状態が5分続くと終了するため、起動を休む間（30分）に消える。
         起動と送信の`atk agents`は管理サービスを起動しない。
         """
         try:
@@ -319,7 +320,8 @@ class AgentsOperations:
         return supervisor_records.WakeResult.UNCONFIRMED
 
     def _wake_mark(self, session_id: str, delivery_id: str) -> str | None:
-        return children.agents_server().delivery(self.supervisor_id, session_id, delivery_id)
+        receipt = children.agents_server().delivery(self.supervisor_id, session_id, delivery_id)
+        return receipt["mark"] if receipt is not None else None
 
     def _failed_wake(self, result: subprocess.CompletedProcess[str], session_id: str, delivery_id: str) -> str | None:
         classification = delivery_class.parse(result.stdout + "\n" + result.stderr)
@@ -433,7 +435,7 @@ class AgentsOperations:
 
     def throughput_shortfall(self, now: float) -> list[str]:
         try:
-            # snapshotはrunnerを読むため、呼ぶ時に読む。  # pyfltr: allow-comment
+            # snapshotはrunnerを読むため、呼ぶときに読む。  # pyfltr: allow-comment
             from agent_toolkit._atk.loop import snapshot  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
             return snapshot.shortfall_lines(self.directory, _private_notes.default_private_notes(), now=now)
@@ -501,9 +503,16 @@ class _Loop:
             scope = children.current_scope(self.supervisor.supervisor_id)
             self.supervisor.record_service_scope(scope)
         children.pin_service_scope(scope)
-        # オーケストレーターと担当はスーパーバイザーの会話IDを呼出元に起動する。  # pyfltr: allow-comment
-        # そのため1つの待機で両方のturn終了を受け取る。  # pyfltr: allow-comment
+        # オーケストレーターと担当はスーパーバイザーの会話IDを呼出元に起動するが、  # pyfltr: allow-comment
+        # agents_serverがその会話の状態を書く書込主体は`root.json`とは限らず、  # pyfltr: allow-comment
+        # `<スーパーバイザーの会話ID>.json`にもなる。  # pyfltr: allow-comment
+        # 待機は自分の書込主体の宛先しか回収しないため、両方の書込主体で待つ。  # pyfltr: allow-comment
         self.waiter = sessions.Waiter(directory / "wait.log")
+        self.host_waiter = sessions.Waiter(
+            directory / "wait-host.log", status_host=self.supervisor.supervisor_id, retry_absent=False
+        )
+        self._host_absent_backlog: tuple[str, ...] | None = None
+        self._host_started_backlog: tuple[str, ...] | None = None
         self.stopping = False
         self.stop_signal: str | None = None
 
@@ -517,7 +526,9 @@ class _Loop:
         (self.directory / "stopped.json").unlink(missing_ok=True)
         started = time.monotonic()
         try:
-            self._ensure_service(started)
+            if not self._ensure_service(started):
+                print("管理サービスの起動待ちを止める", flush=True)
+                return 0, None
         except KeyboardInterrupt:
             print(f"管理サービスの起動待ちを中断した（{time.monotonic() - started:.0f}秒経過）", flush=True)
             return 130, None
@@ -550,6 +561,7 @@ class _Loop:
             return 0, None
         finally:
             self.waiter.close()
+            self.host_waiter.close()
 
     def _reconcile_leases(self) -> None:
         # 所有者が終わったWIを戻し、旧版のリースを移す。  # pyfltr: allow-comment
@@ -558,7 +570,7 @@ class _Loop:
         if result is not None and result.updated:
             print(f"WIの所有の記録を更新した: {', '.join(result.updated)}", flush=True)
 
-    def _ensure_service(self, started: float) -> None:
+    def _ensure_service(self, started: float) -> bool:
         print("管理サービスの起動を確かめている", flush=True)
         done = threading.Event()
 
@@ -569,10 +581,32 @@ class _Loop:
         reminder = threading.Thread(target=remind, daemon=True)
         reminder.start()
         try:
-            children.ensure_service(self.supervisor.supervisor_id)
+            try:
+                children.ensure_service(self.supervisor.supervisor_id)
+            except service_distribution.AcceptanceOutsideNamespace as error:
+                print(f"別名前空間にある管理サービスの受付を利用できないため、起動できるまで待つ: {error}", flush=True)
+            else:
+                return not self.stopping
         finally:
             done.set()
             reminder.join()
+        if hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, self._signal)
+        stop = self.directory / "stop.json"
+        deadline = time.monotonic() + _CHECK_SECONDS
+        while not self.stopping:
+            if stop.exists():
+                stop.unlink(missing_ok=True)
+                return False
+            if time.monotonic() >= deadline:
+                try:
+                    children.ensure_service(self.supervisor.supervisor_id)
+                except service_distribution.AcceptanceOutsideNamespace:
+                    deadline = time.monotonic() + _CHECK_SECONDS
+                else:
+                    return not self.stopping
+            time.sleep(_TICK_SECONDS)
+        return False
 
     def _signal(self, number: int, _frame: object) -> None:
         self.stop_signal = signal.Signals(number).name
@@ -593,4 +627,29 @@ class _Loop:
     def _poll_waiters(self) -> bool:
         if self.supervisor.state.orchestrator is None:
             return False
-        return self.waiter.poll(self.supervisor.supervisor_id, True)
+        supervisor_id = self.supervisor.supervisor_id
+        woke = self.waiter.poll(supervisor_id, True)
+        return self._poll_host_waiter(supervisor_id) or woke
+
+    def _poll_host_waiter(self, supervisor_id: str) -> bool:
+        """`<スーパーバイザーの会話ID>.json`の書込主体に回収できる材料がある間だけ、その書込主体で待つ。
+
+        材料が前回0件で終わった子の起動の時から変わらなければ起動しない（古い登録だけが残る時に、無益な起動と0件の行を繰り返さない）。
+        比べる基準は子を起動した時の材料とする。子の終了を拾った時の材料は、子が0件と判定した後に現れた結果を含みうる。
+        この待機は0件の終了に再起動の待ちを掛けず（`retry_absent=False`）、材料が変われば次の巡回で起動する。
+        pyfltr: allow-comment
+        """
+        waiter = self.host_waiter
+        if waiter.busy():
+            return False
+        try:
+            backlog = children.agents_server().backlog(supervisor_id, f"{supervisor_id}.json")
+        except OSError as error:
+            print(f"書込主体{supervisor_id}.jsonの待機の材料を確かめられなかった（次の巡回で確かめ直す）: {error}", flush=True)
+            backlog = ()
+        if waiter.exit_code() == sessions.ABSENT:
+            self._host_absent_backlog = self._host_started_backlog
+        wanted = bool(backlog) and backlog != self._host_absent_backlog
+        if wanted:
+            self._host_started_backlog = backlog
+        return waiter.poll(supervisor_id, wanted)

@@ -19,8 +19,10 @@ from agent_toolkit._atk.wi.formatters import (
     uwi_body_summary,
 )
 from agent_toolkit._atk.wi.repo import resolve_repo_id
+from agent_toolkit._common import wi_show_attachments as _show_attachments
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
 from agent_toolkit._git import remote as _git_remote
+from agent_toolkit._plan.owner_records import resolve_conversation_session_id
 
 
 def user_field_location(text: str, kind: str | None) -> tuple[str, int] | None:
@@ -61,9 +63,9 @@ class _ShowOutput:
             return
         self.user_fields.append(f"記入欄: {name} {heading} あり 開始行: {start + field[1] - 1}")
 
-    def attachment_list(self, private_notes: pathlib.Path, name: str) -> None:
-        for path in attachments.paths(private_notes, name):
-            self.write(f"添付: {path.name} ({path.relative_to(private_notes).as_posix()})")
+    def attachment_list(self, entries: list[tuple[str, str]]) -> None:
+        for line in _show_attachments.list_lines(entries):
+            self.write(line)
 
     def finish(self) -> None:
         if self.user_fields is not None and self.without_field:
@@ -145,8 +147,22 @@ def _report_missing(
             )
 
 
+def _is_own_run_skill_report(text: str) -> bool:
+    """`atk run-skill`の担当が自分で保存した報告用UWIかを返す。
+
+    run-skillの担当は非対話で、ユーザーから回答したと告げられる場面がないため、
+    保存直後の自己検収で未回答と表示しても取り直す必要がない。
+    pyfltr: allow-comment
+    """
+    parsed = _frontmatter.parse_frontmatter(text)
+    if parsed is None or str(parsed[0].get("run_skill_report")).lower() != "true":
+        return False
+    submitter = parsed[0].get("submitter_session")
+    return isinstance(submitter, str) and bool(submitter) and submitter == resolve_conversation_session_id()
+
+
 def _warn_unanswered(name: str, *, pulled: bool) -> None:
-    """名前で指定したUWIが未回答の時に、尋ね直す前に取り直す操作を標準エラーへ示す。
+    """名前で指定したUWIが未回答のときに、尋ね直す前に取り直す操作を標準エラーへ示す。
 
     標準出力の本文は`parse_show_batch`が取り込むため、警告は標準エラーへ出す。
     pyfltr: allow-comment
@@ -187,12 +203,16 @@ def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
             if kind == WI_TYPE_UWI:
                 answer = _wi_uwi_scan.answer_label(text)
                 label = f" [{state}/{answer}]"
-                if answer == "unanswered":
+                if answer == "unanswered" and not getattr(args, "summary_only", False) and not _is_own_run_skill_report(text):
                     _warn_unanswered(path.name, pulled=getattr(args, "pull", False))
+            attached = _attachment_entries(private_notes, path.name)
             output.write(f"## target_repo: {target_repo}")
-            output.write(f"### {path.name}{label}{_branch_label(text, target_repo, branch_settings)}")
+            output.write(
+                f"### {path.name}{label}{_branch_label(text, target_repo, branch_settings)}"
+                f"{_show_attachments.heading_suffix(len(attached))}"
+            )
             output.body(path.name, text, kind, args)
-            output.attachment_list(private_notes, path.name)
+            output.attachment_list(attached)
             if len(selected_by_name) > 1:
                 output.write()
         output.finish()
@@ -223,11 +243,19 @@ def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                     label = f" [{state}]"
                     if header_type == WI_TYPE_UWI:
                         label = f" [{state}/{_wi_uwi_scan.answer_label(text)}]"
-                    output.write(f"### {name}{label}{_branch_label(text, repo, branch_settings)}")
+                    attached = _attachment_entries(private_notes, name)
+                    output.write(
+                        f"### {name}{label}{_branch_label(text, repo, branch_settings)}"
+                        f"{_show_attachments.heading_suffix(len(attached))}"
+                    )
                     output.body(name, text, header_type, args)
-                    output.attachment_list(private_notes, name)
+                    output.attachment_list(attached)
                     output.write()
     output.finish()
+
+
+def _attachment_entries(private_notes: pathlib.Path, name: str) -> list[tuple[str, str]]:
+    return [(path.name, path.relative_to(private_notes).as_posix()) for path in attachments.paths(private_notes, name)]
 
 
 def _branch_label(text: str, target_repo: str, branch_settings: _wi_branches.Registry) -> str:

@@ -8,6 +8,7 @@ import pathlib
 from typing import TYPE_CHECKING, Any, cast
 
 from agent_toolkit._agents_server import service_transport, service_wire
+from agent_toolkit._common import delivery_class
 from agent_toolkit._common.next_action import ActionableError
 lazy from agent_toolkit._agents_server.session_errors import DelegateBackendError
 
@@ -22,7 +23,7 @@ class RequestNotSentError(OSError):
 
 
 class HandoverDeferred(RuntimeError):
-    """旧世代の引継ぎ準備が成立せず、受付を移さないまま公開を見送ったことを示す。  pyfltr: allow-comment
+    """旧世代の引き継ぎ準備が成立せず、受付を移さないまま公開を見送ったことを示す。  pyfltr: allow-comment
 
     旧世代は受付と書き込みの所有を保つ。呼出元は現行の受付先へ接続を続け、後で公開を再試行できる。
     """
@@ -111,10 +112,14 @@ async def forward_tool_call(target: dict, operation: str, params: CallToolReques
     except (OSError, EOFError, RuntimeError) as error:
         if not mutation:
             raise
-        status = "追送の配送成否" if params.name == "send_message" else "停止の成否"
+        recovering_owner = operation == "recover_owner"
+        sending = not recovering_owner and params.name == "send_message"
+        status = "所有元での操作の成否" if recovering_owner else "追送の配送成否" if sending else "停止の成否"
         raise ActionableError(
             f"{status}は未確定です: {type(error).__name__}: {error}",
-            next_action="同じ操作を再送せず、showや受信側の記録で成否を確かめる",
+            next_action=delivery_class.UNCONFIRMED_REPLY_NEXT_ACTION
+            if sending
+            else "同じ操作を再送せず、`show`で成否を確かめる",
         ) from error
 
 

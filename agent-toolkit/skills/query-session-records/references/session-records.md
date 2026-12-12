@@ -28,7 +28,7 @@ Claude Code 2.1.301にある`api-request-blob`はAPIリクエストの控え（�
   孫エージェントの記録も、祖先のセッションの直下の`subagents/`にフラットに置かれる。
 - `<project>`は、セッションを開始した作業ディレクトリの絶対パスの英数字以外を`-`に置き換えた名前である。
   worktreeなど別のディレクトリで開始したセッションは、複製元とは別の`<project>`に置かれる。
-- 親と子の記録には同じ事象が重複して現れるため、件数を確定する時は重複を除く。
+- 親と子の記録には同じ事象が重複して現れるため、件数を確定するときは重複を除く。
   深さ2のメイン記録だけではサブエージェント内部のイベント（ツール呼び出しなど）が含まれない。
 - サブエージェントの起動回数の典拠は、`subagents/*.meta.json`の`agentType`、`description`、`toolUseId`、`spawnDepth`、`parentAgentId`である。
   `parentAgentId`は`spawnDepth`が2以上の記録にだけ現れるため、階層の復元では`spawnDepth`も使う。
@@ -42,7 +42,7 @@ Claude Codeの記録では、`type`が`user`のレコードの`message.content`�
 `agent-toolkit:atk-mode`をSkillで起動した記録では、作業の名前（`review-session`など）は`input.args`にある。
 スキル名の部分一致で探すと、利用できるスキルの一覧を持つ`attachment`型のレコードに多数誤って一致する。
 
-Codexの記録には、スキルの起動を一意に示す専用のレコードが無い（`SKILL.md`の読み込みとして実行されるため、スキル名は一覧の表示、コンテキストの再掲、パスを含むコマンドの入出力など随所に現れる）。
+Codexの記録には、スキルの起動を一意に示す専用のレコードがない（`SKILL.md`の読み込みとして実行されるため、スキル名は一覧の表示、コンテキストの再掲、パスを含むコマンドの入出力など随所に現れる）。
 Codexでは、`type`が`response_item`、`payload.type`が`message`、`payload.role`が`user`のレコードの`content`にある`input_text`要素の`text`に、スキルの起動を依頼したプロンプトの本文が含まれることだけを判定の条件とする。
 最初のuserレコードは実行環境が挿入する前置きの文である。
 このプロンプトの本文を経由しない起動は、判定不能として扱う。
@@ -71,12 +71,12 @@ APIリクエストの`display`パラメーターが`"updates"`の応答のうち
 `cost-metrics-session`は、期間内に開始したルートセッションごとに、子孫を含むAPI料金換算の推定額（USD）を返す。
 料金を二重に数えないよう、次の典拠と合算を使う。
 
-- Claudeは最新の`type: cost-state`レコードの`totalCostUSD`を優先し、その後の応答と、累積額の記録が無いセッションだけを、同じ`message.id`の最後の`usage`とモデルの単価で補う。
+- Claudeは最新の`type: cost-state`レコードの`totalCostUSD`を優先し、その後の応答と、累積額の記録がないセッションだけを、同じ`message.id`の最後の`usage`とモデルの単価で補う。
 - 親の算出額に含まれるClaudeサブエージェントの費用は加えず、別プロセスで起動された委譲先の費用を加える。
   内訳の`breakdown.self`はその記録自身の累積額、`breakdown.claude_subagents`はそこに含まれない追加分、`breakdown.delegates`は別プロセスの委譲先の追加分である。
 - Codexは各`token_count.info.last_token_usage`と直前の`turn_context.model`を使い、キャッシュ読み取りと推論出力はそれぞれ1回だけ数える。
 - OpenCodeは`step_finish`のpartが持つ`tokens`（`input`、`output`、`cache.read`、`cache.write`）を使う。
-- 単価が不明な応答（単価表に無いモデルと、モデル名を持たないOpenCodeの応答）は`unknown_responses`と`unknown_tokens`に残り、合計の`estimated_usd`はnull、算出できた範囲は`known_usd`になる。
+- 単価が不明な応答（単価表にないモデルと、モデル名を持たないOpenCodeの応答）は`unknown_responses`と`unknown_tokens`に残り、合計の`estimated_usd`はnull、算出できた範囲は`known_usd`になる。
   `unknown_models`はこれらの応答をモデル名ごとに数える。
   モデル名が記録されていない応答のキーは空文字列になる。
 - 料金表の出所、基準日、区分、計算式、TTL不明時の仮定は、`cost-metrics-coverage.pricing`の内容を併記する。
@@ -91,13 +91,13 @@ APIリクエストの`display`パラメーターが`"updates"`の応答のうち
 
 レビューの指標は実際のレビュー指摘を対象とし、明示的な実装中の判断記録を除く（除外は`excluded_judgment_count`と`excluded_judgments`の`table`・1始まりの`row`で追跡でき、採否集計の`review-adoption`も同じ分類を使う）。
 移管先を明示した行は`transferred`として採用、不採用、未応答と別に数え、修正なしで応答した比率の分子から除く。
-不採用の理由の区分は`判断主体:`を典拠とし、ラベルの無い旧記録は自由文から推定せず`判断主体不明`とする。
+不採用の理由の区分は`判断主体:`を典拠とし、ラベルのない旧記録は自由文から推定せず`判断主体不明`とする。
 `cost-metrics-hook-notice`は、ルートと全委譲先のhook通知をルートの開始週へ帰属させ、`week`、`runtime`、`hook`、`hook_name`、`tag`、`kind_text`ごとの`count`を返す。
 分類は`session-review-evidence --hook-notices`と同じである。
 
 ### 証拠抽出の集計値
 
-セッション記録から集計したトークン量、リクエスト数、所要時間を成果物やユーザー向けの文面に書く時は、`atk run-script session-review-evidence -- <引数>`の出力を典拠とする。
+セッション記録から集計したトークン量、リクエスト数、所要時間を成果物やユーザー向けの文面に書くときは、`atk run-script session-review-evidence -- <引数>`の出力を典拠とする。
 拾えない範囲は原記録・計算式・欠測を示して集計し、定義の違いは分ける。
 トークン量とリクエスト数は`--stats`、所要時間は`--elapsed-until <ISO 8601形式の時刻>`で取得する。
 別セッションを含む担当別の費用の要約は`--stats --summary-only`で取得する（トークンの定義と合算は全量の表示と同じ）。
@@ -110,7 +110,7 @@ APIリクエストの`display`パラメーターが`"updates"`の応答のうち
 - `--elapsed-until`の`elapsed_seconds`は、セッションの最初のレコードから指定時刻までの経過であり、指定時刻より後の工程は範囲の外にある。
 - `--stats`の総量の`elapsed_seconds`は、最初と最後のレコードの時刻差である。
   工程ごとの`stats-tool`の秒数はツール呼び出しごとの実行時間で、親と委譲先が並行した区間は重なって加算されるため、合計が総量を超えることがある。
-  比率を示す時は、この基準の違いを併記する。
+  比率を示すときは、この基準の違いを併記する。
 - レーンの工程時間は、引き継ぎ記録、所有登録、検証記録（旧形式は計画の進捗ログも）の時刻差を使い、セッション統計の値と区別して時刻の出所と区間を残す。
 
 委譲先の`turn_elapsed_seconds`はターンの経過、`elapsed_seconds`は完了後にプロセスが残った時間や待機（`after_last_turn_seconds`）も含む。
@@ -124,7 +124,7 @@ APIリクエストの`display`パラメーターが`"updates"`の応答のうち
 
 - 時刻を確定できない一致は`undated_match_count`（一致エントリ数とは別の一致行数）へ返り、期間の内外は未確認として扱う。
 - カタログの`--grep`の診断の`scope=scan-root`は全走査root、`scope=selected-family`は選んだ親の家族の未確認範囲を示す。
-- `reason=not-found-in-root`（指定root内に無い）と`reason=record-location-unresolved`（家族収集でも所在を取れない）は削除済みや恒久の欠損の証拠ではなく、参照元が期間外でも未取得の参照先が期間外とは判定できない。
+- `reason=not-found-in-root`（指定root内にない）と`reason=record-location-unresolved`（家族収集でも所在を取れない）は削除済みや恒久の欠損の証拠ではなく、参照元が期間外でも未取得の参照先が期間外とは判定できない。
   読み込みの失敗は`reason`と`failure_line`（読めなかった行）で、参照元は`source_record`と`source_line`で区別する。
 
 ## 本文の検索
@@ -150,9 +150,9 @@ APIリクエストの`display`パラメーターが`"updates"`の応答のうち
 - `--fixed-string`は単一の`--transcript`だけで使い、`--grep`と併せず、ハイフンで始まる文字列は`--fixed-string=--help`のように等号で渡す。
 - 失敗文言の横断照会は、複数のClaude projectを収めるディレクトリの`--scan-claude-projects <絶対パス>`かCodexの履歴の`--scan-codex-history <絶対パス>`の1つを指定する。
   期間を`--since`と`--observation-boundary`で区切り、失敗したツール結果だけを数える。
-- 件数、判定、保存先だけが必要な時は`--summary-only`を足す（出所、未解決の記録と委譲、エラー、終了コードは残る）。
+- 件数、判定、保存先だけが必要なときは`--summary-only`を足す（出所、未解決の記録と委譲、エラー、終了コードは残る）。
 - 単一のtranscriptへの照会では、出力の`kind`が衝突しない照会をまとめて指定できる。
-- 破損した記録の正常な部分だけを照会する時は、evidenceかprepareに`--allow-partial-records`を明示し、全ての欠測を`record-gap`の`record`、`line`、`reason`で確かめる。
+- 破損した記録の正常な部分だけを照会するときは、evidenceかprepareに`--allow-partial-records`を明示し、すべての欠測を`record-gap`の`record`、`line`、`reason`で確かめる。
   `partial: true`を持つ結果と、欠測をまたぐ文脈、対応、集計は、部分の取得として扱う。
 - 出所は各イベントの`record`、`role`、`source_record`、`source_line`、`mode`、`role_document`で確かめる。
   通常の表示と`--bundle`は全記録の`record-provenance`を出し、他の照会は直接参照した記録とその起動元の分だけを出す。

@@ -139,7 +139,7 @@ def auto_message(  # noqa: PLR0913 -- 本文の構造をキーワードで受け
 class GeneratedMessage(NamedTuple):
     """`auto_message`が生成した包装済みの本文と、その生成元・種別・包装前の本文。
 
-    詳細を分けた時は`lead`に詳細を除いた本文（事実と求める操作）、`details`に詳細を持つ。 pyfltr: allow-comment
+    詳細を分けたときは`lead`に詳細を除いた本文（事実と求める操作）、`details`に詳細を持つ。 pyfltr: allow-comment
     """
 
     text: str

@@ -12,7 +12,8 @@ import filelock
 
 from agent_toolkit._atk.loop import message_box, retention
 from agent_toolkit._atk.loop.supervisor_audit import Audits
-from agent_toolkit._common import quota_failure, runtime_inserted, session_registry_state
+from agent_toolkit._atk.wi import uwi_answers
+from agent_toolkit._common import delivery_diagnostic, quota_failure, runtime_inserted
 from agent_toolkit._common.atomic_file import atomic_write
 
 
@@ -40,7 +41,7 @@ class Inbox(Audits):
     def _ingest(self, now: float) -> None:
         """待機記録の新しい行と、共有の受付で配達の印を取った伝言を、項目として状態へ写す。
 
-        待機記録はrootの木の全ての待機が案内した行を持つ。項目にするのはスーパーバイザー宛てのturn終了と
+        待機記録はrootの木のすべての待機が案内した行を持つ。項目にするのはスーパーバイザー宛てのturn終了と
         担当の`atk agents notify`の通知（委譲元の判断が要る事項に限る契約）で、他の担当宛ての行はその担当が
         受け取り済みであり、API再試行の案内など他の行は起こす契機に含めない。読み位置は全行で進める。  pyfltr: allow-comment
         """
@@ -93,6 +94,8 @@ class Inbox(Audits):
                 }
                 if isinstance(row.get("next_action"), str) and row["next_action"]:
                     item["next_action"] = row["next_action"]
+                if isinstance(diagnostic := row.get(delivery_diagnostic.JOURNAL_KEY), Mapping) and diagnostic:
+                    item["diagnostic"] = dict(diagnostic)
                 if notices := self._keep_body(entry["seq"], row.get("notice_path"), suffix="-notices"):
                     item["notices"] = notices
                 if improvements := _improvement_count(item["body"], notices):
@@ -100,8 +103,52 @@ class Inbox(Audits):
                 st.pending.append(item)
             st.ingested = entry["seq"]
         claimed = self._claim_messages(now)
-        if entries or claimed:
+        finished, answered, pruned = self._settled_uwis()
+        queued = self._queue_uwi_answers(answered)
+        if entries or claimed or queued or pruned:
             self._save()
+        # 起こしの項目を保存してから記録を外す。外す保存に失敗しても次の点検で判定し直し、  # pyfltr: allow-comment
+        # 項目は重ねない。  # pyfltr: allow-comment
+        if finished:
+            uwi_answers.forget(st.supervisor_id, finished, answered)
+
+    def _settled_uwis(self) -> tuple[list[str], dict[str, list[str]], bool]:
+        """自分の会話IDが投入元として記録したUWIのうち、回答済みと終了済みのものと、項目にした記録を刈ったか。
+
+        オーケストレーターが投入したUWIの投入元はスーパーバイザーの会話IDになり、その会話ではhookが働かないため、
+        回答済みかを受付の取得（pull）の後の点検で確かめる。private-notesを扱わない時は確かめない。
+        待機記録から外れたUWIは項目にした記録（`uwi_answers_queued`）からも外す。
+        pyfltr: allow-comment
+        """
+        if self.box is None:
+            return [], {}, False
+        st = self.state
+        awaiting = uwi_answers.awaiting(st.supervisor_id)
+        kept = [name for name in st.uwi_answers_queued if name in awaiting]
+        pruned = kept != st.uwi_answers_queued
+        st.uwi_answers_queued = kept
+        if not awaiting:
+            return [], {}, pruned
+        finished, answered = uwi_answers.find_settled(self.box, awaiting)
+        return finished, answered, pruned
+
+    def _queue_uwi_answers(self, answered: Mapping[str, list[str]]) -> bool:
+        """回答済みのUWIを1件ずつ起こしの項目にする。一度項目にしたUWIは、待機記録から外れるまで重ねない。
+
+        項目はスーパーバイザーの状態に残るため、オーケストレーターが交代しても後任へ届く。
+        項目にした記録は項目と同じ保存で残るため、待機記録を外す保存が配送の後まで失敗し続けても二度届けない。
+        pyfltr: allow-comment
+        """
+        st = self.state
+        queued = False
+        for target_repo, filenames in sorted(answered.items()):
+            for filename in filenames:
+                if filename in st.uwi_answers_queued:
+                    continue
+                st.pending.append({"id": f"uwi-{filename}", "uwi_answered": filename, "target_repo": target_repo})
+                st.uwi_answers_queued.append(filename)
+                queued = True
+        return queued
 
     def _claim_early_end(self, session_id: str) -> tuple[int, Mapping[str, Any]] | None:
         """起動の結果が確定する前に取り込んだ`session_id`の行を担当の項目から除き、turn終了の行があれば返す。
@@ -169,7 +216,7 @@ class Inbox(Audits):
         """配達の印を取った1件を項目にする。取り消しと置き換えは、未配達の対象を配達せずに取り下げる。  pyfltr: allow-comment
 
         対象が取り下げの印で取り下げ済みなら、対象が置き換えていた配達済みの指示を引き継ぐ。
-        配達済みの対象の取り消しは定型の知らせの項目にし、続けて守る指示の契約の節は知らせが届いた時に直す。
+        配達済みの対象の取り消しは定型の知らせの項目にし、続けて守る指示の契約の節は知らせが届いたときに直す。
         """
         raw = view.messages.get(stem) or {}
         ident = message_box.ident_of(stem, raw)
@@ -294,15 +341,5 @@ def _recent(mark: message_box.Mark, cutoff: float) -> bool:
 
 
 def _turn_end(entry: Mapping[str, Any]) -> bool:
-    """turn終了を案内した行か。通知・API再試行など終了でない行と、行の無い旧版のrunの印は除く。
-
-    現行の終了は`end:`の鍵を持つ（同じ配送の通知の鍵が並ぶことがある）。旧版の待機から写した行は
-    `legacy-run:<run>:<session>`の鍵を持ち、終了の行だけが終了状態を持つ。  pyfltr: allow-comment
-    """
-    keys = [key for key in entry.get("keys") or () if isinstance(key, str)]
-    if any(key.startswith("end:") for key in keys):
-        return True
-    raw = entry.get("row")
-    row: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
-    legacy = any(key.startswith("legacy-run:") and key.endswith(f":{row.get('session_id')}") for key in keys)
-    return legacy and row.get("status") in session_registry_state.TERMINAL_STATUSES
+    """turn終了を案内した行か。終了は`end:`の鍵を持ち、通知・API再試行の行は除く。  pyfltr: allow-comment"""
+    return any(isinstance(key, str) and key.startswith("end:") for key in entry.get("keys") or ())

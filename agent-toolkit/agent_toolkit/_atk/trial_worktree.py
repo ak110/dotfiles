@@ -103,7 +103,7 @@ def _common(repo: pathlib.Path) -> pathlib.Path:
 
 
 def _ref_oid(repo: pathlib.Path, ref: str) -> str | None:
-    # symbolic-ref --no-recurseはGit 2.34に無いため、for-each-refのsymrefで判定する。  # pyfltr: allow-comment
+    # symbolic-ref --no-recurseはGit 2.34にないため、for-each-refのsymrefで判定する。  # pyfltr: allow-comment
     raw = _git(repo, "for-each-ref", "--format=%(refname)%00%(symref)%00%(objectname)", ref).stdout.splitlines()
     for line in raw:
         name, symref, value = line.split(b"\0")
@@ -262,7 +262,7 @@ class _HostScope:
 
 
 def _descends_from(pid: int, owner: process_identity.ProcessIdentity) -> bool | None:
-    """所有者に届けば子孫とする。届く前に親を辿りきれない時は、子孫でないと言い切れないためNoneを返す。  pyfltr: allow-comment
+    """所有者に届けば子孫とする。届く前に親を辿りきれないときは、子孫でないと言い切れないためNoneを返す。  pyfltr: allow-comment
 
     Windowsでは所有者より上の親で権限の拒否やPIDの再利用が起きるため、所有者に届いた後の親は辿らない。
     """
@@ -410,7 +410,7 @@ def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool
 
     無視対象は試行の中で生じた生成物として名前だけを照合し、処分の明示なしでも捨ててよい。
     追跡ファイルの変更、未追跡ファイル、Gitが示さない内容（空のディレクトリなど）、HEADの移動は、
-    処分の明示（allow_dirty）がある時だけ許し、内容を照合して後発の変更を区別する。
+    処分の明示（allow_dirty）があるときだけ許し、内容を照合して後発の変更を区別する。
     """
     path = record.trial.path
     if any(registry.exists(admin / item) for item in _GIT_OPERATIONS):

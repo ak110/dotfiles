@@ -1,13 +1,16 @@
+import argparse
 import contextlib
 import hashlib
 import json
 import pathlib
-from typing import Any
+from typing import Any, NamedTuple
 
 from agent_toolkit._atk import lane_plan_selection, lane_records, plans_save_evidence
+from agent_toolkit._common import next_action, private_notes
+lazy from agent_toolkit._atk import plans, plans_commit
 
 
-def arguments(key: str, argv: list[str]) -> list[str] | None:
+def commit_arguments(key: str, argv: list[str]) -> list[str] | None:
     if not key.startswith("plans:") or len(argv) < 4:
         return None
     tool = pathlib.Path(argv[0]).name.lower()
@@ -19,13 +22,98 @@ def arguments(key: str, argv: list[str]) -> list[str] | None:
         return None
     if len(args) < 3 or args[0] not in {"wi-processing-lists", "plans"} or args[1] != "commit":
         return None
-    files = [pathlib.Path(value) for value in args[2:] if value != "--skip-push"]
-    name = key.removeprefix("plans:").rsplit(":", 1)[0]
-    return args if len(files) == 1 and files[0].is_absolute() and files[0].name == name else None
+    return args if input_file(args) is not None else None
 
 
-def _source(args: list[str]) -> pathlib.Path:
-    return pathlib.Path(next(value for value in args[2:] if value != "--skip-push"))
+def input_file(args: list[str]) -> str | None:
+    parser = argparse.ArgumentParser(add_help=False, exit_on_error=False)
+    plans.add_commit_arguments(parser)
+    try:
+        return parser.parse_args(args[2:]).plan_file
+    except argparse.ArgumentError:
+        return None
+
+
+def arguments(key: str, argv: list[str]) -> list[str] | None:
+    args = commit_arguments(key, argv)
+    if args is None:
+        return None
+    path = pathlib.Path(input_file(args) or "")
+    try:
+        path = path.expanduser()
+    except RuntimeError:
+        return None
+    return args if path.suffix == ".md" else None
+
+
+def _source(args: list[str], attempt: dict[str, Any] | None = None) -> pathlib.Path:
+    path = pathlib.Path(input_file(args) or "").expanduser()
+    if path.is_absolute():
+        return path
+    if attempt and isinstance(saved := attempt.get("source"), str) and pathlib.Path(saved).name == path.name:
+        return pathlib.Path(saved)
+    return plans_commit.source_for_relative_commit(private_notes.default_private_notes(), path.as_posix())
+
+
+def path_problem(value: str) -> next_action.ActionableError | None:
+    try:
+        plans_commit.validate_commit_path(private_notes.default_private_notes(), value)
+    except next_action.ActionableError as error:
+        return error
+    return None
+
+
+def _missing(path: pathlib.Path) -> bool:
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        pass
+    return False
+
+
+def _guard_path(evidence: pathlib.Path) -> pathlib.Path:
+    return evidence.with_suffix(".started")
+
+
+def claim_start(path: str) -> None:
+    # 前の親が先に終了して子が残った場合も、同じ試行で保存に入れる子は一つだけ。  # pyfltr: allow-comment
+    try:
+        pathlib.Path(path).open("xb").close()
+    except OSError as error:
+        next_action.report_failure(
+            f"統合の保存開始を確定できない: {error}",
+            next_action="保存先と証拠を確認し、保存の存否が確定するまでは再保存しない",
+        )
+        raise SystemExit(1) from error
+
+
+def _rejected_before_save(attempt: dict[str, Any], result: dict[str, Any] | None, key: str) -> bool:
+    # 古い保存CLIには未着手の結果コードがないため、実行証跡と保存前のパス診断を組にして照合する。  # pyfltr: allow-comment
+    if not result or result.get("child_exit_code") != 1 or result.get("wrapper_exit_code") != 1:
+        return False
+    old_args = commit_arguments(key, attempt["argv"])
+    value = input_file(old_args) if old_args is not None else None
+    if value is None or (problem := path_problem(value)) is None:
+        return False
+    evidence = attempt["evidence"]
+    if not _missing(pathlib.Path(evidence)):
+        return False
+    try:
+        physical = json.loads(pathlib.Path(result["record_path"]).read_text(encoding="utf-8"))
+        environment = physical["execution_conditions"]["environment"]
+        stderr = pathlib.Path(result["stderr_path"]).read_text(encoding="utf-8")
+        diagnostic = [f"失敗: 操作を拒否した: {problem.reason}", next_action.next_action_line(problem.next_action)]
+        return (
+            lane_records.command_receipt(physical) == result
+            and physical["timed_out"] is False
+            and physical["signal"] is None
+            and environment.get(plans_save_evidence.ENV) == hashlib.sha256(evidence.encode("utf-8")).hexdigest()
+            and stderr.splitlines() == diagnostic
+        )
+    except OSError, ValueError, KeyError, TypeError, AttributeError:
+        return False
 
 
 def _save_error(key: str, status: str, diagnostic: str, evidence: pathlib.Path) -> str:
@@ -34,6 +122,66 @@ def _save_error(key: str, status: str, diagnostic: str, evidence: pathlib.Path) 
         "different": "保存した計画または付属記録が異なります。保存先と証拠の内容を比較し、書き直さず差の原因を確認する",
     }.get(status, "保存の存否を確定できません。または回収できません。保存先・選定原本・証拠を確認し、同じ統合を再開する")
     return f"統合の{key}: {diagnostic}。{next_action}。証拠: {evidence}"
+
+
+def _evidence_from_command(record: dict[str, Any], result: dict[str, Any]) -> tuple[pathlib.Path | None, bool]:
+    """旧い統合結果が持つ子の実行記録から、証拠パスのハッシュを照合する。  pyfltr: allow-comment"""
+    run = result.get("record_path")
+    if not isinstance(run, str):
+        return None, True
+    try:
+        observed = json.loads(pathlib.Path(run).read_text(encoding="utf-8"))
+        variables = observed["execution_conditions"]["environment"]
+        digest = variables.get(plans_save_evidence.ENV)
+    except OSError, ValueError, KeyError, TypeError, AttributeError:
+        return None, True
+    if digest is None:
+        return None, False
+    folder = lane_records.integration_directory(record) / "plan-saves"
+    return next(
+        (
+            path
+            for path in folder.glob("*.json")
+            if not path.is_symlink() and hashlib.sha256(str(path).encode("utf-8")).hexdigest() == digest
+        ),
+        None,
+    ), True
+
+
+def prior_save(record: dict[str, Any], prior: dict[str, Any], key: str, argv: list[str]) -> pathlib.Path | None:
+    args = arguments(key, argv)
+    if prior.get("phase") != "finalized" or args is None:
+        return None
+    prefix = key.rsplit(":", 1)[0] + ":"
+    checks = prior.get("plan_save_checks", {})
+    previous = next((name for name in checks if name.startswith(prefix) and checks[name].get("retargeted")), None)
+    if previous is not None:
+        proof = checks[previous].get("evidence") or prior.get("plan_saves", {}).get(previous, {}).get("evidence")
+        evidence, possible_save = pathlib.Path(proof) if proof else None, True
+    else:
+        evidence, possible_save = None, False
+        for name, result in prior.get("results", {}).items():
+            if name.startswith(prefix) and result.get("child_exit_code") == result.get("wrapper_exit_code") == 0:
+                candidate, saved = _evidence_from_command(record, result)
+                if saved:
+                    evidence, possible_save = candidate, True
+    if not possible_save:
+        return None
+    if evidence is None:
+        raise ValueError(
+            f"統合の{key}: 前回の計画保存の存否を確定できません（証拠なし）。"
+            "内容を確かめ、保存済みの場合はcommands: []とsaved: <保存先の絶対パス>を指定する"
+        )
+    source = _source(args)
+    if not pathlib.Path(input_file(args) or "").expanduser().is_absolute() and not source.exists():
+        source = _source(args, prior.get("plan_saves", {}).get(previous))
+    status, diagnostic = plans_save_evidence.status(evidence, source, local_only=True, check_cleanup=True)
+    if status != "local":
+        raise ValueError(
+            _save_error(key, status, diagnostic, evidence) + " 差や証拠を確認するまでは保存先と作業側を書き換えない。"
+            "保存済み計画を使うと確かめた場合はcommands: []とsaved: <保存先の絶対パス>を指定する"
+        )
+    return evidence
 
 
 def finish(
@@ -45,8 +193,8 @@ def finish(
     *,
     saved_state: str,
 ) -> str | None:
-    source = _source(args)
     try:
+        source = _source(args, state.get("plan_saves", {}).get(key))
         selection_file = record.get("selection_file")
         with (
             contextlib.nullcontext(None)
@@ -60,20 +208,42 @@ def finish(
         return _save_error(key, "unknown", str(error), evidence)
     if status != "local":
         return _save_error(key, status, diagnostic, evidence)
-    state.setdefault("plan_save_checks", {})[key] = {"state": saved_state, "destination": diagnostic, "retargeted": True}
+    state.setdefault("plan_save_checks", {})[key] = {
+        "state": saved_state,
+        "destination": diagnostic,
+        "retargeted": True,
+        "evidence": str(evidence),
+    }
     if key not in state["completed"]:
         state["completed"].append(key)
     lane_records.save(pathlib.Path(record["record_path"]), record)
     return None
 
 
+class SaveLaunch(NamedTuple):
+    environment: dict[str, str]
+    guard: pathlib.Path | None
+
+
 def prepare(
     record: dict[str, Any], state: dict[str, Any], key: str, argv: list[str]
-) -> tuple[bool, dict[str, str] | None, str | None]:
+) -> tuple[bool, SaveLaunch | None, str | None]:
     args = arguments(key, argv)
     if args is None:
+        attempt = state.get("plan_saves", {}).get(key)
+        if (
+            attempt
+            and attempt.get("argv") != argv
+            and key not in state["completed"]
+            and commit_arguments(key, argv) is not None
+        ):
+            return (
+                False,
+                None,
+                f"統合の{key}: 旧argvの保存試行と補完後の作業ファイルを照合できない。"
+                "保存先と証拠を確認し、保存する作業ファイルは絶対パスか作業先直下のファイル名で指定する",
+            )
         return False, None, None
-    source = _source(args)
     started = state.setdefault("plan_saves", {})
     folder = lane_records.integration_directory(record) / "plan-saves"
     folder.mkdir(parents=True, exist_ok=True)
@@ -81,6 +251,25 @@ def prepare(
     evidence = folder / f"{hashlib.sha256(identity.encode()).hexdigest()}.json"
     attempt = started.get(key)
     recorded = state.get("results", {}).get(key)
+    previous = None
+    if isinstance(attempt, dict) and attempt.get("argv") != argv and key not in state["completed"]:
+        if not _rejected_before_save(attempt, recorded, key):
+            return (
+                False,
+                None,
+                _save_error(
+                    key,
+                    "unknown",
+                    "旧argvでの保存の存否を確定できないため、別名で保存しない",
+                    pathlib.Path(attempt["evidence"]),
+                ),
+            )
+        previous = {"argv": attempt["argv"], "result": recorded}
+        attempt, recorded = None, None
+    try:
+        source = _source(args, attempt)
+    except next_action.ActionableError as error:
+        return False, None, f"統合の{key}: {error.message}"
     if attempt is not None or recorded is not None:
         if isinstance(attempt, dict) and attempt.get("argv") == argv:
             evidence = pathlib.Path(attempt["evidence"])
@@ -89,11 +278,40 @@ def prepare(
             return True, None, None
         if completed or (recorded and recorded.get("child_exit_code") == recorded.get("wrapper_exit_code") == 0):
             return True, None, finish(record, state, key, args, evidence, saved_state="local")
+        if not evidence.exists() and recorded and recorded.get("child_exit_code"):
+            code = recorded["child_exit_code"]
+            log = recorded.get("stderr_path") or recorded.get("record_path")
+            return (
+                False,
+                None,
+                (
+                    f"統合の{key}: 前回の保存コマンドが終了{code}で止まり、保存証拠がない（診断: {log}）。"
+                    "保存の存否を確定できません。保存済みの場合はcommands: []とsaved: <保存先の絶対パス>を指定し、"
+                    "Git統合後なら--amend-finalizationで再開する"
+                ),
+            )
+        if attempt and attempt.get("guarded_start") and not recorded and _missing(evidence):
+            if _missing(_guard_path(evidence)):
+                return False, _save_launch(evidence, guard=True), None
+            return False, None, _save_error(key, "unknown", "保存開始の記録はあるが保存証拠がない", evidence)
         status, destination = plans_save_evidence.status(evidence, source)
         if status == "synced":
             return True, None, finish(record, state, key, args, evidence, saved_state=status)
         if status != "absent":
             return False, None, _save_error(key, status, destination, evidence)
-    started[key] = {"argv": argv, "evidence": str(evidence)}
+    attempt = {**(attempt or {}), "argv": argv, "evidence": str(evidence)}
+    if not pathlib.Path(input_file(args) or "").expanduser().is_absolute():
+        attempt["source"] = str(source)
+    if previous is not None:
+        attempt.update(previous_rejection=previous, guarded_start=True)
+        state["results"].pop(key)
+    started[key] = attempt
     lane_records.save(pathlib.Path(record["record_path"]), record)
-    return False, {plans_save_evidence.ENV: str(evidence), plans_save_evidence.DEFER_CLEANUP_ENV: "1"}, None
+    return False, _save_launch(evidence, guard=previous is not None), None
+
+
+def _save_launch(evidence: pathlib.Path, *, guard: bool) -> SaveLaunch:
+    return SaveLaunch(
+        {plans_save_evidence.ENV: str(evidence), plans_save_evidence.DEFER_CLEANUP_ENV: "1"},
+        _guard_path(evidence) if guard else None,
+    )

@@ -21,7 +21,16 @@ from typing import Any, cast
 import pytest
 
 from agent_toolkit._atk.loop import runner, supervisor_records
-from agent_toolkit._common import display_time, plugin_environment, session_registry
+from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
+from agent_toolkit._common import (
+    agents_generation_index,
+    display_time,
+    plugin_environment,
+    runtime_environment,
+    service_distribution,
+    session_registry,
+    storage_locations,
+)
 
 
 class _Restarted(Exception):
@@ -192,16 +201,18 @@ def test_resendable_wake_only_retries_when_no_acceptance_or_unsettled_reservatio
     mark: str | None,
     expected: supervisor_records.WakeResult,
 ) -> None:
-    def delivery(_root: str, session: str, ident: str) -> str | None:
+    def delivery(_root: str, session: str, ident: str) -> dict[str, str] | None:
         assert (session, ident) == ("orch", "d-1")
         if mark == "unreachable":
             raise OSError("台帳を取得できない")
-        return mark
+        return {"mark": mark} if mark is not None else None
 
     result = subprocess.CompletedProcess([], 1, "", "配送区分: resendable")
     monkeypatch.setattr(runner.children, "atk", lambda *_args, **_kwargs: result)
     with runner.children.bind_agents_server(
-        runner.children.AgentsServer(ensure=lambda _: None, journal=lambda _: [], delivery=delivery, scope=lambda _: "test")
+        runner.children.AgentsServer(
+            ensure=lambda _: None, journal=lambda _: [], delivery=delivery, scope=lambda _: "test", backlog=lambda _r, _w: ()
+        )
     ):
         ops = runner.AgentsOperations(tmp_path)
         assert ops.send_wake("orch", "起こす", "d-1") == expected
@@ -277,6 +288,97 @@ def test_start_and_send_bring_back_a_service_that_ended_while_idle(
     assert operations.send("s", "起こす") == "reply_started"
 
 
+@pytest.mark.usefixtures("agents_server_isolation")
+def test_supervisor_queries_local_records_then_wakes_without_an_accepting_generation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """受付なしでも公開CLIのshowを通り、同じ点検の送信の入口が既存の起動処理を使う。 pyfltr: allow-comment"""
+    monkeypatch.setenv(storage_locations.STORAGE_ROOT_ENV, str(tmp_path / "state-fixture"))
+    fake = FakeOps(tmp_path)
+    supervisor, orchestrator = _started(tmp_path, fake)
+    session_registry.publish(
+        orchestrator,
+        state=session_registry.PublicationState.RESULT_COMPLETED,
+        engine="claude",
+        cwd=str(tmp_path),
+        turn_seq=1,
+    )
+    fake.end("worker")
+    ops = runner.AgentsOperations(tmp_path)
+    ops.supervisor_id = supervisor.supervisor_id
+    monkeypatch.setattr(fake, "info", ops.info)
+    monkeypatch.setattr(fake, "send_wake", ops.send_wake)
+    directory = service_distribution.normal_namespace(runtime_environment.CallerContext(os.environ, tmp_path))
+    calls = []
+    started = False
+
+    def ensure(_session_id: str) -> None:
+        nonlocal started
+        calls.append("ensure")
+        assert agents_generation_index.current_generation(directory) is None
+        started = True
+
+    def child(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(args[1])
+        if args[1] == "show":
+            assert agents_generation_index.current_generation(directory) is None
+            result = subprocess.run(
+                runner.children.argv(args), cwd=tmp_path, capture_output=True, encoding="utf-8", timeout=20, check=False
+            )
+            assert result.returncode == 0, result.stderr
+            assert json.loads(result.stdout)["status"] == "completed"
+            return result
+        assert args[1] == "send-message" and started
+        request = json.loads(pathlib.Path(args[-1]).read_text(encoding="utf-8"))
+        assert request["session_id"] == orchestrator and "worker" in request["prompt"]
+        return subprocess.CompletedProcess(args, 0, '{"delivery":"reply_started"}', "")
+
+    monkeypatch.setattr(runner.children, "atk", child)
+    monkeypatch.setattr(runner.children, "ensure_service", ensure)
+    assert supervisor.step(NOW + 5, "gen-1") == "continue"
+    assert calls == ["show", "ensure", "send-message"]
+    assert not supervisor.state.failure_streaks
+
+
+@pytest.mark.parametrize("stop_early", [False, True])
+def test_supervisor_stays_running_or_stops_on_request_while_foreign_acceptance_is_held(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stop_early: bool
+) -> None:
+    fake = _FakeSupervisor([])
+    directory = tmp_path / "loop"
+    directory.mkdir()
+    monkeypatch.setattr(runner.sv, "Supervisor", lambda *args, **kwargs: fake)
+    monkeypatch.setattr(runner.children, "pin_service_scope", lambda _scope: None)
+    monkeypatch.setattr(runner.signal, "signal", lambda *_args: None)
+    monkeypatch.setattr(runner, "_CHECK_SECONDS", 4)
+    now = 0.0
+    checks = []
+
+    def ensure(_session_id: str) -> None:
+        checks.append(now)
+        if now < 8:
+            raise service_distribution.AcceptanceOutsideNamespace("生存する別受付")
+        (directory / "stop.json").write_text("{}", encoding="utf-8")
+
+    def sleep(seconds: float) -> None:
+        nonlocal now
+        now += seconds
+        if stop_early:
+            (directory / "stop.json").write_text("{}", encoding="utf-8")
+
+    def step(*_args: object) -> str:
+        return "stop"
+
+    monkeypatch.setattr(fake, "step", step)
+    monkeypatch.setattr(runner.leases, "reconcile", lambda *_args: None)
+    monkeypatch.setattr(runner.children, "ensure_service", ensure)
+    monkeypatch.setattr(runner.time, "monotonic", lambda: now)
+    monkeypatch.setattr(runner.time, "sleep", sleep)
+    assert runner._Loop(directory, launched_code=True).run() == (0, None)  # pylint: disable=protected-access
+    assert checks == ([0] if stop_early else [0, 4, 8])
+    assert capsys.readouterr().out.count("受付を利用できないため、起動できるまで待つ") == 1
+
+
 def test_a_service_that_cannot_start_is_a_failed_query(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def ensure_service(_session_id: str) -> None:
         raise RuntimeError("管理サービスの起動に失敗: exit=1")
@@ -333,6 +435,7 @@ def _loop(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> runner._Lo
     loop.directory = tmp_path
     loop.supervisor = cast(Any, types.SimpleNamespace(supervisor_id="sup"))
     loop.waiter = cast(Any, types.SimpleNamespace(close=lambda: None))
+    loop.host_waiter = cast(Any, types.SimpleNamespace(close=lambda: None))
     loop.stopping = False
     loop.stop_signal = None
     loop.launched_code = False
@@ -371,14 +474,24 @@ def test_long_service_wait_is_announced_until_it_ends(
 def test_ctrl_c_during_service_wait_reports_the_wait_and_returns_130(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    register = signal.signal
+    prior_int = signal.getsignal(signal.SIGINT)
+    prior_term = signal.getsignal(signal.SIGTERM)
+    assert prior_int is not None and prior_term is not None
     loop = _loop(tmp_path, monkeypatch)
+    monkeypatch.setattr(runner.signal, "signal", register)
 
     def ensure_service(_supervisor_id: str) -> None:
-        raise KeyboardInterrupt
+        signal.raise_signal(signal.SIGINT)
 
     monkeypatch.setattr(runner.children, "ensure_service", ensure_service)
 
-    assert loop.run() == (130, None)
+    try:
+        register(signal.SIGINT, signal.default_int_handler)
+        assert loop.run() == (130, None)
+    finally:
+        register(signal.SIGINT, prior_int)
+        register(signal.SIGTERM, prior_term)
     lines = capsys.readouterr().out.splitlines()
     assert lines[-1].startswith("管理サービスの起動待ちを中断した（") and lines[-1].endswith("秒経過）")
 
@@ -519,8 +632,8 @@ def _run_loop(
     supervisor = _FakeSupervisor(actions)
 
     class Waiter:
-        def __init__(self, path: pathlib.Path) -> None:
-            del path
+        def __init__(self, path: pathlib.Path, *, status_host: str | None = None, retry_absent: bool = True) -> None:
+            del path, status_host, retry_absent
 
         def close(self) -> None:
             pass

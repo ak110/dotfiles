@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import json
 import pathlib
+import sys
 from typing import Any
 
 import pytest
 
-from agent_toolkit._atk import lane_integration_input
-from agent_toolkit._testing import git_repository
+from agent_toolkit._atk import lane_integration_steps
+from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import (
     _integration_args,
     _integration_selection,
@@ -126,15 +127,15 @@ def test_check_only_passes_and_integrate_accepts_same_input(
     assert result["project_verification"] == [["python", "check.py", target]]
     _unchanged(repo, record, before)
 
-    run = lane_integration_input.integration_command
+    run = lane_integration_steps.integration_command
 
     def finalization(*args: Any, **kwargs: Any) -> None:
         if args[2].startswith("wis:"):
             return
         run(*args, **kwargs)
 
-    monkeypatch.setattr(lane_integration_input, "integration_command", finalization)
-    monkeypatch.setattr(lane_integration_input, "project_verification", lambda *_: [])
+    monkeypatch.setattr(lane_integration_steps, "integration_command", finalization)
+    monkeypatch.setattr(lane_integration_steps, "project_verification", lambda *_: [])
     rc, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
     assert rc == 0 and result["phase"] == "finalized", stderr
 
@@ -152,7 +153,7 @@ def test_check_only_and_integrate_accept_transition_with_finalization_references
     rc, result, stderr = _check(capsys, record, repo, manifest, head)
 
     assert rc == 0 and result["passed"], stderr
-    run = lane_integration_input.integration_command
+    run = lane_integration_steps.integration_command
     finalized: list[list[str]] = []
 
     def finalization(*args: Any, **kwargs: Any) -> None:
@@ -161,8 +162,8 @@ def test_check_only_and_integrate_accept_transition_with_finalization_references
             return
         run(*args, **kwargs)
 
-    monkeypatch.setattr(lane_integration_input, "integration_command", finalization)
-    monkeypatch.setattr(lane_integration_input, "project_verification", lambda *_: [])
+    monkeypatch.setattr(lane_integration_steps, "integration_command", finalization)
+    monkeypatch.setattr(lane_integration_steps, "project_verification", lambda *_: [])
     rc, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
     assert rc == 0 and result["phase"] == "finalized", stderr
     assert finalized and not any("{{" in value for value in finalized[0])
@@ -292,3 +293,106 @@ def _saved_integration(record: dict[str, Any]) -> Any:
 
 def _unchanged_saved(repo: pathlib.Path, record: dict[str, Any], before: tuple[str, str]) -> None:
     assert (git_repository.git_output(repo, "rev-parse", "HEAD"), json.dumps(_saved_integration(record))) == before
+
+
+def test_explicit_saved_plan_requires_local_commit(tmp_path, monkeypatch, capsys) -> None:
+    repo, record, worktree, manifest = _prepare(tmp_path, monkeypatch, capsys)
+    notes = git_repository.init_repository(tmp_path / "notes", commit_message="WIを保存")
+    plan = notes / "plans" / "2026" / "10" / "23-0000_計画.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("# 計画\n", encoding="utf-8")
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    data["plans"] = [{"name": plan.name, "commands": [], "saved": str(plan)}]
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    head = _commit(worktree, "feat: 実装")
+    before = git_repository.git_output(repo, "rev-parse", "HEAD"), json.dumps(record.get("integration"))
+    for args in ((), ("--check-only",)):
+        rc, _, error = _invoke(capsys, *_integration_args(record, repo, manifest, head), *args)
+        assert rc == 2 and "ローカルcommit" in error
+        _unchanged(repo, record, before)
+    git_repository.commit_all(notes, "計画を保存")
+    assert _check(capsys, record, repo, manifest, head)[0] == 0
+
+
+def test_local_saved_plan_accepts_clean_crlf_checkout(tmp_path, monkeypatch, capsys) -> None:
+    repo, record, worktree, manifest = _prepare(tmp_path, monkeypatch, capsys)
+    notes = git_repository.init_repository(tmp_path / "notes", commit_message="WIを保存")
+    git_repository.run_git(notes, "config", "core.autocrlf", "true")
+    relative = pathlib.Path("plans/2026/10/23-0000_計画.md")
+    plan = notes / relative
+    plan.parent.mkdir(parents=True)
+    plan.write_bytes(b"# plan\r\n")
+    git_repository.commit_all(notes, "計画を保存")
+    assert git_repository.git_output(notes, "status", "--porcelain") == ""
+    assert plan.read_bytes() == b"# plan\r\n"
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    data["plans"] = [{"name": plan.name, "commands": [], "saved": str(plan)}]
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    head = _commit(worktree, "feat: 実装")
+    code, _, error = _check(capsys, record, repo, manifest, head)
+    assert code == 0, error
+    plan.write_bytes(b"# changed\r\n")
+    code, _, error = _check(capsys, record, repo, manifest, head)
+    assert code == 2 and "ローカルcommit" in error
+
+
+@pytest.mark.parametrize("form", ["absolute", "filename", "dated"])
+def test_plan_path_checked_before_git_and_valid_input_finalizes(tmp_path, monkeypatch, capsys, form: str) -> None:
+    repo, selected, record = _create(tmp_path, monkeypatch, capsys)
+    _integration_selection(selected, monkeypatch, repo)
+    notes = git_repository.init_repository(tmp_path / "notes", commit_message="最終化前")
+    root = tmp_path / "claude" / "plans"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root.parent))
+    name = "23-0000_計画.md"
+    plan = (root / "2026" / "10" if form == "dated" else root) / name
+    invalid = root / "group" / "23-0001_複製.md"
+    for path in (plan, invalid):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# 計画\n", encoding="utf-8")
+        path.with_suffix(".exec-review.tsv").write_text("付属物\n", encoding="utf-8")
+    (root / name).with_suffix(".created.json").write_text('{"date":"2026-10-23"}', encoding="utf-8")
+    files = [plan, invalid, plan.with_suffix(".exec-review.tsv"), invalid.with_suffix(".exec-review.tsv"), selected]
+    contents = [path.read_bytes() for path in files]
+    tracking = wi_entry_files.entry_path(notes, _WI, state="processing")
+    wi = tracking.read_bytes()
+    manifest = tmp_path / "integration.json"
+    head = _commit(pathlib.Path(record["worktree"]), f"実装\n\nWI: {_WI}")
+    prefix = [sys.executable, "-m", "agent_toolkit.atk"]
+    initial = str(invalid if form == "absolute" else invalid.relative_to(root))
+    save = [*prefix, "plans", "commit"]
+    if form == "filename":
+        save.extend(["--skip-pu", initial])
+    elif form == "dated":
+        save.extend(["--skip-push", "--", initial])
+    else:
+        save.extend(["--skip-push", initial])
+    adopt = [*prefix, "wi", "adopt", _WI, "--target-repo", str(repo), "--note=検収"]
+    data = {"plans": [{"name": name, "commands": [save]}], "wis": [{"name": _WI, "commands": [adopt]}]}
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    args = _integration_args(record, repo, manifest, head)
+    target_before = git_repository.git_output(repo, "rev-parse", "HEAD")
+    notes_before = git_repository.git_output(notes, "rev-parse", "HEAD")
+    record_path = pathlib.Path(record["record_path"])
+    record_before = record_path.read_bytes()
+    check, _, check_error = _invoke(capsys, *args, "--check-only")
+    execute, _, execute_error = _invoke(capsys, *args)
+    assert (check, execute) == (2, 2)
+    assert check_error == execute_error and f"plans:{name}:0" in execute_error
+    assert repr(initial) in execute_error and "作業先直下" in execute_error
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == target_before
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") == notes_before
+    assert [path.read_bytes() for path in files] == contents
+    assert tracking.read_bytes() == wi and record_path.read_bytes() == record_before
+
+    save[-1] = name if form == "filename" else str(plan)
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    assert _check(capsys, record, repo, manifest, head)[0] == 0
+    code, result, stderr = _invoke(capsys, *args)
+    assert (code, result.get("phase")) == (0, "finalized"), stderr
+    saved = notes / "plans" / "2026" / "10" / name
+    assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
+    assert git_repository.git_output(notes, "rev-parse", "HEAD") != notes_before
+    assert saved.read_bytes() == contents[0]
+    assert saved.with_suffix(".exec-review.tsv").read_bytes() == contents[2]
+    assert not plan.exists()
+    assert wi_entry_files.entry_path(notes, _WI, state="adopted").is_file()

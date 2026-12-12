@@ -774,3 +774,11 @@ def test_invalid_index_drops_deleted_record_even_when_no_records_remain(tmp_path
     assert draft_review_rounds.collect([log.path], index=index) == draft_review_rounds.collect([log.path])
     assert json.loads(index.read_text(encoding="utf-8"))["entries"] == {}
     assert not temporary.exists()
+
+
+def test_classification_with_a_leading_phrase_counts_by_its_value() -> None:
+    fields = {"区分": "前回から残存\n補足の文の後に修正に起因\n区分を書き忘れた", "未解決指摘": "3"}
+
+    counts = draft_review_rounds._classifications(fields, draft_review_rounds.CLASSIFICATIONS)
+
+    assert counts == {"前回から残存": 1, "修正に起因": 1, "区分なし": 1}

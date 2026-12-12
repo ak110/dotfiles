@@ -1,7 +1,7 @@
 {{- $hostname := lower .chezmoi.hostname -}}
 {{- /*
   接続先（.ssh_rule.targets）ごとのOSとユーザー名と、規範を配る接続元（.ssh_rule.sources）は.chezmoidata.tomlが定める
-  接続元には自分以外の全ての接続先を並べ、接続元でないホストでは出力が空になり、chezmoiは配布先にファイルを作らない
+  接続元には自分以外のすべての接続先を並べ、接続元でないホストでは出力が空になり、chezmoiは配布先にファイルを作らない
 */ -}}
 {{- if has $hostname .ssh_rule.sources -}}
 {{- $peers := list -}}
@@ -13,7 +13,7 @@
 {{- $hasStheno := has "stheno" $peers -}}
 # ssh-peer-hosts.local.md: 私用ホストへの接続
 
-このホストから私用ホストへsshで接続し、別OSで調査や認可済みの操作を進める時に使う。
+このホストから私用ホストへsshで接続し、別OSで調査や認可済みの操作を進めるときに使う。
 ユーザーの手を借りずに別OSでの検証やホストごとの操作を済ませ、接続先の既存の作業ツリーを変えないためである。
 各ホストでの結果は、そのホストの環境の結果として記録する。
 
@@ -30,7 +30,7 @@ sthenoでは次を守る。
 
 - 接続先の中で完結する読み取り（`git status`、`git log`、ログや設定の確認など）は `ssh ms@stheno` で行う。
   既定シェルはcmd.exeで、UACにより昇格している。
-  PowerShellで読み取る時は、命令をUTF-16LEのバイト列からBase64へ変換し、`powershell -NoProfile -NonInteractive -EncodedCommand <Base64>` で渡すか、`ssh-unelevated ms@stheno <PowerShellスクリプトのファイル>` を使う。
+  PowerShellで読み取るときは、命令をUTF-16LEのバイト列からBase64へ変換し、`powershell -NoProfile -NonInteractive -EncodedCommand <Base64>` で渡すか、`ssh-unelevated ms@stheno <PowerShellスクリプトのファイル>` を使う。
   `-Command "…"` では、PowerShellに届く前にcmd.exeが引用符を解釈し、`%…%` を環境変数として展開する。
   `-EncodedCommand` の命令の先頭で `$ProgressPreference='SilentlyContinue'` を設定すると、進捗表示が標準エラーにCLIXMLで出るのを防げる。
 - `update-dotfiles`、`codex`、`claude`、`uv`、ファイルの作成など状態を書く操作は、`ssh-unelevated ms@stheno <PowerShellスクリプトのファイル>` で非昇格の権限で行う。
@@ -69,12 +69,17 @@ sthenoでは次を守る。
 
 - 接続先へ接続できない場合や、そこでの操作が失敗した場合は、そのホストの分を実施済みとしない。
   行えなかった操作と理由を残作業として報告し、他の環境向けの案内の対象にも含める。
-- `process-wi`の`agent-toolkit:process-wi/references/publishing.md`の「到達可能かつ認可済みの設定・移行はエージェントが実施する」について、接続先と現在のホストでの手作業と公開後の確認は、以下の制限の範囲で認可済みとする。
+- 接続先と現在のホストでの手作業と公開後の確認は、以下の制限の範囲で認可済みとする。
+  実施と案内は`agent-toolkit:process-wi/SKILL.md`「公開担当の手順」の手順3に従う。
+  環境別の実施結果を伝える案内UWIと、ユーザーに残る操作を依頼する個別UWIは同手順で区別する。
 - 対話的なログインや資格情報の入力など、ユーザーしか行えない操作は除く。
 - 取り消しの難しい操作の確認など、共通規範が操作の種類ごとに求める事前確認は、この認可では省かず共通規範のとおり扱う。
 - sthenoとeuryaleの`~/dotfiles`はdevelopに追従する。
   developへのpushとCIの成功の後に`update-dotfiles`で取り込めるため、修正の効果はmasterへのリリースを待たずにこの反映の後に確かめる。
   この反映はdotfilesの公開工程の一部で、本節の手作業には含めない。
-- 同節の案内UWIに、必要な環境のうち、エージェントが実施できる私用ホストの分を含めない。
-  仕事環境など到達できない環境の分や、ユーザーにしか行えない分は、これまでどおり案内する。
+  候補の検収・反映・再開は`docs/development/operations-services.md`「公開単位ごとの反映と稼働中のバージョンの確認」に従う。
+{{- if has $hostname .host_roles.ssh_peers }}
+  この接続元からの反映の認可は`myprojects.md`「dotfilesの公開後の利用環境への反映」を参照する。
+{{- end }}
+  接続規範や`remote_hosts`だけを反映の認可の根拠にしない。
 {{- end }}

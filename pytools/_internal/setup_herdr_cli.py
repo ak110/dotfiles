@@ -98,7 +98,7 @@ def run(client: httpx.Client | None = None) -> post_apply_outcome.PostApplyOutco
 def _curl_env_overrides() -> collections.abc.Generator[dict[str, str] | None]:
     """Windowsで失効確認先の不達を許すcurl設定を用意し、子プロセスへ渡す環境上書きを返す。
 
-    curlは`-q`が無いと最初に`CURL_HOME`配下の`.curlrc`を読む。公式インストーラーに加えて
+    curlは`-q`がないと最初に`CURL_HOME`配下の`.curlrc`を読む。公式インストーラーに加えて
     `herdr update`自身もmanifestと配布物の取得で`-q`を付けずに`curl`を起動するため、
     分岐ごとに用意せずステップ全体の子プロセスへ同じ設定を渡す。
     一時ディレクトリは終了時（例外の送出時を含む）に除去し、親プロセスの環境は変えない。

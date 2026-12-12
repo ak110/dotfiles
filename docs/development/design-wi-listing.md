@@ -22,9 +22,9 @@ WI画面で着手できない理由は`atk wi list`と同じ条件で判定す�
 
 ## 一覧出力
 
-`atk wi list`は`AI_AGENT`、`CODEX_CI`、`CLAUDECODE`、`CURSOR_AGENT`のいずれかが設定されたエージェント環境ではオプション指定が無い場合にJSON Linesを出力する。
+`atk wi list`は`AI_AGENT`、`CODEX_CI`、`CLAUDECODE`、`CURSOR_AGENT`のいずれかが設定されたエージェント環境ではオプション指定がない場合にJSON Linesを出力する。
 旧名の`--json`は単一のJSON配列と誤読されたため`--jsonl`へ改名し、旧名が新名の省略形として受理され続けないよう`list`だけ省略形の解釈を無効にする。
-オプション指定が無い場合の出力形式を変えるこの規則は`list`だけに適用し、`show`、状態遷移および編集CLIの既存テキスト出力は変更しない。
+オプション指定がない場合の出力形式を変えるこの規則は`list`だけに適用し、`show`、状態遷移および編集CLIの既存テキスト出力は変更しない。
 
 テキスト表示の`target_repo`と要約はstdoutがTTYである場合だけ端末幅に応じて短縮する。
 パイプやリダイレクトなど非TTYのテキスト表示では全文を保持し、機械取得で本文の手掛かりを失わせない。
@@ -37,7 +37,7 @@ WI画面で着手できない理由は`atk wi list`と同じ条件で判定す�
 `--uwi`は正式なファイル名で繰り返し指定できる。
 新着AWIを待つには、`atk wi list --target-repo ID --snapshot-output PATH`で開始時集合をJSONファイルへ保存する。
 `atk wi wait --new-since PATH --target-repo ID --timeout SECONDS`に同じファイルとリポジトリを指定すると、
-開始時集合に無いAWIのうち、inboxまたはprocessingのものを検知する。
+開始時集合にないAWIのうち、inboxまたはprocessingのものを検知する。
 holdは検知しない。
 依存関係や実装の前提を照合して着手可能かを決めるのは選定側で、この待機では判定しない。
 両条件を指定した場合は、どちらか一方で終了する。

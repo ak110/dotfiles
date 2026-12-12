@@ -1,4 +1,4 @@
-"""`atk agents wait`の全ての終了コードと、`--help`へ載せるその意味。  pyfltr: allow-comment"""
+"""`atk agents wait`のすべての終了コードと、`--help`へ載せるその意味。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -36,4 +36,4 @@ _MEANINGS: dict[WaitExit, str] = {
 
 def help_section() -> str:
     lines = (f"  {code.value:>2}  {_MEANINGS[code]}" for code in WaitExit)
-    return "終了コード（2以外の失敗は標準エラーに理由と次の操作を書く）:\n" + "\n".join(lines)
+    return "終了コード:\n" + "\n".join(lines)

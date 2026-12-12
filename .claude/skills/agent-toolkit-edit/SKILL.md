@@ -10,7 +10,7 @@ description: >
 # agent-toolkit（Agent Plugins・Claude Code・Codex・Antigravity）
 
 配布するプラグインを編集する担当が、生成物・配布・hook・役割の規約を外さずに変更し、配布先のユーザー環境へ検証済みのプラグインを届けられるようにする。
-エージェント向け文書の改訂に共通する手順（既存の方針との照合、規範を削除・縮小する時の消失確認など）は`.claude/skills/edit-dotfiles-norms/SKILL.md`が扱う。
+エージェント向け文書の改訂に共通する手順（既存の方針との照合、規範を削除・縮小するときの消失確認など）は`.claude/skills/edit-dotfiles-norms/SKILL.md`が扱う。
 
 ## 作業と資料
 
@@ -28,7 +28,7 @@ description: >
 | サブエージェント定義と役割文書（`<役割名>.parent.md`、`<役割名>.subagent.md`）か、それらが関わる手順を作る・改める | 本書「役割の宣言と接続」。コンテキスト境界の判断は`agent-toolkit:atk-mode/references/agent-documents.md` |
 | 配布するプラグインの文書、スキル、役割の契約を編集する、機構や外部インターフェースの変更に伴う文書と生成物の追随先を確定する、観測に基づく技術的条文と監査記録を扱う | 本書「付帯作業の扱い」以降の対象の節 |
 | 読込表の行を書く・直す | `agent-basics:agent-document-standards/SKILL.md`「読込表」 |
-| WI処理の工程や運用を担うスキル、`agent-toolkit/skills/delegate/roles/`の`<役割名>.subagent.md`、`atk wi`の実装、`agent-toolkit/agent_toolkit/_atk/run_skill.py`、`agent-toolkit/agent_toolkit/_atk/orchestrator.py`を編集する | `agent-toolkit:atk-mode/references/workflow-overview.md`を読む。ユーザーの判断、操作、観測結果が変わる時だけ、対応する`docs/guide/`の節も読む |
+| WI処理の工程や運用を担うスキル、`agent-toolkit/skills/delegate/roles/`の`<役割名>.subagent.md`、`atk wi`の実装、`agent-toolkit/agent_toolkit/_atk/run_skill.py`、`agent-toolkit/agent_toolkit/_atk/orchestrator.py`を編集する | `agent-toolkit:atk-mode/references/workflow-overview.md`を読む。ユーザーの判断、操作、観測結果が変わるときだけ、対応する`docs/guide/`の節も読む |
 | process-loop（`atk wi process-loop`）を変える | `docs/development/design-process-loop-llm-orchestrator.md`「判断とコードの分担」に照らし、オーケストレーターの判断をコードへ置き換える局所修正を避ける。ユーザーが決めた目的と制約は`docs/development/concepts-process-loop.md` |
 | スキル（`SKILL.md`、`references/`）を新設・編集する | `agent-basics:agent-document-standards/references/agent-skills.md` |
 | `.ps1`、`.ps1.tmpl`、`.psm1`、`.psd1`を編集する | `agent-basics:coding-standards/references/powershell.md` |
@@ -53,7 +53,7 @@ description: >
 - `agent-basics/`: 成果物の品質のスキルを独立して配るプラグインのroot。
   toolkitからbasicsへの一方向の依存とする。
 - `agent-toolkit/skills/`: エージェントへ届ける規範の原本の置き場所。
-  入口`agent-toolkit/skills/atk-mode/SKILL.md`に全ての作業に当てはまる原則・方針・用語と場面ごとのスキルの地図を置く。
+  入口`agent-toolkit/skills/atk-mode/SKILL.md`にすべての作業に当てはまる原則・方針・用語と場面ごとのスキルの地図を置く。
   場面ごとのスキル（`delegate`、`process-wi`など）の`SKILL.md`に手順を、各スキルの`references/`に形式の定義を、`delegate/roles/`に役割文書を置く。
   メインはSessionStartのhookの案内（OpenCodeは設定の`instructions`の案内）で入口を起動し、委譲先は`agents_server`が`agent-toolkit/skills/delegate/references/subagent.md`から組み立てた起動の本文で受け取る。
   置き場所と各起動区分への配送は`agent-toolkit:atk-mode/references/agent-documents.md`「置き場所と配送」にある。
@@ -62,7 +62,7 @@ description: >
 
 参照の方向は「dotfilesリポジトリ → プラグイン」を許す。
 `pytools/`は同じリポジトリのagent-toolkitをeditableで導入して解決するため、`_`で始まるサブパッケージもimportしてよい。
-プライベートなモジュールを移す・改名する時は、同じ変更で`pytools/`のimportもそろえる。
+プライベートなモジュールを移す・改名するときは、同じ変更で`pytools/`のimportもそろえる。
 特定のツール、データ、命名、CI、運用の形態を前提とする内容はプロジェクトの側に置き、固有の要素を同種の別の要素へ置き換えても判定基準、工程の順、終了条件が成り立つ汎用の内容だけを配布物に入れる。
 記述の置き場所は、読み込まれる時点と成立に必要な前提から`agent-basics:agent-document-standards/SKILL.md`「置き場所の選定」で決める。
 
@@ -90,31 +90,37 @@ agent-basicsは分野やプロジェクトの種類も限らずに配る汎用�
 
 ## 運用上の不変条件
 
-`_agents_server`、 `_hooks`、 `_atk`、起動・配布処理を変える時は、機構や検査を足す前に不要な処理・重複・負荷を削る案を比べる。
-次の条件を設計と実装で守り、検査・実装の所在は `.claude/skills/agent-toolkit-edit/references/operational-invariants.md` で確かめる。
+`_agents_server`、`_hooks`、`_atk`、起動・配布処理を変えるときは、機構や検査を足す前に不要な処理・重複・負荷を削る案を比べる。
+次の条件を設計と実装で守る。
+検査・実装の所在は `.claude/skills/agent-toolkit-edit/references/operational-invariants.md` で確かめる。
 
-- キャッシュ・一時物・可変状態は配布root外にし、例外では配布物の照合と複製の両方から除いて生成・更新・欠落による再接続と照合の退行を検査する。
-  `initialize` とツール発見はサービスの準備待ちから分け、実行用Managerや余分なリースを作らず即答する。
-  再接続では旧世代を起こさず、新世代の受付を保つ。
-  stdoutのパイプが閉塞してもSIGTERMで終了コードを保って終了し、発見用の子を回収する。
-  担当の交代後も前任の子を交代記録から引き継ぎ、再試行による上書きや破損記録は無視して続ける。
-  外部同期の失敗は隔離し、ローカル移行・MCP起動・通常操作を続ける。
-- 遮断は実害のある安全・認可・整合性・公開契約の境界に限り、ホストや経路の違いで補助の観測記録（読取記録など）が欠ければ警告か許可で続ける。
-  権限の判定は操作を受理する主体（実行基盤、サービス、ホスト）が持ち続ける。
-  取り消しの難しい外部操作に必要な認可を確かめられない時は、その操作だけを見送り、安全な代替の作業は続ける（観測記録の欠損とは別の扱いである）。
-  遮断を変える時は統合hookの一覧と不変条件のテストをそろえ、妥当性と解消手段を検収する。
-  短い静的検査は重い共有待機枠の外で行う。
-- 高頻度hookの通常パスは重い依存（設定移行・WI・ネットワークを含む）を遅延importし、読込予算と非読込制約を守る。
-  常駐状態・通知は全件走査や再計算を避け、差分と変更時・周期確認を分ける。
-  ランチャーは使い捨てキャッシュでなく専用キャッシュを再利用し、常駐はアイドル終了を備え、常駐の必要がない操作はCLIにする。
-- 一時領域・worktree・キャッシュ・複製・状態を変えるなら、保存先・保持上限・回収主体を同時に決め、所有終了や更新後の自動回収へ接続する。
-  調査用ログとプローブは通常パスから撤去する。
-- hookは通常時の案内を初回か状態変化時だけにし、通知本文は出力上限と共通 `output_budget` を通す。
-  異常のない発火は最小限にし、機械向けの `atk` 出力は次の判断に使う行だけを出す。
+- **配布物と世代管理**:
+  - キャッシュ・一時物・可変状態は配布root外へ置く。
+    例外では配布物の照合と複製の両方から除き、生成・更新・欠落による再接続と照合の退行を検査する。
+  - `initialize`とツール発見はサービスの準備待ちから分け、実行用Managerや余分なリースを作らず即答する。
+  - 再接続では旧世代を起こさず、新世代の受付を保つ。
+  - stdoutのパイプが閉塞してもSIGTERMで終了コードを保って終了し、発見用の子を回収する。
+  - 担当交代後も前任の子を交代記録から引き継ぎ、再試行による上書きや破損記録は無視して続ける。
+  - 外部同期の失敗は隔離し、ローカル移行・MCP起動・通常操作を続ける。
+- **遮断と認可**:
+  - 遮断は実害のある安全・認可・整合性・公開契約の境界に限る。
+    ホストや経路の違いで補助の観測記録（読取記録など）が欠けた場合は、警告か許可で続ける。
+  - 権限の判定は操作を受理する主体（実行基盤、サービス、ホスト）が持ち続ける。
+  - 取り消しの難しい外部操作に必要な認可を確かめられないときは、その操作だけを見送り、安全な代替作業は続ける（観測記録の欠損とは別扱い）。
+  - 遮断を変えるときは統合hookの一覧と不変条件のテストをそろえ、妥当性と解消手段を検収する。
+  - 短い静的検査は重い共有待機枠の外で行う。
+- **性能・常駐・回収**:
+  - 高頻度hookの通常パスは重い依存（設定移行・WI・ネットワークを含む）を遅延importし、読込予算と非読込制約を守る。
+  - 常駐状態・通知は全件走査や再計算を避け、差分と変更時・周期確認を分ける。
+  - ランチャーは使い捨てキャッシュでなく専用キャッシュを再利用し、常駐はアイドル終了を備え、常駐不要な操作はCLIにする。
+  - 一時領域・worktree・キャッシュ・複製・状態を変えるなら、保存先・保持上限・回収主体を同時に決め、所有終了や更新後の自動回収へ接続する。
+    調査用ログとプローブは通常パスから撤去する。
+  - hookの通常案内は初回か状態変化時だけにし、通知本文は出力上限と共通`output_budget`を通す。
+    異常のない発火は最小限にし、機械向けの`atk`出力は次の判断に使う行だけを出す。
 
 ## 確認判断の比較
 
-対象の条文を変えた時だけ手動で固定課題を変更前後に実行し、過去の是正が反転しないか検収する。
+対象の条文を変えたときだけ手動で固定課題を変更前後に実行し、過去の是正が反転しないか検収する。
 対象条文と課題は `.claude/skills/agent-toolkit-edit/references/confirmation-eval-set.md` の表で選ぶ。
 
 1. 対象worktreeの `atk info` でplugin rootを確かめ、 `atk run-script multi-turn-trials -- --list` で課題を取得する。
@@ -124,7 +130,7 @@ agent-basicsは分野やプロジェクトの種類も限らずに配る汎用�
    全試行の条件、文書版、実モデルと設定、結果・根拠・指標を課題ごとの `private/comparisons.jsonl` に残し、合成例を区別する。
 3. 反転・悪化があれば原因と必要な本文の修正を確かめて比べ直し、採否を決める。
    全対話、提出物、採点出力はmanaged-tempへ保存し、要約から参照できるようにする。
-   課題に無い話題と、条文を変えない資料の未読・適用の誤りまで検出したとは扱わず、課題ごとに判断と採点・反転や悪化の理由・採否・記録先を返す。
+   課題にない話題と、条文を変えない資料の未読・適用の誤りまで検出したとは扱わず、課題ごとに判断と採点・反転や悪化の理由・採否・記録先を返す。
 
 ## 付帯作業の扱い
 
@@ -136,18 +142,18 @@ agent-basicsは分野やプロジェクトの種類も限らずに配る汎用�
 
 ## スキルとサブエージェントの編集
 
-- 実行レビューの契約を変える時は、`agent-toolkit:atk-mode`の作業`process-wi`の側と、`agent-toolkit:write-plan/SKILL.md`でメインが委譲元になる側の両方を同じ変更で直す（両系統は別々に実装されている）。
+- 実行レビューの契約を変えるときは、`agent-toolkit:atk-mode`の作業`process-wi`の側と、`agent-toolkit:write-plan/SKILL.md`でメインが委譲元になる側の両方を同じ変更で直す（両系統は別々に実装されている）。
 - process-wiのモード固有の資料は、共通の契約を参照して読み替えを定義する。
   共通の側の工程はモード固有の資料に依存させず、起動時に引数に合う資料を選ぶ。
 
 ## 同期先ドキュメント
 
-- engineを足す時は、委譲先と対話のホストのそれぞれへの導入の要否を判断し、採った配布範囲と導入を見送った理由を構成・設計の記録に残す。
-- 複数のファイルにまたがる機構や委譲の構造を新設・変更する時は、`docs/development/design.md`の索引から主題の本文を選び、目的、構造を選んだ理由、知識の境界、却下した代替案を追記・更新する（努力目標。後の変更で設計の判断を見直せるようにするため）。
+- engineを足すときは、委譲先と対話のホストのそれぞれへの導入の要否を判断し、採った配布範囲と導入を見送った理由を構成・設計の記録に残す。
+- 複数のファイルにまたがる機構や委譲の構造を新設・変更するときは、`docs/development/design.md`の索引から主題の本文を選び、目的、構造を選んだ理由、知識の境界、却下した代替案を追記・更新する（努力目標。後の変更で設計の判断を見直せるようにするため）。
   新しい主題は主題別のファイルを作って索引の表へ行を足し、詳細の見出しと機構の解説は主題別のファイルに置く。
 - `agent-toolkit/skills/atk-mode/references/workflow-overview.md`は、エージェントの作業工程の契約を定める。
-  ユーザーの運用形態、WIの登録方法、回答の操作が変わる時は、`docs/guide/claude-code-workflows.md`「推奨ワークフロー」も同じ変更でそろえる。
-- `docs/guide/claude-code-models.md`「設定確認」は、ユーザーが実行する確認のコマンド、期待する結果、復旧の手順が変わる時に直す。
+  ユーザーの運用形態、WIの登録方法、回答の操作が変わるときは、`docs/guide/claude-code-workflows.md`「推奨ワークフロー」も同じ変更でそろえる。
+- `docs/guide/claude-code-models.md`「設定確認」は、ユーザーが実行する確認のコマンド、期待する結果、復旧の手順が変わるときに直す。
 - `.chezmoi-source/dot_codex/AGENTS.md`は、個人用の規範`.chezmoi-source/dot_claude/rules/myprojects-common.md`を`scripts/sync_codex_agents.py`で埋め込んで生成する。
   agent-toolkitの規範は埋め込まない（Codexのメインへは入口`agent-toolkit:atk-mode`がSessionStartのhookの案内で届く）。
   `uv run --frozen python scripts/sync_generated_files.py`で同期し、計画では生成物として扱う。
@@ -165,7 +171,7 @@ basicsの元のマニフェストは`agent-basics/.claude-plugin/plugin.json`で
 `version`と`description`の同期は本書「生成物の同期」に従う。
 toolkitのClaudeの依存の配列を、Agent Pluginsのルートのマニフェストへ複製しない。
 
-`agent-basics/`の文書を編集した時は、agent-basicsだけを導入したエージェントを読者として、単体で使えることを確かめる。
+`agent-basics/`の文書を編集したときは、agent-basicsだけを導入したエージェントを読者として、単体で使えることを確かめる。
 
 1. 本文の用語、手順、参照先が、agent-basicsの中で定義されているか一般の語かを1つずつ確かめる。
 2. agent-toolkitの工程名、WI系の語、`atk`の操作、役割文書や`atk-mode`の手順書の名前などを前提なしに使っていれば、一般の語へ置き換えるか、プロジェクトがその運用を定める場合に従う条件付きの記述にする。
@@ -173,7 +179,7 @@ toolkitのClaudeの依存の配列を、Agent Pluginsのルートのマニフェ
 
 参照先の実在とagent-toolkitの名前空間・コマンドへの依存は`agent_basics_standalone_invariant_test.py`が検出するが、新しく持ち込んだ未定義の用語はこの確認で捉える。
 
-`agent-basics/skills/bugfix/`の`SKILL.md`か確認観点を変える時は、各確認観点の末尾の「この観点が防ぐ失敗例」を変更後の本文へ当てる。
+`agent-basics/skills/bugfix/`の`SKILL.md`か確認観点を変えるときは、各確認観点の末尾の「この観点が防ぐ失敗例」を変更後の本文へ当てる。
 `SKILL.md`と、その条件が指す確認観点だけを渡した独立した文脈へ失敗例の場面を示し、同じ誤りへ進まないことを確かめる。
 文章を足す変更では、`agent-basics:bugfix/SKILL.md`「案を比べる」に従い、同じ変更で消すか統合する文章を示す。
 
@@ -183,7 +189,7 @@ toolkitのClaudeの依存の配列を、Agent Pluginsのルートのマニフェ
 
 1. 観測の記録は`docs/development/audit-records.md`の索引から選ぶ記録ファイルへ置き、見出しを`<ファイルパス>：<節名>：<日付>`とする。
    記録には観測日、観測時のバージョン、再検証の手段の3項目だけを書く。
-   記録ファイルは、まず`git grep -n '<ファイルパス>' -- 'docs/development/audit-records*.md'`で同じ条文の既存記録を探し、無ければ索引の主題から選ぶ。
+   記録ファイルは、まず`git grep -n '<ファイルパス>' -- 'docs/development/audit-records*.md'`で同じ条文の既存記録を探し、なければ索引の主題から選ぶ。
 2. 条文の本文には、観測の環境とモデルのバージョンを書かない（対象のバージョンは除く）。
 3. 記録の所在の示し方は、文書の配布の範囲で分ける。
    - `agent-basics`の配布物（`agent-basics/skills/`配下）は条文に記録の所在の文を置かない。
@@ -193,7 +199,7 @@ toolkitのClaudeの依存の配列を、Agent Pluginsのルートのマニフェ
    - `agent-toolkit/skills/atk-mode/`の入口、手順書、参照資料、役割文書も、記録の見出しから条文を引けるようにし、条文に索引の文を置かない。
    - その他の`agent-toolkit`の配布物と、配布しない文書（`.claude/skills/`、コード）は、条文の末尾に記録の所在を示す文を1文置く。
 4. 条文を改める・削る前は、`git grep -n '<ファイルパス>' -- 'docs/development/audit-records*.md'`で根拠の記録を探す。
-5. 条文の節名を変えた時と、条文を移した時は、記録の見出しのファイルパスと節名も同じ変更で直す。
+5. 条文の節名を変えた時と、条文を移したときは、記録の見出しのファイルパスと節名も同じ変更で直す。
 
 ## 配布時の採番
 
@@ -202,7 +208,7 @@ toolkitのClaudeの依存の配列を、Agent Pluginsのルートのマニフェ
 `develop`では、`update-dotfiles`がコミット数を付けたバージョン（例: `2.322.3.123`）でローカル導入用のプラグインを生成する。
 Claude CodeとCodexはそこから導入し、新しく起動したagents_serverもローカル導入用のプラグインのバージョンに対応する保持先を使う。
 
-dotfilesの配布プラグインは、リリースworkflowの有無にかかわらず、バージョンを提案する時も確認する時も `operate-ak110-projects` の個人プロジェクト共通方針に従う。
+dotfilesの配布プラグインは、リリースworkflowの有無にかかわらず、バージョンを提案するときも確認するときも `operate-ak110-projects` の個人プロジェクト共通方針に従う。
 
 公開済みの`master`とリリース候補を比べ、プラグインのディレクトリ配下に配布差分があれば採番の対象とする。
 `*_test.py`だけの差分は除く。
@@ -213,24 +219,24 @@ dotfilesの配布プラグインは、リリースworkflowの有無にかかわ�
 - PATCH（`+0.0.1`）: 不具合修正、hookの改善、検出の調整、文言の修正、既存の見出しの中での規範の補強などの軽微な変更。
 - MINOR（`+0.1.0`）: 機能の追加、検出範囲の大幅な拡大、`description`の変更、節の新設などの規模の大きい変更。
 - MAJOR（`+1.0.0`）: ユーザーが明示的に指示した場合だけ当てる（`agent-toolkit:publish-changes/SKILL.md`「バージョンと生成物」）。
-- 現行のバージョンが`major.minor.patch`の3つの数で表せない場合は、プロジェクト固有の対応表かユーザーの明示の指定がある時だけ区分を当てる。
-  どちらも無ければバージョンを上げず、判定できないと報告する。
+- 現行のバージョンが`major.minor.patch`の3つの数で表せない場合は、プロジェクト固有の対応表かユーザーの明示の指定があるときだけ区分を当てる。
+  どちらもなければバージョンを上げず、判定できないと報告する。
 
 ## 新規CLI公開時の疎通確認
 
-配布するプラグインで新しいCLI、コマンド、ラッパースクリプトを公開する時は、エンドユーザーの環境で起動できるまでの導入手順をWIの`## 反映内容と反映先`に書く。
+配布するプラグインで新しいCLI、コマンド、ラッパースクリプトを公開するときは、エンドユーザーの環境で起動できるまでの導入手順をWIの`## 反映内容と反映先`に書く。
 対象は、インストールスクリプト、post-applyの処理、PATHの通し方、bash補完の登録、Windows用のペアファイルの作成である。
-dotfilesを入れないローカル端末へagent-toolkitだけを導入する経路は無いため、対象はdotfilesのエンドユーザーとクラウド（`install-claude-cloud.sh`）である。
+dotfilesを入れないローカル端末へagent-toolkitだけを導入する経路はないため、対象はdotfilesのエンドユーザーとクラウド（`install-claude-cloud.sh`）である。
 プラグインの`bin/`の実際の配置先はバージョン付きのキャッシュディレクトリになる。
 dotfilesのエンドユーザーは`.bashrc`のPATHの追加で、このパスの構造を意識せずに実行できるようにする。
 
 ## worktreeでの編集時の注意
 
 作業ツリーで編集した配布物は、配布と再起動の後に稼働中のhookや検査へ反映される（配布経路は `.claude/skills/agent-toolkit-edit/references/distribution.md`）。
-hookが新たに操作を止めた時と、修正の後も同じ事象が出る時は、修正が無効と判断する前に次を確かめる。
+hookが新たに操作を止めた時と、修正の後も同じ事象が出るときは、修正が無効と判断する前に次を確かめる。
 
 1. 稼働中のバージョンを`~/.claude/plugins/installed_plugins.json`の`installPath`で確かめる（`~/.claude/plugins/data/`は展開先ではない）。
-   保持していたplugin rootが無効になった時も、このファイルから解決し直す。
+   保持していたplugin rootが無効になったときも、このファイルから解決し直す。
 2. 作業ツリーのファイルと稼働中のバージョンのファイルを比べてから、対応を決める。
 3. 常駐のMCPサーバー（`agents_server_mcp.py`など）は起動時に読んだモジュールを保持し続けるため、`agent-toolkit/agent_toolkit/`の変更はプロセスの再起動の後に反映される。
    `ps -eo pid,cmd`で起動スクリプトの絶対パスが対象の配布先と一致することを確かめ、`stat -c %Y /proc/<PID>`の起動時刻と対象ファイルの更新時刻を比べる。
@@ -298,12 +304,12 @@ dotfiles固有の運用（配布先の構成、個人の命名規則など）を
 似たチェックが既にある側へ統合する（努力目標。同じ判定を2か所で保守しないため）。
 
 - `pytools/claude_hook/pretooluse.py`（個人のhook）は、chezmoiで自分のアカウントの`~/.claude/settings.json`にだけマージされる。
-  新しいツール名を対象にする時は、`share/claude_settings_json_managed.posix.json`と`share/claude_settings_json_managed.win32.json`の`matcher`を確かめる。
+  新しいツール名を対象にするときは、`share/claude_settings_json_managed.posix.json`と`share/claude_settings_json_managed.win32.json`の`matcher`を確かめる。
 - `hooks.json`と`share/claude_settings_json_managed.*.json`が指すスクリプトの改名・移動・削除は、起動パスの互換性維持に従う。
   定義は`agent-basics:agent-document-standards/SKILL.md`「hookスクリプトの基本プロトコル」にある。
   配布先で導入エラーになる配置は新しい配布物に残さず、以前のバージョンの実体の保持か更新時の移行処理で、更新前の配置を参照する呼び出しを保つ。
-- 同じイベントへhookを足す時のエントリーポイントの集約（同節）は、matcherの条件が互いに重ならない登録なら満たすものとして扱う。
-  入力契約の違いなどで統合が難しい時は、理由を書いてエントリを分ける。
+- 同じイベントへhookを足すときのエントリーポイントの集約（同節）は、matcherの条件が互いに重ならない登録なら満たすものとして扱う。
+  入力契約の違いなどで統合が難しいときは、理由を書いてエントリを分ける。
 
 ## agents_serverのツール呼び出しを判定するhook
 
@@ -314,13 +320,13 @@ dotfiles固有の運用（配布先の構成、個人の命名規則など）を
 - `start`の`delegate`、`explore`、`write`のmodeへ、引用枠の外で`<役割名>.subagent.md`の手順による実行命令を直接渡した場合は、タスクの起動形式へ直すよう警告で案内する。
   `Agent`と`Task`の実行命令では、1行目の正式な命令（`<.subagent.mdの絶対パス>の手順を実行せよ。`）と、役割文書が宣言した入力名の行のほかの行を含む場合と、宣言した必須入力が欠けた場合に警告する。
   判定は`agent-toolkit/agent_toolkit/_hooks/pretooluse/task_document_launch.py`にある。
-  起動形式の違いだけでは実害が無いため遮断せず、入力・所有・認可の検査は実行基盤が持つ。
-  遮断を足すのは、正規の役割初期化を欠くことで回復できない実害が生じる操作を特定できた時に限る。
+  起動形式の違いだけでは実害がないため遮断せず、入力・所有・認可の検査は実行基盤が持つ。
+  遮断を足すのは、正規の役割初期化を欠くことで回復できない実害が生じる操作を特定できたときに限る。
 - 文書の読解、引用、比較の対象としてのパスの参照、引用の中の実行命令の例、参照だけでは用途が決まらない場合は通し、会話の文脈を推測した遮断と警告をしない。
 - `start`の入力の検証（modeごとの必須項目の不足や不正な混在）と、`send_message`・`kill`の入力形式の検証（`prompt`、`instruction`、`extra_params`、`session_id`の不備）は実行基盤に任せ、原因と次の操作はツールのエラー応答で伝える。
-  hookにツールと同じ受理条件を持たせると、ツールの入力形式が広がった時に正当な入力を誤って警告するためである。
+  hookにツールと同じ受理条件を持たせると、ツールの入力形式が広がったときに正当な入力を誤って警告するためである。
   実行権限の値はそのままツールへ渡し、新しいターンを始めない`wait`は判定しない。
-- PostToolUseは、成功した`start`（旧名で記録した開始を含む全てのmode）のcwdと、`wait`、`send_message`、`kill`の後のセッション状態を記録する。
+- PostToolUseは、成功した`start`（旧名で記録した開始を含むすべてのmode）のcwdと、`wait`、`send_message`、`kill`の後のセッション状態を記録する。
 
 ## 複数hook共存時の識別子
 
@@ -360,14 +366,14 @@ hookは規範・資料の本文を配送せず、起動するスキルの名前�
 ## 出力フィールドの使い分け
 
 - イベントごとの出力契約は、`agent-toolkit/agent_toolkit/_testing/hook_output_contract.py`が公式のHooksリファレンスからJSON Schemaで定義する。
-  `agent-toolkit/agent_toolkit/_hooks/output_contract_test.py`が、登録済みの全てのhookの出力をその契約で検証する。
+  `agent-toolkit/agent_toolkit/_hooks/output_contract_test.py`が、登録済みのすべてのhookの出力をその契約で検証する。
 - 永続のログは`_hooks.stop_session.append_stop_log`などの専用のAPIで書く。
 
 ### UserPromptSubmit
 
 - Claude Codeの`UserPromptSubmit`のpayloadは、セッションの現在の名前を`session_title`に持つ。
 - Pythonのコマンドhookは`hookSpecificOutput.sessionTitle`でタイトルを設定し、注記は同じオブジェクトの`additionalContext`に入れて返す。
-- 現在の名前が空か、前回自動で設定した名前と一致する時だけ更新し、ユーザーが手で設定したタイトルを保つ。
+- 現在の名前が空か、前回自動で設定した名前と一致するときだけ更新し、ユーザーが手で設定したタイトルを保つ。
 - 命名用の種別は`PostToolUse(Skill)`と手動の起動時の`UserPromptSubmit`が通常の状態に記録し、タイトルは`process-loop`の環境の印と計画名から決める。
 - セッションタイトルの設定はClaude Codeに限る。
 
@@ -388,9 +394,9 @@ hookは規範・資料の本文を配送せず、起動するスキルの名前�
   一方で設定画面へのデータ供給など機械専用の入口は、人向けの入口を別に示し、出力を混ぜない。
   人の端末、エージェント、リダイレクト、明示指定のうち公開契約が区別する条件をテストする。
 
-- `atk`のサブコマンドと出力の行を足す・変える時は、接頭辞の文字列を直接書かず、`agent-toolkit/agent_toolkit/_atk/outcome.py`の接頭辞と区分を使う（末端のサブコマンドの区分の登録の欠けは`atk_help_test.py`が検出する）。
+- `atk`のサブコマンドと出力の行を足す・変えるときは、接頭辞の文字列を直接書かず、`agent-toolkit/agent_toolkit/_atk/outcome.py`の接頭辞と区分を使う（末端のサブコマンドの区分の登録の欠けは`atk_help_test.py`が検出する）。
 - 出力する行は、実行の結果、失敗と警告の詳細、次に行う操作に限る。
-- 末端のサブコマンドの登録か区分を変えた時は、子プロセスの標準出力が成功のメッセージより先に出る場合も含め、結果の行が区分に応じた出力先と順序に従うことをテストで確かめる。
+- 末端のサブコマンドの登録か区分を変えたときは、子プロセスの標準出力が成功のメッセージより先に出る場合も含め、結果の行が区分に応じた出力先と順序に従うことをテストで確かめる。
 - 設計の目的と見送った代替案は`docs/development/design-cli-output.md`「atkの結果行の接頭辞と出力先」にある。
 
 ## agent_toolkitパッケージの配置と層
@@ -401,13 +407,13 @@ hookは規範・資料の本文を配送せず、起動するスキルの名前�
 - 実装モジュールは`_common`、`_git`、`_plan`、`_atk`、`_agents_server`、`_hooks`のサブパッケージに置く。
   この順が依存の階層であり、importは後の層から前の層へか、同じ層の中に限る。
   新しいモジュールはそれを読む主体のサブパッケージに置き、hook以外からも使うモジュールは`_hooks`以外の層に置く。
-- 直下の公開スクリプトと`agent-toolkit/skills/*/scripts/`のスクリプトは起動スクリプトとして全ての層をimportできるが、`_hooks`をimportできるのは`hook.py`だけである。
+- 直下の公開スクリプトと`agent-toolkit/skills/*/scripts/`のスクリプトは起動スクリプトとしてすべての層をimportできるが、`_hooks`をimportできるのは`hook.py`だけである。
 - テスト専用の共有ヘルパーは階層の外の`_testing`に置き、importできるのは`*_test.py`、`conftest.py`、`_testing`の中のコードだけである。
 - サブパッケージの中では絶対importを使う。
   階層を検査する`scripts/check_script_imports.py`は相対importを解析しないため、相対importは検査から漏れる。
 - モジュール名は、所属を表す接頭辞を除いて、組み込みの名前と標準ライブラリのトップレベル名に重ねない。
 - テストの配置はdevelop-dotfiles「テスト配置」に従う。
-- agent-toolkitの中でGitを起動する時は`agent_toolkit._git.command.run`を使う（`text=True`で渡した文字列の`input`も、UTF-8のバイト列として子プロセスへ渡る）。
+- agent-toolkitの中でGitを起動するときは`agent_toolkit._git.command.run`を使う（`text=True`で渡した文字列の`input`も、UTF-8のバイト列として子プロセスへ渡る）。
 - 構造化文書の共通判定は`agent-toolkit/agent_toolkit/_plan/structure/`にあり、成果物契約は`agent-toolkit/skills/write-plan/references/plan-format.md`が定める。
   判定の追加では、見出しの親子と重複、コードブロック、段落と表の構文境界を共通のテスト入力へ加える。
 
@@ -415,7 +421,7 @@ hookは規範・資料の本文を配送せず、起動するスキルの名前�
 
 計画の根拠と実行レビューの判定に、元の要求、既存の値や既定の動作で足りない理由、実際に読む処理を示す。
 設定は`agent-basics:design-standards/SKILL.md`「エンドユーザー接点と公開インターフェース」に従う。
-WIのfrontmatterは、履歴を保つ、元の情報源に接続できない時に読む、外部との契約を満たすなど、値を保存する必要と保持期間、削除・移行の要否を確かめる。
+WIのfrontmatterは、履歴を保つ、元の情報源に接続できないときに読む、外部との契約を満たすなど、値を保存する必要と保持期間、削除・移行の要否を確かめる。
 元の情報源から再計算できるだけの項目は設けない。
 既存の読取契約が同じ値の保存を求める場合は、元の情報源と異なる値を通さない。
 
@@ -436,8 +442,8 @@ WIのfrontmatterは、履歴を保つ、元の情報源に接続できない時�
 - 依存の準備は次のコマンドで行う。
   `uv run --cache-dir <plugin root>/.launch-uv-cache --no-config --no-project --python 3.15 python <plugin root>/scripts/launch.py --prepare agent_toolkit/atk.py`
   `--prepare`の後ろのtargetは、配布rootの中に起動対象が在ることを確かめるためだけの必須の引数である。
-  依存の宣言と固定内容（`launch.py`のインラインメタデータと`launch.py.lock`）、選んだPythonの実行ファイルのパス、OSとアーキテクチャの組み合わせが未準備の時に実行し、同じ組み合わせなら別の配布rootやworktreeでも準備済みの環境を共有する。
-  別のworktreeを指す時の`<plugin root>`は、そのworktreeの`agent-toolkit`の絶対パスにする（rootは`launch.py`の配置か`--project`の指定から解決し、cwdを変えただけでは切り替わらない）。
+  依存の宣言と固定内容（`launch.py`のインラインメタデータと`launch.py.lock`）、選んだPythonの実行ファイルのパス、OSとアーキテクチャの組み合わせが未準備のときに実行し、同じ組み合わせなら別の配布rootやworktreeでも準備済みの環境を共有する。
+  別のworktreeを指すときの`<plugin root>`は、そのworktreeの`agent-toolkit`の絶対パスにする（rootは`launch.py`の配置か`--project`の指定から解決し、cwdを変えただけでは切り替わらない）。
 - 登録済みの`skills/*/scripts/`のスクリプトは、`atk run-script`で同じ環境から実行する。
   SSH接続先で動く`atk_serve_*_remote_helper.py`だけは独立したPEP 723スクリプトとして起動するため、PEP 723の宣言を保つ。
 - `agent-toolkit/`の実行依存は`scripts/launch.py`冒頭のPEP 723インラインメタデータへ書き、`agent-toolkit/`直下には`pyproject.toml`と`uv.lock`を作らない。
@@ -447,12 +453,12 @@ WIのfrontmatterは、履歴を保つ、元の情報源に接続できない時�
 
 ## 常駐CLIと自動起動の判定入力
 
-常駐のCLI（`atk wi process-loop`など）の待機と期限、hookからの自動起動、外部の返却の受理を実装・変更する時は、局所の処理の成立と、呼び出し元の目的の成立を分けて判定する。
+常駐のCLI（`atk wi process-loop`など）の待機と期限、hookからの自動起動、外部の返却の受理を実装・変更するときは、局所の処理の成立と、呼び出し元の目的の成立を分けて判定する。
 既存の待機・起動・受理の経路で欠陥を検出して復旧できるかを次の観点で調べる。
 足りない場合だけ、監視や履歴の追加による効果と運用費を比べる。
 
 - 待機と期限: 処理を起こすイベント、期限を延ばして起動を許す業務上の事実（対象への投入など）、待機全体の上限を分ける。
-  対象外の入力と途切れない入力列を与えた時に、期限が対象の事実だけで動き、呼び出し元へ戻って開始条件、中断、周期の処理を判定し直せるかを比べる。
+  対象外の入力と途切れない入力列を与えたときに、期限が対象の事実だけで動き、呼び出し元へ戻って開始条件、中断、周期の処理を判定し直せるかを比べる。
 - 自動起動の集約: イベントの受付と高コストの処理の開始、処理すべき記録と今回起動する条件を分ける。
   単独、連続、同時のイベント列で、目的の集約単位と実際の起動回数を比べ、起動を抑える条件には保持する記録と後続の処理の機会を対応付ける。
 - 外部の返却の受理: エージェントや別プロセスの返却は、今回の対象に関わる欠落と不正だけを失敗にし、対象外の記載は記録して除く。
@@ -471,29 +477,29 @@ WIのfrontmatterは、履歴を保つ、元の情報源に接続できない時�
   各ファイルの役割を説明するだけの参照は、リポジトリ相対のパスでよい。
 - 別のプラグイン（agent-toolkitからagent-basicsなど）の資料は、配布時にバージョンごとの別のディレクトリへ置かれて相対パスでは届かないため、読込表でも本文でも`agent-basics:`か`agent-toolkit:`で始まる論理名で指す。
   `agent_toolkit_reference_delivery_invariant_test.py`が、所有プラグインのrootの外を指す相対パスを拒否する。
-- Agent PluginsのMCP定義をCodex向けに変換する時は、`args`、`cwd`、`env`の`${CLAUDE_PLUGIN_ROOT}`を`${PLUGIN_ROOT}`へ置き換える。
+- Agent PluginsのMCP定義をCodex向けに変換するときは、`args`、`cwd`、`env`の`${CLAUDE_PLUGIN_ROOT}`を`${PLUGIN_ROOT}`へ置き換える。
 
 ## 権限設定の配置
 
-- 全てのエンドユーザーに共通の権限設定は、配布原本の`share/claude_settings_json_managed*.json`に書き、`pytools/_internal/update_claude_settings.py`が`~/.claude/settings.json`へ反映する。
+- すべてのエンドユーザーに共通の権限設定は、配布原本の`share/claude_settings_json_managed*.json`に書き、`pytools/_internal/update_claude_settings.py`が`~/.claude/settings.json`へ反映する。
   特定のホストか本リポジトリだけの設定は、リポジトリ直下の`.claude/settings.local.json`（Gitの管理外）に置く。
   読み取り専用のコマンドには、引数を指定しない`Bash`の許可ルールを使う。
 - auto modeの許可ルールの文面は、変化しやすい識別子（サブコマンド名、オプションの完全な綴り、個別ファイルのパス）を列挙せず、操作の種別で書く。
   識別子の改名のたびにルールが外れ、正当な操作が拒否されるためである。
 - 秘匿ファイルの読み取りを禁じる`permissions.deny`は共通の配布原本に書かず、そのファイルがある各プロジェクトの`.claude/settings.json`に置く。
-  ディレクトリを含まないglob（`Read(*.key)`など）は任意の深さに一致し、全てのプロジェクトのディレクトリの探索で確認のダイアログを出すためである。
+  ディレクトリを含まないglob（`Read(*.key)`など）は任意の深さに一致し、すべてのプロジェクトのディレクトリの探索で確認のダイアログを出すためである。
   globの一致の仕方は`agent-basics:agent-document-standards/SKILL.md`「PermissionRequest」にある。
-- プラグインの有効化は、永続の設定ファイルへの追記だけで済む時は`share/claude_settings_json_managed*.json`の`enabledPlugins`に書く。
+- プラグインの有効化は、永続の設定ファイルへの追記だけで済むときは`share/claude_settings_json_managed*.json`の`enabledPlugins`に書く。
   反映の前にCLIの操作が必要なプラグインだけを、`pytools/_internal/install_claude_plugins.py`のautoの一覧に入れる。
 
 ## 構造定数の追随
 
 計画ファイルの見出し、固定のH3、表の行名は、`agent-toolkit/agent_toolkit/_plan/structure/constants.py`の構造定数で定める。
 
-1. 改める時は構造定数を変え、同じ名前を使う文書を同じ変更でそろえる。
+1. 改めるときは構造定数を変え、同じ名前を使う文書を同じ変更でそろえる。
    対象は`agent-toolkit/skills/write-plan/references/plan-format.md`と、`agent-toolkit/skills/delegate/roles/`の`<役割名>.subagent.md`である。
    `docs/development/`の該当する設計資料と`concepts.md`も対象に含む。
-   ユーザーの操作か画面の観測結果が変わる時だけ、対応するガイドも直す。
+   ユーザーの操作か画面の観測結果が変わるときだけ、対応するガイドも直す。
 2. 現行の必須項目は`agent-toolkit:write-plan/references/plan-format.md`「処理対象WI一覧の構成」に従う。
    保存済みの旧形式の計画は`atk serve`の表示と参照にだけ使い、検査の対象にしない。
 
@@ -501,7 +507,7 @@ WIのfrontmatterは、履歴を保つ、元の情報源に接続できない時�
 
 全画面を`agent-toolkit/agent_toolkit/_atk/serve/static/app.css`のトークンと共通のスタイルで組み、画面独自の配色やブラウザー既定のままの操作要素を残さない。
 シェルと表示名は[共通スタイルと表示名](../../../docs/development/design-serve-shell.md#共通スタイルと表示名)に従う。
-UI/UXレビューを起動する時は、この節の参照先を`主要シナリオ`の「保つ設計意図」へ書く。
+UI/UXレビューを起動するときは、この節の参照先を`主要シナリオ`の「保つ設計意図」へ書く。
 
 - 画面固有のCSSは配置を扱い、共通シェルの高さ・文字サイズを上書きしない。
   本文の装飾は`.markdown-body`へ限定する。
@@ -511,14 +517,14 @@ UI/UXレビューを起動する時は、この節の参照先を`主要シナ�
 ## 役割の宣言と接続
 
 frontmatterのキーと値（`model_type`を含む）、入力名、返却形式は公開契約である。
-変える時は、宣言、本文、呼び出し側の起動・受領の契約を同じ変更でそろえる。
+変えるときは、宣言、本文、呼び出し側の起動・受領の契約を同じ変更でそろえる。
 
 ## `<役割名>.parent.md`と`<役割名>.subagent.md`の構成
 
 - `<役割名>.parent.md`の起動の節には、`agents_server`の`start`の引数（`cwd`、`subagent_md_path`、`extra_params`、`mode`、`model_type`）へ渡す役割固有の値を書き、`subagent_md_path`には役割名を指定する。
   共通の起動と省略値は次の定義元に従う。
   定義元は`agent-toolkit:delegate/SKILL.md`「`<役割名>.parent.md`を持つ委譲の起動」である。
-- 委譲先の恒常の手順がClaude Codeの`agents/`に定義済みの時は、`<役割名>.parent.md`だけを置き、`起動対象:`の行にその定義のスコープ付きの識別子を書く。
+- 委譲先の恒常の手順がClaude Codeの`agents/`に定義済みのときは、`<役割名>.parent.md`だけを置き、`起動対象:`の行にその定義のスコープ付きの識別子を書く。
   入力名は、Claude Code用のfrontmatterとは別に、定義本文の`## 入力`のtextコードブロックで`必須入力名: 対象, 観点`のようにASCIIカンマ区切りで宣言する。
   `roles/*.subagent.md`では、本書「agents_serverのfrontmatter」の`required_inputs`を使う。
 - サーバー、hook、modが起動時に自動で確かめ、補い、実行する項目は、委譲元の起動前の作業に入れない。
@@ -537,12 +543,12 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
 `<役割名>.subagent.md`は、先頭のYAML frontmatterに起動の設定を置く。
 
 値と構文は `.claude/skills/agent-toolkit-edit/references/roles.md` の仕様表を使う。
-任意入力が必要になる条件は本文の `## 入力` に書き、返却形式を変える時は `result_heads` の固定行も同じ変更に含める。
+任意入力が必要になる条件は本文の `## 入力` に書き、返却形式を変えるときは `result_heads` の固定行も同じ変更に含める。
 
 ### 入力の宣言
 
 - 必須の入力と任意の入力の名前は宣言の全体で重ねず、空白文字、バッククォート、読点、全角のカンマ、先頭と末尾のコロンを含めない。
-- 入力の項目を足す・削る・改名する時は、宣言、本文、呼び出し元の契約を同じ変更でそろえる。
+- 入力の項目を足す・削る・改名するときは、宣言、本文、呼び出し元の契約を同じ変更でそろえる。
   新しい定型のチェックは、役割文書の宣言と本文、呼び出し元の入力・検収の契約を足すだけで起動できる。
 - 共通の読み取りの処理は`agent_toolkit/_common/task_documents.py`に集め、サーバー、hook、プロンプトの生成、レーンの書き込みの判定が同じ宣言の定義を共有する。
 - 宣言を追加する前のtextブロック形式の入力と、役割のモデル・用途を対応表で表した旧形式は、保存済みの過去の文書と既存のセッションとの読み取りの互換のためだけに使う。
@@ -554,7 +560,7 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
   新しい役割は書き込み先を明確にし、`writes_worktree`を明示する。
 - `atk lane integrate`は、`false`の担当を書き込み主体の対象から除く。
 - 軽量の起動で届く規範とスキルは`agent-toolkit:atk-mode/references/agent-documents.md`の配送範囲の表で確かめ、必要な判定基準と手順は役割文書の中で完結させる。
-- `explore`のmodeでは、全てのバックエンドで通常の読み取りのコマンドと読み取り用のMCPを使える。
+- `explore`のmodeでは、すべてのバックエンドで通常の読み取りのコマンドと読み取り用のMCPを使える。
   対象の成果物、委譲の入力、ユーザーデータの変更の禁止は共通のプロンプトから指示し、実行環境が管理するキャッシュ、内部状態、保存出力とは区別する。
 - 同じリビジョンの資料どうしの比較など、役割固有の検収に必要な保存資料は入力の契約の中に保つ。
 
@@ -567,7 +573,7 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
   `paths`、`path_lists`、`references`はその指示が受ける入力だけを対象にし、指示ごとに1回だけ宣言する。
 - 絶対パスは配列の各要素を含めて実在を確かめ、不正な値があればその値と再実行の形式を示して拒否する。
   本文のデータは役割ごとの契約で渡す。
-- `condition`で条件付きの必須値を定めた時は、送る側が対象の工程と履歴から要否を判定する。
+- `condition`で条件付きの必須値を定めたときは、送る側が対象の工程と履歴から要否を判定する。
 - サーバーと生成CLIは、この宣言から、必須の入力の欠落、宣言外の入力、パスの欄への説明文の混入などを検査する。
   プロンプトの生成と配送は`agent-toolkit:delegate/SKILL.md`「委譲プロンプトの構成」に従う。
 
@@ -578,38 +584,38 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
   この行が起動関係を定義する基準になる。
 - 他の役割の継続（`continuations`）の途中で読まれる役割は、継続の入力と自分の入力の宣言を一致させる。
   生成する入力契約は`start`ではなく継続の指示と継続元の起動契約を案内する。
-- 呼び出し元へ統合した契約を書く時はH2の節とし、見出しの直後に同じ起動対象のコードブロックを置く。
+- 呼び出し元へ統合した契約を書くときはH2の節とし、見出しの直後に同じ起動対象のコードブロックを置く。
   節の中の起動手順、入力の定義、検収基準をH3以下に置き、共有のparentと同じく宣言と入力の自動チェックへ通す。
 - 共有の`<役割名>.parent.md`には、入力専用のH2の節（`入力`か`渡す入力`）を1つ設ける。
   節の中の`- 必須入力名:`の行に、各委譲先の`required_inputs`と一致する名前をバッククォートで囲んで並べ、必須、条件付き、任意の各入力の値の決め方を書く（詳細な生成規則は既存の節を参照してよい）。
-- 箇条書きで並べる時は文頭を項目名から始め、直後にはコロン、句点、読点、全角の丸括弧、空白のどれかだけを置く。
+- 箇条書きで並べるときは文頭を項目名から始め、直後にはコロン、句点、読点、全角の丸括弧、空白のどれかだけを置く。
   別の単語を足すと項目名の対応付けが認識されず、必須入力のチェックで欠落と判定されて委譲先の起動に失敗する。
 
 ## レビュー役割の評価
 
-レビュー担当の指示・モデル割り当てを改めた時は、「比べる事例の選び方」で`scripts/review_eval_cases.json`の対象を決め、「評価の手順」で前後の見逃し・誤指摘を比べて採否を決める。
+レビュー担当の指示・モデル割り当てを改めたときは、「比べる事例の選び方」で`scripts/review_eval_cases.json`の対象を決め、「評価の手順」で前後の見逃し・誤指摘を比べて採否を決める。
 実行レビューの役割文書と手順書、`agent-basics:review-standards`の変更も対象に含む。
 モデルの費用がかかるため、実施は変更時の手動比較に限る。
-既存の事例で検出できない見逃し・誤指摘が見つかった時は「事例の追加」を使う。
+既存の事例で検出できない見逃し・誤指摘が見つかったときは「事例の追加」を使う。
 
 ## 評価の手順
 
 1. `uv run --frozen python scripts/review_eval.py prepare --case <事例ID> --out <managed-tempの絶対パス>`で、事例ごとの作業ツリーと計画の複製を作る（選んだ事例ごとに`--case`を繰り返す）。
    - 評価は直列を基本とし、入力と対象コミットが同じ作業ツリーは担当の起動ごとに複製せず使い回す。
-     次に評価する事例・コミットの環境は前の消費と採点・回収が終わってから用意し、独立した書き込みや同時の比較に別の環境が必要な時だけ増やす。
+     次に評価する事例・コミットの環境は前の消費と採点・回収が終わってから用意し、独立した書き込みや同時の比較に別の環境が必要なときだけ増やす。
    - 事例定義の`revision`には、計画、WIを取るprivate-notesの完全なOIDを置く。
-     WI本文だけ別のコミットにそろえる時は、`wi_revisions`へWIの名前と完全なOIDを書く。
+     WI本文だけ別のコミットにそろえるときは、`wi_revisions`へWIの名前と完全なOIDを書く。
      変更の時点の要求に対応するコミットに保存した本文を原本とし、変更の前後で同じ定義と抽出の原本を使う。
      コミットの指定が欠落・不正か、指定したコミットの本文を取得できない場合は事例定義を直す。
      代わりの本文は指定したコミットのものに限る。
    - 新形式のAWIを含む事例では、反映の項目ごとの主要な完成状態と出典、リストと段落の補足条件を条件表（`review_contract`）へ写す。
-     反映内容の節が無い対象AWIは、H1と冒頭から主要な完成状態を1件作り、人間由来と旧形式の対象外の判定を保つ。
+     反映内容の節がない対象AWIは、H1と冒頭から主要な完成状態を1件作り、人間由来と旧形式の対象外の判定を保つ。
      生成側と起動側は同じ必要条件を検査し、`評価用WI原本`のJSONの一覧から同じ保存本文を取る。
    - 事例定義の`fixtures`に保存版の指定（`revision`と、`plan`か`contract`のパス）がある事例では、評価用の計画と確かめた条件表を保存版から渡す。
    - 出力の`temporary_evidence`は、渡す計画と条件表が参照する一時領域のパスの件数（`referenced`）と、現存しないパス（`missing`）を示す。
      `missing`が空でない事例は、評価の前に、証拠を欠測と明記した評価用の計画を`store`で保存して`fixtures`へ指定する。
    - 出力の`start`を変えずに`agents_server`の`start`へ渡す（評価専用の`whole_contract_path`を含む）。
-   - 失敗した`prepare`は作った出力先を消すため、原因を直して同じ指定で再実行する（worktreeを保持した時は案内に従う）。
+   - 失敗した`prepare`は作った出力先を消すため、原因を直して同じ指定で再実行する（worktreeを保持したときは案内に従う）。
    - ユーザーがモデルの比較を指示した場合は、`model_type`に比較対象、`model_override`に`user_instruction`を指定する。
    - 指示がなければ同じ工程の設定で、モデル以外の違いを比較する。
      事例IDと種類は出力の`case`と`kind`だけにあるため、担当へは`start`だけを渡す。
@@ -618,15 +624,15 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
 3. 各担当の終了後、`uv run --frozen python scripts/review_eval.py score --result <事例ID>=<出力のtableのパス>`で、事例別の検出、見逃し、誤指摘、未分類と合計を出す。
    未分類の行は本文を読み、正しい指摘か誤指摘かを手で分類する。
    採点と分類は、担当の返却にある自己申告（読んだ資料、確かめた範囲、解決済みとした判断）に頼らず、担当のセッション記録で実際に読んだ記録と、出力した管理表の行で行う。
-4. 採点を保存した後、未分類の無い事例のworktreeをGitで回収する。
+4. 採点を保存した後、未分類のない事例のworktreeをGitで回収する。
    後続の参照がある評価には`--retain-worktree`を付ける。
-   worktreeを保持する場合も、依存定義から再生成でき、使用の参照が無い環境、ビルドの成果物、専用のキャッシュは別に回収する。
+   worktreeを保持する場合も、依存定義から再生成でき、使用の参照がない環境、ビルドの成果物、専用のキャッシュは別に回収する。
    Gitの追跡下、symlink、使用中、参照を確かめられない環境は保持し、回収の失敗は次回の`score`で再試行する。
 5. 変更後に悪化した事例があれば理由を確かめ、改訂の採否を決める。
    比較結果の保存先を計画の検証結果へ残し、保持した事例は後続の参照が終わってから出力の`cleanup`で作業ツリーを回収する。
    `score`は管理表と同じ場所へ`.score.json`を保存するため、管理表、採点、計画、条件表は回収の後も残る。
    回収に強制削除を使わない。
-   未保存の成果などでGitが拒否した時は内容と利用状況を確かめ、保存すべき成果を退避してから同じ`cleanup`をやり直す。
+   未保存の成果などでGitが拒否したときは内容と利用状況を確かめ、保存すべき成果を退避してから同じ`cleanup`をやり直す。
 
 ### 事例の追加
 
@@ -645,7 +651,7 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
    AWIと計画の本文を含むため、公開リポジトリに置かない。
 
 実行レビュー以外のレビュー担当の事例は、`role`に役割名を、`extra_params`にその役割の起動入力を書いて足す。
-値の`{plan}`、`{base}`、`{case_dir}`は、準備の時に計画の複製、開始時のHEAD、事例の出力先へ置き換わる。
+値の`{plan}`、`{base}`、`{case_dir}`は、準備のときに計画の複製、開始時のHEAD、事例の出力先へ置き換わる。
 
 ## 比べる事例の選び方
 
@@ -654,9 +660,9 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
 
 - 共通のレビュー原則と役割文書の全体の構成を変える改訂では、全事例を比べる。
 - モデルの割り当て（系統、effort）を変える改訂では、事例定義の`role`が変えた役割に当たる欠陥の事例と正常対照から比べる。
-  複数の役割が共有する設定を変えた時か、比べた事例のどれかで検出・見逃し・誤指摘の区分が前後で変わった時は、改訂する担当が全事例へ広げる。
+  複数の役割が共有する設定を変えた時か、比べた事例のどれかで検出・見逃し・誤指摘の区分が前後で変わったときは、改訂する担当が全事例へ広げる。
 - 最後の行の判断は小さい事例では代表できないため、その行に当たる改訂では、他の行で選んだ小さい事例に元事例（全履歴版）を加える。
-- 表に当たる行が無い改訂は、各事例の`expect`の`description`から影響を受ける事例を選び、無ければ表へ行と事例を足す。
+- 表に当たる行がない改訂は、各事例の`expect`の`description`から影響を受ける事例を選び、なければ表へ行と事例を足す。
 - 無関係という理由だけで既存の事例と期待を消さない。
 - 選んだ事例とその根拠、選ばなかった事例とその根拠を、比較結果と同じ計画の検証結果へ残す。
 
@@ -666,7 +672,7 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
 小さい事例の`origin`には、元事例（`cases`）か原本の所在（`source`）を書いて出典との対応を保つ。
 全履歴版でしか判定できない事例（`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`の表の「大量の文章や複数の契約の組み合わせを探索する判断」の行など）と、履歴の比較に要る原本は評価セットに残す。
 本書「評価の手順」の`score`で、小さい事例と全履歴版の事例の検出・見逃し・誤指摘の件数が欠陥の事例と正常対照の両方で一致した全履歴版の事例は、`origin.source`に原本の所在を残したうえで評価セットから外してよい。
-`prepare`は`origin.cases`が指す事例が評価セットに無い定義を拒否する。
+`prepare`は`origin.cases`が指す事例が評価セットにない定義を拒否する。
 
 - 素材は`scripts/review_eval_materials/<素材名>/`に置く。
   `base.diff`が変更前のバージョン、事例定義の`material.change`の差分が変更、`material.plan`が渡す計画、同じ場所の`<WI名>.md`が評価用WI原本である。
@@ -674,7 +680,7 @@ frontmatterのキーと値（`model_type`を含む）、入力名、返却形式
 - 素材には元のAWI・計画の本文を転記せず、判断に必要な関係を一般化して書く。
   無関係なWIや文章は削ってよいが、欠陥の判断に必要な文脈は残す。
   検出語を含むだけの短文や、期待する指摘を計画・WIへ書かない。
-- 素材を直す時は`prepare`が作る作業ツリーで編集し、`git -C <作業ツリー> diff --src-prefix=a/ --dst-prefix=b/ HEAD^`の出力で差分を置き換える。
+- 素材を直すときは`prepare`が作る作業ツリーで編集し、`git -C <作業ツリー> diff --src-prefix=a/ --dst-prefix=b/ HEAD^`の出力で差分を置き換える。
   `scripts/review_eval_material_test.py`が、各素材の欠陥と正常対照のテストの結果と、照合語句の当たり方を確かめる。
 
 ## 投入前レビューの評価

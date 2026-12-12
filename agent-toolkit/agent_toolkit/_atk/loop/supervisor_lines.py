@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -36,6 +37,11 @@ def item_line(item: Mapping[str, Any]) -> str:
             f"スーパーバイザー宛ての担当のturn終了を含みうる行{item['lost']}件を読めなかった。"
             "atk agents list --include-terminatedで担当の状態を確かめる。"
         )
+    if "uwi_answered" in item:
+        return (
+            f"{head} ユーザーがUWI {item['uwi_answered']}（{item.get('target_repo')}）に回答した。"
+            f"atk wi show {item['uwi_answered']}で回答を読み、その回答を待っていた作業へ反映する。"
+        )
     if "release" in item:
         return f"{head} ユーザーが伝言[{item['release']}]を取り消した。その伝言に基づいて担当へ伝えた指示も取り消す。"
     if "text" in item:
@@ -64,13 +70,15 @@ def item_line(item: Mapping[str, Any]) -> str:
             f"\n  同じ回収で届いた通知（返却の本文とは別）: {notices}"
             "\n  通知のファイルも読み、返却に無い事項（後から失敗したCIのjobなど）にも対処する。"
         )
+    if diagnostic := item.get("diagnostic"):
+        line += "\n  失敗の診断（同じ追送を再送してよいかの判断に使う）: " + json.dumps(diagnostic, ensure_ascii=False)
     if action := item.get("next_action"):
         line += "\n  次の操作（atk agents waitの案内）: " + str(action).replace("\n", "\n  ")
     return line + _improvement_note(item)
 
 
 def _improvement_note(item: Mapping[str, Any]) -> str:
-    """本文の改善点を受付へ残し、最終応答へ並べない扱い。改善点の無い項目では空。  pyfltr: allow-comment"""
+    """本文の改善点を受付へ残し、最終応答へ並べない扱い。改善点のない項目では空。  pyfltr: allow-comment"""
     if not (count := item.get("improvements")):
         return ""
     return (

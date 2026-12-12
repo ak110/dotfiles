@@ -11,6 +11,7 @@ from agent_toolkit._agents_server import codex_providers, codex_resume_state, co
 from agent_toolkit._agents_server.codex_instructions import _current_service_tier, _send_with_service_tier
 from agent_toolkit._agents_server.codex_protocol import (
     JsonRpcResponseError,
+    RequestNotSentError,
     StartCandidateUnavailable,
     TurnStartNotSentError,
     TurnStartResponseError,
@@ -43,9 +44,15 @@ class CodexTurnsMixin:
         self: CodexManager,
         session: SessionState,
         error: BaseException,
+        *,
+        followup: bool = False,
     ) -> None:
         """ターン開始の失敗を終了状態へ反映し、待機者を起こす。"""
-        public_error = {"message": str(error) or error.__class__.__name__}
+        public_error: dict[str, Any] = {"message": str(error) or error.__class__.__name__}
+        if followup:
+            public_error["exceptionType"] = type(error).__name__
+            if isinstance(error, RequestNotSentError):
+                public_error["requestNotSent"] = True
         writer_conflict = isinstance(error, codex_resume_state.ThreadWriterConflictError)
         if writer_conflict:
             public_error["codexErrorInfo"] = codex_resume_state.WRITER_CONFLICT
@@ -91,9 +98,10 @@ class CodexTurnsMixin:
                 logged,
             )
             session.error = {
+                **{key: public_error[key] for key in ("exceptionType", "requestNotSent") if key in public_error},
                 "message": (
                     f"{CONNECTION_REJECTED_MESSAGE}。接続先と元のエラーはagents-server.logのsession_id={session.session_id}の行にある"
-                )
+                ),
             }
         session.agent_message = ""
         session.protocol_warnings = []

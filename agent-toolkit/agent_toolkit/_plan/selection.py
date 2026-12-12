@@ -50,6 +50,7 @@ PRIORITY_PUBLICATION_KEY = "先行公開"
 INITIAL_ALLOCATION_KEY = "初回配分"
 ADDED_WIS_KEY = "追加WI"
 ADDITION_ALLOCATIONS_KEY = "追加時の配分"
+OLDER_DEFERRALS_KEY = "古い候補の見送り"
 TRANSFERRED_FROM_KEY = "移管元レーン"
 
 _OBSERVATION_PLAN_RE = re.compile(r"計画:\s*(.+?)）?\s*$")

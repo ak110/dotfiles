@@ -332,6 +332,7 @@ class TestGrepOutputForms:
         assert code == 1
         assert out == ""
         assert any(line.startswith("該当0件: ") for line in err.splitlines())
+        assert not any(line.startswith("失敗: ") for line in err.splitlines())
 
     @pytest.mark.parametrize(
         "options",

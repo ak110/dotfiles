@@ -38,8 +38,8 @@ def _event_without_cd_prefix(event: dict[str, Any]) -> dict[str, Any]:
 
     作業ディレクトリを移すだけの前置は、後続の単独のコマンドが返す終了コードと出力を変えない。
     除外判定（`_is_normal_atk_no_match`・`_is_normal_nonterminal_result`・`_is_normal_negative_result`・
-    `_is_normal_negative_tool_failure`・`_is_check_detected`）は、このイベントを前置の無い単独のコマンドとして判定する。
-    外すのは引数1語の`cd`の前置1つだけとし、オプション付きの`cd`、引数の無い`cd`、`|`や改行による前置、
+    `_is_normal_negative_tool_failure`・`_is_check_detected`）は、このイベントを前置のない単独のコマンドとして判定する。
+    外すのは引数1語の`cd`の前置1つだけとし、オプション付きの`cd`、引数のない`cd`、`|`や改行による前置、
     2つ目以降の前置は外さない。出力（Bashは`text`、`CommandExecution`は`diagnostic`）に`cd:`を含む行がある場合は、
     `cd`が失敗して後続のコマンドが意図した場所で動いていないため、前置を外さず記録どおりのイベントを返す。
     """

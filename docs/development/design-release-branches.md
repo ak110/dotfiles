@@ -22,8 +22,8 @@ head branchの機械的な限定は設けない。
 取り込みが遅れても、次の便の`scripts/release_dotfiles.py prepare`が候補へ公開済み`master`を取り込んでから採番するため、PRは競合しない。
 release branchはマージ後に削除する。
 atk-launcherとstatusLineの配布物のReleaseは、release branchのCIの成功を受けてマージより前に公開する。
-`master`を追跡するホストはマージ直後から取り込んだソースに対応するReleaseを名指しで取得し、無ければ`update-dotfiles`の失敗にするため、`master`へ入る時点で公開済みでなければならない（2026年12月9日）。
-`master`のCIの成功後に公開していた時は、マージから公開までの数分から十数分の間に取り込んだホストに古いバイナリが残った。
+`master`を追跡するホストはマージ直後から取り込んだソースに対応するReleaseを名指しで取得し、なければ`update-dotfiles`の失敗にするため、`master`へ入る時点で公開済みでなければならない（2026年12月9日）。
+`master`のCIの成功後に公開していたときは、マージから公開までの数分から十数分の間に取り込んだホストに古いバイナリが残った。
 
 撤去したもの: 候補を`develop`の先端で固定して採番を`develop`に積む方式（`atk lane integrate-publication`と、統合先が進むと候補を捨てる分岐）、マージ後に`origin/develop`を`origin/master`へ直接pushする同期、公開前の手元の広域検証。
 固定方式では公開が終わるまでレーンの統合が待ち、広域検証は一律600秒の上限で打ち切られてやり直しになった（2026年12月4日）。
@@ -38,9 +38,9 @@ atk-launcherとstatusLineの配布物のReleaseは、release branchのCIの成�
 release branchのCI、PRの作成とマージ、反映の検収に担当の操作を加えて30〜45分と見込み、1時間で余裕を持たせた。
 締切の時点で成功しているCIだけを候補にするのは、実行中のCIを待つと公開の時刻が読めなくなるためである。
 締切の直前に統合した変更は次の便へ回る（便の間隔は4〜15時間）。
-進行に支障が出る不具合の修正はこの待ちを許さないため、緊急の修正が`master`へ未反映の時は、`atk wi process-loop`のオーケストレーターが便を待たず緊急便を始める。
+進行に支障が出る不具合の修正はこの待ちを許さないため、緊急の修正が`master`へ未反映のときは、`atk wi process-loop`のオーケストレーターが便を待たず緊急便を始める。
 緊急便の候補はそのWIの修正を含むcommitに限る（`candidate --require-wi`）。
-便の締切は`agent_toolkit/_atk/wi/process_loop_release.py`が算出し、スーパーバイザーは締切を過ぎた時にオーケストレーターを起こす。
+便の締切は`agent_toolkit/_atk/wi/process_loop_release.py`が算出し、スーパーバイザーは締切を過ぎたときにオーケストレーターを起こす。
 
 repository設定ではマージコミットを有効にし、squash merge、rebase mergeおよびauto-mergeを無効にする。
 マージ後のbranch自動削除も無効にし、エージェントが同期状態を検収した後にだけ次の工程へ進める。
@@ -66,4 +66,4 @@ PRの`pull_request` runは非所有の別名（`test-linux (non-owner)`など）
 最新の`master`を含むことを求める設定により、マージ結果のtreeはheadのtreeと同じで、検証したtreeがそのまま入る。
 `Dependency Review`は`master`向けの`pull_request`ごとに経路の限定なしで実行される。
 2026年12月5日にPR #309のhead（ccc0e6687）のcheckを照会し、必須名のcheckが`push` runのsuiteだけに付き、`pull_request` runのsuiteには`(non-owner)`名と`Dependency Review`が付くことを確かめた。
-rulesetの必須checkやこの名前の分け方を変える時は、release PRの非所有判定（`scripts/ci_owner.py`）の前提が崩れないかを同時に確かめる。
+rulesetの必須checkやこの名前の分け方を変えるときは、release PRの非所有判定（`scripts/ci_owner.py`）の前提が崩れないかを同時に確かめる。

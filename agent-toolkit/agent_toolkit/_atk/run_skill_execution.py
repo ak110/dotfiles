@@ -88,8 +88,8 @@ def build_goal(skill: str, skill_args: str | None) -> str:
     完了はStop hookが報告用UWIの保存で判定するため、主語をセッション自身に限り、
     子の終了後に起動元が行う検収と確定を担当範囲から外すことを短く示す。
 
-    始め方は全てのホストで目的文が示す（SessionStartは起動を差し込まない）。
-    入口`atk-mode`の作業の名前（`skill_modes.ENTRY_WORKS`。修飾名と接頭辞の無い名前）は、入口を作業と引数で起動させ、
+    始め方はすべてのホストで目的文が示す（SessionStartは起動を差し込まない）。
+    入口`atk-mode`の作業の名前（`skill_modes.ENTRY_WORKS`。修飾名と接頭辞のない名前）は、入口を作業と引数で起動させ、
     それ以外はそのスキルの起動を書く。入口の起動は`dispatch`が作業の名前へ読み替えてから渡す。
     """
     scope = skill_modes.invocation_scope(skill, skill_args)

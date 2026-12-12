@@ -69,10 +69,10 @@ RECURRENCE_REVIEW_NOT_STARTED = NoticeText(
     "`agent-toolkit:delegate/roles/recurrence-review.parent.md`で検収の担当を起動し、指摘を直してから報告し直してください。",
 )
 INTAKE_REQUEST_NOT_STARTED = NoticeText(
-    "作業`add-awi-by-user`の起動入力にURLがあるが、`agent-toolkit:intake-request`の起動を確認できないまま"
+    "作業`add-awi-by-user`の起動後に、`agent-toolkit:intake-request`の起動を確認できないまま"
     "`atk wi add`を実行しようとしている。",
-    "`agent-toolkit:intake-request`を起動し、外部資料の主張を既存の仕組みと品質・費用・時間で比べて方針を組んでから"
-    "保存してください。",
+    "エージェントは`agent-toolkit:intake-request`を起動し、ユーザーの便益から方針と範囲を確かめてください。"
+    "保存済みなら本文を読み戻して必要な箇所を直し、未保存なら見直した原稿を保存してください。",
 )
 
 # タスク起動と発話  # pyfltr: allow-comment
@@ -95,6 +95,10 @@ _INTAKE_BOUNDARY = (
 
 # 実行の停止と進捗の報告  # pyfltr: allow-comment
 INTAKE_PROMPT = NoticeText("作業は `add-awi-by-user` です。この発話に変更の依頼があれば、" + _INTAKE_BOUNDARY)
+INTAKE_PROMPT_START_REQUEST = NoticeText(
+    INTAKE_PROMPT.body,
+    "依頼の方針を組む前に`agent-toolkit:intake-request`を起動してください。",
+)
 CLOCK_MASKED_TIME = NoticeText(
     "時刻の一部が伏せ字になっている。観測値か推定と分かる時間帯を示す。",
     "根拠とする時計の出力を確かめてください。",
@@ -177,7 +181,7 @@ BACKGROUND_OUTPUT_INCOMPLETE = NoticeText(
 )
 SHELL_READ_DROPS_ERRORS = NoticeText(
     "読取・存在確認コマンドの標準エラーを`/dev/null`へ捨てるため、入力・パス・権限の異常の診断を失う。",
-    "標準エラーの破棄を外して再実行してください。出力量は標準出力の対象限定・保存で抑え、"
+    "次回の呼び出しでは標準エラーの破棄を外してください。出力量は標準出力の対象限定・保存で抑え、"
     "標準エラーは呼び出し元へ残すか別ファイルへ保存し、別の呼び出しで読んでください。",
 )
 BACKUP_COPY_OUTSIDE_TEMP = NoticeText(
@@ -194,7 +198,7 @@ CONTAINER_WRITABLE_HOST_MOUNT = NoticeText(
     '元の起動のマウントを`--mount "type=bind,src=$PWD,dst=/source,readonly" '
     "--mount type=volume,dst=/work`にし、コンテナー内で`cp -a /source/. /work/`として専用領域で作業してください。"
     'ホストへ書く必要があれば`--user "$(id -u):$(id -g)"`で起動してください。'
-    "非`root`実行の原則は`agent-basics:coding-standards/SKILL.md`「Dockerfile」を確認してください。"
+    "非`root`実行の原則は`agent-basics:coding-standards/references/dockerfiles.md`を確認してください。"
     "正当な`root`実行は、所有者と回収方法を確認した上で継続してよい。",
 )
 GIT_STASH_SHARED = NoticeText(
@@ -549,15 +553,13 @@ ASSEMBLY: dict[str, str] = {
     "ATK_OUTPUT_LOSS_PART": "シェルの`&`によるバックグラウンド実行",
     "ATK_OUTPUT_LOSS_PART_2": "`atk`から後段へ出力を渡すパイプ",
     "ATK_OUTPUT_LOSS_PART_3": "出力のリダイレクト",
-    "ATK_OUTPUT_LOSS_PART_4": "パイプまたはリダイレクト",
-    "ATK_OUTPUT_LOSS_PART_5": "シェルの`&`",
-    "ATK_OUTPUT_LOSS_ACTION": "と",
-    "ATK_OUTPUT_LOSS_ACTION_2": "を外して`{label}`を単独で発行してください。",
+    "ATK_OUTPUT_LOSS_ACTION": "次回の呼び出しでは{causes}を外し、サブコマンドと引数は変えずに単独で実行してください。",
     "ATK_OUTPUT_LOSS_PART_6": "長い出力は`atk`が示す保存先から読んでください。",
     "ATK_OUTPUT_LOSS_PART_7": "`Claude Code`でバックグラウンドで待つ場合は`Bash`の`run_in_background`を使い、返されたタスクの"
     "識別子で結果を受領してください。",
-    "ATK_OUTPUT_LOSS_PART_8": "待機は単独のフォアグラウンド実行とし、CLI自身の期限で返る結果と終了コードを同じターン内に回収"
-    "してください。`Claude Code`の`Bash`では`timeout=600000`を指定し、未終了なら同じコマンドを再発行してください。",
+    "ATK_OUTPUT_LOSS_PART_8": "待機はフォアグラウンドで行い、"
+    "CLI自身の期限で返る結果と終了コードを同じターン内に回収してください。",
+    "ATK_OUTPUT_LOSS_TIMEOUT": "`Claude Code`の`Bash`では`timeout=600000`を指定してください。",
     "ATK_OUTPUT_LOSS_BODY": "`{label}`の結果と終了状態を直接受領できない入力（{causes}）を検出した。",
     # 出力の欠落とリポジトリの編集制約  # pyfltr: allow-comment
     "REPOSITORY_EDIT_RESTRICTION_FIX": "直接編集せず、`agent-toolkit:draft-wi/SKILL.md`を全文読んでください。同書の手順に従い"

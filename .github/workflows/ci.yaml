@@ -40,6 +40,7 @@ jobs:
         id: owner
         env:
           GH_TOKEN: ${{ github.token }}
+          BEFORE_SHA: ${{ github.event.before }}
           RELEASE_PULL_REQUEST: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/') && github.base_ref == 'master'
             }}
         shell: bash
@@ -342,7 +343,7 @@ jobs:
         shell: pwsh
         run: Copy-Item rust/claude-statusline/target/release/claude-statusline.exe "${{ matrix.asset }}"
       # push CIでcheckoutしたcommitが、署名時のOIDCクレームにも入る。
-      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      - uses: ./.github/actions/attest-release-file
         with:
           subject-path: ${{ matrix.asset }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -414,7 +415,7 @@ jobs:
           (github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true'))
         shell: bash
         run: cp "rust/atk-launcher/target/$TARGET/release/$BINARY" "$ASSET"
-      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      - uses: ./.github/actions/attest-release-file
         if: >-
           github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') ||
           (github.ref == 'refs/heads/develop' && needs.common-ci-owner.outputs.launcher_release == 'true'))
@@ -535,6 +536,9 @@ jobs:
           export AGENT_TOOLKIT_WORK_RECORD="$RUNNER_TEMP/perf-work-linux.jsonl"
           echo "record=$AGENT_TOOLKIT_WORK_RECORD" >> "$GITHUB_OUTPUT"
           uv run --frozen pytest -v -m perf_controls --maxfail=0 agent-toolkit/agent_toolkit/perf_regression_controls_test.py
+      - name: '共通CI比較元: ${{ needs.common-ci-owner.outputs.compare_base }} (attempt ${{ github.run_attempt }})'
+        if: needs.common-ci-owner.outputs.owns == 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/ci-candidate/')
+        run: ':'
       - name: 性能回帰の測定記録を保存
         if: ${{ !cancelled() && steps.perf.outputs.record != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -556,9 +560,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: >-
-          ${{ fromJSON(needs.common-ci-owner.outputs.pytest_impact != 'true' &&
-          '["1/2", "2/2"]' || '["1/1"]') }}
+        shard:
+          - 1/2
+          - 2/2
     container:
       image: ghcr.io/ak110/pyfltr:latest
       options: --user root --init
@@ -588,8 +592,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .testscope
-          key: pytest-root-impact-v2-${{ runner.os }}-${{ runner.arch }}-3.15-${{ hashFiles('uv.lock') }}-${{ github.event.before }}
-          restore-keys: pytest-root-impact-v2-${{ runner.os }}-${{ runner.arch }}-3.15-${{ hashFiles('uv.lock') }}-
+          key: pytest-root-impact-v2-${{ runner.os }}-${{ runner.arch }}-3.15-${{ matrix.shard }}-${{ hashFiles('uv.lock') }}-${{ github.event.before }}
+          restore-keys: pytest-root-impact-v2-${{ runner.os }}-${{ runner.arch }}-3.15-${{ matrix.shard }}-${{ hashFiles('uv.lock') }}-
       - uses: ./.github/actions/prepare-python-check
         with:
           native: 'true'
@@ -645,7 +649,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .testscope
-          key: pytest-root-impact-v2-${{ runner.os }}-${{ runner.arch }}-3.15-${{ hashFiles('uv.lock') }}-${{ github.sha }}
+          key: pytest-root-impact-v2-${{ runner.os }}-${{ runner.arch }}-3.15-${{ matrix.shard }}-${{ hashFiles('uv.lock') }}-${{ github.sha }}
       - name: Prune uv cache for CI
         if: needs.common-ci-owner.outputs.owns == 'true'
         run: uv cache prune --ci

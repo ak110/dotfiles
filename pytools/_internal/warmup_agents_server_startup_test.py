@@ -147,6 +147,16 @@ def _launch_command(root: pathlib.Path) -> list[str]:
     ]
 
 
+def _normal_start_after_cold_warmup(registry: GenerationRegistry, root: pathlib.Path, environment: dict[str, str]) -> None:
+    if sys.platform != "linux":
+        return
+    assert registry.current() is None
+    assert not registry.generations() or all(not item.get("ready") for item in registry.generations().values())
+    assert service_distribution.isolated_scope(registry.directory, root) is None
+    caller = CallerContext(environment, root.parent)
+    service_forward.ensure_service(caller, root)
+
+
 async def _show_on_reconnect(root: pathlib.Path, environment: dict[str, str], cwd: pathlib.Path) -> CallToolResult:
     command = _launch_command(root)
     parameters = StdioServerParameters(command=command[0], args=command[1:], env=environment, cwd=cwd)
@@ -244,6 +254,8 @@ def test_published_service_outlives_startup_check(
     def published(target: pathlib.Path) -> dict:
         outcome = asyncio.run(_CHECK_STARTUP(_launch_command(target)))
         assert outcome.ok, outcome.message
+        if outcome.shared_deferred:
+            _normal_start_after_cold_warmup(registry, target, environment)
         current = registry.current()
         assert current is not None and current["generation"] == service_forward.code_identity(target, registry.directory)[0]
         assert service_transport.process_alive(current["process"])
@@ -276,6 +288,8 @@ def test_published_service_outlives_startup_check(
             time.sleep(0.1)
     finally:
         _stop_services(registry.directory)
+        if sys.platform == "linux":
+            _stop_services(service_distribution.scoped_namespace(registry.directory, f"distribution:{previous_root}"))
 
 
 @pytest.mark.windows
@@ -430,6 +444,7 @@ def test_corrected_checkout_can_publish_shared_service(
 
         after, _ = post_apply.run([("agents_server", _warmup.run)])
         assert after[0].ok, after[0].reason
+        _normal_start_after_cold_warmup(registry, plugin, service_environment)
         current = registry.current()
         assert current is not None
         assert current["generation"] == service_forward.code_identity(plugin, registry.directory)[0]
@@ -439,6 +454,8 @@ def test_corrected_checkout_can_publish_shared_service(
         assert service_transport.process_alive(current["process"])
     finally:
         _stop_services(registry.directory)
+        if sys.platform == "linux":
+            _stop_services(service_distribution.scoped_namespace(registry.directory, f"distribution:{plugin}"))
 
 
 @pytest.mark.windows
@@ -492,12 +509,15 @@ def test_update_from_isolated_delegate_prepares_normal_service(
             assert registry.current() is None
             return
         assert results[0].ok, results[0].reason
+        _normal_start_after_cold_warmup(registry, plugin, service_environment)
         current = registry.current()
         assert current is not None and current["generation"] == service_forward.code_identity(plugin, registry.directory)[0]
         assert service_transport.process_alive(current["process"])
         assert service_distribution.isolated_scope(registry.directory, plugin) is None
     finally:
         _stop_services(registry.directory)
+        if sys.platform == "linux":
+            _stop_services(service_distribution.scoped_namespace(registry.directory, f"distribution:{plugin}"))
 
 
 @pytest.mark.windows
@@ -570,13 +590,15 @@ def test_isolated_distributions_are_checked_together_without_stopping_each_other
         service_distribution.scoped_namespace(
             directory, service_distribution.DISTRIBUTION_SCOPE_PREFIX + os.path.normcase(str(root))
         )
-        for root in roots[1:]
+        for root in roots
     ]
     try:
         outcomes = asyncio.run(_warmup._check_targets([_launch_command(root) for root in roots]))
         for outcome in outcomes:
             assert isinstance(outcome, tuple) and outcome[1] is not None and outcome[1].ok, outcome
-        current = GenerationRegistry(directory).current()
+        registry = GenerationRegistry(directory)
+        _normal_start_after_cold_warmup(registry, roots[0], service_environment)
+        current = registry.current()
         assert current is not None and service_transport.process_alive(current["process"])
         assert service_distribution.source_root(pathlib.Path(current["root"])) == roots[0].resolve()
     finally:

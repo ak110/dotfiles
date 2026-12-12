@@ -837,7 +837,7 @@ def shared_service_environment(environment: Mapping[str, str], *, retained: Iter
     """共有管理サービスの起動環境を、起動者の環境から除外リストで作る。  pyfltr: allow-comment
 
     管理サービスは複数の会話が共有し、各要求の設定・認証は要求ごとに受け取る呼出元の環境から使う。
-    Claude Agent SDKは本プロセスの環境へ委譲先の環境を重ねるため、ここに残った名前は呼出元に無い時の値になる。
+    Claude Agent SDKは本プロセスの環境へ委譲先の環境を重ねるため、ここに残った名前は呼出元にないときの値になる。
     そのため会話に固有の名前、呼出元ごとに受け取る設定・認証（atkと委譲先・提供元の接頭辞）、
     資格情報の形の名前（`*_TOKEN`・`*_API_KEY`・`*_SECRET`・`*_PASSWORD`・`*_CREDENTIALS`など）、
     起動者のログイン・端末・作業中のプロジェクトに固有で、より長く生きるサービスでは古くなる名前を除き、

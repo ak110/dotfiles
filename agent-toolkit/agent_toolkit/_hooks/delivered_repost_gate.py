@@ -1,21 +1,21 @@
 """途中の本文の送り方を案内する。  pyfltr: allow-comment
 
 端末modの送達の案内が記録にある会話では、ツール呼び出しより前に通常本文を置いた場合と、
-通常本文だけの応答の後、ユーザーの発話が無いままツール呼び出しが続いた場合に通知する。
+通常本文だけの応答の後、ユーザーの発話がないままツール呼び出しが続いた場合に通知する。
 最後の回答は、途中の送達の有無や成否に関係なく通常本文で書ける。
 
-委譲先での実行可否: ユーザーへ送達するメインだけを対象とし、サブエージェントと委譲先、`send_to_user`の無いCodexは判定しない。
+委譲先での実行可否: ユーザーへ送達するメインだけを対象とし、サブエージェントと委譲先、`send_to_user`のないCodexは判定しない。
 """
 
 import json
-from collections.abc import Iterator
 lazy import hashlib
 lazy import os
 
 from agent_toolkit._common.agents_server_tools import is_send_to_user_tool
 from agent_toolkit._hooks import notice
 lazy from agent_toolkit._common import session_state, transcript, uwi_watch
-lazy from agent_toolkit._common.completion_exit import ui_receipt
+lazy from agent_toolkit._common.claude_turn import human_prompt, input_text
+lazy from agent_toolkit._common.completion_exit import send_attempts, ui_receipt
 lazy from agent_toolkit._common.json_lines import split_joined_line
 lazy from agent_toolkit._common.message_format import starts_with_auto_element
 lazy from agent_toolkit._hooks import agent_id, tool_input
@@ -28,7 +28,6 @@ lazy from agent_toolkit._hooks.notice_text import (
     SCOPE_DELIVERY_UNCONFIRMED_WITH_UWI,
 )
 lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries
-lazy from agent_toolkit._hooks.user_response_advisor import _human_prompt, _input_text
 
 _SEND_CONTRACT = '<atk-auto source="send-to-user-contract" kind="notice">'
 _delivery_notice = notice.formatter("delivered_repost_gate")
@@ -47,39 +46,6 @@ def send_required(entries: list[dict]) -> bool:
         ):
             return True
     return False
-
-
-def _send_attempts(entries: list[dict]) -> Iterator[tuple[int, int, str | None, dict, dict]]:
-    calls: dict[str, tuple[int, str | None]] = {}
-    for index, entry in enumerate(entries):
-        message = entry.get("message")
-        blocks = message.get("content") if isinstance(message, dict) else None
-        for block in blocks if isinstance(blocks, list) else ():
-            if not isinstance(block, dict):
-                continue
-            if (
-                entry.get("type") == "assistant"
-                and block.get("type") == "tool_use"
-                and is_send_to_user_tool(block.get("name"))
-                and isinstance(identifier := block.get("id"), str)
-            ):
-                args = block.get("input")
-                text = args.get("message") if isinstance(args, dict) else None
-                calls[identifier] = index, text if isinstance(text, str) else None
-            elif (
-                entry.get("type") == "user"
-                and block.get("type") == "tool_result"
-                and isinstance(identifier := block.get("tool_use_id"), str)
-                and (request := calls.pop(identifier, None)) is not None
-            ):
-                sent_at, sent_text = request
-                yield sent_at, index, sent_text, entry, block
-
-
-def delivered_messages(entries: list[dict]) -> Iterator[tuple[int, int, str]]:
-    for sent, index, text, entry, block in _send_attempts(entries):
-        if text is not None and block.get("is_error") is not True and ui_receipt(entry, block) is not None:
-            yield sent, index, text
 
 
 def _latest_delivery_error(entries: list[dict]) -> bool | None:
@@ -113,14 +79,14 @@ def turn_prompt(entry: dict) -> str | None:
     ):
         prompt = attachment.get("prompt")
         return prompt if isinstance(prompt, str) else None
-    return _input_text(entry) or _delivered_user_body(entry)
+    return input_text(entry) or _delivered_user_body(entry)
 
 
 def turn_boundary(entry: dict) -> bool:
     if entry.get("isCompactSummary") is True or (entry.get("type") == "system" and entry.get("subtype") == "compact_boundary"):
         return True
     return (text := turn_prompt(entry)) is not None and (
-        _human_prompt(entry, text) is not None
+        human_prompt(entry, text) is not None
         or starts_with_auto_element(text)
         or text.lstrip().startswith("<task-notification")
     )
@@ -280,7 +246,7 @@ def _follows_text_only_response(entries: list[dict], tool_use_id: str) -> bool:
 def _unconfirmed_scope_attempt(entries: list[dict]) -> str | None:
     failed: set[str] = set()
     first_failure = None
-    for _, _, body, entry, block in _send_attempts(entries):
+    for _, _, body, entry, block in send_attempts(entries):
         if body is None:
             continue
         heading = body.lstrip().partition("\n")[0].strip("# *")

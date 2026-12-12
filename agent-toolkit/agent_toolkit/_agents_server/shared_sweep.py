@@ -10,7 +10,7 @@ import pathlib
 import shutil
 from collections.abc import Callable
 
-from agent_toolkit._agents_server import compaction_metrics, logging_config, wait_legacy
+from agent_toolkit._agents_server import compaction_metrics, logging_config
 from agent_toolkit._agents_server.shared_layout import (
     RESERVED_DIRECTORY_NAMES,
     aliases_directory,
@@ -65,8 +65,6 @@ def sweep_stale_shared_state(
                     session_registry.resolve(identifier, state_root=root).owner_root_session_id == directory.name
                     for identifier in pending
                 ):
-                    continue
-                if wait_legacy.retains(directory.name, root):
                     continue
                 shutil.rmtree(directory)
         except OSError as exc:
@@ -136,7 +134,7 @@ def _sweep_unused_registry_locks(state_root: pathlib.Path, cutoff: float) -> Non
 def _sweep_unused_result_locks(base: pathlib.Path, state_root: pathlib.Path, cutoff: float) -> None:
     """結果のロックは会話のディレクトリが動いていてもファイルごとに消す。  pyfltr: allow-comment
 
-    結果の取り出しと公開は登録簿のロックで直列化しないため、結果も登録簿も無いことを両方が起きない根拠とする。
+    結果の取り出しと公開は登録簿のロックで直列化しないため、結果も登録簿もないことを両方が起きない根拠とする。
     """
     registry = session_registry.registry_directory(state_root)
     try:

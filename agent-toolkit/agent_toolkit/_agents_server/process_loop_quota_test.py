@@ -30,6 +30,7 @@ from agent_toolkit._agents_server import (
     commands,
     mcp_tools,
     service_start_requests,
+    session_errors,
     state,
     wait_journal,
 )
@@ -632,6 +633,31 @@ async def test_ordinary_launch_failure_is_still_counted(tmp_path: pathlib.Path, 
         assert await _step(supervisor, NOW) == "continue"
         assert supervisor.state.failures == [NOW] and supervisor.state.launch_wait_until is None
         assert supervisor.state.orchestrator is None and supervisor.state.launch_attempt == 1
+
+
+async def test_candidate_rejection_after_initialization_timeout_does_not_confirm_no_creation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _served(tmp_path, monkeypatch, "claude:test/medium") as (server, ops):
+        backend = _BrokenBackend(server.manager.sessions, "claude")
+        attempts = 0
+        reject = backend.start
+
+        async def timeout_then_reject(*args: Any, **kwargs: Any) -> state.SessionState:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise session_errors.SessionInitializationTimeoutError("応答が来ず、会話の作成は未確認")
+            return await reject(*args, **kwargs)
+
+        monkeypatch.setattr(backend, "start", timeout_then_reject)
+        install_backend(server.manager, "claude", backend)
+        supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+        assert await _step(supervisor, NOW) == "continue"
+        assert await _step(supervisor, NOW + 1) == "continue"
+        assert attempts == 2 and ops.launches == ["orchestrator:0", "orchestrator:0"]
+        assert supervisor.state.launch_since == NOW
+        assert not supervisor.state.failures and supervisor.state.orchestrator is None
 
 
 @pytest.fixture(autouse=True)

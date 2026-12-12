@@ -60,7 +60,7 @@ def sweep_access(temp_root: pathlib.Path, state_root: pathlib.Path) -> typing.Ge
         try:
             handle = path.open("r+b")
         except FileNotFoundError:
-            # ロックが無い間だけ、作成する掃引と作成不能時の救済を同じディレクトリで排他する。
+            # ロックがない間だけ、作成する掃引と作成不能時の救済を同じディレクトリで排他する。
             if not stack.enter_context(_directory_lock(temp_root)):
                 yield False
                 return

@@ -16,7 +16,7 @@ miseで導入したCodexの除去は、照会した削除先から起動した�
 判定は`setup_cli_common.find_windows_cli_processes`が、プロセスの実行ファイルとnode・miseが起動したスクリプトの所在で行う。
 延期時にはPID、取得できたパス、判定根拠、手動の削除コマンド、更新済みの起動先（Codexは確認済みの公式実行体、Claude Codeは`~/.local/bin/claude.exe`）を示す。
 公式インストーラーは、導入するバージョンの配置が不完全な場合に該当の導入物を削除して入れ直すため、実行中のファイルと衝突し得る。
-権限が無く実行ファイルの所在や起動引数を読めないプロセスも、書き換え対象の配置先から動いている可能性を否定できないため延期の理由にする。
+権限がなく実行ファイルの所在や起動引数を読めないプロセスも、書き換え対象の配置先から動いている可能性を否定できないため延期の理由にする。
 app-server daemonとその更新処理、デスクトップアプリ、npxで起動したCodexは、導入と除去が書き換えない場所から動くため、実行中でも延期の理由にしない。
 延期の表示は、実行を確かめたのか否定できないだけなのかを区別する。
 削除コマンドは`setup_cli_common.format_user_command`が作り、PowerShellでは単一引用符で囲んだ実行パスの前に呼び出し演算子`&`を付ける。
@@ -45,7 +45,7 @@ npmはパッケージ内のファイルに加え、同名の起動ファイル�
 
 ユーザー向けの再起動の手順は[Codex利用ガイド](../guide/codex-guide.md#プラグイン更新の反映)にある。
 `daemon version`は疎通を、`thread/loaded/list`はロード済みスレッドを示すだけであり、無接続の証拠にはならない。
-app-serverのRPCとCLIには接続中のクライアントを返す照会が無い（codex-cli 0.174.0の`generate-json-schema`とヘルプで確認）。
+app-serverのRPCとCLIには接続中のクライアントを返す照会がない（codex-cli 0.174.0の`generate-json-schema`とヘルプで確認）。
 このため`codex-daemon-restart`（`pytools/_internal/codex_daemon_clients.py`）はOSの観測で判定する。
 Linuxでは`/proc/net/unix`で、daemonの待ち受けソケット（状態01）と同じパスに確立した接続（状態03）を数える。
 2026年12月7日のeuryaleでは、接続なしで0件、通常の`codex`のTUIで1件、`dotfiles-codex`で1件（起動管理が起動する`codex app-server proxy`の接続）だった。

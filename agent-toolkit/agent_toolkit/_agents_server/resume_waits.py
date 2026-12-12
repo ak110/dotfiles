@@ -59,6 +59,8 @@ OVERLOAD_ERROR_INFO = "serverOverloaded"
 # Claude CodeのWeekly limitと5時間の利用上限の解除待ちを`api_error`の`type`で示す値。
 # 解除まで待ち、別の候補には切り替えない。pyfltr: allow-comment
 USAGE_LIMIT_ERROR_TYPE = turn_state.USAGE_LIMIT_ERROR_TYPE
+OUTSIDE_WAIT_SETTING_KEY = "usageLimitOutsideWaitSetting"
+"""設定`claude_usage_limit_wait`が待たない利用上限で、保留せずに失敗とした`error`の印。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -140,8 +142,8 @@ def auto_resume_wait_deadline(session: SessionState) -> float | None:
     """待機対象自身の終了上限を根拠に適用できる通知期限だけを返す。
 
     子session・Codexの子thread・Claude背景エージェントの寿命にはBashの上限を適用できない。
-    種類が未判明のtaskと、task無しでCLIが継続を報告する間も、終了の観測まで追跡する。
-    上限の無い対象を観測した保留は、その対象の終了後に届く再開turnまで期限無しを維持する。
+    種類が未判明のtaskと、taskなしでCLIが継続を報告する間も、終了の観測まで追跡する。
+    上限のない対象を観測した保留は、その対象の終了後に届く再開turnまで期限なしを維持する。
     対象の終了通知から次のturnの開始通知までの間にも、古いBash期限を復活させない。
     """
     if session.live_child_session_ids or session.codex_live_subagent_thread_ids:
@@ -277,7 +279,16 @@ def clear_usage_limit_wait(session: SessionState) -> None:
         session.clear_hold()
 
 
-def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> bool:
+def _connection_failure_fields(session: SessionState, *, only_multiple: bool = False) -> dict[str, Any]:
+    if only_multiple and len(session.claude_connection_failures) <= 1:
+        return {}
+    return {
+        "connectionFailures": dict(session.claude_connection_failures),
+        quota_failure.CONNECTION_DETAILS_KEY: dict(session.claude_connection_failure_details),
+    }
+
+
+def begin_usage_limit_wait(session: SessionState, result: dict[str, Any], *, report_outside: bool = False) -> bool:
     """利用枠・API残高・認証の失敗を、次の接続または解除待ちへ進める。
 
     最後に報告された利用枠が待機の対象でなければ保留せずに連鎖を終えて偽を返し、呼び出し元は従来どおり扱う。
@@ -345,12 +356,9 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
         and choice.kind not in session.claude_connection_failures
         and current != "inherit"
     )
-    wait_for_subscription = (
-        current == "subscription"
-        and limit is not None
-        and limit.is_wait_target
-        and usage_limit_policy.should_wait("claude", limit.limit_type)
-    )
+    scoped_limit = limit if current in {"subscription", "inherit"} and limit and limit.is_wait_target else None
+    waits_for_limit = scoped_limit is not None and usage_limit_policy.should_wait("claude", scoped_limit.limit_type)
+    wait_for_subscription = current == "subscription" and waits_for_limit
     session.claude_connection_failure_details[current] = _connection_detail(reason, limit, original_error)
     if wait_for_subscription:
         following = ()
@@ -374,7 +382,10 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
             "apiErrorStatus": 429,
             "usageLimit": {"type": limit.limit_type, "resetsAt": resets_at},
             "cause": original_error,
+            **_connection_failure_fields(session, only_multiple=True),
         }
+        if reason == "usage_limit" and report_outside:
+            result["error"][OUTSIDE_WAIT_SETTING_KEY] = True
         return False
     if role == "delegate" and following:
         selected = following[0]
@@ -402,6 +413,21 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
         )
         state_publication.notify_touch_listeners(session)
         return True
+    if reason == "usage_limit" and scoped_limit is not None and not waits_for_limit:
+        outside_error = {
+            "message": (
+                f"Claudeの利用上限（{scoped_limit.limit_type}）は設定`claude_usage_limit_wait`の待つ範囲の外のため、"
+                "解除を待たずに終了する。"
+            ),
+            "apiErrorStatus": 429,
+            "usageLimit": {"type": scoped_limit.limit_type, "resetsAt": scoped_limit.resets_at_iso()},
+            "cause": original_error,
+            **_connection_failure_fields(session, only_multiple=True),
+        }
+        if report_outside:
+            outside_error[OUTSIDE_WAIT_SETTING_KEY] = True
+        result["error"] = outside_error
+        return False
     if (
         auth_error
         or not choices.connections
@@ -415,8 +441,7 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any]) -> boo
             "message": "Claude接続候補が全て不成立。APIの残高とサブスクリプションの利用枠を確認する。"
             + "; ".join(choices.diagnostics),
             "cause": original_error,
-            "connectionFailures": dict(session.claude_connection_failures),
-            quota_failure.CONNECTION_DETAILS_KEY: dict(session.claude_connection_failure_details),
+            **_connection_failure_fields(session),
         }
         return False
     if credit_error and limit is None:

@@ -99,10 +99,14 @@ async def _assert_public_error(owner, session, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(agents_wait, "get_cli_wait_timeout", lambda _bucket: 0)
     monkeypatch.setattr(agents_wait, "is_human_terminal", lambda: False)
     clock.now.return_value = first_at + datetime.timedelta(seconds=7)
-    assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) == 3
+    usage_limited = expected["type"] == "usage_limit"
+    assert agents_wait.wait_for_result(environment=environment, state_root=tmp_path) == (0 if usage_limited else 3)
     rows = [json.loads(row) for row in capsys.readouterr().out.splitlines()]
     running = next(row for row in rows if row.get("status") == "running")
     assert running["api_error"] == expected | {"elapsed_seconds": 7}
+    if usage_limited:
+        assert running["usage_limit"] == {key: expected[key] for key in ("limit_type", "resets_at")}
+        assert "同じセッションで解除を待つ" in running["next_action"]
     assert all("context_tokens" not in json.dumps(row) and "context_window" not in json.dumps(row) for row in rows)
     return expected
 

@@ -38,6 +38,7 @@ SCRIPT_PATHS = {
     "wi-processing-list-progress": pathlib.Path("skills/atk-mode/scripts/append_progress_log.py"),
     "plan-progress": pathlib.Path("skills/atk-mode/scripts/append_progress_log.py"),
     "pick-wi-check": pathlib.Path("skills/atk-mode/scripts/check_selection.py"),
+    "check-lane-publication": pathlib.Path("agent_toolkit/_atk/lane_publication.py"),
     "verify-command": pathlib.Path("agent_toolkit/_atk/run_command.py"),
     "termination-evidence": pathlib.Path("agent_toolkit/_hooks/termination_evidence.py"),
     "multi-turn-trials": pathlib.Path("skills/atk-mode/scripts/multi_turn_trials.py"),

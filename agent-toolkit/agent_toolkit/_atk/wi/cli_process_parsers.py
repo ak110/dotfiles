@@ -25,6 +25,7 @@ def _add_mq_process_loop_parser(sub: Any) -> None:
     loop_sub = _atk_help.add_subcommands(loop, dest="process_loop_subcommand", required=False, show_help_when_missing=True)
     _loop_cli.build_run_parser(_atk_help.add_command(loop_sub, "run", **_atk_help.HELP["atk wi process-loop run"]))
     _loop_cli.build_status_parser(_atk_help.add_command(loop_sub, "status", **_atk_help.HELP["atk wi process-loop status"]))
+    _atk_help.add_command(loop_sub, "logs", **_atk_help.HELP["atk wi process-loop logs"])
     _loop_cli.build_snapshot_parser(
         _atk_help.add_command(loop_sub, "snapshot", **_atk_help.HELP["atk wi process-loop snapshot"])
     )

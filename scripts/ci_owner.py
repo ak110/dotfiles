@@ -1,14 +1,18 @@
 import json
 import os
+import re
 import subprocess
 import typing
 import urllib.error
 import urllib.parse
 import urllib.request
 
+import ci_scope
+
 _BROWSER_SHARDS = ("browser-e2e (1/2)", "browser-e2e (2/2)")
 _ROOT_PYTEST_SHARDS = ("pytest (3.15, 1/2)", "pytest (3.15, 2/2)")
-_RELEASE_CHECKS = frozenset(
+_TOOLKIT_PYTEST_SHARDS = tuple(f"pytest-toolkit (3.15, {shard}/3)" for shard in range(1, 4))
+_COMMON_CHECKS = frozenset(
     {
         "common-ci-owner",
         "test-linux",
@@ -23,17 +27,18 @@ _RELEASE_CHECKS = frozenset(
         "rust-lint",
         "atk-launcher-build (ubuntu-latest)",
         "atk-launcher-build (windows-latest)",
-        "statusline-version",
         "python-lint-other (3.15)",
         "python-lint (3.15)",
         "pytest (3.15)",
         *_ROOT_PYTEST_SHARDS,
         "pytest-toolkit (3.15)",
-        *(f"pytest-toolkit (3.15, {shard}/3)" for shard in range(1, 4)),
+        *_TOOLKIT_PYTEST_SHARDS,
     }
 )
 
 _MASTER_ONLY_SKIPPED = frozenset({"plugin-version"})
+_STATUSLINE_VERSION_CHECK = "statusline-version"
+_COMPARE_BASE_STEP_PREFIX = "共通CI比較元: "
 _RELEASE_OPTIONAL_BUILDS = frozenset(
     {
         "statusline-build (ubuntu-latest)",
@@ -78,7 +83,21 @@ def _second_parent_for_reuse(sha: str) -> str | None:
     return second if git("rev-parse", f"{sha}^{{tree}}") == git("rev-parse", f"{second}^{{tree}}") else None
 
 
-def _has_release_checks(jobs: typing.Iterable[dict[str, typing.Any]]) -> bool:
+def _has_candidate_lint_evidence(steps: list[dict[str, typing.Any]], compare_marker: str) -> bool:
+    markers = [step for step in steps if step["name"].startswith(_COMPARE_BASE_STEP_PREFIX)]
+    return (
+        len(markers) == 1
+        and markers[0]["name"] == compare_marker
+        and markers[0]["conclusion"] == "success"
+        and {"Python 3.15 pytest以外の検査", "性能回帰の旧版対照と基点比較"}
+        <= {step["name"] for step in steps if step["conclusion"] == "success"}
+    )
+
+
+def _has_required_checks(jobs: typing.Iterable[dict[str, typing.Any]], *, compare_marker: str | None) -> bool:
+    release = compare_marker is None
+    required = _COMMON_CHECKS | ({_STATUSLINE_VERSION_CHECK} if release else set())
+    expected_skips = _MASTER_ONLY_SKIPPED if release else _MASTER_ONLY_SKIPPED | {_STATUSLINE_VERSION_CHECK}
     seen = set()
     checks = set()
     selected_steps = {
@@ -88,25 +107,33 @@ def _has_release_checks(jobs: typing.Iterable[dict[str, typing.Any]]) -> bool:
         "test-linux (install)": "Linuxの新規導入と結果確認",
         "rust-lint": "Rust検証の実行",
     }
+    if not release:
+        selected_steps.update(dict.fromkeys(_TOOLKIT_PYTEST_SHARDS, "Python 3.15 pytest toolkit"))
     for job in jobs:
         name = job["name"]
         if name in seen or job["status"] != "completed":
             return False
         seen.add(name)
-        if name in _MASTER_ONLY_SKIPPED or name in _RELEASE_OPTIONAL_BUILDS:
+        if name in expected_skips or name in _RELEASE_OPTIONAL_BUILDS:
             allowed = {"skipped", "success"} if name in _RELEASE_OPTIONAL_BUILDS else {"skipped"}
             if job["conclusion"] not in allowed:
                 return False
             continue
-        if name not in (_RELEASE_CHECKS | _RETIRED_RELEASE_CHECKS) or job["conclusion"] != "success":
+        if name not in (required | _RETIRED_RELEASE_CHECKS) or job["conclusion"] != "success":
+            return False
+        if (
+            compare_marker is not None
+            and name == "python-lint-other (3.15)"
+            and not _has_candidate_lint_evidence(job["steps"], compare_marker)
+        ):
             return False
         if (step := selected_steps.get(name)) is not None and not any(
             item["name"] == step and item["conclusion"] == "success" for item in job["steps"]
         ):
             return False
-        if name in _RELEASE_CHECKS:
+        if name in required:
             checks.add(name)
-    return checks == _RELEASE_CHECKS
+    return checks == required
 
 
 def _push_runs(repository: str, sha: str, branch_prefix: str) -> typing.Iterator[dict[str, typing.Any]]:
@@ -121,13 +148,15 @@ def _push_runs(repository: str, sha: str, branch_prefix: str) -> typing.Iterator
     )
 
 
-def _reusable_run(repository: str, sha: str, branch_prefix: str) -> dict[str, typing.Any] | None:
+def _reusable_run(repository: str, sha: str, *, candidate_base: str | None = None) -> dict[str, typing.Any] | None:
+    branch_prefix = "release/" if candidate_base is None else "ci-candidate/"
     for run in _push_runs(repository, sha, branch_prefix):
         if run["status"] != "completed" or run["conclusion"] != "success":
             continue
         run_id, attempt = int(run["id"]), int(run["run_attempt"])
         jobs = _paginated(f"repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100", "jobs")
-        if _has_release_checks(jobs):
+        compare_marker = None if candidate_base is None else f"{_COMPARE_BASE_STEP_PREFIX}{candidate_base} (attempt {attempt})"
+        if _has_required_checks(jobs, compare_marker=compare_marker):
             return run
     return None
 
@@ -135,7 +164,14 @@ def _reusable_run(repository: str, sha: str, branch_prefix: str) -> dict[str, ty
 def _reusable_release_run(repository: str, sha: str) -> dict[str, typing.Any] | None:
     if (second := _second_parent_for_reuse(sha)) is None:
         return None
-    return _reusable_run(repository, second, "release/")
+    return _reusable_run(repository, second)
+
+
+def _reusable_candidate_run(repository: str, sha: str) -> dict[str, typing.Any] | None:
+    base = ci_scope.compare_base("push", sha)
+    if not re.fullmatch(r"[0-9a-f]{40}", base) or not base.strip("0"):
+        return None
+    return _reusable_run(repository, sha, candidate_base=base)
 
 
 def main() -> None:
@@ -151,7 +187,7 @@ def main() -> None:
             if os.environ["GITHUB_REF"] == "refs/heads/master":
                 run, source = _reusable_release_run(repository, sha), "release branch"
             else:
-                run, source = _reusable_run(repository, sha, "ci-candidate/"), "統合候補"
+                run, source = _reusable_candidate_run(repository, sha), "統合候補"
             if run is not None:
                 owns = False
                 reason = f"同じ内容を全体検証済み: {source}のCI {run['html_url']} を再利用する。"

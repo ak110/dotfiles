@@ -22,6 +22,6 @@
 - forkは会話履歴を持たず、終了時に要約を親に返す。
   既定のバックグラウンド実行で利用できるツールは前景より少ない。
 - 入れ子の既定はメインの下に3階層までで、`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` で変わる。
-- `agent:` が `agents/` 配下の定義を指す時は、その定義のモデルとツール制限が適用される。
+- `agent:` が `agents/` 配下の定義を指すときは、その定義のモデルとツール制限が適用される。
 
 ホストの資料: [forkの実行](https://code.claude.com/docs/en/skills#run-skills-in-a-subagent)、[入れ子の制限](https://code.claude.com/docs/en/sub-agents#let-subagents-spawn-their-own-subagents)。

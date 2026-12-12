@@ -13,10 +13,10 @@ from agent_toolkit._hooks import notice as notice_module
 from agent_toolkit._hooks.notice import NoticeText, resolve_notice
 lazy from agent_toolkit._agents_server import delegation_ownership
 lazy from agent_toolkit._atk import managed_temp
+lazy from agent_toolkit._atk.completion_correction import RECORD_NAME
 lazy from agent_toolkit._common import markdown_headings, registry_index, session_registry, state_paths
 lazy from agent_toolkit._hooks.notice_render import delegated_work_contract_notice
 
-RECORD_NAME = "work-contract.md"
 DELEGATED_NOTICE_KEY = "whole_contract_notified"
 DELEGATED_LAUNCH_KEY = "whole_contract_launch"
 """委譲先が起動時に受け取った全体作業契約の所在と本文識別子。登録簿の起動本文から1回だけ求めて保持する。"""
@@ -130,7 +130,7 @@ class DelegatedLaunch:
 def delegated_launch(session_id: str) -> DelegatedLaunch | None:
     """`agents_server`の登録簿にある起動本文から、委譲先が受け取った全体作業契約と引き継ぎ記録の所在を返す。
 
-    登録簿に無いsession（組み込みの委譲機能の子や、登録前の起動）は`None`とする。
+    登録簿にないsession（組み込みの委譲機能の子や、登録前の起動）は`None`とする。
     """
     resolution = _resolve(session_id)
     return None if resolution is None else _launch_of(resolution)
@@ -261,7 +261,7 @@ def owned_contract_paths(session_id: str) -> set[pathlib.Path]:
 
 
 def notice(session_id: str) -> tuple[str, str] | None:
-    """圧縮後の作業契約の案内と、長さが変わる詳細（読めなかった時の診断）を返す。 pyfltr: allow-comment"""
+    """圧縮後の作業契約の案内と、長さが変わる詳細（読めなかったときの診断）を返す。 pyfltr: allow-comment"""
     path = record_path(session_id)
     if path is None or not path.is_file():
         return None

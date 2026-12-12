@@ -25,6 +25,7 @@ from agent_toolkit._agents_server.codex_protocol import (
     DEFAULT_WAIT_TIMEOUT,
     AppServerError,
     JsonRpcResponseError,
+    RequestNotSentError,
     _response_turn_id,
 )
 from agent_toolkit._agents_server.file_operations import run_file_operation
@@ -42,6 +43,13 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
 REPLY_START_RESPONSE_TIMEOUT = 30.0
 REPLY_EVIDENCE_TIMEOUT = 5.0
 REPLY_COMPLETION_READ_INTERVAL = 3.0
+
+
+def _pre_send_status(session: SessionState, error: BaseException) -> dict[str, Any]:
+    status = session.public_status()
+    if isinstance(error, RequestNotSentError):
+        return {**status, "error": {"requestNotSent": True}}
+    return status
 
 
 class CodexRepliesMixin:
@@ -135,7 +143,7 @@ class CodexRepliesMixin:
         """sessionが所有するApp Serverと子孫（threadごとのMCPサーバーと子孫threadの資源）を終了させる。
 
         購読解除はApp Serverがthreadの資源を猶予の後に解放する非同期の要求であり、解放の完了を表さない。
-        このため所有するApp Serverそのものを終了させ、App Serverと全ての子孫の終了を確認してから戻る。
+        このため所有するApp Serverそのものを終了させ、App Serverとすべての子孫の終了を確認してから戻る。
         終了を確認できない対象が残る場合は`ResourceReleaseError`を送出し、接続の所有を保って再試行に備える。
         他のsessionの接続は変更しない。解放後の`send_message`は新しいApp Serverで`thread/resume`して会話を復元する。
         """
@@ -185,7 +193,7 @@ class CodexRepliesMixin:
             await self._wait_failure_published(session)
             return
         except asyncio.CancelledError:
-            # killの配送期限による取消。止まった段階と接続の状態が無いと、配送未確定の原因を切り分けられない。
+            # killの配送期限による取消。止まった段階と接続の状態がないと、配送未確定の原因を切り分けられない。
             _LOG.warning(
                 "Codexのturn/interruptを完了前に取り消しました: session_id=%s turn_id=%s stage=%s connection=%s。"
                 "backlogが上限なら受信処理が停滞している。送出確認待ちだけでは配送の有無は分からない",
@@ -273,7 +281,7 @@ class CodexRepliesMixin:
                     return "reply_failed", session.public_status(), None
             writer_session_id = self._writer_session_ids.get(session.session_id)
             if not switched:
-                writer_session_id = await self._resume_thread(session, client, writer_session_id)
+                client, writer_session_id = await self._resume_thread_reconnecting(session, client)
             if writer_session_id is not None:
                 self._writer_session_ids[session.session_id] = writer_session_id
         except asyncio.CancelledError:
@@ -292,7 +300,7 @@ class CodexRepliesMixin:
             if session.pending_result is not None:
                 resume_waits.finalize_pending_result(session, touch=False)
             begin_reply(session, preserve_waits=held is not None)
-            await self._mark_failed(session, exc)
+            await self._mark_failed(session, exc, followup=True)
             return "reply_failed", {**session.public_status(), "error": session.error}, exc
         except Exception as exc:  # noqa: BLE001  # 送信失敗を結果へ変換する
             if held is not None:
@@ -302,7 +310,7 @@ class CodexRepliesMixin:
                 session.touch()
             # まだ新しいturnを所有していない。失敗はこの送信だけに返し、旧結果はwaitへ残す。
             await self._notify_waiters()
-            return "reply_failed", session.public_status(), exc
+            return "reply_failed", _pre_send_status(session, exc), exc
         session.codex_start_requested = False
         reply = turn_state.CodexReplyStart(str(uuid.uuid4()))
         session.codex_reply_start = reply
@@ -323,7 +331,7 @@ class CodexRepliesMixin:
         except Exception as exc:  # noqa: BLE001  # 送信失敗を結果へ変換する
             if provider_retry and isinstance(exc, JsonRpcResponseError) and exc.method == "turn/start":
                 begin_reply(session, preserve_waits=held is not None)
-                await self._mark_failed(session, exc)
+                await self._mark_failed(session, exc, followup=True)
                 return "reply_failed", session.public_status(), exc
             if not self._turn_start_response_is_ambiguous(session, exc):
                 if held is not None:
@@ -332,7 +340,7 @@ class CodexRepliesMixin:
                     session.status = previous_status
                     session.touch()
                 await self._notify_waiters()
-                return "reply_failed", session.public_status(), exc
+                return "reply_failed", _pre_send_status(session, exc), exc
             begin_reply(session, preserve_waits=held is not None)
             await self._mark_turn_start_ambiguous(session, exc, client, notified_sent=reply.notified_sent)
             turn = await self._read_started_reply(session, client, reply.correlation, prompt)

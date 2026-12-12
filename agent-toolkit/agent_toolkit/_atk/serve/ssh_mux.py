@@ -13,9 +13,9 @@ pyfltr: allow-comment
 
 - `open`の要求を書き込む前に接続が終わっていた要求は、未実行として終了コード255と未送信の診断で終える。
 - `open`を書き込んだ後に終了を受け取る前に接続が終わった要求は、成否不明として終了コード255と、
-  共有の接続が閉じた時のOpenSSHの文言（`Shared connection to <host> closed.`）で終える。
+  共有の接続が閉じたときのOpenSSHの文言（`Shared connection to <host> closed.`）で終える。
 
-チャネルが1つも無い状態が`idle_timeout`秒続くと接続を閉じる。常駐のチャネルがある間は保つ。
+チャネルが1つもない状態が`idle_timeout`秒続くと接続を閉じる。常駐のチャネルがある間は保つ。
 """
 
 import asyncio
@@ -457,7 +457,7 @@ class MuxTransport:
         self._closed = False
 
     def path(self, host: str, timeout: float) -> str:
-        """`host`への生きた接続の接続口を返し、無ければ接続する。  pyfltr: allow-comment
+        """`host`への生きた接続の接続口を返し、なければ接続する。  pyfltr: allow-comment
 
         接続できなければsshの終了コードと標準エラーを持つ`subprocess.CalledProcessError`を送出する。
         """
@@ -477,7 +477,7 @@ class MuxTransport:
             try:
                 return await self._connect(peer, host, deadline, timeout)
             except remote.RemoteHelperError as error:
-                # pyfltr: allow-comment 接続前のPythonの照会が接続に失敗した時も、接続の失敗として返す。
+                # pyfltr: allow-comment 接続前のPythonの照会が接続に失敗したときも、接続の失敗として返す。
                 raise subprocess.CalledProcessError(error.returncode, ["ssh", host], b"", str(error).encode()) from error
 
     async def _connect(self, peer: _Peer, host: str, deadline: float, timeout: float) -> str:

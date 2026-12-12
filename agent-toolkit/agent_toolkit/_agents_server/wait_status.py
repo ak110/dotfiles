@@ -85,7 +85,7 @@ def session_output_activity(paths: list[pathlib.Path], session_id: str) -> dict[
 
 
 def seconds_since_start(paths: list[pathlib.Path], session_id: str, state_root: pathlib.Path | None) -> int | None:
-    """担当の開始からの経過秒数を、状態投影の開始時刻、無ければ登録簿の記録から求める。  pyfltr: allow-comment"""
+    """担当の開始からの経過秒数を、状態投影の開始時刻、なければ登録簿の記録から求める。  pyfltr: allow-comment"""
     for path in paths:
         for session in read_sessions(path) or ():
             if session["session_id"] != session_id:
@@ -124,6 +124,32 @@ def unnotified_api_retry(session: dict[str, Any] | None, announced: Container[st
     if f"api-retry:{session['session_id']}:{first_at}" in announced:
         return None
     return first_at, seconds
+
+
+def held_usage_limit(session: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """解除待ちの状態だけを返す。Claudeの接続切替にも利用上限の診断は付く。  pyfltr: allow-comment"""
+    if session is None or session.get("status") != "running":
+        return None
+    if session.get("engine") != "codex" and session.get("claude_usage_limit_waiting") is not True:
+        return None
+    api_error = session.get("api_error")
+    if not isinstance(api_error, dict) or api_error.get("type") != resume_waits.USAGE_LIMIT_ERROR_TYPE:
+        return None
+    return api_error
+
+
+def unnotified_usage_limit(session: dict[str, Any] | None, announced: Container[str]) -> dict[str, Any] | None:
+    if session is None or session.get("claude_usage_limit_waiting") is not True:
+        return None
+    if (api_error := held_usage_limit(session)) is None:
+        return None
+    first_at = api_error.get("first_at")
+    if not isinstance(first_at, str):
+        return None
+    key = f"usage-limit:{session['session_id']}:{first_at}"
+    if key in announced:
+        return None
+    return {"key": key, "limit_type": api_error.get("limit_type"), "resets_at": api_error.get("resets_at")}
 
 
 def add_session_label(response: dict[str, Any], paths: list[pathlib.Path], session_id: str) -> None:

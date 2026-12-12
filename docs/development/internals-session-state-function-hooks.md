@@ -21,7 +21,7 @@ Python側は、目印が`ready`であり、かつファイルの更新時刻が�
 
 終了要求は、セッションが配下の作業と結果を回収してから送る。
 agent-toolkitはcronのタスクを作らず、`/exit`の前にcronのタスクを削除しない。
-Stop入力の`session_crons`が空でない時は、交代と協調の終了を保留して理由を示す（`docs/development/design-workflow-termination.md`「セッションの終了」）。
+Stop入力の`session_crons`が空でないときは、交代と協調の終了を保留して理由を示す（`docs/development/design-workflow-termination.md`「セッションの終了」）。
 
 無進捗のStop判定は警告にとどまり、終了要求は発行しない。
 終了要求が`requested`か特定PIDへの終了要求として成立した場合、そのStop hookの応答は停止の通知だけになる。
@@ -43,9 +43,9 @@ Python側がリクエストをatomicに保存し、modが同じリクエストID
 
 `restart-{session_id}.txt`はmodが所有する1回限りの再開印である。
 背景waitの停止後、またはprocess-loopの再起動時に、`phase: pending`、操作の識別子、停止したwaitのID・commandをJSONで保存する。
-SessionStartは送信に入る直前に`submitting`へ進め、ホストが本文を受理した時だけ`resumed`にする。
-ホストが`drop`を返した時は同じ予約を`pending`へ戻す。
-送信が例外で終わるなど受理が不明な時は自動続行を再送せず、modが同じ記録の所在を案内する。
+SessionStartは送信に入る直前に`submitting`へ進め、ホストが本文を受理したときだけ`resumed`にする。
+ホストが`drop`を返したときは同じ予約を`pending`へ戻す。
+送信が例外で終わるなど受理が不明なときは自動続行を再送せず、modが同じ記録の所在を案内する。
 通常終了では保持し、clearと期限切れ回収は既存の`sweep_function_hook_files`へ統合する。
 modの会話状態には描画本文・処理済みID・バックグラウンド待機・反映予約を置き、稼働中の会話の再読み込みを越える寿命をホストへ委ねる。
 反映はコマンドの実行結果と通知の状態を分けて記録する。
@@ -60,7 +60,7 @@ Code Modeの通常awaitでは、内側Bashの`tool_use_id`を圧縮の待機識�
 設定PreToolUseが`repl_`付きBashの開始を、PostToolUse・PostToolUseFailureが終了を同じリクエスト形式でmodへ渡す。
 この待機は`replExpiresAt`を持ち、TaskStopとStopの`background_tasks`一覧による回収から除く。
 外側REPLのtask IDとの対応は作らない。
-REPL内のツール呼び出しは実行中のセッション記録にまだ無い場合がある（[観測と再検証](audit-records-hooks-protocol.md#agent-toolkitskillshost-claude-codeskillmdcode-modeでのツールの探索と実行結果の回収2026年11月25日)）。
+REPL内のツール呼び出しは実行中のセッション記録にまだない場合がある（[観測と再検証](audit-records-hooks-protocol.md#agent-toolkitskillshost-claude-codeskillmdcode-modeでのツールの探索と実行結果の回収2026年11月25日)）。
 後続のhookは直前の呼び出しをセッション記録だけから判定しない。
 期限はBashの`timeout`（省略時は`BASH_DEFAULT_TIMEOUT_MS`、未設定時120000ms）に5秒を加える。
 modは期限の単発タイマーを置き、再読み込み後も再設定するため、Postが届かなくても期限後は圧縮候補から外れる。

@@ -13,8 +13,9 @@ from typing import Any, cast
 import pytest
 
 from agent_toolkit._agents_server import service, service_io, service_transport
-from agent_toolkit._agents_server.codex_protocol import AppServerError
+from agent_toolkit._agents_server.codex_protocol import AppServerError, RequestNotSentError, TurnStartNotSentError
 from agent_toolkit._agents_server.service_resources import ResourceBroker
+from agent_toolkit._agents_server.session_errors import DelegateBackendError
 from agent_toolkit._common import codex_fast_mode, process_tree, runtime_environment
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -481,3 +482,44 @@ async def test_event_batch_saves_union_of_affected_sessions_before_ack() -> None
     client = service_io.CodexResource(cast(service_io.Resource, resource), notification, unexpected, unexpected)
     await client._consume_events()  # pylint: disable=protected-access
     assert calls == [{"first", "second"}, 3]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "expected"), [("thread/resume", RequestNotSentError), ("turn/start", TurnStartNotSentError)]
+)
+async def test_pre_send_failure_keeps_its_type_through_the_service_resource(monkeypatch, method, expected) -> None:
+    """App Serverへ書き込む前の失敗は、別の世代の管理サービスの資源を経ても送出前の失敗として届く。  pyfltr: allow-comment"""
+    broker = ResourceBroker("old")
+    origin = {"generation": "old", "process": "origin"}
+    old_runtime = service_io.Runtime("old", origin, broker)
+    runtime = service_io.Runtime("new", {"generation": "new", "process": "new"}, ResourceBroker("new"))
+
+    async def ignore(*_args) -> None:
+        pass
+
+    async def forward(target, name, arguments):
+        # 管理サービスの間の呼び出しは例外の型を運ばず、本文だけを`DelegateBackendError`で返す。  pyfltr: allow-comment
+        assert target == origin
+        try:
+            return await getattr(broker, name)(**json.loads(json.dumps(arguments)))
+        except AppServerError as error:
+            raise DelegateBackendError(str(error)) from None
+
+    class Raw(_RawCodex):
+        async def request(self, method, _params, *, on_sent_async, before_send=None):
+            del on_sent_async, before_send
+            self.calls.append(method)
+            error_type = TurnStartNotSentError if method == "turn/start" else RequestNotSentError
+            raise error_type("Codex App Server is not running")
+
+    monkeypatch.setattr(service_io.service_rpc, "request", forward)
+    original = service_io.CodexResource.create(old_runtime, Raw, ignore, ignore, ignore)
+    descriptor = await original.detach()
+    assert await broker.transfer(descriptor["identifier"], old_runtime.owner, runtime.owner)
+    client = service_io.CodexResource.attach(runtime, descriptor, ignore, ignore, ignore)
+    try:
+        with pytest.raises(expected):
+            await client.request(method, {}, on_sent=lambda: pytest.fail("送出していない要求を送出済みとした"))
+    finally:
+        assert await client.close() == []

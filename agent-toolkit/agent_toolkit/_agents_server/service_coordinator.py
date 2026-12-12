@@ -325,7 +325,7 @@ class ServiceCoordinator(ServiceSessionControl):
         return not self.holdings()
 
     def request_retire(self) -> dict:
-        """受付先でない世代に、MCP接続と保持する作業が無くなった時点での終了を求める。  pyfltr: allow-comment
+        """受付先でない世代に、MCP接続と保持する作業がなくなった時点での終了を求める。  pyfltr: allow-comment
 
         アイドル終了の待ち時間だけを省き、終了の判定はアイドル終了と同じものを使う。
         """
@@ -471,7 +471,7 @@ class ServiceCoordinator(ServiceSessionControl):
         公開元は受付を公開した後で必ず確定を送るため、受付先が自世代より新しい世代へ進んだことは確定と同じ意味を持つ。
         確定が一時的な通信の失敗で届かなくても、常駐する公開元の終了を待たずに静止を解き、退役できる。
         静止中は共有監視の周期処理も保存の待機で止まり得るため、周期処理に頼らず公開元の生存と受付先を確かめる。
-        生存する公開元が確定を通知せず受付先も進まない間は、準備中の引継ぎを失わないよう時間では解かない。
+        生存する公開元が確定を通知せず受付先も進まない間は、準備中の引き継ぎを失わないよう時間では解かない。
         """
         aborting = asyncio.ensure_future(update.aborted.wait())
         try:
@@ -614,11 +614,11 @@ class ServiceCoordinator(ServiceSessionControl):
         return await self._republish(process)
 
     async def _reclaim_from_older(self, current: dict) -> bool:
-        """受付が旧版の世代へ戻された時、自分の世代を受付先へ戻し、戻せたかを返す。  pyfltr: allow-comment
+        """受付が旧版の世代へ戻されたとき、自分の世代を受付先へ戻し、戻せたかを返す。  pyfltr: allow-comment
 
         上書きした起動の終了を受付の復元が検出すると、受付は生存する旧版の世代へ移り、自分の世代の記録は未公開に戻る。
         上書きした起動が退役を記録していれば`retired`も付くが、この常駐の退役ではないため取り戻しを妨げない。
-        受付が自分より新しい版の世代にある時は、正規の更新なので取り戻さない。
+        受付が自分より新しい版の世代にあるときは、正規の更新なので取り戻さない。
 
         2026-12-10、受付が旧版の世代へ戻った後、同じ版の常駐が受付を取り戻さず、同じ版の起動が失敗し続けた。
         """
@@ -718,7 +718,7 @@ class ServiceCoordinator(ServiceSessionControl):
                 await resource.operation("release")
             except KeyError, OSError, EOFError, RuntimeError:
                 # 前回の応答だけを失った場合、releaseは解放済みの資源を拒む。
-                # discardは未解放や所有者違いなら失敗し、解放済みか登録が無ければ成功する。
+                # discardは未解放や所有者違いなら失敗し、解放済みか登録がなければ成功する。
                 _LOG.debug("未取り込み資源の解放結果を確認します: %s", resource.identifier, exc_info=True)
             else:
                 descriptor["closed"] = True
@@ -780,8 +780,8 @@ class ServiceCoordinator(ServiceSessionControl):
         """移譲で受け取ったsessionのraw資源を取り込み、状態を保存してから制御を受け付ける。
 
         保存の失敗などで残った取り込み待ちは、本体が保持期限や会話の回収で解放された後も残る。
-        取り込み済みのraw資源は本体の解放が回収し、再開情報は会話のコンテキストに残るため、失うものは無く待ちを終える。
-        元のbrokerが終了していれば、実行と未受領結果が残っていない時だけ待ちを終える。  pyfltr: allow-comment
+        取り込み済みのraw資源は本体の解放が回収し、再開情報は会話のコンテキストに残るため、失うものはなく待ちを終える。
+        元のbrokerが終了していれば、実行と未受領結果が残っていないときだけ待ちを終える。  pyfltr: allow-comment
         """
         packet = self._pending_adoptions.get(identifier)
         if packet is None:

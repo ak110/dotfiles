@@ -134,6 +134,8 @@ class TestBashAtkOutputLoss:
             "atk agents wait 1>\\\n/dev/null",
             "atk agents list 2>&1 | head -c 3000",
             "atk wi list | jq .",
+            "A=/opt/atk; $A wi list | head",
+            'A=/opt/atk; "$A" wi list > result',
             "atk agents list |& head -c 3000",
             "atk wi show sample.md | tee result",
             "(atk agents wait; printf done) &",
@@ -178,9 +180,13 @@ class TestBashAtkOutputLoss:
         assert result.returncode == 0
         assert auto_message_opening_attributes(_additional_context(result))["source"] == "pretooluse"
         assert "結果と終了状態を直接受領できない入力" in _additional_context(result)
-        background = "CLAUDECODE" in os.environ and os.environ.get("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS") != "1"
+        background = (
+            not extra_payload and "CLAUDECODE" in os.environ and os.environ.get("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS") != "1"
+        )
         assert ("run_in_background" in _additional_context(result)) is (background and "&" in command and "wait" in command)
-        assert "発行してください" in _additional_context(result)
+        context = _additional_context(result)
+        assert "次回の呼び出しでは" in context and "サブコマンドと引数は変えずに" in context
+        assert "再発行" not in context and "再実行" not in context
         assert "--output-file" not in _additional_context(result)
         assert "複数対象" not in _additional_context(result)
 
@@ -208,6 +214,8 @@ class TestBashAtkOutputLoss:
             r"printf '%s' \$\(atk\ agents\ wait\ \&\)",
             "$(printf atk) agents wait &",
             "$PROGRAM agents wait &",
+            "if false; then A=/opt/atk; fi; $A wi list | head",
+            "A=/opt/atk; A=/opt/other; $A wi list > result",
             "((atk)) | head",
             '"X=1" atk agents wait &',
             'A=1 "B=2" atk agents list | head',
@@ -231,9 +239,52 @@ class TestBashAtkOutputLoss:
         """通知が案内するホスト管理の背景待機へ書き直すと通過する。"""
         blocked = _run({"tool_name": "Bash", "tool_input": {"command": "atk agents wait >/dev/null &"}})
         assert blocked.returncode == 0
-        assert "単独で発行" in _additional_context(blocked)
-        assert _additional_context(blocked).count("単独で発行してください") == 1
+        context = _additional_context(blocked)
+        assert "次回の呼び出しでは" in context and "サブコマンドと引数は変えずに" in context
+        assert context.count("単独で実行してください") == 1
+        assert "再発行" not in context and "再実行" not in context
         assert "シェルの`&`" in _additional_context(blocked)
         assert "リダイレクト" in _additional_context(blocked)
         allowed = _run({"tool_name": "Bash", "tool_input": {"command": "atk agents wait", "run_in_background": True}})
         assert allowed.returncode == 0
+
+    @pytest.mark.parametrize(
+        ("fields", "host_background"), [({}, True), ({"turn_id": "codex"}, False), ({"runtime": "agy"}, False)]
+    )
+    def test_background_wait_advice_only_names_options_available_for_host(self, fields, host_background):
+        result = _run(
+            {"tool_name": "Bash", "tool_input": {"command": "atk agents wait > results.txt &"}, **fields},
+            env_overrides={"CLAUDECODE": "1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "0"},
+        )
+        context = _additional_context(result)
+        assert result.returncode == 0
+        assert context.count("次回の呼び出しでは") == 1
+        assert "出力のリダイレクトを外し" in context and "パイプ" not in context
+        assert ("run_in_background" in context) is host_background
+        assert "timeout=600000" not in context
+
+    @pytest.mark.parametrize(("fields", "claude_timeout"), [({}, True), ({"turn_id": "t"}, False), ({"runtime": "agy"}, False)])
+    def test_wait_foreground_timeout_only_applies_to_claude(self, fields, claude_timeout):
+        result = _run(
+            {"tool_name": "Bash", "tool_input": {"command": "atk agents wait &"}, **fields},
+            env_overrides={"CLAUDECODE": "1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"},
+        )
+        context = _additional_context(result)
+        assert "フォアグラウンド" in context and "run_in_background" not in context
+        assert ("timeout=600000" in context) is claude_timeout
+
+    @pytest.mark.parametrize(
+        ("command", "redirected"),
+        [
+            ("atk wi list 2> errors.txt | cat", True),
+            ("atk wi list 2>&1 | cat", True),
+            ("(atk wi list) 2> errors.txt | cat", True),
+            ("atk wi list |& cat", False),
+        ],
+    )
+    def test_retained_pipe_and_redirect_are_reported_together(self, command, redirected):
+        result = _run({"tool_name": "Bash", "tool_input": {"command": command}})
+        context = _additional_context(result)
+        assert result.returncode == 0
+        assert "パイプ" in context and ("リダイレクト" in context) is redirected
+        assert context.count("次回の呼び出しでは") == 1

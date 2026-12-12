@@ -11,6 +11,7 @@ from agent_toolkit._agents_server.launch_requests_inputs import _PLUGIN_ROOT_VAR
 from agent_toolkit._agents_server.launch_requests_materials import full_review_head, prepare_reader_materials
 from agent_toolkit._common import storage_locations, task_documents
 from agent_toolkit._common.next_action import ActionableError
+lazy from agent_toolkit._agents_server import draft_review_responses
 lazy from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._review import table_inputs
 
@@ -167,6 +168,8 @@ def continuation_prompt(
                 f"パス入力{name}を受理できません: {value}",
                 next_action=f"{name}へ実在するファイルの絶対パスだけを渡す。空白を含むファイル名はそのまま指定する",
             )
+    if contract.instruction == "再判定せよ" and documents[0].name == "wi-draft-review.subagent.md":
+        draft_review_responses.require_draft_responses(pathlib.Path(params["指摘の扱い"]))
     if contract.instruction == "再レビューせよ" and documents[0].name == "exec-review.subagent.md":
         _check_review_responses(launch_prompt, documents[0], params["round"], cwd)
         if params.get("対象HEAD", "").strip():

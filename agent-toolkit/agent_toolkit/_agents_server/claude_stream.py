@@ -65,7 +65,7 @@ async def _raise_changed_model(session: SessionState, status: object) -> None:
 
 
 async def _apply_api_retry(session: SessionState, data: dict[str, Any], started_at: str) -> None:
-    """SDK通知に無い利用枠を同じ試行の記録から補い、再試行の状態を更新する。"""
+    """SDK通知にない利用枠を同じ試行の記録から補い、再試行の状態を更新する。"""
     matched = "event"
     if session.usage_limit is None or not session.usage_limit.is_wait_target:
         limit = await run_file_operation(claude_retry_record.retry_usage_limit, session.session_id, data, started_at=started_at)
@@ -93,7 +93,8 @@ async def _apply_api_retry(session: SessionState, data: dict[str, Any], started_
             matched,
         )
     await _raise_changed_model(session, data.get("error_status"))
-    recover_api_retry(session, data)
+    if (outside := recover_api_retry(session, data)) is not None:
+        raise configured_model.ConfiguredModelChanged(outside)
     limit = session.usage_limit
     if (
         data.get("error_status") == 429
@@ -123,7 +124,8 @@ async def _consume_rate_limit(message: Any, session: SessionState | None) -> cla
             and session.api_error.get("http_status") == 429
         ):
             await _raise_changed_model(session, 429)
-            recover_api_retry(session, {"error_status": 429}, record_notification=False)
+            if (outside := recover_api_retry(session, {"error_status": 429}, record_notification=False)) is not None:
+                raise configured_model.ConfiguredModelChanged(outside)
     return limit
 
 

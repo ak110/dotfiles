@@ -3,7 +3,7 @@
 ローカルの計画を読む`_atk/serve/plans/`と、SSH先で動くリモートヘルパー（`atk_serve_plans_remote_helper.py`）が
 本モジュールを共有し、同じ判定で一覧・本文・検索・変更通知の対象を決める。
 リモートヘルパーは`uv run --no-project --with watchdog --with platformdirs`で起動するため、本モジュールと
-importする全てのモジュールは標準ライブラリ、`platformdirs`、`watchdog`と、それらだけに依存する`agent_toolkit`の
+importするすべてのモジュールは標準ライブラリ、`platformdirs`、`watchdog`と、それらだけに依存する`agent_toolkit`の
 モジュールに限る。Markdownの描画など重い依存を持つ処理は`_atk/serve/plans/`に置く。
 """
 
@@ -271,7 +271,7 @@ def _iter_files(root: pathlib.Path) -> Iterator[tuple[pathlib.Path, bool]]:
         try:
             iterator = os.scandir(directory)
         except OSError:
-            # `root`自身を読めない失敗は呼出し側の警告へ渡す。
+            # `root`自身を読めない失敗は呼び出し側の警告へ渡す。
             # 配下の読めないディレクトリは`Path.rglob`と同じく走査から除き、結果に含めない。
             if directory == root:
                 raise

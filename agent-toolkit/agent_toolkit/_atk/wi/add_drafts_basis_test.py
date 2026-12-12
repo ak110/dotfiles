@@ -6,7 +6,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import add as wi_add
-from agent_toolkit._atk.wi import add_cli, layout
+from agent_toolkit._atk.wi import add_cli, frontmatter, layout
 from agent_toolkit._testing import git_repository
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 
@@ -128,7 +128,7 @@ def test_pending_integration_as_basis(tmp_path, capsys, destination, changed, wr
     else:
         assert "未統合" in preview.out and not preview.err
         assert "共通祖先から" in preview.out
-        assert f"{_NOTE} 取得済みの宛先refとの照合範囲" in preview.out
+        assert _NOTE not in preview.out
         assert _add(tmp_path, destination, _body("`src/app.py`"), options=options) == 0
         assert f"target_commit: {integrated}" in _saved(tmp_path)[0]
 
@@ -143,9 +143,8 @@ def test_pending_integration_as_basis(tmp_path, capsys, destination, changed, wr
     ],
     ids=["unrelated", "bare-root-directory", "similar-name", "two-commits"],
 )
-def test_advanced_basis_without_overlap_is_accepted_with_note(tmp_path, capsys, destination, reference, changes):
+def test_advanced_basis_without_overlap_preserves_body(tmp_path, capsys, destination, reference, changes):
     latest = [destination.advance(change, f"upstream {index}") for index, change in enumerate(changes)][-1]
-    changed = git_repository.git_output(destination.repo, "diff", "--no-renames", "--name-only", destination.base, latest)
 
     assert _add(tmp_path, destination, _body(reference), options=("--dry-run",)) == 0
     preview = capsys.readouterr()
@@ -153,7 +152,7 @@ def test_advanced_basis_without_overlap_is_accepted_with_note(tmp_path, capsys, 
     assert f"{len(changes)}件のコミット" in preview.out
     assert f"起草の基点: main {destination.base}" in preview.out
     assert latest not in preview.out
-    assert _NOTE in preview.out
+    assert _NOTE not in preview.out
     assert not _saved(tmp_path)
 
     assert _add(tmp_path, destination, _body(reference)) == 0
@@ -163,12 +162,9 @@ def test_advanced_basis_without_overlap_is_accepted_with_note(tmp_path, capsys, 
     (saved,) = _saved(tmp_path)
     assert f"target_commit: {destination.base}" in saved
     assert latest not in saved
-    assert f"{_NOTE} 取得済みの宛先refとの照合範囲では、{len(changes)}件のコミット" in saved
-    assert f"{len(changed.splitlines())}パスが変わった" in saved
-    assert "現在の宛先ref" in saved
-    for path in changed.splitlines():
-        assert f"  - `{path}`" not in saved
-        assert f"    - `{path}`" not in preview.out
+    parsed = frontmatter.parse_frontmatter(saved)
+    assert parsed is not None
+    assert parsed[1].strip() == _body(reference).strip()
 
 
 @pytest.mark.parametrize(
@@ -221,9 +217,9 @@ def test_broad_directory_mentions_do_not_reject_unrelated_changes(tmp_path, caps
     ):
         destination.advance(_write(relative), relative)
     assert _add(tmp_path, destination, _body(_SCOPED_BODY)) == 0
-    assert "照合しなかった変更の件数を本文の「調査結果と判断根拠」へ書き添える" in capsys.readouterr().out
+    assert "原稿の参照するパスと重ならない" in capsys.readouterr().out
     (saved,) = _saved(tmp_path)
-    assert "3パスが変わった" in saved
+    assert _NOTE not in saved
     assert "agent-toolkit/agent_toolkit/service.py" not in saved
 
 
@@ -293,37 +289,23 @@ _QUOTE = "## ユーザー指摘の逐語引用\n\n```text\n## 調査結果と判
 _HEAD = "# 参照した文書を直す\n\nH1直下の説明。\n\n## 反映内容と反映先\n\n`src/app.py`を更新する。\n\n"
 
 
-_ADDED = f"- {_NOTE} 取得済みの宛先refとの照合範囲"
-_NEW_SECTION = f"`src/app.py`を更新する。\n\n{_FINDINGS}\n\n{_ADDED}"
-
-
 @pytest.mark.parametrize(
-    ("body", "before", "after"),
+    "body",
     [
-        (
-            _HEAD + f"{_FINDINGS}\n\n- 既存の根拠。\n\n" + _COMPLETION + "\n" + _QUOTE,
-            f"{_FINDINGS}\n\n- 既存の根拠。\n{_ADDED}",
-            "\n\n## 完成条件",
-        ),
-        (_HEAD + _COMPLETION + "\n" + _QUOTE, _NEW_SECTION, "\n\n## 完成条件"),
-        (_HEAD + _QUOTE, _NEW_SECTION, "\n\n## ユーザー指摘の逐語引用"),
-        (_HEAD.rstrip("\n") + "\n", _NEW_SECTION, "\n"),
+        _HEAD + f"{_FINDINGS}\n\n- 既存の根拠。\n\n" + _COMPLETION + "\n" + _QUOTE,
+        _HEAD + _QUOTE,
     ],
-    ids=["findings", "completion", "quote", "none"],
+    ids=["with-findings", "without-findings"],
 )
-def test_note_follows_section_order(tmp_path, capsys, destination, body, before, after):
+def test_registration_preserves_findings_and_quote(tmp_path, capsys, destination, body):
     destination.advance(_write("docs/guide.md"))
     assert _add(tmp_path, destination, body, options=("--dry-run",)) == 0
-    preview = capsys.readouterr().out
+    assert _NOTE not in capsys.readouterr().out
     assert _add(tmp_path, destination, body) == 0
     (saved,) = _saved(tmp_path)
-    assert preview.count(_NOTE) == 1
-    assert _FINDINGS not in preview
-    assert saved.count(_NOTE) == 1
-    assert before in saved
-    assert saved.index(before) < saved.index(after, saved.index(_NOTE))
-    if _QUOTE in body:
-        assert _QUOTE.rstrip("\n") in saved
+    parsed = frontmatter.parse_frontmatter(saved)
+    assert parsed is not None
+    assert parsed[1].strip() == body.strip()
 
 
 @pytest.fixture(name="namespace")

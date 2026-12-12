@@ -20,6 +20,28 @@ DEFER_CLEANUP_ENV = "AGENT_TOOLKIT_PLAN_SAVE_DEFER_CLEANUP"
 SaveState = Literal["synced", "local", "absent", "different", "unknown"]
 
 
+def explicit_saved_problem(path: pathlib.Path) -> str | None:
+    notes = locations.private_notes_root()
+    try:
+        directory, relative, saved = locations.locate_plan_input(path, private_notes=notes, saved_only=True)
+        if directory is None or not saved or path.is_symlink():
+            return "private-notesの正規の保存先の原本ではない"
+        try:
+            locations.validate_plan_relative_path(relative.as_posix())
+        except ValueError:
+            locations.validate_migrated_plan_relative_path(relative.as_posix())
+        git_path = (pathlib.Path(directory) / relative).as_posix()
+        saved_object = git.run(["cat-file", "-t", f"HEAD:{git_path}"], notes, check=False, capture_output=True)
+        if saved_object.returncode != 0 or saved_object.stdout.strip() != b"blob":
+            return "private-notesのローカルcommitに保存されていない"
+        current = git.run(["diff", "--quiet", "--no-ext-diff", "HEAD", "--", git_path], notes, capture_output=True)
+        if current.returncode != 0:
+            return "指定ファイルの内容がprivate-notesのローカルcommitと一致しない"
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return f"private-notesの正規の保存先とローカルcommitを照合できない: {error}"
+    return None
+
+
 def _fingerprints(contents: dict[str, bytes]) -> dict[str, str]:
     return {name: hashlib.sha256(data).hexdigest() for name, data in contents.items()}
 
@@ -111,6 +133,8 @@ def _finish_cleanup(
     directory: locations.PlanDirectory,
     relative: pathlib.Path,
     before_cleanup: Callable[[pathlib.Path], None] | None,
+    *,
+    check_only: bool,
 ) -> None:
     cleanup = data.get("cleanup")
     if cleanup is None:
@@ -119,6 +143,8 @@ def _finish_cleanup(
             raise ValueError("残っている作業ファイルの回収先を確定できない")
         return
     main = pathlib.Path(cleanup["working_main"])
+    if check_only and source != main:
+        raise ValueError("保存証拠と指定した作業先が対応しない")
     found_directory, requested, saved_source = locations.locate_plan_input(main, private_notes=notes)
     working_root = locations.working_lists_root(None, directory)
     if found_directory != directory or saved_source or requested not in (pathlib.Path(relative.name), relative):
@@ -126,6 +152,8 @@ def _finish_cleanup(
     with git_sync.repo_lock(notes):
         saved = pathlib.Path(directory) / relative
         paths = _working_paths(main)
+        if check_only and main in paths and {path.name for path in paths} != data["working_files"].keys():
+            raise ValueError("作業側の計画と付属記録の構成が保存時と異なる")
         snapshots = _snapshots_match(paths, data["working_files"])
         metadata = tuple(path for path in _working_metadata(main) if path.exists() or path.is_symlink())
         metadata_snapshots = _snapshots_match(metadata, cleanup["metadata"])
@@ -133,12 +161,15 @@ def _finish_cleanup(
             checkout = plans_checkout.read_checkout_record(requested, directory=directory)
             if checkout is not None and checkout[0] != relative:
                 raise ValueError("保存証拠と取得元が対応しない")
-        if before_cleanup is not None:
+        if check_only or before_cleanup is not None:
             if _bundle_at(notes, directory, relative, "HEAD") != data["files"]:
                 raise ValueError("参照更新の前に保存版が変わった")
             paths_at_head = [saved.with_name(name).as_posix() for name in data["files"]]
             if git.run(["diff", "--quiet", "HEAD", "--", *paths_at_head], notes, check=False).returncode != 0:
                 raise ValueError("保存先の作業ツリーが確認済みの保存版と異なる")
+        if check_only:
+            return
+        if before_cleanup is not None:
             before_cleanup(notes / saved)
         if paths and cleanup["checked_out"]:
             plans_storage.remove_checked_out_working_bundle(paths, snapshots, relative)
@@ -164,6 +195,7 @@ def status(
     source: pathlib.Path,
     *,
     finish_cleanup: bool = False,
+    check_cleanup: bool = False,
     local_only: bool = False,
     before_cleanup: Callable[[pathlib.Path], None] | None = None,
 ) -> tuple[SaveState, str]:
@@ -195,9 +227,9 @@ def status(
         if (local and local != expected) or (remote and remote != expected):
             return "different", location
         if remote == expected or (local_only and local == expected):
-            if finish_cleanup:
+            if finish_cleanup or check_cleanup:
                 try:
-                    _finish_cleanup(data, source, notes, directory, relative, before_cleanup)
+                    _finish_cleanup(data, source, notes, directory, relative, before_cleanup, check_only=check_cleanup)
                 except ValueError as error:
                     return "different", f"{location}（{error}）"
             return ("local" if local_only else "synced"), location

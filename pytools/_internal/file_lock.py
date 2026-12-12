@@ -15,7 +15,7 @@ import typing
 def exclusive_file_lock(path: pathlib.Path) -> typing.Generator[None]:
     """`path`をロックファイルとしてプロセス間の排他ロックを保持する。
 
-    ロックファイルの親ディレクトリが無ければ作成する。
+    ロックファイルの親ディレクトリがなければ作成する。
     ロックは`with`ブロックを抜けるまで保持し、ブロック内の例外送出時も解放する。
     """
     path.parent.mkdir(parents=True, exist_ok=True)

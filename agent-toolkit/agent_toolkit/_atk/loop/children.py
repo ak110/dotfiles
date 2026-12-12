@@ -7,7 +7,7 @@ atkの操作はスーパーバイザーと同じ配布物のコードで動か�
 オーケストレーターと担当の起動・送信・待機・WIの着手はスーパーバイザーの会話ID
 （`supervisor_id`）を呼出元の会話として渡し、agents_serverのルートとWIのリースの所有者を1つにそろえる。
 子へ渡すagents_serverの管理領域は、スーパーバイザーが記録した値（`pin_service_scope`）に固定する。
-管理領域を呼出元のコードの位置から決めると、作業ツリーから公開中の配布物へ移った時に、同じ会話の状態を持たない領域へつながるためである。
+管理領域を呼出元のコードの位置から決めると、作業ツリーから公開中の配布物へ移ったときに、同じ会話の状態を持たない領域へつながるためである。
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from agent_toolkit._common.runtime_environment import CallerContext
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parents[3]
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
+STATUS_HOST_ENV = "AGENT_TOOLKIT_STATUS_HOST_SESSION"
 KILL_WAIT_SECONDS = 270
 """`atk agents kill`でagents_serverに担当の終了を待たせる上限（`timeout`の引数で渡す）。  pyfltr: allow-comment"""
 KILL_SECONDS = KILL_WAIT_SECONDS + 30
@@ -39,11 +40,14 @@ def pin_service_scope(scope: str) -> None:
     _service_scope = scope
 
 
-def environment(session_id: str | None) -> dict[str, str]:
+def environment(session_id: str | None, *, status_host: str | None = None) -> dict[str, str]:
     # 起動した端末の会話・委譲の印を子へ漏らさず、呼出元の会話はスーパーバイザーの会話IDにする。  # pyfltr: allow-comment
+    # `status_host`は、agents_serverの状態の書込主体を`<status_host>.json`にする（既定は`root.json`）。  # pyfltr: allow-comment
     env = plugin_environment.direct_environment(PLUGIN_ROOT, orchestrator.child_env())
     if session_id:
         env[SESSION_ENV] = session_id
+    if status_host:
+        env[STATUS_HOST_ENV] = status_host
     if _service_scope is not None:
         env[service_distribution.SCOPE_ENV] = _service_scope
     return env
@@ -86,7 +90,7 @@ def tail(result: subprocess.CompletedProcess[str], limit: int = 600) -> str:
 
 
 def outcome(result: subprocess.CompletedProcess[str], limit: int = 300) -> tuple[bool, str]:
-    """終了コードと、atkが書く`成功:`・`失敗:`の行（無ければ出力の末尾）を返す。  pyfltr: allow-comment"""
+    """終了コードと、atkが書く`成功:`・`失敗:`の行（なければ出力の末尾）を返す。  pyfltr: allow-comment"""
     lines = [line for line in (result.stdout + "\n" + result.stderr).splitlines() if line.startswith(("成功:", "失敗:"))]
     detail = " / ".join(lines)[:limit] or (result.stderr or result.stdout).strip()[-limit:]
     return result.returncode == 0, detail
@@ -98,9 +102,14 @@ class AgentsServer:
 
     ensure: Callable[[CallerContext], object]
     journal: Callable[[str], Iterable[dict[str, Any]]]
-    delivery: Callable[[str, str, str], str | None]
+    delivery: Callable[[str, str, str], dict[str, str] | None]
     scope: Callable[[CallerContext], str]
     """呼出元が今つながる管理領域の値（通常領域は`service_distribution.NORMAL_SCOPE`）。  pyfltr: allow-comment"""
+    backlog: Callable[[str, str], tuple[str, ...]]
+    """rootと書込主体を受け、その書込主体の宛先に残る待機の材料の識別を返す（空なら待っても回収できない）。
+
+    pyfltr: allow-comment
+    """
 
 
 _server: AgentsServer | None = None

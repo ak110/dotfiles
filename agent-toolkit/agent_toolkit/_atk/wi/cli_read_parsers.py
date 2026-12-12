@@ -97,8 +97,9 @@ def _add_mq_read_parsers(sub: Any) -> None:
         "--selection-candidates",
         action="store_true",
         help=(
-            "対象のWI選定に使う候補だけをJSON Linesで表示する。"
-            "--state=processable・--target-repo・--target-branchと組で指定し、--snapshot-output・--jsonl・同期の指定以外の一覧条件と併用できない（実行例を参照）。"
+            "対象のWI選定に使う全候補をWI名の古い順にJSON Linesで表示する。"
+            "--state=processableと対象を指定する。閲覧時は--target-branchを省略できる。登録済みの系統の選定に渡す場合は、選定先と同じ系統を指定する。"
+            "対象・系統・--snapshot-output・--jsonl・同期の指定以外の一覧条件とは併用できない（実行例を参照）。"
         ),
     )
     output = list_.add_mutually_exclusive_group()

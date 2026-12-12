@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import errno
 import hashlib
 import json
 import os
@@ -28,6 +29,30 @@ from agent_toolkit._atk.managed_temp.sweep_test_support import _default_free_rat
 from agent_toolkit._common import file_lock, plugin_root_leases
 
 pytestmark = pytest.mark.windows
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Linuxのパス長上限と実権限障害を別に扱う")
+def test_daily_sweep_separates_path_limit_from_permission_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    signature = "Signature: 8a477f597d28d172789f06886806bc55\n"
+    area = _area("candidates", days=2, files={f"{name}/CACHEDIR.TAG": signature for name in ("long", "denied", "removable")})
+    monkeypatch.setattr(resources, "process_references", list)
+
+    def rmtree(path: pathlib.Path) -> None:
+        if path == area / "long":
+            raise OSError(errno.ENAMETOOLONG, "File name too long", path)
+        if path == area / "denied":
+            raise PermissionError(errno.EACCES, "fixture: permission denied", path)
+        shutil.rmtree(path)
+
+    monkeypatch.setattr(resources, "shutil", SimpleNamespace(rmtree=rmtree))
+    result = managed_temp.sweep_managed_temp(now=_NOW, force=True)
+
+    assert result.deleted == [area / "removable"]
+    assert not result.permission_candidates
+    [(held, diagnosis)] = result.path_limited
+    assert held == area / "long" and "File name too long" in diagnosis and held.is_dir()
+    [(failed, diagnosis)] = result.failed
+    assert failed == area / "denied" and "permission denied" in diagnosis and failed.is_dir()
 
 
 def test_pressure_reclaims_finished_plugin_copy_before_expiry(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -10,9 +10,9 @@ from collections.abc import Callable
 import pytest
 
 from agent_toolkit._common import session_state
+from agent_toolkit._common.completion_exit import delivered_messages
 from agent_toolkit._common.send_to_user import COMPLETION_ENDING
 from agent_toolkit._hooks import (
-    delivered_repost_gate,
     stop,
     termination_evidence,
 )
@@ -312,7 +312,7 @@ def test_runtime_stop_then_function_hook(tmp_path: pathlib.Path, host_environ: C
 def test_only_successful_report_is_delivered(tmp_path: pathlib.Path, failed_receipt: bool) -> None:
     entries = [_human("不具合を直して。"), _CAPABILITY]
     entries.extend(repl_send_to_user_entries("repl_report", {"message": _REPORT}, ok=not failed_receipt))
-    assert bool(list(delivered_repost_gate.delivered_messages(entries))) is not failed_receipt
+    assert bool(list(delivered_messages(entries))) is not failed_receipt
     # 表示失敗時は未送達の本文を通常応答で伝え、成功時は再掲せずに終えられる。 pyfltr: allow-comment
     closing = _REPORT if failed_receipt else "…"
     result = stop.evaluate(json.dumps(_payload(entries, tmp_path, last_assistant_message=closing)))

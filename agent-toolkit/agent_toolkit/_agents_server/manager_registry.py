@@ -24,13 +24,15 @@ _STOP_REFUSALS: dict[session_registry.ReleaseRefusal | None, str] = {
 }
 
 
-def _stop_refusal(session_id: str, expected_owner: tuple[str | None, int | None]) -> session_registry.ReleaseRefusal | None:
+def _stop_refusal(
+    session_id: str, expected_owner: tuple[str | None, int | None], *, orphaned: bool = False
+) -> session_registry.ReleaseRefusal | None:
     """拒否された解放と同じ所有者の束縛で、登録簿の現在の内容から拒否の原因を求める。  pyfltr: allow-comment"""
     owner = registry_forwarding.PublicationIdentity(
         session_registry.owner_process(), session_registry.owner_server_instance(), session_registry.effort_receiver()
     )
     with registry_forwarding.bind(None, owner=owner):
-        return session_registry.release_refusal(session_id, expected_owner=expected_owner)
+        return session_registry.release_refusal(session_id, expected_owner=expected_owner, orphaned=orphaned)
 
 
 class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
@@ -53,11 +55,15 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
             await self._status_writer.drain()
         previous = self.stopped_sessions.get(session_id)
         stopped_state = await self._resolve_stopped_session(session_id)
+        orphaned = None
         if not retain_result and previous is not None:
             # 現在の稼働状態を確認しても、再試行する破棄の対象は元の所有者・turnのままとする。
             stopped_state = previous
         if stopped_state is None:
-            stopped_state = await self._restore_registry_session(session_id)
+            resolution = None if current is not None else await run_file_operation(session_registry.resolve, session_id)
+            if resolution is not None and resolution.inferred_terminal:
+                orphaned = resolution
+            stopped_state = await self._restore_registry_session(session_id, resolution=resolution)
         already_stopped = session_id in self.stopped_sessions
         session = self.sessions.get(session_id)
         owner_released = False
@@ -126,10 +132,8 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
             resume_state = dataclasses.replace(
                 resume_state, result_root_session_id=source.root_session_id, result_owner_status_file=source.file_name
             )
-        expected_owner = (
-            registration.server_instance,
-            None if registration.recorded_turn_seq is None else resume_state.turn_seq,
-        )
+        expected = orphaned or registration
+        expected_owner = (expected.server_instance, None if expected.recorded_turn_seq is None else resume_state.turn_seq)
         keep_result = (
             retain_result
             and not resume_state.result_delivered
@@ -154,7 +158,11 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
             if session is not None:
                 await session.drain_registration()
             released = owner_released or await run_file_operation(
-                session_registry.release, session_id, reason="stopped", expected_owner=expected_owner
+                session_registry.release,
+                session_id,
+                reason="stopped",
+                expected_owner=expected_owner,
+                orphaned=orphaned is not None,
             )
             if released and self._status_writer is not None:
                 if retain_result and not keep_result:
@@ -183,7 +191,7 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
             self.stopped_sessions.pop(session_id, None)
             if self._status_writer is not None:
                 self._status_writer.schedule()
-            refusal = await run_file_operation(_stop_refusal, session_id, expected_owner)
+            refusal = await run_file_operation(_stop_refusal, session_id, expected_owner, orphaned=orphaned is not None)
             cause = f"原因={refusal or 'unknown'}: {_STOP_REFUSALS[refusal]}"
             raise ActionableError(
                 f"停止を拒否し、現在の記録と結果を保持した: {session_id}: {cause}",

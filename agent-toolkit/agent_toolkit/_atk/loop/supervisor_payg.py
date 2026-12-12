@@ -22,7 +22,7 @@ pyfltr: allow-comment
 def record_failure(state: State, quota: quota_failure.Failure, until: float) -> None:
     """従量課金の接続も拒否されたか、どの接続が拒否されたか分からない失敗なら、従量課金も期限まで外す。
 
-    Claudeは全接続の不成立に接続ごとの内訳を付けるため、内訳に従量課金が無ければ従量課金は拒否されていない。
+    Claudeは全接続の不成立に接続ごとの内訳を付けるため、内訳に従量課金がなければ従量課金は拒否されていない。
     他のengineの失敗は内訳を持たない。  pyfltr: allow-comment
     """
     if quota.engine is not None and (quota.engine != "claude" or "payg" in quota.connections):

@@ -281,6 +281,41 @@ def test_first_pass_missing_is_not_success() -> None:
     assert row["unknown_count"] == row["not_performed_count"] == 1
 
 
+def test_ci_period_leaves_failed_list_unsettled(
+    dataset: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _github_runs(
+        monkeypatch,
+        [
+            _github_run(42, "2026-10-06T12:00:00+00:00", head_commit={"timestamp": "2026-09-01T12:00:00+00:00"}),
+        ],
+        {},
+    )
+    original = session_ci_first_runs._github
+
+    def github(endpoint: str, *, paginate: bool = False) -> Any:
+        if endpoint.startswith("repos/unavailable/project/"):
+            raise OSError("一覧の照会失敗")
+        return original(endpoint, paginate=paginate)
+
+    monkeypatch.setattr(session_ci_first_runs, "_github", github)
+    monkeypatch.setattr(
+        cost_metrics.config_settings,
+        "repository_settings",
+        lambda **_kwargs: {"github.com/example/project": {}, "github.com/unavailable/project": {}},
+    )
+    rows = _run_in_process(
+        dataset, capsys, "--previous-since", "2026-10-01", "--since", "2026-10-05", "--until", "2026-10-12", "--only", "ci"
+    )
+    (shared,) = [row for row in rows if row["kind"] == "cost-metrics-ci-comparison-coverage"]
+    assert shared["affected_repository_count"] == 1 and shared["issues"][0]["repository"] == "unavailable/project"
+    previous, current = [row for row in rows if row["kind"] == "cost-metrics-ci-period"]
+    assert previous["first_failure_count"] is previous["rerun_comparison_missing_count"] is None
+    assert current["first_failure_count"] is None and current["rerun_comparison_missing_count"] == 1
+    assert current["first_failures"] == [] and current["session_coverage"]["by_runtime"] is not None
+    assert shared["issues"] == rows[-1]["ci_runs"]["issues"]
+
+
 def test_first_ci_failure_evidence_is_opt_in_and_uses_the_recorded_run(
     dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -384,9 +419,31 @@ def test_first_ci_failure_evidence_is_opt_in_and_uses_the_recorded_run(
 
     calls.clear()
     monkeypatch.setattr(cost_metrics, "collect_ci_failure", collect)
-    only = _run_in_process(dataset, capsys, *period, "--only", "ci")
+    claude_root, codex_root, notes = map(str, dataset)
+    assert (
+        cost_metrics.main(
+            [
+                "--claude-projects-dir",
+                claude_root,
+                "--codex-sessions-dir",
+                codex_root,
+                "--private-notes",
+                notes,
+                *period,
+                "--only",
+                "ci",
+            ]
+        )
+        == 0
+    )
+    captured = capsys.readouterr()
+    only = [json.loads(line) for line in captured.out.splitlines()]
     assert calls == [url]
-    assert only[0]["first_pass"] == ci_groups
+    assert next(row for row in only if row["kind"] == "cost-metrics-week")["first_pass"] == ci_groups
+    summary = next(row for row in only if row["kind"] == "cost-metrics-ci-period")
+    assert summary["first_failure_count"] == 1
+    assert summary["first_failures"] == [{"work": failed["work"], "run_url": url, "latest_outcome": "success"}]
+    assert "証拠を取得中" in captured.err
     assert only[-1]["ci_runs"] == {"repositories": ["example/project"], "lookback_days": 7, "issues": []}
 
 
@@ -429,6 +486,54 @@ def test_mcp_only_uses_same_window_and_coverage(dataset: tuple[Path, Path, Path]
             assert only[-1][key] == full[-1][key]
         assert only[-1]["mcp_tool_calls"]["malformed_rows"] == 1
         assert only[-1]["mcp_tool_calls"]["ends_without_in_period_start"] == unmatched_ends
+
+
+def test_mcp_period_uses_individual_latencies_and_separates_versions(
+    dataset: tuple[Path, Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    log = cost_metrics.state_paths.state_dir() / cost_metrics.tool_call_metrics.FILE_NAME
+    records = []
+    for call, elapsed in enumerate([200, *range(1, 21), 1, None]):
+        day = 5 if call == 0 else 12
+        base = {"tool": "wait", "version": "1" if call < 21 else "2", "instance_id": "fixture", "call_id": call}
+        records.append({**base, "phase": "start", "timestamp": f"2026-10-{day:02}T01:00:00+00:00"})
+        if elapsed is not None:
+            outcome = {0: "invalid_input", 1: "unexpected_error", 2: "quota_exhausted"}.get(call, "success")
+            records.append(
+                {
+                    **base,
+                    "phase": "end",
+                    "timestamp": f"2026-10-{day:02}T01:00:01+00:00",
+                    "result": outcome,
+                    "elapsed_ms": elapsed,
+                    "input_error": "missing_required" if call == 0 else None,
+                }
+            )
+    write_jsonl(log, records)
+    rows = _run_in_process(
+        dataset, capsys, "--only", "mcp", "--since", "2026-10-05T00:00:00+00:00", "--until", "2026-10-19T00:00:00+00:00"
+    )
+    first, second = [row for row in rows if row["kind"] == "cost-metrics-mcp-period"]
+    assert (first["version"], first["count"], first["latency_count"], first["median_ms"], first["p95_ms"]) == (
+        "1",
+        21,
+        21,
+        11,
+        20,
+    )
+    assert (
+        first["input_errors"]["missing_required"]
+        == first["results"]["unexpected_error"]
+        == first["results"]["quota_exhausted"]
+        == 1
+    )
+    assert (second["version"], second["count"], second["latency_count"], second["median_ms"], second["results"]["unknown"]) == (
+        "2",
+        2,
+        1,
+        1,
+        1,
+    )
 
 
 @pytest.mark.parametrize("other", ["--batch-observation", "--ci-failure-evidence"])
@@ -513,7 +618,13 @@ def test_ci_first_runs_in_continued_session_are_attributed_in_each_period(
         dataset, capsys, "--only", "ci", "--previous-since", periods[0][0], "--since", later, "--until", periods[1][1]
     )
     for index, period in enumerate(("previous", "current")):
-        assert [{k: v for k, v in row.items() if k != "period"} for row in rows if row["period"] == period] == baseline[index]
+        details = [
+            {k: v for k, v in row.items() if k != "period"}
+            for row in rows
+            if row.get("period") == period and row["kind"] != "cost-metrics-ci-period"
+        ]
+        expected = [row for row in baseline[index] if row["kind"] != "cost-metrics-ci-period"]
+        assert details == expected
     coverage = {
         row["period"]: row["by_runtime"]["claude"]["unreadable_record_count"]
         for row in rows

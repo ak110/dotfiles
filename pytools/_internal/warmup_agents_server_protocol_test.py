@@ -147,6 +147,7 @@ def test_startup_reports_only_persistent_job_warning_and_preserves_failed_child_
         return {}
 
     monkeypatch.setattr(_warmup.plugin_warmup, "check_command", start_service)
+    monkeypatch.setattr(service_forward, "update_can_use_shared_acceptance", lambda _registry: True)
     monkeypatch.setattr(service_forward, "publish_service", publish)
     outcome = asyncio.run(_CHECK_STARTUP(command))
     assert outcome.ok is (failed is None)
@@ -157,8 +158,46 @@ def test_startup_reports_only_persistent_job_warning_and_preserves_failed_child_
         assert ("短命な確認の診断" in caplog.text) is (failed == "publish")
     if failed == "service-start":
         assert "子の出力: 常駐起動の標準エラー" in outcome.message
-
     assert deferred == ["1"]
+
+
+@pytest.mark.parametrize("compatible", [False, True])
+def test_shared_warmup_defers_to_an_isolated_probe_unless_the_peer_is_reachable(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, compatible: bool
+) -> None:
+    root = tmp_path / "root"
+    service = root / "agent_toolkit" / "_agents_server" / "service.py"
+    service.parent.mkdir(parents=True)
+    service.write_text("", encoding="utf-8")
+    scope_env = _warmup.service_distribution.SCOPE_ENV
+    monkeypatch.delenv(scope_env, raising=False)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    monkeypatch.setattr(_warmup.service_distribution, "normal_namespace", lambda _caller: shared)
+    command = [sys.executable, str(_probe_server(tmp_path, "ready")), "--project", str(root)]
+    original = _warmup.plugin_warmup.check_command
+    scopes = []
+    published = []
+
+    async def start_service(started: list[str], *, environment: dict[str, str], timeout: float):
+        scopes.append(environment.get(scope_env))
+        return await original([started[0], "-c", "pass"], environment=environment, timeout=timeout)
+
+    def publish(_caller: object, target: pathlib.Path, **_kwargs: object) -> dict:
+        published.append(target)
+        return {}
+
+    monkeypatch.setattr(_warmup.plugin_warmup, "check_command", start_service)
+    monkeypatch.setattr(service_forward, "update_can_use_shared_acceptance", lambda _registry: compatible)
+    monkeypatch.setattr(service_forward, "publish_service", publish)
+    outcome = asyncio.run(_CHECK_STARTUP(command))
+    assert outcome.ok
+    assert outcome.shared_deferred is not compatible
+    assert published == ([root] if compatible else [])
+    assert scopes == ([None] if compatible else [f"distribution:{os.path.normcase(str(root))}"])
+    registry = GenerationRegistry(tmp_path / "shared")
+    assert registry.current() is None
+    assert (service_distribution.isolated_scope(registry.directory, root) is None) is not compatible
 
 
 def test_multiple_distributions_only_publish_the_newest_for_shared_use(tmp_path, monkeypatch):

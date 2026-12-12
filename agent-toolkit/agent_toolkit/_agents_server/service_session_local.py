@@ -32,6 +32,7 @@ from agent_toolkit._agents_server.service_start_requests import (
     handoff_completed_error,
     handoff_failure_diagnostics,
     note_start_result,
+    pre_start_failure,
 )
 from agent_toolkit._common import runtime_environment, session_launchers, session_registry
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure
@@ -171,7 +172,14 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
                     next_action="MCP接続元の会話IDを確認する。会話IDを提供できないホストは同期のstartを使う",
                 )
             return await self.start_requests.call(owner, params, self._start_detached, admit=self._admit_start)
-        async with self.managers.scope(params) as caller_manager, contextlib.AsyncExitStack() as scopes:
+        async with contextlib.AsyncExitStack() as scopes:
+            try:
+                caller_manager = await scopes.enter_async_context(self.managers.scope(params))
+            except Exception as error:  # noqa: BLE001  # この局所境界では起動処理を呼んでいない
+                if params.name != "start" or "handoff_from" in (params.arguments or {}):
+                    raise
+                _LOG.exception("ローカルの起動処理を呼ぶ前に失敗しました: stage=caller_scope")
+                return pre_start_failure(error, stage="caller_scope")
             manager = caller_manager
             if transfer is not None:
                 manager = await scopes.enter_async_context(self.managers.scope(params, transfer=transfer))
@@ -197,11 +205,16 @@ class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, Servic
             launch_ticket: pathlib.Path | None = None
             epoch: dict[str, str] | None = None
             if params.name == "start":
-                launch_ticket, epoch = await scopes.enter_async_context(_pending_launch(state_root, launcher))
-                if epoch != await self._require_unfenced(launcher):
-                    raise ActionableError(
-                        "強制停止と競合したため起動は未配送です", next_action="停止結果を確認してから起動する"
-                    )
+                try:
+                    launch_ticket, epoch = await scopes.enter_async_context(_pending_launch(state_root, launcher))
+                    if epoch != await self._require_unfenced(launcher):
+                        raise ActionableError(
+                            "強制停止と競合したため起動は未配送です", next_action="停止結果を確認してから起動する"
+                        )
+                except Exception as error:  # noqa: BLE001  # 起動票は担当を呼ぶ前に用意する
+                    if predecessor is not None:
+                        raise
+                    return pre_start_failure(error, stage="launch_ticket")
             force_id = _force_target(params.name, arguments)
             inherited_owner = (
                 self.managers.handoff_child_owner(parent, identifier)

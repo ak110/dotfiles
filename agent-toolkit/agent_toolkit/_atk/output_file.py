@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import io
 import json
 import pathlib
@@ -14,6 +15,23 @@ from agent_toolkit._common import next_action
 
 AUTO_SAVE_THRESHOLD_BYTES = 48 * 1024
 _PREVIEW_REASON_CHARS = 160
+_PROGRESS_STREAM: contextvars.ContextVar[TextIO | None] = contextvars.ContextVar("progress_stream", default=None)
+
+
+def write_progress(text: str) -> None:
+    """処理中に使う短い進捗を、結果の自動保存を待たず標準エラーへ出す。  pyfltr: allow-comment"""
+    stream = _PROGRESS_STREAM.get()
+    print(text, file=sys.stderr if stream is None else stream, flush=True)
+
+
+@contextlib.contextmanager
+def _progress_delivery() -> Generator[None]:
+    original = _PROGRESS_STREAM.get()
+    token = _PROGRESS_STREAM.set(sys.stderr if original is None else original)
+    try:
+        yield
+    finally:
+        _PROGRESS_STREAM.reset(token)
 
 
 def save_text(text: str, create_directory: Callable[[], pathlib.Path], *, filename: str) -> pathlib.Path:
@@ -189,6 +207,7 @@ def auto_save(
         stdout_stream = typing.cast(TextIO, direct)
     try:
         with (
+            _progress_delivery(),
             contextlib.redirect_stdout(stdout_stream),
             contextlib.redirect_stderr(stderr_buffer),
             next_action.recording_stderr_failures(record_failure),

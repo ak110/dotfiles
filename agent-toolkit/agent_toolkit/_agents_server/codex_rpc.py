@@ -28,6 +28,7 @@ from agent_toolkit._agents_server.codex_mcp_recovery import McpRecovery
 from agent_toolkit._agents_server.codex_protocol import (
     AppServerError,
     JsonRpcResponseError,
+    RequestNotSentError,
     ResourceReleaseError,
     TurnStartNotSentError,
     _as_text,
@@ -277,7 +278,7 @@ class JsonRpcProcess:
         before_send: Callable[[], contextlib.AbstractContextManager[None]] | None = None,
         quota_stamps: list[codex_quota.Position] | None = None,
     ) -> dict[str, Any]:
-        error_type = TurnStartNotSentError if method == "turn/start" else AppServerError
+        error_type = TurnStartNotSentError if method == "turn/start" else RequestNotSentError
         if self.process is None or self.process.stdin is None:
             raise error_type("Codex App Server is not running")
         if self._closed or self._reader_failure is not None:
@@ -321,7 +322,7 @@ class JsonRpcProcess:
     async def _send(
         self, message: dict[str, Any], *, before_send: Callable[[], contextlib.AbstractContextManager[None]] | None = None
     ) -> None:
-        error_type = TurnStartNotSentError if message.get("method") == "turn/start" else AppServerError
+        error_type = TurnStartNotSentError if message.get("method") == "turn/start" else RequestNotSentError
         if self.process is None or self.process.stdin is None or self._closed:
             raise error_type("Codex App Server stdin is unavailable")
         async with self._write_lock:
@@ -332,7 +333,7 @@ class JsonRpcProcess:
                     try:
                         encoded = (json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
                     except (TypeError, ValueError) as exc:
-                        if error_type is AppServerError:
+                        if error_type is not TurnStartNotSentError:
                             raise
                         raise TurnStartNotSentError("turn/start could not be encoded") from exc
                     self.process.stdin.write(encoded)
@@ -488,7 +489,7 @@ class JsonRpcProcess:
 
         対象は自身が起動したプロセスからの子孫関係だけで特定する。
         戻り値は資源を保持したまま残った対象（App Server自身を含む）と、生成の停止を確認できなかった理由の記述であり、
-        空なら所有を確認できた対象は全て終了している。
+        空なら所有を確認できた対象はすべて終了している。
         POSIXで一時停止できなかった対象が終了前に起動した子は辿れないため、再closeで所有対象を回収した後は
         確認できないまま解放へ進み、その可能性を残存診断へ記録する（`_common/process_tree.py`の保証境界）。
         残った対象は保持し、同じ接続への再度の`close`で回収を再試行する。

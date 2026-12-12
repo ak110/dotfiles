@@ -12,8 +12,6 @@
 - 取り込んだ資料と取り込み先:
   - `skills/poteto-mode/playbooks/authoring-a-skill.md`「Test cases if structural. Skip if subjective.」。
     取り込み先は`.claude/skills/edit-dotfiles-norms/SKILL.md`「規範を削除・縮小するときの消失確認」の手順4。
-  - `skills/poteto-mode/playbooks/opening-a-pr.md`「one-minute briefing」。
-    取り込み先は`.claude/skills/release-dotfiles/SKILL.md`の手順4。
   - `skills/babysit/SKILL.md`の確認だけのモード。
     取り込み先は`.claude/skills/merge-pr/SKILL.md`の冒頭。
   - `skills/poteto-mode/playbooks/shipping.md`「a requested auto-merge is not a merge」。
@@ -23,6 +21,8 @@
   - `skills/poteto-mode/playbooks/eval.md`「never from the candidate's own claims」。
     取り込み先は`.claude/skills/agent-toolkit-edit/references/review-eval-set.md`。
 - 改変: 各語句を日本語へ翻訳し、取り込み先の手順の判断基準へ組み込んだ。
+- 履歴: `skills/poteto-mode/playbooks/opening-a-pr.md`「one-minute briefing」を参照した `.claude/skills/release-dotfiles/SKILL.md` の旧手順4の文面は `37fca88d6e` で置き換えた。
+  短い変更説明は現在の手順5が参照する文章規範で扱う。
 - 許諾: [MIT License](https://github.com/cursor/plugins/blob/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack/LICENSE)。
 
 ```text

@@ -65,7 +65,7 @@ def blocking_limit() -> codex_reserve.Limit | None:
 
 
 async def reached_limit() -> codex_reserve.Limit | None:
-    """観測が新しく上限に達し、リセット権でも回復できず、解除を待たない時の上限到達を返す。  pyfltr: allow-comment
+    """観測が新しく上限に達し、リセット権でも回復できず、解除を待たないときの上限到達を返す。  pyfltr: allow-comment
 
     取り置き（`codex_reserve_margin`）の有効・無効によらない。
     `codex_usage_limit_wait`が解除を待つ種類の上限は返さない（従来どおり起動して解除を待ち、自動で再開する）。上限到達の観測が古ければ取り直し、

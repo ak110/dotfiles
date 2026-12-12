@@ -96,7 +96,7 @@ def _no_codex_processes(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True, name="sync_report_path")
 def _isolate_update_reports(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.Path:
     report_path = redirect_sync_report(monkeypatch, tmp_path)
-    # 更新の段の試験はキューへ作用させない。起票は専用試験で公開CLIの呼出しまで確かめる。
+    # 更新の段の試験はキューへ作用させない。起票は専用試験で公開CLIの呼び出しまで確かめる。
     monkeypatch.setattr(update_dotfiles_runtime.update_dotfiles_report, "report", lambda *_args: None)
     return report_path
 

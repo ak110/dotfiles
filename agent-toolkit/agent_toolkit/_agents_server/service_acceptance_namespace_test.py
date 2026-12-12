@@ -12,9 +12,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from agent_toolkit._agents_server import service, service_forward, service_transport
+from agent_toolkit._agents_server import service, service_forward, service_rpc, service_transport
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
-from agent_toolkit._common import agents_generation_index, plugin_environment, runtime_environment, service_alive
+from agent_toolkit._common import (
+    agents_generation_index,
+    plugin_environment,
+    runtime_environment,
+    service_alive,
+    service_distribution,
+)
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="名前空間とflockの印はPOSIXだけで使う")
 
@@ -57,6 +63,51 @@ def test_ensure_service_from_other_namespace_keeps_acceptance(tmp_path: pathlib.
         assert not launches
         assert (directory / "generations.json").read_text(encoding="utf-8") == before
         assert json.loads((directory / "G1.json").read_text(encoding="utf-8"))["process"] == _OTHER
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linuxの通常受付の判定")
+@pytest.mark.parametrize("condition", ["cold", "hidden", "net-only", "switched"])
+@pytest.mark.parametrize("boundary", ["reserve", "publish"])
+def test_update_cannot_reserve_or_publish_a_new_shared_candidate_without_current_peer(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, condition: str, boundary: str
+) -> None:
+    directory = _service_directory(tmp_path, monkeypatch)
+    registry = GenerationRegistry(directory)
+    if condition != "cold":
+        registry.publish("G1", endpoint="resident", process=_OTHER)
+    previous = registry.current()
+    monkeypatch.setattr(service_transport, "process_visible", lambda _identity: condition not in ("cold", "hidden"))
+    monkeypatch.setattr(service_forward, "code_identity", lambda _root, _directory: ("G2", "2.0.0"))
+    monkeypatch.setattr(service_distribution, "identity", lambda _root: ("root", "digest"))
+    got = []
+
+    def ping(target: dict, operation: str, _arguments: dict, **_kwargs: object) -> dict:
+        assert previous is not None and target == previous and operation == "ping"
+        got.append(operation)
+        if condition == "net-only":
+            raise ConnectionRefusedError
+        registry.reserve("other", tmp_path, "3.0.0")
+        registry.publish("other", endpoint="new", process="10:11")
+        return {"generation": "G1"}
+
+    monkeypatch.setattr(service_rpc, "request_sync", ping)
+    caller = runtime_environment.CallerContext(
+        {service_forward.DEFER_PUBLISH_ENV: "1", service_distribution.UPDATE_ENV: "1"}, tmp_path
+    )
+    if boundary == "reserve":
+        with pytest.raises(RuntimeError, match="通常受付と通信できる名前空間を確認できない"):
+            service_forward.ensure_service(caller, tmp_path)
+    else:
+        with pytest.raises(RuntimeError, match="候補を公開しません"):
+            service_forward.publish_service(caller, tmp_path, timeout=1, approved=("root", "digest"))
+    assert "G2" not in registry.generations()
+    assert not (directory / "G2.json").exists()
+    if condition == "switched":
+        current = registry.current()
+        assert current is not None and current["generation"] == "other"
+    else:
+        assert registry.current() == previous
+    assert len(got) == (1 if condition in ("switched", "net-only") else 0)
 
 
 _CHILD_ENSURE = """

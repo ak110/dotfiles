@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import os
 import pathlib
 import subprocess
@@ -65,6 +66,43 @@ def _tagged_cache(path: pathlib.Path) -> pathlib.Path:
     path.mkdir(parents=True)
     (path / "CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55\n", encoding="ascii")
     return path
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Linuxのパス長上限と記述子からの相対照会を検証する")
+def test_cleanup_keeps_unaddressable_branch_and_removes_ordinary_sibling(tmp_path: pathlib.Path) -> None:
+    outside = _tagged_cache(tmp_path / "outside")
+    area = tmp_path / "owned"
+    area.mkdir()
+    near = area
+    target_length = os.pathconf(area, "PC_PATH_MAX") - 4
+    while (remaining := target_length - len(os.fsencode(near))) > 0:
+        length = min(240, remaining - 1)
+        near /= "x" * (length - int(remaining - length == 2))
+        near.mkdir()
+    (area / "link").symlink_to(outside, target_is_directory=True)
+
+    initial = resources.cleanup_regenerable(area, references=list)
+    assert [row["path"] for row in initial["retained"]] == [str(area / "link")]
+
+    branch = "beyond-path-max"
+    fd = os.open(near, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.mkdir(branch, dir_fd=fd)
+        with pytest.raises(OSError) as too_long:
+            (near / branch).stat()
+        assert too_long.value.errno == errno.ENAMETOOLONG
+        removable = _tagged_cache(area / "cache")
+
+        result = resources.cleanup_regenerable(area, references=list)
+
+        assert result["removed"] == [str(removable)] and not removable.exists()
+        assert branch in os.listdir(fd) and (outside / "CACHEDIR.TAG").exists()
+        assert (area / "link").is_symlink()
+        assert not any(row.get("failed") for row in result["retained"])
+        held = [row for row in result["retained"] if row.get("path_limited")]
+        assert len(held) == 1 and held[0]["path"] == str(near / branch)
+    finally:
+        os.close(fd)
 
 
 @pytest.mark.parametrize("busy", [False, True])

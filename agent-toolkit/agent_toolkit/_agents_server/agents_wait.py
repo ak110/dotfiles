@@ -1,7 +1,7 @@
 """`atk agents wait`: 保持する委譲先の終了と通知を、未案内の新着が届くまで待って案内する。  pyfltr: allow-comment
 
 未案内の終了と通知は委譲元の経路の結果ファイルと通知ファイル（待ち行列）にあり、案内済みの鍵は待ち行列のrootごとの記録（`wait_journal`）にある。
-待機は待ち行列にあって記録に鍵の無いものを新着とし、記録のロックの下で所有を確かめて出力してから鍵を追記し、原本を待ち行列から消す。
+待機は待ち行列にあって記録に鍵のないものを新着とし、記録のロックの下で所有を確かめて出力してから鍵を追記し、原本を待ち行列から消す。
 配送は失わないこと（at-least-once）を保証し、出力の後・追記の前に止まった場合に限り次の待機が同じ行を再び案内する。
 """
 
@@ -15,7 +15,7 @@ import os
 import pathlib
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from contextlib import ExitStack
 from typing import Any
 
@@ -33,7 +33,6 @@ from agent_toolkit._agents_server import (
     state,
     wait_body_observation,
     wait_journal,
-    wait_legacy,
     wait_origins,
     wait_output,
     wait_status,
@@ -43,7 +42,14 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.wait_exit import WaitExit
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._atk.environment import is_human_terminal
-from agent_toolkit._common import delegated_session, quota_failure, session_registry, status_reader
+from agent_toolkit._common import (
+    delegated_session,
+    delivery_diagnostic,
+    quota_failure,
+    service_distribution,
+    session_registry,
+    status_reader,
+)
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure, report_failure
 from agent_toolkit._common.wait_schedule import get_cli_wait_timeout
@@ -94,7 +100,7 @@ def _preceding_wait_next_action(journal: pathlib.Path) -> str:
 
 
 def _rerun_wait_next_action(elapsed: Mapping[str, int | None]) -> str:
-    """待機上限で戻った時の次の操作を返す。  pyfltr: allow-comment
+    """待機上限で戻ったときの次の操作を返す。  pyfltr: allow-comment
 
     再発行だけを案内すると、待つ側が見込みを超えた担当の中身を確かめないまま待ち続けるため、比べる材料として開始からの経過を添える。
     """
@@ -104,6 +110,34 @@ def _rerun_wait_next_action(elapsed: Mapping[str, int | None]) -> str:
         f"{since_start}を見込みと比べ、見込みを超えていれば成果物の側（commit、CIのrun、出力ファイル）を観測して"
         "進め方を確かめてから、同じ`atk agents wait`を再発行する"
     )
+
+
+def _timeout_next_action(elapsed: Mapping[str, int | None], running: Mapping[str, dict[str, Any]]) -> str:
+    holds = {}
+    for session_id, session in running.items():
+        if (limit := wait_status.held_usage_limit(session)) is not None:
+            holds[session_id] = wait_output.usage_limit_hold(
+                session.get("engine"), limit.get("limit_type"), limit.get("resets_at")
+            )
+    if not holds:
+        return _rerun_wait_next_action(elapsed)
+    held = "、".join(f"{session_id}: {limit}" for session_id, limit in holds.items())
+    action = f"{held}で保留中。{wait_output.USAGE_LIMIT_WAIT}。{wait_output.USAGE_LIMIT_HANDOFF}"
+    others = {session_id: seconds for session_id, seconds in elapsed.items() if session_id not in holds}
+    if others:
+        action += f"。保留中以外の担当（{'、'.join(others)}）は、" + _rerun_wait_next_action(others)
+    return action
+
+
+def _activity_summary(sessions: Iterable[Mapping[str, Any]]) -> dict[str, int]:
+    activities = (
+        {
+            "status": "running",
+            "seconds_since_activity": result_projection.elapsed_seconds(row.get("updated_at") or row.get("started_at")),
+        }
+        for row in sessions
+    )
+    return session_listing.activity_summary(activities)
 
 
 def fail(message: str, code: WaitExit, *, next_action: str, session_id: str | None = None) -> int:
@@ -125,7 +159,7 @@ def wait_for_result(
     対象は、自身の書込主体の状態ファイルへ載るsession、終了時の結果ファイルが残るsession、待機対象の登録簿にあるsession、
     移譲で引き取ったsessionである。
     対象が0件なら待機しても新着が生じないため、標準エラーへ理由を書いて終了コード10で終わる。
-    待機上限までに新着が無ければ`status: running`の行を書いて終了コード3で終わる。
+    待機上限までに新着がなければ`status: running`の行を書いて終了コード3で終わる。
     `deadline`（`time.monotonic`の時刻）を渡すと、先行する待機のロックの取得と待機の両方をその時刻で打ち切る。
     """
     logging_config.configure_logging()
@@ -155,8 +189,8 @@ def wait_for_result(
             or (identity.root_session_id if not identity.root_session_id.startswith(shared_roots.PROCESS_ROOT_PREFIX) else None)
         ),
         state_root=state_root,
+        scope=env.get(service_distribution.SCOPE_ENV),
     )
-    wait_legacy.record_delivered(route.legacy_route, state_root, deadline=min(deadline, started + _LOCK_WAIT_SECONDS))
     released_interruptions: list[dict[str, Any]] = []
     origins, _transferred, target_error = route.origins(released_interruptions)
     if target_error is not None:
@@ -232,14 +266,13 @@ class _Route:
         writer: str,
         recipient: str | None,
         state_root: pathlib.Path | None,
+        scope: str | None = None,
     ) -> None:
         self.root_session_id = root_session_id
-        self.legacy: dict[str, list[wait_legacy.Item]] = {}
-        """旧版の退避物にあるこの待機宛ての未案内の項目（sessionごと）。対象を求めるたびに読み直す。  pyfltr: allow-comment"""
+        self.scope = scope
         self.writer = writer
         self.recipient = recipient
         self.state_root = state_root
-        self.legacy_route = wait_legacy.Route(root_session_id, writer, recipient)
         self.own_status_path = shared_layout.status_directory(root_session_id, state_root) / writer
         self.result_directory = shared_layout.results_directory(root_session_id, state_root)
         self.watched_ids: set[str] = set()
@@ -249,7 +282,7 @@ class _Route:
     def origins(
         self, interrupted: list[dict[str, Any]]
     ) -> tuple[dict[str, set[str]], dict[str, delegation_ownership.Transfer], tuple[str, WaitExit, str] | None]:
-        origins, transferred, error = wait_origins.target_origins(
+        return wait_origins.target_origins(
             self.own_status_path,
             self.result_directory,
             self.root_session_id,
@@ -259,15 +292,6 @@ class _Route:
             recipient_session_id=self.recipient,
             memo=self.memo,
         )
-        self.legacy = {}
-        if error is None:
-            for item in wait_legacy.unannounced(self.legacy_route, self.state_root):
-                if item.addressed_to(self.root_session_id, self.writer, self.recipient):
-                    self.legacy.setdefault(item.session_id, []).append(item)
-                    origins.setdefault(item.session_id, set()).add("legacy")
-                    if item.transfer is not None:
-                        transferred.setdefault(item.session_id, item.transfer)
-        return origins, transferred, error
 
     def absent(self, interrupted: list[dict[str, Any]]) -> int:
         awaiting = continuation_wait.continuation_notices(self.recipient, set(), self.state_root)
@@ -275,6 +299,9 @@ class _Route:
             continuation_wait.add_integration_queue_actions(awaiting, self.recipient, self.state_root)
             print("\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in awaiting), flush=True)
         message = f"待機対象の登録が0件で、保持中のsessionも0件です: owner={self.writer}"
+        message += "; 判定値: " + wait_origins.absent_diagnostics(
+            self.root_session_id, self.writer, self.recipient, self.state_root, self.scope, self.memo.counts
+        )
         if interrupted:
             message += "; " + wait_summary.interrupted_targets_text(interrupted)
         _LOG.info("wait_return reason=absent owner=%s", self.writer)
@@ -395,8 +422,9 @@ class _Route:
             wait_status.add_session_label(response, status_paths, selected)
             if elapsed.get(selected) is not None:
                 response["seconds_since_start"] = elapsed[selected]
-        response["next_action"] = _rerun_wait_next_action(elapsed)
-        session_listing.add_activity_summary(response, self.activity_summary(ordered_ids))
+        running = self.running_sessions(ordered_ids)
+        response["next_action"] = _timeout_next_action(elapsed, running)
+        session_listing.add_activity_summary(response, _activity_summary(running.values()))
         awaiting = continuation_wait.continuation_notices(self.recipient, set(ordered_ids), self.state_root)
         print(
             "\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in (response, *awaiting)), flush=True
@@ -404,11 +432,15 @@ class _Route:
         _LOG.info("wait_return reason=timeout session_id=%s", selected or "none")
         return WaitExit.TIMEOUT
 
-    def activity_summary(self, ordered_ids: list[str], sessions: Mapping[str, dict[str, Any]] | None = None) -> dict[str, int]:
+    def running_sessions(
+        self,
+        ordered_ids: Iterable[str],
+        sessions: Mapping[str, dict[str, Any]] | None = None,
+    ) -> dict[str, dict[str, Any]]:
         if sessions is None:
             sessions = status_reader.load_root(self.root_session_id, self.state_root, reconcile_registry=False).sessions
         transferred: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
-        activity = []
+        running = {}
         for session_id in ordered_ids:
             if (grant := delegation_ownership.lookup(session_id, self.state_root)) is not None:
                 if grant.owner != self.recipient:
@@ -426,9 +458,8 @@ class _Route:
                 and session.get("status") == "running"
                 and not status_reader.registry_end_status(session_id, session.get("turn_seq"), state_root=self.state_root)
             ):
-                seconds = result_projection.elapsed_seconds(session.get("updated_at") or session.get("started_at"))
-                activity.append({"status": "running", "seconds_since_activity": seconds})
-        return session_listing.activity_summary(activity)
+                running[session_id] = session
+        return running
 
     def collect(
         self,
@@ -437,7 +468,7 @@ class _Route:
         transferred: dict[str, delegation_ownership.Transfer],
         deadline: float,
     ) -> int | None:
-        """未案内の終了と通知を待ち行列に置いたまま読み、待ち行列のrootの記録に鍵の無いものを案内する。  pyfltr: allow-comment
+        """未案内の終了と通知を待ち行列に置いたまま読み、待ち行列のrootの記録に鍵のないものを案内する。  pyfltr: allow-comment
 
         記録に鍵がある原本は、前回の待機が記録の後・削除の前に止まった残りであり、案内せずに消す。
         期限までにロックを取れない待ち行列は、原本を残して次の確認へ回す。
@@ -482,12 +513,12 @@ class _Route:
                 (grant.source_root, grant.source_writer) if grant is not None else (self.root_session_id, self.writer)
             )
             # 無変化の周回の仕事を対象数に比例させないため、所有・登録簿・所有プロセスの照合は、  # pyfltr: allow-comment
-            # 待ち行列・旧版の退避物・APIの再試行のどれかに項目がある対象に限る。  # pyfltr: allow-comment
+            # 待ち行列・APIの再試行のどれかに項目がある対象に限る。  # pyfltr: allow-comment
             if not (
-                session_id in self.legacy
-                or _may_contain(queued_in(queue_root), session_id)
+                _may_contain(queued_in(queue_root), session_id)
                 or (grant is None and _may_contain(queued_elsewhere(), session_id))
                 or wait_status.unnotified_api_retry(retry_status.find(session_id), announced(queue_root)) is not None
+                or wait_status.unnotified_usage_limit(retry_status.find(session_id), announced(queue_root)) is not None
             ):
                 continue
             if not wait_origins.may_collect(session_id, self.recipient, self.state_root):
@@ -539,25 +570,8 @@ class _Route:
                     fresh.append(notice)
             notices = [notice_inbox.wait_notice(notice) for notice in fresh]
             notice_keys = [wait_status.notice_key(session_id, notice) for notice in notices]
-            # 旧版の退避物は読むだけで、案内しても消さない（`_Collected`の原本に入れない）。  # pyfltr: allow-comment
-            legacy = [item for item in self.legacy.get(session_id, ()) if item.key not in seen]
-            for item in legacy:
-                if item.notice is not None and item.key not in notice_keys:
-                    notices.append(notice_inbox.wait_notice(item.notice))
-                    notice_keys.append(item.key)
-            # 旧版が取り出した結果は待ち行列の結果より前の終了のため先に案内する。  # pyfltr: allow-comment
-            legacy_result = min(
-                (item.result for item in legacy if item.result is not None),
-                key=lambda payload: retained_results.result_end(payload) or (0, ""),
-                default=None,
-            )
-            found: tuple[dict[str, Any], tuple[int, str] | None, retained_results.Queued | None] | None = None
-            if legacy_result is not None:
-                found = dict(legacy_result), retained_results.result_end(legacy_result), None
-            elif queued is not None:
-                found = dict(queued.payload), queued.end, queued
-            if found is not None:
-                payload, end, retired = found
+            if queued is not None:
+                payload, end, retired = dict(queued.payload), queued.end, queued
                 row = self.result_row(
                     session_id,
                     retained_results.project_retained_result(payload, self.state_root),
@@ -593,6 +607,14 @@ class _Route:
                 wait_status.add_session_label(response, status_paths, session_id)
                 response["next_action"] = wait_output.api_retry_next_action(retry_seconds)
                 collected.append(_Collected(queue_root, [f"api-retry:{session_id}:{first_at}"], response, None, []))
+            elif (held := wait_status.unnotified_usage_limit(retry_status.find(session_id), seen)) is not None:
+                response = wait_status.running_response(
+                    session_id, wait_status.session_output_activity(status_paths, session_id)
+                )
+                wait_status.add_session_label(response, status_paths, session_id)
+                response["usage_limit"] = {"limit_type": held["limit_type"], "resets_at": held["resets_at"]}
+                response["next_action"] = wait_output.usage_limit_next_action(held["limit_type"], held["resets_at"])
+                collected.append(_Collected(queue_root, [held["key"]], response, None, []))
         if collected and (outcome := self.announce(collected, ordered_ids, deadline, owners)) is not None:
             return outcome
         if read_failure is not None:
@@ -670,7 +692,7 @@ class _Route:
         出力を記録より先にするため、出力の後・記録の前に止まった項目は次の待機が案内し直す（重複はこの場合に限る）。
         読んだ後に移譲された子の項目は案内せず、原本を後任の待機に残す。
         `deadline`までにロックを取れないrootの項目は案内せず、原本を次の確認へ残す。取れたrootの項目はこの回で案内する。
-        案内する行が無ければ`None`を返して待機を続ける。
+        案内する行がなければ`None`を返して待機を続ける。
         """
         delivered: list[tuple[_Collected, dict[str, Any], pathlib.Path, int]] = []
         settled: list[_Collected] = []
@@ -704,9 +726,8 @@ class _Route:
                     )
                 # 標準出力は自動保存を経ずに呼び出し元へ届く。書けた後にだけ記録する。  # pyfltr: allow-comment
                 ended_ids = {row["session_id"] for row in rows if row.get("status") in state.TERMINAL_STATUSES}
-                session_listing.add_activity_summary(
-                    everything[0], self.activity_summary([key for key in ordered_ids if key not in ended_ids], sessions)
-                )
+                running = self.running_sessions((key for key in ordered_ids if key not in ended_ids), sessions)
+                session_listing.add_activity_summary(everything[0], _activity_summary(running.values()))
                 wait_output.print_rows(everything)
                 for writer in writers.values():
                     writer.flush()
@@ -744,7 +765,8 @@ class _Route:
         `next_action`は、待機記録を読んで担当の終了を伝えるprocess-loopのスーパーバイザーが、
         `atk agents wait`の呼び出し元と同じ次の操作をオーケストレーターへ届けるために置く。
         `quota_failure`は利用上限・残高不足による失敗の判定（本文を含まない）で、結果を回収した後は照会に`error`が残らないため、
-        スーパーバイザーがオーケストレーターの失敗を失敗に数えるか決めるために置く。  pyfltr: allow-comment
+        スーパーバイザーがオーケストレーターの失敗を失敗に数えるか決めるために置く。
+        `delivery_diagnostic`は、本文が空の失敗でもオーケストレーターが追送の再送を判断できるように置く。  pyfltr: allow-comment
         """
         recorded = {
             key: row[key]
@@ -753,6 +775,8 @@ class _Route:
         }
         if row.get("status") == "failed" and (failure := quota_failure.classify(row.get("error"))) is not None:
             recorded[quota_failure.JOURNAL_KEY] = failure.public()
+        if row.get("status") == "failed" and (diagnostic := delivery_diagnostic.from_error(row.get("error"))) is not None:
+            recorded[delivery_diagnostic.JOURNAL_KEY] = diagnostic
         if self.recipient and isinstance(body := row.get("agent_message"), str) and "agent_message_path" in row:
             recorded[wait_journal.SAVED_BODY_RECEIPT_KEY] = {
                 "recipient": self.recipient,
@@ -805,7 +829,7 @@ def _write_notice_body(
     """通知の本文をファイルへ書き、所在を`notice_path`に置く。  pyfltr: allow-comment
 
     待機記録から担当の通知を読むprocess-loopのスーパーバイザーが、本文をオーケストレーターへ届けるために置く。
-    書けない時は所在を置かずに案内を続ける（通知そのものは出力の`notices`で届く）。
+    書けないときは所在を置かずに案内を続ける（通知そのものは出力の`notices`で届く）。
     """
     text = "\n\n".join(notice["body"] for notice in notices if isinstance(notice.get("body"), str))
     try:

@@ -190,7 +190,7 @@ def restore_plugin_caches(cache_root: Path, saved_root: Path, *, installed_versi
     `rollback`では元のパスに現れた内容を退避した内容で置き換え、それ以外では既存の内容を残す。
     置き換えに失敗したキャッシュは印を残し、次回も途中まで消えた元のパスより退避した内容を優先する。
     複製で退避した使用中のキャッシュ（`~copied`の印）は、CLIが元のパスを途中まで消しても使用中のファイルが残って置き換えられないため、
-    元のパスに無いファイルだけを退避した内容から補う。
+    元のパスにないファイルだけを退避した内容から補う。
     `installed_version`の退避はCLIが作成した内容を残すため戻さない。
     """
     if not saved_root.is_dir():

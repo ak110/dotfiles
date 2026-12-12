@@ -167,7 +167,7 @@ def sweep_trials(
     """掃引で試行を再試行し、残った試行のパスを返す。 pyfltr: allow-comment
 
     再試行はレーンの判定に依存するため、上位の起動元（atkの自動掃引）だけが渡す。渡さない起動元
-    （update-dotfilesなど）でも、残った試行を登録外のworktreeの回収から外す。登録を読めない時はNoneを返し、
+    （update-dotfilesなど）でも、残った試行を登録外のworktreeの回収から外す。登録を読めないときはNoneを返し、
     掃引は登録外の回収も見送る。
     """
     try:

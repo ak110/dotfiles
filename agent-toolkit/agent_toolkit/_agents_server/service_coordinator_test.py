@@ -893,7 +893,8 @@ async def test_forwarded_send_message_distinguishes_unsent_from_unknown(
     if outcome == "reply-lost":
         send.assert_called_once()
         assert "配送成否は未確定" in result.content[0].text
-        assert "再送せず" in result.content[0].text
+        assert "同じIDでも別IDでも送り直さない" in result.content[0].text
+        assert "追送は未配送" not in result.content[0].text
     elif outcome == "connect-failed":
         send.assert_not_called()
         assert "追送は未配送" in result.content[0].text

@@ -40,14 +40,89 @@ jq -e 'select(.code == 200 and (.status | type == "object")) | .status |
     {title, created_at, text: (.content.blocks | map(.text // "") | join("\n"))} end)}' -- "$response_file"
 ```
 
+## 投稿者のスレッドの取得例
+
+`agent-basics:fetch-sources/SKILL.md`「投稿者のスレッドの既定取得」に従い、投稿を要求や判断の根拠に使う場合は、通常はこの手順で1回取得する。
+`/2/status/<投稿ID>`は親の投稿だけを返し、投稿者が続きをリプライで書いた分は含まない。
+`/2/thread/<投稿ID>`の`thread[]`には対象の前後の投稿も含まれうる。
+前節の保存手順でURLのパスだけを`/2/thread/`に替え、別のファイルへ保存する。
+`curl`の成功と最終HTTP 200を確認してから、同じ`post_id`を使って次を実行する。
+
+```sh
+response_file='<thread応答JSONの絶対パス>'
+jq -es --arg post_id "$post_id" '
+  def valid_id: type == "string" and test("^[0-9]+$");
+  def author_id: if (.author | type) == "object" then .author.id else null end;
+  def article_text:
+    (try .content.blocks catch null) |
+    if type == "array" and length > 0 and all(.[]; type == "object" and (.text | type) == "string")
+    then map(.text) | join("\n") else null end;
+  def body:
+    {created_at, text: (if .article == null then .text else null end),
+      article: (.article | if . == null then null else
+      (if type == "object" then . else {} end) |
+      {title, created_at: (.created_at | if type == "string" and length > 0 then . else null end),
+        text: article_text} end)};
+  if length != 1 or (.[0] | type) != "object" then error("invalid JSON response") else .[0] end |
+  if .code != 200 then error("API code is not 200")
+  elif has("thread") | not then error("thread key missing")
+  elif .thread == null then error("thread is null")
+  elif (.thread | type) != "array" then error("thread is not an array")
+  else . end |
+  .status as $target |
+  if ($target | type) != "object" or ($post_id | valid_id | not)
+  then error("invalid target") else . end |
+  ($target | author_id) as $author |
+  if $target.id != $post_id or ($author | valid_id | not)
+  then error("unverified target ID or author ID") else . end |
+  (.thread | to_entries) as $entries |
+  ($entries | map(select(.value | objects | .id == $post_id))) as $matches |
+  if ($matches | length) != 1 or ($matches[0].value | author_id) != $author
+  then error("target not uniquely verified in thread") else . end |
+  $matches[0].key as $at |
+  {target: {id: $post_id, author_id: $author}, target_only: (.thread | length == 1),
+    posts: [$entries[] | select(.key != $at) |
+      .key as $index | (.value | if type == "object" then . else {} end) |
+      author_id as $entry_author |
+      {index: $index, id, author_id: $entry_author,
+        kind: (if (.id | valid_id | not) or ($entry_author | valid_id | not) then "unidentified"
+          elif $entry_author != $author then "other_author"
+          elif $index < $at then "preceding"
+          else "continuation" end)} as $post |
+      if $post.kind == "continuation" then $post + body else $post end]}' -- "$response_file"
+```
+
+対象投稿の本文は前節で得たものを1回だけ使い、`continuation`（対象より後にある同じ著者の投稿）の本文を配列順に加える。
+`preceding`（同じ著者の先行投稿）、`other_author`（別の著者）、`unidentified`（投稿IDか著者IDを確認できない要素）は続きに含めない。
+記事がある後続は`article.text`と`article.created_at`を使う。
+本文ブロックの配列が空か得られない場合や、ブロックに文字列の`text`がない場合は、`article.text`を`null`にする。
+`article`がある場合は、その中で`null`の本文・作成日時を投稿IDごとに未取得とし、投稿の短文や概要で代用しない。
+後続の本文が空でも、判断に写真が必要なら次節の手順で保存済みのスレッド応答から選んだ後続の写真を調べる。
+
+`target_only: true`なら「この応答には対象投稿だけがあり、後続は含まれていない」と記録する。
+複数件の応答も、確認した投稿IDと未同定の要素を分け、応答外に続きがないとは判断しない。
+`thread`の明示的な`null`、キーの欠落、通信・HTTP・JSON解析などの失敗は理由を区別してスレッド未取得と記録する。
+未取得を「続きがない」根拠に使わない。
+
 ## 添付写真の保存例
+
+対象投稿の写真は、保存済みの`/2/status/`応答を指定し、`continuation_id`は空にする。
+後続の写真が判断に必要な場合は、前節で`continuation`と判定した投稿の`id`を`continuation_id`へ入れ、判定に使った`/2/thread/`応答を指定する。
+その応答の`thread[]`で同じIDの要素が1件だと確かめ、その要素の`media.photos`から必要な写真の添字（先頭は0）を選ぶ。
 
 ```sh
 response_file='<保存済み応答JSONの絶対パス>'
 image_file='<画像保存先の絶対パス>'
+continuation_id=''
 photo_index=0
-photo_url=$(jq -er --argjson index "$photo_index" \
-  '.status.media.photos[$index].url | select(type == "string" and length > 0)' \
+photo_url=$(jq -er --arg continuation_id "$continuation_id" --argjson index "$photo_index" '
+  select(.code == 200) |
+  if $continuation_id == "" then .status
+  else
+    [.thread[] | objects | select(.id == $continuation_id)] |
+    if length == 1 then .[0] else error("continuation ID not unique in thread") end
+  end |
+  .media.photos[$index].url | select(type == "string" and length > 0)' \
   -- "$response_file") &&
   curl -fsS --max-time 60 --proto '=https' --output "$image_file" --url "$photo_url"
 ```

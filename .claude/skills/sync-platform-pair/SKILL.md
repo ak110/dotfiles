@@ -22,9 +22,9 @@ description: >
 
 1. 実質的な処理の変更は両方のファイルへ入れ、差はプラットフォーム固有の記法と作法だけにとどめる。
    LinuxとWindowsで分岐するコードのテストの書き方は`agent-basics:testing-standards/SKILL.md`「プラットフォーム分岐の検証」に従う。
-2. 新しいペアを作る時は両方のOS向けのファイルを同時に足す。
+2. 新しいペアを作るときは両方のOS向けのファイルを同時に足す。
    ファイルの種類によっては、OSごとの配布を制御するため`.chezmoiignore`へ除外の設定を足す。
-3. PowerShell側でBOMなしUTF-8のテキストを出す時は`System.Text.UTF8Encoding`のインスタンスを使う（`install-claude.ps1`の`$script:utf8NoBom`）。
+3. PowerShell側でBOMなしUTF-8のテキストを出すときは`System.Text.UTF8Encoding`のインスタンスを使う（`install-claude.ps1`の`$script:utf8NoBom`）。
 4. `.sh.tmpl`の`set`のオプションは`.chezmoi-source/run_after_post-apply.sh.tmpl`の書き方に合わせる。
 
 ## OS別に確かめる

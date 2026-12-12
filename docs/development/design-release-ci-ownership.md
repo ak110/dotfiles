@@ -20,7 +20,7 @@ Linuxでは、旧版からの更新（`test-linux (upgrade)`）と新規導入�
 再適用では最初に選んだ旧版を変えない。
 別候補の通常CIでは旧版の選定結果も変わりうる。
 候補を変えても同じ旧版で比べるときは `--old-ref` で指定する。
-再適用でも失敗した場合は、更新前の状態が無いと更新経路を検証できないため、更新を実行せずに失敗とする。
+再適用でも失敗した場合は、更新前の状態がないと更新経路を検証できないため、更新を実行せずに失敗とする。
 実行中のOSアカウントのHOMEと外部remoteは変更対象にしない。
 
 | イベント | head repository | head branch | base branch | 共通8 jobの実処理所有者 | 表示名 |
@@ -38,11 +38,11 @@ masterのpushでは2親のmergeで、第一親が第二親の祖先、mergeと�
 再利用には、同じリポジトリの正規CIが成功し、同じattemptで必須jobが成功している必要がある。
 Linuxの更新と新規導入、Rust、ブラウザー、直下pytestの各分割は、実処理のstepが成功していることも確かめる。
 master固有の `plugin-version` は、完了・スキップの場合に限り共通検証の成功に数えない。
-配布専用の `statusline-build` は、release branchでstatuslineに差分がある時だけ実行されるため、成功・スキップのどちらでも再利用を許し、失敗なら再利用しない。
+配布専用の `statusline-build` は、release branchでstatuslineに差分があるときだけ実行されるため、成功・スキップのどちらでも再利用を許し、失敗なら再利用しない。
 `statusline-build` は、GitHubがmatrix展開前の名前を返した場合も同じように扱う。
 廃止した横断Pylintのjobが実行記録にある場合は成功を要求するが、現行の必須jobには数えない。
 `develop`へのpushでは、同じcommitの`ci-candidate/*`へのpushのrunを照会し、同じ条件で再利用する。
-欠落や結果の不一致、APIから取得できない時はそのpushのrunで実行する。
+欠落や結果の不一致、APIから取得できないときはそのpushのrunで実行する。
 atk-launcherとstatusLineの配布物は、release branchへのpushのCIでビルドして来歴を証明・保存し、その成功を契機にマージより前にReleaseへ公開する。
 `master`へのpushでは配布物をビルドせず、`release-atk-launcher.yaml`は対応するReleaseが公開済みかを確かめるだけで、未公開なら作り直さずに失敗する。
 concurrencyはeventとrefを分け、master runとrelease branchのrunを相互取消しの対象にしない。
@@ -67,6 +67,18 @@ Windows固有pytest、Codex統合、公開ランチャーは`test-windows (tests
 
 GitHub Actionsのpost工程もworkspace上のローカルaction定義を読み直すため、元のcheckoutはjob終了まで保持する。
 
+直下pytestは影響選択の有無にかかわらず2分割で実行する。
+両jobは同じ実行条件で収集した試験を分担するが、影響選択の有無が異なるrunの収集結果は一致するとは限らない。
+
+作業ブランチへのpushでは、互換性のある履歴が取得できた分割で影響する試験を選ぶ。
+履歴が使えないか影響範囲を限定できなければ、その分割の全試験を実行する。
+全件実行と台帳に載る試験の確認が成功し、必要な記録がそろった分割だけが履歴を保存する。
+履歴の保存キーと復元キーに分割番号と分割数を含め、別の分割や単一jobで作った履歴は復元しない。
+影響選択を使わない全件候補のrunは、分割ごとの履歴を復元も保存もしない。
+
+所有runの必須check `pytest (3.15)` が成功するには、両分割が成功している必要がある。
+非所有runの別名 `pytest (3.15) (non-owner)` は、この必須checkの代わりにならない。
+
 toolkitの検証matrixは`fail-fast: false`で全分割の結果を取得する。
 toolkitの各分割jobは同じ集合を収集し、`agent_toolkit._testing.pytest_plugin`の`--test-shard`が所要降順・同値node ID昇順で、合計所要が最小の分割へ各テストをちょうど1回割り当てる。
 新しい外部plugin、CI中の前run取得、分割数増加は採らない。
@@ -84,7 +96,7 @@ statuslineのCargo versionとbase・head versionおよびtagの確認は、共�
 比較基点はpull request起点では`github.event.pull_request.base.sha`、push起点では`git fetch --no-tags origin master`の後の`git merge-base`が返す`master`との共通祖先とする。
 push起点を加えるのは、バージョン更新の抜けをrelease pull requestの必須check一式が実行される前に検出するためである。
 statuslineを変更したレーンは同じ変更でバージョンを上げ、統合後の`develop`のpushでこのjobが確かめる。
-pyfltr側は`pyproject.toml`で無効にしておき、手元で確かめる時だけ明示的に有効化する。
+pyfltr側は`pyproject.toml`で無効にしておき、手元で確かめるときだけ明示的に有効化する。
 比較先は作業ツリーとしてcommit前の変更も判定し、push前にバージョンの更新忘れを見つける。
 pre-commitの`pyfltr fast`でバージョン更新前の途中commitを遮断しないよう非fastとし、浅いcheckoutの`python-lint` jobでは無効化する。
 同一repositoryのreleaseおよびnon-release pull requestとfork pull requestが同じ検証対象となり、`rust-lint`というrequired名の重複を生成しない。

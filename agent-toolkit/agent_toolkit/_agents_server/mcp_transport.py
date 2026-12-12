@@ -32,12 +32,16 @@ from pydantic import ValidationError
 from agent_toolkit._agents_server import logging_config, tool_call_metrics
 from agent_toolkit._agents_server.session_errors import (
     START_FAILURE_KEY,
+    START_NOT_CREATED_EXCEPTION_KEY,
+    START_NOT_CREATED_KEY,
     CandidatesQuotaExhausted,
     DelegateBackendError,
     LaunchInputError,
     SessionInitializationTimeoutError,
     StartInputError,
+    confirm_before_creation,
     start_failure,
+    start_not_created_evidence,
 )
 from agent_toolkit._agents_server.tool_descriptions import KIND_MCP_TOOL, StartMode, schema_text
 from agent_toolkit._common.next_action import ActionableError, recover_from_failure, with_next_action
@@ -235,12 +239,14 @@ def _unexpected_error_next_action(error: Exception) -> str:
 
 def _error_result(text: str, error: BaseException) -> CallToolResult:
     """誤り応答。起動の不成立の構造があれば、本文を読まずに区別できるよう構造化欄に載せる。  pyfltr: allow-comment"""
-    failure = start_failure(error)
-    return CallToolResult(
-        content=[TextContent(type="text", text=text)],
-        is_error=True,
-        structured_content={START_FAILURE_KEY: failure} if failure is not None else None,
-    )
+    detail: dict[str, Any] = {}
+    if (failure := start_failure(error)) is not None:
+        detail[START_FAILURE_KEY] = failure
+    if (evidence := start_not_created_evidence(error)) is not None:
+        stage, exception_name = evidence
+        detail[START_NOT_CREATED_KEY] = stage
+        detail[START_NOT_CREATED_EXCEPTION_KEY] = exception_name
+    return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True, structured_content=detail or None)
 
 
 def _actionable_tool(fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -303,6 +309,20 @@ class AgentsServerMCP(MCPServer[None]):
         registered = self._tool_manager.get_tool(tool)
         assert registered is not None, tool
         registered.parameters = {**registered.parameters, "if": condition, "then": required}
+
+    def confirm_start_argument_boundary(self) -> None:
+        """SDKがstartの本体を呼ぶ前に行う引数検証だけを、担当未生成の境界とする。  pyfltr: allow-comment"""
+        registered = self._tool_manager.get_tool("start")
+        assert registered is not None
+        metadata = registered.fn_metadata
+        argument_model = metadata.arg_model
+
+        @classmethod
+        def validate_arguments(_cls: type, *args: Any, **kwargs: Any) -> Any:
+            with confirm_before_creation("start_schema"):
+                return argument_model.model_validate(*args, **kwargs)
+
+        metadata.arg_model = type(argument_model.__name__, (argument_model,), {"model_validate": validate_arguments})
 
     async def _list_registered_tools(
         self, _context: ServerRequestContext[None], _params: PaginatedRequestParams | None

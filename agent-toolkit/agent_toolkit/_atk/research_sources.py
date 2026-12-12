@@ -344,7 +344,7 @@ def read_claude_code(fetch: Fetch, position: str | None, *, now: datetime.dateti
     reason = ""
     stop = position
     if position is None or position not in versions:
-        # 前回のバージョンが無いか履歴に残っていなければ、7日前の先頭より後の変更を読む。  # pyfltr: allow-comment
+        # 前回のバージョンがないか履歴に残っていなければ、7日前の先頭より後の変更を読む。  # pyfltr: allow-comment
         stop = _claude_code_baseline(fetch, now)
         if position is not None:
             reason = f"前回のバージョン {position} が変更履歴にないため、7日前のバージョンより新しい項目を読んだ"
@@ -491,10 +491,10 @@ def _read_x_source(
     link: Callable[[dict[str, Any]], str],
     now: datetime.datetime,
 ) -> SourceResult:
-    """読み残しの区間（gap）を先に読み、全て読めた時だけ前回位置より新しい分へ進む。  pyfltr: allow-comment
+    """読み残しの区間（gap）を先に読み、すべて読めたときだけ前回位置より新しい分へ進む。  pyfltr: allow-comment
 
-    1回の要求は新しい側から返るため、件数の上限で止まった時は古い側の未読区間を`gap`として残す。
-    未読区間を全て読むまで新しい分を読まないため、情報源ごとの未読区間は常に1つ以下になる。
+    1回の要求は新しい側から返るため、件数の上限で止まったときは古い側の未読区間を`gap`として残す。
+    未読区間をすべて読むまで新しい分を読まないため、情報源ごとの未読区間は常に1つ以下になる。
     """
     minimum = X_MIN_RESULTS["search" if search else "timeline"]
     position = state["positions"].get(source)
@@ -534,7 +534,7 @@ def _read_x_source(
         failure = f"新しい分を読めなかった: {_scrub(str(error), token)}"
         return SourceResult(source, "read", "。".join([*reasons, failure]), items, position, gap)
     if page is None:
-        # 全て読んだ未読区間は確定させ、新しい分は前回位置のまま次回へ残す。  # pyfltr: allow-comment
+        # すべて読んだ未読区間は確定させ、新しい分は前回位置のまま次回へ残す。  # pyfltr: allow-comment
         status = "read" if source in state["gaps"] else "skipped"
         return SourceResult(source, status, "。".join([*reasons, _X_LIMIT_REASON]), items, position, gap)
     items += page.posts

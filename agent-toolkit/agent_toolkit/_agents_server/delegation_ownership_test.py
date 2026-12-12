@@ -1,12 +1,7 @@
 import asyncio
 import concurrent.futures
-import contextlib
-import errno
-import io
 import json
 import os
-import pathlib
-import sqlite3
 import threading
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -30,7 +25,6 @@ from agent_toolkit._agents_server import (
     shared_roots,
     state,
     status_file,
-    wait_legacy,
     wait_output,
 )
 from agent_toolkit._agents_server import delegation_ownership as ownership
@@ -43,7 +37,6 @@ from agent_toolkit._common import (
     session_registry,
     state_paths,
 )
-from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import _complete
 from agent_toolkit._testing.agents_wait_support import _write_own_status
@@ -527,9 +520,7 @@ async def test_public_show_uses_only_the_transferred_children_record_when_move_i
             await conversation.manager.close()
 
 
-async def _receipt_scenario(
-    tmp_path, monkeypatch, capsys, *, former_kind, former_waited, late_notice=False, legacy_stash=False, legacy_waiting=False
-):
+async def _receipt_scenario(tmp_path, monkeypatch, capsys, *, former_kind, former_waited, late_notice=False):
     target = {
         "generation": "current",
         "server_instance": "ownership-fixture",
@@ -567,8 +558,6 @@ async def _receipt_scenario(
         )
         arguments = {"session_id": "child"}
     _former_arrivals(tmp_path)
-    if legacy_stash:
-        _legacy_wait_took_the_result(tmp_path)
     if former_waited:
         _former_waits(tmp_path, monkeypatch, capsys)
     with runtime_environment.bind(service.managers.conversations["next"].caller):
@@ -581,8 +570,6 @@ async def _receipt_scenario(
             assert ownership.lookup("child", tmp_path) == before
             listed = await service.call_tool(None, CallToolRequestParams(name="list", arguments={}))
             assert listed.structured_content["root_session_id"] == inspection.structured_content["root_session_id"]
-        if legacy_waiting:
-            await _transfer_refused_while_the_legacy_wait_holds_its_lock(service, arguments, tmp_path, monkeypatch)
         taken = await service.call_tool(None, CallToolRequestParams(name="transfer_ownership", arguments=arguments))
     assert not taken.is_error, taken.content
     assert taken.structured_content["sessions"] == [{"session_id": "child", "owner": "next"}]
@@ -594,14 +581,7 @@ async def _receipt_scenario(
     }
     shared_layout.status_directory("next", tmp_path).mkdir(parents=True, exist_ok=True)
     try:
-        if legacy_stash:
-            assert _legacy_successor_stashes(tmp_path) == {"run-legacy"}
-        elif legacy_waiting:
-            assert _legacy_successor_stashes(tmp_path) == {"run-late"}
-            monkeypatch.setattr(wait_output, "is_agent_environment", lambda: False)
-            assert agents_wait.wait_for_result(environment={"CLAUDE_CODE_SESSION_ID": "next"}, state_root=tmp_path) == 0
-            assert capsys.readouterr().out.count("退避した本文") == 1
-        elif late_notice:
+        if late_notice:
             _assert_late_notice_reaches_successor_once(tmp_path, monkeypatch, capsys)
         else:
             _assert_successor_receives_once(tmp_path, monkeypatch, capsys, former_waited=former_waited)
@@ -618,218 +598,19 @@ def test_public_transfer_delivers_only_unannounced_wait_output(tmp_path, monkeyp
     asyncio.run(_receipt_scenario(tmp_path, monkeypatch, capsys, former_kind=former_kind, former_waited=former_waited))
 
 
-@pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.parametrize("former_kind", ("ended-parent", "turn-ended-middle"))
-def test_current_transfer_lists_the_legacy_stash_for_a_legacy_successor(tmp_path, monkeypatch, capsys, former_kind):
-    """旧版の前任の待機が結果を退避した後に新版で移譲しても、旧版の後任が所有の行から退避先を辿れる。  pyfltr: allow-comment"""
-    asyncio.run(
-        _receipt_scenario(tmp_path, monkeypatch, capsys, former_kind=former_kind, former_waited=False, legacy_stash=True)
-    )
-
-
-@pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.parametrize("former_kind", ("ended-parent", "turn-ended-middle"))
-def test_transfer_waits_out_the_legacy_predecessor_wait_and_lists_what_it_stashed(tmp_path, monkeypatch, capsys, former_kind):
-    """旧版の前任の待機が待機ロックを持つ間は移譲を確定せず、その間に退避した結果も後任が受け取る。
-
-    旧版の待機は所有を確かめた後に結果を退避するため、ロックの外で列挙すると退避先の一覧から漏れる。  pyfltr: allow-comment
-    """
-    asyncio.run(
-        _receipt_scenario(tmp_path, monkeypatch, capsys, former_kind=former_kind, former_waited=False, legacy_waiting=True)
-    )
-
-
-def _middle_took_the_child(tmp_path, *, alias_root: str):
-    """前任の後の中間の会話が子を引き取り、旧版の待機が共有ルートの書込主体の経路へ子の終了を退避した後に回収された状態。
-
-    pyfltr: allow-comment
-    """
+def test_second_transfer_of_a_collected_middle_keeps_the_first_wait_route(tmp_path, monkeypatch):
+    """回収済みの中間の会話から二度目の移譲をしても、待ち行列の経路は最初の移譲のまま変わらない。  pyfltr: allow-comment"""
     assert ownership.move("child", previous="former", successor="middle", source=("former", "root.json"), root=tmp_path)
-    shared_roots.write_root_alias("middle", alias_root, tmp_path)
-    shared = shared_layout.status_directory("shared-root", tmp_path)
-    (shared_layout.hosts_directory("shared-root", tmp_path)).mkdir(parents=True)
-    (shared_layout.hosts_directory("shared-root", tmp_path) / "middle-writer.json").write_text(
-        json.dumps({"version": 1, "host_session_id": "middle"}), encoding="utf-8"
-    )
-    runs = shared / "wait-results" / "middle-writer.json"
-    (runs / "run-b" / "results").mkdir(parents=True)
-    (runs / "run-b" / "results" / "child.json").write_text(
-        json.dumps({"status": "completed", "agent_message": "中間が退避した本文", "turn_seq": 1, "finalized_at": "t"}),
-        encoding="utf-8",
-    )
-    (runs / "run-b.json").write_text(
-        json.dumps({"run_id": "run-b", "targets": ["child"], "status": "running"}), encoding="utf-8"
-    )
-
-
-@pytest.mark.parametrize(
-    "case",
-    [
-        "restored",
-        "unresolved-route",
-        "missing-root-beside-own-directory",
-        "unsearchable-runs",
-        "unreadable-root-alias",
-        "root-alias-unreadable-once",
-        "corrupt-root-alias",
-    ],
-)
-def test_second_transfer_uses_the_wait_route_of_the_collected_middle_conversation(tmp_path, monkeypatch, case):
-    """二度目の移譲は、回収済みの前任の待機の経路を待機側と同じ永続索引から復元し、確定できなければ所有を更新しない。
-
-    経路の待機runを祖先の権限で列挙できない間も確定せず、回復後の再実行で退避先を旧版の後任へ渡す。
-    前任自身の状態ディレクトリがあっても、索引を読めない・壊れている・参照先が無い時はそこへ倒さない。  pyfltr: allow-comment
-    """
-    _middle_took_the_child(tmp_path, alias_root="missing-root" if case == "unresolved-route" else "shared-root")
-    if case in ("root-alias-unreadable-once", "corrupt-root-alias", "missing-root-beside-own-directory"):
-        shared_layout.status_directory("middle", tmp_path).mkdir(parents=True)
     monkeypatch.setattr(session_activity, "root_activity", lambda key, **_: {"status": "終了"})
     controller = service_handoff.ServiceHandoff()
     controller.directory = tmp_path / "agents-server" / "namespace"
     controller.managers = service_context.ServiceManagers(state_root=tmp_path)
     manager = Mock()
     manager.status_owner.return_value = ("next", "root.json")
-    before = ownership.lookup("child", tmp_path)
-
-    async def transfer():
-        return await controller._handoff_sessions("next", manager, predecessor="middle", identifier="child")  # pylint: disable=protected-access
-
-    if case == "unresolved-route":
-        with pytest.raises(ActionableError, match="待機の経路"):
-            asyncio.run(transfer())
-        assert ownership.lookup("child", tmp_path) == before
-        return
-    if case == "unsearchable-runs":
-        searchable = shared_layout.status_directory("shared-root", tmp_path) / "wait-results"
-        scandir, lstat = os.scandir, os.lstat
-
-        def denied(original):
-            def call(path=".", *args, **kwargs):
-                if pathlib.Path(os.fsdecode(path)).is_relative_to(searchable) and pathlib.Path(os.fsdecode(path)) != searchable:
-                    raise PermissionError(errno.EACCES, "Permission denied", os.fsdecode(path))
-                return original(path, *args, **kwargs)
-
-            return call
-
-        with monkeypatch.context() as patch:
-            patch.setattr(os, "scandir", denied(scandir))
-            patch.setattr(os, "lstat", denied(lstat))
-            with pytest.raises(ActionableError, match="列挙できない"):
-                asyncio.run(transfer())
-        assert ownership.lookup("child", tmp_path) == before
-    if case == "unreadable-root-alias":
-        aliases = shared_roots.aliases_directory(tmp_path)
-
-        def unreadable(original):
-            def call(path, *args, **kwargs):
-                if isinstance(path, (str, os.PathLike)) and pathlib.Path(os.fsdecode(path)).is_relative_to(aliases):
-                    raise PermissionError(errno.EACCES, "Permission denied", os.fsdecode(path))
-                return original(path, *args, **kwargs)
-
-            return call
-
-        with monkeypatch.context() as patch:
-            patch.setattr(os, "stat", unreadable(os.stat))
-            patch.setattr(io, "open", unreadable(io.open))
-            with pytest.raises(ActionableError, match="待機の経路"):
-                asyncio.run(transfer())
-        assert ownership.lookup("child", tmp_path) == before
-    if case == "root-alias-unreadable-once":
-        alias = shared_roots.aliases_directory(tmp_path) / "middle.json"
-        denied_once: list[str] = []
-
-        def unreadable_once(original):
-            def call(path, *args, **kwargs):
-                if isinstance(path, (str, os.PathLike)) and pathlib.Path(os.fsdecode(path)) == alias and not denied_once:
-                    denied_once.append(os.fsdecode(path))
-                    raise PermissionError(errno.EACCES, "Permission denied", os.fsdecode(path))
-                return original(path, *args, **kwargs)
-
-            return call
-
-        with monkeypatch.context() as patch:
-            patch.setattr(io, "open", unreadable_once(io.open))
-            with pytest.raises(ActionableError, match="待機の経路"):
-                asyncio.run(transfer())
-        assert denied_once
-        assert ownership.lookup("child", tmp_path) == before
-    if case == "missing-root-beside-own-directory":
-        shared = shared_layout.status_directory("shared-root", tmp_path)
-        away = shared.with_name("shared-root.away")
-        shared.rename(away)
-        with pytest.raises(ActionableError, match="待機の経路"):
-            asyncio.run(transfer())
-        assert ownership.lookup("child", tmp_path) == before
-        away.rename(shared)
-    if case == "corrupt-root-alias":
-        alias = shared_roots.aliases_directory(tmp_path) / "middle.json"
-        intact = alias.read_bytes()
-        alias.write_bytes(b"{")
-        with pytest.raises(ActionableError, match="待機の経路"):
-            asyncio.run(transfer())
-        assert ownership.lookup("child", tmp_path) == before
-        alias.write_bytes(intact)
-    assert asyncio.run(transfer())["sessions"] == [{"session_id": "child", "owner": "next"}]
-    assert _legacy_successor_stashes(tmp_path) == {"run-b"}
-
-
-async def _transfer_refused_while_the_legacy_wait_holds_its_lock(service, arguments, tmp_path, monkeypatch):
-    monkeypatch.setattr(wait_legacy, "PREDECESSOR_WAIT_LOCK_SECONDS", 0.2, raising=False)
-    before = ownership.lookup("child", tmp_path)
-    directory = shared_layout.status_directory("former", tmp_path)
-    (directory / "wait-locks").mkdir(parents=True, exist_ok=True)
-    with (directory / "wait-locks" / "root.json.lock").open("a+b") as handle:
-        acquire_lock(handle, blocking=False)
-        try:
-            refused = await service.call_tool(None, CallToolRequestParams(name="transfer_ownership", arguments=arguments))
-            assert refused.is_error and "前任の待機" in refused.content[0].text, refused.content
-            assert ownership.lookup("child", tmp_path) == before
-            # 旧版の前任の待機が、移譲の確定を待つ間に子の終了を待ち行列から新しい待機runへ退避する。  # pyfltr: allow-comment
-            runs = directory / "wait-results" / "root.json"
-            (runs / "run-late" / "results").mkdir(parents=True)
-            (runs / "run-late" / "results" / "child.json").write_text(
-                json.dumps({"status": "completed", "agent_message": "退避した本文", "turn_seq": 1, "finalized_at": "t"}),
-                encoding="utf-8",
-            )
-            (runs / "run-late.json").write_text(
-                json.dumps({"run_id": "run-late", "targets": ["child"], "status": "running"}), encoding="utf-8"
-            )
-            (shared_layout.results_directory("former", tmp_path) / "child.json").unlink()
-        finally:
-            release_lock(handle)
-
-
-def _legacy_wait_took_the_result(tmp_path):
-    """旧版の前任の待機が、子の終了を待ち行列から待機runの退避物へ移した状態を置く。  pyfltr: allow-comment"""
-    directory = shared_layout.status_directory("former", tmp_path) / "wait-results" / "root.json"
-    stashed = directory / "run-legacy" / "results" / "child.json"
-    stashed.parent.mkdir(parents=True)
-    stashed.write_text(json.dumps({"status": "completed", "turn_seq": 1, "finalized_at": "t"}), encoding="utf-8")
-    (directory / "run-legacy.json").write_text(
-        json.dumps({"run_id": "run-legacy", "targets": ["child"], "status": "running"}), encoding="utf-8"
-    )
-    unrelated = directory / "run-unrelated"
-    unrelated.mkdir()
-    (directory / "run-unrelated.json").write_text(
-        json.dumps({"run_id": "run-unrelated", "targets": ["other"], "status": "consumed", "output": "", "exit_code": 0}),
-        encoding="utf-8",
-    )
-
-
-def _legacy_successor_stashes(tmp_path) -> set[str]:
-    """旧版の後任と同じ読み方（`SELECT *`の6列目のJSON）で、子の退避物がある待機runを辿る。  pyfltr: allow-comment"""
-    path = tmp_path / "agents-server" / "sessions" / "delegation-owners.sqlite3"
-    with contextlib.closing(sqlite3.connect(path)) as connection:
-        rows = {row[0]: row for row in connection.execute("SELECT * FROM ownership")}
-    _session, owner, _parent, _root, _writer, stashes = rows["child"]
-    assert owner == "next"
-    return {
-        run_id
-        for root, writer, run_id in json.loads(stashes)
-        if (
-            shared_layout.status_directory(root, tmp_path) / "wait-results" / writer / run_id / "results" / "child.json"
-        ).is_file()
-    }
+    taken = asyncio.run(controller._handoff_sessions("next", manager, predecessor="middle", identifier="child"))  # pylint: disable=protected-access
+    assert taken["sessions"] == [{"session_id": "child", "owner": "next"}]
+    grant = ownership.lookup("child", tmp_path)
+    assert grant is not None and (grant.owner, grant.source_root, grant.source_writer) == ("next", "former", "root.json")
 
 
 def _assert_late_notice_reaches_successor_once(tmp_path, monkeypatch, capsys):

@@ -105,5 +105,5 @@ plugins/
 2. `post_apply.py`があればプラグインディレクトリで`uv run --no-project --script post_apply.py`を実行する
 
 - 上書きと制約: 本体と配布先が重なるファイルはプラグイン側で上書きして警告し、プラグイン同士は名前順で後のものが優先する（本体の`.chezmoidata.toml`は参照不可）
-- Git更新と失敗時: `.git`を持つプラグインも`update-dotfiles`が上流を取り込む（取り込むcommitと未commit変更が両方ある時は作業ツリーを変えず失敗報告するため、commit・push後に再実行する）。
+- Git更新と失敗時: `.git`を持つプラグインも`update-dotfiles`が上流を取り込む（取り込むcommitと未commit変更が両方あるときは作業ツリーを変えず失敗報告するため、commit・push後に再実行する）。
   apply失敗時はそのプラグインの`post_apply.py`を実行せず、他プラグインの処理は継続する（順序は[dotfilesプラグインの適用と更新](../development/operations-update.md#dotfilesプラグインの適用と更新)）

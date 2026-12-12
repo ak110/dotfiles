@@ -11,7 +11,7 @@ run-skillが保持する元の実行入力・会話・時間予算は、[共有�
 - `whole_contract_notified`: 委譲先の主体ごとに、最後の案内で使った全体作業契約の比較用SHA-256を保持する。
   PreToolUseの`work_contract.delegated_notice`が`whole_contract_launch`の比較用SHA-256を原本と照合する。
   比較範囲は「[作業契約の読込](read-triggers-contract.md)」を参照。
-  案内は最終出力へ採用した時に記録し、本文は配送しない。
+  案内は最終出力へ採用したときに記録し、本文は配送しない。
   compactのSessionStartがこの記録を削除する。
   セッション状態と同じ寿命で保持する。
 - `exec_review_receipt_sources`: 実行レビューの終了行が指定した取得資料と、主体が取得した資料の識別情報を保持する。
@@ -25,7 +25,7 @@ run-skillが保持する元の実行入力・会話・時間予算は、[共有�
   Claude CodeのFunction hook（[internals-session-state-function-hooks.md](internals-session-state-function-hooks.md)）は、`send_to_user`の成功応答を書いた後、同じキーと形式でプラグイン状態へ記録する。
   この記録はPythonのhookのセッション状態とは別のファイルにある。
 - `whole_contract_launch`: 委譲先が起動時に受け取った全体作業契約の所在と本文識別子（起動の本文の`kind="work-contract-reference"`の要素が示す本文識別子）。
-  最初の判定で`agents_server`の登録簿の起動本文から求めて保持し、登録簿にまだ無いsessionは記録せず次の操作で求め直す。
+  最初の判定で`agents_server`の登録簿の起動本文から求めて保持し、登録簿にまだないsessionは記録せず次の操作で求め直す。
   節を比較する場合は、起動時の「目的」と「守る制約」を合わせたSHA-256も保持する。
   起動本文の契約参照に原本の絶対パスとSHA-256がそろわない場合は空の値を記録し、更新を案内しない。
   セッション状態と同じ寿命で保持する。
@@ -36,6 +36,19 @@ run-skillが保持する元の実行入力・会話・時間予算は、[共有�
   排他ロック下で比較・更新し、同じ入力では1回だけ通知する。
   SessionStartの`compact`時に削除して、圧縮後の最初の操作で再通知する。
   他はセッション状態と同じ寿命で保持する。
+
+- `completion_correction_holds`: Claude Codeのメインで、完了操作を一度止めた人間発話のセッション記録中の `uuid` を文字列の配列で保持する。
+  送達IDや記録の行番号ではない。
+  `send_to_user` の `kind: "completion"` を受けるPreToolUseと、このターンの送達成功を確認した `atk agents-exit-session --after-completion` が同じキーを排他ロック下で比較・更新する。
+  事前確認、通常送達、Stopはこのキーを更新しない。
+  状態を読めないか保存できない場合はこの理由で操作を止めない。
+  今回も未処理かは作業契約の「完遂事項」と行が参照する作業記録で確かめる。
+  `- 未処理の是正: <対象>（<作業記録の所在>）` の所在は、同じセッションのmanaged-tempにあるMarkdownファイルの絶対パスを使う。
+  作業記録の可視本文にある一意な `- 出所: claude:<セッションID>:<行番号>` を、最新の人間発話の記録位置と照合する。
+  出所が一致し、同じ発話に対して明示された最新の `分類:` に是正を含む場合だけ対象にする。
+  分類・出所のどちらも、引用やコード例の中の記述は使わない。
+  発話の位置を調べる方法は `agent-toolkit:wi-provenance/SKILL.md`「出所と観測の取得」にある。
+  未処理を解消してもこの印は通常のセッション状態と同じ時点まで残る。
 
 ## plan系
 
