@@ -208,7 +208,7 @@ class JsonRpcProcess:
                     "initialize",
                     {
                         "clientInfo": {"name": "agent-toolkit-codex-app-server", "version": "1.0"},
-                        "capabilities": {},
+                        "capabilities": {"experimentalApi": True},
                     },
                 )
                 self._initialization_stage = "initialize_received"

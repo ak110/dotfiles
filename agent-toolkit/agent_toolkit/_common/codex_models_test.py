@@ -102,8 +102,10 @@ async def test_model_catalog_reads_long_response_and_unterminated_eof(
     stream.feed_eof()
 
     class Stdin:
-        def write(self, _data: bytes) -> None:
-            pass
+        def write(self, data: bytes) -> None:
+            message = json.loads(data)
+            if message["method"] == "initialize":
+                assert message["params"]["capabilities"].get("experimentalApi") is True
 
         async def drain(self) -> None:
             pass

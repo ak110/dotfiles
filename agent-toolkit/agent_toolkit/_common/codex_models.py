@@ -199,7 +199,7 @@ async def with_app_server(
                     on_spawn(process.pid)
             await request(
                 "initialize",
-                {"clientInfo": {"name": "agent-toolkit-config", "version": "1.0"}, "capabilities": {}},
+                {"clientInfo": {"name": "agent-toolkit-config", "version": "1.0"}, "capabilities": {"experimentalApi": True}},
             )
             stdin.write(b'{"method":"initialized","params":{}}\n')
             await stdin.drain()
