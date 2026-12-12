@@ -86,6 +86,15 @@ def sweep(
     publications = loop / "publications"
     for directory in _children(publications):
         if directory.is_dir():
+            try:
+                (directory / "pending.md").lstat()
+            except FileNotFoundError:
+                pass
+            except OSError as error:
+                report(f"公開の引き継ぎを確認できないため保持する: {directory}: {error}")
+                continue
+            else:
+                continue
             removed += _expire_files(directory, cutoff, kept, report)
             _remove_if_empty(directory)
     if registered_lanes is not None:

@@ -56,13 +56,14 @@ async def test_supervisor_on_another_host_is_shown_with_its_host(
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.set_viewport_size({"width": 360, "height": 640})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await page.locator("#process-loop-log-button").click()
         await expect(page.locator("#process-loop-transcript > .event").last).to_contain_text(texts[-1])
         await expect(_summary_value(page.locator("#process-loop-status"), "要打ち手")).not_to_contain_text(
             "スーパーバイザーの停止、"
         )
         details = page.locator("#process-loop-status-details")
-        await details.locator("summary").click()
-        host = details.locator("dt").get_by_text("スーパーバイザーのホスト", exact=True)
+        await details.locator(":scope > summary").click()
+        host = page.locator("#process-loop-status-summary dt").get_by_text("スーパーバイザーのホスト", exact=True)
         await expect(host.locator("xpath=following-sibling::dd[1]")).to_have_text("scorpionfish04")
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-remote-host-360x640.png")
@@ -112,6 +113,7 @@ async def test_switching_to_the_screen_shows_prepared_content_without_waiting(
         try:
             for _ in range(2):
                 await page.locator(".app-nav:visible").get_by_role("link", name="process-loop", exact=True).click()
+                await page.locator("#process-loop-log-button").click()
                 await expect(events.last).to_be_in_viewport()
                 await expect(page.locator("#process-loop-status-summary")).not_to_contain_text("取得中")
                 await expect(page.locator("#process-loop-transcript")).not_to_have_attribute("aria-busy", "true")
@@ -151,6 +153,7 @@ async def test_switching_the_supervisor_host_replaces_the_utterances(
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.clock.install()
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await page.locator("#process-loop-log-button").click()
         events = page.locator("#process-loop-transcript > .event")
         await expect(events.last).to_contain_text(hosts["host-a"][1][-1])
 
@@ -183,6 +186,10 @@ async def test_host_switch_while_an_older_page_is_pending_hides_the_old_hosts_ut
     _write_orchestrators(tmp_path, monkeypatch, running=False)
     hosts = {"host-a": _host_records(tmp_path, "host-a", 7, 210), "host-b": _host_records(tmp_path, "host-b", 1, 3)}
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
+    for name, (directory, _) in hosts.items():
+        (directory / "report-history.json").write_text(
+            json.dumps([{"session": name, "at": 123, "text": f"{name}の報告"}]), encoding="utf-8"
+        )
     operations = wi_operations.Operations(tmp_path / "notes")
     current = {"host": "host-a"}
     accepted = asyncio.Event()
@@ -206,11 +213,14 @@ async def test_host_switch_while_an_older_page_is_pending_hides_the_old_hosts_ut
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.clock.install()
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await page.locator("#process-loop-log-button").click()
         transcript = page.locator("#process-loop-transcript")
         details = page.locator("#process-loop-status-details")
-        await details.locator("summary").click()
-        host_term = details.locator("dt").get_by_text("スーパーバイザーのホスト", exact=True)
+        await details.locator(":scope > summary").click()
+        host_term = page.locator("#process-loop-status-summary dt").get_by_text("スーパーバイザーのホスト", exact=True)
         status_host = host_term.locator("xpath=following-sibling::dd[1]")
+        report = page.locator("#process-loop-report")
+        await expect(report).to_have_text("host-aの報告")
         await expect(transcript.locator(".event").last).to_contain_text(hosts["host-a"][1][-1])
         await expect(status_host).to_have_text("host-a")
 
@@ -219,18 +229,20 @@ async def test_host_switch_while_an_older_page_is_pending_hides_the_old_hosts_ut
         current["host"] = "host-b"
         await page.clock.fast_forward(11_000)
         await expect(status_host).to_have_text("host-b")
+        await expect(report).to_have_text("host-bの報告")
         await expect(transcript).not_to_contain_text("host-a")
         await expect(transcript.locator(".event")).to_have_count(len(hosts["host-b"][1]))
         await expect(transcript.locator(".event").last).to_contain_text(hosts["host-b"][1][-1])
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-host-switch-pending-older-status.png")
-            await details.locator("summary").click()
+            await details.locator(":scope > summary").click()
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-host-switch-pending-older-transcript.png")
-            await details.locator("summary").click()
+            await details.locator(":scope > summary").click()
 
         release.set()
         await page.clock.fast_forward(11_000)
         await expect(status_host).to_have_text("host-b")
+        await expect(report).to_have_text("host-bの報告")
         await expect(transcript).not_to_contain_text("host-a")
         await expect(transcript.locator(".event")).to_have_count(len(hosts["host-b"][1]))
 
@@ -266,7 +278,7 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
         directory = hosts[host][0]
         if op == process_loop_remote.STATUS:
             return {"status": process_loop_status.collect(operations, directory, args["at"], args["previous"])}
-        if host == "host-b" and hold_b.is_set():
+        if host == "host-b" and op == process_loop_remote.TRANSCRIPT and hold_b.is_set():
             b_accepted.set()
             await release_b.wait()
         return process_loop_remote.payload(op, args, directory=directory)
@@ -277,11 +289,12 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.clock.install()
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await page.locator("#process-loop-log-button").click()
         transcript = page.locator("#process-loop-transcript")
         events = transcript.locator(".event")
         details = page.locator("#process-loop-status-details")
-        await details.locator("summary").click()
-        host_term = details.locator("dt").get_by_text("スーパーバイザーのホスト", exact=True)
+        await details.locator(":scope > summary").click()
+        host_term = page.locator("#process-loop-status-summary dt").get_by_text("スーパーバイザーのホスト", exact=True)
         status_host = host_term.locator("xpath=following-sibling::dd[1]")
         await expect(events.last).to_contain_text(hosts["host-a"][1][-1])
         await expect(status_host).to_have_text("host-a")
@@ -313,9 +326,9 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
         await expect(events).to_have_count(0)
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-host-lagging-status.png")
-            await details.locator("summary").click()
+            await details.locator(":scope > summary").click()
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-host-lagging-transcript.png")
-            await details.locator("summary").click()
+            await details.locator(":scope > summary").click()
         current["transcript"] = "host-a"
         await page.clock.fast_forward(11_000)
         await expect(events.last).to_contain_text(hosts["host-a"][1][-1])

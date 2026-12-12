@@ -104,6 +104,14 @@ def test_uv_reinstall_output(tmp_path: Path, shell: str, code: int, save: bool) 
         encoding="utf-8",
     )
     if powershell:
+        # Windowsの既知フォルダーはUSERPROFILEを差し替えても実ユーザーを指し得る。  pyfltr: allow-comment
+        installer = helpers / "install_mouse_prompt.ps1"
+        if sys.platform == "linux":
+            (home / ".config").mkdir(exist_ok=True)
+            (home / ".config/user-dirs.dirs").write_text('XDG_DOCUMENTS_DIR="$HOME/redirected"\n', encoding="utf-8")
+            shutil.copy2(_ROOT / "libexec" / installer.name, installer)
+        else:
+            installer.write_text("param([string]$Documents)\n", encoding="utf-8-sig")
         if os.name != "nt":
             rendered = POSIX_UPDATE_STAGE_JOB + rendered.removeprefix("\ufeff")
         rendered = rendered.replace(".local\\bin\\dotfiles-post-apply.exe", ".local\\bin\\consumer.ps1")
@@ -127,6 +135,7 @@ def test_uv_reinstall_output(tmp_path: Path, shell: str, code: int, save: bool) 
         **os.environ,
         "HOME": str(home),
         "USERPROFILE": str(home),
+        "XDG_CONFIG_HOME": str(home / ".config"),
         "LOCALAPPDATA": str(state),
         "XDG_STATE_HOME": str(state),
         "XDG_CACHE_HOME": str(state),
@@ -155,6 +164,10 @@ def test_uv_reinstall_output(tmp_path: Path, shell: str, code: int, save: bool) 
     else:
         assert result.returncode == (23 if code else 0), screen
     assert (state / "dotfiles/pytools.hash").exists() is (not code)
+    if powershell and sys.platform == "linux":
+        for edition in ("WindowsPowerShell", "PowerShell"):
+            profile = home / "redirected" / edition / "Microsoft.PowerShell_profile.ps1"
+            assert "mouse_prompt.ps1" in profile.read_text(encoding="utf-8")
     if save:
         detail = log.read_text(encoding="utf-8")
         assert all(line in detail for line in lines if "token=" not in line)

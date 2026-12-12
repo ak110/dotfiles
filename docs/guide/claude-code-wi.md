@@ -173,7 +173,11 @@ WIの宛先は`atk wi add --target-branch <系統>`またはfrontmatterの`targe
 - 横断状況（`atk status`）: ローカルのcloneやworktreeを関連付けて巡回を有効にした登録先の要対応・WI件数・レーン・取得不能情報を系統別に表示する。
   `--target-repo ~/project`で限定でき、最新のprivate-notesが必要なときだけ`--pull`を付ける
 - スーパーバイザー稼働（`atk wi process-loop status`）: スーパーバイザー自身の稼働と、直近3時間・30分の採用件数（マージ用AWI除外・含む）を表示する
-- CI失敗とGitHub Issue・PRの取り込み: オーケストレーターは30分ごとに`atk wi check-alerts`でCI失敗を確認する（手動実行も同じ。失敗時は終了コード1）。
+- CI失敗とGitHub Issue・PRの取り込み: オーケストレーターは30分ごとに`atk wi check-alerts --configured-repos`で巡回が有効な手元の全リポジトリを確認する。
+  手動でも同じコマンドを使える。
+  現在の作業ツリーだけなら引数なし、別の1件なら`--target-repo <作業ツリー>`を指定する。
+  全件成功は終了コード0、一部でも取得に失敗すると1になる。
+  対象ごとのCIと有効な取り込みの結果を見て、未確認の対象だけを再確認する。
   公開GitHubリポジトリでは`atk config repos set github.com/OWNER/REPO --github-issues`でIssue・PR取り込みを有効にできる。
   `gh`はGitHubでの認証が必要であり、`gh auth status --hostname github.com`で認証状態を確認できる。
   非公開リポジトリは対象外で、無効化は`--no-github-issues`で行う。
