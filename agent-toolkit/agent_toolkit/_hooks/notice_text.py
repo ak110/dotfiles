@@ -368,6 +368,8 @@ ASSEMBLY: dict[str, str] = {
     "残工程や回答待ちがある報告なら、固定文は置かずに残工程と再開の条件を示してください。",
     "COMPLETION_OUTSTANDING_BODY": "委譲先の未回収の結果または応答待ちがある。\n{pending}",
     "COMPLETION_OUTSTANDING_FIX": "未回収の結果を`atk agents wait`で受け取り、応答待ちの担当へ指示を返してください。",
+    "COMPLETION_UNDERSTANDING_BODY": "作業契約の完遂事項に未解決の認識確認が{count}件残っている（例: {first}）。",
+    "COMPLETION_UNDERSTANDING_FIX": "ユーザーの意図に合わせて直すか認識合わせで回答を得てから該当行を消して報告してください。",
     "COMPLETION_UNRESOLVED_CORRECTION_BODY": "作業契約の完遂事項に未処理の是正が{count}件残っている（例: {first}）。",
     "COMPLETION_UNRESOLVED_CORRECTION_FIX": "先に`agent-basics:bugfix`を適用し、実施結果・見送る根拠・正式な引き継ぎを"
     "原本で確かめてから"
@@ -564,7 +566,8 @@ ASSEMBLY: dict[str, str] = {
     "EXAMPLE_SCOPE_BODY": "「発話の理解」では、例が対象の範囲の一例か、依頼の理由として挙げた具体例かを、"
     "同じ発話の他の論点との関係とともに示してください。`agent-toolkit:resolve-user-input/SK"
     "ILL.md`「原文の保持と取り込み」に従い、原文の対象と例示の関係を判断してください。明示された限定は保ち、範囲を仮定する前に例示"
-    "以外の候補を「発話の理解」へ挙げてください。",
+    "以外の候補を「発話の理解」へ挙げてください。"
+    "次の各文について、原文・該当例・追加・除外の4項目で範囲を示してください。\n{sentences}\n",
     "WI_FILENAME_LOOKUP_BODY": "発話にWIのファイル名がある: {names}。本文は`atk wi show {names}`で取得できる。"
     "`--target-repo`を省くと全リポジトリから探すため、ファイルシステムを検索する前にこのコマンドを使ってください。",
     "EXAMPLE_SCOPE_PART": "調査へ着手する前に、読み取り専用の`explore`へ分担する案と自分で分割取得しながら続ける案を、起動・"

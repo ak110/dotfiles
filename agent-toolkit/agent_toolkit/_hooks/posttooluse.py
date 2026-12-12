@@ -114,8 +114,18 @@ def _example_scope_notice(prompt: str, source: str, *, subject: str) -> str | No
 
     if not (any(word in text for word in _EXAMPLE_WORDS) or text.count("とか") >= 2):
         return None
+    words = (*_EXAMPLE_WORDS, "とか") if text.count("とか") >= 2 else _EXAMPLE_WORDS
+    # 引用内の句点では分けず、該当した文の表記は元の発話から取る。  pyfltr: allow-comment
+    masked = QUOTED_MATERIAL_RE.sub(lambda m: " " * len(m[0]), prompt)
+    sentences = [
+        prompt[m.start() : m.end()].strip()
+        for m in re.finditer(r"[^。？\r\n]+[。？]?", masked)
+        if any(word in m[0] for word in words)
+    ]
     return _notice_formatter(source)(
-        example_scope(is_investigation=bool(_INVESTIGATION_WORDS.search(text))), tag="notice", subject=subject
+        example_scope(sentences=sentences, is_investigation=bool(_INVESTIGATION_WORDS.search(text))),
+        tag="notice",
+        subject=subject,
     )
 
 

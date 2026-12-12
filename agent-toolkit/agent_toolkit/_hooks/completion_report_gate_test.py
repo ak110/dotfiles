@@ -61,6 +61,22 @@ def test_unresolved_corrections_ignores_other_sections():
     assert completion_report_gate.unresolved_corrections(_SESSION) == []
 
 
+@pytest.mark.parametrize(
+    ("row", "expected"),
+    [
+        ("- 未解決の認識確認: 配分の節", "配分の節"),
+        ("- 統合先への統合と動作の確認", None),
+        ("- 未検証: 公開入口", "未検証"),
+    ],
+)
+def test_pending_understanding(row, expected):
+    _write(_contract(row))
+    notice = completion_report_gate.completion_prerequisite({"session_id": _SESSION}, _SESSION) or ""
+    assert ("未解決の認識確認" in notice) == (expected == "配分の節")
+    if expected:
+        assert expected in notice
+
+
 def test_no_contract_means_no_correction():
     assert completion_report_gate.unresolved_corrections(_SESSION) == []
 

@@ -498,6 +498,17 @@ class TestExampleScopeNotice:
         return [body for body in _notice_bodies(context) if cls._UTTERANCE in body] if context else []
 
     @pytest.mark.parametrize("host_fields", [{}, {"model": "gpt-test", "turn_id": "turn-test"}])
+    def test_each_example_sentence(self, tmp_path: pathlib.Path, host_fields: dict) -> None:
+        lines = ["例えば役割が足りない。", "- QAは例えば`a。b`を使う？", "- 運用者は例えばログとか通知とかを点検する？"]
+        prompt = lines[0] + "背景です。\n> 例えば引用\n" + "\n".join(lines)
+        result = _run({"session_id": "examples", "prompt": prompt, **host_fields}, state_dir=tmp_path)
+        [body] = self._example_bodies(result)
+        assert "\n".join(lines) in body
+        assert body.count(lines[-1]) == 1
+        assert "引用" not in body and "背景です" not in body
+        assert "原文・該当例・追加・除外" in body
+
+    @pytest.mark.parametrize("host_fields", [{}, {"model": "gpt-test", "turn_id": "turn-test"}])
     def test_example_with_investigation_request_receives_notice(self, tmp_path: pathlib.Path, host_fields: dict) -> None:
         result = _run({"session_id": "example-notice", "prompt": self._PROMPT, **host_fields}, state_dir=tmp_path)
         bodies = self._example_bodies(result)
