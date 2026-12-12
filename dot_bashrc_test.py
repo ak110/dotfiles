@@ -534,3 +534,36 @@ def test_tmpdir_is_not_set_when_directory_cannot_be_created(tmp_path: pathlib.Pa
     )
 
     assert completed.stdout == "unset"
+
+
+def test_mouse_reporting_resets_only_on_terminal_prompts(tmp_path: pathlib.Path) -> None:
+    rc = tmp_path / "rc"
+    rc.write_text(f'. "{BASHRC}"\n. "{BASHRC}"\nPS1="ready> "\n', encoding="utf-8")
+    env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "TERM": "xterm-256color"}
+    reset = b"".join(b"\033[?%dl" % mode for mode in (9, 1000, 1001, 1002, 1003, 1005, 1006, 1015, 1016))
+    for tty_in, tty_out in ((True, True), (True, False), (False, True), (False, False)):
+        master, slave = os.openpty()
+        os.set_blocking(master, False)
+        try:
+            commands = b"false\nexit $?\n"
+            if tty_in:
+                os.write(master, commands)
+            result = subprocess.run(
+                ["/bin/bash", "--noprofile", "--rcfile", str(rc), "-i"],
+                stdin=slave if tty_in else None,
+                input=None if tty_in else commands,
+                stdout=slave if tty_out else subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=env,
+                timeout=15,
+                check=False,
+            )
+            assert result.returncode == 1, result.stderr
+            output = os.read(master, 65536) if tty_out else result.stdout
+            if tty_in and tty_out:
+                assert output.count(reset) == 2
+                output = output.replace(reset, b"")
+            assert b"\033[?" not in output
+        finally:
+            os.close(slave)
+            os.close(master)

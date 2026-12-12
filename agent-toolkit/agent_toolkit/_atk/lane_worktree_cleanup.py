@@ -278,6 +278,7 @@ class WorktreeData:
     generated_untracked: bool = False
     prepare_inventory: lane_prepare_outputs.Inventory = dataclasses.field(default_factory=dict)
     force: bool = False
+    early_head: str | None = None
     switched: dict[str, str | None] | None = None
     detached: bool = False
     bypass_warnings: list[str] = dataclasses.field(default_factory=list)
@@ -495,6 +496,7 @@ def eligibility(
     record_path: pathlib.Path,
     wait_release: bool,
     callers: frozenset[str],
+    early: bool = False,
     discard: bool = False,
     force: bool = False,
 ) -> WorktreeData:
@@ -505,7 +507,8 @@ def eligibility(
     同じworktreeかbranchを別の登録が指すときは保持し、不要の明示では登録だけを外して資源には触れない。
     不要の明示では、終了済みの委譲先だけが使った作業ツリーに管理サービスの子として残るCLIを止めてから利用を判定する。
     branchのcommitは、統合先から辿れるときだけ回収する（`lane_retirement.prove`）。
-    割当の全WIの処置（選定の統合状態か統合の記録）を確かめた登録だけを、作業ツリーの中身に依らず強制除去にする。
+    早期回収では最終化済みの割当も中身を検査し、外部の削除手順と強制除去を使わない。
+    通常の回収では割当の全WIの処置（選定の統合状態か統合の記録）を確かめた登録だけを、作業ツリーの中身に依らず強制除去にする。
     最終化後に今の採否か返却の後に着手し直していないことで処置を確かめた登録は回収するが、未commit・未追跡の変更があれば保持する。
     処置を確かめられない割当は、Gitの状態（部分統合、最終化の未完了、branchの切替、開始HEADのまま）に依らず、
     準備を終えていれば保持する。担当がリースを取る前の再開と回収の競合で作業を失わないためである。
@@ -516,7 +519,19 @@ def eligibility(
     data = WorktreeData()
     origin = pathlib.Path(record["repo"])
     worktree = pathlib.Path(record["worktree"])
-    if state.absent:
+    if early:
+        if discard or force or not record.get("ready") or (record.get("integration") or {}).get("phase") != "finalized":
+            return WorktreeData(["早期回収には最終化済みの割当を指定し、破棄や強制は指定しない"])
+        if record.get("project_hook") or record["commands"].get("delete"):
+            return WorktreeData(["外部の削除手順を持つ割当は公開の検収後に回収する"])
+        if "early_removed_head" in record:
+            if state.worktree_registered or not _lane_records.path_absent(worktree):
+                return WorktreeData(["早期回収で除去した作業ツリーの場所に別の資源がある"])
+            if state.branch and not record["early_removed_head"]:
+                return WorktreeData(["早期回収で除去したbranchが再作成されている"])
+        elif not (state.worktree_registered and state.worktree_path and state.branch):
+            return WorktreeData(["早期回収する作業ツリーとbranchの登録を確認できない"])
+    if state.absent and not early:
         return data
     if discard:
         if foreign := _lane_records.foreign_leases(record, callers):
@@ -603,7 +618,11 @@ def eligibility(
         return data
     if state.branch:
         try:
-            lane_retirement.prove(record, repo)
+            head = lane_retirement.prove(record, repo)["head"]
+            if early:
+                if record.get("early_removed_head", head) != head:
+                    return WorktreeData(["早期回収の途中でbranchの先端が変わった"])
+                data.early_head = head
         except _lane_records.record_errors() as error:
             data.reasons.insert(0, str(error))
             return data
@@ -612,11 +631,23 @@ def eligibility(
     if not current["integrated"] and (record.get("integration") or {}).get("phase") == "finalized" and remaining:
         # 統合入力で採否を省いたWIを後から採否したか、成果を残さずに返した割当を処置済みに数える。  # pyfltr: allow-comment
         remaining -= _lane_records.settled_wis(record, remaining)
-        if not remaining:
+        if not remaining and not early:
             # 統合で取り込まない中身は返却や採否で不要と決まらないため、強制除去にしない。  # pyfltr: allow-comment
             if state.worktree_path:
                 data.contents.extend(inspect_worktree(worktree, trees, inspect_ignored=False, read_only=True).contents)
             return data
+    if early:
+        if data.reason:
+            return data
+        if data.switched is not None:
+            return WorktreeData(["早期回収には割当時のbranchが必要"])
+        if remaining:
+            return WorktreeData(["未処置の割当は早期回収しない"])
+        if state.worktree_path:
+            checked = inspect_worktree(worktree, trees, record=record, read_only=True)
+            checked.early_head = data.early_head
+            return checked
+        return data
     if current["integrated"]:
         data.discard_contents()
         return data

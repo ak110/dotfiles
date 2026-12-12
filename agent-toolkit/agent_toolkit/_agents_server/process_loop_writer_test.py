@@ -16,9 +16,10 @@ from typing import Any, cast
 
 import pytest
 
-from agent_toolkit._agents_server import shared_layout, wait_journal, wait_origins
+from agent_toolkit._agents_server import agents_wait, shared_layout, wait_journal, wait_origins, wait_targets
 from agent_toolkit._atk.loop import children, runner, sessions
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps, _started
+from agent_toolkit._common import session_layout, state_paths
 
 
 def _strand_worker_end(supervisor_id: str) -> None:
@@ -212,3 +213,103 @@ def test_the_writer_wait_does_not_delay_a_restart_after_an_absent_end(tmp_path: 
         waiter.process = cast(Any, _Exited())
         waiter.poll("supervisor-1", False)
         assert (waiter.not_before > time.time()) is delayed
+
+
+@pytest.mark.parametrize(
+    ("projection", "host_result"), [("root.json", False), ("host", False), ("root.json", True), ("other.json", False)]
+)
+def test_result_after_projection_switch(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, projection: str, host_result: bool
+) -> None:
+    """2026-12-12、結果の保存後に同じ宛先の投影先が替わり、どちらの待機も終了を取り込まなかった。  pyfltr: allow-comment"""
+    ops = FakeOps(tmp_path)
+    supervisor, orchestrator = _started(tmp_path, ops)
+    root = supervisor.supervisor_id
+    directory = shared_layout.status_directory(root, tmp_path)
+    results = shared_layout.results_directory(root, tmp_path)
+    results.mkdir(parents=True)
+    result = results / "worker.json"
+    payload = {
+        "status": "completed",
+        "turn_seq": 1,
+        "finalized_at": "2026-12-12T01:41:19Z",
+        "owner_status_file": f"{root}.json" if host_result else "root.json",
+    }
+    result.write_text(json.dumps(payload), encoding="utf-8")
+    writer = f"{root}.json" if projection == "host" else projection
+    status = {"version": 1, "sessions": [{"session_id": "worker", "status": "completed", "turn_seq": 1}]}
+    (directory / writer).write_text(
+        json.dumps(dict(status, host_session_id=None if writer == "root.json" else writer[:-5])), encoding="utf-8"
+    )
+    journal = wait_journal.journal_path(root, tmp_path)
+    monkeypatch.setattr(ops, "journal", lambda: wait_journal.entries(journal))
+
+    def poll(host: bool) -> int:
+        env = {"CLAUDE_CODE_SESSION_ID": root}
+        if host:
+            env["AGENT_TOOLKIT_STATUS_HOST_SESSION"] = root
+        return agents_wait.wait_for_result(environment=env, state_root=tmp_path, deadline=time.monotonic())
+
+    assert poll(not host_result) != 0
+    assert result.exists()
+    code = poll(host_result)
+    if projection == "other.json":
+        assert code == 3 and result.exists() and not journal.exists()
+        return
+    assert code == 0 and not result.exists()
+    supervisor.step(NOW + 5, "gen-1")
+    assert [item["session"] for item in supervisor.state.pending] == ["worker"]
+    result.write_text(json.dumps(payload), encoding="utf-8")
+    assert poll(False) != 0 and poll(True) != 0
+    assert len(wait_journal.entries(journal)) == 1
+    ops.status[orchestrator] = "completed"
+    supervisor.step(NOW + 10, "gen-1")
+    supervisor.step(NOW + 15, "gen-1")
+    assert len(ops.sent) == 1 and "worker" in ops.sent[0][1]
+
+
+def test_stale_registrations_do_not_multiply_root_scans(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """待機の開始時に古い登録を片付ける間にも、通知と終了が届く。  pyfltr: allow-comment"""
+    root = "supervisor"
+    monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
+    writer = f"{root}.json"
+    wait_targets.retain_wait_targets(root, writer, [f"stale-{i}" for i in range(8)], tmp_path)
+    directory = shared_layout.status_directory(root, tmp_path)
+    status = {"version": 1, "host_session_id": root, "sessions": [{"session_id": "lane"}]}
+    (directory / writer).write_text(json.dumps(status), encoding="utf-8")
+    original = session_layout.list_root_session_ids
+    scans = 0
+
+    def scan(state_root: pathlib.Path | None = None) -> list[str]:
+        nonlocal scans
+        scans += 1
+        if scans == 1:
+            notices = shared_layout.notices_directory(root, tmp_path)
+            notices.mkdir()
+            notice = {"version": 1, "session_id": "lane", "body": "報告", "sent_at": "2026-12-12T01:36:40Z"}
+            (notices / "lane.20261212T013640000000.0123456789abcdef.json").write_text(json.dumps(notice), encoding="utf-8")
+            results = shared_layout.results_directory(root, tmp_path)
+            results.mkdir()
+            payload = {
+                "status": "completed",
+                "owner_status_file": writer,
+                "turn_seq": 2,
+                "finalized_at": "2026-12-12T01:38:42Z",
+            }
+            (results / "ci.json").write_text(json.dumps(payload), encoding="utf-8")
+        return original(state_root)
+
+    monkeypatch.setattr(session_layout, "list_root_session_ids", scan)
+    monkeypatch.setattr(shared_layout, "list_root_session_ids", scan)
+    env = {"CLAUDE_CODE_SESSION_ID": root, "AGENT_TOOLKIT_STATUS_HOST_SESSION": root}
+    assert agents_wait.wait_for_result(environment=env, state_root=tmp_path, deadline=time.monotonic()) == 0
+    entries = wait_journal.entries(wait_journal.journal_path(root, tmp_path))
+    assert {entry["row"]["session_id"] for entry in entries} == {"lane", "ci"}
+    assert scans <= 2
+    log = (tmp_path / "agents-server.log").read_text(encoding="utf-8")
+    for event in ("wait_start targets=lane", "wait_target_added session_id=ci", "wait_return reason=collected"):
+        (line,) = (line for line in log.splitlines() if event in line)
+        assert f"root={root} writer={writer} recipient={root}" in line
+    assert "notice:lane:20261212T013640000000.0123456789abcdef" in log and "end:ci:2:" in log
+    assert "registered_only=8" in log
+    assert "報告" not in log

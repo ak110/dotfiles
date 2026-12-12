@@ -95,7 +95,7 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 - 選定原本なしで先に統合した単位は、所有登録を回収する前に下記の共通手順で公開候補と先行を検収する。
 - 公開の実行者と時機は`agent-toolkit:process-wi/SKILL.md`「公開の時機と単位（オーケストレーターの判断基準）」「CI修正」に従う。
 - dotfilesの公開担当の返却を受けたら、`agent-toolkit:process-loop-upkeep/references/dotfiles-publication.md`で公開単位ごとの全ホストの区分を検収する。
-- 統合と公開を終えたレーンは`atk lane delete`で片付け、残りと誤動作・破損時の回復は`agent-toolkit:process-loop-upkeep/references/resource-recovery.md`に従う。
+- 送信確認を受けたら`agent-toolkit:process-wi/SKILL.md`「送信後の早期回収」を判定し、残りと誤動作・破損時の回復は`agent-toolkit:process-loop-upkeep/references/resource-recovery.md`に従う。
 - 担当の終了は`atk agents wait`で待たずにturnを終える（スーパーバイザーが次の伝言で送る）。
 - 担当が待ち条件を書いた`blocked`を報告したら、受け取った時点で、その条件を観測して担当へ伝える主体（オーケストレーター）と契機を決める。
   待っても解消しない判断事項は待ちにせず、その場で決めるか事前承認型UWIにする。
@@ -106,6 +106,10 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 交代の理由が配布物の更新の後任は、同書「自ホストのdotfilesの更新（`dotfiles-update`）」の手順5に従う。
 
 ## 交代とturnの返却
+
+交代時には状態領域の`process-loop/publications/*/pending.md`を読み、公開先と送信OIDで未完了の工程と次の確認時機を復元する。
+公開担当・CI修正担当の登録と実行状態を確認し、稼働中なら重ねて起動しない。
+記録が不完全なら担当と送信先の原本から補い、確認できない間はレーンを保持する。
 
 - 交代の引き継ぎには、進行中の意図・約束・処理済みの伝言IDだけを書く。
 - 各turnの最終応答は委譲先の返却形式で、行ったことと次に待つ契機を短く書く。

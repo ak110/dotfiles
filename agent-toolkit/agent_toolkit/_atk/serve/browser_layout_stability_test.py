@@ -5,6 +5,8 @@
 設定画面の入力と保存はbrowser_settings_layout_test.pyが確かめる。
 """
 
+import asyncio
+import contextlib
 import re
 
 import playwright.async_api
@@ -48,6 +50,40 @@ async def _assert_typing_keeps_in_place(
     assert_unmoved(before, await element_boxes(fixed), context=f"{context}の入力を消した後")
 
 
+async def _assert_wi_search_loading_keeps_in_place(
+    search: playwright.async_api.Locator, fixed: playwright.async_api.Locator, text: str, context: str
+) -> None:
+    """WI一覧の取得を止めた読み込み中と完了後に、操作していない要素が動かないことを確かめる。  pyfltr: allow-comment"""
+    page = search.page
+    indicator = page.locator("#loading-indicator")
+    before = await element_boxes(fixed)
+    held = asyncio.Event()
+    release = asyncio.Event()
+
+    async def hold_entries(route: playwright.async_api.Route) -> None:
+        held.set()
+        await release.wait()
+        # pyfltr: allow-comment 入力の続きで取り消された要求は、止めを解いた時点で既に処理済みになっている。
+        with contextlib.suppress(playwright.async_api.Error):
+            await route.continue_()
+
+    await page.route("**/api/entries?*", hold_entries)
+    try:
+        await search.press_sequentially(text, delay=30)
+        await asyncio.wait_for(held.wait(), timeout=5)
+        await playwright.async_api.expect(indicator).to_be_visible()
+        await playwright.async_api.expect(page.locator("#wi-state-counts")).to_be_hidden()
+        assert_unmoved(before, await element_boxes(fixed), context=f"{context}の入力の読み込み中")
+    finally:
+        release.set()
+    await page.unroute("**/api/entries?*", hold_entries)
+    await playwright.async_api.expect(indicator).to_be_hidden()
+    assert_unmoved(before, await element_boxes(fixed), context=f"{context}の入力の読み込みの完了後")
+    await search.fill("")
+    await page.wait_for_timeout(_SETTLE_MS)
+    await playwright.async_api.expect(indicator).to_be_hidden()
+
+
 @pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.cpu_limit(1.5, reason="WI画面で検索の入力と同期を実ブラウザーで行い、前後の位置を比べる")
 @pytest.mark.asyncio(loop_scope="session")
@@ -65,12 +101,31 @@ async def test_wi_search_typing_and_sync_keep_controls_in_place(screen_harness: 
         await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
         if mode == "条件検索":
             await playwright.async_api.expect(page.locator("#wi-filter-options")).to_be_visible()
+        await _assert_wi_search_loading_keeps_in_place(
+            page.locator("#search-input"), controls, "awi", f"WIの{mode}での検索（幅{width}）"
+        )
         await _assert_typing_keeps_in_place(page.locator("#search-input"), controls, "awi", f"WIの{mode}での検索（幅{width}）")
     before = await element_boxes(controls)
-    async with page.expect_response(lambda response: "/api/sync" in response.url):
-        await page.locator("#refresh-button").click()
-    await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
-    assert_unmoved(before, await element_boxes(controls), context=f"WIの同期（幅{width}）")
+    refresh = page.locator("#refresh-button")
+    # pyfltr: allow-comment 同期の応答を止めて同期中の表示を測り、止めを解いて一覧の読み直しまで終えた後にも測る。
+    release = asyncio.Event()
+
+    async def hold_sync(route: playwright.async_api.Route) -> None:
+        await release.wait()
+        await route.continue_()
+
+    await page.route("**/api/sync", hold_sync)
+    try:
+        await refresh.click()
+        await playwright.async_api.expect(refresh).to_have_attribute("aria-busy", "true")
+        await playwright.async_api.expect(refresh).to_be_focused()
+        assert_unmoved(before, await element_boxes(controls), context=f"WIの同期中（幅{width}）")
+    finally:
+        release.set()
+    await playwright.async_api.expect(refresh).to_have_attribute("aria-busy", "false")
+    await playwright.async_api.expect(refresh).to_be_focused()
+    await page.unroute("**/api/sync", hold_sync)
+    assert_unmoved(before, await element_boxes(controls), context=f"WIの同期の完了後（幅{width}）")
 
 
 @pytest.mark.parametrize("width", _WIDTHS)

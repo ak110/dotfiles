@@ -108,6 +108,8 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
    PyPIの名前解決に失敗し、許可されたローカルキャッシュ（`pyproject.toml`の`[tool.uv] sources`のGitHubのタグの依存を含む）が使えるときだけ`UV_OFFLINE=1 make sync`を試し、後続のuvにも同じ値を渡す。
    同期できなければ依存する検証を未実施とする。
    Makeの外からuvを起動するときも、この専用環境を使うことを確かめる。
+   公開CIの失敗を試行用worktreeで再現するときは、試行のルートで同期前に `export UV_PROJECT_ENVIRONMENT="$PWD/.venv"` とし、`make sync` が成功したら同じシェルで検査する。
+   この一連の操作はサブシェルに閉じ、子コマンドでも同期先を変えない（例は`.claude/skills/develop-dotfiles/references/worktree.md`）。
 4. 変更した`atk`を動かす担当とその委譲先・入れ子の操作へ、対象worktreeの`agent-toolkit/scripts/atk`の絶対パスを渡し、`info`のrootで照合する。
    `agents_server`を直接動かすときは親子とも通常の世代登録簿と分ける（解決順と環境変数は`.claude/skills/develop-dotfiles/references/worktree.md`）。
 5. プロセス終了後にrun-commandsの`finish`で回収し、変更・合成コミットを捨てるときだけ`--discard`を使う。
@@ -377,7 +379,14 @@ push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に�
 同じtreeで成功済みのチェックは省き、成功記録の所在を返す。
 
 1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
-2. `uv run --frozen pyfltr run --commands=function-hooks-types`を単独で先に実行する。
+2. `develop`の通常公開で型検査を実行する場合は、公開担当が先に`claude --version`と、`scripts/check_function_hooks_types.py`が選ぶ全ての型の先頭行（`// Written by Claude Code <版>.`）を照合する。
+   探索順は`FUNCTION_HOOKS_TYPES`、作業ツリーの生成型、同版の同梱型である。
+   読める同版の型があれば再利用し、古い生成型などが優先される場合は今回の検査だけ`FUNCTION_HOOKS_TYPES`に同版の型の絶対パスを指定する。
+   なければ同じホストで同版を実行中のClaude Code担当に、組み込みSkillの`plugin-authoring`を一度起動してもらう。
+   既存の担当を使えないときだけ、認可と利用枠の範囲内で同版の担当を新たに手配する。
+   公開担当が検査直前に版と読み取りを再確認し、準備できなくても検査は省かない。
+
+   `uv run --frozen pyfltr run --commands=function-hooks-types`を単独で先に実行する。
    型が未展開で止まったら（検査コマンドの終了コード2。pyfltrの`command`レコードの`rc`で、pyfltr全体の終了コードは1）、出力が示す操作を取って同じコマンドを再実行する。
    push前の成功記録にするのは、出力に「型のバージョン確認: 使用した全ての型がPATH上のClaude Codeと一致 <版>」の行がある終了0だけとする。
    pyfltrのJSONLの既定出力は成功時に検査の出力を出さない。

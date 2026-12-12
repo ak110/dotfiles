@@ -89,6 +89,12 @@
   gap: var(--space-2);
 }
 #screen-wi :is(#refresh-button, #copy-all-button).is-pending > .app-icon { display: none; }
+#screen-wi :is(#refresh-button, #copy-all-button).is-pending::before {
+  box-sizing: border-box;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  margin: 0;
+}
 #screen-wi .wi-query-bar {
   position: relative;
   display: grid;
@@ -199,6 +205,11 @@
   min-inline-size: 0;
 }
 #screen-wi #loading-indicator { flex: 0 0 auto; }
+#screen-wi #loading-indicator:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 1lh;
+}
 #screen-wi .wi-table-scroll { overflow-x: auto; }
 #screen-wi .wi-entry-table {
   display: grid;

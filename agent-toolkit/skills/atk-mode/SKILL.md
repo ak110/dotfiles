@@ -203,7 +203,8 @@ agent-toolkitの文書は次の語をこの意味で使い、詳細や手順は�
 
 次の場面では、そのスキルを起動して手順に従う。
 
-名指しの作業は、ユーザーと`atk run-skill`、process-loopのスーパーバイザーから名指しされたときだけ行う。
+名指しの作業を単独で起動するのは、ユーザーと`atk run-skill`、process-loopのスーパーバイザーから名指しされたときに限る。
+interveneから起票・実装の手順を参照するときは、介入のモードと認可を保つ。
 `/atk-mode <作業> [入力]`で名指しされたら、同名のスキル`agent-toolkit:<作業>`を起動し、後ろの本文を入力にする。
 
 - add-awi-by-user: 要求をAWIとして起草・保存する。
@@ -211,7 +212,7 @@ agent-toolkitの文書は次の語をこの意味で使い、詳細や手順は�
 - process-user-comments: AWIのユーザーコメントを本文へ反映する。
 - process-wi: 対象リポジトリの作業項目を選定から公開まで自律で進め、複数の担当に分けるときは同じ専用ブランチで扱う作業ごとに割り当てる。
 - process-loop: `atk wi process-loop run`のオーケストレーターとして、選定、検収、続行できないときの処置を判断する。
-- intervene: process-loopの様子を記録で確かめ、ユーザーの指示をオーケストレーターへ伝える。
+- intervene: process-loopの状態を確かめ、必要な処置を済ませ、結果と残る依頼を伝える。
 - review-session: セッションを振り返り、原因と対策を決める。
 - export-session: 会話をMarkdownとして保存する。
 

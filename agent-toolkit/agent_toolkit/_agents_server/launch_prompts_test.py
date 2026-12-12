@@ -153,6 +153,9 @@ _MARKERS = {
     "constraints": "制約識別",
     "result": "返却識別",
     "fenced": "## 囲みの中の見出し識別",
+    "delegation": "再委譲識別",
+    "scope": "認可識別",
+    "worktree": "作業ツリー識別",
     "closing": "終了識別",
     "delegate": "通常識別",
     "explore": "探索識別",
@@ -187,6 +190,18 @@ def _playbook_fixture(markers: dict[str, str]) -> str:
 ```
 
 <!-- subagent-result-contract:end -->
+
+## 委譲時の厳守事項
+
+{markers["delegation"]}
+
+### 作業対象と認可
+
+{markers["scope"]}
+
+### 作業ツリーと認証情報の扱い
+
+{markers["worktree"]}
 
 ## 返却と終了
 
@@ -255,7 +270,6 @@ def test_launch_kinds_reach_sdk_with_their_sections(tmp_path: pathlib.Path, monk
 def test_every_backend_delivers_the_same_launch_body(
     kind: LaunchKind, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Claude・Codex・OpenCode・Antigravityの最初の起動と再開は、同じ関数が組み立てた起動の本文を届ける。"""
     monkeypatch.setattr(opencode.host_homes, "claude_config_dir", lambda: tmp_path / "claude")
     captured = _capture_options(monkeypatch)
     claude_options._build_options(str(tmp_path), "model", "medium", launch_kind=kind)  # pylint: disable=protected-access
@@ -263,13 +277,18 @@ def test_every_backend_delivers_the_same_launch_body(
     codex = codex_instructions.codex_instruction_fields(kind)
     delivered = {
         "claude": captured["system_prompt"],
+        "codex": codex["developerInstructions"],
         "opencode": opencode.system_prompt(kind),
         "agy": antigravity._system_prompt(kind),  # pylint: disable=protected-access
     }
     for engine, prompt in delivered.items():
         assert isinstance(prompt, str)
-        assert prompt.count(body) == 1, engine
-        assert "WebFetch・WebSearch" not in prompt
+        assert prompt.count(_MARKERS["scope"]) == 1, engine
+        for adjacent in ("delegation", "worktree"):
+            assert (_MARKERS[adjacent] in prompt) is (kind == "delegate"), (engine, adjacent)
+        if engine != "codex":
+            assert prompt.count(body) == 1, engine
+            assert "WebFetch・WebSearch" not in prompt
     assert codex["baseInstructions"] == _MARKERS["notice"]
     developer = codex["developerInstructions"]
     assert _MARKERS["notice"] not in developer
@@ -285,6 +304,7 @@ def test_every_backend_delivers_the_same_launch_body(
     ("removed", "message"),
     [
         ("## 委譲を受けた担当であることの通知", "##「委譲を受けた担当であることの通知」が無い"),
+        ("### 作業対象と認可", "###「作業対象と認可」が無い"),
         ("### 探索", "###「探索」が無い"),
         ("<!-- subagent-result-contract:end -->", "subagent-result-contract"),
     ],
@@ -304,6 +324,8 @@ def test_distributed_playbook_assembles_every_launch_kind(kind: LaunchKind) -> N
     body = launch_prompts.launch_prompt(kind)
     assert body.count(launch_prompts.base_instructions()) == 1
     assert body.count("## " + launch_prompts.CONSTRAINTS_HEADING) == 1
+    scope = launch_prompts._body(3, "作業対象と認可", within=launch_prompts._section(2, "委譲時の厳守事項"))
+    assert body.count(scope) == 1
     assert body.count(launch_prompts.result_contract()) == 1
     assert "## 返却形式の受け渡し" in launch_prompts.result_contract()
     assert "## " + launch_prompts.ROLES_HEADING not in body
