@@ -284,8 +284,8 @@ def test_stop_checks_pending_delegation_before_plain_completion(monkeypatch):
     monkeypatch.setattr(agents_server_session_advisor, "outstanding_before_completion", lambda *_: "未回収の担当がいる。")
     body = "## 作業完了報告\n検証を終えた。\n\n" + COMPLETION_ENDING
     result = stop.evaluate(json.dumps({"session_id": "final-completion", "last_assistant_message": body}))
-    assert "decision" not in result
-    assert "未回収の担当がいる。" in str(result["hookSpecificOutput"])
+    assert result["decision"] == "block"
+    assert "未回収の担当がいる。" in str(result["reason"])
 
 
 @pytest.mark.parametrize("broken", ["delegation", "clock"])

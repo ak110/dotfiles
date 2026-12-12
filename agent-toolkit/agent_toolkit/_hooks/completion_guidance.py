@@ -74,7 +74,7 @@ def _wi_operations(command: str, subcommands: frozenset[str]) -> list[tuple[str,
 def _added_names(payload: dict) -> list[str]:
     """`atk wi add`が標準出力の字下げ行に示した保存先からWI名を返す。書式が変わっても案内は出す。  pyfltr: allow-comment"""
     response = payload.get("tool_response")
-    stdout = response.get("stdout") if isinstance(response, dict) else None
+    stdout = response.get("stdout") if isinstance(response, dict) else response
     if not isinstance(stdout, str):
         return []
     return [

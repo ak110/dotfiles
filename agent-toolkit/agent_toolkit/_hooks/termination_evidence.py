@@ -9,13 +9,21 @@ lazy import argparse
 lazy from typing import Any
 
 lazy from agent_toolkit._atk.wi import uwi_scan
-lazy from agent_toolkit._common import agents_server_tools, automated_prompt, next_action, runtime_inserted, session_state
+lazy from agent_toolkit._common import (
+    agents_server_tools,
+    automated_prompt,
+    delegated_session,
+    next_action,
+    runtime_inserted,
+    session_state,
+)
 lazy from agent_toolkit._hooks import agent_id
 lazy from agent_toolkit._hooks.background_tasks_launches import is_background_bash_response
 lazy from agent_toolkit._hooks.termination_evidence_decisions import record_decision
 lazy from agent_toolkit._hooks.termination_evidence_operations import (
     _hook_tool_input,
     _invocations,
+    confirmed_operation,
     published_git_operations,
 )
 lazy from agent_toolkit._hooks.termination_evidence_state import (
@@ -108,8 +116,10 @@ def observe_tool(payload_text: str, *, after: bool) -> None:
     if is_background_bash_response(payload):
         return
     code = response.get("exit_code") if isinstance(response, dict) else None
-    failed = payload.get("hook_event_name") == "PostToolUseFailure" or (
-        isinstance(code, int) and not isinstance(code, bool) and code != 0
+    failed = (
+        payload.get("hook_event_name") == "PostToolUseFailure"
+        or (isinstance(code, int) and not isinstance(code, bool) and code != 0)
+        or (isinstance(response, dict) and response.get("interrupted") is True)
     )
     invocations = _invocations(payload, after=after, failed=failed)
     _observe_invocations(payload, invocations, after=after, failed=failed)
@@ -118,6 +128,12 @@ def observe_tool(payload_text: str, *, after: bool) -> None:
 def _observe_invocations(payload: dict[str, Any], invocations: list[dict[str, Any]], *, after: bool, failed: bool) -> None:
     tool_id = payload["tool_use_id"]
     response = payload.get("tool_response")
+    operation, code = confirmed_operation(payload, invocations) if after else ("", None)
+    if operation == "tell" and code in (0, 2):
+        invocations = [{"kind": "failure", "response": response or payload.get("error")}] if code else [{"kind": "tell"}]
+    if operation and code not in (None, 0) and operation != "tell":
+        invocations = []
+        failed = True
     if not invocations and not (after and failed):
         # 工程外の成功した呼び出しは状態を読み書きせず、全ツール呼び出しの排他更新を避ける。
         return
@@ -158,6 +174,22 @@ def _observe_invocations(payload: dict[str, Any], invocations: list[dict[str, An
             if not isinstance(work, dict):
                 continue
             record["observed"] = True
+            if operation and code in (0, 2):
+                reference = work["input_at_last_call"]
+                if operation == "tell" and code == 2:
+                    work["failure_call"] = tool_id
+                    work["recovery_input"] = reference
+                elif code == 0:
+                    if operation in {"tell", "wi"}:
+                        work.pop("recovery_input", None)
+                    if operation != "tell":
+                        result = {"input": reference, "call": tool_id, "operation": operation}
+                        prior = work.get("result", {})
+                        if prior.get("input") == reference and prior.get("filename"):
+                            result["filename"] = prior["filename"]
+                        if operation.startswith("report:"):
+                            result["filename"] = operation.removeprefix("report:")
+                        work["result"] = result
             if record["kind"] == "deliverable":
                 known_labels = work.setdefault("deliverables", [])
                 known_labels.extend(label for label in record["labels"] if label not in known_labels)
@@ -200,14 +232,14 @@ def main(argv: list[str] | None = None) -> int:
     operation.add_argument(
         "--context",
         action="store_true",
-        help="現在のClaude Codeメインの会話・作業の識別子と、観測済みなら人間入力をJSONで取得する",
+        help="現在のメインの会話・作業の識別子と、観測済みなら人間入力をJSONで取得する",
     )
     args = parser.parse_args(argv)
     try:
         if args.context:
-            session_id = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+            session_id = delegated_session.current_conversation_session_id(os.environ)
             if not session_id or not agent_id.is_main_agent_context({}):
-                raise ValueError("--contextは現在のClaude Codeメインで実行する")
+                raise ValueError("--contextは現在のメインで実行する")
 
             def synchronize(state: dict[str, Any]) -> dict[str, Any] | None:
 
