@@ -172,7 +172,7 @@ def test_public_review_round_trip(tmp_path: Path, capsys, monkeypatch):
     assert run("claim")["claim"] is None
     assert _main(tmp_path, "config", "usage", "--json") == 0
     assert json.loads(capsys.readouterr().out)["allocation"] == saved
-    assert config_usage.usage_display_snapshot(usage_observation.snapshot(), {})["allocation"] == saved
+    assert "allocation" not in config_usage.usage_display_snapshot(usage_observation.snapshot(), {})
     monkeypatch.setattr(model_catalog, "cached", lambda _: {"fixture": ["low"]})
     assert usage_control.review_due()
     assert not usage_control.projection()["current"]

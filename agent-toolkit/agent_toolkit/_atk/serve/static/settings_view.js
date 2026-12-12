@@ -8,7 +8,6 @@ import {createRepositorySection} from "./settings_repositories.js";
 
 // SSH先ホストに残っている廃止済みのリセット設定も編集欄に出さない。codex_auto_resetはアカウント別の設定として除く。 pyfltr: allow-comment
 const resetSettings = new Set(["usage_reset_permissions", "account_settings"]);
-const usageBudgetSettings = new Set(["claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd"]);
 const GROUPS = [
   ["connections", "接続・資格情報", "claude-code-connections.md#接続の使い分け"],
   ["usage", "利用枠", "claude-code-models.md#利用枠とリセット設定"],
@@ -49,6 +48,7 @@ export function createSettingsView({content, navigation, actions}) {
   const compactCategories = matchMedia("(width <= 48rem)");
   const sections = new Map();
   const items = new Map();
+  const accounts = new Map();
   const repositories = new Map();
   const temporaries = new Map();
   let activeGroup = "connections";
@@ -160,6 +160,7 @@ export function createSettingsView({content, navigation, actions}) {
     } else {
       const multiline = item.stage || item.environment || item.array || (!item.choices && (item.saved?.length ?? 0) > 48);
       const input = control(item.choices, multiline);
+      input.addEventListener("focus", () => input.scrollIntoView({block: "nearest"}));
       if (item.secret) {
         input.type = "password";
         input.autocomplete = "off";
@@ -253,7 +254,8 @@ export function createSettingsView({content, navigation, actions}) {
       const [input] = row.inputs;
       const item = data(host).settings[record.key];
       const value = item.array ? JSON.stringify(input.value.split("\n").map(line => line.trim()).filter(Boolean)) : input.value;
-      return {action: "set", key: record.key, value, expected: row.saved};
+      const budget = record.key.endsWith("_payg_weekly_budget_usd");
+      return {action: "set", key: record.key, value, expected: row.saved, ...(budget ? {confirm_saved: true} : {})};
     };
     return row;
   }
@@ -379,6 +381,75 @@ export function createSettingsView({content, navigation, actions}) {
     record.submit.hidden = ![...record.hostRows.values()].some(row => row.inputs.length);
   }
 
+  function reconcileAccounts() {
+    const key = "codex_auto_reset";
+    const groups = new Map();
+    for (const host of state.names) {
+      const snapshot = data(host);
+      const usage = snapshot?.usage_display;
+      const id = usage?.accounts?.codex?.key;
+      const item = usage?.account_settings?.codex?.find(item => item.key === key);
+      if (!id || !item) continue;
+      // pyfltr: allow-comment 旧版の端末は現在のアカウントに絞った利用枠から名前を取る。
+      const account = snapshot.usage?.find(window => window.engine === "codex")?.account;
+      const name = snapshot.codex_account || (account ? "codex:" + account : hostLabel(host));
+      if (!groups.has(id)) groups.set(id, {name, hosts: new Map()});
+      groups.get(id).hosts.set(host, item);
+    }
+    for (const [id, record] of accounts) {
+      if (!groups.has(id)) {
+        record.group.remove();
+        accounts.delete(id);
+      }
+    }
+    for (const [id, {name, hosts}] of groups) {
+      let record = accounts.get(id);
+      if (!record) {
+        const item = hosts.values().next().value;
+        record = newRecord(key, key, [name, key, item.description].join(" ").toLowerCase());
+        record.block.dataset.setting = key;
+        record.block.dataset.search = record.searchText;
+        record.description.textContent = item.description;
+        record.group = element("div", "", "account-settings");
+        record.group.append(element("h4", name, "section-heading"), record.block);
+        sections.get("usage").append(record.group);
+        accounts.set(id, record);
+      }
+      // pyfltr: allow-comment 同じ共有先の同じアカウントは一度だけ書き、共有外の端末は個別に編集する。
+      const shared = new Set([...hosts.keys()].filter(host => sharedWith("account_settings", host)));
+      const first = shared.values().next().value;
+      const values = [];
+      for (const [host, item] of hosts) {
+        if (shared.has(host) && host !== first) continue;
+        const label = shared.has(host) && shared.size > 1 ? [...shared].map(hostLabel).join("・") : hostLabel(host);
+        values.push([label, item.value]);
+        let row = record.hostRows.get(host);
+        if (!row) {
+          row = newSettingRow(record, host, label);
+          const input = control(["", ...item.choices], false, {"": "未設定（保存値を削除）"});
+          row.element.querySelector("label").htmlFor = input.id;
+          input.setAttribute("aria-describedby", record.description.id + " " + row.result.id);
+          row.element.querySelector(".settings-host-value").append(input);
+          row.inputs = [input];
+          row.payload = () => ({action: "account-setting", engine: "codex", account_key: id, key, value: input.value || null});
+          record.hostRows.set(host, row);
+        }
+        const caption = row.element.querySelector("label");
+        caption.textContent = caption.title = label;
+        const saved = item.origin === "account" ? item.value : "";
+        reconcileInputs(row, {raw: saved, fields: [saved], label: item.value});
+        place(record.rows, row.element, values.length - 1);
+      }
+      for (const [host, row] of record.hostRows) {
+        if (!hosts.has(host) || shared.has(host) && host !== first) {
+          row.element.remove();
+          record.hostRows.delete(host);
+        }
+      }
+      record.current.textContent = values.length === 1 ? values[0][1] : values.map(([label, value]) => label + ": " + value).join(" · ");
+    }
+  }
+
   const reconcileRepositories = createRepositorySection({
     sections, repositories, data, ready, getState: () => state, newRecord, reconcileInputs, actions,
   });
@@ -453,11 +524,14 @@ export function createSettingsView({content, navigation, actions}) {
     ensureSections();
     const local = data("");
     if (!local?.settings) return;
-    for (const key of Object.keys(local.settings)) {
-      if (local.settings[key].account_setting || resetSettings.has(key) || usageBudgetSettings.has(key) || key === "repositories" ||
+    const keys = Object.keys(local.settings);
+    const payg = keys.filter(key => /_payg_(account|weekly_budget_usd)$/.test(key)).sort();
+    for (const key of [...payg, ...keys.filter(key => !payg.includes(key))]) {
+      if (local.settings[key].account_setting || resetSettings.has(key) || key === "repositories" ||
           ["progress_report_argv", "progress_report_minutes"].includes(key)) continue;
       reconcileSetting(key);
     }
+    reconcileAccounts();
     reconcileRepositories();
     renderWarnings();
     renderHostFailures();
@@ -478,7 +552,7 @@ export function createSettingsView({content, navigation, actions}) {
   }
 
   function allRows() {
-    return [...items.values(), ...repositories.values()].flatMap(record =>
+    return [...items.values(), ...accounts.values(), ...repositories.values()].flatMap(record =>
       [record.sharedRow, ...record.hostRows.values()].filter(Boolean));
   }
 
@@ -507,7 +581,7 @@ export function createSettingsView({content, navigation, actions}) {
 
   return {
     render, showGroup, allRows,
-    records: () => [...items.values(), ...repositories.values()],
+    records: () => [...items.values(), ...accounts.values(), ...repositories.values()],
     setActiveGroup(id) { activeGroup = id; },
   };
 }

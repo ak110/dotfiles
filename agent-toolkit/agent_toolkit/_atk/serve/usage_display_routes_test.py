@@ -13,6 +13,7 @@ import quart
 
 from agent_toolkit._atk import config, config_settings, usage_refresh
 from agent_toolkit._atk.serve import retained, settings_routes, shell_routes, usage_exchange, usage_routes
+from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._common import payg_budget, process_tree, state_paths, usage_allocation, usage_observation, usage_settings
 from agent_toolkit._testing import isolation, limit_policies
 
@@ -27,6 +28,7 @@ def _usage_client_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatc
     app = quart.Quart(__name__)
     shell_routes.register_error_handlers(app)
     usage_routes.register_usage_routes(app)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 28766))
     return app.test_client()
 
 
@@ -255,7 +257,7 @@ async def test_usage_api_only_exposes_public_reset_credit_fields(usage_client) -
     assert response.status_code == 200
     payload = await response.get_json()
     assert payload["metadata"]["codex"]["reset_available_count"] == 0
-    assert payload["metadata"]["codex"]["reset_credit_details"] == [{"status": "used", "resetType": "codexRateLimits"}]
+    assert "reset_credit_details" not in payload["metadata"]["codex"]
     for private in ("private-reset-marker", "private-unknown-marker", "private-account-marker"):
         assert private not in await response.get_data(as_text=True)
 
@@ -569,41 +571,39 @@ async def test_remote_usage_reads_each_host_and_keeps_failures_per_host(usage_cl
 
 @pytest.mark.asyncio
 async def test_account_setting_is_saved_for_the_hosts_account(usage_client, monkeypatch: pytest.MonkeyPatch) -> None:
-    usage_settings.record_metadata("claude", {"account": "local-account", "contract": "max", "account_key": "mail-org"})
-    key = hashlib.sha256(b"claude:mail-org").hexdigest()
+    usage_settings.record_metadata("codex", {"account": "mail-org", "contract": "pro"})
+    key = hashlib.sha256(b"codex:mail-org").hexdigest()
     remote_updates = []
-    monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("remote-host",))
-    monkeypatch.setattr(settings_routes, "_remote_update", lambda host, payload: remote_updates.append((host, payload)))
-    request = {"host": "", "engine": "claude", "account_key": key, "key": "claude_subscription_permitted", "value": "false"}
+    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("remote-host",))
+    monkeypatch.setattr(
+        settings_routes, "_remote_update", lambda host, payload, _expected: remote_updates.append((host, payload))
+    )
+    request = {"action": "account-setting", "engine": "codex", "account_key": key, "key": "codex_auto_reset", "value": "false"}
 
     async def shown() -> dict:
-        payload = await (await usage_client.get("/api/usage")).get_json()
-        return {item["key"]: item for item in payload["account_settings"]["claude"]}
+        payload = await (await usage_client.get("/api/settings")).get_json()
+        return {item["key"]: item for item in payload["usage_display"]["account_settings"]["codex"]}
 
-    assert (await shown())["claude_subscription_permitted"]["origin"] == "default"
-    assert (await usage_client.post("/api/usage/account-setting", json=request)).status_code == 200
-    item = (await shown())["claude_subscription_permitted"]
+    assert (await shown())["codex_auto_reset"]["origin"] == "default"
+    assert (await usage_client.post("/api/settings", json=request)).status_code == 200
+    item = (await shown())["codex_auto_reset"]
     assert (item["value"], item["origin"]) == ("false", "account")
-    assert config.resolve_mutable_setting("claude_subscription_permitted") == "inherit"
-    assert json.loads(config.resolve_mutable_setting("account_settings")) == {
-        "claude:mail-org": {"claude_subscription_permitted": "false"}
-    }
+    assert config.resolve_mutable_setting("codex_auto_reset") == "false"
+    assert json.loads(config.resolve_mutable_setting("account_settings")) == {"codex:mail-org": {"codex_auto_reset": "false"}}
 
-    assert (await usage_client.post("/api/usage/account-setting", json={**request, "value": None})).status_code == 200
-    assert (await shown())["claude_subscription_permitted"]["origin"] == "default"
+    assert (await usage_client.post("/api/settings", json={**request, "value": None})).status_code == 200
+    assert (await shown())["codex_auto_reset"]["origin"] == "default"
 
     for bad in (
         {**request, "account_key": "changed"},
         {**request, "key": "claude_code_mode"},
-        {**request, "engine": "codex"},
+        {**request, "engine": "claude"},
         {**request, "value": "maybe"},
     ):
-        assert (await usage_client.post("/api/usage/account-setting", json=bad)).status_code == 400
-    assert (await usage_client.post("/api/usage/account-setting", json={**request, "host": "remote-host"})).status_code == 200
-    assert remote_updates == [
-        ("remote-host", {**{k: v for k, v in request.items() if k != "host"}, "action": "account-setting"})
-    ]
-    assert (await usage_client.post("/api/usage/account-setting", json={**request, "host": "other"})).status_code == 400
+        assert (await usage_client.post("/api/settings", json=bad)).status_code == 400
+    assert (await usage_client.post("/api/settings?host=remote-host", json=request)).status_code == 200
+    assert remote_updates == [("remote-host", request)]
+    assert (await usage_client.post("/api/settings?host=other", json=request)).status_code == 400
 
 
 @pytest.mark.asyncio
@@ -629,17 +629,18 @@ async def test_remote_account_setting_is_not_shown_with_a_read_started_before_sa
             finished.set()
         return {"usage": {"guard": value}}
 
-    def remote_update(_host: str, payload: dict) -> None:
+    def remote_update(_host: str, payload: dict, _expected: object) -> None:
         saved["value"] = payload["value"]
         release.set()
 
+    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (host,))
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: (host,))
     monkeypatch.setattr(usage_routes, "_remote_usage", remote_usage)
     monkeypatch.setattr(settings_routes, "_remote_update", remote_update)
     before = asyncio.create_task(_tick(usage_client, "usage", host))
     await asyncio.wait_for(started.wait(), 5)
-    request = {"host": host, "engine": "claude", "account_key": "k", "key": "claude_subscription_permitted", "value": "false"}
-    assert (await usage_client.post("/api/usage/account-setting", json=request)).status_code == 200
+    request = {"action": "account-setting", "engine": "codex", "account_key": "k", "key": "codex_auto_reset", "value": "false"}
+    assert (await usage_client.post(f"/api/settings?host={host}", json=request)).status_code == 200
     await before
     assert finished.is_set()
     sample = retained.for_app(usage_client.app).get("usage", host)
@@ -655,27 +656,14 @@ async def test_limit_policies_replace_the_retired_account_settings(usage_client)
     key = hashlib.sha256(b"codex:codex-a").hexdigest()
     payload = await (await usage_client.get("/api/usage")).get_json()
     assert [item["key"] for item in payload["account_settings"]["codex"]] == list(config_settings.ACCOUNT_SETTING_KEYS["codex"])
-    assert payload["allocation"]["limits"] == [
-        {"engine": "claude", "wait": "always", "reserve_percent": 10, "origin": "initial"},
-        {
-            "engine": "codex",
-            "wait": "five-hour",
-            "reserve_percent": None,
-            "origin": "initial",
-            "auto_reset_disables_reserve": False,
-        },
-    ]
+    assert payload.keys().isdisjoint(
+        {"allocation", "stage_models", "claude_quota_guard", "unmoved_account_settings", "codex_fast_start"}
+    )
     for retired in ("codex_worker_quota_guard", "codex_worker_quota_margin_percent", "codex_usage_limit_wait"):
-        request = {"host": "", "engine": "codex", "account_key": key, "key": retired, "value": "20"}
-        assert (await usage_client.post("/api/usage/account-setting", json=request)).status_code == 400
+        request = {"action": "account-setting", "engine": "codex", "account_key": key, "key": retired, "value": "20"}
+        assert (await usage_client.post("/api/settings", json=request)).status_code == 400
     assert config.resolve_mutable_setting("account_settings") == "{}"
     limit_policies.commit(usage_allocation.LimitPolicy(engine="codex", wait="always", reserve_percent=20))
     payload = await (await usage_client.get("/api/usage")).get_json()
-    assert payload["allocation"]["limits"][1] == {
-        "engine": "codex",
-        "wait": "always",
-        "reserve_percent": 20,
-        "origin": "decision",
-        "auto_reset_disables_reserve": False,
-    }
+    assert "allocation" not in payload
     assert config.codex_reserve_margin() == "20"

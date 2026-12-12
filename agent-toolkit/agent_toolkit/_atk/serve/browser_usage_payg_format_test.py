@@ -32,6 +32,7 @@ async def _route_payg(
         snapshot["remote_budgets"] = {host: {"payg_budget": values, "fetched_at": fetched} for host, values in remotes.items()}
         snapshot["payg_snapshot"] = {
             "budgets": local,
+            "budget_observed_at": {engine: datetime.datetime.fromisoformat(fetched).timestamp() for engine in local},
             "rate": {"jpy_per_usd": 150, "reference_date": "2026-12-02"},
             "rate_ttl": 3600,
         }
@@ -52,7 +53,7 @@ async def _row_parts(row: playwright.async_api.Locator) -> dict:
     )
 
 
-@pytest.mark.parametrize("width", [1280, 390])
+@pytest.mark.parametrize("width", [1280, 360])
 @pytest.mark.cpu_limit(1.0, reason="サブスクリプションと従量課金の5行を実ブラウザーで描き、行ごとの部品を比べる")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_payg_rows_follow_the_subscription_format_for_each_state(
@@ -85,6 +86,7 @@ async def test_payg_rows_follow_the_subscription_format_for_each_state(
     week = start.isoformat()
     local = {
         "claude": {"budget_usd": 20, "unlimited": False, "used_usd": 7.5, "account": "team", "resets_at": end, "peers": []},
+        "gemini": {"budget_usd": 10, "unlimited": False, "used_usd": 8, "account": "", "resets_at": end, "peers": []},
         "codex": {"budget_usd": None, "unlimited": True, "used_usd": 3.25, "account": "", "resets_at": end, "peers": []},
     }
 
@@ -112,14 +114,18 @@ async def test_payg_rows_follow_the_subscription_format_for_each_state(
     reached = codex.locator('.payg-host-row[data-payg-host="peer-a"]')
     within = codex.locator('.payg-host-row[data-payg-host="peer-b"]')
     await expect(shared.locator("h6")).to_have_text("team（browser-test・peer-a）")
-    await expect(shared.locator(".metric-reading")).to_have_text(re.compile(r"^USD\s+13\.50\s*/\s*USD\s+20\.00$"))
-    await expect(within.locator(".metric-reading")).to_have_text(re.compile(r"^USD\s+3\.00\s*/\s*USD\s+30\.00$"))
+    gemini = page.get_by_role("region", name="Antigravity（Gemini API）", exact=True).locator(".payg-host-row")
+    await expect(gemini.locator(".metric-reading")).to_have_text("USD 8 / 10")
+    await expect(gemini.get_by_role("progressbar")).to_have_attribute("value", "80")
+    await expect(gemini.locator(".metric-warning")).to_contain_text("上限に達する見込み")
+    await expect(shared.locator(".metric-reading")).to_have_text("USD 14 / 20")
+    await expect(within.locator(".metric-reading")).to_have_text("USD 3 / 30")
 
     # pyfltr: allow-comment 期間の分かる行はサブスクリプションと同じく、週の目盛り6本・経過・次回リセットを示す。
     expected = await _row_parts(subscription)
     assert expected["ticks"] == 6
     assert expected["reset"] == ["次回リセット"]
-    for row in (shared, disabled, unlimited, reached, within):
+    for row in (shared, disabled, unlimited, reached, within, gemini):
         parts = await _row_parts(row)
         assert parts["ticks"] == expected["ticks"]
         assert parts["marker"] == "期間の経過 50%", parts
@@ -136,15 +142,19 @@ async def test_payg_rows_follow_the_subscription_format_for_each_state(
     await expect(within.locator(".metric-warning")).to_have_count(0)
     await expect(within.get_by_role("progressbar")).not_to_have_attribute("data-warning", "")
 
-    # pyfltr: allow-comment 無制限・無効の行は上限が無いため、使用率・帯・見込みを示さず、予算の状態を使用率の位置に示す。
-    for row, status in ((unlimited, "週予算 無制限"), (disabled, "週予算 無効")):
-        await expect(row.locator(".metric-percent")).to_have_text(status)
+    # pyfltr: allow-comment 無制限・無効の行は上限が無いため、使用率・帯・見込みを示さず、予算の状態を金額の横に示す。
+    for row, status in ((unlimited, "USD 3 / 無制限"), (disabled, "USD 1 / 無効")):
+        await expect(row.locator(".metric-reading")).to_have_text(status)
         await expect(row.get_by_role("progressbar")).to_have_count(0)
         await expect(row.locator(".metric-warning")).to_have_count(0)
         await expect(row).not_to_contain_text("見込み")
 
-    # pyfltr: allow-comment 円の目安は判断に使う値の後ろへ下げ、上限の額には付けない。
-    await expect(shared.locator(".payg-reference")).to_have_text("使用額の目安 約￥2,025")
+    amount = shared.locator(".metric-reading")
+    await expect(shared).not_to_contain_text("￥")
+    await amount.hover()
+    assert "約￥2,025" in await amount.evaluate("node => getComputedStyle(node, '::after').content")
+    await page.keyboard.press("Escape")
+    assert await amount.evaluate("node => getComputedStyle(node, '::after').content") == "none"
     await expect(page.locator("#usage-payg")).not_to_contain_text("次の区切り")
     if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
         await page.locator("#usage-workspace").screenshot(path=Path(directory) / f"usage-payg-format-{width}.png")

@@ -321,7 +321,7 @@ def review_stores(network, tmp_path, monkeypatch):
     monkeypatch.setattr(usage_control, "local_store", lambda: stores[network.current.get()])
     monkeypatch.setattr(usage_control, "synchronize", lambda store: store.snapshot())
     monkeypatch.setattr(usage_control, "_basis", lambda *_: network.current.get())
-    monkeypatch.setattr(usage_control, "_catalogs", dict)
+    monkeypatch.setattr(usage_control, "_model_inputs", lambda _: ({}, []))
     monkeypatch.setattr(usage_control, "_demand", lambda _: {})
     monkeypatch.setattr(usage_control, "projection", lambda _: {})
     monkeypatch.setattr(config_resolution, "current_account", lambda _: "claude:user")

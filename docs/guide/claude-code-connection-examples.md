@@ -3,7 +3,8 @@
 利用環境ごとの具体的な`atk config`設定例を示す。
 接続種別の仕組みと準備は[接続の使い分け](claude-code-connections.md)を参照（設定は`atk serve`の「設定」→「接続・資格情報」から、従量課金の週予算は[設定画面の「利用枠」](claude-code-settings.md#設定の共有)からも変更できる）。
 
-接続の登録は`atk config show`、工程別の候補と出所、利用枠の見込みと今週の従量課金使用額は`atk config usage`で確認する。
+接続の登録は`atk config show`、工程別の候補と出所は`atk config usage`で確認する。
+利用枠の見込みと今週の従量課金使用額は`atk config usage`か利用枠画面で確認する。
 
 ## 設定例
 

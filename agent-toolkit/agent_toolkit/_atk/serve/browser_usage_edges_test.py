@@ -94,7 +94,7 @@ async def test_antigravity_distinguishes_missing_from_expired_usage(
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
-    card = page.get_by_role("region", name="Antigravity")
+    card = page.get_by_role("region", name="Antigravity", exact=True)
     rows = card.locator("article.metric-row")
     await expect(rows).to_have_count(4)
     short = rows.filter(has=page.get_by_role("heading", name="5時間", exact=True))
@@ -135,7 +135,7 @@ async def test_antigravity_shows_forecast_and_reached_like_other_engines(
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
-    card = page.get_by_role("region", name="Antigravity")
+    card = page.get_by_role("region", name="Antigravity", exact=True)
     rows = card.locator("article.metric-row")
     await expect(rows).to_have_count(3)
     weekly = rows.filter(has=page.get_by_role("heading", name="週", exact=True))
@@ -236,8 +236,8 @@ async def test_reset_inventory_distinguishes_zero_and_missing(
     balance = page.locator("dl > div").filter(has=page.get_by_text("クレジット残高", exact=True))
     await expect(inventory.locator("dd")).to_have_text("0回")
     await expect(balance).to_have_count(0)
-    await expect(page.get_by_text("Codexの利用枠 · 使用済み", exact=True)).to_be_visible()
-    await expect(page.get_by_text("Codexの利用枠 · 利用可能", exact=True)).to_be_visible()
+    await expect(page.get_by_text("Codexの利用枠 · 使用済み", exact=True)).to_have_count(0)
+    await expect(page.get_by_text("Codexの利用枠 · 利用可能", exact=True)).to_have_count(0)
     for label in ("通常利用", "支出上限", "上限に達した枠"):
         await expect(page.get_by_text(label, exact=True)).to_have_count(0)
     monkeypatch.setattr(usage_refresh, "refresh", refresh)

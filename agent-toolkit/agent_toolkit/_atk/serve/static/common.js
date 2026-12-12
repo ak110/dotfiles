@@ -51,9 +51,10 @@ const USD_FORMAT = new Intl.NumberFormat("ja-JP", {
   style: "currency", currency: "USD", currencyDisplay: "code", minimumFractionDigits: 2, maximumFractionDigits: 4,
 });
 
-// pyfltr: allow-comment 全画面の費用の表示はこの関数を通し、「USD 1.23」の1つの書式（小数2〜4桁）で示す。
-export function formatUsd(value) {
+// pyfltr: allow-comment 費用は小数2〜4桁で示し、週予算と使用額を比べるときだけ整数で示す。
+export function formatUsd(value, {whole = false} = {}) {
   if (!Number.isFinite(value)) return "—";
+  if (whole) return `USD ${Math.round(value)}`;
   if (value > 0 && value < 0.0001) return "USD 0.0001未満";
   return USD_FORMAT.format(value);
 }

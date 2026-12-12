@@ -794,6 +794,7 @@ async def test_supervisor_uses_claimed_stage_then_follows_recovery(tmp_path, mon
                 {
                     "claim": claim,
                     "decision": {
+                        **limit_policies.review_fields(),
                         "reason": "残り5%も取り置かず、Claudeを手動に残す。拒否されたら回復を待つ",
                         "next_review_at": now + 900,
                         "candidates": [

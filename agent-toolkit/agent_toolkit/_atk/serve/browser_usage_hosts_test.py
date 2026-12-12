@@ -1,20 +1,17 @@
 import hashlib
 import itertools
-import json
 import os
 import pathlib
 import re
 import subprocess
 import time
-from typing import Literal
 
 import playwright.async_api
 import pytest
 
-from agent_toolkit._atk import config, config_settings, usage_refresh
+from agent_toolkit._atk import usage_refresh
 from agent_toolkit._atk.serve import settings_routes, usage_routes
-from agent_toolkit._common import codex_fast_mode, usage_allocation, usage_observation, usage_settings
-from agent_toolkit._testing import limit_policies
+from agent_toolkit._common import usage_observation, usage_settings
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _screen_harness_fixture,
     _ScreenHarness,
@@ -112,7 +109,7 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
     page = screen_harness.page
     expect = playwright.async_api.expect
     destination = os.environ.get("ATK_USAGE_SCREENSHOTS")
-    for width in (1280, 375):
+    for width in (1280, 360):
         await page.set_viewport_size({"width": width, "height": 3200 if destination else 900})
         await screen_harness.prepare_values()
         await page.goto(screen_harness.base_url + "/usage")
@@ -122,8 +119,7 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
                 "Claude（browser-test・stheno）",
                 "Claude（eco@circe）",
                 "Claude（no-account）",
-                "Codex（browser-test・stheno・eco@circe・no-account）",
-                "browser-testの期間配分",
+                "Codex",
                 "Antigravity",
             ]
         )
@@ -131,6 +127,7 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
             await expect(page.get_by_role("link", name=f"{product}の公式の利用状況を開く")).to_have_count(1)
         merged = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test・stheno）")
         await expect(merged.get_by_role("progressbar", name="週 · 全体の使用率")).to_have_attribute("value", "5")
+        await expect(merged.locator(".metric-quota-group > h4")).to_have_count(0)
         circe = page.locator("#usage-content .metric-section").filter(has_text="Claude（eco@circe）")
         await expect(circe.get_by_role("progressbar", name="週 · 全体の使用率")).to_have_attribute("value", "41")
         no_account = page.locator("#usage-content .metric-section").filter(has_text="Claude（no-account）")
@@ -209,7 +206,8 @@ async def test_usage_merge_drops_windows_missing_from_the_accounts_latest_comple
     expect = playwright.async_api.expect
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
-    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test・stheno）")
+    section = page.locator('section[aria-labelledby="usage-claude"]')
+    await expect(section.locator(".metric-quota-group > h4")).to_have_text(["全体", "Opus"])
     await expect(section.get_by_role("progressbar", name="週 · Opusの使用率")).to_have_attribute("value", "12")
     await expect(section.get_by_role("progressbar", name="週 · 全体の使用率")).to_be_visible()
     await expect(section).not_to_contain_text("追加利用分")
@@ -230,205 +228,53 @@ async def _shot(page: playwright.async_api.Page, name: str) -> None:
         await page.screenshot(path=pathlib.Path(destination) / f"{name}.png")
 
 
-async def test_weekly_pace_guard_is_shown_only_while_it_stops_new_claude_work(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("registered", [False, True])
+async def test_usage_hides_internal_fields_even_from_older_hosts(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, registered: bool
 ) -> None:
     _observe_local(time.time())
     _serve_local_only(monkeypatch)
-    blocked = False
-    monkeypatch.setattr(
-        usage_routes,
-        "_claude_quota_guard",
-        lambda _now: {
-            "enabled": True,
-            "threshold": 90,
-            "forecast": "上限に達する見込み（12月9日(水) 10:00）",
-            "blocked": blocked,
-        },
-    )
     page = screen_harness.page
     expect = playwright.async_api.expect
-    await page.set_viewport_size({"width": 1280, "height": 900})
-    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
+
+    async def legacy(route: playwright.async_api.Route) -> None:
+        snapshot = await (await route.fetch()).json()
+        snapshot.update(
+            allocation={"current": True, "reason": "内部判断", "google_benefit": {"key_registered": registered}},
+            stage_models=[{"stage": "execute", "origin": "initial", "candidates": "内部候補"}],
+            claude_quota_guard={"blocked": True, "forecast": "保護中"},
+            codex_fast_start={"speed": "高速", "source": "今回確認"},
+        )
+        peer = dict(snapshot)
+        snapshot.update(payg_remote_hosts=["peer"], remote_usage={"peer": {"usage": peer}})
+        await route.fulfill(json=snapshot)
+
+    await page.route("**/api/usage", legacy)
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
-    await expect(section.get_by_role("progressbar", name="週 · 全体の使用率")).to_be_visible()
-    await expect(section).not_to_contain_text("ペース保護")
-    blocked = True
-    await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/usage")
-    warning = section.locator("p.metric-warning")
-    await expect(warning).to_contain_text(
-        "週次枠の保護で、browser-testからのClaudeのサブスクリプション委譲の新規起動を止めています"
-    )
-    await expect(warning).to_contain_text(
-        "を止めています。上限に達する見込み（12月9日(水) 10:00）。残す割合は期間配分の判断が決めます。"
-        "急ぐ作業は理由を添えてエージェントへ依頼すると、1回だけ保護を通さずに起動を試せます。"
-    )
-    await expect(warning).not_to_contain_text("余裕幅")
-    await expect(warning).not_to_contain_text("リセット権")
-    await expect(warning).not_to_contain_text("ペース保護")
-    # pyfltr: allow-comment 保護で止めている間も、アカウントの設定の行はユーザーが開くまで閉じておく。
-    for key in ("claude_subscription_permitted", "claude_credits_permitted"):
-        await expect(_account_row(section, key)).not_to_have_attribute("open", "")
-    await _shot(page, "usage-guard")
+    content = page.locator("#usage-content")
+    await expect(content.get_by_role("progressbar", name="週 · 全体の使用率")).to_be_visible()
+    visible = await page.locator("#usage-workspace").inner_text()
+    assert not re.search(r"[a-z_]+:", visible)
+    for hidden in (
+        "期間配分",
+        "Google特典",
+        "特典の状態",
+        "工程別モデル",
+        "内部候補",
+        "内部判断",
+        "上限の方針",
+        "上限での待機",
+        "手動利用の取り置き",
+        "週次枠の保護",
+        "最後の起動時判定",
+    ):
+        assert hidden not in visible
 
 
 async def _wait_usage_loaded(page: playwright.async_api.Page) -> None:
     """表示後の取り直しによる描き直しが終わるまで待つ。  pyfltr: allow-comment"""
     await playwright.async_api.expect(page.locator("#usage-refresh")).to_have_attribute("aria-busy", "false", timeout=15_000)
-
-
-def _account_row(section: playwright.async_api.Locator, key: str) -> playwright.async_api.Locator:
-    return section.locator(f'.account-settings details.settings-row[data-setting="{key}"]')
-
-
-async def _open_account_setting(section: playwright.async_api.Locator, key: str) -> playwright.async_api.Locator:
-    row = _account_row(section, key)
-    if await row.get_attribute("open") is None:
-        await row.locator("summary").click()
-    return row
-
-
-async def _open_account_settings(section: playwright.async_api.Locator) -> playwright.async_api.Locator:
-    group = section.locator(".account-settings")
-    for key in await group.locator("details.settings-row").evaluate_all("rows => rows.map(row => row.dataset.setting)"):
-        await _open_account_setting(section, key)
-    return group
-
-
-async def test_account_setting_opened_before_toggle_stays_open_through_redraw(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """開いた直後で`toggle`がまだ届かない間に描き直しても、ユーザーが開いた設定の折りたたみは閉じない。  pyfltr: allow-comment
-
-    `toggle`は開閉より後にタスクとして届くため、表示直後の取り直しと重なると記録前に作り直されて閉じていた。
-    時間の前後に頼らないよう、`toggle`をwindowの捕捉段階で止めて「まだ届いていない」状態を作る。
-    """
-    _observe_local(time.time())
-    _serve_local_only(monkeypatch)
-    page = screen_harness.page
-    expect = playwright.async_api.expect
-    await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/usage")
-    await _wait_usage_loaded(page)
-    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
-    wait = _account_row(section, "claude_credits_permitted")
-    await expect(wait).not_to_have_attribute("open", "")
-    await page.evaluate("window.addEventListener('toggle', event => event.stopImmediatePropagation(), true)")
-    await wait.locator("summary").click()
-    await expect(wait).to_have_attribute("open", "")
-    await wait.evaluate("node => { node.dataset.beforeRedraw = '1'; }")
-    await page.locator("#usage-refresh").click()
-    redrawn = section.locator(
-        '.account-settings details.settings-row[data-setting="claude_credits_permitted"]:not([data-before-redraw])'
-    )
-    await expect(redrawn).to_have_count(1, timeout=15_000)
-    await expect(redrawn).to_have_attribute("open", "")
-
-
-async def test_account_settings_are_edited_in_the_account_section_and_saved_to_the_shared_table(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _observe_local(time.time())
-    _serve_local_only(monkeypatch)
-    page = screen_harness.page
-    expect = playwright.async_api.expect
-    await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/usage")
-    await _wait_usage_loaded(page)
-    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
-    group = section.locator(".account-settings")
-    await expect(group.get_by_role("heading", name="アカウントの設定")).to_be_visible()
-    # pyfltr: allow-comment 設定画面と同じく、設定ごとに「設定キーと現在値」の行として畳む。
-    await expect(group.locator("details.settings-row > summary .settings-row-label")).to_have_text(
-        ["claude_subscription_permitted", "claude_credits_permitted"]
-    )
-    guard = _account_row(section, "claude_subscription_permitted")
-    await expect(guard).not_to_have_attribute("open", "")
-    await expect(guard.locator("summary .settings-current-values")).to_have_text("inherit")
-    assert await guard.locator("summary").evaluate("node => getComputedStyle(node, '::before').content") == '"▸"'
-    await _open_account_setting(section, "claude_subscription_permitted")
-    assert await guard.locator("summary").evaluate("node => getComputedStyle(node, '::before').content") == '"▾"'
-    assert await guard.locator("label").evaluate("node => node.getBoundingClientRect().width") <= 1
-    await expect(guard.get_by_label("claude_subscription_permitted", exact=True)).to_be_visible()
-    await expect(guard.locator("summary .settings-current-values")).not_to_be_visible()
-    await expect(_account_row(section, "claude_credits_permitted").locator("form")).not_to_be_visible()
-    credits = await _open_account_setting(section, "claude_credits_permitted")
-    choices = credits.get_by_label("claude_credits_permitted", exact=True).locator("option")
-    await expect(choices).to_have_text(["inherit", "true", "false"])
-    await expect(guard).to_contain_text("サブスクリプション枠で起動・再開するか")
-    await guard.get_by_label("claude_subscription_permitted", exact=True).select_option("false")
-    await guard.get_by_role("button", name="保存").click()
-    await expect(guard.locator('[id$="-status"]')).to_have_text("保存しました。")
-    await expect(guard).not_to_contain_text("値の出所")
-    await expect(guard.get_by_role("button")).to_have_text(["保存"])
-    await guard.locator("summary").click()
-    await expect(guard.locator("summary")).not_to_contain_text("アカウント別の値")
-    await expect(guard.locator("summary .settings-current-values")).to_have_text("false")
-    await guard.locator("summary").click()
-    assert json.loads(config.resolve_mutable_setting("account_settings")) == {
-        "claude:mail-a": {"claude_subscription_permitted": "false"}
-    }
-    assert config.resolve_mutable_setting("claude_subscription_permitted") == "inherit"
-    await page.reload()
-    await _wait_usage_loaded(page)
-    guard = await _open_account_setting(section, "claude_subscription_permitted")
-    await expect(guard.get_by_label("claude_subscription_permitted", exact=True)).to_have_value("false")
-    codex = page.locator("#usage-content .metric-section").filter(has_text="Codex（browser-test")
-    credits = await _open_account_setting(codex, "codex_credits_permitted")
-    await credits.get_by_label("codex_credits_permitted", exact=True).select_option("true")
-    await credits.get_by_role("button", name="保存").click()
-    await expect(credits.locator('[id$="-status"]')).to_have_text("保存しました。")
-    assert json.loads(config.resolve_mutable_setting("account_settings")) == {
-        "claude:mail-a": {"claude_subscription_permitted": "false"},
-        "codex:codex-shared": {"codex_credits_permitted": "true"},
-    }
-    await expect(_account_row(codex, "codex_fast_mode")).to_have_count(0)
-    for retired in _RETIRED_LIMIT_KEYS:
-        await expect(page.locator(f'.account-settings details.settings-row[data-setting="{retired}"]')).to_have_count(0)
-
-
-_RETIRED_LIMIT_KEYS = (
-    "claude_worker_quota_guard",
-    "claude_worker_quota_margin_percent",
-    "claude_usage_limit_wait",
-    "codex_worker_quota_guard",
-    "codex_worker_quota_margin_percent",
-    "codex_usage_limit_wait",
-)
-
-
-async def test_allocation_section_shows_each_engine_limit_policy_and_its_origin(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _observe_local(time.time())
-    _serve_local_only(monkeypatch)
-    page = screen_harness.page
-    expect = playwright.async_api.expect
-    await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/usage")
-    await _wait_usage_loaded(page)
-    allocation = page.locator("#usage-content .metric-section").filter(has_text="の期間配分")
-    await expect(allocation).to_contain_text(
-        "claudeの上限の方針: 上限での待機=週次・5時間は別接続がなければ待つ · 手動利用の取り置き=週枠の10%"
-    )
-    await expect(allocation).to_contain_text(
-        "codexの上限の方針: 上限での待機=5時間枠の上限だけ待つ · 手動利用の取り置き=取り置かない"
-    )
-    await expect(allocation.get_by_text("上限の方針 · 出所=初回方針", exact=True)).to_be_visible()
-    await expect(allocation.get_by_text("出所=初回候補")).to_have_count(1)
-    limit_policies.commit(usage_allocation.LimitPolicy(engine="codex", wait="always", reserve_percent=20))
-    await screen_harness.prepare_values()
-    await page.reload()
-    await _wait_usage_loaded(page)
-    await expect(allocation).to_contain_text(
-        "codexの上限の方針: 上限での待機=すべての上限で待つ · 手動利用の取り置き=週枠の20% · 出所=期間配分の判断"
-    )
-    await expect(allocation).to_contain_text(
-        "claudeの上限の方針: 上限での待機=週次・5時間は別接続がなければ待つ · 手動利用の取り置き=週枠の10% · 出所=初回方針"
-    )
-    await _shot(page, "usage-allocation-limits")
 
 
 @pytest.mark.parametrize("width", [1440, 390, 320])
@@ -463,101 +309,7 @@ _LEFT_OFFSET = """row => {
 }"""
 
 
-@pytest.mark.parametrize("width", [1440, 390, 320])
-async def test_account_settings_rows_match_the_settings_screen_rows(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
-) -> None:
-    _observe_local(time.time())
-    _serve_local_only(monkeypatch)
-    page = screen_harness.page
-    expect = playwright.async_api.expect
-    await page.set_viewport_size({"width": width, "height": 1400})
-    await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/settings")
-    await page.locator("#settings-search").fill("claude_code_mode")
-    mode = page.locator('#settings-content details.settings-row[data-setting="claude_code_mode"]')
-    await mode.locator(":scope > summary").click()
-    await expect(mode.locator(".settings-host-value select").first).to_be_visible()
-    settings_offset = await mode.evaluate(_LEFT_OFFSET)
-    await _shot(page, f"settings-code-mode-open-{width}")
-
-    await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/usage")
-    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
-    guard = await _open_account_setting(section, "claude_subscription_permitted")
-    await guard.get_by_label("claude_subscription_permitted", exact=True).select_option("false")
-    await guard.get_by_role("button", name="保存").click()
-    await expect(guard.locator('[id$="-status"]')).to_have_text("保存しました。")
-    credits = await _open_account_setting(section, "claude_credits_permitted")
-    for row in (guard, credits):
-        assert abs(await row.evaluate(_LEFT_OFFSET) - settings_offset) <= 2
-    await _shot(page, f"usage-account-open-{width}")
-    for row in (guard, credits):
-        await row.locator("summary").click()
-    for row, current in ((guard, "false"), (credits, "inherit")):
-        summary = row.locator("summary")
-        await expect(summary.locator(".settings-current-values")).to_be_visible()
-        await expect(summary.locator(".settings-current-values")).to_contain_text(current)
-        clipped = await summary.locator(".settings-row-label, .settings-current-values").evaluate_all(
-            "nodes => nodes.map(node => node.scrollWidth > node.clientWidth || node.getBoundingClientRect().width < 1)"
-        )
-        assert clipped == [False, False]
-    await expect(guard.locator("summary")).not_to_contain_text("アカウント別の値")
-    await _shot(page, f"usage-account-closed-{width}")
-
-
-async def test_account_setting_status_belongs_to_its_own_setting(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _observe_local(time.time())
-    _serve_local_only(monkeypatch)
-    page = screen_harness.page
-    expect = playwright.async_api.expect
-    await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/usage")
-    await _wait_usage_loaded(page)
-    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
-    await _open_account_settings(section)
-    subscription = _account_row(section, "claude_subscription_permitted")
-    credits = _account_row(section, "claude_credits_permitted")
-    await subscription.get_by_label("claude_subscription_permitted", exact=True).select_option("false")
-    await subscription.get_by_role("button", name="保存").click()
-    await expect(subscription.locator('[id$="-status"]')).to_have_text("保存しました。")
-    await credits.get_by_label("claude_credits_permitted", exact=True).select_option("true")
-    await expect(credits.locator('[id$="-status"]')).to_have_text("")
-    await expect(subscription.locator('[id$="-status"]')).to_have_text("保存しました。")
-    await subscription.get_by_label("claude_subscription_permitted", exact=True).select_option("true")
-    await expect(subscription.locator('[id$="-status"]')).to_have_text("")
-    assert json.loads(config.resolve_mutable_setting("account_settings")) == {
-        "claude:mail-a": {"claude_subscription_permitted": "false"}
-    }
-
-
-@pytest.mark.parametrize("width", [390, 320])
-async def test_account_settings_fit_narrow_screens(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
-) -> None:
-    _observe_local(time.time())
-    _serve_local_only(monkeypatch)
-    page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
-    await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/usage")
-    await _wait_usage_loaded(page)
-    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
-    group = await _open_account_settings(section)
-    await _shot(page, f"usage-account-settings-{width}")
-    overflow = await group.evaluate(
-        """node => {
-          const edge = node.getBoundingClientRect().right;
-          return [...node.querySelectorAll("label, input, select, button, span, p")]
-            .filter(item => item.getBoundingClientRect().right > edge + 0.5).map(item => item.textContent);
-        }"""
-    )
-    assert overflow == []
-
-
-async def test_account_settings_explain_why_they_are_missing_without_an_account_identifier(
+async def test_usage_suggests_retry_without_an_account_identifier(
     screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     now = time.time()
@@ -568,35 +320,9 @@ async def test_account_settings_explain_why_they_are_missing_without_an_account_
     expect = playwright.async_api.expect
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
-    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
+    section = page.locator('section[aria-labelledby="usage-claude"]')
     await expect(section.locator(".account-settings")).to_have_count(0)
-    await expect(section).to_contain_text("このアカウントを識別できないため、アカウントごとの設定はできません。")
-
-
-async def test_unmoved_host_values_are_shown_while_the_account_is_unknown(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    now = time.time()
-    _observe_local(now)
-    usage_settings.record_metadata("claude", {"account": "euryale-claude", "contract": "max", "account_key": ""})
-    path = config_settings.config_file_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(config_settings.load_config_strict() | {"claude_subscription_permitted": "false"}), encoding="utf-8"
-    )
-    _serve_local_only(monkeypatch)
-    page = screen_harness.page
-    expect = playwright.async_api.expect
-    await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/usage")
-    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
-    await expect(section).to_contain_text("設定は既定値で動きます。")
-    await expect(section.locator(".metric-warning")).to_contain_text(
-        "アカウントの設定へ移していない値があります（claude_subscription_permitted=false）"
-    )
-    codex = page.locator("#usage-content .metric-section").filter(has_text="Codex（browser-test")
-    await expect(codex.locator(".account-settings")).to_have_count(1)
-    await expect(codex).not_to_contain_text("移していない値")
+    await expect(section).to_contain_text("アカウントを識別できません。利用枠を再取得してください。")
 
 
 async def test_used_percent_is_shown_as_a_rounded_integer(
@@ -614,41 +340,8 @@ async def test_used_percent_is_shown_as_a_rounded_integer(
     page = screen_harness.page
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
-    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
+    section = page.locator('section[aria-labelledby="usage-claude"]')
     await playwright.async_api.expect(section.locator(".metric-percent").first).to_have_text("使用率 57%")
-
-
-@pytest.mark.parametrize(
-    ("tier", "source", "automatic", "shown"),
-    [
-        ("priority", "current", True, "高速・同額期間（今回確認）"),
-        ("default", "current", True, "通常（今回確認）"),
-        ("priority", "allocation", False, "高速（期間配分の判断）"),
-    ],
-)
-async def test_codex_account_settings_show_the_last_start_decision_without_a_speed_row(
-    screen_harness: _ScreenHarness,
-    monkeypatch: pytest.MonkeyPatch,
-    tier: str,
-    source: Literal["current", "allocation"],
-    automatic: bool,
-    shown: str,
-) -> None:
-    _observe_local(time.time())
-    decision = codex_fast_mode.FastTier(tier, "planType=plusは提供対象外", source, automatic=automatic)
-    with codex_fast_mode.apply_outgoing_metadata({}, codex_fast_mode.outgoing_metadata(None, decision, record_start=True)):
-        pass
-    _serve_local_only(monkeypatch)
-    page = screen_harness.page
-    await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/usage")
-    await _wait_usage_loaded(page)
-    codex = page.locator("#usage-content .metric-section").filter(has_text="Codex（browser-test")
-    group = codex.locator(".account-settings")
-    await playwright.async_api.expect(group).to_contain_text(f"Codexの速度の最後の起動時判定: {shown}")
-    await playwright.async_api.expect(_account_row(codex, "codex_fast_mode")).to_have_count(0)
-    if source == "allocation" or tier == "default":
-        await playwright.async_api.expect(group).not_to_contain_text("同額")
 
 
 async def test_usage_sections_explain_that_nothing_is_observed_yet(
@@ -659,44 +352,11 @@ async def test_usage_sections_explain_that_nothing_is_observed_yet(
     expect = playwright.async_api.expect
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
-    sections = page.locator("#usage-content .metric-section").filter(has_not_text="の期間配分")
+    sections = page.locator("#usage-content .metric-section")
     section = sections.filter(has_text="Claude")
     await expect(section).to_contain_text("利用枠をまだ観測していません。")
     await expect(section.locator(".account-settings")).to_have_count(0)
     await expect(sections.filter(has_text="Codex")).to_have_count(0)
-
-
-@pytest.mark.parametrize("width", [1280, 390, 320])
-async def test_account_setting_selects_show_every_option_without_clipping(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch, width: int
-) -> None:
-    _observe_local(time.time())
-    _serve_local_only(monkeypatch)
-    page = screen_harness.page
-    await page.set_viewport_size({"width": width, "height": 900})
-    await screen_harness.prepare_values()
-    await page.goto(screen_harness.base_url + "/usage")
-    await _wait_usage_loaded(page)
-    for name in ("Claude（browser-test）", "Codex（browser-test"):
-        section = page.locator("#usage-content .metric-section").filter(has_text=name)
-        await _open_account_settings(section)
-        clipped = await section.locator(".account-settings").evaluate(
-            """node => {
-              // pyfltr: allow-comment 選択肢の最長の文と矢印が収まる幅（max-content）より狭く描かれた選択欄を探す。
-              const clipped = [];
-              for (const select of node.querySelectorAll("select")) {
-                const shown = select.getBoundingClientRect().width;
-                const previous = select.style.cssText;
-                select.style.cssText += ";inline-size: max-content; max-inline-size: none; flex: none";
-                const needed = select.getBoundingClientRect().width;
-                select.style.cssText = previous;
-                if (shown + 0.5 < needed) clipped.push(select.name);
-              }
-              return clipped;
-            }"""
-        )
-        assert clipped == []
-        await _shot(page, f"usage-account-selects-{width}-{name[:5]}")
 
 
 @pytest.mark.parametrize("newer", ["local", "remote", "none"])
@@ -738,7 +398,7 @@ async def test_value_less_five_hour_event_does_not_hide_the_usage_of_the_same_wi
     await page.set_viewport_size({"width": 1280, "height": 900})
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
-    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test")
+    section = page.locator('section[aria-labelledby="usage-claude"]')
     row = section.locator("article.metric-row").filter(has=page.get_by_role("heading", name="5時間"))
     await expect(row).to_have_count(1)
     await _shot(page, f"usage-five-hour-{newer}")
@@ -790,7 +450,7 @@ async def test_host_merge_shows_the_most_recently_read_usage_of_the_same_window(
     expect = playwright.async_api.expect
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
-    section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test・host-0")
+    section = page.locator('section[aria-labelledby="usage-claude"]')
     row = section.locator("article.metric-row").filter(has=page.get_by_role("heading", name="5時間"))
-    await expect(section).to_contain_text("・".join(hosts))
+    await expect(section.locator("h3")).to_have_text("Claude")
     await expect(row.locator(".metric-percent")).to_have_text("使用率 46%")

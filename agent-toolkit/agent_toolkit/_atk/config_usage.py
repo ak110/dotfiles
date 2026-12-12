@@ -325,7 +325,6 @@ USAGE_METADATA_FIELDS = {
         "rateLimitReachedType",
         "credits",
         "reset_available_count",
-        "reset_credit_details",
     ),
 }
 
@@ -430,12 +429,6 @@ def usage_display_snapshot(observed: dict[str, Any], state: dict[str, Any]) -> d
         },
         "report_fetch": report_fetch(claude_account),
         "account_settings": account_settings_view(profiles),
-        "allocation": usage_control.projection(),
-        "stage_models": stage_models_view(),
-        "codex_fast_start": fast_start_snapshot(),
-        "unmoved_account_settings": [
-            {"key": key, "value": value} for key, value in config_resolution.legacy_account_settings().items()
-        ],
     }
     if state.get("refresh_context") == usage_settings.context_id():
         result.update(last_refresh_at=state.get("last_refresh_at"), refresh_failures=state.get("refresh_failures", []))

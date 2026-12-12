@@ -75,7 +75,7 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
             await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name=title, exact=True).click()
         for key in keys:
             await expect(page.locator(f'#settings-group-{group} [data-setting="{key}"]')).to_be_visible()
-    await expect(page.locator('[data-setting$="_payg_weekly_budget_usd"]')).to_have_count(1)
+    await expect(page.locator('[data-setting$="_payg_weekly_budget_usd"]')).to_have_count(3)
     await expect(page.locator('[data-setting$="_model"]')).to_have_count(0)
     await page.locator("#settings-search").fill("weekly_research_x")
     rows = page.locator("[data-setting]:visible")
@@ -139,7 +139,6 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
             "progress_report_minutes",
             "account_settings",
         }
-        - {"claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd"}
         - config_settings.ACCOUNT_SETTING_ENGINE.keys()
     )
     rows = page.locator("[data-setting]")
@@ -404,14 +403,12 @@ async def test_settings_host_scope_and_native_deadline(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_settings_screen_has_no_rows_for_account_settings(
+async def test_settings_screen_has_no_account_rows_without_observed_accounts(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    config.save_mutable_settings(
-        {"account_settings": json.dumps({"claude:mail-a": {"claude_subscription_permitted": "false"}})}
-    )
+    config.save_mutable_settings({"account_settings": json.dumps({"codex:mail-a": {"codex_auto_reset": "false"}})})
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.goto(screen_harness.base_url + "/settings")

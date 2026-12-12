@@ -142,6 +142,7 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
         "usage": config_usage.cli_windows(windows),
         "can_observe_usage": True,
         "reset_editor": config_usage.reset_editor_snapshot(windows, usage["history"], state),
+        "codex_account": current_account("codex"),
         "usage_display": config_usage.usage_display_snapshot(usage, state),
     }
 

@@ -6,16 +6,11 @@ from typing import Any
 
 import quart
 
-from agent_toolkit._atk import config, config_screen, config_usage, payg_peers, usage_refresh
+from agent_toolkit._atk import config, config_usage, payg_peers, usage_refresh
 from agent_toolkit._atk.serve import remote_reads, retained, settings_routes, usage_exchange
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common import claude_quota_guard, payg_budget, process_tree, usage_observation, usage_settings
-
-
-def _claude_quota_guard(now: float) -> dict[str, Any]:
-    reserve = config.limit_policy("claude").reserve_percent
-    return claude_quota_guard.status(enabled=reserve is not None, threshold=100.0 - (reserve or 0), now=now)
+from agent_toolkit._common import payg_budget, process_tree, usage_observation, usage_settings
 
 
 def _payg_budgets() -> dict[str, dict[str, Any]]:
@@ -63,7 +58,6 @@ def _display_data(refresh: dict[str, Any] | None = None) -> dict[str, Any]:
     observed = usage_observation.snapshot(include_history=True)
     result = config_usage.usage_display_snapshot(observed, state)
     now = time.time()
-    result.update(claude_quota_guard=_claude_quota_guard(now))
     if "last_refresh_at" in result:
         observed_at = result["last_refresh_at"]
         reuse = (
@@ -213,30 +207,6 @@ def register_usage_routes(app: quart.Quart) -> None:
         if payload["force"]:
             store.request("usage", host)
         return json_no_store({"host": host, **cached_remote(host)})
-
-    @app.post("/api/usage/account-setting")
-    async def usage_account_setting() -> quart.Response:
-        payload = await quart.request.get_json(silent=True)
-        if not isinstance(payload, dict) or not isinstance(payload.get("host"), str):
-            raise WebInputError("アカウントの設定の内容が不正です", next_action="利用枠画面で値を選び直す")
-        host = payload.pop("host")
-        payload["action"] = "account-setting"
-        try:
-            if host:
-                hosts = await asyncio.to_thread(_payg_remote_hosts)
-                if hosts is None or host not in hosts:
-                    raise ValueError("remote_hostsに登録したホストを指定してください")
-                await asyncio.to_thread(settings_routes._remote_update, host, payload)
-                store.request("usage", host, invalidate=True)
-                store.request("settings", host, invalidate=True)
-            else:
-                await asyncio.to_thread(config_screen.update_settings, payload)
-                store.request("local-usage", invalidate=True)
-        except (ValueError, TypeError, OSError, subprocess.TimeoutExpired) as error:
-            raise WebInputError(
-                str(error) or "アカウントの設定を保存できません", next_action="入力を確かめ、利用枠画面で保存し直す"
-            ) from error
-        return json_no_store({"saved": True})
 
     @app.get("/usage")
     async def usage_index() -> quart.Response:
