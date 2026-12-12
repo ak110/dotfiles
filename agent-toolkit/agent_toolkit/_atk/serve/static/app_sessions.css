@@ -625,6 +625,7 @@ body[data-screen="agents"] {
 
 
 #screen-sessions .reading-toolbar[hidden] { display: none; }
+#screen-sessions .reading-toolbar[inert] { visibility: hidden; }
 #screen-sessions .reading-toolbar {
   position: sticky;
   inset-block-start: 0;

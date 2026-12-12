@@ -82,7 +82,7 @@ async def test_usage_displays_observations_and_refresh_failure_without_losing_va
     try:
         await screen.get_by_role("button", name="再取得").click()
         button = screen.locator("#usage-refresh")
-        await expect(button).to_have_text("再取得中")
+        await expect(button).to_have_text("再取得")
         await expect(button).to_be_disabled()
         await expect(button).to_have_attribute("aria-busy", "true")
         assert await button.evaluate("node => getComputedStyle(node, '::before').content !== 'none'")

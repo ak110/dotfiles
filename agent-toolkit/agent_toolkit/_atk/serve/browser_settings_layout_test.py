@@ -1,5 +1,6 @@
 """設定画面の配置の不変条件（同じ節の入力欄の整列、入力と保存の前後の不動）を実ブラウザーで確かめる。  pyfltr: allow-comment"""
 
+import asyncio
 import pathlib
 import typing
 
@@ -43,6 +44,8 @@ _LABEL_LINES_SCRIPT = """labels => labels.filter(label => label.getClientRects()
 })"""
 # pyfltr: allow-comment 位置を比べる要素。ボタンは表示の有無で並びが変わるため、保存ボタンは個別に比べる。
 _WATCHED = ":is(summary, input, select, textarea)"
+# pyfltr: allow-comment 取得の前後で比べる要素。取得中の印は入力欄へ替わるため、周りの見出し・ラベル・ボタンで比べる。
+_LOADING_WATCHED = ":is(summary, legend, label, button, .settings-host-value)"
 
 
 @pytest.fixture(autouse=True)
@@ -114,6 +117,54 @@ async def _fill(control: playwright.async_api.Locator, value: str) -> None:
         await control.select_option(value)
     else:
         await control.fill(value)
+
+
+@pytest.mark.parametrize("width", (1280, 390))
+@pytest.mark.cpu_limit(1.5, reason="別ホストの設定の取得を止め、取得中と取得後の行の位置と高さを実ブラウザーで比べる。")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_loading_remote_host_keeps_rows_in_place(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    """別ホストの設定の取得中は入力欄と同じ高さを取り、取得の前後で行の高さと後続の行の位置を変えない。  pyfltr: allow-comment
+
+    工程別モデルは短い値と、30字を超えて複数行の入力欄になる値を比べる。
+    狭い幅では他の設定も開いて値の長さで伸びるため、比べる設定の枠の左上からの位置で比べる。
+    """
+    page = screen_harness.page
+    held = asyncio.Event()
+    release = asyncio.Event()
+
+    async def hold_alpha(route: playwright.async_api.Route) -> None:
+        if route.request.method != "GET" or "host=alpha" not in route.request.url:
+            await route.fallback()
+            return
+        held.set()
+        await release.wait()
+        await route.continue_()
+
+    await page.route("**/api/settings?*", hold_alpha)
+    await _prepare(screen_harness, tmp_path, monkeypatch, width)
+    await asyncio.wait_for(held.wait(), timeout=5)
+    rows = [
+        ("repos", f'[data-repository="{_REPO}"]'),
+        ("models", '[data-setting="write_model"]'),
+        ("models", '[data-setting="orchestrate_model"]'),
+    ]
+    before = {}
+    for group, row in rows:
+        section = await _show_group(page, group)
+        item = section.locator(row)
+        await _open_setting(item)
+        await playwright.async_api.expect(item.locator(".inline-loading").first).to_be_visible()
+        before[row] = await _relative_boxes(item, item.locator(_LOADING_WATCHED))
+    release.set()
+    for group, row in rows:
+        section = await _show_group(page, group)
+        await playwright.async_api.expect(section.locator(f"{row} .inline-loading")).to_have_count(0)
+        item = section.locator(row)
+        after = await _relative_boxes(item, item.locator(_LOADING_WATCHED))
+        assert_unmoved(before[row], after, context=f"{row}の別ホストの取得の前後（幅{width}）")
+    await page.unroute("**/api/settings?*", hold_alpha)
 
 
 @pytest.mark.parametrize("width", (1280, 390))

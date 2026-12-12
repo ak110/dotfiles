@@ -557,7 +557,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     setUpdateError("sessions", "cost");
     conversationOnly = new URLSearchParams(location.search).get("view") !== "all";
     document.getElementById("session-conversation").checked = conversationOnly;
-    setReadingControlsVisible(false);
+    setReadingControlsVisible(false, {reserve: true});
     onSelect(selected);
     detailEl.replaceChildren();
     const entry = getSessions().find(item => isSelected(selected, item));
@@ -616,9 +616,12 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       operation.end(outcome);
     }
   }
-  function setReadingControlsVisible(visible) {
-    document.getElementById("session-reading").hidden = !visible;
-    recordMeta.hidden = !visible;
+  // pyfltr: allow-comment 読み込み中は記録の情報と読む操作の行の場所を残し、読み込みの前後で本文の始まりを動かさない。
+  function setReadingControlsVisible(visible, {reserve = false} = {}) {
+    const toolbar = document.getElementById("session-reading");
+    toolbar.hidden = !visible && !reserve;
+    toolbar.inert = reserve;
+    recordMeta.hidden = !visible && !reserve;
   }
   function init() {
     detailEl = document.getElementById("detail");

@@ -54,17 +54,6 @@
   color: var(--color-secondary-text);
   font-size: var(--font-size-secondary);
 }
-#screen-wi .is-pending::before {
-  display: inline-block;
-  width: 0.85rem;
-  height: 0.85rem;
-  margin-right: var(--space-1);
-  border: 2px solid currentcolor;
-  border-top-color: transparent;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-  content: "";
-}
 #screen-wi .list-warning,
 #screen-wi .dialog-message {
   white-space: pre-wrap;
@@ -89,13 +78,6 @@
   justify-content: center;
   align-items: center;
   gap: var(--space-2);
-}
-#screen-wi :is(#refresh-button, #copy-all-button).is-pending > .app-icon { display: none; }
-#screen-wi :is(#refresh-button, #copy-all-button).is-pending::before {
-  box-sizing: border-box;
-  inline-size: 1.125rem;
-  block-size: 1.125rem;
-  margin: 0;
 }
 #screen-wi .wi-query-bar {
   position: relative;

@@ -462,7 +462,7 @@ async def test_weekly_payg_rate_expires_without_fetching_on_navigation(
         await editor.get_by_role("button", name="キャンセル").click()
         refresh = page.locator("#usage-refresh")
         await refresh.click()
-        await expect(refresh).to_have_text("再取得中")
+        await expect(refresh).to_have_attribute("aria-busy", "true")
         await expect(refresh).to_be_disabled()
         release.set()
         await expect(section).to_contain_text("約")

@@ -309,8 +309,7 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
 .reading-column > :is(.empty-state, .loading-state) { padding-inline: 0; }
 :is(#agents-hosts, .metric-section) :is(.empty-state, .loading-state) { padding: 0; }
 .inline-loading { color: var(--color-primary); font-size: var(--font-size-secondary); }
-:is(.inline-loading, .loading-state)::before,
-#usage-refresh[aria-busy="true"]::before {
+:is(.inline-loading, .loading-state, button.is-pending)::before {
   display: inline-block;
   inline-size: 0.8em;
   block-size: 0.8em;
@@ -322,8 +321,22 @@ h1, h2, h3, p { overflow-wrap: anywhere; }
   content: "";
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(.inline-loading, .loading-state)::before,
-  #usage-refresh[aria-busy="true"]::before { animation: none; }
+  :is(.inline-loading, .loading-state, button.is-pending)::before { animation: none; }
+}
+/* pyfltr: allow-comment 処理中のボタンは寸法を変えない。アイコンを持つボタンはアイコンの位置に、文字だけのボタンは文言に重ねてスピナーを出す。 */
+/* pyfltr: allow-comment 文言は透明にするだけで残し、ボタンの幅と支援技術が読む名前を保つ。 */
+button.is-pending > .app-icon { display: none; }
+button.is-pending:has(> .app-icon)::before {
+  box-sizing: border-box;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  margin: 0;
+}
+button.is-pending:not(:has(> .app-icon)) { position: relative; -webkit-text-fill-color: transparent; }
+button.is-pending:not(:has(> .app-icon))::before {
+  position: absolute;
+  inset: 0;
+  margin: auto;
 }
 .two-pane { display: grid; grid-template-columns: var(--two-pane-sidebar-width) minmax(0, 1fr); }
 
