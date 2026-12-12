@@ -525,7 +525,6 @@ def test_run_launches_guarded_subject_and_reports_outside_writes(
     message.write_text(str(target), encoding="utf-8")
     record = tmp_path / "records" / "subject.jsonl"
     monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
 
     process = _run(
         "run",
@@ -562,7 +561,6 @@ def _fake_claude(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Non
     fake.write_text(_FAKE_CLAUDE, encoding="utf-8")
     fake.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
 
 
 def _subject_run(workspace: pathlib.Path, message: pathlib.Path, record: pathlib.Path) -> subprocess.CompletedProcess[str]:
