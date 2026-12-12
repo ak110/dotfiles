@@ -151,9 +151,7 @@ async def test_process_loop_overlays_do_not_push_the_status(screen_harness: _Scr
     await page.goto(screen_harness.base_url + "/process-loop")
     summary = page.locator("#process-loop-status-summary")
     await playwright.async_api.expect(summary).not_to_contain_text("取得中")
-    fixed = page.locator(
-        "#process-loop-status, #process-loop-status-at, #process-loop-status-summary, #process-loop-transcript"
-    )
+    fixed = page.locator("#process-loop-status, #process-loop-status-at, #process-loop-status-summary, #process-loop-overview")
     before = await element_boxes(fixed)
     for toggle in ("#process-loop-intervene > summary", "#process-loop-status-details > summary"):
         await page.locator(toggle).click()
@@ -184,6 +182,7 @@ async def test_body_text_starts_at_one_left_edge(screen_harness: _ScreenHarness,
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/process-loop")
     await playwright.async_api.expect(page.locator("#process-loop-status-summary")).not_to_contain_text("取得中")
+    await page.locator("#process-loop-log-button").click()
     await page.locator("#process-loop-transcript > *").first.wait_for(state="visible")
     await page.locator("#process-loop-intervene > summary").click()
     texts = await element_boxes(page.locator("#process-loop-status-summary, #process-loop-transcript > :first-child"))
