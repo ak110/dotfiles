@@ -157,6 +157,8 @@ def test_unknown_estimate_is_refused_not_zero(spending: payg_spending.Spending) 
     with pytest.raises(payg_spending.Refused):
         _open(spending, "vendor-unknown-model", "session")
     assert spending.reserved_usd("claude", "shared") == 0.0
+    _open(spending, "vendor-unknown-model", "unlimited", budget=None)
+    assert spending.reserved_usd("claude", "shared") == spending.estimate_usd("claude", None, "delegate")
 
 
 @pytest.mark.parametrize(

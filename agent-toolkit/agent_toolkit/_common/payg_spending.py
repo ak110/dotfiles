@@ -205,6 +205,8 @@ class Spending:
         if not status.allowed:
             raise Refused(f"{engine}の週予算が無効か上限に達している")
         estimate = self.estimate_usd(engine, model, role)
+        if estimate is None and status.unlimited:
+            estimate = _assumed_price(engine, None)
         if estimate is None:
             raise Refused(f"{engine}の{model or '既定のモデル'}（{role}）の見込み額を実績からも単価からも出せない")
         wallet_topology = topology(engine, status.account, self._host)
