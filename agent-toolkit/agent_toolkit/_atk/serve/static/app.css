@@ -95,6 +95,11 @@
 }
 
 html, body { height: 100%; }
+html:has(body[data-screen="agents"]) { overflow-y: scroll; scrollbar-gutter: stable; }
+:where(.screen main, .pane-sidebar, .review-scroll, .dialog-body, .wi-screen-scroll,
+       dialog.detail-dialog, .process-loop-overlay, .event > pre) {
+  scrollbar-gutter: stable;
+}
 
 body {
   display: flex;
@@ -635,4 +640,4 @@ button.is-pending:not(:has(> .app-icon))::before {
 
 .form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 
-.scroll-edges:not([hidden]) { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); }
+.scroll-edges { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); }

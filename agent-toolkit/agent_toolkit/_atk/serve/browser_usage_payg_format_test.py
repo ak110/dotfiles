@@ -25,24 +25,19 @@ async def _route_payg(
 ) -> None:
     fetched = (fetched_at or datetime.datetime.now(datetime.UTC)).isoformat()
 
-    async def settings(route: playwright.async_api.Route) -> None:
-        host = next((name for name in remotes if f"host={name}" in route.request.url), None)
-        if host is None:
-            await route.continue_()
-            return
-        await route.fulfill(
-            json={"settings_state": "ready", "settings": {}, "payg_budget": remotes[host], "fetched_at": fetched}
-        )
+    async def usage(route: playwright.async_api.Route) -> None:
+        response = await route.fetch()
+        snapshot = await response.json()
+        snapshot["payg_remote_hosts"] = list(remotes)
+        snapshot["remote_budgets"] = {host: {"payg_budget": values, "fetched_at": fetched} for host, values in remotes.items()}
+        snapshot["payg_snapshot"] = {
+            "budgets": local,
+            "rate": {"jpy_per_usd": 150, "reference_date": "2026-12-02"},
+            "rate_ttl": 3600,
+        }
+        await route.fulfill(json=snapshot)
 
-    await page.route("**/api/usage/payg-budget", lambda route: route.fulfill(json=local))
-    await page.route("**/api/usage/payg-hosts", lambda route: route.fulfill(json={"hosts": list(remotes)}))
-    await page.route(
-        "**/api/usage/exchange-rate",
-        lambda route: route.fulfill(
-            json={"rate": {"jpy_per_usd": 150, "reference_date": "2026-12-02"}}, headers={"X-Atk-Rate-Ttl": "3600"}
-        ),
-    )
-    await page.route("**/api/settings?*", settings)
+    await page.route("**/api/usage", usage)
 
 
 async def _row_parts(row: playwright.async_api.Locator) -> dict:
@@ -105,6 +100,7 @@ async def test_payg_rows_follow_the_subscription_format_for_each_state(
     await page.clock.set_fixed_time(fixed)
     await page.set_viewport_size({"width": width, "height": 900})
     await _route_payg(page, local, remotes, fixed)
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     subscription = page.locator("#usage-content .metric-row").first
     await expect(subscription.locator(".metric-marker")).to_be_visible()
@@ -163,6 +159,7 @@ async def test_payg_rows_without_a_known_week_show_no_period(screen_harness: _Sc
     page = screen_harness.page
     expect = playwright.async_api.expect
     await _route_payg(page, local, {})
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     claude = page.locator('[data-payg-engine="claude"] .payg-host-row')
     codex = page.locator('[data-payg-engine="codex"] .payg-host-row')

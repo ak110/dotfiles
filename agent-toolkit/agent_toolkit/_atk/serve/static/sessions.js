@@ -384,6 +384,7 @@ const refreshFromRecord = coalesced(refreshSelectedDetail, "record-reload");
 // 最初の一覧が届くまで、選択中の記録の子孫かどうかを判定できない。  // pyfltr: allow-comment
 const pendingFamily = new Set();
 const SSE_MESSAGE_HANDLERS = {
+  observation: payload => document.dispatchEvent(new CustomEvent("atk-observation", {detail: payload})),
   refresh: (payload) => { void resyncFromServer({trigger: "sse", notify_delay_ms: payloadNotifyDelay(payload)}); },
   record: (message) => {
     if (isSelected(selected, message) || changesSelectedFamily(message)) {
@@ -405,6 +406,7 @@ function subscribeEvents() {
   // 上限後の遅い登録と再接続では、購読していない間の変更を取り直す。
   connectEvents("/api/sessions/events", {
     subscribed: () => {
+      document.dispatchEvent(new CustomEvent("atk-observation", {detail: {kind: "resync"}}));
       if (!initialLoadStarted) {
         resolveFirstSubscription();
         return;

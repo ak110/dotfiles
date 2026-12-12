@@ -83,8 +83,11 @@ class _Agents:
     def throughput_shortfall(self, now: float) -> list[str]:
         return []
 
-    def notify(self, title: str) -> None:
-        raise AssertionError(f"スーパーバイザーが止まった通知: {title}")
+    def open_failure(self, proposal: str, title: str) -> str:
+        raise AssertionError(title)
+
+    def close_failure(self, proposal: str, name: str | None) -> None:
+        pass
 
 
 class _Waiter:

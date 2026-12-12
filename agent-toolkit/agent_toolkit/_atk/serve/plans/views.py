@@ -564,10 +564,12 @@ def stop_local_watchers(context: PlansContext) -> None:
 def start_remote_watchers(context: PlansContext) -> None:
     context.state.loop = asyncio.get_running_loop()
     for host in context.remote_hosts:
+        if host in context.state.remote_watchers:
+            continue
         watcher = RemoteWatcher(host, context.state)
 
         context.state.remote_watchers[host] = watcher
-        context.state.remote_tasks.append(asyncio.create_task(watcher.run()))
+        context.state.remote_tasks.append(asyncio.create_task(watcher.run(), name=host))
 
 
 async def stop_remote_watchers(context: PlansContext) -> None:
@@ -575,6 +577,7 @@ async def stop_remote_watchers(context: PlansContext) -> None:
         task.cancel()
     results = await asyncio.gather(*context.state.remote_tasks, return_exceptions=True)
     context.state.remote_tasks.clear()
+    context.state.remote_watchers.clear()
     errors = [
         result for result in results if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError)
     ]

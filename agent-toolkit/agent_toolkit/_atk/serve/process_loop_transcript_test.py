@@ -7,7 +7,7 @@ import quart
 
 from agent_toolkit._atk.serve import process_loop_transcript, shell_routes
 from agent_toolkit._atk.serve.process_loop_transcript import Cursor, read_page
-from agent_toolkit._atk.serve.sessions_models import SessionsContext
+from agent_toolkit._testing.serve_sessions_support import _context
 
 _CLAUDE = ("11111111-0000-4000-8000-000000000001", "11111111-0000-4000-8000-000000000003")
 _CODEX = "22222222-0000-4000-8000-000000000002"
@@ -225,14 +225,7 @@ def test_generation_without_record_is_skipped(tmp_path: pathlib.Path) -> None:
 async def test_api_returns_pages_and_supervisor_state(tmp_path: pathlib.Path) -> None:
     supervisor, _ = _setup(tmp_path)
     app = quart.Quart(__name__)
-    context = typing.cast(
-        "SessionsContext",
-        type(
-            "Context",
-            (),
-            {"claude_home": tmp_path / "claude", "codex_home": tmp_path / "codex", "remote_hosts": (), "hostname": "here"},
-        ),
-    )
+    context = _context(tmp_path)
     shell_routes.register_error_handlers(app)
     process_loop_transcript.register(app, context, directory=lambda: supervisor)
     client = app.test_client()

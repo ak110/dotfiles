@@ -443,14 +443,15 @@ class AgentsOperations:
             print(f"処理量と工程別の所要を集計できない: {error}", flush=True)
             return [f"  - 処理量: 実績と工程別の所要を集計できなかった（{error}）。atk wi process-loop snapshotで確かめる。"]
 
-    def notify(self, title: str) -> None:
-        try:
-            from agent_toolkit._atk.serve import web_push  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    def open_failure(self, proposal: str, title: str) -> str:
+        from agent_toolkit._atk.loop import failure_questions  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
-            if web_push.send(title, "/process-loop").failed:
-                print("通知を購読したどの端末にも送れない", flush=True)
-        except Exception as error:  # noqa: BLE001  # 通知は補助機能。失敗は表示して進行を止めない
-            print(f"通知を送れない: {error}", flush=True)
+        return failure_questions.open_question(_private_notes.default_private_notes(), proposal, title)
+
+    def close_failure(self, proposal: str, name: str | None) -> None:
+        from agent_toolkit._atk.loop import failure_questions  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+        failure_questions.close_question(_private_notes.default_private_notes(), proposal, name)
 
 
 def _number(value: object) -> float | None:

@@ -65,6 +65,9 @@ Antigravityの観測と再検証は`docs/development/audit-records-antigravity.m
 
 ## atk serveの画面と実ブラウザー
 
+画面差分の計画と実行レビューの証拠には、`docs/development/concepts-user-entrypoints.md`の「ユーザー像」に照らした表を置く。
+既存のまま残す要素も含め、要素ごとに判断か操作、常時表示・開閉・画面外の別を示し、対応を求める経路がUWIだけかを確かめる。
+
 画面の配置は次に従い、実装前とUI/UXレビューで通常幅・狭幅を同種画面と比べる。
 画面と通知（`atk serve`の画面とWeb Push、hookが出す画面）を作る・直す前と、その委譲・レビューの起動では、`docs/development/concepts-user-entrypoints.md`の「ユーザー像」「画面の表示」と本節の絶対パスを画面方針の原本として渡す。
 

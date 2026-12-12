@@ -768,11 +768,16 @@ export function notifyDelayMs(event) {
   }
 }
 
+// pyfltr: allow-comment 自ホストを先頭にし、遠隔のホストは取得が終わった順でなく設定順にする。
+export function orderedHosts(remote, local = "") {
+  const hosts = Array.isArray(remote) ? remote.filter(name => typeof name === "string" && name) : [];
+  return [...new Set([local, ...hosts])];
+}
+
 export function attachScrollEdges(scroller, toolbar, observed, options = {}) {
   const activeScroller = () => options.scrollTarget?.() ?? scroller;
   const group = document.createElement("span");
   group.className = "scroll-edges";
-  group.hidden = true;
   const move = (label, bottom) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -790,6 +795,7 @@ export function attachScrollEdges(scroller, toolbar, observed, options = {}) {
       button.append(svg);
     } else button.textContent = label;
     button.addEventListener("click", () => {
+      if (button.getAttribute("aria-disabled") === "true") return;
       if (bottom) options.beforeEnd?.();
       const target = activeScroller();
       target.scrollTop = bottom ? target.scrollHeight : 0;
@@ -801,14 +807,15 @@ export function attachScrollEdges(scroller, toolbar, observed, options = {}) {
   toolbar.append(group);
   const update = () => {
     const target = activeScroller();
-    group.hidden = !target.clientHeight ||
-      !(options.hasMore?.() || target.scrollHeight > target.clientHeight + 1);
+    const disabled = !target.clientHeight || !(options.hasMore?.() || target.scrollHeight > target.clientHeight + 1);
+    for (const button of group.children) button.setAttribute("aria-disabled", String(disabled));
   };
   const resize = new ResizeObserver(update);
   resize.observe(scroller);
   resize.observe(observed);
   const mutation = new MutationObserver(update);
   mutation.observe(observed, {childList: true, subtree: true, characterData: true});
+  update();
   return update;
 }
 

@@ -1,5 +1,5 @@
 ---
-verified-digest: 1863e8c2c052a39178e24756ba3bbba3266eacd91f4bb470f428b5e09b40ead5
+verified-digest: 232e2daeda81d574f42335b037f1dbaafc3c8182a72aa22c69bf73cd230a4d54
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -51,6 +51,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 | 送信 | 受理、失敗、時間切れ、配送の失敗の確定 | `Operations.send` |
 | 起こし | 受理、確定未配送（同じ宛先へ再試行する失敗または後任へ交代する拒否）、応答喪失（受理した場合と受理が分からない場合） | `Operations.send_wake` |
 | 配送の照会 | 宛先と配送IDが一致する受理、その組の未確定と照会不能 | `Operations.wake_status` |
+| 失敗のUWI | 保存・終了の成功と失敗 | `Operations.open_failure`・`Operations.close_failure` |
 | 前任の解放 | 解放済み、前任が実行中か書き込みが残り未解放 | `Operations.release_predecessor` |
 
 - 範囲は、点検の回数と、出来事と成功以外の結果を合わせた数の上限で決める。
@@ -134,6 +135,15 @@ UWIの経路は前提のとおり列挙の外のため、この4回はUWIの変�
 UWIの回答の配送（次のturnの区切りで1回、追送に載せない、期限判定に数えない、後任・保存の失敗・再起動）は`supervisor_uwi_test.py`と`supervisor_uwi_pull_test.py`が直接確かめる。
 この網羅検査は定期の起こしの期限と再通知の間隔そのものは確かめない。
 それらは`supervisor_delivery_test.py`と`supervisor_audit_test.py`の定期の試験が直接確かめる。
+
+2026年12月12日、失敗の伝言と不在時のUWIを追加した後、Linuxで全範囲（6件、697秒）を実行し、性質1〜11に違反はなかった。
+点検は従量課金なし・ありの順に次の回数を実行した。
+
+- `short`: 2,297回・2,285回
+- `wide`: 162,276回・161,764回
+- `deep`: 566,739回・566,523回
+
+実際の保存・応答喪失と復旧時の終了は`failure_questions_test.py`で確かめる。
 
 下表は`2934b60d29`の1回の実行の値である（左が従量課金なし、右があり）。
 

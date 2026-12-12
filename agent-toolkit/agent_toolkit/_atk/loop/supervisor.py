@@ -149,6 +149,8 @@ class Supervisor(Inbox):
         """
         try:
             outcome = self._step(now, distribution)
+            self._failure_ended(STEP)
+            self._reconcile_failure_questions(now)
         except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught  # 常駐を終えないため
             traceback.print_exc()
             self.state = load(self.directory)
@@ -161,7 +163,6 @@ class Supervisor(Inbox):
                 hint=f"{LOGS_COMMAND}（前景起動では起動元の端末）で例外の内容を確かめる",
             )
             return "stop" if self._take_stop() else "continue"
-        self._failure_ended(STEP)
         return outcome
 
     def retries_at_check_interval(self) -> bool:

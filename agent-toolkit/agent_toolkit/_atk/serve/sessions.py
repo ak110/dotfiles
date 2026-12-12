@@ -335,9 +335,11 @@ async def host_status(context: SessionsContext) -> dict[str, str]:
 
 def start_remote_clients(context: SessionsContext) -> None:
     for host in context.remote_hosts:
+        if host in context.state.clients:
+            continue
         client = RemoteSessionClient(host, context.state)
         context.state.clients[host] = client
-        context.state.tasks.append(asyncio.create_task(client.run()))
+        context.state.tasks.append(asyncio.create_task(client.run(), name=host))
 
 
 async def stop_remote_clients(context: SessionsContext) -> None:
@@ -347,6 +349,7 @@ async def stop_remote_clients(context: SessionsContext) -> None:
         with contextlib.suppress(asyncio.CancelledError):
             await task
     context.state.tasks.clear()
+    context.state.clients.clear()
 
 
 __all__ = [

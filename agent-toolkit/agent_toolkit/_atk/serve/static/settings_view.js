@@ -419,6 +419,13 @@ export function createSettingsView({content, navigation, actions}) {
     renderHostFailures();
     renderPaths();
     for (const host of state.names) renderTemporary(host);
+    let previous = null;
+    for (const host of state.names) {
+      const block = temporaries.get(host);
+      if (!block) continue;
+      if (previous && previous.nextElementSibling !== block) previous.after(block);
+      previous = block;
+    }
     for (const [host, block] of temporaries) if (!state.names.includes(host)) {
       block.remove();
       temporaries.delete(host);

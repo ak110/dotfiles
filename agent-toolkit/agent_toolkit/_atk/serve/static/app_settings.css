@@ -75,6 +75,7 @@
   overflow-wrap: anywhere;
 }
 #settings-content details[open] > summary > .settings-account-badge { display: none; }
+#settings-content .settings-draft-state[hidden] { display: block; visibility: hidden; }
 #settings-content .settings-draft-state {
   flex: none;
   inline-size: .5rem;
