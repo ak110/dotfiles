@@ -1,0 +1,597 @@
+"""最終化したレーンを公開前に照合する公開CLIの通し試験。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import pathlib
+import subprocess
+import sys
+from typing import Any
+
+import pytest
+
+from agent_toolkit._atk import lane_report
+from agent_toolkit._testing import git_repository, wi_entry_files
+from agent_toolkit._testing.lane_support import allow_lanes
+from agent_toolkit._testing.process_flow_support import _add_awi as _add_awi
+from agent_toolkit._testing.process_flow_support import _adopt as _adopt
+from agent_toolkit._testing.process_flow_support import _advance_target as _advance_target
+from agent_toolkit._testing.process_flow_support import _Flow as _Flow
+from agent_toolkit._testing.process_flow_support import _flow as _flow
+from agent_toolkit._testing.process_flow_support import _implement as _implement
+from agent_toolkit._testing.process_flow_support import _integrate as _integrate
+from agent_toolkit._testing.process_flow_support import _manifest as _manifest
+from agent_toolkit._testing.process_flow_support import _state as _state
+
+# 実Gitとprivate-notesの送信、統合の子プロセスを段ごとに動かすため、既定の10秒では-n 2の並列で足りない。  pyfltr: allow-comment
+pytestmark = pytest.mark.timeout(120)
+
+
+@pytest.mark.cpu_limit(3.0, reason="実Gitで部分統合し、同じ候補の読み取り専用検査を正負で対照する。")
+def test_publication_checks_partial_lane_without_selection(flow: _Flow) -> None:
+    prior, transitive, first, pending = (_add_awi(flow, title) for title in ("先行", "間接の先行", "今回", "未処置"))
+    flow.ok("wi", "set-dependencies", prior, "--add", transitive, "--target-repo", str(flow.repo))
+    flow.ok("wi", "set-dependencies", first, "--add", prior, "--target-repo", str(flow.repo))
+    repo = str(flow.repo)
+    external = "20261210-000000-001.md"
+    external_entry = wi_entry_files.entry_path(flow.notes, external, state="inbox")
+    external_entry.write_text(
+        "---\ntype: awi\nstate: inbox\ntarget_repo: github.com/test/other\n---\n# 先行の反映\n",
+        encoding="utf-8",
+    )
+    no_code = _add_awi(flow, "差分なしの先行")
+    for dependency in (external, no_code):
+        flow.ok("wi", "set-dependencies", first, "--add", dependency, "--target-repo", repo)
+    published = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    commits = {}
+    for wi in (transitive, prior):
+        git_repository.run_git(flow.repo, "commit", "--allow-empty", "-m", f"feat: 先行\n\nWI: {wi}")
+        commits[wi] = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+    lane = json.loads(
+        flow.ok(
+            "lane",
+            "create",
+            "--repo",
+            repo,
+            "--base-branch",
+            "main",
+            "--lane",
+            f"lane-{pathlib.Path(first).stem}",
+            "--wi",
+            first,
+            "--wi",
+            pending,
+        )
+    )
+    assert lane["selection_file"] is None
+    flow.ok("wi", "start-processing", first, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    head = _implement(flow, lane, first)
+    manifest = _manifest(
+        flow,
+        [{"name": first, "commands": [_adopt(flow, first, head)]}, {"name": pending, "commands": []}],
+        processed_wis=[first],
+    )
+    code, result, error = _integrate(flow, lane, head, manifest)
+    assert code == 0 and result["phase"] == "finalized", error
+    assert _state(flow, pending) == "inbox"
+    owner = pathlib.Path(lane["record_path"])
+    before = owner.read_bytes()
+
+    def check(candidate: str, *names: str) -> tuple[int, str, str]:
+        return _check_publication(
+            flow, base, candidate, "--record", str(owner), *[arg for name in names for arg in ("--wi", name)]
+        )
+
+    code, _, error = check(head, first)
+    assert code == 1 and prior in error
+    for wi in (prior, transitive):
+        flow.ok("wi", "start-processing", wi, "--target-repo", repo)
+        flow.ok("wi", "adopt", wi, "--commit", commits[wi], "--target-repo", str(flow.repo))
+        flow.ok("wi", "commit")
+        if wi == prior:
+            code, _, error = check(head, first)
+            assert code == 1 and transitive in error
+    code, _, error = check(head, first)
+    assert code == 1 and external in error
+    flow.ok("wi", "start-processing", external, "--target-repo", "github.com/test/other")
+    flow.ok("wi", "adopt", external, "--target-repo", "github.com/test/other", "--note", "別リポジトリで反映済み")
+    flow.ok("wi", "commit")
+    code, _, error = check(head, first)
+    assert code == 1 and no_code in error
+    flow.ok("wi", "start-processing", no_code, "--target-repo", repo)
+    flow.ok("wi", "adopt", no_code, "--target-repo", repo, "--note", "既存の結果で充足した")
+    flow.ok("wi", "commit")
+    code, out, error = check(head, first)
+    assert code == 0, error
+    assert json.loads(out)["candidate"] == head and json.loads(out)["wis"] == [first]
+    assert owner.read_bytes() == before
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", published)
+    code, _, error = check(head, first)
+    assert code == 1 and "公開先の基点" in error
+    code, _, error = _check_publication(flow, published, head, "--record", str(owner), "--wi", first)
+    assert code == 1 and "実送信範囲に最終化を証明できないcommit" in error and commits[prior] in error
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+    assert check(head, first, pending)[0] == 1
+    assert check(base, first)[0] == 1
+    git_repository.run_git(flow.repo, "commit", "--allow-empty", "-m", "他レーンの統合")
+    code, _, error = check(head, first)
+    assert code == 1 and "先端" in error
+
+
+def _check_publication(flow: _Flow, base: str, candidate: str, *args: str) -> tuple[int, str, str]:
+    return flow.atk(*_publication_args(flow, base, candidate, *args))
+
+
+def _publication_args(flow: _Flow, base: str, candidate: str, *args: str) -> tuple[str, ...]:
+    return (
+        "run-script",
+        "check-lane-publication",
+        "--",
+        "--work-dir",
+        str(flow.repo),
+        "--branch",
+        "main",
+        "--repository",
+        "github.com/test/repo",
+        "--base",
+        base,
+        "--candidate",
+        candidate,
+        *args,
+    )
+
+
+@pytest.mark.cpu_limit(3.0, reason="同じ2レーンの送信前後で、実送信に対応する所有登録の過不足を対照する。")
+def test_publication_requires_exactly_the_records_for_the_outgoing_range(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    allow_lanes(monkeypatch, 2)
+    repo = str(flow.repo)
+    base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    first, second = (_add_awi(flow, title) for title in ("先に統合", "後で統合"))
+    heads = []
+    groups = []
+    for wi in (first, second):
+        record = json.loads(
+            flow.ok(
+                "lane", "create", "--repo", repo, "--base-branch", "main", "--lane", f"lane-{pathlib.Path(wi).stem}", "--wi", wi
+            )
+        )
+        flow.ok("wi", "start-processing", wi, "--target-repo", repo)
+        flow.ok("wi", "commit")
+        head = _implement(flow, record, wi)
+        manifest = _manifest(flow, [{"name": wi, "commands": [_adopt(flow, wi, head)]}])
+        code, result, error = _integrate(flow, record, head, manifest)
+        assert code == 0 and result["phase"] == "finalized", error
+        heads.append(head)
+        groups.append(("--record", record["record_path"], "--wi", wi))
+
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+    code, _, error = _check_publication(flow, base, heads[1], *groups[1])
+    assert code == 1 and "実送信範囲に最終化を証明できないcommit" in error and heads[0] in error
+    code, out, error = _check_publication(flow, base, heads[1], *groups[0], *groups[1])
+    assert code == 0, error
+    assert json.loads(out)["wis"] == [first, second]
+
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", heads[0])
+    code, out, error = _check_publication(flow, heads[0], heads[1], *groups[1])
+    assert code == 0, error
+    assert json.loads(out)["wis"] == [second]
+    code, _, error = _check_publication(flow, heads[0], heads[1], *groups[0], *groups[1])
+    assert code == 1 and "実送信範囲に当回の変更がない" in error and first in error
+
+    fetch_url = git_repository.git_output(flow.repo, "remote", "get-url", "origin")
+    git_repository.run_git(flow.repo, "remote", "set-url", "--push", "origin", "https://github.com/test/push-only.git")
+    code, _, error = _check_publication(flow, heads[0], heads[1], *groups[1])
+    assert code == 1 and "取得先と送信先が同じ公開先ではない" in error
+    git_repository.run_git(flow.repo, "remote", "set-url", "--push", "origin", fetch_url)
+    git_repository.run_git(flow.repo, "config", "--unset-all", "remote.origin.fetch")
+    git_repository.run_git(flow.repo, "config", "--add", "remote.origin.fetch", "+refs/heads/other:refs/remotes/origin/main")
+    code, _, error = _check_publication(flow, heads[0], heads[1], *groups[1])
+    assert code == 1 and "同名branch" in error
+
+
+@pytest.mark.cpu_limit(3.0, reason="集約候補のfast-forwardと代表以外のマージなし最終化を実Gitで対照する。")
+def test_publication_checks_finalized_aggregate(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    allow_lanes(monkeypatch, 2)
+    first, second = (_add_awi(flow, title) for title in ("代表", "合成する変更"))
+    repo = str(flow.repo)
+    base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+    records = []
+    for wi in (first, second):
+        record = json.loads(
+            flow.ok(
+                "lane", "create", "--repo", repo, "--base-branch", "main", "--lane", f"lane-{pathlib.Path(wi).stem}", "--wi", wi
+            )
+        )
+        records.append(record)
+        flow.ok("wi", "start-processing", wi, "--target-repo", repo)
+    first_head = _implement(flow, records[0], first)
+    second_head = _implement(flow, records[1], second)
+    worktree = pathlib.Path(records[0]["worktree"])
+    git_repository.run_git(worktree, "merge", "--no-ff", "-m", "レーンを集約", second_head)
+    candidate = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    flow.ok("wi", "commit")
+    manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, first_head)]}])
+    code, result, error = _integrate(flow, records[0], candidate, manifest)
+    assert code == 0 and result["phase"] == "finalized", error
+
+    def check(*pairs: tuple[str, str]) -> tuple[int, str, str]:
+        return _check_publication(flow, base, candidate, *[arg for rec, wi in pairs for arg in ("--record", rec, "--wi", wi)])
+
+    primary = (records[0]["record_path"], first)
+    secondary = (records[1]["record_path"], second)
+    assert check(primary)[0] == 1
+    assert check(primary, secondary)[0] == 1
+    manifest = _manifest(flow, [{"name": second, "commands": [_adopt(flow, second, second_head)]}])
+    code, result, error = _integrate(flow, records[1], second_head, manifest, "--no-merge")
+    assert code == 0 and result["phase"] == "finalized", error
+    code, out, error = check(primary, secondary)
+    assert code == 0, error
+    assert json.loads(out)["candidate"] == candidate and json.loads(out)["wis"] == [first, second]
+
+
+def _publication_lane(flow: _Flow, first: str, *other: str) -> dict[str, Any]:
+    return json.loads(
+        flow.ok(
+            "lane",
+            "create",
+            "--repo",
+            str(flow.repo),
+            "--base-branch",
+            "main",
+            "--lane",
+            f"lane-{pathlib.Path(first).stem}",
+            *[arg for wi in (first, *other) for arg in ("--wi", wi)],
+        )
+    )
+
+
+def _observation_resume(flow: _Flow, wi: str, commit: str, *, mode: str = "反映後の観測だけが残る") -> None:
+    draft = flow.tmp / "resume.md"
+    draft.write_text(
+        f"## 反映後の観測の再開記録\n\n- 再開区分: {mode}\n- 実装commit: {commit}\n- 確認期限: 2099-01-01T00:00:00+09:00\n",
+        encoding="utf-8",
+    )
+    flow.ok("wi", "edit", wi, "--append", "--body-file", str(draft), "--target-repo", str(flow.repo))
+    flow.ok("wi", "commit")
+
+
+def _integrated_report(
+    flow: _Flow, owner: pathlib.Path, lane: str, head: str, deferred: str, commit: str, *others: tuple[str, str]
+) -> pathlib.Path:
+    payload = {
+        "lane_id": lane,
+        "phase": "integrated",
+        "head": head,
+        "integrated_head": head,
+        "summary": "観測の再開を残す",
+        "outcome": {
+            "plans": [],
+            "adopted": [],
+            "rejected": [],
+            "deferred": [{"awi": name, "commit": oid} for name, oid in ((deferred, commit), *others)],
+            "agent_docs": [],
+            "agent_docs_total": [],
+        },
+    }
+    path = flow.tmp / "integrated.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    output = flow.ok("lane", "report", "--record", str(owner), "--file", str(path))
+    return pathlib.Path(json.loads(output)["report"])
+
+
+@pytest.mark.parametrize("mixed", [False, True], ids=["deferred-only", "mixed"])
+@pytest.mark.cpu_limit(4.0, reason="正規CLIで延期の統合と報告、次の通常統合、公開前照合までを対照する。")
+def test_publication_checks_deferred_adopt_without_selection(flow: _Flow, monkeypatch: pytest.MonkeyPatch, mixed: bool) -> None:
+    allow_lanes(monkeypatch, 2)
+    repo = str(flow.repo)
+    deferred, regular, idle, correction = (_add_awi(flow, title) for title in ("延期", "採用", "未処置", "後続の修正"))
+    lane = _publication_lane(flow, deferred, regular, idle)
+    for wi in (deferred, regular) if mixed else (deferred,):
+        flow.ok("wi", "start-processing", wi, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    reviewed = _implement(flow, lane, deferred)
+    processed = []
+    if mixed:
+        reviewed = _implement(flow, lane, regular)
+        processed = [_adopt(flow, regular, reviewed)]
+    _advance_target(flow)
+    base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+    manifest = _manifest(
+        flow,
+        [{"name": deferred, "commands": []}, {"name": regular, "commands": processed}, {"name": idle, "commands": []}],
+        processed_wis=[regular] if mixed else [],
+    )
+    owner = pathlib.Path(lane["record_path"])
+    names = [regular, deferred] if mixed else [deferred]
+    args = ("--record", str(owner), *[arg for name in names for arg in ("--wi", name)])
+    assert _check_publication(flow, base, reviewed, *args)[0] == 1
+    code, integrated, err = _integrate(flow, lane, reviewed, manifest)
+    assert code == 0 and integrated["phase"] == "finalized", err
+    head = integrated["integrated_head"]
+    assert reviewed != head
+    assert not git_repository.git_output(flow.repo, "show", "-s", "--format=%(trailers:key=WI,valueonly)", head)
+    code, out, err = _check_publication(flow, base, head, *args)
+    assert code == 1 and not out and "当回の統合報告と対象AWIの最新の観測再開記録" in err
+    assert "選定原本のある割当はpick-wi-check" in err
+    _observation_resume(flow, deferred, head)
+    report = _integrated_report(flow, owner, lane["lane"], head, deferred, head)
+
+    paths = (owner, report, wi_entry_files.entry_path(flow.notes, deferred, state="processing"))
+    snapshot = [path.read_bytes() for path in paths]
+    notes = git_repository.git_output(flow.notes, "show-ref")
+    refs = git_repository.git_output(flow.repo, "show-ref")
+    code, out, err = _check_publication(flow, base, head, *args)
+    assert code == 0, err
+    assert json.loads(out)["wis"] == names and json.loads(out)["candidate"] == head
+    assert [path.read_bytes() for path in paths] == snapshot
+    assert git_repository.git_output(flow.notes, "show-ref") == notes
+    assert git_repository.git_output(flow.repo, "show-ref") == refs
+    assert _check_publication(flow, base, head, *args, "--wi", idle)[0] == 1
+
+    if mixed:
+        return
+
+    later = _publication_lane(flow, correction)
+    flow.ok("wi", "start-processing", correction, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    candidate = _implement(flow, later, correction)
+    manifest = _manifest(flow, [{"name": correction, "commands": [_adopt(flow, correction, candidate)]}])
+    code, integrated, err = _integrate(flow, later, candidate, manifest)
+    assert code == 0 and integrated["phase"] == "finalized", err
+    later_args = ("--record", later["record_path"], "--wi", correction)
+    assert _check_publication(flow, base, candidate, *later_args)[0] == 1
+    argv = _publication_args(flow, base, candidate, *args, *later_args)
+    launcher = pathlib.Path(__file__).parents[1] / "atk.py"
+    run = subprocess.run([sys.executable, str(launcher), *argv], capture_output=True, text=True, check=False)
+    assert run.returncode == 0, run.stderr
+    assert json.loads(run.stdout)["wis"] == [deferred, correction]
+    assert json.loads(run.stdout)["candidate"] == candidate
+    assert [path.read_bytes() for path in paths] == snapshot
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", head)
+    code, out, err = _check_publication(flow, head, candidate, *args, *later_args)
+    assert code == 1 and not out and "実送信範囲に当回の変更がない" in err
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+
+    saved = json.loads(snapshot[0])
+    data = json.loads(snapshot[1])
+    for path, bad, expected in (
+        (owner, {**saved, "integration": {**saved["integration"], "phase": "verified"}}, "最終化されていない"),
+        (owner, {**saved, "integration": {**saved["integration"], "integrated_head": candidate}}, "公開対象"),
+        (owner, {**saved, "wis": [idle]}, "帰属しない"),
+        (report, {**data, "lane_id": later["lane"]}, "統合報告"),
+        (report, {**data, "integrated_head": candidate}, "公開対象"),
+        (report, {**data, "outcome": {**data["outcome"], "deferred": [{"awi": deferred, "commit": candidate}]}}, "帰属しない"),
+    ):
+        original = path.read_bytes()
+        path.write_text(json.dumps(bad), encoding="utf-8")
+        code, out, err = _check_publication(flow, base, candidate, *args, *later_args)
+        assert code == 1 and not out and expected in err, (expected, err)
+        path.write_bytes(original)
+
+    def change_report(value: lane_report.LaneReport) -> list[str]:
+        report.write_text(json.dumps({**data, "summary": "更新"}), encoding="utf-8")
+        return original_fields(value)
+
+    def change_notes(value: lane_report.LaneReport) -> list[str]:
+        git_repository.run_git(flow.notes, "commit", "--allow-empty", "-m", "照合中にnotesを進める")
+        return original_fields(value)
+
+    original_fields = lane_report.field_problems
+    for change, diagnostic in ((change_report, "統合報告が変わった"), (change_notes, "private-notesの先端が変わった")):
+        with monkeypatch.context() as patch:
+            patch.setattr(lane_report, "field_problems", change)
+            code, out, err = _check_publication(flow, base, candidate, *args, *later_args)
+            assert code == 1 and not out and diagnostic in err
+            assert "記録やrefが変わったら入力を取り直す" in err
+        report.write_bytes(snapshot[1])
+    flow.ok("wi", "commit")
+
+    for replacement in ("a" * 40, candidate):
+        _observation_resume(flow, deferred, replacement)
+        code, out, err = _check_publication(flow, base, candidate, *args, *later_args)
+        assert code == 1 and not out and "最新の観測再開記録" in err
+    _observation_resume(flow, deferred, head, mode="再実装へ戻す")
+    code, out, err = _check_publication(flow, base, candidate, *args, *later_args)
+    assert code == 1 and not out and "最新の観測再開記録" in err
+    _observation_resume(flow, deferred, head)
+    flow.ok("wi", "adopt", deferred, "--commit", head, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    code, out, err = _check_publication(flow, base, candidate, *args, *later_args)
+    assert code == 1 and not out and "最新の観測再開記録" in err
+
+
+@pytest.mark.parametrize("extra", ["", "unknown", "missing", "mixed"])
+@pytest.mark.cpu_limit(4.0, reason="採用・公開済みの同じAWIを再統合し、修正単独と通常の統合を重ねた候補を照合する。")
+def test_publication_checks_ci_fix(flow: _Flow, monkeypatch: pytest.MonkeyPatch, extra: str) -> None:
+    allow_lanes(monkeypatch, 2)
+    wi, idle, later = (_add_awi(flow, title) for title in ("既採用", "未処置", "次の通常処置"))
+    lane = _publication_lane(flow, wi, idle)
+    flow.ok("wi", "start-processing", wi, "--target-repo", str(flow.repo))
+    flow.ok("wi", "commit")
+    base = _implement(flow, lane, wi)
+    rows = [{"name": wi, "commands": []}, {"name": idle, "commands": []}]
+    initial = [{"name": wi, "commands": [_adopt(flow, wi, base)]}, rows[1]]
+    code, result, err = _integrate(flow, lane, base, _manifest(flow, initial, processed_wis=[wi]))
+    assert code == 0 and result["phase"] == "finalized", err
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+    work = pathlib.Path(lane["worktree"])
+    if extra in {"missing", "mixed"}:
+        git_repository.run_git(work, "commit", "--allow-empty", "-m", "fix: 出所不明")
+    if extra != "missing":
+        name = "20261201-000000-099.md" if extra == "unknown" else wi
+        git_repository.run_git(work, "commit", "--allow-empty", "-m", f"fix: CI修正\n\nWI: {name}")
+    head = git_repository.git_output(work, "rev-parse", "HEAD")
+    manifest = _manifest(flow, rows, processed_wis=[])
+    code, result, err = _integrate(flow, lane, head, manifest, "--restart-review")
+    assert code == 0 and result["phase"] == "finalized", err
+    owner = pathlib.Path(lane["record_path"])
+    args = ("--record", str(owner), "--wi", wi)
+    paths = (owner, wi_entry_files.entry_path(flow.notes, wi, state="adopted"))
+    snapshot = [path.read_bytes() for path in paths]
+    refs = [git_repository.git_output(repo, "show-ref") for repo in (flow.repo, flow.notes)]
+    code, out, err = _check_publication(flow, base, head, *args)
+    assert [path.read_bytes() for path in paths] == snapshot
+    assert [git_repository.git_output(repo, "show-ref") for repo in (flow.repo, flow.notes)] == refs
+    if extra:
+        assert code == 1 and not out, (out, err)
+        return
+    assert code == 0, err
+    data = json.loads(out)
+    assert (data["base"], data["candidate"], data["wis"]) == (base, head, [wi])
+    saved = json.loads(snapshot[0])
+    state = saved["integration"]
+    inputs = state["input"]
+    incomplete = {**inputs, "manifest": {**inputs["manifest"], "wis": rows[1:]}}
+    for change in (
+        {"wis": [idle]},
+        {"integration": {**state, "input": incomplete}},
+        {"integration": {**state, "phase": "verified"}},
+        {"integration": {**state, "input": {**inputs, "branch": "other"}}},
+    ):
+        owner.write_text(json.dumps({**saved, **change}), encoding="utf-8")
+        code, out, err = _check_publication(flow, base, head, *args)
+        assert code == 1 and not out, (out, err)
+    owner.write_bytes(snapshot[0])
+
+    second = _publication_lane(flow, later)
+    flow.ok("wi", "start-processing", later, "--target-repo", str(flow.repo))
+    flow.ok("wi", "commit")
+    candidate = _implement(flow, second, later)
+    manifest = _manifest(flow, [{"name": later, "commands": [_adopt(flow, later, candidate)]}])
+    code, result, err = _integrate(flow, second, candidate, manifest)
+    assert code == 0 and result["phase"] == "finalized", err
+    both = (*args, "--record", second["record_path"], "--wi", later)
+    launcher = pathlib.Path(__file__).parents[1] / "atk.py"
+    argv = _publication_args(flow, base, candidate, *both)
+    run = subprocess.run([sys.executable, str(launcher), *argv], capture_output=True, text=True, check=False)
+    assert run.returncode == 0, run.stderr
+    data = json.loads(run.stdout)
+    assert (data["base"], data["candidate"], data["wis"]) == (base, candidate, [wi, later])
+    assert [path.read_bytes() for path in paths] == snapshot
+    original = snapshot[1].decode()
+    missing = "20261201-000000-099.md"
+    paths[1].write_text(original.replace("state: adopted", f"state: adopted\ndepends_on: [{missing}]"), encoding="utf-8")
+    git_repository.run_git(flow.notes, "commit", "-am", "先行欠落の対照")
+    code, out, err = _check_publication(flow, base, candidate, *both)
+    assert code == 1 and not out and missing in err, err
+    line = next(line for line in original.splitlines() if line.startswith("- 対応commit: "))
+    for replacement in ("", f"- 対応commit: {head}", f"{line}\n- 対応commit: {candidate}"):
+        paths[1].write_text(original.replace(line, replacement), encoding="utf-8")
+        git_repository.run_git(flow.notes, "commit", "-am", "採用記録の対照")
+        code, out, err = _check_publication(flow, base, candidate, *both)
+        assert code == 1 and not out, (out, err)
+
+
+def _pin(path: pathlib.Path) -> str:
+    return f"{hashlib.sha256(path.read_bytes()).hexdigest()}:{path}"
+
+
+@pytest.mark.cpu_limit(5.0, reason="前便の延期とCI修正の再統合を公開CLIで作り、証拠の差し替えと後続の統合を照合する。")
+def test_publication_checks_deferred_ci_fix(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+    allow_lanes(monkeypatch, 2)
+    prior, wi, later = (_add_awi(flow, title) for title in ("prior", "fix", "later"))
+    repo = str(flow.repo)
+    flow.ok("wi", "set-dependencies", wi, "--add", prior, "--target-repo", repo)
+    lane = _publication_lane(flow, prior, wi)
+    for name in (prior, wi):
+        flow.ok("wi", "start-processing", name, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    first = _implement(flow, lane, prior)
+    base = _implement(flow, lane, wi)
+    rows = [{"name": name, "commands": []} for name in (prior, wi)]
+    code, _, err = _integrate(flow, lane, base, _manifest(flow, rows, processed_wis=[]))
+    assert code == 0, err
+    owner = pathlib.Path(lane["record_path"])
+    _observation_resume(flow, prior, first)
+    _observation_resume(flow, wi, base)
+    report = _integrated_report(flow, owner, lane["lane"], base, wi, base, (prior, first))
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+    work = pathlib.Path(lane["worktree"])
+    (work / "src/fix.py").write_text("VALUE = 2\n", encoding="utf-8")
+    git_repository.commit_all(work, "fix: 観測待ちのCI修正")
+    head = git_repository.git_output(work, "rev-parse", "HEAD")
+    code, _, err = _integrate(flow, lane, head, _manifest(flow, rows, processed_wis=[]), "--restart-review")
+    assert code == 0, err
+
+    def source(filename: str, text: str) -> str:
+        path = flow.tmp / filename
+        path.write_text(text, encoding="utf-8")
+        return _pin(path)
+
+    fix = {"commit": head, "cause": base, "jobs": ["112"], "clause": "条項1", "wis": [wi]}
+    run = {"headSha": base, "headBranch": "main", "status": "completed", "conclusion": "failure"}
+    jobs_by_id = {112: "test", 113: "test-app (1/2)", 114: "test-app (2/2)"}
+    failed = [{"databaseId": n, "name": name, "conclusion": "failure"} for n, name in jobs_by_id.items()]
+    proof = {
+        "run_result": source("run.json", json.dumps({**run, "jobs": failed})),
+        "lane": lane["lane"],
+        "repository": "github.com/test/repo",
+        "ref": "refs/heads/main",
+        "base": base,
+        "head": head,
+        "run": "111",
+        "remote": source("remote", f"{base}\trefs/heads/main"),
+        "prior": _pin(report),
+        "analysis": source("analysis", f"原因分析結果: {base} run 111 job 112 113 114 failure 原因{base}\n修正認可根拠: {wi}"),
+        "contract": source("contract", f"## 条項1\n\n- 出典: CI記録 111 job 112、{wi}\n"),
+        "review": source(
+            "review",
+            f"状態: completed\nレビュー開始時点: {base}\nレビューHEAD: {head}\n未解決の指摘数: 0\n"
+            "条項1: 達成 — 根拠: src/fix.py:1",
+        ),
+        "fixes": [fix],
+    }
+    args = ("--record", str(owner), "--wi", wi)
+    assert _check_publication(flow, base, head, *args)[0] == 1
+    for change in (
+        {"fixes": []},
+        {"fixes": [{**fix, "jobs": ["111"]}]},
+        {"fixes": [{**fix, "jobs": ["112", "113"]}]},
+        {"fixes": [{**fix, "wis": [prior]}]},
+        {"fixes": [{**fix, "commit": first}]},
+        {"head": base},
+        {"base": first},
+        {"analysis": proof["contract"]},
+        {"review": proof["analysis"]},
+    ):
+        bad = source("proof.json", json.dumps({**proof, **change}))
+        code, out, err = _check_publication(flow, base, head, *args, "--ci-fix", bad)
+        assert code == 1 and not out, err
+    grouped = {**proof, "contract": source("group", f"## 条項1\n- 出典: CI記録 111 app各分割、{wi}")}
+    for jobs in (["111"], ["112"], ["113"], ["113", "114"]):
+        evidence = source("group.json", json.dumps({**grouped, "fixes": [{**fix, "jobs": jobs}]}))
+        code, out, err = _check_publication(flow, base, head, *args, "--ci-fix", evidence)
+        assert code == (0 if len(jobs) == 2 else 1), (out, err)
+    args = (*args, "--ci-fix", source("proof.json", json.dumps(proof)))
+    paths = [owner, report, *(wi_entry_files.entry_path(flow.notes, name, state="processing") for name in (prior, wi))]
+    snapshot = [p.read_bytes() for p in paths]
+    refs = [git_repository.git_output(tree, "show-ref") for tree in (flow.repo, flow.notes)]
+    code, out, err = _check_publication(flow, base, head, *args)
+    assert code == 0, err
+    data = json.loads(out)
+    assert (data["candidate"], data["wis"], data["prerequisites"]) == (head, [wi], [prior])
+    assert snapshot == [p.read_bytes() for p in paths]
+    assert refs == [git_repository.git_output(tree, "show-ref") for tree in (flow.repo, flow.notes)]
+    second = _publication_lane(flow, later)
+    flow.ok("wi", "start-processing", later, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    candidate = _implement(flow, second, later)
+    manifest = _manifest(flow, [{"name": later, "commands": [_adopt(flow, later, candidate)]}])
+    assert _integrate(flow, second, candidate, manifest)[0] == 0
+    assert _check_publication(flow, base, candidate, *args)[0] == 1
+    both = (*args, "--record", second["record_path"], "--wi", later)
+    code, out, err = _check_publication(flow, base, candidate, *both)
+    assert code == 0 and json.loads(out)["wis"] == [wi, later], err
+    for name, original in ((prior, first), (wi, base)):
+        _observation_resume(flow, name, candidate)
+        code, out, err = _check_publication(flow, base, candidate, *both)
+        assert code == 1 and not out and name in err, err
+        _observation_resume(flow, name, original)
+    _observation_resume(flow, wi, base, mode="再実装へ戻す")
+    assert _check_publication(flow, base, candidate, *both)[0] == 1
