@@ -291,6 +291,14 @@ class Ledger:
             for row in db.execute("SELECT state FROM wallet_entry WHERE wallet=? AND active=1", (_key(topology.wallet),))
         )
 
+    def current_policy(self, topology: Topology, week: datetime.date) -> Policy | None:
+        with usage_observation.allocation_database(self._root, write=False) as db:
+            if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='wallet_policy'").fetchone():
+                return None
+            authority = self._owner(db, topology)
+            record = _policy(db, _key(topology.wallet), week) if authority is not None else None
+            return record.policy if record is not None and record.generation == topology.generation else None
+
     def unsettled(self, topology: Topology) -> frozenset[Receipt] | None:
         with usage_observation.allocation_database(self._root, write=False) as db:
             if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='wallet_authority'").fetchone():

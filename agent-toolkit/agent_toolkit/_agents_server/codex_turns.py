@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import functools
 import logging
 import typing
 from typing import Any
@@ -22,8 +23,8 @@ from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.service_io import CodexResource
 from agent_toolkit._agents_server.state import SessionState
-from agent_toolkit._atk import codex_connection
-from agent_toolkit._common import connection_limit
+from agent_toolkit._atk import codex_connection, config_resolution
+from agent_toolkit._common import connection_limit, payg_spending
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
@@ -193,7 +194,31 @@ class CodexTurnsMixin:
         if reply is not None:
             params["clientUserMessageId"] = reply.correlation
 
+        payg_turn = (
+            await run_file_operation(
+                functools.partial(
+                    config_resolution.open_payg_turn,
+                    "codex",
+                    launch=session.session_id,
+                    turn=reply.correlation if reply is not None else f"turn-{session.turn_seq}",
+                    model=session.model,
+                    role=codex_connection.role_of(session.model_type),
+                    session_id=session.session_id,
+                )
+            )
+            if await run_file_operation(
+                functools.partial(
+                    codex_connection.provider_kind, provider, subscription_provider=session.codex_subscription_provider
+                )
+            )
+            == "payg"
+            else None
+        )
+        delivered = False
+
         def sent() -> None:
+            nonlocal delivered
+            delivered = True
             fast_mode = params.get("serviceTier") == "priority"
             if reply is None:
                 self._mark_turn_start_sent(session, fast_mode=fast_mode)
@@ -202,14 +227,24 @@ class CodexTurnsMixin:
                 session.fast_mode = fast_mode
 
         session.codex_start_requested = True
-        response = await _send_with_service_tier(
-            client,
-            "turn/start",
-            params,
-            decision,
-            provider=provider,
-            on_sent=sent,
-        )
+        try:
+            response = await _send_with_service_tier(
+                client,
+                "turn/start",
+                params,
+                decision,
+                provider=provider,
+                on_sent=sent,
+            )
+        except BaseException as error:
+            if payg_turn is not None:
+                if not delivered or not self._turn_start_response_is_ambiguous(session, error):
+                    payg_spending.default().end(payg_turn, "launch_failed")
+                else:
+                    session.begin_payg_turn(payg_turn)
+            raise
+        if payg_turn is not None:
+            session.begin_payg_turn(payg_turn)
         turn = response.get("turn")
         turn_id = turn.get("id") if isinstance(turn, dict) else None
         if not isinstance(turn_id, str) or not turn_id:

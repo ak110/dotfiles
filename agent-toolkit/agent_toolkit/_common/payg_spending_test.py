@@ -1,0 +1,330 @@
+from __future__ import annotations
+
+import datetime
+import json
+import os
+import pathlib
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from typing import cast
+
+import pytest
+
+from agent_toolkit._common import model_pricing, payg_budget, payg_spending, session_registry, state_paths
+
+_MONDAY = datetime.datetime(2026, 12, 7, tzinfo=payg_budget.JST)
+_NOW = _MONDAY + datetime.timedelta(days=2, hours=10)
+
+
+class _Clock:
+    def __init__(self, now: datetime.datetime = _NOW) -> None:
+        self.now = now
+
+    def __call__(self) -> datetime.datetime:
+        return self.now
+
+
+@pytest.fixture(name="clock")
+def _clock_fixture() -> _Clock:
+    return _Clock()
+
+
+@pytest.fixture(name="spending")
+def _spending_fixture(tmp_path: pathlib.Path, clock: _Clock, monkeypatch: pytest.MonkeyPatch) -> payg_spending.Spending:
+    state = tmp_path / "state"
+    monkeypatch.setattr(state_paths, "state_dir", lambda: state)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    return payg_spending.Spending(
+        tmp_path / "wallet",
+        "host-a",
+        clock=clock,
+        claude_home=tmp_path / "claude",
+        codex_home=tmp_path / "codex",
+        state_root=state,
+    )
+
+
+def _status(
+    engine: str = "claude", *, budget: float | None = 100.0, peers: float = 0.0, now: datetime.datetime = _NOW
+) -> payg_budget.PaygBudgetStatus:
+    return payg_budget.PaygBudgetStatus(
+        engine=engine,
+        raw="unlimited" if budget is None else str(budget),
+        budget_usd=budget,
+        unlimited=budget is None,
+        used_usd=peers,
+        own_used_usd=0.0 if peers else None,
+        week_start=payg_budget.week_start_jst(now),
+        allowed=budget is None or (budget > 0 and peers < budget),
+        account="shared",
+    )
+
+
+def _fixed_estimates(monkeypatch: pytest.MonkeyPatch, spending: payg_spending.Spending, amounts: dict[str, float]) -> None:
+    monkeypatch.setattr(spending, "estimate_usd", lambda _engine, model, _role: amounts.get(model or ""))
+
+
+def _open(
+    spending: payg_spending.Spending,
+    model: str,
+    launch: str,
+    *,
+    engine: str = "claude",
+    budget: float | None = 100.0,
+    peers: float = 0.0,
+    now: datetime.datetime = _NOW,
+) -> payg_spending.Turn:
+    status = _status(engine, budget=budget, peers=peers, now=now)
+    return spending.open(status, launch=launch, turn="1", model=model, role="delegate")
+
+
+def test_new_turn_fits_only_within_confirmed_unposted_and_estimate(
+    spending: payg_spending.Spending, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fixed_estimates(monkeypatch, spending, {"ten": 10.0, "eleven": 11.0})
+    _open(spending, "ten", "running", peers=80.0)
+    with pytest.raises(payg_spending.Refused):
+        _open(spending, "eleven", "too-large", peers=80.0)
+    _open(spending, "ten", "fits", peers=80.0)
+    assert spending.reserved_usd("claude", "shared") == 20.0
+    with pytest.raises(payg_spending.Refused):
+        _open(spending, "ten", "no-room", peers=80.0)
+
+
+def test_status_counts_unposted_estimates(spending: payg_spending.Spending, monkeypatch: pytest.MonkeyPatch) -> None:
+    _fixed_estimates(monkeypatch, spending, {"twenty": 20.0})
+    assert spending.with_reservations(_status(peers=80.0)).allowed
+    _open(spending, "twenty", "running", peers=80.0)
+    adjusted = spending.with_reservations(_status(peers=80.0))
+    assert adjusted.reserved_usd == 20.0
+    assert not adjusted.allowed
+
+
+def test_concurrent_requests_for_the_last_room_reserve_once(
+    spending: payg_spending.Spending, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fixed_estimates(monkeypatch, spending, {"five": 5.0})
+    _open(spending, "five", "warm-up", peers=90.0)
+    barrier = Barrier(2)
+
+    def request(launch: str) -> bool:
+        barrier.wait()
+        try:
+            _open(spending, "five", launch, peers=90.0)
+        except payg_spending.Refused:
+            return False
+        return True
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(request, ("terminal-1", "terminal-2")))
+    assert sorted(results) == [False, True]
+    assert spending.reserved_usd("claude", "shared") == 10.0
+
+
+def test_resend_of_an_active_request_reserves_once(spending: payg_spending.Spending, monkeypatch: pytest.MonkeyPatch) -> None:
+    _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
+    first = _open(spending, "ten", "session")
+    again = _open(spending, "ten", "session")
+    assert again.receipt == first.receipt
+    assert spending.reserved_usd("claude", "shared") == 10.0
+
+
+def test_launch_failure_releases_and_allows_a_new_attempt(
+    spending: payg_spending.Spending, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fixed_estimates(monkeypatch, spending, {"sixty": 60.0})
+    first = _open(spending, "sixty", "session")
+    with pytest.raises(payg_spending.Refused):
+        _open(spending, "sixty", "other")
+    spending.end(first, "launch_failed")
+    retry = _open(spending, "sixty", "session")
+    assert retry.receipt != first.receipt
+    assert spending.reserved_usd("claude", "shared") == 60.0
+
+
+def test_unknown_end_keeps_the_estimate_until_reported(
+    spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fixed_estimates(monkeypatch, spending, {"sixty": 60.0})
+    _open(spending, "sixty", "crashed")
+    clock.now = _MONDAY + datetime.timedelta(days=13)
+    with pytest.raises(payg_spending.Refused):
+        _open(spending, "sixty", "next-week", now=clock.now)
+    assert spending.reserved_usd("claude", "shared") == 60.0
+
+
+def test_unknown_estimate_is_refused_not_zero(spending: payg_spending.Spending) -> None:
+    with pytest.raises(payg_spending.Refused):
+        _open(spending, "vendor-unknown-model", "session")
+    assert spending.reserved_usd("claude", "shared") == 0.0
+
+
+@pytest.mark.parametrize(
+    ("engine", "model", "candidates"),
+    [
+        ("claude", "sonnet", ("claude-sonnet-4-5", "claude-sonnet-5-5")),
+        ("claude", "opus[1m]", ("claude-opus-4-5", "claude-opus-5-5")),
+        ("claude", None, ("claude-opus-4-5", "claude-mythos-5-1", "claude-haiku-5-5")),
+        ("codex", None, ("gpt-6-astra", "gpt-6-luna")),
+    ],
+)
+def test_alias_and_default_model_use_the_most_expensive_candidate(
+    spending: payg_spending.Spending, engine: str, model: str | None, candidates: tuple[str, ...]
+) -> None:
+    estimate = spending.estimate_usd(engine, model, "delegate")
+    prices = [model_pricing.response_price(name, payg_spending.ASSUMED_TURN_TOKENS) for name in candidates]
+    assert estimate is not None
+    assert estimate >= max(price for price in prices if price is not None)
+
+
+def test_estimate_uses_history_maximum_then_falls_back_to_pricing(
+    spending: payg_spending.Spending, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    priced = model_pricing.response_price("claude-opus-5-5", payg_spending.ASSUMED_TURN_TOKENS)
+    assert priced is not None
+    assert spending.estimate_usd("claude", "claude-opus-5-5", "delegate") == priced
+    actuals = iter((1.0, 4.0, 2.0))
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {_MONDAY.date(): next(actuals)})
+    for launch in ("a", "b", "c"):
+        turn = spending.open(_status(), launch=launch, turn="1", model="claude-opus-5-5", role="delegate", session_id=launch)
+        spending.end(turn, "finished")
+        spending.settle()
+    assert spending.estimate_usd("claude", "claude-opus-5-5", "delegate") == 4.0
+    assert spending.estimate_usd("claude", "claude-opus-5-5", "review") == priced
+
+
+def test_settled_overrun_stops_paid_starts_but_not_other_products(
+    spending: payg_spending.Spending, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *_args, **_kwargs: {_MONDAY.date(): 101.0})
+    turn = spending.open(_status(), launch="s", turn="1", model="ten", role="delegate", session_id="s")
+    spending.end(turn, "finished")
+    spending.settle()
+    assert spending.reserved_usd("claude", "shared") == 0.0
+    with pytest.raises(payg_spending.Refused):
+        _open(spending, "ten", "after-overrun")
+    _open(spending, "ten", "codex-session", engine="codex")
+    assert spending.reserved_usd("codex", "shared") == 10.0
+
+
+def test_budget_zero_refuses_and_releases_nothing_twice(
+    spending: payg_spending.Spending, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
+    _open(spending, "ten", "before-zero")
+    with pytest.raises(payg_spending.Refused):
+        _open(spending, "ten", "after-zero", budget=0.0)
+    assert spending.reserved_usd("claude", "shared") == 10.0
+
+
+def test_monday_boundary_counts_each_week_once(
+    spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fixed_estimates(monkeypatch, spending, {"forty": 40.0})
+    sunday = _MONDAY + datetime.timedelta(days=6, hours=23, minutes=50)
+    following = _MONDAY + datetime.timedelta(days=7)
+    clock.now = sunday
+    monkeypatch.setattr(
+        payg_budget,
+        "session_charges_usd",
+        lambda *_args, **_kwargs: {_MONDAY.date(): 30.0, following.date(): 30.0},
+    )
+    turn = spending.open(_status(now=sunday), launch="s", turn="1", model="forty", role="delegate", session_id="s")
+    clock.now = following + datetime.timedelta(minutes=10)
+    spending.end(turn, "finished")
+    spending.settle()
+    _open(spending, "forty", "monday-1", now=clock.now)
+    with pytest.raises(payg_spending.Refused):
+        _open(spending, "forty", "monday-2", now=clock.now)
+
+
+def test_session_charges_split_by_week_and_exclude_outside_window(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "claude" / "projects" / "work"
+    project.mkdir(parents=True)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    sunday = datetime.datetime(2026, 12, 13, 23, 59, tzinfo=payg_budget.JST)
+    monday = sunday + datetime.timedelta(minutes=2)
+    moments = (sunday - datetime.timedelta(hours=1), sunday, monday)
+    entries = [
+        {
+            "type": "assistant",
+            "timestamp": moment.isoformat(),
+            "message": {"id": f"m{index}", "model": "claude-opus-5-5", "usage": {"input_tokens": 1_000_000}},
+        }
+        for index, moment in enumerate(moments)
+    ]
+    (project / "session.jsonl").write_text("\n".join(map(json.dumps, entries)), encoding="utf-8")
+    unit = model_pricing.response_price("claude-opus-5-5", {"input_tokens": 1_000_000})
+    charges = payg_budget.session_charges_usd(
+        "claude", "session", sunday - datetime.timedelta(minutes=1), monday + datetime.timedelta(minutes=1)
+    )
+    assert charges == {_MONDAY.date(): unit, (_MONDAY + datetime.timedelta(days=7)).date(): unit}
+    assert payg_budget.session_charges_usd("claude", "missing", sunday, monday) is None
+
+
+def test_tracked_turn_windows_are_excluded_from_confirmed_spend(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = tmp_path / "state"
+    project = tmp_path / "claude" / "projects" / "work"
+    project.mkdir(parents=True)
+    monkeypatch.setattr(state_paths, "state_dir", lambda: state)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    moments = [_NOW - datetime.timedelta(hours=2), _NOW - datetime.timedelta(hours=1)]
+    entries = [
+        {
+            "type": "assistant",
+            "timestamp": moment.isoformat(),
+            "message": {"id": f"m{index}", "model": "claude-opus-5-5", "usage": {"input_tokens": 1_000_000}},
+        }
+        for index, moment in enumerate(moments)
+    ]
+    path = project / "tracked.jsonl"
+    path.write_text("\n".join(map(json.dumps, entries)), encoding="utf-8")
+    os.utime(path, (_NOW.timestamp(), _NOW.timestamp()))
+    session_registry.publish(
+        "tracked",
+        state=session_registry.PublicationState.PENDING_RUNNING,
+        engine="claude",
+        cwd=str(tmp_path),
+        state_root=state,
+        claude_connection="payg",
+    )
+    unit = model_pricing.response_price("claude-opus-5-5", {"input_tokens": 1_000_000})
+    assert unit is not None
+    whole = payg_budget.weekly_payg_spend_usd("claude", now=_NOW, state_root=state)
+    window = {"tracked": ((moments[1] - datetime.timedelta(minutes=1), None),)}
+    outside = payg_budget.weekly_payg_spend_usd("claude", now=_NOW, state_root=state, excluded_windows=window)
+    assert (whole, outside) == pytest.approx((2 * unit, unit))
+
+
+def test_lower_confirmed_observation_does_not_block_the_rest_of_the_week(
+    spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
+    _open(spending, "ten", "with-peer", peers=80.0)
+    clock.now = _NOW + datetime.timedelta(minutes=5)
+    _open(spending, "ten", "peer-missing", peers=0.0)
+    with pytest.raises(payg_spending.Refused):
+        _open(spending, "ten", "still-counted", peers=0.0)
+
+
+def test_bound_session_is_excluded_from_confirmed_spend(
+    spending: payg_spending.Spending, clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fixed_estimates(monkeypatch, spending, {"ten": 10.0})
+    seen: list[object] = []
+
+    def spend(*_args: object, excluded_windows: object = None, **_kwargs: object) -> float:
+        seen.append(excluded_windows)
+        return 0.0
+
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", spend)
+    turn = _open(spending, "ten", payg_spending.launch_id())
+    spending.bind(turn, "bound-session")
+    _open(spending, "ten", "next")
+    assert seen[0] == {}
+    assert list(cast(dict, seen[1])) == ["bound-session"]

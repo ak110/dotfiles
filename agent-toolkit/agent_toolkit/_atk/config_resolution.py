@@ -11,6 +11,7 @@ from agent_toolkit._atk import config_settings, payg_peers
 from agent_toolkit._common import (
     env_values,
     payg_budget,
+    payg_spending,
     runtime_environment,
     usage_allocation,
     usage_forecast,
@@ -56,6 +57,7 @@ def payg_budget_status(
 
     `include_peers`は、同じアカウント名を設定したremote_hostsの端末の使用額を合算するかを選ぶ。
     他端末へ自端末分の使用額を返す`atk config snapshot`は合算しない値を使う。
+    可否は、この端末の財布に仮計上した未確定の見込み額も含めて判定する。
     pyfltr: allow-comment
     """
     raw_budget = resolve_mutable_setting(payg_budget.budget_setting_key(engine))
@@ -68,10 +70,29 @@ def payg_budget_status(
         include_usage_when_disabled=include_usage_when_disabled,
         account=account,
     )
-    if not include_peers or not account:
-        return status
-    hosts = config_settings.parse_remote_hosts(resolve_mutable_setting("remote_hosts"))
-    return payg_peers.shared_status(status, hosts)
+    if include_peers and account:
+        hosts = config_settings.parse_remote_hosts(resolve_mutable_setting("remote_hosts"))
+        status = payg_peers.shared_status(status, hosts)
+    return payg_spending.default().with_reservations(status)
+
+
+def open_payg_turn(
+    engine: str, *, launch: str, turn: str, model: str | None, role: str, session_id: str | None = None
+) -> payg_spending.Turn:
+    """従量課金の新しいturnの見込み額を、最新の週予算と使用額で仮計上する。
+
+    開始しない場合は`payg_spending.Refused`を送出する。
+    pyfltr: allow-comment
+    """
+    return payg_spending.default().open(
+        payg_budget_status(engine),
+        codex_payg_provider=resolve_mutable_setting("codex_payg_provider"),
+        launch=launch,
+        turn=turn,
+        model=model,
+        role=role,
+        session_id=session_id,
+    )
 
 
 def _orchestrator_weekly_high_utilization(engine: str) -> bool:

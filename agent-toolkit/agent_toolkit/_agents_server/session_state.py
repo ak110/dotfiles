@@ -11,7 +11,7 @@ from agent_toolkit._agents_server import api_credits, state_publication, turn_st
 from agent_toolkit._agents_server import state as contracts  # pylint: disable=cyclic-import
 from agent_toolkit._agents_server.context_deliveries import ContextDeliveries
 from agent_toolkit._agents_server.result_projection import action_detail, nonempty_error, progress_excerpt
-from agent_toolkit._common import claude_usage_limit, session_registry, startup_features
+from agent_toolkit._common import claude_usage_limit, payg_spending, session_registry, startup_features
 
 
 @dataclasses.dataclass(frozen=True)
@@ -49,6 +49,9 @@ class SessionState:
     """
 
     claude_subscription_retry_at: float | None = None
+    payg_turn: payg_spending.Turn | None = dataclasses.field(default=None, repr=False)
+    """従量課金の財布へ仮計上した実行中のturn。終了の記録で精算の待ちへ移す。 pyfltr: allow-comment"""
+
     model_type: str | None = None
     model_override_record: str | None = dataclasses.field(default_factory=contracts.MODEL_OVERRIDE_RECORD.get)
     launch_kind: contracts.LaunchKind = "delegate"
@@ -290,7 +293,15 @@ class SessionState:
     def record_turn_rejected(self) -> None:
         self.turn_start = turn_state.TurnStart.REJECTED
 
+    def begin_payg_turn(self, turn: payg_spending.Turn) -> None:
+        if self.payg_turn is not None and self.payg_turn.request != turn.request:
+            payg_spending.default().end(self.payg_turn, "finished", session_id=self.session_id)
+        self.payg_turn = turn
+
     def record_turn_completed(self) -> None:
+        if self.payg_turn is not None:
+            payg_spending.default().end(self.payg_turn, "finished", session_id=self.session_id)
+            self.payg_turn = None
         self.turn_end = turn_state.TurnEnd.COMPLETED
         if self.turn_start is turn_state.TurnStart.AMBIGUOUS:
             self.turn_start = turn_state.TurnStart.STARTED

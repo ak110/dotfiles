@@ -7,7 +7,7 @@ import math
 import pathlib
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import Any, NamedTuple
 
 from agent_toolkit._common import (
@@ -63,6 +63,7 @@ class PaygBudgetStatus:
     stale_hosts: tuple[tuple[str, float], ...] = ()
     missing_hosts: tuple[str, ...] = ()
     budget_settings: tuple[tuple[str, str], ...] = ()
+    reserved_usd: float = 0.0
 
     @property
     def remaining_usd(self) -> float | None:
@@ -396,6 +397,22 @@ def _weekly_group_amount(weekly: list[session_cost.ChargeLedger], legacy: list[s
     )
 
 
+type Window = tuple[datetime.datetime, datetime.datetime | None]
+
+
+def _outside_windows(ledger: session_cost.ChargeLedger, windows: tuple[Window, ...]) -> session_cost.ChargeLedger:
+    if not windows:
+        return ledger
+    return dataclasses.replace(
+        ledger,
+        charges={
+            key: (moment, amount)
+            for key, (moment, amount) in ledger.charges.items()
+            if moment is None or not any(start <= moment and (end is None or moment < end) for start, end in windows)
+        },
+    )
+
+
 def weekly_payg_spend_usd(
     engine: str,
     *,
@@ -404,7 +421,14 @@ def weekly_payg_spend_usd(
     claude_home: pathlib.Path | None = None,
     codex_home: pathlib.Path | None = None,
     state_root: pathlib.Path | None = None,
+    excluded_windows: Mapping[str, tuple[Window, ...]] | None = None,
 ) -> float:
+    """今週の従量課金の推定使用額を返す。
+
+    `excluded_windows`はsessionごとの期間（終わりのNoneは継続中）で、その期間内の明細を除く。
+    仮計上と精算で別に数えるturnを、確定額へ重ねて数えないためである。
+    pyfltr: allow-comment
+    """
     if engine not in ENGINES or (engine == "codex" and not codex_payg_provider):
         return 0.0
     if not session_registry.registry_directory(state_root).is_dir():
@@ -435,13 +459,56 @@ def weekly_payg_spend_usd(
         legacy = _legacy_files(
             files, eligible, locator, engine, start_ts, {key for key, ledger in ledgers.items() if ledger.weekly.unseparated}
         )
+        windows = tuple(window for session_id in sessions for window in (excluded_windows or {}).get(session_id, ()))
         amounts.append(
             _weekly_group_amount(
-                [ledger.weekly for ledger in ledgers.values() if not ledger.weekly.unseparated],
+                [_outside_windows(ledger.weekly, windows) for ledger in ledgers.values() if not ledger.weekly.unseparated],
                 [ledger for key in legacy if (ledger := ledgers[key].legacy) is not None],
             )
         )
     return math.fsum(amounts)
+
+
+def session_charges_usd(
+    engine: str,
+    session_id: str,
+    start: datetime.datetime,
+    end: datetime.datetime,
+    *,
+    claude_home: pathlib.Path | None = None,
+    codex_home: pathlib.Path | None = None,
+) -> dict[datetime.date, float] | None:
+    """1つのsessionの期間内の従量の明細を、JSTの週（月曜日）ごとの金額で返す。
+
+    記録が無い、時刻か単価の分からない明細がある、累計値でしか分けられない場合はNoneを返し、0と区別する。
+    pyfltr: allow-comment
+    """
+    if engine == "claude":
+        paths = session_record_paths.find_claude_records(session_id, claude_home=claude_home)
+    elif engine == "codex":
+        paths = session_record_paths.find_codex_records(session_id, codex_home=codex_home)
+    else:
+        return None
+    if not paths:
+        return None
+    records = [(path, _session_record_entries(path)) for path in paths]
+    charges: dict[tuple[object, ...], tuple[datetime.datetime, float]] = {}
+    week = week_start_jst(start)
+    while week < end:
+        following = week + datetime.timedelta(days=7)
+        for path, entries in records:
+            ledger = session_cost.weekly_record_ledger(session_cost.CostRecord(str(path), engine, entries), week, following)
+            snapshot = ledger.snapshot
+            if ledger.unseparated or (snapshot is not None and (snapshot[0] is None or snapshot[0] >= start)):
+                return None
+            for key, (moment, amount) in ledger.charges.items():
+                if moment is not None and start <= moment < end:
+                    charges[key] = (moment, amount)
+        week = following
+    weeks: dict[datetime.date, list[float]] = {}
+    for moment, amount in charges.values():
+        weeks.setdefault(week_start_jst(moment).date(), []).append(amount)
+    return {week: math.fsum(amounts) for week, amounts in weeks.items()}
 
 
 def _cached_weekly_spend(engine: str, codex_payg_provider: str, start: datetime.datetime) -> float:

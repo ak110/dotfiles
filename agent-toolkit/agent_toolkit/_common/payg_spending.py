@@ -1,0 +1,399 @@
+"""従量課金の新しいturnの見込み額を財布へ仮計上し、終了後に使用記録の実績で精算する。
+
+財布はこの端末だけで持つ。同じアカウント名の他端末の使用額は確定額へ足すが、仮計上は共有しない。
+仮計上したturnの期間内の明細は確定額から除き、精算した実績だけで数える。
+終了を観測できなかったturnは時間で解放せず、見込み額のまま未確定として数え続ける。
+pyfltr: allow-comment
+"""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import datetime
+import math
+import socket
+import sqlite3
+import threading
+import time
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+from typing import Literal
+
+from agent_toolkit._common import model_pricing, payg_budget, payg_wallet, state_paths, usage_observation
+
+MICRO_USD = 1_000_000
+HISTORY_SAMPLES = 10
+MIN_HISTORY_SAMPLES = 3
+POLICY_SECONDS = 60.0
+ASSUMED_TURN_TOKENS = {
+    "input_tokens": 50_000,
+    "cache_creation_input_tokens": 200_000,
+    "cache_read_input_tokens": 3_000_000,
+    "output_tokens": 60_000,
+}
+"""履歴の足りない工程で、単価から見込み額を出すための1turnの想定量。 pyfltr: allow-comment"""
+
+type Outcome = Literal["finished", "launch_failed"]
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS payg_turn(
+    request TEXT PRIMARY KEY NOT NULL,
+    engine TEXT NOT NULL,
+    account TEXT NOT NULL,
+    launch TEXT NOT NULL,
+    turn TEXT NOT NULL,
+    attempt INTEGER NOT NULL,
+    model TEXT NOT NULL,
+    role TEXT NOT NULL,
+    session_id TEXT,
+    started_at REAL NOT NULL,
+    ended_at REAL,
+    outcome TEXT,
+    actual INTEGER
+);
+CREATE INDEX IF NOT EXISTS payg_turn_launch ON payg_turn(engine, launch, turn);
+CREATE INDEX IF NOT EXISTS payg_turn_history ON payg_turn(engine, model, role, actual);
+"""
+
+
+class Refused(ValueError):
+    """従量課金の新しいturnを開始しない判定。 pyfltr: allow-comment"""
+
+
+@dataclasses.dataclass(frozen=True)
+class Turn:
+    engine: str
+    topology: payg_wallet.Topology
+    receipt: payg_wallet.Receipt
+    started_at: datetime.datetime
+
+    @property
+    def request(self) -> str:
+        return self.receipt.request.key
+
+
+def _micro(amount_usd: float) -> int:
+    return math.ceil(round(amount_usd * MICRO_USD, 6))
+
+
+_FAMILIES = {"claude": "claude-", "codex": "gpt-"}
+
+
+def _assumed_price(engine: str, model: str | None) -> float | None:
+    """想定量の見込み額を返す。別名（sonnetなど）と既定のモデル（None）は、該当しうるモデルの最も高い単価で見積もる。
+
+    pyfltr: allow-comment
+    """
+    exact = model_pricing.response_price(model, ASSUMED_TURN_TOKENS) if model else None
+    if exact is not None:
+        return exact
+    prefix = _FAMILIES.get(engine)
+    if prefix is None:
+        return None
+    alias = (model or "").removesuffix("[1m]").lower()
+    names = [
+        name
+        for name in model_pricing.MODEL_PRICES
+        if name.startswith(prefix) and (not alias or alias in name.removeprefix(prefix).split("-"))
+    ]
+    prices = [price for name in names if (price := model_pricing.response_price(name, ASSUMED_TURN_TOKENS)) is not None]
+    return max(prices, default=None)
+
+
+def topology(engine: str, account: str, host: str) -> payg_wallet.Topology:
+    return payg_wallet.Topology.model_validate(
+        {"wallet": {"environment": host, "engine": engine, "account": account}, "generation": 1, "members": (host,)}
+    )
+
+
+class Spending:
+    def __init__(
+        self,
+        root: Path | None = None,
+        host: str | None = None,
+        *,
+        clock: Callable[[], datetime.datetime] | None = None,
+        claude_home: Path | None = None,
+        codex_home: Path | None = None,
+        state_root: Path | None = None,
+    ) -> None:
+        self._fixed_root = root
+        self._host = socket.gethostname() if host is None else host
+        self._clock = clock or (lambda: datetime.datetime.now(datetime.UTC))
+        self._homes = {"claude_home": claude_home, "codex_home": codex_home}
+        self._state_root = state_root
+        self._ended: list[tuple[str, str | None, Outcome, float]] = []
+        self._lock = threading.Lock()
+        self._retried_at = -math.inf
+
+    @property
+    def _root(self) -> Path:
+        return state_paths.state_dir() if self._fixed_root is None else self._fixed_root
+
+    def _ledger(self) -> payg_wallet.Ledger:
+        return payg_wallet.Ledger(self._root, self._host, clock=self._clock)
+
+    def _write(self) -> contextlib.AbstractContextManager[sqlite3.Connection | None]:
+        return usage_observation.allocation_database(self._root, write=True)
+
+    def _execute_schema(self, db: sqlite3.Connection) -> None:
+        for statement in _SCHEMA.split(";"):
+            if statement.strip():
+                db.execute(statement)
+
+    def estimate_usd(self, engine: str, model: str | None, role: str) -> float | None:
+        """直近の同じ製品・モデル・工程の実績の最大値か、単価と想定量から見込み額を返す。
+
+        出せなければNoneを返す。
+        pyfltr: allow-comment
+        """
+        samples: list[int] = []
+        with usage_observation.allocation_database(self._root, write=False) as db:
+            if db is not None and db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_turn'").fetchone():
+                samples = [
+                    row[0]
+                    for row in db.execute(
+                        "SELECT actual FROM payg_turn WHERE engine=? AND model=? AND role=? AND actual>=0"
+                        " ORDER BY ended_at DESC LIMIT ?",
+                        (engine, model or "", role, HISTORY_SAMPLES),
+                    )
+                ]
+        if len(samples) >= MIN_HISTORY_SAMPLES:
+            return max(samples) / MICRO_USD
+        priced = _assumed_price(engine, model)
+        if priced is None:
+            return None
+        return max([priced, *(sample / MICRO_USD for sample in samples)])
+
+    def _windows(
+        self, db: sqlite3.Connection, engine: str, account: str, week: datetime.datetime
+    ) -> dict[str, tuple[payg_budget.Window, ...]]:
+        windows: dict[str, list[payg_budget.Window]] = {}
+        for session_id, started_at, ended_at in db.execute(
+            "SELECT session_id, started_at, ended_at FROM payg_turn WHERE engine=? AND account=? AND session_id IS NOT NULL"
+            " AND (outcome IS NULL OR outcome='finished') AND (ended_at IS NULL OR ended_at>=?)",
+            (engine, account, week.timestamp()),
+        ):
+            windows.setdefault(session_id, []).append(
+                (
+                    datetime.datetime.fromtimestamp(started_at, datetime.UTC),
+                    None if ended_at is None else datetime.datetime.fromtimestamp(ended_at, datetime.UTC),
+                )
+            )
+        return {session_id: tuple(items) for session_id, items in windows.items()}
+
+    def open(
+        self,
+        status: payg_budget.PaygBudgetStatus,
+        *,
+        codex_payg_provider: str = "",
+        launch: str,
+        turn: str,
+        model: str | None,
+        role: str,
+        session_id: str | None = None,
+    ) -> Turn:
+        """新しいturnの見込み額を仮計上する。同じ起動要求の未確定の仮計上があればそれを返す。
+
+        確定額（仮計上していない今週の使用額と他端末の使用額）、未確定の見込み、今回の見込みの合計が上限を超えるなら`Refused`を送出する。
+        pyfltr: allow-comment
+        """
+        engine = status.engine
+        self.settle()
+        if not status.allowed:
+            raise Refused(f"{engine}の週予算が無効か上限に達している")
+        estimate = self.estimate_usd(engine, model, role)
+        if estimate is None:
+            raise Refused(f"{engine}の{model or '既定のモデル'}（{role}）の見込み額を実績からも単価からも出せない")
+        wallet_topology = topology(engine, status.account, self._host)
+        ledger = self._ledger()
+        if not ledger.register(wallet_topology, approved=True):
+            raise Refused(f"{engine}の財布をこの端末で管理できない")
+        now = self._clock()
+        week = payg_budget.week_start_jst(now)
+        with self._write() as db:
+            assert db is not None
+            self._execute_schema(db)
+            windows = self._windows(db, engine, status.account, week)
+            latest = db.execute(
+                "SELECT request, attempt FROM payg_turn WHERE engine=? AND launch=? AND turn=? ORDER BY attempt DESC LIMIT 1",
+                (engine, launch, turn),
+            ).fetchone()
+        active = {receipt.request.key: receipt for receipt in ledger.unsettled(wallet_topology) or ()}
+        if latest is not None and (prior := active.get(latest[0])) is not None:
+            return Turn(engine, wallet_topology, prior, now)
+        own = payg_budget.weekly_payg_spend_usd(
+            engine,
+            codex_payg_provider=codex_payg_provider,
+            now=now,
+            state_root=self._state_root,
+            excluded_windows=windows,
+            **self._homes,
+        )
+        peers = status.used_usd - (status.used_usd if status.own_used_usd is None else status.own_used_usd)
+        previous = ledger.current_policy(wallet_topology, week.date())
+        confirmed = _micro(own + max(0.0, peers))
+        if previous is not None and previous.other_confirmed is not None:
+            confirmed = max(confirmed, previous.other_confirmed)
+        ledger.record_policy(
+            wallet_topology,
+            payg_wallet.Policy(
+                week=week.date(),
+                revision=time.time_ns(),
+                budget=None if status.unlimited or status.budget_usd is None else _micro(status.budget_usd),
+                other_confirmed=confirmed,
+                valid_until=now.timestamp() + POLICY_SECONDS,
+            ),
+        )
+        policy = ledger.current_policy(wallet_topology, week.date())
+        if policy is None or now.timestamp() >= policy.valid_until:
+            raise Refused(f"{engine}の今週の確定額を記録できない")
+        request = payg_wallet.Request(
+            host=self._host,
+            session=launch,
+            turn=f"{turn}#{1 if latest is None else latest[1] + 1}",
+            estimate=_micro(estimate),
+            margin=0,
+        )
+        receipt = ledger.reserve(
+            wallet_topology,
+            request,
+            approved=True,
+            reachable=frozenset(wallet_topology.members),
+            policy_revision=policy.revision,
+        )
+        if receipt is None:
+            raise Refused(f"{engine}の確定額・未確定の見込み・今回の見込み（${estimate:.2f}）の合計が週予算を超える")
+        with self._write() as db:
+            assert db is not None
+            self._execute_schema(db)
+            db.execute(
+                "INSERT OR IGNORE INTO payg_turn(request, engine, account, launch, turn, attempt, model, role, session_id,"
+                " started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    request.key,
+                    engine,
+                    status.account,
+                    launch,
+                    turn,
+                    1 if latest is None else latest[1] + 1,
+                    model or "",
+                    role,
+                    session_id,
+                    now.timestamp(),
+                ),
+            )
+        return Turn(engine, wallet_topology, receipt, now)
+
+    def bind(self, turn: Turn, session_id: str) -> None:
+        """起動後に分かったsession IDを結び付け、そのturnの明細を確定額から外す。 pyfltr: allow-comment"""
+        with self._write() as db:
+            assert db is not None
+            self._execute_schema(db)
+            db.execute("UPDATE payg_turn SET session_id=? WHERE request=? AND session_id IS NULL", (session_id, turn.request))
+
+    def end(self, turn: Turn, outcome: Outcome, *, session_id: str | None = None) -> None:
+        """turnの終了を記録する。精算は次の判定で行う（イベントループを止めないため）。 pyfltr: allow-comment"""
+        with self._lock:
+            self._ended.append((turn.request, session_id, outcome, self._clock().timestamp()))
+
+    def settle(self) -> None:
+        """終了を記録したturnを、実績が使用記録から分かるものから精算する。 pyfltr: allow-comment"""
+        with self._lock:
+            ended, self._ended = self._ended, []
+            self._retried_at = time.monotonic()
+        if not ended and not self._has_pending():
+            return
+        with self._write() as db:
+            assert db is not None
+            self._execute_schema(db)
+            for request, session_id, outcome, ended_at in ended:
+                db.execute(
+                    "UPDATE payg_turn SET ended_at=?, outcome=?, session_id=COALESCE(session_id, ?)"
+                    " WHERE request=? AND ended_at IS NULL",
+                    (ended_at, outcome, session_id, request),
+                )
+            pending = db.execute(
+                "SELECT request, engine, account, session_id, started_at, ended_at, outcome FROM payg_turn"
+                " WHERE ended_at IS NOT NULL AND actual IS NULL AND outcome IS NOT NULL"
+            ).fetchall()
+        ledger = self._ledger()
+        for request, engine, account, session_id, started_at, ended_at, outcome in pending:
+            wallet_topology = topology(engine, account, self._host)
+            receipt = next(
+                (item for item in ledger.unsettled(wallet_topology) or () if item.request.key == request),
+                None,
+            )
+            if receipt is None:
+                continue
+            if outcome == "launch_failed":
+                if ledger.report(wallet_topology, receipt, payg_wallet.Report(phase="launch_failed")):
+                    self._record_actual(request, None)
+                continue
+            charges = (
+                payg_budget.session_charges_usd(
+                    engine,
+                    session_id,
+                    datetime.datetime.fromtimestamp(started_at, datetime.UTC),
+                    datetime.datetime.fromtimestamp(ended_at, datetime.UTC),
+                    **self._homes,
+                )
+                if session_id
+                else None
+            )
+            if charges is None:
+                continue
+            items = tuple(payg_wallet.Charge(week=week, amount=_micro(amount)) for week, amount in charges.items()) or (
+                payg_wallet.Charge(week=receipt.week, amount=0),
+            )
+            if ledger.report(wallet_topology, receipt, payg_wallet.Report(phase="finished", charges=items)):
+                self._record_actual(request, sum(item.amount for item in items))
+
+    def _has_pending(self) -> bool:
+        with usage_observation.allocation_database(self._root, write=False) as db:
+            return (
+                db is not None
+                and db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_turn'").fetchone() is not None
+                and db.execute(
+                    "SELECT 1 FROM payg_turn WHERE ended_at IS NOT NULL AND actual IS NULL AND outcome IS NOT NULL LIMIT 1"
+                ).fetchone()
+                is not None
+            )
+
+    def _record_actual(self, request: str, actual: int | None) -> None:
+        with self._write() as db:
+            assert db is not None
+            db.execute("UPDATE payg_turn SET actual=? WHERE request=?", (-1 if actual is None else actual, request))
+
+    def reserved_usd(self, engine: str, account: str) -> float:
+        receipts = self._ledger().unsettled(topology(engine, account, self._host)) or ()
+        return math.fsum(receipt.request.estimate for receipt in receipts) / MICRO_USD
+
+    def with_reservations(self, status: payg_budget.PaygBudgetStatus) -> payg_budget.PaygBudgetStatus:
+        """未確定の仮計上を含めて、上限に達したかを判定し直す。 pyfltr: allow-comment"""
+        if not status.allowed or status.unlimited or status.budget_usd is None:
+            return status
+        with self._lock:
+            due = bool(self._ended) or time.monotonic() - self._retried_at >= POLICY_SECONDS
+        if due:
+            self.settle()
+        reserved = self.reserved_usd(status.engine, status.account)
+        return dataclasses.replace(status, reserved_usd=reserved, allowed=status.used_usd + reserved < status.budget_usd)
+
+
+_default: Spending | None = None
+_default_lock = threading.Lock()
+
+
+def default() -> Spending:
+    global _default  # noqa: PLW0603  # pylint: disable=global-statement
+    with _default_lock:
+        if _default is None:
+            _default = Spending()
+        return _default
+
+
+def launch_id() -> str:
+    return f"launch-{uuid.uuid4().hex}"

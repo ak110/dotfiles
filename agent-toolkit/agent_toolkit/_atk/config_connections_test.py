@@ -8,7 +8,7 @@ import pytest
 
 from agent_toolkit._atk import claude_connection, config_resolution, config_settings
 from agent_toolkit._atk import config as config_module
-from agent_toolkit._common import payg_budget
+from agent_toolkit._common import payg_budget, payg_spending
 from agent_toolkit._testing.config_support import (
     _CONNECTION_KEYS,
     _config_file,
@@ -132,6 +132,21 @@ def test_each_product_budget_ignores_the_other_products_budget_and_spend(monkeyp
     monkeypatch.setattr(payg_budget, "_spend_cache", {})
     assert config_module.connection_order("codex", "delegate") == ("credits", "subscription")
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription", "payg")
+
+
+def test_unposted_reservations_remove_payg_only_from_the_reserved_product(monkeypatch, tmp_path):
+    spending = payg_spending.Spending(tmp_path / "wallet", "host-a")
+    monkeypatch.setattr(payg_spending, "_default", spending)
+    monkeypatch.setattr(spending, "estimate_usd", lambda _engine, _model, _role: 15.0)
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 5.0)
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "20")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "20")
+    assert config_module.connection_order("claude", "delegate") == ("credits", "subscription", "payg")
+    config_resolution.open_payg_turn("claude", launch="running", turn="1", model="any", role="delegate")
+    assert config_resolution.payg_budget_status("claude").reserved_usd == 15.0
+    assert config_module.connection_order("claude", "delegate") == ("credits", "subscription")
+    assert config_module.connection_order("codex", "delegate") == ("credits", "subscription", "payg")
 
 
 @pytest.mark.parametrize(
