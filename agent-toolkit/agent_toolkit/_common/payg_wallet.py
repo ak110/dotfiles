@@ -203,21 +203,27 @@ def _successor(source: Topology, target: Topology) -> bool:
     )
 
 
-def _fits(db: sqlite3.Connection, key: str, policy: Policy, *, additional: int, margin: int) -> bool:
-    if policy.other_confirmed is None or policy.budget == 0:
-        return False
-    if policy.budget is None:
-        return True
-    total = policy.other_confirmed + additional + margin
+def _totals(db: sqlite3.Connection, key: str, week: datetime.date) -> tuple[int, int]:
+    posted = unposted = 0
     for row in db.execute(
         """SELECT state FROM wallet_entry WHERE wallet=? AND active=1
         UNION ALL
         SELECT state FROM wallet_entry WHERE wallet=? AND active=0 AND last_charge_week>=?""",
-        (key, key, policy.week.isoformat()),
+        (key, key, week.isoformat()),
     ):
         entry = _Entry.model_validate_json(row[0])
-        total += entry.unposted + sum(charge.amount for charge in entry.charges if charge.week == policy.week)
-    return total <= policy.budget
+        unposted += entry.unposted
+        posted += sum(charge.amount for charge in entry.charges if charge.week == week)
+    return posted, unposted
+
+
+def _fits(db: sqlite3.Connection, key: str, policy: Policy, *, additional: int, margin: int, observed: int = 0) -> bool:
+    if policy.other_confirmed is None or policy.budget == 0:
+        return False
+    if policy.budget is None:
+        return True
+    posted, unposted = _totals(db, key, policy.week)
+    return max(observed, policy.other_confirmed + posted) + unposted + additional + margin <= policy.budget
 
 
 class Ledger:
@@ -299,6 +305,14 @@ class Ledger:
             record = _policy(db, _key(topology.wallet), week) if authority is not None else None
             return record.policy if record is not None and record.generation == topology.generation else None
 
+    def totals(self, topology: Topology, week: datetime.date) -> tuple[int, int]:
+        with usage_observation.allocation_database(self._root, write=False) as db:
+            if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='wallet_authority'").fetchone():
+                return 0, 0
+            if self._owner(db, topology) is None:
+                return 0, 0
+            return _totals(db, _key(topology.wallet), week)
+
     def unsettled(self, topology: Topology) -> frozenset[Receipt] | None:
         with usage_observation.allocation_database(self._root, write=False) as db:
             if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='wallet_authority'").fetchone():
@@ -317,6 +331,7 @@ class Ledger:
         reachable: frozenset[str] | None,
         policy_revision: int | None,
         accounted_active: frozenset[Receipt] | None = None,
+        observed: int = 0,
     ) -> Receipt | None:
         if (
             approved is not True
@@ -347,7 +362,7 @@ class Ledger:
                 return None
             if (prior := _entry(db, topology, request)) is not None:
                 return prior.receipt if prior.active and prior.receipt.request == request else None
-            if not _fits(db, key, policy, additional=request.estimate, margin=request.margin):
+            if not _fits(db, key, policy, additional=request.estimate, margin=request.margin, observed=observed):
                 return None
             receipt = Receipt(topology=topology, request=request, week=week)
             _save_entry(db, key, _Entry(receipt=receipt))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import json
 import os
@@ -330,3 +331,156 @@ def test_bound_session_is_excluded_from_confirmed_spend(
     _open(spending, "ten", "next")
     assert seen[0] == {}
     assert list(cast(dict, seen[1])) == ["bound-session"]
+
+
+@pytest.mark.parametrize(("other", "posted", "room"), [(80, 10, 10), (0, 85, 15), (80, 3, 10)])
+def test_running_usage_and_unposted_difference(spending, clock, monkeypatch, other, posted, room):
+    _fixed_estimates(monkeypatch, spending, {"running": 10, "fits": room, "too": room + 1})
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *a, **kw: {_MONDAY.date(): posted})
+    status = _status(peers=other)
+    turn = spending.open(status, launch="active", turn="1", model="running", role="delegate", session_id="active")
+    clock.now += datetime.timedelta(seconds=1)
+    observed = dataclasses.replace(status, used_usd=other + posted, own_used_usd=posted)
+    adjusted = spending.with_reservations(observed)
+    assert adjusted.allowed and adjusted.reserved_usd == max(0, 10 - posted)
+    with pytest.raises(payg_spending.Refused):
+        spending.open(adjusted, launch="too", turn="1", model="too", role="delegate")
+    spending.open(adjusted, launch="fits", turn="1", model="fits", role="delegate")
+    assert not spending.with_reservations(observed).allowed
+    spending.end(turn, "finished")
+    spending.settle()
+    spending.settle()
+    assert spending.with_reservations(observed).reserved_usd == room
+
+
+@pytest.mark.parametrize("missing", ["user", "before", "partial", "read", "empty"])
+def test_unconfirmed_usage_waits_for_measured_zero(tmp_path, spending, clock, monkeypatch, missing):
+    path = tmp_path / "claude/projects/work/session.jsonl"
+    path.parent.mkdir(parents=True)
+
+    def line(when, usage):
+        return json.dumps(
+            {"type": "assistant", "timestamp": when.isoformat(), "message": {"model": "claude-opus-5-5", "usage": usage}}
+        )
+
+    measured = line(_NOW, {"input_tokens": 0})
+    path.write_text(
+        {
+            "user": '{"type":"user"}',
+            "before": line(_NOW - datetime.timedelta(seconds=1), {"input_tokens": 10}),
+            "partial": measured + '\n{"type":',
+            "read": measured,
+            "empty": line(_NOW, {}),
+        }[missing],
+        encoding="utf-8",
+    )
+    _fixed_estimates(monkeypatch, spending, {"running": 10})
+    turn = spending.open(_status(), launch="s", turn="1", model="running", role="delegate", session_id="session")
+    clock.now += datetime.timedelta(seconds=1)
+    spending.end(turn, "finished")
+    original = pathlib.Path.open
+
+    def read(p, *args, **kwargs):
+        if p == path:
+            raise OSError
+        return original(p, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        if missing == "read":
+            patch.setattr(pathlib.Path, "open", read)
+        spending.settle()
+    assert spending.reserved_usd("claude", "shared") == 10
+    tokens = 0 if missing == "empty" else 1_000_000
+    path.write_text(line(_NOW, {"input_tokens": tokens}), encoding="utf-8")
+    spending.settle()
+    spending.settle()
+    assert spending.reserved_usd("claude", "shared") == 0
+    assert spending.with_reservations(_status()).used_usd == model_pricing.response_price(
+        "claude-opus-5-5", {"input_tokens": tokens}
+    )
+
+
+def test_restart_after_end_reconciles_once(tmp_path, spending, clock, monkeypatch):
+    clock.now = _MONDAY + datetime.timedelta(days=7, seconds=-1)
+    _fixed_estimates(monkeypatch, spending, {"running": 10})
+    turn = spending.open(_status(now=clock.now), launch="s", turn="1", model="running", role="delegate", session_id="s")
+    clock.now += datetime.timedelta(seconds=2)
+
+    def restart():
+        return payg_spending.Spending(tmp_path / "wallet", "host-a", clock=clock)
+
+    again = restart()
+    again.settle()
+    assert again.reserved_usd("claude", "shared") == 10
+    again.end(turn, "finished")
+    after = restart()
+    after.settle()
+    assert after.reserved_usd("claude", "shared") == 10
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *a, **kw: {_MONDAY.date(): 81, clock.now.date(): 15})
+    after.settle()
+    after.settle()
+    assert after.reserved_usd("claude", "shared") == 0
+    _fixed_estimates(monkeypatch, after, {"fits": 85, "too": 86})
+    with pytest.raises(payg_spending.Refused):
+        _open(after, "too", "too", now=clock.now)
+    _open(after, "fits", "fits", now=clock.now)
+
+
+def test_delay_margin_uses_recent_speed_and_refreshes(spending, monkeypatch):
+    monotonic = [100.0]
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    monkeypatch.setattr(payg_budget, "monotonic", lambda: monotonic[0])
+    used = [20.0]
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda *a, **kw: used[0])
+
+    def observe():
+        return payg_budget.check_payg_budget("claude", "100", account="shared")
+
+    assert observe().used_usd == 20
+    monotonic[0] += 60
+    used[0] = 80
+    _fixed_estimates(monkeypatch, spending, {"running": 10, "fits": 5, "too": 6})
+    spending.open(observe(), launch="active", turn="1", model="running", role="delegate")
+    monotonic[0] += 5
+    with pytest.raises(payg_spending.Refused):
+        spending.open(observe(), launch="too", turn="1", model="too", role="delegate")
+    turn = spending.open(observe(), launch="fits", turn="1", model="fits", role="delegate")
+    assert turn.receipt.request.margin == 5_000_000
+    assert not spending.with_reservations(observe()).allowed
+    monotonic[0] += 60
+    used[0] = 101
+    assert not observe().allowed
+
+
+@pytest.mark.parametrize("field", ["shared_hosts", "missing_hosts"])
+def test_no_independent_issuance_for_shared_or_unknown_wallet(tmp_path, clock, field):
+    for host, peer in (("a", "b"), ("b", "a")):
+        local = payg_spending.Spending(tmp_path / host, host, clock=clock)
+        status = dataclasses.replace(_status(), **{field: (peer,)})
+        with pytest.raises(payg_spending.Refused):
+            local.open(status, launch=host, turn="1", model="sonnet", role="delegate")
+        assert not local.with_reservations(status).allowed
+        local.open(dataclasses.replace(_status(), account="solo"), launch=host, turn="1", model="sonnet", role="delegate")
+
+
+def test_codex_measured_zero_is_not_missing(tmp_path):
+    path = tmp_path / "archived_sessions/rollout-example-a-b-c-d-e.jsonl"
+    path.parent.mkdir()
+
+    def read(usage):
+        path.write_text(
+            json.dumps(
+                {
+                    "type": "event_msg",
+                    "timestamp": _NOW.isoformat(),
+                    "payload": {"type": "token_count", "info": {"last_token_usage": usage}},
+                }
+            ),
+            encoding="utf-8",
+        )
+        return payg_budget.session_charges_usd(
+            "codex", "a-b-c-d-e", _NOW, _NOW + datetime.timedelta(seconds=1), codex_home=tmp_path
+        )
+
+    assert read({}) is None
+    assert read({"input_tokens": 0, "output_tokens": 0}) == {_MONDAY.date(): 0.0}

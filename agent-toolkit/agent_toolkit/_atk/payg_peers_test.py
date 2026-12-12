@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import typing
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 
-from agent_toolkit._atk import config, config_usage, payg_peers
+from agent_toolkit._atk import config, config_resolution, config_usage, payg_peers
 from agent_toolkit._atk.serve import settings_routes, usage_routes
-from agent_toolkit._common import payg_budget
+from agent_toolkit._common import payg_budget, payg_spending
 
 
 @pytest.fixture(autouse=True)
@@ -226,7 +228,9 @@ def test_older_observation_saved_after_leaving_does_not_restore_the_peer() -> No
     assert payg_peers.stored_peers("claude", "team", week)["peer"].used_usd == 4.0
 
 
-def test_peer_removed_from_remote_hosts_leaves_both_the_gate_and_the_screen(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_peer_removed_from_remote_hosts_leaves_screen_but_does_not_promote_local_issuer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 6.0)
     config.save_mutable_settings(
         {"claude_payg_weekly_budget_usd": "10", "claude_payg_account": "team", "remote_hosts": '["peer"]'}
@@ -239,5 +243,42 @@ def test_peer_removed_from_remote_hosts_leaves_both_the_gate_and_the_screen(monk
     monkeypatch.setattr(payg_peers, "_cache", {})
 
     gate = config.payg_budget_status("claude")
-    assert (gate.allowed, gate.used_usd, gate.shared_hosts) == (True, 6.0, ())
+    assert (gate.allowed, gate.used_usd, gate.shared_hosts) == (False, 6.0, ())
     assert usage_routes._payg_budgets()["claude"]["peers"] == []  # pylint: disable=protected-access
+
+
+def test_recheck_remote_membership_before_launch(monkeypatch):
+    config.save_mutable_settings(
+        {"claude_payg_weekly_budget_usd": "100", "claude_payg_account": "team", "remote_hosts": '["peer"]'}
+    )
+    _remote(monkeypatch, {"peer": _budget("solo", 0)})
+    assert config.payg_budget_status("claude").allowed
+    contacted = _remote(monkeypatch, {"peer": _budget("team", 0)})
+    with pytest.raises(payg_spending.Refused):
+        config_resolution.open_payg_turn("claude", launch="new", turn="1", model="sonnet", role="delegate")
+    assert contacted == ["peer"]
+    assert not config.payg_budget_status("claude").allowed
+
+
+@pytest.mark.parametrize("connected", [True, False])
+def test_two_hosts_without_authenticated_issuer_cannot_spend_independently(tmp_path, monkeypatch, connected):
+    contacted = _remote(
+        monkeypatch, {host: _budget("team", 0, budget_usd=100) if connected else OSError() for host in ("a", "b")}
+    )
+    wallets = {host: payg_spending.Spending(tmp_path / host, host) for host in ("a", "b")}
+    for wallet in wallets.values():
+        monkeypatch.setattr(wallet, "estimate_usd", lambda *a: 5.0)
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda *a, **kw: 95.0)
+    ready = Barrier(2)
+
+    def launch(host, other):
+        status = payg_peers.shared_status(payg_budget.check_payg_budget("claude", "100", account="team"), (other,))
+        ready.wait(timeout=10)
+        with pytest.raises(payg_spending.Refused):
+            wallets[host].open(status, launch=host, turn="1", model="sonnet", role="delegate")
+        return wallets[host].reserved_usd("claude", "team")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = [pool.submit(launch, host, peer) for host, peer in (("a", "b"), ("b", "a"))]
+        assert [r.result() for r in results] == [0, 0]
+    assert sorted(contacted) == ["a", "b"]

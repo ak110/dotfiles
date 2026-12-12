@@ -8,10 +8,12 @@ import pathlib
 import threading
 import time
 from collections.abc import Iterator, Mapping
+from time import monotonic
 from typing import Any, NamedTuple
 
 from agent_toolkit._common import (
     derived_index,
+    model_pricing,
     session_cost,
     session_cost_records,
     session_record_paths,
@@ -24,7 +26,7 @@ UNLIMITED = "unlimited"
 ACCOUNT_NAME_MAX_LENGTH = 64
 SPEND_CACHE_SECONDS = 60.0
 ENGINES = ("claude", "codex")
-_spend_cache: dict[tuple[str, str, float], tuple[float, float]] = {}
+_spend_cache: dict[tuple[str, str, float], tuple[float, float, float]] = {}
 _spend_cache_lock = threading.Lock()
 
 
@@ -64,6 +66,12 @@ class PaygBudgetStatus:
     missing_hosts: tuple[str, ...] = ()
     budget_settings: tuple[tuple[str, str], ...] = ()
     reserved_usd: float = 0.0
+    margin_usd: float = 0.0
+    shared_unresolved: bool = False
+
+    @property
+    def requires_shared_authority(self) -> bool:
+        return bool(self.shared_hosts or self.missing_hosts or self.shared_unresolved)
 
     @property
     def remaining_usd(self) -> float | None:
@@ -150,7 +158,7 @@ def _is_payg_record(info: session_registry.ResumeInfo, *, engine: str, codex_pay
     return bool(codex_payg_provider) and info.codex_model_provider == codex_payg_provider
 
 
-def _session_record_entries(path: pathlib.Path) -> list[dict[str, Any]]:
+def _session_record_entries(path: pathlib.Path, *, strict: bool = False) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     try:
         with path.open(encoding="utf-8") as handle:
@@ -158,10 +166,14 @@ def _session_record_entries(path: pathlib.Path) -> list[dict[str, Any]]:
                 try:
                     item = json.loads(line)
                 except json.JSONDecodeError:
+                    if strict:
+                        return []
                     continue
                 if isinstance(item, dict):
                     entries.append(item)
-    except OSError:
+                elif strict:
+                    return []
+    except OSError, UnicodeError:
         return []
     return entries
 
@@ -469,6 +481,51 @@ def weekly_payg_spend_usd(
     return math.fsum(amounts)
 
 
+def _valid_usage(engine: str, entry: dict[str, Any]) -> bool:
+    if engine == "claude" and entry.get("type") == "assistant":
+        message = entry.get("message")
+        usage = message.get("usage") if isinstance(message, dict) else None
+        keys = model_pricing.TOKEN_COMPONENTS
+    elif engine == "codex" and entry.get("type") == "event_msg":
+        payload = entry.get("payload")
+        if not isinstance(payload, dict) or payload.get("type") != "token_count":
+            return True
+        info = payload.get("info")
+        if not isinstance(info, dict):
+            return True
+        usage = info.get("last_token_usage") or info.get("total_token_usage")
+        keys = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens")
+    else:
+        return True
+    return (
+        isinstance(usage, dict)
+        and any(key in usage for key in keys)
+        and all(type(usage[key]) is int and usage[key] >= 0 for key in keys if key in usage)
+    )
+
+
+def _codex_measured_zero(entry: dict[str, Any]) -> datetime.datetime | None:
+    payload = entry.get("payload")
+    if entry.get("type") != "event_msg" or not isinstance(payload, dict) or payload.get("type") != "token_count":
+        return None
+    info = payload.get("info")
+    usage = info.get("last_token_usage") if isinstance(info, dict) else None
+    if (
+        not isinstance(usage, dict)
+        or not {"input_tokens", "output_tokens"} <= usage.keys()
+        or any(type(n) is not int or n != 0 for n in usage.values())
+    ):
+        return None
+    stamp = entry.get("timestamp")
+    if not isinstance(stamp, str):
+        return None
+    try:
+        moment = datetime.datetime.fromisoformat(stamp)
+    except ValueError:
+        return None
+    return moment if moment.tzinfo is not None else None
+
+
 def session_charges_usd(
     engine: str,
     session_id: str,
@@ -483,15 +540,20 @@ def session_charges_usd(
     記録が無い、時刻か単価の分からない明細がある、累計値でしか分けられない場合はNoneを返し、0と区別する。
     pyfltr: allow-comment
     """
-    if engine == "claude":
-        paths = session_record_paths.find_claude_records(session_id, claude_home=claude_home)
-    elif engine == "codex":
-        paths = session_record_paths.find_codex_records(session_id, codex_home=codex_home)
-    else:
+    try:
+        if engine == "claude":
+            paths = session_record_paths.find_claude_records(session_id, claude_home=claude_home)
+        elif engine == "codex":
+            paths = session_record_paths.find_codex_records(session_id, codex_home=codex_home)
+        else:
+            return None
+    except OSError:
         return None
     if not paths:
         return None
-    records = [(path, _session_record_entries(path)) for path in paths]
+    records = [(path, _session_record_entries(path, strict=True)) for path in paths]
+    if any(not entries or not all(_valid_usage(engine, entry) for entry in entries) for _, entries in records):
+        return None
     charges: dict[tuple[object, ...], tuple[datetime.datetime, float]] = {}
     week = week_start_jst(start)
     while week < end:
@@ -505,25 +567,36 @@ def session_charges_usd(
                 if moment is not None and start <= moment < end:
                     charges[key] = (moment, amount)
         week = following
+    if not charges and engine == "codex":
+        for _, entries in records:
+            for entry in entries:
+                if (moment := _codex_measured_zero(entry)) is not None and start <= moment < end:
+                    return {week_start_jst(moment).date(): 0.0}
+    if not charges:
+        return None
     weeks: dict[datetime.date, list[float]] = {}
     for moment, amount in charges.values():
         weeks.setdefault(week_start_jst(moment).date(), []).append(amount)
     return {week: math.fsum(amounts) for week, amounts in weeks.items()}
 
 
-def _cached_weekly_spend(engine: str, codex_payg_provider: str, start: datetime.datetime) -> float:
+def _cached_weekly_spend(engine: str, codex_payg_provider: str, start: datetime.datetime) -> tuple[float, float]:
     key = (engine, codex_payg_provider, start.timestamp())
-    current = time.monotonic()
+    current = monotonic()
     with _spend_cache_lock:
         cached = _spend_cache.get(key)
         if cached is not None and current - cached[0] < SPEND_CACHE_SECONDS:
-            return cached[1]
+            return cached[1], cached[2] * max(0, current - cached[0])
     used = weekly_payg_spend_usd(engine, codex_payg_provider=codex_payg_provider, now=start)
     with _spend_cache_lock:
         for stale in [cached_key for cached_key in _spend_cache if cached_key[0] == engine]:
             del _spend_cache[stale]
-        _spend_cache[key] = (current, used)
-    return used
+        if cached is not None and current > cached[0]:
+            speed = max(0.0, used - cached[1]) / (current - cached[0])
+        else:
+            speed = used / max(1.0, time.time() - start.timestamp())
+        _spend_cache[key] = (current, used, speed)
+    return used, speed * max(0.0, monotonic() - current)
 
 
 def _limit(budget_usd: float | None, unlimited: bool) -> float:
@@ -535,7 +608,7 @@ def with_peers(status: PaygBudgetStatus, peers: list[PeerUsage], missing: tuple[
 
     上限は全端末の設定値の最小値とし、どの端末も同じ合計と同じ上限で判定する。
     今回取得できなかった端末は最後に取得できた値（`stale`）で合算し、取得できない間に禁止が許可へ変わらないようにする。
-    一度も取得できていない端末（`missing`）は合算できないため除き、その端末の停止だけで全端末を止めない。
+    一度も取得できていない端末（`missing`）は合算せず、新規開始の判定へ未確認として渡す。
     pyfltr: allow-comment
     """
     if not peers:
@@ -582,10 +655,10 @@ def check_payg_budget(
             allowed=False,
             account=account,
         )
-    used = (
+    used, margin = (
         _cached_weekly_spend(engine, codex_payg_provider, start)
         if now is None
-        else weekly_payg_spend_usd(engine, codex_payg_provider=codex_payg_provider, now=now)
+        else (weekly_payg_spend_usd(engine, codex_payg_provider=codex_payg_provider, now=now), 0.0)
     )
     unlimited = budget is None
     allowed = unlimited or (budget is not None and budget > 0.0 and used < budget)
@@ -598,4 +671,5 @@ def check_payg_budget(
         week_start=start,
         allowed=allowed,
         account=account,
+        margin_usd=margin,
     )

@@ -359,7 +359,12 @@ class ClaudeServerManager(ClaudeStream):
             )
         except BaseException:
             if payg_turn is not None:
-                payg_spending.default().end(payg_turn, "launch_failed")
+                if diagnostic.stage in {"created", "creating_client", "connecting"} or (
+                    isinstance(prompt, ChildCompletionPrompt) and prompt.child_delivery.outcome == "not_sent"
+                ):
+                    payg_spending.default().end(payg_turn, "launch_failed")
+                elif existing_session is not None:
+                    existing_session.begin_payg_turn(payg_turn)
             raise
         if payg_turn is not None:
             if session_id is None:
@@ -573,6 +578,7 @@ class ClaudeServerManager(ClaudeStream):
             if session.claude_connection == "payg" and (session.terminal or held_without_pending)
             else None
         )
+        queued = False
         try:
             async with session.turn_control_lock:
                 if not session.terminal and session.interrupt_requested:
@@ -581,20 +587,23 @@ class ClaudeServerManager(ClaudeStream):
                         next_action=result_projection.RESEND_AFTER_WAIT_NEXT_ACTION,
                     )
                 future = channel.send("prompt", prompt, **extra)
+                queued = True
                 actual_delivery, previous_result = await future
-        except SessionOwnerGoneError:
+        except BaseException as error:
+            not_sent = not queued or (
+                isinstance(error, SessionOwnerGoneError) and child_delivery is not None and child_delivery.outcome == "not_sent"
+            )
             if payg_turn is not None:
-                payg_spending.default().end(payg_turn, "launch_failed")
-            if not retry or child_delivery is None or child_delivery.outcome != "not_sent":
+                if not_sent:
+                    payg_spending.default().end(payg_turn, "launch_failed")
+                else:
+                    session.begin_payg_turn(payg_turn)
+            if not isinstance(error, SessionOwnerGoneError) or not retry or not not_sent:
                 raise
             await self._resume_next_turn(session, prompt, child_delivery=child_delivery)
             return {"delivery": "reply_started", "previous_result": None}
-        except BaseException:
-            if payg_turn is not None:
-                payg_spending.default().end(payg_turn, "launch_failed")
-            raise
         if payg_turn is not None:
-            if actual_delivery == "reply_failed":
+            if actual_delivery == "reply_failed" and child_delivery is not None and child_delivery.outcome == "not_sent":
                 payg_spending.default().end(payg_turn, "launch_failed")
             else:
                 session.begin_payg_turn(payg_turn)

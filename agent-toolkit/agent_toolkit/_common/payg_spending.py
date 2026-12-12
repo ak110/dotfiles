@@ -1,7 +1,7 @@
 """従量課金の新しいturnの見込み額を財布へ仮計上し、終了後に使用記録の実績で精算する。
 
-財布はこの端末だけで持つ。同じアカウント名の他端末の使用額は確定額へ足すが、仮計上は共有しない。
-仮計上したturnの期間内の明細は確定額から除き、精算した実績だけで数える。
+代表の確定と相互認証ができない共有財布では、新たに発行しない。
+仮計上したturnの期間内の明細は確定額から除き、実績と見込みの未計上差額で数える。
 終了を観測できなかったturnは時間で解放せず、見込み額のまま未確定として数え続ける。
 pyfltr: allow-comment
 """
@@ -33,7 +33,7 @@ ASSUMED_TURN_TOKENS = {
     "cache_read_input_tokens": 3_000_000,
     "output_tokens": 60_000,
 }
-"""履歴の足りない工程で、単価から見込み額を出すための1turnの想定量。 pyfltr: allow-comment"""
+"""履歴不足時の仮定。入力5万、20万の文脈を書き込み、15回再読し、各回4千を出力する作業。 pyfltr: allow-comment"""
 
 type Outcome = Literal["finished", "launch_failed"]
 
@@ -124,9 +124,6 @@ class Spending:
         self._clock = clock or (lambda: datetime.datetime.now(datetime.UTC))
         self._homes = {"claude_home": claude_home, "codex_home": codex_home}
         self._state_root = state_root
-        self._ended: list[tuple[str, str | None, Outcome, float]] = []
-        self._lock = threading.Lock()
-        self._retried_at = -math.inf
 
     @property
     def _root(self) -> Path:
@@ -202,6 +199,8 @@ class Spending:
         """
         engine = status.engine
         self.settle()
+        if status.requires_shared_authority:
+            raise Refused(f"{engine}の共有財布の代表・構成世代を相互確認できない")
         if not status.allowed:
             raise Refused(f"{engine}の週予算が無効か上限に達している")
         estimate = self.estimate_usd(engine, model, role)
@@ -223,6 +222,7 @@ class Spending:
                 "SELECT request, attempt FROM payg_turn WHERE engine=? AND launch=? AND turn=? ORDER BY attempt DESC LIMIT 1",
                 (engine, launch, turn),
             ).fetchone()
+        self._refresh_running(wallet_topology, now)
         active = {receipt.request.key: receipt for receipt in ledger.unsettled(wallet_topology) or ()}
         if latest is not None and (prior := active.get(latest[0])) is not None:
             return Turn(engine, wallet_topology, prior, now)
@@ -257,7 +257,7 @@ class Spending:
             session=launch,
             turn=f"{turn}#{1 if latest is None else latest[1] + 1}",
             estimate=_micro(estimate),
-            margin=0,
+            margin=_micro(status.margin_usd),
         )
         receipt = ledger.reserve(
             wallet_topology,
@@ -265,9 +265,12 @@ class Spending:
             approved=True,
             reachable=frozenset(wallet_topology.members),
             policy_revision=policy.revision,
+            observed=_micro(status.used_usd),
         )
         if receipt is None:
-            raise Refused(f"{engine}の確定額・未確定の見込み・今回の見込み（${estimate:.2f}）の合計が週予算を超える")
+            raise Refused(
+                f"{engine}の実績・未計上の見込み・今回の見込み（${estimate:.2f}）と反映遅れの余裕の合計が週予算を超える"
+            )
         with self._write() as db:
             assert db is not None
             self._execute_schema(db)
@@ -297,26 +300,43 @@ class Spending:
             db.execute("UPDATE payg_turn SET session_id=? WHERE request=? AND session_id IS NULL", (session_id, turn.request))
 
     def end(self, turn: Turn, outcome: Outcome, *, session_id: str | None = None) -> None:
-        """turnの終了を記録する。精算は次の判定で行う（イベントループを止めないため）。 pyfltr: allow-comment"""
-        with self._lock:
-            self._ended.append((turn.request, session_id, outcome, self._clock().timestamp()))
+        """再起動に備えて終了を永続化し、使用明細の読み取りは次の判定まで延ばす。 pyfltr: allow-comment"""
+        with self._write() as db:
+            assert db is not None
+            db.execute(
+                "UPDATE payg_turn SET ended_at=?, outcome=?, session_id=COALESCE(session_id, ?)"
+                " WHERE request=? AND ended_at IS NULL",
+                (self._clock().timestamp(), outcome, session_id, turn.request),
+            )
+
+    def _refresh_running(self, wallet_topology: payg_wallet.Topology, now: datetime.datetime) -> None:
+        ledger = self._ledger()
+        active = {r.request.key: r for r in ledger.unsettled(wallet_topology) or ()}
+        if not active:
+            return
+        wallet = wallet_topology.wallet
+        with usage_observation.allocation_database(self._root, write=False) as db:
+            assert db is not None
+            running = db.execute(
+                "SELECT request, session_id, started_at FROM payg_turn WHERE engine=? AND account=?"
+                " AND ended_at IS NULL AND session_id IS NOT NULL",
+                (wallet.engine, wallet.account),
+            ).fetchall()
+        for request, session_id, started_at in running:
+            if request not in active or started_at >= now.timestamp():
+                continue
+            charges = payg_budget.session_charges_usd(
+                wallet.engine, session_id, datetime.datetime.fromtimestamp(started_at, datetime.UTC), now, **self._homes
+            )
+            if charges:
+                items = tuple(payg_wallet.Charge(week=week, amount=_micro(amount)) for week, amount in charges.items())
+                ledger.report(wallet_topology, active[request], payg_wallet.Report(phase="running", charges=items))
 
     def settle(self) -> None:
         """終了を記録したturnを、実績が使用記録から分かるものから精算する。 pyfltr: allow-comment"""
-        with self._lock:
-            ended, self._ended = self._ended, []
-            self._retried_at = time.monotonic()
-        if not ended and not self._has_pending():
-            return
-        with self._write() as db:
-            assert db is not None
-            self._execute_schema(db)
-            for request, session_id, outcome, ended_at in ended:
-                db.execute(
-                    "UPDATE payg_turn SET ended_at=?, outcome=?, session_id=COALESCE(session_id, ?)"
-                    " WHERE request=? AND ended_at IS NULL",
-                    (ended_at, outcome, session_id, request),
-                )
+        with usage_observation.allocation_database(self._root, write=False) as db:
+            if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_turn'").fetchone():
+                return
             pending = db.execute(
                 "SELECT request, engine, account, session_id, started_at, ended_at, outcome FROM payg_turn"
                 " WHERE ended_at IS NOT NULL AND actual IS NULL AND outcome IS NOT NULL"
@@ -345,24 +365,11 @@ class Spending:
                 if session_id
                 else None
             )
-            if charges is None:
+            if not charges:
                 continue
-            items = tuple(payg_wallet.Charge(week=week, amount=_micro(amount)) for week, amount in charges.items()) or (
-                payg_wallet.Charge(week=receipt.week, amount=0),
-            )
+            items = tuple(payg_wallet.Charge(week=week, amount=_micro(amount)) for week, amount in charges.items())
             if ledger.report(wallet_topology, receipt, payg_wallet.Report(phase="finished", charges=items)):
                 self._record_actual(request, sum(item.amount for item in items))
-
-    def _has_pending(self) -> bool:
-        with usage_observation.allocation_database(self._root, write=False) as db:
-            return (
-                db is not None
-                and db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_turn'").fetchone() is not None
-                and db.execute(
-                    "SELECT 1 FROM payg_turn WHERE ended_at IS NOT NULL AND actual IS NULL AND outcome IS NOT NULL LIMIT 1"
-                ).fetchone()
-                is not None
-            )
 
     def _record_actual(self, request: str, actual: int | None) -> None:
         with self._write() as db:
@@ -370,19 +377,32 @@ class Spending:
             db.execute("UPDATE payg_turn SET actual=? WHERE request=?", (-1 if actual is None else actual, request))
 
     def reserved_usd(self, engine: str, account: str) -> float:
-        receipts = self._ledger().unsettled(topology(engine, account, self._host)) or ()
-        return math.fsum(receipt.request.estimate for receipt in receipts) / MICRO_USD
+        _, unposted = self._ledger().totals(
+            topology(engine, account, self._host), payg_budget.week_start_jst(self._clock()).date()
+        )
+        return unposted / MICRO_USD
 
     def with_reservations(self, status: payg_budget.PaygBudgetStatus) -> payg_budget.PaygBudgetStatus:
         """未確定の仮計上を含めて、上限に達したかを判定し直す。 pyfltr: allow-comment"""
+        self.settle()
+        if status.requires_shared_authority:
+            return dataclasses.replace(status, allowed=False)
         if not status.allowed or status.unlimited or status.budget_usd is None:
             return status
-        with self._lock:
-            due = bool(self._ended) or time.monotonic() - self._retried_at >= POLICY_SECONDS
-        if due:
-            self.settle()
-        reserved = self.reserved_usd(status.engine, status.account)
-        return dataclasses.replace(status, reserved_usd=reserved, allowed=status.used_usd + reserved < status.budget_usd)
+        wallet = topology(status.engine, status.account, self._host)
+        self._refresh_running(wallet, self._clock())
+        ledger = self._ledger()
+        week = status.week_start.date()
+        posted, unposted = ledger.totals(wallet, week)
+        policy = ledger.current_policy(wallet, week)
+        confirmed = policy.other_confirmed if policy is not None else None
+        used = max(status.used_usd, ((confirmed or 0) + posted) / MICRO_USD)
+        return dataclasses.replace(
+            status,
+            used_usd=used,
+            reserved_usd=unposted / MICRO_USD,
+            allowed=_micro(used) + unposted + _micro(status.margin_usd) < _micro(status.budget_usd),
+        )
 
 
 _default: Spending | None = None

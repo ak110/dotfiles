@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import contextlib
+import dataclasses
 import json
 import math
 import pathlib
@@ -68,6 +69,10 @@ def _observed_at(entry: object) -> float:
     return max(times, default=-math.inf)
 
 
+def _shared_before(entry: object) -> bool:
+    return isinstance(entry, dict) and ("fetched_at" in entry or entry.get("was_shared") is True)
+
+
 def _save(
     engine: str,
     account: str,
@@ -94,7 +99,8 @@ def _save(
             changed = False
             for host, observed_at in left:
                 if _observed_at(entries.get(host)) < observed_at:
-                    entries[host] = {"left_at": observed_at, "week_start": week_start}
+                    old = entries.get(host, {})
+                    entries[host] = {"left_at": observed_at, "week_start": week_start, "was_shared": _shared_before(old)}
                     changed = True
             for peer in fetched:
                 if _observed_at(entries.get(peer.host)) < peer.fetched_at:
@@ -120,7 +126,9 @@ def _peer_usage(host: str, engine: str, account: str, week_start: str) -> payg_b
     snapshot, _runner = settings_routes._remote_snapshot(host, read_only=True)  # pylint: disable=protected-access
     budgets = snapshot.get("payg_budget")
     budget: Any = budgets.get(engine) if isinstance(budgets, dict) else None
-    if not isinstance(budget, dict) or budget.get("account") != account:
+    if not isinstance(budget, dict) or not isinstance(budget.get("account"), str):
+        raise ValueError(f"{host}の財布の名前を確認できない")
+    if budget["account"] != account:
         return time.time()
     if budget.get("week_start") != week_start:
         raise ValueError(f"{host}の集計週が一致しない")
@@ -139,7 +147,7 @@ def _peer_usage(host: str, engine: str, account: str, week_start: str) -> payg_b
 
 
 def peer_usage(
-    engine: str, account: str, week_start: str, hosts: tuple[str, ...]
+    engine: str, account: str, week_start: str, hosts: tuple[str, ...], *, refresh: bool = False
 ) -> tuple[list[payg_budget.PeerUsage], tuple[str, ...]]:
     """同じアカウント名の端末の値と、一度も取得できていない端末を返す。
 
@@ -150,7 +158,7 @@ def peer_usage(
     current = time.monotonic()
     with _cache_lock:
         cached = _cache.get(key)
-        if cached is not None and current - cached[0] < payg_budget.SPEND_CACHE_SECONDS:
+        if not refresh and cached is not None and current - cached[0] < payg_budget.SPEND_CACHE_SECONDS:
             return cached[1], cached[2]
     fetched: list[payg_budget.PeerUsage] = []
     left: list[tuple[str, float]] = []
@@ -178,9 +186,16 @@ def peer_usage(
     return peers, missing
 
 
-def shared_status(status: payg_budget.PaygBudgetStatus, hosts: tuple[str, ...]) -> payg_budget.PaygBudgetStatus:
+def shared_status(
+    status: payg_budget.PaygBudgetStatus, hosts: tuple[str, ...], *, refresh: bool = False
+) -> payg_budget.PaygBudgetStatus:
     """アカウント名を設定した判定へ、同じ名前の端末の使用額と週次上限を合わせる。 pyfltr: allow-comment"""
-    if not status.account or not hosts or status.budget_usd == 0.0:
+    if not status.account or status.budget_usd == 0.0:
         return status
-    peers, missing = peer_usage(status.engine, status.account, status.week_start.isoformat(), hosts)
-    return payg_budget.with_peers(status, peers, missing)
+    if hosts:
+        peers, missing = peer_usage(status.engine, status.account, status.week_start.isoformat(), hosts, refresh=refresh)
+        status = payg_budget.with_peers(status, peers, missing)
+    entries = _read_store().get(status.engine, {}).get(status.account, {})
+    if isinstance(entries, dict) and any(_shared_before(entry) for entry in entries.values()):
+        return dataclasses.replace(status, shared_unresolved=True)
+    return status
