@@ -14,6 +14,7 @@ from typing import Any, Literal, cast
 import pytest
 
 from agent_toolkit._agents_server import (
+    load_breakdown,
     retained_results,
     service_projection,
     service_state,
@@ -821,3 +822,20 @@ async def test_service_status_writer_coalesces_scheduled_progress_updates(tmp_pa
     await asyncio.sleep(0.05)
     await writer.drain()
     assert len(hub.requests) == 2
+
+
+@pytest.mark.asyncio
+async def test_load_by_projection_kind(tmp_path: pathlib.Path) -> None:
+    hub = _Hub(tmp_path)
+    sessions = {str(i): state.SessionState(str(i), str(tmp_path), engine="codex") for i in range(8)}
+    writer = _writer(hub, sessions)
+    totals = load_breakdown.Totals()
+    with load_breakdown.CURRENT.set(totals):
+        await writer.flush_async()
+        await writer.flush_sessions({"2", "7"})
+        await writer.flush_heartbeat()
+    values = totals.rotate()
+    assert values.targets == {"full": 8, "partial": 2, "heartbeat": 8, "deliveries": 0}
+    assert values.calls["snapshot"] == 10
+    assert values.calls["deliveries"] == 3
+    assert [len(payload["sessions"]) for _, payload in hub.requests] == [8, 8, 8]

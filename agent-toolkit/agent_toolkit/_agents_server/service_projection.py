@@ -9,6 +9,7 @@ import time
 from typing import Any
 
 from agent_toolkit._agents_server import (
+    load_breakdown,
     retained_results,
     service_rpc,
     service_state,
@@ -482,6 +483,7 @@ class ServiceStatusWriter(status_file.StatusFileWriter):
         async with self._write_lock:
             if not self._active:
                 return
+            load_breakdown.request("heartbeat", len(self.sessions))
             if (
                 self._last_snapshot is not None
                 and self._flush_handle is None
@@ -546,6 +548,7 @@ class ServiceStatusWriter(status_file.StatusFileWriter):
             snapshots = {item["session_id"]["value"]: item for item in baseline["sessions"]}
             source_results = dict(baseline["source_results"])
             pending = dict(self._pending_deliveries)
+        load_breakdown.request("full" if baseline is None else "partial", len(sessions))
         for session in sessions:
             await session.drain_registration()
             await session.publish_registration_async()
@@ -583,6 +586,7 @@ class ServiceStatusWriter(status_file.StatusFileWriter):
 
     async def _observe_deliveries(self, identifiers: set[str] | None = None) -> set[str]:
         delivered: set[str] = set()
+        load_breakdown.request("deliveries", len(self._pending_deliveries))
         for identifier, end in tuple(self._pending_deliveries.items()):
             if identifiers is not None and identifier not in identifiers:
                 continue

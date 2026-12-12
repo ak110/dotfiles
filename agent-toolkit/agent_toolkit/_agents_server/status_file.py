@@ -14,7 +14,7 @@ import pathlib
 import time
 from typing import Any
 
-from agent_toolkit._agents_server import context_usage, retained_results
+from agent_toolkit._agents_server import context_usage, load_breakdown, retained_results
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.notice_inbox import PendingNotice, consume_notices, read_notices
 from agent_toolkit._agents_server.retained_results import read_retained_result, take_result
@@ -407,18 +407,18 @@ class StatusFileWriter:
             payload["aggregate_projection"] = True
         return visible, now, payload
 
+    @load_breakdown.measure("projection_rows")
     def _projection_rows(self, visible: list[SessionState | SessionResumeState]) -> list[dict[str, Any]]:
         if self._rows is None:
             return [_serialize_session(session) for session in visible]
         rows = {}
         for session in visible:
             cached = self._rows.get(session.session_id)
-            rows[session.session_id] = (
-                cached if cached is not None and cached[0] is session else (session, _serialize_session(session))
-            )
+            rows[session.session_id] = cached if cached and cached[0] is session else (session, _serialize_session(session))
         self._rows = rows
         return [row for _, row in rows.values()]
 
+    @load_breakdown.measure("write_projection")
     def _write_projection(self, payload: dict[str, Any]) -> None:
         body = {key: value for key, value in payload.items() if key != "heartbeat_at"}
         now = time.monotonic()
