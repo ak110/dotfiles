@@ -34,7 +34,7 @@
 
 - 取り消せない変更や公開のステップ（タグのpush、PyPIへの公開、レジストリへのpush、GitHub Releaseの作成など）の前に事前検証を置き、失敗したら後続を止める。
 - 破壊的なステップが複数あるときは、復旧の費用が高いものを後ろに置く（例: PyPIへの公開はDockerイメージのビルドより後）。
-- リリース直後に自分のパッケージを解決できないときは、`agent-basics:coding-standards/SKILL.md`「公開待機設定」の対処に従う。
+- リリース直後に自分のパッケージを解決できないときは、`agent-basics:dependency-standards/SKILL.md`「公開待機設定」の対処に従う。
 
 ## トリガーと出力
 
