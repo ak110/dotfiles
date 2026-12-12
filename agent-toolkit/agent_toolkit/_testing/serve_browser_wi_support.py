@@ -406,7 +406,13 @@ async def _assert_detail_notice_and_controls_reachable(page: playwright.async_ap
     }""")
     await page.screenshot(path=str(notice_image))
     buttons = page.locator("#detail-dialog button")
-    required = {await button.get_attribute("id") for button in await buttons.all() if await button.is_visible()}
+    labels = [
+        await button.evaluate('e => e.id || e.getAttribute("aria-label")')
+        for button in await buttons.all()
+        if await button.is_visible()
+    ]
+    required = set(labels)
+    assert all(labels) and len(required) == len(labels)
     visited = {"detail-close-button"}
     await page.locator("#detail-close-button").focus()
     for _ in range(len(required) + 3):
@@ -416,7 +422,7 @@ async def _assert_detail_notice_and_controls_reachable(page: playwright.async_ap
           const rect = element.getBoundingClientRect();
           const clip = document.getElementById('detail-dialog').getBoundingClientRect();
           const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
-          return {id: element.id, rect: rect.toJSON(), clip: clip.toJSON(), hit: hit?.id,
+          return {id: element.id || element.getAttribute("aria-label"), rect: rect.toJSON(), clip: clip.toJSON(), hit: hit?.id,
             visible: rect.top >= clip.top && rect.bottom <= clip.bottom && element.contains(hit)};
         }""")
         if focused["id"] in required:
