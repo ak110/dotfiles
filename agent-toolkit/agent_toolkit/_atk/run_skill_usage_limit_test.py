@@ -12,7 +12,9 @@ import types
 import pytest
 
 from agent_toolkit._atk import claude_connection, orchestrator, run_skill, run_skill_execution, run_skill_state
-from agent_toolkit._common import claude_usage_limit, display_time
+from agent_toolkit._common import claude_usage_limit
+from agent_toolkit._testing import limit_policies
+from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 from agent_toolkit._testing.run_skill_support import (
     _engine_env,
     _Env,
@@ -54,12 +56,13 @@ def test_usage_limit_resumes_work_conversation_outside_timeout(
     limit_type: str,
     progress: bool,
 ) -> None:
-    monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{engine.upper()}_USAGE_LIMIT_WAIT", "always")
+    limit_policies.use(monkeypatch, engine, wait="always")
     monkeypatch.setenv("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "0")
     set_orchestrate_environment(monkeypatch, f"{engine}:test-model/high")
     monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "2")
     monkeypatch.setenv("FAKE_LIMIT_TYPE", limit_type)
     monkeypatch.setenv("CODEX_HOME", str(engine_env.state / "codex"))
+    observe_stopping_subscriptions()
     monkeypatch.setattr(sys.stderr, "isatty", lambda: progress)
     sleeps: list[float] = []
     timeouts: list[float] = []
@@ -121,7 +124,7 @@ def test_usage_limit_resumes_work_conversation_outside_timeout(
 
 @pytest.mark.parametrize(
     "engine,limit_type,policy",
-    [("claude", "five_hour", "never"), ("claude", "seven_day", "five-hour"), ("codex", "", "never")],
+    [("codex", "", "never")],
 )
 def test_usage_limit_outside_wait_policy_returns_failure(
     engine_env: _Env,
@@ -133,10 +136,11 @@ def test_usage_limit_outside_wait_policy_returns_failure(
 ) -> None:
     """解除を待たない設定は公開CLIから元の失敗を返し、会話の自動再開を行わない。"""
     set_orchestrate_environment(monkeypatch, f"{engine}:test-model/high")
-    monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{engine.upper()}_USAGE_LIMIT_WAIT", policy)
+    limit_policies.use(monkeypatch, engine, wait=policy)
     monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")
     monkeypatch.setenv("FAKE_LIMIT_TYPE", limit_type)
     monkeypatch.setenv("CODEX_HOME", str(engine_env.state / "codex"))
+    observe_stopping_subscriptions()
     sleeps: list[float] = []
     monkeypatch.setattr(run_skill, "time", types.SimpleNamespace(time=time.time, monotonic=time.monotonic, sleep=sleeps.append))
     code, out, err = _run(["--target-repo", str(engine_env.repo), "nonwaiting-skill"], capsys)
@@ -146,25 +150,23 @@ def test_usage_limit_outside_wait_policy_returns_failure(
     assert not sleeps
 
 
-def test_claude_session_retry_pauses_without_waiting_for_cli_exit(engine_env, monkeypatch, capsys):
+def test_claude_session_retry_waits_without_waiting_for_cli_exit(engine_env, monkeypatch, capsys):
     set_orchestrate_environment(monkeypatch, "claude:test-model/high")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "five-hour")
+    sleeps: list[float] = []
+    monkeypatch.setattr(run_skill, "time", types.SimpleNamespace(time=time.time, monotonic=time.monotonic, sleep=sleeps.append))
     monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")
     monkeypatch.setenv("FAKE_LIMIT_TYPE", "seven_day")
     monkeypatch.setenv("FAKE_USAGE_LIMIT_RETRY", "1")
     code, _out, err = _run(["--target-repo", str(engine_env.repo), "--timeout", "60", "nonwaiting-skill"], capsys)
-    assert code == run_skill.USAGE_LIMIT_PAUSE_EXIT_CODE
-    assert len(_records(engine_env, "session")) == 1
-    reset = display_time.format_display_time(1010.0)
-    assert "seven_day" in err and reset in err and "run-skill --resume" in err
-    log = _log_files(engine_env)[0].read_text(encoding="utf-8")
-    assert reset in log and "run-skill --resume" in log
+    assert code == 0, err
+    assert len(_records(engine_env, "session")) == 2
+    assert sleeps == [claude_usage_limit.RECHECK_SECONDS]
 
 
 def test_alternative_connection_recheck_reports_resumed_after_wait(
     engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "always")
+    limit_policies.use(monkeypatch, "claude", wait="always")
     set_orchestrate_environment(monkeypatch, "claude:test-model/high")
     monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")
     monkeypatch.setenv("FAKE_LIMIT_TYPE", "five_hour")
@@ -201,3 +203,33 @@ def test_alternative_connection_recheck_reports_resumed_after_wait(
     assert len(selections) == 2
     assert events == ["launched", "usage_limit_wait", "resumed"]
     assert len(_records(engine_env, "session")) == 2
+
+
+@pytest.mark.parametrize("revoke", [False, True])
+@pytest.mark.parametrize("configured", [False, True])
+def test_codex_subscription_probe_launch_and_resume_use_same_provider(engine_env, monkeypatch, capsys, revoke, configured):
+    from agent_toolkit._atk import codex_connection
+    from agent_toolkit._common import usage_settings
+
+    set_orchestrate_environment(monkeypatch, "codex:test-model/high")
+    limit_policies.use(monkeypatch, "codex", wait="always")
+    if configured:
+        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_PROVIDER", "other")
+    monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")
+    monkeypatch.setenv("CODEX_HOME", str(engine_env.state / "codex"))
+    observe_stopping_subscriptions()
+    monkeypatch.setattr(codex_connection, "chatgpt_login", lambda _env: True)
+
+    def wait(_seconds):
+        if revoke:
+            usage_settings.record_metadata(
+                "codex", {"individual_limit": None, "credits": {"hasCredits": True, "unlimited": False}}
+            )
+
+    monkeypatch.setattr(run_skill, "time", types.SimpleNamespace(time=time.time, monotonic=time.monotonic, sleep=wait))
+    code, _out, err = _run(["--target-repo", str(engine_env.repo), "resume-skill"], capsys)
+    assert (code != 0) is revoke, err
+    probes, sessions = _records(engine_env, "probe"), _records(engine_env, "session")
+    assert len(probes) == 1
+    assert len(sessions) == (1 if revoke else 2)
+    assert all('model_provider="openai"' in record["argv"] for record in [*probes, *sessions])

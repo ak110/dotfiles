@@ -237,9 +237,9 @@ def _claude_turns(path: pathlib.Path, turn_seq: int) -> list[Turn] | None:
     """配送ごとの区間を、前の区間の終わりの観測で新しいturnか実行中の追加指示へ分ける。  pyfltr: allow-comment
 
     終わりの観測は直前のassistant行の`end_turn`の停止理由かAPIエラーの行とする。
-    道具の結果を待つ間とその直後の配送は追加指示とし、どちらの観測もない配送はturn数が合う側へ寄せる。
+    ツールの結果を待つ間とその直後の配送は追加指示とし、どちらの観測もない配送はturn数が合う側へ寄せる。
     どちらに寄せてもturn数が合わなければ境界を確定できないとしてNoneを返す。
-    道具を待つ間に終わったturnの後の配送は追加指示と区別できないため、turn数が合わない限り除外される。
+    ツールを待つ間に終わったturnの後の配送は追加指示と区別できないため、turn数が合わない限り除外される。
     """
     segments: list[tuple[Turn, str]] = []
     pending_tools: set[str] = set()

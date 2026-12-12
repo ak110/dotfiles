@@ -12,6 +12,7 @@ import pytest
 
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import service_turns, session_errors, state
+from agent_toolkit._agents_server.antigravity_acp import AutoModeRejected
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_server_support import (
@@ -265,6 +266,60 @@ async def test_start_reports_diagnostics_when_every_candidate_failure_is_unknown
         assert "`excluded`" in next_action
         assert all(f"agy:{model}/high" in next_action for model in ("first", "second"))
         assert "待" not in next_action
+
+
+_AUTO_MODE_REASON = "Antigravity ACP session/set_config_option failed (-32602): Auto mode is not available"
+
+
+@pytest.mark.asyncio
+async def test_start_does_not_suggest_reissuing_after_auto_mode_rejection(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+) -> None:
+    candidates = [("agy", "gemini-4-hydrogen", "medium")]
+    monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
+    async with _manager_with_fake("agy") as (manager, backend):
+
+        async def rejecting_start(*_args: Any, **_kwargs: Any) -> state.SessionState:
+            raise AutoModeRejected(_AUTO_MODE_REASON)
+
+        monkeypatch.setattr(backend, "start", rejecting_start)
+
+        with pytest.raises(RuntimeError, match="no available model candidates") as raised:
+            await manager.start("write", "原稿を直す", str(tmp_path))
+
+        assert "Auto mode is not available" in str(raised.value)
+        next_action = _actionable_message(raised.value).split(NEXT_ACTION_PREFIX, 1)[1]
+        assert next_action.startswith("agy:gemini-4-hydrogen/medium: ")
+        assert "同じ入力で起動し直さない" in next_action
+        assert "下書き" in next_action
+        assert "`write_model`" in next_action
+        assert "同じ工程名で起動し直す" not in next_action
+
+
+@pytest.mark.asyncio
+async def test_start_moves_to_next_candidate_after_auto_mode_rejection(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+) -> None:
+    candidates = [("agy", "rejected", "medium"), ("agy", "accepted", "medium")]
+    monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
+    async with _manager_with_fake("agy") as (manager, backend):
+        original_start = backend.start
+
+        async def start_rejecting_first(prompt: str, cwd: str, model: str | None = None, *args: Any, **kwargs: Any) -> Any:
+            if model == "rejected":
+                raise AutoModeRejected(_AUTO_MODE_REASON)
+            return await original_start(prompt, cwd, model, *args, **kwargs)
+
+        monkeypatch.setattr(backend, "start", start_rejecting_first)
+
+        result = await manager.start("write", "原稿を直す", str(tmp_path))
+
+        assert result["status"] == "running"
+        assert [call[0] for call in backend.start_calls] == ["accepted"]
+        excluded = result["excluded_candidates"]
+        assert any("Auto mode is not available" in str(item) for item in excluded)
 
 
 @pytest.mark.asyncio

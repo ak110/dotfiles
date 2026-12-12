@@ -33,7 +33,7 @@ mise経由で導入される一部ツール（`jq`・`actionlint`・`pinact`な�
 
 `update-dotfiles`はAntigravity CLI（`agy`）も導入する。
 Windowsでは導入済みの`agy`も`update-dotfiles`が更新する（atkから起動する`agy`は自動更新を止めている）。
-工程別モデル候補や[日本語文面の執筆モデル](claude-code-models.md)（`write_model`で変更可。公開コメントは自動利用の対象外）として使え、委譲先へ実行中に追送すると先行turnを中断して同じ会話で新しい指示を実行する。
+工程別モデルの候補や[日本語文面の執筆モデル](claude-code-models.md#工程別モデル)（公開コメントは自動利用の対象外）として使え、委譲先へ実行中に追送すると先行turnを中断して同じ会話で新しい指示を実行する。
 
 初回はブラウザー認証が必要なため、`agy`を対話起動して認証を済ませる（認証まで`agents_server`からは使えない）。
 
@@ -72,14 +72,10 @@ Qwen3.8-27BなどのOpenAI互換エンドポイントは、`opencode.json`の[Op
 }
 ```
 
-### 2. agent-toolkitの工程モデルへ指定する
+### 2. agent-toolkitの工程で使う
 
-使う工程の候補列へ`opencode:<provider>/<model>[@<effort>]`の形式で指定する（モデルIDに`/`を含む場合もそのまま書き、推論の深さは`@`の後ろへ付ける。エンジン順の対応は[工程別モデル設定](claude-code-models.md#工程別モデル設定)）。
-
-```bash
-atk config set review_model opencode:local/qwen3.8-27b,claude:sonnet/medium
-atk config set chores_model opencode:local/qwen3.8-27b
-```
+工程ごとのモデルは期間配分の判断が選ぶため、`atk config set`では指定しない（[工程別モデル](claude-code-models.md#工程別モデル)）。
+OpenCodeのモデルを使わせるときは、委譲の依頼で`opencode:<provider>/<model>[@<effort>]`の形式のモデルを指定する（例: `opencode:local/qwen3.8-27b`。モデルIDに`/`を含む場合もそのまま書き、推論の深さは`@`の後ろへ付ける）。
 
 ### 対話ホストとしてOpenCodeを使う場合
 

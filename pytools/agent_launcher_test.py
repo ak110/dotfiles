@@ -11,6 +11,7 @@ from typing import Any, NoReturn
 
 import pytest
 from agent_toolkit._common.completion_exit import LAUNCH_ENV
+from agent_toolkit._testing.config_support import permit_credits
 
 from pytools import agent_launcher
 from pytools._internal import agent_launcher_arguments
@@ -843,6 +844,7 @@ def test_claude_reclaims_owned_settings_when_child_cannot_start(
 
 @pytest.mark.parametrize("system", ["posix", "nt"])
 @pytest.mark.parametrize("entrypoint", [agent_launcher.main_opus, agent_launcher.main_sonnet, agent_launcher.main_fable])
+@pytest.mark.usefixtures("subscription_only_backend")
 def test_selected_claude_subscription_reaches_child_and_preserves_prompt(monkeypatch, tmp_path, system, entrypoint):
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "synthetic-subscription")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic-other-account")
@@ -867,6 +869,7 @@ def test_selected_claude_subscription_reaches_child_and_preserves_prompt(monkeyp
 
 
 @pytest.mark.parametrize("system", ["posix", "nt"])
+@pytest.mark.usefixtures("subscription_only_backend")
 def test_selected_codex_subscription_uses_process_local_mcp_environment(monkeypatch, tmp_path, system):
     monkeypatch.setenv("OPENAI_API_KEY", "synthetic-other-account")
     monkeypatch.delenv(agent_launcher.connection_limit.ENV, raising=False)
@@ -910,6 +913,7 @@ def test_claude_refuses_conflicting_arguments_or_interactive_api_credits(monkeyp
 @pytest.mark.parametrize("entrypoint", [agent_launcher.main_opus, agent_launcher.main_sonnet, agent_launcher.main_fable])
 @pytest.mark.parametrize("print_option", [None, "-p", "--print"])
 def test_claude_credits_are_only_available_for_print(monkeypatch, tmp_path, capsys, entrypoint, print_option):
+    permit_credits(monkeypatch)
     credits_file = tmp_path / "credits.env"
     credits_file.write_text("ANTHROPIC_API_KEY=synthetic-credits-key\n", encoding="utf-8")
     monkeypatch.setattr(agent_launcher.claude_selection.config_env, "reference", lambda _key: str(credits_file))
@@ -953,6 +957,7 @@ def test_claude_credits_are_only_available_for_print(monkeypatch, tmp_path, caps
         ['--config=model="example"'],
     ],
 )
+@pytest.mark.usefixtures("subscription_only_backend")
 def test_selected_codex_accepts_model_and_effort_config(monkeypatch, tmp_path, entry, selection, spec):
     calls = []
     monkeypatch.delenv(agent_launcher.connection_limit.ENV, raising=False)

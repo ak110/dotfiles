@@ -16,9 +16,8 @@
 }
 
 #screen-usage .monitor-list-heading:has(+ .update-status:not([hidden]) button[aria-disabled="true"]) #usage-refresh {
-  visibility: hidden;
+  display: none;
 }
-#screen-usage .update-status button[aria-disabled="true"] { margin-inline-start: auto; }
 
 .monitor-progress {
   inline-size: min(100%, 10rem);

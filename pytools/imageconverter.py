@@ -275,9 +275,9 @@ def convert_paths(
 
 
 def _normalize_mode(img: PIL.Image.Image, output_type: OutputType) -> PIL.Image.Image:
-    """メタデータ除去の往復で保たれ、出力形式が保存できるモードへ変換した画像を返す。
+    """メタデータ除去の往復で保たれ、出力形式が保存できるモードへ変換した画像を返す。  pyfltr: allow-comment
 
-    メタデータの除去は画素を`numpy`配列へ写してから画像を組み直す。`PIL.Image.fromarray`は
+    メタデータの除去は画素を`numpy`配列へコピーしてから画像を組み直す。`PIL.Image.fromarray`は
     配列の形状と要素型だけからモードを推定するため、往復の入力を推定結果が元と一致する
     モードへ限定する。限定しないと、`CMYK`はJPEGが保存できない`RGBA`として再構成され、
     パレット画像は索引値を輝度とする`L`になって色を失う。

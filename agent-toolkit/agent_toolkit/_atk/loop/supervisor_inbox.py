@@ -39,7 +39,7 @@ class Inbox(Audits):
         return request if isinstance(request, dict) else {}
 
     def _ingest(self, now: float) -> None:
-        """待機記録の新しい行と、共有の受付で配達の印を取った伝言を、項目として状態へ写す。
+        """待機記録の新しい行と、共有の受付で配達の印を取った伝言を、項目として状態へコピーする。
 
         待機記録はrootの木のすべての待機が案内した行を持つ。項目にするのはスーパーバイザー宛てのturn終了と
         担当の`atk agents notify`の通知（委譲元の判断が要る事項に限る契約）で、他の担当宛ての行はその担当が

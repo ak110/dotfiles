@@ -11,8 +11,6 @@ from collections.abc import Generator, Mapping
 from typing import Any
 
 from agent_toolkit._common import (
-    claude_quota_guard,
-    codex_reserve,
     env_values,
     file_lock,
     payg_budget,
@@ -32,85 +30,30 @@ MODEL_TYPES = ("orchestrate", "execute", "review", "review_fast", "chores", "cho
 """工程ごとに直接解決するモデル候補列の種別。"""
 
 MODEL_DEFAULTS = {
-    "orchestrate_model": "claude:opus[1m]/medium,codex:sol/high",
-    "execute_model": "claude:opus[1m]/medium,agy:gemini-4-neon/medium,codex:sol/medium",
-    "review_model": "codex:sol/medium,claude:sonnet[1m]/medium,agy:gemini-4-neon/medium",
+    "orchestrate_model": "claude:opus[1m]/medium,codex:astra/high",
+    "execute_model": "codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium",
+    "review_model": "codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-neon/medium",
     "review_fast_model": "codex:luna/medium,claude:haiku/medium,agy:gemini-4-hydrogen/medium",
-    "chores_model": "codex:sol/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low",
+    "chores_model": "codex:astra/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low",
     "chores_fast_model": "codex:luna/medium,agy:gemini-4-hydrogen/medium,claude:haiku/low",
     "write_model": "agy:gemini-4-neon/medium",
 }
 
-ENGINE_ORDER_KEYS = tuple(key for key in MODEL_DEFAULTS if key != "write_model")
+"""工程別モデルの初回候補。期間配分の移行で保存値を一度だけ読み、保存値がない工程はこの値を使う。  pyfltr: allow-comment
 
-ENGINE_ORDERS: dict[str, dict[str, tuple[str, ...]]] = {
-    "codex-balanced": {
-        "orchestrate_model": ("claude", "codex"),
-        "execute_model": ("claude", "agy", "codex"),
-        "review_model": ("codex", "claude", "agy"),
-        "review_fast_model": ("codex", "claude", "agy"),
-        "chores_model": ("codex", "agy", "claude"),
-        "chores_fast_model": ("codex", "agy", "claude"),
-    },
-    "codex-near-primary": {
-        "orchestrate_model": ("codex", "claude"),
-        "execute_model": ("codex", "claude", "agy"),
-        "review_model": ("codex", "claude", "agy"),
-        "review_fast_model": ("codex", "claude", "agy"),
-        "chores_model": ("codex", "claude", "agy"),
-        "chores_fast_model": ("codex", "claude", "agy"),
-    },
-    "codex-primary": {
-        "orchestrate_model": ("codex", "claude"),
-        "execute_model": ("codex", "claude", "agy"),
-        "review_model": ("codex", "claude", "agy"),
-        "review_fast_model": ("codex", "claude", "agy"),
-        "chores_model": ("codex", "claude", "agy"),
-        "chores_fast_model": ("codex", "claude", "agy"),
-    },
-    "claude-balanced": {
-        "orchestrate_model": ("claude", "codex"),
-        "execute_model": ("claude", "codex", "agy"),
-        "review_model": ("codex", "claude", "agy"),
-        "review_fast_model": ("codex", "claude", "agy"),
-        "chores_model": ("claude", "codex", "agy"),
-        "chores_fast_model": ("claude", "codex", "agy"),
-    },
-    "claude-primary": {
-        "orchestrate_model": ("claude", "codex"),
-        "execute_model": ("claude", "codex", "agy"),
-        "review_model": ("claude", "codex", "agy"),
-        "review_fast_model": ("claude", "codex", "agy"),
-        "chores_model": ("claude", "codex", "agy"),
-        "chores_fast_model": ("claude", "codex", "agy"),
-    },
-}
+冷開始ではCodexのサブスク枠を先に使うため、オーケストレーター以外の工程はCodexを先頭に置く。オーケストレーターはユーザーが好むClaudeを先にする。
+Codexの系列は現在の品質の選好（SolよりAstra）を表す初回の値で、判断が保存されれば判断の候補を使う。
 
+キーは編集項目ではない。保存済みの値は移行の参考値として読むだけで、`atk config set`・一時指定・設定画面では変えない。
+環境変数`AGENT_TOOLKIT_CONFIG_<キー名の大文字>`は、その起動に限ってユーザーが明示した候補として期間配分の判断より優先する。
+"""
 
-def reorder_candidates_for_engines(candidates: str, engine_order: tuple[str, ...]) -> str:
-    parts = [part.strip() for part in candidates.split(",") if part.strip()]
-    ordered: list[str] = []
-    matched_engines: set[str] = set()
-    for engine in engine_order:
-        prefix = f"{engine}:"
-        matched = [part for part in parts if part.startswith(prefix)]
-        ordered.extend(matched)
-        matched_engines.add(engine)
-    others = [part for part in parts if part.partition(":")[0] not in matched_engines]
-    return ",".join([*ordered, *others])
-
-
-def engine_order_models(name: str, current: Mapping[str, str] | None = None) -> dict[str, str]:
-    preferences = ENGINE_ORDERS[name]
-    base = MODEL_DEFAULTS if current is None else current
-    return {
-        key: reorder_candidates_for_engines(base.get(key, MODEL_DEFAULTS[key]), engines) for key, engines in preferences.items()
-    }
-
-
-ENGINE_ORDER_MODELS: dict[str, dict[str, str]] = {name: engine_order_models(name) for name in ENGINE_ORDERS}
-
-ENGINE_ORDER_SHOW = "show"
+STAGE_MODEL_GUIDANCE = (
+    "工程別モデルは期間配分の判断が許可・予算の範囲で選ぶ。"
+    "現在の候補と出所は`atk config usage`か`atk serve`の利用枠画面で確認し、"
+    "特定のモデルを使わせたいときは委譲の依頼でそのモデルを指定する"
+)
+"""工程別モデルの設定・engine-orderを撤去した後に、旧操作を使ったユーザーへ示す移行の案内。  pyfltr: allow-comment"""
 
 # IDEのリモート開発拡張はLinux側の待受ポートをWindows側へ自動転送するため、Windowsでも同じ番号を
 # 未指定時の値にすると、Windowsでローカル実行したatk serveの待受ポートが転送先と衝突する。
@@ -161,30 +104,28 @@ WEEKLY_FLAG_KEYS = frozenset({*(work.setting for work in weekly_work.DEFINITIONS
 
 PROCESS_LOOP_SERVICE_SETTING = "process_loop_service"
 # サービスの起動を伴うため、環境変数で上書きせず保存値だけを使う。 pyfltr: allow-comment
-SAVED_ONLY_KEYS = (PROCESS_LOOP_SERVICE_SETTING,)
+SAVED_ONLY_KEYS = (PROCESS_LOOP_SERVICE_SETTING, env_values.GEMINI_KEY_SETTING, "google_credits_permitted")
 # 廃止したキーを実装している旧版のSSH先ホストはリセット権を使うため、汎用の設定画面から書かせない。 pyfltr: allow-comment
 RETIRED_RESET_KEYS = ("claude_auto_reset", "usage_reset_permissions")
 
 MUTABLE_KEY_DEFAULTS = {
-    **MODEL_DEFAULTS,
-    "codex_fast_mode": "auto",
     **CONNECTION_DEFAULTS,
     "codex_payg_weekly_budget_usd": "0",
+    env_values.GEMINI_KEY_SETTING: "",
+    "google_credits_permitted": "false",
     "claude_credits_env": "",
     "claude_payg_env": "",
     "claude_payg_weekly_budget_usd": "0",
     "claude_payg_account": "",
     "codex_payg_account": "",
-    "claude_worker_quota_guard": "true",
-    "claude_worker_quota_margin_percent": "10",
-    "codex_worker_quota_guard": "true",
-    "codex_worker_quota_margin_percent": "",
     "codex_auto_reset": "false",
+    "claude_subscription_permitted": "inherit",
+    "claude_credits_permitted": "inherit",
+    "codex_subscription_permitted": "inherit",
+    "codex_credits_permitted": "inherit",
     "account_settings": "{}",
     "claude_code_mode": "true",
     "weekly_research_x_env": "",
-    "claude_usage_limit_wait": "five-hour",
-    "codex_usage_limit_wait": "five-hour",
     "repositories": "{}",
     "session_review_auto_start": "true",
     **WEEKLY_KEY_DEFAULTS,
@@ -199,6 +140,7 @@ MUTABLE_KEY_DEFAULTS = {
 
 # 同じprivate-notesを使う端末は共有を既定とし、端末ごとに残す設定だけを理由とともに列挙する。  # pyfltr: allow-comment
 HOST_SETTING_REASONS = {
+    "google_credits_permitted": "環境ごとにGoogle特典の請求先が異なるため",
     "agents_concurrency": "CPU・メモリと他のプロセスの負荷に合わせる上限のため",
     "progress_report_minutes": "送信を担う端末ごとに間隔を設定するため",
     "progress_report_argv": "送信操作とその認可が端末に依存するため",
@@ -214,6 +156,7 @@ HOST_SETTING_REASONS = {
     "weekly_ui_sweep_auto_start": "画面の起動・検証環境を持つ端末を選ぶため",
     "weekly_research_auto_start": "週次調査の実行を認めた端末を選ぶため",
     "weekly_research_x_api": "有償取得の承認が実行端末の認証と支出上限に結び付くため",
+    env_values.GEMINI_KEY_SETTING: "環境の請求先を混ぜず、資格情報を共有しないため",
     "claude_credits_env": "端末ごとにログインするアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため",
     "claude_payg_env": "端末ごとにログインするアカウントと契約が異なり、資格情報を共有のリポジトリへ複製しないため",
     "weekly_research_x_env": "資格情報を共有のリポジトリへ複製しないため",
@@ -227,13 +170,14 @@ HOST_SETTING_REASONS = {
 
 # アカウントごとに値を持つ設定キー。値は共有設定の`account_settings`の行だけに置き、端末の値を持たない。  pyfltr: allow-comment
 ACCOUNT_SETTING_KEYS = {
-    "claude": ("claude_worker_quota_guard", "claude_worker_quota_margin_percent", "claude_usage_limit_wait"),
+    "claude": (
+        "claude_subscription_permitted",
+        "claude_credits_permitted",
+    ),
     "codex": (
-        "codex_worker_quota_guard",
-        "codex_worker_quota_margin_percent",
+        "codex_subscription_permitted",
+        "codex_credits_permitted",
         "codex_auto_reset",
-        "codex_usage_limit_wait",
-        "codex_fast_mode",
     ),
 }
 ACCOUNT_SETTING_ENGINE = {key: engine for engine, keys in ACCOUNT_SETTING_KEYS.items() for key in keys}
@@ -242,7 +186,10 @@ SPLIT_SETTING_KEYS = frozenset({"repositories"})
 
 """共有属性と端末側のパス・巡回設定へ分けて保存するキー。  pyfltr: allow-comment"""
 
-SHARED_SETTING_KEYS = frozenset(MUTABLE_KEY_DEFAULTS) - HOST_SETTING_REASONS.keys() - SPLIT_SETTING_KEYS
+# 工程別モデルの保存値は移行の参考値として共有設定から読むため、編集項目から外しても共有のキーに残す。  pyfltr: allow-comment
+SHARED_SETTING_KEYS = (frozenset(MUTABLE_KEY_DEFAULTS) - HOST_SETTING_REASONS.keys() - SPLIT_SETTING_KEYS) | frozenset(
+    MODEL_DEFAULTS
+)
 
 SHARED_FILE_KEYS = SHARED_SETTING_KEYS | SPLIT_SETTING_KEYS
 
@@ -311,9 +258,12 @@ def load_config_strict() -> dict[str, Any]:
         ) from error
 
 
+_SECRET_SETTINGS = frozenset(env_values.SETTING_FILES) | {env_values.GEMINI_KEY_SETTING}
+
+
 def _revealed_secrets(data: dict[str, Any]) -> dict[str, Any]:
     return {
-        key: env_values.reveal(value) if key in env_values.SETTING_FILES and isinstance(value, str) else value
+        key: env_values.reveal(value) if key in _SECRET_SETTINGS and isinstance(value, str) else value
         for key, value in data.items()
     }
 
@@ -321,7 +271,7 @@ def _revealed_secrets(data: dict[str, Any]) -> dict[str, Any]:
 def _plaintext_secret_keys(config: Mapping[str, Any]) -> list[str]:
     return [
         key
-        for key in env_values.SETTING_FILES
+        for key in _SECRET_SETTINGS
         if isinstance(value := config.get(key), str) and value and not value.startswith(env_values.OBFUSCATED_PREFIX)
     ]
 
@@ -361,6 +311,12 @@ def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
         if not isinstance(data, dict):
             raise ValueError("共有する設定キーだけをJSON objectで指定してください")
         data = {key: value for key, value in data.items() if key in SHARED_FILE_KEYS}
+        # 工程別モデルの保存値は編集できないため、読めない値で共有設定を止めず参考から外す。  pyfltr: allow-comment
+        for key in MODEL_DEFAULTS.keys() & data.keys():
+            try:
+                validate_mutable_setting(key, data[key], stored=True)
+            except TypeError, ValueError:
+                del data[key]
         for key, value in data.items():
             if not isinstance(value, str):
                 raise ValueError(f"{key}は文字列で指定してください")
@@ -392,9 +348,11 @@ def local_config_lock(path: pathlib.Path) -> Generator[None]:
 
 
 def write_config_locked(path: pathlib.Path, config: dict[str, Any]) -> None:
+    if isinstance(key := config.get(env_values.GEMINI_KEY_SETTING), str):
+        config = {**config, env_values.GEMINI_KEY_SETTING: env_values.obfuscate(key)}
     if _plaintext_secret_keys(config) and config_secret_readers.ready():
         config = {
-            key: env_values.obfuscate(value) if key in env_values.SETTING_FILES and isinstance(value, str) else value
+            key: env_values.obfuscate(value) if key in _SECRET_SETTINGS and isinstance(value, str) else value
             for key, value in config.items()
         }
     atomic_write(path, json.dumps(config, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
@@ -423,7 +381,11 @@ def config_env_name(key: str) -> str:
 
 
 def config_environment_variable_names() -> tuple[str, ...]:
-    return tuple(config_env_name(key) for key in MUTABLE_KEY_DEFAULTS)
+    return tuple(
+        config_env_name(key)
+        for key in (*MUTABLE_KEY_DEFAULTS, *MODEL_DEFAULTS)
+        if key not in (env_values.GEMINI_KEY_SETTING, "google_credits_permitted")
+    )
 
 
 def validate_stage_model_candidates(value: str) -> None:
@@ -454,22 +416,25 @@ def parse_agents_concurrency(value: str) -> tuple[str, float] | None:
 
 
 SETTING_CHOICES = {
+    "google_credits_permitted": ("false", "true"),
     "serve_encrypted_transport": ("true", "false"),
     "serve_installed": ("true", "false"),
     "dotfiles_mode": ("full", "minimal"),
     PROCESS_LOOP_SERVICE_SETTING: ("true", "false"),
-    "claude_usage_limit_wait": ("never", "five-hour", "always"),
-    "claude_worker_quota_guard": ("true", "false"),
-    "codex_worker_quota_guard": ("true", "false"),
     "codex_auto_reset": ("true", "false"),
+    **{
+        f"{engine}_{kind}_permitted": ("inherit", "true", "false")
+        for engine in ("claude", "codex")
+        for kind in ("subscription", "credits")
+    },
     "claude_code_mode": ("true", "false"),
-    "codex_usage_limit_wait": ("never", "five-hour", "always"),
-    "codex_fast_mode": ("auto", "true", "false"),
     "session_review_auto_start": ("true", "false"),
     **dict.fromkeys(sorted(WEEKLY_FLAG_KEYS), ("true", "false")),
 }
 
 _SETTING_DESCRIPTIONS = {
+    "google_credits_permitted": "Googleの付与済み特典だけを使ってよいか。許可しても特典で停止できない間はAPIを起動しません。",
+    env_values.GEMINI_KEY_SETTING: "Gemini APIキーの登録状態。登録してもGoogle特典や支払いを許可しない。",
     "execute_model": "実装を担当するモデル候補",
     "review_model": "通常のレビューを担当するモデル候補",
     "review_fast_model": "一括置換後レビューを担当するモデル候補",
@@ -477,7 +442,6 @@ _SETTING_DESCRIPTIONS = {
     "chores_fast_model": "軽量な補助作業を担当するモデル候補",
     "orchestrate_model": "オーケストレーターとrun-skillを担当するモデル候補",
     "write_model": "文書執筆を担当するモデル候補",
-    "codex_fast_mode": "Codexの高速モード（autoは契約と提供期間で判定）",
     "codex_payg_provider": "Codexの従量課金用provider ID",
     "codex_credits_provider": "Codexの委譲先と--creditsで使うAPIクレジット用provider ID",
     "claude_payg_weekly_budget_usd": "Claudeの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
@@ -488,28 +452,18 @@ _SETTING_DESCRIPTIONS = {
     "codex_payg_account": (
         "Codexの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、その端末との使用額の合計を各端末の週次上限の最小値で判定する"
     ),
-    "claude_worker_quota_guard": (
-        "Claudeの週次枠が見込み使用率の閾値を超えるペースの時に、Claudeのサブスク接続による新規起動を止めるか"
-        "（工程別設定の他の候補と予算内の従量課金による起動は止めない）"
-    ),
-    "claude_worker_quota_margin_percent": (
-        "Claudeの週次枠の保護で、見込み使用率を100%から差し引く余裕幅（%。週の90%経過で0へ直線で減らす）"
-    ),
-    "codex_worker_quota_guard": (
-        "Codexの週次枠の使用率が取り置きの閾値に達した時に、Codexのサブスク接続による新規起動と新しいturnを止めるか"
-        "（工程別設定の他の候補と予算内の従量課金による起動は止めない）"
-    ),
-    "codex_worker_quota_margin_percent": (
-        "Codexの週次枠の取り置きで、使用率の閾値を100%から差し引く幅（%。週の90%経過で0へ直線で減らす）"
-    ),
     "codex_auto_reset": (
         "Codexの週次の利用上限に届いた時に、リセット権を1回使って委譲を続けるか"
-        "（trueの間は週次枠の取り置きで止めない。リセット権が無い時は利用上限の扱いに従う）"
+        "（trueの間は週次枠の取り置きで止めない。リセット権が無い時は期間配分の上限の方針に従う）"
     ),
-    "account_settings": "アカウントごとの設定の表（Claudeの保護・待機、Codexの取り置き・自動リセット・待機・高速モード）",
+    "claude_subscription_permitted": "Claudeのサブスクリプション枠で起動・再開するか（inheritは移行で引き継いだ許可）",
+    "claude_credits_permitted": "ClaudeのAPIクレジットを使ってよいか（inheritは移行時に接続を設定済みだった場合だけ許可）",
+    "codex_subscription_permitted": (
+        "Codexのサブスクリプション（ChatGPTログイン）で起動・再開するか（inheritは移行で引き継いだ許可）"
+    ),
+    "codex_credits_permitted": "CodexのAPIクレジットを使ってよいか（inheritは移行時に接続を設定済みだった場合だけ許可）",
+    "account_settings": "アカウントごとの設定の表（支払い区分の利用許可、Codexの自動リセット）",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
-    "claude_usage_limit_wait": "Claudeの利用上限に達した場合に回復を待つ範囲",
-    "codex_usage_limit_wait": "Codexの利用上限に達した場合に回復を待つ範囲",
     "repositories": "処理対象リポジトリと編集可否・検証OS・系統の登録",
     "session_review_auto_start": "会話の終わりに振り返りの候補を自動で処理するか",
     **{
@@ -537,14 +491,12 @@ _SETTING_DESCRIPTIONS = {
 
 
 def setting_format(key: str) -> str:
+    if key == env_values.GEMINI_KEY_SETTING:
+        return "空白を含まないキー1つ。空欄で削除"
     if key in env_values.SETTING_FILES:
         return "1行1つのKEY=VALUE。行を削除すると変数を削除"
     if key in SETTING_CHOICES:
         return ", ".join(SETTING_CHOICES[key])
-    if key in MODEL_DEFAULTS:
-        standard = "<claude|codex|agy>:<model>[/<effort>]"
-        opencode = "" if key == "orchestrate_model" else " または opencode:<provider>/<model>[@<effort>]"
-        return f"{standard}{opencode}。候補はASCIIカンマ区切り。effortを省略するとmedium"
     if key in PAYG_BUDGET_KEYS:
         return "0以上の数値（USD。0で従量課金禁止）、またはunlimited"
     if key in PAYG_ACCOUNT_KEYS:
@@ -556,8 +508,6 @@ def setting_format(key: str) -> str:
     return {
         "repositories": "リポジトリIDと登録属性のJSONオブジェクト",
         "agents_concurrency": "上限の整数、論理CPU数への倍率（例: 1.5x）、またはoff",
-        "claude_worker_quota_margin_percent": "0以上100未満の数値（%）",
-        "codex_worker_quota_margin_percent": "空欄（プランごとの値）、または0以上100未満の数値（%）",
         "account_settings": "<engine>:<アカウント識別子>をキーとし、対象の設定キーと値を持つJSONオブジェクト",
         "progress_report_minutes": "0以上の整数（分）",
         "progress_report_argv": "空でない文字列を並べたJSON配列（空配列は未設定）",
@@ -629,7 +579,14 @@ def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[st
 
 def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> None:
     """設定値を検査する。`stored`は保存済みの値を読むときに付け、版の差で増えた項目を拒否しない。  pyfltr: allow-comment"""
-    if key in env_values.SETTING_FILES:
+    if key == env_values.GEMINI_KEY_SETTING:
+        if (
+            value == env_values.MASK
+            or value.startswith(env_values.OBFUSCATED_PREFIX)
+            or any(char.isspace() or not char.isprintable() for char in value)
+        ):
+            raise ValueError("Gemini APIキーは新しいキー1つ、または削除する場合は空欄を指定してください")
+    elif key in env_values.SETTING_FILES:
         env_values.parse(value)
     elif key in SETTING_CHOICES:
         if value not in SETTING_CHOICES[key]:
@@ -638,10 +595,6 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
         payg_budget.parse_budget(value)
     elif key in PAYG_ACCOUNT_KEYS:
         payg_budget.parse_account(value)
-    elif key == "claude_worker_quota_margin_percent":
-        claude_quota_guard.parse_margin_percent(value)
-    elif key == "codex_worker_quota_margin_percent":
-        codex_reserve.parse_margin_percent(value)
     elif key == "account_settings":
         parse_account_settings(value, keep_unknown=stored)
     elif key in PROVIDER_KEYS:

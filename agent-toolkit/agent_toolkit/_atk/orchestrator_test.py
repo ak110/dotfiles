@@ -10,6 +10,13 @@ import pytest
 
 from agent_toolkit._atk import claude_connection, orchestrator
 from agent_toolkit._common import claude_usage_limit, codex_usage_limit, mcp_environment
+from agent_toolkit._testing import limit_policies
+from agent_toolkit._testing.config_support import observe_stopping_subscriptions
+
+
+@pytest.fixture(autouse=True)
+def _subscriptions() -> None:
+    observe_stopping_subscriptions()
 
 
 @pytest.mark.parametrize("claude_first", [False, True])
@@ -116,7 +123,7 @@ def test_codex_probe_fallback_and_all_candidates_retry(
 
     可用性判定は候補によらずengineの軽量段位のモデルで起動するため、偽のCLIは呼び出し順で候補を識別する。
     """
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_USAGE_LIMIT_WAIT", "always")
+    limit_policies.use(monkeypatch, "codex", wait="always")
     binary = tmp_path / "codex"
     calls = tmp_path / "calls"
     binary.write_text(
@@ -270,3 +277,59 @@ def test_select_available_with_provider_prefers_subscription_then_payg_for_orche
         candidates, {}, tmp_path, orchestrator.ProbeContext(title="t", prompt="p", role=role)
     )
     assert (engine, connection.kind if connection else provider) == expected
+
+
+@pytest.mark.parametrize("failed,expected", [(False, "payg"), (True, "subscription")])
+@pytest.mark.parametrize("after_failure", [False, True])
+def test_deadline_can_move_paid_candidate_ahead_of_subscription(tmp_path, monkeypatch, failed, expected, after_failure):
+    from agent_toolkit._atk import claude_connection
+
+    candidate = ("claude", "opus[1m]", "high")
+    monkeypatch.setattr(
+        orchestrator.config_resolution, "prefer_metered", lambda role, item: role == "orchestrate" and item == candidate
+    )
+    monkeypatch.setattr(orchestrator._codex_connection, "managed", lambda: False)
+
+    def choices(_role, **options):
+        kind = "payg" if options["payg_mode"] == "only" else "subscription"
+        return claude_connection.Candidates(connections=(claude_connection.Connection(kind),))
+
+    def probe(engine, _models, _env, _cwd, _candidate, context, **_kwargs):
+        if "/medium" in _candidate or failed and context.claude_connection.kind == "payg":
+            return None, (engine, 1, "unavailable")
+        return None
+
+    monkeypatch.setattr(claude_connection, "candidates", choices)
+    monkeypatch.setattr(orchestrator, "_probe_candidate", probe)
+    candidates = [("claude", "opus[1m]", "medium"), candidate] if after_failure else [candidate]
+    result = orchestrator.select_available_with_provider(candidates, {}, tmp_path, orchestrator.ProbeContext("t", "p"))
+    assert result[-1] is not None and result[-1].kind == expected
+
+
+@pytest.mark.parametrize("role", ["cli", "orchestrate"])
+@pytest.mark.parametrize("fallback", [True, False])
+def test_missing_credit_cap_skips_probe_and_selects_only_safe_alternative(tmp_path, monkeypatch, role, fallback):
+    from agent_toolkit._common import usage_settings
+
+    calls = []
+
+    def probe(engine, *_args, codex_provider=None):
+        calls.append((engine, codex_provider))
+        return None
+
+    monkeypatch.setattr(orchestrator, "_probe_candidate", probe)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PERMITTED", "false")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_PERMITTED", "false")
+    usage_settings.record_metadata(
+        "codex", {"individual_limit": None, "credits": {"hasCredits": False, "unlimited": False, "balance": "0"}}
+    )
+    choices = [("codex", "preferred", "medium"), ("claude", "opus", "medium")]
+    context = orchestrator.ProbeContext("t", "p", role=role)
+    if fallback:
+        assert orchestrator.select_available_with_provider(choices, {}, tmp_path, context)[0] == "claude"
+        assert calls == [("claude", None)]
+    else:
+        usage_settings.record_metadata("claude", {"extra_usage_enabled": None})
+        with pytest.raises(orchestrator.NoAvailableCandidateError):
+            orchestrator.select_available_with_provider(choices, {}, tmp_path, context)
+        assert not calls

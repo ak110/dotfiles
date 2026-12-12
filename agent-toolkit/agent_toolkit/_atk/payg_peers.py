@@ -11,14 +11,16 @@ from __future__ import annotations
 
 import concurrent.futures
 import contextlib
+import dataclasses
 import json
 import math
 import pathlib
+import sqlite3
 import threading
 import time
 from typing import Any
 
-from agent_toolkit._common import payg_budget, state_paths
+from agent_toolkit._common import payg_budget, state_paths, usage_observation
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 
@@ -30,17 +32,20 @@ def store_path() -> pathlib.Path:
     return state_paths.state_dir() / "payg-peers.json"
 
 
-def _read_store() -> dict[str, Any]:
+def _read_store() -> dict[str, Any] | None:
     try:
         value = json.loads(store_path().read_text(encoding="utf-8"))
-    except FileNotFoundError, ValueError:
+    except FileNotFoundError:
         return {}
-    return value if isinstance(value, dict) else {}
+    except OSError, ValueError:
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def stored_peers(engine: str, account: str, week_start: str) -> dict[str, payg_budget.PeerUsage]:
     """最後に取得できた同じアカウント名の端末の値を、今週分だけ返す。 pyfltr: allow-comment"""
-    entries = _read_store().get(engine, {}).get(account, {})
+    accounts = (_read_store() or {}).get(engine)
+    entries = accounts.get(account) if isinstance(accounts, dict) else None
     peers: dict[str, payg_budget.PeerUsage] = {}
     if not isinstance(entries, dict):
         return peers
@@ -68,6 +73,24 @@ def _observed_at(entry: object) -> float:
     return max(times, default=-math.inf)
 
 
+def _shared_before(entry: object) -> bool:
+    return isinstance(entry, dict) and ("fetched_at" in entry or entry.get("was_shared") is True)
+
+
+def _remember(engine: str, account: str, hosts: tuple[str, ...]) -> set[str]:
+    with usage_observation.allocation_database(store_path().parent, write=bool(hosts)) as db:
+        if db is None:
+            return set()
+        if hosts:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS payg_members(engine TEXT,account TEXT,host TEXT,PRIMARY KEY(engine,account,host))"
+            )
+            db.executemany("INSERT OR IGNORE INTO payg_members VALUES(?,?,?)", [(engine, account, host) for host in hosts])
+        elif not db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_members'").fetchone():
+            return set()
+        return {row[0] for row in db.execute("SELECT host FROM payg_members WHERE engine=? AND account=?", (engine, account))}
+
+
 def _save(
     engine: str,
     account: str,
@@ -89,12 +112,21 @@ def _save(
         acquire_lock(lock)
         try:
             state = _read_store()
+            if fetched:
+                _remember(engine, account, tuple(peer.host for peer in fetched))
+            if state is None:
+                return
             accounts = state.setdefault(engine, {})
+            if not isinstance(accounts, dict):
+                return
             entries = accounts.setdefault(account, {})
+            if not isinstance(entries, dict):
+                return
             changed = False
             for host, observed_at in left:
                 if _observed_at(entries.get(host)) < observed_at:
-                    entries[host] = {"left_at": observed_at, "week_start": week_start}
+                    old = entries.get(host, {})
+                    entries[host] = {"left_at": observed_at, "week_start": week_start, "was_shared": _shared_before(old)}
                     changed = True
             for peer in fetched:
                 if _observed_at(entries.get(peer.host)) < peer.fetched_at:
@@ -120,7 +152,9 @@ def _peer_usage(host: str, engine: str, account: str, week_start: str) -> payg_b
     snapshot, _runner = settings_routes._remote_snapshot(host, read_only=True)  # pylint: disable=protected-access
     budgets = snapshot.get("payg_budget")
     budget: Any = budgets.get(engine) if isinstance(budgets, dict) else None
-    if not isinstance(budget, dict) or budget.get("account") != account:
+    if not isinstance(budget, dict) or not isinstance(budget.get("account"), str):
+        raise ValueError(f"{host}の財布の名前を確認できない")
+    if budget["account"] != account:
         return time.time()
     if budget.get("week_start") != week_start:
         raise ValueError(f"{host}の集計週が一致しない")
@@ -135,11 +169,12 @@ def _peer_usage(host: str, engine: str, account: str, week_start: str) -> payg_b
         budget_usd=None if unlimited else float(limit),
         unlimited=unlimited,
         fetched_at=time.time(),
+        wallet_protocol=snapshot.get("payg_protocol") == 1,
     )
 
 
 def peer_usage(
-    engine: str, account: str, week_start: str, hosts: tuple[str, ...]
+    engine: str, account: str, week_start: str, hosts: tuple[str, ...], *, refresh: bool = False
 ) -> tuple[list[payg_budget.PeerUsage], tuple[str, ...]]:
     """同じアカウント名の端末の値と、一度も取得できていない端末を返す。
 
@@ -150,7 +185,7 @@ def peer_usage(
     current = time.monotonic()
     with _cache_lock:
         cached = _cache.get(key)
-        if cached is not None and current - cached[0] < payg_budget.SPEND_CACHE_SECONDS:
+        if not refresh and cached is not None and current - cached[0] < payg_budget.SPEND_CACHE_SECONDS:
             return cached[1], cached[2]
     fetched: list[payg_budget.PeerUsage] = []
     left: list[tuple[str, float]] = []
@@ -168,7 +203,7 @@ def peer_usage(
                 else:
                     left.append((host, peer))
     # pyfltr: allow-comment 保存できなくても今回取得できた値で判定できるため、判定は止めない。次の取得で保存し直す。
-    with contextlib.suppress(OSError):
+    with contextlib.suppress(OSError, ValueError, sqlite3.Error):
         _save(engine, account, week_start, fetched, tuple(left))
     stored = stored_peers(engine, account, week_start) if failures else {}
     peers = [*fetched, *(stored[host] for host in failures if host in stored)]
@@ -178,9 +213,41 @@ def peer_usage(
     return peers, missing
 
 
-def shared_status(status: payg_budget.PaygBudgetStatus, hosts: tuple[str, ...]) -> payg_budget.PaygBudgetStatus:
+def shared_status(
+    status: payg_budget.PaygBudgetStatus, hosts: tuple[str, ...], *, refresh: bool = False
+) -> payg_budget.PaygBudgetStatus:
     """アカウント名を設定した判定へ、同じ名前の端末の使用額と週次上限を合わせる。 pyfltr: allow-comment"""
-    if not status.account or not hosts or status.budget_usd == 0.0:
+    if not status.account or status.budget_usd == 0.0:
         return status
-    peers, missing = peer_usage(status.engine, status.account, status.week_start.isoformat(), hosts)
-    return payg_budget.with_peers(status, peers, missing)
+    peers = []
+    if hosts:
+        peers, missing = peer_usage(status.engine, status.account, status.week_start.isoformat(), hosts, refresh=refresh)
+        status = payg_budget.with_peers(status, peers, missing)
+    stored = _read_store()
+    accounts = (stored or {}).get(status.engine, {})
+    entries = accounts.get(status.account, {}) if isinstance(accounts, dict) else None
+    if not isinstance(entries, dict):
+        return dataclasses.replace(status, shared_unresolved=True)
+    observed = tuple(host for host, entry in entries.items() if _shared_before(entry))
+    try:
+        if stored is None:
+            with usage_observation.allocation_database(store_path().parent, write=False) as db:
+                if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_members'").fetchone():
+                    return dataclasses.replace(status, shared_unresolved=True)
+        known = _remember(status.engine, status.account, ())
+        if set(observed) - known:
+            known = _remember(status.engine, status.account, observed)
+    except OSError, ValueError, sqlite3.Error:
+        return dataclasses.replace(status, shared_unresolved=True)
+    if (
+        stored is not None
+        and known
+        and known == set(status.shared_hosts)
+        and not status.missing_hosts
+        and not status.stale_hosts
+        and all(peer.wallet_protocol for peer in peers)
+    ):
+        return dataclasses.replace(status, wallet_protocol=True)
+    if known:
+        return dataclasses.replace(status, shared_unresolved=True)
+    return status

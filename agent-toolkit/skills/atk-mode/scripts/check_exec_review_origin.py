@@ -240,7 +240,10 @@ def main() -> int:
         default=[],
         help="固定対象のWI名と元の対象一覧。実物に対応する一覧は返却の固定対象証拠から読む。",
     )
-    parser.add_argument("--review-head", help="条件別判定の照合時に使う、受理対象のレビューHEAD。")
+    parser.add_argument(
+        "--review-head",
+        help="--review-contract で返却を検査するときは完全OIDが必須。 --emit-template では指定不可。",
+    )
     parser.add_argument("--review-contract", metavar="契約", help="検収した条件表の絶対パスか、単一条項の本文。")
     parser.add_argument("--originals", type=pathlib.Path, metavar="PATH", help="起動時に明示した保存WI原本一覧の絶対パス。")
     parser.add_argument("--adoption-head", help="再レビュー不要の修正後、採用または観測引継ぎの前に確かめる完全OID。")
@@ -341,7 +344,7 @@ def _template_paths(paths: dict[str, pathlib.Path], table: str) -> dict[str, pat
         expected = [str(path) for name, path in references.items() if name not in paths] or ["参照なし"]
         raise ValueError(
             f"渡した原本（{'、'.join(map(str, unknown))}）のファイル名が条件表のWI名に無い"
-            f"（契約の参照が指す原本: {'、'.join(expected)}）。写しはWI名のファイル名で保存し直して渡す"
+            f"（契約の参照が指す原本: {'、'.join(expected)}）。コピーはWI名のファイル名で保存し直して渡す"
         )
     return {name: references.get(name, path) for name, path in paths.items()}
 

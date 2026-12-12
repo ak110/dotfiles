@@ -131,8 +131,10 @@ async def test_client_start_aborts_when_initialize_never_answers(monkeypatch: py
     async with subject.JsonRpcProcess(_ignore_message, _ignore_message) as client:
         entered = asyncio.Event()
         original_request = client.request
+        initialization: dict[str, Any] = {}
 
         async def request(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            initialization.update(args[1])
             entered.set()
             return await original_request(*args, **kwargs)
 
@@ -146,6 +148,7 @@ async def test_client_start_aborts_when_initialize_never_answers(monkeypatch: py
 
         assert client.closed is True
         assert process.returncode == -15
+        assert initialization["capabilities"].get("experimentalApi") is True
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

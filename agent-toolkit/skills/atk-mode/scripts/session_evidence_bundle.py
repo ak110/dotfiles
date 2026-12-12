@@ -8,15 +8,6 @@ from typing import Any
 import session_evidence_execution
 from agent_toolkit._common import session_review
 from session_conversation import compact_assistant_reports
-from session_evidence_candidates import (
-    _BUNDLE_BODY_LENGTH,
-    _adhoc_processing_events,
-    _candidate_events,
-    _candidate_evidence_events,
-    _delegate_notice_events,
-    _wi_candidate_events,
-    _write_candidate_evidence_files,
-)
 from session_evidence_delivery import post_delivery_events
 from session_evidence_extract import (
     _clip,
@@ -28,22 +19,31 @@ from session_evidence_extract import (
     _unresolved_events,
     _UnresolvedRecord,
 )
-from session_evidence_hook_notices import (
-    _hook_notice_candidate_events,
-    _hook_notice_events,
-)
-from session_evidence_stats import (
-    _stats_events,
-)
-from session_evidence_tool_calls import comparison_material_events, definition_body_read_events, resource_usage_events
 from session_evidence_tool_calls_records import _conversation_body
 from session_evidence_user_events import (
     _conversation_events,
 )
-from session_evidence_warn import (
+lazy from session_evidence_candidates import (
+    _BUNDLE_BODY_LENGTH,
+    _adhoc_processing_events,
+    _candidate_events,
+    _candidate_evidence_events,
+    _delegate_notice_events,
+    _wi_candidate_events,
+    _write_candidate_evidence_files,
+)
+lazy from session_evidence_hook_notices import (
+    _hook_notice_candidate_events,
+    _hook_notice_events,
+)
+lazy from session_evidence_stats import (
+    _stats_events,
+)
+lazy from session_evidence_tool_calls import comparison_material_events, definition_body_read_events, resource_usage_events
+lazy from session_evidence_warn import (
     _warning_collection_events,
 )
-from session_quality_metrics import quality_metrics
+lazy from session_quality_metrics import quality_metrics
 
 _BUNDLE_SCAN_FILENAMES = (
     "timeline.jsonl",

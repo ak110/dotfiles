@@ -194,7 +194,7 @@ class CodexStartMixin:
             client = await self._ensure_client(launch_kind, prompt)
             resources.push_async_callback(self._discard_client, client)
             thread_response, selection, attempted, owner_session_id, writer_session_id = await self._start_thread(
-                client, cwd, model, launch_kind, role=codex_connection.role_of(model_type)
+                client, cwd, model, launch_kind, role=codex_connection.role_of(model_type), stage=model_type, effort=effort
             )
             session_id = thread_response["thread"]["id"]
             await session_identity.validate_identity(self._validate_session_id, session_id, None)
@@ -260,6 +260,8 @@ class CodexStartMixin:
         launch_kind: LaunchKind,
         *,
         role: str = "delegate",
+        stage: str | None = None,
+        effort: str | None = None,
     ) -> tuple[dict[str, Any], codex_providers.ProviderSelection | None, set[str], str | None, str | None]:
         params: dict[str, Any] = {
             "cwd": cwd,
@@ -283,7 +285,9 @@ class CodexStartMixin:
             async with asyncio.timeout(shared_state.SESSION_INITIALIZATION_TIMEOUT):
                 selection = None
                 if codex_providers.has_provider_configuration():
-                    selection = await codex_providers.select(client.request, cwd, role=role, client=client)
+                    selection = await codex_providers.select(
+                        client.request, cwd, role=role, client=client, project_allocation=True
+                    )
                     if not codex_providers.has_provider_configuration():
                         selection = None
                 thread_response = None
@@ -315,7 +319,7 @@ class CodexStartMixin:
                             "サブスクリプションが利用上限で通常利用できない"
                             f"（ordinaryUsageAllowed=false、上限種別={selection.usage_limit_type or '不明'}、"
                             f"解除予定={resets}）。"
-                            f"`codex_usage_limit_wait`={_atk_config.resolve_for_current_account('codex_usage_limit_wait')}"
+                            f"期間配分の上限の方針（wait={_atk_config.limit_policy('codex').wait}）"
                             "はこの上限の解除を待たない"
                         )
                         if not order:
@@ -346,6 +350,9 @@ class CodexStartMixin:
                                 quota_workspace=selection.quota_workspace,
                                 auth_observed_at=selection.auth_observed_at,
                                 subscription=(selection.subscription if candidate == selection.primary else False),
+                                stage=stage,
+                                effort=effort,
+                                model=model,
                             )
                             thread_response = await _send_with_service_tier(
                                 client,
@@ -369,10 +376,21 @@ class CodexStartMixin:
                     if thread_response is None:
                         raise AppServerError("Codex connection candidates were rejected: " + "; ".join(failures))
                 else:
-                    tier = await _current_service_tier(client.request, cwd, subscription=None)
+                    # 接続を登録していない場合も、設定ファイルの別の課金先を暗黙には使わない。  pyfltr: allow-comment
+                    params["modelProvider"] = codex_connection.SUBSCRIPTION_PROVIDER
+                    tier = await _current_service_tier(
+                        client.request, cwd, subscription=None, stage=stage, model=model, effort=effort
+                    )
                     thread_response = await _send_with_service_tier(
                         client, "thread/start", params, tier, provider=None, record_start=True
                     )
+                    if (
+                        thread_response.get("modelProvider", codex_connection.SUBSCRIPTION_PROVIDER)
+                        != codex_connection.SUBSCRIPTION_PROVIDER
+                    ):
+                        raise AppServerError("thread/start did not confirm the subscription provider")
+        except codex_providers.NoAvailableProvider as exc:
+            raise StartCandidateUnavailable(str(exc), scope="launch_engine") from exc
         except TimeoutError as exc:
             diagnostic_method = getattr(client, "initialization_diagnostic", None)
             diagnostic = (

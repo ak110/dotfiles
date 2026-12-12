@@ -8,12 +8,13 @@ lazy from typing import Any
 
 lazy from agent_toolkit._agents_server import tool_names
 lazy from agent_toolkit._atk.managed_temp import temp_root_path
-lazy from agent_toolkit._atk.wi import uwi_scan
+lazy from agent_toolkit._atk.wi import frontmatter, layout, uwi_body, uwi_scan
 lazy from agent_toolkit._common import agents_server_tools, full_reads, git_invocation, shell_cwd, skill_modes
 lazy from agent_toolkit._common.bash_invocations import extract_bash_invocations
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command, join_words
 lazy from agent_toolkit._git import command as git_command
+lazy from agent_toolkit._hooks import bugfix_gate, completion_guidance
 lazy from agent_toolkit._hooks import tool_input as _hook_tool_input
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.pretooluse.operation_skills import written_paths
@@ -71,7 +72,7 @@ def _saved_operations(command: str) -> list[str]:
         if name.startswith("python") and len(tokens) > 1 and not tokens[1].startswith("-"):
             tokens.pop(0)
             name = pathlib.PurePosixPath(tokens[0].replace("\\", "/")).name
-        if "--help" in tokens or "-h" in tokens:
+        if {"--help", "-h", "--dry-run"} & set(tokens):
             continue
         if is_atk_command(tokens):
             if tokens[1:2] == ["wi"] and tokens[2:3] in (["add"], ["edit"]):
@@ -112,6 +113,87 @@ def _read_works(invocation: shell_cwd.BashInvocation, cwd: shell_cwd.CwdResoluti
         for path in full_reads.invocation_full_reads(invocation, cwd, response, lambda path: _read_work(path) is not None)
         if (work := _read_work(path)) is not None
     ]
+
+
+def _saved_report(payload: dict[str, Any], command: str) -> str:
+    names = completion_guidance._added_names(payload)
+    for _, items in completion_guidance._wi_operations(command, frozenset({"edit"})):
+        names.extend(items)
+    root = uwi_scan.private_notes_root() if names else None
+    if root is None:
+        return ""
+    for name in names:
+        if not (path := layout.unique_dated_entry_path(root, name)):
+            continue
+        try:
+            parsed = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
+        except OSError, UnicodeError:
+            continue
+        if parsed:
+            meta, body = parsed
+            if (
+                meta.get("type") == "uwi"
+                and meta.get("submitter_session") == payload["session_id"]
+                and uwi_body.is_work_report(body, question_type=meta.get("question_type"), metadata=meta)
+            ):
+                return name
+    return ""
+
+
+def confirmed_operation(payload: dict[str, Any], records: list[dict[str, Any]]) -> tuple[str, int | None]:
+    """起動や編集中の記録と区別し、単独で結果を観測できた呼び出しだけを扱う。  pyfltr: allow-comment"""
+    arguments = payload.get("tool_input")
+    if not isinstance(arguments, dict):
+        return "", None
+    if payload.get("tool_name") not in ATK_SHELL_TOOLS:
+        if payload.get("hook_event_name") == "PostToolUse" and any(
+            _WI_PROCESSING_LIST_SAVED in item.get("labels", []) for item in records
+        ):
+            return "plan", 0
+        return "", None
+    command = arguments.get("command")
+    if not isinstance(command, str):
+        return "", None
+    labels = {label for item in records for label in item.get("labels", [])}
+    if not (labels & {"WIの保存", "commit", _WI_PROCESSING_LIST_SAVED}) and "tell" not in command:
+        return "", None
+    calls = list(extract_bash_invocations(command))
+    if (
+        len(calls) != 1
+        or calls[0].background
+        or not calls[0].arguments_known
+        or calls[0].output_pipe
+        or calls[0].captured
+        or calls[0].cwd_scope
+        or len(extract_execution_segments(command)) != 1
+    ):
+        return "", None
+    tokens = list(calls[0].segment.tokens)
+    if not tokens or {"--help", "-h", "--dry-run"} & set(tokens):
+        return "", None
+    code = bugfix_gate._shell_exit_code(payload)
+    response = payload.get("tool_response")
+    if (
+        code is None
+        and not is_codex_payload(payload)
+        and isinstance(response, dict)
+        and isinstance(response.get("stdout"), str)
+        and response.get("interrupted") is False
+    ):
+        code = 0 if payload.get("hook_event_name") == "PostToolUse" else None
+    if (
+        is_atk_command(tokens)
+        and tokens[1:4] == ["wi", "process-loop", "tell"]
+        and not any(t == "--status" or t.startswith("--status=") for t in tokens)
+    ):
+        if payload.get("hook_event_name") == "PostToolUseFailure" and str(payload.get("error", "")).startswith("Exit code 2\n"):
+            code = 2
+        return "tell", code
+    if "WIの保存" in labels:
+        if code == 0 and (filename := _saved_report(payload, command)):
+            return "report:" + filename, code
+        return "wi", code
+    return ("commit" if "commit" in labels else "plan"), code
 
 
 def _invocations(payload: dict[str, Any], *, after: bool, failed: bool) -> list[dict[str, Any]]:

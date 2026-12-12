@@ -27,16 +27,24 @@ async def _leave_before_admission(
 ) -> None:
     holder = await admission.acquire("other", state_root=state_root)
     gone = asyncio.Event()
-    try:
-        sending = asyncio.create_task(_send_as_caller(manager, gone, session_id, delivery_id))
-        deadline = asyncio.get_running_loop().time() + 10
-        while admission.observe(state_root).waiting != 1:
-            assert asyncio.get_running_loop().time() < deadline, "起動枠の待ちとして登録されない"
-            await asyncio.sleep(0.02)
+    acquire = admission.acquire
+
+    def disconnect(_delay: float) -> None:
+        assert not gone.is_set(), "依頼元の切断後も起動枠を待ち続けた"
+        assert admission.observe(state_root).waiting == 1
         gone.set()
-        with pytest.raises(ActionableError, match="message was not delivered") as raised:
-            await asyncio.wait_for(sending, timeout=10)
-        assert delivery_class.classify(raised.value) == delivery_class.RESENDABLE
+
+    async def register(*args: Any, **kwargs: Any) -> admission.Admission:
+        return await acquire(*args, **kwargs, sleep=disconnect)
+
+    try:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(admission, "acquire", register)
+            with pytest.raises(ActionableError, match="message was not delivered") as raised:
+                sending = asyncio.create_task(_send_as_caller(manager, gone, session_id, delivery_id))
+                await asyncio.wait_for(sending, timeout=30)
+            assert gone.is_set(), "追送が待ち行列に入る前に終了した"
+            assert delivery_class.classify(raised.value) == delivery_class.RESENDABLE
     finally:
         holder.release()
 

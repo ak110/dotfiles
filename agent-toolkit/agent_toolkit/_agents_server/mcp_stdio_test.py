@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -32,6 +33,7 @@ from agent_toolkit._agents_server import (
     mcp_transport,
     service_forward,
     service_rpc,
+    service_transport,
     session_errors,
     tool_call_metrics,
 )
@@ -55,6 +57,7 @@ from agent_toolkit._common import (
     process_identity,
     process_tree,
     runtime_environment,
+    service_distribution,
     session_registry,
     state_paths,
 )
@@ -69,14 +72,18 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 @contextlib.asynccontextmanager
 async def _stdio_client(tmp_path: pathlib.Path, host_environment: dict[str, str]) -> AsyncGenerator[ClientSession]:
-    with service_lifetime.guard(tmp_path) if os.name == "nt" else contextlib.nullcontext():
+    with service_lifetime.guard(tmp_path):
         async with _owned_stdio_client(tmp_path, host_environment) as client:
             yield client
 
 
 @contextlib.asynccontextmanager
 async def _owned_stdio_client(tmp_path: pathlib.Path, host_environment: dict[str, str]) -> AsyncGenerator[ClientSession]:
-    plugin_root = pathlib.Path(__file__).resolve().parents[2]
+    plugin_root = shutil.copytree(
+        _PLUGIN_ROOT,
+        tmp_path / "distribution" / "agent-toolkit",
+        ignore=shutil.ignore_patterns("__pycache__", ".venv", ".git", ".launch-uv-cache"),
+    )
     env = {
         key: value
         for key, value in host_environment.items()
@@ -90,6 +97,9 @@ async def _owned_stdio_client(tmp_path: pathlib.Path, host_environment: dict[str
     env["PATH"] = search_path
     # pyfltr: allow-comment 転送側は依存を入れていないPythonで動く。-Sでsite-packagesを外し、配布物だけを探索パスに置く。
     env["PYTHONPATH"] = str(plugin_root)
+    registry_dir = _publish_test_distribution(env, tmp_path, plugin_root)
+    registered = service_distribution.identity(plugin_root)
+    expected_generation, _ = service_forward.code_identity(plugin_root, registry_dir)
     params = StdioServerParameters(
         command=sys.executable,
         args=["-S", str(plugin_root / "agent_toolkit" / "agents_server_mcp.py")],
@@ -98,7 +108,6 @@ async def _owned_stdio_client(tmp_path: pathlib.Path, host_environment: dict[str
     service: psutil.Process | None = None
     supervisor: psutil.Process | None = None
     identity: process_identity.ProcessIdentity | None = None
-    registry_dir = _publish_test_distribution(env, tmp_path, plugin_root)
     try:
         with anyio.fail_after(20):
             if os.name == "nt":
@@ -111,7 +120,15 @@ async def _owned_stdio_client(tmp_path: pathlib.Path, host_environment: dict[str
                     assert initialized.protocol_version == "2025-11-25"
                     await client.send_ping()
                     path = registry_dir / "generations.json"
+                    caller = runtime_environment.CallerContext(env, tmp_path)
+                    actual = service_transport.namespace(service_transport.plugin_caller(caller, plugin_root))
+                    assert actual == registry_dir and path.is_file(), (
+                        f"登録={registered} 転送時={service_distribution.identity(plugin_root)} "
+                        f"通常={path} 記録あり={path.is_file()} 選択先={actual} "
+                        f"記録あり={(actual / 'generations.json').is_file()}"
+                    )
                     registry = json.loads(path.read_text(encoding="utf-8"))
+                    assert registry["current"] == expected_generation
                     target = registry["generations"][registry["current"]]
                     if os.name == "nt":
                         assert target["process"] == existing["process"]

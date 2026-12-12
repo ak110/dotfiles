@@ -160,3 +160,9 @@ def test_subagent_and_continued_stop_are_not_checked(tmp_path: pathlib.Path, ext
     path = tmp_path / "transcript.jsonl"
     _write(path)
     assert not _warns(path, "完了しました。", **extra)
+
+
+def test_warning_after_large_record(tmp_path: pathlib.Path) -> None:
+    path = tmp_path / "transcript.jsonl"
+    _write(path, extra=[{"type": "api-request-blob", "data": "a" * (2**20 + 1)}])
+    assert _warns(path, "以上です。")

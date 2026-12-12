@@ -694,6 +694,7 @@ from agent_toolkit._agents_server import backends, launch_requests, manager, mcp
 from agent_toolkit._agents_server.manager_recovery_test import _mcp_owner
 from agent_toolkit._common import session_registry, state_paths, wait_schedule
 from agent_toolkit._testing.agents_server_support import _complete
+from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 
 async def ready(_cwd):
     pass
@@ -702,6 +703,7 @@ def refuse_backend(*args, **kwargs):
     raise AssertionError("代用していない実backendの起動を拒否")
 
 patch.setattr(state_paths, "state_dir", lambda: root)
+observe_stopping_subscriptions()
 patch.setattr(launch_requests, "check_plugin_commands", ready)
 patch.setattr(backends, "create_backend", refuse_backend)
 # agents_server_isolationと同じく、代用backendの可用性待ちと外部認証照会だけを短縮する。

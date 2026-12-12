@@ -12,10 +12,11 @@ import re
 from collections.abc import Iterable
 
 from agent_toolkit._common.completion_exit import delivered_messages
-from agent_toolkit._common.correction_evidence import classified, latest_turn, unquoted_lines
+from agent_toolkit._common.correction_evidence import classified, unquoted_lines
 from agent_toolkit._common.prevention_kinds import KINDS_GUIDANCE, states_summary
 from agent_toolkit._hooks.agent_id import is_main_agent_context
 from agent_toolkit._hooks.stop_session import parse_stop_session
+from agent_toolkit._hooks.transcript_scan import read_correction_turn
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.notice import resolve_notice, warning_formatter
 lazy from agent_toolkit._hooks.notice_render import correction_prevention
@@ -56,7 +57,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         or not path
     ):
         return "approve", ""
-    current = latest_turn(path)
+    current = read_correction_turn(path)
     if current is None or not current[2]:
         return "approve", ""
     _, entries, human_id = current

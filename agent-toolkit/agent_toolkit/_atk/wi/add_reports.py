@@ -73,6 +73,7 @@ def check_run_report_sync(
     sync_report: bool = False,
     local_only: bool = False,
     weekly_slot: str | None = None,
+    synced_names: list[str] | None = None,
 ) -> RunReportGap | None:
     """同期済みなら`None`、未同期なら確認できなかった段階を返す。  pyfltr: allow-comment
 
@@ -198,6 +199,8 @@ def check_run_report_sync(
                         )
                     continue
                 if remote_revision is None:
+                    if synced_names is not None:
+                        synced_names.append(path.name)
                     return None
 
                 commit = ""
@@ -217,6 +220,8 @@ def check_run_report_sync(
                     check=False,
                 )
                 if reached.returncode == 0:
+                    if synced_names is not None:
+                        synced_names.append(path.name)
                     return None
                 gap = RunReportGap(
                     "報告用UWIのcommitがリモートへ未到達",
@@ -262,7 +267,9 @@ def check_run_report_sync(
     if repaired:
         if local_only:
             background_sync.finish_local_save(private_notes, 0, skip=False)
-        return check_run_report_sync(private_notes, run_id=run_id, scope=scope, local_only=local_only, weekly_slot=weekly_slot)
+        return check_run_report_sync(
+            private_notes, run_id=run_id, scope=scope, local_only=local_only, weekly_slot=weekly_slot, synced_names=synced_names
+        )
     if gap is not None:
         return gap
     if matched == 0:
@@ -494,6 +501,31 @@ def appended_requirement_heading(message: str) -> str | None:
         if heading.strip().startswith("追記:"):
             return heading.strip()
     return None
+
+
+_BODY_LIMIT = 4000
+
+
+def print_body_length(body: str, source: str | None) -> None:
+    if len(body) <= _BODY_LIMIT:
+        return
+    headings = _markdown_headings.top_level_atx_headings(body, 2)
+    line_sizes = [len(line) + 1 for line in body.split("\n")]
+    line_sizes[-1] -= 1
+    sections = [(0, "冒頭")]
+    for token, name in headings:
+        assert token.map is not None
+        sections.append((token.map[0], name.strip()))
+    lengths: list[tuple[str, int]] = []
+    for index, (start, name) in enumerate(sections):
+        end = sections[index + 1][0] if index + 1 < len(sections) else len(line_sizes)
+        if name != "ユーザー指摘の逐語引用" and start < end:
+            lengths.append((name, sum(line_sizes[start:end])))
+    total = sum(size for _, size in lengths)
+    if total > _BODY_LIMIT:
+        label = f"（{source}）" if source else ""
+        detail = "、".join(f"{name}: {size:,}字" for name, size in lengths)
+        _outcome.report_info(f"本文{label}は逐語引用を除き{total:,}字（上限{_BODY_LIMIT:,}字）。{detail}。保存の成否は変えない")
 
 
 def print_requirement_review_notice(reason: str, filename: str) -> None:

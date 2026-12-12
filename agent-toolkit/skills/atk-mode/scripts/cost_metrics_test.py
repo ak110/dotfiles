@@ -200,7 +200,7 @@ def test_session_usd_rows_use_reported_parent_and_priced_delegate(
             },
             {
                 "type": "api-request-blob",
-                "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "start", "content": "写し"}]},
+                "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "start", "content": "コピー"}]},
                 "toolUseResult": {"session_id": "not-a-launched-session"},
             },
         ]

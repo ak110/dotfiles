@@ -19,6 +19,7 @@ from agent_toolkit._testing.serve_browser_shell_support import (
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
     _hold_route,
+    _wait_read_retry,
 )
 
 pytestmark = [
@@ -357,6 +358,7 @@ async def test_read_recovery_does_not_offer_an_action_after_one_failure(
     await asyncio.wait_for(first.wait(), 5)
     status = page.locator("#update-status")
     await playwright.async_api.expect(status).to_be_hidden()
+    await _wait_read_retry(lambda: attempts)
     await playwright.async_api.expect(page.locator(resolved).first).to_be_visible()
     assert attempts >= 2
     await playwright.async_api.expect(status).to_be_hidden()

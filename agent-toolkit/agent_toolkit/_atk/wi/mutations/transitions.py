@@ -53,31 +53,38 @@ def _update_transition_metadata(
     action: str,
     now: datetime.datetime,
     cooldown: Cooldown,
+    actor_is_agent: bool,
 ) -> None:
     """待ちは明示したときだけ変え、着手と差し戻しでは保つ。終了（採否）では役目を終えた待ちを外す。
 
     着手で待ちを外すと、本文だけ直して戻した項目が期限より前に選定へ戻り、再確認の回数も失うためである。
+    着手した項目を既知の時刻の期限付きで戻す見送りを数え、採否とユーザーの差し戻し・保留解除で数え直す。
     pyfltr: allow-comment
     """
-    if action not in {"return-to-inbox", "adopt", "reject"}:
+    if action not in {"return-to-inbox", "adopt", "reject", "unhold"}:
         return
+    updates: dict[pathlib.Path, str] = {}
     for path in paths:
         text = path.read_text(encoding="utf-8")
         parsed = _frontmatter.parse_frontmatter(text)
         if parsed is None:
             continue
         data, body = parsed
+        if action in {"adopt", "reject"} or (not actor_is_agent and not cooldown.recheck and cooldown.until is None):
+            _waits.reset_deferrals(data)
         if action in {"adopt", "reject"} or cooldown.clear:
             _waits.clear_deadline(data)
         elif cooldown.recheck:
             _waits.set_recheck(data, body, path.name, now)
         elif cooldown.until is not None and cooldown.reason is not None:
             _waits.set_known_deadline(data, cooldown.until, cooldown.reason)
-        else:
-            continue
+            if _wi_entries.entry_state_of(path, text) == WI_STATE_PROCESSING:
+                _waits.count_deferral(data, path.name)
         updated = _frontmatter.serialize_frontmatter(data, body)
         if updated != text:
-            atomic_write_text(path, updated)
+            updates[path] = updated
+    for path, updated in updates.items():
+        atomic_write_text(path, updated)
 
 
 def _apply_transition(
@@ -90,6 +97,7 @@ def _apply_transition(
     cooldown: Cooldown,
     answer_notes: dict[pathlib.Path, str],
     lease: _lease.Owner | None,
+    actor_is_agent: bool,
 ) -> None:
     destination_name = {
         "start-processing": WI_STATE_PROCESSING,
@@ -103,7 +111,7 @@ def _apply_transition(
         for path in paths:
             path.unlink()
         return
-    _update_transition_metadata(paths, action=action, now=now, cooldown=cooldown)
+    _update_transition_metadata(paths, action=action, now=now, cooldown=cooldown, actor_is_agent=actor_is_agent)
     for path in paths:
         if action in {"adopt", "reject"}:
             _wi_entries.stamp_result(
@@ -273,6 +281,7 @@ def transition_entries(
             cooldown=cooldown,
             answer_notes=answer_notes,
             lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
+            actor_is_agent=actor_is_agent,
         )
         for path in attachment_paths:
             path.unlink()
@@ -334,6 +343,7 @@ def apply_bulk_transition(
         commit_values=commit_values,
         cooldown=cooldown,
         answer_notes=answer_notes,
+        actor_is_agent=actor_is_agent,
     )
     message = _transition_commit_message(action, len(paths), note)
     changed = [str(path.relative_to(notes)) for path in paths]

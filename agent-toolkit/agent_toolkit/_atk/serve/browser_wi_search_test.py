@@ -19,6 +19,7 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pyli
     _observe_screen_requests,
     _open_filters,
     _open_question,
+    _wait_read_retry,
     _wait_screen_requests_consumed,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
@@ -474,9 +475,13 @@ async def test_empty_clear_keeps_focus_on_failure_and_moves_on_success(
     button = page.locator("#empty-clear-button")
     await playwright.async_api.expect(button).to_be_visible()
 
+    failures = 0
+
     async def fail_normal_list(route: playwright.async_api.Route) -> None:
+        nonlocal failures
         query = parse_qs(urlsplit(route.request.url).query)
         if "q" not in query and query.get("status") == ["all"] and query.get("period") == ["all"]:
+            failures += 1
             await route.fulfill(status=503, json={"message": "一覧を一時取得できません"})
         else:
             await route.continue_()
@@ -494,6 +499,7 @@ async def test_empty_clear_keeps_focus_on_failure_and_moves_on_success(
     pattern = "**/api/entries?*"
     await page.route(pattern, fail_normal_list)
     await page.keyboard.press("Enter")
+    await _wait_read_retry(lambda: failures)
     error = page.get_by_text("WI一覧を取得できません。", exact=True)
     await playwright.async_api.expect(error).to_be_visible()
     await playwright.async_api.expect(rows).to_have_count(0)
@@ -524,8 +530,11 @@ async def test_empty_clear_does_not_steal_focus_after_moving_during_loading(
     await playwright.async_api.expect(button).to_be_visible()
     requested = asyncio.Event()
     release = asyncio.Event()
+    attempts = 0
 
     async def pause_list(route: playwright.async_api.Route) -> None:
+        nonlocal attempts
+        attempts += 1
         requested.set()
         await release.wait()
         if fail:
@@ -544,6 +553,7 @@ async def test_empty_clear_does_not_steal_focus_after_moving_during_loading(
     finally:
         release.set()
     if fail:
+        await _wait_read_retry(lambda: attempts)
         await playwright.async_api.expect(page.get_by_text("WI一覧を取得できません。", exact=True)).to_be_visible()
         await playwright.async_api.expect(button).to_be_visible()
     else:

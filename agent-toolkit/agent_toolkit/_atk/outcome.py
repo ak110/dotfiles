@@ -155,6 +155,43 @@ NO_MATCH_COMMANDS = frozenset({"atk wi grep"})
 """該当0件で終了コード1を返し、該当0件の行を標準エラーへ書く読み取りのコマンド。"""
 
 
+_WARNING_LINES = f"標準エラーに`{WARNING_PREFIX}`と`{_next_action.NEXT_ACTION_PREFIX}`の行を書く。"
+_FAILURE_LINES = f"標準エラーに`{FAILURE_PREFIX}`と`{_next_action.NEXT_ACTION_PREFIX}`の行を書く。"
+_LANE_FAILURE = f"処理の失敗は終了2で、{_FAILURE_LINES}"
+_SUSPEND_RESULT = (
+    "中断できない登録があれば終了1。標準出力のJSONのretainedに理由を示し、"
+    f"標準エラーに`{WARNING_PREFIX}中断できない登録を保持した`と`{_next_action.NEXT_ACTION_PREFIX}`の行を書く。"
+    f"{_LANE_FAILURE}"
+)
+_TRIAL_EXCEPTION = "処理の例外は終了1。標準出力なしで、標準エラーに接頭辞のない本文だけを書く。"
+
+NONZERO_RESULT_HELP = {
+    "atk lane delete": (
+        "終了1で資源を保持したときは標準出力のJSONのretainedに理由を示し、"
+        f"標準エラーに`{WARNING_PREFIX}未回収のレーン資源を保持した`と`{_next_action.NEXT_ACTION_PREFIX}`の行を書く。"
+        "--repoなしの--listで登録を読み取れない場合は終了1で、標準出力のJSONのerrorsに示す（標準エラーなし）。"
+        f"{_LANE_FAILURE}"
+    ),
+    "atk lane recover": _SUSPEND_RESULT,
+    "atk lane suspend": _SUSPEND_RESULT,
+    "atk lane integrate": (
+        "統合先の前進（target_advanced）かmerge後の検証待ち（merge_verification_required）では終了1。"
+        f"標準出力のJSONに該当するキーを示し、{_WARNING_LINES}{_LANE_FAILURE}"
+    ),
+    "atk run-skill": (
+        "振り返りの起動保留は終了1で、標準出力なし。再開時に振り返りの子が実行中か、起動が回収と重なったときは"
+        f"{_WARNING_LINES}通常起動で実行中の子を検出したときは標準エラーなし。"
+        "別のbatchかmetaが実行中でロックを取れないときは標準エラーに接頭辞のない本文を書く。"
+        f"セッションの異常終了や設定の誤りでは{_FAILURE_LINES}"
+    ),
+    "atk trial-worktree create": _TRIAL_EXCEPTION,
+    "atk trial-worktree finish": (
+        "回収できず保持した場合は終了1。標準出力のJSONにpath・removed（false）・保持の理由（reason）を示す。"
+        f"標準エラーなし。{_TRIAL_EXCEPTION}"
+    ),
+}
+
+
 def force_utf8_stdio() -> None:
     """結果行を書く前に標準出力と標準エラーをUTF-8へ切り替える。
 

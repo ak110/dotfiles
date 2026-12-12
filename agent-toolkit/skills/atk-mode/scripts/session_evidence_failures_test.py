@@ -239,3 +239,26 @@ def test_failure_filter_keeps_unresolved_and_since_summary(tmp_path: pathlib.Pat
         == 2
     )
     assert next(row for row in _rows(capsys) if row["kind"] == "unresolved-record")["next_action"]
+
+
+@pytest.mark.parametrize("damaged", [False, True])
+def test_partial_detail_reads_original_once(tmp_path: pathlib.Path, capsys, monkeypatch: pytest.MonkeyPatch, damaged: bool):
+    path = tmp_path / "record.jsonl"
+    lines = [json.dumps(entry) for entry in _entries()]
+    lines.insert(1, "{" if damaged else "")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    reads = 0
+    original = pathlib.Path.open
+
+    def count_reads(self, *args, **kwargs):
+        nonlocal reads
+        if self == path:
+            reads += 1
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "open", count_reads)
+    assert evidence.main([str(path), "--allow-partial-records", "--detail", "3", "--detail", "1"]) == 0
+    events = _rows(capsys)
+    assert [event["line"] for event in events if event["kind"] == "detail"] == [3, 1]
+    assert any(event["kind"] == "record-gap" for event in events) == damaged
+    assert reads == 1

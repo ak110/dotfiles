@@ -3,14 +3,14 @@ from __future__ import annotations
 import datetime
 import logging
 import shutil
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import codex_spawn_diagnostics, codex_weekly_reserve
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import candidate_exclusions, claude_connection, codex_connection, config, config_settings
-from agent_toolkit._common import claude_quota_guard, codex_models, codex_reserve, unavailable_candidates
+from agent_toolkit._common import claude_quota_guard, codex_models, codex_reserve, unavailable_candidates, usage_forecast
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.configured-model")
 _LIMIT_MARKERS = ("codexErrorInfo", "usageLimit")
@@ -37,6 +37,13 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
     同じengineの別モデルは、1巡目の可否によらず工程設定の変更として扱う。
     自身の候補は1巡目に起動できなくても選び、待機とpaygへの移行を`resume_waits.begin_usage_limit_wait`へ任せる。
     """
+    if (
+        session.engine == "claude"
+        and session.usage_limit is not None
+        and session.usage_limit.is_wait_target
+        and session.has_started_work
+    ):
+        return None
     model_type = session.model_type
     if (
         session.model is None
@@ -71,10 +78,10 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
     except (OSError, ValueError) as error:
         # 不正な設定や照会失敗をモデル変更の指示と推測せず、元の上限対応を維持する。
         _LOG.warning(
-            "利用上限時のモデル設定を解決できない: %s。"
-            "`atk config get %s_model`で設定を確認し、診断が示す設定値またはモデル一覧の照会先を修正してください。",
-            error,
+            "利用上限時の工程%sの候補を解決できない: %s。"
+            "`atk config usage`で工程別の候補を確認し、診断が示す環境変数またはモデル一覧の照会先を修正してください。",
             model_type,
+            error,
         )
         return None
     for candidate in candidates:
@@ -99,6 +106,25 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
             **{key: cause[key] for key in _LIMIT_MARKERS if cause is not None and key in cause},
         }
     return None
+
+
+def claude_quota_block(
+    *, refresh: Callable[[], bool] | None = None
+) -> tuple[dict[str, Any], usage_forecast.Forecast, float, float] | None:
+    """サブスクリプションを保護する根拠を返す。古い観測を取り直すのは起動時だけ。  pyfltr: allow-comment"""
+    from agent_toolkit._agents_server.manager_start_lifecycle import CLAUDE_QUOTA_OVERRIDE
+
+    if (CLAUDE_QUOTA_OVERRIDE.get() or "").strip():
+        return None
+    if (configured := config.claude_reserve_threshold()) is None:
+        return None
+    window, prediction = claude_quota_guard.observed()
+    if refresh is not None and claude_quota_guard.stale(window) and refresh():
+        window, prediction = claude_quota_guard.observed()
+    threshold = claude_quota_guard.effective_threshold(configured, window)
+    if window is None or not claude_quota_guard.exceeds_threshold(prediction, threshold=threshold):
+        return None
+    return window, prediction, configured, threshold
 
 
 def _engine_pass1_available(engine: str, model_type: str) -> bool:
@@ -126,15 +152,7 @@ def _engine_pass1_available(engine: str, model_type: str) -> bool:
             return False
         if choices[0].kind == "credits":
             return True
-        if config.resolve_for_current_account("claude_worker_quota_guard") == "true":
-            threshold = claude_quota_guard.threshold_percent(
-                config.resolve_for_current_account("claude_worker_quota_margin_percent")
-            )
-            window, prediction = claude_quota_guard.observed()
-            threshold = claude_quota_guard.effective_threshold(threshold, window)
-            if claude_quota_guard.exceeds_threshold(prediction, threshold=threshold):
-                return False
-        return True
+        return claude_quota_block() is None
     if engine == "agy":
         return shutil.which("agy") is not None
     return True

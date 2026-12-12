@@ -517,3 +517,39 @@ def test_subagents_are_not_warned_for_prevention_reports(tmp_path: pathlib.Path,
     payload = {**case.base(agent_id="child"), "hook_event_name": "Stop", "last_assistant_message": _PREVENTION_REPORT}
     response = _run_hook_in_process("stop", payload, {})
     assert _RECURRENCE not in response.stdout
+
+
+@pytest.mark.parametrize(
+    ("classification", "review", "kind", "success", "expected"),
+    [
+        ("是正", False, "completion", True, 1),
+        ("是正", True, "completion", True, 0),
+        ("要望", False, "completion", True, 0),
+        ("是正", False, "completion", False, 0),
+        ("是正", False, "progress", True, 0),
+    ],
+)
+def test_review_notice_for_delivered_report_outside_tail(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    classification: str,
+    review: bool,
+    kind: str,
+    success: bool,
+    expected: int,
+) -> None:
+    case = Case(tmp_path, monkeypatch)
+    case.turn("h1", f"分類: {classification}")
+    if review:
+        case.append(_RECURRENCE_STARTS["mcp-start"](), _result("r1"))
+    case.append({"type": "api-request-blob", "data": "大" * 400000})
+    case.start_skill("agent-basics:bugfix")
+    result = _result("report", failed=not success)
+    result["message"]["content"][0]["content"] = [{"type": "text", "text": '{"ok":true}'}]
+    case.append(_call(_REPORT, {"kind": kind, "message": "処置を記録しました。"}, "report"), result)
+    context = case.stop("以上です。").get("hookSpecificOutput", {}).get("additionalContext", "")
+    assert _count(context, _RECURRENCE) == expected
+    assert _count(context, _CORRECTION) == 0
+    assert _stop_count(case, "以上です。") == 0
+    case.turn("h2", "分類: 是正")
+    assert _stop_count(case, "以上です。") == 0

@@ -751,6 +751,8 @@ def test_snapshot_and_queue_choose_the_same_latest_integration(
     recent = [row["lane"] for row in data["recent_integrated_lanes"]]
     assert recent[0] == expected and recent.count("lane-01") == int(any(0 <= age < 10800 for age in partial_offsets))
     body = ops.sent[-1][1]
+    assert "通常1件（最古20261207-100550-001.md）" in body
+    assert "20261207-100300-001.md" not in body
     assert f"直近に統合したレーン: {expected}" in body
     assert all(line in body.splitlines() for line in _attached_timeline(data, "recent_integrated_lanes", expected))
     actual_count = data["windows"]["3h"]["adopted_non_merge"]
@@ -899,3 +901,47 @@ def test_overdue_periodic_jobs_are_visible_without_pending_items(tmp_path: pathl
     first = snapshot._supervisor_summary(tmp_path, state, now)  # noqa: SLF001  # pylint: disable=protected-access
     assert first["overdue_periodic"] is not None, "初回で実施の記録が無い時は未確認にせず起動から数える"
     assert {"dotfiles-update", "publication"} <= {item["job"] for item in first["overdue_periodic"]}
+
+
+def test_queue_reassessment_includes_work_and_temporary_reset_even_at_target(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notes, directory, now = _shortfall_case(tmp_path, monkeypatch)
+    monkeypatch.setattr(private_notes, "default_private_notes", lambda *_args: notes)
+    monkeypatch.setattr(process_loop_status, "TARGET_REGULAR_3H", 1)
+    monkeypatch.setattr(loop_judgment, "lane_wis", dict)
+    operations = AgentsOperations(directory)
+    _write_wi(
+        notes / "2026" / "12" / "20261207-100010-001.md",
+        frontmatter="target_repo: github.com/ak110/dotfiles\ntype: awi\nstate: processing",
+        body="# 処理中",
+    )
+    _write_wi(
+        notes / "2026" / "12" / "20261207-100700-001.md",
+        frontmatter="target_repo: github.com/ak110/dotfiles\ntype: uwi\nstate: inbox\nquestion_type: pre_approval",
+        body="# 確認\n\n## 質問\n確認\n\n## 回答\nはい\n",
+    )
+    lines = operations.throughput_shortfall(now)
+    assert "回答済みUWI1件（最古20261207-100700-001.md）" in lines[0]
+    assert len(lines) == 1
+    assert "通常2件（最古20261207-100200-001.md）" in lines[0]
+    assert "マージ用1件（最古20261207-100300-001.md）" in lines[0]
+    directive = "臨時回復: Codex 13時、08:11残38%、08:37残37%"
+    key = loop_judgment.add_directive(directory, "orch-session-2", directive)
+    assert directive in AgentsOperations(directory).throughput_shortfall(now)[-1]
+    loop_judgment.release_directive(directory, "orch-session-2", key)
+    assert operations.throughput_shortfall(now) == lines
+    monkeypatch.setattr(private_notes, "default_private_notes", lambda *_args: tmp_path / "missing")
+    assert "未取得" in operations.throughput_shortfall(now)[0]
+
+
+def test_queue_distinguishes_lane_assignment_before_processing(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    notes, directory, now = _shortfall_case(tmp_path, monkeypatch)
+    monkeypatch.setattr(process_loop_status, "TARGET_REGULAR_3H", 1)
+    registered = frozenset({"20261207-100200-001.md", "20261207-100300-001.md"})
+    monkeypatch.setattr(loop_judgment, "lane_wis", lambda: {"lane": registered})
+    (line,) = snapshot.queue_lines(directory, notes, now=now)
+    assert "通常1件（最古20261207-100550-001.md）" in line
+    assert all(name not in line for name in registered)
+    monkeypatch.setattr(loop_judgment, "lane_wis", lambda: None)
+    assert "未取得" in snapshot.queue_lines(directory, notes, now=now)[0]

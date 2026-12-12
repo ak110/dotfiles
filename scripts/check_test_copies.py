@@ -1,8 +1,8 @@
-"""試験を実行せず、文言・定数の写しだけの関数を構造的な候補として返す。
+"""試験を実行せず、文言・定数のコピーだけの関数を構造的な候補として返す。  pyfltr: allow-comment
 
 PythonはASTで固定値、ソース読取、help/説明/通知、定数属性を追跡する。
 代入、for、parametrize、同じファイルと作業ツリー内で静的に解決できる補助も追跡する。
-リテラルだけの比較は写しの出自を示さず、候補にしない。TS/TSXとRustは
+リテラルだけの比較はコピーの出自を示さず、候補にしない。TS/TSXとRustは
 コメント・文字列を分離した括弧構造からtest/it、#[test]とassertを抽出する。
 TS/Rustの解析は全言語文法の検証ではなく、対応する宣言・比較式の部分解析である。
 括弧や文字列の不整合、Python構文エラー、読取失敗は終了2とする。
@@ -40,7 +40,7 @@ from agent_toolkit._git import command as git_command
 _MARKER = "test-copy-contract:"
 _COPY = {"literal", "constant", "text"}
 _NEXT_ACTION = (
-    "次の操作: 写しだけの関数を削除するか、独立した結果の検査へ置き換える。正当な契約は関数直前か本文先頭に "
+    "次の操作: コピーだけの関数を削除するか、独立した結果の検査へ置き換える。正当な契約は関数直前か本文先頭に "
     "# test-copy-contract: <保証する独立契約の理由> を置く。入力不良は対象の構文・パス・読取権限を修正する。"
 )
 _TRANSPARENT_METHODS = {
@@ -957,7 +957,7 @@ def main(argv: list[str] | None = None) -> int:
                                 "path": display,
                                 "line": function.line,
                                 "kind": "+".join(kinds),
-                                "message": f"{function.id}: 文言・定数の比較だけの写し候補",
+                                "message": f"{function.id}: 文言・定数の比較だけのコピー候補",
                             }
                         )
                 entry["functions"] = results

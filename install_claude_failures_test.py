@@ -4,7 +4,7 @@ import pathlib
 
 import pytest
 
-from _test_helpers import installer_runners, make_command_stubs, read_log_lines, run_installer
+from _test_helpers import assert_no_installer_writes, installer_runners, make_command_stubs, read_log_lines, run_installer
 from _test_helpers import raw_base_url_fixture as _raw_base_url_fixture  # noqa: F401  # pytestがfixtureとして収集する。
 
 
@@ -24,9 +24,7 @@ def test_exits_before_writing_when_required_command_is_missing(
 
     assert result.returncode != 0
     assert read_log_lines(stub_log) == []
-    # PowerShell自身が作る.cache・.local・.configと、テスト補助が置くcodex-marketplaceは対象外にする。
-    assert {path.name for path in home.iterdir()} <= {"codex-marketplace", ".cache", ".local", ".config"}
-    assert not (home / ".local/bin").exists()
+    assert_no_installer_writes(home, kind)
 
 
 @pytest.mark.parametrize("kind", installer_runners())
@@ -129,3 +127,14 @@ def test_ignorable_claude_failures_continue_without_failure_guidance(
     assert "claude plugin update agent-basics@ak110-dotfiles --scope=user" in read_log_lines(stub_log)
     assert "失敗したコマンド:" not in result.stderr
     assert "設定が完了しました。" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "relative", [".unexpected", ".dotnet/settings.json", ".dotnet/corefx/Runtime/SharedMemory/.dotnet/shm/extra"]
+)
+def test_installer_check_detects_unexpected_writes(tmp_path: pathlib.Path, relative: str) -> None:
+    target = tmp_path / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.touch()
+    with pytest.raises(AssertionError):
+        assert_no_installer_writes(tmp_path, "ps1")

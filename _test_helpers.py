@@ -4,12 +4,14 @@
 ともに`sys.path`へ入り、同名のトップレベルモジュールは先に読み込んだ方だけが`sys.modules`に残るため、名前を分ける。
 """
 
+import errno
 import functools
 import http.server
 import json
 import os
 import pathlib
 import re
+import select
 import shlex
 import shutil
 import socketserver
@@ -17,6 +19,7 @@ import stat
 import subprocess
 import sys
 import threading
+import time
 import typing
 from pathlib import Path
 
@@ -120,6 +123,20 @@ def installer_runners() -> list[object]:
     else:
         params.append(pytest.param("ps1", id="ps1", marks=pytest.mark.skip(reason="pwsh未インストール")))
     return params
+
+
+def assert_no_installer_writes(home: Path, kind: str) -> None:
+    allowed = {"codex-marketplace"}
+    if kind == "ps1":
+        allowed.update({".cache", ".local", ".config"})
+        runtime = home / ".dotnet"
+        if runtime.exists() or runtime.is_symlink():
+            shared_memory = runtime / "corefx/Runtime/SharedMemory/.dotnet/shm"
+            for path in (runtime, *runtime.rglob("*")):
+                assert not path.is_symlink() and path.is_dir() and shared_memory.is_relative_to(path), path
+            allowed.add(".dotnet")
+    assert {path.name for path in home.iterdir()} <= allowed
+    assert not (home / ".local/bin").exists()
 
 
 def make_command_stubs(
@@ -234,6 +251,25 @@ def run_installer(
     if basics_only:
         command.append("--basics-only" if kind == "sh" else "-BasicsOnly")
     return subprocess.run(command, cwd=cwd, env=env, check=check, capture_output=True, text=True)
+
+
+def read_pty_output(master: int) -> bytes:
+    output = bytearray()
+    deadline = time.monotonic() + 2
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([master], [], [], remaining)[0]:
+            raise TimeoutError("疑似端末の出力が終わらなかった")
+        try:
+            chunk = os.read(master, 16)
+        except OSError as error:
+            if error.errno != errno.EIO:
+                raise
+            break
+        if not chunk:
+            break
+        output.extend(chunk)
+    return bytes(output)
 
 
 def read_log_lines(log_path: pathlib.Path) -> list[str]:

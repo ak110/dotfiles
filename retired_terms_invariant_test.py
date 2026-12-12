@@ -106,6 +106,11 @@ _ENDING_TERM_ALLOWED = (
 )
 
 _RETIRED_TERMS = (
+    _RetiredTerm(
+        term="重要経路の台帳",
+        replacement="重要経路の一覧",
+        allowed=(_AllowedLocation("retired_terms_invariant_test.py", 'term="重要経路の台帳"'),),
+    ),
     *(
         _RetiredTerm(
             term=term,

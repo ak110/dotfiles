@@ -14,7 +14,14 @@ import subprocess
 import typing
 import uuid
 
-from agent_toolkit._atk import claude_code_mode, run_skill_isolation, usage_limit_policy, usage_refresh
+from agent_toolkit._atk import (
+    claude_code_mode,
+    codex_connection,
+    config_resolution,
+    run_skill_isolation,
+    usage_limit_policy,
+    usage_refresh,
+)
 from agent_toolkit._atk import claude_connection as _connection
 from agent_toolkit._atk import orchestrator as _orchestrator
 from agent_toolkit._atk import outcome as _outcome
@@ -28,6 +35,7 @@ from agent_toolkit._common import display_time as _display_time
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import (
     mcp_environment,
+    payg_spending,
     recorded_process,
     session_activity,
     session_review,
@@ -56,8 +64,7 @@ _RESUME_TASK = (
 )
 _PATH_ACTION = (
     "定期実行の環境変数`PATH`へ`atk`・`claude`・`codex`の実行ファイルの場所を加える（crontabでは`PATH=...`の行を置く）。"
-    "PATHに問題が無い場合は`atk config set orchestrate_engine <engine順>`か"
-    "`atk config set <engine>_execute_model <モデル>`で候補を変える"
+    "PATHに問題が無い場合は`atk config usage`で工程別の候補と利用許可を確認する"
 )
 
 
@@ -115,7 +122,7 @@ def resume_guide(
     opus_available: bool | None = None,
     os_name: str = os.name,
 ) -> str:
-    """報告用UWIへ写す、この会話を対話で再開する手順の指示を返す。
+    """報告用UWIへコピーする、この会話を対話で再開する手順の指示を返す。
 
     報告を読むユーザーが、定期実行などの報告からその会話を開いて続きを頼めるようにする。
     Claudeの`--resume`は起動した作業ディレクトリの会話を探すため、作業ディレクトリへの移動を含める。
@@ -354,6 +361,18 @@ def run_locked(
             run_skill_isolation.validate_queue(notes)
             if record is not None and _run_state.load(run_id).isolated_private_notes != notes:
                 raise ValueError("再開するrun-skillの隔離先が保存した指定と一致しない")
+        try:
+            if orchestrator == "claude" and connection is not None:
+                connection = _connection.apply_current_settings(connection, role="orchestrate", env=env, cli=True)
+            elif orchestrator == "codex" and codex_connection.outside_order(
+                provider, "orchestrate", subscription_provider=codex_connection.subscription_provider_for(provider)
+            ):
+                raise ValueError(config_resolution.ALLOCATION_DENIAL)
+        except ValueError as error:
+            args.batch_failure = f"connection-{orchestrator}: {error}"
+            log_line(log, f"終了状態: {orchestrator}の接続を使えないため起動しなかった（{error}）")
+            _outcome.report_failure(str(error), next_action="利用枠画面で現在の許可と課金先を確認する")
+            return 1
         output = _SessionOutput()
 
         def completed(current: _SessionOutput = output) -> bool:
@@ -375,6 +394,9 @@ def run_locked(
         ):
             launch_env = _orchestrator.session_env(env, orchestrator)
             launch_argv = argv
+            if orchestrator == "codex" and provider:
+                index = argv.index("--json")
+                launch_argv = [*argv[:index], *codex_connection.provider_arguments(provider), *argv[index:]]
             if orchestrator == "claude" and connection is not None:
                 launch_env = _connection.connection_environment(launch_env, connection)
                 if notes is not None:
@@ -417,6 +439,19 @@ def run_locked(
                         log.flush()
                         observation = _batch_observation.start(batch_path, log_path)
             try:
+                payg_turn = _open_payg_turn(orchestrator, model, connection, provider, writer.record.session_id)
+            except payg_spending.Refused as error:
+                args.batch_failure = f"payg-{orchestrator}: {error}"
+                log_line(log, f"終了状態: 従量課金では起動しない（{error}）")
+                _outcome.report_failure(
+                    f"{orchestrator}を従量課金で起動しない: {error}",
+                    next_action="利用枠の画面で週予算と今週の使用額を確認し、他の許可された接続で再実行する",
+                )
+                return 1
+            launched: list[bool] = []
+            if payg_turn is not None:
+                resources.callback(_settle_payg_turn, payg_turn, launched, writer)
+            try:
                 process = resources.enter_context(
                     _process_tree.process_scope(
                         launch_argv,
@@ -435,6 +470,7 @@ def run_locked(
                     f"{orchestrator}を起動できなかった: {error}（ログ: {log_path}）", next_action=_PATH_ACTION
                 )
                 return 1
+            launched.append(True)
             unread_streams = resources.enter_context(contextlib.ExitStack())
             for stream in (process.stdout, process.stderr):
                 if stream is not None:
@@ -617,3 +653,43 @@ class _SessionOutput:
 def log_line(log: typing.TextIO, text: str) -> None:
     log.write(f"{redact_secrets(text)}\n")
     log.flush()
+
+
+def _open_payg_turn(
+    orchestrator: str,
+    model: str | None,
+    connection: _claude_settings.Connection | None,
+    provider: str | None,
+    session_id: str | None,
+) -> payg_spending.Turn | None:
+    """従量課金で起動するときだけ、起動の直前に見込み額を仮計上する。 pyfltr: allow-comment"""
+    if orchestrator == "claude":
+        kind = connection.kind if connection is not None else None
+    elif orchestrator == "codex" and provider:
+        kind = codex_connection.provider_kind(provider, subscription_provider=None)
+    else:
+        kind = None
+    if kind != "payg":
+        return None
+    return config_resolution.open_payg_turn(
+        orchestrator,
+        launch=session_id or payg_spending.launch_id(),
+        turn=uuid.uuid4().hex,
+        model=model,
+        role="orchestrate",
+        session_id=session_id,
+    )
+
+
+def _settle_payg_turn(turn: payg_spending.Turn, launched: list[bool], writer: _run_state.RecordWriter) -> None:
+    """起動できなければ仮計上を外し、終了したら実績で精算する。
+
+    run-skillのプロセスは終了するため、終了の記録を次の判定へ持ち越さずにその場で精算する。
+    pyfltr: allow-comment
+    """
+    spending = payg_spending.default()
+    if launched:
+        spending.end(turn, "finished", session_id=writer.record.session_id)
+    else:
+        spending.end(turn, "launch_failed")
+    spending.settle()

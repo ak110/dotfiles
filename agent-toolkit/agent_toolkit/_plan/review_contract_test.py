@@ -610,6 +610,32 @@ def test_original_without_frontmatter_can_quote_a_yaml_example():
     assert review_contract.required_counts(original) == (1, None)
 
 
+@pytest.mark.parametrize(
+    ("contract", "numbers"),
+    [
+        ("## 条項1", ["1"]),
+        ("## 条項1\n## 条項2", ["1", "2"]),
+        ("## 判定対象外commit\n\n```\n## 条項0\n```", []),
+    ],
+)
+def test_clause_numbers_only_count_clause_headings(contract, numbers):
+    assert review_contract.clause_numbers(contract) == numbers
+
+
+@pytest.mark.parametrize(
+    "contract",
+    ["## 条項1: 説明", "## 条項1 説明", "## 条項1（説明）", "## 条項0", "## 条項１", "## 条項1\n## 条項2: 説明"],
+)
+def test_invalid_clause_heading_reports_the_heading_and_repair(contract):
+    with pytest.raises(ValueError) as rejected:
+        review_contract.clause_numbers(contract)
+    message = str(rejected.value)
+    assert contract.splitlines()[-1] in message
+    assert "## 条項N" in message
+    assert "1以上の半角数字" in message
+    assert "- 条項:" in message
+
+
 @pytest.mark.parametrize("numbering", [[], ["2"], ["2", "3", "3"], ["2", "3", "4"]])
 def test_clause_verdicts_require_exactly_the_contract_numbers(numbering):
     contract = "## 条項2\n本文\n## 条項3\n本文\n```\n## 条項1\n```\n"

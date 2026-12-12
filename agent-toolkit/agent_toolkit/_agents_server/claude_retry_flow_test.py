@@ -19,7 +19,7 @@ from claude_agent_sdk._internal.message_parser import parse_message
 from agent_toolkit._agents_server import claude, manager, result_contract, resume_waits, state
 from agent_toolkit._atk import claude_connection, usage_refresh
 from agent_toolkit._common import host_homes
-from agent_toolkit._testing import late_descendant
+from agent_toolkit._testing import late_descendant, limit_policies
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
     ResultMessage,
@@ -27,24 +27,25 @@ from agent_toolkit._testing.agents_server_support import (
     install_backend,
 )
 
-pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
 
-@pytest.mark.parametrize("kind", ["seven_day", "seven_day_overage_included"])
-@pytest.mark.parametrize("route", ["changed", "same", "direct"])
+@pytest.mark.parametrize("kind", ["five_hour", "seven_day", "seven_day_overage_included"])
+@pytest.mark.parametrize("route", ["changed", "same", "direct", "result"])
 @pytest.mark.asyncio
-async def test_retry_uses_changed_stage_model_before_waiting_or_connection_migration(
+async def test_started_claude_keeps_wait_target_despite_stage_model_change(
     kind: str, route: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """実SDKの拒否通知を通し、工程の別モデル設定だけが下位CLIの再試行を終える。"""
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:before/medium")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "always")
+    limit_policies.use(monkeypatch, "claude", wait="always")
     monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
     cli = _RetryCLI("changed-model-retry")
+    resumed = _RetryCLI("changed-model-retry")
+    clients = iter([cli, resumed])
     async with (
         manager.AgentsServerManager(None) as owner,
-        claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: cli) as backend,
+        claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _options: next(clients)) as backend,
     ):
         install_backend(owner, "claude", backend)
         started = await owner.start(
@@ -52,11 +53,14 @@ async def test_retry_uses_changed_stage_model_before_waiting_or_connection_migra
         )
         if route != "same":
             monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "claude:after/medium")
-        owner.sessions[started["session_id"]].model_output_observed = True
+        cli.messages.put_nowait(AssistantMessage("着手済みの作業"))
         cli.messages.put_nowait(_limit(kind))
-        cli.messages.put_nowait(_retry())
+        if route == "result":
+            cli.messages.put_nowait(ResultMessage("API Error: 429", is_error=True, api_error_status=429))
+        else:
+            cli.messages.put_nowait(_retry())
         owner._wait_timeouts["main"] = 5
-        if route == "changed":
+        if route in {"changed", "result"} and kind == "seven_day_overage_included":
             result = await owner.wait()
             assert result["status"] == "failed", result
             assert result["error"]["configuredModelChanged"] is True
@@ -64,8 +68,24 @@ async def test_retry_uses_changed_stage_model_before_waiting_or_connection_migra
             assert owner.sessions[started["session_id"]].usage_limit_resume_at is None
         else:
             await _wait_reason(owner, started["session_id"])
+            if kind in {"five_hour", "seven_day"}:
+                assert owner.sessions[started["session_id"]].usage_limit_resume_at is not None
             assert owner.sessions[started["session_id"]].status == "running"
             assert "configuredModelChanged" not in (owner.sessions[started["session_id"]].error or {})
+            if route == "result":
+                session = owner.sessions[started["session_id"]]
+                assert session.usage_limit is not None
+                assert resume_waits.resume_on_usage_recovery(session, session.usage_limit)
+                await owner.activate_async()
+                async with asyncio.timeout(5):
+                    while not resumed.queries:
+                        await asyncio.sleep(0.01)
+                resumed.messages.put_nowait(ResultMessage("状態: completed\n結果: 再開後の結果"))
+                result = await owner.wait()
+                assert result["status"] == "completed" and result["session_id"] == started["session_id"]
+            elif route == "changed":
+                stopped = await owner.kill(started["session_id"], timeout=5)
+                assert stopped["status"] == "interrupted"
 
 
 @pytest.mark.parametrize("kind", ["seven_day", "seven_day_overage_included"])
@@ -187,7 +207,6 @@ async def test_long_five_hour_retry_waits_after_credit_shortage(tmp_path, monkey
         )
     credit_file = tmp_path / "credits.env"
     credit_file.write_text("ANTHROPIC_API_KEY=credits-test\n", encoding="utf-8")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "five-hour")
     caplog.set_level("INFO", logger="agent-toolkit.agents-server.claude")
     monkeypatch.setattr(
         claude_connection,
@@ -272,7 +291,6 @@ async def test_long_five_hour_retry_waits_after_credit_shortage(tmp_path, monkey
 async def test_weekly_retry_continues_same_session_on_api(
     launch_kind: state.LaunchKind, source: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "five-hour")
     if source == "after-retry":
 
         def fail_observation(_info: Any) -> None:
@@ -334,7 +352,6 @@ async def test_weekly_retry_continues_same_session_on_api(
 async def test_weekly_api_resume_retains_request_followup_and_completed_work(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "five-hour")
     configure_claude_payg(monkeypatch)
     monkeypatch.setattr(claude_connection, "subscription_available", lambda *_args, **_kwargs: True)
     monkeypatch.setattr(manager, "START_AVAILABILITY_TIMEOUT", 0.001)
@@ -541,18 +558,13 @@ async def test_api_switch_serializes_kill_and_reports_switch_failure(
         assert cli.disconnected and resumed.disconnected
 
 
-@pytest.mark.parametrize(
-    ("policy", "limit_type", "waits"),
-    [("five-hour", "seven_day", False), ("five-hour", "five_hour", True), ("always", "seven_day", True)],
-)
+@pytest.mark.parametrize("limit_type", ["five_hour", "seven_day"])
 @pytest.mark.asyncio
 async def test_sleeping_retry_resumes_when_usage_recovers(
-    policy: str, limit_type: str, waits: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    limit_type: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """credits切替後の429は、設定内なら同じ会話で回復を待ち、設定外ならCLIの再試行を切り上げる。  pyfltr: allow-comment"""
     credit_file = tmp_path / "credits.env"
     credit_file.write_text("ANTHROPIC_API_KEY=credits-test\n", encoding="utf-8")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", policy)
     monkeypatch.setattr(
         claude_connection,
         "candidates",
@@ -587,17 +599,6 @@ async def test_sleeping_retry_resumes_when_usage_recovers(
         assert session.claude_connection == "subscription"
         sleeping.messages.put_nowait(_limit(limit_type))
         sleeping.messages.put_nowait(_retry())
-        if not waits:
-            owner._wait_timeouts["main"] = math.inf
-            async with asyncio.timeout(5):
-                result = await owner.wait()
-            assert result["status"] == "failed" and result["session_id"] == session.session_id
-            assert result["error"]["usageLimit"]["type"] == limit_type
-            assert result["error"]["connectionDetails"]["credits"]["reason"] == "api_credits"
-            assert result["error"]["connectionDetails"]["subscription"]["waits"] is False
-            assert session.usage_limit_resume_at is None and not resumed.queries
-            return
-
         async with asyncio.timeout(5):
             while not checks:
                 await asyncio.sleep(0)

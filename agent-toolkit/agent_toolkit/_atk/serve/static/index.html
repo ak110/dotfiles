@@ -414,6 +414,8 @@
     </header>
     <section id="process-loop-status" class="reading-column" aria-label="process-loopの状況" tabindex="0">
       <div class="process-loop-status-tools">
+      <button id="process-loop-overview-button" class="button-secondary" type="button" aria-pressed="true">概要</button>
+      <button id="process-loop-log-button" class="button-secondary" type="button" aria-pressed="false">ログ</button>
       <span id="process-loop-status-at" class="secondary-text"></span>
       <details id="process-loop-intervene">
         <summary>介入</summary>
@@ -433,14 +435,28 @@
       </details>
       <details id="process-loop-status-details">
         <summary>内訳</summary>
-        <dl id="process-loop-status-values" class="process-loop-overlay"></dl>
+        <div id="process-loop-status-values" class="process-loop-overlay">
+          <details open><summary>期間別実績</summary>
+            <table><thead><tr><th scope="col">指標</th><th scope="col">直近30分</th><th scope="col">直近3時間</th></tr></thead>
+              <tbody id="process-loop-windows"></tbody>
+            </table>
+          </details>
+          <details><summary>レーンとマージ用AWI</summary><dl id="process-loop-lanes"></dl></details>
+          <details><summary>診断</summary><dl id="process-loop-diagnostics"></dl></details>
+        </div>
       </details>
       </div>
       <dl id="process-loop-status-summary"><div><dt>集計</dt><dd>取得中…</dd></div></dl>
     </section>
     <main id="process-loop-app" tabindex="-1" aria-labelledby="process-loop-heading">
       <h2 id="process-loop-heading" class="visually-hidden">process-loop</h2>
-      <article id="process-loop-transcript" class="reading-column markdown-body" aria-busy="true"></article>
+      <section id="process-loop-overview" class="reading-column">
+        <label for="process-loop-history">点検報告</label>
+        <select id="process-loop-history" hidden></select>
+        <p id="process-loop-report-state" role="status">取得中…</p>
+        <article id="process-loop-report" class="markdown-body"></article>
+      </section>
+      <article hidden id="process-loop-transcript" class="reading-column markdown-body" aria-busy="true"></article>
     </main>
   </section>
 

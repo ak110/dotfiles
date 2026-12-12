@@ -5,6 +5,7 @@ import base64
 import contextlib
 import dataclasses
 import hashlib
+import io
 import json
 import logging
 import re
@@ -335,8 +336,11 @@ def register(
 
     @app.get("/wi-push-worker.js")
     async def push_worker():
+        # Quartのファイル応答は別スレッドで開くため、開く途中で取り消されるとファイルが残る。  pyfltr: allow-comment
+        # 読み込みをスレッドの中で閉じ終えてから応答する。  pyfltr: allow-comment
+        script = await asyncio.to_thread(WORKER_SCRIPT.read_bytes)
         return await quart.send_file(
-            WORKER_SCRIPT,
+            io.BytesIO(script),
             mimetype="text/javascript",
             cache_timeout=0,
         )

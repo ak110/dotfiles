@@ -9,9 +9,8 @@
 ## モデル別の公式プロンプトガイド
 
 - Claude: [Prompting best practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)と、同サイトのモデル別ガイド（[Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)、[Sonnet 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5)、[Haiku 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5)、[Fable 5.2](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2)など。effort、完遂の指示、承認規則、委譲を扱う）がある。
-- OpenAI: [Prompt engineering](https://platform.openai.com/docs/guides/prompt-engineering)はモデル別ガイドと推論設定の索引。
-  [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)はモデルのAPI仕様、[Using GPT-6.2](https://developers.openai.com/api/docs/guides/latest-model#prompting-best-practices)はGPT-6.2ファミリーの共通の出発点である。
-  [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol)が案内する[Using GPT-6](https://developers.openai.com/api/docs/guides/latest-model#gpt-61-sol)はGPT-6 Astraでの観測に基づく。
+- OpenAI: [Prompt engineering](https://platform.openai.com/docs/guides/prompt-engineering)で指示の組み立て方を確認する。
+  [最新モデルのガイド](https://developers.openai.com/api/docs/guides/latest-model#prompting-best-practices)では、対象のモデルをページ冒頭で確かめてからプロンプトの推奨事項を読む。
 
 ## matcher設定
 
@@ -33,7 +32,7 @@ Codexの`apply_patch`はmatcherでは`Edit`・`Write`の別名として一致す
 | `hookSpecificOutput.updatedToolOutput` | エージェント | `PostToolUse`でモデルへ渡すツール結果の置き換え。同じイベントの複数のhookは元の出力に対して並行に動き、最後に返った置き換えが採られる |
 | `reason` | エージェント（`decision: "block"`のときだけ） | 遮断の理由 |
 | `permissionDecisionReason` | denyではエージェント、allow・askではユーザーだけ | `PreToolUse`の決定の理由 |
-| `systemMessage`・`stopReason` | ユーザーだけ | 情報の通知、是正を求める通知の写し、`continue: false`のときの終了メッセージ |
+| `systemMessage`・`stopReason` | ユーザーだけ | 情報の通知、是正を求める通知のコピー、`continue: false`のときの終了メッセージ |
 | `decision.*` | `PermissionRequest`専用 | 許可・拒否の決定。`hookSpecificOutput`の直下に置く |
 
 公式の[JSON output](https://code.claude.com/docs/en/hooks#json-output)は、`additionalContext`、`systemMessage`、`initialUserMessage`の各文字列と通常の標準出力に10,000文字の上限を定める。

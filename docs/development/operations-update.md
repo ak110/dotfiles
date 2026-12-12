@@ -163,7 +163,7 @@ Agent Plugins v1は、Claude Code・Codex固有の定義とは別に`mcp.json`�
 | Claude Code・Codexの直接導入用MCPと、Agent PluginsのMCP | `--no-cache` | `--no-cache` |
 
 `.mcp.json`はClaude Codeの設定であり、ホストで共有するMCP定義の原本でもある。
-Codexは共有対象を写した`.mcp.codex.json`、Agent Pluginsは同じ原本から生成した`mcp.json`を読む。
+Codexは共有対象の起動設定をCodex用に組み直した`.mcp.codex.json`、Agent Pluginsは同じ原本から生成した`mcp.json`を読む。
 `update-dotfiles`でランチャーを利用できる場合は、Claude CodeとCodexのMCP定義にその絶対パスを書き込む。
 開発時の生成物にはユーザーごとの絶対パスを書き込まない。
 `--no-cache`は起動ごとに一時キャッシュを作って捨てるため、通常キャッシュのロックを保持しない。

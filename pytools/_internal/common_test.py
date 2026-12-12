@@ -477,3 +477,14 @@ def test_reclaim_retry_keeps_unreaped_direct_child(monkeypatch: pytest.MonkeyPat
     child.reaped = True
     assert error.retry() == []
     assert error.child is None
+
+
+def test_run_subprocess_env_replaces_the_whole_environment(monkeypatch):
+    monkeypatch.setenv("PYTOOLS_PARENT_ONLY", "parent")
+    environment = {name: value for name, value in os.environ.items() if name != "PYTOOLS_PARENT_ONLY"}
+    environment["PYTOOLS_CHILD"] = "child"
+    script = "import os; print(os.environ.get('PYTOOLS_PARENT_ONLY'), os.environ.get('PYTOOLS_CHILD'))"
+    result = common.run_subprocess([sys.executable, "-c", script], env=environment)
+    assert result is not None and result.stdout.split() == ["None", "child"]
+    with pytest.raises(ValueError, match="同時に指定できない"):
+        common.run_subprocess([sys.executable, "-c", ""], env=environment, env_overrides={})

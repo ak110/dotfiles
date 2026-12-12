@@ -7,6 +7,7 @@ import pathlib
 import socket
 import time
 import typing
+import zlib
 
 from agent_toolkit._atk import session_record_format
 from agent_toolkit._atk.serve import session_costs as _session_costs
@@ -31,6 +32,7 @@ from agent_toolkit._atk.serve.sessions_local import (
     read_local_detail,
 )
 from agent_toolkit._atk.serve.sessions_models import (
+    DETAIL_RECORD_BYTES,
     MAX_LIST_ENTRIES,
     OPERATION_TIMEOUT_SEC,
     REMOTE_BOOTSTRAP,
@@ -264,8 +266,8 @@ async def session_detail(context: SessionsContext, engine: str, host: str, path:
     if not is_safe_remote_record_path(path):
         raise SessionNotFoundError(path)
     path_b64 = base64.b64encode(path.encode("utf-8")).decode("ascii")
-    payload = await _remote_call(context, host, "read", {"path": path_b64})
-    text = base64.b64decode(str(payload["data"])).decode("utf-8", errors="replace")
+    payload = await _remote_call(context, host, "read", {"path": path_b64, "compress": "zlib"})
+    text = _remote_record_bytes(payload, host).decode("utf-8", errors="replace")
     records, broken = session_record_format.parse_records(text, include_positions=True)
     subagents, subagents_unavailable = _remote_subagents(engine, payload)
     detail = build_detail(
@@ -293,6 +295,28 @@ async def session_detail(context: SessionsContext, engine: str, host: str, path:
 
     detail["cost"] = payload.get("cost")
     return detail
+
+
+def _remote_record_bytes(payload: dict[str, typing.Any], host: str) -> bytes:
+    """リモートの読み取り応答から記録本文を取り出す。 pyfltr: allow-comment
+
+    zlibで圧縮した本文（`data_zlib`）は、ヘルパーが読む末尾の上限（`DETAIL_RECORD_BYTES`）までだけ展開する。
+    上限を超える展開結果、途中で終わる圧縮データ、圧縮と非圧縮の本文の併存は、不正な応答として失敗にする。
+    圧縮を知らない古いヘルパーは従来の`data`だけを返す。
+    """
+    compressed = payload.get("data_zlib")
+    if compressed is None:
+        return base64.b64decode(str(payload["data"]))
+    if "data" in payload or not isinstance(compressed, str):
+        raise ValueError(f"リモートの記録本文の応答が不正です: host={host}")
+    try:
+        decompressor = zlib.decompressobj()
+        data = decompressor.decompress(base64.b64decode(compressed, validate=True), DETAIL_RECORD_BYTES)
+    except (ValueError, zlib.error) as error:
+        raise ValueError(f"リモートの記録本文を展開できません: host={host}") from error
+    if not decompressor.eof or decompressor.unconsumed_tail or decompressor.unused_data:
+        raise ValueError(f"リモートの記録本文の圧縮データが不正か、上限を超えます: host={host}")
+    return data
 
 
 async def session_cost(context: SessionsContext, engine: str, host: str, path: str) -> dict[str, typing.Any]:

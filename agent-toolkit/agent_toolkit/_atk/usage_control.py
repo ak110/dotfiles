@@ -1,0 +1,532 @@
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import hashlib
+import json
+import math
+import subprocess
+import time
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any, cast
+
+import pydantic
+
+from agent_toolkit._atk import config_resolution, config_settings, payg_remote
+from agent_toolkit._common import (
+    antigravity_cli,
+    effort,
+    env_values,
+    model_catalog,
+    payg_budget,
+    payg_spending,
+    payg_wallet,
+    usage_demand,
+    usage_observation,
+    usage_settings,
+)
+from agent_toolkit._common import usage_allocation as allocation
+from agent_toolkit._common import usage_permissions as permissions
+
+_CREDITS_KEYS = config_resolution.CREDITS_CONNECTION_KEYS
+_PAYG_KEYS = {"claude": "claude_payg_env", "codex": "codex_payg_provider"}
+
+
+def local_store() -> allocation.Store:
+    return allocation.Store(usage_observation.state_dir(), f"local:{usage_settings.context_id()}")
+
+
+def _digest(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+def _sources() -> dict[str, str]:
+    local = config_settings.local_setting_strings(config_settings.load_config_strict())
+    shared = config_settings.shared_settings_path()
+    if shared is not None:
+        local.update(
+            {
+                key: value
+                for key, value in config_settings.load_shared_settings(shared).items()
+                if key in config_settings.SHARED_SETTING_KEYS
+            }
+        )
+    return local
+
+
+def _products(snapshot: allocation.Snapshot) -> dict[str, str]:
+    current = {}
+    for engine in ("codex", "claude", "agy"):
+        if engine == "agy":
+            identity = antigravity_cli.USAGE_ACCOUNT
+        else:
+            account = config_resolution.current_account(engine)
+            if not account:
+                continue
+            identity = account.partition(":")[2]
+        if engine == "codex":
+            if not any(row.engine == engine and row.account == identity and row.windows for row in snapshot.observations):
+                profile = usage_settings.read_metadata(engine)
+                if (
+                    profile.get("billing_account") != identity
+                    or profile.get("account") != identity
+                    or not usage_observation.latest_windows(engine, identity)
+                ):
+                    continue
+        elif not usage_observation.latest_windows(
+            engine, usage_settings.read_metadata("claude").get("account", "") if engine == "claude" else identity
+        ):
+            continue
+        current[engine] = identity
+    return current
+
+
+def _live(row: allocation.Permission, values: Mapping[str, str], cutover: allocation.Cutover | None) -> allocation.Permission:
+    product = row.account.account.product
+    if product == "agy":
+        return row.model_copy(
+            update={"account": dataclasses.replace(row.account, credits=values.get("google_credits_permitted") == "true")}
+        )
+    if product not in payg_budget.ENGINES:
+        return row
+    wallet = payg_budget.parse_account(values.get(payg_budget.account_setting_key(product), ""))
+    budget = payg_budget.parse_budget(values.get(payg_budget.budget_setting_key(product), "0"))
+    table = config_settings.parse_account_settings(values.get("account_settings", "{}"), keep_unknown=True)
+    row_settings = table.get(f"{product}:{row.account.account.identity}", {})
+
+    def permitted(kind: str) -> bool:
+        return config_resolution.permitted(
+            product,
+            row.account.account.identity,
+            kind,
+            explicit=row_settings.get(f"{product}_{kind}_permitted", "inherit"),
+            cutover=cutover,
+            configured=bool(values.get(_CREDITS_KEYS[product])),
+        )
+
+    return row.model_copy(
+        update={
+            "account": dataclasses.replace(
+                row.account,
+                subscription=permitted("subscription"),
+                credits=permitted("credits") and bool(values.get(_CREDITS_KEYS[product])),
+                payg=permissions.PaygPermission(wallet, budget),
+            ),
+            "connection_refs": tuple(
+                kind
+                for kind, present in (
+                    ("subscription", True),
+                    ("credits", values.get(_CREDITS_KEYS[product])),
+                    ("payg", values.get(_PAYG_KEYS[product])),
+                )
+                if present
+            ),
+            "codex_auto_reset": product == "codex" and row_settings.get("codex_auto_reset") == "true",
+        }
+    )
+
+
+def synchronize(store: allocation.Store) -> allocation.Snapshot:
+    snapshot = store.snapshot()
+    sources = _sources()
+    products = _products(snapshot)
+    temporary = usage_settings.temporary_settings()
+    values = sources | {
+        key: config_resolution.resolve_mutable_setting(key, local=sources, shared={}, temporary=temporary)
+        for key in config_settings.PAYG_BUDGET_KEYS
+        | config_settings.PAYG_ACCOUNT_KEYS
+        | frozenset(_CREDITS_KEYS.values())
+        | frozenset(_PAYG_KEYS.values())
+    }
+    existing = {row.account.account: row for row in snapshot.permissions}
+    for product, identity in products.items():
+        account = permissions.Account(product, identity)
+        if account not in existing:
+            existing[account] = allocation.Permission(
+                account=permissions.Permissions(account, subscription=True, credits=False),
+                connection_refs=("subscription",),
+            )
+    cutover = snapshot.cutover
+    rows = tuple(_live(row, values, cutover) for row in existing.values())
+    if cutover is None:
+        models = []
+        for key, default in config_settings.MODEL_DEFAULTS.items():
+            value = sources.get(key, default)
+            try:
+                config_settings.validate_stage_model_candidates(value)
+            except ValueError:
+                value = default
+            models.append((cast("allocation.Stage", key.removesuffix("_model")), value))
+        # 移行時点で利用できた区分を記録し、以後の`inherit`はこの記録だけに従う。  pyfltr: allow-comment
+        cutover = allocation.Cutover(
+            source_revision=_digest(models),
+            generation=1,
+            members=("local",),
+            initial_models=tuple(models),
+            baseline_permissions=rows,
+        )
+    if snapshot.cutover != cutover or snapshot.permissions != rows:
+        if not store.update_permissions(
+            snapshot.revisions.permission, lambda current: (cutover, rows) if current.revisions == snapshot.revisions else None
+        ):
+            raise ValueError("利用許可または観測が変わりました。最新の状態からやり直してください")
+        snapshot = store.snapshot()
+    return snapshot
+
+
+def projection(snapshot: allocation.Snapshot | None = None) -> dict[str, Any]:
+    snapshot = snapshot or local_store().snapshot()
+    saved = snapshot.last_decision
+    return {
+        "schema_version": snapshot.cutover.schema_version if snapshot.cutover else None,
+        "google_benefit": {
+            "key_registered": bool(config_settings.load_config().get(env_values.GEMINI_KEY_SETTING)),
+            "credits_permitted": config_resolution.resolve_mutable_setting("google_credits_permitted") == "true",
+            "available": False,
+            "reason": "Google特典だけではAPIの請求を止められません。キー登録や入金は不要です。",
+        },
+        "permission_revision": snapshot.revisions.permission,
+        "observation_revision": snapshot.revisions.observation,
+        "permissions": [
+            {
+                "engine": row.account.account.product,
+                "account_key": _digest(dataclasses.asdict(row.account.account)),
+                "subscription": row.account.subscription,
+                "credits": row.account.credits,
+                "codex_auto_reset": row.codex_auto_reset,
+                "weekly_budget_usd": None
+                if row.account.payg is None
+                else ("unlimited" if row.account.payg.weekly_budget_usd is None else row.account.payg.weekly_budget_usd),
+            }
+            for row in snapshot.permissions
+        ],
+        "plan_revision": saved.revision if saved else None,
+        "current": bool(
+            snapshot.current
+            and snapshot.current.decision.next_review_at > time.time()
+            and saved
+            and saved.decision.basis == _basis(snapshot)
+        ),
+        "reason": saved.decision.reason if saved else None,
+        "observed_at": max((row.observed_at for row in snapshot.observations), default=None),
+        "updated_at": saved.updated_at if saved else None,
+        "next_check_at": saved.check_at if saved else None,
+        "stage_candidates": [candidate.model_dump(mode="json", exclude={"account"}) for candidate in saved.decision.candidates]
+        if saved
+        else [],
+        "limits": [_limit_view(snapshot, engine) for engine in config_resolution.INITIAL_LIMIT_POLICIES],
+    }
+
+
+def _limit_view(snapshot: allocation.Snapshot, engine: str) -> dict[str, Any]:
+    policy, origin = config_resolution.limit_policy_in(snapshot, engine)
+    view: dict[str, Any] = {**policy.model_dump(mode="json"), "origin": origin}
+    if engine == "codex":
+        reserving = policy.reserve_percent is not None
+        view["auto_reset_disables_reserve"] = reserving and config_resolution.codex_auto_reset_enabled()
+    return view
+
+
+def review_due() -> bool:
+    store = local_store()
+    return store.due(basis=_basis(store.snapshot()))
+
+
+def _catalogs() -> dict[str, model_catalog.Catalog | None]:
+    return {engine: model_catalog.cached(engine) for engine in ("codex", "agy")}
+
+
+def _basis(snapshot: allocation.Snapshot, catalogs: dict[str, model_catalog.Catalog | None] | None = None) -> str:
+    if catalogs is None:
+        catalogs = _catalogs()
+    windows = _windows()
+    boundaries = [window.resets_at for row in snapshot.observations for window in row.windows or ()]
+    boundaries.extend(right.expires_at for row in snapshot.observations for right in row.reset_rights or ())
+    boundaries.extend(window.get("resets_at") for rows in windows.values() for window in rows)
+    if snapshot.cutover:
+        boundaries.append(snapshot.cutover.temporary_until)
+    now = time.time()
+    elapsed = [stamp for stamp in boundaries if stamp is not None and stamp <= now]
+    return _digest([snapshot.revisions.model_dump(), catalogs, usage_demand.activity(), windows, elapsed])
+
+
+def _windows() -> dict[str, list[dict[str, Any]]]:
+    account = usage_settings.read_metadata("claude").get("account")
+    return {
+        engine: [
+            {key: row.get(key) for key in ("window_id", "scope", "used_percent", "rejected", "resets_at", "contract")}
+            for row in usage_observation.latest_windows(engine, identity)
+        ]
+        for engine, identity in (
+            ("claude", account),
+            ("codex", usage_settings.read_metadata("codex").get("billing_account")),
+            ("agy", antigravity_cli.USAGE_ACCOUNT),
+        )
+        if identity
+    }
+
+
+def _wallets(snapshot: allocation.Snapshot) -> dict[str, payg_budget.PaygBudgetStatus]:
+    result = {}
+    for row in snapshot.permissions:
+        engine = row.account.account.product
+        if engine not in payg_budget.ENGINES or "payg" not in row.connection_refs:
+            continue
+        if not row.account.payg or row.account.payg.weekly_budget_usd == 0:
+            continue
+        if config_resolution.current_account(engine) != f"{engine}:{row.account.account.identity}":
+            continue
+        result[engine] = config_resolution.payg_budget_status(engine)
+    return result
+
+
+def _groups(statuses: dict[str, payg_budget.PaygBudgetStatus]) -> tuple[payg_wallet.Topology, ...]:
+    try:
+        return tuple(
+            payg_remote.review_group(status) for _, status in sorted(statuses.items()) if status.requires_shared_authority
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("共有財布の構成を確認できない") from exc
+
+
+def _resources(groups: tuple[payg_wallet.Topology, ...], statuses: dict[str, payg_budget.PaygBudgetStatus]) -> str | None:
+    facts = []
+    for group in groups:
+        status = statuses[group.wallet.engine]
+        facts.append(
+            (
+                group.model_dump(mode="json"),
+                status.week_start.isoformat(),
+                status.budget_usd,
+                status.used_usd,
+                status.reserved_usd,
+            )
+        )
+    return _digest(facts) if facts else None
+
+
+def _release(groups: tuple[payg_wallet.Topology, ...], claim: allocation.Claim) -> None:
+    reused = dict(claim.reused)
+    for group in groups:
+        if group.wallet.engine not in reused:
+            with contextlib.suppress(ValueError):
+                payg_remote.review(group, payg_wallet.Review(action="release", owner=claim.token))
+
+
+def _acquire(
+    groups: tuple[payg_wallet.Topology, ...], claim: allocation.Claim
+) -> dict[allocation.Engine, payg_wallet.SharedDecision] | None:
+    acquired = []
+    reused: dict[allocation.Engine, payg_wallet.SharedDecision] = {}
+    try:
+        for group in groups:
+            result = payg_remote.review(group, payg_wallet.Review(action="claim", owner=claim.token))
+            if isinstance(result, payg_wallet.SharedDecision):
+                reused[group.wallet.engine] = result
+            elif result:
+                acquired.append(group)
+            else:
+                return None
+        return reused
+    finally:
+        if len(acquired) + len(reused) != len(groups):
+            _release(tuple(acquired), claim)
+
+
+def _commit_shared(
+    groups: tuple[payg_wallet.Topology, ...], claim: allocation.Claim, decision: allocation.Decision
+) -> allocation.Decision:
+    assert claim.basis is not None
+    reused = dict(claim.reused)
+    for group in groups:
+        engine = group.wallet.engine
+        if engine in reused:
+            current = payg_remote.review(group, payg_wallet.Review(action="confirm", owner=claim.token))
+            if (
+                not isinstance(current, payg_wallet.SharedDecision)
+                or _digest(current.model_dump(mode="json")) != reused[engine]
+            ):
+                raise ValueError("共有財布の見直しを取り直してください")
+            limits = tuple(policy for policy in decision.limits if policy.engine != engine)
+            if current.limit:
+                limits += (current.limit,)
+            decision = decision.model_copy(
+                update={"limits": limits, "next_review_at": min(decision.next_review_at, current.next_review_at)}
+            )
+    for group in groups:
+        if group.wallet.engine in reused:
+            continue
+        limit = next((policy for policy in decision.limits if policy.engine == group.wallet.engine), None)
+        request = payg_wallet.Review(
+            action="commit",
+            owner=claim.token,
+            decision=payg_wallet.SharedDecision(basis=claim.basis, limit=limit, next_review_at=decision.next_review_at),
+        )
+        if not payg_remote.review(group, request):
+            raise ValueError("共有財布の見直しを取り直してください")
+    return decision
+
+
+def _demand(statuses: dict[str, payg_budget.PaygBudgetStatus]) -> dict[str, Any]:
+    forecast = usage_demand.forecast()
+    wallets = {}
+    for engine, status in statuses.items():
+        available = status.allowed and not status.requires_shared_authority
+        remaining = status.remaining_usd
+        wallets[engine] = {
+            "used_usd": status.used_usd,
+            "reserved_usd": status.reserved_usd,
+            "margin_usd": status.margin_usd,
+            "shared": status.requires_shared_authority,
+            "remaining_after_margin_usd": (
+                max(0.0, remaining - status.margin_usd - status.reserved_usd) if remaining is not None else None
+            ),
+        }
+        if engine == "claude":
+            estimate = payg_spending.default().estimate_usd("claude", None, "cli")
+            slots = forecast["matching_half_hours"]
+            cost = estimate * (max(slots, forecast["manual_half_hours_last_day"]) + 1) if estimate and slots else None
+            forecast["manual_estimate_with_buffer_usd"] = cost
+            forecast["payg_covers_history"] = bool(
+                available
+                and cost is not None
+                and (
+                    status.unlimited or (remaining is not None and remaining >= cost + status.reserved_usd + status.margin_usd)
+                )
+            )
+    forecast.setdefault("payg_covers_history", False)
+    manual = forecast["manual_window_percent"]
+    forecast["suggested_reserve_percent"] = (
+        None if forecast["payg_covers_history"] else max(10, min(100, math.ceil(manual or 0)))
+    )
+    return {"claude": forecast, "wallets": wallets, "windows": _windows()}
+
+
+class Submission(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
+    claim: allocation.Claim
+    decision: allocation.Decision
+
+
+def _validate(snapshot: allocation.Snapshot, decision: allocation.Decision) -> None:
+    for candidate in decision.candidates:
+        account = permissions.Account(candidate.engine, candidate.account)
+        row = next((p for p in snapshot.permissions if p.account.account == account), None)
+        if row is None or candidate.fast and candidate.engine != "codex":
+            raise ValueError("配分の対象アカウントまたは速度が不正です")
+        if candidate.payment == permissions.Payment.SUBSCRIPTION:
+            if not config_resolution.subscription_covers_model(candidate.engine, candidate.model):
+                raise ValueError("最新の利用枠からFableの同梱分を確認できません")
+            enabled = row.account.subscription
+        elif candidate.payment == permissions.Payment.CREDITS:
+            enabled = row.account.credits and candidate.engine != "agy"
+        else:
+            enabled = (
+                row.account.payg is not None
+                and row.account.payg.weekly_budget_usd != 0
+                and candidate.engine != "agy"
+                and "payg" in row.connection_refs
+            )
+        if not enabled:
+            raise ValueError("許可されていない支払い区分です")
+        if (
+            candidate.engine != "agy"
+            and config_resolution.current_account(candidate.engine) != f"{candidate.engine}:{candidate.account}"
+        ):
+            raise ValueError("現在のアカウントと配分の対象が異なります")
+        config_settings.validate_stage_model_candidates(
+            f"{candidate.engine}:{candidate.model}" + (f"/{candidate.effort}" if candidate.effort else "")
+        )
+        if candidate.engine == "claude":
+            levels = effort.cli_levels("claude", candidate.model)
+        else:
+            catalog = model_catalog.cached(candidate.engine) or {}
+            if candidate.model not in catalog:
+                raise ValueError("モデル一覧を再取得してください")
+            levels = tuple(catalog[candidate.model] or ())
+        if candidate.effort is not None and candidate.effort not in levels:
+            raise ValueError("指定モデルが受理しないeffortです")
+
+
+def review(action: str, source: Path | None, *, work_revision: str | None = None) -> dict[str, Any]:
+    store = local_store()
+    if action == "snapshot":
+        return store.snapshot().model_dump(mode="json")
+    if action == "claim":
+        if work_revision:
+            store.record_work(_digest(work_revision))
+        snapshot = synchronize(store)
+        catalogs = _catalogs()
+        basis = _basis(snapshot, catalogs)
+        saved = snapshot.current
+        statuses = {} if saved and not saved.resources and saved.decision.basis == basis else _wallets(snapshot)
+        groups = _groups(statuses)
+        claim = store.claim(ttl=300, basis=basis, expected=snapshot.revisions, resources=_resources(groups, statuses))
+        if claim is None:
+            saved = store.snapshot().current
+            active = saved and saved.decision.basis == basis and saved.check_at > time.time()
+            return {
+                "claim": None,
+                "snapshot": None,
+                "concurrency": saved.decision.concurrency if saved and active else None,
+            }
+        try:
+            demand = _demand(statuses)
+            reused = _acquire(groups, claim)
+            if reused is None:
+                store.release(claim)
+                return {"claim": None, "snapshot": None, "concurrency": None}
+            if reused:
+                decisions = {engine: item.model_dump(mode="json") for engine, item in reused.items()}
+                claim = store.bind_reused(claim, tuple((engine, _digest(data)) for engine, data in decisions.items()))
+                demand["shared_decisions"] = decisions
+        except OSError, ValueError:
+            store.release(claim)
+            raise
+        return {
+            "claim": claim.model_dump(mode="json"),
+            "snapshot": snapshot.model_dump(mode="json"),
+            "demand": demand,
+            "catalogs": catalogs,
+            "submission_schema": Submission.model_json_schema(),
+            "next_action": "delegateの「利用枠の配分」で、進行中のWI・予定と需要を照合し、"
+            "精度・手戻り・費用・失効・締切から工程別に選び、資源上限内の並行数をconcurrencyに記す。"
+            "demand.shared_decisionsにある製品は代表のlimitを使い、工程別候補はこの環境で選ぶ。"
+            "Codexとagyの候補はcatalogsで版とeffortを確かめる。未取得なら"
+            "atk config snapshot --read-only --observe-model-catalogで取得し、版の変更時は再度claimする。"
+            "別仕事の先行や回復待ちとの得失をreasonに記し、Claudeの週次・5時間の待機はalwaysとする。"
+            "次の回復・期限か30分以内を指定し、"
+            "claimとdecisionをJSONにしてatk config usage --allocation commit --decision-file <ファイル>で保存する",
+        }
+    if action != "commit" or source is None:
+        raise ValueError("配分の保存にはclaimとdecisionを含むJSONファイルが必要です")
+    try:
+        submission = Submission.model_validate_json(source.read_bytes())
+    except (OSError, ValueError) as error:
+        raise ValueError("配分のJSONを読めません。claimとdecisionの内容を確認してください") from error
+    snapshot = synchronize(store)
+    basis = _basis(snapshot)
+    if submission.claim.basis != basis:
+        store.release(submission.claim)
+        raise ValueError("判断材料が変わりました。配分を取り直してください")
+    _validate(snapshot, submission.decision)
+    if submission.decision.next_review_at > time.time() + 1800:
+        raise ValueError("次回の見直しは30分以内に指定してください")
+    decision = submission.decision.model_copy(update={"basis": basis})
+    claim = submission.claim
+    if not store.owns(claim):
+        raise ValueError("見直しの所有者か期限が変わりました。配分を取り直してください")
+    statuses = _wallets(snapshot)
+    groups = _groups(statuses)
+    try:
+        if claim.resources != _resources(groups, statuses):
+            raise ValueError("共有財布の状態が変わりました。配分を取り直してください")
+        decision = _commit_shared(groups, claim, decision)
+    except ValueError:
+        _release(groups, claim)
+        store.release(claim)
+        raise
+    if not store.commit(submission.claim, decision):
+        raise ValueError("見直しの所有者か期限が変わりました。配分を取り直してください")
+    return projection(store.snapshot())

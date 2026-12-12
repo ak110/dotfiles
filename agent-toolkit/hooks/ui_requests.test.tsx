@@ -406,7 +406,7 @@ const completionBody = "最終報告。\n\n以上で、このセッションの�
 const completionId = "a".repeat(32);
 
 for (const input of [{ message: "送達時の原文でない本文" }, { body_ref: "編集された参照元" }]) {
-  test(`再開後に成功IDの当会話の写しだけを描く: ${Object.keys(input)[0]}`, async ($, on) => {
+  test(`再開後に成功IDの当会話のコピーだけを描く: ${Object.keys(input)[0]}`, async ($, on) => {
     mock.env(on, { CLAUDE_CONFIG_DIR: "/isolated/config" });
     on("session.id", () => ({ value: "resumed-owner" }));
     const reads: string[] = [];
@@ -476,7 +476,7 @@ test("成功の同一送達だけを配置済みとして扱い、本文が同�
   expect(expansions).toEqual([false, true]);
 });
 
-test("別会話・不正なID・失敗・未確定では完了写しを使わず、旧messageは保つ", async ($, on) => {
+test("別会話・不正なID・失敗・未確定では完了コピーを使わず、旧messageは保つ", async ($, on) => {
   mock.env(on, { HOME: "/home/tester" });
   on("session.id", () => ({ value: "another-session" }));
   const reads: string[] = [];

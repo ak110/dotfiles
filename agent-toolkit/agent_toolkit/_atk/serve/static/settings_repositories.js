@@ -106,8 +106,14 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     row.inputs = [];
     const entry = getState().entries.get(row.host);
     if (!entry?.data?.settings) {
-      if (!entry || entry.state === "loading") fields.append(element("span", "取得中", "inline-loading"));
-      else fields.append(element("span", "取得できません", "settings-host-error"));
+      // pyfltr: allow-comment 取得中も読み込み後と同じ項目の行を置き、読み込みの前後で後続の行を動かさない。
+      if (!entry || entry.state === "loading") {
+        for (const title of REPOSITORY_HOST_FIELDS) {
+          const wrapper = element("div", "", "settings-field");
+          wrapper.append(element("label", title), element("span", "取得中", "inline-loading"));
+          fields.append(wrapper);
+        }
+      } else fields.append(element("span", "取得できません", "settings-host-error"));
       fields.append(row.result, row.note);
       return;
     }

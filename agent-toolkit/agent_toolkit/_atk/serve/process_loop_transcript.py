@@ -181,7 +181,7 @@ def register(
         safe_base_path,
         with_assistant_html,
     )
-    from agent_toolkit._atk.serve.wi_operations import WebApiInputError  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve.wi_operations import MARKDOWN, WebApiInputError  # pylint: disable=import-outside-toplevel
 
     @app.get("/process-loop")
     async def process_loop_index() -> quart.Response:
@@ -189,6 +189,25 @@ def register(
             render_index(app.config["PLANS_CONTEXT"], safe_base_path(quart.request.root_path), "process-loop"),
             "text/html; charset=utf-8",
         )
+
+    @app.get("/api/process-loop/reports")
+    async def process_loop_reports() -> quart.Response:
+        root = directory()
+        host = await process_loop_remote.supervisor_host(context, await asyncio.to_thread(state_file.is_running, root))
+        op = process_loop_remote.REPORTS
+        try:
+            result = (
+                await process_loop_remote.read(context, host, op, {})
+                if host is not None
+                else await asyncio.to_thread(process_loop_remote.payload, op, {}, root)
+            )
+            reports = [
+                {"at": row["at"], "session": row["session"], "html": MARKDOWN.render(row["text"])} for row in result["reports"]
+            ]
+        except Exception:  # noqa: BLE001
+            # pyfltr: allow-comment 旧版の遠隔ヘルパーや読めない履歴は「未報告」と区別する。
+            return json_no_store({"host": host, "state": "unavailable"})
+        return json_no_store({"host": host, "state": "ok" if reports else "none", "reports": reports})
 
     @app.get("/api/process-loop/transcript")
     async def process_loop_transcript() -> quart.Response:

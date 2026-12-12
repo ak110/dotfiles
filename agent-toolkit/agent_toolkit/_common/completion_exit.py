@@ -53,7 +53,7 @@ def save_receipt(session: str, identifier: object, body: str, *, root: pathlib.P
         return False
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        # 送達IDは再利用せず、古い写しを後から差し替えない。 pyfltr: allow-comment
+        # 送達IDは再利用せず、古いコピーを後から差し替えない。 pyfltr: allow-comment
         with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
             stream.write(json.dumps(body, ensure_ascii=False).encode("utf-8"))
     except OSError, UnicodeError:
@@ -64,7 +64,7 @@ def save_receipt(session: str, identifier: object, body: str, *, root: pathlib.P
 def keep_delivered_report(session: str | None, result: Mapping[str, object], body: str) -> str:
     if not session or result.get("ok") is not True or save_receipt(session, result.get("id"), body):
         return ""
-    return "\n本文は表示済みだが、再表示の写しを保存できなかった。本文は再送しない。"
+    return "\n本文は表示済みだが、再表示のコピーを保存できなかった。本文は再送しない。"
 
 
 def read_receipt(session: str, identifier: object, *, root: pathlib.Path | None = None) -> str | None:

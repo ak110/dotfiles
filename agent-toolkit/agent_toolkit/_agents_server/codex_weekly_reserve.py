@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from agent_toolkit._agents_server import codex_spawn_diagnostics
+from agent_toolkit._agents_server import codex_providers, codex_spawn_diagnostics
 from agent_toolkit._agents_server.codex_protocol import StartCandidateUnavailable
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._atk import codex_connection, config_resolution, usage_refresh
@@ -68,7 +68,7 @@ async def reached_limit() -> codex_reserve.Limit | None:
     """観測が新しく上限に達し、リセット権でも回復できず、解除を待たないときの上限到達を返す。  pyfltr: allow-comment
 
     取り置き（`codex_reserve_margin`）の有効・無効によらない。
-    `codex_usage_limit_wait`が解除を待つ種類の上限は返さない（従来どおり起動して解除を待ち、自動で再開する）。上限到達の観測が古ければ取り直し、
+    期間配分の上限の方針（`wait`）が解除を待つ種類の上限は返さない（従来どおり起動して解除を待ち、自動で再開する）。上限到達の観測が古ければ取り直し、
     取り直しても古いか、取り直した観測が上限未満なら起動を試す（リセット予定より早い不定期のリセットを起動の前に反映するため）。
     上限未満の古い観測は取り直さない（起動の失敗が観測を更新し、次の起動で判定できるため）。
     """
@@ -81,18 +81,27 @@ async def reached_limit() -> codex_reserve.Limit | None:
 def subscription_first(role: str) -> bool:
     if not codex_connection.managed():
         return True
-    order = config_resolution.connection_order("codex", role)
-    return bool(order) and order[0] == "subscription"
+    entries = codex_connection.provider_entries(role, payg_mode="exclude")
+    return bool(entries) and entries[0][0] == "subscription"
+
+
+def _check_providers(role: str) -> bool:
+    if not codex_connection.managed():
+        return True
+    entries = codex_connection.provider_entries(role)
+    if not entries:
+        raise StartCandidateUnavailable(codex_providers.unavailable_message([]), scope="launch_engine")
+    return entries[0][0] == "subscription"
 
 
 async def check_start(model_type: str | None) -> None:
-    if config_resolution.PAYG_MODE.get() == "only":
-        return
     limit = connection_limit.current()
-    if limit is not None:
-        if limit != ("codex", "subscription"):
+    if limit is None:
+        if not await run_file_operation(_check_providers, codex_connection.role_of(model_type)):
             return
-    elif not await run_file_operation(subscription_first, codex_connection.role_of(model_type)):
+    elif limit != ("codex", "subscription"):
+        return
+    if config_resolution.PAYG_MODE.get() == "only":
         return
     reserve = await current()
     if reserve is not None and reserve.reached:

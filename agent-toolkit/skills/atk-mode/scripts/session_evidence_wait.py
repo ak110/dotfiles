@@ -30,11 +30,14 @@ def wait_result_events(records: list[_Record]) -> list[tuple[dict[str, Any], lis
         and any(
             _is_atk_command(list(simple.words)) and list(simple.words)[1:3] == ["agents", "wait"]
             for command in session_evidence_execution.command_inputs(call.tool, call.text)
+            if _may_contain_agents_wait(command)
             for simple in session_evidence_execution.shell_simple_commands(command)
         )
         or "agents_server" in call.tool
         and call.tool.endswith("__wait")
     }
+    if not wait_lines:
+        return []
     handles: set[tuple[str, int | str]] = set()
     results: list[tuple[dict[str, Any], list[str]]] = []
     for event in sorted(_conversation_tool_calls(records), key=lambda row: row["line"]):
@@ -48,6 +51,16 @@ def wait_result_events(records: list[_Record]) -> list[tuple[dict[str, Any], lis
         handles.update(resumed)
         results.append((event, bodies))
     return results
+
+
+def _may_contain_agents_wait(command: str) -> bool:
+    """シェル解析の前に、`agents`と`wait`の語を含みえない命令を除く。  pyfltr: allow-comment
+
+    引用符・バックスラッシュ・行継続で語が分割されていても残すよう、それらを除いた文字列で判定する。
+    長い記録では全ての命令の解析が待ちの大半を占めるため、解析の対象を絞る。
+    """
+    folded = command.replace("\\\n", "").replace("\\", "").replace("'", "").replace('"', "")
+    return "agents" in folded and "wait" in folded
 
 
 def _wait_response_parts(value: Any) -> tuple[list[str], set[tuple[str, int | str]]]:

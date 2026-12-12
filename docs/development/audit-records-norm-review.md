@@ -165,3 +165,51 @@ Linuxで `codex --version` を実行し、`codex-cli 0.177.1` を確認した。
 
 再点検時は版を取り直し、公式リリースと上記の手順を照合する。
 変更一覧へのリンクだけを載せた版は、[0.176.1の差分](https://github.com/openai/codex/compare/rust-v0.176.0...rust-v0.176.1)と[0.177.1の差分](https://github.com/openai/codex/compare/rust-v0.177.0...rust-v0.177.1)のように、比較先の変更内容も確認する。
+
+### 2026年12月12日: Claude Code 2.1.333〜2.1.346
+
+Linuxで`claude --version`は2.1.346。
+[公式変更履歴](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md)の2.1.332より後に掲載された以下の10版を、起動・配送・権限に関わる変更に絞って照合した。
+2.1.338と2.1.342〜344には独立した見出しがなかった。
+以下のファイルは各スキルの`SKILL.md`または記した参照資料を指す。
+
+| 版 | 変更と利用条件 | 照合先と判断 |
+| --- | --- | --- |
+| 2.1.333 | 圧縮後に保存済みの結果や添付を再添付しない。ツール説明も圧縮時に更新する | `work-contract`の復元と`host-claude-code`の資料取得を維持。必要な本文を原本から再取得し、以前の説明だけで利用可能とは判定しない |
+| 2.1.334 | 遅れて読み込んだプラグインのSessionStartが発火し、modには重複し得る | `host-claude-code`のセッション識別と`agent-toolkit:atk-mode/references/agent-documents.md`を維持。最新通知のIDと実体で識別し、発火回数で新しい依頼と数えない |
+| 2.1.335 | クラウドでリポジトリ内のプラグインとmodを読み込む。初回の非対話起動で取得したものは再起動まで使えない場合がある | `agent-toolkit/hooks/hooks.json`の起点と`host-claude-code`の再読込を確認。プラグイン外への相対参照や、導入だけでの利用可能性に依存しないので維持 |
+| 2.1.336 | 再読込後のhook欠落を修正し、auto modeの審査対象が拡大 | `host-claude-code`の反映結果の確認を維持。再読込の受付や審査の通過は実行成功ではない |
+| 2.1.337 | DesktopのMCP情報に`built_in`が加わり、自動審査不能時の非対話実行が失敗を返す | `agent-basics:agent-document-standards/references/claude-hooks.md`と`host-claude-code`を維持。追加情報を認可とせず、失敗と成功は終了結果から区別する |
+| 2.1.339 | 自動審査終了後の入力変更hookへの影響を予告。作業範囲外の初回読取の確認を変更 | `_hooks/pretooluse/dispatch.py`の`updatedInput`を予告だけで撤去しない。`confirm-with-user`の対象範囲はホストの質問の有無と独立 |
+| 2.1.340 | プロジェクトとプラグインで64 KB超のfrontmatterを読まない。accept editsで移動前に確認する | 対象の両プラグインと`.claude`の直下スキルを計測し、最大1,605バイト。読み込みの前提と`confirm-with-user`を維持し、自動許可は追加しない |
+| 2.1.340・341 | WindowsのBashがGit Bashの引用規則に従い、hookがバックスラッシュを倍にしたコマンドの多くを拒否する | `host-claude-code`の「単一引用符でも縮める」という説明を改めた。曖昧なコードはファイル経由とし、入力を機械的に二重化しない |
+| 2.1.345 | 管理設定でWebFetchの確認を省略可能。hookにモデルと容量が加わり、auto modeはスキル等の承認を無視する | `agent-basics:agent-document-standards/references/claude-hooks.md`と`confirm-with-user`を維持。設定やプラグインのhookとスキルのhookを区別し、追加の入力や確認の省略で認可を広げない |
+| 2.1.346 | 同名の組み込みコマンドのメニュー選択、移動後のAGENTS.md、forkの失敗表示、背景MCPの大きい結果の保存を変更 | `agent-toolkit:atk-mode/references/agent-documents.md`と`host-claude-code`を維持。メニューとSkillの解決を同一視せず、必要な文書と保存結果を読み、担当の結果を確認する |
+
+バージョン照会以外は静的な比較で、各版の起動、Windows、クラウド、Desktop、管理設定、hookの実発火や対話は未観測。
+履歴から外部資料や破壊的な操作に関する組み込み指示の本文の差は確定できず、`design-agents-server-instructions.md`の委譲先の指示は変更していない。
+
+### 2026年12月12日: Codex 0.177.3とGPT-6.3 Astra
+
+Linuxの`codex --version`は`codex-cli 0.177.3`。
+[0.177.1](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/models-manager/models.json)と[0.177.3](https://github.com/openai/codex/blob/rust-v0.177.3/codex-rs/models-manager/models.json)のモデル一覧を比較した。
+[3件の変更](https://github.com/openai/codex/compare/rust-v0.177.1...rust-v0.177.3)のうちWindows CIへのjust導入とリリースノートは規範の対象外である。
+新たに優先順位1の`gpt-6.3-astra`が加わり、従来の14項目では13件の順位と`gpt-6.2-astra`の説明が変わった。
+既存の組み込み指示は変わらず、`codex-auto-review`の順位も変わらない。
+[最新モデルの公式ガイド](https://developers.openai.com/api/docs/guides/latest-model)の対象はGPT-6.3 Astraで、長時間の推論と音声等の追加も確認した。
+
+直接起動と`_atk/run_skill_execution.py`の`codex exec`でこのモデルを選ぶメインは、組み込み指示の比較対象である。
+`agents_server`の委譲先とオーケストレーターは`_agents_server/codex_instructions.py`で`baseInstructions`を置き換え、`codex_connections.py`は再開時にも補う。
+このため後者にメインのテンプレートの差をそのまま当てない。
+
+| 新旧Astraの差 | 照合結果 |
+| --- | --- |
+| 許可の確認 | 破壊的・不可逆な操作と取り消せない外部送信の前の確認を優先し、同一セッションの許可も参照する。メインの`host-codex`「第三者への作用と認可」と`publish-changes`冒頭は、WI・成立済みの承認・自律手順で対象と操作が決まった範囲を識別する。既に認可された公開担当のpushは再質問せず、範囲外や不明な相手への作用と`confirm-with-user`で指定した破壊的操作には事前承認を求めるため維持 |
+| 完遂と自律性 | 認可済みの作業を先に進める文と範囲内の読取の文が許可の節から消えても、新しい完遂の節が認可済みの次の作業を求める。`atk-mode`「ユーザーの方針」のモード別の認可と公開資料の読取の区別を維持し、自律性を新しい許可としない |
+| ブラウザーとコンピューターの操作 | 両方の確認方針が各11,949文字から16,976文字に変化。該当ツール使用時だけが対象で、ベース指示の置換だけでは方針の配送を断定できない。実配送は未観測で、第三者への作用の条件を緩めない |
+| 長時間の推論 | `persistent`と専用指示・86,400秒の予算は`_common/effort.py`の`ORDER`になく、atk経由の指定は対象外。直接指定時の挙動は未観測 |
+| 音声入力 | 入力種別の追加であり、対象の認可・送信の判断は変わらない |
+| その他の指示 | 承認・権限・自動審査・複数エージェントの各項目は同一なので対象外 |
+
+組み込みの子への配送、外部操作やモデルの実際の応答は未観測である。
+この静的比較の結果を他のモデルへ読み替えない。

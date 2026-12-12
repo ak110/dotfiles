@@ -39,7 +39,7 @@ function blockedLabel(entry) {
   return DISPLAY_REASONS[entry.blocked_reason] || entry.blocked_reason;
 }
 
-// pyfltr: allow-comment 行のリンクの読み上げは、表示（略称・札）と同じ文字を同じ順で並べる。
+// pyfltr: allow-comment 行のリンクの読み上げは、表示（略称・バッジ）と同じ文字を同じ順で並べる。
 function updateEntryStateDisplay(entry, button, badge, title, repository) {
   const state = displayState(entry);
   const label = entryStateText(entry);

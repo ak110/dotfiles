@@ -610,3 +610,30 @@ async def test_copy_all_observation_awi_requires_condition_search(browser_harnes
     searched = await page.evaluate("navigator.clipboard.readText()")
     assert "observation-processing.md" in searched
     assert "observation-inbox.md" not in searched
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("width", [1280, 390])
+async def test_wi_history_starts_collapsed(browser_harness: _BrowserHarness, width: int) -> None:
+    path = _entry_path(browser_harness.root, "past.md")
+    path.write_text("---\ntype: awi\nstate: inbox\n---\n\n# 現在の本文\n", encoding="utf-8")
+    folder = browser_harness.root / "attachments" / path.stem
+    folder.mkdir(parents=True)
+    (folder / "history.md").write_text(
+        "<!-- atk:history:2026-12-12T08:00:00+00:00 -->\n## 追記: 見送り理由\n\n<script>危険</script>\n",
+        encoding="utf-8",
+    )
+    page = browser_harness.page
+    await page.set_viewport_size({"width": width, "height": 844})
+    await page.goto(browser_harness.base_url + "/?filename=" + path.name)
+    content = page.locator("#detail-content")
+    await playwright.async_api.expect(content.get_by_text("現在の本文")).to_be_visible()
+    toggle = content.locator("summary", has_text="経緯: 1件")
+    await playwright.async_api.expect(toggle).to_be_visible()
+    record = content.get_by_role("heading", name="追記: 見送り理由", include_hidden=True)
+    await playwright.async_api.expect(record).to_be_hidden()
+    await toggle.click()
+    await playwright.async_api.expect(record).to_be_visible()
+    await playwright.async_api.expect(content.locator("details script")).to_have_count(0)
+    await toggle.click()
+    await playwright.async_api.expect(record).to_be_hidden()

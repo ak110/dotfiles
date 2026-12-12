@@ -130,3 +130,13 @@ for (const surfaces of [[], ["desktop"], ["terminal", "desktop"]] satisfies Opti
     expect(writes.get(COMPLETION_PATH)).toBe("{}");
   });
 }
+
+for (const reserved of [true, "resume"] as const) {
+  test(`圧縮の予約中は協調の終了を取り消す: ${String(reserved)}`, async ($, on) => {
+    const { calls, writes } = engine(on, { completion: "approved" });
+    on("state.get", { plugin: "agent-toolkit", key: "compactRequested" }, () => ({ value: { value: reserved, version: 1 } }));
+    await $.turn.complete(MAIN_TURN);
+    expect(calls).not.toContain("command:exit");
+    expect(writes.get(COMPLETION_PATH)).toBe("{}");
+  });
+}

@@ -4,12 +4,13 @@
 分野やプロジェクトの種類を限らずに使える汎用の品質基準である。
 基本の起動スキルは`agent-basics:writing-standards`と`agent-basics:review-standards`である。
 文章の基準のうち、事実の主張の調査と検証は`agent-basics:evidence-standards`、文章チェックは`agent-basics:text-checks`が扱う。
+依存の追加・更新・整理とバージョン番号は`agent-basics:dependency-standards`が扱う。
 命名は`agent-basics:naming-standards`、出力メッセージ・ADR・スライドなど特定の成果物は`agent-basics:artifact-writing`が扱う。
 原因分析は`agent-basics:bugfix`、検証の品質基準は`agent-basics:check-execution`、外部資料の取得手順は`agent-basics:fetch-sources`が扱う。
 変更を複数のモデルに壊させる敵対的レビューは`agent-basics:adversarial-review`、仕組みと経緯の説明は`agent-basics:explain`が扱う。
 アプリを操作して確かめる手順のスキルの生成は`agent-basics:verify-skill`、形式検証のスキルの生成は`agent-basics:formal-verification`が扱う。
 履歴から繰り返す誤りを洗い出して構造や検査で無くす作業は`agent-basics:harden-from-history`が扱う。
-重要な利用経路を台帳にまとめ、経路を壊す変更がCIで失敗するよう固定する作業は`agent-basics:lock-golden-paths`が扱う。
+重要な利用経路を一覧にまとめ、経路を壊す変更がCIで失敗するよう固定する作業は`agent-basics:lock-golden-paths`が扱う。
 プロジェクト全体がエージェントにとって誤りを入れにくい状態かを層ごとに点検し、不足を改善する作業は`agent-basics:improve-agent-readiness`が扱う。
 
 ## Claude Codeへの導入

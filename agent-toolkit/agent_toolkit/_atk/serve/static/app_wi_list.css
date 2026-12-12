@@ -34,10 +34,13 @@
   white-space: nowrap;
 }
 #screen-wi .wi-screen-scroll {
+  --operation-notice-clearance: 0px;
   flex: 1 1 auto;
   min-block-size: 0;
   overflow: auto;
+  padding-block-end: var(--operation-notice-clearance);
   scroll-padding-block-start: calc(var(--control-height) + var(--space-3));
+  scroll-padding-block-end: var(--operation-notice-scroll-padding, 0px);
 }
 #screen-wi :is(.detail-title-row, .dialog-footer) { align-items: center; }
 #screen-wi .wi-page-toolbar { grid-column: 1 / -1; margin: 0; }
@@ -51,17 +54,6 @@
 #screen-wi .field-hint {
   color: var(--color-secondary-text);
   font-size: var(--font-size-secondary);
-}
-#screen-wi .is-pending::before {
-  display: inline-block;
-  width: 0.85rem;
-  height: 0.85rem;
-  margin-right: var(--space-1);
-  border: 2px solid currentcolor;
-  border-top-color: transparent;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-  content: "";
 }
 #screen-wi .list-warning,
 #screen-wi .dialog-message {
@@ -87,13 +79,6 @@
   justify-content: center;
   align-items: center;
   gap: var(--space-2);
-}
-#screen-wi :is(#refresh-button, #copy-all-button).is-pending > .app-icon { display: none; }
-#screen-wi :is(#refresh-button, #copy-all-button).is-pending::before {
-  box-sizing: border-box;
-  inline-size: 1.125rem;
-  block-size: 1.125rem;
-  margin: 0;
 }
 #screen-wi .wi-query-bar {
   position: relative;
@@ -293,7 +278,7 @@
     overflow: hidden;
   }
   #screen-wi .entry-row {
-    /* pyfltr: allow-comment 状態の札は残りの幅で折り返し、リポジトリは語の途中で折らない幅を保つ。札の列を内容の幅で固定すると、字幅の広いフォントで行が横にはみ出す。 */
+    /* pyfltr: allow-comment 状態のバッジは残りの幅で折り返し、リポジトリは語の途中で折らない幅を保つ。バッジの列を内容の幅で固定すると、字幅の広いフォントで行が横にはみ出す。 */
     grid-template-columns: minmax(0, max-content) max-content minmax(min-content, 1fr) auto;
     grid-template-areas:
       "file file file copy"

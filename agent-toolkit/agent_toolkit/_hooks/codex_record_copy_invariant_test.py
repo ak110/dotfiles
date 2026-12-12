@@ -1,4 +1,4 @@
-"""取得済みの判定がCodexの保存用写しへ依存しないことを検証する。"""
+"""取得済みの判定がCodexのバックアップへ依存しないことを検証する。  pyfltr: allow-comment"""
 
 import pathlib
 
@@ -13,4 +13,4 @@ def test_record_copy_is_not_used_for_read_acquisition():
         for path in scan_files(__file__)
         if "aggregated_output" in path.read_text(encoding="utf-8")
     ]
-    assert not offenders, f"記録の写しを取得判定に使っている: {offenders}。公開読取の成功を使え"
+    assert not offenders, f"記録のコピーを取得判定に使っている: {offenders}。公開読取の成功を使え"

@@ -10,6 +10,7 @@ from agent_toolkit._common import runtime_environment
 
 REFERENCE_PREFIX = "atk-env:"
 MASK = "[REDACTED]"
+GEMINI_KEY_SETTING = "gemini_api_key"
 OBFUSCATED_PREFIX = "atk-obfuscated-v1:"
 _OBFUSCATION_KEY = b"agent-toolkit-config"
 SETTING_FILES = {
@@ -69,6 +70,8 @@ def secret(name: str) -> bool:
 
 
 def public(key: str, value: str) -> str:
+    if key == GEMINI_KEY_SETTING:
+        return MASK if value else ""
     if key not in SETTING_FILES:
         return value
     try:

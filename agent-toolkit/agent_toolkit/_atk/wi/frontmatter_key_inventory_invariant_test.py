@@ -17,6 +17,7 @@ _FIELD_USES = {
     "depends_on": ("readiness", "処理を前提項目の終了まで待たせる"),
     "detailed": ("計画検査のwi_list_target_checks", "計画を作る時点の詳細化を終えたAWIを示す。手入力しない"),
     "github_source": ("alertsとgithub_submission_approval", "外部報告の再登録を防ぎ、承認したAWIの出所を記録する"),
+    "cooldown_count": ("waits", "着手したAWIの期限付きの見送りを2回までにする。手入力しない"),
     "cooldown_recheck": (
         "progress_statusの要対応とlisting",
         "時刻の分からない出来事を待ち直した回数を数え、待ち直しの続く項目をユーザーへ示す。手入力しない",

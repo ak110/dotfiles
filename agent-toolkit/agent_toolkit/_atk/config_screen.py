@@ -12,16 +12,13 @@ from agent_toolkit._atk import (
     config_defaults,
     config_env,
     config_repositories_cli,
-    config_stage_models,
     config_usage,
     config_verify,
 )
 from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk.config_resolution import current_account, payg_budget_status, resolve_mutable_setting
 from agent_toolkit._common import (
-    codex_models,
     env_values,
-    model_catalog,
     runtime_environment,
     usage_observation,
     usage_settings,
@@ -54,6 +51,10 @@ def _setting_sources() -> tuple[dict[str, str], pathlib.Path | None, dict[str, s
 def saved_setting_value(key: str) -> str:
     local, _, shared, shared_sync = _setting_sources()
     return _saved_public_value(key, local, shared, shared_sync)
+
+
+def temporary_key_available(key: str) -> bool:
+    return key != "codex_fast_mode" and config_usage.allowed_temporary_key(key)
 
 
 def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
@@ -96,8 +97,9 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
             ),
             "format": _config_settings.setting_format(key),
             "choices": _config_settings.SETTING_CHOICES.get(key),
+            **({"secret": True} if key == env_values.GEMINI_KEY_SETTING else {}),
             "array": key in _config_settings.ARRAY_KEYS,
-            "temporary": config_usage.allowed_temporary_key(key),
+            "temporary": temporary_key_available(key),
             "host_reason": _config_settings.HOST_SETTING_REASONS.get(key),
             **({"account_setting": True} if key in _config_settings.ACCOUNT_SETTING_ENGINE else {}),
         }
@@ -109,11 +111,11 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
         "settings": settings,
         "shared_identity": _shared_settings_identity(shared_path) if shared_path is not None and shared_sync else None,
         "paths": _config.setting_paths(home),
-        "engine_orders": config_stage_models.resolved_engine_orders(local=local, shared=shared),
-        "temporary": {"values": temporary, "until": state.get("until")},
+        "temporary": {"values": temporary, "until": state.get("until"), "individual": True},
         "repositories": json.loads(repositories) if isinstance(repositories, str) else {},
         "repository_scopes": _repository_scopes(),
         "migration_notices": config_local_migration.notices(),
+        "payg_protocol": 1,
         "payg_budget": {
             engine: payg_budget_status(engine, include_usage_when_disabled=True, include_peers=False).to_json()
             for engine in ("claude", "codex")
@@ -126,17 +128,10 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
             },
             runtime_environment.environment(),
         ),
-        "model_candidates": {
-            engine: sorted(name for name in catalog if engine != "codex" or name not in codex_models.FAMILIES)
-            for engine in config_stage_models.MODEL_CATALOGS
-            if (catalog := model_catalog.cached(engine)) is not None
-        },
-        "model_candidate_engines": tuple(config_stage_models.MODEL_CATALOGS),
         "usage": config_usage.cli_windows(windows),
         "can_observe_usage": True,
         "reset_editor": config_usage.reset_editor_snapshot(windows, usage["history"], state),
         "usage_display": config_usage.usage_display_snapshot(usage, state),
-        "model_order_policy": config_usage.MODEL_ORDER_POLICY,
     }
 
 
@@ -167,14 +162,14 @@ def _update_account_setting_from_screen(payload: dict[str, Any]) -> None:
 
 def update_settings(payload: dict[str, Any]) -> None:
     action = payload.get("action")
+    if action == "temporary-remove":
+        key = operation_text(payload, "key")
+        if not key:
+            raise ValueError("解除する一時指定を選んでください")
+        config_usage.update_temporary(key, None, None)
+        return
     if action == "temporary-clear":
         config_usage.update_temporary(None, None, None)
-        return
-    if action == "engine-order":
-        name = operation_text(payload, "engine_order")
-        if name not in _config_settings.ENGINE_ORDERS:
-            raise ValueError("登録済みのエンジン順を選んでください")
-        config_stage_models.save_engine_order(name)
         return
     if action == "account-setting":
         _update_account_setting_from_screen(payload)
@@ -220,6 +215,8 @@ def update_settings(payload: dict[str, Any]) -> None:
                 raise ValueError(f"{key}の保存値を確認できません")
         else:
             config_verify.verify_saved_setting(key, normalized)
+    elif action == "temporary-value":
+        config_usage.update_temporary(key, value, None, keep_until=True)
     elif action == "temporary":
         config_usage.update_temporary(key, value, operation_text(payload, "until", optional=True))
     elif action in ("array-add", "array-remove") and key in _config_settings.ARRAY_KEYS:

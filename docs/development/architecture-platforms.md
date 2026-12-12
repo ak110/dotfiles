@@ -11,11 +11,11 @@
 
 この区別に基づき、スクリプトの配置先を以下のように分ける。
 
-- `scripts/`: prek・Makefile・pyfltr・CIなど開発とCIの工程から呼ばれるスクリプトの置き場
+- `scripts/`: prek・Makefile・pyfltr・CIなど開発とCIの工程から呼ばれるスクリプトの保存先
   - chezmoiで配布せず、エンドユーザー環境では実行しない。
     Linux前提で書いてよいが、CIのWindows jobで動くもの（`scripts/check_update_dotfiles_upgrade.py`）はWindowsでも動く書き方とする
 - `libexec/`: `bin/`のランチャー、chezmoiの後処理、systemd unit、Claude Codeのhook定義など他のプログラムから起動され、
-  `pytools`パッケージの外でエンドユーザー環境（LinuxとWindows）で動く実行ファイルの置き場
+  `pytools`パッケージの外でエンドユーザー環境（LinuxとWindows）で動く実行ファイルの保存先
   - chezmoiで配布せず、`~/dotfiles`の作業ツリーから直接実行する。
     両OSで動く書き方とする
 - `bin/`: ユーザーのPATHに追加して使うコマンド。

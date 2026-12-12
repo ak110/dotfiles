@@ -29,7 +29,7 @@ def test_registration_keeps_new_staged_item_when_git_identity_is_missing(tmp_pat
     target = ["--target-repo", "github.com/example/repo"]
     marker = "診断に表示してはいけない原稿"
     if approval:
-        argv = ["config", "approval-request", *target, "--reason", marker, "--", "engine-order", "claude-primary"]
+        argv = ["config", "approval-request", *target, "--reason", marker, "--", "set", "claude_code_mode", "false"]
     else:
         body = tmp_path / "body.md"
         body.write_text(f"# {marker}\n", encoding="utf-8")
@@ -46,7 +46,7 @@ def test_registration_keeps_new_staged_item_when_git_identity_is_missing(tmp_pat
     assert "失敗: Gitの著者設定" in output.err and "ローカルcommitに失敗" in output.err
     assert "未commit・未同期" in output.err and "再投入しない" in output.err
     assert "Traceback" not in output.err and marker not in output.err
-    assert "成功:" not in output.out and "engine-order" not in output.out
+    assert "成功:" not in output.out and "claude_code_mode" not in output.out
     assert git_repository.git_output(notes, "rev-parse", "HEAD") == head
 
     git_repository.run_git(notes, "config", "user.name", "Test Author")
@@ -72,8 +72,9 @@ def test_approval_request_keeps_local_commit_when_push_fails(tmp_path, monkeypat
         "--reason",
         "隔離試験",
         "--",
-        "engine-order",
-        "claude-primary",
+        "set",
+        "claude_code_mode",
+        "false",
     ]
     with pytest.raises(SystemExit) as failure:
         atk.main(argv, home=tmp_path)

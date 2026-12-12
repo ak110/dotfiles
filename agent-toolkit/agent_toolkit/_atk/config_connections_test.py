@@ -8,7 +8,7 @@ import pytest
 
 from agent_toolkit._atk import claude_connection, config_resolution, config_settings
 from agent_toolkit._atk import config as config_module
-from agent_toolkit._common import payg_budget
+from agent_toolkit._common import payg_budget, payg_spending
 from agent_toolkit._testing.config_support import (
     _CONNECTION_KEYS,
     _config_file,
@@ -16,7 +16,14 @@ from agent_toolkit._testing.config_support import (
     _isolate_serve_environment_fixture,
     _main,
     _write_config,
+    permit_credits,
 )
+
+
+@pytest.fixture(autouse=True)
+def _credits_permitted(monkeypatch: pytest.MonkeyPatch, _isolate_platformdirs: None) -> None:
+    permit_credits(monkeypatch)
+
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
 
@@ -127,6 +134,22 @@ def test_each_product_budget_ignores_the_other_products_budget_and_spend(monkeyp
     assert config_module.connection_order("claude", "delegate") == ("credits", "subscription", "payg")
 
 
+def test_unposted_reservations_remove_payg_only_from_the_reserved_product(monkeypatch, tmp_path):
+    monkeypatch.setattr(payg_budget, "monotonic", lambda: 100.0)
+    spending = payg_spending.Spending(tmp_path / "wallet", "host-a")
+    monkeypatch.setattr(payg_spending, "_default", spending)
+    monkeypatch.setattr(spending, "estimate_usd", lambda _engine, _model, _role: 15.0)
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda _engine, **_kwargs: 5.0)
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "20")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "20")
+    assert config_module.connection_order("claude", "delegate") == ("credits", "subscription", "payg")
+    config_resolution.open_payg_turn("claude", launch="running", turn="1", model="any", role="delegate")
+    assert config_resolution.payg_budget_status("claude").reserved_usd == 15.0
+    assert config_module.connection_order("claude", "delegate") == ("credits", "subscription")
+    assert config_module.connection_order("codex", "delegate") == ("credits", "subscription", "payg")
+
+
 @pytest.mark.parametrize(
     ("overrides", "expected"),
     [
@@ -210,3 +233,32 @@ def test_codex_credits_lead_only_the_delegate_order(monkeypatch):
         codex_connection.configured_provider("credits")
     with pytest.raises(ValueError, match="同じprovider ID"):
         codex_connection.provider_entries("delegate")
+
+
+@pytest.mark.parametrize(("other", "posted", "room"), [(80, 10, 10), (0, 85, 15), (80, 3, 10)])
+def test_connection_order_uses_remaining_estimate(monkeypatch, tmp_path, other, posted, room):
+    spending = payg_spending.Spending(tmp_path / "wallet", "host-a")
+    monkeypatch.setattr(payg_spending, "_default", spending)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "100")
+    monkeypatch.setattr(payg_budget, "monotonic", lambda: 100.0)
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    amounts = {"running": 10, "too": room + 1, "fits": room}
+    monkeypatch.setattr(spending, "estimate_usd", lambda engine, model, role: amounts[model])
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda engine, **kw: other)
+    running = config_resolution.open_payg_turn(
+        "claude", launch="running", turn="1", model="running", role="delegate", session_id="s"
+    )
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    monkeypatch.setattr(
+        payg_budget, "weekly_payg_spend_usd", lambda engine, **kw: other if kw.get("excluded_windows") else other + posted
+    )
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *a, **kw: {running.receipt.week: posted})
+    assert "payg" in config_module.connection_order("claude", "delegate")
+    with pytest.raises(payg_spending.Refused):
+        config_resolution.open_payg_turn("claude", launch="too", turn="1", model="too", role="delegate")
+    config_resolution.open_payg_turn("claude", launch="fits", turn="1", model="fits", role="delegate")
+    assert "payg" not in config_module.connection_order("claude", "delegate")
+    spending.end(running, "finished")
+    spending.settle()
+    spending.settle()
+    assert config_resolution.payg_budget_status("claude").reserved_usd == room

@@ -60,6 +60,7 @@ class _LimitedClient(agents_server_support.FakeCodexClient):
 @pytest.mark.parametrize("known_reset", [False, True])
 @pytest.mark.parametrize("mixed", [False, True])
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_public_start_usage_limit_and_mixed_causes(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, known_reset: bool, mixed: bool
 ) -> None:

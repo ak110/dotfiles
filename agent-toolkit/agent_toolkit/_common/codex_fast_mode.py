@@ -1,4 +1,4 @@
-"""契約・接続・提供期間からCodexの自動速度を判定する。  pyfltr: allow-comment"""
+"""期間配分の判断がないときに、契約・接続・提供期間からCodexの速度を判定する。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -31,11 +31,20 @@ _FREE_FAST_MODE_PERIODS = (
 """提供条件を変える場合は、対象のplanType、時差付き終端、根拠URLを同じ行に記録する。  pyfltr: allow-comment"""
 
 
+def allocation_deadline(updated_at: float, next_review_at: float) -> datetime.datetime:
+    """同額期間中に保存した判断を、料金が変わった後の有料高速の根拠にしない。  pyfltr: allow-comment"""
+    deadline = datetime.datetime.fromtimestamp(next_review_at, datetime.UTC)
+    for _, end, _ in _FREE_FAST_MODE_PERIODS:
+        if updated_at < end.timestamp():
+            deadline = min(deadline, end)
+    return deadline
+
+
 @dataclasses.dataclass(frozen=True)
 class FastTier:
     tier: str
     explanation: str
-    source: Literal["current", "previous", "unavailable", "legacy"] = "current"
+    source: Literal["current", "previous", "unavailable", "legacy", "allocation"] = "current"
     observed_at: datetime.datetime | None = dataclasses.field(default=None, compare=False, repr=False)
     allowed_until: datetime.datetime | None = dataclasses.field(default=None, compare=False, repr=False)
     identity: str | None = dataclasses.field(default=None, compare=False, repr=False)
@@ -80,6 +89,8 @@ def latest_start_decision() -> tuple[str, FastTier] | None:
             decision = dataclasses.replace(decision, source="previous")
         elif source == "unavailable":
             decision = dataclasses.replace(decision, source="unavailable")
+        elif source == "allocation":
+            decision = dataclasses.replace(decision, source="allocation")
         automatic = record.get("automatic")
         return instant, dataclasses.replace(decision, automatic=automatic if isinstance(automatic, bool) else None)
     except OSError, ValueError:
@@ -144,6 +155,9 @@ def _decision_store() -> Generator[tuple[pathlib.Path, dict[str, Any]]]:
 
 @contextlib.contextmanager
 def outgoing_decision(provider: str | None, decision: FastTier, instant: datetime.datetime) -> Generator[FastTier]:
+    if decision.tier == "priority" and decision.allowed_until is not None and instant >= decision.allowed_until:
+        yield FastTier("default", "送信前に高速判定の有効期限を過ぎた", "unavailable")
+        return
     if decision.tier != "priority" or decision.observed_at is None:
         yield decision
         return
@@ -156,9 +170,7 @@ def outgoing_decision(provider: str | None, decision: FastTier, instant: datetim
             selected = unavailable
         else:
             record = records.get(_provider_key(provider or "openai"))
-            if decision.allowed_until is not None and instant >= decision.allowed_until:
-                selected = FastTier("default", "送信前に高速判定の有効期限を過ぎた", "unavailable")
-            elif record is not None and _valid_record(record, instant):
+            if record is not None and _valid_record(record, instant):
                 current_at = datetime.datetime.fromisoformat(record["at"])
                 if current_at > decision.observed_at and (
                     record.get("tier") != "priority"

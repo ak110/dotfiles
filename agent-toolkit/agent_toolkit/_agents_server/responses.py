@@ -38,7 +38,7 @@ _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
 ABANDONED_RESUME: contextvars.ContextVar[tuple[PendingResume, int] | None] = contextvars.ContextVar(
     "abandoned_resume", default=None
 )
-"""呼び出し元が待たずに去った再開と、その要求の番号。配送台帳を再開の終了時に確定するために渡す。  pyfltr: allow-comment"""
+"""呼び出し元が待たずに去った再開と、その要求の番号。配送管理表を再開の終了時に確定するために渡す。  pyfltr: allow-comment"""
 
 
 def observed_session_identity(session_id: str) -> dict[str, str] | None:

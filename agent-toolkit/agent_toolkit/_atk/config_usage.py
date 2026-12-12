@@ -6,7 +6,7 @@ import argparse
 import hashlib
 import json
 import math
-import os
+import pathlib
 import sys
 import time
 from collections.abc import Callable
@@ -32,28 +32,55 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.usage_settings import deadline, read_metadata, read_settings, settings_path, temporary_settings
+lazy from agent_toolkit._atk import usage_control
 
 MODEL_ORDER_POLICY = (
-    "候補は工程別モデル設定の順に試す。"
-    "利用枠の観測は残量・見込み表示、Claude委譲保護、reset判断に使い、候補の順序は変更しない。"
+    "工程別の候補は期間配分の判断が許可・予算の範囲で選び、判断がない工程は移行時の初回候補を使う。候補は示した順に試す。"
 )
-_OTHER_CANDIDATES = "工程別設定の他の候補と予算内の従量課金による起動は止めない"
+_OTHER_CANDIDATES = "工程の他の候補と予算内の従量課金による起動は止めない"
+
+
+def stage_models_view() -> list[dict[str, Any]]:
+    """工程ごとの現在の候補列と出所を返す。読めない工程は`error`に理由を入れる。  pyfltr: allow-comment"""
+    rows: list[dict[str, Any]] = []
+    for stage in config_settings.MODEL_TYPES:
+        try:
+            candidates, origin = config_resolution.stage_model_candidates(stage)
+        except ValueError as error:
+            rows.append({"stage": stage, "candidates": None, "origin": None, "error": str(error)})
+            continue
+        rows.append({"stage": stage, "candidates": candidates, "origin": origin})
+    return rows
+
+
+def stage_model_lines() -> list[str]:
+    lines = [MODEL_ORDER_POLICY]
+    for row in stage_models_view():
+        if row["candidates"] is None:
+            lines.append(f"{row['stage']}: 取得不可（{row['error']}）")
+        else:
+            lines.append(f"{row['stage']}: {row['candidates']}（出所: {config_resolution.STAGE_ORIGINS[row['origin']]}）")
+    return lines
 
 
 def allowed_temporary_key(key: str) -> bool:
-    return key in {
-        *config_settings.MODEL_DEFAULTS,
-        "claude_payg_weekly_budget_usd",
-        "codex_payg_weekly_budget_usd",
-        "claude_code_mode",
-        "codex_fast_mode",
-        "claude_usage_limit_wait",
-        "codex_usage_limit_wait",
-    }
+    return key in usage_settings.TEMPORARY_KEYS
 
 
-def update_temporary(key: str | None, value: str | None, until: str | None) -> tuple[str | None, tuple[str, ...]] | None:
+def _temporary_view(state: dict[str, Any]) -> dict[str, Any]:
+    values = usage_settings.temporary_values(state)
+    return {"values": values or None, "until": state.get("until") if values else None}
+
+
+def update_temporary(
+    key: str | None, value: str | None, until: str | None, *, keep_until: bool = False
+) -> tuple[str | None, tuple[str, ...]] | None:
     if key is not None:
+        if key in config_settings.MODEL_DEFAULTS:
+            raise ActionableError(
+                f"{key}は一時指定の対象外。{config_settings.STAGE_MODEL_GUIDANCE}",
+                next_action="`atk config usage`で現在の候補を確認する",
+            )
         if not allowed_temporary_key(key):
             raise ActionableError(
                 f"{key}は一時指定の対象外",
@@ -96,6 +123,8 @@ def update_temporary(key: str | None, value: str | None, until: str | None) -> t
             else:
                 values = temporary_settings()
                 previous_until = state.get("until")
+                if keep_until:
+                    until = previous_until if values else None
                 others = tuple(sorted(values.keys() - {key}))
                 old_time = deadline(previous_until) if isinstance(previous_until, str) and others else None
                 new_time = deadline(until) if until is not None else None
@@ -342,8 +371,11 @@ def fast_start_snapshot() -> dict[str, str] | None:
     if previous is None:
         return None
     instant, decision = previous
+    speed = "高速" if decision.tier == "priority" else "通常"
+    if decision.source == "allocation":
+        return {"at": instant, "speed": speed, "source": "期間配分の判断", "reason": decision.explanation}
     if decision.automatic is False:
-        return {"at": instant, "source": "明示指定", "reason": decision.explanation}
+        return {"at": instant, "source": "廃止した設定の明示指定", "reason": decision.explanation}
     if decision.automatic is None or decision.source == "legacy":
         return {"at": instant, "source": "出所の記録なし", "reason": "自動判定かどうかを確認できない"}
     start = {
@@ -352,7 +384,8 @@ def fast_start_snapshot() -> dict[str, str] | None:
         "source": {"current": "今回確認", "previous": "直前の成功判定", "unavailable": "確認不能"}[decision.source],
     }
     if decision.source != "unavailable":
-        start["speed"] = "高速" if decision.tier == "priority" else "通常"
+        # 自動判定が高速を選ぶのは対象契約の同額期間内だけで、対象外の接続は通常になる。  pyfltr: allow-comment
+        start["speed"] = "高速・同額期間" if decision.tier == "priority" else "通常"
     return start
 
 
@@ -395,6 +428,8 @@ def usage_display_snapshot(observed: dict[str, Any], state: dict[str, Any]) -> d
         },
         "report_fetch": report_fetch(claude_account),
         "account_settings": account_settings_view(profiles),
+        "allocation": usage_control.projection(),
+        "stage_models": stage_models_view(),
         "codex_fast_start": fast_start_snapshot(),
         "unmoved_account_settings": [
             {"key": key, "value": value} for key, value in config_resolution.legacy_account_settings().items()
@@ -410,6 +445,18 @@ def build_parser(sub: Any) -> None:
         sub,
         "usage",
         **help_text.HELP["atk config usage"],
+    )
+    usage.add_argument(
+        "--allocation",
+        choices=("snapshot", "claim", "commit"),
+        help="内部用。期間配分を読み取る、見直しを引き受ける、または判断を保存する",
+    )
+    usage.add_argument("--work-revision", help="claim用。締切・優先度・見込みを変えた仕事の版。変化がなければ省略")
+    usage.add_argument(
+        "--decision-file",
+        type=pathlib.Path,
+        help="commit用のJSON。claimの応答のsubmission_schemaに従い、受け取ったclaimをそのままdecisionと組にする。"
+        "next_review_atは現在より後、30分以内のUnix時刻（秒）",
     )
     usage.add_argument("--json", action="store_true", help="詳細をJSONで表示する")
     usage.add_argument("--refresh", action="store_true", help="両エンジンの利用枠を更新してから表示する")
@@ -569,6 +616,17 @@ def _codex_reserve(metadata: dict[str, Any], *, configured: bool, auto_reset: bo
     }
 
 
+_WAIT_TEXT = {"never": "待たない", "five-hour": "5時間枠の上限だけ待つ", "always": "すべての上限で待つ"}
+
+
+def limit_policy_line(engine: str) -> str:
+    policy, origin = config_resolution.limit_policy_with_origin(engine)
+    reserve = "取り置かない" if policy.reserve_percent is None else f"週枠の{policy.reserve_percent}%"
+    source = "期間配分の判断" if origin == "decision" else "初回方針"
+    wait = "週次・5時間は別接続がなければ待つ" if engine == "claude" else _WAIT_TEXT[policy.wait]
+    return f"{engine.capitalize()} 上限の方針: 上限での待機={wait}、手動利用の取り置き={reserve}（{source}）"
+
+
 def _threshold_text(state: dict[str, Any]) -> str:
     text = f"{state['threshold']:g}%"
     configured = state.get("configured_threshold")
@@ -583,6 +641,22 @@ def dispatch(
     resolve: Callable[..., str],
     refresh: Callable[..., None] | None,
 ) -> None:
+    work_revision = getattr(args, "work_revision", None)
+    if work_revision is not None and (getattr(args, "allocation", None) != "claim" or not work_revision.strip()):
+        raise ValueError("--work-revisionには配分のclaimで仕事の版を指定してください")
+    if action := getattr(args, "allocation", None):
+        if args.refresh or (action == "commit") != (args.decision_file is not None):
+            raise ValueError("配分操作に--refreshは指定できません。commitだけに--decision-fileを指定してください")
+        try:
+            result = usage_control.review(action, args.decision_file, work_revision=work_revision)
+        except (ValueError, OSError) as error:
+            raise ActionableError(
+                str(error), next_action="atk config usage --allocation snapshotで前提を確認し、最新のclaimで見直す"
+            ) from error
+        print(json.dumps(result, ensure_ascii=False))
+        return
+    if getattr(args, "decision_file", None) is not None:
+        raise ValueError("--decision-fileは--allocation commitに指定してください")
     if args.config_subcommand == "temporary":
         change = None
         if args.temporary_action == "set":
@@ -591,7 +665,7 @@ def dispatch(
             update_temporary(args.key, None, None)
         state = read_settings()
         effective = temporary_settings()
-        temporary = {key: state.get(key) for key in ("values", "until")}
+        temporary = _temporary_view(state)
         if args.json or not is_human_terminal(sys.stdout):
             print(json.dumps({"temporary": temporary, "effective": effective}, ensure_ascii=False))
         elif temporary["values"]:
@@ -631,19 +705,18 @@ def dispatch(
         for engine in payg_budget.ENGINES
     ]
     codex_account = config_resolution.current_account("codex")
+    codex_policy = config_resolution.limit_policy("codex")
     reserve = _codex_reserve(
         metadata["codex"],
-        configured=resolve("codex_worker_quota_guard", account=codex_account) == "true",
+        configured=codex_policy.reserve_percent is not None,
         auto_reset=resolve("codex_auto_reset", account=codex_account) == "true",
-        margin_percent=resolve("codex_worker_quota_margin_percent", account=codex_account),
+        margin_percent=str(codex_policy.reserve_percent or 0),
     )
-    claude_account = config_resolution.current_account("claude")
-    claude_guard = claude_quota_guard.status(
-        enabled=resolve("claude_worker_quota_guard", account=claude_account) == "true",
-        threshold=claude_quota_guard.threshold_percent(resolve("claude_worker_quota_margin_percent", account=claude_account)),
-    )
+    claude_reserve = config_resolution.limit_policy("claude").reserve_percent
+    claude_guard = claude_quota_guard.status(enabled=claude_reserve is not None, threshold=100.0 - (claude_reserve or 0))
     if not args.json:
-        print(MODEL_ORDER_POLICY)
+        for line in stage_model_lines():
+            print(line)
         for engine in ("claude", "codex"):
             if not any(window["engine"] == engine for window in visible_windows):
                 print(f"{engine}: 利用枠は取得不明。config usage --refreshで取得する")
@@ -667,6 +740,8 @@ def dispatch(
                 print(f"{label}: 禁止（0）")
             for line in payg_share_lines(budget):
                 print(f"  {line}")
+        for engine in config_resolution.INITIAL_LIMIT_POLICIES:
+            print(limit_policy_line(engine))
         count = metadata["codex"].get("reset_available_count")
         count_text = f"{count:g}回" if count is not None else "未取得"
         print(f"Codex リセット権 在庫: {count_text}")
@@ -680,8 +755,8 @@ def dispatch(
                 f"{'。現在停止中' if reserve['reached'] else ''}。{_OTHER_CANDIDATES}）"
                 if reserve["enabled"]
                 else "（codex_auto_resetがONのため無効として扱い、利用上限に届いた時にリセット権を使う）"
-                if reserve["auto_reset"]
-                else "（無効のため、閾値以上でも止めない）"
+                if reserve["auto_reset"] and codex_policy.reserve_percent is not None
+                else "（期間配分の方針が取り置かないため、閾値以上でも止めない）"
             )
         )
         print(
@@ -691,7 +766,7 @@ def dispatch(
                 f"（見込み{claude_guard['threshold']:g}%超ではClaudeのサブスク接続による新規起動を止める"
                 f"{'。現在停止中' if claude_guard['blocked'] else ''}。{_OTHER_CANDIDATES}）"
                 if claude_guard["enabled"]
-                else "（無効のため、閾値を超えても止めない）"
+                else "（期間配分の方針が取り置かないため、閾値を超えても止めない）"
             )
         )
         for failure in failures:
@@ -699,15 +774,6 @@ def dispatch(
         if failures:
             print("取得失敗の理由を確認し、atk config usage --refreshで再取得する")
         return
-    normal = config_settings.load_config()
-    model_settings = {
-        key: {
-            "stored": normal.get(key, default),
-            "effective": resolve(key),
-            "environment_override": bool(os.environ.get(config_settings.config_env_name(key))),
-        }
-        for key, default in config_settings.MODEL_DEFAULTS.items()
-    }
     running = []
     for session_id in registry_index.pending_session_ids():
         info = session_registry.resolve(session_id).resume_info
@@ -731,8 +797,9 @@ def dispatch(
                     "current_windows": cli_windows(observed["current_windows"]),
                 },
                 "model_order_policy": MODEL_ORDER_POLICY,
-                "settings": model_settings,
-                "temporary": {key: settings.get(key) for key in ("values", "until")},
+                "allocation": usage_control.projection(),
+                "stage_models": stage_models_view(),
+                "temporary": _temporary_view(settings),
                 "metadata": _cli_metadata(metadata),
                 "refresh_failures": settings.get("refresh_failures", []),
                 "running_sessions": running,

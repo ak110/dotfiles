@@ -1,4 +1,4 @@
-# 姉妹プロジェクトへの同期対象と台帳
+# 姉妹プロジェクトへの同期対象と一覧
 
 ## 変更時の同期対象マトリクス
 
@@ -38,9 +38,9 @@
 - dotfilesの`AGENTS.md`に「開発手順」「注意点」の章なし（dotfilesのみ）: dotfilesの`AGENTS.md`は概要と参照先の案内だけにし、開発手順と注意点を`.claude/skills/`配下のスキルへ置く。
   そのため、`references/doc-structure.md`の`AGENTS.md`の必須の章のうちこの2章を適用から外す。
 
-## 台帳の所在と項目
+## 一覧の所在と項目
 
-| 区分 | 主題 | 台帳 |
+| 区分 | 主題 | 一覧 |
 | --- | --- | --- |
 | 設定 | Markdownと文書 | `references/followup-ledger-settings-markdown.md` |
 | 設定 | 依存と開発ツール | `references/followup-ledger-settings-dependencies.md` |

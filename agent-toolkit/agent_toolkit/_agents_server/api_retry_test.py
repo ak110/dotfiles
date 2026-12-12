@@ -113,6 +113,7 @@ async def _assert_public_error(owner, session, tmp_path, monkeypatch, capsys):
 
 @pytest.mark.parametrize("scenario", ["limit", "bare", "auth-after-limit", "no-reset"])
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_claude_retry_receive_and_public_projection(tmp_path, monkeypatch, capsys, scenario):
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())

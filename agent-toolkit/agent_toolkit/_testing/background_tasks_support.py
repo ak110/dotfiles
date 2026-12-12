@@ -17,9 +17,9 @@ def _describe_pending_background_tasks(transcript_path: str, session_id: str) ->
 
 
 def _host_mcp_notice(task_id: str, tool_name: str = "mcp__agents_server__wait") -> str:
-    """MCP呼び出しが背景へ移ったときにホストが返す移行通知の本文を返す。
+    """MCP呼び出しが背景へ移ったときにホストが返す移行通知の本文を返す。  pyfltr: allow-comment
 
-    Claude Code 2.1.292のtranscriptで観測した形（テキストの先頭から始まる単独の本文）を写す。
+    Claude Code 2.1.292のtranscriptで観測した形（テキストの先頭から始まる単独の本文）をコピーする。
     """
     return (
         f'MCP tool "{tool_name}" is still running after 120s. It was moved to the background as task {task_id}'

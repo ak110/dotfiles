@@ -41,12 +41,9 @@ export function repositoryShortName(repo, shortName = "") {
   return shortName || (typeof repo === "string" ? repo.split("/").at(-1) : "") || "";
 }
 
-// 空欄が正規の値である設定キーと、空欄の時の表示。  // pyfltr: allow-comment
-export const EMPTY_LABELS = {codex_worker_quota_margin_percent: "プランごとの値"};
-
 // pyfltr: allow-comment 値は`atk config show`と同じ表記（true/false、auto、配列はJSON）で示し、和訳しない。CLIが空欄で示す空の値だけを言葉で示す。
 export function valueLabel(key, item, value) {
-  if (value == null || value === "") return EMPTY_LABELS[key] ?? "未指定";
+  if (value == null || value === "") return "未指定";
   return String(value);
 }
 

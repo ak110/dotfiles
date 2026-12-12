@@ -16,7 +16,8 @@ _DESCRIPTION = (
     "HEADのcommitをoriginの一時ブランチへpushし、GitHub ActionsのCI全体の結果を返す。"
     "--required-onlyでは、統合先からの差分がCIだけの検査に当たる時だけ候補のCIを待ち、当たらなければpushせずに終了0を返す。"
     "時間内に終わらなければ一時ブランチを残して終了2を返し、同じ引数の再実行で同じrunの待機を再開する。"
-    "終了したrunは成否にかかわらず一時ブランチを消す。成功済みの同じcommitは再実行せず成功を返す。"
+    "終了したrunは成否にかかわらず、候補を指したままの一時ブランチだけを消す。"
+    "成功済みの同じcommitは再実行せず成功を返す。"
 )
 
 
@@ -82,10 +83,21 @@ def _remote_head(branch: str) -> str:
     return _run("git", "ls-remote", "origin", f"refs/heads/{branch}").partition("\t")[0]
 
 
-def _delete(branch: str, baseline: pathlib.Path) -> None:
+def _delete(branch: str, baseline: pathlib.Path, candidate: str) -> None:
     baseline.unlink(missing_ok=True)
-    if _remote_head(branch):
-        _run("git", "push", "origin", "--delete", f"refs/heads/{branch}")
+    remote = _remote_head(branch)
+    if remote == candidate:
+        ref = f"refs/heads/{branch}"
+        try:
+            _run("git", "push", f"--force-with-lease={ref}:{candidate}", "origin", "--delete", ref)
+        except subprocess.CalledProcessError:
+            remote = _remote_head(branch)
+            if remote == candidate:
+                raise
+        else:
+            return
+    if remote:
+        print(f"ci-candidate: 一時ブランチ {branch} は別のcommit {remote} を指すため削除しなかった。")
 
 
 def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool = False) -> int:
@@ -116,7 +128,7 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
     target = ["--repo", repository, "--forge", "github", "--ref", f"refs/heads/{branch}", "--source-ref", "HEAD"]
     remote = _remote_head(branch)
     if remote and remote != candidate:
-        print(f"ci-candidate: 一時ブランチ {branch} が別のcommit {remote} を指す。消してから再実行する。")
+        print(f"ci-candidate: 一時ブランチ {branch} が別のcommit {remote} を指す。更新元を確かめてから再実行する。")
         return wait_ci.EXIT_USAGE
     if not remote:
         if (url := _succeeded(repository, branch, candidate)) is not None:
@@ -135,7 +147,7 @@ def verify(base: str | None, *, prefix: str, timeout: float, required_only: bool
     if code == wait_ci.EXIT_TIMEOUT:
         print(f"ci-candidate: CIは実行中。{branch} を残したので、同じ引数で再実行すると同じrunの待機を再開する。")
         return code
-    _delete(branch, baseline)
+    _delete(branch, baseline, candidate)
     if code == wait_ci.EXIT_SUCCESS:
         print(f"ci-candidate: 候補 {candidate} はCI全体に成功した。")
     else:

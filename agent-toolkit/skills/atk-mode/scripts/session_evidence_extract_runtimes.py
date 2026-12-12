@@ -13,9 +13,9 @@ from session_evidence_extract_common import _event
 
 
 def _extract_agy(entries: list[dict[str, Any]], lines: list[int]) -> list[dict[str, Any]]:
-    """対話トランスクリプトと委譲先ログを、同じ会話・失敗イベントへ変換する。
+    """対話トランスクリプトと委譲先ログを、同じ会話・失敗イベントへ変換する。  pyfltr: allow-comment
 
-    時刻・使用量・ツール対応は共通の解析写しを使い、公開ストリーム固有のエラーも残す。
+    時刻・使用量・ツール対応は共通の解析コピーを使い、公開ストリーム固有のエラーも残す。
     """
     events = _extract_claude(_agy_records.normalize_entries(entries), lines)
     for line, entry in zip(lines, entries, strict=True):

@@ -43,6 +43,7 @@ def _thread_file(identifier: str) -> pathlib.Path:
 
 
 def _control(action: str) -> None:
+    _write(_ROOT / f"control-{action}-environment-{uuid.uuid4().hex}.json", sorted(os.environ))
     with FileLock(str(_ROOT / "control.lock"), timeout=5):
         if action == "start" and _PID_FILE.exists():
             return

@@ -11,6 +11,30 @@ from agent_toolkit._agents_server.cli_turn import decode_event
 from agent_toolkit._agents_server.session_errors import DelegateBackendError
 from agent_toolkit._common import stream_lines
 from agent_toolkit._common.diagnostic_redaction import diagnostic_excerpt
+from agent_toolkit._common.next_action import ActionableError
+
+_INVALID_PARAMS = -32602
+
+
+class AcpRequestError(DelegateBackendError):
+    def __init__(self, message: str, code: object) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+class AutoModeRejected(ActionableError, DelegateBackendError):
+    """ACPが自動承認（`mode=auto`）の指定を拒否した。同じ入力では起動し直しても成立しない。  pyfltr: allow-comment"""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(
+            reason,
+            next_action=(
+                "Antigravityがこの候補の自動承認を拒否したため、同じ入力で起動し直さない。"
+                "書き込みが要る成果は下書きとして作り、書き込みの認可を持つ担当へ渡す。"
+                "候補の設定（`write_model`など）の見直しは認可された手順でだけ行い、"
+                "別の工程はその仕事が本来その工程に属する場合に限って使う"
+            ),
+        )
 
 
 class AcpSession:
@@ -48,7 +72,8 @@ class AcpSession:
                 error = message.get("error")
                 if isinstance(error, dict):
                     text = diagnostic_excerpt(str(error.get("message", "")), prefix_chars=600)
-                    raise DelegateBackendError(f"Antigravity ACP {method} failed ({error.get('code')}): {text}")
+                    code = error.get("code")
+                    raise AcpRequestError(f"Antigravity ACP {method} failed ({code}): {text}", code)
                 if not isinstance(message.get("result"), dict):
                     raise DelegateBackendError(f"Antigravity ACP {method} returned no result")
                 yield message
@@ -84,7 +109,14 @@ class AcpSession:
         }
         for name, value in (("model", model), ("thought_level", effort), ("mode", "auto")):
             if value is not None and value != values.get(name):
-                await self._request("session/set_config_option", {"sessionId": identifier, "configId": name, "value": value})
+                try:
+                    await self._request(
+                        "session/set_config_option", {"sessionId": identifier, "configId": name, "value": value}
+                    )
+                except AcpRequestError as error:
+                    if name == "mode" and error.code == _INVALID_PARAMS:
+                        raise AutoModeRejected(str(error)) from error
+                    raise
         return identifier
 
     async def prompt(self, text: str) -> AsyncGenerator[dict[str, Any]]:

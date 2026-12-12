@@ -145,7 +145,7 @@ def _configured_selection_hint(phase: str | None, launch_kind: LaunchKind) -> st
     listed = []
     for candidate_phase in _selectable_phases(phase, launch_kind):
         try:
-            listed.append(f"{candidate_phase}={_atk_config.resolve_mutable_setting(f'{candidate_phase}_model')}")
+            listed.append(f"{candidate_phase}={_atk_config.config_resolution.stage_model_candidates(candidate_phase)[0]}")
         except KeyError, OSError, ValueError:
             continue
     if not listed:
@@ -273,6 +273,8 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
                     f"起点で指定した {limit.to_environment()} に一致する起動候補がありません。",
                     next_action=f"{limit.engine} のモデル候補を指定する",
                 )
+        if model_type == "orchestrate" and launch_kind == "delegate":
+            candidates = sorted(candidates, key=lambda candidate: candidate[0] == "codex")
         preferred = candidates[0] if candidates else None
         unsupported = dict(excluded_candidates or {})
         candidates = [candidate for candidate in candidates if candidate not in unsupported]

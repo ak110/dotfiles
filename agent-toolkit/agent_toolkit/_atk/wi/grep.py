@@ -3,25 +3,23 @@ import datetime
 import json
 import pathlib
 import re
-import sys
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
-from agent_toolkit._atk.wi.constants import WI_TYPE_UWI
-from agent_toolkit._atk.wi.formatters import body_summary, uwi_body_summary
 from agent_toolkit._atk.wi.repo import resolve_repo_id
+from agent_toolkit._atk.wi.sections import summary_record
 from agent_toolkit._common import next_action as _next_action
 
 
 def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
-    """grepサブコマンド: 本文全体（frontmatterを含む）を検索し、該当行または一致した項目を列挙する。
+    """grepサブコマンド: 本文全体（frontmatterを含む）を検索し、該当行または一致した項目を列挙する。 pyfltr: allow-comment
 
     出力形式を指定しない場合は該当行の`<ファイル名>:<行番号>:<該当行>`形式（git grep準拠の出力形式）で、
     行番号はファイル先頭から1始まり。`--count`は一致した項目ごとに`<ファイル名>:<一致行数>`、
     `--files-with-matches`は一致した項目のファイル名、`--summary-only`は一致した項目ごとに
-    `atk wi list --summary-only`と同じ`filename`・`summary`に一致行数`match_count`と状態`state`を加え、
+    `atk wi list --summary-only`の項目に一致行数`match_count`と状態`state`を加え、
     1件1行のJSON Linesを書く。
     3つの形式は行の列挙と同じ走査で項目を選び、項目の選択と行単位の一致判定を形式ごとに分けない。
     `--type`・`--state`・`--answered`・`--source`・`--target-repo`は
@@ -88,8 +86,8 @@ def cmd_grep(args: argparse.Namespace, private_notes: pathlib.Path) -> int:
         elif args.files_with_matches:
             print(path.name)
         elif args.summary_only:
-            summary = uwi_body_summary(text, sys.maxsize) if entry_type == WI_TYPE_UWI else body_summary(text, sys.maxsize)
-            record: dict[str, object] = {"filename": path.name, "summary": summary, "match_count": match_count}
+            record = summary_record(path.name, text, state, entry_type)
+            record["match_count"] = match_count
             branch = _wi_branches.effective(text, entry_repo, branch_settings)
             if branch is not None:
                 record["target_branch"] = branch

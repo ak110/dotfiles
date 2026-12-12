@@ -104,6 +104,7 @@ async def test_concurrent_owner_gone_send_messages_resume_once(tmp_path: pathlib
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("root", ["manager-one", "manager-two"])
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_each_manager_delivers_its_root_to_claude_start_and_resume(
     root: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
@@ -129,6 +130,7 @@ async def test_each_manager_delivers_its_root_to_claude_start_and_resume(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("query_started_before_timeout", [False, True])
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_claude_resume_timeout_drops_prompt_without_duplicate_resume(
     query_started_before_timeout: bool,
     monkeypatch: pytest.MonkeyPatch,
@@ -212,6 +214,7 @@ async def test_claude_resume_timeout_drops_prompt_without_duplicate_resume(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_claude_kill_cleans_owned_pending_resume(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
@@ -243,6 +246,7 @@ async def test_claude_kill_cleans_owned_pending_resume(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_claude_pending_resume_retains_previous_result_after_retention_deadline(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
@@ -283,6 +287,7 @@ async def test_claude_pending_resume_retains_previous_result_after_retention_dea
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_claude_resume_owns_saved_session(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
@@ -309,6 +314,7 @@ async def test_claude_resume_owns_saved_session(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_claude_resume_replaces_retained_terminal_state_while_new_turn_runs(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,

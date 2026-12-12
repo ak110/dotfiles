@@ -101,10 +101,10 @@ def _read_retry(count: object, first_at: object) -> state.RetryChain | None:
 
 
 async def snapshot(session: state.SessionState) -> dict[str, Any]:
-    """登録公開の完了を待ってから、保留・期限・追跡・配送段階を損失なく写す。
+    """登録公開の完了を待ってから、保留・期限・追跡・配送段階を損失なくコピーする。  pyfltr: allow-comment
 
     完了を待つ間に、届いた通知が新しい登録公開を始めることがある。
-    未保存の登録を写して移譲しないよう、未完了がないことを確かめてから待機なしで写す。
+    未保存の登録をコピーして移譲しないよう、未完了がないことを確かめてから待機なしでコピーする。
     2026-11-17、世代移譲の状態保存の応答を待つ間に始まった公開を写せず、継続指示の実行が失敗した。
     """
     while session.registration_pending:

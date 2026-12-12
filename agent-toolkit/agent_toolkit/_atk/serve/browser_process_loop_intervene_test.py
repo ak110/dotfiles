@@ -57,20 +57,19 @@ async def test_narrow_status_is_short_and_intervene_launches_on_the_supervisor_h
         await page.set_viewport_size({"width": 390, "height": 844})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         await expect(page.locator("#process-loop-status-summary")).to_contain_text("稼働中のレーン")
+        await page.locator("#process-loop-log-button").click()
         newest = page.locator("#process-loop-transcript > .event").filter(has_text=texts[-1])
         await expect(newest).to_be_in_viewport()
         narrow = await _status_layout(page)
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
             await page.screenshot(path=pathlib.Path(directory) / "process-loop-status-390x844.png")
-        # pyfltr: allow-comment 変更前の390px幅では、この状況で欄の高さが約216pxあり、
-        # pyfltr: allow-comment 発話の欄の上端が画面の3分の1近くまで下がっていた。
-        # pyfltr: allow-comment 見出しの行を置かず、開閉の操作を要点の1行目の右端へ収め、要点を詰めて折り返し、
-        # pyfltr: allow-comment 発話の本文を欄の直下から始める。
+        # pyfltr: allow-comment 3群を縦に並べても、ログの表示に画面の半分以上を残す。
+        assert narrow["appTop"] <= 844 / 2
         _assert_status_is_compact(narrow)
 
         intervene = page.locator("#process-loop-intervene")
         breakdown = page.locator("#process-loop-status-details")
-        await breakdown.locator("summary").click()
+        await breakdown.locator(":scope > summary").click()
         await intervene.locator("summary").click()
         await expect(breakdown).not_to_have_attribute("open", "")
         repository = page.locator("#process-loop-intervene-repo")

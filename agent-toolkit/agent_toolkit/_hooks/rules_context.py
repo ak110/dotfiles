@@ -36,7 +36,7 @@ from agent_toolkit._common import (
 from agent_toolkit._hooks import plugin_resources
 from agent_toolkit._hooks.notice import NoticeText, begin_delivery, emit_response, forget_subject_notices, new_notices
 from agent_toolkit._hooks.notice import formatter as _notice_formatter
-lazy from agent_toolkit._atk import claude_code_mode
+lazy from agent_toolkit._atk import claude_code_mode, usage_control
 lazy from agent_toolkit._common import (
     host_homes,
     plugin_roots,
@@ -52,6 +52,7 @@ lazy from agent_toolkit._hooks import (
     agents_server_session_advisor,
     notice_render,
     progress_self_check,
+    provisional,
     repository_protection,
     session_title,
     timing,
@@ -149,6 +150,15 @@ def compose_session_start(
         parts.append(_llm_notice(ENTRY_COMPACT_NOTICE if source == "compact" else ENTRY_START_NOTICE))
         if host == "codex":
             parts.append(_llm_notice(CODEX_ENTRY_READ_NOTICE))
+    if not delegated and source == "startup":
+        with contextlib.suppress(OSError, ValueError):
+            if usage_control.review_due():
+                parts.append(
+                    _llm_notice(
+                        "次の活動時に`atk config usage --allocation claim`で利用枠の見直しが必要か確かめ、"
+                        "所有を得たときだけ期間配分を更新してください。"
+                    )
+                )
     if host == "claude" and not delegated and _without_screen():
         parts.append(_llm_notice(FINAL_REPLY_WITHOUT_SCREEN))
     elif host == "claude" and not delegated:
@@ -440,6 +450,8 @@ def main(payload_text: str, *, host: str = "claude") -> int:
 
         session = session_id if isinstance(session_id, str) else ""
         parts = new_notices(session, subject, "rules_context", [content])
+        if policy := provisional.changes(session, subject, payload, "rules_context", start=True):
+            parts.append(policy)
         if parts:
-            emit_response({"hookSpecificOutput": {"hookEventName": event_name, "additionalContext": parts[0]}})
+            emit_response({"hookSpecificOutput": {"hookEventName": event_name, "additionalContext": "\n\n".join(parts)}})
     return 0

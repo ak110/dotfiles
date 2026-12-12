@@ -322,7 +322,7 @@ def verify_upgrade_inputs(
     env["UV_PYTHON"] = str(require_inside(install_dir, "Python", python))
 
 
-# 単独起動のためagent_toolkitをimportせず、_agents_server/service_context.pyの_NAMESPACE_NAMEを写す。  pyfltr: allow-comment
+# 単独起動でagent_toolkitをimportせず、_agents_server/service_context.pyの_NAMESPACE_NAMEをコピーする。  pyfltr: allow-comment
 _SERVICE_NAMESPACE = re.compile(r"agents-server(?:-(?:standard|elevated))?(?:-isolated-[0-9a-f]{64})?")
 
 

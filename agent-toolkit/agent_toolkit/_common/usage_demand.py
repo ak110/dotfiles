@@ -1,0 +1,110 @@
+from __future__ import annotations
+
+import hashlib
+import math
+import time
+from typing import Any
+
+from agent_toolkit._common import usage_observation, usage_settings
+
+_SLOT = 1800
+_WEEK = 7 * 86400
+_HISTORY = 4 * _WEEK
+_TABLE = """CREATE TABLE IF NOT EXISTS manual_activity(
+    account TEXT NOT NULL, slot INTEGER NOT NULL, PRIMARY KEY(account,slot)
+)"""
+
+
+def _key() -> str | None:
+    profile = usage_settings.read_metadata("claude")
+    identity = profile.get("account_key")
+    if not identity or str(identity).startswith("unknown"):
+        return None
+    return hashlib.sha256(f"{usage_settings.context_id()}:{identity}".encode()).hexdigest()
+
+
+def record_manual() -> None:
+    """同じ30分内の手動入力を1回の活動として扱い、発話や会話IDを保存しない。 pyfltr: allow-comment"""
+    key = _key()
+    if key is None:
+        return
+    slot = int(time.time()) // _SLOT
+    with usage_observation.allocation_database(usage_observation.state_dir(), write=True, best_effort=True) as db:
+        if db is None:
+            return
+        db.execute(_TABLE)
+        db.execute("DELETE FROM manual_activity WHERE slot<?", (slot - _HISTORY // _SLOT,))
+        db.execute("INSERT OR IGNORE INTO manual_activity VALUES (?,?)", (key, slot))
+
+
+def activity() -> list[int]:
+    key = _key()
+    if not key:
+        return []
+    with usage_observation.allocation_database(usage_observation.state_dir(), write=False) as db:
+        if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='manual_activity'").fetchone():
+            return []
+        return [row[0] for row in db.execute("SELECT slot FROM manual_activity WHERE account=? ORDER BY slot", (key,))]
+
+
+def estimate(slots: list[int], history: list[dict[str, Any]], now: float) -> dict[str, Any]:
+    """4週分の同じ時間帯を比べる。手動と自動が混ざる区間の消費は手動需要の上側に使う。 pyfltr: allow-comment"""
+    latest = history[0] if history else {}
+    reset = latest.get("resets_at")
+    current = int(now) // _SLOT
+    recent = {slot for slot in slots if 0 <= current - slot <= _HISTORY // _SLOT}
+    today = sum(current - slot < 86400 // _SLOT for slot in recent)
+    result: dict[str, Any] = {
+        "manual_half_hours_last_day": today,
+        "observed_at": latest.get("observed_at"),
+        "resets_at": reset,
+        "matching_half_hours": None,
+        "manual_window_percent": None,
+        "other_window_percent": None,
+    }
+    if (
+        not reset
+        or not now < reset <= now + _WEEK + 60
+        or not 0 <= now - latest["observed_at"] <= usage_observation.FRESH_SECONDS
+    ):
+        return result
+    comparable = [
+        {slot for slot in recent if current <= slot + offset < math.ceil(reset / _SLOT)}
+        for offset in range(_WEEK // _SLOT, _HISTORY // _SLOT + 1, _WEEK // _SLOT)
+    ]
+    result["matching_half_hours"] = max(map(len, comparable)) if recent else None
+    manual: dict[int, float] = {}
+    other = 0.0
+    measured = False
+    for after, before in zip(history, history[1:], strict=False):
+        stamp = after["observed_at"]
+        if (
+            not 0 < stamp - before["observed_at"] <= _SLOT
+            or not after.get("resets_at")
+            or after["resets_at"] != before.get("resets_at")
+            or before.get("used_percent") is None
+            or after.get("used_percent") is None
+            or after.get("contract") != latest.get("contract")
+            or before.get("contract") != latest.get("contract")
+        ):
+            continue
+        measured = True
+        delta = max(0.0, after["used_percent"] - before["used_percent"])
+        slot = int(before["observed_at"]) // _SLOT
+        if slot in recent:
+            manual[slot] = manual.get(slot, 0.0) + delta
+        elif 0 <= now - stamp < 86400:
+            other += delta
+    if measured:
+        result["other_window_percent"] = round(other, 2)
+    matches = [sum(manual[s] for s in row) for row in comparable if row and row <= manual.keys()]
+    if matches:
+        result["manual_window_percent"] = round(max(matches), 2)
+    return result
+
+
+def forecast() -> dict[str, Any]:
+    now = time.time()
+    account = usage_settings.read_metadata("claude").get("account")
+    history = usage_observation.claude_weekly_history(account, observed_since=now - _HISTORY) if account else []
+    return estimate(activity(), history, now)

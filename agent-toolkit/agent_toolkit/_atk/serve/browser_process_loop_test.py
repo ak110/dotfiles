@@ -108,7 +108,7 @@ async def _status_layout(page: playwright.async_api.Page) -> dict[str, typing.An
             toggles: [...tools.querySelectorAll(":scope > details > summary")].map(box),
             stamp: box(document.getElementById("process-loop-status-at")),
             summary: box(summary),
-            itemGap: parseFloat(getComputedStyle(summary.children[0]).marginRight),
+            overflow: summary.scrollWidth - summary.clientWidth,
             items: [...summary.children].map(item => ({
               ...box(item),
               contentRight: Math.max(item.getBoundingClientRect().left,
@@ -123,30 +123,18 @@ async def _status_layout(page: playwright.async_api.Page) -> dict[str, typing.An
 
 
 def _assert_status_is_compact(layout: dict[str, typing.Any]) -> None:
-    """状況欄が見出しの行を持たず、開閉の並びを要点の1行目へ回り込ませた高さに収まることを確かめる。  pyfltr: allow-comment
-
-    欄の高さの上限をpxの定数で固定すると、描画環境のフォントの字幅で折り返しの行数が変わって外れる
-    （390px幅で手元122.5px、CIのDebian 147.5px）。高さを決める並び方の規則を同じ描画の中で比べる。
-    """
+    """開閉の操作と3群の要点が重ならず、横にあふれず、直下から本文を読める。  pyfltr: allow-comment"""
     assert layout["headings"] == 0, layout
     tools = layout["tools"]
     assert tools["top"] <= layout["status"]["top"] + layout["items"][0]["height"], layout
     assert all(toggle["top"] < tools["bottom"] and toggle["bottom"] > tools["top"] for toggle in layout["toggles"]), layout
     assert layout["stamp"]["top"] < tools["bottom"] and layout["stamp"]["bottom"] > tools["top"], layout
     items = layout["items"]
+    assert len(items) == 3 and layout["overflow"] <= 1, layout
+    assert items[0]["top"] >= tools["bottom"], layout
     for previous, item in zip(items, items[1:], strict=False):
-        if item["top"] < previous["bottom"] - 0.5:
-            continue
-        # pyfltr: allow-comment 開閉の並びの横の行では、残りの幅は開閉の並びの左端までになる。
-        beside_tools = previous["top"] < tools["bottom"] and previous["bottom"] > tools["top"]
-        right = tools["left"] if beside_tools else layout["content"]["right"]
-        width = item["contentRight"] - item["left"]
-        assert previous["contentRight"] + layout["itemGap"] + width > right - 0.5, (previous, item, layout)
-    for item in items:
-        assert item["height"] < 2 * item["term"]["height"] or item["width"] >= layout["content"]["right"] - item["left"] - 0.5
-    # pyfltr: allow-comment 開閉の並びの下の行は、開閉の並びの左端で折り返さず欄の幅を使う。
-    below = [item for item in items if item["top"] >= tools["bottom"]]
-    assert all(item["left"] <= layout["content"]["left"] + 0.5 for item in below[:1]), layout
+        assert item["left"] >= previous["right"] or item["top"] >= previous["bottom"], layout
+        assert item["contentRight"] <= layout["content"]["right"] + 1, layout
     bottom = max(item["bottom"] for item in items)
     assert layout["status"]["bottom"] <= max(bottom, tools["bottom"]) + layout["paddingBottom"] + layout["borderBottom"] + 1
     assert layout["appTop"] <= layout["status"]["bottom"] + 0.5, layout
@@ -161,6 +149,7 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
     expect = playwright.async_api.expect
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await page.locator("#process-loop-log-button").click()
         events = page.locator("#process-loop-transcript > .event")
         newest = events.filter(has_text=texts[-1])
         await expect(newest).to_be_in_viewport()
@@ -219,6 +208,7 @@ async def test_new_utterances_appear_while_screen_is_open(
         # pyfltr: allow-comment 狭い幅で状況欄を折り返させ、発話の欄が末尾とみなす距離より大きく縮むようにする。
         await page.set_viewport_size({"width": 360, "height": 800})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await page.locator("#process-loop-log-button").click()
         events = page.locator("#process-loop-transcript > .event")
         scroller = page.locator("#process-loop-app")
         try:
@@ -256,6 +246,7 @@ async def test_utterances_arriving_after_an_empty_screen_can_be_read_to_the_firs
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.clock.install()
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await page.locator("#process-loop-log-button").click()
         await expect(page.locator("#process-loop-transcript")).to_contain_text("オーケストレーターの発話はまだありません。")
         state.write_text(saved, encoding="utf-8")
         await page.clock.fast_forward(11_000)
@@ -279,6 +270,7 @@ async def test_stopped_supervisor_shows_start_command(
         await page.goto(f"http://127.0.0.1:{port}/")
         await page.locator("nav.app-nav").get_by_role("link", name="process-loop").click()
         assert page.url == f"http://127.0.0.1:{port}/process-loop"
+        await page.locator("#process-loop-log-button").click()
         await expect(page.locator("#process-loop-transcript > .event").filter(has_text=texts[-1])).to_be_in_viewport()
         # pyfltr: allow-comment 停止と起動の手は要打ち手の1か所だけに示し、停止の結果として確かめられない要因を並べない。
         actions = _summary_value(page.locator("#process-loop-status"), "要打ち手")
@@ -303,6 +295,7 @@ async def test_automated_rows_are_closed_on_load_and_refresh(
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.clock.install()
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await page.locator("#process-loop-log-button").click()
         transcript = page.locator("#process-loop-transcript")
         hook = transcript.locator(".kind-injected").filter(has_text="フックの本文")
         await expect(hook.locator("pre")).to_be_hidden()
@@ -419,6 +412,7 @@ async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
 
             await page.route("**/api/process-loop/status", add_host)
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
+        await page.locator("#process-loop-log-button").click()
         actions = _summary_value(page.locator("#process-loop-status"), "要打ち手")
         await expect(actions).to_contain_text("オーケストレーターの起動の失敗（")
         await expect(actions).to_contain_text(
@@ -466,8 +460,9 @@ async def test_failures_that_continue_show_the_operation_reason_and_what_to_do(
                 await page.screenshot(
                     path=pathlib.Path(directory) / f"process-loop-diagnostic-{failure_host or 'local'}-{width}.png"
                 )
-        await page.locator("#process-loop-status-details summary").click()
+        await page.locator("#process-loop-status-details > summary").click()
         details = page.locator("#process-loop-status-values")
+        await details.get_by_text("診断", exact=True).click()
         diagnostics = details.locator("dt").get_by_text("次の点検で確認", exact=True).locator("xpath=following-sibling::dd[1]")
         await expect(diagnostics).to_have_count(2)
         await expect(diagnostics.first).to_be_visible()

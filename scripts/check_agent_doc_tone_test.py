@@ -12,6 +12,12 @@ import pytest
 from _scripts_test_helpers import _DENSITY_BODY, _write
 
 
+@pytest.mark.parametrize("term", ["道具", "置き場", "物差し", "見立て", "札"])
+def test_naming_caution(term: str) -> None:
+    text = f"{term}を確認する。\n置き場所を確認する。"
+    assert check_agent_doc_tone.term_cautions(pathlib.Path("SKILL.md"), text) == [(1, term)]
+
+
 def test_split_sentences_excludes_non_prose_blocks() -> None:
     """frontmatter・コードブロック・見出し・表・HTMLコメントを文数から除く。"""
     text = (

@@ -3,7 +3,9 @@
 import argparse
 import datetime
 import pathlib
+import shlex
 
+from agent_toolkit._atk import config_repositories, config_settings
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import alerts as _alerts
 from agent_toolkit._atk.wi import branches as _wi_branches
@@ -18,13 +20,57 @@ def _resolve_forge(repo_id: str, forge: str) -> str:
 
 
 def cmd_check_alerts(args: argparse.Namespace, private_notes: pathlib.Path, now: datetime.datetime) -> int:
+    if args.configured_repos:
+        failed = False
+        checked = 0
+        for repo_id, item in config_settings.repository_settings(check_paths=False).items():
+            if not item["process_loop"] or not item.get("path"):
+                continue
+            checked += 1
+            try:
+                location = config_repositories.locate(pathlib.Path(item["path"]))
+            except OSError, ValueError:
+                location = None
+            if location is None or location.repo_id != repo_id:
+                _outcome.report_failure(
+                    f"対象={repo_id} 登録と一致する作業ツリーを確認できません",
+                    next_action="atk config repos listで登録先を確認し、対象を指定して再実行してください",
+                )
+                failed = True
+                continue
+            status = _check_repository(
+                private_notes,
+                now,
+                args.forge,
+                repo_id,
+                location.worktree,
+                config_repositories.branch_settings(item),
+                grouped=True,
+            )
+            if status:
+                failed = True
+        if not checked:
+            _outcome.report_success("巡回対象はありません")
+        return int(failed)
     local_path = _wi_repo.resolve_local_worktree(args.target_repo)
     repo_id = _wi_repo.resolve_repo_id(None, cwd=local_path)
+    return _check_repository(private_notes, now, args.forge, repo_id, local_path, _wi_branches.registry().get(repo_id))
+
+
+def _check_repository(
+    private_notes: pathlib.Path,
+    now: datetime.datetime,
+    forge: str,
+    repo_id: str,
+    local_path: pathlib.Path,
+    settings: config_repositories.BranchSettings | None,
+    *,
+    grouped: bool = False,
+) -> int:
     next_action = (
         "診断に示した対象・ブランチ設定と`gh auth status`（GitLabは`glab auth status`）を確認し、"
-        "`atk wi check-alerts`を再実行してください"
+        f"`atk wi check-alerts --target-repo {shlex.quote(str(local_path))} --forge {forge}`を再実行してください"
     )
-    settings = _wi_branches.registry().get(repo_id)
 
     branches: tuple[str | None, ...] = (None,) if settings is None else settings.branches
     submitted = 0
@@ -34,7 +80,7 @@ def cmd_check_alerts(args: argparse.Namespace, private_notes: pathlib.Path, now:
             private_notes,
             repo_id,
             local_path,
-            forge=args.forge,
+            forge=forge,
             now=now,
             next_action=next_action,
             branch=branch,
@@ -43,13 +89,16 @@ def cmd_check_alerts(args: argparse.Namespace, private_notes: pathlib.Path, now:
         submitted += result.submitted
         failures.extend(result.failures)
     import_failed = False
-    if _resolve_forge(repo_id, args.forge) == "github":
+    import_result = ""
+    if _resolve_forge(repo_id, forge) == "github":
         imported = _github_submission.check_and_submit(private_notes, repo_id, now=now)
         import_failed = imported.failed
+        if grouped and not imported.enabled:
+            import_result = " Issue・PR取込=無効"
         if imported.enabled and not imported.failed:
             _outcome.report_success(f"GitHubのIssueとPRの取込: 対象={repo_id} WI投入={imported.submitted}件")
     scope = repo_id if settings is None else f"{repo_id}（系統: {', '.join(settings.branches)}）"
-    message = f"CI失敗監視: 対象={scope} AWI投入={submitted}件"
+    message = f"CI失敗監視: 対象={scope} AWI投入={submitted}件{import_result}"
     if failures:
         _outcome.report_failure(f"{message} 取得不能={len(failures)}種別", next_action=next_action)
         return 1

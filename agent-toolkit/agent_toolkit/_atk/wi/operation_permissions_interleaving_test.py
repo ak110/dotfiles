@@ -158,7 +158,7 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
         storage = sync.Storage(local_only=True)
         fields = (
             "ユーザーにしか決められない点: 拒否された操作を指定の範囲で許可するか。\n"
-            "エージェントが代われない理由: ホストが操作を拒否し、許可済みの操作では対象を処置できない。\n"
+            "エージェントが代われない理由: [出所: なし] ホストが操作を拒否し、許可済みの操作では対象を処置できない。\n"
             "確かめ方: 不要（認可を尋ねる問いで、環境の状態を確かめずに答えられる）。"
         )
         message = frontmatter.serialize_frontmatter(

@@ -29,9 +29,9 @@
 - `.github/`: GitHub ActionsのワークフローとCIで使う共有アクション
 - `pytools/`: Pythonコマンドラインツール群（`uv tool install`でインストール）
 - `rust/`: Rust製コマンドラインツール群（CIでビルドしGitHub Releaseへ配布）
-- `scripts/`: 開発とCIで使うスクリプトの置き場（prek・Makefile・pyfltr・CIから呼ぶ。エンドユーザー環境では実行しない）
-- `libexec/`: エンドユーザー環境（LinuxとWindows）で他のプログラムから起動される実行ファイルの置き場（`bin/`のランチャー、systemd unit、Claude Codeのhook定義などが起動する）
-- `share/`: エンドユーザー環境の処理が読むデータの置き場（Claude Code・Codexの管理対象設定、ユーザー環境変数など）
+- `scripts/`: 開発とCIで使うスクリプトの保存先（prek・Makefile・pyfltr・CIから呼ぶ。エンドユーザー環境では実行しない）
+- `libexec/`: エンドユーザー環境（LinuxとWindows）で他のプログラムから起動される実行ファイルの保存先（`bin/`のランチャー、systemd unit、Claude Codeのhook定義などが起動する）
+- `share/`: エンドユーザー環境の処理が読むデータの保存先（Claude Code・Codexの管理対象設定、ユーザー環境変数など）
 - テンプレートからリポジトリルートのファイルを参照する場合は`{{ .chezmoi.workingTree }}`を使用
   - 例: `{{ include (joinPath .chezmoi.workingTree "pyproject.toml") }}`
 
@@ -61,7 +61,7 @@
 | 選定・計画検査・レーン統合 | `atk run-script pick-wi-check`、`atk run-script wi-processing-list-check`、`atk lane create`・`atk lane integrate` | 選定原本の生成と検査、計画の形式と対象WIの照合、レーンの作業ツリーの準備・統合・最終化 | 各CLIが選定原本・計画・統合の入力manifestをファイルで受け渡し、統合はGitのffで行う | 選定原本のレーン行、保存済み計画、統合記録 | 選定は`agent_toolkit/_plan/selection.py`、計画の検査は`agent-toolkit/skills/atk-mode/scripts/check_plan_file.py`、計画の保存は`atk wi-processing-lists commit`、統合は`agent_toolkit/_atk/lane.py`・`agent_toolkit/_atk/lane_integration.py` | レーン担当、オーケストレーター、次の選定 | レーンの`integration`記録、保存済み計画 | [design-selection-workflow.md](design-selection-workflow.md)、[design-planning-lane-check.md](design-planning-lane-check.md)、[design-lane-integration.md](design-lane-integration.md) |
 | 配布と稼働反映 | `update-dotfiles`（`libexec/update_dotfiles.py`）と`pytools/post_apply.py` | 配布物の導入と、常駐サービスの再起動・稼働中のバージョンの照合 | `update-dotfiles`が`post_apply.py`を起動し、工程がsystemdのサービスを再起動する。稼働中のバージョンは各サービスの照会（`atk serve`は`/api/runtime-identity`）で読む | 導入した配布物のバージョン、稼働プロセスのバージョン | 導入は`pytools/post_apply.py`の工程、照合は`agent_toolkit/_atk/serve/versions.py` | `atk serve versions` | `update-dotfiles logs`、サービスのjournal | [architecture-post-apply.md](architecture-post-apply.md)、[operations-update.md](operations-update.md)、[operations-services.md](operations-services.md) |
 
-### 元データと写しの区別
+### 元データとコピーの区別
 
 次の組は別の事実であり、片方の値で他方を判定しない。
 表示用の索引、控え、派生値は元データとして扱わない。
@@ -74,7 +74,7 @@
 ### たどり方の例
 
 - 担当のturn終了がスーパーバイザーからオーケストレーターへ届く経路: 担当のturn終了はbackendが`results/`へ保存し、スーパーバイザーの`atk agents wait`（呼出元はスーパーバイザー）が受け取る。
-  スーパーバイザーは`end-<連番>`の項目として`process-loop/supervisor/`へ写してからオーケストレーターへ伝言を送り、本文の受理を確かめて項目を消す（[起こし方の形](design-process-loop-llm-orchestrator.md#起こし方の形)）。
+  スーパーバイザーは`end-<連番>`の項目として`process-loop/supervisor/`へコピーしてからオーケストレーターへ伝言を送り、本文の受理を確かめて項目を消す（[起こし方の形](design-process-loop-llm-orchestrator.md#起こし方の形)）。
   オーケストレーターの画面表示は投影であり、届いたかはスーパーバイザーの記録と配送の結果で確かめる。
 - 割当追加を間に置く統合: 凍結した計画の後に同じレーンへAWIを足すと、選定原本の割当は増えるが、保存済み計画の`related_wis`は変わらない。
   後から足したAWIは新しい一覧に載せる。

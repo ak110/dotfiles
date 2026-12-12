@@ -256,7 +256,7 @@ _USER_COPY_SUBCOMMANDS: frozenset[str] = frozenset({"pretooluse", "posttooluse",
 def _add_user_copy(
     response: dict, payload: object, subcommand: str, generated: list[_common_message_format.GeneratedMessage]
 ) -> bool:
-    """Claude Codeの最上位メインの応答へ、エージェント宛ての通知の写しを`systemMessage`として加える。
+    """Claude Codeの最上位メインの応答へ、エージェント宛ての通知のコピーを`systemMessage`として加える。  pyfltr: allow-comment
 
     PreToolUseの警告とUserPromptSubmitの通知は画面に出ず、拒否の理由も先頭の1行しか出ないため、
     ユーザーはエージェントが何を指摘されたかを読めない。エージェント宛ての欄の内容と配送は変えない。
@@ -343,7 +343,7 @@ def _invoke_module(
         raw = json.dumps(response, ensure_ascii=False)
     changed = False
     if response is not None:
-        # 写しは画面向けの補助である。組み立ての失敗で、エージェント宛ての通知と拒否の配送を失わない。
+        # pyfltr: allow-comment コピーは画面向けの補助である。組み立ての失敗で、エージェント宛ての通知と拒否の配送を失わない。
         with contextlib.suppress(Exception):
             changed = _add_user_copy(response, payload, argv[0], generated)
         codex_bounded = _bound_pretooluse_context(response, payload, argv[0], generated)

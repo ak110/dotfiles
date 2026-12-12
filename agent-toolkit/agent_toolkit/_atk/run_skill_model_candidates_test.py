@@ -91,7 +91,7 @@ def test_all_candidates_unresolvable_fails_preflight_with_each_reason(
     assert code == 2
     assert outcome.FAILURE_PREFIX in err
     assert _NO_SOL_REASON in err and "reasoning effort max" in err
-    assert "atk config set orchestrate_model <候補列>" in err
+    assert "atk config usage" in err and "atk config set" not in err
     assert not _records(engine_env, "session")
     (log_path,) = _log_files(engine_env)
     log = log_path.read_text(encoding="utf-8")
@@ -133,7 +133,7 @@ def test_shared_row_key_added_by_newer_version_does_not_fail_preflight(
     set_orchestrate_environment(monkeypatch, "claude:opus[1m]/medium")
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL")
     notes = engine_env.repo.parent / "notes"
-    table = {"codex:a": {"codex_usage_limit_wait": "always", "codex_future_guard": "true"}}
+    table = {"codex:a": {"codex_credits_permitted": "true", "codex_future_guard": "true"}}
     settings = {"orchestrate_model": "claude:opus[1m]/medium", "account_settings": json.dumps(table)}
     (notes / "atk-config.json").write_text(json.dumps(settings) + "\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(notes), "add", "atk-config.json"], check=True)

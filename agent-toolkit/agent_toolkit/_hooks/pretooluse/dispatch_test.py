@@ -104,31 +104,31 @@ def test_repository_protection_denial_guidance_depends_on_tool(monkeypatch: pyte
     ("command", "protected"),
     [
         ("atk config temporary set orchestrate_model codex:sol/medium", True),
-        ("atk config temporary set codex_fast_mode auto", True),
+        ("atk config temporary set claude_code_mode false", True),
         ("atk config temporary clear", True),
-        ("atk config set review_model codex:sol", True),
+        ("atk config set review_model codex:sol", False),
         ("atk config set claude_payg_weekly_budget_usd 10", True),
-        ("atk config set claude_worker_quota_guard false", True),
-        ("atk config set claude_worker_quota_margin_percent 50", True),
-        ("atk config set --account current claude_worker_quota_guard false", True),
-        ("atk config set claude_worker_quota_guard false --account current", True),
-        ("atk config set --account current claude_worker_quota_margin_percent 50", True),
-        ("atk config set --account current claude_worker_quota_guard --clear", True),
-        ('atk config set account_settings \'{"claude:a": {"claude_worker_quota_guard": "false"}}\'', True),
-        ("atk config get --account current claude_worker_quota_guard", False),
-        ("atk config set --account current codex_fast_mode true", False),
+        ("atk config set claude_subscription_permitted false", True),
+        ("atk config set claude_credits_permitted true", True),
+        ("atk config set --account current claude_subscription_permitted false", True),
+        ("atk config set claude_subscription_permitted false --account current", True),
+        ("atk config set --account current claude_credits_permitted true", True),
+        ("atk config set --account current claude_subscription_permitted --clear", True),
+        ('atk config set account_settings \'{"claude:a": {"claude_subscription_permitted": "false"}}\'', True),
+        ("atk config get --account current claude_subscription_permitted", False),
+        ("atk config set --account current codex_auto_reset true", False),
         ("atk config set claude_code_mode false", True),
         ("cat <<EOF\n$(atk config set codex_payg_weekly_budget_usd 10)\nEOF", True),
         ('cat <<EOF\n$(printf %s "$(atk config set claude_payg_weekly_budget_usd 10)")\nEOF', True),
         ("cat <<'EOF'\n$(atk config set codex_payg_weekly_budget_usd 10)\nEOF", False),
-        ("cat <<EOF\n$(atk config set codex_fast_mode auto)\nEOF", False),
-        ("atk config engine-order codex-primary", True),
+        ("cat <<EOF\n$(atk config set session_review_auto_start false)\nEOF", False),
+        ("atk config engine-order codex-primary", False),
         ("atk config engine-order --list", False),
         ("atk config engine-order show", False),
         ("atk config show", False),
-        ("atk config set codex_fast_mode auto", False),
+        ("atk config set session_review_auto_start false", False),
         ('atk config update <<\'JSON\'\n{"action":"temporary-clear"}\nJSON', True),
-        ('atk config update <<\'JSON\'\n{"action":"set","key":"codex_fast_mode","value":"auto"}\nJSON', False),
+        ('atk config update <<\'JSON\'\n{"action":"set","key":"session_review_auto_start","value":"false"}\nJSON', False),
         ("atk config update < request.json", True),
         ("cat request.json | atk config update", True),
         ('atk config update <<JSON\n{"action":"set","key":"$KEY","value":"auto"}\nJSON', True),
@@ -151,11 +151,11 @@ def test_model_setting_command_uses_host_permission(command, protected, is_codex
 @pytest.mark.parametrize(("is_codex", "approve", "writes"), [(False, True, True), (False, False, False), (True, True, False)])
 def test_host_decision_controls_actual_local_model_save(tmp_path, monkeypatch, capsys, is_codex, approve, writes):
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "missing"))
-    setting = "claude:opus[1m]/medium"
+    setting = "false"
     payload = {
         "session_id": "permission-test",
         "tool_name": "Bash",
-        "tool_input": {"command": f"atk config set review_model {setting}"},
+        "tool_input": {"command": f"atk config set claude_code_mode {setting}"},
         **({"turn_id": "codex-turn"} if is_codex else {}),
     }
     assert pretooluse.main(json.dumps(payload)) == 0
@@ -163,10 +163,10 @@ def test_host_decision_controls_actual_local_model_save(tmp_path, monkeypatch, c
     assert permission == ("deny" if is_codex else "ask")
     if permission == "ask" and approve:
         with pytest.raises(SystemExit) as result:
-            atk.main(["config", "set", "review_model", setting], home=tmp_path)
+            atk.main(["config", "set", "claude_code_mode", setting], home=tmp_path)
         assert result.value.code == 0
     with pytest.raises(SystemExit) as result:
-        atk.main(["config", "get", "review_model"], home=tmp_path)
+        atk.main(["config", "get", "claude_code_mode"], home=tmp_path)
     assert result.value.code == 0
     assert (capsys.readouterr().out.splitlines()[-1] == setting) is writes
 

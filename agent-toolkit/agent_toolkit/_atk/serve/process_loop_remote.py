@@ -17,7 +17,7 @@ import shutil
 import typing
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 
-from agent_toolkit._atk.loop import orchestrator_identity, state_file
+from agent_toolkit._atk.loop import orchestrator_identity, report_history, state_file
 lazy from agent_toolkit._atk.serve import process_loop_transcript, sessions_remote
 lazy from agent_toolkit._atk.serve.sessions_models import SessionsContext
 lazy from agent_toolkit._common import host_homes
@@ -26,7 +26,8 @@ lazy from agent_toolkit._common.process_tree import run_with_timeout
 RUNNING = "process-loop-running"
 STATUS = "process-loop-status"
 TRANSCRIPT = "process-loop-transcript"
-OPS = frozenset({RUNNING, STATUS, TRANSCRIPT})
+REPORTS = "process-loop-reports"
+OPS = frozenset({RUNNING, STATUS, TRANSCRIPT, REPORTS})
 _NONE = "-"
 logger = logging.getLogger(__name__)
 STATUS_SECONDS = 50.0
@@ -98,7 +99,7 @@ def cli_args(op: str, argv: Sequence[str]) -> dict[str, typing.Any]:
         return {"at": int(argv[0]), "previous": None if argv[1] == _NONE else int(argv[1])}
     if op == TRANSCRIPT and len(argv) == 2:
         return {"before": None if argv[0] == _NONE else argv[0], "limit": int(argv[1])}
-    if op == RUNNING and not argv:
+    if op in (RUNNING, REPORTS) and not argv:
         return {}
     raise ValueError(f"{op}の引数が不正: {list(argv)}")
 
@@ -106,6 +107,8 @@ def cli_args(op: str, argv: Sequence[str]) -> dict[str, typing.Any]:
 def payload(op: str, args: Mapping[str, typing.Any], directory: pathlib.Path | None = None) -> dict[str, typing.Any]:
     """ヘルパーのホストのスーパーバイザーについて、`op`の応答を返す。  pyfltr: allow-comment"""
     root = orchestrator_identity.supervisor_directory() if directory is None else directory
+    if op == REPORTS:
+        return {"reports": report_history.read(root)}
     if op == RUNNING:
         return {"running": state_file.is_running(root)}
     if op == STATUS:

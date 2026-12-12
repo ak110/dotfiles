@@ -407,7 +407,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
     def _settle_when_resume_ends(
         self, session_id: str, delivery_id: str, attempt: str, pending: PendingResume, ticket: int
     ) -> None:
-        """呼び出し元が去った追送の配送台帳を、残った再開で要求の扱いが決まった時に確定する。  pyfltr: allow-comment"""
+        """呼び出し元が去った追送の配送管理表を、残った再開で要求の扱いが決まった時に確定する。  pyfltr: allow-comment"""
 
         def settle(outcome: TicketOutcome) -> None:
             session = self.sessions.get(session_id)
@@ -428,8 +428,8 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                 self._deliveries().settle(session_id, delivery_id, delivery, attempt=attempt, stage=stage, reason=reason)
             except (OSError, TimeoutError, ValueError) as error:
                 _LOG.warning(
-                    "呼び出し元が去った追送の配送台帳を確定できませんでした: session_id=%s error=%s。"
-                    "台帳は予約のまま残り、同じ配送IDの再送は結果不明として止まる",
+                    "呼び出し元が去った追送の配送管理表を確定できませんでした: session_id=%s error=%s。"
+                    "管理表は予約のまま残り、同じ配送IDの再送は結果不明として止まる",
                     session_id,
                     error,
                 )
@@ -479,6 +479,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         previous_head = (expected.get("engine"), expected.get("model"), expected.get("effort"))
         quota = current.preferred_codex_quota if reason == "usage_limit" and previous_head[0] == "codex" else None
         # 起動側の先頭と現在の役割の先頭が違う場合も、応答の実観測を要する。 pyfltr: allow-comment
+        codex_fallback = current.model_type == "orchestrate" and current.launch_kind == "delegate" and current.engine == "codex"
         match_previous_head = reason != "preferred"
         observations = (
             []
@@ -489,7 +490,10 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                 if candidate.session_id != current.session_id
                 and candidate.cwd == current.cwd
                 and candidate.launch_kind == current.launch_kind
-                and ((candidate.engine, candidate.model, candidate.effort) == previous_head) == match_previous_head
+                and (
+                    (codex_fallback and candidate.engine != "codex")
+                    or ((candidate.engine, candidate.model, candidate.effort) == previous_head) == match_previous_head
+                )
                 and candidate.model_output_observed
                 and candidate.error is None
                 and candidate.api_error is None
@@ -505,10 +509,16 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
         if not observed and quota is None:
             return False
         with contextlib.suppress(ActionableError):
-            _, excluded, preferred = await self._resolve_start_candidates(
+            candidates, excluded, preferred = await self._resolve_start_candidates(
                 role,
                 launch_kind=current.launch_kind,
             )
+            if (
+                codex_fallback
+                and role == "orchestrate"
+                and any(item[0] != "codex" and item in observed and item not in excluded for item in candidates)
+            ):
+                return True
             if preferred in excluded:
                 return False
             if preferred in observed:

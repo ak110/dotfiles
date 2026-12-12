@@ -54,7 +54,13 @@ def _partial_repetitions(item: _CollectedRecord) -> list[dict[str, Any]]:
             extractor = _codex_text_blocks if item.runtime == "codex" else _text_blocks
             for text in extractor(message.get("content")):
                 events.append({"text": text, "line": record.line, "kind": "message"})
+    # 行番号順なので、重複しうる位置は同じ行の中に限られる。過去の全行との比較を避ける。  pyfltr: allow-comment
+    seen: set[tuple[str, str, int, int]] = set()
+    previous_line = None
     for event in sorted(events, key=lambda event: event["line"]):
+        if event["line"] != previous_line:
+            seen.clear()
+            previous_line = event["line"]
         text = event["text"]
         try:
             value = json.loads(text)
@@ -63,15 +69,17 @@ def _partial_repetitions(item: _CollectedRecord) -> list[dict[str, Any]]:
         for body_number, body in enumerate(_string_values(value), 1):
             body = re.sub(r"^\s*```[^\n]*$", "", body, flags=re.MULTILINE)
             for unit_number, unit in enumerate(requirement_units.requirement_units(body.splitlines()), 1):
+                key = (unit, event["kind"], body_number, unit_number)
+                if key in seen:
+                    continue
+                seen.add(key)
                 row = {
                     "location": f"{item.record_id}:{event['line']}",
                     "component": event["kind"],
                     "body": body_number,
                     "unit": unit_number,
                 }
-                locations = units.setdefault(unit, [])
-                if row not in locations:
-                    locations.append(row)
+                units.setdefault(unit, []).append(row)
     return [
         {"excerpt": unit[:120], "characters": len(unit), "locations": locations, "count": len(locations)}
         for unit, locations in units.items()

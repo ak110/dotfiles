@@ -1,5 +1,6 @@
 import datetime
 import pathlib
+import shlex
 from collections.abc import Callable
 
 import pytest
@@ -165,3 +166,76 @@ def test_import_refreshes_and_publishes_shared_queue(monkeypatch: pytest.MonkeyP
     assert alerts.existing_github_sources(other, repo_id, entry_type="awi") == {existing_url}
     assert alerts.existing_github_sources(other, repo_id, entry_type="uwi") == {proposal_url}
     assert len(list(entries.iter_entry_paths(other))) == 2
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_configured_alerts_continue_after_a_failed_repository(monkeypatch, tmp_path, capsys):
+    repo, _ = _prepare_alert_cli(monkeypatch, tmp_path)
+    other = git_repository.init_repository(tmp_path / "other", origin="https://github.com/owner/other.git")
+    settings = {
+        "github.com/owner/repo": {
+            "process_loop": True,
+            "path": str(repo),
+            "branches": ["release", "main"],
+            "default_branch": "main",
+        },
+        "github.com/owner/mismatch": {"process_loop": True, "path": str(repo)},
+        "github.com/owner/off": {"process_loop": False, "path": str(repo)},
+        "github.com/owner/remote": {"process_loop": True},
+        "github.com/owner/other": {"process_loop": True, "path": str(other)},
+    }
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: settings)
+    calls = []
+
+    def check(_notes, repo_id, _local, *, branch, include_repository_alerts, **_kwargs):
+        calls.append((repo_id, branch, include_repository_alerts))
+        return alerts.AlertCheckResult(0, ("CI",) if branch == "release" else ())
+
+    monkeypatch.setattr(alerts, "check_and_submit_alerts", check)
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "check-alerts", "--configured-repos"])
+    assert result.value.code == 1
+    assert calls == [
+        ("github.com/owner/repo", "release", False),
+        ("github.com/owner/repo", "main", True),
+        ("github.com/owner/other", None, True),
+    ]
+    output = capsys.readouterr()
+    assert "github.com/owner/repo" in output.err and "github.com/owner/mismatch" in output.err
+    assert "github.com/owner/other" in output.out and "Issue・PR取込=無効" in output.out
+    assert "github.com/owner/off" not in output.err and "github.com/owner/remote" not in output.err
+    retry = f"atk wi check-alerts --target-repo {shlex.quote(str(repo))} --forge auto"
+    assert retry in output.err
+    with pytest.raises(SystemExit) as retried:
+        atk.main(shlex.split(retry)[1:])
+    assert retried.value.code == 1
+    assert calls[3:] == calls[:2]
+    assert retry in capsys.readouterr().err
+    assert _invoke_alert_cli(repo, "--configured-repos") == 2
+    assert len(calls) == 5
+
+
+@pytest.mark.usefixtures("leaf_git_commands")
+def test_configured_alerts_import_enabled_issues_once_across_branches(monkeypatch, tmp_path, capsys):
+    repo, notes = _prepare_alert_cli(monkeypatch, tmp_path, mock_notes=False)
+    _init_notes_with_origin(notes, tmp_path / "notes.git")
+    repo_id = "github.com/owner/repo"
+    settings = {
+        repo_id: {
+            "process_loop": True,
+            "path": str(repo),
+            "branches": ["release", "main"],
+            "default_branch": "main",
+            "github_issues": True,
+        }
+    }
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_kwargs: settings)
+    issue = {"state": "open", "number": 7, "html_url": f"https://{repo_id}/issues/7", "user": {"login": "owner"}}
+    calls = []
+    _forge_responses(monkeypatch, _github_response(repo_id, issues=[[issue]]), calls)
+    with pytest.raises(SystemExit) as result:
+        atk.main(["wi", "check-alerts", "--configured-repos"])
+    assert result.value.code == 0
+    assert sum("issues?state=open" in " ".join(command) for command in calls) == 1
+    assert alerts.existing_github_sources(notes, repo_id, entry_type="awi") == {issue["html_url"]}
+    assert "WI投入=1件" in capsys.readouterr().out

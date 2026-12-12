@@ -119,7 +119,7 @@ def _locked_ledger() -> Generator[_FailureLedger]:
 
 
 def _failure_ledger(candidates: list[dict[str, Any]], session_id: str, now: datetime.datetime) -> tuple[dict[str, int], int]:
-    """既存の判定・期限を各対象に適用し、batchでは台帳の読込と原子的な保存を1回にまとめる。  pyfltr: allow-comment"""
+    """既存の判定・期限を各対象に適用し、batchでは管理表の読込と原子的な保存を1回にまとめる。  pyfltr: allow-comment"""
     if (ledger := _active_ledger.get()) is not None:
         return ledger.record(candidates, session_id, now)
     try:
@@ -132,7 +132,7 @@ def _failure_ledger(candidates: list[dict[str, Any]], session_id: str, now: date
 
 
 def _rejudge_failure_record(item: dict[str, Any]) -> dict[str, Any] | None:
-    """台帳の1記録を現在の判定で判定し直し、数える記録を返す。現在の判定が除く記録は`None`を返す。
+    """管理表の1記録を現在の判定で判定し直し、数える記録を返す。現在の判定が除く記録は`None`を返す。  pyfltr: allow-comment
 
     記録時の判定の結論だけを保持すると、除外規則を後から広げても30日の期限まで反復の計数に残るため、
     判定に使う欄を保持する記録は抽出と同じ関数で判定し直す。形式が不正な記録は`ValueError`を送出する。

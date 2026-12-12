@@ -51,10 +51,11 @@ from agent_toolkit._atk.wi.constants import (
 from agent_toolkit._atk.wi.repo import resolve_add_target, resolve_head_commit, resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import body_match as _body_match
+from agent_toolkit._common import markdown_headings, session_review, skill_modes, weekly_work
 from agent_toolkit._common import private_notes as _private_notes
-from agent_toolkit._common import session_review, skill_modes, weekly_work
 from agent_toolkit._common import uwi_watch as _uwi_watch
 from agent_toolkit._plan import owner_records as _owner_records
+from agent_toolkit._plan.structure import REQUEST_H2_CAUSE
 
 _WEEKLY_SLOT = weekly_work.SLOT_PATTERN
 _AUTO_REPORT_MARK_DETAIL = "run_skill_report_auto"
@@ -252,6 +253,9 @@ def read_saved_entry_details(path: pathlib.Path, *, expected_body: str) -> dict[
         )
     return {
         "target_repo": data.get("target_repo"),
+        "missing_analysis": data.get("type") == WI_TYPE_AWI
+        and not _frontmatter.has_merge_branch(data)
+        and REQUEST_H2_CAUSE not in dict(markdown_headings.h2_section_bodies(_body)),
         **({_wi_branches.KEY: data[_wi_branches.KEY]} if _wi_branches.KEY in data else {}),
         "target_commit": data.get("target_commit"),
         "depends_on": depends_on,
@@ -312,7 +316,7 @@ def missing_dependency_warnings(
 
 
 def resolve_submitter_session() -> str | None:
-    """UWIを投入したセッションの識別子を環境から解決する。
+    """WIを投入したセッションの識別子を環境から解決する。  pyfltr: allow-comment
 
     委譲先は委譲元のセッションを返すため、委譲先が投入したUWIも委譲元のセッションへ通知される。
     解決できない場合と、会話へ対応しないプロセス専用の識別子だった場合は`None`を返す。

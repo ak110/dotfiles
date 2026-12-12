@@ -169,7 +169,7 @@ class _Server:
         items = params.get("input")
         if isinstance(items, list) and items and isinstance(items[0], dict):
             text = str(items[0].get("text", ""))
-        # 初回依頼の返却書式の雛形を結果へ写すと、契約違反の再提出が起きるため除く。 pyfltr: allow-comment
+        # 初回依頼の返却書式の雛形を結果へコピーすると、契約違反の再提出が起きるため除く。 pyfltr: allow-comment
         text = text.replace("\n\n" + result_contract.INITIAL_FREEFORM_RESULT_GUIDANCE, "")
         self.record({"event": "turn/start", "thread": thread_id, "turn": turn_id, "text": text})
         started: dict[str, object] = {"method": "turn/started", "params": {"threadId": thread_id, "turn": {"id": turn_id}}}

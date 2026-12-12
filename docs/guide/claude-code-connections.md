@@ -19,7 +19,7 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 | `payg` | 従量課金API | Claudeは対象端末の`claude_payg_env`、Codexは`config.toml`のprovider定義 |
 
 関連する設定キーは次のとおり。
-従量課金の上限とprovider ID・認証情報は端末ごとに契約が異なるため、private-notes同期環境でも共有せず端末ごとに保存する（利用上限の待機方針は共有する）。
+従量課金の上限とprovider ID・認証情報は端末ごとに契約が異なるため、private-notes同期環境でも共有せず端末ごとに保存する。
 
 | キー | 内容 | 初期値 |
 | --- | --- | --- |
@@ -28,18 +28,38 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 | `claude_credits_env`・`claude_payg_env` | Claudeの有限クレジット・従量課金APIの環境変数（`KEY=VALUE`） | 空 |
 | `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金APIの週次上限（USD。`0`で禁止、数値で上限、`unlimited`で無制限） | `0` |
 
-### 役割ごとの接続順（固定）
+### 役割ごとの接続順
 
-接続の使用順は役割ごとに固定されており、ユーザーは並べ替えられない（認証未設定の種別は自動で候補から外れる）。
+接続の使用順は役割ごとに既定の順があり、ユーザーは並べ替えられない（認証未設定の種別は自動で候補から外れる）。
+例外として、許可を変えていない最新の期間配分の判断が支払い区分を選んでいれば、サブスクリプションとクレジットの順を判断に合わせる。
 
-- 委譲先と`orchestrate_model`: 1巡目で全モデル候補のサブスクリプション（Claude・Codexの委譲先は`credits`→`subscription`、agyは自身の認証）を試し、どの候補も起動できないときだけ2巡目で予算内の`payg`を使う
+- 判断が選んだ区分を、判断に書かれた順に先に試す
+- 判断が選ばなかった区分は削らず、既定の順のまま後ろで試す（例: 既定が`credits`→`subscription`で判断がサブスクリプションだけを選べば`subscription`→`credits`）
+- 判断がどちらの区分も選ばなければ、既定の順のまま使う
+- 締切などの理由で工程の第一候補が`payg`なら、同じアカウント・モデル・effortの許可された接続を週予算内で先に試す
+
+既定の順は次のとおり。
+
+- 委譲先と`orchestrate`工程: 1巡目で全モデル候補のサブスクリプション（Claude・Codexの委譲先は`credits`→`subscription`、agyは自身の認証）を試し、どの候補も起動できないときだけ2巡目で予算内の`payg`を使う。
+  process-loopのオーケストレーターを自動で選ぶときは、各巡でCodexの候補を最後に試す
 - Claudeのオーケストレーター（`atk run-skill`のClaude起動を含む）: サブスクリプションを優先する。
   次の安全な作業区切りまでに枯渇する見込みがあるか上限に達しており、週予算が残るときだけ`payg`を優先する（`claude` CLI起動のため[APIクレジット](https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers)は対象外。Claudeで`credits`を自動利用するのはAgent SDKで起動する`agents_server`の委譲先のみ）
 - Codexのオーケストレーター: クレジットは自動では使わず、従量課金の週予算が無制限、残額が半分以上、またはサブスクリプション週間枠の使用率が90%以上のとき、`payg`を優先する
 
 従量課金は、該当製品の週次上限へ正の数値または`unlimited`を設定した端末だけで使い、今週（月曜0:00 JST起点）の推定使用額が上限に達すると新規起動とフォールバックを抑止する。
 
-- エンジンごとのAPI接続キーが空の場合: Claudeは`claude_credits_env`・`claude_payg_env`、Codexは`codex_credits_provider`・`codex_payg_provider`がいずれも空なら、親の環境変数と通常の認証をそのまま使い接続切替を行わない
+- 専用のAPI接続を登録していない場合も、サブスクリプションの利用許可と枯渇後の支払い先を確認する。
+  Codexでは未登録の既定providerに切り替えず、サブスクリプションに`openai`を指定する。
+  枯渇時に停止するか、許可済みの区分だけに移ると確認できなければ、その接続を使わない。
+  起動できる候補がないときは`atk config usage --refresh`で再取得し、確認できなければ許可済みの別の接続を使う。
+  残高が0でも、補充後に消費する可能性があるため停止の証拠にはならない
+- アカウント別設定`<engine>_subscription_permitted`・`<engine>_credits_permitted`を`false`にした区分は、新規起動・再開の候補から除く（初期値`inherit`は移行時に利用できた区分だけを使う。`payg`は週予算で決まる）。
+  `inherit`のクレジットは、移行時にそのアカウントで専用の接続を設定済みだった場合だけ使う。
+  移行後にクレジットの接続を設定しても、認証の設定だけでは使われないため、使うときはそのアカウントの`<engine>_credits_permitted`を`true`にする（変更方法は[アカウント別設定の変更方法](claude-code-models.md#アカウント別設定の変更方法)）。
+  許可や利用状況の観測の記録を読めない場合は起動を止める。
+  接続を設定していない端末でも、サブスクリプションの許可を外すと起動を止める
+- モデルを単発で指定した場合はその候補を優先する。
+  指定がなければ期間配分、判断がない工程では移行時の初回候補を使う
 - 接続を設定しているのに使える接続が1つもない場合は、原因と設定方法を表示して起動を止める
 - 認証を設定したのに読めない、または必須変数が欠けている場合は、キー名と修正方法を表示して候補から除く
 - CodexでAPIキーログインしている場合は`subscription`対象外となるため、`codex_payg_provider`へ`openai`を設定する
@@ -47,9 +67,10 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 ### 切替とフォールバックの挙動
 
 - 実行中の切替: 委譲先は`subscription`の利用上限、`credits`の残高不足、`payg`の不受理で同じ会話のまま次の接続へ移る。
-  ただし、待たない利用上限で拒否されたときに別モデル候補が1巡目（サブスクリプション等）で起動できるなら、`payg`へ移らず別モデルへの引き継ぎを案内する。
-  解除待機設定（`claude_usage_limit_wait`・`codex_usage_limit_wait`）の対象上限では移らずに待機する
-- 設定変更後の引き継ぎ: 工程別モデル設定を変えた後に旧モデルの委譲先が利用上限で拒否された場合は、変更後設定での新しい会話への引き継ぎを案内する（[引き継ぎ起動の設計](../development/design-agents-runtime-handoff-resume.md)）
+  Claudeの週次・5時間の上限では、同じClaudeの許可済みの別接続がなければ解除まで待つ。
+  Codexは[利用枠とリセット設定](claude-code-models.md#利用枠とリセット設定)の待機方針に従う
+- 明示したモデルへの切替は[新しい会話への引き継ぎ](../development/design-agents-runtime-handoff-resume.md)を使う。
+  期間配分の更新だけでは実行中の会話を中断しない
 - `credits`残高不足の扱い: 観測から1時間は、新しい委譲先で`credits`を優先順の最後へ回す
 - 継続会話の保持: 継続・再開する会話は原則として選んだ接続を使い続ける（認証削除や予算到達で外れた種別は先頭の使える接続へ移る）。
   利用上限で移ったClaude委譲先は解除予定時刻後の最初の継続で`subscription`へ戻るが、Codex会話は移った接続を使い続け新しい会話だけ先頭から評価する
@@ -88,16 +109,15 @@ ANTHROPIC_API_KEY=YOUR_API_KEY
 
 ## 緊急時だけ従量課金を許可する
 
-通常は製品ごとの週次上限を`0`（または仕事環境の上限額）に保ち、緊急時だけ一時指定で上限と待機設定を緩める。
+通常は製品ごとの週次上限を`0`（または仕事環境の上限額）に保ち、緊急時だけ一時指定で上限を緩める。
 
 ```sh
 atk config temporary set claude_payg_weekly_budget_usd unlimited
 atk config temporary set codex_payg_weekly_budget_usd unlimited
-atk config temporary set claude_usage_limit_wait never
-atk config temporary set codex_usage_limit_wait never
 atk config temporary show
 ```
 
+上限で待つか従量課金へ移るかは期間配分の上限の方針が決める（以前の`claude_usage_limit_wait`・`codex_usage_limit_wait`の一時指定は廃止し、終了コード2で拒否する）。
 `atk config temporary clear`で解除すると通常設定へ戻る。
 設定変更だけで実行中CLIの接続は変わらず次の継続境界から適用され、モデルの一時指定だけでは従量課金やreset消費を許可しない。
 仕事の社内プロキシ実値や認証情報はリポジトリへ保存しない。

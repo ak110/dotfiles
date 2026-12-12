@@ -1,5 +1,5 @@
 ---
-verified-digest: 12a668fa7a37422aa548b47b0fdc32a36cf2a34727bb600306d97d335b1b3014
+verified-digest: 4d68aa43d9f09ae82be80e1536cbd8a7f5efdbe8d9370429c098390cb069b5ef
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -25,7 +25,7 @@ verifies:
 実際の`lane_create.create`・`lane_integration.integrate`・`lane_cleanup.cleanup`と実Gitで、2つの主体の手順の順序をすべて列挙して性質を確かめる。
 スレッドの停止・再開と順序の列挙は`pytilpack.modelcheck.ThreadExplorer`が担う。
 検証の作り方と追従の一般の手順は`agent-basics:formal-verification`にある。
-重要経路の台帳`scripts/golden_paths.json`の`process-loop-lanes`がこのスキルを`formal_verification`に持つ。
+重要経路の一覧`scripts/golden_paths.json`の`process-loop-lanes`がこのスキルを`formal_verification`に持つ。
 
 ## 実行
 

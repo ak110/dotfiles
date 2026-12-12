@@ -13,7 +13,7 @@ from agent_toolkit._atk.loop import service as loop_service
 from agent_toolkit._atk.serve import settings_routes, shell_routes, ssh_transport
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common import network_retry
+from agent_toolkit._common import network_retry, usage_settings
 
 
 @pytest.fixture(autouse=True)
@@ -113,7 +113,7 @@ async def test_remote_save_timeout_only_instructs_to_read_the_current_value(monk
         if command[-1] == "uname -s":
             return subprocess.CompletedProcess(command, 1 if windows else 0, b"Linux\n", b"")
         if command[-1] == "atk config snapshot" or windows and b"'snapshot'" in kwargs["input"]:
-            return subprocess.CompletedProcess(command, 0, b'{"settings":{"execute_model":{}}}', b"")
+            return subprocess.CompletedProcess(command, 0, b'{"settings":{"claude_code_mode":{}}}', b"")
         writes.append(command)
         if disconnect:
             return subprocess.CompletedProcess(command, 255, b"", b"Connection reset by peer")
@@ -128,7 +128,7 @@ async def test_remote_save_timeout_only_instructs_to_read_the_current_value(monk
     settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
 
     response = await app.test_client().post(
-        "/api/settings?host=host", json={"action": "set", "key": "execute_model", "value": "claude:opus"}
+        "/api/settings?host=host", json={"action": "set", "key": "claude_code_mode", "value": "false"}
     )
     assert len(writes) == 1
     assert response.status_code == 400
@@ -158,8 +158,7 @@ def test_ssh_probe_connection_failure_does_not_try_unelevated(monkeypatch, save)
 @pytest.mark.parametrize(
     ("payload", "shared"),
     [
-        ({"action": "engine-order", "engine_order": "codex-near-primary"}, True),
-        ({"action": "set", "key": "execute_model", "value": "claude:opus"}, True),
+        ({"action": "set", "key": "claude_code_mode", "value": "false"}, True),
         ({"action": "set", "key": "serve_port", "value": "25000"}, False),
         ({"action": "temporary-clear"}, False),
     ],
@@ -173,7 +172,7 @@ def test_remote_settings_limit_covers_shared_git_update_without_extending_reads(
         duration = int(command[2]) if windows else kwargs["timeout"]
         calls.append(duration)
         if len(calls) == 1:
-            return subprocess.CompletedProcess(command, 0, b'{"settings":{"execute_model":{},"serve_port":{}}}', b"")
+            return subprocess.CompletedProcess(command, 0, b'{"settings":{"claude_code_mode":{},"serve_port":{}}}', b"")
         return subprocess.CompletedProcess(command, 0, b"", b"")
 
     monkeypatch.setattr(settings_routes, "run_with_timeout", run)
@@ -355,54 +354,6 @@ async def test_remote_read_failure_reason_is_returned_for_the_host_row(monkeypat
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("success", [False, True])
-async def test_remote_catalog_is_refreshed_without_delaying_settings_and_only_once(monkeypatch, success):
-    host = "current"
-    endpoint = f"/api/settings?host={host}"
-    release = threading.Event()
-    started = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    fetches = []
-    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (host,))
-
-    def runner(target, operation, payload):
-        assert (target, operation, payload) == (host, "atk config snapshot --read-only --observe-model-catalog", None)
-        fetches.append(target)
-        loop.call_soon_threadsafe(started.set)
-        assert release.wait(5)
-        return subprocess.CompletedProcess([], 0 if success else 1, b'{"model_candidates":{"agy":["remote-model"]}}', b"")
-
-    def snapshot(target, *, read_only=False):
-        assert target == host and read_only
-        return {"settings": {"serve_host": {}}, "model_candidates": {}, "model_candidate_engines": ["agy"]}, runner
-
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
-    app = quart.Quart(__name__)
-    shell_routes.register_error_handlers(app)
-    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
-    await app.startup()
-    try:
-        client = app.test_client()
-        try:
-            async with asyncio.timeout(3):
-                assert (await client.get(endpoint)).status_code == 200
-                await started.wait()
-                background_task = next(iter(app.background_tasks))
-                repeated = await (await client.get(endpoint)).get_json()
-                assert repeated["model_candidates"] == {}
-                assert fetches == [host]
-        finally:
-            release.set()
-        await background_task
-        current = await (await client.get(endpoint + "&background=1")).get_json()
-        assert current["model_candidates"] == ({"agy": ["remote-model"]} if success else {})
-        assert "serve_host" in current["settings"]
-        assert fetches == [host]
-    finally:
-        await app.shutdown()
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("windows", "phase"),
     [
@@ -510,3 +461,62 @@ def test_run_remote_atk_writes_unelevated_on_windows(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(settings_routes, "_ssh_unelevated", unelevated)
     assert settings_routes.run_remote_atk("host", "atk wi list --count", timeout=180).returncode == 0
     assert calls[-1] == (expected, "host", "atk wi list --count", 180)
+
+
+@pytest.mark.parametrize("version", ["legacy", "snapshot", "current"])
+def test_remote_temporary_remove_never_becomes_clear_all(monkeypatch, tmp_path, version):
+    key = "claude_code_mode"
+    other = "codex_payg_weekly_budget_usd"
+    deadline = "2099-03-04T12:00:03+09:00"
+    usage = settings_routes.config_screen.config_usage
+    monkeypatch.setattr(usage_settings.state_paths, "state_dir", lambda: tmp_path)
+    usage.update_temporary(key, "true", deadline)
+    usage.update_temporary(other, "5", deadline)
+    snapshot = {"legacy": version == "legacy", "settings": {key: {"read_only": False}}}
+    if version == "current":
+        snapshot["temporary"] = {"individual": True}
+
+    def run(host, operation, payload):
+        assert host == "sample" and operation == "atk config update"
+        assert payload["action"] in {"temporary-value", "temporary-remove"}
+        settings_routes.config_screen.update_settings(payload)
+        return subprocess.CompletedProcess(operation, 0)
+
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", lambda _host: (snapshot, run))
+    edit = {"action": "temporary-value", "key": key, "value": "false"}
+    remove = {"action": "temporary-remove", "key": key}
+    if version != "current":
+        for action in (edit, remove):
+            with pytest.raises(ValueError, match="SSH先のatkを更新"):
+                settings_routes._remote_update("sample", action)  # noqa: SLF001  # pylint: disable=protected-access
+        assert usage.temporary_settings() == {key: "true", other: "5"}
+    else:
+        settings_routes._remote_update("sample", edit)  # noqa: SLF001  # pylint: disable=protected-access
+        assert usage.temporary_settings() == {key: "false", other: "5"}
+        settings_routes._remote_update("sample", remove)  # noqa: SLF001  # pylint: disable=protected-access
+        assert usage.temporary_settings() == {other: "5"}
+    assert usage.read_settings()["until"] == deadline
+
+
+@pytest.mark.asyncio
+async def test_temporary_actions_do_not_allow_retired_keys_or_account_writes(monkeypatch):
+    sent = []
+    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("host",))
+    monkeypatch.setattr(settings_routes, "_remote_update", lambda *args: sent.append(args))
+    app = quart.Quart(__name__)
+    shell_routes.register_error_handlers(app)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    client = app.test_client()
+    for action in ("temporary", "temporary-value", "temporary-remove"):
+        for key in (
+            *settings_routes.config_settings.MODEL_DEFAULTS,
+            "codex_fast_mode",
+            "claude_usage_limit_wait",
+            "codex_usage_limit_wait",
+        ):
+            response = await client.post("/api/settings?host=host", json={"action": action, "key": key, "value": "true"})
+            assert response.status_code == 400
+    for key in settings_routes.config_settings.ACCOUNT_SETTING_ENGINE:
+        response = await client.post("/api/settings?host=host", json={"action": "set", "key": key, "value": "true"})
+        assert response.status_code == 400
+    assert not sent

@@ -42,7 +42,7 @@ def report_entries(record_path: pathlib.Path, lane: str) -> list[tuple[float, st
 
 
 def _verification_runs(record: dict[str, Any]) -> list[dict[str, Any]] | None:
-    # 時刻は実行ごとに写した`record.json`の更新時刻（実行の終了後に書かれる）とする。  # pyfltr: allow-comment
+    # 時刻は実行ごとにコピーした`record.json`の更新時刻（実行の終了後に書かれる）とする。  # pyfltr: allow-comment
     try:
         directory = lane_records.integration_directory(record)
     except KeyError, TypeError:

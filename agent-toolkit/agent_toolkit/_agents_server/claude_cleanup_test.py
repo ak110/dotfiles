@@ -19,7 +19,7 @@ from agent_toolkit._common import process_tree
 from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.agents_server_support import QueueClaudeClient, ResultMessage, SystemMessage
 
-pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
 
 @pytest.mark.parametrize(

@@ -446,7 +446,7 @@ def test_wait_reuses_notification_before_starting_another_wait(
         assert "queued_notification_advisor" in str(result)
     else:
         body = str(result)
-        assert "agents_server_session_advisor" in body
+        assert result["decision"] == "block" and "completion_report_gate" in body
         recovered_or_unrelated = notification in {
             "recovered",
             "bash_full",

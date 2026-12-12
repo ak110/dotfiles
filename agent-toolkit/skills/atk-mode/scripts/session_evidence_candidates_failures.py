@@ -54,9 +54,9 @@ FAILURE_EVENT_FIELDS = (
     "line",
     "hook_notices",
 )
-"""失敗候補の分類と署名が読むイベントの欄。hook_noticesは同じ位置の通知のtextとhook_nameを保持する。
+"""失敗候補の分類と署名が読むイベントの欄。hook_noticesは同じ位置の通知のtextとhook_nameを保持する。  pyfltr: allow-comment
 
-失敗候補の`failure_event`へ代表イベントから写し、失敗署名の台帳はこの欄を保存して読込時に判定し直す。
+失敗候補の`failure_event`へ代表イベントからコピーし、失敗署名の管理表はこの欄を保存して読込時に判定し直す。
 """
 
 
@@ -98,8 +98,9 @@ def classify_failure_candidate(candidate_kind: str, event: dict[str, Any]) -> tu
 
 def failure_candidate_exclusion(candidate_kind: str, event: dict[str, Any]) -> str | None:
     """失敗候補から除く区分を、1件のイベントの欄（`FAILURE_EVENT_FIELDS`）だけで判定して返す。除かない場合は`None`を返す。
+    pyfltr: allow-comment
 
-    候補の抽出と失敗署名の台帳の読込が同じ判定を使い、除外規則の改訂を記録済みの台帳にも次の準備から適用する。
+    候補の抽出と失敗署名の管理表の読込が同じ判定を使い、除外規則の改訂を記録済みの管理表にも次の準備から適用する。
     hook通知との対応と置き換えを含む共通の分類は`classify_failure_candidate`が行う。
     """
 

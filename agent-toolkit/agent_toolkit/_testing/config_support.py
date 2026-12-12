@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import time
 from typing import cast
 
 import platformdirs
@@ -9,16 +10,16 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config as config_module
-from agent_toolkit._common import codex_models
+from agent_toolkit._common import codex_models, usage_settings
 
 _LEGACY_KEYS = ("high_tier_model", "medium_tier_model", "low_tier_model")
 
 _DEFAULTS = {
-    "orchestrate_model": "claude:opus[1m]/medium,codex:sol/high",
-    "execute_model": "claude:opus[1m]/medium,agy:gemini-4-neon/medium,codex:sol/medium",
-    "review_model": "codex:sol/medium,claude:sonnet[1m]/medium,agy:gemini-4-neon/medium",
+    "orchestrate_model": "claude:opus[1m]/medium,codex:astra/high",
+    "execute_model": "codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium",
+    "review_model": "codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-neon/medium",
     "review_fast_model": "codex:luna/medium,claude:haiku/medium,agy:gemini-4-hydrogen/medium",
-    "chores_model": "codex:sol/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low",
+    "chores_model": "codex:astra/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low",
     "chores_fast_model": "codex:luna/medium,agy:gemini-4-hydrogen/medium,claude:haiku/low",
     "write_model": "agy:gemini-4-neon/medium",
 }
@@ -83,3 +84,21 @@ def _saved(tmp_path: pathlib.Path) -> dict[str, str]:
 def _isolate_serve_environment_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("AGENT_TOOLKIT_SERVE_HOST", "AGENT_TOOLKIT_SERVE_PORT"):
         monkeypatch.delenv(name, raising=False)
+
+
+def zero_credit_cap() -> dict[str, str | int]:
+    return {"limit": "0", "unit": "credit", "used": "0", "remainingPercent": 0, "resetsAt": int(time.time()) + 3600}
+
+
+def observe_stopping_subscriptions() -> None:
+    """接続を模した試験では、同梱分を超える支払いがないアカウントを使う。  pyfltr: allow-comment"""
+    profile = {"account": "fixture", "billing_account": "fixture", "billing_observed_at": time.time()}
+    usage_settings.record_metadata("claude", {**profile, "account_key": "fixture", "extra_usage_enabled": False})
+    usage_settings.record_metadata("codex", {**profile, "individual_limit": zero_credit_cap()})
+
+
+def permit_credits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """接続順を確かめる試験で、移行で引き継ぐ相手のないAPIクレジットをユーザーが許可した状態にする。  pyfltr: allow-comment"""
+    observe_stopping_subscriptions()
+    for engine in ("claude", "codex"):
+        monkeypatch.setenv(config_module._config_env_name(f"{engine}_credits_permitted"), "true")

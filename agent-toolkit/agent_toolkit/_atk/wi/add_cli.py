@@ -18,7 +18,9 @@ from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import waits as _waits
+from agent_toolkit._atk.wi.add_correction import warn_missing_analysis
 from agent_toolkit._atk.wi.add_reports import (
+    print_body_length,
     print_deferral_candidates,
     print_draft_openings,
     report_dry_run_result,
@@ -178,6 +180,7 @@ def _cmd_add(
             frontmatter, body = parse_entry_message(message, entry_type=args.type)
             if (timing := _resolve_process_wi_timing(args, frontmatter, target_repo, draft)) is not None:
                 timings.add(timing)
+            print_body_length(body, draft)
             warn_cause_analysis_format(body, entry_type=args.type, draft=draft)
         except WebInputError as error:
             if error.reason == _EMPTY_AWI_ERROR:
@@ -408,6 +411,10 @@ def _cmd_add(
     for filename in generated:
         print(f"  {shorten_home(_wi_entries.entry_path(private_notes, filename), home)}")
         add.print_entry_details(saved_details[filename])
+    if args.type == WI_TYPE_AWI and is_agent_environment():
+        warn_missing_analysis(
+            add.resolve_submitter_session(), [name for name in generated if saved_details[name]["missing_analysis"]]
+        )
     if default_timing:
         _outcome.report_info(_DEFAULT_TIMING_INFO)
     if args.type == WI_TYPE_AWI:

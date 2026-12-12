@@ -16,7 +16,7 @@ _VERSIONED_MODEL = re.compile(r"^gpt-(\d+)(?:\.(\d+))?-(astra|sol|terra|luna)$")
 _MODEL_LIST_TIMEOUT_SECONDS = 30.0
 _APP_SERVER_COMMAND = ("codex", "app-server", "--stdio")
 _CHANGE_CANDIDATES_NEXT_ACTION = (
-    "`atk config set <KEY> <VALUE>`で工程別モデル設定の候補を変えるか、`--model-type`に別の候補を指定して再実行する"
+    "`atk config usage`で工程別の候補を確認し、期間配分を見直すか、`--model-type`で別の候補を指定する"
 )
 """系列を完全IDへ解決できない場合に添える次の操作。"""
 
@@ -37,6 +37,14 @@ def requires_catalog(candidate: tuple[str, str, str]) -> bool:
 def needs_catalog(candidates: list[tuple[str, str, str]]) -> bool:
     """系列名を持つCodex候補が1件以上あるか返す。"""
     return any(map(requires_catalog, candidates))
+
+
+def same_model(selected: str, resolved: str) -> bool:
+    """設定や判断の指定（系列名か完全ID）が、起動時に解決したモデルIDを指すかを返す。  pyfltr: allow-comment"""
+    if selected == resolved:
+        return True
+    match = _VERSIONED_MODEL.fullmatch(resolved)
+    return selected in FAMILIES and match is not None and match.group(3) == selected
 
 
 def _latest_model(family: str, catalog: list[dict[str, Any]]) -> tuple[str, dict[str, Any]]:
@@ -191,7 +199,7 @@ async def with_app_server(
                     on_spawn(process.pid)
             await request(
                 "initialize",
-                {"clientInfo": {"name": "agent-toolkit-config", "version": "1.0"}, "capabilities": {}},
+                {"clientInfo": {"name": "agent-toolkit-config", "version": "1.0"}, "capabilities": {"experimentalApi": True}},
             )
             stdin.write(b'{"method":"initialized","params":{}}\n')
             await stdin.drain()
@@ -207,6 +215,7 @@ async def with_app_server(
             except TimeoutError:
                 process.kill()
                 await process.wait()
+            await process_tree.close_pipes(process)
             if result is not None:
                 process_tree.log_residual(result.descriptions(exclude_pid=process.pid), context="model/list")
 
@@ -230,6 +239,6 @@ def list_models(*, on_spawn: Callable[[int], None] | None = None) -> list[dict[s
             f"Codexの利用可能モデル一覧を取得できません: {error}",
             next_action=(
                 "`codex login status`で`codex`へのログインを確認して再実行するか、"
-                "`atk config set <KEY> <VALUE>`でCodex以外の候補へ変える"
+                "`atk config usage`で候補を確認してCodex以外の許可された候補へ切り替える"
             ),
         ) from error

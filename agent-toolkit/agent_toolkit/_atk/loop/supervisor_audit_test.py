@@ -11,7 +11,8 @@ import re
 
 import pytest
 
-from agent_toolkit._atk.loop import periodic, supervisor_records
+from agent_toolkit._atk import payg_launch
+from agent_toolkit._atk.loop import periodic, supervisor_audit, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
 
@@ -271,3 +272,60 @@ def test_audit_is_skipped_when_periodic_jobs_are_recorded_and_nothing_was_woken(
     periodic.record(tmp_path / "supervisor", orchestrator, list(periodic.KEYS), at=later - 60)
     supervisor.step(later, "gen-1")
     assert len(ops.sent) == sent and _audits(ops) == ["audit:0"], "定期が期限前で起こしも無ければ省く"
+
+
+def _claude_rejected(supervisor: sv.Supervisor, payg: bool, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """Claudeをサブスクリプションの週次上限で外した状態にし、従量課金の可否の照会を記録する。  pyfltr: allow-comment"""
+    supervisor.state.rejected_engines["claude"] = NOW + 4 * 86400
+    calls: list[tuple[str, str]] = []
+
+    def available(engine: str, model_type: str) -> bool:
+        calls.append((engine, model_type))
+        return payg
+
+    monkeypatch.setattr(payg_launch, "available", available)
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("payg", "rejected_payg", "expected"),
+    [(True, False, ["claude"]), (True, True, None), (False, False, None)],
+    ids=["payg-usable", "payg-rejected", "no-budget"],
+)
+def test_audit_tries_payg_only_where_the_orchestrator_would(
+    tmp_path: pathlib.Path,
+    ops: FakeOps,
+    monkeypatch: pytest.MonkeyPatch,
+    payg: bool,
+    rejected_payg: bool,
+    expected: list[str] | None,
+) -> None:
+    """2026-12-11、Claudeの週次枠が尽きた間、従量課金で動くオーケストレーターの監査役だけが毎回上限で失敗した。
+
+    pyfltr: allow-comment
+    """
+    supervisor, _orchestrator = _started(tmp_path, ops)
+    calls = _claude_rejected(supervisor, payg, monkeypatch)
+    if rejected_payg:
+        supervisor.state.rejected_payg["claude"] = NOW + 4 * 86400
+    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS, "gen-1")
+    assert _audits(ops) == ["audit:0"] and supervisor.state.audit_session is not None
+    arguments = ops.arguments[ops.launches.index("audit:0")]
+    assert arguments.get("payg_only_engines") == expected
+    assert "excluded_engines" not in arguments, "サブスクリプションの候補の扱いは受付の判定に任せる"
+    assert all(model_type == supervisor_audit.AUDIT_MODEL_TYPE for _engine, model_type in calls), "監査役の工程で判定する"
+    assert bool(calls) != rejected_payg, "従量課金も拒否されたengineは可否を照会しない"
+
+
+def test_abandoned_audit_query_does_not_use_payg(tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch) -> None:
+    """見限った鍵の照会は、受付に記録が無ければ新しい起動になり破棄されるため、従量課金を使わせない。  pyfltr: allow-comment"""
+    supervisor, _orchestrator = _started(tmp_path, ops)
+    _claude_rejected(supervisor, True, monkeypatch)
+    ops.launch_results["audit:0"] = "unknown"
+    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS, "gen-1")
+    assert ops.arguments[-1].get("payg_only_engines") == ["claude"]
+    assert "audit:0" in supervisor.state.audit_abandoned
+    del ops.launch_results["audit:0"]
+    supervisor.step(NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 30, "gen-1")
+    queries = [ops.arguments[i] for i, key in enumerate(ops.launches) if key == "audit:0"]
+    assert len(queries) == 2 and "payg_only_engines" not in queries[1]

@@ -281,3 +281,36 @@ def test_stale_exhausted_observation_after_failed_refresh_is_judged_without_refe
         assert raised.value.retain_until is not None
         assert raised.value.retain_until.timestamp() == pytest.approx(resets_at)
     assert calls == [True]
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+def test_each_agy_family_window_is_updated_only_by_its_own_observation() -> None:
+    """系統ごとの窓はその系統の観測だけで置き換わり、他系統の観測や未取得の系統を枯渇の根拠にしない。  pyfltr: allow-comment"""
+
+    def window(window_id: str, group: str, used: float, resets_at: float, observed_at: float) -> usage_observation.QuotaWindow:
+        return usage_observation.QuotaWindow(
+            "agy",
+            antigravity_cli.USAGE_ACCOUNT,
+            window_id,
+            used,
+            resets_at,
+            observed_at,
+            duration_seconds=18_000.0,
+            group=group,
+        )
+
+    now = time.time()
+    third_party, gemini = "claude-sonnet-5-5", "gemini-4-neon"
+    usage_observation.observe(
+        [window("3p-5h", third_party, 100.0, now + 3600, now - 60)], setting_signature="test", active_seconds=0.0
+    )
+    assert usage_refresh.antigravity_exhausted_until(gemini, now=now) is None, "未取得の系統は枯渇扱いしない"
+    usage_observation.observe(
+        [window("gemini-5h", gemini, 10.0, now + 7200, now - 30)], setting_signature="test", active_seconds=0.0
+    )
+    assert usage_refresh.antigravity_exhausted_until(third_party, now=now) == pytest.approx(now + 3600)
+    assert usage_refresh.antigravity_exhausted_until(gemini, now=now) is None
+    usage_observation.observe(
+        [window("3p-5h", third_party, 0.0, now + 18_000, now)], setting_signature="test", active_seconds=0.0
+    )
+    assert usage_refresh.antigravity_exhausted_until(third_party, now=now) is None, "予定より前の回復も最新の観測を使う"

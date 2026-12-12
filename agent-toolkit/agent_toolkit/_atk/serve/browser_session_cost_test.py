@@ -110,6 +110,26 @@ def _priced_records(root: Path) -> None:
         path.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in entries), encoding="utf-8")
 
 
+def _append_usage(delegate: Path) -> None:
+    with delegate.open("a", encoding="utf-8") as stream:
+        stream.write(
+            json.dumps(
+                {
+                    "type": "event_msg",
+                    "timestamp": "2026-09-01T00:00:06Z",
+                    "payload": {
+                        "type": "token_count",
+                        "info": {
+                            "last_token_usage": {"input_tokens": 100, "output_tokens": 50},
+                            "total_token_usage": {"total_tokens": 300},
+                        },
+                    },
+                }
+            )
+            + "\n"
+        )
+
+
 @pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize("width", [320, 1280])
 async def test_parent_child_and_delegate_cost_scope(screen_harness: _ScreenHarness, width: int) -> None:
@@ -134,23 +154,7 @@ async def test_parent_child_and_delegate_cost_scope(screen_harness: _ScreenHarne
     await _wait_screen_requests_consumed(page, ("/api/sessions/events",))
     listings = await page.evaluate("window.__screenRequests.completed['/api/sessions/list']")
     delegate = next((harness.root.parent / "codex" / "sessions").rglob("*.jsonl"))
-    with delegate.open("a", encoding="utf-8") as stream:
-        stream.write(
-            json.dumps(
-                {
-                    "type": "event_msg",
-                    "timestamp": "2026-09-01T00:00:06Z",
-                    "payload": {
-                        "type": "token_count",
-                        "info": {
-                            "last_token_usage": {"input_tokens": 100, "output_tokens": 50},
-                            "total_token_usage": {"total_tokens": 300},
-                        },
-                    },
-                }
-            )
-            + "\n"
-        )
+    _append_usage(delegate)
     await serve_sessions.deliver_record(harness.sessions_context.state, "browser-test", "codex", str(delegate))
     await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("USD 3.0014")
     assert await page.evaluate("window.__screenRequests.completed['/api/sessions/list']") == listings
@@ -264,3 +268,59 @@ async def test_opening_another_record_aborts_pending_cost(screen_harness: _Scree
         await playwright.async_api.expect(page.locator("#detail-usage")).to_contain_text("USD 0.0007")
     finally:
         release.set()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("parent", [True, False])
+async def test_direct_session_shows_text_before_list_and_waits_for_cost_scope(
+    screen_harness: _ScreenHarness, parent: bool
+) -> None:
+    harness = screen_harness
+    await serve_sessions.stop_local_watch_async(harness.sessions_context)
+    _priced_records(harness.root.parent)
+    delegate = next((harness.root.parent / "codex" / "sessions").rglob("*.jsonl"))
+    path = next((harness.root.parent / "claude" / "projects").glob("*/*.jsonl")) if parent else delegate
+    query = urllib.parse.urlencode({"host": "browser-test", "engine": "claude" if parent else "codex", "path": path.as_posix()})
+    page = harness.page
+    release = asyncio.Event()
+
+    async def hold_list(route: playwright.async_api.Route) -> None:
+        await release.wait()
+        await route.continue_()
+
+    await page.add_init_script("""
+        const Source = window.EventSource;
+        window.EventSource = class extends Source {
+          constructor(url) {
+            super(url);
+            if (url.endsWith("/api/sessions/events")) {
+              this.addEventListener("message", event => {
+                if (JSON.parse(event.data).type === "record") window.recordArrived = true;
+              });
+            }
+          }
+        };
+    """)
+    await page.route("**/api/sessions/list", hold_list)
+    expect = playwright.async_api.expect
+    usage = page.locator("#detail-usage")
+    try:
+        async with page.expect_response("**/api/sessions/cost?*") as cost:
+            await page.goto(harness.base_url + "/sessions?" + query, wait_until="domcontentloaded")
+            await expect(page.locator("#detail")).to_contain_text("費用の親" if parent else "費用の委譲先")
+        await (await cost.value).finished()
+        await expect(usage).to_have_text("推定費用: 算出中")
+        if parent:
+            await page.locator("#session-search").fill("費用")
+            await expect(page.locator("#detail .event-search-match")).to_have_count(1)
+            _append_usage(delegate)
+            await serve_sessions.deliver_record(harness.sessions_context.state, "browser-test", "codex", str(delegate))
+            await page.wait_for_function("window.recordArrived", timeout=5000)
+    finally:
+        release.set()
+    await expect(usage).to_contain_text("子孫を含む" if parent else "この記録")
+    await expect(usage).to_contain_text("USD 3.0014" if parent else "USD 0.0007")
+    if parent:
+        await expect(page.locator("#detail .event-search-match")).to_have_count(1)
+        await expect(page.locator("#session-search")).to_be_focused()
+        assert await page.evaluate("CSS.highlights.get('session-search').size > 0")

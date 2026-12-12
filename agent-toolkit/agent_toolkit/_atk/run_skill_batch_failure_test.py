@@ -26,6 +26,7 @@ from agent_toolkit._testing.run_skill_support import no_host_sessions as no_host
 
 @pytest.mark.usefixtures("leaf_git_commands")
 @pytest.mark.cpu_limit(1.25, reason="準備時の実Gitと既存の報告保存・確定処理を通す。")
+@pytest.mark.usefixtures("subscription_only_backend")
 def test_batch_finishes_when_another_configured_candidate_can_start(tmp_path, monkeypatch):
     # pylint: disable=protected-access
     notes = run_skill_batch_test._notes()

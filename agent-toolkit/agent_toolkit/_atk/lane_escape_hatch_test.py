@@ -101,6 +101,7 @@ def test_integrate_stops_on_new_merge_commit_without_run_verification_and_allows
     )
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
     assert code == 1 and result.get("merge_verification_required"), stderr
+    assert stderr.startswith("警告: 統合先をレーンへmergeした") and "\n次の操作: " in stderr
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == upstream
 
     code_retry, retry_result, retry_stderr = _invoke(capsys, *_integration_args(record, repo, manifest, head))
@@ -242,6 +243,8 @@ def test_lane_delete_force_releases_corrupted_record_and_keeps_foreign_lease_gua
     dirty_file.unlink()
 
     record_path.write_text("{broken-json", encoding="utf-8")
+    code, listed, stderr = _invoke(capsys, "delete", "--list")
+    assert code == 1 and listed["errors"] and stderr == ""
     code, deleted, stderr = _invoke(capsys, "delete", "--record", str(record_path), "--force", "--reason", "破損登録解放")
     assert code == 0 and deleted["removed"] == ["lane-01"], stderr
     assert not record_path.exists()

@@ -349,6 +349,7 @@ def test_registry_sweep_failure_preserves_record_and_guides_operator(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_public_wait_holds_unknown_child_then_collects_resumed_result_once(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -35,7 +35,8 @@ def _notice(path: str, size: object) -> str:
 
 
 def replacement(payload: dict) -> dict | None:
-    """退避したBash・PowerShellの結果なら、`stdout`だけを通知の本文へ置き換えた`tool_response`の写しを返す。
+    """退避したBash・PowerShellの結果なら、`stdout`だけを通知の本文へ置き換えた`tool_response`のコピーを返す。
+    pyfltr: allow-comment
 
     他の項目（`stderr`、`persistedOutputPath`、`persistedOutputSize`など）は保つ。退避していない結果、
     他のツールおよびPostToolUse以外のイベントでは`None`を返す。

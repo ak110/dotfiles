@@ -27,9 +27,9 @@ class AcceptanceOutsideNamespace(RuntimeError):
 SCOPE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_SCOPE"
 UPDATE_ENV = "AGENT_TOOLKIT_AGENTS_SERVICE_UPDATE"
 DISTRIBUTION_SCOPE_PREFIX = "distribution:"
-# pyfltr: allow-comment 管理サービスが委譲先のために作る配布物の写しは、hookとMCPの設定を写しの場所へ書き換えるため
-# pyfltr: allow-comment 公開済みの内容と一致しない。写しのMCPは作成元の実行基盤に固定されるので、写しから呼んだ`atk agents`も
-# pyfltr: allow-comment 同じ実行基盤で管理領域を決めるよう、写しの直下に実行基盤の場所を残す。
+# pyfltr: allow-comment 管理サービスが委譲先のために作る配布物のコピーは、hookとMCPの設定をコピーの場所へ書き換えるため
+# pyfltr: allow-comment 公開物とは異なる。コピーのMCPは作成元の実行基盤に固定されるため、コピーから呼んだ`atk agents`も
+# pyfltr: allow-comment 同じ実行基盤で管理領域を決めるよう、コピーの直下に実行基盤の場所を残す。
 SERVICE_ROOT_MARKER = ".agents-server-root.json"
 NORMAL_SCOPE = "normal"
 """`SCOPE_ENV`で通常の管理領域を明示する値。呼出元のコードが公開前の配布物でも隔離領域へ移らない。  pyfltr: allow-comment
@@ -94,7 +94,7 @@ def source_root(root: pathlib.Path) -> pathlib.Path:
 
 
 def service_root(root: pathlib.Path) -> pathlib.Path:
-    """配布物の写しが記録した実行基盤の場所を返す。記録がないか不正なら`root`をそのまま返す。  pyfltr: allow-comment"""
+    """配布物のコピーが記録した実行基盤の場所を返す。記録がないか不正なら`root`をそのまま返す。  pyfltr: allow-comment"""
     try:
         record = json.loads((root / SERVICE_ROOT_MARKER).read_bytes())
     except OSError, ValueError:

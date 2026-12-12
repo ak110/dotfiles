@@ -337,7 +337,7 @@ def resolves_under(args: object, environment: Mapping[str, str] | None, root: pa
     """起動する実行ファイルが、`root`の下に試験が作った偽のスクリプトかを返す。  pyfltr: allow-comment
 
     試験が一時領域に作った偽のコマンド（`ssh`など）は実ホストを使わないため、名前だけで拒否しない。
-    一時領域へ写した実物や、一時領域の外を指すリンクは偽物とみなさない。
+    一時領域へコピーした実物や、一時領域の外を指すリンクは偽物とみなさない。
     """
     if isinstance(executable, (str, bytes, os.PathLike)):
         command = os.fsdecode(executable)

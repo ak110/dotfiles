@@ -73,7 +73,7 @@ def test_stop_bounds_completion_warning(condition: str, spill: pathlib.Path, mon
     assert result.returncode == 0 and not result.stderr
     response = json.loads(result.stdout)
     assert validate_hook_output("Stop", response) == []
-    assert "decision" not in response
+    assert response["decision"] == "block"
     context = notice.output_text(response)
     if condition == "saved":
         assert pending in _read_reference(context)

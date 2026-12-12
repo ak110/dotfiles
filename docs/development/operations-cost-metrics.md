@@ -165,4 +165,4 @@ Codexは`exec_command`の呼び出しと、`exec`のセルの中の`tools.exec_c
 
 登録記録は解放後も`handoff_info`に起動時の内容を保つが、保持期間を過ぎた記録とセッション記録は母集団から外れる。
 記録の見つからない担当は`unmeasured_sessions`に残る。
-別のホストの記録は`--state-dir`・`--codex-home`・`--claude-home`に読み取り専用の写しを渡して集計する。
+別のホストの記録は`--state-dir`・`--codex-home`・`--claude-home`に読み取り専用のコピーを渡して集計する。

@@ -79,6 +79,7 @@ from agent_toolkit._atk.wi.listing_candidates import (
 )
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._atk.wi.repo import resolve_local_worktree, resolve_repo_id
+from agent_toolkit._atk.wi.sections import summary_record
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_layout import DATED_NAME
@@ -286,9 +287,8 @@ def _print_json_entries(
 
 
 def _print_summary_entries(selected: list[_wi_entries.EntryRecord]) -> None:
-    for path, _, text, _, entry_type in sorted(selected, key=lambda entry: entry[0].name):
-        summary = uwi_body_summary(text, sys.maxsize) if entry_type == WI_TYPE_UWI else body_summary(text, sys.maxsize)
-        record = {"filename": path.name, "summary": summary}
+    for path, _, text, state, entry_type in sorted(selected, key=lambda entry: entry[0].name):
+        record = summary_record(path.name, text, state, entry_type)
         print(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
 
 

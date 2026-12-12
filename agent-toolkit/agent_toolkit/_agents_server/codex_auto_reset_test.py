@@ -11,11 +11,12 @@ from agent_toolkit._agents_server import backends, codex, codex_auto_reset, code
 from agent_toolkit._atk import config, usage_refresh
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import codex_memory_app_server as harness
+from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.codex_backend_support import _completed_turn
 from agent_toolkit._testing.codex_provider_support import ProviderClient, backend_with_client, set_connections
 
 # pylint: disable=protected-access
-pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
 _EMAIL = "example@example.invalid"
 _ACCOUNT = usage_refresh.codex_permission_account({"account": {"email": _EMAIL}})
@@ -136,7 +137,8 @@ def _count(client: harness.MemoryAppServer, method: str) -> int:
 
 @pytest.mark.parametrize("auto_reset", [False, True])
 @pytest.mark.asyncio
-async def test_reserve_threshold_stops_only_accounts_without_auto_reset(auto_reset) -> None:
+async def test_reserve_threshold_stops_only_accounts_without_auto_reset(monkeypatch, auto_reset) -> None:
+    limit_policies.use(monkeypatch, "codex", reserve_percent=5)
     _settings(auto_reset)
     _record(99.0)
     if auto_reset:
@@ -261,13 +263,25 @@ class _ExhaustedProviderClient(ProviderClient):
             return {"outcome": "reset"}
         return await super().request(method, params, **kwargs)
 
+    quota_generation = 0
 
-@pytest.mark.parametrize("auto_reset", [False, True])
+    async def request_reset(self, method: str, params: Any, *, generation: int, **kwargs: Any) -> dict[str, Any]:
+        assert generation == self.quota_generation
+        return await self.request(method, params, **kwargs)
+
+
+@pytest.mark.parametrize(("auto_reset", "cutover"), [(False, False), (True, False), (True, True)])
 @pytest.mark.asyncio
-async def test_managed_start_at_the_weekly_limit_uses_a_reset(monkeypatch, tmp_path, provider_environment, auto_reset):
+async def test_managed_start_at_the_weekly_limit_uses_a_reset(monkeypatch, tmp_path, provider_environment, auto_reset, cutover):
     del provider_environment
     set_connections(monkeypatch, "subscription")
-    monkeypatch.setenv(config._config_env_name("codex_usage_limit_wait"), "five-hour")
+    if cutover:
+        from agent_toolkit._atk import usage_control
+        from agent_toolkit._common import usage_allocation
+
+        moved = usage_allocation.Cutover(source_revision="fixture", generation=1, members=("local",))
+        assert usage_control.local_store().update_permissions(0, lambda _: (moved, ()))
+    limit_policies.use(monkeypatch, "codex", wait="five-hour")
     row = {"codex_auto_reset": "true"} if auto_reset else {}
     config.save_mutable_settings({"account_settings": json.dumps({"codex:current-account": row})})
     client = _ExhaustedProviderClient()
@@ -282,3 +296,170 @@ async def test_managed_start_at_the_weekly_limit_uses_a_reset(monkeypatch, tmp_p
     assert methods.count("account/rateLimitResetCredit/consume") == 1
     assert methods.index("account/rateLimitResetCredit/consume") < methods.index("thread/start")
     assert session.codex_subscription_provider == "openai" and client.credits == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["earliest", "expired", "other", "lost", "mismatch", "five-hour"])
+async def test_expiring_right_requires_valid_week_and_observed_recovery(case):
+    account = _Account()
+    sent = []
+    now = time.time()
+
+    async def rpc(method, params):
+        if method == "account/read":
+            return {"account": {"type": "chatgpt", "planType": "business"}, "workspaceRouting": {"chatgptAccountId": "known"}}
+        if method == "account/rateLimits/read":
+            raw = account.limits()
+            raw.update(accountId="wrong" if case == "mismatch" else "known", ordinaryUsageAllowed=account.used < 100)
+            if case == "five-hour":
+                raw["rateLimits"]["secondary"]["windowDurationMins"] = 300
+            items = [
+                {
+                    "id": "early",
+                    "status": "available",
+                    "resetType": "other" if case == "other" else "codexRateLimits",
+                    "expiresAt": now - 5 if case == "expired" else now + 60,
+                }
+            ]
+            if case in ("earliest", "lost"):
+                items.insert(0, items[0] | {"expiresAt": now + 120, "id": "late"})
+                items.insert(0, items[0] | {"expiresAt": None, "id": "unknown"})
+            raw["rateLimitResetCredits"]["credits"] = items
+            return raw
+        assert method == "account/rateLimitResetCredit/consume"
+        sent.append(params["creditId"])
+        result = account.consume(params["idempotencyKey"])
+        if case == "lost":
+            raise TimeoutError
+        return {"outcome": result}
+
+    result = await codex_auto_reset.reset_if_exhausted(rpc)
+    expected = case in ("earliest", "lost")
+    assert result.recovered == expected
+    assert sent == (["early"] if expected else [])
+    assert account.consumed == int(expected)
+
+
+@pytest.mark.parametrize(("planned", "expected"), [(None, True), ("other-account", True), ("known", False)])
+def test_permission_is_enough_unless_the_decision_plans_another_right(planned, expected):
+    from agent_toolkit._atk import usage_control
+    from agent_toolkit._common import codex_weekly, usage_allocation
+
+    now = time.time()
+    selected = codex_weekly.select_weekly(_Account().limits() | {"accountId": "known"})
+    store = usage_control.local_store()
+    if planned is not None:
+        claim = store.claim(ttl=60)
+        assert claim is not None
+        review = usage_allocation.ResetReview(
+            account=planned, right="planned-right", targets=("codex:secondary",), expires_at=now + 600
+        )
+        decision = usage_allocation.Decision(reason="fixture", next_review_at=now + 600, reset_review=review)
+        assert store.commit(claim, decision)
+    assert codex_auto_reset._planned("known", selected, "other-right") is expected
+
+
+@pytest.mark.parametrize(
+    ("observed", "authenticated", "consumed"), [("true", "false", 0), ("false", "true", 1), ("true", "true", 1)]
+)
+@pytest.mark.asyncio
+async def test_reset_permission_follows_the_authenticated_account(monkeypatch, observed, authenticated, consumed):
+    from agent_toolkit._atk import config_resolution
+
+    rows = {"codex:observed": {"codex_auto_reset": observed}, "codex:authenticated": {"codex_auto_reset": authenticated}}
+    config.save_mutable_settings({"account_settings": json.dumps(rows)})
+    monkeypatch.setattr(config_resolution, "current_account", lambda engine: f"{engine}:observed")
+    assert config.codex_auto_reset_enabled() is (observed == "true")
+    account = _Account()
+
+    async def rpc(method, params):
+        if method == "account/read":
+            routing = {"chatgptAccountId": "authenticated"}
+            return {"account": {"type": "chatgpt", "planType": "business"}, "workspaceRouting": routing}
+        if method == "account/rateLimits/read":
+            return account.limits() | {"accountId": "authenticated", "ordinaryUsageAllowed": account.used < 100}
+        assert method == "account/rateLimitResetCredit/consume"
+        return {"outcome": account.consume(params["idempotencyKey"])}
+
+    result = await codex_auto_reset.reset_if_exhausted(rpc, verify_permission=True)
+    assert account.consumed == consumed and result.recovered is bool(consumed)
+
+
+@pytest.mark.parametrize("recovered", [False, True], ids=["still-exhausted", "early-recovery"])
+@pytest.mark.asyncio
+async def test_early_recovery_releases_the_wait_without_using_a_right(tmp_path, monkeypatch, recovered) -> None:
+    """予定より前の回復は権利を使わずに待機を解き、回復していなければ解除予定まで待ち続ける。  pyfltr: allow-comment"""
+    from agent_toolkit._common import codex_usage_limit
+
+    _settings(False)
+    limit_policies.use(monkeypatch, "codex", wait="always")
+    scheduled = int(time.time()) + 3 * 86400
+    monkeypatch.setattr(
+        codex_usage_limit, "from_thread", lambda *_a, **_kw: codex_usage_limit.UsageLimitState(scheduled, "seven_day")
+    )
+    async with harness.environment(tmp_path, monkeypatch) as (owner, backend, clients):
+        _record(10.0)
+        session = await backend.start("作業", str(tmp_path))
+        [client] = clients
+        client.weekly_usage, client.weekly_resets_at, client.reset_credits = 100, scheduled, 1
+        client.emit("turn/completed", _limit_failure(session))
+        loop = asyncio.get_running_loop()
+        await harness.until(backend, lambda: session.usage_limit_resume_at is not None)
+        resume_at = session.usage_limit_resume_at
+        assert resume_at is not None and resume_at > loop.time() + 86400
+        if recovered:
+            client.weekly_usage, client.weekly_resets_at = 0, scheduled + 4 * 86400
+        earlier = set(backend._background_tasks)
+        await owner._process_auto_resume(process_controls=False)
+        (recheck,) = backend._background_tasks - earlier
+        await recheck
+        assert _count(client, "account/rateLimitResetCredit/consume") == 0
+        assert client.reset_credits == 1, "権利の在庫は変わらない"
+        released = session.usage_limit_resume_at is not None and session.usage_limit_resume_at <= loop.time()
+        assert released is recovered
+        reads = _count(client, "account/rateLimits/read")
+        await owner._process_auto_resume(process_controls=False)
+        assert _count(client, "account/rateLimits/read") == reads, "照会は鮮度の間隔ごとに1回"
+        if recovered:
+            await owner._process_auto_resume(process_controls=False)
+            assert _count(client, "turn/start") == 2
+            assert session.status == "running"
+
+
+@pytest.mark.asyncio
+async def test_five_hour_exhaustion_alone_does_not_use_the_weekly_reset(tmp_path, monkeypatch) -> None:
+    """5時間枠だけの枯渇では、許可と在庫があっても週次枯渇のリセットを送らない。  pyfltr: allow-comment"""
+    from agent_toolkit._common import codex_usage_limit
+
+    _settings(True)
+    limit_policies.use(monkeypatch, "codex", wait="never")
+    monkeypatch.setattr(
+        codex_usage_limit,
+        "from_thread",
+        lambda *_a, **_kw: codex_usage_limit.UsageLimitState(int(time.time()) + 3600, "five_hour"),
+    )
+    async with harness.environment(tmp_path, monkeypatch) as (_owner, backend, clients):
+        _record(10.0)
+        session = await backend.start("作業", str(tmp_path))
+        [client] = clients
+        client.weekly_usage, client.reset_credits = 50, 1
+        client.emit("turn/completed", _limit_failure(session))
+        await harness.until(backend, lambda: session.result_available)
+        assert session.error["usageLimit"]["type"] == "five_hour"
+        assert _count(client, "account/rateLimitResetCredit/consume") == 0
+        assert client.reset_credits == 1
+
+    account = _Account(used=50)
+    sent: list[str] = []
+
+    async def rpc(method: str, params: dict[str, Any]) -> dict[str, Any]:
+        if method == "account/rateLimits/read":
+            raw = account.limits()
+            raw["rateLimits"]["primary"] = {"usedPercent": 100, "windowDurationMins": 300, "resetsAt": 1899990000}
+            return raw
+        sent.append(method)
+        return await _terminal(account)(method, params)
+
+    result = await codex_auto_reset.reset_if_exhausted(rpc)
+    assert "account/rateLimitResetCredit/consume" not in sent and account.consumed == 0
+    assert not result.recovered and result.outcome is None

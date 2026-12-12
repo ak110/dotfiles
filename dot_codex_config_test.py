@@ -76,8 +76,15 @@ def test_config_template_disables_personality_and_reapplies(existing: str) -> No
         content = _render_config(content)
         rendered = tomllib.loads(content)
         assert rendered["personality"] == "none"
-        assert rendered["model"] == "custom-model"
+        assert "model" not in rendered
         assert rendered["mcp_servers"]["custom"]["command"] == "custom-command"
+
+
+def test_config_template_keeps_effort_and_profile_model() -> None:
+    content = 'model_reasoning_effort = "high"\n[profiles.x]\nmodel = "profile-model"\n'
+    rendered = tomllib.loads(_render_config(content))
+    assert rendered["model_reasoning_effort"] == "high"
+    assert rendered["profiles"]["x"]["model"] == "profile-model"
 
 
 def test_config_template_applies_shared_limits_and_preserves_existing_values() -> None:
@@ -104,7 +111,7 @@ def test_config_template_applies_shared_limits_and_preserves_existing_values() -
     assert rendered["project_doc_max_bytes"] == 262144
     assert rendered["tool_output_token_limit"] == 20000
     assert rendered["suppress_unstable_features_warning"] is True
-    assert rendered["model"] == "gpt-test"
+    assert "model" not in rendered
     assert rendered["features"]["reasoning_effort_override"] is True
     assert rendered["features"]["user_feature"] is True
 
@@ -142,7 +149,7 @@ def test_config_template_applies_context_overrides(context_config: str) -> None:
     assert rendered["model_context_window"] == 1000000
     assert isinstance(rendered["model_auto_compact_token_limit"], int)
     assert rendered["model_auto_compact_token_limit"] == context_policy.HOST_FALLBACK_TOKENS
-    assert rendered["model"] == "gpt-test"
+    assert "model" not in rendered
     assert rendered["features"]["user_feature"] is True
 
 
@@ -170,7 +177,7 @@ def test_config_template_removes_reasoning_overrides(reasoning_config: str) -> N
     rendered = tomllib.loads(result.stdout)
     assert "model_reasoning_summary" not in rendered
     assert "hide_agent_reasoning" not in rendered
-    assert rendered["model"] == "gpt-test"
+    assert "model" not in rendered
     assert rendered["features"]["user_feature"] is True
 
 

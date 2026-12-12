@@ -283,6 +283,81 @@ async def test_global_error_can_be_closed_and_redisplayed_on_narrow_screen(
     await page.unroute("**/api/sync", fail_second_list_request)
 
 
+_NOTICE_REACH_SCRIPT = """button => {
+  const scrollArea = button.closest('.wi-screen-scroll');
+  const noticeTop = document.getElementById('operation-notice').getBoundingClientRect().top;
+  scrollArea.scrollTop += button.getBoundingClientRect().bottom - noticeTop + 1;
+  const rect = button.getBoundingClientRect();
+  const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+  return Boolean(hit && button.contains(hit));
+}"""
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize(("width", "height"), [(390, 700), (320, 720)])
+async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
+    browser_harness: _BrowserHarness, width: int, height: int
+) -> None:
+    page = browser_harness.page
+    await page.set_viewport_size({"width": width, "height": height})
+    await page.goto(browser_harness.base_url + "/")
+    rows = page.locator("#entry-list .entry-select")
+    await rows.first.wait_for(state="visible")
+    await playwright.async_api.expect(page.locator("#connection-status")).to_have_attribute("data-connected", "true")
+    await page.locator("#search-input").fill("編集対象")
+    await playwright.async_api.expect(rows).to_have_count(1)
+    await playwright.async_api.expect(page.locator("#result-status")).to_have_text("1件を表示")
+    controls = ["#refresh-button", "#create-button", "#search-input", "#copy-all-button"]
+
+    async def control_positions() -> list[dict[str, float]]:
+        return [await page.locator(selector).evaluate("e => e.getBoundingClientRect().toJSON()") for selector in controls]
+
+    before = await control_positions()
+
+    async def fail_sync(route: playwright.async_api.Route) -> None:
+        await route.fulfill(status=500, content_type="application/json", body='{"error":"同期失敗"}')
+
+    await page.route("**/api/sync", fail_sync)
+    await page.locator("#refresh-button").click()
+    notice = page.locator("#operation-notice")
+    await playwright.async_api.expect(notice).to_be_visible()
+    await playwright.async_api.expect(page.locator("#operation-notice-message")).to_contain_text("同期失敗")
+    await page.unroute("**/api/sync", fail_sync)
+    assert await control_positions() == before
+    await playwright.async_api.expect(page.locator("#refresh-button")).to_be_focused()
+    copy_all = page.locator("#copy-all-button")
+    notice_box = await notice.bounding_box()
+    copy_box = await copy_all.bounding_box()
+    assert notice_box is not None and copy_box is not None
+    assert copy_box["y"] + copy_box["height"] > notice_box["y"], "覆いの起きる幅と高さで確かめる"
+
+    assert await copy_all.evaluate(_NOTICE_REACH_SCRIPT), "全ページをコピーが通知に覆われる"
+    for index in range(await rows.count()):
+        assert await rows.nth(index).evaluate(_NOTICE_REACH_SCRIPT), f"{index}行目が通知に覆われる"
+    await browser_harness.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=browser_harness.base_url)
+    box = await copy_all.bounding_box()
+    assert box is not None
+    await page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    await playwright.async_api.expect(page.locator("#copy-all-announcement")).to_have_text("1件をコピーしました。")
+
+    await page.get_by_role("button", name="操作通知を閉じる").click()
+    await playwright.async_api.expect(notice).to_be_hidden()
+    await playwright.async_api.expect(page.locator("#refresh-button")).to_be_focused()
+    assert await control_positions() == before
+
+    await page.route("**/api/sync", fail_sync)
+    await page.locator("#refresh-button").click()
+    await playwright.async_api.expect(notice).to_be_visible()
+    await page.unroute("**/api/sync", fail_sync)
+    scroll_area = page.locator("#screen-wi .wi-screen-scroll")
+    last_row = rows.last
+    await scroll_area.evaluate("e => { e.scrollTop = e.scrollHeight; }")
+    scrolled = (await scroll_area.evaluate("e => e.scrollTop"), await last_row.bounding_box())
+    await notice.evaluate("e => { e.hidden = true; }")
+    await page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    assert (await scroll_area.evaluate("e => e.scrollTop"), await last_row.bounding_box()) == scrolled
+
+
 @pytest.mark.asyncio(loop_scope="session")
 async def test_long_unknown_metadata_key_wraps_at_narrow_viewport(
     browser_harness: _BrowserHarness,

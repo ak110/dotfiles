@@ -42,6 +42,7 @@ Codexは`$agent-toolkit:<name>`・`$<name>`）で発話した手動のスキル�
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -61,6 +62,7 @@ from agent_toolkit._hooks.posttooluse import content_notices  # noqa: E402  # py
 lazy from agent_toolkit._common import (
     automated_prompt,  # noqa: E402  # pylint: disable=wrong-import-position,import-error
     skill_modes,  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+    usage_demand,
 )
 lazy from agent_toolkit._common.delegated_session import (
     is_delegated,  # noqa: E402  # pylint: disable=wrong-import-position,import-error
@@ -70,7 +72,7 @@ lazy from agent_toolkit._common.session_state import (  # noqa: E402  # pylint: 
     set_process_wi_invoked,
     update_state,
 )
-lazy from agent_toolkit._hooks import notice_render, session_title, termination_evidence, work_contract
+lazy from agent_toolkit._hooks import notice_render, provisional, session_title, termination_evidence, work_contract
 lazy from agent_toolkit._hooks import progress_self_check as _progress_self_check
 lazy from agent_toolkit._hooks.background_task_outputs import remember_completion_prompt
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload  # noqa: E402  # pylint: disable=wrong-import-position,import-error
@@ -90,7 +92,7 @@ def _is_harness_message(prompt: str) -> bool:
 
 
 def _is_machine_injected(payload: dict, prompt: str) -> bool:
-    """ユーザーが発話していないターンかを判定する。
+    """ユーザーが発話していないターンかを判定する。  pyfltr: allow-comment
 
     判定入力は次の4系統とし、いずれかが成立したターンを機械注入とする。
 
@@ -105,7 +107,7 @@ def _is_machine_injected(payload: dict, prompt: str) -> bool:
     出所を判定入力に持たないと、機械が投入したターンが通常発話として処理され、
     実ユーザー発話が受け取るべき発話の内容を現物で確かめる手順を示す注記をそのターンが消費する。
     第4の系統は、process-loopが子セッションの最初の入力として渡す本文を対象とする。
-    生成側が付ける`atk-auto`の開始タグだけを判定入力とし、本文の文言を写した別の判定を持たない。
+    生成側が付ける`atk-auto`の開始タグだけを判定入力とし、本文の文言をコピーした別の判定を持たない。
     """
     source = payload.get(_USER_PROMPT_SOURCE_KEY)
     if isinstance(source, str) and source and source != _USER_PROMPT_SOURCE_USER:
@@ -181,6 +183,7 @@ def main(payload_text: str) -> int:
 
     set_warning_session_id(session_id)
     initial_notices: list[str] = []
+    policy = provisional.changes(session_id, resolve_hook_agent_id(payload), payload, "user_prompt_submit")
     if is_normal_prompt and (language_notice := deferred_language_notice(payload)):
         initial_notices.append(language_notice)
     try:
@@ -209,6 +212,8 @@ def main(payload_text: str) -> int:
         if not is_codex_payload(payload):
             harness_notices.append(informational(_llm_notice(TASK_COMPLETION_RESUMED, tag="notice")))
         harness_notices = new_notices(session_id, resolve_hook_agent_id(payload), "user_prompt_submit", harness_notices)
+        if policy:
+            harness_notices.append(policy)
         if self_check_notice is not None:
             harness_notices.append(self_check_notice)
         if harness_notices:
@@ -216,7 +221,12 @@ def main(payload_text: str) -> int:
         return 0
 
     notices: list[str] = list(initial_notices)
+    if policy:
+        notices.append(policy)
     if is_normal_prompt:
+        if not is_codex and not payload.get("agent_id") and not is_antigravity_payload(payload):
+            with contextlib.suppress(OSError, ValueError):
+                usage_demand.record_manual()
         try:
             contract_notice = work_contract.observe_input(session_id)
         except (OSError, ValueError) as error:

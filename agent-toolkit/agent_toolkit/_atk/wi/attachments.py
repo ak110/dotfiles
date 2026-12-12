@@ -1,4 +1,5 @@
 import argparse
+import datetime
 import os
 import pathlib
 import re
@@ -15,6 +16,12 @@ from agent_toolkit._common.diagnostic_redaction import redact_secrets
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 _RESERVED = re.compile(r"CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]", re.IGNORECASE)
 _COUNTER = "cumulative-bytes"
+
+
+HISTORY_NAME = "history.md"
+HISTORY_MARKER = re.compile(
+    r"^<!-- atk:history:([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\+00:00) -->\r?\n", re.MULTILINE
+)
 
 
 def _valid_name(name: str) -> bool:
@@ -160,13 +167,17 @@ def _check_secrets(data: bytes, name: str) -> None:
             raise ValueError(f"添付に秘匿値が含まれる: {name}")
 
 
-def _add(private_notes: pathlib.Path, filename: str, sources: list[pathlib.Path]) -> list[pathlib.Path]:
-    folder = _directory(private_notes, filename)
-    counter = folder.parent / _COUNTER
+def _accumulated(counter: pathlib.Path) -> int:
     previous = _read(counter, 128).decode("ascii") if _safe_stat(counter) is not None else None
     if previous is not None and not re.fullmatch(r"[0-9]+ [0-9a-f]{32}\r?\n", previous):
         raise ValueError("添付の累計記録が不正です")
-    accumulated = int(previous.split()[0]) if previous else 0
+    return int(previous.split()[0]) if previous else 0
+
+
+def _add(private_notes: pathlib.Path, filename: str, sources: list[pathlib.Path]) -> list[pathlib.Path]:
+    folder = _directory(private_notes, filename)
+    counter = folder.parent / _COUNTER
+    accumulated = _accumulated(counter)
     existing = paths(private_notes, filename)
     current = sum(item.stat().st_size for item in existing)
     names = {item.name.casefold() for item in existing}
@@ -177,6 +188,8 @@ def _add(private_notes: pathlib.Path, filename: str, sources: list[pathlib.Path]
     for source in sources:
         name = source.name
         validate_name(name)
+        if name.casefold() == HISTORY_NAME:
+            raise ValueError("history.mdは経緯の記録に使うため、別の添付名を指定する")
         if name.casefold() in names:
             raise ValueError(f"同名の添付がある: {name}")
         names.add(name.casefold())
@@ -225,6 +238,10 @@ def cmd_attachments(args: argparse.Namespace, private_notes: pathlib.Path) -> No
             path = _directory(private_notes, filename) / args.name
             if _safe_stat(path) is None:
                 raise ValueError(f"添付が見つからない: {args.name}")
+            if args.name.casefold() == HISTORY_NAME and HISTORY_MARKER.match(
+                _read(path, 128).decode("ascii", errors="replace")
+            ):
+                raise ValueError("経緯は添付の削除では消せない。内容はatk wi show <WI> --historyで確認する")
             path.unlink()
             changed = [path]
         sync.commit_and_push(
@@ -233,3 +250,63 @@ def cmd_attachments(args: argparse.Namespace, private_notes: pathlib.Path) -> No
             [path.relative_to(private_notes).as_posix() for path in changed],
         )
         outcome.report_success(f"{filename}の添付を更新した")
+
+
+def write_histories(
+    private_notes: pathlib.Path,
+    bodies: dict[pathlib.Path, bytes],
+    records: dict[str, list[str]],
+    now: datetime.datetime,
+    *,
+    dry_run: bool = False,
+) -> list[str]:
+    """呼出元の編集ロック内で本文・経緯・累計をそろえ、同じcommitへ渡すパスを返す。
+
+    全件の容量を確かめてから書き、書き込み途中の失敗では元へ戻す。
+    commitと送信の失敗は他のWIと同じく同期側で扱う。  pyfltr: allow-comment
+    """
+    pending: dict[pathlib.Path, bytes] = {}
+    growth = 0
+    stamp = now.astimezone(datetime.UTC).isoformat(timespec="seconds")
+    for filename, sections in records.items():
+        folder = _directory(private_notes, filename)
+        path = folder / HISTORY_NAME
+        existing = paths(private_notes, filename)
+        if any(item.name.casefold() == path.name and item.name != path.name for item in existing):
+            raise ValueError("経緯と同名の添付があるため既存の添付を確認する")
+        previous = _read(path, _limit("file")) if path in existing else b""
+        if path in existing and not HISTORY_MARKER.match(previous.decode("utf-8")):
+            raise ValueError("既存のhistory.mdは経緯の形式でないため添付を確認する")
+        added = "".join(f"<!-- atk:history:{stamp} -->\n{section}\n" for section in sections).encode()
+        if any(HISTORY_MARKER.search(section) for section in sections):
+            raise ValueError("経緯の区切り行が本文にあるため、行頭に空白を入れて再実行する")
+        growth += len(added)
+        _check_secrets(added, path.name)
+        pending[path] = previous + added
+        for kind, size in (("file", len(pending[path])), ("item", sum(p.stat().st_size for p in existing) + len(added))):
+            if size > _limit(kind):
+                raise _limit_error(kind, size, _limit(kind))
+    if records:
+        counter = private_notes / "attachments" / _COUNTER
+        total = _accumulated(counter) + growth
+        if total > _limit("total"):
+            raise _limit_error("total", total, _limit("total"))
+        pending[counter] = f"{total} {uuid.uuid4().hex}\n".encode()
+    pending.update(bodies)
+    if dry_run:
+        return []
+    originals: dict[pathlib.Path, bytes | None] = {}
+    try:
+        for path, data in pending.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            previous_bytes = path.read_bytes() if path.exists() else None
+            atomic_write(path, data)
+            originals[path] = previous_bytes
+    except OSError:
+        for path, saved in reversed(originals.items()):
+            if saved is None:
+                path.unlink(missing_ok=True)
+            else:
+                atomic_write(path, saved)
+        raise
+    return [path.relative_to(private_notes).as_posix() for path in pending]

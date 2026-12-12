@@ -350,6 +350,7 @@ _RESERVED_ADD_KEY_NEXT_ACTIONS = {
     "depends_on": "--depends-onで指定する",
     "cooldown_until": "--cooldown-untilで指定する",
     "cooldown_reason": "--cooldown-untilと一緒に--cooldown-reasonで指定する",
+    "cooldown_count": "指定せずに除く。見送りの回数はatkが記録する",
     "cooldown_recheck": "--recheckで指定する（回数はatkが記録する）",
     "owner": "保存と同時に着手するには--start-processingを指定する（所有はatkが記録する）",
     "lease": "frontmatterからleaseを除いて再実行する（旧版の所有の記録で、新しく書けない）",

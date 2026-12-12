@@ -1,12 +1,19 @@
 # Codex利用ガイド
 
 dotfiles環境でのCodex固有の操作（モデル別ランチャー、daemon再起動時の継続、プラグイン更新、フック信頼、API接続、週次枠取り置き、Codex CLI本体管理）をまとめる。
-概要・導入・初回確認は[agent-toolkitのREADME](../../agent-toolkit/README.md)、共通の詳細操作は[agent-toolkit利用ガイド](claude-code-guide.md)を参照（モデルと接続の設定は`atk serve`の「設定」からも変更できる）。
+概要・導入・初回確認は[agent-toolkitのREADME](../../agent-toolkit/README.md)、共通の詳細操作は[agent-toolkit利用ガイド](claude-code-guide.md)を参照。
+`atk serve`では接続を「設定」で登録し、工程別のモデル候補と出所を利用枠画面で確認する（CLIでは`atk config usage`）。
 
 dotfiles環境では`update-dotfiles`または`chezmoi apply`が、Codex向け`AGENTS.md`、スキルリンク、プラグインをまとめて設定する。
 単体インストーラーは既存`~/.codex/AGENTS.md`を保護するため`agent-basics`だけを導入し、agent-toolkitはdotfiles更新で導入する（構成は[architecture-agents-codex.md](../development/architecture-agents-codex.md#codex向けの配布構成)）。
 
+「後で直せるよう残して」「今直して」など、[目的に合わせて依頼](claude-code-workflows.md#対話型)できる。
+作業名を指定する場合は、例えば`$atk-mode add-awi-by-user`で起票に限定できる。
+
 ## モデル別ランチャー
+
+`update-dotfiles`のたびに`~/.codex/config.toml`のトップレベルの`model`を外すため、`/model`やアプリで保存した主スレッドの選択は次の反映まで有効である。
+通常の`codex`とデスクトップアプリはプロファイルや起動時の`-m`などの指定がなければCodexの既定に従うので、系列を選ぶときはランチャーを使う。
 
 `astra`、`sol`、`terra`は、ローカルのCodexからモデル一覧を取得し、対応系列の利用可能な最新モデルで起動するランチャーである。
 
@@ -98,11 +105,18 @@ try {
 
 ## CodexのサブスクとAPI接続先
 
-`agents_server`のCodex委譲先はAPIクレジット・サブスクリプション・従量課金APIを、Codexオーケストレーターはサブスクリプションと従量課金APIを役割ごとの固定順で使い分ける（オーケストレーターはクレジットを自動では使わない。全体の使用順は[接続の使い分け](claude-code-connections.md#接続の使い分け)を参照）。
+Codexの委譲先は既定ではAPIクレジット、サブスクリプション、従量課金APIの順に試す。
+期間配分に従ってクレジットとサブスクリプションの順を変え、従量課金を第一候補に選べば、他の枠が残っていても週予算内で先に使える。
+オーケストレーターはクレジットを自動では使わない（[接続の使い分け](claude-code-connections.md#接続の使い分け)）。
 
 - APIクレジット（`credits`）: `config.toml`へproviderを定義し、APIキーを環境変数へ設定して`codex_credits_provider`へ登録する（`openai`および`codex_payg_provider`と同値は不可）
 - サブスクリプション（`subscription`）: `codex login`でChatGPTログインし、provider `openai`を使う
 - 従量課金API（`payg`）: `config.toml`へproviderを定義し、APIキーを環境変数へ設定して`codex_payg_provider`へ登録する（APIキーでCodexへログインしている場合は`openai`を指定する）
+
+移行後に新しい接続を登録するときは、利用枠画面の「アカウントの設定」で対象の`codex_subscription_permitted`・`codex_credits_permitted`を確認する。
+新しく登録したクレジットは`inherit`では使えないため、利用する場合だけ`codex_credits_permitted`を`true`にする。
+従量課金は端末の週予算で許可する。
+次は週20 USDまで許可する例である（禁止するなら`0`）。
 
 ```toml
 [model_providers.my-payg]
@@ -116,36 +130,38 @@ requires_openai_auth = false
 ```bash
 export MY_PAYG_API_KEY='<従量課金APIのキー>'
 atk config set codex_payg_provider my-payg
+atk config set codex_payg_weekly_budget_usd 20
 ```
 
-- 注意点: provider IDは同じprivate-notesを使う端末で共有するため、各端末の`config.toml`に同じIDの定義を置く。
+- 注意点: `codex_credits_provider`・`codex_payg_provider`は端末ごとの設定で、他の端末へは共有しない。
+  使う端末ごとに`config.toml`へproviderを定義し、その端末で登録する。
   ChatGPTのtokenをAPIキーとして使わない。
   API料金は接続先の課金規則に従い継続会話にも発生する。
   直接起動したCodexと`atk run-skill`の接続先は変えない
 
 ## 利用上限後の再開
 
-`atk run-skill`と`agents_server`の委譲先は、Codexの利用上限解除後に自動で作業を再開する（待つ範囲は`codex_usage_limit_wait`で設定。詳細は[工程別モデル設定](claude-code-models.md#工程別モデル設定)）。
+`atk run-skill`と`agents_server`の委譲先は、Codexの利用上限解除後に自動で作業を再開する（待つ範囲は期間配分の上限の方針が決め、判断がない間は5時間枠の上限だけ待つ。詳細は[利用枠とリセット設定](claude-code-models.md#利用枠とリセット設定)）。
 ユーザーが端末で`codex`を実行して開いた対話画面は自動再開しないため、解除後に新しい発話を送って続ける。
 待たない種類の上限に達したと観測済みの間は、新規の委譲はCodexを起動せずに次の候補へ進む（対象と例外は[週次枠の取り置き](#週次枠の取り置き)）。
 
 ## 週次枠の取り置き
 
-Codexの週次枠を使い果たすとChatGPTでのチャットも止まるため、`agents_server`は週次使用率が契約プランの閾値に達すると、サブスクリプションを使うCodex委譲の新規起動と既存会話の次turnを止める（実行中turnは止めない）。
-
-| プラン | 既定の取り置き閾値 |
-| --- | --- |
-| promax（法人`_promax`含む） | 95% |
-| Pro 200（法人`_pro`含む） | 87.5% |
-| Pro 100（法人`_prolite`含む） | 75% |
-| Plus以下・不明なプラン | 50% |
-
+Codexの週次枠は、初回方針では取り置かず、適した仕事があれば枯渇まで使う。
+エージェントが期間配分の見直しでCodexの取り置き（手動利用のために残す週枠の割合）を決めた場合だけ、`agents_server`は週次使用率が「100 − 取り置き」に達すると、サブスクリプションを使うCodex委譲の新規起動と既存会話の次turnを止める（実行中turnは止めない）。
 新規起動はClaudeなど次の候補へ進み、既存会話への送信は理由と次回リセット時刻を返す。
-アカウント別設定`codex_auto_reset`（初期値`false`）がONのアカウントでは取り置きを無効扱いとし、委譲は週次の利用上限まで続けて上限到達時にリセット権があれば1回使って続ける。
-在庫がないときは`codex_usage_limit_wait`に従い待つか、理由と次回リセット時刻を返して止まる。
+以前のアカウント別設定`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`と、プランごとの既定の取り置き閾値は廃止した（保存済みの値は読まない）。
+アカウント別設定`codex_auto_reset`（初期値`false`）がONのアカウントでは方針によらず取り置かず、委譲は週次の利用上限まで続けて上限到達時にリセット権があれば1回使って続ける。
+在庫がないときは上限での待機の方針に従い待つか、理由と次回リセット時刻を返して止まる。
 サブスクリプションで起動する新規の委譲では、取り置きの有効・無効によらず、観測でCodexの利用枠（5時間枠と週次枠）が上限に達していると分かっている間はCodexを起動せずにClaudeなど次の候補へ進む。
-ただし`codex_usage_limit_wait`が解除を待つ種類の上限（初期値`five-hour`では5時間枠）と、`codex_auto_reset`がONで在庫のあるリセット権で回復できる週次枠の上限では、従来どおり起動して解除を待つかリセット権を使う。
-閾値とプラン、および`codex_auto_reset`による無効扱いの状態は、`atk config usage`の`Codex 週次の取り置き`欄と`atk serve`の利用枠画面で確認する。
+ただし上限での待機の方針が解除を待つ種類の上限（初回方針では5時間枠）と、`codex_auto_reset`がONで在庫のあるリセット権で回復できる週次枠の上限では、従来どおり起動して解除を待つかリセット権を使う。
+方針とその出所は`atk config usage`の`Codex 上限の方針`欄と`atk serve`の利用枠画面の期間配分の節で、閾値と`codex_auto_reset`による無効扱いの状態は`Codex 週次の取り置き`欄で確認する。
+
+## 委譲の起動速度
+
+`agents_server`がCodexの委譲を起動・再開するときのfast mode（高速の処理）は、エージェントが期間配分で工程・モデルごとに決める。
+判断がない間は、ChatGPT Business・Teamのサブスクリプション接続で通常と同じ料金の提供期間内だけfast modeを使い、それ以外は通常の速度を使う。
+以前の設定キー`codex_fast_mode`は廃止し、保存済みの値は無視する（詳細は[Codexの起動速度](claude-code-models.md#codexの起動速度)）。
 
 ## Codex CLI本体
 

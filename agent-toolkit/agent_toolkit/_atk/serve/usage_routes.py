@@ -6,7 +6,7 @@ from typing import Any
 
 import quart
 
-from agent_toolkit._atk import config, config_screen, config_settings, config_usage, payg_peers, usage_refresh
+from agent_toolkit._atk import config, config_screen, config_usage, payg_peers, usage_refresh
 from agent_toolkit._atk.serve import remote_reads, settings_routes, usage_exchange
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError
@@ -14,19 +14,8 @@ from agent_toolkit._common import claude_quota_guard, payg_budget, process_tree,
 
 
 def _claude_quota_guard(now: float) -> dict[str, Any]:
-    try:
-        enabled = config.resolve_for_current_account("claude_worker_quota_guard") == "true"
-    except OSError, ValueError:
-        enabled = True
-    try:
-        threshold = claude_quota_guard.threshold_percent(
-            config.resolve_for_current_account("claude_worker_quota_margin_percent")
-        )
-    except OSError, ValueError:
-        threshold = claude_quota_guard.threshold_percent(
-            config_settings.mutable_setting_default("claude_worker_quota_margin_percent")
-        )
-    return claude_quota_guard.status(enabled=enabled, threshold=threshold, now=now)
+    reserve = config.limit_policy("claude").reserve_percent
+    return claude_quota_guard.status(enabled=reserve is not None, threshold=100.0 - (reserve or 0), now=now)
 
 
 def _payg_budgets() -> dict[str, dict[str, Any]]:

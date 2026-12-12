@@ -1,10 +1,16 @@
+import json
+import os
+import pathlib
+import shlex
 import subprocess
+import sys
 import typing
 
 import pytest
+from agent_toolkit._common import mcp_environment, process_tree
 
 from pytools import codex_daemon_restart
-from pytools._internal import codex_daemon_clients
+from pytools._internal import codex_daemon_clients, codex_runtime
 
 
 def _judge(monkeypatch: pytest.MonkeyPatch, verdict: str) -> None:
@@ -59,3 +65,55 @@ def test_restart_failure_is_reported(
     _restart_result(monkeypatch, [], result)
     assert codex_daemon_restart.main([]) == 1
     assert "再起動の失敗" in capsys.readouterr().err
+
+
+_MARKS = {
+    "AGENT_TOOLKIT_DELEGATED_SESSION": "1",
+    "AGENT_TOOLKIT_OWNER_SESSION": "supervisor",
+    "AGENT_TOOLKIT_DELEGATED_LAUNCH_KIND": "delegate",
+    "CODEX_THREAD_ID": "launching-thread",
+}
+
+
+def test_shared_daemon_environment_matches_the_common_conversation_strip() -> None:
+    parent = {**_MARKS, "CODEX_HOME": "/codex", "LANG": "C.UTF-8", "HTTPS_PROXY": "http://proxy", "PWD": "/work"}
+    expected = dict(parent)
+    mcp_environment.strip_conversation_context(expected)
+    assert codex_runtime.shared_daemon_environment(parent) == expected
+    assert expected == {"CODEX_HOME": "/codex", "LANG": "C.UTF-8", "HTTPS_PROXY": "http://proxy"}
+
+
+_RESTART_RUNNER = """
+import sys
+from pytools import codex_daemon_restart
+from pytools._internal import codex_daemon_clients
+judgement = codex_daemon_clients.Judgement("no-clients", 100, method="試験", reason="理由")
+codex_daemon_clients.judge = lambda: judgement
+sys.exit(codex_daemon_restart.main([]))
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="PATH上の代用codexをシェルスクリプトで置くため")
+def test_restart_child_does_not_inherit_the_launching_conversation_marks(tmp_path: pathlib.Path) -> None:
+    record = tmp_path / "environment.json"
+    codex = tmp_path / "bin" / "codex"
+    codex.parent.mkdir()
+    script = (
+        "import json,os,sys; json.dump(sorted(os.environ), open(sys.argv[1], 'w')); print(json.dumps({'status':'restarted'}))"
+    )
+    codex.write_text(
+        f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -c {shlex.quote(script)} {shlex.quote(str(record))}\n",
+        encoding="utf-8",
+    )
+    codex.chmod(0o755)
+    runner = tmp_path / "runner.py"
+    runner.write_text(_RESTART_RUNNER, encoding="utf-8")
+    environment = dict(os.environ, **_MARKS, PATH=f"{codex.parent}{os.pathsep}{os.environ.get('PATH', '')}")
+    environment["CODEX_RESTART_KEPT"] = "kept"
+    result = process_tree.run_with_timeout(
+        [sys.executable, str(runner)], capture_output=True, encoding="utf-8", env=environment, timeout=30
+    )
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    names = set(json.loads(record.read_text(encoding="utf-8")))
+    assert "CODEX_RESTART_KEPT" in names
+    assert not names & set(_MARKS)

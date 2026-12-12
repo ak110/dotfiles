@@ -82,6 +82,7 @@ def test_hook_generators_share_the_receive_contract(
     1.5,
     reason="実run-skillの送出値と保存到達を実Git・短いPython1起動で確認する。Linux所有CPU最大0.547秒。",
 )
+@pytest.mark.usefixtures("subscription_only_backend")
 def test_run_skill_generated_probe_and_goal_reach_shared_receiver(
     engine: str,
     tmp_path: pathlib.Path,
@@ -110,7 +111,7 @@ def test_run_skill_generated_probe_and_goal_reach_shared_receiver(
                     "---\nrun_skill_report: true\n---\n定期実行の結果を承認するか。\n\n"
                     "## 判断材料\n\n"
                     "ユーザーにしか決められない点: 定期実行の結果を採用するか。\n"
-                    "エージェントが代われない理由: 結果の報告はできるが、採用の承認は代行できない。"
+                    "エージェントが代われない理由: [出所: なし] 結果の報告はできるが、採用の承認は代行できない。"
                 ],
                 target_repo="github.com/example/repo",
                 source="run-skill",
@@ -140,6 +141,7 @@ def test_run_skill_generated_probe_and_goal_reach_shared_receiver(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_start_followup_and_auto_resume_generated_deliveries_reach_shared_receiver(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,

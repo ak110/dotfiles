@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import functools
 import json
 import logging
 import re
@@ -25,7 +26,7 @@ from agent_toolkit._agents_server.launch_prompts import (
     python_runtime_instructions,
 )
 from agent_toolkit._agents_server.state import LaunchKind
-from agent_toolkit._atk import config as _atk_config
+from agent_toolkit._atk import codex_connection, config_resolution
 from agent_toolkit._common import codex_fast_mode, inherited_venv, mcp_environment, plugin_environment, runtime_environment
 from agent_toolkit._common import delegated_session as _delegated_session
 from agent_toolkit._common import host_homes as _host_homes
@@ -41,6 +42,19 @@ _BOUNDARY_PATH_PATTERN = re.compile(rf'<{AUTO_INSERTED_ELEMENT}\b[^>]*\spath="([
 """`atk-auto`要素の開始タグから`path`属性の値を取り出す。"""
 
 
+async def _logged_in_payment(
+    request: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]], auth: dict[str, Any] | None
+) -> str | None:
+    """接続を切り替えない起動の支払い区分を、ChatGPTのログインならサブスクリプションとする。  pyfltr: allow-comment"""
+    if auth is None:
+        try:
+            auth = await request("account/read", {"refreshToken": False})
+        except OSError, RuntimeError, TimeoutError, ValueError:
+            return None
+    account = auth.get("account") if isinstance(auth, dict) else None
+    return "subscription" if isinstance(account, dict) and account.get("type") == "chatgpt" else None
+
+
 async def _current_service_tier(
     request: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]],
     cwd: str,
@@ -51,23 +65,36 @@ async def _current_service_tier(
     auth: dict[str, Any] | None = None,
     quota_workspace: str | None = None,
     auth_observed_at: datetime.datetime | None = None,
+    stage: str | None = None,
+    model: str | None = None,
+    effort: str | None = None,
 ) -> codex_fast_mode.FastTier:
-    """現在の接続とアカウントから、Codexに送る速度の候補を得る。  pyfltr: allow-comment"""
-    mode = await run_file_operation(_atk_config.resolve_for_current_account, "codex_fast_mode")
-    if mode == "auto":
-        decision = await codex_fast_mode.auto_service_tier(
-            request,
-            cwd,
-            subscription=subscription,
-            now=now,
-            provider=provider,
-            auth=auth,
-            quota_workspace=quota_workspace,
-            auth_observed_at=auth_observed_at,
-        )
-    else:
-        decision = codex_fast_mode.FastTier("priority" if mode == "true" else "default", f"明示指定: {mode}")
-    return dataclasses.replace(decision, automatic=mode == "auto")
+    """Codexに送る速度の候補を得る。  pyfltr: allow-comment
+
+    期間配分の判断がその工程・モデルの速度を決めていればそれを使う。
+    判断がなければ、契約・接続・提供期間から初回判断する（対象Businessの同額期間内だけ高速）。
+    """
+    payment = (
+        "subscription"
+        if subscription
+        else await run_file_operation(functools.partial(codex_connection.provider_kind, provider, subscription_provider=None))
+    )
+    if payment is None and stage is not None and provider is None:
+        payment = await _logged_in_payment(request, auth)
+    allocated = await run_file_operation(config_resolution.allocated_codex_fast, stage, model, payment, effort=effort, now=now)
+    if allocated is not None:
+        return allocated
+    decision = await codex_fast_mode.auto_service_tier(
+        request,
+        cwd,
+        subscription=subscription,
+        now=now,
+        provider=provider,
+        auth=auth,
+        quota_workspace=quota_workspace,
+        auth_observed_at=auth_observed_at,
+    )
+    return dataclasses.replace(decision, automatic=True)
 
 
 async def _send_with_service_tier(
@@ -110,11 +137,12 @@ def _embedded_rule_paths() -> set[str]:
 
 def _user_rules_instructions() -> str:
     """`~/.claude/rules/`配下の規範ファイルのうち、全体指示ファイルが埋め込まないものの本文を連結して返す。
+    pyfltr: allow-comment
 
     Claude backendの委譲先はユーザー設定の読込元から同じファイル群を受け取る。Codex backendの委譲先へも
     同じ集合を渡し、engineの選択で委譲先が従う規範が変わらないようにする。
     ファイル先頭の`atk-auto`要素の`path`属性が全体指示ファイルの埋め込みと一致するファイルは、同じ本文が
-    既に届くため除く。`rules/agent-toolkit/`は旧い配布物の置き場で、更新時に回収するため読まない。
+    既に届くため除く。`rules/agent-toolkit/`は旧い配布物の保存先で、更新時に回収するため読まない。
     ユーザーの編集を次の起動と再開から反映するため、呼び出しのたびに読み直す。
     対象がない場合は空文字列を返す。
     """

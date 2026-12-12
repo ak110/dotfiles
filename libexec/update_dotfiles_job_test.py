@@ -459,9 +459,9 @@ def test_public_job_preserves_service_with_closed_output(project: tuple[pathlib.
 def test_native_worker_output_contract(
     project: tuple[pathlib.Path, dict[str, str]], output_child: pathlib.Path, scenario: str
 ) -> None:
-    """native workerの結果保存まで、実Win32所有とpipe回収、読取失敗を検証する。
+    """native workerの結果保存まで、実Win32所有とpipe回収、読取失敗を検証する。  pyfltr: allow-comment
 
-    外部ツールの呼出だけを標準Pythonへ写し、uvの導入や実HOMEの更新を避ける。
+    外部ツールの呼出だけを標準Pythonへコピーし、uvの導入や実HOMEの更新を避ける。
     Linuxでの公開ランチャー試験と分け、WindowsではJob APIと生存サービスも実行する。
     """
     root, environment = project

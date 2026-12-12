@@ -160,11 +160,13 @@ def _database_path(root: Path) -> Path:
 
 
 @contextmanager
-def _database(root: Path, *, read_only: bool = False) -> Generator[sqlite3.Connection]:
+def _database(root: Path, *, read_only: bool = False, timeout: float = 5.0) -> Generator[sqlite3.Connection]:
     path = _database_path(root)
     try:
         with closing(
-            sqlite3.connect(path.absolute().as_uri() + "?mode=rw", uri=True) if read_only else sqlite3.connect(path)
+            sqlite3.connect(path.absolute().as_uri() + "?mode=rw", uri=True)
+            if read_only
+            else sqlite3.connect(path, timeout=timeout)
         ) as db:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
@@ -297,8 +299,11 @@ def _migrate(root: Path, data: dict[str, Any], *, deadline: float | None = None)
 
 
 @contextmanager
-def _writer(*, deadline: float | None = None) -> Generator[sqlite3.Connection]:
-    root = state_dir()
+def _writer(
+    *, deadline: float | None = None, root: Path | None = None, sqlite_timeout: float = 5.0
+) -> Generator[sqlite3.Connection]:
+    if root is None:
+        root = state_dir()
     root.mkdir(parents=True, exist_ok=True)
     with (root / "usage-observations.lock").open("a+b") as handle:
         if deadline is None:
@@ -311,10 +316,27 @@ def _writer(*, deadline: float | None = None) -> Generator[sqlite3.Connection]:
                 _migrate(root, legacy, deadline=deadline)
             if not _database_path(root).is_file():
                 raise ValueError("切替済みの利用枠の観測DBがありません")
-            with _database(root) as db:
+            with _database(root, timeout=sqlite_timeout) as db:
                 yield db
         finally:
             file_lock.release_lock(handle)
+
+
+@contextmanager
+def allocation_database(root: Path, *, write: bool, best_effort: bool = False) -> Generator[sqlite3.Connection | None]:
+    if write:
+        if best_effort and (not _database_path(root).is_file() or _load_legacy(root) != _FORMAT):
+            yield None
+            return
+        with _writer(
+            root=root, deadline=time.monotonic() if best_effort else None, sqlite_timeout=0.0 if best_effort else 5.0
+        ) as db:
+            yield db
+    elif _database_path(root).is_file():
+        with _database(root, read_only=True) as db:
+            yield db
+    else:
+        yield None
 
 
 def record_credit_shortage(engine: str, observed_at: float) -> None:

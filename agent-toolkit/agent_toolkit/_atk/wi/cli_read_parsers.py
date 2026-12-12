@@ -14,6 +14,8 @@ lazy from agent_toolkit._atk.wi import arguments as _arguments
 lazy from agent_toolkit._atk.wi import constants as _wi_constants
 lazy from agent_toolkit._atk.wi import filters as _wi_filters
 
+_SUMMARY_OUTCOME_HELP = "採用・不採用ならoutcomeにメモの先頭行を最大120字で添える。"
+
 
 def _add_mq_read_parsers(sub: Any) -> None:
     wait = _atk_help.add_command(sub, "wait", allow_abbrev=False, **_atk_help.HELP["atk wi wait"])
@@ -111,7 +113,7 @@ def _add_mq_read_parsers(sub: Any) -> None:
     output.add_argument(
         "--summary-only",
         action="store_true",
-        help="ファイル名と要約だけを持つ1件1行のJSON Lines形式で出力する。",
+        help="ファイル名と要約を1件1行のJSON Linesで出力する。" + _SUMMARY_OUTCOME_HELP,
     )
     output.add_argument(
         "--jsonl",
@@ -171,6 +173,11 @@ def _add_mq_read_parsers(sub: Any) -> None:
             "target_repoとファイル名・状態の見出しに続けて、AWIはH1表題、UWIは質問本文の先頭行だけを"
             "省略せずに1行で表示し、frontmatterと他の本文を省く。"
         ),
+    )
+    show_output.add_argument(
+        "--history",
+        action="store_true",
+        help="本文の後に経緯を時刻付きで表示する。省略時は経緯があれば末尾に件数だけを表示する。",
     )
     show_output.add_argument(
         "--section",
@@ -257,7 +264,8 @@ def _add_mq_search_and_answer_parsers(sub: Any) -> None:
     output.add_argument(
         "--summary-only",
         action="store_true",
-        help="一致した項目ごとに`filename`・`summary`・`match_count`・`state`を持つ1件1行のJSON Linesを出力する。",
+        help="一致した項目ごとに`filename`・`summary`・`match_count`・`state`を持つ1件1行のJSON Linesを出力する。"
+        + _SUMMARY_OUTCOME_HELP,
     )
     grep.add_argument(
         "--type",

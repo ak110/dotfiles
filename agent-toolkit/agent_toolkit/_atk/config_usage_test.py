@@ -14,14 +14,17 @@ from agent_toolkit._common import (
     antigravity_cli,
     display_time,
     payg_budget,
+    usage_allocation,
     usage_forecast,
     usage_observation,
     usage_settings,
 )
+from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.config_support import (
     _isolate_platformdirs,
     _isolate_serve_environment_fixture,
     _main,
+    _write_config,
 )
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
@@ -35,11 +38,11 @@ def isolated_usage(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> N
 
 def test_temporary_terminal_summary_preserves_json(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(config_usage, "is_human_terminal", lambda _stream: True)
-    assert _main(tmp_path, "config", "temporary", "set", "codex_fast_mode", "false") == 0
+    assert _main(tmp_path, "config", "temporary", "set", "claude_code_mode", "false") == 0
     shown = capsys.readouterr().out
-    assert "明示解除まで" in shown and "codex_fast_mode: false（適用期間内）" in shown
+    assert "明示解除まで" in shown and "claude_code_mode: false（適用期間内）" in shown
     assert _main(tmp_path, "config", "temporary", "show", "--json") == 0
-    assert json.loads(capsys.readouterr().out)["effective"] == {"codex_fast_mode": "false"}
+    assert json.loads(capsys.readouterr().out)["effective"] == {"claude_code_mode": "false"}
     assert _main(tmp_path, "config", "temporary", "clear") == 0
     assert "一時指定はない" in capsys.readouterr().out
 
@@ -50,12 +53,12 @@ def test_temporary_reports_changed_deadline_for_other_active_keys(tmp_path, monk
     old, new = "2098-05-01T12:00:00+09:00", "2099-06-01T12:00:00+09:00"
     assert _main(tmp_path, *command, "claude_payg_weekly_budget_usd", "unlimited", "--until", old) == 0
     assert "期限を変更" not in capsys.readouterr().out
-    assert _main(tmp_path, *command, "codex_fast_mode", "false", "--until", new) == 0
+    assert _main(tmp_path, *command, "claude_code_mode", "false", "--until", new) == 0
     shown = capsys.readouterr().out
     assert f"{old} → {new}" in shown and "対象: claude_payg_weekly_budget_usd" in shown
-    assert _main(tmp_path, *command, "codex_fast_mode", "true", "--until", new) == 0
+    assert _main(tmp_path, *command, "claude_code_mode", "true", "--until", new) == 0
     assert "期限を変更" not in capsys.readouterr().out
-    assert _main(tmp_path, *command, "codex_fast_mode", "false") == 0
+    assert _main(tmp_path, *command, "claude_code_mode", "false") == 0
     shown = capsys.readouterr().out
     assert f"{new} → 明示解除まで" in shown and "対象: claude_payg_weekly_budget_usd" in shown
 
@@ -63,8 +66,8 @@ def test_temporary_reports_changed_deadline_for_other_active_keys(tmp_path, monk
 @pytest.mark.parametrize(
     ("argv", "guidance"),
     [
-        (("set", "codex_fast_mode", "review"), "temporary set codex_fast_mode <VALUE>"),
-        (("set", "codex_fast_mode", "false", "--until", "2099-01-01T12:00"), "--until 2030-01-01T12:00:00+09:00"),
+        (("set", "claude_code_mode", "review"), "temporary set claude_code_mode <VALUE>"),
+        (("set", "claude_code_mode", "false", "--until", "2099-01-01T12:00"), "--until 2030-01-01T12:00:00+09:00"),
         (("set", "serve_port", "3000"), "temporary set --help"),
         (("clear", "serve_port"), "temporary set --help"),
     ],
@@ -77,43 +80,39 @@ def test_temporary_invalid_input_guides_temporary_operation(tmp_path, capsys, ar
 
 
 def test_temporary_expiry_uses_current_normal_setting(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    first = "codex:model-one/low"
-    temporary = "claude:temporary-model/high"
-    latest = "codex:model-two/medium"
-    assert _main(tmp_path, "config", "set", "execute_model", first) == 0
-    assert (
-        _main(tmp_path, "config", "temporary", "set", "execute_model", temporary, "--until", "1970-01-01T00:03:20+00:00") == 0
-    )
-    assert config.resolve_mutable_setting("execute_model") == temporary
-    assert _main(tmp_path, "config", "set", "execute_model", latest) != 0
-    assert config.resolve_mutable_setting("execute_model") == temporary
+    key = "claude_payg_weekly_budget_usd"
+    first, temporary, latest = "10", "20", "30"
+    assert _main(tmp_path, "config", "set", key, first) == 0
+    assert _main(tmp_path, "config", "temporary", "set", key, temporary, "--until", "1970-01-01T00:03:20+00:00") == 0
+    assert config.resolve_mutable_setting(key) == temporary
+    assert _main(tmp_path, "config", "set", key, latest) != 0
+    assert config.resolve_mutable_setting(key) == temporary
     monkeypatch.setattr(config_usage.time, "time", lambda: 201.0)
-    assert config.resolve_mutable_setting("execute_model") == latest
+    assert config.resolve_mutable_setting(key) == latest
 
 
 def test_environment_wins_and_clear_does_not_restore_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert _main(tmp_path, "config", "set", "execute_model", "codex:model-one/low") == 0
-    assert _main(tmp_path, "config", "temporary", "set", "execute_model", "claude:temporary/high") == 0
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:explicit/high")
-    assert config.resolve_mutable_setting("execute_model") == "codex:explicit/high"
+    key = "claude_payg_weekly_budget_usd"
+    assert _main(tmp_path, "config", "set", key, "10") == 0
+    assert _main(tmp_path, "config", "temporary", "set", key, "20") == 0
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "40")
+    assert config.resolve_mutable_setting(key) == "40"
     assert _main(tmp_path, "config", "temporary", "clear") == 0
-    monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL")
-    assert config.resolve_mutable_setting("execute_model") == "codex:model-one/low"
+    monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD")
+    assert config.resolve_mutable_setting(key) == "10"
 
 
 @pytest.mark.parametrize("stage", ["execute", "review_fast"])
-@pytest.mark.parametrize("override", ["saved", "temporary", "environment"])
+@pytest.mark.parametrize("override", ["initial", "environment"])
 def test_quota_observations_do_not_change_candidate_order(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stage: str, override: str
 ) -> None:
     key = f"{stage}_model"
     chosen = "claude:opus/high,codex:sol/low,claude:sonnet/medium"
     other = "codex:sol/medium,claude:opus/low"
-    assert _main(tmp_path, "config", "set", key, chosen if override == "saved" else other) == 0
-    if override == "temporary":
-        assert _main(tmp_path, "config", "temporary", "set", key, chosen) == 0
+    # 移行前の保存値は初回候補になり、環境変数はその起動の明示した候補として優先する。  pyfltr: allow-comment
+    _write_config(tmp_path, {key: chosen if override == "initial" else other})
     if override == "environment":
-        assert _main(tmp_path, "config", "temporary", "set", key, other) == 0
         monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{key.upper()}", chosen)
     usage_settings.record_metadata("claude", {"account": "account", "contract": "plan"})
     usage_observation.observe(
@@ -233,16 +232,16 @@ def test_invalid_temporary_input_does_not_save(tmp_path: pathlib.Path, key: str,
 def test_set_with_temporary_value_requires_no_resave_after_clearing_one_key(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert _main(tmp_path, "config", "temporary", "set", "execute_model", "claude:opus/medium") == 0
-    assert _main(tmp_path, "config", "temporary", "set", "review_model", "claude:sonnet/medium") == 0
+    assert _main(tmp_path, "config", "temporary", "set", "claude_payg_weekly_budget_usd", "20") == 0
+    assert _main(tmp_path, "config", "temporary", "set", "codex_payg_weekly_budget_usd", "30") == 0
     capsys.readouterr()
-    assert _main(tmp_path, "config", "set", "execute_model", "codex:sol/medium") != 0
+    assert _main(tmp_path, "config", "set", "claude_payg_weekly_budget_usd", "10") != 0
     output = capsys.readouterr()
     assert "成功:" not in output.out
-    assert "保存済み" in output.err and "temporary clear execute_model" in output.err
-    assert _main(tmp_path, "config", "temporary", "clear", "execute_model") == 0
-    assert config.resolve_mutable_setting("execute_model") == "codex:sol/medium"
-    assert config.resolve_mutable_setting("review_model") == "claude:sonnet/medium"
+    assert "保存済み" in output.err and "temporary clear claude_payg_weekly_budget_usd" in output.err
+    assert _main(tmp_path, "config", "temporary", "clear", "claude_payg_weekly_budget_usd") == 0
+    assert config.resolve_mutable_setting("claude_payg_weekly_budget_usd") == "10"
+    assert config.resolve_mutable_setting("codex_payg_weekly_budget_usd") == "30"
 
 
 def test_usage_and_snapshot_keep_existing_window_keys_but_editor_gets_extra_fields(
@@ -280,6 +279,9 @@ def test_usage_and_snapshot_keep_existing_window_keys_but_editor_gets_extra_fiel
         assert set(usage["usage"][key][0]) == legacy_fields
     assert usage["metadata"]["codex"] == {
         "account": "fixture-workspace",
+        "billing_account": None,
+        "billing_observed_at": 100.0,
+        "individual_limit": None,
         "contract": "plan",
         "reset_available_count": 0,
         "permission_account": "fixture-permission-account",
@@ -362,9 +364,13 @@ def test_usage_output_includes_claude_quota_guard(
         setting_signature="unknown",
         active_seconds=0,
     )
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "true")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
     assert _main(tmp_path, "config", "usage") == 0
     lines = capsys.readouterr().out.splitlines()
+    assert (
+        "Claude 上限の方針: 上限での待機=週次・5時間は別接続がなければ待つ、手動利用の取り置き=週枠の10%（初回方針）" in lines
+    )
+    assert "Codex 上限の方針: 上限での待機=5時間枠の上限だけ待つ、手動利用の取り置き=取り置かない（初回方針）" in lines
     assert not any(line.startswith("Claude 5時間枠のペース保護") for line in lines)
     guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
     assert (
@@ -373,7 +379,6 @@ def test_usage_output_includes_claude_quota_guard(
         and "現在停止中" not in guard_line
     )
     _assert_stops_only_subscription(guard_line)
-    _assert_stops_only_subscription(next(line for line in lines if line.startswith("Codex 週次の取り置き")))
 
     assert _main(tmp_path, "config", "usage", "--json") == 0
     payload = json.loads(capsys.readouterr().out)
@@ -383,16 +388,21 @@ def test_usage_output_includes_claude_quota_guard(
     assert payload["claude_weekly_quota_guard"]["configured_threshold"] == 90
     assert payload["claude_weekly_quota_guard"]["blocked"] is False
 
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_MARGIN_PERCENT", "50")
+    limit_policies.use(monkeypatch, "claude", reserve_percent=50)
     assert _main(tmp_path, "config", "usage") == 0
     guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
     assert "閾値=77.8%（週の経過で余裕幅を減らす前は50%）" in guard_line and "現在停止中" in guard_line
 
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
+    limit_policies.use(monkeypatch, "claude", reserve_percent=None)
     assert _main(tmp_path, "config", "usage") == 0
-    guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
+    lines = capsys.readouterr().out.splitlines()
+    guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
     assert "無効" in guard_line and "現在停止中" not in guard_line
-    assert "（無効のため、閾値を超えても止めない）" in guard_line and "新規起動を止める" not in guard_line
+    assert "（期間配分の方針が取り置かないため、閾値を超えても止めない）" in guard_line and "新規起動を止める" not in guard_line
+    assert (
+        "Claude 上限の方針: 上限での待機=週次・5時間は別接続がなければ待つ、"
+        "手動利用の取り置き=取り置かない（期間配分の判断）" in lines
+    )
 
 
 def test_usage_output_follows_codex_reserve_settings(
@@ -416,19 +426,26 @@ def test_usage_output_follows_codex_reserve_settings(
         assert _main(tmp_path, "config", "usage") == 0
         return next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Codex 週次の取り置き"))
 
-    line = reserve_line()
-    assert "設定=有効" in line and "閾値=87.5%" in line and "現在停止中" not in line
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_WORKER_QUOTA_GUARD", "true")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_WORKER_QUOTA_MARGIN_PERCENT", "20")
     line = reserve_line()
-    assert "閾値=80%" in line and "現在停止中" in line
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_WORKER_QUOTA_GUARD", "false")
-    line = reserve_line()
     assert "設定=無効" in line and "現在停止中" not in line
-    assert "（無効のため、閾値以上でも止めない）" in line and "turnを止める" not in line
+    assert "（期間配分の方針が取り置かないため、閾値以上でも止めない）" in line and "turnを止める" not in line
+    limit_policies.commit(usage_allocation.LimitPolicy(engine="codex", wait="five-hour", reserve_percent=20))
+    line = reserve_line()
+    assert "設定=有効" in line and "閾値=80%" in line and "現在停止中" in line
+    _assert_stops_only_subscription(line)
     assert _main(tmp_path, "config", "usage", "--json") == 0
-    reserve = json.loads(capsys.readouterr().out)["codex_weekly_reserve"]
-    assert (reserve["enabled"], reserve["threshold"], reserve["reached"]) == (False, 80, False)
-    monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CODEX_WORKER_QUOTA_GUARD")
+    payload = json.loads(capsys.readouterr().out)
+    reserve = payload["codex_weekly_reserve"]
+    assert (reserve["enabled"], reserve["threshold"], reserve["reached"]) == (True, 80, True)
+    assert payload["allocation"]["limits"][1] == {
+        "engine": "codex",
+        "wait": "five-hour",
+        "reserve_percent": 20,
+        "origin": "decision",
+        "auto_reset_disables_reserve": False,
+    }
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_AUTO_RESET", "true")
     line = reserve_line()
     assert "設定=無効" in line and "現在停止中" not in line
@@ -663,3 +680,33 @@ def test_serve_usage_snapshot_leaves_agy_to_its_direct_display(monkeypatch) -> N
     observe_agy_usage(monkeypatch)
     snapshot = config_usage.usage_display_snapshot(usage_observation.snapshot(include_history=True), {})
     assert not [window for window in snapshot["windows"] if window["engine"] == "agy"]
+
+
+def test_old_host_temporary_values_never_reactivate(tmp_path, capsys):
+    allowed = {"claude_code_mode": "false", "claude_payg_weekly_budget_usd": "0", "codex_payg_weekly_budget_usd": "1"}
+    retired = {
+        **dict.fromkeys(
+            (
+                "orchestrate_model",
+                "execute_model",
+                "review_model",
+                "review_fast_model",
+                "chores_model",
+                "chores_fast_model",
+                "write_model",
+            ),
+            "claude:opus/high",
+        ),
+        "codex_fast_mode": "true",
+        "claude_usage_limit_wait": "never",
+        "codex_usage_limit_wait": "never",
+    }
+    path = usage_settings.settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for _ in range(2):
+        path.write_text(json.dumps({"values": allowed | retired}), encoding="utf-8")
+        assert _main(tmp_path, "config", "temporary", "show", "--json") == 0
+        shown = json.loads(capsys.readouterr().out)
+        assert shown["effective"] == shown["temporary"]["values"] == allowed
+        assert _main(tmp_path, "config", "temporary", "set", "claude_code_mode", "true") == 0
+        assert json.loads(capsys.readouterr().out)["effective"] == allowed | {"claude_code_mode": "true"}

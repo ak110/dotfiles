@@ -591,3 +591,70 @@ def test_lane_integrate_help_runs_repository_verification_only_on_request() -> N
     assert "毎回実行" not in description
     assert "--run-verificationを付けたGit統合を伴う統合でCLIが" in description
     assert "--run-verificationを付けない統合（既定）では実行せず" in description
+
+
+@pytest.mark.parametrize(
+    ("command", "details"),
+    [
+        ("lane delete", ("retained", "未回収のレーン資源を保持した", "errors")),
+        ("lane recover", ("retained", "中断できない登録を保持した")),
+        ("lane suspend", ("retained", "中断できない登録を保持した")),
+        ("lane integrate", ("target_advanced", "merge_verification_required")),
+        ("run-skill", ("振り返りの子", "回収", "batch", "接頭辞のない本文", "標準エラーをcronのメール通知へ渡す")),
+        ("trial-worktree create", ("標準出力なし", "接頭辞のない本文")),
+        ("trial-worktree finish", ("path", "removed", "reason", "標準エラーなし", "標準出力なし", "接頭辞のない本文")),
+    ],
+)
+def test_help_distinguishes_incomplete_results(command, details, capsys):
+    with pytest.raises(SystemExit, match="0"):
+        atk.main([*command.split(), "--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    assert "非0で終了する実行は標準エラーへ" not in text
+    assert "それ以外は標準エラーへ失敗行" not in text
+    for fragment in (*details, "終了1", "標準出力", "標準エラー", "終了2", "使い方", "error:"):
+        assert fragment in text
+    if not command.startswith("trial-worktree"):
+        for prefix in ("警告: ", "失敗: ", "次の操作: "):
+            assert prefix in text
+
+
+# test-copy-contract: 対象外の全リーフで実際のヘルプを表示し、結果区分ごとの従来の出力先と接頭辞の案内を保つ。
+def test_other_result_lines_are_unchanged():
+    special = {
+        "atk lane delete",
+        "atk lane recover",
+        "atk lane suspend",
+        "atk lane integrate",
+        "atk run-skill",
+        "atk trial-worktree create",
+        "atk trial-worktree finish",
+    }
+    failure = "非0で終了する実行は標準エラーへ`失敗: `で始まる行を書く。"
+    parsers = {command: parser for command, parser, _ in _walk_commands()}
+    for command in _outcome.VALUE_OUTPUT_COMMANDS - special:
+        text = " ".join(parsers[command].format_help().split())
+        assert "成功結果は標準出力の値と構造化データで返す。" + failure in text, command
+    for command in _outcome.STATE_CHANGE_COMMANDS - special:
+        text = " ".join(parsers[command].format_help().split())
+        assert "状態変更が成立した実行は標準出力の1行目へ`成功: `で始まる行を書く。" + failure in text, command
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["lane", "delete", "--discard"],
+        ["lane", "recover", "--lane", "lane-99"],
+        ["lane", "suspend", "--lane", "lane-99"],
+        ["lane", "integrate", "--record", "absent", "--reviewed-head", "0" * 40, "--manifest", "absent", "--reason", "確認"],
+        ["run-skill", "--timeout", "0", "--args", "batch", "agent-toolkit:review-session"],
+    ],
+)
+def test_processing_failure_differs_from_argument_error(arguments, capsys):
+    with pytest.raises(SystemExit, match="2"):
+        atk.main(arguments)
+    error = capsys.readouterr().err
+    assert error.startswith("失敗: ") and "\n次の操作: " in error
+    with pytest.raises(SystemExit, match="2"):
+        atk.main([*arguments, "--unknown-option"])
+    error = capsys.readouterr().err
+    assert "使い方:" in error and "error:" in error and "失敗: " not in error

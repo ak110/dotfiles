@@ -185,6 +185,7 @@ def test_browser_summary_distinguishes_failure_phase_and_evidence(tmp_path: path
 
 @pytest.mark.parametrize("engine", sorted(backends.SUPPORTED_ENGINES))
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_forbid_backend_process_rejects_every_supported_backend(
     tmp_path: pathlib.Path, _forbid_backend_process: None, engine: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

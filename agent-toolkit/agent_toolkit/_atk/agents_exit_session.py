@@ -505,7 +505,7 @@ _COMPLETION_MISSING_NEXT_ACTION: dict[completion_exit.MissingDelivery, str] = {
         "前のターンの完了報告では自動終了できないため、このターンの完了報告が未送信なら送信してください。" + _COMPLETION_RETRY
     ),
     "missing-copy": (
-        "完了報告の送達は成功しましたが、この会話の本文の写しを確認できません。本文は再送しないで、/exitで終了してください。"
+        "完了報告の送達は成功しましたが、この会話の本文のコピーを確認できません。本文は再送しないで、/exitで終了してください。"
     ),
     "unconfirmed": (
         "今の記録では送達の成功を確認できません。送信と終了要求を同じREPLスクリプトに置いた場合は、"

@@ -2,7 +2,10 @@ import json
 import pathlib
 
 import pytest
+import session_evidence_execution
+import session_evidence_wait
 import session_review_evidence as evidence
+from agent_toolkit._common.shell_tokens import is_atk_command as _is_atk_command
 from agent_toolkit._testing.helpers import _write_transcript
 
 
@@ -165,3 +168,21 @@ def test_wait_notifications_follow_execution_and_cell_handles(
         assert len(notices) == 1
         assert notices[0]["text"] == body
         assert notices[0]["locators"][0]["line"] == len(rows)
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["atk agents wait", "atk agents 'wa'it", 'atk "agents" wa""it', "cd /r && atk agents w\\ait"],
+)
+def test_wait_prefilter_keeps_every_command_the_parser_reads_as_agents_wait(command: str) -> None:
+    parsed = any(
+        _is_atk_command(list(simple.words)) and list(simple.words)[1:3] == ["agents", "wait"]
+        for simple in session_evidence_execution.shell_simple_commands(command)
+    )
+    assert parsed
+    assert session_evidence_wait._may_contain_agents_wait(command)
+
+
+def test_wait_prefilter_skips_commands_without_both_words() -> None:
+    assert not session_evidence_wait._may_contain_agents_wait("uv run pytest tests/test_wait.py")
+    assert not session_evidence_wait._may_contain_agents_wait("atk agents list")

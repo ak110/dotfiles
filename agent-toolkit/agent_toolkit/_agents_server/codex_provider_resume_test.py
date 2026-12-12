@@ -85,6 +85,7 @@ async def test_cancel_before_api_resume_keeps_provider(monkeypatch, tmp_path):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("reason", ["stopped", "retention_expired"])
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_subscription_registry_restores_after_release(monkeypatch, tmp_path, reason):
     session_registry.publish(
         "subscription-thread",
@@ -109,6 +110,7 @@ async def test_subscription_registry_restores_after_release(monkeypatch, tmp_pat
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("reason", ["stopped", "retention_expired"])
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_api_primary_registry_restores_after_release(monkeypatch, tmp_path, reason):
     session_registry.publish(
         "provider-thread",
@@ -207,6 +209,7 @@ async def test_opaque_state_switch_collects_result_and_hands_off(monkeypatch, tm
 
 @pytest.mark.parametrize("lifecycle", ["retained", "released", "restarted", "settings", "legacy_migration"])
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_opaque_state_resume_uses_origin_in_every_lifecycle(monkeypatch, tmp_path, provider_environment, lifecycle):
     del provider_environment
     client = ProviderClient()
@@ -240,6 +243,11 @@ async def test_opaque_state_resume_uses_origin_in_every_lifecycle(monkeypatch, t
         if lifecycle == "retained":
             await root.show_session("provider-thread")
         response = await root.send_message("provider-thread", "残る工程")
+        if lifecycle == "settings":
+            assert response["delivery"] == "reply_started"
+            assert [params["modelProvider"] for method, params in client.requests if method == "thread/resume"] == ["openai"]
+            assert record.read_bytes() == original
+            return
         assert response["delivery"] == "reply_failed"
         result = await root.wait()
         assert "handoff_from" in result["next_action"]
@@ -284,6 +292,7 @@ async def test_opaque_state_created_after_safe_switch_resumes_on_selected_connec
 
 @pytest.mark.parametrize("record_kind", ["missing", "broken", "no_metadata", "unknown_source", "same_source"])
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_legacy_resume_requires_observed_state_compatibility(monkeypatch, tmp_path, record_kind):
     clear_connections(monkeypatch)
     client = ProviderClient()

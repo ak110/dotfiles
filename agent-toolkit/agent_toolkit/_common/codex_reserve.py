@@ -8,7 +8,7 @@ https://vallettasoftware.com/blog/post/chatgpt-pro-max の値を使う。
 2026-10-29以降、Pro 100が10倍、Pro 200が20倍、Pro 500が50倍である。
 `planType`の値はCodex 0.172.0の`PlanType`（go・pro・prolite・promaxなど）で確かめた。
 観測は起動・継続の前に古ければ取り直す。turn中の通知で更新されるため、使用中は通常新しい。 pyfltr: allow-comment
-余裕幅（`codex_worker_quota_margin_percent`）を数値で指定すると、閾値を「100 − 余裕幅」で上書きする。
+期間配分の上限の方針が週枠の取り置き（`reserve_percent`）を決めると、閾値を「100 − 取り置き」にする。
 空文字列はプランごとの値を使う。
 どちらの閾値も、週の経過に合わせて余裕幅を減らす（`claude_quota_guard.effective_threshold`）。
 """
@@ -47,7 +47,7 @@ def parse_margin_percent(value: str) -> float | None:
     try:
         return claude_quota_guard.parse_margin_percent(value)
     except ValueError as error:
-        raise ValueError("空文字列（プランごとの値）か、0以上100未満の数値（%）で指定する") from error
+        raise ValueError("空文字列（プランごとの値）か、0以上100以下の数値（%）で指定する") from error
 
 
 def threshold(plan: str | None, margin_percent: str = "") -> float:
@@ -139,7 +139,7 @@ class Limit:
     weekly_only: bool
     """週次の窓だけが上限に達している（自動リセットのリセット権で回復しうる）。  pyfltr: allow-comment"""
     limit_type: str | None = None
-    """`codex_usage_limit_wait`の判定に使う上限の種類。  pyfltr: allow-comment
+    """期間配分の上限の方針（`wait`）の判定に使う上限の種類。  pyfltr: allow-comment
 
     週次を含めば`seven_day`、5時間の窓だけなら`five_hour`、他は`None`。
     """

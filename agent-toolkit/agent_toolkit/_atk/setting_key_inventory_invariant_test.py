@@ -4,6 +4,11 @@ _MODEL_CONSUMER = "config.resolve_model_candidatesとorchestratorの候補解決
 _CONNECTION_CONSUMER = "config_resolution の役割別接続解決"
 
 _SETTING_USES = {
+    "google_credits_permitted": (
+        "usage_controlの特典表示と期間配分",
+        "請求上の制限やキー登録と区別して特典の利用許可を保存する",
+    ),
+    "gemini_api_key": ("設定画面とconfig getの登録状態", "起動許可と切り離して環境単位でキーを準備・削除する"),
     "claude_credits_env": ("claude_connectionの共有接続環境", "有限クレジットの認証と接続先を編集する"),
     "claude_payg_env": ("claude_connectionの共有接続環境", "従量課金APIの認証と接続先を編集する"),
     "weekly_research_x_env": ("research_sources.x_token", "X APIの共有認証を編集する"),
@@ -14,7 +19,14 @@ _SETTING_USES = {
     "chores_fast_model": (_MODEL_CONSUMER, "短い定型処理で応答時間を短くする"),
     "orchestrate_model": (_MODEL_CONSUMER, "オーケストレーターとrun-skillに合うモデルを選ぶ"),
     "write_model": (_MODEL_CONSUMER, "執筆に使うモデルを選ぶ"),
-    "codex_fast_mode": ("codex_instructionsのservice_tier", "速い応答に追加料金を許す"),
+    **{
+        f"{engine}_{kind}_permitted": (
+            "config_resolution.allocation_kindsと期間配分の利用許可",
+            "製品とアカウントごとに使ってよい支払い区分を決める",
+        )
+        for engine in ("claude", "codex")
+        for kind in ("subscription", "credits")
+    },
     "claude_payg_weekly_budget_usd": (_CONNECTION_CONSUMER, "Claudeの従量課金APIの週次上限予算を決める"),
     "codex_payg_weekly_budget_usd": (_CONNECTION_CONSUMER, "Codexの従量課金APIの週次上限予算を決める"),
     "claude_payg_account": (
@@ -25,29 +37,13 @@ _SETTING_USES = {
         "config_resolution.payg_budget_statusとpayg_peersの合算",
         "複数端末で同じCodexの従量課金アカウントを使う時に週次上限を共有する",
     ),
-    "claude_worker_quota_guard": (
-        "manager_start・config_usage・usage_routesのClaude週次ペース保護",
-        "Claudeのリセット権を使う週にペース保護を一時的に切にして上限まで使う",
-    ),
-    "claude_worker_quota_margin_percent": (
-        "manager_start・config_usage・usage_routesのClaude週次ペース保護の閾値",
-        "端末のClaude週次枠の使い方に合わせて新規委譲を止める余裕幅を変える",
-    ),
-    "codex_worker_quota_guard": (
-        "codex_weekly_reserve・configured_model・config_usage・process_loop_statusのCodex週次の取り置き",
-        "Codexのリセット権を使う週に取り置きを一時的に切にして上限まで使う",
-    ),
-    "codex_worker_quota_margin_percent": (
-        "codex_weekly_reserve・configured_model・config_usage・process_loop_statusのCodex週次の取り置きの閾値",
-        "端末のCodex週次枠の使い方に合わせて新規委譲を止める閾値を変える",
-    ),
     "codex_auto_reset": (
         "codex_auto_reset・codex_start・codex_resetのCodex週次の利用上限での自動リセット",
         "リセット権を持つアカウントで取り置きをやめ、利用上限でリセット権を使って委譲を続ける",
     ),
     "account_settings": (
-        "config_settings.account_rowを使う各読み取り箇所（manager_start・usage_limit_policy・codex_instructionsなど）",
-        "利用枠の保護・待機・高速モードをアカウントごとに変える",
+        "config_settings.account_rowを使う各読み取り箇所（allocation_kinds・codex_auto_resetなど）",
+        "支払い区分の利用許可とリセット権の自動使用をアカウントごとに変える",
     ),
     "claude_code_mode": (
         "update_claude_settings・agent_launcher・orchestratorのCode Mode制御",
@@ -58,8 +54,6 @@ _SETTING_USES = {
         "codex_connectionのprovider解決とconfig_resolution.connection_order",
         "Codexの委譲先でクレジットを先に使い、--creditsの起動にも使うAPIプロバイダーを指定する",
     ),
-    "claude_usage_limit_wait": ("config_usageのClaude使用量上限待機", "Claudeの上限待ちの時間枠を選ぶ"),
-    "codex_usage_limit_wait": ("config_usageのCodex使用量上限待機", "Codexの上限待ちの時間枠を選ぶ"),
     "repositories": ("config_settings.resolve_configured_repositories", "巡回と選定の対象を構成する"),
     "progress_report_minutes": ("progress_report._settings", "進捗報告を送る間隔を決める"),
     "progress_report_argv": ("progress_report.send_report", "この端末の報告先へ送るコマンドと引数を選ぶ"),

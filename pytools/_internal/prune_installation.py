@@ -514,7 +514,7 @@ def _remove_installation() -> post_apply_outcome.PostApplyOutcome:
                 )
                 excluded -= {"node"}
             user_bin = common.safe_resolve(Path.home() / ".local/bin")
-            # 照会したnpmのprefixの起動ファイルの置き場（POSIXは`<prefix>/bin`、Windowsは`<prefix>`）。
+            # pyfltr: allow-comment 照会したnpmのprefixの起動ファイルの保存先（POSIXは`<prefix>/bin`、Windowsは`<prefix>`）。
             npm_bins = {
                 common.safe_resolve(directory): modules
                 for modules in queried
@@ -527,7 +527,7 @@ def _remove_installation() -> post_apply_outcome.PostApplyOutcome:
                 if any(common.safe_resolve(modules).is_relative_to(target) for modules in queried):
                     held.append(f"{path}（npmの導入先を含む）")
                 elif common.safe_resolve(path.parent) in npm_bins:
-                    held.append(f"{path}（npmの導入先{npm_bins[common.safe_resolve(path.parent)]}の起動ファイルの置き場）")
+                    held.append(f"{path}（npmの導入先{npm_bins[common.safe_resolve(path.parent)]}の起動ファイルの保存先）")
                 elif common.safe_resolve(path.parent) == user_bin and (path.exists() or path.is_symlink()):
                     reason = _unconfirmed_user_launcher(path)
                     if reason is None:

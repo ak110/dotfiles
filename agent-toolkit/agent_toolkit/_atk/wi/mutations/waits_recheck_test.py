@@ -188,3 +188,57 @@ def test_processing_edit_sets_recheck_and_return_keeps_it(
     assert metadata["state"] == "inbox"
     assert _deadline(path) == deadline
     assert str(metadata["cooldown_recheck"]) == "1"
+
+
+@pytest.mark.parametrize("command", ["return-to-inbox", "edit"])
+def test_third_known_deferral_is_rejected_before_any_write(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    notes: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+) -> None:
+    path = _write_awi_file(notes, "entry.md", body=f"要求\n\n{_PROCEDURE}")
+    other = _write_awi_file(notes, "other.md", body="別の要求")
+    options = ["--cooldown-until", "2999-01-01T00:00:00+00:00", "--cooldown-reason", "公開予定日の告知"]
+    for year in range(2996, 2999):
+        assert _run(tmp_path, ["edit", path.name, options[0], f"{year}-01-01T00:00:00+00:00", *options[2:]]) == 0
+    assert "cooldown_count" not in _metadata(path)
+    _start(notes, monkeypatch)
+    assert _run(tmp_path, ["edit", path.name, *options]) == 0
+    assert str(_metadata(path)["cooldown_count"]) == "1"
+    assert _run(tmp_path, ["return-to-inbox", path.name, *options]) == 0
+    assert str(_metadata(path)["cooldown_count"]) == "2"
+    _start(notes, monkeypatch)
+    for _ in range(3):
+        assert _run(tmp_path, ["edit", path.name, "--recheck"]) == 0
+    mutation_transitions.transition_entries(notes, action="start-processing", filenames=[other.name], now=_FIXED_DT)
+    before = (other.read_bytes(), path.read_bytes())
+    names = [other.name, path.name] if command == "return-to-inbox" else [path.name]
+    capsys.readouterr()
+    assert _run(tmp_path, [command, *names, *options]) != 0
+    assert (other.read_bytes(), path.read_bytes()) == before
+    error = capsys.readouterr().err
+    for action in ("3回目", "atk wi adopt", "atk wi reject", "事前承認型", "atk wi set-dependencies"):
+        assert action in error
+    assert _run(tmp_path, ["edit", path.name, "--cooldown-until", ""]) == 0
+    assert "cooldown_count" not in _metadata(path)
+
+
+@pytest.mark.parametrize("action", ["adopt", "reject", "unhold"])
+def test_decision_or_user_release_clears_deferrals(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, notes: pathlib.Path, action: str
+) -> None:
+    path = _write_awi_file(notes, "entry.md", body="要求")
+    _start(notes, monkeypatch)
+    options = ["--cooldown-until", "2999-01-01T00:00:00+00:00", "--cooldown-reason", "公開予定日の告知"]
+    assert _run(tmp_path, ["edit", path.name, *options]) == 0
+    _set_agent_environment(monkeypatch, agent=True)
+    assert _run(tmp_path, ["edit", path.name, "--cooldown-until", ""]) == 0
+    assert str(_metadata(path)["cooldown_count"]) == "1"
+    _set_agent_environment(monkeypatch, agent=False)
+    if action == "unhold":
+        assert _run(tmp_path, ["hold", path.name]) == 0
+        assert str(_metadata(path)["cooldown_count"]) == "1"
+    mutation_transitions.transition_entries(notes, action=action, filenames=[path.name], now=_FIXED_DT, note="決着")
+    assert "cooldown_count" not in _metadata(path)

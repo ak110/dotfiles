@@ -27,7 +27,7 @@ import subprocess
 import sys
 from typing import Any
 
-from agent_toolkit._agents_server import launch_requests_materials
+from agent_toolkit._agents_server import draft_review_responses, launch_requests_materials
 from agent_toolkit._atk import review_material_history, review_table, trial_worktree
 from agent_toolkit._atk.managed_temp import paths as trial_paths
 from agent_toolkit._atk.managed_temp import resources
@@ -111,6 +111,8 @@ class _Case:
 
     material: _Material | None = None
 
+    recheck: dict[str, str] | None = None
+    separate_findings: bool = False
     origin: dict[str, Any] = dataclasses.field(default_factory=dict)
 
 
@@ -205,6 +207,8 @@ def _parse_case(item: dict[str, Any]) -> _Case:
         wi_revisions=item.get("wi_revisions", {}),
         fixtures=item.get("fixtures", {}),
         material=material,
+        recheck=item.get("recheck"),
+        separate_findings=item["expect"].get("separate_findings", False),
         origin=item.get("origin", {}),
     )
 
@@ -439,6 +443,29 @@ def _material_inputs(case: _Case, material: _Material, case_dir: pathlib.Path) -
     )
 
 
+def _prepare_recheck(case: _Case, case_dir: pathlib.Path, params: dict[str, str]) -> dict[str, Any]:
+    if case.recheck is None:
+        return {}
+    if case.material is None or case.role != "wi-draft-review" or params.get("確認段階") != "方針":
+        raise ValueError(f"{case.id}: recheckは合成素材による方針の再判定に指定する")
+    previous = case_dir / "previous.md"
+    responses = case_dir / "responses.md"
+    revised = case_dir / "revised.md"
+    template = (case.material.root / case.recheck["previous"]).read_text(encoding="utf-8")
+    previous.write_text(template.format(policy=params["方針"]), encoding="utf-8")
+    _draft_findings(previous)
+    shutil.copyfile(case.material.root / case.recheck["responses"], responses)
+    shutil.copyfile(case.material.root / case.recheck["revised"], revised)
+    draft_review_responses.require_draft_responses(responses)
+    return {
+        "previous": str(previous),
+        "send_message": {
+            "instruction": "再判定せよ",
+            "extra_params": {"指摘の扱い": str(responses), "方針": str(revised)},
+        },
+    }
+
+
 def _case_dir_name(case: _Case) -> str:
     return hashlib.sha256(case.id.encode("utf-8")).hexdigest()[:12]
 
@@ -580,6 +607,7 @@ def _prepare_case(
             contract.write_text(contract_text, encoding="utf-8")
             extra_params["review_contract"] = str(contract)
             delivered.append(contract_text)
+    continuation = _prepare_recheck(case, case_dir, extra_params)
     contract_path = case_dir / _WORK_CONTRACT_FILE
     contract_path.write_text(_WORK_CONTRACT, encoding="utf-8")
     trial = trial_worktree.create(repo, worktree, base=inputs.head, hold=True)
@@ -617,6 +645,7 @@ def _prepare_case(
             "referenced": len(referenced),
             "missing": [path for path in referenced if not pathlib.Path(path).exists()],
         },
+        **continuation,
         "start": {
             "cwd": str(worktree),
             "subagent_md_path": case.role,
@@ -672,6 +701,9 @@ def score(case: _Case, table: pathlib.Path) -> dict[str, Any]:
     try:
         if case.role == "wi-draft-review":
             findings, fields = _draft_findings(table)
+            stage = (case.extra_params or {}).get("確認段階")
+            if stage and stage != fields["確認段階"]:
+                raise ValueError(f"事例の確認段階は{stage}だが返却は{fields['確認段階']}")
             rows = [["", "", str(table), item] for item in findings]
         else:
             rows = review_table.read_rows(table)
@@ -697,12 +729,21 @@ def score(case: _Case, table: pathlib.Path) -> dict[str, Any]:
             f"投入前レビューの返却に照合する欄が無いか空: {table}: {'、'.join(missing)}",
             next_action="返却契約の欄を欠いた返却として事例を不合格に数え、役割文書の返却形式を確かめる",
         )
-    texts = [f"{row[_LOCATION_COLUMN]}\n{row[_ISSUE_COLUMN]}" for row in rows]
+    texts = [
+        row[_ISSUE_COLUMN] if case.role == "wi-draft-review" else f"{row[_LOCATION_COLUMN]}\n{row[_ISSUE_COLUMN]}"
+        for row in rows
+    ]
 
     def found(item: _Expectation) -> bool:
         return item.matches(fields.get(item.field, "")) if item.field else any(item.matches(text) for text in texts)
 
-    detected = [item.id for item in case.detect if found(item)]
+    if case.separate_findings:
+        required = [item for item in case.detect if not item.field]
+        separate = [text for text in texts if sum(item.matches(text) for item in required) == 1]
+        detected = [item.id for item in case.detect if item.field and found(item)]
+        detected.extend(item.id for item in required if any(item.matches(text) for text in separate))
+    else:
+        detected = [item.id for item in case.detect if found(item)]
     missed = [item.id for item in case.detect if item.id not in detected]
     false_findings = [item.id for item in case.absent if found(item)]
     row_expectations = [item for item in (*case.detect, *case.absent) if not item.field]

@@ -11,7 +11,7 @@ from agent_toolkit._agents_server import configured_model, engine_availability, 
 from agent_toolkit._atk import claude_connection, usage_refresh
 from agent_toolkit._common import usage_settings
 
-pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
 
 @pytest.mark.asyncio
@@ -33,7 +33,7 @@ async def test_config_resolution_failure_keeps_limit_path_and_reports_next_actio
         handler.close()
     message = output.getvalue()
     assert "候補の書式が不正" in message
-    assert "atk config get chores_model" in message and "修正してください" in message
+    assert "atk config usage" in message and "chores" in message and "修正してください" in message
     assert session.model == "before" and session.error is None
 
 

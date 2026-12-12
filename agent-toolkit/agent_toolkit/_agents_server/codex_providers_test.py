@@ -10,10 +10,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import codex, codex_providers, codex_quota, codex_start, codex_weekly_reserve
+from agent_toolkit._agents_server import codex, codex_providers, codex_quota, codex_rpc, codex_start, codex_weekly_reserve
 from agent_toolkit._atk import candidate_exclusions, codex_connection, config
-from agent_toolkit._common import connection_limit, display_time, usage_observation
-from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake
+from agent_toolkit._common import connection_limit, display_time, usage_allocation, usage_observation, usage_settings
+from agent_toolkit._testing import limit_policies
+from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake, install_backend
 from agent_toolkit._testing.codex_provider_support import (
     ProviderClient,
     backend_with_client,
@@ -21,6 +22,7 @@ from agent_toolkit._testing.codex_provider_support import (
     complete,
     set_connections,
 )
+from agent_toolkit._testing.config_support import observe_stopping_subscriptions, zero_credit_cap
 
 # 公開結果とRPCの内部状態を比較する。
 # pylint: disable=protected-access
@@ -62,6 +64,7 @@ class _ResetStartupClient(ProviderClient):
                 "ordinaryUsageAllowed": bool(self.consume_count) and self.scenario != "five-hour",
                 "rateLimits": {
                     "limitId": "codex",
+                    "individualLimit": zero_credit_cap(),
                     "primary": {
                         "usedPercent": 100 if self.scenario in {"five-hour", "five-hour-only"} else 1,
                         "resetsAt": self.resets_at,
@@ -94,6 +97,72 @@ class _ResetStartupClient(ProviderClient):
         return {"outcome": "reset"}
 
 
+@pytest.mark.parametrize("identity", ["known", "unknown", "unknown:prev", "save-error"])
+@pytest.mark.asyncio
+async def test_start_projects_authenticated_workspace_only(identity, monkeypatch, tmp_path, provider_environment):
+    del provider_environment
+    monkeypatch.setenv(connection_limit.ENV, "codex:subscription")
+    raw = codex_rpc.JsonRpcProcess(AsyncMock(), AsyncMock())
+    workspace = "known" if identity == "save-error" else identity
+
+    class Client(_ResetStartupClient):
+        async def request_quota(self, method, params):
+            read = await super().request_quota(method, params)
+            if method == "account/read":
+                read.result["workspaceRouting"]["chatgptAccountId"] = workspace
+            else:
+                read.result["accountId"] = workspace
+                read.result["ordinaryUsageAllowed"] = True
+                read.result["rateLimits"]["secondary"]["usedPercent"] = 0
+            return read
+
+        async def record_allocation(self, generation, observation):
+            if identity == "save-error":
+                raise OSError("synthetic failure")
+            await raw.record_allocation(generation, observation)
+
+    client = Client("subscription")
+    client.quota_generation = raw.quota_generation
+    usage_settings.record_metadata(
+        "codex",
+        {
+            "account": "known",
+            "contract": "pro",
+            "billing_account": "known",
+            "billing_observed_at": time.time(),
+            "individual_limit": zero_credit_cap(),
+        },
+    )
+    store = usage_allocation.Store(usage_observation.state_dir(), f"local:{usage_settings.context_id()}")
+    claim = store.claim(ttl=60)
+    assert claim
+    before = store.snapshot()
+    identified = workspace == "known"
+    async with backend_with_client(monkeypatch, client) as backend:
+        session = await backend.start("通常の作業", str(tmp_path))
+        if identified:
+            await complete(backend, session)
+        else:
+            # 認証した作業領域を特定できない読取では、同梱分の枯渇後の課金先も確かめられない。  pyfltr: allow-comment
+            assert session.status == "failed" and "利用を許可していない支払い区分" in str(session.error)
+    methods = [method for method, _ in client.requests]
+    assert session.codex_model_provider == "openai"
+    assert methods.count("account/rateLimits/read") == methods.count("thread/start") == 1
+    assert methods.count("turn/start") == int(identified)
+    assert client.consume_count == 0
+    after = store.snapshot()
+    if identity == "known":
+        (row,) = after.observations
+        assert row.account == "known" and row.windows
+        assert [(window.window_id, window.used_percent) for window in row.windows] == [
+            ("codex:primary", 1),
+            ("codex:secondary", 0),
+        ]
+    else:
+        assert after == before
+        assert store.commit(claim, usage_allocation.Decision(reason="既存", next_review_at=time.time() + 60))
+
+
 @pytest.mark.parametrize(("scenario", "limit_type"), [("exhausted", "seven_day"), ("five-hour-only", "five_hour")])
 @pytest.mark.asyncio
 async def test_fallback_records_the_quota_origin_without_exposing_account(
@@ -101,7 +170,7 @@ async def test_fallback_records_the_quota_origin_without_exposing_account(
 ):
     del provider_environment
     set_connections(monkeypatch, "subscription")
-    monkeypatch.setenv(config._config_env_name("codex_usage_limit_wait"), "never")
+    limit_policies.use(monkeypatch, "codex", wait="never")
     monkeypatch.setattr(
         config,
         "parse_unresolved_model_candidates",
@@ -311,10 +380,11 @@ async def test_explicit_openai_api_auth_is_preserved(tmp_path, provider_environm
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider_response", [True, False])
 @pytest.mark.parametrize("resume_provider_response", [True, False])
-async def test_empty_provider_configuration_keeps_current_resume_settings(
+async def test_empty_provider_configuration_does_not_switch_to_unbudgeted_provider(
     monkeypatch, tmp_path, provider_response, resume_provider_response
 ):
     clear_connections(monkeypatch)
+    observe_stopping_subscriptions()
     client = ProviderClient()
     original_request = client.request
 
@@ -333,8 +403,8 @@ async def test_empty_provider_configuration_keeps_current_resume_settings(
         client.primary = "paid-b"
         response = await backend.send_message(session, "続き")
         assert response["delivery"] == "reply_started"
-        assert client.connection == "paid-b"
-        assert all(params["modelProvider"] == "paid-b" for method, params in client.requests if method == "thread/resume")
+        assert client.connection == "openai"
+        assert all(params["modelProvider"] == "openai" for method, params in client.requests if method == "thread/resume")
 
 
 @pytest.mark.asyncio
@@ -358,7 +428,7 @@ async def test_provider_order_overrides_codex_default(monkeypatch, tmp_path, pro
 async def test_usage_limit_without_other_connection_is_candidate_unavailable(monkeypatch, tmp_path, provider_environment):
     del provider_environment
     set_connections(monkeypatch, "subscription")
-    monkeypatch.setenv(config._config_env_name("codex_usage_limit_wait"), "five-hour")
+    limit_policies.use(monkeypatch, "codex", wait="five-hour")
     client = ProviderClient()
     client.allowed = False
     client.window_minutes = 10080
@@ -372,7 +442,7 @@ async def test_usage_limit_without_other_connection_is_candidate_unavailable(mon
         "ordinaryUsageAllowed=false",
         "上限種別=seven_day",
         f"解除予定={display_time.format_display_time(1)}",
-        "`codex_usage_limit_wait`=five-hour",
+        "期間配分の上限の方針（wait=five-hour）",
         "他に利用可能なCodex接続先が無い",
     ):
         assert expected in error.reason
@@ -391,7 +461,7 @@ async def test_start_abandonment_other_than_usage_limit_stays_error(
 ):
     """接続先の拒否と応答の契約違反は、次のengineへ進める型にせず原因を保ったエラーで返す。"""
     del provider_environment
-    monkeypatch.setenv(config._config_env_name("codex_usage_limit_wait"), "five-hour")
+    limit_policies.use(monkeypatch, "codex", wait="five-hour")
     client = ProviderClient()
     if branch == "all_rejected":
         client.allowed = False
@@ -550,3 +620,35 @@ async def test_exact_payg_still_requires_its_budget_and_auth(monkeypatch, tmp_pa
     monkeypatch.delenv("TEST_PROVIDER_KEY")
     with pytest.raises(ValueError, match="認証を確認できません"):
         await codex_providers.select(client.request, str(tmp_path))
+
+
+@pytest.mark.asyncio
+async def test_unusable_subscription_at_selection_falls_back_to_claude(monkeypatch, tmp_path, provider_environment):
+    del provider_environment
+    set_connections(monkeypatch, "subscription")
+    candidates = [("codex", "gpt-test", "medium"), ("claude", "opus[1m]", "medium")]
+    monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: candidates)
+    client = ProviderClient()
+    client.account_type = "apiKey"
+    async with _manager_with_fake("claude") as (root, claude), backend_with_client(monkeypatch, client, root) as backend:
+        install_backend(root, "codex", backend)
+        result = await root.start("execute", "作業", str(tmp_path))
+        assert result["engine"] == "claude" and len(claude.start_calls) == 1
+        assert "利用可能な接続がありません" in result["excluded_candidates"][0]["reason"]
+        assert not any(method == "thread/start" for method, _ in client.requests)
+
+
+@pytest.mark.asyncio
+async def test_existing_thread_without_providers_preserves_rejection(monkeypatch, tmp_path, provider_environment):
+    from agent_toolkit._agents_server import state
+
+    del provider_environment
+    client = ProviderClient()
+    monkeypatch.setattr(config, "connection_order", lambda *args, **kwargs: ())
+    async with backend_with_client(monkeypatch, client) as backend:
+        session = await backend.resume("thread-codex", state.ResumePrompt("継続"), str(tmp_path), model_provider="paid-b")
+        assert session.error["message"].startswith("Codex connection rejected the request")
+        assert "paid-b" not in session.error["message"]
+        assert session.codex_model_provider == "paid-b"
+        assert not any(method in {"thread/start", "turn/start"} for method, _ in client.requests)
+        assert not session.codex_provider_resume_pending

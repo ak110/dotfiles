@@ -14,6 +14,7 @@ import pytest
 
 from agent_toolkit._atk.loop import message_box, periodic, runner, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
+from agent_toolkit._atk.loop.periodic_notices import NOTICES
 from agent_toolkit._atk.loop.supervisor_test import NOW, Crash, FakeOps, _ids, _started
 from agent_toolkit._common import service_load
 from agent_toolkit._testing import quota_failure_samples as samples
@@ -579,18 +580,27 @@ def _periodic_keys(text: str) -> list[str]:
     return re.findall(r"periodic-done (\S+)で記録する", text)
 
 
-def test_due_periodic_jobs_reach_a_busy_orchestrator_without_any_event(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+def test_due_periodic_jobs_reach_a_busy_orchestrator_without_any_event(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """モデルのturnが続き伝言の積残が0件でも、定期の仕事が単独で起こす期限を過ぎたら1通にまとめて送る。
 
     期限前には割り込まず、届け済みで未実施の仕事は間隔より早く送り直さない。  pyfltr: allow-comment
     """
     supervisor, orchestrator = _started(tmp_path, ops)
+    assert set(NOTICES) == set(periodic.KEYS)
+    monkeypatch.setitem(NOTICES, "queue", ("変更した題名", "変更した案内"))
     interval = periodic.JOBS[0].interval
     supervisor.step(NOW + interval - 1, "gen-1")
     assert not ops.sent, "期限前はturnの途中へ割り込まない"
     supervisor.step(NOW + interval, "gen-1")
     assert len(ops.sent) == 1 and ops.sent[0][0] == orchestrator
     assert _periodic_keys(ops.sent[0][1]) == list(periodic.KEYS), "同時に期限を過ぎた仕事は1通にまとめる"
+    lines = [line for line in ops.sent[0][1].splitlines() if "periodic-done " in line]
+    for key, line in zip(periodic.KEYS, lines, strict=True):
+        title, action = NOTICES[key]
+        assert title and action and f"{title}の期日（前回 記録なし）。{action}。" in line
+        assert ("変更した案内" in line) == (key == "queue")
     assert not supervisor.state.pending and supervisor.state.orchestrator == orchestrator and not ops.stopped
     assert set(supervisor.state.periodic_sent) == set(periodic.KEYS), "配送を記録し、実施済みにはしない"
     assert periodic.read(tmp_path / "supervisor") == {}

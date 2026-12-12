@@ -1,4 +1,4 @@
-"""保存の待機中に始まった登録公開を待ってから、世代間の状態を写す。"""
+"""保存の待機中に始まった登録公開を待ってから、世代間の状態をコピーする。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 

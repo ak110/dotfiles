@@ -2,7 +2,8 @@
 name: process-user-comments
 argument-hint: "[入力]"
 description: >
-  ユーザーが`/atk-mode process-user-comments [入力]`か`/process-user-comments`で名指しした時に、未処理AWIのユーザーコメントを本文へ反映する。
+  ユーザーが`/atk-mode process-user-comments [入力]`か`/process-user-comments`で名指しした時や、
+  未処理AWIのユーザーコメントを本文へ反映するよう頼んだ時に使う。
 ---
 
 # ユーザーコメント付きAWIの整理
@@ -10,7 +11,7 @@ description: >
 ユーザーの名指しでこのスキルから会話を始めたメインは、この会話で`agent-toolkit:atk-mode`をまだ起動していなければ、本書の手順より先に起動する（発話の分類と是正の扱いは入口にある）。
 
 このスキルは、未処理AWIの`## ユーザーコメント`をユーザーとの対話で確定し、AWIの本文へ移して保存する。
-ユーザーが`/atk-mode process-user-comments [入力]`を名指ししたときに協調モードで行い、処理担当が再照会せず着手できる状態まで整える。
+対話では協調モードで行い、処理担当が再照会せず着手できる状態まで整える。
 
 成果物はWIの更新と登録、着手による押さえとその戻し、ユーザーが取り下げを明示した項目の不採用に限り、add-awi-by-userの「セッション境界」を適用する。
 認識合わせはimplement・add-awi-by-userと共通のintake-request、起草と保存はadd-awi-by-userの手順で行い、本書は対象の抽出、保留、コメントの移動だけを定める。

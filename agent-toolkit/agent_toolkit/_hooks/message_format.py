@@ -1,4 +1,4 @@
-"""Claude Code agent-toolkit: コーディングエージェント宛てメッセージ整形共通モジュール。
+"""Claude Code agent-toolkit: コーディングエージェント宛てメッセージ整形共通モジュール。  pyfltr: allow-comment
 
 LLMに行動を促すメッセージは用途に応じて出力先を使い分ける。
 次のユーザー入力ターンまで待ってよい誘導は`hookSpecificOutput.additionalContext`へ優先して出力する。
@@ -6,7 +6,7 @@ Stop/SubagentStopでそのターンの継続を強制する誘導（必要なス
 `decision: "block"`＋`reason`を採用する。
 PostToolUseで`decision: "block"`を返す場合、ホストは`reason`をblock理由として直前のツール結果に添えてLLMへ渡す。
 `systemMessage`はユーザー向けでLLMに届かない。
-Claude Codeの最上位メインでは、エージェントに操作や是正を求める通知の写しを、
+Claude Codeの最上位メインでは、エージェントに操作や是正を求める通知のコピーを、
 hookの入口（`agent_toolkit/hook.py`）が同じXML包装を保って同じ応答の`systemMessage`へ加える。
 
 LLM宛て出力は生成主体、種別および配送単位を属性に持つXML要素で囲む。

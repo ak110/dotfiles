@@ -30,6 +30,9 @@ from agent_toolkit._testing.agents_server_support import AssistantMessage, Manua
 # pylint: disable=protected-access
 
 
+pytestmark = pytest.mark.usefixtures("subscription_only_backend")
+
+
 @pytest.mark.parametrize("layout", ["version", "content", "content-stale", "content-catalogue-ahead"])
 @pytest.mark.asyncio
 async def test_adopted_cli_reloads_at_its_original_launch_path(

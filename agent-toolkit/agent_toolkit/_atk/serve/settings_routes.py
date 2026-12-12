@@ -45,10 +45,8 @@ def _setting_timeout(operation: str, payload: dict[str, typing.Any] | None) -> i
         if action in ("set", "clear") and key == config_settings.PROCESS_LOOP_SERVICE_SETTING:
             # 保存の前にサービスをそろえ、失敗時は戻し終えるため、その上限に応答の余裕を足して待つ。  # pyfltr: allow-comment
             return int(loop_service.SAVE_SECONDS) + 60
-        if action in ("engine-order", "repo", "reset-reissue") or writes_shared:
+        if action in ("repo", "reset-reissue") or writes_shared:
             return int(git_sync.LOCK_WAIT_TIMEOUT_SECONDS + git_sync.LOCK_HOLD_TIMEOUT_SECONDS) + 20
-    if operation.endswith(" --observe-model-catalog"):
-        return 60
     return 100 if operation.endswith(" --observe-usage") else 20
 
 
@@ -277,6 +275,16 @@ def run_remote_atk(host: str, operation: str, *, timeout: int) -> subprocess.Com
     return runner(host, operation, None, timeout=timeout)
 
 
+def wallet_rpc(host: str, payload: dict[str, typing.Any]) -> dict[str, typing.Any]:
+    if host not in _remote_hosts():
+        raise ValueError("共有財布の接続先が登録されていない")
+    runner = _ssh if _posix_runner(host) else _ssh_unelevated
+    result = runner(host, "atk config update --wallet-rpc", payload, timeout=90)
+    if result.returncode or not isinstance(response := json.loads(result.stdout), dict):
+        raise ValueError("共有財布の応答を確認できない")
+    return response
+
+
 def _remote_snapshot(
     host: str, *, read_only: bool = False, observe_usage: bool = False
 ) -> tuple[dict[str, typing.Any], _ConfigRunner]:
@@ -293,6 +301,8 @@ def _remote_snapshot(
         for key, item in snapshot["settings"].items():
             if not isinstance(item, dict):
                 raise ValueError("SSH先の設定一覧を解釈できません")
+            if item.get("temporary") and not config_screen.temporary_key_available(key):
+                item["temporary"] = False
             if key not in config_settings.MUTABLE_KEY_DEFAULTS:
                 item["read_only"] = True
         return snapshot, runner
@@ -338,15 +348,19 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
         raise _unsent_remote_save() from error
     _check_expected(payload, expected, lambda key: snapshot["settings"].get(key, {}).get("saved"))
     action = payload.get("action")
-    if action in ("set", "clear", "temporary", "array-add", "array-remove"):
+    if action in ("set", "clear", "temporary", "temporary-value", "temporary-remove", "array-add", "array-remove"):
         key = config_screen.operation_text(payload, "key")
-        if key is None or snapshot["settings"].get(key, {"read_only": True}).get("read_only"):
+        if key not in config_settings.MUTABLE_KEY_DEFAULTS or snapshot["settings"].get(key, {"read_only": True}).get(
+            "read_only"
+        ):
             raise ValueError("このホストで変更できる設定を選んでください")
+    if action in ("temporary-remove", "temporary-value") and not snapshot.get("temporary", {}).get("individual"):
+        raise ValueError("この操作を設定画面から行うにはSSH先のatkを更新してください")
     update_payload: dict[str, typing.Any] | None = payload
     if not snapshot.get("legacy"):
         operation = "atk config update"
     else:
-        if action != "set":
+        if action != "set" or payload.get("key") == "gemini_api_key":
             raise ValueError("この操作を設定画面から行うにはSSH先のatkを更新してください")
         key, value = config_screen.operation_text(payload, "key"), config_screen.operation_text(payload, "value")
         # pyfltr: allow-comment 接続先のCLIが標準入力に対応しないため、cmd.exe・POSIXシェルの両方で引用が不要な1引数に限る。
@@ -408,39 +422,10 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
     unsupported: set[str] = set()
     errors: dict[str, str] = {}
 
-    catalog_pending: set[str] = set()
-    catalog_next_attempt: dict[str, float] = {}
-
-    async def refresh_remote_catalog(host: str, runner: _ConfigRunner) -> None:
-        try:
-            result = await remote_reads.run(app, runner, host, "atk config snapshot --read-only --observe-model-catalog", None)
-            if result.returncode == 0:
-                data = json.loads(result.stdout)
-                candidates = data.get("model_candidates") if isinstance(data, dict) else None
-                if isinstance(candidates, dict) and (snapshot := snapshots.get(host)) is not None and host not in errors:
-                    snapshot["model_candidates"] = candidates
-        except ValueError, TypeError, OSError, subprocess.TimeoutExpired:
-            # 候補の取得失敗は、そのホストの設定を表示できるかとは別に扱う。  # pyfltr: allow-comment
-            pass
-        finally:
-            catalog_next_attempt[host] = time.monotonic() + 60
-            catalog_pending.discard(host)
-
-    def remember_snapshot(host: str, snapshot: dict[str, typing.Any], runner: _ConfigRunner) -> None:
+    def remember_snapshot(host: str, snapshot: dict[str, typing.Any]) -> None:
         snapshot["fetched_at"] = datetime.datetime.now(datetime.UTC).isoformat()
         snapshots[host] = snapshot
         errors.pop(host, None)
-        engines = snapshot.get("model_candidate_engines")
-        candidates = snapshot.get("model_candidates")
-        if (
-            isinstance(engines, list)
-            and isinstance(candidates, dict)
-            and any(engine not in candidates for engine in engines)
-            and host not in catalog_pending
-            and time.monotonic() >= catalog_next_attempt.get(host, 0.0)
-        ):
-            catalog_pending.add(host)
-            app.add_background_task(refresh_remote_catalog, host, runner)
 
     def with_host_status(snapshot: dict[str, typing.Any], hosts: tuple[str, ...], **status: str) -> quart.Response:
         return json_no_store(
@@ -468,7 +453,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
                 errors[host] = _read_failure_reason(error)
             else:
                 unsupported.discard(host)
-                remember_snapshot(host, snapshot, runner)
+                remember_snapshot(host, snapshot)
 
     pending: dict[str, asyncio.Task[None]] = {}
 
@@ -591,7 +576,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             async with locks.setdefault(host, asyncio.Lock()):
                 if host:
                     snapshot, runner = await asyncio.to_thread(_remote_snapshot, host, read_only=True)
-                    remember_snapshot(host, snapshot, runner)
+                    remember_snapshot(host, snapshot)
                 else:
                     start_catalog_refresh()
                     snapshot = await asyncio.to_thread(config_screen.settings_snapshot, storage_locations.process_home())
@@ -617,7 +602,11 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             raise WebInputError("JSONオブジェクトを指定してください", next_action="画面から値を入力して保存する")
         if payload.get("action") == "reset-reissue" or payload.get("key") in config_settings.RETIRED_RESET_KEYS:
             raise WebInputError("撤去済みのリセット設定は変更できません", next_action="設定画面の他の項目を変更する")
-        if payload.get("action") != "account-setting" and payload.get("key") in config_settings.ACCOUNT_SETTING_ENGINE:
+        if payload.get("action") in ("temporary", "temporary-value", "temporary-remove"):
+            key = payload.get("key")
+            if not isinstance(key, str) or not config_screen.temporary_key_available(key):
+                raise WebInputError("一時指定の対象外です", next_action="一覧から一時指定できる項目を選ぶ")
+        elif payload.get("action") != "account-setting" and payload.get("key") in config_settings.ACCOUNT_SETTING_ENGINE:
             raise WebInputError(
                 "アカウントごとの設定は設定画面から変更できません", next_action="利用枠画面の「アカウントの設定」で変更する"
             )

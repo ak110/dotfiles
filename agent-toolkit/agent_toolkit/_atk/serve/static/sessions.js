@@ -312,7 +312,13 @@ async function fetchList(timing = {}) {
       if (moved.length === 1) detail.followPath(moved[0].path);
       selectionCheck = refreshSelectedDetail(timing);
     }
+    if (!listLoaded) detail.initialListReady();
     listLoaded = true;
+    if (pendingFamily.size) {
+      const changed = sessions.some(item => pendingFamily.has(sessionKey(item)) && changesSelectedFamily(item));
+      pendingFamily.clear();
+      if (changed) void refreshFromRecord({trigger: "sse"});
+    }
     recordUpdateSuccess("sessions", "list");
     const searched = fullTextMatches !== null || fullTextRequest !== null;
     if (!searchInterrupted && queryText && !hasMetadataMatch && (hadMetadataMatch || (searched && listChanged))
@@ -375,17 +381,22 @@ const openSession = (...args) => detail.openSession(...args);
 const refreshSelectedDetail = (...args) => detail.refreshSelectedDetail(...args);
 
 const refreshFromRecord = coalesced(refreshSelectedDetail, "record-reload");
+// 最初の一覧が届くまで、選択中の記録の子孫かどうかを判定できない。  // pyfltr: allow-comment
+const pendingFamily = new Set();
 const SSE_MESSAGE_HANDLERS = {
   refresh: (payload) => { void resyncFromServer({trigger: "sse", notify_delay_ms: payloadNotifyDelay(payload)}); },
   record: (message) => {
     if (isSelected(selected, message) || changesSelectedFamily(message)) {
       void refreshFromRecord({trigger: "sse", notify_delay_ms: payloadNotifyDelay(message)});
+    } else if (!listLoaded && selected && selected.host === message.host) {
+      pendingFamily.add(sessionKey(message));
     }
   },
 };
 
 const INITIAL_SUBSCRIBE_WAIT_MS = 300;
 let initialLoadStarted = false;
+let initialDetail = null;
 let resolveFirstSubscription = () => {};
 const firstSubscription = new Promise(resolve => { resolveFirstSubscription = resolve; });
 
@@ -409,6 +420,8 @@ const resyncFromServer = coalesced(async (timing) => {
   await loadList({timing});
   const check = selectionCheck;
   selectionCheck = null;
+  // 購読が遅れた間の更新を取り直すときも、取得中の初回本文は捨てずに先に表示する。  // pyfltr: allow-comment
+  if (initialDetail) await initialDetail;
   await (check ?? refreshSelectedDetail(timing));
 }, "external-reload");
 
@@ -546,12 +559,14 @@ async function init() {
   await Promise.race([firstSubscription, new Promise(resolve => setTimeout(resolve, INITIAL_SUBSCRIBE_WAIT_MS))]);
   initialLoadStarted = true;
   const initialList = loadList();
-  const explicitDetail = fromUrl && !selected
-    ? openSession(fromUrl.host, fromUrl.engine, fromUrl.path, [], false, false, initialList) : null;
+  initialDetail = fromUrl && !selected
+    ? openSession(fromUrl.host, fromUrl.engine, fromUrl.path, [], false, false) : null;
   await initialList;
   const mobile = window.matchMedia("(width <= 48rem)").matches;
-  if (explicitDetail) await explicitDetail;
-  else if (!selected && sessions.length > 0 && !mobile) {
+  if (initialDetail) {
+    await initialDetail;
+    initialDetail = null;
+  } else if (!selected && sessions.length > 0 && !mobile) {
     await openSession(sessions[0].host, sessions[0].engine, sessions[0].path, [], false, false);
   }
   resyncWhenVisible(resyncFromServer, {focus: false});

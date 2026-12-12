@@ -731,6 +731,14 @@ def test_recorded_periodic_job_waits_until_its_next_due_time(tmp_path: pathlib.P
     supervisor.step(due, "gen-1")
     assert _periodic_keys(ops.sent[-1][1]) == list(periodic.KEYS)
     assert "前回 記録なし" in ops.sent[-1][1]
+    for key, operation in {
+        "dotfiles-update": "update-dotfiles",
+        "alerts": "atk wi check-alerts --configured-repos",
+        "publication": "公開担当",
+        "queue": "全候補",
+    }.items():
+        line = next(line for line in ops.sent[-1][1].splitlines() if f"periodic-done {key}" in line)
+        assert operation in line
 
     periodic.record(directory, orchestrator, ["alerts", "queue"], at=due + 60)
     ops.end("worker-b")

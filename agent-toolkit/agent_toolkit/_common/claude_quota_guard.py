@@ -26,8 +26,8 @@ def parse_margin_percent(value: str) -> float:
         margin = float(value)
     except ValueError:
         margin = math.nan
-    if not math.isfinite(margin) or not 0 <= margin < 100:
-        raise ValueError("0以上100未満の数値（%）で指定する")
+    if not math.isfinite(margin) or not 0 <= margin <= 100:
+        raise ValueError("0以上100以下の数値（%）で指定する")
     return margin
 
 

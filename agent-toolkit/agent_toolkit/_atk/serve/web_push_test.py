@@ -1,8 +1,11 @@
 # pylint: disable=protected-access
 
+import asyncio
 import base64
+import gc
 import json
 import logging
+import warnings
 
 import pytest
 import quart
@@ -137,6 +140,30 @@ def test_payload_never_discloses_title_repository_or_body():
         "url": "./?filename=a%2Bb.md",
     }
     assert "本文" not in web_push._payload({**entry, "summary": "本文の冒頭"})
+
+
+@pytest.mark.asyncio
+async def test_worker_request_cancelled_while_opening_leaves_no_open_file(tmp_path):
+    """2026-12-12、画面試験の終了でService Workerの取得が取り消され、未クローズの警告で落ちた。  pyfltr: allow-comment"""
+    app = quart.Quart(__name__)
+    web_push.register(app, lambda: [], directory=tmp_path)
+    await app.startup()
+    try:
+        client = app.test_client()
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", ResourceWarning)
+            for _ in range(50):
+                request = asyncio.create_task(client.get("/wi-push-worker.js"))
+                for _ in range(3):
+                    await asyncio.sleep(0)
+                request.cancel()
+                await asyncio.gather(request, return_exceptions=True)
+            await asyncio.sleep(0.05)
+            gc.collect()
+        leaked = [str(item.message) for item in caught if "wi_push_worker.js" in str(item.message)]
+        assert not leaked
+    finally:
+        await app.shutdown()
 
 
 @pytest.mark.asyncio

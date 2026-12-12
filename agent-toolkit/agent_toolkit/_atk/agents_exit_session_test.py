@@ -482,7 +482,7 @@ def test_request_completion_exit_is_fail_closed(
         assert "送達結果を確認し、未送信と分かったら完了報告を送信" in output
         assert "送達に失敗" not in output and "前のターン" not in output
     if case in {"repl-body-ref-unrecorded", "repl-body-ref-other-session", "repl-body-ref-other-id"}:
-        assert "送達は成功" in output and "本文の写し" in output and "本文は再送しない" in output
+        assert "送達は成功" in output and "本文のコピー" in output and "本文は再送しない" in output
         assert "同じREPL" not in output and "送達に失敗" not in output
         assert "送達済みの完了報告がない" not in output and "/exitで終了" in output
     assert "私的なエラー詳細" not in output

@@ -306,6 +306,10 @@ class ManagerResume(manager_registry.ManagerRegistry):
         if session.usage_limit_resume_at is not None:
             if asyncio.get_running_loop().time() >= session.usage_limit_resume_at:
                 await self._resume_after_usage_limit(session)
+            elif session.engine == "codex":
+                recheck = getattr(self._backend("codex"), "recheck_usage_limit_wait", None)
+                if recheck is not None:
+                    recheck(session)
             return
 
         await consume_agents_wait_background_outputs_async(session)

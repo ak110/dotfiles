@@ -77,7 +77,7 @@ Windowsの管理領域は、通常権限では`services/agents-server-standard`�
 process-loopのスーパーバイザーは、会話の状態を持つ領域を最初の起動で記録し、コードの位置が変わった後もこの変数で同じ領域を子へ渡す。
 変更前の判定規則を持つ呼出元が隔離として渡した領域は、受け取った管理サービスが自分の規則でも判定し直し、どちらかが自分の管理領域と一致すれば受け付ける。
 `service_generations.py`が`generations.json`へ受付先、コード実体・バージョン、準備順、OSプロセス世代を保存する。
-これはジョブ台帳ではなく、実行の復旧には既存セッション登録簿とbackendの物理記録を使う。
+これはジョブ管理表ではなく、実行の復旧には既存セッション登録簿とbackendの物理記録を使う。
 `startup.lock`・`publish.lock`・`generations.lock`は固定名で保持し、世代ごとの`<generation>.json`にreadyの接続先、`<generation>.stderr.log`に起動診断を置く。
 転送側は世代の識別（`service_forward.code_identity`）の結果を`code-identity/index.json`へ保存し、rootの全モジュールの識別（inode・更新時刻・大きさ）が同じ間はその結果を使う。
 接続切替時に公開済みの受付先が生存していれば、起動候補を計算せず、登録された接続先とプロセス識別を使って再接続する。

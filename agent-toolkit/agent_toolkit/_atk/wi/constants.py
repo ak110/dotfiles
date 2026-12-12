@@ -61,6 +61,12 @@ WI_COOLDOWN_REASON_KEY = "cooldown_reason"
 WI_COOLDOWN_RECHECK_KEY = "cooldown_recheck"
 """再確認の冷却を待ち直した回数。ツールが期限と一緒に書き、期限の無い保存では残さない。  pyfltr: allow-comment"""
 
+WI_COOLDOWN_COUNT_KEY = "cooldown_count"
+"""着手した項目を既知の時刻の期限付きで戻した見送りの回数。採否とユーザーの解除で外す。  pyfltr: allow-comment"""
+
+DEFERRAL_LIMIT = 2
+"""見送りを受け付ける回数。超える見送りは保存せず、採否かユーザーへの確認で決着させる。  pyfltr: allow-comment"""
+
 RECHECK_INTERVAL_HOURS = 24
 """再確認の冷却の間隔（時間）。エージェントは値を選ばない。  pyfltr: allow-comment"""
 

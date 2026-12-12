@@ -190,7 +190,7 @@ async def test_agent_launch_reason_is_not_listed(
             row = root.locator(f'[data-agent-id="child-{reason}"]')
             await row.evaluate("element => element.scrollIntoView({block: 'center'})")
             if reason != "usage_limit":
-                # pyfltr: allow-comment 稼働中は全行が同じ値になるため、runningの札は出さない。
+                # pyfltr: allow-comment 稼働中は全行が同じ値になるため、runningのバッジは出さない。
                 await expect(row.locator(".agent-status")).to_have_count(0)
             for text in ("優先候補", "利用枠で代替", "利用不可で代替", "起動理由不明", f"[{reason}]"):
                 await expect(row.get_by_text(text, exact=False)).to_have_count(0)
@@ -303,7 +303,7 @@ async def test_agent_activity_records_drive_root_states(
         await playwright.async_api.expect(panel).not_to_contain_text(re.compile(r"[\u2500-\u257f]"))
         await playwright.async_api.expect(panel).not_to_contain_text("経過時間は不明")
         await playwright.async_api.expect(panel).not_to_contain_text("行動・コンテキスト使用量は不明")
-        # pyfltr: allow-comment runningの札は出さず、他の状態だけを札で示す。
+        # pyfltr: allow-comment runningのバッジは出さず、他の状態だけをバッジで示す。
         for identifier, expected in (
             ("live", None),
             ("alone", None),
@@ -539,7 +539,7 @@ async def test_agent_row_values_match_shared_statusline_contract(screen_harness:
             row = panel.locator(f'[data-agent-id="{case["id"]}"] > .agent-row')
             values = row.locator(".agent-value")
             # pyfltr: allow-comment 値が不明な時の共有契約の印は、画面では出さない。
-            # pyfltr: allow-comment runningは全行が同じ値になるため札にしない。
+            # pyfltr: allow-comment runningは全行が同じ値になるためバッジにしない。
             shown = [value for value in case["values"] if value not in {"?", "HTTP ?", "解除時刻確認中", "running"}]
             await playwright.async_api.expect(values).to_have_text(shown)
             assert await values.evaluate_all("""nodes => {

@@ -14,6 +14,7 @@ lazy import os
 lazy import time
 
 lazy from agent_toolkit._common import transcript as _transcript
+lazy from agent_toolkit._common.correction_evidence import latest_turn
 
 # 同一hookプロセスで複数判定モジュールが同じtranscriptの解析済みエントリを再利用するためのキャッシュ。
 # 1エントリー限定（`background_tasks._PENDING_ASYNC_WORK_CACHE`と同じ方式）。`transcript_path`のみをキーとし、
@@ -27,6 +28,10 @@ _TAIL_BYTES = 65536
 @dataclasses.dataclass
 class _StopTranscript:
     path: str
+
+    @functools.cached_property
+    def correction_turn(self) -> tuple[str, list[dict], str | None] | None:
+        return latest_turn(self.path)
 
     @functools.cached_property
     def snapshot(self) -> _transcript.TranscriptSnapshot | None:
@@ -44,6 +49,13 @@ def stop_transcript_scope(path: object) -> collections.abc.Generator[None]:
         yield
     finally:
         _STOP_TRANSCRIPT.reset(token)
+
+
+def read_correction_turn(path: str) -> tuple[str, list[dict], str | None] | None:
+    scope = _STOP_TRANSCRIPT.get()
+    if scope is not None and scope.path == path:
+        return scope.correction_turn
+    return latest_turn(path)
 
 
 def read_stop_transcript(path: str) -> _transcript.TranscriptSnapshot | None:

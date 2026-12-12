@@ -256,3 +256,39 @@ def test_cli_query_reads_each_host_with_the_helpers_running_answer(tmp_path: pat
 
     assert result == {"busy": True, "idle": False, "down": None, "failed": None}
     assert {(op, tuple(argv)) for _, op, argv in asked} == {(process_loop_remote.RUNNING, ())}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("resident", [True, False])
+async def test_remote_reports_are_separate_from_the_log(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, resident: bool
+) -> None:
+    monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "remote" / "claude")
+    monkeypatch.setattr(host_homes, "codex_home", lambda *_a, **_k: tmp_path / "remote" / "codex")
+    local = _supervisor(tmp_path / "local", running=False)
+    remote = _supervisor(tmp_path / "remote", running=True, utterances=2)
+    unsupported = False
+
+    def answer(op: str, args: dict[str, typing.Any]) -> dict[str, typing.Any]:
+        if unsupported and op == process_loop_remote.REPORTS:
+            raise ValueError("unknown op")
+        return process_loop_remote.payload(op, args, directory=remote)
+
+    async def ssh(_host: str, op: str, argv: list[str]) -> str:
+        return json.dumps(answer(op, process_loop_remote.cli_args(op, argv)))
+
+    context = _context(tmp_path, remote_hosts=["busy"], ssh_runner=ssh)
+    peer = _Peer(running=True, answer=answer if resident else None)
+    context.state.clients["busy"] = typing.cast(typing.Any, peer)
+    client = _transcript_app(context, local)
+    url = "/api/process-loop/reports"
+    assert (await (await client.get(url)).get_json())["state"] == "none"
+    row = {"session": _SESSION, "at": 123, "text": "## 公開\n\n<script>bad()</script>"}
+    (remote / "report-history.json").write_text(json.dumps([row]), encoding="utf-8")
+    data = await (await client.get(url)).get_json()
+    assert data["host"] == "busy" and data["state"] == "ok"
+    html = data["reports"][0]["html"]
+    assert "<h2>公開</h2>" in html and "<script>" not in html
+    unsupported = True
+    assert (await (await client.get(url)).get_json())["state"] == "unavailable"
+    assert len((await (await client.get("/api/process-loop/transcript")).get_json())["events"]) == 2

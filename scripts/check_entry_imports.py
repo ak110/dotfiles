@@ -139,6 +139,15 @@ _ENTRIES: tuple[_Entry, ...] = (
         package="agent-toolkit/agent_toolkit",
         lock="agent-toolkit/scripts/launch.py.lock",
     ),
+    _Entry(
+        "atk run-script session-review-evidenceと集計処理",
+        paths=("agent-toolkit/skills/atk-mode/scripts", "agent-toolkit"),
+        scripts=(
+            "agent-toolkit/skills/atk-mode/scripts/session_review_evidence.py",
+            "agent-toolkit/skills/atk-mode/scripts/session_evidence_bundle.py",
+        ),
+        lock="agent-toolkit/scripts/launch.py.lock",
+    ),
     _Entry("pytoolsのCLI", paths=(".", "agent-toolkit"), package="pytools", lock="uv.lock", project="pytools"),
     _Entry(
         "pre-commitとレーン統合の静的検査",

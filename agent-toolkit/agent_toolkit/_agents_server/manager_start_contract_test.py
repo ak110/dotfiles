@@ -41,7 +41,7 @@ from agent_toolkit._common import (
 from agent_toolkit._testing import agents_server_support
 from agent_toolkit._testing.helpers import delivery_payload
 
-pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
 
 @pytest.mark.parametrize(
@@ -399,10 +399,11 @@ class _UsageLimitedCodexClient(agents_server_support.FakeCodexClient):
     async def request(self, method: str, params: dict[str, Any] | None = None, **kwargs: Any) -> dict[str, Any]:
         if method == "account/read":
             self.requests.append((method, params or {}))
-            return {"account": {"type": "chatgpt"}}
+            return {"account": {"type": "chatgpt"}, "workspaceRouting": {"chatgptAccountId": "fixture"}}
         if method == "account/rateLimits/read":
             self.requests.append((method, params or {}))
             return {
+                "accountId": "fixture",
                 "ordinaryUsageAllowed": False,
                 "rateLimits": {"primary": {"usedPercent": 100, "resetsAt": 2000000000, "windowDurationMins": 10080}},
             }

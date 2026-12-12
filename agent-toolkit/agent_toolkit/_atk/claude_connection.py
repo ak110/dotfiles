@@ -15,7 +15,7 @@ import pathlib
 from collections.abc import Mapping
 
 from agent_toolkit._atk import config_env, config_resolution, config_settings
-from agent_toolkit._atk.config_resolution import connection_order, connections_configured, payg_budget_status
+from agent_toolkit._atk.config_resolution import connection_order, payg_budget_status
 from agent_toolkit._atk.config_settings import CONNECTION_KINDS
 from agent_toolkit._common import claude_connection as settings
 from agent_toolkit._common import next_action
@@ -64,7 +64,7 @@ class Candidates:
 
 
 def managed() -> bool:
-    return connections_configured("claude")
+    return config_resolution.connections_managed("claude")
 
 
 def _api_env_file(kind: str) -> tuple[str | None, str | None]:
@@ -98,7 +98,16 @@ def isolation_env_files() -> tuple[str, ...]:
     )
 
 
+def observation_connection() -> Connection:
+    """起動の許可にかかわらず、追加課金の設定を読み取る認証環境だけを返す。  pyfltr: allow-comment"""
+    if not config_resolution.connections_configured("claude"):
+        return Connection("inherit")
+    return Connection("subscription", isolation_env_files=isolation_env_files())
+
+
 def configured_connection(kind: str, *, env: Mapping[str, str] | None = None, interactive: bool = False) -> Connection:
+    if kind in CONNECTION_KINDS and kind not in config_resolution.allocation_kinds("claude"):
+        raise ValueError(config_resolution.ALLOCATION_DENIAL)
     isolation = isolation_env_files()
     if kind == "subscription":
         selected = Connection(kind, isolation_env_files=isolation)
@@ -167,6 +176,8 @@ def candidates(
                 warnings.append(CLI_CREDITS_EXCLUDED)
         elif kind in api_files:
             connections.append(Connection(kind, api_files[kind], isolation))
+    if not connections and config_resolution.allocation_kinds("claude") != {"payg", "subscription", "credits"}:
+        diagnostics.append(config_resolution.ALLOCATION_DENIAL)
     return Candidates(tuple(connections), (*warnings, *diagnostics), tuple(warnings), role)
 
 

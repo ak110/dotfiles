@@ -35,17 +35,20 @@ def record_launch(state: State, engines: Iterable[str], until: float) -> None:
         state.rejected_payg[engine] = until
 
 
-def usable(state: State, now: float) -> list[str]:
-    """外しているengineのうち、従量課金の接続で後任を起動できるもの。  pyfltr: allow-comment"""
+def usable(state: State, now: float, model_type: str = "orchestrate") -> list[str]:
+    """外しているengineのうち、従量課金の接続で`model_type`の担当を起動できるもの。
+
+    接続の候補は役割ごとに違いうるため、監査役は自身の役割文書の`model_type`で判定する。  pyfltr: allow-comment
+    """
     return sorted(
         engine
         for engine, until in state.rejected_engines.items()
-        if until > now and state.rejected_payg.get(engine, 0.0) <= now and _available(engine)
+        if until > now and state.rejected_payg.get(engine, 0.0) <= now and _available(engine, model_type)
     )
 
 
-def _available(engine: str) -> bool:
+def _available(engine: str, model_type: str) -> bool:
     try:
-        return payg_launch.available(engine, "orchestrate")
+        return payg_launch.available(engine, model_type)
     except OSError, ValueError:
         return False

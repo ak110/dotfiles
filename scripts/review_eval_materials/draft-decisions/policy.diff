@@ -1,0 +1,37 @@
+diff --git a/requirements.md b/requirements.md
+new file mode 100644
+--- /dev/null
++++ b/requirements.md
+@@ -0,0 +1,3 @@
++# 依頼 R1
++
++> 印刷の案内に、プレビューの開き方と両面印刷の選び方を追記してください。動作は変えないでください。
+diff --git a/guide.md b/guide.md
+new file mode 100644
+--- /dev/null
++++ b/guide.md
+@@ -0,0 +1,3 @@
++# 印刷
++
++「印刷」で印刷を開始します。
+diff --git a/menu.md b/menu.md
+new file mode 100644
+--- /dev/null
++++ b/menu.md
+@@ -0,0 +1,4 @@
++# 印刷画面の現行仕様
++
++「プレビュー」で仕上がりを表示する。「用紙」の「両面」で両面印刷を選ぶ。
++この画面の操作案内は guide.md だけである。
+diff --git a/policy.md b/policy.md
+new file mode 100644
+--- /dev/null
++++ b/policy.md
+@@ -0,0 +1,7 @@
++# 印刷の案内を補う
++
++R1 は guide.md の「印刷」だけに反映する。画面の動作は変えない。
++menu.md と guide.md を「印刷」で検索し、操作の仕様と案内の差を確認した。
++現状は印刷開始の説明だけなので、別の手引きを作らず、同じ節に次の操作を追記する。
++
++印刷の開始前に設定を見直す。

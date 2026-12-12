@@ -175,9 +175,9 @@ async def test_move_waits_registration_started_while_saving_control_state(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """移譲前の状態保存の応答を待つ間に始まった登録公開を、写す前に完了させる。
+    """移譲前の状態保存の応答を待つ間に始まった登録公開を、コピーする前に完了させる。  pyfltr: allow-comment
 
-    2026-11-17、この公開の完了前に写して「session登録の保存完了前には移譲できません」となり、継続指示の実行が失敗した。
+    2026-11-17、この公開の完了前にコピーして「session登録の保存完了前には移譲できません」となり、継続指示の実行が失敗した。
     """
     coordinator, session, _backend = _coordinator(tmp_path, monkeypatch, current=False)
     published: list[int] = []

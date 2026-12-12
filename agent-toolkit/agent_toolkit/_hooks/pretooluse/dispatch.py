@@ -95,6 +95,7 @@ lazy from agent_toolkit._hooks import (
     correction_record,
     delivered_repost_gate,
     permission_denial_notice,
+    provisional,
     repository_protection,
     skill_launch_advisor,
     work_contract,
@@ -277,6 +278,8 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
             and (boundary := intake_edit.notice(payload, tool_name, tool_input, session_id))
         ):
             pending_notices.append(boundary)
+        if policy := provisional.changes(session_id, actor, payload, "pretooluse"):
+            pending_notices.append(policy)
         contract_update = work_contract.delegated_notice(session_id, agent=_agent_id.resolve_hook_agent_id(payload))
         if contract_update:
             item, revision = contract_update
@@ -335,8 +338,8 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
     ):
         return Decision(block=_block_notice(USER_OUTPUT_MAIN_ONLY))
     if tool_name in _MAIN_ONLY_MCP_TOOLS and tool_name.endswith("__send_to_user_preflight"):
-        prerequisite = completion_prerequisite(payload, session_id)
         draft = tool_input.get("draft")
+        prerequisite = completion_prerequisite(payload, session_id, draft)
         warning = retained_item_notice(draft) if isinstance(draft, str) and send_to_user.is_completion(draft, None) else ""
         context = "\n\n".join(part for part in (prerequisite, warning) if part)
         return Decision(allow=True, context=context or None, updated_input={"checked": True, "ready": not context})
@@ -375,7 +378,7 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         if (
             is_send_to_user_tool(tool_name)
             and send_to_user.is_completion(message, tool_input.get("kind"))
-            and (prerequisite := completion_prerequisite(payload, session_id))
+            and (prerequisite := completion_prerequisite(payload, session_id, message))
         ):
             warnings.append(prerequisite)
         if is_send_to_user_tool(tool_name) and isinstance(message, str):

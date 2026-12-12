@@ -5,6 +5,8 @@ import pathlib
 import subprocess
 import sys
 
+from _test_helpers import read_pty_output
+
 REPO_ROOT = pathlib.Path(__file__).resolve().parent
 BASHRC = REPO_ROOT / ".chezmoi-source" / "dot_bashrc"
 BASH_PROFILE = REPO_ROOT / ".chezmoi-source" / "dot_bash_profile"
@@ -543,27 +545,25 @@ def test_mouse_reporting_resets_only_on_terminal_prompts(tmp_path: pathlib.Path)
     reset = b"".join(b"\033[?%dl" % mode for mode in (9, 1000, 1001, 1002, 1003, 1005, 1006, 1015, 1016))
     for tty_in, tty_out in ((True, True), (True, False), (False, True), (False, False)):
         master, slave = os.openpty()
-        os.set_blocking(master, False)
-        try:
+        with os.fdopen(master, "r+b", buffering=0), os.fdopen(slave, "r+b", buffering=0) as tty:
             commands = b"false\nexit $?\n"
             if tty_in:
                 os.write(master, commands)
             result = subprocess.run(
                 ["/bin/bash", "--noprofile", "--rcfile", str(rc), "-i"],
-                stdin=slave if tty_in else None,
+                stdin=tty if tty_in else None,
                 input=None if tty_in else commands,
-                stdout=slave if tty_out else subprocess.PIPE,
+                stdout=tty if tty_out else subprocess.PIPE,
                 stderr=subprocess.PIPE,
+                cwd=tmp_path,
                 env=env,
                 timeout=15,
                 check=False,
             )
+            tty.close()
             assert result.returncode == 1, result.stderr
-            output = os.read(master, 65536) if tty_out else result.stdout
+            output = read_pty_output(master) if tty_out else result.stdout
             if tty_in and tty_out:
                 assert output.count(reset) == 2
                 output = output.replace(reset, b"")
             assert b"\033[?" not in output
-        finally:
-            os.close(slave)
-            os.close(master)

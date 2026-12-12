@@ -1,4 +1,4 @@
-"""process-loopの重要経路を`atk wi process-loop`の公開コマンドから通す（台帳に載せた試験）。  pyfltr: allow-comment
+"""process-loopの重要経路を`atk wi process-loop`の公開コマンドから通す（一覧に載せた試験）。  pyfltr: allow-comment
 
 スーパーバイザーの常駐（`run`）を実際のループで動かし、外部のagents_serverと`atk agents wait`の子だけを偽物に置き換える。
 オーケストレーターの操作（`status`・2つ目の`run`・`tell`・`handoff`・`exec`・`stop`）は、オーケストレーターのturnの中にあたる偽物の送信の中から

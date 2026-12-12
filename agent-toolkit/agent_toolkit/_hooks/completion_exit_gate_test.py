@@ -122,6 +122,7 @@ def test_blocks_until_exit_is_requested(transcript, capsys, launch):
         "question-after-report",
         "unanswered-question",
         "uwi-saved",
+        "compaction-reserved",
         "recorded-wait",
         "unknown-state",
         "direct-launch",
@@ -154,6 +155,10 @@ def test_does_not_block(transcript, capsys, monkeypatch, case):
         _write(transcript, _bash("uwi", "atk wi add --type uwi --question-type confirm draft.md"))
     if case != "no-delivery":
         _write(transcript, _report("report", ok=case != "failed-delivery"))
+    if case == "compaction-reserved":
+        # 完了報告の後に圧縮を予約して会話を続ける。 pyfltr: allow-comment
+        reserve = 'tools["mcp__plugin_agent-toolkit_agents_server__compact_conversation"]({resume: true})'
+        _write(transcript, _call("compact", "REPL", {"code": reserve}, ""))
     if case == "question-after-report":
         _write(transcript, _question("after"))
     if case == "recorded-wait":
@@ -178,3 +183,25 @@ def test_does_not_block(transcript, capsys, monkeypatch, case):
 
     result = _stop(transcript, **({"agent_id": "child"} if case == "subagent" else {}))
     assert "decision" not in result
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        ("Bash", {"command": "rg -n mcp__plugin_agent-toolkit_agents_server__compact_conversation agent-toolkit"}),
+        ("Read", {"file_path": "/repo/agent-toolkit/hooks/compact_conversation.ts"}),
+        ("REPL", {"code": 'await searchTools("mcp__plugin_agent-toolkit_agents_server__compact_conversation")'}),
+    ],
+)
+def test_blocks_when_compaction_is_only_mentioned(transcript, capsys, call):
+    # 圧縮の予約の名前を含むだけの呼び出しは予約ではないため、終了要求を求める。 pyfltr: allow-comment
+    _example(transcript, capsys)
+    _write(transcript, [*_report("report"), *_call("mention", call[0], call[1], "")])
+    assert _stop(transcript).get("decision") == "block"
+
+
+def test_direct_compaction_call_is_a_wait(transcript, capsys):
+    _example(transcript, capsys)
+    tool = "mcp__plugin_agent-toolkit_agents_server__compact_conversation"
+    _write(transcript, [*_report("report"), *_call("compact", tool, {"resume": True}, "")])
+    assert "decision" not in _stop(transcript)

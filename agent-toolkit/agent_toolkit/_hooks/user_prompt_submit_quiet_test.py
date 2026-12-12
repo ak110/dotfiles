@@ -39,3 +39,17 @@ def test_record_failure_delivers_recovery_through_public_hook(monkeypatch, capsy
     context = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["additionalContext"]
     assert "記録先へ書けない" in context
     assert "原文" in context and "委譲元またはユーザー" in context
+
+
+def test_only_manual_claude_input_contributes_to_demand(monkeypatch, capsys):
+    from agent_toolkit._common import usage_demand
+
+    seen = []
+    monkeypatch.setattr(usage_demand, "record_manual", lambda: seen.append(True))
+    monkeypatch.setattr(user_prompt_submit, "is_delegated", lambda _: False)
+    monkeypatch.setattr(user_prompt_submit.session_title, "proposed_title", lambda *_args: None)
+    for overrides in ({}, {"source": "machine"}, {"turn_id": "codex"}, {"agent_id": "child"}):
+        payload = {"session_id": "manual", "prompt": "続けて", **overrides}
+        assert user_prompt_submit.main(json.dumps(payload)) == 0
+        capsys.readouterr()
+    assert seen == [True]

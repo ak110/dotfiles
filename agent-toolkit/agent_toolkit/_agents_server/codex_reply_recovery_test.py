@@ -40,6 +40,7 @@ pytestmark = [
         ("silent", "reply_started", "accepted"),
     ],
 )
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_codex_reply_delivery(
     scenario: str,
     delivery: str,
@@ -138,6 +139,7 @@ async def test_codex_reply_delivery(
 
 
 @pytest.mark.parametrize("stage", ["before_write", "after_write", "during_read"])
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_caller_cancelled_in_each_delivery_stage(stage: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, backend, fake):
         monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
@@ -167,21 +169,31 @@ async def test_caller_cancelled_in_each_delivery_stage(stage: str, tmp_path: Pat
 
         body = {"prompt": "完了前に応答を待つのをやめる指示", "delivery_id": "cancel-during-delivery"}
         request = asyncio.create_task(mcp_tools.send_message(session_id, **body))
+
+        async def reached() -> None:
+            if stage == "after_write":
+                while len(fake.events("turn/start")) < 2:
+                    await asyncio.sleep(0.01)
+            else:
+                await boundary.wait()
+
+        marker = asyncio.create_task(reached())
         try:
-            async with asyncio.timeout(5):
-                if stage == "after_write":
-                    while len(fake.events("turn/start")) != 2:
-                        await asyncio.sleep(0.01)
-                else:
-                    await boundary.wait()
+            done, _ = await asyncio.wait({request, marker}, timeout=30, return_when=asyncio.FIRST_COMPLETED)
+            if request in done:
+                pytest.fail(f"{stage}: 取消前に送信が終了: {request.result()!r}")
+            assert marker in done, f"{stage}: 境界に未到達、turn/start={len(fake.events('turn/start'))}"
+            marker.result()
             shown = await mcp_tools.show_session(session_id)
             assert shown["status"] == ("running" if stage == "during_read" else "starting")
             with pytest.raises(ActionableError, match="session is running"):
                 await mcp_tools.stop_session(session_id)
         finally:
+            marker.cancel()
             request.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await request
+            await asyncio.gather(marker, request, return_exceptions=True)
+        with pytest.raises(asyncio.CancelledError):
+            await request
         if stage == "before_write":
             assert manager.sessions[session_id].status == "completed"
             assert len(fake.events("turn/start")) == 1
@@ -195,6 +207,7 @@ async def test_caller_cancelled_in_each_delivery_stage(stage: str, tmp_path: Pat
 
 
 @pytest.mark.parametrize("caller", ["initial", "cold_resume"])
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_late_lifecycle_recovers_non_reply_turn(caller: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, _backend, fake):
         case = fake.log_path.with_suffix(".reply-scenario")
@@ -221,6 +234,7 @@ async def test_late_lifecycle_recovers_non_reply_turn(caller: str, tmp_path: Pat
 @pytest.mark.parametrize("transport", ["direct", "relay"])
 @pytest.mark.parametrize("observed", ["active", "completed"])
 @pytest.mark.parametrize("disconnect", ["before_lookup", "after_lookup"])
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_evidence_with_disconnected_reader(
     transport: str, observed: str, disconnect: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

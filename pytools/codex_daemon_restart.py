@@ -9,7 +9,7 @@ import sys
 import argcomplete
 from agent_toolkit._common import json_lines
 
-from pytools._internal import codex_daemon_clients, common
+from pytools._internal import codex_daemon_clients, codex_runtime, common
 
 # nativeのoperation lock最大375秒と停止猶予最大300秒に余裕を足す。  # pyfltr: allow-comment
 _RESTART_TIMEOUT = 720.0
@@ -52,7 +52,12 @@ def _restart() -> int:
     if codex is None:
         print("再起動の失敗: codexが見つからない。PATHを確認して再実行する。", file=sys.stderr)
         return 1
-    result = common.run_subprocess([codex, "app-server", "daemon", "restart"], timeout=_RESTART_TIMEOUT, tag="codex")
+    result = common.run_subprocess(
+        [codex, "app-server", "daemon", "restart"],
+        timeout=_RESTART_TIMEOUT,
+        tag="codex",
+        env=codex_runtime.shared_daemon_environment(),
+    )
     if result is None:
         print(
             "再起動の失敗: codexを起動できないか、時間内に終わらなかった。`codex app-server daemon version`で状態を確認する。",

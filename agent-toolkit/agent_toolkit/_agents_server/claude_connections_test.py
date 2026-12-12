@@ -60,6 +60,9 @@ class _McpClient(QueueClaudeClient):
             raise RuntimeError("CONNECT_TIMEOUT")
 
 
+pytestmark = pytest.mark.usefixtures("subscription_only_backend")
+
+
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("route", ["専念型", "付随型"])
@@ -182,7 +185,6 @@ async def test_connection_turn_logs_record_reason_without_failure_body(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, reason: str
 ) -> None:
     """初期化後の失敗理由とAPI切替を分類値で記録し、元エラーの認証値はログへ渡さない。"""
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "never")
     secret = "test-turn-auth-value-not-for-logs"
     current = "credits" if reason == "api_credits" else "subscription"
     following = "subscription" if current == "credits" else "credits"
@@ -230,6 +232,7 @@ async def test_credit_shortage_switch_does_not_wait_for_observation_db(
     started, finished = asyncio.Event(), asyncio.Event()
     release = threading.Event()
     loop = asyncio.get_running_loop()
+    monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)
     record = usage_observation.record_credit_shortage
 
     def write(engine: str, stamp: float) -> None:
@@ -278,7 +281,6 @@ def test_delegate_started_on_subscription_moves_to_api_on_usage_limit(
 
     設定上の接続順（api, subscription）で現在より前にあるAPIを、このsessionで未失敗の後続として選ぶ。
     """
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "never")
     session = state.SessionState("started-on-subscription", str(tmp_path), engine="claude", claude_connection="subscription")
     session.availability_checked = True
     session.usage_limit = UsageLimitState("rejected", "five_hour", None)
@@ -311,7 +313,6 @@ def _three_kinds(*_args: object, **_kwargs: object) -> claude_connection.Candida
 def test_subscription_limit_after_credit_shortage_follows_effective_order(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "never")
     monkeypatch.setattr(claude_connection, "candidates", _three_kinds)
     api_credits.record_shortage("claude")
     session = state.SessionState("effective-order", str(tmp_path), engine="claude", claude_connection="subscription")
@@ -378,7 +379,6 @@ def test_only_api_credit_shortage_is_shared_across_new_delegates(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, message: str, shared: bool
 ) -> None:
     """API接続の失敗のうち残高不足だけを共有し、APIの利用上限など他の理由の失敗は共有しない。"""
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "never")
     session = state.SessionState(
         "credit-share", str(tmp_path), engine="claude", claude_connection="credits", claude_api_env_file="api.env"
     )

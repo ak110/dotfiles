@@ -115,7 +115,7 @@ def _candidates(flow: _Flow, name: str, *, initial: bool = True) -> pathlib.Path
         "<対象worktreeの絶対パス>": str(flow.repo),
         "<開始時集合JSONの絶対パス>": str(flow.tmp / f"{name}-start-set.json"),
     }
-    marker, without = ("--snapshot-output", None) if initial else ("--selection-candidates", "--snapshot-output")
+    marker, without = ("--snapshot-output", None) if initial else ("--selection-candidates --target-repo", "--snapshot-output")
     argv, _ = _help_example(flow, ("wi", "list"), values, marker=marker, without=without)
     path.write_text(flow.ok(*argv), encoding="utf-8")
     return path

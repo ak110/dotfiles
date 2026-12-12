@@ -1,3 +1,4 @@
+import datetime
 import os
 import pathlib
 import re
@@ -10,6 +11,7 @@ from agent_toolkit._atk.wi.layout import entry_state_of, iter_entry_paths, uniqu
 from agent_toolkit._common.next_action import recover_from_failure
 from agent_toolkit._git import command as _git_command
 from agent_toolkit._git import remote as _git_remote
+lazy from agent_toolkit._atk.wi import attachments
 lazy from agent_toolkit._atk.wi import entries as _wi_entries
 lazy from agent_toolkit._atk.wi import filenames as _wi_filenames
 lazy from agent_toolkit._atk.wi import frontmatter as _frontmatter
@@ -403,6 +405,7 @@ def append_entry(
     content_validator: typing.Callable[[str, str], None] | None = None,
     finalized_content: dict[str, str] | None = None,
     dry_run: bool = False,
+    history: list[str] | None = None,
 ) -> bool:
     """AWI本文をraw bytesのまま追記し、競合を検出してcommitまで行う。
 
@@ -422,13 +425,30 @@ def append_entry(
             finalized_content=finalized_content,
         )
 
+    def save(path: pathlib.Path) -> list[str]:
+        changed = check(path)
+        if not history:
+            if not changed or dry_run:
+                return []
+            path.write_bytes(content)
+            return [str(path.relative_to(private_notes))]
+        try:
+            return attachments.write_histories(
+                private_notes,
+                {path: content} if changed else {},
+                {filename: history},
+                datetime.datetime.now(datetime.UTC),
+                dry_run=dry_run,
+            )
+        except ValueError as error:
+            raise WebInputError(str(error), next_action="添付と追記内容を確認し、原因を除いて再実行する") from error
+
     if dry_run:
-        check(_entry_in_directory(private_notes, directory, filename))
+        save(_entry_in_directory(private_notes, directory, filename))
         return False
     with storage.mutation(private_notes) as mutation:
-        path = _entry_in_directory(private_notes, directory, filename)
-        if not check(path):
+        changed = save(_entry_in_directory(private_notes, directory, filename))
+        if not changed:
             return False
-        path.write_bytes(content)
-        mutation.commit(commit_message, [str(path.relative_to(private_notes))])
+        mutation.commit(commit_message, changed)
     return True

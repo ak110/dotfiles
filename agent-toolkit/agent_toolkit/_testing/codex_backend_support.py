@@ -55,6 +55,8 @@ class _TierClient(FakeCodexClient):
             return {"config": {"mcp_servers": {"agents_server": {}, "external": {"enabled": True}}}}
         if method == "thread/read":
             return await super().request(method, params, on_sent=on_sent)
+        if method == "account/read":
+            return {"account": {"type": "chatgpt", "planType": "plus"}}
         self.requests.append((method, dict(params)))
         if on_sent is not None:
             on_sent()

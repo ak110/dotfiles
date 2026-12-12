@@ -48,6 +48,48 @@ def test_success_pushes_candidate_waits_for_ci_and_removes_branch(
     assert _branches(origin) == ""
 
 
+@pytest.mark.parametrize("change", ["before", "after", "absent"])
+def test_cleanup_preserves_a_replaced_candidate(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, change: str) -> None:
+    repository, origin, sha = _candidate(tmp_path, monkeypatch)
+    ref = f"refs/heads/ci-candidate/{sha[:12]}"
+    _fake_ci(monkeypatch, origin, [0])
+    read_head = ci_candidate._remote_head
+    replacement: str | None = None
+
+    def replace() -> None:
+        nonlocal replacement
+        if change == "absent":
+            run_git(origin, "update-ref", "-d", ref, sha)
+            replacement = ""
+        else:
+            (repository / "file").write_text("別の更新\n", encoding="utf-8")
+            replacement = commit_all(repository, "別の更新")
+            run_git(repository, "push", "origin", f"{replacement}:{ref}")
+
+    def remote_head(branch: str) -> str:
+        if _branches(origin) != f"{ref} {sha}":
+            return read_head(branch)
+        if change != "after":
+            replace()
+        observed = read_head(branch)
+        if change == "after":
+            replace()
+        return observed
+
+    monkeypatch.setattr(ci_candidate, "_remote_head", remote_head)
+    assert ci_candidate.main([sha]) == 0
+    assert replacement is not None
+    assert _branches(origin) == (f"{ref} {replacement}" if replacement else "")
+
+
+def test_failed_deletion_of_the_candidate_is_reported(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _repository, origin, sha = _candidate(tmp_path, monkeypatch)
+    run_git(origin, "config", "receive.denyDeletes", "true")
+    _fake_ci(monkeypatch, origin, [0])
+    assert ci_candidate.main([sha]) == 3
+    assert _branches(origin) == f"refs/heads/ci-candidate/{sha[:12]} {sha}"
+
+
 def test_timeout_keeps_the_run_and_rerun_resumes_waiting_without_pushing(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

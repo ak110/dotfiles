@@ -1,4 +1,4 @@
-# 追従台帳：Markdownと文書
+# 追従一覧：Markdownと文書
 
 ## Markdownを1文ごとに改行する
 
@@ -55,7 +55,7 @@
 - 参照先: `github.com/ak110/dotfiles`の`markdown_link_anchor_invariant_test.py`
 - 適用済みの見分け方: リポジトリ内の全Markdownリンクを検査し、見出しの削除・改名・記号を含む誤ったアンカーを検出する
 
-## 文書へ写した実装の一覧を検査する
+## 文書へコピーした実装の一覧を検査する
 
 - 項目ID: documentation-implementation-list-consistency
 - 実施日: 2026年10月

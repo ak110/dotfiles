@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import functools
 import logging
 import typing
 from typing import Any
@@ -22,8 +23,8 @@ from agent_toolkit._agents_server.codex_rpc import JsonRpcProcess
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.service_io import CodexResource
 from agent_toolkit._agents_server.state import SessionState
-from agent_toolkit._atk import codex_connection
-from agent_toolkit._common import connection_limit
+from agent_toolkit._atk import codex_connection, config_resolution
+from agent_toolkit._common import connection_limit, payg_spending
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.codex_manager_contract import CodexManager
@@ -158,6 +159,8 @@ class CodexTurnsMixin:
             session.owner_root_session_id = self._root_session_id
         await session.attach_executor_async(_client_pid(client))
         provider = session.codex_model_provider or session.codex_state_provider
+        # 課金先の観測の取り直しはCLIを起動しうるため、同期の許可判定より先にループの外で行う。  pyfltr: allow-comment
+        allocation = await run_file_operation(config_resolution.allocation_kinds, "codex")
         limit = connection_limit.current()
         if limit is not None:
             kind = codex_connection.recorded_explicit_kind(provider, session.codex_subscription_provider)
@@ -169,6 +172,12 @@ class CodexTurnsMixin:
             subscription = limit.kind == "subscription"
         elif not codex_providers.has_provider_configuration() and provider in (None, "openai"):
             subscription = provider == "openai" if provider is not None else None
+        if (
+            limit is None
+            and (subscription or provider is None or provider == session.codex_subscription_provider)
+            and "subscription" not in allocation
+        ):
+            raise ValueError(config_resolution.ALLOCATION_DENIAL)
         params: dict[str, Any] = {
             "threadId": session.session_id,
             "input": [{"type": "text", "text": prompt}],
@@ -184,6 +193,9 @@ class CodexTurnsMixin:
             auth=auth,
             quota_workspace=quota_workspace,
             auth_observed_at=auth_observed_at,
+            stage=session.model_type,
+            model=session.model,
+            effort=session.effort,
         )
         if session.model is not None:
             params["model"] = session.model
@@ -193,7 +205,31 @@ class CodexTurnsMixin:
         if reply is not None:
             params["clientUserMessageId"] = reply.correlation
 
+        payg_turn = (
+            await run_file_operation(
+                functools.partial(
+                    config_resolution.open_payg_turn,
+                    "codex",
+                    launch=session.session_id,
+                    turn=reply.correlation if reply is not None else f"turn-{session.turn_seq}",
+                    model=session.model,
+                    role=codex_connection.role_of(session.model_type),
+                    session_id=session.session_id,
+                )
+            )
+            if await run_file_operation(
+                functools.partial(
+                    codex_connection.provider_kind, provider, subscription_provider=session.codex_subscription_provider
+                )
+            )
+            == "payg"
+            else None
+        )
+        delivered = False
+
         def sent() -> None:
+            nonlocal delivered
+            delivered = True
             fast_mode = params.get("serviceTier") == "priority"
             if reply is None:
                 self._mark_turn_start_sent(session, fast_mode=fast_mode)
@@ -202,14 +238,24 @@ class CodexTurnsMixin:
                 session.fast_mode = fast_mode
 
         session.codex_start_requested = True
-        response = await _send_with_service_tier(
-            client,
-            "turn/start",
-            params,
-            decision,
-            provider=provider,
-            on_sent=sent,
-        )
+        try:
+            response = await _send_with_service_tier(
+                client,
+                "turn/start",
+                params,
+                decision,
+                provider=provider,
+                on_sent=sent,
+            )
+        except BaseException as error:
+            if payg_turn is not None:
+                if not delivered or not self._turn_start_response_is_ambiguous(session, error):
+                    payg_spending.default().end(payg_turn, "launch_failed")
+                else:
+                    session.begin_payg_turn(payg_turn)
+            raise
+        if payg_turn is not None:
+            session.begin_payg_turn(payg_turn)
         turn = response.get("turn")
         turn_id = turn.get("id") if isinstance(turn, dict) else None
         if not isinstance(turn_id, str) or not turn_id:

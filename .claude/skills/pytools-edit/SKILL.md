@@ -22,7 +22,8 @@ description: >
 - 開発とCIの工程（prek、Makefile、pyfltr、CI）から起動するスクリプトは`scripts/`に置く。
 - 他のプログラムから呼ばれ、`pytools`の外でエンドユーザーの環境（LinuxとWindows）で動く実行ファイル（`bin/`のランチャー、chezmoiの後処理、systemd unit、フック定義から起動するスクリプトなど）は`libexec/`に置き、両OSで動くように書く。
 - `scripts/`と`libexec/`のPythonスクリプトは`[project.scripts]`に登録せず、PEP 723の単独実行スクリプトか、プロジェクト環境で直接起動するスクリプトとして書く。
-  配布用wheelは`pytools`だけを含むため、`pytools`がimportしてよいのは`pytools`の中だけである。
+  `pytools`からリポジトリ内のコードをimportするときは、配布用wheelに含まれる`pytools`と`agent_toolkit`に限る。
+  同梱されない`scripts/`と`libexec/`には依存させない。
 - 単純なコマンドラッパーは`scripts/new_bin_cmd.py <name> <command...>`で`bin/<name>`と`bin/<name>.cmd`の対を生成する。
 - 起動頻度の高いフックやstatusline相当のスクリプトは、Windowsでの`uv run`の起動の費用を考え、ネイティブバイナリ化を第一候補にする（先例は`rust/claude-statusline/`）。
 - `rust/`配下は`rust/<クレート名>/`の単位でCargoクレートとして置き、書き方は`agent-basics:coding-standards/references/rust.md`に従う。

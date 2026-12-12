@@ -35,7 +35,13 @@ let followingTail = true;
 let lastScrollTop = 0;
 
 const statusSummary = document.getElementById("process-loop-status-summary");
-const statusValues = document.getElementById("process-loop-status-values");
+const diagnostics = document.getElementById("process-loop-diagnostics");
+const overview = document.getElementById("process-loop-overview");
+const historySelect = document.getElementById("process-loop-history");
+const reportBody = document.getElementById("process-loop-report");
+const reportState = document.getElementById("process-loop-report-state");
+const overviewButton = document.getElementById("process-loop-overview-button");
+const logButton = document.getElementById("process-loop-log-button");
 const statusAtText = document.getElementById("process-loop-status-at");
 const UNKNOWN = "未確認";
 const SUPERVISOR_STOPPED = "スーパーバイザーの停止";
@@ -44,12 +50,23 @@ const amount = value => value == null ? UNKNOWN : `${value}件`;
 let statusPending = false;
 let statusAt = null;
 
-function laneDetail(data) {
-  if (data.lanes > 0 && data.lane_wis == null) return "（WIの件数は未確認）";
-  const parts = [];
-  if (data.lane_wis?.length) parts.push(`通常のレーンのWI ${data.lane_wis.join("・")}件`);
-  if (data.integration_lanes) parts.push(`統合レーン ${data.integration_lanes}本`);
-  return parts.length ? `（${parts.join("、")}）` : "";
+function displayWindows(windows) {
+  const metrics = [
+    ["採用（通常AWI）", "adopted_regular"],
+    ["採用（マージ用AWIを含む）", "adopted"],
+    ["統合済み（観測待ち）", "observation"],
+    ["新規", "added"],
+    ["交代", "rotations"],
+  ];
+  document.getElementById("process-loop-windows").replaceChildren(...metrics.map(([name, key]) => {
+    const row = document.createElement("tr");
+    const label = document.createElement("th");
+    label.scope = "row";
+    label.textContent = name;
+    row.append(label);
+    for (const values of windows) row.insertCell().textContent = amount(values[key]);
+    return row;
+  }));
 }
 
 function statusPairs(rows) {
@@ -87,46 +104,63 @@ function displayStatus(data) {
   const orchestratorExplained = supervisorStopped || (data.failures ?? []).some(failure => failure.orchestrator);
   const actions = entries.filter(([name, active]) => active && !(orchestratorExplained && name === ORCHESTRATOR_STOPPED))
     .map(([name]) => name === SUPERVISOR_STOPPED ? `${name}（atk wi process-loop run で起動）` : name);
-  const lines = [...failures, actions.join("、")].filter(Boolean);
+  const lines = [...failures, ...actions];
   const unconfirmed = !supervisorStopped && entries.some(([, active]) => active == null);
   const summary = statusPairs([
-    ["稼働中のレーン", data.lanes == null ? UNKNOWN : `${data.lanes}本` + laneDetail(data)],
-    ["要打ち手", lines.join("、") || (unconfirmed ? UNKNOWN : "なし")],
-    ["処理可能なWI", `${amount(data.ready)}（着手できる通常のAWI ${amount(data.ready_regular)}）`],
+    ["稼働中のレーン", data.lanes == null ? UNKNOWN : `${data.lanes}本`],
+    ["要打ち手", lines[0] || (unconfirmed ? UNKNOWN : "なし")],
+    ["処理可能なWI", amount(data.ready)],
     ["回答待ちのUWI", amount(data.unanswered)],
-    ["直近30分の採用", amount(recent.adopted_regular)],
+    ["採用（通常AWI・30分）", amount(recent.adopted_regular)],
+    ["着手できる通常のAWI", amount(data.ready_regular)],
   ]);
   summary[1].classList.toggle("process-loop-status-attention", lines.length > 0);
   // pyfltr: allow-comment 回答待ちのUWIは要打ち手に重ねず、件数の欄で強調する。
   summary[3].classList.toggle("process-loop-status-attention", data.unanswered > 0);
-  // pyfltr: allow-comment 失敗の項目は打てる手の文に読点を含むため1項目1行（折り返しは字下げ）にし、短い要因は従来どおり最後の行に読点でまとめる。
-  if (failures.length) {
-    const items = failures.map(failure => {
+  if (lines.length) {
+    summary[1].querySelector("dd").replaceChildren(...lines.map(line => {
       const item = document.createElement("span");
       item.className = "process-loop-status-failure";
-      item.replaceChildren(...textWithIdentifiers(failure));
+      item.replaceChildren(...textWithIdentifiers(line));
       return item;
-    });
-    summary[1].querySelector("dd").replaceChildren(...items, ...textWithIdentifiers(actions.join("、")));
+    }));
   }
-  statusSummary.replaceChildren(...summary);
-  // pyfltr: allow-comment serveと別のホストで動くスーパーバイザーを表示している時だけ、そのホストを示す。
-  const rows = data.host ? [["スーパーバイザーのホスト", data.host]] : [];
+  const groups = [["今の稼働", summary[0], summary[2], summary[5]], ["ユーザーの対応", summary[1], summary[3]], ["進み具合", summary[4]]];
+  statusSummary.classList.toggle("has-failures", failures.length > 0);
+  if (data.host) groups[0].push(...statusPairs([["スーパーバイザーのホスト", data.host]]));
+  statusSummary.replaceChildren(...groups.map(([label, ...pairs]) => {
+    const group = document.createElement("div");
+    const heading = document.createElement("dt");
+    heading.textContent = label;
+    const content = document.createElement("dd");
+    const values = document.createElement("dl");
+    values.append(...pairs);
+    content.append(values);
+    group.append(heading, content);
+    return group;
+  }));
+  displayWindows(data.windows);
+  document.getElementById("process-loop-lanes").replaceChildren(...statusPairs([
+    ["通常のレーンのWI", data.lanes === 0 ? "なし" : data.lane_wis == null ? UNKNOWN : data.lane_wis.map(amount).join("・") || "なし"],
+    ["統合レーン", data.lanes === 0 ? "0本" : data.integration_lanes == null ? UNKNOWN : `${data.integration_lanes}本`],
+    ["マージ用AWI ready", amount(data.merge?.ready)],
+    ["マージ用AWI 保留", amount(data.merge?.hold)],
+    ["マージ用AWI 処理中", amount(data.merge?.processing)],
+    ["レーンを増やさない理由", reason ?
+      `${reason.text}（${formatDisplayTime(reason.at * 1000)}、${reason.current == null ? UNKNOWN : reason.current ? "現在のレーン構成" : "古い記録"}）` : data.judgment_known ? "記録なし" : UNKNOWN],
+  ]));
+  const rows = [
+    ["検証枠の待ち", data.pressure ? `${data.pressure[1]}件（${data.pressure[0]}枠、最長 ${Math.round(data.pressure[2])}秒）` : UNKNOWN],
+    ["CPUの1分load", data.load ? `${data.load[0].toFixed(2)}（${data.load[1]}コア）` : UNKNOWN],
+  ];
   for (const check of automaticChecks) {
     rows.push(["次の点検で確認", `${check.label}：${[check.shown, check.hint].filter(Boolean).join("。")}`]);
   }
-  for (const [index, label] of ["直近30分", "直近3時間"].entries()) {
-    const values = data.windows[index];
-    rows.push([label, `採用 ${amount(values.adopted_regular)}（マージ用AWIを含めると ${amount(values.adopted)}）、統合済み（観測待ち） ${amount(values.observation)}、` +
-      `新規 ${amount(values.added)}、交代 ${amount(values.rotations)}`]);
-  }
-  rows.push(
-    ["マージ用AWI", data.merge ? `ready ${amount(data.merge.ready)}、保留 ${amount(data.merge.hold)}、処理中 ${amount(data.merge.processing)}` : UNKNOWN],
-    ["レーンを増やさない理由", reason ?
-      `${reason.text}（${formatDisplayTime(reason.at * 1000)}、${reason.current == null ? UNKNOWN : reason.current ? "現在のレーン構成" : "古い記録"}）` : data.judgment_known ? "記録なし" : UNKNOWN],
-    ["検証枠の待ち", data.pressure ? `${data.pressure[1]}件（${data.pressure[0]}枠、最長 ${Math.round(data.pressure[2])}秒）` : UNKNOWN],
-    ["CPUの1分load", data.load ? `${data.load[0].toFixed(2)}（${data.load[1]}コア）` : UNKNOWN],
-  );
+  appendUsage(rows, data);
+  diagnostics.replaceChildren(...statusPairs(rows));
+}
+
+function appendUsage(rows, data) {
   for (const [engine, guard] of Object.entries(data.usage)) {
     const protection = guard == null ? UNKNOWN : guard === false ? "保護による停止なし" : `停止：${guard}`;
     rows.push([`${engine}のサブスクリプション`, protection]);
@@ -134,7 +168,76 @@ function displayStatus(data) {
   for (const [stage, candidates] of Object.entries(data.alternatives)) {
     rows.push([`${stage}の起動候補（観測範囲）`, candidates == null ? UNKNOWN : candidates.join("、") || "なし"]);
   }
-  statusValues.replaceChildren(...statusPairs(rows));
+}
+
+let reportHost = null;
+let reportRequest = null;
+let reports = [];
+let logTop = 0;
+let overviewTop = 0;
+
+function showLog(log) {
+  if (log === !transcript.hidden) return;
+  if (log) overviewTop = scroller.scrollTop;
+  else logTop = scroller.scrollTop;
+  overview.hidden = log;
+  transcript.hidden = !log;
+  overviewButton.setAttribute("aria-pressed", String(!log));
+  logButton.setAttribute("aria-pressed", String(log));
+  scroller.scrollTop = log ? logTop : overviewTop;
+  if (log && followingTail) followTail();
+  if (log) loadOlderNearTop();
+}
+overviewButton.addEventListener("click", () => showLog(false));
+logButton.addEventListener("click", () => showLog(true));
+
+function renderReport() {
+  // pyfltr: allow-comment serveが生HTMLを無効にして整形した本文だけを使う。
+  reportBody.innerHTML = reports[historySelect.selectedIndex]?.html ?? "";
+}
+historySelect.addEventListener("change", renderReport);
+
+function reportUnavailable() {
+  reportState.hidden = false;
+  reportState.textContent = reports.length ? "最新の報告を取得できません。前回取得した内容です。" : "報告を取得できません。";
+}
+
+async function refreshReports(host) {
+  if (reportHost !== host) {
+    reportRequest?.abort();
+    reportHost = host;
+    reports = [];
+    historySelect.replaceChildren();
+    historySelect.hidden = true;
+    reportBody.replaceChildren();
+    reportState.hidden = false;
+    reportState.textContent = "取得中…";
+  } else if (reportRequest && !reportRequest.signal.aborted) return;
+  const request = new AbortController();
+  reportRequest = request;
+  try {
+    const response = await recoverRead(SCREEN, `${BASE_PATH}/api/process-loop/reports`, {signal: request.signal});
+    const data = await response.json();
+    if (request.signal.aborted) return;
+    if (!response.ok || (data.host ?? "") !== host || !Array.isArray(data.reports)) {
+      reportUnavailable();
+      return;
+    }
+    reportState.hidden = data.reports.length > 0;
+    reportState.textContent = reportState.hidden ? "" : "まだ報告はありません。";
+    if (JSON.stringify(reports) === JSON.stringify(data.reports)) return;
+    const selected = historySelect.selectedIndex > 0 ? historySelect.value : null;
+    reports = data.reports;
+    historySelect.hidden = !reports.length;
+    historySelect.replaceChildren(...reports.map((row, index) =>
+      new Option(`${index ? "過去" : "最新"}　${formatDisplayTime(row.at * 1000)}`, `${row.session}:${row.at}`)));
+    if (selected && [...historySelect.options].some(option => option.value === selected)) historySelect.value = selected;
+    renderReport();
+  } catch {
+    if (!request.signal.aborted) reportUnavailable();
+  } finally {
+    if (reportRequest === request) reportRequest = null;
+  }
 }
 
 async function refreshStatus() {
@@ -152,11 +255,14 @@ async function refreshStatus() {
     const host = data.host ?? "";
     const previous = wantedHost;
     wantedHost = host;
-    if (previous !== null && previous !== host && shownHost !== host) switchHost(host);
+    if (shownHost !== host && (shownHost !== null || (previous !== null && previous !== host))) switchHost(host);
+    void refreshReports(host);
     recordUpdateSuccess(SCREEN, "status");
   } catch (error) {
     // pyfltr: allow-comment 状況欄のホストが分からない間は、古いホストに合わせず、サーバーが選んだホストの発話を採る。
     wantedHost = null;
+    reportRequest?.abort();
+    reportUnavailable();
     if (shownHost === null && !loading) void loadLatest();
     setDisplayedReadError(SCREEN, "status", error.message, refreshStatus);
   } finally {
@@ -223,6 +329,8 @@ function showPage(page) {
 // pyfltr: allow-comment 旧ホストの発話を新しいホストのものと読めないよう、読み直しの間は旧ホストの発話を外して読み込み中と示す。
 function showSwitching(host) {
   shownHost = null;
+  followingTail = true;
+  logTop = 0;
   before = null;
   newest = null;
   const notice = document.createElement("p");
@@ -307,6 +415,7 @@ async function loadOlder() {
     return;
   }
   // 足した分だけ下へずらし、読んでいる発話を画面の同じ位置に保つ。  // pyfltr: allow-comment
+  if (transcript.hidden) return;
   const height = scroller.scrollHeight;
   transcript.prepend(renderEvents(page.events));
   scroller.scrollTop += scroller.scrollHeight - height;
@@ -343,6 +452,7 @@ async function refresh() {
     if (!fresh.length) return;
     // 空の表示から初めて発話が届いた時と、前回から読み足しの件数を超えて増えた時は、  // pyfltr: allow-comment
     // 初回と同じく最新のページから読み直し、古い側を読む位置を保存する。  // pyfltr: allow-comment
+    if (newest && fresh.length === page.events.length && page.before && !followingTail) return;
     if (!newest || (fresh.length === page.events.length && page.before)) {
       void loadLatest();
       return;
@@ -360,6 +470,7 @@ async function refresh() {
 }
 
 function followTail() {
+  if (transcript.hidden) return;
   scroller.scrollTop = scroller.scrollHeight;
   lastScrollTop = scroller.scrollTop;
   followingTail = true;
@@ -367,13 +478,14 @@ function followTail() {
 
 // 欄の高さの変化はscrollTopを変えないため、末尾に届いた時と上へ戻した時だけ追従を切り替える。  // pyfltr: allow-comment
 function trackTail() {
+  if (transcript.hidden) return;
   if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= FOLLOW_TAIL_PX) followingTail = true;
   else if (scroller.scrollTop < lastScrollTop) followingTail = false;
   lastScrollTop = scroller.scrollTop;
 }
 
 function loadOlderNearTop() {
-  if (loading || !before || document.body.dataset.screen !== SCREEN) return;
+  if (transcript.hidden || loading || !before || document.body.dataset.screen !== SCREEN) return;
   if (scroller.scrollTop <= LOAD_AHEAD_PX) void loadOlder();
 }
 
@@ -381,6 +493,7 @@ scroller.addEventListener("scroll", trackTail, {passive: true});
 scroller.addEventListener("scroll", loadOlderNearTop, {passive: true});
 // 状況欄が後から伸びて発話の欄が縮んだ時なども、追従中なら最新の発話を画面の最下部に保つ。  // pyfltr: allow-comment
 const tailKeeper = new ResizeObserver(() => {
+  if (scroller.clientHeight) statusSummary.parentElement.style.setProperty("--loop-space", `${scroller.clientHeight}px`);
   if (followingTail && document.body.dataset.screen === SCREEN) followTail();
 });
 tailKeeper.observe(scroller);

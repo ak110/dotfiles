@@ -2,11 +2,12 @@
 
 import base64
 import json
+import os
 import pathlib
 
 import pytest
 
-from agent_toolkit._atk.serve import sessions, sessions_models
+from agent_toolkit._atk.serve import sessions, sessions_local, sessions_models
 from agent_toolkit._testing.serve_sessions_support import _claude_record, _codex_record, _context, _runner_returning, _write
 
 
@@ -410,3 +411,49 @@ def test_runtime_outputs_and_codex_notifications_are_injected(tmp_path: pathlib.
 
     assert [event["kind"] for event in claude_events] == ["user", "injected"]
     assert [event["kind"] for event in codex_events] == ["injected", "injected", "injected", "user"]
+
+
+@pytest.mark.parametrize("engine", ["claude", "codex"])
+def test_local_detail_reuses_parse_only_for_the_same_record_version(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str
+) -> None:
+    """同じ版の再表示は解析を再利用する。 pyfltr: allow-comment
+
+    追記・直近の同じ大きさの上書き・読み取り権の喪失・削除では最新の状態を返す。
+    """
+    path = _claude_record(tmp_path) if engine == "claude" else _codex_record(tmp_path)
+    context = _context(tmp_path)
+    parses = []
+    original_build = sessions_local.build_detail
+    monkeypatch.setattr(sessions_local, "build_detail", lambda *a, **k: parses.append(1) or original_build(*a, **k))
+
+    first = sessions.read_local_detail(context, engine, str(path))
+    st = path.stat()
+    original = path.read_bytes()
+    replaced = original.replace("やあ".encode(), "おい".encode())
+    assert len(replaced) == len(original)
+    path.write_bytes(replaced)
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert "おい" in [event["text"] for event in sessions.read_local_detail(context, engine, str(path))["events"]]
+    assert len(parses) == 2
+
+    path.write_bytes(original)
+    assert sessions.read_local_detail(context, engine, str(path)) == first
+    assert sessions.read_local_detail(context, engine, str(path)) == first
+    assert len(parses) == 3
+
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write('{"broken\n')
+    assert sessions.read_local_detail(context, engine, str(path))["broken_lines"] == 1
+
+    def deny_read(_path: pathlib.Path) -> tuple[bytes, int]:
+        raise PermissionError
+
+    with monkeypatch.context() as denied:
+        denied.setattr(sessions_local, "read_record_tail", deny_read)
+        with pytest.raises(PermissionError):
+            sessions.read_local_detail(context, engine, str(path))
+
+    path.unlink()
+    with pytest.raises(sessions.SessionNotFoundError):
+        sessions.read_local_detail(context, engine, str(path))

@@ -11,7 +11,7 @@ lazy from agent_toolkit._atk.wi import layout, uwi_scan
 lazy from agent_toolkit._atk.wi.constants import WI_PROCESSABLE_STATES
 lazy from agent_toolkit._atk.wi.frontmatter import parse_frontmatter
 lazy from agent_toolkit._common import delegated_session as _delegated_session
-lazy from agent_toolkit._common import session_state
+lazy from agent_toolkit._common import session_state, skill_modes
 lazy from agent_toolkit._hooks import agent_id, agents_server_observations
 lazy from agent_toolkit._hooks.termination_evidence_state import (
     _compact,
@@ -60,6 +60,12 @@ def record_decision(document: dict[str, Any]) -> str:
         raise ValueError("現在の会話のsession_idを指定する")
     if not isinstance(document.get("reason"), str) or not document["reason"].strip():
         raise ValueError("判断の理由を指定する")
+    entry = document.get("entry")
+    if entry is not None:
+        if action != "start" or not isinstance(entry, str) or entry not in (*skill_modes.DIALOGUE_WORKS, "answer"):
+            raise ValueError("目的から選んだ対話の作業かanswerをstartで指定する")
+        if _delegated_session.current_conversation_session_id(os.environ) != session_id:
+            raise ValueError("作業の選択は現在の対話で記録する")
     selected = ""
 
     def update(state: dict[str, Any]) -> dict[str, Any]:
@@ -141,7 +147,14 @@ def record_decision(document: dict[str, Any]) -> str:
             }
             work["input_at_last_call"] = data.get("last_human_input", data.get("last_input"))
         elif action == "start":
+            if entry is not None and document["input_id"] != data.get("last_human_input"):
+                raise ValueError("独立した依頼の選択には直近の人間入力を指定する")
             selected, work = _new_work(data, document["input_id"])
+            if entry is not None:
+                if "entry" in work:
+                    raise ValueError("名指しされた作業の入力は目的による選択へ置き換えない")
+                work["entry"] = entry
+                work["entry_source"] = "purpose"
         else:
             selected = document.get("work_id", "")
             work = data["works"].get(selected)

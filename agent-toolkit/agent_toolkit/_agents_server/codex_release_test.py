@@ -37,6 +37,7 @@ pytestmark = [pytest.mark.usefixtures("codex_stable_plugin_roots"), pytest.mark.
     4.0,
     reason=("実App Server/MCPの停止とregistryの整合を実プロセスで確認する。所有thread合計CPUのLinux観測最大1.960秒。"),
 )
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_stop_terminates_owned_app_server_and_mcp(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -71,6 +72,7 @@ async def test_stop_terminates_owned_app_server_and_mcp(
     1.5,
     reason=("実App Server/MCPの停止とregistryの整合を実プロセスで確認する。所有thread合計CPUのLinux観測最大0.832秒。"),
 )
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_release_keeps_other_session_and_resumes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, _backend, fake):
         stopped_id = (await manager.start("plan", "破棄する担当", str(tmp_path)))["session_id"]
@@ -106,6 +108,7 @@ async def test_release_keeps_other_session_and_resumes(tmp_path: pathlib.Path, m
     1.5,
     reason="期限失効・候補放棄・closeで実App Server/MCPの所属停止を観測する3境界。候補放棄の所有CPU実測0.406秒。",
 )
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_other_release_paths_terminate_owned_resources(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
@@ -149,6 +152,7 @@ async def test_other_release_paths_terminate_owned_resources(
         "単一sessionの実停止境界を残す（所有thread合計CPUはLinuxで1.399秒、CI旧原計測0.585秒）。"
     ),
 )
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_unresolved_generation_stop_is_retried_instead_of_reported_released(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -250,6 +254,7 @@ async def test_unresolved_generation_stop_is_retried_instead_of_reported_release
     4.0,
     reason=("実App Server/MCPの停止とregistryの整合を実プロセスで確認する。所有thread合計CPUのLinux観測最大2.006秒。"),
 )
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_release_failure_is_retryable(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """子孫を回収できないstopは再試行の方法とともに失敗し、解放済みと記録せず、再発行で回収を完了する。"""
     async with _fake_app_server_manager(tmp_path, monkeypatch) as (manager, _backend, fake):

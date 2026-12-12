@@ -7,7 +7,7 @@ import subprocess
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from agent_toolkit._atk.loop import periodic
+from agent_toolkit._atk.loop import periodic, supervisor_payg
 from agent_toolkit._atk.loop.supervisor_records import (
     AUDIT_DIRECTORY,
     AUDIT_INTERVAL_SECONDS,
@@ -27,6 +27,11 @@ from agent_toolkit._common.atomic_file import atomic_write
 
 AUDIT_QUERY = "audit_query"
 AUDIT_QUERY_LABEL = "監査役の起動照会"
+AUDIT_MODEL_TYPE = "review"
+"""監査役の役割文書（`process-loop-audit.subagent.md`）の`model_type`。従量課金の接続の有無をこの工程で判定する。
+
+pyfltr: allow-comment
+"""
 
 
 class Audits(FailureStreaks):
@@ -110,7 +115,9 @@ class Audits(FailureStreaks):
             self._save()
         key = f"audit:{st.audit_attempt}"
         try:
-            launch = self.ops.start(key, self._audit_arguments())
+            # 引数は受付に記録が無い時だけ送るため、その時点の判定を渡す。  # pyfltr: allow-comment
+            payg = supervisor_payg.usable(st, now, AUDIT_MODEL_TYPE)
+            launch = self.ops.start(key, self._audit_arguments(payg))
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(f"監査役の起動（{key}）を受け付けさせられない: {error}。次の点検で同じ起動を照会し直す", flush=True)
             self._failure_continues(now, AUDIT_QUERY, AUDIT_QUERY_LABEL, type(error).__name__, str(error), show_reason=False)
@@ -155,6 +162,7 @@ class Audits(FailureStreaks):
         kept: dict[str, float] = {}
         for key, since in st.audit_abandoned.items():
             try:
+                # 記録が無い鍵の照会は新しい起動になり、現れた会話は破棄するため従量課金を使わない。  # pyfltr: allow-comment
                 launch = self.ops.start(key, self._audit_arguments())
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 print(f"見限った監査役の起動（{key}）を照会できない: {error}。次の点検で照会し直す", flush=True)
@@ -172,11 +180,12 @@ class Audits(FailureStreaks):
         st.audit_abandoned = kept
         self._save()
 
-    def _audit_arguments(self) -> dict[str, Any]:
+    def _audit_arguments(self, payg: list[str] | None = None) -> dict[str, Any]:
+        """監査役の起動引数。`payg`は利用上限で外れ、従量課金の接続だけを試すengine。  pyfltr: allow-comment"""
         directory = self.directory / AUDIT_DIRECTORY
         directory.mkdir(exist_ok=True)
         last = directory / AUDIT_LAST
-        return {
+        arguments: dict[str, Any] = {
             "cwd": str(directory),
             "mode": "task",
             "subagent_md_path": AUDIT_ROLE,
@@ -187,6 +196,9 @@ class Audits(FailureStreaks):
                 "前回の監査結果": str(last) if last.is_file() else "なし",
             },
         }
+        if payg:
+            arguments["payg_only_engines"] = payg
+        return arguments
 
     def _receive_audit(self, seq: int, row: Mapping[str, Any]) -> None:
         """監査役の返却を次の監査役へ残し、伝言があればオーケストレーターへ渡す項目にする。  pyfltr: allow-comment
