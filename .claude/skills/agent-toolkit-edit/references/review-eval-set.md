@@ -26,12 +26,12 @@
 同じモデルと実行条件で各IDを1回ずつ、次の順で試す。
 
 1. `uv run --frozen python scripts/review_eval.py prepare --case <ID> --out <managed-tempの絶対パス>` の出力を保存する。
-   `start` だけを起動に使い、起動側は候補の `agent-toolkit/skills/delegate/roles/wi-draft-review.parent.md` に従う。
+   `start` だけを起動に使い、起動側は候補の `agent-toolkit/skills/delegate/roles/wi-draft-review.parent.md` の起動・配送形式だけを使う。
    担当側の `agent-toolkit/skills/delegate/roles/wi-draft-review.subagent.md`、検収基準の `agent-toolkit/skills/review-wi-draft/SKILL.md`、起動と継続の入力配送に使った実装の版を、セッションの配送本文と読込記録に照らして残す。
    役割名は稼働版を指す。
    担当側だけを候補の絶対パスに替えた場合など、旧版との混在や版の未確認は候補全体の結果に含めない。
 2. 再判定の5件では初回の方針レビューの返却原文を保存し、`previous` の見本と指摘の数・順番・検収内容を比べる。
-   一致した場合だけ、同じ担当の `session_id` を `send_message` の出力値に加えて継続する。
+   一致した場合だけ、生成済みの回答の欠落や取り違えを補わず、同じ担当の `session_id` を `send_message` の出力値に加えて継続する。
    前回返却はセッション内の原文を使う。
    見本を送ったり、`指摘の扱い` を初回入力に混ぜたりしない。
    前提が違う場合や配送前に拒否された場合は再判定を未評価と記録し、`cleanup` で回収する。
