@@ -119,7 +119,7 @@ def test_unseparated_claude_keeps_only_its_former_contribution(
 
 @pytest.mark.parametrize("swap_locations", [False, True])
 @pytest.mark.parametrize(
-    ("copies", "expected"), [("prefix", 1), ("distinct_tails", 1), ("distinct_charges", 2), ("same_stamp", 2)]
+    ("copies", "expected"), [("prefix", 1.5), ("distinct_tails", 1.5), ("distinct_charges", 3), ("same_stamp", 3)]
 )
 def test_codex_weekly_charges_do_not_depend_on_how_rollouts_are_copied(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, swap_locations: bool, copies: str, expected: float
@@ -168,9 +168,9 @@ def test_codex_weekly_charges_do_not_depend_on_how_rollouts_are_copied(
         path.parent.mkdir(parents=True)
         path.write_text("\n".join(map(json.dumps, content)), encoding="utf-8")
         os.utime(path, (before.timestamp(), before.timestamp()))
-    status = payg_budget.check_payg_budget("codex", "1.5", now=now, codex_payg_provider="test")
+    status = payg_budget.check_payg_budget("codex", "2.25", now=now, codex_payg_provider="test")
     assert status.used_usd == expected
-    assert status.allowed is (expected < 1.5)
+    assert status.allowed is (expected < 2.25)
 
 
 @pytest.mark.parametrize("reverse_registry", [False, True])
@@ -275,7 +275,7 @@ def test_codex_legacy_and_weekly_union_counts_only_recorded_charges(
         return payg_budget.weekly_payg_spend_usd("codex", now=now, state_root=state, codex_payg_provider="test")
 
     old = session_cost_records.estimate_detail_cost("codex", active, legacy_rows, include_descendants=False)
-    assert old["known_usd"] == (4 if already_charged else 3)
+    assert old["known_usd"] == (6 if already_charged else 4.5)
     path_source = payg_budget.session_record_paths.payg_record_paths
     paths = sorted(path_source("codex", codex_home=codex))
     for direction in (paths, paths[::-1]):
@@ -284,8 +284,8 @@ def test_codex_legacy_and_weekly_union_counts_only_recorded_charges(
             "payg_record_paths",
             lambda *args, direction=direction, **kwargs: direction,
         )
-        assert total() == 4
-    assert not payg_budget.check_payg_budget("codex", "4", now=now, codex_payg_provider="test").allowed
+        assert total() == 6
+    assert not payg_budget.check_payg_budget("codex", "6", now=now, codex_payg_provider="test").allowed
 
 
 @pytest.mark.parametrize("same_response", [False, True])
