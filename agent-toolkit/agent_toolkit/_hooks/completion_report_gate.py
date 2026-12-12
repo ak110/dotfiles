@@ -9,10 +9,10 @@ import os
 import re
 
 from agent_toolkit._common.markdown_headings import without_literal_blocks
-from agent_toolkit._common.send_to_user import COMPLETION_ENDING, is_completion
+from agent_toolkit._common.send_to_user import COMPLETION_ENDING, is_completion, requests_decision
 from agent_toolkit._hooks.agent_id import is_main_agent_context, resolve_hook_agent_id
 from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
-from agent_toolkit._hooks.notice import NoticeText, formatter
+from agent_toolkit._hooks.notice import NoticeText, block_formatter, formatter
 from agent_toolkit._hooks.stop_session import append_stop_log, parse_stop_session
 lazy from agent_toolkit._atk.completion_correction import unresolved_corrections as read_unresolved_corrections
 lazy from agent_toolkit._common import session_state
@@ -144,6 +144,8 @@ def evaluate(payload_text: str, *, entries: list[dict] | None = None) -> tuple[s
     result, issue = _issue(payload, session_id, text if isinstance(text, str) else "", sending=False, entries=entries)
     if issue:
         return progress.continuation(payload, result, issue, subject=str(result.get("checks", "")))
+    if payload.get("stop_hook_active") is not True and isinstance(text, str) and requests_decision(text):
+        return "block", block_formatter("completion_report_gate")(notice_text.DECISION_REQUEST)
     if is_codex_payload(payload) or not isinstance(text, str) or not is_completion(text, None):
         return "approve", ""
 
