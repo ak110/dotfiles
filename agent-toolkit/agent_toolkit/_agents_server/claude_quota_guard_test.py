@@ -371,7 +371,6 @@ async def test_two_pass_payg_fallback_order(tmp_path, monkeypatch: pytest.Monkey
             await manager.start("execute", "作業", str(tmp_path))
 
     atk_config.save_mutable_settings({"claude_payg_weekly_budget_usd": "50"})
-    limit_policies.use(monkeypatch, "claude", wait="five-hour")
     monkeypatch.setattr(
         atk_config,
         "parse_unresolved_model_candidates",
@@ -400,9 +399,8 @@ async def test_two_pass_payg_fallback_order(tmp_path, monkeypatch: pytest.Monkey
     )
     session.usage_limit = claude_usage_limit.UsageLimitState("rejected", "seven_day", now + 86400)
     res: dict[str, object] = {"status": "failed", "error": {"apiErrorStatus": 429}, "agent_message": ""}
-    assert resume_waits.begin_usage_limit_wait(session, res) is False
-    assert "handoff_from" in str(res["error"])
-    assert session.claude_connection == "subscription"
+    assert resume_waits.begin_usage_limit_wait(session, res)
+    assert session.claude_connection == "payg"
 
     usage_refresh.record_codex(
         {
@@ -433,18 +431,18 @@ async def test_two_pass_payg_fallback_order(tmp_path, monkeypatch: pytest.Monkey
 
 @pytest.mark.parametrize("model_type", ["orchestrate", "execute"])
 @pytest.mark.parametrize(
-    ("observed_age", "reset_credits", "limit_type", "switched"),
+    ("observed_age", "reset_credits", "limit_type"),
     [
-        (0, 0, "seven_day", True),
-        (0, 1, "seven_day", False),
-        (86400, 0, "seven_day", False),
-        (0, 0, "five_hour", None),
+        (0, 0, "seven_day"),
+        (0, 1, "seven_day"),
+        (86400, 0, "seven_day"),
+        (0, 0, "five_hour"),
     ],
-    ids=["codex-limited", "codex-resettable", "codex-observation-stale", "claude-five-hour-waits"],
+    ids=["codex-limited", "codex-resettable", "codex-observation-stale", "claude-five-hour"],
 )
 @pytest.mark.asyncio
-async def test_claude_weekly_limit_moves_to_payg_when_codex_is_limited(
-    tmp_path, monkeypatch: pytest.MonkeyPatch, model_type, observed_age, reset_credits, limit_type, switched
+async def test_claude_limit_uses_allowed_payg_regardless_of_codex(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, model_type, observed_age, reset_credits, limit_type
 ) -> None:
     """2026-12-10、取り置きが無効だと残量0%のCodexを起動できる候補に数え、従量課金へ移らずに終わった。  pyfltr: allow-comment"""
     from agent_toolkit._agents_server import resume_waits, state
@@ -467,7 +465,6 @@ async def test_claude_weekly_limit_moves_to_payg_when_codex_is_limited(
     monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
     monkeypatch.setenv(atk_config_settings.config_env_name("codex_auto_reset"), "true")
     limit_policies.use(monkeypatch, "codex", wait="five-hour", reserve_percent=None)
-    limit_policies.use(monkeypatch, "claude", wait="five-hour")
     usage_refresh.record_codex(
         {
             "rateLimits": {
@@ -494,8 +491,7 @@ async def test_claude_weekly_limit_moves_to_payg_when_codex_is_limited(
 
     held = resume_waits.begin_usage_limit_wait(session, result)
 
-    assert held is (switched is not False)
-    assert session.claude_connection == ("payg" if switched else "subscription")
+    assert held and session.claude_connection == "payg"
 
 
 @pytest.mark.parametrize(("reserve", "retired", "stopped"), [(None, False, False), (10, True, True), (10, False, True)])

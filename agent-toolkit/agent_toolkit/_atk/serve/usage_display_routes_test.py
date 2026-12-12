@@ -628,7 +628,7 @@ async def test_limit_policies_replace_the_retired_account_settings(usage_client)
     payload = await (await usage_client.get("/api/usage")).get_json()
     assert [item["key"] for item in payload["account_settings"]["codex"]] == list(config_settings.ACCOUNT_SETTING_KEYS["codex"])
     assert payload["allocation"]["limits"] == [
-        {"engine": "claude", "wait": "five-hour", "reserve_percent": 10, "origin": "initial"},
+        {"engine": "claude", "wait": "always", "reserve_percent": 10, "origin": "initial"},
         {
             "engine": "codex",
             "wait": "five-hour",

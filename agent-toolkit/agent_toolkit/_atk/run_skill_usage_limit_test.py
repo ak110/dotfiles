@@ -12,7 +12,7 @@ import types
 import pytest
 
 from agent_toolkit._atk import claude_connection, orchestrator, run_skill, run_skill_execution, run_skill_state
-from agent_toolkit._common import claude_usage_limit, display_time
+from agent_toolkit._common import claude_usage_limit
 from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.run_skill_support import (
     _engine_env,
@@ -122,7 +122,7 @@ def test_usage_limit_resumes_work_conversation_outside_timeout(
 
 @pytest.mark.parametrize(
     "engine,limit_type,policy",
-    [("claude", "five_hour", "never"), ("claude", "seven_day", "five-hour"), ("codex", "", "never")],
+    [("codex", "", "never")],
 )
 def test_usage_limit_outside_wait_policy_returns_failure(
     engine_env: _Env,
@@ -147,19 +147,17 @@ def test_usage_limit_outside_wait_policy_returns_failure(
     assert not sleeps
 
 
-def test_claude_session_retry_pauses_without_waiting_for_cli_exit(engine_env, monkeypatch, capsys):
+def test_claude_session_retry_waits_without_waiting_for_cli_exit(engine_env, monkeypatch, capsys):
     set_orchestrate_environment(monkeypatch, "claude:test-model/high")
-    limit_policies.use(monkeypatch, "claude", wait="five-hour")
+    sleeps: list[float] = []
+    monkeypatch.setattr(run_skill, "time", types.SimpleNamespace(time=time.time, monotonic=time.monotonic, sleep=sleeps.append))
     monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")
     monkeypatch.setenv("FAKE_LIMIT_TYPE", "seven_day")
     monkeypatch.setenv("FAKE_USAGE_LIMIT_RETRY", "1")
     code, _out, err = _run(["--target-repo", str(engine_env.repo), "--timeout", "60", "nonwaiting-skill"], capsys)
-    assert code == run_skill.USAGE_LIMIT_PAUSE_EXIT_CODE
-    assert len(_records(engine_env, "session")) == 1
-    reset = display_time.format_display_time(1010.0)
-    assert "seven_day" in err and reset in err and "run-skill --resume" in err
-    log = _log_files(engine_env)[0].read_text(encoding="utf-8")
-    assert reset in log and "run-skill --resume" in log
+    assert code == 0, err
+    assert len(_records(engine_env, "session")) == 2
+    assert sleeps == [claude_usage_limit.RECHECK_SECONDS]
 
 
 def test_alternative_connection_recheck_reports_resumed_after_wait(

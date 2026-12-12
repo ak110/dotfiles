@@ -431,7 +431,7 @@ def codex_auto_reset_enabled_for(identity: str) -> bool:
 
 
 INITIAL_LIMIT_POLICIES = {
-    "claude": usage_allocation.LimitPolicy(engine="claude", wait="five-hour", reserve_percent=10),
+    "claude": usage_allocation.LimitPolicy(engine="claude", wait="always", reserve_percent=10),
     "codex": usage_allocation.LimitPolicy(engine="codex", wait="five-hour", reserve_percent=None),
 }
 """判断がない時の上限の方針。Claudeは手動利用のため週枠を残し、Codexは使い切る。  pyfltr: allow-comment"""

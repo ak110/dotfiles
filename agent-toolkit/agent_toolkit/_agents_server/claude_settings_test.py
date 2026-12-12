@@ -361,7 +361,6 @@ async def test_api_migration_holds_result_until_old_connection_closes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """常駐監視が旧接続の切断を待つ間も、公開waitへ中断前の失敗を渡さない。"""
-    limit_policies.use(monkeypatch, "claude", wait="never")
     configure_claude_payg(monkeypatch, "ANTHROPIC_API_KEY=dummy\n")
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.01)
     disconnecting = asyncio.Event()
@@ -408,7 +407,6 @@ async def test_api_migration_holds_result_until_old_connection_closes(
 
 def _pay_as_you_go_with_clock(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, float]:
     """`pay-as-you-go`の両認証環境と、解除予定時刻の判定が読む差し替え可能な時刻を用意する。"""
-    limit_policies.use(monkeypatch, "claude", wait="never")
     configure_claude_payg(monkeypatch, "ANTHROPIC_AUTH_TOKEN=dummy-secret\n")
     monkeypatch.setattr(server_manager, "START_AVAILABILITY_TIMEOUT", 0.01)
     clock = {"now": 1_000_000.0}

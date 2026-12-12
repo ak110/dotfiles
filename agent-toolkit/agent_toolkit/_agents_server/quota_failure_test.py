@@ -70,13 +70,13 @@ def test_waiting_connection_decides_waiting_until_its_reset(monkeypatch: pytest.
 @pytest.mark.parametrize(
     ("policy", "limit_type", "waits"),
     [
-        ("five-hour", "seven_day", False),
-        ("five-hour", "five_hour", True),
+        ("always", "overage", False),
+        ("always", "five_hour", True),
         ("always", "seven_day", True),
-        ("never", "five_hour", False),
+        ("always", "seven_day_opus", True),
     ],
 )
-def test_connection_wait_is_decided_at_failure_time_with_its_account_setting(
+def test_connection_wait_is_decided_at_failure_time_by_limit_type(
     monkeypatch: pytest.MonkeyPatch, policy: str, limit_type: str, waits: bool
 ) -> None:
     limit_policies.use(monkeypatch, "claude", wait=policy)

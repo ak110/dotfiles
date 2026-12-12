@@ -550,9 +550,9 @@ def _exhaust_codex_weekly_reserve() -> None:
 @pytest.mark.parametrize(
     ("reason", "policy", "budget", "started"),
     [
-        ("429:seven_day", "five-hour", "50", True),
-        ("429:five_hour", "five-hour", "50", True),
-        ("429:seven_day", "never", "0", False),
+        ("429:seven_day", "always", "50", True),
+        ("429:five_hour", "always", "50", True),
+        ("429:seven_day", "always", "0", False),
     ],
 )
 @pytest.mark.asyncio

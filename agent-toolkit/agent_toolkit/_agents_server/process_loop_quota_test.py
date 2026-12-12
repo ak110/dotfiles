@@ -304,7 +304,7 @@ async def test_failed_connection_account_setting_decides_even_if_the_host_accoun
 
     pyfltr: allow-comment
     """
-    error = samples.compound_error(monkeypatch, tmp_path, policy="five-hour")
+    error = samples.compound_error(monkeypatch, tmp_path)
     async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
         _install_started(server)
         supervisor, orchestrator = await _orchestrator_failed(server, ops, tmp_path, error)
@@ -329,7 +329,6 @@ async def test_waiting_limit_with_credit_shortage_waits_without_changing_candida
     """
     resets = int(NOW + 3 * 3600)
     error = samples.waiting_error(monkeypatch, tmp_path, resets_at=resets)
-    limit_policies.use(monkeypatch, "claude", wait="never")
     async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
         _install_started(server)
         supervisor, orchestrator = await _orchestrator_failed(server, ops, tmp_path, error)
@@ -354,9 +353,7 @@ async def test_always_policy_makes_the_server_wait_on_the_same_connection(
     session.availability_checked = True
     session.status = "running"
     session.usage_limit = samples.UsageLimitState("rejected", "seven_day", samples.WEEKLY_RESETS_AT)
-    monkeypatch.setattr(
-        samples.claude_connection, "candidates", lambda *_a, **_k: samples._connections("subscription", "credits")
-    )
+    monkeypatch.setattr(samples.claude_connection, "candidates", lambda *_a, **_k: samples._connections("subscription"))
     weekly = {"message": samples.WEEKLY_LIMIT_MESSAGE, "apiErrorStatus": 429}
     assert samples.resume_waits.begin_usage_limit_wait(session, {"status": "failed", "error": weekly, "agent_message": ""})
     assert session.claude_connection == "subscription", "待つ上限では接続を変えない"

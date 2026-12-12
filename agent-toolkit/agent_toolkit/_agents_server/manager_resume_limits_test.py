@@ -154,7 +154,6 @@ async def test_claude_usage_limit_waits_and_resumes_same_session(
     tmp_path: pathlib.Path,
 ) -> None:
     """起動直後にWeekly limitか5時間の利用上限で拒否されても失敗を公開せず、解除後に同じsessionで続けた結果を返す。"""
-    limit_policies.use(monkeypatch, "claude", wait="five-hour" if limit_type == "five_hour" else "always")
     monkeypatch.setattr(claude_usage_limit, "RECHECK_SECONDS", 0.05)
     streams = [
         _rejected_stream(limit_type, None, before_init=before_init, session_id="claude-limited"),

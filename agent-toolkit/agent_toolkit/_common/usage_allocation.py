@@ -102,7 +102,7 @@ class LimitPolicy(_Record):
     wait: Literal["never", "five-hour", "always"] = pydantic.Field(
         description=(
             "利用上限に達した時に回復を待つ範囲。neverは待たずに別の許可経路へ移るか失敗にし、"
-            "five-hourは5時間枠の上限だけ回復を待ち、alwaysは週次を含むすべての上限で回復を待つ。"
+            "five-hourは5時間枠の上限だけ回復を待ち、Claudeはalwaysだけを許し、週次・5時間の拒否時は別接続がなければ回復を待つ。"
         ),
     )
     reserve_percent: Annotated[int, pydantic.Field(ge=0, le=100)] | None = pydantic.Field(
@@ -113,6 +113,12 @@ class LimitPolicy(_Record):
             "nullは取り置かず枯渇まで使う。Codexの自動リセットを許可したアカウントでは取り置かない。"
         ),
     )
+
+    @pydantic.model_validator(mode="after")
+    def _validate_wait(self) -> LimitPolicy:
+        if self.engine == "claude" and self.wait != "always":
+            raise ValueError("Claudeの週次と5時間の上限にはalwaysを指定する")
+        return self
 
 
 class Decision(_Record):

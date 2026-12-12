@@ -50,17 +50,15 @@ def compound_error(
     monkeypatch: pytest.MonkeyPatch,
     cwd: pathlib.Path,
     *,
-    policy: str = "five-hour",
     subscription_first: bool = True,
 ) -> dict[str, Any]:
     """週次の上限（サブスクリプション）と残高不足（クレジット）が続いた、Claudeの全接続候補の不成立の`error`。
 
     `subscription_first`なら観測どおりサブスクリプションが先に失敗し、429は`connectionFailures`の文字列にだけ残る。
     偽ならクレジットが先に失敗し、429は`cause`に残る。
-    `policy`は期間配分のClaudeの上限の方針（`wait`）で、生成側が失敗の時点で待機を判断する。
+    待機せず終了していた旧版の複合エラーを再現する。
     pyfltr: allow-comment
     """
-    limit_policies.use(monkeypatch, "claude", wait=policy)
     order = ("subscription", "credits") if subscription_first else ("credits", "subscription")
     monkeypatch.setattr(claude_connection, "candidates", lambda *_args, **_kwargs: _connections(*order))
     session = state.SessionState("orchestrator", str(cwd), engine="claude", claude_connection=order[0])
@@ -69,12 +67,12 @@ def compound_error(
     weekly = {"message": WEEKLY_LIMIT_MESSAGE, "apiErrorStatus": 429}
     credit = {"message": CREDIT_SHORTAGE_MESSAGE, "apiErrorStatus": 400}
     first, second = (weekly, credit) if subscription_first else (credit, weekly)
-    assert resume_waits.begin_usage_limit_wait(session, {"status": "failed", "error": first, "agent_message": ""})
-    assert session.claude_connection == order[1]
-    result = {"status": "failed", "error": second, "agent_message": ""}
-    assert not resume_waits.begin_usage_limit_wait(session, result)
-    error = result["error"]
-    assert isinstance(error, dict) and "connectionFailures" in error
+    for kind, failure in zip(order, (first, second), strict=True):
+        session.claude_connection_failures[kind] = str(failure)
+        reason = "usage_limit" if kind == "subscription" else "api_credits"
+        detail = resume_waits._connection_detail(reason, session.usage_limit, failure)
+        session.claude_connection_failure_details[kind] = {**detail, "waits": False}
+    error = {"message": "Claude接続候補が全て不成立", "cause": second, **resume_waits._connection_failure_fields(session)}
     return error
 
 

@@ -11,17 +11,15 @@ from agent_toolkit._testing.config_support import _main
 _KINDS = ("five_hour", "seven_day", None)
 
 
-@pytest.mark.parametrize("engine", ["claude", "codex"])
 @pytest.mark.parametrize(
     "policy,expected",
     [("never", (False, False, False)), ("five-hour", (True, False, False)), ("always", (True, True, True))],
 )
-def test_decided_usage_wait_policy(monkeypatch: pytest.MonkeyPatch, engine, policy, expected):
+def test_decided_usage_wait_policy(monkeypatch: pytest.MonkeyPatch, policy, expected):
+    engine = "codex"
     limit_policies.use(monkeypatch, engine, wait=policy)
     assert tuple(usage_limit_policy.should_wait(engine, kind) for kind in _KINDS) == expected
-    other = "codex" if engine == "claude" else "claude"
-    assert usage_limit_policy.should_wait(other, "five_hour")
-    assert not usage_limit_policy.should_wait(other, "seven_day")
+    assert usage_limit_policy.should_wait("claude", "seven_day")
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex"])
@@ -36,10 +34,28 @@ def test_retired_wait_settings_do_not_change_the_initial_policy(
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps({key: "never", "account_settings": json.dumps({row: {key: "always"}})}), encoding="utf-8")
     monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{key.upper()}", "always")
-    assert tuple(usage_limit_policy.should_wait(engine, kind) for kind in _KINDS) == (True, False, False)
-    assert config.limit_policy(engine).wait == "five-hour"
+    assert tuple(usage_limit_policy.should_wait(engine, kind) for kind in _KINDS) == (True, engine == "claude", False)
+    assert config.limit_policy(engine).wait == ("always" if engine == "claude" else "five-hour")
     before = path.read_bytes()
     assert _main(tmp_path, "config", "set", "--account", "current", key, "always") == 2
     assert _main(tmp_path, "config", "temporary", "set", key, "always") == 2
     capsys.readouterr()
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("wait", ["five-hour", "never"])
+def test_claude_cannot_disable_recovery(wait: str) -> None:
+    from agent_toolkit._common import usage_allocation
+
+    with pytest.raises(ValueError, match="Claude"):
+        usage_allocation.Decision.model_validate_json(
+            json.dumps({"reason": "保留", "next_review_at": 1, "limits": [{"engine": "claude", "wait": wait}]})
+        )
+
+
+def test_claude_wait_is_limited_to_known_windows():
+    assert all(
+        usage_limit_policy.should_wait("claude", kind)
+        for kind in ("five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet")
+    )
+    assert not any(usage_limit_policy.should_wait("claude", kind) for kind in ("overage", "other", None))
