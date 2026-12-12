@@ -37,7 +37,9 @@
   flex: 1 1 auto;
   min-block-size: 0;
   overflow: auto;
+  padding-block-end: var(--operation-notice-clearance, 0px);
   scroll-padding-block-start: calc(var(--control-height) + var(--space-3));
+  scroll-padding-block-end: var(--operation-notice-scroll-padding, 0px);
 }
 #screen-wi :is(.detail-title-row, .dialog-footer) { align-items: center; }
 #screen-wi .wi-page-toolbar { grid-column: 1 / -1; margin: 0; }
