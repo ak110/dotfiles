@@ -87,7 +87,9 @@ _RECHECK = "\0recheck"
 """`atk wi edit --recheck`を期限の編集として同じ経路へ通す内部の値。  pyfltr: allow-comment"""
 
 
-def _apply_cooldown_edit(content: str, value: str, filename: str, reason: str | None = None) -> str:
+def _apply_cooldown_edit(
+    content: str, value: str, filename: str, reason: str | None = None, *, processing: bool = False
+) -> str:
     """冷却期限をAWIのfrontmatterへ設定し、空文字列では種別によらず期限・根拠・再確認の回数を削除する。  pyfltr: allow-comment
 
     期限を適用するのはAWIだけであり、他の種別へ保存すると着手可否判定が不正期限として扱う。
@@ -103,6 +105,8 @@ def _apply_cooldown_edit(content: str, value: str, filename: str, reason: str | 
     data, body = parsed
     if not value:
         _waits.clear_deadline(data)
+        if not is_agent_environment():
+            _waits.reset_deferrals(data)
         return _frontmatter.serialize_frontmatter(data, body)
     entry_type = _constants.normalized_wi_type(data.get("type"))
     if entry_type != WI_TYPE_AWI:
@@ -116,6 +120,8 @@ def _apply_cooldown_edit(content: str, value: str, filename: str, reason: str | 
     if value == _RECHECK:
         _waits.set_recheck(data, body, filename, datetime.datetime.now(datetime.UTC))
     else:
+        if processing:
+            _waits.count_deferral(data, filename)
         _waits.set_known_deadline(
             data,
             _add.normalize_cooldown_until(value),
@@ -298,7 +304,13 @@ def _cmd_edit(
             sys.exit(1)
     if deadline is not None:
         try:
-            edited = _apply_cooldown_edit(edited, deadline, path.name, getattr(args, "cooldown_reason", None))
+            edited = _apply_cooldown_edit(
+                edited,
+                deadline,
+                path.name,
+                getattr(args, "cooldown_reason", None),
+                processing=_wi_entries.entry_state_of(path, original) == _constants.WI_STATE_PROCESSING,
+            )
         except WebInputError as error:
             _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
             sys.exit(1)

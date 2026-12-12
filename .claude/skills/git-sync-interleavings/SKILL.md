@@ -1,5 +1,5 @@
 ---
-verified-digest: 536ba0f2333844ea4a7b939904421a89cebe1a4db1346843b50cb657e9b2e781
+verified-digest: 5b962b7871b4b35d2cb065769022088637345cbe9a1d059b1f919737ea6c1ff9
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -298,3 +298,7 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を4つ（配達の印�
   同日、個別の差し戻しでも返却の記録をprivate-notesのロックの中へ移し、記録のときに履歴を読むようにした。
   commitの単位、`push_pending`、Gitの更新の操作と順序は変えていないため、Linuxで`shared-clone`（17通り）を実行して違反はなく、補助試験と遷移の試験655件の成功を確かめて記録を進めた。
   裏の同期と一括の補助試験も26件成功した。
+- 2026年12月12日、期限付きの差し戻しの上限を確かめてから対象のメタデータを書き出すようにした。
+  同期の排他とcommitの単位は変わらず、網羅検査の主体が呼ばない`transitions.py`の変更である。
+  Linuxで`shared-clone`の17通りに違反はなかった。
+  上限を超えた場合に先の項目も保存しないことは`waits_recheck_test.py`で別に確かめた。
