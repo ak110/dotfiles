@@ -790,3 +790,31 @@ async def test_start_marks_exhaustion_by_quota_only(monkeypatch, tmp_path, codex
     assert isinstance(raised.value, session_errors.CandidatesQuotaExhausted) is quota_only
     expected = "quota_exhausted" if quota_only else "unexpected_error"
     assert mcp_transport._exception_result("start", raised.value) == expected
+
+
+@pytest.mark.asyncio
+async def test_codex_primary_still_prefers_claude_for_process_loop(monkeypatch, tmp_path):
+    value = config_settings.engine_order_models("codex-primary")["orchestrate_model"]
+    assert value.startswith("codex:")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL", value)
+    async with _manager_with_fake("codex") as (manager, backend):
+        _install_backend(manager, "claude", FakeBackend(manager.sessions, "claude"))
+        start = await manager.start("orchestrate", "進行", str(tmp_path))
+        assert start["engine"] == start["launch_preference"]["preferred"]["engine"] == "claude"
+        assert not backend.start_calls
+        assert _atk_config.resolve_mutable_setting("orchestrate_model") == value
+
+
+@pytest.mark.asyncio
+async def test_only_implicit_orchestration_moves_codex_models_last(monkeypatch):
+    value = "codex:astra/high,agy:gemini-4-neon/medium,codex:sol/high,claude:opus/medium"
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL", value)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", value)
+    async with _manager_with_fake("codex") as (manager, _):
+        for role in ("orchestrate", "execute", value):
+            candidates, _, preferred = await manager._resolve_start_candidates(role, launch_kind="delegate")
+            expected = ["gpt-6-astra", "gemini-4-neon", "gpt-6-sol", "opus"]
+            if role == "orchestrate":
+                expected = ["gemini-4-neon", "opus", "gpt-6-astra", "gpt-6-sol"]
+            assert [candidate[1] for candidate in candidates] == expected
+            assert preferred == candidates[0]

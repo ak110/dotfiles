@@ -819,3 +819,36 @@ async def test_missing_session_cwd_is_reported_for_send_message_and_handoff_uses
         successor = manager.sessions[response["session_id"]]
         assert response["cwd"] == successor.cwd == str(new)
         assert "起動の全要件" in successor.prompt and "確定済み成果と残工程" in successor.prompt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("recovery", ["claude", "agy", "excluded", "none"])
+async def test_orchestrator_returns_from_codex_only_after_an_available_response(monkeypatch, tmp_path, recovery):
+    opus = ("claude", "opus", "medium")
+    agy = ("agy", "gemini-4-neon", "medium")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL", "claude:opus/medium,codex:sol/high,agy:gemini-4-neon/medium")
+    async with _manager_with_fake("codex") as (manager, _):
+        for engine in ("claude", "agy"):
+            _install_backend(manager, engine, FakeBackend(manager.sessions, engine))
+        excluded = {opus: "unavailable", agy: "unavailable"}
+        start = await manager.start("orchestrate", "進行", str(tmp_path), excluded_candidates=excluded)
+        current = manager.sessions[start["session_id"]]
+        assert current.engine == "codex"
+        _complete(current)
+        if recovery != "none":
+            peer = await manager.start(
+                "orchestrate", "回復", str(tmp_path), excluded_candidates={} if recovery == "claude" else {opus: "unavailable"}
+            )
+            observed = manager.sessions[peer["session_id"]]
+            assert observed.engine == ("claude" if recovery == "claude" else "agy")
+            observed.model_output_observed = True
+            observed.last_model_response_at = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=1)).isoformat()
+            _complete(observed)
+        if recovery in ("agy", "excluded"):
+            recorded = excluded if recovery == "excluded" else {opus: "unavailable"}
+            monkeypatch.setattr(unavailable_candidates, "load_unavailable_candidates", lambda *_args, **_kwargs: recorded)
+        reply = await manager.send_message(current.session_id, "続行")
+        if recovery in ("claude", "agy"):
+            assert reply["handoff_reason"] == "preferred_recovered"
+        else:
+            assert reply["delivery"] == "reply_started"
