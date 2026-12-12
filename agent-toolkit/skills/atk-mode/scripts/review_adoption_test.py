@@ -269,7 +269,8 @@ def test_review_adoption_counts_periods_levels_reasons_and_models(dataset, capsy
 
 
 def _codex_review(path: Path, table: str, *, preamble_bytes: int) -> None:
-    """実記録と同じ並び（道具の定義、developerの本文、標識の無い規範の配送、環境の状態、依頼文）のCodexの記録を書く。"""
+    """実記録と同じ並び（ツールの定義、developerの本文、標識の無い規範の配送、環境の状態、依頼文）のCodexの記録を書く。
+    pyfltr: allow-comment"""
     filler = "規" * (preamble_bytes // 3)
     time = "2026-11-03T00:00:00Z"
     write_jsonl(

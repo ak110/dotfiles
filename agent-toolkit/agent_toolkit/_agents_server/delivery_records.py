@@ -142,7 +142,7 @@ class DeliveryRecords:
         except FileNotFoundError:
             return {}
         if not isinstance(value, dict):
-            raise ValueError("配送台帳の書式を解釈できない")
+            raise ValueError("配送管理表の書式を解釈できない")
         return value
 
     def _write(self, session_id: str, marks: dict[str, object]) -> None:

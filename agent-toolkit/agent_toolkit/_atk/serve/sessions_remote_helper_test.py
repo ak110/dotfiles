@@ -317,7 +317,7 @@ async def test_local_and_remote_detail_use_same_family_cost(tmp_path: pathlib.Pa
             },
             {
                 "type": "api-request-blob",
-                "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "launch", "content": "写し"}]},
+                "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "launch", "content": "コピー"}]},
                 "toolUseResult": {"session_id": "not-a-launched-session"},
             },
         ]

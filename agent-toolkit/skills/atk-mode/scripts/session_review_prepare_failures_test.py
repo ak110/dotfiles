@@ -200,10 +200,11 @@ def test_prepare_recomputes_legacy_failure_ledger(tmp_path: pathlib.Path, capsys
 def test_failure_ledger_rejudges_records_with_current_exclusions(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """台帳の記録へ抽出と同じ除外判定を読込時に適用し、現在の判定が除く記録を反復に数えず台帳からも除く。
+    """管理表の記録へ抽出と同じ除外判定を読込時に適用し、現在の判定が除く記録を反復に数えず管理表からも除く。
+    pyfltr: allow-comment
 
-    除外規則を後から広げても、判定の結論だけを保持する台帳では旧規則で記録した失敗が30日の期限まで反復に数えられる。
-    旧規則で記録された状態を、判定に使う欄を持つ記録として台帳へ置いて再現する。
+    除外規則を後から広げても、判定の結論だけを保持する管理表では旧規則で記録した失敗が30日の期限まで反復に数えられる。
+    旧規則で記録された状態を、判定に使う欄を持つ記録として管理表へ置いて再現する。
     """
     no_match = "Exit code 1\n該当0件: 条件に一致するWIは無い"
     excluded_session = tmp_path / "excluded-session.jsonl"

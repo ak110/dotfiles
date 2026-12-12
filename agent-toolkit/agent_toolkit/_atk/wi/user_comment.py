@@ -136,11 +136,11 @@ def quotes_user_comment(text: str, comment: str) -> bool:
 
 
 def split_before_user_comment(text: str) -> tuple[str, str]:
-    """本文を予約見出しの直前までと予約見出し以降へ分けて返す。
+    """本文を予約見出しの直前までと予約見出し以降へ分けて返す。  pyfltr: allow-comment
 
     戻り値はいずれも入力の部分文字列であり、連結すると入力へ復元できる。追記する際はこの戻り値を
     符号化して保存bytesを組み立てるため、改行表現を変えると保存済みの内容が書き換わる。
-    予約見出しの位置は改行をLFへ正規化した写しに対して求め、得た行番号を入力の行へ写して切り出す。
+    予約見出しの位置は改行をLFへ正規化したコピーに対して求め、得た行番号を入力の行へコピーして切り出す。
     呼び出し側は正規化していない原文を渡す。
     """
     prefix, body = _body_parts(text)
@@ -165,10 +165,10 @@ def _validate_comment(text: str) -> str:
 
 
 def update_user_comment(text: str, comment: str) -> str:
-    """予約節を追記または置換し、更新後の全文を返す。空白だけのコメントでは予約節を削除する。
+    """予約節を追記または置換し、更新後の全文を返す。空白だけのコメントでは予約節を削除する。  pyfltr: allow-comment
 
     入力から保持する部分は部分文字列のまま用い、新たに書くコメント節だけをLFで組み立てる。
-    予約見出しの位置は改行をLFへ正規化した写しに対して求める。
+    予約見出しの位置は改行をLFへ正規化したコピーに対して求める。
     予約節がない本文へ空のコメントを渡した場合は、本文を変えずに返す。
     """
     normalized = _validate_comment(comment)

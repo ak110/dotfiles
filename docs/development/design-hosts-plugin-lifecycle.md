@@ -42,7 +42,7 @@ process-loopは統合のたびにpushするため、公開OIDのCIが成功す�
 記録のない配布物（この変更より前に作った配布物）は新旧を比べられないため、追跡先が公開OIDと一致するときだけ作り直し、追跡先が先へ進んでいれば次の検収済み公開まで残す。
 古い版へ戻す害を、反映が1回遅れる害より重く見るためである。
 元commitの取り方には、版の第4成分（commit数）を比べる案もあったが、commit数の大小は祖先関係を表さないため、記録する方式を選んだ。
-chezmoiの設定とrulesは今どおり作業ツリーから写すため、このときはrulesと設定がHEAD、pluginが公開OIDの版になる（素の実行の見送りと同じずれ）。
+chezmoiの設定とrulesは今どおり作業ツリーからコピーするため、このときはrulesと設定がHEAD、pluginが公開OIDの版になる（素の実行の見送りと同じずれ）。
 `atk serve`は作業ツリーのコードで動くため、起動時のコミットが公開OIDの子孫で作業ツリーのHEADと一致するときは、版の確認で「公開OIDを含む」として一致と同じに扱う。
 公開OIDそのもので起動した場合は、その後にHEADが変わっても一致と扱う。
 公開OIDと異なる子孫で起動し、作業ツリーのHEADがさらに進んだ場合は、公開OIDの包含とHEADとの差を別に示す。
@@ -121,7 +121,7 @@ Codex側の外部marketplace登録、外部plugin導入、取得元検証は対�
 Claude Code側も不要な外部`compact-plus@compact-plus`を除去する。
 圧縮後のユーザー発話の復元はagent-toolkit自身のhookが担う。
 post-apply案内とWindowsのjunction除去処理は維持する。
-cache version台帳、POSIXの原本接続、Windowsの原本接続とファイル同期は設けない。
+cache version管理表、POSIXの原本接続、Windowsの原本接続とファイル同期は設けない。
 
 ### Codexの通常整理
 

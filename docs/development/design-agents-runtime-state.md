@@ -50,7 +50,7 @@ Codex backendは起動通知に載せる`SERVER_PLUGIN_ROOT`を`AGENT_TOOLKIT_DE
 hookは通知が示す資料と終了工程の手順書をこのrootから解決する。
 異なる配布物の同名資料を同一視すると、バージョンの混在を見落とすため採らない。
 PostToolUseフックの環境に`CODEX_THREAD_ID`がない場合は、フック入力の検証済み現行session識別子を既存の書き込み主体解決へ補完し、同じ書き込み主体の`wait-targets`へ子sessionの開始とreply再開を登録する。
-フック入力を新しい台帳へ保存する案は、待機CLIとは別に基準となる記録を増やすため採用しない。
+フック入力を新しい管理表へ保存する案は、待機CLIとは別に基準となる記録を増やすため採用しない。
 Codex backendが子のApp Serverへ`AGENT_TOOLKIT_OWNER_SESSION`を渡し、継承した`AGENT_TOOLKIT_DELEGATED_SESSION`を除く扱いと、その理由は`design-hosts-rules-delivery.md`「ルールの配置と配送」にある。
 一方、Codexホストから直接起動したMCPサーバープロセスは、所有session識別子とCodex thread識別子のいずれも持たないため状態ファイルを書かない。
 所有session識別子だけが存在し、書き込み主体を識別できない場合も状態ファイルを書かない。

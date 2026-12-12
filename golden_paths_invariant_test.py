@@ -1,6 +1,6 @@
-"""重要経路の台帳（`scripts/golden_paths.json`）が現在のファイルと試験を指していることを確かめる。  pyfltr: allow-comment
+"""重要経路の一覧（`scripts/golden_paths.json`）が現在のファイルと試験を指していることを確かめる。  pyfltr: allow-comment
 
-台帳の手順と項目は`agent-basics:lock-golden-paths`に従う。経路の試験の選定と実行の確認は`scripts/golden_paths.py`が持つ。
+一覧の手順と項目は`agent-basics:lock-golden-paths`に従う。経路の試験の選定と実行の確認は`scripts/golden_paths.py`が持つ。
 """
 
 import ast
@@ -30,14 +30,14 @@ def _tracked() -> list[str]:
 def test_ledger_loads_and_every_path_has_the_required_items(ledger: dict) -> None:
     assert golden_paths.load(_ROOT) is not None
     missing = {name: [key for key in _REQUIRED if not entry.get(key)] for name, entry in ledger["paths"].items()}
-    assert not {name: keys for name, keys in missing.items() if keys}, "台帳の経路に必須の項目が無い"
+    assert not {name: keys for name, keys in missing.items() if keys}, "一覧の経路に必須の項目が無い"
 
 
 def test_owner_and_shared_globs_match_tracked_files(ledger: dict, tracked: list[str]) -> None:
     globs = [("shared", glob) for glob in ledger.get("shared", [])]
     globs += [(name, glob) for name, entry in ledger["paths"].items() for glob in entry["owners"]]
     stale = [f"{name}: {glob}" for name, glob in globs if not any(golden_paths.matches(path, glob) for path in tracked)]
-    assert not stale, f"どの追跡ファイルにも当たらないglob。ファイルの移動・削除に合わせて台帳を直す: {stale}"
+    assert not stale, f"どの追跡ファイルにも当たらないglob。ファイルの移動・削除に合わせて一覧を直す: {stale}"
 
 
 def test_each_owner_file_belongs_to_one_path_unless_marked_shared(ledger: dict, tracked: list[str]) -> None:
@@ -81,10 +81,10 @@ def test_test_specs_point_to_existing_tests(ledger: dict, tracked: list[str]) ->
                 absent.append(f"{name}: {spec}（ファイルが無い）")
             elif rest and not _defined(ast.parse((_ROOT / file_part).read_text(encoding="utf-8")), rest.split("::")):
                 absent.append(f"{name}: {spec}（関数かクラスが無い）")
-    assert not absent, f"台帳の試験の指定が実在しない。試験の改名・移動に合わせて台帳の`tests`を直す: {absent}"
+    assert not absent, f"一覧の試験の指定が実在しない。試験の改名・移動に合わせて一覧の`tests`を直す: {absent}"
 
 
 def test_formal_verification_skills_exist(ledger: dict) -> None:
     skills = [(name, skill) for name, entry in ledger["paths"].items() for skill in entry.get("formal_verification", [])]
     absent = [f"{name}: {skill}" for name, skill in skills if not (_ROOT / ".claude" / "skills" / skill / "SKILL.md").is_file()]
-    assert not absent, f"台帳が指す形式検証のスキルが無い: {absent}"
+    assert not absent, f"一覧が指す形式検証のスキルが無い: {absent}"

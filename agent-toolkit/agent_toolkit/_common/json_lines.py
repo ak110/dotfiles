@@ -72,7 +72,7 @@ def split_joined_line(line: bytes) -> tuple[int, dict[str, typing.Any]] | None:
             return None
         if isinstance(tail, dict) and end >= content_end and all(key in tail for key in required_keys):
             byte_start = len(text[:start].encode("utf-8", "surrogateescape"))
-            # 後半はUTF-8として正しい記録に限る。写した不正なバイトを含む後半は記録と扱わない。
+            # pyfltr: allow-comment 後半はUTF-8として正しい記録に限る。コピーした不正なバイトを含む後半は記録と扱わない。
             if _is_json(line[byte_start:]):
                 return None if _is_json(line[:byte_start]) else (byte_start, tail)
         start = text.find('{"', start + 1)

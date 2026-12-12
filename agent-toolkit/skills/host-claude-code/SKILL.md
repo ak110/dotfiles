@@ -31,7 +31,8 @@ Claude Codeで動く担当が共通の手順をこのホストのツールと通
 - プラグインの再読み込みと`agents_server`のMCP再接続は、メインが`apply_runtime_changes`で予約し、ターンを終えて反映の結果を確認する。
   MCPの切断でツールを使えない時や、使用中のプラグインに反映の予約機能がないときは、modの`mcp__agent-toolkit__reconnect_mcp`を使う。
   modのない対話会話では`/mcp`を案内する。
-- Windowsで動くBashツールは引用符付きのheredocや単一引用符の中でも`\\`を`\`へ縮めるため、エスケープを含むコードはWriteでmanaged-tempへ保存して実行する。
+- WindowsのBashではGit Bashの引用規則を使い、PreToolUseでバックスラッシュを一律に二重化しない。
+  エスケープの解釈が曖昧なコードはWriteでmanaged-tempへ保存して実行する。
 - 後にツールを呼ぶ本文は、使える場合は`send_to_user`で送る（送り方と再送はconfirm-with-userが扱う）。
 - hookが入力を書き換えるメインの`send_to_user_preflight`と`body_ref`付きの`send_to_user`は、それぞれ単独の応答で呼び出す（`start`の同じ規則はツール説明にある）。
   他の呼び出しと並べると、Claude Codeのauto modeが同じ応答内の判定を取り消すことがある。

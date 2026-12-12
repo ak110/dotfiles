@@ -21,8 +21,8 @@
 - [docs/development/concepts.md](concepts.md): ユーザーが決めた目的・要件・選好・認可。
   運用と実行環境の決定は分冊[concepts-operations.md](concepts-operations.md)にある
 - 障害と撤去した仕組みの経緯は、是正・撤去のcommit本文に`再発:`・`撤去:`の行で残し、`git log -i -E --grep=<働きを表す語>`で引く。
-  2026年11月22日に障害事例集（`incidents*.md`）と撤去台帳（`removed-mechanisms*.md`）を削除した。
-  本文中の「削除前の障害事例集」「削除前の撤去台帳」は、削除したコミットの親コミット時点の資料を指す。
+  2026年11月22日に障害事例集（`incidents*.md`）と撤去管理表（`removed-mechanisms*.md`）を削除した。
+  本文中の「削除前の障害事例集」「削除前の撤去管理表」は、削除したコミットの親コミット時点の資料を指す。
   そのcommitを`git log -1 --format=%H --diff-filter=D -- docs/development/incidents.md`で得て、`git show <commit>^:docs/development/<ファイル名>`で読む。
   新しい仕組みを加える前に照合する
 
