@@ -185,6 +185,17 @@ async def test_unreachable_host_row_explains_itself_while_other_hosts_save(
     await item.get_by_label("alpha").fill("alpha-new")
     await item.get_by_role("button", name="保存", exact=True).click()
     await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
-    del remotes.failures["offline"]
+
+    async def recover_on_retry(route: playwright.async_api.Route) -> None:
+        assert route.request.method == "POST"
+        del remotes.failures["offline"]
+        await route.continue_()
+
+    await page.route("**/api/settings/refresh?host=offline", recover_on_retry, times=1)
+    await screen_harness.prepare_values()
+    async with page.expect_response("**/api/settings?host=offline&selection=1") as refreshed:
+        await page.evaluate("""document.dispatchEvent(new CustomEvent("atk-observation",
+            {detail: {kind: "settings", host: "offline"}}))""")
+    await (await refreshed.value).finished()
     await failures.locator('[data-failed-host="offline"]').get_by_role("button", name="再取得").click()
     await expect(item.get_by_label("offline")).to_have_value("offline-host")
