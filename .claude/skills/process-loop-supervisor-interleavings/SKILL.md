@@ -1,5 +1,5 @@
 ---
-verified-digest: 9083b098774aed15064a47beb962307567fc4c7c4488e5433b7a1b7606f5173f
+verified-digest: bcbf11645ad28e2c5ab29c586c042c9c1d3b488b51f98d86c26d404be856526a
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -117,6 +117,10 @@ CLIの確定未配送と判定不能を区別できることは `runner_test.py`
 これらの契機は`supervisor_test.py`、自主交代と解放確認を組み合わせた対照は`supervisor_delivery_test.py`が確かめる。
 
 ## 範囲と結果
+
+2026年12月13日、起こしの配送IDに試行識別子を加えた後、Linuxで全範囲を実行した（6件、892秒）。
+性質1〜11に違反はなく、点検回数は下記の解除待ちの変更後と各範囲で一致した。
+試行の照合と台帳の保存失敗はモデルの外で、`supervisor_delivery_test.py`と`process_loop_scope_test.py`が確かめる。
 
 2026年12月13日、解除までの長さで交代を分けた後、Linuxで全範囲を実行した。
 初回の`wide`で性質7の反例が出た。

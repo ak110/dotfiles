@@ -184,7 +184,7 @@ def public_send_message_response(response: Mapping[str, Any], *, recipient: str 
         public["delivery_evidence"] = response["delivery_evidence"]
     next_action = REPLY_NEXT_ACTIONS.get(response["delivery"])
     if (response.get("delivery_evidence") or {}).get("mark") == "not_delivered":
-        next_action = delivery_records.RESEND_ACTION
+        next_action = response["delivery_evidence"].get("next_action", delivery_records.RESEND_ACTION)
     error = response.get("error")
     if (
         response["delivery"] == "reply_failed"

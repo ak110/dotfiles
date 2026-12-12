@@ -670,3 +670,31 @@ def test_unfinished_job_is_delivered_again(tmp_path: pathlib.Path, ops: FakeOps,
     periodic.record(directory, session, [key], at=retry)
     supervisor.step(retry + 1, "gen-1")
     assert len(ops.sent) == 2 and periodic.read(directory)[key] == retry
+
+
+@pytest.mark.parametrize("mark", ["accepted", "not_delivered"])
+def test_restart_ignores_a_receipt_for_another_attempt(tmp_path, ops, monkeypatch, mark):
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.status[orchestrator] = "completed"
+    ops.end("worker-a")
+    ops.replies = ["timeout"]
+    supervisor.step(NOW + 10, "gen-1")
+    dest, ident, _ = ops.wakes[0]
+    receipt = {"mark": mark, "attempt": "unrelated"}
+    server = runner.children.AgentsServer(
+        ensure=lambda _: None, journal=lambda _: [], delivery=lambda *_: receipt, scope=lambda _: "test", backlog=lambda *_: ()
+    )
+    operation = runner.AgentsOperations(tmp_path)
+    operation.supervisor_id = supervisor.supervisor_id
+    monkeypatch.setattr(ops, "wake_status", operation.wake_status)
+    with runner.children.bind_agents_server(server):
+        ops.end("worker-b")
+        ops.status[dest] = "completed"
+        again = _restarted(tmp_path, ops, NOW + 20)
+        assert again.state.held_wake_items() == {"end-1"}
+        assert [_ids(text) for _, text in ops.sent] == [["end-2"]]
+        receipt["attempt"] = ident.rsplit("-", 1)[1]
+        ops.status[dest] = "completed"
+        again.step(NOW + 30, "gen-1")
+        assert not again.state.held_wake_items()
+        assert [_ids(text) for _, text in ops.sent] == ([["end-2"]] if mark == "accepted" else [["end-2"], ["end-1"]])

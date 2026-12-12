@@ -462,14 +462,19 @@ def _periodic_in_flight(done: Mapping[str, float], state: Mapping[str, Any]) -> 
 
 def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None, now: float) -> dict[str, Any]:
     pending = (state or {}).get("pending")
-    pending_count = len(pending) if isinstance(pending, list) else 0
-    pending_times = [
-        stamp
-        for item in (pending if isinstance(pending, list) else ())
-        if isinstance(item, Mapping)
-        and supervisor_records.deliverable(item)
-        and (stamp := _pending_item_timestamp(item)) is not None
+    attempts = (state or {}).get("wake_attempts")
+    held = [
+        {"delivery_id": ident, "session": entry.get("session"), "items": entry["items"], "reason": "受理・未配送の確証待ち"}
+        for ident, entry in (attempts.items() if isinstance(attempts, Mapping) else ())
+        if isinstance(entry, Mapping) and isinstance(entry.get("items"), list)
     ]
+    excluded = {key for row in held for key in row["items"] if isinstance(key, str)}
+    waiting = [
+        item
+        for item in (pending if isinstance(pending, list) else ())
+        if isinstance(item, Mapping) and supervisor_records.deliverable(item) and item.get("id") not in excluded
+    ]
+    pending_times = [stamp for item in waiting if (stamp := _pending_item_timestamp(item)) is not None]
     oldest_pending = max(0, int(now - min(pending_times))) if pending_times else None
     done = periodic.read_observed(directory)
     raw_wake = (state or {}).get("last_wake_at")
@@ -484,7 +489,8 @@ def _supervisor_summary(directory: pathlib.Path, state: Mapping[str, Any] | None
         "supervisor_id": (state or {}).get("supervisor_id"),
         "last_wake_at": last_wake,
         "last_wake_age_seconds": _age_seconds(last_wake, now),
-        "pending_count": pending_count,
+        "pending_count": len(waiting),
+        "held_wakes": held,
         "oldest_pending_age_seconds": oldest_pending,
         # 状態か実施の記録を読めないときは期限超過を判定できずNoneにし、空の配列（超過なし）と区別する。  pyfltr: allow-comment
         "overdue_periodic": None if state is None or done is None else _overdue_periodic(done, state, now),
@@ -621,6 +627,8 @@ def format_text(data: Mapping[str, Any]) -> str:
     pending_text = f"{sup['pending_count']}件"
     if sup["pending_count"] and sup["oldest_pending_age_seconds"] is not None:
         pending_text += f"（最古 {_fmt_age(sup['oldest_pending_age_seconds'])}）"
+    if held := sup.get("held_wakes"):
+        pending_text += f"、受理・未配送の確証待ち {len(held)}配送"
     if sup.get("overdue_periodic") is None:
         pending_text += "、定期の期限超過 未確認（状態か実施の記録を読めない）"
     elif overdue := sup["overdue_periodic"]:
@@ -642,6 +650,11 @@ def format_text(data: Mapping[str, Any]) -> str:
         f"処理量(3時間): 非マージ採用 {w3_nm} / 目標{target}件（全採用 {w3_all}、新規 {w3_add}、交代 {w3_rot}）",
         f"処理量(30分): 非マージ採用 {w30_nm}（全採用 {w30_all}、新規 {w30_add}、交代 {w30_rot}）",
     ]
+    for row in sup.get("held_wakes", []):
+        lines.append(
+            f"配送保留: 宛先 {row['session']} / 配送ID {row['delivery_id']} / 項目 "
+            f"{', '.join(map(str, row['items'])) or '項目なし'}"
+        )
     releases = data.get("next_release")
     if releases is None:
         lines.append("次のリリース: 取得できない")

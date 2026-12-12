@@ -19,6 +19,7 @@ import json
 import pathlib
 import subprocess
 import traceback
+import uuid
 from typing import Any
 
 from agent_toolkit._atk import candidate_exclusions
@@ -879,7 +880,7 @@ class Supervisor(Inbox):
         st = self.state
         now = attempt["at"]
         st.wake_sequence += 1
-        ident = f"{st.supervisor_id}-wake-{st.wake_sequence}"
+        ident = f"{st.supervisor_id}-wake-{st.wake_sequence}-{uuid.uuid4().hex}"
         st.wake_attempts[ident] = attempt
         prior_release_required = st.wake_release_required
         st.wake_release_required = True

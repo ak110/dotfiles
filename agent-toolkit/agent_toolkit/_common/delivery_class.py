@@ -5,6 +5,8 @@ CLIの`atk agents send-message`も同じ本文を出す。拒否を作る箇所�
 pyfltr: allow-comment
 """
 
+import re
+
 from agent_toolkit._common.next_action import ActionableError
 
 PREFIX = "配送区分: "
@@ -23,6 +25,12 @@ UNCONFIRMED_REPLY_NEXT_ACTION = (
 )
 VALUES = frozenset({RESENDABLE, REJECTED, UNDETERMINED})
 _ATTRIBUTE = "delivery_class"
+
+
+def wake_attempt(delivery_id: str) -> str | None:
+    """新しい起こしだけが配送IDに含める、一度の送信に固有の識別子を返す。  pyfltr: allow-comment"""
+    match = re.fullmatch(r".+-wake-[0-9]+-([a-f0-9]{32})", delivery_id)
+    return match[1] if match else None
 
 
 def mark[E: BaseException](error: E, value: str) -> E:

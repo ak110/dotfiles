@@ -327,7 +327,12 @@ class AgentsOperations:
 
     def _wake_mark(self, session_id: str, delivery_id: str) -> str | None:
         receipt = children.agents_server().delivery(self.supervisor_id, session_id, delivery_id)
-        return receipt["mark"] if receipt is not None else None
+        if receipt is None:
+            return None
+        attempt = delivery_class.wake_attempt(delivery_id)
+        if attempt and receipt.get("attempt") != attempt:
+            return "unconfirmed"
+        return receipt["mark"]
 
     def _failed_wake(self, result: subprocess.CompletedProcess[str], session_id: str, delivery_id: str) -> str | None:
         classification = delivery_class.parse(result.stdout + "\n" + result.stderr)
