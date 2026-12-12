@@ -242,7 +242,13 @@ def connections_managed(engine: str) -> bool:
 
 
 def allocated_stage_candidates(stage: str) -> str | None:
-    """保存済みの配分判断が許可の版と一致すれば、その工程の候補を設定値の書式で返す。  pyfltr: allow-comment"""
+    """保存済みの配分判断が許可の版と一致すれば、その工程の候補を設定値の書式で返す。  pyfltr: allow-comment
+
+    ユーザーが一時指定か環境変数でその工程の候補を指定している間は、判断より指定を優先して`None`を返す。
+    """
+    key = f"{stage}_model"
+    if runtime_environment.environment().get(config_settings.config_env_name(key)) or key in temporary_settings():
+        return None
     snapshot = _allocation_snapshot()
     saved = snapshot.last_decision if snapshot else None
     if snapshot is None or saved is None or saved.revisions.permission != snapshot.revisions.permission:

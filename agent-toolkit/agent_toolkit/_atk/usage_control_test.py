@@ -189,6 +189,13 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
         config_resolution.resolve_mutable_setting("review_model")
     )
     assert config.parse_unresolved_model_candidates("codex:explicit/low") == [("codex", "explicit", "low")]
+    monkeypatch.setattr(config_resolution, "temporary_settings", lambda: {"execute_model": "codex:temporary/low"})
+    assert config.parse_unresolved_model_candidates("execute") == [("codex", "temporary", "low")]
+    monkeypatch.setattr(config_resolution, "temporary_settings", dict)
+    monkeypatch.setenv(config._config_env_name("execute_model"), "codex:environment/low")
+    assert config.parse_unresolved_model_candidates("execute") == [("codex", "environment", "low")]
+    monkeypatch.delenv(config._config_env_name("execute_model"))
+    assert config.parse_unresolved_model_candidates("execute") == [("codex", "fixture", "high")]
     _permit(tmp_path, values, credits="false")
     assert config_resolution.connection_order("codex", "delegate") == ("subscription",)
     assert config.parse_unresolved_model_candidates("execute") == [("codex", "fixture", "high")]
