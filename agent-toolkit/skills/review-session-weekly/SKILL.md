@@ -84,7 +84,7 @@ run-skillが起動した担当は再起動せず、個別セッションの範�
 1. `atk run-script research-sources`で未読の変更履歴とX投稿を取得する。
    各`model_sources`は`since`より後を無料で調べる（`agent-basics:fetch-sources`）。
    ただし`atk config repos`で`github.com/ak110/dotfiles`が未登録か`edit=deny`なら、`web:model-reputation`を読まず、指針の更新も報告への記載もしない。
-   それ以外では[モデル使い分け指針](../delegate/references/model-reputation.md)を読み、選べる版の評判を調べる。
+   それ以外では`agent-toolkit:delegate/references/model-reputation.md`（モデル使い分け指針）を読み、選べる版の評判を調べる。
    週次Xの有料送信は[週次専用の承認残額を登録した1ホスト](https://github.com/ak110/dotfiles/blob/develop/docs/guide/claude-code-features.md#週次xの承認残額を登録する)に限り、取得できなければ理由と再開条件を報告する。
 2. 固定の変更履歴（`changelog:*`と`web:antigravity`）は全未読バージョンを読み、`truncated`なら`url`の原本を確認し、公式の詳細履歴へのリンクがあればたどる。
    読めないバージョンは理由を記録する。
@@ -110,9 +110,9 @@ run-skillが起動した担当は再起動せず、個別セッションの範�
      検収済みの範囲と再開条件を返す。
      投入後に中断した回は同じ資料を読み直し、投入済みの主張を重ねない。
 
+   指針更新の処理を終えたら、全バージョンを評価した変更履歴と読了したその他の`model_sources`だけを`atk run-script research-sources -- --mark-read <source>...`へ渡す。
    起動入力の報告先へ`result_uwi`に従い、改善提案があれば`choice`、なければ`post-approval`のUWIを1件保存する。
    指針の更新は選択肢にせず、投入した回だけどちらにも「指針の更新: <投入したAWI名>」の1行を書く。
-   保存後、全バージョンを評価した変更履歴と読了したその他の`model_sources`だけを`atk run-script research-sources -- --mark-read <source>...`へ渡す。
 
 回答済みのUWIを処理する担当がUWI本文に従い、ユーザーの実際の回答で選ばれた提案だけをAWIにする。
 
