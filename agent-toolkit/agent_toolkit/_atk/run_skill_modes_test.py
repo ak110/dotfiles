@@ -13,6 +13,7 @@ from agent_toolkit._atk import run_skill, run_skill_state, weekly_schedule
 from agent_toolkit._atk.wi import frontmatter
 from agent_toolkit._common import session_activity, session_review, skill_modes
 from agent_toolkit._testing.run_skill_support import (
+    _batch_failure,
     _engine_env,
     _records,
     _run,
@@ -65,8 +66,9 @@ def test_batch_uses_existing_runner_and_report_receipt(
     options = ["--target-repo", str(engine_env.repo)]
     if arguments is not None:
         options.extend(["--args", arguments])
+    monkeypatch.setenv("FAKE_WAIT_BATCH_EXECUTOR", "1")
     code, _out, error = _run([*options, skill], capsys)
-    assert code == 0, error
+    assert code == 0, _batch_failure(engine_env, error)
     assert len(_records(engine_env, "session")) == 1
     manifests = list((session_review.directory() / "runs").glob("*.json"))
     records = _records(engine_env, "session")

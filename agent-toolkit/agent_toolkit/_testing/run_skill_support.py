@@ -186,7 +186,9 @@ if not reuse_saved and os.environ.get("FAKE_REPORT_MODE", "saved") != "missing":
     subprocess.run(["git", "-C", str(notes), "add", "."], check=True, stdout=subprocess.DEVNULL)
     subprocess.run(["git", "-C", str(notes), "commit", "-qm", "report"], check=True)
     if os.environ.get("FAKE_REPORT_REMOTE"):
-        pushed = subprocess.run(["git", "-C", str(notes), "push"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        pushed = subprocess.run(["git", "-C", str(notes), "push"], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        if pushed.returncode:
+            print("push", run_id, pushed.returncode, pushed.stderr.decode(errors="replace"), file=sys.stderr)
         if pushed.returncode and not os.environ.get("FAKE_REPORT_PUSH_FAIL"):
             sys.exit(pushed.returncode)
     if os.environ.get("FAKE_REPORT_ANSWER"):
@@ -203,6 +205,12 @@ if os.environ.get("AGENT_TOOLKIT_SESSION_REVIEW_BATCH") and os.environ.get("FAKE
     from agent_toolkit._atk import run_script
     from agent_toolkit._testing.run_skill_support import record_completed_batch_analysis
     manifest = pathlib.Path(os.environ["AGENT_TOOLKIT_SESSION_REVIEW_BATCH"])
+    if os.environ.get("FAKE_WAIT_BATCH_EXECUTOR"):
+        from agent_toolkit._common import session_review
+        with session_review.locked(timeout=30):
+            batch = session_review.read(manifest)
+            assert batch["run_id"] == os.environ["AGENT_TOOLKIT_RUN_SKILL_ID"]
+            assert [entry["pid"] for entry in batch["processes"]] == [os.getpid()]
     if not reuse_saved:
         record_completed_batch_analysis(manifest)
     if limited:
@@ -215,6 +223,7 @@ if os.environ.get("AGENT_TOOLKIT_SESSION_REVIEW_BATCH") and os.environ.get("FAKE
         stop_for_connection_limit()
     finish = run_script.dispatch(Namespace(script_name="session-review-state", script_args=["finish"]))
     if finish:
+        print("finish", os.environ["AGENT_TOOLKIT_RUN_SKILL_ID"], finish, file=sys.stderr)
         sys.exit(finish)
 if os.environ.get("FAKE_SESSION_LIMIT_COUNT"):
     counter = record_dir / "session-count"
@@ -410,6 +419,18 @@ def _records(env: _Env, kind: str) -> list[dict[str, typing.Any]]:
 
 def _log_files(env: _Env) -> list[pathlib.Path]:
     return sorted((env.state / "agent-toolkit" / "run-skill").glob("*.log"))
+
+
+def _batch_failure(env: _Env, error: str) -> str:
+    lines = [error]
+    for child in _records(env, "session"):
+        run_id = child["env"]["AGENT_TOOLKIT_RUN_SKILL_ID"]
+        path = session_review.directory() / "runs" / f"{run_id}.json"
+        steps = session_review.read(path).get("report_steps") if path.exists() else None
+        lines.append(f"{run_id}: 報告確認={steps}")
+    for log in _log_files(env):
+        lines.extend(line for line in log.read_text(encoding="utf-8").splitlines() if "[stderr]" in line)
+    return "\n".join(lines)
 
 
 def _startup_input(record, monkeypatch, capsys, *, source="startup"):
