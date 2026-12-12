@@ -5,6 +5,7 @@
 設定画面の入力と保存はbrowser_settings_layout_test.pyが確かめる。
 """
 
+import asyncio
 import re
 
 import playwright.async_api
@@ -67,10 +68,26 @@ async def test_wi_search_typing_and_sync_keep_controls_in_place(screen_harness: 
             await playwright.async_api.expect(page.locator("#wi-filter-options")).to_be_visible()
         await _assert_typing_keeps_in_place(page.locator("#search-input"), controls, "awi", f"WIの{mode}での検索（幅{width}）")
     before = await element_boxes(controls)
-    async with page.expect_response(lambda response: "/api/sync" in response.url):
-        await page.locator("#refresh-button").click()
-    await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
-    assert_unmoved(before, await element_boxes(controls), context=f"WIの同期（幅{width}）")
+    refresh = page.locator("#refresh-button")
+    # pyfltr: allow-comment 同期の応答を止めて同期中の表示を測り、止めを解いて一覧の読み直しまで終えた後にも測る。
+    release = asyncio.Event()
+
+    async def hold_sync(route: playwright.async_api.Route) -> None:
+        await release.wait()
+        await route.continue_()
+
+    await page.route("**/api/sync", hold_sync)
+    try:
+        await refresh.click()
+        await playwright.async_api.expect(refresh).to_have_attribute("aria-busy", "true")
+        await playwright.async_api.expect(refresh).to_be_focused()
+        assert_unmoved(before, await element_boxes(controls), context=f"WIの同期中（幅{width}）")
+    finally:
+        release.set()
+    await playwright.async_api.expect(refresh).to_have_attribute("aria-busy", "false")
+    await playwright.async_api.expect(refresh).to_be_focused()
+    await page.unroute("**/api/sync", hold_sync)
+    assert_unmoved(before, await element_boxes(controls), context=f"WIの同期の完了後（幅{width}）")
 
 
 @pytest.mark.parametrize("width", _WIDTHS)
