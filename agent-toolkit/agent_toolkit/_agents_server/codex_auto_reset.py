@@ -95,7 +95,7 @@ def _planned(identity: str, selected: codex_weekly.Weekly, credit_id: str | None
 
     saved = usage_control.local_store().snapshot().current
     review = saved.decision.reset_review if saved is not None and saved.decision.next_review_at > time.time() else None
-    # 使用の根拠は利用者の許可で、判断が同じアカウントへ別の計画を示した時だけ止める。  pyfltr: allow-comment
+    # 使用の根拠はユーザーの許可で、判断が同じアカウントへ別の計画を示した時だけ止める。  pyfltr: allow-comment
     if review is None or review.account != identity:
         return True
     if (

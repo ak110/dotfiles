@@ -155,7 +155,7 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
   Claudeは`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`が対象である。
   Codexは`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`が対象である。
   保存済みの値・一時指定・環境変数は読まず、`atk config set`・`atk config temporary set`は終了コード2で拒否する。
-  利用者がこれらを調整する必要はない
+  ユーザーがこれらを調整する必要はない
 
 ### アカウント別の設定と主な設定キー
 

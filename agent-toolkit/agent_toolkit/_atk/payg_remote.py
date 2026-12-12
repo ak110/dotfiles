@@ -20,7 +20,6 @@ from agent_toolkit._atk import config_settings, payg_peers
 from agent_toolkit._common import payg_budget, payg_spending, state_paths, usage_observation
 from agent_toolkit._common import payg_wallet as wallet
 lazy from agent_toolkit._atk import config_resolution
-lazy from agent_toolkit._atk.serve import settings_routes
 
 
 class _Message(pydantic.BaseModel):
@@ -138,6 +137,8 @@ def _call(target: str, message: _Message) -> dict[str, Any]:
     host = _routes(_hosts()).get(target)
     if not host:
         raise ValueError("共有先を照合できない")
+    from agent_toolkit._atk.serve import settings_routes  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
     return settings_routes.wallet_rpc(host, data)
 
 

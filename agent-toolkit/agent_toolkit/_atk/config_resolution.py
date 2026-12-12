@@ -187,7 +187,7 @@ def permitted(
 
 
 def allocation_kinds(engine: str) -> frozenset[str]:
-    """利用者がこのアカウントに許した接続の種類を返す。読めなければ空集合にして閉じる。  pyfltr: allow-comment
+    """ユーザーがこのアカウントに許した接続の種類を返す。読めなければ空集合にして閉じる。  pyfltr: allow-comment
 
     従量課金は週予算（`connection_order`の判定）で決めるため、ここでは常に含める。
     """
