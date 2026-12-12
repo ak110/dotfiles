@@ -284,16 +284,25 @@ class Store:
             if db is None or not 0 <= self._now() - observation.observed_at <= usage_observation.FRESH_SECONDS:
                 return
             db.execute(_TABLE)
-            current = _read(db, self._environment).snapshot
-            retained = []
-            for row in current.observations:
+            state = _read(db, self._environment)
+            current = state.snapshot
+            rows = list(current.observations)
+            changed = True
+            for index, row in enumerate(rows):
                 if (row.engine, row.account) != (observation.engine, observation.account):
-                    retained.append(row)
-                elif row.observed_at >= observation.observed_at:
+                    continue
+                if row.observed_at >= observation.observed_at:
                     return
-            revisions = current.revisions.model_copy(update={"observation": current.revisions.observation + 1})
-            snapshot = current.model_copy(update={"observations": (*retained, observation), "revisions": revisions})
-            _write(db, self._environment, snapshot, None)
+                # 読み直した時刻だけの差で、見直し中の所有や判断を失わない。  pyfltr: allow-comment
+                exclude = {"observed_at": True, "windows": {"__all__": {"observed_at"}}}
+                changed = row.model_dump(exclude=exclude) != observation.model_dump(exclude=exclude)
+                rows[index] = observation
+                break
+            else:
+                rows.append(observation)
+            revisions = current.revisions.model_copy(update={"observation": current.revisions.observation + changed})
+            snapshot = current.model_copy(update={"observations": tuple(rows), "revisions": revisions})
+            _write(db, self._environment, snapshot, None if changed else state.claim)
             # 接続の世代交代と確定を直列化する。外側の自動COMMITまで保留しない。  pyfltr: allow-comment
             with commit_guard() as current_generation:
                 if current_generation:

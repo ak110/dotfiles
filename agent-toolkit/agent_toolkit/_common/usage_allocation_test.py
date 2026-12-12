@@ -6,7 +6,7 @@ import subprocess
 import threading
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -256,3 +256,25 @@ def test_new_tables_share_the_observation_database_without_replacing_the_old_rec
     _seed(store)
     assert usage_observation.latest_windows("codex", "test-account") == original
     assert [path.name for path in tmp_path.glob("*.sqlite3")] == ["usage-observations.sqlite3"]
+
+
+def test_repeated_read_refreshes_time_without_displacing_claim(tmp_path: Path) -> None:
+    clock = _Clock()
+    store = allocation.Store(tmp_path, "test", clock=clock)
+    _seed(store)
+    owner = store.claim(ttl=20)
+    assert owner
+    clock.now += 1
+    fresh = _observation(observed_at=clock.now)
+    store.record_observation(fresh, commit_guard=lambda: nullcontext(True))
+    assert store.snapshot().observations == (fresh,)
+    assert store.claim(ttl=20) is None
+    assert store.commit(owner, _DECISION)
+    clock.now += 1
+    changed = _observation(observed_at=clock.now).model_copy(update={"reset_count": 1})
+    store.record_observation(changed, commit_guard=lambda: nullcontext(False))
+    assert store.snapshot().observations == (fresh,)
+    assert not store.due()
+    store.record_observation(changed, commit_guard=lambda: nullcontext(True))
+    assert store.due()
+    assert store.snapshot().revisions.observation == owner.revisions.observation + 1
