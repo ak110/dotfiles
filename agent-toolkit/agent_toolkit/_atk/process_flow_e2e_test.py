@@ -893,3 +893,85 @@ def test_publication_checks_deferred_adopt_without_selection(flow: _Flow, monkey
     flow.ok("wi", "commit")
     code, out, err = _check_publication(flow, base, candidate, *args, *later_args)
     assert code == 1 and not out and "最新の観測再開記録" in err
+
+
+@pytest.mark.parametrize("extra", ["", "unknown", "missing", "mixed"])
+@pytest.mark.cpu_limit(4.0, reason="採用・公開済みの同じAWIを再統合し、修正単独と通常の統合を重ねた候補を照合する。")
+def test_publication_checks_ci_fix(flow: _Flow, monkeypatch: pytest.MonkeyPatch, extra: str) -> None:
+    allow_lanes(monkeypatch, 2)
+    wi, idle, later = (_add_awi(flow, title) for title in ("既採用", "未処置", "次の通常処置"))
+    lane = _publication_lane(flow, wi, idle)
+    flow.ok("wi", "start-processing", wi, "--target-repo", str(flow.repo))
+    flow.ok("wi", "commit")
+    base = _implement(flow, lane, wi)
+    rows = [{"name": wi, "commands": []}, {"name": idle, "commands": []}]
+    initial = [{"name": wi, "commands": [_adopt(flow, wi, base)]}, rows[1]]
+    code, result, err = _integrate(flow, lane, base, _manifest(flow, initial, processed_wis=[wi]))
+    assert code == 0 and result["phase"] == "finalized", err
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+    work = pathlib.Path(lane["worktree"])
+    if extra in {"missing", "mixed"}:
+        git_repository.run_git(work, "commit", "--allow-empty", "-m", "fix: 出所不明")
+    if extra != "missing":
+        name = "20261201-000000-099.md" if extra == "unknown" else wi
+        git_repository.run_git(work, "commit", "--allow-empty", "-m", f"fix: CI修正\n\nWI: {name}")
+    head = git_repository.git_output(work, "rev-parse", "HEAD")
+    manifest = _manifest(flow, rows, processed_wis=[])
+    code, result, err = _integrate(flow, lane, head, manifest, "--restart-review")
+    assert code == 0 and result["phase"] == "finalized", err
+    owner = pathlib.Path(lane["record_path"])
+    args = ("--record", str(owner), "--wi", wi)
+    paths = (owner, wi_entry_files.entry_path(flow.notes, wi, state="adopted"))
+    snapshot = [path.read_bytes() for path in paths]
+    refs = [git_repository.git_output(repo, "show-ref") for repo in (flow.repo, flow.notes)]
+    code, out, err = _check_publication(flow, base, head, *args)
+    assert [path.read_bytes() for path in paths] == snapshot
+    assert [git_repository.git_output(repo, "show-ref") for repo in (flow.repo, flow.notes)] == refs
+    if extra:
+        assert code == 1 and not out, (out, err)
+        return
+    assert code == 0, err
+    data = json.loads(out)
+    assert (data["base"], data["candidate"], data["wis"]) == (base, head, [wi])
+    saved = json.loads(snapshot[0])
+    state = saved["integration"]
+    inputs = state["input"]
+    incomplete = {**inputs, "manifest": {**inputs["manifest"], "wis": rows[1:]}}
+    for change in (
+        {"wis": [idle]},
+        {"integration": {**state, "input": incomplete}},
+        {"integration": {**state, "phase": "verified"}},
+        {"integration": {**state, "input": {**inputs, "branch": "other"}}},
+    ):
+        owner.write_text(json.dumps({**saved, **change}), encoding="utf-8")
+        code, out, err = _check_publication(flow, base, head, *args)
+        assert code == 1 and not out, (out, err)
+    owner.write_bytes(snapshot[0])
+
+    second = _publication_lane(flow, later)
+    flow.ok("wi", "start-processing", later, "--target-repo", str(flow.repo))
+    flow.ok("wi", "commit")
+    candidate = _implement(flow, second, later)
+    manifest = _manifest(flow, [{"name": later, "commands": [_adopt(flow, later, candidate)]}])
+    code, result, err = _integrate(flow, second, candidate, manifest)
+    assert code == 0 and result["phase"] == "finalized", err
+    both = (*args, "--record", second["record_path"], "--wi", later)
+    launcher = pathlib.Path(__file__).parents[1] / "atk.py"
+    argv = _publication_args(flow, base, candidate, *both)
+    run = subprocess.run([sys.executable, str(launcher), *argv], capture_output=True, text=True, check=False)
+    assert run.returncode == 0, run.stderr
+    data = json.loads(run.stdout)
+    assert (data["base"], data["candidate"], data["wis"]) == (base, candidate, [wi, later])
+    assert [path.read_bytes() for path in paths] == snapshot
+    original = snapshot[1].decode()
+    missing = "20261201-000000-099.md"
+    paths[1].write_text(original.replace("state: adopted", f"state: adopted\ndepends_on: [{missing}]"), encoding="utf-8")
+    git_repository.run_git(flow.notes, "commit", "-am", "先行欠落の対照")
+    code, out, err = _check_publication(flow, base, candidate, *both)
+    assert code == 1 and not out and missing in err, err
+    line = next(line for line in original.splitlines() if line.startswith("- 対応commit: "))
+    for replacement in ("", f"- 対応commit: {head}", f"{line}\n- 対応commit: {candidate}"):
+        paths[1].write_text(original.replace(line, replacement), encoding="utf-8")
+        git_repository.run_git(flow.notes, "commit", "-am", "採用記録の対照")
+        code, out, err = _check_publication(flow, base, candidate, *both)
+        assert code == 1 and not out, (out, err)

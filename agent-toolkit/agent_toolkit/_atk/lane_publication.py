@@ -65,6 +65,7 @@ def _check_dependencies(
     base: str,
     names: list[str],
     included: set[str],
+    corrections: set[str],
     notes: pathlib.Path,
     revision: str,
 ) -> list[str]:
@@ -95,12 +96,16 @@ def _check_dependencies(
             raise ValueError(f"WIの先行集合が不正: {wi}")
         for name in dependencies:
             visit(name)
-        if wi not in selected and kind == "awi" and status == "adopted":
+        if wi in corrections and (kind != "awi" or status != WI_STATE_ADOPTED):
+            raise ValueError(f"公開対象の修正元が採用済みAWIではない: {wi}")
+        if (wi not in selected or wi in corrections) and kind == "awi" and status == WI_STATE_ADOPTED:
             commits = _adopted_commits(wi, text)
+            if wi in corrections and not commits:
+                raise ValueError(f"修正元AWIの対応commitがない: {wi}")
             if repo == repository:
                 for oid in commits:
                     if not re.fullmatch(r"[0-9a-f]{7,64}", oid) or not lane_records.is_ancestor(work, oid, base):
-                        raise ValueError(f"先行WIの反映を公開先の基点で確認できない: {wi} ({oid})")
+                        raise ValueError(f"採用済みWIの反映を公開先の基点で確認できない: {wi} ({oid})")
         visiting.remove(wi)
         checked.add(wi)
 
@@ -219,6 +224,32 @@ def _deferred_wis(
     return result
 
 
+def _correction_wis(
+    work: pathlib.Path,
+    record: dict[str, Any],
+    rows: dict[str, Any],
+    group: list[str],
+    sent: set[str],
+    trailers: dict[str, set[str]],
+) -> list[str]:
+    fixes = []
+    for wi, row in rows.items():
+        if wi in group or row["commands"] or not trailers.get(wi, set()) & sent:
+            continue
+        if wi not in record["wis"] or not trailers[wi] <= sent:
+            raise ValueError(f"公開対象の修正が当回の割当に帰属しない: {wi}")
+        fixes.append(wi)
+    if fixes:
+        attributed = {oid for wi in (*group, *fixes) for oid in trailers.get(wi, set())}
+        if unknown := sent - attributed:
+            state = record["integration"]
+            span = f"{state['verified_base']}..{state['integrated_head']}"
+            merges = lane_records.git(work, "rev-list", "--merges", span)
+            if missing := unknown - set(merges.splitlines()):
+                raise ValueError(f"公開対象の修正の出所をWI trailerで確認できない: {', '.join(sorted(missing))}")
+    return fixes
+
+
 def _check_origin(work: pathlib.Path, repository: str, branch: str) -> None:
     fetch = lane_records.git(work, "remote", "get-url", "--all", "origin").splitlines()
     push = lane_records.git(work, "remote", "get-url", "--push", "--all", "origin").splitlines()
@@ -265,6 +296,7 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
 
     publication: list[str] = []
     covered: set[str] = set()
+    corrections: set[str] = set()
     notes = locations.private_notes_root()
     revision = lane_records.git(notes, "rev-parse", "HEAD")
     reports = {}
@@ -282,15 +314,18 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
                 path, state["integrated_head"], rows, set(record["wis"]), evidence, sent, trailers, notes, revision, repository
             )
             group.extend(wi for wi in deferred if wi not in processed)
+            fixes = _correction_wis(work, record, rows, group, sent, trailers)
+            corrections.update(fixes)
+            group.extend(fixes)
         if not group:
-            raise ValueError(f"当回の公開対象を所有登録と延期報告から確定できない: {path}")
+            raise ValueError(f"当回の公開対象を所有登録・延期報告・修正履歴から確定できない: {path}")
         publication.extend(group)
         covered.update(commits)
     if len(publication) != len(set(publication)) or len(args.wi) != len(publication) or set(publication) != set(args.wi):
         raise ValueError("公開対象のWI集合が今回の統合の公開集合と一致しない")
     if unseen := outgoing - covered:
         raise ValueError(f"実送信範囲に最終化を証明できないcommitがある: {', '.join(sorted(unseen))}")
-    requirements = _check_dependencies(work, repository, args.base, publication, set(trailers), notes, revision)
+    requirements = _check_dependencies(work, repository, args.base, publication, set(trailers), corrections, notes, revision)
     _check_origin(work, repository, args.branch)
     if (
         any(value != lane_report.read_record(path) for path, value in records.items())
