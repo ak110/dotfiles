@@ -404,7 +404,7 @@ async def test_allocation_section_shows_each_engine_limit_policy_and_its_origin(
     await _wait_usage_loaded(page)
     allocation = page.locator("#usage-content .metric-section").filter(has_text="の期間配分")
     await expect(allocation).to_contain_text(
-        "claudeの上限の方針: 上限での待機=5時間枠の上限だけ待つ · 手動利用の取り置き=週枠の10% · 出所=初回方針"
+        "claudeの上限の方針: 上限での待機=週次・5時間は別接続がなければ待つ · 手動利用の取り置き=週枠の10% · 出所=初回方針"
     )
     await expect(allocation).to_contain_text(
         "codexの上限の方針: 上限での待機=5時間枠の上限だけ待つ · 手動利用の取り置き=取り置かない · 出所=初回方針"
@@ -416,7 +416,7 @@ async def test_allocation_section_shows_each_engine_limit_policy_and_its_origin(
         "codexの上限の方針: 上限での待機=すべての上限で待つ · 手動利用の取り置き=週枠の20% · 出所=期間配分の判断"
     )
     await expect(allocation).to_contain_text(
-        "claudeの上限の方針: 上限での待機=5時間枠の上限だけ待つ · 手動利用の取り置き=週枠の10% · 出所=初回方針"
+        "claudeの上限の方針: 上限での待機=週次・5時間は別接続がなければ待つ · 手動利用の取り置き=週枠の10% · 出所=初回方針"
     )
     await _shot(page, "usage-allocation-limits")
 

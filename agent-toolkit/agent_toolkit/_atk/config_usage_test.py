@@ -367,7 +367,9 @@ def test_usage_output_includes_claude_quota_guard(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
     assert _main(tmp_path, "config", "usage") == 0
     lines = capsys.readouterr().out.splitlines()
-    assert "Claude 上限の方針: 上限での待機=5時間枠の上限だけ待つ、手動利用の取り置き=週枠の10%（初回方針）" in lines
+    assert (
+        "Claude 上限の方針: 上限での待機=週次・5時間は別接続がなければ待つ、手動利用の取り置き=週枠の10%（初回方針）" in lines
+    )
     assert "Codex 上限の方針: 上限での待機=5時間枠の上限だけ待つ、手動利用の取り置き=取り置かない（初回方針）" in lines
     assert not any(line.startswith("Claude 5時間枠のペース保護") for line in lines)
     guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
@@ -397,7 +399,10 @@ def test_usage_output_includes_claude_quota_guard(
     guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
     assert "無効" in guard_line and "現在停止中" not in guard_line
     assert "（期間配分の方針が取り置かないため、閾値を超えても止めない）" in guard_line and "新規起動を止める" not in guard_line
-    assert "Claude 上限の方針: 上限での待機=5時間枠の上限だけ待つ、手動利用の取り置き=取り置かない（期間配分の判断）" in lines
+    assert (
+        "Claude 上限の方針: 上限での待機=週次・5時間は別接続がなければ待つ、"
+        "手動利用の取り置き=取り置かない（期間配分の判断）" in lines
+    )
 
 
 def test_usage_output_follows_codex_reserve_settings(

@@ -419,7 +419,8 @@ function render(payload, reportFailure = lastReportFailure) {
       const reserve = limit.reserve_percent === null ? "取り置かない" : `週枠の${limit.reserve_percent}%`;
       const origin = limit.origin === "decision" ? "期間配分の判断" : "初回方針";
       const note = limit.auto_reset_disables_reserve ? "（自動リセットを許可しているため取り置かない）" : "";
-      section.append(element("p", `${limit.engine}の上限の方針: 上限での待機=${waitLabels[limit.wait] ?? limit.wait}` +
+      const wait = limit.engine === "claude" ? "週次・5時間は別接続がなければ待つ" : waitLabels[limit.wait] ?? limit.wait;
+      section.append(element("p", `${limit.engine}の上限の方針: 上限での待機=${wait}` +
         ` · 手動利用の取り置き=${reserve}${note} · 出所=${origin}`));
     }
     const benefit = allocation.google_benefit;

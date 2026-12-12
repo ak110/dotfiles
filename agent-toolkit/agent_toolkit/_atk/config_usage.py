@@ -586,7 +586,8 @@ def limit_policy_line(engine: str) -> str:
     policy, origin = config_resolution.limit_policy_with_origin(engine)
     reserve = "取り置かない" if policy.reserve_percent is None else f"週枠の{policy.reserve_percent}%"
     source = "期間配分の判断" if origin == "decision" else "初回方針"
-    return f"{engine.capitalize()} 上限の方針: 上限での待機={_WAIT_TEXT[policy.wait]}、手動利用の取り置き={reserve}（{source}）"
+    wait = "週次・5時間は別接続がなければ待つ" if engine == "claude" else _WAIT_TEXT[policy.wait]
+    return f"{engine.capitalize()} 上限の方針: 上限での待機={wait}、手動利用の取り置き={reserve}（{source}）"
 
 
 def _threshold_text(state: dict[str, Any]) -> str:

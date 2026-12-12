@@ -61,7 +61,7 @@ def test_migrate_only_once_with_temporary_budget_and_revocation(tmp_path: Path, 
     assert [
         (limit["wait"], limit["reserve_percent"], limit["origin"]) for limit in usage_control.projection(snapshot)["limits"]
     ] == [
-        ("five-hour", 10, "initial"),
+        ("always", 10, "initial"),
         ("five-hour", None, "initial"),
     ]
     settings = json.loads(values["account_settings"])
