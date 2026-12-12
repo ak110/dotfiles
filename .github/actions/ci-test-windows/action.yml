@@ -21,7 +21,8 @@ runs:
         name: pytest-windows-junit-${{ github.run_attempt }}
         path: ${{ runner.temp }}/pytest-windows-junit.xml
         if-no-files-found: error
-        retention-days: 1
+        # 週ごとの振り返りで、前期の開始より7日前までの失敗を調べる。
+        retention-days: 21
     - name: 性能回帰の測定記録を保存
       if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
