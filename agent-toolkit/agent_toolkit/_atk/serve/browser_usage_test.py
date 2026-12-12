@@ -443,6 +443,7 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
     week_budget = page.get_by_role("button", name="Claudeの週予算を変更", exact=True)
     await week_budget.focus()
     retry = banner.get_by_role("button", name="再取得")
+    await retry.focus()
     retry_box = await retry.bounding_box()
     links = page.locator("#usage-official-links a").first
     link_box = await links.bounding_box()
@@ -534,7 +535,9 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     mode = "available"
     await refresh.click()
     await expect(card).to_be_visible()
-    await expect(headings).to_have_text(["Claude（browser-test）", "browser-testの期間配分", "Antigravity"])
+    await expect(headings).to_have_text(
+        ["Claude（browser-test）", "browser-testのGoogle特典", "browser-testの期間配分", "Antigravity"]
+    )
     await expect(card.locator(".metric-row h5")).to_have_text("週")
     await expect(card.locator(".metric-percent")).to_have_text("使用率 60%")
     await expect(card.get_by_text("観測残量 40%")).to_have_count(0)
