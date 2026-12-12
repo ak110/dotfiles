@@ -18,6 +18,7 @@ from agent_toolkit._atk.wi import lease as _lease
 from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import waits as _waits
+from agent_toolkit._atk.wi.add_correction import warn_missing_analysis
 from agent_toolkit._atk.wi.add_reports import (
     print_body_length,
     print_deferral_candidates,
@@ -410,6 +411,10 @@ def _cmd_add(
     for filename in generated:
         print(f"  {shorten_home(_wi_entries.entry_path(private_notes, filename), home)}")
         add.print_entry_details(saved_details[filename])
+    if args.type == WI_TYPE_AWI and is_agent_environment():
+        warn_missing_analysis(
+            add.resolve_submitter_session(), [name for name in generated if saved_details[name]["missing_analysis"]]
+        )
     if default_timing:
         _outcome.report_info(_DEFAULT_TIMING_INFO)
     if args.type == WI_TYPE_AWI:
