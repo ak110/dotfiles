@@ -178,6 +178,7 @@ def register_session_tools(
                     "mode=delegateかmode=taskの新規起動で、他の候補が尽きた後に従量課金の接続だけを試すengine。"
                     "process-loopのスーパーバイザーが、サブスクリプションの利用上限で拒否され、従量課金の予算が残るengineに"
                     "オーケストレーターと監査役の起動で設定する。"
+                    "process-loopの「制約」に従ってオーケストレーターが誤動作を迂回する場合を除き、"
                     "エージェントは指定しない。"
                 )
             ),
