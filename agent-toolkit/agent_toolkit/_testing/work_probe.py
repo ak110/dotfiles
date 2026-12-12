@@ -109,7 +109,7 @@ if _os.environ.get("{env}"):
             _flush()
 
     def _reset_in_child():
-        # forkした子は親の計数を写して持つため、子の仕事だけを数え直す。
+        # forkした子は親の計数をコピーして持つため、子の仕事だけを数え直す。
         global _started
         for _key in _counts:
             _counts[_key] = 0

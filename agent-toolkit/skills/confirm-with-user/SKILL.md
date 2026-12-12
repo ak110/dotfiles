@@ -622,7 +622,7 @@ hookの出力はユーザーの発言と同じ形式で会話へ注入される�
 
 XMLの表記例は`agent-toolkit:confirm-with-user/references/delivery.md`にある。
 
-エージェント宛ての通知を`systemMessage`へ写す場合は、同じ`atk-auto`の開始・終了タグを保つ。
+エージェント宛ての通知を`systemMessage`へコピーする場合は、同じ`atk-auto`の開始・終了タグを保つ。
 それ以外の`systemMessage`や`stopReason`などユーザー専用の本文と、追加のメッセージを持たない`permissionDecision: "allow"`の呼び出しには付けない。
 
 ## hook以外で生成する本文の要素

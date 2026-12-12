@@ -25,7 +25,7 @@ def recipient_matches(
     transfers: Mapping[str, delegation_ownership.Transfer] | None = None,
     load_registry: Callable[[pathlib.Path], Any] | None = None,
 ) -> bool | None:
-    """`transfers`を渡すと、移譲を照会せずにその写し（`lookup_many`の結果）から引く。
+    """`transfers`を渡すと、移譲を照会せずにそのコピー（`lookup_many`の結果）から引く。
 
     `load_registry`を渡すと、起動元の読取で登録簿の記録をそれから読む。  pyfltr: allow-comment
     """

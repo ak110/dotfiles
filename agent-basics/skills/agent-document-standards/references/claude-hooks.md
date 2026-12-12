@@ -33,7 +33,7 @@ Codexの`apply_patch`はmatcherでは`Edit`・`Write`の別名として一致す
 | `hookSpecificOutput.updatedToolOutput` | エージェント | `PostToolUse`でモデルへ渡すツール結果の置き換え。同じイベントの複数のhookは元の出力に対して並行に動き、最後に返った置き換えが採られる |
 | `reason` | エージェント（`decision: "block"`のときだけ） | 遮断の理由 |
 | `permissionDecisionReason` | denyではエージェント、allow・askではユーザーだけ | `PreToolUse`の決定の理由 |
-| `systemMessage`・`stopReason` | ユーザーだけ | 情報の通知、是正を求める通知の写し、`continue: false`のときの終了メッセージ |
+| `systemMessage`・`stopReason` | ユーザーだけ | 情報の通知、是正を求める通知のコピー、`continue: false`のときの終了メッセージ |
 | `decision.*` | `PermissionRequest`専用 | 許可・拒否の決定。`hookSpecificOutput`の直下に置く |
 
 公式の[JSON output](https://code.claude.com/docs/en/hooks#json-output)は、`additionalContext`、`systemMessage`、`initialUserMessage`の各文字列と通常の標準出力に10,000文字の上限を定める。

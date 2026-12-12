@@ -499,4 +499,4 @@ async def test_unsuccessful_completion_or_snapshot_does_not_change_delivery_stat
     assert completion_exit.read_receipt(session, rejected["id"], root=tmp_path) is None
     accepted = await mcp_tools.send_to_user(message="最終報告。", kind="completion")
     assert {k: accepted[k] for k in failed_snapshot} == failed_snapshot
-    assert "写しを保存できなかった" in accepted["guidance"] and "再送しない" in accepted["guidance"]
+    assert "コピーを保存できなかった" in accepted["guidance"] and "再送しない" in accepted["guidance"]

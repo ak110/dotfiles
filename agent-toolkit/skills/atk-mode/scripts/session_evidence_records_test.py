@@ -658,7 +658,7 @@ def test_backup_only_thread_id_is_evidence_insufficient(
     monkeypatch.setenv("CODEX_HOME", str(codex_home))
     write_jsonl(
         codex_home / "backups" / "transcripts" / f"rollout-backup-{thread_id}.jsonl",
-        [{"type": "response_item", "payload": {"type": "message", "role": "user", "content": "backupの写し"}}],
+        [{"type": "response_item", "payload": {"type": "message", "role": "user", "content": "backupのコピー"}}],
     )
 
     assert evidence.main(["--codex-thread-id", thread_id]) == 2
@@ -691,7 +691,7 @@ def test_backup_only_thread_id_is_evidence_insufficient(
         "source_record": "claude:transcript",
         "source_line": 2,
     }
-    assert "backupの写し" not in json.dumps(delegate_events, ensure_ascii=False)
+    assert "backupのコピー" not in json.dumps(delegate_events, ensure_ascii=False)
 
 
 @pytest.mark.parametrize("runtime", ["claude", "handback", "codex", "agy"])

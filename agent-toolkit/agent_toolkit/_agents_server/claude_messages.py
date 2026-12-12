@@ -20,7 +20,7 @@ def _assistant_text(message: Any) -> str:
 
 
 def consume_api_retry(session: SessionState, data: dict[str, Any]) -> None:
-    """CLIのturn内再試行を、活動時刻を保ったまま共通の失敗状態へ写す。"""
+    """CLIのturn内再試行を、活動時刻を保ったまま共通の失敗状態に変換する。  pyfltr: allow-comment"""
     delay = data.get("retry_delay_ms")
     retry_at = None
     if isinstance(delay, (int, float)) and not isinstance(delay, bool):

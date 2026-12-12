@@ -1,4 +1,4 @@
-"""Claude Code 2.1.301で観測したAPI要求の写しと読取不能記録の境界を検証する。"""
+"""Claude Code 2.1.301で観測したAPI要求のコピーと読取不能記録の境界を検証する。  pyfltr: allow-comment"""
 
 import collections
 import json

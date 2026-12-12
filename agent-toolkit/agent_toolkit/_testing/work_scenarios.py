@@ -349,10 +349,10 @@ SCENARIOS = {
 
 
 def prepare_fake_environment(runtime: pathlib.Path, python: pathlib.Path) -> None:
-    """ランチャーが探す準備済みの共有依存環境を、試験を動かしている仮想環境へのリンクで作る。
+    """ランチャーが探す準備済みの共有依存環境を、試験を動かしている仮想環境へのリンクで作る。  pyfltr: allow-comment
 
     依存の同期（ネットワークと時間を要する）を省き、旧版と現行版のランチャーを同じPythonで比べるための準備である。
-    指定したソースの`plugin_environment`が選ぶ場所に、`pyvenv.cfg`の写しと実行ファイル・site-packagesへのリンクを置く。
+    指定したソースの`plugin_environment`が選ぶ場所に、`pyvenv.cfg`のコピーと実行ファイル・site-packagesへのリンクを置く。
     """
     from agent_toolkit._common import plugin_environment  # noqa: PLC0415
 

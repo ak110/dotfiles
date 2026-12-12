@@ -86,7 +86,7 @@ Claude Codeでは`/`、Codexでは`$`を付けて起動する（最初の操作�
 | `weekly_cap`・`weekly_spent` | 週次配分とその確定消費（同請求周期の更新時は累計） |
 | `billing_cap`・`billing_spent`・`unconfirmed` | 請求枠、その確定消費、未確定分 |
 | `post_price`・`user_price` | 承認期間を通じた投稿・ユーザーごとの上限単価 |
-| `uncertain_slot` | 移行時に課金不明要求がある週の回識別子（起動時の`AGENT_TOOLKIT_WEEKLY_SLOT`や週次の記録からそのまま写す。`research@2026-11-29`や`research@u2026-12-01`）。該当なしと確認できたときのみ`null`（特定不能・複数時は停止のまま） |
+| `uncertain_slot` | 移行時に課金不明要求がある週の回識別子（起動時の`AGENT_TOOLKIT_WEEKLY_SLOT`や週次の記録からそのままコピーする。`research@2026-11-29`や`research@u2026-12-01`）。該当なしと確認できたときのみ`null`（特定不能・複数時は停止のまま） |
 
 #### 4. 事前照合して登録する
 

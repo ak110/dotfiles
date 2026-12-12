@@ -373,7 +373,7 @@ class State:
     orchestrators_pruned_until: float | None = None
     """`orchestrators`を刈り込んだ境界。残る最古の世代の起動時刻で、これより前の世代は記録に無い。  pyfltr: allow-comment"""
     messages_done: list[str] = dataclasses.field(default_factory=list)
-    """共有の受付で印の判定が済んだ伝言のファイル名（拡張子なし）。自分が取った伝言は項目に写し済みである。
+    """共有の受付で印の判定が済んだ伝言のファイル名（拡張子なし）。自分が取った伝言は項目にコピー済みである。
 
     印が保持期間より古くなったら刈り込む。  pyfltr: allow-comment
     """

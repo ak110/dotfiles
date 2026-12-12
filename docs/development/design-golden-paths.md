@@ -1,21 +1,21 @@
-# 重要経路の台帳とCIでの固定の設計記録
+# 重要経路の一覧とCIでの固定の設計記録
 
 [設計記録の索引](design.md)
 
-本書は、dotfilesの重要な利用経路を台帳（`scripts/golden_paths.json`）にまとめ、経路を壊す変更がCIで失敗するようにした設計と、その根拠にしたprocess-loop周りの3時点比較を記録する。
+本書は、dotfilesの重要な利用経路を一覧（`scripts/golden_paths.json`）にまとめ、経路を壊す変更がCIで失敗するようにした設計と、その根拠にしたprocess-loop周りの3時点比較を記録する。
 手順は`agent-basics:lock-golden-paths`に従う。
-経路の一覧、持ち主のglob、試験の指定は台帳が正であり、本書へ写さない。
+経路の一覧、持ち主のglob、試験の指定は一覧が正であり、本書へ写さない。
 
 ## 仕組み
 
-- 台帳は`scripts/golden_paths.json`である。
+- 一覧は`scripts/golden_paths.json`である。
   経路ごとに`summary`・`entry`・`state`・`owners`（globの配列）・`tests`（pytestのnode ID）・`formal_verification`（`.claude/skills/`の形式検証スキル名）を持つ。
   `tests`のnode IDはリポジトリのルートからの相対で、`agent-toolkit/`の外の試験も含むため、ルートをcwdにして実行する。
   複数の経路が使う中核のファイルは最上位の`shared`に置く。
-- 選定: CIの作業ブランチへのpushで動く既存の影響選択（`scripts/ci_pytest_select.py`、testscopeの記録）が、記録からの変更ファイルを台帳の持ち主のglobと照合し、当たった経路の試験を選定に加える（`scripts/golden_paths.py`）。
+- 選定: CIの作業ブランチへのpushで動く既存の影響選択（`scripts/ci_pytest_select.py`、testscopeの記録）が、記録からの変更ファイルを一覧の持ち主のglobと照合し、当たった経路の試験を選定に加える（`scripts/golden_paths.py`）。
   importの依存では選ばれない`SKILL.md`・文書・設定の変更も、持ち主のglobに当たれば経路の試験を選ぶ。
-  `shared`のファイルか台帳を変えたときは全経路、どの経路にも当たらない変更では経路の試験を加えない。
-  台帳の変更そのものは影響範囲を限定できない変更として全件へ戻さない（`_RESULT_NEUTRAL`）。
+  `shared`のファイルか一覧を変えたときは全経路、どの経路にも当たらない変更では経路の試験を加えない。
+  一覧の変更そのものは影響範囲を限定できない変更として全件へ戻さない（`_RESULT_NEUTRAL`）。
 - 実行されなかったときの失敗:
   - 選定時: 当たった経路の試験を、そのファイルだけの分割なしの収集で見つけられなければ（収集0件、指定の不在）、経路の識別子と直し方を出して終了1（`ci_pytest_impact.sh`のstepが失敗する）。
   - 実行後: `scripts/golden_paths.py check-junit`がJUnit XMLを読み、選んだ経路の試験がskipされたか結果がなければ失敗する。
@@ -27,7 +27,7 @@
 
 ## 機械で確かめない決まり
 
-- 台帳に載せる経路の選択（ユーザーへの影響と継続費用で選ぶ）は判断であり、検査にしない。
+- 一覧に載せる経路の選択（ユーザーへの影響と継続費用で選ぶ）は判断であり、検査にしない。
   載せる・外すときは本書「外した流れ」を更新する。
 - process-loopのオーケストレーター（LLM）の判断（選定、並行数、公開の時機、/interveneで伝える内容）は試験の対象にしない。
   コードはオーケストレーターの判断を置き換えない（[判断とコードの分担](design-process-loop-llm-orchestrator.md#判断とコードの分担)）。
@@ -93,27 +93,27 @@
 - レーンの統合と回収は修正が最も多く、`lane-machine-interleavings`の撤去で全順序の検査を失った。
   `process-loop-lanes`は公開入口から通す既存の試験を結び付けた。
 - 選定と所有（`process-loop-selection`）は`process_flow_e2e_test.py`の通しと所有の競合の試験を結び付けた。
-- オーケストレーターが質問で止まらないこと（予備調査の候補G）は、`e7e39665e`で質問できる状態へ戻した意図的な変更であり、台帳に載せない。
+- オーケストレーターが質問で止まらないこと（予備調査の候補G）は、`e7e39665e`で質問できる状態へ戻した意図的な変更であり、一覧に載せない。
 
 ## 形式検証の判定
 
 - wi-transfer: 形式検証の判定: 当てない（逐次の一覧・表示・削除で、削除の同期の競合はwi-add-syncの検証が扱う）
 - process-loop-supervisor: 形式検証の判定: 当てない（`run.lock`でスーパーバイザーは1つで、起動し直しも状態をファイルだけに持つ。経路の試験で届く）
 - process-loop-orchestration: 形式検証の判定: 当てる（書き手は1つだが、外部の操作の失敗・待ち・停止要求の組み合わせが多く、12月9日と10日の異常終了と止まり続けは個別の試験が届かない組で起きた）。
-  `process-loop-supervisor-interleavings`を台帳から指す。
+  `process-loop-supervisor-interleavings`を一覧から指す。
   kill時点ごとの再送は`supervisor_delivery_test.py`のクラッシュ点の試験が確かめる
 - process-loop-orchestrator-instructions・process-loop-screen・hook-delivery・update-dotfiles: 形式検証の判定: 当てない（並行する更新や状態遷移を持たないか、逐次の処理である）
 - process-loop-selection・wi-add-sync: 形式検証の判定: 当てる（リースとWIの同期の競合）。
-  既存の`git-sync-interleavings`・`operation-approval-interleavings`を台帳から指す
+  既存の`git-sync-interleavings`・`operation-approval-interleavings`を一覧から指す
 - agents-delegation: 形式検証の判定: 当てる（委譲の受領と管理サービスの世代交代の競合）。
-  既存の`rotation-receipt-interleavings`・`forward-reconnect-interleavings`・`service-update-interleavings`を台帳から指す
+  既存の`rotation-receipt-interleavings`・`forward-reconnect-interleavings`・`service-update-interleavings`を一覧から指す
 - process-loop-lanes: 形式検証の判定: 当てる（並行する統合と回収で作業を失う害が大きく、修正が最も集中し、試験は順序の一部しか届かない）。
   検証は未作成で、本作業の範囲では未達とした
 
 ## 外した流れ
 
 - update-dotfilesのランチャーからchezmoi・post-applyまでを1本で通す確認は、pytestではなくCIのstep（`scripts/check_update_dotfiles_upgrade.py`）が持つ。
-  台帳の経路の試験はランチャー・本体・post-applyの公開入口ごとの試験にした。
+  一覧の経路の試験はランチャー・本体・post-applyの公開入口ごとの試験にした。
 - process-loop画面の実描画の試験（`browser`の印）は通常のpytestで動かないため、経路の試験はAPIの試験にした。
 - オーケストレーターの判断（選定、並行数、公開の時機、/intervene）は上記の理由で載せない。
 
@@ -141,7 +141,7 @@
 | hook-delivery | `hooks/hooks.json`（PreToolUseのサブコマンド名） | 24件 | 1件失敗 |
 
 `SKILL.md`と`hooks.json`の変更も、持ち主のglobで経路の試験が選ばれた。
-どの経路にも触れない変更（本書の1行）では重要経路0件、台帳の変更では10経路の69件が選ばれた。
+どの経路にも触れない変更（本書の1行）では重要経路0件、一覧の変更では10経路の69件が選ばれた。
 
 ### 経路の追加（2026年12月7日）
 
@@ -155,14 +155,14 @@
   失敗したjobはpytest-toolkitの3分割とその集約だけで、失敗した試験はすべて`process_loop_paths_test.py`の経路の試験だった。
   経路の試験がある分割3/3は記録のキャッシュが見つからず全件で実行したため、このrunでは選定ではなく全件の実行で失敗した。
   そのため、選定で選ばれた経路の試験が失敗してCIの結果に伝わる連鎖を、同じrunでは観測していない。
-  選定が経路の試験を選ぶことは台帳の変更のrun、経路の試験の失敗がCIの結果を失敗にすることはこのrun、選定の判定は手元の選定試験で、それぞれ別に確かめた。
-- 台帳の変更: run 47668303909はすべて成功し、各分割で重要経路の試験を選んだ（直下10件、toolkitの3分割で28件・19件・12件）。
+  選定が経路の試験を選ぶことは一覧の変更のrun、経路の試験の失敗がCIの結果を失敗にすることはこのrun、選定の判定は手元の選定試験で、それぞれ別に確かめた。
+- 一覧の変更: run 47668303909はすべて成功し、各分割で重要経路の試験を選んだ（直下10件、toolkitの3分割で28件・19件・12件）。
 - どの経路にも触れない変更: run 47668303512はすべて成功し、各分割の重要経路は0件だった。
 - 作業ブランチ（`13d43b0e4`、記録のない初回の全件実行）: run 47664010806はすべて成功し、全件の実行でも経路の試験の実行確認を通った。
 
 ### 所要
 
-同じ基点からの触れない変更と台帳の変更で、pytestのstepの所要（秒）を比べた。
+同じ基点からの触れない変更と一覧の変更で、pytestのstepの所要（秒）を比べた。
 
 | 条件 | 直下 | toolkit 1/3 | toolkit 2/3 | toolkit 3/3 | pytest本体の合計 |
 | --- | --- | --- | --- | --- | --- |

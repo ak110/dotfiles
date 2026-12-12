@@ -164,7 +164,7 @@ async def test_task_record_reaches_public_evidence(
 
 
 def _write_observation_record(directory: pathlib.Path, engine: str) -> pathlib.Path:
-    """既存tool_call_sessionが写した実記録の形で、発話を持たない観測記録を作成する。
+    """既存tool_call_sessionがコピーした実記録の形で、発話を持たない観測記録を作成する。  pyfltr: allow-comment
 
     形式の出所は_testing/session_evidence_support.pyのclaude_call/claude_resultと、
     tool_call_sessionの2026年10月4日Codex rollout由来のfunction_call/outputである。

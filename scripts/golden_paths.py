@@ -1,7 +1,7 @@
-"""重要経路の台帳（`scripts/golden_paths.json`）から経路の試験を選び、実行されたかを確かめる。  pyfltr: allow-comment
+"""重要経路の一覧（`scripts/golden_paths.json`）から経路の試験を選び、実行されたかを確かめる。  pyfltr: allow-comment
 
-台帳の各経路は、持ち主のファイルのglob（`owners`）と経路を確かめる試験のpytest node ID（`tests`）を持つ。
-`shared`のglobに当たるファイルか台帳そのものを変えたときは全経路、それ以外は持ち主のglobに当たった経路を選ぶ。
+一覧の各経路は、持ち主のファイルのglob（`owners`）と経路を確かめる試験のpytest node ID（`tests`）を持つ。
+`shared`のglobに当たるファイルか一覧そのものを変えたときは全経路、それ以外は持ち主のglobに当たった経路を選ぶ。
 選定はCIの影響選択（`scripts/ci_pytest_select.py`）が呼び、ここは別の選定を持たない。
 
 `check-junit`はpytestのJUnit XMLから経路の試験の結果を読み、選んだ経路の試験がskipされたか実行されなかったときに、
@@ -18,14 +18,14 @@ from collections.abc import Iterable
 
 LEDGER_PATH = "scripts/golden_paths.json"
 _FIX = (
-    "直し方: 台帳（scripts/golden_paths.json）の経路の`tests`が実在する試験を指すように直すか、"
+    "直し方: 一覧（scripts/golden_paths.json）の経路の`tests`が実在する試験を指すように直すか、"
     "試験のskipの条件を外してCIのLinuxで実行されるようにする。"
 )
 
 
 @dataclasses.dataclass(frozen=True)
 class GoldenPath:
-    """台帳の1経路。  pyfltr: allow-comment"""
+    """一覧の1経路。  pyfltr: allow-comment"""
 
     identifier: str
     owners: tuple[str, ...]
@@ -34,14 +34,14 @@ class GoldenPath:
 
 @dataclasses.dataclass(frozen=True)
 class Ledger:
-    """台帳の全体。  pyfltr: allow-comment"""
+    """一覧の全体。  pyfltr: allow-comment"""
 
     shared: tuple[str, ...]
     paths: tuple[GoldenPath, ...]
 
 
 def load(root: pathlib.Path) -> Ledger | None:
-    """台帳を読む。台帳がなければNoneを返す。形式の誤りではValueErrorを送出する。  pyfltr: allow-comment"""
+    """一覧を読む。一覧がなければNoneを返す。形式の誤りではValueErrorを送出する。  pyfltr: allow-comment"""
     path = root / LEDGER_PATH
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -77,7 +77,7 @@ def matched_paths(ledger: Ledger, changed: Iterable[str]) -> dict[str, str]:
     changed = list(changed)
     everything = [path for path in changed if path == LEDGER_PATH or any(matches(path, glob) for glob in ledger.shared)]
     if everything:
-        reason = f"台帳か共有のファイルの変更（{everything[0]}）"
+        reason = f"一覧か共有のファイルの変更（{everything[0]}）"
         return {golden.identifier: reason for golden in ledger.paths}
     found = {}
     for golden in ledger.paths:
@@ -201,7 +201,7 @@ def main() -> int:
     try:
         ledger = load(root)
     except ValueError as error:
-        print(f"重要経路の台帳を読めない: {error}", file=sys.stderr)
+        print(f"重要経路の一覧を読めない: {error}", file=sys.stderr)
         return 1
     if ledger is None:
         return 0

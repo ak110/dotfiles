@@ -25,7 +25,7 @@ process-loopのスーパーバイザーは独立した会話でこの担当を�
 
 <!-- caller-input:start -->
 - `スーパーバイザーの記録`: スーパーバイザーの状態ディレクトリ（`<atkの状態ディレクトリ>/process-loop/supervisor/`）の絶対パス。
-- `前回の監査結果`: 前回の監査役の返却を写したファイルの絶対パスか`なし`。
+- `前回の監査結果`: 前回の監査役の返却をコピーしたファイルの絶対パスか`なし`。
 <!-- caller-input:end -->
 
 監査役の会話は毎回新しく作られ、返却の後にスーパーバイザーが破棄する。
@@ -54,7 +54,7 @@ process-loopのスーパーバイザーは独立した会話でこの担当を�
 ## 判定の基準
 
 逸脱かどうかは、その時点で配布済みの条文とユーザーの方針の原文で判定する。
-この文書は方針の要約を持たない（写しは条文の改訂とずれ、正当な例外を逸脱と誤認させるため）。
+この文書は方針の要約を持たない（コピーは条文の改訂とずれ、正当な例外を逸脱と誤認させるため）。
 
 - 条文: `agent-toolkit:process-loop`と、そこから参照される手順（`agent-toolkit:implement`「マージ用AWIの処理」、`agent-toolkit:process-loop-upkeep`など）。
 - ユーザーの方針: `agent-toolkit:atk-mode`「ユーザーの方針」、ユーザーの規範（`~/.claude/rules/`、対象リポジトリの`AGENTS.md`）、private-notesの`process-loop/messages/`のユーザーの伝言（`/intervene`経由）。
