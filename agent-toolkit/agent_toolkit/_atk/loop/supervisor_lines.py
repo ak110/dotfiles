@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from agent_toolkit._atk.loop import periodic
+from agent_toolkit._atk.loop.periodic_notices import NOTICES
 from agent_toolkit._atk.loop.supervisor_records import AUDIT_LINE_FINDINGS, AUDIT_LINE_QUIET, KEPT_HEADING
 from agent_toolkit._common import display_time
 
@@ -14,10 +15,10 @@ NOTE_HEADING = "送り手の注記・依頼（ユーザーの指示ではない�
 
 
 def periodic_line(job: periodic.Job, done: float | None) -> str:
+    title, action = NOTICES[job.key]
     previous = clock(done) if done is not None else "記録なし"
     return (
-        f"- 定期: {job.title}の期日（前回 {previous}）。{job.action}。"
-        f"済んだらatk wi process-loop periodic-done {job.key}で記録する。"
+        f"- 定期: {title}の期日（前回 {previous}）。{action}。済んだらatk wi process-loop periodic-done {job.key}で記録する。"
     )
 
 

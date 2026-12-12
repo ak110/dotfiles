@@ -89,7 +89,9 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
             '--target-branch=auto --pull --snapshot-output "<開始時集合JSONの絶対パス>"\n'
             '  atk wi list --jsonl --state=processable --selection-candidates --target-repo="<対象worktreeの絶対パス>" '
             "--target-branch=auto --pull\n\n"
-            "候補取得ではコミットの比較に使う対象worktreeの絶対パスを指定する。登録済みの系統の選定に渡す場合は、選定先と同じ系統を指定する。\n"
+            "process-loopの登録全体では次の1回で全系統を取得し、target_repoで分ける。系統の登録がある対象だけ、さらにtarget_branchで分ける。\n"
+            "  atk wi list --configured-repos --jsonl --state=processable --selection-candidates --pull\n\n"
+            "単体の候補取得ではコミットの比較に使う対象worktreeの絶対パスを指定する。登録済みの系統の選定に渡す場合は、選定先と同じ系統を指定する。\n"
             "終了0を確認し、標準出力だけを候補JSONLとして保存してatk run-script pick-wi-checkの--candidate-fileへ渡す。"
             "選定の入力例はatk run-script pick-wi-check -- --helpを参照する。\n"
             "readyがtrueなら依存などの待ちは解消している。新たな着手の候補はreadyがtrueかつstateがinboxの中から、割当済みを除いて選ぶ。\n"
@@ -189,9 +191,9 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk wi reconcile-remote",
     },
     "atk wi check-alerts": {
-        "summary": "CI失敗を1回確認して新規AWIを投入する",
-        "description": "CI失敗を1回確認して新規AWIを投入する。\n\n目的: 常駐監視と共有するCI収集・重複除外・本文生成・保存を1回実行する。CIの失敗を見落とさず、重複なくAWIとして処理へ回す。\n利用場面: process-loopの定期の仕事や、エージェントがprocess-wiの実行途中などにCI失敗を確認するとき。\n対象と出力: --target-repoのローカル作業ツリー、未指定時は現在の作業ツリーを対象とする。GitHubのワークフローとイベント別の直近完了run、GitLabの最新pipelineと有効なPipeline Scheduleを確認し、未投入の失敗をsource=alert-monitor・alert_keys付きのAWIへ保存する。GitHubでは、Issue・PRの取り込みを有効にした登録（`atk config repos`の`github_issues`）に限り、続けてIssue・PRも取り込む。CIの確認と、取り込みを有効にした登録の取り込みは、呼び出しごとに毎回行う。成功行へ投入件数を書き、0件を含め終了コード0で終わる。CIの全体・一部の取得失敗は理由と投入件数を分けて示し、Issue・PRの取り込みの失敗は取り込みの成功行を出さずに理由を示し、どちらも終了コード1で終わる。対象・引数の不正は終了コード2、保存失敗は非0で終わる。\n前提: private-notes、対象のorigin、追跡先またはorigin/HEADとforgeの認証が有効であること。\n復元・後始末: 実行後に終了する。保存したAWIは通常のキュー操作で扱う。process-loop・process-wi・Dependabot監査は起動せず、呼び出す時機は各環境が選ぶ。",
-        "epilog": "実行例:\n\n  atk wi check-alerts\n  atk wi check-alerts --target-repo <リポジトリの絶対パス> --forge github",
+        "summary": "CI失敗を確認し、登録に応じてGitHubのIssue・PRも取り込む",
+        "description": "CI失敗を1回確認して新規AWIを投入する。\n\n目的: 常駐監視と共有するCI収集・重複除外・本文生成・保存を1回実行する。CIの失敗を見落とさず、重複なくAWIとして処理へ回す。\n利用場面: process-loopの定期の仕事や、エージェントがprocess-wiの実行途中などにCI失敗を確認するとき。\n対象と出力: --configured-reposでは巡回対象をまとめて確認し、対象ごとに結果を示す。一部でも失敗したら終了コードは非0。単体は--target-repoのローカル作業ツリー、未指定時は現在の作業ツリーを対象とする。GitHubのワークフローとイベント別の直近完了run、GitLabの最新pipelineと有効なPipeline Scheduleを確認し、未投入の失敗をsource=alert-monitor・alert_keys付きのAWIへ保存する。GitHubでは、Issue・PRの取り込みを有効にした登録（`atk config repos`の`github_issues`）に限り、続けてIssue・PRも取り込む。CIの確認と、取り込みを有効にした登録の取り込みは、呼び出しごとに毎回行う。成功行へ投入件数を書き、0件を含め終了コード0で終わる。CIの全体・一部の取得失敗は理由と投入件数を分けて示し、Issue・PRの取り込みの失敗は取り込みの成功行を出さずに理由を示し、どちらも終了コード1で終わる。対象・引数の不正は終了コード2、保存失敗は非0で終わる。\n前提: private-notes、対象のorigin、追跡先またはorigin/HEADとforgeの認証が有効であること。\n復元・後始末: 実行後に終了する。保存したAWIは通常のキュー操作で扱う。process-loop・process-wi・Dependabot監査は起動せず、呼び出す時機は各環境が選ぶ。",
+        "epilog": "実行例:\n\n  atk wi check-alerts\n  atk wi check-alerts --configured-repos\n  atk wi check-alerts --target-repo <リポジトリの絶対パス> --forge github",
     },
     "atk wi process-loop": {
         "summary": "process-loopのスーパーバイザーを起動し、稼働を照会し、オーケストレーターへ伝える",

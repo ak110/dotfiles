@@ -12,6 +12,11 @@ def _add_mq_process_loop_parser(sub: Any) -> None:
         default=None,
         help="CI監視対象のローカルGit作業ツリー。省略時は現在の作業ツリーを使う。",
     )
+    check_alerts.add_argument(
+        "--configured-repos",
+        action="store_true",
+        help="巡回が有効で手元に作業ツリーがある全登録を確認する。--target-repoとは併用できない。",
+    )
     check_alerts.set_defaults(_target_repo_resolved_by_consumer=True)
     check_alerts.add_argument(
         "--forge",
