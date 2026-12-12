@@ -117,6 +117,7 @@ atk wi answer <UWIファイル名> '<回答本文>'
 | `atk wi list --type=uwi --answered=no` | 未回答のUWIを表示 |
 | `atk wi list --source=human` | 人が書いた項目を表示（`agent`はエージェント起票、`all`はすべて、特定値や`!値`で完全一致・否定も可能） |
 | `atk wi list --merge-branch yes` | `implement`で実装を終えた取り込み待ちのマージ用AWIを表示（`source`は変わらないためこの指定で探す） |
+| `atk wi show <WIのファイル名> --history` | 本文の後に経緯を表示（`--history`を省くと件数のみ）。`atk serve`ではWIの詳細で「経緯」を開く |
 | `atk wi grep --summary-only --state=all <語>` | 一致項目の表題・一致行数・状態を1件1行で表示（本文比較は`atk wi show`を使う） |
 
 候補を古い順に確認するには `atk wi list --state=processable --selection-candidates --target-repo="<対象worktreeの絶対パス>" --target-branch=auto` を使う。

@@ -14,7 +14,7 @@ from agent_toolkit._atk.serve import runtime as _runtime
 from agent_toolkit._atk.serve import shell_routes as _shell_routes
 from agent_toolkit._atk.serve import state as serve_state
 from agent_toolkit._atk.serve import wi_operations as _wi_operations
-from agent_toolkit._atk.wi import attachments
+from agent_toolkit._atk.wi import attachments, history_view
 from agent_toolkit._atk.wi import batch as awi_batch
 from agent_toolkit._atk.wi import constants as wi_constants
 from agent_toolkit._atk.wi import filters as wi_filters
@@ -232,13 +232,21 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
 
     def detail_with_attachments(state_name: str, filename: str) -> dict[str, object]:
         entry = ops.detail(state_name, filename)
-        return {
-            **entry,
-            "attachments": [
-                {"name": path.name, "image": attachments.previewable(ops.private_notes, str(entry["filename"]), path.name)}
-                for path in attachments.paths(ops.private_notes, str(entry["filename"]))
-            ],
-        }
+        name = str(entry["filename"])
+        files = []
+        for path in attachments.paths(ops.private_notes, name):
+            history = history_view.read(ops.private_notes, name) if path.name == history_view.FILENAME else []
+            if history:
+                records = "".join(
+                    f"<time>{timestamp}</time>{_wi_operations.MARKDOWN.render(body)}" for timestamp, body in history
+                )
+                entry["body_html"] = (
+                    f"{entry['body_html']}<details><summary>経緯: {len(history)}件</summary>{records}</details>"
+                )
+            files.append(
+                {"name": path.name, "image": not history and attachments.previewable(ops.private_notes, name, path.name)}
+            )
+        return {**entry, "attachments": files}
 
     @app.get("/api/wi-attachments/<filename>/<name>")
     async def attachment(filename: str, name: str) -> quart.Response:

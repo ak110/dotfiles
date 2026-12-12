@@ -5,7 +5,7 @@ import sys
 
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.output_file import save_text
-from agent_toolkit._atk.wi import attachments, background_sync
+from agent_toolkit._atk.wi import attachments, background_sync, history_view
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
@@ -63,9 +63,25 @@ class _ShowOutput:
             return
         self.user_fields.append(f"記入欄: {name} {heading} あり 開始行: {start + field[1] - 1}")
 
-    def attachment_list(self, entries: list[tuple[str, str]]) -> None:
+    def attachment_list(
+        self, private_notes: pathlib.Path, name: str, entries: list[tuple[str, str]], args: argparse.Namespace
+    ) -> None:
         for line in _show_attachments.list_lines(entries):
             self.write(line)
+        if getattr(args, "summary_only", False) or getattr(args, "section", None):
+            return
+        if not any(filename == history_view.FILENAME for filename, _ in entries):
+            return
+        history = history_view.read(private_notes, name)
+        if not history:
+            return
+        if not getattr(args, "history", False):
+            self.write(_show_attachments.history_notice(len(history)))
+            return
+        self.write(f"経緯: {len(history)}件")
+        for timestamp, body in history:
+            self.write(timestamp)
+            self.write(body)
 
     def finish(self) -> None:
         if self.user_fields is not None and self.without_field:
@@ -212,7 +228,7 @@ def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                 f"{_show_attachments.heading_suffix(len(attached))}"
             )
             output.body(path.name, text, kind, args)
-            output.attachment_list(attached)
+            output.attachment_list(private_notes, path.name, attached, args)
             if len(selected_by_name) > 1:
                 output.write()
         output.finish()
@@ -249,7 +265,7 @@ def cmd_show(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
                         f"{_show_attachments.heading_suffix(len(attached))}"
                     )
                     output.body(name, text, header_type, args)
-                    output.attachment_list(attached)
+                    output.attachment_list(private_notes, name, attached, args)
                     output.write()
     output.finish()
 

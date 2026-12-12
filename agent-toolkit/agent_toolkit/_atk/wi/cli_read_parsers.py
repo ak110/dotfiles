@@ -173,6 +173,11 @@ def _add_mq_read_parsers(sub: Any) -> None:
         ),
     )
     show_output.add_argument(
+        "--history",
+        action="store_true",
+        help="本文の後に経緯を時刻付きで表示する。省略時は経緯があれば末尾に件数だけを表示する。",
+    )
+    show_output.add_argument(
         "--section",
         metavar="H2",
         action="append",

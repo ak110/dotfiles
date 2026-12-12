@@ -101,3 +101,36 @@ def test_old_output_without_count_keeps_attachment_lines_in_the_body() -> None:
     text = f"### {_NAME} [inbox]\n---\ntype: awi\ntarget_repo: github.com/example/foo\n---\n\n# 本文\n{line}\n"
 
     assert parse_show_batch(text)[0].body.endswith(f"{line}\n")
+
+
+@pytest.mark.parametrize("selection", [(_NAME,), ("--all",)])
+@pytest.mark.parametrize("count", [1, 2])
+def test_show_history_is_separate_from_the_original(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], selection: tuple[str], count: int
+) -> None:
+    notes = _setup_notes(tmp_path)
+    stored = _write_awi_file(notes, _NAME, body="# 現在の本文").read_text(encoding="utf-8")
+    _attach(notes, "history.md", "log.txt")
+    history = "".join(f"<!-- atk:history:2026-12-12T08:00:0{i}+00:00 -->\n## 追記: 過去の記録{i}\n" for i in range(count))
+    (notes / "attachments" / _STEM / "history.md").write_text(history, encoding="utf-8")
+
+    out = _show(tmp_path, capsys, *selection)
+    assert out.rstrip().endswith(f"経緯: {count}件（--historyで表示）")
+    assert "過去の記録" not in out
+    assert parse_show_batch(out)[0].raw_text == stored
+    if selection == (_NAME,):
+        assert review_contract.normalize_wi_original(out, _NAME) == stored
+    expanded = _show(tmp_path, capsys, *selection, "--history")
+    assert expanded.index("現在の本文") < expanded.index("2026-12-12T08:00:00+00:00") < expanded.index("## 追記: 過去の記録0")
+    assert expanded.count("過去の記録") == count
+    assert "（--historyで表示）" not in expanded
+
+
+def test_show_leaves_unrelated_history_attachment_alone(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    notes = _setup_notes(tmp_path)
+    _write_awi_file(notes, _NAME, body="# 本文")
+    _attach(notes, "history.md")
+    out = _show(tmp_path, capsys, _NAME)
+    assert "添付: history.md" in out
+    assert "経緯:" not in out
+    assert _show(tmp_path, capsys, _NAME, "--history") == out
