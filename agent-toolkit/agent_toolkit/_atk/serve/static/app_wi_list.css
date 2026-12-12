@@ -292,7 +292,7 @@
   #screen-wi .entry-row > .status-cell { grid-area: status; flex-wrap: wrap; white-space: normal; }
   #screen-wi .entry-row > .entry-kind { grid-area: kind; }
   #screen-wi .entry-row > .target-repo-cell { grid-area: repo; min-inline-size: 0; white-space: normal; overflow-wrap: break-word; }
-  #screen-wi .entry-row > .summary-cell { grid-area: summary; }
+  #screen-wi .entry-row > .summary-cell { grid-area: summary; overflow-wrap: anywhere; white-space: normal; }
   #screen-wi .entry-row > .row-copy-cell { grid-area: copy; }
   #screen-wi .status-cell > .status-chip { max-inline-size: 100%; overflow-wrap: anywhere; white-space: normal; }
   #screen-wi :is(.pagination button, #refresh-button) > span {

@@ -1,17 +1,12 @@
-"""スーパーバイザーの外部操作が同じ理由で失敗し続けたときに、ユーザーへ1回通知する。  pyfltr: allow-comment
+"""同じ失敗が続く場合は伝言で対処を促し、担当の不在時だけUWIを起こす。  pyfltr: allow-comment
 
-監査役の起動照会とオーケストレーターへの送信は、失敗しても数えずに次の点検で試し直す。
-管理サービスの受付が終了済みのプロセスを指したまま残るなど、試し直しでは解けない失敗が続いても誰も気付かないため、
-同じ理由の失敗が`FAILURE_NOTICE_SECONDS`続いたら、journalに書き`ops.notify`で通知する。
-失敗が止まった後に再び続けば、もう一度通知する。
-管理サービスの停止のように1つの原因で複数の操作が失敗するため、通知済みの失敗が続く間は他の操作の失敗をjournalにだけ書き、
-通知済みの失敗が止んでも続いていれば通知する。
-成功の呼び出しが来ないまま失敗も止んだ記録（送る伝言がない間の送信など）は`alive`が偽になり、
-抑止にもprocess-loop画面にも使わず、次の失敗から数え直す。
+別の操作が同じ障害で止まっても、最初の失敗が続く間はjournalにだけ記録する。
+失敗の記録が途絶えたときも、最後の時刻から操作ごとの期限が過ぎればUWIを閉じる。
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._atk.loop.supervisor_lines import clock
@@ -25,7 +20,7 @@ from agent_toolkit._atk.loop.supervisor_records import (
 )
 
 AGENTS_HINT = "atk agents listで管理サービス（agents_server）が応答するかを確かめる"
-"""失敗が続いた時にユーザーが打てる手の既定。journalとprocess-loop画面に出す。  pyfltr: allow-comment"""
+"""失敗が続いた時に確認手順の既定。journalと伝言に出す。  pyfltr: allow-comment"""
 
 # 止んだとみなすまでの時間は、操作ごとの失敗の記録の間隔の最長から導き、ここに集める。  # pyfltr: allow-comment
 FAILURE_STALE_SECONDS = FAILURE_NOTICE_SECONDS + LAUNCH_TIMEOUT_SECONDS
@@ -54,6 +49,8 @@ class FailureStreaks:
     if TYPE_CHECKING:
 
         def _save(self) -> None: ...
+        def _without_turn(self) -> bool: ...
+        def _queue_message(self, ident: str, raw: Mapping[str, Any], inherited: dict[str, Any] | None) -> None: ...
 
     def _failure_continues(
         self,
@@ -70,14 +67,16 @@ class FailureStreaks:
     ) -> None:
         """`key`の操作が`reason`で失敗した。同じ理由の失敗が上限の時間続いたら1回だけ通知する。  pyfltr: allow-comment
 
-        `reason`は同じ失敗が続くかの照合に使う。内部の識別子なら`show_reason`を偽にし、通知の題名とprocess-loop画面に出さない。
-        `hint`はユーザーが打てる手で、journalと画面に出す。
+        `reason`は同じ失敗が続くかの照合に使う。内部の識別子なら`show_reason`を偽にし、伝言とUWIの題名に出さない。
+        `hint`は確認手順で、journalと伝言に出す。
         `stale_after`は失敗の呼び出しの間隔の上限で、これを過ぎた記録は止んだとみなす（`alive`）。
         """
         streaks = self.state.failure_streaks
-        streak = streaks.get(key)
+        streak: dict[str, Any] | None = streaks.get(key)
         shown = {"stale_after": stale_after, "label": label, "show_reason": show_reason, "hint": hint}
         if streak is None or streak.get("reason") != reason or not alive(streak, now):
+            if streak is not None:
+                self._failure_ended(key)
             streak = streaks[key] = {"reason": reason, "since": now, "notified": False, "last": now, **shown}
             self._save()
         else:
@@ -103,11 +102,39 @@ class FailureStreaks:
                 flush=True,
             )
         if notify:
+            title = f"process-loopの{label}が{minutes}分失敗し続けている" + (f"（{reason}）" if show_reason else "")
+            ident = f"failure-{key}-{int(since * 1000)}"
+            if "proposal" in streak or self._without_turn() or key in {"launch", "launch_query", "stops"}:
+                if "proposal" not in streak:
+                    streak.update(proposal=f"{self.state.supervisor_id}/{ident}", title=title)
+                    self._save()
+                try:
+                    streak["uwi"] = self.ops.open_failure(str(streak["proposal"]), str(streak["title"]))
+                except (Exception, SystemExit) as error:  # noqa: BLE001
+                    print(f"失敗のUWIを保存できない。次の点検で再試行する: {error}", flush=True)
+                    return
+            else:
+                self._queue_message(ident, {"note": f"{title}。{hint}。現在も続いていれば対処する。"}, None)
             streak["notified"] = True
         self._save()
-        if notify:
-            self.ops.notify(f"process-loopの{label}が{minutes}分失敗し続けている" + (f"（{reason}）" if show_reason else ""))
 
     def _failure_ended(self, key: str) -> None:
-        if self.state.failure_streaks.pop(key, None) is not None:
+        streak = self.state.failure_streaks.pop(key, None)
+        if streak is None:
+            return
+        if "proposal" in streak:
+            self.state.recovered_failures[streak["proposal"]] = streak.get("uwi")
+        self._save()
+
+    def _reconcile_failure_questions(self, now: float) -> None:
+        for key, streak in list(self.state.failure_streaks.items()):
+            if "proposal" in streak and not alive(streak, now):
+                self._failure_ended(key)
+        for proposal, name in list(self.state.recovered_failures.items()):
+            try:
+                self.ops.close_failure(proposal, name)
+            except (Exception, SystemExit) as error:  # noqa: BLE001
+                print(f"復旧した操作のUWIを終了できない。次の点検で再試行する: {error}", flush=True)
+                continue
+            del self.state.recovered_failures[proposal]
             self._save()

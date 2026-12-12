@@ -1,5 +1,5 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {BASE_PATH, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
+import {orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
 import {registerScreen} from "./shell.js";
 
 const hosts = document.getElementById("agents-hosts");
@@ -295,7 +295,7 @@ async function init() {
   try {
     const data = await fetchJson("/api/agents/hosts");
     recordUpdateSuccess("agents", "hosts");
-    for (const hostname of [null, ...data.remote]) {
+    for (const hostname of orderedHosts(data.remote, null)) {
       const section = document.createElement("section");
       const heading = document.createElement("h4");
       heading.className = "agent-host-heading section-heading";

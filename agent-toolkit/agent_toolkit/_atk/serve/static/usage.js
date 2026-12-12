@@ -1,4 +1,4 @@
-import {formatDisplayTime, identifierElement, textWithIdentifiers, valueLabel, recordUpdateSuccess, readWithRetries, recentlyObserved, retryDisplayedRead, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
+import {orderedHosts, formatDisplayTime, identifierElement, textWithIdentifiers, valueLabel, recordUpdateSuccess, readWithRetries, recentlyObserved, retryDisplayedRead, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {appendForecast, DAY, displayTimeFromSeconds, element, forecast, percent, quotaName, quotaRowTitle, quotaScope, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
 import {initializePayg, renderPayg, usePaygSnapshot, updatePayg, updateRemotePaygHosts} from "./usage_payg.js";
@@ -496,7 +496,7 @@ async function updateRemoteUsage(host, force) {
 }
 
 function useRemoteHosts(payload) {
-  remoteHostList = Array.isArray(payload.payg_remote_hosts) ? [...new Set(payload.payg_remote_hosts)] : [];
+  remoteHostList = orderedHosts(payload.payg_remote_hosts).slice(1);
   for (const [host, cached] of Object.entries(payload.remote_usage ?? {})) {
     if (!remoteUsage.has(host)) remoteUsage.set(host, {usage: cached.usage, error: cached.error, pending: false});
   }

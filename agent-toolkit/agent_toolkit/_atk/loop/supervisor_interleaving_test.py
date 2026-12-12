@@ -222,8 +222,14 @@ class _World:
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return list(self.entries)
 
-    def notify(self, title: str) -> None:
-        del title
+    def open_failure(self, proposal: str, title: str) -> str:
+        if self._pick("question", "saved", "failed") == "failed":
+            raise OSError(title)
+        return proposal
+
+    def close_failure(self, proposal: str, name: str | None) -> None:
+        if self._pick("resolve", "closed", "failed") == "failed":
+            raise OSError(proposal)
 
     def read_service_load(self) -> service_load.Snapshot | None:
         return None

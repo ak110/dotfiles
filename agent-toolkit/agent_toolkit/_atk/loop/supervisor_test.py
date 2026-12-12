@@ -156,8 +156,12 @@ class FakeOps:
     def journal(self) -> Iterable[Mapping[str, Any]]:
         return list(self.entries)
 
-    def notify(self, title: str) -> None:
+    def open_failure(self, proposal: str, title: str) -> str:
         self.notified.append(title)
+        return f"question-{len(self.notified)}.md"
+
+    def close_failure(self, proposal: str, name: str | None) -> None:
+        pass
 
     def _supervisor_id(self) -> str:
         return json.loads((self.tmp_path / "supervisor" / "state.json").read_text(encoding="utf-8"))["supervisor_id"]

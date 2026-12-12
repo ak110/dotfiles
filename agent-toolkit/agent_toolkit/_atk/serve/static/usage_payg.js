@@ -1,4 +1,4 @@
-import {BASE_PATH, SERVE_HOST, formatDisplayTime, formatUsd, readWithRetries, recentlyObserved, textWithIdentifiers} from "./common.js";
+import {orderedHosts, BASE_PATH, SERVE_HOST, formatDisplayTime, formatUsd, readWithRetries, recentlyObserved, textWithIdentifiers} from "./common.js";
 import {LegacySettingsError, readBudgetSettings, saveBudgetSetting} from "./settings.js";
 import {createSettingsHostRow, hostLabel} from "./settings_parts.js";
 import {DAY, appendForecast, element, forecast, percent, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
@@ -162,7 +162,9 @@ function accountRows(engine, members) {
     if (!byHost.has(entry.host) && accounts.has(remoteAccount(entry.host, engine))) byHost.set(entry.host, {host: entry.host});
   }
   const groups = new Map();
-  for (const member of byHost.values()) {
+  for (const host of orderedHosts([...remoteEntries.keys(), ...byHost.keys()])) {
+    const member = byHost.get(host);
+    if (!member) continue;
     const account = accountOf(member);
     const key = account ? `account:${account}` : `host:${member.host}`;
     if (!groups.has(key)) groups.set(key, {account, members: []});
@@ -302,7 +304,7 @@ export function updateRemotePaygHosts(hosts, {refresh = false, manual = false} =
   if (refresh) activeHostListReceived = true;
   hostListFailed = false;
   remoteHostStatus.textContent = "";
-  const names = [...new Set(hosts.filter(host => typeof host === "string" && host))];
+  const names = orderedHosts(hosts).slice(1);
   for (const [host, entry] of remoteEntries) {
     if (!names.includes(host)) {
       entry.generation++;
@@ -310,10 +312,13 @@ export function updateRemotePaygHosts(hosts, {refresh = false, manual = false} =
       remoteEntries.delete(host);
     }
   }
-  for (const host of names) {
-    if (!remoteEntries.has(host)) {
-      const entry = makeRemoteEntry(host);
-      remoteEntries.set(host, entry);
+  for (const [index, host] of names.entries()) {
+    const entry = remoteEntries.get(host) ?? makeRemoteEntry(host);
+    remoteEntries.delete(host);
+    remoteEntries.set(host, entry);
+    for (const status of Object.values(entry.statuses)) {
+      const parent = status.parentElement;
+      if (parent.children[index] !== status) parent.insertBefore(status, parent.children[index] ?? null);
     }
   }
   renderPayg();
@@ -487,10 +492,7 @@ async function loadHost(state, row, {retry = false, onReadFailure} = {}) {
     const data = await readBudgetSettings(row.host, {retry});
     if (editor !== state || !dialog.open) return false;
     if (!row.host) {
-      const hosts = Array.isArray(data.hosts) ? data.hosts : [];
-      for (const host of hosts) {
-        if (typeof host === "string" && host) addHost(state, host);
-      }
+      for (const host of orderedHosts(data.hosts).slice(1)) addHost(state, host);
     }
     const setting = data.settings?.[state.key];
     if (!setting || typeof setting.saved !== "string") throw new Error(setting?.error || "週予算を取得できません。");

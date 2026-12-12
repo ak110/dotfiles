@@ -1,4 +1,4 @@
-import {BASE_PATH, readFailure, recordUpdateSuccess, setDisplayedReadError} from "./common.js";
+import {orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, setDisplayedReadError} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {rowDirty, rowSavable} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
@@ -63,7 +63,7 @@ export function saveBudgetSetting(host, key, value, expected) {
 }
 
 function setHosts(hosts) {
-  const next = ["", ...(hosts ?? [])];
+  const next = orderedHosts(hosts);
   if (next.join("\n") === names.join("\n")) return false;
   names = next;
   for (const name of entries.keys()) if (!names.includes(name)) entries.delete(name);

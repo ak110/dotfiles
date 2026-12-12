@@ -4,7 +4,6 @@ import {BASE_PATH, formatDisplayTime, repositoryShortName, textWithIdentifiers} 
 // 会話を起動せずに`atk wi process-loop tell`と同じ伝言としてそのまま送る。  // pyfltr: allow-comment
 // 発話を読む妨げにならないよう既定で畳み、開いた時に起動するホストと対象リポジトリを読み直す。  // pyfltr: allow-comment
 const details = document.getElementById("process-loop-intervene");
-const breakdown = document.getElementById("process-loop-status-details");
 const form = document.getElementById("process-loop-intervene-form");
 const repositoryLabel = document.getElementById("process-loop-intervene-repo-label");
 const repository = document.getElementById("process-loop-intervene-repo");
@@ -237,18 +236,10 @@ async function send(event) {
   }
 }
 
-// 内訳と介入は同じ位置に重ねて開くため、一方を開いたら他方を閉じる。  // pyfltr: allow-comment
 details.addEventListener("toggle", () => {
-  if (!details.open) return;
-  breakdown.open = false;
-  void loadTargets();
-});
-breakdown.addEventListener("toggle", () => {
-  if (breakdown.open) details.open = false;
+  if (details.open) void loadTargets();
 });
 document.addEventListener("focusin", event => {
-  for (const panel of [details, breakdown]) {
-    if (panel.open && !panel.contains(event.target)) panel.open = false;
-  }
+  if (details.open && !details.contains(event.target)) details.open = false;
 });
 form.addEventListener("submit", send);

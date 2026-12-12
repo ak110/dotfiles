@@ -155,12 +155,11 @@ async def test_process_loop_overlays_do_not_push_the_status(screen_harness: _Scr
     await page.goto(screen_harness.base_url + "/process-loop")
     summary = page.locator("#process-loop-status-summary")
     await playwright.async_api.expect(summary).not_to_contain_text("取得中")
-    fixed = page.locator("#process-loop-status, #process-loop-status-at, #process-loop-status-summary, #process-loop-overview")
+    fixed = page.locator("#process-loop-status, #process-loop-status-summary, #process-loop-overview")
     before = await element_boxes(fixed)
-    for toggle in ("#process-loop-intervene > summary", "#process-loop-status-details > summary"):
-        await page.locator(toggle).click()
-        await page.wait_for_timeout(300)
-        assert_unmoved(before, await element_boxes(fixed), context=f"process-loopの{toggle}を開く（幅{width}）")
+    await page.locator("#process-loop-intervene > summary").click()
+    await playwright.async_api.expect(page.locator("#process-loop-intervene-form")).to_be_visible()
+    assert_unmoved(before, await element_boxes(fixed), context=f"process-loopの介入を開く（幅{width}）")
 
 
 @contextlib.asynccontextmanager
@@ -417,7 +416,7 @@ async def test_list_rows_place_date_after_host_on_every_screen(screen_harness: _
 _IDENTIFIER_SCREENS = (
     ("/wi-processing-lists", "#screen-plans .file", 2),
     ("/sessions", "#screen-sessions .session-item", 2),
-    ("/process-loop", "#process-loop-status-at:not(:empty)", 1),
+    ("/process-loop", "#process-loop-status-summary > div:nth-child(4)", 1),
     ("/agents", "#agents-hosts .agent-host-heading", 0),
     ("/usage", "#usage-refresh:enabled", 0),
     ("/settings", "#settings-content section", 0),
@@ -543,3 +542,77 @@ async def test_narrow_session_events_show_dates_when_opened(screen_harness: _Scr
     assert all(re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", text) for text in shown), shown
     await page.set_viewport_size({"width": 1280, "height": 900})
     await playwright.async_api.expect(dates.first).to_be_hidden()
+
+
+@pytest.mark.parametrize(
+    ("path", "ready", "pane", "controls"),
+    [
+        ("/", "#entry-list .entry-select", ".wi-screen-scroll", "#refresh-button, #create-button"),
+        ("/wi-processing-lists", "#files .file", "#screen-plans main", "#plan-title, #copy-btn"),
+        ("/sessions", "#sessions .session-item", "#screen-sessions main", "#detail-title, #session-search"),
+        ("/settings", "#settings-content section", "#settings-app", "#settings-search"),
+        ("/usage", "#usage-refresh:enabled", "#usage-workspace", "#usage-refresh"),
+        ("/agents", ".agent-host-heading", "#agents-app", ".agent-host-heading"),
+        ("/process-loop", "#process-loop-status-summary > div:nth-child(4)", "#process-loop-app", "#process-loop-log-button"),
+    ],
+)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_vertical_scroll_does_not_move_controls(
+    screen_harness: _ScreenHarness, path: str, ready: str, pane: str, controls: str
+) -> None:
+    page = screen_harness.page
+    await page.set_viewport_size({"width": 1280, "height": 900})
+    await page.goto(screen_harness.base_url + path)
+    await page.locator(ready).first.wait_for(state="visible")
+    if path == "/sessions":
+        await page.locator('#sessions .session-item[data-engine="claude"]').click()
+        await page.locator("#detail .event").first.wait_for(state="visible")
+    targets = page.locator(controls)
+    before = await element_boxes(targets)
+    assert before
+    await page.reload()
+    await page.locator(ready).first.wait_for(state="visible")
+    if path == "/sessions":
+        await page.locator('#sessions .session-item[data-engine="claude"]').click()
+        await page.locator("#detail .event").first.wait_for(state="visible")
+    assert_unmoved(before, await element_boxes(targets), context=f"{path}を再読み込み")
+    scroll = page.locator(pane).first
+    assert await scroll.evaluate("el => getComputedStyle(el).scrollbarGutter") == "stable"
+    # pyfltr: allow-comment 画面のデータ量に依存せず、同じペインの内容が収まる場合とあふれる場合を作る。
+    await scroll.evaluate("""el => {
+      const height = el.scrollHeight + 50 + 'px';
+      el.style.flex = 'none';
+      el.style.height = height;
+      el.style.minHeight = height;
+    }""")
+    assert await scroll.evaluate("el => el.scrollHeight <= el.clientHeight + 1")
+    short = await element_boxes(targets)
+    await scroll.evaluate("""el => {
+      const extra = document.createElement('div');
+      extra.style.minHeight = '3000px';
+      el.append(extra);
+    }""")
+    assert await scroll.evaluate("el => el.scrollHeight > el.clientHeight")
+    assert_unmoved(short, await element_boxes(targets), context=f"{path}に縦スクロールバーを表示")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_session_edges_do_not_move(screen_harness: _ScreenHarness) -> None:
+    page = screen_harness.page
+    await page.set_viewport_size({"width": 1280, "height": 1200})
+    await page.goto(screen_harness.base_url + "/sessions")
+    await page.locator('#sessions .session-item[data-engine="claude"]').click()
+    await page.locator("#detail .event").first.wait_for(state="visible")
+    buttons = page.locator("#session-reading .scroll-edges button")
+    expect = playwright.async_api.expect
+    await expect(buttons).to_have_count(2)
+    for button in await buttons.all():
+        await expect(button).to_be_visible()
+        await expect(button).to_be_disabled()
+    short = await element_boxes(buttons)
+    await page.locator("#detail").evaluate(
+        "node => node.insertAdjacentHTML('beforeend', '<div style=\"height:3000px\"></div>')"
+    )
+    for button in await buttons.all():
+        await expect(button).to_be_enabled()
+    assert_unmoved(short, await element_boxes(buttons), context="短い記録に長い発話が加わったとき")
