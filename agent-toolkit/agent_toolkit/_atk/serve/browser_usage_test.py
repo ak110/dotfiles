@@ -442,16 +442,23 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
     await expect(page.get_by_role("button", name="再取得", exact=True)).to_have_count(1)
     week_budget = page.get_by_role("button", name="Claudeの週予算を変更", exact=True)
     await week_budget.focus()
+    retry = banner.get_by_role("button", name="再取得")
+    retry_box = await retry.bounding_box()
+    links = page.locator("#usage-official-links a").first
+    link_box = await links.bounding_box()
+    assert retry_box and link_box
     try:
         async with (
             page.expect_request("**/api/usage/payg-budget"),
             page.expect_response("**/api/usage/exchange-rate"),
         ):
-            await banner.get_by_role("button", name="再取得").press("Enter")
+            await retry.press("Enter")
         await expect(page.locator("#usage-refresh")).to_have_js_property("hidden", False)
         retrying = banner.get_by_role("button", name="再取得中")
         await expect(retrying).to_be_disabled()
         await expect(retrying).to_be_focused()
+        assert await retrying.bounding_box() == retry_box
+        assert await links.bounding_box() == link_box
         await expect(page.get_by_role("button", name="再取得中", exact=True)).to_have_count(1)
         await expect(banner.get_by_role("status")).to_have_class("visually-hidden")
         await expect(banner.get_by_role("status")).to_have_text("再取得しています。")
