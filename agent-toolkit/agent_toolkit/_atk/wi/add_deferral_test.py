@@ -444,3 +444,38 @@ def test_append_reports_only_new_candidates(
     assert existing not in output.out
     line = saved.splitlines().index(added) + 1
     assert any(f"{line}行目（一致: 計画で）: {added}" in info for info in _info_lines(output.out))
+
+
+@pytest.mark.parametrize("size", [3999, 4000, 4001])
+@pytest.mark.parametrize("operation", ["add", "edit"])
+def test_body_length_excludes_quotes(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    operation: str,
+    size: int,
+) -> None:
+    notes = _setup_notes(tmp_path)
+    opening = "# 件名\n"
+    first = "## 根拠\n事実\n"
+    quote = "## ユーザー指摘の逐語引用\n```text\n## 引用内\n```\n"
+    last = "## 結論\n".ljust(size - len(opening + first), "決")
+    text = opening + first + quote + last
+    if operation == "add":
+        _patch_cmd_add_operations(monkeypatch)
+        _run_public_add(_cmd_add_args(tmp_path, text), notes, _FIXED_DT, tmp_path)
+    else:
+        monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
+        path = _write_awi_file(notes, "length.md")
+        with pytest.raises(SystemExit) as finished:
+            atk.main(_edit_body_args(tmp_path, path.name, text), home=tmp_path)
+        assert finished.value.code == 0
+        assert last in path.read_text(encoding="utf-8")
+    notices = [line for line in _info_lines(capsys.readouterr().out) if "上限" in line]
+    if size <= 4000:
+        assert notices == []
+    else:
+        (notice,) = notices
+        assert "4,001字（上限4,000字）" in notice
+        assert f"根拠: {len(first)}字、結論: {len(last):,}字" in notice
+        assert "引用内" not in notice

@@ -335,6 +335,10 @@ def _cmd_edit(
         except ActionableError as error:
             _outcome.report_failure(f"編集を拒否した: {error}", next_action=error.next_action)
             sys.exit(1)
+    if editing_body:
+        draft = message if message is not None else edited
+        parsed_draft = _frontmatter.parse_frontmatter(draft)
+        _add_reports.print_body_length(parsed_draft[1] if parsed_draft is not None else draft, path.name)
     if edited == original and not args.dry_run and args.draft_base is None:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)
