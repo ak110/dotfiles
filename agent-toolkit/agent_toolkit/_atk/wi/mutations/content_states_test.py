@@ -55,7 +55,7 @@ class TestCooldownEdit:
         ]
         parsed = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
         assert parsed is not None
-        assert parsed[0]["cooldown_until"] == display_time.local_iso("2999-01-01T00:00:00+00:00")
+        assert parsed[0]["cooldown_until"] == "2999-01-01T00:00:00+00:00"
         assert parsed[0]["cooldown_reason"] == "上流の公開待ち"
         assert parsed[1].strip() == "本文"
         if state == "inbox":
@@ -171,7 +171,7 @@ class TestCooldownEdit:
 
         parsed = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
         assert parsed is not None
-        assert parsed[0]["cooldown_until"] == display_time.local_iso("2999-01-01T00:00:00+00:00")
+        assert parsed[0]["cooldown_until"] == "2999-01-01T00:00:00+00:00"
         assert parsed[1].strip() == _EDITED_AWI_BODY
 
     def test_edit_rejects_invalid_awi_body_with_cooldown(

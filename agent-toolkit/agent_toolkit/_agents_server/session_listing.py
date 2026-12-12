@@ -425,7 +425,7 @@ def _registry_row(
         session["last_action"] = RELEASED_ACTION
         session["released"] = {
             "reason": resolution.released_reason,
-            "at": resolution.released_at,
+            "at": display_time.local_iso(resolution.released_at) if resolution.released_at else None,
             "next_action": RELEASED_NEXT_ACTION,
         }
     error = result_projection.resolution_interruption_error(resolution)

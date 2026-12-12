@@ -744,7 +744,6 @@ def test_catalog_unresolved_counts_keep_query_specific_scope(
 def test_catalog_period_edges_and_timestamp_ties(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], runtime: str
 ) -> None:
-    """since一致の終了を除き、boundary一致・未知時刻を含め、同時刻の元表記と順不同を保つ。"""
     root = tmp_path / "edges"
     entries: list[tuple[str, list[str | None]]] = [
         ("ended", ["2026-10-05T00:00:00Z"]),
@@ -784,7 +783,7 @@ def test_catalog_period_edges_and_timestamp_ties(
     assert set(parents) == {"boundary", "unknown", "unordered"}
     assert parents["unknown"]["started_at"] == "unknown"
     assert parents["unordered"]["started_at"] == display_time.local_iso("2026-10-05T23:00:00Z")
-    assert parents["unordered"]["finished_at"] == "2026-10-06T09:00:00+09:00"
+    assert parents["unordered"]["finished_at"] == display_time.local_iso("2026-10-06T09:00:00+09:00")
 
 
 def test_catalog_duplicate_ids_and_cycles_keep_first_record(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:

@@ -26,6 +26,16 @@ _PATTERNS = (
 )
 _ALLOWED = (
     (
+        "agent-toolkit/agent_toolkit/_common/session_registry.py",
+        "datetime.datetime.now(datetime.UTC).isoformat()",
+        "所有と解放を照合するレジストリの保存形式。表示時に変換する",
+    ),
+    (
+        "agent-toolkit/agent_toolkit/_atk/wi/attachments.py",
+        "stamp = now.astimezone(datetime.UTC).isoformat",
+        "旧版も読み取る履歴の区切り。表示時に変換する",
+    ),
+    (
         "agent-toolkit/agent_toolkit/_atk/serve/static/settings_overrides.js",
         "new Date(until.value).toISOString()",
         "ブラウザーから別の時間帯のホストへ一時設定の期限を渡すAPI引数",

@@ -58,7 +58,7 @@ def record_start_decision(instant: datetime.datetime, decision: FastTier) -> Non
             path,
             json.dumps(
                 {
-                    "at": instant.astimezone().isoformat(),
+                    "at": instant.isoformat(),
                     "tier": decision.tier,
                     "explanation": decision.explanation,
                     "source": decision.source,
@@ -277,18 +277,18 @@ def _transition(
         return previous, None
     if decision is not None:
         if identity is None or deadline is None or instant >= deadline:
-            return {"at": instant.astimezone().isoformat()}, None
+            return {"at": instant.isoformat()}, None
         return {
             "workspace": identity,
-            "until": min(instant + _REUSE_LIMIT, deadline).astimezone().isoformat(),
-            "at": instant.astimezone().isoformat(),
+            "until": min(instant + _REUSE_LIMIT, deadline).isoformat(),
+            "at": instant.isoformat(),
             "tier": decision.tier,
             "explanation": decision.explanation,
         }, None
     if previous is None or identity is None or "workspace" not in previous:
         return previous, None
     if previous["workspace"] != identity:
-        return {"at": instant.astimezone().isoformat()}, None
+        return {"at": instant.isoformat()}, None
     if datetime.datetime.fromisoformat(previous["until"]) <= (read_at or instant):
         return previous, None
     return previous, FastTier(

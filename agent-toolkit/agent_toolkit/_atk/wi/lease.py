@@ -97,7 +97,7 @@ class Owner:
             "kind": str(self.kind),
             **({"session": self.session} if self.session is not None else {}),
             **({"process": {key: str(value) for key, value in self.process.payload().items()}} if self.process else {}),
-            "acquired": self.acquired.astimezone().isoformat(timespec="seconds"),
+            "acquired": self.acquired.isoformat(timespec="seconds"),
         }
 
     @classmethod
@@ -141,8 +141,8 @@ class Lease:
             **({"session": self.session} if self.session is not None else {}),
             "delegated": "true" if self.delegated else "false",
             "process_loop": "true" if self.process_loop else "false",
-            "acquired": self.acquired.astimezone().isoformat(timespec="seconds"),
-            "expires": self.expires.astimezone().isoformat(timespec="seconds"),
+            "acquired": self.acquired.isoformat(timespec="seconds"),
+            "expires": self.expires.isoformat(timespec="seconds"),
         }
 
     @classmethod

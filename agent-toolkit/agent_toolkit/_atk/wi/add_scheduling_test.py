@@ -161,14 +161,15 @@ def test_public_add_cooldown_first_save_and_readiness(
     assert finished.value.code == 0
     paths = sorted(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
     assert len(paths) == 2
-    expected = datetime.datetime.fromisoformat(deadline).astimezone().isoformat() if deadline else None
+    expected = datetime.datetime.fromisoformat(deadline).isoformat() if deadline else None
     for path in paths:
         parsed = frontmatter.parse_frontmatter(path.read_text(encoding="utf-8"))
         assert parsed is not None
         assert parsed[0].get("cooldown_until") == expected
         assert parsed[0].get("cooldown_reason") == ("上流の公開待ち" if deadline else None)
     output = capsys.readouterr().out
-    assert f"cooldown_until: {expected or 'なし'}" in output
+    shown = datetime.datetime.fromisoformat(deadline).astimezone().isoformat() if deadline else "なし"
+    assert f"cooldown_until: {shown}" in output
     assert ("cooldown_reason: 上流の公開待ち" in output) == bool(deadline)
     boundary = datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.UTC)
     names = tuple(path.name for path in paths)

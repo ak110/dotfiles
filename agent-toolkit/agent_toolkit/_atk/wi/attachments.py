@@ -267,7 +267,7 @@ def write_histories(
     """
     pending: dict[pathlib.Path, bytes] = {}
     growth = 0
-    stamp = now.astimezone().isoformat(timespec="seconds")
+    stamp = now.astimezone(datetime.UTC).isoformat(timespec="seconds")
     for filename, sections in records.items():
         folder = _directory(private_notes, filename)
         path = folder / HISTORY_NAME

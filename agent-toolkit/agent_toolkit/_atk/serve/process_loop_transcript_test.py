@@ -1,3 +1,4 @@
+import datetime
 import json
 import pathlib
 import typing
@@ -207,7 +208,8 @@ def test_send_to_user_report_is_shown_as_assistant_utterance_in_time_order(tmp_p
         ("assistant", "**送った報告**"),
         ("assistant", "報告の後"),
     ]
-    assert page.events[1]["timestamp"] == "2026-12-06T00:00:03Z"
+    assert page.events[1]["timestamp"] == datetime.datetime.fromisoformat("2026-12-06T00:00:03Z").astimezone().isoformat()
+    assert report["timestamp"] == "2026-12-06T00:00:03Z"
     texts, _ = _read_all(supervisor, tmp_path, 2)
     assert texts == [*_expected(), "**送った報告**", "報告の後"]
 

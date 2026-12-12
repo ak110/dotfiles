@@ -129,10 +129,10 @@ def record_unavailable_candidate(
             "model": model,
             "effort": effort,
             "reason": reason,
-            "excluded_at": now.astimezone().isoformat(),
+            "excluded_at": now.isoformat(),
         }
         if retain_until is not None and retain_until > now:
-            entry["retain_until"] = retain_until.astimezone().isoformat()
+            entry["retain_until"] = retain_until.isoformat()
         kept.append(entry)
         return kept
 
