@@ -122,6 +122,20 @@ def installer_runners() -> list[object]:
     return params
 
 
+def assert_no_installer_writes(home: Path, kind: str) -> None:
+    allowed = {"codex-marketplace"}
+    if kind == "ps1":
+        allowed.update({".cache", ".local", ".config"})
+        runtime = home / ".dotnet"
+        if runtime.exists() or runtime.is_symlink():
+            shared_memory = runtime / "corefx/Runtime/SharedMemory/.dotnet/shm"
+            for path in (runtime, *runtime.rglob("*")):
+                assert not path.is_symlink() and path.is_dir() and shared_memory.is_relative_to(path), path
+            allowed.add(".dotnet")
+    assert {path.name for path in home.iterdir()} <= allowed
+    assert not (home / ".local/bin").exists()
+
+
 def make_command_stubs(
     tmp_path: pathlib.Path,
     *,

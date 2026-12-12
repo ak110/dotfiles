@@ -4,7 +4,7 @@ import pathlib
 
 import pytest
 
-from _test_helpers import installer_runners, make_command_stubs, read_log_lines, run_installer
+from _test_helpers import assert_no_installer_writes, installer_runners, make_command_stubs, read_log_lines, run_installer
 from _test_helpers import raw_base_url_fixture as _raw_base_url_fixture  # noqa: F401  # pytestがfixtureとして収集する。
 
 
@@ -21,9 +21,7 @@ def test_without_basics_only_refuses_and_changes_nothing(kind: str, tmp_path: pa
     assert "--basics-only" in result.stderr or "-BasicsOnly" in result.stderr
     assert "設定が完了しました。" not in result.stdout
     assert read_log_lines(stub_log) == []
-    # PowerShell自身が作る.cache・.local・.configと、テスト補助が置くcodex-marketplaceは対象外にする。
-    assert {path.name for path in home.iterdir()} <= {"codex-marketplace", ".cache", ".local", ".config"}
-    assert not (home / ".local/bin").exists()
+    assert_no_installer_writes(home, kind)
 
 
 @pytest.mark.parametrize("kind", installer_runners())
