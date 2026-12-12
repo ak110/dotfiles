@@ -305,6 +305,28 @@ async def test_closed_transport_rejects_new_connections_and_ends_running_channel
         await _path(transport)
 
 
+@pytest.mark.asyncio
+async def test_close_waits_for_the_connection_given_up_by_the_caller_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    # pyfltr: allow-comment 接続先が応答しない間に呼び出し側の期限で打ち切った準備も、閉じる前に子とパイプを片付ける。
+    processes: list[asyncio.subprocess.Process] = []
+    original = asyncio.create_subprocess_exec
+
+    async def start(*args: typing.Any, **kwargs: typing.Any) -> asyncio.subprocess.Process:
+        process = await original(*args, **kwargs)
+        processes.append(process)
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", start)
+    silent = _Launches([sys.executable, "-I", "-c", "import time; time.sleep(30)"])
+    transport = ssh_mux.MuxTransport(asyncio.get_running_loop(), idle_timeout=600, commands=silent)
+    with pytest.raises(subprocess.TimeoutExpired):
+        await asyncio.to_thread(transport.path, "host", 0.5)
+    await asyncio.to_thread(transport.close)
+    [process] = processes
+    assert process.returncode is not None
+    assert typing.cast(typing.Any, process)._transport.is_closing()  # noqa: SLF001  # pylint: disable=protected-access
+
+
 def test_route_selects_only_commands_with_a_mux_token() -> None:
     token = f"{ssh_mux.TOKEN_PREFIX}7"
     assert ssh_mux.route(["ssh", "-o", "BatchMode=yes", "host", "true"]) is None

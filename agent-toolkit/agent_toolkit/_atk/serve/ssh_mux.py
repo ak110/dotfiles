@@ -30,7 +30,7 @@ import time
 import typing
 
 from agent_toolkit._atk.serve import remote
-from agent_toolkit._common.process_tree import ProcessCancelled, cancellation_requested
+from agent_toolkit._common.process_tree import ProcessCancelled, cancellation_requested, close_pipes
 
 TOKEN_PREFIX = "atk-ssh-mux:"
 _SSH_FAILED = 255
@@ -45,6 +45,7 @@ _SSH_OPTIONS_WITH_VALUE = frozenset({"-S", "-o", "-F", "-i", "-p", "-l", "-J"})
 type CommandCandidates = typing.Callable[[str, float], typing.AsyncGenerator[tuple[list[str], str | None]]]
 
 _registry: dict[str, _Connection] = {}
+_stopping: set[asyncio.Future[None]] = set()
 _registry_lock = threading.Lock()
 _tokens = itertools.count(1)
 
@@ -217,12 +218,16 @@ class _Connection:
             except ConnectionResetError, BrokenPipeError:
                 ready = False
             if not ready:
-                await _stop(process)
+                # pyfltr: allow-comment 標準エラーの診断を読み終えるまでパイプを閉じない。閉じるのは下の後始末である。
+                await _stop(process, close=False)
                 assert process.stderr is not None
                 stderr = await process.stderr.read()
                 raise subprocess.CalledProcessError(process.returncode or _SSH_FAILED, argv, b"", stderr)
         except BaseException:
-            await asyncio.shield(_stop(process))
+            stopping = asyncio.ensure_future(_stop(process))
+            _stopping.add(stopping)
+            stopping.add_done_callback(_stopping.discard)
+            await asyncio.shield(stopping)
             raise
         return cls(host, process, idle_timeout)
 
@@ -327,7 +332,7 @@ async def _wait_ready(stream: asyncio.StreamReader) -> bool:
     return False
 
 
-async def _stop(process: asyncio.subprocess.Process) -> None:
+async def _stop(process: asyncio.subprocess.Process, *, close: bool = True) -> None:
     if process.stdin is not None and not process.stdin.is_closing():
         process.stdin.close()
     for action in (None, process.terminate, process.kill):
@@ -336,7 +341,9 @@ async def _stop(process: asyncio.subprocess.Process) -> None:
                 action()
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(process.wait(), _STOP_GRACE)
-            return
+            break
+    if close:
+        await close_pipes(process)
 
 
 def finished(host: str, *, use_stdin: bool, limit: int) -> MuxProcess:
@@ -514,4 +521,5 @@ class MuxTransport:
     async def _stop_all(self) -> None:
         connections = [peer.connection for peer in self._peers.values() if peer.connection is not None]
         self._peers.clear()
-        await asyncio.gather(*(connection.stop() for connection in connections), return_exceptions=True)
+        # pyfltr: allow-comment 取り消しや時間切れで打ち切った接続の準備も、子とパイプの後始末を終えてから戻る。
+        await asyncio.gather(*(connection.stop() for connection in connections), *_stopping, return_exceptions=True)

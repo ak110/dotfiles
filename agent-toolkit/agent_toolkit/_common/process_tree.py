@@ -23,6 +23,7 @@ WindowsのCodex App Serverでは、この漏れた孫が一時領域を保持し
 `run_with_timeout`と`process_scope`は回収不能を`ReclaimError`で送出し、所有対象を保持して同じ対象の回収を再試行できるようにする。
 """
 
+import asyncio
 import contextlib
 import contextvars
 import dataclasses
@@ -877,3 +878,18 @@ def residual_message(residual: list[str], *, context: str, retryable: bool = Tru
         "（POSIXは`kill -KILL <PID>`、Windowsは`taskkill /PID <PID> /T /F`）。"
         f"{unresolved}"
     )
+
+
+async def close_pipes(process: asyncio.subprocess.Process) -> None:
+    """終了した子の標準入出力のパイプを閉じ、閉じ終えるまで待つ。  pyfltr: allow-comment
+
+    `wait`は子の終了で戻り、パイプの切断を待たない。
+    孫が標準出力を引き継いで持つ間に呼び出し側の`asyncio.run`がイベントループを閉じると、閉じていないtransportが残る。
+    WindowsではそのtransportのGC時に`ValueError: I/O operation on closed pipe`が出る。
+    """
+    transport = getattr(process, "_transport", None)
+    if transport is None:
+        return
+    transport.close()
+    # pyfltr: allow-comment パイプの切断の通知はclose()の後の反復で届く。
+    await asyncio.sleep(0)
