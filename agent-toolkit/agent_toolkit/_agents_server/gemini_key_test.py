@@ -11,10 +11,10 @@ import pytest
 import quart
 
 from agent_toolkit._agents_server import antigravity
-from agent_toolkit._atk import config_settings, usage_control
+from agent_toolkit._atk import config_approvals, config_settings, usage_control
 from agent_toolkit._atk.serve import settings_routes, shell_routes
 from agent_toolkit._atk.serve.config import ServeConfig
-from agent_toolkit._common import antigravity_cli, env_values, usage_allocation, usage_permissions
+from agent_toolkit._common import env_values
 from agent_toolkit._testing.config_support import _isolate_platformdirs, _isolate_serve_environment_fixture, _main
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
@@ -116,17 +116,6 @@ _BILLING: dict[str, dict[str, object]] = {
 }
 
 
-def _permit_google_credits(*states: bool) -> None:
-    store = usage_control.local_store()
-    account = usage_permissions.Account("agy", antigravity_cli.USAGE_ACCOUNT)
-    for credits in states:
-        row = usage_allocation.Permission(
-            account=usage_permissions.Permissions(account, subscription=True, credits=credits),
-            connection_refs=("subscription",),
-        )
-        assert store.record_inputs(store.snapshot().revisions, permissions=(row,), observations=())
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize("revoked", [False, True])
 @pytest.mark.parametrize("billing", list(_BILLING))
@@ -144,7 +133,14 @@ async def test_google_benefit_never_launches_api(tmp_path: Path, monkeypatch, bi
     for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "Gemini_Api_Key"):
         monkeypatch.setenv(name, "dummy-environment-key")
     assert _main(tmp_path, "config", "set", _KEY, "dummy-registered-key") == 0
-    _permit_google_credits(*((True, False) if revoked else (True,)))
+    permission = "google_credits_permitted"
+    assert permission not in config_settings.SHARED_SETTING_KEYS
+    assert config_approvals.protects_arguments(("set", permission, "true"))
+    assert config_approvals.protects_update({"action": "set", "key": permission, "value": "true"})
+    assert not usage_control.projection()["google_benefit"]["credits_permitted"]
+    assert _main(tmp_path, "config", "set", permission, "true") == 0
+    if revoked:
+        assert _main(tmp_path, "config", "set", permission, "--clear") == 0
     projected = usage_control.projection()["google_benefit"]
     assert projected["key_registered"] and projected["credits_permitted"] is not revoked
     assert not projected["available"]

@@ -7,7 +7,7 @@ import {createRepositorySection} from "./settings_repositories.js";
 
 
 // SSH先ホストに残っている廃止済みのリセット設定も編集欄に出さない。codex_auto_resetはアカウント別の設定として除く。 pyfltr: allow-comment
-const resetSettings = new Set(["usage_reset_permissions", "account_settings"]);
+const resetSettings = new Set(["usage_reset_permissions", "account_settings", "google_credits_permitted"]);
 const usageBudgetSettings = new Set(["claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd"]);
 const GROUPS = [
   ["models", "工程別モデル", "claude-code-models.md#工程別モデル設定"],

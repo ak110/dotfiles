@@ -75,6 +75,10 @@ def _products(snapshot: allocation.Snapshot) -> dict[str, str]:
 
 def _live(row: allocation.Permission, values: Mapping[str, str], cutover: allocation.Cutover | None) -> allocation.Permission:
     product = row.account.account.product
+    if product == "agy":
+        return row.model_copy(
+            update={"account": dataclasses.replace(row.account, credits=values.get("google_credits_permitted") == "true")}
+        )
     if product not in payg_budget.ENGINES:
         return row
     wallet = payg_budget.parse_account(values.get(payg_budget.account_setting_key(product), ""))
@@ -169,9 +173,7 @@ def projection(snapshot: allocation.Snapshot | None = None) -> dict[str, Any]:
         "schema_version": snapshot.cutover.schema_version if snapshot.cutover else None,
         "google_benefit": {
             "key_registered": bool(config_settings.load_config().get(env_values.GEMINI_KEY_SETTING)),
-            "credits_permitted": any(
-                row.account.account.product == "agy" and row.account.credits for row in snapshot.permissions
-            ),
+            "credits_permitted": config_resolution.resolve_mutable_setting("google_credits_permitted") == "true",
             "available": False,
             "reason": "Google特典だけではAPIの請求を止められません。キー登録や入金は不要です。",
         },

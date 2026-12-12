@@ -114,6 +114,14 @@ async def test_gemini_key_is_masked_and_does_not_unlock_usage(
     await agree(True)
     await screen_save("")
     await agree(False, usage=True)
+    permission = page.locator('[data-setting="google_credits_permitted"]')
+    await _open_setting(permission)
+    await permission.locator("select").select_option("true")
+    await permission.get_by_role("button", name="保存").click()
+    await expect(permission.locator(".settings-item-result")).to_have_text("保存しました。")
+    benefit = json.loads(cli("config", "usage", "--json"))["allocation"]["google_benefit"]
+    assert benefit["credits_permitted"] and not benefit["available"] and not benefit["key_registered"]
+    cli("config", "set", "google_credits_permitted", "--clear")
     await screen_save(keys[3])
     await agree(True)
     cli("config", "set", "gemini_api_key", "--clear")

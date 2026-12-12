@@ -84,7 +84,11 @@ async function saveAccountSetting(host, engine, accountKey, key, value, statusId
   accountWrites.set(statusId, {pending: true});
   if (data) render(data);
   try {
-    await request("/api/usage/account-setting", {host, engine, account_key: accountKey, key, value});
+    if (!host && key === "google_credits_permitted") {
+      await request("/api/settings", {action: "set", key, value});
+    } else {
+      await request("/api/usage/account-setting", {host, engine, account_key: accountKey, key, value});
+    }
     accountWrites.set(statusId, {message: "保存しました。"});
     accountDrafts.delete(`${engine}:${key}`);
     if (host) await updateRemoteUsage(host, true);
@@ -138,10 +142,21 @@ function renderAccountSettings(section, engine, suffix, members) {
   const {target, accountKey} = found;
   const prefix = `usage-${engine}${suffix}-account-settings`;
   const items = target.usage.account_settings[engine];
+  const group = settingGroup("アカウントの設定", prefix, target.host, engine, accountKey, items);
+  const start = engine === "codex" ? target.usage.codex_fast_start : null;
+  if (start) {
+    const speed = start.speed ? `${start.speed}（${start.source}）` : start.source;
+    group.append(element("p", `Codexの速度の最後の起動時判定: ${speed}`, "settings-row-note secondary-text"));
+  }
+  section.append(group);
+  appendUnmovedNote(section, engine, members);
+}
+
+function settingGroup(title, prefix, host, engine, accountKey, items) {
   const group = element("div", "", "account-settings");
   group.id = prefix;
   group.setAttribute("role", "group");
-  const heading = element("h4", "アカウントの設定", "account-settings-title");
+  const heading = element("h4", title, "account-settings-title");
   heading.id = `${prefix}-heading`;
   group.setAttribute("aria-labelledby", heading.id);
   group.append(heading);
@@ -196,7 +211,7 @@ function renderAccountSettings(section, engine, suffix, members) {
     footer.append(save);
     form.addEventListener("submit", event => {
       event.preventDefault();
-      void saveAccountSetting(target.host, engine, accountKey, item.key, input.value, statusId);
+      void saveAccountSetting(host, engine, accountKey, item.key, input.value, statusId);
     });
     form.append(rows, footer);
     const body = element("div", "", "settings-row-body");
@@ -204,13 +219,7 @@ function renderAccountSettings(section, engine, suffix, members) {
     block.append(summary, body);
     group.append(block);
   }
-  const start = engine === "codex" ? target.usage.codex_fast_start : null;
-  if (start) {
-    const speed = start.speed ? `${start.speed}（${start.source}）` : start.source;
-    group.append(element("p", `Codexの速度の最後の起動時判定: ${speed}`, "settings-row-note secondary-text"));
-  }
-  section.append(group);
-  appendUnmovedNote(section, engine, members);
+  return group;
 }
 
 function hostName(host) {
@@ -390,6 +399,13 @@ function render(payload, reportFailure = lastReportFailure) {
   }
   for (const entry of entries) {
     const allocation = entry.usage?.allocation;
+    if (!entry.host && allocation?.google_benefit) {
+      body.append(settingGroup("この環境のGoogle特典", "usage-google", "", "google", null, [{
+        key: "google_credits_permitted", choices: ["false", "true"],
+        value: String(allocation.google_benefit.credits_permitted),
+        description: "付与済み特典だけの利用許可です。許可しても、特典で停止できない間はAPIを起動しません。",
+      }]));
+    }
     if (!allocation) continue;
     const section = element("section", "", "metric-section");
     section.append(element("h3", hostName(entry.host) + "の期間配分", "section-heading"));

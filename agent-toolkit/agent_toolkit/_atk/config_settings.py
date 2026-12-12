@@ -159,7 +159,7 @@ WEEKLY_FLAG_KEYS = frozenset({*(work.setting for work in weekly_work.DEFINITIONS
 
 PROCESS_LOOP_SERVICE_SETTING = "process_loop_service"
 # サービスの起動を伴うため、環境変数で上書きせず保存値だけを使う。 pyfltr: allow-comment
-SAVED_ONLY_KEYS = (PROCESS_LOOP_SERVICE_SETTING, env_values.GEMINI_KEY_SETTING)
+SAVED_ONLY_KEYS = (PROCESS_LOOP_SERVICE_SETTING, env_values.GEMINI_KEY_SETTING, "google_credits_permitted")
 # 廃止したキーを実装している旧版のSSH先ホストはリセット権を使うため、汎用の設定画面から書かせない。 pyfltr: allow-comment
 RETIRED_RESET_KEYS = ("claude_auto_reset", "usage_reset_permissions")
 
@@ -168,6 +168,7 @@ MUTABLE_KEY_DEFAULTS = {
     **CONNECTION_DEFAULTS,
     "codex_payg_weekly_budget_usd": "0",
     env_values.GEMINI_KEY_SETTING: "",
+    "google_credits_permitted": "false",
     "claude_credits_env": "",
     "claude_payg_env": "",
     "claude_payg_weekly_budget_usd": "0",
@@ -195,6 +196,7 @@ MUTABLE_KEY_DEFAULTS = {
 
 # 同じprivate-notesを使う端末は共有を既定とし、端末ごとに残す設定だけを理由とともに列挙する。  # pyfltr: allow-comment
 HOST_SETTING_REASONS = {
+    "google_credits_permitted": "環境ごとにGoogle特典の請求先が異なるため",
     "agents_concurrency": "CPU・メモリと他のプロセスの負荷に合わせる上限のため",
     "progress_report_minutes": "送信を担う端末ごとに間隔を設定するため",
     "progress_report_argv": "送信操作とその認可が端末に依存するため",
@@ -426,7 +428,11 @@ def config_env_name(key: str) -> str:
 
 
 def config_environment_variable_names() -> tuple[str, ...]:
-    return tuple(config_env_name(key) for key in MUTABLE_KEY_DEFAULTS if key != env_values.GEMINI_KEY_SETTING)
+    return tuple(
+        config_env_name(key)
+        for key in MUTABLE_KEY_DEFAULTS
+        if key not in (env_values.GEMINI_KEY_SETTING, "google_credits_permitted")
+    )
 
 
 def validate_stage_model_candidates(value: str) -> None:
@@ -457,6 +463,7 @@ def parse_agents_concurrency(value: str) -> tuple[str, float] | None:
 
 
 SETTING_CHOICES = {
+    "google_credits_permitted": ("false", "true"),
     "serve_encrypted_transport": ("true", "false"),
     "serve_installed": ("true", "false"),
     "dotfiles_mode": ("full", "minimal"),
@@ -473,6 +480,7 @@ SETTING_CHOICES = {
 }
 
 _SETTING_DESCRIPTIONS = {
+    "google_credits_permitted": "Googleの付与済み特典だけを使ってよいか。許可しても特典で停止できない間はAPIを起動しません。",
     env_values.GEMINI_KEY_SETTING: "Gemini APIキーの登録状態。登録してもGoogle特典や支払いを許可しない。",
     "execute_model": "実装を担当するモデル候補",
     "review_model": "通常のレビューを担当するモデル候補",

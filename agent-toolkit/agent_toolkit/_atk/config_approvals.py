@@ -45,6 +45,7 @@ PROTECTED_POLICY_KEYS = frozenset(
         "claude_credits_permitted",
         "codex_subscription_permitted",
         "codex_credits_permitted",
+        "google_credits_permitted",
     }
 )
 
