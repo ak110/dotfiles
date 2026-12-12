@@ -321,7 +321,7 @@ async def test_close_waits_for_the_connection_given_up_by_the_caller_timeout(mon
     transport = ssh_mux.MuxTransport(asyncio.get_running_loop(), idle_timeout=600, commands=silent)
     with pytest.raises(subprocess.TimeoutExpired):
         await asyncio.to_thread(transport.path, "host", 0.5)
-    await asyncio.to_thread(transport.close)
+    await asyncio.wait_for(asyncio.to_thread(transport.close), timeout=10)
     [process] = processes
     assert process.returncode is not None
     assert typing.cast(typing.Any, process)._transport.is_closing()  # noqa: SLF001  # pylint: disable=protected-access

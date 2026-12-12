@@ -45,7 +45,6 @@ _SSH_OPTIONS_WITH_VALUE = frozenset({"-S", "-o", "-F", "-i", "-p", "-l", "-J"})
 type CommandCandidates = typing.Callable[[str, float], typing.AsyncGenerator[tuple[list[str], str | None]]]
 
 _registry: dict[str, _Connection] = {}
-_stopping: set[asyncio.Future[None]] = set()
 _registry_lock = threading.Lock()
 _tokens = itertools.count(1)
 
@@ -198,7 +197,9 @@ class _Connection:
         self._schedule_idle()
 
     @classmethod
-    async def start(cls, host: str, argv: list[str], timeout: float, idle_timeout: float) -> _Connection:
+    async def start(
+        cls, host: str, argv: list[str], timeout: float, idle_timeout: float, stopping: set[asyncio.Task[None]]
+    ) -> _Connection:
         process = await asyncio.create_subprocess_exec(
             *argv,
             stdin=asyncio.subprocess.PIPE,
@@ -224,10 +225,10 @@ class _Connection:
                 stderr = await process.stderr.read()
                 raise subprocess.CalledProcessError(process.returncode or _SSH_FAILED, argv, b"", stderr)
         except BaseException:
-            stopping = asyncio.ensure_future(_stop(process))
-            _stopping.add(stopping)
-            stopping.add_done_callback(_stopping.discard)
-            await asyncio.shield(stopping)
+            task = asyncio.create_task(_stop(process))
+            stopping.add(task)
+            task.add_done_callback(stopping.discard)
+            await asyncio.shield(task)
             raise
         return cls(host, process, idle_timeout)
 
@@ -461,6 +462,7 @@ class MuxTransport:
         self._idle_timeout = idle_timeout
         self._commands = commands or _ssh_commands
         self._peers: dict[str, _Peer] = {}
+        self._stopping: set[asyncio.Task[None]] = set()
         self._closed = False
 
     def path(self, host: str, timeout: float) -> str:
@@ -495,7 +497,7 @@ class MuxTransport:
                 if remaining <= 0:
                     raise subprocess.TimeoutExpired(argv, timeout)
                 try:
-                    connection = await _Connection.start(host, argv, remaining, self._idle_timeout)
+                    connection = await _Connection.start(host, argv, remaining, self._idle_timeout, self._stopping)
                 except subprocess.CalledProcessError as error:
                     if error.returncode == _SSH_FAILED:
                         raise
@@ -522,4 +524,4 @@ class MuxTransport:
         connections = [peer.connection for peer in self._peers.values() if peer.connection is not None]
         self._peers.clear()
         # pyfltr: allow-comment 取り消しや時間切れで打ち切った接続の準備も、子とパイプの後始末を終えてから戻る。
-        await asyncio.gather(*(connection.stop() for connection in connections), *_stopping, return_exceptions=True)
+        await asyncio.gather(*(connection.stop() for connection in connections), *self._stopping, return_exceptions=True)

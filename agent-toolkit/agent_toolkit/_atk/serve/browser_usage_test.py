@@ -564,3 +564,37 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     mode = "available"
     await refresh.click()
     await expect(card.get_by_role("progressbar", name="Gemini Models・週の使用率")).to_be_visible()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_displayed_failure_clears_by_periodic_refresh_after_recovery(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    attempts = 0
+    recovered = False
+
+    def refresh_for_display(**_kwargs):
+        nonlocal attempts
+        attempts += 1
+        return {
+            "refresh_context": usage_settings.context_id(),
+            "last_refresh_at": time.time(),
+            "refresh_failures": [] if recovered else ["Codex: ValueError: 時間内に応答しませんでした"],
+        }
+
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", refresh_for_display)
+    page = screen_harness.page
+    await page.route("**/api/usage/payg-budget", lambda route: route.fulfill(json={}))
+    await page.route("**/api/usage/exchange-rate", lambda route: route.fulfill(json={"rate": None}))
+    await page.clock.install()
+    await page.goto(screen_harness.base_url + "/usage")
+    expect = playwright.async_api.expect
+    banner = page.locator("#update-status")
+    await page.clock.fast_forward(1800)
+    await expect(banner).to_contain_text("利用枠を取得できません。")
+    assert attempts == 2
+    recovered = True
+    await page.clock.fast_forward(300_000)
+    await expect(banner).to_be_hidden()
+    await expect(page.locator("#screen-usage").get_by_role("button", name="再取得", exact=True)).to_be_enabled()
+    assert attempts == 3
