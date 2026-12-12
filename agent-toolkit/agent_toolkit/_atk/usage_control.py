@@ -29,6 +29,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common import usage_allocation as allocation
 from agent_toolkit._common import usage_permissions as permissions
 
+_REPUTATION = Path(__file__).resolve().parents[2] / "skills/delegate/references/model-reputation.md"
 _CREDITS_KEYS = config_resolution.CREDITS_CONNECTION_KEYS
 _PAYG_KEYS = {"claude": "claude_payg_env", "codex": "codex_payg_provider"}
 
@@ -248,7 +249,8 @@ def _basis(snapshot: allocation.Snapshot, catalogs: dict[str, model_catalog.Cata
         boundaries.append(snapshot.cutover.temporary_until)
     now = time.time()
     elapsed = [stamp for stamp in boundaries if stamp is not None and stamp <= now]
-    return _digest([snapshot.revisions.model_dump(), catalogs, usage_demand.activity(), windows, elapsed])
+    reputation = _REPUTATION.read_text(encoding="utf-8")
+    return _digest([snapshot.revisions.model_dump(), catalogs, usage_demand.activity(), windows, elapsed, reputation])
 
 
 def _windows() -> dict[str, list[dict[str, Any]]]:
