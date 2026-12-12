@@ -16,7 +16,14 @@ from agent_toolkit._testing.config_support import (
     _isolate_serve_environment_fixture,
     _main,
     _write_config,
+    permit_credits,
 )
+
+
+@pytest.fixture(autouse=True)
+def _credits_permitted(monkeypatch: pytest.MonkeyPatch, _isolate_platformdirs: None) -> None:
+    permit_credits(monkeypatch)
+
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
 

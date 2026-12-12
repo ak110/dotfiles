@@ -23,7 +23,7 @@ from agent_toolkit._common import (
 from agent_toolkit._common import usage_allocation as allocation
 from agent_toolkit._common import usage_permissions as permissions
 
-_CREDITS_KEYS = {"claude": "claude_credits_env", "codex": "codex_credits_provider"}
+_CREDITS_KEYS = config_resolution.CREDITS_CONNECTION_KEYS
 
 
 def local_store() -> allocation.Store:
@@ -69,7 +69,7 @@ def _products(snapshot: allocation.Snapshot) -> dict[str, str]:
     return current
 
 
-def _live(row: allocation.Permission, values: Mapping[str, str]) -> allocation.Permission:
+def _live(row: allocation.Permission, values: Mapping[str, str], cutover: allocation.Cutover | None) -> allocation.Permission:
     product = row.account.account.product
     if product not in payg_budget.ENGINES:
         return row
@@ -79,7 +79,14 @@ def _live(row: allocation.Permission, values: Mapping[str, str]) -> allocation.P
     row_settings = table.get(f"{product}:{row.account.account.identity}", {})
 
     def permitted(kind: str) -> bool:
-        return row_settings.get(f"{product}_{kind}_permitted", "true") == "true"
+        return config_resolution.permitted(
+            product,
+            row.account.account.identity,
+            kind,
+            explicit=row_settings.get(f"{product}_{kind}_permitted", "inherit"),
+            cutover=cutover,
+            configured=bool(values.get(_CREDITS_KEYS[product])),
+        )
 
     return row.model_copy(
         update={
@@ -111,8 +118,8 @@ def synchronize(store: allocation.Store) -> allocation.Snapshot:
                 account=permissions.Permissions(account, subscription=True, credits=False),
                 connection_refs=("subscription",),
             )
-    rows = tuple(_live(row, values) for row in existing.values())
     cutover = snapshot.cutover
+    rows = tuple(_live(row, values, cutover) for row in existing.values())
     if cutover is None:
         models = []
         for key, default in config_settings.MODEL_DEFAULTS.items():
@@ -122,8 +129,13 @@ def synchronize(store: allocation.Store) -> allocation.Snapshot:
             except ValueError:
                 value = default
             models.append((cast("allocation.Stage", key.removesuffix("_model")), value))
+        # 移行時点で利用できた区分を記録し、以後の`inherit`はこの記録だけに従う。  pyfltr: allow-comment
         cutover = allocation.Cutover(
-            source_revision=_digest(models), generation=1, members=("local",), initial_models=tuple(models)
+            source_revision=_digest(models),
+            generation=1,
+            members=("local",),
+            initial_models=tuple(models),
+            baseline_permissions=rows,
         )
     if snapshot.cutover != cutover or snapshot.permissions != rows:
         if not store.update_permissions(

@@ -83,3 +83,9 @@ def _saved(tmp_path: pathlib.Path) -> dict[str, str]:
 def _isolate_serve_environment_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("AGENT_TOOLKIT_SERVE_HOST", "AGENT_TOOLKIT_SERVE_PORT"):
         monkeypatch.delenv(name, raising=False)
+
+
+def permit_credits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """接続順を確かめる試験で、移行で引き継ぐ相手のないAPIクレジットを利用者が許可した状態にする。  pyfltr: allow-comment"""
+    for engine in ("claude", "codex"):
+        monkeypatch.setenv(config_module._config_env_name(f"{engine}_credits_permitted"), "true")

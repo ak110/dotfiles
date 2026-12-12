@@ -261,12 +261,24 @@ class _ExhaustedProviderClient(ProviderClient):
             return {"outcome": "reset"}
         return await super().request(method, params, **kwargs)
 
+    quota_generation = 0
 
-@pytest.mark.parametrize("auto_reset", [False, True])
+    async def request_reset(self, method: str, params: Any, *, generation: int, **kwargs: Any) -> dict[str, Any]:
+        assert generation == self.quota_generation
+        return await self.request(method, params, **kwargs)
+
+
+@pytest.mark.parametrize(("auto_reset", "cutover"), [(False, False), (True, False), (True, True)])
 @pytest.mark.asyncio
-async def test_managed_start_at_the_weekly_limit_uses_a_reset(monkeypatch, tmp_path, provider_environment, auto_reset):
+async def test_managed_start_at_the_weekly_limit_uses_a_reset(monkeypatch, tmp_path, provider_environment, auto_reset, cutover):
     del provider_environment
     set_connections(monkeypatch, "subscription")
+    if cutover:
+        from agent_toolkit._atk import usage_control
+        from agent_toolkit._common import usage_allocation
+
+        moved = usage_allocation.Cutover(source_revision="fixture", generation=1, members=("local",))
+        assert usage_control.local_store().update_permissions(0, lambda _: (moved, ()))
     monkeypatch.setenv(config._config_env_name("codex_usage_limit_wait"), "five-hour")
     row = {"codex_auto_reset": "true"} if auto_reset else {}
     config.save_mutable_settings({"account_settings": json.dumps({"codex:current-account": row})})
@@ -324,3 +336,22 @@ async def test_expiring_right_requires_valid_week_and_observed_recovery(case):
     assert result.recovered == expected
     assert sent == (["early"] if expected else [])
     assert account.consumed == int(expected)
+
+
+@pytest.mark.parametrize(("planned", "expected"), [(None, True), ("other-account", True), ("known", False)])
+def test_permission_is_enough_unless_the_decision_plans_another_right(planned, expected):
+    from agent_toolkit._atk import usage_control
+    from agent_toolkit._common import codex_weekly, usage_allocation
+
+    now = time.time()
+    selected = codex_weekly.select_weekly(_Account().limits() | {"accountId": "known"})
+    store = usage_control.local_store()
+    if planned is not None:
+        claim = store.claim(ttl=60)
+        assert claim is not None
+        review = usage_allocation.ResetReview(
+            account=planned, right="planned-right", targets=("codex:secondary",), expires_at=now + 600
+        )
+        decision = usage_allocation.Decision(reason="fixture", next_review_at=now + 600, reset_review=review)
+        assert store.commit(claim, decision)
+    assert codex_auto_reset._planned("known", selected, "other-right") is expected

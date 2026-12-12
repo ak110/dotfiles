@@ -181,10 +181,10 @@ MUTABLE_KEY_DEFAULTS = {
     "codex_worker_quota_guard": "true",
     "codex_worker_quota_margin_percent": "",
     "codex_auto_reset": "false",
-    "claude_subscription_permitted": "true",
-    "claude_credits_permitted": "true",
-    "codex_subscription_permitted": "true",
-    "codex_credits_permitted": "true",
+    "claude_subscription_permitted": "inherit",
+    "claude_credits_permitted": "inherit",
+    "codex_subscription_permitted": "inherit",
+    "codex_credits_permitted": "inherit",
     "account_settings": "{}",
     "claude_code_mode": "true",
     "weekly_research_x_env": "",
@@ -482,7 +482,7 @@ SETTING_CHOICES = {
     "codex_worker_quota_guard": ("true", "false"),
     "codex_auto_reset": ("true", "false"),
     **{
-        f"{engine}_{kind}_permitted": ("true", "false")
+        f"{engine}_{kind}_permitted": ("inherit", "true", "false")
         for engine in ("claude", "codex")
         for kind in ("subscription", "credits")
     },
@@ -531,12 +531,12 @@ _SETTING_DESCRIPTIONS = {
         "Codexの週次の利用上限に届いた時に、リセット権を1回使って委譲を続けるか"
         "（trueの間は週次枠の取り置きで止めない。リセット権が無い時は利用上限の扱いに従う）"
     ),
-    "claude_subscription_permitted": "Claudeのサブスクリプション枠で起動・再開するか（falseで接続の設定によらず使わない）",
-    "claude_credits_permitted": "ClaudeのAPIクレジット（claude_credits_env）を使ってよいか",
+    "claude_subscription_permitted": "Claudeのサブスクリプション枠で起動・再開するか（inheritは移行で引き継いだ許可）",
+    "claude_credits_permitted": "ClaudeのAPIクレジットを使ってよいか（inheritは移行時に接続を設定済みだった場合だけ許可）",
     "codex_subscription_permitted": (
-        "Codexのサブスクリプション（ChatGPTログイン）で起動・再開するか（falseで接続の設定によらず使わない）"
+        "Codexのサブスクリプション（ChatGPTログイン）で起動・再開するか（inheritは移行で引き継いだ許可）"
     ),
-    "codex_credits_permitted": "CodexのAPIクレジット（codex_credits_provider）を使ってよいか",
+    "codex_credits_permitted": "CodexのAPIクレジットを使ってよいか（inheritは移行時に接続を設定済みだった場合だけ許可）",
     "account_settings": "アカウントごとの設定の表（Claudeの保護・待機、Codexの取り置き・自動リセット・待機・高速モード）",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
     "claude_usage_limit_wait": "Claudeの利用上限に達した場合に回復を待つ範囲",

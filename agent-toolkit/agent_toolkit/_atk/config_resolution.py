@@ -15,6 +15,7 @@ from agent_toolkit._common import (
     usage_allocation,
     usage_forecast,
     usage_observation,
+    usage_permissions,
     usage_settings,
 )
 from agent_toolkit._common.next_action import ActionableError
@@ -127,6 +128,9 @@ def claude_cli_subscription_pressure(observed: Mapping[str, object], profile: Ma
     return "imminent" if imminent else "sufficient" if sufficient else "unknown"
 
 
+CREDITS_CONNECTION_KEYS = {"claude": "claude_credits_env", "codex": "codex_credits_provider"}
+
+
 def _allocation_snapshot() -> usage_allocation.Snapshot | None:
     try:
         return usage_allocation.Store(usage_observation.state_dir(), f"local:{usage_settings.context_id()}").snapshot()
@@ -134,18 +138,50 @@ def _allocation_snapshot() -> usage_allocation.Snapshot | None:
         return None
 
 
+def permitted(
+    engine: str, identity: str | None, kind: str, *, explicit: str, cutover: usage_allocation.Cutover | None, configured: bool
+) -> bool:
+    """支払い区分の利用許可を返す。明示した値を優先し、`inherit`は移行時に利用できた区分だけを許す。  pyfltr: allow-comment
+
+    サブスクリプションは従来から追加の支払いなしに使えたため許す。
+    クレジットは、識別できたアカウントで移行時点に専用の接続を設定していた場合だけ許し、移行後に設定した接続は許さない。
+    """
+    if explicit in ("true", "false"):
+        return explicit == "true"
+    if kind == "subscription":
+        return True
+    if not identity:
+        return False
+    if cutover is None:
+        return configured
+    account = usage_permissions.Account(engine, identity)
+    return any(row.account.account == account and row.account.credits is True for row in cutover.baseline_permissions)
+
+
 def allocation_kinds(engine: str) -> frozenset[str]:
     """利用者がこのアカウントに許した接続の種類を返す。読めなければ空集合にして閉じる。  pyfltr: allow-comment
 
     従量課金は週予算（`connection_order`の判定）で決めるため、ここでは常に含める。
     """
+    snapshot = _allocation_snapshot()
+    if snapshot is None:
+        return frozenset()
+    account = current_account(engine)
+    identity = account.partition(":")[2] if account else None
     try:
         return frozenset(
             {"payg"}
             | {
                 kind
                 for kind in ("subscription", "credits")
-                if resolve_for_current_account(f"{engine}_{kind}_permitted") == "true"
+                if permitted(
+                    engine,
+                    identity,
+                    kind,
+                    explicit=resolve_for_current_account(f"{engine}_{kind}_permitted"),
+                    cutover=snapshot.cutover,
+                    configured=bool(resolve_mutable_setting(CREDITS_CONNECTION_KEYS[engine])),
+                )
             }
         )
     except OSError, ValueError:

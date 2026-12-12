@@ -341,7 +341,7 @@ async def test_account_settings_are_edited_in_the_account_section_and_saved_to_t
     )
     await expect(
         _account_row(section, "claude_subscription_permitted").locator("summary .settings-current-values")
-    ).to_have_text("true")
+    ).to_have_text("inherit")
     guard = _account_row(section, "claude_worker_quota_guard")
     await expect(guard).not_to_have_attribute("open", "")
     await expect(guard.locator("summary .settings-current-values")).to_have_text("true")

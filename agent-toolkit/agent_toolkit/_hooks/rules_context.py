@@ -154,8 +154,8 @@ def compose_session_start(
             if usage_control.review_due():
                 parts.append(
                     _llm_notice(
-                        "次の活動時にatk config usage --allocation claimで利用枠の見直しが必要か確かめ、"
-                        "claimがあるときだけ期間配分を更新してください。"
+                        "次の活動時に`atk config usage --allocation claim`で利用枠の見直しが必要か確かめ、"
+                        "所有を得たときだけ期間配分を更新してください。"
                     )
                 )
     if host == "claude" and not delegated and _without_screen():

@@ -151,8 +151,8 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
 | `claude_worker_quota_margin_percent` | 初期値`10`（アカウント別）。Claude週次ペース保護の余裕幅（%、0以上100未満）。週の経過に合わせて直線で減らし、週の90%経過で0（閾値100%）にする（週の半ばでは約44%残る） |
 | `codex_worker_quota_guard` | 初期値`true`（アカウント別）。Codex週次枠が取り置き閾値に達したときに、Codexサブスクリプション委譲の新規起動と次turnを止めるか |
 | `codex_worker_quota_margin_percent` | 初期値空欄（アカウント別）。Codex取り置き閾値を100から差し引く幅（%）。空欄時はプラン既定値（promax 95%、Pro 200 87.5%、Pro 100 75%、その他50%）を使い、週の経過に合わせて減らす |
-| `claude_subscription_permitted`・`codex_subscription_permitted` | 初期値`true`（アカウント別）。`false`にすると、接続の設定によらずサブスクリプションで新規起動・再開しない |
-| `claude_credits_permitted`・`codex_credits_permitted` | 初期値`true`（アカウント別）。`false`にすると、`claude_credits_env`・`codex_credits_provider`のAPIクレジットを使わない |
+| `claude_subscription_permitted`・`codex_subscription_permitted` | 初期値`inherit`（アカウント別）。`inherit`は使う。`false`にすると、接続の設定によらずサブスクリプションで新規起動・再開しない |
+| `claude_credits_permitted`・`codex_credits_permitted` | 初期値`inherit`（アカウント別）。`inherit`は、移行時（最初の配分の見直し）にそのアカウントで`claude_credits_env`・`codex_credits_provider`を設定済みだった場合だけ使う。移行後に設定した接続や識別できないアカウントでは使わないため、使うときは`true`にする |
 | `codex_auto_reset` | 初期値`false`（アカウント別）。ONのアカウントでは週次枠の取り置きを無効扱いとし、週次の利用上限に届いたときにリセット権を1回自動で使う（在庫が0・未取得でもONを保存できる） |
 | `claude_usage_limit_wait`・`codex_usage_limit_wait` | 利用上限到達時の待機範囲（アカウント別）。`five-hour`（初期値）は5時間枠のみ、`always`は週次枠も待機、`never`は待たずに次の候補へ進む。Codexでは、サブスクリプションで起動する新規の委譲は、待たない種類の上限到達を観測済みならCodexを起動せずに次の候補へ進む（`codex_auto_reset`がONで在庫のあるリセット権で回復できる週次枠は除く。詳細は[Codexガイド](codex-guide.md#週次枠の取り置き)） |
 | `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値`0`（不使用）。正の数値または`unlimited`を指定 |

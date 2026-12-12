@@ -2,7 +2,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config
-from agent_toolkit._common import mcp_environment, proxy_environment
+from agent_toolkit._common import env_values, mcp_environment, proxy_environment
 
 
 def test_mcp_setting_names_follow_public_config_keys(
@@ -21,7 +21,7 @@ def test_mcp_setting_names_follow_public_config_keys(
     keys = {line.partition(" ")[0] for line in baseline} - paths
     setting_names = config.config_environment_variable_names()
     names = mcp_environment.environment_variable_names(setting_names)
-    for key in keys:
+    for key in keys - {env_values.GEMINI_KEY_SETTING}:
         assert f"AGENT_TOOLKIT_CONFIG_{key.upper()}" in names
         config.resolve_mutable_setting(key)
     for name in setting_names:

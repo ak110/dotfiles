@@ -40,7 +40,7 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 従量課金は、該当製品の週次上限へ正の数値または`unlimited`を設定した端末だけで使い、今週（月曜0:00 JST起点）の推定使用額が上限に達すると新規起動とフォールバックを抑止する。
 
 - エンジンごとのAPI接続キーが空の場合: Claudeは`claude_credits_env`・`claude_payg_env`、Codexは`codex_credits_provider`・`codex_payg_provider`がいずれも空なら、親の環境変数と通常の認証をそのまま使い接続切替を行わない
-- アカウント別設定`<engine>_subscription_permitted`・`<engine>_credits_permitted`を`false`にした区分は、新規起動・再開の候補から除く（初期値`true`で従来どおり。`payg`は週予算で決まる）。
+- アカウント別設定`<engine>_subscription_permitted`・`<engine>_credits_permitted`を`false`にした区分は、新規起動・再開の候補から除く（初期値`inherit`は移行時に利用できた区分だけを使う。`payg`は週予算で決まる）。
   許可を読めない場合は起動を止める。
   接続を設定していない端末でも、サブスクリプションの許可を外すと起動を止める
 - 工程別のモデル候補は、許可を変えていない最新の期間配分の判断があればその候補を使い、なければ工程別モデル設定を使う

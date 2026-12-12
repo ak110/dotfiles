@@ -196,7 +196,39 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
     assert config_resolution.connection_order("codex", "delegate") == ()
     assert config.parse_unresolved_model_candidates("execute") == [("codex", "configured", "low")]
     usage_settings.record_metadata("codex", {"account": "other", "contract": "pro", "reset_available_count": 0})
-    assert config_resolution.connection_order("codex", "delegate") == ("credits", "subscription")
+    assert config_resolution.connection_order("codex", "delegate") == ("subscription",)
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "explicit", "expected"),
+    [
+        ("credits-fixture", "credits-fixture", "inherit", ("credits", "subscription")),
+        ("credits-fixture", "credits-fixture", "false", ("subscription",)),
+        ("", "credits-new", "inherit", ("subscription",)),
+        ("", "credits-new", "true", ("credits", "subscription")),
+    ],
+    ids=["existing", "forbidden", "new", "explicit"],
+)
+def test_migration_inherits_only_credits_usable_before(tmp_path: Path, before, after, explicit, expected):
+    from agent_toolkit._atk import config_resolution
+
+    store = _seed()
+    _write_config(tmp_path, {"codex_credits_provider": before} if before else {})
+    migrated = usage_control.synchronize(store)
+    assert migrated.cutover
+    row = {"codex_credits_permitted": explicit}
+    _write_config(tmp_path, {"codex_credits_provider": after, "account_settings": json.dumps({"codex:fixture": row})})
+    again = usage_control.synchronize(store)
+    assert again.cutover == migrated.cutover
+    assert config_resolution.connection_order("codex", "delegate") == expected
+    assert again.permissions[0].account.credits is ("credits" in expected)
+
+
+def test_unknown_account_does_not_inherit_credits(tmp_path: Path):
+    from agent_toolkit._atk import config_resolution
+
+    _write_config(tmp_path, {"codex_credits_provider": "credits-fixture"})
+    assert config_resolution.connection_order("codex", "delegate") == ("subscription",)
 
 
 def test_unreadable_permissions_close_the_launch(monkeypatch):

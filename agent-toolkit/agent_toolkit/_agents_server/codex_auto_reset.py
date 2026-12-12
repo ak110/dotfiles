@@ -89,17 +89,13 @@ def _available_credit(selected: codex_weekly.Weekly) -> tuple[int, str | None]:
 def _planned(identity: str, selected: codex_weekly.Weekly, credit_id: str | None) -> bool:
     from agent_toolkit._atk import usage_control
 
-    snapshot = usage_control.local_store().snapshot()
-    if snapshot.cutover is None:
+    saved = usage_control.local_store().snapshot().current
+    review = saved.decision.reset_review if saved is not None and saved.decision.next_review_at > time.time() else None
+    # 使用の根拠は利用者の許可で、判断が同じアカウントへ別の計画を示した時だけ止める。  pyfltr: allow-comment
+    if review is None or review.account != identity:
         return True
-    saved = snapshot.current
-    if saved is None or saved.decision.next_review_at <= time.time():
-        return False
-    review = saved.decision.reset_review
     if (
-        review is None
-        or review.account != identity
-        or selected.window is None
+        selected.window is None
         or review.right != credit_id
         or time.time() >= review.expires_at
         or selected.window_id not in review.targets

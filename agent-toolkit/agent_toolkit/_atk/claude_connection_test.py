@@ -10,6 +10,12 @@ import pytest
 from agent_toolkit._atk import claude_connection as connection
 from agent_toolkit._atk import config, config_env, orchestrator
 from agent_toolkit._common import claude_connection as settings
+from agent_toolkit._testing.config_support import permit_credits
+
+
+@pytest.fixture(autouse=True)
+def _credits_permitted(monkeypatch: pytest.MonkeyPatch) -> None:
+    permit_credits(monkeypatch)
 
 
 def _configure(
