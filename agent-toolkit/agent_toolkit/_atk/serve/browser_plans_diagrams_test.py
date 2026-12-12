@@ -13,6 +13,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _valid_diagram_markdown,
     _write_entries,
 )
+from agent_toolkit._testing.serve_browser_mermaid_support import MERMAID_CDN_URL, route_mermaid
 
 # pytestがテストの引数名で参照するfixtureを、このモジュールへ登録する。
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
@@ -28,7 +29,6 @@ from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pyli
 pytestmark = [
     pytest.mark.browser,
 ]
-_MERMAID_CDN_URL = "https://cdn.jsdelivr.net/npm/mermaid@12.0.0/dist/mermaid.min.js"
 
 
 @pytest.mark.cpu_limit(
@@ -41,6 +41,7 @@ _MERMAID_CDN_URL = "https://cdn.jsdelivr.net/npm/mermaid@12.0.0/dist/mermaid.min
 @pytest.mark.asyncio(loop_scope="session")
 async def test_diagrams_render_and_refresh_safely(screen_harness: _ScreenHarness) -> None:
     harness = screen_harness
+    await route_mermaid(harness.page)
     harness.plan_path.write_text(_valid_diagram_markdown("初回"), encoding="utf-8")
     await harness.page.goto(harness.base_url + "/plans")
 
@@ -52,7 +53,7 @@ async def test_diagrams_render_and_refresh_safely(screen_harness: _ScreenHarness
 
     initial_blob_url = await svg_image.get_attribute("src")
     assert initial_blob_url is not None
-    mermaid_responses = [status for url, status in harness.responses if url == _MERMAID_CDN_URL]
+    mermaid_responses = [status for url, status in harness.responses if url == MERMAID_CDN_URL]
     assert mermaid_responses == [200]
     assert not any("/chunks/" in url or url.endswith(".mjs") for url in harness.requests)
 
@@ -102,7 +103,7 @@ async def test_delayed_svg_result_survives_same_html_resync(screen_harness: _Scr
     """同じ本文の再同期後も、表示中のSVGの描画結果とblob URLの所有を維持する。"""
     page = screen_harness.page
     # SVGだけを確かめる試験のため、共有の入力にあるMermaid図の外部の読込を待たない（読込の失敗は図の位置へ表示されるだけ）。
-    await page.route(_MERMAID_CDN_URL, lambda route: route.abort())
+    await page.route(MERMAID_CDN_URL, lambda route: route.abort())
     source = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>' if valid else "<svg>broken"
     screen_harness.plan_path.write_text(f"# 遅延SVG\n\n```svg\n{source}\n```\n", encoding="utf-8")
     await page.add_init_script("""
@@ -140,6 +141,7 @@ async def test_delayed_svg_result_survives_same_html_resync(screen_harness: _Scr
 @pytest.mark.asyncio(loop_scope="session")
 async def test_mermaid_strict_security_blocks_active_content(screen_harness: _ScreenHarness) -> None:
     harness = screen_harness
+    await route_mermaid(harness.page)
     harness.plan_path.write_text(_valid_diagram_markdown("初回"), encoding="utf-8")
     await harness.page.goto(harness.base_url + "/plans")
     await harness.page.locator("#preview .diagram-mermaid svg").wait_for(state="visible")
@@ -197,6 +199,7 @@ async def test_mermaid_strict_security_blocks_active_content(screen_harness: _Sc
 @pytest.mark.asyncio(loop_scope="session")
 async def test_mermaid_error_stays_near_source_and_keeps_preview(screen_harness: _ScreenHarness) -> None:
     harness = screen_harness
+    await route_mermaid(harness.page)
     harness.plan_path.write_text(_valid_diagram_markdown("初回"), encoding="utf-8")
     await harness.page.goto(harness.base_url + "/plans")
     await harness.page.locator("#preview .diagram-mermaid svg").wait_for(state="visible")
@@ -224,7 +227,7 @@ async def test_mermaid_error_stays_near_source_and_keeps_preview(screen_harness:
 async def test_mermaid_cdn_failure_stays_near_source_and_keeps_preview(screen_harness: _ScreenHarness) -> None:
     harness = screen_harness
     harness.plan_path.write_text(_valid_diagram_markdown("初回"), encoding="utf-8")
-    await harness.page.route(_MERMAID_CDN_URL, lambda route: route.abort())
+    await harness.page.route(MERMAID_CDN_URL, lambda route: route.abort())
 
     await harness.page.goto(harness.base_url + "/plans")
 
@@ -275,7 +278,7 @@ async def test_mermaid_cdn_without_response_ends_loading_with_error(screen_harne
         with contextlib.suppress(playwright.async_api.Error):
             await route.abort()
 
-    await harness.page.route(_MERMAID_CDN_URL, hold)
+    await harness.page.route(MERMAID_CDN_URL, hold)
     try:
         await harness.page.goto(harness.base_url + "/plans")
         await asyncio.wait_for(started.wait(), timeout=30)
@@ -298,6 +301,7 @@ async def test_mermaid_cdn_without_response_ends_loading_with_error(screen_harne
 @pytest.mark.asyncio(loop_scope="session")
 async def test_forwarded_prefix_uses_cdn_for_mermaid(screen_harness: _ScreenHarness) -> None:
     harness = screen_harness
+    await route_mermaid(harness.page)
     harness.plan_path.write_text(_valid_diagram_markdown("初回"), encoding="utf-8")
     route_pattern = harness.base_url + "/**"
 
@@ -314,6 +318,6 @@ async def test_forwarded_prefix_uses_cdn_for_mermaid(screen_harness: _ScreenHarn
         svg_image = harness.page.locator("#preview .diagram-svg img")
         await svg_image.wait_for(state="visible")
         assert await svg_image.evaluate("(image) => image.complete && image.naturalWidth > 0")
-        assert _MERMAID_CDN_URL in harness.requests
+        assert MERMAID_CDN_URL in harness.requests
     finally:
         await harness.page.unroute(route_pattern, add_forwarded_prefix)
