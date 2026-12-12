@@ -87,6 +87,7 @@ VALUE_OUTPUT_COMMANDS = frozenset(
     {
         "atk ops",
         "atk config usage",
+        "atk config allocation",
         "atk config temporary set",
         "atk config temporary clear",
         "atk config temporary show",

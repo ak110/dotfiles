@@ -283,7 +283,9 @@ def test_every_subcommand_rejects_unsupported_argument_with_accepted_options(
         assert error.startswith(f"使い方: {target.prog}"), command
         options = sorted(
             option
-            for option in target._option_string_actions  # pylint: disable=protected-access
+            for action in target._actions  # pylint: disable=protected-access
+            if action.help != argparse.SUPPRESS
+            for option in action.option_strings
             if option.startswith("--") and option != "--help"
         )
         accepted = "・".join(options) if options else "なし"

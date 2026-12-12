@@ -206,6 +206,9 @@ async def test_public_service_preserves_scoped_launches_across_nested_conversati
     continued = []
 
     class IsolatedBackend(FakeBackend):
+        async def list_models(self):
+            return [{"model": name} for name in ("test", "unavailable")]
+
         async def start(self, *args, **kwargs):
             limit = connection_limit.current()
             if args[2] == "unavailable":

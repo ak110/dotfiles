@@ -12,6 +12,7 @@ from agent_toolkit._atk import (
     config_defaults,
     config_env,
     config_repositories_cli,
+    config_stage_models,
     config_usage,
     config_verify,
 )
@@ -19,6 +20,7 @@ from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk.config_resolution import current_account, payg_budget_status, resolve_mutable_setting
 from agent_toolkit._common import (
     env_values,
+    model_catalog,
     payg_budget,
     runtime_environment,
     usage_observation,
@@ -61,7 +63,7 @@ def temporary_key_available(key: str) -> bool:
 def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
     local, shared_path, shared, shared_sync = _setting_sources()
     temporary = usage_settings.temporary_settings()
-    settings = {}
+    settings: dict[str, dict[str, Any]] = {}
     for key, default in _config_settings.MUTABLE_KEY_DEFAULTS.items():
         shared_key = shared_sync and key in _config_settings.SHARED_SETTING_KEYS
         failure = None
@@ -109,12 +111,15 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
             "host_reason": _config_settings.HOST_SETTING_REASONS.get(key),
             **({"account_setting": True} if key in _config_settings.ACCOUNT_SETTING_ENGINE else {}),
         }
+    for row in config_usage.stage_models_view():
+        settings[f"{row['stage']}_models"]["stage"] = row
     usage = usage_observation.snapshot(include_history=True)
     state = usage_settings.read_settings()
     windows = config_usage.profile_windows(usage)
     repositories = settings["repositories"]["effective"]
     return {
         "settings": settings,
+        "model_catalogs": {engine: model_catalog.cached(engine) for engine in config_stage_models.MODEL_CATALOGS},
         "shared_identity": _shared_settings_identity(shared_path) if shared_path is not None and shared_sync else None,
         "paths": _config.setting_paths(home),
         "temporary": {"values": temporary, "until": state.get("until"), "individual": True},
@@ -137,6 +142,7 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
         "usage": config_usage.cli_windows(windows),
         "can_observe_usage": True,
         "reset_editor": config_usage.reset_editor_snapshot(windows, usage["history"], state),
+        "codex_account": current_account("codex"),
         "usage_display": config_usage.usage_display_snapshot(usage, state),
     }
 

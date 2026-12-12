@@ -123,6 +123,7 @@ class ServiceManagers:
         self._monitor_task: asyncio.Task[None] | None = None
         self._projections = projections
         self.before_controls: Callable[[], Awaitable[bool]] | None = None
+        self.review_on_start: Callable[[str | None], None] | None = None
         self.observe_load: Callable[[int], Awaitable[None]] | None = None
 
         self.foreign_sessions: Callable[[str, bool], Awaitable[dict[str, list]]] | None = None

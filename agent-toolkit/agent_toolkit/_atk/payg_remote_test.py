@@ -321,7 +321,7 @@ def review_stores(network, tmp_path, monkeypatch):
     monkeypatch.setattr(usage_control, "local_store", lambda: stores[network.current.get()])
     monkeypatch.setattr(usage_control, "synchronize", lambda store: store.snapshot())
     monkeypatch.setattr(usage_control, "_basis", lambda *_: network.current.get())
-    monkeypatch.setattr(usage_control, "_catalogs", dict)
+    monkeypatch.setattr(usage_control, "_model_inputs", lambda _: ({}, []))
     monkeypatch.setattr(usage_control, "_demand", lambda _: {})
     monkeypatch.setattr(usage_control, "projection", lambda _: {})
     monkeypatch.setattr(config_resolution, "current_account", lambda _: "claude:user")
@@ -356,6 +356,8 @@ def test_shared_review_has_one_owner_and_fences_old_generation(network, tmp_path
                     "claim": ticket,
                     "decision": {
                         "reason": "維持",
+                        "concurrency": 1,
+                        "limits": [{"engine": "codex", "wait": "five-hour"}, {"engine": "claude", "wait": "always"}],
                         "next_review_at": time.time() + 60,
                         "candidates": [
                             {"stage": "execute", "engine": "claude", "model": "sonnet", "payment": "payg", "account": "user"}
@@ -404,7 +406,11 @@ def test_shared_review_reuses_limit_not_candidates(network, tmp_path, review_sto
         decision = {
             "reason": "端末内の理由",
             "next_review_at": time.time() + 600,
-            "limits": [{"engine": "claude", "wait": "always", "reserve_percent": reserve}],
+            "concurrency": 1,
+            "limits": [
+                {"engine": "claude", "wait": "always", "reserve_percent": reserve},
+                {"engine": "codex", "wait": "five-hour"},
+            ],
             "candidates": [
                 {"engine": "claude", "stage": "review", "account": "user", "payment": "subscription", "model": model}
             ],
@@ -422,7 +428,7 @@ def test_shared_review_reuses_limit_not_candidates(network, tmp_path, review_sto
     save(second, 10, "opus")
     local = review_stores["b"].snapshot().current
     assert local and local.decision.candidates[0].model == "opus"
-    assert local.decision.limits[0].reserve_percent == 30
+    assert next(policy for policy in local.decision.limits if policy.engine == "claude").reserve_percent == 30
     review_stores["a"].record_work("next")
     repeated = start("a")
     assert repeated["demand"]["shared_decisions"]["claude"] == shared

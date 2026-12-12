@@ -11,21 +11,13 @@ _SETTING_USES = {
     "claude_credits_env": ("claude_connectionの共有接続環境", "有限クレジットの認証と接続先を編集する"),
     "claude_payg_env": ("claude_connectionの共有接続環境", "従量課金APIの認証と接続先を編集する"),
     "weekly_research_x_env": ("research_sources.x_token", "X APIの共有認証を編集する"),
-    "execute_model": (_MODEL_CONSUMER, "実装で使うモデルの品質・料金を変える"),
-    "review_model": (_MODEL_CONSUMER, "実行レビューの観点と品質を変える"),
-    "review_fast_model": (_MODEL_CONSUMER, "短いレビューの応答時間を短くする"),
-    "chores_model": (_MODEL_CONSUMER, "定型処理に使うモデルの費用を変える"),
-    "chores_fast_model": (_MODEL_CONSUMER, "短い定型処理で応答時間を短くする"),
-    "orchestrate_model": (_MODEL_CONSUMER, "オーケストレーターとrun-skillに合うモデルを選ぶ"),
-    "write_model": (_MODEL_CONSUMER, "執筆に使うモデルを選ぶ"),
-    **{
-        f"{engine}_{kind}_permitted": (
-            "config_resolution.allocation_kindsと期間配分の利用許可",
-            "製品とアカウントごとに使ってよい支払い区分を決める",
-        )
-        for engine in ("claude", "codex")
-        for kind in ("subscription", "credits")
-    },
+    "execute_models": (_MODEL_CONSUMER, "実装で使うモデルの品質・料金を変える"),
+    "review_models": (_MODEL_CONSUMER, "実行レビューの観点と品質を変える"),
+    "review_fast_models": (_MODEL_CONSUMER, "短いレビューの応答時間を短くする"),
+    "chores_models": (_MODEL_CONSUMER, "定型処理に使うモデルの費用を変える"),
+    "chores_fast_models": (_MODEL_CONSUMER, "短い定型処理で応答時間を短くする"),
+    "orchestrate_models": (_MODEL_CONSUMER, "オーケストレーターとrun-skillに合うモデルを選ぶ"),
+    "write_models": (_MODEL_CONSUMER, "執筆に使うモデルを選ぶ"),
     "claude_payg_weekly_budget_usd": (_CONNECTION_CONSUMER, "Claudeの従量課金APIの週次上限予算を決める"),
     "codex_payg_weekly_budget_usd": (_CONNECTION_CONSUMER, "Codexの従量課金APIの週次上限予算を決める"),
     "claude_payg_account": (
@@ -41,8 +33,8 @@ _SETTING_USES = {
         "リセット権を持つアカウントで取り置きをやめ、利用上限でリセット権を使って委譲を続ける",
     ),
     "account_settings": (
-        "config_settings.account_rowを使う各読み取り箇所（allocation_kinds・codex_auto_resetなど）",
-        "支払い区分の利用許可とリセット権の自動使用をアカウントごとに変える",
+        "config_settings.account_rowを使う各読み取り箇所（codex_auto_reset）",
+        "リセット権の自動使用をアカウントごとに変える",
     ),
     "claude_code_mode": (
         "update_claude_settings・agent_launcher・orchestratorのCode Mode制御",

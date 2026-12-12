@@ -69,6 +69,7 @@ def test_set_and_temporary_reject_stage_models_with_migration_guidance(tmp_path,
     ):
         assert _main(tmp_path, *arguments) == 2
         captured = capsys.readouterr()
+        assert f"{key}s" in captured.err
         assert "atk config usage" in captured.err
         assert "成功:" not in captured.out
     assert not _config_file(tmp_path).exists()
@@ -193,3 +194,24 @@ def test_family_candidates_track_the_latest_catalog_entry(monkeypatch):
 def test_unknown_or_retired_model_types_are_rejected(name):
     with pytest.raises(ValueError, match="unknown model_type"):
         config_module.resolve_model_candidates(name)
+
+
+@pytest.mark.parametrize("stage", _STAGES)
+def test_host_stage_override_and_precedence(tmp_path, monkeypatch, capsys, stage):
+    key = f"{stage}_models"
+    previous = config_resolution.stage_model_candidates(stage)
+    assert _main(tmp_path, "config", "set", key, "agy:one/high,agy:two/low") == 0
+    assert config_module.resolve_model_candidates(stage) == [("agy", "one", "high"), ("agy", "two", "low")]
+    assert _main(tmp_path, "config", "set", key, "agy:two/low") == 0
+    assert config_resolution.stage_model_candidates(stage) == ("agy:two/low", "user")
+    assert _main(tmp_path, "config", "temporary", "set", key, "agy:three") == 0
+    assert config_resolution.stage_model_candidates(stage) == ("agy:three", "temporary")
+    with monkeypatch.context() as env:
+        env.setenv(f"AGENT_TOOLKIT_CONFIG_{stage.upper()}_MODEL", "agy:four")
+        assert config_resolution.stage_model_candidates(stage) == ("agy:four", "explicit")
+    assert _main(tmp_path, "config", "temporary", "clear", key) == 0
+    capsys.readouterr()
+    assert _main(tmp_path, "config", "get", key) == 0
+    assert capsys.readouterr().out == "agy:two/low\n"
+    assert _main(tmp_path, "config", "set", key, "--clear") == 0
+    assert config_resolution.stage_model_candidates(stage) == previous

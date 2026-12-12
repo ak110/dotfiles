@@ -12,7 +12,8 @@ import shutil
 import subprocess
 import sys
 import threading
-from collections.abc import AsyncGenerator, Generator
+import time
+from collections.abc import AsyncGenerator, Callable, Generator
 from types import SimpleNamespace
 from typing import Any
 
@@ -70,6 +71,45 @@ from agent_toolkit._testing.codex_plugin_support import _stop_mcp_services
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
+@contextlib.contextmanager
+def _stdio_deadline() -> Generator[Callable[[str], None]]:
+    started = time.monotonic()
+    phases = [("起動", 0.0)]
+    try:
+        # pyfltr: allow-comment readyの30秒に転送側の起動・初期化の時間を加え、ping成功後に操作の20秒を確保する。
+        with anyio.fail_after(45) as scope:
+
+            def enter(phase: str) -> None:
+                phases.append((phase, time.monotonic() - started))
+                if phase == "操作":
+                    scope.deadline = anyio.current_time() + 20
+
+            yield enter
+    except BaseException as error:
+        stages = " → ".join(f"{name} +{elapsed:.3f}s" for name, elapsed in phases)
+        error.add_note(f"MCP標準入出力: {stages}、失敗 +{time.monotonic() - started:.3f}s")
+        raise
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["initialize", "操作"])
+async def test_stdio_deadline_fails_in_each_phase(phase: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = anyio
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            sys.modules[__name__],
+            "anyio",
+            SimpleNamespace(
+                fail_after=lambda seconds: runtime.fail_after(0 if phase == "initialize" else seconds),
+                current_time=lambda: runtime.current_time() - 21,
+            ),
+        )
+        with pytest.raises(TimeoutError) as failure, _stdio_deadline() as enter:
+            enter(phase)
+            await runtime.sleep(0)
+    assert phase in failure.value.__notes__[-1]
+
+
 @contextlib.asynccontextmanager
 async def _stdio_client(tmp_path: pathlib.Path, host_environment: dict[str, str]) -> AsyncGenerator[ClientSession]:
     with service_lifetime.guard(tmp_path):
@@ -109,16 +149,20 @@ async def _owned_stdio_client(tmp_path: pathlib.Path, host_environment: dict[str
     supervisor: psutil.Process | None = None
     identity: process_identity.ProcessIdentity | None = None
     try:
-        with anyio.fail_after(20):
+        with _stdio_deadline() as enter:
             if os.name == "nt":
                 caller = runtime_environment.CallerContext(env, tmp_path)
                 existing = await anyio.to_thread.run_sync(service_forward.ensure_service, caller, plugin_root)
+            enter("転送開始")
             async with stdio_client(params) as streams:
                 read, write = streams
                 async with ClientSession(read, write) as client:
+                    enter("initialize")
                     initialized = await client.initialize()
                     assert initialized.protocol_version == "2025-11-25"
+                    enter("ping")
                     await client.send_ping()
+                    enter("操作")
                     path = registry_dir / "generations.json"
                     caller = runtime_environment.CallerContext(env, tmp_path)
                     actual = service_transport.namespace(service_transport.plugin_caller(caller, plugin_root))
@@ -169,7 +213,7 @@ async def _owned_stdio_client(tmp_path: pathlib.Path, host_environment: dict[str
         "（Linux CI CPU合計1.084秒）。"
     ),
 )
-@pytest.mark.timeout(35)
+@pytest.mark.timeout(90)
 async def test_stdio_lists_tools_and_returns_tool_results(tmp_path: pathlib.Path, launcher_environment: dict[str, str]) -> None:
     async with _stdio_client(tmp_path, launcher_environment) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}

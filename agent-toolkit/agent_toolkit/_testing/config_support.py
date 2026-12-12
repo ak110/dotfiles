@@ -95,10 +95,3 @@ def observe_stopping_subscriptions() -> None:
     profile = {"account": "fixture", "billing_account": "fixture", "billing_observed_at": time.time()}
     usage_settings.record_metadata("claude", {**profile, "account_key": "fixture", "extra_usage_enabled": False})
     usage_settings.record_metadata("codex", {**profile, "individual_limit": zero_credit_cap()})
-
-
-def permit_credits(monkeypatch: pytest.MonkeyPatch) -> None:
-    """接続順を確かめる試験で、移行で引き継ぐ相手のないAPIクレジットをユーザーが許可した状態にする。  pyfltr: allow-comment"""
-    observe_stopping_subscriptions()
-    for engine in ("claude", "codex"):
-        monkeypatch.setenv(config_module._config_env_name(f"{engine}_credits_permitted"), "true")

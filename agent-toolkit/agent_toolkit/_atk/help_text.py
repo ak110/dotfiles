@@ -77,14 +77,19 @@ HELP: dict[str, dict[str, str]] = {
         "description": "利用枠・回復時刻とCodexのリセット権の在庫を確認する。\n\n目的: 残量、回復時刻、最終観測、Codexのリセット権の在庫、委譲の保護の状態を表示する。\n利用場面: 利用上限の回復やリセット権の在庫を確認するとき。\n対象と出力: ローカルの観測を表示する。--refreshで観測を更新する。resetの消費や許可の変更は行わない。\n前提: 更新するengineへのログインが必要。\n復元・後始末: 観測は状態ディレクトリへ保持する。",
         "epilog": "実行例:\n\n  atk config usage\n  atk config usage --refresh\n  atk config usage --json",
     },
+    "atk config allocation": {
+        "summary": "期間配分を読み取り、見直しの所有を取得し、判断を保存する（内部用）",
+        "description": "利用枠の期間配分を扱う（内部用）。\n\n目的: snapshotは読み取りのみ。claimは見直しの所有を取り、利用許可の初回記録がなければ作る。commitは判断を保存する。\n利用場面: エージェントが期間配分を確認、更新するとき。\n対象と出力: 配分の状態や操作の結果をJSONで返す。\n前提: commitにはclaimで取得した所有情報と判断を指定する。\n復元・後始末: 保存した判断は次の見直しで更新する。",
+        "epilog": "実行例:\n\n  atk config allocation snapshot\n  atk config allocation claim\n  atk config allocation commit --decision-file decision.json",
+    },
     "atk config temporary": {
         "summary": "通常設定に重ねる一時指定を操作する",
-        "description": "通常設定に重ねる一時指定を操作する。\n\n目的: 従量課金の週予算とCode Modeを期限付きで上書きする。\n利用場面: 緊急時の追加課金接続などを一時的に指定するとき。\n対象と出力: ローカルの単一の上書き集合を操作する。通常設定は保存し直さない。\n前提: set、clear、showを指定する。\n復元・後始末: clearで解除する。期限後は最新の通常設定へ戻る。",
+        "description": "通常設定に重ねる一時指定を操作する。\n\n目的: 工程別モデル、従量課金の週予算とCode Modeを期限付きで上書きする。\n利用場面: 緊急時の追加課金接続などを一時的に指定するとき。\n対象と出力: ローカルの単一の上書き集合を操作する。通常設定は保存し直さない。\n前提: set、clear、showを指定する。\n復元・後始末: clearで解除する。期限後は最新の通常設定へ戻る。",
         "epilog": "実行例:\n\n  atk config temporary show\n  atk config temporary clear",
     },
     "atk config temporary set": {
         "summary": "1つの一時設定を変更する",
-        "description": "1つの一時設定を変更する。\n\n目的: KEYをVALUEで一時指定する。\n利用場面: 通常設定を保ったまま次の起動へ別の値を適用するとき。\n対象と出力: 上書き集合へ追加し、--untilを集合全体の期限にする。保存値と期限を表示する。--json、エージェント環境、標準出力が端末でない場合は保存値と実効値をJSONで返す。稼働中のturnは切り替えない。\n前提: 値は通常設定と同じ書式。期限は時差付きISO 8601で指定する。工程別モデルのキーは対象外で、終了2で移行先を案内する。\n復元・後始末: temporary clearで解除する。期限の省略時は明示解除まで維持する。",
+        "description": "1つの一時設定を変更する。\n\n目的: KEYをVALUEで一時指定する。\n利用場面: 通常設定を保ったまま次の起動へ別の値を適用するとき。\n対象と出力: 上書き集合へ追加し、--untilを集合全体の期限にする。保存値と期限を表示する。--json、エージェント環境、標準出力が端末でない場合は保存値と実効値をJSONで返す。稼働中のturnは切り替えない。\n前提: 値は通常設定と同じ書式。期限は時差付きISO 8601で指定する。工程別モデルには`execute_models`など複数形のキーを使う。\n復元・後始末: temporary clearで解除する。期限の省略時は明示解除まで維持する。",
         "epilog": "実行例:\n\n  atk config temporary set codex_payg_weekly_budget_usd 0\n  atk config temporary set claude_code_mode false --until 2030-01-01T12:00:00+09:00",
     },
     "atk config temporary clear": {
@@ -145,17 +150,17 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config": {
         "summary": "XDG関連パスとモデル設定を確認・変更する",
-        "description": "XDG関連パスと設定を確認・変更する。\n\n目的: 設定、状態、データの各ディレクトリ、private-notesの解決結果と変更できる設定を確認し、変更できる設定を更新する。サブコマンドを省略した場合はshowと同じ動作をする。工程別のモデル候補は期間配分の判断が選び、`atk config usage`で確認する。\n利用場面: 接続・予算・許可などの設定を切り替えるとき。コマンドが参照するパスを確認するとき。\n対象と出力: 設定ファイルと環境変数を読み取り、解決結果を標準出力へ書く。set時に設定ファイルを更新する。\n前提: 設定ファイルはXDGの設定ディレクトリ配下に置く。環境変数`AGENT_TOOLKIT_STORAGE_ROOT`を指定すると、設定・状態・データ・キャッシュ・private-notesをすべてその絶対パスの配下へ置く（`AGENT_TOOLKIT_PRIVATE_NOTES`の指定が優先する）。存在しない場合は各設定の初期値を表示する。設定ファイルにある知らないキー（廃止したキーを含む）は無視する。\n復元・後始末: `set`で変更した値は`set`で元の値へ戻す。",
+        "description": "XDG関連パスと設定を確認・変更する。\n\n目的: 設定、状態、データの各ディレクトリ、private-notesの解決結果と変更できる設定を確認し、変更できる設定を更新する。サブコマンドを省略した場合はshowと同じ動作をする。工程別のモデル候補は期間配分の判断をホストごとに上書きでき、`atk config usage`で確認する。\n利用場面: 接続・予算・許可などの設定を切り替えるとき。コマンドが参照するパスを確認するとき。\n対象と出力: 設定ファイルと環境変数を読み取り、解決結果を標準出力へ書く。set時に設定ファイルを更新する。\n前提: 設定ファイルはXDGの設定ディレクトリ配下に置く。環境変数`AGENT_TOOLKIT_STORAGE_ROOT`を指定すると、設定・状態・データ・キャッシュ・private-notesをすべてその絶対パスの配下へ置く（`AGENT_TOOLKIT_PRIVATE_NOTES`の指定が優先する）。存在しない場合は各設定の初期値を表示する。設定ファイルにある知らないキー（廃止したキーを含む）は無視する。\n復元・後始末: `set`で変更した値は`set`で元の値へ戻す。",
         "epilog": "実行例:\n\n  atk config show\n  atk config get private_notes\n\n" + CONNECTION_GUIDE_NOTICE,
     },
     "atk config show": {
         "summary": "XDG関連パスと設定を一覧表示する",
-        "description": "XDG関連パスと設定を一覧表示する。\n\n目的: XDG関連パス、Claude・Codexの接続・予算・利用許可などを`<キー> <値>`で1キー1行ずつ表示する。各キーの受理値と初期値は`atk config set --help`に示す。工程別のモデル候補は設定キーではなく期間配分の判断が選び、`atk config usage`に示す。利用上限での待機と週枠の取り置きは設定キーではなく期間配分の上限の方針で決まり、`atk config usage`に示す。\n利用場面: 現在の設定値を確認するとき。サブコマンドを省略した場合も同じ動作をする。\n対象と出力: 設定ファイルと環境変数を読み取り、標準出力へ一覧を書く。通信や設定の書き換えは行わない。確定できない項目は表示せず、原因と次の操作を標準エラーに示して終了2で返す。端末で表示する場合、このホストで最後にCodexの委譲を起動したときの速度の判定と時刻を標準エラーに表示する。\n前提: 設定ファイルが未作成の場合も各設定の初期値を表示する。系列名の解決は委譲の起動時に行う。\n復元・後始末: 読み取り専用のため不要。",
+        "description": "XDG関連パスと設定を一覧表示する。\n\n目的: XDG関連パス、Claude・Codexの接続・予算・利用許可などを`<キー> <値>`で1キー1行ずつ表示する。各キーの受理値と初期値は`atk config set --help`に示す。工程別のモデル候補は`execute_models`などで期間配分の判断を上書きできる。現在の候補は`atk config usage`に示す。利用上限での待機と週枠の取り置きは設定キーではなく期間配分の上限の方針で決まり、`atk config usage`に示す。\n利用場面: 現在の設定値を確認するとき。サブコマンドを省略した場合も同じ動作をする。\n対象と出力: 設定ファイルと環境変数を読み取り、標準出力へ一覧を書く。通信や設定の書き換えは行わない。確定できない項目は表示せず、原因と次の操作を標準エラーに示して終了2で返す。端末で表示する場合、このホストで最後にCodexの委譲を起動したときの速度の判定と時刻を標準エラーに表示する。\n前提: 設定ファイルが未作成の場合も各設定の初期値を表示する。系列名の解決は委譲の起動時に行う。\n復元・後始末: 読み取り専用のため不要。",
         "epilog": "実行例:\n\n  atk config show",
     },
     "atk config get": {
         "summary": "1件以上の設定値を取得する",
-        "description": "1件以上の設定値を取得する。\n\n目的: 指定した設定キーの値を指定順に1行ずつ出力する。工程別モデルのキー（`execute_model`など）は、その工程の現在の候補列（系列名を含む）を返す。\n利用場面: シェルから`private_notes`などの解決値または工程の現在の候補列を取得するとき。\n対象と出力: 設定ファイルと環境変数を読み取り、標準出力へ値だけを書く。未知のキーは終了コード2で理由を示す。\n前提: KEYは`atk config show`が出力するキーと同じ名前で指定する。系列名の解決は委譲の起動時に行う。\n復元・後始末: 読み取り専用のため不要。",
+        "description": "1件以上の設定値を取得する。\n\n目的: 指定した設定キーの値を指定順に1行ずつ出力する。工程別モデルの上書きは複数形（`execute_models`など）で、未設定なら空行を返す。単数形（`execute_model`など）は、その工程の現在の候補列（系列名を含む）を返す。\n利用場面: シェルから`private_notes`などの解決値または工程の現在の候補列を取得するとき。\n対象と出力: 設定ファイルと環境変数を読み取り、標準出力へ値だけを書く。未知のキーは終了コード2で理由を示す。\n前提: KEYは`atk config show`が出力するキーと同じ名前で指定する。系列名の解決は委譲の起動時に行う。\n復元・後始末: 読み取り専用のため不要。",
         "epilog": "実行例:\n\n  atk config get private_notes",
     },
     "atk config approval-request": {
@@ -175,7 +180,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config set": {
         "summary": "変更可能な設定値を更新する",
-        "description": "変更可能な設定値を更新する。\n\n目的: 変更できる設定値を更新して設定ファイルへ保存する。\n利用場面: Claude・Codexの接続認証・従量課金週次予算・Code Mode・Codexのリセット権の自動使用、`atk serve`の待受と接続先を切り替えるとき。\n対象と出力: Code Modeなどの共有キーはprivate-notesの`atk-config.json`へ保存する。private-notesがない場合とホスト固有キー（接続先・資格情報・従量課金の週次予算、`serve_port`など）は`config.json`へ保存する。アカウントごとの設定（`claude_subscription_permitted`・`claude_credits_permitted`・`codex_subscription_permitted`・`codex_credits_permitted`・`codex_auto_reset`）は`--account`を付けたときだけ保存し、付けない指定は拒否する。指定値が実効値にならない場合は優先元を示して終了2で返す。ホストだけ一時的に変えるには`atk config temporary`を使う。\n前提: KEYは変更できるキー。支払い区分はサブスクリプション・クレジット・従量課金（`payg`）の3つで、使ってよい区分を利用許可と週予算で決める。工程別のモデル候補（旧`*_model`の7キー）と支払い区分の順は期間配分の判断が許可・予算の範囲で選び、設定キーでは変えない（`*_model`の指定と旧`atk config engine-order`は終了2で移行先を案内する。現在の候補は`atk config usage`で確認する）。従量課金の許可と週次上限はClaude用の`claude_payg_weekly_budget_usd`、Codex用の`codex_payg_weekly_budget_usd`、Gemini用の`gemini_payg_weekly_budget_usd`（いずれも初期値`0`、数値USD、または`unlimited`。それぞれの製品の今週の使用額だけと比べる）で制御する。利用上限での待機と、ユーザーの手動利用のために委譲で使い残す週枠の取り置きは、設定キーではなく期間配分の判断が製品ごとに決める（判断がない間、Claudeは5時間枠・週次の上限で許可した同じClaudeの別の接続へ移り、移れなければ解除を待ち、週枠の10%を残す。Codexは5時間枠の上限だけ待って取り置かない。旧キー`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`・`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`は廃止し、保存済みの値は読まない）。`codex_auto_reset`（初期値`false`、アカウントごとの設定）はONのアカウントでCodexの週次枠を取り置かず、週次の利用上限に届いたときにリセット権があれば1回使って続けるかを制御する。`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。`codex_credits_provider`と`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つを受理し、初期値は空（`codex_payg_provider`は`openai`も可。`codex_credits_provider`は`openai`および`codex_payg_provider`と同値は不可）。切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`serve_encrypted_transport`はアプリケーション層の暗号化の有効・無効（true・false、初期値false）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する。\n既定値と固定: 既定値と同じ値を指定するとキーを保存せず（保存済みの値は消す）、以後も既定値に従う（既定値が変われば新しい既定値で動く）。既定値と異なる値を指定すると、その値に固定する。どちらの状態かはatk serveの設定画面に「既定値に従う」「固定」で示す。アカウントごとの設定と表を持つ設定（`repositories`・`account_settings`）は対象外とする。\n復元・後始末: `--clear`で保存値（共有設定を含む）を消し、既定値に従う状態へ戻す。元の値へ戻す場合は同じコマンドで以前の値を設定する。Codexのprovider IDは空文字列を設定して解除する。",
+        "description": "変更可能な設定値を更新する。\n\n目的: 変更できる設定値を更新して設定ファイルへ保存する。\n利用場面: Claude・Codexの接続認証・従量課金週次予算・Code Mode・Codexのリセット権の自動使用、`atk serve`の待受と接続先を切り替えるとき。\n対象と出力: Code Modeなどの共有キーはprivate-notesの`atk-config.json`へ保存する。private-notesがない場合とホスト固有キー（接続先・資格情報・従量課金の週次予算、`serve_port`など）は`config.json`へ保存する。アカウントごとの設定（`codex_auto_reset`）は`--account`を付けたときだけ保存し、付けない指定は拒否する。指定値が実効値にならない場合は優先元を示して終了2で返す。ホストだけ一時的に変えるには`atk config temporary`を使う。\n前提: KEYは変更できるキー。支払い区分はサブスクリプション・クレジット・従量課金（`payg`）の3つで、サブスクリプションはログイン、クレジットは専用接続の設定、従量課金は接続と週予算で決める。工程別のモデル候補は期間配分の判断をホストごとに上書きできる。`execute_models`などの複数形のキーに`<engine>:<model>/<effort>`をカンマ区切りで指定する。利用許可・週予算は変わらない（`*_model`の指定と旧`atk config engine-order`は終了2で移行先を案内する。現在の候補は`atk config usage`で確認する）。従量課金の許可と週次上限はClaude用の`claude_payg_weekly_budget_usd`、Codex用の`codex_payg_weekly_budget_usd`、Gemini用の`gemini_payg_weekly_budget_usd`（いずれも初期値`0`、数値USD、または`unlimited`。それぞれの製品の今週の使用額だけと比べる）で制御する。利用上限での待機と、ユーザーの手動利用のために委譲で使い残す週枠の取り置きは、設定キーではなく期間配分の判断が製品ごとに決める（判断がない間、Claudeは5時間枠・週次の上限で許可した同じClaudeの別の接続へ移り、移れなければ解除を待ち、週枠の10%を残す。Codexは5時間枠の上限だけ待って取り置かない。旧キー`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`・`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`は廃止し、保存済みの値は読まない）。`codex_auto_reset`（初期値`false`、アカウントごとの設定）はONのアカウントでCodexの週次枠を取り置かず、週次の利用上限に届いたときにリセット権があれば1回使って続けるかを制御する。`claude_code_mode`（初期値`true`）は対話Claude CodeのCode Modeを制御する。`codex_credits_provider`と`codex_payg_provider`はCodexの`config.toml`に定義したprovider ID 1つを受理し、初期値は空（`codex_payg_provider`は`openai`も可。`codex_credits_provider`は`openai`および`codex_payg_provider`と同値は不可）。切替の規則と条件ごとの設定例はガイドに示す（URLは末尾を参照）。`serve_host`は待受ホスト、`serve_port`は1〜65535の待受ポート（初期値はLinux等28766、Windows28876）、`serve_encrypted_transport`はアプリケーション層の暗号化の有効・無効（true・false、初期値false）、`remote_hosts`はSSH接続先名のJSON文字列配列を受理し、`atk serve`の次回起動から反映する。\n既定値と固定: 既定値と同じ値を指定するとキーを保存せず（保存済みの値は消す）、以後も既定値に従う（既定値が変われば新しい既定値で動く）。既定値と異なる値を指定すると、その値に固定する。どちらの状態かはatk serveの設定画面に「既定値に従う」「固定」で示す。アカウントごとの設定と表を持つ設定（`repositories`・`account_settings`）は対象外とする。\n復元・後始末: `--clear`で保存値（共有設定を含む）を消し、既定値に従う状態へ戻す。元の値へ戻す場合は同じコマンドで以前の値を設定する。Codexのprovider IDは空文字列を設定して解除する。",
         "epilog": "gemini_credits_api_key: "
         + env_values.GEMINI_NOTICE
         + "\n\n実行例:\n\n  atk config set codex_payg_weekly_budget_usd 30\n  atk config set claude_code_mode false\n  atk config set agents_concurrency --clear\n\n"
@@ -219,7 +224,7 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config engine-order": {
         "summary": "撤去した工程別モデルのエンジン順の操作に、移行先を案内する",
-        "description": "撤去した工程別モデルのエンジン順の操作に、移行先を案内する。\n\n目的: 旧版の`atk config engine-order`を使ったユーザーへ、工程別のモデルと順序を期間配分の判断が選ぶようになったことと、確認の入口を示す。\n利用場面: 旧版の手順や記憶で`engine-order`を実行したとき。\n対象と出力: 引数によらず設定を変えずに終了コード2で終わり、標準エラーへ移行先（`atk config usage`と`atk serve`の利用枠画面）を示す。\n前提: なし。\n復元・後始末: 状態を残さない。",
+        "description": "撤去した工程別モデルのエンジン順の操作に、移行先を案内する。\n\n目的: 旧版の`atk config engine-order`を使ったユーザーへ、工程ごとに候補を上書きする方法を示す。\n利用場面: 旧版の手順や記憶で`engine-order`を実行したとき。\n対象と出力: 引数によらず設定を変えずに終了コード2で終わり、標準エラーへ移行先（`atk config set execute_models <候補列>`などと`atk serve`の設定画面）を示す。\n前提: なし。\n復元・後始末: 状態を残さない。",
         "epilog": "実行例:\n\n  atk config engine-order",
     },
     "atk wait-background": {
@@ -537,15 +542,14 @@ HELP["atk wi add"]["description"] += (
 
 HELP["atk config list"] = HELP["atk config show"]
 HELP["atk config set"]["description"] += (
-    "\n`--account <claude|codex>:<識別子>|current`は、`claude_subscription_permitted`・`claude_credits_permitted`"
-    "（Claudeのアカウント）と`codex_subscription_permitted`・`codex_credits_permitted`・`codex_auto_reset`（Codexのアカウント）を、"
+    "\n`--account codex:<識別子>|current`は、`codex_auto_reset`を、"
     "共有設定の`account_settings`の表のアカウントの行へ書く。`current`はそのキーのengineで直近に観測したアカウントを指す。"
     "`--account`と`--clear`でその行のキーを消し、既定値へ戻す（`--account`を付けない`--clear`は端末の保存値を消す）。行のないアカウントと識別できないアカウントは既定値を使う。"
-    "これらのキーは端末の値として保存せず、atk serveの利用枠画面の「アカウントの設定」でも変更できる。"
+    "このキーは端末の値として保存せず、atk serveの設定画面でも変更できる。"
     "環境変数と一時指定は行より優先する。`account_settings`を直接書き換える操作もユーザーの指示があるときだけ行う。"
 )
 HELP["atk config get"]["description"] += (
-    "\n`--account <claude|codex>:<識別子>|current`を付けると、アカウントごとの値を持てるキーについて、そのアカウントの実効値を返す。"
+    "\n`--account codex:<識別子>|current`を付けると、アカウントごとの値を持てるキーについて、そのアカウントの実効値を返す。"
     "付けない場合、アカウントごとの値を持つキーはこのホストで直近に観測したアカウントの実効値を返す。"
 )
 
@@ -727,7 +731,11 @@ class GuidedSubcommandParser(argparse.ArgumentParser):
         return True
 
     def _accepted_form(self) -> str:
-        options = sorted(option for option in self._option_string_actions if option.startswith("--") and option != "--help")
+        options = sorted(
+            option
+            for option, action in self._option_string_actions.items()
+            if option.startswith("--") and option != "--help" and action.help != argparse.SUPPRESS
+        )
         accepted = "・".join(options) if options else "なし"
         return f"{self.prog}が受理するオプションは{accepted}"
 

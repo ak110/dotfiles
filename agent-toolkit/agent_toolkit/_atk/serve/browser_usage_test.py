@@ -208,7 +208,7 @@ async def test_cli_and_web_quota_rows_show_the_same_observations(
         codex.get_by_role("progressbar", name="5時間 · 第1枠の使用率", exact=True)
     ).to_have_attribute("value", "10")
     await playwright.async_api.expect(page.locator("#usage-content")).not_to_contain_text("観測")
-    await playwright.async_api.expect(page.locator("#usage-content summary:not(.account-settings summary)")).to_have_count(0)
+    await playwright.async_api.expect(page.locator("#usage-content summary")).to_have_count(0)
     await playwright.async_api.expect(rows.first.get_by_role("progressbar", name="週 · 全体の使用率")).to_have_attribute(
         "value", "32"
     )
@@ -444,8 +444,6 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
     await expect(banner).to_contain_text("利用枠を取得できません。")
     assert attempts == 2
     await expect(page.get_by_role("button", name="再取得", exact=True)).to_have_count(1)
-    week_budget = page.get_by_role("button", name="Claudeの週予算を変更", exact=True)
-    await week_budget.focus()
     retry = banner.get_by_role("button", name="再取得")
     await retry.focus()
     retry_box = await retry.bounding_box()
@@ -466,16 +464,13 @@ async def test_repeated_usage_failure_has_only_one_recovery_action(
         await expect(banner.get_by_role("status")).to_have_text("再取得しています。")
         await retrying.press("Enter")
         assert refresh_calls == 1
-        await week_budget.press("Enter")
-        dialog = page.get_by_role("dialog")
-        await expect(dialog.get_by_role("heading", name="Claudeの週予算")).to_be_focused()
-        await expect(dialog.locator("#update-status")).to_have_count(0)
-        await page.keyboard.press("Escape")
+        await links.focus()
+        await expect(links).to_be_focused()
     finally:
         release.set()
     await expect(banner).to_be_hidden()
     await expect(page.get_by_role("button", name="再取得", exact=True)).to_be_enabled()
-    await expect(week_budget).to_be_focused()
+    await expect(links).to_be_focused()
     assert attempts == 3
 
 
@@ -525,18 +520,18 @@ async def test_antigravity_display_failure_does_not_block_existing_usage(
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     main = page.locator("#usage-workspace")
-    card = main.get_by_role("region", name="Antigravity")
+    card = main.get_by_role("region", name="Antigravity", exact=True)
     refresh = main.get_by_role("button", name="再取得")
     subscriptions = main.locator("#usage-content")
     headings = subscriptions.locator("h3")
-    provider_heading = subscriptions.get_by_role("heading", name="Claude（browser-test）", exact=True)
+    provider_heading = subscriptions.get_by_role("heading", name="Claude", exact=True)
     await expect(provider_heading).to_be_visible()
     await expect(card).to_have_count(0)
 
     mode = "available"
     await refresh.click()
     await expect(card).to_be_visible()
-    await expect(headings).to_have_text(["Claude（browser-test）", "browser-testの期間配分", "Antigravity"])
+    await expect(headings).to_have_text(["Claude", "Antigravity"])
     await expect(card.locator(".metric-row h5")).to_have_text("週")
     await expect(card.locator(".metric-percent")).to_have_text("使用率 60%")
     await expect(card.get_by_text("観測残量 40%")).to_have_count(0)

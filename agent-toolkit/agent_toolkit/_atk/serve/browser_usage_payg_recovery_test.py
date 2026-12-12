@@ -6,6 +6,7 @@ import pytest
 
 from agent_toolkit._atk import config_screen, usage_refresh
 from agent_toolkit._atk.serve import settings_routes
+from agent_toolkit._common import payg_budget
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _screen_harness_fixture,
     _ScreenHarness,
@@ -91,53 +92,35 @@ async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
 
     await page.route(re.compile(r"/api/settings(?:\?|$)"), settings)
     await page.set_viewport_size({"width": width, "height": 225 if width == 320 else 900})
-    await page.goto(screen_harness.base_url + "/usage")
-    opener = page.get_by_role("button", name=f"{engine}の週予算を変更", exact=True)
-    await opener.click()
-    dialog = page.get_by_role("dialog", name=f"{engine}の週予算", exact=True)
-    local = dialog.get_by_label("browser-test", exact=True)
-    peer = dialog.get_by_label(host, exact=True)
-    save = dialog.get_by_role("button", name="保存", exact=True)
+    await page.goto(screen_harness.base_url + "/settings?group=usage")
+    row = page.locator(f'#settings-group-usage [data-setting="{key}"]')
+    await row.locator("summary").click()
+    local = row.get_by_label("browser-test", exact=True)
+    peer = row.get_by_label(host, exact=True)
+    save = row.get_by_role("button", name="保存", exact=True)
     await expect(local).to_have_value("20")
     await expect(peer).to_have_value("30")
     await local.fill("25")
     await peer.fill("60")
     if failure == "conflict":
-        last = dialog.get_by_label(last_host, exact=True)
+        last = row.get_by_label(last_host, exact=True)
         await expect(last).to_have_value("45")
         await last.fill("70")
     await save.press("Enter")
-    error = dialog.get_by_role("alert")
-    failed_host = "browser-test" if failure == "local" else host
+    error = row.get_by_role("alert")
     message = "別の操作で設定が変わりました。" if failure == "conflict" else "保存を許可されていません。"
-    await expect(error).to_have_text(f"{failed_host}: {message}")
-    await expect(error).to_be_focused()
-    await expect(error).to_be_in_viewport(ratio=1)
-    if failure != "conflict":
-        await expect(save).to_be_in_viewport(ratio=1)
-    await expect(dialog.get_by_text("保存しました。", exact=True)).to_have_count(2 if failure == "conflict" else 1)
+    await expect(error).to_have_text(message)
     await expect(peer).to_have_value("60")
     await expect(local).to_have_value("25")
     if failure == "conflict":
-        await expect(peer).to_be_disabled()
-        retry = dialog.get_by_role("button", name="再取得", exact=True)
-        await expect(retry).to_be_in_viewport(ratio=1)
-        await page.keyboard.press("Tab")
-        await expect(retry).to_be_focused()
-        await expect(retry).to_be_in_viewport(ratio=1)
-        await retry.press("Enter")
-        await expect(peer).to_be_enabled()
+        retry = page.locator("#settings-group-usage").get_by_role("button", name="再取得", exact=True)
+        await retry.click()
+        await expect(retry).to_have_count(0)
         await expect(peer).to_have_value("60")
-        await expect(peer).to_be_focused()
-    await expect(save).to_be_enabled()
+    await expect(row.locator("[data-saving]")).to_have_count(0)
     await save.click()
-    await expect(dialog).to_be_hidden()
-    await expect(opener).to_be_focused()
-    card = page.locator(f'[data-payg-engine="{engine.lower()}"]')
-    status = card.locator(".payg-save-status")
-    await expect(status).to_contain_text(f"週予算を保存しました（{failed_host}）")
-    await expect(status).to_be_in_viewport(ratio=1)
-    await expect(opener).to_be_in_viewport(ratio=1)
+    await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+    await expect(error).to_have_count(0)
     assert posts.count(("", "25", "20")) == (2 if failure == "local" else 1)
     expected_remote = [(host, "60", "30")]
     if failure != "local":
@@ -148,3 +131,30 @@ async def test_weekly_budget_retry_keeps_draft_without_resending_saved_hosts(
         assert last_value == "70"
     assert len(posts) == (4 if failure == "conflict" else 3) and remote_value == "60"
     assert config_screen.saved_setting_value(key) == "25"
+
+
+async def test_settings_weekly_budgets_change_the_read_only_usage(
+    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_: {})
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda *_args, **_kwargs: 5)
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+    await screen_harness.prepare_values()
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.goto(screen_harness.base_url + "/settings")
+    await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="利用枠", exact=True).click()
+    for engine in ("claude", "codex", "gemini"):
+        for suffix, value in (("account", "team"), ("weekly_budget_usd", "20")):
+            key = f"{engine}_payg_{suffix}"
+            row = page.locator(f'#settings-group-usage [data-setting="{key}"]')
+            await row.locator("summary").click()
+            await row.get_by_label("browser-test", exact=True).fill(value)
+            await row.get_by_role("button", name="保存", exact=True).click()
+            await expect(row.locator(".settings-item-result")).to_have_text("保存しました。")
+            assert config_screen.saved_setting_value(key) == value
+    await page.locator(".app-nav:visible").get_by_role("link", name="利用枠", exact=True).click()
+    for engine in ("claude", "codex", "gemini"):
+        card = page.locator(f'[data-payg-engine="{engine}"]')
+        await expect(card.get_by_role("progressbar")).to_have_attribute("value", "25")
+        await expect(card.get_by_role("button")).to_have_count(0)

@@ -16,6 +16,7 @@ from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401  # py
 )
 from agent_toolkit._common import model_pricing, usage_allocation, usage_observation
 from agent_toolkit._testing.config_support import _main
+from agent_toolkit._testing.limit_policies import review_fields
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _screen_harness_fixture,
     _ScreenHarness,
@@ -57,10 +58,12 @@ async def test_gemini_key_is_masked_and_shows_prepay_conditions(
         printed.append(out + err)
         return out
 
-    claim = json.loads(cli("config", "usage", "--allocation", "claim"))["claim"]
+    claim = json.loads(cli("config", "allocation", "claim"))["claim"]
     decision = tmp_path / "decision.json"
-    decision.write_text(json.dumps({"claim": claim, "decision": {"reason": "締切を優先", "next_review_at": now + 900}}))
-    cli("config", "usage", "--allocation", "commit", "--decision-file", str(decision))
+    decision.write_text(
+        json.dumps({"claim": claim, "decision": {"reason": "締切を優先", **review_fields(), "next_review_at": now + 900}})
+    )
+    cli("config", "allocation", "commit", "--decision-file", str(decision))
 
     async def screen_field() -> playwright.async_api.Locator:
         await page.goto(screen_harness.base_url + "/settings")
@@ -98,18 +101,9 @@ async def test_gemini_key_is_masked_and_shows_prepay_conditions(
         await screen_harness.prepare_values()
         await page.goto(screen_harness.base_url + "/usage")
         content = page.locator("#usage-content")
-        stamp = "async seconds => (await import('./static/usage_display.js')).displayTimeFromSeconds(seconds)"
-        expected = [
-            f"current: {str(allocation['current']).lower()} · reason: {allocation['reason']}",
-            " · ".join(
-                [
-                    f"{key}: {await page.evaluate(stamp, allocation[key])}"
-                    for key in ("observed_at", "updated_at", "next_check_at")
-                ]
-            ),
-        ]
-        for text in expected:
-            await expect(content.get_by_text(text, exact=True)).to_be_visible()
+        await expect(content).not_to_contain_text("期間配分")
+        await expect(content).not_to_contain_text("current:")
+        await expect(content).not_to_contain_text("observed_at:")
         await expect(content).not_to_contain_text("Google特典")
         await expect(page.locator('[data-payg-engine="gemini"]')).to_contain_text("モデル単価がないため従量課金を使えません")
         printed.append(await page.content())

@@ -13,7 +13,7 @@ from typing import Any, cast
 
 import pydantic
 
-from agent_toolkit._atk import config_resolution, config_settings, payg_remote
+from agent_toolkit._atk import config_resolution, config_settings, config_stage_models, payg_remote
 from agent_toolkit._common import (
     antigravity_cli,
     effort,
@@ -21,8 +21,10 @@ from agent_toolkit._common import (
     payg_budget,
     payg_spending,
     payg_wallet,
+    unavailable_candidates,
     usage_demand,
     usage_observation,
+    usage_pacing,
     usage_settings,
 )
 from agent_toolkit._common import usage_allocation as allocation
@@ -108,7 +110,7 @@ def observe_gemini_rejection(key: str) -> None:
     )
 
 
-def _live(row: allocation.Permission, values: Mapping[str, str], cutover: allocation.Cutover | None) -> allocation.Permission:
+def _live(row: allocation.Permission, values: Mapping[str, str]) -> allocation.Permission:
     product = row.account.account.product
     if product == "agy":
         credits = credits_available(values.get("gemini_credits_api_key", ""))
@@ -132,22 +134,12 @@ def _live(row: allocation.Permission, values: Mapping[str, str], cutover: alloca
     table = config_settings.parse_account_settings(values.get("account_settings", "{}"), keep_unknown=True)
     row_settings = table.get(f"{product}:{row.account.account.identity}", {})
 
-    def permitted(kind: str) -> bool:
-        return config_resolution.permitted(
-            product,
-            row.account.account.identity,
-            kind,
-            explicit=row_settings.get(f"{product}_{kind}_permitted", "inherit"),
-            cutover=cutover,
-            configured=bool(values.get(_CREDITS_KEYS[product])),
-        )
-
     return row.model_copy(
         update={
             "account": dataclasses.replace(
                 row.account,
-                subscription=permitted("subscription"),
-                credits=permitted("credits") and bool(values.get(_CREDITS_KEYS[product])),
+                subscription=True,
+                credits=bool(values.get(_CREDITS_KEYS[product])),
                 payg=permissions.PaygPermission(wallet, budget),
             ),
             "connection_refs": tuple(
@@ -187,7 +179,7 @@ def synchronize(store: allocation.Store) -> allocation.Snapshot:
                 connection_refs=("subscription",),
             )
     cutover = snapshot.cutover
-    rows = tuple(_live(row, values, cutover) for row in existing.values())
+    rows = tuple(_live(row, values) for row in existing.values())
     if cutover is None:
         models = []
         for key, default in config_settings.MODEL_DEFAULTS.items():
@@ -197,7 +189,6 @@ def synchronize(store: allocation.Store) -> allocation.Snapshot:
             except ValueError:
                 value = default
             models.append((cast("allocation.Stage", key.removesuffix("_model")), value))
-        # 移行時点で利用できた区分を記録し、以後の`inherit`はこの記録だけに従う。  pyfltr: allow-comment
         cutover = allocation.Cutover(
             source_revision=_digest(models),
             generation=1,
@@ -234,6 +225,8 @@ def projection(snapshot: allocation.Snapshot | None = None) -> dict[str, Any]:
             }
             for row in snapshot.permissions
         ],
+        "pacing": _pacing(redact=True),
+        "automatic_review": _automatic(snapshot),
         "plan_revision": saved.revision if saved else None,
         "current": bool(
             snapshot.current
@@ -261,18 +254,119 @@ def _limit_view(snapshot: allocation.Snapshot, engine: str) -> dict[str, Any]:
     return view
 
 
+def review_inputs(snapshot: allocation.Snapshot) -> str:
+    keys = (
+        config_settings.PAYG_BUDGET_KEYS
+        | config_settings.PAYG_ACCOUNT_KEYS
+        | {
+            "account_settings",
+            "gemini_credits_api_key",
+            "gemini_payg_api_key",
+            *_CREDITS_KEYS.values(),
+            *_PAYG_KEYS.values(),
+        }
+    )
+    try:
+        sources = _sources() | usage_settings.temporary_settings()
+    except ValueError, OSError:
+        sources = {}
+    catalogs, models = _model_inputs(snapshot)
+    return _digest(
+        [
+            snapshot.revisions.permission,
+            [
+                row.model_dump(mode="json", exclude={"observed_at": True, "windows": {"__all__": {"observed_at"}}})
+                for row in snapshot.observations
+            ],
+            _windows(),
+            catalogs,
+            [model.model_dump(exclude={"observed_at"}) for model in models],
+            {key: sources.get(key) for key in keys},
+        ]
+    )
+
+
+def _automatic(snapshot: allocation.Snapshot) -> dict[str, Any]:
+    review = local_store().automatic_review()
+    review = review.resolved(snapshot, review_inputs(snapshot) if review.stopped_on else "")
+    return {
+        "started_at": review.started_at,
+        "retry_after": review.retry_after,
+        "failures": review.failures,
+        "failure_reason": review.failure_reason,
+        "stopped": bool(review.stopped_on),
+    }
+
+
+def review_notice() -> str | None:
+    try:
+        store = local_store()
+        if store.automatic_review().stopped_on and _automatic(store.snapshot())["stopped"]:
+            return "期間配分の見直しが3回続けて失敗して止まっている。原因を調べて直すAWIを起こす"
+    except ValueError, OSError:
+        return None
+    return None
+
+
+def _pacing(*, redact: bool) -> list[dict[str, Any]]:
+    return [
+        {
+            "engine": engine,
+            **({"account_key": _digest({"product": engine, "identity": account})} if redact else {"account": account}),
+            **values,
+        }
+        for (engine, account), values in usage_pacing.by_account(time.time()).items()
+    ]
+
+
+def _snapshot(snapshot: allocation.Snapshot) -> dict[str, Any]:
+    return {**snapshot.model_dump(mode="json"), "pacing": _pacing(redact=False)}
+
+
 def review_due() -> bool:
     store = local_store()
     return store.due(basis=_basis(store.snapshot()))
 
 
-def _catalogs() -> dict[str, model_catalog.Catalog | None]:
-    return {engine: model_catalog.cached(engine) for engine in ("codex", "agy")}
+def _model_inputs(
+    snapshot: allocation.Snapshot,
+) -> tuple[dict[str, model_catalog.Catalog | None], list[allocation.ModelObservation]]:
+    catalogs = {engine: model_catalog.cached(engine) for engine in ("codex", "agy")}
+    rows = []
+    for row in snapshot.permissions:
+        account = row.account.account
+        engine = account.product
+        if not account.identity or engine not in {"codex", "claude", "agy"}:
+            continue
+        current = f"agy:{antigravity_cli.USAGE_ACCOUNT}" if engine == "agy" else config_resolution.current_account(engine)
+        if current != f"{engine}:{account.identity}":
+            continue
+        for kind in row.connection_refs:
+            scope = config_stage_models.connection_scope(engine, kind)
+            rejected = unavailable_candidates.rejected_models(scope)
+            key = engine if kind == "subscription" else f"{engine}:{kind}"
+            if kind != "subscription" and engine != "claude":
+                catalogs[key] = config_stage_models.connection_catalog(engine, kind, fetch=False)
+            catalog = catalogs.get(key)
+            rows.append(
+                allocation.ModelObservation(
+                    engine=engine,
+                    account=account.identity,
+                    connection=kind,
+                    observed_at=time.time(),
+                    models=tuple(sorted(set(catalog) - rejected)) if catalog is not None else None,
+                    rejected_models=tuple(sorted(rejected)),
+                )
+            )
+    return catalogs, rows
 
 
-def _basis(snapshot: allocation.Snapshot, catalogs: dict[str, model_catalog.Catalog | None] | None = None) -> str:
-    if catalogs is None:
-        catalogs = _catalogs()
+def _basis(
+    snapshot: allocation.Snapshot,
+    inputs: tuple[dict[str, model_catalog.Catalog | None], list[allocation.ModelObservation]] | None = None,
+) -> str:
+    catalogs, rows = inputs if inputs is not None else _model_inputs(snapshot)
+    models = [row.model_dump(exclude={"observed_at"}) for row in rows]
     windows = _windows()
     boundaries = [window.resets_at for row in snapshot.observations for window in row.windows or ()]
     boundaries.extend(right.expires_at for row in snapshot.observations for right in row.reset_rights or ())
@@ -289,7 +383,9 @@ def _basis(snapshot: allocation.Snapshot, catalogs: dict[str, model_catalog.Cata
         config.get("gemini_payg_weekly_budget_usd"),
         config.get("gemini_payg_account"),
     ]
-    return _digest([snapshot.revisions.model_dump(), catalogs, usage_demand.activity(), windows, elapsed, reputation, gemini])
+    return _digest(
+        [snapshot.revisions.model_dump(), catalogs, models, usage_demand.activity(), windows, elapsed, reputation, gemini]
+    )
 
 
 def _windows() -> dict[str, list[dict[str, Any]]]:
@@ -400,6 +496,8 @@ def _commit_shared(
             limits = tuple(policy for policy in decision.limits if policy.engine != engine)
             if current.limit:
                 limits += (current.limit,)
+            elif engine != "agy":
+                raise ValueError("共有財布の待機方針がありません")
             decision = decision.model_copy(
                 update={"limits": limits, "next_review_at": min(decision.next_review_at, current.next_review_at)}
             )
@@ -452,10 +550,17 @@ def _demand(statuses: dict[str, payg_budget.PaygBudgetStatus]) -> dict[str, Any]
     return {"claude": forecast, "wallets": wallets, "windows": _windows()}
 
 
+class ReviewDecision(allocation.Decision):
+    concurrency: pydantic.PositiveInt = pydantic.Field(description="工程を並行する担当数")
+    limits: tuple[allocation.LimitPolicy, ...] = pydantic.Field(
+        min_length=2, max_length=2, description="ClaudeとCodexを1件ずつ指定する"
+    )
+
+
 class Submission(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
     claim: allocation.Claim
-    decision: allocation.Decision
+    decision: ReviewDecision
 
 
 def _validate(snapshot: allocation.Snapshot, decision: allocation.Decision) -> None:
@@ -489,7 +594,7 @@ def _validate(snapshot: allocation.Snapshot, decision: allocation.Decision) -> N
         if candidate.engine == "claude":
             levels = effort.cli_levels("claude", candidate.model)
         else:
-            catalog = model_catalog.cached(candidate.engine) or {}
+            catalog = config_stage_models.connection_catalog(candidate.engine, candidate.payment.value, fetch=False) or {}
             if candidate.model not in catalog:
                 raise ValueError("モデル一覧を再取得してください")
             levels = tuple(catalog[candidate.model] or ())
@@ -500,13 +605,13 @@ def _validate(snapshot: allocation.Snapshot, decision: allocation.Decision) -> N
 def review(action: str, source: Path | None, *, work_revision: str | None = None) -> dict[str, Any]:
     store = local_store()
     if action == "snapshot":
-        return store.snapshot().model_dump(mode="json")
+        return _snapshot(store.snapshot())
     if action == "claim":
         if work_revision:
             store.record_work(_digest(work_revision))
         snapshot = synchronize(store)
-        catalogs = _catalogs()
-        basis = _basis(snapshot, catalogs)
+        catalogs, models = _model_inputs(snapshot)
+        basis = _basis(snapshot, (catalogs, models))
         saved = snapshot.current
         statuses = {} if saved and not saved.resources and saved.decision.basis == basis else _wallets(snapshot)
         groups = _groups(statuses)
@@ -534,20 +639,21 @@ def review(action: str, source: Path | None, *, work_revision: str | None = None
             raise
         return {
             "claim": claim.model_dump(mode="json"),
-            "snapshot": snapshot.model_dump(mode="json"),
+            "snapshot": _snapshot(snapshot),
             "demand": demand,
             "catalogs": catalogs,
+            "model_observations": [row.model_dump(mode="json", exclude_none=True) for row in models],
             "gemini_payg_models": sorted(payg_budget.gemini_models()[0]) if "gemini" in statuses else [],
             "submission_schema": Submission.model_json_schema(),
             "next_action": "delegateの「利用枠の配分」で、進行中のWI・予定と需要を照合し、"
             "精度・手戻り・費用・失効・締切から工程別に選び、資源上限内の並行数をconcurrencyに記す。"
             "demand.shared_decisionsにある製品は代表のlimitを使い、工程別候補はこの環境で選ぶ。"
-            "Codexとagyの候補はcatalogsで版とeffortを確かめる。未取得なら"
+            "model_observationsで接続別の不受理を除き、catalogs（通常は製品名、APIは製品名:接続）で版とeffortを確かめる。未取得なら"
             "atk config snapshot --read-only --observe-model-catalogで取得し、版の変更時は再度claimする。"
-            "別仕事の先行や回復待ちとの得失をreasonに記し、Claudeの週次・5時間の待機はalwaysとする。"
+            "別仕事の先行や回復待ちとの得失をreasonに記し、snapshot.pacingを見て両製品のlimitsを決め、Claudeの待機はalwaysとする。"
             "agyのGemini系はconnection_refsの範囲で、枠切れや並列化の価値、付与から1年で失効する特典の使い残しを比べる。"
             "creditsは同時1担当、paygはgemini_payg_modelsに限る。次の回復・期限か30分以内を指定し、"
-            "claimとdecisionをJSONにしてatk config usage --allocation commit --decision-file <ファイル>で保存する",
+            "claimとdecisionをJSONにしてatk config allocation commit --decision-file <ファイル>で保存する",
         }
     if action != "commit" or source is None:
         raise ValueError("配分の保存にはclaimとdecisionを含むJSONファイルが必要です")

@@ -1,6 +1,5 @@
-import {orderedHosts, SERVE_HOST, formatDisplayTime, formatUsd, recentlyObserved, textWithIdentifiers} from "./common.js";
-import {LegacySettingsError, readBudgetSettings, saveBudgetSetting} from "./settings.js";
-import {createSettingsHostRow, hostLabel} from "./settings_parts.js";
+import {orderedHosts, SERVE_HOST, formatDisplayTime, formatUsd, textWithIdentifiers} from "./common.js";
+import {hostLabel} from "./settings_parts.js";
 import {DAY, appendForecast, element, forecast, percent, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
 
 const engines = {claude: "Claude", codex: "Codex", gemini: "Gemini"};
@@ -8,12 +7,6 @@ const currencies = {
   jpy: new Intl.NumberFormat("ja-JP", {style: "currency", currency: "JPY", maximumFractionDigits: 0}),
 };
 const view = document.getElementById("usage-payg");
-const dialog = document.getElementById("usage-payg-dialog");
-const title = document.getElementById("usage-payg-dialog-heading");
-const hostRows = document.getElementById("usage-payg-rows");
-const form = document.getElementById("usage-payg-form");
-const save = document.getElementById("usage-payg-save");
-const cancel = document.getElementById("usage-payg-cancel");
 const budgetStatus = document.getElementById("usage-payg-budget-status");
 const remoteHostStatus = document.getElementById("usage-payg-remote-host-status");
 const remoteEntries = new Map();
@@ -25,9 +18,6 @@ const budgets = {};
 const budgetObservedAt = {};
 let budgetFailures = new Set();
 let budgetLoading = false;
-let editor;
-const savingHosts = new Set();
-
 function currentRate() {
   return rate?.expiresAt > Date.now() ? rate : null;
 }
@@ -53,7 +43,7 @@ function budgetText(value) {
 }
 
 // pyfltr: allow-comment 週の使用額と予算を、サブスクリプションの枠と同じ形式（使用率、週の目盛りと経過、次回リセット、見込み）で示す。
-// pyfltr: allow-comment 判断に使う使用額と上限との比を先に置き、円の目安は行の末尾の補足に下げる。残額は2つの値から読めるため示さない。
+// pyfltr: allow-comment 判断に使う使用額と上限との比を先に置き、円の目安は金額のツールチップに示す。残額は2つの値から読めるため示さない。
 // pyfltr: allow-comment timing.endは週の終わり、timing.observedは使用額を観測した時刻（どちらも秒）。分からなければ期間と見込みを示さない。
 function hostRow(id, hosts, budget, waiting, account = "", timing = {}) {
   const row = element("article", "", "list-row metric-row payg-host-row");
@@ -74,9 +64,9 @@ function hostRow(id, hosts, budget, waiting, account = "", timing = {}) {
   const limit = budget.budget_usd;
   const limited = budget.unlimited !== true && limit > 0;
   const ratio = limited ? budget.used_usd / limit : NaN;
-  const status = budget.unlimited === true ? "週予算 無制限" : limit === 0 ? "週予算 無効" : "";
-  row.append(rowHead(heading, limited ? `使用率 ${percent.format(ratio)}` : status));
-  reading.textContent = limited ? `${amount(budget.used_usd)} / ${amount(limit)}` : amount(budget.used_usd);
+  const ceiling = limited ? Math.round(limit) : budget.unlimited === true ? "無制限" : "無効";
+  row.append(rowHead(heading, limited ? `使用率 ${percent.format(ratio)}` : ""));
+  reading.textContent = `${formatUsd(budget.used_usd, {whole: true})} / ${ceiling}`;
   row.append(reading);
   if (budget.reason) row.append(note(budget.reason));
   const prediction = limited ?
@@ -88,7 +78,11 @@ function hostRow(id, hosts, budget, waiting, account = "", timing = {}) {
   if (Number.isFinite(end)) values(row, [["次回リセット", resetTime(end, now)]]);
   appendForecast(row, id, prediction, limited);
   const yen = budget.used_usd * currentRate()?.jpy_per_usd;
-  if (Number.isFinite(yen)) row.append(element("p", `使用額の目安 約${currencies.jpy.format(yen)}`, "secondary-text payg-reference"));
+  if (Number.isFinite(yen)) {
+    reading.tabIndex = 0;
+    reading.dataset.tooltip = `使用額の目安 約${currencies.jpy.format(yen)}`;
+    reading.setAttribute("aria-description", reading.dataset.tooltip);
+  }
   return row;
 }
 
@@ -246,7 +240,7 @@ function renderRemoteStatus(entry, now = Date.now()) {
   }
 }
 
-function acceptRemote(entry, data, products, quiet = false) {
+function acceptRemote(entry, data, products) {
   const at = Date.parse(data?.fetched_at);
   for (const engine of products) {
     const budget = data?.payg_budget?.[engine];
@@ -256,7 +250,7 @@ function acceptRemote(entry, data, products, quiet = false) {
         (budget.unlimited === true || Number.isFinite(budget.budget_usd))) {
       entry.values[engine] = {budget, at, end: weekStart + 7 * 86400_000};
       entry.failed.delete(engine);
-    } else if (!quiet || entry.failed.has(engine) || !recentlyObserved(entry.values[engine]?.at)) {
+    } else {
       entry.failed.add(engine);
     }
   }
@@ -291,7 +285,6 @@ export function updateRemotePaygHosts(hosts, snapshots) {
     }
   }
   for (const [host, entry] of remoteEntries) {
-    if (savingHosts.has(host)) continue;
     const sample = snapshots?.[host];
     entry.pending = !sample || sample.pending;
     if (entry.pending) continue;
@@ -349,185 +342,4 @@ export function usePaygSnapshot(snapshot, requestedAt) {
   }
   if (snapshot?.rate) setRate(rateWithExpiry(snapshot.rate, snapshot.rate_ttl, requestedAt));
   renderPayg();
-}
-
-function editorStatus(row, message, failed = false) {
-  row.result.setAttribute("role", failed ? "alert" : "status");
-  row.result.textContent = failed ? `${hostLabel(row.host)}: ${message}` : message;
-}
-
-function hasDraft(row) {
-  return row.saved !== undefined && row.saved !== row.input.value;
-}
-
-function updateSave(state) {
-  if (editor !== state) return;
-  save.disabled = state.saving || ![...state.rows.values()].some(
-    row => !row.input.disabled && hasDraft(row),
-  );
-}
-
-function addHost(state, host) {
-  if (state.rows.has(host)) return;
-  const {wrapper, value, label} = createSettingsHostRow(host, hostLabel(host));
-  const input = document.createElement("input");
-  const note = document.createElement("p");
-  const result = document.createElement("p");
-  const retry = document.createElement("button");
-  const suffix = state.rows.size;
-  input.id = `usage-payg-value-${suffix}`;
-  label.htmlFor = input.id;
-  note.id = `usage-payg-note-${suffix}`;
-  note.className = "secondary-text";
-  result.id = `usage-payg-result-${suffix}`;
-  result.setAttribute("role", "status");
-  result.tabIndex = -1;
-  input.setAttribute("aria-describedby", `usage-payg-value-help ${note.id} ${result.id}`);
-  input.hidden = true;
-  input.required = true;
-  input.readOnly = state.saving;
-  retry.type = "button";
-  retry.className = "button-secondary";
-  retry.textContent = "再取得";
-  retry.hidden = true;
-  value.classList.add("payg-budget-field");
-  value.append(input, note, result, retry);
-  hostRows.append(wrapper);
-  const row = {host, input, note, result, retry};
-  state.rows.set(host, row);
-  input.addEventListener("input", () => updateSave(state));
-  retry.addEventListener("click", () => { void loadHost(state, row, {retry: true}); });
-  void loadHost(state, row);
-}
-
-async function loadHost(state, row, {retry = false, onReadFailure} = {}) {
-  if (row.loading) return false;
-  const keepInput = hasDraft(row);
-  row.loading = true;
-  row.input.disabled = true;
-  row.retry.setAttribute("aria-disabled", "true");
-  editorStatus(row, "取得中");
-  updateSave(state);
-  try {
-    const data = await readBudgetSettings(row.host, {retry});
-    if (editor !== state || !dialog.open) return false;
-    if (!row.host) {
-      for (const host of orderedHosts(data.hosts).slice(1)) addHost(state, host);
-    }
-    const setting = data.settings?.[state.key];
-    if (!setting || typeof setting.saved !== "string") throw new Error(setting?.error || "週予算を取得できません。");
-    const readOnly = setting.error || setting.read_only;
-    row.saved = setting.saved;
-    if (!keepInput) row.input.value = setting.saved;
-    row.note.textContent = setting.saved !== setting.effective
-      ? `使用中の値: ${budgetText(setting.effective)}${setting.source ? `（${setting.source}）` : ""}` : "";
-    row.input.hidden = false;
-    row.input.disabled = Boolean(readOnly);
-    if (!readOnly && document.activeElement === row.retry) row.input.focus();
-    row.retry.hidden = true;
-    editorStatus(row, setting.error || (setting.read_only ? "この端末の値は編集できません。" : ""), Boolean(readOnly));
-    return data;
-  } catch (error) {
-    if (editor === state && dialog.open) {
-      onReadFailure?.(error);
-      editorStatus(row, error.message || "週予算を取得できません。", true);
-      row.retry.hidden = false;
-    }
-    return false;
-  } finally {
-    row.loading = false;
-    row.retry.removeAttribute("aria-disabled");
-    updateSave(state);
-  }
-}
-
-function openEditor(engine) {
-  const status = view.querySelector(`[data-payg-engine="${engine}"] .payg-save-status`);
-  const state = {engine, key: `${engine}_payg_weekly_budget_usd`, rows: new Map(), saving: false, status};
-  editor = state;
-  title.textContent = `${engines[engine]}の週予算`;
-  status.textContent = "";
-  hostRows.replaceChildren();
-  dialog.showModal();
-  addHost(state, "");
-}
-
-async function saveHost(state, row) {
-  const input = row.input.value;
-  editorStatus(row, "");
-  try {
-    await saveBudgetSetting(row.host, state.key, input, row.saved);
-  } catch (error) {
-    if (error.status === 409) await loadHost(state, row);
-    editorStatus(row, error.message || "保存できませんでした。", true);
-    return {saved: false};
-  }
-  row.saved = input;
-  const entry = remoteEntries.get(row.host);
-  if (entry) {
-    entry.generation++;
-    entry.pending = false;
-    entry.legacy = false;
-    entry.error = "";
-  }
-  const readBack = await loadHost(state, row, {retry: Boolean(row.host), onReadFailure: error => {
-    if (entry) {
-      entry.legacy = error instanceof LegacySettingsError;
-      entry.error = entry.legacy ? "" : error.message;
-    }
-  }});
-  if (entry && remoteEntries.get(row.host) === entry) {
-    acceptRemote(entry, readBack, [state.engine]);
-    renderPayg();
-  }
-  if (readBack) editorStatus(row, "保存しました。");
-  return {saved: true, readBack};
-}
-
-async function submit(event) {
-  event.preventDefault();
-  const state = editor;
-  if (!state || state.saving) return;
-  const rows = [...state.rows.values()].filter(row => !row.input.disabled && hasDraft(row));
-  if (!rows.length) return;
-  state.saving = true;
-  cancel.disabled = true;
-  for (const row of rows) savingHosts.add(row.host);
-  for (const row of state.rows.values()) row.input.readOnly = true;
-  save.textContent = "保存中";
-  updateSave(state);
-  try {
-    const outcomes = await Promise.all(rows.map(row => saveHost(state, row)));
-    const firstFailure = outcomes.findIndex(outcome => !outcome.saved);
-    if (firstFailure !== -1) {
-      const failed = rows[firstFailure];
-      failed.result.focus({preventScroll: true});
-      failed.result.scrollIntoView({block: failed.retry.hidden ? "center" : "start", inline: "nearest"});
-      return;
-    }
-    dialog.close();
-    const hosts = rows.map(row => hostLabel(row.host)).join("、");
-    state.status.textContent = `${engines[state.engine]}の週予算を保存しました（${hosts}）。`;
-    state.status.scrollIntoView({block: "nearest", inline: "nearest"});
-  } finally {
-    for (const row of rows) savingHosts.delete(row.host);
-    state.saving = false;
-    cancel.disabled = false;
-    for (const row of state.rows.values()) row.input.readOnly = false;
-    save.textContent = "保存";
-    updateSave(state);
-  }
-}
-
-export function initializePayg() {
-  for (const engine of Object.keys(engines)) {
-    view.querySelector(`[data-payg-edit="${engine}"]`).addEventListener("click", () => openEditor(engine));
-  }
-  renderPayg();
-  form.addEventListener("submit", submit);
-  cancel.addEventListener("click", () => dialog.close());
-  dialog.addEventListener("cancel", event => {
-    if (editor?.saving) event.preventDefault();
-  });
-  dialog.addEventListener("close", () => { if (!dialog.open) editor = null; });
 }

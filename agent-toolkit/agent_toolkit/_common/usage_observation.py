@@ -702,3 +702,20 @@ def _codex_activity_ratio(observations: list[dict[str, Any]], now: float) -> flo
         span = times[0] - older
     # 単発のバーストや瞬間的な休止で予測が変わらないよう、2区間で累計30分以上を求める。  # pyfltr: allow-comment
     return active / span if intervals >= 2 and span >= 1800 and active > 0 else None
+
+
+def pacing_history(now: float) -> list[dict[str, Any]]:
+    root = state_dir()
+    since = now - 14 * 86400
+    legacy = _load_legacy(root)
+    if legacy != _FORMAT:
+        windows = [row["window"] for row in legacy["observations"] if since <= row["window"]["observed_at"] <= now]
+        return sorted(windows, key=lambda window: window["observed_at"])
+    with _database(root, read_only=True) as db:
+        return [
+            _settled(json.loads(row[0]))
+            for row in db.execute(
+                "SELECT json_extract(payload, '$.window') FROM history WHERE stamp BETWEEN ? AND ? ORDER BY stamp, seq",
+                (since, now),
+            )
+        ]

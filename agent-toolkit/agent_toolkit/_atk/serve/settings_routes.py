@@ -500,9 +500,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             if not isinstance(key, str) or not config_screen.temporary_key_available(key):
                 raise WebInputError("一時指定の対象外です", next_action="一覧から一時指定できる項目を選ぶ")
         elif payload.get("action") != "account-setting" and payload.get("key") in config_settings.ACCOUNT_SETTING_ENGINE:
-            raise WebInputError(
-                "アカウントごとの設定は設定画面から変更できません", next_action="利用枠画面の「アカウントの設定」で変更する"
-            )
+            raise WebInputError("アカウントの指定が必要です", next_action="設定画面の「利用枠」で対象のアカウントを選ぶ")
         expected = payload.pop("expected", None)
         try:
             host = await asyncio.to_thread(_request_host)

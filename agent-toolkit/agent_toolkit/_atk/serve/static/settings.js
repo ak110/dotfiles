@@ -9,7 +9,6 @@ const search = document.getElementById("settings-search");
 let hasUnsaved = false;
 const LEGACY_REASON = "SSH先のatkが旧バージョンのため取得できません。SSH先のatkを更新してください。";
 
-export class LegacySettingsError extends Error {}
 
 // ホストごとの取得結果。stateはloading・ready・errorで、取得に失敗しても前回の値（data）は残す。  pyfltr: allow-comment
 const entries = new Map([["", {state: "loading"}]]);
@@ -50,17 +49,9 @@ async function readRemote(host, retry) {
   if (retry) await fetch(BASE_PATH + "/api/settings/refresh?host=" + encodeURIComponent(host), {method: "POST"});
   const data = await request(host, {selection: true, retry});
   if (data.settings_state === "pending") return null;
-  if (data.settings_state === "legacy") throw new LegacySettingsError(LEGACY_REASON);
+  if (data.settings_state === "legacy") throw new Error(LEGACY_REASON);
   if (data.settings_state !== "ready") throw new Error(data.automatic_errors?.[host] || "設定を取得できません。");
   return data;
-}
-
-export function readBudgetSettings(host, {retry = false} = {}) {
-  return host ? readRemote(host, retry) : request("");
-}
-
-export function saveBudgetSetting(host, key, value, expected) {
-  return enqueue(host, () => request(host, {payload: {action: "set", key, value, expected, confirm_saved: true}}));
 }
 
 function setHosts(hosts) {

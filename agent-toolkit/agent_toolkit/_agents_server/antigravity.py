@@ -105,7 +105,7 @@ class AntigravityManager(CliTurnManager):
         if error is not None and isinstance(window := error.get("usageLimit"), dict):
             notice = str(error.get("message") or "")
             return antigravity_cli.describe_quota(notice, engine_availability.usage_limit_resets_at(window))
-        return CliTurnManager.unavailable_reason(session)
+        return engine_availability.model_rejection(error or {}) or CliTurnManager.unavailable_reason(session)
 
     @staticmethod
     def build_command(prompt: str, model: str | None, effort: str | None, conversation_id: str | None) -> list[str]:

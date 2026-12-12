@@ -210,11 +210,12 @@ async def test_open_classifies_auto_mode_rejection(
 
 
 @pytest.mark.asyncio
-async def test_open_leaves_model_rejection_unclassified() -> None:
+async def test_open_distinguishes_model_rejection_from_mode_rejection() -> None:
     process = _FakeAcpProcess("default", _AUTO_MODE_REJECTION, rejected_config="model")
     with pytest.raises(antigravity_acp.AcpRequestError) as raised:
         acp = antigravity_acp.AcpSession(typing.cast(asyncio.subprocess.Process, process))
         await acp.open(".", None, "規範", "gemini-x", None)
+    assert str(raised.value) == "model_not_found"
     assert not isinstance(raised.value, antigravity_acp.AutoModeRejected)
 
 

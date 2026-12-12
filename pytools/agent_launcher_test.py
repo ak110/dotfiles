@@ -10,8 +10,9 @@ from collections.abc import Callable
 from typing import Any, NoReturn
 
 import pytest
+from agent_toolkit._atk import config
 from agent_toolkit._common.completion_exit import LAUNCH_ENV
-from agent_toolkit._testing.config_support import permit_credits
+from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 
 from pytools import agent_launcher
 from pytools._internal import agent_launcher_arguments
@@ -913,10 +914,8 @@ def test_claude_refuses_conflicting_arguments_or_interactive_api_credits(monkeyp
 @pytest.mark.parametrize("entrypoint", [agent_launcher.main_opus, agent_launcher.main_sonnet, agent_launcher.main_fable])
 @pytest.mark.parametrize("print_option", [None, "-p", "--print"])
 def test_claude_credits_are_only_available_for_print(monkeypatch, tmp_path, capsys, entrypoint, print_option):
-    permit_credits(monkeypatch)
-    credits_file = tmp_path / "credits.env"
-    credits_file.write_text("ANTHROPIC_API_KEY=synthetic-credits-key\n", encoding="utf-8")
-    monkeypatch.setattr(agent_launcher.claude_selection.config_env, "reference", lambda _key: str(credits_file))
+    observe_stopping_subscriptions()
+    config.save_mutable_settings({"claude_credits_env": "ANTHROPIC_API_KEY=synthetic-credits-key\n"})
     monkeypatch.delenv(agent_launcher.connection_limit.ENV, raising=False)
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "synthetic-subscription")
     calls = []

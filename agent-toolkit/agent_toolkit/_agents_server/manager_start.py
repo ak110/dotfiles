@@ -15,6 +15,7 @@ from agent_toolkit._agents_server import (
     codex_weekly_reserve,
     configured_model,
     engine_availability,
+    launch_models,
     launch_prompts,
     launch_requests,
     manager_start_lifecycle,
@@ -228,19 +229,25 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                     await run_file_operation(self.launcher_session_id), state_root=self._state_root(), model_type=model_type
                 )
         try:
-            response = await self._start_admitted(
-                model_type,
-                prompt,
-                cwd,
-                launch_kind=launch_kind,
-                label=label,
-                excluded_candidates=excluded_candidates,
-                last_candidate=last_candidate,
-                startup_document=startup_document,
-                startup_inputs=startup_inputs,
-                explicit_role_model=explicit_role_model,
-                task_role=task_role,
-            )
+            retry_after_override = True
+            while True:
+                response = await self._start_admitted(
+                    model_type,
+                    prompt,
+                    cwd,
+                    launch_kind=launch_kind,
+                    label=label,
+                    excluded_candidates=excluded_candidates,
+                    last_candidate=last_candidate,
+                    startup_document=startup_document,
+                    startup_inputs=startup_inputs,
+                    explicit_role_model=explicit_role_model,
+                    task_role=task_role,
+                    retry_after_override=retry_after_override,
+                )
+                if response is not None:
+                    break
+                retry_after_override = False
         finally:
             ticket.release()
         response.update(ticket.response_fields())
@@ -297,8 +304,11 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
         startup_inputs: Mapping[str, str] | None = None,
         explicit_role_model: bool = False,
         task_role: str | None = None,
-    ) -> dict[str, Any]:
+        retry_after_override: bool,
+    ) -> dict[str, Any] | None:
         """モデル設定の候補を先頭から試し、起動できたturnを返す。
+
+        端末の設定候補が全滅し、同じ受付で配分を選び直す場合だけNoneを返す。  pyfltr: allow-comment
 
         `model_type`は工程別設定または直接指定された候補列を表す。
 
@@ -315,8 +325,10 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             startup_features.effective(launch_kind)
             await launch_requests.check_plugin_commands(cwd)
             role_document = startup_document or task_documents.launched_task_document(prompt)
+            models = launch_models.LaunchModels(model_type, explicit_role_model)
             candidates, excluded, preferred = await self._resolve_start_candidates(
                 model_type,
+                models=models,
                 launch_kind=launch_kind,
                 excluded_candidates=excluded_candidates,
             )
@@ -389,13 +401,16 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             pass_excluded = metered_excluded if payg_mode == "only" else regular_excluded
             if payg_mode == "all":
                 pass_excluded.update(recorded)
-            for candidate_index, candidate in enumerate(pass_candidates):
-                choice = None if explicit_role_model or connection_limit.current() is not None else (model_type, candidate)
-                with _config_resolution.payg_mode_scope("exclude" if payg_mode == "recorded" else payg_mode, choice):
+            mode = "exclude" if payg_mode == "recorded" else payg_mode
+            async for candidate_index, original, candidate, scope in models.attempts(
+                pass_candidates, mode, excluded, pass_excluded, self._backend
+            ):
+                choice = None if explicit_role_model or connection_limit.current() is not None else (model_type, original)
+                with _config_resolution.payg_mode_scope(mode, choice):
                     if candidate == last_candidate and uncertain_start:
                         continue
-                    if candidate in pass_excluded:
-                        continue
+                    if original == preferred and original not in excluded:
+                        preferred = candidate
                     has_more = candidate_index + 1 < len(pass_candidates) or pass_index + 1 < len(passes)
                     async with _confirm_prelaunch_failure(confirmed=not uncertain_start and unavailable_session is None):
                         engine, model, effort = candidate
@@ -506,8 +521,12 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                     except Exception as exc:
                         if not backend_type.START_FAILURE_EXCLUDES_CANDIDATE:
                             raise
-                        uncertain_start = True
                         reason = str(exc) or type(exc).__name__
+                        if engine == "agy" and engine_availability.model_rejection({"message": reason}):
+                            reason = engine_availability.ENGINE_MODEL_REJECTED_REASON
+                            await run_file_operation(launch_models.record_rejection, model_type, launch_kind, candidate, scope)
+                        else:
+                            uncertain_start = True
                         excluded[candidate] = reason
                         pass_excluded.add(candidate)
                         if isinstance(exc, ActionableError):
@@ -648,6 +667,19 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                         read_origin = getattr(self._backend(engine), "session_quota_origin", None)
                         if callable(read_origin) and isinstance(origin := read_origin(session), dict):
                             preferred_codex_quota = origin
+        if (
+            retry_after_override
+            and models.user_selected
+            and not uncertain_start
+            and not (unavailable_session and unavailable_session.has_started_work)
+        ):
+            await self._drain_candidate_records()
+            _, origin = await run_file_operation(_config_resolution.stage_model_candidates, model_type, launch_kind=launch_kind)
+            if origin in {"decision", "initial"}:
+                await release_unavailable()
+                if record_released := HANDOFF_CANDIDATE.get():
+                    await record_released(None)
+                return None
         if unavailable_response is not None:
             assert unavailable_session is not None
             unavailable_response["excluded_candidates"] = excluded_candidate_payload(

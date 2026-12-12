@@ -41,3 +41,13 @@ def commit(*policies: usage_allocation.LimitPolicy) -> None:
     assert claim is not None
     decision = usage_allocation.Decision(reason="fixture", next_review_at=4_000_000_000.0, limits=policies)
     assert store.commit(claim, decision)
+
+
+def review_fields(reserve: int | None = 10) -> dict[str, object]:
+    return {
+        "concurrency": 2,
+        "limits": [
+            {"engine": "claude", "wait": "always", "reserve_percent": reserve},
+            {"engine": "codex", "wait": "five-hour"},
+        ],
+    }

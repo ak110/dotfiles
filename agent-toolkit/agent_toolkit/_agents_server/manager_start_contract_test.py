@@ -268,7 +268,8 @@ async def test_public_start_classifies_dependency_import_failure(
         agents_server_support.install_backend(current, engine, unavailable)
         agents_server_support.install_backend(current, next_engine, selected)
         monkeypatch.setattr(mcp_tools, "_MANAGER", current)
-        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", f"{engine}:test/medium,{next_engine}:test/medium")
+        models = {"codex": "codex:gpt-6-sol/medium", "claude": "claude:test/medium"}
+        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REVIEW_MODEL", f"{models[engine]},{models[next_engine]}")
         if mismatched_runtime:
             environment = tmp_path / "recreated-venv"
             environment.mkdir()
@@ -397,6 +398,9 @@ class _UsageLimitedCodexClient(agents_server_support.FakeCodexClient):
     """ChatGPT認証のサブスクリプションが週次の利用上限で通常利用できない状態を返す。"""
 
     async def request(self, method: str, params: dict[str, Any] | None = None, **kwargs: Any) -> dict[str, Any]:
+        if method == "model/list":
+            self.requests.append((method, params or {}))
+            return {"data": [{"model": "gpt-6-sol", "supportedReasoningEfforts": [{"reasoningEffort": "medium"}]}]}
         if method == "account/read":
             self.requests.append((method, params or {}))
             return {"account": {"type": "chatgpt"}, "workspaceRouting": {"chatgptAccountId": "fixture"}}
@@ -448,7 +452,7 @@ async def test_codex_usage_limit_without_connection_advances_to_next_engine(
             assert f"解除予定={display_time.format_display_time(2_000_000_000)}" in reason
             assert "他に利用可能なCodex接続先が無い" in reason
             assert len(selected.start_calls) == 1
-    quota_checks = ["config/read", "account/read", "account/rateLimits/read"]
+    quota_checks = ["model/list", "config/read", "account/read", "account/rateLimits/read"]
     for client in clients:
         assert [method for method, _ in client.requests] == quota_checks
 
@@ -504,7 +508,8 @@ async def test_registration_failure_keeps_started_session_and_recovers_on_flush(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, engine: str
 ) -> None:
     """開始後の登録保存だけが失敗してもIDを返し、既存flushで同じ登録を復旧する。"""
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", f"{engine}:test/medium")
+    model = "gpt-6-sol" if engine == "codex" else "test"
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", f"{engine}:{model}/medium")
     writer = status_file.StatusFileWriter(
         {},
         status_file.StatusFileIdentity("root-session", "root.json", "parent-thread"),

@@ -148,7 +148,13 @@ def _select(tmp_path: Path, kind: str):
     result = usage_control.review("claim", None)
     candidate = {"stage": "execute", "engine": "agy", "model": _MODEL, "account": "local-agy", "payment": kind}
     source = tmp_path / "decision.json"
-    decision = {"reason": "並列で執筆", "next_review_at": time.time() + 1200, "candidates": [candidate]}
+    decision = {
+        "reason": "並列で執筆",
+        "concurrency": 2,
+        "limits": [{"engine": "codex", "wait": "five-hour"}, {"engine": "claude", "wait": "always"}],
+        "next_review_at": time.time() + 1200,
+        "candidates": [candidate],
+    }
     source.write_text(json.dumps({"claim": result["claim"], "decision": decision}))
     usage_control.review("commit", source)
 

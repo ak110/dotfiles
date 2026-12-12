@@ -8,10 +8,13 @@ import json
 import pathlib
 import re
 import shlex
+import time
 
 import pytest
 
-from agent_toolkit._common import plugin_environment
+from agent_toolkit._atk import usage_control
+from agent_toolkit._atk.loop import periodic, supervisor_lines
+from agent_toolkit._common import plugin_environment, usage_allocation, usage_observation
 from agent_toolkit._common.session_state import read_state, update_state
 from agent_toolkit._hooks import notice_render, notice_text, rules_context, rules_context_codex
 from agent_toolkit._testing.rules_context_support import _disable_review_model_start as _disable_review_model_start
@@ -340,3 +343,36 @@ def test_session_start_aligns_user_settings_code_mode_once(
     }
     assert f'`"{expected}"`へ書き換えた。素の`claude`では次の起動から反映される。' in outputs[0]
     assert "claude_code_mode" not in outputs[1]
+
+
+def test_stopped_only_until_observation_changes(monkeypatch):
+    now = [time.time()]
+    store = usage_allocation.Store(usage_observation.state_dir(), "fixture", clock=lambda: now[0])
+    monkeypatch.setattr(usage_control, "local_store", lambda: store)
+
+    def check(stopped):
+        for message in (
+            rules_context.compose_session_start("startup", delegated=False, host="codex"),
+            supervisor_lines.periodic_line(periodic.Job("queue"), None),
+        ):
+            assert message and "allocation claim" not in message
+            assert ("直すAWIを起こす" in message) is stopped
+
+    def begin():
+        snapshot = store.snapshot()
+        return store.begin_review(usage_control.review_inputs(snapshot), "process", lambda _: True, snapshot)
+
+    check(False)
+    for index in range(3):
+        assert begin()
+        store.finish_review("process", usage_control.review_inputs(store.snapshot()), "保存なし")
+        now[0] += 1799
+        assert not begin()
+        now[0] += 1
+        check(index == 2)
+    assert not begin()
+    assert usage_control.projection()["automatic_review"]["failure_reason"] == "保存なし"
+    observation = usage_allocation.Observation(engine="codex", account="test", observed_at=now[0], windows=())
+    assert store.record_inputs(store.snapshot().revisions, permissions=(), observations=(observation,))
+    check(False)
+    assert begin()

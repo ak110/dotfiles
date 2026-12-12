@@ -25,6 +25,27 @@ atk run-script cost-metrics -- --since 2026-10-05 --until 2026-10-19
 
 ## 工程別モデル
 
+### ホストごとに候補を上書きする
+
+普段はエージェントが期間配分を見直す。
+特定のモデルに限りたいときは、`atk serve`の「設定」→「工程別モデル」で工程を開き、対象ホストの「候補を追加」から試す順に選んで保存する。
+一覧にない候補はカンマ区切りで直接入力できる。
+「設定を削除」を押して保存すると、その工程を再び期間配分の判断に任せる。
+待機・取り置き・速度は引き続きエージェントが決める。
+
+実装の候補をこのホストだけ変更し、元に戻す例:
+
+```sh
+atk config set execute_models agy:gemini-4-hydrogen/medium,claude:sonnet/low
+atk config get execute_models
+atk config usage
+atk config set execute_models --clear
+```
+
+設定キーは`orchestrate_models`、`execute_models`、`review_models`、`review_fast_models`、`chores_models`、`chores_fast_models`、`write_models`。
+使えない候補は別のモデルに置き換えずに飛ばし、系列名はその系列の最新版に解決する。
+すべて使えなければ期間配分の判断に戻り、設定画面のその欄に理由が出る。
+
 ### 候補の決まり方と確認
 
 エージェントが工程ごとに使うモデルと、その候補の順序は、期間配分の判断が利用許可と製品別の週予算の範囲で選ぶ。
@@ -32,14 +53,16 @@ atk run-script cost-metrics -- --since 2026-10-05 --until 2026-10-19
 期間配分の判断は許可や予算を編集せず、許可していない接続・課金を有効にしない。
 process-loopがオーケストレーターを自動で選ぶときは、Codexの候補を最後に試す。
 
-現在の各工程の候補と出所は、`atk config usage`（`--json`では`stage_models`）か`atk serve`の利用枠画面で確認する。
+現在の各工程の候補と出所は、`atk config usage`（`--json`では`stage_models`）で確認する。
 `atk config get execute_model`のように工程のキーを指定すると、その工程の現在の候補列を返す。
 候補は次の順で決まる。
 
 1. 起動ごとの明示: 環境変数`AGENT_TOOLKIT_CONFIG_<工程のキーの大文字>`（例: `AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL`）を指定した起動では、その候補を使う。
    明示しても利用許可と予算は広がらない
-2. 期間配分の判断: 利用許可を変えた後の判断がある工程では、その判断の候補のうち許可内のものを使う
-3. 初回候補: 判断がまだない工程、利用許可を変えて判断が古くなった工程、判断の候補がすべて許可外の工程では、初回候補を使う
+2. 一時指定: `atk config temporary set execute_models agy:gemini-4-hydrogen/medium`などで設定し、`atk config temporary clear execute_models`で解除する
+3. ユーザー設定: 上書きした工程はそのホストで使える候補を指定順に試す
+4. 期間配分の判断: 利用許可を変えた後の判断がある工程では、その判断の候補のうち許可内のものを使う
+5. 初回候補: 判断がまだない工程、利用許可を変えて判断が古くなった工程、判断の候補がすべて許可外の工程では、初回候補を使う
 
 特定のモデルを使わせたいときは、委譲の依頼でそのモデルを指定する（手順は[ユーザー指定による上書き](../../agent-toolkit/skills/delegate/SKILL.md#ユーザー指定による上書き)を参照）。
 
@@ -89,12 +112,12 @@ process-loopがオーケストレーターを自動で選ぶときは、Codexの
 
 工程別モデルの7キー（`orchestrate_model`・`execute_model`・`review_model`・`review_fast_model`・`chores_model`・`chores_fast_model`・`write_model`）は設定項目ではなくなった。
 `atk config set`・`atk config temporary set`で指定すると、変更せずに終了コード2で確認先を案内する。
-`atk serve`の設定画面からも「工程別モデル」の区分を外した。
+設定するには旧キーの末尾に`s`を付ける（例: `execute_models`）。
 エンジン順を一括で切り替える`atk config engine-order`は廃止し、引数によらず設定を変えずに終了コード2で確認先を案内する。
 
 保存済みの候補列は消さなくてよい。
 移行の時に初回候補として一度だけ読み、判断ができた工程の候補には影響しない。
-以前の一時指定に工程別モデルのキーが残っていても、候補には使わない。
+以前の一時指定に単数形のキーが残っていても、候補には使わない。
 
 ### 推論強度（effort）の調整
 
@@ -126,7 +149,7 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
 `atk serve`の利用枠画面では裏で自動再取得され、前回取得できた値は表示に残り、取得できない状態が続いたら「再取得」で取り直せる。
 
 上限での待機と、ユーザーの手動利用のために委譲で使い残す週枠（取り置き）は、設定キーではなくエージェントが期間配分の見直しで製品ごとに決める。
-決めた方針と出所（期間配分の判断か初回方針か）は、`atk config usage`の「上限の方針」の行と`--json`の`allocation.limits`、`atk serve`の利用枠画面の期間配分の節に表示する。
+決めた方針と出所（期間配分の判断か初回方針か）は、`atk config usage`の「上限の方針」の行と`--json`の`allocation.limits`に表示する。
 判断がまだない間と、利用許可を変えて判断が古くなった間は、次の初回方針を使う。
 
 | 製品 | 上限での待機 | 手動利用の取り置き |
@@ -156,33 +179,25 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
 
 | キー | 内容 |
 | --- | --- |
-| `claude_subscription_permitted`・`codex_subscription_permitted` | 初期値`inherit`（アカウント別）。`inherit`は使う。`false`にすると、接続の設定によらずサブスクリプションで新規起動・再開しない |
-| `claude_credits_permitted`・`codex_credits_permitted` | 初期値`inherit`（アカウント別）。`inherit`は、移行時（最初の配分の見直し）にそのアカウントで`claude_credits_env`・`codex_credits_provider`を設定済みだった場合だけ使う。移行後に設定した接続や識別できないアカウントでは使わないため、使うときは`true`にする |
 | `codex_auto_reset` | 初期値`false`（アカウント別）。ONのアカウントではCodexの週次枠を取り置かず、週次の利用上限に届いたときにリセット権を1回自動で使う（在庫が0・未取得でもONを保存できる） |
 | `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`・`gemini_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値`0`（不使用）。正の数値または`unlimited`を指定 |
-| `account_settings` | アカウント別設定を持つ共有表。直接書かず`atk config set --account`または利用枠画面から変更する |
+| `account_settings` | アカウント別設定を持つ共有表。直接書かず`atk config set --account`または設定画面から変更する |
 | `claude_code_mode` | 初期値`true`。対話Claude CodeでCode Modeを有効にするか（仕事環境で無効にする場合は`false`） |
 
 #### アカウント別設定の変更方法
 
-次の5キーはアカウントごとの値だけを持ち、端末の値としては保存しない（`--account`なしの`atk config set`は拒否される）。
-
-- Claudeアカウントの利用許可: `claude_subscription_permitted`、`claude_credits_permitted`
-- Codexアカウントの利用許可: `codex_subscription_permitted`、`codex_credits_permitted`
-- Codexアカウントのリセット権: `codex_auto_reset`
-
-変更は`atk serve`の利用枠画面（アカウント節の「アカウントの設定」。設定画面には出ない）またはCLIで行う。
-アカウントの値を消して既定値に従わせる操作は、CLIの`--clear`で行う（利用枠画面にはない）。
+Codexのリセット権の自動使用（`codex_auto_reset`）は、アカウントごとに設定する。
+`atk serve`の設定画面で「利用枠」から対象のアカウントを選んで設定・変更・削除する。
+CLIでは`--account`にアカウントか`current`（直近に観測したアカウント）を指定し、既定値に戻すには`--clear`を付ける。
 
 ```bash
-atk config set --account current claude_credits_permitted true
-atk config set --account codex:<識別子> codex_auto_reset true
-atk config set --account current claude_credits_permitted --clear
+atk config set --account current codex_auto_reset true
+atk config set --account current codex_auto_reset --clear
 ```
 
 - 優先順位: 環境変数（`AGENT_TOOLKIT_CONFIG_<キー名の大文字>`）＞一時指定＞アカウント別の値＞既定値
 - 実効値の確認: `atk config get`と`atk config show`は直近に観測したアカウントの実効値を表示する。
-  `atk config show`は、Codexの委譲を最後に起動したときの速度・時刻・理由・出所を標準エラーへ表示し、利用枠画面のCodexの「アカウントの設定」にも表示する（詳細は[Codexの起動速度](#codexの起動速度)）
+  `atk config show`は、Codexの委譲を最後に起動したときの速度・時刻・理由・出所を標準エラーへ表示する（詳細は[Codexの起動速度](#codexの起動速度)）
 
 ### Codexの起動速度
 
@@ -193,7 +208,7 @@ Codexのfast mode（高速の処理）を使うかは設定で決めず、エー
 - ChatGPT Business・Teamのサブスクリプション接続で、fast modeが通常と同じ料金になる提供期間（日本時間の2027年1月1日0時まで）の間はfast modeを使う。
 - 提供期間の終了後、対象外の契約・接続（API接続、他のプラン）、契約を確認できない場合は通常の速度を使う。
 
-`atk config show`と利用枠画面では、同じ料金で使えたfast modeだけを「高速・同額期間」と表示する。
+`atk config show`では、同じ料金で使えたfast modeだけを「高速・同額期間」と表示する。
 期間配分が選んだfast modeは「高速（期間配分の判断）」と表示し、同額とは示さない。
 
 旧設定キー`codex_fast_mode`は廃止した。
@@ -205,5 +220,5 @@ Codexのfast mode（高速の処理）を使うかは設定で決めず、エー
 
 - 設定の共有: 同じprivate-notesを同期する環境では、Code Modeなどの共有キーとアカウント別設定を共有する（ファイルの場所と共有キーは`atk config show`の標準エラーで確認）。
   特定ホストだけ変える場合は`atk config temporary`か環境変数を使い、`set`後に上書き元の案内が出たらその上書きを解除して`get`で確かめる
-- 旧設定からの移行: 以前に端末の`config.json`や共有の`atk-config.json`へ保存したアカウント別キーの値は直接参照せず、利用枠観測でアカウントを識別した時にアカウント行へ自動移行する（識別できず移せない端末値は利用枠画面に表示）。
+- 旧設定からの移行: アカウントを識別した時に端末や共有設定の`codex_auto_reset`をアカウント行へ自動移行する。
   廃止された`usage_auto_allocation`や未知キーは読み込み時に無視する（環境変数で指定している場合は解除する。詳細は[未知の設定キーと重複保存の扱い](claude-code-settings.md#未知の設定キーと重複保存の扱い)）

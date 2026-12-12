@@ -183,7 +183,7 @@ def clear_mutable_setting(key: str) -> bool:
 
 def account_setting_guidance(key: str) -> str:
     """アカウントごとの設定を変える入口を案内する文を返す。  pyfltr: allow-comment"""
-    return f"atk serveの利用枠画面の「アカウントの設定」か、`atk config set {key} <VALUE> --account current`で変更する"
+    return f"atk serveの設定画面の「利用枠」か、`atk config set {key} <VALUE> --account current`で変更する"
 
 
 def _save_shared_settings(path: pathlib.Path, updates: dict[str, str]) -> bool:
@@ -314,6 +314,8 @@ def _cmd_config_set_account(args: argparse.Namespace) -> None:
 
 
 def _cmd_config_get(args: argparse.Namespace, home: pathlib.Path) -> None:
+    if _config_settings.RETIRED_PERMISSIONS.intersection(args.key):
+        raise ValueError(_config_settings.PERMISSION_GUIDANCE)
     if getattr(args, "account", None) is not None:
         try:
             _cmd_config_get_account(args)
@@ -358,6 +360,8 @@ def _report_shared_fetch(shared_path: pathlib.Path) -> None:
 
 def _cmd_config_set(args: argparse.Namespace) -> None:
     account, clear = getattr(args, "account", None), getattr(args, "clear", False)
+    if args.key in _config_settings.RETIRED_PERMISSIONS:
+        raise ValueError(_config_settings.PERMISSION_GUIDANCE)
     if args.key == "gemini_api_key":
         raise ValueError(env_values.GEMINI_MIGRATION)
     if args.key == "gemini_credits_api_key" and not clear:
@@ -414,7 +418,7 @@ def _reject_stage_model_key(key: str) -> None:
     """撤去した工程別モデルの設定を指定したら、移行の案内を示して終了2で終える。  pyfltr: allow-comment"""
     if key in _config_settings.MODEL_DEFAULTS:
         _outcome.report_failure(
-            f"{key}は設定できない。{_config_settings.STAGE_MODEL_GUIDANCE}",
+            f"{key}の代わりに{key}sを指定してください。{_config_settings.STAGE_MODEL_GUIDANCE}",
             next_action="`atk config usage`で現在の候補を確認する",
         )
         sys.exit(2)
@@ -428,10 +432,13 @@ def parse_stage_model_candidates(value: str) -> list[tuple[str, str, str]]:
     ]
 
 
-def parse_unresolved_model_candidates(model_type: str) -> list[tuple[str, str, str]]:
+def parse_unresolved_model_candidates(model_type: str, *, launch_kind: str | None = None) -> list[tuple[str, str, str]]:
     if model_type in _config_settings.MODEL_TYPES:
-        value, _origin = config_resolution.stage_model_candidates(model_type)
-        return parse_stage_model_candidates(value)
+        value, origin = config_resolution.stage_model_candidates(model_type, launch_kind=launch_kind)
+        candidates = parse_stage_model_candidates(value)
+        if model_type == "orchestrate" and launch_kind == "delegate" and origin not in {"user", "temporary"}:
+            candidates.sort(key=lambda candidate: candidate[0] == "codex")
+        return candidates
     try:
         return parse_stage_model_candidates(model_type)
     except ValueError as error:
@@ -474,7 +481,7 @@ def resolve_model_candidates(model_type: str, *, catalog: list[dict[str, Any]] |
 
 
 _ACCOUNT_HELP = (
-    "アカウントごとの値を読み書きする。`<claude|codex>:<識別子>`か、そのキーのengineで直近に観測したアカウントを指す`current`。"
+    "アカウントごとの値を読み書きする。`codex:<識別子>`か、そのキーのengineで直近に観測したアカウントを指す`current`。"
     "対象キー: " + "、".join(_config_settings.ACCOUNT_SETTING_ENGINE)
 )
 
@@ -525,7 +532,7 @@ def dispatch(
 ) -> int:
     sub = getattr(args, "config_subcommand", None) or "show"
     try:
-        if sub in {"usage", "temporary"}:
+        if sub in {"usage", "allocation", "temporary"}:
             config_usage.dispatch(args, resolve=resolve_mutable_setting, refresh=refresh)
         elif sub in {"show", "list"}:
             return _cmd_config_show(home)
