@@ -246,7 +246,9 @@ __all__ = ["plugin_env_fixture"]
 
 
 @pytest.mark.parametrize("failure", ["marketplace", "add", "missing", "success"])
-def test_update_keeps_live_hook_available(plugin_env: Path, monkeypatch: pytest.MonkeyPatch, failure: str) -> None:
+def test_update_keeps_live_hook_available(
+    plugin_env: Path, monkeypatch: pytest.MonkeyPatch, failure: str, caplog: pytest.LogCaptureFixture
+) -> None:
     previous = _version("1.2.3", 1) / "agent_toolkit/hook.py"
     previous.write_text("old", encoding="utf-8")
     target = _cache() / "1.2.4"
@@ -272,8 +274,12 @@ def test_update_keeps_live_hook_available(plugin_env: Path, monkeypatch: pytest.
         assert sync(*args, []) == (True, False)
         assert (target / "agent_toolkit/hook.py").read_text(encoding="utf-8") == "new"
     else:
-        with pytest.raises(RuntimeError):
+        with caplog.at_level("INFO"), pytest.raises(RuntimeError) as raised:
             sync(*args, [])
+        if failure != "missing":
+            operation = "plugin marketplace add" if failure == "marketplace" else "plugin add"
+            assert f"{operation}を含む" in str(raised.value)
+            assert operation in caplog.text
         assert not target.exists()
     assert homes and not any(home.exists() for home in homes)
     assert previous.read_text(encoding="utf-8") == "old"

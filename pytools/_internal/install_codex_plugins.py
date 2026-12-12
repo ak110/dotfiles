@@ -6,12 +6,11 @@ import logging
 import os
 import shutil
 import subprocess
-import tempfile
 import tomllib
 from pathlib import Path
 from typing import Any
 
-from agent_toolkit._common import commit_hook_environment, dotfiles_mode, host_homes
+from agent_toolkit._common import commit_hook_environment, dotfiles_mode, host_homes, private_directory
 
 from pytools._internal import (
     codex_hook_trust,
@@ -337,17 +336,24 @@ def _check_cache(new_cache: Path, *, toolkit_plugin: bool) -> None:
 def _stage_update(root: Path, destination: Path, plugin_id: str, *, toolkit_plugin: bool) -> None:
     """公式CLIが旧版を消す範囲を隔離し、更新中も会話が参照するパスを残す。  pyfltr: allow-comment"""
     plugin, _, marketplace = plugin_id.partition("@")
-    with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".codex-update-") as directory:
+    with private_directory.temporary(destination.parent, ".codex-update-") as directory:
         for args in (["plugin", "marketplace", "add", str(root)], ["plugin", "add", plugin_id]):
             result = common.run_subprocess(
-                [str(_CODEX_EXECUTABLE.get()), *args], timeout=_TIMEOUT, tag="codex", env_overrides={"CODEX_HOME": directory}
+                [str(_CODEX_EXECUTABLE.get()), *args],
+                timeout=_TIMEOUT,
+                tag="codex",
+                env_overrides={"CODEX_HOME": str(directory)},
             )
             if result is None or result.returncode != 0:
                 if result is not None:
                     output = (result.stderr or result.stdout or "出力なし")[-_FAILURE_OUTPUT_LIMIT:]
                     logger.info(log_format.format_status("codex", f"{' '.join(args)}: {output}"), extra=log_format.LOG_ONLY)
-                raise RuntimeError(f"Codex {' '.join(args)}に失敗。旧版を保持。{_PLUGIN_ADD_DIAGNOSTIC}")
-        staged = Path(directory) / "plugins/cache" / marketplace / plugin / destination.name
+                operation = " ".join(args[:-1])
+                raise RuntimeError(
+                    f"Codex {operation}に失敗。旧版を保持。"
+                    f"update-dotfiles logsで、{operation}を含むcodexの行を確認してください。"
+                )
+        staged = directory / "plugins/cache" / marketplace / plugin / destination.name
         _check_cache(staged, toolkit_plugin=toolkit_plugin)
         staged.rename(destination)
 
