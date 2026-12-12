@@ -31,6 +31,8 @@
 {{- $config = setValueAtPath "agents.max_concurrent_threads_per_session" 100 $config -}}
 {{- /* 委譲先のモデルは工程側が選ぶため、ユーザー設定の固定値を残さない。 */ -}}
 {{- $config = deleteValueAtPath "agents.default_subagent_model" $config -}}
+{{- /* ユーザー設定に主スレッドのモデル指定を残さず、系列の選択はランチャーに任せる。 */ -}}
+{{- $config = deleteValueAtPath "model" $config -}}
 {{- $config = deleteValueAtPath "agents.default_subagent_reasoning_effort" $config -}}
 {{- /* プラグイン内MCPはツールごとの承認設定を尊重する。 */ -}}
 {{- $config = deleteValueAtPath "plugins.agent-toolkit@ak110-dotfiles.mcp_servers.pyfltr" $config -}}

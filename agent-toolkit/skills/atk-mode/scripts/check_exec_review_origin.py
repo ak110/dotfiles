@@ -344,7 +344,7 @@ def _template_paths(paths: dict[str, pathlib.Path], table: str) -> dict[str, pat
         expected = [str(path) for name, path in references.items() if name not in paths] or ["参照なし"]
         raise ValueError(
             f"渡した原本（{'、'.join(map(str, unknown))}）のファイル名が条件表のWI名に無い"
-            f"（契約の参照が指す原本: {'、'.join(expected)}）。写しはWI名のファイル名で保存し直して渡す"
+            f"（契約の参照が指す原本: {'、'.join(expected)}）。コピーはWI名のファイル名で保存し直して渡す"
         )
     return {name: references.get(name, path) for name, path in paths.items()}
 

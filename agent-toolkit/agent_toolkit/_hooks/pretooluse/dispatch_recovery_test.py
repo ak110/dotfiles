@@ -182,7 +182,7 @@ async def test_saved_report_uses_one_validated_snapshot(monkeypatch, tmp_path, c
     record.parent.mkdir(parents=True)
     record.write_text("".join(json.dumps(entry) + "\n" for entry in entries), encoding="utf-8")
     state = {"status": "exiting", "session": session, "call": call}
-    assert not completion_exit.save_receipt(session, delivery_id, "後から写しを書き替える。", root=tmp_path)
+    assert not completion_exit.save_receipt(session, delivery_id, "後からコピーを書き替える。", root=tmp_path)
     assert completion_exit.report_text(state, root=tmp_path) == expected
     assert not completion_exit.current_reports(entries, session="other")
 

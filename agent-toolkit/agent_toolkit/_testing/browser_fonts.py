@@ -42,7 +42,7 @@ class FontFetchError(RuntimeError):
 
 
 def cache_root(cache_home: pathlib.Path) -> pathlib.Path:
-    """`cache_home`（ホストのキャッシュの置き場）の下で、固定した版の組ごとの展開先を返す。  pyfltr: allow-comment"""
+    """`cache_home`（ホストのキャッシュの保存先）の下で、固定した版の組ごとの展開先を返す。  pyfltr: allow-comment"""
     key = hashlib.sha256("\n".join(digest for _, digest, _ in _PACKAGES).encode()).hexdigest()[:16]
     return cache_home / FONT_DIRECTORY_NAME / key
 

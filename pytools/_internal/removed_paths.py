@@ -25,7 +25,7 @@ _REMOVED_PATHS: dict[Path, list[cleanup_paths.RemovedPath]] = {
         cleanup_paths.RemovedPath(Path("skills/process-feedbacks"), datetime.date(2026, 7, 8)),
         cleanup_paths.RemovedPath(Path("skills/sync-cross-project"), datetime.date(2026, 9, 13)),
         cleanup_paths.RemovedPath(Path("skills/ak110-projects-operations"), datetime.date(2026, 11, 1)),
-        # 追従台帳の索引はproject-synchronization.md「台帳への追記」へ統合したため、旧配布先のファイルを削除する。
+        # pyfltr: allow-comment 追従一覧の索引はproject-synchronization.md「一覧への追記」へ統合したため、旧ファイルを消す。
         cleanup_paths.RemovedPath(
             Path("skills/operate-ak110-projects/references/followup-ledger-settings.md"), datetime.date(2026, 11, 19)
         ),

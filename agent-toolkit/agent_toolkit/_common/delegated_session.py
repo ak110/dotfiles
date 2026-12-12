@@ -43,10 +43,10 @@ agents_serverは最後のturnの最終応答だけを委譲元へ返すため、
 """
 
 LIGHTWEIGHT_LAUNCH_KINDS = frozenset({"explore", "shell", "write"})
-"""スキルを使わない前提で起動する軽量起動の区分。
+"""スキルを使わない前提で起動する軽量起動の区分。  pyfltr: allow-comment
 
 原本は`_agents_server/launch_prompts.py`の`LIGHTWEIGHT_LAUNCH_KINDS`である。層の順序で`_common`から
-importできないため写しを置き、一致は`_agents_server/launch_prompts_test.py`が確かめる。
+importできないためコピーを置き、一致は`_agents_server/launch_prompts_test.py`が確かめる。
 """
 
 

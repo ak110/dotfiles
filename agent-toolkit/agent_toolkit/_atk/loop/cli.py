@@ -575,7 +575,7 @@ def _own_session() -> str | None:
 def cmd_handoff(args: argparse.Namespace) -> int:
     """オーケストレーターが自分の交代を求める。  pyfltr: allow-comment
 
-    引き継ぎをスーパーバイザーの記録へ写し、オーケストレーターのturnの終了でスーパーバイザーが後任を起動する。
+    引き継ぎをスーパーバイザーの記録へコピーし、オーケストレーターのturnの終了でスーパーバイザーが後任を起動する。
     """
     directory = runner.root()
     current = _own_session()

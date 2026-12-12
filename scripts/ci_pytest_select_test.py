@@ -289,7 +289,7 @@ def _with_ledger(tmp_path: pathlib.Path, ledger: Mapping[str, object]) -> pathli
 
 @pytest.mark.timeout(60)
 def test_document_owned_by_a_golden_path_selects_that_paths_tests(tmp_path: pathlib.Path) -> None:
-    """importの依存では選ばれない文書の変更でも、台帳の持ち主のglobに当たった経路の試験を選ぶ。  pyfltr: allow-comment"""
+    """importの依存では選ばれない文書の変更でも、一覧の持ち主のglobに当たった経路の試験を選ぶ。  pyfltr: allow-comment"""
     root = _with_ledger(tmp_path, _LEDGER)
     (root / "guide" / "calc.md").write_text("# calc changed\n", encoding="utf-8")
 

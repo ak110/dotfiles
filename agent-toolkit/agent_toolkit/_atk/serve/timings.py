@@ -107,7 +107,8 @@ class RequestTiming:
 
 
 CURRENT: contextvars.ContextVar[RequestTiming | None] = contextvars.ContextVar("atk_serve_request_timing", default=None)
-"""処理中のリクエストの計測先。`asyncio.to_thread`はcontextを写して実行するため、実行枠のスレッドからも参照できる。"""
+"""処理中のリクエストの計測先。`asyncio.to_thread`はcontextをコピーして実行するため、実行枠のスレッドからも参照できる。
+pyfltr: allow-comment"""
 
 
 def now_iso() -> str:

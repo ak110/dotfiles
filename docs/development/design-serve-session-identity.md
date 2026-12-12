@@ -11,7 +11,7 @@
 
 親子の情報源は、記録自身か記録を作成した主体が親を示すものに限り、次の順に調べて最初に親が決まったものを採用する。
 1番目はClaude Codeのサブエージェントのmetadata、2番目は親の記録に残る`start`系の結果である。
-3番目はCodexの記録の最初の`session_meta`が示す親thread（`source.subagent.thread_spawn.parent_thread_id`）であり、2行目以降の`session_meta`は親thread側の写しのため使わない。
+3番目はCodexの記録の最初の`session_meta`が示す親thread（`source.subagent.thread_spawn.parent_thread_id`）であり、2行目以降の`session_meta`は親thread側のコピーのため使わない。
 4番目は`agents_server`のsession登録簿の委譲元（`launcher_session_id`）である。
 
 登録簿の委譲元は、テストや検証スクリプトがプロセス内や独自のMCPクライアントから`start`を呼び、親のセッション記録に起動結果が残らない委譲先を結ぶために読む。
