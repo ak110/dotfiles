@@ -104,13 +104,14 @@ def test_append_archives_only_old_observation_and_charges_growth(
 
     append("## 追記: 試行\n失敗\n", "--dry-run")
     assert not attachments.paths(notes, item.name)
-    append("## 追記: 試行\n失敗\n")
+    append("## 経緯\n前提\n\n## 追記: 試行\n失敗\n")
     capsys.readouterr()
     for options in ([], ["--history"]):
         with pytest.raises(SystemExit) as result:
             atk.main(["wi", "show", item.name, "--skip-pull", *options], home=tmp_path)
         assert result.value.code == 0
         shown = capsys.readouterr().out
+        assert "## 経緯\n前提" in shown
         assert ("## 追記: 試行" in shown) == bool(options)
         assert "経緯: 1件" in shown
     append(f"{_RESUME}旧版\n{_END}\n")
@@ -119,6 +120,7 @@ def test_append_archives_only_old_observation_and_charges_growth(
     assert text.count(_RESUME) == 1 and "旧版" not in text and "失敗" not in text and "判断" in text
     assert observation_record.latest_lines(text) == ["最新版"]
     saved = attachments.read_attachment(notes, item.name, "history.md")[0]
+    assert "## 経緯" not in saved.decode()
     assert saved.count(b"<!-- atk:history:") == 2 and "旧版" in saved.decode() and "失敗" in saved.decode()
     assert int((notes / "attachments/cumulative-bytes").read_text().split()[0]) == len(saved)
 
