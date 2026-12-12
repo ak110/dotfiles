@@ -298,3 +298,23 @@ def test_cost_warmer_survives_worker_start_failure_and_restarts_on_next_request(
         warmer.stop()
     assert started == ["worker", "worker"]
     assert "Too many open files" in caplog.text
+
+
+@pytest.mark.parametrize("prior", ["gpt-6.2-sol", None])
+def test_codex_tail_uses_last_omitted_model_without_counting_omitted_tokens(tmp_path: pathlib.Path, prior: str | None) -> None:
+    record = _codex_record(tmp_path)
+    usage = {"type": "token_count", "info": {"last_token_usage": {"input_tokens": 1000}}}
+    entries = [
+        {"type": "turn_context", "payload": {"model": "gpt-6.3-astra"}},
+        {"type": "event_msg", "payload": usage},
+        {"type": "turn_context", "payload": {"model": prior}},
+        {"type": "response_item", "payload": {"text": "x" * sessions_models.DETAIL_RECORD_BYTES}},
+        {"type": "event_msg", "payload": usage},
+        {"type": "turn_context", "payload": {"model": "gpt-6.3-astra"}},
+        {"type": "event_msg", "payload": usage},
+    ]
+    record.write_text("".join(json.dumps(entry) + "\n" for entry in entries), encoding="utf-8")
+    cost = sessions.read_local_cost(_context(tmp_path), "codex", str(record))
+    assert cost["incomplete"]
+    assert cost["unknown_responses"] == (0 if prior else 1)
+    assert cost["known_usd"] == pytest.approx(0.010 if prior else 0.008)

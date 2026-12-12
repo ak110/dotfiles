@@ -98,7 +98,11 @@ def _claude_usages(entries: list[dict[str, Any]]) -> list[tuple[int, dict[str, A
         key = f"message:{identity}" if isinstance(identity, str) else f"line:{line}"
         model = message.get("model")
         latest[key] = (line, entry, model if isinstance(model, str) else None, message["usage"])
-    return list(latest.values())
+    return [
+        sample
+        for sample in latest.values()
+        if sample[2] != "<synthetic>" or any(sample[3].get(key, 0) != 0 for key in model_pricing.TOKEN_COMPONENTS)
+    ]
 
 
 _UsageSample = tuple[int, dict[str, Any], str | None, dict[str, Any] | None]
