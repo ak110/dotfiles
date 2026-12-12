@@ -18,7 +18,7 @@ help:
 
 # 依存パッケージをアップグレードし導入とRustを検証
 update: check-worktree-venv
-	env --unset=UV_FROZEN uv sync --upgrade --all-groups --no-group pytest-impact --all-extras
+	env --unset=UV_FROZEN uv sync --upgrade --reinstall-package pyfltr2 --all-groups --no-group pytest-impact --all-extras
 	env --unset=UV_FROZEN uv lock --upgrade --script agent-toolkit/scripts/launch.py
 	$(MAKE) ci-deps-check
 	mise exec -- prek autoupdate
@@ -95,8 +95,13 @@ setup-pwsh:
 check-worktree-venv:
 	@env --unset=UV_FROZEN --unset=UV_PYTHON uv run --no-project --no-config python pytools/_internal/verify_worktree_venv.py "$$PWD" "$$UV_PROJECT_ENVIRONMENT"
 
+SYNC_VENV = uv sync --all-groups --no-group pytest-impact --all-extras --python "$$(cat .python-version)"
+
+# uv runで旧pyfltrとpyfltr2が共存すると、旧版の除去で共通の実行ファイルも消える。
 sync: check-worktree-venv
-	uv sync --all-groups --no-group pytest-impact --all-extras --python "$$(cat .python-version)"
+	$(SYNC_VENV)
+	@test -x "$$UV_PROJECT_ENVIRONMENT/bin/pyfltr" || test -x "$$UV_PROJECT_ENVIRONMENT/Scripts/pyfltr.exe" || \
+		$(SYNC_VENV) --reinstall-package pyfltr2
 
 # CIのcontainer jobと同じimageの中で、CIと同じ依存導入と各Python版の`uv sync`を実行する。
 # 作業ツリーは読み取り専用でマウントし、container内へ仮想環境とビルド生成物を除いて複製してから同期する。
