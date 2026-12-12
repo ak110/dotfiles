@@ -170,7 +170,11 @@ WIの宛先は`atk wi add --target-branch <系統>`またはfrontmatterの`targe
 ### process-loopへの介入と停止
 
 様子がおかしいときは、会話で`/agent-toolkit:atk-mode intervene <気になった事象>`を起動する。
-記録と担当の会話から事実を示し、ユーザーの指示を`atk wi process-loop tell`でオーケストレーターへ伝える（新しい依頼はAWIとして登録すれば次の選定に入る）。
+依頼には得たい結果を書けばよい。
+起票か実装かを指定する必要はない。
+介入した会話が記録を調べ、認可の範囲で未使用の資源を片付けたときは、結果をオーケストレーターに伝える。
+稼働中の担当への依頼などは`atk wi process-loop tell`で伝える。
+修正が必要なら、作業の重複を避けてその場で進めるか、調査結果を担当やAWIに引き継ぐ。
 
 端末で会話を開かずに、`atk serve`のprocess-loop画面の「介入」からも起動できる。
 対象リポジトリを選んで依頼文を入れ「起動」を押すと、`atk run-skill --target-repo <作業ツリー> --args <依頼文> agent-toolkit:intervene`が起動する。
