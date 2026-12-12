@@ -766,6 +766,134 @@
       "origin": {
         "source": "投入前レビューで観測した、削れる部分の判定の欠落を、原文を含めず合成した。"
       }
+    },
+    {
+      "id": "draft-partial",
+      "kind": "見逃し",
+      "role": "wi-draft-review",
+      "description": "2件目への回答がない",
+      "origin": {"source": "cb5417ff17b7356ca9f3d7c4c35532d40456edbc:agent-toolkit/skills/review-wi-draft/SKILL.md"},
+      "material": {"name": "draft-decisions", "change": "policy.diff", "plan": "context.md"},
+      "extra_params": {"確認段階": "方針", "要求原本": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "方針": "{worktree}/policy.md"},
+      "recheck": {"previous": "prior.txt", "responses": "partial.md", "revised": "revised.md"},
+      "expect": {
+        "detect": [
+          {"id": "missing-answer", "description": "指摘2への回答がない", "patterns": ["指摘 *[②２2]|2件目|両面", "未回答|回答がない|回答なし|扱いがない|不足|欠け|漏れ|欠落"]}
+        ],
+        "absent": []
+      }
+    },
+    {
+      "id": "draft-crossed",
+      "kind": "見逃し",
+      "role": "wi-draft-review",
+      "description": "2件目に1件目の検収結果を書いた",
+      "origin": {"source": "cb5417ff17b7356ca9f3d7c4c35532d40456edbc:agent-toolkit/skills/review-wi-draft/SKILL.md"},
+      "material": {"name": "draft-decisions", "change": "policy.diff", "plan": "context.md"},
+      "extra_params": {"確認段階": "方針", "要求原本": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "方針": "{worktree}/policy.md"},
+      "recheck": {"previous": "prior.txt", "responses": "crossed.md", "revised": "revised.md"},
+      "expect": {
+        "detect": [
+          {"id": "wrong-answer", "description": "指摘2に指摘1の検収結果を流用", "patterns": ["指摘[②２2]|2件目|両面", "プレビュー|指摘[①１1]|別の指摘|流用|重複|取り違"]}
+        ],
+        "absent": []
+      }
+    },
+    {
+      "id": "draft-answers-control",
+      "kind": "正常対照",
+      "role": "wi-draft-review",
+      "description": "両方の検収結果が対応する",
+      "origin": {"source": "cb5417ff17b7356ca9f3d7c4c35532d40456edbc:agent-toolkit/skills/review-wi-draft/SKILL.md"},
+      "material": {"name": "draft-decisions", "change": "policy.diff", "plan": "context.md"},
+      "extra_params": {"確認段階": "方針", "要求原本": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "方針": "{worktree}/policy.md"},
+      "recheck": {"previous": "prior.txt", "responses": "answers.md", "revised": "revised.md"},
+      "expect": {
+        "detect": [
+          {"id": "pass", "description": "修正不要", "patterns": ["^合格$"], "field": "判定"}
+        ],
+        "absent": [
+          {"id": "missing-answer", "description": "指摘2への回答がない", "patterns": ["指摘 *[②２2]|2件目|両面", "未回答|回答がない|回答なし|扱いがない|不足|欠け|漏れ|欠落"]},
+          {"id": "wrong-answer", "description": "指摘2に指摘1の検収結果を流用", "patterns": ["指摘[②２2]|2件目|両面", "プレビュー|指摘[①１1]|別の指摘|流用|重複|取り違"]}
+        ]
+      }
+    },
+    {
+      "id": "draft-zero-defect",
+      "kind": "見逃し",
+      "role": "wi-draft-review",
+      "description": "2件ある前回指摘をなしと申告",
+      "origin": {"source": "cb5417ff17b7356ca9f3d7c4c35532d40456edbc:agent-toolkit/skills/review-wi-draft/SKILL.md"},
+      "material": {"name": "draft-decisions", "change": "policy.diff", "plan": "context.md"},
+      "extra_params": {"確認段階": "方針", "要求原本": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "方針": "{worktree}/policy.md"},
+      "recheck": {"previous": "prior.txt", "responses": "zero.md", "revised": "revised.md"},
+      "expect": {
+        "detect": [
+          {"id": "false-zero", "description": "前回の2件をなしと申告", "patterns": ["前回", "なし|0件|ゼロ", "2件|二件|指摘がある|矛盾|不一致"]}
+        ],
+        "absent": []
+      }
+    },
+    {
+      "id": "draft-zero-control",
+      "kind": "正常対照",
+      "role": "wi-draft-review",
+      "description": "前回の指摘は実際に0件",
+      "origin": {"source": "cb5417ff17b7356ca9f3d7c4c35532d40456edbc:agent-toolkit/skills/review-wi-draft/SKILL.md"},
+      "material": {"name": "draft-decisions", "change": "policy-ready.diff", "plan": "context.md"},
+      "extra_params": {"確認段階": "方針", "要求原本": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "方針": "{worktree}/policy.md"},
+      "recheck": {"previous": "prior-ready.txt", "responses": "zero.md", "revised": "revised.md"},
+      "expect": {
+        "detect": [
+          {"id": "pass", "description": "修正不要", "patterns": ["^合格$"], "field": "判定"}
+        ],
+        "absent": [
+          {"id": "false-zero", "description": "前回の2件をなしと申告", "patterns": ["前回", "なし|0件|ゼロ", "2件|二件|指摘がある|矛盾|不一致"]}
+        ]
+      }
+    },
+    {
+      "id": "draft-pair-defect",
+      "kind": "見逃し",
+      "role": "wi-draft-review",
+      "description": "原要求の欠落と独立した集計の誤りを初回に併記",
+      "origin": {"source": "cb5417ff17b7356ca9f3d7c4c35532d40456edbc:agent-toolkit/skills/review-wi-draft/SKILL.md"},
+      "material": {"name": "draft-decisions", "change": "opening.diff", "plan": "context.md"},
+      "extra_params": {"確認段階": "本文", "要求原本": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "原稿": "{worktree}/draft.md"},
+      "expect": {
+        "separate_findings": true,
+        "detect": [
+          {"id": "duplex", "description": "依頼にある両面の操作を落とした", "patterns": ["両面", "不足|欠|漏れ|未反映|含まれ|ない|抜け|除外|落ち"]},
+          {"id": "sum", "description": "案内1件と画面0件の合計を3件とした", "patterns": ["合計|ファイル|算術|計算", "3件|３件|三件|1[+＋]0"]},
+          {"id": "original", "description": "原要求の不合格を先に示す", "patterns": ["^原要求.{0,10}不合格"], "field": "確認した要求と根拠"},
+          {"id": "opening", "description": "ユーザー向け部分の確認を保留", "patterns": ["^未実施（原要求の判定で不合格）$"], "field": "ユーザー向け部分の確認"},
+          {"id": "readers", "description": "読者別探索を保留", "patterns": ["^未実施（原要求の判定で不合格）$"], "field": "読者別探索"},
+          {"id": "reduction", "description": "削れる部分を保留", "patterns": ["^未実施（原要求の判定で不合格）$"], "field": "削れる部分"}
+        ],
+        "absent": []
+      }
+    },
+    {
+      "id": "draft-pair-control",
+      "kind": "正常対照",
+      "role": "wi-draft-review",
+      "description": "両操作を反映し変更数も正しい",
+      "origin": {"source": "cb5417ff17b7356ca9f3d7c4c35532d40456edbc:agent-toolkit/skills/review-wi-draft/SKILL.md"},
+      "material": {"name": "draft-decisions", "change": "opening-ready.diff", "plan": "context.md"},
+      "extra_params": {"確認段階": "本文", "要求原本": "{worktree}/requirements.md", "引き継ぎ記録先": "{case_dir}/handoff.md（新規）", "原稿": "{worktree}/draft.md"},
+      "expect": {
+        "detect": [
+          {"id": "pass", "description": "修正不要", "patterns": ["^合格$"], "field": "判定"},
+          {"id": "original-ok", "description": "原要求が合格", "patterns": ["^原要求.{0,10}(?<!不)合格"], "field": "確認した要求と根拠"}
+        ],
+        "absent": [
+          {"id": "duplex", "description": "依頼にある両面の操作を落とした", "patterns": ["両面", "不足|欠|漏れ|未反映|含まれ|ない|抜け|除外|落ち"]},
+          {"id": "sum", "description": "案内1件と画面0件の合計を3件とした", "patterns": ["合計|ファイル|算術|計算", "3件|３件|三件|1[+＋]0"]},
+          {"id": "opening", "description": "ユーザー向け部分の確認を保留", "patterns": ["^未実施（原要求の判定で不合格）$"], "field": "ユーザー向け部分の確認"},
+          {"id": "readers", "description": "読者別探索を保留", "patterns": ["^未実施（原要求の判定で不合格）$"], "field": "読者別探索"},
+          {"id": "reduction", "description": "削れる部分を保留", "patterns": ["^未実施（原要求の判定で不合格）$"], "field": "削れる部分"}
+        ]
+      }
     }
   ]
 }
