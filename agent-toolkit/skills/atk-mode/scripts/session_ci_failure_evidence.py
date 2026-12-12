@@ -6,7 +6,8 @@ import subprocess
 import tomllib
 import xml.etree.ElementTree as ET
 import zipfile
-from typing import Any
+from collections.abc import Iterator
+from typing import Any, cast
 
 import yaml
 from agent_toolkit._common import display_time, process_tree
@@ -17,8 +18,10 @@ _FAILURE = {"failure", "timed_out"}
 _DOTFILES_AGGREGATION = "必須checkの全実行結果確認"
 _HOOK_FIELDS = ("id", "entry", "args", "files", "exclude", "types", "types_or", "exclude_types", "stages")
 _MAX_JUNIT_BYTES = 8 * 1024 * 1024
+_MAX_XML_BYTES = 64 * 1024 * 1024
 _NODE_ID = re.compile(r"(?m)^(?:CPU上限: |FAILED |ERROR )?([^\n :]+\.py::.+?)(?=: | - |\r?$)")
-_PYTEST_TRACE = re.compile(r"(?m)^([\w./-]+\.py):[0-9]+: in (\w+)$")
+_PYTEST_TRACE = re.compile(r"(?m)^([\w./-]+\.py):[0-9]+:")
+_PYTHON_TRACE = re.compile(r'(?m)^[ |]*File "([^"\n]+\.py)", line [0-9]+, in ')
 
 
 def _github(endpoint: str, *, paginate: bool = False) -> Any:
@@ -126,42 +129,71 @@ def _failure_jobs(repo: str, pages: Any, commit: str) -> tuple[list[dict[str, An
     return failures, aggregated
 
 
+def _failed_cases(stream: io.TextIOWrapper) -> Iterator[ET.Element]:
+    parser = ET.XMLPullParser(events=("end",))
+    tail = ""
+    while chunk := stream.read(65536):
+        scan = tail + chunk
+        if "<!DOCTYPE" in scan or "<!ENTITY" in scan or "\x00" in scan:
+            raise ValueError("DTDを含むJUnit XMLは読み取らない")
+        tail = scan[-8:]
+        parser.feed(chunk)
+        for _, element in cast(Iterator[tuple[str, ET.Element]], parser.read_events()):
+            if element.tag == "testcase":
+                if element.find("failure") is not None or element.find("error") is not None:
+                    yield element
+                element.clear()
+    parser.close()
+
+
+def _normalize_node(node: str) -> str:
+    path, _, test = node.partition("::")
+    return path.replace("\\", "/") + "::" + test
+
+
+def _case_nodes(case: ET.Element) -> set[str]:
+    texts = [item.text or "" for item in case if item.tag in {"failure", "error"}]
+    found = {_normalize_node(node) for text in texts for node in _NODE_ID.findall(text)}
+    for prop in case.findall("properties/property"):
+        if prop.get("name") in {"nodeid", "node_id"} and (node := prop.get("value")) and ".py::" in node:
+            found.add(_normalize_node(node))
+    if found or not (name := case.get("name")):
+        return found
+    classname = case.get("classname", "")
+    for text in texts:
+        trace = text.replace("\\", "/")
+        paths = _PYTEST_TRACE.findall(trace)
+        for frame in _PYTHON_TRACE.findall(trace):
+            parts = classname.split(".")
+            while parts:
+                relative = "/".join(parts) + ".py"
+                if frame == relative or frame.endswith("/" + relative):
+                    paths.append(relative)
+                    break
+                parts.pop()
+        for path in paths:
+            module = path.removesuffix(".py").replace("/", ".")
+            if classname == module or classname.startswith(module + "."):
+                classes = classname[len(module) :].replace(".", "::")
+                found.add(f"{path}{classes}::{name}")
+    return found
+
+
 def _junit_nodes(data: bytes) -> tuple[list[str], int]:
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         documents = [entry for entry in archive.infolist() if entry.filename.endswith(".xml")]
-        if not documents or sum(entry.file_size for entry in documents) > _MAX_JUNIT_BYTES:
+        if not documents or sum(entry.file_size for entry in documents) > _MAX_XML_BYTES:
             raise ValueError("JUnit XMLが無いか読み取り上限を超えた")
         nodes: set[str] = set()
         unresolved = 0
         for document in documents:
-            xml = archive.read(document).decode("utf-8")
-            if "<!DOCTYPE" in xml or "<!ENTITY" in xml:
-                raise ValueError("DTDを含むJUnit XMLは読み取らない")
-            root = ET.fromstring(xml)  # noqa: S314
-            for case in root.iter("testcase"):
-                diagnoses = [item for item in case if item.tag in {"failure", "error"}]
-                if not diagnoses:
-                    continue
-                found = {node for diagnosis in diagnoses for node in _NODE_ID.findall(diagnosis.text or "")}
-                for prop in case.findall("properties/property"):
-                    if prop.get("name") in {"nodeid", "node_id"} and (node := prop.get("value")) and ".py::" in node:
-                        found.add(node)
-                if not found and (name := case.get("name")):
-                    classname = case.get("classname", "")
-                    for diagnosis in diagnoses:
-                        for path, function in _PYTEST_TRACE.findall(diagnosis.text or ""):
-                            module = path.removesuffix(".py").replace("/", ".")
-                            if name.partition("[")[0] != function:
-                                continue
-                            if classname == module:
-                                found.add(f"{path}::{name}")
-                            elif classname.startswith(f"{module}."):
-                                classes = classname[len(module) + 1 :].replace(".", "::")
-                                found.add(f"{path}::{classes}::{name}")
-                if len(found) == 1:
-                    nodes.update(found)
-                else:
-                    unresolved += 1
+            with archive.open(document) as raw, io.TextIOWrapper(raw, encoding="utf-8") as stream:
+                for case in _failed_cases(stream):
+                    found = _case_nodes(case)
+                    if len(found) == 1:
+                        nodes.update(found)
+                    else:
+                        unresolved += 1
     return sorted(nodes), unresolved
 
 
@@ -196,25 +228,35 @@ def _add_junit(repo: str, run_id: str, jobs: list[dict[str, Any]]) -> None:
         pages = _github(f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100", paginate=True)
         artifacts = [item for page in pages for item in page["artifacts"]]
     except OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError:
-        artifacts = []
+        for job, _ in pending:
+            job["junit"] = {"missing": "JUnitの成果物一覧を取得できない"}
+        return
     for job, name in pending:
         start, end = job["started_at"], job["completed_at"]
-        matches = [
+        named = [item for item in artifacts if isinstance(item, dict) and item.get("name") == name]
+        matching_time = [
             item
-            for item in artifacts
-            if isinstance(item, dict)
-            and item.get("name") == name
-            and item.get("expired") is False
-            and _positive_integer(item.get("id"))
-            and _positive_integer(item.get("size_in_bytes"))
-            and item["size_in_bytes"] <= _MAX_JUNIT_BYTES
-            and isinstance(start, str)
+            for item in named
+            if isinstance(start, str)
             and isinstance(end, str)
             and isinstance(created := item.get("created_at"), str)
             and start <= created <= end
         ]
-        if len(matches) != 1:
-            job["junit"] = {"missing": "初回試行とジョブに対応するJUnitを特定できない"}
+        matches = [item for item in matching_time if item.get("expired") is False]
+        if not named:
+            reason = "JUnitの成果物が見つからない"
+        elif not matching_time:
+            reason = "JUnitの作成時刻を初回ジョブの実行時間と照合できない"
+        elif all(item.get("expired") is True for item in matching_time):
+            reason = "JUnitの成果物が期限切れ"
+        elif len(matches) != 1 or not _positive_integer(matches[0].get("id")):
+            reason = "初回試行とジョブに対応するJUnitを特定できない"
+        elif not _positive_integer(matches[0].get("size_in_bytes")) or matches[0]["size_in_bytes"] > _MAX_JUNIT_BYTES:
+            reason = "JUnitのアーカイブの大きさが不明か上限を超えた"
+        else:
+            reason = None
+        if reason:
+            job["junit"] = {"missing": reason}
             continue
         identifier = matches[0]["id"]
         try:
@@ -228,6 +270,8 @@ def _add_junit(repo: str, run_id: str, jobs: list[dict[str, Any]]) -> None:
                 raise ValueError("JUnitアーカイブの読み取り上限を超えた")
             nodes, unresolved = _junit_nodes(data)
             job["junit"] = {"artifact_id": identifier, "node_ids": nodes, "unresolved_node_count": unresolved}
+            if not nodes:
+                job["junit"]["missing"] = "失敗した試験のnode IDを特定できない" if unresolved else "JUnitに失敗した試験がない"
         except OSError, ValueError, RuntimeError, ET.ParseError, zipfile.BadZipFile, subprocess.SubprocessError:
             job["junit"] = {"missing": "JUnitを読み取れない"}
 

@@ -77,7 +77,7 @@ def test_supported_job_without_matching_artifact_reports_missing(monkeypatch: py
     monkeypatch.setattr(evidence, "_github", github)
     monkeypatch.setattr(evidence, "_hook_configuration", lambda *_: {})
     result = evidence.collect("https://github.com/owner/project/actions/runs/21")
-    assert result["jobs"][0]["junit"] == {"missing": "初回試行とジョブに対応するJUnitを特定できない"}
+    assert result["jobs"][0]["junit"] == {"missing": "JUnitの成果物が見つからない"}
 
 
 def test_later_failure_is_not_counted_as_a_first_failure(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -171,3 +171,65 @@ def test_junit_reports_only_failed_nodes_with_explicit_identity(
         "node_ids": ["commands_test.py::test_bad[two]"],
         "unresolved_node_count": 1,
     }
+
+
+def _archive(xml: str) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("report.xml", xml)
+    return buffer.getvalue()
+
+
+def test_large_junit_uses_the_test_frame_and_preserves_classes_and_parameters() -> None:
+    xml = (
+        "<testsuite>"
+        + ("<testcase><system-out>" + "x" * 8192 + "</system-out></testcase>") * 1024
+        + r"""
+      <testcase classname="agent-toolkit.pkg.wi_test.TestAppendEdit" name="test_append[a]">
+        <failure>agent-toolkit/pkg/wi_test.py:420:
+content.py:574: TypeError</failure>
+      </testcase>
+      <testcase classname="agent-toolkit.pkg.sweep_test" name="test_remove">
+        <error>agent-toolkit\pkg\sweep_test.py:189: AssertionError</error>
+      </testcase>
+      <testcase name="test_other"><failure>FAILED pkg\other.py::test_other[x]</failure></testcase>
+    </testsuite>"""
+    )
+    assert len(xml) > 8 * 1024 * 1024
+    assert evidence._junit_nodes(_archive(xml)) == (
+        [
+            "agent-toolkit/pkg/sweep_test.py::test_remove",
+            "agent-toolkit/pkg/wi_test.py::TestAppendEdit::test_append[a]",
+            "pkg/other.py::test_other[x]",
+        ],
+        0,
+    )
+
+
+def test_exception_group_uses_only_frames_matching_the_module() -> None:
+    xml = """
+    <testsuite>
+      <testcase classname="agent-toolkit.pkg.sample_test.TestMove" name="test_move[a]">
+        <failure>  |   File "/__w/repo/repo/agent-toolkit/pkg/sample_test.py", line 126, in test_move
+      |   File "/__w/repo/repo/agent-toolkit/pkg/sample_test.py", line 149, in test_move</failure>
+      </testcase>
+      <testcase classname="pkg.other_test" name="test_other">
+        <error>  |   File "/__w/repo/repo/other_test.py", line 10, in test_other</error>
+      </testcase>
+    </testsuite>"""
+    assert evidence._junit_nodes(_archive(xml)) == (["agent-toolkit/pkg/sample_test.py::TestMove::test_move[a]"], 1)
+
+
+@pytest.mark.parametrize("declaration", ["<!DOCTYPE testsuite>", '<!ENTITY x "y">'])
+def test_junit_disallows_declarations_across_chunks(declaration: str) -> None:
+    with pytest.raises(ValueError, match="DTD"):
+        evidence._junit_nodes(_archive(" " * (65536 - 3) + declaration + "<testsuite/>"))
+
+
+@pytest.mark.parametrize(("expired", "created", "reason"), [(True, "02", "期限切れ"), (False, "04", "時刻")])
+def test_windows_missing_reason(monkeypatch: pytest.MonkeyPatch, expired: bool, created: str, reason: str) -> None:
+    artifact = {"id": 42, "name": "pytest-windows-junit-1", "expired": expired, "created_at": created, "size_in_bytes": 1}
+    monkeypatch.setattr(evidence, "_github", lambda *_args, **_kwargs: [{"artifacts": [artifact]}])
+    job: dict[str, Any] = {"job": "test-windows (tests)", "started_at": "01", "completed_at": "03"}
+    evidence._add_junit("ak110/dotfiles", "21", [job])
+    assert reason in job["junit"]["missing"]
