@@ -284,11 +284,11 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk wi-processing-lists list",
     },
     "atk wi-processing-lists checkout": {
-        "summary": "保存済みの一覧またはCI対応レビュー指摘管理表を作業先へ取得する",
+        "summary": "保存済みの一覧またはWI単独・CI対応のレビュー指摘管理表を作業先へ取得する",
         "description": (
             "保存済みの一覧と付属記録を作業先へ取得する。"
             "\n\n目的: 保存済みの記録を編集できるようにする。"
-            "\n利用場面: 保存済みの一覧やCI対応レビュー指摘管理表を更新するとき。"
+            "\n利用場面: 保存済みの一覧やCI対応の表を更新するとき、WI単独の表を参照するとき。"
             "\n対象と出力: 取得元と同じ名前の作業ディレクトリに複写し、取得したパスを表示する。"
             "\n前提: 新旧に同じ相対パスがある場合は絶対パスで指定する。同名の作業ファイルは上書きしない。"
             "\n復元・後始末: 更新後は `atk wi-processing-lists commit` で取得元へ保存する。"
@@ -296,13 +296,14 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
         "epilog": "実行例:\n\n  atk wi-processing-lists checkout <保存済み一覧の相対パス>",
     },
     "atk wi-processing-lists commit": {
-        "summary": "一覧と付属記録またはCI対応レビュー指摘管理表をprivate-notesへ保存する",
+        "summary": "一覧と付属記録またはWI単独・CI対応のレビュー指摘管理表をprivate-notesへ保存する",
         "description": (
-            "一覧と付属記録またはCI対応レビュー指摘管理表をprivate-notesへ保存する。"
+            "一覧と付属記録またはWI単独・CI対応のレビュー指摘管理表をprivate-notesへ保存する。"
             "\n\n目的: 作業中の記録を後から参照できるようにする。"
             "\n利用場面: 実行レビューの収束後やCI対応の記録を保存するとき。"
             "\n対象と出力: 新規の一覧は作業先と同じ名前の保存先、取得した一覧は取得元に保存する。"
-            "CI対応レビュー指摘管理表は保存先のciに置く。対象を限定してcommit・pushする。"
+            "WI単独の表は作業先直下の絶対パスで指定し、作成年月のディレクトリへ移動する。"
+            "CI対応の表は保存先のciに置く。対象を限定してcommit・pushする。"
             "\n前提: ローカルだけに保存する場合は --skip-push を指定する。"
             "\n復元・後始末: 保存に失敗した場合は作業ファイルを保持する。"
         ),

@@ -31,21 +31,46 @@ def archive_lane_review(initial_head: str, wis: list[str]) -> None:
     if len(tables) != 1:
         raise ValueError(f"保存対象のレビュー表が一意ではありません: {tables}")
     directory, table = tables[0]
-    if table.is_symlink() or not table.is_file():
+    archive_review(private_notes.default_private_notes(), directory, table)
+
+
+def working_review(
+    notes: pathlib.Path, value: str, home: pathlib.Path | str | None
+) -> tuple[locations.PlanDirectory, pathlib.Path] | None:
+    directory, relative, saved = locations.locate_plan_input(value, private_notes=notes, home=home)
+    if not _NAME.fullmatch(relative.name):
+        return None
+    if directory is None or saved or len(relative.parts) != 1:
+        raise WebInputError(
+            f"WI単独のレビュー指摘管理表は作業先直下の絶対パスで指定してください: {value}",
+            next_action="作業先の表を絶対パスで指定し直してください",
+        )
+    return directory, locations.working_lists_root(home, directory) / relative
+
+
+def archive_review(
+    notes: pathlib.Path,
+    directory: locations.PlanDirectory,
+    table: pathlib.Path,
+    *,
+    skip_push: bool = False,
+    lock_timeout: float | None = None,
+) -> dict[str, object]:
+    match = _NAME.fullmatch(table.name)
+    if not match or table.is_symlink() or not table.is_file():
         raise ValueError(f"レビュー表は通常ファイルにしてください: {table}")
     sources = plans_bundle.with_similar_review(table)
     year, month, _day = plans_storage.birth_date(table).split("/")
     relative = pathlib.Path(year, month, table.name)
-    notes = private_notes.default_private_notes()
-    with git_sync.repo_lock(notes):
-        if git_sync.has_remote(notes):
+    with git_sync.repo_lock(notes, timeout=lock_timeout):
+        sync = not skip_push and git_sync.has_remote(notes)
+        if sync:
             git_sync.push_pending_commits(notes)
             git_sync.pull(notes)
         saved, snapshots = plans_storage.copy_working_bundle(notes, relative, sources, directory=directory)
-        git_sync.commit_and_push(
-            notes, f"chore: update WI review {first}", tuple(plans_bundle.as_relative_notes_path(path, notes) for path in saved)
-        )
-        if git_sync.has_remote(notes) and not git_sync.remote_contains_head(notes):
+        paths = tuple(plans_bundle.as_relative_notes_path(path, notes) for path in saved)
+        git_sync.commit_and_push(notes, f"chore: update WI review {match[2]}", paths, skip_push=skip_push)
+        if sync and not git_sync.remote_contains_head(notes):
             raise WebInputError(
                 "レビュー表のcommitがremote branchへ到達していません", next_action=plans_bundle.UNPUSHED_NEXT_ACTION
             )
@@ -54,6 +79,7 @@ def archive_lane_review(initial_head: str, wis: list[str]) -> None:
             snapshots,
             pathlib.Path(table.name),
         )
+    return {"kind": "wi-review", "plan_file": relative.as_posix(), "paths": paths, "synced": sync}
 
 
 def checkout_wi_review(
