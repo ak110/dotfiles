@@ -3,6 +3,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+import math
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -17,6 +18,8 @@ from agent_toolkit._common import (
     env_values,
     model_catalog,
     payg_budget,
+    payg_spending,
+    usage_demand,
     usage_observation,
     usage_settings,
 )
@@ -221,7 +224,62 @@ def review_due() -> bool:
 
 def _basis(snapshot: allocation.Snapshot) -> str:
     catalogs = {engine: model_catalog.cached(engine) for engine in ("codex", "agy")}
-    return _digest([snapshot.revisions.model_dump(), catalogs])
+    return _digest([snapshot.revisions.model_dump(), catalogs, usage_demand.activity(), _windows()])
+
+
+def _windows() -> dict[str, list[dict[str, Any]]]:
+    account = usage_settings.read_metadata("claude").get("account")
+    return {
+        engine: [
+            {key: row.get(key) for key in ("window_id", "scope", "used_percent", "rejected", "resets_at", "contract")}
+            for row in usage_observation.latest_windows(engine, identity)
+        ]
+        for engine, identity in (("claude", account), ("agy", antigravity_cli.USAGE_ACCOUNT))
+        if identity
+    }
+
+
+def _demand(snapshot: allocation.Snapshot) -> dict[str, Any]:
+    forecast = usage_demand.forecast()
+    wallets = {}
+    for row in snapshot.permissions:
+        engine = row.account.account.product
+        if engine not in payg_budget.ENGINES or "payg" not in row.connection_refs:
+            continue
+        if not row.account.payg or row.account.payg.weekly_budget_usd == 0:
+            continue
+        if config_resolution.current_account(engine) != f"{engine}:{row.account.account.identity}":
+            continue
+        status = config_resolution.payg_budget_status(engine)
+        available = status.allowed and not status.requires_shared_authority
+        remaining = status.remaining_usd
+        wallets[engine] = {
+            "used_usd": status.used_usd,
+            "reserved_usd": status.reserved_usd,
+            "margin_usd": status.margin_usd,
+            "shared": status.requires_shared_authority,
+            "remaining_after_margin_usd": (
+                max(0.0, remaining - status.margin_usd - status.reserved_usd) if remaining is not None else None
+            ),
+        }
+        if engine == "claude":
+            estimate = payg_spending.default().estimate_usd("claude", None, "cli")
+            slots = forecast["matching_half_hours"]
+            cost = estimate * (max(slots, forecast["manual_half_hours_last_day"]) + 1) if estimate and slots else None
+            forecast["manual_estimate_with_buffer_usd"] = cost
+            forecast["payg_covers_history"] = bool(
+                available
+                and cost is not None
+                and (
+                    status.unlimited or (remaining is not None and remaining >= cost + status.reserved_usd + status.margin_usd)
+                )
+            )
+    forecast.setdefault("payg_covers_history", False)
+    manual = forecast["manual_window_percent"]
+    forecast["suggested_reserve_percent"] = (
+        None if forecast["payg_covers_history"] else max(10, min(100, math.ceil(manual or 0)))
+    )
+    return {"claude": forecast, "wallets": wallets, "windows": _windows()}
 
 
 class Submission(pydantic.BaseModel):
@@ -260,27 +318,33 @@ def _validate(snapshot: allocation.Snapshot, decision: allocation.Decision) -> N
             raise ValueError("指定モデルが受理しないeffortです")
 
 
-def review(action: str, source: Path | None) -> dict[str, Any]:
+def review(action: str, source: Path | None, *, work_revision: str | None = None) -> dict[str, Any]:
     store = local_store()
     if action == "snapshot":
         return store.snapshot().model_dump(mode="json")
     if action == "claim":
+        if work_revision:
+            store.record_work(_digest(work_revision))
         snapshot = synchronize(store)
         basis = _basis(snapshot)
         claim = store.claim(ttl=300, basis=basis, expected=snapshot.revisions)
+        if claim is None:
+            return {"claim": None, "snapshot": None}
+        try:
+            demand = _demand(snapshot)
+        except OSError, ValueError:
+            store.release(claim)
+            raise
         return {
-            "claim": claim.model_dump(mode="json") if claim else None,
-            "snapshot": snapshot.model_dump(mode="json") if claim else None,
-            **(
-                {
-                    "submission_schema": Submission.model_json_schema(),
-                    "next_action": "許可の内側で精度・手戻り・費用・締切と手動の需要を比べ、30分以内の次回時刻を指定し、"
-                    "製品ごとの上限での待機と手動利用のための週枠の取り置きをlimitsに決め、"
-                    "claimとdecisionをJSONにしてatk config usage --allocation commit --decision-file <ファイル>で保存する",
-                }
-                if claim
-                else {}
-            ),
+            "claim": claim.model_dump(mode="json"),
+            "snapshot": snapshot.model_dump(mode="json"),
+            "demand": demand,
+            "submission_schema": Submission.model_json_schema(),
+            "next_action": "delegateの「利用枠の配分」で、進行中のWI・予定と需要を照合し、"
+            "精度・手戻り・費用・失効・締切から工程別に選ぶ。"
+            "別仕事の先行や回復待ちとの得失をreasonに記し、Claudeの週次・5時間の待機はalwaysとする。"
+            "次の回復・期限か30分以内を指定し、"
+            "claimとdecisionをJSONにしてatk config usage --allocation commit --decision-file <ファイル>で保存する",
         }
     if action != "commit" or source is None:
         raise ValueError("配分の保存にはclaimとdecisionを含むJSONファイルが必要です")

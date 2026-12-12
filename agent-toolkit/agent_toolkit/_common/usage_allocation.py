@@ -166,6 +166,7 @@ class Cutover(_Record):
 
 
 class Snapshot(_Record):
+    work_revision: Identifier | None = None
     cutover: Cutover | None = None
     revisions: Revisions = Revisions()
     permissions: tuple[Permission, ...] = ()
@@ -265,6 +266,7 @@ class Store:
             changed_observations = observations != current.observations
             if changed_permissions or changed_observations:
                 snapshot = Snapshot(
+                    work_revision=current.work_revision,
                     cutover=current.cutover,
                     revisions=Revisions(
                         permission=expected.permission + changed_permissions,
@@ -314,6 +316,7 @@ class Store:
             if (cutover, permissions) == (current.cutover, current.permissions):
                 return True
             snapshot = Snapshot(
+                work_revision=current.work_revision,
                 cutover=cutover,
                 revisions=Revisions(permission=expected + 1, observation=current.revisions.observation),
                 permissions=permissions,
@@ -322,6 +325,17 @@ class Store:
             )
             _write(db, self._environment, snapshot, None)
             return True
+
+    def record_work(self, revision: str) -> None:
+        with usage_observation.allocation_database(self._root, write=True) as db:
+            assert db is not None
+            db.execute(_TABLE)
+            current = _read(db, self._environment).snapshot
+            if current.work_revision == revision:
+                return
+            revisions = current.revisions.model_copy(update={"observation": current.revisions.observation + 1})
+            snapshot = current.model_copy(update={"work_revision": revision, "revisions": revisions})
+            _write(db, self._environment, snapshot, None)
 
     def claim(
         self, *, ttl: float, basis: str | None = None, expected: Revisions | None = None, earlier_check_at: float | None = None

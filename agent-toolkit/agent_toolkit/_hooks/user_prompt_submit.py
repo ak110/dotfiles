@@ -42,6 +42,7 @@ Codexは`$agent-toolkit:<name>`・`$<name>`）で発話した手動のスキル�
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -61,6 +62,7 @@ from agent_toolkit._hooks.posttooluse import content_notices  # noqa: E402  # py
 lazy from agent_toolkit._common import (
     automated_prompt,  # noqa: E402  # pylint: disable=wrong-import-position,import-error
     skill_modes,  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+    usage_demand,
 )
 lazy from agent_toolkit._common.delegated_session import (
     is_delegated,  # noqa: E402  # pylint: disable=wrong-import-position,import-error
@@ -217,6 +219,9 @@ def main(payload_text: str) -> int:
 
     notices: list[str] = list(initial_notices)
     if is_normal_prompt:
+        if not is_codex and not payload.get("agent_id") and not is_antigravity_payload(payload):
+            with contextlib.suppress(OSError, ValueError):
+                usage_demand.record_manual()
         try:
             contract_notice = work_contract.observe_input(session_id)
         except (OSError, ValueError) as error:

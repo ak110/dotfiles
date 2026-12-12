@@ -379,3 +379,74 @@ def test_explicit_payg_choice_is_scoped_to_current_account_and_stage(tmp_path, m
     assert not config_resolution.prefer_metered("execute", ("codex", "other", "high"))
     usage_settings.record_metadata("codex", {"account": "other", "contract": "pro"})
     assert not config_resolution.prefer_metered("execute", model)
+
+
+@pytest.mark.parametrize(("budget", "covered"), [(0, False), (9, False), (10, True)])
+def test_manual_reserve_checks_claude_budget_after_holds_and_delay(tmp_path, monkeypatch, budget, covered):
+    from agent_toolkit._atk import config_resolution
+    from agent_toolkit._common import payg_budget, payg_spending, usage_demand
+
+    now = time.time()
+    usage_settings.record_metadata("claude", {"account": "fixture", "account_key": "fixture"})
+    usage_observation.observe(
+        [usage_observation.QuotaWindow("claude", "fixture", "weekly_all", 25, now + 3600, now)],
+        setting_signature="fixture",
+        active_seconds=5,
+    )
+    _write_config(
+        tmp_path,
+        {
+            "claude_payg_weekly_budget_usd": str(budget),
+            "claude_payg_env": "ANTHROPIC_API_KEY=fake\n",
+            "codex_payg_weekly_budget_usd": "100",
+        },
+    )
+    monkeypatch.setattr(
+        usage_demand,
+        "forecast",
+        lambda: {
+            "manual_half_hours_last_day": 1,
+            "matching_half_hours": 2,
+            "manual_window_percent": 17.5,
+        },
+    )
+    monkeypatch.setattr(payg_spending.Spending, "estimate_usd", lambda *_: 2)
+
+    def status(engine):
+        assert engine == "claude" and budget
+        return payg_budget.PaygBudgetStatus(
+            engine, str(budget), budget, False, 1, payg_budget.week_start_jst(), True, reserved_usd=2, margin_usd=1
+        )
+
+    monkeypatch.setattr(config_resolution, "payg_budget_status", status)
+    result = usage_control.review("claim", None)
+    forecast = result["demand"]["claude"]
+    assert forecast["payg_covers_history"] is covered
+    assert forecast["suggested_reserve_percent"] == (None if covered else 18)
+    assert usage_control.review("claim", None)["claim"] is None
+
+
+def test_deadline_change_coalesces_and_replaces_inflight_review(tmp_path, capsys):
+    _seed()
+
+    def claim(work):
+        assert _main(tmp_path, "config", "usage", "--allocation", "claim", "--work-revision", work) == 0
+        return json.loads(capsys.readouterr().out)["claim"]
+
+    first = claim("次版")
+    urgent = claim("重要バグ:金曜修正・月曜リリース")
+    assert first and urgent and first["token"] != urgent["token"]
+    assert claim("重要バグ:金曜修正・月曜リリース") is None
+    source = tmp_path / "decision.json"
+
+    def submit(ticket):
+        source.write_text(
+            json.dumps({"claim": ticket, "decision": {"reason": "金曜修正を優先", "next_review_at": time.time() + 600}})
+        )
+        return usage_control.review("commit", source)
+
+    with pytest.raises(ValueError, match="判断材料"):
+        submit(first)
+    assert submit(urgent)["current"]
+    assert claim("重要バグ:金曜修正・月曜リリース") is None
+    assert claim("月曜リリース後に次版を再開")
