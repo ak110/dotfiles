@@ -694,7 +694,7 @@ process-wiのレーンの返却ではprocess-wiスキルのレーンの受領の
   成立は`SendMessage`の成功とその後の完了通知の受信で判定し、`No transcript found for agent ID: <識別子>`は配送不能として新しく起動する。
 
 交代（同じ管理サービス内で担当だけを替える）は次を守る。
-利用上限を理由にする交代の要否は`agent-toolkit:report-to-user/references/usage-limit.md`の判定表で決める。
+利用上限で交代するかは`agent-toolkit:report-to-user/SKILL.md`「継続・交代・待機の判定」で決める。
 
 - 前任の終了と書き込みの解放を本スキルの「作業ツリーの保護」で確かめ、共有先へ書き込む外部処理も処理自身の記録か通知で終了を確かめる。
 - `start(handoff_from=前任ID)`で起動する。

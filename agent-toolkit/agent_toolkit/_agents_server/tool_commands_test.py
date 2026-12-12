@@ -106,6 +106,43 @@ async def test_unsent_request_diagnostic_matches_mcp_forwarding(
     assert "mcp__agent-toolkit__reconnect_mcp" in output
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tool", "operation", "check_delivery"),
+    [
+        ("send_message", "public_call", True),
+        ("send_message", "owned_call", True),
+        ("kill", "public_call", False),
+        ("send_message", "recover_owner", False),
+        ("stop", "recover_owner", False),
+    ],
+)
+async def test_forwarded_operation_with_lost_reply_is_not_resent(
+    tool: str, operation: str, check_delivery: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests = []
+
+    async def lose(*args: Any, **_kwargs: Any) -> Any:
+        requests.append(args[1])
+        raise TimeoutError("応答喪失")
+
+    monkeypatch.setattr(service_rpc, "request", lose)
+    params = CallToolRequestParams(name=tool, arguments={})
+    with pytest.raises(service_rpc.ActionableError) as error:
+        await service_rpc.forward_tool_call(_TARGET, operation, params, {})
+    action = error.value.next_action
+    assert requests == [operation]
+    if check_delivery:
+        assert "同じIDでも別IDでも送り直さない" in action
+        assert "`agent-toolkit:delegate/SKILL.md`「追送の配送が未確定の場合」" in action
+        assert "`atk agents wait`で正式な終了または失敗" in action and "根拠が不足する間は保留" in action
+    else:
+        assert "同じ操作を再送せず、`show`で成否を確かめる" in action
+        assert "追送の配送が未確定の場合" not in action and "受信側の記録" not in action
+        if operation == "recover_owner":
+            assert "所有元での操作の成否は未確定" in error.value.message
+
+
 def test_cli_does_not_resend_when_response_is_lost(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     def lose(_arguments: dict[str, Any]) -> Any:
         raise TimeoutError("管理サービスの内部操作が未確定: public_call")
