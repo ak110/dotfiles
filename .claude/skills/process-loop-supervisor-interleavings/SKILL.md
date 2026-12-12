@@ -1,5 +1,5 @@
 ---
-verified-digest: 232e2daeda81d574f42335b037f1dbaafc3c8182a72aa22c69bf73cd230a4d54
+verified-digest: 9f1cd5160c4b3896d95c11d28f0970953ee7033332ebf82e4f4989af1ebf5210
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -45,7 +45,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 | 対象 | 列挙する値 | 実際のコード |
 | --- | --- | --- |
 | 時間の経過 | 30秒、30分余り、1時間余り | 点検の間隔、起動の待ち、監査役の間隔 |
-| 出来事 | なし、担当の終了、会話のturnの完了・失敗、待つ上限と待たない上限による失敗、会話の中の解除待ち | 待機記録の行と、`atk agents show`の状態 |
+| 出来事 | なし、担当の終了、会話のturnの完了・失敗、待つ上限と待たない上限による失敗、会話の中の解除待ち（残り10分・1時間） | 待機記録の行と、`atk agents show`の状態 |
 | 起動 | 成功、確定待ち（会話が動く場合と動かない場合）、失敗、利用枠の不足、接続拒否、起動した後の応答の消失。受付に記録の無い監査役の起動では、従量課金の指定（`payg_only_engines`）を受け取る | `Operations.start` |
 | 照会 | 成功、照会不能（`UNREACHABLE`） | `Operations.info` |
 | 送信 | 受理、失敗、時間切れ、配送の失敗の確定 | `Operations.send` |
@@ -117,6 +117,17 @@ CLIの確定未配送と判定不能を区別できることは `runner_test.py`
 これらの契機は`supervisor_test.py`、自主交代と解放確認を組み合わせた対照は`supervisor_delivery_test.py`が確かめる。
 
 ## 範囲と結果
+
+2026年12月13日、解除までの長さで交代を分けた後、Linuxで全範囲を実行した。
+初回の`wide`で性質7の反例が出た。
+起こしの応答を失い、次の点検で受理と長い解除待ちを確認すると、前任を解放できず追送も止まった。
+解放の確認が必要な間は早期の交代に入らないよう直した。
+再検査では性質1〜11の違反はなかった。
+従量課金なし・ありの順に点検回数を示す。
+
+- `short`: 2,585回・2,561回
+- `wide`: 204,379回・203,299回
+- `deep`: 809,607回・809,175回
 
 2026年12月11日、Linuxで、実行中の会話へ定期の仕事の単独の起こしを期限で送る変更（期日の判定は`periodic.py`）の後に、commit `2934b60d29`で全範囲を実行し、性質1〜10に違反はなかった。
 その後、監査の読み取りだけが使う`periodic.read_observed`で、記録のある仕事の実施時刻が不正なときも未確認にした。
