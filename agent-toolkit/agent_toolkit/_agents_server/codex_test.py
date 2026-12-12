@@ -519,7 +519,7 @@ async def test_managed_start_and_order_change_keep_verified_subscription(tmp_pat
         assert client.requests[-1][1]["modelProvider"] == "paid"
         entries = (("subscription", "openai"),)
         logged_out = True
-        with pytest.raises(ValueError, match="利用可能な接続がありません"):
+        with pytest.raises(codex_start.StartCandidateUnavailable, match="利用可能な接続がありません"):
             await manager._start_thread(rpc_client, str(tmp_path), None, "delegate")
         logged_out = False
         fail = True

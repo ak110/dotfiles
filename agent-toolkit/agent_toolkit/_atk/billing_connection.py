@@ -27,7 +27,6 @@ def continuation(engine: str, profile: Mapping[str, object]) -> tuple[usage_perm
     if engine == "claude":
         # 追加利用が有効でもAPIの従量接続と同じ財布とは確認できない。  pyfltr: allow-comment
         return () if profile.get("extra_usage_enabled") is False else None
-    # 残高が0でも、追加購入や補充後の消費は止まらない。支出上限を別に確かめる。  pyfltr: allow-comment
     limit = profile.get("individual_limit")
     if isinstance(limit, dict):
         amount = limit.get("limit")
@@ -41,8 +40,19 @@ def continuation(engine: str, profile: Mapping[str, object]) -> tuple[usage_perm
         ):
             return ()
     credits = profile.get("credits")
-    if isinstance(credits, dict) and credits.get("unlimited") is False and credits.get("hasCredits") is True:
-        return (usage_permissions.Payment.CREDITS,)
+    if isinstance(credits, dict) and credits.get("unlimited") is False:
+        if credits.get("hasCredits") is True:
+            return (usage_permissions.Payment.CREDITS,)
+        balance = credits.get("balance")
+        if (
+            engine == "codex"
+            and credits.get("hasCredits") is False
+            and isinstance(balance, str)
+            and re.fullmatch(r"0(?:[.]0+)?", balance)
+            and profile.get("ordinaryUsageAllowed") is True
+            and profile.get("spendControlReached") is not True
+        ):
+            return ()
     return None
 
 

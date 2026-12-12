@@ -214,6 +214,7 @@ async def test_waiting_save_failure_and_external_change_keep_current_input(brows
     page = harness.page
     await page.goto(harness.base_url + "/")
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await playwright.async_api.expect(page.locator(".entry-select").first).to_have_attribute("data-key", first.name)
     await page.locator(".entry-select").first.click()
     await page.get_by_role("textbox", name="質問への回答", exact=True).fill("入力中の回答")
 
@@ -264,6 +265,7 @@ async def test_initial_loading_finishing_during_answer_keeps_waiting_navigation(
         await page.goto(harness.base_url + "/")
         await asyncio.wait_for(initial_started.wait(), timeout=10)
         await page.get_by_role("radio", name="判断待ち", exact=True).check()
+        await playwright.async_api.expect(page.locator(".entry-select").first).to_have_attribute("data-key", first.name)
         await page.locator(".entry-select").first.click()
         await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(first.name)
         await page.get_by_role("button", name="はい", exact=True).click()
@@ -288,6 +290,7 @@ async def test_waiting_deleted_after_retry_clears_common_notice(browser_harness:
     page = harness.page
     await page.goto(harness.base_url + "/")
     await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await playwright.async_api.expect(page.locator(".entry-select").first).to_have_attribute("data-key", first.name)
     await page.locator(".entry-select").first.click()
     await page.locator("#answer-input").fill("入力中の回答")
     attempts = 0
