@@ -64,8 +64,9 @@ class ManagerRegistry(manager_registry_display.ManagerRegistryDisplay):
             if resolution is not None and resolution.inferred_terminal:
                 orphaned = resolution
             stopped_state = await self._restore_registry_session(session_id, resolution=resolution)
-        already_stopped = session_id in self.stopped_sessions
         session = self.sessions.get(session_id)
+        # 登録簿から停止状態を復元した後でも、移譲で受け取った本体の資源は未解放。  pyfltr: allow-comment
+        already_stopped = session is None and session_id in self.stopped_sessions
         owner_released = False
         if session is None and isinstance(stopped_state, RegistryResumeState):
             live = await run_file_operation(_foreign_live_processes, session_id)
