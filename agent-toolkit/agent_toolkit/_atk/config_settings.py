@@ -428,7 +428,7 @@ _SETTING_DESCRIPTIONS = {
     "ops_sources": "ログの観測元。読み取り専用のコマンドだけを登録し、引数や出力に秘匿値を含めない",
     "gemini_credits_api_key": env_values.GEMINI_NOTICE,
     "gemini_payg_api_key": "agyの従量課金用キー。週予算の範囲で、使用量とモデル単価を確認できるときだけ使います。",
-    "gemini_payg_weekly_budget_usd": "Geminiの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
+    "gemini_payg_weekly_budget_usd": "Geminiの従量課金APIの週次上限（USD）",
     "gemini_payg_account": "同じ請求先の端末で同じ名前を指定すると、合計使用額を週次上限の最小値と比べます。",
     "execute_model": "実装を担当するモデル候補",
     "review_model": "通常のレビューを担当するモデル候補",
@@ -439,8 +439,8 @@ _SETTING_DESCRIPTIONS = {
     "write_model": "文書執筆を担当するモデル候補",
     "codex_payg_provider": "Codexの従量課金用provider ID",
     "codex_credits_provider": "Codexの委譲先と--creditsで使うAPIクレジット用provider ID",
-    "claude_payg_weekly_budget_usd": "Claudeの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
-    "codex_payg_weekly_budget_usd": "Codexの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
+    "claude_payg_weekly_budget_usd": "Claudeの従量課金APIの週次上限（USD）",
+    "codex_payg_weekly_budget_usd": "Codexの従量課金APIの週次上限（USD）",
     "claude_payg_account": (
         "Claudeの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、その端末との使用額の合計を各端末の週次上限の最小値で判定する"
     ),
@@ -489,7 +489,7 @@ def setting_format(key: str) -> str:
     if key in SETTING_CHOICES:
         return ", ".join(SETTING_CHOICES[key])
     if key in PAYG_BUDGET_KEYS:
-        return "0以上の数値（USD。0で従量課金禁止）、またはunlimited"
+        return "0以上の数値（0で従量課金禁止）、またはunlimited（無制限）"
     if key in PAYG_ACCOUNT_KEYS:
         return f"{payg_budget.ACCOUNT_NAME_MAX_LENGTH}文字以内の名前（空文字列でこの端末だけの枠）"
     if key in PROVIDER_KEYS:

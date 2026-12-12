@@ -208,13 +208,12 @@ export function createSettingsView({content, navigation, actions}) {
       picker.hidden = !choices.length;
     }
     clear.hidden = !item.saved;
-    row.inputs[0].placeholder = "期間配分の判断に任せる";
     if (error) return [error];
     if (origin === "explicit") return ["環境変数で上書き: " + candidates];
     if (origin === "temporary") return ["一時指定で上書き: " + candidates];
     if (!automatic) return [];
     return [item.saved ? "設定したモデルはこの環境で使えないため、判断の候補で起動: " + candidates :
-      "期間配分の判断に任せる: " + candidates];
+      "現在の候補: " + candidates];
   }
 
   function valueNotes(row, key, item) {

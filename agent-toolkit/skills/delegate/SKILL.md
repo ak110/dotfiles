@@ -984,3 +984,36 @@ bugfixの「記録」が求める報告前の独立した検収は、`agent-tool
 - 担当の調査結果が要る事項（原因、対象範囲など）には、検収後に確定した結論か確定できない限界で答え、それまでは観測済みの事象と調査中であることだけを伝える。
   回答がWIの採否や内容を左右するときは、根拠が得られた時点で対話を終えて要求へ反映する（interpret-user-inputの「成果物の制限」）。
 - 先に伝えた説明が確定した内容と一致しなければ、次の報告で訂正する。
+
+## 期間配分の見直し担当の起動
+
+```text
+起動対象: allocation-review.subagent.md
+```
+
+### 起動と検収
+
+agents_serverが委譲を受け付けたときだけ、`subagent_md_path`に`allocation-review`を指定して起動する。
+追加の入力は渡さない。
+元の委譲は見直しの終了を待たずに進める。
+見直しの成否は担当の返答ではなく、対象の環境で判断が保存されたかで確かめる。
+
+### 入力
+
+<!-- input-contract:allocation-review:start -->
+<!-- 生成元: skills/delegate/roles/allocation-review.subagent.mdの入力と継続の宣言。手動編集しない。 -->
+入力の定義はこの起動契約とagents_serverの`start`の検査が所有する。
+役割固有の入力（`extra_params`）はこの契約の入力一覧で完結する。
+起動の準備で`<役割名>.subagent.md`の本文は読まず、入力はこの一覧で決め、形式の確認は`start`に任せる。
+通常起動の前に`agent-toolkit:work-contract/SKILL.md`に従う全体作業契約を用意する。
+`agents_server.start`に役割文書の`subagent_md_path`と、以下の役割固有の入力をまとめた`extra_params`を渡す。
+`mode`は省略する（明示する場合は`mode: task`。役割文書のfrontmatterの`mode:`はサーバーが起動の種類を選ぶ値で、これとは別）。
+全体作業契約の絶対パスは`extra_params`の外の`whole_contract_path`に渡す。
+
+- 必須入力名: なし
+
+- 定型の継続指示（`send_message`）:
+  - この役割自身への定型の継続指示はない。
+  - 再依頼は`prompt`で送り、初回の入力を再掲しない。
+
+<!-- input-contract:allocation-review:end -->

@@ -35,4 +35,10 @@ writes_worktree: false
 
 ## 出力
 
-共通の返却形式で保存した判断の版か、所有を得なかったことを返す。
+`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
+
+```text
+状態: completed
+結果: <保存した判断の版、または所有を得なかったこと>
+根拠: <保存か所有の応答で確認した内容>
+```
