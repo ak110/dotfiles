@@ -8,16 +8,21 @@ import time
 import pytest
 
 from agent_toolkit._agents_server import backends, codex_weekly_reserve, session_errors
-from agent_toolkit._atk import candidate_exclusions, config, usage_refresh
+from agent_toolkit._atk import candidate_exclusions, config, config_resolution, usage_refresh
 from agent_toolkit._common import codex_reserve, runtime_environment, storage_locations
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import codex_memory_app_server as harness
-from agent_toolkit._testing import isolation
+from agent_toolkit._testing import isolation, limit_policies
 from agent_toolkit._testing.agents_server_support_common import FakeBackend, _install_backend, _manager_with_fake
 from agent_toolkit._testing.codex_backend_support import _completed_turn
 
 # pylint: disable=protected-access
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+
+
+@pytest.fixture(autouse=True)
+def _reserve_like_promax(monkeypatch: pytest.MonkeyPatch) -> None:
+    limit_policies.use(monkeypatch, "codex", reserve_percent=5)
 
 
 def _record(percent: float, plan: str = "promax", *, remaining: int = 7 * 86400 + 3600) -> None:
@@ -153,10 +158,10 @@ async def test_check_start_blocks_codex_only_at_threshold() -> None:
     assert "閾値=95%" in str(raised.value)
 
 
-@pytest.mark.parametrize(("settings", "threshold"), [({}, 95.0), ({"codex_worker_quota_margin_percent": "20"}, 80.0)])
+@pytest.mark.parametrize(("reserve", "threshold"), [(5, 95.0), (20, 80.0)])
 @pytest.mark.asyncio
-async def test_check_start_threshold_follows_margin_setting(settings, threshold) -> None:
-    config.save_mutable_settings({"account_settings": json.dumps({"codex:reserve-test": settings})})
+async def test_check_start_threshold_follows_limit_policy_reserve(monkeypatch, reserve, threshold) -> None:
+    limit_policies.use(monkeypatch, "codex", reserve_percent=reserve)
     _record(threshold - 0.5)
     await codex_weekly_reserve.check_start("execute")
     _record(threshold)
@@ -164,11 +169,13 @@ async def test_check_start_threshold_follows_margin_setting(settings, threshold)
         await codex_weekly_reserve.check_start("execute")
 
 
+@pytest.mark.parametrize("initial", [True, False], ids=["initial_policy", "decision_without_reserve"])
 @pytest.mark.asyncio
-async def test_disabled_reserve_stops_neither_start_nor_reply(monkeypatch, tmp_path) -> None:
-    config.save_mutable_settings(
-        {"account_settings": json.dumps({"codex:reserve-test": {"codex_worker_quota_guard": "false"}})}
-    )
+async def test_disabled_reserve_stops_neither_start_nor_reply(monkeypatch, tmp_path, initial) -> None:
+    if initial:
+        monkeypatch.setattr(config_resolution, "_allocation_snapshot", lambda: None)
+    else:
+        limit_policies.use(monkeypatch, "codex", reserve_percent=None)
     _record(99.0)
     await codex_weekly_reserve.check_start("execute")
     await codex_weekly_reserve.check_reply(subscription=True)
@@ -211,15 +218,14 @@ def _account_settings(**settings: str) -> None:
     config.save_mutable_settings({"account_settings": json.dumps({"codex:reserve-test": settings})})
 
 
-@pytest.mark.parametrize(
-    "settings",
-    [{"codex_worker_quota_guard": "false"}, {"codex_auto_reset": "true"}],
-    ids=["reserve_disabled", "auto_reset_without_credit"],
-)
+@pytest.mark.parametrize("auto_reset", [False, True], ids=["reserve_disabled", "auto_reset_without_credit"])
 @pytest.mark.asyncio
-async def test_check_start_excludes_codex_at_observed_limit_without_reserve(settings) -> None:
+async def test_check_start_excludes_codex_at_observed_limit_without_reserve(monkeypatch, auto_reset) -> None:
     """取り置きが無効でも、上限到達の新しい観測があればCodexを利用枠の理由で外す（在庫0を含む）。  pyfltr: allow-comment"""
-    _account_settings(**settings)
+    if auto_reset:
+        _account_settings(codex_auto_reset="true")
+    else:
+        limit_policies.use(monkeypatch, "codex", reserve_percent=None)
     _record_limits(_weekly(99.0), reset_credits=0)
     await codex_weekly_reserve.check_start("execute")
     _record_limits(_weekly(100.0), reset_credits=0)
@@ -231,9 +237,10 @@ async def test_check_start_excludes_codex_at_observed_limit_without_reserve(sett
 
 
 @pytest.mark.asyncio
-async def test_check_start_excludes_codex_at_non_weekly_limit() -> None:
+async def test_check_start_excludes_codex_at_non_weekly_limit(monkeypatch) -> None:
     """週次でない窓（無料プランの窓など）の上限到達も外す。自動リセットは週次の窓しか回復させない。  pyfltr: allow-comment"""
-    _account_settings(codex_auto_reset="true", codex_usage_limit_wait="never")
+    _account_settings(codex_auto_reset="true")
+    limit_policies.use(monkeypatch, "codex", wait="never")
     _record_limits({"codex": _bucket("primary", 100.0, 300)}, reset_credits=3, plan="free")
     with pytest.raises(backends.StartCandidateUnavailable, match="codex:primary"):
         await codex_weekly_reserve.check_start("execute")
@@ -251,9 +258,9 @@ async def test_check_start_excludes_codex_at_non_weekly_limit() -> None:
     ids=["five_hour_waits", "always_waits", "never_excludes", "weekly_not_waited", "weekly_always_waits"],
 )
 @pytest.mark.asyncio
-async def test_check_start_leaves_limit_to_wait_setting(wait, buckets, excluded) -> None:
-    """`codex_usage_limit_wait`が解除を待つ種類の上限では外さず、従来どおり起動して解除を待たせる。  pyfltr: allow-comment"""
-    _account_settings(codex_worker_quota_guard="false", codex_usage_limit_wait=wait)
+async def test_check_start_leaves_limit_to_wait_setting(monkeypatch, wait, buckets, excluded) -> None:
+    """上限の方針（wait）が解除を待つ種類の上限では外さず、従来どおり起動して解除を待たせる。  pyfltr: allow-comment"""
+    limit_policies.use(monkeypatch, "codex", wait=wait, reserve_percent=None)
     _record_limits(buckets, reset_credits=0)
     if excluded:
         with pytest.raises(backends.StartCandidateUnavailable, match=codex_reserve.LIMIT_REASON_PREFIX):
@@ -271,8 +278,8 @@ async def test_check_start_tries_codex_when_auto_reset_can_recover(credits) -> N
 
 
 @pytest.mark.asyncio
-async def test_check_start_ignores_limit_of_model_specific_bucket() -> None:
-    _account_settings(codex_worker_quota_guard="false")
+async def test_check_start_ignores_limit_of_model_specific_bucket(monkeypatch) -> None:
+    limit_policies.use(monkeypatch, "codex", reserve_percent=None)
     _record_limits({"codex": _bucket("secondary", 10.0, 10080), "codex_other": _bucket("primary", 100.0, 300, limit_id="x")})
     await codex_weekly_reserve.check_start("execute")
 
@@ -281,7 +288,7 @@ async def test_check_start_ignores_limit_of_model_specific_bucket() -> None:
 @pytest.mark.asyncio
 async def test_check_start_refreshes_stale_limit_observation(monkeypatch, refreshed, blocked) -> None:
     """古い上限到達の観測は取り直し、取り直せなければ起動を試す。早いリセットは取り直しで反映する。  pyfltr: allow-comment"""
-    _account_settings(codex_worker_quota_guard="false")
+    limit_policies.use(monkeypatch, "codex", reserve_percent=None)
     _record_limits(_weekly(100.0), age=codex_reserve.STALE_SECONDS + 60)
     calls = 0
 
@@ -300,17 +307,15 @@ async def test_check_start_refreshes_stale_limit_observation(monkeypatch, refres
     assert calls == 1
 
 
-@pytest.mark.parametrize(
-    ("guard", "percent", "blocked"), [("true", 99.0, True), ("false", 100.0, False)], ids=["reserve", "limit"]
-)
+@pytest.mark.parametrize(("reserve", "percent", "blocked"), [(5, 99.0, True), (None, 100.0, False)], ids=["reserve", "limit"])
 @pytest.mark.asyncio
-async def test_check_start_after_failed_refresh_judges_without_refetching(monkeypatch, guard, percent, blocked) -> None:
+async def test_check_start_after_failed_refresh_judges_without_refetching(monkeypatch, reserve, percent, blocked) -> None:
     """取得が失敗し続けても、2回目の起動は取得を待たずに直近の観測で判定する。  pyfltr: allow-comment
 
     取り置きは古い観測で止め、上限到達は古い観測では起動を試す（理由は設計資料）。
     """
     isolation.allow_usage_refresh(monkeypatch)
-    _account_settings(codex_worker_quota_guard=guard)
+    limit_policies.use(monkeypatch, "codex", reserve_percent=reserve)
     _record_limits(_weekly(percent), age=codex_reserve.STALE_SECONDS + 60)
     calls = 0
 
@@ -373,7 +378,7 @@ async def test_manager_starts_codex_to_wait_for_five_hour_limit(monkeypatch, tmp
     candidates = [("codex", "gpt-test", "high")] + ([("claude", "fallback", "medium")] if fallback else [])
     monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_kw: candidates)
     config.save_mutable_settings({"codex_payg_weekly_budget_usd": "0"})
-    _account_settings(codex_worker_quota_guard="false")
+    limit_policies.use(monkeypatch, "codex", reserve_percent=None)
     _record_limits({"codex": _bucket("primary", 100.0, 300)}, reset_credits=0)
     async with _manager_with_fake("claude") as (manager, _claude):
         codex = FakeBackend(manager.sessions, "codex", "reply_started")

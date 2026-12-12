@@ -14,6 +14,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import resume_waits
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import claude_usage_limit, unavailable_candidates
+from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.agents_server_support import (
     _OVERLOAD_ERROR,
     AssistantMessage,
@@ -153,7 +154,7 @@ async def test_claude_usage_limit_waits_and_resumes_same_session(
     tmp_path: pathlib.Path,
 ) -> None:
     """起動直後にWeekly limitか5時間の利用上限で拒否されても失敗を公開せず、解除後に同じsessionで続けた結果を返す。"""
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "five-hour" if limit_type == "five_hour" else "always")
+    limit_policies.use(monkeypatch, "claude", wait="five-hour" if limit_type == "five_hour" else "always")
     monkeypatch.setattr(claude_usage_limit, "RECHECK_SECONDS", 0.05)
     streams = [
         _rejected_stream(limit_type, None, before_init=before_init, session_id="claude-limited"),
@@ -187,7 +188,7 @@ async def test_claude_usage_limit_keeps_waiting_while_rejection_continues(
     tmp_path: pathlib.Path,
 ) -> None:
     """継続のturnも拒否される間は待機へ戻り、回数で打ち切らずに解除後の結果を返す。"""
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "always")
+    limit_policies.use(monkeypatch, "claude", wait="always")
     monkeypatch.setattr(claude_usage_limit, "RECHECK_SECONDS", 0.02)
     rejected = [_rate_limit_event("rejected", "seven_day"), _usage_limit_result()]
     streams = [
@@ -210,7 +211,7 @@ async def test_claude_usage_limit_wait_is_visible_and_kill_returns_held_result(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "always")
+    limit_policies.use(monkeypatch, "claude", wait="always")
     resets_at = int(datetime.datetime.now(datetime.UTC).timestamp()) + 3600
     streams = [_rejected_stream("seven_day_opus", resets_at, before_init=False, session_id="claude-visible")]
     async with _usage_limited_manager(monkeypatch, streams) as (manager, client, codex):

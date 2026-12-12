@@ -21,7 +21,7 @@ import pytest
 from agent_toolkit._atk import run_skill, run_skill_batch, run_skill_state
 from agent_toolkit._atk.managed_temp import sweep
 from agent_toolkit._common import process_tree, reclaim_records, session_activity, session_review
-from agent_toolkit._testing import git_repository, late_descendant, process_state
+from agent_toolkit._testing import git_repository, late_descendant, limit_policies, process_state
 from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _log_files, _records, _run, set_orchestrate_environment
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
@@ -536,7 +536,7 @@ def test_public_runner_stops_limited_cli_and_switches_same_conversation(
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_ENV", "ANTHROPIC_API_KEY=payg-test-key\n")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "unlimited")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "unlimited")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "always")
+    limit_policies.use(monkeypatch, "claude", wait="always")
     monkeypatch.setenv("FAKE_CONNECTION_LIMIT", "1")
     options = ["--target-repo", str(engine_env.repo), "--timeout", "60", "switch-skill"]
     remote = None

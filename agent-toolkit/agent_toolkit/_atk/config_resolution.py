@@ -429,14 +429,48 @@ def codex_auto_reset_enabled_for(identity: str) -> bool:
     return resolve_mutable_setting("codex_auto_reset", account=account) == "true"
 
 
+INITIAL_LIMIT_POLICIES = {
+    "claude": usage_allocation.LimitPolicy(engine="claude", wait="five-hour", reserve_percent=10),
+    "codex": usage_allocation.LimitPolicy(engine="codex", wait="five-hour", reserve_percent=None),
+}
+"""判断がない時の上限の方針。Claudeは手動利用のため週枠を残し、Codexは使い切る。  pyfltr: allow-comment"""
+
+
+def limit_policy_in(snapshot: usage_allocation.Snapshot | None, engine: str) -> tuple[usage_allocation.LimitPolicy, str]:
+    """許可の版が一致する最新の判断の方針と`decision`、なければ初回方針と`initial`を返す。  pyfltr: allow-comment"""
+    initial = INITIAL_LIMIT_POLICIES[engine]
+    saved = snapshot.last_decision if snapshot else None
+    if snapshot is None or saved is None or saved.revisions.permission != snapshot.revisions.permission:
+        return initial, "initial"
+    for policy in saved.decision.limits:
+        if policy.engine == engine:
+            return policy, "decision"
+    return initial, "initial"
+
+
+def limit_policy_with_origin(engine: str) -> tuple[usage_allocation.LimitPolicy, str]:
+    return limit_policy_in(_allocation_snapshot(), engine)
+
+
+def limit_policy(engine: str) -> usage_allocation.LimitPolicy:
+    return limit_policy_with_origin(engine)[0]
+
+
+def claude_reserve_threshold() -> float | None:
+    """Claudeの週枠を取り置くなら新規起動を止める見込み使用率（%）を、取り置かないなら`None`を返す。  pyfltr: allow-comment"""
+    reserve = limit_policy("claude").reserve_percent
+    return None if reserve is None else 100.0 - reserve
+
+
 def codex_reserve_margin() -> str | None:
-    """Codexの週次枠の取り置きが有効なら余裕幅の設定値を、無効なら`None`を返す。  pyfltr: allow-comment
+    """Codexの週次枠を取り置くなら余裕幅（%）を、取り置かないなら`None`を返す。  pyfltr: allow-comment
 
     `codex_auto_reset`がONのアカウントは利用上限でリセット権を使うため、取り置きを無効として扱う。
     """
-    if resolve_for_current_account("codex_worker_quota_guard") != "true" or codex_auto_reset_enabled():
+    reserve = limit_policy("codex").reserve_percent
+    if reserve is None or codex_auto_reset_enabled():
         return None
-    return resolve_for_current_account("codex_worker_quota_margin_percent")
+    return str(reserve)
 
 
 def resolve_mutable_setting(

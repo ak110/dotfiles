@@ -11,6 +11,7 @@ import pytest
 from agent_toolkit._agents_server import engine_availability, resume_waits, state
 from agent_toolkit._common import quota_failure
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
+from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing import quota_failure_samples as samples
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
@@ -78,7 +79,7 @@ def test_waiting_connection_decides_waiting_until_its_reset(monkeypatch: pytest.
 def test_connection_wait_is_decided_at_failure_time_with_its_account_setting(
     monkeypatch: pytest.MonkeyPatch, policy: str, limit_type: str, waits: bool
 ) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", policy)
+    limit_policies.use(monkeypatch, "claude", wait=policy)
     detail = resume_waits._connection_detail(
         "usage_limit", UsageLimitState("rejected", limit_type, None), {"message": "limit", "apiErrorStatus": 429}
     )

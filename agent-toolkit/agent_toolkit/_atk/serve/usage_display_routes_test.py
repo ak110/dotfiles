@@ -11,10 +11,10 @@ import time
 import pytest
 import quart
 
-from agent_toolkit._atk import config, usage_refresh
+from agent_toolkit._atk import config, config_settings, usage_refresh
 from agent_toolkit._atk.serve import settings_routes, shell_routes, usage_exchange, usage_routes
-from agent_toolkit._common import payg_budget, process_tree, state_paths, usage_observation, usage_settings
-from agent_toolkit._testing import isolation
+from agent_toolkit._common import payg_budget, process_tree, state_paths, usage_allocation, usage_observation, usage_settings
+from agent_toolkit._testing import isolation, limit_policies
 
 
 @pytest.fixture(name="usage_client")
@@ -549,23 +549,23 @@ async def test_account_setting_is_saved_for_the_hosts_account(usage_client, monk
     remote_updates = []
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: ("remote-host",))
     monkeypatch.setattr(settings_routes, "_remote_update", lambda host, payload: remote_updates.append((host, payload)))
-    request = {"host": "", "engine": "claude", "account_key": key, "key": "claude_worker_quota_guard", "value": "false"}
+    request = {"host": "", "engine": "claude", "account_key": key, "key": "claude_subscription_permitted", "value": "false"}
 
     async def shown() -> dict:
         payload = await (await usage_client.get("/api/usage")).get_json()
         return {item["key"]: item for item in payload["account_settings"]["claude"]}
 
-    assert (await shown())["claude_worker_quota_guard"]["origin"] == "default"
+    assert (await shown())["claude_subscription_permitted"]["origin"] == "default"
     assert (await usage_client.post("/api/usage/account-setting", json=request)).status_code == 200
-    item = (await shown())["claude_worker_quota_guard"]
+    item = (await shown())["claude_subscription_permitted"]
     assert (item["value"], item["origin"]) == ("false", "account")
-    assert config.resolve_mutable_setting("claude_worker_quota_guard") == "true"
+    assert config.resolve_mutable_setting("claude_subscription_permitted") == "inherit"
     assert json.loads(config.resolve_mutable_setting("account_settings")) == {
-        "claude:mail-org": {"claude_worker_quota_guard": "false"}
+        "claude:mail-org": {"claude_subscription_permitted": "false"}
     }
 
     assert (await usage_client.post("/api/usage/account-setting", json={**request, "value": None})).status_code == 200
-    assert (await shown())["claude_worker_quota_guard"]["origin"] == "default"
+    assert (await shown())["claude_subscription_permitted"]["origin"] == "default"
 
     for bad in (
         {**request, "account_key": "changed"},
@@ -613,7 +613,7 @@ async def test_remote_account_setting_is_not_shown_with_a_read_started_before_sa
     monkeypatch.setattr(settings_routes, "_remote_update", remote_update)
     before = asyncio.create_task(usage_client.post("/api/usage/remote", json={"host": host, "force": True}))
     await asyncio.wait_for(started.wait(), 5)
-    request = {"host": host, "engine": "claude", "account_key": "k", "key": "claude_worker_quota_guard", "value": "false"}
+    request = {"host": host, "engine": "claude", "account_key": "k", "key": "claude_subscription_permitted", "value": "false"}
     assert (await usage_client.post("/api/usage/account-setting", json=request)).status_code == 200
     assert finished.is_set()
     after = await usage_client.post("/api/usage/remote", json={"host": host, "force": True})
@@ -622,26 +622,32 @@ async def test_remote_account_setting_is_not_shown_with_a_read_started_before_sa
 
 
 @pytest.mark.asyncio
-async def test_codex_reserve_settings_are_shown_and_saved_for_the_hosts_account(usage_client) -> None:
+async def test_limit_policies_replace_the_retired_account_settings(usage_client) -> None:
     usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
     key = hashlib.sha256(b"codex:codex-a").hexdigest()
-
-    async def shown() -> dict:
-        payload = await (await usage_client.get("/api/usage")).get_json()
-        return {item["key"]: item for item in payload["account_settings"]["codex"]}
-
-    items = await shown()
-    assert (items["codex_worker_quota_guard"]["value"], items["codex_worker_quota_guard"]["choices"]) == (
-        "true",
-        ["true", "false"],
-    )
-    assert items["codex_worker_quota_margin_percent"]["value"] == ""
-    request = {"host": "", "engine": "codex", "account_key": key, "key": "codex_worker_quota_margin_percent"}
-    assert (await usage_client.post("/api/usage/account-setting", json={**request, "value": "20"})).status_code == 200
-    item = (await shown())["codex_worker_quota_margin_percent"]
-    assert (item["value"], item["origin"]) == ("20", "account")
+    payload = await (await usage_client.get("/api/usage")).get_json()
+    assert [item["key"] for item in payload["account_settings"]["codex"]] == list(config_settings.ACCOUNT_SETTING_KEYS["codex"])
+    assert payload["allocation"]["limits"] == [
+        {"engine": "claude", "wait": "five-hour", "reserve_percent": 10, "origin": "initial"},
+        {
+            "engine": "codex",
+            "wait": "five-hour",
+            "reserve_percent": None,
+            "origin": "initial",
+            "auto_reset_disables_reserve": False,
+        },
+    ]
+    for retired in ("codex_worker_quota_guard", "codex_worker_quota_margin_percent", "codex_usage_limit_wait"):
+        request = {"host": "", "engine": "codex", "account_key": key, "key": retired, "value": "20"}
+        assert (await usage_client.post("/api/usage/account-setting", json=request)).status_code == 400
+    assert config.resolve_mutable_setting("account_settings") == "{}"
+    limit_policies.commit(usage_allocation.LimitPolicy(engine="codex", wait="always", reserve_percent=20))
+    payload = await (await usage_client.get("/api/usage")).get_json()
+    assert payload["allocation"]["limits"][1] == {
+        "engine": "codex",
+        "wait": "always",
+        "reserve_percent": 20,
+        "origin": "decision",
+        "auto_reset_disables_reserve": False,
+    }
     assert config.codex_reserve_margin() == "20"
-    assert (await usage_client.post("/api/usage/account-setting", json={**request, "value": "100"})).status_code == 400
-    assert (await usage_client.post("/api/usage/account-setting", json={**request, "value": ""})).status_code == 200
-    item = (await shown())["codex_worker_quota_margin_percent"]
-    assert (item["value"], item["origin"]) == ("", "account"), "空欄はこのアカウントでプランごとの値を使う設定として保存する"

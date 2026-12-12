@@ -16,6 +16,7 @@ import pytest
 from agent_toolkit._atk import (
     claude_connection,
     codex_connection,
+    config_resolution,
     config_screen,
     config_settings,
     config_stage_models,
@@ -161,7 +162,7 @@ def test_retired_codex_fast_mode_is_ignored_in_every_store_and_cannot_be_set(
     value: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "business"})
-    table = json.dumps({"codex:codex-a": {"codex_fast_mode": value, "codex_usage_limit_wait": "always"}})
+    table = json.dumps({"codex:codex-a": {"codex_fast_mode": value, "codex_auto_reset": "true"}})
     path = _write_config(tmp_path, {"codex_fast_mode": value, "account_settings": table})
     original = path.read_bytes()
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE", value)
@@ -171,13 +172,50 @@ def test_retired_codex_fast_mode_is_ignored_in_every_store_and_cannot_be_set(
     capsys.readouterr()
     assert _main(tmp_path, "config", "show") == 0
     assert not [line for line in capsys.readouterr().out.splitlines() if line.startswith("codex_fast_mode")]
-    assert _main(tmp_path, "config", "get", "--account", "current", "codex_usage_limit_wait") == 0
-    assert capsys.readouterr().out == "always\n"
+    assert _main(tmp_path, "config", "get", "--account", "current", "codex_auto_reset") == 0
+    assert capsys.readouterr().out == "true\n"
     assert path.read_bytes() == original
     assert "codex_fast_mode" not in config_settings.MUTABLE_KEY_DEFAULTS
     assert all("codex_fast_mode" not in keys for keys in config_settings.ACCOUNT_SETTING_KEYS.values())
     view = config_usage.account_settings_view({"claude": {}, "codex": {"account": "codex-a", "contract": "business"}})
     assert [item["key"] for item in view["codex"]] == list(config_settings.ACCOUNT_SETTING_KEYS["codex"])
+
+
+_RETIRED_LIMIT_KEYS = {
+    "claude_worker_quota_guard": "false",
+    "claude_worker_quota_margin_percent": "50",
+    "claude_usage_limit_wait": "always",
+    "codex_worker_quota_guard": "true",
+    "codex_worker_quota_margin_percent": "30",
+    "codex_usage_limit_wait": "never",
+}
+
+
+@pytest.mark.parametrize(("key", "value"), sorted(_RETIRED_LIMIT_KEYS.items()))
+def test_retired_limit_keys_are_ignored_in_every_store_and_cannot_be_set(
+    key: str, value: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    usage_settings.record_metadata("claude", {"account": "host-a", "contract": "max", "account_key": "key-a"})
+    usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
+    engine = key.split("_", 1)[0]
+    row = "claude:key-a" if engine == "claude" else "codex:codex-a"
+    table = json.dumps({row: {key: value}})
+    path = _write_config(tmp_path, {key: value, "account_settings": table})
+    original = path.read_bytes()
+    monkeypatch.setenv(config_settings.config_env_name(key), value)
+    assert _main(tmp_path, "config", "get", key) == 2
+    assert _main(tmp_path, "config", "set", key, value) == 2
+    assert _main(tmp_path, "config", "set", "--account", "current", key, value) == 2
+    assert _main(tmp_path, "config", "temporary", "set", key, value) == 2
+    capsys.readouterr()
+    assert _main(tmp_path, "config", "show") == 0
+    assert not [line for line in capsys.readouterr().out.splitlines() if line.startswith(key)]
+    assert path.read_bytes() == original
+    assert key not in config_settings.MUTABLE_KEY_DEFAULTS
+    assert all(key not in keys for keys in config_settings.ACCOUNT_SETTING_KEYS.values())
+    assert config_module.limit_policy(engine) == config_resolution.INITIAL_LIMIT_POLICIES[engine]
+    assert config_module.claude_reserve_threshold() == 90.0
+    assert config_module.codex_reserve_margin() is None
 
 
 def test_retired_claude_auto_reset_is_ignored_and_cannot_be_set(tmp_path, capsys):
@@ -383,7 +421,7 @@ def test_default_value_follows_later_default_change_after_override_and_clear(tmp
         (("agents_concurrency", "2x", "--clear"), "`--clear`では値を指定しない"),
         (("repositories", "--clear"), "表を持つ設定"),
         (("account_settings", "--clear"), "表を持つ設定"),
-        (("claude_worker_quota_guard", "--clear"), "アカウントごとの設定"),
+        (("claude_subscription_permitted", "--clear"), "アカウントごとの設定"),
         (("unknown_key", "--clear"), "変更できない設定キー"),
     ],
 )
@@ -405,7 +443,7 @@ def test_screen_clear_and_default_save_remove_the_key_and_report_pinned(tmp_path
     config_screen.update_settings({"action": "set", "key": "serve_host", "value": "127.0.0.1"})
     assert _saved(tmp_path) == {"other": "kept"}
     snapshot = config_screen.settings_snapshot(tmp_path)["settings"]
-    assert "pinned" not in snapshot["claude_worker_quota_guard"]
+    assert "pinned" not in snapshot["claude_subscription_permitted"]
     assert "pinned" not in snapshot["repositories"]
 
 

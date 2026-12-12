@@ -14,6 +14,7 @@ from agent_toolkit._atk.loop import children, judgment, supervisor_streaks
 from agent_toolkit._atk.loop import cli as loop_cli
 from agent_toolkit._atk.serve import process_loop_status as status
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, OBSERVATION_RESUME_HEADING
+from agent_toolkit._testing import limit_policies
 
 
 def test_uses_one_sample_per_bucket_and_only_exact_hour_old_backlog() -> None:
@@ -197,17 +198,17 @@ def test_codex_stop_reason_follows_reserve_settings(monkeypatch: pytest.MonkeyPa
         return status.codex_reserve.Reserve("pro", reserve.used_percent, threshold, reserve.resets_at, now)
 
     monkeypatch.setattr(status.codex_reserve, "observed", observed)
-    settings = {"codex_worker_quota_guard": "true", "codex_worker_quota_margin_percent": "", "codex_auto_reset": "false"}
+    settings = {"codex_auto_reset": "false"}
     monkeypatch.setattr(config_resolution, "resolve_for_current_account", lambda key: settings[key])
     assert status._usage(now)["Codex"] is False
-    settings["codex_worker_quota_margin_percent"] = "20"
+    limit_policies.use(monkeypatch, "codex", reserve_percent=20)
     assert "閾値=80%" in str(status._usage(now)["Codex"])
     settings["codex_auto_reset"] = "true"
     assert status._usage(now)["Codex"] is False
     settings["codex_auto_reset"] = "false"
-    settings["codex_worker_quota_guard"] = "false"
+    limit_policies.use(monkeypatch, "codex", reserve_percent=None)
     assert status._usage(now)["Codex"] is False
-    assert margins == ["", "20"]
+    assert margins == ["20"]
 
 
 def _write_wi(notes: pathlib.Path, name: str, *, state: str, merge: bool) -> None:

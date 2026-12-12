@@ -13,6 +13,7 @@ import pytest
 
 from agent_toolkit._atk import claude_connection, orchestrator, run_skill, run_skill_execution, run_skill_state
 from agent_toolkit._common import claude_usage_limit, display_time
+from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.run_skill_support import (
     _engine_env,
     _Env,
@@ -54,7 +55,7 @@ def test_usage_limit_resumes_work_conversation_outside_timeout(
     limit_type: str,
     progress: bool,
 ) -> None:
-    monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{engine.upper()}_USAGE_LIMIT_WAIT", "always")
+    limit_policies.use(monkeypatch, engine, wait="always")
     monkeypatch.setenv("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "0")
     set_orchestrate_environment(monkeypatch, f"{engine}:test-model/high")
     monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "2")
@@ -133,7 +134,7 @@ def test_usage_limit_outside_wait_policy_returns_failure(
 ) -> None:
     """解除を待たない設定は公開CLIから元の失敗を返し、会話の自動再開を行わない。"""
     set_orchestrate_environment(monkeypatch, f"{engine}:test-model/high")
-    monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{engine.upper()}_USAGE_LIMIT_WAIT", policy)
+    limit_policies.use(monkeypatch, engine, wait=policy)
     monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")
     monkeypatch.setenv("FAKE_LIMIT_TYPE", limit_type)
     monkeypatch.setenv("CODEX_HOME", str(engine_env.state / "codex"))
@@ -148,7 +149,7 @@ def test_usage_limit_outside_wait_policy_returns_failure(
 
 def test_claude_session_retry_pauses_without_waiting_for_cli_exit(engine_env, monkeypatch, capsys):
     set_orchestrate_environment(monkeypatch, "claude:test-model/high")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "five-hour")
+    limit_policies.use(monkeypatch, "claude", wait="five-hour")
     monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")
     monkeypatch.setenv("FAKE_LIMIT_TYPE", "seven_day")
     monkeypatch.setenv("FAKE_USAGE_LIMIT_RETRY", "1")
@@ -164,7 +165,7 @@ def test_claude_session_retry_pauses_without_waiting_for_cli_exit(engine_env, mo
 def test_alternative_connection_recheck_reports_resumed_after_wait(
     engine_env: _Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "always")
+    limit_policies.use(monkeypatch, "claude", wait="always")
     set_orchestrate_environment(monkeypatch, "claude:test-model/high")
     monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")
     monkeypatch.setenv("FAKE_LIMIT_TYPE", "five_hour")

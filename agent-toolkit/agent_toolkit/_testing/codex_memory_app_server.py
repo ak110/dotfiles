@@ -128,7 +128,6 @@ async def environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncGenerator[tuple[manager.AgentsServerManager, codex.AppServerManager, list[MemoryAppServer]]]:
     monkeypatch.setattr(codex_fast_mode, "_FREE_FAST_MODE_PERIODS", ())
-    monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CODEX_USAGE_LIMIT_WAIT", raising=False)
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     clients: list[MemoryAppServer] = []
 

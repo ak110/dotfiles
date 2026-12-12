@@ -7,7 +7,7 @@ import json
 import pytest
 
 from agent_toolkit._agents_server import manager, state, turn_state
-from agent_toolkit._atk import config
+from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.codex_provider_support import (
     ProviderClient,
     backend_with_client,
@@ -29,7 +29,7 @@ async def test_stage_model_change_precedes_codex_usage_wait_and_provider_migrati
 ):
     del provider_environment
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CHORES_MODEL", "codex:gpt-before/medium")
-    monkeypatch.setenv(config._config_env_name("codex_usage_limit_wait"), "always")
+    limit_policies.use(monkeypatch, "codex", wait="always")
     async with backend_with_client(monkeypatch, ProviderClient()) as backend:
         session = await backend.start(
             "確定済みの仕事を続ける",
@@ -67,7 +67,7 @@ async def test_codex_usage_wait_policy_selects_same_session_or_api(
     monkeypatch, tmp_path, provider_environment, policy, minutes, waits
 ):
     del provider_environment
-    monkeypatch.setenv(config._config_env_name("codex_usage_limit_wait"), policy)
+    limit_policies.use(monkeypatch, "codex", wait=policy)
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     directory = tmp_path / "sessions" / "2026" / "10" / "23"
     directory.mkdir(parents=True)
@@ -109,7 +109,7 @@ async def test_known_subscription_exhaustion_obeys_wait_policy_before_start(
 ):
     """起動前の枯渇報告も、通知後の待機と同じ利用枠の種類で接続候補を選ぶ。"""
     del provider_environment
-    monkeypatch.setenv(config._config_env_name("codex_usage_limit_wait"), policy)
+    limit_policies.use(monkeypatch, "codex", wait=policy)
     client = ProviderClient()
     client.allowed = False
     client.window_minutes = minutes
@@ -123,7 +123,7 @@ async def test_orchestrator_role_uses_its_order_and_does_not_switch_on_failure(m
     """オーケストレーターはオーケストレーターの使用順で起動し、利用上限などの失敗では会話の中で次の候補へ切り替えない。"""
     del provider_environment
     set_connections(monkeypatch, "subscription")
-    monkeypatch.setenv(config._config_env_name("codex_usage_limit_wait"), "never")
+    limit_policies.use(monkeypatch, "codex", wait="never")
     client = ProviderClient()
     async with backend_with_client(monkeypatch, client) as backend:
         session = await backend.start("オーケストレーターの作業", str(tmp_path), model_type="cli")

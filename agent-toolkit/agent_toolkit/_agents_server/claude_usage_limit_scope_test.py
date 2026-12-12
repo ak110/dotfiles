@@ -1,4 +1,4 @@
-"""設定`claude_usage_limit_wait`の範囲外の利用上限で保留しないことを検証する。  pyfltr: allow-comment"""
+"""期間配分の上限の方針（wait）が待つ範囲の外の利用上限で保留しないことを検証する。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from agent_toolkit._agents_server import claude_stream, claude_turns, configured
 from agent_toolkit._atk import claude_connection
 from agent_toolkit._common import quota_failure, state_paths
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
+from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing import quota_failure_samples as samples
 from agent_toolkit._testing.agents_server_support import _rate_limit_event
 
@@ -33,7 +34,7 @@ def test_weekly_limit_outside_the_five_hour_setting_fails_instead_of_holding(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, connection: str | None
 ) -> None:
     """`five-hour`の設定で週次の上限に当たった担当は、後続の接続が無くても保留せず失敗で終わる。  pyfltr: allow-comment"""
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "five-hour")
+    limit_policies.use(monkeypatch, "claude", wait="five-hour")
     monkeypatch.setattr(claude_connection, "candidates", _only_subscription)
     session = _session(tmp_path, connection, "seven_day")
     result = {"status": "failed", "error": {"message": "limit"}, "agent_message": ""}
@@ -51,7 +52,7 @@ async def test_five_hour_limit_inside_the_setting_keeps_waiting_on_the_same_sess
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, connection: str | None
 ) -> None:
     """設定の範囲内の上限は、従来どおり解除まで同じ担当で保留する。  pyfltr: allow-comment"""
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "five-hour")
+    limit_policies.use(monkeypatch, "claude", wait="five-hour")
     monkeypatch.setattr(claude_connection, "candidates", _only_subscription)
     session = _session(tmp_path, connection, "five_hour")
     result = {"status": "failed", "error": {"message": "limit"}, "agent_message": ""}
@@ -67,7 +68,7 @@ async def test_out_of_range_limit_during_the_cli_retry_ends_the_turn_as_failed(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, limit_arrives_after_retry: bool
 ) -> None:
     """下位CLIのturn内の再試行の途中で範囲外の上限と分かれば、再試行を終えてturnを失敗で確定する。  pyfltr: allow-comment"""
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "five-hour")
+    limit_policies.use(monkeypatch, "claude", wait="five-hour")
     monkeypatch.setattr(claude_connection, "candidates", _only_subscription)
     session = _session(tmp_path, None, "seven_day")
 
@@ -100,7 +101,7 @@ async def test_out_of_range_limit_during_the_cli_retry_ends_the_turn_as_failed(
 async def test_out_of_range_limit_ends_cli_retry_without_skipping_to_payg(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, prior_credit_failure: bool, other_candidate: bool
 ) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "five-hour")
+    limit_policies.use(monkeypatch, "claude", wait="five-hour")
     kinds = ("credits", "subscription", "payg") if prior_credit_failure else ("subscription", "payg")
     choices = claude_connection.Candidates(tuple(claude_connection.Connection(kind) for kind in kinds))
     monkeypatch.setattr(claude_connection, "candidates", lambda *_args, **_kwargs: choices)

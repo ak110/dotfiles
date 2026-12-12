@@ -14,10 +14,12 @@ from agent_toolkit._common import (
     antigravity_cli,
     display_time,
     payg_budget,
+    usage_allocation,
     usage_forecast,
     usage_observation,
     usage_settings,
 )
+from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.config_support import (
     _isolate_platformdirs,
     _isolate_serve_environment_fixture,
@@ -362,9 +364,11 @@ def test_usage_output_includes_claude_quota_guard(
         setting_signature="unknown",
         active_seconds=0,
     )
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "true")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
     assert _main(tmp_path, "config", "usage") == 0
     lines = capsys.readouterr().out.splitlines()
+    assert "Claude 上限の方針: 上限での待機=5時間枠の上限だけ待つ、手動利用の取り置き=週枠の10%（初回方針）" in lines
+    assert "Codex 上限の方針: 上限での待機=5時間枠の上限だけ待つ、手動利用の取り置き=取り置かない（初回方針）" in lines
     assert not any(line.startswith("Claude 5時間枠のペース保護") for line in lines)
     guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
     assert (
@@ -373,7 +377,6 @@ def test_usage_output_includes_claude_quota_guard(
         and "現在停止中" not in guard_line
     )
     _assert_stops_only_subscription(guard_line)
-    _assert_stops_only_subscription(next(line for line in lines if line.startswith("Codex 週次の取り置き")))
 
     assert _main(tmp_path, "config", "usage", "--json") == 0
     payload = json.loads(capsys.readouterr().out)
@@ -383,16 +386,18 @@ def test_usage_output_includes_claude_quota_guard(
     assert payload["claude_weekly_quota_guard"]["configured_threshold"] == 90
     assert payload["claude_weekly_quota_guard"]["blocked"] is False
 
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_MARGIN_PERCENT", "50")
+    limit_policies.use(monkeypatch, "claude", reserve_percent=50)
     assert _main(tmp_path, "config", "usage") == 0
     guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
     assert "閾値=77.8%（週の経過で余裕幅を減らす前は50%）" in guard_line and "現在停止中" in guard_line
 
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
+    limit_policies.use(monkeypatch, "claude", reserve_percent=None)
     assert _main(tmp_path, "config", "usage") == 0
-    guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
+    lines = capsys.readouterr().out.splitlines()
+    guard_line = next(line for line in lines if line.startswith("Claude 週次のペース保護"))
     assert "無効" in guard_line and "現在停止中" not in guard_line
-    assert "（無効のため、閾値を超えても止めない）" in guard_line and "新規起動を止める" not in guard_line
+    assert "（期間配分の方針が取り置かないため、閾値を超えても止めない）" in guard_line and "新規起動を止める" not in guard_line
+    assert "Claude 上限の方針: 上限での待機=5時間枠の上限だけ待つ、手動利用の取り置き=取り置かない（期間配分の判断）" in lines
 
 
 def test_usage_output_follows_codex_reserve_settings(
@@ -416,19 +421,26 @@ def test_usage_output_follows_codex_reserve_settings(
         assert _main(tmp_path, "config", "usage") == 0
         return next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Codex 週次の取り置き"))
 
-    line = reserve_line()
-    assert "設定=有効" in line and "閾値=87.5%" in line and "現在停止中" not in line
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_WORKER_QUOTA_GUARD", "true")
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_WORKER_QUOTA_MARGIN_PERCENT", "20")
     line = reserve_line()
-    assert "閾値=80%" in line and "現在停止中" in line
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_WORKER_QUOTA_GUARD", "false")
-    line = reserve_line()
     assert "設定=無効" in line and "現在停止中" not in line
-    assert "（無効のため、閾値以上でも止めない）" in line and "turnを止める" not in line
+    assert "（期間配分の方針が取り置かないため、閾値以上でも止めない）" in line and "turnを止める" not in line
+    limit_policies.commit(usage_allocation.LimitPolicy(engine="codex", wait="five-hour", reserve_percent=20))
+    line = reserve_line()
+    assert "設定=有効" in line and "閾値=80%" in line and "現在停止中" in line
+    _assert_stops_only_subscription(line)
     assert _main(tmp_path, "config", "usage", "--json") == 0
-    reserve = json.loads(capsys.readouterr().out)["codex_weekly_reserve"]
-    assert (reserve["enabled"], reserve["threshold"], reserve["reached"]) == (False, 80, False)
-    monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CODEX_WORKER_QUOTA_GUARD")
+    payload = json.loads(capsys.readouterr().out)
+    reserve = payload["codex_weekly_reserve"]
+    assert (reserve["enabled"], reserve["threshold"], reserve["reached"]) == (True, 80, True)
+    assert payload["allocation"]["limits"][1] == {
+        "engine": "codex",
+        "wait": "five-hour",
+        "reserve_percent": 20,
+        "origin": "decision",
+        "auto_reset_disables_reserve": False,
+    }
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_AUTO_RESET", "true")
     line = reserve_line()
     assert "設定=無効" in line and "現在停止中" not in line

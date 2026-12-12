@@ -60,7 +60,7 @@ OVERLOAD_ERROR_INFO = "serverOverloaded"
 # 解除まで待ち、別の候補には切り替えない。pyfltr: allow-comment
 USAGE_LIMIT_ERROR_TYPE = turn_state.USAGE_LIMIT_ERROR_TYPE
 OUTSIDE_WAIT_SETTING_KEY = "usageLimitOutsideWaitSetting"
-"""設定`claude_usage_limit_wait`が待たない利用上限で、保留せずに失敗とした`error`の印。  pyfltr: allow-comment"""
+"""期間配分の上限の方針（`wait`）が待たない利用上限で、保留せずに失敗とした`error`の印。  pyfltr: allow-comment"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -416,7 +416,7 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any], *, rep
     if reason == "usage_limit" and scoped_limit is not None and not waits_for_limit:
         outside_error = {
             "message": (
-                f"Claudeの利用上限（{scoped_limit.limit_type}）は設定`claude_usage_limit_wait`の待つ範囲の外のため、"
+                f"Claudeの利用上限（{scoped_limit.limit_type}）は期間配分の上限の方針（wait）が待つ範囲の外のため、"
                 "解除を待たずに終了する。"
             ),
             "apiErrorStatus": 429,

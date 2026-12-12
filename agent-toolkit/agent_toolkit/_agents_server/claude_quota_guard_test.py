@@ -12,7 +12,7 @@ from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk import config_settings as atk_config_settings
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import claude_quota_guard, runtime_environment, usage_settings
-from agent_toolkit._testing import isolation
+from agent_toolkit._testing import isolation, limit_policies
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
@@ -58,7 +58,7 @@ def test_claude_weekly_quota_guard_blocks_exhausted_and_reached_unless_overridde
         manager_start.check_claude_quota("execute")
     next_action = raised.value.next_action or ""
     assert "claude_quota_override" in next_action
-    assert "claude_worker_quota_guard" not in next_action
+    assert "worker_quota" not in next_action
     # 越えるかは着手済みの作業の完成で判断し、新しい作業には使わない（2026-12-08の指示）。  # pyfltr: allow-comment
     assert "着手済みの作業" in next_action and "ユーザーに尋ねずに" in next_action and "緊急" not in next_action
 
@@ -77,9 +77,9 @@ def test_claude_weekly_quota_guard_respects_decayed_margin_and_toggle_and_expiry
     with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
         manager_start.check_claude_quota("execute")
 
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
-    manager_start.check_claude_quota("execute")
-    monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", raising=False)
+    with monkeypatch.context() as scoped:
+        limit_policies.use(scoped, "claude", reserve_percent=None)
+        manager_start.check_claude_quota("execute")
 
     now = 2_000_000_000
     monkeypatch.setattr(time, "time", lambda: now + 5 * 86400)
@@ -182,12 +182,12 @@ def test_claude_five_hour_forecast_over_limit_does_not_block_with_weekly_headroo
     manager_start.check_claude_quota("execute")
 
 
-@pytest.mark.parametrize(("margin", "blocked"), [("10", False), ("20", True), ("0", False), ("5.5", False)])
-def test_claude_weekly_quota_margin_changes_the_blocking_boundary(
-    monkeypatch: pytest.MonkeyPatch, margin: str, blocked: bool
+@pytest.mark.parametrize(("reserve", "blocked"), [(10, False), (20, True), (0, False)])
+def test_claude_weekly_reserve_changes_the_blocking_boundary(
+    monkeypatch: pytest.MonkeyPatch, reserve: int, blocked: bool
 ) -> None:
     _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=_HALF_MARGIN_REMAINING)
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_MARGIN_PERCENT", margin)
+    limit_policies.use(monkeypatch, "claude", reserve_percent=reserve)
     if blocked:
         with pytest.raises(backends.StartCandidateUnavailable, match="閾値=90%"):
             manager_start.check_claude_quota("execute")
@@ -195,51 +195,42 @@ def test_claude_weekly_quota_margin_changes_the_blocking_boundary(
         manager_start.check_claude_quota("execute")
 
 
-@pytest.mark.parametrize("value", ["100", "-1", "101", "nan", "inf", "", "abc", "10%"])
-def test_claude_weekly_quota_margin_rejects_out_of_range_values(value: str) -> None:
-    with pytest.raises(ValueError, match="0以上100未満"):
-        atk_config_settings.validate_mutable_setting("claude_worker_quota_margin_percent", value)
-
-
-@pytest.mark.parametrize("value", ["0", "10", "20", "99.9"])
-def test_claude_weekly_quota_margin_accepts_values_below_100(value: str) -> None:
-    atk_config_settings.validate_mutable_setting("claude_worker_quota_margin_percent", value)
-
-
 def _exhausted_weekly_for_account(monkeypatch: pytest.MonkeyPatch, account_key: str = "key-a") -> None:
     _record_claude_weekly(monkeypatch, percent=100.0, remaining_seconds=86400)
     usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max", "account_key": account_key})
 
 
-def _guard_table(row: dict[str, str] | None, *, account: str = "claude:key-a", saved: str | None = None) -> None:
-    """`saved`は廃止前の版が端末の保存値へ書いた値で、値の解決に使われないことを確かめるために置く。  pyfltr: allow-comment"""
-    atk_config.save_mutable_settings({"account_settings": json.dumps({account: row} if row else {})})
-    if saved is not None:
-        path = atk_config_settings.config_file_path()
-        path.write_text(
-            json.dumps(atk_config_settings.load_config_strict() | {"claude_worker_quota_guard": saved}), encoding="utf-8"
-        )
+_RETIRED_GUARD = {"claude_worker_quota_guard": "false", "claude_worker_quota_margin_percent": "50"}
 
 
-@pytest.mark.parametrize(
-    ("row", "saved", "env", "blocked"),
-    [
-        ({"claude_worker_quota_guard": "false"}, None, None, False),
-        (None, None, None, True),
-        (None, "false", None, True),
-        ({"claude_worker_quota_guard": "true"}, "false", None, True),
-        ({"claude_worker_quota_guard": "false"}, "true", None, False),
-        ({"claude_worker_quota_guard": "false"}, None, "true", True),
-        ({"claude_worker_quota_guard": "true"}, None, "false", False),
-    ],
-)
-def test_account_row_controls_the_guard_for_that_account(
-    monkeypatch: pytest.MonkeyPatch, row: dict[str, str] | None, saved: str | None, env: str | None, blocked: bool
+def _retired_values(*, row: bool, saved: bool) -> None:
+    values = atk_config_settings.load_config_strict()
+    if row:
+        values["account_settings"] = json.dumps({"claude:key-a": _RETIRED_GUARD})
+    if saved:
+        values |= _RETIRED_GUARD
+    path = atk_config_settings.config_file_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(values), encoding="utf-8")
+
+
+@pytest.mark.parametrize(("row", "saved", "env"), [(True, False, False), (False, True, False), (False, False, True)])
+def test_retired_guard_values_do_not_turn_off_the_initial_reserve(
+    monkeypatch: pytest.MonkeyPatch, row: bool, saved: bool, env: bool
 ) -> None:
     _exhausted_weekly_for_account(monkeypatch)
-    _guard_table(row, saved=saved)
-    if env is not None:
-        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", env)
+    _retired_values(row=row, saved=saved)
+    if env:
+        for key, value in _RETIRED_GUARD.items():
+            monkeypatch.setenv(atk_config_settings.config_env_name(key), value)
+    with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
+        manager_start.check_claude_quota("execute")
+
+
+@pytest.mark.parametrize(("reserve", "blocked"), [(None, False), (10, True)])
+def test_limit_policy_controls_the_guard(monkeypatch: pytest.MonkeyPatch, reserve: int | None, blocked: bool) -> None:
+    _exhausted_weekly_for_account(monkeypatch)
+    limit_policies.use(monkeypatch, "claude", reserve_percent=reserve)
     if blocked:
         with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
             manager_start.check_claude_quota("execute")
@@ -247,25 +238,17 @@ def test_account_row_controls_the_guard_for_that_account(
         manager_start.check_claude_quota("execute")
 
 
-def test_account_row_of_another_account_does_not_change_the_guard(monkeypatch: pytest.MonkeyPatch) -> None:
-    _exhausted_weekly_for_account(monkeypatch, "key-b")
-    _guard_table({"claude_worker_quota_guard": "false"})
-    with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
-        manager_start.check_claude_quota("execute")
-
-
-def test_account_row_margin_changes_the_threshold_for_that_account(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_limit_policy_reserve_changes_the_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
     _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=_HALF_MARGIN_REMAINING)
-    usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max", "account_key": "key-a"})
     manager_start.check_claude_quota("execute")
-    _guard_table({"claude_worker_quota_margin_percent": "20"})
+    limit_policies.use(monkeypatch, "claude", reserve_percent=20)
     with pytest.raises(backends.StartCandidateUnavailable, match="閾値=90%"):
         manager_start.check_claude_quota("execute")
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("row", [True, False])
-async def test_start_follows_the_account_row_for_the_guard(tmp_path, monkeypatch, row):
+async def test_start_follows_the_limit_policy_for_the_guard(tmp_path, monkeypatch, row):
     from agent_toolkit._agents_server import session_errors
     from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
 
@@ -273,7 +256,8 @@ async def test_start_follows_the_account_row_for_the_guard(tmp_path, monkeypatch
         atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "opus[1m]", "medium")]
     )
     _exhausted_weekly_for_account(monkeypatch)
-    _guard_table({"claude_worker_quota_guard": "false"} if row else None)
+    if row:
+        limit_policies.use(monkeypatch, "claude", reserve_percent=None)
 
     async with _manager_with_fake("claude") as (manager, claude_backend):
         if row:
@@ -340,6 +324,7 @@ async def test_two_pass_payg_fallback_order(tmp_path, monkeypatch: pytest.Monkey
     assert not claude_backend.start_calls
 
     _record_claude_weekly(monkeypatch, percent=95.0, remaining_seconds=4 * 86400)
+    limit_policies.use(monkeypatch, "codex", reserve_percent=5)
     now = 2_000_000_000
     usage_refresh.record_codex(
         {
@@ -386,7 +371,7 @@ async def test_two_pass_payg_fallback_order(tmp_path, monkeypatch: pytest.Monkey
             await manager.start("execute", "作業", str(tmp_path))
 
     atk_config.save_mutable_settings({"claude_payg_weekly_budget_usd": "50"})
-    monkeypatch.setenv(atk_config_settings.config_env_name("claude_usage_limit_wait"), "five-hour")
+    limit_policies.use(monkeypatch, "claude", wait="five-hour")
     monkeypatch.setattr(
         atk_config,
         "parse_unresolved_model_candidates",
@@ -480,13 +465,9 @@ async def test_claude_weekly_limit_moves_to_payg_when_codex_is_limited(
         }
     )
     monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
-    for key, value in {
-        "codex_worker_quota_guard": "false",
-        "codex_auto_reset": "true",
-        "codex_usage_limit_wait": "five-hour",
-        "claude_usage_limit_wait": "five-hour",
-    }.items():
-        monkeypatch.setenv(atk_config_settings.config_env_name(key), value)
+    monkeypatch.setenv(atk_config_settings.config_env_name("codex_auto_reset"), "true")
+    limit_policies.use(monkeypatch, "codex", wait="five-hour", reserve_percent=None)
+    limit_policies.use(monkeypatch, "claude", wait="five-hour")
     usage_refresh.record_codex(
         {
             "rateLimits": {
@@ -517,31 +498,24 @@ async def test_claude_weekly_limit_moves_to_payg_when_codex_is_limited(
     assert session.claude_connection == ("payg" if switched else "subscription")
 
 
-@pytest.mark.parametrize(
-    ("row", "saved", "stopped"),
-    [
-        ({"claude_worker_quota_guard": "false"}, "true", False),
-        (None, "true", True),
-        ({"claude_worker_quota_guard": "true"}, "false", True),
-        (None, "false", True),
-    ],
-)
-def test_process_loop_status_follows_the_account_row_for_the_guard(
-    monkeypatch: pytest.MonkeyPatch, row: dict[str, str] | None, saved: str, stopped: bool
+@pytest.mark.parametrize(("reserve", "retired", "stopped"), [(None, False, False), (10, True, True), (10, False, True)])
+def test_process_loop_status_follows_the_limit_policy_for_the_guard(
+    monkeypatch: pytest.MonkeyPatch, reserve: int | None, retired: bool, stopped: bool
 ) -> None:
     _exhausted_weekly_for_account(monkeypatch)
-    _guard_table(row, saved=saved)
+    _retired_values(row=retired, saved=retired)
+    limit_policies.use(monkeypatch, "claude", reserve_percent=reserve)
     shown = process_loop_status._usage(2_000_000_010)["Claude"]  # pylint: disable=protected-access
     assert (isinstance(shown, str) and "週次枠の保護" in shown) is stopped
     if not stopped:
         assert shown is False
 
 
-def test_process_loop_status_uses_the_account_rows_margin(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_process_loop_status_uses_the_limit_policy_reserve(monkeypatch: pytest.MonkeyPatch) -> None:
     _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=_HALF_MARGIN_REMAINING)
     usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max", "account_key": "key-a"})
     assert process_loop_status._usage(2_000_000_010)["Claude"] is False  # pylint: disable=protected-access
-    _guard_table({"claude_worker_quota_margin_percent": "20"})
+    limit_policies.use(monkeypatch, "claude", reserve_percent=20)
     shown = process_loop_status._usage(2_000_000_010)["Claude"]  # pylint: disable=protected-access
     assert isinstance(shown, str) and "閾値 90%" in shown
 

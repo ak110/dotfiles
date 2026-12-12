@@ -17,6 +17,7 @@ from agent_toolkit._agents_server import resume_waits, state
 from agent_toolkit._atk import claude_connection
 from agent_toolkit._common import quota_failure
 from agent_toolkit._common.claude_usage_limit import UsageLimitState
+from agent_toolkit._testing import limit_policies
 
 WEEKLY_LIMIT_MESSAGE = "You've hit your weekly limit · resets Dec 13, 2am (Asia/Tokyo) · out of usage credits"
 CREDIT_SHORTAGE_MESSAGE = (
@@ -56,10 +57,10 @@ def compound_error(
 
     `subscription_first`なら観測どおりサブスクリプションが先に失敗し、429は`connectionFailures`の文字列にだけ残る。
     偽ならクレジットが先に失敗し、429は`cause`に残る。
-    `policy`は失敗した接続のアカウントの`claude_usage_limit_wait`で、生成側が失敗の時点で待機を判断する。
+    `policy`は期間配分のClaudeの上限の方針（`wait`）で、生成側が失敗の時点で待機を判断する。
     pyfltr: allow-comment
     """
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", policy)
+    limit_policies.use(monkeypatch, "claude", wait=policy)
     order = ("subscription", "credits") if subscription_first else ("credits", "subscription")
     monkeypatch.setattr(claude_connection, "candidates", lambda *_args, **_kwargs: _connections(*order))
     session = state.SessionState("orchestrator", str(cwd), engine="claude", claude_connection=order[0])
@@ -98,7 +99,7 @@ def waiting_error(
     pyfltr: allow-comment
     """
     error = compound_error(monkeypatch, cwd)
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "always")
+    limit_policies.use(monkeypatch, "claude", wait="always")
     limit = UsageLimitState("rejected", "seven_day", resets_at)
     details = dict(error[quota_failure.CONNECTION_DETAILS_KEY])
     details["subscription"] = resume_waits._connection_detail(  # pylint: disable=protected-access

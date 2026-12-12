@@ -127,58 +127,64 @@ atk agents effort down <子のsession_id>
 
 ### 利用枠とリセット設定
 
-`atk config usage`で、Claude・Codex・agyの残量・回復時刻・最終観測、Codexのreset在庫、Claudeのペース保護状態を確認できる。
+`atk config usage`で、Claude・Codex・agyの残量・回復時刻・最終観測、Codexのreset在庫、製品ごとの上限の方針（上限での待機と手動利用の取り置き）を確認できる。
 agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、残量0%の系統のモデルは解除まで起動の候補から外す。
 `--refresh`で最新を取り直し、`--json`で詳細を表示する（取得できない枠は不明とし、取得済みの観測は時刻とともに表示する。追加課金使用額、サブスクリプション使用率、トークン推定API料金は別の値である）。
 `atk serve`の利用枠画面では裏で自動再取得され、前回取得できた値は表示に残り、取得できない状態が続いたら「再取得」で取り直せる。
 
-- 週次のペース保護（Claude）: 窓の開始からの平均消費ペースから見込み使用率が閾値を超えたとき、Claudeのサブスクリプション委譲の新規起動を抑止し、次の候補へ進む（5時間枠では止めない）。
-  `atk config usage`の「週次のペース保護」で確認でき、急ぐ場合は理由を添えてエージェントへ依頼すると1回だけ保護を通さずに起動を試せる（プロバイダーの利用上限自体は変わらない）
-- 週次枠の取り置き（Codex）: 週次使用率が契約プランの閾値に達すると、サブスクリプションのCodex委譲の新規起動と既存会話の次turnを止める（[週次枠の取り置き](codex-guide.md#週次枠の取り置き)）。
+上限での待機と、ユーザーの手動利用のために委譲で使い残す週枠（取り置き）は、設定キーではなくエージェントが期間配分の見直しで製品ごとに決める。
+決めた方針と出所（期間配分の判断か初回方針か）は、`atk config usage`の「上限の方針」の行と`--json`の`allocation.limits`、`atk serve`の利用枠画面の期間配分の節に表示する。
+判断がまだない間と、利用許可を変えて判断が古くなった間は、次の初回方針を使う。
+
+| 製品 | 上限での待機 | 手動利用の取り置き |
+| --- | --- | --- |
+| Claude | 5時間枠の上限だけ回復を待つ | 週枠の10%を残す（Claudeの上限は極力残す） |
+| Codex | 5時間枠の上限だけ回復を待つ | 取り置かず、適した仕事があれば枯渇まで使う |
+
+- 取り置き: 週次の使用率（Claudeは平均消費ペースからの見込み使用率）が「100 − 取り置き」に達すると、その製品のサブスクリプションによる委譲の新規起動を止め、次の候補へ進む（Codexは既存会話の次turnも止める。5時間枠では止めない）。
+  取り置きは週の経過に合わせて直線で減らし、週の90%経過で0にする。
   他のモデル候補と予算内の従量課金による起動は止めない。
-  `codex_auto_reset`がONのアカウントでは取り置きを無効扱いとし、週次の利用上限まで続けて上限到達時にリセット権を使う
-- 利用上限時の待機と自動再開: 初期設定では5時間枠の解除を待つ。
-  待機中は`agents_server`の委譲先と`atk run-skill`が待機理由と予定時刻を表示し、解除後に同じ会話で再開する。
+  `codex_auto_reset`がONのアカウントでは、方針が取り置きを決めていてもCodexは取り置かず、週次の利用上限まで続けて上限到達時にリセット権を使う。
+  Claudeの保護は`atk config usage`の「週次のペース保護」で確認でき、急ぐ場合は理由を添えてエージェントへ依頼すると1回だけ保護を通さずに起動を試せる（プロバイダーの利用上限自体は変わらない）
+- 上限での待機と自動再開: 方針の待機の範囲（待たない・5時間枠の上限だけ待つ・すべての上限で待つ）に入る上限では、`agents_server`の委譲先と`atk run-skill`が待機理由と予定時刻を表示し、解除後に同じ会話で再開する。
+  範囲の外の上限では待たずに次の候補へ進む。
   ユーザーが起動したClaude Code会話もFunction hooks有効時は自動再開する（[Remote Control](https://code.claude.com/docs/en/remote-control)接続中も同様。待機中は起動したままにする）
 - リセット権: Claudeのリセット権は自動では使わず、[Claudeの利用状況画面](https://claude.ai/settings/usage)で確認して手動で使い、使用後に`atk config usage --refresh`で取り直す（Fable限定などの対象を他モデルや別枠へ読み替えない）。
-  Codexのリセット権はアカウント別の設定`codex_auto_reset`（初期値`false`）をONにすると、取り置きを無効扱いにして週次の利用上限に届いたときに1回自動で使い、回復後に委譲を続ける（在庫がないときは`codex_usage_limit_wait`に従う）
+  Codexのリセット権はアカウント別の設定`codex_auto_reset`（初期値`false`）をONにすると、週次の利用上限に届いたときに1回自動で使い、回復後に委譲を続ける（在庫がないときは上限での待機の方針に従う）
+- 廃止した設定: 保護・余裕幅・待機を決めていた以前のアカウント別設定は廃止した。
+  Claudeは`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`が対象である。
+  Codexは`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`が対象である。
+  保存済みの値・一時指定・環境変数は読まず、`atk config set`・`atk config temporary set`は終了コード2で拒否する。
+  利用者がこれらを調整する必要はない
 
 ### アカウント別の設定と主な設定キー
 
-利用枠や待機に関わる主な設定キーは次のとおりである。
+利用枠に関わる主な設定キーは次のとおりである（上限での待機と取り置きは設定キーではなく[期間配分の方針](#利用枠とリセット設定)で決まる）。
 
 | キー | 内容 |
 | --- | --- |
-| `claude_worker_quota_guard` | 初期値`true`（アカウント別）。Claude週次枠の見込み使用率が閾値（`100 - claude_worker_quota_margin_percent`、初期値90%）を超えた時または上限到達時に、Claudeサブスクリプション委譲の新規起動を止めるか |
-| `claude_worker_quota_margin_percent` | 初期値`10`（アカウント別）。Claude週次ペース保護の余裕幅（%、0以上100未満）。週の経過に合わせて直線で減らし、週の90%経過で0（閾値100%）にする（週の半ばでは約44%残る） |
-| `codex_worker_quota_guard` | 初期値`true`（アカウント別）。Codex週次枠が取り置き閾値に達したときに、Codexサブスクリプション委譲の新規起動と次turnを止めるか |
-| `codex_worker_quota_margin_percent` | 初期値空欄（アカウント別）。Codex取り置き閾値を100から差し引く幅（%）。空欄時はプラン既定値（promax 95%、Pro 200 87.5%、Pro 100 75%、その他50%）を使い、週の経過に合わせて減らす |
 | `claude_subscription_permitted`・`codex_subscription_permitted` | 初期値`inherit`（アカウント別）。`inherit`は使う。`false`にすると、接続の設定によらずサブスクリプションで新規起動・再開しない |
 | `claude_credits_permitted`・`codex_credits_permitted` | 初期値`inherit`（アカウント別）。`inherit`は、移行時（最初の配分の見直し）にそのアカウントで`claude_credits_env`・`codex_credits_provider`を設定済みだった場合だけ使う。移行後に設定した接続や識別できないアカウントでは使わないため、使うときは`true`にする |
-| `codex_auto_reset` | 初期値`false`（アカウント別）。ONのアカウントでは週次枠の取り置きを無効扱いとし、週次の利用上限に届いたときにリセット権を1回自動で使う（在庫が0・未取得でもONを保存できる） |
-| `claude_usage_limit_wait`・`codex_usage_limit_wait` | 利用上限到達時の待機範囲（アカウント別）。`five-hour`（初期値）は5時間枠のみ、`always`は週次枠も待機、`never`は待たずに次の候補へ進む。Codexでは、サブスクリプションで起動する新規の委譲は、待たない種類の上限到達を観測済みならCodexを起動せずに次の候補へ進む（`codex_auto_reset`がONで在庫のあるリセット権で回復できる週次枠は除く。詳細は[Codexガイド](codex-guide.md#週次枠の取り置き)） |
+| `codex_auto_reset` | 初期値`false`（アカウント別）。ONのアカウントではCodexの週次枠を取り置かず、週次の利用上限に届いたときにリセット権を1回自動で使う（在庫が0・未取得でもONを保存できる） |
 | `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値`0`（不使用）。正の数値または`unlimited`を指定 |
 | `account_settings` | アカウント別設定を持つ共有表。直接書かず`atk config set --account`または利用枠画面から変更する |
 | `claude_code_mode` | 初期値`true`。対話Claude CodeでCode Modeを有効にするか（仕事環境で無効にする場合は`false`） |
 
 #### アカウント別設定の変更方法
 
-次の11キーはアカウントごとの値だけを持ち、端末の値としては保存しない（`--account`なしの`atk config set`は拒否される）。
+次の5キーはアカウントごとの値だけを持ち、端末の値としては保存しない（`--account`なしの`atk config set`は拒否される）。
 
 - Claudeアカウントの利用許可: `claude_subscription_permitted`、`claude_credits_permitted`
-- Claudeアカウントの保護・待機: `claude_worker_quota_guard`、`claude_worker_quota_margin_percent`、`claude_usage_limit_wait`
 - Codexアカウントの利用許可: `codex_subscription_permitted`、`codex_credits_permitted`
-- Codexアカウントの取り置き・待機: `codex_worker_quota_guard`、`codex_worker_quota_margin_percent`、`codex_auto_reset`、`codex_usage_limit_wait`
+- Codexアカウントのリセット権: `codex_auto_reset`
 
 変更は`atk serve`の利用枠画面（アカウント節の「アカウントの設定」。設定画面には出ない）またはCLIで行う。
-利用枠画面の余裕幅（`*_worker_quota_margin_percent`）の行は同じ製品の週次枠の保護を有効で保存している間だけ出る。
-CLIでは保護が無効の間も余裕幅を設定できる。
 アカウントの値を消して既定値に従わせる操作は、CLIの`--clear`で行う（利用枠画面にはない）。
 
 ```bash
-atk config set --account current claude_worker_quota_margin_percent 15
-atk config set --account claude:<識別子> claude_usage_limit_wait always
-atk config set --account current claude_worker_quota_margin_percent --clear
+atk config set --account current claude_credits_permitted true
+atk config set --account codex:<識別子> codex_auto_reset true
+atk config set --account current claude_credits_permitted --clear
 ```
 
 - 優先順位: 環境変数（`AGENT_TOOLKIT_CONFIG_<キー名の大文字>`）＞一時指定＞アカウント別の値＞既定値

@@ -35,12 +35,13 @@ from agent_toolkit._agents_server import (
     wait_journal,
 )
 from agent_toolkit._agents_server import manager as server_manager
-from agent_toolkit._atk import claude_connection, config_resolution, config_settings, usage_limit_policy, usage_refresh
+from agent_toolkit._atk import claude_connection, config_resolution, usage_limit_policy, usage_refresh
 from agent_toolkit._atk import config as atk_config
 from agent_toolkit._atk.loop import children, runner, supervisor_payg, supervisor_records
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop.supervisor_test import NOW, FakeOps
 from agent_toolkit._common import quota_failure, state_paths
+from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing import quota_failure_samples as samples
 from agent_toolkit._testing.agents_server_support import install_backend
 from agent_toolkit._testing.status_file_checkpoints import StartedBackend
@@ -308,7 +309,7 @@ async def test_failed_connection_account_setting_decides_even_if_the_host_accoun
         _install_started(server)
         supervisor, orchestrator = await _orchestrator_failed(server, ops, tmp_path, error)
         server.collect(orchestrator)
-        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "always")
+        limit_policies.use(monkeypatch, "claude", wait="always")
 
         def host_account(*_args: object) -> bool:
             raise AssertionError("スーパーバイザーはホストの現在のアカウントの設定で判定し直さない")
@@ -328,7 +329,7 @@ async def test_waiting_limit_with_credit_shortage_waits_without_changing_candida
     """
     resets = int(NOW + 3 * 3600)
     error = samples.waiting_error(monkeypatch, tmp_path, resets_at=resets)
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "never")
+    limit_policies.use(monkeypatch, "claude", wait="never")
     async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
         _install_started(server)
         supervisor, orchestrator = await _orchestrator_failed(server, ops, tmp_path, error)
@@ -348,7 +349,7 @@ async def test_always_policy_makes_the_server_wait_on_the_same_connection(
 
     pyfltr: allow-comment
     """
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "always")
+    limit_policies.use(monkeypatch, "claude", wait="always")
     session = state.SessionState("orchestrator", str(tmp_path), engine="claude", claude_connection="subscription")
     session.availability_checked = True
     session.status = "running"
@@ -469,7 +470,7 @@ async def test_observed_codex_limit_waits_without_starting_codex_and_logs_once(
 
     待機のjournalは外したengineの組が変わった時だけ書き、観測が回復したら起動する。  pyfltr: allow-comment
     """
-    monkeypatch.setenv(config_settings.config_env_name("codex_worker_quota_guard"), "false")
+    limit_policies.use(monkeypatch, "codex", reserve_percent=None)
     async with _served(tmp_path, monkeypatch, "codex:gpt-6-sol/medium") as (server, ops):
         codex = StartedBackend(server.manager.sessions, "codex")
         install_backend(server.manager, "codex", codex)
@@ -534,7 +535,7 @@ async def test_weekly_limit_with_codex_limited_restarts_on_payg(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """2026-12-10、従量課金の予算が残るのに、Claudeを丸ごと外して週次の解除まで止まり続けた。  pyfltr: allow-comment"""
-    monkeypatch.setenv(config_settings.config_env_name("codex_worker_quota_guard"), "false")
+    limit_policies.use(monkeypatch, "codex", reserve_percent=None)
     async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
         claude = _ModeBackend(server.manager.sessions, "claude")
         codex = StartedBackend(server.manager.sessions, "codex")
@@ -560,7 +561,7 @@ async def test_weekly_limit_with_codex_limited_restarts_on_payg(
 async def test_payg_is_used_only_after_other_subscription_candidates(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv(config_settings.config_env_name("codex_worker_quota_guard"), "false")
+    limit_policies.use(monkeypatch, "codex", reserve_percent=None)
     async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
         _install_started(server)
         _allow_payg(monkeypatch, "50")
@@ -578,7 +579,7 @@ async def test_waiting_supervisor_resumes_when_payg_becomes_usable(
 
     pyfltr: allow-comment
     """
-    monkeypatch.setenv(config_settings.config_env_name("codex_worker_quota_guard"), "false")
+    limit_policies.use(monkeypatch, "codex", reserve_percent=None)
     async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
         claude = _ModeBackend(server.manager.sessions, "claude")
         install_backend(server.manager, "claude", claude)
@@ -602,7 +603,7 @@ async def test_rejected_payg_is_not_retried_until_the_wait_ends(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """従量課金も残高不足で拒否されたら、予算が残っていても続けて起動し直さない。  pyfltr: allow-comment"""
-    monkeypatch.setenv(config_settings.config_env_name("codex_worker_quota_guard"), "false")
+    limit_policies.use(monkeypatch, "codex", reserve_percent=None)
     async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
         claude = _ModeBackend(server.manager.sessions, "claude")
         install_backend(server.manager, "claude", claude)

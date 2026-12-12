@@ -133,7 +133,7 @@ def test_shared_row_key_added_by_newer_version_does_not_fail_preflight(
     set_orchestrate_environment(monkeypatch, "claude:opus[1m]/medium")
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL")
     notes = engine_env.repo.parent / "notes"
-    table = {"codex:a": {"codex_usage_limit_wait": "always", "codex_future_guard": "true"}}
+    table = {"codex:a": {"codex_credits_permitted": "true", "codex_future_guard": "true"}}
     settings = {"orchestrate_model": "claude:opus[1m]/medium", "account_settings": json.dumps(table)}
     (notes / "atk-config.json").write_text(json.dumps(settings) + "\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(notes), "add", "atk-config.json"], check=True)

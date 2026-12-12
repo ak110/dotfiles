@@ -11,6 +11,7 @@ from agent_toolkit._agents_server import backends, codex, codex_auto_reset, code
 from agent_toolkit._atk import config, usage_refresh
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import codex_memory_app_server as harness
+from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.codex_backend_support import _completed_turn
 from agent_toolkit._testing.codex_provider_support import ProviderClient, backend_with_client, set_connections
 
@@ -136,7 +137,8 @@ def _count(client: harness.MemoryAppServer, method: str) -> int:
 
 @pytest.mark.parametrize("auto_reset", [False, True])
 @pytest.mark.asyncio
-async def test_reserve_threshold_stops_only_accounts_without_auto_reset(auto_reset) -> None:
+async def test_reserve_threshold_stops_only_accounts_without_auto_reset(monkeypatch, auto_reset) -> None:
+    limit_policies.use(monkeypatch, "codex", reserve_percent=5)
     _settings(auto_reset)
     _record(99.0)
     if auto_reset:
@@ -279,7 +281,7 @@ async def test_managed_start_at_the_weekly_limit_uses_a_reset(monkeypatch, tmp_p
 
         moved = usage_allocation.Cutover(source_revision="fixture", generation=1, members=("local",))
         assert usage_control.local_store().update_permissions(0, lambda _: (moved, ()))
-    monkeypatch.setenv(config._config_env_name("codex_usage_limit_wait"), "five-hour")
+    limit_policies.use(monkeypatch, "codex", wait="five-hour")
     row = {"codex_auto_reset": "true"} if auto_reset else {}
     config.save_mutable_settings({"account_settings": json.dumps({"codex:current-account": row})})
     client = _ExhaustedProviderClient()

@@ -13,6 +13,7 @@ import pytest
 from agent_toolkit._agents_server import codex, codex_providers, codex_quota, codex_rpc, codex_start, codex_weekly_reserve
 from agent_toolkit._atk import candidate_exclusions, codex_connection, config
 from agent_toolkit._common import connection_limit, display_time, usage_allocation, usage_observation, usage_settings
+from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake
 from agent_toolkit._testing.codex_provider_support import (
     ProviderClient,
@@ -152,7 +153,7 @@ async def test_fallback_records_the_quota_origin_without_exposing_account(
 ):
     del provider_environment
     set_connections(monkeypatch, "subscription")
-    monkeypatch.setenv(config._config_env_name("codex_usage_limit_wait"), "never")
+    limit_policies.use(monkeypatch, "codex", wait="never")
     monkeypatch.setattr(
         config,
         "parse_unresolved_model_candidates",
@@ -409,7 +410,7 @@ async def test_provider_order_overrides_codex_default(monkeypatch, tmp_path, pro
 async def test_usage_limit_without_other_connection_is_candidate_unavailable(monkeypatch, tmp_path, provider_environment):
     del provider_environment
     set_connections(monkeypatch, "subscription")
-    monkeypatch.setenv(config._config_env_name("codex_usage_limit_wait"), "five-hour")
+    limit_policies.use(monkeypatch, "codex", wait="five-hour")
     client = ProviderClient()
     client.allowed = False
     client.window_minutes = 10080
@@ -423,7 +424,7 @@ async def test_usage_limit_without_other_connection_is_candidate_unavailable(mon
         "ordinaryUsageAllowed=false",
         "上限種別=seven_day",
         f"解除予定={display_time.format_display_time(1)}",
-        "`codex_usage_limit_wait`=five-hour",
+        "期間配分の上限の方針（wait=five-hour）",
         "他に利用可能なCodex接続先が無い",
     ):
         assert expected in error.reason
@@ -442,7 +443,7 @@ async def test_start_abandonment_other_than_usage_limit_stays_error(
 ):
     """接続先の拒否と応答の契約違反は、次のengineへ進める型にせず原因を保ったエラーで返す。"""
     del provider_environment
-    monkeypatch.setenv(config._config_env_name("codex_usage_limit_wait"), "five-hour")
+    limit_policies.use(monkeypatch, "codex", wait="five-hour")
     client = ProviderClient()
     if branch == "all_rejected":
         client.allowed = False

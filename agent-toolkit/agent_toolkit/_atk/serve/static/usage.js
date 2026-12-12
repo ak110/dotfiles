@@ -1,4 +1,4 @@
-import {formatDisplayTime, identifierElement, textWithIdentifiers, valueLabel, recordUpdateSuccess, readWithRetries, recentlyObserved, retryDisplayedRead, EMPTY_LABELS, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
+import {formatDisplayTime, identifierElement, textWithIdentifiers, valueLabel, recordUpdateSuccess, readWithRetries, recentlyObserved, retryDisplayedRead, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {appendForecast, DAY, displayTimeFromSeconds, element, forecast, percent, quotaName, quotaRowTitle, quotaScope, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
 import {initializePayg, renderPayg, usePaygSnapshot, updatePayg, updateRemotePaygHosts} from "./usage_payg.js";
@@ -75,9 +75,6 @@ let remoteHostList = [];
 const accountWrites = new Map();
 const accountDrafts = new Map();
 const accountOpen = new Map();
-const MARGIN_KEYS = new Set(["claude_worker_quota_margin_percent", "codex_worker_quota_margin_percent"]);
-const CODEX_RESERVE_KEYS = new Set(["codex_worker_quota_guard", "codex_worker_quota_margin_percent"]);
-const CODEX_RESERVE_OVERRIDDEN = "自動リセットで無効扱い";
 
 function accountStatusId(prefix, key) {
   return `${prefix}-${key}-status`;
@@ -110,8 +107,7 @@ function accountSettingsTarget(engine, members) {
 }
 
 function accountSettingValue(item) {
-  const value = valueLabel(item.key, item, item.value);
-  return MARGIN_KEYS.has(item.key) && item.value !== "" ? `${value}%` : value;
+  return valueLabel(item.key, item, item.value);
 }
 
 // pyfltr: allow-comment 設定画面の設定行と同じ部品で、設定ごとに「設定項目名と現在値」の行として畳む。
@@ -142,7 +138,6 @@ function renderAccountSettings(section, engine, suffix, members) {
   const {target, accountKey} = found;
   const prefix = `usage-${engine}${suffix}-account-settings`;
   const items = target.usage.account_settings[engine];
-  const autoReset = items.some(item => item.key === "codex_auto_reset" && item.value === "true");
   const group = element("div", "", "account-settings");
   group.id = prefix;
   group.setAttribute("role", "group");
@@ -150,9 +145,7 @@ function renderAccountSettings(section, engine, suffix, members) {
   heading.id = `${prefix}-heading`;
   group.setAttribute("aria-labelledby", heading.id);
   group.append(heading);
-  const guardOff = items.some(item => item.key === `${engine}_worker_quota_guard` && item.value === "false");
   for (const item of items) {
-    if (guardOff && MARGIN_KEYS.has(item.key)) continue;
     const id = `${prefix}-${item.key}`;
     const statusId = accountStatusId(prefix, item.key);
     const write = accountWrites.get(statusId);
@@ -162,12 +155,10 @@ function renderAccountSettings(section, engine, suffix, members) {
     block.dataset.openKey = id;
     block.open = accountOpen.get(id) ?? false;
     block.addEventListener("toggle", () => accountOpen.set(id, block.open));
-    const overridden = autoReset && CODEX_RESERVE_KEYS.has(item.key);
     const summary = element("summary");
     summary.append(element("strong", item.key, "settings-row-label"),
-      element("span", overridden ? CODEX_RESERVE_OVERRIDDEN : accountSettingValue(item), "settings-current-values"));
-    const description = element("p", item.choices.length ? item.description : `${item.description}。${item.format}で入力する。`,
-      "secondary-text setting-description");
+      element("span", accountSettingValue(item), "settings-current-values"));
+    const description = element("p", item.description, "secondary-text setting-description");
     description.id = `${id}-hint`;
     summary.setAttribute("aria-describedby", description.id);
     const form = element("form", "", "settings-item-form");
@@ -176,30 +167,14 @@ function renderAccountSettings(section, engine, suffix, members) {
     const {wrapper, label, value} = createSettingsHostRow("", item.key);
     label.htmlFor = id;
     label.className = "visually-hidden";
-    let input;
-    if (item.choices.length) {
-      input = element("select");
-      for (const choice of item.choices) input.append(new Option(valueLabel(item.key, item, choice), choice));
-    } else {
-      input = element("input");
-      input.type = "number";
-      input.inputMode = "decimal";
-      input.min = "0";
-      input.max = "99.99";
-      input.step = "any";
-      if (Object.hasOwn(EMPTY_LABELS, item.key)) input.placeholder = EMPTY_LABELS[item.key];
-    }
+    const input = element("select");
+    for (const choice of item.choices) input.append(new Option(valueLabel(item.key, item, choice), choice));
     value.append(input);
-    if (MARGIN_KEYS.has(item.key)) value.append(element("span", "%", "settings-input-unit"));
     input.id = id;
     input.name = item.key;
     input.value = accountDrafts.get(`${engine}:${item.key}`) ?? item.value;
     input.disabled = busy;
     input.setAttribute("aria-describedby", description.id);
-    if (overridden) {
-      wrapper.append(element("p", `保存値は${accountSettingValue(item)}です。codex_auto_resetがONの間は週次枠の取り置きで委譲を止めず、` +
-        "利用上限に届いた時にリセット権を使います。", "settings-row-note secondary-text"));
-    }
     rows.append(wrapper);
     const status = element("p", write?.message ?? "", "settings-item-result secondary-text");
     status.id = statusId;
@@ -221,21 +196,6 @@ function renderAccountSettings(section, engine, suffix, members) {
     footer.append(save);
     form.addEventListener("submit", event => {
       event.preventDefault();
-      if (!item.choices.length) {
-        // 数値でない入力も空欄と同じ値になるので、空欄の受け付けはbadInputで区別する。  // pyfltr: allow-comment
-        const blank = input.value.trim() === "" && !input.validity.badInput;
-        const number = Number(input.value);
-        const valid = blank
-          ? Object.hasOwn(EMPTY_LABELS, item.key)
-          : input.value.trim() !== "" && Number.isFinite(number) && number >= 0 && number < 100;
-        if (!valid) {
-          accountWrites.set(statusId, {message: `保存していません。${item.format}で入力してください。`, failed: true});
-          status.textContent = accountWrites.get(statusId).message;
-          status.setAttribute("role", "alert");
-          input.setAttribute("aria-invalid", "true");
-          return;
-        }
-      }
       void saveAccountSetting(target.host, engine, accountKey, item.key, input.value, statusId);
     });
     form.append(rows, footer);
@@ -361,9 +321,7 @@ function render(payload, reportFailure = lastReportFailure) {
       }
 
       if (engine === "claude" && own && payload.claude_quota_guard?.blocked) {
-        const choices = accountSettingsTarget(engine, members)
-          ? "リセットを待つか、下の「アカウントの設定」で週次枠の保護を無効にするか余裕幅を調整してください。"
-          : "リセットを待つか、設定画面で週次枠の保護を無効にするか余裕幅を調整してください。";
+        const choices = "残す割合は期間配分の判断が決めます。急ぐ作業は理由を添えてエージェントへ依頼すると、1回だけ保護を通さずに起動を試せます。";
         section.append(element("p", `週次枠の保護で、${SERVE_HOST}からのClaudeのサブスクリプション委譲の新規起動を止めています` +
           `。${payload.claude_quota_guard.forecast}。${choices}`, "metric-warning"));
       }
@@ -455,6 +413,14 @@ function render(payload, reportFailure = lastReportFailure) {
       }
     } else {
       section.append(element("p", "期間配分はまだありません。"));
+    }
+    const waitLabels = {never: "待たない", "five-hour": "5時間枠の上限だけ待つ", always: "すべての上限で待つ"};
+    for (const limit of allocation.limits ?? []) {
+      const reserve = limit.reserve_percent === null ? "取り置かない" : `週枠の${limit.reserve_percent}%`;
+      const origin = limit.origin === "decision" ? "期間配分の判断" : "初回方針";
+      const note = limit.auto_reset_disables_reserve ? "（自動リセットを許可しているため取り置かない）" : "";
+      section.append(element("p", `${limit.engine}の上限の方針: 上限での待機=${waitLabels[limit.wait] ?? limit.wait}` +
+        ` · 手動利用の取り置き=${reserve}${note} · 出所=${origin}`));
     }
     const benefit = allocation.google_benefit;
     if (benefit) {

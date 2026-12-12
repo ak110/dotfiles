@@ -18,8 +18,9 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import manager_start as server_manager_start
 from agent_toolkit._agents_server.codex_protocol import ResourceReleaseError
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._atk import config_resolution, config_settings, usage_refresh
+from agent_toolkit._atk import config_resolution, usage_refresh
 from agent_toolkit._common import claude_quota_guard, unavailable_candidates
+from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.agents_server_support import (
     DelayedUnavailableBackend,
     FakeBackend,
@@ -174,7 +175,7 @@ async def test_expired_kill_keeps_the_quota_record(
 async def test_codex_limit_uses_current_wait_policy(monkeypatch, tmp_path, policy, limit, expected):
     candidates = [("codex", "first", "high"), ("claude", "second", "medium")]
     monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda _model_type, **_kwargs: candidates)
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_USAGE_LIMIT_WAIT", policy)
+    limit_policies.use(monkeypatch, "codex", wait=policy)
     async with _manager_with_fake("claude") as (manager, claude):
         codex = UnavailableStartBackend(
             manager.sessions, "codex", error={"codexErrorInfo": "usageLimitExceeded", "usageLimit": {"type": limit}}
@@ -569,7 +570,7 @@ async def test_payg_pass_retries_a_candidate_excluded_by_record(monkeypatch, tmp
             "codex_payg_weekly_budget_usd": "0",
         }
     )
-    monkeypatch.setenv(config_settings.config_env_name("claude_usage_limit_wait"), policy)
+    limit_policies.use(monkeypatch, "claude", wait=policy)
     _exhaust_codex_weekly_reserve()
     unavailable_candidates.record_unavailable_candidate(
         "execute", "delegate", claude_candidate, reason, now=datetime.datetime.now(datetime.UTC)
@@ -660,7 +661,7 @@ async def test_recorded_codex_usage_limit_starts_unrecorded_candidate_first(monk
 async def test_late_codex_usage_limit_record_is_kept_until_known_reset(
     monkeypatch, tmp_path, used_percent, resets_at_field, kept_until_reset
 ):
-    monkeypatch.setenv(_atk_config._config_env_name("codex_worker_quota_guard"), "false")
+    limit_policies.use(monkeypatch, "codex", reserve_percent=None)
     resets_at = int(time.time()) + 2 * 86400
     error: dict[str, Any] = {"message": "usage limit", "codexErrorInfo": "usageLimitExceeded"}
     if resets_at_field:

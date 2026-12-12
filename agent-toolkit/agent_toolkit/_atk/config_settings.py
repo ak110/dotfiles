@@ -11,8 +11,6 @@ from collections.abc import Generator, Mapping
 from typing import Any
 
 from agent_toolkit._common import (
-    claude_quota_guard,
-    codex_reserve,
     env_values,
     file_lock,
     payg_budget,
@@ -175,10 +173,6 @@ MUTABLE_KEY_DEFAULTS = {
     "claude_payg_weekly_budget_usd": "0",
     "claude_payg_account": "",
     "codex_payg_account": "",
-    "claude_worker_quota_guard": "true",
-    "claude_worker_quota_margin_percent": "10",
-    "codex_worker_quota_guard": "true",
-    "codex_worker_quota_margin_percent": "",
     "codex_auto_reset": "false",
     "claude_subscription_permitted": "inherit",
     "claude_credits_permitted": "inherit",
@@ -187,8 +181,6 @@ MUTABLE_KEY_DEFAULTS = {
     "account_settings": "{}",
     "claude_code_mode": "true",
     "weekly_research_x_env": "",
-    "claude_usage_limit_wait": "five-hour",
-    "codex_usage_limit_wait": "five-hour",
     "repositories": "{}",
     "session_review_auto_start": "true",
     **WEEKLY_KEY_DEFAULTS,
@@ -235,17 +227,11 @@ ACCOUNT_SETTING_KEYS = {
     "claude": (
         "claude_subscription_permitted",
         "claude_credits_permitted",
-        "claude_worker_quota_guard",
-        "claude_worker_quota_margin_percent",
-        "claude_usage_limit_wait",
     ),
     "codex": (
         "codex_subscription_permitted",
         "codex_credits_permitted",
-        "codex_worker_quota_guard",
-        "codex_worker_quota_margin_percent",
         "codex_auto_reset",
-        "codex_usage_limit_wait",
     ),
 }
 ACCOUNT_SETTING_ENGINE = {key: engine for engine, keys in ACCOUNT_SETTING_KEYS.items() for key in keys}
@@ -475,9 +461,6 @@ SETTING_CHOICES = {
     "serve_installed": ("true", "false"),
     "dotfiles_mode": ("full", "minimal"),
     PROCESS_LOOP_SERVICE_SETTING: ("true", "false"),
-    "claude_usage_limit_wait": ("never", "five-hour", "always"),
-    "claude_worker_quota_guard": ("true", "false"),
-    "codex_worker_quota_guard": ("true", "false"),
     "codex_auto_reset": ("true", "false"),
     **{
         f"{engine}_{kind}_permitted": ("inherit", "true", "false")
@@ -485,7 +468,6 @@ SETTING_CHOICES = {
         for kind in ("subscription", "credits")
     },
     "claude_code_mode": ("true", "false"),
-    "codex_usage_limit_wait": ("never", "five-hour", "always"),
     "session_review_auto_start": ("true", "false"),
     **dict.fromkeys(sorted(WEEKLY_FLAG_KEYS), ("true", "false")),
 }
@@ -509,23 +491,9 @@ _SETTING_DESCRIPTIONS = {
     "codex_payg_account": (
         "Codexの従量課金のアカウント名。remote_hostsの端末と同じ名前にすると、その端末との使用額の合計を各端末の週次上限の最小値で判定する"
     ),
-    "claude_worker_quota_guard": (
-        "Claudeの週次枠が見込み使用率の閾値を超えるペースの時に、Claudeのサブスク接続による新規起動を止めるか"
-        "（工程別設定の他の候補と予算内の従量課金による起動は止めない）"
-    ),
-    "claude_worker_quota_margin_percent": (
-        "Claudeの週次枠の保護で、見込み使用率を100%から差し引く余裕幅（%。週の90%経過で0へ直線で減らす）"
-    ),
-    "codex_worker_quota_guard": (
-        "Codexの週次枠の使用率が取り置きの閾値に達した時に、Codexのサブスク接続による新規起動と新しいturnを止めるか"
-        "（工程別設定の他の候補と予算内の従量課金による起動は止めない）"
-    ),
-    "codex_worker_quota_margin_percent": (
-        "Codexの週次枠の取り置きで、使用率の閾値を100%から差し引く幅（%。週の90%経過で0へ直線で減らす）"
-    ),
     "codex_auto_reset": (
         "Codexの週次の利用上限に届いた時に、リセット権を1回使って委譲を続けるか"
-        "（trueの間は週次枠の取り置きで止めない。リセット権が無い時は利用上限の扱いに従う）"
+        "（trueの間は週次枠の取り置きで止めない。リセット権が無い時は期間配分の上限の方針に従う）"
     ),
     "claude_subscription_permitted": "Claudeのサブスクリプション枠で起動・再開するか（inheritは移行で引き継いだ許可）",
     "claude_credits_permitted": "ClaudeのAPIクレジットを使ってよいか（inheritは移行時に接続を設定済みだった場合だけ許可）",
@@ -533,10 +501,8 @@ _SETTING_DESCRIPTIONS = {
         "Codexのサブスクリプション（ChatGPTログイン）で起動・再開するか（inheritは移行で引き継いだ許可）"
     ),
     "codex_credits_permitted": "CodexのAPIクレジットを使ってよいか（inheritは移行時に接続を設定済みだった場合だけ許可）",
-    "account_settings": "アカウントごとの設定の表（Claudeの保護・待機、Codexの取り置き・自動リセット・待機）",
+    "account_settings": "アカウントごとの設定の表（支払い区分の利用許可、Codexの自動リセット）",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
-    "claude_usage_limit_wait": "Claudeの利用上限に達した場合に回復を待つ範囲",
-    "codex_usage_limit_wait": "Codexの利用上限に達した場合に回復を待つ範囲",
     "repositories": "処理対象リポジトリと編集可否・検証OS・系統の登録",
     "session_review_auto_start": "会話の終わりに振り返りの候補を自動で処理するか",
     **{
@@ -585,8 +551,6 @@ def setting_format(key: str) -> str:
     return {
         "repositories": "リポジトリIDと登録属性のJSONオブジェクト",
         "agents_concurrency": "上限の整数、論理CPU数への倍率（例: 1.5x）、またはoff",
-        "claude_worker_quota_margin_percent": "0以上100未満の数値（%）",
-        "codex_worker_quota_margin_percent": "空欄（プランごとの値）、または0以上100未満の数値（%）",
         "account_settings": "<engine>:<アカウント識別子>をキーとし、対象の設定キーと値を持つJSONオブジェクト",
         "progress_report_minutes": "0以上の整数（分）",
         "progress_report_argv": "空でない文字列を並べたJSON配列（空配列は未設定）",
@@ -674,10 +638,6 @@ def validate_mutable_setting(key: str, value: str, *, stored: bool = False) -> N
         payg_budget.parse_budget(value)
     elif key in PAYG_ACCOUNT_KEYS:
         payg_budget.parse_account(value)
-    elif key == "claude_worker_quota_margin_percent":
-        claude_quota_guard.parse_margin_percent(value)
-    elif key == "codex_worker_quota_margin_percent":
-        codex_reserve.parse_margin_percent(value)
     elif key == "account_settings":
         parse_account_settings(value, keep_unknown=stored)
     elif key in PROVIDER_KEYS:

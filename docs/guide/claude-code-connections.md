@@ -63,7 +63,7 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 
 - 実行中の切替: 委譲先は`subscription`の利用上限、`credits`の残高不足、`payg`の不受理で同じ会話のまま次の接続へ移る。
   ただし、待たない利用上限で拒否されたときに別モデル候補が1巡目（サブスクリプション等）で起動できるなら、`payg`へ移らず別モデルへの引き継ぎを案内する。
-  解除待機設定（`claude_usage_limit_wait`・`codex_usage_limit_wait`）の対象上限では移らずに待機する
+  期間配分の上限の方針が待つ範囲の上限（初回方針では5時間枠）では移らずに待機する（[利用枠とリセット設定](claude-code-models.md#利用枠とリセット設定)）
 - 設定変更後の引き継ぎ: 工程別モデル設定を変えた後に旧モデルの委譲先が利用上限で拒否された場合は、変更後設定での新しい会話への引き継ぎを案内する（[引き継ぎ起動の設計](../development/design-agents-runtime-handoff-resume.md)）
 - `credits`残高不足の扱い: 観測から1時間は、新しい委譲先で`credits`を優先順の最後へ回す
 - 継続会話の保持: 継続・再開する会話は原則として選んだ接続を使い続ける（認証削除や予算到達で外れた種別は先頭の使える接続へ移る）。
@@ -103,16 +103,15 @@ ANTHROPIC_API_KEY=YOUR_API_KEY
 
 ## 緊急時だけ従量課金を許可する
 
-通常は製品ごとの週次上限を`0`（または仕事環境の上限額）に保ち、緊急時だけ一時指定で上限と待機設定を緩める。
+通常は製品ごとの週次上限を`0`（または仕事環境の上限額）に保ち、緊急時だけ一時指定で上限を緩める。
 
 ```sh
 atk config temporary set claude_payg_weekly_budget_usd unlimited
 atk config temporary set codex_payg_weekly_budget_usd unlimited
-atk config temporary set claude_usage_limit_wait never
-atk config temporary set codex_usage_limit_wait never
 atk config temporary show
 ```
 
+上限で待つか従量課金へ移るかは期間配分の上限の方針が決める（以前の`claude_usage_limit_wait`・`codex_usage_limit_wait`の一時指定は廃止し、終了コード2で拒否する）。
 `atk config temporary clear`で解除すると通常設定へ戻る。
 設定変更だけで実行中CLIの接続は変わらず次の継続境界から適用され、モデルの一時指定だけでは従量課金やreset消費を許可しない。
 仕事の社内プロキシ実値や認証情報はリポジトリへ保存しない。

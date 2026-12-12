@@ -97,6 +97,24 @@ class ResetReview(_Record):
     window_ends: tuple[tuple[Identifier, pydantic.FiniteFloat], ...] = ()
 
 
+class LimitPolicy(_Record):
+    engine: Literal["claude", "codex"]
+    wait: Literal["never", "five-hour", "always"] = pydantic.Field(
+        description=(
+            "利用上限に達した時に回復を待つ範囲。neverは待たずに別の許可経路へ移るか失敗にし、"
+            "five-hourは5時間枠の上限だけ回復を待ち、alwaysは週次を含むすべての上限で回復を待つ。"
+        ),
+    )
+    reserve_percent: Annotated[int, pydantic.Field(ge=0, le=100)] | None = pydantic.Field(
+        default=None,
+        description=(
+            "ユーザーの手動利用のために、委譲のサブスクリプション利用で使い残す週枠の割合（%）。"
+            "週の経過に合わせて減らし、Claudeは見込み使用率、Codexは使用率が100から引いた値に届いたら委譲の新規起動を止める。"
+            "nullは取り置かず枯渇まで使う。Codexの自動リセットを許可したアカウントでは取り置かない。"
+        ),
+    )
+
+
 class Decision(_Record):
     reason: Identifier
     next_review_at: pydantic.FiniteFloat
@@ -105,6 +123,18 @@ class Decision(_Record):
     reset_review: ResetReview | None = None
     concurrency: pydantic.PositiveInt | None = None
     reserve_reason: Identifier | None = None
+    limits: tuple[LimitPolicy, ...] = pydantic.Field(
+        default=(),
+        description="製品ごとの上限での待機と週枠の取り置き。製品は1つにつき1件で、省略した製品は初回方針を使う。",
+    )
+
+    @pydantic.field_validator("limits")
+    @classmethod
+    def _validate_limits(cls, limits: tuple[LimitPolicy, ...]) -> tuple[LimitPolicy, ...]:
+        engines = [policy.engine for policy in limits]
+        if len(engines) != len(set(engines)):
+            raise ValueError("上限の方針は製品ごとに1件だけ指定する")
+        return limits
 
 
 class Revisions(_Record):

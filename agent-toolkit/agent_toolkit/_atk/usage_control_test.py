@@ -58,6 +58,12 @@ def test_migrate_only_once_with_temporary_budget_and_revocation(tmp_path: Path, 
     assert row.codex_auto_reset and row.account.subscription and not row.account.credits
     assert row.account.payg and row.account.payg.weekly_budget_usd == 0
     assert "fast" not in row.model_dump_json()
+    assert [
+        (limit["wait"], limit["reserve_percent"], limit["origin"]) for limit in usage_control.projection(snapshot)["limits"]
+    ] == [
+        ("five-hour", 10, "initial"),
+        ("five-hour", None, "initial"),
+    ]
     settings = json.loads(values["account_settings"])
     settings["codex:fixture"]["codex_subscription_permitted"] = "false"
     _write_config(tmp_path, values | {"execute_model": "codex:later/low", "account_settings": json.dumps(settings)})

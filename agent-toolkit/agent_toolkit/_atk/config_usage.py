@@ -48,8 +48,6 @@ def allowed_temporary_key(key: str) -> bool:
         "claude_payg_weekly_budget_usd",
         "codex_payg_weekly_budget_usd",
         "claude_code_mode",
-        "claude_usage_limit_wait",
-        "codex_usage_limit_wait",
     }
 
 
@@ -581,6 +579,16 @@ def _codex_reserve(metadata: dict[str, Any], *, configured: bool, auto_reset: bo
     }
 
 
+_WAIT_TEXT = {"never": "待たない", "five-hour": "5時間枠の上限だけ待つ", "always": "すべての上限で待つ"}
+
+
+def limit_policy_line(engine: str) -> str:
+    policy, origin = config_resolution.limit_policy_with_origin(engine)
+    reserve = "取り置かない" if policy.reserve_percent is None else f"週枠の{policy.reserve_percent}%"
+    source = "期間配分の判断" if origin == "decision" else "初回方針"
+    return f"{engine.capitalize()} 上限の方針: 上限での待機={_WAIT_TEXT[policy.wait]}、手動利用の取り置き={reserve}（{source}）"
+
+
 def _threshold_text(state: dict[str, Any]) -> str:
     text = f"{state['threshold']:g}%"
     configured = state.get("configured_threshold")
@@ -656,17 +664,15 @@ def dispatch(
         for engine in payg_budget.ENGINES
     ]
     codex_account = config_resolution.current_account("codex")
+    codex_policy = config_resolution.limit_policy("codex")
     reserve = _codex_reserve(
         metadata["codex"],
-        configured=resolve("codex_worker_quota_guard", account=codex_account) == "true",
+        configured=codex_policy.reserve_percent is not None,
         auto_reset=resolve("codex_auto_reset", account=codex_account) == "true",
-        margin_percent=resolve("codex_worker_quota_margin_percent", account=codex_account),
+        margin_percent=str(codex_policy.reserve_percent or 0),
     )
-    claude_account = config_resolution.current_account("claude")
-    claude_guard = claude_quota_guard.status(
-        enabled=resolve("claude_worker_quota_guard", account=claude_account) == "true",
-        threshold=claude_quota_guard.threshold_percent(resolve("claude_worker_quota_margin_percent", account=claude_account)),
-    )
+    claude_reserve = config_resolution.limit_policy("claude").reserve_percent
+    claude_guard = claude_quota_guard.status(enabled=claude_reserve is not None, threshold=100.0 - (claude_reserve or 0))
     if not args.json:
         print(MODEL_ORDER_POLICY)
         for engine in ("claude", "codex"):
@@ -692,6 +698,8 @@ def dispatch(
                 print(f"{label}: 禁止（0）")
             for line in payg_share_lines(budget):
                 print(f"  {line}")
+        for engine in config_resolution.INITIAL_LIMIT_POLICIES:
+            print(limit_policy_line(engine))
         count = metadata["codex"].get("reset_available_count")
         count_text = f"{count:g}回" if count is not None else "未取得"
         print(f"Codex リセット権 在庫: {count_text}")
@@ -705,8 +713,8 @@ def dispatch(
                 f"{'。現在停止中' if reserve['reached'] else ''}。{_OTHER_CANDIDATES}）"
                 if reserve["enabled"]
                 else "（codex_auto_resetがONのため無効として扱い、利用上限に届いた時にリセット権を使う）"
-                if reserve["auto_reset"]
-                else "（無効のため、閾値以上でも止めない）"
+                if reserve["auto_reset"] and codex_policy.reserve_percent is not None
+                else "（期間配分の方針が取り置かないため、閾値以上でも止めない）"
             )
         )
         print(
@@ -716,7 +724,7 @@ def dispatch(
                 f"（見込み{claude_guard['threshold']:g}%超ではClaudeのサブスク接続による新規起動を止める"
                 f"{'。現在停止中' if claude_guard['blocked'] else ''}。{_OTHER_CANDIDATES}）"
                 if claude_guard["enabled"]
-                else "（無効のため、閾値を超えても止めない）"
+                else "（期間配分の方針が取り置かないため、閾値を超えても止めない）"
             )
         )
         for failure in failures:

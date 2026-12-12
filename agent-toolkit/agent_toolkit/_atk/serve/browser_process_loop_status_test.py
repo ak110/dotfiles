@@ -12,6 +12,7 @@ from agent_toolkit._atk.loop import judgment
 from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._atk.serve.browser_process_loop_test import _SESSIONS, _app, _summary_value, _write_orchestrators
 from agent_toolkit._common import usage_forecast
+from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.serve_browser_records_support import _record_lanes
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_app,
@@ -63,12 +64,7 @@ async def test_status_updates_at_boundary_without_new_utterances(
         return {"observed_at": now, "resets_at": now + 7 * 86400}, usage_forecast.Forecast("sufficient", percent=99)
 
     monkeypatch.setattr(process_loop_status.claude_quota_guard, "observed", reading)
-    resolve = process_loop_status.config.resolve_for_current_account
-    monkeypatch.setattr(
-        process_loop_status.config,
-        "resolve_for_current_account",
-        lambda key: "true" if key == "claude_worker_quota_guard" else resolve(key),
-    )
+    limit_policies.use(monkeypatch, "claude", reserve_percent=10)
     monkeypatch.setattr(
         process_loop_status.config, "parse_unresolved_model_candidates", lambda _stage: [("claude", "sonnet", "medium")]
     )

@@ -74,8 +74,6 @@ async def test_codex_auto_reset_can_be_turned_on_without_reset_stock(
         await expect(codex.locator(".metric-recovery")).to_contain_text("0回")
     row = _row(codex, "codex_auto_reset")
     await expect(row).to_have_count(1)
-    guard = _row(codex, "codex_worker_quota_guard")
-    await expect(guard.locator("summary")).not_to_contain_text("無効扱い")
     await row.locator("summary").click()
     await row.get_by_label("codex_auto_reset", exact=True).select_option("true")
     await row.get_by_role("button", name="保存").click()
@@ -88,12 +86,6 @@ async def test_codex_auto_reset_can_be_turned_on_without_reset_stock(
     row = _row(codex, "codex_auto_reset")
     await expect(row.locator("summary .settings-current-values")).to_have_text("true")
     await expect(row.locator("summary")).not_to_contain_text("アカウント別の値")
-    for key in ("codex_worker_quota_guard", "codex_worker_quota_margin_percent"):
-        overridden = _row(codex, key)
-        await expect(overridden.locator("summary")).to_contain_text("自動リセットで無効扱い")
-        await overridden.locator("summary").click()
-        await expect(overridden).to_contain_text("利用上限に届いた時にリセット権を使います")
-        await overridden.locator("summary").click()
     await codex.locator(".account-settings").scroll_into_view_if_needed()
     await _shot(page, f"usage-codex-auto-reset-{width}")
     overflow = await codex.locator(".account-settings").evaluate(

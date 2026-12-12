@@ -459,7 +459,9 @@ async def test_settings_screen_has_no_rows_for_account_settings(
 ) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "config"))
-    config.save_mutable_settings({"account_settings": json.dumps({"claude:mail-a": {"claude_worker_quota_guard": "false"}})})
+    config.save_mutable_settings(
+        {"account_settings": json.dumps({"claude:mail-a": {"claude_subscription_permitted": "false"}})}
+    )
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.goto(screen_harness.base_url + "/settings")

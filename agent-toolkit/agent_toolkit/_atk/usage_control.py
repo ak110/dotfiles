@@ -188,7 +188,17 @@ def projection(snapshot: allocation.Snapshot | None = None) -> dict[str, Any]:
         "stage_candidates": [candidate.model_dump(mode="json", exclude={"account"}) for candidate in saved.decision.candidates]
         if saved
         else [],
+        "limits": [_limit_view(snapshot, engine) for engine in config_resolution.INITIAL_LIMIT_POLICIES],
     }
+
+
+def _limit_view(snapshot: allocation.Snapshot, engine: str) -> dict[str, Any]:
+    policy, origin = config_resolution.limit_policy_in(snapshot, engine)
+    view: dict[str, Any] = {**policy.model_dump(mode="json"), "origin": origin}
+    if engine == "codex":
+        reserving = policy.reserve_percent is not None
+        view["auto_reset_disables_reserve"] = reserving and config_resolution.codex_auto_reset_enabled()
+    return view
 
 
 def review_due() -> bool:
@@ -252,6 +262,7 @@ def review(action: str, source: Path | None) -> dict[str, Any]:
                 {
                     "submission_schema": Submission.model_json_schema(),
                     "next_action": "許可の内側で精度・手戻り・費用・締切と手動の需要を比べ、30分以内の次回時刻を指定し、"
+                    "製品ごとの上限での待機と手動利用のための週枠の取り置きをlimitsに決め、"
                     "claimとdecisionをJSONにしてatk config usage --allocation commit --decision-file <ファイル>で保存する",
                 }
                 if claim

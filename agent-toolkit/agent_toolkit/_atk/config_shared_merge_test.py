@@ -73,25 +73,25 @@ def _accounts(**rows: dict[str, str]) -> dict[str, str]:
     ("ours", "theirs", "expected", "kept"),
     [
         (
-            _accounts(claude_a={"claude_worker_quota_guard": "false"}),
-            _accounts(claude_a={"claude_worker_quota_guard": "true"}, claude_b={"claude_worker_quota_guard": "false"}),
-            _accounts(claude_a={"claude_worker_quota_guard": "false"}, claude_b={"claude_worker_quota_guard": "false"}),
+            _accounts(claude_a={"claude_subscription_permitted": "false"}),
+            _accounts(claude_a={"claude_subscription_permitted": "true"}, claude_b={"claude_subscription_permitted": "false"}),
+            _accounts(claude_a={"claude_subscription_permitted": "false"}, claude_b={"claude_subscription_permitted": "false"}),
             [],
         ),
         (
-            _accounts(claude_a={"claude_worker_quota_guard": "false"}),
-            _accounts(claude_a={"claude_worker_quota_guard": "true", "claude_worker_quota_margin_percent": "20"}),
-            _accounts(claude_a={"claude_worker_quota_guard": "false", "claude_worker_quota_margin_percent": "20"}),
+            _accounts(claude_a={"claude_subscription_permitted": "false"}),
+            _accounts(claude_a={"claude_subscription_permitted": "true", "claude_credits_permitted": "true"}),
+            _accounts(claude_a={"claude_subscription_permitted": "false", "claude_credits_permitted": "true"}),
             [],
         ),
         (
-            _accounts(claude_a={"claude_worker_quota_guard": "false", "claude_worker_quota_margin_percent": "5"}),
-            _accounts(claude_a={"claude_worker_quota_guard": "true", "claude_worker_quota_margin_percent": "20"}),
-            _accounts(claude_a={"claude_worker_quota_guard": "false", "claude_worker_quota_margin_percent": "5"}),
-            ["account_settings.claude:a.claude_worker_quota_margin_percent"],
+            _accounts(claude_a={"claude_subscription_permitted": "false", "claude_credits_permitted": "false"}),
+            _accounts(claude_a={"claude_subscription_permitted": "true", "claude_credits_permitted": "true"}),
+            _accounts(claude_a={"claude_subscription_permitted": "false", "claude_credits_permitted": "false"}),
+            ["account_settings.claude:a.claude_credits_permitted"],
         ),
         (
-            _accounts(claude_a={"claude_worker_quota_guard": "true"}),
+            _accounts(claude_a={"claude_subscription_permitted": "true"}),
             _accounts(),
             _accounts(),
             [],
@@ -101,7 +101,7 @@ def _accounts(**rows: dict[str, str]) -> dict[str, str]:
 )
 def test_merge_keeps_both_hosts_changes_to_different_account_settings(ours, theirs, expected, kept) -> None:
     """別のアカウントや別の設定キーへの変更は両方を残し、同じキーだけ共有先の値を採用する。  pyfltr: allow-comment"""
-    base = _accounts(claude_a={"claude_worker_quota_guard": "true"})
+    base = _accounts(claude_a={"claude_subscription_permitted": "true"})
     merged, kept_keys = config_shared_merge.merge(base, ours, theirs)
     assert json.loads(merged["account_settings"]) == json.loads(expected["account_settings"])
     assert kept_keys == kept
@@ -110,12 +110,12 @@ def test_merge_keeps_both_hosts_changes_to_different_account_settings(ours, thei
 @pytest.mark.parametrize("reverse", (False, True), ids=("ours-old-version", "ours-new-version"))
 def test_merge_keeps_both_hosts_rows_when_both_create_account_settings(reverse: bool) -> None:
     """基点に表が無く、両方の端末が表を初めて作った時も、表全体の競合にせず両方の行を残す。  pyfltr: allow-comment"""
-    old_version = _accounts(claude_a={"claude_worker_quota_guard": "false"})
+    old_version = _accounts(claude_a={"claude_subscription_permitted": "false"})
     new_version = {"account_settings": json.dumps({"claude:b": {"claude_future_guard": "true"}, "future:x": {"k": "1"}})}
     ours, theirs = (new_version, old_version) if reverse else (old_version, new_version)
     merged, kept_keys = config_shared_merge.merge({"orchestrate_model": "claude:opus"}, ours, theirs)
     assert json.loads(merged["account_settings"]) == {
-        "claude:a": {"claude_worker_quota_guard": "false"},
+        "claude:a": {"claude_subscription_permitted": "false"},
         "claude:b": {"claude_future_guard": "true"},
         "future:x": {"k": "1"},
     }
@@ -432,13 +432,13 @@ def test_shared_settings_write_waits_for_running_worker(clones, monkeypatch) -> 
 def test_account_setting_saved_from_a_stale_clone_keeps_other_hosts_values(clones) -> None:
     """別の端末の保存を取り込む前に保存しても、その端末が保存した値を古い表で戻さない。  pyfltr: allow-comment"""
     remote, notes, other = clones
-    _push_from_other(other, {"account_settings": json.dumps({"claude:key-b": {"claude_worker_quota_guard": "false"}})})
+    _push_from_other(other, {"account_settings": json.dumps({"claude:key-b": {"claude_subscription_permitted": "false"}})})
     assert "account_settings" not in json.loads((notes / "atk-config.json").read_text(encoding="utf-8"))
-    config_accounts.update_account_setting("claude:key-a", "claude_worker_quota_margin_percent", "20")
-    config_accounts.update_account_setting("claude:key-b", "claude_worker_quota_margin_percent", "30")
+    config_accounts.update_account_setting("claude:key-a", "claude_credits_permitted", "true")
+    config_accounts.update_account_setting("claude:key-b", "claude_credits_permitted", "false")
     assert json.loads(_shared(remote)["account_settings"]) == {
-        "claude:key-a": {"claude_worker_quota_margin_percent": "20"},
-        "claude:key-b": {"claude_worker_quota_guard": "false", "claude_worker_quota_margin_percent": "30"},
+        "claude:key-a": {"claude_credits_permitted": "true"},
+        "claude:key-b": {"claude_subscription_permitted": "false", "claude_credits_permitted": "false"},
     }
 
 

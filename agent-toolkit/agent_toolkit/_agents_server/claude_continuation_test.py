@@ -41,6 +41,7 @@ from agent_toolkit._agents_server.service_resources import ResourceBroker
 from agent_toolkit._atk import config as _atk_config
 from agent_toolkit._common import session_registry, task_documents
 from agent_toolkit._common.next_action import ActionableError
+from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.agents_server_claude_support import _finished_failed_claude_session
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
@@ -475,7 +476,7 @@ async def test_claude_reply_drains_old_events_before_new_query(
 async def test_usage_limit_idle_keeps_shared_stream_result_pending(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_USAGE_LIMIT_WAIT", "always")
+    limit_policies.use(monkeypatch, "claude", wait="always")
     idle = SystemMessage("claude-limited-queue")
     idle.subtype = "session_state_changed"
     idle.data = {"state": "idle"}

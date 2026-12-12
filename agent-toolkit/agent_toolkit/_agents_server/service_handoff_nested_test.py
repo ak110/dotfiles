@@ -28,6 +28,7 @@ from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.service_context import Conversation
 from agent_toolkit._agents_server.service_publication_test import _coordinator
 from agent_toolkit._common import connection_limit, delegated_session, runtime_environment, session_registry
+from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
 
 
@@ -188,7 +189,7 @@ async def test_public_service_preserves_scoped_launches_across_nested_conversati
 
     monkeypatch.setattr(codex_weekly_reserve, "current", no_probe)
     monkeypatch.setattr(launch_requests, "check_plugin_commands", no_probe)
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", "false")
+    limit_policies.use(monkeypatch, "claude", reserve_percent=None)
     target = {
         "generation": "current",
         "epoch": 1,
