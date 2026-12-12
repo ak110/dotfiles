@@ -61,6 +61,10 @@ atk config set chores_model opencode:local/Qwen/Qwen3.8-27B@thinking,claude:sonn
   見つからなければ次の候補へ進む（改変しない`agy`のsubagent・headless利用は[Antigravityの追加規約](https://antigravity.google/terms)の6条が認めていることを2026年12月1日に確認）
 - OpenCodeを使う前提: 導入とprovider定義は[OpenCodeの委譲先](dotfiles-settings.md#opencodeの委譲先)を参照
 
+現在の`atk`が管理するAPI接続には、Google Cloudの付与クレジットだけを使うものはない。
+付与分だけを使う目的でGemini APIキーを登録したり、入金したりする必要はない。
+すでに利用を許可している`agy`のサブスクリプション接続は、そのまま使える。
+
 ### エンジン順の一括切替
 
 `atk config engine-order <名前>`は、`write_model`を除く6工程について、agy・Codex・Claudeの優先順を一括で切り替える。
