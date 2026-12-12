@@ -9,14 +9,14 @@
 
 | エンジン | 止める条件 | 止める範囲 | 判定の実装 |
 | --- | --- | --- | --- |
-| Claude | `claude_worker_quota_guard`（アカウントごとの設定、既定`true`）が有効で、週次枠のリセット時点の見込み使用率が閾値を超える、または上限到達済み。閾値は100から`claude_worker_quota_margin_percent`（アカウントごとの設定、初期値`10`、0以上100未満）を引いた値で、初期値では90%である。入切と余裕幅は共有設定`account_settings`のアカウントの行だけから引き、行に値がなければ初期値を使う。5時間枠では止めない。欠落か5分より古い観測があれば、判定前に下の「起動の判定での観測の取り直し」で1回取り直す。期限切れの観測では止めない | サブスクリプションを使う新規の委譲（従量課金2巡目は対象外）。`start`の`claude_quota_override`で1回だけ続行できる | `_common/claude_quota_guard.py`と`_agents_server/manager_start.py`の`check_claude_quota` |
-| Codex | `codex_auto_reset`（アカウントごとの設定、既定`false`）が無効で、`codex_worker_quota_guard`（アカウントごとの設定、既定`true`）が有効、かつ週次の使用率が閾値以上。閾値は`codex_worker_quota_margin_percent`（アカウントごとの設定、初期値は空欄）が空欄なら契約プランの値、数値なら100からその値を引いた値である。入切と幅は共有設定`account_settings`のアカウントの行だけから引き、行に値がなければ初期値を使う。`codex_auto_reset`が有効なアカウントでは取り置きを無効扱いとし、週次の利用上限に届いたときにリセット権を1回使う | サブスクリプションを使う新規の委譲と、既存の会話の新しいturn（従量課金2巡目は対象外）。実行中のturnは止めない | `_common/codex_reserve.py`と`_agents_server/codex_weekly_reserve.py` |
+| Claude | 週次枠の見込み使用率が取り置き後の閾値を超えた場合。初回は週枠の10%を残し、期末に向けて余裕を減らす。5時間枠は対象外 | サブスクリプションでの新規委譲 | `_common/claude_quota_guard.py`と`manager_start.check_claude_quota` |
+| Codex | 期間配分が取り置きを選び、週次の使用率が閾値以上で自動リセットが無効の場合。初回は取り置かない | サブスクリプションでの新規委譲と次のturn | `_common/codex_reserve.py`と`_agents_server/codex_weekly_reserve.py` |
 
 Codexでは取り置きの有効・無効によらず、サブスクリプションで起動する新規の委譲（取り置きと同じ対象）の前に観測の上限到達も判定する（`codex_reserve.limit_reached`と`codex_weekly_reserve.reached_limit`）。
 今のアカウントのCodex全体の窓（週次に限らず、モデル別の枠を除く）のどれかが上限に達し、リセットが未来で、次のどちらにも当たらないときは、Codexの候補を利用枠の理由で外す。
 起動直後に`usageLimitExceeded`で失敗する空の会話を作らないためである。
 
-- `codex_usage_limit_wait`が上限の種類（週次を含めば`seven_day`、5時間の窓だけなら`five_hour`）を待つ。
+- 期間配分のCodexの待機方針が、対象の上限（週次を含めば`seven_day`、5時間枠だけなら`five_hour`）を待つ。
   従来どおり起動し、解除を待って自動で再開する
 - リセット権で回復できる（`codex_auto_reset`が有効、上限が週次の窓だけ、リセット権の在庫が0でない）
 
@@ -26,13 +26,9 @@ Codexでは取り置きの有効・無効によらず、サブスクリプショ
 
 Claudeの週次枠は、窓の開始からの平均で予測する。
 5時間枠は保護の対象にしない。
-上限に達した後は`claude_usage_limit_wait`（既定`five-hour`）で委譲先が解除まで待つ。
+Claudeの週次・5時間の拒否では、同じClaudeの許可済みの別接続がなければ解除を待つ。
 
-Codexの閾値は、ユーザーがチャットに使う分としてpromaxの週次枠の5%に相当する量を残す式から決める（promaxで95%、Pro 200で87.5%、Pro 100で75%）。
-`_`区切り末尾が`promax`・`pro`・`prolite`の法人向けプラン名（`self_serve_business_prolite`など）も、対応する個人プランと同じ閾値で扱う。
-Plus以下と表にないプランは式では0%以下になり、委譲を全く使えなくなるため、週次枠の半分を残す50%を下限とする。
-プランは`account/rateLimits`の観測の`planType`から決め、設定項目は設けない（2026-12-01にユーザーが決めた方針）。
-倍率の出所と取得日は`codex_reserve.py`の冒頭にある。
+Codexの取り置きの幅は期間配分の`limits`から読む。
 
 使用率は記録済みの観測を使い、5分より古いか無い時は起動・継続の前に`account/rateLimits`を取り直す。
 取り置きの判定は、取り直しに失敗した時は直近の観測で判定し、観測が無い時だけ起動を許す。
@@ -53,7 +49,7 @@ Codexはイベントループ版の`refresh_for_launch_async`を使う。
 
 | 判定 | 判定を行わない場合（`return`で抜ける箇所） |
 | --- | --- |
-| Claudeの週次枠の保護（`manager_start.check_claude_quota`） | 従量課金だけで起動する2巡目、`start`の`claude_quota_override`の指定、`claude_worker_quota_guard`が`true`でない、使う接続がサブスクリプションでない（接続の上限による切替先がサブスクリプション以外、または接続の候補の先頭がサブスクリプションでない） |
+| Claudeの週次枠の保護（`manager_start.check_claude_quota`） | 従量のみ、`claude_quota_override`の指定、取り置きなし、または使う接続がサブスクリプション以外 |
 | Codexの取り置きと上限到達（`codex_weekly_reserve.check_start`） | 従量課金だけで起動する2巡目、接続の上限による切替先がCodexのサブスクリプション以外、接続の順の先頭がサブスクリプションでない |
 | agyの残量0%（`manager_start.check_antigravity_quota`） | 起動するモデルが分からない |
 
@@ -100,10 +96,11 @@ Codexはイベントループ版の`refresh_for_launch_async`を使う。
 
 ## Codexのリセット権の自動消費
 
-Codexのアカウント別設定`codex_auto_reset`（`true`/`false`、初期値`false`）がONのアカウントでは、週次枠の取り置き（`codex_worker_quota_guard`による閾値での停止）を無効として扱い、委譲は週次の利用上限まで続ける。
-上限に届いたときにリセット権があれば1回使って続け、なければ従来と同じ利用上限の扱い（`codex_usage_limit_wait`に従い待つか、理由と次回リセット時刻を返して止まる）とする。
-OFFのアカウントの取り置きは従来どおりである。
-利用枠画面の「アカウントの設定」ではリセット権の在庫が0・未取得でも行が出てONを保存でき、ONのアカウントでは取り置きの2行の現在値を「自動リセットで無効扱い」と示し、開くと保存値と理由を示す。
+アカウント別の`codex_auto_reset`（初期値`false`）が有効なら取り置きでは止めず、週次の利用上限まで続ける。
+権利の対象と在庫を照合して行使し、実際に回復したときだけ続ける。
+行使できないときは期間配分の待機方針に従う。
+無効な場合は期間配分で選んだ取り置きを使う。
+在庫が0・未取得でも自動リセットの許可は保存できる。
 `atk config usage`も無効扱いと理由を表示し、JSONの`codex_weekly_reserve`に`auto_reset`を含める。
 
 消費を試みる時点は次の3つである。

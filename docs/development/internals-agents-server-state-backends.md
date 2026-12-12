@@ -148,11 +148,13 @@ Claudeが報告した直近の利用可能枠（`usage_limit`）は、Claudeバ�
 MCPサーバーの常駐監視処理が予定時刻に該当セッションへ継続リクエストを送信し、正常なモデル出力が得られた時点で利用制限の記録と`api_error`を削除する。
 保留中の結果は`auto_resume_deadline`や保持期限の適用対象から除外される。
 状態ファイル、`show`、`list`、ならびに各種CLIに対しては、`limit_type`と`resets_at`を`api_error`の公開項目として反映する。
-利用上限の解除を待機するかどうかの判定は`_atk/usage_limit_policy.py`の`should_wait`が行い、エンジンごとの設定である`claude_usage_limit_wait`と`codex_usage_limit_wait`を参照する。
-既定値の`five-hour`は5時間枠のみ待機し、`always`は週次枠なども待機対象とし、`never`は待機しない。
+Claudeの週次・5時間の拒否では同じClaudeの別接続を優先し、なければ待つ。
+Codexは`_atk/usage_limit_policy.py`の`should_wait`が期間配分の`limits`を参照する。
+初回は5時間枠だけを待つ。
 Claudeからの途中通知についても待機や代替接続への切り替えを評価し、利用枠情報が通知内に含まれていない場合に限り、同一会話・同一起動後の元ログと突き合わせる。
 一般的な429や529の一時的エラー記録は、その後の正常なassistant応答によって解除される。
-委譲先の接続候補順は固定順（`credits`→`subscription`→予算内の`payg`）、オーケストレーターは固定順（`subscription`→予算内の`payg`。週次枠90%以上のひっ迫時は予算内の`payg`が先頭）のうち認証のある種別とする。
+委譲先は許可した接続を期間配分に従って試す。
+工程の第一候補が従量課金なら、予算内であれば他の枠より先に試せる。
 `claude` CLIで起動するprocess-loopのオーケストレーターは`credits`を除く。
 `claude_credits_env`・`claude_payg_env`のどちらも設定しない場合は`inherit`を維持する。
 候補順に後続の接続手段が残っている場合は、利用上限への到達またはAPIクレジット不足を検知したタイミングで処理結果を保留し、常駐監視処理が`claude_api_resume_pending`を検知して同一セッションを後続の接続手段で再開する。
