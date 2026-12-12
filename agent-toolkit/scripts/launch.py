@@ -11,7 +11,7 @@
 #     "platformdirs>=4.0",
 #     "psutil>=6",
 #     "pydantic>=2",
-#     "pyfltr>=3.34.3",
+#     "pyfltr2>=3.37.0",
 #     "pygments",
 #     "pytilpack2[quart]>=1.56.2",
 #     "pywebpush>=2.5.0",
@@ -24,9 +24,7 @@
 # [tool.uv]
 # # サプライチェーン攻撃対策: 公開直後の新バージョンは1日待ってから取り込む
 # exclude-newer = "1 day"
-# exclude-newer-package = { pyfltr = false, pytilpack2 = false }
-# # pyfltrをGitHubのタグから取得する理由と戻す契機は、リポジトリ直下のpyproject.tomlの注記を参照する。
-# sources = { pyfltr = { git = "https://github.com/ak110/pyfltr", tag = "v3.36.1" } }
+# exclude-newer-package = { pyfltr2 = false, pytilpack2 = false }
 # ///
 """標準ライブラリだけで起動し、配布root外の依存環境から指定スクリプトを実行する。
 

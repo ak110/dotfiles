@@ -567,3 +567,19 @@ def test_mouse_reporting_resets_only_on_terminal_prompts(tmp_path: pathlib.Path)
                 assert output.count(reset) == 2
                 output = output.replace(reset, b"")
             assert b"\033[?" not in output
+
+
+def test_bashrc_clears_only_the_previous_shared_mypy_cache(tmp_path: pathlib.Path) -> None:
+    custom = str(tmp_path / "my cache")
+    for value, expected in ((None, "unset"), (str(tmp_path / ".cache/mypy"), "unset"), (custom, custom)):
+        env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}
+        if value is not None:
+            env["MYPY_CACHE_DIR"] = value
+        result = subprocess.run(
+            ["/bin/bash", "--norc", "-c", '. "$1"; printf %s "${MYPY_CACHE_DIR-unset}"', "bash", str(BASHRC)],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=True,
+        )
+        assert result.stdout == expected

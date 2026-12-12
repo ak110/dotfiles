@@ -7,7 +7,7 @@ exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for 
 exclude-newer-span = "P1D"
 
 [options.exclude-newer-package]
-pyfltr = false
+pyfltr2 = false
 pytilpack2 = false
 
 [manifest]
@@ -22,7 +22,7 @@ requirements = [
     { name = "platformdirs", specifier = ">=4.0" },
     { name = "psutil", specifier = ">=6" },
     { name = "pydantic", specifier = ">=2" },
-    { name = "pyfltr", git = "https://github.com/ak110/pyfltr?tag=v3.36.1" },
+    { name = "pyfltr2", specifier = ">=3.37.0" },
     { name = "pygments" },
     { name = "pytilpack2", extras = ["quart"], specifier = ">=1.56.2" },
     { name = "pywebpush", specifier = ">=2.5.0" },
@@ -1307,9 +1307,9 @@ wheels = [
 ]
 
 [[package]]
-name = "pyfltr"
-version = "3.36.1"
-source = { git = "https://github.com/ak110/pyfltr?tag=v3.36.1#52378a473911f05296ab2387280e56b033190298" }
+name = "pyfltr2"
+version = "3.37.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
     { name = "arid" },
@@ -1340,6 +1340,10 @@ dependencies = [
     { name = "typos" },
     { name = "uv-sort" },
     { name = "yamllint" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/67/d5/880f78d0a6a8fdde1dc8e4c3c02e61274e9d6572533b8bfeda2ba5c64be3/pyfltr2-3.37.0.tar.gz", hash = "sha256:38c89444b608e6ff31ff76c8bd1c294fcc5d8f8189adcbd6ff8a3c116f3bf17c", size = 1085938, upload-time = "2026-12-10T17:49:44.364Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b0/29/da0ea83c6f805c2dccded38dbbcebfd31ef772e9216d7c54744f5b12af9e/pyfltr2-3.37.0-py3-none-any.whl", hash = "sha256:033573ac90a3d7feea1452dc9d963cdf741ff4df429d3e968336750c7ddb746f", size = 381393, upload-time = "2026-12-10T17:49:42.864Z" },
 ]
 
 [[package]]
