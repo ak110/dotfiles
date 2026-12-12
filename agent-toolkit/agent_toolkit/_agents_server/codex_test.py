@@ -637,19 +637,21 @@ async def test_transport_checks_generation_after_waiting_for_write_lock(tmp_path
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("subscription", "provider", "tier", "source"),
+    ("subscription", "provider", "tier", "source", "with_payg"),
     [
-        (True, "openai", "priority", "allocation"),
-        (False, "payg-fixture", "default", "allocation"),
-        (False, "unknown", "default", "current"),
+        (True, "openai", "priority", "allocation", True),
+        (False, "payg-fixture", "default", "allocation", True),
+        (False, "unknown", "default", "current", True),
+        (False, "unknown", "default", "current", False),
     ],
 )
 async def test_allocated_speed_applies_only_to_the_decided_connection(
-    monkeypatch: pytest.MonkeyPatch, subscription: bool, provider: str, tier: str, source: str
+    monkeypatch: pytest.MonkeyPatch, subscription: bool, provider: str, tier: str, source: str, with_payg: bool
 ) -> None:
+    pairs = ((usage_permissions.Payment.SUBSCRIPTION, True), (usage_permissions.Payment.PAYG, False))
     candidates = tuple(
         usage_allocation.Candidate(stage="execute", engine="codex", model="sol", payment=payment, fast=fast)
-        for payment, fast in ((usage_permissions.Payment.SUBSCRIPTION, True), (usage_permissions.Payment.PAYG, False))
+        for payment, fast in (pairs if with_payg else pairs[:1])
     )
     decision = usage_allocation.Decision(reason="fixture", next_review_at=1.0, candidates=candidates)
     saved = usage_allocation.SavedDecision(

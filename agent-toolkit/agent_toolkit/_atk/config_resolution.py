@@ -268,9 +268,9 @@ def allocated_stage_candidates(stage: str) -> str | None:
 def allocated_codex_fast(stage: str | None, model: str | None, payment: str | None = None) -> bool | None:
     """保存済みの配分判断が工程・Codexモデル・支払い区分の速度を決めていれば返し、なければ`None`を返す。  pyfltr: allow-comment
 
-    支払い区分が分からない時は、同じ工程・モデルの候補の速度が全て同じ場合だけ使い、別の接続の判断を転用しない。
+    支払い区分が分からない時は、別の接続の判断を転用しないため`None`を返し、初回判断に任せる。
     """
-    if stage is None or model is None:
+    if stage is None or model is None or payment is None:
         return None
     snapshot = _allocation_snapshot()
     saved = snapshot.last_decision if snapshot else None
@@ -282,11 +282,9 @@ def allocated_codex_fast(stage: str | None, model: str | None, payment: str | No
         if candidate.stage == stage
         and candidate.engine == "codex"
         and codex_models.same_model(candidate.model, model)
-        and (payment is None or candidate.payment.value == payment)
+        and candidate.payment.value == payment
     ]
-    if not matched or (payment is None and len(set(matched)) > 1):
-        return None
-    return matched[0]
+    return matched[0] if matched else None
 
 
 def connection_order(
