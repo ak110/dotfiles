@@ -175,3 +175,19 @@ def test_markdown_change_marks_index_before_debounced_publish(tmp_path: pathlib.
     current.on_created(watchdog.events.DirCreatedEvent(str(tmp_path / "2026" / "11")))
 
     assert calls == ["changed"]
+
+
+@pytest.mark.asyncio
+async def test_lost_events_invalidate_index_before_publish_and_stop_with_watcher(tmp_path: pathlib.Path) -> None:
+    current = state.ServeState(tmp_path, debounce_seconds=0)
+    current._loop = asyncio.get_running_loop()
+    calls: list[str] = []
+    current.change_listener = lambda: calls.append("index")
+    current.publish_listener = calls.append
+    lost = watchdog.events.EventsLostEvent(str(tmp_path), is_directory=True)
+    current.dispatch(lost)
+    await asyncio.sleep(0)
+    current.stop()
+    current.dispatch(lost)
+    await asyncio.sleep(0)
+    assert calls == ["index", "changed"]

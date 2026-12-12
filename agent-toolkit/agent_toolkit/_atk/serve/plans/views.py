@@ -528,6 +528,7 @@ async def start_local_watchers_async(context: PlansContext) -> None:
 
 
 async def stop_local_watchers_async(context: PlansContext) -> None:
+    context.state.loop = None
     observer = context.state.local_observer
     if observer is None:
         return
@@ -554,6 +555,7 @@ def _stop_local_observer(observer: watchdog.observers.api.BaseObserver) -> None:
 
 
 def stop_local_watchers(context: PlansContext) -> None:
+    context.state.loop = None
     observer = context.state.local_observer
     if observer is None:
         return

@@ -58,8 +58,15 @@ class PlansEventHandler(watchdog.events.FileSystemEventHandler):
                 return
         elif not _viewer_files.is_target_path(src, self.root, self.source_id):
             return
+        self._schedule_change()
+
+    @typing.override
+    def on_events_lost(self, event: watchdog.events.EventsLostEvent) -> None:
+        self._schedule_change()
+
+    def _schedule_change(self) -> None:
         loop = self.state.loop
-        if loop is None:
+        if loop is None or self.state.stop_requested.is_set():
             return
         asyncio.run_coroutine_threadsafe(schedule_broadcast(self.state), loop)
 

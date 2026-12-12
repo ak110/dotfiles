@@ -139,6 +139,8 @@ async def schedule_broadcast(state: BroadcastState) -> None:
     待機中の追加イベントを無視するため、時間窓内のイベントは1回の配信にまとまる。
     """
     async with state.lock:
+        if state.loop is None or state.stop_requested.is_set():
+            return
         if state.debounce_task is not None and not state.debounce_task.done():
             return
         state.debounce_task = asyncio.create_task(_debounced_deliver(state))
@@ -146,7 +148,8 @@ async def schedule_broadcast(state: BroadcastState) -> None:
 
 async def _debounced_deliver(state: BroadcastState) -> None:
     await asyncio.sleep(state.debounce_sec)
-    await deliver_refresh(state)
+    if state.loop is not None and not state.stop_requested.is_set():
+        await deliver_refresh(state)
 
 
 async def deliver_refresh(state: BroadcastState) -> None:

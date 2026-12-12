@@ -1,11 +1,13 @@
 # pylint: disable=protected-access
 
+import asyncio
 import json
 import os
 import pathlib
 import threading
 
 import pytest
+import watchdog.events
 
 from agent_toolkit._atk.serve import plans
 from agent_toolkit._atk.serve import remote as _atk_serve_remote
@@ -151,3 +153,22 @@ def test_local_scans_stop_on_shutdown_request(tmp_path: pathlib.Path) -> None:
         plans_local_scan.search_files(root, "検索語", stop=stop)
     with pytest.raises(_atk_serve_remote.ServeStopping):
         plans_local_scan.scan_files(root, "local-host", stop=stop)
+
+
+@pytest.mark.asyncio
+async def test_lost_plan_events_refresh_subscribers_until_shutdown(tmp_path: pathlib.Path) -> None:
+    state = plans_roots.BroadcastState(loop=asyncio.get_running_loop(), debounce_sec=0)
+    handler = plans_local_scan.PlansEventHandler(tmp_path, state)
+    queue = await plans_roots.subscribe(state)
+    lost = watchdog.events.EventsLostEvent(str(tmp_path), is_directory=True)
+    handler.dispatch(lost)
+    handler.dispatch(lost)
+    assert json.loads(await asyncio.wait_for(queue.get(), 2)) == {"type": "refresh"}
+    task = state.debounce_task
+    assert task is not None
+    await task
+    state.stop_requested.set()
+    handler.dispatch(lost)
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    assert state.debounce_task is task and queue.empty()
