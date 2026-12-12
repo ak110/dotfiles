@@ -35,7 +35,7 @@ writes_worktree: false
 
 ## 出力
 
-`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」に従う。
+役割固有の結果は次の形式のみを返し、共通返却契約で求める行は同契約に従って返す（`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」）。
 
 ```text
 状態: completed
