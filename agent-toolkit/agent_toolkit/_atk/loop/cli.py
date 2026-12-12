@@ -11,6 +11,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import subprocess
 import time
 from typing import Any
@@ -31,7 +32,7 @@ from agent_toolkit._atk.loop import (
     snapshot,
     state_file,
 )
-from agent_toolkit._atk.wi import lease
+from agent_toolkit._atk.wi import formatters, lease
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import delegated_session, display_time
 from agent_toolkit._common import private_notes as notes_location
@@ -676,10 +677,19 @@ def cmd_judgment(args: argparse.Namespace) -> int:
         checked = datetime.datetime.fromisoformat(args.checked_at)
         if checked.tzinfo is None or not 0 < checked.timestamp() <= time.time():
             raise ValueError("点検時刻は時差付きで現在までの時刻を指定する")
-        report_history.record(
-            runner.root(), _own_session(), int(checked.timestamp()), args.file.read_text(encoding="utf-8").strip()
-        )
+        text = args.file.read_text(encoding="utf-8").strip()
+        report_history.record(runner.root(), _own_session(), int(checked.timestamp()), text)
         outcome.report_success("process-loop画面の点検報告を記録した")
+        headings = ["次のリリース", "前回の報告から使えるようになったもの", "進行中の変更"]
+        lines = [line for line, outside in formatters.markdown_body_lines(text) if outside]
+        if [line[3:].strip() for line in lines if line.startswith("## ")] != headings:
+            outcome.report_warning(
+                "点検報告の見出しが書式と異なる", next_action="次の点検では## に続けて" + "、".join(headings) + "の順に書く"
+            )
+        if re.search(r"(?<![0-9])\d{8}-\d{6}-\d{3,}(?![0-9]|\.md)", text):
+            outcome.report_warning(
+                "点検報告に拡張子のないWI名がある", next_action="次の点検ではWI名を.mdまで書き、表題を添える"
+            )
         return 0
     if args.file is not None or args.checked_at is not None:
         raise ValueError("--fileと--checked-atはreportだけに使う")
