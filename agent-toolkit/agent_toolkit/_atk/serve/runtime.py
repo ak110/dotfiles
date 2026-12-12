@@ -157,6 +157,42 @@ def _fixed_http1_body_length(scope: dict[str, typing.Any], response: dict[str, t
     return int(length) if length.isdigit() else None
 
 
+async def _send_shutdown(send: typing.Any) -> None:
+    await send(
+        {
+            "type": "http.response.start",
+            "status": 503,
+            "headers": [(b"content-type", b"application/json; charset=utf-8")],
+        }
+    )
+    await send({"type": "http.response.body", "body": _SHUTDOWN_RESPONSE_BODY, "more_body": False})
+
+
+def respond_before_encryption(inner: typing.Any, shutdown: asyncio.Event) -> typing.Any:
+    """停止時のキャンセルを、復号した要求の応答として返す。受信途中の停止は外側で扱う。  pyfltr: allow-comment"""
+
+    async def respond(scope: dict[str, typing.Any], receive: typing.Any, send: typing.Any) -> None:
+        if scope.get("type") != "http":
+            await inner(scope, receive, send)
+            return
+        started = False
+
+        async def track(message: dict[str, typing.Any]) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await inner(scope, receive, track)
+        except asyncio.CancelledError:
+            if started or not shutdown.is_set():
+                raise
+            await _send_shutdown(send)
+
+    return respond
+
+
 class ShutdownAwareAsgi:
     """停止要求が先なら処理中のHTTPリクエストを打ち切り、応答を完了する。  pyfltr: allow-comment
 
@@ -208,14 +244,7 @@ class ShutdownAwareAsgi:
         if completed:
             return
         if not started:
-            await send(
-                {
-                    "type": "http.response.start",
-                    "status": 503,
-                    "headers": [(b"content-type", b"application/json; charset=utf-8")],
-                }
-            )
-            await send({"type": "http.response.body", "body": _SHUTDOWN_RESPONSE_BODY, "more_body": False})
+            await _send_shutdown(send)
             return
         if remaining is not None and remaining > 0:
             # pyfltr: allow-comment 正常終端を送るとh11が本文長不足を検出する。Hypercornに接続を閉じさせる。

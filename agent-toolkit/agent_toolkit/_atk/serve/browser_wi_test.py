@@ -55,6 +55,11 @@ async def test_post_approval_fixed_choices_show_saved_state(
     browser_harness: _BrowserHarness, choice: str, addition: str, saved_state: str
 ) -> None:
     harness = browser_harness
+    await harness.page.set_viewport_size({"width": 360 if addition else 1280, "height": 820})
+    await harness.page.add_init_script("""window.resizeErrors = [];
+      window.addEventListener('error', event => {
+        if (event.message.includes('ResizeObserver')) window.resizeErrors.push(event.message);
+      });""")
     filename = "post-approval.md"
     (_entry_path(harness.root, filename)).write_text(
         "---\ntype: uwi\nstate: inbox\ntarget_repo: example/repo\nquestion_type: post-approval\n---\n\n"
@@ -82,6 +87,18 @@ async def test_post_approval_fixed_choices_show_saved_state(
     saved = (_entry_path(harness.root, filename)).read_text(encoding="utf-8")
     assert "<!-- ユーザーはこの行以降に回答を追記する -->" in saved
     assert choice + addition in saved
+    last = page.locator("#entry-list .entry-select").last
+    await last.scroll_into_view_if_needed()
+    await page.locator("#screen-wi .wi-screen-scroll").evaluate("e => { e.scrollTop = e.scrollHeight; }")
+    await playwright.async_api.expect(last).to_be_in_viewport()
+    assert await last.evaluate("""e => {
+      const rect = e.getBoundingClientRect();
+      return e.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    }""")
+    await page.locator("#operation-notice-close-button").click()
+    await playwright.async_api.expect(page.locator("#operation-notice")).to_be_hidden()
+    await page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))")
+    assert await page.evaluate("window.resizeErrors") == []
     if saved_state == "inbox":
         await page.locator(f'.entry-select[data-key="{filename}"]').click()
         answered = detail.locator('.metadata-item:has(dt:text-is("answered")) > dd')
