@@ -7,7 +7,7 @@ import tomllib
 from collections.abc import Mapping
 from typing import Any
 
-from agent_toolkit._atk import config
+from agent_toolkit._atk import config, config_resolution
 from agent_toolkit._common import host_homes, process_tree
 
 SUBSCRIPTION_PROVIDER = "openai"
@@ -60,6 +60,8 @@ def provider_entries(role: str, *, payg_mode: str | None = None) -> tuple[tuple[
 
 
 def configured_provider(kind: str) -> str:
+    if kind in {"subscription", "credits", "payg"} and kind not in config_resolution.allocation_kinds("codex"):
+        raise ValueError(config_resolution.ALLOCATION_DENIAL)
     if kind == "subscription":
         return SUBSCRIPTION_PROVIDER
     if kind == "payg":
@@ -96,7 +98,7 @@ def provider_kind(provider: str | None, *, subscription_provider: str | None) ->
 
 
 def outside_order(provider: str | None, role: str, *, subscription_provider: str | None) -> bool:
-    if provider is None or not managed():
+    if not managed():
         return False
     kind = provider_kind(provider, subscription_provider=subscription_provider)
     return kind is None or kind not in config.connection_order("codex", role)

@@ -362,6 +362,18 @@ def run_locked(
             run_skill_isolation.validate_queue(notes)
             if record is not None and _run_state.load(run_id).isolated_private_notes != notes:
                 raise ValueError("再開するrun-skillの隔離先が保存した指定と一致しない")
+        try:
+            if orchestrator == "claude" and connection is not None:
+                connection = _connection.apply_current_settings(connection, role="orchestrate", env=env, cli=True)
+            elif orchestrator == "codex" and codex_connection.outside_order(
+                provider, "orchestrate", subscription_provider=codex_connection.subscription_provider_for(provider)
+            ):
+                raise ValueError(config_resolution.ALLOCATION_DENIAL)
+        except ValueError as error:
+            args.batch_failure = f"connection-{orchestrator}: {error}"
+            log_line(log, f"終了状態: {orchestrator}の接続を使えないため起動しなかった（{error}）")
+            _outcome.report_failure(str(error), next_action="利用枠画面で現在の許可と課金先を確認する")
+            return 1
         output = _SessionOutput()
 
         def completed(current: _SessionOutput = output) -> bool:
@@ -383,6 +395,9 @@ def run_locked(
         ):
             launch_env = _orchestrator.session_env(env, orchestrator)
             launch_argv = argv
+            if orchestrator == "codex" and provider:
+                index = argv.index("--json")
+                launch_argv = [*argv[:index], *codex_connection.provider_arguments(provider), *argv[index:]]
             if orchestrator == "claude" and connection is not None:
                 launch_env = _connection.connection_environment(launch_env, connection)
                 if notes is not None:

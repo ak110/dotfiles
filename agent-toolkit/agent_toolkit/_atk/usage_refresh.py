@@ -330,7 +330,9 @@ def record_codex(
     previous = usage_settings.read_metadata("codex")
     routing = raw.get("workspaceRouting")
     routed = routing.get("chatgptAccountId") if isinstance(routing, dict) else None
-    supplied = raw.get("accountId") or routed or account
+    authenticated = account
+    quota_account = raw.get("accountId") or routed
+    supplied = quota_account or account
     identified = supplied if isinstance(supplied, str) and supplied != "unknown" and not supplied.startswith("unknown:") else ""
     account = str(supplied if supplied != "unknown" else previous.get("account", "unknown"))
     by_id = raw.get("rateLimitsByLimitId")
@@ -357,6 +359,10 @@ def record_codex(
             "account": account,
             "contract": contract,
             "permission_account": permission_account,
+            "billing_account": authenticated
+            if authenticated == identified == quota_account and routed in (None, authenticated)
+            else None,
+            "billing_observed_at": now,
             "weekly_window": weekly_window,
             "ordinaryUsageAllowed": _boolean(raw.get("ordinaryUsageAllowed")),
             "spendControlReached": _boolean(default_bucket.get("spendControlReached", raw.get("spendControlReached"))),
@@ -451,6 +457,7 @@ def _boolean(value: object) -> bool | None:
 def record_claude_report(
     report: dict[str, Any], *, account: str | None = None, contract: str | None = None
 ) -> list[usage_observation.QuotaWindow]:
+    authenticated = account
     limits = report.get("rate_limits")
     rows = limits.get("limits") if isinstance(limits, dict) else None
     if not isinstance(rows, list):
@@ -482,11 +489,14 @@ def record_claude_report(
         usage_settings.record_claude_report_fetch(account, now, config_usage.report_window_keys(windows))
     assert isinstance(limits, dict)
     extra = limits.get("extra_usage")
-    if isinstance(extra, dict):
+    if authenticated is not None or isinstance(extra, dict):
+        extra = extra if isinstance(extra, dict) else {}
         usage_settings.record_metadata(
             "claude",
             {
-                "extra_usage_enabled": extra.get("is_enabled") if isinstance(extra.get("is_enabled"), bool) else None,
+                "billing_account": authenticated,
+                "billing_observed_at": now,
+                "extra_usage_enabled": _boolean(extra.get("is_enabled")),
                 "extra_usage_spend": _number(extra.get("used_credits")),
                 "extra_usage_utilization": _number(extra.get("utilization")),
                 "extra_usage_limit": _number(extra.get("monthly_limit")),
@@ -766,11 +776,7 @@ def refresh(*, quiet: bool = False, environment: Mapping[str, str] | None = None
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         errors.append(f"agy: {type(error).__name__}: {error}")
     try:
-        selected = next(
-            item
-            for item in claude_connection.candidates("delegate", env=environment).connections
-            if item.kind in {"subscription", "inherit"}
-        )
+        selected = claude_connection.observation_connection()
         refresh_claude(selected, environment, force=force)
     except (OSError, ValueError, StopIteration, subprocess.TimeoutExpired) as error:
         errors.append(f"Claude: {type(error).__name__}: {error}")

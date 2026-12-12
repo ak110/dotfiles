@@ -269,7 +269,7 @@ def select_available_with_provider(
         for diagnostic in choices.warnings:
             _notify(context, diagnostic, "Claude接続設定を確認する")
         conns = choices.connections
-        if role != "cli" and context.claude_connection is not None and payg_mode != "only":
+        if conns and role != "cli" and context.claude_connection is not None and payg_mode != "only":
             saved = _connection.apply_current_settings(context.claude_connection, role=role, env=env, cli=True)
             if payg_mode == "exclude" and saved.kind == "payg":
                 pass
@@ -283,8 +283,11 @@ def select_available_with_provider(
         return conns
 
     def _codex_provs(payg_mode: str) -> tuple[str | None, ...]:
+        if not any(engine == "codex" for engine, _, _ in candidates):
+            return ()
         if context.subscription_only:
-            if not any(engine == "codex" for engine, _, _ in candidates):
+            if "subscription" not in config_resolution.allocation_kinds("codex"):
+                _notify(context, config_resolution.ALLOCATION_DENIAL)
                 return ()
             if _codex_connection.chatgpt_login(_codex_connection.subscription_environment(env)):
                 return (_codex_connection.SUBSCRIPTION_PROVIDER,)
@@ -294,17 +297,15 @@ def select_available_with_provider(
                 "codex loginでChatGPTにログインする",
             )
             return ()
-        if payg_mode == "only":
-            if not _codex_connection.managed():
-                return ()
-            entries, _ = _codex_connection.orchestrator_providers(env, role=role, payg_mode="only")
-            return tuple(provider for _, provider in entries)
-        if context.codex_providers:
-            return context.codex_providers
-        if two_pass and _codex_connection.managed():
+        if _codex_connection.managed():
             entries, _ = _codex_connection.orchestrator_providers(env, role=role, payg_mode=payg_mode)
-            return tuple(provider for _, provider in entries)
-        return (None,)
+            providers = tuple(provider for _, provider in entries)
+            if context.codex_providers:
+                return tuple(provider for provider in context.codex_providers if provider in providers)
+            return providers
+        if payg_mode == "only":
+            return ()
+        return context.codex_providers or (_codex_connection.SUBSCRIPTION_PROVIDER,)
 
     if not two_pass:
         pass_configs: list[

@@ -113,6 +113,8 @@ async def select(
     委譲先では、APIクレジットの残高不足を観測してから1時間は`credits`を使用順の後ろへ回す。
     `recovery_windows`は、利用上限の回復の確認に使う週次・短期の窓の解除時刻を求める。 pyfltr: allow-comment
     """
+    # 課金先の観測の取り直しはapp-serverを起動しうるため、同期の許可判定より先にループの外で行う。  pyfltr: allow-comment
+    await run_file_operation(config_resolution.allocation_kinds, "codex")
     response = await codex_fast_mode.read_with_retry(request, "config/read", {"cwd": cwd, "includeLayers": False})
     effective = response.get("config")
     if not isinstance(effective, dict):

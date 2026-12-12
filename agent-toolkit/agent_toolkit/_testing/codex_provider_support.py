@@ -10,8 +10,9 @@ from typing import Any
 
 from agent_toolkit._agents_server import codex
 from agent_toolkit._atk import config
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import session_registry, usage_settings
 from agent_toolkit._testing.agents_server_support import FakeCodexClient
+from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 
 # 公開操作へ渡す状態とRPC応答を準備する。
 # pylint: disable=protected-access
@@ -71,6 +72,7 @@ class ProviderClient(FakeCodexClient):
             return {
                 "accountId": self.snapshot_id,
                 "ordinaryUsageAllowed": self.allowed,
+                "credits": {"hasCredits": False, "unlimited": False},
                 "rateLimits": {"primary": {"usedPercent": 100, "resetsAt": 1, "windowDurationMins": self.window_minutes}},
             }
         result = await super().request(method, params, **kwargs)
@@ -105,6 +107,8 @@ class ProviderClient(FakeCodexClient):
 
 
 def set_connections(monkeypatch, order: str = "subscription,payg", *, payg: str = "paid-b") -> None:
+    if not usage_settings.read_metadata("codex"):
+        observe_stopping_subscriptions()
     kinds = {part.strip() for part in order.split(",") if part.strip()}
     payg_value = payg if "payg" in kinds else ("unused-payg" if kinds == {"subscription"} else "")
     monkeypatch.setenv(config._config_env_name("codex_payg_provider"), payg_value)

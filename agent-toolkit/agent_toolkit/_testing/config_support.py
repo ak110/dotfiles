@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import time
 from typing import cast
 
 import platformdirs
@@ -9,7 +10,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config as config_module
-from agent_toolkit._common import codex_models
+from agent_toolkit._common import codex_models, usage_settings
 
 _LEGACY_KEYS = ("high_tier_model", "medium_tier_model", "low_tier_model")
 
@@ -85,7 +86,15 @@ def _isolate_serve_environment_fixture(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
+def observe_stopping_subscriptions() -> None:
+    """接続を模した試験では、同梱分を超える支払いがないアカウントを使う。  pyfltr: allow-comment"""
+    profile = {"account": "fixture", "billing_account": "fixture", "billing_observed_at": time.time()}
+    usage_settings.record_metadata("claude", {**profile, "account_key": "fixture", "extra_usage_enabled": False})
+    usage_settings.record_metadata("codex", {**profile, "credits": {"hasCredits": False, "unlimited": False}})
+
+
 def permit_credits(monkeypatch: pytest.MonkeyPatch) -> None:
     """接続順を確かめる試験で、移行で引き継ぐ相手のないAPIクレジットをユーザーが許可した状態にする。  pyfltr: allow-comment"""
+    observe_stopping_subscriptions()
     for engine in ("claude", "codex"):
         monkeypatch.setenv(config_module._config_env_name(f"{engine}_credits_permitted"), "true")

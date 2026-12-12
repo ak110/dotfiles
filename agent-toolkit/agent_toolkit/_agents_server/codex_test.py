@@ -40,11 +40,17 @@ from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.agents_server_support import _complete
 from agent_toolkit._testing.codex_backend_support import _completed_turn, _ProcessTierClient, _TierClient
 from agent_toolkit._testing.codex_plugin_support import _owned_async_child
+from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 
 # backendの内部境界を直接検証する。
 # pylint: disable=protected-access
 
 pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
+
+
+@pytest.fixture(autouse=True)
+def _subscriptions() -> None:
+    observe_stopping_subscriptions()
 
 
 async def _tier_at(request, cwd, *, now, record_start=False, provider=None, **kwargs):
@@ -260,7 +266,7 @@ async def test_allocation_changes_apply_to_new_reply_and_restored_turns(
     initial: bool, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(config_settings, "config_dir", lambda: tmp_path / "config")
-    usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
+    usage_settings.record_metadata("codex", {"account": "codex-a", "billing_account": "codex-a", "contract": "pro"})
     _allocate_fast(monkeypatch, initial)
     client = _TierClient()
     async with subject.AppServerManager({}, asyncio.Condition(), publish_registry=True) as manager:
@@ -406,7 +412,7 @@ async def test_auto_tier_sends_priority_on_start_turn_and_resume(tmp_path, monke
                 raise OSError("不要な再取得")
             return {"config": {"model_provider": "openai"}}
         if method == "account/rateLimits/read":
-            return {"accountId": "workspace"}
+            return {"accountId": "workspace", "credits": {"hasCredits": False, "unlimited": False}}
         if method == "account/read":
             answer = next(plans)
             if isinstance(answer, TimeoutError):
@@ -458,7 +464,7 @@ async def test_managed_start_and_order_change_keep_verified_subscription(tmp_pat
         if method == "config/read":
             return {"config": {"model_provider": "openai", "model_providers": {"paid": {}}}}
         if method == "account/rateLimits/read":
-            return {"accountId": workspace}
+            return {"accountId": workspace, "credits": {"hasCredits": False, "unlimited": False}}
         if method == "thread/unsubscribe":
             return {"status": "notLoaded"}
         if method == "account/read":

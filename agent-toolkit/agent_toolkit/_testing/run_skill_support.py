@@ -20,6 +20,7 @@ from agent_toolkit import atk, hook
 from agent_toolkit._atk import run_skill, run_skill_execution
 from agent_toolkit._common import process_identity, process_tree, session_activity, session_review, session_review_analysis
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 
 
 @pytest.fixture(name="_no_host_sessions", autouse=True)
@@ -323,6 +324,7 @@ def _engine_env(
     monkeypatch.setenv("XDG_STATE_HOME", str(state))
     if os.name == "nt":
         monkeypatch.setenv("LOCALAPPDATA", str(state))
+    observe_stopping_subscriptions()
     set_orchestrate_environment(monkeypatch, "claude:sonnet/high")
     monkeypatch.delenv("AGENT_TOOLKIT_RESTART_SPEC", raising=False)
     owned: list[subprocess.Popen[typing.Any]] = []

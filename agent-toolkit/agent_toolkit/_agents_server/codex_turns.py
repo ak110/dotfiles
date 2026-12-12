@@ -159,6 +159,8 @@ class CodexTurnsMixin:
             session.owner_root_session_id = self._root_session_id
         await session.attach_executor_async(_client_pid(client))
         provider = session.codex_model_provider or session.codex_state_provider
+        # 課金先の観測の取り直しはCLIを起動しうるため、同期の許可判定より先にループの外で行う。  pyfltr: allow-comment
+        allocation = await run_file_operation(config_resolution.allocation_kinds, "codex")
         limit = connection_limit.current()
         if limit is not None:
             kind = codex_connection.recorded_explicit_kind(provider, session.codex_subscription_provider)
@@ -170,6 +172,12 @@ class CodexTurnsMixin:
             subscription = limit.kind == "subscription"
         elif not codex_providers.has_provider_configuration() and provider in (None, "openai"):
             subscription = provider == "openai" if provider is not None else None
+        if (
+            limit is None
+            and (subscription or provider is None or provider == session.codex_subscription_provider)
+            and "subscription" not in allocation
+        ):
+            raise ValueError(config_resolution.ALLOCATION_DENIAL)
         params: dict[str, Any] = {
             "threadId": session.session_id,
             "input": [{"type": "text", "text": prompt}],

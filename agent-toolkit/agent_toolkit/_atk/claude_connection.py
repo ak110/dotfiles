@@ -98,7 +98,16 @@ def isolation_env_files() -> tuple[str, ...]:
     )
 
 
+def observation_connection() -> Connection:
+    """起動の許可にかかわらず、追加課金の設定を読み取る認証環境だけを返す。  pyfltr: allow-comment"""
+    if not config_resolution.connections_configured("claude"):
+        return Connection("inherit")
+    return Connection("subscription", isolation_env_files=isolation_env_files())
+
+
 def configured_connection(kind: str, *, env: Mapping[str, str] | None = None, interactive: bool = False) -> Connection:
+    if kind in CONNECTION_KINDS and kind not in config_resolution.allocation_kinds("claude"):
+        raise ValueError(config_resolution.ALLOCATION_DENIAL)
     isolation = isolation_env_files()
     if kind == "subscription":
         selected = Connection(kind, isolation_env_files=isolation)

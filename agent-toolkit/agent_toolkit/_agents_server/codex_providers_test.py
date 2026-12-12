@@ -22,6 +22,7 @@ from agent_toolkit._testing.codex_provider_support import (
     complete,
     set_connections,
 )
+from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 
 # 公開結果とRPCの内部状態を比較する。
 # pylint: disable=protected-access
@@ -95,6 +96,19 @@ class _ResetStartupClient(ProviderClient):
         return {"outcome": "reset"}
 
 
+def _observe_without_credits(monkeypatch, client):
+    """利用枠の応答へ、同梱分を枯渇時に止まる観測（残高なし・無制限なし）を加える。  pyfltr: allow-comment"""
+    request_quota = client.request_quota
+
+    async def request(method, params):
+        read = await request_quota(method, params)
+        if method == "account/rateLimits/read":
+            read.result.setdefault("credits", {"hasCredits": False, "unlimited": False})
+        return read
+
+    monkeypatch.setattr(client, "request_quota", request)
+
+
 @pytest.mark.parametrize("identity", ["known", "unknown", "unknown:prev", "save-error"])
 @pytest.mark.asyncio
 async def test_start_projects_authenticated_workspace_only(identity, monkeypatch, tmp_path, provider_environment):
@@ -112,6 +126,7 @@ async def test_start_projects_authenticated_workspace_only(identity, monkeypatch
                 read.result["accountId"] = workspace
                 read.result["ordinaryUsageAllowed"] = True
                 read.result["rateLimits"]["secondary"]["usedPercent"] = 0
+                read.result["credits"] = {"hasCredits": False, "unlimited": False}
             return read
 
         async def record_allocation(self, generation, observation):
@@ -121,17 +136,32 @@ async def test_start_projects_authenticated_workspace_only(identity, monkeypatch
 
     client = Client("subscription")
     client.quota_generation = raw.quota_generation
-    usage_settings.record_metadata("codex", {"account": "known", "contract": "pro"})
+    usage_settings.record_metadata(
+        "codex",
+        {
+            "account": "known",
+            "contract": "pro",
+            "billing_account": "known",
+            "billing_observed_at": time.time(),
+            "credits": {"hasCredits": False, "unlimited": False},
+        },
+    )
     store = usage_allocation.Store(usage_observation.state_dir(), f"local:{usage_settings.context_id()}")
     claim = store.claim(ttl=60)
     assert claim
     before = store.snapshot()
+    identified = workspace == "known"
     async with backend_with_client(monkeypatch, client) as backend:
         session = await backend.start("通常の作業", str(tmp_path))
-        await complete(backend, session)
+        if identified:
+            await complete(backend, session)
+        else:
+            # 認証した作業領域を特定できない読取では、同梱分の枯渇後の課金先も確かめられない。  pyfltr: allow-comment
+            assert session.status == "failed" and "利用を許可していない支払い区分" in str(session.error)
     methods = [method for method, _ in client.requests]
     assert session.codex_model_provider == "openai"
-    assert methods.count("account/rateLimits/read") == methods.count("thread/start") == methods.count("turn/start") == 1
+    assert methods.count("account/rateLimits/read") == methods.count("thread/start") == 1
+    assert methods.count("turn/start") == int(identified)
     assert client.consume_count == 0
     after = store.snapshot()
     if identity == "known":
@@ -160,6 +190,7 @@ async def test_fallback_records_the_quota_origin_without_exposing_account(
         lambda *_a, **_kw: [("codex", "gpt-6.2-sol", "high"), ("claude", "fallback", "medium")],
     )
     client = _ResetStartupClient(scenario)
+    _observe_without_credits(monkeypatch, client)
     async with (
         _manager_with_fake("claude") as (manager, _),
         backend_with_client(monkeypatch, client, root=manager) as backend,
@@ -367,6 +398,7 @@ async def test_empty_provider_configuration_keeps_current_resume_settings(
     monkeypatch, tmp_path, provider_response, resume_provider_response
 ):
     clear_connections(monkeypatch)
+    observe_stopping_subscriptions()
     client = ProviderClient()
     original_request = client.request
 

@@ -134,6 +134,8 @@ class ClaudeServerManager(ClaudeStream):
     ) -> SessionState:
         role = "cli" if model_type == "cli" else "orchestrate" if model_type == "orchestrate" else "delegate"
         inherited_env = child_environment.inherited()
+        # 課金先の観測の取り直しはCLIを起動しうるため、同期の許可判定より先にループの外で行う。  pyfltr: allow-comment
+        await run_file_operation(config_resolution.allocation_kinds, "claude")
         limit = connection_limit.current()
         if limit is not None:
             limit.require_match("claude", limit.kind)
@@ -227,6 +229,8 @@ class ClaudeServerManager(ClaudeStream):
         del fast_mode
         if existing_session is not None:
             await launch_requests.reject_stale_role_reply(existing_session)
+        # 課金先の観測の取り直しはCLIを起動しうるため、同期の許可判定より先にループの外で行う。  pyfltr: allow-comment
+        await run_file_operation(config_resolution.allocation_kinds, "claude")
         limit = connection_limit.current()
         prior_kind = (existing_session.claude_connection or "inherit") if existing_session else connection_kind
         if limit is not None:

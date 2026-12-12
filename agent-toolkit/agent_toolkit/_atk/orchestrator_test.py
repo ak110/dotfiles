@@ -11,6 +11,12 @@ import pytest
 from agent_toolkit._atk import claude_connection, orchestrator
 from agent_toolkit._common import claude_usage_limit, codex_usage_limit, mcp_environment
 from agent_toolkit._testing import limit_policies
+from agent_toolkit._testing.config_support import observe_stopping_subscriptions
+
+
+@pytest.fixture(autouse=True)
+def _subscriptions() -> None:
+    observe_stopping_subscriptions()
 
 
 @pytest.mark.parametrize("claude_first", [False, True])

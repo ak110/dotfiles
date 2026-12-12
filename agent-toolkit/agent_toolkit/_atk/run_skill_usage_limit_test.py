@@ -14,6 +14,7 @@ import pytest
 from agent_toolkit._atk import claude_connection, orchestrator, run_skill, run_skill_execution, run_skill_state
 from agent_toolkit._common import claude_usage_limit
 from agent_toolkit._testing import limit_policies
+from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 from agent_toolkit._testing.run_skill_support import (
     _engine_env,
     _Env,
@@ -61,6 +62,7 @@ def test_usage_limit_resumes_work_conversation_outside_timeout(
     monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "2")
     monkeypatch.setenv("FAKE_LIMIT_TYPE", limit_type)
     monkeypatch.setenv("CODEX_HOME", str(engine_env.state / "codex"))
+    observe_stopping_subscriptions()
     monkeypatch.setattr(sys.stderr, "isatty", lambda: progress)
     sleeps: list[float] = []
     timeouts: list[float] = []
@@ -138,6 +140,7 @@ def test_usage_limit_outside_wait_policy_returns_failure(
     monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")
     monkeypatch.setenv("FAKE_LIMIT_TYPE", limit_type)
     monkeypatch.setenv("CODEX_HOME", str(engine_env.state / "codex"))
+    observe_stopping_subscriptions()
     sleeps: list[float] = []
     monkeypatch.setattr(run_skill, "time", types.SimpleNamespace(time=time.time, monotonic=time.monotonic, sleep=sleeps.append))
     code, out, err = _run(["--target-repo", str(engine_env.repo), "nonwaiting-skill"], capsys)
@@ -200,3 +203,31 @@ def test_alternative_connection_recheck_reports_resumed_after_wait(
     assert len(selections) == 2
     assert events == ["launched", "usage_limit_wait", "resumed"]
     assert len(_records(engine_env, "session")) == 2
+
+
+@pytest.mark.parametrize("revoke", [False, True])
+@pytest.mark.parametrize("configured", [False, True])
+def test_codex_subscription_probe_launch_and_resume_use_same_provider(engine_env, monkeypatch, capsys, revoke, configured):
+    from agent_toolkit._atk import codex_connection
+    from agent_toolkit._common import usage_settings
+
+    set_orchestrate_environment(monkeypatch, "codex:test-model/high")
+    limit_policies.use(monkeypatch, "codex", wait="always")
+    if configured:
+        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_PROVIDER", "other")
+    monkeypatch.setenv("FAKE_SESSION_LIMIT_COUNT", "1")
+    monkeypatch.setenv("CODEX_HOME", str(engine_env.state / "codex"))
+    observe_stopping_subscriptions()
+    monkeypatch.setattr(codex_connection, "chatgpt_login", lambda _env: True)
+
+    def wait(_seconds):
+        if revoke:
+            usage_settings.record_metadata("codex", {"credits": {"hasCredits": True, "unlimited": False}})
+
+    monkeypatch.setattr(run_skill, "time", types.SimpleNamespace(time=time.time, monotonic=time.monotonic, sleep=wait))
+    code, _out, err = _run(["--target-repo", str(engine_env.repo), "resume-skill"], capsys)
+    assert (code != 0) is revoke, err
+    probes, sessions = _records(engine_env, "probe"), _records(engine_env, "session")
+    assert len(probes) == 1
+    assert len(sessions) == (1 if revoke else 2)
+    assert all('model_provider="openai"' in record["argv"] for record in [*probes, *sessions])

@@ -12,6 +12,7 @@ from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._atk import config_resolution
 from agent_toolkit._common import payg_budget, payg_spending
 from agent_toolkit._testing.codex_backend_support import _TierClient
+from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 
 _NOW = datetime.datetime(2026, 12, 9, 10, tzinfo=payg_budget.JST)
 _PROVIDER = "payg-test-provider"
@@ -19,6 +20,7 @@ _PROVIDER = "payg-test-provider"
 
 @pytest.fixture(name="spending")
 def _spending_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> payg_spending.Spending:
+    observe_stopping_subscriptions()
     spending = payg_spending.Spending(tmp_path / "wallet", "host-a", clock=lambda: _NOW)
     monkeypatch.setattr(payg_spending, "_default", spending)
     monkeypatch.setattr(spending, "estimate_usd", lambda _engine, _model, _role: 10.0)
@@ -222,3 +224,17 @@ async def test_codex_ambiguous_start_keeps_reservation(tmp_path, monkeypatch, sp
             await manager._start_turn(_codex_session(tmp_path), "続ける", cast(Any, client))
     spending.settle()
     assert spending.reserved_usd("codex", "") == 10
+
+
+@pytest.mark.asyncio
+async def test_recheck_workspace_credits_before_sending_next_turn(tmp_path, spending):
+    from agent_toolkit._common import usage_settings
+
+    client = _TierClient()
+    session = _codex_session(tmp_path, provider="openai")
+    usage_settings.record_metadata("codex", {"credits": {"hasCredits": True, "unlimited": False}})
+    async with subject.AppServerManager({}, asyncio.Condition()) as manager:
+        with pytest.raises(ValueError, match="支払い区分"):
+            await manager._start_turn(session, "続ける", cast(Any, client))
+    assert not [method for method, _ in client.requests if method == "turn/start"]
+    assert spending.reserved_usd("codex", "") == 0

@@ -22,6 +22,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.usage_settings import temporary_settings
+lazy from agent_toolkit._atk import billing_connection
 
 ORCHESTRATOR_HIGH_UTILIZATION_THRESHOLD = 90.0
 _CLAUDE_USAGE_MAX_AGE = 15 * 60
@@ -195,7 +196,7 @@ def allocation_kinds(engine: str) -> frozenset[str]:
     if snapshot is None:
         return frozenset()
     try:
-        profile = usage_settings.read_metadata(engine)
+        profile = billing_connection.profile_for_launch(engine)
     except OSError, ValueError:
         # 観測の記録を読めない時は、未観測と区別して全ての区分を閉じる。  pyfltr: allow-comment
         return frozenset()
@@ -214,7 +215,7 @@ def allocation_kinds(engine: str) -> frozenset[str]:
         return resolve_mutable_setting(key)
 
     try:
-        return frozenset(
+        kinds = frozenset(
             {"payg"}
             | {
                 kind
@@ -229,12 +230,20 @@ def allocation_kinds(engine: str) -> frozenset[str]:
                 )
             }
         )
+        if "subscription" not in kinds:
+            return kinds
+        subject = usage_permissions.Account(engine, identity)
+        permission = usage_permissions.Permissions(subject, subscription=True, credits="credits" in kinds)
+        route = usage_permissions.Route(
+            subject, usage_permissions.Payment.SUBSCRIPTION, billing_connection.continuation(engine, profile)
+        )
+        return kinds if usage_permissions.check_route(route, permission) is None else kinds - {"subscription"}
     except OSError, ValueError:
         return frozenset()
 
 
 ALLOCATION_DENIAL = (
-    "利用を許可していない支払い区分は使わない"
+    "利用を許可していない支払い区分は使わない。枯渇時の課金先が不明ならatk config usage --refreshで再取得する"
     "（`atk config get <engine>_subscription_permitted --account current`などで許可を確認する）"
 )
 
