@@ -111,9 +111,11 @@ def _save(
     with path.with_suffix(".lock").open("a+", encoding="utf-8") as lock:
         acquire_lock(lock)
         try:
-            state = _read_store() or {}
+            state = _read_store()
             if fetched:
                 _remember(engine, account, tuple(peer.host for peer in fetched))
+            if state is None:
+                return
             accounts = state.setdefault(engine, {})
             if not isinstance(accounts, dict):
                 return

@@ -256,3 +256,22 @@ def test_weekly_total_stays_at_overrun_after_remote_settlement(network, monkeypa
     network.used["a"] = 0
     with pytest.raises(payg_spending.Refused):
         network.launch("b", "later")
+
+
+def test_damaged_membership_cannot_be_overwritten_during_issuance(network):
+    first = network.launch("b", "first")
+    network.spending["b"].end(first, "launch_failed")
+    payg_peers.store_path().write_text("{", encoding="utf-8")
+    with pytest.raises(payg_spending.Refused):
+        network.launch("a", "second")
+    network.current.set("b")
+    assert payg_peers.store_path().read_text(encoding="utf-8") == "{"
+
+
+def test_wallet_rpc_uses_unelevated_registered_route_only(network, monkeypatch):
+    monkeypatch.setattr(settings_routes, "_posix_runner", lambda host: False)
+    monkeypatch.setattr(settings_routes, "_ssh_unelevated", network.rpc)
+    monkeypatch.setattr(settings_routes, "_ssh", lambda *a, **kw: pytest.fail("昇格経路を使用"))
+    network.launch("b", "first")
+    with pytest.raises(ValueError, match="登録"):
+        settings_routes.wallet_rpc("other", {})
