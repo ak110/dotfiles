@@ -148,3 +148,20 @@ Pythonは `_agents_server/` と明記したファイルを除き `agent-toolkit/
 - 規則に対象を特定する名前と適用範囲を保つことを明記し、読む時間で圧縮を促す指示を削った。
   比較例も、タイトルと本文を分け、対象を示す名称を残して、同じ文体で提示する。
   同じ3組の改訂版を示したところ、ユーザーは読みやすくなったと答えた。
+
+### 2026年12月12日: Codexの自動圧縮中の追送とプロジェクト規範の読込
+
+Linuxで `codex --version` を実行し、`codex-cli 0.177.1` を確認した。
+前回の0.172.0以降の公式変更履歴と `9df8779cbc27a468ab341c9e0229a6cc1f016903` の手順を照合した。
+実機で確認したのは版だけで、圧縮中の追送、モデルへの入力、低速な環境での探索・読込と時間切れは未観測である。
+
+- **追送**：[0.173.0](https://github.com/openai/codex/releases/tag/rust-v0.173.0) のメールボックスからの起動、[0.174.0](https://github.com/openai/codex/releases/tag/rust-v0.174.0) の追送受理後の誤中断防止、[0.175.0](https://github.com/openai/codex/releases/tag/rust-v0.175.0) の圧縮時の入力順保持は、担当が追送を読んだことを示さない。
+  [0.177.0](https://github.com/openai/codex/releases/tag/rust-v0.177.0) では、[自動圧縮中にキューに入った追送を圧縮後の最初のモデル要求に含める](https://github.com/openai/codex/pull/66531)ようになった。
+  配送キューへの受理だけでは次の要求が実行されたかも分からないため、`agent-toolkit/agent_toolkit/_agents_server/tool_descriptions.py` の `steered` と既読の区別を維持する。
+  `agent-toolkit:host-codex`「Codexホスト契約の適用」と `agent-toolkit:work-contract`「圧縮と再開の後の復元」に従い、最新の追送と認可を原本で確かめ、見当たらない依頼を作業記録と原本から戻す。
+- **読込**：[0.176.0](https://github.com/openai/codex/releases/tag/rust-v0.176.0) で[プロジェクト規範の読込に期限を設け](https://github.com/openai/codex/pull/66435)、0.177.0で[10秒から5分へ延ばした](https://github.com/openai/codex/pull/66604)。
+  これはスレッドの開始時やターンの実行時に、ホストが選択した環境を通じて探索と読込に使う共通の期限であり、ファイルごとの期限でも読込バイト数の変更でもない。
+  `agent-toolkit:host-codex`「Claude Code向けに配置された規範の読込」は担当が追加資料を読む別の手順なので、取得に失敗した場合の診断も含めて維持する。
+
+再点検時は版を取り直し、公式リリースと上記の手順を照合する。
+変更一覧へのリンクだけを載せた版は、[0.176.1の差分](https://github.com/openai/codex/compare/rust-v0.176.0...rust-v0.176.1)と[0.177.1の差分](https://github.com/openai/codex/compare/rust-v0.177.0...rust-v0.177.1)のように、比較先の変更内容も確認する。
