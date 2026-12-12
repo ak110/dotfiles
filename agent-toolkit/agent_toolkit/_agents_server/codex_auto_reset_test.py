@@ -383,3 +383,83 @@ async def test_reset_permission_follows_the_authenticated_account(monkeypatch, o
 
     result = await codex_auto_reset.reset_if_exhausted(rpc, verify_permission=True)
     assert account.consumed == consumed and result.recovered is bool(consumed)
+
+
+@pytest.mark.parametrize("recovered", [False, True], ids=["still-exhausted", "early-recovery"])
+@pytest.mark.asyncio
+async def test_early_recovery_releases_the_wait_without_using_a_right(tmp_path, monkeypatch, recovered) -> None:
+    """予定より前の回復は権利を使わずに待機を解き、回復していなければ解除予定まで待ち続ける。  pyfltr: allow-comment"""
+    from agent_toolkit._common import codex_usage_limit
+
+    _settings(False)
+    limit_policies.use(monkeypatch, "codex", wait="always")
+    scheduled = int(time.time()) + 3 * 86400
+    monkeypatch.setattr(
+        codex_usage_limit, "from_thread", lambda *_a, **_kw: codex_usage_limit.UsageLimitState(scheduled, "seven_day")
+    )
+    async with harness.environment(tmp_path, monkeypatch) as (owner, backend, clients):
+        _record(10.0)
+        session = await backend.start("作業", str(tmp_path))
+        [client] = clients
+        client.weekly_usage, client.weekly_resets_at, client.reset_credits = 100, scheduled, 1
+        client.emit("turn/completed", _limit_failure(session))
+        loop = asyncio.get_running_loop()
+        await harness.until(backend, lambda: session.usage_limit_resume_at is not None)
+        resume_at = session.usage_limit_resume_at
+        assert resume_at is not None and resume_at > loop.time() + 86400
+        if recovered:
+            client.weekly_usage, client.weekly_resets_at = 0, scheduled + 4 * 86400
+        earlier = set(backend._background_tasks)
+        await owner._process_auto_resume(process_controls=False)
+        (recheck,) = backend._background_tasks - earlier
+        await recheck
+        assert _count(client, "account/rateLimitResetCredit/consume") == 0
+        assert client.reset_credits == 1, "権利の在庫は変わらない"
+        released = session.usage_limit_resume_at is not None and session.usage_limit_resume_at <= loop.time()
+        assert released is recovered
+        reads = _count(client, "account/rateLimits/read")
+        await owner._process_auto_resume(process_controls=False)
+        assert _count(client, "account/rateLimits/read") == reads, "照会は鮮度の間隔ごとに1回"
+        if recovered:
+            await owner._process_auto_resume(process_controls=False)
+            assert _count(client, "turn/start") == 2
+            assert session.status == "running"
+
+
+@pytest.mark.asyncio
+async def test_five_hour_exhaustion_alone_does_not_use_the_weekly_reset(tmp_path, monkeypatch) -> None:
+    """5時間枠だけの枯渇では、許可と在庫があっても週次枯渇のリセットを送らない。  pyfltr: allow-comment"""
+    from agent_toolkit._common import codex_usage_limit
+
+    _settings(True)
+    limit_policies.use(monkeypatch, "codex", wait="never")
+    monkeypatch.setattr(
+        codex_usage_limit,
+        "from_thread",
+        lambda *_a, **_kw: codex_usage_limit.UsageLimitState(int(time.time()) + 3600, "five_hour"),
+    )
+    async with harness.environment(tmp_path, monkeypatch) as (_owner, backend, clients):
+        _record(10.0)
+        session = await backend.start("作業", str(tmp_path))
+        [client] = clients
+        client.weekly_usage, client.reset_credits = 50, 1
+        client.emit("turn/completed", _limit_failure(session))
+        await harness.until(backend, lambda: session.result_available)
+        assert session.error["usageLimit"]["type"] == "five_hour"
+        assert _count(client, "account/rateLimitResetCredit/consume") == 0
+        assert client.reset_credits == 1
+
+    account = _Account(used=50)
+    sent: list[str] = []
+
+    async def rpc(method: str, params: dict[str, Any]) -> dict[str, Any]:
+        if method == "account/rateLimits/read":
+            raw = account.limits()
+            raw["rateLimits"]["primary"] = {"usedPercent": 100, "windowDurationMins": 300, "resetsAt": 1899990000}
+            return raw
+        sent.append(method)
+        return await _terminal(account)(method, params)
+
+    result = await codex_auto_reset.reset_if_exhausted(rpc)
+    assert "account/rateLimitResetCredit/consume" not in sent and account.consumed == 0
+    assert not result.recovered and result.outcome is None

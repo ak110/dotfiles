@@ -11,14 +11,18 @@ import asyncio
 import dataclasses
 import datetime
 import logging
+import math
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._agents_server import api_credits, codex_quota, engine_availability
 from agent_toolkit._agents_server.codex_protocol import AppServerError
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._atk import codex_connection, config_resolution, usage_refresh
 from agent_toolkit._common import codex_fast_mode, codex_usage_limit, codex_weekly, connection_limit, runtime_environment
+
+if TYPE_CHECKING:
+    from agent_toolkit._common.usage_allocation import ResetRight
 
 CONTINUE_PROMPT = "以前の会話と実行結果を確認し、完了済みの操作を繰り返さず、未完了の作業を続けて所定の返却形式を返せ。"
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
@@ -334,6 +338,39 @@ def usage_matches_account(auth: dict[str, Any], usage: dict[str, Any]) -> bool:
     return all(value is None or value == identity for value in (usage.get("accountId"), codex_fast_mode.workspace_id(usage)))
 
 
+def reset_inventory(raw: dict[str, Any]) -> tuple[int | None, tuple[ResetRight, ...] | None]:
+    """利用枠の応答から、リセット権の在庫数と使用できる権利の一覧を読む。  pyfltr: allow-comment
+
+    応答に在庫が無い場合と形が読めない場合は、在庫0と区別して`None`を返す。
+    権利ごとの対象窓はApp Serverの応答に無いため未取得（`None`）とし、期限の無い権利は期限を`None`にする。
+    """
+    from agent_toolkit._common import usage_allocation
+
+    inventory = raw.get("rateLimitResetCredits")
+    if not isinstance(inventory, dict):
+        return None, None
+    count = inventory.get("availableCount")
+    counted = count if isinstance(count, int) and not isinstance(count, bool) and count >= 0 else None
+    items = inventory.get("credits")
+    if not isinstance(items, list):
+        return counted, None
+    rights = []
+    for item in items:
+        if not isinstance(item, dict) or item.get("status") != "available":
+            continue
+        kind, reference, expiry = item.get("resetType"), item.get("id"), item.get("expiresAt")
+        if not isinstance(kind, str) or not kind.strip():
+            continue
+        rights.append(
+            usage_allocation.ResetRight(
+                kind=kind,
+                reference=reference if isinstance(reference, str) and reference.strip() else None,
+                expires_at=float(expiry) if type(expiry) in (int, float) and math.isfinite(expiry) else None,
+            )
+        )
+    return counted, tuple(rights)
+
+
 async def record_allocation(client: Any, account: codex_quota.Read, limits: codex_quota.Read) -> None:
     binding = binding_from_reads(account, limits)
     if binding is None or binding.weekly_id is None or not hasattr(client, "record_allocation"):
@@ -361,12 +398,15 @@ async def record_allocation(client: Any, account: codex_quota.Read, limits: code
         windows = usage_refresh.codex_allocation_windows(
             limits.result, account=workspace, contract=binding.contract, observed_at=binding.completed.observed_at
         )
+        reset_count, reset_rights = reset_inventory(limits.result)
         observation = usage_allocation.Observation(
             engine="codex",
             account=workspace,
             contract=binding.contract,
             observed_at=binding.completed.observed_at,
             windows=windows,
+            reset_rights=reset_rights,
+            reset_count=reset_count,
         )
         await client.record_allocation(binding.completed.generation, observation.model_dump_json())
     except KeyError, OSError, RuntimeError, EOFError, ValueError:

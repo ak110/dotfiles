@@ -22,7 +22,7 @@ from typing import Any, Literal
 
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._atk import config_resolution, usage_refresh
-from agent_toolkit._common import codex_weekly
+from agent_toolkit._common import codex_usage_limit, codex_weekly
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.codex")
 
@@ -60,7 +60,16 @@ def _weekly_reached(raw: dict[str, Any]) -> tuple[bool, codex_weekly.Weekly]:
 
 
 def _usable(raw: dict[str, Any], selected: codex_weekly.Weekly) -> bool:
-    return selected.window is not None and selected.window.usedPercent < 100 and raw.get("ordinaryUsageAllowed") is not False
+    """週次枠と、同じ利用枠の他の窓（5時間枠）がどれも上限未満で、通常の利用を拒まれていない。  pyfltr: allow-comment"""
+    by_id = raw.get("rateLimitsByLimitId")
+    bucket = by_id.get("codex") if isinstance(by_id, dict) else raw.get("rateLimits")
+    others = (bucket.get(name) for name in ("primary", "secondary")) if isinstance(bucket, dict) else ()
+    return (
+        selected.window is not None
+        and selected.window.usedPercent < 100
+        and raw.get("ordinaryUsageAllowed") is not False
+        and not any(isinstance(window, dict) and (codex_usage_limit.used_percent(window) or 0) >= 100 for window in others)
+    )
 
 
 def _available_credit(selected: codex_weekly.Weekly) -> tuple[int, str | None]:

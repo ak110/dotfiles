@@ -27,6 +27,7 @@ class CodexManager(typing.Protocol):
     _clients: dict[str, JsonRpcProcess]
     _unassigned_clients: dict[int, JsonRpcProcess]
     _background_tasks: set[asyncio.Task[None]]
+    _usage_rechecks: dict[str, float]
     _archive_tasks: dict[str, asyncio.Task[None]]
     _writer_session_ids: dict[str, str]
     _resume_close_events: dict[str, asyncio.Event]
@@ -244,6 +245,12 @@ class CodexManager(typing.Protocol):
     ) -> None: ...
 
     async def _notify_waiters(self) -> None: ...
+
+    def session_quota_origin(self, session: SessionState) -> dict[str, Any] | None: ...
+
+    async def _release_on_early_recovery(
+        self, session: SessionState, hold: turn_state.UsageLimitWait, origin: dict[str, Any] | None
+    ) -> None: ...
 
     @staticmethod
     def _agents_server_config(owner_session_id: str, writer_session_id: str, client: Any = None) -> dict[str, Any]: ...

@@ -150,3 +150,44 @@ async def test_origin_controls_allocation_commit(route: str, scenario: str, monk
             assert store.commit(claim, usage_allocation.Decision(reason="既存", next_review_at=now + 120))
     finally:
         await client.close()
+
+
+async def test_granted_right_adds_stock_without_changing_the_windows() -> None:
+    """権利の付与だけを観測した時は在庫だけが増え、利用率と解除時刻は前の観測のまま。  pyfltr: allow-comment
+
+    在庫を応答に含まない観測は、在庫0ではなく未取得として残す。
+    """
+    client = _Peer(_ignore, _ignore)
+    now = time.time()
+    auth = {"account": {"type": "chatgpt", "planType": "business"}, "workspaceRouting": {"chatgptAccountId": "known"}}
+    window = {"usedPercent": 40, "windowDurationMins": 10080, "resetsAt": int(now) + 86400}
+    store = usage_allocation.Store(usage_observation.state_dir(), f"local:{usage_settings.context_id()}")
+    assert store.record_inputs(store.snapshot().revisions, permissions=(), observations=())
+
+    async def observe(seq: int, inventory: dict[str, Any] | None) -> usage_allocation.Observation:
+        def pos(step: int) -> codex_quota.Position:
+            return codex_quota.Position(0, seq * 10 + step, now - 30 + seq * 10 + step)
+
+        quota: dict[str, Any] = {"accountId": "known", "rateLimits": {"limitId": "codex", "secondary": window}}
+        if inventory is not None:
+            quota["rateLimitResetCredits"] = inventory
+        await codex_providers.record_allocation(
+            client, codex_quota.Read(auth, pos(1), pos(2)), codex_quota.Read(quota, pos(3), pos(4))
+        )
+        (row,) = store.snapshot().observations
+        return row
+
+    unknown = await observe(0, None)
+    assert unknown.reset_count is None and unknown.reset_rights is None
+    expiring = {"id": "r1", "status": "available", "resetType": "codexRateLimits", "expiresAt": int(now) + 3600}
+    before = await observe(1, {"availableCount": 1, "credits": [expiring]})
+    granted = {"id": "r2", "status": "available", "resetType": "codexRateLimits", "expiresAt": None}
+    used = {"id": "r0", "status": "redeemed", "resetType": "codexRateLimits"}
+    after = await observe(2, {"availableCount": 2, "credits": [expiring, granted, used]})
+    assert (before.reset_count, after.reset_count) == (1, 2)
+    assert [(right.reference, right.expires_at) for right in after.reset_rights or ()] == [
+        ("r1", float(expiring["expiresAt"])),
+        ("r2", None),
+    ]
+    assert before.windows is not None and after.windows is not None
+    assert [(w.used_percent, w.resets_at) for w in after.windows] == [(w.used_percent, w.resets_at) for w in before.windows]
