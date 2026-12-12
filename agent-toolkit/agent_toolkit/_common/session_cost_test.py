@@ -169,6 +169,11 @@ def test_sol_62_prices_full_request_at_context_boundary(uncached: int, expected:
         ("claude-mythos-5-2", 1_000_000, 0, 8 + 16 + 0.20 + 40),
         ("gpt-6.1-terra", 50_000, 0, (1 + 1.25 + 0.05 + 5) * 0.05),
         ("gpt-6.1-terra", 1_000_000, 0, 2 + 2.5 + 0.10 + 7.50),
+        ("gpt-6.3-astra", 50_000, 0, (8 + 10 + 0.40 + 40) * 0.05),
+        ("gpt-6.3-astra", 1_000_000, 0, 16 + 20 + 0.80 + 60),
+        ("gpt-6.2-astra", 50_000, 0, (8 + 10 + 0.40 + 40) * 0.05),
+        ("gpt-5.6-sol", 50_000, 0, (5 + 6.25 + 0.50 + 30) * 0.05),
+        ("gpt-5.6-sol", 1_000_000, 0, 10 + 12.50 + 1 + 45),
     ],
 )
 def test_added_models_use_published_rates(model: str, count: int, short_write: int, expected: float) -> None:
@@ -256,7 +261,9 @@ def test_weekly_codex_recovers_delta_before_discarding_outside_rows() -> None:
             count(end, 2_000_000),
         ],
     )
-    assert session_cost.weekly_record_cost_usd(record, start, end) == 1.0
+    assert session_cost.weekly_record_cost_usd(record, start, end) == pytest.approx(
+        model_pricing.response_price("gpt-5.6-sol", {"input_tokens": 250_000})
+    )
     record.entries.pop(1)
     assert session_cost.weekly_record_cost_usd(record, start, end) is None
 

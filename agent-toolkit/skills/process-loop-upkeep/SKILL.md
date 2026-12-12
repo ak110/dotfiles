@@ -72,6 +72,8 @@ dotfilesの公開担当の返却の検収は`agent-toolkit:process-loop-upkeep/r
 CIを確かめ、Issue・PRの取り込みを有効にした（`github_issues: true`の）GitHubのリポジトリでは続けてIssue・PRも取り込む。
 
 CI失敗のAWIは原因に合う担当（CI修正）へ、取り込んだIssue・PRはWIの処理へ回す。
+同じ実行は最後に、単価表に無いモデルを`atk serve`の推定費用から探し、dotfiles宛てのAWI（`alert_keys`が`model-price:`か`model-price-unnamed`）を起こす。
+このAWIは通常のAWIとして選定へ回し、結果の行（`単価表に無いモデルの監視:`）は対象ごとの確認には数えない。
 登録と結果を照合し、CIと有効な取り込みの両方を確認できたかを対象ごとにturnの出力に残す。
 一部の失敗で全体が非0でも、成功した対象の結果は使う。
 中断などで未確認の対象は、登録の不備があれば権限内で解消し、`--configured-repos`の代わりに`--target-repo <作業ツリー>`を指定して確かめる。
