@@ -4,10 +4,12 @@ import ast
 import hashlib
 import json
 import os
+import runpy
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 
+import draft_review_records
 import draft_review_rounds
 import pytest
 from agent_toolkit._agents_server import wait_summary
@@ -644,7 +646,7 @@ _UNRELATED = [
     "agent_toolkit/_common/record_metadata_index.py",
 ]
 _RELATED = [
-    "scripts/draft_review_rounds.py",
+    "scripts/draft_review_records.py",
     "scripts/session_evidence_calls.py",
     "scripts/session_evidence_execution.py",
     "agent_toolkit/_common/session_record_data.py",
@@ -666,19 +668,61 @@ def test_index_follows_only_extraction_code_changes(tmp_path, capsys, copied_sou
     index = tmp_path / "index.json"
     assert draft_review_rounds.collect([log.path], index=index) == expected
     assert "解析=1件、再利用=0件" in capsys.readouterr().err
-    for changed, reparsed in [*((name, False) for name in _UNRELATED), *((name, True) for name in _RELATED)]:
-        _append(copied_sources / changed, "\n# 変更\n")
-        assert draft_review_rounds.collect([log.path], index=index) == expected
+
+    def check(changed, reparsed):
+        found = draft_review_rounds.collect([log.path], index=index)
+        assert found == draft_review_rounds.collect([log.path]) == expected
         assert ("解析=1件、再利用=0件" if reparsed else "解析=0件、再利用=1件") in capsys.readouterr().err, changed
+
+    for changed in _UNRELATED:
+        _append(copied_sources / changed, "\nUNRELATED_CHANGE = True\n")
+    check("抽出に使わないコード", False)
+    for changed in _RELATED:
+        path = copied_sources / changed
+        _append(path, "\n# 変更\n")
+    check("コメント", False)
+    for changed in _RELATED:
+        path = copied_sources / changed
+        source = path.read_text(encoding="utf-8")
+        doc = ast.get_docstring(ast.parse(source), clean=False)
+        description = "説明だけの変更。\nimport draft_review_rounds"
+        source = source.replace(doc, description, 1) if doc else f'"""{description}"""\n{source}'
+        path.write_text(source, encoding="utf-8")
+        draft_review_rounds.derived_index.code_version.cache_clear()
+    check("文書文字列", False)
+    aggregate = copied_sources / "scripts/draft_review_rounds.py"
+    source = aggregate.read_text(encoding="utf-8").replace('counts["first_pass"] += 1', 'counts["first_pass"] += 2')
+    aggregate.write_text(source, encoding="utf-8")
+    updated = runpy.run_path(str(aggregate))
+    reused = updated["collect"]([log.path], index=index)
+    assert "解析=0件、再利用=1件" in capsys.readouterr().err
+    fresh = updated["collect"]([log.path])
+    result = updated["period"](reused, _time(26), _time(28))
+    assert result == updated["period"](fresh, _time(26), _time(28))
+    assert result["first_pass"] == 2
+    for changed, old, new in (
+        (_RELATED[0], "record.parents,", "record.reviewers,"),
+        (_RELATED[0], 'selected = params.get("要求識別子")', 'selected = params.get("別の識別子")'),
+        (_RELATED[1], 'value = block.get("input")', 'value = block.get("arguments")'),
+        (_RELATED[2], 'return " ".join(map(str, command))', 'return "".join(map(str, command))'),
+        (_RELATED[3], "value / 1000", "value / 100"),
+        (_RELATED[4], "hook_view: bool = False", "hook_view: bool = True"),
+    ):
+        path = copied_sources / changed
+        source = path.read_text(encoding="utf-8")
+        assert old in source
+        path.write_text(source.replace(old, new, 1), encoding="utf-8")
+        draft_review_rounds.derived_index.code_version.cache_clear()
+        check(changed, True)
 
 
 def test_index_version_tracks_every_import_used_for_extraction():
-    """本モジュールのimportを加えたら、抽出に使うかを判定してこの一覧と`_index_version`を直す。
+    """抽出モジュールのimportを加えたら、抽出に使うかを判定してこの一覧と`_index_version`を直す。
 
     抽出に使うモジュールは`_EXTRACTION_MODULES`へ、値だけを使う定数は`_index_version`の定数へ加える。
-    抽出に使わないものだけを`unused`へ加える。pyfltr: allow-comment
+    pyfltr: allow-comment
     """
-    tree = ast.parse(Path(draft_review_rounds.__file__).read_text(encoding="utf-8"))
+    tree = ast.parse(Path(draft_review_records.__file__).read_text(encoding="utf-8"))
     imported = {
         f"{node.module}.{alias.name}" if isinstance(node, ast.ImportFrom) else alias.name
         for node in ast.walk(tree)
@@ -691,10 +735,9 @@ def test_index_version_tracks_every_import_used_for_extraction():
         if name.startswith("agent_toolkit.") or (draft_review_rounds._SCRIPT_ROOT / f"{name.split('.')[0]}.py").is_file()  # pylint: disable=protected-access
     }
     constants = {"agent_toolkit._agents_server.wait_summary", "agent_toolkit._common.agents_server_tools.MCP_NAMESPACES"}
-    unused = {"agent_toolkit._common.derived_index", "agent_toolkit._common.state_paths"}
     roots = draft_review_rounds._EXTRACTION_MODULES  # pylint: disable=protected-access
     extraction = {name for name in local if any(name == root or name.startswith(root + ".") for root in roots)}
-    assert local - extraction == constants | unused
+    assert local - extraction == constants
 
 
 def test_index_retries_only_unreadable_records(tmp_path, monkeypatch, capsys):
