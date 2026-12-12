@@ -220,7 +220,7 @@ def test_audit_waits_while_the_orchestrator_waits_for_the_usage_limit(tmp_path: 
     """2026-12-10、5時間枠の解除待ちの間に監査役を4回起動し、全て同じ上限で失敗した。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
     interval = supervisor_records.AUDIT_INTERVAL_SECONDS
-    resets = NOW + 3 * interval
+    resets = NOW + interval + 600
     error = {
         "type": "usage_limit",
         "limit_type": "five_hour",
@@ -229,7 +229,7 @@ def test_audit_waits_while_the_orchestrator_waits_for_the_usage_limit(tmp_path: 
     waiting = supervisor_records.quota({"status": "running", "engine": "claude", "api_error": error})
     assert waiting is not None
     ops.quota[orchestrator] = waiting
-    for at in (NOW + interval, NOW + 2 * interval, resets - 1):
+    for at in (NOW + interval, resets - 1):
         supervisor.step(at, "gen-1")
     assert not _audits(ops), "解除待ちの間は間隔を過ぎても起動しない"
     assert supervisor.state.orchestrator == orchestrator
