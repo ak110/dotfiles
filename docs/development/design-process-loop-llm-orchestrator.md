@@ -430,7 +430,7 @@ private-notesはWIの共有に全ホストが使っており、新しい接続�
 
 ## atk serveのprocess-loop画面
 
-- process-loop画面（`/process-loop`、ナビゲーションの「process-loop」）は、稼働と直近の採用を上部に置き、最新の点検報告をその下に広く表示する。
+- process-loop画面（`/process-loop`、ナビゲーションの「process-loop」）は、スーパーバイザーとオーケストレーターの稼働を上部に置き、最新の点検報告をその下に広く表示する。
   初めに開く「概要」は、点検時刻と最新報告を示し、過去の報告も選べる。
   `judgment report`は報告同士の排他の中で現在の会話を確かめ、会話と点検秒の組ごとにMarkdownを記録する。
   後任の契約や判断の更新と混ぜず、ホストごとの`supervisor/report-history.json`に新しい順で20件を残す。

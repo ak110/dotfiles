@@ -64,6 +64,8 @@ async def test_gemini_key_is_masked_and_shows_prepay_conditions(
         await page.get_by_role("navigation", name="設定の分類").get_by_text("接続・資格情報", exact=True).click()
         row = page.locator('[data-setting="gemini_credits_api_key"]')
         await _open_setting(row)
+        await expect(row).not_to_contain_text("既定値:")
+        await expect(row).to_contain_text("後払いや請求書払いのキーを登録すると実費が上限なく")
         for term in ("最低5ドル", "自動チャージ", "約10分間", "請求書払い", "実費が上限なく", "同意", "1担当"):
             await expect(row).to_contain_text(term)
         await expect(row).to_contain_text("gemini_payg_api_keyに登録し直してください")

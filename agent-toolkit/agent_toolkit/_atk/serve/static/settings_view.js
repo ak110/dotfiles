@@ -297,7 +297,7 @@ export function createSettingsView({content, navigation, actions}) {
   function updateDetails(record, key, item) {
     const lines = [];
     if (item.format && !item.choices?.length && key !== "serve_port") lines.push(`形式: ${item.format}`);
-    if (item.default !== undefined) lines.push(`既定値: ${item.default || "未指定"}`);
+    if (item.default !== undefined && (!item.secret || item.default)) lines.push(`既定値: ${item.default || "未指定"}`);
     const timing = reflection(key, item, data(""));
     if (timing) lines.push(`反映: ${timing}`);
     if (item.environment && item.import_status) lines.push(item.import_status);
