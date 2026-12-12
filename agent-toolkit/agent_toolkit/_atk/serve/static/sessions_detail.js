@@ -12,6 +12,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   let renderLimit = 0;
   const DETAIL_PAGE_SIZE = 100;
   let currentDetail = null;
+  let waitingForList = true;
   const FOLLOW_TAIL_PX = 48;
   // 描画済みの末尾からこの距離以内まで読み進めたら、続きのイベントを描画する。左ペインの番兵の`rootMargin`と同じ値とする。  // pyfltr: allow-comment
   const RENDER_AHEAD_PX = 400;
@@ -160,8 +161,8 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
 
   // ローカルの記録は本文の後に費用を別に取得するため、取得中は前回の値か「算出中」を表示する。  // pyfltr: allow-comment
   function renderCost(detail) {
-    const cost = detailCost(detail);
-    const text = costText(cost, Boolean(detail.cost_pending));
+    const cost = waitingForList ? null : detailCost(detail);
+    const text = costText(cost, Boolean(detail.cost_pending || (waitingForList && detail.cost)));
     detailUsageEl.textContent = cost ? `${text}（${cost.own ? "この記録" : "子孫を含む"}）` : text;
     detailUsageEl.title = cost ? "API料金で換算した推定費用" : "";
   }
@@ -321,14 +322,14 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     target[0]?.scrollIntoView({block: "start"});
   }
   function currentSearch() { return document.getElementById("session-search").value.trim(); }
-  function refreshSearch(move = false) {
+  function refreshSearch(move = false, previousMatch = null) {
     const needle = currentSearch().toLowerCase();
     const inputs = conversationOnly ? visibleEvents : (currentDetail?.events ?? []).map((event, index) => ({event, index}));
     searchMatches = needle ? inputs.flatMap(({event, index}) => {
       const value = [event.text, event.name, JSON.stringify(event.detail ?? "")].filter(Boolean).join("\n").toLowerCase();
       return value.includes(needle) ? [index] : [];
     }) : [];
-    searchPosition = searchMatches.length ? 0 : -1;
+    searchPosition = searchMatches.length ? Math.max(0, searchMatches.indexOf(previousMatch)) : -1;
     showSearch(move);
   }
   function showSearch(move) {
@@ -337,8 +338,9 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     for (const id of ["session-search-prev", "session-search-next"]) document.getElementById(id).disabled = !searchMatches.length;
     CSS.highlights?.delete("session-search");
     detailEl.querySelector(".event-search-match")?.classList.remove("event-search-match");
-    if (!move || searchPosition < 0) return;
-    const target = moveToEvent(searchMatches[searchPosition]);
+    if (searchPosition < 0) return;
+    const index = searchMatches[searchPosition];
+    const target = move ? moveToEvent(index) : detailEl.querySelector(`[data-event-index="${index}"]`);
     if (!target) return;
     target.classList.add("event-search-match");
     if (!CSS.highlights || typeof Highlight === "undefined") return;
@@ -385,14 +387,25 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
       [host, startedAt ? `開始 ${formatTime(startedAt)}` : ""].filter(Boolean).join(" · ");
   }
 
-  function renderDetail(detail, preserved = null) {
-    currentDetail = detail;
+  // 一覧が遅くても本文は先に表示し、親子関係が分かってから費用の範囲と見出しを更新する。  // pyfltr: allow-comment
+  function initialListReady() {
+    waitingForList = false;
+    if (currentDetail) renderHeading(currentDetail);
+  }
+
+  function renderHeading(detail) {
     const engineLabel = ENGINE_LABELS[detail.engine] || detail.engine;
     const entry = getSessions().find(item => isSelected(selected, item));
     detailTitleEl.textContent = detail.session_name || entry?.label || engineLabel;
     setOrigin(detail.host, detail.started_at);
     document.getElementById("session-context").textContent =
       [detail.session_name || entry?.label ? engineLabel : "", detail.cwd || entry?.cwd].filter(Boolean).join(" · ");
+    renderCost(detail);
+  }
+
+  function renderDetail(detail, preserved = null) {
+    currentDetail = detail;
+    renderHeading(detail);
     detailEl.replaceChildren();
 
     if (parentTrail.length > 0) {
@@ -403,7 +416,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     if (usageText(detail.usage)) {
       recordFacts.textContent = `${detail.omitted_bytes ? "表示範囲の" : ""}トークン ${usageText(detail.usage)}`;
     }
-    renderCost(detail);
 
     if (Array.isArray(detail.subagents) && detail.subagents.length > 0) {
       detailEl.append(renderSubagents(detail, preserved?.subagentsOpen));
@@ -440,7 +452,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     setReadingControlsVisible(true);
     appendEvents(preserved ? preserved.renderLimit : DETAIL_PAGE_SIZE, preserved);
     restoreDetailFocus(preserved?.focus);
-    refreshSearch();
+    refreshSearch(false, preserved ? searchMatches[searchPosition] : null);
     detailScroller().scrollTop = preserved ? preserved.scrollTop : 0;
     renderEventsNearEnd();
   }
@@ -543,7 +555,7 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
   }
 
   // `trail`は開こうとする記録の委譲元を古い順に並べる。左ペインから選んだ記録には委譲元が無いため、省略した場合は空とする。  // pyfltr: allow-comment
-  async function openSession(host, engine, path, trail = [], updateUrl = true, focusDetail = true, initialList = null) {
+  async function openSession(host, engine, path, trail = [], updateUrl = true, focusDetail = true) {
     cancelOtherCost(host, engine, path);
     selected = { host, engine, path };
     if (updateUrl && location.pathname.endsWith("/sessions")) {
@@ -577,12 +589,6 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     const operation = beginOperation("sessions", "open-session", {trigger: "click"});
     let outcome = "ok";
     try {
-      // 明示URLは一覧取得前でも閲覧領域を開くが、費用の集計範囲を決める親子関係は一覧から得る。  // pyfltr: allow-comment
-      if (initialList) await initialList;
-      if (generation !== detailGeneration) {
-        outcome = "superseded";
-        return;
-      }
       const response = await (timedFetch("sessions", `${BASE_PATH}/api/sessions/detail?${query.toString()}`, {}, operation.timing));
       if (!response.ok) {
         const error = new Error(`記録を取得できません (${response.status})`);
@@ -658,5 +664,5 @@ export function createSessionDetail({ENGINE_LABELS, sessionDiagnostic, formatTim
     detailEl.replaceChildren();
     setReadingControlsVisible(false);
   }
-  return {init, clear, openSession, refreshSelectedDetail, followPath, isChild: () => parentTrail.length > 0};
+  return {init, clear, initialListReady, openSession, refreshSelectedDetail, followPath, isChild: () => parentTrail.length > 0};
 }
