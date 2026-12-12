@@ -201,7 +201,7 @@ def allocation_kinds(engine: str) -> frozenset[str]:
         if identity:
             return resolve_mutable_setting(key, account=account)
         # アカウントを識別できない時は、どれかのアカウントで外した区分を使わない。  pyfltr: allow-comment
-        table = config_settings.parse_account_settings(resolve_mutable_setting("account_settings"))
+        table = config_settings.parse_account_settings(resolve_mutable_setting("account_settings"), keep_unknown=True)
         if any(row.get(key) == "false" for name, row in table.items() if name.startswith(f"{engine}:")):
             return "false"
         return resolve_mutable_setting(key)
