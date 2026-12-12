@@ -24,7 +24,7 @@ from agent_toolkit._testing.codex_plugin_support import _make_plugin_root, _owne
 # backendの内部境界を直接検証する。
 # pylint: disable=protected-access
 
-pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
+pytestmark = pytest.mark.usefixtures("subscription_only_backend", "codex_stable_plugin_roots")
 
 
 @pytest.fixture(autouse=True)

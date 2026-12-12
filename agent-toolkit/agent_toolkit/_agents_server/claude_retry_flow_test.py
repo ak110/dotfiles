@@ -27,7 +27,7 @@ from agent_toolkit._testing.agents_server_support import (
     install_backend,
 )
 
-pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
 
 @pytest.mark.parametrize("kind", ["seven_day", "seven_day_overage_included"])

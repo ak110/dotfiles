@@ -9,13 +9,32 @@
 
 | 出典 | 確認日 | この記録で使う内容 |
 | --- | --- | --- |
+| [Codex App Server](https://developers.openai.com/codex/app-server/) | 2026-12-12 | 実験的な応答フィールドの要求方法、利用枠の取得と省略可能なクレジット情報 |
+| [個人向けクレジット](https://help.openai.com/en/articles/12642688-using-credits-for-flexible-usage-in-chatgpt-personal-plans) | 2026-12-12 | 同梱分の後の自動消費と自動購入の違い |
+| [Businessの支出管理](https://help.openai.com/en/articles/20001155-managing-credits-and-spend-controls-in-chatgpt-business) | 2026-12-12 | 席の同梱分とユーザーごとのクレジット消費上限 |
 | [How resets work in Codex](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex) | 2026-12-12（ページの表示は「5日前に更新」） | 定期の回復、保存型・自動・有料のリセット、行使の条件、期限 |
 | [Claude Fable models on your plan](https://support.claude.com/en/articles/15424964-claude-fable-models-on-your-plan) | 2026-12-12（ページの日付は2026-11-09） | 席種ごとのFableの消費先 |
 | [Claude Fable 5.2 launch offers](https://support.claude.com/en/articles/17506494-claude-fable-5-2-launch-offers) | 2026-12-12（ページの表示は「今週更新」） | Fable限定のリセット権が戻す範囲、席種ごとの本数と期限 |
 
-WI 20261210-170328-001の起草時（2026-12-10）にも同じ3件が確認されており、この記録の内容と矛盾はなかった。
+WI 20261210-170328-001の起草時（2026-12-10）にもリセットとFableの3件が確認されており、この記録の内容と矛盾はなかった。
 
 ## Codex
+
+### 同梱分の後の課金
+
+`account/read`と`account/rateLimits/read`は認証先と残量を別々に返す。
+Codex 0.177.3の`codex app-server generate-json-schema`と`--experimental`を付けた出力を比較した。
+`GetAccountResponse`の`workspaceRouting.chatgptAccountId`は後者だけにあるため、起動と観測の初期化で`capabilities.experimentalApi`を指定する。
+メールアドレスや`userId`だけではワークスペースを特定できない。
+利用枠側の`accountId`も省略可能なので、認証先との照合ができなければ、残量をその接続の課金停止の根拠にしない。
+
+`credits`は現在の残高の情報で、残高ゼロは自動購入や追加消費を止める設定ではない。
+`ordinaryUsageAllowed`は同梱分の利用可否であり、追加消費の停止を示さない。
+一方、`individualLimit`はその利用者の消費上限を表す。
+期限内のクレジット上限が明示的に0なら、同梱分を超えてクレジットは使えない。
+上限や課金先が不明なら、禁止した区分に移る可能性のある接続を外し、ほかの許可された候補を試す。
+
+### 回復と在庫
 
 | 事象 | ベンダーの説明 | atkの扱い |
 | --- | --- | --- |

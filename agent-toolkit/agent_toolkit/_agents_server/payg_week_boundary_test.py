@@ -48,6 +48,9 @@ def _weekly_payg_entries(engine, monday):
     return rows
 
 
+pytestmark = pytest.mark.usefixtures("subscription_only_backend")
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("engine", ["claude", "codex"])
 @pytest.mark.parametrize(

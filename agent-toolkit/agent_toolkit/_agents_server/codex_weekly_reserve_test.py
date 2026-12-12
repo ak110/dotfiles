@@ -17,7 +17,7 @@ from agent_toolkit._testing.agents_server_support_common import FakeBackend, _in
 from agent_toolkit._testing.codex_backend_support import _completed_turn
 
 # pylint: disable=protected-access
-pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
 
 @pytest.fixture(autouse=True)

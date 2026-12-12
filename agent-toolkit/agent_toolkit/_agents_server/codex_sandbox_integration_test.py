@@ -8,6 +8,8 @@ import pytest
 from agent_toolkit._agents_server import codex, codex_rpc
 from agent_toolkit._testing.isolation import restore_host_environment
 
+pytestmark = pytest.mark.usefixtures("subscription_only_backend")
+
 
 @pytest.fixture(autouse=True)
 def _codex_log_capture(caplog: pytest.LogCaptureFixture):

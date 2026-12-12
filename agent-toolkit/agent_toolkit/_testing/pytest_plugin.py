@@ -16,6 +16,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Generator, Iterator
 from multiprocessing import resource_tracker
 from types import FrameType
@@ -926,6 +927,29 @@ def agents_server_isolation(
 ) -> None:
     """agents_serverのmanagerとMCPツールのテストを、事前確認・子プロセス・共有リスナー・待機時間から切り離す。"""
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-subscription")
+
+
+@pytest.fixture
+def subscription_only_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    """課金の観測を扱わないバックエンド試験で、枯渇時に追加消費しない契約を模す。  pyfltr: allow-comment"""
+    from agent_toolkit._atk import billing_connection
+    from agent_toolkit._common import usage_settings
+    from agent_toolkit._testing.config_support import zero_credit_cap
+
+    def profile(engine: str) -> dict[str, object]:
+        result = usage_settings.read_metadata(engine)
+        account = result.get("account") or "fixture"
+        return {
+            **result,
+            "account": account,
+            "account_key": result.get("account_key") or account,
+            "billing_account": account,
+            "billing_observed_at": time.time(),
+            "extra_usage_enabled": False,
+            "individual_limit": zero_credit_cap(),
+        }
+
+    monkeypatch.setattr(billing_connection, "profile_for_launch", profile)
 
 
 @pytest.fixture(name="index_path")

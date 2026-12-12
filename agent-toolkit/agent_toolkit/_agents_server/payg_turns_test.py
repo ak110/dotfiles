@@ -232,7 +232,7 @@ async def test_recheck_workspace_credits_before_sending_next_turn(tmp_path, spen
 
     client = _TierClient()
     session = _codex_session(tmp_path, provider="openai")
-    usage_settings.record_metadata("codex", {"credits": {"hasCredits": True, "unlimited": False}})
+    usage_settings.record_metadata("codex", {"individual_limit": None, "credits": {"hasCredits": True, "unlimited": False}})
     async with subject.AppServerManager({}, asyncio.Condition()) as manager:
         with pytest.raises(ValueError, match="支払い区分"):
             await manager._start_turn(session, "続ける", cast(Any, client))

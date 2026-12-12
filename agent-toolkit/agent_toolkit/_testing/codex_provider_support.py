@@ -12,7 +12,7 @@ from agent_toolkit._agents_server import codex
 from agent_toolkit._atk import config
 from agent_toolkit._common import session_registry, usage_settings
 from agent_toolkit._testing.agents_server_support import FakeCodexClient
-from agent_toolkit._testing.config_support import observe_stopping_subscriptions
+from agent_toolkit._testing.config_support import observe_stopping_subscriptions, zero_credit_cap
 
 # 公開操作へ渡す状態とRPC応答を準備する。
 # pylint: disable=protected-access
@@ -72,8 +72,10 @@ class ProviderClient(FakeCodexClient):
             return {
                 "accountId": self.snapshot_id,
                 "ordinaryUsageAllowed": self.allowed,
-                "credits": {"hasCredits": False, "unlimited": False},
-                "rateLimits": {"primary": {"usedPercent": 100, "resetsAt": 1, "windowDurationMins": self.window_minutes}},
+                "rateLimits": {
+                    "individualLimit": zero_credit_cap(),
+                    "primary": {"usedPercent": 100, "resetsAt": 1, "windowDurationMins": self.window_minutes},
+                },
             }
         result = await super().request(method, params, **kwargs)
         if method == "thread/unsubscribe":

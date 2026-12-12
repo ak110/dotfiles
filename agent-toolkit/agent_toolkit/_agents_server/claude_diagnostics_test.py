@@ -50,6 +50,9 @@ def test_prepare_debug_file_disables_debug_when_directory_is_unavailable(
     assert claude._prepare_debug_file("delegate") is None
 
 
+pytestmark = pytest.mark.usefixtures("subscription_only_backend")
+
+
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
 async def test_resume_without_debug_file_reaches_sdk(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:

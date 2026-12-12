@@ -13,6 +13,7 @@ import pytest
 from agent_toolkit._atk import config, outcome, run_skill, run_skill_state
 from agent_toolkit._common import session_activity, session_review
 from agent_toolkit._testing import git_repository, session_evidence_support
+from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 from agent_toolkit._testing.run_skill_support import _engine_env, _Env, _records, _run
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
@@ -101,6 +102,7 @@ def _prepare_batch_run(engine_env: _Env, tmp_path: pathlib.Path, monkeypatch: py
     session_id = "11111111-1111-4111-8111-111111111111"
     codex_home = tmp_path / "codex"
     monkeypatch.setenv("CODEX_HOME", str(codex_home))
+    observe_stopping_subscriptions()
     transcript = codex_home / "sessions/2026/11/20" / f"rollout-2026-11-20T00-54-42-{session_id}.jsonl"
     session_evidence_support.write_jsonl(
         transcript,

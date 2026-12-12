@@ -10,7 +10,7 @@ from agent_toolkit._agents_server import codex, manager, resume_waits, state
 from agent_toolkit._common.delegated_session import FINAL_RESPONSE_NOTICE
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, install_backend
 
-pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
 
 def _activity(thread: str, kind: str, identifier: str) -> dict:

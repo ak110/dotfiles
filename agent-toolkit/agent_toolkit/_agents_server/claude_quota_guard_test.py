@@ -14,7 +14,7 @@ from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import claude_quota_guard, runtime_environment, usage_settings
 from agent_toolkit._testing import isolation, limit_policies
 
-pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
 
 # 週の45%経過の観測。余裕幅は設定の半分になり、余裕幅10%なら閾値95%、20%なら90%になる。  # pyfltr: allow-comment

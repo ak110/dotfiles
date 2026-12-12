@@ -60,6 +60,9 @@ class _McpClient(QueueClaudeClient):
             raise RuntimeError("CONNECT_TIMEOUT")
 
 
+pytestmark = pytest.mark.usefixtures("subscription_only_backend")
+
+
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("route", ["専念型", "付随型"])

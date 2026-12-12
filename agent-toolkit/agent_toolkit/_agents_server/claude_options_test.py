@@ -25,6 +25,8 @@ from agent_toolkit._common import plugin_environment, startup_features
 from agent_toolkit._testing.agents_server_claude_support import _capture_options, _lightweight_environment
 from agent_toolkit._testing.agents_server_support import FakeClaudeClient, ResultMessage, SystemMessage
 
+pytestmark = pytest.mark.usefixtures("subscription_only_backend")
+
 
 @pytest.mark.parametrize("settings_kind", ["none", "json", "file", "missing", "invalid", "array"])
 @pytest.mark.parametrize("launch_kind", ["delegate", "explore", "write", "shell"])

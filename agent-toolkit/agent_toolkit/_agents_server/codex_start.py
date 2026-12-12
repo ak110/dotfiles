@@ -374,10 +374,17 @@ class CodexStartMixin:
                     if thread_response is None:
                         raise AppServerError("Codex connection candidates were rejected: " + "; ".join(failures))
                 else:
+                    # 接続を登録していない場合も、設定ファイルの別の課金先を暗黙には使わない。  pyfltr: allow-comment
+                    params["modelProvider"] = codex_connection.SUBSCRIPTION_PROVIDER
                     tier = await _current_service_tier(client.request, cwd, subscription=None, stage=stage, model=model)
                     thread_response = await _send_with_service_tier(
                         client, "thread/start", params, tier, provider=None, record_start=True
                     )
+                    if (
+                        thread_response.get("modelProvider", codex_connection.SUBSCRIPTION_PROVIDER)
+                        != codex_connection.SUBSCRIPTION_PROVIDER
+                    ):
+                        raise AppServerError("thread/start did not confirm the subscription provider")
         except TimeoutError as exc:
             diagnostic_method = getattr(client, "initialization_diagnostic", None)
             diagnostic = (

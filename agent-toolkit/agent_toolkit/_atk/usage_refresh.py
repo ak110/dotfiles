@@ -359,6 +359,7 @@ def record_codex(
             "account": account,
             "contract": contract,
             "permission_account": permission_account,
+            "individual_limit": default_bucket.get("individualLimit"),
             "billing_account": authenticated
             if authenticated == identified == quota_account and routed in (None, authenticated)
             else None,

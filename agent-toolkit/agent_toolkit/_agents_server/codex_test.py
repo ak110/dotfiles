@@ -40,7 +40,7 @@ from agent_toolkit._testing import late_descendant
 from agent_toolkit._testing.agents_server_support import _complete
 from agent_toolkit._testing.codex_backend_support import _completed_turn, _ProcessTierClient, _TierClient
 from agent_toolkit._testing.codex_plugin_support import _owned_async_child
-from agent_toolkit._testing.config_support import observe_stopping_subscriptions
+from agent_toolkit._testing.config_support import observe_stopping_subscriptions, zero_credit_cap
 
 # backendの内部境界を直接検証する。
 # pylint: disable=protected-access
@@ -412,7 +412,7 @@ async def test_auto_tier_sends_priority_on_start_turn_and_resume(tmp_path, monke
                 raise OSError("不要な再取得")
             return {"config": {"model_provider": "openai"}}
         if method == "account/rateLimits/read":
-            return {"accountId": "workspace", "credits": {"hasCredits": False, "unlimited": False}}
+            return {"accountId": "workspace", "rateLimits": {"individualLimit": zero_credit_cap()}}
         if method == "account/read":
             answer = next(plans)
             if isinstance(answer, TimeoutError):
@@ -464,7 +464,7 @@ async def test_managed_start_and_order_change_keep_verified_subscription(tmp_pat
         if method == "config/read":
             return {"config": {"model_provider": "openai", "model_providers": {"paid": {}}}}
         if method == "account/rateLimits/read":
-            return {"accountId": workspace, "credits": {"hasCredits": False, "unlimited": False}}
+            return {"accountId": workspace, "rateLimits": {"individualLimit": zero_credit_cap()}}
         if method == "thread/unsubscribe":
             return {"status": "notLoaded"}
         if method == "account/read":

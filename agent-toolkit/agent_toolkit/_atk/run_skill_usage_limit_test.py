@@ -222,7 +222,9 @@ def test_codex_subscription_probe_launch_and_resume_use_same_provider(engine_env
 
     def wait(_seconds):
         if revoke:
-            usage_settings.record_metadata("codex", {"credits": {"hasCredits": True, "unlimited": False}})
+            usage_settings.record_metadata(
+                "codex", {"individual_limit": None, "credits": {"hasCredits": True, "unlimited": False}}
+            )
 
     monkeypatch.setattr(run_skill, "time", types.SimpleNamespace(time=time.time, monotonic=time.monotonic, sleep=wait))
     code, _out, err = _run(["--target-repo", str(engine_env.repo), "resume-skill"], capsys)

@@ -9,6 +9,7 @@ import pytest
 from agent_toolkit._atk import claude_connection, codex_connection, config_resolution, config_settings, usage_refresh
 from agent_toolkit._common import usage_settings
 from agent_toolkit._testing import isolation
+from agent_toolkit._testing.config_support import zero_credit_cap
 
 
 def _observe(engine: str, **facts: object) -> None:
@@ -31,8 +32,8 @@ def _observe(engine: str, **facts: object) -> None:
         ("claude", {"extra_usage_enabled": False}, {"extra_usage_enabled": True}),
         (
             "codex",
-            {"credits": {"hasCredits": False, "unlimited": False}},
-            {"credits": {"hasCredits": True, "unlimited": False}},
+            {"individual_limit": zero_credit_cap()},
+            {"individual_limit": None, "credits": {"hasCredits": True, "unlimited": False}},
         ),
     ],
 )
@@ -83,14 +84,15 @@ def test_workspace_credit_requires_its_own_permission(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "credits,expected",
+    "credits,cap,expected",
     [
-        ({"hasCredits": False, "unlimited": False, "balance": "0"}, True),
-        ({"hasCredits": True, "unlimited": False}, False),
-        (None, False),
+        ({"hasCredits": False, "unlimited": False, "balance": "0"}, None, False),
+        (None, zero_credit_cap(), True),
+        ({"hasCredits": True, "unlimited": False}, None, False),
+        (None, None, False),
     ],
 )
-def test_initial_codex_read_never_sends_a_turn(monkeypatch, credits, expected):
+def test_initial_codex_read_never_sends_a_turn(monkeypatch, credits, cap, expected):
     isolation.allow_usage_refresh(monkeypatch)
     calls = []
 
@@ -99,7 +101,10 @@ def test_initial_codex_read_never_sends_a_turn(monkeypatch, credits, expected):
         if method == "account/read":
             return {"account": {"type": "chatgpt"}, "workspaceRouting": {"chatgptAccountId": "fixture"}}
         assert method == "account/rateLimits/read"
-        return {"accountId": "fixture", "rateLimits": {"credits": credits, "primary": {"usedPercent": 1}}}
+        return {
+            "accountId": "fixture",
+            "rateLimits": {"individualLimit": cap, "credits": credits, "primary": {"usedPercent": 1}},
+        }
 
     async def server(operation):
         return await operation(request)
@@ -135,7 +140,8 @@ def test_initial_claude_read_never_sends_a_turn(monkeypatch, enabled, expected):
 )
 def test_codex_missing_or_conflicting_quota_identity_cannot_confirm_stop(quota):
     usage_refresh.record_codex(
-        {**quota, "rateLimits": {"credits": {"hasCredits": False, "unlimited": False}}}, account="fixture"
+        {**quota, "rateLimits": {"credits": {"hasCredits": False, "unlimited": False}, "individualLimit": zero_credit_cap()}},
+        account="fixture",
     )
     assert "subscription" not in config_resolution.allocation_kinds("codex")
 
@@ -144,3 +150,33 @@ def test_missing_extra_usage_does_not_inherit_previous_stop():
     _observe("claude", extra_usage_enabled=False)
     usage_refresh.record_claude_report({"rate_limits": {"limits": []}}, account="fixture")
     assert "subscription" not in config_resolution.allocation_kinds("claude")
+
+
+@pytest.mark.parametrize(
+    ("cap", "identity", "allowed"),
+    [
+        ("0", "fixture", True),
+        ("0.00", "fixture", True),
+        ("0", None, False),
+        ("0", "other", False),
+        ("unlimited", "fixture", False),
+        ("1", "fixture", False),
+        (None, "fixture", False),
+    ],
+)
+def test_zero_balance_does_not_establish_a_credit_cap(monkeypatch, cap, identity, allowed):
+    monkeypatch.setenv(config_settings.config_env_name("codex_credits_permitted"), "false")
+    bucket = {"limitId": "codex", "credits": {"hasCredits": False, "unlimited": False, "balance": "0"}}
+    if cap is not None:
+        bucket["individualLimit"] = {
+            "unit": "credit",
+            "limit": cap,
+            "used": "0",
+            "remainingPercent": 0,
+            "resetsAt": int(time.time()) + 600,
+        }
+    usage_refresh.record_codex({"accountId": identity, "rateLimits": bucket}, account="fixture")
+    for role in ("cli", "orchestrate", "delegate"):
+        assert bool(codex_connection.provider_entries(role)) is allowed
+    usage_refresh.record_codex({"accountId": "fixture", "rateLimits": {"limitId": "codex"}}, account="fixture")
+    assert not codex_connection.provider_entries("delegate")

@@ -11,7 +11,7 @@ from agent_toolkit._agents_server import configured_model, engine_availability, 
 from agent_toolkit._atk import claude_connection, usage_refresh
 from agent_toolkit._common import usage_settings
 
-pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
 
 @pytest.mark.asyncio

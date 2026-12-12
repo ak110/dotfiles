@@ -39,7 +39,7 @@ from agent_toolkit._testing.helpers import delivery_payload
 # backendの内部境界を直接検証する。
 # pylint: disable=protected-access
 
-pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
+pytestmark = pytest.mark.usefixtures("subscription_only_backend", "codex_stable_plugin_roots")
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

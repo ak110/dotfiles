@@ -249,6 +249,8 @@ class CodexConnectionsMixin:
             if not isinstance(configuration, dict):
                 raise codex_resume_state.IncompatibleResumeError("Codexの再開先設定を取得できず、状態互換性を確認できない")
             target = configuration.get("model_provider") or "openai"
+            if not codex_providers.has_provider_configuration():
+                target = codex_connection.SUBSCRIPTION_PROVIDER
         if not isinstance(target, str):
             raise codex_resume_state.IncompatibleResumeError("Codexの再開先設定が不正で、状態互換性を確認できない")
         if session.codex_state_provider != target:

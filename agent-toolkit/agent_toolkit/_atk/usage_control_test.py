@@ -13,15 +13,30 @@ from agent_toolkit._testing.config_support import (
     _isolate_serve_environment_fixture,
     _main,
     _write_config,
+    zero_credit_cap,
 )
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
 
 
+def _subscription(account: str) -> None:
+    usage_settings.record_metadata(
+        "codex",
+        {
+            "account": account,
+            "contract": "pro",
+            "reset_available_count": 0,
+            "billing_account": account,
+            "billing_observed_at": time.time(),
+            "individual_limit": zero_credit_cap(),
+        },
+    )
+
+
 def _seed():
     store = usage_control.local_store()
     now = time.time()
-    usage_settings.record_metadata("codex", {"account": "fixture", "contract": "pro", "reset_available_count": 0})
+    _subscription("fixture")
     row = usage_allocation.Observation(
         engine="codex",
         account="fixture",
@@ -168,7 +183,7 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
         "codex_payg_weekly_budget_usd": "0",
     }
     _write_config(tmp_path, values)
-    usage_settings.record_metadata("codex", {"account": "fixture", "contract": "pro", "reset_available_count": 0})
+    _subscription("fixture")
     assert config_resolution.connection_order("codex", "delegate") == ("credits", "subscription")
     store = _seed()
     monkeypatch.setattr(model_catalog, "cached", lambda engine: {"fixture": ["high"]} if engine == "codex" else None)
@@ -209,7 +224,7 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
     _permit(tmp_path, values, subscription="false", credits="false")
     assert config_resolution.connection_order("codex", "delegate") == ()
     assert config.parse_unresolved_model_candidates("execute") == [("codex", "configured", "low")]
-    usage_settings.record_metadata("codex", {"account": "other", "contract": "pro", "reset_available_count": 0})
+    _subscription("other")
     assert config_resolution.connection_order("codex", "delegate") == ("subscription",)
 
 
@@ -242,7 +257,7 @@ def test_unknown_account_does_not_inherit_credits(tmp_path: Path):
     from agent_toolkit._atk import config_resolution
 
     _write_config(tmp_path, {"codex_credits_provider": "credits-fixture"})
-    assert config_resolution.connection_order("codex", "delegate") == ("subscription",)
+    assert config_resolution.connection_order("codex", "delegate") == ()
 
 
 def test_unreadable_permissions_close_the_launch(monkeypatch):
@@ -255,7 +270,7 @@ def test_unreadable_permissions_close_the_launch(monkeypatch):
             raise ValueError("broken")
         return original(key, **kwargs)
 
-    usage_settings.record_metadata("codex", {"account": "fixture", "contract": "pro", "reset_available_count": 0})
+    _subscription("fixture")
     monkeypatch.setattr(config_resolution, "resolve_mutable_setting", unreadable)
     assert config_resolution.allocation_kinds("codex") == frozenset()
     assert config_resolution.connection_order("codex", "delegate") == ()
@@ -265,7 +280,7 @@ def test_unconfigured_host_stops_only_after_subscription_is_revoked(tmp_path: Pa
     from agent_toolkit._atk import codex_connection
 
     _write_config(tmp_path, {})
-    usage_settings.record_metadata("codex", {"account": "fixture", "contract": "pro", "reset_available_count": 0})
+    _subscription("fixture")
     assert not codex_connection.managed()
     _permit(tmp_path, {}, subscription="false")
     assert codex_connection.managed()
@@ -286,7 +301,17 @@ def test_unreadable_observation_closes_every_launch_until_it_is_readable(
     row = {f"{engine}_subscription_permitted": "false"}
     values = connection[engine] if credits_connection else {}
     _write_config(tmp_path, values | {"account_settings": json.dumps({f"{engine}:fixture": row})})
-    usage_settings.record_metadata(engine, {"account": "fixture", "account_key": "fixture"})
+    usage_settings.record_metadata(
+        engine,
+        {
+            "account": "fixture",
+            "account_key": "fixture",
+            "billing_account": "fixture",
+            "billing_observed_at": time.time(),
+            "individual_limit": zero_credit_cap(),
+            "extra_usage_enabled": False,
+        },
+    )
     original = usage_settings.read_metadata
 
     def unreadable(name: str):
@@ -318,7 +343,16 @@ def test_unreadable_observation_closes_every_launch_until_it_is_readable(
 def test_claude_without_connection_settings_follows_subscription_permission(tmp_path: Path, permitted, launch):
     from agent_toolkit._atk import claude_connection, config_resolution
 
-    usage_settings.record_metadata("claude", {"account": "fixture@example.com", "account_key": "fixture"})
+    usage_settings.record_metadata(
+        "claude",
+        {
+            "account": "fixture@example.com",
+            "account_key": "fixture",
+            "billing_account": "fixture@example.com",
+            "billing_observed_at": time.time(),
+            "extra_usage_enabled": False,
+        },
+    )
     account = config_resolution.current_account("claude")
     assert account
     _write_config(tmp_path, {"account_settings": json.dumps({account: {"claude_subscription_permitted": permitted}})})

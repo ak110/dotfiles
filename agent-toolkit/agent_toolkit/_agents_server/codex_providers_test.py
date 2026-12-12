@@ -22,7 +22,7 @@ from agent_toolkit._testing.codex_provider_support import (
     complete,
     set_connections,
 )
-from agent_toolkit._testing.config_support import observe_stopping_subscriptions
+from agent_toolkit._testing.config_support import observe_stopping_subscriptions, zero_credit_cap
 
 # 公開結果とRPCの内部状態を比較する。
 # pylint: disable=protected-access
@@ -64,6 +64,7 @@ class _ResetStartupClient(ProviderClient):
                 "ordinaryUsageAllowed": bool(self.consume_count) and self.scenario != "five-hour",
                 "rateLimits": {
                     "limitId": "codex",
+                    "individualLimit": zero_credit_cap(),
                     "primary": {
                         "usedPercent": 100 if self.scenario in {"five-hour", "five-hour-only"} else 1,
                         "resetsAt": self.resets_at,
@@ -96,19 +97,6 @@ class _ResetStartupClient(ProviderClient):
         return {"outcome": "reset"}
 
 
-def _observe_without_credits(monkeypatch, client):
-    """利用枠の応答へ、同梱分を枯渇時に止まる観測（残高なし・無制限なし）を加える。  pyfltr: allow-comment"""
-    request_quota = client.request_quota
-
-    async def request(method, params):
-        read = await request_quota(method, params)
-        if method == "account/rateLimits/read":
-            read.result.setdefault("credits", {"hasCredits": False, "unlimited": False})
-        return read
-
-    monkeypatch.setattr(client, "request_quota", request)
-
-
 @pytest.mark.parametrize("identity", ["known", "unknown", "unknown:prev", "save-error"])
 @pytest.mark.asyncio
 async def test_start_projects_authenticated_workspace_only(identity, monkeypatch, tmp_path, provider_environment):
@@ -126,7 +114,6 @@ async def test_start_projects_authenticated_workspace_only(identity, monkeypatch
                 read.result["accountId"] = workspace
                 read.result["ordinaryUsageAllowed"] = True
                 read.result["rateLimits"]["secondary"]["usedPercent"] = 0
-                read.result["credits"] = {"hasCredits": False, "unlimited": False}
             return read
 
         async def record_allocation(self, generation, observation):
@@ -143,7 +130,7 @@ async def test_start_projects_authenticated_workspace_only(identity, monkeypatch
             "contract": "pro",
             "billing_account": "known",
             "billing_observed_at": time.time(),
-            "credits": {"hasCredits": False, "unlimited": False},
+            "individual_limit": zero_credit_cap(),
         },
     )
     store = usage_allocation.Store(usage_observation.state_dir(), f"local:{usage_settings.context_id()}")
@@ -190,7 +177,6 @@ async def test_fallback_records_the_quota_origin_without_exposing_account(
         lambda *_a, **_kw: [("codex", "gpt-6.2-sol", "high"), ("claude", "fallback", "medium")],
     )
     client = _ResetStartupClient(scenario)
-    _observe_without_credits(monkeypatch, client)
     async with (
         _manager_with_fake("claude") as (manager, _),
         backend_with_client(monkeypatch, client, root=manager) as backend,
@@ -394,7 +380,7 @@ async def test_explicit_openai_api_auth_is_preserved(tmp_path, provider_environm
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider_response", [True, False])
 @pytest.mark.parametrize("resume_provider_response", [True, False])
-async def test_empty_provider_configuration_keeps_current_resume_settings(
+async def test_empty_provider_configuration_does_not_switch_to_unbudgeted_provider(
     monkeypatch, tmp_path, provider_response, resume_provider_response
 ):
     clear_connections(monkeypatch)
@@ -417,8 +403,8 @@ async def test_empty_provider_configuration_keeps_current_resume_settings(
         client.primary = "paid-b"
         response = await backend.send_message(session, "続き")
         assert response["delivery"] == "reply_started"
-        assert client.connection == "paid-b"
-        assert all(params["modelProvider"] == "paid-b" for method, params in client.requests if method == "thread/resume")
+        assert client.connection == "openai"
+        assert all(params["modelProvider"] == "openai" for method, params in client.requests if method == "thread/resume")
 
 
 @pytest.mark.asyncio

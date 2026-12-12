@@ -57,6 +57,8 @@ from agent_toolkit._testing.agents_server_support import (
     install_backend,
 )
 
+pytestmark = pytest.mark.usefixtures("subscription_only_backend")
+
 
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio

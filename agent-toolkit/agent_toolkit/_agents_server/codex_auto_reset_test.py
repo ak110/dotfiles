@@ -16,7 +16,7 @@ from agent_toolkit._testing.codex_backend_support import _completed_turn
 from agent_toolkit._testing.codex_provider_support import ProviderClient, backend_with_client, set_connections
 
 # pylint: disable=protected-access
-pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
 _EMAIL = "example@example.invalid"
 _ACCOUNT = usage_refresh.codex_permission_account({"account": {"email": _EMAIL}})
