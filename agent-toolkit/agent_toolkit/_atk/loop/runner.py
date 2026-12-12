@@ -438,7 +438,7 @@ class AgentsOperations:
             # snapshotはrunnerを読むため、呼ぶときに読む。  # pyfltr: allow-comment
             from agent_toolkit._atk.loop import snapshot  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
-            return snapshot.shortfall_lines(self.directory, _private_notes.default_private_notes(), now=now)
+            return snapshot.queue_lines(self.directory, _private_notes.default_private_notes(), now=now)
         except Exception as error:  # noqa: BLE001  # 集計の失敗でキューの再判定の伝言を止めない
             print(f"処理量と工程別の所要を集計できない: {error}", flush=True)
             return [f"  - 処理量: 実績と工程別の所要を集計できなかった（{error}）。atk wi process-loop snapshotで確かめる。"]
