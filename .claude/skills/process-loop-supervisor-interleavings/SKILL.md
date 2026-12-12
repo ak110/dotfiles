@@ -1,11 +1,11 @@
 ---
-verified-digest: df9e215417fc541456f7cefb7aa4bff8d64367c7eb7868ccbac61c528d5c890f
+verified-digest: ba8acd03372637fd1e40ec5dd8d429dfe421ead0fe5797731d187fd12802e1eb
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
   process-loopのスーパーバイザーの点検（`agent-toolkit/agent_toolkit/_atk/loop/supervisor.py`・`supervisor_inbox.py`・
   `supervisor_audit.py`・`supervisor_records.py`・`supervisor_payg.py`・`supervisor_streaks.py`）の起動、照会、待ち、交代、停止、
-  監査役の扱いと、定期の仕事の単独で起こす期日（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
+  監査役の扱いと、定期の仕事の順序・期日・再通知（`periodic.py`）を変える時と、それらへ触れた変更を検査せずに統合した後に、外部の操作の失敗・会話の出来事・時間の経過の全ての組で、
   異常終了、止まり続け、会話の二重起動、停止要求の無視、終了の取りこぼしが起きないかを確かめる時に起動する。
 verifies:
   - agent-toolkit/agent_toolkit/_atk/loop/periodic.py
@@ -128,6 +128,9 @@ UWIの経路は前提のとおり列挙の外のため、この4回はUWIの変�
 2026年12月12日、監査役の起動にも従量課金の指定を渡す変更（`supervisor_audit.py`、`supervisor_payg.usable`の工程の引数）の後に、性質11を加えて全範囲（6件、876秒）を実行し、性質1〜11に違反はなかった。
 受付に記録の無い監査役の起動の送信のうち従量課金の指定を持つものは、従量課金ありの`short`・`wide`・`deep`で112・11,369・45,275回だった。
 実行の後の差分は、コメントと試験の違反名の文言だけである。
+その後、`5158e23748`から定期の仕事の案内を分ける変更を取り込んだ。
+仕事のキー・順序・間隔と期日の判定は変わらず、案内の文面は性質1〜11の判定に使わない。
+取り込み後の`short`と配送・監査の試験が通ったため、`wide`と`deep`は上記の結果を使った。
 UWIの回答の配送（次のturnの区切りで1回、追送に載せない、期限判定に数えない、後任・保存の失敗・再起動）は`supervisor_uwi_test.py`と`supervisor_uwi_pull_test.py`が直接確かめる。
 この網羅検査は定期の起こしの期限と再通知の間隔そのものは確かめない。
 それらは`supervisor_delivery_test.py`と`supervisor_audit_test.py`の定期の試験が直接確かめる。
@@ -150,6 +153,10 @@ UWIの回答の配送（次のturnの区切りで1回、追送に載せない、
 作成時には、性質8が解除を待つ上限にも当たって失敗し、仕様に合わせて性質の側を直した。
 
 ## 追従
+
+- `periodic_notices.py`の題名・操作説明だけの変更は、`supervisor_delivery_test.py`と`supervisor_test.py`で配送と案内を確かめる。
+  差分と試験から、仕事のキー・順序、期日、組み立て、配送の動作が変わらないと示せる場合だけ、網羅検査と記録の更新は不要とする。
+  期日計算、状態遷移、網羅検査を移すときは移動先も`verifies`に含める。
 
 - 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
   確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/process-loop-supervisor-interleavings/SKILL.md`で記録を進める。

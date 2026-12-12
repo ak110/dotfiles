@@ -246,4 +246,9 @@ details.addEventListener("toggle", () => {
 breakdown.addEventListener("toggle", () => {
   if (breakdown.open) details.open = false;
 });
+document.addEventListener("focusin", event => {
+  for (const panel of [details, breakdown]) {
+    if (panel.open && !panel.contains(event.target)) panel.open = false;
+  }
+});
 form.addEventListener("submit", send);

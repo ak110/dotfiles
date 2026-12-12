@@ -49,20 +49,22 @@ dotfilesの公開担当の返却の検収は`agent-toolkit:process-loop-upkeep/r
 ### CI失敗とIssue・PR（`alerts`）
 
 対象は、`atk config repos list`の登録のうち`process_loop`が有効で、このホストにローカルの作業ツリーがあるリポジトリとする。
-各対象で、期日ごとに`atk wi check-alerts --target-repo <作業ツリー>`を1回実行する。
+期日ごとに`atk wi check-alerts --configured-repos`を1回実行する。
 CIを確かめ、Issue・PRの取り込みを有効にした（`github_issues: true`の）GitHubのリポジトリでは続けてIssue・PRも取り込む。
 
 CI失敗のAWIは原因に合う担当（CI修正）へ、取り込んだIssue・PRはWIの処理へ回す。
-結果は対象ごとに、確認済み（終了コード0）か取得失敗（終了コード1。CIかIssue・PRのどちらかの取得失敗）でturnの出力に残す。
+登録と結果を照合し、CIと有効な取り込みの両方を確認できたかを対象ごとにturnの出力に残す。
+一部の失敗で全体が非0でも、成功した対象の結果は使う。
+中断などで未確認の対象は、登録の不備があれば権限内で解消し、`--configured-repos`の代わりに`--target-repo <作業ツリー>`を指定して確かめる。
 
 ### キューの再判定（`queue`）
 
-`atk wi list --jsonl --state=processable --selection-candidates`（対象・系統の指定は`atk wi list --help`）で、再判定のたびに前回以前の未割当を含む全候補を取り直す。
-`agent-toolkit:process-loop/SKILL.md`「選定」に従い、通常は最古の未割当から割り当てる。
+`agent-toolkit:process-loop/SKILL.md`「選定」に従い、再判定のたびに前回以前の未割当を含む全候補をまとめて取り直し、通常は最古の未割当から割り当てる。
 新着の通知と`--new-since`は起床や差分確認に使う。
 回答が付いたUWIと期限を過ぎた冷却・延期を確認し、配分は新着に限定せず全候補から決める。
 
-通常の`atk wi list --jsonl`で、根拠も再確認の回数もない冷却期限と、作業で解ける条件（負荷の低下を含む）を待つ冷却期限を、期限前でも外して担当か依存に置き換える。
+通常の一覧も`atk wi list --configured-repos --jsonl`でまとめて取得し、選定と同じく取得に失敗した対象を確認し直す。
+一覧で、根拠も再確認の回数もない冷却期限と、作業で解ける条件（負荷の低下を含む）を待つ冷却期限を、期限前でも外して担当か依存に置き換える。
 保留（`hold`）はユーザーのものであり見直さない。
 
 `processing`のまま観測を待つ延期adoptのWI（`## 反映後の観測の再開記録`の最新が「反映後の観測だけが残る」もの）も確かめる。
