@@ -6,7 +6,6 @@ import argparse
 import dataclasses
 import hashlib
 import json
-import logging
 import os
 import pathlib
 import re
@@ -59,6 +58,10 @@ class Result:
     path: pathlib.Path
     removed: bool
     reason: str = ""
+
+
+class _Retained(ValueError):
+    """掃引の診断に残せる、引数やパスを含まない保持理由。  pyfltr: allow-comment"""
 
 
 def _only_hooks_path(parameters: str | None) -> bool:
@@ -175,11 +178,11 @@ def _repo(record: registry.Record) -> pathlib.Path:
 
 def _ensure_available(record: registry.Record) -> None:
     if record.owner is not None and record.owner.exists():
-        raise ValueError("試行の所有プロセスが生存している")
+        raise _Retained("試行の所有プロセスが生存している")
     if any(consumer.exists() for consumer in record.consumers):
-        raise ValueError("試行の消費プロセスが生存している")
+        raise _Retained("試行の消費プロセスが生存している")
     if record.hold and record.phase != "creating":
-        raise ValueError("試行の消費完了が明示されていない")
+        raise _Retained("試行の消費完了が明示されていない")
 
 
 class _InvocationReferences:
@@ -414,7 +417,7 @@ def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool
     """
     path = record.trial.path
     if any(registry.exists(admin / item) for item in _GIT_OPERATIONS):
-        raise ValueError("試行でGit操作が進行中")
+        raise _Retained("試行でGit操作が進行中")
     index = _git(path, "ls-files", "-v", "--stage", "-z").stdout
     tracked: list[pathlib.Path] = []
     for entry in filter(None, index.split(b"\0")):
@@ -448,10 +451,11 @@ def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool
             changed = True
     head = registry.oid(_line(path, "rev-parse", "--verify", "HEAD"))
     if not allow_dirty and (changed or untracked or head != record.initial):
-        raise ValueError("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない")
+        raise _Retained("初期OIDからの変更か未追跡のファイルがある。処分を明示しない限り回収しない")
     tracked_paths = set(tracked)
     tracked_dirs = {parent for item in tracked for parent in item.parents if parent.is_relative_to(path)}
     covered_dirs = {parent for item in covered for parent in item.parents if parent.is_relative_to(path)}
+    extra: list[bytes] = []
     for directory, subdirs, files in os.walk(path, onerror=_fail_walk):
         parent = pathlib.Path(directory)
         names = {entry.casefold() for entry in (*subdirs, *files)}
@@ -469,12 +473,15 @@ def _snapshot(record: registry.Record, admin: pathlib.Path, *, allow_dirty: bool
                 and child != path / ".git"
                 and child not in covered_dirs
                 and not any(child.is_relative_to(item) for item in covered)
-                and not allow_dirty
             ):
-                raise ValueError("Gitが示さない未追跡の内容（空のディレクトリなど）を含む")
+                if not allow_dirty:
+                    raise _Retained("Gitが示さない未追跡の内容（空のディレクトリなど）を含む")
+                extra.append(os.fsencode(child.relative_to(path)))
     digest = hashlib.sha256()
     digest.update(index)
     digest.update(status)
+    for name in sorted(extra):
+        digest.update(name + b"\0")
     # Gitのフィルタが同一視する後発の変更も保護する。  # pyfltr: allow-comment
     for item in (*tracked, *untracked):
         try:
@@ -524,7 +531,7 @@ def _require_private_ref(
     for line in references.splitlines():
         name, symref, upstream, oid = line.split(b"\0")
         if target in (symref, upstream):
-            raise ValueError("別のrefまたはupstreamが専用refを参照している")
+            raise _Retained("別のrefまたはupstreamが専用refを参照している")
         if expected_oid is not None and name == target:
             if symref:
                 raise ValueError("専用refがシンボリックrefになっている")
@@ -541,7 +548,7 @@ def _delete_ref(repo: pathlib.Path, ref: str, expected: str) -> None:
     if actual is None:
         return
     if actual != expected:
-        raise ValueError("専用refが記録したOIDから変化した")
+        raise _Retained("専用refが記録したOIDから変化した")
     _require_private_ref(repo, ref)
     uses = _line(repo, "for-each-ref", "--format=%(refname) %(worktreepath)", ref)
     if any(line.startswith(ref + " ") and line != ref + " " for line in uses.splitlines()):
@@ -567,17 +574,21 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
                 entry = _verify_entry(record, repo)
             elif _proof_matches(admin, trial):
                 record = dataclasses.replace(record, phase="ready")
-        if entry is None or entry.locked or not _proof_matches(admin, trial):
-            raise ValueError("Gitでロック中、または試行所有の証拠が一致しない")
+        if entry is None or not _proof_matches(admin, trial):
+            raise _Retained("試行所有の証拠が一致しない")
         if record.phase == "creating":
             raise ValueError("試行の作成完了を確認できない")
         allow_dirty = discard or record.discard or record.snapshot is not None
         snapshot, dirty = _snapshot(record, admin, allow_dirty=allow_dirty)
         if record.snapshot is not None and record.snapshot != snapshot:
-            raise ValueError("試行が記録した処分状態から変化した")
+            raise _Retained("試行が記録した処分状態から変化した")
         if trial.ref is not None:
             _require_private_ref(repo, trial.ref, own_admin=admin, expected_oid=snapshot[0])
-        if record.snapshot is None:
+        if entry.locked:
+            if record.snapshot is None and (discard or record.discard):
+                registry.save(file, dataclasses.replace(record, snapshot=snapshot))
+            raise _Retained("Gitでロック中")
+        if record.phase != "removing":
             record = dataclasses.replace(record, phase="removing", owner=None, snapshot=snapshot)
             registry.save(file, record)
         _ensure_available(record)
@@ -591,20 +602,21 @@ def _recover(file: pathlib.Path, record: registry.Record, *, discard: bool = Fal
             raise ValueError("処分直前に専用refが変化した")
         force = ("--force",) if dirty else ()
         _git(repo, "worktree", "remove", *force, "--", str(trial.path))
-    elif record.phase == "ready":
-        raise ValueError("作成済みの試行のGit登録が無い")
     elif reason := _external_references(trial.path, owner):
         # 所有者が終了しても、Gitが登録を書き出す前の子プロセスは残り得る。  # pyfltr: allow-comment
         raise ValueError(reason)
     if registry.exists(trial.path) or _verify_entry(record, repo) is not None:
-        raise ValueError("試行のパスまたはGit登録が残っている")
-    if trial.ref is not None:
+        raise _Retained("試行のパスまたはGit登録が残っている")
+    if record.phase == "ready":
+        if trial.ref is not None and _ref_oid(repo, trial.ref) is not None:
+            raise _Retained("Git登録がなく専用refの帰属を確認できない")
+    elif trial.ref is not None:
         _delete_ref(repo, trial.ref, record.snapshot[0] if record.snapshot is not None else record.initial)
     file.unlink()
     return Result(trial.path, True)
 
 
-def retry_locked(state_root: pathlib.Path) -> list[Result]:
+def retry_locked(state_root: pathlib.Path, *, retained: dict[str, str] | None = None) -> list[Result]:
     """呼出元がsweep_accessのロックを保持する。 pyfltr: allow-comment"""
     results = []
     for file in registry.files(state_root):
@@ -615,6 +627,8 @@ def retry_locked(state_root: pathlib.Path) -> list[Result]:
             results.append(_recover(file, record))
         except _RECOVERY_ERRORS as error:
             results.append(Result(path, False, str(error)))
+            if retained is not None:
+                retained[file.stem] = str(error) if isinstance(error, _Retained) else "利用・所有または処分条件を確認できない"
     return results
 
 
@@ -630,9 +644,9 @@ def retry() -> list[dict[str, str | bool]]:
 
 def retry_for_sweep(state_root: pathlib.Path) -> list[pathlib.Path]:
     """掃引のロック下で試行を再試行し、回収したパスを返す。掃引はatkの起動時にこれを渡す。 pyfltr: allow-comment"""
-    results = retry_locked(state_root)
-    if retained := [(str(result.path), result.reason) for result in results if not result.removed]:
-        logging.getLogger(__name__).info("試行worktree%d件を保持した: %s", len(retained), retained)
+    retained: dict[str, str] = {}
+    results = retry_locked(state_root, retained=retained)
+    registry.save_sweep(state_root, retained)
     return [result.path for result in results if result.removed]
 
 
