@@ -52,6 +52,7 @@ from agent_toolkit._common.send_to_user import (
     DELIVERED_NEXT_ACTION,
     UNKNOWN_DELIVERY_ACTION,
     normalize_completion_message,
+    requests_decision,
 )
 lazy from agent_toolkit._atk.send_to_user_recovery import resend_guidance
 lazy from agent_toolkit._atk.wi import operation_permissions
@@ -421,10 +422,20 @@ async def send_to_user(
     if error:
         claims, retry = [], set()
     misdetection_warning = f"誤検出の申告は受理しなかった: {error}" if error else ""
-    if (
+    rejection: tuple[str, str] | None = None
+    if "decision-request" not in retry and requests_decision(message):
+        rejection = (
+            "decision-request",
+            "報告に判断を求める文があるため表示していない。確定した事実と採用済みWIを照合し、既決なら適用し、技術判断は自分で行う。"
+            "必要な問いだけを報告から分け、agent-toolkit:confirm-with-userの「手段の選択」に従う。",
+        )
+    elif (
         "response-language" not in retry
         and response_language_check.check_text(message)[0] is response_language_check.CheckOutcome.WARN
     ):
+        rejection = ("response-language", "本文を日本語で書き直すまで画面へ表示していない。")
+    if rejection:
+        check, explanation = rejection
         action = await run_file_operation(
             resend_guidance,
             _manager().launcher_session_id(),
@@ -432,10 +443,10 @@ async def send_to_user(
             tool_name=CLAUDE_TOOL_NAME,
             tool_use_id=tool_use_id,
             kind=kind,
-            check="response-language",
+            check=check,
         )
         raise ActionableError(
-            "本文を日本語で書き直すまで画面へ表示していない。" + send_misdetection.retry_hint("response-language"),
+            explanation + send_misdetection.retry_hint(check),
             next_action=action,
         )
     try:

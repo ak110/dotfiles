@@ -185,3 +185,41 @@ async def test_saved_report_uses_one_validated_snapshot(monkeypatch, tmp_path, c
     assert not completion_exit.save_receipt(session, delivery_id, "後から写しを書き替える。", root=tmp_path)
     assert completion_exit.report_text(state, root=tmp_path) == expected
     assert not completion_exit.current_reports(entries, session="other")
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["completion", None])
+async def test_decision_request_rejected_before_display(monkeypatch, tmp_path, capsys, kind):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    request = AsyncMock(return_value={"ok": True, "id": "a" * 32})
+    monkeypatch.setattr(function_hook_requests, "request", request)
+    monkeypatch.setattr(mcp_tools, "_MANAGER", SimpleNamespace(launcher_session_id=lambda: "report-main"))
+    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", None)
+    monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
+    message = (
+        "**あなたに判断してほしいこと**: process-loopの処理量の目標（3時間に60件）は、不具合を直すWIも1件に数えている。"
+        "そのため、不具合が増えるほど目標に近づいて見える。目標を「要望の件数」で数える形に変えるか、"
+        "本来の必要量（週100件ほど）に合わせて決め直すことを提案する。目標はあなたが決めたものなので、私からは変えていない。"
+    )
+    with pytest.raises(ToolError, match="採用済みWI") as rejection:
+        await mcp_tools.mcp.call_tool("send_to_user", {"message": message, "kind": kind})
+    request.assert_not_awaited()
+    root = managed_temp.resolve_session_temp("report-main")
+    (saved,) = root.glob("rejected-send-to-user-*/message.md")
+    assert saved.parent.name in str(rejection.value)
+    assert saved.read_text(encoding="utf-8") == message
+    saved.write_text("採用済みの判断を適用しました。", encoding="utf-8")
+    payload = {
+        "session_id": "report-main",
+        "tool_name": "mcp__plugin_agent-toolkit_agents_server__send_to_user",
+        "tool_use_id": "toolu_report",
+        "tool_input": {"body_ref": saved.parent.name, "kind": kind},
+        "cwd": str(tmp_path),
+    }
+    assert dispatch.main(json.dumps(payload)) == 0
+    ready = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
+    assert ready["permissionDecision"] == "allow"
+    assert ready["updatedInput"]["message"] == saved.read_text(encoding="utf-8")
+    await mcp_tools.mcp.call_tool("send_to_user", ready["updatedInput"])
+    request.assert_awaited_once()
