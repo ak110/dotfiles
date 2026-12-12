@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import os
+import pathlib
 import sys
 import time
 from collections.abc import Callable
@@ -32,6 +33,7 @@ from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.usage_settings import deadline, read_metadata, read_settings, settings_path, temporary_settings
+lazy from agent_toolkit._atk import usage_control
 
 MODEL_ORDER_POLICY = (
     "候補は工程別モデル設定の順に試す。"
@@ -395,6 +397,7 @@ def usage_display_snapshot(observed: dict[str, Any], state: dict[str, Any]) -> d
         },
         "report_fetch": report_fetch(claude_account),
         "account_settings": account_settings_view(profiles),
+        "allocation": usage_control.projection(),
         "codex_fast_start": fast_start_snapshot(),
         "unmoved_account_settings": [
             {"key": key, "value": value} for key, value in config_resolution.legacy_account_settings().items()
@@ -411,6 +414,12 @@ def build_parser(sub: Any) -> None:
         "usage",
         **help_text.HELP["atk config usage"],
     )
+    usage.add_argument(
+        "--allocation",
+        choices=("snapshot", "claim", "commit"),
+        help="内部用。期間配分を読み取る、見直しを引き受ける、または判断を保存する",
+    )
+    usage.add_argument("--decision-file", type=pathlib.Path, help="commit用のJSON。claimとdecisionを指定する")
     usage.add_argument("--json", action="store_true", help="詳細をJSONで表示する")
     usage.add_argument("--refresh", action="store_true", help="両エンジンの利用枠を更新してから表示する")
     temporary = help_text.add_command(
@@ -583,6 +592,19 @@ def dispatch(
     resolve: Callable[..., str],
     refresh: Callable[..., None] | None,
 ) -> None:
+    if action := getattr(args, "allocation", None):
+        if args.refresh or (action == "commit") != (args.decision_file is not None):
+            raise ValueError("配分操作に--refreshは指定できません。commitだけに--decision-fileを指定してください")
+        try:
+            result = usage_control.review(action, args.decision_file)
+        except (ValueError, OSError) as error:
+            raise ActionableError(
+                str(error), next_action="atk config usage --allocation snapshotで前提を確認し、最新のclaimで見直す"
+            ) from error
+        print(json.dumps(result, ensure_ascii=False))
+        return
+    if getattr(args, "decision_file", None) is not None:
+        raise ValueError("--decision-fileは--allocation commitに指定してください")
     if args.config_subcommand == "temporary":
         change = None
         if args.temporary_action == "set":
@@ -731,6 +753,7 @@ def dispatch(
                     "current_windows": cli_windows(observed["current_windows"]),
                 },
                 "model_order_policy": MODEL_ORDER_POLICY,
+                "allocation": usage_control.projection(),
                 "settings": model_settings,
                 "temporary": {key: settings.get(key) for key in ("values", "until")},
                 "metadata": _cli_metadata(metadata),

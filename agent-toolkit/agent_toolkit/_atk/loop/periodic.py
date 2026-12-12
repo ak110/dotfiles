@@ -51,7 +51,8 @@ JOBS: tuple[Job, ...] = (
         "queue",
         "キューの再判定",
         "atk wi list --helpの候補取得例で対象系統の全候補を取り直し、"
-        "先行の例外とレーン枠を含む配分はprocess-loopの「選定」に従う",
+        "先行の例外とレーン枠を含む配分はprocess-loopの「選定」に従う。"
+        "作業があればatk config usage --allocation claimで利用枠の見直しが必要か確かめ、claimがあるときだけ期間配分を更新する",
     ),
 )
 KEYS = tuple(job.key for job in JOBS)

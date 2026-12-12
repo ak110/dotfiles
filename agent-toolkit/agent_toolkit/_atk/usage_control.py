@@ -1,0 +1,240 @@
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import json
+import time
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any, cast
+
+import pydantic
+
+from agent_toolkit._atk import config_resolution, config_settings
+from agent_toolkit._common import antigravity_cli, effort, model_catalog, payg_budget, usage_observation, usage_settings
+from agent_toolkit._common import usage_allocation as allocation
+from agent_toolkit._common import usage_permissions as permissions
+
+
+def local_store() -> allocation.Store:
+    return allocation.Store(usage_observation.state_dir(), f"local:{usage_settings.context_id()}")
+
+
+def _digest(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+def _sources() -> dict[str, str]:
+    local = config_settings.local_setting_strings(config_settings.load_config_strict())
+    shared = config_settings.shared_settings_path()
+    if shared is not None:
+        local.update(
+            {
+                key: value
+                for key, value in config_settings.load_shared_settings(shared).items()
+                if key in config_settings.SHARED_SETTING_KEYS
+            }
+        )
+    return local
+
+
+def _products(snapshot: allocation.Snapshot) -> dict[str, str]:
+    current = {}
+    for engine in ("codex", "claude", "agy"):
+        if engine == "agy":
+            identity = antigravity_cli.USAGE_ACCOUNT
+        else:
+            account = config_resolution.current_account(engine)
+            if not account:
+                continue
+            identity = account.partition(":")[2]
+        if engine == "codex":
+            if not any(row.engine == engine and row.account == identity and row.windows for row in snapshot.observations):
+                continue
+        elif not usage_observation.latest_windows(
+            engine, usage_settings.read_metadata("claude").get("account", "") if engine == "claude" else identity
+        ):
+            continue
+        current[engine] = identity
+    return current
+
+
+def _live(row: allocation.Permission, values: Mapping[str, str]) -> allocation.Permission:
+    product = row.account.account.product
+    if product not in payg_budget.ENGINES:
+        return row
+    wallet = payg_budget.parse_account(values.get(payg_budget.account_setting_key(product), ""))
+    budget = payg_budget.parse_budget(values.get(payg_budget.budget_setting_key(product), "0"))
+    reset = False
+    if product == "codex":
+        table = config_settings.parse_account_settings(values.get("account_settings", "{}"), keep_unknown=True)
+        reset = table.get(f"codex:{row.account.account.identity}", {}).get("codex_auto_reset") == "true"
+    return row.model_copy(
+        update={
+            "account": dataclasses.replace(row.account, payg=permissions.PaygPermission(wallet, budget)),
+            "codex_auto_reset": reset,
+        }
+    )
+
+
+def synchronize(store: allocation.Store) -> allocation.Snapshot:
+    snapshot = store.snapshot()
+    sources = _sources()
+    products = _products(snapshot)
+    temporary = usage_settings.temporary_settings()
+    values = sources | {
+        key: config_resolution.resolve_mutable_setting(key, local=sources, shared={}, temporary=temporary)
+        for key in config_settings.PAYG_BUDGET_KEYS | config_settings.PAYG_ACCOUNT_KEYS
+    }
+    existing = {row.account.account: row for row in snapshot.permissions}
+    for product, identity in products.items():
+        key = permissions.Account(product, identity)
+        if key not in existing:
+            existing[key] = allocation.Permission(
+                account=permissions.Permissions(key, subscription=True, credits=False),
+                connection_refs=("subscription",),
+            )
+    rows = tuple(_live(row, values) for row in existing.values())
+    cutover = snapshot.cutover
+    if cutover is None:
+        models = []
+        for key, default in config_settings.MODEL_DEFAULTS.items():
+            value = sources.get(key, default)
+            try:
+                config_settings.validate_stage_model_candidates(value)
+            except ValueError:
+                value = default
+            models.append((cast("allocation.Stage", key.removesuffix("_model")), value))
+        cutover = allocation.Cutover(
+            source_revision=_digest(models), generation=1, members=("local",), initial_models=tuple(models)
+        )
+    if snapshot.cutover != cutover or snapshot.permissions != rows:
+        if not store.update_permissions(
+            snapshot.revisions.permission, lambda current: (cutover, rows) if current.revisions == snapshot.revisions else None
+        ):
+            raise ValueError("利用許可または観測が変わりました。最新の状態からやり直してください")
+        snapshot = store.snapshot()
+    return snapshot
+
+
+def projection(snapshot: allocation.Snapshot | None = None) -> dict[str, Any]:
+    snapshot = snapshot or local_store().snapshot()
+    saved = snapshot.last_decision
+    return {
+        "schema_version": snapshot.cutover.schema_version if snapshot.cutover else None,
+        "permission_revision": snapshot.revisions.permission,
+        "observation_revision": snapshot.revisions.observation,
+        "permissions": [
+            {
+                "engine": row.account.account.product,
+                "account_key": _digest(dataclasses.asdict(row.account.account)),
+                "subscription": row.account.subscription,
+                "credits": row.account.credits,
+                "codex_auto_reset": row.codex_auto_reset,
+                "weekly_budget_usd": None
+                if row.account.payg is None
+                else ("unlimited" if row.account.payg.weekly_budget_usd is None else row.account.payg.weekly_budget_usd),
+            }
+            for row in snapshot.permissions
+        ],
+        "plan_revision": saved.revision if saved else None,
+        "current": bool(
+            snapshot.current
+            and snapshot.current.decision.next_review_at > time.time()
+            and saved
+            and saved.decision.basis == _basis(snapshot)
+        ),
+        "reason": saved.decision.reason if saved else None,
+        "observed_at": max((row.observed_at for row in snapshot.observations), default=None),
+        "updated_at": saved.updated_at if saved else None,
+        "next_check_at": saved.decision.next_review_at if saved else None,
+        "stage_candidates": [candidate.model_dump(mode="json", exclude={"account"}) for candidate in saved.decision.candidates]
+        if saved
+        else [],
+    }
+
+
+def review_due() -> bool:
+    store = local_store()
+    return store.due(basis=_basis(store.snapshot()))
+
+
+def _basis(snapshot: allocation.Snapshot) -> str:
+    catalogs = {engine: model_catalog.cached(engine) for engine in ("codex", "agy")}
+    return _digest([snapshot.revisions.model_dump(), catalogs])
+
+
+class Submission(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
+    claim: allocation.Claim
+    decision: allocation.Decision
+
+
+def _validate(snapshot: allocation.Snapshot, decision: allocation.Decision) -> None:
+    for candidate in decision.candidates:
+        account = permissions.Account(candidate.engine, candidate.account)
+        row = next((p for p in snapshot.permissions if p.account.account == account), None)
+        if row is None or candidate.fast and candidate.engine != "codex":
+            raise ValueError("配分の対象アカウントまたは速度が不正です")
+        if candidate.payment == permissions.Payment.SUBSCRIPTION:
+            enabled = row.account.subscription
+        elif candidate.payment == permissions.Payment.CREDITS:
+            enabled = row.account.credits and candidate.engine != "agy"
+        else:
+            enabled = (
+                row.account.payg is not None
+                and row.account.payg.weekly_budget_usd != 0
+                and candidate.engine != "agy"
+                and "payg" in row.connection_refs
+            )
+        if not enabled:
+            raise ValueError("許可されていない支払い区分です")
+        if candidate.engine == "claude":
+            levels = effort.cli_levels("claude", candidate.model)
+        else:
+            catalog = model_catalog.cached(candidate.engine) or {}
+            if candidate.model not in catalog:
+                raise ValueError("モデル一覧を再取得してください")
+            levels = tuple(catalog[candidate.model] or ())
+        if candidate.effort is not None and candidate.effort not in levels:
+            raise ValueError("指定モデルが受理しないeffortです")
+
+
+def review(action: str, source: Path | None) -> dict[str, Any]:
+    store = local_store()
+    if action == "snapshot":
+        return store.snapshot().model_dump(mode="json")
+    if action == "claim":
+        snapshot = synchronize(store)
+        basis = _basis(snapshot)
+        claim = store.claim(ttl=300, basis=basis, expected=snapshot.revisions)
+        return {
+            "claim": claim.model_dump(mode="json") if claim else None,
+            "snapshot": snapshot.model_dump(mode="json") if claim else None,
+            **(
+                {
+                    "submission_schema": Submission.model_json_schema(),
+                    "next_action": "許可の内側で精度・手戻り・費用・締切と手動の需要を比べ、30分以内の次回時刻を指定し、"
+                    "claimとdecisionをJSONにしてatk config usage --allocation commit --decision-file <ファイル>で保存する",
+                }
+                if claim
+                else {}
+            ),
+        }
+    if action != "commit" or source is None:
+        raise ValueError("配分の保存にはclaimとdecisionを含むJSONファイルが必要です")
+    try:
+        submission = Submission.model_validate_json(source.read_bytes())
+    except (OSError, ValueError) as error:
+        raise ValueError("配分のJSONを読めません。claimとdecisionの内容を確認してください") from error
+    snapshot = synchronize(store)
+    basis = _basis(snapshot)
+    if submission.claim.basis != basis:
+        raise ValueError("判断材料が変わりました。配分を取り直してください")
+    _validate(snapshot, submission.decision)
+    if submission.decision.next_review_at > time.time() + 1800:
+        raise ValueError("次回の見直しは30分以内に指定してください")
+    decision = submission.decision.model_copy(update={"basis": basis})
+    if not store.commit(submission.claim, decision):
+        raise ValueError("見直しの所有者か期限が変わりました。配分を取り直してください")
+    return projection(store.snapshot())

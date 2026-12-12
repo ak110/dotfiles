@@ -80,6 +80,7 @@ class Candidate(_Record):
     effort: Identifier | None = None
     payment: usage_permissions.Payment
     fast: bool = False
+    account: Identifier | None = None
 
 
 class ResetReview(_Record):
@@ -96,6 +97,8 @@ class Decision(_Record):
     candidates: tuple[Candidate, ...] = ()
     basis: Identifier | None = None
     reset_review: ResetReview | None = None
+    concurrency: pydantic.PositiveInt | None = None
+    reserve_reason: Identifier | None = None
 
 
 class Revisions(_Record):
@@ -117,6 +120,7 @@ class Cutover(_Record):
     members: tuple[Identifier, ...]
     temporary_until: pydantic.FiniteFloat | None = None
     baseline_permissions: tuple[Permission, ...] = ()
+    initial_models: tuple[tuple[Stage, Identifier], ...] = ()
 
 
 class Snapshot(_Record):
@@ -176,14 +180,29 @@ class Store:
             raise ValueError("確認時刻を有限値で指定する")
         return now
 
-    def snapshot(self) -> Snapshot:
+    def _state(self) -> _State:
         with usage_observation.allocation_database(self._root, write=False) as db:
             if (
                 db is not None
                 and db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='allocation_state'").fetchone()
             ):
-                return _read(db, self._environment).snapshot
-        return Snapshot()
+                return _read(db, self._environment)
+        return _State()
+
+    def snapshot(self) -> Snapshot:
+        return self._state().snapshot
+
+    def due(self, *, basis: str | None = None) -> bool:
+        state = self._state()
+        now = self._now()
+        if state.claim is not None and now < state.claim.expires_at:
+            return False
+        previous = state.snapshot.current
+        return (
+            previous is None
+            or previous.decision.next_review_at <= now
+            or (basis is not None and previous.decision.basis != basis)
+        )
 
     def record_inputs(
         self,
