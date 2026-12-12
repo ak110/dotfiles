@@ -101,6 +101,7 @@ async def select(
     role: str = "delegate",
     client: Any = None,
     recovery_windows: bool = False,
+    project_allocation: bool = False,
 ) -> ProviderSelection:
     """cwdを含むCodex設定と現在の認証種別から、役割の使用順に沿って接続先を選ぶ。
 
@@ -255,6 +256,8 @@ async def select(
                     observed_at=completed.observed_at if completed is not None else None,
                 )
             if binding is not None:
+                if project_allocation and account_read is not None and limits_read is not None:
+                    await record_allocation(client, account_read, limits_read)
                 await publish_quota_binding(client, binding, prior=prior_binding)
             value = usage.get("ordinaryUsageAllowed")
             allowed = value if isinstance(value, bool) else None
@@ -327,6 +330,45 @@ def binding_from_reads(
 def usage_matches_account(auth: dict[str, Any], usage: dict[str, Any]) -> bool:
     identity = codex_fast_mode.workspace_id(auth) or usage_refresh.codex_permission_account(auth)
     return all(value is None or value == identity for value in (usage.get("accountId"), codex_fast_mode.workspace_id(usage)))
+
+
+async def record_allocation(client: Any, account: codex_quota.Read, limits: codex_quota.Read) -> None:
+    binding = binding_from_reads(account, limits)
+    if binding is None or binding.weekly_id is None or not hasattr(client, "record_allocation"):
+        return
+    workspace = codex_fast_mode.workspace_id(account.result)
+    if (
+        not workspace
+        or workspace.strip() != workspace
+        or workspace == "unknown"
+        or workspace.startswith("unknown:")
+        or limits.result.get("accountId") != workspace
+        or account.result.get("accountId", workspace) != workspace
+        or account.started is None
+        or account.completed is None
+        or limits.started is None
+        or not account.started.observed_at
+        <= account.completed.observed_at
+        <= limits.started.observed_at
+        <= binding.completed.observed_at
+    ):
+        return
+    from agent_toolkit._common import usage_allocation
+
+    try:
+        windows = usage_refresh.codex_allocation_windows(
+            limits.result, account=workspace, contract=binding.contract, observed_at=binding.completed.observed_at
+        )
+        observation = usage_allocation.Observation(
+            engine="codex",
+            account=workspace,
+            contract=binding.contract,
+            observed_at=binding.completed.observed_at,
+            windows=windows,
+        )
+        await client.record_allocation(binding.completed.generation, observation.model_dump_json())
+    except KeyError, OSError, RuntimeError, EOFError, ValueError:
+        _LOG.warning("期間配分用のCodex利用枠の観測を保存できません")
 
 
 async def recover_quota(client: Any, *, timeout: float) -> None:

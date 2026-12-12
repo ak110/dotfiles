@@ -185,6 +185,10 @@ class CodexResource:
             await raw.start()
             return {"pid": raw.process.pid, "environment": raw.parent_environment}
 
+        async def record_allocation(generation: int, observation: str) -> None:
+            if hasattr(raw, "record_allocation"):
+                await raw.record_allocation(generation, observation)
+
         async def quota_generation() -> int | None:
             return getattr(raw, "quota_generation", None)
 
@@ -263,6 +267,7 @@ class CodexResource:
                 "start": start,
                 "request": request,
                 "quota_generation": quota_generation,
+                "record_allocation": record_allocation,
                 "send": send,
                 "notify": notify_io,
                 "shutdown": shutdown,
@@ -328,6 +333,11 @@ class CodexResource:
             response["result"],
             codex_quota.Position.from_wire(response.get("quota_started")),
             completed,
+        )
+
+    async def record_allocation(self, generation: int, observation: str) -> None:
+        await self.resource.operation(
+            "call", operation="record_allocation", arguments={"generation": generation, "observation": observation}
         )
 
     async def admit_quota_notification(self, generation: int) -> bool:

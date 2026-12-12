@@ -10,9 +10,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from agent_toolkit._agents_server import codex, codex_providers, codex_quota, codex_start, codex_weekly_reserve
+from agent_toolkit._agents_server import codex, codex_providers, codex_quota, codex_rpc, codex_start, codex_weekly_reserve
 from agent_toolkit._atk import candidate_exclusions, codex_connection, config
-from agent_toolkit._common import connection_limit, display_time, usage_observation
+from agent_toolkit._common import connection_limit, display_time, usage_allocation, usage_observation, usage_settings
 from agent_toolkit._testing.agents_server_support import _complete, _manager_with_fake
 from agent_toolkit._testing.codex_provider_support import (
     ProviderClient,
@@ -92,6 +92,57 @@ class _ResetStartupClient(ProviderClient):
         if self.scenario == "consume-lost":
             raise codex.AppServerError("lost response")
         return {"outcome": "reset"}
+
+
+@pytest.mark.parametrize("identity", ["known", "unknown", "unknown:prev", "save-error"])
+@pytest.mark.asyncio
+async def test_start_projects_authenticated_workspace_only(identity, monkeypatch, tmp_path, provider_environment):
+    del provider_environment
+    monkeypatch.setenv(connection_limit.ENV, "codex:subscription")
+    raw = codex_rpc.JsonRpcProcess(AsyncMock(), AsyncMock())
+    workspace = "known" if identity == "save-error" else identity
+
+    class Client(_ResetStartupClient):
+        async def request_quota(self, method, params):
+            read = await super().request_quota(method, params)
+            if method == "account/read":
+                read.result["workspaceRouting"]["chatgptAccountId"] = workspace
+            else:
+                read.result["accountId"] = workspace
+                read.result["ordinaryUsageAllowed"] = True
+                read.result["rateLimits"]["secondary"]["usedPercent"] = 0
+            return read
+
+        async def record_allocation(self, generation, observation):
+            if identity == "save-error":
+                raise OSError("synthetic failure")
+            await raw.record_allocation(generation, observation)
+
+    client = Client("subscription")
+    client.quota_generation = raw.quota_generation
+    usage_settings.record_metadata("codex", {"account": "known", "contract": "pro"})
+    store = usage_allocation.Store(usage_observation.state_dir(), f"local:{usage_settings.context_id()}")
+    claim = store.claim(ttl=60)
+    assert claim
+    before = store.snapshot()
+    async with backend_with_client(monkeypatch, client) as backend:
+        session = await backend.start("通常の作業", str(tmp_path))
+        await complete(backend, session)
+    methods = [method for method, _ in client.requests]
+    assert session.codex_model_provider == "openai"
+    assert methods.count("account/rateLimits/read") == methods.count("thread/start") == methods.count("turn/start") == 1
+    assert client.consume_count == 0
+    after = store.snapshot()
+    if identity == "known":
+        (row,) = after.observations
+        assert row.account == "known" and row.windows
+        assert [(window.window_id, window.used_percent) for window in row.windows] == [
+            ("codex:primary", 1),
+            ("codex:secondary", 0),
+        ]
+    else:
+        assert after == before
+        assert store.commit(claim, usage_allocation.Decision(reason="既存", next_review_at=time.time() + 60))
 
 
 @pytest.mark.parametrize(("scenario", "limit_type"), [("exhausted", "seven_day"), ("five-hour-only", "five_hour")])

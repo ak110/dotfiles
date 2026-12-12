@@ -13,7 +13,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Awaitable, Callable, Generator, Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from agent_toolkit._atk import claude_connection, config_usage
@@ -379,6 +379,17 @@ def record_codex(
         },
         identified_account=identified,
         observed_at=now,
+    )
+
+
+def codex_allocation_windows(
+    raw: dict[str, Any], *, account: str, contract: str, observed_at: float
+) -> tuple[usage_observation.QuotaWindow, ...]:
+    by_id = raw.get("rateLimitsByLimitId")
+    bucket = by_id.get("codex") if isinstance(by_id, dict) else raw.get("rateLimits")
+    windows = _codex_windows({"codex": bucket}, account=account, contract=contract, observed_at=observed_at)
+    return tuple(
+        replace(window, limit_name=None) for window in windows if window.window_id in {"codex:primary", "codex:secondary"}
     )
 
 

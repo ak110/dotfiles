@@ -283,7 +283,9 @@ class CodexStartMixin:
             async with asyncio.timeout(shared_state.SESSION_INITIALIZATION_TIMEOUT):
                 selection = None
                 if codex_providers.has_provider_configuration():
-                    selection = await codex_providers.select(client.request, cwd, role=role, client=client)
+                    selection = await codex_providers.select(
+                        client.request, cwd, role=role, client=client, project_allocation=True
+                    )
                     if not codex_providers.has_provider_configuration():
                         selection = None
                 thread_response = None

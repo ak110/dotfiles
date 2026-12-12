@@ -1,0 +1,258 @@
+from __future__ import annotations
+
+import socket
+import sqlite3
+import subprocess
+import threading
+from collections.abc import Generator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from pathlib import Path
+from unittest.mock import Mock
+
+import pydantic
+import pytest
+
+from agent_toolkit._common import usage_allocation as allocation
+from agent_toolkit._common import usage_observation, usage_permissions
+
+_NOW = 1000.0
+_ACCOUNT = usage_permissions.Account("codex", "test-account")
+_PAYMENT = usage_permissions.Payment
+_PERMISSION = allocation.Permission(
+    account=usage_permissions.Permissions(
+        _ACCOUNT, subscription=True, credits=False, payg=usage_permissions.PaygPermission("wallet", 0)
+    ),
+    connection_refs=("subscription-local",),
+)
+_DECISION = allocation.Decision(
+    reason="隔離試験の判断",
+    next_review_at=_NOW + 100,
+    candidates=(allocation.Candidate(stage="execute", engine="codex", model="test-model", payment=_PAYMENT.SUBSCRIPTION),),
+)
+
+
+class _Clock:
+    now = _NOW
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _observation(*, observed_at: float = _NOW, used: float | None = 0, spent: float | None = 0) -> allocation.Observation:
+    return allocation.Observation(
+        engine="codex",
+        account="test-account",
+        observed_at=observed_at,
+        contract="test-plan",
+        seat="test-seat",
+        windows=(usage_observation.QuotaWindow("codex", "test-account", "short", used, None, observed_at),),
+        reset_count=0 if spent is not None else None,
+        spent_usd=spent,
+        pending_usd=None,
+    )
+
+
+def _seed(store: allocation.Store) -> None:
+    assert store.record_inputs(allocation.Revisions(), permissions=(_PERMISSION,), observations=(_observation(),))
+
+
+def test_snapshot_does_not_initialize_write_or_launch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "absent"
+    store = allocation.Store(root, "test-personal")
+    launch = Mock(side_effect=AssertionError("読取が外部呼出しに到達した"))
+    monkeypatch.setattr(subprocess, "Popen", launch)
+    monkeypatch.setattr(socket, "create_connection", launch)
+    assert store.snapshot() == allocation.Snapshot()
+    assert not root.exists()
+
+    _seed(store)
+    before = {path.name: path.read_bytes() for path in root.iterdir()}
+    monkeypatch.setattr(usage_observation, "_writer", launch)
+    assert store.snapshot() == store.snapshot()
+    assert {path.name: path.read_bytes() for path in root.iterdir()} == before
+    launch.assert_not_called()
+
+
+def test_retains_zero_unknown_and_environment_scope_in_one_db(tmp_path: Path) -> None:
+    clock = _Clock()
+    personal = allocation.Store(tmp_path, "test-personal", clock=clock)
+    work = allocation.Store(tmp_path, "test-work", clock=clock)
+    _seed(personal)
+    assert work.snapshot() == allocation.Snapshot()
+    assert work.record_inputs(allocation.Revisions(), permissions=(), observations=(_observation(used=None, spent=None),))
+    mine = personal.snapshot()
+    theirs = work.snapshot()
+    assert theirs.permissions == ()
+    assert mine.permissions == (_PERMISSION,)
+    assert not mine.permissions[0].codex_auto_reset
+    assert mine.observations[0].reset_count == 0
+    assert theirs.observations[0].reset_count is None
+    assert mine.observations[0].spent_usd == 0
+    assert theirs.observations[0].spent_usd is None
+    assert mine.observations[0].windows == _observation().windows
+    assert theirs.observations[0].windows == _observation(used=None).windows
+    assert mine.permissions[0].account.payg == usage_permissions.PaygPermission("wallet", 0)
+
+    owner = personal.claim(ttl=10)
+    other = work.claim(ttl=10)
+    assert owner is not None and other is not None
+    clock.now = _NOW + 1
+    assert not work.commit(owner, _DECISION)
+    assert personal.commit(owner, _DECISION)
+    assert work.snapshot().current is None
+    assert work.commit(other, _DECISION)
+
+
+def test_simultaneous_claims_share_one_owner_until_expiry(tmp_path: Path) -> None:
+    clock = _Clock()
+    scope = "test-work"
+    _seed(allocation.Store(tmp_path, scope, clock=clock))
+    ready = threading.Barrier(2)
+
+    def claim() -> allocation.Claim | None:
+        store = allocation.Store(tmp_path, scope, clock=clock)
+        ready.wait(timeout=10)
+        return store.claim(ttl=10)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.submit(claim), pool.submit(claim)
+        claims = [value for future in (first, second) if (value := future.result()) is not None]
+    assert len(claims) == 1
+    old = claims[0]
+    store = allocation.Store(tmp_path, scope, clock=clock)
+    clock.now = old.expires_at - 0.001
+    assert store.claim(ttl=10) is None
+    clock.now = old.expires_at
+    successor = store.claim(ttl=10)
+    assert successor is not None and successor != old
+    assert not store.commit(old, _DECISION)
+    assert store.commit(successor, _DECISION)
+    clock.now = old.expires_at + 1
+    assert not store.commit(successor, _DECISION)
+    assert store.snapshot().current is not None
+
+
+@pytest.mark.parametrize("changed", ["permission", "observation"], ids=["permission-revoked", "later-observation"])
+def test_old_claim_and_input_writer_do_not_cross_either_revision(tmp_path: Path, changed: str) -> None:
+    clock = _Clock()
+    store = allocation.Store(tmp_path, "test-work", clock=clock)
+    _seed(store)
+    original = store.snapshot()
+    old = store.claim(ttl=20)
+    assert old is not None
+    revoked = allocation.Permission(account=usage_permissions.Permissions(_ACCOUNT, subscription=False))
+    permissions = (revoked,) if changed == "permission" else original.permissions
+    observations = (_observation(observed_at=_NOW + 1, used=20),) if changed == "observation" else original.observations
+    assert store.record_inputs(original.revisions, permissions=permissions, observations=observations)
+    current = store.snapshot()
+    expected = (
+        allocation.Revisions(permission=1, observation=2)
+        if changed == "observation"
+        else allocation.Revisions(permission=2, observation=1)
+    )
+    assert current.revisions == expected
+    clock.now = _NOW + 1
+    assert not store.commit(old, _DECISION)
+    assert not store.record_inputs(original.revisions, permissions=original.permissions, observations=original.observations)
+    assert store.snapshot() == current
+    clock.now = _NOW + 2
+    successor = store.claim(ttl=30)
+    assert successor is not None and successor.revisions == current.revisions
+    clock.now = _NOW + 3
+    assert store.commit(successor, _DECISION)
+
+
+def test_commit_cannot_use_the_time_before_the_write_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = _Clock()
+    store = allocation.Store(tmp_path, "test-work", clock=clock)
+    claim = store.claim(ttl=10)
+    assert claim is not None
+    clock.now = claim.expires_at - 1
+    original = usage_observation.allocation_database
+
+    @contextmanager
+    def database_after_wait(root: Path, *, write: bool) -> Generator[sqlite3.Connection | None]:
+        with original(root, write=write) as db:
+            if write:
+                clock.now = claim.expires_at
+            yield db
+
+    monkeypatch.setattr(usage_observation, "allocation_database", database_after_wait)
+    assert not store.commit(claim, _DECISION)
+    assert store.snapshot().last_decision is None
+
+
+def test_current_decision_reuse_and_stale_decision_history(tmp_path: Path) -> None:
+    clock = _Clock()
+    store = allocation.Store(tmp_path, "test-work", clock=clock)
+    _seed(store)
+    claim = store.claim(ttl=10)
+    assert claim is not None
+    initial = store.snapshot()
+    assert store.record_inputs(initial.revisions, permissions=initial.permissions, observations=initial.observations)
+    clock.now = _NOW + 1
+    assert store.commit(claim, _DECISION)
+    persisted = allocation.Store(tmp_path, "test-work", clock=clock).snapshot()
+    assert persisted.current is not None
+    assert persisted.current.revision == 1
+    assert persisted.current.decision == _DECISION
+    due = _DECISION.next_review_at
+    clock.now = due - 0.001
+    assert store.claim(ttl=10) is None
+    clock.now = due
+    assert store.claim(ttl=10) is not None
+
+    assert store.record_inputs(
+        initial.revisions, permissions=initial.permissions, observations=(_observation(observed_at=due),)
+    )
+    assert store.snapshot().current is None
+    assert store.snapshot().last_decision == persisted.current
+    updated = store.claim(ttl=10)
+    assert updated is not None
+    clock.now = due + 1
+    assert store.commit(updated, allocation.Decision(reason="新しい判断", next_review_at=due + 100))
+    after = store.snapshot().current
+    assert after is not None
+    assert after.revision == 2
+
+
+def test_invalid_decision_leaves_claim_and_db_unchanged(tmp_path: Path) -> None:
+    clock = _Clock()
+    store = allocation.Store(tmp_path, "test-work", clock=clock)
+    claim = store.claim(ttl=10)
+    assert claim is not None
+    bad = allocation.Decision.model_construct(reason="", next_review_at="not-a-date", candidates=())
+    with pytest.raises(pydantic.ValidationError):
+        clock.now = _NOW + 1
+        store.commit(claim, bad)
+    assert store.snapshot() == allocation.Snapshot()
+    assert store.commit(claim, _DECISION)
+
+
+@pytest.mark.parametrize("budget", [float("nan"), float("inf"), -1])
+def test_invalid_budget_is_never_serialized_as_unlimited(budget: float) -> None:
+    with pytest.raises(pydantic.ValidationError, match="週予算"):
+        allocation.Permission(
+            account=usage_permissions.Permissions(_ACCOUNT, payg=usage_permissions.PaygPermission("wallet", budget))
+        )
+
+
+def test_mismatched_observation_windows_rejected() -> None:
+    window = usage_observation.QuotaWindow("codex", "different", "short", 0, None, _NOW)
+    with pytest.raises(pydantic.ValidationError, match="アカウント"):
+        allocation.Observation(engine="codex", account="test-account", observed_at=_NOW, windows=(window,))
+
+
+def test_new_tables_share_the_observation_database_without_replacing_the_old_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)
+    existing = usage_observation.QuotaWindow("codex", "test-account", "short", 0, None, _NOW)
+    usage_observation.observe([existing], setting_signature="test", active_seconds=0)
+    original = usage_observation.latest_windows("codex", "test-account")
+    store = allocation.Store(tmp_path, "test-work")
+    assert original and store.snapshot() == allocation.Snapshot()
+    _seed(store)
+    assert usage_observation.latest_windows("codex", "test-account") == original
+    assert [path.name for path in tmp_path.glob("*.sqlite3")] == ["usage-observations.sqlite3"]

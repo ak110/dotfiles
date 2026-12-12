@@ -1,0 +1,326 @@
+from __future__ import annotations
+
+import math
+import sqlite3
+import time
+import uuid
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from pathlib import Path
+from typing import Annotated, Literal
+
+import pydantic
+
+from agent_toolkit._common import usage_observation, usage_permissions
+
+type Identifier = Annotated[str, pydantic.StringConstraints(min_length=1, strip_whitespace=True)]
+type Amount = Annotated[pydantic.FiniteFloat, pydantic.Field(ge=0)]
+type Engine = Literal["claude", "codex", "agy"]
+type Stage = Literal["orchestrate", "execute", "review", "review_fast", "chores", "chores_fast", "write"]
+
+
+class _Record(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(frozen=True, extra="forbid", strict=True, revalidate_instances="always")
+
+
+class Permission(_Record):
+    account: usage_permissions.Permissions
+    connection_refs: tuple[Identifier, ...] = ()
+    codex_auto_reset: bool = False
+
+    @pydantic.field_validator("account")
+    @classmethod
+    def _validate_budget(cls, account: usage_permissions.Permissions) -> usage_permissions.Permissions:
+        budget = account.payg.weekly_budget_usd if account.payg is not None else None
+        if budget is not None and (isinstance(budget, bool) or not math.isfinite(budget) or budget < 0):
+            raise ValueError("週予算は0以上の有限値またはunlimitedを指定する")
+        return account
+
+
+class ResetRight(_Record):
+    kind: Identifier
+    reference: Identifier | None = None
+    expires_at: pydantic.FiniteFloat | None = None
+    targets: tuple[Identifier, ...] | None = None
+
+
+class Observation(_Record):
+    engine: Engine
+    account: Identifier
+    observed_at: pydantic.FiniteFloat
+    contract: str | None = None
+    seat: str | None = None
+    windows: tuple[usage_observation.QuotaWindow, ...] | None = None
+    models: tuple[Identifier, ...] | None = None
+    reset_rights: tuple[ResetRight, ...] | None = None
+    reset_count: pydantic.NonNegativeInt | None = None
+    spent_usd: Amount | None = None
+    pending_usd: Amount | None = None
+
+    @pydantic.field_validator("windows")
+    @classmethod
+    def _validate_windows(
+        cls, windows: tuple[usage_observation.QuotaWindow, ...] | None, info: pydantic.ValidationInfo
+    ) -> tuple[usage_observation.QuotaWindow, ...] | None:
+        for window in windows or ():
+            if window.engine != info.data.get("engine") or window.account != info.data.get("account"):
+                raise ValueError("観測窓の製品・アカウントが一致しない")
+            if window.used_percent is not None and not 0 <= window.used_percent <= 100:
+                raise ValueError("利用率は0〜100または未取得を指定する")
+            for stamp in (window.observed_at, window.resets_at, window.duration_seconds):
+                if stamp is not None and not math.isfinite(stamp):
+                    raise ValueError("時刻・時間は有限値で指定する")
+        return windows
+
+
+class Candidate(_Record):
+    stage: Stage
+    engine: Engine
+    model: Identifier
+    effort: Identifier | None = None
+    payment: usage_permissions.Payment
+    fast: bool = False
+
+
+class ResetReview(_Record):
+    account: Identifier
+    right: Identifier
+    targets: tuple[Identifier, ...]
+    expires_at: pydantic.FiniteFloat
+    window_ends: tuple[tuple[Identifier, pydantic.FiniteFloat], ...] = ()
+
+
+class Decision(_Record):
+    reason: Identifier
+    next_review_at: pydantic.FiniteFloat
+    candidates: tuple[Candidate, ...] = ()
+    basis: Identifier | None = None
+    reset_review: ResetReview | None = None
+
+
+class Revisions(_Record):
+    permission: pydantic.NonNegativeInt = 0
+    observation: pydantic.NonNegativeInt = 0
+
+
+class SavedDecision(_Record):
+    revisions: Revisions
+    revision: pydantic.PositiveInt
+    updated_at: pydantic.FiniteFloat
+    decision: Decision
+
+
+class Cutover(_Record):
+    schema_version: Literal[1] = 1
+    source_revision: Identifier
+    generation: pydantic.PositiveInt
+    members: tuple[Identifier, ...]
+    temporary_until: pydantic.FiniteFloat | None = None
+    baseline_permissions: tuple[Permission, ...] = ()
+
+
+class Snapshot(_Record):
+    cutover: Cutover | None = None
+    revisions: Revisions = Revisions()
+    permissions: tuple[Permission, ...] = ()
+    observations: tuple[Observation, ...] = ()
+    last_decision: SavedDecision | None = None
+
+    @property
+    def current(self) -> SavedDecision | None:
+        if self.last_decision is not None and self.last_decision.revisions == self.revisions:
+            return self.last_decision
+        return None
+
+
+class Claim(_Record):
+    environment: Identifier
+    token: Identifier
+    revisions: Revisions
+    expires_at: pydantic.FiniteFloat
+    basis: Identifier | None = None
+
+
+class _State(_Record):
+    snapshot: Snapshot = Snapshot()
+    claim: Claim | None = None
+
+
+_TABLE = """CREATE TABLE IF NOT EXISTS allocation_state (
+    environment TEXT PRIMARY KEY NOT NULL,
+    state TEXT NOT NULL
+)"""
+
+
+def _read(db: sqlite3.Connection, environment: str) -> _State:
+    row = db.execute("SELECT state FROM allocation_state WHERE environment=?", (environment,)).fetchone()
+    return _State.model_validate_json(row[0]) if row is not None else _State()
+
+
+def _write(db: sqlite3.Connection, environment: str, snapshot: Snapshot, claim: Claim | None) -> None:
+    state = _State(snapshot=snapshot, claim=claim)
+    db.execute("INSERT OR REPLACE INTO allocation_state VALUES (?, ?)", (environment, state.model_dump_json()))
+
+
+class Store:
+    def __init__(self, root: Path, environment: str, *, clock: Callable[[], float] = time.time) -> None:
+        if not environment or environment != environment.strip():
+            raise ValueError("対象環境の識別子を指定する")
+        self._root = root
+        self._environment = environment
+        self._clock = clock
+
+    def _now(self) -> float:
+        now = self._clock()
+        if not math.isfinite(now):
+            raise ValueError("確認時刻を有限値で指定する")
+        return now
+
+    def snapshot(self) -> Snapshot:
+        with usage_observation.allocation_database(self._root, write=False) as db:
+            if (
+                db is not None
+                and db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='allocation_state'").fetchone()
+            ):
+                return _read(db, self._environment).snapshot
+        return Snapshot()
+
+    def record_inputs(
+        self,
+        expected: Revisions,
+        *,
+        permissions: tuple[Permission, ...],
+        observations: tuple[Observation, ...],
+    ) -> bool:
+        """前提の供給側が、読取時の版と一致する場合にだけ置き換える。pyfltr: allow-comment"""
+        with usage_observation.allocation_database(self._root, write=True) as db:
+            assert db is not None
+            db.execute(_TABLE)
+            state = _read(db, self._environment)
+            current = state.snapshot
+            if current.revisions != expected or (current.cutover is not None and permissions != current.permissions):
+                return False
+            changed_permissions = permissions != current.permissions
+            changed_observations = observations != current.observations
+            if changed_permissions or changed_observations:
+                snapshot = Snapshot(
+                    cutover=current.cutover,
+                    revisions=Revisions(
+                        permission=expected.permission + changed_permissions,
+                        observation=expected.observation + changed_observations,
+                    ),
+                    permissions=permissions,
+                    observations=observations,
+                    last_decision=current.last_decision,
+                )
+                _write(db, self._environment, snapshot, None)
+            return True
+
+    def record_observation(self, observation: Observation, *, commit_guard: Callable[[], AbstractContextManager[bool]]) -> None:
+        with usage_observation.allocation_database(self._root, write=True, best_effort=True) as db:
+            if db is None or not 0 <= self._now() - observation.observed_at <= usage_observation.FRESH_SECONDS:
+                return
+            db.execute(_TABLE)
+            current = _read(db, self._environment).snapshot
+            retained = []
+            for row in current.observations:
+                if (row.engine, row.account) != (observation.engine, observation.account):
+                    retained.append(row)
+                elif row.observed_at >= observation.observed_at:
+                    return
+            revisions = current.revisions.model_copy(update={"observation": current.revisions.observation + 1})
+            snapshot = current.model_copy(update={"observations": (*retained, observation), "revisions": revisions})
+            _write(db, self._environment, snapshot, None)
+            # 接続の世代交代と確定を直列化する。外側の自動COMMITまで保留しない。  pyfltr: allow-comment
+            with commit_guard() as current_generation:
+                if current_generation:
+                    db.commit()
+                else:
+                    db.rollback()
+
+    def update_permissions(
+        self,
+        expected: int,
+        transition: Callable[[Snapshot], tuple[Cutover, tuple[Permission, ...]] | None],
+    ) -> bool:
+        with usage_observation.allocation_database(self._root, write=True) as db:
+            assert db is not None
+            db.execute(_TABLE)
+            current = _read(db, self._environment).snapshot
+            if current.revisions.permission != expected or (result := transition(current)) is None:
+                return False
+            cutover, permissions = result
+            if (cutover, permissions) == (current.cutover, current.permissions):
+                return True
+            snapshot = Snapshot(
+                cutover=cutover,
+                revisions=Revisions(permission=expected + 1, observation=current.revisions.observation),
+                permissions=permissions,
+                observations=current.observations,
+                last_decision=current.last_decision,
+            )
+            _write(db, self._environment, snapshot, None)
+            return True
+
+    def claim(
+        self, *, ttl: float, basis: str | None = None, expected: Revisions | None = None, earlier_check_at: float | None = None
+    ) -> Claim | None:
+        if not math.isfinite(ttl) or ttl <= 0:
+            raise ValueError("所有時間は正の有限値で指定する")
+        if earlier_check_at is not None and not math.isfinite(earlier_check_at):
+            raise ValueError("見直し時刻は有限値で指定する")
+        with usage_observation.allocation_database(self._root, write=True) as db:
+            assert db is not None
+            db.execute(_TABLE)
+            state = _read(db, self._environment)
+            now = self._now()
+            snapshot = state.snapshot
+            if expected is not None and snapshot.revisions != expected:
+                return None
+            previous = snapshot.current
+            if (
+                previous
+                and now < previous.decision.next_review_at
+                and (basis is None or previous.decision.basis == basis)
+                and (earlier_check_at is None or previous.decision.next_review_at <= earlier_check_at)
+            ):
+                return None
+            if state.claim and now < state.claim.expires_at:
+                return None
+            expires_at = now + ttl
+            if not now < expires_at < math.inf:
+                raise ValueError("所有期限を現在より後の有限値で指定する")
+            claim = Claim(
+                environment=self._environment,
+                token=uuid.uuid4().hex,
+                revisions=snapshot.revisions,
+                expires_at=expires_at,
+                basis=basis,
+            )
+            _write(db, self._environment, snapshot, claim)
+            return claim
+
+    def commit(self, claim: Claim, decision: Decision) -> bool:
+        if claim.environment != self._environment:
+            return False
+        decision = Decision.model_validate(decision)
+        if claim.basis is not None and claim.basis != decision.basis:
+            return False
+        with usage_observation.allocation_database(self._root, write=True) as db:
+            assert db is not None
+            db.execute(_TABLE)
+            state = _read(db, self._environment)
+            snapshot = state.snapshot
+            now = self._now()
+            if claim != state.claim or now >= claim.expires_at or claim.revisions != snapshot.revisions:
+                return False
+            if decision.next_review_at <= now:
+                raise ValueError("次回見直し時刻は保存時刻より後を指定する")
+            current = SavedDecision(
+                revisions=snapshot.revisions,
+                revision=snapshot.last_decision.revision + 1 if snapshot.last_decision else 1,
+                updated_at=now,
+                decision=decision,
+            )
+            _write(db, self._environment, snapshot.model_copy(update={"last_decision": current}), None)
+            return True

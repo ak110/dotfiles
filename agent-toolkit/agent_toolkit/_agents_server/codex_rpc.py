@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import sys
+import threading
 import time
 import typing
 from collections import deque
@@ -103,6 +104,7 @@ class JsonRpcProcess:
         self._stderr_task: asyncio.Task[None] | None = None
         self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
         self._quota_reads: dict[int, list[codex_quota.Position]] = {}
+        self._quota_commit = threading.Lock()
         self._quota_generation = 0
         self._quota_sequence = 0
         self.quota_notification_position: codex_quota.Position | None = None
@@ -238,6 +240,20 @@ class JsonRpcProcess:
     @property
     def quota_generation(self) -> int:
         return self._quota_generation
+
+    async def record_allocation(self, generation: int, observation: str) -> None:
+        def save() -> None:
+            from agent_toolkit._common import usage_allocation, usage_observation, usage_settings
+
+            @contextlib.contextmanager
+            def guard() -> typing.Generator[bool]:
+                with self._quota_commit:
+                    yield self._quota_generation == generation
+
+            store = usage_allocation.Store(usage_observation.state_dir(), f"local:{usage_settings.context_id()}")
+            store.record_observation(usage_allocation.Observation.model_validate_json(observation), commit_guard=guard)
+
+        await run_file_operation(save)
 
     async def request_quota(
         self,
@@ -429,8 +445,9 @@ class JsonRpcProcess:
             return
         if isinstance(message.get("method"), str):
             if message_type in codex_quota.ACCOUNT_CHANGED:
-                self._quota_generation += 1
-                self.quota_binding = None
+                with self._quota_commit:
+                    self._quota_generation += 1
+                    self.quota_binding = None
             if message_type in codex_quota.ACCOUNT_CHANGED or message_type == codex_quota.QUOTA_NOTIFICATION:
                 self.quota_notification_position = self._quota_position()
                 try:
