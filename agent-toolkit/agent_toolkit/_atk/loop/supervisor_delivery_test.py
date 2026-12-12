@@ -633,3 +633,21 @@ def test_a_failed_periodic_send_during_a_turn_is_retried_after_the_retry_interva
     assert not ops.sent
     supervisor.step(due + supervisor_records.IN_TURN_RETRY_SECONDS, "gen-1")
     assert len(ops.sent) == 1 and _periodic_keys(ops.sent[0][1]) == list(periodic.KEYS)
+
+
+@pytest.mark.parametrize("key", periodic.KEYS)
+def test_unfinished_job_is_delivered_again(tmp_path: pathlib.Path, ops: FakeOps, key: str) -> None:
+    """照会できなかった仕事だけを未完にし、次の通知で同じ操作を再開できることを確かめる。  pyfltr: allow-comment"""
+    supervisor, session = _started(tmp_path, ops)
+    directory = tmp_path / "supervisor"
+    due = NOW + periodic.INTERVAL_SECONDS
+    supervisor.step(due, "gen-1")
+    assert key in _periodic_keys(ops.sent[-1][1])
+    periodic.record(directory, session, [other for other in periodic.KEYS if other != key], at=due + 60)
+    retry = due + periodic.INTERVAL_SECONDS
+    supervisor.step(retry, "gen-1")
+    assert len(ops.sent) == 2 and _periodic_keys(ops.sent[-1][1]) == [key]
+    assert NOTICES[key][1] in ops.sent[-1][1]
+    periodic.record(directory, session, [key], at=retry)
+    supervisor.step(retry + 1, "gen-1")
+    assert len(ops.sent) == 2 and periodic.read(directory)[key] == retry

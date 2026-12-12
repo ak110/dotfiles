@@ -541,6 +541,58 @@ Playwrightのheadless Chromium（1280×900）で各7回測った中央値は次�
 オーケストレーターからは送らない。
 オーケストレーターが通知を送るための`atk serve notify`は、UWIの自動通知と重なり、ほかに通知を見たユーザーが打てる手のある用途がないため2026年12月9日に撤去した。
 
+## 仕組みの棚卸し
+
+2026年12月12日の見直しでは、処理を続けるための記録と、後から結果を説明するための記録を分けた。
+後者が壊れても前者を止めない。
+一方、配送したか分からない伝言や、有効な指示を捨てると、重複実行や指示の取り消しにつながる。
+このため、全ファイルを一律に空に戻す復旧方法は採らない。
+
+次の表は `_atk/loop/` の実装と、`process-loop`・`process-loop-upkeep` の条件付きの仕事を、障害の種類ごとに照合した結果である。
+出所は実装を加えたcommitか本書で経緯を説明した箇所で、試験欄は対応する試験名の検索語である。
+いずれも現行の経路で起こりうる。
+再試行は一時的な障害が解消した後の再開を指す。
+認証の回復や、消失した原本の内容まで自動で復元できるという意味ではない。
+
+| 仕組みと出所 | 防ぐ障害 | 故障時の影響と自動復旧 | 重なりと判定の理由 | 試験 |
+| --- | --- | --- | --- | --- |
+| 管理先の固定と子の起動（`children`、配布物更新時の再起動） | 配布先の変更による接続先の取り違え | 管理先への要求が止まる。保存した管理領域でサービスを起こし直す | 残す。配布版の選択だけでは管理領域を守れない | `start_and_send_bring_back` |
+| 起動要求の照会（`launches`、ba0fe5fcb1） | 応答を失った後の二重起動 | 起動を保留し同じIDで照会する。期限後に判明した子は止める | 残す。起動後の伝言のIDとは別 | `an_unknown_launch_times_out` |
+| 待機の子（`sessions`、adb4ea455e） | 終了した担当の見落とし | 終了の検知が遅れる。異常終了後に待って子を作り直す | 残す。終了を知る仕事で、成果の検収ではない | `waiter_restarts_after_failed_child` |
+| 終了・通知・回答の取り込み（`supervisor_inbox`、897ea40c3c） | 待機記録の圧縮での終了消失 | 未処理の終了が遅れる。前回位置と保存した項目から続ける | 残す。待機だけでは本文を保存できない | `worker_ends_survive_journal_compaction` |
+| 伝言の受付と撤回（`message_box`、f6b89c5a37） | 複数ホストで同じ依頼を実行する | 同期中は配送を保留し、共有履歴上の最初の確定を照合する | 残す。ホスト間の排他は会話内の受理で代用できない | `a_mark_that_cannot_be_pushed` |
+| 起こしと受理の確認（`supervisor`・`supervisor_records`、4d41e73e12） | 送信後の停止による再送 | 未確定の項目だけを保留し、受理記録を再照会する。未配送確定後だけ再送する | 残す。受付済みでも会話への配送は別 | `a_crash_after_delivery_recovers` |
+| 作業中の割り込みと返却時の伝言（`supervisor_lines`、897ea40c3c） | 期限超過や回答の二重渡し | 途中の配送に失敗したら次の期限か返却時に回す | 残す。回答と通常の通知は割り込める時機が異なる | `a_failed_send_during_a_turn` |
+| 容量交代と解放（`supervisor`、本書「交代」） | 新旧の担当の同時書き込み | 解放を待ち、交代途中の停止後も保存した交代要求から続ける | 残す。起動確認だけでは前任の解放を証明できない | `a_crash_while_rotating` |
+| 点検の再開（`runner`・`state_file`、本書「オーケストレーターの起動・生存確認・利用上限」） | 休止明けの例外による巡回停止 | 保存状態から再開し、再起動で消えた会話を交代させる | 残す。生存の記録と配送状態では更新する時機が異なる | `unexpected_error_returns`、`lost_to_a_reboot` |
+| 配布版の切り替え（`runner`、本書「配布物更新時の再起動」） | 未検証の作業ツリーでの再起動 | 反映が遅れる。公開済みの参照先を再確認し、起動元から実行し直す | 残す。会話の交代だけでは実行中のコードは替わらない | `worktree_changes_neither_restart`、`run_restarts_in_place` |
+| サービスの常駐（`service`、87b646cfea） | 再起動後の停止と半端な設定変更 | 起動失敗時は設定を戻し、稼働中の異常終了はサービスが再起動する | 残す。プロセス内からは自身の終了を回復できない | `a_failed_save_rolls_the_service_back` |
+| 所有者の継承（`orchestrator_identity`・`cli`、f3a132dffc） | 交代での操作権の喪失 | 現在の会話以外の操作を拒み、後任の操作で監督のIDを使う | 残す。指示の継承は操作権の継承ではない | `orchestrator_directive_reaches`、`rerun_child_loads` |
+| 着手の照合（`leases`、bd8359f24d） | 担当終了後の占有と旧期限での誤解放 | 一時的な照会失敗では保持し、巡回か一覧の照会で所有を再確認する | 残す。一覧の操作がない間にも必要 | `without_the_supervisor_the_legacy_lease` |
+| 利用上限と費用の保護（`supervisor_payg`、e52cb85451） | 上限到達後の起動の反復と予算残存中の停止 | 使える候補を再選定し、枯渇時は解除後に再試行する | 残す。一般の障害の休止では予算を扱えない | `payg_launch_rejected_for_quota`、`guarded_claude_is_retried` |
+| 起動失敗の休止（`supervisor`、本書「オーケストレーターの起動・生存確認・利用上限」） | 連続異常終了での資源浪費 | 起動を一時休止し、休止明けに再開する | 残す。上限以外の反復も抑える | `launch_failures_pause` |
+| 継続失敗の連絡（`supervisor_streaks`・`failure_questions`、98201a9081） | 障害の放置と重複通知 | 担当不在なら提案IDで質問を照合し、復旧後に閉じる | UWIに統合。直接の通知では回答や終了を確認できない | `recovery_after_lost_save_response` |
+| 監査役（`supervisor_audit`、3d8153a570） | 伝言が届かないことを受信者自身が見落とす | 監査開始失敗だけなら本体を止めず次回に回す | 残す。実行者の点検だけでは届かなかった伝言を検出できない | `a_failed_audit_launch` |
+| 判断の追加・置換・解除（`judgment`、0c3dd3270b） | 交代時の判断の消失 | 読めない間は変更せず、次回に原本を読み直す | 残す。ユーザーの指示と担当の判断では撤回できる主体が違う | `directive_recovers_after_read_error` |
+| 点検報告（`report_history`、2554560983） | 交代での報告の欠落 | 不正な履歴は原本を別名で残し、その場で新しい報告から再開する | 保護して作り直す。判断の原本を兼ねないので配送を止めない | `invalid_history_is_not_overwritten` |
+| 古い記録の回収（`retention`、8661ae166c） | 保存量の増大と未処理記録の削除 | 登録が読めなければ削除を見送り、次の回収で再判定する | 残す。日付だけでは未完了を区別できない | `retention_retries_after_unreadable` |
+| 定期の期限と完了時刻（`periodic`・`periodic_notices`、79242c8280） | 作業中の期限超過 | 不正な記録の仕事を再通知し、次の実施で時刻を作り直す | 残す。会話を起こした時刻は実施の証拠にならない | `broken_periodic_record`、`failed_periodic_send` |
+| 自ホスト更新（`dotfiles-update`、配布物更新時の再起動） | 古い環境での処理継続 | 更新確認が未完なら次の期限に更新を再通知する | 残す。公開だけでは端末に反映されない | `unfinished_job_is_delivered_again` |
+| 外部の失敗と新着（`alerts`、79242c8280） | CI失敗や投稿の見落とし | 照会が未完なら次の期限に取得を再通知する | 残す。キュー作成前の障害を拾う | `unfinished_job_is_delivered_again` |
+| 公開待ちと放置の点検（`publication`、79242c8280） | 統合後の未送信と回収漏れ | 公開点検が未完なら次の期限に点検を再通知する | 残す。レーン終了は送信の証拠にならない | `unfinished_job_is_delivered_again`、`retired_lane_only_removes` |
+| 選定・処理量未達・待ち条件の再点検（`queue`、fc74af4021） | 新着や着手解放後の放置 | 候補の取得が未完なら次の期限に再判定を促す | 残す。新着だけでは既存の滞留を拾えない | `unfinished_job_is_delivered_again`、`queue_distinguishes_lane_assignment` |
+| 追加割当・統合レーン・マージ用AWI（`lane`・`lane_records`、本書「残したものと消したもの」） | 未処置のWIの誤終了 | 途中の終了後も登録から復元し、残る割当を次の統合で扱う | 残す。選定原本がない経路にも割当が要る | `integrate_additional_wi`、`partially_integrated_lane` |
+| 統合先の保全と回収（`lane_retirement`・`lane_worktree_cleanup`、同上） | 未統合の変更や統合先の消失 | 証明が足りない場合は保持し、次の回収時に再照合する | 残す。作業用の番号と割当の寿命が異なる | `reclaimed_number_goes`、`early_delete_preserves` |
+| 検収と集約候補（`lane_report_owners`、7947b485bc） | 同じ番号の別レーンへの誤帰属 | 所有が不明な報告は採らず、登録と報告を再照合する | 残す。通知は報告の所在を示すだけ | `integration_queue_and_snapshot` |
+| 検収回数の復元（`lane_review_rounds`、a544968cf9） | 部分レビューの二重計上 | 完了した原本だけを次の集計で読み直す | 残す。準備完了回数では代用できない | `reviews_do_not_count_partial` |
+| 所要の復元（`lane_timeline`、e065635f2f） | 未記録を待ち時間ゼロとする誤判定 | 欠けた期間だけ未記録とし、次回も時刻を再構成する | 残す。回数では遅れの所在が分からない | `timeline_marks_missing` |
+| 負荷・滞留と停止の診断（`snapshot`・`cli`、15216104ed） | 数えられない処理をゼロと誤認する | 読めない値は未確認として残し、次の点検で原本から再計算する | 残す。通常の画面と違い原因を調べる入口が要る | `shortfall_distinguishes_unreadable`、`retired_lanes_are_rebuilt` |
+
+定期の4件は、仕事の内容ではなく、通知と実施記録の故障から再開できるかを同じ試験で確かめる。
+外部サービスが恒久的に失われた場合にその内容を取り戻す試験ではない。
+旧方式の通知を残す案は、同じ障害に回答先が2つできるため採らなかった。
+未確定の伝言の再送や、所有が不明な作業ツリーの強制回収は、元の障害を防げる根拠がないため採らない。
+
 ## 残したものと消したもの
 
 2026年12月の作り直しで、`_atk/loop/`の状態機械・作用の実行・判断ごとのrun-skill・容量の自動決定・公開の状態機械と、その試験・網羅検査・旧画面（計約15,000行）を消した。

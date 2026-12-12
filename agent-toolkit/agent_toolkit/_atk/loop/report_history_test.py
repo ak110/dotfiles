@@ -1,10 +1,9 @@
 import argparse
-import json
 import pathlib
 
 import pytest
 
-from agent_toolkit._atk.loop import cli, report_history
+from agent_toolkit._atk.loop import cli, periodic, report_history
 
 
 def test_reports_survive_rotation_and_retries(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -33,13 +32,27 @@ def test_reports_survive_rotation_and_retries(tmp_path: pathlib.Path, monkeypatc
     assert not (tmp_path / "judgment.json").exists()
 
 
-def test_invalid_history_is_not_overwritten(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("original", [b"{}", b"[", b"\xff"])
+def test_invalid_history_is_not_overwritten(tmp_path: pathlib.Path, original: bytes) -> None:
     (tmp_path / "state.json").write_text('{"orchestrator":"current"}', encoding="utf-8")
     path = tmp_path / report_history.NAME
-    path.write_text("{}", encoding="utf-8")
-    with pytest.raises(ValueError, match="履歴"):
-        report_history.record(tmp_path, "current", 1, "報告")
-    assert json.loads(path.read_text(encoding="utf-8")) == {}
-    path.write_text("[]", encoding="utf-8")
+    path.write_bytes(original)
+    with pytest.raises(ValueError, match="現在のオーケストレーター"):
+        report_history.record(tmp_path, "previous", 1, "前任")
+    assert path.read_bytes() == original
+    report_history.record(tmp_path, "current", 1, "報告")
     report_history.record(tmp_path, "current", 2, "次の点検")
-    assert report_history.read(tmp_path)[0]["text"] == "次の点検"
+    assert [row["text"] for row in report_history.read(tmp_path)] == ["次の点検", "報告"]
+    assert [item.read_bytes() for item in tmp_path.glob("report-history-*.invalid")] == [original]
+
+
+@pytest.mark.parametrize("job", periodic.JOBS, ids=periodic.KEYS)
+def test_broken_periodic_record_does_not_silence_a_job(tmp_path: pathlib.Path, job: periodic.Job) -> None:
+    (tmp_path / "state.json").write_text('{"orchestrator":"current"}', encoding="utf-8")
+    (tmp_path / periodic.FILE).write_text("{", encoding="utf-8")
+    assert periodic.read_observed(tmp_path) is None
+    now = job.interval + 1
+    assert job in [item.job for item in periodic.due_jobs(periodic.read(tmp_path), {}, 0, [], now) if item.standalone]
+    periodic.record(tmp_path, "current", [job.key], now)
+    assert periodic.read_observed(tmp_path) == {job.key: now}
+    assert job not in [item.job for item in periodic.due_jobs(periodic.read(tmp_path), {}, 0, [], now + 1)]
