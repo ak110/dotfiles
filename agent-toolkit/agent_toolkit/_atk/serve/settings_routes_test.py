@@ -13,7 +13,7 @@ from agent_toolkit._atk.loop import service as loop_service
 from agent_toolkit._atk.serve import settings_routes, shell_routes, ssh_transport
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.wi.web_input import WebInputError
-from agent_toolkit._common import network_retry
+from agent_toolkit._common import network_retry, usage_settings
 
 
 @pytest.fixture(autouse=True)
@@ -510,3 +510,58 @@ def test_run_remote_atk_writes_unelevated_on_windows(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(settings_routes, "_ssh_unelevated", unelevated)
     assert settings_routes.run_remote_atk("host", "atk wi list --count", timeout=180).returncode == 0
     assert calls[-1] == (expected, "host", "atk wi list --count", 180)
+
+
+@pytest.mark.parametrize("version", ["legacy", "snapshot", "current"])
+def test_remote_temporary_remove_never_becomes_clear_all(monkeypatch, tmp_path, version):
+    key = "claude_code_mode"
+    other = "execute_model"
+    deadline = "2099-03-04T12:00:03+09:00"
+    usage = settings_routes.config_screen.config_usage
+    monkeypatch.setattr(usage_settings.state_paths, "state_dir", lambda: tmp_path)
+    usage.update_temporary(key, "true", deadline)
+    usage.update_temporary(other, "codex:luna/low", deadline)
+    snapshot = {"legacy": version == "legacy", "settings": {key: {"read_only": False}}}
+    if version == "current":
+        snapshot["temporary"] = {"individual": True}
+
+    def run(host, operation, payload):
+        assert host == "sample" and operation == "atk config update"
+        assert payload["action"] in {"temporary-value", "temporary-remove"}
+        settings_routes.config_screen.update_settings(payload)
+        return subprocess.CompletedProcess(operation, 0)
+
+    monkeypatch.setattr(settings_routes, "_remote_snapshot", lambda _host: (snapshot, run))
+    edit = {"action": "temporary-value", "key": key, "value": "false"}
+    remove = {"action": "temporary-remove", "key": key}
+    if version != "current":
+        for action in (edit, remove):
+            with pytest.raises(ValueError, match="SSH先のatkを更新"):
+                settings_routes._remote_update("sample", action)  # noqa: SLF001  # pylint: disable=protected-access
+        assert usage.temporary_settings() == {key: "true", other: "codex:luna/low"}
+    else:
+        settings_routes._remote_update("sample", edit)  # noqa: SLF001  # pylint: disable=protected-access
+        assert usage.temporary_settings() == {key: "false", other: "codex:luna/low"}
+        settings_routes._remote_update("sample", remove)  # noqa: SLF001  # pylint: disable=protected-access
+        assert usage.temporary_settings() == {other: "codex:luna/low"}
+    assert usage.read_settings()["until"] == deadline
+
+
+@pytest.mark.asyncio
+async def test_temporary_actions_do_not_allow_retired_keys_or_account_writes(monkeypatch):
+    sent = []
+    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("host",))
+    monkeypatch.setattr(settings_routes, "_remote_update", lambda *args: sent.append(args))
+    app = quart.Quart(__name__)
+    shell_routes.register_error_handlers(app)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    client = app.test_client()
+    for action in ("temporary", "temporary-value", "temporary-remove"):
+        response = await client.post(
+            "/api/settings?host=host", json={"action": action, "key": "codex_fast_mode", "value": "true"}
+        )
+        assert response.status_code == 400
+    for key in settings_routes.config_settings.ACCOUNT_SETTING_ENGINE:
+        response = await client.post("/api/settings?host=host", json={"action": "set", "key": key, "value": "true"})
+        assert response.status_code == 400
+    assert not sent
