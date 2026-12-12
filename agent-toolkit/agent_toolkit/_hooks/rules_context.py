@@ -52,6 +52,7 @@ lazy from agent_toolkit._hooks import (
     agents_server_session_advisor,
     notice_render,
     progress_self_check,
+    provisional,
     repository_protection,
     session_title,
     timing,
@@ -440,6 +441,8 @@ def main(payload_text: str, *, host: str = "claude") -> int:
 
         session = session_id if isinstance(session_id, str) else ""
         parts = new_notices(session, subject, "rules_context", [content])
+        if policy := provisional.changes(session, subject, payload, "rules_context", start=True):
+            parts.append(policy)
         if parts:
-            emit_response({"hookSpecificOutput": {"hookEventName": event_name, "additionalContext": parts[0]}})
+            emit_response({"hookSpecificOutput": {"hookEventName": event_name, "additionalContext": "\n\n".join(parts)}})
     return 0
