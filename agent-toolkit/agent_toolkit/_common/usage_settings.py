@@ -54,18 +54,25 @@ def deadline(value: str) -> float:
     return parsed.timestamp()
 
 
+TEMPORARY_KEYS = frozenset({"claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd", "claude_code_mode"})
+
+
+def temporary_values(state: dict[str, Any]) -> dict[str, str]:
+    values = state.get("values", {})
+    if not isinstance(values, dict) or any(
+        not isinstance(key, str) or not isinstance(value, str) for key, value in values.items()
+    ):
+        raise ValueError("一時設定のキーと値は文字列で保存する")
+    return {key: value for key, value in values.items() if key in TEMPORARY_KEYS}
+
+
 def temporary_settings() -> dict[str, str]:
     """期限切れは現在の通常設定へ戻し、過去の保存値を書き戻さない。"""
     state = read_settings()
     until = state.get("until")
     if until is not None and (not isinstance(until, str) or deadline(until) <= time.time()):
         return {}
-    values = state.get("values", {})
-    if not isinstance(values, dict) or any(
-        not isinstance(key, str) or not isinstance(value, str) for key, value in values.items()
-    ):
-        raise ValueError("一時設定のキーと値は文字列で保存する")
-    return values
+    return temporary_values(state)
 
 
 def record_metadata(

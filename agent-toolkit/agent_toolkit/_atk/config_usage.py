@@ -64,11 +64,12 @@ def stage_model_lines() -> list[str]:
 
 
 def allowed_temporary_key(key: str) -> bool:
-    return key in {
-        "claude_payg_weekly_budget_usd",
-        "codex_payg_weekly_budget_usd",
-        "claude_code_mode",
-    }
+    return key in usage_settings.TEMPORARY_KEYS
+
+
+def _temporary_view(state: dict[str, Any]) -> dict[str, Any]:
+    values = usage_settings.temporary_values(state)
+    return {"values": values or None, "until": state.get("until") if values else None}
 
 
 def update_temporary(key: str | None, value: str | None, until: str | None) -> tuple[str | None, tuple[str, ...]] | None:
@@ -660,7 +661,7 @@ def dispatch(
             update_temporary(args.key, None, None)
         state = read_settings()
         effective = temporary_settings()
-        temporary = {key: state.get(key) for key in ("values", "until")}
+        temporary = _temporary_view(state)
         if args.json or not is_human_terminal(sys.stdout):
             print(json.dumps({"temporary": temporary, "effective": effective}, ensure_ascii=False))
         elif temporary["values"]:
@@ -794,7 +795,7 @@ def dispatch(
                 "model_order_policy": MODEL_ORDER_POLICY,
                 "allocation": usage_control.projection(),
                 "stage_models": stage_models_view(),
-                "temporary": {key: settings.get(key) for key in ("values", "until")},
+                "temporary": _temporary_view(settings),
                 "metadata": _cli_metadata(metadata),
                 "refresh_failures": settings.get("refresh_failures", []),
                 "running_sessions": running,

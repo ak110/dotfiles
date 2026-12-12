@@ -680,3 +680,33 @@ def test_serve_usage_snapshot_leaves_agy_to_its_direct_display(monkeypatch) -> N
     observe_agy_usage(monkeypatch)
     snapshot = config_usage.usage_display_snapshot(usage_observation.snapshot(include_history=True), {})
     assert not [window for window in snapshot["windows"] if window["engine"] == "agy"]
+
+
+def test_old_host_temporary_values_never_reactivate(tmp_path, capsys):
+    allowed = {"claude_code_mode": "false", "claude_payg_weekly_budget_usd": "0", "codex_payg_weekly_budget_usd": "1"}
+    retired = {
+        **dict.fromkeys(
+            (
+                "orchestrate_model",
+                "execute_model",
+                "review_model",
+                "review_fast_model",
+                "chores_model",
+                "chores_fast_model",
+                "write_model",
+            ),
+            "claude:opus/high",
+        ),
+        "codex_fast_mode": "true",
+        "claude_usage_limit_wait": "never",
+        "codex_usage_limit_wait": "never",
+    }
+    path = usage_settings.settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for _ in range(2):
+        path.write_text(json.dumps({"values": allowed | retired}), encoding="utf-8")
+        assert _main(tmp_path, "config", "temporary", "show", "--json") == 0
+        shown = json.loads(capsys.readouterr().out)
+        assert shown["effective"] == shown["temporary"]["values"] == allowed
+        assert _main(tmp_path, "config", "temporary", "set", "claude_code_mode", "true") == 0
+        assert json.loads(capsys.readouterr().out)["effective"] == allowed | {"claude_code_mode": "true"}
