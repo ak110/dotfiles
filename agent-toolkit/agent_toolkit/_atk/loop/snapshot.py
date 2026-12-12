@@ -23,7 +23,7 @@ from agent_toolkit._atk.loop import (
 from agent_toolkit._atk.serve import entry_index, process_loop_status, wi_operations
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
-from agent_toolkit._atk.wi import lease
+from agent_toolkit._atk.wi import lease, listing_candidates
 from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi import uwi_scan as wi_uwi_scan
 from agent_toolkit._common import display_time, state_paths
@@ -107,17 +107,18 @@ def _scan_queue(notes: pathlib.Path, now: float, entries: list[entry_index.Index
     now_utc = datetime.datetime.fromtimestamp(now, tz=datetime.UTC)
     try:
         resolver_cache: dict[str, str | None] = {}
+        snapshot = wi_readiness.snapshot_from_index(entries, resolver_cache=resolver_cache)
         readiness = wi_readiness.calculate_readiness(
             notes,
             None,
             now=now_utc,
-            snapshot=wi_readiness.snapshot_from_index(entries, resolver_cache=resolver_cache),
+            snapshot=snapshot,
             branch_settings=wi_branches.registry(),
             resolver_cache=resolver_cache,
         )
     except OSError, ValueError:
         return None
-    ready_set = set(readiness.ready)
+    ready_set = listing_candidates.selection_names(snapshot, readiness)
     merge_counts: Counter[str] = Counter()
     lanes = judgment.lane_wis()
     assigned = {name for names in (lanes or {}).values() for name in names}
@@ -657,7 +658,7 @@ def format_text(data: Mapping[str, Any]) -> str:
         merge = queue["merge"]
         merge_text = f"ready {merge['ready']}・hold {merge['hold']}・processing {merge['processing']}"
         lines.append(
-            f"キュー: ready {queue['ready']}件 / マージ用({merge_text})"
+            f"キュー: 選定候補 {queue['ready']}件（依存先と一緒に処理できるWIを含む） / マージ用({merge_text})"
             f" / hold {queue['hold']}件 / cooldown {queue['cooldown']}件 / 未回答UWI {queue['unanswered_uwi']}件"
         )
     res = data["resources"]

@@ -10,8 +10,8 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk import config
 from agent_toolkit._atk.config_repositories import BranchSettings
-from agent_toolkit._atk.serve import wi_operations
-from agent_toolkit._atk.wi import add, branches, entries, listing, readiness, sync
+from agent_toolkit._atk.serve import process_loop_status, wi_operations, wi_routes
+from agent_toolkit._atk.wi import add, branches, entries, listing, listing_candidates, readiness, sync
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_entry_files import write_awi, write_uwi
 
@@ -331,3 +331,40 @@ def test_storage_saves_locally_and_preserves_commit_failure(
         assert saved.endswith("\nはい\n")
     else:
         assert entries.entry_state_of(path) == "hold"
+
+
+def test_counts_follow_selection_across_repositories(tmp_path: pathlib.Path) -> None:
+
+    repo = "github.com/example/repo"
+    write_awi(tmp_path, "first.md")
+    write_awi(tmp_path, "second.md", depends_on=("first.md",))
+    write_awi(tmp_path, "outside.md", target_repo="github.com/example/other")
+    write_awi(tmp_path, "started.md", state="processing")
+    write_uwi(tmp_path, "question.md")
+    write_uwi(tmp_path, "answered.md", answer="はい")
+    write_awi(tmp_path, "waiting.md", depends_on=("question.md",))
+    write_awi(tmp_path, "cool.md", cooldown_until="2099-01-01T00:00:00Z")
+    write_awi(tmp_path, "both.md", cooldown_until="2099-01-01T00:00:00Z", depends_on=("question.md",))
+    merge = write_awi(tmp_path, "merge.md")
+    merge.write_text(merge.read_text(encoding="utf-8").replace("type: awi", "type: awi\nmerge_branch: topic"), encoding="utf-8")
+    operations = wi_operations.Operations(tmp_path)
+    for target in (None, repo):
+        filters = {"type": "all", "status": "active"}
+        if target:
+            filters["target_repo"] = target
+        rows, warnings = operations.entries_with_warnings(filters)
+        assert not warnings
+        selected = listing_candidates.selection_candidates(
+            tuple(entries.iter_entries(tmp_path, ["inbox", "processing"], target)),
+            readiness.calculate_readiness(tmp_path, target),
+        )
+        assert {entry[0].name for entry in selected} == {
+            "first.md",
+            "second.md",
+            "started.md",
+            "answered.md",
+            "merge.md",
+            *([] if target else ["outside.md"]),
+        }
+        assert wi_routes.state_counts(rows) == {"ready": len(selected), "processing": 1, "cooldown": 2, "dependency": 1}
+    assert process_loop_status.throughput(operations, 1800000000)["ready_regular"] == 3

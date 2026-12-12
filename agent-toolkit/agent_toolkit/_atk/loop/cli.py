@@ -73,7 +73,7 @@ def print_throughput(private_notes: pathlib.Path, now: float) -> None:
         f"（マージ用AWIを含めると直近3時間 {_count_text(long['adopted'])}）、"
         f"目標 直近3時間 {process_loop_status.TARGET_REGULAR_3H}件"
     )
-    print(f"着手できる通常のAWI: {_count_text(counts['ready_regular'])}")
+    print(f"着手できる通常のAWI: {_count_text(counts['ready_regular'])}（依存先と一緒に処理できるAWIを含む）")
 
 
 def build_status_parser(parser: argparse.ArgumentParser) -> None:
@@ -684,11 +684,15 @@ def cmd_judgment(args: argparse.Namespace) -> int:
         lines = [line for line, outside in formatters.markdown_body_lines(text) if outside]
         if [line[3:].strip() for line in lines if line.startswith("## ")] != headings:
             outcome.report_warning(
-                "点検報告の見出しが書式と異なる", next_action="次の点検では## に続けて" + "、".join(headings) + "の順に書く"
+                "点検報告の見出しが書式と異なる",
+                next_action="次の点検では## に続けて" + "、".join(headings) + "の順に書く",
+                source="process-loop-report-format",
             )
         if re.search(r"(?<![0-9])\d{8}-\d{6}-\d{3,}(?![0-9]|\.md)", text):
             outcome.report_warning(
-                "点検報告に拡張子のないWI名がある", next_action="次の点検ではWI名を.mdまで書き、表題を添える"
+                "点検報告に拡張子のないWI名がある",
+                next_action="次の点検ではWI名を.mdまで書き、表題を添える",
+                source="process-loop-report-format",
             )
         return 0
     if args.file is not None or args.checked_at is not None:
