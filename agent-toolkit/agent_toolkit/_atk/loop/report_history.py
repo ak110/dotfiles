@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import json
 import pathlib
+import time
 from typing import Any
 
-lazy from filelock import FileLock
-
 from agent_toolkit._atk.loop import state_file
-lazy from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common import file_lock
+from agent_toolkit._common.atomic_file import atomic_write
 
 NAME = "report-history.json"
 LIMIT = 20
@@ -42,10 +42,14 @@ def record(directory: pathlib.Path, session: str | None, at: int, text: str) -> 
     if not 0 < len(text) <= TEXT_LIMIT:
         raise ValueError(f"点検報告は1～{TEXT_LIMIT}文字で指定する")
     # pyfltr: allow-comment 所有を確かめる前に報告同士を直列化し、旧会話が後任の報告を読み書きの間に失わせない。
-    with FileLock(directory / "report-history.lock", timeout=5):
-        if state_file.current(directory, session) is None:
-            raise ValueError("点検報告は現在のオーケストレーターの会話から行う")
-        rows = [row for row in read(directory) if (row["session"], row["at"]) != (session, at)]
-        rows.insert(0, {"session": session, "at": at, "text": text})
-        rows.sort(key=lambda row: row["at"], reverse=True)
-        atomic_write(directory / NAME, json.dumps(rows[:LIMIT], ensure_ascii=False))
+    with (directory / "report-history.lock").open("a+", encoding="utf-8") as lock:
+        file_lock.acquire_until(lock, time.monotonic() + 5)
+        try:
+            if state_file.current(directory, session) is None:
+                raise ValueError("点検報告は現在のオーケストレーターの会話から行う")
+            rows = [row for row in read(directory) if (row["session"], row["at"]) != (session, at)]
+            rows.insert(0, {"session": session, "at": at, "text": text})
+            rows.sort(key=lambda row: row["at"], reverse=True)
+            atomic_write(directory / NAME, json.dumps(rows[:LIMIT], ensure_ascii=False))
+        finally:
+            file_lock.release_lock(lock)
