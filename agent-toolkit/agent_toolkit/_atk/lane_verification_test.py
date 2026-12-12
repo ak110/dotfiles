@@ -5,7 +5,9 @@ from __future__ import annotations
 import contextlib
 import json
 import pathlib
+import subprocess
 import sys
+import time
 from collections.abc import Callable
 
 import pytest
@@ -46,9 +48,27 @@ def test_integrate_manifest_timeout_reclaims_verification_descendants(
     code, _result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, record["initial_head"]))
     assert code == 2 and "verification_timeout" in stderr
     assert not marker.exists()
+    wait = subprocess.Popen.wait
+    observed_pid = None
+
+    def wait_after_start(process, timeout=None):
+        nonlocal observed_pid
+        if process.args[-1] == program and timeout == 0.5:
+            deadline = time.monotonic() + 20
+            while not marker.exists() or not marker.stat().st_size:
+                if process.poll() is not None:
+                    return process.returncode
+                if time.monotonic() >= deadline:
+                    pytest.fail("回収前に検証の子PIDが記録されなかった")
+                time.sleep(0.01)
+            observed_pid = int(marker.read_text(encoding="utf-8"))
+            assert lane.psutil.pid_exists(observed_pid)
+        return wait(process, timeout=timeout)
+
+    monkeypatch.setattr(subprocess.Popen, "wait", wait_after_start)
     data.update(verification=[[sys.executable, "-c", program]], verification_timeout=0.5)
     manifest.write_text(json.dumps(data), encoding="utf-8")
-    code, _result, _stderr = _invoke(
+    code, _result, stderr = _invoke(
         capsys, *_integration_args(record, repo, manifest, record["initial_head"]), "--run-verification"
     )
     child = None
@@ -56,7 +76,9 @@ def test_integrate_manifest_timeout_reclaims_verification_descendants(
         if marker.exists():
             child = lane.psutil.Process(int(marker.read_text(encoding="utf-8")))
     try:
-        assert code != 0 and marker.exists()
+        assert marker.exists(), f"検証の子が起動しなかった: {stderr}"
+        assert observed_pid == int(marker.read_text(encoding="utf-8")), stderr
+        assert code != 0, stderr
         stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))
         assert stored["integration"]["results"]["verification-0"]["timed_out"]
         if child is not None:
