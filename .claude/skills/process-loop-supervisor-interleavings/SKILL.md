@@ -1,5 +1,5 @@
 ---
-verified-digest: eee14c0f7b9b2a77a3e2b5b1ee42b24b66409aa7267ab3f639b0f191dbf228b1
+verified-digest: df9e215417fc541456f7cefb7aa4bff8d64367c7eb7868ccbac61c528d5c890f
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -46,7 +46,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 | --- | --- | --- |
 | 時間の経過 | 30秒、30分余り、1時間余り | 点検の間隔、起動の待ち、監査役の間隔 |
 | 出来事 | なし、担当の終了、会話のturnの完了・失敗、待つ上限と待たない上限による失敗、会話の中の解除待ち | 待機記録の行と、`atk agents show`の状態 |
-| 起動 | 成功、確定待ち（会話が動く場合と動かない場合）、失敗、利用枠の不足、接続拒否、起動した後の応答の消失 | `Operations.start` |
+| 起動 | 成功、確定待ち（会話が動く場合と動かない場合）、失敗、利用枠の不足、接続拒否、起動した後の応答の消失。受付に記録の無い監査役の起動では、従量課金の指定（`payg_only_engines`）を受け取る | `Operations.start` |
 | 照会 | 成功、照会不能（`UNREACHABLE`） | `Operations.info` |
 | 送信 | 受理、失敗、時間切れ、配送の失敗の確定 | `Operations.send` |
 | 起こし | 受理、確定未配送（同じ宛先へ再試行する失敗または後任へ交代する拒否）、応答喪失（受理した場合と受理が分からない場合） | `Operations.send_wake` |
@@ -77,10 +77,16 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
     新しい管理サービスの実起動や実配送の成功は、この試験では確かめない。
   - 起動が未確定の間に終わった会話の行が、確定の前に担当の終了として届く順序は違反としない。
     確定したときに残っている項目を除くことだけを確かめる。
+  - 従量課金の可否（`payg_launch.available`）は工程によらず同じ値を返す。
+    監査役が自身の工程（`review`）で照会することは`supervisor_audit_test.py`が確かめる。
+  - 代用は見限った起動の鍵も受付に記録を残すため、見限った鍵の照会が新しい起動になる順序は現れない。
+    その照会に従量課金を指定しないことは`supervisor_audit_test.py`の`test_abandoned_audit_query_does_not_use_payg`が確かめる。
+  - 従量課金の指定を受けたagents_serverが従量課金の巡だけで監査役を起動し、結果がオーケストレーターへ届くことはモデルの外である。
+    `_agents_server/process_loop_quota_test.py`の`test_audit_runs_on_payg_while_claude_is_weekly_limited`が実際のagents_server（偽のbackend）で確かめる。
 
 ## 性質と害
 
-性質は`docs/development/design-process-loop-llm-orchestrator.md`の「構成」と、2026年12月9日と10日の障害から導いた。
+性質は`docs/development/design-process-loop-llm-orchestrator.md`の「構成」と、2026年12月9日・10日・11日の障害から導いた。
 
 | 性質 | 破れたときの害 |
 | --- | --- |
@@ -94,6 +100,7 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 | 性質8: 従量課金で起動できる間は、使える候補がないとして待たない | 予算が残るのに週次の解除まで止まる |
 | 性質9: 保留中の担当終了の行を含む送信を受理せず、同じ担当終了の行を起こしで二重受理しない | 前任か後任が同じ項目に重ねて着手する |
 | 性質10: 列挙した交代理由で、スーパーバイザーが起こしを保留したことのある前任を解放するまで後任を起動しない | 前任と後任が同時に書き込む |
+| 性質11: 受付に記録の無い監査役の起動へ渡す従量課金の指定は、その時点の`supervisor_payg.usable`（監査役の工程）と一致する | 週次枠が尽きた間に監査役が毎回上限で失敗して監査が欠けるか、予算が尽きたか拒否された従量課金で監査役を起動する |
 
 性質2は、停止の上限による休止の間の、失敗したとみなした会話を除く。
 性質7の「成功するようになれば」は、以後の外部の操作がすべて成功し、動く会話のturnが点検ごとに終わることを指す。
@@ -118,6 +125,9 @@ CLIの確定未配送と判定不能を区別できることは `runner_test.py`
 同日、この変更へdevelopの`0228c0f7d9`を取り込んだ後にも全範囲（6件、809秒）を実行し、違反はなかった。
 同日、その後に回答の項目を追送の期限判定にも数えない変更（`supervisor_records.boundary_only`）の後に全範囲（6件、581秒）を実行し、違反はなかった。
 UWIの経路は前提のとおり列挙の外のため、この4回はUWIの変更そのものでなく、周辺の点検の性質1〜10の回帰を確かめたものである。
+2026年12月12日、監査役の起動にも従量課金の指定を渡す変更（`supervisor_audit.py`、`supervisor_payg.usable`の工程の引数）の後に、性質11を加えて全範囲（6件、876秒）を実行し、性質1〜11に違反はなかった。
+受付に記録の無い監査役の起動の送信のうち従量課金の指定を持つものは、従量課金ありの`short`・`wide`・`deep`で112・11,369・45,275回だった。
+実行の後の差分は、コメントと試験の違反名の文言だけである。
 UWIの回答の配送（次のturnの区切りで1回、追送に載せない、期限判定に数えない、後任・保存の失敗・再起動）は`supervisor_uwi_test.py`と`supervisor_uwi_pull_test.py`が直接確かめる。
 この網羅検査は定期の起こしの期限と再通知の間隔そのものは確かめない。
 それらは`supervisor_delivery_test.py`と`supervisor_audit_test.py`の定期の試験が直接確かめる。
@@ -152,4 +162,5 @@ UWIの回答の配送（次のturnの区切りで1回、追送に載せない、
   - 会話の中の解除待ちで停止要求を見ない: 性質6
   - 起動の確定前に取り込んだ終了を項目から除かない: 性質3
   - 見限った起動から現れた会話を記録しない: 性質3（`wide`だけで失敗する）
+  - 監査役の起動に従量課金の指定を渡さない: 性質11（`wide`だけで失敗する。`short`では監査役の起動が停止要求と回復を試す分岐の中だけで起き、性質の判定に入らない）
   - 起動の待ちを終えない: 性質7
