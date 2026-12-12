@@ -205,6 +205,11 @@
   min-inline-size: 0;
 }
 #screen-wi #loading-indicator { flex: 0 0 auto; }
+#screen-wi #loading-indicator:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 1lh;
+}
 #screen-wi .wi-table-scroll { overflow-x: auto; }
 #screen-wi .wi-entry-table {
   display: grid;
