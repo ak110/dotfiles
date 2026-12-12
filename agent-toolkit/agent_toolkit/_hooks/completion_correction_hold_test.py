@@ -136,7 +136,7 @@ def test_preflight_stop_ordinary_send_and_exit_without_delivery_do_not_claim_hol
             }
         )
     )
-    assert outcome[0] == "notify" and _BLOCK not in outcome[1]
+    assert outcome[0] == "block" and _BLOCK not in outcome[1]
     case.exit()
     assert _BLOCK not in capsys.readouterr().out and not case.exit_path.exists()
     case.send()

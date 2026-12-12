@@ -99,9 +99,9 @@ def test_send_warns_without_blocking(capsys):
     assert "未処理の是正が1件残っている" in sent["additionalContext"]
 
 
-def test_stop_warns_about_correction_in_plain_completion():
+def test_stop_continues_correction_in_plain_completion():
     _write(_contract(_CORRECTION))
     body = f"{_REPORT}\n\n以上で、このセッションの作業は全て終わった。"
     decision, reason = completion_report_gate.evaluate(json.dumps({"session_id": _SESSION, "last_assistant_message": body}))
-    assert decision == "notify"
+    assert decision == "block"
     assert "未処理の是正が1件残っている" in reason

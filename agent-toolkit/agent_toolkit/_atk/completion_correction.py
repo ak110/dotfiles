@@ -26,7 +26,11 @@ _CORRECTION_HOLD_KEY = "completion_correction_holds"
 
 
 def unresolved_corrections(path: pathlib.Path | None) -> list[str]:
-    """作業契約の「完遂事項」に残る`- 未処理の是正:`の行の内容を返す。読めない契約は空とする。  pyfltr: allow-comment"""
+    return outstanding_items(path, _UNRESOLVED_CORRECTION)
+
+
+def outstanding_items(path: pathlib.Path | None, marker: re.Pattern[str]) -> list[str]:
+    """作業契約の「完遂事項」に残る指定の行の内容を返す。読めない契約は空とする。  pyfltr: allow-comment"""
     try:
         body = path.read_text(encoding="utf-8") if path is not None and path.is_file() else ""
     except OSError, UnicodeError:
@@ -36,7 +40,7 @@ def unresolved_corrections(path: pathlib.Path | None) -> list[str]:
         for heading, lines in h2_section_bodies(body)
         if heading == "完遂事項"
         for line in without_literal_blocks("\n".join(lines)).splitlines()
-        if (match := _UNRESOLVED_CORRECTION.fullmatch(line))
+        if (match := marker.fullmatch(line))
     ]
 
 

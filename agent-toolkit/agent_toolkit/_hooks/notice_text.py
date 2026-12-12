@@ -8,6 +8,33 @@ LANGUAGE_FINAL_REPLY = NoticeText(
     "次の回答は通常のテキストで日本語で書いてください。"
     "途中で送った内容は翻訳や要約で繰り返さず、引用・入力素材はそのまま残してください。",
 )
+COMPLETION_VERIFY = NoticeText(
+    "作業契約に未検証の項目が残っている。",
+    "完遂事項の「未検証」を原要求と照合し、許された検証を実行して結果を確かめてください。"
+    "続行できなければ`agent-toolkit:report-to-user`の「終了方法の分岐」に従ってください。",
+)
+COMPLETION_RECOVER = NoticeText(
+    "伝言を送れず、回復の結果が未確認です。",
+    "拒否された操作は繰り返さず、指摘には先に`agent-basics:bugfix`を適用してください。"
+    "許された引き継ぎを行い、到達点と未達を確かめてください。続行不能なら`agent-toolkit:report-to-user`の「終了方法の分岐」に従ってください。",
+)
+COMPLETION_REPORT = NoticeText(
+    "今回の成果に対する作業完了報告が残っています。",
+    "済んだ操作は繰り返さず、原要求と成果・残件を照合し、`agent-toolkit:report-to-user`の書式で報告を届けてください。"
+    "待機・中止・続行不能なら「終了方法の分岐」に従ってください。",
+)
+COMPLETION_SAVE = NoticeText(
+    "今回の成果に対する報告用UWIの保存が完了していません。",
+    "`agent-toolkit:report-to-user`に従い、既存の報告を確認して保存と同期を終え、ファイル名を知らせてください。",
+)
+COMPLETION_FILENAME = NoticeText(
+    "報告用UWIの保存は済んでいます。",
+    "UWIは作り直さず、保存したファイル名だけを知らせてください。",
+)
+COMPLETION_SENT = NoticeText(
+    "今回の完了報告は送達済みです。",
+    "同じ内容は再送せず、残る終了操作だけを進めてください。",
+)
 COMPLETION_NO_SESSION = NoticeText(
     "完了報告の会話を特定できない。",
     "この会話の送達ツールを読み直してください。",
@@ -337,7 +364,8 @@ ASSEMBLY: dict[str, str] = {
     "COMPLETION_OUTSTANDING_BODY": "委譲先の未回収の結果または応答待ちがある。\n{pending}",
     "COMPLETION_OUTSTANDING_FIX": "未回収の結果を`atk agents wait`で受け取り、応答待ちの担当へ指示を返してください。",
     "COMPLETION_UNRESOLVED_CORRECTION_BODY": "作業契約の完遂事項に未処理の是正が{count}件残っている（例: {first}）。",
-    "COMPLETION_UNRESOLVED_CORRECTION_FIX": "是正の工程を終え、実施結果・見送る根拠・正式な引き継ぎを原本で確かめてから"
+    "COMPLETION_UNRESOLVED_CORRECTION_FIX": "先に`agent-basics:bugfix`を適用し、実施結果・見送る根拠・正式な引き継ぎを"
+    "原本で確かめてから"
     "該当行を作業契約から消し、その後に完了報告を送ってください。",
     # 進捗、委譲の待機と観測  # pyfltr: allow-comment
     "PROGRESS_SELF_CHECK_ELAPSED_TEXT": "この主体の初回観測から{elapsed}たった。",

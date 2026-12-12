@@ -38,7 +38,7 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | `response_language_advisor.py` | 記述言語、warn | メインの最終応答の判定結果を知らせ、再出力は求めない |
 | `agents_server_session_advisor.py` | 観測支援、notify | 呼出主体の未観測対象のうち、正常な待機を除いて通知する。応答待ちは同じ返却に1回だけ通知する |
 | `user_response_advisor.py` | 可視本文の欠落支援、notify | 人間入力ごとに本文の有無を調べる。回答の内容は判定せず、同じ不足の反復を共通noticeで抑止する |
-| `completion_report_gate.py` | warn | 完了報告の前に、未回収の委譲結果と作業契約に残る未処理の是正を警告する |
+| `completion_report_gate.py` | 送達前の警告とStopのblock | [終了工程の証拠](design-hooks-termination-evidence.md)から確かめた残件を先に処置し、未送達の報告だけを届ける |
 | `queued_notification_advisor.py` | warn | 未配送対象の受領を一度案内し、通常の終了は止めない |
 | 旧`pending_question_advisor.py` | 意味判断、文書へ移管して撤去 | 疑問符・定型表現から質問の意味を推測する終了判定を撤去した。確認の要否は`agent-toolkit:confirm-with-user/SKILL.md`、手段は`agent-toolkit:confirm-with-user/references/delivery.md`が定める |
 | `subagent_stop_advisor.py` | warn | 空の返却を知らせる。内部返却の言語は判定しない |
