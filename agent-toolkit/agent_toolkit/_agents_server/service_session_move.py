@@ -75,9 +75,9 @@ class ServiceSessionMove:
         self._schedule_move(identifier)
         return await asyncio.shield(self._moving[identifier])
 
-    async def _move(self, identifier: str) -> dict:
+    async def _move(self, identifier: str, *, retry: bool) -> dict:
         async with self._locks.setdefault(identifier, asyncio.Lock()):
-            if identifier in self._uncertain:
+            if identifier in self._uncertain and not retry:
                 raise ActionableError(
                     "移譲先の所有を確定できないため、旧decoderとqueryを再開しません",
                     next_action="showと既存登録簿・物理記録で現在の所有を確認して再開する",
@@ -95,6 +95,8 @@ class ServiceSessionMove:
                 return {"moved": False}
             with self.managers._bound(conversation):
                 if pending := self._pending_restores.get(identifier):
+                    if pending.reservation is not None:
+                        return await self._resolve_move(manager, pending)
                     await self._restore_source(manager, pending)
                     return {"moved": False}
                 if not source_is_current and not self._ended_turn(session):
@@ -128,57 +130,68 @@ class ServiceSessionMove:
                 if not prepared.get("prepared"):
                     await self._restore_source(manager, source)
                     return {"moved": False}
-                if (client := source.client) is not None and not await client.resource.operation(
-                    "transfer",
-                    expected_owner=client.resource.runtime.owner,
-                    new_owner=current.get("server_instance", current["generation"]),
-                ):
-                    raise ActionableError("生I/Oの所有が既に変更された", next_action="showで現在の所有を確認する")
+                source.reservation = current, packet["transfer_id"]
+                self._pending_restores[identifier] = source
                 try:
+                    if (client := source.client) is not None and not await client.resource.operation(
+                        "transfer",
+                        expected_owner=client.resource.runtime.owner,
+                        new_owner=current.get("server_instance", current["generation"]),
+                    ):
+                        raise ActionableError("生I/Oの所有が既に変更された", next_action="showで現在の所有を確認する")
                     accepted = await service_rpc.request(current, "accept", packet)
+                    if not accepted.get("owned"):
+                        raise RuntimeError("移譲先が制御所有を確定しませんでした")
                 except Exception as error:
                     try:
-                        accepted = await service_rpc.request(
-                            current,
-                            "move_status",
-                            {
-                                "session_id": identifier,
-                                "transfer_id": packet["transfer_id"],
-                            },
-                        )
-                    except Exception:  # noqa: BLE001  # 状態を確認できない場合は不確定として記録し、ActionableErrorへ変換する
+                        result = await self._resolve_move(manager, source)
+                    except Exception:  # noqa: BLE001  # 所有未確定の間は再送せず、巡回で同じ移譲を照合する。
+                        if source.reservation is None:
+                            raise
                         self._uncertain[identifier] = str(error)
                         raise ActionableError(
                             f"会話の移譲結果を確定できません: {error}",
                             next_action="queryは再送せず、showと既存登録簿・物理記録で状態を確認して再開する",
                         ) from error
-                    if not accepted.get("owned"):
-                        if accepted.get("prepared"):
-                            accepted = await service_rpc.request(
-                                current,
-                                "abort_move",
-                                {
-                                    "session_id": identifier,
-                                    "transfer_id": packet["transfer_id"],
-                                },
-                            )
-                            if not accepted.get("owned"):
-                                if client is not None:
-                                    await client.resource.operation(
-                                        "transfer",
-                                        expected_owner=current.get("server_instance", current["generation"]),
-                                        new_owner=client.resource.runtime.owner,
-                                    )
-                                await self._restore_source(manager, source)
-                        if not accepted.get("owned"):
-                            raise
-                if not accepted.get("owned"):
-                    raise RuntimeError("移譲先が制御所有を確定しませんでした")
-                source.forget(manager)
-                self._ended.pop(identifier, None)
-                self._ended_sdk_clients.pop(identifier, None)
-                await manager.save_control_state()
-            return {"moved": True}
+                    if not result["moved"]:
+                        raise
+                    return result
+                return await self._finish_move(manager, source)
+
+    async def _resolve_move(self, manager: Any, source: MoveSource) -> dict:
+        assert source.reservation is not None
+        target, transfer = source.reservation
+        identifier = source.session.session_id
+        ticket = {"session_id": identifier, "transfer_id": transfer}
+        status = await service_rpc.request(target, "move_status", ticket)
+        if status.get("prepared") and not status.get("owned"):
+            source.abort_requested = True
+            status = await service_rpc.request(target, "abort_move", ticket)
+        if status.get("owned"):
+            return await self._finish_move(manager, source)
+        if not source.abort_requested:
+            raise RuntimeError("移譲先で引き取りも予約も確認できません")
+        if source.client is not None:
+            await source.client.resource.operation(
+                "transfer",
+                expected_owner=target.get("server_instance", target["generation"]),
+                new_owner=source.client.resource.runtime.owner,
+            )
+        source.reservation = None
+        self._uncertain.pop(identifier, None)
+        await self._restore_source(manager, source)
+        return {"moved": False}
+
+    async def _finish_move(self, manager: Any, source: MoveSource) -> dict:
+        identifier = source.session.session_id
+        source.reservation = None
+        source.forget(manager)
+        self._pending_restores.pop(identifier, None)
+        self._uncertain.pop(identifier, None)
+        self._ended.pop(identifier, None)
+        self._ended_sdk_clients.pop(identifier, None)
+        await manager.save_control_state()
+        return {"moved": True}
 
     async def _restore_source(self, manager: Any, source: MoveSource) -> None:
         identifier = source.session.session_id
@@ -194,9 +207,10 @@ class ServiceSessionMove:
             if source.session.engine == "codex":
                 self._pending_restores[identifier] = source
             raise
-        self._pending_restores.pop(identifier, None)
+        self._pending_restores[identifier] = source
         await source.restore()
         await self.gate.resume_session(identifier)
+        self._pending_restores.pop(identifier, None)
         if source.session.engine == "codex":
             manager._service_paused.discard(identifier)
 

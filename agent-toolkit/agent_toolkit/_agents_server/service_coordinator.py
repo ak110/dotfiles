@@ -365,7 +365,7 @@ class ServiceCoordinator(ServiceSessionControl):
         if current["generation"] == self.generation and not self._updates:
             return
         found = self._conversation(session.session_id)
-        if found is None:
+        if found is None or found[1].closing:
             return
         if client is not None:
             client.pause()
@@ -375,13 +375,29 @@ class ServiceCoordinator(ServiceSessionControl):
     def _ended_turn(self, session: Any) -> bool:
         return session.turn_completed or self._ended.get(session.session_id) == (session.turn_seq, session.turn_id)
 
-    def _schedule_move(self, identifier: str) -> None:
+    def _schedule_move(self, identifier: str, *, retry: bool = False) -> None:
         task = self._moving.get(identifier)
         if task is not None and not task.done():
             return
         if task is not None and not task.cancelled():
             task.exception()
-        self._moving[identifier] = asyncio.create_task(self._move(identifier))
+        found = self._conversation(identifier)
+        conversation = found[1] if found else None
+        if conversation is not None and not conversation.closing:
+            conversation.moving.add(identifier)
+
+        async def move_reserved() -> dict:
+            if conversation is None:
+                return {"moved": True}
+            if conversation.closing:
+                return {"moved": False}
+            try:
+                return await self._move(identifier, retry=retry)
+            finally:
+                if identifier not in self._uncertain and identifier not in self._pending_restores:
+                    conversation.moving.discard(identifier)
+
+        self._moving[identifier] = asyncio.create_task(move_reserved())
 
     async def prepare(self, token: str, target: dict) -> dict:
         update = _Update(target)
@@ -549,7 +565,7 @@ class ServiceCoordinator(ServiceSessionControl):
             if self._conversation(identifier) is None:
                 del self._pending_restores[identifier]
             elif not self._updates:
-                self._schedule_move(identifier)
+                self._schedule_move(identifier, retry=True)
         if current["generation"] != self.generation and self._runtime is not None and not self._updates:
             if self._reaper is None:
                 instance = logging_config.current_server_instance()
