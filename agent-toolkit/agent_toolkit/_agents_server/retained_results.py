@@ -12,6 +12,7 @@ import pathlib
 from collections.abc import Generator, Iterator
 from typing import Any
 
+from agent_toolkit._agents_server import load_breakdown
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.result_projection import (
     append_result_next_action,
@@ -130,6 +131,7 @@ def mark_published(path: pathlib.Path, end: ResultEnd) -> None:
         marker.touch()
 
 
+@load_breakdown.measure("legacy_slots")
 def expose_legacy_slots(directory: pathlib.Path, owner: str, *, sessions: set[str] | None = None) -> None:
     if not directory.is_dir():
         return
@@ -162,6 +164,7 @@ def legacy_publication(path: pathlib.Path, *, missing: ResultEnd | None = None) 
     return result_end(payload) if payload is not None else missing
 
 
+@load_breakdown.measure("result_state")
 def result_state(path: pathlib.Path, end: ResultEnd) -> str:
     published = _published(path, end).exists()
     unreadable: list[str] = []
