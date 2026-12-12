@@ -65,5 +65,7 @@ def test_cli_catalogs_keep_model_specific_variants(monkeypatch, tmp_path, engine
 def test_claude_skips_xhigh_when_it_would_fall_back_to_high():
     assert effort.relative("high", "up", effort.cli_levels("claude", "claude-opus-5-5")) == "max"
     assert effort.relative("high", "up", effort.cli_levels("claude", "claude-opus-4-7")) == "xhigh"
+    for name in ("fable", "claude-fable-5-2"):
+        assert effort.cli_levels("claude", name) == ("low", "medium", "high", "xhigh", "max")
     with pytest.raises(ValueError, match="未定義"):
         effort.cli_levels("claude", "unmapped")

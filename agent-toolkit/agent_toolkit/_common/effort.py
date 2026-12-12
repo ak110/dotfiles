@@ -91,7 +91,7 @@ def cli_levels(engine: str, model: str | None) -> tuple[str, ...]:
         return catalog_levels(model, codex_models.list_models())
     if engine == "claude":
         name = model.removesuffix("[1m]")
-        if name == "claude-opus-4-7":
+        if name in {"claude-opus-4-7", "fable", "claude-fable-5-2"}:
             return ("low", "medium", "high", "xhigh", "max")
         if name in {"opus", "claude-opus-5-5"}:
             return ("low", "medium", "high", "max")

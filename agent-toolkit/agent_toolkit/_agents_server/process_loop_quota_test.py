@@ -760,3 +760,65 @@ def _no_real_children(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
     monkeypatch.setattr(children, "atk", refuse)
     yield
+
+
+@pytest.mark.usefixtures("subscription_only_backend")
+async def test_supervisor_uses_claimed_stage_then_follows_recovery(tmp_path, monkeypatch, capsys):
+    from agent_toolkit._atk import usage_control
+    from agent_toolkit._common import model_catalog, usage_allocation, usage_observation
+    from agent_toolkit._testing.config_support import _main
+
+    async with _served(tmp_path, monkeypatch, _BOTH) as (server, ops):
+        monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_ORCHESTRATE_MODEL")
+        monkeypatch.setattr(model_catalog, "cached", lambda engine: {"gpt-6-astra": ["high"]} if engine == "codex" else None)
+        codex = StartedBackend(server.manager.sessions, "codex")
+        install_backend(server.manager, "codex", codex)
+        _record_codex_weekly(95)
+        now = time.time()
+        store = usage_control.local_store()
+        row = usage_allocation.Observation(
+            engine="codex",
+            account="limit-test",
+            observed_at=now,
+            windows=(usage_observation.QuotaWindow("codex", "limit-test", "codex:secondary", 95, now + 86400, now),),
+        )
+        assert store.record_inputs(store.snapshot().revisions, permissions=(), observations=(row,))
+        capsys.readouterr()
+        command = ("config", "usage", "--allocation")
+        assert _main(tmp_path, *command, "claim") == 0
+        claim = json.loads(capsys.readouterr().out)["claim"]
+        source = tmp_path / "review.json"
+        source.write_text(
+            json.dumps(
+                {
+                    "claim": claim,
+                    "decision": {
+                        "reason": "残り5%も取り置かず、Claudeを手動に残す。拒否されたら回復を待つ",
+                        "next_review_at": now + 900,
+                        "candidates": [
+                            {
+                                "engine": "codex",
+                                "account": "limit-test",
+                                "payment": "subscription",
+                                "stage": "orchestrate",
+                                "model": "gpt-6-astra",
+                                "effort": "high",
+                            }
+                        ],
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        assert _main(tmp_path, *command, "commit", "--decision-file", str(source)) == 0
+        assert json.loads(capsys.readouterr().out)["current"]
+        _record_codex_weekly(100)
+        supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+        assert await _step(supervisor, NOW) == "continue"
+        blocked = supervisor.state.orchestrator
+        assert not codex.start_calls and blocked is None
+        _record_codex_weekly(0)
+        assert await _step(supervisor, NOW + sv.USAGE_LIMIT_WAIT_SECONDS) == "continue"
+        assert len(codex.start_calls) == 1 and supervisor.state.orchestrator
+        session = server.manager.sessions[supervisor.state.orchestrator]
+        assert session.model == "gpt-6-astra" and session.effort == "high"
