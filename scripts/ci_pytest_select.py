@@ -5,7 +5,7 @@
 選ぶ単位はファイルで、選んだファイルのうち`--test-shard`の分割に入るnodeを出す。
 変更した試験ファイル、記録にない試験（新しい関数・パラメータ・分割の移動）を収集したファイル、
 記録の届かない子プロセスを起動したファイル（`agent_toolkit._testing.impact_boundary`）は、記録の照合によらず選ぶ。
-台帳（`scripts/golden_paths.json`）の持ち主のglobに当たった重要経路の試験も加える。
+一覧（`scripts/golden_paths.json`）の持ち主のglobに当たった重要経路の試験も加える。
 importの依存では選ばれない文書・設定の変更でも、経路の試験はここで選ばれる。
 選んだ経路の試験を、そのファイルだけの分割なしの収集で見つけられないときは、経路の識別子と直し方を標準エラーへ出して終了1。
 影響する試験がなければ何も出さず終了0。全件が必要な時（記録がない、形式が違う、ファイルモードの変更、影響範囲を限定できないファイルの変更、収集の失敗）は
@@ -30,7 +30,7 @@ FULL_RUN_EXIT = 3
 GOLDEN_MISSING_EXIT = 1
 _UNSCOPED_NAMES = frozenset({"conftest.py", ".gitignore"})
 # 試験の外（静的検査、分割の配分）だけが読み、合否を変えない生成物。変更されても全件へ戻さない。  pyfltr: allow-comment
-# 重要経路の台帳の変更は、全経路の試験を加える選定（golden_paths）が扱う。  pyfltr: allow-comment
+# 重要経路の一覧の変更は、全経路の試験を加える選定（golden_paths）が扱う。  pyfltr: allow-comment
 _RESULT_NEUTRAL = frozenset(
     {".pyfltr-comment-baseline.json", "agent-toolkit/agent_toolkit/_testing/test_durations.json", golden_paths.LEDGER_PATH}
 )
@@ -88,7 +88,7 @@ def select_nodes(root: pathlib.Path, targets: list[str], shard: str | None) -> t
 
 
 class GoldenPathError(Exception):
-    """台帳を読めないか、選んだ重要経路の試験を収集できない。  pyfltr: allow-comment"""
+    """一覧を読めないか、選んだ重要経路の試験を収集できない。  pyfltr: allow-comment"""
 
 
 def _golden_nodes(

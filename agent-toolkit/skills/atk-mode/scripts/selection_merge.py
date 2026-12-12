@@ -197,7 +197,7 @@ def merge_selection(
     collided = sorted(lane for lane, final in mapping.items() if lane in existing_lanes and final != lane)
     if collided:
         input_errors.append(
-            f"既存レーンと同じ名前の仮名を別の最終レーンへ写す対応は、合流前の配置で既存分との組を記録できない: {collided}"
+            f"既存レーンと同じ名前の仮名を別の最終レーンへコピーすると、合流前の配置で既存分との組を記録できない: {collided}"
         )
     for final in sorted(set(mapping.values()) - existing_lanes):
         members = {str(item[_selection.WI_KEY]) for item in second if mapping.get(str(item[_selection.LANE_KEY])) == final}

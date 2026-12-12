@@ -400,7 +400,7 @@ def test_main_counts_registered_records_without_exposing_bodies(
             _claude_assistant("model-b", "low", [{"type": "tool_use", "id": "call-1", "name": "Bash", "input": {}}]),
             _claude_user(_deliver("実行中の訂正")),
             _claude_user([{"type": "tool_result", "tool_use_id": "call-1", "content": "ok"}]),
-            _claude_user(_deliver("道具の結果の直後の訂正")),
+            _claude_user(_deliver("ツールの結果の直後の訂正")),
             _claude_assistant("model-b", "low", [{"type": "text", "text": "途中"}]),
             _claude_assistant("<synthetic>", None, [{"type": "text", "text": "合成"}]),
             {**_claude_assistant("model-side", "max", [{"type": "text", "text": "別の文脈"}]), "isSidechain": True},
@@ -414,7 +414,7 @@ def test_main_counts_registered_records_without_exposing_bodies(
         session_registry.LaunchInfo(
             prompt=secret,
             created_at="2026-09-06T12:00:00+00:00",
-            followup_prompts=("実行中の訂正", "道具の結果の直後の訂正", "最後まで続けて"),
+            followup_prompts=("実行中の訂正", "ツールの結果の直後の訂正", "最後まで続けて"),
             final_responses=((1, "途中で返した"), (2, "状態: completed")),
         ),
         model="registry-model",

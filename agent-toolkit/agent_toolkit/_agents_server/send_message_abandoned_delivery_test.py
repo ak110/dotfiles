@@ -1,4 +1,4 @@
-"""追送の呼び出し元が再開の途中で去った時の配送台帳の確定を検証する。  pyfltr: allow-comment"""
+"""追送の呼び出し元が再開の途中で去った時の配送管理表の確定を検証する。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -88,7 +88,7 @@ def _delivered(client: FakeCodexClient) -> list[str]:
 async def _abandon(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, client: _GatedClient
 ) -> server_manager.AgentsServerManager:
-    """再開が止まった要求に達した時点で呼び出し元を去らせ、止めた要求を解放して台帳の確定を待つ。  pyfltr: allow-comment"""
+    """再開が止まった要求に達した時点で呼び出し元を去らせ、止めた要求を解放して管理表の確定を待つ。  pyfltr: allow-comment"""
     assert pathlib.Path.home().is_relative_to(tmp_path) and state_paths.state_dir().is_relative_to(tmp_path)
     manager = server_manager.AgentsServerManager()
     await manager.__aenter__()

@@ -140,7 +140,7 @@ function agentRow(agent, depth) {
   const kind = displayKind(agent, state);
   if (attentionReasons(agent, state, kind).length) row.dataset.attention = "";
   row.append(identity, agentMetrics(agent, state, kind));
-  // pyfltr: allow-comment 一覧は稼働中の行が主で、runningの札は全行で同じ値になるため出さない。結果の保持など他の状態だけを札で示す。
+  // pyfltr: allow-comment 一覧は稼働中の行が主で、runningのバッジは全行で同じ値になるため出さない。結果の保持など他の状態だけをバッジで示す。
   if (kind === "normal" && state && state !== "running") {
     // pyfltr: allow-comment 状態は狭い幅でも名前と同じ1行目に置くため、経過時間などの列とは別の格子の項目にする。
     const status = document.createElement("span");

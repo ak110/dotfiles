@@ -192,13 +192,13 @@ def scan_record(path: pathlib.Path, engine: str, *, delegations: bool = True) ->
 
 
 def summary_fields(path: pathlib.Path, engine: str) -> SummaryFields:
-    """一覧の選別に使う作業ディレクトリ、開始日時、発話の有無および親threadを先頭から取得する。
+    """一覧の選別に使う作業ディレクトリ、開始日時、発話の有無および親threadを先頭から取得する。  pyfltr: allow-comment
 
     発話の有無は、ユーザー発話の記録行を1件でも持てば`True`とする。
     最初の発話が本文を持たない形式でも`True`とし、`first_user_message`がnullであることとは区別する。
     記録を読み取れない場合は判定できないため`None`を返す。
     親threadはCodex自身のサブエージェントの記録だけが持ち、最初の`session_meta`行の値を使う。
-    2行目以降の`session_meta`行は親thread側のメタデータの写しであり、記録自身を表さないためである。
+    2行目以降の`session_meta`行は親thread側のメタデータのコピーであり、記録自身を表さないためである。
     """
     return scan_record(path, engine, delegations=False).fields
 

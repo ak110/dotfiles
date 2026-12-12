@@ -407,7 +407,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
     def _settle_when_resume_ends(
         self, session_id: str, delivery_id: str, attempt: str, pending: PendingResume, ticket: int
     ) -> None:
-        """呼び出し元が去った追送の配送台帳を、残った再開で要求の扱いが決まった時に確定する。  pyfltr: allow-comment"""
+        """呼び出し元が去った追送の配送管理表を、残った再開で要求の扱いが決まった時に確定する。  pyfltr: allow-comment"""
 
         def settle(outcome: TicketOutcome) -> None:
             session = self.sessions.get(session_id)
@@ -428,8 +428,8 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                 self._deliveries().settle(session_id, delivery_id, delivery, attempt=attempt, stage=stage, reason=reason)
             except (OSError, TimeoutError, ValueError) as error:
                 _LOG.warning(
-                    "呼び出し元が去った追送の配送台帳を確定できませんでした: session_id=%s error=%s。"
-                    "台帳は予約のまま残り、同じ配送IDの再送は結果不明として止まる",
+                    "呼び出し元が去った追送の配送管理表を確定できませんでした: session_id=%s error=%s。"
+                    "管理表は予約のまま残り、同じ配送IDの再送は結果不明として止まる",
                     session_id,
                     error,
                 )

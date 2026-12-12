@@ -149,7 +149,7 @@ class ProjectionHub:
                 self._available.set()
 
     def inventory(self) -> dict:
-        """環境・認証を含めず、既存結果の公開台帳と観測コピーだけを渡す。"""
+        """環境・認証を含めず、既存結果の公開管理表と観測コピーだけを渡す。  pyfltr: allow-comment"""
         return {
             "writers": [
                 {

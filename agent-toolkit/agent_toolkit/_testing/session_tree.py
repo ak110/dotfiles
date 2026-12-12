@@ -82,7 +82,7 @@ def _codex(
         {"type": "session_meta", "payload": {"id": session_id, "timestamp": timestamp, "cwd": "/work", "source": source}},
     ]
     if parent_thread_id is not None:
-        # Codex自身のサブエージェントの記録は、2行目に親thread側の`session_meta`の写しを持つことがある。
+        # pyfltr: allow-comment Codex自身のサブエージェントの記録は、2行目に親thread側の`session_meta`のコピーを持つことがある。
         records.append(
             {
                 "type": "session_meta",

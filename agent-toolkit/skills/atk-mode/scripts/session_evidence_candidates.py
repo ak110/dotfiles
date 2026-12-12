@@ -63,7 +63,8 @@ _CANDIDATE_CONTEXT_FIELDS = (
     "review_status",
     "text_length",
 )
-"""候補へ写す判断材料の項目。確認の質問・選択肢・回答と、記入元のWIの所在を候補一覧へ載せるために使う。"""
+"""候補へコピーする判断材料の項目。確認の質問・選択肢・回答と、記入元のWIの所在を候補一覧へ載せるために使う。
+pyfltr: allow-comment"""
 
 
 def _candidate_events(

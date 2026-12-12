@@ -231,7 +231,7 @@ def _input_problems(lines: list[str], inputs: Mapping[str, str]) -> list[str]:
     if _OID.fullmatch(expected) and start is not None and start != expected:
         problems.append(
             f"レビュー開始時点: 値{_shown(start)}が起動時の入力`開始時のHEAD`の{expected}と違う。"
-            "初回で履歴の書き換えが無い時は、入力の40桁をそのまま写す"
+            "初回で履歴の書き換えが無い時は、入力の40桁をそのままコピーする"
         )
     if (table := _missing_review_table(inputs.get("計画", ""))) is not None:
         problems.append(

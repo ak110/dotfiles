@@ -10,7 +10,7 @@ resources: contextvars.ContextVar[contextlib.ExitStack | None] = contextvars.Con
 
 
 class LedgerSaveError(OSError):
-    """集約していた台帳を確定できなかった。  pyfltr: allow-comment"""
+    """集約していた管理表を確定できなかった。  pyfltr: allow-comment"""
 
 
 @contextlib.contextmanager

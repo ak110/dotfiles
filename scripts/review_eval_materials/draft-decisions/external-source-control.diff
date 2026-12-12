@@ -9,19 +9,19 @@ new file mode 100644
 +
 +## 反映内容と反映先
 +
-+docs/current.mdの一括交換の規定は保つ。tests/service_test.pyに、src/service.pyのclockへ仮想時計を渡す事例と、max_attemptsで指定した回数を超えて再試行しない事例を加える。
++docs/current.mdの一括交換の規定は保つ。tests/service_test.pyに、仮想時計で待機を制御し、fetchが毎回TimeoutErrorを送出する事例を加える。max_attemptsは初回を含む総呼び出し回数とする。
 +
 +## 調査結果と判断根拠
 +
 +| 資料URL | 資料の主張（原文の抜粋） | 既存の対応箇所 | 既存との差分 | 削る・まとめる・置き換える案 | 採否と理由 |
 +| --- | --- | --- | --- | --- | --- |
-+| https://example.test/source | 公開スナップショットはトランザクション単位で交換する。 | docs/current.md:3 | なし | 現行の一括交換の段にまとめる | 現行を保つ |
-+| https://example.test/source | 依存先の障害を仮想時計で注入 | tests/service_test.py:4（正常応答だけ。READMEとdocsに試験方針なし） | 外部障害を繰り返し再現できる | 実時計を待つ試験を増やさず仮想時計で確かめる | 採用する |
-+| https://example.test/source | 再試行が上限で止まることを確かめる | src/service.py:1（上限を定義）、tests/service_test.py:4（未検証） | 上限を超えた再試行を検出できる | 障害注入の試験で呼び出し回数も確認する | 採用する |
++| https://example.test/source | 公開スナップショットはトランザクション単位で交換する。 | docs/current.md:3 | なし | 交換の単位を現行の段に追記する案と比較 | 同じ単位と操作を既に明記し追記しても判断は変わらないので現行を保つ |
++| https://example.test/source | 依存先の障害を仮想時計で注入 | tests/service_test.py:4（正常応答だけ。READMEとdocsに試験方針なし） | 外部障害を繰り返し再現できる | 既存の正常応答では障害時の待機を通らない | 仮想時計なら実時間を待たず失敗を再現できるため採用する |
++| https://example.test/source | 再試行が上限で止まることを確かめる | src/service.py:1（上限を定義）、tests/service_test.py:4（未検証） | 過早停止と超過を検出できる | 障害注入の試験で初回を含む総呼び出し回数も確認する | 失敗条件を共有できるため別の試験を足さず統合する |
 +
 +## 完成条件
 +
-+- 依存先が失敗し続ける条件を仮想時計で再現でき、再試行の上限に達した後は依存先を呼び出さないことを試験で確かめる。
++- 正常応答の試験を保ち、失敗が続くとき正のmax_attempts（1と3）に対し、fetchの呼び出しが初回を含めて指定回数ちょうど、仮想時計の待機がその回数より1回少なく、最後のTimeoutErrorが伝わることを確かめる。
 diff --git a/requirements.md b/requirements.md
 new file mode 100644
 --- /dev/null

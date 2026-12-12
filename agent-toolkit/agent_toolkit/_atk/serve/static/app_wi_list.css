@@ -278,7 +278,7 @@
     overflow: hidden;
   }
   #screen-wi .entry-row {
-    /* pyfltr: allow-comment 状態の札は残りの幅で折り返し、リポジトリは語の途中で折らない幅を保つ。札の列を内容の幅で固定すると、字幅の広いフォントで行が横にはみ出す。 */
+    /* pyfltr: allow-comment 状態のバッジは残りの幅で折り返し、リポジトリは語の途中で折らない幅を保つ。バッジの列を内容の幅で固定すると、字幅の広いフォントで行が横にはみ出す。 */
     grid-template-columns: minmax(0, max-content) max-content minmax(min-content, 1fr) auto;
     grid-template-areas:
       "file file file copy"

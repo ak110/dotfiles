@@ -24,9 +24,9 @@ def build_command(prompt: str, model: str | None, effort: str | None, conversati
 
 
 def system_prompt(launch_kind: LaunchKind) -> str:
-    """起動の本文とユーザー規範を本文先頭へ連結する。
+    """起動の本文とユーザー規範を本文先頭へ連結する。  pyfltr: allow-comment
 
-    `~/.claude/rules/agent-toolkit/`は旧い配布物の置き場で、更新時に回収するため読まない。
+    `~/.claude/rules/agent-toolkit/`は旧い配布物の保存先で、更新時に回収するため読まない。
     """
     root = plugin_roots.SERVER_PLUGIN_ROOT
     sections = [launch_prompts.launch_prompt(launch_kind), launch_prompts.cli_runtime_instructions(root)]

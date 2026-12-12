@@ -29,7 +29,7 @@ class SessionState:
     effort: str | None = None
     engine: str = "codex"
     fast_mode: bool | None = None
-    # Codex接続先は内部の再開条件だけへ写し、公開状態へ射影しない。
+    # pyfltr: allow-comment Codex接続先は内部の再開条件だけへコピーし、公開状態へ射影しない。
     codex_model_provider: str | None = None
     codex_subscription_provider: str | None = None
     # 新規開始または状態互換性を確認して確定した生成先。状態互換性の照合前に保存した接続先とは区別する。
