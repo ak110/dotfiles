@@ -778,5 +778,5 @@ def permission_denial(*, main_agent: bool, review_cancelled: bool = False) -> No
     return NoticeText(templates.ASSEMBLY["PERMISSION_DENIAL_BODY"], templates._PERMISSION_DENIAL_COMMON + guidance)
 
 
-def provisional_changes(*, path: str, added: int, changed: int, removed: int) -> str:
-    return templates.PROVISIONAL_CHANGES.format(path=path, added=added, changed=changed, removed=removed)
+def provisional_changes(*, path: str, skill: str, full: bool) -> str:
+    return templates.PROVISIONAL_CHANGES.format(path=path, skill=skill, scope="全件" if full else "差分")

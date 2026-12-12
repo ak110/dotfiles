@@ -203,9 +203,9 @@ Stopから戻ったときも、実行できる残件を報告より先に処置�
 拒否された操作は繰り返さず、許された回復や引き継ぎの結果と、元の依頼で未達の部分を分ける。
 報告だけが残っていれば工程7に戻る。
 保存済みの報告用UWIは作り直さず、未送達のファイル名だけを伝える。
-それ以外は次の根拠を対象の`work_id`とともに判断JSONへ入れ、`atk run-script termination-evidence -- --decision-file <判断JSONの絶対パス>`で記録する。
-判断JSONには`session_id`、`action`、`work_id`、`reason`を必ず入れる。
-Claude CodeとCodexでは`session_id`、`work_id`、直近の人間入力の`input_id`を`atk run-script termination-evidence -- --context`で取得する。
+それ以外は次の根拠を判断JSONへ入れ、`atk run-script termination-evidence -- --decision-file <判断JSONの絶対パス>`で記録する。
+初回・別件の`start`には`work_id`を渡さず、返されたIDを使う。
+`resume`など既存の作業には対象のIDを指定する。
 記録は指定した作業にだけ作用し、完了を自己申告する記録の操作はない。
 
 - ユーザーによる中止・置換・開始・再開は、元の人間入力の`input_id`を使って`cancel`・`replace`・`start`・`resume`を記録する。

@@ -32,10 +32,9 @@ def changes(session: str, actor: str, payload: dict, hook: str, *, start: bool =
         after = {key: _digest((str(root), policy, version)) for key, policy in items.items()}
         if before == after and not suspended and not (start and items):
             return ""
-        changed = {k for k in after.keys() & before.keys() if after[k] != before[k]}
-        added = after.keys() - before.keys()
+        full = start or suspended
         removed = before.keys() - after.keys()
-        selected = after.keys() if start or suspended else added | changed
+        selected = after.keys() if full else {k for k in after if after[k] != before.get(k)}
         data = {
             "原本": str(root),
             "配布版": version,
@@ -44,7 +43,8 @@ def changes(session: str, actor: str, payload: dict, hook: str, *, start: bool =
         }
         path = managed_temp.resolve_session_temp(session) / f"wi-policy-{_digest(data)[:16]}.json"
         atomic_file.atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2))
-        body = notice_render.provisional_changes(path=str(path), added=len(added), changed=len(changed), removed=len(removed))
+        skill = plugin_resources.plugin_root() / "skills" / "work-contract" / "SKILL.md"
+        body = notice_render.provisional_changes(path=str(path), skill=str(skill), full=full)
     except OSError, ValueError, RuntimeError, subprocess.SubprocessError, managed_temp.ManagedTempError:
         if suspended and not start:
             return ""

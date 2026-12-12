@@ -1,6 +1,7 @@
 # 終了判断を記録するCLI
 
-判断JSONの共通項目は`session_id`、`action`、対象の`work_id`、`reason`である。
+判断JSONの共通項目は`session_id`、`action`、`reason`である。
+既存の作業への判断には対象の`work_id`を加える。
 操作によって`input_id`、`uwi_file`、`target_session_id`、`call_id`のいずれかが根拠になる。
 
 Claude CodeとCodexの`atk run-script termination-evidence -- --context`は、現在の`session_id`と`work_id`を返す。
@@ -14,7 +15,7 @@ Claude CodeとCodexの`atk run-script termination-evidence -- --context`は、�
    `reference`は根拠となる人間入力の識別子、`offset`は観測時点の記録のバイト数で、発話の先頭ではない。
    `transcript_path`のその位置までに届いた発話を、入力時に得た`input_id`と`quote`に照らす。
    補足では作業を変えず、独立した依頼がなく質問に答えるだけなら新たな記録は要らない。
-2. 独立した依頼には、`session_id`、`input_id`、選んだ理由の`reason`、`action: start`、`entry`を持つJSONを作り、`atk run-script termination-evidence -- --decision-file <絶対パス>`で記録する。
+2. 初回・別件の`start`は`work_id`を渡さず、`input_id`と`entry`を共通項目に加えて`atk run-script termination-evidence -- --decision-file <絶対パス>`で記録する。
    `entry`は選んだ作業名とし、別の依頼の照会だけに切り替えるときは`answer`とする。
    複数の目的は要求ごとに分け、返った`work_id`で区別する。
 3. 元の依頼に戻るときは、現在の人間入力と元の`work_id`で`resume`を記録する。

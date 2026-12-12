@@ -52,8 +52,14 @@ def test_delivery(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsy
     output = capsys.readouterr().out
     assert _read(output)["先行適用"][_PATH]["rule"] == "集計日を書く"
     assert "集計日を書く" not in output
+    assert "回答だけの依頼" in output
+    assert (
+        str(plugin_resources.plugin_root() / "skills" / "work-contract" / "SKILL.md")
+        in json.loads(output)["hookSpecificOutput"]["additionalContext"]
+    )
     rules_context.main(json.dumps(dict(payload, hook_event_name="SessionStart", source="resume")), host="codex")
-    assert _PATH in _read(capsys.readouterr().out)["先行適用"]
+    resumed = capsys.readouterr().out
+    assert "全件" in resumed and _PATH in _read(resumed)["先行適用"]
     operation = dict(payload, tool_name="Read", tool_input={"file_path": "README.md"})
     dispatch.main(json.dumps(operation))
     assert "AWIの先行適用" not in capsys.readouterr().out
@@ -66,7 +72,8 @@ def test_delivery(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsy
     assert "AWIの先行適用" not in capsys.readouterr().out
     git_repository.commit_all(notes, "訂正")
     dispatch.main(child)
-    assert _read(capsys.readouterr().out)["先行適用"][_PATH]["rule"] == "集計時刻を書く"
+    updated = capsys.readouterr().out
+    assert "差分" in updated and _read(updated)["先行適用"][_PATH]["rule"] == "集計時刻を書く"
     user_prompt_submit.main(json.dumps(dict(payload, prompt="集計してください")))
     assert _read(capsys.readouterr().out)["先行適用"][_PATH]["rule"] == "集計時刻を書く"
     entry.unlink()

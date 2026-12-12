@@ -51,8 +51,11 @@ Codexのシェル応答は文字列だけの場合があるため、会話・タ
 
 Stopでは次の起動形の報告保存を確認する。
 
-- `atk run-skill`の最上位: `agent-toolkit/agent_toolkit/_hooks/run_skill_report_gate.py`が、その実行の報告用UWIの保存を確認できない場合に警告する。
-  保存の判定には、起動元の検収と同じ`agent-toolkit/agent_toolkit/_atk/wi/add_reports.py`の`has_synced_run_report`を使う。
+- `atk run-skill`の最上位: `agent-toolkit/agent_toolkit/_hooks/run_skill_report_gate.py`が報告用UWIの保存と同期を調べる。
+  判定には`agent-toolkit/agent_toolkit/_atk/wi/add_reports.py`の`check_run_report_sync`を使う。
+  未保存・未同期が確定し、成果があって報告が必要なら続行を求める。
+  照会不能なら未保存と決めずに警告する。
+  同期済みなら再保存せず、通知が残るときだけ保存したファイル名を伝える。
   前提不足で未完了のまま終える実行も報告を保存するので、同じ判定を使う。
   週次の画面巡回で証拠を引き渡せない回は報告を保存しない。
   最終応答でその失敗を明示した場合は未保存を警告せず、結果UWIがない回の失敗判定と再試行は起動元に任せる。
