@@ -19,16 +19,32 @@ def test_incremental_check(tmp_path, monkeypatch, capsys):
 
     def read(argv):
         commands.append(argv)
+        filters = argv[2 : argv.index("--since")]
+        if filters == ["-u", "atk-process-loop.service"]:
+            source = "loop"
+        else:
+            assert filters == [
+                "_SYSTEMD_USER_UNIT=atk-serve.service",
+                "+",
+                "USER_UNIT=atk-serve.service",
+                "+",
+                "SYSLOG_IDENTIFIER=atk-serve-setup",
+            ]
+            source = "serve"
         return "\n".join(
-            json.dumps({"__REALTIME_TIMESTAMP": str(stamp * 1000000), "PRIORITY": "3", "MESSAGE": "read error"})
-            for stamp in [13000, 99000, 99001]
+            json.dumps({"__REALTIME_TIMESTAMP": str(stamp * 1000000), "PRIORITY": "3", "MESSAGE": cause})
+            for stamp, cause in [(13000, "old"), (99000, "read error"), (99001, "read error"), (99002, source)]
         )
 
     monkeypatch.setattr(operations, "_run", read)
     assert _main(tmp_path, "ops", "check") == 0
     results = json.loads(capsys.readouterr().out)
     assert len(results) == 6
-    assert results[0]["candidates"] == [
+    assert [[item["cause"] for item in row["candidates"]] for row in results[:2]] == [
+        ["read error", "loop"],
+        ["read error", "serve"],
+    ]
+    assert results[0]["candidates"][:1] == [
         {"kind": "error", "cause": "read error", "count": 2, "first": operations._iso(99000), "last": operations._iso(99001)}
     ]
     assert all("--since" in args and "@13600.000000" in args for args in commands)
@@ -93,3 +109,49 @@ def test_update_log_uses_record_time_and_resumes_after_partial_line(tmp_path, mo
     second = operations.check(tmp_path, [], 100001)[3]["candidates"]
     assert [row["cause"] for row in second] == ["ERROR partial"]
     assert not operations.check(tmp_path, [], 100002)[3]["candidates"]
+
+
+def test_explicit_levels_and_failure_counts(tmp_path, monkeypatch):
+    stamp = operations.datetime.datetime.fromtimestamp(99000).isoformat(sep=" ", timespec="milliseconds").replace(".", ",")
+    monkeypatch.setattr(operations, "_journal_available", lambda _: True)
+    messages = [f"{stamp} hypercorn.error INFO Running on", f"{stamp} app ERROR warning"]
+    journal = "\n".join(
+        json.dumps({"__REALTIME_TIMESTAMP": "99000000000", "PRIORITY": "6", "MESSAGE": msg}) for msg in messages
+    )
+    monkeypatch.setattr(operations, "_run", lambda _: journal)
+    (tmp_path / "agents-server.log").write_text(f"{stamp} INFO status=failed\n{stamp} ERROR warning\n", encoding="utf-8")
+    summary = "完了: 更新 1 件 / スキップ 2 件 / 失敗 "
+    (tmp_path / "update-dotfiles.log").write_text(
+        f"{stamp} run=a INFO 確認できない\n{stamp} INFO {summary}0 件\n{stamp} INFO {summary}1 件\n", encoding="utf-8"
+    )
+    (tmp_path / "sync-report.json").write_text('{"exit_code":1}', encoding="utf-8")
+    rows = operations.check(tmp_path, [], 100000)
+    assert len(rows[1]["candidates"]) == 1
+    assert rows[1]["candidates"][0]["cause"].endswith("app ERROR warning")
+    assert [item["cause"] for item in rows[2]["candidates"]] == ["ERROR warning"]
+    assert [item["count"] for item in rows[3]["candidates"]] == [1]
+    assert rows[4]["candidates"][0]["kind"] == "error"
+
+
+def test_priority_and_repetition():
+    events: list[tuple[float, int, str]] = [(1, 6, "status=failed"), (1, 3, "WARNING"), (1, 6, "異常終了")]
+    for level, message in [(4, "retry"), (6, "Scheduled restart job"), (6, "warning")]:
+        events.extend([(1, level, message), (301, level, message)])
+    events.extend([(1, 4, "late"), (302, 4, "late")])
+    assert [item["kind"] for item in operations._candidates(events)] == ["error", "error", "warning", "restart"]
+
+
+def test_loop_failure_prefix_is_scoped_to_its_journal(monkeypatch, capsys):
+    from agent_toolkit._atk.loop import runner
+
+    runner._report_failure("伝言の送信結果を解釈できない")
+    error = capsys.readouterr().out.strip()
+    journal = "\n".join(
+        json.dumps({"MESSAGE": message, "PRIORITY": "6", "__REALTIME_TIMESTAMP": "1000000"})
+        for message in (error, f"INFO {error}")
+    )
+    monkeypatch.setattr(operations, "_run", lambda _: journal)
+    assert operations._events("process-loop", [], 0, 2) == [(1.0, 3, error), (1.0, 6, f"INFO {error}")]
+    assert not operations._candidates(operations._events("serve", [], 0, 2))
+    monkeypatch.setattr(operations, "_run", lambda _: json.dumps({"time": operations._iso(1), "priority": 6, "message": error}))
+    assert not operations._candidates(operations._events("app", ["reader"], 0, 2))
