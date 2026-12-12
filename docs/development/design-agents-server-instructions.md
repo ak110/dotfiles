@@ -5,7 +5,10 @@
 ## 委譲先への指示と起動時の規範
 
 委譲先の起動の本文は`agent-toolkit/skills/delegate/references/subagent.md`を共通原本とし、返却とエスカレーションは同書「返却形式の受け渡し」が定める。
-`agent_toolkit/_agents_server/launch_prompts.py`が原本から見出しと標識で節を切り出し、通常起動は役割ごとの節を除いた全文と「通常の委譲」、軽量起動は通知・硬い制約・役割の節と標識で囲んだ返却の決まりだけを受け取り、開始・再開で同じ契約を使う。
+`agent_toolkit/_agents_server/launch_prompts.py`が原本から見出しと標識で節を切り出し、通常起動には役割ごとの節を除いた全文と「通常の委譲」を渡す。
+軽量起動には通知・硬い制約・役割の節と標識で囲んだ返却の決まりに加え、「委譲時の厳守事項」から「作業対象と認可」だけを渡す。
+ClaudeとCodexは開始・再開時に指示を組み立て、OpenCodeは毎回の作業入力に前置する。
+Antigravity ACPは`session/new`で渡した指示を`session/load`後も使うため、継続時に再送しない。
 全文を軽量起動へ戻す案は無関係な工程とスキル参照を増やし、短節を別の文書に写す案は同じ契約の保守箇所を増やすため採らない。
 
 プロジェクト文書を省くCodex・Claudeの軽量起動（explore・shell・write）は、開始と再開の指示へ標準ライブラリの短い照会用のPython情報を添える。
