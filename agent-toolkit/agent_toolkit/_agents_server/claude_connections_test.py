@@ -232,6 +232,7 @@ async def test_credit_shortage_switch_does_not_wait_for_observation_db(
     started, finished = asyncio.Event(), asyncio.Event()
     release = threading.Event()
     loop = asyncio.get_running_loop()
+    monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)
     record = usage_observation.record_credit_shortage
 
     def write(engine: str, stamp: float) -> None:
