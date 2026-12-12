@@ -9,9 +9,8 @@
 ## モデル別の公式プロンプトガイド
 
 - Claude: [Prompting best practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)と、同サイトのモデル別ガイド（[Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)、[Sonnet 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5)、[Haiku 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5)、[Fable 5.2](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2)など。effort、完遂の指示、承認規則、委譲を扱う）がある。
-- OpenAI: [Prompt engineering](https://platform.openai.com/docs/guides/prompt-engineering)はモデル別ガイドと推論設定の索引。
-  [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)はモデルのAPI仕様、[Using GPT-6.2](https://developers.openai.com/api/docs/guides/latest-model#prompting-best-practices)はGPT-6.2ファミリーの共通の出発点である。
-  [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol)が案内する[Using GPT-6](https://developers.openai.com/api/docs/guides/latest-model#gpt-61-sol)はGPT-6 Astraでの観測に基づく。
+- OpenAI: [Prompt engineering](https://platform.openai.com/docs/guides/prompt-engineering)で指示の組み立て方を確認する。
+  [最新モデルのガイド](https://developers.openai.com/api/docs/guides/latest-model#prompting-best-practices)では、対象のモデルをページ冒頭で確かめてからプロンプトの推奨事項を読む。
 
 ## matcher設定
 
