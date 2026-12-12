@@ -1,4 +1,4 @@
-"""`running`のまま利用上限の解除を待つオーケストレーターを解除予定の後に扱う振る舞い。  pyfltr: allow-comment
+"""`running`のまま利用上限の解除を待つオーケストレーターを交代させる振る舞い。  pyfltr: allow-comment
 
 外部（agents_server）は`supervisor_test`の偽物で置き換え、照会の判定は`atk agents show`の形から作る。
 """
@@ -36,11 +36,12 @@ def _ops(tmp_path: pathlib.Path) -> FakeOps:
 def test_running_orchestrator_past_the_reset_is_replaced(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     """2026-12-09、agents_serverが解除待ちを再開せず、誰もオーケストレーターを起こさなかった。  pyfltr: allow-comment"""
     supervisor, orchestrator = _started(tmp_path, ops)
-    resets = NOW + 3600
+    resets = NOW + 10 + 899
     ops.quota[orchestrator] = _waiting(resets)
     for at in (NOW + 10, resets - 1, resets + sv.USAGE_LIMIT_RESUME_GRACE_SECONDS - 1):
         assert supervisor.step(at, "gen-1") == "continue"
     assert supervisor.state.orchestrator == orchestrator and not ops.stopped, "解除予定と猶予の前は待つ"
+    assert not supervisor.state.rejected_engines and not supervisor.state.failures
 
     assert supervisor.step(resets + sv.USAGE_LIMIT_RESUME_GRACE_SECONDS, "gen-1") == "continue"
     successor = supervisor.state.orchestrator
@@ -50,13 +51,63 @@ def test_running_orchestrator_past_the_reset_is_replaced(tmp_path: pathlib.Path,
     assert not supervisor.state.failures, "利用上限の待ちは停止の回数に数えない"
 
 
-def test_weekly_wait_and_unknown_reset_keep_the_running_orchestrator(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+@pytest.mark.parametrize("remaining", [900, 5 * 86400, None])
+def test_long_usage_wait_hands_off_to_another_engine(tmp_path: pathlib.Path, ops: FakeOps, remaining: int | None) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
-    for quota in (_waiting(NOW + 5 * 86400), _waiting(None)):
-        ops.quota[orchestrator] = quota
-        for at in (NOW + 10, NOW + 2 * 86400):
-            assert supervisor.step(at, "gen-1") == "continue"
+    now = NOW + 10
+    ops.quota[orchestrator] = _waiting(None if remaining is None else now + remaining)
+    assert supervisor.step(now, "gen-1") == "continue"
+    assert supervisor.state.orchestrator not in (None, orchestrator)
+    assert ops.stopped == [orchestrator]
+    assert ops.arguments[-1]["excluded_engines"] == ["claude"]
+    assert supervisor.state.rejected_engines == {"claude": now + (remaining or sv.USAGE_LIMIT_WAIT_SECONDS)}
+    assert not supervisor.state.failures
+
+
+@pytest.mark.parametrize("engine", ["agy", None])
+def test_wait_without_an_engine_wide_limit_keeps_the_conversation(
+    tmp_path: pathlib.Path, ops: FakeOps, engine: str | None
+) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.quota[orchestrator] = dataclasses.replace(_waiting(NOW + 3600), engine=engine)
+    assert supervisor.step(NOW + 10, "gen-1") == "continue"
     assert supervisor.state.orchestrator == orchestrator and not ops.stopped
+    assert not supervisor.state.rejected_engines
+
+
+def test_long_wait_keeps_predecessor_until_a_successor_can_start(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    now = NOW + 10
+    ops.quota[orchestrator] = _waiting(now + 3600)
+    ops.server_start = lambda _key, _arguments: _no_candidates(("codex", "model-a", _LIMITED))
+    assert supervisor.step(now, "gen-1") == "continue"
+    retry = now + sv.USAGE_LIMIT_WAIT_SECONDS
+    assert supervisor.state.launch_wait_until == retry
+    starts = len(ops.arguments)
+    assert supervisor.step(retry - 1, "gen-1") == "continue"
+    assert len(ops.arguments) == starts
+    assert supervisor.state.orchestrator == orchestrator and not ops.stopped
+    assert not supervisor.state.failures
+
+    ops.server_start = None
+    assert supervisor.step(retry, "gen-1") == "continue"
+    assert ops.stopped == [orchestrator] and ops.arguments[-1]["excluded_engines"] == ["claude"]
+
+
+def test_long_wait_after_lost_wake_response_does_not_block_delivery(tmp_path: pathlib.Path, ops: FakeOps) -> None:
+    supervisor, orchestrator = _started(tmp_path, ops)
+    ops.end("worker-a")
+    ops.status[orchestrator] = "completed"
+    ops.replies = ["lost_response"]
+    supervisor.step(NOW + 10, "gen-1")
+    ops.quota[orchestrator] = _waiting(NOW + 3600)
+    ops.end("worker-b")
+    supervisor.step(NOW + 40, "gen-1")
+    assert supervisor.state.wake_release_required and not supervisor.state.wake_attempts
+    assert supervisor.state.pending_handoff is None
+    supervisor.step(NOW + 1800, "gen-1")
+    assert ops.sent[-1][0] == orchestrator and "worker-b" in ops.sent[-1][1]
+    assert not ops.stopped
 
 
 def test_running_without_usage_wait_is_not_read_as_quota() -> None:

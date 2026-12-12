@@ -260,7 +260,8 @@ class _Supervisor(sv.Supervisor):
 
 
 def _failure(kind: str, now: float) -> quota_failure.Failure:
-    resets = datetime.datetime.fromtimestamp(now + 3600, datetime.UTC).isoformat()
+    duration = 600 if kind == "running-short" else 3600
+    resets = datetime.datetime.fromtimestamp(now + duration, datetime.UTC).isoformat()
     return quota_failure.Failure(
         quota_failure.USAGE_LIMIT, waits=kind != "failed-weekly", limit_type="five_hour", resets_at=resets, engine="claude"
     )
@@ -293,7 +294,8 @@ def _events(world: _World) -> dict[str, Callable[[_World], None]]:
         if session.role == "orchestrator":
             events[f"{session_id}の失敗（待つ上限）"] = finish(session_id, "failed", "failed-wait")
             events[f"{session_id}の失敗（待たない上限）"] = finish(session_id, "failed", "failed-weekly")
-            events[f"{session_id}の会話の中の解除待ち"] = finish(session_id, "running", "running-wait")
+            events[f"{session_id}の会話の中の短い解除待ち"] = finish(session_id, "running", "running-short")
+            events[f"{session_id}の会話の中の長い解除待ち"] = finish(session_id, "running", "running-wait")
     return events
 
 

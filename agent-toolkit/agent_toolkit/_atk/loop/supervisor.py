@@ -74,6 +74,8 @@ pyfltr: allow-comment
 """
 USAGE_LIMIT_WAIT_SECONDS = 1800
 """利用上限・残高不足の解除予定時刻が取れない時に、待つか、拒否されたengineを外しておく間隔。  pyfltr: allow-comment"""
+USAGE_LIMIT_HANDOFF_SECONDS = 900
+"""解除待ちがこの長さ以上なら、同じ会話の再開を待たずに後任を起動する。  pyfltr: allow-comment"""
 USAGE_LIMIT_RESUME_GRACE_SECONDS = 600
 """`running`のまま利用上限の解除を待つオーケストレーターを、解除予定からこの時間を過ぎても再開しなければ後任へ替える。
 
@@ -227,8 +229,8 @@ class Supervisor(Inbox):
             if info.status == "running" and st.send_failed_since is not None:
                 st.send_failed_since = None
                 self._save()
-            if info.status == "running" and (overdue := self._unresumed_usage_wait(now, distribution, info)) is not None:
-                return overdue
+            if info.status == "running" and (handoff := self._usage_wait_handoff(now, distribution, info)) is not None:
+                return handoff
             # 交代は保留中のバックグラウンドの処理も止めるので、turnの区切りまで待つ。  # pyfltr: allow-comment
             if (
                 info.status == "running"
@@ -352,18 +354,29 @@ class Supervisor(Inbox):
         )
         return self._begin_handoff(now, distribution, f"オーケストレーターが{label}で止まった（{quota.engine}）")
 
-    def _unresumed_usage_wait(self, now: float, distribution: str, info: SessionInfo) -> Outcome | None:
-        """`running`のまま解除予定を過ぎても利用上限の解除を待つオーケストレーターの後任の起動。  pyfltr: allow-comment
+    def _usage_wait_handoff(self, now: float, distribution: str, info: SessionInfo) -> Outcome | None:
+        """解除まで長いときと、解除後も自動再開しないときに、停止の回数に数えず交代する。  pyfltr: allow-comment
 
-        解除待ちの会話はagents_serverが解除予定の後に再開するため、`running`の間は`step`の失敗の経路へ入らない。
-        agents_serverの再開が働かないと、伝言の期限か監査の契機がない限り誰も起こさず、ループ全体が止まり続ける。
-        解除予定の前（週間上限の待機を含む）と、解除予定が取れないときは待ち続ける。失敗には数えない。
-        2026-12-09、agents_serverの受付が終了済みのプロセスを指したまま、5時間の上限の解除後も1時間以上止まった。
+        agents_serverは解除待ちの会話を`running`に保つため、失敗時の交代経路には入らない。
+        2026-12-13、Claudeの週次上限でCodexを使えるのに巡回が84分止まった。
         """
         quota = info.quota
         if quota is None or quota.kind != quota_failure.USAGE_LIMIT:
             return None
         resets = quota.resets()
+        engine = quota.engine
+        # 起こしの判定を保留した前任は正式なturn終了まで解放できない。交代待ちに入ると追送も止まる。  # pyfltr: allow-comment
+        if (
+            not self.state.wake_release_required
+            and engine is not None
+            and engine not in candidate_exclusions.MODEL_SCOPED_QUOTA_ENGINES
+            and (resets is None or resets - now >= USAGE_LIMIT_HANDOFF_SECONDS)
+        ):
+            until = quota.retry_at(now, USAGE_LIMIT_WAIT_SECONDS)
+            rejected = self.state.rejected_engines
+            rejected[engine] = max(until, rejected.get(engine, 0.0))
+            supervisor_payg.record_failure(self.state, quota, until)
+            return self._begin_handoff(now, distribution, f"利用上限の解除まで15分以上または予定不明（{engine}）")
         if resets is None or now < resets + USAGE_LIMIT_RESUME_GRACE_SECONDS:
             return None
         print(f"オーケストレーターが利用上限の解除予定（{clock(resets)}）を過ぎても再開しない。後任を起動する", flush=True)
