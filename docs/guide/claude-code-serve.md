@@ -85,17 +85,26 @@
 
 ### 利用枠と従量課金
 
-「期間配分」には、ホストごとに直近の判断理由、利用枠の観測時刻、次の見直し、工程別の候補を表示する。
+「期間配分」には、ホストごとに`atk config usage --json`の`allocation`と同じキーで、直近の判断（`current`・`reason`）、時刻（`observed_at`・`updated_at`・`next_check_at`）、工程別の候補を表示する。
+判断の後に許可や観測が変わったか次の見直し時刻を過ぎた場合は`current: false`となり、前回の判断を参考として表示する。
 画面を開いても、見直し用の会話は起動しない。
 
-Google Cloudの開発者特典は、[標準の請求](https://aistudio.google.com/docs/billing)では特典だけを使って自動停止できない。
-キー登録や入金は不要で、Antigravityでは利用できる系統のサブスクリプション枠を使う。
-特典の利用許可と、APIキーの登録状態は別々に表示する。
+Google Cloudの開発者特典は、現行の[標準の請求](https://aistudio.google.com/docs/billing)では特典だけを自動で使って止めることができないため、APIでは使わない。
+キー登録や入金は不要で、Antigravityでは利用できる系統（Gemini系とClaude・GPT系）のサブスクリプション枠を使う。
+「期間配分」の`google_benefit`には次の3つを別々に示す。
+
+- `key_registered`: `gemini_api_key`の登録状態（`false`は未設定）
+- `credits_permitted`: 特典の利用許可（既定は`false`で不許可）
+- `available`: 特典だけでAPIを使えるか（現行の請求仕様では常に`false`で、理由は`reason`に示す）
+
+キーを登録しても、特典の利用許可、入金、従量課金の許可にはならない。
 キーを管理する場合は、対象ホストの設定画面「接続・資格情報」で`gemini_api_key`に新しい値を入力して保存する。
 空欄で保存すると削除できる。
 CLIでは`atk config set gemini_api_key <値>`で登録・更新し、`atk config set gemini_api_key --clear`で削除する。
+設定画面とCLIのどちらで変えても同じホストの保存値が変わり、もう一方にもそのまま反映される。
 コマンド履歴に値を残さない場合は設定画面を使う。
-確認用の`atk config get gemini_api_key`は登録済みなら`[REDACTED]`を返す。
+確認用の`atk config get gemini_api_key`と設定画面は、登録済みなら`[REDACTED]`を返し、値そのものは表示しない。
+保存値は設定ファイルに平文では書かず、他のホストとは共有しない。
 
 サブスクリプションの利用枠は、`atk serve`のホストと`remote_hosts`の各ホストから取得し、エンジンとアカウントごとのセクションに並べる。
 同じアカウントを使うホストは1つのセクションにまとめて新しい観測を表示し、アカウントを判別できない古い`atk`のホストは単独のセクションになる。

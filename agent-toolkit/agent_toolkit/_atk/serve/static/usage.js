@@ -1,4 +1,4 @@
-import {formatDisplayTime, textWithIdentifiers, valueLabel, recordUpdateSuccess, readWithRetries, recentlyObserved, retryDisplayedRead, EMPTY_LABELS, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
+import {formatDisplayTime, identifierElement, textWithIdentifiers, valueLabel, recordUpdateSuccess, readWithRetries, recentlyObserved, retryDisplayedRead, EMPTY_LABELS, runUpdateRetry, setDisplayedReadError, BASE_PATH, SERVE_HOST} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {appendForecast, DAY, displayTimeFromSeconds, element, forecast, percent, quotaName, quotaRowTitle, quotaScope, resetTime, rowHead, values, warned, windowTrack} from "./usage_display.js";
 import {initializePayg, renderPayg, usePaygSnapshot, updatePayg, updateRemotePaygHosts} from "./usage_payg.js";
@@ -436,9 +436,19 @@ function render(payload, reportFailure = lastReportFailure) {
     const section = element("section", "", "metric-section");
     section.append(element("h3", hostName(entry.host) + "の期間配分", "section-heading"));
     const stamp = value => Number.isFinite(value) ? displayTimeFromSeconds(value) : "未取得";
+    const fields = (prefix, pairs) => {
+      const paragraph = element("p", prefix);
+      pairs.forEach(([key, value], index) => {
+        if (index) paragraph.append(" · ");
+        if (key === "reason") paragraph.append(`${key}: `, ...textWithIdentifiers(value));
+        else paragraph.append(identifierElement(`${key}: ${value}`));
+      });
+      return paragraph;
+    };
     if (allocation.reason) {
-      section.append(element("p", (allocation.current ? "" : "前回の判断: ") + allocation.reason));
-      section.append(element("p", "観測: " + stamp(allocation.observed_at) + " · 次回の見直し: " + stamp(allocation.next_check_at)));
+      section.append(fields("", [["current", allocation.current], ["reason", allocation.reason]]));
+      section.append(fields("", [["observed_at", stamp(allocation.observed_at)],
+        ["updated_at", stamp(allocation.updated_at)], ["next_check_at", stamp(allocation.next_check_at)]]));
       for (const candidate of allocation.stage_candidates ?? []) {
         section.append(element("p", candidate.stage + ": " + candidate.engine + ":" + candidate.model +
           (candidate.effort ? "/" + candidate.effort : "") + " · " + candidate.payment + (candidate.fast ? " · fast" : "")));
@@ -448,9 +458,10 @@ function render(payload, reportFailure = lastReportFailure) {
     }
     const benefit = allocation.google_benefit;
     if (benefit) {
-      section.append(element("p", "gemini_api_key: " + (benefit.key_registered ? "登録済み" : "未設定") +
-        " · Google特典: " + (benefit.credits_permitted ? "許可" : "不許可")));
-      section.append(element("p", benefit.reason + " Antigravityの利用可能なサブスクリプション枠を使います。"));
+      section.append(fields("google_benefit: ", [["key_registered", benefit.key_registered],
+        ["credits_permitted", benefit.credits_permitted], ["available", benefit.available]]));
+      section.append(fields("google_benefit: ", [["reason", benefit.reason]]));
+      section.append(element("p", "Antigravityの利用可能なサブスクリプション枠を使います。", "secondary-text"));
     }
     body.append(section);
   }
