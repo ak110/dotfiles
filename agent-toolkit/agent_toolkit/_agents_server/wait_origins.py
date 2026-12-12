@@ -179,17 +179,21 @@ def target_origins(
     registered_only = set(registered_ids) - listed_ids - result_ids - transferred.keys()
     if registered_only:
         queued = queued_session_ids(root_session_id, state_root)
+    stranded: list[str] | None = None
     for session_id in registered_only:
         resolution = session_registry.resolve(session_id, state_root=state_root, load_payload=memo.load_registry)
         # 委譲元のサーバーが替わると、終了時の結果は旧ルートに残る。回収するまで待機対象を解放しない。  # pyfltr: allow-comment
+        if resolution.state not in releasable:
+            continue
+        if stranded is None:
+            stranded = owner_lost.stranded_roots_with_pending(root_session_id, state_root)
         if (
-            resolution.state in releasable
-            and not owner_lost.has_stranded_result(session_id, root_session_id, state_root)
+            not owner_lost.has_stranded_result(session_id, root_session_id, state_root, roots=stranded)
             and not (
                 (queued is None or session_id in queued)
                 and any(shared_layout.notices_directory(root_session_id, state_root).glob(f"{session_id}.*.json"))
             )
-            and not owner_lost.count_stranded_notices(session_id, root_session_id, state_root)
+            and not owner_lost.count_stranded_notices(session_id, root_session_id, state_root, roots=stranded)
         ):
             wait_targets.release_wait_target(root_session_id, owner_status_file, session_id, state_root)
             registered_ids.remove(session_id)
@@ -200,6 +204,7 @@ def target_origins(
         "status_sessions": None if listed is None else len(listed_ids),
         "results": len(result_ids),
         "registered": len(registered_ids),
+        "registered_only": len(registered_only),
         "transferred": len(transferred),
     }
     origins: dict[str, set[str]] = {}

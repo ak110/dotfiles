@@ -192,6 +192,7 @@ def wait_for_result(
         scope=env.get(service_distribution.SCOPE_ENV),
     )
     released_interruptions: list[dict[str, Any]] = []
+    resolving = time.perf_counter()
     origins, _transferred, target_error = route.origins(released_interruptions)
     if target_error is not None:
         message, code, next_action = target_error
@@ -208,9 +209,12 @@ def wait_for_result(
             return fail(reason, WaitExit.ROOT_UNRESOLVED, next_action=next_action)
         return route.absent(released_interruptions)
     _LOG.info(
-        "wait_start targets=%s origins=%s",
+        "wait_start targets=%s origins=%s %s resolution_seconds=%.3f registered_only=%s",
         ",".join(ordered_ids) or "none",
         ";".join(f"{session_id}:{','.join(sorted(origins[session_id]))}" for session_id in ordered_ids) or "none",
+        route.diagnostic,
+        time.perf_counter() - resolving,
+        (route.memo.counts or {}).get("registered_only"),
     )
     if is_human_terminal():
         print(f"終了時の結果・通知を待機中: {', '.join(ordered_ids) or route.writer}", file=sys.stderr, flush=True)
@@ -278,6 +282,7 @@ class _Route:
         self.watched_ids: set[str] = set()
         self.watched_files: set[pathlib.Path] = set()
         self.memo = wait_origins.Memo()
+        self.diagnostic = f"pid={os.getpid()} root={root_session_id} writer={writer} recipient={recipient} scope={scope}"
 
     def origins(
         self, interrupted: list[dict[str, Any]]
@@ -382,7 +387,10 @@ class _Route:
                     print(f"終了時の結果・通知の待機対象を追加: {session_id}", file=sys.stderr, flush=True)
                 wait_targets.retain_wait_targets(self.root_session_id, self.writer, [session_id], self.state_root)
                 _LOG.info(
-                    "wait_target_added session_id=%s origins=%s", session_id, ",".join(sorted(current_origins[session_id]))
+                    "wait_target_added session_id=%s origins=%s %s",
+                    session_id,
+                    ",".join(sorted(current_origins[session_id])),
+                    self.diagnostic,
                 )
             # 一つのロックの競合で他のsession・rootの案内を待機上限まで止めない。  # pyfltr: allow-comment
             lock_deadline = min(deadline, time.monotonic() + _LOCK_WAIT_SECONDS)
@@ -523,9 +531,17 @@ class _Route:
                 continue
             if not wait_origins.may_collect(session_id, self.recipient, self.state_root):
                 continue
-            if grant is None and owners.get(session_id, {}).get("owner_status_file") not in {None, self.writer}:
+            projection = owners.get(session_id, {})
+            result_only = grant is None and projection.get("owner_status_file") not in {None, self.writer}
+            # 同じ会話の投影先だけが替わっても、結果は保存時の書込主体でしか読めない。  # pyfltr: allow-comment
+            if result_only and not (
+                self.recipient == self.root_session_id
+                and "result" in current_origins.get(session_id, set())
+                and {self.writer, projection["owner_status_file"]} == {"root.json", f"{self.recipient}.json"}
+                and projection.get("host_session_id") == (self.recipient if self.writer == "root.json" else None)
+            ):
                 continue
-            if grant is None and stranded_roots is None:
+            if grant is None and not result_only and stranded_roots is None:
                 stranded_roots = owner_lost.stranded_roots_with_pending(self.root_session_id, self.state_root)
             registry_resolved = "status" not in current_origins.get(session_id, set())
             # 移譲は待ち行列の場所を変えないため、前任が何代前でも案内済みの鍵は同じrootの記録にある。  # pyfltr: allow-comment
@@ -536,7 +552,7 @@ class _Route:
                     queue_root,
                     queue_writer,
                     seen,
-                    stranded_roots if grant is None and registry_resolved else None,
+                    stranded_roots if grant is None and registry_resolved and not result_only else None,
                     deadline,
                 )
             except retained_results.Busy:
@@ -545,14 +561,20 @@ class _Route:
             if read_error is not None:
                 read_failure = f"終了時の結果ファイルを読めません（{session_id}）: {read_error}\n本文は未配送です。"
                 break
-            pending = notice_inbox.read_notices(
-                queue_root,
-                session_id,
-                self.state_root,
-                recipient_session_id=self.recipient,
-                owner_status_file=queue_writer,
+            if result_only and queued is None:
+                continue
+            pending = (
+                []
+                if result_only
+                else notice_inbox.read_notices(
+                    queue_root,
+                    session_id,
+                    self.state_root,
+                    recipient_session_id=self.recipient,
+                    owner_status_file=queue_writer,
+                )
             )
-            if grant is None:
+            if grant is None and not result_only:
                 pending.extend(
                     owner_lost.read_stranded_notices(
                         session_id,
@@ -753,9 +775,11 @@ class _Route:
         if not delivered:
             return None
         _LOG.info(
-            "wait_return reason=collected count=%d session_ids=%s",
+            "wait_return reason=collected count=%d session_ids=%s %s records=%s",
             len(delivered),
             ",".join(str(row.get("session_id")) for _item, row, _path, _seq in delivered),
+            self.diagnostic,
+            ";".join(f"{item.root}#{seq}:{','.join(item.keys)}" for item, _, _, seq in delivered),
         )
         return WaitExit.COLLECTED
 
