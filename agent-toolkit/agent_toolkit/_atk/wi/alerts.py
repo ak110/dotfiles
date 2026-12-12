@@ -526,7 +526,7 @@ def existing_github_sources(private_notes: pathlib.Path, target_repo: str, *, en
     return sources
 
 
-def _build_alert_message(target_repo_id: str, alert: Alert, branch: str | None = None) -> str:
+def build_alert_message(target_repo_id: str, alert: Alert, branch: str | None = None) -> str:
     body = (
         f"# {alert.title}\n\n"
         "自動監視が未解決の事象を検知した。この事象を解消し、継続して行う自動チェックを正常な状態へ戻す。\n\n"
@@ -646,7 +646,7 @@ def check_and_submit_alerts(
         return AlertCheckResult(0, tuple(failures))
     generated = _add.add_entries(
         private_notes,
-        messages=[_build_alert_message(repo_id, alert, branch) for alert in alerts],
+        messages=[build_alert_message(repo_id, alert, branch) for alert in alerts],
         target_repo=repo_id,
         source="alert-monitor",
         now=now,

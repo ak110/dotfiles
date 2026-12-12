@@ -196,6 +196,7 @@ WIの宛先は`atk wi add --target-branch <系統>`またはfrontmatterの`targe
   全件成功は終了コード0、一部でも取得に失敗すると1になる。
   対象ごとのCIと有効な取り込みの結果を見て、未確認の対象だけを再確認する。
   公開GitHubリポジトリでは`atk config repos set github.com/OWNER/REPO --github-issues`でIssue・PR取り込みを有効にできる。
+  dotfilesを`edit=allow`で登録した環境では、同じ実行が`atk serve`の推定費用で単価不明になったモデルを探し、単価の追加を求めるAWIをモデルごとに1件起こす。
   `gh`はGitHubでの認証が必要であり、`gh auth status --hostname github.com`で認証状態を確認できる。
   非公開リポジトリは対象外で、無効化は`--no-github-issues`で行う。
   信頼する作成者のIssueはAWI、それ以外のIssueとPRは確認UWIにし、信頼する作成者のPRは取り込まない。

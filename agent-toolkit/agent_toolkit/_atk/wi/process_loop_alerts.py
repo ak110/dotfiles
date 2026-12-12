@@ -10,6 +10,7 @@ from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.wi import alerts as _alerts
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import github_submission as _github_submission
+from agent_toolkit._atk.wi import model_price_alerts as _model_price_alerts
 from agent_toolkit._atk.wi import repo as _wi_repo
 
 
@@ -51,6 +52,11 @@ def cmd_check_alerts(args: argparse.Namespace, private_notes: pathlib.Path, now:
                 failed = True
         if not checked:
             _outcome.report_success("巡回対象はありません")
+        prices = _model_price_alerts.check_and_submit(private_notes, now=now)
+        if prices.skipped is None:
+            _outcome.report_success(f"単価表に無いモデルの監視: AWI投入={prices.submitted}件")
+        else:
+            _outcome.report_success(f"単価表に無いモデルの監視: 対象外（{prices.skipped}）")
         return int(failed)
     local_path = _wi_repo.resolve_local_worktree(args.target_repo)
     repo_id = _wi_repo.resolve_repo_id(None, cwd=local_path)

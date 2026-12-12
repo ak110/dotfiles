@@ -15,7 +15,7 @@ import typing
 from agent_toolkit._common import inherited_venv, windows_job
 from agent_toolkit._common import process_tree as _process_tree
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._common.model_pricing import PRICE_DATE
+from agent_toolkit._common.model_pricing import PRICE_TABLE_ID
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +82,11 @@ class FamilyCostCache:
                 error,
             )
             return
-        if not isinstance(payload, dict) or payload.get("version") != _CACHE_VERSION or payload.get("price_date") != PRICE_DATE:
+        if (
+            not isinstance(payload, dict)
+            or payload.get("version") != _CACHE_VERSION
+            or payload.get("price_table") != PRICE_TABLE_ID
+        ):
             return
         families = payload.get("families")
         if isinstance(families, dict):
@@ -127,7 +131,7 @@ class FamilyCostCache:
                 return
             self._dirty = False
             content = json.dumps(
-                {"version": _CACHE_VERSION, "price_date": PRICE_DATE, "families": self._families}, ensure_ascii=False
+                {"version": _CACHE_VERSION, "price_table": PRICE_TABLE_ID, "families": self._families}, ensure_ascii=False
             )
         if self._path is None:
             return
