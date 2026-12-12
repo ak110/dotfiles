@@ -94,6 +94,7 @@ async def test_next_turn_uses_confirmed_recovery_not_a_configured_candidate_alon
             "reason": "unavailable",
         }
         assert predecessor.started_at is not None
+        peer_zone = datetime.timezone(datetime.timedelta(hours=12 if evidence == "older" else -12))
         observed = datetime.datetime.fromisoformat(predecessor.started_at) + datetime.timedelta(
             seconds=-1 if evidence == "older" else 1
         )
@@ -104,7 +105,7 @@ async def test_next_turn_uses_confirmed_recovery_not_a_configured_candidate_alon
             effort="high",
             engine="claude",
             model_type="execute",
-            last_model_response_at=observed.isoformat(),
+            last_model_response_at=observed.astimezone(peer_zone).isoformat(),
         )
         peer.model_output_observed = True
         manager.sessions[peer.session_id] = peer
