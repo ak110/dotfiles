@@ -15,6 +15,7 @@ from agent_toolkit._atk.loop import (
     lane_review_rounds,
     lane_timeline,
     periodic,
+    release_items,
     runner,
     state_file,
     supervisor_records,
@@ -89,7 +90,7 @@ def _age_seconds(timestamp: object, now: float) -> int | None:
     return None
 
 
-def _scan_queue(notes: pathlib.Path, now: float) -> dict[str, Any] | None:
+def _scan_entries(notes: pathlib.Path) -> list[entry_index.IndexedEntry] | None:
     if not notes.is_dir():
         return None
     try:
@@ -97,7 +98,11 @@ def _scan_queue(notes: pathlib.Path, now: float) -> dict[str, Any] | None:
         entries, warnings = index.scan(wi_constants.WI_STATES)
     except OSError, ValueError:
         return None
-    if warnings:
+    return None if warnings else entries
+
+
+def _scan_queue(notes: pathlib.Path, now: float, entries: list[entry_index.IndexedEntry] | None) -> dict[str, Any] | None:
+    if entries is None:
         return None
     now_utc = datetime.datetime.fromtimestamp(now, tz=datetime.UTC)
     try:
@@ -497,7 +502,8 @@ def collect(
     resolved_notes = wi_private_notes.default_private_notes() if private_notes is None else private_notes
     state = state_file.read(resolved_dir)
     supervisor = _supervisor_summary(resolved_dir, state, resolved_now)
-    queue = _scan_queue(resolved_notes, resolved_now)
+    entries = _scan_entries(resolved_notes)
+    queue = _scan_queue(resolved_notes, resolved_now, entries)
     history = _history(resolved_notes, resolved_now)
     rotations = _rotation_times(state)
     added_times = None if history is None else [float(stamp) for stamp in history[0].values()]
@@ -522,6 +528,7 @@ def collect(
         "supervisor": supervisor,
         "windows": windows,
         "queue": queue,
+        "next_release": None if entries is None else release_items.collect(entries),
         "lanes": lanes,
         "recent_integrated_lanes": recent_integrated,
         "resources": {
@@ -634,6 +641,15 @@ def format_text(data: Mapping[str, Any]) -> str:
         f"処理量(3時間): 非マージ採用 {w3_nm} / 目標{target}件（全採用 {w3_all}、新規 {w3_add}、交代 {w3_rot}）",
         f"処理量(30分): 非マージ採用 {w30_nm}（全採用 {w30_all}、新規 {w30_add}、交代 {w30_rot}）",
     ]
+    releases = data.get("next_release")
+    if releases is None:
+        lines.append("次のリリース: 取得できない")
+    elif not releases:
+        lines.append("次のリリース: 対象リポジトリなし")
+    else:
+        for repo, items in releases.items():
+            lines.append(f"次のリリース（{repo}）: {len(items)}件")
+            lines.extend(f"  {item['filename']} {item['title']}" for item in items)
     queue = data["queue"]
     if queue is None:
         lines.append("キュー: 取得不能")
@@ -702,7 +718,7 @@ SNAPSHOT_GUIDE = "atk wi process-loop snapshotで確かめる"
 def queue_lines(directory: pathlib.Path, private_notes: pathlib.Path, *, now: float) -> list[str]:
     """採用数とは独立に、再配分を判断する材料をキューの再判定に添える。  pyfltr: allow-comment"""
     lines = []
-    queue = _scan_queue(private_notes, now)
+    queue = _scan_queue(private_notes, now, _scan_entries(private_notes))
     if queue is None or queue["unassigned"] is None:
         lines.append("  - 未割当WI: 未取得。候補一覧とレーン登録で確かめる。")
     else:

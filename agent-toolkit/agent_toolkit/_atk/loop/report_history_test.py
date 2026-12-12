@@ -56,3 +56,28 @@ def test_broken_periodic_record_does_not_silence_a_job(tmp_path: pathlib.Path, j
     periodic.record(tmp_path, "current", [job.key], now)
     assert periodic.read_observed(tmp_path) == {job.key: now}
     assert job not in [item.job for item in periodic.due_jobs(periodic.read(tmp_path), {}, 0, [], now + 1)]
+
+
+def test_report_format_warnings_do_not_prevent_recording(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "state.json").write_text('{"orchestrator":"first"}', encoding="utf-8")
+    monkeypatch.setattr(cli.runner, "root", lambda: tmp_path)
+    monkeypatch.setattr(cli, "_own_session", lambda: "first")
+    parser = argparse.ArgumentParser()
+    cli.build_judgment_parser(parser)
+    body = tmp_path / "report.md"
+    args = parser.parse_args(["report", "--file", str(body), "--checked-at", "2026-01-01T01:02:03+09:00"])
+    headings = ["## 次のリリース", "## 前回の報告から使えるようになったもの", "## 進行中の変更"]
+    for titles, suffix, warning in (
+        (headings, ".md", ""),
+        (headings[:-1], ".md", "見出し"),
+        (headings[::-1], ".md", "見出し"),
+        (headings, "", "拡張子"),
+    ):
+        text = "\nなし\n".join(titles) + f"\n20261212-192036-001{suffix} 画面"
+        body.write_text(text, encoding="utf-8")
+        assert cli.cmd_judgment(args) == 0
+        error = capsys.readouterr().err
+        assert warning in error if warning else not error
+        assert report_history.read(tmp_path)[0]["text"] == text

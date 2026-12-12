@@ -1,0 +1,39 @@
+import pathlib
+import subprocess
+
+import pytest
+
+from agent_toolkit._atk import config_settings
+from agent_toolkit._atk.loop import release_items
+from agent_toolkit._atk.loop.snapshot_test import _git, _write_wi
+from agent_toolkit._atk.serve import entry_index
+from agent_toolkit._atk.wi.constants import WI_STATES
+
+
+def test_pending_adoptions(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "develop")
+    ids = []
+    for ref in ("master", "develop"):
+        _git(repo, "commit", "--allow-empty", "-m", ref)
+        _git(repo, "update-ref", f"refs/remotes/origin/{ref}", "HEAD")
+        ids.append(subprocess.check_output(["git", "rev-parse", "--short=10", "HEAD"], cwd=repo, text=True).strip())
+    name = "github.com/example/repo"
+    target = config_settings.ConfiguredRepository(name, repo, repo / ".git")
+    monkeypatch.setattr(config_settings, "repository_settings", lambda **_: {})
+    monkeypatch.setattr(config_settings, "resolve_configured_repositories", lambda **_: (target,))
+    notes = tmp_path / "notes"
+    for i, (state, oid) in enumerate((("adopted", ids[0]), ("adopted", ids[1]), ("processing", ids[1]))):
+        _write_wi(
+            notes / "2026" / "12" / f"20261212-192036-00{i}.md",
+            frontmatter=f"target_repo: {name}\ntype: awi\nstate: {state}",
+            body=f"# 表題{i}\n\n## 処理結果\n\n- 対応commit: {oid}\n",
+        )
+    entries, warnings = entry_index.EntryIndex(notes, cache_path=None).scan(WI_STATES)
+    assert not warnings
+    assert release_items.collect(entries) == {name: [{"filename": "20261212-192036-001.md", "title": "表題1"}]}
+    _git(repo, "update-ref", "refs/remotes/origin/master", "HEAD")
+    assert release_items.collect(entries) == {name: []}
+    repo.rename(tmp_path / "unavailable")
+    assert release_items.collect(entries) is None
