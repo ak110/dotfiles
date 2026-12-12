@@ -28,6 +28,8 @@ from agent_toolkit._testing.serve_browser_layout_support import (
 from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
+    _CountedRoute,
+    _wait_read_retry,
 )
 
 pytestmark = [pytest.mark.browser]
@@ -285,15 +287,32 @@ async def test_session_detail_loading_keeps_the_reading_start(screen_harness: _S
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/sessions")
-    item = page.locator('#sessions .session-item[data-engine="codex"]')
-    await item.wait_for(state="visible")
+    await page.locator('#sessions .session-item[data-engine="claude"]').click()
+    facts = page.locator("#session-record-facts")
+    await playwright.async_api.expect(facts).to_contain_text("入力 12")
+    if width == 390:
+        await page.locator("#sessions-menu-btn").click()
     fixed = page.locator("#detail-title, #session-record-meta, #session-reading, #detail")
-    async with _held(page, "**/api/sessions/detail?*") as held:
-        await item.click()
+    pattern = "**/api/sessions/detail?*"
+    failing = _CountedRoute(lambda route: route.fulfill(status=503, json={"error": "一時失敗"}))
+    await page.route(pattern, failing)
+    await page.locator('#sessions .session-item[data-engine="codex"]').click()
+    await _wait_read_retry(lambda: failing.count, count=1)
+    await playwright.async_api.expect(page.locator("#detail .inline-loading")).to_be_visible()
+    await playwright.async_api.expect(page.locator("#session-search")).not_to_be_focused()
+    assert not await facts.text_content()
+    loading = await element_boxes(fixed, key_attribute="id")
+    await _wait_read_retry(lambda: failing.count)
+    alert = page.locator("#update-status")
+    await playwright.async_api.expect(alert).to_contain_text("セッションの詳細を取得できません。")
+    assert not await facts.text_content()
+    await page.unroute(pattern, failing)
+    async with _held(page, pattern) as held:
+        await alert.get_by_role("button", name="再取得").click()
         await asyncio.wait_for(held.wait(), timeout=5)
-        await playwright.async_api.expect(page.locator("#detail .inline-loading")).to_be_visible()
-        await playwright.async_api.expect(page.locator("#session-search")).not_to_be_focused()
-        loading = await element_boxes(fixed, key_attribute="id")
+        assert not await facts.text_content()
+    await playwright.async_api.expect(page.locator("#detail .event").first).to_be_visible()
+    await playwright.async_api.expect(facts).not_to_contain_text("入力 12")
     await playwright.async_api.expect(page.locator("#detail .inline-loading")).to_have_count(0)
     await playwright.async_api.expect(page.locator("#session-reading")).to_be_visible()
     loaded = await element_boxes(fixed, key_attribute="id")

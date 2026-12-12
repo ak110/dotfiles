@@ -7,15 +7,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import session_evidence_failures
 from agent_toolkit._common import background_priority, opencode_records
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.session_family import _RecordRecovery, _started_after_boundary
 from session_evidence_ancestors import RESOLVE_NEXT_ACTION, AmbiguousOwnerRecord, delegation_record, owner_record
-from session_evidence_bundle import (
-    _bundle_events,
-    _conversation_bundle,
-)
 from session_evidence_catalog import (
     CATALOG_PARENT_FIELDS,
     _catalog_events,
@@ -36,16 +31,7 @@ from session_evidence_cli import (
     _summary_events,
     _write_query_events,
 )
-from session_evidence_context import (
-    _context_at_events,
-    _record_schema_collection_events,
-)
 from session_evidence_delivery import catalog_delivery_events, comparison_output, delivery_events, delivery_summary
-from session_evidence_detail import (
-    _detail_collection_events,
-    _fixed_string_collection_events,
-    _grep_collection_events,
-)
 from session_evidence_extract import (
     _BOUNDARY_NEXT_ACTION,
     _ELAPSED_UNTIL_NEXT_ACTION,
@@ -60,10 +46,6 @@ from session_evidence_extract import (
     _unresolved_events,
     _UnresolvedRecord,
 )
-from session_evidence_hook_notices import (
-    _hook_notice_events,
-)
-from session_evidence_lane_costs import lane_costs
 from session_evidence_records import (
     _collect_records,
     _resolve_claude_transcript,
@@ -75,20 +57,38 @@ from session_evidence_stats import (
     _parse_cli_timestamp,
     _stats_events,
 )
-from session_evidence_tool_calls import (
+lazy import session_evidence_failures
+lazy from session_evidence_bundle import (
+    _bundle_events,
+    _conversation_bundle,
+)
+lazy from session_evidence_context import (
+    _context_at_events,
+    _record_schema_collection_events,
+)
+lazy from session_evidence_detail import (
+    _detail_collection_events,
+    _fixed_string_collection_events,
+    _grep_collection_events,
+)
+lazy from session_evidence_hook_notices import (
+    _hook_notice_events,
+)
+lazy from session_evidence_lane_costs import lane_costs
+lazy from session_evidence_tool_calls import (
     _sorted_tool_call_events,
     _tool_call_collection_events,
     _tool_call_summary,
 )
-from session_evidence_user_events import (
+lazy from session_evidence_user_events import (
     _query_user_events,
     _saved_user_events_at,
     _user_events_since,
 )
-from session_evidence_warn import (
+lazy from session_evidence_warn import (
     _warning_collection_events,
 )
-from session_quality_metrics import quality_metrics
+lazy from session_quality_metrics import quality_metrics
 
 _RECORD_QUERY_EXAMPLE = "発話の照会例: atk run-script session-review-evidence -- --transcript <元記録の絶対パス> --user-events"
 

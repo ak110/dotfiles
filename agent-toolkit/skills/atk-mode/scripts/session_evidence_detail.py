@@ -43,17 +43,6 @@ def _grep_events(records: list[_Record], pattern: re.Pattern[str]) -> list[dict[
     return events
 
 
-def _detail_events(records: list[_Record], numbers: list[int], *, codex: bool) -> tuple[list[dict[str, Any]], int]:
-    index = {record.line: record.raw_entry for record in records}
-    events: list[dict[str, Any]] = []
-    for number in numbers:
-        entry = index.get(number)
-        if entry is None:
-            return [_error_event(f"行番号{number}は範囲外", next_action=_RECORD_LOCATOR_NEXT_ACTION)], 2
-        events.extend(_entry_detail_events(number, entry, full_message_text=True, codex=codex))
-    return events, 0
-
-
 def _entry_detail_events(
     line: int,
     entry: dict[str, Any],
@@ -346,21 +335,22 @@ def _collect_texts(value: Any, texts: list[str], *, in_body: bool = False) -> No
 
 def _matched_lines(entry: dict[str, Any], pattern: re.Pattern[str]) -> list[str]:
     texts = _entry_texts(entry)
-    unnumbered_lines_by_text = [
-        {line_text.strip() for line_text in text.splitlines() if _LINE_NUMBER_PREFIX.match(line_text) is None} for text in texts
-    ]
+    unnumbered_lines_by_text: list[set[str]] | None = None
     seen: set[str] = set()
     matched: list[str] = []
     for index, text in enumerate(texts):
         for line_text in text.splitlines():
-            stripped = line_text.strip()
             if not pattern.search(line_text):
                 continue
-            key = stripped
+            key = line_text.strip()
             numbered = _LINE_NUMBER_PREFIX.match(line_text)
+            if numbered and unnumbered_lines_by_text is None:
+                unnumbered_lines_by_text = [
+                    {line.strip() for line in other.splitlines() if _LINE_NUMBER_PREFIX.match(line) is None} for other in texts
+                ]
             if numbered and any(
                 other_index != index and numbered.group(1).strip() in other_lines
-                for other_index, other_lines in enumerate(unnumbered_lines_by_text)
+                for other_index, other_lines in enumerate(unnumbered_lines_by_text or [])
             ):
                 key = numbered.group(1).strip()
             if key in seen:
@@ -472,10 +462,10 @@ def _detail_collection_events(collected: list[_CollectedRecord], locators: list[
         if error_events is not None:
             return error_events, 2
         assert selected is not None and line is not None
-        record_events, exit_code = _detail_events(
-            [*selected.records, *selected.fork_context], [line], codex=selected.runtime == "codex"
+        # 原文の再解析は指定行だけに限る。行番号が重なる場合は従来の索引と同じく後の記録を優先する。  pyfltr: allow-comment
+        record = next(
+            item for group in (selected.fork_context, selected.records) for item in reversed(group) if item.line == line
         )
-        if exit_code:
-            return record_events, exit_code
+        record_events = _entry_detail_events(line, record.raw_entry, full_message_text=True, codex=selected.runtime == "codex")
         events.extend(_events_with_record(record_events, selected.record_id))
     return events, 0

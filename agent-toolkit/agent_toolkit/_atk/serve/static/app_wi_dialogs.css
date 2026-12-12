@@ -309,7 +309,8 @@
   border: 1px solid var(--color-border);
 }
 :is(#screen-wi, .wi-reference-layer) .operation-notice[data-error="true"] {
-  background: var(--color-danger);
+  color: var(--color-on-danger);
+  background: var(--color-danger-fill);
 }
 :is(#screen-wi, .wi-reference-layer) .operation-notice-message {
   min-width: 0;

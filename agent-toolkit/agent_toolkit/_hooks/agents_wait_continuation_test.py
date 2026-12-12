@@ -38,12 +38,11 @@ def test_wait_result_keeps_running_target_until_continuation_is_owned(monkeypatc
     assert session_state.read_state(local)["agents_server_sessions"][remote]["pending_observation"] is False
     payload = json.dumps({"session_id": local})
     result = stop.evaluate(payload)
-    specific = result["hookSpecificOutput"]
-    assert isinstance(specific, dict)
-    context = specific["additionalContext"]
-    assert isinstance(context, str)
-    assert remote in context and "現在有効な待機" in context and "atk agents wait" in context
-    assert "decision" not in result
+    assert result["decision"] == "block"
+    reason = result["reason"]
+    assert isinstance(reason, str)
+    assert remote in reason and "現在有効な待機" in reason and "atk agents wait" in reason
+    assert "hookSpecificOutput" not in result
 
     # CLIの待機所有権があれば、同じ登録・観測履歴でも警告しない。
     lock_path = shared_layout.status_directory(root) / "wait-locks" / "root.json.lock"
