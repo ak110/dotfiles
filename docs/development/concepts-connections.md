@@ -31,10 +31,11 @@
 - 複数ホストで同じ従量課金アカウントを使う場合は、ホストごとの設定`claude_payg_account`・`codex_payg_account`にユーザーが同じ名前を付け、1つの週次上限として判定する（2026年12月6日、ユーザーの要望）。
   アカウントの同一性はAPIキーから推測せず、ユーザーが付けた名前で判定する（既定の空文字列はそのホストだけの枠）。
   合算するのは、判定するホストの`remote_hosts`に登録したホストのうち同じアカウント名のホストの使用額だけであり、登録していないホストの分は合算しない。
-- 利用枠に結び付く8つの設定は、ホストごとの値を持たずアカウントごとの値だけとし、`atk serve`の利用枠画面で設定する。
+- 利用枠に結び付く7つの設定は、ホストごとの値を持たずアカウントごとの値だけとし、`atk serve`の利用枠画面で設定する。
   対象は2026年12月6日にユーザーが選び（`codex_auto_reset`は2026年12月8日に加えた）、アカウントごとの値だけにすることは12月7日のユーザーの発話「ホストごとの設定は廃止してアカウント毎の設定だけにして。利用枠画面でだけ設定できるようにして」による。
   Claudeの対象は`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`である。
-  Codexの対象は`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_auto_reset`・`codex_usage_limit_wait`・`codex_fast_mode`である。
+  Codexの対象は`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_auto_reset`・`codex_usage_limit_wait`である。
+  当初は`codex_fast_mode`も対象だったが、ユーザーの発話「codex_fast_mode廃止してエージェント判断でいいよ」により廃止し、Codexの速度は期間配分の判断へ移した（通常はOFF、対象Businessの同額期間内はON）。
   資格情報を持つ設定、従量課金の週次上限、`codex_credits_provider`・`codex_payg_provider`は対象にせず、前項のとおりホストごとの設定に置く。
 
 ## 工程別モデル設定とエンジン順の考え方

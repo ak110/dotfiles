@@ -177,7 +177,6 @@ def test_cli_activity_excludes_post_exit_refresh_and_idle(monkeypatch: pytest.Mo
         report(20)
 
     monkeypatch.setattr(usage_refresh, "ensure_fresh", refreshed)
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE", "false")
     with usage_refresh.cli_activity("codex", "chosen", "low", "openai", service_tier="priority"):
         report(10)
         clock[0] = 20

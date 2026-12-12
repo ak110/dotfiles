@@ -25,7 +25,7 @@ from agent_toolkit._agents_server.launch_prompts import (
     python_runtime_instructions,
 )
 from agent_toolkit._agents_server.state import LaunchKind
-from agent_toolkit._atk import config as _atk_config
+from agent_toolkit._atk import config_resolution
 from agent_toolkit._common import codex_fast_mode, inherited_venv, mcp_environment, plugin_environment, runtime_environment
 from agent_toolkit._common import delegated_session as _delegated_session
 from agent_toolkit._common import host_homes as _host_homes
@@ -51,23 +51,33 @@ async def _current_service_tier(
     auth: dict[str, Any] | None = None,
     quota_workspace: str | None = None,
     auth_observed_at: datetime.datetime | None = None,
+    stage: str | None = None,
+    model: str | None = None,
 ) -> codex_fast_mode.FastTier:
-    """現在の接続とアカウントから、Codexに送る速度の候補を得る。  pyfltr: allow-comment"""
-    mode = await run_file_operation(_atk_config.resolve_for_current_account, "codex_fast_mode")
-    if mode == "auto":
-        decision = await codex_fast_mode.auto_service_tier(
-            request,
-            cwd,
-            subscription=subscription,
-            now=now,
-            provider=provider,
-            auth=auth,
-            quota_workspace=quota_workspace,
-            auth_observed_at=auth_observed_at,
+    """Codexに送る速度の候補を得る。  pyfltr: allow-comment
+
+    期間配分の判断がその工程・モデルの速度を決めていればそれを使う。
+    判断がなければ、契約・接続・提供期間から初回判断する（対象Businessの同額期間内だけ高速）。
+    """
+    allocated = await run_file_operation(config_resolution.allocated_codex_fast, stage, model)
+    if allocated is not None:
+        return codex_fast_mode.FastTier(
+            "priority" if allocated else "default",
+            f"期間配分の判断: {stage}工程の{model}を{'高速' if allocated else '通常'}にする",
+            "allocation",
+            automatic=False,
         )
-    else:
-        decision = codex_fast_mode.FastTier("priority" if mode == "true" else "default", f"明示指定: {mode}")
-    return dataclasses.replace(decision, automatic=mode == "auto")
+    decision = await codex_fast_mode.auto_service_tier(
+        request,
+        cwd,
+        subscription=subscription,
+        now=now,
+        provider=provider,
+        auth=auth,
+        quota_workspace=quota_workspace,
+        auth_observed_at=auth_observed_at,
+    )
+    return dataclasses.replace(decision, automatic=True)
 
 
 async def _send_with_service_tier(

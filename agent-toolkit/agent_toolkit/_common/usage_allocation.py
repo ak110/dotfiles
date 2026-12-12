@@ -79,7 +79,13 @@ class Candidate(_Record):
     model: Identifier
     effort: Identifier | None = None
     payment: usage_permissions.Payment
-    fast: bool = False
+    fast: bool | None = pydantic.Field(
+        default=None,
+        description=(
+            "Codexだけに指定できる速度の判断。trueは上乗せの費用に見合う納期短縮がある場合に高速を使い、falseは通常にする。"
+            "省略すると対象Businessの同額期間内は高速、期間終了後・対象外・不明は通常にする。"
+        ),
+    )
     account: Identifier | None = None
 
 

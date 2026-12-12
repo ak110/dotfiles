@@ -13,7 +13,6 @@ import sys
 import platformdirs
 import pytest
 
-from agent_toolkit import atk
 from agent_toolkit._atk import (
     claude_connection,
     codex_connection,
@@ -80,10 +79,11 @@ def test_shared_config_reaches_second_clone_and_local_duplicate_moves_to_shared(
     ("source", "automatic", "result"),
     [
         (None, None, None),
-        ("current", True, "高速（今回確認）"),
-        ("previous", True, "高速（直前の成功判定）"),
+        ("current", True, "高速・同額期間（今回確認）"),
+        ("previous", True, "高速・同額期間（直前の成功判定）"),
         ("unavailable", True, "確認不能"),
-        ("current", False, "明示指定"),
+        ("allocation", False, "高速（期間配分の判断）"),
+        ("current", False, "廃止した設定の明示指定"),
         ("current", None, "出所の記録なし"),
     ],
 )
@@ -103,7 +103,7 @@ def test_config_show_auto_fast_without_app_server(tmp_path, monkeypatch, capsys,
 
     assert _main(tmp_path, "config", "show") == 0
     shown = capsys.readouterr()
-    assert "codex_fast_mode auto\n" in shown.out
+    assert not [line for line in shown.out.splitlines() if line.startswith("codex_fast_mode")]
     expected = "起動時判定の記録なし"
     start = config_usage.fast_start_snapshot()
     if result is not None:
@@ -114,9 +114,7 @@ def test_config_show_auto_fast_without_app_server(tmp_path, monkeypatch, capsys,
         assert datetime.datetime.fromisoformat(start["at"]).tzinfo is not None
     else:
         assert start is None
-    assert f"Codex自動速度: {expected}" in shown.err
-    assert _main(tmp_path, "config", "get", "codex_fast_mode") == 0
-    assert capsys.readouterr().out == "auto\n"
+    assert f"Codexの速度: {expected}" in shown.err
 
 
 def test_show_line_can_be_copied_to_set(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -158,68 +156,28 @@ def test_shared_settings_and_engine_order_without_local_copy(tmp_path, monkeypat
     assert _saved(tmp_path) == {"codex_payg_provider": "custom-payg", "serve_port": "45401"}
 
 
-class TestCodexFastMode:
-    @pytest.fixture(autouse=True)
-    def _observed_codex_account(self) -> None:
-        usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
-
-    @pytest.mark.parametrize("value", ["auto", "true", "false"])
-    def test_public_round_trip_and_engine_order_preservation(
-        self, value: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        with pytest.raises(SystemExit, match="0"):
-            atk.main(["config", "get", "codex_fast_mode"], home=tmp_path)
-        assert capsys.readouterr().out == "auto\n"
-        with pytest.raises(SystemExit, match="0"):
-            atk.main(["config", "set", "--account", "current", "codex_fast_mode", value], home=tmp_path)
-        assert not capsys.readouterr().err
-        path = tmp_path / "config" / "config.json"
-        saved = json.loads(path.read_text(encoding="utf-8"))
-        assert "codex_fast_mode" not in saved
-        assert json.loads(saved["account_settings"]) == {"codex:codex-a": {"codex_fast_mode": value}}
-        with pytest.raises(SystemExit, match="0"):
-            atk.main(["config", "engine-order", "codex-primary"], home=tmp_path)
-        capsys.readouterr()
-        with pytest.raises(SystemExit, match="0"):
-            atk.main(["config", "get", "codex_fast_mode"], home=tmp_path)
-        assert capsys.readouterr().out == f"{value}\n"
-        with pytest.raises(SystemExit, match="0"):
-            atk.main(["config", "show"], home=tmp_path)
-        shown = capsys.readouterr()
-        assert f"codex_fast_mode {value}\n" in shown.out
-        assert not shown.err
-
-    @pytest.mark.parametrize("value", ["TRUE", "False", "1", "0", "yes", "", "codex:gpt-6-sol/medium"])
-    def test_rejects_other_values_without_writing(
-        self, value: str, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        path = tmp_path / "config" / "config.json"
-        path.parent.mkdir(parents=True)
-        table = json.dumps({"codex:codex-a": {"codex_fast_mode": "true"}})
-        path.write_text(json.dumps({"account_settings": table}) + "\n", encoding="utf-8")
-        original = path.read_bytes()
-        with pytest.raises(SystemExit, match="2"):
-            atk.main(["config", "set", "--account", "current", "codex_fast_mode", value], home=tmp_path)
-        assert "true, false" in capsys.readouterr().err
-        assert path.read_bytes() == original
-
-    def test_environment_overrides_saved_value_and_rejects_effective_mismatch(
-        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE", "true")
-        with pytest.raises(SystemExit, match="2"):
-            atk.main(["config", "set", "--account", "current", "codex_fast_mode", "false"], home=tmp_path)
-        output = capsys.readouterr()
-        assert "AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE" in output.err
-        assert "保存済み" in output.err
-        assert "成功:" not in output.out
-        with pytest.raises(SystemExit, match="0"):
-            atk.main(["config", "get", "codex_fast_mode"], home=tmp_path)
-        assert capsys.readouterr().out == "true\n"
-        monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE")
-        with pytest.raises(SystemExit, match="0"):
-            atk.main(["config", "get", "codex_fast_mode"], home=tmp_path)
-        assert capsys.readouterr().out == "false\n"
+@pytest.mark.parametrize("value", ["auto", "true", "false"])
+def test_retired_codex_fast_mode_is_ignored_in_every_store_and_cannot_be_set(
+    value: str, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "business"})
+    table = json.dumps({"codex:codex-a": {"codex_fast_mode": value, "codex_usage_limit_wait": "always"}})
+    path = _write_config(tmp_path, {"codex_fast_mode": value, "account_settings": table})
+    original = path.read_bytes()
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE", value)
+    assert _main(tmp_path, "config", "get", "codex_fast_mode") == 2
+    assert _main(tmp_path, "config", "set", "--account", "current", "codex_fast_mode", value) == 2
+    assert _main(tmp_path, "config", "temporary", "set", "codex_fast_mode", value) == 2
+    capsys.readouterr()
+    assert _main(tmp_path, "config", "show") == 0
+    assert not [line for line in capsys.readouterr().out.splitlines() if line.startswith("codex_fast_mode")]
+    assert _main(tmp_path, "config", "get", "--account", "current", "codex_usage_limit_wait") == 0
+    assert capsys.readouterr().out == "always\n"
+    assert path.read_bytes() == original
+    assert "codex_fast_mode" not in config_settings.MUTABLE_KEY_DEFAULTS
+    assert all("codex_fast_mode" not in keys for keys in config_settings.ACCOUNT_SETTING_KEYS.values())
+    view = config_usage.account_settings_view({"claude": {}, "codex": {"account": "codex-a", "contract": "business"}})
+    assert [item["key"] for item in view["codex"]] == list(config_settings.ACCOUNT_SETTING_KEYS["codex"])
 
 
 def test_retired_claude_auto_reset_is_ignored_and_cannot_be_set(tmp_path, capsys):

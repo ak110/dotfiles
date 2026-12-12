@@ -16,7 +16,7 @@ import pytest
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._agents_server import shared_roots, state
-from agent_toolkit._common import plugin_environment, startup_features, windows_powershell
+from agent_toolkit._common import codex_fast_mode, plugin_environment, startup_features, windows_powershell
 from agent_toolkit._testing.agents_server_support import _complete
 from agent_toolkit._testing.codex_backend_support import _TierClient
 from agent_toolkit._testing.codex_plugin_support import _make_plugin_root, _owned_async_child
@@ -28,8 +28,8 @@ pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
 
 
 @pytest.fixture(autouse=True)
-def _disable_auto_speed_rpc(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE", "false")
+def _disable_same_price_period(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(codex_fast_mode, "_FREE_FAST_MODE_PERIODS", ())
 
 
 @pytest.mark.usefixtures("agents_server_isolation")

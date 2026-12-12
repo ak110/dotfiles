@@ -64,7 +64,7 @@ def test_config_list_orders_stage_models_top_down_with_write_last(tmp_path, caps
     assert _main(tmp_path, "config", "list") == 0
     keys = [line.split(" ", 1)[0] for line in capsys.readouterr().out.splitlines()]
     assert [key for key in keys if key.endswith("_model")] == expected
-    assert keys.index("codex_fast_mode") > keys.index("write_model")
+    assert keys.index("claude_code_mode") > keys.index("write_model")
 
 
 @pytest.mark.parametrize("stage", ["execute", "review", "review_fast", "chores", "chores_fast", "orchestrate", "write"])
@@ -100,7 +100,7 @@ def test_public_model_round_trip_and_environment_precedence(tmp_path, monkeypatc
 @pytest.mark.parametrize("name", ["codex-balanced", "codex-near-primary", "codex-primary", "claude-balanced", "claude-primary"])
 def test_engine_orders_save_exact_six_stage_values_and_preserve_write(tmp_path, capsys, name):
     expected = config_settings.engine_order_models(name)
-    kept = {"write_model": "agy:gemini-4-argon/high", "codex_fast_mode": "true", "dotfiles_mode": "minimal"}
+    kept = {"write_model": "agy:gemini-4-argon/high", "claude_code_mode": "false", "dotfiles_mode": "minimal"}
     _write_config(tmp_path, kept)
     assert _main(tmp_path, "config", "engine-order", name) == 0
     assert not capsys.readouterr().err
@@ -140,7 +140,7 @@ def test_engine_order_preserves_custom_model_names_and_efforts(tmp_path, capsys)
 @pytest.mark.parametrize("exists", [False, True])
 def test_engine_order_listing_never_writes_settings(tmp_path, capsys, arguments, exists):
     if exists:
-        _write_config(tmp_path, {"codex_fast_mode": "true"})
+        _write_config(tmp_path, {"claude_code_mode": "false"})
     before = _config_file(tmp_path).read_bytes() if exists else None
     assert _main(tmp_path, "config", "engine-order", *arguments) == 0
     shown = capsys.readouterr()

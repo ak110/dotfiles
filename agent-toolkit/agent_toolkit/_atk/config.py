@@ -260,18 +260,18 @@ def _cmd_config_show(home: pathlib.Path) -> int:
         if active:
             print("共有設定から解決したキー: " + "、".join(active), file=sys.stderr)
         _report_shared_fetch(shared_path)
-    if human and settings.get("codex_fast_mode") == "auto":
-        print(_auto_fast_report(), file=sys.stderr)
+    if human:
+        print(_fast_start_report(), file=sys.stderr)
     return 2 if incomplete else 0
 
 
-def _auto_fast_report() -> str:
+def _fast_start_report() -> str:
     start = config_usage.fast_start_snapshot()
     if start is None:
-        return "Codex自動速度: 起動時判定の記録なし"
+        return "Codexの速度: 起動時判定の記録なし"
     judged_at = display_time.format_display_iso(start["at"])
     result = f"{start['speed']}（{start['source']}）" if "speed" in start else start["source"]
-    return f"Codex自動速度: 最後の起動時判定 {result} — {judged_at}、{start['reason']}"
+    return f"Codexの速度: 最後の起動時判定 {result} — {judged_at}、{start['reason']}"
 
 
 def _cmd_config_clear(args: argparse.Namespace) -> None:

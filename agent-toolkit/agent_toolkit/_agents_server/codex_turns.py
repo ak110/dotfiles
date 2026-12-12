@@ -185,6 +185,8 @@ class CodexTurnsMixin:
             auth=auth,
             quota_workspace=quota_workspace,
             auth_observed_at=auth_observed_at,
+            stage=session.model_type,
+            model=session.model,
         )
         if session.model is not None:
             params["model"] = session.model

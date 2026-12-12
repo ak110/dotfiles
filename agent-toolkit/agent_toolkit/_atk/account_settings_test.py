@@ -21,7 +21,7 @@ def _table(**rows: Mapping[str, object]) -> str:
     [
         "[]",
         "not-json",
-        _table(**{"claude:abc": {"codex_fast_mode": "true"}}),
+        _table(**{"claude:abc": {"codex_auto_reset": "true"}}),
         _table(**{"codex:abc": {"claude_worker_quota_guard": "false"}}),
         _table(**{"claude:abc": {"claude_code_mode": "false"}}),
         _table(**{"claude:abc": {"claude_worker_quota_guard": "maybe"}}),
@@ -43,13 +43,13 @@ def test_account_settings_accepts_rows_for_each_engine() -> None:
     value = _table(
         **{
             "claude:abc": {"claude_worker_quota_guard": "false", "claude_worker_quota_margin_percent": "20.5"},
-            "codex:def": {"codex_usage_limit_wait": "always", "codex_fast_mode": "auto"},
+            "codex:def": {"codex_usage_limit_wait": "always", "codex_auto_reset": "true"},
         }
     )
     config_settings.validate_mutable_setting("account_settings", value)
     assert config_settings.parse_account_settings(value)["codex:def"] == {
         "codex_usage_limit_wait": "always",
-        "codex_fast_mode": "auto",
+        "codex_auto_reset": "true",
     }
 
 
@@ -84,7 +84,7 @@ def test_account_keys_cannot_be_saved_as_host_values(key: str, tmp_path: pathlib
 
 def test_host_values_move_to_the_observed_account_row_once() -> None:
     _write_host_values({"claude_worker_quota_guard": "false", "claude_worker_quota_margin_percent": "25"})
-    _write_host_values({"codex_fast_mode": "true"})
+    _write_host_values({"codex_fast_mode": "true", "codex_auto_reset": "true"})
     config.save_mutable_settings({"account_settings": _table(**{"claude:key-a": {"claude_worker_quota_margin_percent": "5"}})})
     assert config_accounts.migrate_host_account_settings() == []
     usage_settings.record_metadata("claude", {"account": "host-a", "contract": "max", "account_key": "key-a"})
@@ -92,7 +92,7 @@ def test_host_values_move_to_the_observed_account_row_once() -> None:
     assert config_settings.parse_account_settings(config.resolve_mutable_setting("account_settings")) == {
         "claude:key-a": {"claude_worker_quota_guard": "false", "claude_worker_quota_margin_percent": "5"}
     }
-    assert config_resolution.legacy_account_settings() == {"codex_fast_mode": "true"}
+    assert config_resolution.legacy_account_settings() == {"codex_auto_reset": "true"}
     assert config.resolve_for_current_account("claude_worker_quota_guard") == "false"
     assert config_accounts.migrate_host_account_settings() == []
     config_accounts.update_account_setting("claude:key-a", "claude_worker_quota_guard", None)
@@ -124,13 +124,13 @@ def test_current_account_uses_the_observed_identifier_and_drives_readers() -> No
             "account_settings": _table(
                 **{
                     "claude:key-a": {"claude_worker_quota_guard": "false"},
-                    "codex:codex-a": {"codex_usage_limit_wait": "always", "codex_fast_mode": "false"},
+                    "codex:codex-a": {"codex_usage_limit_wait": "always", "codex_auto_reset": "true"},
                 }
             )
         }
     )
     assert config.resolve_for_current_account("claude_worker_quota_guard") == "false"
-    assert config.resolve_for_current_account("codex_fast_mode") == "false"
+    assert config.resolve_for_current_account("codex_auto_reset") == "true"
     assert usage_limit_policy.should_wait("codex", "weekly") is True
     assert usage_limit_policy.should_wait("claude", "weekly") is False
 
@@ -210,7 +210,7 @@ def test_shared_values_move_to_every_known_row_and_leave_the_shared_file(
         origin=str(remote),
         files={
             "atk-config.json": json.dumps(
-                {"codex_fast_mode": "false", "codex_usage_limit_wait": "always", "account_settings": table}
+                {"codex_auto_reset": "true", "codex_usage_limit_wait": "always", "account_settings": table}
             )
             + "\n"
         },
@@ -221,17 +221,17 @@ def test_shared_values_move_to_every_known_row_and_leave_the_shared_file(
     usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
     moved = config_accounts.migrate_host_account_settings()
     assert sorted(moved) == [
-        "codex_fast_mode=false → codex:codex-a",
-        "codex_fast_mode=false → codex:other",
+        "codex_auto_reset=true → codex:codex-a",
+        "codex_auto_reset=true → codex:other",
         "codex_usage_limit_wait=always → codex:codex-a",
     ]
     shared = json.loads(git_repository.git_output(remote, "show", "main:atk-config.json"))
     assert set(shared) == {"account_settings"}
     assert json.loads(shared["account_settings"]) == {
-        "codex:codex-a": {"codex_fast_mode": "false", "codex_usage_limit_wait": "always"},
-        "codex:other": {"codex_fast_mode": "false", "codex_usage_limit_wait": "never"},
+        "codex:codex-a": {"codex_auto_reset": "true", "codex_usage_limit_wait": "always"},
+        "codex:other": {"codex_auto_reset": "true", "codex_usage_limit_wait": "never"},
     }
-    assert config.resolve_for_current_account("codex_fast_mode") == "false"
+    assert config.resolve_for_current_account("codex_auto_reset") == "true"
 
 
 def test_shared_rows_written_by_a_newer_version_stay_readable_and_are_kept(
@@ -256,10 +256,10 @@ def test_shared_rows_written_by_a_newer_version_stay_readable_and_are_kept(
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     assert config.resolve_mutable_setting("orchestrate_model") == "claude:opus"
     assert config.resolve_mutable_setting("codex_usage_limit_wait", account="codex:a") == "always"
-    config_accounts.update_account_setting("codex:a", "codex_fast_mode", "true")
+    config_accounts.update_account_setting("codex:a", "codex_auto_reset", "true")
     shared = json.loads(git_repository.git_output(remote, "show", "main:atk-config.json"))
     assert json.loads(shared["account_settings"]) == {
-        "codex:a": {"codex_usage_limit_wait": "always", "codex_future_guard": "true", "codex_fast_mode": "true"},
+        "codex:a": {"codex_usage_limit_wait": "always", "codex_future_guard": "true", "codex_auto_reset": "true"},
         "future:x": {"future_setting": "1"},
     }
     with pytest.raises(ValueError, match="置けないキー"):
@@ -273,17 +273,17 @@ def test_row_update_and_migration_without_shared_storage_keep_the_terminal_table
     notes = tmp_path / "notes"
     notes.mkdir()
     (notes / "atk-config.json").write_text(
-        json.dumps({"account_settings": _table(**{"codex:b": {"codex_fast_mode": "false"}})}), encoding="utf-8"
+        json.dumps({"account_settings": _table(**{"codex:b": {"codex_auto_reset": "false"}})}), encoding="utf-8"
     )
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     terminal = {"codex:codex-a": {"codex_future_guard": "true"}, "future:x": {"future_setting": "1"}}
     _write_host_values({"account_settings": _table(**terminal), "codex_usage_limit_wait": "always"})
-    config_accounts.update_account_setting("codex:codex-a", "codex_fast_mode", "true")
+    config_accounts.update_account_setting("codex:codex-a", "codex_auto_reset", "true")
     usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
     assert config_accounts.migrate_host_account_settings() == ["codex_usage_limit_wait=always → codex:codex-a"]
     saved = config_settings.load_config_strict()
     assert "codex_usage_limit_wait" not in saved
     assert json.loads(saved["account_settings"]) == {
-        "codex:codex-a": {"codex_future_guard": "true", "codex_fast_mode": "true", "codex_usage_limit_wait": "always"},
+        "codex:codex-a": {"codex_future_guard": "true", "codex_auto_reset": "true", "codex_usage_limit_wait": "always"},
         "future:x": {"future_setting": "1"},
     }

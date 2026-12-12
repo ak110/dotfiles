@@ -149,7 +149,6 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
 
 | キー | 内容 |
 | --- | --- |
-| `codex_fast_mode` | 初期値`auto`（アカウント別）。対象契約のサブスクリプション接続で追加料金なしの提供期間中だけfast modeを使う（`true`常時有効、`false`常時無効） |
 | `claude_worker_quota_guard` | 初期値`true`（アカウント別）。Claude週次枠の見込み使用率が閾値（`100 - claude_worker_quota_margin_percent`、初期値90%）を超えた時または上限到達時に、Claudeサブスクリプション委譲の新規起動を止めるか |
 | `claude_worker_quota_margin_percent` | 初期値`10`（アカウント別）。Claude週次ペース保護の余裕幅（%、0以上100未満）。週の経過に合わせて直線で減らし、週の90%経過で0（閾値100%）にする（週の半ばでは約44%残る） |
 | `codex_worker_quota_guard` | 初期値`true`（アカウント別）。Codex週次枠が取り置き閾値に達したときに、Codexサブスクリプション委譲の新規起動と次turnを止めるか |
@@ -164,12 +163,12 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
 
 #### アカウント別設定の変更方法
 
-次の12キーはアカウントごとの値だけを持ち、端末の値としては保存しない（`--account`なしの`atk config set`は拒否される）。
+次の11キーはアカウントごとの値だけを持ち、端末の値としては保存しない（`--account`なしの`atk config set`は拒否される）。
 
 - Claudeアカウントの利用許可: `claude_subscription_permitted`、`claude_credits_permitted`
 - Claudeアカウントの保護・待機: `claude_worker_quota_guard`、`claude_worker_quota_margin_percent`、`claude_usage_limit_wait`
 - Codexアカウントの利用許可: `codex_subscription_permitted`、`codex_credits_permitted`
-- Codexアカウントの取り置き・待機・速度: `codex_worker_quota_guard`、`codex_worker_quota_margin_percent`、`codex_auto_reset`、`codex_usage_limit_wait`、`codex_fast_mode`
+- Codexアカウントの取り置き・待機: `codex_worker_quota_guard`、`codex_worker_quota_margin_percent`、`codex_auto_reset`、`codex_usage_limit_wait`
 
 変更は`atk serve`の利用枠画面（アカウント節の「アカウントの設定」。設定画面には出ない）またはCLIで行う。
 利用枠画面の余裕幅（`*_worker_quota_margin_percent`）の行は同じ製品の週次枠の保護を有効で保存している間だけ出る。
@@ -184,7 +183,24 @@ atk config set --account current claude_worker_quota_margin_percent --clear
 
 - 優先順位: 環境変数（`AGENT_TOOLKIT_CONFIG_<キー名の大文字>`）＞一時指定＞アカウント別の値＞既定値
 - 実効値の確認: `atk config get`と`atk config show`は直近に観測したアカウントの実効値を表示する。
-  `codex_fast_mode`が`auto`の場合、`atk config show`は最後の委譲起動時の速度・時刻・理由・出所を標準エラーへ表示し、利用枠画面にも表示する（詳細は[Codex fast modeの設計](../development/design-agents-server-start.md#codexの起動速度)）
+  `atk config show`は、Codexの委譲を最後に起動したときの速度・時刻・理由・出所を標準エラーへ表示し、利用枠画面のCodexの「アカウントの設定」にも表示する（詳細は[Codexの起動速度](#codexの起動速度)）
+
+### Codexの起動速度
+
+Codexのfast mode（高速の処理）を使うかは設定で決めず、エージェントが期間配分の見直しで工程・モデルごとに決める。
+ふだんは上乗せの費用ほど速くならないため通常の速度を使い、費用に見合う納期の短縮がある場合だけ有料のfast modeを選ぶ。
+配分がその工程・モデルの速度を決めていない間は、次の初回判断を使う。
+
+- ChatGPT Business・Teamのサブスクリプション接続で、fast modeが通常と同じ料金になる提供期間（日本時間の2027年1月1日0時まで）の間はfast modeを使う。
+- 提供期間の終了後、対象外の契約・接続（API接続、他のプラン）、契約を確認できない場合は通常の速度を使う。
+
+`atk config show`と利用枠画面では、同じ料金で使えたfast modeだけを「高速・同額期間」と表示する。
+期間配分が選んだfast modeは「高速（期間配分の判断）」と表示し、同額とは示さない。
+
+旧設定キー`codex_fast_mode`は廃止した。
+保存済みの値（`auto`・`true`・`false`のどれでも）と環境変数`AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE`は読み込み時に無視し、速度にも編集欄にも反映しない。
+`atk config set`・`get`・`temporary set`で指定すると、変更できないキーとして拒否する。
+共有設定やアカウント行に残った値は消さなくても動作に影響しない。
 
 ### 補足・設定共有と旧設定の移行
 

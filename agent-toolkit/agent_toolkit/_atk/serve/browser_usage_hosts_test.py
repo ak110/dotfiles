@@ -6,6 +6,7 @@ import pathlib
 import re
 import subprocess
 import time
+from typing import Literal
 
 import playwright.async_api
 import pytest
@@ -385,8 +386,7 @@ async def test_account_settings_are_edited_in_the_account_section_and_saved_to_t
         "claude:mail-a": {"claude_worker_quota_guard": "false"},
         "codex:codex-shared": {"codex_usage_limit_wait": "always"},
     }
-    fast = await _open_account_setting(codex, "codex_fast_mode")
-    await expect(fast.get_by_label("codex_fast_mode", exact=True).locator("option")).to_have_text(["auto", "true", "false"])
+    await expect(_account_row(codex, "codex_fast_mode")).to_have_count(0)
 
 
 @pytest.mark.parametrize("width", [1440, 390, 320])
@@ -686,11 +686,24 @@ async def test_used_percent_is_shown_as_a_rounded_integer(
     await playwright.async_api.expect(section.locator(".metric-percent").first).to_have_text("使用率 57%")
 
 
-async def test_codex_fast_mode_row_shows_the_last_start_decision(
-    screen_harness: _ScreenHarness, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("tier", "source", "automatic", "shown"),
+    [
+        ("priority", "current", True, "高速・同額期間（今回確認）"),
+        ("default", "current", True, "通常（今回確認）"),
+        ("priority", "allocation", False, "高速（期間配分の判断）"),
+    ],
+)
+async def test_codex_account_settings_show_the_last_start_decision_without_a_speed_row(
+    screen_harness: _ScreenHarness,
+    monkeypatch: pytest.MonkeyPatch,
+    tier: str,
+    source: Literal["current", "allocation"],
+    automatic: bool,
+    shown: str,
 ) -> None:
     _observe_local(time.time())
-    decision = codex_fast_mode.FastTier("priority", "planType=business", "current", automatic=True)
+    decision = codex_fast_mode.FastTier(tier, "planType=plusは提供対象外", source, automatic=automatic)
     with codex_fast_mode.apply_outgoing_metadata({}, codex_fast_mode.outgoing_metadata(None, decision, record_start=True)):
         pass
     _serve_local_only(monkeypatch)
@@ -698,8 +711,11 @@ async def test_codex_fast_mode_row_shows_the_last_start_decision(
     await page.goto(screen_harness.base_url + "/usage")
     await _wait_usage_loaded(page)
     codex = page.locator("#usage-content .metric-section").filter(has_text="Codex（browser-test")
-    fast = await _open_account_setting(codex, "codex_fast_mode")
-    await playwright.async_api.expect(fast).to_contain_text("最後の起動時判定: 高速（今回確認）")
+    group = codex.locator(".account-settings")
+    await playwright.async_api.expect(group).to_contain_text(f"Codexの速度の最後の起動時判定: {shown}")
+    await playwright.async_api.expect(_account_row(codex, "codex_fast_mode")).to_have_count(0)
+    if source == "allocation" or tier == "default":
+        await playwright.async_api.expect(group).not_to_contain_text("同額")
 
 
 async def test_usage_sections_explain_that_nothing_is_observed_yet(

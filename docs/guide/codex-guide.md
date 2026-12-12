@@ -147,6 +147,12 @@ Codexの週次枠を使い果たすとChatGPTでのチャットも止まるた�
 ただし`codex_usage_limit_wait`が解除を待つ種類の上限（初期値`five-hour`では5時間枠）と、`codex_auto_reset`がONで在庫のあるリセット権で回復できる週次枠の上限では、従来どおり起動して解除を待つかリセット権を使う。
 閾値とプラン、および`codex_auto_reset`による無効扱いの状態は、`atk config usage`の`Codex 週次の取り置き`欄と`atk serve`の利用枠画面で確認する。
 
+## 委譲の起動速度
+
+`agents_server`がCodexの委譲を起動・再開するときのfast mode（高速の処理）は、エージェントが期間配分で工程・モデルごとに決める。
+判断がない間は、ChatGPT Business・Teamのサブスクリプション接続で通常と同じ料金の提供期間内だけfast modeを使い、それ以外は通常の速度を使う。
+以前の設定キー`codex_fast_mode`は廃止し、保存済みの値は無視する（詳細は[Codexの起動速度](claude-code-models.md#codexの起動速度)）。
+
 ## Codex CLI本体
 
 dotfiles環境では、`chezmoi apply`後の処理が公式インストーラーでCodex本体を導入・更新し、置き換え後にmise版Codexを自動除去する（認証・設定・セッションは保持）。

@@ -15,7 +15,6 @@ _SETTING_USES = {
     "chores_fast_model": (_MODEL_CONSUMER, "短い定型処理で応答時間を短くする"),
     "orchestrate_model": (_MODEL_CONSUMER, "オーケストレーターとrun-skillに合うモデルを選ぶ"),
     "write_model": (_MODEL_CONSUMER, "執筆に使うモデルを選ぶ"),
-    "codex_fast_mode": ("codex_instructionsのservice_tier", "速い応答に追加料金を許す"),
     **{
         f"{engine}_{kind}_permitted": (
             "config_resolution.allocation_kindsと期間配分の利用許可",

@@ -141,7 +141,6 @@ async def test_manager_turn_start_failure_finishes_without_provider_details(
 @pytest.mark.asyncio
 async def test_provider_failover_sequence(monkeypatch, tmp_path, provider_environment, caplog):
     del provider_environment
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE", "auto")
     monkeypatch.setattr(
         codex_fast_mode,
         "_FREE_FAST_MODE_PERIODS",

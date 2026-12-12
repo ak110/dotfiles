@@ -9,6 +9,7 @@ from collections.abc import Generator, Mapping
 
 from agent_toolkit._atk import config_settings, payg_peers
 from agent_toolkit._common import (
+    codex_models,
     env_values,
     payg_budget,
     payg_spending,
@@ -262,6 +263,20 @@ def allocated_stage_candidates(stage: str) -> str | None:
             continue
         candidates.append(f"{candidate.engine}:{candidate.model}" + (f"/{candidate.effort}" if candidate.effort else ""))
     return ",".join(candidates) or None
+
+
+def allocated_codex_fast(stage: str | None, model: str | None) -> bool | None:
+    """保存済みの配分判断がその工程・Codexモデルの速度を決めていれば返す。判断がなければ`None`を返す。  pyfltr: allow-comment"""
+    if stage is None or model is None:
+        return None
+    snapshot = _allocation_snapshot()
+    saved = snapshot.last_decision if snapshot else None
+    if snapshot is None or saved is None or saved.revisions.permission != snapshot.revisions.permission:
+        return None
+    for candidate in saved.decision.candidates:
+        if candidate.stage == stage and candidate.engine == "codex" and codex_models.same_model(candidate.model, model):
+            return candidate.fast
+    return None
 
 
 def connection_order(

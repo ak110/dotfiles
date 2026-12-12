@@ -1,4 +1,4 @@
-"""契約・接続・提供期間からCodexの自動速度を判定する。  pyfltr: allow-comment"""
+"""期間配分の判断がないときに、契約・接続・提供期間からCodexの速度を判定する。  pyfltr: allow-comment"""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ _FREE_FAST_MODE_PERIODS = (
 class FastTier:
     tier: str
     explanation: str
-    source: Literal["current", "previous", "unavailable", "legacy"] = "current"
+    source: Literal["current", "previous", "unavailable", "legacy", "allocation"] = "current"
     observed_at: datetime.datetime | None = dataclasses.field(default=None, compare=False, repr=False)
     allowed_until: datetime.datetime | None = dataclasses.field(default=None, compare=False, repr=False)
     identity: str | None = dataclasses.field(default=None, compare=False, repr=False)
@@ -80,6 +80,8 @@ def latest_start_decision() -> tuple[str, FastTier] | None:
             decision = dataclasses.replace(decision, source="previous")
         elif source == "unavailable":
             decision = dataclasses.replace(decision, source="unavailable")
+        elif source == "allocation":
+            decision = dataclasses.replace(decision, source="allocation")
         automatic = record.get("automatic")
         return instant, dataclasses.replace(decision, automatic=automatic if isinstance(automatic, bool) else None)
     except OSError, ValueError:

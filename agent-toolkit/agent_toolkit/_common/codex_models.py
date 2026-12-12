@@ -39,6 +39,14 @@ def needs_catalog(candidates: list[tuple[str, str, str]]) -> bool:
     return any(map(requires_catalog, candidates))
 
 
+def same_model(selected: str, resolved: str) -> bool:
+    """設定や判断の指定（系列名か完全ID）が、起動時に解決したモデルIDを指すかを返す。  pyfltr: allow-comment"""
+    if selected == resolved:
+        return True
+    match = _VERSIONED_MODEL.fullmatch(resolved)
+    return selected in FAMILIES and match is not None and match.group(3) == selected
+
+
 def _latest_model(family: str, catalog: list[dict[str, Any]]) -> tuple[str, dict[str, Any]]:
     available: list[tuple[tuple[int, int], str, dict[str, Any]]] = []
     for item in catalog:

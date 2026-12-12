@@ -167,7 +167,6 @@ RETIRED_RESET_KEYS = ("claude_auto_reset", "usage_reset_permissions")
 
 MUTABLE_KEY_DEFAULTS = {
     **MODEL_DEFAULTS,
-    "codex_fast_mode": "auto",
     **CONNECTION_DEFAULTS,
     "codex_payg_weekly_budget_usd": "0",
     env_values.GEMINI_KEY_SETTING: "",
@@ -247,7 +246,6 @@ ACCOUNT_SETTING_KEYS = {
         "codex_worker_quota_margin_percent",
         "codex_auto_reset",
         "codex_usage_limit_wait",
-        "codex_fast_mode",
     ),
 }
 ACCOUNT_SETTING_ENGINE = {key: engine for engine, keys in ACCOUNT_SETTING_KEYS.items() for key in keys}
@@ -488,7 +486,6 @@ SETTING_CHOICES = {
     },
     "claude_code_mode": ("true", "false"),
     "codex_usage_limit_wait": ("never", "five-hour", "always"),
-    "codex_fast_mode": ("auto", "true", "false"),
     "session_review_auto_start": ("true", "false"),
     **dict.fromkeys(sorted(WEEKLY_FLAG_KEYS), ("true", "false")),
 }
@@ -502,7 +499,6 @@ _SETTING_DESCRIPTIONS = {
     "chores_fast_model": "軽量な補助作業を担当するモデル候補",
     "orchestrate_model": "オーケストレーターとrun-skillを担当するモデル候補",
     "write_model": "文書執筆を担当するモデル候補",
-    "codex_fast_mode": "Codexの高速モード（autoは契約と提供期間で判定）",
     "codex_payg_provider": "Codexの従量課金用provider ID",
     "codex_credits_provider": "Codexの委譲先と--creditsで使うAPIクレジット用provider ID",
     "claude_payg_weekly_budget_usd": "Claudeの従量課金APIの週次上限（USD。0で禁止、unlimitedで無制限）",
@@ -537,7 +533,7 @@ _SETTING_DESCRIPTIONS = {
         "Codexのサブスクリプション（ChatGPTログイン）で起動・再開するか（inheritは移行で引き継いだ許可）"
     ),
     "codex_credits_permitted": "CodexのAPIクレジットを使ってよいか（inheritは移行時に接続を設定済みだった場合だけ許可）",
-    "account_settings": "アカウントごとの設定の表（Claudeの保護・待機、Codexの取り置き・自動リセット・待機・高速モード）",
+    "account_settings": "アカウントごとの設定の表（Claudeの保護・待機、Codexの取り置き・自動リセット・待機）",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
     "claude_usage_limit_wait": "Claudeの利用上限に達した場合に回復を待つ範囲",
     "codex_usage_limit_wait": "Codexの利用上限に達した場合に回復を待つ範囲",

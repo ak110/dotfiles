@@ -15,7 +15,7 @@ from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import notice_inbox, plugin_root, state
 from agent_toolkit._agents_server.notify import send_notification
 from agent_toolkit._atk import config as _atk_config
-from agent_toolkit._common import inherited_venv, state_paths, task_documents
+from agent_toolkit._common import codex_fast_mode, inherited_venv, state_paths, task_documents
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing.agents_server_support import (
     BlockingResumeCodexClient,
@@ -461,7 +461,7 @@ async def test_codex_resume_timeout_drops_prompt_without_duplicate_resume(
     tmp_path: pathlib.Path,
 ) -> None:
     """Codex再開のtimeout後に旧promptを配送せず、後続入力で再開を重複させない。"""
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE", "false")
+    monkeypatch.setattr(codex_fast_mode, "_FREE_FAST_MODE_PERIODS", ())
     async with (
         server_manager.AgentsServerManager() as manager,
         subject.AppServerManager(manager.sessions, manager._condition) as backend,
@@ -532,7 +532,7 @@ async def test_codex_kill_interrupts_turn_with_pending_start_response(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE", "false")
+    monkeypatch.setattr(codex_fast_mode, "_FREE_FAST_MODE_PERIODS", ())
     async with _pending_codex_manager(monkeypatch, HoldingTurnStartClient) as (manager, backend, client):
         manager.expired_sessions[session_id] = state.SessionResumeState(
             session_id=session_id,
@@ -574,7 +574,7 @@ async def test_codex_kill_reports_no_request_when_pending_turn_completes_natural
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
 ) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE", "false")
+    monkeypatch.setattr(codex_fast_mode, "_FREE_FAST_MODE_PERIODS", ())
     async with _pending_codex_manager(monkeypatch, NaturallyCompletingTurnStartClient) as (manager, backend, client):
         manager.expired_sessions[session_id] = state.SessionResumeState(
             session_id=session_id,

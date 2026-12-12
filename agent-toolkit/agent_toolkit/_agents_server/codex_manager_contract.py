@@ -176,7 +176,14 @@ class CodexManager(typing.Protocol):
     ) -> SessionState: ...
 
     async def _start_thread(
-        self, client: JsonRpcProcess, cwd: str, model: str | None, launch_kind: LaunchKind, *, role: str = "delegate"
+        self,
+        client: JsonRpcProcess,
+        cwd: str,
+        model: str | None,
+        launch_kind: LaunchKind,
+        *,
+        role: str = "delegate",
+        stage: str | None = None,
     ) -> tuple[dict[str, Any], codex_providers.ProviderSelection | None, set[str], str | None, str | None]: ...
 
     async def resume(

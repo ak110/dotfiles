@@ -203,6 +203,8 @@ class CodexConnectionsMixin:
             auth=selection.auth if selection is not None else auth,
             quota_workspace=selection.quota_workspace if selection is not None else quota_workspace,
             auth_observed_at=selection.auth_observed_at if selection is not None else auth_observed_at,
+            stage=session.model_type,
+            model=session.model,
         )
         if session.model is not None:
             resume_params["model"] = session.model

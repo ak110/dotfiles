@@ -18,6 +18,7 @@ import pytest
 
 from agent_toolkit._agents_server import codex, codex_clients, manager, service_io
 from agent_toolkit._agents_server.service_resources import ResourceBroker
+from agent_toolkit._common import codex_fast_mode
 from agent_toolkit._testing.agents_server_support import install_backend
 
 # pylint: disable=protected-access
@@ -126,7 +127,7 @@ class MemoryAppServer(codex.JsonRpcProcess):
 async def environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncGenerator[tuple[manager.AgentsServerManager, codex.AppServerManager, list[MemoryAppServer]]]:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE", "false")
+    monkeypatch.setattr(codex_fast_mode, "_FREE_FAST_MODE_PERIODS", ())
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CODEX_USAGE_LIMIT_WAIT", raising=False)
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     clients: list[MemoryAppServer] = []

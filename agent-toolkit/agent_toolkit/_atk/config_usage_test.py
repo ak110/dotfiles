@@ -35,11 +35,11 @@ def isolated_usage(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> N
 
 def test_temporary_terminal_summary_preserves_json(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(config_usage, "is_human_terminal", lambda _stream: True)
-    assert _main(tmp_path, "config", "temporary", "set", "codex_fast_mode", "false") == 0
+    assert _main(tmp_path, "config", "temporary", "set", "claude_code_mode", "false") == 0
     shown = capsys.readouterr().out
-    assert "明示解除まで" in shown and "codex_fast_mode: false（適用期間内）" in shown
+    assert "明示解除まで" in shown and "claude_code_mode: false（適用期間内）" in shown
     assert _main(tmp_path, "config", "temporary", "show", "--json") == 0
-    assert json.loads(capsys.readouterr().out)["effective"] == {"codex_fast_mode": "false"}
+    assert json.loads(capsys.readouterr().out)["effective"] == {"claude_code_mode": "false"}
     assert _main(tmp_path, "config", "temporary", "clear") == 0
     assert "一時指定はない" in capsys.readouterr().out
 
@@ -50,12 +50,12 @@ def test_temporary_reports_changed_deadline_for_other_active_keys(tmp_path, monk
     old, new = "2098-05-01T12:00:00+09:00", "2099-06-01T12:00:00+09:00"
     assert _main(tmp_path, *command, "claude_payg_weekly_budget_usd", "unlimited", "--until", old) == 0
     assert "期限を変更" not in capsys.readouterr().out
-    assert _main(tmp_path, *command, "codex_fast_mode", "false", "--until", new) == 0
+    assert _main(tmp_path, *command, "claude_code_mode", "false", "--until", new) == 0
     shown = capsys.readouterr().out
     assert f"{old} → {new}" in shown and "対象: claude_payg_weekly_budget_usd" in shown
-    assert _main(tmp_path, *command, "codex_fast_mode", "true", "--until", new) == 0
+    assert _main(tmp_path, *command, "claude_code_mode", "true", "--until", new) == 0
     assert "期限を変更" not in capsys.readouterr().out
-    assert _main(tmp_path, *command, "codex_fast_mode", "false") == 0
+    assert _main(tmp_path, *command, "claude_code_mode", "false") == 0
     shown = capsys.readouterr().out
     assert f"{new} → 明示解除まで" in shown and "対象: claude_payg_weekly_budget_usd" in shown
 
@@ -63,8 +63,8 @@ def test_temporary_reports_changed_deadline_for_other_active_keys(tmp_path, monk
 @pytest.mark.parametrize(
     ("argv", "guidance"),
     [
-        (("set", "codex_fast_mode", "review"), "temporary set codex_fast_mode <VALUE>"),
-        (("set", "codex_fast_mode", "false", "--until", "2099-01-01T12:00"), "--until 2030-01-01T12:00:00+09:00"),
+        (("set", "claude_code_mode", "review"), "temporary set claude_code_mode <VALUE>"),
+        (("set", "claude_code_mode", "false", "--until", "2099-01-01T12:00"), "--until 2030-01-01T12:00:00+09:00"),
         (("set", "serve_port", "3000"), "temporary set --help"),
         (("clear", "serve_port"), "temporary set --help"),
     ],

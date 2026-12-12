@@ -87,6 +87,8 @@
 
 「期間配分」には、ホストごとに`atk config usage --json`の`allocation`と同じキーで、直近の判断（`current`・`reason`）、時刻（`observed_at`・`updated_at`・`next_check_at`）、工程別の候補を表示する。
 判断の後に許可や観測が変わったか次の見直し時刻を過ぎた場合は`current: false`となり、前回の判断を参考として表示する。
+期間配分がCodexのfast mode（上乗せの費用がかかりうる高速の処理）を選んだ候補には`fast`を添える。
+Codexの「アカウントの設定」には、最後に委譲を起動したときの速度と判断の出所を表示し、同じ料金で使えたfast modeだけを「高速・同額期間」と表示する（詳細は[Codexの起動速度](claude-code-models.md#codexの起動速度)）。
 画面を開いても、見直し用の会話は起動しない。
 
 Google Cloudの開発者特典は、現行の[標準の請求](https://aistudio.google.com/docs/billing)では特典だけを自動で使って止めることができないため、APIでは使わない。

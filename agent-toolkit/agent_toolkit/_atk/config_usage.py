@@ -48,7 +48,6 @@ def allowed_temporary_key(key: str) -> bool:
         "claude_payg_weekly_budget_usd",
         "codex_payg_weekly_budget_usd",
         "claude_code_mode",
-        "codex_fast_mode",
         "claude_usage_limit_wait",
         "codex_usage_limit_wait",
     }
@@ -344,8 +343,11 @@ def fast_start_snapshot() -> dict[str, str] | None:
     if previous is None:
         return None
     instant, decision = previous
+    speed = "高速" if decision.tier == "priority" else "通常"
+    if decision.source == "allocation":
+        return {"at": instant, "speed": speed, "source": "期間配分の判断", "reason": decision.explanation}
     if decision.automatic is False:
-        return {"at": instant, "source": "明示指定", "reason": decision.explanation}
+        return {"at": instant, "source": "廃止した設定の明示指定", "reason": decision.explanation}
     if decision.automatic is None or decision.source == "legacy":
         return {"at": instant, "source": "出所の記録なし", "reason": "自動判定かどうかを確認できない"}
     start = {
@@ -354,7 +356,8 @@ def fast_start_snapshot() -> dict[str, str] | None:
         "source": {"current": "今回確認", "previous": "直前の成功判定", "unavailable": "確認不能"}[decision.source],
     }
     if decision.source != "unavailable":
-        start["speed"] = "高速" if decision.tier == "priority" else "通常"
+        # 自動判定が高速を選ぶのは対象契約の同額期間内だけで、対象外の接続は通常になる。  pyfltr: allow-comment
+        start["speed"] = "高速・同額期間" if decision.tier == "priority" else "通常"
     return start
 
 

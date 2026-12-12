@@ -12,7 +12,7 @@ import pytest
 from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import mcp_tools, responses, resume_waits, state
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import codex_fast_mode, session_registry
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, _complete
 from agent_toolkit._testing.codex_backend_support import _assert_writer_conflict_action, _ResumeRejectionClient
 
@@ -23,8 +23,8 @@ pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots")
 
 
 @pytest.fixture(autouse=True)
-def _disable_auto_speed_rpc(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_FAST_MODE", "false")
+def _disable_same_price_period(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(codex_fast_mode, "_FREE_FAST_MODE_PERIODS", ())
 
 
 @pytest.mark.parametrize("path", ["warm", "cold", "restored"])

@@ -200,11 +200,6 @@ function renderAccountSettings(section, engine, suffix, members) {
       wrapper.append(element("p", `保存値は${accountSettingValue(item)}です。codex_auto_resetがONの間は週次枠の取り置きで委譲を止めず、` +
         "利用上限に届いた時にリセット権を使います。", "settings-row-note secondary-text"));
     }
-    const start = target.usage.codex_fast_start;
-    if (item.key === "codex_fast_mode" && item.value === "auto" && start) {
-      const speed = start.speed ? `${start.speed}（${start.source}）` : start.source;
-      wrapper.append(element("p", `最後の起動時判定: ${speed}`, "settings-row-note secondary-text"));
-    }
     rows.append(wrapper);
     const status = element("p", write?.message ?? "", "settings-item-result secondary-text");
     status.id = statusId;
@@ -248,6 +243,11 @@ function renderAccountSettings(section, engine, suffix, members) {
     body.append(description, form);
     block.append(summary, body);
     group.append(block);
+  }
+  const start = engine === "codex" ? target.usage.codex_fast_start : null;
+  if (start) {
+    const speed = start.speed ? `${start.speed}（${start.source}）` : start.source;
+    group.append(element("p", `Codexの速度の最後の起動時判定: ${speed}`, "settings-row-note secondary-text"));
   }
   section.append(group);
   appendUnmovedNote(section, engine, members);
