@@ -216,7 +216,7 @@ async def _await_state(predicate: Any, timeout: float = _STATE_TIMEOUT) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _isolate_session_registry(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+def _isolate_session_registry(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, subscription_only_backend: None) -> None:
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
 
 

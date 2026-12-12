@@ -11,6 +11,7 @@ from agent_toolkit._common import env_values, runtime_environment
 from agent_toolkit._testing.config_support import _main
 
 
+@pytest.mark.usefixtures("subscription_only_backend")
 def test_unconfigured_credits_keeps_parent_api_authentication_isolated(monkeypatch):
     config.save_mutable_settings({"claude_payg_env": "ANTHROPIC_API_KEY=unused-payg\n"})
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "fixture-oauth")

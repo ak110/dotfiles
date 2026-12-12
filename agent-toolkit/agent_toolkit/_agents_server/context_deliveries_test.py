@@ -130,6 +130,7 @@ async def test_resume_inherits_record_only_within_the_same_process(tmp_path: pat
 
 @pytest.mark.usefixtures("codex_stable_plugin_roots")
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_codex_compaction_resends_resources(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     async with (
         server_manager.AgentsServerManager(None) as manager,
@@ -160,6 +161,7 @@ async def test_codex_compaction_resends_resources(monkeypatch: pytest.MonkeyPatc
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_claude_compaction_and_followups(tmp_path: pathlib.Path) -> None:
     client = QueueClaudeClient([[SystemMessage("compact-session")], [], [], []])
     async with (

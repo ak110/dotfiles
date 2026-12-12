@@ -147,6 +147,7 @@ async def test_overload_within_availability_check_switches_candidate(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("limit_type", ["seven_day", "seven_day_opus", "seven_day_sonnet", "five_hour"])
 @pytest.mark.parametrize("before_init", [True, False])
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_claude_usage_limit_waits_and_resumes_same_session(
     limit_type: str,
     before_init: bool,
@@ -182,6 +183,7 @@ async def test_claude_usage_limit_waits_and_resumes_same_session(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_claude_usage_limit_keeps_waiting_while_rejection_continues(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
@@ -206,6 +208,7 @@ async def test_claude_usage_limit_keeps_waiting_while_rejection_continues(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_claude_usage_limit_wait_is_visible_and_kill_returns_held_result(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
@@ -243,6 +246,7 @@ async def test_claude_usage_limit_wait_is_visible_and_kill_returns_held_result(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_claude_usage_limit_wait_accepts_send_message_as_reply(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
@@ -263,6 +267,7 @@ async def test_claude_usage_limit_wait_accepts_send_message_as_reply(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_claude_overage_rejection_still_switches_candidate(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,
@@ -280,6 +285,7 @@ async def test_claude_overage_rejection_still_switches_candidate(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_legacy_claude_rate_limit_record_does_not_skip_candidate(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,

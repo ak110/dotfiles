@@ -129,6 +129,7 @@ def test_show_line_can_be_copied_to_set(tmp_path: pathlib.Path, capsys: pytest.C
         assert capsys.readouterr().out.rstrip("\n") == value
 
 
+@pytest.mark.usefixtures("subscription_only_backend")
 def test_shared_settings_without_local_copy(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "notes"))
     remote = git_repository.init_bare_repository(tmp_path / "remote.git")

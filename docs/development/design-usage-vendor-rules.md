@@ -30,7 +30,7 @@ Codex 0.177.3の`codex app-server generate-json-schema`と`--experimental`を付
 
 `credits`は現在の残高の情報で、残高ゼロは自動購入や追加消費を止める設定ではない。
 `ordinaryUsageAllowed`は同梱分の利用可否であり、追加消費の停止を示さない。
-一方、`individualLimit`はその利用者の消費上限を表す。
+一方、`individualLimit`はそのユーザーの消費上限を表す。
 期限内のクレジット上限が明示的に0なら、同梱分を超えてクレジットは使えない。
 上限や課金先が不明なら、禁止した区分に移る可能性のある接続を外し、ほかの許可された候補を試す。
 

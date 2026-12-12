@@ -83,6 +83,7 @@ def test_api_only_has_no_implicit_authentication(monkeypatch: pytest.MonkeyPatch
             choices.require_first()
 
 
+@pytest.mark.usefixtures("subscription_only_backend")
 def test_subscription_with_disallowed_payg_reaches_cli_isolated(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

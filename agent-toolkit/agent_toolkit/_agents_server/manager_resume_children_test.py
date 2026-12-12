@@ -621,6 +621,7 @@ async def test_claude_child_completion_orders(
 @pytest.mark.parametrize("write_fails", [False, True])
 @pytest.mark.parametrize("old_model_output", [False, True])
 @pytest.mark.parametrize("source", ["none", "closed", "eof-wait", "eof-monitor"])
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_claude_child_completion_rehomes_only_after_unsent(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, write_fails: bool, source: str, old_model_output: bool
 ) -> None:

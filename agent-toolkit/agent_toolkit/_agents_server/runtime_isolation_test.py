@@ -120,6 +120,7 @@ async def test_api_only_continues_same_conversation(
 
 @pytest.mark.parametrize("record", ["server", "parent", "explicit", "continued", "none"])
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_handoff_path_reaches_both_backends(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, record: str) -> None:
     path = tmp_path / "parent-record.md"
     if record == "server":

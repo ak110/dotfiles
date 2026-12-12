@@ -44,6 +44,7 @@ class _HostAliasClient(FakeCodexClient):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_start_release_and_cold_resume_publish_host_alias_before_resume_rpc(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

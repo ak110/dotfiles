@@ -326,6 +326,7 @@ async def test_agent_wait_result_and_retained_show_omit_context_usage(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_claude_context_usage_updates_init_response_compaction_and_terminal(tmp_path: pathlib.Path) -> None:
 
     class Client(QueueClaudeClient):
@@ -389,6 +390,7 @@ async def test_claude_context_usage_updates_init_response_compaction_and_termina
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_claude_slow_context_request_keeps_receiver_and_closes_owned_task(tmp_path: pathlib.Path) -> None:
 
     class Client(QueueClaudeClient):

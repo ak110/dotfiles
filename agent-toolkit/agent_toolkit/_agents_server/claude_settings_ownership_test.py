@@ -90,6 +90,7 @@ def test_sdk_launch_uses_owned_settings_path(monkeypatch: pytest.MonkeyPatch, tm
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", [None, "factory", "connect"])
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_settings_file_lives_until_backend_disconnect(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, failure: str | None
 ) -> None:
@@ -141,6 +142,7 @@ def test_dependency_check_reclaims_its_settings_file(monkeypatch: pytest.MonkeyP
 
 @pytest.mark.parametrize("failed", [False, True])
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_explore_options_construction_owns_settings_until_handoff(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, failed: bool
 ) -> None:
@@ -174,6 +176,7 @@ async def test_explore_options_construction_owns_settings_until_handoff(
 
 @pytest.mark.parametrize("registration_failure", [False, True])
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_registration_drain_keeps_channel_and_settings_cleanup(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, registration_failure: bool
 ) -> None:

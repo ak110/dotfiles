@@ -38,6 +38,7 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_parallel_claude_delegates_get_distinct_session_ids(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
@@ -108,6 +109,7 @@ async def test_parallel_claude_delegates_get_distinct_session_ids(
 
 @pytest.mark.parametrize("existing", ["running", "completed", "root", "stopped", "expired", "registry"])
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_start_rejects_duplicate_session_id(existing: str, tmp_path: pathlib.Path) -> None:
     """重複したbackend初期化は永続化前に失敗し、既存の登録と結果を保持する。"""
     async with server_manager.AgentsServerManager() as manager:

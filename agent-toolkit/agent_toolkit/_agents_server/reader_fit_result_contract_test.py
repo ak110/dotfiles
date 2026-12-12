@@ -146,7 +146,7 @@ def test_reader_fit_malformed_targets_name_relaunch_by_delegator(tmp_path, monke
 
 @pytest.mark.parametrize("idle_after_result", [False, True])
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 async def test_reader_fit_recovery_receives_complete_resubmission(tmp_path, monkeypatch, idle_after_result):
     _paths, prompt, kind, blocks = _reader_request(tmp_path)
     final = "状態: completed\n対象別の判定と証拠:\n" + "\n".join(blocks)

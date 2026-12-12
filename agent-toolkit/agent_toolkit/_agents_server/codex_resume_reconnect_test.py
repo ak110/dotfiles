@@ -104,6 +104,7 @@ def _delivered(client: FakeCodexClient) -> list[str]:
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_retained_session_preserves_unsent_turn_start_receipt(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
@@ -130,6 +131,7 @@ async def test_retained_session_preserves_unsent_turn_start_receipt(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("retained", [False, True], ids=["released", "retained"])
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_stale_held_connection_is_replaced_and_the_instruction_arrives_once(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, retained: bool
 ) -> None:
@@ -149,6 +151,7 @@ async def test_stale_held_connection_is_replaced_and_the_instruction_arrives_onc
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_reconnect_failure_before_send_allows_a_resend_with_the_same_delivery_id(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
@@ -175,6 +178,7 @@ async def test_reconnect_failure_before_send_allows_a_resend_with_the_same_deliv
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_response_lost_after_send_is_not_retried_or_resent(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:

@@ -116,6 +116,7 @@ async def _abandon(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_caller_leaving_before_turn_start_settles_not_delivered_and_allows_the_same_id(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
@@ -137,6 +138,7 @@ async def test_caller_leaving_before_turn_start_settles_not_delivered_and_allows
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_caller_leaving_after_turn_start_was_sent_keeps_the_resend_on_hold(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
@@ -155,6 +157,7 @@ async def test_caller_leaving_after_turn_start_was_sent_keeps_the_resend_on_hold
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_caller_leaving_before_an_accepted_turn_start_settles_accepted(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:

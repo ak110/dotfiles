@@ -556,6 +556,7 @@ def _exhaust_codex_weekly_reserve() -> None:
     ],
 )
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_payg_pass_retries_a_candidate_excluded_by_record(monkeypatch, tmp_path, reason, policy, budget, started):
     claude_candidate = ("claude", "opus[1m]", "medium")
     monkeypatch.setattr(
@@ -591,6 +592,7 @@ async def test_payg_pass_retries_a_candidate_excluded_by_record(monkeypatch, tmp
 
 @pytest.mark.parametrize("limited", [False, True])
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_recorded_candidate_is_retried_on_subscription_when_unrecorded_candidates_fail(monkeypatch, tmp_path, limited):
     claude_candidate = ("claude", "opus[1m]", "medium")
     monkeypatch.setattr(
@@ -707,6 +709,7 @@ async def test_late_codex_usage_limit_record_is_kept_until_known_reset(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_start_returns_collectable_failure_when_remaining_candidates_never_start(monkeypatch, tmp_path):
     failing, skipped = ("claude", "first", "high"), ("codex", "second", "medium")
     _exhaust_codex_weekly_reserve()
@@ -763,6 +766,7 @@ _CLAUDE_GUARD_REASON = claude_quota_guard.REASON_PREFIX + "（使用率=95%）"
     ids=["codex_reserve_and_claude_guard", "usage_limits", "with_start_failure"],
 )
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_start_marks_exhaustion_by_quota_only(monkeypatch, tmp_path, codex_reason, claude_reason, quota_only):
     monkeypatch.setattr(
         _atk_config,

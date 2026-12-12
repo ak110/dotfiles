@@ -11,6 +11,7 @@ from agent_toolkit._common import usage_settings
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
+@pytest.mark.usefixtures("subscription_only_backend")
 def test_claude_block_uses_the_agents_server_judgement(monkeypatch: pytest.MonkeyPatch) -> None:
     now = 2_000_000_000
     monkeypatch.setattr(usage_refresh.time, "time", lambda: now)

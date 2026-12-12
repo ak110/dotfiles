@@ -37,7 +37,7 @@ from agent_toolkit._testing.agents_server_support import (
 
 
 @pytest.fixture(autouse=True)
-def _subscription_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+def _subscription_credentials(monkeypatch: pytest.MonkeyPatch, subscription_only_backend: None) -> None:
     """SDKダブルが持つサブスクリプション認証を起動環境にも明示する。"""
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-subscription")
 

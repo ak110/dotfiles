@@ -331,6 +331,7 @@ def test_same_key_keeps_value_that_reached_remote_first_and_hides_values(clones,
     assert _REMOTE_VALUE not in err
 
 
+@pytest.mark.usefixtures("subscription_only_backend")
 def test_shared_settings_stay_readable_while_other_conflict_stops_sync(clones, monkeypatch, capsys) -> None:
     remote, notes, other = clones
     git_repository.run_git(notes, "remote", "set-url", "origin", str(remote.parent / "unreachable.git"))

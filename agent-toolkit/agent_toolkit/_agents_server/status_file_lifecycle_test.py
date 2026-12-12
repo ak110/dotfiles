@@ -52,6 +52,7 @@ async def test_checkpoint_observes_notification_when_its_wakeup_races_timeout(
 @pytest.mark.parametrize("winerror", [5, 32])
 @pytest.mark.parametrize("route", ["alias-start", "alias-resume", "candidate", "wait-target", "release"])
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_auxiliary_save_retry_runs_outside_loop(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, winerror: int, route: str
 ) -> None:

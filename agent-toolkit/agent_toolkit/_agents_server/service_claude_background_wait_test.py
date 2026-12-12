@@ -26,6 +26,7 @@ def _state(value: str) -> Any:
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("task_type", ["local_bash", "local_agent"])
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_generation_move_keeps_background_wait(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, task_type: str
 ) -> None:

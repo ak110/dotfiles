@@ -1,7 +1,7 @@
 import pytest
 
 from agent_toolkit import atk
-from agent_toolkit._atk import config
+from agent_toolkit._atk import config, config_settings
 from agent_toolkit._common import env_values, mcp_environment, proxy_environment
 
 
@@ -21,12 +21,14 @@ def test_mcp_setting_names_follow_public_config_keys(
     keys = {line.partition(" ")[0] for line in baseline} - paths
     setting_names = config.config_environment_variable_names()
     names = mcp_environment.environment_variable_names(setting_names)
-    for key in keys - {env_values.GEMINI_KEY_SETTING}:
+    assert "AGENT_TOOLKIT_CONFIG_GOOGLE_CREDITS_PERMITTED" not in names
+    for key in keys - {env_values.GEMINI_KEY_SETTING, "google_credits_permitted"}:
         assert f"AGENT_TOOLKIT_CONFIG_{key.upper()}" in names
         config.resolve_mutable_setting(key)
+    assert set(config_settings.MODEL_DEFAULTS).isdisjoint(keys)
     for name in setting_names:
         key = name.removeprefix("AGENT_TOOLKIT_CONFIG_").lower()
-        assert key in keys
+        assert key in keys or key in config_settings.MODEL_DEFAULTS
     assert not {"AGENT_TOOLKIT_CONFIG_STATE_DIR", "AGENT_TOOLKIT_CONFIG_PRIVATE_NOTES"} & set(names)
     assert proxy_environment.PROXY_ENVIRONMENT_VARIABLES is mcp_environment.PROXY_ENVIRONMENT_VARIABLES
 

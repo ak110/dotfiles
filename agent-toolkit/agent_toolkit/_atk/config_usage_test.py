@@ -279,6 +279,9 @@ def test_usage_and_snapshot_keep_existing_window_keys_but_editor_gets_extra_fiel
         assert set(usage["usage"][key][0]) == legacy_fields
     assert usage["metadata"]["codex"] == {
         "account": "fixture-workspace",
+        "billing_account": None,
+        "billing_observed_at": 100.0,
+        "individual_limit": None,
         "contract": "plan",
         "reset_available_count": 0,
         "permission_account": "fixture-permission-account",

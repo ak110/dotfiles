@@ -47,7 +47,7 @@ async def _until(condition: Callable[[], bool]) -> None:
             await asyncio.sleep(0.01)
 
 
-@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 @pytest.mark.asyncio
 async def test_claude_start_records_owner_and_cli_processes(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """登録簿の記録は、所有プロセスとSDKの転送が起動したClaude CLIの識別を持つ。"""
@@ -71,7 +71,7 @@ async def test_claude_start_records_owner_and_cli_processes(monkeypatch: pytest.
         ]
 
 
-@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 @pytest.mark.asyncio
 async def test_claude_start_result_wait_and_reply(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """Claudeのinit、結果の受信、終了後のreplyを1つの長命タスクで処理する。"""
@@ -99,7 +99,7 @@ async def test_claude_start_result_wait_and_reply(monkeypatch: pytest.MonkeyPatc
     assert client.disconnected is True
 
 
-@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 @pytest.mark.asyncio
 async def test_claude_resources_remain_identical_when_init_is_resent_per_turn(
     monkeypatch: pytest.MonkeyPatch,
@@ -130,7 +130,7 @@ async def test_claude_resources_remain_identical_when_init_is_resent_per_turn(
             assert manager.sessions[session.session_id] is session
 
 
-@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 @pytest.mark.asyncio
 async def test_claude_kill_uses_owner_task_interrupt_and_maps_terminal_reason(
     monkeypatch: pytest.MonkeyPatch,
@@ -161,7 +161,7 @@ async def test_claude_kill_uses_owner_task_interrupt_and_maps_terminal_reason(
             await manager.close()
 
 
-@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 @pytest.mark.asyncio
 async def test_claude_message_gap_does_not_cancel_stream(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """旧poll期限を過ぎてもstreamを維持し、解放後の結果を返す。"""
@@ -192,7 +192,7 @@ async def test_claude_message_gap_does_not_cancel_stream(monkeypatch: pytest.Mon
     assert client.disconnected is True
 
 
-@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 @pytest.mark.asyncio
 async def test_claude_start_returns_on_message_start(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """APIの応答開始を受信した時点で、完成したメッセージを待たずに`start`の可用性待機を終える。"""
@@ -205,7 +205,7 @@ async def test_claude_start_returns_on_message_start(monkeypatch: pytest.MonkeyP
     assert observed
 
 
-@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 @pytest.mark.asyncio
 async def test_claude_start_ignores_non_start_stream_events(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """応答開始以外の部分出力とAPI失敗のメッセージでは、可用性待機を上限まで続ける。"""
@@ -221,7 +221,7 @@ async def test_claude_start_ignores_non_start_stream_events(monkeypatch: pytest.
     assert not observed
 
 
-@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 @pytest.mark.asyncio
 async def test_claude_concatenates_multiple_text_blocks(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
     """Claudeの複数TextBlockを改行区切りで連結して進捗へ保持する。"""
@@ -237,7 +237,7 @@ async def test_claude_concatenates_multiple_text_blocks(monkeypatch: pytest.Monk
         assert session.progress == "一 二"
 
 
-@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 @pytest.mark.asyncio
 async def test_claude_task_exception_disconnects_and_retains_failure(
     monkeypatch: pytest.MonkeyPatch,
@@ -264,6 +264,7 @@ async def test_claude_task_exception_disconnects_and_retains_failure(
 @pytest.mark.usefixtures("agents_server_isolation")
 @pytest.mark.asyncio
 @pytest.mark.parametrize("empty_result", ["error", "success"])
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_claude_failed_or_empty_result_is_not_completed(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, empty_result: str
 ) -> None:
@@ -287,7 +288,7 @@ async def test_claude_failed_or_empty_result_is_not_completed(
             assert session.error == {"message": "Claude Agent SDK returned no assistant output"}
 
 
-@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 @pytest.mark.asyncio
 async def test_claude_retention_expiry_disconnects_and_retains_result_record(
     monkeypatch: pytest.MonkeyPatch,
@@ -347,7 +348,7 @@ async def test_claude_retention_expiry_disconnects_and_retains_result_record(
             assert await manager.wait() == {"status": "expired"}
 
 
-@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 @pytest.mark.asyncio
 async def test_claude_server_close_disconnects_and_retains_result(
     monkeypatch: pytest.MonkeyPatch,
@@ -364,7 +365,7 @@ async def test_claude_server_close_disconnects_and_retains_result(
         assert sessions[session.session_id].agent_message == "状態: completed\n結果: 完了"
 
 
-@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 @pytest.mark.asyncio
 async def test_close_reclaims_cli_when_sdk_disconnect_never_returns(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path

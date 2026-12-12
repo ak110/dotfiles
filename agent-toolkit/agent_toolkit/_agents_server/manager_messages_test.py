@@ -445,6 +445,7 @@ async def test_send_message_steered_response_has_no_previous_result(tmp_path: pa
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_send_message_timeout_reports_undetermined_delivery(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: pathlib.Path,

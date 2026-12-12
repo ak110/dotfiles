@@ -460,6 +460,7 @@ def _record_codex_weekly(percent: float) -> None:
     )
 
 
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_observed_codex_limit_waits_without_starting_codex_and_logs_once(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -528,6 +529,7 @@ class _ModeBackend(StartedBackend):
         return await super().start(*args, **kwargs)
 
 
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_weekly_limit_with_codex_limited_restarts_on_payg(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -569,6 +571,7 @@ async def test_payg_is_used_only_after_other_subscription_candidates(
         assert server.manager.sessions[str(supervisor.state.orchestrator)].engine == "codex"
 
 
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_waiting_supervisor_resumes_when_payg_becomes_usable(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
