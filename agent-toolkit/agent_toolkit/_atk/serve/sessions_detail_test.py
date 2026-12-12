@@ -8,6 +8,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk.serve import sessions, sessions_local, sessions_models
+from agent_toolkit._common import display_time
 from agent_toolkit._testing.serve_sessions_support import _claude_record, _codex_record, _context, _runner_returning, _write
 
 
@@ -95,7 +96,7 @@ def test_detail_renders_claude_records_in_order(tmp_path: pathlib.Path) -> None:
     ]
     assert "project" not in detail
     assert detail["session_name"] is None
-    assert detail["started_at"] == "2026-09-01T00:00:00Z"
+    assert detail["started_at"] == display_time.local_iso("2026-09-01T00:00:00Z")
 
 
 @pytest.mark.cpu_limit(
@@ -249,7 +250,7 @@ def test_codex_roles_and_compaction_are_preserved(tmp_path: pathlib.Path) -> Non
         "compact_boundary",
     ]
     assert detail["events"][5]["text"] == "圧縮しました"
-    assert detail["events"][5]["timestamp"] == "2026-09-01T00:00:06Z"
+    assert detail["events"][5]["timestamp"] == display_time.local_iso("2026-09-01T00:00:06Z")
     assert detail["events"][5]["detail"] == {"window_number": 2}
     assert detail["events"][6]["text"] is None
     assert detail["events"][6]["detail"] == {"window_number": 3}

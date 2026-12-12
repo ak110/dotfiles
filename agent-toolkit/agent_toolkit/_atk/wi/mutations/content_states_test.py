@@ -5,6 +5,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
+from agent_toolkit._common import display_time
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_SECTIONS
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
 from agent_toolkit._testing.wi_mutations_content_support import _edit_body_args
@@ -48,10 +49,13 @@ class TestCooldownEdit:
         assert set_exit.value.code == 0
         set_lines = capsys.readouterr().out.splitlines()
         assert set_lines[0].startswith("成功: ")
-        assert set_lines[1:] == ["    cooldown_until: 2999-01-01T00:00:00+00:00", "    cooldown_reason: 上流の公開待ち"]
+        assert set_lines[1:] == [
+            f"    cooldown_until: {display_time.local_iso('2999-01-01T00:00:00+00:00')}",
+            "    cooldown_reason: 上流の公開待ち",
+        ]
         parsed = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
         assert parsed is not None
-        assert parsed[0]["cooldown_until"] == "2999-01-01T00:00:00+00:00"
+        assert parsed[0]["cooldown_until"] == display_time.local_iso("2999-01-01T00:00:00+00:00")
         assert parsed[0]["cooldown_reason"] == "上流の公開待ち"
         assert parsed[1].strip() == "本文"
         if state == "inbox":
@@ -60,7 +64,8 @@ class TestCooldownEdit:
                 atk.main(["wi", "list", "--skip-pull"], home=tmp_path)
             assert listing_exit.value.code == 0
             assert (
-                "blocked_reason=cooldown-until cooldown_until=2999-01-01T00:00:00+00:00 cooldown_reason=上流の公開待ち"
+                "blocked_reason=cooldown-until "
+                f"cooldown_until={display_time.local_iso('2999-01-01T00:00:00+00:00')} cooldown_reason=上流の公開待ち"
                 in capsys.readouterr().out
             )
 
@@ -166,7 +171,7 @@ class TestCooldownEdit:
 
         parsed = frontmatter_parser.parse_frontmatter(path.read_text(encoding="utf-8"))
         assert parsed is not None
-        assert parsed[0]["cooldown_until"] == "2999-01-01T00:00:00+00:00"
+        assert parsed[0]["cooldown_until"] == display_time.local_iso("2999-01-01T00:00:00+00:00")
         assert parsed[1].strip() == _EDITED_AWI_BODY
 
     def test_edit_rejects_invalid_awi_body_with_cooldown(

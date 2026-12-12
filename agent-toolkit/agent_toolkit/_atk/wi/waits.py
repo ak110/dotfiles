@@ -116,7 +116,7 @@ def set_recheck(data: MutableMapping[str, object], body: str, name: str, now: da
     for key in ("cooldown_until", WI_COOLDOWN_REASON_KEY, WI_COOLDOWN_RECHECK_KEY):
         data.pop(key, None)
     deadline = now.astimezone(datetime.UTC).replace(microsecond=0) + datetime.timedelta(hours=RECHECK_INTERVAL_HOURS)
-    data["cooldown_until"] = deadline.isoformat()
+    data["cooldown_until"] = deadline.astimezone().isoformat()
     data[WI_COOLDOWN_RECHECK_KEY] = str(count)
 
 

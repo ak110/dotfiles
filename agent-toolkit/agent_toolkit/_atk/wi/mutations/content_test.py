@@ -12,6 +12,7 @@ from agent_toolkit._atk.wi import web_input as _wi_web_input
 from agent_toolkit._atk.wi.mutations import content as mutation_content
 from agent_toolkit._atk.wi.mutations import dependencies as mutation_dependencies
 from agent_toolkit._atk.wi.mutations import transitions as mutation_transitions
+from agent_toolkit._common import display_time
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY
 from agent_toolkit._testing.wi_entry_files import entry_path as _fixed_path
@@ -106,7 +107,7 @@ def test_public_append_survives_following_updates(
     elif operation == "dependencies":
         assert metadata[0]["depends_on"] == ["dependency.md"]
     elif operation == "cooldown":
-        assert metadata[0]["cooldown_until"] == "2999-01-01T00:00:00+00:00"
+        assert metadata[0]["cooldown_until"] == display_time.local_iso("2999-01-01T00:00:00+00:00")
     elif operation == "target-repo":
         assert metadata[0]["target_repo"] == "github.com/example/bar"
     elif operation == "batch":

@@ -10,7 +10,7 @@ from typing import Any
 
 from agent_toolkit._agents_server import codex_auto_reset, codex_providers, resume_waits, turn_state
 from agent_toolkit._agents_server.file_operations import run_file_operation
-from agent_toolkit._agents_server.state import SessionState, utc_now
+from agent_toolkit._agents_server.state import SessionState, local_now
 from agent_toolkit._atk import usage_refresh
 from agent_toolkit._atk.usage_limit_policy import should_wait
 from agent_toolkit._common import codex_reserve, codex_usage_limit, usage_observation
@@ -76,7 +76,7 @@ class CodexResetMixin:
             "limit_type": limit.limit_type,
             "resets_at": limit.resets_at_iso(),
             "first_at": session.usage_limit_first_at,
-            "last_at": utc_now(),
+            "last_at": local_now(),
             "count": session.usage_limit_wait_count,
         }
         session.status = "running"

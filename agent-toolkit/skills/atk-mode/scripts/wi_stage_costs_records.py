@@ -131,7 +131,7 @@ def _parse_time(value: object) -> datetime.datetime | None:
 
 
 def _iso(value: datetime.datetime | None) -> str | None:
-    return None if value is None else value.astimezone(datetime.UTC).isoformat()
+    return None if value is None else value.astimezone().isoformat()
 
 
 def role_of(role: object, label: str) -> str | None:

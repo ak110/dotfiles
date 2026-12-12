@@ -55,8 +55,8 @@ from agent_toolkit._atk.serve.sessions_remote import (
     default_ssh_runner,
     is_safe_remote_record_path,
 )
+from agent_toolkit._common import display_time, session_cost_records, session_cost_slim
 from agent_toolkit._common import host_homes as _host_homes
-from agent_toolkit._common import session_cost_records, session_cost_slim
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.async_operations import run_sync_operation
 
@@ -139,7 +139,7 @@ async def _collect_sessions(context: SessionsContext) -> tuple[list[SessionSumma
         entries.extend(remote_entries)
         if warning is not None:
             warnings.append(warning)
-    entries.sort(key=lambda entry: entry.started_at or "", reverse=True)
+    entries.sort(key=lambda entry: display_time.iso_sort_key(entry.started_at), reverse=True)
 
     limited = session_parents.limit_with_ancestors(
         entries,

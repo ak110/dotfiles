@@ -516,8 +516,8 @@ def main(argv: list[str] | None = None) -> int:
         json.dumps(
             {
                 "host": socket.gethostname(),
-                "since": since.isoformat(),
-                "until_exclusive": until.isoformat(),
+                "since": since.astimezone().isoformat(),
+                "until_exclusive": until.astimezone().isoformat(),
                 "registered_in_period": registered,
                 "undated_registrations": undated,
                 "analyzed_delegations": len(delegations),

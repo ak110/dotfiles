@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 import session_review_evidence
 from agent_toolkit._atk import run_script
+from agent_toolkit._common import display_time
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.session_evidence_support import agy_step, write_agy_log, write_jsonl
 from cost_metrics import _scan_sessions
@@ -274,7 +275,7 @@ def test_agy_delegate_keeps_runtime_coverage(
         "cache_read_input_tokens": 5,
         "output_tokens": 4,
     }
-    assert events[-1]["by_runtime"]["agy"]["oldest_record_at"] == "2026-10-06T13:00:00+00:00"
+    assert events[-1]["by_runtime"]["agy"]["oldest_record_at"] == display_time.local_iso("2026-10-06T13:00:00+00:00")
     log = next(state.rglob(f"{identity}.jsonl"))
     log.write_bytes(b"\xff")
     failed = _run(dataset, capsys, "--since", "2026-10-05", "--until", "2026-10-12")[-1]
@@ -442,7 +443,7 @@ def test_old_mtime_parent_reference_excludes_independent_child(
     assert {session.item.record_id for session in sessions} == {"codex:other"}
     assert "parent" in candidates and _CHILD in candidates
     assert all(not session.item.records for session in sessions)
-    assert coverage["by_runtime"]["claude"]["oldest_record_at"] == "2026-10-06T12:00:00+00:00"
+    assert coverage["by_runtime"]["claude"]["oldest_record_at"] == display_time.local_iso("2026-10-06T12:00:00+00:00")
     assert coverage["by_runtime"]["claude"]["unreadable_record_count"] == 0
     events = _run(dataset, capsys, "--since", since.isoformat(), "--until", "2026-10-12T00:00:00Z")
     week = next(event for event in events if event["kind"] == "cost-metrics-week")

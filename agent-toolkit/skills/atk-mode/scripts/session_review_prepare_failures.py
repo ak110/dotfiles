@@ -35,6 +35,7 @@ class _FailureLedger:
                 timestamp = datetime.datetime.fromisoformat(item["observed_at"].replace("Z", "+00:00"))
                 if timestamp.tzinfo is None:
                     raise ValueError("時刻のtimezoneが無い")
+                item["observed_at"] = timestamp.astimezone().isoformat()
                 if timestamp >= cutoff and (judged := _rejudge_failure_record(item)) is not None:
                     self.records.setdefault((judged["failure_signature"], item["session_id"]), (timestamp, judged))
             except KeyError, ValueError, TypeError:
@@ -76,7 +77,7 @@ class _FailureLedger:
             record = {
                 "failure_signature": signature,
                 "session_id": session_id,
-                "observed_at": now.isoformat(),
+                "observed_at": now.astimezone().isoformat(),
                 "failure_summary": str(candidate.get("failure_summary", "診断なし")),
             }
             if isinstance(candidate.get("failure_event"), dict):

@@ -210,14 +210,14 @@ def _entry(
         "merge_pending": wi_filters.is_merge_pending(state, merge_branch),
         "answered": answered,
         "awaiting_observation": _awaiting_observation(kind, state, body),
-        "cooldown_until": cooldown.isoformat() if cooldown is not None else None,
+        "cooldown_until": cooldown.astimezone().isoformat() if cooldown is not None else None,
         "plan": kind == wi_constants.WI_TYPE_AWI and isinstance(metadata.get("plan_file"), str),
         "target_repo": _json_compatible(metadata.get("target_repo")),
         "source": _json_compatible(metadata.get("source")),
         "summary": _summary(body, kind),
         "updated_at": updated_at
         if updated_at is not None
-        else datetime.datetime.fromtimestamp(path.stat().st_mtime, tz=datetime.UTC).isoformat(),
+        else datetime.datetime.fromtimestamp(path.stat().st_mtime).astimezone().isoformat(),
     }
 
 

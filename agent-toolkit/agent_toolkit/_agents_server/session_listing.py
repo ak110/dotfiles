@@ -14,7 +14,7 @@ from agent_toolkit._agents_server import (
     shared_layout,
     turn_state,
 )
-from agent_toolkit._common import session_activity, session_registry, session_registry_state, status_reader
+from agent_toolkit._common import display_time, session_activity, session_registry, session_registry_state, status_reader
 
 _RIGHT_SEPARATOR = " · "
 _IDLE_SECONDS = 60
@@ -82,7 +82,7 @@ def _list_logical_children(
             sources[route] = {row["session_id"]: row for row in load_sessions(route[0], owner_status_file=route[1])}
         if row := transferred_session(transfer, projected=sources[route]):
             sessions[transfer.session_id] = row
-    return [(root or owner, sorted(sessions.values(), key=lambda item: str(item.get("started_at", ""))))]
+    return [(root or owner, sorted(sessions.values(), key=lambda item: display_time.iso_sort_key(item.get("started_at", ""))))]
 
 
 def transferred_session(
@@ -285,7 +285,7 @@ def load_sessions(root_session_id: str, *, owner_status_file: str | None = None)
             is not None
         )
         add_output_activity(session)
-    return sorted(by_id.values(), key=lambda session: str(session.get("started_at", "")))
+    return sorted(by_id.values(), key=lambda session: display_time.iso_sort_key(session.get("started_at", "")))
 
 
 def apply_owner_exit(session: dict[str, Any], *, observed_root: str | None) -> None:
@@ -365,11 +365,19 @@ def with_released(
                 added.setdefault(root, []).append(row)
     omitted = 0
     for root, rows in added.items():
-        rows.sort(key=lambda item: str(item.get("released", {}).get("at") or item.get("started_at", "")), reverse=True)
+        rows.sort(
+            key=lambda item: display_time.iso_sort_key(item.get("released", {}).get("at") or item.get("started_at", "")),
+            reverse=True,
+        )
         omitted += len(rows[RELEASED_LIMIT:])
         added[root] = rows[:RELEASED_LIMIT]
     merged = [
-        (root_id, sorted([*sessions, *added.get(root_id, [])], key=lambda item: str(item.get("started_at", ""))))
+        (
+            root_id,
+            sorted(
+                [*sessions, *added.get(root_id, [])], key=lambda item: display_time.iso_sort_key(item.get("started_at", ""))
+            ),
+        )
         for root_id, sessions in groups
     ]
     return merged, omitted

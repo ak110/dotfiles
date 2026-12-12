@@ -4,6 +4,7 @@ import pathlib
 
 import pytest
 import session_review_evidence as evidence
+from agent_toolkit._common import display_time
 from agent_toolkit._testing.helpers import _write_transcript
 from agent_toolkit._testing.session_evidence_support import local_time_transcript, read_jsonl, timestamped_entry
 
@@ -42,8 +43,8 @@ def test_elapsed_until_returns_seconds_from_first_record(
     assert read_jsonl(capsys) == [
         {
             "kind": "session-elapsed",
-            "start": "2026-09-01T00:00:01Z",
-            "until": "2026-09-01T00:01:01Z",
+            "start": display_time.local_iso("2026-09-01T00:00:01Z"),
+            "until": display_time.local_iso("2026-09-01T00:01:01Z"),
             "elapsed_seconds": 60,
         }
     ]

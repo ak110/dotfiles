@@ -18,7 +18,7 @@ from agent_toolkit._agents_server import (
 from agent_toolkit._agents_server.tool_descriptions import HANDOFF_MODEL_INPUTS
 from agent_toolkit._atk import managed_temp as _managed_temp
 from agent_toolkit._atk.environment import is_agent_environment
-from agent_toolkit._common import delegated_session, private_directory
+from agent_toolkit._common import delegated_session, display_time, private_directory
 
 _NOTICE_NEXT_ACTION = "`notices`の通知を読んで対処し、終了を待つ場合は`atk agents wait`を再実行する"
 _FAILED_RESULT_NEXT_ACTION = (
@@ -40,7 +40,11 @@ def api_retry_next_action(seconds: int) -> str:
 def usage_limit_hold(engine: object, limit_type: object, resets_at: object) -> str:
     label = "Codex" if engine == "codex" else "Claude"
     window = limit_type if isinstance(limit_type, str) and limit_type else "種類不明"
-    until = f"{resets_at}に解除予定" if isinstance(resets_at, str) and resets_at else "解除予定は不明"
+    until = (
+        f"{display_time.format_display_iso(resets_at)}に解除予定"
+        if isinstance(resets_at, str) and resets_at
+        else "解除予定は不明"
+    )
     return f"{label}の利用上限（{window}、{until}）"
 
 

@@ -74,7 +74,7 @@ def result_values(session: SessionState, payload: dict[str, Any]) -> dict[str, A
     agent_message = session.agent_message
     if stop == "end_turn" and (notice := antigravity_cli.quota_notice(agent_message)) is not None:
         resets_at = antigravity_cli.quota_resets_at(notice, datetime.datetime.now(datetime.UTC))
-        window = {} if resets_at is None else {"resetsAt": resets_at.isoformat()}
+        window = {} if resets_at is None else {"resetsAt": resets_at.astimezone().isoformat()}
         return {"status": "failed", "agent_message": agent_message, "error": {"message": notice, "usageLimit": window}}
     if stop == "end_turn" and agent_message.strip():
         return {"status": "completed", "agent_message": agent_message, "error": None}

@@ -5,7 +5,7 @@ import pathlib
 
 import pytest
 
-from agent_toolkit._common import state_paths
+from agent_toolkit._common import display_time, state_paths
 from agent_toolkit._hooks import permissionrequest as hook
 from agent_toolkit._testing import fork_runner as _fork_runner
 
@@ -83,7 +83,7 @@ class TestRecord:
             assert record["tool_input"] == payload["tool_input"]
             assert record["root_session_id"] is None
 
-            assert record["time"].endswith("+00:00")
+            assert record["time"] == display_time.local_iso(record["time"])
 
     def test_missing_payload_keys_are_recorded_as_null(
         self, state_dir: pathlib.Path, capsys: pytest.CaptureFixture[str]
@@ -106,7 +106,7 @@ class TestRecord:
 
         record = json.loads(_log_path(state_dir).read_text(encoding="utf-8"))
         assert record["tool_name"] is None
-        assert record["time"].endswith("+00:00")
+        assert record["time"] == display_time.local_iso(record["time"])
 
     @pytest.mark.parametrize(
         ("environment", "expected"),

@@ -104,7 +104,7 @@ def test_prepare_writes_conversation_candidates_and_stats_without_queue_changes(
     assert record["failure_ledger_skipped"] == 0
     assert record["utterance_counts"] == {"user": 2, "assistant": 1}
     assert record["elapsed_seconds"] == 60
-    assert record["prepared_at"] == "2026-09-06T12:34:56Z"
+    assert record["prepared_at"] == _FIXED_NOW.astimezone().isoformat(timespec="seconds")
     assert record["reference_document"] is None
     for key in ("conversation_path", "candidates_path", "stats_path"):
         assert pathlib.Path(record[key]).parent == work_dir
@@ -772,3 +772,12 @@ def test_digest_shows_follow_up_delivery_in_full_after_the_first_request(
     rows = [line for line in document.splitlines() if line.startswith("- 委譲元の")]
     assert rows == ["- 委譲元の依頼: 最初の依頼", f"- 委譲元の追送: {follow_up}"]
     assert "追送のリソース案内" not in document
+
+
+def test_conversation_orders_mixed_offsets_by_instant() -> None:
+    from agent_toolkit._common.session_conversation_rows import ConversationRow
+    from session_review_prepare_conversation import _merge_by_time
+
+    first = ConversationRow("", "先", 0, "", "2026-12-12T20:46:12+09:00")
+    second = ConversationRow("", "後", 0, "", "2026-12-12T11:47:00Z")
+    assert _merge_by_time([[second], [first]]) == [first, second]

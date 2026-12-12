@@ -85,7 +85,7 @@ class ForwardDiagnostics:
 
     def __init__(self, caller: runtime_environment.CallerContext) -> None:
         self._caller = caller
-        self._stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        self._stamp = datetime.datetime.now().strftime("%Y%m%dT%H%M%S%f")
         self.path: pathlib.Path | None = None
         self._started = False
         self._lock = threading.Lock()

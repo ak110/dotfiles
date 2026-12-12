@@ -373,7 +373,7 @@ def _consume_uwi(
                 elif not operation_approvals.consume(metadata, question, answer, request):
                     return None
                 metadata["operation_approval_last_use"] = {
-                    "at": datetime.datetime.now(datetime.UTC).isoformat(),
+                    "at": datetime.datetime.now().astimezone().isoformat(),
                     "session_id": session,
                     "tool_use_id": payload["tool_use_id"],
                 }
@@ -435,7 +435,7 @@ def observe_result(payload: dict[str, Any]) -> None:
                 continue
 
             result["status"] = "failed" if event == "PostToolUseFailure" else "returned"
-            result["finished_at"] = datetime.datetime.now(datetime.UTC).isoformat()
+            result["finished_at"] = datetime.datetime.now().astimezone().isoformat()
             changed = True
         return state if changed else None
 

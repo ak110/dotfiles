@@ -58,7 +58,7 @@ def record_start_decision(instant: datetime.datetime, decision: FastTier) -> Non
             path,
             json.dumps(
                 {
-                    "at": instant.isoformat(),
+                    "at": instant.astimezone().isoformat(),
                     "tier": decision.tier,
                     "explanation": decision.explanation,
                     "source": decision.source,
@@ -187,8 +187,8 @@ def outgoing_metadata(provider: str | None, decision: FastTier, *, record_start:
         "tier": decision.tier,
         "explanation": decision.explanation,
         "source": decision.source,
-        "observed_at": decision.observed_at.isoformat() if decision.observed_at is not None else None,
-        "allowed_until": decision.allowed_until.isoformat() if decision.allowed_until is not None else None,
+        "observed_at": decision.observed_at.astimezone().isoformat() if decision.observed_at is not None else None,
+        "allowed_until": decision.allowed_until.astimezone().isoformat() if decision.allowed_until is not None else None,
         "identity": decision.identity,
         "record_start": record_start,
         "automatic": decision.automatic,
@@ -277,18 +277,18 @@ def _transition(
         return previous, None
     if decision is not None:
         if identity is None or deadline is None or instant >= deadline:
-            return {"at": instant.isoformat()}, None
+            return {"at": instant.astimezone().isoformat()}, None
         return {
             "workspace": identity,
-            "until": min(instant + _REUSE_LIMIT, deadline).isoformat(),
-            "at": instant.isoformat(),
+            "until": min(instant + _REUSE_LIMIT, deadline).astimezone().isoformat(),
+            "at": instant.astimezone().isoformat(),
             "tier": decision.tier,
             "explanation": decision.explanation,
         }, None
     if previous is None or identity is None or "workspace" not in previous:
         return previous, None
     if previous["workspace"] != identity:
-        return {"at": instant.isoformat()}, None
+        return {"at": instant.astimezone().isoformat()}, None
     if datetime.datetime.fromisoformat(previous["until"]) <= (read_at or instant):
         return previous, None
     return previous, FastTier(

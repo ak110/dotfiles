@@ -69,13 +69,13 @@ def save_notification(
             {
                 "version": 1,
                 "session_id": identity.host_session_id,
-                "sent_at": datetime.datetime.now(datetime.UTC).isoformat(),
+                "sent_at": datetime.datetime.now().astimezone().isoformat(),
                 "body": delivery_body,
             },
             ensure_ascii=False,
         )
         + "\n"
     )
-    sent_at = datetime.datetime.now(datetime.UTC)
+    sent_at = datetime.datetime.now().astimezone()
     path = directory / f"{identity.host_session_id}.{sent_at.strftime('%Y%m%dT%H%M%S%f')}.{uuid.uuid4().hex[:16]}.json"
     atomic_write(path, payload)

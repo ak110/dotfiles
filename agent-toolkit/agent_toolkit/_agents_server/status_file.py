@@ -40,11 +40,11 @@ from agent_toolkit._agents_server.state import (
     SessionState,
     fast_mode_fields,
     has_uncollected_result,
+    local_now,
     terminal_result_payload,
-    utc_now,
 )
 from agent_toolkit._agents_server.wait_targets import release_wait_target
-from agent_toolkit._common import interval_gate, quota_failure, session_launchers, session_registry, status_reader
+from agent_toolkit._common import display_time, interval_gate, quota_failure, session_launchers, session_registry, status_reader
 from agent_toolkit._common import state_paths as _state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 
@@ -340,7 +340,7 @@ class StatusFileWriter:
             turn_seq=previous.turn_seq,
             announced=True,
             status=previous.status,
-            started_at=previous.started_at or previous.updated_at or utc_now(),
+            started_at=previous.started_at or previous.updated_at or local_now(),
             last_action="中断結果の回収後に同じ会話を自動で再開する",
         )
         session_registry.LaunchInfo.of(previous).apply_to(waiting)
@@ -394,11 +394,11 @@ class StatusFileWriter:
             and session.session_id not in self._recovering
             and session.started_at is not None
         )
-        visible.sort(key=lambda session: session.started_at or "")
+        visible.sort(key=lambda session: display_time.iso_sort_key(session.started_at))
         payload: dict[str, Any] = {
             "version": 1,
             "host_session_id": host_session_id,
-            "heartbeat_at": datetime.datetime.now(datetime.UTC).isoformat(),
+            "heartbeat_at": datetime.datetime.now().astimezone().isoformat(),
             "updated_at": _updated_at(visible),
             "writer_process": _writer_process_payload(),
             "sessions": self._projection_rows(visible),
@@ -995,5 +995,5 @@ def _serialize_retained_session(session: SessionState | SessionResumeState) -> d
 def _updated_at(sessions: list[SessionState | SessionResumeState]) -> str:
     updated = [session.updated_at for session in sessions if session.updated_at is not None]
     if updated:
-        return max(updated)
-    return datetime.datetime.now(datetime.UTC).isoformat()
+        return max(updated, key=display_time.iso_sort_key)
+    return datetime.datetime.now().astimezone().isoformat()

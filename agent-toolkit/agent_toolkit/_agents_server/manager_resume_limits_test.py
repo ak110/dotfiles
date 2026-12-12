@@ -226,7 +226,7 @@ async def test_claude_usage_limit_wait_is_visible_and_kill_returns_held_result(
         assert started["status"] == "running"
         assert shown["status"] == "running"
         assert shown["result_held"] is True
-        expected_reset = datetime.datetime.fromtimestamp(resets_at, datetime.UTC).isoformat()
+        expected_reset = datetime.datetime.fromtimestamp(resets_at).astimezone().isoformat()
         assert shown["api_error"]["type"] == "usage_limit"
         assert shown["api_error"]["limit_type"] == "seven_day_opus"
         assert shown["api_error"]["resets_at"] == expected_reset

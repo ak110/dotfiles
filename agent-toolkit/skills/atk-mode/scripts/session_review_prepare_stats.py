@@ -4,6 +4,7 @@ import collections
 import json
 from typing import Any
 
+from agent_toolkit._common import display_time
 from agent_toolkit._common import next_action as _next_action
 from session_review_prepare_text import _SUMMARY_TOP_COUNT, _clip_utf8, _one_line
 
@@ -273,7 +274,8 @@ def _stats_detail_document(stats: list[dict[str, Any]]) -> str:
     lines.extend(f"  - 記録{record}: {count}回" for record, count in compaction.get("by_record", {}).items())
     usage = {(item["record"], item["line"]): item for item in by_kind.get("stats-compaction-usage", [])}
     for item in by_kind.get("stats-compaction", []):
-        line = f"  - {item['record']}:{item['line']}: {item.get('timestamp') or '時刻なし'}"
+        stamp = display_time.format_display_iso(item.get("timestamp") or "", unknown="時刻なし")
+        line = f"  - {item['record']}:{item['line']}: {stamp}"
         interval = usage.get((item["record"], item["line"]))
         if interval is not None:
             top = "、".join(

@@ -421,7 +421,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
     async def read_remote(host: str) -> dict[str, typing.Any]:
         async with locks.setdefault(host, asyncio.Lock()):
             snapshot, _runner = await remote_reads.run(app, _remote_snapshot, host, read_only=True)
-            snapshot["fetched_at"] = datetime.datetime.now(datetime.UTC).isoformat()
+            snapshot["fetched_at"] = datetime.datetime.now().astimezone().isoformat()
             return snapshot
 
     observations.register("settings", read_remote, 60, lambda: _remote_hosts())

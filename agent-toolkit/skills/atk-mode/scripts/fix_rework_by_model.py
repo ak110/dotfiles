@@ -164,8 +164,8 @@ def collect(
             }
         )
     return {
-        "since": since.isoformat(),
-        "until": until.isoformat(),
+        "since": since.astimezone().isoformat(),
+        "until": until.astimezone().isoformat(),
         "paths": paths,
         "window_days": window.total_seconds() / 86400,
         "min_age_hours": min_age.total_seconds() / 3600,

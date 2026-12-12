@@ -129,7 +129,7 @@ async def test_registered_tool_records_only_known_values(
     for key in {"tool", "version", "transport", "instance_id", "call_id"}:
         assert start_row[key] == end_row[key]
     for row in (start_row, end_row):
-        assert datetime.datetime.fromisoformat(row["timestamp"]).utcoffset() == datetime.timedelta(0)
+        assert datetime.datetime.fromisoformat(row["timestamp"]).astimezone().isoformat() == row["timestamp"]
     assert "secret" not in metrics_path.read_text(encoding="utf-8")
 
 

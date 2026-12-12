@@ -15,6 +15,7 @@ from agent_toolkit._atk.wi import lease as _wi_lease
 from agent_toolkit._atk.wi import listing as _wi_listing
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._atk.wi.layout import entry_path
+from agent_toolkit._common import display_time
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._testing.atk_support import _make_subprocess_fake
 from agent_toolkit._testing.wi_entry_files import write_awi, write_uwi
@@ -137,7 +138,11 @@ class TestListSingle:
         assert exc_info.value.code == 0
         output = capsys.readouterr().out
         assert (
-            output.count("blocked_reason=cooldown-until cooldown_until=2999-01-01T00:00:00+00:00 cooldown_reason=未記録") == 2
+            output.count(
+                "blocked_reason=cooldown-until "
+                f"cooldown_until={display_time.local_iso('2999-01-01T00:00:00+00:00')} cooldown_reason=未記録"
+            )
+            == 2
         )
         assert "legacy-confirmation.md" in output
         assert "blocked_reason=invalid-cooldown" in output
@@ -180,8 +185,11 @@ class TestListSingle:
             for line in capsys.readouterr().out.splitlines()
             if line.endswith(".md") or ".md:" in line
         }
-        assert "cooldown_until=2999-01-01T00:00:00+00:00 cooldown_reason=上流の公開待ち" in lines["cooling.md"]
-        assert "cooldown_until=2999-01-01T00:00:00+00:00 cooldown_recheck=2" in lines["recheck.md"]
+        assert (
+            f"cooldown_until={display_time.local_iso('2999-01-01T00:00:00+00:00')} cooldown_reason=上流の公開待ち"
+            in lines["cooling.md"]
+        )
+        assert f"cooldown_until={display_time.local_iso('2999-01-01T00:00:00+00:00')} cooldown_recheck=2" in lines["recheck.md"]
         assert "cooldown_reason" not in lines["recheck.md"]
         assert " owner=conversation@elsewhere owner_status=other_host elapsed=1d2h " in lines["owned.md"]
         assert " owner=未記録" in lines["unowned.md"]
@@ -191,7 +199,7 @@ class TestListSingle:
             atk.main(["wi", "list", "--skip-pull", "--jsonl", "--state=all"], home=tmp_path)
         assert exc_info.value.code == 0
         records = {record["filename"]: record for record in map(json.loads, capsys.readouterr().out.splitlines())}
-        assert records["cooling.md"]["cooldown_until"] == "2999-01-01T00:00:00+00:00"
+        assert records["cooling.md"]["cooldown_until"] == display_time.local_iso("2999-01-01T00:00:00+00:00")
         assert records["cooling.md"]["cooldown_reason"] == "上流の公開待ち"
         assert records["cooling.md"]["cooldown_recheck"] is None
         assert records["recheck.md"]["cooldown_recheck"] == 2
@@ -202,7 +210,7 @@ class TestListSingle:
             "host": "elsewhere",
             "status": "other_host",
             "session": "s-1",
-            "acquired": acquired.replace(microsecond=0).isoformat(timespec="seconds"),
+            "acquired": acquired.astimezone().isoformat(timespec="seconds"),
             "elapsed_seconds": described["elapsed_seconds"],
         }
         assert 26 * 3600 <= described["elapsed_seconds"] < 27 * 3600

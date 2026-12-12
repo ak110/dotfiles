@@ -4,7 +4,7 @@ import json
 import pathlib
 from collections import Counter
 
-from agent_toolkit._common import atomic_file, markdown_headings, review_batch_observation, session_review
+from agent_toolkit._common import atomic_file, display_time, markdown_headings, review_batch_observation, session_review
 
 _INITIAL = "未着手"
 
@@ -25,7 +25,7 @@ def ensure(writer: session_review.BatchWriter) -> pathlib.Path:
         lines = [
             f"# 振り返り分析記録: {batch.run_id}",
             "",
-            f"- 開始時刻: {manifest_fields.get('started_at') or '不明'}",
+            f"- 開始時刻: {display_time.format_display_iso(manifest_fields.get('started_at') or '')}",
             f"- 報告先: {manifest_fields.get('target_repo') or '不明'}",
             "",
             "## 対象ごとの分析",

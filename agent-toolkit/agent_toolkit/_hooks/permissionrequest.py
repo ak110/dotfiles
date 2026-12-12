@@ -62,7 +62,7 @@ def _build_record(payload_text: str) -> dict[str, object]:
         payload = None
     if not isinstance(payload, dict):
         payload = {}
-    record: dict[str, object] = {"time": datetime.datetime.now(datetime.UTC).isoformat()}
+    record: dict[str, object] = {"time": datetime.datetime.now().astimezone().isoformat()}
     record.update({key: payload.get(key) for key in _RECORD_KEYS})
     record["root_session_id"] = _owner_records.resolve_owner_session_id()
     return record

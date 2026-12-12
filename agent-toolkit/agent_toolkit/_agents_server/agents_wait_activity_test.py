@@ -11,7 +11,7 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._agents_server import agents_wait, state, status_file, turn_state, wait_status, wait_targets
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import display_time, session_registry
 from agent_toolkit._testing.agents_wait_support import (
     _publish_result_on_sleep,
     _running_body,
@@ -341,7 +341,10 @@ def test_agents_wait_reports_a_usage_limit_hold_at_once_and_only_once_per_hold(
     assert len(polls) == 1 and 0 < polls[0] <= 5.0
     response = json.loads(capsys.readouterr().out)
     assert (response["session_id"], response["status"]) == ("session-1", "running")
-    assert response["usage_limit"] == {"limit_type": "five_hour", "resets_at": "2026-12-12T05:00:00+00:00"}
+    assert response["usage_limit"] == {
+        "limit_type": "five_hour",
+        "resets_at": display_time.local_iso("2026-12-12T05:00:00+00:00"),
+    }
     assert "`atk agents wait`を再実行する" in response["next_action"]
     assert "ユーザーが切替を明示した場合に限る" in response["next_action"]
 
@@ -352,7 +355,7 @@ def test_agents_wait_reports_a_usage_limit_hold_at_once_and_only_once_per_hold(
     row = json.loads(timeout.out)
     assert row["status"] == "running"
     assert "usage_limit" not in row
-    assert "2026-12-12T05:00:00+00:00に解除予定" in row["next_action"]
+    assert f"{display_time.format_display_iso('2026-12-12T05:00:00+00:00')}に解除予定" in row["next_action"]
     assert "ユーザーが切替を明示した場合に限る" in row["next_action"]
     assert "成果物の側" not in row["next_action"]
 

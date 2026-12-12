@@ -61,7 +61,7 @@ _LOG = _Log()
 
 
 def _timestamp() -> str:
-    return datetime.datetime.now(datetime.UTC).isoformat()
+    return datetime.datetime.now().astimezone().isoformat()
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

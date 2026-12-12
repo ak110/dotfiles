@@ -163,7 +163,7 @@ def delivery_events(
                         "line": event["line"],
                         "timestamp": event.get("timestamp"),
                         "text_length": event["text_length"],
-                        "day": stamp.astimezone(datetime.UTC).date().isoformat() if stamp is not None else "unknown",
+                        "day": stamp.astimezone().date().isoformat() if stamp is not None else "unknown",
                     }
                     call_id = event.get("delivery_tool_use_id")
                     result_line, status = results.get(call_id, (-1, "missing")) if isinstance(call_id, str) else (-1, "missing")
@@ -233,7 +233,6 @@ def delivery_summary(
     since: datetime.datetime | None = None,
     boundary: datetime.datetime | None = None,
 ) -> dict[str, Any]:
-    """送達日をUTCの日付へそろえ、送達ごとの候補件数を合算する。"""
     by_day: dict[str, dict[str, int]] = {}
     for event in events:
         field = {"delivery": "delivery_count", "delivery-repost-candidate": "candidate_count"}.get(event["kind"])
@@ -272,9 +271,9 @@ def delivery_summary(
             "confirmed_repost_count": 0,
             "unconfirmed_count": response_candidates,
         },
-        "day_timezone": "UTC",
-        "since": since.isoformat() if since is not None else None,
-        "observation_boundary": boundary.isoformat() if boundary is not None else None,
+        "day_timezone": "local",
+        "since": since.astimezone().isoformat() if since is not None else None,
+        "observation_boundary": boundary.astimezone().isoformat() if boundary is not None else None,
     }
 
 

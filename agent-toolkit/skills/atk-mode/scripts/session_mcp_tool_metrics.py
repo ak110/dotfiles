@@ -125,8 +125,8 @@ def measure(
         rows.append(
             {
                 "kind": "cost-metrics-mcp-period",
-                "since": since.isoformat(),
-                "until": until.isoformat(),
+                "since": since.astimezone().isoformat(),
+                "until": until.astimezone().isoformat(),
                 "tool": tool,
                 "version": version,
                 "latency_count": sum(elapsed is not None for _, elapsed, _, _ in calls),
@@ -134,7 +134,7 @@ def measure(
             }
         )
     return rows, {
-        "oldest_at": oldest.isoformat() if oldest is not None else None,
+        "oldest_at": oldest.astimezone().isoformat() if oldest is not None else None,
         "period_start_not_retained": oldest is None or oldest > since,
         "malformed_rows": malformed,
         "unreadable_files": unreadable,

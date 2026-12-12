@@ -258,7 +258,7 @@ def execute(
     """
     started = time.monotonic()
     timing: dict[str, Any] = {
-        "started_at": datetime.datetime.now(datetime.UTC).isoformat(),
+        "started_at": datetime.datetime.now().astimezone().isoformat(),
         "finished_at": None,
         "elapsed": None,
         "command_started_at": None,
@@ -349,7 +349,7 @@ def execute(
         try:
             with ownership:
                 command_started = time.monotonic()
-                timing["command_started_at"] = datetime.datetime.now(datetime.UTC).isoformat()
+                timing["command_started_at"] = datetime.datetime.now().astimezone().isoformat()
                 observed, code, failure = _execute(
                     argv,
                     cwd,
@@ -360,7 +360,7 @@ def execute(
                     extra_env=extra_env,
                     on_descendant_wait=record_descendant_wait if descendant_slot else None,
                 )
-                timing["command_finished_at"] = datetime.datetime.now(datetime.UTC).isoformat()
+                timing["command_finished_at"] = datetime.datetime.now().astimezone().isoformat()
                 timing["command_elapsed"] = time.monotonic() - command_started
         except execution_slot.WaitAborted:
             if slot_wait_timeout is None or not wait_expired():
@@ -369,7 +369,7 @@ def execute(
             observed, code, failure = _slot_wait_timeout_record(argv, cwd, directory, slot_wait_timeout)
         finally:
             # 取得前の中断でも、完了した待機区間と未到達のコマンドを区別して保持する。
-            timing["finished_at"] = datetime.datetime.now(datetime.UTC).isoformat()
+            timing["finished_at"] = datetime.datetime.now().astimezone().isoformat()
             timing["elapsed"] = time.monotonic() - started
             atomic_write(journal, json.dumps(timing, ensure_ascii=False) + "\n")
         observed["timing"] = timing
@@ -645,7 +645,7 @@ def _wait_processing(
                 holders = None
             held = holders is not None
             if holders is not None and waiting is None:
-                waiting = (datetime.datetime.now(datetime.UTC).isoformat(), now)
+                waiting = (datetime.datetime.now().astimezone().isoformat(), now)
                 if not notified:
                     notified = True
                     _notify_slot_wait(holders[0] if holders else None)
@@ -668,7 +668,7 @@ def _descendant_wait(sequence: int, waiting: tuple[str, float], now: float, resu
         "kind": "descendant",
         "sequence": sequence,
         "started_at": waiting[0],
-        "finished_at": datetime.datetime.now(datetime.UTC).isoformat(),
+        "finished_at": datetime.datetime.now().astimezone().isoformat(),
         "elapsed": round(now - waiting[1], 3),
         "outcome": result,
     }

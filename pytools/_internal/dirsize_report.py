@@ -63,7 +63,7 @@ def write_report(target: pathlib.Path, output: pathlib.Path, excludes: list[path
             node.delta = node.size - previous[node.path]
     candidate, candidate_reason = _uv_candidate(target, nodes)
     data = {
-        "time": datetime.datetime.now(datetime.UTC).isoformat(),
+        "time": datetime.datetime.now().astimezone().isoformat(),
         "target": str(target),
         "conditions": conditions,
         "excluded": [str(p) for p in excluded],

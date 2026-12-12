@@ -376,7 +376,7 @@ def consume(tool_input: dict[str, Any], *, session_id: str, tool_use_id: str) ->
                 if not operation_approvals.consume(metadata, question, answer, request):
                     return None
                 metadata["operation_approval_last_use"] = {
-                    "at": datetime.datetime.now(datetime.UTC).isoformat(),
+                    "at": datetime.datetime.now().astimezone().isoformat(),
                     "session_id": session_id,
                     "tool_use_id": tool_use_id,
                 }

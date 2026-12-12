@@ -419,12 +419,13 @@ def _encode(record: _Record) -> list[Any]:
         record.parents,
         record.reviewers,
         [
-            [time.isoformat(), session, digest, revision, judgments, body]
+            [time.astimezone().isoformat(), session, digest, revision, judgments, body]
             for time, session, digest, revision, judgments, body in record.receipts
         ],
         {
             session: [
-                [time.isoformat(), digest, identity, prompt, rejudgment] for time, digest, identity, prompt, rejudgment in rows
+                [time.astimezone().isoformat(), digest, identity, prompt, rejudgment]
+                for time, digest, identity, prompt, rejudgment in rows
             ]
             for session, rows in record.requests.items()
         },
