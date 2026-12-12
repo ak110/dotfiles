@@ -451,7 +451,7 @@ def _add_mq_edit_parsers(sub: Any) -> None:
     edit.add_argument(
         "--append",
         action="store_true",
-        help="FILENAMEの元のraw bytesを保ち、--body-fileの本文を追記する。UWIの質問は回答欄の前の経過節へ追記する。",
+        help="--body-fileの本文を追記する。AWIの経緯は添付へ、観測の再開記録は最新だけを本文に残す。UWIの質問は回答欄の前の経過節へ追記する。",
     )
     edit.add_argument(
         "--cooldown-until",

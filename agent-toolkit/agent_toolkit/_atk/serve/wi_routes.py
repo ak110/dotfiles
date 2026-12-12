@@ -235,7 +235,7 @@ def _register_query_routes(app: quart.Quart, runtime: _runtime.ServeRuntime) -> 
         name = str(entry["filename"])
         files = []
         for path in attachments.paths(ops.private_notes, name):
-            history = history_view.read(ops.private_notes, name) if path.name == history_view.FILENAME else []
+            history = history_view.read(ops.private_notes, name) if path.name == attachments.HISTORY_NAME else []
             if history:
                 records = "".join(
                     f"<time>{timestamp}</time>{_wi_operations.MARKDOWN.render(body)}" for timestamp, body in history

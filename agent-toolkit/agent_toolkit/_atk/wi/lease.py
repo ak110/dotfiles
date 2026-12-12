@@ -36,16 +36,17 @@ from collections.abc import Callable, Iterable, Mapping
 from agent_toolkit._atk import outcome as _outcome
 from agent_toolkit._atk.environment import is_agent_environment
 from agent_toolkit._atk.wi import sync as _wi_sync
-from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi.constants import WI_LEASE_KEY, WI_OWNER_KEY, WI_STATE_INBOX, WI_STATE_PROCESSING
 from agent_toolkit._atk.wi.frontmatter import normalize_newlines, parse_frontmatter, serialize_frontmatter
 from agent_toolkit._atk.wi.layout import iter_entry_paths, unique_dated_entry_path
-from agent_toolkit._common import atomic_file, delegated_session
+from agent_toolkit._common import delegated_session
 from agent_toolkit._common.display_time import format_display_time
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._git import command as _git_command
 lazy from agent_toolkit._atk import managed_temp
 lazy from agent_toolkit._atk.loop import state_file as _loop_state
+lazy from agent_toolkit._atk.wi import attachments
+lazy from agent_toolkit._atk.wi.history import RELEASE_HEADING
 lazy from agent_toolkit._atk.wi.web_input import WebInputError
 lazy from agent_toolkit._common import session_activity, session_launchers, session_registry, session_state
 
@@ -53,7 +54,6 @@ KEY = WI_OWNER_KEY
 LEGACY_KEY = WI_LEASE_KEY
 LEGACY_TTL = datetime.timedelta(hours=6)
 """旧版の`lease`の期限の長さ。旧版の項目を旧版と同じ期限で判定するためだけに使う。  pyfltr: allow-comment"""
-RELEASE_HEADING = "着手の解放"
 _LEGACY_LOG_LIMIT = 512
 _HELD = "wi_held_leases"
 
@@ -792,20 +792,7 @@ def _trace(change: Change, data: Mapping[str, object], now: datetime.datetime) -
     return "- " + "".join(parts)
 
 
-def _append_trace(body: str, line: str) -> str:
-    """経緯を本文末の解放の節へ足す。ユーザーコメント節は末尾に置く契約のため、その手前へ入れる。  pyfltr: allow-comment"""
-    try:
-        before, comment = _user_comment.split_before_user_comment(body)
-    except _user_comment.UserCommentError:
-        # 契約に合わない保存済みの本文でも差し戻しを止めない。構造の修復は編集の側が案内する。  # pyfltr: allow-comment
-        before, comment = body, ""
-    stripped = before.rstrip("\n")
-    last = next((row for row in reversed(stripped.split("\n")) if row.startswith("## ")), None)
-    traced = f"{stripped}\n{line}\n" if last == f"## {RELEASE_HEADING}" else f"{stripped}\n\n## {RELEASE_HEADING}\n\n{line}\n"
-    return f"{traced}\n{comment}" if comment else traced
-
-
-def _apply(change: Change, now: datetime.datetime) -> None:
+def _apply(change: Change, now: datetime.datetime, records: dict[str, list[str]]) -> bytes:
     parsed = parse_frontmatter(change.path.read_text(encoding="utf-8"))
     assert parsed is not None
     data, body = parsed
@@ -815,9 +802,8 @@ def _apply(change: Change, now: datetime.datetime) -> None:
         data[KEY] = change.verdict.owner.to_frontmatter()
     else:
         data["state"] = WI_STATE_INBOX
-        body = _append_trace(body, _trace(change, data, now))
-    # `add`がこのモジュールを読むため、`mutations`を経由せずに保存して読み込みの循環を作らない。  # pyfltr: allow-comment
-    atomic_file.atomic_write(change.path, normalize_newlines(serialize_frontmatter(data, body)))
+        records[change.path.name] = [f"## {RELEASE_HEADING}\n\n{_trace(change, data, now)}\n"]
+    return normalize_newlines(serialize_frontmatter(data, body)).encode()
 
 
 class _UpstreamChanged(RuntimeError):
@@ -848,11 +834,12 @@ def _reconcile(private_notes: pathlib.Path, *, now: datetime.datetime, observer:
         changes = plan(private_notes, now=now, observer=observer)
         if not changes:
             return Result()
-        for change in changes:
-            _apply(change, now)
+        records: dict[str, list[str]] = {}
+        bodies = {change.path: _apply(change, now, records) for change in changes}
+        changed = attachments.write_histories(private_notes, bodies, records, now)
         mutation.commit_guarded(
             _commit_message(changes),
-            [change.path.relative_to(private_notes).as_posix() for change in changes],
+            changed,
             lambda: _verify_upstream(private_notes, changes),
         )
     return Result(
@@ -887,7 +874,7 @@ def reconcile(
         details = "、".join(f"{name}（{reason}）" for name, reason in result.released)
         _outcome.report_warning(
             f"所有者が終わった{len(result.released)}件をprocessingからinboxへ戻した: {details}",
-            next_action=f"経緯は各項目の`## {RELEASE_HEADING}`にある。作業を続ける場合は`atk wi start-processing`で着手し直す",
+            next_action="経緯は`atk wi show <WI> --history`で確認する。作業を続ける場合は`atk wi start-processing`で着手し直す",
         )
     return result
 

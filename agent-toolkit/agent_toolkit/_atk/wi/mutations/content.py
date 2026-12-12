@@ -71,6 +71,8 @@ from agent_toolkit._atk.wi.repo import (
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common.next_action import ActionableError
+lazy from agent_toolkit._atk.wi import history as _history
+lazy from agent_toolkit._atk.wi import observation_record
 
 
 def _resolve_edit_message(args: argparse.Namespace) -> str | None:
@@ -481,6 +483,8 @@ def _duplicate_leading_h2(body: str, message: str) -> str | None:
         return None
     name = first.removeprefix("## ").strip()
     text = (_frontmatter.parse_frontmatter(body) or ({}, body))[1]
+    if _history.is_history(name):
+        return None
     existing = {heading.strip() for _token, heading in _headings.parse_h2_headings(text)}
     return name if name in existing else None
 
@@ -508,7 +512,6 @@ def cmd_append(
         verify_target_repo_content(path, normalized, normalized_target_repo)
 
     original = snapshot.decode("utf-8")
-    draft = message.encode("utf-8")
     entry_type = _wi_entries.entry_type_of(path, normalized)
     _add_validation.reject_appended_placeholders(normalized, message, entry_type=entry_type)
     _add_validation.reject_appendix_headings(message)
@@ -518,17 +521,28 @@ def cmd_append(
         _outcome.report_failure(
             f"追記を拒否した: 追記の見出し「## {duplicate}」は本文の既存の節と同じです: {path.name}",
             next_action=(
-                "既存の節への追加は`## 追記: <主題>`の見出しで追記するか、"
-                "その節を直した本文全体を`atk wi edit <ファイル名> --body-file <原稿>`で置き換える"
+                "経緯は`## 追記: <主題>`で追記し、仕様は"
+                "該当の節を直した本文全体を`atk wi edit <ファイル名> --body-file <原稿>`で置き換える"
             ),
         )
         sys.exit(1)
+    archived: list[str] = []
+    base = original
+    draft = message.encode("utf-8")
+    if entry_type == WI_TYPE_AWI:
+        current, archived = _history.split(message)
+        if observation_record.records(current):
+            base, previous = _history.split(original, reviewed=frozenset(), superseded=True)
+            archived = previous + archived
+        draft = current.encode("utf-8")
     if entry_type == WI_TYPE_UWI:
         updated, inserted = _uwi_body.append_progress(original, message)
         content, insertion = updated.encode("utf-8"), inserted.encode("utf-8")
+    elif archived and not draft.strip():
+        content, insertion = snapshot, b""
     elif is_agent_environment():
         try:
-            before_user_comment, saved_user_comment = _user_comment.split_before_user_comment(original)
+            before_user_comment, saved_user_comment = _user_comment.split_before_user_comment(base)
         except _user_comment.UserCommentError:
             _outcome.report_failure(
                 _user_comment.AGENT_USER_COMMENT_EDIT_ERROR,
@@ -543,13 +557,14 @@ def cmd_append(
         insertion = result_boundary + b"\n\n" + draft + (b"\n\n" if saved_user_comment else b"")
         content = before_user_comment.encode("utf-8") + insertion + saved_user_comment.encode("utf-8")
     else:
-        result_offset = _outside_fence_heading_offset(original, "## 処理結果")
+        result_offset = _outside_fence_heading_offset(base, "## 処理結果")
+        base_bytes = base.encode("utf-8")
         if result_offset is None:
             insertion = b"\n\n" + draft
-            content = snapshot + insertion
+            content = base_bytes + insertion
         else:
             insertion = draft + b"\n\n"
-            content = snapshot[:result_offset] + insertion + snapshot[result_offset:]
+            content = base_bytes[:result_offset] + insertion + base_bytes[result_offset:]
     finalized_content: dict[str, str] = {}
     try:
         append_entry_content(
@@ -561,6 +576,7 @@ def cmd_append(
             expected_content=snapshot,
             finalized_content=finalized_content,
             dry_run=dry_run,
+            history=archived,
         )
     except WebInputError as error:
         _outcome.report_failure(f"追記を拒否した: {error.reason}", next_action=error.next_action)
@@ -573,6 +589,8 @@ def cmd_append(
         sys.exit(1)
     if dry_run:
         print(f"追記原稿: {pathlib.Path(args.body_file).expanduser().resolve()}")
+        if archived:
+            print("history.mdに保存する経緯:", *archived, sep="\n")
         print(f"挿入される追記本文（{path.name}）:")
         sys.stdout.write(insertion.decode("utf-8"))
         print("\n追記本文の終わり")
@@ -581,6 +599,8 @@ def cmd_append(
         _print_append_review_notice(message, path.name, entry_type)
         return
     _outcome.report_success(f"追記を反映した: {path.name}")
+    if archived:
+        print(f"経緯を{len(archived)}件保存した。`atk wi show {path.name} --history`で確認する。")
     _add.read_saved_entry_details(
         path,
         expected_body=finalized_content["content"],

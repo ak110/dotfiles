@@ -70,7 +70,7 @@ class _ShowOutput:
             self.write(line)
         if getattr(args, "summary_only", False) or getattr(args, "section", None):
             return
-        if not any(filename == history_view.FILENAME for filename, _ in entries):
+        if not any(filename == attachments.HISTORY_NAME for filename, _ in entries):
             return
         history = history_view.read(private_notes, name)
         if not history:

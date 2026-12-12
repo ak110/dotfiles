@@ -310,6 +310,7 @@ def append_entry_content(
     expected_content: bytes | None = None,
     finalized_content: dict[str, str] | None = None,
     dry_run: bool = False,
+    history: list[str] | None = None,
 ) -> bool:
     if state not in WI_EDITABLE_STATES:
         raise WebInputError("追記可能状態はinbox、processingまたはholdです", next_action=_EDITABLE_STATE_NEXT_ACTION)
@@ -325,6 +326,7 @@ def append_entry_content(
         commit_message="chore: append wi item",
         finalized_content=finalized_content,
         dry_run=dry_run,
+        history=history,
     )
 
 
