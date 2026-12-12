@@ -4,10 +4,8 @@ import pathlib
 import re
 from collections.abc import Iterator
 
-from agent_toolkit._common import transcript
-from agent_toolkit._common.claude_turn import latest_human_turn_context
+from agent_toolkit._common.claude_turn import human_prompt_text
 from agent_toolkit._common.completion_exit import delivered_messages
-from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.session_conversation_rows import CORRECTION_CATEGORY, interpretation_categories
 lazy from agent_toolkit._common.markdown_headings import without_literal_blocks
 
@@ -16,23 +14,47 @@ _SOURCE_LOOKUP_BYTES = 16 * _TAIL_BYTES
 CLAUDE_ORIGIN = re.compile(r"(?<![\w-])claude:([0-9a-zA-Z_.-]+):([1-9][0-9]{0,8})(?![0-9])")
 
 
+def _reverse_lines(path: str) -> Iterator[bytes]:
+    with pathlib.Path(path).open("rb") as stream:
+        end = stream.seek(0, os.SEEK_END)
+        size = _TAIL_BYTES
+        partial = b""
+        first = True
+        while end:
+            start = max(0, end - size)
+            stream.seek(start)
+            chunk = stream.read(end - start)
+            if len(chunk) != end - start or (first and not chunk.endswith(b"\n")):
+                raise ValueError("会話の記録が途中で途切れています")
+            lines = (chunk + partial).split(b"\n")
+            if first:
+                lines.pop()
+                first = False
+            partial = lines[0]
+            yield from reversed(lines[1:])
+            end = start
+            size *= 2
+        if partial:
+            yield partial
+
+
 def latest_turn(path: str) -> tuple[str, list[dict], str | None] | None:
+    entries: list[dict] = []
     try:
-        offset = max(0, os.stat(path).st_size - _TAIL_BYTES)
-        raw = transcript.read_transcript_bytes(path, offset=offset)
-        if raw is None:
-            return None
-        if offset:
-            raw = raw.partition(b"\n")[2]
-        # pyfltr: allow-comment -- 不完全な末尾を含む時点では、直前の書き込みの結果を否定できない。
-        if not raw.endswith(b"\n"):
-            return None
-        lines = split_lines(raw.decode("utf-8"))
-        if any(not isinstance(json.loads(line), dict) for line in lines):
-            return None
-        return latest_human_turn_context(lines)
+        for line in _reverse_lines(path):
+            entry = json.loads(line.decode("utf-8"))
+            if not isinstance(entry, dict):
+                return None
+            if entry.get("isSidechain"):
+                continue
+            if (prompt := human_prompt_text(entry)) is not None:
+                value = entry.get("uuid")
+                entries.reverse()
+                return prompt, entries, value if isinstance(value, str) and value else None
+            entries.append(entry)
     except OSError, ValueError, RecursionError:
         return None
+    return None
 
 
 def unquoted_lines(text: str) -> Iterator[str]:
