@@ -16,8 +16,10 @@
 }
 
 #screen-usage .monitor-list-heading:has(+ .update-status:not([hidden]) button[aria-disabled="true"]) #usage-refresh {
-  display: none;
+  visibility: hidden;
 }
+
+#usage-loading { position: absolute; }
 
 .monitor-progress {
   inline-size: min(100%, 10rem);

@@ -286,7 +286,7 @@ def _started_at(engine: str, records: list[dict[str, typing.Any]]) -> str | None
     return None
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass
 class SessionsContext:
     hostname: str
     claude_home: pathlib.Path
@@ -308,6 +308,7 @@ class _LocalListCache:
 
 @dataclasses.dataclass(slots=True)
 class SessionsState:
+    record_changed: typing.Callable[[str], None] | None = None
     subscribers: set[asyncio.Queue[str]] = dataclasses.field(default_factory=set)
     lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
 

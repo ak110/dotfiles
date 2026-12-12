@@ -11,7 +11,7 @@ import pytest
 import quart
 
 from agent_toolkit._atk.serve import app as serve_app
-from agent_toolkit._atk.serve import config, remote_reads, settings_routes, state, usage_routes
+from agent_toolkit._atk.serve import config, remote_reads, retained, settings_routes, state, usage_routes
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._common import process_tree
@@ -60,6 +60,9 @@ async def _start_settings_read(app: quart.Quart, read: _SlowRead, monkeypatch: p
         return {"settings": {}}, settings_routes._ssh
 
     monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
+    store = retained.for_app(app)
+    store.sources = {"settings": store.sources["settings"]}
+    await app.startup()
     response = await app.test_client().get(f"/api/settings?host={_HOST}&selection=1")
     assert (await response.get_json())["settings_state"] == "pending"
 
@@ -71,12 +74,12 @@ async def _start_usage_read(app: quart.Quart, read: _SlowRead, monkeypatch: pyte
 
     monkeypatch.setattr(usage_routes, "_remote_usage", usage)
     monkeypatch.setattr(usage_routes, "_payg_remote_hosts", lambda: (_HOST,))
-    client = app.test_client()
-    # 要求は取得の終わりまで応答しないため、取得を始めたところで要求だけを打ち切る。  # pyfltr: allow-comment
-    request = asyncio.create_task(client.post("/api/usage/remote", json={"host": _HOST, "force": True}))
+    store = retained.for_app(app)
+    store.sources = {"usage": store.sources["usage"]}
+    await app.startup()
     await asyncio.wait_for(read.started.wait(), 5)
-    request.cancel()
-    await asyncio.gather(request, return_exceptions=True)
+    response = await app.test_client().post("/api/usage/remote", json={"host": _HOST, "force": False})
+    assert (await response.get_json())["pending"]
 
 
 _STARTS = {
@@ -94,7 +97,6 @@ async def test_shutdown_waits_for_remote_reads_started_apart_from_requests(
     monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (_HOST,))
     read = _SlowRead(asyncio.get_running_loop())
     app = _app(tmp_path)
-    await app.startup()
     try:
         await _STARTS[route](app, read, monkeypatch)
         await asyncio.wait_for(read.started.wait(), 5)
@@ -117,7 +119,6 @@ async def test_shutdown_gives_up_unfinished_remote_reads_at_the_limit(
     monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: (_HOST,))
     read = _SlowRead(asyncio.get_running_loop(), child=False)
     app = _app(tmp_path)
-    await app.startup()
     try:
         await _start_settings_read(app, read, monkeypatch)
         await asyncio.wait_for(read.started.wait(), 5)

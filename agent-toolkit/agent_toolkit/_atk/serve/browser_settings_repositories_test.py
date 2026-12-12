@@ -250,6 +250,7 @@ async def test_repository_separates_shared_and_per_host_attributes(
     remotes.repositories["alpha"] = {repo: {"edit": "deny", "path": "/srv/alpha-clone", "process_loop": False}}
     page = screen_harness.page
     await page.set_viewport_size({"width": 1280, "height": 900})
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/settings")
     expect = playwright.async_api.expect
     await page.get_by_role("navigation", name="設定の分類").get_by_text("リポジトリ", exact=True).click()
@@ -311,6 +312,7 @@ async def test_repository_corrects_local_path_while_a_legacy_reader_is_in_use(
     config_settings.save_config({"repositories": json.dumps({repo: registered})})
     page = screen_harness.page
     await page.set_viewport_size({"width": 1280, "height": 900})
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/settings")
     await page.get_by_role("navigation", name="設定の分類").get_by_text("リポジトリ", exact=True).click()
     item = page.locator(f'[data-repository="{repo}"]')
@@ -340,6 +342,7 @@ async def test_long_repository_url_is_shown_only_when_opened(
     config_screen.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/settings")
     categories = page.get_by_role("navigation", name="設定の分類")
     picker = categories.get_by_label("分類", exact=True)

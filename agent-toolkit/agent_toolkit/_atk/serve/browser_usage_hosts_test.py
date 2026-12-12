@@ -114,6 +114,7 @@ async def test_usage_sections_merge_hosts_by_account_and_name_failed_hosts(
     destination = os.environ.get("ATK_USAGE_SCREENSHOTS")
     for width in (1280, 375):
         await page.set_viewport_size({"width": width, "height": 3200 if destination else 900})
+        await screen_harness.prepare_values()
         await page.goto(screen_harness.base_url + "/usage")
         headings = page.locator("#usage-content .metric-section h3")
         await expect(headings).to_have_text(
@@ -207,6 +208,7 @@ async def test_usage_merge_drops_windows_missing_from_the_accounts_latest_comple
     )
     page = screen_harness.page
     expect = playwright.async_api.expect
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test・stheno）")
     await expect(section.get_by_role("progressbar", name="週 · Opusの使用率")).to_have_attribute("value", "12")
@@ -249,10 +251,12 @@ async def test_weekly_pace_guard_is_shown_only_while_it_stops_new_claude_work(
     expect = playwright.async_api.expect
     await page.set_viewport_size({"width": 1280, "height": 900})
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     await expect(section.get_by_role("progressbar", name="週 · 全体の使用率")).to_be_visible()
     await expect(section).not_to_contain_text("ペース保護")
     blocked = True
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     warning = section.locator("p.metric-warning")
     await expect(warning).to_contain_text(
@@ -306,6 +310,7 @@ async def test_account_setting_opened_before_toggle_stays_open_through_redraw(
     _serve_local_only(monkeypatch)
     page = screen_harness.page
     expect = playwright.async_api.expect
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     await _wait_usage_loaded(page)
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
@@ -330,6 +335,7 @@ async def test_account_settings_are_edited_in_the_account_section_and_saved_to_t
     _serve_local_only(monkeypatch)
     page = screen_harness.page
     expect = playwright.async_api.expect
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     await _wait_usage_loaded(page)
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
@@ -401,6 +407,7 @@ async def test_allocation_section_shows_each_engine_limit_policy_and_its_origin(
     _serve_local_only(monkeypatch)
     page = screen_harness.page
     expect = playwright.async_api.expect
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     await _wait_usage_loaded(page)
     allocation = page.locator("#usage-content .metric-section").filter(has_text="の期間配分")
@@ -413,6 +420,7 @@ async def test_allocation_section_shows_each_engine_limit_policy_and_its_origin(
     await expect(allocation.get_by_text("上限の方針 · 出所=初回方針", exact=True)).to_be_visible()
     await expect(allocation.get_by_text("出所=初回候補")).to_have_count(1)
     limit_policies.commit(usage_allocation.LimitPolicy(engine="codex", wait="always", reserve_percent=20))
+    await screen_harness.prepare_values()
     await page.reload()
     await _wait_usage_loaded(page)
     await expect(allocation).to_contain_text(
@@ -432,6 +440,7 @@ async def test_official_links_share_the_refresh_row_and_refresh_stays_at_the_rig
     _serve_local_only(monkeypatch)
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     links = page.get_by_role("navigation", name="公式の利用状況").get_by_role("link")
     await playwright.async_api.expect(links).to_have_count(2)
@@ -464,6 +473,7 @@ async def test_account_settings_rows_match_the_settings_screen_rows(
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.set_viewport_size({"width": width, "height": 1400})
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/settings")
     await page.locator("#settings-search").fill("claude_code_mode")
     mode = page.locator('#settings-content details.settings-row[data-setting="claude_code_mode"]')
@@ -472,6 +482,7 @@ async def test_account_settings_rows_match_the_settings_screen_rows(
     settings_offset = await mode.evaluate(_LEFT_OFFSET)
     await _shot(page, f"settings-code-mode-open-{width}")
 
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
     guard = await _open_account_setting(section, "claude_subscription_permitted")
@@ -503,6 +514,7 @@ async def test_account_setting_status_belongs_to_its_own_setting(
     _serve_local_only(monkeypatch)
     page = screen_harness.page
     expect = playwright.async_api.expect
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     await _wait_usage_loaded(page)
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
@@ -530,6 +542,7 @@ async def test_account_settings_fit_narrow_screens(
     _serve_local_only(monkeypatch)
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     await _wait_usage_loaded(page)
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
@@ -554,6 +567,7 @@ async def test_account_settings_explain_why_they_are_missing_without_an_account_
     _serve_local_only(monkeypatch)
     page = screen_harness.page
     expect = playwright.async_api.expect
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
     await expect(section.locator(".account-settings")).to_have_count(0)
@@ -574,6 +588,7 @@ async def test_unmoved_host_values_are_shown_while_the_account_is_unknown(
     _serve_local_only(monkeypatch)
     page = screen_harness.page
     expect = playwright.async_api.expect
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
     await expect(section).to_contain_text("設定は既定値で動きます。")
@@ -598,6 +613,7 @@ async def test_used_percent_is_shown_as_a_rounded_integer(
     )
     _serve_local_only(monkeypatch)
     page = screen_harness.page
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test）")
     await playwright.async_api.expect(section.locator(".metric-percent").first).to_have_text("使用率 57%")
@@ -625,6 +641,7 @@ async def test_codex_account_settings_show_the_last_start_decision_without_a_spe
         pass
     _serve_local_only(monkeypatch)
     page = screen_harness.page
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     await _wait_usage_loaded(page)
     codex = page.locator("#usage-content .metric-section").filter(has_text="Codex（browser-test")
@@ -641,6 +658,7 @@ async def test_usage_sections_explain_that_nothing_is_observed_yet(
     _serve_local_only(monkeypatch)
     page = screen_harness.page
     expect = playwright.async_api.expect
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     sections = page.locator("#usage-content .metric-section").filter(has_not_text="の期間配分")
     section = sections.filter(has_text="Claude")
@@ -657,6 +675,7 @@ async def test_account_setting_selects_show_every_option_without_clipping(
     _serve_local_only(monkeypatch)
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     await _wait_usage_loaded(page)
     for name in ("Claude（browser-test）", "Codex（browser-test"):
@@ -718,6 +737,7 @@ async def test_value_less_five_hour_event_does_not_hide_the_usage_of_the_same_wi
     page = screen_harness.page
     expect = playwright.async_api.expect
     await page.set_viewport_size({"width": 1280, "height": 900})
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test")
     row = section.locator("article.metric-row").filter(has=page.get_by_role("heading", name="5時間"))
@@ -769,6 +789,7 @@ async def test_host_merge_shows_the_most_recently_read_usage_of_the_same_window(
     monkeypatch.setattr(settings_routes, "_remote_snapshot", remote_snapshot)
     page = screen_harness.page
     expect = playwright.async_api.expect
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     section = page.locator("#usage-content .metric-section").filter(has_text="Claude（browser-test・host-0")
     row = section.locator("article.metric-row").filter(has=page.get_by_role("heading", name="5時間"))

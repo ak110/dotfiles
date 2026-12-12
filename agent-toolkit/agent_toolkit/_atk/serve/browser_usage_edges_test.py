@@ -54,6 +54,7 @@ async def test_claude_report_and_sdk_windows_render_once(
             }
         )
     page = screen_harness.page
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
     rows = page.locator("#usage-content article.metric-row")
@@ -90,6 +91,7 @@ async def test_antigravity_distinguishes_missing_from_expired_usage(
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {"refresh_failures": []})
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
     card = page.get_by_role("region", name="Antigravity")
@@ -106,7 +108,7 @@ async def test_antigravity_distinguishes_missing_from_expired_usage(
         row = rows.filter(has=page.get_by_role("heading", name=title, exact=True))
         await expect(row.get_by_role("progressbar")).to_have_count(0)
         await expect(row).not_to_contain_text("使用率")
-    async with page.expect_response("**/api/usage/antigravity"):
+    async with page.expect_response("**/api/usage/refresh"):
         await page.get_by_role("button", name="再取得").evaluate("node => node.click()")
     await expect(page.locator("#usage-antigravity-loading")).to_be_hidden()
 
@@ -130,6 +132,7 @@ async def test_antigravity_shows_forecast_and_reached_like_other_engines(
     monkeypatch.setattr(usage_refresh, "refresh_for_display", lambda **_kwargs: {"refresh_failures": []})
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
     card = page.get_by_role("region", name="Antigravity")
@@ -180,6 +183,7 @@ async def test_missing_usage_still_reports_only_a_current_rejection(screen_harne
 
     await page.route("**/api/usage", observation)
     await page.route("**/api/usage/refresh", observation)
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     rows = page.locator('.metric-row:has(h5[id^="usage-claude-quota"])')
     expect = playwright.async_api.expect
@@ -225,6 +229,7 @@ async def test_reset_inventory_distinguishes_zero_and_missing(
 
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
     page = screen_harness.page
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
     inventory = page.locator("dl > div").filter(has=page.get_by_text("在庫", exact=True))
@@ -274,6 +279,7 @@ async def test_model_quota_displays_names_and_claude_states_after_refresh(
     )
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
     page = screen_harness.page
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
     rows = page.locator("#usage-content article.metric-row")
@@ -322,6 +328,7 @@ async def test_failed_refresh_displays_newer_independent_observation(
     observe(20, now - 7200)
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
     page = screen_harness.page
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
     status = page.locator("#update-status")
@@ -405,6 +412,7 @@ async def test_claude_team_and_max_reports_display_all_observed_windows(
     usage_refresh.record_claude_report({"rate_limits": {"limits": limits}}, contract=contract)
     monkeypatch.setattr(usage_refresh, "refresh", lambda **_kwargs: [])
     page = screen_harness.page
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     expect = playwright.async_api.expect
     cards = page.locator("#usage-content article.metric-row")
@@ -433,6 +441,7 @@ async def test_refresh_keeps_keyboard_focus_while_and_after_refreshing(
         await route.continue_()
 
     await page.route("**/api/usage/refresh", held)
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     refresh = page.locator("#usage-refresh")
     await expect(refresh).to_have_attribute("aria-busy", "false")

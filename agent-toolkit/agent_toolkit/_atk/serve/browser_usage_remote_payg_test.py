@@ -60,35 +60,26 @@ async def test_weekly_payg_remote_observation_states(
     period = payg_budget.week_start_jst().isoformat()
     fetched_at = datetime.datetime.now(datetime.UTC).isoformat()
 
-    async def remote_settings(route: playwright.async_api.Route) -> None:
-        if "retry=1" not in route.request.url:
-            await route.continue_()
-            return
-        host = delayed_host if f"host={delayed_host}" in route.request.url else ready_host
+    async def remote_settings(host: str):
         contacted.append(host)
         if host == delayed_host and not recover:
             await release.wait()
-            await route.fulfill(status=503, json={"error": "接続できません"})
-            return
+            raise ValueError("接続できません")
         if host == ready_host and fail_ready:
             await release_ready.wait()
-            await route.fulfill(status=503, json={"error": "接続できません"})
-            return
+            raise ValueError("接続できません")
         spent = 0 if host == ready_host else 2.25
         budgets = {"claude": {"week_start": period, "used_usd": spent, "budget_usd": 40, "remaining_usd": 40 - spent}}
         if not fail_ready:
             budgets["codex"] = {"week_start": period, "used_usd": 3.5, "unlimited": True}
-        await route.fulfill(
-            json={
-                "settings_state": "ready",
-                "fetched_at": fetched_at,
-                "payg_budget": budgets,
-            }
-        )
+        return {"settings": {}, "fetched_at": fetched_at, "payg_budget": budgets}
 
+    store = screen_harness.observations
+    store.register("settings", remote_settings, 60, lambda: (ready_host, delayed_host))
+    await store.configure()
+    store.request("budget")
     root = screen_harness.base_url
     await page.set_viewport_size({"width": width, "height": 900})
-    await page.route("**/api/settings?host=*", remote_settings)
     try:
         await page.goto(root + "/")
         # 利用枠を開く前から、登録済みの端末の値を裏で取得する。  # pyfltr: allow-comment
@@ -160,20 +151,16 @@ async def test_remote_payg_explains_expired_week_while_idle_and_loading(
     fetches = 0
     old_budget = {"week_start": "2020-01-06T00:00:00+09:00", "budget_usd": 10, "used_usd": 0}
 
-    async def expired_settings(route: playwright.async_api.Route) -> None:
+    async def expired_settings(_host: str):
         nonlocal fetches
         fetches += 1
         if fetches > 1:
             await release.wait()
-        await route.fulfill(
-            json={
-                "settings_state": "ready",
-                "fetched_at": "2020-01-07T00:00:00+09:00",
-                "payg_budget": {"claude": old_budget, "codex": old_budget},
-            }
-        )
+        return {"fetched_at": "2020-01-07T00:00:00+09:00", "payg_budget": {"claude": old_budget, "codex": old_budget}}
 
-    await page.route("**/api/settings?host=remote-expired**", expired_settings)
+    screen_harness.observations.register("settings", expired_settings, 60, lambda: (host,))
+    monkeypatch.setattr(usage_routes, "_remote_usage", lambda _host: {"usage": {"windows": []}})
+    await screen_harness.prepare_values()
     try:
         await page.goto(screen_harness.base_url + "/usage")
         status = _status(page, host)
@@ -181,7 +168,10 @@ async def test_remote_payg_explains_expired_week_while_idle_and_loading(
         await expect(_status(page, host, "codex")).to_have_text(f"{host}の今週の値がありません。")
         assert fetches == 1
         await page.locator("#usage-refresh").click()
-        await expect(status).to_have_text(f"{host}の従量課金を取得中")
+        async with asyncio.timeout(3):
+            while fetches < 2:
+                await asyncio.sleep(0.01)
+        await expect(status).to_have_text(f"{host}の今週の値がありません。")
         await expect(_rows(page, host)).to_have_count(0)
         release.set()
         await expect(status).to_have_text(f"{host}の今週の値がありません。")
@@ -231,12 +221,13 @@ async def test_weekly_payg_rereads_host_list_after_failure(
     await expect(middle).to_contain_text(re.compile(r"USD\s+5\.00"))
     await expect(old).to_have_count(0)
     fail = True
-    async with page.expect_response("**/api/usage/payg-hosts"), page.expect_response("**/api/settings?host=remote-mid*"):
+    async with page.expect_response("**/api/usage"):
         await page.clock.fast_forward(300_000)
     await expect(notice).to_be_empty()
     await expect(middle).to_contain_text(re.compile(r"USD\s+5\.00"))
     fail = False
     config_screen.update_settings({"action": "set", "key": "remote_hosts", "value": '["remote-new", "remote-legacy"]'})
+    await screen_harness.observations.configure()
     await page.clock.fast_forward(300_000)
     await expect(_row(page, "claude", "remote-new")).to_contain_text(re.compile(r"USD\s+5\.00"))
     await expect(_status(page, "remote-legacy")).to_contain_text("SSH先のatkを更新してください。")
@@ -273,6 +264,7 @@ async def test_weekly_payg_remote_save_readback_failure_keeps_previous_value(
     monkeypatch.setattr(settings_routes, "_remote_update", update)
     page = screen_harness.page
     expect = playwright.async_api.expect
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     card = _row(page, "claude", host)
     await expect(card).to_contain_text(re.compile(r"USD\s+40\.00"))
@@ -320,6 +312,7 @@ async def test_weekly_payg_rows_of_the_same_account_are_summed(
     monkeypatch.setattr(settings_routes, "_remote_snapshot", snapshot)
     # pyfltr: allow-comment 予算判定が相手の値を取得して保存した後に、相手が到達不能になる順序を再現する。
     assert not config.payg_budget_status("claude").allowed
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     claude = page.locator('[data-payg-engine="claude"]')
     team = claude.locator('.payg-host-row[data-payg-account="team"]')
@@ -391,11 +384,16 @@ async def test_weekly_payg_same_account_marks_peer_as_loading_until_fetched(
     expect = playwright.async_api.expect
     release = asyncio.Event()
 
-    async def delayed(route: playwright.async_api.Route) -> None:
-        await release.wait()
-        await route.continue_()
+    store = screen_harness.observations
+    original, interval, hosts = store.sources["settings"]
 
-    await page.route("**/api/settings?host=peer-a*", delayed)
+    async def delayed(host: str):
+        await release.wait()
+        return await original(host)
+
+    store.register("settings", delayed, interval, hosts)
+    await store.configure()
+    store.request("budget")
     try:
         await page.goto(screen_harness.base_url + "/usage")
         team = page.locator('[data-payg-engine="claude"] .payg-host-row[data-payg-account="team"]')
@@ -420,13 +418,16 @@ async def test_weekly_payg_same_account_stored_value_before_host_list_is_not_unc
     expect = playwright.async_api.expect
     release = asyncio.Event()
 
-    async def delayed(route: playwright.async_api.Route) -> None:
-        await release.wait()
-        await route.continue_()
+    await screen_harness.prepare_values()
 
-    # pyfltr: allow-comment 端末一覧（スナップショットと専用の応答）を遅らせ、保存済みの値を先に届ける。
+    async def delayed(route: playwright.async_api.Route) -> None:
+        response = await route.fetch()
+        snapshot = await response.json()
+        snapshot["payg_remote_hosts"] = []
+        snapshot["remote_budgets"] = {}
+        await route.fulfill(json=snapshot)
+
     await page.route("**/api/usage", delayed)
-    await page.route("**/api/usage/payg-hosts", delayed)
     try:
         await page.goto(screen_harness.base_url + "/usage")
         team = page.locator('[data-payg-engine="claude"] .payg-host-row[data-payg-account="team"]')
@@ -450,11 +451,12 @@ async def test_weekly_payg_same_account_failure_without_value_is_not_loading(
     fetched_at = datetime.datetime.now(datetime.UTC).isoformat()
 
     # pyfltr: allow-comment アカウントだけを返し使用額を欠く応答で、同じアカウントと判別した後の失敗にする。
-    async def without_spend(route: playwright.async_api.Route) -> None:
+    async def without_spend(_host: str):
         budget = {"week_start": period, "budget_usd": 20, "account": "team"}
-        await route.fulfill(json={"settings_state": "ready", "fetched_at": fetched_at, "payg_budget": {"claude": budget}})
+        return {"fetched_at": fetched_at, "payg_budget": {"claude": budget}}
 
-    await page.route("**/api/settings?host=peer-a*", without_spend)
+    screen_harness.observations.register("settings", without_spend, 60, lambda: ("peer-a",))
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     team = page.locator('[data-payg-engine="claude"] .payg-host-row[data-payg-account="team"]')
     await expect(_status(page, "peer-a")).to_contain_text("取得できません", timeout=10_000)
@@ -479,6 +481,7 @@ async def test_weekly_payg_peer_answering_another_account_is_not_merged_by_store
         return {"settings": {}, "payg_budget": {"claude": budget}}, None
 
     monkeypatch.setattr(settings_routes, "_remote_snapshot", unassigned)
+    await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
     claude = page.locator('[data-payg-engine="claude"]')
     peer = _row(page, "claude", "peer-a")

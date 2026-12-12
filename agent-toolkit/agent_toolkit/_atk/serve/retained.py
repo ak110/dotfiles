@@ -1,0 +1,172 @@
+"""画面に依存せず値を更新する。接続の寿命は既存のセッションと計画の監視処理が持つ。  pyfltr: allow-comment"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import dataclasses
+import json
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+import quart
+
+from agent_toolkit._atk.serve.sessions_models import BACKOFF_INITIAL_SEC, BACKOFF_MAX_SEC
+
+Reader = Callable[[str], Awaitable[dict[str, Any]]]
+
+
+@dataclasses.dataclass
+class Sample:
+    value: dict[str, Any] | None = None
+    error: Exception | None = None
+    wake: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
+    task: asyncio.Task[None] | None = None
+    revision: int = 0
+    failures: int = 0
+
+
+class Observations:
+    """更新中も前回値を返す。設定変更で対象から外れた仕事の結果は新しい登録に反映しない。  pyfltr: allow-comment"""
+
+    def __init__(self, app: quart.Quart) -> None:
+        self.app = app
+        self.sources: dict[str, tuple[Reader, float | None, Callable[[], tuple[str, ...]]]] = {}
+        self.samples: dict[tuple[str, str], Sample] = {}
+        self.started = False
+        app.before_serving(self.start)
+        app.after_serving(self.stop)
+
+    def register(
+        self, kind: str, read: Reader, interval: float | None, hosts: Callable[[], tuple[str, ...]] = lambda: ("",)
+    ) -> None:
+        self.sources[kind] = read, interval, hosts
+
+    async def start(self) -> None:
+        self.started = True
+        await self.configure()
+
+    async def stop(self) -> None:
+        self.started = False
+        await self._remove(set(self.samples))
+
+    async def _remove(self, keys: set[tuple[str, str]]) -> None:
+        tasks = []
+        for key in keys:
+            if (task := self.samples.pop(key).task) is not None:
+                task.cancel()
+                tasks.append(task)
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def configure(self) -> None:
+        if not self.started:
+            return
+        keys = {(kind, host) for kind, (_, _, hosts) in self.sources.items() for host in hosts()}
+        await self._remove(self.samples.keys() - keys)
+        if not self.started:
+            return
+        for kind, host in sorted(keys - self.samples.keys()):
+            sample = self.samples[kind, host] = Sample()
+            sample.task = asyncio.create_task(self._observe(kind, host, sample))
+
+    async def replace_hosts(self, hosts: tuple[str, ...]) -> None:
+        from agent_toolkit._atk.serve import plans, sessions  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+
+        records = self.app.config.get("SESSIONS_CONTEXT")
+        documents = self.app.config.get("PLANS_CONTEXT")
+        if records and documents and records.remote_hosts != hosts:
+            if records.hostname in hosts:
+                raise ValueError("自ホストは遠隔の接続先に指定できません")
+            removed = set(records.remote_hosts) - set(hosts)
+            closing = []
+            for tasks in (records.state.tasks, documents.state.remote_tasks):
+                for task in tuple(tasks):
+                    if task.get_name() in removed:
+                        task.cancel()
+                        tasks.remove(task)
+                        closing.append(task)
+            await asyncio.gather(*closing, return_exceptions=True)
+            for host in removed:
+                records.state.clients.pop(host, None)
+                documents.state.remote_watchers.pop(host, None)
+                records.state.host_status.pop(host, None)
+                documents.state.host_status.pop(host, None)
+                documents.state.remote_files.pop(host, None)
+                documents.state.root_info.pop(host, None)
+                documents.state.root_status.pop(host, None)
+                documents.state.host_info.pop(host, None)
+            records.remote_hosts = hosts
+            documents.remote_hosts[:] = hosts
+            documents.allowed_remote_hosts.clear()
+            documents.allowed_remote_hosts.update(hosts)
+            if self.started and not records.state.stop_requested.is_set():
+                sessions.start_remote_clients(records)
+                plans.start_remote_watchers(documents)
+        await self.configure()
+        self.request("loop-host")
+        await self.publish("hosts", "")
+
+    def get(self, kind: str, host: str = "") -> Sample:
+        return self.samples.get((kind, host)) or Sample()
+
+    def request(self, kind: str, host: str | None = None, *, invalidate: bool = False) -> None:
+        for (source, name), sample in self.samples.items():
+            if source == kind and (host is None or host == name):
+                if invalidate:
+                    sample.revision += 1
+                    sample.value = None
+                sample.wake.set()
+
+    async def reset_supervisor(self) -> None:
+        await self._remove({key for key in self.samples if key[0] in {"loop-status", "loop-reports", "loop-log"}})
+        await self.configure()
+
+    async def _observe(self, kind: str, host: str, sample: Sample) -> None:
+        backoff = BACKOFF_INITIAL_SEC
+        while True:
+            sample.wake.clear()
+            await self.refresh(kind, host, sample)
+            if sample.error is None:
+                delay = self.sources[kind][1]
+                backoff = BACKOFF_INITIAL_SEC
+            else:
+                delay = backoff
+                backoff = min(BACKOFF_MAX_SEC, backoff * 2)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(sample.wake.wait(), delay)
+
+    async def refresh(self, kind: str, host: str, sample: Sample) -> None:
+        read = self.sources[kind][0]
+        revision = sample.revision
+        previous = sample.value, str(sample.error)
+        try:
+            value = await read(host)
+        except Exception as error:  # noqa: BLE001  # 1台の失敗で他の値の観測を止めない
+            if revision != sample.revision:
+                return
+            sample.error = error
+            sample.failures += 1
+        else:
+            if revision != sample.revision:
+                return
+            sample.value = value
+            sample.error = None
+            sample.failures = 0
+        if kind in {"local-usage", "antigravity"} or sample.failures == 3 or previous != (sample.value, str(sample.error)):
+            await self.publish(kind, host)
+
+    async def publish(self, kind: str, host: str) -> None:
+        context = self.app.config.get("SESSIONS_CONTEXT")
+        if context is None:
+            return
+        message = json.dumps({"type": "observation", "kind": kind, "host": host})
+        async with context.state.lock:
+            for queue in context.state.subscribers:
+                if not queue.full():
+                    queue.put_nowait(message)
+
+
+def for_app(app: quart.Quart) -> Observations:
+    if "observations" not in app.extensions:
+        app.extensions["observations"] = Observations(app)
+    return app.extensions["observations"]

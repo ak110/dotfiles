@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import datetime
 import io
 import logging
@@ -13,7 +12,7 @@ import subprocess
 import threading
 import time
 from collections import Counter
-from collections.abc import AsyncGenerator, Callable, Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 # SSH先のヘルパーは集計だけを使い、quartを持たない。  pyfltr: allow-comment
@@ -29,6 +28,7 @@ from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE
 from agent_toolkit._common import claude_quota_guard, codex_reserve, status_reader, unavailable_candidates
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as git
+lazy from agent_toolkit._atk.serve import loop_observations
 lazy from agent_toolkit._atk.serve.sessions_models import SessionsContext
 lazy from agent_toolkit._atk.serve.shell_routes import json_no_store
 
@@ -440,46 +440,47 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
 
     serveのホストで動いていなければremote_hostsの動くホストで集計し、`host`にそのホストを添える。  pyfltr: allow-comment
     """
-    local = Samples(lambda now, previous: collect(operations, runner.root(), now, previous))
-    remote: dict[str, Samples] = {}
+    store = loop_observations.register(app, context, runner.root)
+    local = Samples(lambda now, _previous: throughput(operations, now))
 
-    def samples(host: str | None, loop: asyncio.AbstractEventLoop) -> Samples:
-        if host is None:
-            return local
-        if host not in remote:
-
-            def sample(now: float, previous: int | None) -> dict[str, Any]:
-                request = process_loop_remote.read(context, host, process_loop_remote.STATUS, {"at": now, "previous": previous})
-                return asyncio.run_coroutine_threadsafe(request, loop).result()["status"]
-
-            remote[host] = Samples(sample)
-        return remote[host]
-
-    async def current(now: float) -> dict[str, Any]:
+    async def sample(_host: str) -> dict[str, Any]:
+        host = loop_observations.active(store)
+        now = clock()
+        if host:
+            at = int(now) // INTERVAL * INTERVAL
+            remote = await process_loop_remote.read(context, host, process_loop_remote.STATUS, {"at": at, "previous": None})
+            row = remote["status"]
+            actions = row.get("actions", {})
+            recent = row.get("windows", [{}])[0]
+            return {
+                "host": host,
+                "at": row["at"],
+                "lanes": row.get("lanes"),
+                "windows": [{"adopted_regular": recent.get("adopted_regular")}],
+                "actions": {key: actions.get(key) for key in ("スーパーバイザーの停止", "オーケストレーターの停止")},
+            }
+        counts = await asyncio.to_thread(local.get, now)
+        state = await asyncio.to_thread(state_file.read, runner.root())
         running = await asyncio.to_thread(state_file.is_running, runner.root())
-        host = await process_loop_remote.supervisor_host(context, running)
-        row = await asyncio.to_thread(samples(host, asyncio.get_running_loop()).get, now)
-        return {**row, "host": host}
+        lanes = await asyncio.to_thread(loop_judgment.lanes)
+        return {
+            "host": None,
+            "at": int(now) // INTERVAL * INTERVAL,
+            "lanes": len(lanes) if lanes is not None else None,
+            "windows": [{"adopted_regular": counts["windows"][0]["adopted_regular"]}],
+            "actions": {
+                "スーパーバイザーの停止": not running,
+                "オーケストレーターの停止": await asyncio.to_thread(_orchestrator_stopped, state, running),
+            },
+        }
+
+    store.register("loop-status", sample, 10)
 
     @app.get("/api/process-loop/status")
     async def process_loop_status() -> quart.Response:
-        return json_no_store(await current(clock()))
-
-    async def sample_boundaries() -> None:
-        while True:
-            now = clock()
-            try:
-                await current(now)
-            except Exception as error:  # noqa: BLE001
-                logger.warning("process-loopの境界の集計に失敗: %s", error)
-            await asyncio.sleep(max(0, (int(now) // INTERVAL + 1) * INTERVAL - clock()))
-
-    @app.while_serving
-    async def sample_while_serving() -> AsyncGenerator[None]:
-        task = asyncio.create_task(sample_boundaries())
-        try:
-            yield
-        finally:
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
+        entry = store.get("loop-status")
+        if entry.value is None:
+            response = json_no_store({"error": "稼働状況を取得中です"})
+            response.status_code = 503
+            return response
+        return json_no_store({**entry.value, "stale": entry.error is not None or store.get("loop-host").error is not None})

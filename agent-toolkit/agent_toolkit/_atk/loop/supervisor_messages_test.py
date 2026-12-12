@@ -440,3 +440,31 @@ def test_improvements_in_a_notice_collected_with_the_end_are_counted_with_the_re
         }
     )
     assert expected in _deliver(supervisor, ops, NOW + 5)
+
+
+def test_directive_recovers_after_read_error(
+    tmp_path: pathlib.Path, ops: FakeOps, monkeypatch: pytest.MonkeyPatch, started
+) -> None:
+    supervisor, first = started()
+    directory = tmp_path / "supervisor"
+    ident = judgment_module.add_directive(directory, first, "公開は検収後")
+    path = directory / "judgment.json"
+    original = path.read_bytes()
+    read = pathlib.Path.read_text
+    failed = False
+
+    def transient(file: pathlib.Path, *args, **kwargs) -> str:
+        nonlocal failed
+        if file == path and not failed:
+            failed = True
+            raise OSError("一時的な読み取りエラー")
+        return read(file, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "read_text", transient)
+    with pytest.raises(ValueError, match="読み取れない"):
+        judgment_module.add_directive(directory, first, "原本を置き換えない")
+    assert path.read_bytes() == original
+    ops.status[first] = "failed"
+    supervisor.step(NOW + 700, "gen-2")
+    assert supervisor.state.orchestrator not in (None, first)
+    assert f"[{ident}]" in ops.contracts[-1] and "公開は検収後" in ops.contracts[-1]

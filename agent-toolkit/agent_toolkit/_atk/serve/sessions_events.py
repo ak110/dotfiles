@@ -71,6 +71,8 @@ async def _relay_remote_notification(state: SessionsState, host: str, event: dic
         await deliver_refresh(state)
         return
     if kind == session_watch.RECORD_TYPE:
+        if state.record_changed is not None:
+            state.record_changed(host)
         engine = event.get("engine")
         path = event.get("path")
         if isinstance(engine, str) and isinstance(path, str):

@@ -651,3 +651,22 @@ def test_long_periodic_jobs_use_separate_deadlines(tmp_path: pathlib.Path, ops: 
         supervisor.step(now, "gen-1")
         assert _periodic_keys(ops.sent[-1][1]) == expected
         periodic.record(tmp_path / "supervisor", orchestrator, expected, at=now)
+
+
+@pytest.mark.parametrize("key", periodic.KEYS)
+def test_unfinished_job_is_delivered_again(tmp_path: pathlib.Path, ops: FakeOps, key: str) -> None:
+    """照会できなかった仕事だけを未完にし、次の通知で同じ操作を再開できることを確かめる。  pyfltr: allow-comment"""
+    supervisor, session = _started(tmp_path, ops)
+    directory = tmp_path / "supervisor"
+    interval = next(job.interval for job in periodic.JOBS if job.key == key)
+    due = NOW + interval
+    supervisor.step(due, "gen-1")
+    assert key in _periodic_keys(ops.sent[-1][1])
+    retry = due + interval
+    periodic.record(directory, session, [other for other in periodic.KEYS if other != key], at=retry - 60)
+    supervisor.step(retry, "gen-1")
+    assert len(ops.sent) == 2 and _periodic_keys(ops.sent[-1][1]) == [key]
+    assert NOTICES[key][1] in ops.sent[-1][1]
+    periodic.record(directory, session, [key], at=retry)
+    supervisor.step(retry + 1, "gen-1")
+    assert len(ops.sent) == 2 and periodic.read(directory)[key] == retry

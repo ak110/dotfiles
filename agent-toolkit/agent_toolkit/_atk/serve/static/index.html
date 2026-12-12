@@ -416,7 +416,7 @@
       <div class="process-loop-status-tools">
       <button id="process-loop-overview-button" class="button-secondary" type="button" aria-pressed="true">概要</button>
       <button id="process-loop-log-button" class="button-secondary" type="button" aria-pressed="false">ログ</button>
-      <span id="process-loop-status-at" class="secondary-text"></span>
+      <span id="process-loop-status-at" hidden class="secondary-text"></span>
       <details id="process-loop-intervene">
         <summary>介入</summary>
         <form id="process-loop-intervene-form" class="process-loop-overlay" novalidate>
@@ -432,18 +432,6 @@
             <div class="form-actions"><button id="process-loop-tell-submit" class="button-secondary" type="submit">伝言を送る</button><button id="process-loop-intervene-submit" class="button-primary" type="submit" hidden>起動</button></div>
           </div>
         </form>
-      </details>
-      <details id="process-loop-status-details">
-        <summary>内訳</summary>
-        <div id="process-loop-status-values" class="process-loop-overlay">
-          <details open><summary>期間別実績</summary>
-            <table><thead><tr><th scope="col">指標</th><th scope="col">直近30分</th><th scope="col">直近3時間</th></tr></thead>
-              <tbody id="process-loop-windows"></tbody>
-            </table>
-          </details>
-          <details><summary>レーンとマージ用AWI</summary><dl id="process-loop-lanes"></dl></details>
-          <details><summary>診断</summary><dl id="process-loop-diagnostics"></dl></details>
-        </div>
       </details>
       </div>
       <dl id="process-loop-status-summary"><div><dt>集計</dt><dd>取得中…</dd></div></dl>
