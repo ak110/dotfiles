@@ -110,6 +110,8 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 
 ## レーンの進め方
 
+- 運用全体の処理量の目標は個々のAWIの完成条件にせず、本書「処理量の目標と未達時の処置」で照合する。
+  レーンで自然な出来事の観測を待たせず、採否に必要な観測と採用後の効果の確認を`agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」で分ける。
 - レーンは`atk lane create --repo <リポジトリの絶対パス> --base-branch <統合先branch> --lane lane-<先頭WIのID> --wi <WI>`で作り、担当を`agents start`で起動する。
   統合先worktreeを使うときは、`--repo`と`--base-branch`の代わりに`--integration-worktree <統合先worktreeの絶対パス>`を渡す。
   既存のレーンへは今の割当も`--wi`に並べて足し、次の統合では、足したWIを統合入力の`wis`へ`commands: []`で並べ、処置するまで`processed_wis`へ入れない（`atk lane integrate`が入力に求める形）。
