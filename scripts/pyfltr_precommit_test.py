@@ -873,18 +873,17 @@ def test_child_environments_drop_a_distribution_pythonpath(
     assert environment["PYTHONPATH"] == os.pathsep.join([str(tmp_path / "other"), str(inside)])
 
 
-def test_repository_always_targets_include_the_result_kind_check_and_only_invariants_otherwise() -> None:
-    """atkの全リーフと結果区分の照合は、試験ファイルを変えない入口の追加でも統合前に実行される。  pyfltr: allow-comment
-
-    `pyfltr_precommit`の選定（`git ls-files`）とpyfltrの常時対象の追加（パスの照合）の両方が同じ1ファイルを選び、
-    他の未変更の試験は横断の不変条件の試験だけにとどめる。
-    """
+def test_repository_always_targets_include_invariants_result_kinds_and_hook_budgets() -> None:
+    """入口やhookの実装だけが変わっても、結果区分と読込・出力の上限を統合前に検査する。  pyfltr: allow-comment"""
     root = pathlib.Path(__file__).resolve().parent.parent
     patterns = load_config(config_dir=root).values["pytest-always-targets"]
-    help_check = root / "agent-toolkit" / "agent_toolkit" / "atk_help_test.py"
+    toolkit = root / "agent-toolkit" / "agent_toolkit"
     selected = [pathlib.Path(path) for path in pyfltr_precommit._always_tests(root, patterns)]
-    assert help_check in selected
-    assert all(path == help_check or path.name.endswith("_invariant_test.py") for path in selected)
+    assert {path for path in selected if not path.name.endswith("_invariant_test.py")} == {
+        toolkit / "atk_help_test.py",
+        toolkit / "hook_budget_test.py",
+        toolkit / "_hooks" / "output_budget_test.py",
+    }
     tracked = [root / name for name in run_git(root, "ls-files", "*_test.py").stdout.split()]
     matched = filter_by_globs([path.relative_to(root) for path in tracked], patterns)
     assert sorted(root / path for path in matched) == sorted(selected)

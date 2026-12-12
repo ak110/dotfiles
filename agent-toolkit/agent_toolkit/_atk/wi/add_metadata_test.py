@@ -243,6 +243,12 @@ def test_flat_add_operation_rejects_input_queue_schedule(
     assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 
 
+def test_cli_add_accepts_matching_default_awi_type(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _invoke_add_body_file(monkeypatch, tmp_path, "---\ntype: awi\n---\n\n# 確認\n\n本文")
+    [saved] = (tmp_path / "private-notes").glob("*/*/*.md")
+    assert saved.read_text(encoding="utf-8").splitlines().count("type: awi") == 1
+
+
 @pytest.mark.parametrize(
     ("reserved_key", "reserved_value"),
     [
@@ -273,6 +279,8 @@ def test_flat_add_operation_rejects_reserved_metadata_atomically(
     notes = tmp_path / "private-notes"
     (notes / "2024" / "01").mkdir(parents=True)
     disable_git_sync(monkeypatch)
+    if reserved_key == "type" and entry_type == "awi":
+        reserved_value = "uwi"
     message = (
         f"---\ntarget_repo: github.com/example/repo\n{reserved_key}: {reserved_value}\nalert_keys: github-run:1\n---\n\n本文\n"
     )
@@ -288,6 +296,8 @@ def test_flat_add_operation_rejects_reserved_metadata_atomically(
                 entry_type=entry_type,
                 question_type="post-approval" if entry_type == WI_TYPE_UWI else None,
             )
+        if reserved_key == "type":
+            assert f"{entry_type.upper()}のtypeが本文frontmatterとCLIで一致しません" in error.value.reason
         assert error.value.next_action
         assert not list(notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md"))
 

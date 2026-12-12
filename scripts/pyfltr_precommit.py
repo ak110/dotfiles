@@ -230,7 +230,7 @@ def _check_verification_records(files: list[str]) -> int:
 
     commitで照合しないと、push後のCIで初めて落ちる。全件を照合すると、統合先の記録が古いだけで
     無関係なcommitまで止めるため、スキル自体か`verifies`に当たるファイル（削除を含む）を含むcommitに限る。
-    当たるかの判定はpyfltrの照合と同じ一致判定（`verification_sync._matches`）を使う。
+    当たるかの判定はpyfltrの照合と同じ一致判定（`verification_sync.matches_path`）を使う。
     pyfltr: allow-comment
     """
     root = pathlib.Path.cwd()
@@ -255,14 +255,14 @@ def _check_verification_records(files: list[str]) -> int:
 
 def _verifies_any(skill: pathlib.Path, files: set[str]) -> bool:
     try:
-        metadata, _body = pyfltr.verification_sync._frontmatter(skill.read_bytes())  # noqa: SLF001
+        metadata, _body = pyfltr.verification_sync.parse_frontmatter(skill.read_bytes())
     except OSError, ValueError, yaml.YAMLError:
         return False
     patterns = metadata.get("verifies")
     if not isinstance(patterns, list):
         return False
     return any(
-        isinstance(pattern, str) and pattern and pyfltr.verification_sync._matches(name, pattern)  # noqa: SLF001
+        isinstance(pattern, str) and pattern and pyfltr.verification_sync.matches_path(name, pattern)
         for name in files
         for pattern in patterns
     )
@@ -575,7 +575,7 @@ def _inputs_identity() -> str:
         content = config.read_bytes()
     except FileNotFoundError:
         content = b"absent"
-    for value in (str(config).encode(), content, importlib.metadata.version("pyfltr").encode(), sys.version.encode()):
+    for value in (str(config).encode(), content, importlib.metadata.version("pyfltr2").encode(), sys.version.encode()):
         digest.update(hashlib.sha256(value).digest())
     return "sha256:" + digest.hexdigest()
 

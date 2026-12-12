@@ -15,9 +15,15 @@ import psutil
 import pytest
 
 from agent_toolkit._agents_server import claude, claude_runtime, claude_stream
+from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._common import process_tree
 from agent_toolkit._testing import late_descendant
-from agent_toolkit._testing.agents_server_support import QueueClaudeClient, ResultMessage, SystemMessage
+from agent_toolkit._testing.agents_server_support import (
+    QueueClaudeClient,
+    ResultMessage,
+    SystemMessage,
+    install_backend,
+)
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
@@ -207,3 +213,35 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
             with contextlib.suppress(RuntimeError):
                 await backend.close()
             await asyncio.to_thread(process_tree.reclaim_processes, targets, timeout=0.5)
+
+
+@pytest.mark.asyncio
+async def test_stop_releases_adopted_claude_even_with_registry_snapshot(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """新世代が登録簿を先に読んでから生きた会話を受け取っても、stopが実行中の子を残さない。  pyfltr: allow-comment"""
+    monkeypatch.setattr(claude, "_build_options", lambda *_args, **_kwargs: SimpleNamespace())
+    identifier = "adopted-claude"
+    with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], cwd=tmp_path, stdin=subprocess.PIPE) as child:
+        try:
+            async with server_manager.AgentsServerManager() as manager:
+                client = QueueClaudeClient([[SystemMessage(identifier), ResultMessage("状態: completed\n結果: 完了")]])
+                monkeypatch.setattr(client, "_transport", SimpleNamespace(_process=child), raising=False)
+                backend = claude.ClaudeServerManager({}, client_factory=lambda _options: client)
+                install_backend(manager, "claude", backend)
+                session = await backend.start("試験", str(tmp_path))
+                async with asyncio.timeout(5):
+                    while not session.terminal:
+                        await asyncio.sleep(0)
+                assert session.session_id == identifier
+                session.publish_registry = True
+                await session.publish_registration_async()
+                assert await manager._restore_registry_session(identifier) is not None
+                manager.sessions[identifier] = session
+                assert identifier in manager.stopped_sessions
+                assert child.poll() is None
+                assert await manager.stop(identifier) == {}
+                assert child.poll() is not None
+        finally:
+            child.kill()
+            child.wait()
