@@ -10,7 +10,7 @@ from typing import Any
 import psutil
 
 from agent_toolkit._agents_server import shared_layout, state
-from agent_toolkit._common import status_reader
+from agent_toolkit._common import display_time, status_reader
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.resources")
 
@@ -27,7 +27,7 @@ def record(
     try:
         payload: dict[str, Any] = {
             "event": event,
-            "time": datetime.datetime.now(datetime.UTC).isoformat(),
+            "time": datetime.datetime.now().astimezone().isoformat(),
             "root_session_id": root_session_id,
             "session_id": session.session_id,
             "turn_seq": session.turn_seq,
@@ -81,7 +81,9 @@ def _session_counts(
         failures.extend(snapshot.failures)
         for session_id, entry in snapshot.sessions.items():
             previous = by_id.get(session_id)
-            if previous is None or str(previous[1].get("updated_at", "")) <= str(entry.get("updated_at", "")):
+            if previous is None or display_time.iso_sort_key(previous[1].get("updated_at")) <= display_time.iso_sort_key(
+                entry.get("updated_at")
+            ):
                 by_id[session_id] = (root, entry)
 
     for session in sessions.values():

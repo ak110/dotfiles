@@ -10,6 +10,7 @@ from typing import Any, NamedTuple
 
 from agent_toolkit._agents_server import record_paths as _record_paths
 from agent_toolkit._common import agents_server_tools as _agents_server_tool_names
+from agent_toolkit._common import display_time
 from agent_toolkit._common import record_metadata_index as _record_metadata_index
 from agent_toolkit._common import shell_tokens as _shell_tokens_module
 from agent_toolkit._common import skill_modes as _skill_modes
@@ -441,13 +442,13 @@ def _catalog_events(
         events = [_catalog_parent_event(parent, runtime) for parent in scan.parents]
     except ValueError as error:
         return [_error_event(str(error), next_action=_CATALOG_ROOT_NEXT_ACTION)], 2
-    events.sort(key=lambda event: (str(event["started_at"]), str(event["session_id"])))
+    events.sort(key=lambda event: (display_time.iso_sort_key(event["started_at"]), str(event["session_id"])))
     summary: dict[str, Any] = {
         "kind": "catalog-summary",
         "scan_root": str(scan.root),
         "runtime": runtime,
-        "since": since.isoformat(),
-        "observation_boundary": boundary.isoformat(),
+        "since": since.astimezone().isoformat(),
+        "observation_boundary": boundary.astimezone().isoformat(),
         "parent_record_count": len(events),
         "unresolved_record_count": scan.unresolved_count,
     }
@@ -504,8 +505,8 @@ def _catalog_grep_events(
             "count": sum(counts.values()),
             "by_record": counts,
             "scan_root": str(scan.root),
-            "since": since.isoformat(),
-            "observation_boundary": boundary.isoformat(),
+            "since": since.astimezone().isoformat(),
+            "observation_boundary": boundary.astimezone().isoformat(),
             "undated_match_count": undated,
             "parent_record_count": len(scan.parents),
             "selected_parent_count": selected,
@@ -611,8 +612,8 @@ def _catalog_tool_call_events(
     summary["by_role"] = groups
     summary["by_session"] = dict(sorted(collections.Counter(str(event["session_id"]) for event in events).items()))
     summary["scan_root"] = str(scan.root)
-    summary["since"] = since.isoformat()
-    summary["observation_boundary"] = boundary.isoformat()
+    summary["since"] = since.astimezone().isoformat()
+    summary["observation_boundary"] = boundary.astimezone().isoformat()
     summary["parent_record_count"] = len(scan.parents)
     summary["unresolved_record_count"] = len(set(unresolved))
     provenance_events = [owners[event["record"]][1] for event in _referenced_provenance_events(collected_records, events)]
@@ -707,8 +708,8 @@ def _catalog_user_event_events(
         "undated_event_count": sum(event["kind"] == "user-event-undated" for event in events),
         "unresolved_record_count": scan.unresolved_count,
         "scan_root": str(scan.root),
-        "since": since.isoformat(),
-        "observation_boundary": boundary.isoformat(),
+        "since": since.astimezone().isoformat(),
+        "observation_boundary": boundary.astimezone().isoformat(),
     }
     diagnostics = [
         {

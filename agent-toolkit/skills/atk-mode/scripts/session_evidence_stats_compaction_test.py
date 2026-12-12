@@ -5,6 +5,7 @@ import pathlib
 
 import pytest
 import session_review_evidence as evidence
+from agent_toolkit._common import display_time
 from agent_toolkit._testing.helpers import _write_transcript
 from agent_toolkit._testing.session_evidence_stats_support import _codex_token_count_entry
 from agent_toolkit._testing.session_evidence_support import compaction_entry, events_by_kind, read_jsonl, write_subagent
@@ -37,7 +38,7 @@ def test_stats_reports_compaction_events_for_both_runtimes(tmp_path: pathlib.Pat
             "record": "claude:transcript",
             "line": 2,
             "engine": "claude",
-            "timestamp": "2026-09-02T00:01:00Z",
+            "timestamp": display_time.local_iso(display_time.local_iso("2026-09-02T00:01:00Z")),
             "trigger": "auto",
             "pre_tokens": 493099,
             "post_tokens": 14213,
@@ -48,7 +49,7 @@ def test_stats_reports_compaction_events_for_both_runtimes(tmp_path: pathlib.Pat
             "record": "claude:transcript",
             "line": 3,
             "engine": "claude",
-            "timestamp": "2026-09-02T00:02:00Z",
+            "timestamp": display_time.local_iso("2026-09-02T00:02:00Z"),
             "trigger": "manual",
         },
         {
@@ -56,7 +57,7 @@ def test_stats_reports_compaction_events_for_both_runtimes(tmp_path: pathlib.Pat
             "record": "claude:transcript/agent-child",
             "line": 1,
             "engine": "claude",
-            "timestamp": "2026-09-02T00:03:00Z",
+            "timestamp": display_time.local_iso("2026-09-02T00:03:00Z"),
             "trigger": "auto",
             "duration_seconds": 1.3,
         },
@@ -94,7 +95,7 @@ def test_stats_reports_codex_compaction_records(tmp_path: pathlib.Path, capsys) 
             "record": "codex:transcript",
             "line": 2,
             "engine": "codex",
-            "timestamp": "2026-09-02T00:01:00Z",
+            "timestamp": display_time.local_iso(display_time.local_iso("2026-09-02T00:01:00Z")),
         }
     ]
     assert events_by_kind(events, "stats-compaction-total")[0] == {

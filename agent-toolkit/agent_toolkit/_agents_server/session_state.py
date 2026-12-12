@@ -83,8 +83,8 @@ class SessionState:
     claude_applied_effort: str | None = None
     announced: bool = False
 
-    created_at: str = dataclasses.field(default_factory=contracts.utc_now)
-    started_at: str = dataclasses.field(default_factory=contracts.utc_now)
+    created_at: str = dataclasses.field(default_factory=contracts.local_now)
+    started_at: str = dataclasses.field(default_factory=contracts.local_now)
     excluded_candidates: frozenset[contracts.ModelCandidate] = dataclasses.field(default_factory=frozenset)
     turn_seq: int = 0
     turn_id: str = ""
@@ -143,7 +143,7 @@ class SessionState:
     # 待機対象以外の終了と委譲元の`kill`・`send_message`で初期化し、回数では打ち切らない。
     _usage_limit_retry: contracts.RetryChain | None = None
     finalized_at: str | None = None
-    updated_at: str = dataclasses.field(default_factory=contracts.utc_now)
+    updated_at: str = dataclasses.field(default_factory=contracts.local_now)
     output_updated_at: str | None = None
     api_error: dict[str, Any] | None = None
 
@@ -360,7 +360,7 @@ class SessionState:
     def set_progress(self, text: str) -> None:
         self._progress_text = text
         if text.strip():
-            self.output_updated_at = contracts.utc_now()
+            self.output_updated_at = contracts.local_now()
             self.last_action = progress_excerpt(text)
         self.touch()
 
@@ -425,7 +425,7 @@ class SessionState:
 
     def record_tool_use_start(self, tool_use_id: str, tool_name: str, tool_input: Any = None) -> None:
         detail = action_detail(tool_input)
-        self.pending_tool_uses[tool_use_id] = (tool_name, contracts.utc_now(), detail)
+        self.pending_tool_uses[tool_use_id] = (tool_name, contracts.local_now(), detail)
         self.last_action = f"{tool_name}: {detail}" if detail else tool_name
 
     def record_tool_use_end(self, tool_use_id: str) -> None:
@@ -441,7 +441,7 @@ class SessionState:
 
     def record_current_item_start(self, item: dict[str, Any] | None) -> None:
         """Codex backendの進行中itemと受信時刻を記録し、最後の行動をitem種別と入力の要約で更新する。"""
-        self._active_item = contracts.ActiveItem(item, contracts.utc_now()) if item is not None else None
+        self._active_item = contracts.ActiveItem(item, contracts.local_now()) if item is not None else None
         if item is None:
             return
         item_type = item.get("type")
@@ -491,7 +491,7 @@ class SessionState:
         self.api_error = {
             "type": error_type,
             "http_status": http_status,
-            "first_at": previous.get("first_at", contracts.utc_now()),
+            "first_at": previous.get("first_at", contracts.local_now()),
             "count": attempt if attempt is not None else previous.get("count", 0) + 1,
         }
         if retry_at is not None:
@@ -508,7 +508,7 @@ class SessionState:
         pending = self.pending_result
         model_result = self.agent_message if self.result_available else pending.get("agent_message") if pending else None
         if model_result and (not self.final_responses or self.final_responses[-1][0] != self.turn_seq):
-            self.last_model_response_at = contracts.utc_now()
+            self.last_model_response_at = contracts.local_now()
         state_publication.touch(self)
 
     async def drain_registration(self) -> None:

@@ -148,7 +148,7 @@ def _display_records(
                 selected.append({"type": "user", "timestamp": record.get("timestamp"), "message": {"content": content}})
             continue
         selected.append(record)
-    selected.sort(key=lambda item: _optional_text(item.get("timestamp")) or "")
+    selected.sort(key=lambda item: display_time.iso_sort_key(_optional_text(item.get("timestamp"))))
     return selected
 
 

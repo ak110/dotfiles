@@ -30,7 +30,7 @@ from agent_toolkit._agents_server.state import (
     SessionState,
 )
 from agent_toolkit._atk import managed_temp as _managed_temp
-from agent_toolkit._common import delivery_class, session_registry
+from agent_toolkit._common import delivery_class, display_time, session_registry
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.runtime_identity import distinct_identities
 
@@ -239,7 +239,7 @@ def excluded_candidate_payload(
         if session_ids is not None and candidate in session_ids:
             item["session_id"] = session_ids[candidate]
         if resets is not None and candidate in resets:
-            item["resets_at"] = resets[candidate].isoformat()
+            item["resets_at"] = resets[candidate].astimezone().isoformat()
         payload.append(item)
     return payload
 
@@ -335,7 +335,8 @@ class ManagerResponses(manager_base.ManagerBase):
         if resolution.state is session_registry.Resolution.RELEASED:
             reason = "retention expired" if resolution.released_reason == "retention_expired" else "stopped"
             message = (
-                f"unknown {label}: {session_id}; released by the owning agents_server ({reason}, {resolution.released_at}); "
+                f"unknown {label}: {session_id}; released by the owning agents_server ({reason}, "
+                f"{display_time.format_display_iso(resolution.released_at or '')}); "
                 "its result is no longer retained"
             )
             if resolution.interrupted_turns:

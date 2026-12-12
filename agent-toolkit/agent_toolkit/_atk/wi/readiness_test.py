@@ -12,6 +12,7 @@ from agent_toolkit._atk.wi import entries as _wi_entries
 from agent_toolkit._atk.wi import entry_text, frontmatter
 from agent_toolkit._atk.wi import listing as _wi_listing
 from agent_toolkit._atk.wi import readiness as _wi_readiness
+from agent_toolkit._common import display_time
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.wi_entry_files import write_awi, write_uwi
 
@@ -120,7 +121,7 @@ class TestReadiness:
         assert result.invalid_cooldowns == ("uwi.md",)
         assert not warnings
         assert {entry["filename"]: entry["cooldown_until"] for entry in entries} == {
-            "awi.md": deadline,
+            "awi.md": display_time.local_iso(deadline),
             "uwi.md": None,
         }
 

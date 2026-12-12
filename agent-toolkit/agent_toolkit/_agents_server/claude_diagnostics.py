@@ -178,7 +178,7 @@ def _prepare_debug_file(launch_kind: LaunchKind) -> pathlib.Path | None:
             continue
         except OSError as exc:
             logger.warning("古い診断ログを整理できません。%sの削除権限を確認してください: %s", stale, exc)
-    stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S%f")
+    stamp = datetime.datetime.now().strftime("%Y%m%dT%H%M%S%f")
     return directory / f"{stamp}-{launch_kind}.log"
 
 

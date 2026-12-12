@@ -35,3 +35,22 @@ def format_display_iso(text: str, *, seconds: bool = False, unknown: str = "ä¸æ
     except ValueError:
         return text or unknown
     return format_display_time(parsed, seconds=seconds)
+
+
+def local_iso(text: str) -> str:
+    try:
+        moment = datetime.datetime.fromisoformat(text)
+    except ValueError:
+        return text
+    return moment.astimezone().isoformat() if moment.tzinfo is not None else text
+
+
+def iso_sort_key(text: object) -> datetime.datetime:
+    if isinstance(text, str):
+        try:
+            parsed = datetime.datetime.fromisoformat(text)
+        except ValueError:
+            pass
+        else:
+            return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=datetime.UTC)
+    return datetime.datetime.min.replace(tzinfo=datetime.UTC)

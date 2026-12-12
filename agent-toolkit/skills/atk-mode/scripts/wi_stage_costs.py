@@ -20,7 +20,7 @@ from typing import Any
 
 import draft_review_rounds
 import wi_review_findings
-from agent_toolkit._common import background_priority, host_homes, session_record_paths
+from agent_toolkit._common import background_priority, display_time, host_homes, session_record_paths
 from agent_toolkit._common import state_paths as _state_paths
 from wi_stage_costs_lane import _bucket, _put_tokens, _role_key, _seconds, _with_total, lane_costs, review_reruns
 from wi_stage_costs_records import (
@@ -378,7 +378,7 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
     pruned_until = supervisor.get("orchestrators_pruned_until")
     if isinstance(pruned_until, (int, float)) and not isinstance(pruned_until, bool) and period[0].timestamp() < pruned_until:
         warnings.append(
-            f"スーパーバイザーの記録は{_iso(datetime.datetime.fromtimestamp(pruned_until, datetime.UTC))}より前に替わった"
+            f"スーパーバイザーの記録は{display_time.format_display_time(pruned_until, seconds=True)}より前に替わった"
             "オーケストレーターの世代を保持期間（7日）で消している。期間のその前の部分のオーケストレーターの消費は集計に含まれない。"
             "次の操作: 期間を保持期間の内に狭めるか、欠けた部分を除いて読む"
         )

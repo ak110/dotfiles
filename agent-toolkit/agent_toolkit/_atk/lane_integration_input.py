@@ -12,6 +12,7 @@ import typing
 from agent_toolkit._atk import lane_integration_steps, lane_plan_save, plans_save_evidence, run_command
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX
+from agent_toolkit._common import display_time
 
 
 def manifest_snapshot(manifest: dict[str, typing.Any]) -> dict[str, typing.Any]:
@@ -188,7 +189,8 @@ def integration_input(
             check_lane_started_before_now(started)
             if "lane_started_at" in record and started != lane_started_at(record["lane_started_at"]):
                 issues.append(
-                    f"lane_started_atが所有登録の最初のレーン開始時刻と異なる: {record['lane_started_at']}。"
+                    f"lane_started_atが所有登録の最初のレーン開始時刻と異なる: "
+                    f"{display_time.format_display_iso(record['lane_started_at'], seconds=True)}。"
                     "manifestのlane_started_atを省いて同じlane integrateを再実行すると所有登録の値を使う"
                 )
         except ValueError as exc:
@@ -378,8 +380,8 @@ def check_lane_started_before_now(started: datetime.datetime) -> datetime.dateti
     now = datetime.datetime.now().astimezone()
     if started > now:
         raise ValueError(
-            f"lane_started_atが現在時刻より後にある: 受け取った値={started.isoformat()}, "
-            f"現在時刻={now.isoformat(timespec='seconds')}。"
+            f"lane_started_atが現在時刻より後にある: 受け取った値={display_time.format_display_time(started, seconds=True)}, "
+            f"現在時刻={display_time.format_display_time(now, seconds=True)}。"
             "最初のレーン担当の起動時刻を時差付きISO 8601（例: 2026-10-19T09:00:00+09:00）で指定し直して再実行する"
         )
     return now

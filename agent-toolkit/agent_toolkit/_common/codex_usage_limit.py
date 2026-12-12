@@ -38,7 +38,7 @@ class UsageLimitState:
         return self.resets_at - now if self.resets_at is not None and self.resets_at > now else RECHECK_SECONDS
 
     def resets_at_iso(self) -> str | None:
-        return datetime.datetime.fromtimestamp(self.resets_at, datetime.UTC).isoformat() if self.resets_at is not None else None
+        return datetime.datetime.fromtimestamp(self.resets_at).astimezone().isoformat() if self.resets_at is not None else None
 
     def describe(self) -> str:
         """待機する利用枠と解除予定を説明する。"""

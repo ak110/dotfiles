@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.logging_config import redact_diagnostic_values
-from agent_toolkit._agents_server.state_resume import utc_now
+from agent_toolkit._agents_server.state_resume import local_now
 from agent_toolkit._atk import usage_refresh
 from agent_toolkit._common import session_registry
 lazy from agent_toolkit._agents_server import state
@@ -75,7 +75,7 @@ async def attach_executor_async(self: SessionState, pid: int | None) -> None:
 
 
 def touch(self: SessionState) -> None:
-    self.updated_at = utc_now()
+    self.updated_at = local_now()
     usage_refresh.track_session(self)
     message = (
         self.agent_message
@@ -91,7 +91,7 @@ def touch(self: SessionState) -> None:
             json.dumps(redact_diagnostic_values(self.error), ensure_ascii=False) if self.error is not None else None
         )
         if self.finalized_at is None:
-            self.finalized_at = utc_now()
+            self.finalized_at = local_now()
         if self.retention_deadline is None:
             self.retention_deadline = asyncio.get_running_loop().time() + state.RESULT_RETENTION_SECONDS
     else:

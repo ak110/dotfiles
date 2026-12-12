@@ -53,7 +53,7 @@ class UsageLimitState:
     def resets_at_iso(self) -> str | None:
         if self.resets_at is None:
             return None
-        return datetime.datetime.fromtimestamp(self.resets_at, datetime.UTC).isoformat()
+        return datetime.datetime.fromtimestamp(self.resets_at).astimezone().isoformat()
 
     def describe(self) -> str:
         resets = display_time.format_display_time(self.resets_at, unknown="不明（一定間隔で確認する）")

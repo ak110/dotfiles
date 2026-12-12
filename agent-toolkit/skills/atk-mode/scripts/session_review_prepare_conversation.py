@@ -4,6 +4,7 @@ import collections
 import datetime
 from typing import Any, NamedTuple
 
+from agent_toolkit._common import display_time
 from agent_toolkit._common.session_conversation_rows import (
     ConversationRow as _ConversationRow,
 )
@@ -111,25 +112,13 @@ def _select_rows(rows: list[_ConversationRow], budget: int, *, keep_full: bool) 
     return render(chosen(low))
 
 
-def _sort_key_time(value: str | None) -> datetime.datetime | None:
-    if not value:
-        return None
-    try:
-        parsed = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=datetime.UTC)
-
-
 def _merge_by_time(groups: list[list[_ConversationRow]]) -> list[_ConversationRow]:
     keyed: list[tuple[datetime.datetime, int, int, _ConversationRow]] = []
     floor = datetime.datetime.min.replace(tzinfo=datetime.UTC)
     for group_index, group in enumerate(groups):
         current = floor
         for row_index, row in enumerate(group):
-            moment = _sort_key_time(row.timestamp)
-            if moment is not None:
-                current = max(current, moment)
+            current = max(current, display_time.iso_sort_key(row.timestamp))
             keyed.append((current, group_index, row_index, row))
     keyed.sort(key=lambda item: (item[0], item[1], item[2]))
     return [row for _moment, _group, _index, row in keyed]

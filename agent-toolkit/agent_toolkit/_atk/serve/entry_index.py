@@ -424,7 +424,7 @@ class EntryIndex:
                     text=text,
                 ),
                 trusted=True,
-                updated_at=datetime.datetime.fromtimestamp(file_stat.st_mtime, tz=datetime.UTC).isoformat(),
+                updated_at=datetime.datetime.fromtimestamp(file_stat.st_mtime).astimezone().isoformat(),
                 digest=saved[6],
                 ctime_ns=file_stat.st_ctime_ns,
             )
@@ -448,7 +448,7 @@ class EntryIndex:
                 size=file_stat.st_size,
                 parsed=parsed,
                 trusted=scan_started_ns - file_stat.st_mtime_ns >= _TRUSTED_AGE_NS,
-                updated_at=datetime.datetime.fromtimestamp(file_stat.st_mtime, tz=datetime.UTC).isoformat(),
+                updated_at=datetime.datetime.fromtimestamp(file_stat.st_mtime).astimezone().isoformat(),
                 digest=digest,
                 ctime_ns=file_stat.st_ctime_ns,
             )

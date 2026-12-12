@@ -112,7 +112,7 @@ pyfltr: allow-comment"""
 
 
 def now_iso() -> str:
-    return datetime.datetime.now(datetime.UTC).isoformat(timespec="milliseconds")
+    return datetime.datetime.now().astimezone().isoformat(timespec="milliseconds")
 
 
 def _round(value: float) -> float:

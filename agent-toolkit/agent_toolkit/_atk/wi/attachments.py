@@ -20,7 +20,7 @@ _COUNTER = "cumulative-bytes"
 
 HISTORY_NAME = "history.md"
 HISTORY_MARKER = re.compile(
-    r"^<!-- atk:history:([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\+00:00) -->\r?\n", re.MULTILINE
+    r"^<!-- atk:history:([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}) -->\r?\n", re.MULTILINE
 )
 
 
@@ -267,7 +267,7 @@ def write_histories(
     """
     pending: dict[pathlib.Path, bytes] = {}
     growth = 0
-    stamp = now.astimezone(datetime.UTC).isoformat(timespec="seconds")
+    stamp = now.astimezone().isoformat(timespec="seconds")
     for filename, sections in records.items():
         folder = _directory(private_notes, filename)
         path = folder / HISTORY_NAME

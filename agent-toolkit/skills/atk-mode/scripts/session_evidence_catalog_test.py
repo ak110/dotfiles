@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 import session_review_evidence as evidence
-from agent_toolkit._common import skill_modes
+from agent_toolkit._common import display_time, skill_modes
 from agent_toolkit._testing.session_evidence_support import (
     TOOL_CALL_THREAD,
     agy_step,
@@ -257,8 +257,8 @@ def test_catalog_empty_selection_preserves_scan_summary(
     (summary,) = read_jsonl(capsys, raw=True)
     assert summary["kind"] == "catalog-summary" and summary["runtime"] == runtime
     assert summary["scan_root"] == str((tmp_path / "catalog").resolve())
-    assert summary["since"] == "2026-09-09T00:00:00+00:00"
-    assert summary["observation_boundary"] == "2026-09-11T00:00:00+00:00"
+    assert summary["since"] == display_time.local_iso("2026-09-09T00:00:00+00:00")
+    assert summary["observation_boundary"] == display_time.local_iso("2026-09-11T00:00:00+00:00")
     assert summary["parent_record_count"] == 3 and summary["selected_parent_count"] == 0
     assert summary["unresolved_record_count"] == 0
 
@@ -560,8 +560,8 @@ def test_tool_calls_with_catalog_include_delegates_outside_root_within_window(
     assert summary["by_session"] == {"parent-session": 4}
     assert summary["scan_root"] == str(root.resolve())
     assert summary["parent_record_count"] == 1
-    assert summary["since"] == "2026-10-06T00:00:02+00:00"
-    assert summary["observation_boundary"] == "2026-10-06T00:00:08+00:00"
+    assert summary["since"] == display_time.local_iso("2026-10-06T00:00:02+00:00")
+    assert summary["observation_boundary"] == display_time.local_iso("2026-10-06T00:00:08+00:00")
 
     session_id = calls[-1]["session_id"]
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
@@ -783,7 +783,7 @@ def test_catalog_period_edges_and_timestamp_ties(
     parents = {event["session_id"]: event for event in events if event["kind"] == "catalog-parent"}
     assert set(parents) == {"boundary", "unknown", "unordered"}
     assert parents["unknown"]["started_at"] == "unknown"
-    assert parents["unordered"]["started_at"] == "2026-10-05T23:00:00Z"
+    assert parents["unordered"]["started_at"] == display_time.local_iso("2026-10-05T23:00:00Z")
     assert parents["unordered"]["finished_at"] == "2026-10-06T09:00:00+09:00"
 
 

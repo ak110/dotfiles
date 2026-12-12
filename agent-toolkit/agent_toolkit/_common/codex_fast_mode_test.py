@@ -102,7 +102,10 @@ def test_out_of_order_saves_do_not_replace_newer_confirmed_observation():
                     at = start + datetime.timedelta(seconds=index)
                     record, _ = codex_fast_mode._transition(record, identity, at, codex_fast_mode.FastTier(tier, tier), end)
                 assert record is not None
-                assert record["at"] == (start + datetime.timedelta(seconds=length - 1)).isoformat(), (sequence, order)
+                assert record["at"] == (start + datetime.timedelta(seconds=length - 1)).astimezone().isoformat(), (
+                    sequence,
+                    order,
+                )
                 for candidate in ("a", "b", None):
                     _, reused = codex_fast_mode._transition(
                         record, candidate, start + datetime.timedelta(seconds=length), None, None

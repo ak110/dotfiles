@@ -10,7 +10,7 @@ import typing
 
 from agent_toolkit._agents_server import logs_markdown, record_paths
 from agent_toolkit._atk import session_record_format
-from agent_toolkit._common import host_homes
+from agent_toolkit._common import display_time, host_homes
 from agent_toolkit._common.next_action import recover_from_failure, report, report_failure
 
 MISSING_RECORD_NEXT_ACTION = "`atk agents list --include-terminated`でsession_idを確かめてから再実行してください"
@@ -182,7 +182,11 @@ def _destinations(output_dir: pathlib.Path, targets: list[RecordTarget]) -> list
     chosen: set[pathlib.Path] = set()
     for target in targets:
         started = _timestamp(target.started_at)
-        stem = started.strftime("%Y%m%d_%H%M%S") if target.started_at and started.year > 1 else _safe_stem(target.session_id)
+        stem = (
+            started.astimezone().strftime("%Y%m%d_%H%M%S")
+            if target.started_at and started.year > 1
+            else _safe_stem(target.session_id)
+        )
         primary = output_dir / f"{stem}.md"
         if primary.exists() or primary in chosen:
             primary = output_dir / f"{stem}_{_safe_stem(target.session_id)}.md"
@@ -218,7 +222,9 @@ def text_items(engine: str, records: typing.Iterable[dict[str, typing.Any]], *, 
             ):
                 continue
             detail = _clip(detail)
-        items.append(f"[{event.timestamp or '-'}] {event.kind}: {detail}")
+        items.append(
+            f"[{display_time.format_display_iso(event.timestamp or '', seconds=True, unknown='-')}] {event.kind}: {detail}"
+        )
     return items
 
 

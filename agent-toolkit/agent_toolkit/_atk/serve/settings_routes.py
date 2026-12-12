@@ -423,7 +423,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
     errors: dict[str, str] = {}
 
     def remember_snapshot(host: str, snapshot: dict[str, typing.Any]) -> None:
-        snapshot["fetched_at"] = datetime.datetime.now(datetime.UTC).isoformat()
+        snapshot["fetched_at"] = datetime.datetime.now().astimezone().isoformat()
         snapshots[host] = snapshot
         errors.pop(host, None)
 

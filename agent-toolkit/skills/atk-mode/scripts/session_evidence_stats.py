@@ -84,7 +84,7 @@ def _elapsed_until_event(records: list[_Record], until_text: str) -> dict[str, A
     return {
         "kind": "session-elapsed",
         "start": start_text,
-        "until": until_text,
+        "until": until.astimezone().isoformat(),
         "elapsed_seconds": int((until - start).total_seconds()),
     }
 

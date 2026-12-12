@@ -10,7 +10,7 @@ import sys
 import pytest
 
 from agent_toolkit._atk import lane_create
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import display_time, session_registry
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.lane_integration_support import (
     _caller,
@@ -374,7 +374,8 @@ def test_integrate_reuses_confirmed_values_after_failed_finalization(
         (
             {"lane_started_at": "2999-01-01T00:00:00+09:00"},
             "{{lane_seconds}}",
-            "lane_started_atが現在時刻より後にある: 受け取った値=2999-01-01T00:00:00+09:00",
+            "lane_started_atが現在時刻より後にある: 受け取った値="
+            + display_time.format_display_iso("2999-01-01T00:00:00+09:00", seconds=True),
         ),
         ({"lane_started_at": "2026-10-19T00:00:00"}, "{{lane_seconds}}", "時差付きISO 8601"),
         ({}, "{{lane_seconds}}", "所有登録にlane_started_atが必要"),

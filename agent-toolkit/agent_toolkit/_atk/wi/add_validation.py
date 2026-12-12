@@ -437,7 +437,7 @@ def normalize_cooldown_until(value: str) -> str:
         ) from error
     if deadline.tzinfo is None or deadline.utcoffset() is None:
         raise WebInputError("cooldown_untilはタイムゾーン付きISO 8601日時で指定してください", next_action=next_action)
-    return deadline.isoformat()
+    return deadline.astimezone().isoformat()
 
 
 def _validate_add_entries(

@@ -43,7 +43,7 @@ def main(argv: list[str] | None = None) -> int:
             manifest = writer.load()
             notes = session_review.resolve_report_notes(manifest.report_notes)
             saved = review_quality_sources.reports(notes)
-            document = review_quality_sources.candidates(notes, manifest.prepared, saved, since.isoformat())
+            document = review_quality_sources.candidates(notes, manifest.prepared, saved, since.astimezone().isoformat())
             document["id"] = manifest.run_id
             atomic_file.atomic_write(args.output, json.dumps(document, ensure_ascii=False, indent=2) + "\n")
             writer.record_report_step("quality-prepared", {"notes_revision": document["notes_revision"]})

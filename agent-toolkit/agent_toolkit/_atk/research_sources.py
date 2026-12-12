@@ -31,7 +31,7 @@ from typing import Any
 from agent_toolkit._atk import config, config_settings, research_subscriptions, research_x_budget, weekly_schedule
 from agent_toolkit._atk.wi import layout, sync
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
-from agent_toolkit._common import env_values, network_failures, network_retry, session_review
+from agent_toolkit._common import display_time, env_values, network_failures, network_retry, session_review
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._git import command as git
 
@@ -397,10 +397,10 @@ def read_github_releases(
             if text is not None and not isinstance(text, str):
                 raise SourceError("リリースの本文を読み取れない")
             url = f"https://github.com/{repository}/releases/tag/{urllib.parse.quote(tag, safe='')}"
-            items.append({**_release_item(tag, text or "", url), "published_at": published})
+            items.append({**_release_item(tag, text or "", url), "published_at": published_at.astimezone().isoformat()})
             latest = max(latest, published_at)
         if reached:
-            return SourceResult(f"changelog:{name}", "read", items=items, position=latest.isoformat())
+            return SourceResult(f"changelog:{name}", "read", items=items, position=latest.astimezone().isoformat())
     # 前回の位置まで届かないまま上限のページに達した回は、位置を進めず未読の区間を残す。  # pyfltr: allow-comment
     raise SourceError(f"前回の位置より後のリリースが{GITHUB_PAGES * 100}件を超え、全てを読めなかった")
 
@@ -452,7 +452,12 @@ def _x_page(
     data = value.get("data", []) if isinstance(value, dict) else []
     meta = value.get("meta", {}) if isinstance(value, dict) else {}
     posts = [
-        {"id": post.get("id"), "created_at": post.get("created_at"), "url": link(post), "text": post.get("text", "")}
+        {
+            "id": post.get("id"),
+            "created_at": display_time.local_iso(created) if isinstance(created := post.get("created_at"), str) else created,
+            "url": link(post),
+            "text": post.get("text", ""),
+        }
         for post in data[:maximum]
         if isinstance(post, dict) and isinstance(post.get("id"), str) and post["id"].isdigit()
     ]
@@ -847,7 +852,7 @@ def collect(slot: str, *, fetch: Fetch | None = None, now: datetime.datetime | N
         **MODEL_SOURCES,
         **{f"web:tools:{repository}": f"{repository}が使う主要なツールと言語処理系の変更履歴" for repository in registered},
     }
-    initial = (now - datetime.timedelta(days=INITIAL_DAYS)).isoformat()
+    initial = (now - datetime.timedelta(days=INITIAL_DAYS)).astimezone().isoformat()
     baselines = {
         **dict.fromkeys((f"changelog:{name}" for name in GITHUB_RELEASES), initial),
         "web:antigravity": initial,
@@ -855,7 +860,7 @@ def collect(slot: str, *, fetch: Fetch | None = None, now: datetime.datetime | N
     }
     pending = {
         "slot": slot,
-        "collected_at": now.isoformat(),
+        "collected_at": now.astimezone().isoformat(),
         "positions": {
             **{source: baseline for source, baseline in baselines.items() if source not in positions},
             **{result.source: result.position for result in read if result.source.startswith("x:") and result.position},

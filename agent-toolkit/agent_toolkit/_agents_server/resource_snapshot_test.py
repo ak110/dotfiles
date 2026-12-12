@@ -136,7 +136,7 @@ async def test_resource_snapshot_counts_shared_live_sessions(
                         "version": 1,
                         "heartbeat_at": (now - datetime.timedelta(seconds=age)).isoformat(),
                         "sessions": [
-                            {"session_id": identifier, "status": status, "updated_at": stamp}
+                            {"session_id": identifier, "status": status, "updated_at": f"2026-12-12T00:00:0{stamp}Z"}
                             for identifier, status, stamp in entries
                         ],
                     }
@@ -160,9 +160,10 @@ async def test_resource_snapshot_counts_shared_live_sessions(
         assert all(row["counts_complete"] for row in rows)
 
 
+@pytest.mark.usefixtures("local_time_jst")
 def test_inactive_roots_do_not_enlarge_resource_log(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     now = datetime.datetime(2026, 12, 11, tzinfo=datetime.UTC)
-    clock = SimpleNamespace(now=lambda _tz: now)
+    clock = SimpleNamespace(now=lambda: now)
     monkeypatch.setattr(resource_snapshot, "datetime", SimpleNamespace(datetime=clock, UTC=datetime.UTC))
     monkeypatch.setattr(resource_snapshot, "os", SimpleNamespace(name="posix", getloadavg=lambda: (1.0, 1.0, 1.0)))
     monkeypatch.setattr(resource_snapshot.psutil, "virtual_memory", lambda: SimpleNamespace(available=1024))
@@ -178,6 +179,7 @@ def test_inactive_roots_do_not_enlarge_resource_log(tmp_path: pathlib.Path, monk
     first, second = path.read_bytes().splitlines(keepends=True)
     assert b'"running_by_root": {"root-a": 1}' in first
     assert len(first) == len(second)
+    assert b'"time": "2026-12-11T09:00:00+09:00"' in first
 
 
 @pytest.mark.asyncio

@@ -7,6 +7,7 @@ import pathlib
 
 import pytest
 import session_review_evidence as evidence
+from agent_toolkit._common import display_time
 from agent_toolkit._testing.helpers import _write_transcript
 from agent_toolkit._testing.session_evidence_support import (
     read_jsonl,
@@ -73,7 +74,7 @@ def test_observation_boundary_keeps_original_line_numbers(
         {
             "kind": "detail",
             "line": 2,
-            "timestamp": "2026-09-01T00:00:01Z",
+            "timestamp": display_time.local_iso("2026-09-01T00:00:01Z"),
             "role": "user",
             "text": "保持する元の2行目",
         }
@@ -476,7 +477,9 @@ def test_fixed_string_mode_reports_each_query_without_bodies(
             "kind": "fixed-string-summary",
             "query": "[.*]",
             "count": 1,
-            "locators": [{"record": f"{runtime}:transcript", "line": 1, "timestamp": "2026-10-06T00:00:00Z"}],
+            "locators": [
+                {"record": f"{runtime}:transcript", "line": 1, "timestamp": display_time.local_iso("2026-10-06T00:00:00Z")}
+            ],
         },
         {"kind": "fixed-string-summary", "query": "不在", "count": 0, "locators": []},
     ]
@@ -552,8 +555,11 @@ def test_detail_and_grep_include_timestamp(tmp_path: pathlib.Path, capsys: pytes
     )
 
     assert evidence.main([str(transcript), "--detail", "1", "--detail", "2"]) == 0
-    assert [event["timestamp"] for event in read_jsonl(capsys)] == ["2026-09-25T01:02:03Z", None]
+    assert [event["timestamp"] for event in read_jsonl(capsys)] == [display_time.local_iso("2026-09-25T01:02:03Z"), None]
 
     assert evidence.main([str(transcript), "--grep", "needle"]) == 0
     matches = [event for event in read_jsonl(capsys) if event["kind"] == "match"]
-    assert [(event["line"], event["timestamp"]) for event in matches] == [(1, "2026-09-25T01:02:03Z"), (2, None)]
+    assert [(event["line"], event["timestamp"]) for event in matches] == [
+        (1, display_time.local_iso("2026-09-25T01:02:03Z")),
+        (2, None),
+    ]

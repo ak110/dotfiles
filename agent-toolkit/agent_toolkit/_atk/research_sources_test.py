@@ -19,7 +19,7 @@ from agent_toolkit._atk import (
     run_skill,
     weekly_schedule,
 )
-from agent_toolkit._common import private_notes, session_review
+from agent_toolkit._common import display_time, private_notes, session_review
 from agent_toolkit._testing import git_repository
 
 _SLOT = "research@2026-11-22"
@@ -629,10 +629,10 @@ def test_github_releases_follow_pages_until_previous_position(monkeypatch, reach
     position = research_sources.load_state()["positions"].get("changelog:codex")
     if reach_previous:
         assert codex["count"] == 100
-        assert position == "2026-11-21T01:39:00+00:00"
+        assert position == display_time.local_iso("2026-11-21T01:39:00+00:00")
     else:
         assert codex["status"] == "failed"
-        assert position == (_NOW - datetime.timedelta(days=7)).isoformat()
+        assert position == (_NOW - datetime.timedelta(days=7)).astimezone().isoformat()
 
 
 def test_model_sources_advance_only_when_marked_read(monkeypatch):
@@ -640,7 +640,7 @@ def test_model_sources_advance_only_when_marked_read(monkeypatch):
     first = research_sources.collect(_SLOT, fetch=_Recorded(_base_responses()), now=_NOW)
     since = {source["source"]: source["since"] for source in first["model_sources"]}
     assert set(since) == {*research_sources.MODEL_SOURCES, "web:tools:github.com/test/package"}
-    assert set(since.values()) == {(_NOW - datetime.timedelta(days=7)).isoformat()}
+    assert set(since.values()) == {(_NOW - datetime.timedelta(days=7)).astimezone().isoformat()}
     with pytest.raises(ValueError, match="x:account:poteto"):
         research_sources.mark_read(_SLOT, ("x:account:poteto",))
     assert research_sources.mark_read(_SLOT, ("web:antigravity",)) == ["web:antigravity"]
@@ -648,8 +648,8 @@ def test_model_sources_advance_only_when_marked_read(monkeypatch):
     later = _NOW + datetime.timedelta(days=8)
     second = research_sources.collect("research@2026-11-29", fetch=_Recorded(_base_responses()), now=later)
     since = {source["source"]: source["since"] for source in second["model_sources"]}
-    assert since["web:antigravity"] == _NOW.isoformat()
-    assert since["web:hacker-news"] == (later - datetime.timedelta(days=7)).isoformat()
+    assert since["web:antigravity"] == _NOW.astimezone().isoformat()
+    assert since["web:hacker-news"] == (later - datetime.timedelta(days=7)).astimezone().isoformat()
 
 
 @pytest.mark.parametrize("source", ["web:hacker-news", "web:model-reputation"])
@@ -662,9 +662,9 @@ def test_script_marks_model_sources_read(monkeypatch, capsys, source):
     assert json.loads(capsys.readouterr().out) == {"slot": _SLOT, "marked": [source]}
     research_sources.commit_positions(_SLOT)
     state = research_sources.load_state()["positions"]
-    assert state[source] == _NOW.isoformat()
+    assert state[source] == _NOW.astimezone().isoformat()
     assert state["changelog:claude-code"] == "2.2.0"
-    assert state["changelog:codex"] == (_NOW - datetime.timedelta(days=7)).isoformat()
+    assert state["changelog:codex"] == (_NOW - datetime.timedelta(days=7)).astimezone().isoformat()
 
 
 @pytest.mark.parametrize(
@@ -743,13 +743,18 @@ def test_weekly_releases_require_review_of_truncated_versions_before_advancing()
     assert next(source for source in result["model_sources"] if source["source"] == "web:antigravity")["url"]
 
     assert research_sources.commit_positions(_SLOT)
-    assert research_sources.load_state()["positions"]["changelog:opencode"] == (_NOW - datetime.timedelta(days=7)).isoformat()
+    assert (
+        research_sources.load_state()["positions"]["changelog:opencode"]
+        == (_NOW - datetime.timedelta(days=7)).astimezone().isoformat()
+    )
     next_slot = "research@2026-11-29"
     later = _by_source(research_sources.collect(next_slot, fetch=fetch, now=_NOW + datetime.timedelta(days=7)))
     assert [item["version"] for item in later["changelog:opencode"]["items"]] == ["v2.4.0"]
     assert research_sources.mark_read(next_slot, ("changelog:opencode",)) == ["changelog:opencode"]
     assert research_sources.commit_positions(next_slot)
-    assert research_sources.load_state()["positions"]["changelog:opencode"] == "2026-11-20T00:00:00+00:00"
+    assert research_sources.load_state()["positions"]["changelog:opencode"] == display_time.local_iso(
+        "2026-11-20T00:00:00+00:00"
+    )
 
 
 @pytest.mark.parametrize("first_posts", [0, 100])

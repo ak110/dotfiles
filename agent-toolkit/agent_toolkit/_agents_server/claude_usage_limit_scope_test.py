@@ -46,7 +46,7 @@ async def test_weekly_limit_during_cli_retry(monkeypatch, tmp_path, limit_arrive
         session.record_api_error("rate_limit_error", 429)
         await claude_stream._consume_rate_limit(_rate_limit_event("rejected", "seven_day"), session)
     else:
-        await claude_stream._apply_api_retry(session, {"error_status": 429}, state.utc_now())
+        await claude_stream._apply_api_retry(session, {"error_status": 429}, state.local_now())
     assert session.usage_limit_resume_at is not None
 
 
@@ -56,7 +56,7 @@ async def test_retry_same_claude_before_wait(monkeypatch, tmp_path, kind):
     choices = claude_connection.Candidates(tuple(claude_connection.Connection(k) for k in ("subscription", "credits")))
     monkeypatch.setattr(claude_connection, "candidates", lambda *_args, **_kwargs: choices)
     session = _session(tmp_path, "subscription", kind)
-    await claude_stream._apply_api_retry(session, {"error_status": 429}, state.utc_now())
+    await claude_stream._apply_api_retry(session, {"error_status": 429}, state.local_now())
     assert session.claude_connection == "credits" and session.claude_api_resume_pending
     session.clear_hold()
     session.usage_limit = None

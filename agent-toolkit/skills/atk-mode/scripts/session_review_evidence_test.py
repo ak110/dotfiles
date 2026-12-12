@@ -487,3 +487,15 @@ def test_bundle_shortens_report_copies_but_detail_keeps_the_original(
     ]
     assert evidence.main([str(transcript), "--detail", "main:3"]) == 0
     assert status in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("local_time_jst")
+def test_query_uses_local_timestamp(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    stamp = "2026-12-12T11:46:12Z"
+    transcript = _write_transcript(
+        tmp_path, [{"type": "user", "timestamp": stamp, "message": {"role": "user", "content": stamp}}]
+    )
+    assert evidence.main([str(transcript), "--grep", stamp]) == 0
+    match = next(item for item in read_jsonl(capsys) if item["kind"] == "match")
+    assert match["timestamp"] == "2026-12-12T20:46:12+09:00"
+    assert stamp in match["text"]

@@ -167,7 +167,7 @@ def publish(
     validate_session_id(session_id)
     if not isinstance(state, PublicationState):
         raise TypeError("state must be a PublicationState")
-    updated_at = datetime.datetime.now(datetime.UTC).isoformat()
+    updated_at = datetime.datetime.now().astimezone().isoformat()
     payload = {
         "version": 2,
         "session_id": session_id,
@@ -355,7 +355,7 @@ def transfer_owner(
         payload["processes"] = [process_payload(new_owner), *(process_payload(item) for item in processes[1:])]
         payload["server_instance"] = new_server_instance
         payload["effort_receiver"] = {"version": 1, "process": process_payload(new_owner)}
-        payload["updated_at"] = datetime.datetime.now(datetime.UTC).isoformat()
+        payload["updated_at"] = datetime.datetime.now().astimezone().isoformat()
         atomic_write(path, json.dumps(payload, ensure_ascii=False) + "\n", fsync=True)
         return True
 
@@ -425,7 +425,7 @@ def release(
             "session_id": session_id,
             "released_reason": reason,
             "turn_seq": recorded_turn(prior_payload),
-            "updated_at": datetime.datetime.now(datetime.UTC).isoformat(),
+            "updated_at": datetime.datetime.now().astimezone().isoformat(),
         }
         launcher = _recorded_launcher(path)
         resolution = resolve(session_id, state_root=state_root)
@@ -524,7 +524,7 @@ def claim_handoff(predecessor: str, *, state_root: pathlib.Path | None = None) -
         payload[HANDOFF_SUCCESSOR_KEY] = {
             "state": "pending",
             "processes": [process_payload(process)] if process is not None else [],
-            "updated_at": datetime.datetime.now(datetime.UTC).isoformat(),
+            "updated_at": datetime.datetime.now().astimezone().isoformat(),
         }
         atomic_write(path, json.dumps(payload, ensure_ascii=False) + "\n", fsync=True)
         return "claimed", None
@@ -553,7 +553,7 @@ def finish_handoff(predecessor: str, successor: str | None, *, state_root: pathl
         payload[HANDOFF_SUCCESSOR_KEY] = {
             "state": "started",
             "session_id": successor,
-            "updated_at": datetime.datetime.now(datetime.UTC).isoformat(),
+            "updated_at": datetime.datetime.now().astimezone().isoformat(),
         }
         atomic_write(path, json.dumps(payload, ensure_ascii=False) + "\n", fsync=True)
         return successor
@@ -586,7 +586,7 @@ def record_interrupted_turn(
             with_interrupted_turn(
                 recorded_interrupted_turns(payload),
                 InterruptedTurn(
-                    turn_seq, reason, recorded_server_instance(payload), datetime.datetime.now(datetime.UTC).isoformat()
+                    turn_seq, reason, recorded_server_instance(payload), datetime.datetime.now().astimezone().isoformat()
                 ),
             )
         )

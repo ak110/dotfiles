@@ -36,7 +36,7 @@ from agent_toolkit._agents_server.codex_protocol import (
 )
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError
-from agent_toolkit._agents_server.state import LaunchKind, utc_now
+from agent_toolkit._agents_server.state import LaunchKind, local_now
 from agent_toolkit._atk import codex_connection, config_resolution
 from agent_toolkit._common import (
     connection_limit,
@@ -526,7 +526,7 @@ class JsonRpcProcess:
         if sys.platform == "win32":
             _LOG.info(
                 "Codex App Server終了要求前: at=%s observer_pid=%s owned=%s",
-                utc_now(),
+                local_now(),
                 os.getpid(),
                 await run_file_operation(lambda: [process_scan.identity(pid) for pid in diagnostic_targets]),
             )
@@ -597,7 +597,7 @@ class JsonRpcProcess:
         if sys.platform == "win32":
             _LOG.info(
                 "Codex App Server終了確認後: at=%s observer_pid=%s app_server_pid=%s returncode=%s owned=%s",
-                utc_now(),
+                local_now(),
                 os.getpid(),
                 None if process is None else process.pid,
                 None if process is None else process.returncode,

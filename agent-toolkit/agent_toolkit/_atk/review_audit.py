@@ -438,7 +438,7 @@ def _mark(repository: str, identifiers: list[str], revision: str | None = None) 
         records = _read_records(path)
         repository_records = _repository_records(records, repository)
         records[repository] = repository_records
-        recorded_at = datetime.datetime.now(datetime.UTC).isoformat()
+        recorded_at = datetime.datetime.now().astimezone().isoformat()
         for identifier in identifiers:
             if identifier.startswith(DEPENDABOT_PREFIX) and revision is not None:
                 repository_records[identifier] = {"recorded_at": recorded_at, "revision": revision}

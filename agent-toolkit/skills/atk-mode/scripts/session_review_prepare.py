@@ -441,14 +441,14 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
     if after is not None:
         session_arguments.extend(["--after", after])
     if args.observation_boundary is not None:
-        session_arguments.extend(["--observation-boundary", args.observation_boundary.isoformat()])
+        session_arguments.extend(["--observation-boundary", args.observation_boundary.astimezone().isoformat()])
     if args.allow_partial_records:
         session_arguments.append("--allow-partial-records")
     bundle_dir = work_dir / "bundle"
     bundle_dir.mkdir(exist_ok=True)
     source_path = bundle_dir / "conversation-source.json"
     current = now if now is not None else datetime.datetime.now(datetime.UTC)
-    observed_at = current.astimezone(datetime.UTC).isoformat()
+    observed_at = current.astimezone().isoformat()
     conversation_output: list[dict[str, Any]] = []
     if args.conversation_after is not None:
         try:
@@ -719,7 +719,7 @@ def main(argv: list[str] | None = None, *, now: datetime.datetime | None = None)
         "stats_utf8_bytes": len(stats_text.encode("utf-8")),
         "review_index_path": str(bundle_dir / "review-index.jsonl"),
         "reference_document": str(reference_document) if reference_document is not None else None,
-        "prepared_at": current.astimezone(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "prepared_at": current.astimezone().isoformat(timespec="seconds"),
         "utterance_counts": {"user": role_counts.get("user", 0), "assistant": role_counts.get("assistant", 0)},
         "candidate_total": len(candidates),
         "candidate_counts": dict(sorted(collections.Counter(str(item["candidate_kind"]) for item in candidates).items())),

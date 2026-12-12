@@ -7,7 +7,7 @@ from collections.abc import Container, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import result_projection, resume_waits, shared_layout, state, wait_output
-from agent_toolkit._common import session_registry
+from agent_toolkit._common import display_time, session_registry
 
 
 def notice_key(session_id: str, notice: Mapping[str, str]) -> str:
@@ -149,7 +149,12 @@ def unnotified_usage_limit(session: dict[str, Any] | None, announced: Container[
     key = f"usage-limit:{session['session_id']}:{first_at}"
     if key in announced:
         return None
-    return {"key": key, "limit_type": api_error.get("limit_type"), "resets_at": api_error.get("resets_at")}
+    resets_at = api_error.get("resets_at")
+    return {
+        "key": key,
+        "limit_type": api_error.get("limit_type"),
+        "resets_at": display_time.local_iso(resets_at) if isinstance(resets_at, str) else resets_at,
+    }
 
 
 def add_session_label(response: dict[str, Any], paths: list[pathlib.Path], session_id: str) -> None:

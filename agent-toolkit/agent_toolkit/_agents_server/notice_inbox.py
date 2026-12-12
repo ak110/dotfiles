@@ -11,7 +11,7 @@ from typing import Any
 from agent_toolkit._agents_server import delegation_ownership, shared_layout
 from agent_toolkit._agents_server.result_projection import public_notice
 from agent_toolkit._agents_server.shared_layout import notices_directory
-from agent_toolkit._common import session_launchers, session_registry, status_reader
+from agent_toolkit._common import display_time, session_launchers, session_registry, status_reader
 
 
 def recipient_matches(
@@ -142,7 +142,7 @@ def read_notices(
     ):
         return []
     notices = [notice for path in paths.values() if (notice := _read_notice(path, session_id, directory)) is not None]
-    return sorted(notices, key=lambda notice: (notice.sent_at, notice.path.name))
+    return sorted(notices, key=lambda notice: (display_time.iso_sort_key(notice.sent_at), notice.path.name))
 
 
 def consume_notices(pending: list[PendingNotice]) -> list[dict[str, str]]:

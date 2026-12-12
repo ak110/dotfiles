@@ -25,7 +25,14 @@ from agent_toolkit._agents_server import state as shared_state
 from agent_toolkit._agents_server.file_operations import finish_task, run_file_operation
 from agent_toolkit._agents_server.input_validation import validate_prompt
 from agent_toolkit._agents_server.session_errors import SessionInitializationTimeoutError
-from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, ResumePrompt, SessionState, initialize_turn, utc_now
+from agent_toolkit._agents_server.state import (
+    LaunchKind,
+    ModelCandidate,
+    ResumePrompt,
+    SessionState,
+    initialize_turn,
+    local_now,
+)
 from agent_toolkit._common import delegated_session as _delegated_session
 from agent_toolkit._common import (
     inherited_venv,
@@ -487,7 +494,7 @@ class CliTurnManager:
                                 {
                                     "type": "agent_toolkit_input",
                                     "engine": self.ENGINE,
-                                    "timestamp": utc_now(),
+                                    "timestamp": local_now(),
                                     "session_id": session.session_id,
                                     "prompt": prompt,
                                     "cwd": cwd,
@@ -496,7 +503,7 @@ class CliTurnManager:
                                 },
                             )
                             input_recorded = True
-                        event = {"timestamp": utc_now(), **payload} if self.INTERACTIVE_STDIO else payload
+                        event = {"timestamp": local_now(), **payload} if self.INTERACTIVE_STDIO else payload
                         await run_file_operation(self._append_event, session.session_id, event)
                         finalized = await self.process_event(session, payload) or finalized
                 stderr_text = await _read_stderr(process)
