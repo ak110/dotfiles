@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import datetime
+import json
 import math
 import sqlite3
 import time
@@ -273,6 +274,35 @@ STAGE_ORIGINS = {"explicit": "環境変数", "decision": "期間配分の判断"
 """工程の候補列の出所と表示名。  pyfltr: allow-comment"""
 
 
+def subscription_covers_model(engine: str, model: str) -> bool:
+    """同じTeamでもFableは席種で課金先が変わるため、直近の内数の観測を必要とする。  pyfltr: allow-comment"""
+    if engine != "claude" or not model.removesuffix("[1m]").startswith(("fable", "claude-fable-")):
+        return True
+    from agent_toolkit._atk import config_usage
+
+    account = usage_settings.read_metadata("claude").get("account")
+    fetch = config_usage.report_fetch(account)
+    now = time.time()
+    if not account or not fetch or not 0 <= now - fetch["at"] <= usage_observation.FRESH_SECONDS:
+        return False
+    for row in usage_observation.latest_windows("claude", account):
+        if row["window_id"] != "weekly_scoped" or row["observed_at"] < fetch["at"]:
+            continue
+        try:
+            scope = json.loads(row["scope"])
+        except ValueError, TypeError:
+            continue
+        label = scope.get("model") if isinstance(scope, dict) else None
+        if isinstance(label, dict):
+            label = label.get("display_name")
+        if isinstance(label, str) and label.lower().split()[:1] == ["fable"]:
+            used = row.get("used_percent")
+            return (
+                isinstance(used, (float, int)) and used < 100 and not row.get("rejected") and (row.get("resets_at") or 0) > now
+            )
+    return False
+
+
 def _allocated_stage_candidates(snapshot: usage_allocation.Snapshot | None, stage: str) -> str | None:
     """保存済みの配分判断が許可の版と一致すれば、その工程の許可された候補を設定値の書式で返す。  pyfltr: allow-comment"""
     saved = snapshot.last_decision if snapshot else None
@@ -285,6 +315,10 @@ def _allocated_stage_candidates(snapshot: usage_allocation.Snapshot | None, stag
         if candidate.engine != "agy" and (
             current_account(candidate.engine) != f"{candidate.engine}:{candidate.account}"
             or candidate.payment.value not in allocation_kinds(candidate.engine)
+            or (
+                candidate.payment == usage_permissions.Payment.SUBSCRIPTION
+                and not subscription_covers_model(candidate.engine, candidate.model)
+            )
         ):
             continue
         candidates.append(f"{candidate.engine}:{candidate.model}" + (f"/{candidate.effort}" if candidate.effort else ""))

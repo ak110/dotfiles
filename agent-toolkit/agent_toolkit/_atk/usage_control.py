@@ -347,6 +347,8 @@ def _validate(snapshot: allocation.Snapshot, decision: allocation.Decision) -> N
         if row is None or candidate.fast and candidate.engine != "codex":
             raise ValueError("配分の対象アカウントまたは速度が不正です")
         if candidate.payment == permissions.Payment.SUBSCRIPTION:
+            if not config_resolution.subscription_covers_model(candidate.engine, candidate.model):
+                raise ValueError("最新の利用枠からFableの同梱分を確認できません")
             enabled = row.account.subscription
         elif candidate.payment == permissions.Payment.CREDITS:
             enabled = row.account.credits and candidate.engine != "agy"

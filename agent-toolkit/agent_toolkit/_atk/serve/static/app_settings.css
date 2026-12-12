@@ -156,7 +156,7 @@
   }
   #settings-app #settings-nav { position: static; }
 }
-#usage-payg .payg-save-status { overflow-wrap: anywhere; }
+#usage-payg .payg-save-status { overflow-wrap: anywhere; scroll-margin-block: 1px; }
 #usage-payg .payg-save-status:empty { margin-block: 0; }
 #usage-payg-dialog .settings-host-row > label { overflow-wrap: anywhere; }
 #usage-payg-dialog .payg-budget-field input { inline-size: 100%; }

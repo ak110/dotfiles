@@ -160,3 +160,27 @@ def test_expiring_quota_does_not_start_work_without_an_invocation(engine_env, tm
     assert code == 0, error
     [started] = _records(engine_env, "session")
     assert started["name"] == "codex" and "gpt-6-astra" in started["argv"]
+
+
+def test_standard_team_rejects_fable_charged_as_subscription(engine_env, tmp_path, monkeypatch, capsys):
+    _prepare(monkeypatch, 100)
+    review = _review(tmp_path, capsys, "claim")
+    decision = {
+        "reason": "Teamの共通枠だけを観測",
+        "next_review_at": time.time() + 120,
+        "candidates": [
+            {
+                "engine": "claude",
+                "account": "fixture",
+                "stage": "orchestrate",
+                "model": "fable",
+                "payment": "subscription",
+                "effort": "high",
+            }
+        ],
+    }
+    source = tmp_path / "decision.json"
+    source.write_text(json.dumps({"claim": review["claim"], "decision": decision}), encoding="utf-8")
+    assert _main(tmp_path, "config", "usage", "--allocation", "commit", "--decision-file", str(source)) == 2
+    assert "Fable" in capsys.readouterr().err
+    assert not _records(engine_env, "session")
