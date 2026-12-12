@@ -174,9 +174,14 @@ async def serve_peer(
     owned = service_transport.AsyncPeer(peer)
     connection_id = None
     attachment = None
+    tracker = None
     try:
         peer_pid = service_transport.authenticate(peer, server=True)
-        payload = await owned.call(service_transport.receive)
+        try:
+            payload = await owned.call(service_transport.receive)
+        except EOFError:
+            _LOG.info("管理サービスの初回要求前に接続が閉じました: peer_pid=%s", peer_pid)
+            return
         if recovery_only and (service_wire.kind(payload), payload.get("operation")) != (service_wire.RPC, "recover_owner"):
             return
         if service_wire.kind(payload) == service_wire.RPC:
@@ -244,8 +249,9 @@ async def serve_peer(
                 )
             finally:
                 tracker.transport_closed()
-    except Exception:
-        _LOG.exception("管理サービスの接続が失敗しました")
+    except Exception as error:
+        if tracker is None or not tracker.reported(error):
+            _LOG.exception("管理サービスの接続が失敗しました: connection_id=%s", connection_id)
         raise
     finally:
         try:
