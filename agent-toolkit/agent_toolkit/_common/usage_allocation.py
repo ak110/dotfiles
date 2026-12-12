@@ -187,6 +187,9 @@ class Claim(_Record):
     expires_at: pydantic.FiniteFloat
     basis: Identifier | None = None
 
+    def covers(self, now: float, basis: str | None) -> bool:
+        return now < self.expires_at and (basis is None or self.basis is None or basis == self.basis)
+
 
 class _State(_Record):
     snapshot: Snapshot = Snapshot()
@@ -238,7 +241,7 @@ class Store:
     def due(self, *, basis: str | None = None) -> bool:
         state = self._state()
         now = self._now()
-        if state.claim is not None and now < state.claim.expires_at:
+        if state.claim is not None and state.claim.covers(now, basis):
             return False
         previous = state.snapshot.current
         return (
@@ -369,7 +372,7 @@ class Store:
                 and (earlier_check_at is None or previous.decision.next_review_at <= earlier_check_at)
             ):
                 return None
-            if state.claim and now < state.claim.expires_at:
+            if state.claim and state.claim.covers(now, basis):
                 return None
             expires_at = now + ttl
             if not now < expires_at < math.inf:

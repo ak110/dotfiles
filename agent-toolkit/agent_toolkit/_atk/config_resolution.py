@@ -265,7 +265,10 @@ def allocated_stage_candidates(stage: str) -> str | None:
     for candidate in saved.decision.candidates:
         if candidate.stage != stage:
             continue
-        if candidate.engine != "agy" and candidate.payment.value not in allocation_kinds(candidate.engine):
+        if candidate.engine != "agy" and (
+            current_account(candidate.engine) != f"{candidate.engine}:{candidate.account}"
+            or candidate.payment.value not in allocation_kinds(candidate.engine)
+        ):
             continue
         candidates.append(f"{candidate.engine}:{candidate.model}" + (f"/{candidate.effort}" if candidate.effort else ""))
     return ",".join(candidates) or None
@@ -310,6 +313,7 @@ def allocated_codex_fast(stage: str | None, model: str | None, payment: str | No
         and candidate.engine == "codex"
         and codex_models.same_model(candidate.model, model)
         and candidate.payment.value == payment
+        and current_account("codex") == f"codex:{candidate.account}"
     ]
     return matched[0] if matched else None
 
@@ -334,7 +338,12 @@ def _decided_payments(engine: str) -> tuple[str, ...]:
     saved = snapshot.last_decision if snapshot else None
     if snapshot is None or saved is None or saved.revisions.permission != snapshot.revisions.permission:
         return ()
-    return tuple(dict.fromkeys(c.payment.value for c in saved.decision.candidates if c.engine == engine))
+    account = current_account(engine)
+    return tuple(
+        dict.fromkeys(
+            c.payment.value for c in saved.decision.candidates if c.engine == engine and account == f"{engine}:{c.account}"
+        )
+    )
 
 
 def _apply_decided_payments(engine: str, order: tuple[str, ...]) -> tuple[str, ...]:

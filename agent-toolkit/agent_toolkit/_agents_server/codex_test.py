@@ -243,8 +243,9 @@ async def test_start_and_resume_record_owner_and_app_server_processes(
 def _allocate_fast(
     monkeypatch: pytest.MonkeyPatch, fast: bool | None, *, stage: usage_allocation.Stage = "execute", model: str = "sol"
 ) -> None:
+    usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
     candidate = usage_allocation.Candidate(
-        stage=stage, engine="codex", model=model, payment=usage_permissions.Payment.SUBSCRIPTION, fast=fast
+        account="codex-a", stage=stage, engine="codex", model=model, payment=usage_permissions.Payment.SUBSCRIPTION, fast=fast
     )
     decision = usage_allocation.Decision(reason="fixture", next_review_at=1.0, candidates=(candidate,))
     saved = usage_allocation.SavedDecision(
@@ -648,9 +649,10 @@ async def test_transport_checks_generation_after_waiting_for_write_lock(tmp_path
 async def test_allocated_speed_applies_only_to_the_decided_connection(
     monkeypatch: pytest.MonkeyPatch, subscription: bool, provider: str, tier: str, source: str, with_payg: bool
 ) -> None:
+    usage_settings.record_metadata("codex", {"account": "codex-a", "contract": "pro"})
     pairs = ((usage_permissions.Payment.SUBSCRIPTION, True), (usage_permissions.Payment.PAYG, False))
     candidates = tuple(
-        usage_allocation.Candidate(stage="execute", engine="codex", model="sol", payment=payment, fast=fast)
+        usage_allocation.Candidate(account="codex-a", stage="execute", engine="codex", model="sol", payment=payment, fast=fast)
         for payment, fast in (pairs if with_payg else pairs[:1])
     )
     decision = usage_allocation.Decision(reason="fixture", next_review_at=1.0, candidates=candidates)

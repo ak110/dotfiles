@@ -450,3 +450,59 @@ def test_deadline_change_coalesces_and_replaces_inflight_review(tmp_path, capsys
     assert submit(urgent)["current"]
     assert claim("重要バグ:金曜修正・月曜リリース") is None
     assert claim("月曜リリース後に次版を再開")
+
+
+def test_review_compares_model_versions_and_reuses_plan(tmp_path, monkeypatch, capsys):
+    from agent_toolkit._atk import config, config_resolution
+
+    _seed()
+    models = {}
+    monkeypatch.setattr(model_catalog, "cached", lambda engine: models if engine == "codex" else None)
+
+    def run(action, *args):
+        assert _main(tmp_path, "config", "usage", "--allocation", action, *args) == 0
+        return json.loads(capsys.readouterr().out)
+
+    cold = run("claim", "--work-revision", "1")
+    assert not cold["catalogs"]["codex"]
+    models.update({"stable-v1": ["medium"], "new-v2": ["high"]})
+    assert usage_control.review_due()
+    for revision, (model, reason) in enumerate(
+        [
+            ("new-v2", "金曜の修正は同じ版のレビュー精度の評判を暫定採用。費用より見逃しを減らす"),
+            ("stable-v1", "誤指摘の修正が2回続いた。精度を優先し、待たずに別の小修正を先行する"),
+        ],
+        1,
+    ):
+        result = run("claim", "--work-revision", str(revision))
+        assert result["catalogs"]["codex"] == models
+        assert result["claim"] and result["claim"] != cold["claim"]
+        level = models[model][0]
+        decision = {
+            "reason": reason,
+            "concurrency": 2,
+            "next_review_at": time.time() + 300,
+            "candidates": [
+                dict(
+                    stage="review",
+                    engine="codex",
+                    account="fixture",
+                    model=model,
+                    effort=level,
+                    payment="subscription",
+                    fast=True,
+                )
+            ],
+        }
+        source = tmp_path / "decision.json"
+        source.write_text(json.dumps({"claim": result["claim"], "decision": decision}))
+        saved = run("commit", "--decision-file", str(source))
+        assert saved["plan_revision"] == revision
+        assert saved["reason"] == reason
+        assert config.parse_unresolved_model_candidates("review") == [("codex", model, level)]
+        assert config_resolution.allocated_codex_fast("review", model, "subscription") is True
+        repeated = run("claim")
+        assert repeated["claim"] is None and repeated["concurrency"] == 2
+    usage_settings.record_metadata("codex", {"account": "other", "contract": "pro"})
+    assert config.parse_unresolved_model_candidates("review") != [("codex", "stable-v1", "medium")]
+    assert config_resolution.allocated_codex_fast("review", "stable-v1", "subscription") is None

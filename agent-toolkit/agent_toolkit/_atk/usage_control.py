@@ -222,8 +222,13 @@ def review_due() -> bool:
     return store.due(basis=_basis(store.snapshot()))
 
 
-def _basis(snapshot: allocation.Snapshot) -> str:
-    catalogs = {engine: model_catalog.cached(engine) for engine in ("codex", "agy")}
+def _catalogs() -> dict[str, model_catalog.Catalog | None]:
+    return {engine: model_catalog.cached(engine) for engine in ("codex", "agy")}
+
+
+def _basis(snapshot: allocation.Snapshot, catalogs: dict[str, model_catalog.Catalog | None] | None = None) -> str:
+    if catalogs is None:
+        catalogs = _catalogs()
     return _digest([snapshot.revisions.model_dump(), catalogs, usage_demand.activity(), _windows()])
 
 
@@ -307,6 +312,14 @@ def _validate(snapshot: allocation.Snapshot, decision: allocation.Decision) -> N
             )
         if not enabled:
             raise ValueError("許可されていない支払い区分です")
+        if (
+            candidate.engine != "agy"
+            and config_resolution.current_account(candidate.engine) != f"{candidate.engine}:{candidate.account}"
+        ):
+            raise ValueError("現在のアカウントと配分の対象が異なります")
+        config_settings.validate_stage_model_candidates(
+            f"{candidate.engine}:{candidate.model}" + (f"/{candidate.effort}" if candidate.effort else "")
+        )
         if candidate.engine == "claude":
             levels = effort.cli_levels("claude", candidate.model)
         else:
@@ -326,10 +339,17 @@ def review(action: str, source: Path | None, *, work_revision: str | None = None
         if work_revision:
             store.record_work(_digest(work_revision))
         snapshot = synchronize(store)
-        basis = _basis(snapshot)
+        catalogs = _catalogs()
+        basis = _basis(snapshot, catalogs)
         claim = store.claim(ttl=300, basis=basis, expected=snapshot.revisions)
         if claim is None:
-            return {"claim": None, "snapshot": None}
+            saved = snapshot.current
+            active = saved and saved.decision.basis == basis and saved.decision.next_review_at > time.time()
+            return {
+                "claim": None,
+                "snapshot": None,
+                "concurrency": saved.decision.concurrency if saved and active else None,
+            }
         try:
             demand = _demand(snapshot)
         except OSError, ValueError:
@@ -339,9 +359,12 @@ def review(action: str, source: Path | None, *, work_revision: str | None = None
             "claim": claim.model_dump(mode="json"),
             "snapshot": snapshot.model_dump(mode="json"),
             "demand": demand,
+            "catalogs": catalogs,
             "submission_schema": Submission.model_json_schema(),
             "next_action": "delegateの「利用枠の配分」で、進行中のWI・予定と需要を照合し、"
-            "精度・手戻り・費用・失効・締切から工程別に選ぶ。"
+            "精度・手戻り・費用・失効・締切から工程別に選び、資源上限内の並行数をconcurrencyに記す。"
+            "Codexとagyの候補はcatalogsで版とeffortを確かめる。未取得なら"
+            "atk config snapshot --read-only --observe-model-catalogで取得し、版の変更時は再度claimする。"
             "別仕事の先行や回復待ちとの得失をreasonに記し、Claudeの週次・5時間の待機はalwaysとする。"
             "次の回復・期限か30分以内を指定し、"
             "claimとdecisionをJSONにしてatk config usage --allocation commit --decision-file <ファイル>で保存する",
