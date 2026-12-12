@@ -25,9 +25,11 @@ from agent_toolkit._testing.serve_browser_sessions_support import (  # noqa: F40
 )
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
+    _CountedRoute,
     _hold_event_subscription,
     _isolate_screen_server,
     _observe_screen_requests,
+    _wait_read_retry,
     _wait_screen_requests_consumed,
 )
 
@@ -366,12 +368,14 @@ async def test_session_failures_preserve_host_engine_and_record(screen_harness: 
     if narrow:
         failure = "disappeared"
         await page.set_viewport_size({"width": 390, "height": 600})
+    failing = _CountedRoute(lambda route: route.fulfill(status=503, json={"error": "同じ失敗"}))
     if failure == "list":
-        await page.route("**/api/sessions/list", lambda route: route.fulfill(status=503, json={"error": "同じ失敗"}))
+        await page.route("**/api/sessions/list", failing)
     elif failure == "detail":
-        await page.route("**/api/sessions/detail?*", lambda route: route.fulfill(status=503, json={"error": "同じ失敗"}))
+        await page.route("**/api/sessions/detail?*", failing)
     await page.goto(harness.base_url + "/sessions")
     if failure == "list":
+        await _wait_read_retry(lambda: failing.count)
         alert = page.locator("#update-status")
         await playwright.async_api.expect(alert).to_contain_text("セッション一覧を取得できません。")
         return
@@ -388,6 +392,7 @@ async def test_session_failures_preserve_host_engine_and_record(screen_harness: 
         Path(path).unlink()
         await page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     if failure == "detail":
+        await _wait_read_retry(lambda: failing.count)
         await playwright.async_api.expect(page.locator("#update-status")).to_contain_text("セッションの詳細を取得できません。")
         return
     alert = page.get_by_role("status").filter(has_text="選択したセッション記録は見つかりません。")
