@@ -121,6 +121,8 @@ def create_app(
     sessions.state.stop_requested = state.stop_requested
     # 無効な時も解除モードで包み、有効だった時に端末へ残ったService Workerの登録を解除させる。  pyfltr: allow-comment
     # `ProxyFix`はその外側に置き、前置きの下で受付パスとService Workerのスコープを動かす。  pyfltr: allow-comment
+    if config.encrypted_transport:
+        app.asgi_app = _runtime.respond_before_encryption(app.asgi_app, state.shutdown_requested)  # type: ignore[method-assign]
     app.asgi_app = pytilpack.quart.EncryptedTransport(  # type: ignore[method-assign,assignment]
         app,
         exclude_paths=[versions.IDENTITY_PATH],

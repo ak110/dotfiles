@@ -43,6 +43,7 @@ from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import remote as _git_remote
 lazy from agent_toolkit._atk.wi import listing as wi_listing
+lazy from agent_toolkit._atk.wi import listing_candidates
 
 type JsonObject = dict[str, typing.Any]
 
@@ -423,11 +424,12 @@ class Operations:
         scanned, warnings = self._entry_index.scan(wi_constants.WI_STATES if needs_readiness else selected_states)
         branch_registry = wi_branches.registry()
         repo_names = self.repository_short_names()
+        snapshot = wi_readiness.snapshot_from_index(scanned, resolver_cache=resolver_cache) if needs_readiness else ()
         readiness = (
             wi_readiness.calculate_readiness(
                 self.private_notes,
-                target_repo_filter or None,
-                snapshot=wi_readiness.snapshot_from_index(scanned, resolver_cache=resolver_cache),
+                _git_remote.canonical_repo(target_repo_filter, resolver_cache) if target_repo_filter else None,
+                snapshot=snapshot,
                 branch_settings=branch_registry,
                 target_branch=target_branch_filter,
                 resolver_cache=resolver_cache,
@@ -436,6 +438,7 @@ class Operations:
             else wi_readiness.ReadinessResult()
         )
         ready = set(readiness.ready)
+        candidates = listing_candidates.selection_names(snapshot, readiness) if needs_readiness else set()
         for indexed in scanned:
             if indexed.state not in selected_states:
                 continue
@@ -521,6 +524,7 @@ class Operations:
                     **({"target_repo_name": short_name} if short_name else {}),
                     **({"target_repo_id": repo_id} if repo_id and repo_id != item_target_repo else {}),
                     "ready": processable and filename in ready,
+                    "candidate": processable and filename in candidates,
                     "blocked": reason is not None or (processable and answered and filename in readiness.unconfirmed_branches),
                     "blocked_reason": reason,
                     "waiting_for_answer": reason is not None and filename in readiness.unanswered_uwi_waits,
@@ -535,14 +539,15 @@ class Operations:
     def process_loop_queue(self) -> tuple[list[dict[str, object]], list[dict[str, str]]]:
         entries, warnings = self._entry_index.scan(wi_constants.WI_STATES)
         resolver_cache: dict[str, str | None] = {}
+        snapshot = wi_readiness.snapshot_from_index(entries, resolver_cache=resolver_cache)
         readiness = wi_readiness.calculate_readiness(
             self.private_notes,
             None,
-            snapshot=wi_readiness.snapshot_from_index(entries, resolver_cache=resolver_cache),
+            snapshot=snapshot,
             branch_settings=wi_branches.registry(),
             resolver_cache=resolver_cache,
         )
-        ready = set(readiness.ready)
+        ready = listing_candidates.selection_names(snapshot, readiness)
         return [
             {
                 "filename": row.path.name,

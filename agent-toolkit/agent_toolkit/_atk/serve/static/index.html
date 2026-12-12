@@ -439,8 +439,15 @@
     <main id="process-loop-app" tabindex="-1" aria-labelledby="process-loop-heading">
       <h2 id="process-loop-heading" class="visually-hidden">process-loop</h2>
       <section id="process-loop-overview" class="reading-column">
-        <label for="process-loop-history">点検報告</label>
-        <select id="process-loop-history" hidden></select>
+        <div id="process-loop-history">
+          <span>点検報告</span>
+          <span id="report-time"></span>
+          <div id="report-navigation" hidden>
+            <button type="button" id="report-previous" class="button-secondary" aria-label="前の報告">&lt;</button>
+            <button type="button" id="report-next" class="button-secondary" aria-label="次の報告">&gt;</button>
+            <button type="button" id="report-latest" class="button-secondary">最新</button>
+          </div>
+        </div>
         <p id="process-loop-report-state" role="status">取得中…</p>
         <article id="process-loop-report" class="markdown-body"></article>
       </section>

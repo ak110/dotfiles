@@ -37,6 +37,7 @@ async def test_repository_short_names_keep_filter_and_create_identifiers(
     ending = "a-very-long-repository-name"
     first = f"github.com/team-one/{ending}"
     second = f"github.com/team-two/{ending}"
+    third = f"github.com/team-three/{ending}"
     branch_only = "github.com/team-three/branch-only"
     legacy = f"https://{first}.git"
     repositories = {
@@ -46,7 +47,12 @@ async def test_repository_short_names_keep_filter_and_create_identifiers(
     }
     environment_key = config_settings.config_env_name("repositories")
     monkeypatch.setenv(environment_key, json.dumps(repositories))
-    for name, repo in (("first.md", legacy), ("second.md", second), ("unregistered.md", "github.com/team-four/unregistered")):
+    for name, repo in (
+        ("first.md", legacy),
+        ("second.md", second),
+        ("third.md", third),
+        ("unregistered.md", "github.com/team-four/unregistered"),
+    ):
         _entry_path(browser_harness.root, name).write_text(
             f"---\ntype: awi\nstate: inbox\ntarget_repo: {repo}\n---\n\n# {name}\n", encoding="utf-8"
         )
@@ -59,6 +65,11 @@ async def test_repository_short_names_keep_filter_and_create_identifiers(
     await _open_filters(page)
     repo_filter = page.locator("#target-filter")
     await expect(repo_filter.locator(f'option[value="{first}"]')).to_have_text("運用")
+    for identifier in (second, third):
+        await expect(repo_filter.locator(f'option[value="{identifier}"]')).to_have_text(identifier)
+    await repo_filter.select_option(label=third)
+    await expect(page.locator("#wi-effective-conditions")).to_contain_text(f"target_repo: {third}")
+    await expect(page.locator("#entry-list .entry-select")).to_have_text(["third.md"])
     await repo_filter.select_option(first)
     await expect(page.locator("#wi-effective-conditions")).to_contain_text("target_repo: 運用")
     await expect(page.locator("#entry-list .entry-select")).to_have_text(["first.md"])

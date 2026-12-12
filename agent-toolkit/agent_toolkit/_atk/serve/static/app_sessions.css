@@ -338,7 +338,14 @@
   #process-loop-status-at { order: 1; }
 }
 #process-loop-overview { padding-block: var(--space-3); overflow-wrap: anywhere; }
-#process-loop-history { margin-inline-start: var(--space-1); }
+#process-loop-history, #report-navigation:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+#report-navigation { margin-inline-start: auto; }
+#report-time { font-size: var(--font-size-secondary); }
 #process-loop-status #process-loop-intervene > summary {
   inline-size: fit-content;
   color: var(--color-secondary-text);

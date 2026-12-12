@@ -12,6 +12,7 @@ import pytest
 from agent_toolkit._atk.serve import process_loop_status, retained
 from agent_toolkit._atk.serve.browser_process_loop_test import _SESSIONS, _app, _summary_value, _write_orchestrators
 from agent_toolkit._atk.serve.process_loop_intervene_test import _Launches, _repos
+from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_app,
     _browser_fixture,
@@ -68,10 +69,14 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     _Launches(_repos(tmp_path)[0]).install(monkeypatch)
     history = tmp_path / "state" / "agent-toolkit" / "process-loop" / "supervisor" / "report-history.json"
+    filename = "20261212-192036-001.md"
+    wi_entry_files.entry_path(tmp_path, filename).write_text(
+        "---\ntype: awi\nstate: inbox\ntarget_repo: example/repo\n---\n\n# 報告から読むWI\n", encoding="utf-8"
+    )
     first = {
         "at": 1796562000,
         "session": _SESSIONS[0],
-        "text": "## 公開時期は未定\n\nWindowsでの検証が終わり次第、公開を判断します。",
+        "text": "## 公開時期は未定\n\nWindowsでの検証が終わり次第、公開を判断します。\n\n20261212-192036-001.md 報告から読むWI",
     }
     second = {
         "at": 1796563800,
@@ -84,7 +89,9 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
         report = page.locator("#process-loop-report")
         notice = page.locator("#process-loop-report-state")
-        select = page.locator("#process-loop-history")
+        previous = page.locator("#report-previous")
+        newer = page.locator("#report-next")
+        latest = page.locator("#report-latest")
         await expect(page.locator("#process-loop-transcript")).to_be_hidden()
         await expect(notice).to_contain_text("まだ報告はありません")
         history.write_text(json.dumps([first]), encoding="utf-8")
@@ -108,7 +115,7 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
             await expect(status.locator("summary")).to_have_text("介入")
             excluded = "稼働中のレーン|採用（通常AWI・30分）|要打ち手|回答待ちのUWI|期間別実績|マージ用AWI|診断"
             assert not re.search(excluded, await status.text_content() or "")
-            await select.press("Shift+Tab")
+            await previous.press("Shift+Tab")
             intervention = page.locator("#process-loop-intervene > summary")
             await expect(intervention).to_be_focused()
             await intervention.press("Enter")
@@ -116,7 +123,23 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
             await intervention.press("Shift+Tab")
             await expect(page.locator("#process-loop-log-button")).to_be_focused()
             await expect(page.locator("#process-loop-intervene-form")).to_be_hidden()
-        await select.press("ArrowDown")
+        await expect(newer).to_be_disabled()
+        await expect(latest).to_be_disabled()
+        await previous.press("Enter")
+        await expect(previous).to_be_disabled()
+        await report.get_by_role("link", name=filename).click()
+        await expect(page.locator(".wi-reference-dialog")).to_contain_text("報告から読むWI")
+        await page.keyboard.press("Escape")
+        third = {**second, "at": 1796565600, "text": "新着報告"}
+        history.write_text(json.dumps([third, second, first]), encoding="utf-8")
+        await page.clock.fast_forward(11_000)
+        await expect(report).to_contain_text("Windowsでの検証")
+        await newer.click()
+        await expect(report).to_contain_text("dotfiles")
+        await latest.click()
+        await expect(report).to_contain_text("新着報告")
+        await previous.click()
+        await previous.click()
         await expect(report).to_contain_text("Windowsでの検証")
         history.write_text("{", encoding="utf-8")
         await page.clock.fast_forward(11_000)

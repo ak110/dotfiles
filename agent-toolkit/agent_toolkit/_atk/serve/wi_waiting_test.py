@@ -81,6 +81,7 @@ def test_waiting_controls_preserve_search_and_advance_after_success_only() -> No
 bindEvents();
 elements['search-input'].value = '検索入力';
 elements['state-filter'].value = 'hold';
+replaceOptions(elements['target-filter'], ['example/search'], 'all', repositoryOptionNames);
 elements['target-filter'].value = 'example/search';
 setDisplayMode('waiting');
 const query = buildQuery().toString();

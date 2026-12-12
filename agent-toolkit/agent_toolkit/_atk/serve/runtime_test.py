@@ -210,3 +210,30 @@ async def test_warm_index_failure_warning_names_check_targets(
     assert "想定外の失敗" in record.getMessage()
     assert f"WIの保存先（{tmp_path}）の読取権限" in record.getMessage()
     assert record.exc_info is not None
+
+
+@pytest.mark.asyncio
+async def test_shutdown_interrupts_before_decryption() -> None:
+    shutdown = asyncio.Event()
+    receiving = asyncio.Event()
+    sent = []
+
+    async def receive() -> None:
+        receiving.set()
+        await asyncio.Event().wait()
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    async def read_body(_scope: Any, incoming: Any, _send: Any) -> None:
+        await incoming()
+
+    outer = runtime.ShutdownAwareAsgi(read_body, shutdown)
+    async with asyncio.timeout(5):
+        request = asyncio.create_task(outer({"type": "http"}, receive, send))
+        await receiving.wait()
+        shutdown.set()
+        await request
+    start, body = sent
+    assert start["status"] == 503
+    assert body["more_body"] is False

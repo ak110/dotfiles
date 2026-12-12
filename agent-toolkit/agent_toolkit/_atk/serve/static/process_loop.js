@@ -1,5 +1,6 @@
 import {BASE_PATH, formatDisplayTime, identifierElement, recordUpdateSuccess, recoverRead, setDisplayedReadError, textWithIdentifiers} from "./common.js";
 import {renderSessionEvent} from "./session_event.js";
+import {decorateWiReferences} from "./wi_reference.js";
 import {registerScreen} from "./shell.js";
 import "./process_loop_intervene.js";
 
@@ -36,7 +37,10 @@ let lastScrollTop = 0;
 
 const statusSummary = document.getElementById("process-loop-status-summary");
 const overview = document.getElementById("process-loop-overview");
-const historySelect = document.getElementById("process-loop-history");
+const previousReport = document.getElementById("report-previous");
+const nextReport = document.getElementById("report-next");
+const latestReport = document.getElementById("report-latest");
+let reportIndex = 0;
 const reportBody = document.getElementById("process-loop-report");
 const reportState = document.getElementById("process-loop-report-state");
 const overviewButton = document.getElementById("process-loop-overview-button");
@@ -99,11 +103,20 @@ function showLog(log) {
 overviewButton.addEventListener("click", () => showLog(false));
 logButton.addEventListener("click", () => showLog(true));
 
-function renderReport() {
+function renderReport(index) {
+  reportIndex = index;
+  const row = reports[index];
+  document.getElementById("report-navigation").hidden = !row;
+  document.getElementById("report-time").textContent = row ? formatDisplayTime(row.at * 1000) : "";
+  previousReport.disabled = index >= reports.length - 1;
+  nextReport.disabled = latestReport.disabled = index === 0;
   // pyfltr: allow-comment serveが生HTMLを無効にして整形した本文だけを使う。
-  reportBody.innerHTML = reports[historySelect.selectedIndex]?.html ?? "";
+  reportBody.innerHTML = row?.html ?? "";
+  decorateWiReferences(reportBody);
 }
-historySelect.addEventListener("change", renderReport);
+previousReport.addEventListener("click", () => renderReport(reportIndex + 1));
+nextReport.addEventListener("click", () => renderReport(reportIndex - 1));
+latestReport.addEventListener("click", () => renderReport(0));
 
 function reportUnavailable() {
   reportState.hidden = false;
@@ -115,9 +128,7 @@ async function refreshReports(host) {
     reportRequest?.abort();
     reportHost = host;
     reports = [];
-    historySelect.replaceChildren();
-    historySelect.hidden = true;
-    reportBody.replaceChildren();
+    renderReport(0);
     reportState.hidden = false;
     reportState.textContent = "取得中…";
   } else if (reportRequest && !reportRequest.signal.aborted) return;
@@ -134,13 +145,12 @@ async function refreshReports(host) {
     reportState.hidden = data.reports.length > 0;
     reportState.textContent = reportState.hidden ? "" : "まだ報告はありません。";
     if (JSON.stringify(reports) === JSON.stringify(data.reports)) return;
-    const selected = historySelect.selectedIndex > 0 ? historySelect.value : null;
+    const selected = reportIndex > 0 ? reports[reportIndex] : null;
     reports = data.reports;
-    historySelect.hidden = !reports.length;
-    historySelect.replaceChildren(...reports.map((row, index) =>
-      new Option(`${index ? "過去" : "最新"}　${formatDisplayTime(row.at * 1000)}`, `${row.session}:${row.at}`)));
-    if (selected && [...historySelect.options].some(option => option.value === selected)) historySelect.value = selected;
-    renderReport();
+    if (selected && reports.length && !reports.some(row => row.session === selected.session && row.at === selected.at)) {
+      reports.push(selected);
+    }
+    renderReport(selected ? Math.max(0, reports.findIndex(row => row.session === selected.session && row.at === selected.at)) : 0);
   } catch {
     if (!request.signal.aborted) reportUnavailable();
   } finally {

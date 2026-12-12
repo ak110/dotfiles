@@ -177,10 +177,10 @@ export async function loadEntries({announce = false, showLoading = true, timing 
       wiState.entries = Array.isArray(payload.entries) ? payload.entries : [];
       applyPagination(payload);
       const stats = payload.state_counts;
-      counts.hidden = !(Number.isInteger(stats?.inbox) && Number.isInteger(stats?.processing));
+      counts.hidden = !['ready', 'processing', 'cooldown', 'dependency'].every(key => Number.isInteger(stats?.[key]));
       if (!counts.hidden) {
         // pyfltr: allow-comment 検索中であることは表示モードと検索欄で分かるため前置きを付けず、入力で行の長さと折り返しを変えない。
-        counts.textContent = `inbox ${stats.inbox}件、processing ${stats.processing}件`;
+        counts.textContent = `着手可能 ${stats.ready}件、処理中 ${stats.processing}件、冷却中 ${stats.cooldown}件、依存待ち ${stats.dependency}件`;
       }
       const selected = wiState.entries.find(item => entryKey(item) === entryKey(wiState.currentEntry));
       if (selected) wiState.currentEntry = {...wiState.currentEntry, ...selected};
@@ -310,7 +310,12 @@ export async function loadTargetRepos({timing = {}} = {}) {
     const repos = Array.isArray(payload.repos) ? payload.repos : [];
     wiState.repoNames = payload.repo_names ?? {};
     wiState.repoCandidates = repos;
-    replaceOptions(byId('target-filter'), repos, 'all', repositoryOptionNames);
+    replaceOptions(byId('target-filter'), repos, 'all', values => {
+      const labels = repositoryOptionNames(values);
+      const counts = new Map();
+      for (const label of labels) counts.set(label, (counts.get(label) || 0) + 1);
+      return labels.map((label, i) => counts.get(label) > 1 ? values[i] : label);
+    });
     setUpdateError("wi", "repos");
     refreshRepositoryDisplays();
     return true;
