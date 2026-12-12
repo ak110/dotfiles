@@ -34,10 +34,11 @@
   white-space: nowrap;
 }
 #screen-wi .wi-screen-scroll {
+  --operation-notice-clearance: 0px;
   flex: 1 1 auto;
   min-block-size: 0;
   overflow: auto;
-  padding-block-end: var(--operation-notice-clearance, 0px);
+  padding-block-end: var(--operation-notice-clearance);
   scroll-padding-block-start: calc(var(--control-height) + var(--space-3));
   scroll-padding-block-end: var(--operation-notice-scroll-padding, 0px);
 }
