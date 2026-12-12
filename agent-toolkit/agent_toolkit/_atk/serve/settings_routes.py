@@ -24,7 +24,7 @@ from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.serve.remote import SSH_CREATIONFLAGS, SSH_SESSION_OPTIONS
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError, web_input_error_from
-from agent_toolkit._common import network_failures, network_retry, storage_locations
+from agent_toolkit._common import env_values, network_failures, network_retry, storage_locations
 from agent_toolkit._common.process_tree import run_with_timeout
 lazy from agent_toolkit._atk.loop import service as loop_service
 
@@ -359,7 +359,7 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
     if not snapshot.get("legacy"):
         operation = "atk config update"
     else:
-        if action != "set" or payload.get("key") == "gemini_api_key":
+        if action != "set" or payload.get("key") in env_values.GEMINI_KEYS:
             raise ValueError("この操作を設定画面から行うにはSSH先のatkを更新してください")
         key, value = config_screen.operation_text(payload, "key"), config_screen.operation_text(payload, "value")
         # pyfltr: allow-comment 接続先のCLIが標準入力に対応しないため、cmd.exe・POSIXシェルの両方で引用が不要な1引数に限る。
@@ -421,7 +421,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
     async def read_remote(host: str) -> dict[str, typing.Any]:
         async with locks.setdefault(host, asyncio.Lock()):
             snapshot, _runner = await remote_reads.run(app, _remote_snapshot, host, read_only=True)
-            snapshot["fetched_at"] = datetime.datetime.now(datetime.UTC).isoformat()
+            snapshot["fetched_at"] = datetime.datetime.now().astimezone().isoformat()
             return snapshot
 
     observations.register("settings", read_remote, 60, lambda: _remote_hosts())

@@ -1,5 +1,5 @@
 ---
-verified-digest: 9f1cd5160c4b3896d95c11d28f0970953ee7033332ebf82e4f4989af1ebf5210
+verified-digest: 9083b098774aed15064a47beb962307567fc4c7c4488e5433b7a1b7606f5173f
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -127,7 +127,7 @@ CLIの確定未配送と判定不能を区別できることは `runner_test.py`
 
 - `short`: 2,585回・2,561回
 - `wide`: 204,379回・203,299回
-- `deep`: 809,607回・809,175回
+- `deep`: 809,898回・809,466回
 
 2026年12月11日、Linuxで、実行中の会話へ定期の仕事の単独の起こしを期限で送る変更（期日の判定は`periodic.py`）の後に、commit `2934b60d29`で全範囲を実行し、性質1〜10に違反はなかった。
 その後、監査の読み取りだけが使う`periodic.read_observed`で、記録のある仕事の実施時刻が不正なときも未確認にした。

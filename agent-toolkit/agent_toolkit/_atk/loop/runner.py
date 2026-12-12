@@ -56,6 +56,7 @@ from agent_toolkit._common import (
 )
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common.atomic_file import atomic_write
+from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.process_identity import ProcessIdentity
 from agent_toolkit._common.service_code_identity import code_digest
 
@@ -70,6 +71,10 @@ _CHECK_SECONDS = 30.0
 """契機が無い時にオーケストレーターの状態を照会する間隔。照会は`atk`の子を起動するので毎回は行わない。  pyfltr: allow-comment"""
 _GENERATION_SECONDS = 120.0
 _WAIT_NOTICE_SECONDS = 20.0
+
+
+def _report_failure(detail: str) -> None:
+    print("ERROR process-loop:", redact_secrets(detail), flush=True)
 
 
 def root() -> pathlib.Path:
@@ -222,7 +227,7 @@ class AgentsOperations:
             except (OSError, subprocess.SubprocessError) as error:
                 ok, detail = False, str(error)
             if not ok:
-                print(f"会話{session_id}を{command}できない（後任・次の監査は続ける）: {detail}", flush=True)
+                _report_failure(f"会話{session_id}を{command}できない（後任・次の監査は続ける）: {detail}")
 
     def release_predecessor(self, session_id: str) -> bool:
         record = session_registry.resolve(session_id)
@@ -249,16 +254,17 @@ class AgentsOperations:
         try:
             result = children.atk(["agents", "show", session_id], session_id=self.supervisor_id, timeout=60)
         except (OSError, subprocess.SubprocessError) as error:
-            print(f"オーケストレーターの状態を照会できない: {error}", flush=True)
+            _report_failure(f"オーケストレーターの状態を照会できない: {error}")
             return sv.SessionInfo(sv.UNREACHABLE)
         if result.returncode != 0:
             if sessions.UNKNOWN in result.stdout + result.stderr:
                 return sv.SessionInfo(None)
-            print(f"オーケストレーターの状態を照会できない: {children.tail(result, 300)}", flush=True)
+            _report_failure(f"オーケストレーターの状態を照会できない: {children.tail(result, 300)}")
             return sv.SessionInfo(sv.UNREACHABLE)
         try:
             value = children.json_output(result)
         except ValueError:
+            _report_failure("オーケストレーターの状態を解釈できない")
             return sv.SessionInfo(sv.UNREACHABLE)
         self._report_usage_wait(session_id, value)
         return sv.SessionInfo(
@@ -300,7 +306,7 @@ class AgentsOperations:
                 + "\n",
             )
         except OSError as error:
-            print(f"オーケストレーターの利用上限の解除待ちを記録できない: {error}", flush=True)
+            _report_failure(f"オーケストレーターの利用上限の解除待ちを記録できない: {error}")
 
     def send(self, session_id: str, text: str) -> str | None:
         return self._send(session_id, text)
@@ -358,18 +364,18 @@ class AgentsOperations:
         try:
             self._ensure_service()
         except (OSError, ValueError, subprocess.SubprocessError) as error:
-            print(f"オーケストレーターへ送れない: {error}", flush=True)
+            _report_failure(f"オーケストレーターへ送れない: {error}")
             return sv.SEND_FAILED
         try:
             result = children.atk(
                 ["agents", "send-message", "--arguments-file", str(path)], session_id=self.supervisor_id, timeout=180
             )
         except (OSError, ValueError, subprocess.SubprocessError) as error:
-            print(f"オーケストレーターへ送れない: {error}", flush=True)
+            _report_failure(f"オーケストレーターへ送れない: {error}")
             return sv.SEND_FAILED if delivery_id is None else None
         ok, detail = children.outcome(result)
         if not ok:
-            print(f"オーケストレーターへ送れない: {detail}", flush=True)
+            _report_failure(f"オーケストレーターへ送れない: {detail}")
             if delivery_id is not None:
                 return self._failed_wake(result, session_id, delivery_id)
             rejected = delivery_class.parse(result.stdout + "\n" + result.stderr) == delivery_class.REJECTED
@@ -377,6 +383,7 @@ class AgentsOperations:
         try:
             value = children.json_output(result)
         except ValueError:
+            _report_failure("伝言の送信結果を解釈できない")
             return None
         delivery = value.get("delivery") if isinstance(value, dict) else None
         return delivery if isinstance(delivery, str) and delivery else None
@@ -389,13 +396,13 @@ class AgentsOperations:
             directory = progress_service_load.current_directory(children.environment(self.supervisor_id))
             return service_load.read_current(directory, now=time.time())[1]
         except (OSError, ValueError) as error:
-            print(f"agents_serverの負荷を読めない: {error}", flush=True)
+            _report_failure(f"agents_serverの負荷を読めない: {error}")
             return None
 
     def registered_lanes(self) -> set[str] | None:
         listed = lane_records.list_resources()
         if listed["errors"]:
-            print(f"レーンの登録を読めないため、process-loop/lanes/の片付けを見送る: {listed['errors'][0]}", flush=True)
+            _report_failure(f"レーンの登録を読めないため、process-loop/lanes/の片付けを見送る: {listed['errors'][0]}")
             return None
         # process-loop/lanes/のディレクトリは割当識別子で名付ける。  # pyfltr: allow-comment
         # 表示番号は他のレーンが使い回すため照合に使わない。  # pyfltr: allow-comment
@@ -414,7 +421,7 @@ class AgentsOperations:
                 try:
                     ownership, _ = lane_records.lane_wi_ownership(record, callers)
                 except Exception as error:  # noqa: BLE001  # 割当の読み取りの失敗で伝言を止めない
-                    print(f"レーン{record.get('lane')}の割当を読めないため、集約の候補から外す: {error}", flush=True)
+                    _report_failure(f"レーン{record.get('lane')}の割当を読めないため、集約の候補から外す: {error}")
                     return False
                 if ownership != "unleased":
                     return ownership == "owned"
@@ -430,7 +437,7 @@ class AgentsOperations:
 
             return lane_report.integration_groups(*directories, include=owned)
         except (OSError, ValueError) as error:
-            print(f"統合を待つレーンを読めないため、集約の候補を伝言に添えない: {error}", flush=True)
+            _report_failure(f"統合を待つレーンを読めないため、集約の候補を伝言に添えない: {error}")
             return []
 
     def throughput_shortfall(self, now: float) -> list[str]:
@@ -440,7 +447,7 @@ class AgentsOperations:
 
             return snapshot.queue_lines(self.directory, _private_notes.default_private_notes(), now=now)
         except Exception as error:  # noqa: BLE001  # 集計の失敗でキューの再判定の伝言を止めない
-            print(f"処理量と工程別の所要を集計できない: {error}", flush=True)
+            _report_failure(f"処理量と工程別の所要を集計できない: {error}")
             return [f"  - 処理量: 実績と工程別の所要を集計できなかった（{error}）。atk wi process-loop snapshotで確かめる。"]
 
     def open_failure(self, proposal: str, title: str) -> str:
@@ -585,7 +592,7 @@ class _Loop:
             try:
                 children.ensure_service(self.supervisor.supervisor_id)
             except service_distribution.AcceptanceOutsideNamespace as error:
-                print(f"別名前空間にある管理サービスの受付を利用できないため、起動できるまで待つ: {error}", flush=True)
+                _report_failure(f"別名前空間にある管理サービスの受付を利用できないため、起動できるまで待つ: {error}")
             else:
                 return not self.stopping
         finally:
@@ -646,7 +653,7 @@ class _Loop:
         try:
             backlog = children.agents_server().backlog(supervisor_id, f"{supervisor_id}.json")
         except OSError as error:
-            print(f"書込主体{supervisor_id}.jsonの待機の材料を確かめられなかった（次の巡回で確かめ直す）: {error}", flush=True)
+            _report_failure(f"書込主体{supervisor_id}.jsonの待機の材料を確かめられなかった（次の巡回で確かめ直す）: {error}")
             backlog = ()
         if waiter.exit_code() == sessions.ABSENT:
             self._host_absent_backlog = self._host_started_backlog

@@ -631,5 +631,5 @@ def test_ci_first_runs_in_continued_session_are_attributed_in_each_period(
         if row["kind"] == "cost-metrics-coverage"
     }
     assert coverage == {"previous": 1, "current": 0}
-    assert rows[-1]["since"] == later
-    assert rows[-1]["until"] == periods[1][1]
+    assert rows[-1]["since"] == datetime.datetime.fromisoformat(later).astimezone().isoformat()
+    assert rows[-1]["until"] == datetime.datetime.fromisoformat(periods[1][1]).astimezone().isoformat()

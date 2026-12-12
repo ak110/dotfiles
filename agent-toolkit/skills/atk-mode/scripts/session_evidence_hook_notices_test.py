@@ -7,6 +7,7 @@ import pathlib
 
 import pytest
 import session_review_evidence as evidence
+from agent_toolkit._common import display_time
 from agent_toolkit._testing.helpers import _write_transcript
 from agent_toolkit._testing.session_evidence_support import (
     assistant_usage_entry,
@@ -76,7 +77,7 @@ def test_observation_boundary_excludes_later_main_records_in_all_modes(
 
     assert evidence.main([*base, "--stats"]) == 0
     summary = events_by_kind(read_jsonl(capsys), "stats-summary")[0]
-    assert summary["end"] == "2026-09-01T00:00:02Z"
+    assert summary["end"] == display_time.local_iso("2026-09-01T00:00:02Z")
 
     assert evidence.main([*base, "--hook-notices"]) == 0
     hook_events = read_jsonl(capsys)

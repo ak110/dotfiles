@@ -18,6 +18,10 @@ from agent_toolkit._common.next_action import NEXT_ACTION_PREFIX
 from agent_toolkit._testing.agents_server_commands_support import _LONG_REPLY, _write_jsonl, _write_mixed_claude_record
 
 
+def _shown(second: int) -> str:
+    return display_time.format_display_time(datetime.datetime(2026, 9, 24, 0, 0, second, tzinfo=datetime.UTC), seconds=True)
+
+
 def test_agents_logs_reads_claude_record(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -42,7 +46,7 @@ def test_agents_logs_reads_claude_record(
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "logs", "session-1"])
 
-    assert "[2026-09-24T00:00:00Z] user: 調査して" in capsys.readouterr().out
+    assert f"[{_shown(0)}] user: 調査して" in capsys.readouterr().out
 
 
 def test_agents_logs_markdown_keeps_turns_and_tool_result_together(
@@ -239,8 +243,9 @@ def test_agents_logs_bulk_export_filters_projects_and_preserves_existing_files(
     with pytest.raises(SystemExit, match="0"):
         atk.main(["agents", "logs", "--all", "--format", "markdown", "--output-dir", str(output_dir)])
     assert len(list(output_dir.glob("*.md"))) == 4
-    assert (output_dir / "20260924_000000.md").is_file()
-    assert len(list(output_dir.glob("20260924_000000_*.md"))) == 1
+    stamp = datetime.datetime.fromisoformat("2026-09-24T00:00:00Z").astimezone().strftime("%Y%m%d_%H%M%S")
+    assert (output_dir / f"{stamp}.md").is_file()
+    assert len(list(output_dir.glob(f"{stamp}_*.md"))) == 1
     first_contents = {path.name: path.read_text(encoding="utf-8") for path in output_dir.glob("*.md")}
     capsys.readouterr()
 
@@ -382,9 +387,9 @@ def test_logs_text_default_follows_conversation_with_blank_lines(
     output = capsys.readouterr().out
     clipped = "長" * session_record_format.SUMMARY_TEXT_LIMIT + session_record_format.OMISSION_MARK
     items = [
-        "[2026-09-24T00:00:00Z] user: 調査して",
-        "[2026-09-24T00:00:03Z] tool_result: 失敗した出力",
-        f"[2026-09-24T00:00:04Z] assistant: {clipped}",
+        f"[{_shown(0)}] user: 調査して",
+        f"[{_shown(3)}] tool_result: 失敗した出力",
+        f"[{_shown(4)}] assistant: {clipped}",
     ]
     assert output.endswith("\n\n".join(items) + "\n\n")
     for omitted in ("思考の本文", "tool_call", "成功した出力", _LONG_REPLY):
@@ -402,12 +407,12 @@ def test_logs_verbose_keeps_current_events_with_blank_lines(
         atk.main(["agents", "logs", "session-1", "--verbose"])
 
     items = [
-        "[2026-09-24T00:00:00Z] user: 調査して",
-        "[2026-09-24T00:00:01Z] thinking: 思考の本文",
-        "[2026-09-24T00:00:01Z] tool_call: Bash",
-        "[2026-09-24T00:00:02Z] tool_result: 成功した出力",
-        "[2026-09-24T00:00:03Z] tool_result: 失敗した出力",
-        f"[2026-09-24T00:00:04Z] assistant: {_LONG_REPLY}",
+        f"[{_shown(0)}] user: 調査して",
+        f"[{_shown(1)}] thinking: 思考の本文",
+        f"[{_shown(1)}] tool_call: Bash",
+        f"[{_shown(2)}] tool_result: 成功した出力",
+        f"[{_shown(3)}] tool_result: 失敗した出力",
+        f"[{_shown(4)}] assistant: {_LONG_REPLY}",
     ]
     assert capsys.readouterr().out == "\n\n".join(items) + "\n\n"
 
@@ -428,7 +433,7 @@ def test_logs_follow_uses_conversation_summary(
         atk.main(["agents", "logs", "session-1", "--follow"])
 
     output = capsys.readouterr().out
-    assert output.startswith("[2026-09-24T00:00:00Z] user: 調査して\n\n[2026-09-24T00:00:03Z] tool_result: 失敗した出力\n\n")
+    assert output.startswith(f"[{_shown(0)}] user: 調査して\n\n[{_shown(3)}] tool_result: 失敗した出力\n\n")
     assert "思考の本文" not in output and "成功した出力" not in output
 
 

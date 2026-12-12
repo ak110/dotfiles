@@ -412,7 +412,7 @@ class BatchWriter:
 
 
 def timestamp() -> str:
-    return datetime.datetime.now(datetime.UTC).isoformat()
+    return datetime.datetime.now().astimezone().isoformat()
 
 
 def key(host: str, session_id: str) -> str:

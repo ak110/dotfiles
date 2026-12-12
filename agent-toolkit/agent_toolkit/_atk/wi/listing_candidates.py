@@ -86,6 +86,10 @@ def selection_candidates(
     return tuple(sorted(unique.values(), key=lambda entry: (entry[0].name, entry[1] or "")))
 
 
+def selection_names(entries: tuple[_wi_entries.EntryRecord, ...], readiness: ReadinessResult) -> set[str]:
+    return {entry[0].name for entry in selection_candidates(entries, readiness)}
+
+
 def configured_repo_snapshot(
     private_notes: pathlib.Path,
     repositories: tuple[_config.ConfiguredRepository, ...] | None = None,

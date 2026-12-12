@@ -55,6 +55,7 @@ from agent_toolkit._agents_server.state_publication import (
 from agent_toolkit._agents_server.state_resume import TicketOutcome
 from agent_toolkit._common import (
     delivery_class,
+    display_time,
     process_tree,
     recorded_process,
     runtime_environment,
@@ -497,7 +498,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                 and candidate.model_output_observed
                 and candidate.error is None
                 and candidate.api_error is None
-                and (candidate.last_model_response_at or "") > (current.started_at or "")
+                and display_time.iso_sort_key(candidate.last_model_response_at) > display_time.iso_sort_key(current.started_at)
             ]
         )
         if not observations and quota is None:

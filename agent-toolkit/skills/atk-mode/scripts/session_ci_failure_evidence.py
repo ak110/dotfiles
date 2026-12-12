@@ -10,7 +10,7 @@ from collections.abc import Iterator
 from typing import Any, cast
 
 import yaml
-from agent_toolkit._common import process_tree
+from agent_toolkit._common import display_time, process_tree
 
 _GITHUB_RUN = re.compile(r"https://github\.com/([a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+)/actions/runs/([0-9]+)")
 _OID = re.compile(r"[0-9a-f]{40}")
@@ -316,6 +316,10 @@ def collect(run_url: str, *, metadata_only: bool = False) -> dict[str, Any]:
             repo, _github(f"{endpoint}/jobs?per_page=100", paginate=True), commit
         )
         _add_junit(repo, run_id, evidence["jobs"])
+        for job in evidence["jobs"]:
+            for field in ("started_at", "completed_at"):
+                if isinstance(job.get(field), str):
+                    job[field] = display_time.local_iso(job[field])
         try:
             evidence["pre_commit"] = _hook_configuration(repo, commit)
         except OSError, ValueError, subprocess.SubprocessError, yaml.YAMLError:

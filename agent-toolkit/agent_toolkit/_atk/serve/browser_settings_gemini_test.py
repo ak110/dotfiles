@@ -30,13 +30,14 @@ pytestmark = [pytest.mark.browser]
     reason="実ブラウザーの設定画面とCLIでキーの変更を6回照合し、利用枠画面とCLI JSONを2状態で照合する。",
 )
 @pytest.mark.asyncio(loop_scope="session")
-async def test_gemini_key_is_masked_and_does_not_unlock_usage(
+async def test_gemini_key_is_masked_and_shows_prepay_conditions(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     page = screen_harness.page
     expect = playwright.async_api.expect
     keys = ("dummy-cli-key", "dummy-browser-key", "dummy-cli-update", "dummy-browser-again")
     printed: list[str] = []
+    config_settings.save_config({**config_settings.load_config(), "gemini_api_key": "dummy-retired"})
     now = time.time()
     store = usage_control.local_store()
     row = usage_allocation.Observation(
@@ -61,8 +62,14 @@ async def test_gemini_key_is_masked_and_does_not_unlock_usage(
     async def screen_field() -> playwright.async_api.Locator:
         await page.goto(screen_harness.base_url + "/settings")
         await page.get_by_role("navigation", name="設定の分類").get_by_text("接続・資格情報", exact=True).click()
-        row = page.locator('[data-setting="gemini_api_key"]')
+        row = page.locator('[data-setting="gemini_credits_api_key"]')
         await _open_setting(row)
+        await expect(row).not_to_contain_text("既定値:")
+        await expect(row).to_contain_text("後払いや請求書払いのキーを登録すると実費が上限なく")
+        for term in ("最低5ドル", "自動チャージ", "約10分間", "請求書払い", "実費が上限なく", "同意", "1担当"):
+            await expect(row).to_contain_text(term)
+        await expect(row).to_contain_text("gemini_payg_api_keyに登録し直してください")
+        await expect(row).not_to_contain_text("dummy-retired")
         field = row.get_by_label("browser-test", exact=True)
         await expect(field).to_have_attribute("type", "password")
         return field
@@ -70,20 +77,22 @@ async def test_gemini_key_is_masked_and_does_not_unlock_usage(
     async def screen_save(value: str) -> None:
         field = await screen_field()
         await field.fill(value)
-        await page.locator('[data-setting="gemini_api_key"]').get_by_role("button", name="保存").click()
-        await expect(page.locator('[data-setting="gemini_api_key"] .settings-item-result')).to_have_text("保存しました。")
+        await page.locator('[data-setting="gemini_credits_api_key"]').get_by_role("button", name="保存").click()
+        await expect(page.locator('[data-setting="gemini_credits_api_key"] .settings-item-result')).to_have_text(
+            "保存しました。"
+        )
 
     async def agree(registered: bool, *, usage: bool = False) -> None:
         await expect(await screen_field()).to_have_value("[REDACTED]" if registered else "")
-        assert cli("config", "get", "gemini_api_key").strip() == ("[REDACTED]" if registered else "")
+        assert cli("config", "get", "gemini_credits_api_key").strip() == ("[REDACTED]" if registered else "")
         printed.append(await page.content())
         saved = config_settings.config_file_path().read_text(encoding="utf-8")
         assert not any(key in text for key in keys for text in (*printed, saved))
         if not usage:
             return
         allocation = json.loads(cli("config", "usage", "--json"))["allocation"]
-        benefit = allocation["google_benefit"]
-        assert (benefit["key_registered"], benefit["credits_permitted"], benefit["available"]) == (registered, False, False)
+        assert "google_benefit" not in allocation
+        await screen_harness.prepare_values()
         await page.goto(screen_harness.base_url + "/usage")
         content = page.locator("#usage-content")
         stamp = "async seconds => (await import('./static/usage_display.js')).displayTimeFromSeconds(seconds)"
@@ -95,38 +104,26 @@ async def test_gemini_key_is_masked_and_does_not_unlock_usage(
                     for key in ("observed_at", "updated_at", "next_check_at")
                 ]
             ),
-            f"google_benefit: key_registered: {str(registered).lower()} · credits_permitted: false · available: false",
-            f"google_benefit: reason: {benefit['reason']}",
         ]
         for text in expected:
             await expect(content.get_by_text(text, exact=True)).to_be_visible()
-        assert "キー登録や入金は不要" in benefit["reason"]
+        await expect(content).not_to_contain_text("Google特典")
+        await expect(page.locator('[data-payg-engine="gemini"]')).to_contain_text("モデル単価")
         printed.append(await page.content())
         assert not any(key in text for key in keys for text in printed)
         await _screenshot(page, f"usage-google-benefit-{str(registered).lower()}")
 
-    cli("config", "set", "gemini_api_key", keys[0])
-    await screen_harness.prepare_values()
+    cli("config", "set", "gemini_credits_api_key", keys[0])
     await agree(True, usage=True)
     await screen_save(keys[1])
-    assert config_settings.load_config()["gemini_api_key"] == keys[1]
+    assert config_settings.load_config()["gemini_credits_api_key"] == keys[1]
     await agree(True)
-    cli("config", "set", "gemini_api_key", keys[2])
+    cli("config", "set", "gemini_credits_api_key", keys[2])
     await agree(True)
     await screen_save("")
     await agree(False, usage=True)
-    permission = page.locator('[data-setting="google_credits_permitted"]')
-    await _open_setting(permission)
-    await permission.locator("select").select_option("true")
-    await permission.get_by_role("button", name="保存").click()
-    await expect(permission.locator(".settings-item-result")).to_have_text("保存しました。")
-    benefit = json.loads(cli("config", "usage", "--json"))["allocation"]["google_benefit"]
-    assert benefit["credits_permitted"] and not benefit["available"] and not benefit["key_registered"]
-    group = page.locator(".metric-section").filter(has=permission)
-    await expect(group).to_contain_text("credits_permitted: true · available: false")
-    await expect(group).to_contain_text(benefit["reason"])
-    cli("config", "set", "google_credits_permitted", "--clear")
+    await expect(page.locator('[data-setting="google_credits_permitted"]')).to_have_count(0)
     await screen_save(keys[3])
     await agree(True)
-    cli("config", "set", "gemini_api_key", "--clear")
+    cli("config", "set", "gemini_credits_api_key", "--clear")
     await agree(False)

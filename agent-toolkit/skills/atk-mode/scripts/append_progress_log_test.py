@@ -33,15 +33,15 @@ def test_main_without_handoff_does_not_write(tmp_path: pathlib.Path) -> None:
     assert path.read_bytes() == original
 
 
-def test_public_cli_handoff_progress_uses_current_utc_clock(tmp_path: pathlib.Path) -> None:
+def test_public_cli_handoff_progress_uses_current_local_clock(tmp_path: pathlib.Path) -> None:
     path = tmp_path / "handoff.md"
     quoted = "CI success（事象時刻: 2026-11-23T09:28:20Z、出所: gh run view）"
     for step, result in [("検証", "成功"), ("CI", quoted)]:
         before = datetime.datetime.now(datetime.UTC).replace(microsecond=0)
         assert append_progress_log.main([str(path), "--handoff", "--completed-step", step, "--result", result]) == 0
         after = datetime.datetime.now(datetime.UTC)
-        stamp, _, rest = path.read_text(encoding="utf-8").splitlines()[-1].partition(" ")
-        recorded = datetime.datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.UTC)
+        day, clock, rest = path.read_text(encoding="utf-8").splitlines()[-1].split(" ", 2)
+        recorded = datetime.datetime.fromisoformat(f"{day} {clock}").astimezone()
         assert before <= recorded <= after
         assert rest == f"{step}: {result}"
     assert path.read_text(encoding="utf-8").splitlines()[0].endswith(" 検証: 成功")

@@ -201,7 +201,7 @@ async def main():
         with managers._bound(managers.conversations[parent]):
             session.status = "completed"
             session.agent_message = "回収する終了結果"
-            session.finalized_at = datetime.datetime.now(datetime.UTC).isoformat()
+            session.finalized_at = datetime.datetime.now().astimezone().isoformat()
             session.record_turn_completed()
             session.touch()
             await manager.save_control_state()

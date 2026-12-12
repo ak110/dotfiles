@@ -7,7 +7,14 @@ import pathlib
 import re
 from typing import Any
 
-from agent_toolkit._common import agents_generation_index, service_alive, session_layout, session_registry, state_paths
+from agent_toolkit._common import (
+    agents_generation_index,
+    display_time,
+    service_alive,
+    session_layout,
+    session_registry,
+    state_paths,
+)
 from agent_toolkit._common.process_identity import recorded_processes
 
 HEARTBEAT_EXPIRY_SECONDS = 120
@@ -222,7 +229,9 @@ def load_root(
                 raw, owner_status_file=path.name, host_session_id=host if isinstance(host, str) else None
             )
             previous = snapshot.sessions.get(session_id)
-            if previous is None or str(previous.get("updated_at", "")) <= str(session.get("updated_at", "")):
+            if previous is None or display_time.iso_sort_key(previous.get("updated_at")) <= display_time.iso_sort_key(
+                session.get("updated_at")
+            ):
                 snapshot.sessions[session_id] = session
     if reconcile_registry:
         for session_id, session in snapshot.sessions.items():

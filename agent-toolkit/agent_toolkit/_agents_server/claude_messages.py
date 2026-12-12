@@ -24,7 +24,7 @@ def consume_api_retry(session: SessionState, data: dict[str, Any]) -> None:
     delay = data.get("retry_delay_ms")
     retry_at = None
     if isinstance(delay, (int, float)) and not isinstance(delay, bool):
-        retry_at = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(milliseconds=delay)).isoformat()
+        retry_at = datetime.datetime.fromtimestamp(time.time() + delay / 1000).astimezone().isoformat()
     status = data.get("error_status")
     status = status if isinstance(status, int) and not isinstance(status, bool) else None
     attempt = data.get("attempt")

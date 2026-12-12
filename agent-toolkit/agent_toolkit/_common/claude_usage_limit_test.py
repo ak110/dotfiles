@@ -78,7 +78,7 @@ def test_stream_json_lines_yield_latest_limit_session_and_result() -> None:
 
     assert state == claude_usage_limit.UsageLimitState("rejected", "seven_day", 1_900_000_000)
     assert state is not None
-    assert state.resets_at_iso() == "2030-03-17T17:46:40+00:00"
+    assert state.resets_at_iso() == display_time.local_iso("2030-03-17T17:46:40+00:00")
     assert "seven_day" in state.describe()
     assert f"解除予定: {display_time.format_display_time(1_900_000_000)}" in state.describe()
     assert "+00:00" not in state.describe()

@@ -34,7 +34,7 @@ def _object(value: str, source: str) -> dict[str, Any]:
 
 def _timestamp(value: Any) -> str | None:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return datetime.datetime.fromtimestamp(value / 1000, datetime.UTC).isoformat()
+        return datetime.datetime.fromtimestamp(value / 1000).astimezone().isoformat()
     return None
 
 

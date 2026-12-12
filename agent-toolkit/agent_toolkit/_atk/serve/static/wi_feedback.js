@@ -148,7 +148,8 @@ export function observeOperationNoticeClearance() {
     scrollArea.style.setProperty('--operation-notice-scroll-padding', `${visible}px`);
   };
   new ResizeObserver(update).observe(notice);
-  new ResizeObserver(update).observe(scrollArea);
+  // pyfltr: allow-comment 下余白を変えても一覧の外寸は変わらない。内容の高さを監視すると通知中に同じ一覧の寸法が再び変わる。
+  new ResizeObserver(update).observe(scrollArea, {box: 'border-box'});
   scrollArea.addEventListener('scroll', () => { if (clearance > 0 && notice.hidden) update(); }, {passive: true});
 }
 

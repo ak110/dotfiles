@@ -573,12 +573,22 @@ def test_only_material_changes_reopen_regular_review(tmp_path, monkeypatch):
         usage_control.review("commit", path)
         assert not usage_control.review_due()
 
+    reputation = tmp_path / "model-reputation.md"
+    reputation.write_text("初版", encoding="utf-8")
+    monkeypatch.setattr(usage_control, "_REPUTATION", reputation)
+    decide()
+    (tmp_path / "other.md").write_text("変更", encoding="utf-8")
+    reputation.write_text("初版", encoding="utf-8")
+    assert not usage_control.review_due()
+    assert not usage_control.review("claim", None)["claim"]
+    reputation.write_text("新版", encoding="utf-8")
+    assert usage_control.review_due()
     decide()
     now += 1800
     assert usage_control.review("claim", None) == {"claim": None, "snapshot": None, "concurrency": 2}
     assert not usage_control.review_due()
     saved = store.snapshot().current
-    assert saved and saved.revision == 1 and saved.decision.next_review_at == now
+    assert saved and saved.revision == 2 and saved.decision.next_review_at == now
     now += 200
     decide()
     now += 100

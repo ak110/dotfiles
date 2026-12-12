@@ -81,7 +81,7 @@ def _dump_payload(subcommand: str, payload_bytes: bytes) -> None:
     dump_directory = os.environ.get("AGENT_TOOLKIT_HOOK_PAYLOAD_DUMP", "")
     if not dump_directory:
         return
-    timestamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    timestamp = datetime.datetime.now().strftime("%Y%m%dT%H%M%S%f")
     dump_path = pathlib.Path(dump_directory) / f"{subcommand}-{timestamp}-{os.getpid()}.json"
     with contextlib.suppress(OSError):
         dump_path.write_bytes(payload_bytes)

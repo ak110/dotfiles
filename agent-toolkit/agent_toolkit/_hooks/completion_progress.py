@@ -14,6 +14,7 @@ lazy from agent_toolkit._hooks.host import is_codex_payload
 lazy from agent_toolkit._hooks.transcript_scan import read_stop_entries
 
 _UNVERIFIED = re.compile(r"^\s*[-*+]\s+未検証[:：]\s*(.*\S)\s*$")
+_UNRESOLVED_UNDERSTANDING = re.compile(r"^\s*[-*+]\s+未解決の認識確認[:：]\s*(.*\S)\s*$")
 _FIELD = re.compile(r"^#{2,6}\s+")
 _APPROVE = ("approve", "")
 
@@ -37,6 +38,10 @@ def current(payload: dict, state: dict) -> dict | None:
     if isinstance(result, dict) and result.get("input") == latest and result.get("call"):
         evidence.update(result)
     return evidence
+
+
+def unresolved_understanding(session_id: str) -> list[str]:
+    return outstanding_items(work_contract.record_path(session_id), _UNRESOLVED_UNDERSTANDING)
 
 
 def unverified(session_id: str) -> list[str]:

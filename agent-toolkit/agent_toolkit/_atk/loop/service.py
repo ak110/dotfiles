@@ -210,8 +210,11 @@ def diagnostic_status() -> subprocess.CompletedProcess[str]:
     return _systemctl("show", "--no-pager", "--property=LoadState,ActiveState,SubState,Result", UNIT)
 
 
-def diagnostic_journal() -> subprocess.CompletedProcess[str]:
-    return _run(["journalctl", "--user", "-u", UNIT, "-n", "80", "--no-pager", "--full"])
+def diagnostic_journal(since: str | None = None, priority: str | None = None) -> subprocess.CompletedProcess[str]:
+    filters = ["--since", since] if since else ["-n", "80"]
+    if priority:
+        filters.extend(["--priority", priority])
+    return _run(["journalctl", "--user", "-u", UNIT, *filters, "--no-pager", "--full"])
 
 
 def enable() -> Restore:

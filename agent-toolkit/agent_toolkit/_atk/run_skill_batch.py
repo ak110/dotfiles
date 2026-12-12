@@ -398,7 +398,7 @@ def _run_weekly(work: str, args: argparse.Namespace, execute: Callable[[argparse
         session_review.launch_result()
         return 0
     identifier = weekly_schedule.slot_id(work, slot)
-    record: dict[str, Any] = {"slot": identifier, "started_at": now.isoformat()}
+    record: dict[str, Any] = {"slot": identifier, "started_at": now.astimezone().isoformat()}
     if definition.failure_policy == "count-failures" and previous.get("slot") == identifier:
         record.update(
             {key: previous[key] for key in ("failures", "failure_reported", "failed_at", "failure_stage") if key in previous}
@@ -482,7 +482,7 @@ def _weekly_failed(definition: weekly_work.WeeklyWork, record: dict[str, Any], s
     failures = int(record.get("failures", 0)) + 1
     record.update(
         failures=failures,
-        failed_at=datetime.datetime.fromtimestamp(time.time(), datetime.UTC).isoformat(),
+        failed_at=datetime.datetime.fromtimestamp(time.time()).astimezone().isoformat(),
         failure_stage=stage,
     )
     if failures >= weekly_schedule.RESEARCH_FAILURE_REPORT_THRESHOLD and not record.get("failure_reported"):

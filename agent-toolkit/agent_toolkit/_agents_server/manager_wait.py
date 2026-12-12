@@ -18,6 +18,7 @@ from agent_toolkit._agents_server.responses import (
 from agent_toolkit._agents_server.state import (
     SessionState,
 )
+from agent_toolkit._common import display_time
 from agent_toolkit._common import wait_schedule as _wait_schedule
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.mcp")
@@ -206,7 +207,7 @@ class ManagerWait(manager_recovery.ManagerRecovery):
                     candidate = self.sessions.get(session_id)
                     if candidate is not None and candidate.result_available and not candidate.result_delivered:
                         terminal.append(candidate)
-                terminal.sort(key=lambda candidate: (candidate.finalized_at or "", candidate.session_id))
+                terminal.sort(key=lambda candidate: (display_time.iso_sort_key(candidate.finalized_at), candidate.session_id))
                 for session in terminal:
                     notices = await self._read_notices(session.session_id)
                     try:

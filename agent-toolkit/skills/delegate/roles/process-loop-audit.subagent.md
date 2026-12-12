@@ -120,7 +120,8 @@ process-loopのスーパーバイザーは独立した会話でこの担当を�
    担当の改善点の採否をユーザーへ回していないか（技術とQCDで決まる判断を「採否はご判断ください」と求めていないか）、「影響が小さい」などの見送りに原因と影響の調査の根拠が改善点の受付に残っているか、`events/`の改善点が受付に記録されず落ちていないかも確かめる。
    判定は`agent-toolkit:delegate`「改善点の中継と送達の記録」と`agent-toolkit:process-loop`「処理中に見つけた不良」の、その時点の条文で行う。
 4. ユーザーの環境への反映の遅れ。
-   公開済みの最新が、`update-dotfiles`の成否と稼働版（`atk serve versions`）に届いているか、developのCI失敗で公開が止まったままになっていないか、`periodic.json`の`dotfiles-update`と`alerts`が期日どおりに記録されているかを確かめる。
+   公開済みの最新が、`update-dotfiles`の成否と稼働版（`atk serve versions`）に届いているか、developのCI失敗で公開が止まったままになっていないかを確かめる。
+   `periodic.json`の`dotfiles-update`・`alerts`・`followup`・`operations`が期日どおりに記録されているかを確かめる。
    他のホストの状態は、オーケストレーターや公開担当の報告に書かれた範囲で判定し、読めないものは`点検できなかった範囲`へ書く。
 5. 古いファイル・worktree・複製の蓄積と、交代。
    片付いていないレーン（レーンの抜き出しの登録数と、そのうち`phase`が`finalized`の数）、`git -C <対象リポジトリの主作業ツリー> worktree list`の残り、状態ディレクトリの古い記録（`events/`、plugin-rootの複製など）の件数と最古の時刻を数え、前回の数と比べる。

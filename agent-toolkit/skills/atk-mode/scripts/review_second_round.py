@@ -97,8 +97,8 @@ def _period(
 ) -> dict[str, Any]:
     saved = saved_review_tables(notes, history, since, until)
     return {
-        "since": since.isoformat(),
-        "until": until.isoformat(),
+        "since": since.astimezone().isoformat(),
+        "until": until.astimezone().isoformat(),
         **exec_period([table.raw_rows for table in saved.tables]),
         "unreadable_tables": saved.unreadable,
         "tables_without_history": saved.without_history,

@@ -5,7 +5,7 @@ import pathlib
 import filelock
 import pytest
 import session_review_state
-from agent_toolkit._common import session_registry, session_review, session_review_analysis
+from agent_toolkit._common import display_time, session_registry, session_review, session_review_analysis
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -171,7 +171,7 @@ def test_finish_distinguishes_same_session_id_in_two_hosts(tmp_path, monkeypatch
     monkeypatch.setattr(session_review_state.add_reports, "check_run_report_sync", lambda *args, **kwargs: None)
     path = session_review_analysis.ensure(writer)
     text = path.read_text(encoding="utf-8")
-    assert "- 開始時刻: 2026-11-27T00:00:00Z" in text
+    assert f"- 開始時刻: {display_time.format_display_iso('2026-11-27T00:00:00Z')}" in text
     assert "- 報告先: github.com/example/repo" in text
     text = text.replace("| claude:same | 未着手 |", "| claude:same | 完了 |")
     path.write_text(text, encoding="utf-8")

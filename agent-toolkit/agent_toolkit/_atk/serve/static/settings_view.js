@@ -7,7 +7,7 @@ import {createRepositorySection} from "./settings_repositories.js";
 
 
 // SSH先ホストに残っている廃止済みのリセット設定も編集欄に出さない。codex_auto_resetはアカウント別の設定として除く。 pyfltr: allow-comment
-const resetSettings = new Set(["usage_reset_permissions", "account_settings", "google_credits_permitted"]);
+const resetSettings = new Set(["usage_reset_permissions", "account_settings"]);
 const usageBudgetSettings = new Set(["claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd"]);
 const GROUPS = [
   ["connections", "接続・資格情報", "claude-code-connections.md#接続の使い分け"],
@@ -37,8 +37,8 @@ function reflection(key, item, data) {
 function groupId(key) {
   return key.startsWith("weekly_") || key === "session_review_auto_start" ? "automation" :
     (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
-    /usage|reset|_payg_account$/.test(key) ? "usage" :
-    /provider|_env(?:_file)?$|^gemini_api_key$/.test(key) ? "connections" : "other";
+    /usage|reset|_payg_account$|_payg_weekly_budget_usd$/.test(key) ? "usage" :
+    /provider|_env(?:_file)?$|^gemini_(credits|payg)_api_key$/.test(key) ? "connections" : "other";
 }
 
 export function createSettingsView({content, navigation, actions}) {
@@ -182,6 +182,7 @@ export function createSettingsView({content, navigation, actions}) {
       notes.push(`実効値: ${valueLabel(key, item, item.effective)}（${item.source}）`);
     }
     if (item.error) notes.push(item.error);
+    if (item.migration) notes.push(item.migration);
     return notes;
   }
 
@@ -296,7 +297,7 @@ export function createSettingsView({content, navigation, actions}) {
   function updateDetails(record, key, item) {
     const lines = [];
     if (item.format && !item.choices?.length && key !== "serve_port") lines.push(`形式: ${item.format}`);
-    if (item.default !== undefined) lines.push(`既定値: ${item.default || "未指定"}`);
+    if (item.default !== undefined && (!item.secret || item.default)) lines.push(`既定値: ${item.default || "未指定"}`);
     const timing = reflection(key, item, data(""));
     if (timing) lines.push(`反映: ${timing}`);
     if (item.environment && item.import_status) lines.push(item.import_status);

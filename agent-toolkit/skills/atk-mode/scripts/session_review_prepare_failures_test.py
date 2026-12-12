@@ -15,7 +15,7 @@ import session_evidence_candidates as evidence_candidates
 import session_evidence_execution as execution
 import session_review_prepare as prepare
 from agent_toolkit._atk import output_file
-from agent_toolkit._common import session_review_preparation
+from agent_toolkit._common import display_time, session_review_preparation
 from agent_toolkit._testing import session_evidence_support as support
 from agent_toolkit._testing.failure_records import bash_failure_entries, failure_entries
 from agent_toolkit._testing.session_review_prepare_support import _FIXED_NOW, _work_dir
@@ -114,7 +114,7 @@ def test_prepare_rejudges_env_representative_events(tmp_path, capsys) -> None:
         assert len(saved) == 4
         assert len({row["failure_signature"] for row in saved}) == 4
         assert {row["session_id"] for row in saved} == {row["session_id"] for row in records}
-        assert {row["observed_at"] for row in saved} == {"2026-09-05T00:00:00+00:00"}
+        assert {row["observed_at"] for row in saved} == {display_time.local_iso("2026-09-05T00:00:00+00:00")}
 
 
 @pytest.mark.parametrize("failure_kind", ["command-failure", "tool-failure"])
@@ -194,7 +194,7 @@ def test_prepare_recomputes_legacy_failure_ledger(tmp_path: pathlib.Path, capsys
             counts[item["failure_signature"]] = counts.get(item["failure_signature"], 0) + 1
         assert sorted(counts.values()) == [1, 1, 1, 1, 2, 2]
         assert {item["session_id"] for item in saved} == {item["session_id"] for item in records}
-        assert {item["observed_at"] for item in saved} == {"2026-09-05T00:00:00+00:00"}
+        assert {item["observed_at"] for item in saved} == {display_time.local_iso("2026-09-05T00:00:00+00:00")}
 
 
 def test_failure_ledger_rejudges_records_with_current_exclusions(

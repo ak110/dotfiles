@@ -35,6 +35,7 @@ def _payg_budgets() -> dict[str, dict[str, Any]]:
             stored = {host: peer for host, peer in stored.items() if host in hosts}
             budgets[engine] = {
                 **{key: display[key] for key in ("budget_usd", "unlimited", "used_usd", "remaining_usd", "account")},
+                **({"reason": budget.reason} if budget.reason else {}),
                 "resets_at": (budget.week_start + datetime.timedelta(days=7)).isoformat(),
                 "peers": [
                     {

@@ -26,7 +26,7 @@ initialize_turn = state_resume.initialize_turn
 selected_candidate = state_resume.selected_candidate
 terminal_result_payload = state_resume.terminal_result_payload
 previous_result_payload = state_resume.previous_result_payload
-utc_now = state_resume.utc_now
+local_now = state_resume.local_now
 
 if typing.TYPE_CHECKING:
     from agent_toolkit._agents_server.session_state import SessionState as SessionState  # pylint: disable=useless-import-alias
@@ -100,7 +100,7 @@ class RetryChain:
 
     @classmethod
     def advance(cls, previous: RetryChain | None) -> RetryChain:
-        return cls(1, utc_now()) if previous is None else cls(previous.count + 1, previous.first_at)
+        return cls(1, local_now()) if previous is None else cls(previous.count + 1, previous.first_at)
 
 
 @dataclasses.dataclass(frozen=True)

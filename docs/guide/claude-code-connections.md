@@ -18,6 +18,9 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 | `credits` | 有限のAPIクレジット（委譲先で自動利用。オーケストレーターでは使わない） | Claudeは対象端末の`claude_credits_env`、Codexは`config.toml`のprovider定義と`codex_credits_provider` |
 | `payg` | 従量課金API | Claudeは対象端末の`claude_payg_env`、Codexは`config.toml`のprovider定義 |
 
+`agy`のGemini系は、配分がAPI接続を選んだときだけ特典用の`gemini_credits_api_key`か従量課金用の`gemini_payg_api_key`を使う。
+特典用のキーは[前払いの準備と登録の条件](claude-code-models.md#agyでgemini-apiを使う)を確認してから登録する。
+
 関連する設定キーは次のとおり。
 従量課金の上限とprovider ID・認証情報は端末ごとに契約が異なるため、private-notes同期環境でも共有せず端末ごとに保存する。
 
@@ -26,7 +29,7 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 | `codex_credits_provider` | Codexの有限クレジット用provider ID（`config.toml`の`model_providers`に定義。`openai`および`codex_payg_provider`と同値は不可） | 空 |
 | `codex_payg_provider` | Codexの`config.toml`の`model_providers`に定義した従量課金用provider ID（`openai`も可。未定義時は設定画面に警告が出る） | 空 |
 | `claude_credits_env`・`claude_payg_env` | Claudeの有限クレジット・従量課金APIの環境変数（`KEY=VALUE`） | 空 |
-| `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd` | 製品ごとの従量課金APIの週次上限（USD。`0`で禁止、数値で上限、`unlimited`で無制限） | `0` |
+| `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`・`gemini_payg_weekly_budget_usd` | 製品ごとの従量課金APIの週次上限（USD。`0`で禁止、数値で上限、`unlimited`で無制限） | `0` |
 
 ### 役割ごとの接続順
 
@@ -53,7 +56,7 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
   枯渇時に停止するか、許可済みの区分だけに移ると確認できなければ、その接続を使わない。
   起動できる候補がないときは`atk config usage --refresh`で再取得し、確認できなければ許可済みの別の接続を使う。
   残高が0でも、補充後に消費する可能性があるため停止の証拠にはならない
-- アカウント別設定`<engine>_subscription_permitted`・`<engine>_credits_permitted`を`false`にした区分は、新規起動・再開の候補から除く（初期値`inherit`は移行時に利用できた区分だけを使う。`payg`は週予算で決まる）。
+- ClaudeとCodexのアカウント別設定`<engine>_subscription_permitted`・`<engine>_credits_permitted`を`false`にした区分は、新規起動・再開の候補から除く（初期値`inherit`は移行時に利用できた区分だけを使う。`payg`は週予算で決まる）。
   `inherit`のクレジットは、移行時にそのアカウントで専用の接続を設定済みだった場合だけ使う。
   移行後にクレジットの接続を設定しても、認証の設定だけでは使われないため、使うときはそのアカウントの`<engine>_credits_permitted`を`true`にする（変更方法は[アカウント別設定の変更方法](claude-code-models.md#アカウント別設定の変更方法)）。
   許可や利用状況の観測の記録を読めない場合は起動を止める。
@@ -89,6 +92,9 @@ agent-toolkitは、サブスクリプション・APIクレジット・従量課�
 - Codexの`--subscription`: ChatGPTログインを指定する（プラン枠と購入済みクレジットの優先順はOpenAI側の契約に従い、専用API接続の`--credits`とは別）
 
 ## 認証の用意
+
+Geminiの特典用キーは登録すると利用に同意したことになる。
+登録前に[前払いの準備と登録の条件](claude-code-models.md#agyでgemini-apiを使う)を確認する。
 
 ClaudeのAPI接続用環境変数は、端末ごとの`claude_credits_env`（クレジット）・`claude_payg_env`（従量課金）へ保存する（共有リポジトリへ複製しないため端末保存）。
 Anthropicへ直接接続する場合は[Claude ConsoleのAPI keys](https://platform.claude.com/settings/keys)のキーを`ANTHROPIC_API_KEY`へ記入し、Consoleで課金設定を用意する。

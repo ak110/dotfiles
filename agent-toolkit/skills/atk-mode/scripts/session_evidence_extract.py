@@ -13,6 +13,7 @@ from typing import Any
 
 from agent_toolkit._agents_server import tool_names as _agents_server_tool_names
 from agent_toolkit._common import agy_records as _agy_records
+from agent_toolkit._common import display_time
 from agent_toolkit._common.runtime_inserted import is_runtime_generated as _is_runtime_generated
 from agent_toolkit._common.runtime_inserted import is_runtime_inserted_text as _is_runtime_inserted_text
 from agent_toolkit._common.session_family import (
@@ -69,6 +70,26 @@ RUNTIME_EXTRACTORS: dict[str, Callable[[list[dict[str, Any]], list[int]], list[d
     "opencode": _extract_opencode,
 }
 """実行系ごとの時系列への変換。キーの集合は本スクリプトが変換できる実行系を表す。"""
+
+
+def local_event(event: dict[str, Any]) -> dict[str, Any]:
+    result = event.copy()
+    for key, value in event.items():
+        if isinstance(value, str) and key in {
+            "timestamp",
+            "delivery_timestamp",
+            "boundary_timestamp",
+            "last_match_timestamp",
+            "start",
+            "end",
+            "started_at",
+            "finished_at",
+            "last_turn_completed_at",
+        }:
+            result[key] = display_time.local_iso(value)
+        elif key in {"locators", "calls"} and isinstance(value, list):
+            result[key] = [local_event(item) if isinstance(item, dict) else item for item in value]
+    return result
 
 
 def _finalize(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -392,6 +413,7 @@ def _default_events(
 
 
 __all__ = [
+    "local_event",
     "_BODY_KEYS",
     "_CANDIDATE_VARIABLE",
     "_CANDIDATE_VARIABLE_PLACEHOLDER",

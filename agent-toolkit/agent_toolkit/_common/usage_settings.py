@@ -54,7 +54,9 @@ def deadline(value: str) -> float:
     return parsed.timestamp()
 
 
-TEMPORARY_KEYS = frozenset({"claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd", "claude_code_mode"})
+TEMPORARY_KEYS = frozenset(
+    {"claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd", "gemini_payg_weekly_budget_usd", "claude_code_mode"}
+)
 
 
 def temporary_values(state: dict[str, Any]) -> dict[str, str]:

@@ -65,7 +65,9 @@ async def test_entries_cooldown_conditions(
     path.write_text(original, encoding="utf-8")
     client = _serve_app(tmp_path).test_client()
     listed = await (await client.get(f"/api/entries?status={state_name}&period=all")).get_json()
-    expected = awi_expected if kind == "awi" else None
+    expected = (
+        datetime.datetime.fromisoformat(awi_expected).astimezone().isoformat() if kind == "awi" and awi_expected else None
+    )
     assert len(listed["entries"]) == 1
     assert listed["entries"][0]["cooldown_until"] == expected
     detail = await (await client.get(f"/api/entries/{state_name}/cool.md")).get_json()

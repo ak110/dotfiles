@@ -153,7 +153,7 @@ async def test_claude_retry_receive_and_public_projection(tmp_path, monkeypatch,
         if scenario in {"limit", "no-reset"}:
             assert error["type"] == "usage_limit" and error["limit_type"] == "five_hour"
             assert error["resets_at"] == (
-                datetime.datetime.fromtimestamp(2000000000, datetime.UTC).isoformat()
+                datetime.datetime.fromtimestamp(2000000000).astimezone().isoformat()
                 if scenario == "limit"
                 else error["retry_at"]
             )

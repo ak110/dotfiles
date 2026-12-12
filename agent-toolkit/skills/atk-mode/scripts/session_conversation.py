@@ -9,7 +9,7 @@ import re
 import shlex
 from typing import Any
 
-from agent_toolkit._common import message_format
+from agent_toolkit._common import display_time, message_format
 
 # pylint: disable-next=useless-import-alias  # 呼び出し元へ互換名を再公開するため。
 from agent_toolkit._common.session_conversation_rows import compact_assistant_reports as compact_assistant_reports
@@ -106,8 +106,8 @@ def window_document(
     unknown_records = len(set(records or []) - known_records)
     conditions = {
         "record": records,
-        "since": since.isoformat() if since else None,
-        "until": until.isoformat() if until else None,
+        "since": since.astimezone().isoformat() if since else None,
+        "until": until.astimezone().isoformat() if until else None,
         "recent": args.conversation_recent,
         "after": after,
     }
@@ -116,13 +116,13 @@ def window_document(
         continue_options.extend(["--conversation-record", record_id])
     for option, value in (("--conversation-since", since), ("--conversation-until", until)):
         if value is not None:
-            continue_options.extend([option, value.isoformat()])
+            continue_options.extend([option, value.astimezone().isoformat()])
     if args.conversation_recent is not None:
         continue_options.extend(["--conversation-recent", str(args.conversation_recent)])
     continue_command += " " + shlex.join(continue_options)
     header = (
         "# 会話の流れ（少量表示）\n\n"
-        f"観測時刻: {observed_at}\n"
+        f"観測時刻: {display_time.format_display_iso(observed_at, seconds=True)}\n"
         f"対象セッション・メイン担当: {main_record or '未確認'}。各行に担当記録を示す。\n"
         f"条件: {json.dumps(conditions, ensure_ascii=False)}\n"
         "順序: 既知時刻の昇順、同時刻は元の抽出順。番号は結果イベントも含む1始まりの位置。"
@@ -158,7 +158,11 @@ def window_document(
             label = (
                 f"tool-call {event.get('tool') or 'unknown'}（結果位置{result_line if result_line is not None else '未確認'}）"
             )
-        shown_time = event["timestamp"] if _event_time(event) is not None else "時刻不明（時系列順未確定）"
+        shown_time = (
+            display_time.format_display_iso(event["timestamp"], seconds=True)
+            if _event_time(event) is not None
+            else "時刻不明（時系列順未確定）"
+        )
         prefix = f"- [{position}] {label} {shown_time} {event['record']}:{event['line']}: "
         full_body = " ".join(str(event.get("text", "")).split())
         available = max_bytes - used - len(footer(len(rows) + 1, position, clipped + 1).encode("utf-8"))

@@ -274,7 +274,7 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
    製品・契約・席と窓ごとの残量、回復、権利の期限、モデル版、手動と自動の消費を照合する。
    dotfilesの`docs/development/design-usage-vendor-rules.md`を参照できるときは実アカウント表示と比べ、未確認の回復や特典を当てにしない。
    着手済みの実装・検収・修正・統合を見込み、締切に間に合う並行数を資源上限内で選ぶ。
-3. 候補を選ぶ前に`agent-toolkit:delegate/references/model-reputation.md`（モデル使い分け指針）を読む。
+3. 配分を見直すたびに、候補を選ぶ前に`agent-toolkit:delegate/references/model-reputation.md`（モデル使い分け指針）を読む。
    工程ごとに精度と手戻り、支出と失効、納期を比べ、別モデル、得意な別の仕事の先行、回復待ちから選ぶ。
    新モデルは同じ版・用途の評判も参考に暫定評価し、実装の誤り、レビューの見逃し・誤指摘、日本語の自然さを採否と手戻りから見直す。
    - Codexに適した小修正や切り分けは週の前半で残量5%でも枯渇まで回す。

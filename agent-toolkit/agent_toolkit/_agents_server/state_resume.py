@@ -20,8 +20,8 @@ ResumeDelivery = Literal["reply_started", "reply_failed", "reply_ambiguous"]
 TicketOutcome = Literal["delivered", "withdrawn", "interrupted"]
 
 
-def utc_now() -> str:
-    return datetime.datetime.now(datetime.UTC).isoformat()
+def local_now() -> str:
+    return datetime.datetime.now().astimezone().isoformat()
 
 
 class ResumePrompt:
@@ -183,6 +183,7 @@ class SessionResumeState:
     codex_subscription_provider: str | None = None
     codex_state_provider: str | None = None
     claude_api_env_file: str | None = None
+    gemini_connection: str | None = None
     claude_connection: str | None = None
     claude_role: str | None = None
     model_type: str | None = None
@@ -205,8 +206,8 @@ class SessionResumeState:
     effort_levels: tuple[str, ...] = ()
 
     created_at: str | None = None
-    started_at: str | None = dataclasses.field(default_factory=utc_now)
-    updated_at: str | None = dataclasses.field(default_factory=utc_now)
+    started_at: str | None = dataclasses.field(default_factory=local_now)
+    updated_at: str | None = dataclasses.field(default_factory=local_now)
     output_updated_at: str | None = None
     context_tokens: int | float | None = None
     context_window: int | float | None = None
@@ -247,6 +248,7 @@ class SessionResumeState:
             codex_subscription_provider=session.codex_subscription_provider,
             codex_state_provider=session.codex_state_provider,
             claude_api_env_file=session.claude_api_env_file,
+            gemini_connection=session.gemini_connection,
             claude_connection=session.claude_connection,
             claude_role=session.claude_role,
             status=session.status,
@@ -347,7 +349,7 @@ def initialize_turn(session: SessionState, *, reset_progress: bool = True, prese
     session.clear_hold()
     session.finalized_at = None
     session.retention_deadline = None
-    session.started_at = utc_now()
+    session.started_at = local_now()
     if reset_progress:
         session.reset_progress()
     session.touch()

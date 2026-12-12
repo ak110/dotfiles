@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 import session_review_evidence as evidence
+from agent_toolkit._common import display_time
 from agent_toolkit._testing.session_evidence_support import (
     assistant_text,
     claude_call,
@@ -284,7 +285,7 @@ def test_catalog_user_events_search(
     users = [event for event in events if event["kind"] == "user"]
     assert len(users) == 1
     assert users[0]["text"] == "needle 原文\n" + "長文" * 2000
-    assert users[0]["timestamp"] == "2026-10-01T00:00:02Z" and users[0]["session_id"] == "parent"
+    assert users[0]["timestamp"] == display_time.local_iso("2026-10-01T00:00:02Z") and users[0]["session_id"] == "parent"
     assert users[0]["line"] == (3 if runtime == "claude" else 4) and users[0]["sequence"] > 0
     assert users[0]["preceding_assistant"]["text"] == "前の発話 needle"
     assert events[-1]["count"] == 1 and events[-1]["parent_record_count"] == 2 and events[-1]["selected_parent_count"] == 1
@@ -313,7 +314,7 @@ def test_user_events_search_excludes_generated_and_context(tmp_path: pathlib.Pat
         assert events[-1]["count"] == count
         if count:
             user = events[0]
-            assert user["line"] == 2 and user["timestamp"] == "2026-10-01T00:00:02Z"
+            assert user["line"] == 2 and user["timestamp"] == display_time.local_iso("2026-10-01T00:00:02Z")
             assert user["assistant_context"] and user["user_response"]
 
 

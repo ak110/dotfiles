@@ -35,6 +35,7 @@ lazy from agent_toolkit._atk import help_text as _atk_help  # noqa: E402
 lazy from agent_toolkit._atk import info as _info
 lazy from agent_toolkit._atk import lane as _lane
 lazy from agent_toolkit._atk import managed_temp as _managed_temp  # noqa: E402  # pylint: disable=ungrouped-imports
+lazy from agent_toolkit._atk import operations as _operations
 lazy from agent_toolkit._atk import outcome as _outcome  # noqa: E402
 lazy from agent_toolkit._atk import output_file as _output_file  # noqa: E402
 lazy from agent_toolkit._atk import plans as _plans  # noqa: E402
@@ -105,9 +106,14 @@ def _extract_legacy_repo_path(argv: list[str]) -> tuple[list[str], str | None]:
 _PROCESSING_LIST_COMMAND = "wi-processing-lists"
 
 
+def _ops_parser(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("action", choices=["check"], help="登録先と自ホストの増分ログを点検")
+
+
 # 関数の参照もlazy importを解決するため、属性へは呼び出し時に触れる。
 # pylint: disable=unnecessary-lambda
 _PARSER_REGISTRATIONS: tuple[tuple[str, Callable[[argparse.ArgumentParser], None]], ...] = (
+    ("ops", _ops_parser),
     ("info", lambda parser: _info.build_parser(parser)),
     ("status", lambda parser: _progress_status.build_parser(parser)),
     ("setup-project", lambda parser: _setup_project.build_parser(parser)),
@@ -291,6 +297,7 @@ class _Invocation:
 # parserと同じく、登録時の属性参照による一括読込を避ける。
 # pylint: disable=unnecessary-lambda
 _EARLY_COMMANDS: dict[str, Callable[[argparse.Namespace], int | None]] = {
+    "ops": lambda args: _operations.dispatch(),
     "info": lambda args: _info.dispatch(args),
     "setup-project": lambda args: _setup_project.dispatch(args),
 }

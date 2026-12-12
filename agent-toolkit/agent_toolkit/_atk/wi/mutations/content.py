@@ -70,6 +70,7 @@ from agent_toolkit._atk.wi.repo import (
     verify_target_repo_content,
 )
 from agent_toolkit._atk.wi.web_input import WebInputError
+from agent_toolkit._common import display_time
 from agent_toolkit._common.next_action import ActionableError
 lazy from agent_toolkit._atk.wi import history as _history
 lazy from agent_toolkit._atk.wi import observation_record
@@ -149,7 +150,8 @@ def _print_cooldown_result(content: str) -> None:
     """確定本文に保存した期限だけを表示する。"""
     parsed = _frontmatter.parse_frontmatter(content)
     assert parsed is not None
-    print(f"    cooldown_until: {parsed[0].get('cooldown_until', 'なし')}")
+    until = parsed[0].get("cooldown_until")
+    print(f"    cooldown_until: {display_time.local_iso(until) if isinstance(until, str) else 'なし'}")
     basis = _waits.basis_line(parsed[0])
     if basis is not None:
         print(f"    {basis}")

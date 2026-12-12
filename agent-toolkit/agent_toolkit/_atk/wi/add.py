@@ -51,7 +51,7 @@ from agent_toolkit._atk.wi.constants import (
 from agent_toolkit._atk.wi.repo import resolve_add_target, resolve_head_commit, resolve_repo_id_or_raise
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import body_match as _body_match
-from agent_toolkit._common import markdown_headings, session_review, skill_modes, weekly_work
+from agent_toolkit._common import display_time, markdown_headings, session_review, skill_modes, weekly_work
 from agent_toolkit._common import private_notes as _private_notes
 from agent_toolkit._common import uwi_watch as _uwi_watch
 from agent_toolkit._plan import owner_records as _owner_records
@@ -279,7 +279,7 @@ def print_entry_details(details: dict[str, object | None]) -> None:
     )
     print(f"    depends_on: {rendered_dependencies}")
     cooldown_until = details.get("cooldown_until")
-    print(f"    cooldown_until: {cooldown_until if cooldown_until is not None else 'なし'}")
+    print(f"    cooldown_until: {display_time.local_iso(cooldown_until) if isinstance(cooldown_until, str) else 'なし'}")
     basis = _waits.basis_line(details)
     if basis is not None:
         print(f"    {basis}")

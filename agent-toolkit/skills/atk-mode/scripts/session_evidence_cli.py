@@ -15,6 +15,7 @@ from session_evidence_extract import (
     _error_event,
     _referenced_provenance_events,
     _UnresolvedRecord,
+    local_event,
 )
 
 _LOCAL_TIME_NOTE = "タイムゾーン（`Z`や`+09:00`など）を省いた値は実行ホストのローカルタイムゾーンの時刻として扱う。"
@@ -36,7 +37,7 @@ def _print_events(events: list[dict[str, Any]], *, collected: list[_CollectedRec
             if key in seen_gaps:
                 continue
             seen_gaps.add(key)
-        print(json.dumps(event, ensure_ascii=False))
+        print(json.dumps(local_event(event), ensure_ascii=False))
 
 
 def _summary_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -293,7 +294,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Claude Codeの非sidechainの送達成功後、次のユーザー入力までの通常本文を内容比較の候補とする。"
         "候補の送達・応答の記録位置を--detailで照合する。終了の「…」は対象外。確認済みの再掲は自動集計しない。"
         "比較用に、4-gramの一致と成功後の長文を従来の条件で別に集計する。"
-        "--sinceより後・--observation-boundary以前の送達を選び、UTCの送達日別と全期間の件数・割合を返す。"
+        "--sinceより後・--observation-boundary以前の送達を選び、ローカル時刻の送達日別と全期間の件数・割合を返す。"
         "期間指定時の時刻不明の送達は除く。--summary-onlyでは集計だけを返す。"
         "--catalog-claude-projectとも併用できる。",
     )

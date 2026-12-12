@@ -56,7 +56,7 @@ async def test_narrow_status_is_short_and_intervene_launches_on_the_supervisor_h
     async with _serve(_app(tmp_path), browser) as (_context, page, port):
         await page.set_viewport_size({"width": 390, "height": 844})
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
-        await expect(page.locator("#process-loop-status-summary")).to_contain_text("稼働中のレーン")
+        await expect(page.locator("#process-loop-status-summary")).to_contain_text("オーケストレーター")
         await page.locator("#process-loop-log-button").click()
         newest = page.locator("#process-loop-transcript > .event").filter(has_text=texts[-1])
         await expect(newest).to_be_in_viewport()

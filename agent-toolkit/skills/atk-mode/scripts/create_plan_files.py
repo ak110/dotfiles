@@ -75,10 +75,10 @@ def named_plan_name(plan_name: str, *, now: datetime.datetime | None = None) -> 
     name = _validate_plan_name(plan_name)
     if _TIMESTAMPED_NAME_PATTERN.fullmatch(name) is not None:
         return name
-    current = datetime.datetime.now(datetime.UTC) if now is None else now
+    current = datetime.datetime.now().astimezone() if now is None else now
     if current.tzinfo is None:
         raise ValueError("計画名の生成時刻にはタイムゾーンが必要です")
-    return f"{current.astimezone(datetime.UTC):%d-%H%M}_{name}"
+    return f"{current.astimezone():%d-%H%M}_{name}"
 
 
 def _resolved_plans_root(home: pathlib.Path | str | None, directory: _plan_file.PlanDirectory) -> pathlib.Path:
@@ -328,7 +328,7 @@ def main(argv: list[str] | None = None) -> int:
     name_group = parser.add_mutually_exclusive_group(required=True)
     name_group.add_argument(
         "--name",
-        help="処理対象WI一覧の名称またはdd-HHmm_<名称>形式の完全stem。名称だけの場合はUTCの日時を付ける。",
+        help="処理対象WI一覧の名称またはdd-HHmm_<名称>形式の完全stem。名称だけの場合はローカルの日時を付ける。",
     )
     name_group.add_argument(
         "--lane",
@@ -355,7 +355,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     try:
-        now = datetime.datetime.now(datetime.UTC)
+        now = datetime.datetime.now().astimezone()
         if args.name is not None:
             plan_name = named_plan_name(args.name, now=now)
             creation_date = None if _TIMESTAMPED_NAME_PATTERN.fullmatch(args.name) else now.date()

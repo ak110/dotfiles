@@ -36,6 +36,7 @@ const DISPLAY_REASONS = {'dependency-unmet-internal': 'blocked', 'dependency-unm
 // UWIの回答待ちも依存の未充足と同じく、ユーザーが一覧で区別する必要はないため`blocked`にまとめる。 pyfltr: allow-comment
 function blockedLabel(entry) {
   if (!entry.blocked_reason || entry.blocked_reason === 'cooldown-until') return '';
+  if (entry.candidate && entry.blocked_reason === 'dependency-unmet-internal') return '一括着手可';
   return DISPLAY_REASONS[entry.blocked_reason] || entry.blocked_reason;
 }
 
@@ -422,7 +423,7 @@ function renderEffectiveConditions() {
     ['merge_pending', 'merge_branch'], ['cooldown', 'cooldown']]) {
     const value = query.get(key);
     if (value && !(value === 'all' && ['type', 'answered'].includes(key))) {
-      labels.push(`${label}: ${key === 'target_repo' ? repositoryName(value) : value}`);
+      labels.push(`${label}: ${key === 'target_repo' ? byId('target-filter').selectedOptions[0].textContent : value}`);
     }
   }
   const status = byId('wi-effective-conditions');

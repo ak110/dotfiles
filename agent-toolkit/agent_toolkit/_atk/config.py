@@ -323,6 +323,8 @@ def _cmd_config_get(args: argparse.Namespace, home: pathlib.Path) -> None:
         return
     requested_keys = cast(list[str], args.key)
     settings = resolved_settings(home)
+    if "gemini_api_key" in requested_keys:
+        raise ValueError(env_values.GEMINI_MIGRATION)
     unknown_keys = [key for key in requested_keys if key not in settings and key not in _config_settings.MODEL_DEFAULTS]
     if unknown_keys:
         _outcome.report_failure(
@@ -356,6 +358,10 @@ def _report_shared_fetch(shared_path: pathlib.Path) -> None:
 
 def _cmd_config_set(args: argparse.Namespace) -> None:
     account, clear = getattr(args, "account", None), getattr(args, "clear", False)
+    if args.key == "gemini_api_key":
+        raise ValueError(env_values.GEMINI_MIGRATION)
+    if args.key == "gemini_credits_api_key" and not clear:
+        print(env_values.GEMINI_NOTICE, file=sys.stderr)
     _reject_stage_model_key(args.key)
     if account is not None or clear:
         try:
@@ -372,7 +378,6 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
             _outcome.report_failure(str(error), next_action=action)
             sys.exit(2)
         return
-    _reject_stage_model_key(args.key)
     if args.value is None:
         _outcome.report_failure("設定する値が無い", next_action=f"`atk config set {args.key} <VALUE>`で値を指定する")
         sys.exit(2)

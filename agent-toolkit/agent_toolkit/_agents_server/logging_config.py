@@ -205,7 +205,7 @@ def current_server_instance() -> ServerInstance | None:
 
 
 def _now() -> str:
-    return datetime.datetime.now(datetime.UTC).isoformat()
+    return datetime.datetime.now().astimezone().isoformat()
 
 
 def append_instance_event(path: pathlib.Path, *, writer: str, event: str, **fields: Any) -> bool:
@@ -268,7 +268,7 @@ def start_server_instance(
 ) -> ServerInstance:
     global _CURRENT_INSTANCE  # pylint: disable=global-statement
     env = os.environ if environment is None else environment
-    stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    stamp = datetime.datetime.now().strftime("%Y%m%dT%H%M%S%f")
     instance_id = f"{stamp}-{os.getpid()}-{secrets.token_hex(4)}"
     instance = ServerInstance(instance_id, instance_path(instance_id, state_root))
     _CURRENT_INSTANCE = instance

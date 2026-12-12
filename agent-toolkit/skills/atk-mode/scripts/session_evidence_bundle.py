@@ -18,6 +18,7 @@ from session_evidence_extract import (
     _recovery_events,
     _unresolved_events,
     _UnresolvedRecord,
+    local_event,
 )
 from session_evidence_tool_calls_records import _conversation_body
 from session_evidence_user_events import (
@@ -185,7 +186,7 @@ def _bundle_events(
             ]
         path = resolved / filename
         path.write_text(
-            "".join(f"{json.dumps(event, ensure_ascii=False)}\n" for event in scan_events),
+            "".join(f"{json.dumps(local_event(event), ensure_ascii=False)}\n" for event in scan_events),
             encoding="utf-8",
         )
         events.append({"kind": "bundle-file", "path": str(path), "count": len(scan_events)})
@@ -193,11 +194,15 @@ def _bundle_events(
     comparison = comparison_material_events(collected)
     if after is not None or inherited is not None:
         comparison = [event for event in comparison if _in_scope(event, scope)]
-    comparison_path.write_text("".join(json.dumps(event, ensure_ascii=False) + "\n" for event in comparison), encoding="utf-8")
+    comparison_path.write_text(
+        "".join(json.dumps(local_event(event), ensure_ascii=False) + "\n" for event in comparison), encoding="utf-8"
+    )
     events.append({"kind": "bundle-file", "path": str(comparison_path), "count": len(comparison)})
     resource_path = resolved / "resource-usage.jsonl"
     resources = resource_usage_events(incremental)
-    resource_path.write_text("".join(json.dumps(event, ensure_ascii=False) + "\n" for event in resources), encoding="utf-8")
+    resource_path.write_text(
+        "".join(json.dumps(local_event(event), ensure_ascii=False) + "\n" for event in resources), encoding="utf-8"
+    )
     events.append({"kind": "bundle-file", "path": str(resource_path), "count": len(resources)})
     candidate_items = [item for item in candidates if item.get("kind") == "candidate"]
     events.append(

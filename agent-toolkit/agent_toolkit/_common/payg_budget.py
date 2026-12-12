@@ -25,7 +25,7 @@ JST = datetime.timezone(datetime.timedelta(hours=9))
 UNLIMITED = "unlimited"
 ACCOUNT_NAME_MAX_LENGTH = 64
 SPEND_CACHE_SECONDS = 60.0
-ENGINES = ("claude", "codex")
+ENGINES = ("claude", "codex", "gemini")
 _spend_cache: dict[tuple[str, str, float], tuple[float, float, float]] = {}
 _spend_cache_lock = threading.Lock()
 
@@ -70,6 +70,7 @@ class PaygBudgetStatus:
     margin_usd: float = 0.0
     shared_unresolved: bool = False
     wallet_protocol: bool = False
+    reason: str = ""
 
     @property
     def requires_shared_authority(self) -> bool:
@@ -84,6 +85,7 @@ class PaygBudgetStatus:
     def to_json(self) -> dict[str, Any]:
         return {
             "engine": self.engine,
+            **({"reason": self.reason} if self.reason else {}),
             "setting": self.raw,
             "budget_usd": self.budget_usd,
             "unlimited": self.unlimited,
@@ -153,6 +155,8 @@ def parse_account(raw: str) -> str:
 
 
 def _is_payg_record(info: session_registry.ResumeInfo, *, engine: str, codex_payg_provider: str) -> bool:
+    if engine == "gemini":
+        return info.engine == "agy" and info.gemini_connection == "payg"
     if info.engine != engine:
         return False
     if engine == "claude":
@@ -545,6 +549,8 @@ def session_charges_usd(
     try:
         if engine == "claude":
             paths = session_record_paths.find_claude_records(session_id, claude_home=claude_home)
+        elif engine == "gemini":
+            paths = tuple(path for name, path in session_record_paths.payg_record_paths(engine) if name == session_id)
         elif engine == "codex":
             paths = session_record_paths.find_codex_records(session_id, codex_home=codex_home)
         else:
@@ -555,6 +561,8 @@ def session_charges_usd(
         return None
     records = [(path, _session_record_entries(path, strict=True)) for path in paths]
     if any(not entries or not all(_valid_usage(engine, entry) for entry in entries) for _, entries in records):
+        return None
+    if engine == "gemini" and not all(_gemini_usage_models(entries) for _, entries in records):
         return None
     charges: dict[tuple[object, ...], tuple[datetime.datetime, float]] = {}
     week = week_start_jst(start)
@@ -631,8 +639,64 @@ def with_peers(status: PaygBudgetStatus, peers: list[PeerUsage], missing: tuple[
         stale_hosts=tuple((peer.host, peer.fetched_at) for peer in peers if peer.stale),
         missing_hosts=missing,
         budget_settings=settings,
-        allowed=unlimited or (budget is not None and budget > 0.0 and used < budget),
+        allowed=not status.reason and (unlimited or (budget is not None and budget > 0.0 and used < budget)),
     )
+
+
+def _gemini_usage_models(entries: list[dict[str, Any]]) -> set[str]:
+    models: set[str] = set()
+    for entry in entries:
+        body = entry.get("step_update", entry)
+        if not isinstance(body, dict) or body.get("type", body.get("step_type")) not in ("agent_response", "PLANNER_RESPONSE"):
+            continue
+        model = body.get("model")
+        usage = body.get("usage", body)
+        if (
+            not isinstance(model, str)
+            or not model.startswith("gemini-")
+            or model not in model_pricing.MODEL_PRICES
+            or not isinstance(usage, dict)
+            or not all(type(usage.get(key)) is int and usage[key] >= 0 for key in ("input_tokens", "output_tokens"))
+            or type(usage.get("cache_read_tokens", 0)) is not int
+            or usage.get("cache_read_tokens", 0) < 0
+            or not isinstance(entry.get("timestamp"), str)
+        ):
+            return set()
+        try:
+            datetime.datetime.fromisoformat(entry["timestamp"])
+        except ValueError:
+            return set()
+        models.add(model)
+    return models
+
+
+def gemini_models() -> tuple[frozenset[str], str]:
+    """単価があり、応答の時刻と使用量を読めたモデルだけを返す。未計測の今週の従量分を0とみなさない。 pyfltr: allow-comment"""
+    if not any(name.startswith("gemini-") for name in model_pricing.MODEL_PRICES):
+        return frozenset(), "Geminiのモデル単価がないため従量課金を使えません。"
+    measured: set[str] = set()
+    recorded: set[str] = set()
+    start = week_start_jst().timestamp()
+    try:
+        for session_id, path in session_record_paths.payg_record_paths("gemini"):
+            models = _gemini_usage_models(_session_record_entries(path, strict=True))
+            if models:
+                measured.update(models)
+                recorded.add(session_id)
+        for path in session_registry.registry_directory().glob("*.json"):
+            if path.stem in recorded or path.stat().st_mtime < start:
+                continue
+            resolution = session_registry.resolve(path.stem)
+            info = resolution.resume_info
+            if (
+                info
+                and _is_payg_record(info, engine="gemini", codex_payg_provider="")
+                and resolution.state == session_registry.Resolution.TERMINAL
+            ):
+                return frozenset(), "agyの従量課金の使用量またはモデル単価を確認できません。"
+    except OSError, ValueError:
+        return frozenset(), "agyの使用量を取得できません。"
+    return frozenset(measured), "" if measured else "agyの記録から単価のあるモデルの使用量を確認できません。"
 
 
 def check_payg_budget(
@@ -662,6 +726,7 @@ def check_payg_budget(
         if now is None
         else (weekly_payg_spend_usd(engine, codex_payg_provider=codex_payg_provider, now=now), 0.0)
     )
+    reason = gemini_models()[1] if engine == "gemini" else ""
     unlimited = budget is None
     allowed = unlimited or (budget is not None and budget > 0.0 and used < budget)
     return PaygBudgetStatus(
@@ -671,7 +736,8 @@ def check_payg_budget(
         unlimited=unlimited,
         used_usd=used,
         week_start=start,
-        allowed=allowed,
+        allowed=allowed and not reason,
+        reason=reason,
         account=account,
         margin_usd=margin,
     )

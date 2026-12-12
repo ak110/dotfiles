@@ -738,6 +738,8 @@ def dispatch(
                 )
             else:
                 print(f"{label}: 禁止（0）")
+            if budget.reason:
+                print(f"  {budget.reason}")
             for line in payg_share_lines(budget):
                 print(f"  {line}")
         for engine in config_resolution.INITIAL_LIMIT_POLICIES:

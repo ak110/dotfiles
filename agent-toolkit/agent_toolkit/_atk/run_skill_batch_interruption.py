@@ -5,7 +5,7 @@ from __future__ import annotations
 import pathlib
 from typing import Any
 
-from agent_toolkit._common import session_registry, session_review
+from agent_toolkit._common import display_time, session_registry, session_review
 
 
 def earlier_runs(runs: pathlib.Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
@@ -21,7 +21,7 @@ def earlier_runs(runs: pathlib.Path, manifest: dict[str, Any]) -> list[dict[str,
             continue
         if current & {(item.get("key"), item.get("generation")) for item in other.get("targets", [])}:
             earlier.append(other)
-    return sorted(earlier, key=lambda item: str(item.get("started_at")))
+    return sorted(earlier, key=lambda item: display_time.iso_sort_key(item.get("started_at")))
 
 
 def judge(path: pathlib.Path) -> dict[str, Any]:

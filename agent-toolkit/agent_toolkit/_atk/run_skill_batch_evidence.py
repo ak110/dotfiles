@@ -13,7 +13,7 @@ import sys
 from typing import Any
 
 from agent_toolkit._atk import run_skill_progress, run_skill_state
-from agent_toolkit._common import diagnostic_process, host_homes, session_record_paths, session_review
+from agent_toolkit._common import diagnostic_process, display_time, host_homes, session_record_paths, session_review
 from agent_toolkit._common.diagnostic_redaction import (
     ByteDiagnosticLine,
     diagnostic_excerpt,
@@ -140,7 +140,7 @@ def _record_state(raw: Any) -> dict[str, Any]:
         return {
             "kind": "ファイル",
             "size_bytes": info.st_size,
-            "modified_at": datetime.datetime.fromtimestamp(info.st_mtime, datetime.UTC).isoformat(),
+            "modified_at": datetime.datetime.fromtimestamp(info.st_mtime).astimezone().isoformat(),
         }
     return {"kind": "ディレクトリ" if stat.S_ISDIR(info.st_mode) else "その他"}
 
@@ -302,7 +302,7 @@ def interruption(manifest: dict[str, Any]) -> dict[str, Any]:
         "run_id": manifest.get("run_id"),
         "hostname": manifest.get("hostname") or "未記録",
         "started_at": manifest.get("started_at"),
-        "prepared_at": max(prepared) if prepared else None,
+        "prepared_at": display_time.local_iso(max(prepared, key=display_time.iso_sort_key)) if prepared else None,
         "prepared_count": len(manifest.get("prepared", [])),
         "interrupted_judged_at": judged.get("judged_at"),
         "launcher_pid": launcher.get("pid"),

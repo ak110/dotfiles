@@ -168,7 +168,8 @@ def test_public_add_cooldown_first_save_and_readiness(
         assert parsed[0].get("cooldown_until") == expected
         assert parsed[0].get("cooldown_reason") == ("上流の公開待ち" if deadline else None)
     output = capsys.readouterr().out
-    assert f"cooldown_until: {expected or 'なし'}" in output
+    shown = datetime.datetime.fromisoformat(deadline).astimezone().isoformat() if deadline else "なし"
+    assert f"cooldown_until: {shown}" in output
     assert ("cooldown_reason: 上流の公開待ち" in output) == bool(deadline)
     boundary = datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.UTC)
     names = tuple(path.name for path in paths)

@@ -120,7 +120,7 @@ def test_stop_report_log_identifies_current_attempt(
     monkeypatch.setattr(session_record_paths, "stop_log_path", lambda _: stop)
     monkeypatch.setattr(stop_session, "time", SimpleNamespace(strftime=lambda *_: stamp, localtime=lambda: None))
     monkeypatch.setattr(
-        run_skill_report_gate, "datetime", SimpleNamespace(datetime=SimpleNamespace(now=lambda _: checked_at), UTC=datetime.UTC)
+        run_skill_report_gate, "datetime", SimpleNamespace(datetime=SimpleNamespace(now=lambda: checked_at), UTC=datetime.UTC)
     )
     monkeypatch.setenv(run_skill_report_gate.RUN_ID_ENV, run_id)
     monkeypatch.setattr(wi_add, "check_run_report_sync", _recorder(calls, saved=saved))

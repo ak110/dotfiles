@@ -1,8 +1,8 @@
-"""人に見せる時刻は実行環境ごとの整形関数を通し、表示用の書式を各所で自作しない。
+"""人やエージェントに見せる時刻は実行環境ごとの整形関数を通し、表示用の書式を各所で自作しない。
 
 整形関数は、Pythonが`agent_toolkit/_common/display_time.py`、hookが`hooks/display_time.ts`、
 atk serveの画面が`_atk/serve/static/common.js`の`formatDisplayTime`である。
-機械が読む値（ファイル名、JSON、行頭の時刻を集計が読むログ、外部APIの引数）は理由付きで許可する。  pyfltr: allow-comment
+JSONには時差付きのローカル時刻を使う。外部仕様や照合でUTCを要する箇所だけ理由を記す。  pyfltr: allow-comment
 """
 
 import pathlib
@@ -16,14 +16,35 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _FORMATTERS = frozenset({"agent-toolkit/agent_toolkit/_common/display_time.py", "agent-toolkit/hooks/display_time.ts"})
 _STRFTIME = re.compile(r"strftime\(\s*([\"'])(?P<format>[^\"']*)\1")
 _PATTERNS = (
+    ("UTCの文字列化", re.compile(r"^(?=.*\b(?:datetime\.UTC|timezone\.utc)\b)(?=.*\.(?:isoformat|strftime)\()")),
     ("f-stringへのisoformat()の埋め込み", re.compile(r"\b[rR]?[fF][rR]?([\"'])(?:(?!\1).)*\{[^{}]*\.isoformat\(")),
-    ("テンプレート文字列へのtoISOString()の埋め込み", re.compile(r"\$\{[^}]*\.toISOString\(\)")),
+    ("UTCのtoISOString()の利用", re.compile(r"\.toISOString\(\)")),
     ("整形関数の外のIntl.DateTimeFormat", re.compile(r"Intl\.DateTimeFormat")),
     ("整形関数の外のtoLocale*String", re.compile(r"\.toLocale(?:Date|Time)?String\(")),
     ("タイムゾーン表記の書式", re.compile(r"%[zZ]")),
-    ("UTCのISOを返すresets_at_iso()の利用", re.compile(r"\.resets_at_iso\(\)")),
+    ("表示用でないISOを返すresets_at_iso()の利用", re.compile(r"\.resets_at_iso\(\)")),
 )
 _ALLOWED = (
+    (
+        "agent-toolkit/agent_toolkit/_common/session_registry.py",
+        "datetime.datetime.now(datetime.UTC).isoformat()",
+        "所有と解放を照合するレジストリの保存形式。表示時に変換する",
+    ),
+    (
+        "agent-toolkit/agent_toolkit/_atk/wi/attachments.py",
+        "stamp = now.astimezone(datetime.UTC).isoformat",
+        "旧版も読み取る履歴の区切り。表示時に変換する",
+    ),
+    (
+        "agent-toolkit/agent_toolkit/_atk/serve/static/settings_overrides.js",
+        "new Date(until.value).toISOString()",
+        "ブラウザーから別の時間帯のホストへ一時設定の期限を渡すAPI引数",
+    ),
+    (
+        "agent-toolkit/agent_toolkit/_agents_server/logging_config.py",
+        '"%Y-%m-%dT%H-%M-%S"',
+        "Claude CodeがUTCで付ける接続ログ名と照合",
+    ),
     ("agent-toolkit/agent_toolkit/_atk/serve/static/common.js", "Intl.DateTimeFormat", "画面の整形関数formatDisplayTime"),
     (
         "agent-toolkit/hooks/usage_limit_resume.ts",
@@ -31,7 +52,6 @@ _ALLOWED = (
         "TZのIANA名の妥当性確認",
     ),
     ("agent-toolkit/agent_toolkit/_atk/serve/static/sessions_detail.js", ".toLocaleString()", "数値の桁区切り"),
-    ("agent-toolkit/agent_toolkit/_atk/lane_integration_input.py", ".isoformat(", "受け取った入力値を照合用にそのまま返す診断"),
     ("agent-toolkit/agent_toolkit/_atk/weekly_schedule.py", "slot.isoformat()", "予定の識別キー"),
     ("agent-toolkit/agent_toolkit/_atk/wi/entries.py", "- 処理日時:", "WI本文の処理日時は読み直す機械向けの値"),
     (
@@ -45,8 +65,6 @@ _ALLOWED = (
     ("agent-toolkit/agent_toolkit/_common/send_misdetection.py", '"%Y-%m-%dT%H:%M:%S"', "行頭の時刻を集計が読むログ"),
     ("agent-toolkit/agent_toolkit/_hooks/stop_session.py", '"%Y-%m-%dT%H:%M:%S"', "行頭の時刻を集計が読むログ"),
     ("agent-toolkit/agent_toolkit/_hooks/clock_claims.py", '"%Y-%m-%d %H:%M"', "表示形式の申告値との照合"),
-    ("agent-toolkit/skills/atk-mode/scripts/append_progress_log.py", '"%Y-%m-%dT%H:%M:%SZ"', "進捗記録の機械向けの時刻"),
-    ("agent-toolkit/skills/atk-mode/scripts/session_review_prepare.py", '"%Y-%m-%dT%H:%M:%SZ"', "エージェントへ返すJSONの欄"),
     ("agent-toolkit/skills/atk-mode/scripts/session_ci_first_runs.py", '"%Y-%m-%dT%H:%M:%SZ"', "外部APIの引数"),
     ("agent-toolkit/agent_toolkit/_agents_server/claude_messages.py", "resets_at_iso()", "APIエラーの状態の欄"),
     ("agent-toolkit/agent_toolkit/_agents_server/codex_reset.py", "resets_at_iso()", "応答のusageLimitと状態の欄"),
@@ -73,12 +91,16 @@ def test_display_time_goes_through_the_formatter() -> None:
     for path in scan_files(__file__):
         relative = path.relative_to(_ROOT).as_posix()
         violations.extend(_violations(relative, path.read_text(encoding="utf-8")))
-    assert not violations, "人に見せる時刻は整形関数を通す:\n" + "\n".join(violations)
+    assert not violations, "人やエージェントに見せる時刻は整形関数を通す:\n" + "\n".join(violations)
 
 
 @pytest.mark.parametrize(
     "line",
     [
+        '"time": datetime.datetime.now(datetime.UTC).isoformat()',
+        "until: until.value ? new Date(until.value).toISOString() : null",
+        "stamp = datetime.now(timezone.utc).strftime('%Y%m%d')",
+        "stamp = now.astimezone(datetime.UTC).strftime('%Y%m%d')",
         'message = f"再開予定: {resets_at.isoformat()}"',
         "$.ui.status(`再開予定: ${new Date(resetsAt).toISOString()}`);",
         'const text = new Intl.DateTimeFormat("ja-JP").format(date);',
@@ -95,9 +117,8 @@ def test_self_made_display_formats_are_detected(line: str) -> None:
 @pytest.mark.parametrize(
     "line",
     [
-        'record = {"started_at": now.isoformat()}',
+        'record = {"started_at": now.astimezone().isoformat()}',
         'stamp = now.strftime("%Y%m%d-%H%M%S")',
-        "until: until.value ? new Date(until.value).toISOString() : null",
     ],
 )
 def test_machine_values_are_not_detected(line: str) -> None:

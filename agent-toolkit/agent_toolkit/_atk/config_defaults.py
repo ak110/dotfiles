@@ -78,6 +78,8 @@ def _meaning(key: str, value: str) -> object:
         return int(value)
     if key in config_settings.SERVE_HOSTS_KEYS:
         return config_settings.parse_remote_hosts(value)
+    if key == "ops_sources":
+        return config_settings.parse_ops_sources(value)
     if key == "progress_report_argv":
         return config_settings.parse_progress_report_argv(value)
     if key in config_settings.MODEL_DEFAULTS:

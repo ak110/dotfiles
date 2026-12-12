@@ -29,7 +29,7 @@ STDERR_TAIL_MAX_CHARS = 2000
 
 
 def now_text() -> str:
-    return datetime.datetime.now(datetime.UTC).isoformat()
+    return datetime.datetime.now().astimezone().isoformat()
 
 
 def truncate_tail(text: str) -> str | None:

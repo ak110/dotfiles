@@ -363,7 +363,7 @@ def _scan_sessions(
             sessions.append(_Session(item, start, meta.end, mtime))
         for boundary, counters in periods:
             earliest = oldest.get(boundary)
-            counters["by_runtime"][runtime]["oldest_record_at"] = earliest.isoformat() if earliest else None
+            counters["by_runtime"][runtime]["oldest_record_at"] = earliest.astimezone().isoformat() if earliest else None
     candidates = {identity: items[0] for identity, items in paths.items() if len(items) == 1}
     return [session for session in sessions if session.item.record_id.partition(":")[2] not in referenced], candidates, coverage
 
@@ -484,7 +484,7 @@ def _session_metrics(
                 "kind": "cost-metrics-session",
                 "engine": session.item.runtime,
                 "session_id": session.item.record_id.partition(":")[2],
-                "started_at": session.start.isoformat(),
+                "started_at": session.start.astimezone().isoformat(),
                 "cwd": cwd,
                 **amounts,
             }
@@ -512,7 +512,7 @@ def _session_metrics(
                     runtime_info["oldest_record_at"] is None
                     or _parse_timestamp(start_text) < _parse_timestamp(runtime_info["oldest_record_at"])
                 ):
-                    runtime_info["oldest_record_at"] = _parse_timestamp(start_text).isoformat()
+                    runtime_info["oldest_record_at"] = _parse_timestamp(start_text).astimezone().isoformat()
             tokens = _codex_normalized_tokens(raw) if item.runtime == "codex" else raw
             for scope in scopes:
                 target = week["tokens"][scope]
@@ -626,8 +626,8 @@ def _print_ci_summary(period: _CiPeriod, coverage: dict[str, Any], period_name: 
     row = {
         "kind": "cost-metrics-ci-period",
         "period": period_name,
-        "since": period.since.isoformat(),
-        "until": period.until.isoformat(),
+        "since": period.since.astimezone().isoformat(),
+        "until": period.until.astimezone().isoformat(),
         "listed_unit_count": len(units),
         "first_failure_count": len(failures) if failures or not issues else None,
         "first_failures": failures,
@@ -729,8 +729,8 @@ def main(argv: list[str] | None = None) -> int:
                 json.dumps(
                     {
                         "kind": "cost-metrics-coverage",
-                        "since": since.isoformat(),
-                        "until": until.isoformat(),
+                        "since": since.astimezone().isoformat(),
+                        "until": until.astimezone().isoformat(),
                         "scan_roots": {},
                         "mcp_tool_calls": mcp_coverage,
                     },
@@ -818,8 +818,8 @@ def main(argv: list[str] | None = None) -> int:
                     {
                         "kind": "cost-metrics-coverage",
                         "period": period_name,
-                        "since": period.since.isoformat(),
-                        "until": period.until.isoformat(),
+                        "since": period.since.astimezone().isoformat(),
+                        "until": period.until.astimezone().isoformat(),
                         "scan_roots": scan_roots,
                         **counters,
                     },
@@ -875,8 +875,8 @@ def main(argv: list[str] | None = None) -> int:
         json.dumps(
             {
                 "kind": "cost-metrics-coverage",
-                "since": since.isoformat(),
-                "until": until.isoformat(),
+                "since": since.astimezone().isoformat(),
+                "until": until.astimezone().isoformat(),
                 "scan_roots": scan_roots,
                 **coverage,
             },

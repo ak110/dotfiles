@@ -22,7 +22,7 @@ from typing import Any
 from agent_toolkit._atk import git_sync_diagnostics as _git_sync_diagnostics
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
-from agent_toolkit._common import operation_approvals
+from agent_toolkit._common import env_values, operation_approvals
 lazy from agent_toolkit._atk import config_settings as _config_settings
 lazy from agent_toolkit._atk.config_resolution import resolve_mutable_setting
 lazy from agent_toolkit._common.usage_settings import temporary_settings
@@ -44,7 +44,8 @@ PROTECTED_POLICY_KEYS = frozenset(
         "claude_credits_permitted",
         "codex_subscription_permitted",
         "codex_credits_permitted",
-        "google_credits_permitted",
+        "gemini_payg_weekly_budget_usd",
+        "gemini_payg_account",
     }
 )
 
@@ -287,6 +288,9 @@ def cmd_approval_request(args: argparse.Namespace) -> int:
     if operation_approvals.operation_limit({"scope": args.scope}) is None:
         raise ValueError(f"--scopeは`once`か`count:N`で指定してください: {args.scope}")
     operation = json.load(sys.stdin) if arguments == ["update"] else None
+    target = operation.get("key") if isinstance(operation, dict) else _config_set_key(arguments)
+    if target in (*env_values.GEMINI_KEYS, "gemini_api_key"):
+        raise ValueError("APIキーを承認依頼に書かず、設定画面の「接続・資格情報」で登録してください")
     if not (protects_update(operation) if arguments == ["update"] else protects_arguments(arguments)):
         raise ValueError(f"承認の要らない操作です: {command_text(arguments)}。承認のUWIを出さずに実行してください")
     tool_input = normalize(arguments, operation)
@@ -372,7 +376,7 @@ def consume(tool_input: dict[str, Any], *, session_id: str, tool_use_id: str) ->
                 if not operation_approvals.consume(metadata, question, answer, request):
                     return None
                 metadata["operation_approval_last_use"] = {
-                    "at": datetime.datetime.now(datetime.UTC).isoformat(),
+                    "at": datetime.datetime.now().astimezone().isoformat(),
                     "session_id": session_id,
                     "tool_use_id": tool_use_id,
                 }

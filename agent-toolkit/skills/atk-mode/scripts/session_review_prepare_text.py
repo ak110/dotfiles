@@ -5,6 +5,7 @@ import pathlib
 import re
 from typing import Any
 
+from agent_toolkit._common import display_time
 from agent_toolkit._common.json_lines import split_lines
 
 _SUMMARY_TOP_COUNT = 10
@@ -85,7 +86,8 @@ def _comparison_document_full(events: list[dict[str, Any]], detail_command: str)
         persisted = f"退避あり、退避前={event.get('original_utf8_bytes', '未確認')}バイト、" if event.get("persisted") else ""
         lines.append(
             f"- {event['category']} {event['tool']}、担当={_clip_utf8(event['record'], 240)}（{event['role']}）、"
-            f"時点={event.get('timestamp') or '未確認'}、形式={event['input_form']}、"
+            f"時点={display_time.format_display_iso(event.get('timestamp') or '', unknown='未確認')}、"
+            f"形式={event['input_form']}、"
             f"直接本文={body_count if body_count is not None else '未確認'}字、"
             f"記録の結果本文={result_count if result_count is not None else '未確認'}字、"
             f"{persisted}"

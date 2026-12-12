@@ -27,7 +27,7 @@ from agent_toolkit._atk.serve import config as serve_config
 from agent_toolkit._atk.serve import versions
 from agent_toolkit._atk.wi import constants, filters, frontmatter, lease, listing, snapshot, waits
 from agent_toolkit._atk.wi.repo import resolve_repo_id
-from agent_toolkit._common import released_leftovers, session_activity, session_state
+from agent_toolkit._common import display_time, released_leftovers, session_activity, session_state
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as git
 
@@ -323,10 +323,11 @@ def _released_leftovers(report: Report) -> None:
             service=leftover.server_instance,
             parent_pid=leftover.parent_pid,
             released_reason=leftover.released_reason,
-            released_at=leftover.released_at,
+            released_at=display_time.local_iso(leftover.released_at) if leftover.released_at else None,
             description=(
                 f"pid={leftover.pid}（親pid={leftover.parent_pid}、作業ディレクトリ={leftover.cwd or '不明'}）は"
-                f"解放済み（{leftover.released_reason}、{leftover.released_at or '時刻不明'}）の登録に載ったCLIで、"
+                f"解放済み（{leftover.released_reason}、"
+                f"{display_time.format_display_iso(leftover.released_at or '', unknown='時刻不明')}）の登録に載ったCLIで、"
                 "解放の後も生きている。所有世代の管理サービスの退役を妨げうるため、成果を確かめてから止めるか、"
                 "止めずに残す理由を記録する"
             ),
@@ -441,7 +442,7 @@ def collect(
 ) -> Report:
     report = Report()
     checked_at = datetime.datetime.fromtimestamp(now, datetime.UTC)
-    report.freshness.update(checked_at=checked_at.isoformat(), wi_queue="unavailable")
+    report.freshness.update(checked_at=checked_at.astimezone().isoformat(), wi_queue="unavailable")
     try:
         progress = listing.status_snapshot(private_notes, target, pull=pull)
         # 既定は読み取りだけ。同期した回だけリースを判定し、解放があれば読み直す。  # pyfltr: allow-comment
@@ -462,7 +463,7 @@ def collect(
     except OSError:
         fetched = None
     report.freshness["wi_fetch_at"] = (
-        datetime.datetime.fromtimestamp(fetched, datetime.UTC).isoformat() if fetched is not None else None
+        datetime.datetime.fromtimestamp(fetched).astimezone().isoformat() if fetched is not None else None
     )
     if not progress.registered:
         report.unknown("wi_queue", "登録対象を確認できない", target)
@@ -573,7 +574,10 @@ def format_text(report: Report) -> str:
         if row["waiting"]:
             line += f"、未割当{row['waiting']}件"
         lines.append(line)
-    lines.append(f"レーン{len(report.lanes)}件、委譲{len(report.sessions)}件。確認: {report.freshness['checked_at']}")
+    lines.append(
+        f"レーン{len(report.lanes)}件、委譲{len(report.sessions)}件。確認: "
+        f"{display_time.format_display_iso(report.freshness['checked_at'], seconds=True)}"
+    )
     if (resources := report.freshness.get("verification")) is not None:
         lines.append(f"共有検証枠: 使用{resources['occupied']}/{resources['slots']}、待機{resources['waiting']}件")
     if report.unconfirmed:

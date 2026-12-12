@@ -101,7 +101,7 @@ def evaluate(payload_text: str) -> tuple[str, str]:
         append_stop_log(session_id, "approve_run_skill_pending_async", {})
         return "approve", ""
 
-    checked = {"run_id": run_id, "checked_at": datetime.datetime.now(datetime.UTC).isoformat()}
+    checked = {"run_id": run_id, "checked_at": datetime.datetime.now().astimezone().isoformat()}
     try:
         notes = run_skill_isolation.report_destination(_private_notes.default_private_notes())
     except (OSError, subprocess.SubprocessError, ValueError) as error:
