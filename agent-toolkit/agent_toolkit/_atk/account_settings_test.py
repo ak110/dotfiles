@@ -240,12 +240,12 @@ def test_shared_rows_written_by_a_newer_version_stay_readable_and_are_kept(
         tmp_path / "notes",
         initial_branch="main",
         origin=str(remote),
-        files={"atk-config.json": json.dumps({"orchestrate_model": "claude:opus", "account_settings": table}) + "\n"},
+        files={"atk-config.json": json.dumps({"claude_code_mode": "false", "account_settings": table}) + "\n"},
         commit_message="initialize",
     )
     git_repository.run_git(notes, "push", "-u", "origin", "main")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    assert config.resolve_mutable_setting("orchestrate_model") == "claude:opus"
+    assert config.resolve_mutable_setting("claude_code_mode") == "false"
     assert config.resolve_mutable_setting("codex_credits_permitted", account="codex:a") == "true"
     config_accounts.update_account_setting("codex:a", "codex_auto_reset", "true")
     shared = json.loads(git_repository.git_output(remote, "show", "main:atk-config.json"))

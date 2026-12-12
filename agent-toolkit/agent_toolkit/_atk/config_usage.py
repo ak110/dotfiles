@@ -6,7 +6,6 @@ import argparse
 import hashlib
 import json
 import math
-import os
 import pathlib
 import sys
 import time
@@ -36,15 +35,36 @@ from agent_toolkit._common.usage_settings import deadline, read_metadata, read_s
 lazy from agent_toolkit._atk import usage_control
 
 MODEL_ORDER_POLICY = (
-    "候補は工程別モデル設定の順に試す。"
-    "利用枠の観測は残量・見込み表示、Claude委譲保護、reset判断に使い、候補の順序は変更しない。"
+    "工程別の候補は期間配分の判断が許可・予算の範囲で選び、判断がない工程は移行時の初回候補を使う。候補は示した順に試す。"
 )
-_OTHER_CANDIDATES = "工程別設定の他の候補と予算内の従量課金による起動は止めない"
+_OTHER_CANDIDATES = "工程の他の候補と予算内の従量課金による起動は止めない"
+
+
+def stage_models_view() -> list[dict[str, Any]]:
+    """工程ごとの現在の候補列と出所を返す。読めない工程は`error`に理由を入れる。  pyfltr: allow-comment"""
+    rows: list[dict[str, Any]] = []
+    for stage in config_settings.MODEL_TYPES:
+        try:
+            candidates, origin = config_resolution.stage_model_candidates(stage)
+        except ValueError as error:
+            rows.append({"stage": stage, "candidates": None, "origin": None, "error": str(error)})
+            continue
+        rows.append({"stage": stage, "candidates": candidates, "origin": origin})
+    return rows
+
+
+def stage_model_lines() -> list[str]:
+    lines = [MODEL_ORDER_POLICY]
+    for row in stage_models_view():
+        if row["candidates"] is None:
+            lines.append(f"{row['stage']}: 取得不可（{row['error']}）")
+        else:
+            lines.append(f"{row['stage']}: {row['candidates']}（出所: {config_resolution.STAGE_ORIGINS[row['origin']]}）")
+    return lines
 
 
 def allowed_temporary_key(key: str) -> bool:
     return key in {
-        *config_settings.MODEL_DEFAULTS,
         "claude_payg_weekly_budget_usd",
         "codex_payg_weekly_budget_usd",
         "claude_code_mode",
@@ -53,6 +73,11 @@ def allowed_temporary_key(key: str) -> bool:
 
 def update_temporary(key: str | None, value: str | None, until: str | None) -> tuple[str | None, tuple[str, ...]] | None:
     if key is not None:
+        if key in config_settings.MODEL_DEFAULTS:
+            raise ActionableError(
+                f"{key}は一時指定の対象外。{config_settings.STAGE_MODEL_GUIDANCE}",
+                next_action="`atk config usage`で現在の候補を確認する",
+            )
         if not allowed_temporary_key(key):
             raise ActionableError(
                 f"{key}は一時指定の対象外",
@@ -399,6 +424,7 @@ def usage_display_snapshot(observed: dict[str, Any], state: dict[str, Any]) -> d
         "report_fetch": report_fetch(claude_account),
         "account_settings": account_settings_view(profiles),
         "allocation": usage_control.projection(),
+        "stage_models": stage_models_view(),
         "codex_fast_start": fast_start_snapshot(),
         "unmoved_account_settings": [
             {"key": key, "value": value} for key, value in config_resolution.legacy_account_settings().items()
@@ -684,7 +710,8 @@ def dispatch(
     claude_reserve = config_resolution.limit_policy("claude").reserve_percent
     claude_guard = claude_quota_guard.status(enabled=claude_reserve is not None, threshold=100.0 - (claude_reserve or 0))
     if not args.json:
-        print(MODEL_ORDER_POLICY)
+        for line in stage_model_lines():
+            print(line)
         for engine in ("claude", "codex"):
             if not any(window["engine"] == engine for window in visible_windows):
                 print(f"{engine}: 利用枠は取得不明。config usage --refreshで取得する")
@@ -742,15 +769,6 @@ def dispatch(
         if failures:
             print("取得失敗の理由を確認し、atk config usage --refreshで再取得する")
         return
-    normal = config_settings.load_config()
-    model_settings = {
-        key: {
-            "stored": normal.get(key, default),
-            "effective": resolve(key),
-            "environment_override": bool(os.environ.get(config_settings.config_env_name(key))),
-        }
-        for key, default in config_settings.MODEL_DEFAULTS.items()
-    }
     running = []
     for session_id in registry_index.pending_session_ids():
         info = session_registry.resolve(session_id).resume_info
@@ -775,7 +793,7 @@ def dispatch(
                 },
                 "model_order_policy": MODEL_ORDER_POLICY,
                 "allocation": usage_control.projection(),
-                "settings": model_settings,
+                "stage_models": stage_models_view(),
                 "temporary": {key: settings.get(key) for key in ("values", "until")},
                 "metadata": _cli_metadata(metadata),
                 "refresh_failures": settings.get("refresh_failures", []),

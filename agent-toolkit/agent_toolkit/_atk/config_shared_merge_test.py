@@ -440,13 +440,3 @@ def test_account_setting_saved_from_a_stale_clone_keeps_other_hosts_values(clone
         "claude:key-a": {"claude_credits_permitted": "true"},
         "claude:key-b": {"claude_subscription_permitted": "false", "claude_credits_permitted": "false"},
     }
-
-
-def test_engine_order_from_a_stale_clone_reorders_other_hosts_models(clones) -> None:
-    """エンジン順の切り替えは、別の端末が先に保存した工程別モデルを並べ替え、古い値へ戻さない。  pyfltr: allow-comment"""
-    remote, _, other = clones
-    _push_from_other(other, {"review_model": _REMOTE_VALUE})
-    name = next(iter(config_settings.ENGINE_ORDERS))
-    config_screen.update_settings({"action": "engine-order", "engine_order": name})
-    expected = config_settings.engine_order_models(name, {"review_model": _REMOTE_VALUE})["review_model"]
-    assert _shared(remote)["review_model"] == expected == _REMOTE_VALUE

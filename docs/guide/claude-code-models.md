@@ -1,6 +1,6 @@
-# 設定確認と工程別モデル設定
+# 設定確認と工程別モデル
 
-委譲先や費用の確認方法、工程ごとのモデル・エンジン順の設定、利用枠とアカウント別設定の操作をまとめる。
+委譲先や費用の確認方法、工程ごとのモデルの決まり方と確認方法、利用枠とアカウント別設定の操作をまとめる。
 各設定キーの既定値と書式は`atk serve`の「設定」画面で、現在の実効値は`atk config show`で確認できる。
 
 ## 設定確認
@@ -23,40 +23,40 @@ atk run-script cost-metrics -- --since 2026-10-05 --until 2026-10-19
 出力はJSON Linesで、費用は実際の支払額とは異なる推定値である（記録が欠けた週の0は使用量0を意味しない）。
 各項目の定義は[operations-cost-metrics.md](../development/operations-cost-metrics.md#週次の費用指標cost-metricsの出力)を参照。
 
-## 工程別モデル設定
+## 工程別モデル
 
-### モデル候補の設定と既定値
+### 候補の決まり方と確認
 
-エージェントが工程ごとに使うモデルは`atk config`で設定する。
-各キーにはモデル候補をカンマ区切りで並べ、先頭から順に試して起動できない場合は次の候補へ進む。
-利用許可を変えていない期間配分の判断にその工程の候補があれば、判断の候補をこの設定より優先する。
-確実に特定の候補を使うときは、[一時指定](#一時指定通常設定の上書き)で指定する。
-`atk config show`は通信せずに現在値を一覧表示する（各キーの用途と形式は`atk serve`の「設定」→「工程別モデル」でも確認できる）。
+エージェントが工程ごとに使うモデルと、その候補の順序は、期間配分の判断が利用許可と製品別の週予算の範囲で選ぶ。
+許可した支払い区分・接続・予算の内側でモデルを変えるときに、ユーザーの承認は求めない。
+期間配分の判断は許可や予算を編集せず、許可していない接続・課金を有効にしない。
 
-```bash
-atk config show
-atk config set review_model agy:gemini-4-argon/medium
-atk config set chores_model opencode:local/Qwen/Qwen3.8-27B@thinking,claude:sonnet/medium
-```
+現在の各工程の候補と出所は、`atk config usage`（`--json`では`stage_models`）か`atk serve`の利用枠画面で確認する。
+`atk config get execute_model`のように工程のキーを指定すると、その工程の現在の候補列を返す。
+候補は次の順で決まる。
 
-エージェントは、モデル・接続設定と一時指定をユーザーの指示があるときだけ書き換える。
-対話中のClaude Codeでは実行の直前に確認を出す。
-確認を出せないprocess-loopの担当とCodexは「モデル・接続設定の変更を許可するか」という質問のUWIを出す。
-「許可する」と答えると、エージェントはUWIに書かれたとおりのコマンドだけを実行できる。
+1. 起動ごとの明示: 環境変数`AGENT_TOOLKIT_CONFIG_<工程のキーの大文字>`（例: `AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL`）を指定した起動では、その候補を使う。
+   明示しても利用許可と予算は広がらない
+2. 期間配分の判断: 利用許可を変えた後の判断がある工程では、その判断の候補のうち許可内のものを使う
+3. 初回候補: 判断がまだない工程、利用許可を変えて判断が古くなった工程、判断の候補がすべて許可外の工程では、初回候補を使う
 
-未設定の環境では、次の順で候補を試す（以前に保存した候補列は初期値が変わっても上書きしない）。
+特定のモデルを使わせたいときは、委譲の依頼でそのモデルを指定する（手順は[ユーザー指定による上書き](../../agent-toolkit/skills/delegate/SKILL.md#ユーザー指定による上書き)を参照）。
 
-| 工程キー | 既定の候補列 |
+初回候補は、以前に`atk config set`で保存した工程別の候補列（共有設定を含む）があればそれを参考値とし、なければ次の値を使う。
+保存値は最初の期間配分の見直し（移行）の時に一度だけ読み、以後に設定ファイルの値が変わっても初回候補は変わらない。
+冷開始ではCodexのサブスクリプションの枠を先に使うため、オーケストレーター（`orchestrate_model`）以外の工程はCodexを先頭にしている。
+
+| 工程のキー | 初回候補 |
 | --- | --- |
-| `orchestrate_model` | `claude:opus[1m]/medium,codex:sol/high` |
-| `execute_model` | `claude:opus[1m]/medium,agy:gemini-4-neon/medium,codex:sol/medium` |
-| `review_model` | `codex:sol/medium,claude:sonnet[1m]/medium,agy:gemini-4-neon/medium` |
+| `orchestrate_model` | `claude:opus[1m]/medium,codex:astra/high` |
+| `execute_model` | `codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium` |
+| `review_model` | `codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-neon/medium` |
 | `review_fast_model` | `codex:luna/medium,claude:haiku/medium,agy:gemini-4-hydrogen/medium` |
-| `chores_model` | `codex:sol/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low` |
+| `chores_model` | `codex:astra/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low` |
 | `chores_fast_model` | `codex:luna/medium,agy:gemini-4-hydrogen/medium,claude:haiku/low` |
 | `write_model` | `agy:gemini-4-neon/medium` |
 
-- 工程とキーの対応: 実装・修正には`execute_model`を使う（全体の対応は[モデル設定](../../agent-toolkit/skills/delegate/references/model-settings.md)、ユーザーが候補を直接指定する手順は[ユーザー指定による上書き](../../agent-toolkit/skills/delegate/SKILL.md#ユーザー指定による上書き)を参照）
+- 工程とキーの対応: 実装・修正には`execute_model`を使う（全体の対応は[モデル設定](../../agent-toolkit/skills/delegate/references/model-settings.md)を参照）
 - 執筆モデル（`write_model`）: PR・MR・イシュー・Releaseの日本語本文や、README・利用ガイドで日本語の節を追加・改稿するときに下書きの書き直しに使う（タイトルのみ・誤字訂正・表やコード例のみ・コメントは自動利用の対象外）。
   執筆モデルが使えないときは下書きのまま文章チェックとレビューへ進む
 - `agy`（Antigravity CLI）を使う前提: `agy`を導入して認証（GoogleアカウントまたはGemini APIキー）を済ませ、PATHから呼べるようにする。
@@ -67,43 +67,18 @@ atk config set chores_model opencode:local/Qwen/Qwen3.8-27B@thinking,claude:sonn
 付与分だけを使う目的でGemini APIキーを登録したり、入金したりする必要はない。
 すでに利用を許可している`agy`のサブスクリプション接続は、そのまま使える。
 
-### エンジン順の一括切替
+### 以前の工程別モデル設定からの移行
 
-`atk config engine-order <名前>`は、`write_model`を除く6工程について、agy・Codex・Claudeの優先順を一括で切り替える。
-各`*_model`に定義したモデル名とeffortを保ったまま並び替え、新しいエンジン順に含まれていて現在値にないエンジンは既定値（`MODEL_DEFAULTS`）から補う（`orchestrate_model`は`agy`を補わない）。
-引数を省くか`show`を指定すると保存せずに結果を確認でき、`atk serve`の「設定」→「工程別モデル」でも変更前後を比べて適用できる。
+工程別モデルの7キー（`orchestrate_model`・`execute_model`・`review_model`・`review_fast_model`・`chores_model`・`chores_fast_model`・`write_model`）は設定項目ではなくなった。
+`atk config set`・`atk config temporary set`で指定すると、変更せずに終了コード2で確認先を案内する。
+`atk serve`の設定画面からも「工程別モデル」の区分を外した。
+エンジン順を一括で切り替える`atk config engine-order`は廃止し、引数によらず設定を変えずに終了コード2で確認先を案内する。
 
-普段は`codex-balanced`（初期値と同じ）を使い、Claudeやagyの利用枠の偏りに合わせて他を選ぶ（配置の理由は[Antigravityの設計記録](../development/design-agents-server-antigravity.md)を参照）。
-`execute`は次のレーンから、`orchestrate`は担当が起動し直したときから有効になる。
+保存済みの候補列は消さなくてよい。
+移行の時に初回候補として一度だけ読み、判断ができた工程の候補には影響しない。
+以前の一時指定に工程別モデルのキーが残っていても、候補には使わない。
 
-| エンジン順 | execute | orchestrate | chores・chores_fast | review・review_fast |
-| --- | --- | --- | --- | --- |
-| `codex-primary` | Codex→Claude→agy | Codex→Claude | Codex→Claude→agy | Codex→Claude→agy |
-| `codex-near-primary` | Codex→Claude→agy | Codex→Claude | Codex→Claude→agy | Codex→Claude→agy |
-| `codex-balanced`（初期値と同じ） | Claude→agy→Codex | Claude→Codex | Codex→agy→Claude | Codex→Claude→agy |
-| `claude-balanced` | Claude→Codex→agy | Claude→Codex | Claude→Codex→agy | Codex→Claude→agy |
-| `claude-primary` | Claude→Codex→agy | Claude→Codex | Claude→Codex→agy | Claude→Codex→agy |
-
-### 一時指定と推論強度（effort）の調整
-
-#### 一時指定（通常設定の上書き）
-
-通常設定を保ったまま一時的にモデル候補を上書きしたいときは、`atk config temporary`を使う（モデルIDはホストが受理するものを指定する）。
-
-```sh
-atk config temporary set execute_model 'codex:MODEL_ID/high,claude:MODEL_ID/low' --until 2027-01-01T00:00:00+09:00
-atk config temporary show
-atk config temporary clear
-```
-
-- `--until`を省くと明示解除まで有効になり、期限は上書き全体へ適用する（未指定キーは通常設定を使う）
-- 期限後はその時点の最新の通常設定へ戻る。
-  環境変数（`AGENT_TOOLKIT_CONFIG_<キー名の大文字>`）は一時指定より優先する
-- 特定モデルだけを使う場合は、一時指定の候補を1つにする。
-  一時指定と環境変数は期間配分の判断より優先し、通常設定は判断がない工程だけに使う（判断の候補は`atk serve`の利用枠画面か`atk config usage --json`で確認できる）。
-  実行中turnは強制終了せず、新規起動・継続の境界で適用する
-
-#### 推論強度（effort）の調整と選び方
+### 推論強度（effort）の調整
 
 通常の委譲先は、同じ会話の次turnからeffortを1段ずつ変えられる（`orchestrate`・対話中のメイン・軽量起動は対象外）。
 
@@ -138,7 +113,7 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
 
 | 製品 | 上限での待機 | 手動利用の取り置き |
 | --- | --- | --- |
-| Claude | 5時間枠の上限だけ回復を待つ | 週枠の10%を残す（Claudeの上限は極力残す） |
+| Claude | 5時間枠と週次の上限では、利用を許可した同じClaudeの別の接続へ移り、移れなければ解除を待つ | 週枠の10%を残す（Claudeの上限は極力残す） |
 | Codex | 5時間枠の上限だけ回復を待つ | 取り置かず、適した仕事があれば枯渇まで使う |
 
 - 取り置き: 週次の使用率（Claudeは平均消費ペースからの見込み使用率）が「100 − 取り置き」に達すると、その製品のサブスクリプションによる委譲の新規起動を止め、次の候補へ進む（Codexは既存会話の次turnも止める。5時間枠では止めない）。
@@ -210,7 +185,7 @@ Codexのfast mode（高速の処理）を使うかは設定で決めず、エー
 
 ### 補足・設定共有と旧設定の移行
 
-- 設定の共有: 同じprivate-notesを同期する環境では、工程別モデルとアカウント別設定を共有する（ファイルの場所と共有キーは`atk config show`の標準エラーで確認）。
+- 設定の共有: 同じprivate-notesを同期する環境では、Code Modeなどの共有キーとアカウント別設定を共有する（ファイルの場所と共有キーは`atk config show`の標準エラーで確認）。
   特定ホストだけ変える場合は`atk config temporary`か環境変数を使い、`set`後に上書き元の案内が出たらその上書きを解除して`get`で確かめる
 - 旧設定からの移行: 以前に端末の`config.json`や共有の`atk-config.json`へ保存したアカウント別キーの値は直接参照せず、利用枠観測でアカウントを識別した時にアカウント行へ自動移行する（識別できず移せない端末値は利用枠画面に表示）。
   廃止された`usage_auto_allocation`や未知キーは読み込み時に無視する（環境変数で指定している場合は解除する。詳細は[未知の設定キーと重複保存の扱い](claude-code-settings.md#未知の設定キーと重複保存の扱い)）

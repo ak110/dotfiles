@@ -15,11 +15,11 @@ from agent_toolkit._common import codex_models, usage_settings
 _LEGACY_KEYS = ("high_tier_model", "medium_tier_model", "low_tier_model")
 
 _DEFAULTS = {
-    "orchestrate_model": "claude:opus[1m]/medium,codex:sol/high",
-    "execute_model": "claude:opus[1m]/medium,agy:gemini-4-neon/medium,codex:sol/medium",
-    "review_model": "codex:sol/medium,claude:sonnet[1m]/medium,agy:gemini-4-neon/medium",
+    "orchestrate_model": "claude:opus[1m]/medium,codex:astra/high",
+    "execute_model": "codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium",
+    "review_model": "codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-neon/medium",
     "review_fast_model": "codex:luna/medium,claude:haiku/medium,agy:gemini-4-hydrogen/medium",
-    "chores_model": "codex:sol/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low",
+    "chores_model": "codex:astra/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low",
     "chores_fast_model": "codex:luna/medium,agy:gemini-4-hydrogen/medium,claude:haiku/low",
     "write_model": "agy:gemini-4-neon/medium",
 }

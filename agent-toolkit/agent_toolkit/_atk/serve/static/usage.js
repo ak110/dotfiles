@@ -430,6 +430,13 @@ function render(payload, reportFailure = lastReportFailure) {
     } else {
       section.append(element("p", "期間配分はまだありません。"));
     }
+    // pyfltr: allow-comment 判断の候補は上の行に支払い区分つきで出すため、判断がない工程（初回候補・環境変数）だけを足す。
+    const stageOrigins = {explicit: "環境変数", initial: "初回候補"};
+    for (const row of entry.usage.stage_models ?? []) {
+      if (row.origin === "decision") continue;
+      section.append(element("p", row.candidates === null ? `${row.stage}: 取得不可（${row.error}）` :
+        `${row.stage}: ${row.candidates} · 出所=${stageOrigins[row.origin] ?? row.origin}`));
+    }
     const waitLabels = {never: "待たない", "five-hour": "5時間枠の上限だけ待つ", always: "すべての上限で待つ"};
     for (const limit of allocation.limits ?? []) {
       const reserve = limit.reserve_percent === null ? "取り置かない" : `週枠の${limit.reserve_percent}%`;

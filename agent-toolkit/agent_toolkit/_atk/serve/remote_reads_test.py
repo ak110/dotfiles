@@ -2,7 +2,6 @@
 
 import asyncio
 import pathlib
-import subprocess
 import sys
 import threading
 import time
@@ -20,7 +19,6 @@ from agent_toolkit._common import process_tree
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 _HOST = "remote-host"
-_SNAPSHOT = {"settings": {"serve_host": {}}, "model_candidates": {}, "model_candidate_engines": ["agy"]}
 
 
 class _SlowRead:
@@ -81,22 +79,9 @@ async def _start_usage_read(app: quart.Quart, read: _SlowRead, monkeypatch: pyte
     await asyncio.gather(request, return_exceptions=True)
 
 
-async def _start_catalog_read(app: quart.Quart, read: _SlowRead, monkeypatch: pytest.MonkeyPatch) -> None:
-    def runner(_host: str, operation: str, _payload: typing.Any) -> subprocess.CompletedProcess[bytes]:
-        assert operation == "atk config snapshot --read-only --observe-model-catalog"
-        read.block()
-        return subprocess.CompletedProcess([], 1, b"", b"")
-
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", lambda _host, **_kwargs: (dict(_SNAPSHOT), runner))
-    # Quartの停止処理が背景のタスクを待つ時間を縮め、取り消しの後もスレッドが残る状況にする。  # pyfltr: allow-comment
-    app.config["BACKGROUND_TASK_SHUTDOWN_TIMEOUT"] = 0.05
-    assert (await app.test_client().get(f"/api/settings?host={_HOST}&selection=1")).status_code == 200
-
-
 _STARTS = {
     "start_remote": _start_settings_read,
     "refresh_remote_usage": _start_usage_read,
-    "refresh_remote_catalog": _start_catalog_read,
 }
 
 

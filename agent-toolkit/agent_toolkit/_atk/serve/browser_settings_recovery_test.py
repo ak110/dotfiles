@@ -190,8 +190,8 @@ async def test_shared_setting_has_one_common_row_and_saves_locally(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, same_shared: bool
 ) -> None:
     snapshot = config_screen.settings_snapshot(tmp_path)
-    shared = snapshot["settings"]["execute_model"]
-    shared.update(shared=True, shared_sync=True, saved="claude:sonnet/medium", effective="claude:sonnet/medium")
+    shared = snapshot["settings"]["agents_concurrency"]
+    shared.update(shared=True, shared_sync=True, saved="2", effective="2")
     snapshot.update(shared_identity="same", hosts=["remote"])
     peer = copy.deepcopy(snapshot)
     peer.update(settings_state="ready", shared_identity="same" if same_shared else "other")
@@ -204,7 +204,7 @@ async def test_shared_setting_has_one_common_row_and_saves_locally(
             assert isinstance(body, dict)
             posts.append(("remote" if is_remote else "", body))
             target = peer if is_remote else snapshot
-            target["settings"]["execute_model"]["saved"] = posts[-1][1]["value"]
+            target["settings"]["agents_concurrency"]["saved"] = posts[-1][1]["value"]
             await route.fulfill(json={"saved": True})
         else:
             await route.fulfill(json=peer if is_remote else snapshot)
@@ -213,24 +213,25 @@ async def test_shared_setting_has_one_common_row_and_saves_locally(
     await page.route("**/api/settings**", settings)
     await page.goto(screen_harness.base_url + "/settings")
     expect = playwright.async_api.expect
-    editor = page.locator('[data-setting="execute_model"]')
+    navigation = page.get_by_role("navigation", name="設定の分類")
+    await navigation.get_by_role("button", name="環境", exact=True).click()
+    editor = page.locator('[data-setting="agents_concurrency"]')
     await _open_setting(editor)
     common = editor.get_by_label("共通")
-    await expect(common).to_have_value("claude:sonnet/medium")
+    await expect(common).to_have_value("2")
     await expect(editor.get_by_label("browser-test", exact=True)).to_have_count(0)
     other = editor.get_by_label("remote（共有外）")
     await expect(other).to_have_count(0 if same_shared else 1)
-    await common.fill("codex:sol/high")
+    await common.fill("3")
     await editor.get_by_role("button", name="保存", exact=True).click()
     await expect(editor.locator(".settings-item-result")).to_have_text("保存しました。")
-    await expect(common).to_have_value("codex:sol/high")
-    assert posts == [
-        ("", {"action": "set", "key": "execute_model", "value": "codex:sol/high", "expected": "claude:sonnet/medium"})
-    ]
-    review = page.locator('[data-setting="review_model"]')
-    await _open_setting(review)
-    await expect(review.get_by_label("browser-test", exact=True)).to_be_visible()
-    await expect(review.get_by_label("remote")).to_be_visible()
+    await expect(common).to_have_value("3")
+    assert posts == [("", {"action": "set", "key": "agents_concurrency", "value": "3", "expected": "2"})]
+    host_row = page.locator('[data-setting="claude_credits_env"]')
+    await navigation.get_by_role("button", name="接続・資格情報", exact=True).click()
+    await _open_setting(host_row)
+    await expect(host_row.get_by_label("browser-test", exact=True)).to_be_visible()
+    await expect(host_row.get_by_label("remote")).to_be_visible()
 
 
 @pytest.mark.asyncio(loop_scope="session")

@@ -138,14 +138,6 @@
   :is(#settings-content, #usage-content, #usage-payg-dialog) .settings-host-row > :is(label, :not(label)) { grid-column: 1; }
 }
 
-.settings-engine-order .settings-comparison-scroll { overflow-x: auto; }
-.settings-engine-order .settings-comparison-scroll:empty,
-.settings-engine-order .settings-row-result:empty { display: none; }
-.settings-engine-order table { inline-size: 100%; }
-.settings-engine-order :is(th, td) { padding-block: var(--space-2); text-align: start; }
-.settings-engine-order .engine-order-changed { box-shadow: var(--shadow-selection); }
-.settings-engine-order .engine-order-mark { margin-inline-start: var(--space-2); font-weight: var(--weight-label); }
-
 @media (width >= 62rem) {
   #settings-app .settings-index {
     position: sticky;

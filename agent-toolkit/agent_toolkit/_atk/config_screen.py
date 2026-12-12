@@ -12,16 +12,13 @@ from agent_toolkit._atk import (
     config_defaults,
     config_env,
     config_repositories_cli,
-    config_stage_models,
     config_usage,
     config_verify,
 )
 from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk.config_resolution import current_account, payg_budget_status, resolve_mutable_setting
 from agent_toolkit._common import (
-    codex_models,
     env_values,
-    model_catalog,
     runtime_environment,
     usage_observation,
     usage_settings,
@@ -110,7 +107,6 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
         "settings": settings,
         "shared_identity": _shared_settings_identity(shared_path) if shared_path is not None and shared_sync else None,
         "paths": _config.setting_paths(home),
-        "engine_orders": config_stage_models.resolved_engine_orders(local=local, shared=shared),
         "temporary": {"values": temporary, "until": state.get("until")},
         "repositories": json.loads(repositories) if isinstance(repositories, str) else {},
         "repository_scopes": _repository_scopes(),
@@ -128,17 +124,10 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
             },
             runtime_environment.environment(),
         ),
-        "model_candidates": {
-            engine: sorted(name for name in catalog if engine != "codex" or name not in codex_models.FAMILIES)
-            for engine in config_stage_models.MODEL_CATALOGS
-            if (catalog := model_catalog.cached(engine)) is not None
-        },
-        "model_candidate_engines": tuple(config_stage_models.MODEL_CATALOGS),
         "usage": config_usage.cli_windows(windows),
         "can_observe_usage": True,
         "reset_editor": config_usage.reset_editor_snapshot(windows, usage["history"], state),
         "usage_display": config_usage.usage_display_snapshot(usage, state),
-        "model_order_policy": config_usage.MODEL_ORDER_POLICY,
     }
 
 
@@ -171,12 +160,6 @@ def update_settings(payload: dict[str, Any]) -> None:
     action = payload.get("action")
     if action == "temporary-clear":
         config_usage.update_temporary(None, None, None)
-        return
-    if action == "engine-order":
-        name = operation_text(payload, "engine_order")
-        if name not in _config_settings.ENGINE_ORDERS:
-            raise ValueError("登録済みのエンジン順を選んでください")
-        config_stage_models.save_engine_order(name)
         return
     if action == "account-setting":
         _update_account_setting_from_screen(payload)

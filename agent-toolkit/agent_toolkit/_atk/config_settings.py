@@ -30,85 +30,30 @@ MODEL_TYPES = ("orchestrate", "execute", "review", "review_fast", "chores", "cho
 """工程ごとに直接解決するモデル候補列の種別。"""
 
 MODEL_DEFAULTS = {
-    "orchestrate_model": "claude:opus[1m]/medium,codex:sol/high",
-    "execute_model": "claude:opus[1m]/medium,agy:gemini-4-neon/medium,codex:sol/medium",
-    "review_model": "codex:sol/medium,claude:sonnet[1m]/medium,agy:gemini-4-neon/medium",
+    "orchestrate_model": "claude:opus[1m]/medium,codex:astra/high",
+    "execute_model": "codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium",
+    "review_model": "codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-neon/medium",
     "review_fast_model": "codex:luna/medium,claude:haiku/medium,agy:gemini-4-hydrogen/medium",
-    "chores_model": "codex:sol/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low",
+    "chores_model": "codex:astra/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low",
     "chores_fast_model": "codex:luna/medium,agy:gemini-4-hydrogen/medium,claude:haiku/low",
     "write_model": "agy:gemini-4-neon/medium",
 }
 
-ENGINE_ORDER_KEYS = tuple(key for key in MODEL_DEFAULTS if key != "write_model")
+"""工程別モデルの初回候補。期間配分の移行で保存値を一度だけ読み、保存値がない工程はこの値を使う。  pyfltr: allow-comment
 
-ENGINE_ORDERS: dict[str, dict[str, tuple[str, ...]]] = {
-    "codex-balanced": {
-        "orchestrate_model": ("claude", "codex"),
-        "execute_model": ("claude", "agy", "codex"),
-        "review_model": ("codex", "claude", "agy"),
-        "review_fast_model": ("codex", "claude", "agy"),
-        "chores_model": ("codex", "agy", "claude"),
-        "chores_fast_model": ("codex", "agy", "claude"),
-    },
-    "codex-near-primary": {
-        "orchestrate_model": ("codex", "claude"),
-        "execute_model": ("codex", "claude", "agy"),
-        "review_model": ("codex", "claude", "agy"),
-        "review_fast_model": ("codex", "claude", "agy"),
-        "chores_model": ("codex", "claude", "agy"),
-        "chores_fast_model": ("codex", "claude", "agy"),
-    },
-    "codex-primary": {
-        "orchestrate_model": ("codex", "claude"),
-        "execute_model": ("codex", "claude", "agy"),
-        "review_model": ("codex", "claude", "agy"),
-        "review_fast_model": ("codex", "claude", "agy"),
-        "chores_model": ("codex", "claude", "agy"),
-        "chores_fast_model": ("codex", "claude", "agy"),
-    },
-    "claude-balanced": {
-        "orchestrate_model": ("claude", "codex"),
-        "execute_model": ("claude", "codex", "agy"),
-        "review_model": ("codex", "claude", "agy"),
-        "review_fast_model": ("codex", "claude", "agy"),
-        "chores_model": ("claude", "codex", "agy"),
-        "chores_fast_model": ("claude", "codex", "agy"),
-    },
-    "claude-primary": {
-        "orchestrate_model": ("claude", "codex"),
-        "execute_model": ("claude", "codex", "agy"),
-        "review_model": ("claude", "codex", "agy"),
-        "review_fast_model": ("claude", "codex", "agy"),
-        "chores_model": ("claude", "codex", "agy"),
-        "chores_fast_model": ("claude", "codex", "agy"),
-    },
-}
+冷開始ではCodexのサブスク枠を先に使うため、オーケストレーター以外の工程はCodexを先頭に置く。オーケストレーターはユーザーが好むClaudeを先にする。
+Codexの系列は現在の品質の選好（SolよりAstra）を表す初回の値で、判断が保存されれば判断の候補を使う。
 
+キーは編集項目ではない。保存済みの値は移行の参考値として読むだけで、`atk config set`・一時指定・設定画面では変えない。
+環境変数`AGENT_TOOLKIT_CONFIG_<キー名の大文字>`は、その起動に限ってユーザーが明示した候補として期間配分の判断より優先する。
+"""
 
-def reorder_candidates_for_engines(candidates: str, engine_order: tuple[str, ...]) -> str:
-    parts = [part.strip() for part in candidates.split(",") if part.strip()]
-    ordered: list[str] = []
-    matched_engines: set[str] = set()
-    for engine in engine_order:
-        prefix = f"{engine}:"
-        matched = [part for part in parts if part.startswith(prefix)]
-        ordered.extend(matched)
-        matched_engines.add(engine)
-    others = [part for part in parts if part.partition(":")[0] not in matched_engines]
-    return ",".join([*ordered, *others])
-
-
-def engine_order_models(name: str, current: Mapping[str, str] | None = None) -> dict[str, str]:
-    preferences = ENGINE_ORDERS[name]
-    base = MODEL_DEFAULTS if current is None else current
-    return {
-        key: reorder_candidates_for_engines(base.get(key, MODEL_DEFAULTS[key]), engines) for key, engines in preferences.items()
-    }
-
-
-ENGINE_ORDER_MODELS: dict[str, dict[str, str]] = {name: engine_order_models(name) for name in ENGINE_ORDERS}
-
-ENGINE_ORDER_SHOW = "show"
+STAGE_MODEL_GUIDANCE = (
+    "工程別モデルは期間配分の判断が許可・予算の範囲で選ぶ。"
+    "現在の候補と出所は`atk config usage`か`atk serve`の利用枠画面で確認し、"
+    "特定のモデルを使わせたいときは委譲の依頼でそのモデルを指定する"
+)
+"""工程別モデルの設定・engine-orderを撤去した後に、旧操作を使ったユーザーへ示す移行の案内。  pyfltr: allow-comment"""
 
 # IDEのリモート開発拡張はLinux側の待受ポートをWindows側へ自動転送するため、Windowsでも同じ番号を
 # 未指定時の値にすると、Windowsでローカル実行したatk serveの待受ポートが転送先と衝突する。
@@ -164,7 +109,6 @@ SAVED_ONLY_KEYS = (PROCESS_LOOP_SERVICE_SETTING, env_values.GEMINI_KEY_SETTING, 
 RETIRED_RESET_KEYS = ("claude_auto_reset", "usage_reset_permissions")
 
 MUTABLE_KEY_DEFAULTS = {
-    **MODEL_DEFAULTS,
     **CONNECTION_DEFAULTS,
     "codex_payg_weekly_budget_usd": "0",
     env_values.GEMINI_KEY_SETTING: "",
@@ -242,7 +186,10 @@ SPLIT_SETTING_KEYS = frozenset({"repositories"})
 
 """共有属性と端末側のパス・巡回設定へ分けて保存するキー。  pyfltr: allow-comment"""
 
-SHARED_SETTING_KEYS = frozenset(MUTABLE_KEY_DEFAULTS) - HOST_SETTING_REASONS.keys() - SPLIT_SETTING_KEYS
+# 工程別モデルの保存値は移行の参考値として共有設定から読むため、編集項目から外しても共有のキーに残す。  pyfltr: allow-comment
+SHARED_SETTING_KEYS = (frozenset(MUTABLE_KEY_DEFAULTS) - HOST_SETTING_REASONS.keys() - SPLIT_SETTING_KEYS) | frozenset(
+    MODEL_DEFAULTS
+)
 
 SHARED_FILE_KEYS = SHARED_SETTING_KEYS | SPLIT_SETTING_KEYS
 
@@ -364,6 +311,12 @@ def load_shared_settings(path: pathlib.Path) -> dict[str, str]:
         if not isinstance(data, dict):
             raise ValueError("共有する設定キーだけをJSON objectで指定してください")
         data = {key: value for key, value in data.items() if key in SHARED_FILE_KEYS}
+        # 工程別モデルの保存値は編集できないため、読めない値で共有設定を止めず参考から外す。  pyfltr: allow-comment
+        for key in MODEL_DEFAULTS.keys() & data.keys():
+            try:
+                validate_mutable_setting(key, data[key], stored=True)
+            except TypeError, ValueError:
+                del data[key]
         for key, value in data.items():
             if not isinstance(value, str):
                 raise ValueError(f"{key}は文字列で指定してください")
@@ -430,7 +383,7 @@ def config_env_name(key: str) -> str:
 def config_environment_variable_names() -> tuple[str, ...]:
     return tuple(
         config_env_name(key)
-        for key in MUTABLE_KEY_DEFAULTS
+        for key in (*MUTABLE_KEY_DEFAULTS, *MODEL_DEFAULTS)
         if key not in (env_values.GEMINI_KEY_SETTING, "google_credits_permitted")
     )
 
@@ -544,10 +497,6 @@ def setting_format(key: str) -> str:
         return "1行1つのKEY=VALUE。行を削除すると変数を削除"
     if key in SETTING_CHOICES:
         return ", ".join(SETTING_CHOICES[key])
-    if key in MODEL_DEFAULTS:
-        standard = "<claude|codex|agy>:<model>[/<effort>]"
-        opencode = "" if key == "orchestrate_model" else " または opencode:<provider>/<model>[@<effort>]"
-        return f"{standard}{opencode}。候補はASCIIカンマ区切り。effortを省略するとmedium"
     if key in PAYG_BUDGET_KEYS:
         return "0以上の数値（USD。0で従量課金禁止）、またはunlimited"
     if key in PAYG_ACCOUNT_KEYS:

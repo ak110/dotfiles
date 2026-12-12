@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import datetime
-import io
 import json
 import pathlib
 import socket
 import subprocess
-import sys
 
 import platformdirs
 import pytest
@@ -19,14 +17,12 @@ from agent_toolkit._atk import (
     config_resolution,
     config_screen,
     config_settings,
-    config_stage_models,
     config_usage,
 )
 from agent_toolkit._atk import config as config_module
 from agent_toolkit._common import codex_fast_mode, state_paths, usage_settings
 from agent_toolkit._testing import git_repository
 from agent_toolkit._testing.config_support import (
-    _config_file,
     _isolate_platformdirs,
     _isolate_serve_environment_fixture,
     _main,
@@ -48,32 +44,32 @@ def test_shared_config_reaches_second_clone_and_local_duplicate_moves_to_shared(
     subprocess.run(["git", "push", "-u", "origin", "HEAD"], cwd=first, check=True)
     subprocess.run(["git", "clone", str(remote), str(second)], cwd=tmp_path, check=True)
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(first))
-    model = "codex:sol/medium"
-    assert _main(tmp_path, "config", "set", "review_model", model) == 0
+    model = "false"
+    assert _main(tmp_path, "config", "set", "claude_code_mode", model) == 0
     subprocess.run(["git", "pull", "--ff-only"], cwd=second, check=True)
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(second))
     capsys.readouterr()
-    assert _main(tmp_path, "config", "get", "review_model") == 0
+    assert _main(tmp_path, "config", "get", "claude_code_mode") == 0
     assert capsys.readouterr().out == model + "\n"
-    override = "claude:sonnet/medium"
-    assert _main(tmp_path, "config", "temporary", "set", "review_model", override) == 0
+    override = "true"
+    assert _main(tmp_path, "config", "temporary", "set", "claude_code_mode", override) == 0
     capsys.readouterr()
-    assert _main(tmp_path, "config", "get", "review_model") == 0
+    assert _main(tmp_path, "config", "get", "claude_code_mode") == 0
     assert capsys.readouterr().out == override + "\n"
     with monkeypatch.context() as other_host:
         other_host.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(first))
         other_host.setattr(platformdirs, "user_state_dir", lambda *_args, **_kw: str(tmp_path / "first-state"))
-        assert _main(tmp_path, "config", "get", "review_model") == 0
+        assert _main(tmp_path, "config", "get", "claude_code_mode") == 0
         assert capsys.readouterr().out == model + "\n"
     assert _main(tmp_path, "config", "temporary", "clear") == 0
     capsys.readouterr()
-    _write_config(tmp_path, {"review_model": "claude:sonnet/medium"})
-    assert config_module.resolve_mutable_setting("review_model") == model
-    assert _main(tmp_path, "config", "get", "review_model") == 0
+    _write_config(tmp_path, {"claude_code_mode": "true"})
+    assert config_module.resolve_mutable_setting("claude_code_mode") == model
+    assert _main(tmp_path, "config", "get", "claude_code_mode") == 0
     captured = capsys.readouterr()
     assert captured.out == model + "\n"
-    assert "review_model: この端末の値 claude:sonnet/medium を使わず" in captured.err
-    assert "review_model" not in config_settings.load_config_strict()
+    assert "claude_code_mode: この端末の値 true を使わず" in captured.err
+    assert "claude_code_mode" not in config_settings.load_config_strict()
 
 
 @pytest.mark.parametrize(
@@ -119,21 +115,21 @@ def test_config_show_auto_fast_without_app_server(tmp_path, monkeypatch, capsys,
 
 
 def test_show_line_can_be_copied_to_set(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
-    value = "claude:opus/high,codex:sol/medium"
-    assert _main(tmp_path, "config", "set", "write_model", value) == 0
+    value = '["host-a", "host-b"]'
+    assert _main(tmp_path, "config", "set", "remote_hosts", value) == 0
     capsys.readouterr()
     for argv in (("config", "show"), ("config",)):
         assert _main(tmp_path, *argv) == 0
         lines = capsys.readouterr().out.splitlines()
         assert all(" " in line and not line.partition(" ")[0].endswith(":") for line in lines)
-        key, copied = next(line for line in lines if line.startswith("write_model ")).split(" ", 1)
+        key, copied = next(line for line in lines if line.startswith("remote_hosts ")).split(" ", 1)
         assert _main(tmp_path, "config", "set", key, copied) == 0
         capsys.readouterr()
         assert _main(tmp_path, "config", "get", key) == 0
         assert capsys.readouterr().out.rstrip("\n") == value
 
 
-def test_shared_settings_and_engine_order_without_local_copy(tmp_path, monkeypatch):
+def test_shared_settings_without_local_copy(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "notes"))
     remote = git_repository.init_bare_repository(tmp_path / "remote.git")
     notes = git_repository.init_repository(
@@ -149,10 +145,10 @@ def test_shared_settings_and_engine_order_without_local_copy(tmp_path, monkeypat
     assert claude_connection.candidates("delegate", cli=True).require_first().kind == "inherit"
     assert codex_connection.provider_entries("delegate") == (("subscription", "openai"),)
     assert _saved(tmp_path) == {"codex_payg_provider": "custom-payg"}
-    assert _main(tmp_path, "config", "engine-order", "claude-primary") == 0
+    assert _main(tmp_path, "config", "set", "claude_code_mode", "false") == 0
     config_screen.update_settings({"action": "set", "key": "serve_port", "value": "45401"})
     shared = json.loads((notes / "atk-config.json").read_text(encoding="utf-8"))
-    assert shared["review_model"].startswith("claude:")
+    assert shared["claude_code_mode"] == "false"
     assert "serve_port" not in shared and "codex_payg_provider" not in shared
     assert _saved(tmp_path) == {"codex_payg_provider": "custom-payg", "serve_port": "45401"}
 
@@ -293,166 +289,12 @@ class TestConfigGet:
 
 
 class TestConfigSet:
-    def test_write_model_candidate_warnings_identify_only_unknown_candidate(
-        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        known = "agy:gemini-4-neon/medium"
-        unknown = "agy:unknown-model/medium"
-        monkeypatch.setitem(config_stage_models.MODEL_CATALOGS, "agy", lambda: {"gemini-4-neon": ["medium"]})
-
-        assert _main(tmp_path, "config", "set", "write_model", f"{known},{unknown}") == 0
-        captured = capsys.readouterr()
-        assert f"候補`{unknown}`" in captured.err
-        assert f"候補`{known}`" not in captured.err
-
-    @pytest.mark.parametrize("value", ["gpt-5.6-sol", "other:model", "codex:", "claude:model/", "codex:a/b, claude:b"])
-    def test_set_invalid_write_model_exits_2(
-        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], value: str
-    ) -> None:
-        assert _main(tmp_path, "config", "set", "write_model", value) == 2
-        assert "<claude|codex|agy>:<model>[/<effort>]" in capsys.readouterr().err
-
     @pytest.mark.parametrize("key", ["merge_model", "codex_model", "config_dir"])
     def test_set_unknown_or_immutable_key_exits_2(
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], key: str
     ) -> None:
         assert _main(tmp_path, "config", "set", key, "codex:gpt-5.6-sol/medium") == 2
         assert f"失敗: 変更できない設定キーを指定した: {key}" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("stage", ["execute", "review", "review_fast", "chores", "chores_fast", "orchestrate", "write"])
-def test_show_keeps_unknown_values_without_repeating_set_warnings(tmp_path, monkeypatch, capsys, stage):
-    key = f"{stage}_model"
-    unknown = "codex:unknown-model/hgih"
-    monkeypatch.setitem(config_stage_models.MODEL_CATALOGS, "codex", lambda: {"other": ["high"]})
-    monkeypatch.setitem(config_stage_models.MODEL_CATALOGS, "agy", lambda: {"gemini-4-argon": ["medium"]})
-    assert _main(tmp_path, "config", "set", key, unknown) == 0
-    diagnostic = capsys.readouterr().err
-    assert "モデル名`unknown-model`" in diagnostic and "effort`hgih`" in diagnostic
-    saved = _config_file(tmp_path).read_bytes()
-    for arguments in [("show",), (), ("get", key)]:
-        assert _main(tmp_path, "config", *arguments) == 0
-        shown = capsys.readouterr()
-        assert unknown in shown.out
-        assert not shown.err
-        assert _config_file(tmp_path).read_bytes() == saved
-    known = "agy:gemini-4-argon/medium"
-    assert _main(tmp_path, "config", "set", key, known) == 0
-    assert not capsys.readouterr().err
-    assert _main(tmp_path, "config", "show") == 0
-    shown = capsys.readouterr()
-    assert f"{key} {known}\n" in shown.out
-    assert not shown.err
-    monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{key.upper()}", "claude:unknown-model/low")
-    assert _main(tmp_path, "config", "show") == 0
-    shown = capsys.readouterr()
-    assert f"{key} claude:unknown-model/low\n" in shown.out
-    assert not shown.err
-    assert _saved(tmp_path)[key] == known
-
-
-@pytest.mark.parametrize("action", ["set", "array-add", "array-remove"])
-@pytest.mark.parametrize("key", [[], {}])
-def test_update_rejects_nonstrings_as_keys(tmp_path, capsys, monkeypatch, action, key):
-    payload = json.dumps({"action": action, "key": key, "value": "true"}).encode()
-    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(payload)))
-    assert _main(tmp_path, "config", "update") == 2
-    assert "keyは文字列で指定してください" in capsys.readouterr().err
-    assert not _config_file(tmp_path).exists()
-
-
-@pytest.mark.parametrize(("action", "value"), [("set", "1.5x"), ("set", "2x"), ("clear", None)])
-def test_screen_update_succeeds_when_saved_but_overridden(tmp_path, capsys, monkeypatch, action, value):
-    _write_config(tmp_path, {"agents_concurrency": "2.5x"})
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", "3x")
-    payload = json.dumps({"action": action, "key": "agents_concurrency", "value": value}).encode()
-    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(payload)))
-    assert _main(tmp_path, "config", "update") == 0
-    captured = capsys.readouterr()
-    assert "設定操作を適用した" in captured.out
-    assert "実効値は別の設定を優先している: AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY" in captured.out
-    assert _saved(tmp_path).get("agents_concurrency") == ("2x" if value == "2x" else None)
-
-
-def test_shared_identity_uses_remote_and_upstream_branch_without_exposing_credentials(tmp_path, monkeypatch):
-    commands = {
-        "symbolic-ref": "refs/heads/current",
-        "for-each-ref": "upstream\0refs/heads/first",
-        "remote": "https://fixture-credential@example.org/owner/notes.git",
-    }
-    monkeypatch.setattr(config_screen.git_command, "optional_stdout", lambda args, _directory: commands[args[0]])
-    path = tmp_path / "atk-config.json"
-    monkeypatch.setattr(config_settings, "shared_settings_path", lambda **_kwargs: path)
-    (tmp_path / ".git").mkdir()
-
-    def snapshot_identity():
-        return config_screen.settings_snapshot(tmp_path)["shared_identity"]
-
-    identity = snapshot_identity()
-    assert identity is not None and len(identity) == 64 and "fixture-credential" not in identity
-    commands["remote"] = "git@example.org:owner/notes.git"
-    assert snapshot_identity() == identity
-    commands["for-each-ref"] = "upstream\0refs/heads/second"
-    assert snapshot_identity() != identity
-
-
-def test_default_value_follows_later_default_change_after_override_and_clear(tmp_path, monkeypatch, capsys):
-    """euryaleの事例（上書き、既定値の選択、既定値の変更）を再現し、既定値の変更に従うことを確かめる。  pyfltr: allow-comment"""
-    default = config_settings.MUTABLE_KEY_DEFAULTS["agents_concurrency"]
-    assert _main(tmp_path, "config", "set", "agents_concurrency", "2.5x") == 0
-    assert _saved(tmp_path)["agents_concurrency"] == "2.5x"
-    assert _main(tmp_path, "config", "set", "agents_concurrency", default) == 0
-    assert "既定値と同じため保存値を外した" in capsys.readouterr().out
-    assert "agents_concurrency" not in _saved(tmp_path)
-    assert _main(tmp_path, "config", "set", "agents_concurrency", "2.5x") == 0
-    capsys.readouterr()
-    assert _main(tmp_path, "config", "set", "agents_concurrency", "--clear") == 0
-    assert f"保存値を外した: agents_concurrency（既定値: {default}）" in capsys.readouterr().out
-    assert "agents_concurrency" not in _saved(tmp_path)
-    assert _main(tmp_path, "config", "set", "agents_concurrency", "--clear") == 0
-    assert "保存値は無い: agents_concurrency" in capsys.readouterr().out
-    monkeypatch.setitem(config_settings.MUTABLE_KEY_DEFAULTS, "agents_concurrency", "1x")
-    assert config_module.resolve_mutable_setting("agents_concurrency") == "1x"
-
-
-@pytest.mark.parametrize(
-    ("argv", "message"),
-    [
-        (("agents_concurrency", "2x", "--clear"), "`--clear`では値を指定しない"),
-        (("repositories", "--clear"), "表を持つ設定"),
-        (("account_settings", "--clear"), "表を持つ設定"),
-        (("claude_subscription_permitted", "--clear"), "アカウントごとの設定"),
-        (("unknown_key", "--clear"), "変更できない設定キー"),
-    ],
-)
-def test_clear_rejects_values_and_keys_without_a_default_to_follow(tmp_path, capsys, argv, message):
-    _write_config(tmp_path, {"repositories": "{}"})
-    assert _main(tmp_path, "config", "set", *argv) == 2
-    assert message in capsys.readouterr().err
-    assert _saved(tmp_path) == {"repositories": "{}"}
-
-
-def test_screen_clear_and_default_save_remove_the_key_and_report_pinned(tmp_path):
-    _write_config(tmp_path, {"serve_port": "45401", "other": "kept"})
-    assert config_screen.settings_snapshot(tmp_path)["settings"]["serve_port"]["pinned"] is True
-    config_screen.update_settings({"action": "clear", "key": "serve_port"})
-    assert _saved(tmp_path) == {"other": "kept"}
-    item = config_screen.settings_snapshot(tmp_path)["settings"]["serve_port"]
-    assert (item["pinned"], item["source"]) == (False, "省略時の値")
-    config_screen.update_settings({"action": "set", "key": "serve_host", "value": "0.0.0.0"})
-    config_screen.update_settings({"action": "set", "key": "serve_host", "value": "127.0.0.1"})
-    assert _saved(tmp_path) == {"other": "kept"}
-    snapshot = config_screen.settings_snapshot(tmp_path)["settings"]
-    assert "pinned" not in snapshot["claude_subscription_permitted"]
-    assert "pinned" not in snapshot["repositories"]
-
-
-def test_screen_clear_reports_an_override_that_keeps_the_effective_value(tmp_path, monkeypatch):
-    _write_config(tmp_path, {"agents_concurrency": "2x"})
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY", "3x")
-    with pytest.raises(ValueError, match="AGENT_TOOLKIT_CONFIG_AGENTS_CONCURRENCY"):
-        config_screen.update_settings({"action": "clear", "key": "agents_concurrency"})
-    assert "agents_concurrency" not in _saved(tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -462,7 +304,6 @@ def test_screen_clear_reports_an_override_that_keeps_the_effective_value(tmp_pat
         ("serve_port", "0" + config_settings.MUTABLE_KEY_DEFAULTS["serve_port"]),
         ("remote_hosts", "[ ]"),
         ("progress_report_minutes", "00"),
-        ("write_model", "agy:gemini-4-neon"),
     ],
 )
 def test_other_notation_of_the_default_is_not_pinned(tmp_path, key, variant):

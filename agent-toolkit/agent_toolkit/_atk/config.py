@@ -323,13 +323,21 @@ def _cmd_config_get(args: argparse.Namespace, home: pathlib.Path) -> None:
         return
     requested_keys = cast(list[str], args.key)
     settings = resolved_settings(home)
-    unknown_keys = [key for key in requested_keys if key not in settings]
+    unknown_keys = [key for key in requested_keys if key not in settings and key not in _config_settings.MODEL_DEFAULTS]
     if unknown_keys:
         _outcome.report_failure(
             f"未知の設定キーを指定した: {', '.join(unknown_keys)}",
-            next_action=f"利用可能なキーから選び直す: {', '.join(settings)}",
+            next_action=f"利用可能なキーから選び直す: {', '.join([*settings, *_config_settings.MODEL_DEFAULTS])}",
         )
         sys.exit(2)
+    # 工程別モデルのキーは設定ではなく、その工程の現在の候補列を返す。  pyfltr: allow-comment
+    settings.update(
+        {
+            key: config_resolution.stage_model_candidates(key.removesuffix("_model"))[0]
+            for key in requested_keys
+            if key in _config_settings.MODEL_DEFAULTS
+        }
+    )
     for key in requested_keys:
         print(settings[key])
     shared_path = _config_settings.shared_settings_path(fetch_if_stale=True)
@@ -348,6 +356,7 @@ def _report_shared_fetch(shared_path: pathlib.Path) -> None:
 
 def _cmd_config_set(args: argparse.Namespace) -> None:
     account, clear = getattr(args, "account", None), getattr(args, "clear", False)
+    _reject_stage_model_key(args.key)
     if account is not None or clear:
         try:
             if account is None:
@@ -363,6 +372,7 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
             _outcome.report_failure(str(error), next_action=action)
             sys.exit(2)
         return
+    _reject_stage_model_key(args.key)
     if args.value is None:
         _outcome.report_failure("設定する値が無い", next_action=f"`atk config set {args.key} <VALUE>`で値を指定する")
         sys.exit(2)
@@ -386,7 +396,6 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
             next_action=f"受理可能書式の値で`atk config set {args.key} <VALUE>`を再実行する",
         )
         sys.exit(2)
-    config_stage_models.report_candidate_warnings(config_stage_models.stage_model_candidate_warnings(args.key, args.value))
     value = _config_settings.normalize_setting(args.key, args.value)
     save_mutable_settings({args.key: value})
     config_verify.verify_saved_setting(args.key, value)
@@ -394,6 +403,16 @@ def _cmd_config_set(args: argparse.Namespace) -> None:
     if config_defaults.is_default_value(args.key, value):
         following = f"（既定値と同じため保存値を外した）{config_verify.override_note(args.key)}"
     _outcome.report_success(f"設定を更新した: {args.key}={env_values.public(args.key, value)}{following}")
+
+
+def _reject_stage_model_key(key: str) -> None:
+    """撤去した工程別モデルの設定を指定したら、移行の案内を示して終了2で終える。  pyfltr: allow-comment"""
+    if key in _config_settings.MODEL_DEFAULTS:
+        _outcome.report_failure(
+            f"{key}は設定できない。{_config_settings.STAGE_MODEL_GUIDANCE}",
+            next_action="`atk config usage`で現在の候補を確認する",
+        )
+        sys.exit(2)
 
 
 def parse_stage_model_candidates(value: str) -> list[tuple[str, str, str]]:
@@ -406,13 +425,7 @@ def parse_stage_model_candidates(value: str) -> list[tuple[str, str, str]]:
 
 def parse_unresolved_model_candidates(model_type: str) -> list[tuple[str, str, str]]:
     if model_type in _config_settings.MODEL_TYPES:
-        if allocated := config_resolution.allocated_stage_candidates(model_type):
-            try:
-                return parse_stage_model_candidates(allocated)
-            except ValueError:
-                pass
-        key = f"{model_type}_model"
-        value = resolve_mutable_setting(key)
+        value, _origin = config_resolution.stage_model_candidates(model_type)
         return parse_stage_model_candidates(value)
     try:
         return parse_stage_model_candidates(model_type)
@@ -484,7 +497,7 @@ def build_parser(config: argparse.ArgumentParser) -> None:
     get.add_argument("--account", metavar="ACCOUNT", help=_ACCOUNT_HELP)
     set_ = _atk_help.add_command(sub, "set", **_atk_help.HELP["atk config set"])
     set_.add_argument("key", metavar="KEY", help=f"変更可能なキー: {', '.join(_config_settings.MUTABLE_KEY_DEFAULTS)}")
-    set_.add_argument("value", metavar="VALUE", nargs="?", help="設定する値。モデルの複数候補はASCIIカンマ区切りで指定する。")
+    set_.add_argument("value", metavar="VALUE", nargs="?", help="設定する値。")
     set_.add_argument("--account", metavar="ACCOUNT", help=_ACCOUNT_HELP)
     set_.add_argument(
         "--clear",
@@ -494,11 +507,7 @@ def build_parser(config: argparse.ArgumentParser) -> None:
     config_approvals.build_parser(sub)
     engine_order = _atk_help.add_command(sub, "engine-order", **_atk_help.HELP["atk config engine-order"])
     engine_order.add_argument(
-        "engine_order",
-        metavar="NAME",
-        nargs="?",
-        choices=(_config_settings.ENGINE_ORDER_SHOW, *_config_settings.ENGINE_ORDERS),
-        help=f"適用するエンジン順の名前。`{_config_settings.ENGINE_ORDER_SHOW}`または省略で全てのエンジン順の値を保存せずに表示する。",
+        "engine_order", metavar="NAME", nargs="*", help="受け付けるが使わない（撤去した操作の案内だけを示す）。"
     )
 
 
@@ -542,7 +551,10 @@ def dispatch(
         elif sub == "get":
             _cmd_config_get(args, home)
         elif sub == "engine-order":
-            config_stage_models.cmd_engine_order(args)
+            raise _next_action.ActionableError(
+                f"`atk config engine-order`は撤去した。{_config_settings.STAGE_MODEL_GUIDANCE}",
+                next_action="`atk config usage`で現在の候補を確認する",
+            )
         elif sub == config_approvals.SUBCOMMAND:
             return config_approvals.cmd_approval_request(args)
         elif sub in {"add", "remove"}:

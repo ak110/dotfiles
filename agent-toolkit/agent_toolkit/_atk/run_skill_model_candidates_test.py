@@ -91,7 +91,7 @@ def test_all_candidates_unresolvable_fails_preflight_with_each_reason(
     assert code == 2
     assert outcome.FAILURE_PREFIX in err
     assert _NO_SOL_REASON in err and "reasoning effort max" in err
-    assert "atk config set orchestrate_model <候補列>" in err
+    assert "atk config usage" in err and "atk config set" not in err
     assert not _records(engine_env, "session")
     (log_path,) = _log_files(engine_env)
     log = log_path.read_text(encoding="utf-8")

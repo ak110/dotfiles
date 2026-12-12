@@ -258,15 +258,12 @@ def connections_managed(engine: str) -> bool:
     return "subscription" not in allocation_kinds(engine)
 
 
-def allocated_stage_candidates(stage: str) -> str | None:
-    """保存済みの配分判断が許可の版と一致すれば、その工程の候補を設定値の書式で返す。  pyfltr: allow-comment
+STAGE_ORIGINS = {"explicit": "環境変数", "decision": "期間配分の判断", "initial": "初回候補"}
+"""工程の候補列の出所と表示名。  pyfltr: allow-comment"""
 
-    ユーザーが一時指定か環境変数でその工程の候補を指定している間は、判断より指定を優先して`None`を返す。
-    """
-    key = f"{stage}_model"
-    if runtime_environment.environment().get(config_settings.config_env_name(key)) or key in temporary_settings():
-        return None
-    snapshot = _allocation_snapshot()
+
+def _allocated_stage_candidates(snapshot: usage_allocation.Snapshot | None, stage: str) -> str | None:
+    """保存済みの配分判断が許可の版と一致すれば、その工程の許可された候補を設定値の書式で返す。  pyfltr: allow-comment"""
     saved = snapshot.last_decision if snapshot else None
     if snapshot is None or saved is None or saved.revisions.permission != snapshot.revisions.permission:
         return None
@@ -302,6 +299,61 @@ def prefer_metered(stage: str, candidate: tuple[str, str, str]) -> bool:
             and (choice.model == model or engine == "codex" and codex_models.same_model(choice.model, model))
         )
     return False
+
+
+def _legacy_stage_candidates(key: str) -> str | None:
+    """移行前に保存した工程別モデルの値を返す。読めない値と未保存は`None`にする。  pyfltr: allow-comment"""
+    try:
+        stored = config_settings.local_setting_strings(config_settings.load_config_strict())
+        if (path := config_settings.shared_settings_path()) is not None:
+            stored = stored | config_settings.load_shared_settings(path)
+        value = stored.get(key)
+        if value is None:
+            return None
+        config_settings.validate_mutable_setting(key, value, stored=True)
+    except OSError, ValueError:
+        return None
+    return value
+
+
+def initial_stage_candidates(snapshot: usage_allocation.Snapshot | None, stage: str) -> str:
+    """判断がない工程の初回候補を返す。  pyfltr: allow-comment
+
+    移行の記録があれば、移行時に一度だけ読んだ値を使い、以後の保存値は読まない。
+    移行前は保存値を、保存値がなければ初回候補の既定値を使う。
+    """
+    key = f"{stage}_model"
+    if snapshot is not None and snapshot.cutover is not None:
+        recorded = dict(snapshot.cutover.initial_models).get(stage)
+        if recorded:
+            return recorded
+        return config_settings.MODEL_DEFAULTS[key]
+    return _legacy_stage_candidates(key) or config_settings.MODEL_DEFAULTS[key]
+
+
+def stage_model_candidates(stage: str) -> tuple[str, str]:
+    """工程の候補列（設定値の書式）と出所（`STAGE_ORIGINS`のキー）を返す。  pyfltr: allow-comment
+
+    起動の環境変数でユーザーが候補を明示した工程はそれを使い、次に許可の版が一致する期間配分の判断、
+    判断がない工程と判断の候補がすべて許可外の工程は初回候補を使う。
+    """
+    key = f"{stage}_model"
+    if key not in config_settings.MODEL_DEFAULTS:
+        raise KeyError(stage)
+    env_name = config_settings.config_env_name(key)
+    if explicit := runtime_environment.environment().get(env_name, ""):
+        try:
+            config_settings.validate_mutable_setting(key, explicit)
+        except ValueError as error:
+            raise ActionableError(
+                f"環境変数{env_name}の値が不正です（値: {explicit}）。{error}",
+                next_action=f"環境変数{env_name}を受理可能書式の値へ直すか解除して再実行する",
+            ) from error
+        return explicit, "explicit"
+    snapshot = _allocation_snapshot()
+    if allocated := _allocated_stage_candidates(snapshot, stage):
+        return allocated, "decision"
+    return initial_stage_candidates(snapshot, stage), "initial"
 
 
 def allocated_codex_fast(stage: str | None, model: str | None, payment: str | None = None) -> bool | None:

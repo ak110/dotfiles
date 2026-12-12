@@ -10,7 +10,6 @@ import {createRepositorySection} from "./settings_repositories.js";
 const resetSettings = new Set(["usage_reset_permissions", "account_settings", "google_credits_permitted"]);
 const usageBudgetSettings = new Set(["claude_payg_weekly_budget_usd", "codex_payg_weekly_budget_usd"]);
 const GROUPS = [
-  ["models", "工程別モデル", "claude-code-models.md#工程別モデル設定"],
   ["connections", "接続・資格情報", "claude-code-connections.md#接続の使い分け"],
   ["usage", "利用枠", "claude-code-models.md#利用枠とリセット設定"],
   ["automation", "週次・自動実行", "claude-code-settings.md#atk-config"],
@@ -37,7 +36,6 @@ function reflection(key, item, data) {
 
 function groupId(key) {
   return key.startsWith("weekly_") || key === "session_review_auto_start" ? "automation" :
-    key.endsWith("_model") ? "models" :
     (key.startsWith("serve_") || key === "remote_hosts") ? "serve" :
     /usage|reset|_payg_account$/.test(key) ? "usage" :
     /provider|_env(?:_file)?$|^gemini_api_key$/.test(key) ? "connections" : "other";
@@ -51,7 +49,7 @@ export function createSettingsView({content, navigation, actions}) {
   const items = new Map();
   const repositories = new Map();
   const temporaries = new Map();
-  let activeGroup = "models";
+  let activeGroup = "connections";
   let state = {names: [""], entries: new Map()};
   let categoryOptions = [];
 
@@ -158,7 +156,7 @@ export function createSettingsView({content, navigation, actions}) {
     } else if (item.read_only) {
       value.append(element("span", valueLabel(key, item, item.effective)));
     } else {
-      const multiline = item.environment || item.array || (!item.choices && (item.saved?.length ?? 0) > (key.endsWith("_model") ? 30 : 48));
+      const multiline = item.environment || item.array || (!item.choices && (item.saved?.length ?? 0) > 48);
       const input = control(item.choices, multiline);
       if (item.secret) {
         input.type = "password";
@@ -340,7 +338,7 @@ export function createSettingsView({content, navigation, actions}) {
   const reconcileRepositories = createRepositorySection({
     sections, repositories, data, ready, getState: () => state, newRecord, reconcileInputs, actions,
   });
-  const {renderTemporary, renderEngineOrders} = createOverrideSections({
+  const {renderTemporary} = createOverrideSections({
     sections, temporaries, data, ready, getState: () => state, actions,
   });
 
@@ -416,7 +414,6 @@ export function createSettingsView({content, navigation, actions}) {
           ["progress_report_argv", "progress_report_minutes"].includes(key)) continue;
       reconcileSetting(key);
     }
-    renderEngineOrders();
     reconcileRepositories();
     renderWarnings();
     renderHostFailures();

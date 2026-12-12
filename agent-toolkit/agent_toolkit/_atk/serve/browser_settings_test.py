@@ -3,7 +3,6 @@ import json
 import os
 import pathlib
 import re
-import subprocess
 import threading
 
 import playwright.async_api
@@ -13,7 +12,6 @@ from agent_toolkit._atk import (
     config,
     config_screen,
     config_settings,
-    config_stage_models,
     config_usage,
     usage_refresh,
 )
@@ -62,7 +60,6 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
                 "session_review_auto_start",
             ],
         ),
-        ("工程別モデル", "models", ["execute_model"]),
         ("接続・資格情報", "connections", ["claude_credits_env", "codex_payg_provider"]),
         ("環境", "other", ["agents_concurrency"]),
     ):
@@ -73,6 +70,7 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
         for key in keys:
             await expect(page.locator(f'#settings-group-{group} [data-setting="{key}"]')).to_be_visible()
     await expect(page.locator('[data-setting$="_payg_weekly_budget_usd"]')).to_have_count(0)
+    await expect(page.locator('[data-setting$="_model"]')).to_have_count(0)
     await page.locator("#settings-search").fill("weekly_research_x")
     rows = page.locator("[data-setting]:visible")
     await expect(rows).to_have_count(2)
@@ -82,23 +80,17 @@ async def test_related_settings_share_a_purpose_page(screen_harness: _ScreenHarn
     }
 
 
-@pytest.mark.cpu_limit(1.5, reason="実ブラウザーで工程別モデルの並びと別枠の配置を確かめる。")
 @pytest.mark.asyncio(loop_scope="session")
-async def test_stage_models_are_listed_top_down_before_model_options(screen_harness: _ScreenHarness) -> None:
+async def test_settings_screen_has_no_stage_model_items(screen_harness: _ScreenHarness) -> None:
+    # pyfltr: allow-comment 工程別モデルは期間配分の判断が選ぶため、設定画面に区分・engine-order・モデル候補の一覧を出さない。
     page = screen_harness.page
+    expect = playwright.async_api.expect
     await page.goto(screen_harness.base_url + "/settings")
-    await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name="工程別モデル", exact=True).click()
-    models = page.locator("#settings-group-models")
-    await playwright.async_api.expect(models.locator('[data-setting="write_model"]')).to_be_visible()
-    assert await models.locator("[data-setting]").evaluate_all("rows => rows.map(row => row.dataset.setting)") == [
-        "orchestrate_model",
-        "execute_model",
-        "review_model",
-        "review_fast_model",
-        "chores_model",
-        "chores_fast_model",
-        "write_model",
-    ]
+    await expect(page.locator('[data-setting="agents_concurrency"]')).to_have_count(1)
+    navigation = page.get_by_role("navigation", name="設定の分類")
+    await expect(navigation.get_by_role("button", name="工程別モデル", exact=True)).to_have_count(0)
+    for selector in ("#settings-group-models", '[data-setting$="_model"]', "[data-engine-order]", "[data-model-candidates]"):
+        await expect(page.locator(selector)).to_have_count(0)
 
 
 @pytest.mark.cpu_limit(1.0, reason="実サーバーでの入力検証、保存後の実効値、再読み込み後の設定値を確認する。")
@@ -135,17 +127,17 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     await port.get_by_role("button", name="保存").click()
     await playwright.async_api.expect(port.get_by_role("alert")).to_contain_text("65535")
     assert "serve_port" not in config_settings.load_config()
-    model = page.locator('[data-setting="execute_model"]')
-    draft = model.get_by_label("browser-test", exact=True)
-    await page.get_by_role("navigation", name="設定の分類").get_by_text("工程別モデル", exact=True).click()
-    await playwright.async_api.expect(model.locator(":scope > summary strong")).to_have_text("execute_model")
-    summary = model.locator(":scope > summary")
+    concurrency = page.locator('[data-setting="agents_concurrency"]')
+    draft = concurrency.get_by_label("browser-test", exact=True)
+    await page.get_by_role("navigation", name="設定の分類").get_by_text("環境", exact=True).click()
+    await playwright.async_api.expect(concurrency.locator(":scope > summary strong")).to_have_text("agents_concurrency")
+    summary = concurrency.locator(":scope > summary")
     await summary.focus()
-    await playwright.async_api.expect(summary).to_have_accessible_description(re.compile("実装を担当するモデル候補"))
+    await playwright.async_api.expect(summary).to_have_accessible_description(re.compile("委譲先の同時実行数の上限"))
     await summary.press("Enter")
     await draft.focus()
-    await playwright.async_api.expect(draft).to_have_accessible_description(re.compile("実装を担当するモデル候補"))
-    await draft.fill("codex:sol/high")
+    await playwright.async_api.expect(draft).to_have_accessible_description(re.compile("委譲先の同時実行数の上限"))
+    await draft.fill("3")
     await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
     await port.get_by_label("browser-test", exact=True).fill("54002")
     await port.get_by_role("button", name="保存").click()
@@ -158,7 +150,7 @@ async def test_settings_shows_supported_keys_and_saves_with_cli_validation(
     assert config_settings.load_config()["serve_port"] == "54002"
     assert config.resolve_mutable_setting("serve_port") == "54001"
     await expect(port.locator(":scope > summary")).to_contain_text("54001")
-    await expect(draft).to_have_value("codex:sol/high")
+    await expect(draft).to_have_value("3")
     monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_SERVE_PORT")
     await page.reload()
     await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
@@ -359,85 +351,6 @@ async def test_settings_temporary_repository_and_array_operations(
 
 
 @pytest.mark.asyncio(loop_scope="session")
-async def test_settings_engine_order_shows_reordered_candidates_and_applies(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    page = screen_harness.page
-    await page.goto(screen_harness.base_url + "/settings")
-    nav = page.get_by_role("navigation", name="設定の分類")
-    await nav.get_by_text("工程別モデル", exact=True).click()
-    engine_order = page.locator("[data-engine-order]")
-    # engine-orderは*_modelの並びを切り替えるため、別系統の設定より前の最後の*_modelの直後に並ぶ。 pyfltr: allow-comment
-    assert await page.locator(".settings-engine-orders").evaluate(
-        """block => {
-            const previous = block.previousElementSibling?.dataset.setting ?? "";
-            const following = [...block.parentElement.querySelectorAll(":scope > [data-setting]")]
-                .filter(row => block.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)
-                .map(row => row.dataset.setting);
-            return previous.endsWith("_model") && following.every(key => !key.endsWith("_model"));
-        }"""
-    )
-    await engine_order.locator("summary").click()
-    order = engine_order.get_by_label("engine-order")
-    await order.select_option("claude-primary")
-    execute_row = engine_order.locator('tr[data-engine-order-key="execute_model"]')
-    after = execute_row.locator("td")
-    expected = config_settings.ENGINE_ORDERS["claude-primary"]["execute_model"]
-    current = tuple(entry.split(":", 1)[0] for entry in config_settings.MODEL_DEFAULTS["execute_model"].split(","))
-    assert expected != current
-    await playwright.async_api.expect(after).to_contain_text(" → ".join(expected))
-    await playwright.async_api.expect(after).to_have_class("engine-order-changed")
-    await playwright.async_api.expect(after.get_by_text("変更あり", exact=True)).to_be_visible()
-    await playwright.async_api.expect(engine_order.get_by_role("columnheader", name="適用後（未適用）")).to_be_visible()
-    await playwright.async_api.expect(engine_order.get_by_role("columnheader", name="今")).to_have_count(0)
-    assert not config_settings.load_config()
-    apply = engine_order.get_by_role("button", name="適用")
-    await apply.focus()
-    await apply.press("Enter")
-    await playwright.async_api.expect(engine_order.get_by_role("status")).to_have_text("claude-primary を保存しました。")
-    await playwright.async_api.expect(apply).to_be_disabled()
-    await playwright.async_api.expect(apply).to_be_focused()
-    assert all(
-        config.resolve_mutable_setting(name) == value
-        for name, value in config_settings.ENGINE_ORDER_MODELS["claude-primary"].items()
-    )
-    await playwright.async_api.expect(engine_order.locator("td.engine-order-changed")).to_have_count(0)
-    await playwright.async_api.expect(engine_order.get_by_role("columnheader", name="適用後", exact=True)).to_be_visible()
-    await order.select_option("codex-balanced")
-    await playwright.async_api.expect(engine_order.get_by_role("columnheader", name="適用後（未適用）")).to_be_visible()
-    await playwright.async_api.expect(engine_order.get_by_role("status")).to_have_text("claude-primary を保存しました。")
-
-
-@pytest.mark.asyncio(loop_scope="session")
-async def test_settings_lists_only_the_host_model_catalogs(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(config_stage_models, "refresh_model_catalogs", lambda: None)
-    monkeypatch.setattr(
-        config_screen.model_catalog, "cached", lambda engine: {"catalog-model": ["high"]} if engine == "codex" else None
-    )
-    remotes = _remotes(tmp_path, monkeypatch, ("other-host", "offline"))
-    remotes.failures["offline"] = OSError("offline")
-    local = remotes.local
-
-    def remote(host, **kwargs):
-        data, _runner = remotes.snapshot(host, **kwargs)
-        data["model_candidate_engines"] = list(local["model_candidate_engines"])
-        data["model_candidates"] = {"agy": ["other-model"]}
-        return data, lambda *_args: subprocess.CompletedProcess([], 1, b"", b"")
-
-    monkeypatch.setattr(settings_routes, "_remote_snapshot", remote)
-    page = screen_harness.page
-    await page.goto(screen_harness.base_url + "/settings")
-    await page.get_by_role("navigation", name="設定の分類").get_by_text("工程別モデル", exact=True).click()
-    details = page.locator("[data-model-candidates]")
-    await _open_setting(details)
-    await playwright.async_api.expect(details.locator("summary")).to_have_text("ホストごとに取得したモデル候補")
-    await playwright.async_api.expect(details.locator("p")).to_have_text(["codex: catalog-model", "agy: other-model"])
-    await playwright.async_api.expect(details.locator(".settings-row-body strong")).to_have_text(["browser-test", "other-host"])
-
-
-@pytest.mark.asyncio(loop_scope="session")
 async def test_settings_host_scope_and_native_deadline(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -483,7 +396,6 @@ class _FakeRemotes:
         if host in self.failures:
             raise self.failures[host]
         data = copy.deepcopy(self.local)
-        data.pop("model_candidate_engines", None)
         for key, value in self.values[host].items():
             data["settings"][key].update(saved=value, effective=value)
         data["repositories"] = copy.deepcopy(self.repositories.get(host, data.get("repositories", {})))
@@ -531,7 +443,7 @@ async def test_closed_items_are_one_line_and_descriptions_are_hidden(
     expect = playwright.async_api.expect
     await expect(page.locator('[data-setting="serve_host"] [data-host="alpha"] input')).to_have_count(1)
     heights: list[float] = []
-    groups = ("工程別モデル", "接続・資格情報", "利用枠", "週次・自動実行", "atk serve", "環境")
+    groups = ("接続・資格情報", "利用枠", "週次・自動実行", "atk serve", "環境")
     for index, title in enumerate(groups):
         if width < 600:
             await page.locator("#settings-group-picker").select_option(label=title)
@@ -553,8 +465,8 @@ async def test_closed_items_are_one_line_and_descriptions_are_hidden(
         assert await descriptions.evaluate_all("items => items.filter(item => item.checkVisibility()).length") == 0
     if width >= 600:
         assert heights and max(heights) - min(heights) < 1
-    item = page.locator('[data-setting="orchestrate_model"]')
-    await page.locator("#settings-search").fill("orchestrate_model")
+    item = page.locator('[data-setting="agents_concurrency"]')
+    await page.locator("#settings-search").fill("agents_concurrency")
     closed_value = await item.locator("summary .settings-current-values").text_content()
     assert closed_value
     await _open_setting(item)

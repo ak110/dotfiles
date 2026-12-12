@@ -24,6 +24,7 @@ from agent_toolkit._testing.config_support import (
     _isolate_platformdirs,
     _isolate_serve_environment_fixture,
     _main,
+    _write_config,
 )
 
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
@@ -79,43 +80,39 @@ def test_temporary_invalid_input_guides_temporary_operation(tmp_path, capsys, ar
 
 
 def test_temporary_expiry_uses_current_normal_setting(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    first = "codex:model-one/low"
-    temporary = "claude:temporary-model/high"
-    latest = "codex:model-two/medium"
-    assert _main(tmp_path, "config", "set", "execute_model", first) == 0
-    assert (
-        _main(tmp_path, "config", "temporary", "set", "execute_model", temporary, "--until", "1970-01-01T00:03:20+00:00") == 0
-    )
-    assert config.resolve_mutable_setting("execute_model") == temporary
-    assert _main(tmp_path, "config", "set", "execute_model", latest) != 0
-    assert config.resolve_mutable_setting("execute_model") == temporary
+    key = "claude_payg_weekly_budget_usd"
+    first, temporary, latest = "10", "20", "30"
+    assert _main(tmp_path, "config", "set", key, first) == 0
+    assert _main(tmp_path, "config", "temporary", "set", key, temporary, "--until", "1970-01-01T00:03:20+00:00") == 0
+    assert config.resolve_mutable_setting(key) == temporary
+    assert _main(tmp_path, "config", "set", key, latest) != 0
+    assert config.resolve_mutable_setting(key) == temporary
     monkeypatch.setattr(config_usage.time, "time", lambda: 201.0)
-    assert config.resolve_mutable_setting("execute_model") == latest
+    assert config.resolve_mutable_setting(key) == latest
 
 
 def test_environment_wins_and_clear_does_not_restore_snapshot(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert _main(tmp_path, "config", "set", "execute_model", "codex:model-one/low") == 0
-    assert _main(tmp_path, "config", "temporary", "set", "execute_model", "claude:temporary/high") == 0
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:explicit/high")
-    assert config.resolve_mutable_setting("execute_model") == "codex:explicit/high"
+    key = "claude_payg_weekly_budget_usd"
+    assert _main(tmp_path, "config", "set", key, "10") == 0
+    assert _main(tmp_path, "config", "temporary", "set", key, "20") == 0
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD", "40")
+    assert config.resolve_mutable_setting(key) == "40"
     assert _main(tmp_path, "config", "temporary", "clear") == 0
-    monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL")
-    assert config.resolve_mutable_setting("execute_model") == "codex:model-one/low"
+    monkeypatch.delenv("AGENT_TOOLKIT_CONFIG_CLAUDE_PAYG_WEEKLY_BUDGET_USD")
+    assert config.resolve_mutable_setting(key) == "10"
 
 
 @pytest.mark.parametrize("stage", ["execute", "review_fast"])
-@pytest.mark.parametrize("override", ["saved", "temporary", "environment"])
+@pytest.mark.parametrize("override", ["initial", "environment"])
 def test_quota_observations_do_not_change_candidate_order(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, stage: str, override: str
 ) -> None:
     key = f"{stage}_model"
     chosen = "claude:opus/high,codex:sol/low,claude:sonnet/medium"
     other = "codex:sol/medium,claude:opus/low"
-    assert _main(tmp_path, "config", "set", key, chosen if override == "saved" else other) == 0
-    if override == "temporary":
-        assert _main(tmp_path, "config", "temporary", "set", key, chosen) == 0
+    # 移行前の保存値は初回候補になり、環境変数はその起動の明示した候補として優先する。  pyfltr: allow-comment
+    _write_config(tmp_path, {key: chosen if override == "initial" else other})
     if override == "environment":
-        assert _main(tmp_path, "config", "temporary", "set", key, other) == 0
         monkeypatch.setenv(f"AGENT_TOOLKIT_CONFIG_{key.upper()}", chosen)
     usage_settings.record_metadata("claude", {"account": "account", "contract": "plan"})
     usage_observation.observe(
@@ -235,16 +232,16 @@ def test_invalid_temporary_input_does_not_save(tmp_path: pathlib.Path, key: str,
 def test_set_with_temporary_value_requires_no_resave_after_clearing_one_key(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert _main(tmp_path, "config", "temporary", "set", "execute_model", "claude:opus/medium") == 0
-    assert _main(tmp_path, "config", "temporary", "set", "review_model", "claude:sonnet/medium") == 0
+    assert _main(tmp_path, "config", "temporary", "set", "claude_payg_weekly_budget_usd", "20") == 0
+    assert _main(tmp_path, "config", "temporary", "set", "codex_payg_weekly_budget_usd", "30") == 0
     capsys.readouterr()
-    assert _main(tmp_path, "config", "set", "execute_model", "codex:sol/medium") != 0
+    assert _main(tmp_path, "config", "set", "claude_payg_weekly_budget_usd", "10") != 0
     output = capsys.readouterr()
     assert "成功:" not in output.out
-    assert "保存済み" in output.err and "temporary clear execute_model" in output.err
-    assert _main(tmp_path, "config", "temporary", "clear", "execute_model") == 0
-    assert config.resolve_mutable_setting("execute_model") == "codex:sol/medium"
-    assert config.resolve_mutable_setting("review_model") == "claude:sonnet/medium"
+    assert "保存済み" in output.err and "temporary clear claude_payg_weekly_budget_usd" in output.err
+    assert _main(tmp_path, "config", "temporary", "clear", "claude_payg_weekly_budget_usd") == 0
+    assert config.resolve_mutable_setting("claude_payg_weekly_budget_usd") == "10"
+    assert config.resolve_mutable_setting("codex_payg_weekly_budget_usd") == "30"
 
 
 def test_usage_and_snapshot_keep_existing_window_keys_but_editor_gets_extra_fields(

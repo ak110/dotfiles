@@ -1,4 +1,4 @@
-"""モデル・接続設定の承認のUWIを出し、回答と中身が一致する変更だけをhookが通すことを検証する。  pyfltr: allow-comment"""
+"""接続・課金の設定の承認のUWIを出し、回答と中身が一致する変更だけをhookが通すことを検証する。  pyfltr: allow-comment"""
 
 import io
 import json
@@ -17,9 +17,10 @@ from agent_toolkit._testing.config_support import _isolate_platformdirs, _main
 
 __all__ = ["_isolate_platformdirs"]
 
-_VALUE = "codex:sol/high,claude:sonnet/medium"
+_VALUE = "30"
 _UNTIL = "2099-01-01T12:00:00+09:00"
-_ARGUMENTS = ("temporary", "set", "review_model", _VALUE, "--until", _UNTIL)
+_KEY = "codex_payg_weekly_budget_usd"
+_ARGUMENTS = ("temporary", "set", _KEY, _VALUE, "--until", _UNTIL)
 
 
 @pytest.fixture(name="notes")
@@ -98,7 +99,7 @@ def test_approved_change_runs_without_confirmation_once(
 
     assert decision.get("permissionDecision") == (None if codex else "allow")
     assert _main(tmp_path, "config", *_ARGUMENTS) == 0
-    assert usage_settings.read_settings() == {"values": {"review_model": _VALUE}, "until": _UNTIL}
+    assert usage_settings.read_settings() == {"values": {_KEY: _VALUE}, "until": _UNTIL}
     again = _decide(capsys, command, codex=codex, attempt="2")
     assert again.get("permissionDecision") == "deny"
     assert config_approvals.SUBCOMMAND in again["permissionDecisionReason"]
@@ -109,13 +110,13 @@ def test_approved_change_runs_without_confirmation_once(
 @pytest.mark.parametrize(
     "arguments",
     [
-        ("temporary", "set", "review_model", "claude:sonnet/medium,codex:sol/high", "--until", _UNTIL),
-        ("temporary", "set", "review_model", _VALUE, "--until", "2099-01-02T12:00:00+09:00"),
-        ("temporary", "set", "review_model", _VALUE),
-        ("temporary", "set", "execute_model", _VALUE, "--until", _UNTIL),
-        ("set", "review_model", _VALUE),
+        ("temporary", "set", _KEY, "31", "--until", _UNTIL),
+        ("temporary", "set", _KEY, _VALUE, "--until", "2099-01-02T12:00:00+09:00"),
+        ("temporary", "set", _KEY, _VALUE),
+        ("temporary", "set", "claude_payg_weekly_budget_usd", _VALUE, "--until", _UNTIL),
+        ("set", _KEY, _VALUE),
     ],
-    ids=["order", "until", "no-until", "key", "subcommand"],
+    ids=["value", "until", "no-until", "key", "subcommand"],
 )
 def test_change_different_from_approval_is_denied(
     tmp_path: pathlib.Path,
@@ -155,7 +156,7 @@ def test_count_scope_allows_the_approved_number_of_runs(
     tmp_path: pathlib.Path, notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
-    arguments = ("engine-order", "claude-primary")
+    arguments = ("set", "claude_code_mode", "false")
     filename = _request(tmp_path, capsys, *arguments, scope="count:2")
     _answer(notes, filename, config_approvals.ALLOW_CHOICE)
 
@@ -177,11 +178,11 @@ def test_config_update_approval_matches_operation(
     tmp_path: pathlib.Path, notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
-    operation = {"action": "set", "key": "review_model", "value": _VALUE}
+    operation = {"action": "set", "key": "claude_code_mode", "value": "false"}
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(operation)))
     filename = _request(tmp_path, capsys, "update")
     _answer(notes, filename, config_approvals.ALLOW_CHOICE)
-    other = {**operation, "value": "claude:sonnet/medium"}
+    other = {**operation, "value": "true"}
 
     assert _decide(capsys, f"atk config update <<'JSON'\n{json.dumps(other)}\nJSON").get("permissionDecision") == "deny"
     approved = f"atk config update <<'JSON'\n{json.dumps(operation, indent=1)}\nJSON"
@@ -213,8 +214,8 @@ def test_two_requests_share_the_fixed_form(tmp_path: pathlib.Path, notes: pathli
                 shape.append(line)
         return shape, json.loads(parsed[0]["permission_request"])["allow_choice"]
 
-    first = form(_ARGUMENTS, "実行レビューの候補にSonnetを足す")
-    second = form(("engine-order", "claude-primary"), "Codexの週次枠を温存する")
+    first = form(_ARGUMENTS, "締切前の修正に従量課金を使う")
+    second = form(("set", "claude_code_mode", "false"), "Code Modeを止めて挙動を比べる")
 
     assert first == second
     assert _main(tmp_path, "config", config_approvals.SUBCOMMAND, "--reason", "x", "--", "show") == 2
@@ -241,7 +242,7 @@ def test_approval_does_not_cover_chained_commands(
     assert _decide(capsys, _command(*_ARGUMENTS), attempt="3").get("permissionDecision") == "allow"
 
 
-@pytest.mark.parametrize("arguments", [_ARGUMENTS, ("engine-order", "claude-primary")], ids=["temporary", "engine-order"])
+@pytest.mark.parametrize("arguments", [_ARGUMENTS, ("set", "claude_code_mode", "false")], ids=["temporary", "set"])
 def test_fixed_form_opens_with_a_question(arguments: tuple[str, ...], capsys: pytest.CaptureFixture[str]) -> None:
     tool_input = config_approvals.normalize(arguments)
     assert tool_input is not None

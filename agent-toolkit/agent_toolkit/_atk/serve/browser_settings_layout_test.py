@@ -19,7 +19,6 @@ pytestmark = [pytest.mark.browser]
 
 _REPO = "github.com/example/layout"
 _GROUPS = {
-    "models": "工程別モデル",
     "connections": "接続・資格情報",
     "usage": "利用枠",
     "automation": "週次・自動実行",
@@ -72,7 +71,7 @@ async def _prepare(screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monke
 
 
 @pytest.mark.parametrize("width", (1280, 390))
-@pytest.mark.cpu_limit(2.0, reason="設定画面の6分類を開き、同じ分類の入力欄の左端と幅を実ブラウザーで比べる。")
+@pytest.mark.cpu_limit(2.0, reason="設定画面の5分類を開き、同じ分類の入力欄の左端と幅を実ブラウザーで比べる。")
 @pytest.mark.asyncio(loop_scope="session")
 async def test_inputs_in_each_settings_group_share_left_edge_and_width(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
@@ -120,11 +119,10 @@ async def _fill(control: playwright.async_api.Locator, value: str) -> None:
 @pytest.mark.parametrize(
     ("group", "row", "label", "value"),
     [
-        ("models", '[data-setting="orchestrate_model"]', "browser-test", "codex:sol/high"),
         ("usage", '[data-setting="claude_payg_account"]', "browser-test", "layout-account"),
         ("automation", '[data-setting="session_review_auto_start"]', "browser-test", "false"),
         ("repos", f'[data-repository="{_REPO}"]', "short_name", "layout-name"),
-        ("temporary", '[data-temporary-host=""]', "value", "codex:luna/low"),
+        ("temporary", '[data-temporary-host=""]', "value", "5"),
     ],
 )
 @pytest.mark.cpu_limit(2.0, reason="設定画面の入力と保存の前後で、操作していない行と保存ボタンの位置を実ブラウザーで比べる。")
@@ -178,15 +176,15 @@ async def test_save_is_enabled_only_while_the_input_differs_from_the_saved_value
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await _prepare(screen_harness, tmp_path, monkeypatch, 1280)
-    section = await _show_group(screen_harness.page, "models")
-    item = section.locator('[data-setting="orchestrate_model"]')
+    section = await _show_group(screen_harness.page, "usage")
+    item = section.locator('[data-setting="claude_payg_account"]')
     await _open_setting(item)
     control = item.get_by_label("browser-test", exact=True)
     save = item.get_by_role("button", name="保存", exact=True)
     expect = playwright.async_api.expect
     original = await control.input_value()
     await expect(save).to_be_disabled()
-    await control.fill("codex:sol/high")
+    await control.fill("layout-account")
     await expect(save).to_be_enabled()
     await control.fill(original)
     await expect(save).to_be_disabled()
@@ -213,7 +211,7 @@ async def test_clear_all_temporary_appears_only_while_overrides_exist(
     save = section.locator(f"{row} .settings-form-actions button[type=submit]")
     before = await _relative_boxes(section, watched)
     save_before = await _relative_boxes(section, save)
-    await _fill(section.locator(row).get_by_label("value", exact=True), "codex:luna/low")
+    await _fill(section.locator(row).get_by_label("value", exact=True), "5")
     await save.click()
     await expect(clear).to_be_visible()
     assert_unmoved(before, await _relative_boxes(section, watched), context=f"一時指定の保存（幅{width}）")

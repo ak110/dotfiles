@@ -64,8 +64,7 @@ _RESUME_TASK = (
 )
 _PATH_ACTION = (
     "定期実行の環境変数`PATH`へ`atk`・`claude`・`codex`の実行ファイルの場所を加える（crontabでは`PATH=...`の行を置く）。"
-    "PATHに問題が無い場合は`atk config set orchestrate_engine <engine順>`か"
-    "`atk config set <engine>_execute_model <モデル>`で候補を変える"
+    "PATHに問題が無い場合は`atk config usage`で工程別の候補と利用許可を確認する"
 )
 
 

@@ -29,7 +29,6 @@ async def test_periodic_settings_reads_neither_refresh_usage_nor_replace_a_draft
         host = query.get("host", [""])[0]
         data = copy.deepcopy(snapshot)
         data.update(hosts=["demo-host"], settings_state="ready")
-        data["model_candidates"] = {"codex": ["sample-model"]}
         value = "local" if not host else "before" if state == "initial" else "after"
         data["settings"]["serve_host"].update(saved=value, effective=value)
         if host:
@@ -51,16 +50,12 @@ async def test_periodic_settings_reads_neither_refresh_usage_nor_replace_a_draft
     await draft.fill("28777")
     search = page.locator("#settings-search")
     expect = playwright.async_api.expect
-    await expect(page.locator("[data-engine-order]")).to_have_count(1)
     await expect(page.locator("[data-repository-add]")).to_have_count(1)
     await search.fill("serve_port")
-    await expect(page.locator("[data-engine-order]")).to_be_hidden()
     await expect(page.locator("[data-repository-add]")).to_be_hidden()
     await expect(draft).to_have_value("28777")
     for label, selector in (
-        ("engine-order", "[data-engine-order]"),
         ("リポジトリを追加", "[data-repository-add]"),
-        ("ホストごとに取得したモデル候補", "[data-model-candidates]"),
         ("demo-host", '[data-temporary-host="demo-host"]'),
     ):
         await search.fill(label)

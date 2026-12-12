@@ -1,4 +1,4 @@
-"""モデル・接続設定の変更をユーザーが承認するUWIの生成と、実行するコマンドとの照合・消費を持つ。  pyfltr: allow-comment
+"""接続・課金の設定の変更をユーザーが承認するUWIの生成と、実行するコマンドとの照合・消費を持つ。  pyfltr: allow-comment
 
 承認の要求は操作承認（`operation_approvals`）と同じ形で、`tool_input`に変更の中身を正規化した値を入れる。
 会話・作業ディレクトリ・対象リポジトリは一致の条件にしない（オーケストレーターは交代で会話が変わり、作業ツリーの外で動くため）。
@@ -22,7 +22,6 @@ from typing import Any
 from agent_toolkit._atk import git_sync_diagnostics as _git_sync_diagnostics
 from agent_toolkit._atk import help_text as _atk_help
 from agent_toolkit._atk import outcome as _outcome
-from agent_toolkit._atk.config_settings import ENGINE_ORDER_SHOW, MODEL_DEFAULTS
 from agent_toolkit._common import operation_approvals
 lazy from agent_toolkit._atk import config_settings as _config_settings
 lazy from agent_toolkit._atk.config_resolution import resolve_mutable_setting
@@ -71,20 +70,13 @@ def _config_set_key(arguments: Sequence[str]) -> str | None:
 
 
 def protects_arguments(arguments: Sequence[str]) -> bool:
-    """`atk config`に続く引数（`update`を除く）がモデル・接続設定か一時指定を書き換えるかを返す。  pyfltr: allow-comment"""
+    """`atk config`に続く引数（`update`を除く）が接続・課金の設定か一時指定を書き換えるかを返す。  pyfltr: allow-comment"""
     arguments = tuple(arguments)
     if "--help" in arguments or "-h" in arguments:
         return False
     if arguments[:2] in {("temporary", "set"), ("temporary", "clear")}:
         return True
-    if (
-        arguments[:1] == ("engine-order",)
-        and len(arguments) > 1
-        and arguments[1] != ENGINE_ORDER_SHOW
-        and not arguments[1].startswith("-")
-    ):
-        return True
-    return arguments[:1] == ("set",) and _config_set_key(arguments) in {*MODEL_DEFAULTS, *PROTECTED_POLICY_KEYS}
+    return arguments[:1] == ("set",) and _config_set_key(arguments) in PROTECTED_POLICY_KEYS
 
 
 def protects_update(operation: object) -> bool:
@@ -95,7 +87,7 @@ def protects_update(operation: object) -> bool:
     if action in ("repo", "array-add", "array-remove"):
         return False
     key = operation.get("key")
-    return action != "set" or not isinstance(key, str) or key in MODEL_DEFAULTS or key in PROTECTED_POLICY_KEYS
+    return action != "set" or not isinstance(key, str) or key in PROTECTED_POLICY_KEYS
 
 
 def update_operation(command: str) -> object | None:
@@ -189,13 +181,6 @@ def _changes(tool_input: dict[str, Any]) -> list[tuple[str, str, str]]:
             return [("一時指定", f"（読めない: {error}）", "一時指定を解除し、通常設定に戻す")]
         keys = [key] if isinstance(key, str) else sorted(current)
         return [(name, current.get(name, "（一時指定なし）"), "一時指定を解除し、通常設定に戻す") for name in keys]
-    if subcommand == "engine-order" and isinstance(name := tool_input.get("engine_order"), str):
-        before = {item: _current(item) for item in _config_settings.ENGINE_ORDER_KEYS}
-        try:
-            after = _config_settings.engine_order_models(name, before)
-        except ValueError as error:
-            return [("工程別モデル設定", "", f"（並べ替えを計算できない: {error}）")]
-        return [(item, before[item], after.get(item, before[item])) for item in _config_settings.ENGINE_ORDER_KEYS]
     operation = tool_input.get("operation")
     if isinstance(operation, dict) and operation.get("action") == "set" and isinstance(item := operation.get("key"), str):
         return [(item, _current(item), str(operation.get("value")))]

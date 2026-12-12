@@ -106,7 +106,7 @@ def test_repository_protection_denial_guidance_depends_on_tool(monkeypatch: pyte
         ("atk config temporary set orchestrate_model codex:sol/medium", True),
         ("atk config temporary set claude_code_mode false", True),
         ("atk config temporary clear", True),
-        ("atk config set review_model codex:sol", True),
+        ("atk config set review_model codex:sol", False),
         ("atk config set claude_payg_weekly_budget_usd 10", True),
         ("atk config set claude_subscription_permitted false", True),
         ("atk config set claude_credits_permitted true", True),
@@ -122,7 +122,7 @@ def test_repository_protection_denial_guidance_depends_on_tool(monkeypatch: pyte
         ('cat <<EOF\n$(printf %s "$(atk config set claude_payg_weekly_budget_usd 10)")\nEOF', True),
         ("cat <<'EOF'\n$(atk config set codex_payg_weekly_budget_usd 10)\nEOF", False),
         ("cat <<EOF\n$(atk config set session_review_auto_start false)\nEOF", False),
-        ("atk config engine-order codex-primary", True),
+        ("atk config engine-order codex-primary", False),
         ("atk config engine-order --list", False),
         ("atk config engine-order show", False),
         ("atk config show", False),
@@ -151,11 +151,11 @@ def test_model_setting_command_uses_host_permission(command, protected, is_codex
 @pytest.mark.parametrize(("is_codex", "approve", "writes"), [(False, True, True), (False, False, False), (True, True, False)])
 def test_host_decision_controls_actual_local_model_save(tmp_path, monkeypatch, capsys, is_codex, approve, writes):
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(tmp_path / "missing"))
-    setting = "claude:opus[1m]/medium"
+    setting = "false"
     payload = {
         "session_id": "permission-test",
         "tool_name": "Bash",
-        "tool_input": {"command": f"atk config set review_model {setting}"},
+        "tool_input": {"command": f"atk config set claude_code_mode {setting}"},
         **({"turn_id": "codex-turn"} if is_codex else {}),
     }
     assert pretooluse.main(json.dumps(payload)) == 0
@@ -163,10 +163,10 @@ def test_host_decision_controls_actual_local_model_save(tmp_path, monkeypatch, c
     assert permission == ("deny" if is_codex else "ask")
     if permission == "ask" and approve:
         with pytest.raises(SystemExit) as result:
-            atk.main(["config", "set", "review_model", setting], home=tmp_path)
+            atk.main(["config", "set", "claude_code_mode", setting], home=tmp_path)
         assert result.value.code == 0
     with pytest.raises(SystemExit) as result:
-        atk.main(["config", "get", "review_model"], home=tmp_path)
+        atk.main(["config", "get", "claude_code_mode"], home=tmp_path)
     assert result.value.code == 0
     assert (capsys.readouterr().out.splitlines()[-1] == setting) is writes
 

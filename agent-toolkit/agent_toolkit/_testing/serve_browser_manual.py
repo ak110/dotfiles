@@ -176,7 +176,6 @@ def _seed_manual_fixture_states(root: Path, patch: pytest.MonkeyPatch) -> dict[s
 
     def remote_snapshot(_host: str, **_kwargs: object) -> tuple[dict[str, typing.Any], None]:
         data = copy.deepcopy(local_snapshot)
-        data.pop("model_candidate_engines", None)
         return data, None
 
     def remote_update(_host: str, _payload: dict[str, typing.Any], _expected: object = None) -> None:

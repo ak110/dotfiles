@@ -14,11 +14,11 @@ from agent_toolkit._atk import (
     config_repositories,
     config_repositories_cli,
     config_repository_readers,
+    config_resolution,
     config_screen,
     config_settings,
     config_shared_migration,
 )
-from agent_toolkit._atk import config as config_module
 from agent_toolkit._atk.wi import background_sync, sync
 from agent_toolkit._common import agents_generation_index, next_action, state_paths
 from agent_toolkit._testing import git_repository as git
@@ -87,8 +87,11 @@ def _clone(tmp_path: pathlib.Path, name: str, origin: str) -> pathlib.Path:
 
 
 def test_every_mutable_key_has_one_storage() -> None:
-    """全キーを共有・端末固有（理由つき）・分割保存のいずれか1つへ対応付ける。  pyfltr: allow-comment"""
-    keys = set(config_settings.MUTABLE_KEY_DEFAULTS)
+    """全キーを共有・端末固有（理由つき）・分割保存のいずれか1つへ対応付ける。  pyfltr: allow-comment
+
+    工程別モデルは編集項目ではないが、移行の参考値として共有設定から読むため共有に含める。
+    """
+    keys = set(config_settings.MUTABLE_KEY_DEFAULTS) | set(config_settings.MODEL_DEFAULTS)
     groups = [
         config_settings.SHARED_SETTING_KEYS,
         set(config_settings.HOST_SETTING_REASONS),
@@ -149,10 +152,6 @@ def test_clear_removes_shared_and_leftover_host_values_for_every_clone(hosts, ca
     capsys.readouterr()
     assert _main(hosts.tmp_path, "config", "get", "claude_code_mode") == 0
     assert capsys.readouterr().out == config_settings.MUTABLE_KEY_DEFAULTS["claude_code_mode"] + "\n"
-    assert _main(hosts.tmp_path, "config", "set", "review_model", "codex:sol/medium") == 0
-    assert _main(hosts.tmp_path, "config", "set", "review_model", config_settings.MUTABLE_KEY_DEFAULTS["review_model"]) == 0
-    shared = json.loads((hosts.notes["b"] / config_settings.SHARED_SETTINGS_FILENAME).read_text(encoding="utf-8"))
-    assert "review_model" not in shared
 
 
 def test_broken_host_settings_fail_every_default_restore_without_touching_shared_values(hosts, capsys):
@@ -396,7 +395,8 @@ def test_local_common_values_move_to_shared_on_next_run(hosts, capsys):
     assert set(shown_a) == {"example.test/team/kept", "example.test/team/added"}
     assert shown_a["example.test/team/kept"]["edit"] == "allow"
     assert shown_a["example.test/team/added"]["edit"] == "awi"
-    assert config_module.resolve_mutable_setting("review_model") == "claude:sonnet/medium"
+    # 編集項目から外した工程別モデルの保存値も共有設定へ移し、初回候補の参考値として読める。  pyfltr: allow-comment
+    assert config_resolution.stage_model_candidates("review") == ("claude:sonnet/medium", "initial")
 
 
 def test_failed_migration_keeps_local_values_and_runs_with_shared_values(hosts, capsys, monkeypatch):

@@ -175,7 +175,7 @@ def _permit(tmp_path: Path, values: dict[str, str], **permitted: str) -> None:
 
 
 def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, monkeypatch):
-    from agent_toolkit._atk import config, config_resolution
+    from agent_toolkit._atk import config, config_resolution, config_settings
 
     values = {
         "execute_model": "codex:configured/low",
@@ -208,11 +208,12 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
     assert config.parse_unresolved_model_candidates("execute") == [("codex", "fixture", "high")]
     assert config_resolution.connection_order("codex", "delegate") == ("subscription", "credits")
     assert config.parse_unresolved_model_candidates("review") == config.parse_stage_model_candidates(
-        config_resolution.resolve_mutable_setting("review_model")
+        config_settings.MODEL_DEFAULTS["review_model"]
     )
     assert config.parse_unresolved_model_candidates("codex:explicit/low") == [("codex", "explicit", "low")]
+    # 工程別モデルは一時指定の対象外で、残っていても判断の候補を使う。  pyfltr: allow-comment
     monkeypatch.setattr(config_resolution, "temporary_settings", lambda: {"execute_model": "codex:temporary/low"})
-    assert config.parse_unresolved_model_candidates("execute") == [("codex", "temporary", "low")]
+    assert config.parse_unresolved_model_candidates("execute") == [("codex", "fixture", "high")]
     monkeypatch.setattr(config_resolution, "temporary_settings", dict)
     monkeypatch.setenv(config._config_env_name("execute_model"), "codex:environment/low")
     assert config.parse_unresolved_model_candidates("execute") == [("codex", "environment", "low")]
@@ -221,7 +222,8 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
     _permit(tmp_path, values, credits="false")
     assert config_resolution.connection_order("codex", "delegate") == ("subscription",)
     assert config.parse_unresolved_model_candidates("execute") == [("codex", "fixture", "high")]
-    _permit(tmp_path, values, subscription="false", credits="false")
+    # 判断の候補がすべて許可外なら、移行時に一度だけ読んだ初回候補へ戻り、その後の保存値は読まない。  pyfltr: allow-comment
+    _permit(tmp_path, values | {"execute_model": "codex:later/low"}, subscription="false", credits="false")
     assert config_resolution.connection_order("codex", "delegate") == ()
     assert config.parse_unresolved_model_candidates("execute") == [("codex", "configured", "low")]
     _subscription("other")

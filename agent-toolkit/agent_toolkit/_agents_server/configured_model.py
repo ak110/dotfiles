@@ -71,10 +71,10 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
     except (OSError, ValueError) as error:
         # 不正な設定や照会失敗をモデル変更の指示と推測せず、元の上限対応を維持する。
         _LOG.warning(
-            "利用上限時のモデル設定を解決できない: %s。"
-            "`atk config get %s_model`で設定を確認し、診断が示す設定値またはモデル一覧の照会先を修正してください。",
-            error,
+            "利用上限時の工程%sの候補を解決できない: %s。"
+            "`atk config usage`で工程別の候補を確認し、診断が示す環境変数またはモデル一覧の照会先を修正してください。",
             model_type,
+            error,
         )
         return None
     for candidate in candidates:

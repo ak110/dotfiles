@@ -145,7 +145,7 @@ def _configured_selection_hint(phase: str | None, launch_kind: LaunchKind) -> st
     listed = []
     for candidate_phase in _selectable_phases(phase, launch_kind):
         try:
-            listed.append(f"{candidate_phase}={_atk_config.resolve_mutable_setting(f'{candidate_phase}_model')}")
+            listed.append(f"{candidate_phase}={_atk_config.config_resolution.stage_model_candidates(candidate_phase)[0]}")
         except KeyError, OSError, ValueError:
             continue
     if not listed:

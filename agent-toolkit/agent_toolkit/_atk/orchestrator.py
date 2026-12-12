@@ -173,7 +173,6 @@ def resolve_specs(
 
     外した候補は`on_excluded`へ1件ずつ渡す。すべての候補を外したときだけ設定の失敗として扱う。
     """
-    key = f"{model_type}_model"
     try:
         candidates = _config.parse_unresolved_model_candidates(model_type)
         if required_engine is not None and any(engine != required_engine for engine, _, _ in candidates):
@@ -195,7 +194,7 @@ def resolve_specs(
         return resolved
     reasons = "。".join(f"{_format_candidates([candidate])}: {reason}" for candidate, reason in excluded.items())
     message = f"{model_type}のCodexモデル解決に失敗しました（候補: {_format_candidates(candidates)}）。{reasons}"
-    next_action = f"`codex`へのログインを確認するか、`atk config set {key} <候補列>`で候補を変えてから{rerun_action}"
+    next_action = f"`codex`へのログインと`atk config usage`の工程別の候補を確認してから{rerun_action}"
     if raise_error:
         raise _next_action.ActionableError(message, next_action=next_action)
     _next_action.report_failure(message, next_action=next_action)
@@ -441,15 +440,17 @@ def _launch(command: list[str], **kwargs: typing.Any) -> subprocess.CompletedPro
 
 
 def _probe_model(orchestrator: str) -> str:
-    keys = ("chores_fast_model", "review_fast_model")
+    stages = ("chores_fast", "review_fast")
     if orchestrator == "agy":
-        keys += ("chores_model", "review_model", "write_model", "execute_model", "orchestrate_model")
-    for key in keys:
-        for engine, model, _effort in _config.parse_stage_model_candidates(_config.resolve_mutable_setting(key)):
+        stages += ("chores", "review", "write", "execute", "orchestrate")
+    for stage in stages:
+        for engine, model, _effort in _config.parse_unresolved_model_candidates(stage):
             if engine == orchestrator:
                 return _config.resolve_catalog([(engine, model, _PROBE_EFFORT)])[0][1]
     if orchestrator == "agy":
-        raise ValueError("Antigravityの候補がありません。atk config set chores_fast_modelで候補を設定してください")
+        raise ValueError(
+            "どの工程の候補にもAntigravityのモデルがありません。`atk config usage`で工程別の候補を確認してください"
+        )
     model = {"claude": "haiku", "codex": "luna"}.get(orchestrator)
     if model is None:
         raise ValueError(f"軽量可用性プローブに対応しないengine: {orchestrator}")
@@ -683,8 +684,7 @@ def _probe_candidate_owned(
         _notify(
             context,
             f"モデル候補の可用性判定が{_PROBE_TIMEOUT_SECONDS:.0f}秒で終わらなかったため打ち切りました: {candidate}",
-            "次の候補を試す。全候補が失敗した場合は`atk config set orchestrate_engine <engine順>`か"
-            "`atk config set <engine>_execute_model <モデル>`で候補を変える",
+            "次の候補を試す。全候補が失敗した場合は`atk config usage`で工程別の候補と利用許可を確認する",
         )
         return None, (orchestrator, 1, f"可用性判定が{_PROBE_TIMEOUT_SECONDS:.0f}秒で終わらなかった")
     except (OSError, ValueError) as error:
@@ -693,8 +693,7 @@ def _probe_candidate_owned(
         _notify(
             context,
             f"モデル候補の可用性判定に失敗しました（engineを起動できません: {error}）: {candidate}",
-            "次の候補を試す。全候補が失敗した場合は`atk config set orchestrate_engine <engine順>`か"
-            "`atk config set <engine>_execute_model <モデル>`で候補を変える",
+            "次の候補を試す。全候補が失敗した場合は`atk config usage`で工程別の候補と利用許可を確認する",
         )
         return None, (orchestrator, 1, f"engineを起動できません: {error}")
     if context.title is not None:
@@ -719,7 +718,6 @@ def _probe_candidate_owned(
     _notify(
         context,
         f"モデル候補の可用性判定に失敗しました（{reason}）: {candidate}",
-        "次の候補を試す。全候補が失敗した場合は`atk config set orchestrate_engine <engine順>`か"
-        "`atk config set <engine>_execute_model <モデル>`で候補を変える",
+        "次の候補を試す。全候補が失敗した場合は`atk config usage`で工程別の候補と利用許可を確認する",
     )
     return None, (orchestrator, failure_code, reason)
