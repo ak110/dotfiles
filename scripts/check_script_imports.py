@@ -74,6 +74,7 @@ _DEPENDENCY_IMPORT_NAMES = {
     "libarchive-c": "libarchive",
     "markdown-it-py": "markdown_it",
     "pillow": "PIL",
+    "pyfltr2": "pyfltr",
     "pytilpack2": "pytilpack",
     "pyyaml": "yaml",
 }

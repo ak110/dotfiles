@@ -28,7 +28,7 @@ dependencies = [
     "platformdirs>=4.0",
     "psutil>=6",
     "pydantic>=2",
-    "pyfltr>=3.34.3",
+    "pyfltr2>=3.37.0",
     "pygments",
     "pytilpack2[quart]>=1.56.2",
     "pywebpush>=2.5.0",
@@ -88,11 +88,7 @@ build-backend = "hatchling.build"
 [tool.uv]
 # サプライチェーン攻撃対策: 公開直後の新バージョンは1日待ってから取り込む
 exclude-newer = "1 day"
-exclude-newer-package = { pyfltr = false, pytilpack2 = false }
-# pyfltrはPyPIへ公開できない間（UWI 20261130-081459-001.md）、公開済みのGitHubのタグから取得する。
-# PyPIにv3.36.1以上が公開されたら、この`sources`を`agent-toolkit/scripts/launch.py`と両方から外し、
-# 依存の指定子の下限をその版へ上げて、`uv lock`と`uv lock --script agent-toolkit/scripts/launch.py`で更新する。
-sources = { pyfltr = { git = "https://github.com/ak110/pyfltr", tag = "v3.36.1" } }
+exclude-newer-package = { pyfltr2 = false, pytilpack2 = false }
 
 [tool.hatch.build.targets.wheel]
 # agent_toolkitパッケージもこのwheelから導入する。editable導入では直下と`agent-toolkit/`をimportの探索先へ加える。
@@ -105,7 +101,7 @@ dev = [
     "hypothesis>=6.168.3",
     "jsonschema>=4.26",
     "playwright>=1.61.0",
-    "pyfltr[python]>=3.34.3",
+    "pyfltr2[python]>=3.37.0",
     "pytest-asyncio>=1.0",
     "pytest-timeout>=2",
     "pytest-xdist>=3.8.0",
@@ -268,7 +264,12 @@ textlint-packages = [
 ]
 pytest-fast-targets = ["*_invariant_test.py"]
 # atk_help_test.pyはatkの全リーフと結果区分の照合で、入口の追加では変更されないため常時対象にする。
-pytest-always-targets = ["*_invariant_test.py", "agent-toolkit/agent_toolkit/atk_help_test.py"]
+pytest-always-targets = [
+    "*_invariant_test.py",
+    "agent-toolkit/agent_toolkit/atk_help_test.py",
+    "agent-toolkit/agent_toolkit/hook_budget_test.py",
+    "agent-toolkit/agent_toolkit/_hooks/output_budget_test.py",
+]
 
 [tool.pyfltr.custom-commands.sync-generated-files]
 type = "formatter"

@@ -48,8 +48,8 @@ async def test_blocked_badge_tracks_unanswered_uwi_dependency(browser_harness: _
     await playwright.async_api.expect(row.locator("..").locator("..").locator(".blocked-badge")).to_have_text("blocked")
     await playwright.async_api.expect(row).to_have_accessible_name(re.compile("、blocked、"))
     await playwright.async_api.expect(row).not_to_have_accessible_name(re.compile("waiting_for_answer"))
-    await playwright.async_api.expect(awi_row.locator("..").locator("..").locator(".blocked-badge")).to_have_text("blocked")
-    await playwright.async_api.expect(awi_row).to_have_accessible_name(re.compile("、blocked、"))
+    await playwright.async_api.expect(awi_row.locator("..").locator("..").locator(".blocked-badge")).to_have_text("一括着手可")
+    await playwright.async_api.expect(awi_row).to_have_accessible_name(re.compile("、一括着手可、"))
     await playwright.async_api.expect(row.locator("..").locator("..").locator(".state-badge")).to_have_text("inbox")
     question_badges = page.locator('.entry-row:has(.entry-select[data-key="wait-question.md"]) .blocked-badge')
     await playwright.async_api.expect(question_badges).to_have_count(0)
@@ -264,7 +264,7 @@ async def test_cooldown_expiry_updates_remaining_blocked_reasons(
     )
     examples = {
         "free.md": ("", ""),
-        "awi.md": ("depends_on: [prerequisite.md]\n", "blocked"),
+        "awi.md": ("depends_on: [prerequisite.md]\n", "一括着手可"),
         "external.md": ("depends_on: [upstream.md]\n", "blocked"),
         "uwi.md": ("depends_on: [question.md]\n", "blocked"),
         "invalid.md": ("depends_on: invalid\n", "invalid-dependency"),

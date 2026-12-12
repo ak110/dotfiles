@@ -310,7 +310,12 @@ export async function loadTargetRepos({timing = {}} = {}) {
     const repos = Array.isArray(payload.repos) ? payload.repos : [];
     wiState.repoNames = payload.repo_names ?? {};
     wiState.repoCandidates = repos;
-    replaceOptions(byId('target-filter'), repos, 'all', repositoryOptionNames);
+    replaceOptions(byId('target-filter'), repos, 'all', values => {
+      const labels = repositoryOptionNames(values);
+      const counts = new Map();
+      for (const label of labels) counts.set(label, (counts.get(label) || 0) + 1);
+      return labels.map((label, i) => counts.get(label) > 1 ? values[i] : label);
+    });
     setUpdateError("wi", "repos");
     refreshRepositoryDisplays();
     return true;
