@@ -353,6 +353,15 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             regular = [candidate for candidate in candidates if candidate not in payg_only]
             passes = [("exclude", [candidate for candidate in regular if candidate not in recorded])]
             passes.append(("recorded", [candidate for candidate in regular if candidate in recorded]))
+            if (
+                payg_candidates
+                and payg_candidates[0] == candidates[0]
+                and candidates[0] not in excluded
+                and not explicit_role_model
+                and await run_file_operation(_config_resolution.prefer_metered, model_type, candidates[0])
+            ):
+                passes.insert(0, ("only", [payg_candidates[0]]))
+                payg_candidates = payg_candidates[1:]
             if payg_candidates:
                 passes.append(("only", payg_candidates))
         if last_candidate in candidates:

@@ -354,3 +354,28 @@ def test_decided_payments_reorder_only_subscription_and_credits(monkeypatch, dec
 
     monkeypatch.setattr(config_resolution, "_decided_payments", lambda _engine: decided)
     assert config_resolution._apply_decided_payments("codex", order) == expected
+
+
+def test_explicit_payg_choice_is_scoped_to_current_account_and_stage(tmp_path, monkeypatch):
+    from agent_toolkit._atk import config_resolution
+
+    _seed()
+    _write_config(tmp_path, {"codex_payg_weekly_budget_usd": "100", "codex_payg_provider": "metered"})
+    monkeypatch.setattr(model_catalog, "cached", lambda _: {"fixture": ["high"]})
+    result = usage_control.review("claim", None)
+    candidate = {"stage": "execute", "engine": "codex", "account": "fixture", "model": "fixture", "effort": "high"}
+    decision = {
+        "reason": "金曜修正の期限を優先し、週枠は月曜のリリースに残す",
+        "next_review_at": time.time() + 300,
+        "candidates": [candidate | {"payment": "payg"}, candidate | {"payment": "subscription"}],
+    }
+    source = tmp_path / "decision.json"
+    source.write_text(json.dumps({"claim": result["claim"], "decision": decision}))
+    saved = usage_control.review("commit", source)
+    assert saved["reason"] == decision["reason"]
+    model = ("codex", "fixture", "high")
+    assert config_resolution.prefer_metered("execute", model)
+    assert not config_resolution.prefer_metered("review", model)
+    assert not config_resolution.prefer_metered("execute", ("codex", "other", "high"))
+    usage_settings.record_metadata("codex", {"account": "other", "contract": "pro"})
+    assert not config_resolution.prefer_metered("execute", model)

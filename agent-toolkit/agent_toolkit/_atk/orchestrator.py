@@ -319,6 +319,16 @@ def select_available_with_provider(
         payg_candidates = [
             item for item in candidates if (item[0] == "claude" and payg_claude) or (item[0] == "codex" and payg_codex)
         ]
+        if (
+            payg_candidates
+            and payg_candidates[0] == candidates[0]
+            and not context.subscription_only
+            and not context.codex_providers
+            and context.claude_connection is None
+            and config_resolution.prefer_metered(role, candidates[0])
+        ):
+            pass_configs.insert(0, ("only", [payg_candidates[0]], payg_claude, payg_codex))
+            payg_candidates = payg_candidates[1:]
         if payg_candidates:
             pass_configs.append(("only", payg_candidates, payg_claude, payg_codex))
 

@@ -791,3 +791,22 @@ async def test_start_marks_exhaustion_by_quota_only(monkeypatch, tmp_path, codex
     assert isinstance(raised.value, session_errors.CandidatesQuotaExhausted) is quota_only
     expected = "quota_exhausted" if quota_only else "unexpected_error"
     assert mcp_transport._exception_result("start", raised.value) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("budget,expected", [("50", "only"), ("0", "exclude")])
+async def test_stage_payment_choice_obeys_current_budget(monkeypatch, tmp_path, budget, expected):
+    selected = ("claude", "opus[1m]", "medium")
+    monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda *_a, **_k: [selected])
+    monkeypatch.setattr(
+        config_resolution, "prefer_metered", lambda stage, candidate: stage == "execute" and candidate == selected
+    )
+    _atk_config.save_mutable_settings(
+        {"claude_payg_env": "ANTHROPIC_API_KEY=payg-test\n", "claude_payg_weekly_budget_usd": budget}
+    )
+    async with server_manager.AgentsServerManager() as manager:
+        claude = _SubscriptionLimitedBackend(manager.sessions, "claude", limited=False)
+        _install_backend(manager, "claude", claude)
+        response = await manager.start("execute", "作業", str(tmp_path))
+        assert response["status"] == "running"
+        assert claude.payg_modes == [expected]

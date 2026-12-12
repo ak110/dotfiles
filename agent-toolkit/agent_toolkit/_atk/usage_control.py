@@ -24,6 +24,7 @@ from agent_toolkit._common import usage_allocation as allocation
 from agent_toolkit._common import usage_permissions as permissions
 
 _CREDITS_KEYS = config_resolution.CREDITS_CONNECTION_KEYS
+_PAYG_KEYS = {"claude": "claude_payg_env", "codex": "codex_payg_provider"}
 
 
 def local_store() -> allocation.Store:
@@ -96,6 +97,15 @@ def _live(row: allocation.Permission, values: Mapping[str, str], cutover: alloca
                 credits=permitted("credits") and bool(values.get(_CREDITS_KEYS[product])),
                 payg=permissions.PaygPermission(wallet, budget),
             ),
+            "connection_refs": tuple(
+                kind
+                for kind, present in (
+                    ("subscription", True),
+                    ("credits", values.get(_CREDITS_KEYS[product])),
+                    ("payg", values.get(_PAYG_KEYS[product])),
+                )
+                if present
+            ),
             "codex_auto_reset": product == "codex" and row_settings.get("codex_auto_reset") == "true",
         }
     )
@@ -108,7 +118,10 @@ def synchronize(store: allocation.Store) -> allocation.Snapshot:
     temporary = usage_settings.temporary_settings()
     values = sources | {
         key: config_resolution.resolve_mutable_setting(key, local=sources, shared={}, temporary=temporary)
-        for key in config_settings.PAYG_BUDGET_KEYS | config_settings.PAYG_ACCOUNT_KEYS | frozenset(_CREDITS_KEYS.values())
+        for key in config_settings.PAYG_BUDGET_KEYS
+        | config_settings.PAYG_ACCOUNT_KEYS
+        | frozenset(_CREDITS_KEYS.values())
+        | frozenset(_PAYG_KEYS.values())
     }
     existing = {row.account.account: row for row in snapshot.permissions}
     for product, identity in products.items():

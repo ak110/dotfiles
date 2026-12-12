@@ -271,6 +271,27 @@ def allocated_stage_candidates(stage: str) -> str | None:
     return ",".join(candidates) or None
 
 
+def prefer_metered(stage: str, candidate: tuple[str, str, str]) -> bool:
+    engine, model, effort = candidate
+    if engine not in payg_budget.ENGINES:
+        return False
+    snapshot = _allocation_snapshot()
+    if snapshot is None or (saved := snapshot.current) is None or saved.decision.next_review_at <= time.time():
+        return False
+    for choice in saved.decision.candidates:
+        if choice.stage != stage:
+            continue
+        return (
+            choice.engine == engine
+            and choice.payment == usage_permissions.Payment.PAYG
+            and choice.account is not None
+            and current_account(engine) == f"{engine}:{choice.account}"
+            and (choice.effort or "medium") == effort
+            and (choice.model == model or engine == "codex" and codex_models.same_model(choice.model, model))
+        )
+    return False
+
+
 def allocated_codex_fast(stage: str | None, model: str | None, payment: str | None = None) -> bool | None:
     """保存済みの配分判断が工程・Codexモデル・支払い区分の速度を決めていれば返し、なければ`None`を返す。  pyfltr: allow-comment
 

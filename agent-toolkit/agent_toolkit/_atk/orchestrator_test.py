@@ -271,3 +271,28 @@ def test_select_available_with_provider_prefers_subscription_then_payg_for_orche
         candidates, {}, tmp_path, orchestrator.ProbeContext(title="t", prompt="p", role=role)
     )
     assert (engine, connection.kind if connection else provider) == expected
+
+
+@pytest.mark.parametrize("failed,expected", [(False, "payg"), (True, "subscription")])
+def test_deadline_can_move_paid_candidate_ahead_of_subscription(tmp_path, monkeypatch, failed, expected):
+    from agent_toolkit._atk import claude_connection
+
+    candidate = ("claude", "opus[1m]", "high")
+    monkeypatch.setattr(
+        orchestrator.config_resolution, "prefer_metered", lambda role, item: role == "orchestrate" and item == candidate
+    )
+    monkeypatch.setattr(orchestrator._codex_connection, "managed", lambda: False)
+
+    def choices(_role, **options):
+        kind = "payg" if options["payg_mode"] == "only" else "subscription"
+        return claude_connection.Candidates(connections=(claude_connection.Connection(kind),))
+
+    def probe(engine, _models, _env, _cwd, _candidate, context, **_kwargs):
+        if failed and context.claude_connection.kind == "payg":
+            return None, (engine, 1, "unavailable")
+        return None
+
+    monkeypatch.setattr(claude_connection, "candidates", choices)
+    monkeypatch.setattr(orchestrator, "_probe_candidate", probe)
+    result = orchestrator.select_available_with_provider([candidate], {}, tmp_path, orchestrator.ProbeContext("t", "p"))
+    assert result[-1] is not None and result[-1].kind == expected
