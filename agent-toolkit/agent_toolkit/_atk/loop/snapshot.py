@@ -10,7 +10,15 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from agent_toolkit._atk import lane_records, lane_report, status_resources
-from agent_toolkit._atk.loop import lane_review_rounds, lane_timeline, periodic, runner, state_file, supervisor_records
+from agent_toolkit._atk.loop import (
+    judgment,
+    lane_review_rounds,
+    lane_timeline,
+    periodic,
+    runner,
+    state_file,
+    supervisor_records,
+)
 from agent_toolkit._atk.serve import entry_index, process_loop_status, wi_operations
 from agent_toolkit._atk.wi import branches as wi_branches
 from agent_toolkit._atk.wi import constants as wi_constants
@@ -32,15 +40,15 @@ def _history(notes: pathlib.Path, now: float) -> tuple[dict[str, int], dict[str,
     return process_loop_status._history(notes, now)  # pylint: disable=protected-access  # noqa: SLF001
 
 
-def _adoptions(notes: pathlib.Path, now: float) -> dict[str, dict[str, int | None]] | None:
-    """採用件数を、`atk wi process-loop status`・process-loop画面と同じ定義で数える。
-
-    定義が分かれると監査役とオーケストレーターが見る件数がずれるため、`process_loop_status.throughput`を使う。
-    pyfltr: allow-comment
-    """
-    if not (notes / ".git").exists():
+def _adoptions(
+    notes: pathlib.Path, now: float, history: tuple[dict[str, int], dict[str, int]] | None
+) -> dict[str, dict[str, int | None]] | None:
+    """画面と同じ採用数を求める。配分用に読んだキューを着手可能件数のためだけに再走査しない。  pyfltr: allow-comment"""
+    if history is None:
         return None
-    short, long = process_loop_status.throughput(wi_operations.Operations(notes), now)["windows"]
+    merges = process_loop_status._merge_names(wi_operations.Operations(notes))  # pylint: disable=protected-access  # noqa: SLF001
+    counts = process_loop_status._throughput(history, None, merges, now)  # pylint: disable=protected-access  # noqa: SLF001
+    short, long = counts["windows"]
     return {"30m": short, "3h": long}
 
 
@@ -106,6 +114,7 @@ def _scan_queue(notes: pathlib.Path, now: float) -> dict[str, Any] | None:
         return None
     ready_set = set(readiness.ready)
     merge_counts: Counter[str] = Counter()
+    candidates: dict[str, list[str]] = {"通常": [], "マージ用": [], "回答済みUWI": []}
     ready_count = 0
     hold_count = 0
     unanswered_uwi = 0
@@ -118,11 +127,15 @@ def _scan_queue(notes: pathlib.Path, now: float) -> dict[str, Any] | None:
         if row.kind == wi_constants.WI_TYPE_AWI:
             if row.state == "hold":
                 hold_count += 1
+            if row.state == "inbox" and is_ready:
+                candidates["マージ用" if row.metadata.get("merge_branch") else "通常"].append(row.path.name)
             if row.metadata.get("merge_branch"):
                 if row.state == "inbox" and is_ready:
                     merge_counts["ready"] += 1
                 elif row.state in {"hold", "processing"}:
                     merge_counts[row.state] += 1
+        elif row.kind == wi_constants.WI_TYPE_UWI and is_ready and row.state == "inbox":
+            candidates["回答済みUWI"].append(row.path.name)
         elif (
             row.kind == wi_constants.WI_TYPE_UWI
             and not wi_uwi_scan.is_report(row.text)
@@ -131,6 +144,7 @@ def _scan_queue(notes: pathlib.Path, now: float) -> dict[str, Any] | None:
             unanswered_uwi += 1
     return {
         "ready": ready_count,
+        "unassigned": {kind: {"count": len(names), "oldest": min(names, default=None)} for kind, names in candidates.items()},
         "merge": {key: merge_counts[key] for key in ("ready", "hold", "processing")},
         "hold": hold_count,
         "cooldown": len(readiness.cooldown_pending),
@@ -482,7 +496,7 @@ def collect(
     history = _history(resolved_notes, resolved_now)
     rotations = _rotation_times(state)
     added_times = None if history is None else [float(stamp) for stamp in history[0].values()]
-    adoptions = _adoptions(resolved_notes, resolved_now)
+    adoptions = _adoptions(resolved_notes, resolved_now, history)
 
     windows = {
         label: {
@@ -680,6 +694,28 @@ def format_text(data: Mapping[str, Any]) -> str:
 SNAPSHOT_GUIDE = "atk wi process-loop snapshotで確かめる"
 
 
+def queue_lines(directory: pathlib.Path, private_notes: pathlib.Path, *, now: float) -> list[str]:
+    """採用数とは独立に、再配分を判断する材料をキューの再判定に添える。  pyfltr: allow-comment"""
+    lines = []
+    queue = _scan_queue(private_notes, now)
+    if queue is None:
+        lines.append("  - 未割当WI: 未取得。候補一覧で確かめる。")
+    else:
+        pending = [
+            f"{kind}{row['count']}件（最古{row['oldest']}）" for kind, row in queue["unassigned"].items() if row["count"]
+        ]
+        if pending:
+            lines.append(f"  - 未割当WI（ready・inbox）: {'、'.join(pending)}。全候補の配分と前回から残った理由を確かめる。")
+    directives = judgment.directives(directory)
+    if directives is None:
+        lines.append("  - 臨時回復の判断は未取得。作業契約とWIで確かめる。")
+    else:
+        lines.extend(
+            f"  - {row['text']}。利用枠の実測と配分を見直す。" for row in directives if row["text"].startswith("臨時回復:")
+        )
+    return lines + shortfall_lines(directory, private_notes, now=now)
+
+
 def shortfall_lines(directory: pathlib.Path, private_notes: pathlib.Path, *, now: float) -> list[str]:
     """3時間の非マージ採用が目標に届かないときに、キューの再判定の伝言へ添える実績・目標と対象レーンの工程別所要。
 
@@ -688,7 +724,7 @@ def shortfall_lines(directory: pathlib.Path, private_notes: pathlib.Path, *, now
     目標を満たすときはレーンを集計せず空を返し、読めない値は対象なしと区別して未取得と示す。  pyfltr: allow-comment
     """
     target = process_loop_status.TARGET_REGULAR_3H
-    adoptions = _adoptions(private_notes, now)
+    adoptions = _adoptions(private_notes, now, _history(private_notes, now))
     actual = None if adoptions is None else adoptions["3h"]["adopted_regular"]
     if actual is None:
         return [f"  - 処理量: 3時間の非マージ採用を取得できず、目標{target}件と比べられない。{SNAPSHOT_GUIDE}。"]
