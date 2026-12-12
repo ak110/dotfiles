@@ -2,12 +2,16 @@ import argparse
 import io
 import json
 import pathlib
+import types
+import typing
 
 import pytest
 import yaml
 from agent_toolkit import atk
 from agent_toolkit._atk import lane_records, run_script
+from agent_toolkit._atk.wi import lease
 from agent_toolkit._atk.wi.listing import selection_snapshot
+from agent_toolkit._atk.wi.mutations import transitions
 from agent_toolkit._testing import git_repository, wi_entry_files
 
 _REPO = "github.com/test/selection"
@@ -284,3 +288,125 @@ def test_older_deferral_history_does_not_replace_the_current_judgment(
         assert (_URGENT in capsys.readouterr().err) is warns
         document = yaml.safe_load(saved.read_text(encoding="utf-8"))
         assert document["古い候補の見送り"][_URGENT] == ["初回の理由", "追加の理由"]
+
+
+_STEP = "- 次の一手: 再表示の短縮をやめHTMLを再利用する案を試す。判定: 初回7組の所要が非悪化。担当: 次のレーン。契機: 次の選定"
+
+
+def _transition(notes: pathlib.Path, name: str, subject: str, *, body: str = "", **metadata: object) -> None:
+    path = wi_entry_files.entry_path(notes, name)
+    text = path.read_text(encoding="utf-8")
+    meta = yaml.safe_load(text.split("---\n")[1])
+    meta.update(metadata)
+    path.write_text("---\n" + yaml.safe_dump(meta) + "---\n\n# 対象\n" + body, encoding="utf-8")
+    git_repository.commit_all(notes, subject)
+
+
+def _cycle(notes: pathlib.Path, name: str, returned: str, *, body: str = "", **metadata: object) -> None:
+    _transition(notes, name, transitions._transition_commit_message("start-processing", 1, None), body=body, state="processing")
+    _transition(notes, name, returned, body=body, state="inbox", **metadata)
+
+
+def _release_subject(*actions: lease.Action) -> str:
+    changes = [types.SimpleNamespace(verdict=types.SimpleNamespace(action=action)) for action in actions]
+    return lease._commit_message(typing.cast("list[lease.Change]", changes))
+
+
+def test_returned_wi_without_next_step_is_flagged_until_recorded(
+    queue: tuple[pathlib.Path, pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, notes, selected = queue
+    returned = transitions._transition_commit_message("return-to-inbox", 1, None)
+    _cycle(notes, _URGENT, returned, body="\n## 処理結果\n\n- 設計案Aは不成立\n")
+    _cycle(notes, _NORMAL, _release_subject(lease.Action.RELEASE, lease.Action.UPDATE))
+
+    assert _command(repo, selected) == 0
+    rows = {row["wi"]: row for row in json.loads(capsys.readouterr().out)["unassigned"]}
+    assert set(rows) == {_URGENT, _NORMAL}
+    for row in rows.values():
+        assert "次の一手:" in row["next_action"] and row["unattended_return"]
+
+    incomplete = "\n## 処理結果\n\n- 設計案Aは不成立\n- 次の一手: 別案を試す\n"
+    _transition(notes, _URGENT, "chore: edit wi item", body=incomplete)
+    _transition(notes, _NORMAL, "chore: edit wi item", body=f"\n## 処理結果\n\n{_STEP}\n")
+    assert _command(repo, selected) == 0
+    rows = {row["wi"]: row for row in json.loads(capsys.readouterr().out)["unassigned"]}
+    assert "unattended_return" in rows[_URGENT]
+    assert "unattended_return" not in rows[_NORMAL] and "next_action" not in rows[_NORMAL]
+
+
+def test_next_step_written_before_the_return_counts_but_an_older_cycle_does_not(
+    queue: tuple[pathlib.Path, pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, notes, selected = queue
+    returned = transitions._transition_commit_message("return-to-inbox", 1, None)
+    body = f"\n## 処理結果\n\n{_STEP}\n"
+    _transition(notes, _URGENT, transitions._transition_commit_message("start-processing", 1, None), state="processing")
+    _transition(notes, _URGENT, "chore: edit wi item", body=body)
+    _transition(notes, _URGENT, returned, body=body, state="inbox")
+    assert _command(repo, selected) == 0
+    rows = {row["wi"]: row for row in json.loads(capsys.readouterr().out)["unassigned"]}
+    assert "unattended_return" not in rows[_URGENT]
+
+    _cycle(notes, _URGENT, returned, body=body)
+    assert _command(repo, selected) == 0
+    rows = {row["wi"]: row for row in json.loads(capsys.readouterr().out)["unassigned"]}
+    assert "unattended_return" in rows[_URGENT]
+
+
+def test_external_wait_and_unrelated_release_are_not_flagged(
+    queue: tuple[pathlib.Path, pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, notes, selected = queue
+    returned = transitions._transition_commit_message("return-to-inbox", 1, None)
+    _cycle(notes, _URGENT, returned, cooldown_until="2000-01-01T00:00:00+00:00", cooldown_recheck=1)
+    _transition(notes, _NORMAL, transitions._transition_commit_message("start-processing", 1, None), state="processing")
+    _transition(notes, _NORMAL, _release_subject(lease.Action.RELEASE, lease.Action.UPDATE))
+    _transition(notes, _NORMAL, returned, state="inbox", depends_on=[_ASSIGNED])
+    _transition(notes, _NORMAL, "chore: edit wi item", depends_on=[])
+    assert _command(repo, selected) == 0
+    rows = {row["wi"]: row for row in json.loads(capsys.readouterr().out)["unassigned"]}
+    assert "unattended_return" not in rows[_URGENT]
+    assert "unattended_return" in rows[_NORMAL]
+
+
+def test_selection_addition_warns_unattended_returns_even_without_new_lane(
+    queue: tuple[pathlib.Path, pathlib.Path, pathlib.Path],
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo, notes, saved = queue
+    _cycle(notes, _URGENT, _release_subject(lease.Action.RELEASE))
+    monkeypatch.setattr(lane_records, "list_resources", lambda: {"records": [], "errors": []})
+    judgment = tmp_path / "judgment.yaml"
+    judgment.write_text(
+        yaml.safe_dump({"選定": [{"WI": _ASSIGNED, "レーン": "lane-01"}]}, allow_unicode=True), encoding="utf-8"
+    )
+    argv = ["--", str(judgment), "--work-dir", str(repo), "--generate", "--output", str(saved), "--wi", _ASSIGNED]
+    assert run_script.dispatch(argparse.Namespace(script_name="pick-wi-check", script_args=argv)) == 0
+    assert "次の一手も待ちもない未割当WIがある: " + _URGENT in capsys.readouterr().err
+
+    addition = {"選定": [{"WI": _NORMAL, "レーン": "lane-01"}]}
+    monkeypatch.setattr("sys.stdin", io.StringIO(yaml.safe_dump(addition, allow_unicode=True)))
+    argv = ["--", str(saved), "--work-dir", str(repo), "--merge", "-", "--output", str(saved), "--wi", _NORMAL]
+    assert run_script.dispatch(argparse.Namespace(script_name="pick-wi-check", script_args=argv)) == 0
+    assert _URGENT in capsys.readouterr().err
+
+    addition = {"選定": [{"WI": _URGENT, "レーン": "lane-01"}]}
+    monkeypatch.setattr("sys.stdin", io.StringIO(yaml.safe_dump(addition, allow_unicode=True)))
+    argv = ["--", str(saved), "--work-dir", str(repo), "--merge", "-", "--output", str(saved), "--wi", _URGENT]
+    assert run_script.dispatch(argparse.Namespace(script_name="pick-wi-check", script_args=argv)) == 0
+    assert "次の一手も待ちもない" not in capsys.readouterr().err
+
+
+def test_reopened_finished_wi_is_not_a_return_from_processing(
+    queue: tuple[pathlib.Path, pathlib.Path, pathlib.Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, notes, selected = queue
+    _transition(notes, _URGENT, transitions._transition_commit_message("start-processing", 1, None), state="processing")
+    _transition(notes, _URGENT, transitions._transition_commit_message("adopt", 1, None), state="adopted")
+    _transition(notes, _URGENT, transitions._transition_commit_message("return-to-inbox", 1, None), state="inbox")
+    assert _command(repo, selected) == 0
+    rows = {row["wi"]: row for row in json.loads(capsys.readouterr().out)["unassigned"]}
+    assert "unattended_return" not in rows[_URGENT]
