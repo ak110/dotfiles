@@ -379,7 +379,14 @@ push前の検証は`agent-toolkit:publish-changes/SKILL.md`「検証とCI」に�
 同じtreeで成功済みのチェックは省き、成功記録の所在を返す。
 
 1. `make sync`で仮想環境を`uv.lock`と`.python-version`へ合わせる。
-2. `uv run --frozen pyfltr run --commands=function-hooks-types`を単独で先に実行する。
+2. `develop`の通常公開で型検査を実行する場合は、公開担当が先に`claude --version`と、`scripts/check_function_hooks_types.py`が選ぶ全ての型の先頭行（`// Written by Claude Code <版>.`）を照合する。
+   探索順は`FUNCTION_HOOKS_TYPES`、作業ツリーの生成型、同版の同梱型である。
+   読める同版の型があれば再利用し、古い生成型などが優先される場合は今回の検査だけ`FUNCTION_HOOKS_TYPES`に同版の型の絶対パスを指定する。
+   なければ同じホストで同版を実行中のClaude Code担当に、組み込みSkillの`plugin-authoring`を一度起動してもらう。
+   既存の担当を使えないときだけ、認可と利用枠の範囲内で同版の担当を新たに手配する。
+   公開担当が検査直前に版と読み取りを再確認し、準備できなくても検査は省かない。
+
+   `uv run --frozen pyfltr run --commands=function-hooks-types`を単独で先に実行する。
    型が未展開で止まったら（検査コマンドの終了コード2。pyfltrの`command`レコードの`rc`で、pyfltr全体の終了コードは1）、出力が示す操作を取って同じコマンドを再実行する。
    push前の成功記録にするのは、出力に「型のバージョン確認: 使用した全ての型がPATH上のClaude Codeと一致 <版>」の行がある終了0だけとする。
    pyfltrのJSONLの既定出力は成功時に検査の出力を出さない。
