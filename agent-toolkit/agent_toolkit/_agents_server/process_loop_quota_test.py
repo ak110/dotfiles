@@ -557,6 +557,7 @@ async def test_weekly_limit_with_codex_limited_restarts_on_payg(
         assert "従量課金の接続だけを残して" in capsys.readouterr().out
 
 
+@pytest.mark.usefixtures("subscription_only_backend")
 async def test_payg_is_used_only_after_other_subscription_candidates(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

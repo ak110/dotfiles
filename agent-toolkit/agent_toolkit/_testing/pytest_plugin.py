@@ -926,7 +926,7 @@ def agents_server_isolation(
     _immediate_wait_timeout: None,
 ) -> None:
     """agents_serverのmanagerとMCPツールのテストを、事前確認・子プロセス・共有リスナー・待機時間から切り離す。"""
-    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-subscription")
+    agents_server_fixtures.supply_backend_credentials(monkeypatch)
 
 
 @pytest.fixture

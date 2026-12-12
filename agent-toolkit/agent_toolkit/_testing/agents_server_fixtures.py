@@ -4,7 +4,8 @@ from __future__ import annotations
 # pylint: disable=protected-access
 import json
 import pathlib
-from collections.abc import Generator
+import time
+from collections.abc import Generator, Mapping
 
 import pytest
 
@@ -105,3 +106,24 @@ def _restore_session_listeners() -> Generator[None]:
     state._TERMINAL_LISTENERS.update(terminal_listeners)
     state._LIFECYCLE_LISTENERS.clear()
     state._LIFECYCLE_LISTENERS.update(lifecycle_listeners)
+
+
+def supply_backend_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_toolkit._atk import billing_connection
+    from agent_toolkit._testing.config_support import zero_credit_cap
+
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-subscription")
+    read_profile = billing_connection.profile_for_launch
+
+    def profile(engine: str) -> Mapping[str, object]:
+        observed = read_profile(engine)
+        if engine != "codex" or observed:
+            return observed
+        return {
+            "account": "fixture",
+            "billing_account": "fixture",
+            "billing_observed_at": time.time(),
+            "individual_limit": zero_credit_cap(),
+        }
+
+    monkeypatch.setattr(billing_connection, "profile_for_launch", profile)

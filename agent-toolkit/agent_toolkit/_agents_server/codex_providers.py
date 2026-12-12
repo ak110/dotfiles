@@ -97,6 +97,27 @@ def _entry_kind(entry: tuple[str, str]) -> str:
     return entry[0]
 
 
+class NoAvailableProvider(ValueError):
+    pass
+
+
+def unavailable_message(diagnostics: list[str]) -> str:
+    kinds, reason = config_resolution.allocation_with_reason("codex")
+    if kinds != {"payg", "subscription", "credits"}:
+        diagnostics.append(config_resolution.ALLOCATION_DENIAL)
+    if reason is not None:
+        detail = {
+            "continuation_unknown": "サブスクリプション枯渇後の課金先が不明",
+            "forbidden": "支払い区分の利用が許可されていない",
+        }.get(reason.value, "サブスクリプションの利用条件を確認できない")
+        diagnostics.append(f"{detail}（{reason.value}）")
+    return (
+        "Codexの利用可能な接続がありません。"
+        + "".join(f"{message}。" for message in diagnostics)
+        + "`codex_credits_provider`・`codex_payg_provider`・`codex_payg_weekly_budget_usd`と認証を確認する"
+    )
+
+
 async def select(
     request: Callable[..., Awaitable[dict[str, Any]]],
     cwd: str,
@@ -217,13 +238,7 @@ async def select(
                     "Codexのサブスクリプション接続が無いため1巡目では起動せず、他候補を先に試す",
                     scope="launch_engine",
                 )
-            if config_resolution.allocation_kinds("codex") != {"payg", "subscription", "credits"}:
-                diagnostics.append(config_resolution.ALLOCATION_DENIAL)
-            raise ValueError(
-                "Codexの利用可能な接続がありません。"
-                + "".join(f"{message}。" for message in diagnostics)
-                + "`codex_credits_provider`・`codex_payg_provider`・`codex_payg_weekly_budget_usd`と認証を確認する"
-            )
+            raise NoAvailableProvider(unavailable_message(diagnostics))
         selected = available[0]
         remainder = available[1:]
     else:

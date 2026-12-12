@@ -34,7 +34,7 @@ from agent_toolkit._testing.agents_server_support import (
 from agent_toolkit._testing.agents_server_support_backends import DelayedUnavailableBackend as _Delayed
 from agent_toolkit._testing.agents_server_support_common import _complete
 
-pytestmark = pytest.mark.usefixtures("agents_server_isolation")
+pytestmark = pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 
 
 @pytest.mark.asyncio
@@ -905,3 +905,40 @@ async def test_stage_payment_follows_effort_after_unavailable_candidate(monkeypa
         ("review", "gpt-6-astra", "medium", "subscription"),
         *(("review", "gpt-6-astra", "high", payment) for payment in expected),
     ]
+
+
+@pytest.mark.parametrize("reason", ["weekly", "forbidden", "continuation_unknown"])
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend")
+async def test_codex_unavailable_before_spawn_uses_claude(monkeypatch, tmp_path, reason):
+    from agent_toolkit._atk import billing_connection
+
+    candidates = [("codex", "gpt-test", "medium"), ("claude", "opus[1m]", "medium")]
+    monkeypatch.setattr(_atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: candidates)
+    _atk_config.save_mutable_settings({"codex_payg_weekly_budget_usd": "0"})
+    if reason == "weekly":
+        _exhaust_codex_weekly_reserve()
+    elif reason == "forbidden":
+        permitted = config_resolution.permitted
+        monkeypatch.setattr(
+            config_resolution,
+            "permitted",
+            lambda engine, *args, **kwargs: engine != "codex" and permitted(engine, *args, **kwargs),
+        )
+    else:
+        continuation = billing_connection.continuation
+        monkeypatch.setattr(
+            billing_connection,
+            "continuation",
+            lambda engine, profile: None if engine == "codex" else continuation(engine, profile),
+        )
+    async with server_manager.AgentsServerManager() as manager:
+        codex = FakeBackend(manager.sessions, "codex")
+        _install_backend(manager, "codex", codex)
+        _install_backend(manager, "claude", FakeBackend(manager.sessions, "claude"))
+        response = await manager.start("execute", "作業", str(tmp_path))
+        assert response["engine"] == "claude"
+        assert not codex.start_calls
+        excluded = response["excluded_candidates"][0]
+        assert excluded["engine"] == "codex"
+        assert ("利用枠" if reason == "weekly" else reason) in excluded["reason"]

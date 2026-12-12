@@ -389,6 +389,8 @@ class CodexStartMixin:
                         != codex_connection.SUBSCRIPTION_PROVIDER
                     ):
                         raise AppServerError("thread/start did not confirm the subscription provider")
+        except codex_providers.NoAvailableProvider as exc:
+            raise StartCandidateUnavailable(str(exc), scope="launch_engine") from exc
         except TimeoutError as exc:
             diagnostic_method = getattr(client, "initialization_diagnostic", None)
             diagnostic = (

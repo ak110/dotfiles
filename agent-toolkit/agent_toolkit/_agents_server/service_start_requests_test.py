@@ -457,6 +457,7 @@ async def test_abandoned_handoff_settles_from_the_candidate_state(tmp_path, monk
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("agents_server_isolation", "subscription_only_backend")
 async def test_handoff_candidate_carries_the_successor_label_when_recorded(tmp_path):
     """後任の候補を引き継ぎの記録へ書く時点で、前任から引き継ぐlabelが候補に付いている。  pyfltr: allow-comment
 
