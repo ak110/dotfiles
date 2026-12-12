@@ -16,6 +16,14 @@ _SETTING_USES = {
     "orchestrate_model": (_MODEL_CONSUMER, "オーケストレーターとrun-skillに合うモデルを選ぶ"),
     "write_model": (_MODEL_CONSUMER, "執筆に使うモデルを選ぶ"),
     "codex_fast_mode": ("codex_instructionsのservice_tier", "速い応答に追加料金を許す"),
+    **{
+        f"{engine}_{kind}_permitted": (
+            "config_resolution.allocation_kindsと期間配分の利用許可",
+            "製品とアカウントごとに使ってよい支払い区分を決める",
+        )
+        for engine in ("claude", "codex")
+        for kind in ("subscription", "credits")
+    },
     "claude_payg_weekly_budget_usd": (_CONNECTION_CONSUMER, "Claudeの従量課金APIの週次上限予算を決める"),
     "codex_payg_weekly_budget_usd": (_CONNECTION_CONSUMER, "Codexの従量課金APIの週次上限予算を決める"),
     "claude_payg_account": (

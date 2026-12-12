@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import dataclasses
 import json
 import time
 from pathlib import Path
@@ -59,9 +58,9 @@ def test_migrate_only_once_with_temporary_budget_and_revocation(tmp_path: Path, 
     assert row.codex_auto_reset and row.account.subscription and not row.account.credits
     assert row.account.payg and row.account.payg.weekly_budget_usd == 0
     assert "fast" not in row.model_dump_json()
-    revoked = row.model_copy(update={"account": dataclasses.replace(row.account, subscription=False)})
-    assert store.update_permissions(snapshot.revisions.permission, lambda _: (snapshot.cutover, (revoked,)))
-    _write_config(tmp_path, values | {"execute_model": "codex:later/low"})
+    settings = json.loads(values["account_settings"])
+    settings["codex:fixture"]["codex_subscription_permitted"] = "false"
+    _write_config(tmp_path, values | {"execute_model": "codex:later/low", "account_settings": json.dumps(settings)})
     config_usage.update_temporary(None, None, None)
     again = usage_control.synchronize(store)
     assert again.cutover == snapshot.cutover
@@ -149,6 +148,11 @@ def test_withdraw_budget_after_claim(tmp_path: Path):
     assert usage_control.review("claim", None)["claim"] is not None
 
 
+def _permit(tmp_path: Path, values: dict[str, str], **permitted: str) -> None:
+    row = {f"codex_{kind}_permitted": value for kind, value in permitted.items()}
+    _write_config(tmp_path, values | {"account_settings": json.dumps({"codex:fixture": row})})
+
+
 def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, monkeypatch):
     from agent_toolkit._atk import config, config_resolution
 
@@ -159,12 +163,14 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
     }
     _write_config(tmp_path, values)
     usage_settings.record_metadata("codex", {"account": "fixture", "contract": "pro", "reset_available_count": 0})
-    legacy = config_resolution.connection_order("codex", "delegate")
-    assert legacy == ("credits", "subscription")
+    assert config_resolution.connection_order("codex", "delegate") == ("credits", "subscription")
     store = _seed()
     monkeypatch.setattr(model_catalog, "cached", lambda engine: {"fixture": ["high"]} if engine == "codex" else None)
     claim = usage_control.review("claim", None)["claim"]
+    (row,) = store.snapshot().permissions
+    assert row.account.subscription and row.account.credits
     source = tmp_path / "decision.json"
+    candidate = {"stage": "execute", "engine": "codex", "account": "fixture", "model": "fixture", "effort": "high"}
     source.write_text(
         json.dumps(
             {
@@ -172,70 +178,60 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
                 "decision": {
                     "reason": "精度を優先",
                     "next_review_at": time.time() + 300,
-                    "candidates": [
-                        {
-                            "stage": "execute",
-                            "engine": "codex",
-                            "account": "fixture",
-                            "model": "fixture",
-                            "effort": "high",
-                            "payment": "subscription",
-                        }
-                    ],
+                    "candidates": [candidate | {"payment": "subscription"}],
                 },
             }
         )
     )
     usage_control.review("commit", source)
-    assert config_resolution.connection_order("codex", "delegate") == ("credits", "subscription")
     assert config.parse_unresolved_model_candidates("execute") == [("codex", "fixture", "high")]
     assert config.parse_unresolved_model_candidates("review") == config.parse_stage_model_candidates(
         config_resolution.resolve_mutable_setting("review_model")
     )
     assert config.parse_unresolved_model_candidates("codex:explicit/low") == [("codex", "explicit", "low")]
-    snapshot = store.snapshot()
-    (row,) = snapshot.permissions
-    revoked = row.model_copy(update={"account": dataclasses.replace(row.account, subscription=False, credits=False)})
-    assert store.update_permissions(snapshot.revisions.permission, lambda _: (snapshot.cutover, (revoked,)))
+    _permit(tmp_path, values, credits="false")
+    assert config_resolution.connection_order("codex", "delegate") == ("subscription",)
+    assert config.parse_unresolved_model_candidates("execute") == [("codex", "fixture", "high")]
+    _permit(tmp_path, values, subscription="false", credits="false")
     assert config_resolution.connection_order("codex", "delegate") == ()
     assert config.parse_unresolved_model_candidates("execute") == [("codex", "configured", "low")]
     usage_settings.record_metadata("codex", {"account": "other", "contract": "pro", "reset_available_count": 0})
-    assert config_resolution.connection_order("codex", "delegate") == legacy
+    assert config_resolution.connection_order("codex", "delegate") == ("credits", "subscription")
 
 
 def test_unreadable_permissions_close_the_launch(monkeypatch):
     from agent_toolkit._atk import config_resolution
 
-    monkeypatch.setattr(config_resolution, "_allocation_snapshot", lambda: None)
+    def unreadable(_key: str) -> str:
+        raise ValueError("broken")
+
+    monkeypatch.setattr(config_resolution, "resolve_for_current_account", unreadable)
     assert config_resolution.allocation_kinds("codex") == frozenset()
     assert config_resolution.connection_order("codex", "delegate") == ()
-    assert config_resolution.allocated_stage_candidates("execute") is None
 
 
 def test_unconfigured_host_stops_only_after_subscription_is_revoked(tmp_path: Path):
-    from agent_toolkit._atk import codex_connection, config_resolution
+    from agent_toolkit._atk import codex_connection
 
     _write_config(tmp_path, {})
-    store = _seed()
-    snapshot = usage_control.synchronize(store)
+    usage_settings.record_metadata("codex", {"account": "fixture", "contract": "pro", "reset_available_count": 0})
     assert not codex_connection.managed()
-    (row,) = snapshot.permissions
-    revoked = row.model_copy(update={"account": dataclasses.replace(row.account, subscription=False)})
-    assert store.update_permissions(snapshot.revisions.permission, lambda _: (snapshot.cutover, (revoked,)))
+    _permit(tmp_path, {}, subscription="false")
     assert codex_connection.managed()
     assert codex_connection.provider_entries("delegate") == ()
-    assert config_resolution.connection_order("codex", "orchestrate") == ()
 
 
-@pytest.mark.parametrize(("kinds", "launch"), [(None, True), (frozenset({"subscription"}), True), (frozenset(), False)])
-def test_claude_without_connection_settings_follows_subscription_permission(tmp_path: Path, monkeypatch, kinds, launch):
+@pytest.mark.parametrize(("permitted", "launch"), [("true", True), ("false", False)])
+def test_claude_without_connection_settings_follows_subscription_permission(tmp_path: Path, permitted, launch):
     from agent_toolkit._atk import claude_connection, config_resolution
 
-    _write_config(tmp_path, {})
-    monkeypatch.setattr(config_resolution, "allocation_kinds", lambda _engine, _snapshot=None: kinds)
+    usage_settings.record_metadata("claude", {"account": "fixture@example.com", "account_key": "fixture"})
+    account = config_resolution.current_account("claude")
+    assert account
+    _write_config(tmp_path, {"account_settings": json.dumps({account: {"claude_subscription_permitted": permitted}})})
     candidates = claude_connection.candidates("delegate")
     if launch:
         assert candidates.require_first().kind == "inherit"
     else:
-        with pytest.raises(ValueError, match="期間配分の利用許可"):
+        with pytest.raises(ValueError, match="利用を許可していない"):
             candidates.require_first()

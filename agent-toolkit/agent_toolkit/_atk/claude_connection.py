@@ -167,7 +167,7 @@ def candidates(
                 warnings.append(CLI_CREDITS_EXCLUDED)
         elif kind in api_files:
             connections.append(Connection(kind, api_files[kind], isolation))
-    if not connections and config_resolution.allocation_kinds("claude") is not None:
+    if not connections and config_resolution.allocation_kinds("claude") != {"payg", "subscription", "credits"}:
         diagnostics.append(config_resolution.ALLOCATION_DENIAL)
     return Candidates(tuple(connections), (*warnings, *diagnostics), tuple(warnings), role)
 

@@ -331,8 +331,17 @@ async def test_account_settings_are_edited_in_the_account_section_and_saved_to_t
     await expect(group.get_by_role("heading", name="アカウントの設定")).to_be_visible()
     # pyfltr: allow-comment 設定画面と同じく、設定ごとに「設定キーと現在値」の行として畳む。
     await expect(group.locator("details.settings-row > summary .settings-row-label")).to_have_text(
-        ["claude_worker_quota_guard", "claude_worker_quota_margin_percent", "claude_usage_limit_wait"]
+        [
+            "claude_subscription_permitted",
+            "claude_credits_permitted",
+            "claude_worker_quota_guard",
+            "claude_worker_quota_margin_percent",
+            "claude_usage_limit_wait",
+        ]
     )
+    await expect(
+        _account_row(section, "claude_subscription_permitted").locator("summary .settings-current-values")
+    ).to_have_text("true")
     guard = _account_row(section, "claude_worker_quota_guard")
     await expect(guard).not_to_have_attribute("open", "")
     await expect(guard.locator("summary .settings-current-values")).to_have_text("true")

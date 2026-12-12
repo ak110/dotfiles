@@ -75,14 +75,21 @@ def _live(row: allocation.Permission, values: Mapping[str, str]) -> allocation.P
         return row
     wallet = payg_budget.parse_account(values.get(payg_budget.account_setting_key(product), ""))
     budget = payg_budget.parse_budget(values.get(payg_budget.budget_setting_key(product), "0"))
-    reset = False
-    if product == "codex":
-        table = config_settings.parse_account_settings(values.get("account_settings", "{}"), keep_unknown=True)
-        reset = table.get(f"codex:{row.account.account.identity}", {}).get("codex_auto_reset") == "true"
+    table = config_settings.parse_account_settings(values.get("account_settings", "{}"), keep_unknown=True)
+    row_settings = table.get(f"{product}:{row.account.account.identity}", {})
+
+    def permitted(kind: str) -> bool:
+        return row_settings.get(f"{product}_{kind}_permitted", "true") == "true"
+
     return row.model_copy(
         update={
-            "account": dataclasses.replace(row.account, payg=permissions.PaygPermission(wallet, budget)),
-            "codex_auto_reset": reset,
+            "account": dataclasses.replace(
+                row.account,
+                subscription=permitted("subscription"),
+                credits=permitted("credits") and bool(values.get(_CREDITS_KEYS[product])),
+                payg=permissions.PaygPermission(wallet, budget),
+            ),
+            "codex_auto_reset": product == "codex" and row_settings.get("codex_auto_reset") == "true",
         }
     )
 
@@ -100,10 +107,8 @@ def synchronize(store: allocation.Store) -> allocation.Snapshot:
     for product, identity in products.items():
         account = permissions.Account(product, identity)
         if account not in existing:
-            # 移行前に専用の接続を設定していたクレジットだけを許可として引き継ぐ。  pyfltr: allow-comment
-            credits = product != "agy" and bool(values.get(_CREDITS_KEYS[product]))
             existing[account] = allocation.Permission(
-                account=permissions.Permissions(account, subscription=True, credits=credits),
+                account=permissions.Permissions(account, subscription=True, credits=False),
                 connection_refs=("subscription",),
             )
     rows = tuple(_live(row, values) for row in existing.values())

@@ -134,40 +134,28 @@ def _allocation_snapshot() -> usage_allocation.Snapshot | None:
         return None
 
 
-def allocation_kinds(engine: str, snapshot: usage_allocation.Snapshot | None = None) -> frozenset[str] | None:
-    """期間配分の利用許可で、現在のアカウントに許した接続の種類を返す。  pyfltr: allow-comment
+def allocation_kinds(engine: str) -> frozenset[str]:
+    """利用者がこのアカウントに許した接続の種類を返す。読めなければ空集合にして閉じる。  pyfltr: allow-comment
 
-    許可の行がない製品とアカウントは`None`（従来の接続設定だけで判定）とし、許可を読めなければ空集合にして閉じる。
+    従量課金は週予算（`connection_order`の判定）で決めるため、ここでは常に含める。
     """
-    if snapshot is None:
-        snapshot = _allocation_snapshot()
-        if snapshot is None:
-            return frozenset()
-    account = current_account(engine)
-    identity = account.partition(":")[2] if account else None
-    row = next(
-        (
-            row
-            for row in snapshot.permissions
-            if row.account.account.product == engine and identity and row.account.account.identity == identity
-        ),
-        None,
-    )
-    if row is None:
-        return None
-    payg = row.account.payg
-    return frozenset(
-        kind
-        for kind, allowed in (
-            ("subscription", row.account.subscription is True),
-            ("credits", row.account.credits is True),
-            ("payg", payg is not None and payg.weekly_budget_usd != 0),
+    try:
+        return frozenset(
+            {"payg"}
+            | {
+                kind
+                for kind in ("subscription", "credits")
+                if resolve_for_current_account(f"{engine}_{kind}_permitted") == "true"
+            }
         )
-        if allowed
-    )
+    except OSError, ValueError:
+        return frozenset()
 
 
-ALLOCATION_DENIAL = "期間配分の利用許可にない支払い区分は使わない（`atk config usage --allocation snapshot`で許可を確認する）"
+ALLOCATION_DENIAL = (
+    "利用を許可していない支払い区分は使わない"
+    "（`atk config get <engine>_subscription_permitted --account current`などで許可を確認する）"
+)
 
 
 def connections_managed(engine: str) -> bool:
@@ -177,8 +165,7 @@ def connections_managed(engine: str) -> bool:
     """
     if connections_configured(engine):
         return True
-    kinds = allocation_kinds(engine)
-    return kinds is not None and "subscription" not in kinds
+    return "subscription" not in allocation_kinds(engine)
 
 
 def allocated_stage_candidates(stage: str) -> str | None:
@@ -191,8 +178,7 @@ def allocated_stage_candidates(stage: str) -> str | None:
     for candidate in saved.decision.candidates:
         if candidate.stage != stage:
             continue
-        kinds = allocation_kinds(candidate.engine, snapshot)
-        if kinds is not None and candidate.payment.value not in kinds:
+        if candidate.engine != "agy" and candidate.payment.value not in allocation_kinds(candidate.engine):
             continue
         candidates.append(f"{candidate.engine}:{candidate.model}" + (f"/{candidate.effort}" if candidate.effort else ""))
     return ",".join(candidates) or None
@@ -209,7 +195,7 @@ def connection_order(
         raise KeyError(engine)
     order = _configured_connection_order(engine, role, orchestrator_prefer_payg=orchestrator_prefer_payg, payg_mode=payg_mode)
     kinds = allocation_kinds(engine)
-    return order if kinds is None else tuple(kind for kind in order if kind in kinds)
+    return tuple(kind for kind in order if kind in kinds)
 
 
 def _configured_connection_order(

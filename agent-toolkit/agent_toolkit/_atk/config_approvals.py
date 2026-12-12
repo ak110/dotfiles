@@ -45,6 +45,10 @@ PROTECTED_POLICY_KEYS = frozenset(
         "codex_worker_quota_guard",
         "codex_worker_quota_margin_percent",
         "account_settings",
+        "claude_subscription_permitted",
+        "claude_credits_permitted",
+        "codex_subscription_permitted",
+        "codex_credits_permitted",
     }
 )
 

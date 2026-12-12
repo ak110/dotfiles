@@ -254,3 +254,13 @@ def test_fixed_form_opens_with_a_question(arguments: tuple[str, ...], capsys: py
     uwi_body.warn_question_quality("x.md", parsed[1], "choice")
 
     assert "問い（疑問文）が無い" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("key", ["codex_subscription_permitted", "claude_credits_permitted"])
+def test_usage_permission_needs_approval(
+    notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], key: str
+) -> None:
+    del notes
+    monkeypatch.setenv(delegated_session.DELEGATED_SESSION_ENV, "1")
+    command = _command("set", key, "true", "--account", "current")
+    assert _decide(capsys, command).get("permissionDecision") == "deny"
