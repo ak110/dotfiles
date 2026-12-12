@@ -1,14 +1,15 @@
 import pathlib
 import shlex
 import subprocess
+from typing import Any
 
 import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.wi import add as wi_add
+from agent_toolkit._atk.wi import attachments
 from agent_toolkit._atk.wi import frontmatter as frontmatter_parser
-from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi.layout import entry_state_of
 from agent_toolkit._atk.wi.mutations import content as mutation_content
 from agent_toolkit._atk.wi.mutations import transitions as mutation_transitions
@@ -387,34 +388,14 @@ class TestAppendEdit:
         competing_content = path.read_bytes() + "競合側の変更".encode()
         original_append = mutation_content.append_entry_content
 
-        def conflict(
-            private_notes: pathlib.Path,
-            *,
-            state: str,
-            filename: str,
-            content: bytes,
-            target_repo: str | None = None,
-            storage: _wi_sync.Storage = _wi_sync.DEFAULT_STORAGE,
-            expected_content: bytes | None = None,
-            finalized_content: dict[str, str] | None = None,
-            dry_run: bool = False,
-        ) -> bool:
+        def conflict(*args: Any, **kwargs: Any) -> bool:
             path.write_bytes(competing_content)
-            return original_append(
-                private_notes,
-                state=state,
-                filename=filename,
-                content=content,
-                target_repo=target_repo,
-                storage=storage,
-                expected_content=expected_content,
-                finalized_content=finalized_content,
-                dry_run=dry_run,
-            )
+            return original_append(*args, **kwargs)
 
         monkeypatch.setattr(mutation_content, "append_entry_content", conflict)
         monkeypatch.setattr(subprocess, "run", _make_subprocess_fake([]))
-        body_file = _write_body_file(tmp_path, "追記本文")
+        message = "追記本文" if is_uwi else "追記本文\n\n## 追記: 試行\n失敗\n"
+        body_file = _write_body_file(tmp_path, message)
 
         with pytest.raises(SystemExit) as exc_info:
             atk.main(["wi", "edit", "--append", path.name, "--body-file", str(body_file)], home=tmp_path)
@@ -424,6 +405,7 @@ class TestAppendEdit:
         assert path.name in captured.err
         assert "反映していない" in captured.err
         assert path.read_bytes() == competing_content
+        assert not attachments.paths(notes, path.name)
 
 
 def test_cli_edit_reports_body_mismatch_when_saved_body_is_altered(
