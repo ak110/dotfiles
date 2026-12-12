@@ -9,6 +9,8 @@
 
 接続の使用順は役割ごとに固定されている（委譲先と`orchestrate_model`はサブスクリプション等を先に試し、起動できないときだけ予算内の従量課金APIを使う）。
 従量課金APIは製品ごとの週次上限が`0`（既定）の間は使わない。
+process-loopはオーケストレーターの自動選択でCodexを最後に試す。
+例えば、`orchestrate_model`がClaude→Codex→agyなら、Claude→agy→Codexの順になる。
 
 ### サブスクリプションだけを使う環境
 

@@ -291,7 +291,7 @@ def test_target_advance_before_short_update_keeps_target(
         capsys, *_integration_args(record, repo, manifest, record["reviewed_head"]), "--run-verification"
     )
     assert code == 1 and result["phase"] == "verified", stderr
-    assert "統合先が準備の時点から進んだ" in stderr
+    assert stderr.startswith("警告: 統合先が準備の時点から進んだ") and "\n次の操作: " in stderr
     assert result["target_advanced"] == {"expected": record["initial_head"], "actual": advanced[0]}
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == advanced[0]
     stored = json.loads(pathlib.Path(record["record_path"]).read_text(encoding="utf-8"))

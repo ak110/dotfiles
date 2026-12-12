@@ -3,6 +3,7 @@ import contextlib
 import json
 import os
 import pathlib
+import time
 import types
 from collections.abc import AsyncGenerator
 from types import SimpleNamespace
@@ -21,7 +22,7 @@ from agent_toolkit._agents_server import (
 )
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server.state import ResumePrompt
-from agent_toolkit._atk import config, config_env, config_resolution
+from agent_toolkit._atk import config, config_env, config_resolution, usage_refresh
 from agent_toolkit._common import session_registry
 from agent_toolkit._testing.agents_server_support import (
     AssistantMessage,
@@ -273,7 +274,27 @@ async def test_usage_limit_api_migration_and_cold_resume(
         pytest.fail("会話が終了しない")
 
     async with open_manager() as manager:
-        started = await manager.start("claude:sonnet/high", "作業する", str(tmp_path), launch_kind=launch_kind)
+        model_type = "claude:sonnet/high"
+        if launch_kind == "delegate":
+            model_type = "execute"
+            monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "claude:sonnet/high,codex:gpt-6-sol/medium")
+            monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_PROVIDER", "payg")
+            monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_PAYG_WEEKLY_BUDGET_USD", "0")
+            monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_AUTO_RESET", "true")
+            usage_refresh.record_codex(
+                {
+                    "rateLimits": {
+                        "limitId": "codex",
+                        "planType": "promax",
+                        "secondary": {"usedPercent": 100.0, "windowDurationMins": 10080, "resetsAt": int(time.time()) + 86400},
+                    },
+                    "rateLimitResetCredits": {"availableCount": 0, "credits": []},
+                },
+                account="limit-test",
+                contract="promax",
+                observed_at=time.time(),
+            )
+        started = await manager.start(model_type, "作業する", str(tmp_path), launch_kind=launch_kind)
         result = await terminal(manager, "api-session")
         assert started["session_id"] == "api-session"
         assert result["status"] == "completed"

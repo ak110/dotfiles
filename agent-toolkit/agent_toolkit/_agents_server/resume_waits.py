@@ -362,6 +362,16 @@ def begin_usage_limit_wait(session: SessionState, result: dict[str, Any], *, rep
     session.claude_connection_failure_details[current] = _connection_detail(reason, limit, original_error)
     if wait_for_subscription:
         following = ()
+    elif (
+        role == "delegate"
+        and current == "credits"
+        and following
+        and following[0].kind == "subscription"
+        and configured_model.claude_quota_block() is not None
+    ):
+        following = following[1:]
+        if following and following[0].kind == "payg" and configured_model.has_other_pass1_candidate(session):
+            following = ()
     if (
         role == "delegate"
         and following

@@ -166,7 +166,7 @@ def register_session_tools(
             list[str] | None,
             Field(
                 description=(
-                    "mode=delegateの新規起動で試さないengine。process-loopのスーパーバイザーが、"
+                    "mode=delegateかmode=taskの新規起動で試さないengine。process-loopのスーパーバイザーが、"
                     "利用上限・残高不足で拒否されたengineを後任の起動から外すために設定する。エージェントは指定しない。"
                 )
             ),
@@ -175,8 +175,10 @@ def register_session_tools(
             list[str] | None,
             Field(
                 description=(
-                    "mode=delegateの新規起動で、他の候補が尽きた後に従量課金の接続だけを試すengine。"
-                    "process-loopのスーパーバイザーが、サブスクリプションの利用上限で拒否され、従量課金の予算が残るengineに設定する。"
+                    "mode=delegateかmode=taskの新規起動で、他の候補が尽きた後に従量課金の接続だけを試すengine。"
+                    "process-loopのスーパーバイザーが、サブスクリプションの利用上限で拒否され、従量課金の予算が残るengineに"
+                    "オーケストレーターと監査役の起動で設定する。"
+                    "process-loopの「制約」に従ってオーケストレーターが誤動作を迂回する場合を除き、"
                     "エージェントは指定しない。"
                 )
             ),
@@ -199,9 +201,11 @@ def register_session_tools(
         model_type = model_type or None
 
         async def prepare(scopes: contextlib.ExitStack) -> Callable[[], Awaitable[dict[str, Any]]]:
-            if (excluded_engines or payg_only_engines) and (handoff_from is not None or (mode or "delegate") != "delegate"):
+            if (excluded_engines or payg_only_engines) and (
+                handoff_from is not None or (mode or "delegate") not in {"delegate", "task"}
+            ):
                 raise ActionableError(
-                    "excluded_enginesとpayg_only_enginesはmode=delegateの新規起動だけで指定できます",
+                    "excluded_enginesとpayg_only_enginesはmode=delegateかmode=taskの新規起動だけで指定できます",
                     next_action="引き継ぎと他のmodeではexcluded_enginesとpayg_only_enginesを省く",
                 )
             if handoff_retry_failed is not None and (handoff_from is None or HANDOFF_RESERVE.get() is None):
@@ -334,6 +338,9 @@ def register_session_tools(
                     or launch_requests.task_document_label(subagent_md_path, params),
                     startup_document=document,
                     explicit_role_model=model_type is not None,
+                    excluded_candidates=await run_file_operation(
+                        _excluded_engine_candidates, resolved_type, excluded_engines or ()
+                    ),
                     startup_inputs={**params, **({"引き継ぎ記録先": f"{handoff_path}（新規）"} if handoff_path else {})},
                 )
                 ci_fix = document.name == "exec.subagent.md" and params.get("担当種別") == "CI修正担当"

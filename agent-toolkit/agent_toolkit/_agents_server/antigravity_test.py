@@ -4,13 +4,22 @@ import os
 import pathlib
 import stat
 import sys
+import typing
 from textwrap import indent
 from typing import Any
 
 import pytest
 from mcp.types import CallToolRequestParams
 
-from agent_toolkit._agents_server import antigravity, launch_prompts, mcp_tools, service_context, session_errors, shared_roots
+from agent_toolkit._agents_server import (
+    antigravity,
+    antigravity_acp,
+    launch_prompts,
+    mcp_tools,
+    service_context,
+    session_errors,
+    shared_roots,
+)
 from agent_toolkit._agents_server import manager as server_manager
 from agent_toolkit._agents_server import state as shared_state
 from agent_toolkit._common import mcp_environment, runtime_environment, session_registry, state_paths
@@ -127,6 +136,86 @@ async def test_explore_reaches_cli_on_start_and_resume(tmp_path: pathlib.Path, m
                 await asyncio.sleep(0.01)
         assert resumed.session_id == session.session_id
         assert resumed.agent_message.endswith("同じ調査を継続\n状態: completed")
+
+
+class _FakeAcpProcess:
+    def __init__(self, current_mode: str, mode_error: dict[str, Any] | None, rejected_config: str = "mode") -> None:
+        self.stdout = asyncio.StreamReader()
+        self.stdin = self
+        self.requests: list[tuple[str, dict[str, Any]]] = []
+        self._current_mode = current_mode
+        self._mode_error = mode_error
+        self._rejected_config = rejected_config
+
+    def write(self, data: bytes) -> None:
+        message = json.loads(data)
+        method, params = message["method"], message.get("params", {})
+        self.requests.append((method, params))
+        response: dict[str, Any] = {"jsonrpc": "2.0", "id": message["id"], "result": {}}
+        if method == "initialize":
+            response["result"] = {"protocolVersion": 1}
+        elif method in {"session/new", "session/load"}:
+            options = [{"id": "mode", "currentValue": self._current_mode}]
+            response["result"] = {"sessionId": params.get("sessionId", "conv-1"), "configOptions": options}
+        elif (
+            method == "session/set_config_option"
+            and params["configId"] == self._rejected_config
+            and self._mode_error is not None
+        ):
+            response = {"jsonrpc": "2.0", "id": message["id"], "error": self._mode_error}
+        self.stdout.feed_data((json.dumps(response) + "\n").encode())
+
+    async def drain(self) -> None:
+        pass
+
+    def close(self) -> None:
+        self.stdout.feed_eof()
+
+
+_AUTO_MODE_REJECTION = {"code": -32602, "message": "Auto mode is not available"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("existing", [None, "conv-1"], ids=["new", "resume"])
+@pytest.mark.parametrize(
+    ("current_mode", "mode_error", "expected"),
+    [
+        ("auto", None, None),
+        ("default", None, None),
+        ("default", _AUTO_MODE_REJECTION, antigravity_acp.AutoModeRejected),
+        ("default", {"code": -32603, "message": "Internal error"}, antigravity_acp.AcpRequestError),
+    ],
+    ids=["already-auto", "accepted", "auto-mode-rejected", "other-error"],
+)
+async def test_open_classifies_auto_mode_rejection(
+    existing: str | None, current_mode: str, mode_error: dict[str, Any] | None, expected: type[Exception] | None
+) -> None:
+    process = _FakeAcpProcess(current_mode, mode_error)
+    acp = antigravity_acp.AcpSession(typing.cast(asyncio.subprocess.Process, process))
+    if expected is None:
+        assert await acp.open(".", existing, "規範", None, None) == "conv-1"
+    else:
+        with pytest.raises(expected) as raised:
+            await acp.open(".", existing, "規範", None, None)
+        assert isinstance(raised.value, session_errors.DelegateBackendError)
+        assert ("Auto mode is not available" in str(raised.value)) == (mode_error is _AUTO_MODE_REJECTION)
+        is_rejection = isinstance(raised.value, antigravity_acp.AutoModeRejected)
+        assert is_rejection == (expected is antigravity_acp.AutoModeRejected)
+        if is_rejection:
+            assert isinstance(raised.value, ActionableError)
+            assert "同じ入力で起動し直さない" in raised.value.next_action
+            assert "下書き" in raised.value.next_action
+    mode_requests = [params for method, params in process.requests if method == "session/set_config_option"]
+    assert mode_requests == ([] if current_mode == "auto" else [{"sessionId": "conv-1", "configId": "mode", "value": "auto"}])
+
+
+@pytest.mark.asyncio
+async def test_open_leaves_model_rejection_unclassified() -> None:
+    process = _FakeAcpProcess("default", _AUTO_MODE_REJECTION, rejected_config="model")
+    with pytest.raises(antigravity_acp.AcpRequestError) as raised:
+        acp = antigravity_acp.AcpSession(typing.cast(asyncio.subprocess.Process, process))
+        await acp.open(".", None, "規範", "gemini-x", None)
+    assert not isinstance(raised.value, antigravity_acp.AutoModeRejected)
 
 
 @pytest.mark.parametrize(
