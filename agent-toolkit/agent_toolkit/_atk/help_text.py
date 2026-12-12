@@ -98,8 +98,8 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk ops": {
         "summary": "サービスのログを前回の点検位置から調べる",
-        "description": "サービスのログを点検する。\n\n目的: 稼働中の異常を早期に見つける。\n利用場面: 巡回または手動での点検。\n対象と出力: 自ホストとops_sourcesのログを初回は24時間分、次からは増分だけ読み、異常候補をJSONで返す。読取失敗は終了1で、失敗元は前の位置から再試行する。\n前提: ops_sourcesには読み取り専用のコマンドだけを登録する。\n復元・後始末: 状態ディレクトリのoperations.jsonに位置を記録する。WIは変更しない。",
-        "epilog": "実行例:\n\n  atk ops check",
+        "description": "サービスのログを点検する。\n\n目的: 稼働中の異常を早期に見つける。\n利用場面: 巡回または手動での点検。\n対象と出力: 自ホストとops_sourcesのログを初回は24時間分、次からは増分だけ読み、異常候補をJSONで返す。statusがokなら読取成功で、異常の有無はcandidatesで分かる。読取失敗は終了1で、失敗元は前の位置から再試行する。\n前提: ops_sourcesには読み取り専用のコマンドだけを登録する。\n復元・後始末: 状態ディレクトリのoperations.jsonに位置を記録する。WIは変更しない。",
+        "epilog": "実行例:\n\n  atk ops check\n  atk serve logs --since today --priority err\n  atk wi process-loop logs --since today --priority err",
     },
     "atk info": {
         "summary": "実行環境とpluginの位置・バージョンを表示する",
