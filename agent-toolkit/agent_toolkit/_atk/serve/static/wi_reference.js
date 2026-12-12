@@ -167,7 +167,8 @@ async function openReferencedWi(filename, origin) {
   open.type = 'button';
   open.textContent = 'このWIを開く';
   open.className = 'button-primary';
-  open.hidden = true;
+  // pyfltr: allow-comment 読み込みを終えるまで押せなくし、場所だけを残して読み込みの前後で本文の高さを変えない。
+  open.inert = true;
   const footer = document.createElement('footer');
   footer.className = 'dialog-footer form-actions';
   footer.append(open);
@@ -228,7 +229,7 @@ async function openReferencedWi(filename, origin) {
       parts.set('detail-state', titleState);
       renderDetailView(entry, id => parts.get(id));
       body.replaceChildren(view);
-      open.hidden = false;
+      open.inert = false;
       open.addEventListener('click', () => {
         if (document.body.dataset.screen === 'wi') openMainDetail(entry);
         else location.assign(entryPageUrl({filename}));

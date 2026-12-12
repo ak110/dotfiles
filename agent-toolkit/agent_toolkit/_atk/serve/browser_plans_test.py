@@ -25,12 +25,14 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
     _BrowserOperations,
+    _CountedRoute,
     _hold_event_subscription,
     _hold_route,
     _isolate_screen_server,
     _observe_screen_requests,
     _serve,
     _shift_click_default_prevented,
+    _wait_read_retry,
 )
 from agent_toolkit._testing.serve_browser_wi_support import _entry_path
 
@@ -479,8 +481,9 @@ async def test_plan_failures_keep_selected_source_and_browser_owner(screen_harne
     harness = screen_harness
     page = harness.page
     await page.route("https://cdn.jsdelivr.net/**", lambda route: route.abort())
+    failing = _CountedRoute(lambda route: route.fulfill(status=503, body="同じ取得失敗"))
     if failure == "body":
-        await page.route("**/api/plans/file?*", lambda route: route.fulfill(status=503, body="同じ取得失敗"))
+        await page.route("**/api/plans/file?*", failing)
     elif failure == "clipboard":
         # コピーの失敗だけを確かめるため、共有の入力にある図を除き、外部CDNの読込を待たずに描画を終える。
         harness.plan_path.write_text("# 初回\n\nコピーの失敗の検証\n", encoding="utf-8")
@@ -496,6 +499,7 @@ async def test_plan_failures_keep_selected_source_and_browser_owner(screen_harne
         await playwright.async_api.expect(page.locator("#preview")).to_have_attribute("aria-busy", "false")
         await page.locator("#copy-btn").click()
     if failure == "body":
+        await _wait_read_retry(lambda: failing.count)
         notice = page.locator("#update-status")
         await playwright.async_api.expect(notice).to_contain_text("処理対象WI一覧の本文を取得できません。")
         await playwright.async_api.expect(notice.get_by_role("button")).to_have_count(1)
@@ -517,8 +521,11 @@ async def test_plan_failures_keep_selected_source_and_browser_owner(screen_harne
 async def test_late_subscription_resync_does_not_delay_body_failure(screen_harness: _ScreenHarness) -> None:
     page = screen_harness.page
     requested = asyncio.Event()
+    attempts = 0
 
     async def fail_body(route: playwright.async_api.Route) -> None:
+        nonlocal attempts
+        attempts += 1
         requested.set()
         await route.fulfill(status=503, body="同じ取得失敗")
 
@@ -528,6 +535,7 @@ async def test_late_subscription_resync_does_not_delay_body_failure(screen_harne
     await page.goto(screen_harness.base_url + "/plans")
     await asyncio.wait_for(requested.wait(), timeout=10)
     release.set()
+    await _wait_read_retry(lambda: attempts)
     notice = page.locator("#update-status")
     await playwright.async_api.expect(notice).to_contain_text("処理対象WI一覧の本文を取得できません。")
 
@@ -546,10 +554,12 @@ async def test_plan_collection_failures_show_operation(screen_harness: _ScreenHa
     harness = screen_harness
     page = harness.page
     route = "**/api/plans/files" if failure == "list" else "**/api/plans/search?*"
-    await page.route(route, lambda request: request.fulfill(status=503, body="取得失敗"))
+    failing = _CountedRoute(lambda request: request.fulfill(status=503, body="取得失敗"))
+    await page.route(route, failing)
     await page.goto(harness.base_url + "/plans")
     if failure == "search":
         await page.locator("#plans-filter").fill("本文条件")
+    await _wait_read_retry(lambda: failing.count)
     alert = page.locator("#update-status")
     if failure == "list":
         await playwright.async_api.expect(alert).to_contain_text("処理対象WI一覧を取得できません。")
@@ -746,6 +756,7 @@ async def test_search_recovers_after_notifying_without_another_input(screen_harn
     await page.goto(screen_harness.base_url + "/plans")
     await page.locator("#plans-filter").fill("本文-初回")
     notice = page.locator("#update-status")
+    await _wait_read_retry(lambda: attempts)
     await playwright.async_api.expect(notice).to_be_visible()
     assert attempts == 2
     await playwright.async_api.expect(page.locator("#files .file").first).to_be_visible()
@@ -845,6 +856,7 @@ async def test_search_retry_stops_when_query_changes(screen_harness: _ScreenHarn
         if during_first:
             await asyncio.wait_for(started.wait(), 5)
         else:
+            await _wait_read_retry(lambda: old_attempts)
             await playwright.async_api.expect(notice).to_be_visible()
         await query.fill("new-query")
         await playwright.async_api.expect(page.locator("#plans-empty")).to_be_visible()
@@ -931,6 +943,7 @@ async def test_preview_retry_stops_when_another_plan_is_selected(screen_harness:
     try:
         await page.goto(screen_harness.base_url + "/plans?host=browser-test&path=plan.md")
         notice = page.locator("#update-status")
+        await _wait_read_retry(lambda: old_calls)
         await playwright.async_api.expect(notice.filter(has_text="処理対象WI一覧の本文を取得できません。")).to_be_visible()
         assert old_calls == 2
         await page.locator("#files .file").filter(has_text="second.md").click()

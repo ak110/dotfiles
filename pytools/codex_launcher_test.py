@@ -393,7 +393,8 @@ async def test_daemon_start_drops_the_launching_conversation_marks(peer: _Peer) 
     )
     code, stdout, stderr = await marked.run(["--config", 'model_reasoning_effort="medium"', "owned work"], mode="completed")
     assert code == 0, (stdout, stderr)
-    names = set(json.loads((peer.root / "control-start-environment.json").read_text(encoding="utf-8")))
+    (environment_file,) = peer.root.glob("control-start-environment*.json")
+    names = set(json.loads(environment_file.read_text(encoding="utf-8")))
     assert {"CODEX_PEER_KEPT", "CODEX_HOME", "PATH"} <= names
     assert not names & {
         "AGENT_TOOLKIT_DELEGATED_SESSION",
@@ -425,6 +426,7 @@ async def test_parallel_public_launchers_keep_distinct_threads(peer: _Peer) -> N
         )
     )
     assert all(code == 0 for code, _stdout, _stderr in results), results
+    assert len(list(peer.root.glob("control-start-environment*.json"))) == 2
     outputs = [json.loads(stdout) for _code, stdout, _stderr in results]
     assert len({value["id"] for value in outputs}) == 2
     assert [value["effort"] for value in outputs] == ["medium", "xhigh"]

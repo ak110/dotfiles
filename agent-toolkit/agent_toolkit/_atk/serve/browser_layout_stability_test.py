@@ -7,7 +7,9 @@
 
 import asyncio
 import contextlib
+import json
 import re
+import typing
 
 import playwright.async_api
 import pytest
@@ -26,6 +28,8 @@ from agent_toolkit._testing.serve_browser_layout_support import (
 from agent_toolkit._testing.serve_browser_sessions_support import _show_all_events
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
+    _CountedRoute,
+    _wait_read_retry,
 )
 
 pytestmark = [pytest.mark.browser]
@@ -159,9 +163,48 @@ async def test_process_loop_overlays_do_not_push_the_status(screen_harness: _Scr
         assert_unmoved(before, await element_boxes(fixed), context=f"process-loopの{toggle}を開く（幅{width}）")
 
 
+@contextlib.asynccontextmanager
+async def _held(
+    page: playwright.async_api.Page, pattern: str, *, method: str = "GET", fail: bool = False
+) -> typing.AsyncGenerator[asyncio.Event]:
+    """一致する要求の応答を止め、抜ける時に止めを解く。`fail`なら止めを解いた要求を失敗の応答で返す。  pyfltr: allow-comment
+
+    返す`Event`は、止めた要求が届いた時点で設定済みになる。
+    """
+    held = asyncio.Event()
+    release = asyncio.Event()
+    answered = asyncio.Event()
+
+    async def hold(route: playwright.async_api.Route) -> None:
+        if route.request.method != method:
+            await route.fallback()
+            return
+        held.set()
+        await release.wait()
+        # pyfltr: allow-comment 画面の切り替えで取り消された要求は、止めを解いた時点で既に処理済みになっている。
+        with contextlib.suppress(playwright.async_api.Error):
+            if fail:
+                # pyfltr: allow-comment 5xxは画面が送り直すため、送り直さない失敗の応答で返す。
+                await route.fulfill(status=400, json={"error": "試験で返した失敗"})
+            else:
+                await route.continue_()
+        answered.set()
+
+    await page.route(pattern, hold)
+    try:
+        yield held
+    finally:
+        release.set()
+    # pyfltr: allow-comment 止めた要求へ応答する前に外すと、要求が止めずにサーバーへ届くため、応答を待ってから外す。
+    if held.is_set():
+        await asyncio.wait_for(answered.wait(), timeout=5)
+    await page.unroute(pattern, hold)
+
+
 @pytest.mark.parametrize("width", _WIDTHS)
 @pytest.mark.asyncio(loop_scope="session")
 async def test_usage_refresh_keeps_toolbar_in_place(screen_harness: _ScreenHarness, width: int) -> None:
+    """再取得の処理中と完了後に、ボタンの寸法と隣の要素の位置が変わらず、操作位置がボタンに残る。  pyfltr: allow-comment"""
     page = screen_harness.page
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/usage")
@@ -169,9 +212,144 @@ async def test_usage_refresh_keeps_toolbar_in_place(screen_harness: _ScreenHarne
     await playwright.async_api.expect(refresh).to_be_enabled()
     fixed = page.locator("#usage-refresh, .usage-official-links, #usage-payg-heading")
     before = await element_boxes(fixed)
-    await refresh.click()
-    await playwright.async_api.expect(refresh).not_to_have_attribute("aria-busy", "true")
-    assert_unmoved(before, await element_boxes(fixed), context=f"利用枠の再取得（幅{width}）")
+    async with _held(page, "**/api/usage/refresh", method="POST") as held:
+        await refresh.click()
+        await asyncio.wait_for(held.wait(), timeout=5)
+        await playwright.async_api.expect(refresh).to_have_attribute("aria-busy", "true")
+        await playwright.async_api.expect(refresh).to_be_focused()
+        assert await refresh.evaluate("node => getComputedStyle(node, '::before').content !== 'none'")
+        assert_unmoved(before, await element_boxes(fixed), context=f"利用枠の再取得中（幅{width}）")
+    await playwright.async_api.expect(refresh).to_have_attribute("aria-busy", "false")
+    await playwright.async_api.expect(refresh).to_be_focused()
+    assert_unmoved(before, await element_boxes(fixed), context=f"利用枠の再取得の完了後（幅{width}）")
+
+
+# pyfltr: allow-comment 表示中のボタンの矩形を、ボタンの並ぶダイアログの下端の行の左上からの位置で返す。
+_ROW_BOXES_SCRIPT = """buttons => buttons.filter(button => button.getClientRects().length).map(button => {
+  const row = button.closest("footer").getBoundingClientRect();
+  const rect = button.getBoundingClientRect();
+  return [button.id, {left: rect.left - row.left, top: rect.top - row.top, width: rect.width, height: rect.height}];
+})"""
+
+
+async def _boxes_in_row(buttons: playwright.async_api.Locator) -> dict[str, dict[str, typing.Any]]:
+    return dict(await buttons.evaluate_all(_ROW_BOXES_SCRIPT))
+
+
+@pytest.mark.parametrize("width", _WIDTHS)
+@pytest.mark.cpu_limit(1.5, reason="WIの追加と詳細の操作を処理中で止め、処理中と完了後のボタンの寸法を実ブラウザーで比べる")
+@pytest.mark.asyncio(loop_scope="session")
+async def test_wi_pending_buttons_keep_their_size(screen_harness: _ScreenHarness, width: int) -> None:
+    """文字だけのボタンも、処理中と完了後に寸法を変えず、隣のボタンを動かさない。  pyfltr: allow-comment
+
+    完了後も同じダイアログで測るため、止めを解いた要求は失敗で返す。
+    失敗の表示でダイアログの高さが変わるため、ボタンはボタンの並ぶ行の左上からの位置で比べる。
+    """
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/")
+    await page.locator("#entry-list .entry-select").first.wait_for(state="visible")
+    await page.locator("#create-button").click()
+    await page.locator("#create-content").fill("# 処理中のボタンの寸法を測る")
+    submit = page.locator("#create-submit-button")
+    buttons = page.locator("#create-form .dialog-footer button")
+    before = await _boxes_in_row(buttons)
+    async with _held(page, "**/api/entries", method="POST", fail=True) as held:
+        await submit.click()
+        await asyncio.wait_for(held.wait(), timeout=5)
+        await playwright.async_api.expect(submit).to_have_attribute("aria-busy", "true")
+        assert_unmoved(before, await _boxes_in_row(buttons), context=f"WIの追加の処理中（幅{width}）")
+    await playwright.async_api.expect(submit).to_have_attribute("aria-busy", "false")
+    assert_unmoved(before, await _boxes_in_row(buttons), context=f"WIの追加の完了後（幅{width}）")
+    await page.locator("#create-cancel-button").click()
+
+    await page.locator('#entry-list .entry-select[data-key="awi.md"]').click()
+    detail = page.locator("#detail-dialog")
+    adopt = detail.locator("#adopt-button")
+    await playwright.async_api.expect(adopt).to_be_visible()
+    buttons = detail.locator(".detail-footer button")
+    before = await _boxes_in_row(buttons)
+    async with _held(page, "**/api/entries/hold", method="POST", fail=True) as held:
+        # pyfltr: allow-comment 保留は狭い幅では折り畳んだ操作の中にあるため、表示の有無によらず押す。
+        await detail.locator("#hold-button").evaluate("button => button.click()")
+        await asyncio.wait_for(held.wait(), timeout=5)
+        await playwright.async_api.expect(detail.locator("#hold-button")).to_have_attribute("aria-busy", "true")
+        assert_unmoved(before, await _boxes_in_row(buttons), context=f"WIの保留の処理中（幅{width}）")
+    await playwright.async_api.expect(detail.locator("#hold-button")).to_have_attribute("aria-busy", "false")
+    assert_unmoved(before, await _boxes_in_row(buttons), context=f"WIの保留の完了後（幅{width}）")
+    await page.keyboard.press("Escape")
+
+
+@pytest.mark.parametrize("width", _WIDTHS)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_session_detail_loading_keeps_the_reading_start(screen_harness: _ScreenHarness, width: int) -> None:
+    """記録の読み込み中と読み込み後で、題名・記録の情報・読む操作の行・本文の始まりが動かない。  pyfltr: allow-comment"""
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    await page.goto(screen_harness.base_url + "/sessions")
+    await page.locator('#sessions .session-item[data-engine="claude"]').click()
+    facts = page.locator("#session-record-facts")
+    await playwright.async_api.expect(facts).to_contain_text("入力 12")
+    if width == 390:
+        await page.locator("#sessions-menu-btn").click()
+    fixed = page.locator("#detail-title, #session-record-meta, #session-reading, #detail")
+    pattern = "**/api/sessions/detail?*"
+    failing = _CountedRoute(lambda route: route.fulfill(status=503, json={"error": "一時失敗"}))
+    await page.route(pattern, failing)
+    await page.locator('#sessions .session-item[data-engine="codex"]').click()
+    await _wait_read_retry(lambda: failing.count, count=1)
+    await playwright.async_api.expect(page.locator("#detail .inline-loading")).to_be_visible()
+    await playwright.async_api.expect(page.locator("#session-search")).not_to_be_focused()
+    assert not await facts.text_content()
+    loading = await element_boxes(fixed, key_attribute="id")
+    await _wait_read_retry(lambda: failing.count)
+    alert = page.locator("#update-status")
+    await playwright.async_api.expect(alert).to_contain_text("セッションの詳細を取得できません。")
+    assert not await facts.text_content()
+    await page.unroute(pattern, failing)
+    async with _held(page, pattern) as held:
+        await alert.get_by_role("button", name="再取得").click()
+        await asyncio.wait_for(held.wait(), timeout=5)
+        assert not await facts.text_content()
+    await playwright.async_api.expect(page.locator("#detail .event").first).to_be_visible()
+    await playwright.async_api.expect(facts).not_to_contain_text("入力 12")
+    await playwright.async_api.expect(page.locator("#detail .inline-loading")).to_have_count(0)
+    await playwright.async_api.expect(page.locator("#session-reading")).to_be_visible()
+    loaded = await element_boxes(fixed, key_attribute="id")
+    # pyfltr: allow-comment 本文は届いた記録の分だけ下へ伸びるため、本文の枠は位置だけを比べる。
+    body = {"detail": loading.pop("detail")}
+    assert_unmoved(body, {"detail": loaded.pop("detail")}, context=f"記録の本文の始まり（幅{width}）", check_size=False)
+    assert_unmoved(loading, loaded, context=f"記録の読み込みの前後（幅{width}）")
+
+
+@pytest.mark.parametrize("width", _WIDTHS)
+@pytest.mark.asyncio(loop_scope="session")
+async def test_wi_reference_loading_keeps_the_frame(screen_harness: _ScreenHarness, width: int) -> None:
+    """参照のWIの読み込み中と読み込み後で、枠・見出し・閉じる・下端の操作の位置と大きさが変わらない。  pyfltr: allow-comment"""
+    page = screen_harness.page
+    await page.set_viewport_size({"width": width, "height": 900})
+    filename = "question.md"
+    (record,) = (screen_harness.root.parent / "claude" / "projects").glob("*/*.jsonl")
+    record.write_text(
+        json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": f"{filename} を確認"}]}}) + "\n",
+        encoding="utf-8",
+    )
+    await page.goto(screen_harness.base_url + "/sessions")
+    await page.locator('#sessions .session-item[data-engine="claude"]').click()
+    await _show_all_events(page)
+    link = page.locator("#detail .kind-tool_result summary").get_by_role("link", name=filename).first
+    await playwright.async_api.expect(link).to_be_visible()
+    dialog = page.locator(".wi-reference-dialog").first
+    parts = dialog.locator(":is(.dialog-frame, .dialog-header, .dialog-close, .dialog-body, .dialog-footer)")
+    async with _held(page, f"**/api/entries/{filename}*") as held:
+        await link.click()
+        await asyncio.wait_for(held.wait(), timeout=5)
+        await playwright.async_api.expect(dialog.locator(".inline-loading")).to_be_visible()
+        await playwright.async_api.expect(dialog.get_by_role("button", name="このWIを開く")).to_have_count(0)
+        loading = await element_boxes(parts)
+    await playwright.async_api.expect(dialog.get_by_role("button", name="このWIを開く")).to_be_visible()
+    assert_unmoved(loading, await element_boxes(parts), context=f"参照のWIの読み込みの前後（幅{width}）")
+    await page.keyboard.press("Escape")
 
 
 @pytest.mark.parametrize("width", _WIDTHS)
