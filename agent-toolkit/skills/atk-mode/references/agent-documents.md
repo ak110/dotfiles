@@ -33,12 +33,14 @@ Claude Codeの`Agent`ツールの委譲先でスキルが使えるかは確か�
 ### 配送範囲表
 
 各起動区分のエージェントへどの文書が届くかを示す。
+`agents_server`の`task`では役割文書が指定する`mode`の列を読む。
+例えば`reader-fit-review`は`explore`、`exec-review`は`delegate`である。
 値の出所は実装である。
 出所は、hookの`agent_toolkit/_hooks/rules_context.py`と、`agent_toolkit/_agents_server/`の各backendと`launch_prompts.py`である。
 ホストごとの生成と導入は`scripts/sync_codex_agents.py`、`pytools/_internal/antigravity_plugin.py`、`pytools/_internal/install_opencode_toolkit.py`が担う。
 出所のパスはplugin root（`agent-toolkit/`）、生成・導入のパスはリポジトリルートからの相対パスである。
 
-| 文書 | Claude Codeのメイン | Codexのメイン | `agents_server`の`task`・`delegate` | `agents_server`の`explore`・`write`・`shell` | `Agent`ツールの委譲先 | Codexの組み込み委譲先 |
+| 文書 | Claude Codeのメイン | Codexのメイン | `agents_server`の`delegate` | `agents_server`の`explore`・`write`・`shell` | `Agent`ツールの委譲先 | Codexの組み込み委譲先 |
 | --- | --- | --- | --- | --- | --- | --- |
 | agent-toolkitのスキル（入口を含む） | 届く | 届く | 届く（Antigravityは有効なプラグインから。OpenCodeは自動登録せず、plugin rootの`skills/`から明示的に読む） | Claudeは届かない（`skills=[]`）。Codexは`write`・`shell`だけ（`explore`はプラグイン無効）。Antigravityは届く | 未確認 | 未確認 |
 | 委譲先の入口と役割文書 | 届かない | 届かない | 起動の本文 | 起動の本文（`agent-toolkit:delegate/references/subagent.md`の通知、「硬い制約」、「作業対象と認可」、役割の節、「返却形式の受け渡し」） | 依頼文の指示で読む | 依頼文の指示で読む |
