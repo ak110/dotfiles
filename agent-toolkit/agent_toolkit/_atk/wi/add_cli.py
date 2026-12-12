@@ -19,6 +19,7 @@ from agent_toolkit._atk.wi import sync as _wi_sync
 from agent_toolkit._atk.wi import user_comment as _user_comment
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.add_reports import (
+    print_body_length,
     print_deferral_candidates,
     print_draft_openings,
     report_dry_run_result,
@@ -178,6 +179,7 @@ def _cmd_add(
             frontmatter, body = parse_entry_message(message, entry_type=args.type)
             if (timing := _resolve_process_wi_timing(args, frontmatter, target_repo, draft)) is not None:
                 timings.add(timing)
+            print_body_length(body, draft)
             warn_cause_analysis_format(body, entry_type=args.type, draft=draft)
         except WebInputError as error:
             if error.reason == _EMPTY_AWI_ERROR:

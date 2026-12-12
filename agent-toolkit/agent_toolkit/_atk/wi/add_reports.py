@@ -503,6 +503,31 @@ def appended_requirement_heading(message: str) -> str | None:
     return None
 
 
+_BODY_LIMIT = 4000
+
+
+def print_body_length(body: str, source: str | None) -> None:
+    if len(body) <= _BODY_LIMIT:
+        return
+    headings = _markdown_headings.top_level_atx_headings(body, 2)
+    line_sizes = [len(line) + 1 for line in body.split("\n")]
+    line_sizes[-1] -= 1
+    sections = [(0, "冒頭")]
+    for token, name in headings:
+        assert token.map is not None
+        sections.append((token.map[0], name.strip()))
+    lengths: list[tuple[str, int]] = []
+    for index, (start, name) in enumerate(sections):
+        end = sections[index + 1][0] if index + 1 < len(sections) else len(line_sizes)
+        if name != "ユーザー指摘の逐語引用" and start < end:
+            lengths.append((name, sum(line_sizes[start:end])))
+    total = sum(size for _, size in lengths)
+    if total > _BODY_LIMIT:
+        label = f"（{source}）" if source else ""
+        detail = "、".join(f"{name}: {size:,}字" for name, size in lengths)
+        _outcome.report_info(f"本文{label}は逐語引用を除き{total:,}字（上限{_BODY_LIMIT:,}字）。{detail}。保存の成否は変えない")
+
+
 def print_requirement_review_notice(reason: str, filename: str) -> None:
     """エージェントがAWIの要件を変えうる保存をしたとき、別担当の検収が要ることを`情報:`行で示す。  pyfltr: allow-comment"""
     _outcome.report_info(f"要件を変えうる保存（{filename}、{reason}）。{_REVIEW_NOTICE_TAIL}")

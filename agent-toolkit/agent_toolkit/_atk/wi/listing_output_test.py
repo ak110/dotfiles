@@ -299,3 +299,19 @@ def test_list_rejects_legacy_json_option_names(
 
     assert exc_info.value.code == 2
     assert legacy_option in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", [["list"], ["grep", "共通"]])
+def test_summary_only_shows_latest_outcome_for_closed_items(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], command: list[str]
+) -> None:
+    notes = _setup_notes(tmp_path)
+    for state, note in (("adopted", "採った理由"), ("rejected", "長" * 121), ("inbox", "以前の結果")):
+        body = f"# 共通\n\n## 処理結果\n- メモ: 旧\n- 採否: 判断\n- メモ: {note}\n続き\n## 別の節\n- メモ: 別件"
+        path = _write_awi_file(notes, f"{state}.md", body=body)
+        path.write_text(path.read_text(encoding="utf-8").replace("state: inbox", f"state: {state}"), encoding="utf-8")
+    result = _run_wi(capsys, tmp_path, 0, ["wi", *command, "--summary-only", "--state=all", "--skip-pull"])
+    rows = {row["filename"]: row for row in map(json.loads, result.out.splitlines())}
+    assert rows["adopted.md"]["outcome"] == "採った理由"
+    assert rows["rejected.md"]["outcome"] == "長" * 120
+    assert "outcome" not in rows["inbox.md"]

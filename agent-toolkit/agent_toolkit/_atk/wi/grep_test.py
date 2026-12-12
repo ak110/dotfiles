@@ -287,7 +287,11 @@ class TestGrepOutputForms:
         assert len(records) == 6
         assert {"inbox", "processing", "adopted"} <= {record["state"] for record in records}
         for record in records:
-            assert set(record) == {"filename", "summary", "match_count", "state"}
+            fields = {"filename", "summary", "match_count", "state"}
+            if record["filename"] == "adopted.md":
+                fields.add("outcome")
+                assert record["outcome"] == ""
+            assert set(record) == fields
             entry = listed[record["filename"]]
             assert record["summary"] == entry["summary"]
             assert record["state"] == entry["state"]
