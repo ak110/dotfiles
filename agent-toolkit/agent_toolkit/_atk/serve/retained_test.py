@@ -37,7 +37,7 @@ async def test_reading_all_screens_twice_never_starts_ssh(tmp_path: pathlib.Path
         calls.append((host, "usage" if options.get("observe_usage") else "settings"))
         return {"settings": {}, "usage_display": {"windows": []}}, None
 
-    async def locate(_context, _local):
+    async def locate(_context, _local, _previous):
         calls.append(("zeta", "locate"))
         return "zeta"
 

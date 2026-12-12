@@ -567,7 +567,7 @@ Playwrightのheadless Chromium（1280×900）で各7回測った中央値は次�
 | 点検の再開（`runner`・`state_file`、本書「オーケストレーターの起動・生存確認・利用上限」） | 休止明けの例外による巡回停止 | 保存状態から再開し、再起動で消えた会話を交代させる | 残す。生存の記録と配送状態では更新する時機が異なる | `unexpected_error_returns`、`lost_to_a_reboot` |
 | 配布版の切り替え（`runner`、本書「配布物更新時の再起動」） | 未検証の作業ツリーでの再起動 | 反映が遅れる。公開済みの参照先を再確認し、起動元から実行し直す | 残す。会話の交代だけでは実行中のコードは替わらない | `worktree_changes_neither_restart`、`run_restarts_in_place` |
 | サービスの常駐（`service`、87b646cfea） | 再起動後の停止と半端な設定変更 | 起動失敗時は設定を戻し、稼働中の異常終了はサービスが再起動する | 残す。プロセス内からは自身の終了を回復できない | `a_failed_save_rolls_the_service_back` |
-| 所有者の継承（`orchestrator_identity`・`cli`、f3a132dffc） | 交代での操作権の喪失 | 現在の会話以外の操作を拒み、後任の操作で監督のIDを使う | 残す。指示の継承は操作権の継承ではない | `orchestrator_directive_reaches`、`rerun_child_loads` |
+| 所有者の継承（`orchestrator_identity`・`cli`、f3a132dffc） | 交代での操作権の喪失 | 現在の会話以外の操作を拒み、後任の操作でスーパーバイザーのIDを使う | 残す。指示の継承は操作権の継承ではない | `orchestrator_directive_reaches`、`rerun_child_loads` |
 | 着手の照合（`leases`、bd8359f24d） | 担当終了後の占有と旧期限での誤解放 | 一時的な照会失敗では保持し、巡回か一覧の照会で所有を再確認する | 残す。一覧の操作がない間にも必要 | `without_the_supervisor_the_legacy_lease` |
 | 利用上限と費用の保護（`supervisor_payg`、e52cb85451） | 上限到達後の起動の反復と予算残存中の停止 | 使える候補を再選定し、枯渇時は解除後に再試行する | 残す。一般の障害の休止では予算を扱えない | `payg_launch_rejected_for_quota`、`guarded_claude_is_retried` |
 | 起動失敗の休止（`supervisor`、本書「オーケストレーターの起動・生存確認・利用上限」） | 連続異常終了での資源浪費 | 起動を一時休止し、休止明けに再開する | 残す。上限以外の反復も抑える | `launch_failures_pause` |
@@ -588,7 +588,7 @@ Playwrightのheadless Chromium（1280×900）で各7回測った中央値は次�
 | 所要の復元（`lane_timeline`、e065635f2f） | 未記録を待ち時間ゼロとする誤判定 | 欠けた期間だけ未記録とし、次回も時刻を再構成する | 残す。回数では遅れの所在が分からない | `timeline_marks_missing` |
 | 負荷・滞留と停止の診断（`snapshot`・`cli`、15216104ed） | 数えられない処理をゼロと誤認する | 読めない値は未確認として残し、次の点検で原本から再計算する | 残す。通常の画面と違い原因を調べる入口が要る | `shortfall_distinguishes_unreadable`、`retired_lanes_are_rebuilt` |
 
-定期の4件は、仕事の内容ではなく、通知と実施記録の故障から再開できるかを同じ試験で確かめる。
+定期の4件は、仕事の内容ではなく、通知と完了時刻の記録の故障から再開できるかを同じ試験で確かめる。
 外部サービスが恒久的に失われた場合にその内容を取り戻す試験ではない。
 旧方式の通知を残す案は、同じ障害に回答先が2つできるため採らなかった。
 未確定の伝言の再送や、所有が不明な作業ツリーの強制回収は、元の障害を防げる根拠がないため採らない。

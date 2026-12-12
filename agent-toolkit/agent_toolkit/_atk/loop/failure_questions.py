@@ -21,7 +21,7 @@ def open_question(notes: pathlib.Path, proposal: str, title: str) -> str:
         marker in title.casefold()
         for marker in ("認証の失敗", "認証の期限", "再認証", "ログインが必要", "login required", "unauthorized")
     ):
-        action = "本人確認を求められたサービスだけに再ログインしてください。"
+        action = "認証を求められたサービスだけに再ログインしてください。"
     else:
         action = "復旧のために操作する必要はありません。"
     body = f"""# {host}で{title}
