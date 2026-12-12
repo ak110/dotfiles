@@ -11,7 +11,7 @@
 - ベースイメージのタグを明示し（hadolintの`DL3006`）、`latest`は使わない（`DL3007`）。
   最新の安定したバージョンへの追従には、更新ツールか、安定したバージョンを指す`lts`などのタグを使う。
   `image:tag@sha256:...`の形でdigestを固定するときは依存更新ツールを使い、digestとtagの両方をメジャーバージョンまで更新する。
-  更新ツールがなければ`agent-basics:coding-standards/SKILL.md`「最新バージョンへの追従」の浮動参照に従う。
+  更新ツールがなければ`agent-basics:dependency-standards/SKILL.md`「最新バージョンへの追従」の浮動参照に従う。
 
 ## レイヤー設計とキャッシュ
 
@@ -22,7 +22,7 @@
 
 - `apt-get install`には`--no-install-recommends`を付ける（hadolintの`DL3015`）。
 - コンテナー内のパッケージマネージャーでも公開待機設定を有効にする。
-  自リポジトリのパッケージをビルドの中で入れるときは、`agent-basics:coding-standards/SKILL.md`「公開待機設定」の対処に従う。
+  自リポジトリのパッケージをビルドの中で入れるときは、`agent-basics:dependency-standards/SKILL.md`「公開待機設定」の対処に従う。
 
 ## hadolint
 

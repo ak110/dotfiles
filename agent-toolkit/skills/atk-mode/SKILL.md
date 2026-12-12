@@ -258,6 +258,7 @@ interveneから起票・実装の手順を参照するときは、介入のモ�
 
 成果物の品質基準はagent-basicsのスキルが持つ。
 文章と返答はwriting-standards、エージェント向け文書はagent-document-standards、コードはcoding-standards、設計はdesign-standards、テストはtesting-standards、画面はui-ux-standardsが扱う。
+コードのうち依存とバージョンはdependency-standardsが扱う。
 文章のうち事実の裏付けはevidence-standards、文章チェックはtext-checks、命名はnaming-standards、出力メッセージ・ADR・スライドはartifact-writingが扱う。
 逸脱への対処はbugfix、レビューと指摘の採否はreview-standards、検査・テストの実行はcheck-execution、検索はsearch、外部資料の取得はfetch-sourcesが扱う。
 
