@@ -163,7 +163,7 @@ async def _run(binary: pathlib.Path, arguments: list[str], *, timeout: float, fu
         [str(binary), "app-server", "daemon", "start"],
         timeout=timeout,
         tag="codex",
-        env_overrides=environment,
+        env=codex_runtime.shared_daemon_environment(environment),
     )
     if started is None or started.returncode != 0:
         print(f"Codexの管理daemonを起動できない: {common.format_cli_error(started)}。codex doctorで確認する", file=sys.stderr)

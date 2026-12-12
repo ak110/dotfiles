@@ -137,3 +137,45 @@ async def test_out_of_range_limit_ends_cli_retry_without_skipping_to_payg(
         }
     else:
         assert "connectionFailures" not in error and quota_failure.CONNECTION_DETAILS_KEY not in error
+
+
+@pytest.mark.parametrize(
+    ("guard", "percent", "override", "other", "budget", "expected"),
+    [
+        ("true", 91, None, False, "50", "payg"),
+        ("true", 91, None, True, "50", None),
+        ("true", 91, None, False, "0", None),
+        ("true", 90, None, False, "50", "subscription"),
+        ("true", 89, None, False, "50", "subscription"),
+        ("false", 91, None, False, "50", "subscription"),
+        ("true", 91, "着手済みのレビュー", False, "50", "subscription"),
+    ],
+)
+def test_credit_shortage_respects_subscription_guard(
+    tmp_path, monkeypatch, guard, percent, override, other, budget, expected
+) -> None:
+    from agent_toolkit._agents_server import manager_start
+    from agent_toolkit._atk import config
+    from agent_toolkit._common import claude_quota_guard, usage_forecast
+
+    config.save_mutable_settings(
+        {
+            "claude_credits_env": "ANTHROPIC_API_KEY=credit-test",
+            "claude_payg_env": "ANTHROPIC_API_KEY=payg-test",
+            "claude_payg_weekly_budget_usd": budget,
+        }
+    )
+    monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_GUARD", guard)
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_WORKER_QUOTA_MARGIN_PERCENT", "10")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "claude:sonnet/high" + (",codex:gpt-6-sol/high" if other else ""))
+    prediction = usage_forecast.Forecast("sufficient", percent=percent)
+    monkeypatch.setattr(claude_quota_guard, "observed", lambda: ({}, prediction))
+    session = state.SessionState("credits", str(tmp_path), model_type="execute", engine="claude", claude_connection="credits")
+    result = {"status": "failed", "error": {"message": samples.CREDIT_SHORTAGE_MESSAGE, "apiErrorStatus": 400}}
+    with manager_start.CLAUDE_QUOTA_OVERRIDE.set(override):
+        manager_start.check_claude_quota("execute")
+        assert resume_waits.begin_usage_limit_wait(session, result) is (expected is not None)
+    assert session.claude_connection == (expected or "credits")
+    assert session.claude_api_resume_pending is (expected is not None)
+    assert set(session.claude_connection_failures) == {"credits"}

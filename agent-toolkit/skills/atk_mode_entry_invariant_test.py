@@ -43,6 +43,11 @@ def test_entry_lists_every_work_the_hooks_resolve() -> None:
         assert (_SKILLS / work / "SKILL.md").is_file(), work
 
 
+def test_dialogue_choices_exclude_autonomous_work() -> None:
+    works = _named_works(_ENTRY.read_text(encoding="utf-8"))
+    assert set(works) - {"process-loop", "process-wi"} == skill_modes.DIALOGUE_WORKS
+
+
 def test_argument_hint_lists_every_named_work() -> None:
     hint = re.search(r'^argument-hint: "\[([a-z|-]+)\]', _ENTRY.read_text(encoding="utf-8"), flags=re.MULTILINE)
     assert hint is not None

@@ -446,7 +446,7 @@ async def test_two_pass_payg_fallback_order(tmp_path, monkeypatch: pytest.Monkey
     assert session2.claude_connection == "payg"
 
 
-@pytest.mark.parametrize("model_type", ["orchestrate", "execute"])
+@pytest.mark.parametrize(("model_type", "provider"), [("orchestrate", ""), ("execute", ""), ("execute", "credits")])
 @pytest.mark.parametrize(
     ("observed_age", "reset_credits", "limit_type", "switched"),
     [
@@ -459,10 +459,10 @@ async def test_two_pass_payg_fallback_order(tmp_path, monkeypatch: pytest.Monkey
 )
 @pytest.mark.asyncio
 async def test_claude_weekly_limit_moves_to_payg_when_codex_is_limited(
-    tmp_path, monkeypatch: pytest.MonkeyPatch, model_type, observed_age, reset_credits, limit_type, switched
+    tmp_path, monkeypatch: pytest.MonkeyPatch, model_type, provider, observed_age, reset_credits, limit_type, switched
 ) -> None:
     """2026-12-10、取り置きが無効だと残量0%のCodexを起動できる候補に数え、従量課金へ移らずに終わった。  pyfltr: allow-comment"""
-    from agent_toolkit._agents_server import resume_waits, state
+    from agent_toolkit._agents_server import codex_weekly_reserve, configured_model, resume_waits, state
     from agent_toolkit._common import claude_usage_limit
 
     now = 2_000_000_000
@@ -472,11 +472,16 @@ async def test_claude_weekly_limit_moves_to_payg_when_codex_is_limited(
         "parse_unresolved_model_candidates",
         lambda *_a, **_kw: [("claude", "opus[1m]", "medium"), ("codex", "gpt-test", "medium")],
     )
+    if provider:
+        monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CODEX_CREDITS_PROVIDER", provider)
+        if switched:
+            switched = False
     atk_config.save_mutable_settings(
         {
             "claude_payg_env": "ANTHROPIC_API_KEY=payg-test\n",
             "claude_payg_weekly_budget_usd": "50",
             "codex_payg_weekly_budget_usd": "0",
+            "codex_payg_provider": "payg",
         }
     )
     monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
@@ -511,6 +516,13 @@ async def test_claude_weekly_limit_moves_to_payg_when_codex_is_limited(
     session.usage_limit = claude_usage_limit.UsageLimitState("rejected", limit_type, now + 86400)
     result: dict[str, object] = {"status": "failed", "error": {"apiErrorStatus": 429}, "agent_message": ""}
 
+    if not observed_age and not reset_credits:
+        if provider:
+            await codex_weekly_reserve.check_start(model_type)
+        else:
+            with pytest.raises(backends.StartCandidateUnavailable):
+                await codex_weekly_reserve.check_start(model_type)
+        assert configured_model.has_other_pass1_candidate(session) is bool(provider)
     held = resume_waits.begin_usage_limit_wait(session, result)
 
     assert held is (switched is not False)

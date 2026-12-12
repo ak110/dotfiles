@@ -124,6 +124,11 @@ def _new_work(data: dict[str, Any], reference: str) -> tuple[str, dict[str, Any]
         "offset": data["inputs"].get(reference, {}).get("offset", 0),
         "input_at_last_call": data.get("last_human_input", data.get("last_input")),
     }
+    if data.get(NAMED_WORK_INPUT_KEY) == reference:
+        work["entry"] = data[NAMED_WORK_KEY]
+        work["entry_source"] = "explicit"
+    if path := data["inputs"].get(reference, {}).get("transcript_path"):
+        work["transcript_path"] = path
     data["works"][work_id] = work
     data["current_work"] = work_id
     return work_id, work
@@ -160,6 +165,8 @@ def _store_input(data: dict[str, Any], reference: str, text: str, *, human: bool
         data["sequence"] += 1
         reference = f"{reference}#{data['sequence']}"
     data["inputs"][reference] = {"text": text, "human": human, "offset": offset}
+    if human and data.get("transcript_path"):
+        data["inputs"][reference]["transcript_path"] = data["transcript_path"]
     data["last_input"] = reference
     if human:
         data["last_human_input"] = reference
@@ -269,6 +276,37 @@ def named_work_input(state: dict[str, Any], session_id: str) -> str | None:
     record = inputs.get(data.get(NAMED_WORK_INPUT_KEY)) if isinstance(inputs, dict) else None
     text = record.get("text") if isinstance(record, dict) else None
     return text if isinstance(text, str) else None
+
+
+def _active_entry(state: dict[str, Any], session_id: str) -> dict[str, Any] | None:
+    data = state.get(STATE_KEY)
+    if not isinstance(data, dict) or data.get("session_id") != session_id or data.get("version") != 1:
+        return None
+    current = _current_work(data)
+    if current is None:
+        return None
+    work = current[1]
+    if _last_decision(work) in {"cancel", "replace"}:
+        return {}
+    if "entry" not in work:
+        return None
+    return work
+
+
+def active_work(state: dict[str, Any], session_id: str) -> str | None:
+    work = _active_entry(state, session_id)
+    if work is None:
+        return named_work(state, session_id)
+    return work.get("entry")
+
+
+def active_work_origin(state: dict[str, Any], session_id: str) -> tuple[str, int] | None:
+    work = _active_entry(state, session_id)
+    if work is None:
+        return named_work_origin(state, session_id)
+    path = work.get("transcript_path")
+    offset = work.get("offset")
+    return (path, offset) if isinstance(path, str) and isinstance(offset, int) and offset >= 0 else None
 
 
 def _session_works(state: dict[str, Any], session_id: str) -> dict[str, Any]:

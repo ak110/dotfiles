@@ -6,7 +6,7 @@ from typing import Any, NamedTuple
 
 import session_evidence_execution
 from agent_toolkit._common import agy_records
-from agent_toolkit._common.session_record_data import _json_object, _Record, _text_blocks
+from agent_toolkit._common.session_record_data import _json_object, _Record, _text_blocks, _with_entries
 
 _APPLY_PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", re.MULTILINE)
 _CLAUDE_HINT_KEYS = ("command", "CommandLine", "file_path", "path", "Path", "pattern", "url", "query")
@@ -123,10 +123,7 @@ def _record_tool_calls(records: list[_Record]) -> list[_ToolCall]:
     if boundaries:
         starts = [0, *boundaries, len(records)]
         return [call for start, end in zip(starts, starts[1:], strict=False) for call in _record_tool_calls(records[start:end])]
-    records = [
-        record._replace(entry=entry)
-        for record, entry in zip(records, agy_records.normalize_entries([record.entry for record in records]), strict=True)
-    ]
+    records = _with_entries(records, agy_records.normalize_entries([record.entry for record in records]))
     pending: list[tuple[int, str | None, str, str | None, str | None, str]] = []
     pending_ids: set[str] = set()
 

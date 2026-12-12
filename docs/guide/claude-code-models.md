@@ -29,6 +29,8 @@ atk run-script cost-metrics -- --since 2026-10-05 --until 2026-10-19
 
 エージェントが工程ごとに使うモデルは`atk config`で設定する。
 各キーにはモデル候補をカンマ区切りで並べ、先頭から順に試して起動できない場合は次の候補へ進む。
+ただし、process-loopがオーケストレーターを自動で選ぶときは、Codexの候補を最後に試す。
+設定値や`atk run-skill`の起動順は変わらない。
 `atk config show`は通信せずに現在値を一覧表示する（各キーの用途と形式は`atk serve`の「設定」→「工程別モデル」でも確認できる）。
 
 ```bash
@@ -73,6 +75,8 @@ atk config set chores_model opencode:local/Qwen/Qwen3.8-27B@thinking,claude:sonn
 
 普段は`codex-balanced`（初期値と同じ）を使い、Claudeやagyの利用枠の偏りに合わせて他を選ぶ（配置の理由は[Antigravityの設計記録](../development/design-agents-server-antigravity.md)を参照）。
 `execute`は次のレーンから、`orchestrate`は担当が起動し直したときから有効になる。
+表は設定上の順を示す。
+`codex-primary`や`codex-near-primary`でも、process-loopのオーケストレーターはClaudeをCodexより先に試す。
 
 | エンジン順 | execute | orchestrate | chores・chores_fast | review・review_fast |
 | --- | --- | --- | --- | --- |

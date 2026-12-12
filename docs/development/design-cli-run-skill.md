@@ -11,7 +11,7 @@
 `atk run-skill`が指定スキルを実行する子セッションは非対話起動（Claudeは`claude -p`、Codexは`codex exec`）とする。
 定期実行には操作する端末がなく、対話型のCLIは入力を待ったまま止まるためである。
 全engineで`atk-auto`要素の目的文を通常の最初の入力として渡す。
-報告用UWIの保存を確認できない場合は、Stop hookの`run_skill_report_gate.py`が警告する（[design-hooks-termination-evidence.md](design-hooks-termination-evidence.md)「自動起動セッションの続行の判定」）。
+Stop hookの`run_skill_report_gate.py`は、成果と未保存を確認できれば続行を求め、保存の成否が不明なら警告する（[design-hooks-termination-evidence.md](design-hooks-termination-evidence.md)「自動起動セッションの続行の判定」）。
 週次の画面巡回が証拠の引き渡し失敗を明示した場合は、報告を保存させずに失敗として起動元へ戻す。
 2026年11月まではClaudeだけ最初の入力を`/goal`へ渡し、目標評価で報告の保存までターンを続けさせていた。
 Codexの非対話起動は`/goal`の行を通常の入力として残し目標として扱わなかった（Codex 0.160.1で観測）。

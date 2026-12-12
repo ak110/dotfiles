@@ -14,9 +14,9 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from agent_toolkit._agents_server import result_projection, resume_waits, state, turn_state
 from agent_toolkit._atk import output_file
 from agent_toolkit._common import session_registry
+lazy from agent_toolkit._agents_server import result_projection, resume_waits, state, turn_state
 
 TERMINAL_LINE_PREFIX = "終了行: "
 WAIT_BODY_START_PREFIX = "本文開始: session_id="

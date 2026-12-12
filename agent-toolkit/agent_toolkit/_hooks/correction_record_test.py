@@ -331,3 +331,10 @@ def test_json_lines_uses_physical_line_boundaries(tmp_path: pathlib.Path, separa
     case.turn()
     case.append(_assistant({"type": "text", "text": f"発話中の区切り{separator}文字"}))
     case.pre(True)
+
+
+def test_queued_correction_before_large_line(tmp_path: pathlib.Path) -> None:
+    case = HookCase(tmp_path)
+    case.turn(queued=True)
+    case.append({"type": "api-request-blob", "data": "a" * (2**20 + 1)})
+    case.pre(True)
