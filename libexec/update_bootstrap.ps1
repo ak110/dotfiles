@@ -2,6 +2,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $script:bootstrapFailures = @()
+$pythonDeferred = $false
 $script:lastStageOutput = ''
 . (Join-Path $PSScriptRoot 'locking_process.ps1')
 . (Join-Path $PSScriptRoot 'update_stage.ps1')
@@ -99,7 +100,7 @@ try {
             [void](New-Item -ItemType Directory -Force -Path (Split-Path -Parent $state))
             Set-Content -Path $state -Value $count -Encoding UTF8
             $detail = ($unrestorable | ForEach-Object { "$($_.Name) (PID=$($_.ProcessId))" }) -join ', '
-            $script:bootstrapFailures += @{title='管理Pythonの更新'; detail="使用中のため見送り: $detail"}
+            $pythonDeferred = $true
             Write-UpdateError ("管理Pythonの更新を見送りました（連続${count}回）: $detail。導入済みの管理Pythonで続行し次回再試行します。")
         } else {
             $stopped = @()
@@ -138,7 +139,7 @@ try {
         $findCode = Invoke-UpdateStage '管理Pythonの導入' abort 60 $UvPath @('python', 'find', '--no-cache', '3.15') -Probe
         if ($findCode -ne 0) { throw '使える3.15がありません。uv python install 3.15を実行してください。' }
     }
-    if (@($script:bootstrapFailures | Where-Object { $_.title -eq '管理Pythonの更新' }).Count -and
+    if (($pythonDeferred -or @($script:bootstrapFailures | Where-Object { $_.title -eq '管理Pythonの更新' }).Count) -and
         $script:lastStageOutput -match '3\.15\.\d+(a|b|rc)\d+') {
         Write-UpdateError ("残った管理Pythonはpre-releaseです: $($script:lastStageOutput)。次回起動時に更新を再試行します。")
     }

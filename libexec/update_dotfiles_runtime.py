@@ -129,6 +129,19 @@ def configure_persistent_log(run_id: str) -> Generator[logging.Handler | None]:
             persistent_log = None
 
 
+def _python_upgrade_warning() -> str | None:
+    if not _WINDOWS:
+        return None
+    try:
+        raw = LOG_PATH.with_name("python-upgrade-deferred.txt").read_text(encoding="utf-8-sig").strip()
+        count = int(raw) if raw.isdecimal() else 0
+    except OSError, ValueError:
+        return None
+    if count < 3:
+        return None
+    return f"管理Pythonの更新を連続{count}回見送りました。使用が終わってからupdate-dotfilesを再実行してください。"
+
+
 def finish(returncode: int) -> int:
     """実行終了を記録し、失敗時は次の操作と診断ログの位置・表示コマンドを1回だけ案内する。
 
@@ -166,6 +179,9 @@ def finish(returncode: int) -> int:
                 logger.exception("起動準備の診断表示をランチャーへ通知できませんでした")
     logger.info("update-dotfiles終了: exit=%d", returncode)
     if current_run_id is not None:
+        warning = _python_upgrade_warning()
+        if warning:
+            print(f"警告: {warning}", file=sys.stderr)
         sync_report.write_finish(
             current_run_id,
             status="succeeded" if returncode == 0 else "failed",
@@ -173,6 +189,7 @@ def finish(returncode: int) -> int:
             failed_stage=None if returncode == 0 else current_stage_title,
             stderr_tail=None if returncode == 0 else last_stderr_tail,
             finished_at=sync_report.now_text(),
+            warnings=[warning] if warning else [],
         )
     if returncode != 0:
         stage = f"{current_stage_title}（exit={returncode}）の" if current_stage_title and not last_stderr_tail else ""
