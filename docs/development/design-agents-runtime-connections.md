@@ -13,7 +13,7 @@ settingsは変数を削除できないため、この場合の空の値は子の
 
 process-loopとrun-skillは上限で中断した旧CLIの終了を確認し、同じ会話を利用可能な次の接続で再開する。
 接続の代替がない場合に既存の待機設定を適用し、再開のために別engineの会話を作らない。
-手動resumeでも可用性を再評価するため、古い上限の判定を永続化して接続を除外する台帳は設けない。
+手動resumeでも可用性を再評価するため、古い上限の判定を永続化して接続を除外する管理表は設けない。
 process-loopのStopFailure要求は再評価の契機として使い、要求ファイルだけから上限種別を推定しない。
 modの予約と起動側の再開が競合しないよう、process-loopとrun-skillの会話は起動側が再開を所有する。
 
@@ -48,7 +48,7 @@ Codexの主接続と後続は、役割別の既定順と期間配分、種別ご
 `codex` CLIで起動するprocess-loopのオーケストレーターは、可用性判定（`--ignore-user-config`を付けた`codex exec`）をproviderごとに行う。
 可用性判定は`config.toml`を読まないため、本起動が読む`config.toml`の`model_providers.<ID>`の定義を`-c`で同じ判定へ渡し、判定と本起動で同じ定義を評価させる。
 判定だけ`--ignore-user-config`を外す案は、ユーザー設定のMCPやrulesを判定へ持ち込むため採らない。
-切替のための新しい上限台帳や監視は設けず、既存の監視と再開情報を使う。
+切替のための新しい上限管理表や監視は設けず、既存の監視と再開情報を使う。
 APIへ移った会話の再開は新規起動の回復判定から独立させる。
 接続先判定とcold resumeの詳細は[design-agents-server-connections.md](design-agents-server-connections.md#起動候補と観測identity)にある。
 

@@ -153,7 +153,7 @@ UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザ
 - コミットフックはステージ済みファイルの整形・軽量なlint・構文チェック・秘密鍵検出に加え、変更ファイルのtextlint・文書量の上限（file-lines）と、変更に当たる形式検証の記録を照合する。
   pytestとリポジトリ全体の検査は変更範囲の`pyfltr run`とCIが担う。
   Rustの`cargo fmt --check`と`cargo clippy`は対象クレートで手動実行するか、CIの`rust-lint`で確かめる。
-- 重要経路の台帳（`scripts/golden_paths.json`）の`tests`はルートからの相対のnode IDのため、ルートをcwdにして実行する。
+- 重要経路の一覧（`scripts/golden_paths.json`）の`tests`はルートからの相対のnode IDのため、ルートをcwdにして実行する。
 - 手順を通す試験は`agent-toolkit/agent_toolkit/_atk/process_flow_*e2e_test.py`と`agent-toolkit/agent_toolkit/_agents_server/delegation_flow_e2e_test.py`である。
   `agent-toolkit/skills/`の`process-wi`・`process-loop`・`exec-review`・`delegate`を変えたら含める。
   それが呼ぶ実装（`agent-toolkit/agent_toolkit/_atk/`の`lane*.py`と`wi/`、`agent-toolkit/agent_toolkit/_agents_server/`、`agent-toolkit/skills/atk-mode/scripts/`の`check_selection*.py`・`selection_*.py`）も同じ。

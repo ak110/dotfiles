@@ -56,7 +56,7 @@ class TestUpdateClaudeSettings:
         assert result["enabledPlugins"]["hookify@claude-plugins-official"] is False
 
     def test_managed_disables_account_synced_dotfiles_plugins(self, tmp_path: Path):
-        """claude.aiのアカウントから同期された写しを無効にし、他のプラグインの既存値は保つ。"""
+        """claude.aiのアカウントから同期されたコピーを無効にし、他のプラグインの既存値は保つ。  pyfltr: allow-comment"""
         managed = json.loads(_PROD_MANAGED_SETTINGS.read_text(encoding="utf-8"))
         others = {
             "engineering@synced": True,

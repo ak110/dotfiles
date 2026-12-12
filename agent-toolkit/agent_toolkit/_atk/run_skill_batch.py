@@ -832,7 +832,7 @@ def _run_batches(args: argparse.Namespace, execute: Callable[[argparse.Namespace
                 with session_review_preparation.batch():
                     prepared_items, failed, deferred = _prepare_targets(targets)
             except session_review_preparation.LedgerSaveError:
-                # 未確定の資料を回収してから、従来どおり対象ごとの台帳保存と縮退判定で準備し直す。 pyfltr: allow-comment
+                # 未確定の資料を回収してから、従来どおり対象ごとの管理表保存と縮退判定で準備し直す。 pyfltr: allow-comment
                 for _, prepared in prepared_items:
                     with contextlib.suppress(managed_temp.ManagedTempError):
                         managed_temp.cleanup_managed_temp(prepared["work_dir"])

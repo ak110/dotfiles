@@ -12,6 +12,9 @@ dotfiles環境では`update-dotfiles`または`chezmoi apply`が、Codex向け`A
 
 ## モデル別ランチャー
 
+`update-dotfiles`のたびに`~/.codex/config.toml`のトップレベルの`model`を外すため、`/model`やアプリで保存した主スレッドの選択は次の反映まで有効である。
+通常の`codex`とデスクトップアプリはプロファイルや起動時の`-m`などの指定がなければCodexの既定に従うので、系列を選ぶときはランチャーを使う。
+
 `astra`、`sol`、`terra`は、ローカルのCodexからモデル一覧を取得し、対応系列の利用可能な最新モデルで起動するランチャーである。
 
 - モデルの上書き: `--model VALUE`、`--model=VALUE`、`-m VALUE`を指定すると一覧取得せず指定値を渡す。

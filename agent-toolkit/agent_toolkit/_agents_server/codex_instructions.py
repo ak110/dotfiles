@@ -137,11 +137,12 @@ def _embedded_rule_paths() -> set[str]:
 
 def _user_rules_instructions() -> str:
     """`~/.claude/rules/`配下の規範ファイルのうち、全体指示ファイルが埋め込まないものの本文を連結して返す。
+    pyfltr: allow-comment
 
     Claude backendの委譲先はユーザー設定の読込元から同じファイル群を受け取る。Codex backendの委譲先へも
     同じ集合を渡し、engineの選択で委譲先が従う規範が変わらないようにする。
     ファイル先頭の`atk-auto`要素の`path`属性が全体指示ファイルの埋め込みと一致するファイルは、同じ本文が
-    既に届くため除く。`rules/agent-toolkit/`は旧い配布物の置き場で、更新時に回収するため読まない。
+    既に届くため除く。`rules/agent-toolkit/`は旧い配布物の保存先で、更新時に回収するため読まない。
     ユーザーの編集を次の起動と再開から反映するため、呼び出しのたびに読み直す。
     対象がない場合は空文字列を返す。
     """

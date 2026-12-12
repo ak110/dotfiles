@@ -260,9 +260,10 @@ _EVENT_SCAN_SECONDS = 24 * 3600
 
 
 def _event_report_entries(directory: pathlib.Path, now: float) -> dict[str, list[tuple[float, str, pathlib.Path]]]:
-    """スーパーバイザーが写した担当の返却（`events/`）の「報告:」の行から、レーンごとの段階の時刻を返す。  pyfltr: allow-comment
+    """スーパーバイザーがコピーした担当の返却（`events/`）の「報告:」の行から、レーンごとの段階の時刻を返す。
+    pyfltr: allow-comment
 
-    レーンを回収すると所有登録と報告のファイルが消えるが、返却の写しは保持期間まで残る。
+    レーンを回収すると所有登録と報告のファイルが消えるが、返却のコピーは保持期間まで残る。
     報告のファイル名がレーン・時刻・段階を持つため、ファイルが消えた後も段階を復元できる。
     """
     found: dict[str, set[tuple[float, str, pathlib.Path]]] = {}

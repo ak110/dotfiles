@@ -204,7 +204,7 @@ def test_resendable_wake_only_retries_when_no_acceptance_or_unsettled_reservatio
     def delivery(_root: str, session: str, ident: str) -> dict[str, str] | None:
         assert (session, ident) == ("orch", "d-1")
         if mark == "unreachable":
-            raise OSError("台帳を取得できない")
+            raise OSError("管理表を取得できない")
         return {"mark": mark} if mark is not None else None
 
     result = subprocess.CompletedProcess([], 1, "", "配送区分: resendable")

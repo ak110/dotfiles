@@ -652,15 +652,17 @@ def test_model_sources_advance_only_when_marked_read(monkeypatch):
     assert since["web:hacker-news"] == (later - datetime.timedelta(days=7)).isoformat()
 
 
-def test_script_marks_model_sources_read(monkeypatch, capsys):
+@pytest.mark.parametrize("source", ["web:hacker-news", "web:model-reputation"])
+def test_script_marks_model_sources_read(monkeypatch, capsys, source):
     monkeypatch.setenv(session_review.WEEKLY_SLOT_ENV, _SLOT)
-    research_sources.collect(_SLOT, fetch=_Recorded(_base_responses()), now=_NOW)
-    args = argparse.Namespace(script_name="research-sources", script_args=["--mark-read", "web:hacker-news"])
+    result = research_sources.collect(_SLOT, fetch=_Recorded(_base_responses()), now=_NOW)
+    assert source in {item["source"] for item in result["model_sources"]}
+    args = argparse.Namespace(script_name="research-sources", script_args=["--mark-read", source])
     assert run_script.dispatch(args) == 0
-    assert json.loads(capsys.readouterr().out) == {"slot": _SLOT, "marked": ["web:hacker-news"]}
+    assert json.loads(capsys.readouterr().out) == {"slot": _SLOT, "marked": [source]}
     research_sources.commit_positions(_SLOT)
     state = research_sources.load_state()["positions"]
-    assert state["web:hacker-news"] == _NOW.isoformat()
+    assert state[source] == _NOW.isoformat()
     assert state["changelog:claude-code"] == "2.2.0"
     assert state["changelog:codex"] == (_NOW - datetime.timedelta(days=7)).isoformat()
 

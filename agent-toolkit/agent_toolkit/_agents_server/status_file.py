@@ -549,7 +549,7 @@ class StatusFileWriter:
     async def take_result_async(
         self, session_id: str, *, collector: str, expected_turn_seq: int | None = None, expected_finalized_at: str | None = None
     ) -> tuple[dict[str, Any] | None, str | None]:
-        """結果の排他回収を待ち、公開台帳をloop上で更新する。"""
+        """結果の排他回収を待ち、公開管理表をloop上で更新する。  pyfltr: allow-comment"""
         async with self._write_lock:
             result = await retained_results.take_for_response(
                 self.root_session_id,

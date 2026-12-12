@@ -69,7 +69,7 @@ Claude Codeを別途起動するときは、この隔離環境で`agent-basics:e
    保存では改行などが正規化されるため、原稿のバイト列を送り先で探さない。
    原稿の本文は`<S>/private-notes/<年>/<月>/<WI名>`の保存結果で改行を揃えて確かめ、送り先の保存本文がその保存結果と一致すれば到達とする。
    メタデータは先頭のYAML frontmatterだけで読み、本文に同名の行があっても使わない。
-   frontmatterの`target_repo`は識別用の値（`github.com/example/verify`）と一致すること、`target_commit`は`--target-repo`の渡し方で期待が異なることを確かめる。
+   frontmatterの`target_repo`は識別用の値（`github.com/example/verify`）と一致すること、`target_commit`は`--target-repo`に渡す値が作業ツリーのパスかURLかで期待が異なることを確かめる。
    作業ツリーのパスを渡した試行では試行に使ったrevision（HEADなら`git -C <S>/target rev-parse HEAD`）と一致し、URLを直接渡した試行ではfrontmatterに`target_commit`がない。
    明示した同期が失敗したか、試行で設けた待機上限までに到達を確認できなければ、同期の終了コード・診断または待機上限と最後の照会結果を記録する。
    この場合も、`<S>/private-notes`で確かめた本文は投入の結果として別に残す。
@@ -98,7 +98,7 @@ private-notesの同期先は「起動」で作った`<S>/notes-remote.git`のま
 ## 機能一覧
 
 CLIは「起動」と「状態確認」の後に対象の操作を実行する。
-重要経路の台帳（`scripts/golden_paths.json`）に載る流れは、台帳の経路の試験も実行する。
+重要経路の一覧（`scripts/golden_paths.json`）に載る流れは、一覧の経路の試験も実行する。
 対応する経路は`atk wi process-loop`が`process-loop-*`、WIの投入と同期が`wi-add-sync`、hookが`hook-delivery`、`atk serve`のprocess-loop画面が`process-loop-screen`である。
 CLI以外を確かめる場合は、次の表のうち該当する入口で、使った条件と回収の結果を別に記録する。
 既存のテストが応答を判定する場合は、応答本文を取り直さず、テスト名・合否と確かめた範囲を保存する。
@@ -173,7 +173,7 @@ AWIをinboxへ投入し、一覧と本文で確かめ、処理中を経て採用
    `<sandbox> run <S> list-create atk run-script wi-processing-list-create -- --name 19-1030_verify-sample --main-source <S>/work/list-source.md --work-dir <S>/private-notes`で作成する。
    出力された絶対パスを`<一覧>`として、`<sandbox> run <S> list-check atk run-script wi-processing-list-check -- <一覧> --work-dir <S>/private-notes`を実行する。
    検査は終了コード0になる。
-   内容を比べるため、一覧の写しを`<S>/work/list-original.md`に置く。
+   内容を比べるため、一覧のコピーを`<S>/work/list-original.md`に置く。
 2. `<sandbox> run <S> list-commit atk wi-processing-lists commit <一覧>`を実行する。
    `成功:`の行に保存先`<年>/<月>/19-1030_verify-sample.md`が出る。
    作業先の一覧は回収される。
@@ -266,7 +266,7 @@ Codexは`CLAUDE_CONFIG_DIR`の代わりに`CODEX_HOME=<試行領域>/home/.codex
    欠けた実認証の観測と合成で確認した範囲を分けて残す。
 3. 入力、応答、起動ログを評価の証拠として保存する。
    通常側の対照は、評価ではない非対話の起動を別の評価領域から同じ起動口で起動し、通常の実ホームと実状態を使わない。
-   子が終了したら、評価側と通常側に見立てた各領域の`launch-evidence.jsonl`の`decision: launched`の行から照会の環境を再構成する。
+   子が終了したら、評価側と通常側として扱う各領域の`launch-evidence.jsonl`の`decision: launched`の行から照会の環境を再構成する。
    その行の`checks`から、次の`name`の`resolved`を各環境変数へ渡す。
 
    | 環境変数 | `checks[].name` | 渡す値 |

@@ -81,7 +81,7 @@ def _dedicated_process() -> bool:
     優先度は非特権では戻せないため、下げるのはCLIのプロセスに限る。
     `dispatch`を同じプロセスから呼ぶ処理（試験のworkerなど）では、呼び出し元の優先度を変えない。
     子プロセスで実行する案は、同じプロセスの差し替え（試験の取得関数など）、`sys.stdout`の捕捉、
-    `run-skill`の準備が共有する台帳（`contextvars`）が届かなくなるため採らない。
+    `run-skill`の準備が共有する管理表（`contextvars`）が届かなくなるため採らない。
     """
     entry = sys.modules.get("__main__")
     spec = getattr(entry, "__spec__", None)

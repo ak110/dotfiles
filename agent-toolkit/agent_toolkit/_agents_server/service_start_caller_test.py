@@ -72,7 +72,7 @@ async def _serve(
 
 @pytest.mark.asyncio
 async def test_start_waiting_for_admission_is_dropped_when_the_caller_leaves(tmp_path: pathlib.Path) -> None:
-    """依頼元が打ち切った起動は、枠が空いた後も担当を起動せず、待ちの札も残さない。  pyfltr: allow-comment"""
+    """依頼元が打ち切った起動は、枠が空いた後も担当を起動せず、待ちの記録も残さない。  pyfltr: allow-comment"""
     state = tmp_path / "state"
     holder = await admission.acquire(None, limit=_LIMIT, state_root=state, sleep=_poll)
     started: list[str] = []

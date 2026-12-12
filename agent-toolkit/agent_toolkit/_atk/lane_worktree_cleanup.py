@@ -115,9 +115,9 @@ def _raise(error: OSError) -> typing.Never:
 
 
 def _test_impact_records(path: pathlib.Path) -> bool:
-    """試験の影響範囲の記録か。道具が書く名前の通常ファイルだけから成るときに限る。  pyfltr: allow-comment
+    """試験の影響範囲の記録か。ツールが書く名前の通常ファイルだけから成るときに限る。  pyfltr: allow-comment
 
-    testscopeは置き場をCACHEDIR.TAGで印さないため、書くファイルの名前で同定する。他の名前が1つでもあれば保持する。
+    testscopeは保存先をCACHEDIR.TAGで印さないため、書くファイルの名前で同定する。他の名前が1つでもあれば保持する。
     """
     for directory, folders, files in path.walk(on_error=_raise):
         if any((directory / name).is_junction() for name in folders):
