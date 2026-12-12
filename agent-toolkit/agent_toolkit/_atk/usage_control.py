@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import hashlib
 import json
 import math
+import subprocess
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -11,7 +13,7 @@ from typing import Any, cast
 
 import pydantic
 
-from agent_toolkit._atk import config_resolution, config_settings
+from agent_toolkit._atk import config_resolution, config_settings, payg_remote
 from agent_toolkit._common import (
     antigravity_cli,
     effort,
@@ -19,6 +21,7 @@ from agent_toolkit._common import (
     model_catalog,
     payg_budget,
     payg_spending,
+    payg_wallet,
     usage_demand,
     usage_observation,
     usage_settings,
@@ -202,7 +205,7 @@ def projection(snapshot: allocation.Snapshot | None = None) -> dict[str, Any]:
         "reason": saved.decision.reason if saved else None,
         "observed_at": max((row.observed_at for row in snapshot.observations), default=None),
         "updated_at": saved.updated_at if saved else None,
-        "next_check_at": saved.decision.next_review_at if saved else None,
+        "next_check_at": saved.check_at if saved else None,
         "stage_candidates": [candidate.model_dump(mode="json", exclude={"account"}) for candidate in saved.decision.candidates]
         if saved
         else [],
@@ -231,7 +234,15 @@ def _catalogs() -> dict[str, model_catalog.Catalog | None]:
 def _basis(snapshot: allocation.Snapshot, catalogs: dict[str, model_catalog.Catalog | None] | None = None) -> str:
     if catalogs is None:
         catalogs = _catalogs()
-    return _digest([snapshot.revisions.model_dump(), catalogs, usage_demand.activity(), _windows()])
+    windows = _windows()
+    boundaries = [window.resets_at for row in snapshot.observations for window in row.windows or ()]
+    boundaries.extend(right.expires_at for row in snapshot.observations for right in row.reset_rights or ())
+    boundaries.extend(window.get("resets_at") for rows in windows.values() for window in rows)
+    if snapshot.cutover:
+        boundaries.append(snapshot.cutover.temporary_until)
+    now = time.time()
+    elapsed = [stamp for stamp in boundaries if stamp is not None and stamp <= now]
+    return _digest([snapshot.revisions.model_dump(), catalogs, usage_demand.activity(), windows, elapsed])
 
 
 def _windows() -> dict[str, list[dict[str, Any]]]:
@@ -246,9 +257,8 @@ def _windows() -> dict[str, list[dict[str, Any]]]:
     }
 
 
-def _demand(snapshot: allocation.Snapshot) -> dict[str, Any]:
-    forecast = usage_demand.forecast()
-    wallets = {}
+def _wallets(snapshot: allocation.Snapshot) -> dict[str, payg_budget.PaygBudgetStatus]:
+    result = {}
     for row in snapshot.permissions:
         engine = row.account.account.product
         if engine not in payg_budget.ENGINES or "payg" not in row.connection_refs:
@@ -257,7 +267,42 @@ def _demand(snapshot: allocation.Snapshot) -> dict[str, Any]:
             continue
         if config_resolution.current_account(engine) != f"{engine}:{row.account.account.identity}":
             continue
-        status = config_resolution.payg_budget_status(engine)
+        result[engine] = config_resolution.payg_budget_status(engine)
+    return result
+
+
+def _groups(statuses: dict[str, payg_budget.PaygBudgetStatus]) -> tuple[payg_wallet.Topology, ...]:
+    try:
+        return tuple(
+            payg_remote.review_group(status) for _, status in sorted(statuses.items()) if status.requires_shared_authority
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("共有財布の構成を確認できない") from exc
+
+
+def _resources(groups: tuple[payg_wallet.Topology, ...]) -> str | None:
+    return _digest([group.model_dump(mode="json") for group in groups]) if groups else None
+
+
+def _acquire(groups: tuple[payg_wallet.Topology, ...], claim: allocation.Claim) -> bool:
+    acquired = []
+    try:
+        for group in groups:
+            if not payg_remote.review(group, payg_wallet.Review(action="claim", owner=claim.token)):
+                return False
+            acquired.append(group)
+        return True
+    finally:
+        if len(acquired) != len(groups):
+            for group in acquired:
+                with contextlib.suppress(ValueError):
+                    payg_remote.review(group, payg_wallet.Review(action="release", owner=claim.token))
+
+
+def _demand(statuses: dict[str, payg_budget.PaygBudgetStatus]) -> dict[str, Any]:
+    forecast = usage_demand.forecast()
+    wallets = {}
+    for engine, status in statuses.items():
         available = status.allowed and not status.requires_shared_authority
         remaining = status.remaining_usd
         wallets[engine] = {
@@ -343,17 +388,23 @@ def review(action: str, source: Path | None, *, work_revision: str | None = None
         snapshot = synchronize(store)
         catalogs = _catalogs()
         basis = _basis(snapshot, catalogs)
-        claim = store.claim(ttl=300, basis=basis, expected=snapshot.revisions)
+        saved = snapshot.current
+        statuses = {} if saved and saved.decision.basis == basis else _wallets(snapshot)
+        groups = _groups(statuses)
+        claim = store.claim(ttl=300, basis=basis, expected=snapshot.revisions, resources=_resources(groups))
         if claim is None:
-            saved = snapshot.current
-            active = saved and saved.decision.basis == basis and saved.decision.next_review_at > time.time()
+            saved = store.snapshot().current
+            active = saved and saved.decision.basis == basis and saved.check_at > time.time()
             return {
                 "claim": None,
                 "snapshot": None,
                 "concurrency": saved.decision.concurrency if saved and active else None,
             }
         try:
-            demand = _demand(snapshot)
+            demand = _demand(statuses)
+            if not _acquire(groups, claim):
+                store.release(claim)
+                return {"claim": None, "snapshot": None, "concurrency": None}
         except OSError, ValueError:
             store.release(claim)
             raise
@@ -386,6 +437,19 @@ def review(action: str, source: Path | None, *, work_revision: str | None = None
     if submission.decision.next_review_at > time.time() + 1800:
         raise ValueError("次回の見直しは30分以内に指定してください")
     decision = submission.decision.model_copy(update={"basis": basis})
+    claim = submission.claim
+    groups = _groups(_wallets(snapshot))
+    if claim.resources != _resources(groups) or not store.owns(claim):
+        raise ValueError("見直しの所有者か共有構成が変わりました。配分を取り直してください")
+    for group in groups:
+        limit = next((policy for policy in decision.limits if policy.engine == group.wallet.engine), None)
+        request = payg_wallet.Review(
+            action="commit",
+            owner=claim.token,
+            decision=payg_wallet.SharedDecision(basis=basis, limit=limit, next_review_at=decision.next_review_at),
+        )
+        if not payg_remote.review(group, request):
+            raise ValueError("共有財布の見直しを取り直してください")
     if not store.commit(submission.claim, decision):
         raise ValueError("見直しの所有者か期限が変わりました。配分を取り直してください")
     return projection(store.snapshot())

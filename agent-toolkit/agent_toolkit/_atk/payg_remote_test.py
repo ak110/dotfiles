@@ -301,3 +301,80 @@ def test_retry_checks_current_capacity(network, lost, change):
     if first is not None:
         assert retried.receipt == first.receipt
     assert network.spending["b"].reserved_usd("claude", "team") == 5
+
+
+def test_shared_review_has_one_owner_and_fences_old_generation(network, tmp_path, monkeypatch):
+    import time
+
+    from agent_toolkit._atk import usage_control
+    from agent_toolkit._common import usage_allocation as allocation
+    from agent_toolkit._common import usage_permissions as permissions
+
+    row = allocation.Permission(
+        account=permissions.Permissions(permissions.Account("claude", "user"), payg=permissions.PaygPermission("team", 100)),
+        connection_refs=("payg",),
+    )
+    stores = {h: allocation.Store(tmp_path / h, h) for h in ("a", "b")}
+    for store in stores.values():
+        assert store.record_inputs(store.snapshot().revisions, permissions=(row,), observations=())
+    monkeypatch.setattr(usage_control, "local_store", lambda: stores[network.current.get()])
+    monkeypatch.setattr(usage_control, "synchronize", lambda store: store.snapshot())
+    monkeypatch.setattr(usage_control, "_basis", lambda *_: network.current.get())
+    monkeypatch.setattr(usage_control, "_catalogs", dict)
+    monkeypatch.setattr(usage_control, "_demand", lambda _: {})
+    monkeypatch.setattr(usage_control, "projection", lambda _: {})
+    monkeypatch.setattr(config_resolution, "current_account", lambda _: "claude:user")
+    barrier = Barrier(2)
+
+    def claim(host):
+        network.current.set(host)
+        barrier.wait(timeout=10)
+        return usage_control.review("claim", None)["claim"]
+
+    with ThreadPoolExecutor(2) as pool:
+        claims = list(filter(None, pool.map(claim, ("a", "b"))))
+    assert len(claims) == 1
+    owner = claims[0]["environment"]
+    other = "a" if owner == "b" else "b"
+    network.current.set(owner)
+    source = tmp_path / "decision.json"
+
+    def save(ticket):
+        source.write_text(
+            json.dumps(
+                {
+                    "claim": ticket,
+                    "decision": {
+                        "reason": "維持",
+                        "next_review_at": time.time() + 60,
+                        "candidates": [
+                            {"stage": "execute", "engine": "claude", "model": "sonnet", "payment": "payg", "account": "user"}
+                        ],
+                    },
+                }
+            )
+        )
+        usage_control.review("commit", source)
+
+    network.offline.add(("a", "b"))
+    with pytest.raises(ValueError):
+        save(claims[0])
+    assert stores[owner].snapshot().current is None
+    network.offline.clear()
+    network.hosts = {"0": ["a", "b"], "a": ["0", "b"], "b": ["0", "a"]}
+    network.spending["0"] = payg_spending.Spending(tmp_path / "0", "0")
+    network.budget["0"] = 100
+    network.used["0"] = 0
+    network.current.set(other)
+    new = usage_control.review("claim", None)["claim"]
+    assert new
+    save(new)
+    network.current.set(owner)
+    with pytest.raises(ValueError):
+        save(claims[0])
+    assert stores[owner].snapshot().current is None
+    saved = stores[other].snapshot().current
+    assert saved and saved.revision == 1
+    assert saved.decision.candidates[0].model == "sonnet"
+    assert ("0", "a", "handoff") in network.calls
+    assert any(op == "review" for _, _, op in network.calls)

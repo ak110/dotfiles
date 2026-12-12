@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 import time
 from pathlib import Path
@@ -542,3 +543,45 @@ def test_review_compares_model_versions_and_reuses_plan(tmp_path, monkeypatch, c
     usage_settings.record_metadata("codex", {"account": "other", "contract": "pro"})
     assert config.parse_unresolved_model_candidates("review") != [("codex", "stable-v1", "medium")]
     assert config_resolution.allocated_codex_fast("review", "stable-v1", "subscription") is None
+
+
+def test_only_material_changes_reopen_regular_review(tmp_path, monkeypatch):
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
+    store = usage_allocation.Store(tmp_path, "fixture", clock=lambda: now)
+    monkeypatch.setattr(usage_control, "local_store", lambda: store)
+    monkeypatch.setattr(usage_control, "synchronize", lambda store: store.snapshot())
+    row = usage_allocation.Observation(
+        engine="codex",
+        account="test",
+        observed_at=now,
+        windows=(usage_observation.QuotaWindow("codex", "test", "weekly", 100, now + 2000, now, rejected=False),),
+        reset_rights=(usage_allocation.ResetRight(kind="weekly", expires_at=now + 2100),),
+    )
+    assert store.record_inputs(store.snapshot().revisions, permissions=(), observations=(row,))
+
+    def decide():
+        claim = usage_control.review("claim", None)["claim"]
+        assert claim and not usage_control.review("claim", None)["claim"]
+        path = tmp_path / "decision.json"
+        path.write_text(
+            json.dumps({"claim": claim, "decision": {"reason": "継続", "next_review_at": now + 1800, "concurrency": 2}})
+        )
+        usage_control.review("commit", path)
+        assert not usage_control.review_due()
+
+    decide()
+    now += 1800
+    assert usage_control.review("claim", None) == {"claim": None, "snapshot": None, "concurrency": 2}
+    assert not usage_control.review_due()
+    saved = store.snapshot().current
+    assert saved and saved.revision == 1 and saved.decision.next_review_at == now
+    now += 200
+    decide()
+    now += 100
+    decide()
+    assert row.windows
+    rejected = row.model_copy(update={"windows": (dataclasses.replace(row.windows[0], rejected=True),)})
+    assert store.record_inputs(store.snapshot().revisions, permissions=(), observations=(rejected,))
+    decide()
+    assert not usage_control.review("claim", None)["claim"]

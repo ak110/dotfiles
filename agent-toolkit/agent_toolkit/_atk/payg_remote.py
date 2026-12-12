@@ -24,7 +24,7 @@ lazy from agent_toolkit._atk import config_resolution
 
 class _Message(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(extra="forbid", strict=True)
-    op: Literal["reserve", "inspect", "pin", "handoff"]
+    op: Literal["review", "reserve", "inspect", "pin", "handoff"]
     topology: wallet.Topology
     nonce: str
     requests: tuple[wallet.Request, ...] = ()
@@ -41,6 +41,7 @@ class _Observation(pydantic.BaseModel):
     outside_holds: wallet.MicroUSD
     reports: dict[str, wallet.Report]
     claim: wallet.Request | None
+    review: wallet.Review | None = None
 
 
 def _hosts() -> tuple[str, ...]:
@@ -147,37 +148,59 @@ def _same_turn(first: wallet.Request, second: wallet.Request) -> bool:
     return first.key == second.key and first.estimate == second.estimate
 
 
-def reserve(status: payg_budget.PaygBudgetStatus, request: wallet.Request) -> wallet.Receipt:
+def _exchange(group: wallet.Topology, request: wallet.Request | wallet.Review) -> dict[str, Any]:
     nonce = secrets.token_hex(32)
     root = state_paths.state_dir()
+    with usage_observation.allocation_database(root, write=True) as db:
+        assert db is not None
+        db.execute("CREATE TABLE IF NOT EXISTS payg_pending(nonce TEXT PRIMARY KEY, topology TEXT, claim TEXT, expires REAL)")
+        db.execute("DELETE FROM payg_pending WHERE expires<=?", (time.time(),))
+        db.execute(
+            "INSERT INTO payg_pending VALUES(?,?,?,?)",
+            (nonce, group.model_dump_json(), request.model_dump_json(), time.time() + 90),
+        )
     try:
-        group, _ = _plan(_group(status))
+        return _call(
+            group.representative,
+            _Message(op="reserve" if isinstance(request, wallet.Request) else "review", topology=group, nonce=nonce),
+        )
+    finally:
         with usage_observation.allocation_database(root, write=True) as db:
             assert db is not None
-            db.execute(
-                "CREATE TABLE IF NOT EXISTS payg_pending(nonce TEXT PRIMARY KEY, topology TEXT, claim TEXT, expires REAL)"
-            )
-            db.execute("DELETE FROM payg_pending WHERE expires<=?", (time.time(),))
-            db.execute(
-                "INSERT INTO payg_pending VALUES(?,?,?,?)",
-                (nonce, group.model_dump_json(), request.model_dump_json(), time.time() + 90),
-            )
-        try:
-            response = _call(group.representative, _Message(op="reserve", topology=group, nonce=nonce))
-            receipt = wallet.Receipt.model_validate_json(json.dumps(response))
-            if (
-                receipt.topology != group
-                or not _same_turn(receipt.request, request)
-                or receipt.week != payg_budget.week_start_jst().date()
-            ):
-                raise ValueError("共有財布の領収書が要求と一致しない")
-            return receipt
-        finally:
-            with usage_observation.allocation_database(root, write=True) as db:
-                assert db is not None
-                db.execute("DELETE FROM payg_pending WHERE nonce=?", (nonce,))
+            db.execute("DELETE FROM payg_pending WHERE nonce=?", (nonce,))
+
+
+def review_group(status: payg_budget.PaygBudgetStatus) -> wallet.Topology:
+    return _plan(_group(status))[0]
+
+
+def review(group: wallet.Topology, request: wallet.Review) -> bool:
+    try:
+        response = _exchange(group, request)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("共有財布の見直しを確認できない") from exc
+    if response.get("topology") != group.model_dump(mode="json") or response.get("review") != request.model_dump(mode="json"):
+        raise ValueError("共有財布の見直しが要求と一致しない")
+    return response.get("accepted") is True
+
+
+def reserve(status: payg_budget.PaygBudgetStatus, request: wallet.Request) -> wallet.Receipt:
+    try:
+        group, _ = _plan(_group(status))
+        response = _exchange(group, request)
+        receipt = wallet.Receipt.model_validate_json(json.dumps(response))
+        if (
+            receipt.topology != group
+            or not _same_turn(receipt.request, request)
+            or receipt.week != payg_budget.week_start_jst().date()
+        ):
+            raise ValueError("共有財布の領収書が要求と一致しない")
+        return receipt
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         raise payg_spending.Refused("登録済み代表で共有財布の仮計上を確認できない") from exc
+
+
+_PENDING = pydantic.TypeAdapter(wallet.Request | wallet.Review)
 
 
 def _inspect(msg: _Message, own: payg_budget.PaygBudgetStatus, provider: str) -> _Observation:
@@ -191,7 +214,7 @@ def _inspect(msg: _Message, own: payg_budget.PaygBudgetStatus, provider: str) ->
                 (msg.nonce, msg.topology.model_dump_json(), time.time()),
             ).fetchone()
             if row is not None:
-                claim = wallet.Request.model_validate_json(row[0])
+                claim = _PENDING.validate_json(row[0])
     return _Observation(
         host=_id(spending.host),
         topology=msg.topology,
@@ -201,7 +224,8 @@ def _inspect(msg: _Message, own: payg_budget.PaygBudgetStatus, provider: str) ->
         confirmed=confirmed,
         outside_holds=outside_holds,
         reports=reports,
-        claim=claim,
+        claim=claim if isinstance(claim, wallet.Request) else None,
+        review=claim if isinstance(claim, wallet.Review) else None,
     )
 
 
@@ -243,7 +267,7 @@ def _handoff(msg: _Message, week: datetime.date, source: wallet.Topology | None)
     return transfer
 
 
-def _issue(msg: _Message, week: datetime.date, source: wallet.Topology | None) -> wallet.Receipt:
+def _issue(msg: _Message, week: datetime.date, source: wallet.Topology | None) -> dict[str, Any]:
     group = msg.topology
     here = _id(payg_spending.default().host)
     ledger = wallet.Ledger(state_paths.state_dir(), here)
@@ -261,6 +285,17 @@ def _issue(msg: _Message, week: datetime.date, source: wallet.Topology | None) -
         raise ValueError("共有財布の発行は終了した")
     _pin(group, install=True)
     observations, remaining = _collect(msg, week, ledger, active)
+    if msg.op == "review":
+        reviews = [(item.host, item.review) for item in observations if item.review]
+        if len(reviews) != 1:
+            raise ValueError("登録先で見直し要求を確認できない")
+        host, request = reviews[0]
+        bound = request.model_copy(update={"owner": json.dumps([host, request.owner])})
+        return {
+            "topology": group.model_dump(mode="json"),
+            "review": request.model_dump(mode="json"),
+            "accepted": ledger.review(group, bound),
+        }
     claims = [item.claim for item in observations if item.claim is not None]
     if len(claims) != 1:
         raise ValueError("登録先で発行要求を確認できない")
@@ -288,7 +323,7 @@ def _issue(msg: _Message, week: datetime.date, source: wallet.Topology | None) -
     )
     if issued is None:
         raise ValueError("共有財布の週予算から発行できない")
-    return issued
+    return issued.model_dump(mode="json")
 
 
 def dispatch(payload: dict[str, Any]) -> dict[str, Any]:
@@ -332,4 +367,4 @@ def dispatch(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("共有財布の世代が違う")
     if msg.op == "handoff":
         return _handoff(msg, own.week_start.date(), source).model_dump(mode="json")
-    return _issue(msg, own.week_start.date(), source).model_dump(mode="json")
+    return _issue(msg, own.week_start.date(), source)

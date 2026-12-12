@@ -291,3 +291,22 @@ def test_new_reservation_does_not_erase_unknown_prior_cost(tmp_path: Path) -> No
     assert leader.record_policy(demo.topology, _policy(revision=2, confirmed=101 * _USD))
     assert not leader.permits_start(receipt, reachable=demo.reachable, policy_revision=2)
     assert leader.unsettled(demo.topology) == frozenset({receipt})
+
+
+def test_review_expiry_replay_and_unrelated_wallet(tmp_path: Path) -> None:
+    demo = _TwoHosts(tmp_path)
+    leader = _start(demo)
+    separate = wallet.Topology(wallet=_WALLET.model_copy(update={"account": "another"}), generation=1, members=("a", "b"))
+    assert leader.register(separate, approved=True)
+    first = wallet.Review(action="claim", owner="one")
+    second = wallet.Review(action="claim", owner="two")
+    assert leader.review(_TOPOLOGY, first)
+    assert not leader.review(_TOPOLOGY, second)
+    assert leader.review(separate, second)
+    demo.now += datetime.timedelta(seconds=300)
+    assert leader.review(_TOPOLOGY, second)
+    decision = wallet.SharedDecision(basis="current", next_review_at=demo.now.timestamp() + 60)
+    assert not leader.review(_TOPOLOGY, wallet.Review(action="commit", owner="one", decision=decision))
+    commit = wallet.Review(action="commit", owner="two", decision=decision)
+    assert leader.review(_TOPOLOGY, commit)
+    assert not leader.review(_TOPOLOGY, commit)

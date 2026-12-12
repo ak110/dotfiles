@@ -153,6 +153,11 @@ class SavedDecision(_Record):
     revision: pydantic.PositiveInt
     updated_at: pydantic.FiniteFloat
     decision: Decision
+    checked_until: pydantic.FiniteFloat | None = None
+
+    @property
+    def check_at(self) -> float:
+        return self.checked_until or self.decision.next_review_at
 
 
 class Cutover(_Record):
@@ -186,6 +191,7 @@ class Claim(_Record):
     revisions: Revisions
     expires_at: pydantic.FiniteFloat
     basis: Identifier | None = None
+    resources: Identifier | None = None
 
     def covers(self, now: float, basis: str | None) -> bool:
         return now < self.expires_at and (basis is None or self.basis is None or basis == self.basis)
@@ -244,11 +250,7 @@ class Store:
         if state.claim is not None and state.claim.covers(now, basis):
             return False
         previous = state.snapshot.current
-        return (
-            previous is None
-            or previous.decision.next_review_at <= now
-            or (basis is not None and previous.decision.basis != basis)
-        )
+        return previous is None or previous.check_at <= now or (basis is not None and previous.decision.basis != basis)
 
     def record_inputs(
         self,
@@ -350,7 +352,13 @@ class Store:
             _write(db, self._environment, snapshot, None)
 
     def claim(
-        self, *, ttl: float, basis: str | None = None, expected: Revisions | None = None, earlier_check_at: float | None = None
+        self,
+        *,
+        ttl: float,
+        basis: str | None = None,
+        expected: Revisions | None = None,
+        earlier_check_at: float | None = None,
+        resources: str | None = None,
     ) -> Claim | None:
         if not math.isfinite(ttl) or ttl <= 0:
             raise ValueError("所有時間は正の有限値で指定する")
@@ -367,11 +375,16 @@ class Store:
             previous = snapshot.current
             if (
                 previous
-                and now < previous.decision.next_review_at
                 and (basis is None or previous.decision.basis == basis)
-                and (earlier_check_at is None or previous.decision.next_review_at <= earlier_check_at)
+                and (earlier_check_at is None or previous.check_at <= earlier_check_at)
             ):
-                return None
+                if now < previous.check_at:
+                    return None
+                if basis is not None:
+                    # 点検時刻だけを進め、速度やリセットの判断期限は延ばさない。 pyfltr: allow-comment
+                    checked = previous.model_copy(update={"checked_until": now + 1800})
+                    _write(db, self._environment, snapshot.model_copy(update={"last_decision": checked}), None)
+                    return None
             if state.claim and state.claim.covers(now, basis):
                 return None
             expires_at = now + ttl
@@ -383,9 +396,13 @@ class Store:
                 revisions=snapshot.revisions,
                 expires_at=expires_at,
                 basis=basis,
+                resources=resources,
             )
             _write(db, self._environment, snapshot, claim)
             return claim
+
+    def owns(self, claim: Claim) -> bool:
+        return claim == self._state().claim and self._now() < claim.expires_at
 
     def release(self, claim: Claim) -> None:
         """判断材料が変わって保存できない所有を手放し、同じ担当が取り直せるようにする。  pyfltr: allow-comment"""
