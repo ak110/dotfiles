@@ -187,6 +187,11 @@ def allocation_kinds(engine: str) -> frozenset[str]:
     snapshot = _allocation_snapshot()
     if snapshot is None:
         return frozenset()
+    try:
+        usage_settings.read_metadata(engine)
+    except OSError, ValueError:
+        # 観測の記録を読めない時は、未観測と区別して全ての区分を閉じる。  pyfltr: allow-comment
+        return frozenset()
     account = current_account(engine)
     identity = account.partition(":")[2] if account else None
 
@@ -358,6 +363,14 @@ def resolve_for_current_account(key: str) -> str:
 
 def codex_auto_reset_enabled() -> bool:
     return resolve_for_current_account("codex_auto_reset") == "true"
+
+
+def codex_auto_reset_enabled_for(identity: str) -> bool:
+    """RPCで認証したアカウントの行で、リセット権の自動使用の許可を返す。識別できなければ許さない。  pyfltr: allow-comment"""
+    account = config_settings.account_identifier("codex", identity)
+    if account is None:
+        return False
+    return resolve_mutable_setting("codex_auto_reset", account=account) == "true"
 
 
 def codex_reserve_margin() -> str | None:

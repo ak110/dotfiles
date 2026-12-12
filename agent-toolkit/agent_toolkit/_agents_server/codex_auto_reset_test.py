@@ -355,3 +355,29 @@ def test_permission_is_enough_unless_the_decision_plans_another_right(planned, e
         decision = usage_allocation.Decision(reason="fixture", next_review_at=now + 600, reset_review=review)
         assert store.commit(claim, decision)
     assert codex_auto_reset._planned("known", selected, "other-right") is expected
+
+
+@pytest.mark.parametrize(
+    ("observed", "authenticated", "consumed"), [("true", "false", 0), ("false", "true", 1), ("true", "true", 1)]
+)
+@pytest.mark.asyncio
+async def test_reset_permission_follows_the_authenticated_account(monkeypatch, observed, authenticated, consumed):
+    from agent_toolkit._atk import config_resolution
+
+    rows = {"codex:observed": {"codex_auto_reset": observed}, "codex:authenticated": {"codex_auto_reset": authenticated}}
+    config.save_mutable_settings({"account_settings": json.dumps(rows)})
+    monkeypatch.setattr(config_resolution, "current_account", lambda engine: f"{engine}:observed")
+    assert config.codex_auto_reset_enabled() is (observed == "true")
+    account = _Account()
+
+    async def rpc(method, params):
+        if method == "account/read":
+            routing = {"chatgptAccountId": "authenticated"}
+            return {"account": {"type": "chatgpt", "planType": "business"}, "workspaceRouting": routing}
+        if method == "account/rateLimits/read":
+            return account.limits() | {"accountId": "authenticated", "ordinaryUsageAllowed": account.used < 100}
+        assert method == "account/rateLimitResetCredit/consume"
+        return {"outcome": account.consume(params["idempotencyKey"])}
+
+    result = await codex_auto_reset.reset_if_exhausted(rpc, verify_permission=True)
+    assert account.consumed == consumed and result.recovered is bool(consumed)

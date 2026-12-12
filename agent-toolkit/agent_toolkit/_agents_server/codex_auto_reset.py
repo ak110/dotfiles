@@ -46,6 +46,10 @@ def enabled() -> bool:
     return config_resolution.codex_auto_reset_enabled()
 
 
+def enabled_for(identity: str) -> bool:
+    return config_resolution.codex_auto_reset_enabled_for(identity)
+
+
 def idempotency_key(account: str, resets_at: int) -> str:
     return str(uuid.uuid5(_KEY_NAMESPACE, f"{account}:{resets_at}"))
 
@@ -164,7 +168,8 @@ async def reset_if_exhausted(request: Request, *, verify_permission: bool = Fals
             current = await run_file_operation(usage_control.local_store().snapshot)
             if current.cutover is not None and (not guarded or raw.get("accountId") != identity):
                 return Result(False, diagnostic="リセット対象の接続世代とアカウントを確認できない")
-            if not await run_file_operation(enabled) or not await run_file_operation(_planned, identity, selected, credit_id):
+            permitted = await run_file_operation(enabled_for, identity)
+            if not permitted or not await run_file_operation(_planned, identity, selected, credit_id):
                 return Result(False, diagnostic="リセット権の使用許可または対象の判断を確認できない")
             if _available_credit(selected) != (available, credit_id):
                 return Result(False, diagnostic="リセット権の期限または対象が変わった")

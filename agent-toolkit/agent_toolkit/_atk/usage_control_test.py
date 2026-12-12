@@ -254,6 +254,38 @@ def test_unconfigured_host_stops_only_after_subscription_is_revoked(tmp_path: Pa
     assert codex_connection.provider_entries("delegate") == ()
 
 
+@pytest.mark.parametrize("engine", ["claude", "codex"])
+@pytest.mark.parametrize("credits_connection", [False, True])
+def test_unreadable_observation_closes_every_launch_until_it_is_readable(
+    tmp_path: Path, monkeypatch, engine: str, credits_connection: bool
+):
+    from agent_toolkit._atk import claude_connection, codex_connection, config_resolution
+
+    connection = {
+        "claude": {"claude_credits_env": "ANTHROPIC_API_KEY=credits-test"},
+        "codex": {"codex_credits_provider": "credits-fixture"},
+    }
+    row = {f"{engine}_subscription_permitted": "false"}
+    values = connection[engine] if credits_connection else {}
+    _write_config(tmp_path, values | {"account_settings": json.dumps({f"{engine}:fixture": row})})
+    usage_settings.record_metadata(engine, {"account": "fixture", "account_key": "fixture"})
+    original = usage_settings.read_metadata
+
+    def unreadable(name: str):
+        raise OSError(name)
+
+    monkeypatch.setattr(usage_settings, "read_metadata", unreadable)
+    assert config_resolution.allocation_kinds(engine) == frozenset()
+    if engine == "codex":
+        assert codex_connection.managed() and codex_connection.provider_entries("delegate") == ()
+    else:
+        assert claude_connection.managed() and claude_connection.candidates("delegate").connections == ()
+    monkeypatch.setattr(usage_settings, "read_metadata", original)
+    assert "subscription" not in config_resolution.allocation_kinds(engine)
+    _write_config(tmp_path, values | {"account_settings": json.dumps({f"{engine}:fixture": {}})})
+    assert "subscription" in config_resolution.allocation_kinds(engine)
+
+
 @pytest.mark.parametrize(("permitted", "launch"), [("true", True), ("false", False)])
 def test_claude_without_connection_settings_follows_subscription_permission(tmp_path: Path, permitted, launch):
     from agent_toolkit._atk import claude_connection, config_resolution
