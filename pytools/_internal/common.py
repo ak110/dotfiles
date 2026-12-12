@@ -256,6 +256,7 @@ def run_subprocess(
     cwd: Path | None = None,
     tag: str | None = None,
     env_overrides: dict[str, str] | None = None,
+    env: Mapping[str, str] | None = None,
     encoding: str = "utf-8",
 ) -> subprocess.CompletedProcess[str] | None:
     """サブプロセスを指定エンコーディング + `errors="replace"` で実行する共通ラッパー。
@@ -275,10 +276,12 @@ def run_subprocess(
     `env_overrides` を指定したときは現プロセスの環境をベースに該当キーを
     上書きしたdictを `env` として渡す（`None` を渡すと現プロセスの環境を継承する）。
     """
-    env: dict[str, str] | None = None
+    if env is not None and env_overrides is not None:
+        raise ValueError("envとenv_overridesは同時に指定できない")
+    child_env: dict[str, str] | None = dict(env) if env is not None else None
     if env_overrides is not None:
-        env = os.environ.copy()
-        env.update(env_overrides)
+        child_env = os.environ.copy()
+        child_env.update(env_overrides)
     try:
         with process_scope(
             cmd,
@@ -289,7 +292,7 @@ def run_subprocess(
             errors="replace",
             cwd=cwd,
             stdin=subprocess.DEVNULL,
-            env=env,
+            env=child_env,
         ) as process:
             stdout, stderr = process.communicate(timeout=timeout)
             return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)

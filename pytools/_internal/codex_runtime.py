@@ -10,7 +10,10 @@ import ntpath
 import os
 import stat
 import sys
+from collections.abc import Mapping
 from pathlib import Path, PureWindowsPath
+
+lazy from agent_toolkit._common import mcp_environment
 
 from pytools._internal import common
 
@@ -19,6 +22,19 @@ def codex_home() -> Path:
     """公式インストーラーと同じ実効CODEX_HOMEを返す。"""
     value = os.environ.get("CODEX_HOME")
     return Path(value) if value else Path.home() / ".codex"
+
+
+def shared_daemon_environment(environment: Mapping[str, str] | None = None) -> dict[str, str]:
+    """共有の管理daemonを起動・再起動する子へ渡す完全な環境を返す。  pyfltr: allow-comment
+
+    daemonは後から接続する全ての会話のツールへ自分の環境を引き継ぐため、起動した会話だけの値
+    （委譲の印・所有者・会話ID）を共通層の`strip_conversation_context`と同じ名前で除く。
+    Codexのホーム・ロケール・プロキシなど他の値は残す。
+    `run_subprocess`の`env_overrides`は元の環境へ足すため、除いた値が戻らないよう`env`に渡す。
+    """
+    result = dict(os.environ if environment is None else environment)
+    mcp_environment.strip_conversation_context(result)
+    return result
 
 
 def standalone_root() -> Path:
