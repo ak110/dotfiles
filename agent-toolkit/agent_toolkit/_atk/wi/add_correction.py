@@ -68,4 +68,5 @@ def warn_missing_analysis(session_id: str | None, filenames: list[str]) -> None:
             "調べられなければ、独立別件として理由、確定事実、仮説、残る問いを書く"
         ),
         to_stderr=False,
+        source="wi-add-missing-cause-after-correction",
     )

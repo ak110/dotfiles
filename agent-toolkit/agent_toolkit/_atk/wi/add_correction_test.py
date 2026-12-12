@@ -69,5 +69,6 @@ def test_add_after_correction(
     if case == "missing":
         (saved,) = notes.rglob("*.md")
         assert "成功:" in capture.out and saved.name in capture.out
+        assert '<atk-auto source="wi-add-missing-cause-after-correction" kind="warn">' in capture.out
         assert "atk wi edit" in capture.out and "## 原因分析" in capture.out and "独立別件" in capture.out
         assert "submitter_session" not in saved.read_text(encoding="utf-8")
