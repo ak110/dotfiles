@@ -155,7 +155,8 @@ async def test_transcript_opens_at_newest_and_loads_older_pages_upward(
         response = await page.request.get(f"http://127.0.0.1:{port}/api/process-loop/status")
         assert response.ok
         resources = await response.json()
-        assert resources["load"] == [0.25, 8] and resources["pressure"] == [4, 0, 0.0]
+        assert "load" not in resources and "pressure" not in resources
+        assert list(resources["windows"][0]) == ["adopted_regular"]
 
         anchor = events.first
         anchor_text = await anchor.locator(".markdown-body, pre").first.inner_text()

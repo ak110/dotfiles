@@ -297,8 +297,10 @@
   color: var(--color-secondary-text);
   font-style: normal;
 }
+@media (width > 48rem) {
+  #screen-process-loop main { scrollbar-gutter: stable both-edges; }
+}
 #screen-process-loop main {
-  scrollbar-gutter: stable both-edges;
   overflow-anchor: none;
   background: var(--color-surface);
 }
