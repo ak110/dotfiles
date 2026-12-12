@@ -376,6 +376,7 @@
 @media (height <= 30rem) {
   :is(#screen-wi, .wi-reference-layer) dialog.detail-dialog {
     overflow-y: auto;
+    scrollbar-gutter: stable;
     scroll-padding-block: var(--space-2);
   }
   :is(#screen-wi, .wi-reference-layer) .detail-dialog > .dialog-frame {

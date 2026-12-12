@@ -1,3 +1,4 @@
+import asyncio
 import datetime
 import json
 import os
@@ -34,6 +35,13 @@ async def test_status_updates_at_boundary_without_new_utterances(
     expect = playwright.async_api.expect
     app = _app(tmp_path)
     store = retained.for_app(typing.cast(typing.Any, app))
+
+    async def refresh_boundary() -> None:
+        store.request("loop-status")
+        async with asyncio.timeout(5):
+            while (store.get("loop-status").value or {}).get("at") != now:
+                await asyncio.sleep(0.01)
+
     async with _serve(app, browser) as (_context, page, port):
         await page.clock.install(time=datetime.datetime.fromtimestamp(start, datetime.UTC))
         await page.goto(f"http://127.0.0.1:{port}/process-loop")
@@ -46,7 +54,7 @@ async def test_status_updates_at_boundary_without_new_utterances(
         await expect(stamp).to_contain_text("前回集計")
         now += 1800
         stopped = True
-        store.request("loop-status")
+        await refresh_boundary()
         await page.clock.fast_forward(11_000)
         await expect(orchestrator).to_have_text("停止")
         await expect(stamp).to_be_hidden()

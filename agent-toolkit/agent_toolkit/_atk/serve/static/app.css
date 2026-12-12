@@ -97,7 +97,7 @@
 html, body { height: 100%; }
 html:has(body[data-screen="agents"]) { overflow-y: scroll; scrollbar-gutter: stable; }
 :where(.screen main, .pane-sidebar, .review-scroll, .dialog-body, .wi-screen-scroll,
-       dialog.detail-dialog, .process-loop-overlay, .event > pre) {
+       .process-loop-overlay, .event > pre) {
   scrollbar-gutter: stable;
 }
 
@@ -362,6 +362,11 @@ button.is-pending:not(:has(> .app-icon))::before {
   padding: var(--space-2) var(--page-gutter);
   border-block-end: 1px solid var(--color-border);
   background: var(--color-surface);
+}
+/* pyfltr: allow-comment エージェントだけは文書全体がスクロールする。他の画面もナビの右端に同じ幅を取る。 */
+.screen:not(#screen-agents) > .app-header {
+  overflow: hidden;
+  scrollbar-gutter: stable;
 }
 .app-header .header-title { display: contents; }
 .skip-content {

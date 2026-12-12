@@ -209,6 +209,7 @@
 }
 #screen-plans main {
   overflow: auto;
+  scrollbar-gutter: stable both-edges;
   box-sizing: border-box;
   background: var(--color-surface);
 }
