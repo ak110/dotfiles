@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 lazy from typing import Any
 
 lazy from agent_toolkit._common import completion_exit, session_state
@@ -114,6 +115,17 @@ def _exit_requested(session_id: str, turn: list[dict]) -> bool:
     return recorded.get("session") == session_id and recorded.get("status") in ("requested", "approved", "exiting")
 
 
+_COMPACTION_TOOL = "mcp__plugin_agent-toolkit_agents_server__compact_conversation"
+# REPLの中の呼び出しは`tools["<名前>"](...)`の形だけを予約とみなし、名前を含む検索や読み取りを除く。 pyfltr: allow-comment
+_REPL_COMPACTION_CALL = re.compile(re.escape(_COMPACTION_TOOL) + r"""\\?["']\]\s*\(""")
+
+
+def _reserves_compaction(block: dict, text: str) -> bool:
+    if block.get("name") == _COMPACTION_TOOL:
+        return True
+    return block.get("name") == "REPL" and _REPL_COMPACTION_CALL.search(text) is not None
+
+
 def _waits(state: dict[str, Any], turn: list[dict]) -> bool:
     """今回のターンに回答・承認・ユーザー作業待ちの証拠があるか、判定不能なときに真を返す。  pyfltr: allow-comment"""
     asked: set[str] = set()
@@ -132,6 +144,9 @@ def _waits(state: dict[str, Any], turn: list[dict]) -> bool:
                 return True
             asked.add(str(block.get("id")))
         elif "uwi" in text and "wi add" in text:
+            return True
+        elif _reserves_compaction(block, text):
+            # 圧縮の予約は会話を続ける意思で、終了の判定（session_exit.ts）も予約中は終了しない。 pyfltr: allow-comment
             return True
         elif completion_exit.completion_call(block) is not None:
             after_report = True
