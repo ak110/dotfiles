@@ -1018,3 +1018,16 @@ agents_serverが委譲を受け付けたときだけ、`subagent_md_path`に`all
   - 再依頼は`prompt`で送り、初回の入力を再掲しない。
 
 <!-- input-contract:allocation-review:end -->
+
+<!-- return-contract:allocation-review:start -->
+<!-- 生成元: skills/delegate/roles/allocation-review.subagent.md「出力」。手動編集しない。 -->
+### 期間配分の見直し担当の返却契約
+
+役割固有の結果は次の形式のみを返し、共通返却契約で求める行は同契約に従って返す（`agent-toolkit:delegate/references/subagent.md`「返却形式の受け渡し」）。
+
+```text
+状態: completed
+結果: <保存した判断の版、または所有を得なかったこと>
+根拠: <保存か所有の応答で確認した内容>
+```
+<!-- return-contract:allocation-review:end -->
