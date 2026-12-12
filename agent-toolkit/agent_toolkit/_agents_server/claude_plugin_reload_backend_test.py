@@ -679,3 +679,55 @@ async def test_unconfirmed_cleanup_blocks_followup_and_reaches_owner_cleanup(
             assert session.session_id not in backend._residual_processes
             assert session.session_id not in backend._reclaim_failures
     assert client.disconnected and client.readers == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("remove", ["before", "after", "never"])
+async def test_collected_session_reloads_when_work_directory_returns(monkeypatch, tmp_path, remove):
+    cwd = tmp_path / "work"
+    cwd.mkdir()
+    versions = ["旧版"]
+    reloaders = []
+
+    class Reloader(claude_plugins.ClaudePluginReloader):
+        async def prepare(self):
+            reloaders.append(self)
+
+        async def reload(self, client):
+            assert cwd.is_dir()
+            versions.append("新版")
+            return {}
+
+    class Client(QueueClaudeClient):
+        async def query(self, prompt):
+            await super().query(prompt)
+            self.messages.put_nowait(ResultMessage("状態: completed\n結果: " + versions[-1]))
+
+    client = Client([[claude_agent_sdk.SystemMessage("init", {"session_id": "reload-cwd"})], []])
+    monkeypatch.setattr(claude_stream, "ClaudePluginReloader", Reloader)
+    async with claude.ClaudeServerManager(client_factory=lambda _options: client) as backend:
+        session = await backend.start("初回", str(cwd))
+        async with backend._condition:
+            await asyncio.wait_for(backend._condition.wait_for(lambda: session.result_available), timeout=5)
+        assert session.agent_message.endswith("旧版")
+        session.result_delivered = True
+        reloader = reloaders[0]
+        if remove == "before":
+            cwd.rmdir()
+        reloader.request_reload()
+        if remove == "after":
+            cwd.rmdir()
+        for _ in range(2):
+            await reloader.reload_if_idle(client, session)
+        if remove != "never":
+            assert reloader.pending and versions == ["旧版"]
+            cwd.mkdir()
+        assert (await backend.send_message(session, "後続"))["delivery"] == "reply_started"
+        async with backend._condition:
+            await asyncio.wait_for(backend._condition.wait_for(lambda: session.result_available), timeout=5)
+        assert session.agent_message.endswith("新版")
+        assert not reloader.pending
+    for _ in range(2):
+        reloader.mark_changed()
+        await reloader.reload_if_idle(client, session)
+    assert versions == ["旧版", "新版"]

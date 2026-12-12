@@ -20,7 +20,7 @@ from agent_toolkit._agents_server.service_resources import ResourceBroker, sdk_e
 from agent_toolkit._agents_server.state import SessionState
 
 
-@pytest.mark.parametrize("failure", ["before", "after"])
+@pytest.mark.parametrize("failure", ["before", "after", "missing"])
 @pytest.mark.asyncio
 async def test_adopted_plugin_reload_recovers_connection_without_reapplying(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str
@@ -58,7 +58,7 @@ async def test_adopted_plugin_reload_recovers_connection_without_reapplying(
     async def request(_origin, operation, arguments):
         nonlocal failed
         reload_call = operation == "call" and arguments["arguments"]["name"] == "plugin_reload"
-        if reload_call and not failed:
+        if reload_call and not failed and failure != "missing":
             failed = True
             if failure == "after":
                 await broker.call(**arguments)
@@ -66,7 +66,10 @@ async def test_adopted_plugin_reload_recovers_connection_without_reapplying(
         return await getattr(broker, operation)(**arguments)
 
     monkeypatch.setattr(service_rpc, "request", request)
-    async with Reloader({"plugins": [{"path": str(tmp_path / "old")}]}, asyncio.get_running_loop()) as reloader:
+    cwd = tmp_path / "work"
+    cwd.mkdir()
+    options = {"cwd": str(cwd), "plugins": [{"path": str(tmp_path / "old")}]}
+    async with Reloader(options, asyncio.get_running_loop()) as reloader:
         first = SdkResource.create(Runtime("G1", {"generation": "G1"}, broker), Raw, None, reloader=reloader)
         await first.connect()
         reloader.request_reload()
@@ -77,9 +80,15 @@ async def test_adopted_plugin_reload_recovers_connection_without_reapplying(
             await target.read_plugin_state()
             session = SessionState("s", str(tmp_path), engine="claude")
             session.cli_turn_state = "idle"
+            session.result_delivered = True
+            if failure == "missing":
+                cwd.rmdir()
             await target.reload_if_idle(target, session)
             assert target.plugin_path == tmp_path / "old"
             assert len(applied) == int(failure == "after")
+            if failure == "missing":
+                assert reloader.pending
+                cwd.mkdir()
             await target.reload_if_idle(target, session)
             assert target.plugin_path == tmp_path / "new" and target.updated
             assert applied == [True]

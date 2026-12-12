@@ -502,7 +502,10 @@ class ClaudePluginReloader:
             await self.reload_pending(client, session.session_id)
 
     async def reload_pending(self, client: Any, session_id: str) -> None:
-        if not self._reload_pending:
+        if not self._reload_pending or self._closed:
+            return
+        cwd = self.options.get("cwd")
+        if cwd and not await run_file_operation(Path(cwd).is_dir):
             return
         self._reload_pending = False
         trigger, self._trigger = self._trigger, None
@@ -513,7 +516,10 @@ class ClaudePluginReloader:
             raise
         # 更新元・ファイル操作・SDKの失敗は、この任意の更新境界で会話の失敗と分離する。
         # CancelledErrorは所有タスクの終了要求なので伝播させる。
-        except Exception:  # noqa: BLE001  # 任意更新の境界。会話の失敗と分け、例外ログに残す
+        except Exception as error:  # noqa: BLE001  # 任意更新の境界。会話の失敗と分け、例外ログに残す
+            if isinstance(error, _InventoryUnavailable) and cwd and not await run_file_operation(Path(cwd).is_dir):
+                self.request_reload()
+                return
             _LOG.exception(
                 "claude_plugin_reload_failed session_id=%s。"
                 "この例外ログと同じcwd・設定のclaude plugin list --jsonで更新入力を確認し、"

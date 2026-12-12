@@ -31,8 +31,10 @@ _JOURNALS = {
     ],
 }
 _FILES = ("agents-server.log", "update-dotfiles.log", "sync-report.json", "update-failures.json")
-_ERROR = re.compile(r"\b(?:ERROR|CRITICAL|FATAL|FAILED|FAILURE|exception|Traceback)\b|異常終了|失敗|できない", re.I)
-_WARNING = re.compile(r"\bWARN(?:ING)?\b|警告", re.I)
+_LEVELS = {"CRITICAL": 2, "FATAL": 2, "ERROR": 3, "WARNING": 4, "WARN": 4}
+_JOURNAL_LOG = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+ \S+ (\w+) ")
+_EXIT = re.compile(r"異常終了|Main process exited, code=(?:killed|dumped|exited), status=[1-9]|Failed with result '")
+_UPDATE_FAILURE = re.compile(r"完了: 更新 \d+ 件 / スキップ \d+ 件 / 失敗 [1-9]\d* 件")
 _RESTART = re.compile(r"Scheduled restart job|restart counter|再起動", re.I)
 _LOG = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+) (?:run=\S+ )?(\w+) (.*)")
 
@@ -57,7 +59,7 @@ def _run(argv: list[str]) -> str:
 
 def _events(name: str, argv: list[str], since: float, until: float) -> list[tuple[float, int, str]]:
     if name in _JOURNALS:
-        argv = ["journalctl", "--user", *argv, "--since", f"@{since:.6f}", "--until", f"@{until:.6f}", "-o", "json"]
+        argv = ["journalctl", "--user", *_JOURNALS[name], "--since", f"@{since:.6f}", "--until", f"@{until:.6f}", "-o", "json"]
     else:
         argv = [arg.replace("{since}", _iso(since)).replace("{until}", _iso(until)) for arg in argv]
     events = []
@@ -66,7 +68,11 @@ def _events(name: str, argv: list[str], since: float, until: float) -> list[tupl
         if name in _JOURNALS:
             ts = int(data["__REALTIME_TIMESTAMP"]) / 1_000_000
             priority = int(data.get("PRIORITY", 6))
-            message = data["MESSAGE"]
+            message = str(data["MESSAGE"])
+            if name == "process-loop" and message.startswith("ERROR process-loop:"):
+                priority = min(priority, 3)
+            elif name == "serve" and (match := _JOURNAL_LOG.match(message)):
+                priority = min(priority, _LEVELS.get(match[1], 6))
         else:
             stamp = datetime.datetime.fromisoformat(data["time"])
             if stamp.tzinfo is None:
@@ -106,7 +112,10 @@ def _read_log(path: Path, previous: dict[str, Any], cursor: dict[str, Any]) -> l
             if m := _LOG.match(raw.decode("utf-8", errors="replace")):
                 stamp = datetime.datetime.fromisoformat(m[1]).timestamp()
                 if resume or stamp > previous["at"]:
-                    events.append((stamp, 6, m[2] + " " + m[3]))
+                    priority = _LEVELS.get(m[2], 6)
+                    if path.name.startswith("update-dotfiles.log") and _UPDATE_FAILURE.fullmatch(m[3]):
+                        priority = 3
+                    events.append((stamp, priority, m[2] + " " + m[3]))
         cursor.update(inode=stat.st_ino, offset=stream.tell())
     return events
 
@@ -130,11 +139,11 @@ def _candidates(events: list[tuple[float, int, str]]) -> list[dict[str, Any]]:
     groups: dict[tuple[str, str], list[float]] = defaultdict(list)
     for stamp, priority, text in events:
         message = " ".join(redact_secrets(text).split())
-        if priority <= 3 or (priority != 4 and not _WARNING.search(message) and _ERROR.search(message)):
+        if priority <= 3 or _EXIT.search(message):
             kind = "error"
         elif _RESTART.search(message):
             kind = "restart"
-        elif priority == 4 or _WARNING.search(message):
+        elif priority == 4:
             kind = "warning"
         else:
             continue

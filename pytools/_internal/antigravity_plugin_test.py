@@ -256,3 +256,36 @@ def test_agent_toolkit_projection_keeps_the_runtime_output_policy() -> None:
     relative = Path("agent_toolkit/_common/output-policy.ts")
     projected = subject.outputs(root)
     assert projected[relative][0] == (root / "agent-toolkit" / relative).read_bytes()
+
+
+@pytest.mark.parametrize("plugin", subject.PLUGIN_NAMES)
+def test_reading_ranges_cover_projected_skills(plugin: str) -> None:
+    root = find_dotfiles_root()
+    assert root is not None
+    projected = subject.outputs(root, plugin)
+    checked = 0
+    for path, (body, _) in projected.items():
+        if path.name != "antigravity-full-instructions.md":
+            continue
+        entry = projected[path.parent.parent / "SKILL.md"][0]
+        assert len(entry) <= subject.RULE_FILE_BYTES
+        lines = body.splitlines(keepends=True)
+        ranges = entry.decode().split("行範囲（両端を含む）: ")[1].splitlines()[0]
+        cursor = 1
+        parts = []
+        for bounds in ranges.split("、"):
+            start, end = map(int, bounds.split("-"))
+            assert cursor == start <= end <= len(lines)
+            part = b"".join(lines[start - 1 : end])
+            assert len(part) <= subject.RULE_FILE_BYTES
+            parts.append(part)
+            cursor = end + 1
+        assert b"".join(parts) == body
+        checked += 1
+    assert checked
+
+
+def test_reading_ranges_count_utf8_and_final_line(source: Path) -> None:
+    assert subject._reading_ranges("あ" * 7999 + "ab\n末尾") == "1-1、2-2"
+    assert subject._reading_ranges("あ" * 7998 + "ab\n末") == "1-2"
+    assert "行範囲" not in subject.outputs(source)[_CHECK_SKILL][0].decode()

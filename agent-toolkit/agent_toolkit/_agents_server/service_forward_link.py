@@ -284,6 +284,12 @@ class Forwarder:
             self.failure = error
         finally:
             with self.condition:
+                if (
+                    self.failure is None
+                    and self.startup_messages
+                    and all(replied and message.get("method") == "initialize" for message, replied in self.startup_messages)
+                ):
+                    self.startup_messages.clear()
                 self.condition.wait_for(lambda: self.closed or (not self.startup_messages and not self._flushing))
                 self.input_closed = True
                 peer = self.peer

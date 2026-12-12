@@ -112,9 +112,22 @@ def _response_result(tool: str, response: CallToolResult | InputRequiredResult) 
 class _InitializationLogTracker:
     def __init__(self) -> None:
         self._pending_request_ids: set[str | int] = set()
+        self._send_error: BaseException | None = None
+
+    def reported(self, error: BaseException) -> bool:
+        if isinstance(error, BaseExceptionGroup):
+            return all(self.reported(child) for child in error.exceptions)
+        return error is self._send_error
 
     def receive(self, message: SessionMessage | Exception) -> None:
         root = getattr(message, "message", None)
+        if getattr(root, "method", None) == "notifications/cancelled":
+            params = getattr(root, "params", None)
+            identifier = params.get("requestId") if isinstance(params, dict) else None
+            if type(identifier) in (str, int) and identifier in self._pending_request_ids:
+                self._pending_request_ids.remove(identifier)
+                _LOG.info("MCP initializeの取り消しを受信しました: request_id=%s", identifier)
+            return
         if getattr(root, "method", None) != "initialize":
             return
         request_id = getattr(root, "id", None)
@@ -146,6 +159,7 @@ class _InitializationLogTracker:
         if request_id not in self._pending_request_ids:
             return
         self._pending_request_ids.remove(request_id)
+        self._send_error = exc
         _LOG.error(
             "MCP initialize応答の送信に失敗しました: request_id=%s exception_type=%s exception=%s",
             request_id,
