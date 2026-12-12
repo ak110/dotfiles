@@ -206,6 +206,20 @@ content.py:574: TypeError</failure>
     )
 
 
+def test_exception_group_uses_only_frames_matching_the_module() -> None:
+    xml = """
+    <testsuite>
+      <testcase classname="agent-toolkit.pkg.sample_test.TestMove" name="test_move[a]">
+        <failure>  |   File "/__w/repo/repo/agent-toolkit/pkg/sample_test.py", line 126, in test_move
+      |   File "/__w/repo/repo/agent-toolkit/pkg/sample_test.py", line 149, in test_move</failure>
+      </testcase>
+      <testcase classname="pkg.other_test" name="test_other">
+        <error>  |   File "/__w/repo/repo/other_test.py", line 10, in test_other</error>
+      </testcase>
+    </testsuite>"""
+    assert evidence._junit_nodes(_archive(xml)) == (["agent-toolkit/pkg/sample_test.py::TestMove::test_move[a]"], 1)
+
+
 @pytest.mark.parametrize("declaration", ["<!DOCTYPE testsuite>", '<!ENTITY x "y">'])
 def test_junit_disallows_declarations_across_chunks(declaration: str) -> None:
     with pytest.raises(ValueError, match="DTD"):

@@ -21,6 +21,7 @@ _MAX_JUNIT_BYTES = 8 * 1024 * 1024
 _MAX_XML_BYTES = 64 * 1024 * 1024
 _NODE_ID = re.compile(r"(?m)^(?:CPU上限: |FAILED |ERROR )?([^\n :]+\.py::.+?)(?=: | - |\r?$)")
 _PYTEST_TRACE = re.compile(r"(?m)^([\w./-]+\.py):[0-9]+:")
+_PYTHON_TRACE = re.compile(r'(?m)^[ |]*File "([^"\n]+\.py)", line [0-9]+, in ')
 
 
 def _github(endpoint: str, *, paginate: bool = False) -> Any:
@@ -160,7 +161,17 @@ def _case_nodes(case: ET.Element) -> set[str]:
         return found
     classname = case.get("classname", "")
     for text in texts:
-        for path in _PYTEST_TRACE.findall(text.replace("\\", "/")):
+        trace = text.replace("\\", "/")
+        paths = _PYTEST_TRACE.findall(trace)
+        for frame in _PYTHON_TRACE.findall(trace):
+            parts = classname.split(".")
+            while parts:
+                relative = "/".join(parts) + ".py"
+                if frame == relative or frame.endswith("/" + relative):
+                    paths.append(relative)
+                    break
+                parts.pop()
+        for path in paths:
             module = path.removesuffix(".py").replace("/", ".")
             if classname == module or classname.startswith(module + "."):
                 classes = classname[len(module) :].replace(".", "::")
