@@ -91,9 +91,11 @@ def diagnose(
     return OwnerLost(session_id, resolution, count_stranded_notices(session_id, own_root_session_id, state_root))
 
 
-def count_stranded_notices(session_id: str, own_root_session_id: str | None, state_root: pathlib.Path | None = None) -> int:
+def count_stranded_notices(
+    session_id: str, own_root_session_id: str | None, state_root: pathlib.Path | None = None, *, roots: list[str] | None = None
+) -> int:
     count = 0
-    for root_session_id in _result_roots(session_id, own_root_session_id, state_root):
+    for root_session_id in _result_roots(session_id, own_root_session_id, state_root, roots=roots):
         directory = shared_layout.notices_directory(root_session_id, state_root)
         try:
             count += sum(1 for path in directory.iterdir() if path.suffix == ".json" and path.name.startswith(f"{session_id}."))
@@ -170,10 +172,12 @@ def read_stranded_notices(
     return notices
 
 
-def has_stranded_result(session_id: str, own_root_session_id: str | None, state_root: pathlib.Path | None = None) -> bool:
+def has_stranded_result(
+    session_id: str, own_root_session_id: str | None, state_root: pathlib.Path | None = None, *, roots: list[str] | None = None
+) -> bool:
     return any(
         retained_results.read_retained_result(root_session_id, session_id, state_root) is not None
-        for root_session_id in _result_roots(session_id, own_root_session_id, state_root)
+        for root_session_id in _result_roots(session_id, own_root_session_id, state_root, roots=roots)
     )
 
 
