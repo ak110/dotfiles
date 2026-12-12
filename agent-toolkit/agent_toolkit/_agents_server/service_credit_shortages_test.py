@@ -22,12 +22,12 @@ from agent_toolkit._testing.agents_server_support import (
     _wait_until_terminal,
     install_backend,
 )
-from agent_toolkit._testing.config_support import permit_credits
+from agent_toolkit._testing.config_support import observe_stopping_subscriptions
 
 
 @pytest.fixture(autouse=True)
-def _credits_permitted(monkeypatch: pytest.MonkeyPatch) -> None:
-    permit_credits(monkeypatch)
+def _observe_accounts() -> None:
+    observe_stopping_subscriptions()
 
 
 @pytest.mark.asyncio

@@ -113,8 +113,7 @@ Codexの委譲先は既定ではAPIクレジット、サブスクリプション
 - サブスクリプション（`subscription`）: `codex login`でChatGPTログインし、provider `openai`を使う
 - 従量課金API（`payg`）: `config.toml`へproviderを定義し、APIキーを環境変数へ設定して`codex_payg_provider`へ登録する（APIキーでCodexへログインしている場合は`openai`を指定する）
 
-移行後に新しい接続を登録するときは、利用枠画面の「アカウントの設定」で対象の`codex_subscription_permitted`・`codex_credits_permitted`を確認する。
-新しく登録したクレジットは`inherit`では使えないため、利用する場合だけ`codex_credits_permitted`を`true`にする。
+クレジットを使わない場合は、`codex_credits_provider`の登録を解除する。
 従量課金は端末の週予算で許可する。
 次は週20 USDまで許可する例である（禁止するなら`0`）。
 

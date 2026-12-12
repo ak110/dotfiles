@@ -18,14 +18,6 @@ _SETTING_USES = {
     "chores_fast_model": (_MODEL_CONSUMER, "短い定型処理で応答時間を短くする"),
     "orchestrate_model": (_MODEL_CONSUMER, "オーケストレーターとrun-skillに合うモデルを選ぶ"),
     "write_model": (_MODEL_CONSUMER, "執筆に使うモデルを選ぶ"),
-    **{
-        f"{engine}_{kind}_permitted": (
-            "config_resolution.allocation_kindsと期間配分の利用許可",
-            "製品とアカウントごとに使ってよい支払い区分を決める",
-        )
-        for engine in ("claude", "codex")
-        for kind in ("subscription", "credits")
-    },
     "claude_payg_weekly_budget_usd": (_CONNECTION_CONSUMER, "Claudeの従量課金APIの週次上限予算を決める"),
     "codex_payg_weekly_budget_usd": (_CONNECTION_CONSUMER, "Codexの従量課金APIの週次上限予算を決める"),
     "claude_payg_account": (
@@ -41,8 +33,8 @@ _SETTING_USES = {
         "リセット権を持つアカウントで取り置きをやめ、利用上限でリセット権を使って委譲を続ける",
     ),
     "account_settings": (
-        "config_settings.account_rowを使う各読み取り箇所（allocation_kinds・codex_auto_resetなど）",
-        "支払い区分の利用許可とリセット権の自動使用をアカウントごとに変える",
+        "config_settings.account_rowを使う各読み取り箇所（codex_auto_reset）",
+        "リセット権の自動使用をアカウントごとに変える",
     ),
     "claude_code_mode": (
         "update_claude_settings・agent_launcher・orchestratorのCode Mode制御",

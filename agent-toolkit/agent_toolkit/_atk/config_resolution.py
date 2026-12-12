@@ -178,26 +178,6 @@ def _allocation_snapshot() -> usage_allocation.Snapshot | None:
         return None
 
 
-def permitted(
-    engine: str, identity: str | None, kind: str, *, explicit: str, cutover: usage_allocation.Cutover | None, configured: bool
-) -> bool:
-    """支払い区分の利用許可を返す。明示した値を優先し、`inherit`は移行時に利用できた区分だけを許す。  pyfltr: allow-comment
-
-    サブスクリプションは従来から追加の支払いなしに使えたため許す。
-    クレジットは、識別できたアカウントで移行時点に専用の接続を設定していた場合だけ許し、移行後に設定した接続は許さない。
-    """
-    if explicit in ("true", "false"):
-        return explicit == "true"
-    if kind == "subscription":
-        return True
-    if not identity:
-        return False
-    if cutover is None:
-        return configured
-    account = usage_permissions.Account(engine, identity)
-    return any(row.account.account == account and row.account.credits is True for row in cutover.baseline_permissions)
-
-
 def allocation_kinds(engine: str) -> frozenset[str]:
     """ユーザーがこのアカウントに許した接続の種類を返す。読めなければ空集合にして閉じる。  pyfltr: allow-comment
 
@@ -221,34 +201,10 @@ def allocation_with_reason(engine: str) -> tuple[frozenset[str], usage_permissio
     account = config_settings.account_identifier(engine, profile.get("account_key" if engine == "claude" else "account"))
     identity = account.partition(":")[2] if account else None
 
-    def explicit(kind: str) -> str:
-        key = f"{engine}_{kind}_permitted"
-        if identity:
-            return resolve_mutable_setting(key, account=account)
-        # アカウントを識別できない時は、どれかのアカウントで外した区分を使わない。  pyfltr: allow-comment
-        table = config_settings.parse_account_settings(resolve_mutable_setting("account_settings"), keep_unknown=True)
-        if any(row.get(key) == "false" for name, row in table.items() if name.startswith(f"{engine}:")):
-            return "false"
-        return resolve_mutable_setting(key)
-
     try:
-        kinds = frozenset(
-            {"payg"}
-            | {
-                kind
-                for kind in ("subscription", "credits")
-                if permitted(
-                    engine,
-                    identity,
-                    kind,
-                    explicit=explicit(kind),
-                    cutover=snapshot.cutover,
-                    configured=bool(resolve_mutable_setting(CREDITS_CONNECTION_KEYS[engine])),
-                )
-            }
-        )
-        if "subscription" not in kinds:
-            return kinds, usage_permissions.Reason.FORBIDDEN
+        kinds = frozenset({"subscription", "payg"})
+        if resolve_mutable_setting(CREDITS_CONNECTION_KEYS[engine]):
+            kinds |= {"credits"}
         subject = usage_permissions.Account(engine, identity)
         permission = usage_permissions.Permissions(subject, subscription=True, credits="credits" in kinds)
         route = usage_permissions.Route(
@@ -264,7 +220,7 @@ def allocation_with_reason(engine: str) -> tuple[frozenset[str], usage_permissio
 
 ALLOCATION_DENIAL = (
     "利用を許可していない支払い区分は使わない。枯渇時の課金先が不明ならatk config usage --refreshで再取得する"
-    "（`atk config get <engine>_subscription_permitted --account current`などで許可を確認する）"
+    "。クレジットは専用の接続を設定した場合だけ使う"
 )
 
 
@@ -694,4 +650,10 @@ def resolve_mutable_setting(
         )
         displayed = "[REDACTED]" if key in env_values.SETTING_FILES or key in env_values.GEMINI_KEYS else value
         raise ActionableError(f"{source}の値が不正です（値: {displayed}）。{error}", next_action=next_action) from error
+    if key == "account_settings":
+        table = config_settings.parse_account_settings(value, keep_unknown=True)
+        for row in table.values():
+            for retired in config_settings.RETIRED_PERMISSIONS:
+                row.pop(retired, None)
+        return json.dumps({name: row for name, row in table.items() if row}, ensure_ascii=False, sort_keys=True)
     return config_settings.normalize_setting(key, value)

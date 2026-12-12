@@ -86,7 +86,7 @@ def test_migrate_only_once_with_temporary_budget_and_revocation(tmp_path: Path, 
     config_usage.update_temporary(None, None, None)
     again = usage_control.synchronize(store)
     assert again.cutover == snapshot.cutover
-    assert not again.permissions[0].account.subscription
+    assert again.permissions[0].account.subscription
     payg = again.permissions[0].account.payg
     assert payg and payg.weekly_budget_usd == 100
     assert usage_control.synchronize(store) == again
@@ -222,14 +222,13 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
     assert config.parse_unresolved_model_candidates("execute") == [("codex", "environment", "low")]
     monkeypatch.delenv(config._config_env_name("execute_model"))
     assert config.parse_unresolved_model_candidates("execute") == [("codex", "fixture", "high")]
-    _permit(tmp_path, values, credits="false")
+    _write_config(tmp_path, values | {"codex_credits_provider": ""})
     assert config_resolution.connection_order("codex", "delegate") == ("subscription",)
     assert config.parse_unresolved_model_candidates("execute") == [("codex", "fixture", "high")]
     # 判断の候補がすべて許可外なら、移行時に一度だけ読んだ初回候補へ戻り、その後の保存値は読まない。  pyfltr: allow-comment
-    _permit(tmp_path, values | {"execute_model": "codex:later/low"}, subscription="false", credits="false")
-    assert config_resolution.connection_order("codex", "delegate") == ()
-    assert config.parse_unresolved_model_candidates("execute") == [("codex", "configured", "low")]
+    _write_config(tmp_path, {"execute_model": "codex:later/low"})
     _subscription("other")
+    assert config.parse_unresolved_model_candidates("execute") == [("codex", "configured", "low")]
     assert config_resolution.connection_order("codex", "delegate") == ("subscription",)
 
 
@@ -237,13 +236,13 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
     ("before", "after", "explicit", "expected"),
     [
         ("credits-fixture", "credits-fixture", "inherit", ("credits", "subscription")),
-        ("credits-fixture", "credits-fixture", "false", ("subscription",)),
-        ("", "credits-new", "inherit", ("subscription",)),
-        ("", "credits-new", "true", ("credits", "subscription")),
+        ("credits-fixture", "credits-fixture", "false", ("credits", "subscription")),
+        ("", "credits-new", "inherit", ("credits", "subscription")),
+        ("credits-fixture", "", "true", ("subscription",)),
     ],
     ids=["existing", "forbidden", "new", "explicit"],
 )
-def test_migration_inherits_only_credits_usable_before(tmp_path: Path, before, after, explicit, expected):
+def test_credits_follow_connection_not_legacy_values(tmp_path: Path, before, after, explicit, expected):
     from agent_toolkit._atk import config_resolution
 
     store = _seed()
@@ -258,11 +257,11 @@ def test_migration_inherits_only_credits_usable_before(tmp_path: Path, before, a
     assert again.permissions[0].account.credits is ("credits" in expected)
 
 
-def test_unknown_account_does_not_inherit_credits(tmp_path: Path):
+def test_credits_use_dedicated_provider_without_subscription(tmp_path: Path):
     from agent_toolkit._atk import config_resolution
 
     _write_config(tmp_path, {"codex_credits_provider": "credits-fixture"})
-    assert config_resolution.connection_order("codex", "delegate") == ()
+    assert config_resolution.connection_order("codex", "delegate") == ("credits",)
 
 
 def test_unreadable_permissions_close_the_launch(monkeypatch):
@@ -271,7 +270,7 @@ def test_unreadable_permissions_close_the_launch(monkeypatch):
     original = config_resolution.resolve_mutable_setting
 
     def unreadable(key: str, **kwargs) -> str:
-        if key.endswith("_permitted"):
+        if key == "codex_credits_provider":
             raise ValueError("broken")
         return original(key, **kwargs)
 
@@ -281,15 +280,15 @@ def test_unreadable_permissions_close_the_launch(monkeypatch):
     assert config_resolution.connection_order("codex", "delegate") == ()
 
 
-def test_unconfigured_host_stops_only_after_subscription_is_revoked(tmp_path: Path):
+def test_unconfigured_host_ignores_retired_permission(tmp_path: Path):
     from agent_toolkit._atk import codex_connection
 
     _write_config(tmp_path, {})
     _subscription("fixture")
     assert not codex_connection.managed()
     _permit(tmp_path, {}, subscription="false")
-    assert codex_connection.managed()
-    assert codex_connection.provider_entries("delegate") == ()
+    assert not codex_connection.managed()
+    assert codex_connection.provider_entries("delegate") == (("subscription", "openai"),)
 
 
 @pytest.mark.parametrize("engine", ["claude", "codex"])
@@ -337,15 +336,15 @@ def test_unreadable_observation_closes_every_launch_until_it_is_readable(
         return original(name)
 
     monkeypatch.setattr(usage_settings, "read_metadata", first_read_only)
-    assert "subscription" not in config_resolution.allocation_kinds(engine)
+    assert "subscription" in config_resolution.allocation_kinds(engine)
     monkeypatch.setattr(usage_settings, "read_metadata", original)
-    assert "subscription" not in config_resolution.allocation_kinds(engine)
+    assert "subscription" in config_resolution.allocation_kinds(engine)
     _write_config(tmp_path, values | {"account_settings": json.dumps({f"{engine}:fixture": {}})})
     assert "subscription" in config_resolution.allocation_kinds(engine)
 
 
-@pytest.mark.parametrize(("permitted", "launch"), [("true", True), ("false", False)])
-def test_claude_without_connection_settings_follows_subscription_permission(tmp_path: Path, permitted, launch):
+@pytest.mark.parametrize("permitted", ["true", "false"])
+def test_claude_ignores_legacy_subscription_permission(tmp_path: Path, permitted):
     from agent_toolkit._atk import claude_connection, config_resolution
 
     usage_settings.record_metadata(
@@ -362,11 +361,7 @@ def test_claude_without_connection_settings_follows_subscription_permission(tmp_
     assert account
     _write_config(tmp_path, {"account_settings": json.dumps({account: {"claude_subscription_permitted": permitted}})})
     candidates = claude_connection.candidates("delegate")
-    if launch:
-        assert candidates.require_first().kind == "inherit"
-    else:
-        with pytest.raises(ValueError, match="利用を許可していない"):
-            candidates.require_first()
+    assert candidates.require_first().kind == "inherit"
 
 
 def test_unknown_account_keeps_a_revoked_subscription_closed(tmp_path: Path):
@@ -621,4 +616,4 @@ def test_codex_subscription_from_authenticated_refresh_before_first_launch(tmp_p
     for role in ("delegate", "orchestrate"):
         assert codex_connection.provider_entries(role) == ((("subscription", "openai"),) if expected else ())
     _permit(tmp_path, {}, subscription="false")
-    assert not codex_connection.provider_entries("delegate")
+    assert bool(codex_connection.provider_entries("delegate")) is expected

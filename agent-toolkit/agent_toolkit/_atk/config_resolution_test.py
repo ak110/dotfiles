@@ -74,13 +74,12 @@ def test_unconfirmed_stop_does_not_allow_subscription(engine, facts):
     assert "subscription" not in config_resolution.allocation_kinds(engine)
 
 
-def test_workspace_credit_requires_its_own_permission(monkeypatch):
+def test_workspace_credit_requires_a_configured_connection(monkeypatch):
     _observe("codex", credits={"hasCredits": True, "unlimited": False})
-    key = config_settings.config_env_name("codex_credits_permitted")
-    monkeypatch.setenv(key, "true")
-    assert codex_connection.provider_entries("cli") == (("subscription", "openai"),)
-    monkeypatch.setenv(key, "false")
+    monkeypatch.setenv(config_settings.config_env_name("codex_credits_permitted"), "true")
     assert codex_connection.provider_entries("cli") == ()
+    monkeypatch.setenv(config_settings.config_env_name("codex_credits_provider"), "credits")
+    assert codex_connection.provider_entries("cli") == (("subscription", "openai"),)
 
 
 @pytest.mark.parametrize(

@@ -183,7 +183,7 @@ def clear_mutable_setting(key: str) -> bool:
 
 def account_setting_guidance(key: str) -> str:
     """アカウントごとの設定を変える入口を案内する文を返す。  pyfltr: allow-comment"""
-    return f"atk serveの利用枠画面の「アカウントの設定」か、`atk config set {key} <VALUE> --account current`で変更する"
+    return f"atk serveの設定画面の「利用枠」か、`atk config set {key} <VALUE> --account current`で変更する"
 
 
 def _save_shared_settings(path: pathlib.Path, updates: dict[str, str]) -> bool:
@@ -314,6 +314,8 @@ def _cmd_config_set_account(args: argparse.Namespace) -> None:
 
 
 def _cmd_config_get(args: argparse.Namespace, home: pathlib.Path) -> None:
+    if _config_settings.RETIRED_PERMISSIONS.intersection(args.key):
+        raise ValueError(_config_settings.PERMISSION_GUIDANCE)
     if getattr(args, "account", None) is not None:
         try:
             _cmd_config_get_account(args)
@@ -358,6 +360,8 @@ def _report_shared_fetch(shared_path: pathlib.Path) -> None:
 
 def _cmd_config_set(args: argparse.Namespace) -> None:
     account, clear = getattr(args, "account", None), getattr(args, "clear", False)
+    if args.key in _config_settings.RETIRED_PERMISSIONS:
+        raise ValueError(_config_settings.PERMISSION_GUIDANCE)
     if args.key == "gemini_api_key":
         raise ValueError(env_values.GEMINI_MIGRATION)
     if args.key == "gemini_credits_api_key" and not clear:
@@ -474,7 +478,7 @@ def resolve_model_candidates(model_type: str, *, catalog: list[dict[str, Any]] |
 
 
 _ACCOUNT_HELP = (
-    "アカウントごとの値を読み書きする。`<claude|codex>:<識別子>`か、そのキーのengineで直近に観測したアカウントを指す`current`。"
+    "アカウントごとの値を読み書きする。`codex:<識別子>`か、そのキーのengineで直近に観測したアカウントを指す`current`。"
     "対象キー: " + "、".join(_config_settings.ACCOUNT_SETTING_ENGINE)
 )
 

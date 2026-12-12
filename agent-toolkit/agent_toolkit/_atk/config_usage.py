@@ -76,6 +76,8 @@ def update_temporary(
     key: str | None, value: str | None, until: str | None, *, keep_until: bool = False
 ) -> tuple[str | None, tuple[str, ...]] | None:
     if key is not None:
+        if key in config_settings.RETIRED_PERMISSIONS:
+            raise ValueError(config_settings.PERMISSION_GUIDANCE)
         if key in config_settings.MODEL_DEFAULTS:
             raise ActionableError(
                 f"{key}は一時指定の対象外。{config_settings.STAGE_MODEL_GUIDANCE}",

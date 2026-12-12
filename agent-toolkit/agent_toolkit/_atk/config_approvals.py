@@ -40,10 +40,6 @@ PROTECTED_POLICY_KEYS = frozenset(
         "codex_payg_account",
         "claude_code_mode",
         "account_settings",
-        "claude_subscription_permitted",
-        "claude_credits_permitted",
-        "codex_subscription_permitted",
-        "codex_credits_permitted",
         "gemini_payg_weekly_budget_usd",
         "gemini_payg_account",
     }

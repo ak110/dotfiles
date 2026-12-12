@@ -156,33 +156,25 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
 
 | キー | 内容 |
 | --- | --- |
-| `claude_subscription_permitted`・`codex_subscription_permitted` | 初期値`inherit`（アカウント別）。`inherit`は使う。`false`にすると、接続の設定によらずサブスクリプションで新規起動・再開しない |
-| `claude_credits_permitted`・`codex_credits_permitted` | 初期値`inherit`（アカウント別）。`inherit`は、移行時（最初の配分の見直し）にそのアカウントで`claude_credits_env`・`codex_credits_provider`を設定済みだった場合だけ使う。移行後に設定した接続や識別できないアカウントでは使わないため、使うときは`true`にする |
 | `codex_auto_reset` | 初期値`false`（アカウント別）。ONのアカウントではCodexの週次枠を取り置かず、週次の利用上限に届いたときにリセット権を1回自動で使う（在庫が0・未取得でもONを保存できる） |
 | `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`・`gemini_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値`0`（不使用）。正の数値または`unlimited`を指定 |
-| `account_settings` | アカウント別設定を持つ共有表。直接書かず`atk config set --account`または利用枠画面から変更する |
+| `account_settings` | アカウント別設定を持つ共有表。直接書かず`atk config set --account`または設定画面から変更する |
 | `claude_code_mode` | 初期値`true`。対話Claude CodeでCode Modeを有効にするか（仕事環境で無効にする場合は`false`） |
 
 #### アカウント別設定の変更方法
 
-次の5キーはアカウントごとの値だけを持ち、端末の値としては保存しない（`--account`なしの`atk config set`は拒否される）。
-
-- Claudeアカウントの利用許可: `claude_subscription_permitted`、`claude_credits_permitted`
-- Codexアカウントの利用許可: `codex_subscription_permitted`、`codex_credits_permitted`
-- Codexアカウントのリセット権: `codex_auto_reset`
-
-変更は`atk serve`の利用枠画面（アカウント節の「アカウントの設定」。設定画面には出ない）またはCLIで行う。
-アカウントの値を消して既定値に従わせる操作は、CLIの`--clear`で行う（利用枠画面にはない）。
+Codexのリセット権の自動使用（`codex_auto_reset`）は、アカウントごとに設定する。
+`atk serve`の設定画面で「利用枠」から対象のアカウントを選んで設定・変更・削除する。
+CLIでは`--account`にアカウントか`current`（直近に観測したアカウント）を指定し、既定値に戻すには`--clear`を付ける。
 
 ```bash
-atk config set --account current claude_credits_permitted true
-atk config set --account codex:<識別子> codex_auto_reset true
-atk config set --account current claude_credits_permitted --clear
+atk config set --account current codex_auto_reset true
+atk config set --account current codex_auto_reset --clear
 ```
 
 - 優先順位: 環境変数（`AGENT_TOOLKIT_CONFIG_<キー名の大文字>`）＞一時指定＞アカウント別の値＞既定値
 - 実効値の確認: `atk config get`と`atk config show`は直近に観測したアカウントの実効値を表示する。
-  `atk config show`は、Codexの委譲を最後に起動したときの速度・時刻・理由・出所を標準エラーへ表示し、利用枠画面のCodexの「アカウントの設定」にも表示する（詳細は[Codexの起動速度](#codexの起動速度)）
+  `atk config show`は、Codexの委譲を最後に起動したときの速度・時刻・理由・出所を標準エラーへ表示する（詳細は[Codexの起動速度](#codexの起動速度)）
 
 ### Codexの起動速度
 
@@ -193,7 +185,7 @@ Codexのfast mode（高速の処理）を使うかは設定で決めず、エー
 - ChatGPT Business・Teamのサブスクリプション接続で、fast modeが通常と同じ料金になる提供期間（日本時間の2027年1月1日0時まで）の間はfast modeを使う。
 - 提供期間の終了後、対象外の契約・接続（API接続、他のプラン）、契約を確認できない場合は通常の速度を使う。
 
-`atk config show`と利用枠画面では、同じ料金で使えたfast modeだけを「高速・同額期間」と表示する。
+`atk config show`では、同じ料金で使えたfast modeだけを「高速・同額期間」と表示する。
 期間配分が選んだfast modeは「高速（期間配分の判断）」と表示し、同額とは示さない。
 
 旧設定キー`codex_fast_mode`は廃止した。
@@ -205,5 +197,5 @@ Codexのfast mode（高速の処理）を使うかは設定で決めず、エー
 
 - 設定の共有: 同じprivate-notesを同期する環境では、Code Modeなどの共有キーとアカウント別設定を共有する（ファイルの場所と共有キーは`atk config show`の標準エラーで確認）。
   特定ホストだけ変える場合は`atk config temporary`か環境変数を使い、`set`後に上書き元の案内が出たらその上書きを解除して`get`で確かめる
-- 旧設定からの移行: 以前に端末の`config.json`や共有の`atk-config.json`へ保存したアカウント別キーの値は直接参照せず、利用枠観測でアカウントを識別した時にアカウント行へ自動移行する（識別できず移せない端末値は利用枠画面に表示）。
+- 旧設定からの移行: アカウントを識別した時に端末や共有設定の`codex_auto_reset`をアカウント行へ自動移行する。
   廃止された`usage_auto_allocation`や未知キーは読み込み時に無視する（環境変数で指定している場合は解除する。詳細は[未知の設定キーと重複保存の扱い](claude-code-settings.md#未知の設定キーと重複保存の扱い)）

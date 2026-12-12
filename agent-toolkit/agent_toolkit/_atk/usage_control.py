@@ -108,7 +108,7 @@ def observe_gemini_rejection(key: str) -> None:
     )
 
 
-def _live(row: allocation.Permission, values: Mapping[str, str], cutover: allocation.Cutover | None) -> allocation.Permission:
+def _live(row: allocation.Permission, values: Mapping[str, str]) -> allocation.Permission:
     product = row.account.account.product
     if product == "agy":
         credits = credits_available(values.get("gemini_credits_api_key", ""))
@@ -132,22 +132,12 @@ def _live(row: allocation.Permission, values: Mapping[str, str], cutover: alloca
     table = config_settings.parse_account_settings(values.get("account_settings", "{}"), keep_unknown=True)
     row_settings = table.get(f"{product}:{row.account.account.identity}", {})
 
-    def permitted(kind: str) -> bool:
-        return config_resolution.permitted(
-            product,
-            row.account.account.identity,
-            kind,
-            explicit=row_settings.get(f"{product}_{kind}_permitted", "inherit"),
-            cutover=cutover,
-            configured=bool(values.get(_CREDITS_KEYS[product])),
-        )
-
     return row.model_copy(
         update={
             "account": dataclasses.replace(
                 row.account,
-                subscription=permitted("subscription"),
-                credits=permitted("credits") and bool(values.get(_CREDITS_KEYS[product])),
+                subscription=True,
+                credits=bool(values.get(_CREDITS_KEYS[product])),
                 payg=permissions.PaygPermission(wallet, budget),
             ),
             "connection_refs": tuple(
@@ -187,7 +177,7 @@ def synchronize(store: allocation.Store) -> allocation.Snapshot:
                 connection_refs=("subscription",),
             )
     cutover = snapshot.cutover
-    rows = tuple(_live(row, values, cutover) for row in existing.values())
+    rows = tuple(_live(row, values) for row in existing.values())
     if cutover is None:
         models = []
         for key, default in config_settings.MODEL_DEFAULTS.items():
@@ -197,7 +187,6 @@ def synchronize(store: allocation.Store) -> allocation.Snapshot:
             except ValueError:
                 value = default
             models.append((cast("allocation.Stage", key.removesuffix("_model")), value))
-        # 移行時点で利用できた区分を記録し、以後の`inherit`はこの記録だけに従う。  pyfltr: allow-comment
         cutover = allocation.Cutover(
             source_revision=_digest(models),
             generation=1,

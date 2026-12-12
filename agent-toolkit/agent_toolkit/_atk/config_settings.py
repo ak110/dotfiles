@@ -120,10 +120,6 @@ MUTABLE_KEY_DEFAULTS = {
     "claude_payg_account": "",
     "codex_payg_account": "",
     "codex_auto_reset": "false",
-    "claude_subscription_permitted": "inherit",
-    "claude_credits_permitted": "inherit",
-    "codex_subscription_permitted": "inherit",
-    "codex_credits_permitted": "inherit",
     "account_settings": "{}",
     "claude_code_mode": "true",
     "weekly_research_x_env": "",
@@ -173,17 +169,11 @@ HOST_SETTING_REASONS = {
 }
 
 # アカウントごとに値を持つ設定キー。値は共有設定の`account_settings`の行だけに置き、端末の値を持たない。  pyfltr: allow-comment
-ACCOUNT_SETTING_KEYS = {
-    "claude": (
-        "claude_subscription_permitted",
-        "claude_credits_permitted",
-    ),
-    "codex": (
-        "codex_subscription_permitted",
-        "codex_credits_permitted",
-        "codex_auto_reset",
-    ),
-}
+ACCOUNT_SETTING_KEYS = {"codex": ("codex_auto_reset",)}
+RETIRED_PERMISSIONS = frozenset(
+    f"{engine}_{kind}_permitted" for engine in ("claude", "codex") for kind in ("subscription", "credits")
+)
+PERMISSION_GUIDANCE = "サブスクリプションはログイン、クレジットは専用の接続の設定で利用を決める"
 ACCOUNT_SETTING_ENGINE = {key: engine for engine, keys in ACCOUNT_SETTING_KEYS.items() for key in keys}
 
 SPLIT_SETTING_KEYS = frozenset({"repositories"})
@@ -426,11 +416,6 @@ SETTING_CHOICES = {
     "dotfiles_mode": ("full", "minimal"),
     PROCESS_LOOP_SERVICE_SETTING: ("true", "false"),
     "codex_auto_reset": ("true", "false"),
-    **{
-        f"{engine}_{kind}_permitted": ("inherit", "true", "false")
-        for engine in ("claude", "codex")
-        for kind in ("subscription", "credits")
-    },
     "claude_code_mode": ("true", "false"),
     "session_review_auto_start": ("true", "false"),
     **dict.fromkeys(sorted(WEEKLY_FLAG_KEYS), ("true", "false")),
@@ -463,13 +448,7 @@ _SETTING_DESCRIPTIONS = {
         "Codexの週次の利用上限に届いた時に、リセット権を1回使って委譲を続けるか"
         "（trueの間は週次枠の取り置きで止めない。リセット権が無い時は期間配分の上限の方針に従う）"
     ),
-    "claude_subscription_permitted": "Claudeのサブスクリプション枠で起動・再開するか（inheritは移行で引き継いだ許可）",
-    "claude_credits_permitted": "ClaudeのAPIクレジットを使ってよいか（inheritは移行時に接続を設定済みだった場合だけ許可）",
-    "codex_subscription_permitted": (
-        "Codexのサブスクリプション（ChatGPTログイン）で起動・再開するか（inheritは移行で引き継いだ許可）"
-    ),
-    "codex_credits_permitted": "CodexのAPIクレジットを使ってよいか（inheritは移行時に接続を設定済みだった場合だけ許可）",
-    "account_settings": "アカウントごとの設定の表（支払い区分の利用許可、Codexの自動リセット）",
+    "account_settings": "アカウントごとの設定の表（Codexの自動リセット）",
     "claude_code_mode": "対話Claude CodeでCode Modeを有効にするか",
     "repositories": "処理対象リポジトリと編集可否・検証OS・系統の登録",
     "session_review_auto_start": "会話の終わりに振り返りの候補を自動で処理するか",
@@ -584,7 +563,7 @@ def parse_account_settings(value: str, *, keep_unknown: bool = False) -> dict[st
             parsed[account] = dict(row)
             continue
         if engine not in ACCOUNT_SETTING_KEYS or not separator or account_identifier(engine, identifier) is None:
-            raise ValueError(f"アカウントの行のキーが不正である: {account}（<claude|codex>:<識別子>で指定する）")
+            raise ValueError(f"アカウントの行のキーが不正である: {account}（codex:<識別子>で指定する）")
         if not isinstance(row, dict):
             raise ValueError(f"{account}の行はJSONオブジェクトで指定する")
         for key, setting in row.items():
