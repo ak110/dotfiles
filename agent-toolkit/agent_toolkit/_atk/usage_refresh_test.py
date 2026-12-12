@@ -679,3 +679,48 @@ def test_concurrent_launch_refreshes_share_one_fetch(monkeypatch: pytest.MonkeyP
         results = [owner.result(5), *(future.result(5) for future in joined)]
     assert calls == ["fetch"], "同時の取り直しは取得を1回に合流する"
     assert results == [True] * 4
+
+
+def test_fable_limited_right_is_reobserved_inside_the_shared_weekly_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fable限定のリセット権の行使後は、取り直した観測だけで週枠と5時間枠を置き換える。  pyfltr: allow-comment
+
+    2026-12-10確認の公式説明の例: 共有週枠80%のうちFableが50ポイントなら、行使後の週枠は30%で、5時間枠は全体が戻る。
+    Fableの枠は共有週枠の内数として表示し、起動の判定は共有週枠で行う。atkは権利を行使しない。
+    """
+    from agent_toolkit._common import claude_quota_guard, usage_forecast
+
+    fable = {"model": {"display_name": "Fable"}}
+    week_end = 600_000
+    usage_settings.record_metadata("claude", {"account": "team-premium", "contract": "team"})
+
+    def report(session: float, weekly: float, fable_used: float, session_end: float) -> None:
+        rows = [
+            {"kind": "session", "percent": session, "resets_at": session_end},
+            {"kind": "weekly_all", "percent": weekly, "resets_at": week_end},
+            {"kind": "weekly_scoped", "percent": fable_used, "resets_at": week_end, "scope": fable},
+        ]
+        usage_refresh.record_claude_report({"rate_limits": {"limits": rows}}, account="team-premium", contract="team")
+
+    def readings(now: float) -> tuple[dict[str, typing.Any], dict[str, typing.Any]]:
+        observed = {"windows": usage_observation.latest_windows("claude", "team-premium")}
+        profile = usage_settings.read_metadata("claude")
+        weekly = usage_forecast.claude_weekly_window(observed, profile)
+        five_hour = usage_forecast.claude_five_hour_window(observed, profile)
+        assert weekly is not None and five_hour is not None
+        assert claude_quota_guard.observed(now=now)[0] == weekly
+        return weekly, five_hour
+
+    report(90, 80, 50, 5_000)
+    weekly, five_hour = readings(100.0)
+    assert (weekly["used_percent"], five_hour["used_percent"]) == (80, 90)
+
+    monkeypatch.setattr(usage_refresh.time, "time", lambda: 200.0)
+    report(0, 30, 0, 18_240)
+    weekly, five_hour = readings(200.0)
+    assert (weekly["used_percent"], weekly["resets_at"]) == (30, week_end), "週の解除予定は変わらない"
+    assert (five_hour["used_percent"], five_hour["resets_at"]) == (0, 18_240)
+    names = {
+        config_usage._window_display_name(config_usage.normalized_window(window))
+        for window in usage_observation.latest_windows("claude", "team-premium")
+    }
+    assert "週 · Fable（全体の週次枠の内数）" in names
