@@ -35,7 +35,7 @@ if ($ReportOnly) {
     Remove-Item -LiteralPath $file.FullName -Force
     exit 0
 }
-function Get-ManagedPythonEntries([string] $Source) {
+function Get-ManagedPythonEntry([string] $Source) {
     $code = Invoke-UpdateStage '管理Pythonの更新' continue 60 $UvPath @('python', 'list', 'cpython-3.15', $Source, '--managed-python', '--output-format', 'json') -Probe
     if ($code -ne 0) { throw '管理Pythonのバージョンを取得できないため更新を見送ります。' }
     $script:lastStageOutput | ConvertFrom-Json | ForEach-Object { $_ }
@@ -79,13 +79,13 @@ try {
         $locking = @(Get-PytoolsEnvLockingProcess -Directory $pythonRoot -ExcludeIds $excluded | Where-Object { $_.IsMediaRemote -or $_.ExecutablePath -match '\\cpython-3\.15[^\\]*\\' })
         $unrestorable = @($locking | Where-Object { -not $_.IsMediaRemote })
         $state = Join-Path $env:LOCALAPPDATA 'agent-toolkit\python-upgrade-deferred.txt'
-        $downloads = @(Get-ManagedPythonEntries '--only-downloads' | ForEach-Object { $_.key })
+        $downloads = @(Get-ManagedPythonEntry '--only-downloads' | ForEach-Object { $_.key })
         if ($downloads.Count -ne 1 -or $downloads[0] -notmatch '^cpython-(3\.15\.[0-9]+(?:(?:a|b|rc)[0-9]+)?)-') {
             throw '導入する管理Python 3.15のバージョンを特定できないため更新を見送ります。'
         }
         $requirement = "cpython-$($Matches[1])"
         $expectedPython = Join-Path (Join-Path $pythonRoot $downloads[0]) 'python.exe'
-        $installed = @(Get-ManagedPythonEntries '--only-installed' | Where-Object {
+        $installed = @(Get-ManagedPythonEntry '--only-installed' | Where-Object {
             $_.key -eq $downloads[0] -and $_.path -and
             [string]::Equals(
                 $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($_.path),
