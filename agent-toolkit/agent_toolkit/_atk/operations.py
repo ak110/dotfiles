@@ -17,6 +17,7 @@ from agent_toolkit._atk import config_settings, outcome
 from agent_toolkit._common import file_lock, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
+from agent_toolkit._common.json_lines import split_lines
 
 _REPO = "github.com/ak110/dotfiles"
 _JOURNALS = {
@@ -49,7 +50,9 @@ def _journal_available(name: str) -> bool:
 
 
 def _run(argv: list[str]) -> str:
-    return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", timeout=60, check=True).stdout
+    return subprocess.run(
+        argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=True
+    ).stdout
 
 
 def _events(name: str, argv: list[str], since: float, until: float) -> list[tuple[float, int, str]]:
@@ -58,7 +61,7 @@ def _events(name: str, argv: list[str], since: float, until: float) -> list[tupl
     else:
         argv = [arg.replace("{since}", _iso(since)).replace("{until}", _iso(until)) for arg in argv]
     events = []
-    for line in _run(argv).splitlines():
+    for line in split_lines(_run(argv)):
         data = json.loads(line)
         if name in _JOURNALS:
             ts = int(data["__REALTIME_TIMESTAMP"]) / 1_000_000
@@ -113,7 +116,7 @@ def _update_events(path: Path, previous: dict[str, Any]) -> list[tuple[float, in
         return []
     text = path.read_text(encoding="utf-8", errors="replace")
     if path.name == "update-dotfiles.log":
-        return [(stat.st_mtime, 6, line) for line in text.splitlines()]
+        return [(stat.st_mtime, 6, line) for line in split_lines(text)]
     data = json.loads(text)
     if not isinstance(data, dict):
         raise ValueError("更新記録の形式が不正")

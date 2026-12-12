@@ -90,6 +90,7 @@ async def test_gemini_key_is_masked_and_shows_prepay_conditions(
             return
         allocation = json.loads(cli("config", "usage", "--json"))["allocation"]
         assert "google_benefit" not in allocation
+        await screen_harness.prepare_values()
         await page.goto(screen_harness.base_url + "/usage")
         content = page.locator("#usage-content")
         stamp = "async seconds => (await import('./static/usage_display.js')).displayTimeFromSeconds(seconds)"

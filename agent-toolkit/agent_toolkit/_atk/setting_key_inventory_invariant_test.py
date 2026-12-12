@@ -55,6 +55,7 @@ _SETTING_USES = {
     ),
     "repositories": ("config_settings.resolve_configured_repositories", "巡回と選定の対象を構成する"),
     "progress_report_minutes": ("progress_report._settings", "進捗報告を送る間隔を決める"),
+    "ops_sources": ("operations.checkの観測元", "読み取りを許可したサービスと起票先をホスト別に選ぶ"),
     "progress_report_argv": ("progress_report.send_report", "この端末の報告先へ送るコマンドと引数を選ぶ"),
     "session_review_auto_start": ("run_skill_batchのセッションレビュー起動", "個別の振り返りを自動起動するか決める"),
     "weekly_meta_auto_start": ("weekly_scheduleのmeta起動判定", "週次のメタレビューに資源を使うか決める"),
