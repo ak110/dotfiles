@@ -280,7 +280,17 @@ def _is_direct_clause(text: str) -> bool:
 
 
 def clause_numbers(contract: str) -> list[str]:
-    numbers = [match[1] for name, _ in h2_sections(contract) if (match := _CLAUSE_HEADING.fullmatch(name))]
+    numbers = []
+    for name, _ in h2_sections(contract):
+        if not name.startswith("条項"):
+            continue
+        match = _CLAUSE_HEADING.fullmatch(name)
+        if match is None:
+            raise ValueError(
+                f"review_contractの見出し「## {name}」が不正。見出しは「## 条項N」（Nは1以上の半角数字）とし、"
+                "「条項」の後には番号だけを書く。説明は本文の「- 条項:」に書く"
+            )
+        numbers.append(match[1])
     if not numbers and _is_direct_clause(contract):
         return ["1"]
     if len(numbers) != len(set(numbers)):

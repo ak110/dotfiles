@@ -204,6 +204,7 @@ async def test_exec_review_explicit_wi_targets_preflight(
         "columns",
         "major",
         "supplement",
+        "clause-heading",
         "duplicate",
         "missing-wi",
         "multiple",
@@ -261,6 +262,8 @@ async def test_exec_review_condition_table_preflight(
         content = header + supplement
     elif defect == "supplement":
         content = header + major
+    elif defect == "clause-heading":
+        content += "\n## 条項1: 説明\n"
     elif defect == "legacy-table":
         content = header + supplement
     elif defect == "legacy-table-missing-condition":
@@ -321,6 +324,8 @@ async def test_exec_review_condition_table_preflight(
             assert "条件番号が不正または重複" in message
             assert "反映内容1" in message
             assert "20261028-130047-002.md: 主要完成状態 0/1件" in message
+        elif defect == "clause-heading":
+            assert "## 条項1: 説明" in str(rejected.value)
         elif defect.startswith("zero"):
             assert "原本の補足条件 0 が表にない" in str(rejected.value)
             if defect == "zero-shifted":

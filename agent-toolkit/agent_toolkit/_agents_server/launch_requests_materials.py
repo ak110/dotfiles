@@ -656,6 +656,7 @@ def _check_exec_review_materials(params: Mapping[str, str]) -> None:
     if value:
         try:
             contract = review_contract.contract_text(value)
+            review_contract.clause_numbers(contract)
             if needs_table:
                 review_contract.validate(
                     contract,
