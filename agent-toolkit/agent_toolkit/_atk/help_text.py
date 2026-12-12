@@ -453,6 +453,8 @@ HELP["atk wi add"]["description"] += (
     "冷却期限は決まった時刻まで待つときにだけ使い、既知の時刻は--cooldown-untilと根拠の--cooldown-reason、"
     "時刻の分からない外部の出来事は--recheckで付ける。作業で解ける条件は"
     "担当を割り当てるか`atk wi set-dependencies`で依存を付ける。"
+    "\n原稿: エージェントが通常のAWIを投入するときは、H1の表題と、H2の「## 反映内容と反映先」に具体的な内容を書く。"
+    "事前確認の--dry-runにも本投入と同じ--sourceを指定する。"
     "\nfrontmatter: AWIとUWIのtypeは--type（省略時はawi）と同値なら受理する。"
     "UWIのscope・question_type・choicesも引数と同値なら受理し、不一致は保存前に拒否する。"
     "cooldown_untilなどの予約キーは本文で指定できない。廃止済みのキー（confirmationなど）は通常投入時に保存しない。"
