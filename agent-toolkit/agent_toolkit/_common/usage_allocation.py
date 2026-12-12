@@ -123,7 +123,7 @@ class LimitPolicy(_Record):
 
 class Decision(_Record):
     reason: Identifier
-    next_review_at: pydantic.FiniteFloat
+    next_review_at: pydantic.FiniteFloat = pydantic.Field(description="次の見直しのUnix時刻（秒）。現在より後、30分以内")
     candidates: tuple[Candidate, ...] = ()
     basis: Identifier | None = None
     reset_review: ResetReview | None = None

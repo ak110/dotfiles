@@ -421,7 +421,12 @@ def build_parser(sub: Any) -> None:
         help="内部用。期間配分を読み取る、見直しを引き受ける、または判断を保存する",
     )
     usage.add_argument("--work-revision", help="claim用。締切・優先度・見込みを変えた仕事の版。変化がなければ省略")
-    usage.add_argument("--decision-file", type=pathlib.Path, help="commit用のJSON。claimとdecisionを指定する")
+    usage.add_argument(
+        "--decision-file",
+        type=pathlib.Path,
+        help="commit用のJSON。claimの応答のsubmission_schemaに従い、受け取ったclaimをそのままdecisionと組にする。"
+        "next_review_atは現在より後、30分以内のUnix時刻（秒）",
+    )
     usage.add_argument("--json", action="store_true", help="詳細をJSONで表示する")
     usage.add_argument("--refresh", action="store_true", help="両エンジンの利用枠を更新してから表示する")
     temporary = help_text.add_command(
