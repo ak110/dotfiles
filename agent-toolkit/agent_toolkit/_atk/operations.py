@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_toolkit._atk import config_settings, outcome
-from agent_toolkit._common import file_lock, state_paths
+from agent_toolkit._common import file_lock, process_tree, state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.diagnostic_redaction import redact_secrets
 from agent_toolkit._common.json_lines import split_lines
@@ -34,7 +34,7 @@ _FILES = ("agents-server.log", "update-dotfiles.log", "sync-report.json", "updat
 _ERROR = re.compile(r"\b(?:ERROR|CRITICAL|FATAL|FAILED|FAILURE|exception|Traceback)\b|異常終了|失敗|できない", re.I)
 _WARNING = re.compile(r"\bWARN(?:ING)?\b|警告", re.I)
 _RESTART = re.compile(r"Scheduled restart job|restart counter|再起動", re.I)
-_LOG = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+) (\w+) (.*)")
+_LOG = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+) (?:run=\S+ )?(\w+) (.*)")
 
 
 def _iso(ts: float) -> str:
@@ -45,12 +45,12 @@ def _journal_available(name: str) -> bool:
     if not Path("/run/systemd/system").exists() or not shutil.which("journalctl"):
         return False
     unit = "atk-process-loop.service" if name == "process-loop" else "atk-serve.service"
-    state = _run(["systemctl", "--user", "show", "--value", "--property=LoadState", unit])
-    return state.strip() != "not-found"
+    state = _run(["systemctl", "--user", "show", "--property=ActiveState", unit])
+    return any(line in {"ActiveState=active", "ActiveState=reloading", "ActiveState=activating"} for line in split_lines(state))
 
 
 def _run(argv: list[str]) -> str:
-    return subprocess.run(
+    return process_tree.run_with_timeout(
         argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=True
     ).stdout
 
@@ -81,22 +81,23 @@ def _events(name: str, argv: list[str], since: float, until: float) -> list[tupl
 
 def _local(path: Path, previous: dict[str, Any], cursor: dict[str, Any]) -> list[tuple[float, int, str]]:
     stat = path.stat()
-    if path.name == "agents-server.log":
+    if path.suffix == ".log":
         events = []
         if previous.get("inode") != stat.st_ino:
-            for rotated in reversed(sorted(path.parent.glob("agents-server.log.[1-3]"))):
+            for rotated in reversed(sorted(path.parent.glob(f"{path.name}.[1-3]"))):
                 if rotated.stat().st_mtime > previous["at"]:
-                    events.extend(_read_agent_log(rotated, previous, {}))
-        events.extend(_read_agent_log(path, previous, cursor))
+                    events.extend(_read_log(rotated, previous, {}))
+        events.extend(_read_log(path, previous, cursor))
         return events
     return _update_events(path, previous)
 
 
-def _read_agent_log(path: Path, previous: dict[str, Any], cursor: dict[str, Any]) -> list[tuple[float, int, str]]:
+def _read_log(path: Path, previous: dict[str, Any], cursor: dict[str, Any]) -> list[tuple[float, int, str]]:
     stat = path.stat()
     events = []
     with path.open("rb") as stream:
-        if previous.get("inode") == stat.st_ino and stat.st_size >= previous.get("offset", 0):
+        resume = previous.get("inode") == stat.st_ino and stat.st_size >= previous.get("offset", 0)
+        if resume:
             stream.seek(previous["offset"])
         while raw := stream.readline():
             if not raw.endswith(b"\n"):
@@ -104,7 +105,7 @@ def _read_agent_log(path: Path, previous: dict[str, Any], cursor: dict[str, Any]
                 break
             if m := _LOG.match(raw.decode("utf-8", errors="replace")):
                 stamp = datetime.datetime.fromisoformat(m[1]).timestamp()
-                if stamp > previous["at"]:
+                if resume or stamp > previous["at"]:
                     events.append((stamp, 6, m[2] + " " + m[3]))
         cursor.update(inode=stat.st_ino, offset=stream.tell())
     return events
@@ -115,8 +116,6 @@ def _update_events(path: Path, previous: dict[str, Any]) -> list[tuple[float, in
     if stat.st_mtime <= previous["at"]:
         return []
     text = path.read_text(encoding="utf-8", errors="replace")
-    if path.name == "update-dotfiles.log":
-        return [(stat.st_mtime, 6, line) for line in split_lines(text)]
     data = json.loads(text)
     if not isinstance(data, dict):
         raise ValueError("更新記録の形式が不正")

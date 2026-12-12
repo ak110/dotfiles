@@ -70,3 +70,26 @@ def test_rotated_log_and_single_warning(tmp_path: Path, monkeypatch: pytest.Monk
     stamp = operations.datetime.datetime.fromtimestamp(100002).isoformat(sep=" ", timespec="milliseconds").replace(".", ",")
     log.write_text(f"{stamp} ERROR app abort\n", encoding="utf-8")
     assert operations.check(tmp_path, [], 100003)[2]["candidates"][0]["cause"] == "ERROR app abort"
+
+
+@pytest.mark.parametrize("name", ["process-loop", "serve"])
+def test_only_running_journals(name, monkeypatch):
+    monkeypatch.setattr(Path, "exists", lambda _: True)
+    monkeypatch.setattr(operations.shutil, "which", lambda _: "journalctl")
+    for state in ["inactive", "active"]:
+        monkeypatch.setattr(operations, "_run", lambda argv, state=state: f"ActiveState={state}\n")
+        assert operations._journal_available(name) == (state == "active")
+
+
+def test_update_log_uses_record_time_and_resumes_after_partial_line(tmp_path, monkeypatch):
+    monkeypatch.setattr(operations, "_journal_available", lambda _: False)
+    log = tmp_path / "update-dotfiles.log"
+    stamp = operations.datetime.datetime.fromtimestamp(99000).isoformat(sep=" ", timespec="milliseconds").replace(".", ",")
+    log.write_text(f"{stamp} run=a ERROR old\n{stamp} run=b ERROR partial", encoding="utf-8")
+    first = operations.check(tmp_path, [], 100000)[3]["candidates"]
+    assert [row["first"] for row in first] == [operations._iso(99000)]
+    with log.open("a", encoding="utf-8") as stream:
+        stream.write(f"\n{stamp} run=b INFO next\n")
+    second = operations.check(tmp_path, [], 100001)[3]["candidates"]
+    assert [row["cause"] for row in second] == ["ERROR partial"]
+    assert not operations.check(tmp_path, [], 100002)[3]["candidates"]
