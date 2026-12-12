@@ -154,6 +154,7 @@ class SavedDecision(_Record):
     updated_at: pydantic.FiniteFloat
     decision: Decision
     checked_until: pydantic.FiniteFloat | None = None
+    resources: Identifier | None = None
 
     @property
     def check_at(self) -> float:
@@ -192,6 +193,7 @@ class Claim(_Record):
     expires_at: pydantic.FiniteFloat
     basis: Identifier | None = None
     resources: Identifier | None = None
+    reused: tuple[tuple[Engine, Identifier], ...] = ()
 
     def covers(self, now: float, basis: str | None) -> bool:
         return now < self.expires_at and (basis is None or self.basis is None or basis == self.basis)
@@ -375,6 +377,7 @@ class Store:
             previous = snapshot.current
             if (
                 previous
+                and previous.resources == resources
                 and (basis is None or previous.decision.basis == basis)
                 and (earlier_check_at is None or previous.check_at <= earlier_check_at)
             ):
@@ -400,6 +403,16 @@ class Store:
             )
             _write(db, self._environment, snapshot, claim)
             return claim
+
+    def bind_reused(self, claim: Claim, reused: tuple[tuple[Engine, str], ...]) -> Claim:
+        with usage_observation.allocation_database(self._root, write=True) as db:
+            assert db is not None
+            state = _read(db, self._environment)
+            if claim != state.claim or self._now() >= claim.expires_at:
+                raise ValueError("見直しの所有者か期限が変わりました。配分を取り直してください")
+            bound = claim.model_copy(update={"reused": reused})
+            _write(db, self._environment, state.snapshot, bound)
+            return bound
 
     def owns(self, claim: Claim) -> bool:
         return claim == self._state().claim and self._now() < claim.expires_at
@@ -434,6 +447,7 @@ class Store:
                 revision=snapshot.last_decision.revision + 1 if snapshot.last_decision else 1,
                 updated_at=now,
                 decision=decision,
+                resources=claim.resources,
             )
             _write(db, self._environment, snapshot.model_copy(update={"last_decision": current}), None)
             return True

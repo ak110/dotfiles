@@ -126,7 +126,7 @@ class SharedDecision(_Record):
 
 class Review(_Record):
     owner: Identifier
-    action: Literal["claim", "commit", "release"]
+    action: Literal["claim", "commit", "release", "confirm"]
     decision: SharedDecision | None = None
 
 
@@ -136,6 +136,7 @@ class _Authority(_Record):
     sealed: bool = False
     reviewer: Identifier | None = None
     review_until: pydantic.FiniteFloat = 0
+    review_basis: Identifier | None = None
     reviewed: SharedDecision | None = None
 
 
@@ -278,26 +279,33 @@ class Ledger:
             )
             return True
 
-    def review(self, topology: Topology, request: Review) -> bool:
+    def review(self, topology: Topology, request: Review, *, basis: str) -> bool | SharedDecision:
         with self._write() as db:
             current = self._owner(db, topology)
             if current is None or current.successor is not None:
                 return False
             now = self._clock().timestamp()
-            if request.action == "claim":
+            if request.action in ("claim", "confirm"):
                 if current.reviewer and current.review_until > now:
                     return False
-                updated = current.model_copy(update={"reviewer": request.owner, "review_until": now + 300})
+                saved = current.reviewed
+                if saved and saved.next_review_at > now and saved.basis == basis:
+                    return saved
+                if request.action == "confirm":
+                    return False
+                updated = current.model_copy(
+                    update={"reviewer": request.owner, "review_until": now + 300, "review_basis": basis}
+                )
             else:
                 if current.reviewer != request.owner or current.review_until <= now:
                     return False
                 updated = current.model_copy(update={"reviewer": None, "review_until": 0})
                 if request.action == "commit":
-                    if request.decision is None or request.decision.next_review_at <= now:
+                    if current.review_basis != basis or request.decision is None or request.decision.next_review_at <= now:
                         return False
                     if request.decision.limit and request.decision.limit.engine != topology.wallet.engine:
                         return False
-                    updated = updated.model_copy(update={"reviewed": request.decision})
+                    updated = updated.model_copy(update={"reviewed": request.decision.model_copy(update={"basis": basis})})
             db.execute(
                 "UPDATE wallet_authority SET state=? WHERE wallet=?",
                 (updated.model_dump_json(), _key(topology.wallet)),

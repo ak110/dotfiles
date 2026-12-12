@@ -280,23 +280,82 @@ def _groups(statuses: dict[str, payg_budget.PaygBudgetStatus]) -> tuple[payg_wal
         raise ValueError("共有財布の構成を確認できない") from exc
 
 
-def _resources(groups: tuple[payg_wallet.Topology, ...]) -> str | None:
-    return _digest([group.model_dump(mode="json") for group in groups]) if groups else None
+def _resources(groups: tuple[payg_wallet.Topology, ...], statuses: dict[str, payg_budget.PaygBudgetStatus]) -> str | None:
+    facts = []
+    for group in groups:
+        status = statuses[group.wallet.engine]
+        facts.append(
+            (
+                group.model_dump(mode="json"),
+                status.week_start.isoformat(),
+                status.budget_usd,
+                status.used_usd,
+                status.reserved_usd,
+            )
+        )
+    return _digest(facts) if facts else None
 
 
-def _acquire(groups: tuple[payg_wallet.Topology, ...], claim: allocation.Claim) -> bool:
+def _release(groups: tuple[payg_wallet.Topology, ...], claim: allocation.Claim) -> None:
+    reused = dict(claim.reused)
+    for group in groups:
+        if group.wallet.engine not in reused:
+            with contextlib.suppress(ValueError):
+                payg_remote.review(group, payg_wallet.Review(action="release", owner=claim.token))
+
+
+def _acquire(
+    groups: tuple[payg_wallet.Topology, ...], claim: allocation.Claim
+) -> dict[allocation.Engine, payg_wallet.SharedDecision] | None:
     acquired = []
+    reused: dict[allocation.Engine, payg_wallet.SharedDecision] = {}
     try:
         for group in groups:
-            if not payg_remote.review(group, payg_wallet.Review(action="claim", owner=claim.token)):
-                return False
-            acquired.append(group)
-        return True
+            result = payg_remote.review(group, payg_wallet.Review(action="claim", owner=claim.token))
+            if isinstance(result, payg_wallet.SharedDecision):
+                reused[group.wallet.engine] = result
+            elif result:
+                acquired.append(group)
+            else:
+                return None
+        return reused
     finally:
-        if len(acquired) != len(groups):
-            for group in acquired:
-                with contextlib.suppress(ValueError):
-                    payg_remote.review(group, payg_wallet.Review(action="release", owner=claim.token))
+        if len(acquired) + len(reused) != len(groups):
+            _release(tuple(acquired), claim)
+
+
+def _commit_shared(
+    groups: tuple[payg_wallet.Topology, ...], claim: allocation.Claim, decision: allocation.Decision
+) -> allocation.Decision:
+    assert claim.basis is not None
+    reused = dict(claim.reused)
+    for group in groups:
+        engine = group.wallet.engine
+        if engine in reused:
+            current = payg_remote.review(group, payg_wallet.Review(action="confirm", owner=claim.token))
+            if (
+                not isinstance(current, payg_wallet.SharedDecision)
+                or _digest(current.model_dump(mode="json")) != reused[engine]
+            ):
+                raise ValueError("共有財布の見直しを取り直してください")
+            limits = tuple(policy for policy in decision.limits if policy.engine != engine)
+            if current.limit:
+                limits += (current.limit,)
+            decision = decision.model_copy(
+                update={"limits": limits, "next_review_at": min(decision.next_review_at, current.next_review_at)}
+            )
+    for group in groups:
+        if group.wallet.engine in reused:
+            continue
+        limit = next((policy for policy in decision.limits if policy.engine == group.wallet.engine), None)
+        request = payg_wallet.Review(
+            action="commit",
+            owner=claim.token,
+            decision=payg_wallet.SharedDecision(basis=claim.basis, limit=limit, next_review_at=decision.next_review_at),
+        )
+        if not payg_remote.review(group, request):
+            raise ValueError("共有財布の見直しを取り直してください")
+    return decision
 
 
 def _demand(statuses: dict[str, payg_budget.PaygBudgetStatus]) -> dict[str, Any]:
@@ -391,9 +450,9 @@ def review(action: str, source: Path | None, *, work_revision: str | None = None
         catalogs = _catalogs()
         basis = _basis(snapshot, catalogs)
         saved = snapshot.current
-        statuses = {} if saved and saved.decision.basis == basis else _wallets(snapshot)
+        statuses = {} if saved and not saved.resources and saved.decision.basis == basis else _wallets(snapshot)
         groups = _groups(statuses)
-        claim = store.claim(ttl=300, basis=basis, expected=snapshot.revisions, resources=_resources(groups))
+        claim = store.claim(ttl=300, basis=basis, expected=snapshot.revisions, resources=_resources(groups, statuses))
         if claim is None:
             saved = store.snapshot().current
             active = saved and saved.decision.basis == basis and saved.check_at > time.time()
@@ -404,9 +463,14 @@ def review(action: str, source: Path | None, *, work_revision: str | None = None
             }
         try:
             demand = _demand(statuses)
-            if not _acquire(groups, claim):
+            reused = _acquire(groups, claim)
+            if reused is None:
                 store.release(claim)
                 return {"claim": None, "snapshot": None, "concurrency": None}
+            if reused:
+                decisions = {engine: item.model_dump(mode="json") for engine, item in reused.items()}
+                claim = store.bind_reused(claim, tuple((engine, _digest(data)) for engine, data in decisions.items()))
+                demand["shared_decisions"] = decisions
         except OSError, ValueError:
             store.release(claim)
             raise
@@ -418,6 +482,7 @@ def review(action: str, source: Path | None, *, work_revision: str | None = None
             "submission_schema": Submission.model_json_schema(),
             "next_action": "delegateの「利用枠の配分」で、進行中のWI・予定と需要を照合し、"
             "精度・手戻り・費用・失効・締切から工程別に選び、資源上限内の並行数をconcurrencyに記す。"
+            "demand.shared_decisionsにある製品は代表のlimitを使い、工程別候補はこの環境で選ぶ。"
             "Codexとagyの候補はcatalogsで版とeffortを確かめる。未取得なら"
             "atk config snapshot --read-only --observe-model-catalogで取得し、版の変更時は再度claimする。"
             "別仕事の先行や回復待ちとの得失をreasonに記し、Claudeの週次・5時間の待機はalwaysとする。"
@@ -440,18 +505,18 @@ def review(action: str, source: Path | None, *, work_revision: str | None = None
         raise ValueError("次回の見直しは30分以内に指定してください")
     decision = submission.decision.model_copy(update={"basis": basis})
     claim = submission.claim
-    groups = _groups(_wallets(snapshot))
-    if claim.resources != _resources(groups) or not store.owns(claim):
-        raise ValueError("見直しの所有者か共有構成が変わりました。配分を取り直してください")
-    for group in groups:
-        limit = next((policy for policy in decision.limits if policy.engine == group.wallet.engine), None)
-        request = payg_wallet.Review(
-            action="commit",
-            owner=claim.token,
-            decision=payg_wallet.SharedDecision(basis=basis, limit=limit, next_review_at=decision.next_review_at),
-        )
-        if not payg_remote.review(group, request):
-            raise ValueError("共有財布の見直しを取り直してください")
+    if not store.owns(claim):
+        raise ValueError("見直しの所有者か期限が変わりました。配分を取り直してください")
+    statuses = _wallets(snapshot)
+    groups = _groups(statuses)
+    try:
+        if claim.resources != _resources(groups, statuses):
+            raise ValueError("共有財布の状態が変わりました。配分を取り直してください")
+        decision = _commit_shared(groups, claim, decision)
+    except ValueError:
+        _release(groups, claim)
+        store.release(claim)
+        raise
     if not store.commit(submission.claim, decision):
         raise ValueError("見直しの所有者か期限が変わりました。配分を取り直してください")
     return projection(store.snapshot())

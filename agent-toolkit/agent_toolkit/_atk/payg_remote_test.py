@@ -303,16 +303,17 @@ def test_retry_checks_current_capacity(network, lost, change):
     assert network.spending["b"].reserved_usd("claude", "team") == 5
 
 
-def test_shared_review_has_one_owner_and_fences_old_generation(network, tmp_path, monkeypatch):
-    import time
-
+@pytest.fixture
+def review_stores(network, tmp_path, monkeypatch):
     from agent_toolkit._atk import usage_control
     from agent_toolkit._common import usage_allocation as allocation
     from agent_toolkit._common import usage_permissions as permissions
 
     row = allocation.Permission(
-        account=permissions.Permissions(permissions.Account("claude", "user"), payg=permissions.PaygPermission("team", 100)),
-        connection_refs=("payg",),
+        account=permissions.Permissions(
+            permissions.Account("claude", "user"), subscription=True, payg=permissions.PaygPermission("team", 100)
+        ),
+        connection_refs=("subscription", "payg"),
     )
     stores = {h: allocation.Store(tmp_path / h, h) for h in ("a", "b")}
     for store in stores.values():
@@ -324,6 +325,15 @@ def test_shared_review_has_one_owner_and_fences_old_generation(network, tmp_path
     monkeypatch.setattr(usage_control, "_demand", lambda _: {})
     monkeypatch.setattr(usage_control, "projection", lambda _: {})
     monkeypatch.setattr(config_resolution, "current_account", lambda _: "claude:user")
+    return stores
+
+
+def test_shared_review_has_one_owner_and_fences_old_generation(network, tmp_path, review_stores):
+    import time
+
+    from agent_toolkit._atk import usage_control
+
+    stores = review_stores
     barrier = Barrier(2)
 
     def claim(host):
@@ -378,3 +388,65 @@ def test_shared_review_has_one_owner_and_fences_old_generation(network, tmp_path
     assert saved.decision.candidates[0].model == "sonnet"
     assert ("0", "a", "handoff") in network.calls
     assert any(op == "review" for _, _, op in network.calls)
+
+
+def test_shared_review_reuses_limit_not_candidates(network, tmp_path, review_stores):
+    import time
+
+    from agent_toolkit._atk import usage_control
+
+    def start(host):
+        network.current.set(host)
+        return usage_control.review("claim", None)
+
+    def save(result, reserve, model):
+        path = tmp_path / "decision.json"
+        decision = {
+            "reason": "端末内の理由",
+            "next_review_at": time.time() + 600,
+            "limits": [{"engine": "claude", "wait": "always", "reserve_percent": reserve}],
+            "candidates": [
+                {"engine": "claude", "stage": "review", "account": "user", "payment": "subscription", "model": model}
+            ],
+        }
+        path.write_text(json.dumps({"claim": result["claim"], "decision": decision}))
+        usage_control.review("commit", path)
+
+    first = start("a")
+    save(first, 30, "sonnet")
+    second = start("b")
+    shared = second["demand"]["shared_decisions"]["claude"]
+    assert shared["limit"]["reserve_percent"] == 30
+    assert set(shared) == {"basis", "next_review_at", "limit"}
+    assert second["claim"]["reused"][0][0] == "claude"
+    save(second, 10, "opus")
+    local = review_stores["b"].snapshot().current
+    assert local and local.decision.candidates[0].model == "opus"
+    assert local.decision.limits[0].reserve_percent == 30
+    review_stores["a"].record_work("next")
+    repeated = start("a")
+    assert repeated["demand"]["shared_decisions"]["claude"] == shared
+    network.used["a"] += 1
+    with pytest.raises(ValueError):
+        save(repeated, 15, "sonnet")
+    again = start("a")
+    assert again["claim"] and not again["demand"].get("shared_decisions")
+    save(again, 15, "sonnet")
+    review_stores["b"].record_work("changed")
+    latest = start("b")
+    assert latest["demand"]["shared_decisions"]["claude"]["limit"]["reserve_percent"] == 15
+    network.offline.add(("b", "a"))
+    with pytest.raises(ValueError):
+        save(latest, 25, "sonnet")
+    assert review_stores["b"].snapshot().last_decision == local
+    assert local.decision.candidates[0].payment == "subscription"
+    network.offline.clear()
+    network.used["a"] += 1
+    refreshed = start("a")
+    assert refreshed["claim"] and not refreshed["demand"].get("shared_decisions")
+    network.used["a"] += 1
+    with pytest.raises(ValueError):
+        save(refreshed, 5, "sonnet")
+    retry = start("a")
+    assert retry["claim"]
+    save(retry, 5, "sonnet")

@@ -8,6 +8,7 @@ pyfltr: allow-comment
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import secrets
 import subprocess
@@ -174,13 +175,18 @@ def review_group(status: payg_budget.PaygBudgetStatus) -> wallet.Topology:
     return _plan(_group(status))[0]
 
 
-def review(group: wallet.Topology, request: wallet.Review) -> bool:
+def review(group: wallet.Topology, request: wallet.Review) -> bool | wallet.SharedDecision:
     try:
         response = _exchange(group, request)
     except (OSError, subprocess.SubprocessError) as exc:
         raise ValueError("共有財布の見直しを確認できない") from exc
     if response.get("topology") != group.model_dump(mode="json") or response.get("review") != request.model_dump(mode="json"):
         raise ValueError("共有財布の見直しが要求と一致しない")
+    if response.get("reused") is not None:
+        saved = wallet.SharedDecision.model_validate_json(json.dumps(response["reused"]))
+        if request.action not in ("claim", "confirm") or (saved.limit and saved.limit.engine != group.wallet.engine):
+            raise ValueError("共有財布の決定が要求と一致しない")
+        return saved
     return response.get("accepted") is True
 
 
@@ -291,10 +297,18 @@ def _issue(msg: _Message, week: datetime.date, source: wallet.Topology | None) -
             raise ValueError("登録先で見直し要求を確認できない")
         host, request = reviews[0]
         bound = request.model_copy(update={"owner": json.dumps([host, request.owner])})
+        # 端末ごとの仕事や候補でなく、代表が照合した財布の状態で再利用を決める。 pyfltr: allow-comment
+        facts = [
+            week.isoformat(),
+            [(item.host, item.budget, item.observed, item.confirmed, item.outside_holds) for item in observations],
+            sorted((item.request.key, item.request.estimate) for item in remaining),
+        ]
+        result = ledger.review(group, bound, basis=hashlib.sha256(json.dumps(facts).encode()).hexdigest())
         return {
             "topology": group.model_dump(mode="json"),
             "review": request.model_dump(mode="json"),
-            "accepted": ledger.review(group, bound),
+            "accepted": result is True,
+            "reused": result.model_dump(mode="json") if isinstance(result, wallet.SharedDecision) else None,
         }
     claims = [item.claim for item in observations if item.claim is not None]
     if len(claims) != 1:
