@@ -10,13 +10,14 @@
 import json
 import os
 import shutil
+import subprocess
 import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from pytools._internal import claude_plugin_references, codex_plugin_cache, codex_processes, install_codex_plugins
+from pytools._internal import claude_plugin_references, codex_plugin_cache, codex_processes, common, install_codex_plugins
 from pytools._internal.install_codex_plugins_test_helpers import (
     _SESSION,
     _installed_state,
@@ -126,15 +127,20 @@ def test_removes_version_that_codex_selects_by_name_over_target(
     def codex_json(args: list[str]) -> dict[str, Any]:
         return _local_marketplace(plugin_env) if args[1] == "marketplace" else _installed_state(version=selected())
 
-    def command(args: list[str]) -> bool:
-        if args[:2] == ["plugin", "add"]:
-            _version(target, 0)
-            (_cache() / target / "agent_toolkit").mkdir()
-            (_cache() / target / "agent_toolkit/hook.py").write_text("hook", encoding="utf-8")
-        return True
+    def run(args: list[str], *, env_overrides: dict[str, str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        assert (_cache() / "2.326.0.9995/marker").read_text(encoding="utf-8") == "2.326.0.9995"
+        if args[1:3] == ["plugin", "add"]:
+            home = Path(env_overrides["CODEX_HOME"])
+            cache = home / "plugins/cache/ak110-dotfiles/agent-toolkit"
+            assert cache != _cache()
+            (cache / target / "agent_toolkit").mkdir(parents=True)
+            (cache / target / "agent_toolkit/hook.py").write_text("hook", encoding="utf-8")
+            assert not (_cache() / target).exists()
+        return subprocess.CompletedProcess(args, 0)
 
     monkeypatch.setattr(install_codex_plugins, "_codex_json", codex_json)
-    monkeypatch.setattr(install_codex_plugins, "_command", command)
+    monkeypatch.setattr(install_codex_plugins, "_command", lambda args: False)
+    monkeypatch.setattr(common, "run_subprocess", run)
     monkeypatch.setattr(install_codex_plugins, "_hooks_list", lambda **_kwargs: {"data": []})
 
     outcome = install_codex_plugins.run()
@@ -237,3 +243,37 @@ def test_keeps_version_in_use_and_finishes_interrupted_removal(plugin_env: Path,
 
 
 __all__ = ["plugin_env_fixture"]
+
+
+@pytest.mark.parametrize("failure", ["marketplace", "add", "missing", "success"])
+def test_update_keeps_live_hook_available(plugin_env: Path, monkeypatch: pytest.MonkeyPatch, failure: str) -> None:
+    previous = _version("1.2.3", 1) / "agent_toolkit/hook.py"
+    previous.write_text("old", encoding="utf-8")
+    target = _cache() / "1.2.4"
+    homes = []
+
+    def run(args: list[str], *, env_overrides: dict[str, str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        home = Path(env_overrides["CODEX_HOME"])
+        homes.append(home)
+        assert previous.read_text(encoding="utf-8") == "old"
+        assert not target.exists()
+        if args[2] == "add" and failure != "missing":
+            hook = home / "plugins/cache/ak110-dotfiles/agent-toolkit/1.2.4/agent_toolkit/hook.py"
+            hook.parent.mkdir(parents=True)
+            hook.write_text("new", encoding="utf-8")
+        return subprocess.CompletedProcess(args, int(failure == args[2]))
+
+    monkeypatch.setattr(common, "run_subprocess", run)
+    monkeypatch.setattr(install_codex_plugins, "_codex_json", lambda _args: _installed_state(version="1.2.4"))
+    monkeypatch.setattr(install_codex_plugins, "_hooks_list", lambda **_kwargs: {"data": []})
+    sync = install_codex_plugins._sync_local_plugin  # pylint: disable=protected-access
+    args = (plugin_env, "ak110-dotfiles", "agent-toolkit", "1.2.4", {"version": "1.2.3", "enabled": True})
+    if failure == "success":
+        assert sync(*args, []) == (True, False)
+        assert (target / "agent_toolkit/hook.py").read_text(encoding="utf-8") == "new"
+    else:
+        with pytest.raises(RuntimeError):
+            sync(*args, [])
+        assert not target.exists()
+    assert homes and not any(home.exists() for home in homes)
+    assert previous.read_text(encoding="utf-8") == "old"

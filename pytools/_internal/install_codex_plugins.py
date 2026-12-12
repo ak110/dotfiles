@@ -6,6 +6,7 @@ import logging
 import os
 import shutil
 import subprocess
+import tempfile
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -326,6 +327,57 @@ def _saved_cache_root(marketplace_name: str, plugin_name: str) -> Path:
     return _codex_home() / ".dotfiles-plugin-cache-saved" / marketplace_name / plugin_name
 
 
+def _check_cache(new_cache: Path, *, toolkit_plugin: bool) -> None:
+    if not toolkit_plugin and not any(path.is_file() for path in (new_cache / "skills").glob("*/SKILL.md")):
+        raise RuntimeError("Codex plugin更新後のskills実体を確認できない")
+    if toolkit_plugin and not (new_cache / "agent_toolkit" / "hook.py").is_file():
+        raise RuntimeError("Codex plugin更新後のhook実体を確認できない")
+
+
+def _stage_update(root: Path, destination: Path, plugin_id: str, *, toolkit_plugin: bool) -> None:
+    """公式CLIが旧版を消す範囲を隔離し、更新中も会話が参照するパスを残す。  pyfltr: allow-comment"""
+    plugin, _, marketplace = plugin_id.partition("@")
+    with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".codex-update-") as directory:
+        for args in (["plugin", "marketplace", "add", str(root)], ["plugin", "add", plugin_id]):
+            result = common.run_subprocess(
+                [str(_CODEX_EXECUTABLE.get()), *args], timeout=_TIMEOUT, tag="codex", env_overrides={"CODEX_HOME": directory}
+            )
+            if result is None or result.returncode != 0:
+                if result is not None:
+                    output = (result.stderr or result.stdout or "出力なし")[-_FAILURE_OUTPUT_LIMIT:]
+                    logger.info(log_format.format_status("codex", f"{' '.join(args)}: {output}"), extra=log_format.LOG_ONLY)
+                raise RuntimeError(f"Codex {' '.join(args)}に失敗。旧版を保持。{_PLUGIN_ADD_DIAGNOSTIC}")
+        staged = Path(directory) / "plugins/cache" / marketplace / plugin / destination.name
+        _check_cache(staged, toolkit_plugin=toolkit_plugin)
+        staged.rename(destination)
+
+
+def _install_directly(cache_root: Path, saved_root: Path, version: str, plugin_id: str, *, toolkit_plugin: bool) -> None:
+    try:
+        codex_plugin_cache.snapshot_plugin_caches(cache_root, saved_root, version)
+    except OSError:
+        codex_plugin_cache.restore_plugin_caches(cache_root, saved_root, installed_version=None, rollback=False)
+        raise
+    if not _command(["plugin", "add", plugin_id]):
+        try:
+            codex_plugin_cache.restore_plugin_caches(cache_root, saved_root, installed_version=None, rollback=True)
+        except OSError as error:
+            raise RuntimeError(
+                f"Codex plugin addと旧cacheの復旧に失敗。退避先を保持: {saved_root}: {error}。"
+                f"{_PLUGIN_ADD_DIAGNOSTIC}{_SAVED_CACHE_RETRY}"
+            ) from error
+        raise RuntimeError(f"Codex plugin addに失敗。{_PLUGIN_ADD_DIAGNOSTIC}")
+    try:
+        _check_cache(cache_root / version, toolkit_plugin=toolkit_plugin)
+    finally:
+        try:
+            codex_plugin_cache.restore_plugin_caches(cache_root, saved_root, installed_version=version, rollback=False)
+        except OSError as error:
+            raise RuntimeError(
+                f"Codex plugin更新後の旧cache復旧に失敗。退避先を保持: {saved_root}: {error}。{_SAVED_CACHE_RETRY}"
+            ) from error
+
+
 def _sync_local_plugin(
     root: Path,
     marketplace_name: str,
@@ -357,33 +409,11 @@ def _sync_local_plugin(
     toolkit_plugin = plugin_name == "agent-toolkit"
     wrapper_changed = _install_hook_wrapper(root) if toolkit_plugin else False
     if needs_plugin_add:
-        try:
-            codex_plugin_cache.snapshot_plugin_caches(cache_root, saved_root, version)
-        except OSError:
-            codex_plugin_cache.restore_plugin_caches(cache_root, saved_root, installed_version=None, rollback=False)
-            raise
-        if not _command(["plugin", "add", plugin_id]):
-            try:
-                codex_plugin_cache.restore_plugin_caches(cache_root, saved_root, installed_version=None, rollback=True)
-            except OSError as error:
-                raise RuntimeError(
-                    f"Codex plugin addと旧cacheの復旧に失敗。退避先を保持: {saved_root}: {error}。"
-                    f"{_PLUGIN_ADD_DIAGNOSTIC}{_SAVED_CACHE_RETRY}"
-                ) from error
-            raise RuntimeError(f"Codex plugin addに失敗。{_PLUGIN_ADD_DIAGNOSTIC}")
-        try:
-            new_cache = cache_root / version
-            if not toolkit_plugin and not any(path.is_file() for path in (new_cache / "skills").glob("*/SKILL.md")):
-                raise RuntimeError("Codex plugin更新後のskills実体を確認できない")
-            if toolkit_plugin and not (new_cache / "agent_toolkit" / "hook.py").is_file():
-                raise RuntimeError("Codex plugin更新後のhook実体を確認できない")
-        finally:
-            try:
-                codex_plugin_cache.restore_plugin_caches(cache_root, saved_root, installed_version=version, rollback=False)
-            except OSError as error:
-                raise RuntimeError(
-                    f"Codex plugin更新後の旧cache復旧に失敗。退避先を保持: {saved_root}: {error}。{_SAVED_CACHE_RETRY}"
-                ) from error
+        destination = cache_root / version
+        if current is not None and cache_root.is_dir() and not codex_plugin_cache.path_exists(destination):
+            _stage_update(root, destination, plugin_id, toolkit_plugin=toolkit_plugin)
+        else:
+            _install_directly(cache_root, saved_root, version, plugin_id, toolkit_plugin=toolkit_plugin)
         if kept := codex_plugin_cache.retire_shadowing_versions(cache_root, version):
             # 更新前のキャッシュを選ぶ間は信頼の更新も`/hooks`の案内も行わない。  # pyfltr: allow-comment
             notices.append(codex_plugin_cache.shadowing_notice(plugin_id, version, kept))
