@@ -399,13 +399,6 @@ function render(payload, reportFailure = lastReportFailure) {
   }
   for (const entry of entries) {
     const allocation = entry.usage?.allocation;
-    if (!entry.host && allocation?.google_benefit) {
-      body.append(settingGroup("この環境のGoogle特典", "usage-google", "", "google", null, [{
-        key: "google_credits_permitted", choices: ["false", "true"],
-        value: String(allocation.google_benefit.credits_permitted),
-        description: "付与済み特典だけの利用許可です。許可しても、特典で停止できない間はAPIを起動しません。",
-      }]));
-    }
     if (!allocation) continue;
     const section = element("section", "", "metric-section");
     section.append(element("h3", hostName(entry.host) + "の期間配分", "section-heading"));
@@ -419,6 +412,23 @@ function render(payload, reportFailure = lastReportFailure) {
       });
       return paragraph;
     };
+    const benefit = allocation.google_benefit;
+    if (benefit) {
+      const google = element("section", "", "metric-section");
+      google.append(element("h3", hostName(entry.host) + "のGoogle特典", "section-heading"));
+      if (!entry.host) {
+        google.append(settingGroup("この環境の許可", "usage-google", "", "google", null, [{
+          key: "google_credits_permitted", choices: ["false", "true"],
+          value: String(benefit.credits_permitted),
+          description: "付与済みの特典だけを対象にします。従量課金や入金の許可にはなりません。",
+        }]));
+      }
+      google.append(fields("google_benefit: ", [["key_registered", benefit.key_registered],
+        ["credits_permitted", benefit.credits_permitted], ["available", benefit.available]]));
+      google.append(fields("google_benefit: ", [["reason", benefit.reason]]));
+      google.append(element("p", "Antigravityの利用可能なサブスクリプション枠を使います。", "secondary-text"));
+      body.append(google);
+    }
     if (allocation.reason) {
       section.append(fields("", [["current", allocation.current], ["reason", allocation.reason]]));
       section.append(fields("", [["observed_at", stamp(allocation.observed_at)],
@@ -432,26 +442,24 @@ function render(payload, reportFailure = lastReportFailure) {
     }
     // pyfltr: allow-comment 判断の候補は上の行に支払い区分つきで出すため、判断がない工程（初回候補・環境変数）だけを足す。
     const stageOrigins = {explicit: "環境変数", initial: "初回候補"};
-    for (const row of entry.usage.stage_models ?? []) {
-      if (row.origin === "decision") continue;
+    const stages = (entry.usage.stage_models ?? []).filter(row => row.origin !== "decision");
+    const sharedOrigin = stages.length && stages.every(row => row.origin === stages[0].origin) && stageOrigins[stages[0].origin];
+    if (sharedOrigin) section.append(element("h4", "工程別モデル · 出所=" + sharedOrigin));
+    for (const row of stages) {
       section.append(element("p", row.candidates === null ? `${row.stage}: 取得不可（${row.error}）` :
-        `${row.stage}: ${row.candidates} · 出所=${stageOrigins[row.origin] ?? row.origin}`));
+        `${row.stage}: ${row.candidates}` + (sharedOrigin ? "" : ` · 出所=${stageOrigins[row.origin] ?? row.origin}`)));
     }
     const waitLabels = {never: "待たない", "five-hour": "5時間枠の上限だけ待つ", always: "すべての上限で待つ"};
-    for (const limit of allocation.limits ?? []) {
+    const limits = allocation.limits ?? [];
+    const limitOrigin = limit => limit.origin === "decision" ? "期間配分の判断" : "初回方針";
+    const sharedPolicy = limits.length && limits.every(limit => limit.origin === limits[0].origin);
+    if (sharedPolicy) section.append(element("h4", "上限の方針 · 出所=" + limitOrigin(limits[0])));
+    for (const limit of limits) {
       const reserve = limit.reserve_percent === null ? "取り置かない" : `週枠の${limit.reserve_percent}%`;
-      const origin = limit.origin === "decision" ? "期間配分の判断" : "初回方針";
       const note = limit.auto_reset_disables_reserve ? "（自動リセットを許可しているため取り置かない）" : "";
       const wait = limit.engine === "claude" ? "週次・5時間は別接続がなければ待つ" : waitLabels[limit.wait] ?? limit.wait;
       section.append(element("p", `${limit.engine}の上限の方針: 上限での待機=${wait}` +
-        ` · 手動利用の取り置き=${reserve}${note} · 出所=${origin}`));
-    }
-    const benefit = allocation.google_benefit;
-    if (benefit) {
-      section.append(fields("google_benefit: ", [["key_registered", benefit.key_registered],
-        ["credits_permitted", benefit.credits_permitted], ["available", benefit.available]]));
-      section.append(fields("google_benefit: ", [["reason", benefit.reason]]));
-      section.append(element("p", "Antigravityの利用可能なサブスクリプション枠を使います。", "secondary-text"));
+        ` · 手動利用の取り置き=${reserve}${note}` + (sharedPolicy ? "" : " · 出所=" + limitOrigin(limit))));
     }
     body.append(section);
   }

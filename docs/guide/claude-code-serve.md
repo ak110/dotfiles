@@ -93,9 +93,9 @@ Codexの「アカウントの設定」には、最後に委譲を起動したと
 
 Google Cloudの開発者特典は、現行の[標準の請求](https://aistudio.google.com/docs/billing)では特典だけを自動で使って止めることができないため、APIでは使わない。
 キー登録や入金は不要で、Antigravityでは利用できる系統（Gemini系とClaude・GPT系）のサブスクリプション枠を使う。
-利用枠画面の「この環境のGoogle特典」で`google_credits_permitted`を変更できる。
+利用枠画面の対象ホストの「Google特典」で`google_credits_permitted`を変更できる。
 許可はこの端末だけに保存し、許可しても特典だけで止められない間はAPIを起動しない。
-「期間配分」の`google_benefit`には次の3つを別々に示す。
+「Google特典」の`google_benefit`には次の3つを別々に示す。
 
 - `key_registered`: `gemini_api_key`の登録状態（`false`は未設定）
 - `credits_permitted`: 特典の利用許可（既定は`false`で不許可）

@@ -121,6 +121,9 @@ async def test_gemini_key_is_masked_and_does_not_unlock_usage(
     await expect(permission.locator(".settings-item-result")).to_have_text("保存しました。")
     benefit = json.loads(cli("config", "usage", "--json"))["allocation"]["google_benefit"]
     assert benefit["credits_permitted"] and not benefit["available"] and not benefit["key_registered"]
+    group = page.locator(".metric-section").filter(has=permission)
+    await expect(group).to_contain_text("credits_permitted: true · available: false")
+    await expect(group).to_contain_text(benefit["reason"])
     cli("config", "set", "google_credits_permitted", "--clear")
     await screen_save(keys[3])
     await agree(True)
