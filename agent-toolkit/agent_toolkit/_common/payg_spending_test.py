@@ -484,3 +484,25 @@ def test_codex_measured_zero_is_not_missing(tmp_path):
 
     assert read({}) is None
     assert read({"input_tokens": 0, "output_tokens": 0}) == {_MONDAY.date(): 0.0}
+
+
+@pytest.mark.parametrize(("seq", "detail", "expected"), [(1, True, 0), (2, True, 10), (1, False, 10)])
+def test_restart_requires_completion_of_same_turn_and_charges(spending, clock, tmp_path, monkeypatch, seq, detail, expected):
+    _fixed_estimates(monkeypatch, spending, {"ten": 10})
+    spending.open(_status(), launch="s", turn="1", model="ten", role="delegate", session_id="s")
+    clock.now += datetime.timedelta(seconds=30)
+    state = tmp_path / "state"
+    session_registry.publish(
+        "s",
+        engine="claude",
+        cwd=str(tmp_path),
+        turn_seq=seq,
+        state=session_registry.PublicationState.RESULT_COMPLETED,
+        state_root=state,
+        session_updated_at=clock.now.isoformat(),
+    )
+    monkeypatch.setattr(payg_budget, "session_charges_usd", lambda *a, **kw: {_MONDAY.date(): 0.004} if detail else None)
+    restarted = payg_spending.Spending(tmp_path / "wallet", "host-a", clock=clock, state_root=state)
+    restarted.settle()
+    clock.now += datetime.timedelta(days=7)
+    assert restarted.reserved_usd("claude", "shared") == expected

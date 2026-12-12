@@ -15,11 +15,12 @@ import dataclasses
 import json
 import math
 import pathlib
+import sqlite3
 import threading
 import time
 from typing import Any
 
-from agent_toolkit._common import payg_budget, state_paths
+from agent_toolkit._common import payg_budget, state_paths, usage_observation
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._common.file_lock import acquire_lock, release_lock
 
@@ -34,14 +35,15 @@ def store_path() -> pathlib.Path:
 def _read_store() -> dict[str, Any]:
     try:
         value = json.loads(store_path().read_text(encoding="utf-8"))
-    except FileNotFoundError, ValueError:
+    except OSError, ValueError:
         return {}
     return value if isinstance(value, dict) else {}
 
 
 def stored_peers(engine: str, account: str, week_start: str) -> dict[str, payg_budget.PeerUsage]:
     """最後に取得できた同じアカウント名の端末の値を、今週分だけ返す。 pyfltr: allow-comment"""
-    entries = _read_store().get(engine, {}).get(account, {})
+    accounts = _read_store().get(engine)
+    entries = accounts.get(account) if isinstance(accounts, dict) else None
     peers: dict[str, payg_budget.PeerUsage] = {}
     if not isinstance(entries, dict):
         return peers
@@ -73,6 +75,20 @@ def _shared_before(entry: object) -> bool:
     return isinstance(entry, dict) and ("fetched_at" in entry or entry.get("was_shared") is True)
 
 
+def _remember(engine: str, account: str, hosts: tuple[str, ...]) -> set[str]:
+    with usage_observation.allocation_database(store_path().parent, write=bool(hosts)) as db:
+        if db is None:
+            return set()
+        if hosts:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS payg_members(engine TEXT,account TEXT,host TEXT,PRIMARY KEY(engine,account,host))"
+            )
+            db.executemany("INSERT OR IGNORE INTO payg_members VALUES(?,?,?)", [(engine, account, host) for host in hosts])
+        elif not db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_members'").fetchone():
+            return set()
+        return {row[0] for row in db.execute("SELECT host FROM payg_members WHERE engine=? AND account=?", (engine, account))}
+
+
 def _save(
     engine: str,
     account: str,
@@ -94,8 +110,14 @@ def _save(
         acquire_lock(lock)
         try:
             state = _read_store()
+            if fetched:
+                _remember(engine, account, tuple(peer.host for peer in fetched))
             accounts = state.setdefault(engine, {})
+            if not isinstance(accounts, dict):
+                return
             entries = accounts.setdefault(account, {})
+            if not isinstance(entries, dict):
+                return
             changed = False
             for host, observed_at in left:
                 if _observed_at(entries.get(host)) < observed_at:
@@ -176,7 +198,7 @@ def peer_usage(
                 else:
                     left.append((host, peer))
     # pyfltr: allow-comment 保存できなくても今回取得できた値で判定できるため、判定は止めない。次の取得で保存し直す。
-    with contextlib.suppress(OSError):
+    with contextlib.suppress(OSError, sqlite3.Error):
         _save(engine, account, week_start, fetched, tuple(left))
     stored = stored_peers(engine, account, week_start) if failures else {}
     peers = [*fetched, *(stored[host] for host in failures if host in stored)]
@@ -195,7 +217,17 @@ def shared_status(
     if hosts:
         peers, missing = peer_usage(status.engine, status.account, status.week_start.isoformat(), hosts, refresh=refresh)
         status = payg_budget.with_peers(status, peers, missing)
-    entries = _read_store().get(status.engine, {}).get(status.account, {})
-    if isinstance(entries, dict) and any(_shared_before(entry) for entry in entries.values()):
+    accounts = _read_store().get(status.engine, {})
+    entries = accounts.get(status.account, {}) if isinstance(accounts, dict) else None
+    if not isinstance(entries, dict):
+        return dataclasses.replace(status, shared_unresolved=True)
+    observed = tuple(host for host, entry in entries.items() if _shared_before(entry))
+    try:
+        known = _remember(status.engine, status.account, ())
+        if set(observed) - known:
+            known = _remember(status.engine, status.account, observed)
+    except OSError, sqlite3.Error:
+        return dataclasses.replace(status, shared_unresolved=True)
+    if known:
         return dataclasses.replace(status, shared_unresolved=True)
     return status

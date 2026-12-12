@@ -21,7 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
-from agent_toolkit._common import model_pricing, payg_budget, payg_wallet, state_paths, usage_observation
+from agent_toolkit._common import model_pricing, payg_budget, payg_wallet, session_registry, state_paths, usage_observation
 
 MICRO_USD = 1_000_000
 HISTORY_SAMPLES = 10
@@ -332,17 +332,45 @@ class Spending:
                 items = tuple(payg_wallet.Charge(week=week, amount=_micro(amount)) for week, amount in charges.items())
                 ledger.report(wallet_topology, active[request], payg_wallet.Report(phase="running", charges=items))
 
+    def _completion(self, session_id: str, engine: str, turn: str, started_at: float) -> float | None:
+        try:
+            resolution = session_registry.resolve(session_id, state_root=self._state_root, include_recorded_at=True)
+            info = resolution.resume_info
+            if (
+                resolution.state != session_registry.Resolution.TERMINAL
+                or resolution.inferred_terminal
+                or info is None
+                or info.status != "completed"
+                or info.engine != engine
+                or turn not in {str(info.turn_seq), f"turn-{info.turn_seq}", info.turn_id}
+            ):
+                return None
+            timestamp = info.session_updated_at or resolution.recorded_at
+            if not timestamp:
+                return None
+            end = datetime.datetime.fromisoformat(timestamp)
+            if end.tzinfo is not None and end.timestamp() >= started_at:
+                return end.timestamp()
+        except ValueError, OverflowError, OSError:
+            return None
+        return None
+
     def settle(self) -> None:
         """終了を記録したturnを、実績が使用記録から分かるものから精算する。 pyfltr: allow-comment"""
         with usage_observation.allocation_database(self._root, write=False) as db:
             if db is None or not db.execute("SELECT 1 FROM sqlite_schema WHERE name='payg_turn'").fetchone():
                 return
             pending = db.execute(
-                "SELECT request, engine, account, session_id, started_at, ended_at, outcome FROM payg_turn"
-                " WHERE ended_at IS NOT NULL AND actual IS NULL AND outcome IS NOT NULL"
+                "SELECT request, engine, account, session_id, started_at, ended_at, outcome, turn FROM payg_turn"
+                " WHERE actual IS NULL AND (outcome IS NOT NULL OR session_id IS NOT NULL)"
             ).fetchall()
         ledger = self._ledger()
-        for request, engine, account, session_id, started_at, ended_at, outcome in pending:
+        for request, engine, account, session_id, started_at, ended_at, outcome, turn in pending:
+            recovered = ended_at is None
+            if recovered:
+                ended_at = self._completion(session_id, engine, turn, started_at)
+                if ended_at is None:
+                    continue
             wallet_topology = topology(engine, account, self._host)
             receipt = next(
                 (item for item in ledger.unsettled(wallet_topology) or () if item.request.key == request),
@@ -368,6 +396,14 @@ class Spending:
             if not charges:
                 continue
             items = tuple(payg_wallet.Charge(week=week, amount=_micro(amount)) for week, amount in charges.items())
+            if recovered:
+                with self._write() as db:
+                    assert db is not None
+                    if not db.execute(
+                        "UPDATE payg_turn SET ended_at=?, outcome='finished' WHERE request=? AND ended_at IS NULL",
+                        (ended_at, request),
+                    ).rowcount:
+                        continue
             if ledger.report(wallet_topology, receipt, payg_wallet.Report(phase="finished", charges=items)):
                 self._record_actual(request, sum(item.amount for item in items))
 

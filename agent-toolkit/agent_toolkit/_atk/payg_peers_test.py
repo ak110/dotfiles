@@ -282,3 +282,16 @@ def test_two_hosts_without_authenticated_issuer_cannot_spend_independently(tmp_p
         results = [pool.submit(launch, host, peer) for host, peer in (("a", "b"), ("b", "a"))]
         assert [r.result() for r in results] == [0, 0]
     assert sorted(contacted) == ["a", "b"]
+
+
+@pytest.mark.parametrize("broken", ["{", "[]", "{}", '{"claude":{"team":null}}'])
+def test_broken_peer_cache_cannot_promote_a_former_member(monkeypatch, broken):
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda *a, **kw: 0)
+    _remote(monkeypatch, {"peer": _budget("team", 0)})
+    local = payg_budget.check_payg_budget("claude", "100", account="team")
+    assert payg_peers.shared_status(local, ("peer",)).requires_shared_authority
+    payg_peers.store_path().write_text(broken, encoding="utf-8")
+    assert payg_peers.shared_status(local, ()).requires_shared_authority
+    assert not payg_peers.shared_status(
+        payg_budget.check_payg_budget("codex", "100", account="solo"), ()
+    ).requires_shared_authority
