@@ -14,7 +14,7 @@ from agent_toolkit._atk.serve.browser_settings_test import (  # noqa: F401  # py
     _screenshot,
     isolate_observation_refresh,
 )
-from agent_toolkit._common import usage_allocation, usage_observation
+from agent_toolkit._common import model_pricing, usage_allocation, usage_observation
 from agent_toolkit._testing.config_support import _main
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _screen_harness_fixture,
@@ -31,8 +31,11 @@ pytestmark = [pytest.mark.browser]
 )
 @pytest.mark.asyncio(loop_scope="session")
 async def test_gemini_key_is_masked_and_shows_prepay_conditions(
-    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    for name in list(model_pricing.MODEL_PRICES):
+        if name.startswith("gemini-"):
+            monkeypatch.delitem(model_pricing.MODEL_PRICES, name)
     page = screen_harness.page
     expect = playwright.async_api.expect
     keys = ("dummy-cli-key", "dummy-browser-key", "dummy-cli-update", "dummy-browser-again")
@@ -108,7 +111,7 @@ async def test_gemini_key_is_masked_and_shows_prepay_conditions(
         for text in expected:
             await expect(content.get_by_text(text, exact=True)).to_be_visible()
         await expect(content).not_to_contain_text("Google特典")
-        await expect(page.locator('[data-payg-engine="gemini"]')).to_contain_text("モデル単価")
+        await expect(page.locator('[data-payg-engine="gemini"]')).to_contain_text("モデル単価がないため従量課金を使えません")
         printed.append(await page.content())
         assert not any(key in text for key in keys for text in printed)
         await _screenshot(page, f"usage-google-benefit-{str(registered).lower()}")

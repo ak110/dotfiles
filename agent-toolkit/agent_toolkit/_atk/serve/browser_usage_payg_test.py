@@ -54,7 +54,7 @@ async def test_weekly_payg_budget_display_and_local_save(
     await expect(codex_card).to_contain_text("無制限")
     gemini_card = section.get_by_role("region", name="Gemini", exact=True)
     await expect(gemini_card).to_contain_text(re.compile(r"USD\s+1\.75"))
-    await expect(gemini_card).to_contain_text("モデル単価")
+    await expect(gemini_card).to_contain_text("単価のあるモデルの使用量を確認できません")
     await gemini_card.get_by_role("button", name="Geminiの週予算を変更").click()
     gemini_editor = page.get_by_role("dialog", name="Geminiの週予算", exact=True)
     await gemini_editor.get_by_label("browser-test", exact=True).fill("10")
