@@ -2,11 +2,12 @@ import hashlib
 import json
 import subprocess
 
-from agent_toolkit._atk import managed_temp
-from agent_toolkit._atk.wi import provisional
-from agent_toolkit._common import atomic_file, plugin_roots, private_notes
+from agent_toolkit._common import private_notes
 from agent_toolkit._common.session_state import read_state
-from agent_toolkit._hooks import message_format, notice, notice_render, notice_text, plugin_resources
+lazy from agent_toolkit._atk import managed_temp
+lazy from agent_toolkit._atk.wi import provisional
+lazy from agent_toolkit._common import atomic_file, plugin_roots
+lazy from agent_toolkit._hooks import message_format, notice, notice_render, notice_text, plugin_resources
 
 _FIELD = "provisional_policies"
 

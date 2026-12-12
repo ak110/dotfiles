@@ -24,13 +24,12 @@ import os
 import pathlib
 import re
 
-from agent_toolkit._common.session_conversation_rows import CORRECTION_CATEGORY
 lazy from agent_toolkit._common import full_reads
 lazy from agent_toolkit._common.agents_server_tools import MCP_NAMESPACES
 lazy from agent_toolkit._common.bash_invocations import atk_advisory_tokens, extract_bash_effects
 lazy from agent_toolkit._common.completion_exit import has_delivered_result
 lazy from agent_toolkit._common.correction_evidence import classified, latest_turn, unquoted_lines
-lazy from agent_toolkit._common.session_conversation_rows import interpretation_categories
+lazy from agent_toolkit._common.session_conversation_rows import CORRECTION_CATEGORY, interpretation_categories
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command
@@ -66,7 +65,7 @@ def _latest_human_id(path: object) -> str | None:
 def _position(path: object) -> int | None:
     try:
         return os.stat(path).st_size if isinstance(path, str) and path else None
-    except OSError:
+    except OSError, ValueError:
         return None
 
 
@@ -129,7 +128,7 @@ def _correction_turn(payload: dict, session_id: str, last_message: object) -> tu
     if not session_id or not is_main_agent_context(payload) or is_codex_payload(payload) or is_antigravity_payload(payload):
         return None
     path = payload.get("transcript_path")
-    if not isinstance(path, str) or not path:
+    if not isinstance(path, str) or not _position(path):
         return None
     current = read_correction_turn(path)
     if current is None or not current[2] or not _classified_as_correction(current[1], last_message):
