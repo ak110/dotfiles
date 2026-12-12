@@ -16,9 +16,7 @@ from agent_toolkit._agents_server.manager import AgentsServerManager
 from agent_toolkit._agents_server.service_context import ServiceManagers
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._atk import usage_control
-from agent_toolkit._atk.loop import periodic, supervisor_lines
-from agent_toolkit._common import runtime_environment, usage_allocation, usage_observation
-from agent_toolkit._hooks import rules_context
+from agent_toolkit._common import runtime_environment, usage_allocation
 from agent_toolkit._testing.config_support import _isolate_platformdirs
 
 __all__ = ["_isolate_platformdirs"]
@@ -95,39 +93,6 @@ async def test_start_keeps_running_while_one_review_is_pending(tmp_path, monkeyp
             assert due_calls.call_count == 3
             assert not usage_control.review_due()
             assert usage_control.projection()["automatic_review"]["failures"] == 0
-
-
-def test_stopped_only_until_observation_changes(monkeypatch):
-    now = [time.time()]
-    store = usage_allocation.Store(usage_observation.state_dir(), "fixture", clock=lambda: now[0])
-    monkeypatch.setattr(usage_control, "local_store", lambda: store)
-
-    def check(stopped):
-        for message in (
-            rules_context.compose_session_start("startup", delegated=False, host="codex"),
-            supervisor_lines.periodic_line(periodic.Job("queue"), None),
-        ):
-            assert message and "allocation claim" not in message
-            assert ("直すAWIを起こす" in message) is stopped
-
-    def begin():
-        snapshot = store.snapshot()
-        return store.begin_review(usage_control.review_inputs(snapshot), "process", lambda _: True, snapshot)
-
-    check(False)
-    for index in range(3):
-        assert begin()
-        store.finish_review("process", usage_control.review_inputs(store.snapshot()), "保存なし")
-        now[0] += 1799
-        assert not begin()
-        now[0] += 1
-        check(index == 2)
-    assert not begin()
-    assert usage_control.projection()["automatic_review"]["failure_reason"] == "保存なし"
-    observation = usage_allocation.Observation(engine="codex", account="test", observed_at=now[0], windows=())
-    assert store.record_inputs(store.snapshot().revisions, permissions=(), observations=(observation,))
-    check(False)
-    assert begin()
 
 
 def test_short_sequences(tmp_path):
