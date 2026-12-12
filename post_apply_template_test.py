@@ -10,7 +10,7 @@ from typing import Literal
 
 import pytest
 
-from _test_helpers import POSIX_UPDATE_STAGE_JOB
+from _test_helpers import POSIX_UPDATE_STAGE_JOB, read_pty_output
 from pytools._internal import setup_media_remote
 
 pytestmark = pytest.mark.windows
@@ -673,21 +673,18 @@ def test_mouse_prompt_composes_once_with_existing_status(tmp_path: Path) -> None
     )
     for session, count in (("fixture", 1), ("", 0)):
         master, slave = os.openpty()
-        try:
-            os.set_blocking(master, False)
+        with os.fdopen(master, "r+b", buffering=0), os.fdopen(slave, "r+b", buffering=0) as tty:
             subprocess.run(
                 [POWERSHELL, "-NoProfile", "-NoLogo", "-NoExit", "-File", str(script)],
                 env={**os.environ, "HOME": str(tmp_path), "WT_SESSION": session, "TEST_HELPER": str(helper)},
-                stdin=slave,
-                stdout=slave,
+                stdin=tty,
+                stdout=tty,
                 stderr=subprocess.PIPE,
                 check=True,
                 timeout=15,
             )
-            output = os.read(master, 65536)
+            tty.close()
+            output = read_pty_output(master)
             assert b"status=False code=1" in output
             assert output.count(b"\033[?1003l") == output.count(b"\033[?1006l") == count
             assert b"\033[?1004l" not in output
-        finally:
-            os.close(slave)
-            os.close(master)

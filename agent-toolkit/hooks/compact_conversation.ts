@@ -1,6 +1,7 @@
 import { pluginLaunchCommand } from "./plugin_launch.ts";
 import type { EngineInterface, On } from "claude-code";
 import { compactionNotices, startNextTurn } from "./automated_message.ts";
+import { cancelCompletion, completionPath } from "./session_exit.ts";
 
 // 実ホストのバージョン・入力・結果と再検証はdocs/development/audit-records-compaction.mdの
 // 「agent-toolkit/hooks/compact_conversation.ts：会話圧縮の予約：2026年10月9日」に記録する。
@@ -20,6 +21,8 @@ function schedule($: EngineInterface, state: CompactState): void {
       state.scheduled = false;
       if (state.turnRunning || !state.pending) return;
       const resume = (await $.state.get({ plugin: "agent-toolkit", key: "compactRequested" })).value === "resume";
+      // 予約を消す前に完了後の自動終了を取り消し、圧縮の直後に会話が終わらないようにする（session_exit.tsは予約中の終了を止める）。pyfltr: allow-comment
+      await cancelCompletion($, await completionPath($));
       await $.state.set({ plugin: "agent-toolkit", key: "compactRequested" }, false);
       let compacted = false;
       try {
