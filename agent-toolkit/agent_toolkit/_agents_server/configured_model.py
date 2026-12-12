@@ -3,14 +3,14 @@ from __future__ import annotations
 import datetime
 import logging
 import shutil
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from agent_toolkit._agents_server import codex_spawn_diagnostics, codex_weekly_reserve
 from agent_toolkit._agents_server.file_operations import run_file_operation
 from agent_toolkit._agents_server.state import SessionState
 from agent_toolkit._atk import candidate_exclusions, claude_connection, codex_connection, config, config_settings
-from agent_toolkit._common import claude_quota_guard, codex_models, codex_reserve, unavailable_candidates
+from agent_toolkit._common import claude_quota_guard, codex_models, codex_reserve, unavailable_candidates, usage_forecast
 
 _LOG = logging.getLogger("agent-toolkit.agents-server.configured-model")
 _LIMIT_MARKERS = ("codexErrorInfo", "usageLimit")
@@ -101,6 +101,26 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
     return None
 
 
+def claude_quota_block(
+    *, refresh: Callable[[], bool] | None = None
+) -> tuple[dict[str, Any], usage_forecast.Forecast, float, float] | None:
+    """サブスクリプションを保護する根拠を返す。古い観測を取り直すのは起動時だけ。  pyfltr: allow-comment"""
+    from agent_toolkit._agents_server.manager_start_lifecycle import CLAUDE_QUOTA_OVERRIDE
+
+    if (CLAUDE_QUOTA_OVERRIDE.get() or "").strip():
+        return None
+    if config.resolve_for_current_account("claude_worker_quota_guard") != "true":
+        return None
+    configured = claude_quota_guard.threshold_percent(config.resolve_for_current_account("claude_worker_quota_margin_percent"))
+    window, prediction = claude_quota_guard.observed()
+    if refresh is not None and claude_quota_guard.stale(window) and refresh():
+        window, prediction = claude_quota_guard.observed()
+    threshold = claude_quota_guard.effective_threshold(configured, window)
+    if window is None or not claude_quota_guard.exceeds_threshold(prediction, threshold=threshold):
+        return None
+    return window, prediction, configured, threshold
+
+
 def _engine_pass1_available(engine: str, model_type: str) -> bool:
     if engine == "codex":
         margin = config.codex_reserve_margin()
@@ -126,15 +146,7 @@ def _engine_pass1_available(engine: str, model_type: str) -> bool:
             return False
         if choices[0].kind == "credits":
             return True
-        if config.resolve_for_current_account("claude_worker_quota_guard") == "true":
-            threshold = claude_quota_guard.threshold_percent(
-                config.resolve_for_current_account("claude_worker_quota_margin_percent")
-            )
-            window, prediction = claude_quota_guard.observed()
-            threshold = claude_quota_guard.effective_threshold(threshold, window)
-            if claude_quota_guard.exceeds_threshold(prediction, threshold=threshold):
-                return False
-        return True
+        return claude_quota_block() is None
     if engine == "agy":
         return shutil.which("agy") is not None
     return True
