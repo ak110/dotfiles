@@ -68,3 +68,4 @@ CI run `37887505483`の失敗と`37889681072`の成功はリポジトリ外の�
 再検証では`atk serve` が配信するCSS全体を読み込み、`html` と `body` に `data-screen="sessions"` を付け、`#screen-sessions` に `details.event` を5000行置く。
 一覧の外に置いた空の `div` に `span` を1個追加して直後に `document.body.offsetHeight` を読む時間を `performance.now()` で80回測り、最初の10回を除いた中央値を求める。
 元のCSS、`html:has(body[data-screen="agents"])` だけを `html[data-screen="agents"]` に変えた版、変更後に `:has()` を含む規則をすべて除いた版で比べる。
+当時の中央値は、元の規則を使うと2.05ミリ秒、属性に変えると0.10ミリ秒、全40規則を除くと0.00ミリ秒だった。
