@@ -1,6 +1,7 @@
 """管理サービスの起動、readyの待機と読み取り、前回の記録が残る再起動を確かめる。  pyfltr: allow-comment"""
 
 import contextlib
+import errno
 import json
 import math
 import os
@@ -346,6 +347,7 @@ def test_restart_waits_while_previous_record_is_held_without_sharing(
     """前回の記録を共有なしで開いた読者がいる間も、前回の終了とみなさずに待つ。  pyfltr: allow-comment
 
     読者が閉じた後に、正しい世代で起動確認を終える。
+    Pythonの`open`はCランタイム経由で開くため、共有違反は`errno.EACCES`になり`winerror`を持たない。
     """
     import _winapi  # pylint: disable=import-error,import-outside-toplevel  # Windowsでだけ呼び出す標準API。
 
@@ -372,7 +374,7 @@ def test_restart_waits_while_previous_record_is_held_without_sharing(
         try:
             return original(registry, generation)
         except PermissionError as error:
-            denials.append(getattr(error, "winerror", None))
+            denials.append(error.errno)
             if len(denials) >= 3 and holder:
                 native.CloseHandle(holder.pop())
             raise
@@ -390,9 +392,9 @@ def test_restart_waits_while_previous_record_is_held_without_sharing(
     finally:
         while holder:
             native.CloseHandle(holder.pop())
-    record_property("ready_denial_winerrors", ",".join(map(str, denials)))
+    record_property("ready_denial_errnos", ",".join(map(str, denials)))
     assert len(denials) >= 3
-    assert set(denials) == {32}
+    assert set(denials) == {errno.EACCES}
     assert published["process"] != exited
     assert published == json.loads((directory / "G1.json").read_text(encoding="utf-8"))
 
