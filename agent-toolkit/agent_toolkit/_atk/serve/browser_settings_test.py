@@ -107,6 +107,8 @@ async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch
     await _open_setting(row)
     note = row.locator(".settings-row-note")
     await expect(note).to_contain_text("現在の候補: agy:gemini-4-neon/medium")
+    await expect(row).to_contain_text("同じprivate-notesを使う全ホストで共有")
+    await expect(review).not_to_contain_text("全ホストで共有")
     await expect(row).to_contain_text("空欄で期間配分の判断に任せる")
     await row.get_by_label("候補を追加").select_option("agy:fixture/high")
     save = row.get_by_role("button", name="保存", exact=True)

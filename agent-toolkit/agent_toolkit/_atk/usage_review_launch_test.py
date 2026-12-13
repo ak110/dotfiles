@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from agent_toolkit._atk import usage_control, usage_refresh
+from agent_toolkit._atk import config_settings, usage_control, usage_refresh
 from agent_toolkit._common import model_catalog, usage_allocation, usage_demand, usage_observation
 from agent_toolkit._testing.config_support import _main
 from agent_toolkit._testing.limit_policies import review_fields
@@ -115,6 +115,7 @@ def test_manual_demand_and_rework_change_the_next_launch(engine_env, tmp_path, m
 
 @pytest.mark.parametrize("seat", ["standard", "premium"])
 def test_team_subscription_without_credits_selects_included_model(engine_env, tmp_path, monkeypatch, capsys, seat):
+    monkeypatch.setitem(config_settings.MODEL_DEFAULTS, "orchestrate_model", "claude:opus/high,claude:fable/high")
     _prepare(monkeypatch, 100)
     now = time.time()
     limits = [{"kind": "weekly_all", "percent": 30, "resets_at": now + 86400}]
@@ -164,6 +165,7 @@ def test_expiring_quota_does_not_start_work_without_an_invocation(engine_env, tm
 
 
 def test_standard_team_rejects_fable_charged_as_subscription(engine_env, tmp_path, monkeypatch, capsys):
+    monkeypatch.setitem(config_settings.MODEL_DEFAULTS, "orchestrate_model", "claude:opus/high,claude:fable/high")
     _prepare(monkeypatch, 100)
     review = _review(tmp_path, capsys, "claim")
     decision = {

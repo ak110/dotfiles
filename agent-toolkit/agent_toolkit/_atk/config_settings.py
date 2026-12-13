@@ -33,16 +33,16 @@ MODEL_TYPES = usage_settings.MODEL_TYPES
 MODEL_DEFAULTS = {
     "orchestrate_model": "claude:opus[1m]/medium,codex:astra/high",
     "execute_model": "codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium",
-    "review_model": "codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-neon/medium",
+    "review_model": "codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-hydrogen/medium",
     "review_fast_model": "codex:luna/medium,claude:haiku/medium,agy:gemini-4-hydrogen/medium",
     "chores_model": "codex:astra/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low",
     "chores_fast_model": "codex:luna/medium,agy:gemini-4-hydrogen/medium,claude:haiku/low",
-    "write_model": "agy:gemini-4-neon/medium",
+    "write_model": "agy:gemini-4-neon/medium,agy:gemini-4-hydrogen/medium,claude:opus[1m]/medium",
 }
 
 """工程別モデルの初回候補。期間配分の移行で保存値を一度だけ読み、保存値がない工程はこの値を使う。  pyfltr: allow-comment
 
-冷開始ではCodexのサブスク枠を先に使うため、オーケストレーター以外の工程はCodexを先頭に置く。オーケストレーターはユーザーが好むClaudeを先にする。
+冷開始ではCodexのサブスク枠を先に使うため、オーケストレーターと執筆以外の工程はCodexを先頭に置く。オーケストレーターはユーザーが好むClaudeを先にする。
 Codexの系列は現在の品質の選好（SolよりAstra）を表す初回の値で、判断が保存されれば判断の候補を使う。
 
 キーは編集項目ではない。保存済みの値は移行の参考値として読むだけで、`atk config set`・一時指定・設定画面では変えない。
@@ -140,7 +140,11 @@ MUTABLE_KEY_DEFAULTS = {
 
 # 同じprivate-notesを使う端末は共有を既定とし、端末ごとに残す設定だけを理由とともに列挙する。  # pyfltr: allow-comment
 HOST_SETTING_REASONS = {
-    **dict.fromkeys(usage_settings.STAGE_MODEL_KEYS, "端末とアカウントによって利用できるモデルが異なるため"),
+    **{
+        key: "端末とアカウントによって利用できるモデルが異なるため"
+        for key in usage_settings.STAGE_MODEL_KEYS
+        if key != "write_models"
+    },
     "ops_sources": "読み取れるサービスと操作の認可がホストごとに異なるため",
     "gemini_payg_weekly_budget_usd": "端末の請求先ごとに従量課金の上限を決めるため",
     "gemini_payg_account": "端末ごとに従量課金の請求先が異なるため",
@@ -481,7 +485,8 @@ _SETTING_DESCRIPTIONS = {
 
 def setting_format(key: str) -> str:
     if key in usage_settings.STAGE_MODEL_KEYS:
-        return "<engine>:<model>[/<effort>]を試す順にカンマで区切る。空欄で期間配分の判断に任せる"
+        scope = "同じprivate-notesを使う全ホストで共有。" if key == "write_models" else ""
+        return scope + "<engine>:<model>[/<effort>]を試す順にカンマで区切る。空欄で期間配分の判断に任せる"
     if key in env_values.GEMINI_KEYS:
         return "空白を含まないキー1つ。空欄で削除"
     if key in env_values.SETTING_FILES:

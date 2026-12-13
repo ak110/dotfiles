@@ -16,6 +16,7 @@ import pydantic
 from agent_toolkit._atk import config_resolution, config_settings, config_stage_models, payg_remote
 from agent_toolkit._common import (
     antigravity_cli,
+    codex_models,
     effort,
     model_catalog,
     payg_budget,
@@ -196,6 +197,11 @@ def synchronize(store: allocation.Store) -> allocation.Snapshot:
             initial_models=tuple(models),
             baseline_permissions=rows,
         )
+    review = dict(cutover.initial_models).get("review")
+    if review and not any(raw.startswith("agy:") for raw in review.split(",")):
+        updated = review + ",agy:gemini-4-hydrogen/medium"
+        models_with_agy = tuple((stage, updated if stage == "review" else value) for stage, value in cutover.initial_models)
+        cutover = cutover.model_copy(update={"initial_models": models_with_agy})
     if snapshot.cutover != cutover or snapshot.permissions != rows:
         if not store.update_permissions(
             snapshot.revisions.permission, lambda current: (cutover, rows) if current.revisions == snapshot.revisions else None
@@ -563,8 +569,22 @@ class Submission(pydantic.BaseModel):
     decision: ReviewDecision
 
 
+def _family(engine: str, model: str) -> tuple[str, str]:
+    if engine == "codex":
+        model = codex_models.family_of(model) or model
+    elif engine == "claude":
+        model = model.removesuffix("[1m]")
+    return engine, model
+
+
 def _validate(snapshot: allocation.Snapshot, decision: allocation.Decision) -> None:
     for candidate in decision.candidates:
+        defaults = config_settings.MODEL_DEFAULTS[f"{candidate.stage}_model"]
+        allowed = {_family(*config_stage_models.parse_stage_model(raw)[:2]) for raw in defaults.split(",")}
+        if _family(candidate.engine, candidate.model) not in allowed:
+            raise ValueError(
+                f"{candidate.stage}では{candidate.engine}:{candidate.model}は対象外です。既定の系列から選ぶ: {defaults}"
+            )
         account = permissions.Account(candidate.engine, candidate.account)
         row = next((p for p in snapshot.permissions if p.account.account == account), None)
         if row is None or candidate.fast and candidate.engine != "codex":

@@ -360,7 +360,7 @@ def test_shared_review_has_one_owner_and_fences_old_generation(network, tmp_path
                         "limits": [{"engine": "codex", "wait": "five-hour"}, {"engine": "claude", "wait": "always"}],
                         "next_review_at": time.time() + 60,
                         "candidates": [
-                            {"stage": "execute", "engine": "claude", "model": "sonnet", "payment": "payg", "account": "user"}
+                            {"stage": "execute", "engine": "claude", "model": "opus", "payment": "payg", "account": "user"}
                         ],
                     },
                 }
@@ -387,7 +387,7 @@ def test_shared_review_has_one_owner_and_fences_old_generation(network, tmp_path
     assert stores[owner].snapshot().current is None
     saved = stores[other].snapshot().current
     assert saved and saved.revision == 1
-    assert saved.decision.candidates[0].model == "sonnet"
+    assert saved.decision.candidates[0].model == "opus"
     assert ("0", "a", "handoff") in network.calls
     assert any(op == "review" for _, _, op in network.calls)
 
@@ -425,9 +425,9 @@ def test_shared_review_reuses_limit_not_candidates(network, tmp_path, review_sto
     assert shared["limit"]["reserve_percent"] == 30
     assert set(shared) == {"basis", "next_review_at", "limit"}
     assert second["claim"]["reused"][0][0] == "claude"
-    save(second, 10, "opus")
+    save(second, 10, "sonnet[1m]")
     local = review_stores["b"].snapshot().current
-    assert local and local.decision.candidates[0].model == "opus"
+    assert local and local.decision.candidates[0].model == "sonnet[1m]"
     assert next(policy for policy in local.decision.limits if policy.engine == "claude").reserve_percent == 30
     review_stores["a"].record_work("next")
     repeated = start("a")
