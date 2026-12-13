@@ -499,3 +499,12 @@ def test_add_saved_details_are_read_while_repo_lock_is_held(tmp_path: pathlib.Pa
     assert saved_details
     assert held_during_saved_reads
     assert all(held_during_saved_reads)
+
+
+@pytest.mark.parametrize("kind", ["", "kind: defect", "kind: bug", "kind: feature"])
+def test_kind_warning_does_not_prevent_registration(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    _invoke_add_body_file(monkeypatch, tmp_path, f"---\n{kind}\n---\n\n{_AGENT_AWI_BODY}")
+    result = capsys.readouterr()
+    assert ("警告: AWIのkind" in result.err) == (kind in ("", "kind: defect"))

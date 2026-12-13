@@ -351,7 +351,7 @@ def failure_message(failure_key: str, reason: str, manifest: dict[str, Any], tar
         "## 詳細\n\n"
         f"{failure_details({**manifest, 'error': reason})}"
     )
-    metadata = f"session_review_failure_key: {json.dumps(failure_key)}\n"
+    metadata = f"kind: bug\nsession_review_failure_key: {json.dumps(failure_key)}\n"
     return f"---\n{metadata}---\n\n{body}"
 
 
@@ -395,7 +395,7 @@ def meta_failure_message(record: dict[str, Any]) -> str:
         "failure_diagnostics": record.get("failure_diagnostics") or {"status": "失敗時の診断を状態に記録していない"},
     }
     return (
-        f"---\nsession_review_failure_key: {json.dumps(record['failure_key'])}\n---\n\n"
+        f"---\nkind: bug\nsession_review_failure_key: {json.dumps(record['failure_key'])}\n---\n\n"
         "# 週次メタ分析（review-session meta）の失敗の是正\n\n"
         "週次メタ分析が失敗し、報告を完了できなかった。\n\n"
         "## 反映内容と反映先\n\n"

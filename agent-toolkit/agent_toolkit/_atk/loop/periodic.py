@@ -37,6 +37,7 @@ JOBS: tuple[Job, ...] = (
     Job("report"),
     Job("operations", 3 * 3600),
     Job("followup", 24 * 3600),
+    Job("efficiency", 24 * 3600),
 )
 KEYS = tuple(job.key for job in JOBS)
 SHORTFALL_JOB = "queue"

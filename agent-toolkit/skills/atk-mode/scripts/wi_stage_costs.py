@@ -20,9 +20,10 @@ from typing import Any
 
 import draft_review_rounds
 import wi_review_findings
-from agent_toolkit._common import background_priority, display_time, host_homes, session_record_paths
+from agent_toolkit._common import background_priority, display_time, host_homes, private_notes, session_record_paths
 from agent_toolkit._common import state_paths as _state_paths
 from wi_stage_costs_lane import _bucket, _put_tokens, _role_key, _seconds, _with_total, lane_costs, review_reruns
+from wi_stage_costs_period import period_price
 from wi_stage_costs_records import (
     _LANE_ROLE,
     _STAGES,
@@ -119,6 +120,8 @@ def processed_wis(wi_dir: pathlib.Path, since: datetime.datetime, until: datetim
         try:
             text = path.read_text(encoding="utf-8")
         except OSError, UnicodeError:
+            continue
+        if re.search(r"^type: uwi$", text.partition("\n---\n")[0], re.MULTILINE):
             continue
         state = re.search(r"^state: (\S+)$", text, re.MULTILINE)
         stamps = _PROCESSED_AT.findall(text)
@@ -376,7 +379,10 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
     else:
         warnings += scheduler_warnings
     pruned_until = supervisor.get("orchestrators_pruned_until")
-    if isinstance(pruned_until, (int, float)) and not isinstance(pruned_until, bool) and period[0].timestamp() < pruned_until:
+    pruned = (
+        isinstance(pruned_until, (int, float)) and not isinstance(pruned_until, bool) and period[0].timestamp() < pruned_until
+    )
+    if pruned:
         warnings.append(
             f"スーパーバイザーの記録は{display_time.format_display_time(pruned_until, seconds=True)}より前に替わった"
             "オーケストレーターの世代を保持期間（7日）で消している。期間のその前の部分のオーケストレーターの消費は集計に含まれない。"
@@ -392,6 +398,7 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
         if any(event["at"] is not None and period[0] <= event["at"] <= period[1] for event in instance["integrations"])
     ]
     processed = processed_wis(args.wi_dir, *period) if args.wi_dir else []
+    price_unassigned = assign_wis([instance.copy() for instance in instances], processed, sessions, cache)
     unassigned = assign_wis(population, processed, sessions, cache)
     states = {wi["name"]: wi["state"] for wi in processed}
     lanes = []
@@ -453,6 +460,18 @@ def period_costs(args: argparse.Namespace) -> dict[str, Any]:
             )
     return {
         "kind": "wi-stage-costs-period",
+        "api_cost": period_price(
+            sessions,
+            homes,
+            cache,
+            period,
+            {sid for sid, _ in orchestrator_rows},
+            {sid for sid in (supervisor.get("supervisor_id"), scheduler.get("scheduler_id")) if sid},
+            processed,
+            {wi["name"] for wi in price_unassigned},
+            pruned,
+            args.wi_dir is not None and args.wi_dir.is_dir(),
+        ),
         "since": _iso(period[0]),
         "until": _iso(period[1]),
         "warnings": warnings,
@@ -538,7 +557,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--agents-session-id", action="append", required=True, metavar="ID", help="レーン担当のID。交代の前後も含める。"
     )
     period = sub.add_parser(
-        "period", parents=[common], help="期間に統合を終えたレーンとオーケストレーターを方式ごとに集計する。"
+        "period",
+        parents=[common],
+        help="期間に統合したレーンと統括の費用、採用単価を集計する。",
+        description=(
+            "統合分の工程別集計に加え、未統合も含む期間中の応答をAPI単価で換算する。"
+            "採用1件あたりの費用（api_cost.usd_per_adopted）は採用ゼロや費用・帰属が不明の場合はnullになる。"
+        ),
     )
     period.add_argument("--since", type=_time, required=True, metavar="DATETIME", help="期間の開始（ISO 8601）。")
     period.add_argument("--until", type=_time, required=True, metavar="DATETIME", help="期間の終了（ISO 8601）。")
@@ -547,7 +572,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=pathlib.Path,
         default=None,
         metavar="DIR",
-        help="処理したWIをレーンへ割り当てるWIの保存先（private-notes）。省略時は統合の出力に残ったWIだけを数える。",
+        help="処理したWIをレーンへ割り当てるWIの保存先（private-notes）。既定は--private-notesか設定先。--state-dirだけを指定した時は統合の出力だけを数える。",
     )
     period.add_argument(
         "--supervisor-dir",
@@ -588,6 +613,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.command == "period" and args.wi_dir is None:
+        args.wi_dir = args.private_notes or (private_notes.default_private_notes() if args.state_dir is None else None)
     args.state_dir = args.state_dir or _state_paths.state_dir()
     try:
         if args.command == "lane":

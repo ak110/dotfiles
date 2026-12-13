@@ -341,6 +341,7 @@ class Supervisor(Inbox):
             print(f"オーケストレーターが{label}で止まった（{quota.engine}の一部のモデル）。後任を起動する", flush=True)
             return self._begin_handoff(now, distribution, f"オーケストレーターが{label}で止まった（{quota.engine}）")
         if quota.waits or quota.engine is None:
+            supervisor_records.record_exhaustion(st, now, [f"{quota.engine}: {label}"])
             st.usage_limit_until = until
             self._save()
             print(f"オーケストレーターが{label}で止まった。{clock(until)}まで待ってから後任を起動する", flush=True)
@@ -514,12 +515,14 @@ class Supervisor(Inbox):
             self._failure_ended(LAUNCH)
             st.launch_attempt += 1
             st.launch_since = None
+            supervisor_records.record_exhaustion(st, now, [])
             if st.launch_wait_engines is not None:
                 st.launch_wait_engines = None
                 print("利用上限・残高不足による起動の待機を終え、後任を起動した", flush=True)
             return launch.session_id, None
         quota, rejected = supervisor_records.launch_quota(launch, skipped)
         if quota:
+            supervisor_records.record_exhaustion(st, now, supervisor_records.blocked_connections(launch, skipped))
             self._failure_ended(LAUNCH)
             # 使える候補が利用上限・残高不足でない。失敗に数えず、外したengineが回復しうるまで  # pyfltr: allow-comment
             # 起動を試さない。  # pyfltr: allow-comment

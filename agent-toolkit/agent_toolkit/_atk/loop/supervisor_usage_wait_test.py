@@ -183,6 +183,13 @@ def test_quota_only_resolution_failure_neither_counts_nor_notifies(tmp_path: pat
         at += sv.USAGE_LIMIT_WAIT_SECONDS
     assert not supervisor.state.failures and not ops.notified
     assert set(supervisor.state.rejected_engines) == {"claude", "codex"}
+    history = supervisor_records.load(tmp_path / "supervisor").exhaustion
+    assert len(history) == 1 and history[0]["at"] == NOW
+    assert {cause.split(":")[0] for cause in history[0]["causes"]} == {"codex", "claude"}
+    ops.server_start = None
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    supervisor.step(at, "gen-1")
+    assert supervisor_records.load(tmp_path / "supervisor").exhaustion[-1] == {"at": at, "causes": []}
 
 
 _AGY_FAILED = "agy CLI failed"

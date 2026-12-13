@@ -80,7 +80,10 @@ def test_public_transitions_locate_user_fields(
 
         saved_lines = saved.splitlines()
         added_frontmatter_lines = saved_lines.index("---", 1) + 1 - 5
-        assert (added_frontmatter_lines > 0) == (destination == "processing")
+        if destination == "adopted" and kind == "awi":
+            assert added_frontmatter_lines == 2
+        else:
+            assert (added_frontmatter_lines > 0) == (destination == "processing")
         expected_line = (13 if kind == "awi" else 11) + added_frontmatter_lines
         field = next(line for line in fields if line.startswith(f"記入欄: {name} "))
         assert f"## {section} あり 開始行: {expected_line}（保存本文上の1始まり）" in field
