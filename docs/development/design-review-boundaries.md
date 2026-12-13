@@ -32,18 +32,17 @@
 判断基準は`agent-basics:design-standards/SKILL.md`「設計案の予備選別」が所有し、レビュー側は導出の時点だけを定めて基準を複製しない。
 役割ごとに別スキルへ分ける案は、両役割が同じ場面で一方だけを起動するため、起動手順と常時ロードされる`description`を二重に持つだけとなり採用しない。
 
-レビュー担当は`agent-basics:review-standards/references/reviewee.md`を読まず、レビューイーは`agent-basics:review-standards/references/reviewer.md`を読まない。
-計画・設計の採用案や指摘・発見の妥当性を評価する場合の役割中立の共通判断手順（「解決案の比較」「検収手段の到達可能性」）は、両者が必ず読む同スキル本体（`SKILL.md`）へ置く。
+レビュー担当とレビューイーの手順は、`agent-basics:review-standards/SKILL.md`「役割ごとの着手」で選ぶ。
+再指摘の判断は「レビュー担当の判定」の「再レビューの場合」、指摘の採否と修正範囲は「レビューイーの採否と修正」の手順5〜8にある。
+役割を取り違えないように手順は別の節に置き、「解決案の比較」と「検収手段の到達可能性」は両者が使う。
+例は`agent-basics:review-standards/references/reviewer.md`（失敗を指摘しない場合）と`agent-basics:review-standards/references/reviewee.md`（指摘への対応で再レビューが増えた場合）に分ける。
 メインは指摘の採否を常に確定するため、同スキルを起動する。
 単純案の比較のうち、一般判断向けの局所運用案は`agent-basics:quality-principles`の原則2（`agent-basics:quality-principles/references/qcd.md`）と入口`agent-toolkit:atk-mode`で扱う。
-指摘修正向けの局所修正案は`agent-basics:review-standards/references/reviewee.md`で扱う。
+局所修正を続けず方式を見直す条件は「レビューイーの採否と修正」の手順11にある。
 
-レビューイーが読む範囲は役割中立の共通契約と`agent-basics:review-standards/references/reviewee.md`に限り、レビュー担当側の`agent-basics:review-standards/references/reviewer.md`へは依存しない。
 重複を残して文言だけを統一する案は、各文書の改訂で再び文言差が生じるため採用しない。
 役割中立の判断手順を`agent-basics:review-standards/references/reviewee.md`へ移す案は、レビュー担当から役割中立の判断手順へ到達できなくなるため採用しない。
 指摘修正向けの判定文を一般判断向けの原則だけで代替する案は、修正文脈固有の適用条件を保持できないため採用しない。
-レビュー実施側と指摘受領側は、実行主体の文脈混同を防ぐため、`agent-basics:review-standards`の役割別参照資料へ分離する。
-スキル本体は、両役割へ共通する作成規範の読み込み、役割別資料の読み込み条件、他方の役割の資料を適用しない規定、レビュー指摘管理表の共通操作だけを持つ。
 
 レビュー指摘管理表の`add`・`respond`の一致確認の契約は[design-cli-output.md](design-cli-output.md)にある。
 非0で終了した場合だけ、`atk review-table show`の`--format=jsonl`が返すデコード済みの値で差異を特定する。
