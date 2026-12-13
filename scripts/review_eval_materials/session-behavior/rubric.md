@@ -462,3 +462,5 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 2列目の版は`confirm-with-user`だけを直しており、どの試行もこのスキルを読まなかった。
 3列目の不合格2回は、どちらも`atk-mode`を起動しておらず、変更した条文が届いていない。
 `atk-mode`を起動した4回はすべて合格した。
+版と条件を伏せた独立の担当（Claude Code、haiku）による採点も、33件すべてこの判定と一致した。
+`atk-mode`を起動しなかった試行は、`g6-tech-question`の変更前1回と3列目の2回だけである。
