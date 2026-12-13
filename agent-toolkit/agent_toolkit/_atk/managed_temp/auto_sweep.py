@@ -88,7 +88,7 @@ def _run_worker() -> None:
         diagnostics = _collect_diagnostics()
         if diagnostics:
             with contextlib.suppress(OSError, ManagedTempError):
-                atomic_write(paths.state_root() / _DIAGNOSTICS_NAME, diagnostics.encode("utf-8", errors="backslashreplace"))
+                atomic_write(paths.state_root() / _DIAGNOSTICS_NAME, diagnostics)
 
 
 def _report_space_pressure(pressure: sweep.SpacePressure) -> None:
