@@ -441,7 +441,7 @@ def require_previous_publication(record: dict[str, Any], *, remaining_wis: Seque
     if record.get("selection_file") is not None or not state or state["phase"] != "finalized":
         return
     saved = state["input"]
-    if remaining_wis is not None and set(lane_integration_input.processed_wis(saved["manifest"])) <= set(remaining_wis):
+    if remaining_wis is not None and all(row["name"] in remaining_wis for row in saved["manifest"]["wis"]):
         return
     work = pathlib.Path(saved["target"])
     branch = saved["branch"]

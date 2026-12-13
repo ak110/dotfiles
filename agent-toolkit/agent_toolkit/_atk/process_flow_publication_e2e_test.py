@@ -357,6 +357,11 @@ def test_publication_checks_deferred_adopt_without_selection(flow: _Flow, monkey
     code, out, err = _check_publication(flow, base, head, *args)
     assert code == 0, err
     assert json.loads(out)["wis"] == names and json.loads(out)["candidate"] == head
+    code, _, err = flow.atk(
+        "lane", "create", "--repo", repo, "--base-branch", "main", "--lane", lane["lane"], "--wi", regular, "--wi", idle
+    )
+    assert code == 2 and head in err
+    assert _check_publication(flow, base, head, *args)[0] == 0
     assert [path.read_bytes() for path in paths] == snapshot
     assert git_repository.git_output(flow.notes, "show-ref") == notes
     assert git_repository.git_output(flow.repo, "show-ref") == refs
