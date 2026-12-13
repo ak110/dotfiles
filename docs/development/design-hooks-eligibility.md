@@ -32,8 +32,9 @@ hookによるチェックを置くかは、QCDでhookの費用と防ぐ手戻り
 | `posttooluse.py` | 観測・配送・出力の変換 | 所有と成果作業の対象を記録し、計画構造、回答UWI、Codexが省略した出力の回収（`codex_truncation.py`）の案内を共通noticeへ集約する。退避出力の置換は結果取得先を保つ。`send_to_user`で送達した報告への警告は、MCPが呼び出しごとに預けた分を同じ呼び出しの添付として届ける（`_common/sent_warnings.py`） |
 | `bugfix_gate.py` | 実失敗の観測支援、warn | 検証・CIの実失敗を主体ごとに一度案内する。起動・分類・報告書式を送達とStopの資格にしない |
 | `pretooluse/operation_skills.py` 原因分析の記述 | 起動支援、warn | `## 原因分析`だけの行を書く操作で、主体と文脈ごとに`agent-basics:bugfix`の起動を観測していなければ1回案内する（`bugfix-root-cause`）。2026年11月27日（`fd87ad420`）に撤去したが、撤去後にbugfixを起動しないまま原因分析を書く誤りが再発したため2026年12月6日に戻した（AWI 20261205-231226-001） |
-| `skill_launch_advisor.py` | 起動支援、warn | `分類:`に是正を含む応答の後に`agent-basics:bugfix`を起動しないまま次のツールを呼ぶかターンを終える時（`bugfix-correction`、Claude Codeのメインだけ）。是正の案内は同じ操作で`correction_record.py`か原因分析の記述の案内が出たときは重ねない。最上位のメインが、ユーザーによる作業`add-awi-by-user`の明示起動後に`agent-toolkit:intake-request`を起動せず`atk wi add`（`--dry-run`を含む）を呼ぶときは、作業の起動ごとに1回案内する（`intake-request-launch`）。いずれも遮断しない |
+| `skill_launch_advisor.py` | 起動支援、warn | `分類:`に是正を含む応答の後に`agent-basics:bugfix`を起動しないまま次のツールを呼ぶかターンを終える時（`bugfix-correction`、Claude Codeのメインだけ）。是正の案内は同じ操作で`correction_record.py`か原因分析の記述の案内が出たときは重ねない。最上位のメインが、ユーザーによる作業`add-awi-by-user`の明示起動後に`agent-toolkit:intake-request`を起動せず`atk wi add`（`--dry-run`を含む）を呼ぶときは、作業の起動ごとに1回案内する（`intake-request-launch`）。Claude Codeの`WebFetch`（REPLの中を含む）がX投稿のURLを取得するとき、同じ呼出主体が`agent-basics:fetch-sources`を起動していなければ投稿ごとに1回案内する（`fetch-sources-x-post`）。いずれも遮断しない |
 | `user_prompt_submit.py` | 状態観測・関連規範の配送 | 実ユーザー入力と機械生成を区別する。意味の判定は受領側が文書に従って行う |
+| `queued_utterances.py` | 状態観測・関連規範の配送 | Claude Codeでターンの途中に届いた人の発話（`queued_command`）へ、UserPromptSubmitの通常の発話と同じ注記と発話の冒頭を含む「発話の理解」の通知を、次のPostToolUseで発話ごとに1回届ける |
 | `rules_context.py`・`rules_context_codex.py` | 起動時の案内の配送 | メインへ入口の起動、委譲先へ入口文書の所在を案内し、一時領域・原記録の所在を届ける。規範の本文は載せない。開始・圧縮という受領境界に対応する |
 | `response_language_advisor.py` | 記述言語、warn | メインの最終応答の判定結果を知らせ、再出力は求めない |
 | `agents_server_session_advisor.py` | 観測支援、notify | 呼出主体の未観測対象のうち、正常な待機を除いて通知する。応答待ちは同じ返却に1回だけ通知する |

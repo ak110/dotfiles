@@ -213,7 +213,7 @@ jobs:
     if: ${{ !cancelled() }}
     name: ${{ needs.common-ci-owner.outputs.owns == 'false' && format('browser-e2e ({0}) (non-owner)', matrix.shard) || format('browser-e2e ({0})', matrix.shard) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 16
+    timeout-minutes: 22
     strategy:
       fail-fast: false
       matrix:
@@ -253,6 +253,7 @@ jobs:
         run: bash scripts/ci_check_scope.sh
         id: selection
       - name: ブラウザーE2Eの実行
+        timeout-minutes: 16
         uses: ./.github/actions/ci-browser-e2e
         if: steps.selection.outputs.selected == 'true'
         with:
