@@ -77,7 +77,9 @@ def test_windows_template_writes_utf8_when_redirected(tmp_path: Path) -> None:
 def test_windows_template_limits_to_reinstall() -> None:
     """テンプレートはpytoolsの再導入とその前の停止だけを持ち、user.envの反映とmedia-remoteの起動を持たない。
 
-    再起動の要否はpost-applyの`setup_media_remote`工程が環境変数から読むため、変数名をその定義と比べる。
+    再導入の要否はpost-applyの`setup_media_remote`工程が環境変数から読むため、変数名をその定義と比べる。
+    止めたことは共通の目印で渡し、止める前に書く（停止の後に失敗・中断しても共通の再開が起動し直せるようにするため）。
+    pyfltr: allow-comment
     """
     text = _read(WINDOWS_TEMPLATE)
 
@@ -86,10 +88,11 @@ def test_windows_template_limits_to_reinstall() -> None:
     assert "'serve'" not in text
     assert "launch.vbs" not in text
     assert "Invoke-PytoolsMediaRemoteStop -Processes $restorableProcs" in text
-    assert f"$env:{setup_media_remote.STOPPED_ENV} = " in text
+    assert "DOTFILES_MEDIA_REMOTE_STOPPED" not in text
     assert f"$env:{setup_media_remote.REINSTALL_ENV} = " in text
-
-    assert text.index(f"$env:{setup_media_remote.STOPPED_ENV} = ") < text.index("& $postApplyBin")
+    assert 'libexec/update_stopped.ps1" }}"' in text
+    marker = f"Set-UpdateStoppedMarker '{setup_media_remote.STOPPED_MARKER_NAME}'"
+    assert text.index(marker) < text.index("Invoke-PytoolsMediaRemoteStop -Processes $restorableProcs")
 
 
 def test_windows_reinstall_defers_without_stopping_unrestorable_processes() -> None:

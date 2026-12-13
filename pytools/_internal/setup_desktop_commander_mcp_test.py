@@ -232,8 +232,8 @@ def test_powershell_helper_shares_task_names_and_marker() -> None:
     helper = (_ROOT / "libexec" / "desktop_commander_mcp.ps1").read_text(encoding="utf-8-sig")
     assert "$DesktopCommanderMcpTaskNames = @('DesktopCommanderBridge', 'McpAuthProxy')" in helper
     assert setup.TASK_NAMES == ("DesktopCommanderBridge", "McpAuthProxy")
-    assert "Join-Path $env:LOCALAPPDATA 'dotfiles\\desktop-commander-mcp\\stopped'" in helper
-    assert setup.marker_path().parts[-3:] == ("dotfiles", "desktop-commander-mcp", "stopped")
+    assert "Join-Path $env:LOCALAPPDATA 'dotfiles\\update-stopped\\desktop-commander-mcp'" in helper
+    assert setup.marker_path().parts[-3:] == ("dotfiles", "update-stopped", "desktop-commander-mcp")
 
 
 def test_arguments_are_quoted_for_windows_paths_with_spaces() -> None:

@@ -122,6 +122,14 @@ update-dotfiles logs
 
 容量の確認は[開発環境の容量レポート](docs/guide/dotfiles-capacity.md)を参照する。
 
+### 更新の間に止める常駐
+
+Windowsの`update-dotfiles`は、更新するファイルを掴む常駐（メディアリモコンと、[DesktopCommanderBridge・McpAuthProxy](docs/guide/desktop-commander-mcp.md)）を更新の間だけ止める。
+止めたものは、更新が成功・失敗・Ctrl+Cでの中断のどれで終わっても、その回の`update-dotfiles`が終わるまでに再開する。
+ただし、`update-dotfiles`のプロセスごと強制終了された場合や、停電などでPCが止まった場合は再開されない。
+その場合は、次に`update-dotfiles`を実行するか、Windowsへログオンし直すと戻る。
+他の`update-dotfiles`が更新中に終わった回は、止めたものの再開をその更新に任せる。
+
 ## ドキュメント
 
 - [アクセシビリティ](ACCESSIBILITY.md)

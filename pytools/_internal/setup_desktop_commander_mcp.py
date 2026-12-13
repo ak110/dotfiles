@@ -6,7 +6,9 @@ bridgeへ渡すnodeとsupergateway・desktop-commanderの入口は、miseがlock
 版が変わると定義が変わるため、登録し直して再起動する。
 
 update-dotfilesの間の停止と再開は`libexec/desktop_commander_mcp.ps1`が持つ。
-bootstrapがタスクを止めると目印のファイルを残し、本工程がmiseの更新を含む他の工程の後に起動し直す。
+bootstrapがタスクを止めると目印のファイル（`%LOCALAPPDATA%\dotfiles\update-stopped\desktop-commander-mcp`）を残し、
+本工程がmiseの更新を含む他の工程の後に起動し直す。
+本工程まで進まなかった回は、更新を終える各層の共通の再開（`libexec/update_stopped.ps1`）が起動し直す。
 役割を持たないホストでは、本工程が登録したタスクを消す。
 """
 
@@ -40,7 +42,7 @@ _NEXT_ACTION = "問題を解消した後に`update-dotfiles`を再実行する�
 def marker_path() -> pathlib.Path:
     local = os.environ.get("LOCALAPPDATA")
     base = pathlib.Path(local) if local else pathlib.Path.home() / "AppData" / "Local"
-    return base / "dotfiles" / "desktop-commander-mcp" / "stopped"
+    return base / "dotfiles" / "update-stopped" / "desktop-commander-mcp"
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:

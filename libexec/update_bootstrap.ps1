@@ -7,6 +7,7 @@ $script:lastStageOutput = ''
 . (Join-Path $PSScriptRoot 'locking_process.ps1')
 . (Join-Path $PSScriptRoot 'update_stage.ps1')
 . (Join-Path $PSScriptRoot 'desktop_commander_mcp.ps1')
+. (Join-Path $PSScriptRoot 'update_stopped.ps1')
 $script:bootstrapCompleted = $false
 function Write-DeferredUvDiagnostic {
     foreach ($failure in $script:bootstrapFailures) {
@@ -44,7 +45,7 @@ function Get-ManagedPythonEntry([string] $Source) {
 }
 
 try {
-    # MCPの常駐はPython、pytools、miseの実行ファイルを掴み更新を失敗させるため最初に止める。再開はpost-applyかfinallyが行う。  pyfltr: allow-comment
+    # MCPの常駐はPython、pytools、miseの実行ファイルを掴み更新を失敗させるため最初に止める。再開はpost-applyか、更新を終える各層の共通の再開（update_stopped.ps1）が行う。  pyfltr: allow-comment
     try {
         $stoppedTasks = @(Invoke-DesktopCommanderMcpStop)
         if ($stoppedTasks.Count) { Write-UpdateError ("更新の間、$($stoppedTasks -join '・')を止めます。更新の後に再開します。") }
@@ -112,25 +113,11 @@ try {
             $pythonDeferred = $true
             Write-UpdateError ("管理Pythonの更新を見送りました（連続${count}回）: $detail。導入済みの管理Pythonで続行し次回再試行します。")
         } else {
-            $stopped = @()
-            try {
-                $stopped = @($locking)
-                Invoke-PytoolsMediaRemoteStop -Processes $locking
-                $code = Invoke-UpdateStage '管理Pythonの更新' continue 900 $UvPath @('python', 'install', $requirement)
-                if ($code -eq 0) { Remove-Item -LiteralPath $state -ErrorAction SilentlyContinue }
-            } finally {
-                if ($stopped.Count) {
-                    $env:DOTFILES_MEDIA_REMOTE_STOPPED = '1'
-                    # 起動処理はpost-applyと同じPython実装へ委ねる。
-                    $toolCode = Invoke-UpdateStage '管理Pythonの更新' continue 60 $UvPath @('tool', 'dir') -Probe
-                    if ($toolCode -ne 0) { throw 'pytoolsの導入先を取得できません。update-dotfilesを再実行してください。' }
-                    $toolDir = $script:lastStageOutput
-                    $restartCode = Invoke-UpdateStage '管理Pythonの更新' continue 150 (Join-Path $toolDir 'pytools\Scripts\python.exe') @(
-                        '-c', 'from pytools._internal.setup_media_remote import run; outcome=run(); print(outcome.failure or str()); raise SystemExit(bool(outcome.failure))'
-                    )
-                    if ($restartCode -ne 0) { throw 'メディアリモコンを再起動できません。dotfiles-post-applyを実行してください。' }
-                }
-            }
+            # 止めたメディアリモコンは、post-applyの工程か、更新を終える各層の共通の再開が起動し直す。  pyfltr: allow-comment
+            if ($locking.Count) { Set-UpdateStoppedMarker 'media-remote' }
+            Invoke-PytoolsMediaRemoteStop -Processes $locking
+            $code = Invoke-UpdateStage '管理Pythonの更新' continue 900 $UvPath @('python', 'install', $requirement)
+            if ($code -eq 0) { Remove-Item -LiteralPath $state -ErrorAction SilentlyContinue }
         }
     }
     } catch [System.TimeoutException] { throw }
@@ -158,12 +145,12 @@ try {
     Write-UpdateError ("$_")
     exit 1
 } finally {
+    # Ctrl+Cの後にcmd.exeがバッチを打ち切ると、cmd側の再開まで届かないため、ここでも再開する。  pyfltr: allow-comment
     if (-not $script:bootstrapCompleted) {
         try {
-            $startedTasks = @(Invoke-DesktopCommanderMcpStart)
-            if ($startedTasks.Count) { Write-UpdateError ("更新を終えられなかったため、$($startedTasks -join '・')を再開しました。") }
+            Write-UpdateStoppedResumeResult (Invoke-UpdateStoppedResume)
         } catch {
-            Write-UpdateError ("DesktopCommanderBridge・McpAuthProxyを再開できません: $_。update-dotfilesを再実行してください。")
+            Write-UpdateError ("更新の間に止めた常駐を再開できません: $_。update-dotfilesを再実行してください。")
         }
     }
     if ($script:stageInterrupted) {

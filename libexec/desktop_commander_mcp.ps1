@@ -1,7 +1,7 @@
-﻿# DesktopCommanderBridge・McpAuthProxyの停止と再開を、bootstrapとpost-applyで共用する。止めたことは目印のファイルで渡す。  pyfltr: allow-comment
-# 2つは別のプロセスで動くため環境変数では渡せない。停止の対象はタスクとその起動したプロセスの木に限る。  pyfltr: allow-comment
+﻿# DesktopCommanderBridge・McpAuthProxyの停止と再開を、bootstrap、post-apply、`update_stopped.ps1`の共通の再開で共用する。  pyfltr: allow-comment
+# 止めたことは`update_stopped.ps1`と同じ目印のファイルで渡す。停止の対象はタスクとその起動したプロセスの木に限る。  pyfltr: allow-comment
 $DesktopCommanderMcpTaskNames = @('DesktopCommanderBridge', 'McpAuthProxy')
-function Get-DesktopCommanderMcpMarker { Join-Path $env:LOCALAPPDATA 'dotfiles\desktop-commander-mcp\stopped' }
+function Get-DesktopCommanderMcpMarker { Join-Path $env:LOCALAPPDATA 'dotfiles\update-stopped\desktop-commander-mcp' }
 
 function Get-DesktopCommanderMcpTaskFolder {
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { return $null }
