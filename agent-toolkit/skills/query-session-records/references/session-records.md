@@ -5,13 +5,21 @@
 | ホスト | 記録の所在 | 照会での指定 |
 | --- | --- | --- |
 | Claude Code | `~/.claude/projects`配下（本書「Claude Codeの記録」） | `--claude-session-id <ID>`か`--transcript <絶対パス>` |
-| Codex | `<CODEX_HOME>/sessions/<年>/<月>/<日>/rollout-*<thread-id>.jsonl`（`CODEX_HOME`が未設定なら`~/.codex`） | `--codex-thread-id <thread ID>` |
+| Codex | `<CODEX_HOME>/sessions/<年>/<月>/<日>/rollout-*<thread-id>.jsonl`と日付階層がない`<CODEX_HOME>/archived_sessions/rollout-*<thread-id>.jsonl`（`CODEX_HOME`が未設定なら`~/.codex`） | `--codex-thread-id <thread ID>`（優先）か、両方の保存先から一意に特定した`--transcript <絶対パス>` |
 | OpenCode | `XDG_DATA_HOME`（未設定なら`~/.local/share`）の`opencode/opencode.db`にあるsession・message・partの表 | `--opencode-session-id <ses_で始まるID>`（別のDBは`--opencode-db`） |
 | Antigravity | `~/.gemini/antigravity-cli/brain/<session_id>/.system_generated/logs/`の`transcript_full.jsonl`か`transcript.jsonl` | `agents_server`が起動した会話は`atk agents logs <session_id>`（Antigravityを直接起動した会話のDBは対象外） |
 
 `agents_server`が起動した委譲先は、どの実行エンジンでも`atk run-script session-review-prepare -- --agents-session-id <session_id>`が登録簿から記録を解決する。
 Claude CodeとCodexの記録はJSON Linesで、各レコードの時刻の欄は共通して`timestamp`である。
 Codexのファイル名に含まれる`<thread-id>`はUUIDであり、末尾の5区画がthread IDに当たる。
+Codexの記録はIDが分かれば`--codex-thread-id <thread ID>`で照会する（通常の近接日、アーカイブ、通常の全日付の順で最初に見つかった段階を返す）。
+ファイルの所在を探す場合は`<CODEX_HOME>/sessions/<年>/<月>/<日>/`と`<CODEX_HOME>/archived_sessions/`直下の両方で候補を確かめる。
+対象のIDやファイル名に限定して絶対パスを一意に決めたら、次の例で本文を照会する。
+
+```bash
+atk run-script session-review-evidence -- --transcript <記録の絶対パス> --grep '(?i)last-modified' --summary-only
+```
+
 OpenCodeの記録は読み取り専用で取得され、照会結果の`line`はmessageとpartの順から得た論理位置で、元の表と行IDは`opencode_source`に残る。
 
 コンパクション（会話圧縮）の記録形式は、実行環境（runtime）によって異なる。

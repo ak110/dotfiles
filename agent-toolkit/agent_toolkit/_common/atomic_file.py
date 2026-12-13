@@ -46,13 +46,17 @@ def atomic_write(path: Path, content: str | bytes, *, fsync: bool = False) -> No
     parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(data)
-            if fsync:
-                handle.flush()
-                os.fsync(handle.fileno())
+        with contextlib.ExitStack() as descriptors:
+            descriptors.callback(os.close, fd)
+            handle = os.fdopen(fd, "wb")
+            descriptors.pop_all()
+            with handle:
+                handle.write(data)
+                if fsync:
+                    handle.flush()
+                    os.fsync(handle.fileno())
         _replace(tmp_name, path)
-    except Exception:
+    except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp_name)
         raise

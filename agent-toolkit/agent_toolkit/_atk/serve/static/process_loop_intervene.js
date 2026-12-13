@@ -1,4 +1,4 @@
-import {BASE_PATH, formatDisplayTime, repositoryShortName, textWithIdentifiers} from "./common.js";
+import {orderedRepositories, BASE_PATH, formatDisplayTime, repositoryShortName, textWithIdentifiers} from "./common.js";
 
 // process-loop画面の「介入」。依頼文を入れて、スーパーバイザーの動くホストで`agent-toolkit:intervene`をrun-skillで起動するか、  // pyfltr: allow-comment
 // 会話を起動せずに`atk wi process-loop tell`と同じ伝言としてそのまま送る。  // pyfltr: allow-comment
@@ -73,7 +73,7 @@ async function loadTargets() {
   }
   if (current !== loading) return;
   const selected = repository.value;
-  repository.replaceChildren(...data.targets.map(target => new Option(repositoryShortName(target.repo, target.short_name), target.path)));
+  repository.replaceChildren(...orderedRepositories(data.targets, item => item.repo).map(target => new Option(repositoryShortName(target.repo, target.short_name), target.path)));
   if (data.targets.some(target => target.path === selected)) repository.value = selected;
   if (!data.running) {
     setReason("スーパーバイザーが動いていないため起動できません。伝言は次に起動したスーパーバイザーが届けます。");

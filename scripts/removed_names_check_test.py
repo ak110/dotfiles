@@ -174,3 +174,92 @@ def test_main_exit_code(
 
     assert removed_names_check.main([base]) == (0 if kept else 1)
     assert ("撤去・改名した定義への参照が残っている" in capsys.readouterr().out) is not kept
+
+
+def test_class_replaced_by_type_alias_allows_annotations_and_stops_constructor_calls(tmp_path: pathlib.Path) -> None:
+    files = {
+        "pkg/usage_forecast.py": (
+            "class Forecast:\n"
+            "    def __init__(self, value: int) -> None:\n"
+            "        self.value = value\n\n\n"
+            "def build() -> Forecast:\n"
+            "    return Forecast(1)\n"
+        ),
+        "pkg/other.py": "class Forecast:\n    pass\n",
+        "pkg/annot_direct.py": (
+            "from pkg.usage_forecast import Forecast\n\n\ndef show(item: Forecast) -> Forecast:\n    return item\n"
+        ),
+        "pkg/annot_module.py": (
+            "from pkg import usage_forecast\n\n\n"
+            "def show(item: usage_forecast.Forecast) -> usage_forecast.Forecast:\n"
+            "    return item\n"
+        ),
+        "pkg/annot_alias.py": (
+            "from pkg.usage_forecast import Forecast as ForecastAlias\n\n\n"
+            "def show(item: ForecastAlias) -> ForecastAlias:\n"
+            "    return item\n"
+        ),
+        "pkg/call_direct.py": (
+            "from pkg.usage_forecast import Forecast\n\n\ndef make() -> Forecast:\n    return Forecast(1)\n"
+        ),
+        "pkg/call_alias.py": ("from pkg.usage_forecast import Forecast as F\n\n\ndef make() -> F:\n    return F(1)\n"),
+        "pkg/call_module.py": (
+            "from pkg import usage_forecast\n\n\n"
+            "def make() -> usage_forecast.Forecast:\n"
+            "    return usage_forecast.Forecast(1)\n"
+        ),
+        "pkg/other_def.py": ("from pkg.other import Forecast\n\n\ndef make() -> Forecast:\n    return Forecast()\n"),
+        "pkg/shadowed_call.py": ("from pkg.usage_forecast import Forecast\n\n\ndef make(Forecast):\n    return Forecast(1)\n"),
+        "pkg/shadowed_module.py": (
+            "from pkg import usage_forecast\n\n\ndef make(usage_forecast):\n    return usage_forecast.Forecast(1)\n"
+        ),
+    }
+    repo, base = _repo(tmp_path, files)
+    _apply(
+        repo,
+        {
+            "pkg/usage_forecast.py": (
+                "class KnownForecast:\n"
+                "    def __init__(self, value: int) -> None:\n"
+                "        self.value = value\n\n\n"
+                "type Forecast = KnownForecast\n\n\n"
+                "def build() -> Forecast:\n"
+                "    return KnownForecast(1)\n"
+            )
+        },
+    )
+
+    report = removed_names_check.check(repo, base)
+
+    assert _entries(report.blocking) == {
+        "pkg.usage_forecast.Forecast": [
+            "pkg/call_alias.py:5",
+            "pkg/call_direct.py:5",
+            "pkg/call_module.py:5",
+        ]
+    }
+
+
+def test_class_replaced_by_type_alias_passes_when_only_type_references_remain(tmp_path: pathlib.Path) -> None:
+    files = {
+        "pkg/usage_forecast.py": "class Forecast:\n    pass\n",
+        "pkg/configured_model.py": (
+            "from pkg import usage_forecast\n\n\n"
+            "def pick(item: usage_forecast.Forecast) -> usage_forecast.Forecast:\n"
+            "    return item\n"
+        ),
+        "pkg/claude_quota_guard.py": (
+            "from pkg.usage_forecast import Forecast\n\n\ndef check(item: Forecast) -> Forecast:\n    return item\n"
+        ),
+    }
+    repo, base = _repo(tmp_path, files)
+    _apply(
+        repo,
+        {
+            "pkg/usage_forecast.py": "class KnownForecast:\n    pass\n\n\ntype Forecast = KnownForecast\n",
+        },
+    )
+
+    report = removed_names_check.check(repo, base)
+
+    assert not report.blocking

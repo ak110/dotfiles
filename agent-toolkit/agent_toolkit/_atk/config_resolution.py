@@ -164,7 +164,7 @@ def claude_cli_subscription_pressure(observed: Mapping[str, object], profile: Ma
         forecast = usage_forecast.forecast(window, now)
         if forecast.kind == "reached":
             return "reached"
-        imminent |= forecast.at is not None and forecast.at <= now + _CLAUDE_CLI_NEXT_BOUNDARY
+        imminent |= forecast.kind == "exhausted" and forecast.at <= now + _CLAUDE_CLI_NEXT_BOUNDARY
         sufficient |= forecast.kind in {"zero", "sufficient", "exhausted"}
     return "imminent" if imminent else "sufficient" if sufficient else "unknown"
 

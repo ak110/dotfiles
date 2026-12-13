@@ -258,10 +258,17 @@ SUPERVISOR_LABEL = "オーケストレーター"
 """
 
 
+def supervisor_launch(mode: str, model_type: Any, label: str | None) -> bool:
+    """スーパーバイザーによるオーケストレーターの起動要求か。`orchestrate`を受理する条件。  pyfltr: allow-comment"""
+    return (
+        mode == "delegate" and isinstance(model_type, str) and model_type.strip() == "orchestrate" and label == SUPERVISOR_LABEL
+    )
+
+
 def validate_model_type_for_mode(mode: str, model_type: Any, *, label: str | None = None) -> None:
     if mode == "task" or not isinstance(model_type, str):
         return
-    if mode == "delegate" and model_type.strip() == "orchestrate" and label == SUPERVISOR_LABEL:
+    if supervisor_launch(mode, model_type, label):
         return
     reserved = {"orchestrate", "cli"} if mode == "delegate" else {"execute", "orchestrate", "cli"}
     if model_type.strip() not in reserved:

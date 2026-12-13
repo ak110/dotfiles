@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import assert_type
+
 import pytest
 
 from agent_toolkit._common import claude_quota_guard, claude_usage_limit, usage_forecast
@@ -16,6 +18,7 @@ def test_forecast_sufficient_and_exhausted() -> None:
         now=half_elapsed,
     )
     assert sufficient.kind == "sufficient"
+    assert_type(sufficient.percent, int)
     assert sufficient.percent == 60
 
     exhausted = usage_forecast.forecast(
@@ -23,7 +26,7 @@ def test_forecast_sufficient_and_exhausted() -> None:
         now=half_elapsed,
     )
     assert exhausted.kind == "exhausted"
-    assert exhausted.at is not None
+    assert_type(exhausted.at, float)
     assert exhausted.at < reset
 
 
@@ -104,6 +107,34 @@ def _guard_status(monkeypatch: pytest.MonkeyPatch, windows: list[dict[str, objec
     monkeypatch.setattr(claude_quota_guard.usage_settings, "read_metadata", lambda _engine: {"account": "acct"})
     monkeypatch.setattr(claude_quota_guard.usage_observation, "latest_windows", lambda _engine, _account: windows)
     return claude_quota_guard.status(enabled=True, threshold=97.3, now=_EURYALE_NOW)
+
+
+@pytest.mark.parametrize(
+    ("used", "reset", "kind", "message", "projected"),
+    [
+        (100, 100, "reached", "上限に到達", None),
+        (
+            75,
+            100,
+            "exhausted",
+            f"上限に達する見込み（{usage_forecast.display_time.format_display_time(_EURYALE_NOW + 100 / 3, weekday=True)}）",
+            None,
+        ),
+        (30, 100, "sufficient", "リセットまでもつ見込み（リセット時点で約60%）", 60),
+        (0, 100, "zero", "使用率0%", None),
+        (10, 199, "early", "経過が短いため見込み不明", None),
+        (100, 0, "expired", "リセット済み", None),
+        (None, 100, "missing", "見込み不明", None),
+    ],
+)
+def test_forecast_status(
+    monkeypatch: pytest.MonkeyPatch, used: int | None, reset: int, kind: str, message: str, projected: int | None
+) -> None:
+    window = _claude_window("weekly_all", used, _EURYALE_NOW, resets_at=_EURYALE_NOW + reset, duration_seconds=200)
+    status = _guard_status(monkeypatch, [window])
+    assert status["forecast_kind"] == kind
+    assert status["forecast"] == message
+    assert status["projected_percent"] == projected
 
 
 def test_weekly_guard_forecasts_from_seven_day_window_without_duration(monkeypatch: pytest.MonkeyPatch) -> None:

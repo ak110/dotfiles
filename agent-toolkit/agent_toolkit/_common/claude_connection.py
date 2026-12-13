@@ -140,8 +140,12 @@ def merge_settings(
     else:
         fd, path = tempfile.mkstemp(prefix="settings-", suffix=".json", dir=directory)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            stream.write(content)
+        with contextlib.ExitStack() as descriptors:
+            descriptors.callback(os.close, fd)
+            stream = os.fdopen(fd, "w", encoding="utf-8")
+            descriptors.pop_all()
+            with stream:
+                stream.write(content)
     except BaseException:
         pathlib.Path(path).unlink(missing_ok=True)
         raise

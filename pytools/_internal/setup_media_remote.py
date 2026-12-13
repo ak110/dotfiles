@@ -28,6 +28,7 @@ import re
 import subprocess
 import uuid
 
+lazy import filelock
 lazy import psutil
 
 from pytools._internal import common, host_roles, log_format, post_apply_outcome
@@ -104,25 +105,29 @@ def _clear_stopped() -> None:
     stopped_marker().unlink(missing_ok=True)
 
 
-def resume_stopped() -> None:
-    """update-dotfilesが更新の間に止めたmedia-remoteを起動し直し、目印を消す。
+def resume_stopped() -> bool:
+    """更新時に止めたmedia-remoteの稼働を確認した場合だけTrueを返す。
 
     共通の再開（`libexec/update_stopped.ps1`）がpytoolsのPythonで呼ぶ。起動できなければ目印を残してOSErrorを送る。
+    終了処理が重なっても、目印の確認から消去までを直列化し、重複起動を防ぐ。
     pyfltr: allow-comment
     """
-    if not stopped_marker().exists():
-        return
-    if not _startup_dir().is_dir() or not host_roles.has_role(host_roles.MEDIA_REMOTE):
-        # 本工程が管理しないホストでは起動せず、残った目印だけを消す。  pyfltr: allow-comment
+    marker = stopped_marker()
+    if not marker.exists():
+        return False
+    lock = marker.parent.with_name("media-remote-resume.lock")
+    with filelock.FileLock(str(lock), timeout=60, preserve_lock_file=True):
+        if not marker.exists():
+            return False
+        if not host_roles.has_role(host_roles.MEDIA_REMOTE):
+            _clear_stopped()
+            return False
+        exe = _find_media_remote_exe()
+        if exe is None:
+            raise OSError("更新の間に止めたmedia-remoteを、dotfiles-media-remote.exeが見つからないため再開できない")
+        _start(_vbs_path(), exe)
         _clear_stopped()
-        return
-    exe = _find_media_remote_exe()
-    if exe is None:
-        raise OSError("更新の間に止めたmedia-remoteを、dotfiles-media-remote.exeが見つからないため再開できない")
-    # 目印が残る間にログオンで起動したものがあれば、二重に起動しないよう止めてから起動する。  pyfltr: allow-comment
-    _stop_running(exe)
-    _start(_vbs_path(), exe)
-    _clear_stopped()
+        return True
 
 
 def _restart(vbs: pathlib.Path, exe: pathlib.Path) -> None:
@@ -186,46 +191,52 @@ def _start(vbs: pathlib.Path, exe: pathlib.Path) -> None:
     task_name = _temp_task_name(now)
     # DETACHED_PROCESSだけではWindows OpenSSHの起動単位から独立せず、CIM起動ではSession0になる。
     # 一時タスクに既存VBSを実行させることで、非表示・対話セッション・接続終了後の寿命をそろえる。
-    script = f"""
+    script = rf"""
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 $sessions = @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" | ForEach-Object {{
     $owner = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid
-    if ($owner.Sid -eq $identity.User.Value -and $_.SessionId -ne 0) {{ $_.SessionId }}
+    if ($owner.Sid -eq $identity.User.Value -and $_.SessionId -gt 0) {{ $_.SessionId }}
 }})
 if (-not $sessions.Count) {{ throw '同じユーザーの対話セッションがありません。Windowsへログオンして再実行してください。' }}
+function Get-MediaRemotePid {{
+    Get-CimInstance Win32_Process -Filter "Name='dotfiles-media-remote.exe'" | Where-Object {{
+        $_.ExecutablePath -eq '{_ps_escape(str(exe))}' -and $_.SessionId -in $sessions -and
+            $_.CommandLine -match '\s"?serve"?\s*$'
+    }} | ForEach-Object {{
+        $owner = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid
+        if ($owner.Sid -eq $identity.User.Value) {{ $_.ProcessId }}
+    }}
+}}
+$previous = @()
 $name = '{task_name}'
 $registered = $false
 try {{
-    $action = New-ScheduledTaskAction -Execute '{_ps_escape(WSCRIPT_PATH)}' -Argument '{_ps_escape(arguments)}'
-    $principal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
-    $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) `
-        -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-    Register-ScheduledTask -TaskName $name -Action $action -Principal $principal -Settings $settings | Out-Null
-    $registered = $true
-    Start-ScheduledTask -TaskName $name
     $deadline = [DateTime]::UtcNow.AddSeconds(10)
     do {{
-        $task = Get-ScheduledTask -TaskName $name
-        $info = Get-ScheduledTaskInfo -TaskName $name
-        $running = @(Get-CimInstance Win32_Process -Filter "Name='dotfiles-media-remote.exe'" | Where-Object {{
-            $_.ExecutablePath -eq '{_ps_escape(str(exe))}' -and $_.SessionId -in $sessions
-        }})
-        $complete = $task.State -eq 'Ready' -and $info.LastTaskResult -eq 0 -and $info.LastRunTime.Year -gt 2000
-        if ($running.Count -and $complete) {{ break }}
-        if ($info.LastRunTime.Year -gt 2000 -and $task.State -eq 'Ready' -and $info.LastTaskResult -ne 0) {{
-            throw "常駐の起動に失敗しました: task result=$($info.LastTaskResult)"
+        $running = @(Get-MediaRemotePid)
+        if ($running | Where-Object {{ $_ -in $previous }}) {{ break }}
+        $previous = $running
+        if (-not $running.Count -and -not $registered) {{
+            $action = New-ScheduledTaskAction -Execute '{_ps_escape(WSCRIPT_PATH)}' -Argument '{_ps_escape(arguments)}'
+            $principal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
+            $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) `
+                -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+            Register-ScheduledTask -TaskName $name -Action $action -Principal $principal -Settings $settings | Out-Null
+            $registered = $true
+            Start-ScheduledTask -TaskName $name
+            $deadline = [DateTime]::UtcNow.AddSeconds(10)
         }}
         if ([DateTime]::UtcNow -ge $deadline) {{ throw '対話セッションでメディアリモコンの起動を確認できません。' }}
-        Start-Sleep -Milliseconds 100
+        Start-Sleep -Milliseconds 300
     }} while ($true)
 }} finally {{
     if ($registered) {{ Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue }}
 }}
 """
-    logger.info(log_format.format_status("media-remote", "dotfiles-media-remote を再起動"))
+    logger.info(log_format.format_status("media-remote", "対話セッションでの稼働を確認し、未起動なら起動"))
     result = _run_powershell(script, timeout=60.0)
     if result is None or result.returncode != 0:
         raise OSError(f"対話セッションでmedia-remoteを起動できない: {common.format_cli_error(result)}")

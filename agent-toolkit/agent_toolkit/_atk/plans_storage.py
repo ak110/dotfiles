@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import os
 import pathlib
 import re
@@ -43,10 +44,14 @@ def copy_working_bundle(
         descriptor, raw_temporary = tempfile.mkstemp(prefix=f".{source.name}.", suffix=".tmp", dir=destination_directory)
         temporary = pathlib.Path(raw_temporary)
         try:
-            with os.fdopen(descriptor, "wb") as output:
-                output.write(content)
-                output.flush()
-                os.fsync(output.fileno())
+            with contextlib.ExitStack() as descriptors:
+                descriptors.callback(os.close, descriptor)
+                output = os.fdopen(descriptor, "wb")
+                descriptors.pop_all()
+                with output:
+                    output.write(content)
+                    output.flush()
+                    os.fsync(output.fileno())
             try:
                 os.link(temporary, destination)
             except FileExistsError:
@@ -155,9 +160,7 @@ def update_saved_bundle(
         if name in saved_by_name:
             destination.write_bytes(content)
         else:
-            descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(descriptor, "wb") as output:
-                output.write(content)
+            _plans_bundle.write_exclusive_private_bytes(destination, content)
         if destination.read_bytes() != content:
             raise _wi_web_input.WebInputError(
                 f"保存したファイルの読戻し内容が一致しません: {destination}",

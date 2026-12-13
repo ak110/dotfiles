@@ -798,9 +798,13 @@ class Supervisor(Inbox):
             rotation = None
         if rotation is not None:
             note = rotation.get("note") or "（無し）"
-            lines.insert(
-                0, f"- 交代: 前任 {rotation['predecessor']} から引き継いだ（理由: {rotation['reason']}）。引き継ぎ: {note}"
-            )
+            line = f"- 交代: 前任 {rotation['predecessor']} から引き継いだ（理由: {rotation['reason']}）。引き継ぎ: {note}"
+            if rotation.get("note"):
+                line += (
+                    "\n  初回に引き継ぎと新着の改善点を処置済みも含む受付（atk run-script improvement-intake -- list）"
+                    "と照合し、未登録分だけをcaptureし、未処置分をdecideする。"
+                )
+            lines.insert(0, line)
         cutoff, slot = process_loop_release.release_cutoff(now)
         cutoff_due = st.last_wake_at < cutoff <= now and not any(
             attempt["cutoff"] == cutoff for attempt in st.wake_attempts.values()

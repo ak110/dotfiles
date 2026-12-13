@@ -10,6 +10,7 @@ import pytest
 from agent_toolkit._atk import run_script
 from agent_toolkit._common import automated_prompt, session_state
 from agent_toolkit._hooks import posttooluse, pretooluse, termination_evidence, user_prompt_submit
+from agent_toolkit._hooks.termination_evidence_state import WorkRecord
 
 CONTINUATION = '<atk-auto source="stop" kind="continuation">判断を記録する</atk-auto>'
 
@@ -132,7 +133,7 @@ def automated_session(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch) 
     automated_input(directory, "continuation", CONTINUATION)
 
 
-def recorded_works() -> list[tuple[str, dict[str, Any]]]:
+def recorded_works() -> list[tuple[str, WorkRecord]]:
     return termination_evidence.session_works({"session_id": "evidence-test"})
 
 

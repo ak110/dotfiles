@@ -1,5 +1,5 @@
 ---
-verified-digest: c6ec309c0917905cf478e7e79bf424ab5e38175db0b75eb06155d6f1bab16b84
+verified-digest: 5fa7e1a926d812dec13cb5a246d60393d1edf8aa939e4c68b76c878e87abb468
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -30,7 +30,7 @@ verifies:
 cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopts='' -p no:cacheprovider agent_toolkit/_agents_server/service_forward_reconnect_interleaving_test.py
 ```
 
-- 6シナリオで合計200通りを列挙する。
+- 8シナリオで合計252通りを列挙する。
   このほか、別系統が先に公開された後の更新候補の再予約・公開の前後に、通常接続の索引予約を入れた4通りを検査する。
   この4通りは、再予約だけでは共有受付が変わらず、通常側の予約も受付を戻さないことを確かめる索引の検査で、MCPの接続を起動しない。
   同世代の再起動は、先発の終了と後処理の順序を保ち、後発の発見記録の書き込みを合流させる3通りも検査する。
@@ -56,6 +56,8 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 | 新世代B | `B.start`、`B.publish`、`B.close`、`B.exit` | 別の会話の起動による予約とready、`GenerationRegistry.publish`、`service.run`の受付終了とプロセス終了 |
 | 旧世代A | `A.close`、`A.retire`、`A.exit` | `service.run`の受付終了と接続の切断、`finally`の`GenerationRegistry.retire`、プロセス終了 |
 | 別の処理 | `holder.acquire`、`holder.release` | `startup.lock`の保持と解放 |
+| 別の読者 | `ready.deny`、`ready.allow` | readyの読み取りの拒否（Windowsの共有違反など）と解除。`GenerationRegistry.read_ready`が`PermissionError`を送出する |
+| 転送プロセス | `forwarder.ready-retry` | readyを読めなかった後の読み直し（`ensure_service`の待機） |
 
 - 1手順は、転送プロセスが次の区切りへ着くまでに実行するすべての処理（登録簿の読み書き、予約、起動）か、環境の1つの出来事である。
   登録簿の操作はそれぞれ`agents_generation_index`のロック区間で不可分になる。
@@ -69,6 +71,12 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
     旧コードを再予約せず、新しい公開先へ切り替える。
   - `switch-shutdown`: `switch`の後に`holder.acquire`、`B.close`、`B.exit`、`holder.release`。
   - `new-style-switch-shutdown`: `switch-shutdown`と同じ順序で、切替後にホスト要求への応答がない。
+  - `denied-shutdown`: `ready.deny`、`A.close`、`A.exit`、`ready.allow`。
+    公開先の終了の前からreadyを読めない。
+  - `shutdown-denied`: `A.close`、`A.exit`、`ready.deny`、`ready.allow`。
+    公開先の終了後、起動の前後にreadyを読めない。
+    拒否は解除されるまで続くものとして、解除までの読み直しを1手順にまとめる。
+    拒否が解除されない場合の期限切れと診断は`service_forward_startup_test.py`の単体の試験が確かめる。
 - 前提:
   - 配布ルートRから計算するコード識別子はAである（`code_identity`を固定する）。
     Bの登録簿のrootはRで、Bの実際のコードは別の場所にある（同じバージョン番号でコードが異なる開発中の配布物と、WIの順序固定の再現と同じ形）。
@@ -97,9 +105,10 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 | 性質4（受付先を戻さない）: 公開済みの受付先は、更新候補の再予約と通常接続の索引予約のどの順序でも、最後に公開した世代から変わらない | 性質1と同じ（予約だけで受付先が旧世代へ戻る） |
 | 性質5（同世代の生存する先発を守る）: 同じ世代の後発は、先発を生存と判定できる間はその発見記録を上書きできず、先発の遅れた後処理は後発の記録を消さない | 生存する先発の記録が失われて接続先を見失うか、後発の記録が消えて稼働中の受付先を見失う |
 | 性質6（上書きされた常駐の取り戻し）: 後発が先発を生存と判定できずに（アクセス拒否など）発見記録を上書きした場合、上書きされた常駐は、後発の生存中は記録を変えず、後発の終了後の点検で受付と発見記録を取り戻し、後発の遅れた終了処理はそれを消さない | 受付が終了したプロセスを指したまま残り、照会と停止が失敗し、常駐の自動再開の監視も止まる |
+| 性質8（読めない記録を不在とみなさない）: readyを読めない間、転送プロセスは記録が無いとみなして代替サービスを起動しない。解除後は性質2のとおり1回だけ起動して接続する | 稼働中か終了処理中の同じ世代の記録を見失い、同じ世代の管理サービスを重ねて起動する |
 | 性質7（旧版へ戻された受付の取り戻し）: 性質6の上書きの後、後発の終了を旧版の世代の`restore`が検出して受付を旧版へ戻し、後発が退役を記録しても、常駐は最後の点検で自分の世代を受付先へ戻し、退役の印を残さない | 同じ版の常駐が受付を持たないまま受付口を保持し、同じ版の新しい起動が`Address already in use`で失敗し続ける |
 
-`_violations`が性質1〜3を判定し、性質1の起動時点の判定は`launch`の代用が行う。
+`_violations`が性質1〜3と性質8を判定し、性質1と性質8の起動時点の判定は`launch`の代用が行う。
 性質4は`test_pending_update_and_ordinary_reconnect_keep_one_current_generation`が判定する。
 性質5は`test_same_generation_discovery_keeps_live_owner_and_survives_late_cleanup`が判定する。
 性質6は`test_resident_reclaims_same_generation_only_after_duplicate_exits`が判定する。
@@ -121,6 +130,8 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 | `late-publish` | 28 | すべて終了コード0、起動なし |
 | `switch-shutdown` | 78 | すべて終了コード0、起動1回 |
 | `new-style-switch-shutdown` | 78 | すべて終了コード0、起動1回 |
+| `denied-shutdown` | 10 | すべて終了コード0、起動1回 |
+| `shutdown-denied` | 42 | すべて終了コード0、起動1回 |
 
 性質7の30通りはすべて、最後の点検で常駐の世代が受付先に戻り、退役の印がない（2026-12-10、合計49件の試験が成功）。
 
@@ -133,6 +144,9 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 
 - `no-recovery-launch`: `service_forward.ensure_service`を、2回目以降の呼び出しで`ConnectionRefusedError`を送出する版へ差し替え、再接続の後の接続失敗から復旧する経路を外す。
   期待する失敗は、通常の範囲の`shutdown`・`switch-shutdown`などで本書「性質と害」の性質1・2が破れること（終了コード1、起動なし）である。
+- `denied-as-absent`: `GenerationRegistry.read_ready`を、`PermissionError`で記録なし（None）を返す版へ差し替える。
+  期待する失敗は、`denied-shutdown`・`shutdown-denied`で性質8が破れることである。
+  反例（`denied-shutdown`）: `ready.deny`、`A.close`、`forwarder.receive-eof`、`forwarder.connect`、`forwarder.startup-lock`の後、拒否中にAを起動した。
 
 対象のコードか検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で上の変異が今も検出されることを確かめる。
 差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先と本節を合わせて直す。

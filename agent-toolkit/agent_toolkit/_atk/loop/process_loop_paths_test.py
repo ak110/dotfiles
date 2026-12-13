@@ -263,6 +263,15 @@ def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
         results["exec"] = _atk(["wi", "process-loop", "exec", "--", "lane", "list"], capsys)
         results["direct"] = _atk(["lane", "list"], capsys)
         results["handoff"] = _atk(["wi", "process-loop", "handoff", "--file", str(note)], capsys)
+        report = tmp_path / "new.md"
+        report.write_text("状態: completed\n気付いた改善点: 検査が遅い", encoding="utf-8")
+        agents.entries.append(
+            {
+                "seq": 2,
+                "keys": ["end:worker-2:1:turn-1"],
+                "row": {"session_id": "worker-2", "status": "completed", "agent_message_path": str(report)},
+            }
+        )
         monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
 
     def successor_turn(session_id: str) -> None:
@@ -289,6 +298,8 @@ def test_handoff_from_the_orchestrator_starts_a_successor_with_the_note(
     assert "交代: 前任 orch-1 から引き継いだ（理由: オーケストレーターの求め）" in successor_text
     note_path = re.search(r"引き継ぎ: (\S+)", successor_text)
     assert note_path is not None and pathlib.Path(note_path.group(1)).read_text(encoding="utf-8") == "lane-02はCI待ち"
+    assert "worker-2" in successor_text and "改善点1件" in successor_text
+    assert "improvement-intake -- list" in successor_text and "処置済み" in successor_text
     assert agents.stopped == ["orch-1"]
 
 

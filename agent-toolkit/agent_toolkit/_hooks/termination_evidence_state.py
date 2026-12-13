@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import pathlib
-from typing import NamedTuple
+from typing import Literal, NamedTuple, NotRequired, TypedDict
 lazy from typing import Any
 
 lazy from agent_toolkit._atk.wi import uwi_scan
@@ -14,6 +14,98 @@ lazy from agent_toolkit._hooks import agent_id, agents_server_observations, plug
 lazy from agent_toolkit._hooks.stop_session import append_stop_log
 
 STATE_KEY = "termination_evidence"
+
+DecisionAction = Literal["start", "cancel", "replace", "resume", "wait", "blocked", "publish-scope"]
+PublishScopeValue = Literal["既存の判断基準どおり", "push・CIまで", "commitまで", "commitしない"]
+PublishScopeOrigin = Literal["instruction", "answer", "standing-authorization"]
+EntrySource = Literal["explicit", "purpose"]
+CallKind = Literal["async", "deliverable", "failure", "tell"]
+
+
+class InputRecord(TypedDict):
+    text: str
+    human: bool
+    offset: int
+    transcript_path: NotRequired[str]
+
+
+class NamedWorkOrigin(TypedDict):
+    transcript_path: str
+    offset: int
+
+
+class PublishScopeRecord(TypedDict):
+    scope: PublishScopeValue
+    origin: PublishScopeOrigin
+    reason: str
+    input_id: NotRequired[str]
+    policy_file: NotRequired[str]
+    policy_text: NotRequired[str]
+
+
+class DecisionRecord(TypedDict):
+    action: DecisionAction
+    reason: str
+    input_id: NotRequired[str]
+    target_session_id: NotRequired[str]
+    uwi_file: NotRequired[str]
+    call_id: NotRequired[str]
+
+
+class WorkResultRecord(TypedDict):
+    input: str | None
+    call: str
+    operation: str
+    filename: NotRequired[str]
+
+
+class WorkRecord(TypedDict):
+    reference: str
+    calls: list[str]
+    decisions: list[DecisionRecord]
+    deliverables: list[str]
+    async_targets: dict[str, str]
+    offset: int
+    input_at_last_call: str | None
+    entry: NotRequired[str]
+    entry_source: NotRequired[EntrySource]
+    transcript_path: NotRequired[str]
+    publish_scope: NotRequired[PublishScopeRecord]
+    failure_call: NotRequired[str]
+    recovery_input: NotRequired[str | None]
+    result: NotRequired[WorkResultRecord]
+    repositories: NotRequired[list[str | None]]
+    edits: NotRequired[dict[str | None, list[str]]]
+
+
+class InvocationRecord(TypedDict):
+    kind: CallKind
+    started_response_only: NotRequired[bool]
+    labels: NotRequired[list[str]]
+    repository: NotRequired[str | None]
+    paths: NotRequired[list[str]]
+    response: NotRequired[Any]
+    work_id: NotRequired[str]
+    sequence: NotRequired[int]
+    observed: NotRequired[bool]
+
+
+class TerminationEvidenceData(TypedDict):
+    version: Literal[1]
+    session_id: str
+    sequence: int
+    works: dict[str, WorkRecord]
+    calls: dict[str, list[InvocationRecord]]
+    inputs: dict[str, InputRecord]
+    last_input: NotRequired[str]
+    last_human_input: NotRequired[str]
+    current_work: NotRequired[str]
+    transcript_path: NotRequired[str]
+    queued_offset: NotRequired[int]
+    named_work: NotRequired[str]
+    named_work_input: NotRequired[str]
+    named_work_origin: NotRequired[NamedWorkOrigin]
+    intake_edit_notice_input: NotRequired[str]
 
 
 TARGET_ENTRY_WORKS = ("add-awi-by-user", "implement", "process-user-comments", "process-wi")
@@ -70,7 +162,7 @@ def _parse(payload_text: str) -> dict[str, Any] | None:
     return payload if agent_id.is_main_agent_context(payload) else None
 
 
-def _data(state: dict[str, Any], session_id: str) -> dict[str, Any]:
+def _data(state: dict[str, Any], session_id: str) -> TerminationEvidenceData:
     current = state.get(STATE_KEY)
     if (
         not isinstance(current, dict)
@@ -81,17 +173,26 @@ def _data(state: dict[str, Any], session_id: str) -> dict[str, Any]:
     ):
         if current is not None:
             append_stop_log(session_id, "termination_evidence_unavailable", {"reason": "状態のバージョンまたは形式が異なる"})
-        current = {"version": 1, "session_id": session_id, "sequence": 0, "works": {}, "calls": {}, "inputs": {}}
-        state[STATE_KEY] = current
-    return current
+        fresh: TerminationEvidenceData = {
+            "version": 1,
+            "session_id": session_id,
+            "sequence": 0,
+            "works": {},
+            "calls": {},
+            "inputs": {},
+        }
+        state[STATE_KEY] = fresh
+        return fresh
+    return current  # type: ignore[return-value] -- 境界の実行時検査を通過した保存形式
 
 
-def _compact(data: dict[str, Any]) -> None:
-    referenced: set[str] = {data.get("last_input", ""), data.get("last_human_input", ""), data.get(NAMED_WORK_INPUT_KEY, "")}
+def _compact(data: TerminationEvidenceData) -> None:
+    referenced: set[str] = {data.get("last_input", ""), data.get("last_human_input", ""), data.get("named_work_input", "")}
     for work in data["works"].values():
-        if work.get("publish_scope"):
+        publish_scope = work.get("publish_scope")
+        if publish_scope:
             work.pop("edits", None)
-        referenced.add(work.get("publish_scope", {}).get("input_id", ""))
+            referenced.add(publish_scope.get("input_id", ""))
         decisions = work.get("decisions", [])
         if decisions:
             work["decisions"] = decisions[-1:]
@@ -113,35 +214,38 @@ def _compact(data: dict[str, Any]) -> None:
     data["inputs"] = {key: value for key, value in data["inputs"].items() if key in referenced}
 
 
-def _new_work(data: dict[str, Any], reference: str) -> tuple[str, dict[str, Any]]:
+def _new_work(data: TerminationEvidenceData, reference: str) -> tuple[str, WorkRecord]:
     data["sequence"] += 1
     work_id = f"work-{data['sequence']}"
-    work = {
+    input_record = data["inputs"].get(reference)
+    work: WorkRecord = {
         "reference": reference,
         "calls": [],
         "decisions": [],
         "deliverables": [],
         "async_targets": {},
-        "offset": data["inputs"].get(reference, {}).get("offset", 0),
+        "offset": input_record["offset"] if input_record is not None else 0,
         "input_at_last_call": data.get("last_human_input", data.get("last_input")),
     }
-    if data.get(NAMED_WORK_INPUT_KEY) == reference:
-        work["entry"] = data[NAMED_WORK_KEY]
+    if data.get("named_work_input") == reference and "named_work" in data:
+        work["entry"] = data["named_work"]
         work["entry_source"] = "explicit"
-    if path := data["inputs"].get(reference, {}).get("transcript_path"):
+    if input_record is not None and (path := input_record.get("transcript_path")):
         work["transcript_path"] = path
     data["works"][work_id] = work
     data["current_work"] = work_id
     return work_id, work
 
 
-def _current_work(data: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+def _current_work(data: TerminationEvidenceData) -> tuple[str, WorkRecord] | None:
     work_id = data.get("current_work")
+    if not isinstance(work_id, str):
+        return None
     work = data["works"].get(work_id)
-    return (work_id, work) if isinstance(work_id, str) and isinstance(work, dict) else None
+    return (work_id, work) if isinstance(work, dict) else None
 
 
-def _last_decision(work: dict[str, Any]) -> str:
+def _last_decision(work: WorkRecord) -> DecisionAction | Literal[""]:
     decisions = work.get("decisions", [])
     return decisions[-1]["action"] if decisions else ""
 
@@ -154,7 +258,7 @@ def _position(payload: dict[str, Any]) -> int:
         return 0
 
 
-def _store_input(data: dict[str, Any], reference: str, text: str, *, human: bool, offset: int) -> None:
+def _store_input(data: TerminationEvidenceData, reference: str, text: str, *, human: bool, offset: int) -> None:
     """入力を1件の事象として保存し、直近の入力と人間入力の参照を進める。
 
     Claude Codeの`prompt_id`は人間の入力と同じターンに届くtask-notificationなどにも付くため、事象の一意キーにならない。
@@ -165,9 +269,10 @@ def _store_input(data: dict[str, Any], reference: str, text: str, *, human: bool
     if isinstance(existing, dict) and (existing.get("text") != text or existing.get("human") is not human):
         data["sequence"] += 1
         reference = f"{reference}#{data['sequence']}"
-    data["inputs"][reference] = {"text": text, "human": human, "offset": offset}
-    if human and data.get("transcript_path"):
-        data["inputs"][reference]["transcript_path"] = data["transcript_path"]
+    entry: InputRecord = {"text": text, "human": human, "offset": offset}
+    if human and (transcript_path := data.get("transcript_path")):
+        entry["transcript_path"] = transcript_path
+    data["inputs"][reference] = entry
     data["last_input"] = reference
     if human:
         data["last_human_input"] = reference
@@ -230,7 +335,7 @@ def read_queued_commands(path: str, start: int) -> tuple[list[QueuedCommand], in
     return commands, position
 
 
-def _sync_queued_inputs(data: dict[str, Any], transcript_path: object) -> None:
+def _sync_queued_inputs(data: TerminationEvidenceData, transcript_path: object) -> None:
     """`queued_command`として届いた入力を、前回の読取位置から取り込む。  pyfltr: allow-comment"""
     if isinstance(transcript_path, str) and transcript_path and transcript_path != data.get("transcript_path"):
         data["transcript_path"] = transcript_path
@@ -304,16 +409,18 @@ def named_work_input(state: dict[str, Any], session_id: str) -> str | None:
     return text if isinstance(text, str) else None
 
 
-def _active_entry(state: dict[str, Any], session_id: str) -> dict[str, Any] | None:
+def _active_entry(state: dict[str, Any], session_id: str) -> WorkRecord | Literal["cleared"] | None:
     data = state.get(STATE_KEY)
     if not isinstance(data, dict) or data.get("session_id") != session_id or data.get("version") != 1:
         return None
-    current = _current_work(data)
+    if not isinstance(data.get("works"), dict):
+        return None
+    current = _current_work(data)  # type: ignore[arg-type] -- 境界の実行時検査を通過した保存形式
     if current is None:
         return None
     work = current[1]
     if _last_decision(work) in {"cancel", "replace"}:
-        return {}
+        return "cleared"
     if "entry" not in work:
         return None
     return work
@@ -323,6 +430,8 @@ def active_work(state: dict[str, Any], session_id: str) -> str | None:
     work = _active_entry(state, session_id)
     if work is None:
         return named_work(state, session_id)
+    if work == "cleared":
+        return None
     return work.get("entry")
 
 
@@ -330,12 +439,14 @@ def active_work_origin(state: dict[str, Any], session_id: str) -> tuple[str, int
     work = _active_entry(state, session_id)
     if work is None:
         return named_work_origin(state, session_id)
+    if work == "cleared":
+        return None
     path = work.get("transcript_path")
     offset = work.get("offset")
     return (path, offset) if isinstance(path, str) and isinstance(offset, int) and offset >= 0 else None
 
 
-def _session_works(state: dict[str, Any], session_id: str) -> dict[str, Any]:
+def _session_works(state: dict[str, Any], session_id: str) -> dict[str, WorkRecord]:
     data = state.get(STATE_KEY)
     if not isinstance(data, dict) or data.get("session_id") != session_id or data.get("version") != 1:
         return {}
@@ -343,7 +454,7 @@ def _session_works(state: dict[str, Any], session_id: str) -> dict[str, Any]:
     return works if isinstance(works, dict) else {}
 
 
-def _async_target_alive(state: dict[str, Any], work: dict[str, Any], target: object) -> bool:
+def _async_target_alive(state: dict[str, Any], work: WorkRecord, target: object) -> bool:
     child = agents_server_observations.session_record(state, target)
     return (
         isinstance(target, str)
@@ -357,20 +468,20 @@ def _async_target_alive(state: dict[str, Any], work: dict[str, Any], target: obj
     )
 
 
-def session_works(payload: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+def session_works(payload: dict[str, Any]) -> list[tuple[str, WorkRecord]]:
     works = _session_works(session_state.read_state(payload["session_id"]), payload["session_id"])
     return [(work_id, work) for work_id, work in works.items() if isinstance(work, dict)]
 
 
-def waits_on_delegated_session(payload: dict[str, Any], work: dict[str, Any]) -> bool:
+def waits_on_delegated_session(payload: dict[str, Any], work: WorkRecord) -> bool:
     state = session_state.read_state(payload["session_id"])
     return any(_async_target_alive(state, work, target) for target in work.get("async_targets", {}))
 
 
-def pending_work(payload: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+def pending_work(payload: dict[str, Any]) -> list[tuple[str, WorkRecord]]:
     """現在の会話の観測済み作業のうち、中止・置換・技術的不成立・正当な待機に当たらないものを返す。"""
     state = session_state.read_state(payload["session_id"])
-    pending: list[tuple[str, dict[str, Any]]] = []
+    pending: list[tuple[str, WorkRecord]] = []
     for work_id, work in _session_works(state, payload["session_id"]).items():
         if not isinstance(work, dict) or _last_decision(work) in {"cancel", "replace", "blocked"}:
             continue

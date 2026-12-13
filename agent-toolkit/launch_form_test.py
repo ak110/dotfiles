@@ -124,6 +124,7 @@ def test_session_start_persists_claude_environment_without_site_packages(tmp_pat
     )
 
 
+@pytest.mark.windows
 @pytest.mark.skipif(os.name != "nt", reason="Windowsの既知フォルダーと環境変数の差を検証する")
 def test_launch_cache_uses_local_appdata_known_folder(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("WIN_PD_OVERRIDE_LOCAL_APPDATA", raising=False)

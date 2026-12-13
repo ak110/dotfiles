@@ -11,7 +11,7 @@ from agent_toolkit._common import usage_forecast, usage_observation, usage_setti
 REASON_PREFIX = "Claude週次枠の保護により新規Claudeサブスク委譲を抑制した"
 
 STALE_SECONDS = usage_observation.FRESH_SECONDS
-type Reading = tuple[dict[str, Any] | None, usage_forecast.Forecast]
+type Reading = tuple[dict[str, Any] | None, usage_forecast.ForecastResult]
 
 
 def _number(value: Any) -> float | None:
@@ -62,7 +62,7 @@ def effective_threshold(threshold: float, window: Mapping[str, Any] | None, *, n
 
 
 def exceeds_threshold(
-    prediction: usage_forecast.Forecast, *, threshold: float, window: Mapping[str, Any] | None, now: float | None = None
+    prediction: usage_forecast.ForecastResult, *, threshold: float, window: Mapping[str, Any] | None, now: float | None = None
 ) -> bool:
     if prediction.kind == "reached":
         return True
@@ -118,7 +118,7 @@ def _observed_windows(current: float) -> tuple[Mapping[str, Any], Mapping[str, A
 def _weekly_reading(snapshot: Mapping[str, Any], profile: Mapping[str, Any], current: float) -> Reading:
     window = usage_forecast.claude_weekly_window(snapshot, profile)
     if window is None:
-        return None, usage_forecast.Forecast("missing")
+        return None, usage_forecast.NoProjection("missing")
     return window, usage_forecast.forecast(window, now=current)
 
 
@@ -150,7 +150,7 @@ def status(*, enabled: bool, threshold: float, now: float | None = None) -> dict
         "configured_threshold": configured,
         "forecast_kind": prediction.kind,
         "forecast": usage_forecast.format_forecast_ja(prediction),
-        "projected_percent": prediction.percent,
+        "projected_percent": prediction.percent if prediction.kind == "sufficient" else None,
         "used_percent": used_percent,
         "resets_at": resets_at,
         "blocked": enabled and exceeds_threshold(prediction, threshold=threshold, window=window, now=now),

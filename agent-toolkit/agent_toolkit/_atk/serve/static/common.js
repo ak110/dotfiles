@@ -8,6 +8,7 @@ const bootstrap = readBootstrap();
 
 // X-Forwarded-Prefixの値。未設定または不正な値の場合は空文字列とする。全てのfetchとEventSourceのURLの先頭へ付ける。
 export const BASE_PATH = typeof bootstrap.base_path === "string" ? bootstrap.base_path : "";
+export const INITIAL_HOSTS = bootstrap.remote_hosts ?? [];
 export const SERVE_HOST = bootstrap.host_name || location.hostname;
 export const WI_ROOT = bootstrap.wi_root || "WI保存元";
 // アプリケーション層の暗号化（`atk config`の`serve_encrypted_transport`）が有効か。 pyfltr: allow-comment
@@ -34,6 +35,26 @@ globalThis.fetch = async (...args) => {
   return response;
 };
 document.addEventListener("visibilitychange", reloadForNewAssets);
+
+const repositoryOrderKey = `atk:${BASE_PATH}:repository-order`;
+
+export function orderedRepositories(items, key = item => item) {
+  let order;
+  try {
+    order = JSON.parse(localStorage.getItem(repositoryOrderKey));
+  } catch {
+    return items;
+  }
+  if (!Array.isArray(order)) return items;
+  const positions = new Map(order.map((repo, index) => [repo, index]));
+  const rank = item => positions.get(key(item)) ?? order.length;
+  return [...items].sort((a, b) => rank(a) - rank(b));
+}
+
+export function saveRepositoryOrder(order) {
+  localStorage.setItem(repositoryOrderKey, JSON.stringify(order));
+  document.dispatchEvent(new Event("atk-repository-order"));
+}
 
 // 全画面の人向けの時刻表示はこの関数を通し、ブラウザーのローカル時刻で示す。 pyfltr: allow-comment
 // pyfltr: allow-comment リポジトリの略称。短縮名が無ければURLの/区切りの末尾を使い、WI画面と設定画面で同じ名前を出す。

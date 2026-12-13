@@ -111,3 +111,29 @@ def test_encode_failure_keeps_previous_content_without_opening_temp_file(
     assert not opened
     assert destination.read_text(encoding="utf-8") == "旧本文"
     assert list(tmp_path.iterdir()) == [destination]
+
+
+def test_atomic_write_closes_fd_and_unlinks_temp_on_fdopen_error(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = tmp_path / "state.json"
+    destination.write_text("旧本文", encoding="utf-8")
+    closed: list[int] = []
+    real_close = atomic_file.os.close
+
+    def _track_close(fd: int) -> None:
+        closed.append(fd)
+        real_close(fd)
+
+    def _fail_fdopen(_fd: int, *_args: Any, **_kwargs: Any) -> Any:
+        raise OSError("fdopen failed")
+
+    monkeypatch.setattr(atomic_file.os, "close", _track_close)
+    monkeypatch.setattr(atomic_file.os, "fdopen", _fail_fdopen)
+
+    with pytest.raises(OSError, match="fdopen failed"):
+        atomic_file.atomic_write(destination, "新本文")
+
+    assert len(closed) == 1
+    assert destination.read_text(encoding="utf-8") == "旧本文"
+    assert list(tmp_path.iterdir()) == [destination]

@@ -5,7 +5,7 @@ import datetime
 import math
 import time
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Literal, assert_never
 
 from agent_toolkit._common import claude_usage_limit, display_time, usage_observation
 
@@ -15,10 +15,23 @@ JST = datetime.timezone(datetime.timedelta(hours=9))
 
 
 @dataclasses.dataclass(frozen=True)
-class Forecast:
-    kind: str
-    at: float | None = None
-    percent: int | None = None
+class LimitTime:
+    kind: Literal["reached", "exhausted"]
+    at: float
+
+
+@dataclasses.dataclass(frozen=True)
+class Sufficient:
+    percent: int
+    kind: Literal["sufficient"] = "sufficient"
+
+
+@dataclasses.dataclass(frozen=True)
+class NoProjection:
+    kind: Literal["early", "expired", "missing", "zero"]
+
+
+type ForecastResult = LimitTime | Sufficient | NoProjection
 
 
 def _finite_number(value: Any) -> float | None:
@@ -70,38 +83,38 @@ def _with_duration(window: dict[str, Any], seconds: int | None) -> dict[str, Any
     return window
 
 
-def forecast(window: Mapping[str, Any], now: float | None = None) -> Forecast:
+def forecast(window: Mapping[str, Any], now: float | None = None) -> ForecastResult:
     current = time.time() if now is None else now
     reset = _finite_number(window.get("resets_at"))
     percent = _finite_number(window.get("used_percent"))
     if reset is not None and reset <= current:
-        return Forecast("expired")
+        return NoProjection("expired")
     if window.get("rejected") or (percent is not None and percent >= 100):
-        return Forecast("reached", at=current)
+        return LimitTime("reached", at=current)
     duration = _finite_number(window.get("duration_seconds"))
     if duration is None or duration <= 0:
         fallback = window_duration_seconds(window.get("window_id"))
         duration = None if fallback is None else float(fallback)
     if percent is None or reset is None or duration is None or duration <= 0:
-        return Forecast("missing")
+        return NoProjection("missing")
     if percent == 0:
-        return Forecast("zero")
+        return NoProjection("zero")
     start = reset - duration
     sample = _finite_number(window.get("usage_observed_at"))
     if sample is None:
         sample = _finite_number(window.get("observed_at"))
     if sample is None:
-        return Forecast("missing")
+        return NoProjection("missing")
     elapsed = sample - start
     if not math.isfinite(elapsed) or elapsed < duration * 0.01 or elapsed > duration:
-        return Forecast("early")
+        return NoProjection("early")
     at = start + elapsed * 100.0 / percent
     if at < reset:
-        return Forecast("exhausted", at=at)
-    return Forecast("sufficient", percent=round(percent * duration / elapsed))
+        return LimitTime("exhausted", at=at)
+    return Sufficient(percent=round(percent * duration / elapsed))
 
 
-def format_forecast_ja(result: Forecast) -> str:
+def format_forecast_ja(result: ForecastResult) -> str:
     if result.kind == "reached":
         return "上限に到達"
     if result.kind == "exhausted":
@@ -114,7 +127,9 @@ def format_forecast_ja(result: Forecast) -> str:
         return "経過が短いため見込み不明"
     if result.kind == "expired":
         return "リセット済み"
-    return "見込み不明"
+    if result.kind == "missing":
+        return "見込み不明"
+    assert_never(result.kind)
 
 
 def _matching_windows(

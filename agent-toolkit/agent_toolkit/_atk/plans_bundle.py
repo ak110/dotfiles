@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import os
 import pathlib
 import re
@@ -288,3 +289,20 @@ def saved_source_directory(
             f"同名の保存済み記録があります: {relative}", next_action="保存元の絶対パスを指定してください"
         )
     return matches[0] if matches else _plan_file.NEW_PLANS_DIRECTORY
+
+
+def write_exclusive_private_bytes(path: pathlib.Path, content: bytes) -> None:
+    created = False
+    try:
+        with contextlib.ExitStack() as descriptors:
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            created = True
+            descriptors.callback(os.close, descriptor)
+            stream = os.fdopen(descriptor, "wb")
+            descriptors.pop_all()
+            with stream:
+                stream.write(content)
+    except BaseException:
+        if created:
+            path.unlink(missing_ok=True)
+        raise

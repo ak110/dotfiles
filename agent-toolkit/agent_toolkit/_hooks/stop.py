@@ -10,7 +10,7 @@ import importlib
 import os
 import sqlite3
 import sys
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 from agent_toolkit._common.atomic_file import atomic_write
 from agent_toolkit._hooks import timing
@@ -100,11 +100,27 @@ def _hold_exit_request_for_crons(session_id: str, payload: dict) -> str | None:
     return SESSION_CRONS_NOTICE
 
 
-def _append_exit_notice(result: dict[str, object], notice: str) -> None:
+class StopHookSpecificOutput(TypedDict):
+    hookEventName: Literal["Stop"]
+    additionalContext: str
+
+
+class StopHookResult(TypedDict, total=False):
+    decision: Literal["block"]
+    reason: str
+    hookSpecificOutput: StopHookSpecificOutput
+    terminalSequence: str
+    systemMessage: str
+
+
+def _append_exit_notice(result: StopHookResult, notice: str) -> None:
     result["systemMessage"] = "\n\n".join(filter(None, (str(result.get("systemMessage") or ""), notice)))
-    output = result.setdefault("hookSpecificOutput", {"hookEventName": "Stop", "additionalContext": ""})
-    assert isinstance(output, dict)
-    output["additionalContext"] = "\n\n".join(filter(None, (str(output.get("additionalContext") or ""), notice)))
+    output = result.get("hookSpecificOutput")
+    if output is None:
+        fresh_output: StopHookSpecificOutput = {"hookEventName": "Stop", "additionalContext": ""}
+        result["hookSpecificOutput"] = fresh_output
+        output = fresh_output
+    output["additionalContext"] = "\n\n".join(filter(None, (output["additionalContext"], notice)))
 
 
 def _completion_verdict(session_id: str, payload: dict) -> str | None:
@@ -139,7 +155,7 @@ def _completion_verdict(session_id: str, payload: dict) -> str | None:
     return None
 
 
-def evaluate(payload_text: str) -> dict[str, object]:
+def evaluate(payload_text: str) -> StopHookResult:
     stages = timing.Stages()
     with stages.measure("stop_session"):
         resolved = _parse_stop_session(payload_text, lambda: None)
@@ -154,7 +170,7 @@ def evaluate(payload_text: str) -> dict[str, object]:
         return _evaluate(payload_text, session_id, payload, stages)
 
 
-def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.Stages) -> dict[str, object]:
+def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.Stages) -> StopHookResult:
     codex = is_codex_payload(payload)
     _sync_background_snapshot(session_id, payload, stages)
 
@@ -209,7 +225,7 @@ def _evaluate(payload_text: str, session_id: str, payload: dict, stages: timing.
             blocks.append(body)
 
     with stages.measure("aggregate_result"):
-        result: dict[str, object] = {}
+        result: StopHookResult = {}
         if blocks:
             result["decision"] = "block"
             result["reason"] = "\n\n".join(blocks)

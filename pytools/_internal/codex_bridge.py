@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
+import dataclasses
 import enum
 import json
 import logging
@@ -18,9 +19,26 @@ from agent_toolkit._agents_server.codex_mcp_recovery import MCP_NOTIFICATIONS, M
 from agent_toolkit._common import startup_features
 
 from pytools._internal.codex_recovery import ConversationRecovery, RunningTurn
-from pytools._internal.codex_transport import RpcChannel, accept_tui, native_proxy
+from pytools._internal.codex_transport import RpcChannel, RpcMessage, accept_tui, native_proxy
 
 _LOG = logging.getLogger(__name__)
+
+
+@dataclasses.dataclass(frozen=True)
+class McpTarget:
+    thread_id: str
+    server: str
+
+
+@dataclasses.dataclass(frozen=True)
+class DeferredMcpEvent:
+    message: RpcMessage
+    rpc_target: McpTarget | None
+
+
+@dataclasses.dataclass(frozen=True)
+class ResumedThreadPayload:
+    thread: dict[str, object]
 
 
 class RecoveryPhase(enum.Enum):
@@ -34,7 +52,7 @@ class RecoveryPhase(enum.Enum):
     FAILED = enum.auto()
 
 
-async def _send_to_tui(front: RpcChannel, message: dict[str, Any]) -> None:
+async def _send_to_tui(front: RpcChannel, message: RpcMessage) -> None:
     # 終了したTUIへの送信は接続リセットで失敗する。中継の終了は受信側が切断として判断する。
     with contextlib.suppress(ConnectionError):
         await front.send(message)
@@ -61,14 +79,14 @@ class RecoveryBridge:
         self._server_requests: dict[str, tuple[str | int, str | None]] = {}
         self._user_turn_revision = 0
         self._resuming_tui: ConversationRecovery | None = None
-        self._public_resume_result: dict[str, Any] | None = None
+        self._public_resume_result: ResumedThreadPayload | None = None
         self._generation_error_since: float | None = None
         self._bootstrap_thread: str | None = None
         self._mcp_recovery = McpRecovery()
         self._restore_pending: str | None = None
         self._pending_methods: dict[str | int, str] = {}
-        self._pending_mcp: dict[str | int, tuple[str, str]] = {}
-        self._deferred_mcp: deque[tuple[dict[str, Any], tuple[str, str] | None]] = deque()
+        self._pending_mcp: dict[str | int, McpTarget] = {}
+        self._deferred_mcp: deque[DeferredMcpEvent] = deque()
 
     def prepare_tui_resume(self) -> None:
         self._resuming_tui = copy.deepcopy(self.state)
@@ -157,7 +175,7 @@ class RecoveryBridge:
             self._authenticated.discard(task)
             self._connections.discard(task)
 
-    def _from_client(self, message: dict[str, Any]) -> dict[str, Any] | None:
+    def _from_client(self, message: RpcMessage) -> RpcMessage | None:
         if not self.full and message.get("method") in {"thread/start", "thread/resume", "thread/fork"}:
             params = message.get("params")
             if isinstance(params, dict):
@@ -173,7 +191,7 @@ class RecoveryBridge:
             return dict(message, id=request[0])
         return message
 
-    async def _to_client(self, front: RpcChannel, message: dict[str, Any]) -> None:
+    async def _to_client(self, front: RpcChannel, message: RpcMessage) -> None:
         previous_thread = self.state.thread_id
         self.state.observe_server(message)
         if self.state.thread_id is not None and self.state.thread_id != previous_thread:
@@ -188,7 +206,7 @@ class RecoveryBridge:
             initialize = self.state.initialize
             self.state, self._resuming_tui = self._resuming_tui, None
             self.state.initialize = initialize
-            self._public_resume_result = result
+            self._public_resume_result = ResumedThreadPayload(result["thread"])
         identifier, method = message.get("id"), message.get("method")
         if method is not None and isinstance(identifier, (str, int)):
             public_id = f"dotfiles-server-{uuid.uuid4()}"
@@ -216,9 +234,9 @@ class RecoveryBridge:
                 )
         self._server_requests.clear()
 
-    async def _request(self, front: RpcChannel, back: RpcChannel, method: str, params: dict[str, Any]) -> Any:
+    async def _request(self, front: RpcChannel, back: RpcChannel, method: str, params: Mapping[str, object]) -> Any:
         identifier = f"dotfiles-recovery-{uuid.uuid4()}"
-        await back.send({"id": identifier, "method": method, "params": params})
+        await back.send({"id": identifier, "method": method, "params": dict(params)})
         while True:
             message = await back.receive()
             if message.get("id") == identifier:
@@ -228,18 +246,18 @@ class RecoveryBridge:
                 return message.get("result")
             await self._forward_native(front, message)
 
-    async def _forward_native(self, front: RpcChannel, message: dict[str, Any]) -> None:
+    async def _forward_native(self, front: RpcChannel, message: RpcMessage) -> None:
         event, identifier = message.get("method"), message.get("id")
         if event is None and isinstance(identifier, (str, int)):
             self._pending_methods.pop(identifier, None)
             if (target := self._pending_mcp.pop(identifier, None)) is not None:
-                self._deferred_mcp.append((message, target))
+                self._deferred_mcp.append(DeferredMcpEvent(message, target))
         elif isinstance(event, str) and event in MCP_NOTIFICATIONS:
             payload = message.get("params")
             if isinstance(payload, dict):
                 item = payload.get("item")
                 if event != "item/completed" or isinstance(item, dict) and item.get("type") == "mcpToolCall":
-                    self._deferred_mcp.append((message, None))
+                    self._deferred_mcp.append(DeferredMcpEvent(message, None))
         await self._to_client(front, message)
 
     async def _recover(self, front: RpcChannel, back: RpcChannel) -> None:
@@ -260,9 +278,19 @@ class RecoveryBridge:
         )
 
     async def _restore_work(
-        self, front: RpcChannel, back: RpcChannel, resumed: Any, *, original: RunningTurn | None, revision: int
+        self,
+        front: RpcChannel,
+        back: RpcChannel,
+        resumed: ResumedThreadPayload | object,
+        *,
+        original: RunningTurn | None,
+        revision: int,
     ) -> None:
-        if not isinstance(resumed, dict) or not isinstance(resumed.get("thread"), dict):
+        if isinstance(resumed, ResumedThreadPayload):
+            resumed_thread = resumed.thread
+        elif isinstance(resumed, dict) and isinstance(resumed.get("thread"), dict):
+            resumed_thread = resumed["thread"]
+        else:
             raise RuntimeError("Codexの再開応答に会話が無い。同じ会話をresumeする")
         turns = await self._request(front, back, "thread/turns/list", {"threadId": self.state.thread_id, "limit": 1})
         if not isinstance(turns, dict) or not isinstance(turns.get("data"), list):
@@ -270,7 +298,7 @@ class RecoveryBridge:
         await self._restore_delegations(front, back)
         self.phase = RecoveryPhase.CHECKING_CONTINUATION
         if original is not None and revision == self._user_turn_revision and self.state.restore_running_turn(original):
-            continuation = self.state.continuation_parameters(resumed["thread"], turns["data"])
+            continuation = self.state.continuation_parameters(resumed_thread, turns["data"])
             if continuation is not None:
                 await self._request(front, back, "turn/start", continuation)
         self.recovery_count += 1
@@ -302,9 +330,8 @@ class RecoveryBridge:
         if not isinstance(result, dict) or result.get("isError"):
             raise RuntimeError("agents_serverの子孫復旧に失敗した。MCPの状態を確認して同じ会話をresumeする")
 
-    async def _recover_mcp(
-        self, front: RpcChannel, back: RpcChannel, message: dict[str, Any], rpc_target: tuple[str, str] | None
-    ) -> None:
+    async def _recover_mcp(self, front: RpcChannel, back: RpcChannel, event: DeferredMcpEvent) -> None:
+        message, rpc_target = event.message, event.rpc_target
         target = self._mcp_recovery.observe(message)
         params = message.get("params")
         thread = self.state.thread_id
@@ -328,7 +355,7 @@ class RecoveryBridge:
         if rpc_target is not None:
             result = message.get("result")
             if "error" in message or isinstance(result, dict) and result.get("isError") is True:
-                target = rpc_target
+                target = (rpc_target.thread_id, rpc_target.server)
         if target is None or target[0] != thread:
             return
 
@@ -341,7 +368,7 @@ class RecoveryBridge:
             _LOG.warning("CodexのMCP再接続を予約できない: %s", type(error).__name__)
 
     async def _relay(self, front: RpcChannel) -> None:
-        incoming: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        incoming: asyncio.Queue[RpcMessage | None] = asyncio.Queue()
 
         async def receive_front() -> None:
             try:
@@ -389,7 +416,7 @@ class RecoveryBridge:
                                 and isinstance(thread := params.get("threadId"), str)
                                 and isinstance(server := params.get("server"), str)
                             ):
-                                self._pending_mcp[identifier] = thread, server
+                                self._pending_mcp[identifier] = McpTarget(thread, server)
                         try:
                             await back.send(message)
                         except ConnectionError:
@@ -419,7 +446,7 @@ class RecoveryBridge:
                                 self._bootstrap_thread = None
                                 self.phase = RecoveryPhase.RELAYING
                             while self._deferred_mcp:
-                                await self._recover_mcp(front, back, *self._deferred_mcp.popleft())
+                                await self._recover_mcp(front, back, self._deferred_mcp.popleft())
                             from_back = asyncio.create_task(back.receive())
                         except EOFError, ConnectionError:
                             restart = True
