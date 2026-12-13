@@ -47,6 +47,7 @@ def test_configures_both_agents_with_basics_only(kind: str, tmp_path: pathlib.Pa
     assert not (home / ".local/bin").exists()
 
 
+@pytest.mark.windows
 @pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell 5.1の標準エラー処理を検証する")
 @pytest.mark.parametrize("exit_code", [0, 23])
 def test_daemon_restart_guide_preserves_native_exit(tmp_path: pathlib.Path, exit_code: int) -> None:
@@ -203,6 +204,7 @@ exit $failed
 """
 
 
+@pytest.mark.windows
 @pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell 5.1の標準エラー処理を検証する")
 def test_native_stderr_does_not_stop_strict_callers(tmp_path: pathlib.Path) -> None:
     """Stopで標準エラーをリダイレクトしていた箇所が、標準エラーで止まらず終了コードで判定する。  pyfltr: allow-comment
