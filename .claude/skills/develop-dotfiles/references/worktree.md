@@ -1,5 +1,28 @@
 # worktreeでの環境とランチャーの仕様
 
+作業ツリーを用意する担当は、恒久環境への変更を避け、検証する版の依存とランチャーを使う。
+
+## 作業ツリーの準備
+
+1. 恒久環境と回収する検証用の環境を分ける。
+   試行用worktreeは`atk trial-worktree create`で作って`id`を回収まで控え、裸の`git worktree add`やコピーで代用しない。
+   回収予定の領域はローカル依存の同期だけにとどめ、CLI導入、bootstrap、Git hook・テンプレート変更は恒久環境に限る（下の設定表を参照）。
+   一時複製でWindowsの更新を最後まで試す場合は、本書「Windowsの更新を最後まで試す」を使う。
+2. 複製元と異なる`mise.toml`や専用状態領域を使う場合は、作成者が検証前に設定の絶対パスを`mise trust`へ渡す（linked worktreeは元checkoutのルートの設定、複製なら複製先）。
+   専用状態領域の利用・信頼登録が許可されなければmiseが要る検証を未実施とし、許可されるときは検証にも同じ環境変数を渡す。
+   既存登録を上書きする`MISE_TRUSTED_CONFIG_PATHS`は使わない。
+3. 信頼登録後にルートの`make sync`で専用のルート`.venv`を`uv.lock`と`.python-version`に合わせ、`agent-toolkit/`には別の仮想環境を作らない。
+   PyPIの名前解決に失敗し、許可されたローカルキャッシュ（`pyproject.toml`の`[tool.uv] sources`のGitHubのタグの依存を含む）が使えるときだけ`UV_OFFLINE=1 make sync`を試し、後続のuvにも同じ値を渡す。
+   同期できなければ依存する検証を未実施とする。
+   Makeの外からuvを起動するときも、この専用環境を使うことを確かめる。
+   公開CIの失敗を試行用worktreeで再現するときは、試行のルートで同期前に `export UV_PROJECT_ENVIRONMENT="$PWD/.venv"` とし、`make sync` が成功したら同じシェルで検査する。
+   この一連の操作はサブシェルに閉じ、子コマンドでも同期先を変えない（例は後掲）。
+4. 変更した`atk`を動かす担当とその委譲先・入れ子の操作へ、対象worktreeの`agent-toolkit/scripts/atk`の絶対パスを渡し、`info`のrootで照合する。
+   `agents_server`を直接動かすときは親子とも通常の世代登録簿と分ける（下の設定表を参照）。
+5. プロセス終了後にrun-commandsの`finish`で回収し、変更・合成コミットを捨てるときだけ`--discard`を使う。
+
+## 設定と起動例
+
 | 対象 | 挙動・設定 |
 | --- | --- |
 | 恒久環境の初期化 | `mise run bootstrap`、`mise bootstrap`、`make setup`、`uv tool install --editable`、`prek install`、`git config --local commit.template`は回収後も残る設定や導入を行う |
@@ -22,3 +45,10 @@
 
 `make sync`は同期前に`check-worktree-venv`で環境の所属を検査する。
 Make内の指定は呼び出し元に残らず、後続の`uv run --frozen`でも同期が起こり得るため、例では検査とその子まで試行側の絶対パスを渡している。
+
+## Windowsの更新を最後まで試す
+
+修正を含む一時複製で`update-dotfiles`を最後まで試す場合は、修正のcommitを認可済みの候補branchへ反映する。
+そのcommitのCI `update-dotfiles-upgrade (windows)`（使い捨てのGitHub-hosted Windows runner）が省略されず成功したことを確かめる。
+特定の起動条件が要るときは同種の使い捨てrunnerで成立を確かめてから起動し、確かめられなければ見送り、後始末に普段の環境への再適用を使わない。
+普段のWindowsで一時複製や別HOMEだけを用意して全工程を起動せず（ユーザー単位の状態を共有し得る）、LinuxのDockerの結果をWindowsの非昇格更新の証拠にしない。
