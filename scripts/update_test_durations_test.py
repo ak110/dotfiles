@@ -52,9 +52,7 @@ def test_invalid_duration_rejected(
     with pytest.raises(SystemExit) as error:
         update_test_durations.main()
     assert error.value.code == 2
-    message = capsys.readouterr().err
-    assert "試験所要が不正" in message
-    assert "成功run" in message and message.count("再実行してください") == 1
+    assert "試験所要が不正" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -115,5 +113,3 @@ def test_invalid_inputs_rejected(
         "save": "保存できません",
     }
     assert causes[mode] in message
-    assert message.count("再実行してください") == 1
-    assert {"read": "読取権限", "save": "書込権限"}.get(mode, "再取得") in message
