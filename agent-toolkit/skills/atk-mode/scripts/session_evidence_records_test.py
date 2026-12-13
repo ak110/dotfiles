@@ -74,7 +74,7 @@ def test_main_rejects_ambiguous_or_missing_codex_thread_id(
         {
             "kind": "error",
             "text": f"対象記録を解決できない: Codex thread ID {thread_id}に一致するrolloutが"
-            f"{codex_home / 'sessions'}配下に無い",
+            f"{codex_home / 'sessions'}配下と{codex_home / 'archived_sessions'}直下に無い",
         }
     ]
 
@@ -667,7 +667,7 @@ def test_backup_only_thread_id_is_evidence_insufficient(
         {
             "kind": "error",
             "text": f"対象記録を解決できない: Codex thread ID {thread_id}に一致するrolloutが"
-            f"{codex_home / 'sessions'}配下に無い",
+            f"{codex_home / 'sessions'}配下と{codex_home / 'archived_sessions'}直下に無い",
         }
     ]
 
@@ -791,3 +791,90 @@ def test_long_completed_return_keeps_trailing_escalation_candidate(
     assert "…[省略]" in escalations[0]["text"]
     for line in tail:
         assert line in escalations[0]["text"]
+
+
+def test_archived_codex_record_matches_by_thread_id_and_transcript_and_distinguishes_zero_hits(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    thread_id = "77777777-7777-4777-8777-777777777777"
+    codex_home = tmp_path / "codex"
+    archived = codex_home / "archived_sessions" / f"rollout-2026-12-01T10-00-00-{thread_id}.jsonl"
+    write_jsonl(
+        archived,
+        [
+            {"type": "session_meta", "payload": {"id": thread_id}},
+            {
+                "timestamp": "2026-12-01T10:00:00Z",
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": "Last-Modifiedヘッダーを確認する"}],
+                },
+            },
+        ],
+    )
+
+    assert (
+        evidence.main(
+            [
+                "--codex-thread-id",
+                thread_id,
+                "--codex-home",
+                str(codex_home),
+                "--grep",
+                "(?i)last-modified",
+                "--summary-only",
+            ]
+        )
+        == 0
+    )
+    by_id = read_jsonl(capsys, raw=True)
+    assert (
+        evidence.main(
+            [
+                "--transcript",
+                str(archived),
+                "--grep",
+                "(?i)last-modified",
+                "--summary-only",
+            ]
+        )
+        == 0
+    )
+    by_path = read_jsonl(capsys, raw=True)
+    assert by_id == by_path
+    assert any(
+        event.get("kind") == "record-provenance" and event.get("record") == f"codex:{thread_id}" and event.get("role") == "main"
+        for event in by_id
+    )
+    assert any(event.get("kind") == "summary" and event.get("count") == 1 for event in by_id)
+
+    assert (
+        evidence.main(
+            [
+                "--codex-thread-id",
+                thread_id,
+                "--codex-home",
+                str(codex_home),
+                "--grep",
+                "no-such-pattern",
+                "--summary-only",
+            ]
+        )
+        == 0
+    )
+    zero_hits = read_jsonl(capsys)
+    assert any(event.get("kind") == "summary" and event.get("count") == 0 for event in zero_hits)
+
+    missing_id = "88888888-8888-4888-8888-888888888888"
+    assert evidence.main(["--codex-thread-id", missing_id, "--codex-home", str(codex_home)]) == 2
+    missing = read_jsonl(capsys)
+    assert missing == [
+        {
+            "kind": "error",
+            "text": f"対象記録を解決できない: Codex thread ID {missing_id}に一致するrolloutが"
+            f"{codex_home / 'sessions'}配下と{codex_home / 'archived_sessions'}直下に無い",
+        }
+    ]

@@ -678,3 +678,140 @@ async def test_weekly_reserve_connection_selection(tmp_path, monkeypatch, mode):
         assert session.claude_connection == "subscription"
     _record_claude_weekly(monkeypatch, percent=60, remaining_seconds=423360, now=reset + 1)
     assert configured_model.claude_quota_block() is not None
+
+
+@pytest.mark.asyncio
+async def test_stage_model_type_on_handoff_and_role_launch_preserves_period_allocation_and_quota_guard(tmp_path, monkeypatch):
+    import asyncio
+
+    from agent_toolkit._agents_server import manager, mcp_tools
+    from agent_toolkit._atk import config_resolution, config_settings
+    from agent_toolkit._testing.agents_server_support import FakeBackend, _complete, install_backend
+
+    _record_claude_weekly(monkeypatch, percent=80.0, remaining_seconds=4 * 86400)
+    credit_file = tmp_path / "credits.env"
+    credit_file.write_text("ANTHROPIC_API_KEY=credits-test\n", encoding="utf-8")
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_CLAUDE_CREDITS_ENV", "ANTHROPIC_API_KEY=credits-test\n")
+    monkeypatch.setattr(
+        claude_connection,
+        "candidates",
+        lambda role="delegate": claude_connection.Candidates(
+            (
+                claude_connection.Connection("subscription"),
+                claude_connection.Connection("credits", str(credit_file)),
+            )
+            if config_resolution.connection_order("claude", role)[0] == "subscription"
+            else (
+                claude_connection.Connection("credits", str(credit_file)),
+                claude_connection.Connection("subscription"),
+            )
+        ),
+    )
+    # 期間配分がsubscriptionを選んだ状態は、起動候補の選択があるときだけsubscriptionを先にして表す。  pyfltr: allow-comment
+    monkeypatch.setattr(
+        config_resolution,
+        "connection_order",
+        lambda engine, role: (
+            ("subscription", "credits")
+            if engine == "claude" and config_resolution._LAUNCH_CHOICE.get() is not None
+            else ("credits", "subscription")
+        ),
+    )
+    candidates = [("claude", "sonnet[1m]", "medium"), ("agy", "gemini-4-neon", "medium")]
+    monkeypatch.setattr(
+        atk_config,
+        "parse_unresolved_model_candidates",
+        lambda spec, **_kw: (
+            candidates if spec in config_settings.MODEL_TYPES else atk_config.parse_stage_model_candidates(spec)
+        ),
+    )
+    record_file = tmp_path / "handoff-record.md"
+    record_file.write_text("引き継ぎ内容", encoding="utf-8")
+    async with manager.AgentsServerManager() as owner:
+        claude_backend = FakeBackend(owner.sessions, "claude")
+        agy_backend = FakeBackend(owner.sessions, "agy")
+        install_backend(owner, "claude", claude_backend)
+        install_backend(owner, "agy", agy_backend)
+        monkeypatch.setattr(mcp_tools, "_MANAGER", owner)
+
+        # 役割文書起動へ工程名executeを明示しても、期間配分と週次枠の保護によりcreditsへ進まない。  pyfltr: allow-comment
+        role_started = await mcp_tools.start(
+            str(tmp_path),
+            subagent_md_path="exec",
+            extra_params={
+                "担当種別": "実装担当",
+                "対象WI": "20261213-202736-002.md",
+                "実装範囲": "候補解決の修正",
+                "書込担当一覧": "[]",
+                "引き継ぎ記録先": f"{record_file}（新規）",
+            },
+            model_type="execute",
+        )
+        role_session = owner.sessions[role_started["session_id"]]
+        assert role_session.engine == "agy"
+        assert role_session.explicit_role_model is True
+        assert not claude_backend.start_calls
+
+        # handoff_fromへ工程名executeを渡しても、期間配分と週次枠の保護によりcreditsへ進まない。  pyfltr: allow-comment
+        _complete(role_session, message="途中経過")
+        role_session.result_delivered = True
+        await asyncio.gather(*owner._candidate_tasks)
+        handoff_started = await mcp_tools.start(
+            handoff_from=role_session.session_id,
+            handoff_record_only=True,
+            model_type="execute",
+        )
+        successor = owner.sessions[handoff_started["session_id"]]
+        assert successor.engine == "agy"
+        assert successor.explicit_role_model is True
+        assert not claude_backend.start_calls
+
+        # モデル仕様の直接指定は期間配分を使わず、固定順のcreditsで起動する。  pyfltr: allow-comment
+        direct = await mcp_tools.start(
+            str(tmp_path),
+            mode="delegate",
+            prompt="直接指定の確認",
+            model_type="claude:sonnet[1m]/medium",
+            model_override="user_instruction",
+        )
+        assert owner.sessions[direct["session_id"]].engine == "claude"
+        assert len(claude_backend.start_calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("percent", [60.0, 100.0])
+async def test_supervisor_orchestrator_launch_skips_only_the_pace_guard(tmp_path, monkeypatch, percent, caplog):
+    from agent_toolkit._agents_server import launch_requests, mcp_tools, session_errors
+    from agent_toolkit._atk.loop import supervisor as sv
+    from agent_toolkit._atk.loop.supervisor_test import FakeOps
+    from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
+
+    monkeypatch.setattr(
+        atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "opus[1m]", "medium")]
+    )
+    # 週の43%経過で使用率60%はペースの見込みだけで止まり、100%は上限到達で止まる。  pyfltr: allow-comment
+    _record_claude_weekly(monkeypatch, percent=percent, remaining_seconds=4 * 86400)
+    supervisor = sv.Supervisor(tmp_path / "supervisor", FakeOps(tmp_path))
+    arguments = supervisor._arguments()  # noqa: SLF001  # pylint: disable=protected-access
+    (tmp_path / "supervisor" / sv.WORK_DIRECTORY).mkdir(parents=True, exist_ok=True)
+    assert launch_requests.supervisor_launch(arguments["mode"], arguments["model_type"], arguments["label"])
+    audit = supervisor._audit_arguments()  # noqa: SLF001  # pylint: disable=protected-access
+    assert not launch_requests.supervisor_launch(audit["mode"], audit.get("model_type"), audit.get("label"))
+    caplog.set_level("INFO", logger="agent-toolkit.agents-server.configured-model")
+
+    async with _manager_with_fake("claude") as (manager, claude_backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        if percent < 100:
+            started = await mcp_tools.start(**arguments)
+            assert manager.sessions[started["session_id"]].engine == "claude"
+            assert "claude_quota_pace_exempt" in caplog.text
+        else:
+            with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
+                await mcp_tools.start(**arguments)
+        assert len(claude_backend.start_calls) == (1 if percent < 100 else 0)
+        # 担当の起動と、同じ担当名・工程名でも自由本文の入口を通らない起動はペース保護のまま止まる。  pyfltr: allow-comment
+        with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
+            await manager.start("execute", "作業", str(tmp_path))
+        with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
+            await manager.start("orchestrate", "作業", str(tmp_path), label=launch_requests.SUPERVISOR_LABEL)
+        assert len(claude_backend.start_calls) == (1 if percent < 100 else 0)

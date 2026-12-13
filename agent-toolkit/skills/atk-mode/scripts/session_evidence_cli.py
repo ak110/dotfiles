@@ -98,7 +98,10 @@ def _codex_transcript(thread_id: str, codex_home: str | None) -> Path:
     root = Path(codex_home) if codex_home else _host_homes.codex_home()
     candidates = _record_paths.find_codex_records(thread_id, codex_home=root)
     if not candidates:
-        raise ValueError(f"対象記録を解決できない: Codex thread ID {thread_id}に一致するrolloutが{root / 'sessions'}配下に無い")
+        raise ValueError(
+            f"対象記録を解決できない: Codex thread ID {thread_id}に一致するrolloutが"
+            f"{root / 'sessions'}配下と{root / 'archived_sessions'}直下に無い"
+        )
     first, *others = candidates
     if others:
         joined = ", ".join(str(path) for path in candidates)
@@ -149,7 +152,7 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="THREAD_ID",
         help="Codex thread IDから親transcriptの記録ファイルを解決して抽出を開始する。"
         "保存先は`--codex-home`、空でない`CODEX_HOME`、`~/.codex`の順に解決し、"
-        "`sessions`配下で完全suffix一致するrolloutが1件でない場合はエラーイベントを出力して終了コード2を返す。",
+        "`sessions`配下と`archived_sessions`直下で完全suffix一致するrolloutが1件でない場合はエラーイベントを出力して終了コード2を返す。",
     )
     parser.add_argument(
         "--opencode-session-id",

@@ -595,7 +595,8 @@ def _wait_session(
         _outcome.report_failure(
             f"{orchestrator}のセッションがexit code {returncode}で異常終了した（ログ: {log_path}）",
             next_action=(
-                "ログとセッション記録（Claude Codeは`~/.claude/projects`配下、Codexは`~/.codex/sessions`配下）で原因を確かめ、"
+                "ログとセッション記録（Claude Codeは`~/.claude/projects`配下、"
+                "Codexは`~/.codex/sessions`配下や`~/.codex/archived_sessions`直下）で原因を確かめ、"
                 "解消してから`atk run-skill`を元の引数で再実行する"
             ),
         )

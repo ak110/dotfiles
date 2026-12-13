@@ -53,6 +53,17 @@ def quota_exclusion(engine: str, reason: str) -> bool:
     return False
 
 
+def recovers_by_record(engine: str, reason: str) -> bool:
+    """前任の失敗理由が、除外記録の期限で回復を決める利用上限かを返す。
+
+    Codexの利用上限と、`retain_until`付きで記録するagyの利用上限が当たる。
+    Claudeの429は記録を除外の根拠にしない（`excludes_recorded`）ため当たらない。  pyfltr: allow-comment
+    """
+    if engine == "codex":
+        return codex_quota_exclusion(reason)
+    return engine == "agy" and quota_exclusion(engine, reason)
+
+
 def excludes_recorded(engine: str, reason: str) -> bool:
     """記録済みの理由が、そのengineの候補を次の起動で除外する根拠になるかを返す。
 

@@ -1,0 +1,7 @@
+diff --git a/notes.py b/notes.py
+--- a/notes.py
++++ b/notes.py
+@@ -1,2 +1,2 @@
+ def render(changes: str) -> str:
+-    return f"### 変更内容\n\n{changes}\n"
++    return f"### 変更内容\n\n{changes}\n\n[ファイルの確認手順](docs/check.md)\n"

@@ -26,7 +26,7 @@ UNLIMITED = "unlimited"
 ACCOUNT_NAME_MAX_LENGTH = 64
 SPEND_CACHE_SECONDS = 60.0
 ENGINES = ("claude", "codex", "gemini")
-_spend_cache: dict[tuple[str, str, float], tuple[float, float, float]] = {}
+_spend_cache: dict[tuple[str, str, float], _SpendSample] = {}
 _spend_cache_lock = threading.Lock()
 
 
@@ -590,23 +590,37 @@ def session_charges_usd(
     return {week: math.fsum(amounts) for week, amounts in weeks.items()}
 
 
+class _SpendSample(NamedTuple):
+    measured_at: float
+    used: float
+    usd_per_second: float
+
+    def estimate(self, current: float) -> tuple[float, float]:
+        return self.used, self.usd_per_second * max(0.0, current - self.measured_at)
+
+
+def _spend_sample(used: float, current: float, week_elapsed: float, previous: _SpendSample | None) -> _SpendSample:
+    if previous is not None and current > previous.measured_at:
+        speed = max(0.0, used - previous.used) / (current - previous.measured_at)
+    else:
+        speed = used / max(1.0, week_elapsed)
+    return _SpendSample(current, used, speed)
+
+
 def _cached_weekly_spend(engine: str, codex_payg_provider: str, start: datetime.datetime) -> tuple[float, float]:
     key = (engine, codex_payg_provider, start.timestamp())
     current = monotonic()
     with _spend_cache_lock:
         cached = _spend_cache.get(key)
-        if cached is not None and current - cached[0] < SPEND_CACHE_SECONDS:
-            return cached[1], cached[2] * max(0, current - cached[0])
+        if cached is not None and current - cached.measured_at < SPEND_CACHE_SECONDS:
+            return cached.estimate(current)
     used = weekly_payg_spend_usd(engine, codex_payg_provider=codex_payg_provider, now=start)
+    sample = _spend_sample(used, current, time.time() - start.timestamp(), cached)
     with _spend_cache_lock:
         for stale in [cached_key for cached_key in _spend_cache if cached_key[0] == engine]:
             del _spend_cache[stale]
-        if cached is not None and current > cached[0]:
-            speed = max(0.0, used - cached[1]) / (current - cached[0])
-        else:
-            speed = used / max(1.0, time.time() - start.timestamp())
-        _spend_cache[key] = (current, used, speed)
-    return used, speed * max(0.0, monotonic() - current)
+        _spend_cache[key] = sample
+    return sample.estimate(monotonic())
 
 
 def _limit(budget_usd: float | None, unlimited: bool) -> float:

@@ -97,6 +97,34 @@ def test_nested_layer_import_rules(
     assert check_script_imports.main() == expected
 
 
+@pytest.mark.parametrize(
+    ("relative_path", "body", "expected"),
+    [
+        ("_atk/wi/x.py", "try:\n    import agent_toolkit._hooks.b\nexcept ImportError:\n    pass\n", 1),
+        ("_common/x.py", "try:\n    from agent_toolkit._atk import y\nexcept ModuleNotFoundError:\n    pass\n", 1),
+        ("_hooks/pretooluse/y.py", "try:\n    import agent_toolkit._testing.helpers\nexcept ImportError:\n    pass\n", 1),
+        ("atk.py", "try:\n    import agent_toolkit._hooks.b\nexcept ImportError:\n    pass\n", 1),
+        ("_hooks/pretooluse/z.py", "try:\n    import agent_toolkit._common.a\nexcept ImportError:\n    pass\n", 0),
+    ],
+)
+def test_optional_import_try_does_not_bypass_internal_layer_rules(
+    _isolate_repo_root: pathlib.Path, relative_path: str, body: str, expected: int
+) -> None:
+    scripts_root = _isolate_repo_root / "agent-toolkit/agent_toolkit"
+    for package in ("_common", "_atk", "_hooks", "_testing"):
+        package_dir = scripts_root / package
+        package_dir.mkdir(exist_ok=True)
+        (package_dir / "__init__.py").write_text("", encoding="utf-8")
+    (scripts_root / "_common/a.py").write_text("", encoding="utf-8")
+    (scripts_root / "_atk/y.py").write_text("", encoding="utf-8")
+    (scripts_root / "_hooks/b.py").write_text("", encoding="utf-8")
+    (scripts_root / "_testing/helpers.py").write_text("", encoding="utf-8")
+    target = scripts_root / relative_path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(body, encoding="utf-8")
+    assert check_script_imports.main() == expected
+
+
 def test_private_module_directly_under_agent_toolkit_is_reported(
     _isolate_repo_root: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -251,6 +251,7 @@ def test_pytest_cleanup_preserves_failure_and_reports_cause_path(
         assert record["after"][0]["pid"] == os.getpid()
 
 
+@pytest.mark.windows
 @pytest.mark.skipif(sys.platform != "win32", reason="Windowsのファイル共有違反とネイティブAPIを検証する")
 def test_windows_owned_holder_is_identified_and_released(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
     """所有子の実PIDと失敗パスを対応付け、子の終了後に削除と診断handleの解放を確認する。"""

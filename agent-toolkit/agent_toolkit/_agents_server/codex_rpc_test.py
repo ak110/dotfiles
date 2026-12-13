@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import os
 import pathlib
+import shutil
 from typing import Any, cast
 from unittest.mock import AsyncMock
 
@@ -15,7 +17,9 @@ from agent_toolkit._agents_server import codex as subject
 from agent_toolkit._agents_server import codex_rpc, mcp_tools, session_errors, state
 from agent_toolkit._agents_server import plugin_root as plugin_roots
 from agent_toolkit._common import plugin_environment
+from agent_toolkit._testing import codex_protocol_contract
 from agent_toolkit._testing.codex_backend_support import _ChunkProcess, _DisconnectedStdin, _ignore_message, _SilentProcess
+from agent_toolkit._testing.isolation import restore_host_environment
 
 # backendの内部境界を直接検証する。
 # pylint: disable=protected-access
@@ -250,3 +254,74 @@ async def test_codex_json_rpc_request_marks_sent_before_response(
         request.cancel()
         await asyncio.gather(request, return_exceptions=True)
         assert not client._pending
+
+
+async def _capture_initialize_exchange(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[dict[str, Any], list[tuple[str, dict[str, Any]]]]:
+    process = _SilentProcess()
+
+    async def _spawn(*args: Any, **kwargs: Any) -> _SilentProcess:
+        del args, kwargs  # noqa
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", _spawn)
+    captured_params: dict[str, Any] = {}
+    captured_notifications: list[tuple[str, dict[str, Any]]] = []
+    async with subject.JsonRpcProcess(_ignore_message, _ignore_message) as client:
+
+        async def request(method: str, params: dict[str, Any] | None = None, **_kwargs: Any) -> dict[str, Any]:
+            if method == "initialize" and params is not None:
+                captured_params.update(params)
+                return {"userAgent": "test-codex"}
+            raise AssertionError(f"予期しない要求: {method}")
+
+        async def notify(method: str, params: dict[str, Any] | None = None) -> None:
+            captured_notifications.append((method, dict(params or {})))
+
+        monkeypatch.setattr(client, "request", request)
+        monkeypatch.setattr(client, "notify", notify)
+        await client.start()
+    return captured_params, captured_notifications
+
+
+@pytest.mark.asyncio
+async def test_initialize_request_matches_recorded_codex_schema(monkeypatch: pytest.MonkeyPatch) -> None:
+    params, notifications = await _capture_initialize_exchange(monkeypatch)
+    assert codex_protocol_contract.validate_initialize_params(params) == []
+    assert notifications == [("initialized", {})]
+
+
+@pytest.mark.asyncio
+async def test_initialize_params_contract_rejects_invalid_and_drifted_schemas(monkeypatch: pytest.MonkeyPatch) -> None:
+    params, _ = await _capture_initialize_exchange(monkeypatch)
+
+    bad_type = copy.deepcopy(params)
+    bad_type["capabilities"]["experimentalApi"] = "yes"
+    assert codex_protocol_contract.validate_initialize_params(bad_type)
+
+    missing_client_info = {key: value for key, value in params.items() if key != "clientInfo"}
+    assert codex_protocol_contract.validate_initialize_params(missing_client_info)
+
+    missing_version = copy.deepcopy(params)
+    del missing_version["clientInfo"]["version"]
+    assert codex_protocol_contract.validate_initialize_params(missing_version)
+
+    drifted_schema = copy.deepcopy(codex_protocol_contract.INITIALIZE_PARAMS_SCHEMA)
+    drifted_schema["required"] = [*drifted_schema["required"], "protocolVersion"]
+    drifted_schema["properties"]["protocolVersion"] = {"type": "string"}
+    assert codex_protocol_contract.validate_initialize_params(params, schema=drifted_schema)
+
+
+@pytest.mark.asyncio
+async def test_initialize_request_matches_installed_codex_cli_schema(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    restore_host_environment(monkeypatch)
+    codex_bin = shutil.which("codex")
+    if codex_bin is None:
+        pytest.skip("codexコマンドが導入されていません")
+    live_schema = codex_protocol_contract.generate_live_codex_initialize_schema(codex_bin, tmp_path / "codex-schema")
+    assert live_schema.get("title") == "InitializeParams"
+    params, _ = await _capture_initialize_exchange(monkeypatch)
+    assert codex_protocol_contract.validate_initialize_params(params, schema=live_schema) == []

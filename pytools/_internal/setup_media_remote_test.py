@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import time
@@ -558,19 +559,73 @@ def test_resume_without_executable_fails_and_keeps_marker(exe_path: pathlib.Path
     assert marker.exists()
 
 
-@pytest.mark.usefixtures("startup_dir")
-def test_resume_stops_running_instance_then_starts_and_clears_marker(
-    monkeypatch: pytest.MonkeyPatch, exe_path: pathlib.Path, vbs_path: pathlib.Path
-) -> None:
-    """共通の再開は、ログオンで先に起動した実体があれば止めてから起動し、目印を消す。  pyfltr: allow-comment"""
-    marker = _mark_stopped()
-    events: list[str] = []
-    monkeypatch.setattr(setup_media_remote, "_stop_running", lambda exe: events.append(f"stop {exe == exe_path}"))
-    monkeypatch.setattr(setup_media_remote, "_start", lambda vbs, exe: events.append(f"start {vbs == vbs_path}"))
+_SCHEDULER = """
+$started = $false
+$ticks = 0
+function Get-CimInstance($class, $Filter) {
+    if ($Filter -match 'explorer') { return [pscustomobject]@{SessionId=2; Sid='me'} }
+    if ($mode -eq 'existing' -or ($started -and $ticks -gt 0 -and ($mode -eq 'delayed' -or $ticks -eq 1))) {
+        [pscustomobject]@{ProcessId=9; ExecutablePath=$exe; SessionId=2; Sid='me'; CommandLine='remote serve'}
+    }
+    [pscustomobject]@{ProcessId=1; ExecutablePath=$exe; SessionId=2; Sid='other'; CommandLine='remote serve'}
+    [pscustomobject]@{ProcessId=2; ExecutablePath=$exe; SessionId=3; Sid='me'; CommandLine='remote serve'}
+    [pscustomobject]@{ProcessId=3; ExecutablePath='other'; SessionId=2; Sid='me'; CommandLine='remote serve'}
+    [pscustomobject]@{ProcessId=4; ExecutablePath=$exe; SessionId=2; Sid='me'; CommandLine='remote status'}
+}
+function Invoke-CimMethod($InputObject) { [pscustomobject]@{Sid=$InputObject.Sid; ReturnValue=0} }
+function New-ScheduledTaskAction {}
+function New-ScheduledTaskPrincipal {}
+function New-ScheduledTaskSettingsSet {}
+function Register-ScheduledTask {}
+function Start-ScheduledTask { $script:started = $true; [Console]::WriteLine('start') }
+function Get-ScheduledTask { throw 'task disappeared' }
+function Get-ScheduledTaskInfo { throw 'task disappeared' }
+function Unregister-ScheduledTask { [Console]::WriteLine('cleanup') }
+function Start-Sleep { if (++$script:ticks -gt 4) { throw 'no matching process' } }
+"""
 
-    setup_media_remote.resume_stopped()
-    assert events == ["stop True", "start True"]
-    assert not marker.exists()
+
+@pytest.mark.parametrize("mode", ["existing", "delayed", "early_exit"])
+@pytest.mark.usefixtures("startup_dir")
+def test_resume_checks_interactive_process_not_temporary_task(
+    monkeypatch: pytest.MonkeyPatch, exe_path: pathlib.Path, vbs_path: pathlib.Path, mode: str
+) -> None:
+    shell = shutil.which("powershell" if os.name == "nt" else "pwsh")
+    if not shell:
+        pytest.skip("PowerShell未導入")
+    marker = _mark_stopped()
+    vbs_path.parent.mkdir(parents=True)
+    vbs_path.touch()
+    events: list[str] = []
+    monkeypatch.setattr(setup_media_remote, "_stop_running", lambda _: events.append("stop"))
+    monkeypatch.setattr(setup_media_remote, "_cleanup_stale_tasks", lambda _: None)
+
+    def run_script(script: str, *, timeout: float) -> subprocess.CompletedProcess[str]:
+        script = script.replace(
+            "[System.Security.Principal.WindowsIdentity]::GetCurrent()",
+            "[pscustomobject]@{User=@{Value='me'};Name='test'}",
+        )
+        source = f"$mode='{mode}'; $exe='{str(exe_path).replace("'", "''")}'\n" + _SCHEDULER + script
+        result = subprocess.run(
+            [shell, "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.b64encode(source.encode("utf-16le")).decode()],
+            capture_output=True,
+            encoding="utf-8",
+            check=False,
+            timeout=timeout,
+        )
+        events.extend(result.stdout.splitlines())
+        return result
+
+    monkeypatch.setattr(setup_media_remote, "_run_powershell", run_script)
+    if mode == "early_exit":
+        with pytest.raises(OSError, match="no matching process"):
+            setup_media_remote.resume_stopped()
+        assert marker.exists()
+    else:
+        assert setup_media_remote.resume_stopped()
+        assert not marker.exists()
+        assert not setup_media_remote.resume_stopped()
+    assert events == ([] if mode == "existing" else ["start", "cleanup"])
 
 
 @pytest.mark.usefixtures("startup_dir")
@@ -578,5 +633,5 @@ def test_resume_on_other_hosts_only_clears_marker(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(setup_media_remote.host_roles.socket, "gethostname", lambda: "euryale")
     marker = _mark_stopped()
     monkeypatch.setattr(setup_media_remote, "_start", lambda *_args: pytest.fail("起動しない"))
-    setup_media_remote.resume_stopped()
+    assert not setup_media_remote.resume_stopped()
     assert not marker.exists()

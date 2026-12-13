@@ -129,8 +129,16 @@ async def test_mcp_rpc_failure_reloads_only_a_failed_connection(tmp_path: pathli
     )
     with pytest.MonkeyPatch.context() as patches:
         patches.setattr(bridge, "_request", request)
-        await bridge._recover_mcp(front, back, {"result": {"isError": True}}, ("other-thread", "probe"))  # pylint: disable=protected-access
-        await bridge._recover_mcp(front, back, {"result": {"isError": True}}, ("thread", "probe"))  # pylint: disable=protected-access
+        await bridge._recover_mcp(
+            front,
+            back,
+            codex_bridge.DeferredMcpEvent({"result": {"isError": True}}, codex_bridge.McpTarget("other-thread", "probe")),
+        )  # pylint: disable=protected-access
+        await bridge._recover_mcp(
+            front,
+            back,
+            codex_bridge.DeferredMcpEvent({"result": {"isError": True}}, codex_bridge.McpTarget("thread", "probe")),
+        )  # pylint: disable=protected-access
     assert [call.args[2:] for call in request.await_args_list] == [
         ("mcpServerStatus/list", {"threadId": "thread", "serverName": "probe"}),
         *(
@@ -145,7 +153,7 @@ async def test_mcp_rpc_failure_reloads_only_a_failed_connection(tmp_path: pathli
 async def test_internal_rpc_forwards_and_consumes_an_inflight_tool_response(tmp_path: pathlib.Path) -> None:
     bridge = codex_bridge.RecoveryBridge("codex", {}, tmp_path)
     bridge._pending_methods[8] = "mcpServer/tool/call"  # pylint: disable=protected-access
-    bridge._pending_mcp[8] = ("thread", "probe")  # pylint: disable=protected-access
+    bridge._pending_mcp[8] = codex_bridge.McpTarget("thread", "probe")  # pylint: disable=protected-access
     front = Mock(spec=codex_transport.RpcChannel)
     front.send = AsyncMock()
     back = Mock(spec=codex_transport.RpcChannel)
@@ -159,4 +167,16 @@ async def test_internal_rpc_forwards_and_consumes_an_inflight_tool_response(tmp_
     front.send.assert_awaited_once_with(response)
     assert not bridge._pending_methods  # pylint: disable=protected-access
     assert not bridge._pending_mcp  # pylint: disable=protected-access
-    assert bridge._deferred_mcp.popleft() == (response, ("thread", "probe"))  # pylint: disable=protected-access
+    assert bridge._deferred_mcp.popleft() == codex_bridge.DeferredMcpEvent(response, codex_bridge.McpTarget("thread", "probe"))  # pylint: disable=protected-access
+
+
+def test_unknown_rpc_passes_through_and_envelope_rejects_conflicting_response(tmp_path: pathlib.Path) -> None:
+    bridge = codex_bridge.RecoveryBridge("codex", {}, tmp_path)
+    unknown = {"id": "u-1", "method": "experimental/customRpc", "params": {"extra": [1, 2]}, "customField": True}
+    assert bridge._from_client(unknown) == unknown  # pylint: disable=protected-access
+
+    envelope = codex_transport._Envelope.model_validate(unknown)  # pylint: disable=protected-access
+    assert envelope.model_dump(exclude_unset=True) == unknown
+
+    with pytest.raises(ValueError, match="resultとerrorが同時"):
+        codex_transport._Envelope.model_validate({"id": 1, "result": {}, "error": {"code": -1}})  # pylint: disable=protected-access
