@@ -259,7 +259,7 @@ SUPERVISOR_LABEL = "オーケストレーター"
 
 
 def supervisor_launch(mode: str, model_type: Any, label: str | None) -> bool:
-    """スーパーバイザーが統括を起動する要求か。自由本文の委譲で`orchestrate`を受理する唯一の条件。  pyfltr: allow-comment"""
+    """スーパーバイザーによるオーケストレーターの起動要求か。`orchestrate`を受理する条件。  pyfltr: allow-comment"""
     return (
         mode == "delegate" and isinstance(model_type, str) and model_type.strip() == "orchestrate" and label == SUPERVISOR_LABEL
     )
