@@ -227,7 +227,7 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
 
 設定のキーと対応する工程は`agent-toolkit:delegate/references/model-settings.md`にある。
 
-`model_type`は工程名か候補列で、工程名では環境変数、一時指定、端末の設定、期間配分の判断、初回候補の順に使う。
+`model_type`は工程名か候補列で、工程名では環境変数、一時指定、ユーザー設定（執筆は共通、ほかは端末別）、期間配分の判断、初回候補の順に使う。
 候補列の形式、省略時の工程、直接指定と上書きの受理条件は`start`の`model_type`の説明にある。
 
 1. 既存のCLI・API・標準コマンドで済まない部分（本スキルの「要否判定」）にだけ工程を当てる。
@@ -293,7 +293,10 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
      重要な修正の締切や他の仕事への影響から従量が有利なら、他の枠が残っていても第一候補にできる。
      残額は製品ごとに見て、共有時は代表で確認できた範囲だけを使う。
 4. `submission_schema`に従い、受け取った`claim`と`decision`をJSONで保存し、`atk config allocation commit --decision-file <ファイル>`で反映する。
-   工程別の`candidates`は適用順にする。
+   工程別の`candidates`は、その工程の既定のモデル系列から選び、適用順に並べる。
+   保存済みの初回候補と区別し、配布版の `agent_toolkit/_atk/config_settings.py` の `MODEL_DEFAULTS` で各工程の既定を、同じディレクトリの `usage_control.py` の `_family` で系列の比べ方を確かめる。
+   一時的に枠を使い切った候補は、回復後に使えるよう末尾へ回す。
+   品質やユーザーの指定を理由に除くことはできる。
    `limits`にClaudeとCodexの待機と取り置きを、`concurrency`に並行数を毎回指定する。
    Claudeの待機は`always`とする。
    `reason`にはどの観測・締切から何を優先し何を見送ったかを書く。

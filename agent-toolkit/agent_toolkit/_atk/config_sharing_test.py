@@ -492,3 +492,16 @@ def test_retired_gemini_key_stays_out_of_shared_history(hosts: _Hosts, capsys: p
     assert git.run_git(hosts.notes["a"], "rev-parse", "HEAD").stdout == before
     hosts.use("b")
     assert not config_settings.load_config().get("gemini_credits_api_key")
+
+
+def test_writing_preference_reaches_other_clone(hosts, capsys):
+    candidates = "agy:gemini-4-neon/medium,agy:gemini-4-hydrogen/medium,claude:opus[1m]/medium"
+    assert config_settings.MODEL_DEFAULTS["write_model"] == candidates
+    hosts.use("a")
+    assert _main(hosts.tmp_path, "config", "set", "write_models", candidates) == 0
+    assert "write_models" not in hosts.local("a")
+    hosts.use("b")
+    capsys.readouterr()
+    assert _main(hosts.tmp_path, "config", "get", "write_models") == 0
+    assert capsys.readouterr().out.strip() == candidates
+    assert {key for key in config_settings.SHARED_SETTING_KEYS if key.endswith("_models")} == {"write_models"}

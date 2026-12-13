@@ -48,7 +48,11 @@ def test_unset_stage_uses_initial_candidates_without_writing(tmp_path, capsys):
     shown = capsys.readouterr()
     assert shown.out == _DEFAULTS["write_model"] + "\n"
     assert not shown.err
-    assert config_module.resolve_model_candidates("write") == [("agy", "gemini-4-neon", "medium")]
+    assert config_module.resolve_model_candidates("write") == [
+        ("agy", "gemini-4-neon", "medium"),
+        ("agy", "gemini-4-hydrogen", "medium"),
+        ("claude", "opus[1m]", "medium"),
+    ]
     assert config_resolution.stage_model_candidates("write") == (_DEFAULTS["write_model"], "initial")
     assert not _config_file(tmp_path).exists()
 

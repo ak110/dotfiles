@@ -24,7 +24,8 @@ writes_worktree: false
    `limits`でClaudeは`always`、Codexは短い枠を待つなら`five-hour`か`always`を選ぶ。
    それぞれの`reserve_percent`と全体の`concurrency`を手動需要と回復に合わせる。
    使い残しの見込みと対策を`reason`に記す。
-4. 同節に従い、`atk config allocation commit --decision-file <ファイル>`で保存する。
+4. 枠が一時的に尽きただけの候補は外さず、同じ工程の候補の後ろへ回す。
+   同節に従い、`atk config allocation commit --decision-file <ファイル>`で保存する。
    応答の`limits`で両製品の`origin`が`decision`であることを確かめる。
 
 ## 守る制約

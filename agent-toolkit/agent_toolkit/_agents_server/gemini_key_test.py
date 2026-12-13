@@ -24,7 +24,7 @@ from agent_toolkit._testing.config_support import _isolate_platformdirs, _isolat
 __all__ = ["_isolate_platformdirs", "_isolate_serve_environment_fixture"]
 
 _KEY = "gemini_credits_api_key"
-_MODEL = "gemini-test"
+_MODEL = "gemini-4-neon"
 
 
 @pytest.mark.asyncio

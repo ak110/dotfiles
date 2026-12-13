@@ -6,7 +6,7 @@ import time
 import pytest
 
 from agent_toolkit._agents_server import engine_availability, launch_models, manager
-from agent_toolkit._atk import codex_connection, config_resolution, config_stage_models, payg_launch
+from agent_toolkit._atk import codex_connection, config_resolution, config_settings, config_stage_models, payg_launch
 from agent_toolkit._common import codex_models, model_catalog, unavailable_candidates, usage_settings
 from agent_toolkit._testing.agents_server_support import FakeBackend, UnavailableStartBackend, _install_backend
 
@@ -33,6 +33,7 @@ async def test_only_automatic_choice_can_downgrade(monkeypatch, tmp_path, origin
 
 @pytest.mark.asyncio
 async def test_default_and_empty_product(monkeypatch, tmp_path):
+    monkeypatch.setitem(config_settings.MODEL_DEFAULTS, "write_model", "agy:gemini-4-neon/medium")
     monkeypatch.setattr(
         config_resolution, "stage_model_candidates", lambda stage, **_kwargs: ("agy:gemini-4-neon/medium", "initial")
     )
