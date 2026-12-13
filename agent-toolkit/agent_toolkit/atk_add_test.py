@@ -228,9 +228,10 @@ class TestAddCompletionNoQueueOverview:
         if agent_environment:
             monkeypatch.setenv("AI_AGENT", "1")
 
+        message = f"---\nkind: bug\n---\n\n{_wi_bodies.AGENT_AWI_BODY}"
         with pytest.raises(SystemExit, match="0"):
             atk.main(
-                ["wi", "add", str(myrepo), "--source=agent", *_body_file_args(tmp_path, _wi_bodies.AGENT_AWI_BODY)],
+                ["wi", "add", str(myrepo), "--source=agent", *_body_file_args(tmp_path, message)],
                 home=tmp_path,
                 now=_FIXED_DT,
             )
