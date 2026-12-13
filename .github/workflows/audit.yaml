@@ -3,6 +3,7 @@ name: Audit
 # Python・Rust依存の脆弱性監査と撤去表の期限の確認を定期実行する。いずれも結果が
 # コード変更と無関係に変動する（外部脆弱性データベース・実行日）。push/PR毎のCIには載せず、
 # スケジュール実行と手動実行に限定する。
+# 網羅検査の検出力の確認（変異ごとに探索を回すため重い）も同じ定期実行に載せる。
 # Pythonの検出はSARIF形式でCode Scanningへ送り、同一脆弱性を集約・解消時にクローズする。
 # Rustの検出とツール異常はジョブの失敗とログに残す。
 on:
@@ -113,6 +114,35 @@ jobs:
 
       - name: 撤去表の期限の確認
         run: uv run --frozen python -m pytools._internal.removal_registry_report
+
+  interleaving-mutants:
+    # 網羅検査（*_interleaving_test.pyとrotation_receipt_model_test.py）へ既知の誤り（変異）を1つずつ適用し、
+    # 各検査が今も誤りを検出できるかを確かめる。変異ごとに探索を回すためpush毎のCIには載せない。
+    # 上限は手元の実測（変異11件で約42秒、2026年12月13日）に準備と負荷の余裕を見込んだ値で、
+    # 実績が溜まったらdevelop-dotfiles「テストとCIの所要基準」の算出で見直す。
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    container:
+      image: ghcr.io/ak110/pyfltr:latest
+      options: --user root --init
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      # mise等がGitHub APIを呼び出す際のレート制限（403）回避
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/prepare-python-check
+        with:
+          native: 'false'
+
+      - name: 網羅検査の変異の検出
+        # 検出できなかった変異は、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
+        run: uv run --frozen python scripts/run_interleaving_mutants.py
 
   rust-audit:
     # cargo-auditの導入はソースからのビルドでCリンカーを要し、pyfltrイメージには含まれない。

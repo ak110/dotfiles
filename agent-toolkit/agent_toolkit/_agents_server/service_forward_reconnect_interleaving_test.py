@@ -26,6 +26,7 @@ from agent_toolkit._agents_server import service_context, service_forward, servi
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import agents_generation_index, runtime_environment
+from agent_toolkit._testing import interleaving_mutants
 
 _VERSION = "1.0.0"
 _SCENARIOS: dict[str, tuple[str, ...]] = {
@@ -49,6 +50,28 @@ _SCENARIOS: dict[str, tuple[str, ...]] = {
     ),
 }
 _SCENARIOS["new-style-switch-shutdown"] = _SCENARIOS["switch-shutdown"]
+_MUTANT = interleaving_mutants.selected("AGENT_TOOLKIT_FORWARD_RECONNECT_INTERLEAVINGS_MUTANT", ("no-recovery-launch",))
+"""既知の誤りの版。内容は`.claude/skills/forward-reconnect-interleavings/SKILL.md`「検査が働く証拠」にある。
+
+pyfltr: allow-comment
+"""
+
+
+def _no_recovery_launch(real: Callable[..., Any]) -> Callable[..., Any]:
+    """再接続の後の接続失敗から`ensure_service`で復旧する経路を外した版。
+
+    2回目以降の呼び出しは接続を拒否する。  pyfltr: allow-comment
+    """
+    calls = 0
+
+    def ensure_service(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls > 1:
+            raise ConnectionRefusedError("変異: 復旧の起動を行わない")
+        return real(*args, **kwargs)
+
+    return ensure_service
 
 
 class _Deadlock(BaseException):
@@ -243,6 +266,8 @@ def _explore_one(scenario: str, prefix: list[int], tmp_path: pathlib.Path) -> _O
             service_transport, "receive", lambda peer: {"result": {"generation": world.processes[peer.process].generation}}
         )
         patch.setattr(service_forward, "report", lambda *_args, **_kwargs: None)
+        if _MUTANT == "no-recovery-launch":
+            interleaving_mutants.replace(patch, service_forward, "ensure_service", _MUTANT, _no_recovery_launch)
         deadlock = None
         code = None
         try:
