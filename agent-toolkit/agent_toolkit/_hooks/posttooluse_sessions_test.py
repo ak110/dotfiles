@@ -1,4 +1,3 @@
-# pylint: disable=protected-access
 """posttooluse_sessionsの契約テスト。"""
 
 import json
@@ -49,7 +48,7 @@ class TestAgentsServerSessionState(_TestAgentsServerSessionStateSupport):
     ) -> None:
         qualified_name = f"mcp__plugin_agent-toolkit_agents_server__{tool_name}"
         payload = {"tool_input": tool_input}
-        assert not _agents_server_observations._agents_server_missing_response_fields(  # pylint: disable=protected-access
+        assert not _agents_server_observations._agents_server_missing_response_fields(
             "local-session", payload, response, qualified_name
         )
 

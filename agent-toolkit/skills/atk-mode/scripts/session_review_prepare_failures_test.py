@@ -1,5 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-
 from __future__ import annotations
 
 import contextlib
@@ -51,7 +49,7 @@ def test_long_missing_detail_is_saved_without_replacing_its_action(
 
 def test_prepare_reuses_syntax_within_one_run_without_carryover(tmp_path, capsys, monkeypatch) -> None:
     parsed: list[str] = []
-    original = execution._parse_shell_simple_commands  # pylint: disable=protected-access
+    original = execution._parse_shell_simple_commands
 
     def counted(command, **kwargs):
         parsed.append(command)

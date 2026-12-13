@@ -71,7 +71,7 @@ class _Server:
             return
 
         release = self.log_path.with_name(f"{thread_id}.release")
-        child = subprocess.Popen(  # noqa: S603  # pylint: disable=consider-using-with  # 試験用の固定した引数だけで起動する
+        child = subprocess.Popen(  # noqa: S603  # 試験用の固定した引数だけで起動する
             [sys.executable, "-c", _MCP_SCRIPT, str(release)],
             cwd=cwd,
             stdin=subprocess.DEVNULL,

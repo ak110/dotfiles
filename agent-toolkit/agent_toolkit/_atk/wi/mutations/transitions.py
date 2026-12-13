@@ -177,7 +177,7 @@ def _record_lane_returns(names: list[str]) -> None:
     """
     if not names:
         return
-    from agent_toolkit._atk import lane_records  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk import lane_records  # noqa: PLC0415
 
     try:
         lane_records.record_returns(set(names), time.time())

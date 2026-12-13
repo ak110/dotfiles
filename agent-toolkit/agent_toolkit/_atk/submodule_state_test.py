@@ -108,6 +108,6 @@ def test_lane_detached_branch_connection_preserves_child(tmp_path: pathlib.Path)
         "common_dir": git.git_output(parent, "rev-parse", "--path-format=absolute", "--git-common-dir"),
         "commands": {},
     }
-    lane._prepare(record, tmp_path / "record.json")  # noqa: SLF001  # pylint: disable=protected-access
+    lane._prepare(record, tmp_path / "record.json")  # noqa: SLF001
     assert record["ready"] is True
     assert _child_state(parent) == before

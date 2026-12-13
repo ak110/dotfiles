@@ -574,12 +574,12 @@ def test_unit_costs_exclude_human_wait_and_count_codex_reports(tmp_path: pathlib
     unit = events_by_kind(read_jsonl(capsys), "stats-unit-costs")[0]
     assert unit["responses"] == 2 and unit["response_mean_seconds"] == 4.0
     assert unit["unmeasured"]
-    import session_evidence_extract  # pylint: disable=import-outside-toplevel
-    import session_evidence_unit_costs  # pylint: disable=import-outside-toplevel
+    import session_evidence_extract
+    import session_evidence_unit_costs
 
     payload = {"payload": {"type": "function_call", "name": "send_to_user", "arguments": "abcd"}}
-    codex = [session_evidence_extract._Record(1, "", payload)]  # pylint: disable=protected-access
-    assert session_evidence_unit_costs._report_lengths(codex) == [4]  # pylint: disable=protected-access
+    codex = [session_evidence_extract._Record(1, "", payload)]
+    assert session_evidence_unit_costs._report_lengths(codex) == [4]
 
 
 def test_unit_costs_measure_codex_response_from_request_not_intermediate_records(tmp_path: pathlib.Path, capsys) -> None:

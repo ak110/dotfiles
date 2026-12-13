@@ -17,8 +17,6 @@ from agent_toolkit._common import state_paths
 from agent_toolkit._testing.agents_server_support import FakeCodexClient, install_backend
 from agent_toolkit._testing.helpers import delivery_payload
 
-# pylint: disable=protected-access
-
 pytestmark = pytest.mark.usefixtures("codex_stable_plugin_roots", "agents_server_isolation")
 
 _SESSION = "thread-saved"

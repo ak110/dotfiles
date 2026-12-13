@@ -1,5 +1,3 @@
-# pylint: disable=protected-access
-
 import contextlib
 import pathlib
 import struct
@@ -581,10 +579,10 @@ class TestParallelTargets:
             def map(self, worker: typing.Callable[[pathlib.Path], object], items: list[pathlib.Path]) -> list[object]:
                 results: dict[int, object] = {}
                 for index, item in enumerate(items):
-                    if not self.slots.acquire(blocking=False):  # pylint: disable=consider-using-with
+                    if not self.slots.acquire(blocking=False):
                         # 空きが無い時点を試験へ知らせてから、先行の処理の終了を待つ。  # pyfltr: allow-comment
                         saturated.set()
-                        assert self.slots.acquire(timeout=timeout)  # pylint: disable=consider-using-with
+                        assert self.slots.acquire(timeout=timeout)
 
                     def run(index: int = index, item: pathlib.Path = item) -> None:
                         try:

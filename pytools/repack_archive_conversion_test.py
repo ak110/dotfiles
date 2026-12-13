@@ -1,5 +1,3 @@
-# pylint: disable=protected-access
-
 import logging
 import pathlib
 import shutil
@@ -351,4 +349,4 @@ class TestPreparationFailureRestoresOriginal:
         assert exit_code == 1
         assert _snapshot(target) == original
         assert not (tmp_path / "bk" / target.name).exists()
-        assert not list(tmp_path.glob(f"{repack_archive._WORKDIR_PREFIX}*"))  # pylint: disable=protected-access
+        assert not list(tmp_path.glob(f"{repack_archive._WORKDIR_PREFIX}*"))

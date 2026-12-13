@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 import asyncio
 import contextlib
 import json
@@ -317,7 +316,7 @@ async def _start_blocked_codex_resume(
     session_id: str,
 ) -> None:
     """turn開始を確認した後、別の継続要求の短い期限切れを起こす。"""
-    manager._start_resume(manager.expired_sessions[session_id], "準備指示", None)  # pylint: disable=protected-access
+    manager._start_resume(manager.expired_sessions[session_id], "準備指示", None)
     await asyncio.wait_for(client.turn_start_received.wait(), timeout=1)
     with pytest.raises(TimeoutError, match=f"send_message timed out: {session_id}"):
         await manager.send_message(session_id, "再開指示", timeout=0.01)

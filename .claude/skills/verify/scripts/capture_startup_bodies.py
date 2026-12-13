@@ -265,8 +265,8 @@ class _CaptureBackend(FakeBackend):
 
     def _system_prompt(self, cwd: str, launch_kind: state.LaunchKind) -> str:
         if self.engine == "codex":
-            return codex._developer_instructions(launch_kind)  # pylint: disable=protected-access
-        options = claude._build_options(cwd, "test", "medium", launch_kind=launch_kind)  # pylint: disable=protected-access
+            return codex._developer_instructions(launch_kind)
+        options = claude._build_options(cwd, "test", "medium", launch_kind=launch_kind)
         try:
             return str(options.system_prompt)
         finally:

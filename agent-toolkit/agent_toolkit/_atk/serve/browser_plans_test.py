@@ -14,7 +14,7 @@ import pytest
 from agent_toolkit._atk.serve import plans as serve_plans
 from agent_toolkit._atk.serve import sessions as serve_sessions
 from agent_toolkit._testing import plan_fixture
-from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
     _valid_diagram_markdown,
@@ -23,7 +23,7 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
 from agent_toolkit._testing.serve_browser_mermaid_support import route_mermaid
 
 # pytestがテストの引数名で参照するfixtureを、このモジュールへ登録する。
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _BrowserOperations,
     _CountedRoute,

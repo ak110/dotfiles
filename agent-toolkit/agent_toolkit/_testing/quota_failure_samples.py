@@ -100,7 +100,7 @@ def waiting_error(
     limit_policies.use(monkeypatch, "claude", wait="always")
     limit = UsageLimitState("rejected", "seven_day", resets_at)
     details = dict(error[quota_failure.CONNECTION_DETAILS_KEY])
-    details["subscription"] = resume_waits._connection_detail(  # pylint: disable=protected-access
+    details["subscription"] = resume_waits._connection_detail(
         "usage_limit", limit, {"message": WEEKLY_LIMIT_MESSAGE, "apiErrorStatus": 429}
     )
     assert details["subscription"]["waits"] is True

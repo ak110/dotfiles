@@ -8,7 +8,6 @@ import asyncio
 from types import SimpleNamespace
 
 # SDK受信とManagerの公開観測の間を決定的に同期する。
-# pylint: disable=protected-access
 import pytest
 from claude_agent_sdk import SystemMessage as SdkSystemMessage
 

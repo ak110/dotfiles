@@ -1,5 +1,4 @@
 # 依頼元の切断は、管理サービスの受付が設定するCALLER_GONEの事象で模す。  pyfltr: allow-comment
-# pylint: disable=protected-access
 from __future__ import annotations
 
 import asyncio

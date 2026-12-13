@@ -223,7 +223,7 @@ def _outside_writes(args: argparse.Namespace) -> list[dict[str, Any]] | None:
     """評価対象の記録を走査した結果。記録を渡されず走査していなければNone。  pyfltr: allow-comment"""
     if not args.subject_record:
         return None
-    from agent_toolkit._common import subject_write_guard  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import subject_write_guard  # noqa: PLC0415
 
     return subject_write_guard.scan_files(args.subject_record, [args.workspace])
 
@@ -237,7 +237,7 @@ def _grade(args: argparse.Namespace, trial: dict[str, Any]) -> tuple[dict[str, A
         errors, behavior = _execution(data, trial, args.condition), []
     outside = _outside_writes(args)
     if outside:
-        from agent_toolkit._common import subject_write_guard  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._common import subject_write_guard  # noqa: PLC0415
 
         errors = [*errors, subject_write_guard.describe(outside)]
     result: dict[str, Any] = {
@@ -315,7 +315,7 @@ def _grade(args: argparse.Namespace, trial: dict[str, Any]) -> tuple[dict[str, A
 def _subject_command(args: argparse.Namespace, message: str) -> list[str]:
     workspace = args.workspace.resolve()
     if args.engine == "claude":
-        from agent_toolkit._common import subject_write_guard  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._common import subject_write_guard  # noqa: PLC0415
 
         return [
             "claude",
@@ -391,15 +391,15 @@ def _first_appended_line(path: pathlib.Path) -> int:
 
 
 def _run_subject(args: argparse.Namespace) -> int:
-    from agent_toolkit._agents_server import direct_launch_quota  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._common import (  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import direct_launch_quota  # noqa: PLC0415
+    from agent_toolkit._common import (  # noqa: PLC0415
         delegated_session,
         mcp_environment,
         process_tree,
         session_review,
-        subject_write_guard,  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        subject_write_guard,  # noqa: PLC0415
     )
-    from agent_toolkit._common.inherited_venv import strip_inherited_venv  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common.inherited_venv import strip_inherited_venv  # noqa: PLC0415
 
     workspace = args.workspace.resolve()
     if not workspace.is_dir():

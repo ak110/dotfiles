@@ -85,16 +85,16 @@ if __name__ == "__main__":
 
     restore_stderr()
 
-import update_dotfiles_git  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_process  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_stages  # noqa: E402  # pylint: disable=wrong-import-position
-import update_stopped_services  # noqa: E402  # pylint: disable=wrong-import-position
-from agent_toolkit._common import dotfiles_mode, native_launch, process_tree  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_process import run_git_pull  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_runtime import child_env  # noqa: E402  # pylint: disable=wrong-import-position
+import update_dotfiles_git  # noqa: E402
+import update_dotfiles_process  # noqa: E402
+import update_dotfiles_runtime  # noqa: E402
+import update_dotfiles_stages  # noqa: E402
+import update_stopped_services  # noqa: E402
+from agent_toolkit._common import dotfiles_mode, native_launch, process_tree  # noqa: E402
+from update_dotfiles_process import run_git_pull  # noqa: E402
+from update_dotfiles_runtime import child_env  # noqa: E402
 
-from pytools._internal import sync_report, update_log  # noqa: E402  # pylint: disable=wrong-import-position
+from pytools._internal import sync_report, update_log  # noqa: E402
 
 _LOCAL_SKILL_REFERENCE = re.compile(r"(?<![\w-])(?<!plugin:)(agent-toolkit|agent-basics):([A-Za-z0-9_-]+)")
 
@@ -440,7 +440,7 @@ def _post_update(argv: list[str]) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-sudo", action="store_true")
     args = parser.parse_args(argv)
-    from agent_toolkit._atk.managed_temp.elevation import sweep_interactively  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.managed_temp.elevation import sweep_interactively  # noqa: PLC0415
 
     # pyfltr: allow-comment 旧親は実行IDを渡さず、子の標準エラーを自分の永続ログに記録する。
     run_id = os.environ.get("UPDATE_DOTFILES_RUN_ID")

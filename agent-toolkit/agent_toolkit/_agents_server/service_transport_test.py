@@ -1,5 +1,4 @@
 # 生存判定の呼び出し元を網羅するため、各呼び出し元の内部状態を直接組み立てる。
-# pylint: disable=protected-access
 
 import ast
 import asyncio

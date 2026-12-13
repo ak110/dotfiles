@@ -512,7 +512,7 @@ def test_process_loop_status_follows_the_limit_policy_for_the_guard(
     _exhausted_weekly_for_account(monkeypatch)
     _retired_values(row=retired, saved=retired)
     limit_policies.use(monkeypatch, "claude", reserve_percent=reserve)
-    shown = process_loop_status._usage(2_000_000_010)["Claude"]  # pylint: disable=protected-access
+    shown = process_loop_status._usage(2_000_000_010)["Claude"]
     assert (isinstance(shown, str) and "週次枠の保護" in shown) is stopped
     if not stopped:
         assert shown is False
@@ -521,9 +521,9 @@ def test_process_loop_status_follows_the_limit_policy_for_the_guard(
 def test_process_loop_status_uses_the_limit_policy_reserve(monkeypatch: pytest.MonkeyPatch) -> None:
     _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=_HALF_MARGIN_REMAINING)
     usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max", "account_key": "key-a"})
-    assert process_loop_status._usage(2_000_000_010)["Claude"] is False  # pylint: disable=protected-access
+    assert process_loop_status._usage(2_000_000_010)["Claude"] is False
     limit_policies.use(monkeypatch, "claude", reserve_percent=20)
-    shown = process_loop_status._usage(2_000_000_010)["Claude"]  # pylint: disable=protected-access
+    shown = process_loop_status._usage(2_000_000_010)["Claude"]
     assert isinstance(shown, str) and "閾値 90%" in shown
 
 
@@ -792,10 +792,10 @@ async def test_supervisor_orchestrator_launch_skips_only_the_pace_guard(tmp_path
     # 週の43%経過で使用率60%はペースの見込みだけで止まり、100%は上限到達で止まる。  pyfltr: allow-comment
     _record_claude_weekly(monkeypatch, percent=percent, remaining_seconds=4 * 86400)
     supervisor = sv.Supervisor(tmp_path / "supervisor", FakeOps(tmp_path))
-    arguments = supervisor._arguments()  # noqa: SLF001  # pylint: disable=protected-access
+    arguments = supervisor._arguments()  # noqa: SLF001
     (tmp_path / "supervisor" / sv.WORK_DIRECTORY).mkdir(parents=True, exist_ok=True)
     assert launch_requests.supervisor_launch(arguments["mode"], arguments["model_type"], arguments["label"])
-    audit = supervisor._audit_arguments()  # noqa: SLF001  # pylint: disable=protected-access
+    audit = supervisor._audit_arguments()  # noqa: SLF001
     assert not launch_requests.supervisor_launch(audit["mode"], audit.get("model_type"), audit.get("label"))
     caplog.set_level("INFO", logger="agent-toolkit.agents-server.configured-model")
 

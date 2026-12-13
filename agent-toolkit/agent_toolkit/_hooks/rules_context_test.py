@@ -1,5 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-# pylint: disable=protected-access
 """rules_contextの契約テスト。"""
 
 from __future__ import annotations
@@ -297,8 +295,8 @@ def test_session_start_guides_main_to_entry_with_one_line(
 def test_delegated_compaction_points_to_its_own_work_contract(
     agent_id: str | None, host: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from agent_toolkit._agents_server import subagent_contract  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._hooks import work_contract  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import subagent_contract
+    from agent_toolkit._hooks import work_contract
 
     monkeypatch.setenv("AGENT_TOOLKIT_DELEGATED_SESSION", "1")
     session_id = f"own-contract-{host}-{agent_id}"

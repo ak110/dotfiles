@@ -217,8 +217,8 @@ def test_parse_frontmatter_keeps_bool_like_values_as_strings() -> None:
 def test_simple_frontmatter_lines_match_yaml_result(source: str) -> None:
     text = f"---\n{source}---\n本文"
     try:
-        literal = yaml.load(source, Loader=common_frontmatter._LiteralScalarLoader)  # pylint: disable=protected-access
-        typed = yaml.load(source, Loader=common_frontmatter._SafeLoaderBase)  # pylint: disable=protected-access
+        literal = yaml.load(source, Loader=common_frontmatter._LiteralScalarLoader)
+        typed = yaml.load(source, Loader=common_frontmatter._SafeLoaderBase)
     except yaml.YAMLError:
         literal = typed = None
     expected = None

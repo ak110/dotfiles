@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# pylint: disable=protected-access
 import asyncio
 import pathlib
 import weakref
@@ -64,12 +63,12 @@ class ServiceSessionMove:
         @abstractmethod
         def _current(self) -> dict: ...
         @abstractmethod
-        def _conversation(self, identifier: str) -> tuple[str, Conversation] | None: ...  # pylint: disable=unused-argument
-        def _ended_turn(self, session: Any) -> bool: ...  # pylint: disable=unused-argument
-        def _schedule_move(self, identifier: str) -> None: ...  # pylint: disable=unused-argument
+        def _conversation(self, identifier: str) -> tuple[str, Conversation] | None: ...
+        def _ended_turn(self, session: Any) -> bool: ...
+        def _schedule_move(self, identifier: str) -> None: ...
         @abstractmethod
-        def _client(self, backend: Any, identifier: str) -> Any: ...  # pylint: disable=unused-argument
-        async def _finish_adoption(self, identifier: str) -> None: ...  # pylint: disable=unused-argument
+        def _client(self, backend: Any, identifier: str) -> Any: ...
+        async def _finish_adoption(self, identifier: str) -> None: ...
 
     async def move(self, identifier: str) -> dict:
         self._schedule_move(identifier)

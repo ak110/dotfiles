@@ -1,5 +1,3 @@
-# pylint: disable=protected-access
-
 import re
 
 from agent_toolkit._atk.serve import assets

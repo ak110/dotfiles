@@ -537,7 +537,7 @@ async def test_api_switched_delegate_auto_resume_returns_to_subscription_after_r
         return FakeClaudeClient([[SystemMessage("auto-session"), AssistantMessage("子の結果を確認した"), ResultMessage(final)]])
 
     async with server_manager.AgentsServerManager() as manager:
-        condition = manager._condition  # pylint: disable=protected-access  # noqa: SLF001
+        condition = manager._condition  # noqa: SLF001
         async with claude.ClaudeServerManager(
             manager.sessions, condition, client_factory=factory, publish_registry=True
         ) as backend:

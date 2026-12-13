@@ -176,7 +176,7 @@ def _resolve_wi_target_repo(args: argparse.Namespace, parser: argparse.ArgumentP
 def _normalize_repeatable_wi_filters(args: argparse.Namespace) -> None:
     if args.command != "wi" or args.wi_subcommand not in {"list", "show", *_BULK_TRANSITION_SUBCOMMANDS}:
         return
-    args._status_explicit = args.status is not None  # pylint: disable=protected-access
+    args._status_explicit = args.status is not None
     args.type = args.type or ["all"]
     args.status = args.status or ["active"]
     args.answered = args.answered or ["all"]

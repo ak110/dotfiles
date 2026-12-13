@@ -242,7 +242,7 @@ class _FakeProcess:
 
 def _identify(argv: list[str], executable: pathlib.Path, terminal: str | None = None) -> agents_exit_session.Target | None:
     process = typing.cast(psutil.Process, _FakeProcess(123, argv, executable, terminal))
-    return agents_exit_session._target(process)  # pylint: disable=protected-access  # noqa: SLF001
+    return agents_exit_session._target(process)  # noqa: SLF001
 
 
 def test_versioned_executable_with_claude_argv_is_identified(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -306,7 +306,7 @@ def test_sweep_function_hook_files_includes_recheck(
     directory = tmp_path / "agent-toolkit-function-hooks"
     directory.mkdir()
     now = 10_000_000.0
-    expired = now - agents_exit_session._STATE_MAX_AGE_SECONDS - 1  # pylint: disable=protected-access  # noqa: SLF001
+    expired = now - agents_exit_session._STATE_MAX_AGE_SECONDS - 1  # noqa: SLF001
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr(agents_exit_session.time, "time", lambda: now)
     for prefix in ("marker", "request", "rate-limit"):

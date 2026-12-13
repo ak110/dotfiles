@@ -29,7 +29,7 @@ def _settle(*paths: pathlib.Path) -> None:
 
 def _count_parses(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     parsed: list[str] = []
-    derive = registry_index._derive_record  # pylint: disable=protected-access
+    derive = registry_index._derive_record
 
     def counting(session_id: str, path: pathlib.Path) -> registry_index.Entry | None:
         parsed.append(session_id)

@@ -37,7 +37,6 @@ agents_serverのMCPサーバーだけは子プロセスとして起動して終�
 """
 
 # stdlib bootstrapを保ち、依存環境内の実装とWindows専用APIは該当分岐だけで読み込む。
-# pylint: disable=import-outside-toplevel
 
 import argparse
 import contextlib
@@ -58,9 +57,9 @@ lazy import ctypes.wintypes
 lazy import datetime
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-lazy from agent_toolkit._agents_server import logging_config  # noqa: E402  # pylint: disable=wrong-import-position,import-error
-lazy from agent_toolkit._common import (  # noqa: E402  # pylint: disable=wrong-import-position,import-error
-    diagnostic_redaction,  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+lazy from agent_toolkit._agents_server import logging_config  # noqa: E402
+lazy from agent_toolkit._common import (  # noqa: E402
+    diagnostic_redaction,  # noqa: E402
     dotfiles_mode,
     environment_usage,
     forked_hook,
@@ -498,7 +497,7 @@ def _server_lifetime(
         try:
             if job is not None:
                 owned_process: Any = process
-                owned_process._bootstrap_job = job  # pylint: disable=protected-access  # 所有Jobを停止処理へ引き継ぐ。
+                owned_process._bootstrap_job = job
             if os.name != "nt":
                 restore = cleanup if signal_scope is None else signal_scope
                 for name in _FORWARDED_SIGNALS:

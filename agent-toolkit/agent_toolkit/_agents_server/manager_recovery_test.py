@@ -15,7 +15,6 @@ from typing import Any
 import pytest
 
 # MCPの起動・終了境界と共有状態を通す結合試験。
-# pylint: disable=protected-access
 from agent_toolkit._agents_server import (
     agents_wait,
     launch_requests,

@@ -3,8 +3,6 @@
 検査の対応・前提・性質は`.claude/skills/service-update-interleavings/SKILL.md`にある。  pyfltr: allow-comment
 """
 
-# pylint: disable=protected-access
-
 from __future__ import annotations
 
 import asyncio

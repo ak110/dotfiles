@@ -75,7 +75,7 @@ def test_install_skips_plugin_cache_and_temporary_atk(monkeypatch, tmp_path):
     (cache / "atk").chmod(0o755)
     monkeypatch.setenv("PATH", str(cache))
     with pytest.raises(ValueError, match="PATH"):
-        weekly_command._stable_atk(None)  # noqa: SLF001  # pylint: disable=protected-access
+        weekly_command._stable_atk(None)  # noqa: SLF001
 
 
 def test_windows_registration_uses_periodic_trigger_and_catch_up(atk_command):
@@ -97,13 +97,13 @@ async def test_serve_loop_launches_weekly_run_until_stop(monkeypatch):
             return True
 
     monkeypatch.setattr(weekly_command, "ServeLauncher", Launcher)
-    await asyncio.wait_for(serve_cli._weekly_loop(stop), timeout=5)  # noqa: SLF001  # pylint: disable=protected-access
+    await asyncio.wait_for(serve_cli._weekly_loop(stop), timeout=5)  # noqa: SLF001
     assert calls == [True]
 
 
 @_linux
 def test_serve_submits_via_an_independent_user_service(monkeypatch, tmp_path):
-    from agent_toolkit._common import session_review  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import session_review  # noqa: PLC0415
 
     calls = []
     monkeypatch.setattr(session_review, "directory", lambda: tmp_path)
@@ -136,7 +136,7 @@ def test_serve_submits_via_an_independent_user_service(monkeypatch, tmp_path):
 @_linux
 @pytest.mark.asyncio
 async def test_serve_loop_retries_on_next_check_after_launch_failure(monkeypatch, tmp_path):
-    from agent_toolkit._common import session_review  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import session_review  # noqa: PLC0415
 
     stop = asyncio.Event()
     calls = []
@@ -151,7 +151,7 @@ async def test_serve_loop_retries_on_next_check_after_launch_failure(monkeypatch
     monkeypatch.setattr(session_review, "directory", lambda: tmp_path)
     monkeypatch.setattr(weekly_command, "SERVE_CHECK_SECONDS", 0)
     monkeypatch.setattr(weekly_command, "run_with_timeout", submit)
-    await asyncio.wait_for(serve_cli._weekly_loop(stop), timeout=5)  # noqa: SLF001  # pylint: disable=protected-access
+    await asyncio.wait_for(serve_cli._weekly_loop(stop), timeout=5)  # noqa: SLF001
     assert len(calls) == 2
     assert calls[0] == calls[1]
     assert not (tmp_path / "weekly" / "serve-run.log").exists()

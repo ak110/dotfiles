@@ -1,4 +1,3 @@
-# pylint: disable=protected-access
 """posttooluse_codex_delegateの契約テスト。"""
 
 import json
@@ -206,7 +205,7 @@ def test_windows_atk_wait_clears_pending_observation(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, tool_name: str, command: str
 ) -> None:
     """Windows向け起動形の回収後はStopの未観測警告を解消する。"""
-    from agent_toolkit._hooks import agents_server_session_advisor  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._hooks import agents_server_session_advisor  # noqa: PLC0415
 
     sid, child = "windows-wait-parent", "windows-wait-child"
     path = _state_path(sid)

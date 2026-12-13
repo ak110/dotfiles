@@ -2,11 +2,11 @@ import os
 
 
 def queue_pressure(now: float) -> tuple[int, int, float] | None:
-    from itertools import islice  # pylint: disable=import-outside-toplevel
+    from itertools import islice
 
     try:
-        from pyfltr import file_lock  # pylint: disable=import-outside-toplevel
-        from pyfltr.command import execution_slot  # pylint: disable=import-outside-toplevel
+        from pyfltr import file_lock
+        from pyfltr.command import execution_slot
 
         root = execution_slot.default_lock_dir()
         pending = list(islice(root.glob("execution.wait-*"), 257))
@@ -35,7 +35,7 @@ def load_pressure() -> tuple[float, int] | None:
 
 def occupied_slots() -> int | None:
     try:
-        from pyfltr.command import execution_slot  # pylint: disable=import-outside-toplevel
+        from pyfltr.command import execution_slot
 
         return sum(owner.is_alive() for owner in execution_slot.read_owners())
     except AttributeError, ImportError, OSError, ValueError:

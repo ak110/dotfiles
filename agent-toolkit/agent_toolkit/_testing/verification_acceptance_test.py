@@ -41,7 +41,7 @@ async def test_ready_is_published_after_complete_json(tmp_path, monkeypatch):
     unrelated = watchdog.observers.Observer()
     unrelated.start()
     try:
-        await verification_acceptance_support._serve(tmp_path, failure=False)  # pylint: disable=protected-access  # ready公開直前の内部境界を観測する。
+        await verification_acceptance_support._serve(tmp_path, failure=False)
         assert unrelated.is_alive()
     finally:
         unrelated.stop()

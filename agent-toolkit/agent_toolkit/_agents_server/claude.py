@@ -7,7 +7,6 @@ MCP層はキューへ入力を渡し、クライアントへ直接アクセス�
 from __future__ import annotations
 
 # Codexだけを使う場合はClaude Agent SDKを読み込まない。
-# pylint: disable=import-outside-toplevel
 import asyncio
 import functools
 import logging

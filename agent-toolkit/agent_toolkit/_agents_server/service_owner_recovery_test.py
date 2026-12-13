@@ -1,5 +1,3 @@
-# pylint: disable=protected-access
-
 import pathlib
 from unittest.mock import AsyncMock
 

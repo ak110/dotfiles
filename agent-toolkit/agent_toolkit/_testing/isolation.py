@@ -380,7 +380,7 @@ def _is_standard_library(filename: str) -> bool:
 
 
 def _called_from_psutil() -> bool:
-    frame = sys._getframe(2)  # pylint: disable=protected-access
+    frame = sys._getframe(2)
     while frame is not None and _is_standard_library(frame.f_code.co_filename):
         frame = frame.f_back
     return frame is not None and frame.f_code.co_filename.startswith(_PSUTIL_DIRECTORY)
@@ -434,12 +434,12 @@ def forbid_real_host(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyP
 
     def process_iter(*args: object, **kwargs: object) -> object:
         # psutil自身の`Process.children()`などが内部で使う走査は、自分の子孫を求めるため通す。  # pyfltr: allow-comment
-        if sys._getframe(1).f_code.co_filename.startswith(_PSUTIL_DIRECTORY):  # pylint: disable=protected-access
+        if sys._getframe(1).f_code.co_filename.startswith(_PSUTIL_DIRECTORY):
             return unrestricted_process_iter(*args, **kwargs)  # type: ignore[arg-type]
         raise refuse("実OSのプロセス走査", "psutil.process_iter")
 
     def pids() -> list[int]:
-        if sys._getframe(1).f_code.co_filename.startswith(_PSUTIL_DIRECTORY):  # pylint: disable=protected-access
+        if sys._getframe(1).f_code.co_filename.startswith(_PSUTIL_DIRECTORY):
             return unrestricted_pids()
         raise refuse("実OSのプロセス走査", "psutil.pids")
 

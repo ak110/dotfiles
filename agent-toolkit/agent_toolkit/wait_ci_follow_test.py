@@ -27,7 +27,7 @@ class TestUnifiedCompletionLoop:
 
     def _run_completion(self, fetch, follow_mode: bool, now_fn):
         """共通の待機条件でsnapshotの取得と時刻だけを差し替える。"""
-        return wait_ci._wait_for_completion(  # pylint: disable=protected-access  # noqa: SLF001
+        return wait_ci._wait_for_completion(  # noqa: SLF001
             start=0.0,
             timeout=10.0,
             poll_interval=1.0,

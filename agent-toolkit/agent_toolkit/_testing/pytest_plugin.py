@@ -140,7 +140,7 @@ def _report_awaited_tasks_on_timeout() -> None:
     original: Callable[[int, FrameType | None], Any] = handler
 
     def reporting(signum: int, frame: FrameType | None) -> Any:
-        loop = asyncio._get_running_loop()  # pylint: disable=protected-access
+        loop = asyncio._get_running_loop()
         if loop is not None:
             for task in asyncio.all_tasks(loop):
                 sys.stderr.write(asyncio.format_call_graph(task))
@@ -150,7 +150,7 @@ def _report_awaited_tasks_on_timeout() -> None:
 
 
 def _tracker_state() -> tuple[int | None, float | None, bool]:
-    pid = getattr(resource_tracker._resource_tracker, "_pid", None)  # pylint: disable=protected-access
+    pid = getattr(resource_tracker._resource_tracker, "_pid", None)
     if pid is None:
         return None, None, False
     try:
@@ -360,12 +360,12 @@ def _launch_follows_patched_subprocess_run(monkeypatch: pytest.MonkeyPatch) -> N
             if subprocess.run is original_run:
                 return launch(command, **kwargs)
 
-            return subprocess.run(command, **kwargs)  # noqa: PLW1510  # pylint: disable=subprocess-run-check
+            return subprocess.run(command, **kwargs)  # noqa: PLW1510
 
         return launch_or_patched_run
 
     for module in (_git_command, _orchestrator):
-        monkeypatch.setattr(module, "_launch", follow(module._launch))  # pylint: disable=protected-access
+        monkeypatch.setattr(module, "_launch", follow(module._launch))
 
 
 @pytest.fixture(autouse=True)
@@ -581,7 +581,7 @@ def pytest_configure(config: pytest.Config) -> None:
         # pytestの終了で書込側のpipeが閉じると自ら終了する。先に停止すると、終了時の資源解放が
         # trackerの死亡を検出して再起動し、未解放の資源を報告する警告（`process died unexpectedly, relaunching`）を出力する。
         # 起動PIDは公開APIを持たないため、標準ライブラリの内部属性から読む。
-        tracker = getattr(resource_tracker._resource_tracker, "_pid", None)  # pylint: disable=protected-access
+        tracker = getattr(resource_tracker._resource_tracker, "_pid", None)
         children = [
             child
             for child in process_tree.collect_descendants(os.getpid())
@@ -821,7 +821,7 @@ def _resolvable_whole_contract(
     """
     if not request.path.is_relative_to(_PACKAGE_ROOT):
         return
-    original = launch_requests._conversation_temp  # pylint: disable=protected-access
+    original = launch_requests._conversation_temp
     created: list[pathlib.Path] = []
 
     def conversation_temp(session_id: str) -> pathlib.Path | None:
@@ -846,7 +846,7 @@ def _real_end_turn_wait(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
 
 @pytest.fixture(autouse=True)
 def _roomy_disk_for_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sweep, "_disk_usage", lambda _path: shutil._ntuple_diskusage(1000, 0, 1000))  # pylint: disable=protected-access
+    monkeypatch.setattr(sweep, "_disk_usage", lambda _path: shutil._ntuple_diskusage(1000, 0, 1000))
 
 
 @pytest.fixture(autouse=True)
@@ -988,7 +988,6 @@ def _make_clean_repo() -> Callable[[pathlib.Path], pathlib.Path]:
 
 
 # fixture定義を起動時の名前空間へ登録するため、実装名を参照する。
-# pylint: disable=protected-access
 session_environment = agents_server_fixtures.session_environment
 diagnostic_log = agents_server_fixtures._diagnostic_log
 codex_stable_plugin_roots = agents_server_fixtures._isolate_stable_plugin_roots

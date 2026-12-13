@@ -1,5 +1,4 @@
 # 世代間の受付と静止の内部状態を直接組み立てて検証する。
-# pylint: disable=protected-access
 
 import asyncio
 import contextlib
@@ -531,9 +530,7 @@ async def _launch_generation_process(
     if startup_deadline is not None and asyncio.get_running_loop().time() >= startup_deadline:
         raise TimeoutError(f"{ready.name}: 子を起動する前に準備期限を超えた")
     # 終了したプロセスのhandleを保持すると生存と判定する環境があるため、呼出元が終了を見届けた後で手放す。
-    process = subprocess.Popen(  # pylint: disable=consider-using-with
-        [sys.executable, str(script), *arguments], cwd=cwd, stdin=stdin
-    )
+    process = subprocess.Popen([sys.executable, str(script), *arguments], cwd=cwd, stdin=stdin)
     processes.append(process)
     if startup_deadline is None:
         startup_deadline = asyncio.get_running_loop().time() + _GENERATION_READY_TIMEOUT

@@ -118,7 +118,7 @@ def test_warning_formatters_reject_missing_or_empty_fix(fix: str) -> None:
     with pytest.raises(ValueError):
         format_notice("警告本文", tag="warn", removable_cause=False)
     with pytest.raises(TypeError):
-        format_warning(  # type: ignore[call-arg]  # pylint: disable=missing-kwoa
+        format_warning(  # type: ignore[call-arg]
             "警告本文", cause="missing", session_id="session-1", removable_cause=False
         )
 

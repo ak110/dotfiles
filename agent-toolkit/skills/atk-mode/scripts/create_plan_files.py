@@ -10,17 +10,17 @@ import re
 import secrets
 import tempfile
 
-from agent_toolkit._common import (  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+from agent_toolkit._common import (  # noqa: E402
     file_lock as _file_lock,
 )
 from agent_toolkit._common import host_homes as _host_homes
 from agent_toolkit._common import next_action as _next_action
 from agent_toolkit._plan import bundle_kinds as _bundle_kinds
-from agent_toolkit._plan import (  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+from agent_toolkit._plan import (  # noqa: E402
     locations as _plan_file,
 )
 from agent_toolkit._plan import owner_records as _owner_records
-from agent_toolkit._plan import (  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+from agent_toolkit._plan import (  # noqa: E402
     structure as _plan_format,
 )
 from agent_toolkit._plan.structure.parsing import is_wi_list_plan
@@ -162,7 +162,7 @@ def _check_structure(
     private_notes: pathlib.Path | str | None,
     home: pathlib.Path | str | None,
 ) -> None:
-    import check_plan_file  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    import check_plan_file  # noqa: PLC0415
 
     if not is_wi_list_plan(main_path.read_text(encoding="utf-8")):
         raise PlanCreationError(

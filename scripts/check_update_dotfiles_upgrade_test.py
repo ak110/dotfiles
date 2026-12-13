@@ -32,7 +32,7 @@ from pytools._internal import (
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
 _SCRIPT = pathlib.Path(__file__).with_name("check_update_dotfiles_upgrade.py")
-_LEGACY_AGY_NOTICE = diagnostics._LEGACY_ANTIGRAVITY_UPDATE_WARNING  # pylint: disable=protected-access
+_LEGACY_AGY_NOTICE = diagnostics._LEGACY_ANTIGRAVITY_UPDATE_WARNING
 _CODEX_TRUST_MESSAGE = codex_hook_trust.TRUST_NOTICE.message
 _SIGNED_DIAGNOSTIC = "stage=download exit=7 https://example.invalid/archive?jwt=fake-runner-jwt&sig=fake-runner-sig&download=1"
 
@@ -431,9 +431,9 @@ def test_missing_launcher_release_is_accepted_only_for_verified_tree(
     tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, existing: bool, tags: tuple[str, ...], accepted: bool
 ) -> None:
     reason = f"対応するCI成果物が見つからない（{', '.join(tags)}）。対象タグのCIと公開の状態を確認する。"
-    outcome = setup_atk_launcher._not_installed(reason, existing=existing)  # pylint: disable=protected-access
+    outcome = setup_atk_launcher._not_installed(reason, existing=existing)
     with caplog.at_level(logging.INFO, logger=post_apply.__name__):
-        post_apply._print_post_apply_notices(list(outcome.notices))  # pylint: disable=protected-access
+        post_apply._print_post_apply_notices(list(outcome.notices))
     (tmp_path / "update-dotfiles.log").write_text(
         "".join(f"2026-10-28 12:00:00,000 run=check {record.levelname} {record.getMessage()}\n" for record in caplog.records),
         encoding="utf-8",
@@ -460,11 +460,11 @@ def test_missing_statusline_release_is_accepted_only_for_verified_version(
     monkeypatch.setattr(setup_statusline_binary, "_INSTALL_DIR", tmp_path / "bin")
     monkeypatch.setattr(setup_statusline_binary, "_INSTALL_PATH", tmp_path / "bin" / "claude-statusline")
     monkeypatch.setattr(setup_statusline_binary, "_MARKER_PATH", tmp_path / "bin" / ".claude-statusline.release")
-    release = setup_statusline_binary._Release(tag, "https://example.test/statusline", follows_master=False)  # pylint: disable=protected-access
+    release = setup_statusline_binary._Release(tag, "https://example.test/statusline", follows_master=False)
     with httpx.Client(transport=httpx.MockTransport(lambda _request: httpx.Response(404))) as client:
-        outcome = setup_statusline_binary._download_release(release, client)  # pylint: disable=protected-access
+        outcome = setup_statusline_binary._download_release(release, client)
     with caplog.at_level(logging.INFO, logger=post_apply.__name__):
-        post_apply._print_post_apply_notices(list(outcome.notices))  # pylint: disable=protected-access
+        post_apply._print_post_apply_notices(list(outcome.notices))
     (tmp_path / "update-dotfiles.log").write_text(
         "".join(f"2026-10-28 12:00:00,000 run=check {record.levelname} {record.getMessage()}\n" for record in caplog.records),
         encoding="utf-8",
@@ -500,7 +500,7 @@ def test_release_tags_follow_crate_tree_and_version_of_verified_commit() -> None
 
 # test-copy-contract: 更新案内の別の生成側とログ検収側の許容定義を一致させ、正常更新の誤失敗を防ぐ。
 def test_allowed_notice_matches_post_apply_source() -> None:
-    assert diagnostics._CODEX_HOOK_TRUST_NOTICE == _CODEX_TRUST_MESSAGE  # pylint: disable=protected-access
+    assert diagnostics._CODEX_HOOK_TRUST_NOTICE == _CODEX_TRUST_MESSAGE
 
 
 @pytest.mark.parametrize("platform_name", ["linux", "windows"])
@@ -508,7 +508,7 @@ def test_upgrade_accepts_planned_codex_restart_notice(
     tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture, platform_name: str
 ) -> None:
     with caplog.at_level(logging.INFO, logger=post_apply.__name__):
-        post_apply._print_post_apply_notices([install_codex_plugins._CODEX_PLUGIN_RESTART_NOTICE])  # pylint: disable=protected-access
+        post_apply._print_post_apply_notices([install_codex_plugins._CODEX_PLUGIN_RESTART_NOTICE])
     (record,) = caplog.records
     (tmp_path / "update-dotfiles.log").write_text(
         f"2026-10-28 12:00:00,000 run=check {record.levelname} {record.getMessage()}\n", encoding="utf-8"
@@ -796,11 +796,11 @@ def test_upgrade_check_isolates_uv_tools_and_child_output(
                     config_env = "WIN_PD_OVERRIDE_LOCAL_APPDATA" if platform_name == "windows" else "XDG_CONFIG_HOME"
                     with monkeypatch.context() as context:
                         context.setenv(config_env, env[config_env])
-                        registered = warmup_agents_server._registered_checkout()  # pylint: disable=protected-access
+                        registered = warmup_agents_server._registered_checkout()
                         assert registered == checkout
-                        assert warmup_agents_server._checkout_skip(checkout, registered) is None  # pylint: disable=protected-access
+                        assert warmup_agents_server._checkout_skip(checkout, registered) is None
                         script = checkout / "agent-toolkit" / "agent_toolkit" / "agents_server_mcp.py"
-                        approved = warmup_agents_server._approved_scripts(registered, [])  # pylint: disable=protected-access
+                        approved = warmup_agents_server._approved_scripts(registered, [])
                         assert script in approved
             assert env["TMPDIR"] == str(runner_temp)
             assert env["CODEX_HOME"] == str(home / ".codex")
@@ -883,7 +883,7 @@ def _resolve_consumer_paths(
         context.setattr(os, "environ", env)
         context.setattr(setup_herdr_cli, "sys", platform)
         context.setattr(codex_runtime, "sys", platform)
-        return setup_herdr_cli._launcher_path(), codex_runtime.visible_bin_dir()  # pylint: disable=protected-access
+        return setup_herdr_cli._launcher_path(), codex_runtime.visible_bin_dir()
 
 
 @pytest.mark.parametrize(
@@ -910,7 +910,7 @@ def test_upgrade_reclaims_before_removing_root(tmp_path, monkeypatch, failed_upg
     monkeypatch.setattr(upgrade, "_stop_upgrade_services", stop)
 
     def run_upgrade():
-        return upgrade._run_isolated_upgrade(  # pylint: disable=protected-access
+        return upgrade._run_isolated_upgrade(
             tmp_path, "linux", "old", "new", tmp_path, runner=subprocess.run, keep_verification_root=keep
         )
 
@@ -941,7 +941,7 @@ def test_reclaims_only_services_from_the_upgrade_root(tmp_path, base, scope):
 
     owned, other = start(first), start(sibling)
     try:
-        upgrade._stop_upgrade_services(first)  # pylint: disable=protected-access
+        upgrade._stop_upgrade_services(first)
         assert owned.poll() is not None
         assert other.poll() is None
     finally:

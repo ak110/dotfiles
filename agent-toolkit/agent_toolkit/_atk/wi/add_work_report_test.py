@@ -1,6 +1,5 @@
 """作業完了の報告を事後承認型で保存し、通常の質問と保存前の検査を分ける境界を検証する。  pyfltr: allow-comment"""
 
-# pylint: disable=protected-access
 import datetime
 import os
 import pathlib

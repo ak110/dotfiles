@@ -1,7 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-
-# pylint: disable=protected-access
-
 import json
 import pathlib
 import subprocess
@@ -11,10 +7,10 @@ import pytest
 from agent_toolkit._testing.sys_path import temporary_sys_path
 
 with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
-    import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
-    import update_dotfiles_git  # noqa: E402  # pylint: disable=wrong-import-position
-    import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import (  # noqa: E402  # pylint: disable=wrong-import-position
+    import update_dotfiles  # noqa: E402
+    import update_dotfiles_git  # noqa: E402
+    import update_dotfiles_runtime  # noqa: E402
+    from update_dotfiles_test_helpers import (  # noqa: E402
         _REAL_UPDATE_GIT_WITH_RECOVERY,
         _create_git_pair,
         _fake_popen,
@@ -22,13 +18,13 @@ with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
         _FakePopen,
         _patch_real_pull,
     )
-    from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import _logs_environment as _logs_environment  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import _real_stash_runtime as _real_stash_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402
+    from update_dotfiles_test_helpers import _logs_environment as _logs_environment  # noqa: E402
+    from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402
+    from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402
+    from update_dotfiles_test_helpers import _real_stash_runtime as _real_stash_runtime  # noqa: E402
+    from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402
+    from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402
 
 
 class TestStepFailureStopsExecution:

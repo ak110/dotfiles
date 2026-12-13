@@ -236,12 +236,10 @@ def _no_run_verification(
     config_missing = False
     if forge == "github":
         absent = (
-            _declared_github_exclusion(sha, branch) or wait_ci_forge._github_ci_configured(location, sha, _TIMEOUT) is False  # pylint: disable=protected-access
+            _declared_github_exclusion(sha, branch) or wait_ci_forge._github_ci_configured(location, sha, _TIMEOUT) is False
         )
     else:
-        errors = wait_ci_forge._gitlab_ci_exclusion(  # pylint: disable=protected-access
-            location, sha, branch, _TIMEOUT, include_missing_config=True
-        )
+        errors = wait_ci_forge._gitlab_ci_exclusion(location, sha, branch, _TIMEOUT, include_missing_config=True)
         absent = errors is not None
         config_missing = errors == ["Missing CI config file"]
     if absent:
@@ -264,7 +262,7 @@ def _no_run_verification(
 
 def _gitlab_push_confirmed(location: str, sha: str, branch: str) -> bool:
     # dry runのlocal includeは取り込み先の内容を読み得る。候補OIDの静的展開と照合する。 pyfltr: allow-comment
-    lint = wait_ci_forge._gitlab_ci_lint(location, sha, branch, _TIMEOUT)  # pylint: disable=protected-access
+    lint = wait_ci_forge._gitlab_ci_lint(location, sha, branch, _TIMEOUT)
     if not (
         lint
         and lint.get("valid") is True
@@ -274,7 +272,7 @@ def _gitlab_push_confirmed(location: str, sha: str, branch: str) -> bool:
         and merged.strip()
     ):
         return False
-    candidate = wait_ci_forge._gitlab_ci_lint(location, sha, branch, _TIMEOUT, dry_run=False)  # pylint: disable=protected-access
+    candidate = wait_ci_forge._gitlab_ci_lint(location, sha, branch, _TIMEOUT, dry_run=False)
     return bool(
         candidate
         and candidate.get("valid") is True
@@ -334,8 +332,8 @@ def _run_groups(runs: list[RunRecord], fetched: list[RunRecord], sha: str) -> li
 
 def _check_ci(text: str, repository: str, branch: str, sha: str, workflow: str) -> Verification | None:
     try:
-        forge, location = wait_ci_forge._resolve_forge("auto", repository)  # pylint: disable=protected-access
-        fetch = wait_ci_forge._default_run_list_fn(forge, location, branch, _TIMEOUT)  # pylint: disable=protected-access
+        forge, location = wait_ci_forge._resolve_forge("auto", repository)
+        fetch = wait_ci_forge._default_run_list_fn(forge, location, branch, _TIMEOUT)
         fetched = fetch(sha)
         if len(fetched) >= 1000:
             raise ActionableError("CI一覧が取得上限1000件に達し、必要な実行を確定できない", next_action=_RETRY)
@@ -347,8 +345,8 @@ def _check_ci(text: str, repository: str, branch: str, sha: str, workflow: str) 
             and run.get("event") in events
             and (forge != "github" or run.get("workflowName") == workflow)
         ]
-        wait_ci_polling._run_ids(runs)  # pylint: disable=protected-access
-        superseded = wait_ci_polling._superseded_cancelled_ids(runs)  # pylint: disable=protected-access
+        wait_ci_polling._run_ids(runs)
+        superseded = wait_ci_polling._superseded_cancelled_ids(runs)
         runs = [run for run in runs if run["databaseId"] not in superseded]
         if not runs:
             return _no_run_verification(text, repository, forge, location, branch, sha, workflow)
@@ -356,10 +354,10 @@ def _check_ci(text: str, repository: str, branch: str, sha: str, workflow: str) 
         members = [run for group in groups for run in group]
         if any(run.get("status") != "completed" or run.get("conclusion") != "success" for run in members):
             states = ", ".join(f"{run['databaseId']}:{run.get('status')}/{run.get('conclusion')}" for run in members)
-            jobs_of = wait_ci_forge._gh_job_list if forge == "github" else wait_ci_forge._glab_job_list  # pylint: disable=protected-access
+            jobs_of = wait_ci_forge._gh_job_list if forge == "github" else wait_ci_forge._glab_job_list
             detail = merge_ci_failures.describe(forge, location, members, jobs_of, _TIMEOUT)
             raise ActionableError(f"対象OID {sha} のCIが成功していない: {states}{detail}", next_action=_RETRY)
-        jobs = wait_ci_forge._gh_job_list if forge == "github" else wait_ci_forge._glab_job_list  # pylint: disable=protected-access
+        jobs = wait_ci_forge._gh_job_list if forge == "github" else wait_ci_forge._glab_job_list
         if not all(
             _configured_checks_executed([job for run in group for job in jobs(location, run, _TIMEOUT)]) for group in groups
         ):

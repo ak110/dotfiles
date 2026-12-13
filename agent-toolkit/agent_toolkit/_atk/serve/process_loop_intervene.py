@@ -155,10 +155,10 @@ def register(
     directory: Callable[[], pathlib.Path] = orchestrator_identity.supervisor_directory,
 ) -> None:
     # SSH先のヘルパーは起動と対象の取得だけを使い、quartを持たない。画面の経路の部品は登録のときに読む。  pyfltr: allow-comment
-    import quart  # pylint: disable=import-outside-toplevel,redefined-outer-name
+    import quart
 
-    from agent_toolkit._atk.serve import process_loop_remote  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.serve.shell_routes import json_no_store  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve import process_loop_remote
+    from agent_toolkit._atk.serve.shell_routes import json_no_store
 
     async def _host() -> tuple[bool, str | None]:
         """スーパーバイザーが動いているかと、動くホスト（serveのホストならNone）を返す。  pyfltr: allow-comment"""

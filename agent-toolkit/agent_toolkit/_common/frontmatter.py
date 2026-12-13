@@ -9,7 +9,7 @@ else:
     _SafeLoaderBase = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
-class _LiteralScalarLoader(_SafeLoaderBase):  # pylint: disable=too-many-ancestors
+class _LiteralScalarLoader(_SafeLoaderBase):
     """スカラーノードの字面をそのまま`str`として構築する。 pyfltr: allow-comment
 
     bool・int・float・null・timestampの各タグで標準的に使うコンストラクターを、

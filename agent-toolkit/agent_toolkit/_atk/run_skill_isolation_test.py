@@ -1,5 +1,3 @@
-# pylint: disable=protected-access,useless-import-alias
-
 import os
 import pathlib
 import sys

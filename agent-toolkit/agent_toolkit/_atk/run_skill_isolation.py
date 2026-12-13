@@ -138,7 +138,7 @@ def validate_queue(notes: pathlib.Path) -> None:
 
 
 def _login_home() -> pathlib.Path:
-    import pwd  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    import pwd  # noqa: PLC0415
 
     return pathlib.Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
 

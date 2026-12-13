@@ -48,7 +48,7 @@ def test_audit_starts_hourly_only_after_orchestrator_turns(tmp_path: pathlib.Pat
     assert _audits(ops) == ["audit:0"], "起動の後のturnがあれば間隔で起動する"
     auditor = supervisor.state.audit_session
     assert auditor is not None and auditor != orchestrator
-    arguments = supervisor._audit_arguments()  # noqa: SLF001  # pylint: disable=protected-access
+    arguments = supervisor._audit_arguments()  # noqa: SLF001
     assert arguments["mode"] == "task" and arguments["subagent_md_path"] == supervisor_records.AUDIT_ROLE
     assert arguments["extra_params"]["前回の監査結果"] == "なし"
 
@@ -69,7 +69,7 @@ def test_audit_starts_hourly_only_after_orchestrator_turns(tmp_path: pathlib.Pat
     supervisor.step(NOW + 2 * supervisor_records.AUDIT_INTERVAL_SECONDS + 2, "gen-1")
     supervisor.step(NOW + 2 * supervisor_records.AUDIT_INTERVAL_SECONDS + 3, "gen-1")
     assert _audits(ops) == ["audit:0", "audit:1"], "起こした後は次の点検で起動する"
-    arguments = supervisor._audit_arguments()  # noqa: SLF001  # pylint: disable=protected-access
+    arguments = supervisor._audit_arguments()  # noqa: SLF001
     assert arguments["extra_params"]["前回の監査結果"].endswith("audit/last.md")
 
 

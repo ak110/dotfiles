@@ -15,7 +15,6 @@ from agent_toolkit._testing import limit_policies
 from agent_toolkit._testing.codex_backend_support import _completed_turn
 from agent_toolkit._testing.codex_provider_support import ProviderClient, backend_with_client, set_connections
 
-# pylint: disable=protected-access
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
 
 _EMAIL = "example@example.invalid"

@@ -1,7 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-
-# pylint: disable=protected-access,subprocess-run-check
-
 import contextlib
 import pathlib
 import subprocess
@@ -309,7 +305,7 @@ def test_add_reports_body_mismatch_when_saved_body_is_altered(
     notes = tmp_path / "private-notes"
     (notes / "2024" / "01").mkdir(parents=True)
     disable_git_sync(monkeypatch)
-    original_read = add_module.read_saved_entry_details  # pylint: disable=protected-access  # noqa: SLF001
+    original_read = add_module.read_saved_entry_details  # noqa: SLF001
     captured: dict[str, str] = {}
 
     def read_after_alteration(path: pathlib.Path, *, expected_body: str) -> dict[str, object | None]:
@@ -344,7 +340,7 @@ def test_add_reports_body_match_for_trailing_newline_difference_only(
     notes = tmp_path / "private-notes"
     (notes / "2024" / "01").mkdir(parents=True)
     disable_git_sync(monkeypatch)
-    original_read = add_module.read_saved_entry_details  # pylint: disable=protected-access  # noqa: SLF001
+    original_read = add_module.read_saved_entry_details  # noqa: SLF001
 
     def read_without_trailing_newline(path: pathlib.Path, *, expected_body: str) -> dict[str, object | None]:
         path.write_text(expected_body.removesuffix("\n"), encoding="utf-8")

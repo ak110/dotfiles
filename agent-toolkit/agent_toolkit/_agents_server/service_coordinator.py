@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 # 同じservice内のManager・writer・backendを、所有移譲の単一境界で協調させる。
-# pylint: disable=protected-access
 import asyncio
 import contextlib
 import dataclasses

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 import asyncio
 import datetime
 import json
@@ -21,7 +20,7 @@ from agent_toolkit._testing.agents_server_support import FakeBackend
 
 async def _wait_now(manager: server_manager.AgentsServerManager) -> dict[str, typing.Any]:
     """待機せずに現在の終了状態を返すwaitを発行する。"""
-    manager._wait_timeouts["main"] = 0.0  # pylint: disable=protected-access
+    manager._wait_timeouts["main"] = 0.0
     return await manager.wait()
 
 

@@ -406,7 +406,7 @@ def test_unchanged_records_are_not_parsed_again(tmp_path: pathlib.Path, monkeypa
     for number, path in paths.items():
         write(path, response(f"first-{number}"), stamp)
     read: list[pathlib.Path] = []
-    original = payg_budget._session_record_entries  # pylint: disable=protected-access
+    original = payg_budget._session_record_entries
 
     def counting(path: pathlib.Path) -> list[dict]:
         read.append(path)

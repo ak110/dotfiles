@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 # 明示した状態型だけを往復し、SessionStateの保存taskを含む内部状態も検収する。
-# pylint: disable=protected-access,unidiomatic-typecheck
 import dataclasses
 import enum
 from typing import Any

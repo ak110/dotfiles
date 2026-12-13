@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 # Codexだけを使う場合はClaude Agent SDKを読み込まない。
-# pylint: disable=import-outside-toplevel
 import asyncio
 import contextlib
 import weakref
@@ -43,7 +42,7 @@ async def query_child_completion(client: Any, prompt: str) -> ChildWriteResult:
 
     transport = getattr(client, "_transport", None)
     subprocess = transport if isinstance(transport, SubprocessCLITransport) else None
-    stdin = subprocess._stdin_stream if subprocess is not None else None  # pylint: disable=protected-access
+    stdin = subprocess._stdin_stream if subprocess is not None else None
     observed = _ObservedStdin(stdin.transport_stream) if stdin is not None else None
     if stdin is not None and observed is not None:
         stdin.transport_stream = observed
@@ -53,7 +52,7 @@ async def query_child_completion(client: Any, prompt: str) -> ChildWriteResult:
         cause = child_delivery_error(error)
         if observed is not None and not observed.started:
             return "not_sent", cause
-        if subprocess is not None and stdin is None and subprocess._stdin_stream is None:  # pylint: disable=protected-access
+        if subprocess is not None and stdin is None and subprocess._stdin_stream is None:
             return "not_sent", cause
         return "unconfirmed", cause
     finally:

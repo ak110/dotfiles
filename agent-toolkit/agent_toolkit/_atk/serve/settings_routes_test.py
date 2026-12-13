@@ -41,7 +41,7 @@ def test_posix_probe_keeps_snapshot_show_and_update_on_ssh(monkeypatch, legacy):
         return subprocess.CompletedProcess(command, 0, b"", b"")
 
     monkeypatch.setattr(settings_routes, "run_with_timeout", run)
-    settings_routes._remote_update("host", {"action": "set", "key": "serve_host", "value": "localhost"})  # noqa: SLF001  # pylint: disable=protected-access
+    settings_routes._remote_update("host", {"action": "set", "key": "serve_host", "value": "localhost"})  # noqa: SLF001
     assert calls == ["uname -s", "atk config snapshot"] + (
         ["atk config show", "atk config set serve_host localhost"] if legacy else ["atk config update"]
     )
@@ -72,9 +72,9 @@ def test_windows_runs_snapshot_and_update_only_on_the_unelevated_route(monkeypat
     monkeypatch.setattr(settings_routes, "run_with_timeout", run)
     if update_status:
         with pytest.raises(ValueError, match="保存"):
-            settings_routes._remote_update("windows-host", payload)  # noqa: SLF001  # pylint: disable=protected-access
+            settings_routes._remote_update("windows-host", payload)  # noqa: SLF001
     else:
-        settings_routes._remote_update("windows-host", payload)  # noqa: SLF001  # pylint: disable=protected-access
+        settings_routes._remote_update("windows-host", payload)  # noqa: SLF001
     assert calls == ["ssh", "ssh-unelevated", "ssh-unelevated"]
 
 
@@ -95,7 +95,7 @@ def test_unrecognized_host_runs_legacy_operations_only_on_the_unelevated_route(m
         return subprocess.CompletedProcess(command, 0, b"", b"")
 
     monkeypatch.setattr(settings_routes, "run_with_timeout", run)
-    settings_routes._remote_update("host", {"action": "set", "key": "serve_host", "value": "localhost"})  # noqa: SLF001  # pylint: disable=protected-access
+    settings_routes._remote_update("host", {"action": "set", "key": "serve_host", "value": "localhost"})  # noqa: SLF001
     assert operations == [
         b"$atkArgs = @('config', 'snapshot')",
         b"$atkArgs = @('config', 'show')",
@@ -148,9 +148,9 @@ def test_ssh_probe_connection_failure_does_not_try_unelevated(monkeypatch, save)
     monkeypatch.setattr(settings_routes, "run_with_timeout", run)
     with pytest.raises(settings_routes.WebInputError) as result:
         if save:
-            settings_routes._remote_update("host", {"action": "set", "key": "serve_host", "value": "localhost"})  # noqa: SLF001  # pylint: disable=protected-access
+            settings_routes._remote_update("host", {"action": "set", "key": "serve_host", "value": "localhost"})  # noqa: SLF001
         else:
-            settings_routes._remote_snapshot("host")  # noqa: SLF001  # pylint: disable=protected-access
+            settings_routes._remote_snapshot("host")  # noqa: SLF001
     assert result.value.next_action == "接続先とSSHの接続を確認する"
 
 
@@ -176,7 +176,7 @@ def test_remote_settings_limit_covers_shared_git_update_without_extending_reads(
         return subprocess.CompletedProcess(command, 0, b"", b"")
 
     monkeypatch.setattr(settings_routes, "run_with_timeout", run)
-    settings_routes._remote_update("host", payload)  # noqa: SLF001  # pylint: disable=protected-access
+    settings_routes._remote_update("host", payload)  # noqa: SLF001
     assert len(calls) == 2
     assert calls[0] == 20
     if shared:
@@ -200,7 +200,7 @@ def test_remote_process_loop_service_save_waits_for_the_service_and_returns_its_
     monkeypatch.setattr(settings_routes, "run_with_timeout", run)
     payload = {"action": "set", "key": "process_loop_service", "value": "true"}
     with pytest.raises(WebInputError) as caught:
-        settings_routes._remote_update("host", payload)  # noqa: SLF001  # pylint: disable=protected-access
+        settings_routes._remote_update("host", payload)  # noqa: SLF001
     assert caught.value.reason == "process-loopが既に端末から稼働している（PID 7）"
     assert caught.value.next_action == "atk wi process-loop stopで止める"
     assert calls[1] > loop_service.SAVE_SECONDS
@@ -222,11 +222,11 @@ def test_background_snapshot_never_falls_back_to_legacy_reads(monkeypatch, suppo
 
     monkeypatch.setattr(settings_routes, "run_with_timeout", run)
     if supported:
-        snapshot, _runner = settings_routes._remote_snapshot("host", read_only=True)  # noqa: SLF001  # pylint: disable=protected-access
+        snapshot, _runner = settings_routes._remote_snapshot("host", read_only=True)  # noqa: SLF001
         assert snapshot == {"settings": {}}
     else:
-        with pytest.raises(settings_routes._ReadOnlyUnsupported):  # noqa: SLF001  # pylint: disable=protected-access
-            settings_routes._remote_snapshot("host", read_only=True)  # noqa: SLF001  # pylint: disable=protected-access
+        with pytest.raises(settings_routes._ReadOnlyUnsupported):  # noqa: SLF001
+            settings_routes._remote_snapshot("host", read_only=True)  # noqa: SLF001
     assert calls == ["uname -s", "atk config snapshot --read-only"] + ([] if supported else ["atk config snapshot --help"])
 
 
@@ -291,7 +291,7 @@ async def test_selection_joins_one_read_and_saves_only_over_the_displayed_value(
         if read_only:
             loop.call_soon_threadsafe(started.set)
             assert release.wait(5)
-        return {"settings": {"serve_host": {"saved": saved["serve_host"]}}}, settings_routes._ssh  # noqa: SLF001  # pylint: disable=protected-access
+        return {"settings": {"serve_host": {"saved": saved["serve_host"]}}}, settings_routes._ssh  # noqa: SLF001
 
     def run(command, **kwargs):
         payload = json.loads(kwargs["input"])
@@ -450,7 +450,7 @@ def test_settings_ssh_passes_creationflags(monkeypatch):
         lambda host, operation, payload, timeout, launch: launch(None, timeout),
     )
 
-    assert settings_routes._ssh("host", "uname -s").returncode == 0  # noqa: SLF001  # pylint: disable=protected-access
+    assert settings_routes._ssh("host", "uname -s").returncode == 0  # noqa: SLF001
     assert seen == [settings_routes.SSH_CREATIONFLAGS]
 
 
@@ -498,12 +498,12 @@ def test_remote_temporary_remove_never_becomes_clear_all(monkeypatch, tmp_path, 
     if version != "current":
         for action in (edit, remove):
             with pytest.raises(ValueError, match="SSH先のatkを更新"):
-                settings_routes._remote_update("sample", action)  # noqa: SLF001  # pylint: disable=protected-access
+                settings_routes._remote_update("sample", action)  # noqa: SLF001
         assert usage.temporary_settings() == {key: "true", other: "5"}
     else:
-        settings_routes._remote_update("sample", edit)  # noqa: SLF001  # pylint: disable=protected-access
+        settings_routes._remote_update("sample", edit)  # noqa: SLF001
         assert usage.temporary_settings() == {key: "false", other: "5"}
-        settings_routes._remote_update("sample", remove)  # noqa: SLF001  # pylint: disable=protected-access
+        settings_routes._remote_update("sample", remove)  # noqa: SLF001
         assert usage.temporary_settings() == {other: "5"}
     assert usage.read_settings()["until"] == deadline
 

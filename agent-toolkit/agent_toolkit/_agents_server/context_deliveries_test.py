@@ -6,7 +6,6 @@ pyfltr: allow-comment
 from __future__ import annotations
 
 # 前置の判定はmanagerとbackendの内部境界で行うため、内部の経路を直接呼ぶ。  pyfltr: allow-comment
-# pylint: disable=protected-access
 import asyncio
 import dataclasses
 import pathlib

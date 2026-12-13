@@ -85,7 +85,7 @@ def _child_config_env() -> dict[str, str]:
     工程別候補のCodex系列名を完全IDで上書きする。
     """
     env: dict[str, str] = {}
-    for key in _config._MUTABLE_KEY_DEFAULTS:  # pylint: disable=protected-access  # noqa: SLF001
+    for key in _config._MUTABLE_KEY_DEFAULTS:  # noqa: SLF001
         value = _config.mutable_setting_default(key)
         if key.endswith("_model"):
             candidates = _config.parse_stage_model_candidates(value)

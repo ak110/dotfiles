@@ -46,7 +46,7 @@ async def test_notifications_record_only_completed_compaction(
     monkeypatch.setattr(state_paths, "state_dir", lambda: tmp_path)
     session = state.SessionState("thread-1", str(tmp_path), engine="codex", turn_id="turn-1")
     async with codex.AppServerManager({session.session_id: session}) as manager:
-        await manager._handle_notification(  # pylint: disable=protected-access
+        await manager._handle_notification(
             {
                 "method": "item/started",
                 "params": {
@@ -57,7 +57,7 @@ async def test_notifications_record_only_completed_compaction(
                 },
             }
         )
-        await manager._handle_notification(  # pylint: disable=protected-access
+        await manager._handle_notification(
             {
                 "method": "item/completed",
                 "params": {
@@ -68,7 +68,7 @@ async def test_notifications_record_only_completed_compaction(
                 },
             }
         )
-        await manager._handle_notification(  # pylint: disable=protected-access
+        await manager._handle_notification(
             {
                 "method": "item/started",
                 "params": {
@@ -87,7 +87,7 @@ async def test_notifications_record_only_completed_compaction(
         assert records[0]["duration_seconds"] == 2.5
         assert session.compaction_started_at_ms == {"partial": 4000}
 
-        await manager._handle_notification(  # pylint: disable=protected-access
+        await manager._handle_notification(
             {
                 "method": "turn/completed",
                 "params": {
@@ -116,10 +116,10 @@ async def test_optional_measurement_failures_preserve_codex_completion(
     session = state.SessionState("thread-1", str(tmp_path), engine="codex", turn_id="turn-1")
     session.compaction_started_at_ms["item-1"] = 1000
     async with codex.AppServerManager({session.session_id: session}) as manager:
-        await manager._handle_notification(  # pylint: disable=protected-access
+        await manager._handle_notification(
             {"method": "account/rateLimits/updated", "params": {"rateLimits": {"primary": {"usedPercent": 10**400}}}}
         )
-        await manager._handle_notification(  # pylint: disable=protected-access
+        await manager._handle_notification(
             {
                 "method": "item/completed",
                 "params": {
@@ -130,7 +130,7 @@ async def test_optional_measurement_failures_preserve_codex_completion(
                 },
             }
         )
-        await manager._handle_notification(  # pylint: disable=protected-access
+        await manager._handle_notification(
             {
                 "method": "turn/completed",
                 "params": {

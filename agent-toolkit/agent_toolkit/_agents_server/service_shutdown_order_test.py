@@ -52,8 +52,8 @@ def test_shutdown_guard_keeps_ownership_for_all_orderings_of_three_obligations(t
     moving = Mock()
     obligations: dict[str, dict[str, Any]] = {
         "conversation": coordinator.managers.conversations,
-        "move": coordinator._moving,  # pylint: disable=protected-access
-        "update": coordinator._updates,  # pylint: disable=protected-access
+        "move": coordinator._moving,
+        "update": coordinator._updates,
     }
     events = tuple((name, acquire) for name in obligations for acquire in (True, False))
     checked = 0
@@ -187,7 +187,7 @@ def _launchable_source(
     monkeypatch.setattr(service_forward, "code_identity", lambda *_args: ("G1", "1.0.0"))
     monkeypatch.setattr(service_forward.plugin_environment, "prepared_python", lambda *_args: None)
     processes: list[subprocess.Popen[Any]] = []
-    launch = service_forward._launch_service  # pylint: disable=protected-access
+    launch = service_forward._launch_service
 
     def record_launch(*args: Any, **kwargs: Any) -> subprocess.Popen[Any]:
         process = launch(*args, **kwargs)
@@ -447,7 +447,7 @@ def test_idle_exit_waits_for_dependent_generation_even_if_source_changed(
     coordinator = Mock(directory=directory, generation="G1", target={"process": "1:own"}, registry=registry)
     coordinator.has_dependent_generation.return_value = dependent
     with contextlib.ExitStack() as cleanup:
-        assert service._lock_idle_exit(coordinator, cleanup) is not dependent  # pylint: disable=protected-access
+        assert service._lock_idle_exit(coordinator, cleanup) is not dependent
     if dependent:
         registry.withdraw_idle.assert_not_called()
     else:
@@ -545,7 +545,7 @@ async def test_adoption_without_conversation_keeps_only_outstanding_work(
         session.executor_process = process_identity.ProcessIdentity.of(os.getpid())
         assert session.executor_process is not None
     dead = f"{os.getpid()}:0"
-    coordinator._pending_adoptions[session.session_id] = {  # pylint: disable=protected-access
+    coordinator._pending_adoptions[session.session_id] = {
         "parent": "parent",
         "session": await service_state.snapshot(session),
         "resource": {
@@ -599,7 +599,7 @@ async def test_shutdown_request_cancels_stuck_preparation_and_ignores_unresponsi
                 assert not serving.done()
                 await asyncio.sleep(0.01)
             target = json.loads(ready.read_text(encoding="utf-8"))
-            managers = mcp_tools._SERVICE_MANAGERS  # pylint: disable=protected-access
+            managers = mcp_tools._SERVICE_MANAGERS
             assert managers is not None and managers.before_controls is not None
             coordinator: Any = cast(Any, managers.before_controls).__self__
             entered = asyncio.Event()
@@ -615,7 +615,7 @@ async def test_shutdown_request_cancels_stuck_preparation_and_ignores_unresponsi
             preparing = asyncio.create_task(
                 service_rpc.request(target, "prepare_update", {"token": "token", "target": publisher})
             )
-            while not coordinator._updates:  # pylint: disable=protected-access
+            while not coordinator._updates:
                 await asyncio.sleep(0.01)
             with service_transport.connect(target["endpoint"], target["process"]):
                 await asyncio.sleep(0.6)

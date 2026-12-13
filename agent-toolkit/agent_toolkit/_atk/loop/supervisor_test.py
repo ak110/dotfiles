@@ -763,7 +763,7 @@ def test_recorded_periodic_job_waits_until_its_next_due_time(tmp_path: pathlib.P
     supervisor.step(due + 60 + interval, "gen-1")
     assert len(ops.sent) == 3, "記録から30分で単独でも起こす"
     assert _periodic_keys(ops.sent[-1][1]) == _HALF_HOURLY
-    assert f"前回 {supervisor_lines.clock(due + 60)}" in ops.sent[-1][1]  # noqa: SLF001  # pylint: disable=protected-access
+    assert f"前回 {supervisor_lines.clock(due + 60)}" in ops.sent[-1][1]  # noqa: SLF001
 
 
 def test_shortfall_lines_follow_only_the_queue_job_and_are_computed_only_when_it_is_due(

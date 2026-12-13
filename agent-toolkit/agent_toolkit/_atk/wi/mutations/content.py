@@ -326,7 +326,7 @@ def _cmd_edit(
         updated = invalidate_repo_bound_metadata(previous, updated)
         return _apply_edit_draft_basis(updated, args) if args.draft_base is not None else updated
 
-    from agent_toolkit._atk.wi import merge_verification  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi import merge_verification
 
     original_merge = merge_verification.merge_input(original)
     merge = merge_verification.merge_input(edited)

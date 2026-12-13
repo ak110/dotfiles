@@ -306,7 +306,7 @@ async def test_closing_after_reader_stopped_releases_resource_with_unread_events
 @pytest.mark.asyncio
 async def test_full_notification_queue_does_not_wait_for_sent_callback() -> None:
     broker = ResourceBroker("G1")
-    broker._event_limit = 1  # pylint: disable=protected-access
+    broker._event_limit = 1
     runtime = service_io.Runtime("G1", {"generation": "G1"}, broker)
     raws: list[_RawCodex] = []
 
@@ -424,7 +424,7 @@ async def test_quota_only_event_batch_is_acknowledged_without_control_save() -> 
             return None
         assert name == "events"
         if not methods:
-            client._closed = True  # pylint: disable=protected-access
+            client._closed = True
             return []
         events = []
         for method in methods.pop(0):
@@ -434,7 +434,7 @@ async def test_quota_only_event_batch_is_acknowledged_without_control_save() -> 
 
     resource = types.SimpleNamespace(runtime=types.SimpleNamespace(save=save), operation=operation)
     client = service_io.CodexResource(cast(service_io.Resource, resource), notification, other, other)
-    await client._consume_events()  # pylint: disable=protected-access
+    await client._consume_events()
     assert calls == [
         "account/updated",
         "account/rateLimits/updated",
@@ -473,14 +473,14 @@ async def test_event_batch_saves_union_of_affected_sessions_before_ack() -> None
             calls.append(arguments["sequence"])
             return None
         if arguments["after_sequence"]:
-            client._closed = True  # pylint: disable=protected-access
+            client._closed = True
             return []
         return events
 
     runtime = service_io.Runtime("test", {}, ResourceBroker("test"), save, save_sessions=save_sessions)
     resource = types.SimpleNamespace(runtime=runtime, operation=operation)
     client = service_io.CodexResource(cast(service_io.Resource, resource), notification, unexpected, unexpected)
-    await client._consume_events()  # pylint: disable=protected-access
+    await client._consume_events()
     assert calls == [{"first", "second"}, 3]
 
 

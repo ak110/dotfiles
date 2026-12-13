@@ -1,7 +1,4 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 """install_codex_pluginsの基本動作の試験。"""
-
-# pylint: disable=protected-access
 
 import dataclasses
 import json
@@ -94,7 +91,7 @@ def test_registers_and_installs_with_official_cli(plugin_env: Path, monkeypatch:
 
 
 def test_first_hook_transition_preserves_previous_cache(plugin_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    wrapper = install_codex_plugins._hook_bin() / "atk-hook"  # pylint: disable=protected-access
+    wrapper = install_codex_plugins._hook_bin() / "atk-hook"
     wrapper.unlink()
     previous = install_codex_plugins.CODEX_HOME / "plugins/cache/ak110-dotfiles/agent-toolkit/1.2.2"
     previous.mkdir(parents=True)
@@ -142,7 +139,7 @@ def test_running_codex_updates_and_preserves_previous_caches(
     (previous / "agent_toolkit").mkdir(exist_ok=True)
     (previous / "agent_toolkit/agents_server_mcp.py").write_text("old mcp", encoding="utf-8")
     if first_transition:
-        (install_codex_plugins._hook_bin() / "atk-hook").unlink()  # pylint: disable=protected-access
+        (install_codex_plugins._hook_bin() / "atk-hook").unlink()
     current: dict[str, Any] = {"version": old_version, "enabled": True}
     calls: list[list[str]] = []
     monkeypatch.setattr(codex_processes, "codex_processes", lambda: (_SESSION,))
@@ -316,10 +313,7 @@ def test_post_apply_update_continues_with_new_warmup_version(
         assert "warmup" not in reached
         return install_codex_plugins.run()
 
-    steps = [
-        dataclasses.replace(step, run=record_step(step.name), host_resources=False)
-        for step in post_apply.DEFAULT_STEPS  # pylint: disable=protected-access
-    ]
+    steps = [dataclasses.replace(step, run=record_step(step.name), host_resources=False) for step in post_apply.DEFAULT_STEPS]
     for index, step in enumerate(steps):
         if step.name == "Codex plugin のインストール":
             steps[index] = dataclasses.replace(step, run=install)

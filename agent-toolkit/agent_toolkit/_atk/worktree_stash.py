@@ -7,9 +7,9 @@ import pathlib
 import re
 import subprocess
 
-from agent_toolkit._atk import help_text as _atk_help  # pylint: disable=wrong-import-position
-from agent_toolkit._atk import outcome as _outcome  # pylint: disable=wrong-import-position
-from agent_toolkit._common import file_lock as _file_lock  # pylint: disable=wrong-import-position
+from agent_toolkit._atk import help_text as _atk_help
+from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._common import file_lock as _file_lock
 from agent_toolkit._git import command as _git_command
 
 _LOCK_NAME = "agent-toolkit-stash.lock"

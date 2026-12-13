@@ -92,7 +92,7 @@ async def test_public_wi_owner_prefers_subscription_with_both_authentications(
         async with server_manager.AgentsServerManager() as manager:
             backend = claude.ClaudeServerManager(
                 manager.sessions,
-                manager._condition,  # pylint: disable=protected-access
+                manager._condition,
                 client_factory=factory,
             )
             install_backend(manager, "claude", backend)
@@ -450,7 +450,7 @@ async def test_slow_mcp_recovery_keeps_start_budget_and_updates_show(
     async with server_manager.AgentsServerManager() as manager:
         backend = claude.ClaudeServerManager(
             manager.sessions,
-            manager._condition,  # pylint: disable=protected-access
+            manager._condition,
             client_factory=lambda _options: client,
         )
         install_backend(manager, "claude", backend)
@@ -483,7 +483,7 @@ async def test_mcp_reconnect_is_once_per_new_and_resumed_process(
     async with server_manager.AgentsServerManager() as manager:
         backend = claude.ClaudeServerManager(
             manager.sessions,
-            manager._condition,  # pylint: disable=protected-access
+            manager._condition,
             client_factory=factory,
         )
         install_backend(manager, "claude", backend)

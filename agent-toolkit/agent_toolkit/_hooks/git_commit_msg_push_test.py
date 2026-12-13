@@ -168,7 +168,7 @@ def test_unreadable_range_passes_with_warning(
     _publish_base(repo)
     head = _commit(repo, _BAD)
     monkeypatch.chdir(repo)
-    original = git_commit_msg._git_text  # noqa: SLF001  # pylint: disable=protected-access
+    original = git_commit_msg._git_text  # noqa: SLF001
 
     def fail_rev_list(environment: dict[str, str], *arguments: str) -> str:
         if arguments[0] == "rev-list":

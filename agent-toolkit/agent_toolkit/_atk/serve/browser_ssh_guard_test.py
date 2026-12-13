@@ -10,7 +10,7 @@ import pytest
 from agent_toolkit._atk import usage_refresh
 from agent_toolkit._atk.serve import process_loop_intervene
 from agent_toolkit._testing import serve_browser_manual
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
     _serve,

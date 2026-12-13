@@ -54,7 +54,6 @@ def test_posix_reclaims_helpers_after_ssh_exits(exit_code: int, inherit: bool) -
         start_new_session=True,
     ) as process:
         started = time.monotonic()
-        # pylint: disable-next=protected-access
         stdout, _ = _cli._communicate_posix(process, b"", 15)
         assert time.monotonic() - started < 15
         assert process.returncode == exit_code
@@ -87,7 +86,6 @@ def test_posix_drains_large_output_while_sending_input() -> None:
         stderr=subprocess.PIPE,
         start_new_session=True,
     ) as process:
-        # pylint: disable-next=protected-access
         stdout, stderr = _cli._communicate_posix(process, b"i" * size, 15)
         assert process.returncode == 0
     assert stdout == b"o" * size + b"i" * size
@@ -391,7 +389,7 @@ def test_emit_request_prints_the_ssh_command_and_input_without_running_ssh(
     assert excinfo.value.code == 0
     request = json.loads(capsys.readouterr().out)
     assert request["command"] == _cli.build_ssh_command("stheno")[-1]
-    assert request["limit"] == 60 + _cli._SSH_MARGIN_SECONDS  # pylint: disable=protected-access
+    assert request["limit"] == 60 + _cli._SSH_MARGIN_SECONDS
     assert request["stdin"].encode() == base64.b64encode(_cli.build_payload("Write-Output 'x'", request["run_id"], 60))
 
 
@@ -411,7 +409,7 @@ def test_interpret_result_matches_the_direct_ssh_outcome(
     part: str | None,
 ) -> None:
     stdout = f"SSH_UNELEVATED_STARTED:{_RUN_ID}\n".encode() + _remote_stdout(b"out", {"status": "completed", "exit_code": 23})
-    relayed = {"stdout": _cli._b64(stdout), "stderr": _cli._b64(b"ssh says\n"), **relayed}  # pylint: disable=protected-access
+    relayed = {"stdout": _cli._b64(stdout), "stderr": _cli._b64(b"ssh says\n"), **relayed}
     monkeypatch.setattr(sys, "stdin", type("Stdin", (), {"buffer": io.BytesIO(json.dumps(relayed).encode())})())
     with pytest.raises(SystemExit) as excinfo:
         _cli.main(["--interpret-result", _RUN_ID, "--timeout", "60", "stheno"])

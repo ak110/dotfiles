@@ -14,7 +14,7 @@ from agent_toolkit._atk.serve import process_loop_status
 from agent_toolkit._common import state_paths
 from agent_toolkit._common.message_format import auto_message
 from agent_toolkit._common.process_identity import ProcessIdentity
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_app,
     _browser_fixture,
     _hold_route,

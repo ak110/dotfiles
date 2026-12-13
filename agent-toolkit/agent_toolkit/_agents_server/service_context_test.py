@@ -1,5 +1,4 @@
 # 保存完了と受付予約の内部境界を代用I/Oで検証する。
-# pylint: disable=protected-access
 
 import asyncio
 import json
@@ -30,7 +29,7 @@ from agent_toolkit._common import effort_requests, process_identity, runtime_env
 
 @pytest.mark.asyncio
 async def test_short_lived_host_exit_does_not_close_running_conversation(tmp_path):
-    from agent_toolkit._testing.agents_server_support import _manager_with_fake  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._testing.agents_server_support import _manager_with_fake
 
     async with _manager_with_fake("codex") as (manager, backend):
         session = SessionState("child", str(tmp_path), status="running", engine="codex", turn_id="turn-1")
@@ -72,7 +71,7 @@ async def test_short_lived_host_exit_does_not_close_running_conversation(tmp_pat
 
 @pytest.mark.asyncio
 async def test_disconnected_conversation_with_only_expired_sessions_is_closed_after_reconnect_grace(tmp_path):
-    from agent_toolkit._testing.agents_server_support import _manager_with_fake  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._testing.agents_server_support import _manager_with_fake
 
     async with _manager_with_fake("codex") as (manager, _backend):
         manager.expired_sessions["gone"] = SessionResumeState(
@@ -96,8 +95,8 @@ async def test_disconnected_conversation_with_only_expired_sessions_is_closed_af
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
 async def test_context_moved_after_its_connection_closed_is_closed(tmp_path):
-    from agent_toolkit._agents_server.service_publication_test import _coordinator  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._agents_server.service_session_move import _caller_payload  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server.service_publication_test import _coordinator
+    from agent_toolkit._agents_server.service_session_move import _caller_payload
 
     target = {
         "generation": "current",
@@ -129,7 +128,7 @@ async def test_context_moved_after_its_connection_closed_is_closed(tmp_path):
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("agents_server_isolation")
 async def test_child_released_by_retention_is_listed_as_expired_after_reconnect(tmp_path):
-    from agent_toolkit._agents_server.service_publication_test import _coordinator  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server.service_publication_test import _coordinator
 
     parent, child = "0b8e4f7a-3c1d-4e2f-9a6b-7c5d4e3f2a10", "5d2c1b0a-9e8f-4a7b-8c6d-5e4f3a2b1c09"
     session_registry.publish(
@@ -323,7 +322,7 @@ async def test_accepted_effort_is_drained_through_control_save(monkeypatch, tmp_
 
 @pytest.mark.asyncio
 async def test_generations_distinguish_current_queried_and_retired(tmp_path):
-    from agent_toolkit._agents_server.service_projection import ProjectionHub  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server.service_projection import ProjectionHub
 
     directory = tmp_path / "services/agents-server"
     hub = ProjectionHub("old", directory)
@@ -353,9 +352,9 @@ async def test_monitor_ticks_do_not_enumerate_host_processes(monkeypatch, tmp_pa
 
     周期処理の仕事量がホストのプロセス数に比例すると、常駐中のCPU使用が規模とともに増える。
     """
-    import psutil  # pylint: disable=import-outside-toplevel
+    import psutil
 
-    from agent_toolkit._testing.agents_server_support import _manager_with_fake  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._testing.agents_server_support import _manager_with_fake
 
     calls: list[str] = []
 
@@ -409,7 +408,7 @@ async def test_monitor_ticks_do_not_enumerate_host_processes(monkeypatch, tmp_pa
 @pytest.mark.asyncio
 async def test_monitor_keeps_saving_state_while_migration_check_fails(monkeypatch, tmp_path, caplog):
     """世代移行の確認が毎巡失敗しても状態保存は続け、自動再開だけを見送り、同じ失敗は1回だけ記録する。"""
-    from agent_toolkit._testing.agents_server_support import _manager_with_fake  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._testing.agents_server_support import _manager_with_fake
 
     async with _manager_with_fake("codex") as (manager, _backend):
         # 空の会話は監視の1巡目で閉じられるため、待機中のsessionを持たせる。
@@ -437,7 +436,7 @@ async def test_monitor_keeps_saving_state_while_migration_check_fails(monkeypatc
         pool.before_controls = failing_check
         monkeypatch.setattr(manager, "refresh_control_heartbeat", refresh_control_heartbeat)
         monkeypatch.setattr(manager, "_process_auto_resume", auto_resume)
-        with caplog.at_level("INFO", logger=service_context._LOG.name):  # pylint: disable=protected-access
+        with caplog.at_level("INFO", logger=service_context._LOG.name):
             async with pool:
                 async with asyncio.timeout(10):
                     while not resumes:
@@ -457,7 +456,7 @@ async def test_monitor_advances_waits_quickly_but_checks_generation_once_per_sec
 
     2026-12-08、euryaleで待ちのある間は監視の全体が0.1秒ごとに回り、世代の索引の照会が毎秒約56回になった。
     """
-    from agent_toolkit._testing.agents_server_support import _manager_with_fake  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._testing.agents_server_support import _manager_with_fake
 
     async with _manager_with_fake("codex") as (manager, _backend):
         manager.sessions["waiting"] = SessionState(session_id="waiting", cwd=str(tmp_path), status="running", engine="codex")
@@ -497,7 +496,7 @@ async def test_monitor_advances_waits_quickly_but_checks_generation_once_per_sec
 @pytest.mark.asyncio
 async def test_monitor_stops_reading_release_request_past_deadline(monkeypatch, tmp_path):
     """2026-12-01、5〜8日前に期限を過ぎた解放要求8件を、全ての管理サービスが毎秒読み直していた。 pyfltr: allow-comment"""
-    from agent_toolkit._common import registry_requests  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import registry_requests
 
     directory = session_registry.registry_directory(tmp_path)
     directory.mkdir(parents=True)
@@ -624,8 +623,8 @@ async def test_late_teardown_of_replaced_connection_keeps_reconnected_registrati
 @pytest.mark.asyncio
 async def test_successor_with_running_transferred_child_is_not_collected(tmp_path):
     """稼働中の子を`transfer_ownership`で引き取った会話は、接続を失っても子が終わるまで残る。  pyfltr: allow-comment"""
-    from agent_toolkit._agents_server import delegation_ownership, shared_roots, status_file  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._agents_server.manager import AgentsServerManager  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import delegation_ownership, shared_roots, status_file
+    from agent_toolkit._agents_server.manager import AgentsServerManager
 
     pool = service_context.ServiceManagers(state_root=tmp_path)
     for key in ("former", "next"):

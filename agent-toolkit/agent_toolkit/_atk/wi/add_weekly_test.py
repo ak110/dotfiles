@@ -85,7 +85,7 @@ def test_failure_report_from_launcher_has_no_slot(notes, monkeypatch):
 
 def test_selected_proposals_are_registered_once(notes, monkeypatch):
     warnings = []
-    monkeypatch.setattr(add._outcome, "report_warning", lambda message, **_kwargs: warnings.append(message))  # noqa: SLF001  # pylint: disable=protected-access
+    monkeypatch.setattr(add._outcome, "report_warning", lambda message, **_kwargs: warnings.append(message))  # noqa: SLF001
     answer = {"selected": ["P2", "P3"]}
     proposals = {
         proposal: (

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-# pylint: disable=protected-access
 import asyncio
 import contextlib
 import dataclasses
@@ -127,7 +126,7 @@ def _show_handoff(
     )
 
 
-class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHandoff):  # pylint: disable=abstract-method
+class ServiceLocalSessionControl(ServiceForceControl, ServiceSessionMove, ServiceHandoff):
     if TYPE_CHECKING:
         directory: pathlib.Path
         start_requests: StartRequests

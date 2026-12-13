@@ -20,7 +20,7 @@ from agent_toolkit._atk.serve.browser_process_loop_test import (
 from agent_toolkit._atk.serve.process_loop_intervene_test import _Launches, _repos
 from agent_toolkit._testing.message_box_support import FakeBox
 from agent_toolkit._testing.serve_browser_records_support import _record_lanes
-from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
+from agent_toolkit._testing.serve_browser_support import (  # noqa: F401
     _browser_fixture,
     _serve,
     guard_process_launch,

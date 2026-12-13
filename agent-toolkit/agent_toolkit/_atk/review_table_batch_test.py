@@ -33,9 +33,9 @@ def test_public_add_items_preserves_bodies_and_uses_one_locked_save_and_readback
     source = tmp_path / "items.json"
     source.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
     events: list[str] = []
-    original_lock = table._table_lock  # pylint: disable=protected-access
-    original_write = table._write_atomic  # pylint: disable=protected-access
-    original_read = table._read  # pylint: disable=protected-access
+    original_lock = table._table_lock
+    original_write = table._write_atomic
+    original_read = table._read
 
     @contextlib.contextmanager
     def lock(target: pathlib.Path) -> Generator[None]:
@@ -170,7 +170,7 @@ def test_public_add_items_detects_changed_saved_rows(
     source.write_text(
         json.dumps([{"location": "位置", "issue": _LABELS + "内容", "level": "仕様"}], ensure_ascii=False), encoding="utf-8"
     )
-    original_write = table._write_atomic  # pylint: disable=protected-access
+    original_write = table._write_atomic
 
     def changed_write(target: pathlib.Path, rows: list[list[str]]) -> None:
         changed = [row.copy() for row in rows]

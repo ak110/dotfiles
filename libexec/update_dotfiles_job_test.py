@@ -21,7 +21,7 @@ from agent_toolkit._testing import helpers, late_descendant, process_state
 from agent_toolkit._testing.sys_path import temporary_sys_path
 
 with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
-    import update_dotfiles_job  # noqa: E402  # pylint: disable=wrong-import-position
+    import update_dotfiles_job  # noqa: E402
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _INSTALL_COUNT = "\x1b[2mInstalled \x1b[1m3 packages\x1b[0m in 6ms\x1b[0m"
@@ -201,7 +201,7 @@ def test_python_lookup_does_not_wait_for_uv_cache_cleanup(
     uvの全消去はキャッシュの量に比例する時間（2026-11-19に68秒を観測）排他ロックを保持する。
     キャッシュを使う`uv python find`はその間ロックを待ち、60秒の上限を超えると更新を開始できなかった。
     """
-    import fcntl  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,import-error  # POSIX専用でありWindowsには存在しない。
+    import fcntl  # noqa: PLC0415  # POSIX専用でありWindowsには存在しない。
 
     _root, environment = project
     native_path = os.pathsep.join(part for part in environment["PATH"].split(os.pathsep) if pathlib.Path(part).name != "shims")
@@ -739,7 +739,7 @@ def test_tree_listing_failure_still_reaps_direct_child(monkeypatch: pytest.Monke
     monkeypatch.setattr(update_dotfiles_job, "_procfs_parents", fail_listing)
     with pytest.raises(PermissionError):
         # 停止所有関数の失敗分岐へ故障を注入する。
-        update_dotfiles_job._stop_tree(process)  # pylint: disable=protected-access
+        update_dotfiles_job._stop_tree(process)
     kill_group.assert_called_once_with(42, signal.SIGKILL)
     process.kill.assert_called_once_with()
     process.wait.assert_called_once_with(timeout=30)
@@ -847,7 +847,7 @@ def test_fallback_does_not_claim_reclaimed_group_after_root_exit(
             assert process.wait(timeout=10) == 0
             monkeypatch.setattr(update_dotfiles_job.sys, "platform", "darwin")
             with pytest.raises(RuntimeError, match="所有を確認できません"):
-                update_dotfiles_job._stop_tree(process)  # noqa: SLF001  # pylint: disable=protected-access  # 所有消失の停止境界を検証する。
+                update_dotfiles_job._stop_tree(process)  # noqa: SLF001  # 所有消失の停止境界を検証する。
             assert child.is_running()
         finally:
             with contextlib.suppress(psutil.NoSuchProcess):

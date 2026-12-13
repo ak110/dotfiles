@@ -5,7 +5,7 @@ from pytools._internal import ecoutilities_args
 
 def main() -> None:
     args = ecoutilities_args.parse_args()
-    from pytools import ecoutilities  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from pytools import ecoutilities  # noqa: PLC0415
 
     ecoutilities.main(args)
 

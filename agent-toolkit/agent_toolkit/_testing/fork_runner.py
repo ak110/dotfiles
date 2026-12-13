@@ -1,5 +1,3 @@
-# pylint: disable=import-outside-toplevel
-
 from __future__ import annotations
 
 import atexit
@@ -36,7 +34,7 @@ def run_script(
     script_path: Path,
     *,
     argv: tuple[str, ...] = (),
-    input: str = "",  # noqa: A002 -- subprocess.run引数名との対称性を優先する  # pylint: disable=redefined-builtin
+    input: str = "",  # noqa: A002 -- subprocess.run引数名との対称性を優先する
     env: dict[str, str] | None = None,
     cwd: Path | None = None,
     timeout: float | None = None,
@@ -93,7 +91,7 @@ def _run_via_server(
     script_path: Path,
     *,
     argv: tuple[str, ...],
-    input: str,  # noqa: A002  # pylint: disable=redefined-builtin
+    input: str,  # noqa: A002
     env: dict[str, str] | None,
     cwd: Path | None,
     timeout: float | None,
@@ -159,14 +157,14 @@ def _run_via_server(
 
 
 def _ensure_server() -> subprocess.Popen[bytes]:
-    global _SERVER  # noqa: PLW0603 -- テストプロセスごとの遅延シングルトン  # pylint: disable=global-statement
+    global _SERVER  # noqa: PLW0603 -- テストプロセスごとの遅延シングルトン
     if _SERVER is not None and _SERVER.poll() is None:
         return _SERVER
     if _SERVER is not None:
         _close_server(_SERVER)
         _SERVER = None
     try:
-        server = subprocess.Popen(  # noqa: S603 -- 自モジュールの再起動でありユーザー入力を経由しない  # pylint: disable=consider-using-with
+        server = subprocess.Popen(  # noqa: S603 -- 自モジュールの再起動でありユーザー入力を経由しない
             [sys.executable, str(Path(__file__).resolve())],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -178,7 +176,7 @@ def _ensure_server() -> subprocess.Popen[bytes]:
 
 
 def _terminate_server() -> None:
-    global _SERVER  # noqa: PLW0603  # pylint: disable=global-statement
+    global _SERVER  # noqa: PLW0603
     server = _SERVER
     _SERVER = None
     if server is not None:
@@ -207,49 +205,49 @@ def _close_server(server: subprocess.Popen[bytes]) -> None:
 atexit.register(_terminate_server)
 
 
-def _serve() -> None:  # pylint: disable=import-outside-toplevel
+def _serve() -> None:
 
-    import pyfltr.colloquial  # noqa: F401,PLC0415 -- 事前importが目的でありモジュール自体は未使用  # pylint: disable=import-outside-toplevel
-    import yaml  # noqa: F401,PLC0415 -- 同上  # pylint: disable=import-outside-toplevel
+    import pyfltr.colloquial  # noqa: F401,PLC0415 -- 事前importが目的でありモジュール自体は未使用
+    import yaml  # noqa: F401,PLC0415 -- 同上
 
     from agent_toolkit._agents_server import (
-        state as _agents_server_state,  # noqa: F401,PLC0415 -- 同上  # pylint: disable=import-outside-toplevel
+        state as _agents_server_state,  # noqa: F401,PLC0415 -- 同上
     )
     from agent_toolkit._common import (
-        file_lock as _file_lock,  # noqa: F401,PLC0415 -- 同上  # pylint: disable=import-outside-toplevel
+        file_lock as _file_lock,  # noqa: F401,PLC0415 -- 同上
     )
     from agent_toolkit._common import (
-        response_language_check as _response_language_check,  # noqa: F401,PLC0415 -- 同上  # pylint: disable=import-outside-toplevel
+        response_language_check as _response_language_check,  # noqa: F401,PLC0415 -- 同上
     )
     from agent_toolkit._common import (
-        session_state as _session_state,  # noqa: F401,PLC0415 -- 同上  # pylint: disable=import-outside-toplevel
+        session_state as _session_state,  # noqa: F401,PLC0415 -- 同上
     )
     from agent_toolkit._common import (
-        shell_segments as _shell_segments,  # noqa: F401,PLC0415 -- 同上  # pylint: disable=import-outside-toplevel
+        shell_segments as _shell_segments,  # noqa: F401,PLC0415 -- 同上
     )
     from agent_toolkit._common import (
-        transcript as _transcript,  # noqa: F401,PLC0415 -- 同上  # pylint: disable=import-outside-toplevel
+        transcript as _transcript,  # noqa: F401,PLC0415 -- 同上
     )
     from agent_toolkit._git import (
-        status as _git_status,  # noqa: F401,PLC0415 -- 同上  # pylint: disable=import-outside-toplevel
+        status as _git_status,  # noqa: F401,PLC0415 -- 同上
     )
     from agent_toolkit._hooks import (
-        background_tasks as _background_tasks,  # noqa: F401,PLC0415 -- 同上  # pylint: disable=import-outside-toplevel
+        background_tasks as _background_tasks,  # noqa: F401,PLC0415 -- 同上
     )
     from agent_toolkit._hooks import (
-        message_format as _message_format,  # noqa: F401,PLC0415 -- 同上  # pylint: disable=import-outside-toplevel
+        message_format as _message_format,  # noqa: F401,PLC0415 -- 同上
     )
     from agent_toolkit._hooks import (
-        stop_session as _stop_session,  # noqa: F401,PLC0415 -- 同上  # pylint: disable=import-outside-toplevel
+        stop_session as _stop_session,  # noqa: F401,PLC0415 -- 同上
     )
     from agent_toolkit._hooks import (
-        transcript_scan as _transcript_scan,  # noqa: F401,PLC0415 -- 同上  # pylint: disable=import-outside-toplevel
+        transcript_scan as _transcript_scan,  # noqa: F401,PLC0415 -- 同上
     )
     from agent_toolkit._plan import (
-        locations as _plan_file,  # noqa: F401,PLC0415 -- 同上  # pylint: disable=import-outside-toplevel
+        locations as _plan_file,  # noqa: F401,PLC0415 -- 同上
     )
     from agent_toolkit._plan import (
-        structure as _plan_format,  # noqa: F401,PLC0415 -- 同上  # pylint: disable=import-outside-toplevel
+        structure as _plan_format,  # noqa: F401,PLC0415 -- 同上
     )
 
     del (
@@ -327,9 +325,9 @@ def _run_child(request: dict) -> None:
     os.dup2(stdout_fd, 1)
     os.dup2(stderr_fd, 2)
 
-    sys.stdin = open(0, encoding="utf-8", closefd=False)  # noqa: SIM115  # pylint: disable=consider-using-with
-    sys.stdout = open(1, "w", encoding="utf-8", closefd=False)  # noqa: SIM115  # pylint: disable=consider-using-with
-    sys.stderr = open(2, "w", encoding="utf-8", closefd=False)  # noqa: SIM115  # pylint: disable=consider-using-with
+    sys.stdin = open(0, encoding="utf-8", closefd=False)  # noqa: SIM115
+    sys.stdout = open(1, "w", encoding="utf-8", closefd=False)  # noqa: SIM115
+    sys.stderr = open(2, "w", encoding="utf-8", closefd=False)  # noqa: SIM115
 
     os.environ.clear()
     os.environ.update(request["env"])
@@ -341,7 +339,6 @@ def _run_child(request: dict) -> None:
         runpy.run_path(script, run_name="__main__")
     except SystemExit as exc:
         # pylintの型推論器がSystemExit.codeを誤って定数と解釈する既知の限界に対する回避。
-        # pylint: disable-next=using-constant-test
         exit_code = exc.code if isinstance(exc.code, int) else (1 if exc.code else 0)
     except BaseException:  # noqa: BLE001  # 子プロセスの境界。トレースを出力して終了コードへ変換する
         traceback.print_exc()
@@ -349,7 +346,7 @@ def _run_child(request: dict) -> None:
     finally:
         sys.stdout.flush()
         sys.stderr.flush()
-        os._exit(exit_code)  # pylint: disable=protected-access
+        os._exit(exit_code)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ from agent_toolkit._testing import session_evidence_support as support
 from agent_toolkit._testing.sys_path import temporary_sys_path
 
 with temporary_sys_path(registered_script_path("session-review-prepare").parent):
-    import session_review_prepare as prepare_script  # noqa: E402  # pylint: disable=wrong-import-position,wrong-import-order,import-error
+    import session_review_prepare as prepare_script  # noqa: E402
 
 ROLE_PATH = "/plugin/share/reader-fit-review.subagent.md"
 NOW = datetime.datetime(2026, 10, 21, tzinfo=datetime.UTC)

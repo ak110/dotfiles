@@ -22,8 +22,6 @@ from agent_toolkit._testing import late_descendant, pytest_plugin, xdist_stop
 from agent_toolkit._testing.git_repository import init_repository, run_git
 from agent_toolkit._testing.pytest_plugin_support import _run_child_pytest
 
-# pylint: disable=protected-access
-
 
 def test_dedicated_basetemp_survives_pytest_but_cannot_be_used_twice(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch

@@ -69,7 +69,7 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
     disconnect_prepared = asyncio.Event()
     disconnect_cancelled = asyncio.Event()
     loop = asyncio.get_running_loop()
-    collect = claude._owned_runtime_processes  # pylint: disable=protected-access
+    collect = claude._owned_runtime_processes
     collection_delayed = False
 
     def observed_collect(root, known=(), **_kwargs):
@@ -147,7 +147,7 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
                         raise
 
         client = DisconnectClient([[SystemMessage("cleanup-session"), ResultMessage("状態: completed\n結果: 完了")]])
-        client._transport = SimpleNamespace(_process=process)  # pylint: disable=protected-access
+        client._transport = SimpleNamespace(_process=process)
         backend = claude.ClaudeServerManager({}, client_factory=lambda _options: client)
         real_stop = process_tree.stop_tree
         fail_reclaim = outcome in {"residual", "unresolved"}

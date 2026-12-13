@@ -96,7 +96,7 @@ class Assignments:
 
 
 def _selection_document(root: pathlib.Path, path: str) -> object:
-    import yaml  # pylint: disable=import-outside-toplevel
+    import yaml
 
     try:
         return yaml.safe_load(read_owned_evidence(root, path))
@@ -105,7 +105,7 @@ def _selection_document(root: pathlib.Path, path: str) -> object:
 
 
 def priority_selections(path: pathlib.Path) -> list[tuple[str, str, str, str, str | None, str | None]] | None:
-    from agent_toolkit._plan import selection as wi_selection  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._plan import selection as wi_selection
 
     rows = wi_selection.decisions(_selection_document(path.parent, str(path)))
     if rows is None:
@@ -173,8 +173,8 @@ def _verification_failure(record: dict, root: pathlib.Path) -> tuple[str, str] |
 def _current_lane(
     info: ResumeInfo, inputs: dict[str, str], root: pathlib.Path, selection_document: SelectionReader
 ) -> _LaneSelection | None:
-    from agent_toolkit._atk import lane_integration_input, lane_records  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._plan import selection as wi_selection  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk import lane_integration_input, lane_records
+    from agent_toolkit._plan import selection as wi_selection
 
     lane = inputs.get("レーン識別子", "")
     path = pathlib.Path(inputs.get("所有登録", ""))
@@ -264,7 +264,7 @@ def _current_lane(
 
 
 def _initial_lane_wis(document: object, decisions: list[object] | None, lane: str) -> set[str]:
-    from agent_toolkit._plan import selection as wi_selection  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._plan import selection as wi_selection
 
     if not isinstance(document, dict):
         return set()
@@ -324,7 +324,7 @@ def _role(info: ResumeInfo) -> str | None:
 def assignments(
     session_id: str, snapshot: ProgressWiSnapshot, state: dict, now: float, *, environment: Mapping[str, str] | None = None
 ) -> Assignments:
-    from agent_toolkit._atk import managed_temp  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk import managed_temp
 
     result = Assignments()
     tracked = state.get("agents_server_sessions", {})
@@ -371,7 +371,7 @@ def assignments(
 
 
 def _owned_plan_wis(owner: str) -> tuple[dict[pathlib.Path, set[str]], bool]:
-    from agent_toolkit._plan import locations, owner_records, structure  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._plan import locations, owner_records, structure
 
     plans: dict[pathlib.Path, set[str]] = {}
     missing = False
@@ -392,7 +392,7 @@ def _owned_plan_wis(owner: str) -> tuple[dict[pathlib.Path, set[str]], bool]:
 
 
 def _tracked_sessions(session: str) -> dict:
-    from agent_toolkit._common import session_state  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import session_state
 
     records = session_state.read_state(session).get("agents_server_sessions")
     return records if isinstance(records, dict) and len(records) <= 256 else {}
@@ -411,7 +411,7 @@ class _AssignmentScan:
 
 
 def _lane_reviews(scan: _AssignmentScan, lanes: set[str]) -> set[str]:
-    from agent_toolkit._common import session_registry  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import session_registry
 
     assert scan.live is not None
     covered = set()
@@ -485,7 +485,7 @@ def _retired_priority_lane(scan: _AssignmentScan, info: ResumeInfo, inputs: dict
 def _assigned_session(
     scan: _AssignmentScan, session: str, record: object, root: pathlib.Path, *, physical_root: str | None = None
 ) -> None:
-    from agent_toolkit._common import session_registry  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._common import session_registry
 
     result, live = scan.result, scan.live
 

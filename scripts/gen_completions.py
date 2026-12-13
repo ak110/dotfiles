@@ -23,7 +23,7 @@ import tomllib
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_REPO_ROOT))
 
-from pytools._internal import common  # pylint: disable=wrong-import-position  # noqa: E402
+from pytools._internal import common  # noqa: E402
 
 _PYPROJECT = _REPO_ROOT / "pyproject.toml"
 _PYTOOLS_OUTPUT = _REPO_ROOT / "completions" / "_pytools.bash"

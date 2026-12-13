@@ -1,7 +1,5 @@
 """起動し直したClaude CLIから復元通知の後に依頼turnの結果を受け取る。"""
 
-# pylint: disable=protected-access,useless-import-alias
-
 import asyncio
 import contextlib
 import pathlib

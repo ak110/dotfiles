@@ -1,7 +1,5 @@
 """利用上限・残高不足の判定を、agents_serverの生成コードが作った`error`で確かめる。  pyfltr: allow-comment"""
 
-# pylint: disable=protected-access
-
 from __future__ import annotations
 
 import pathlib

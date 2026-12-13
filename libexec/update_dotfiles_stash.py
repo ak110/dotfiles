@@ -15,9 +15,9 @@ import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "agent-toolkit"))
 
-from agent_toolkit._atk import outcome, worktree_stash  # noqa: E402  # pylint: disable=wrong-import-position,import-error
-from agent_toolkit._common import file_lock, private_notes  # noqa: E402  # pylint: disable=wrong-import-position,import-error
-from agent_toolkit._git import command as git_command  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+from agent_toolkit._atk import outcome, worktree_stash  # noqa: E402
+from agent_toolkit._common import file_lock, private_notes  # noqa: E402
+from agent_toolkit._git import command as git_command  # noqa: E402
 
 RETENTION = datetime.timedelta(days=7)
 
@@ -161,20 +161,20 @@ def _sweep(worktree: pathlib.Path, protection_prefix: str, notices_path: pathlib
 
 def sweep(*, cwd: pathlib.Path | None = None, now: datetime.datetime | None = None) -> int:
     worktree = (cwd or pathlib.Path.cwd()).resolve()
-    if worktree_stash._is_queue_repository(worktree, private_notes.default_private_notes()):  # pylint: disable=protected-access
+    if worktree_stash._is_queue_repository(worktree, private_notes.default_private_notes()):
         outcome.report_failure(
-            worktree_stash._QUEUE_REPOSITORY_ERROR,  # pylint: disable=protected-access
-            next_action=worktree_stash._QUEUE_REPOSITORY_NEXT_ACTION,  # pylint: disable=protected-access
+            worktree_stash._QUEUE_REPOSITORY_ERROR,
+            next_action=worktree_stash._QUEUE_REPOSITORY_NEXT_ACTION,
         )
         return 2
-    common_dir = worktree_stash._common_dir(worktree)  # pylint: disable=protected-access
+    common_dir = worktree_stash._common_dir(worktree)
     if common_dir is None:
         return 1
-    protection_prefix = worktree_stash._protection_ref(_STASH_PREFIX, worktree, common_dir)  # pylint: disable=protected-access
+    protection_prefix = worktree_stash._protection_ref(_STASH_PREFIX, worktree, common_dir)
     if protection_prefix is None:
         return 1
     try:
-        with (common_dir / worktree_stash._LOCK_NAME).open("a+", encoding="utf-8") as lock_file:  # pylint: disable=protected-access
+        with (common_dir / worktree_stash._LOCK_NAME).open("a+", encoding="utf-8") as lock_file:
             file_lock.acquire_lock(lock_file)
             try:
                 return _sweep(worktree, protection_prefix, common_dir / _NOTICES, now or datetime.datetime.now(datetime.UTC))

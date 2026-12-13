@@ -15,11 +15,11 @@ from pytools._internal import claude_plugin_settings
 from pytools._internal import common as _common
 from pytools._internal import install_claude_plugins as _install_claude_plugins
 
-from ._test_helpers import _disable_auto_managed_plugins as _disable_auto_managed_plugins  # pylint: disable=useless-import-alias
-from ._test_helpers import _fake_target_info as _fake_target_info  # pylint: disable=useless-import-alias
-from ._test_helpers import _fake_which_present as _fake_which_present  # pylint: disable=useless-import-alias
+from ._test_helpers import _disable_auto_managed_plugins as _disable_auto_managed_plugins
+from ._test_helpers import _fake_target_info as _fake_target_info
+from ._test_helpers import _fake_which_present as _fake_which_present
 from ._test_helpers import _FakeResult, assert_scope_user_install_calls, command_matches, make_fresh_install_fake
-from ._test_helpers import _isolate_plugin_cleanup as _isolate_plugin_cleanup  # pylint: disable=useless-import-alias
+from ._test_helpers import _isolate_plugin_cleanup as _isolate_plugin_cleanup
 
 
 @pytest.fixture(name="enabled_target_plugins")
@@ -78,7 +78,7 @@ class TestReadInstalledFromFile:
             lambda _root: ({"agent-toolkit": "0.2.0"}, set()),
         )
         monkeypatch.setattr(_common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name))
-        monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001  # pylint: disable=protected-access  # 引数注入では到達不能（グローバル状態の差し替え）
+        monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001  # 引数注入では到達不能（グローバル状態の差し替え）
         monkeypatch.setattr(_claude_marketplace, "is_directory_type_registered", lambda: False)
         monkeypatch.setattr(_install_claude_plugins, "_auto_disable_plugins", lambda _raw, _enabled: (0, 0))
         monkeypatch.setattr(_install_claude_plugins, "compute_recommended_commands", lambda _raw, _enabled: [])
@@ -114,7 +114,7 @@ class TestReadInstalledFromFile:
             lambda _root: ({"agent-toolkit": "0.2.0"}, set()),
         )
         monkeypatch.setattr(_common, "resolve_executable", lambda name, **_kwargs: pathlib.Path(name))
-        monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001  # pylint: disable=protected-access  # 引数注入では到達不能（グローバル状態の差し替え）
+        monkeypatch.setattr(_claude_marketplace, "_check_marketplace_from_file", lambda: None)  # noqa: SLF001  # 引数注入では到達不能（グローバル状態の差し替え）
         monkeypatch.setattr(_claude_marketplace, "is_directory_type_registered", lambda: False)
         monkeypatch.setattr(_install_claude_plugins, "_auto_disable_plugins", lambda _raw, _enabled: (0, 0))
         monkeypatch.setattr(_install_claude_plugins, "compute_recommended_commands", lambda _raw, _enabled: [])

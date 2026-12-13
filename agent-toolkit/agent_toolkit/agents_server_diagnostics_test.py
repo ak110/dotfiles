@@ -51,7 +51,7 @@ async def test_write_failure_after_exit_reports_command_returncode_and_stderr(mo
         client.process = await asyncio.create_subprocess_exec(
             *command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
         )
-        client._stderr_task = asyncio.create_task(client._read_stderr())  # pylint: disable=protected-access
+        client._stderr_task = asyncio.create_task(client._read_stderr())
         assert await client.process.wait() == 29
         with pytest.raises(subject.AppServerError) as raised:
             for _ in range(100):
@@ -102,9 +102,9 @@ async def test_app_server_stderr_redacts_before_taking_tail(monkeypatch: pytest.
 
 def test_claude_initialization_stderr_redacts_before_taking_tail() -> None:
     """Claude SDKの初期化の標準エラーも、末尾の上限を取る前に伏せる。"""
-    from agent_toolkit._agents_server import claude_diagnostics  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import claude_diagnostics
 
-    diagnostic = claude_diagnostics._InitializationDiagnostic()  # pylint: disable=protected-access
+    diagnostic = claude_diagnostics._InitializationDiagnostic()
     diagnostic.capture_stderr("https://" + "A" * 45 + "@example.org\n")
     diagnostic.capture_stderr("z" * 3950 + "\n")
     assert "A" * 10 not in diagnostic.stderr

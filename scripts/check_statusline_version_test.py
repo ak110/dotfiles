@@ -284,7 +284,7 @@ def test_release_tag_on_non_commit_object_is_a_precondition_failure(
 def test_release_tag_lookup_failure_is_not_treated_as_missing_tag(repo: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """タグ照会がGitの障害で失敗した場合は、タグ不在として扱わず前提の失敗とする。"""
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
-    original = check_statusline_version._git  # pylint: disable=protected-access
+    original = check_statusline_version._git
 
     def _failing_lookup(repo_root: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
         if args[:3] == ("rev-parse", "--verify", "--quiet"):

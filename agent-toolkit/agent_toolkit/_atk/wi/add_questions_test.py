@@ -1,7 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-
-# pylint: disable=protected-access,subprocess-run-check
-
 import pathlib
 import subprocess
 from collections.abc import Iterator

@@ -5,8 +5,6 @@ warmup の失敗経路が、外部コマンドの標準エラーと標準出力�
 現れず、ユーザーと後続の調査主体が原因へ到達できない。
 """
 
-# pylint: disable=protected-access
-
 import asyncio
 import logging
 import pathlib

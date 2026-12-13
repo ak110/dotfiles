@@ -111,8 +111,8 @@ def _manual_browser_main(argv: list[str]) -> int:
                         return child.wait(timeout=10)
 
     if args.mode == "cli":
-        from agent_toolkit import atk  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-        from agent_toolkit._atk.serve import cli  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        from agent_toolkit import atk  # noqa: PLC0415
+        from agent_toolkit._atk.serve import cli  # noqa: PLC0415
 
         notes = root / "private-notes"
         _require_browser_paths(root, {"home": Path.home(), "WI": notes})

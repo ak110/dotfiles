@@ -40,7 +40,7 @@ def test_configured_scope(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatc
     clone = git.init_repository(tmp_path / "clone", origin="git@example.test:team/one.git")
     two = git.init_repository(tmp_path / "two", origin="https://example.test/team/two.git")
 
-    path = config._config_file_path()  # noqa: SLF001  # pylint: disable=protected-access
+    path = config._config_file_path()  # noqa: SLF001
     path.parent.mkdir(parents=True, exist_ok=True)
     entry = {"edit": "allow", "process_loop": True}
     path.write_text(json.dumps({"repositories": json.dumps({str(one): entry, str(two): entry})}), encoding="utf-8")

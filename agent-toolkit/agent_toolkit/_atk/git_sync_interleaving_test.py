@@ -212,7 +212,7 @@ def scheduled_git(monkeypatch: pytest.MonkeyPatch) -> None:
 
     def timed(command: list[str], kwargs: dict[str, Any]) -> subprocess.CompletedProcess[bytes]:
         started = time.monotonic()
-        result = subprocess.run(command, **kwargs)  # noqa: PLW1510  # pylint: disable=subprocess-run-check
+        result = subprocess.run(command, **kwargs)  # noqa: PLW1510
         _LAUNCHES[0] += 1
         _LAUNCHES[1] += time.monotonic() - started
         return result
@@ -236,13 +236,13 @@ def scheduled_git(monkeypatch: pytest.MonkeyPatch) -> None:
             run.commits[name] = _ref(pathlib.Path(str(kwargs["cwd"])), "refs/heads/main") or ""
         return result
 
-    real_acquire = git_sync_lock._RepoLock.acquire  # pylint: disable=protected-access
-    real_release = git_sync_lock._RepoLock.release  # pylint: disable=protected-access
+    real_acquire = git_sync_lock._RepoLock.acquire
+    real_release = git_sync_lock._RepoLock.release
 
-    def acquire(self: git_sync_lock._RepoLock, *args: Any, **kwargs: Any) -> Any:  # pylint: disable=protected-access
+    def acquire(self: git_sync_lock._RepoLock, *args: Any, **kwargs: Any) -> Any:
         run = _CURRENT[0]
         first = not self.is_locked
-        resource = ("clone", str(pathlib.Path(self._repo_path).resolve()))  # pylint: disable=protected-access
+        resource = ("clone", str(pathlib.Path(self._repo_path).resolve()))
         if run is not None and first:
             run.before(_Op(resource, True, "repo_lockの取得", lock_file=self.lock_file))
         result = real_acquire(self, *args, **kwargs)
@@ -250,20 +250,20 @@ def scheduled_git(monkeypatch: pytest.MonkeyPatch) -> None:
             run.note_lock(self.lock_file, resource, held=True)
         return result
 
-    def release(self: git_sync_lock._RepoLock, force: bool = False) -> None:  # pylint: disable=protected-access
+    def release(self: git_sync_lock._RepoLock, force: bool = False) -> None:
         was_locked = self.is_locked
         real_release(self, force)
         run = _CURRENT[0]
         if run is not None and was_locked and not self.is_locked:
-            resource = ("clone", str(pathlib.Path(self._repo_path).resolve()))  # pylint: disable=protected-access
+            resource = ("clone", str(pathlib.Path(self._repo_path).resolve()))
             run.note_lock(self.lock_file, resource, held=False)
 
     monkeypatch.setenv("GIT_AUTHOR_DATE", "2026-11-19T00:00:00+00:00")
     monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-11-19T00:00:00+00:00")
     monkeypatch.setattr(background_sync, "_files", lambda notes: (notes.parent / "worker.lock", notes.parent / "worker.json"))
     monkeypatch.setattr(git_command, "_launch", launch)
-    monkeypatch.setattr(git_sync_lock._RepoLock, "acquire", acquire)  # pylint: disable=protected-access
-    monkeypatch.setattr(git_sync_lock._RepoLock, "release", release)  # pylint: disable=protected-access
+    monkeypatch.setattr(git_sync_lock._RepoLock, "acquire", acquire)
+    monkeypatch.setattr(git_sync_lock._RepoLock, "release", release)
 
 
 class _Repositories:

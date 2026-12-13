@@ -1,7 +1,5 @@
 """update_claude_settingsの基本動作の試験。"""
 
-# pylint: disable=protected-access
-
 import codecs
 import json
 import shutil

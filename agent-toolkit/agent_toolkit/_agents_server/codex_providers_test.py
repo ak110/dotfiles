@@ -25,7 +25,6 @@ from agent_toolkit._testing.codex_provider_support import (
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions, zero_credit_cap
 
 # 公開結果とRPCの内部状態を比較する。
-# pylint: disable=protected-access
 
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
