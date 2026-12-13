@@ -201,10 +201,8 @@ def checkout_plan(
         copied: list[pathlib.Path] = []
         try:
             for destination in destinations:
-                descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                _plans_bundle.write_exclusive_private_bytes(destination, snapshots[destination.name])
                 copied.append(destination)
-                with os.fdopen(descriptor, "wb") as output:
-                    output.write(snapshots[destination.name])
             with created_record.open("x", encoding="utf-8") as output:
                 copied.append(created_record)
                 date = f"{relative_main.parts[0]}-{relative_main.parts[1]}-{relative_main.name[:2]}"
@@ -261,10 +259,8 @@ def checkout_ci_review(
         copied: list[pathlib.Path] = []
         try:
             for destination in destinations:
-                descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                _plans_bundle.write_exclusive_private_bytes(destination, snapshots[destination.name])
                 copied.append(destination)
-                with os.fdopen(descriptor, "wb") as output:
-                    output.write(snapshots[destination.name])
             write_checkout_record(relative, snapshots, duplicate_error=duplicate_error, directory=directory)
         except Exception:
             for path in copied:

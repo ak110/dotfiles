@@ -14,23 +14,25 @@ OFFICIAL_URL = "https://github.com/ak110/dotfiles.git"
 SPARSE_PATHS = [".claude-plugin", "agent-toolkit", "agent-basics"]
 
 
-def _close_app_server(process: subprocess.Popen[str], reader: threading.Thread) -> None:
-    assert process.stdin is not None
-    with contextlib.suppress(BrokenPipeError):
-        process.stdin.close()
-    reader.join(timeout=5)
-    if not reader.is_alive():
-        try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            pass
-        else:
-            return
+def _close_app_server(process: subprocess.Popen[str], reader: threading.Thread | None) -> None:
+    if process.stdin is not None:
+        with contextlib.suppress(BrokenPipeError):
+            process.stdin.close()
+    if reader is not None:
+        reader.join(timeout=5)
+        if not reader.is_alive():
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+            else:
+                return
     # 単体導入では配布先に回収ライブラリがないため、起動時に専有したプロセス群を回収する。 pyfltr: allow-comment
     with contextlib.suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGKILL)
     process.wait(timeout=5)
-    reader.join(timeout=1)
+    if reader is not None:
+        reader.join(timeout=1)
 
 
 def _migrate_registration() -> None:
@@ -41,45 +43,47 @@ def _migrate_registration() -> None:
         encoding="utf-8",
         start_new_session=True,
     )
-    assert process.stdin is not None and process.stdout is not None
-    responses: Queue[str | None] = Queue()
-
-    def read_responses() -> None:
-        assert process.stdout is not None
-        for line in process.stdout:
-            responses.put(line)
-        responses.put(None)
-
-    reader = threading.Thread(target=read_responses, daemon=True)
-    reader.start()
-
-    def exchange(method: str, params: dict[str, Any], request_id: int | None = None) -> dict[str, Any]:
-        request: dict[str, Any] = {"method": method, "params": params}
-        if request_id is not None:
-            request["id"] = request_id
-        assert process.stdin is not None
-        process.stdin.write(json.dumps(request) + "\n")
-        process.stdin.flush()
-        deadline = time.monotonic() + 20
-        while request_id is not None:
-            try:
-                line = responses.get(timeout=max(0, deadline - time.monotonic()))
-            except Empty:
-                raise RuntimeError(f"Codex {method} の応答が20秒以内にない") from None
-            if time.monotonic() > deadline:
-                raise RuntimeError(f"Codex {method} の応答が20秒以内にない")
-            if line is None:
-                break
-            response = json.loads(line)
-            if response.get("id") == request_id:
-                if error := response.get("error"):
-                    raise RuntimeError(f"Codex {method} が設定の照合に失敗: {error.get('code')}")
-                return response["result"]
-        if request_id is not None:
-            raise RuntimeError(f"Codex {method} の応答前に終了した")
-        return {}
-
+    reader: threading.Thread | None = None
     try:
+        assert process.stdin is not None and process.stdout is not None
+        responses: Queue[str | None] = Queue()
+
+        def read_responses() -> None:
+            assert process.stdout is not None
+            for line in process.stdout:
+                responses.put(line)
+            responses.put(None)
+
+        thread = threading.Thread(target=read_responses, daemon=True)
+        thread.start()
+        reader = thread
+
+        def exchange(method: str, params: dict[str, Any], request_id: int | None = None) -> dict[str, Any]:
+            request: dict[str, Any] = {"method": method, "params": params}
+            if request_id is not None:
+                request["id"] = request_id
+            assert process.stdin is not None
+            process.stdin.write(json.dumps(request) + "\n")
+            process.stdin.flush()
+            deadline = time.monotonic() + 20
+            while request_id is not None:
+                try:
+                    line = responses.get(timeout=max(0, deadline - time.monotonic()))
+                except Empty:
+                    raise RuntimeError(f"Codex {method} の応答が20秒以内にない") from None
+                if time.monotonic() > deadline:
+                    raise RuntimeError(f"Codex {method} の応答が20秒以内にない")
+                if line is None:
+                    break
+                response = json.loads(line)
+                if response.get("id") == request_id:
+                    if error := response.get("error"):
+                        raise RuntimeError(f"Codex {method} が設定の照合に失敗: {error.get('code')}")
+                    return response["result"]
+            if request_id is not None:
+                raise RuntimeError(f"Codex {method} の応答前に終了した")
+            return {}
+
         exchange("initialize", {"clientInfo": {"name": "dotfiles-install", "version": "1"}}, 0)
         exchange("initialized", {})
         result = exchange("config/read", {"includeLayers": True}, 1)
@@ -110,7 +114,7 @@ def _migrate_registration() -> None:
         try:
             _close_app_server(process, reader)
         finally:
-            if not reader.is_alive():
+            if process.stdout is not None and (reader is None or not reader.is_alive()):
                 process.stdout.close()
 
 

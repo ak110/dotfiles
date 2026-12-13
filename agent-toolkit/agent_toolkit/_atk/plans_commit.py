@@ -399,9 +399,7 @@ def commit_ci_review(
                 elif saved_file.name in saved_contents:
                     saved_file.write_bytes(content)
                 else:
-                    descriptor = os.open(saved_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                    with os.fdopen(descriptor, "wb") as output:
-                        output.write(content)
+                    _plans_bundle.write_exclusive_private_bytes(saved_file, content)
         for saved_file in saved_files:
             if saved_file.name in working_contents and saved_file.read_bytes() != working_contents[saved_file.name]:
                 raise _wi_web_input.WebInputError(

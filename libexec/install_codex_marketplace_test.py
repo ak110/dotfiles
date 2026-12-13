@@ -86,3 +86,24 @@ def test_stalled_server_stops_only_the_owned_process_group(stdout_open: bool, mo
     stop.assert_called_once_with(42, subject.signal.SIGKILL)
     assert process.wait.call_count == (1 if stdout_open else 2)
     assert reader.join.call_args_list == [call(timeout=5), call(timeout=1)]
+
+
+def test_popen_is_closed_when_reader_thread_start_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    process = Mock(pid=77)
+    process.stdin = Mock()
+    process.stdout = Mock()
+    monkeypatch.setattr(subject.subprocess, "Popen", Mock(return_value=process))
+    stop = Mock()
+    monkeypatch.setattr(subject.os, "killpg", stop, raising=False)
+
+    def _fail_start(self: Any) -> None:
+        del self
+        raise RuntimeError("thread start failed")
+
+    monkeypatch.setattr(subject.threading.Thread, "start", _fail_start)
+
+    assert subject.main() == 1
+    process.stdin.close.assert_called_once_with()
+    process.stdout.close.assert_called_once_with()
+    stop.assert_called_once_with(77, subject.signal.SIGKILL)
+    process.wait.assert_called_once_with(timeout=5)

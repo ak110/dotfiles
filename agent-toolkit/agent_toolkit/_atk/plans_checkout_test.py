@@ -428,3 +428,72 @@ def test_dated_working_input_does_not_replace_flat_checkout(tmp_path: pathlib.Pa
     assert flat.read_text(encoding="utf-8") == "# 取得した編集\n"
     assert dated.read_text(encoding="utf-8") == "# 年月付きの編集\n"
     assert saved.read_bytes() == before
+
+
+def test_write_exclusive_private_bytes_closes_fd_and_unlinks_on_fdopen_error(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_toolkit._atk import plans_bundle  # noqa: PLC0415
+
+    target = tmp_path / "new.md"
+    closed: list[int] = []
+    real_close = plans_bundle.os.close
+
+    def _track_close(fd: int) -> None:
+        closed.append(fd)
+        real_close(fd)
+
+    def _fail_fdopen(_fd: int, _mode: str) -> object:
+        raise OSError("fdopen failed")
+
+    monkeypatch.setattr(plans_bundle.os, "close", _track_close)
+    monkeypatch.setattr(plans_bundle.os, "fdopen", _fail_fdopen)
+
+    with pytest.raises(OSError, match="fdopen failed"):
+        plans_bundle.write_exclusive_private_bytes(target, b"hello")
+
+    assert len(closed) == 1
+    assert not target.exists()
+
+
+def test_write_exclusive_private_bytes_keeps_existing_file_on_file_exists_error(tmp_path: pathlib.Path) -> None:
+    from agent_toolkit._atk import plans_bundle  # noqa: PLC0415
+
+    existing = tmp_path / "existing.md"
+    existing.write_bytes(b"keep")
+
+    with pytest.raises(FileExistsError):
+        plans_bundle.write_exclusive_private_bytes(existing, b"overwrite")
+
+    assert existing.read_bytes() == b"keep"
+
+
+def test_copy_working_bundle_closes_fd_and_unlinks_temp_on_fdopen_error(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_toolkit._atk import plans_storage  # noqa: PLC0415
+
+    notes = tmp_path / "private-notes"
+    working = tmp_path / "working"
+    working.mkdir()
+    source = working / "14-0100_fdopen.md"
+    source.write_text("# test\n", encoding="utf-8")
+    closed: list[int] = []
+    real_close = plans_storage.os.close
+
+    def _track_close(fd: int) -> None:
+        closed.append(fd)
+        real_close(fd)
+
+    def _fail_fdopen(_fd: int, *_args: object, **_kwargs: object) -> object:
+        raise OSError("fdopen failed")
+
+    monkeypatch.setattr(plans_storage.os, "close", _track_close)
+    monkeypatch.setattr(plans_storage.os, "fdopen", _fail_fdopen)
+
+    with pytest.raises(OSError, match="fdopen failed"):
+        plans_storage.copy_working_bundle(notes, pathlib.Path("2026/12/14-0100_fdopen.md"), (source,))
+
+    assert len(closed) == 1
+    dest_dir = _plan_file.saved_plans_root(notes, _plan_file.NEW_PLANS_DIRECTORY) / "2026" / "12"
+    assert list(dest_dir.iterdir()) == []

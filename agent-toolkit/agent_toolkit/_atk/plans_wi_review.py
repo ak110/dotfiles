@@ -1,4 +1,3 @@
-import os
 import pathlib
 import re
 
@@ -102,10 +101,8 @@ def checkout_wi_review(
             for source in plans_bundle.with_similar_review(saved):
                 content = source.read_bytes()
                 destination = root / source.name
-                descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                plans_bundle.write_exclusive_private_bytes(destination, content)
                 copied.append(destination)
-                with os.fdopen(descriptor, "wb") as output:
-                    output.write(content)
         except Exception:
             for path in copied:
                 path.unlink()
