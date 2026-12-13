@@ -311,7 +311,12 @@
   color: var(--color-on-danger);
   background: var(--color-danger-fill);
 }
+:is(#screen-wi, .wi-reference-layer) .operation-notice[data-error="true"] :focus-visible {
+  outline-color: var(--color-on-danger);
+}
 :is(#screen-wi, .wi-reference-layer) .operation-notice-message {
+  max-height: 30svh;
+  overflow-y: auto;
   min-width: 0;
   flex: 1;
   overflow-wrap: anywhere;

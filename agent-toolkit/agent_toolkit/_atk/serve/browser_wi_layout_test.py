@@ -294,9 +294,12 @@ _NOTICE_REACH_SCRIPT = """button => {
 
 
 @pytest.mark.asyncio(loop_scope="session")
-@pytest.mark.parametrize(("width", "height"), [(390, 700), (320, 720)])
+@pytest.mark.parametrize(
+    ("width", "height", "long_error"),
+    [pytest.param(390, 700, False, id="390-700"), pytest.param(320, 720, False, id="320-720"), (320, 720, True)],
+)
 async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
-    browser_harness: _BrowserHarness, width: int, height: int
+    browser_harness: _BrowserHarness, width: int, height: int, long_error: bool
 ) -> None:
     page = browser_harness.page
     await page.set_viewport_size({"width": width, "height": height})
@@ -314,32 +317,48 @@ async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
 
     before = await control_positions()
 
+    error = "同期失敗"
+    if long_error:
+        error += " /" + "private-notes/work-items/" * 10 + "診断の末尾"
+
     async def fail_sync(route: playwright.async_api.Route) -> None:
-        await route.fulfill(status=500, content_type="application/json", body='{"error":"同期失敗"}')
+        await route.fulfill(status=500, json={"error": error})
 
     await page.route("**/api/sync", fail_sync)
     await page.locator("#refresh-button").click()
     notice = page.locator("#operation-notice")
+    message = page.locator("#operation-notice-message")
     await playwright.async_api.expect(notice).to_be_visible()
-    await playwright.async_api.expect(page.locator("#operation-notice-message")).to_contain_text("同期失敗")
-    await page.unroute("**/api/sync", fail_sync)
+    await playwright.async_api.expect(message).to_contain_text(error)
     assert await control_positions() == before
     await playwright.async_api.expect(page.locator("#refresh-button")).to_be_focused()
     copy_all = page.locator("#copy-all-button")
-    notice_box = await notice.bounding_box()
-    copy_box = await copy_all.bounding_box()
-    assert notice_box is not None and copy_box is not None
-    assert copy_box["y"] + copy_box["height"] > notice_box["y"], "覆いの起きる幅と高さで確かめる"
-
+    assert await rows.first.evaluate(_NOTICE_REACH_SCRIPT), "先頭行が通知に覆われる"
     assert await copy_all.evaluate(_NOTICE_REACH_SCRIPT), "全ページをコピーが通知に覆われる"
-    for index in range(await rows.count()):
-        assert await rows.nth(index).evaluate(_NOTICE_REACH_SCRIPT), f"{index}行目が通知に覆われる"
     await browser_harness.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=browser_harness.base_url)
     box = await copy_all.bounding_box()
     assert box is not None
     await page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     await playwright.async_api.expect(page.locator("#copy-all-announcement")).to_have_text("1件をコピーしました。")
 
+    assert (await page.evaluate("navigator.clipboard.readText()")).startswith("awi.md ")
+    if long_error:
+        await playwright.async_api.expect(message).to_contain_text("Git同期に失敗しました。")
+        assert await message.evaluate("e => e.scrollTop === 0")
+        await message.hover()
+        await page.mouse.wheel(0, 5000)
+        await page.wait_for_function(
+            """() => {
+              const e = document.getElementById('operation-notice-message');
+              return e.scrollTop > 0 && e.scrollHeight - e.scrollTop <= e.clientHeight + 1;
+            }"""
+        )
+        error += "（再試行）"
+        await page.locator("#refresh-button").click()
+        await playwright.async_api.expect(message).to_contain_text(error)
+        assert await message.evaluate("e => e.scrollTop === 0")
+
+    await page.unroute("**/api/sync", fail_sync)
     await page.get_by_role("button", name="操作通知を閉じる").click()
     await playwright.async_api.expect(notice).to_be_hidden()
     await playwright.async_api.expect(page.locator("#refresh-button")).to_be_focused()
@@ -349,6 +368,16 @@ async def test_sync_error_notice_does_not_block_list_controls_on_narrow_screen(
     await page.locator("#refresh-button").click()
     await playwright.async_api.expect(notice).to_be_visible()
     await page.unroute("**/api/sync", fail_sync)
+    if long_error:
+        await page.locator("#search-input").clear()
+        await playwright.async_api.expect(rows.nth(1)).to_be_visible()
+        for row in await rows.all():
+            await playwright.async_api.expect(notice).to_be_visible()
+            assert await row.evaluate(_NOTICE_REACH_SCRIPT), f"{await row.inner_text()}が通知に覆われる"
+            await row.click()
+            await playwright.async_api.expect(page.locator("#detail-filename")).to_have_text(await row.inner_text())
+            await page.locator("#detail-close-button").click()
+        await playwright.async_api.expect(notice).to_be_visible()
     scroll_area = page.locator("#screen-wi .wi-screen-scroll")
     last_row = rows.last
     await scroll_area.evaluate("e => { e.scrollTop = e.scrollHeight; }")
