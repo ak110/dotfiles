@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import pathlib
 import shlex
 import shutil
@@ -35,6 +36,27 @@ def _with_basetemp(arguments: Sequence[str], path: pathlib.Path) -> list[str] | 
     return [*args[:index], f"--pytest-args={shlex.join(pytest_args)}", *args[last:]]
 
 
+def _requests_short_checks(mode: str, arguments: list[str]) -> bool:
+    if mode != "run":
+        return False
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
+    parser.add_argument("--commands", action="append", default=[])
+    parser.add_argument("--short-static", default="")
+    parser.add_argument("--pytest-args")
+    try:
+        options, _ = parser.parse_known_args(arguments)
+    except argparse.ArgumentError:
+        return False
+    commands = {name for group in options.commands for name in group.split(",")}
+    requested = {name.strip() for name in options.short_static.split(",")}
+    return (
+        options.pytest_args is None
+        and bool(commands)
+        and commands.isdisjoint({"", "pytest", "test", "fast"})
+        and commands <= requested
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="既存のpyfltr CLIへ、呼出しごとのfixture用一時領域を渡す。")
     parser.add_argument("--launcher", choices=("uv-run", "uvx"), default="uv-run", help="pyfltrの起動方法（既定: uv-run）")
@@ -50,7 +72,13 @@ def main() -> int:
     arguments = options.arguments
     if any(argument in {"-h", "--help"} for argument in arguments):
         return subprocess.call([*command, *arguments])  # noqa: S603
-    prepared = _with_basetemp(arguments, create_output_temp("verification").resolve() / "pytest")
+    path = create_output_temp("verification").resolve() / "pytest"
+    if _requests_short_checks(options.mode, arguments):
+        # 検査別引数で枠待ちを起こさず、別名で起動するpytestの一時領域も分ける。  pyfltr: allow-comment
+        addopts = shlex.join([f"--basetemp={path.as_posix()}"])
+        env = {**os.environ, "PYTEST_ADDOPTS": f"{os.environ.get('PYTEST_ADDOPTS', '')} {addopts}"}
+        return subprocess.call([*command, *arguments], env=env)  # noqa: S603
+    prepared = _with_basetemp(arguments, path)
     return subprocess.call([*command, *(arguments if prepared is None else prepared)])  # noqa: S603
 
 
