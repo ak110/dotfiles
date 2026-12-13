@@ -1,18 +1,3 @@
-"""レビュー評価セットの事例を準備し、レビュー担当の返却した指摘を期待と照合して採点する。
-
-レビュー担当への指示（`agent-toolkit/skills/delegate/roles/exec-review.subagent.md`と`exec-review.parent.md`、
-`agent-basics:review-standards`など）やモデルの割り当てを変える前後に、
-同じ事例で見逃しと誤指摘の件数を比べるための手動コマンドである。
-モデルの費用がかかるため、CIや定期工程からは起動しない。
-
-起動は`uv run --frozen python scripts/review_eval.py <prepare|score|store> ...`とする。
-レビュー担当の起動はagents_serverのMCP（`start`）からしか行えないため、本コマンドは起動に渡す入力の準備と、
-返却された管理表の採点と、消費済み評価worktreeの回収を担う。
-事例の入力は、private-notesに保存した過去の計画と対象リポジトリのcommitから再構成するか、
-`review_eval_materials/`の合成素材（差分・計画・WI原本）から小さいリポジトリを作って用意する。
-手順は`.claude/skills/agent-toolkit-edit/SKILL.md`「評価の手順」にある。
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -36,6 +21,21 @@ from agent_toolkit._atk.wi import add_reports, headings, sync
 from agent_toolkit._common.json_lines import split_lines
 from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._plan import related_wis, review_contract
+
+_DESCRIPTION = """レビュー評価セットの事例を準備し、レビュー担当の返却した指摘を期待と照合して採点する。
+
+レビュー担当への指示（`agent-toolkit/skills/delegate/roles/exec-review.subagent.md`と`exec-review.parent.md`、
+`agent-basics:review-standards`など）やモデルの割り当てを変える前後に、
+同じ事例で見逃しと誤指摘の件数を比べるための手動コマンドである。
+モデルの費用がかかるため、CIや定期工程からは起動しない。
+
+起動は`uv run --frozen python scripts/review_eval.py <prepare|score|store> ...`とする。
+レビュー担当の起動はagents_serverのMCP（`start`）からしか行えないため、本コマンドは起動に渡す入力の準備と、
+レビュー結果の採点と、消費済み評価worktreeの回収を担う。
+事例の入力は、private-notesに保存した過去の計画と対象リポジトリのcommitから再構成するか、
+`review_eval_materials/`の合成素材（差分・計画・WI原本）から小さいリポジトリを作って用意する。
+手順は`.claude/skills/agent-toolkit-edit/SKILL.md`「評価の手順」にある。
+"""
 
 CASES_PATH = pathlib.Path(__file__).resolve().with_name("review_eval_cases.json")
 MATERIALS_PATH = pathlib.Path(__file__).resolve().with_name("review_eval_materials")
@@ -834,15 +834,22 @@ def _select(cases: list[_Case], ids: list[str]) -> list[_Case]:
 
 def main(argv: list[str] | None = None) -> int:
     """準備または採点を実行し、結果をJSON Linesで標準出力へ書く。失敗時は理由を標準エラーへ書いて1を返す。"""
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=_DESCRIPTION)
     sub = parser.add_subparsers(dest="command", required=True)
     prep = sub.add_parser("prepare", help="事例の作業ツリーと計画を再構成し、レビュー担当の起動値をJSON Linesで出す")
     prep.add_argument("--out", required=True, type=pathlib.Path, help="準備物を置くディレクトリの絶対パス")
     prep.add_argument("--case", action="append", default=[], help="対象の事例ID（反復指定。省略時は全件）")
     prep.add_argument("--repo", action="append", default=[], help="<名前>=<絶対パス>。省略時はdotfilesと~/glatasks")
     prep.add_argument("--private-notes", type=pathlib.Path, default=pathlib.Path.home() / "private-notes")
-    sc = sub.add_parser("score", help="返却された管理表を採点し、事例別の結果と合計をJSON Linesで出す")
-    sc.add_argument("--result", action="append", required=True, help="<事例ID>=<管理表の絶対パス>（反復指定）")
+    sc = sub.add_parser(
+        "score", help="投入前レビューの返却原文か他のレビューの指摘管理表を採点し、事例別の結果と合計をJSON Linesで出す"
+    )
+    sc.add_argument(
+        "--result",
+        action="append",
+        required=True,
+        help="<事例ID>=<絶対パス>（反復指定）。投入前レビューは単一原稿の返却原文、他の役割は指摘管理表を指定する",
+    )
     sc.add_argument("--retain-worktree", action="store_true", help="後続参照のため評価worktreeを保持する")
     st = sub.add_parser(
         "store", help="評価用の計画と確かめた条件表をprivate-notesへ保存し、事例定義のfixturesへ書く値をJSONで出す"
