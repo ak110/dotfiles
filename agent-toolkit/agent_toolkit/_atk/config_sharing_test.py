@@ -478,3 +478,17 @@ def test_repository_without_private_notes_stays_on_host(tmp_path, monkeypatch):
     assert config_settings.repository_scopes() == {repo: "no-shared"}
     snapshot = config_screen.settings_snapshot(tmp_path)
     assert snapshot["repository_scopes"] == {repo: config_settings.REPOSITORY_SCOPE_LABELS["no-shared"]}
+
+
+def test_retired_gemini_key_stays_out_of_shared_history(hosts: _Hosts, capsys: pytest.CaptureFixture[str]) -> None:
+    home = hosts.use("a")
+    hosts.write_local("a", {"gemini_api_key": "dummy-local-only"})
+    before = git.run_git(hosts.notes["a"], "rev-parse", "HEAD").stdout
+    assert _main(home, "config", "get", "gemini_credits_api_key") == 0
+    out, err = capsys.readouterr()
+    assert out.strip() == "[REDACTED]"
+    assert "dummy-local-only" not in out + err
+    assert git.run_git(hosts.notes["a"], "status", "--porcelain").stdout == ""
+    assert git.run_git(hosts.notes["a"], "rev-parse", "HEAD").stdout == before
+    hosts.use("b")
+    assert not config_settings.load_config().get("gemini_credits_api_key")

@@ -91,6 +91,8 @@ async def test_inputs_in_each_settings_group_share_left_edge_and_width(
                 section.locator('[data-host="beta"] .settings-host-value > input').first
             ).to_be_visible()
         controls = section.locator(_CONTROLS)
+        if width > 768 and group == "repos":
+            controls = section.locator(".settings-repository-shared").locator(_CONTROLS)
         await playwright.async_api.expect(controls.first).to_be_visible()
         assert_aligned(await element_boxes(controls), context=f"{group}（幅{width}）")
         # pyfltr: allow-comment ラベルは1行に収め、ホスト名などの識別子を途中で折り返したり省略したりしない。

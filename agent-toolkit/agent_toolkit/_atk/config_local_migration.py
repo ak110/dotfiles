@@ -14,8 +14,8 @@ import time
 from typing import Any
 
 from agent_toolkit._atk import config_repositories, config_settings, outcome
+from agent_toolkit._common import env_values, state_paths
 from agent_toolkit._common import next_action as _next_action
-from agent_toolkit._common import state_paths
 from agent_toolkit._common.atomic_file import atomic_write
 lazy from agent_toolkit._atk import config_repository_readers, config_shared_migration
 
@@ -172,18 +172,32 @@ def _clean_local(plan: _Plan, snapshot: dict[str, Any]) -> None:
             config_settings.write_config_locked(path, changed)
 
 
+def _migrate_gemini_key() -> None:
+    path = config_settings.config_file_path()
+    with config_settings.local_config_lock(path):
+        local = config_settings.load_config_strict()
+        old = local.pop("gemini_api_key", None)
+        if not isinstance(old, str):
+            return
+        if old and not local.get("gemini_credits_api_key"):
+            local["gemini_credits_api_key"] = env_values.reveal(old)
+        config_settings.write_config_locked(path, local)
+
+
 def migrate(*, suppress_repeats: bool = False) -> None:
     """端末側の共通の値を共有設定へ移す。移せないときは理由を示して次の実行へ持ち越し、例外を送出しない。  pyfltr: allow-comment
 
     `suppress_repeats`は常駐する入口（process-loop、`atk serve`）が指定し、前回と同じ失敗の理由を繰り返し表示しない。
     """
-    shared_path = config_settings.shared_storage_path()
-    if shared_path is None:
-        return
     try:
         local = config_settings.load_config_strict()
+        if "gemini_api_key" in local:
+            _migrate_gemini_key()
+        shared_path = config_settings.shared_storage_path()
+        if shared_path is None:
+            return
         plan = _plan(local, config_settings.load_shared_settings(shared_path))
-    except ValueError:
+    except OSError, ValueError:
         return
     state: dict[str, Any] = _read_state()
     reported = state.get("unmovable", {})

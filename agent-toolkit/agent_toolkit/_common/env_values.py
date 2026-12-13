@@ -12,17 +12,10 @@ REFERENCE_PREFIX = "atk-env:"
 MASK = "[REDACTED]"
 GEMINI_KEYS = ("gemini_credits_api_key", "gemini_payg_api_key")
 GEMINI_NOTICE = (
-    "特典用には前払い（Prepay）の請求先に少額（最低5ドル）を入金し、自動チャージを切ってください。"
-    "同じ請求先の特典用キーは1つの環境だけに登録してください。"
-    "後払い（Postpay）や請求書払いのキーは登録しないでください。請求書払いでは前払いを使えません。"
-    "atkは請求方式を区別できないため、後払いや請求書払いのキーを登録すると実費が上限なく発生します。"
-    "特典は前払い残高がある間だけ使え、使い切ると残高が減ります。"
-    "残高が尽きる直前の約10分間は残高を超えて使う可能性があり、超過分は次の入金から差し引かれます。"
-    "atkは同時に1担当までに抑えます。残高が0になるとGoogleが拒否し、次の定期点検まで使いません。"
-    "点検後に再試行し、入金済みなら再び使います。登録をこれらの条件への同意とみなし、特典の利用を始めます。"
-    "やめるにはキーを削除してください。"
+    "特典用のキーは前払い（Prepay）の請求先で作り、少額（最低5ドル）を入金して自動チャージを切ってください。"
+    "同じ請求先のキーは1つの環境だけに登録してください。"
 )
-GEMINI_MIGRATION = "旧gemini_api_keyは使いません。gemini_credits_api_keyかgemini_payg_api_keyに登録し直してください。"
+GEMINI_MIGRATION = "gemini_api_keyはgemini_credits_api_keyへ移したため、今後はgemini_credits_api_keyを使ってください。"
 OBFUSCATED_PREFIX = "atk-obfuscated-v1:"
 _OBFUSCATION_KEY = b"agent-toolkit-config"
 SETTING_FILES = {

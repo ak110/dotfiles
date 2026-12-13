@@ -17,7 +17,7 @@ const budgets = {};
 // pyfltr: allow-comment 自端末の使用額を観測した時刻（秒）。見込みの算出に使う。
 const budgetObservedAt = {};
 let budgetFailures = new Set();
-let budgetLoading = false;
+let budgetLoading = true;
 function currentRate() {
   return rate?.expiresAt > Date.now() ? rate : null;
 }
@@ -156,6 +156,8 @@ function accountRows(engine, members) {
   const shown = [];
   const rowId = () => `usage-payg-${engine}-${shown.length}`;
   for (const {account, members: group} of groups.values()) {
+    if (group.every(({budget, stale}) => !stale && budget?.budget_usd === 0 &&
+      !budget.unlimited && budget.used_usd === 0 && !budget.reason)) continue;
     if (group.length === 1) {
       shown.push(hostRow(rowId(), [group[0].host], group[0].budget, "取得中", "", group[0]));
       continue;
@@ -321,6 +323,8 @@ export function renderPayg() {
       else if (entry.pending && !Object.keys(entry.values).length) members.push({host: entry.host});
     }
     const updated = accountRows(engine, members);
+    const section = rows.closest("[data-payg-engine]");
+    section.hidden = !updated.length && !section.querySelector(".payg-remote-status:not(:empty)");
     for (const [index, row] of updated.entries()) {
       const previous = rows.children[index];
       if (!previous) rows.append(row);
@@ -328,6 +332,7 @@ export function renderPayg() {
     }
     while (rows.children.length > updated.length) rows.lastElementChild.remove();
   }
+  view.hidden = !hostListFailed && !notices.length && !view.querySelector("[data-payg-engine]:not([hidden])");
   budgetStatus.textContent = notices.length ? `${SERVE_HOST}の従量課金の額を取得できません（${notices.join("・")}）。再取得を試してください。` : "";
 }
 

@@ -183,3 +183,24 @@ async def test_payg_rows_without_a_known_week_show_no_period(screen_harness: _Sc
     # pyfltr: allow-comment 期間が分からなくても到達済みは示し、到達の時刻は作らない。
     await expect(claude.locator(".metric-warning")).to_have_text("上限に到達")
     await expect(codex.locator(".metric-warning")).to_have_count(0)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("reason", ["", "取得失敗"])
+async def test_empty_payg_groups_are_hidden(screen_harness: _ScreenHarness, reason: str) -> None:
+    page = screen_harness.page
+    zero = {"budget_usd": 0, "used_usd": 0, "unlimited": False}
+    shared = {**zero, "account": "team", "week_start": datetime.datetime.now(datetime.UTC).isoformat()}
+    local = {"codex": shared, "claude": zero, "gemini": shared}
+    remote = {"codex": shared, "claude": shared, "gemini": {**shared, "reason": reason}}
+    await _route_payg(page, local, {"peer": remote})
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/usage")
+    section = page.locator("#usage-payg")
+    expect = playwright.async_api.expect
+    await expect(page.locator("#usage-refresh")).to_be_enabled()
+    if reason:
+        await expect(section).to_contain_text(reason)
+        await expect(section.locator(".payg-host-row")).to_have_count(1)
+    else:
+        await expect(section).to_be_hidden()

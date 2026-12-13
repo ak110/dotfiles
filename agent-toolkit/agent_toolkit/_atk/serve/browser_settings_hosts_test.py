@@ -37,9 +37,7 @@ async def test_all_hosts_are_listed_in_one_item_and_saved_together(
     await page.get_by_role("navigation", name="設定の分類").get_by_text("atk serve", exact=True).click()
     item = page.locator('[data-setting="serve_host"]')
     summary = item.locator(":scope > summary")
-    await expect(summary).to_contain_text(
-        "browser-test: 127.0.0.1（次回起動: local-host） · alpha: alpha-host · beta: beta-host"
-    )
+    await expect(summary).to_contain_text("browser-test: 127.0.0.1（次回起動: local-host） alpha: alpha-host beta: beta-host")
     await _screenshot(page, "settings-closed")
     await _open_setting(item)
     rows = item.locator("[data-host]")
@@ -63,7 +61,7 @@ async def test_all_hosts_are_listed_in_one_item_and_saved_together(
         ("alpha", {"action": "set", "key": "serve_host", "value": "alpha-new"}),
         ("beta", {"action": "set", "key": "serve_host", "value": "beta-new"}),
     ]
-    await expect(summary).to_contain_text("alpha: alpha-new · beta: beta-new")
+    await expect(summary).to_contain_text("alpha: alpha-new beta: beta-new")
 
 
 @pytest.mark.cpu_limit(1.5, reason="保存中の操作の継続と、同じ項目への続けた保存の順序を実サーバーとブラウザーで確かめる。")
@@ -199,3 +197,48 @@ async def test_unreachable_host_row_explains_itself_while_other_hosts_save(
     await (await refreshed.value).finished()
     await failures.locator('[data-failed-host="offline"]').get_by_role("button", name="再取得").click()
     await expect(item.get_by_label("offline")).to_have_value("offline-host")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_host_summary_groups_nondefault_values(
+    screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    remotes = _remotes(tmp_path, monkeypatch, ("stheno", "eco@circe"))
+    for values in remotes.values.values():
+        values.update(remote_hosts="[]", serve_host="same", serve_installed="true")
+    remotes.values["stheno"].update(
+        serve_installed="false", serve_encrypted_transport="true", weekly_research_x_env="X_BEARER_TOKEN=[REDACTED]"
+    )
+    candidates = ", ".join(f"agy:fixture-{index}/medium" for index in range(10))
+    remotes.local["settings"]["review_models"]["stage"]["candidates"] = candidates
+    page = screen_harness.page
+    await page.set_viewport_size({"width": 1280, "height": 900})
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/settings")
+    await page.get_by_role("button", name="atk serve", exact=True).click()
+    expect = playwright.async_api.expect
+    await expect(page.locator('[data-setting="serve_host"] [data-host="eco@circe"] input')).to_have_count(1)
+    for key, value in (
+        ("weekly_research_x_api", "false"),
+        ("weekly_research_x_env", "stheno: X_BEARER_TOKEN=[REDACTED]"),
+        ("serve_installed", "stheno: false"),
+        ("serve_encrypted_transport", "stheno: true"),
+        ("remote_hosts", 'browser-test: ["stheno", "eco@circe"]'),
+    ):
+        await expect(page.locator(f'[data-setting="{key}"] .settings-current-values')).to_have_text(value)
+    await expect(page.locator('[data-setting="serve_host"] .settings-current-values')).to_contain_text(
+        "stheno・eco@circe: same"
+    )
+    await _screenshot(page, "settings-grouped")
+    await page.get_by_role("button", name="工程別モデル", exact=True).click()
+    summaries = page.locator("#settings-group-models .settings-current-values")
+    await expect(summaries.first).to_be_visible()
+    assert await summaries.evaluate_all("xs => xs.every(e => e.scrollWidth <= e.clientWidth)")
+    review = page.locator('[data-setting="review_models"]')
+    summary = review.locator(".settings-current-values")
+    await expect(summary).to_contain_text("stheno・eco@circe: " + candidates)
+    await _screenshot(page, "settings-models")
+    await _open_setting(review)
+    notes = review.locator(".settings-row-note")
+    await expect(notes.last).to_contain_text(candidates)
+    assert await notes.evaluate_all("xs => xs.every(e => e.scrollWidth <= e.clientWidth)")

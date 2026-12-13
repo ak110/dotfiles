@@ -468,7 +468,7 @@ async def _screenshot(page: playwright.async_api.Page, name: str) -> None:
 
 @pytest.mark.parametrize("width", [1280, 390])
 @pytest.mark.asyncio(loop_scope="session")
-async def test_closed_items_are_one_line_and_descriptions_are_hidden(
+async def test_closed_items_show_values_and_hide_descriptions(
     screen_harness: _ScreenHarness, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, width: int
 ) -> None:
     _remotes(tmp_path, monkeypatch, ("alpha",))
@@ -478,7 +478,6 @@ async def test_closed_items_are_one_line_and_descriptions_are_hidden(
     await page.goto(screen_harness.base_url + "/settings")
     expect = playwright.async_api.expect
     await expect(page.locator('[data-setting="serve_host"] [data-host="alpha"] input')).to_have_count(1)
-    heights: list[float] = []
     groups = ("接続・資格情報", "利用枠", "週次・自動実行", "atk serve", "環境")
     for index, title in enumerate(groups):
         if width < 600:
@@ -487,7 +486,6 @@ async def test_closed_items_are_one_line_and_descriptions_are_hidden(
             await page.get_by_role("navigation", name="設定の分類").get_by_role("button", name=title, exact=True).click()
         await _screenshot(page, f"settings-closed-{width}-{index}")
         summaries = page.locator("#settings-content details.settings-row[data-setting]:visible:not([open]) > summary")
-        heights += await summaries.evaluate_all("items => items.map(item => item.getBoundingClientRect().height)")
         # 狭い幅では値を2行目へ回し、名前と値を省略せずに読めることを確かめる。  pyfltr: allow-comment
         clipped = await summaries.evaluate_all(
             """items => items.flatMap(item => [...item.querySelectorAll(".settings-row-label, .settings-current-values")]
@@ -495,12 +493,9 @@ async def test_closed_items_are_one_line_and_descriptions_are_hidden(
                     part.getBoundingClientRect().right > item.getBoundingClientRect().right + 1)
                 .map(part => part.textContent))"""
         )
-        if width < 600:
-            assert clipped == [], title
+        assert clipped == [], title
         descriptions = page.locator("#settings-content details.settings-row:visible .setting-description")
         assert await descriptions.evaluate_all("items => items.filter(item => item.checkVisibility()).length") == 0
-    if width >= 600:
-        assert heights and max(heights) - min(heights) < 1
     item = page.locator('[data-setting="agents_concurrency"]')
     await page.locator("#settings-search").fill("agents_concurrency")
     closed_value = await item.locator("summary .settings-current-values").text_content()

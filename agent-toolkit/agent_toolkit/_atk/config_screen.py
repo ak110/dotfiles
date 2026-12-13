@@ -91,11 +91,6 @@ def settings_snapshot(home: pathlib.Path) -> dict[str, Any]:
             "shared_sync": shared_key and shared_sync,
             "description": description,
             **(
-                {"migration": env_values.GEMINI_MIGRATION}
-                if key == "gemini_credits_api_key" and local.get("gemini_api_key")
-                else {}
-            ),
-            **(
                 {
                     "environment": True,
                     "storage": str(config_env.path()),

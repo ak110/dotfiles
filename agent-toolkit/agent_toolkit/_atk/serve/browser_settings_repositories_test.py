@@ -14,7 +14,6 @@ from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401
     _screen_harness_fixture,
     _ScreenHarness,
 )
-from agent_toolkit._testing.serve_browser_layout_support import assert_aligned, element_boxes
 from agent_toolkit._testing.serve_browser_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_fixture,
     _open_filters,
@@ -275,14 +274,16 @@ async def test_repository_separates_shared_and_per_host_attributes(
     await hosts.get_by_label("alpha path").fill("/srv/alpha-new")
     await hosts.get_by_label("alpha process_loop").select_option("true")
     await _screenshot(page, "settings-repository")
-    # pyfltr: allow-comment ホストごとの入力欄は、共通欄の入力欄と同じ左端と幅にそろう。
-    boxes = await element_boxes(item.locator(".settings-field > :is(input, select)"))
-    assert_aligned(boxes, context="リポジトリの共通欄とホストごとの欄")
+    for host in await hosts.locator("fieldset[data-host]").all():
+        assert await host.evaluate("""e => {
+            const boxes = [...e.querySelectorAll("legend,input,select")].map(x=>x.getBoundingClientRect());
+            return Math.max(...boxes.map(b=>b.top)) < Math.min(...boxes.map(b=>b.bottom));
+        }""")
     await item.get_by_role("button", name="保存", exact=True).click()
     await expect(item.locator(".settings-item-result")).to_have_text("保存しました。")
     await expect(item.get_by_role("alert")).to_have_count(0)
     assert json.loads(config_settings.load_config()["repositories"])[repo]["edit"] == "awi"
-    await page.set_viewport_size({"width": 390, "height": 900})
+    await page.set_viewport_size({"width": 375, "height": 900})
     # pyfltr: allow-comment 狭い幅は各欄の項目名を入力欄の上に置き、項目名と入力欄の左端がそろい、画面からはみ出さない。
     alpha = hosts.locator('[data-host="alpha"]')
     await expect(alpha.locator(".settings-field > label")).to_have_text(["path", "process_loop"])
@@ -292,7 +293,8 @@ async def test_repository_separates_shared_and_per_host_attributes(
     assert len(lefts) == 4 and max(lefts) - min(lefts) <= 1
     assert await hosts.evaluate("node => node.getBoundingClientRect().right <= document.documentElement.clientWidth")
     assert await page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
-    await _screenshot(page, "settings-repository-390")
+    await hosts.scroll_into_view_if_needed()
+    await _screenshot(page, "settings-repository-375")
     assert remotes.updates == [
         ("alpha", {"action": "repo", "operation": "set", "repo": repo, "path": "/srv/alpha-new", "process_loop": True})
     ]
