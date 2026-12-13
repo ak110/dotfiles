@@ -18,7 +18,7 @@
 `--bare`を既存の起動へ一律に足さない。
 指定の詳細は[CLIリファレンス](https://code.claude.com/docs/en/cli-reference)と[Agent SDKリファレンス](https://code.claude.com/docs/en/agent-sdk/python)で使用中のバージョンに照らす。
 
-CLI・SDKの更新時は、一時リポジトリにダミーのファイル、MCP、マーカーだけを残すhookを用意し、比較する起動形ごとにCLIとSDKのバージョン、オプション、終了結果を記録する。
+CLI・SDKの更新が起動・設定の読込・権限に影響し得るときは、一時リポジトリにダミーのファイル、MCP、マーカーだけを残すhookを用意し、比較する起動形ごとにCLIとSDKのバージョン、オプション、終了結果を記録する。
 実ユーザーのホーム・設定・認証情報は複製しない。
 対応するダミーのAPI応答か認可済みの隔離認証を使う。
 初期化イベントの`tools`、`mcp_servers`、`permissionMode`に加え、実際の読取結果と、ダミー設定を有効にした対照／除外したときのhookマーカーの有無を確認する。

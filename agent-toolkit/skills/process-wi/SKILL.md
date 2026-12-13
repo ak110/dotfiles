@@ -288,7 +288,7 @@ frontmatterに`merge_branch`を持つマージ用AWIは、implementの「マー�
   同じ操作で条件を満たす作業ツリーやブランチを通常どおり回収する。
   WIの状態・リース・観測記録は変えない。
   契機が自然発生のときは、期限までに条件が生じたかをオーケストレーターが確かめ、生じたのに観測されていなければその場で観測担当を起動し、生じなければ代替の観測へ進む。
-  同じ時点で返却の実装commitが`git log <統合先branch> --grep "WI: <WI>"`になければ、OIDを再開記録へ残し、採用時に`--commit`で渡す。
+  採用時に実装commitを自動で特定できない場合は、再開記録のOIDを`--commit`で渡す。
   回収済みのレーンへ戻すときは「レーンの準備」に従い、同じ割当識別子で`atk lane create`する（選定原本があれば先に`pick-wi-check --reopen-wi`、なければ`--wi <WI>`）。
 - 採用後の効果は採用の記録に持たせず、`agent-toolkit:review-session/SKILL.md`「採用済みAWIの効果の確認」が採用済みAWIを選んで判定し、効果不足なら是正のAWIを登録する。
 - 報告の前に、処置を示す全WIを`atk wi list --state=all`の現在の状態と照らし、採否・延期・再開記録の保存を確かめ、公開・CI・統合の成功とWIの完了を区別する。
@@ -564,7 +564,7 @@ process-loopのオーケストレーターは本節を読まない（件数・�
 - Git統合、全計画の保存、WIの採否、選定の統合状態の更新は、原則として所有登録から`atk lane integrate`で行う。
   `atk lane integrate`は既定で検証を自動実行しない（コマンド内で自動実行させたい場合だけ`--run-verification`を付ける）。
   コマンド側の不具合やうっかり対策チェックの誤動作で進行不可になったときは、硬い制約（未commit差分の非破壊・共有ブランチ保護・統合先へのfast-forward確認・WI状態の整合）を守ったうえで、`atk lane integrate --force`や手動操作（`git merge --ff-only`、`atk wi adopt`、`atk lane report --force`など）で回復してよい。
-  バイパス・手動対応した場合は理由と不具合内容を報告に残し、再発防止のAWIを起票する（またはオーケストレーターへ報告する）。
+  バイパス・手動対応した場合は理由と結果を報告に残し、原因の不具合は「処理中に見つけた不良（担当側）」に従って処置する。
   複数レーンのオーケストレーターは規模によらず統合をレーン担当へ指示し、自分でmergeや`atk wi adopt`をしない。
   元のレーン担当が終了していれば、統合だけの担当を別に起動しない。
   `agent-toolkit:delegate/references/delegation-recovery.md`の交代でレーンの所有と作業場を引き継いだ後任に、同じレビュー済みの入力から`atk lane integrate`で統合させる。
