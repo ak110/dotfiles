@@ -12,7 +12,7 @@ rem 123456789012345
 rem x
 call set "UPDATE_DOTFILES_EXIT=%%ERRORLEVEL%%"
 rem 更新の間に止めた常駐を終わり方によらず再開する。Ctrl+Cでバッチを打ち切る回は本体とbootstrapの終了時の再開が補う。
-if exist "%LOCALAPPDATA%\dotfiles\update-stopped\*" powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\libexec\update_resume_stopped.ps1"
+dir /b /a-d "%LOCALAPPDATA%\dotfiles\update-stopped\*" >nul 2>nul && powershell -NoLogo -NoProfile -EP Bypass -File "%SCRIPT_DIR%\libexec\update_resume_stopped.ps1"
 if defined UPDATE_DOTFILES_BOOTSTRAP_REPORT if exist "%UPDATE_DOTFILES_BOOTSTRAP_REPORT%" powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\libexec\update_bootstrap.ps1" "%UV%" -ReportOnly
 for %%A in (%*) do if "%%~A"=="--prune" set "PRUNE_REQUESTED=1"
 for %%A in (%*) do for %%H in (-h --help) do if "%%~A"=="%%H" set "PRUNE_REQUESTED=0"
@@ -45,7 +45,7 @@ exit /b %ERRORLEVEL%
 
 :update_uv_failed
 set "UPDATE_DOTFILES_EXIT=%ERRORLEVEL%"
-if exist "%LOCALAPPDATA%\dotfiles\update-stopped\*" powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\libexec\update_resume_stopped.ps1"
+dir /b /a-d "%LOCALAPPDATA%\dotfiles\update-stopped\*" >nul 2>nul && powershell -NoLogo -NoProfile -EP Bypass -File "%SCRIPT_DIR%\libexec\update_resume_stopped.ps1"
 exit /b %UPDATE_DOTFILES_EXIT%
 
 :start
@@ -84,7 +84,7 @@ if "%~1"=="job" set "BOOTSTRAP_SKIP_STOP=-SkipServiceStop"
 for /f "delims=" %%P in ('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\libexec\update_bootstrap.ps1" "%UV%" -PrepareOnly -PrintPython %BOOTSTRAP_SKIP_STOP%') do set "UPDATE_PYTHON=%%P"
 if not defined UPDATE_PYTHON (
     if defined UPDATE_DOTFILES_BOOTSTRAP_REPORT if exist "%UPDATE_DOTFILES_BOOTSTRAP_REPORT%" powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\libexec\update_bootstrap.ps1" "%UV%" -ReportOnly
-    if exist "%LOCALAPPDATA%\dotfiles\update-stopped\*" powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\libexec\update_resume_stopped.ps1"
+    dir /b /a-d "%LOCALAPPDATA%\dotfiles\update-stopped\*" >nul 2>nul && powershell -NoLogo -NoProfile -EP Bypass -File "%SCRIPT_DIR%\libexec\update_resume_stopped.ps1"
     exit /b 1
 )
 (

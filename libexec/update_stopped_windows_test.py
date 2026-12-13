@@ -227,6 +227,7 @@ using System;
 using System.IO;
 public class Body {
     public static int Main() {
+        if (Environment.GetCommandLineArgs()[0].EndsWith("dotfiles-post-apply.exe")) return 0;
         File.AppendAllText(Environment.GetEnvironmentVariable("CALLS"), "body\\n");
         return Environment.GetEnvironmentVariable("OUTCOME") == "failure" ? 17 : 0;
     }
@@ -324,6 +325,7 @@ def test_cmd_update_lifecycle(tmp_path: pathlib.Path, body_exe: pathlib.Path, ou
     uv = tmp_path / "home" / ".local" / "bin" / "uv.exe"
     uv.parent.mkdir(parents=True)
     shutil.copy2(body_exe, uv)
+    shutil.copy2(body_exe, uv.with_name("dotfiles-post-apply.exe"))
     stopped = tmp_path / "local" / "dotfiles" / "update-stopped"
     marker = stopped / "DesktopCommanderBridge"
     if outcome == "no-role":
@@ -331,7 +333,7 @@ def test_cmd_update_lifecycle(tmp_path: pathlib.Path, body_exe: pathlib.Path, ou
     if outcome in ("Y", "N"):
         assert sys.platform == "win32"
         result = subprocess.run(
-            [sys.executable, "-I", "-c", _CONSOLE_DRIVER, str(launcher)],
+            [str(pathlib.Path(sys.base_exec_prefix) / "python.exe"), "-I", "-c", _CONSOLE_DRIVER, str(launcher)],
             creationflags=subprocess.CREATE_NEW_CONSOLE,
             capture_output=True,
             env=environment,
