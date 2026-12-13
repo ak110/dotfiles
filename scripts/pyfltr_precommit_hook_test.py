@@ -74,7 +74,7 @@ def test_precommit_reuses_only_the_same_static_scope(tmp_path: pathlib.Path, mon
     assert launched == [[target]] * 4
 
 
-@pytest.mark.parametrize("failure", ["comment", "none"])
+@pytest.mark.parametrize("failure", ["comment", "none", "excluded"])
 def test_comment_check_runs_before_other_checks(tmp_path: pathlib.Path, failure: str) -> None:
     configuration = yaml.safe_load(pathlib.Path(".pre-commit-config.yaml").read_text(encoding="utf-8"))
     critical = {"comment-check", "pyfltr"}
@@ -93,26 +93,34 @@ def test_comment_check_runs_before_other_checks(tmp_path: pathlib.Path, failure:
         files={
             "input.py": '"""未登録の説明。"""\nx = 1\n' if failure == "comment" else "x = 1\n",
             "generated": "old\n",
+            "vendor/code.py": '"""除外した説明。"""\n',
         },
         commit_message="基点",
     )
     mark = tmp_path / "run"
     write_targets = f"from pathlib import Path; import sys; Path({str(mark)!r}).write_text(chr(10).join(sys.argv[1:]))"
     (repo / "pyproject.toml").write_text(
+        '[tool.pyfltr]\nextend-exclude = ["vendor/**"]\n'
         "[tool.pyfltr.custom-commands.marker]\n"
         'type = "linter"\nfast = true\ntargets = ["input.py", "generated"]\n'
         f"path = {json.dumps(sys.executable)}\n"
         f"args = {json.dumps(['-c', write_targets])}\n",
         encoding="utf-8",
     )
-    hooks[0]["entry"] = shlex.join([sys.executable, "-m", "pyfltr.comment_check"])
+    assert hooks[0]["entry"].endswith("scripts/pyfltr_precommit.py --comment-check --")
+    hooks[0]["entry"] = shlex.join(
+        [sys.executable, str(pathlib.Path(pyfltr_precommit.__file__).resolve()), "--comment-check", "--"]
+    )
     hooks[1]["entry"] = shlex.join([sys.executable, str(pathlib.Path(pyfltr_precommit.__file__).resolve()), "--hook"])
     hooks[1]["env"]["PATH"] = os.pathsep.join((str(pathlib.Path(sys.executable).parent), os.environ["PATH"]))
     config = repo / "prek-test.json"
     config.write_text(json.dumps({"repos": [{"repo": "local", "hooks": hooks}]}), encoding="utf-8")
     commit_all(repo, "検査設定")
+    targets = ["vendor/code.py"]
+    if failure != "excluded":
+        targets.extend(["input.py", "generated"])
     result = subprocess.run(
-        ["prek", "run", "--config", str(config), "--files", "input.py", "generated"],
+        ["prek", "run", "--config", str(config), "--files", *targets],
         cwd=repo,
         env={**os.environ, "PYFLTR_CACHE_DIR": str(tmp_path / "pyfltr")},
         capture_output=True,
@@ -121,11 +129,11 @@ def test_comment_check_runs_before_other_checks(tmp_path: pathlib.Path, failure:
         check=False,
     )
 
-    assert (result.returncode == 0) is (failure == "none"), result.stdout + result.stderr
+    assert (result.returncode == 0) is (failure != "comment"), result.stdout + result.stderr
     assert mark.exists() is (failure == "none")
     if failure == "none":
         assert sorted(mark.read_text(encoding="utf-8").splitlines()) == ["generated", "input.py"]
-    else:
+    elif failure == "comment":
         assert "comment-check" in result.stdout and "Failed" in result.stdout
 
 
@@ -272,7 +280,7 @@ def test_short_static_checks_and_commits_finish_with_both_slots_occupied(
     def run(command: list[str]) -> subprocess.CompletedProcess[str]:
         return subprocess.run(command, cwd=repo, env=env, check=False, capture_output=True, text=True, timeout=40)
 
-    comment = [str(python), "-m", "pyfltr.comment_check", stage.name]
+    comment = [str(python), "scripts/pyfltr_precommit.py", "--comment-check", "--", stage.name]
     assert run(comment).returncode == 0
     static = [str(python), "scripts/pyfltr_precommit.py", "--static-record", str(tmp_path / "static.json"), stage.name]
     result = run(static)
