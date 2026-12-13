@@ -49,6 +49,7 @@ async def test_start_and_followups_send_resources_only_on_first_input_and_change
         await manager._send_with_resources(session, "継続1")
         await manager._send_with_resources(session, "継続2")
         assert _counts(backend.prompts) == [1, 0, 0]
+        assert "draft-wi:" in backend.prompts[0]
 
         original = launch_prompts.plugin_resource_instructions
 
@@ -228,3 +229,15 @@ def test_resource_prefix_is_composed_only_through_delivery_records() -> None:
         and any(name in path.read_text(encoding="utf-8") for name in names)
     ]
     assert not offenders
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["explore", "shell", "write"])
+async def test_lightweight_start_skips_skill_ranges(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, kind: state.LaunchKind
+) -> None:
+    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "codex:gpt-6-sol/medium")
+    async with _manager_with_fake("codex") as (manager, backend):
+        await manager.start("execute", "調査", str(tmp_path), launch_kind=kind)
+        assert _counts(backend.prompts) == [1]
+        assert "draft-wi:" not in backend.prompts[0]
