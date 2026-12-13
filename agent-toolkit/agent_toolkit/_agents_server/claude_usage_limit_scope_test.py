@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pathlib
+import time
 
 import pytest
 
@@ -70,21 +71,21 @@ async def test_retry_same_claude_before_wait(monkeypatch, tmp_path, kind):
 @pytest.mark.parametrize(
     ("guard", "percent", "override", "other", "budget", "expected"),
     [
-        ("true", 91, None, False, "50", "payg"),
-        ("true", 91, None, True, "50", None),
-        ("true", 91, None, False, "0", None),
-        ("true", 90, None, False, "50", "subscription"),
-        ("true", 89, None, False, "50", "subscription"),
-        ("false", 91, None, False, "50", "subscription"),
-        ("true", 91, "着手済みのレビュー", False, "50", "subscription"),
+        ("true", 47.9, None, False, "50", "payg"),
+        ("true", 47.9, None, True, "50", None),
+        ("true", 47.9, None, False, "0", None),
+        ("true", 47.8, None, False, "50", "subscription"),
+        ("true", 47.7, None, False, "50", "subscription"),
+        ("false", 47.9, None, False, "50", "subscription"),
+        ("true", 47.9, "着手済みのレビュー", False, "50", "subscription"),
     ],
 )
 def test_credit_shortage_respects_subscription_guard(
     tmp_path, monkeypatch, guard, percent, override, other, budget, expected
 ) -> None:
     from agent_toolkit._agents_server import manager_start
-    from agent_toolkit._atk import config
-    from agent_toolkit._common import claude_quota_guard, usage_forecast
+    from agent_toolkit._atk import config, usage_refresh
+    from agent_toolkit._common import usage_settings
     from agent_toolkit._testing import limit_policies
 
     config.save_mutable_settings(
@@ -97,8 +98,12 @@ def test_credit_shortage_respects_subscription_guard(
     monkeypatch.setattr(claude_connection, "subscription_available", lambda *_a, **_kw: True)
     limit_policies.use(monkeypatch, "claude", reserve_percent=10 if guard == "true" else None)
     monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_EXECUTE_MODEL", "claude:sonnet/high" + (",codex:gpt-6-sol/high" if other else ""))
-    prediction = usage_forecast.Forecast("sufficient", percent=percent)
-    monkeypatch.setattr(claude_quota_guard, "observed", lambda: ({}, prediction))
+    # 週の半分が過ぎると取り置きは4.4%に減り、使用率が95.6%の半分（47.8%）を超えると保護が働く。  # pyfltr: allow-comment
+    now = 2_000_000_000
+    monkeypatch.setattr(time, "time", lambda: now)
+    usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max"})
+    weekly = {"kind": "weekly_all", "percent": percent, "resets_at": now + 7 * 86400 // 2}
+    usage_refresh.record_claude_report({"rate_limits": {"limits": [weekly]}}, contract="max")
     session = state.SessionState("credits", str(tmp_path), model_type="execute", engine="claude", claude_connection="credits")
     result = {"status": "failed", "error": {"message": samples.CREDIT_SHORTAGE_MESSAGE, "apiErrorStatus": 400}}
     with manager_start.CLAUDE_QUOTA_OVERRIDE.set(override):
