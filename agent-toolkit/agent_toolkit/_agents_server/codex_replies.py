@@ -21,6 +21,9 @@ from agent_toolkit._agents_server import (
     service_turns,
     turn_state,
 )
+from agent_toolkit._agents_server import (
+    state as shared_state,
+)
 from agent_toolkit._agents_server.codex_protocol import (
     DEFAULT_WAIT_TIMEOUT,
     AppServerError,
@@ -423,7 +426,7 @@ class CodexRepliesMixin:
 
         try:
             while current():
-                async with asyncio.timeout(REPLY_EVIDENCE_TIMEOUT):
+                async with asyncio.timeout(shared_state.SESSION_INITIALIZATION_TIMEOUT):
                     reader = await self._ensure_client()
                 try:
                     while current():
