@@ -315,7 +315,7 @@ def _check_dependencies(
         if key in checked:
             return
         visiting.add(wi)
-        data, repo, kind, status, text = _read_wi(notes, revision, wi, files if parts else None)
+        data, repo, kind, status, text = _read_wi(notes, revision, wi, files if parts or wi in corrections else None)
         if kind is None:
             raise ValueError(f"WIの種別を確認できない: {wi}")
         if wi in selected and repo != repository:
@@ -476,6 +476,7 @@ def _correction_wis(
     group: list[str],
     sent: set[str],
     trailers: dict[str, set[str]],
+    base: str,
 ) -> list[str]:
     fixes = []
     for wi, row in rows.items():
@@ -488,7 +489,7 @@ def _correction_wis(
         attributed = {oid for wi in (*group, *fixes) for oid in trailers.get(wi, set())}
         if unknown := sent - attributed:
             state = record["integration"]
-            span = f"{state['verified_base']}..{state['integrated_head']}"
+            span = f"{base}..{state['integrated_head']}"
             merges = lane_records.git(work, "rev-list", "--merges", span)
             if missing := unknown - set(merges.splitlines()):
                 raise ValueError(f"公開対象の修正の出所をWI trailerで確認できない: {', '.join(sorted(missing))}")
@@ -600,6 +601,11 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         rows = {row["name"]: row for row in state["input"]["manifest"]["wis"]}
         group = list(processed)
         sent = commits & outgoing
+        contribution = sent
+        if state["input"]["no_merge"]:
+            # pyfltr: allow-comment 参加レーンの承認先端は修正の帰属だけを示す。集約全体の証明には加えない。
+            span = f"{args.base}..{state['input']['reviewed_head']}"
+            contribution = set(lane_records.git(work, "rev-list", span).splitlines())
         proof = proofs.get(record["lane"])
         if proof is not None:
             if not sent or processed or state["integrated_head"] != proof.head:
@@ -626,13 +632,15 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
                     raise ValueError(f"CI修正が当回の未処置の割当に帰属しない: {name}")
             repaired.update(targets)
             group.extend(name for name in rows if name in targets)
-        elif sent and (not processed or any(trailers.get(wi, set()) & sent for wi in rows.keys() - set(processed))):
+        elif contribution and (
+            not processed or any(trailers.get(wi, set()) & contribution for wi in rows.keys() - set(processed))
+        ):
             reports[path] = evidence = _latest_integrated(path)
             deferred = _deferred_wis(
                 path, state["integrated_head"], rows, set(record["wis"]), evidence, sent, trailers, notes, revision, repository
             )
             group.extend(wi for wi in deferred if wi not in processed)
-            fixes = _correction_wis(work, record, rows, group, sent, trailers)
+            fixes = _correction_wis(work, record, rows, group, contribution, trailers, args.base)
             corrections.update(fixes)
             group.extend(fixes)
         if not group:
