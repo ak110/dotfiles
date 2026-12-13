@@ -836,3 +836,96 @@ def _published_part(flow: _Flow, first: str, second: str, *, shared: bool) -> di
         "observation_only": [outstanding],
         "changes": changes,
     }
+
+
+def _deferred_lane(flow: _Flow) -> tuple[str, dict[str, Any], pathlib.Path, str]:
+    """延期するAWIと未処置のAWIを割り当て、延期するAWIのtrailerを欠いた実装を1件作る。  pyfltr: allow-comment"""
+    repo = str(flow.repo)
+    deferred, idle = (_add_awi(flow, title) for title in ("延期", "未処置"))
+    lane = _publication_lane(flow, deferred, idle)
+    flow.ok("wi", "start-processing", deferred, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    worktree = pathlib.Path(lane["worktree"])
+    (worktree / "src" / "deferred.py").write_text("VALUE = 1\n", encoding="utf-8")
+    git_repository.commit_all(worktree, "feat: 延期する実装")
+    manifest = _manifest(flow, [{"name": deferred, "commands": []}, {"name": idle, "commands": []}], processed_wis=[])
+    return deferred, lane, manifest, git_repository.git_output(worktree, "rev-parse", "HEAD")
+
+
+def _add_trailer(lane: dict[str, Any], wi: str) -> str:
+    worktree = pathlib.Path(lane["worktree"])
+    git_repository.run_git(worktree, "commit", "--allow-empty", "--quiet", "-m", f"fix: 延期の対応付け\n\nWI: {wi}")
+    return git_repository.git_output(worktree, "rev-parse", "HEAD")
+
+
+@pytest.mark.parametrize("check_only", [True, False], ids=["check-only", "integrate"])
+@pytest.mark.cpu_limit(3.0, reason="正規CLIで延期AWIの観測再開記録を保存し、統合前のtrailer照合を正負で対照する。")
+def test_integration_requires_trailer_of_deferred_wi(flow: _Flow, check_only: bool) -> None:
+    deferred, lane, manifest, reviewed = _deferred_lane(flow)
+    _observation_resume(flow, deferred, reviewed)
+    target = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    extra = ("--check-only",) if check_only else ()
+    code, _, err = _integrate(flow, lane, reviewed, manifest, *extra)
+    assert code == 2 and "WI: trailerが無い" in err and deferred in err and "--reviewed-head" in err, err
+    assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == target
+    fixed = _add_trailer(lane, deferred)
+    code, result, err = _integrate(flow, lane, fixed, manifest, *extra)
+    assert code == 0, err
+    assert result.get("passed") if check_only else result["integrated_head"] == fixed
+
+
+@pytest.mark.parametrize("case", ["append", "target-advanced", "not-descendant", "advanced-on-retry"])
+@pytest.mark.cpu_limit(4.0, reason="未送信の最終化へ補正commitを追加統合し、公開前照合と拒否の組み合わせを正規CLIで対照する。")
+def test_integration_appends_to_unsent_finalized_lane(flow: _Flow, case: str) -> None:
+    deferred, lane, manifest, reviewed = _deferred_lane(flow)
+    base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+    code, integrated, err = _integrate(flow, lane, reviewed, manifest)
+    assert code == 0 and integrated["phase"] == "finalized", err
+    head = integrated["integrated_head"]
+    owner = pathlib.Path(lane["record_path"])
+    _observation_resume(flow, deferred, head)
+    _integrated_report(flow, owner, lane["lane"], head, deferred, head)
+    args = ("--record", str(owner), "--wi", deferred)
+    code, _, err = _check_publication(flow, base, head, *args)
+    assert code == 1 and "帰属しない" in err, err
+
+    if case == "target-advanced":
+        _advance_target(flow)
+    if case == "not-descendant":
+        git_repository.run_git(pathlib.Path(lane["worktree"]), "reset", "--quiet", "--hard", f"{head}^")
+    fixed = _add_trailer(lane, deferred)
+    if case in {"target-advanced", "not-descendant"}:
+        target = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+        for extra in (("--check-only",), ()):
+            code, _, err = _integrate(flow, lane, fixed, manifest, *extra)
+            assert code == 2 and "送信を確認できない" in err and head in err, err
+        assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == target
+        assert json.loads(owner.read_text(encoding="utf-8"))["integration"]["integrated_head"] == head
+        return
+    if case == "advanced-on-retry":
+        failing = json.loads(manifest.read_text(encoding="utf-8"))
+        passing = failing["verification"]
+        failing["verification"] = [[sys.executable, "-c", "raise SystemExit(3)"]]
+        manifest.write_text(json.dumps(failing), encoding="utf-8")
+        code, _, err = _integrate(flow, lane, fixed, manifest)
+        assert code == 2 and "verification-0" in err, err
+        _advance_target(flow)
+        target = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+        manifest.write_text(json.dumps({**failing, "verification": passing}), encoding="utf-8")
+        code, _, err = _integrate(flow, lane, fixed, manifest, "--restart-review")
+        assert code == 2 and "送信を確認できない" in err and head in err, err
+        assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == target
+        assert git_repository.git_output(pathlib.Path(lane["worktree"]), "rev-parse", "HEAD") == fixed
+        return
+
+    code, checked, err = _integrate(flow, lane, fixed, manifest, "--check-only")
+    assert code == 0 and checked["passed"], err
+    code, appended, err = _integrate(flow, lane, fixed, manifest)
+    assert code == 0 and appended["phase"] == "finalized", err
+    assert appended["integrated_head"] == fixed and appended["verified_base"] == base
+    assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == fixed
+    _integrated_report(flow, owner, lane["lane"], fixed, deferred, head)
+    code, out, err = _check_publication(flow, base, fixed, *args)
+    assert code == 0, err
+    assert json.loads(out)["wis"] == [deferred] and json.loads(out)["candidate"] == fixed
