@@ -566,12 +566,14 @@ jobs:
           - 2/2
     container:
       image: ghcr.io/ak110/pyfltr:latest
-      options: --user root --init
+      options: --user root --init --tmpfs /opt/pytest-env:exec,size=3g
     defaults:
       run:
         shell: bash
     env:
       PYTHONDEVMODE: '1'
+      # 依存の大量コピーがRunnerのディスク待ちにならないよう、ジョブ内の仮想環境だけをメモリーに置く。
+      UV_PROJECT_ENVIRONMENT: /opt/pytest-env/venv
       UV_FROZEN: '1'
       UV_PYTHON: '3.15'
       GITHUB_TOKEN: ${{ github.token }}

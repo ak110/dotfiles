@@ -287,6 +287,14 @@ def test_minimum_git_is_passed_to_normal_pytest(workflow_data: dict[str, object]
         assert settings["name"] == "${{ steps.pytest.outputs.artifact }}"
 
 
+def test_root_pytest_uses_job_local_memory_for_dependencies(workflow_data: dict[str, object]) -> None:
+    root = workflow_mapping(workflow_jobs(workflow_data)["pytest-root"])
+    mount = workflow_mapping(root["container"])["options"]
+    assert isinstance(mount, str)
+    assert "--tmpfs /opt/pytest-env:exec,size=3g" in mount
+    assert workflow_mapping(root["env"])["UV_PROJECT_ENVIRONMENT"] == "/opt/pytest-env/venv"
+
+
 def test_root_pytest_result_depends_on_all_shards(workflow_data: dict[str, object]) -> None:
     jobs = workflow_jobs(workflow_data)
     root = workflow_mapping(jobs["pytest-root"])
