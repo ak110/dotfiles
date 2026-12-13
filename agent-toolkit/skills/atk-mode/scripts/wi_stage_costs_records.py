@@ -14,9 +14,9 @@ import re
 import shlex
 from typing import Any
 
-from agent_toolkit._common import session_record_paths
+from agent_toolkit._common import session_cost, session_record_paths
 from agent_toolkit._common.session_record_data import _load_records, _Record, _record_timestamp
-from session_evidence_stats import _codex_normalized_tokens, _codex_token_usages, _latest_claude_usages
+from session_evidence_stats import _codex_normalized_tokens, _codex_token_usages, _compaction_event, _latest_claude_usages
 
 _TOKEN_KEYS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 _LANE_ROLE = "exec"
@@ -92,6 +92,8 @@ class _Usage:
     mentions: set[str]
     rereads: list[tuple[datetime.datetime | None, int]]
     tables: set[str] = dataclasses.field(default_factory=set)
+    responses: list[tuple[session_cost.ResponsePrice, bool]] = dataclasses.field(default_factory=list)
+    compactions: list[dict[str, Any]] = dataclasses.field(default_factory=list)
 
     def tokens(self, since: datetime.datetime | None = None, until: datetime.datetime | None = None) -> dict[str, int]:
         total = dict.fromkeys(_TOKEN_KEYS, 0)
@@ -405,7 +407,7 @@ def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage
     """
     runtime, paths, subagent_paths = _record_files(session_id, homes)
     usage = _Usage(runtime, [], [], [], [], set(), [])
-    if runtime not in {"codex", "claude"}:
+    if runtime is None:
         return usage
     read_inputs: set[str] = set()
     repeated_calls: set[object] = set()
@@ -418,6 +420,10 @@ def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage
 
     for path in paths:
         records = _load_records(str(path)) or []
+        entries = [record.entry for record in records]
+        usage.responses.extend((price, False) for price in session_cost.response_prices(runtime, entries))
+        if runtime not in {"codex", "claude"}:
+            continue
         usages = (
             {record.line: _codex_normalized_tokens(tokens) for record, tokens in _codex_token_usages(records)}
             if runtime == "codex"
@@ -427,6 +433,12 @@ def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage
         for record in records:
             at = _record_timestamp(record)
             text = _user_text(record, runtime)
+            event = _compaction_event(record, path.name)
+            if event is not None:
+                payload = record.entry.get("payload")
+                if runtime == "codex" and isinstance(payload, dict):
+                    event["trigger"] = payload.get("trigger")
+                usage.compactions.append(event)
             if runtime == "codex":
                 payload = record.entry.get("payload")
                 if isinstance(payload, dict) and payload.get("type") == "task_started":
@@ -461,7 +473,10 @@ def read_usage(session_id: str, homes: dict[str, pathlib.Path | None]) -> _Usage
                     if previous is None or (at is not None and (previous["at"] is None or at < previous["at"])):
                         found[key] = event
     for path in subagent_paths:
-        for record, tokens in _latest_claude_usages(_load_records(str(path)) or []):
+        records = _load_records(str(path)) or []
+        entries = [record.entry for record in records]
+        usage.responses.extend((price, True) for price in session_cost.response_prices("claude", entries))
+        for record, tokens in _latest_claude_usages(records):
             at = _record_timestamp(record)
             if not usage.turns:
                 usage.turns.append(_Turn(started_at=at))

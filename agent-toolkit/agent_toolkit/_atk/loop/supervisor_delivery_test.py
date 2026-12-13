@@ -640,7 +640,7 @@ def test_a_failed_periodic_send_during_a_turn_is_retried_after_the_retry_interva
 
 def test_long_periodic_jobs_use_separate_deadlines(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
-    for hour, expected in [(3, ["operations"]), (24, ["operations", "followup"])]:
+    for hour, expected in [(3, ["operations"]), (24, ["operations", "followup", "efficiency"])]:
         now = NOW + hour * 3600
         if hour == 24:
             periodic.record(tmp_path / "supervisor", orchestrator, ["operations"], at=now - 3 * 3600)
@@ -650,6 +650,8 @@ def test_long_periodic_jobs_use_separate_deadlines(tmp_path: pathlib.Path, ops: 
         assert len(ops.sent) == count
         supervisor.step(now, "gen-1")
         assert _periodic_keys(ops.sent[-1][1]) == expected
+        if hour == 24:
+            assert "定期: efficiency" in ops.sent[-1][1]
         periodic.record(tmp_path / "supervisor", orchestrator, expected, at=now)
 
 

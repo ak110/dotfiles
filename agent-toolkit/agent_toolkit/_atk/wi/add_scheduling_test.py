@@ -73,7 +73,9 @@ def test_add_warns_for_missing_dependency_and_keeps_registering(
     monkeypatch.setattr(add_module, "resolve_add_target", lambda _value: ("github.com/example/repo", None))
     disable_git_sync(monkeypatch)
 
-    _run_public_add(_cmd_add_args(tmp_path, "本文", depends_on=["absent.md"]), notes, _FIXED_DT, tmp_path)
+    _run_public_add(
+        _cmd_add_args(tmp_path, "---\nkind: feature\n---\n本文", depends_on=["absent.md"]), notes, _FIXED_DT, tmp_path
+    )
 
     captured = capsys.readouterr()
     generated = sorted(path.name for path in notes.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]/*.md") if path.suffix == ".md")
@@ -98,7 +100,9 @@ def test_add_does_not_warn_for_existing_dependency(
     monkeypatch.setattr(add_module, "resolve_add_target", lambda _value: ("github.com/example/repo", None))
     disable_git_sync(monkeypatch)
 
-    _run_public_add(_cmd_add_args(tmp_path, "本文", depends_on=["present.md"]), notes, _FIXED_DT, tmp_path)
+    _run_public_add(
+        _cmd_add_args(tmp_path, "---\nkind: feature\n---\n本文", depends_on=["present.md"]), notes, _FIXED_DT, tmp_path
+    )
 
     assert capsys.readouterr().err == ""
 

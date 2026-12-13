@@ -260,6 +260,7 @@ def test_check_and_submit_alerts_invokes_add_entries(monkeypatch: pytest.MonkeyP
     content = next(iter(_saved_awis_by_heading(notes).values()))
     assert "alert_keys: github-run:21" in content
     assert "source: alert-monitor" in content
+    assert "kind: bug" in content
     assert "# ワークフローCI失敗" in content
     assert "## 反映内容と反映先" in content
     assert "反映先は`github.com/owner/repo`とする。" in content
