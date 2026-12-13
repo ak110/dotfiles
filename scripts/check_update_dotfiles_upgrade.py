@@ -22,7 +22,7 @@ import tomllib
 from collections.abc import Callable, Mapping, Sequence
 
 import psutil
-from check_update_dotfiles_diagnostics import UpgradeCheckError, verify_update_logs
+from check_update_dotfiles_diagnostics import UpgradeCheckError, update_log_files, verify_update_logs
 from check_update_dotfiles_environment import (
     UserEnvironmentRegistry,
     WindowsUserEnvironment,
@@ -454,7 +454,7 @@ def _perform_isolated_upgrade(
         finally:
             state = home / ".local" / "state" / "agent-toolkit"
             for log in sorted(state.glob("*.log*")):
-                if log.is_file() and not log.is_symlink():
+                if log.suffix != ".lock" and log.is_file() and not log.is_symlink():
                     (evidence / log.name).write_text(
                         redact_secrets(log.read_text(encoding="utf-8", errors="replace")), encoding="utf-8"
                     )
@@ -487,9 +487,8 @@ def _perform_isolated_upgrade(
     register_upgrade_checkout(checkout, env, platform_name)
     verify_upgrade_inputs(temp_root.resolve(), checkout, bare_repo, env, platform_name, runner=runner)
     # 初期適用の警告は、検証対象への更新の判定から分離する。
-    for log in home.rglob("update-dotfiles.log*"):
-        if log.is_file():
-            log.unlink()
+    for log in update_log_files(home):
+        log.unlink()
     updated = run_command(platform_entrypoint(checkout, platform_name), cwd=checkout, env=env, runner=runner)
     verify_update_logs(
         home,
