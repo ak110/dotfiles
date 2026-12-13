@@ -122,8 +122,17 @@ def _example_scope_notice(prompt: str, source: str, *, subject: str) -> str | No
         for m in re.finditer(r"[^。？\r\n]+[。？]?", masked)
         if any(word in m[0] for word in words)
     ]
+    urls = []
+    materials = []
+    for number, line in enumerate(prompt.splitlines(), 1):
+        if re.search(r"https?://", line, re.IGNORECASE):
+            urls.append(number)
+        elif line.strip() and (QUOTED_MATERIAL_RE.search(line) or not any(word in line for word in words)):
+            materials.append(number)
     return _notice_formatter(source)(
-        example_scope(sentences=sentences, is_investigation=bool(_INVESTIGATION_WORDS.search(text))),
+        example_scope(
+            sentences=sentences, urls=urls, materials=materials, is_investigation=bool(_INVESTIGATION_WORDS.search(text))
+        ),
         tag="notice",
         subject=subject,
     )

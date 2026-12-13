@@ -43,6 +43,7 @@ def test_answer_without_user_text_receives_no_notice(tmp_path: pathlib.Path, too
     "text",
     [
         "違います！！",
+        "https://example.org/\n例えば設定を改善できる？",
         "例えば設定などを調査して",
         "例えば設定, 調査して",
         "`例えば調査`は引用です",
@@ -64,6 +65,8 @@ def test_free_text_content_notices_match_prompt(tmp_path: pathlib.Path, field: s
     assert "この注記は`AskUserQuestion`" not in context
     assert "resolve-user-input/SKILL.md" in context
     assert "`agent-toolkit:confirm-with-user`「手段の選択」" in context
+    if text.startswith("https://"):
+        assert "URL（1行目）" in context
     has_example = not text.startswith("`") and "例えば" in text
     assert ("「原文の保持と取り込み」" in context) == has_example
     assert ("`explore`へ分担する案" in context) == (has_example and "調査" in text)
