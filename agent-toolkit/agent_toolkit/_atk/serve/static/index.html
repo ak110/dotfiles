@@ -414,8 +414,10 @@
     </header>
     <section id="process-loop-status" class="reading-column" aria-label="process-loopの状況" tabindex="0">
       <div class="process-loop-status-tools">
-      <button id="process-loop-overview-button" class="button-secondary" type="button" aria-pressed="true">概要</button>
-      <button id="process-loop-log-button" class="button-secondary" type="button" aria-pressed="false">ログ</button>
+      <div role="tablist" aria-label="表示の切り替え">
+        <button id="process-loop-overview-button" role="tab" type="button" aria-selected="true" aria-controls="process-loop-overview">概要</button>
+        <button id="process-loop-log-button" role="tab" type="button" aria-selected="false" aria-controls="process-loop-transcript" tabindex="-1">ログ</button>
+      </div>
       <span id="process-loop-status-at" hidden class="secondary-text"></span>
       <details id="process-loop-intervene">
         <summary>介入</summary>
@@ -438,7 +440,7 @@
     </section>
     <main id="process-loop-app" tabindex="-1" aria-labelledby="process-loop-heading">
       <h2 id="process-loop-heading" class="visually-hidden">process-loop</h2>
-      <section id="process-loop-overview" class="reading-column">
+      <section id="process-loop-overview" role="tabpanel" aria-labelledby="process-loop-overview-button" class="reading-column">
         <div id="process-loop-history">
           <span>点検報告</span>
           <span id="report-time"></span>
@@ -451,7 +453,7 @@
         <p id="process-loop-report-state" role="status">取得中…</p>
         <article id="process-loop-report" class="markdown-body"></article>
       </section>
-      <article hidden id="process-loop-transcript" class="reading-column markdown-body" aria-busy="true"></article>
+      <article hidden id="process-loop-transcript" role="tabpanel" aria-labelledby="process-loop-log-button" class="reading-column markdown-body" aria-busy="true"></article>
     </main>
   </section>
 

@@ -30,9 +30,9 @@ async def test_status_updates_at_boundary_without_new_utterances(
     _write_orchestrators(tmp_path, monkeypatch, running=True)
     start = 1_796_562_000
     now = start
-    stopped = False
+    display: str | None = "動作中"
     monkeypatch.setattr(process_loop_status, "clock", lambda: now)
-    monkeypatch.setattr(process_loop_status, "_orchestrator_stopped", lambda *_args: stopped)
+    monkeypatch.setattr(process_loop_status, "orchestrator_display", lambda *_args: display)
     expect = playwright.async_api.expect
     app = _app(tmp_path)
     store = retained.for_app(typing.cast(typing.Any, app))
@@ -49,15 +49,21 @@ async def test_status_updates_at_boundary_without_new_utterances(
         status = page.locator("#process-loop-status")
         orchestrator = _summary_value(status, "オーケストレーター")
         stamp = page.locator("#process-loop-status-at")
-        await expect(orchestrator).to_have_text("稼働中")
+        await expect(orchestrator).to_have_text("動作中")
         await expect(stamp).to_be_hidden()
         await page.clock.fast_forward(1_801_000)
         await expect(stamp).to_contain_text("前回集計")
         now += 1800
-        stopped = True
+        display = "停止"
         await refresh_boundary()
         await page.clock.fast_forward(11_000)
         await expect(orchestrator).to_have_text("停止")
+        for updated, expected in (("待機中", "待機中"), (None, "待機中"), ("起動待ち 12:30", "起動待ち 12:30")):
+            display = updated
+            now += 1800
+            await refresh_boundary()
+            await page.clock.fast_forward(11_000)
+            await expect(orchestrator).to_have_text(expected)
         await expect(stamp).to_be_hidden()
 
 
@@ -94,6 +100,21 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         latest = page.locator("#report-latest")
         await expect(page.locator("#process-loop-transcript")).to_be_hidden()
         await expect(notice).to_contain_text("まだ報告はありません")
+        overview = page.get_by_role("tab", name="概要")
+        log = page.get_by_role("tab", name="ログ")
+        await expect(overview).to_have_attribute("aria-selected", "true")
+        for theme in ("light", "dark"):
+            await page.emulate_media(color_scheme=theme)
+            selected = await overview.evaluate("el => getComputedStyle(el).color")
+            assert selected != await log.evaluate("el => getComputedStyle(el).color")
+            assert await overview.evaluate("el => getComputedStyle(el).borderBottomColor") == selected
+            if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
+                await page.screenshot(path=pathlib.Path(directory) / f"tabs-{theme}.png")
+        await overview.press("ArrowRight")
+        await expect(log).to_be_focused()
+        await expect(log).to_have_attribute("aria-selected", "true")
+        await log.press("ArrowLeft")
+        await expect(overview).to_be_focused()
         history.write_text(json.dumps([first]), encoding="utf-8")
         await page.clock.fast_forward(11_000)
         await expect(report.locator("h2")).to_have_text("公開時期は未定")
@@ -102,6 +123,14 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
         await expect(report.locator("li")).to_have_count(2)
         await expect(report.locator("a")).to_have_attribute("href", "https://example.org/")
         await expect(report).not_to_contain_text("公開時期は未定")
+        second["text"] = "## 次のリリース\n17時の見込み"
+        second["next_release"] = {"dotfiles": [{"filename": filename, "title": "画面の改善"}]}
+        history.write_text(json.dumps([second, first]), encoding="utf-8")
+        await page.clock.fast_forward(11_000)
+        await expect(report.locator("h2")).to_have_text("次のリリース")
+        await expect(report).to_contain_text("17時の見込み")
+        await expect(report.get_by_role("link", name=filename)).to_be_visible()
+        await expect(report).to_contain_text("画面の改善")
         for width in (1280, 360, 320):
             await page.set_viewport_size({"width": width, "height": 800})
             await expect(report.locator("h2")).to_be_in_viewport()
@@ -121,7 +150,7 @@ async def test_overview_shows_the_latest_report_and_keeps_history_separate(
             await intervention.press("Enter")
             await expect(page.locator("#process-loop-intervene-form")).to_be_visible()
             await intervention.press("Shift+Tab")
-            await expect(page.locator("#process-loop-log-button")).to_be_focused()
+            await expect(overview).to_be_focused()
             await expect(page.locator("#process-loop-intervene-form")).to_be_hidden()
         await expect(newer).to_be_disabled()
         await expect(latest).to_be_disabled()

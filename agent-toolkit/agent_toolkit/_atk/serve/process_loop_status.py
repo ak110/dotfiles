@@ -12,7 +12,7 @@ import subprocess
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 # SSH先のヘルパーは集計だけを使い、quartを持たない。  pyfltr: allow-comment
@@ -20,13 +20,15 @@ lazy import quart
 
 from agent_toolkit._atk import candidate_exclusions, claude_connection, codex_connection, config, status_resources
 from agent_toolkit._atk.loop import judgment as loop_judgment
-from agent_toolkit._atk.loop import runner, state_file, supervisor, supervisor_streaks
+from agent_toolkit._atk.loop import orchestrator_status, runner, state_file, supervisor, supervisor_streaks
 from agent_toolkit._atk.serve import process_loop_remote, wi_operations
 from agent_toolkit._atk.wi import filters as wi_filters
+from agent_toolkit._atk.wi import frontmatter as wi_frontmatter
 from agent_toolkit._atk.wi import observation_record
+from agent_toolkit._atk.wi import readiness as wi_readiness
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE
-from agent_toolkit._common import claude_quota_guard, codex_reserve, status_reader, unavailable_candidates
-from agent_toolkit._common.wi_layout import DATED_NAME
+from agent_toolkit._common import claude_quota_guard, codex_reserve, display_time, status_reader, unavailable_candidates
+from agent_toolkit._common.wi_layout import DATED_NAME, entry_path
 from agent_toolkit._git import command as git
 lazy from agent_toolkit._atk.serve import loop_observations
 lazy from agent_toolkit._atk.serve.sessions_models import SessionsContext
@@ -108,7 +110,13 @@ def _observation_transitions(notes: pathlib.Path, raw: bytes, now: float) -> dic
     return result
 
 
-def _history(notes: pathlib.Path, now: float, *, observations: bool = False) -> tuple[dict[str, int], dict[str, int]] | None:
+def _history(
+    notes: pathlib.Path, now: float, *, observations: bool = False, touched: bool = False
+) -> tuple[dict[str, int], dict[str, int]] | None:
+    """直近3時間のWIの新規と採用の時刻を返す。
+
+    `observations`は観測待ちへ移った時刻、`touched`は採用に限らず変更された最後の時刻を2つ目に返す。  pyfltr: allow-comment
+    """
     args = ["log", f"--since=@{int(now - WINDOW)}", "--max-count=257", "--no-renames", "--diff-filter=AM"]
     if observations:
         args += ["-G", OBSERVATION_ONLY_RESUME_LINE, "--format=%x1e%ct", "--raw", "--no-abbrev", "-z"]
@@ -137,7 +145,7 @@ def _history(notes: pathlib.Path, now: float, *, observations: bool = False) -> 
                 continue
             if change == b"A":
                 added[path.name] = min(stamp, added.get(path.name, stamp))
-            if title.startswith(b"chore: process ") and title.endswith(b" (adopted)"):
+            if touched or (title.startswith(b"chore: process ") and title.endswith(b" (adopted)")):
                 changed[path.name] = max(stamp, changed.get(path.name, stamp))
     return added, changed
 
@@ -263,23 +271,28 @@ def _failures(state: dict[str, Any] | None, now: float) -> list[dict[str, Any]]:
     return sorted(failures, key=lambda failure: float(failure["since"] or 0))
 
 
-def _orchestrator_stopped(state: dict[str, Any] | None, running: bool | None) -> bool | None:
-    if state is None:
+def orchestrator_display(state: dict[str, Any] | None, running: bool | None) -> str | None:
+    if state is None or running is None:
         return None
+    if not running:
+        return "停止"
+    waits = orchestrator_status.launch_waits(state)
     owner, session = state.get("supervisor_id"), state.get("orchestrator")
-    if running is False or session is None:
-        return True
-    if not isinstance(owner, str) or not isinstance(session, str):
-        return None
-    snapshot = status_reader.load_root(owner)
-    if snapshot.failures or session not in snapshot.sessions:
-        return None
-    status = snapshot.sessions[session].get("status")
-    if status in {"failed", "interrupted", "stopped"}:
-        return True
-    if status in {"starting", "running", "pending", "completed"}:
-        return False
-    return None
+    status = None
+    if not waits and session is not None:
+        if not isinstance(owner, str) or not isinstance(session, str):
+            return None
+        snapshot = status_reader.load_root(owner)
+        if snapshot.failures:
+            return None
+        if session in snapshot.sessions:
+            status = snapshot.sessions[session].get("status") or ""
+    label = orchestrator_status.classify(waits, status)
+    if waits:
+        for key in ("failure_pause_until", "launch_wait_until", "usage_limit_until"):
+            if isinstance(until := state.get(key), (int, float)):
+                return f"{label} {display_time.format_display_time(until)}"
+    return label
 
 
 def _count(times: Sequence[float] | None, now: float, window: int) -> int | None:
@@ -325,13 +338,135 @@ def _throughput(
     }
 
 
-def throughput(operations: wi_operations.Operations, now: float) -> dict[str, Any]:
+def _window_start_states(notes: pathlib.Path, now: float, names: Collection[str]) -> dict[str, str | None] | None:
+    """直近3時間の窓の開始時点の各WIの状態を、その時点のcommitから読む。その時点に無かったWIはNoneにする。
+
+    読めない時は全体をNoneにする。  pyfltr: allow-comment
+    """
+    if not names:
+        return {}
+    raw = _git_read(notes, ["rev-list", "-1", f"--before=@{int(now - WINDOW)}", "HEAD", "--"])
+    if raw is None:
+        return None
+    commit = raw.strip().decode("ascii", errors="replace")
+    if not commit:
+        return dict.fromkeys(names)
+    paths = {name: entry_path(notes, name).relative_to(notes).as_posix() for name in names}
+    out = _git_read(notes, ["cat-file", "--batch"], request="".join(f"{commit}:{path}\n" for path in paths.values()).encode())
+    if out is None or len(out) > 8 * 1024 * 1024:
+        return None
+    stream = io.BytesIO(out)
+    states: dict[str, str | None] = {}
+    for name in paths:
+        header = stream.readline().split()
+        if len(header) == 2 and header[1] == b"missing":
+            states[name] = None
+            continue
+        if len(header) != 3 or header[1] != b"blob" or not header[2].isdigit():
+            return None
+        blob = stream.read(int(header[2]))
+        stream.read(1)
+        parsed = wi_frontmatter.parse_frontmatter(blob.decode("utf-8", errors="replace"))
+        state = None if parsed is None else parsed[0].get("state")
+        states[name] = state if isinstance(state, str) else None
+    return states
+
+
+def backlog(
+    rows: Iterable[Mapping[str, object]] | None,
+    lane_wis: Collection[str] | None,
+    changes: tuple[dict[str, int], dict[str, int]] | None,
+    start_states: Mapping[str, str | None] | None,
+    now: float,
+) -> int | None:
+    """3時間より前から処理できる状態のまま採用されていない、マージ用でないAWIの件数（積み残し）を数える。
+
+    数えるのは、今も選定候補（inboxで着手可能）で窓の開始時点もinboxだったものと、
+    process-loopのレーンに割り当てて処理中で窓の開始時点にinboxか処理中だったものである。
+    窓の開始時点の状態で、窓の中の保留の解除と押さえの解放を除き、本文への追記やコメントでは除かない。
+    窓の中で投入されたもの、依存先が窓の中で変わったもの（回答・採用など）、冷却期限が窓の中で明けたものも除く。
+    `changes`は`_history(touched=True)`、`start_states`は`_window_start_states`の結果を受け取る。
+    読めない入力は0件と区別してNoneにする。  pyfltr: allow-comment
+    """
+    if rows is None or lane_wis is None or changes is None or start_states is None:
+        return None
+    added, touched = changes
+    start = now - WINDOW
+    count = 0
+    for row in rows:
+        name = str(row["filename"])
+        if row["kind"] != "awi" or row.get("merge_branch") or name in added:
+            continue
+        initial = start_states.get(name)
+        waiting = row["state"] == "inbox" and row["ready"] is True and initial == "inbox"
+        in_lane = row["state"] == "processing" and name in lane_wis and initial in {"inbox", "processing"}
+        if not (waiting or in_lane):
+            continue
+        dependencies = row.get("depends_on")
+        if isinstance(dependencies, list) and any(str(dependency) in touched for dependency in dependencies):
+            continue
+        cooldown = wi_readiness.applicable_cooldown_until("awi", row.get("cooldown_until"))
+        if cooldown is not None and cooldown.timestamp() > start:
+            continue
+        count += 1
+    return count
+
+
+def backlog_of(
+    notes: pathlib.Path, rows: Iterable[Mapping[str, object]] | None, lane_wis: Collection[str] | None, now: float
+) -> int | None:
+    """private-notesの履歴を読んで積み残しを数える。`status`と`snapshot`が同じ読み方を使うため1か所に置く。
+
+    private-notesがGitの作業ツリーでなければ、親のリポジトリを読まないよう未確認とする。  pyfltr: allow-comment
+    """
+    if rows is None or lane_wis is None or not (notes / ".git").exists():
+        return None
+    listed = list(rows)
+    names = [str(row["filename"]) for row in listed if row["kind"] == "awi" and not row.get("merge_branch")]
+    changes = _history(notes, now, touched=True)
+    return backlog(listed, lane_wis, changes, _window_start_states(notes, now, names), now)
+
+
+def verdict(adopted: int | None, waiting: int | None) -> str | None:
+    """処理量の判定。採用が上限の`TARGET_REGULAR_3H`に届くか、積み残しが無ければ未達にしない。
+
+    供給が少ない時は採用が上限に届かなくても、古い仕事を残していなければ、ループは投入された仕事を処理しきっている。
+    判定できない時はNoneを返す。  pyfltr: allow-comment
+    """
+    if adopted is None:
+        return None
+    if adopted >= TARGET_REGULAR_3H:
+        return "達成"
+    if waiting is None:
+        return None
+    return "供給分を処理済み" if waiting == 0 else "未達"
+
+
+def target_text(adopted: int | None, waiting: int | None) -> str:
+    """`status`・`snapshot`・キューの再判定の伝言が同じ書き方で目標と判定を示すための文言。  pyfltr: allow-comment"""
+    backlog_text = "未確認" if waiting is None else f"{waiting}件"
+    return f"目標{TARGET_REGULAR_3H}件、積み残し{backlog_text}（{verdict(adopted, waiting) or '判定できない'}）"
+
+
+def lane_wi_names() -> frozenset[str] | None:
+    lanes = loop_judgment.lane_wis()
+    return None if lanes is None else frozenset(name for names in lanes.values() for name in names)
+
+
+def throughput(operations: wi_operations.Operations, now: float, *, judged: bool = False) -> dict[str, Any]:
     """直近30分と3時間の採用件数（全体とマージ用AWIを除く値）と、着手できる通常のAWIの件数を数える。
 
     process-loop画面と、オーケストレーター・監査役が読む`atk wi process-loop status`が同じ定義で数えるため1か所に置く。
-    処理量の目標はマージ用AWIを除いた採用件数で比べる。読めない値は0件と区別してNoneにする。  pyfltr: allow-comment
+    処理量の目標はマージ用AWIを除いた採用件数で比べる。`judged`では積み残しと判定（`verdict`）も返す。
+    読めない値は0件と区別してNoneにする。  pyfltr: allow-comment
     """
-    return _throughput(_history(operations.private_notes, now), _queue(operations), _merge_names(operations), now)
+    queue = _queue(operations)
+    counts = _throughput(_history(operations.private_notes, now), queue, _merge_names(operations), now)
+    if judged:
+        waiting = backlog_of(operations.private_notes, queue, lane_wi_names(), now)
+        counts["backlog_regular"] = waiting
+        counts["verdict_regular"] = verdict(counts["windows"][1]["adopted_regular"], waiting)
+    return counts
 
 
 def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: float, previous: int | None) -> dict[str, Any]:
@@ -374,6 +509,7 @@ def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: 
     new_hour = _count(added, now, 3600)
     rotation_count = _count(rotations, now, INTERVAL)
     backlog = None if ready is None or new_hour is None or previous is None else ready - new_hour >= previous
+    display = orchestrator_display(state, running)
     reason = (judgment or {}).get("lane_reason")
     if isinstance(reason, dict):
         reason = {**reason, "current": None if lane_ids is None else sorted(lane_ids) == reason.get("lanes")}
@@ -402,13 +538,14 @@ def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: 
         "judgment_known": judgment is not None,
         "reason": reason,
         "failures": _failures(state, now),
+        "orchestrator_status": display,
         "actions": {
             **{
                 f"{engine}のサブスクリプション委譲の停止": None if value is None else bool(value)
                 for engine, value in usage.items()
             },
             "スーパーバイザーの停止": None if running is None else not running,
-            "オーケストレーターの停止": _orchestrator_stopped(state, running),
+            "オーケストレーターの停止": None if display is None else display == "停止",
             "検証枠の飽和": None if pressure is None else pressure[1] >= 3 * pressure[0] or pressure[2] >= 900,
             "CPUの飽和": None if load is None else load[0] >= 2 * load[1],
             "交代の多発": None if rotation_count is None else rotation_count >= 2,
@@ -457,7 +594,8 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
                 "at": row["at"],
                 "lanes": row.get("lanes"),
                 "windows": [{"adopted_regular": recent.get("adopted_regular")}],
-                "actions": {key: actions.get(key) for key in ("スーパーバイザーの停止", "オーケストレーターの停止")},
+                "orchestrator_status": row.get("orchestrator_status"),
+                "actions": {"スーパーバイザーの停止": actions.get("スーパーバイザーの停止")},
             }
         counts = await asyncio.to_thread(local.get, now)
         state = await asyncio.to_thread(state_file.read, runner.root())
@@ -468,10 +606,8 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
             "at": int(now) // INTERVAL * INTERVAL,
             "lanes": len(lanes) if lanes is not None else None,
             "windows": [{"adopted_regular": counts["windows"][0]["adopted_regular"]}],
-            "actions": {
-                "スーパーバイザーの停止": not running,
-                "オーケストレーターの停止": await asyncio.to_thread(_orchestrator_stopped, state, running),
-            },
+            "orchestrator_status": await asyncio.to_thread(orchestrator_display, state, running),
+            "actions": {"スーパーバイザーの停止": not running},
         }
 
     store.register("loop-status", sample, 10)

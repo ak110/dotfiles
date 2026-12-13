@@ -204,9 +204,12 @@ def register(
                 if host is not None
                 else await asyncio.to_thread(process_loop_remote.payload, op, {}, root)
             )
-            reports = [
-                {"at": row["at"], "session": row["session"], "html": MARKDOWN.render(row["text"])} for row in result["reports"]
-            ]
+            reports = []
+            for row in result["reports"]:
+                report = {"at": row["at"], "session": row["session"], "html": MARKDOWN.render(row["text"])}
+                if "next_release" in row:
+                    report["next_release"] = row["next_release"]
+                reports.append(report)
         except Exception:  # noqa: BLE001
             # pyfltr: allow-comment 旧版の遠隔ヘルパーや読めない履歴は「未報告」と区別する。
             return json_no_store({"host": host, "state": "unavailable"})

@@ -1,0 +1,37 @@
+"""CLIと画面が同じ待ち理由と会話の状態を使って稼働を判定する。  pyfltr: allow-comment"""
+
+from typing import Any
+
+from agent_toolkit._common import display_time
+
+UNREACHABLE = "照会できない"
+
+
+def launch_waits(state: dict[str, Any]) -> list[str]:
+    """後任の起動を待っている理由と、次に起動を試す時刻。  pyfltr: allow-comment"""
+    waits: list[str] = []
+    if isinstance(until := state.get("failure_pause_until"), (int, float)):
+        waits.append(f"停止が続いたため起動を休止（{display_time.format_display_time(until)}に再び試す）")
+    if isinstance(until := state.get("launch_wait_until"), (int, float)):
+        engines = "・".join(state.get("launch_wait_engines") or []) or "全engine"
+        waits.append(
+            f"利用上限・ペース保護で使える候補が無い（外した候補: {engines}、"
+            f"{display_time.format_display_time(until)}に起動を試す）"
+        )
+    if isinstance(until := state.get("usage_limit_until"), (int, float)):
+        waits.append(f"利用上限の解除待ち（{display_time.format_display_time(until)}に起動を試す）")
+    if isinstance(handoff := state.get("pending_handoff"), dict):
+        waits.append(f"交代の途中（理由: {handoff.get('reason') or '不明'}）")
+    return waits
+
+
+def classify(waits: list[str], status: str | None) -> str | None:
+    if waits:
+        return "起動待ち"
+    if status in ("running", "pending", "starting"):
+        return "動作中"
+    if status is None or status == "completed":
+        return "待機中"
+    if status == UNREACHABLE:
+        return None
+    return "停止"

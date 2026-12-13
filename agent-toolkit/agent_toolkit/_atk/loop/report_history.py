@@ -39,7 +39,14 @@ def read(directory: pathlib.Path) -> list[dict[str, Any]]:
     return rows
 
 
-def record(directory: pathlib.Path, session: str | None, at: int, text: str) -> None:
+def record(
+    directory: pathlib.Path,
+    session: str | None,
+    at: int,
+    text: str,
+    *,
+    next_release: dict[str, list[dict[str, str]]] | None = None,
+) -> None:
     if not 0 < len(text) <= TEXT_LIMIT:
         raise ValueError(f"点検報告は1～{TEXT_LIMIT}文字で指定する")
     # pyfltr: allow-comment 所有を確かめる前に報告同士を直列化し、旧会話が後任の報告を読み書きの間に失わせない。
@@ -55,7 +62,7 @@ def record(directory: pathlib.Path, session: str | None, at: int, text: str) -> 
                 (directory / NAME).rename(directory / f"report-history-{uuid.uuid4().hex}.invalid")
                 previous = []
             rows = [row for row in previous if (row["session"], row["at"]) != (session, at)]
-            rows.insert(0, {"session": session, "at": at, "text": text})
+            rows.insert(0, {"session": session, "at": at, "text": text, "next_release": next_release})
             rows.sort(key=lambda row: row["at"], reverse=True)
             atomic_write(directory / NAME, json.dumps(rows[:LIMIT], ensure_ascii=False))
         finally:

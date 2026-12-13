@@ -81,3 +81,30 @@ def test_report_format_warnings_do_not_prevent_recording(
         error = capsys.readouterr().err
         assert warning in error if warning else not error
         assert report_history.read(tmp_path)[0]["text"] == text
+
+
+def test_report_finishes_periodic_job_with_release_snapshot(tmp_path, monkeypatch, capsys):
+    from agent_toolkit._atk.loop import supervisor_lines
+
+    (tmp_path / "state.json").write_text('{"orchestrator":"first"}')
+    monkeypatch.setattr(cli.runner, "root", lambda: tmp_path)
+    monkeypatch.setattr(cli, "_own_session", lambda: "first")
+    releases = {"dotfiles": [{"filename": "20261212-192036-001.md", "title": "画面"}]}
+    monkeypatch.setattr(cli.snapshot, "collect", lambda: {"next_release": releases})
+    parser = argparse.ArgumentParser()
+    cli.build_judgment_parser(parser)
+    body = tmp_path / "report.md"
+    body.write_text("## 次のリリース\nCI後の見込み\n## 前回の報告から使えるようになったもの\nなし\n## 進行中の変更\nなし")
+    args = parser.parse_args(["report", "--file", str(body), "--checked-at", "2026-01-01T01:02:03+09:00"])
+    assert cli.cmd_judgment(args) == 0
+    assert not capsys.readouterr().err
+    assert report_history.read(tmp_path)[0]["next_release"] == releases
+    recorded = periodic.read(tmp_path)["report"]
+    due = periodic.due_jobs({"report": recorded}, {}, 0, [], recorded + 1801)
+    job = next(item.job for item in due if item.job.key == "report")
+    assert job.interval == 1800
+    notice = supervisor_lines.periodic_line(job, recorded)
+    assert "judgment report" in notice and "periodic-done" not in notice
+    monkeypatch.setattr(cli.snapshot, "collect", lambda: {"next_release": None})
+    assert cli.cmd_judgment(args) == 0
+    assert report_history.read(tmp_path)[0]["next_release"] is None
