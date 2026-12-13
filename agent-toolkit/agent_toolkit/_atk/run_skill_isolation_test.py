@@ -60,6 +60,14 @@ elif fault == "no-startup":
 elif fault == "wrong-state":
     os.environ["XDG_STATE_HOME"] = str(record.work_dir / "wrong-state")
 elif fault in {{"missing-record", "corrupt-record"}}:
+    import time
+
+    # 親が起動した子の情報を保存した後で、記録を壊す。
+    deadline = time.monotonic() + 30
+    while (executor := run_skill_state.load(run_id).executor) is None or executor.pid != os.getpid():
+        if time.monotonic() >= deadline:
+            raise TimeoutError("試験用CLIのPIDが実行記録に登録されません")
+        time.sleep(0.01)
     path = record.log_path.parent / "runs" / (run_id + ".json")
     if fault == "missing-record":
         path.unlink()
