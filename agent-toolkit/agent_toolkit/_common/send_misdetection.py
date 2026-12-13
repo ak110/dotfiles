@@ -30,6 +30,7 @@ DISPLAYED = frozenset(
         "clock-claim",
         "status-unnecessary-kind",
         "status-planned-kind",
+        "status-missing",
         "uninvestigated-reason",
         "deferral-comparison",
     }

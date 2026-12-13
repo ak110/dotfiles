@@ -369,13 +369,13 @@ def relay_result(
 @mcp.tool(
     name="send_to_user_preflight",
     title="完了報告の事前確認",
-    description="メイン専用。引数なしで未読・未回収を確認する。見送りを記した完了報告は送信前にdraftも渡して、現物確認を残していないか確かめる。送信は行わない。",
+    description="メイン専用。引数なしで未読・未回収を確認する。改善点や見送りのある報告は送信前にdraftを渡し、処置や現物確認の漏れを調べる。送信は行わない。",
     annotations=ToolAnnotations(read_only_hint=True),
 )
 async def send_to_user_preflight(
     checked: Annotated[bool, Field(description="PreToolUse専用。呼出元は指定しない。")] = False,
     ready: Annotated[bool, Field(description="PreToolUse専用。未読・未回収がなければ真。")] = False,
-    draft: Annotated[str | None, Field(description="送信前に見送りを確認する完了報告の原稿。")] = None,
+    draft: Annotated[str | None, Field(description="送信前に改善点や見送りを確認する報告の原稿。")] = None,
 ) -> dict[str, Any]:
     del draft
     caller = runtime_environment.current()
@@ -451,7 +451,7 @@ async def send_to_user(
         )
     try:
         guidance = ""
-        if runtime_inserted.reported_improvement_lines(message):
+        if runtime_inserted.improvement_report_items(message):
             root = pathlib.Path(__file__).resolve().parents[2]
             cwd = caller.cwd if caller is not None else pathlib.Path.cwd()
             checked = await run_file_operation(

@@ -223,3 +223,33 @@ async def test_decision_request_rejected_before_display(monkeypatch, tmp_path, c
     assert ready["updatedInput"]["message"] == saved.read_text(encoding="utf-8")
     await mcp_tools.mcp.call_tool("send_to_user", ready["updatedInput"])
     request.assert_awaited_once()
+
+
+@pytest.mark.usefixtures("agents_server_isolation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prefix", ["気付いた改善点: ", "気付いた改善点:\n- "])
+async def test_preflight_warns_before_the_first_delivery(monkeypatch, capsys, prefix):
+    monkeypatch.setattr(agents_server_session_advisor, "outstanding_before_completion", lambda *_: None)
+    monkeypatch.setattr(mcp_tools, "_UI_DELEGATED", False)
+    session = "report-improvement"
+    monkeypatch.setattr(mcp_tools, "_MANAGER", SimpleNamespace(launcher_session_id=lambda: session))
+    monkeypatch.setattr(mcp_tools, "_SERVICE_MANAGERS", None)
+    request = AsyncMock(return_value={"ok": True, "id": "4" * 32})
+    monkeypatch.setattr(function_hook_requests, "request", request)
+    draft = prefix + "毎回の手戻り"
+    corrected = "気付いた改善点: 毎回の手戻り AWI化ステータス: 修正"
+    quoted = "> " + draft.replace("\n", "\n> ")
+    for text, missing in ((draft, True), (corrected, False), (quoted, False), (f"```\n{draft}\n```", False)):
+        payload = {
+            "session_id": session,
+            "tool_name": "mcp__plugin_agent-toolkit_agents_server__send_to_user_preflight",
+            "tool_input": {"draft": text},
+        }
+        assert dispatch.main(json.dumps(payload)) == 0
+        specific = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
+        assert specific["permissionDecision"] == "allow"
+        assert ("次の改善点に" in specific.get("additionalContext", "")) is missing
+        await mcp_tools.mcp.call_tool("send_to_user_preflight", specific["updatedInput"])
+        request.assert_not_awaited()
+    await mcp_tools.mcp.call_tool("send_to_user", {"message": corrected})
+    request.assert_awaited_once_with(session, "send_to_user", {"message": corrected})
