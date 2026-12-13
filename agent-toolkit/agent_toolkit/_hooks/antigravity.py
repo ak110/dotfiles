@@ -15,7 +15,8 @@ import json
 import pathlib
 import re
 import shlex
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, Literal, NotRequired, TypedDict
 
 from agent_toolkit._common import (
     agy_records,
@@ -72,7 +73,34 @@ def _tool_input(name: str, raw_args: object) -> tuple[str, dict[str, Any]]:
     return canonical_name, normalized
 
 
-def normalize_payload(payload: dict[str, Any], event: str) -> dict[str, Any]:
+class NormalizedAgyPayload(TypedDict):
+    runtime: Literal["agy"]
+    session_id: str
+    cwd: str
+    transcript_path: str
+    hook_event_name: str
+    tool_name: str
+    tool_input: dict[str, Any]
+    tool_response: Any
+    model: Any
+    effort: Any
+    error: NotRequired[Any]
+    source: NotRequired[Any]
+    prompt: NotRequired[str]
+    last_assistant_message: NotRequired[str]
+    stop_hook_active: NotRequired[bool]
+    background_tasks: NotRequired[Any]
+
+
+class EphemeralStep(TypedDict):
+    ephemeralMessage: str
+
+
+class InjectStepsResponse(TypedDict, total=False):
+    injectSteps: list[EphemeralStep]
+
+
+def normalize_payload(payload: dict[str, Any], event: str) -> NormalizedAgyPayload:
     """Antigravity入力を共有hookの入力へ変換する。元のpayloadは変更しない。"""
     workspace = payload.get("workspacePaths")
     cwd = next((value for value in workspace if isinstance(value, str)), "") if isinstance(workspace, list) else ""
@@ -90,11 +118,11 @@ def normalize_payload(payload: dict[str, Any], event: str) -> dict[str, Any]:
             result["backgroundTaskId"] = result["taskId"]
         if "subagentId" in result:
             result["agentId"] = result["subagentId"]
-    normalized = {
+    normalized: NormalizedAgyPayload = {
         "runtime": "agy",
-        "session_id": payload.get("conversationId", ""),
+        "session_id": str(payload.get("conversationId", "")) if payload.get("conversationId") is not None else "",
         "cwd": cwd,
-        "transcript_path": payload.get("transcriptPath", ""),
+        "transcript_path": str(payload.get("transcriptPath", "")) if payload.get("transcriptPath") is not None else "",
         "hook_event_name": event,
         "tool_name": name,
         "tool_input": args,
@@ -121,7 +149,7 @@ class _Response:
         return [context] if isinstance(context, str) and context else []
 
 
-def _invoke(module_name: str, payload: dict[str, Any]) -> _Response:
+def _invoke(module_name: str, payload: Mapping[str, Any]) -> _Response:
     module = importlib.import_module(f"agent_toolkit._hooks.{module_name}")
     output, errors = io.StringIO(), io.StringIO()
     with notice.defer_delivery(), contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
@@ -258,12 +286,12 @@ def _native_subagent_context(payload: dict[str, Any]) -> dict[str, Any] | None:
     return {key: value}
 
 
-def _injections(contexts: list[str]) -> dict[str, Any]:
+def _injections(contexts: list[str]) -> InjectStepsResponse:
     # agy 1.4.4の公開hook契約のephemeralMessageを使う。
     return {"injectSteps": [{"ephemeralMessage": text} for text in contexts]} if contexts else {}
 
 
-def _native_children(payload: dict[str, Any], normalized: dict[str, Any]) -> None:
+def _native_children(payload: dict[str, Any], normalized: NormalizedAgyPayload) -> None:
     call = payload.get("toolCall")
     if not isinstance(call, dict) or payload.get("error"):
         return
@@ -298,7 +326,7 @@ def _native_children(payload: dict[str, Any], normalized: dict[str, Any]) -> Non
     session_state.update_state(session_id, update)
 
 
-def _dispatch(payload: dict[str, Any], event: str) -> dict[str, Any]:
+def _dispatch(payload: dict[str, Any], event: str) -> Mapping[str, Any]:
     normalized = normalize_payload(payload, event)
     session_id = normalized["session_id"]
     if not isinstance(session_id, str) or re.fullmatch(r"[A-Za-z0-9_-]+", session_id) is None:

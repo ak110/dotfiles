@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import pathlib
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from agent_toolkit._hooks.termination_evidence_state import TerminationEvidenceData
 
 # pylint: disable=protected-access  # 終了工程と同じ作業・実ユーザー発話・Gitルートを使う。
 lazy from agent_toolkit._common import session_state
@@ -22,7 +26,7 @@ _WORK = "add-awi-by-user"
 _SEEN_INPUT = "intake_edit_notice_input"
 
 
-def _active(state: dict, session_id: str) -> dict | None:
+def _active(state: dict, session_id: str) -> TerminationEvidenceData | None:
     if termination_evidence_state.active_work(state, session_id) != _WORK:
         return None
     return state[termination_evidence_state.STATE_KEY]

@@ -1,4 +1,4 @@
-import {repositoryShortName} from "./common.js";
+import {orderedRepositories, repositoryShortName, saveRepositoryOrder} from "./common.js";
 import {button, changesRepositoryField, control, createRow, element, hostLabel, joinList, place, setValue, nextFieldId} from "./settings_parts.js";
 
 // pyfltr: allow-comment 項目名は`atk config repos list`の出力のキーにそろえ、画面だけの和訳にしない。
@@ -29,6 +29,29 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     return [attributes?.path ?? "", String(attributes?.process_loop ?? false)];
   }
 
+  function move(repo, offset) {
+    const order = repositoryNames();
+    const from = order.indexOf(repo);
+    const to = from + offset;
+    if (from < 0 || to < 0 || to >= order.length) return;
+    order.splice(to, 0, ...order.splice(from, 1));
+    const record = repositories.get(repo);
+    try {
+      saveRepositoryOrder(order);
+    } catch {
+      record.outcome.textContent = "表示順を保存できません。ブラウザーのサイトデータの設定を確認してください。";
+      return;
+    }
+    reconcileRepositories();
+    const control = offset < 0 ? record.up : record.down;
+    (control.disabled ? record.summary : control).focus();
+    record.summary.scrollIntoView({block: "nearest"});
+  }
+
+  function repositoryNames() {
+    return orderedRepositories(Object.keys(data("").repositories).sort());
+  }
+
   function newRepositoryRecord(repo) {
     const record = newRecord(`repository:${repo}`, repo, repo.toLowerCase());
     record.block.dataset.repository = repo;
@@ -39,6 +62,12 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     record.description.textContent = repo;
     record.description.classList.add("settings-repository-url");
     record.current.remove();
+    const reorder = element("div", "", "form-actions");
+    const orderNote = element("span", "このブラウザーに保存", "secondary-text settings-form-start");
+    record.up = button("上へ", () => move(repo, -1), "button-secondary");
+    record.down = button("下へ", () => move(repo, 1), "button-secondary");
+    reorder.append(orderNote, record.up, record.down);
+    record.description.after(reorder);
     const common = element("fieldset", "", "settings-repository-shared");
     // pyfltr: allow-comment `atk config repos --help`と同じ区分で、pathとprocess_loop以外は「共有設定」、pathとprocess_loopは「端末ごと」の見出しの下に置く。
     // pyfltr: allow-comment 共有できない登録は、`atk config repos list`と同じ「保存先: この端末だけ」の1行で示す。
@@ -148,13 +177,16 @@ export function createRepositorySection({sections, repositories, data, ready, ge
         repositories.delete(repo);
       }
     }
-    const ordered = Object.entries(local).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
-    for (const [position, [repo, attributes]] of ordered.entries()) {
+    const ordered = repositoryNames();
+    for (const [position, repo] of ordered.entries()) {
+      const attributes = local[repo];
       let record = repositories.get(repo);
       if (!record) {
         record = newRepositoryRecord(repo);
         repositories.set(repo, record);
       }
+      record.up.disabled = position === 0;
+      record.down.disabled = position === ordered.length - 1;
       const values = repositoryValues(attributes);
       reconcileInputs(record.sharedRow, {raw: JSON.stringify(values), fields: values, label: ""});
       for (const [index, host] of getState().names.entries()) {
@@ -176,7 +208,10 @@ export function createRepositorySection({sections, repositories, data, ready, ge
         }
       }
       const shortName = attributes.short_name ?? "";
-      record.label.textContent = repositoryShortName(repo, shortName);
+      const displayName = repositoryShortName(repo, shortName);
+      record.label.textContent = displayName;
+      record.up.setAttribute("aria-label", `${displayName}を上へ`);
+      record.down.setAttribute("aria-label", `${displayName}を下へ`);
       record.searchText = `${repo} ${shortName}`.toLowerCase();
       record.block.dataset.search = record.searchText;
       record.scopeNote.hidden = !data("")?.repository_scopes?.[repo];

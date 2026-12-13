@@ -15,6 +15,7 @@ Claude Codeの確認ダイアログを無条件に許可する。
 import contextlib
 import json
 import os
+from typing import TypedDict
 lazy import datetime
 
 lazy from agent_toolkit._common import state_paths as _state_paths
@@ -55,20 +56,33 @@ def _record(payload_text: str) -> None:
         _append_record(_build_record(payload_text))
 
 
-def _build_record(payload_text: str) -> dict[str, object]:
+class PermissionLogRecord(TypedDict):
+    time: str
+    session_id: object
+    cwd: object
+    tool_name: object
+    tool_input: object
+    root_session_id: str | None
+
+
+def _build_record(payload_text: str) -> PermissionLogRecord:
     try:
         payload = json.loads(payload_text)
     except json.JSONDecodeError, ValueError:
         payload = None
     if not isinstance(payload, dict):
         payload = {}
-    record: dict[str, object] = {"time": datetime.datetime.now().astimezone().isoformat()}
-    record.update({key: payload.get(key) for key in _RECORD_KEYS})
-    record["root_session_id"] = _owner_records.resolve_owner_session_id()
-    return record
+    return {
+        "time": datetime.datetime.now().astimezone().isoformat(),
+        "session_id": payload.get("session_id"),
+        "cwd": payload.get("cwd"),
+        "tool_name": payload.get("tool_name"),
+        "tool_input": payload.get("tool_input"),
+        "root_session_id": _owner_records.resolve_owner_session_id(),
+    }
 
 
-def _append_record(record: dict[str, object]) -> None:
+def _append_record(record: PermissionLogRecord) -> None:
     log_path = _state_paths.state_dir() / _LOG_NAME
     log_path.parent.mkdir(parents=True, exist_ok=True)
     if log_path.exists() and log_path.stat().st_size >= _LOG_SIZE_LIMIT:

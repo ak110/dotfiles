@@ -205,7 +205,7 @@ def _ui_result(call: str, receipt: dict | bool) -> dict:
     }
 
 
-def runtime_review_stop(tmp_path: pathlib.Path, receipt: dict, machine: str, *, final: bool = False) -> dict[str, object]:
+def runtime_review_stop(tmp_path: pathlib.Path, receipt: dict, machine: str, *, final: bool = False) -> stop.StopHookResult:
     call = "toolu_change"
     entries = [
         _CAPABILITY,
