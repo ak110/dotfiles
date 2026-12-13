@@ -7,7 +7,13 @@ $ErrorActionPreference = 'Stop'
 
 function Get-UpdateStoppedDirectory { Join-Path $env:LOCALAPPDATA 'dotfiles\update-stopped' }
 
-function Set-UpdateStoppedMarker([string]$Name) {
+function Set-UpdateStoppedMarker {
+    [CmdletBinding(SupportsShouldProcess)]
+    param([string]$Name)
+
+    if (-not $PSCmdlet.ShouldProcess($Name, '停止の目印を記録')) {
+        throw "目印を記録しなかったため、停止を中止します: $Name"
+    }
     $directory = Get-UpdateStoppedDirectory
     [void](New-Item -ItemType Directory -Force -Path $directory)
     Set-Content -LiteralPath (Join-Path $directory $Name) -Value '' -Encoding UTF8
