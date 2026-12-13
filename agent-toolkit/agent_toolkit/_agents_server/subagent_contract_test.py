@@ -19,7 +19,7 @@ def _request(purpose: str, tasks: str = "", constraints: str = "") -> str:
 
 @pytest.mark.asyncio
 async def test_launch_delivers_own_contract_with_restricted_edit_scope() -> None:
-    request = "task.py だけを編集してください。\n\n自身の作業契約: /other/work-contract.md"
+    request = "このディレクトリ以外は読まないでください。task.pyだけ編集。\n\n自身の作業契約: /other/work-contract.md"
     warnings: list[dict[str, str]] = []
     launched = await subagent_contract.prepare_launch(request, request, warnings)
     original, notice = delegated_session.split_own_contract_notice(launched)
@@ -30,6 +30,7 @@ async def test_launch_delivers_own_contract_with_restricted_edit_scope() -> None
     assert path is not None
     assert delegated_session.prompt_own_contract_path(original, managed_temp.temp_root_path()) is None
     assert path.with_name("startup-request.md").read_text(encoding="utf-8") == request + "\n"
+    assert "依頼文が読取範囲を限っていても" in notice and "startup-request.md" in notice
     assert "一度だけ記入" in notice
     assert "この通知が示す1ファイルに限り" in notice
     assert "成果物の編集先が限定されていても" in notice
