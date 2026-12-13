@@ -175,7 +175,7 @@ class ClaudeTurns(ClaudeRuntime):
         query: Callable[..., Awaitable[None]] | None = None,
         reloader: ClaudePluginReloader | SdkResource | None = None,
     ) -> Any:
-        command_kind, prompt, future, child_delivery = command
+        command_kind, prompt, future, child_delivery, quota_override = command
         if command_kind == "plugin_reload":
             if not future.done():
                 future.set_result(("plugins_pending", None))
@@ -267,6 +267,10 @@ class ClaudeTurns(ClaudeRuntime):
                 else:
                     await query(prompt, child_delivery=child_delivery)
                 if child_delivery is None or child_delivery.consume(session):
+                    if kind == "reply":
+                        from agent_toolkit._agents_server.manager_start_lifecycle import CLAUDE_QUOTA_OVERRIDE
+
+                        CLAUDE_QUOTA_OVERRIDE.set(quota_override)
                     session.record_turn_sent()
         except service_turns.MoveRequired as error:
             if not future.done():

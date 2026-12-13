@@ -13,7 +13,7 @@ repos:
     hooks:
       - id: comment-check
         name: comment-check
-        entry: uv run --project . --frozen python -m pyfltr.comment_check
+        entry: uv run --project . --frozen python scripts/pyfltr_precommit.py --comment-check --
         env:
           UV_PROJECT_ENVIRONMENT: .venv
         language: system

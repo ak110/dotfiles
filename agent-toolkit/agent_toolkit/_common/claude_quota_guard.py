@@ -61,10 +61,24 @@ def effective_threshold(threshold: float, window: Mapping[str, Any] | None, *, n
     return round(100.0 - (100.0 - threshold) * scale, 1)
 
 
-def exceeds_threshold(prediction: usage_forecast.Forecast, *, threshold: float) -> bool:
-    if prediction.kind in {"exhausted", "reached"}:
+def exceeds_threshold(
+    prediction: usage_forecast.Forecast, *, threshold: float, window: Mapping[str, Any] | None, now: float | None = None
+) -> bool:
+    if prediction.kind == "reached":
         return True
-    return prediction.kind == "sufficient" and prediction.percent is not None and prediction.percent > threshold
+    if window is None or prediction.kind not in {"exhausted", "sufficient"}:
+        return False
+    reset = _number(window.get("resets_at"))
+    used = _number(window.get("used_percent"))
+    duration = _number(window.get("duration_seconds")) or WEEK_SECONDS
+    if reset is None or used is None:
+        return False
+    elapsed = 1 - (reset - (time.time() if now is None else now)) / duration
+    if elapsed >= DECAY_END_FRACTION:
+        return False
+    # 前半は従来のペースを保ち、後半は週の90%で使い切れるように許容する消費割合を直線で増やす。 pyfltr: allow-comment
+    allowed = elapsed if elapsed <= 0.5 else 0.5 + 0.5 * (elapsed - 0.5) / (DECAY_END_FRACTION - 0.5)
+    return used > threshold * allowed
 
 
 def released_at(window: Mapping[str, Any], *, threshold: float, now: float) -> float | None:
@@ -78,7 +92,7 @@ def released_at(window: Mapping[str, Any], *, threshold: float, now: float) -> f
 
     def blocked(at: float) -> bool:
         prediction = usage_forecast.forecast({**window, "observed_at": at, "usage_observed_at": at}, now=at)
-        return exceeds_threshold(prediction, threshold=effective_threshold(threshold, window, now=at))
+        return exceeds_threshold(prediction, threshold=effective_threshold(threshold, window, now=at), window=window, now=at)
 
     low, high = now, resets_at
     while high - low > 1.0:
@@ -139,5 +153,5 @@ def status(*, enabled: bool, threshold: float, now: float | None = None) -> dict
         "projected_percent": prediction.percent,
         "used_percent": used_percent,
         "resets_at": resets_at,
-        "blocked": enabled and exceeds_threshold(prediction, threshold=threshold),
+        "blocked": enabled and exceeds_threshold(prediction, threshold=threshold, window=window, now=now),
     }

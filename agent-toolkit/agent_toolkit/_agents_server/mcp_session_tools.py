@@ -61,9 +61,18 @@ if TYPE_CHECKING:
 _SessionTool = Callable[..., Coroutine[Any, Any, dict[str, Any]]]
 
 
-async def _classified_send(call: Awaitable[dict[str, Any]]) -> dict[str, Any]:
+_QUOTA_DESCRIPTION = (
+    "着手済みの作業を完成させるために限り、理由を添えてClaude週次枠のペース保護を外す。"
+    "新しい作業には使わない。ユーザーが残りの枠の消費を指示した場合はatk config temporary setで指定する。"
+)
+
+
+async def _classified_send(call: Awaitable[dict[str, Any]], override: str | None) -> dict[str, Any]:
+    from agent_toolkit._agents_server.manager_start_lifecycle import CLAUDE_QUOTA_OVERRIDE
+
     try:
-        return await call
+        with CLAUDE_QUOTA_OVERRIDE.set(override):
+            return await call
     except ActionableError as error:
         delivery_class.annotate(error)
         raise
@@ -155,13 +164,7 @@ def register_session_tools(
             startup_features.StartupProfile | None,
             Field(description="起動時の追加機能を選ぶ。fullは元の設定を保つ。省略時は役割に応じてlightweightかdefault。"),
         ] = None,
-        claude_quota_override: Annotated[
-            str | None,
-            Field(
-                description="Claude週次枠の保護ガードが抑制した際、着手済みの作業を完成させる起動を、理由を明示して続ける。"
-                "新しい作業には使わない（基準はdelegateスキル「利用枠の配分」）。"
-            ),
-        ] = None,
+        claude_quota_override: Annotated[str | None, Field(description=_QUOTA_DESCRIPTION)] = None,
         excluded_engines: Annotated[
             list[str] | None,
             Field(
@@ -465,6 +468,7 @@ def register_session_tools(
         delivery_id: Annotated[
             str | None, Field(min_length=1, max_length=200, description=SEND_MESSAGE_DELIVERY_ID_DESCRIPTION)
         ] = None,
+        claude_quota_override: Annotated[str | None, Field(description=_QUOTA_DESCRIPTION)] = None,
         previous_result_body: Annotated[
             Literal["inline", "path"], Field(description=SEND_MESSAGE_PREVIOUS_RESULT_BODY_DESCRIPTION)
         ] = "inline",
@@ -494,7 +498,7 @@ def register_session_tools(
             and not new_assignment
             and delivery_id is None
         ):
-            response = await _classified_send(_manager().send_message(session_id, prompt, timeout))
+            response = await _classified_send(_manager().send_message(session_id, prompt, timeout), claude_quota_override)
         else:
             options: _ReplyOptions = {}
             if contract_changes is not None:
@@ -512,7 +516,8 @@ def register_session_tools(
                     extra_params=extra_params,
                     supplement=supplement,
                     **options,
-                )
+                ),
+                claude_quota_override,
             )
         recipient = _manager().launcher_session_id() if response.get("previous_result") else None
         public = public_send_message_response(response, recipient=recipient)

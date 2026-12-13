@@ -160,10 +160,12 @@ def check_claude_quota(model_type: str) -> None:
         claude_quota_guard.REASON_PREFIX
         + f"（使用率={used_text}、閾値={threshold:g}%、見込み={forecast_text}、次回リセット={reset_text}）",
         next_action=(
-            "新しい作業は別エンジン候補かリセット後へ回す。"
+            "残りの枠を使うようユーザーが指示した場合は、対象アカウントを確認し、"
+            "atk config temporary set claude_weekly_reserve off --until <次回リセットの時差付き日時> で一時指定して再実行する。"
+            "それ以外の新しい作業は別エンジン候補かリセット後へ回す。"
             "着手済みの作業を完成させる起動（実行レビュー、指摘の修正、再レビューなど）で、止めると使った枠と時間が無駄になり、"
             "追加の消費が見込みを大きく変えないと判断した場合は、ユーザーに尋ねずに"
-            '`start`へ`claude_quota_override="<理由>"`を渡して再実行する（基準はdelegateスキル「利用枠の配分」）。'
+            '`start`か`send_message`へ`claude_quota_override="<理由>"`を渡して再実行する（基準はdelegateスキル「利用枠の配分」）。'
         ),
         scope="launch_engine",
         retain_until=None if released_at is None else datetime.datetime.fromtimestamp(released_at, datetime.UTC),
