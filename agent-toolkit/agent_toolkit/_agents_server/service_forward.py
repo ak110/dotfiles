@@ -203,6 +203,27 @@ def update_can_use_shared_acceptance(registry: GenerationRegistry) -> bool:
     return reply == {"generation": current["generation"]} and accepted is not None and accepted["process"] == current["process"]
 
 
+class _ReadyDenials:
+    """readyを読めなかった回数と最後の拒否を、期限切れの診断に残す。  pyfltr: allow-comment"""
+
+    def __init__(self) -> None:
+        self.count = 0
+        self.last: PermissionError | None = None
+
+    def note(self, error: PermissionError) -> None:
+        self.count += 1
+        self.last = error
+
+    def describe(self) -> str:
+        if self.last is None:
+            return ""
+        error = self.last
+        winerror = getattr(error, "winerror", None)
+        return (
+            f"。readyの読み取りが{self.count}回拒否されました（path={error.filename} errno={error.errno} winerror={winerror}）"
+        )
+
+
 def ensure_service(
     caller: runtime_environment.CallerContext,
     root: pathlib.Path,
@@ -246,6 +267,7 @@ def ensure_service(
         file_lock.acquire_lock(handle)
         try:
             deadline = time.monotonic() + service_forward_link.PROBE_SECONDS
+            denials = _ReadyDenials()
             while True:
                 current = registry.current()
                 if current is not None and current["epoch"] >= target["epoch"]:
@@ -256,10 +278,21 @@ def ensure_service(
                     target = current
                     generation = current["generation"]
                 root = pathlib.Path(target["root"])
-                ready = directory / f"{generation}.json"
                 try:
-                    record = json.loads(ready.read_text(encoding="utf-8"))
-                except FileNotFoundError:
+                    record = registry.read_ready(generation)
+                except PermissionError as error:
+                    # 読めない記録を前回の終了や記録の不在とみなさず、期限まで読み直す。  pyfltr: allow-comment
+                    denials.note(error)
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(
+                            with_next_action(
+                                f"稼働中の管理サービスの記録を確かめられません{denials.describe()}",
+                                "記録を開いたままのプロセス（ウイルス対策の走査など）と記録のアクセス権を確かめてから実行し直す",
+                            )
+                        ) from error
+                    time.sleep(0.05)
+                    continue
+                if record is None:
                     exited = None
                     break
                 exited = record["process"]
@@ -343,8 +376,14 @@ def ensure_service(
                             process.pid,
                         )
                     deadline = math.inf if caller.environment.get(READY_UNBOUNDED_ENV) == "1" else time.monotonic() + 30.0
+                    denials = _ReadyDenials()
                     while True:
-                        record = json.loads(ready.read_text(encoding="utf-8")) if ready.exists() else None
+                        try:
+                            record = registry.read_ready(generation)
+                        except PermissionError as error:
+                            # 読めない間は起動の失敗とせず、readyの期限まで読み直す。  pyfltr: allow-comment
+                            denials.note(error)
+                            record = None
                         # サービスは受付を始めてから自身の記録を置く。その間に前回の記録で接続すると、
                         # 新しいサービスへ前回の起動単位を期待して認証が失敗する。
                         if record is not None and record["process"] != exited:
@@ -371,12 +410,12 @@ def ensure_service(
                             if held:
                                 raise TimeoutError(
                                     with_next_action(
-                                        f"同じ世代の受付口を持つ常駐が受付を取り戻しませんでした: generation={generation}。"
-                                        f"診断: {stderr.name}",
+                                        f"同じ世代の受付口を持つ常駐が受付を取り戻しませんでした: generation={generation}"
+                                        f"{denials.describe()}。診断: {stderr.name}",
                                         "常駐の`service_acceptance`のログを確かめ、常駐を終了してから再接続する",
                                     )
                                 )
-                            raise TimeoutError(f"管理サービスのreadyを確認できません。診断: {stderr.name}")
+                            raise TimeoutError(f"管理サービスのreadyを確認できません{denials.describe()}。診断: {stderr.name}")
                         time.sleep(0.05)
                 except BaseException:
                     if job is not None:
