@@ -520,12 +520,7 @@ class ClaudePluginReloader:
             if isinstance(error, _InventoryUnavailable) and cwd and not await run_file_operation(Path(cwd).is_dir):
                 self.request_reload()
                 return
-            _LOG.exception(
-                "claude_plugin_reload_failed session_id=%s。"
-                "この例外ログと同じcwd・設定のclaude plugin list --jsonで更新入力を確認し、"
-                "修正後にプラグインを再保存してください",
-                session_id,
-            )
+            _LOG.exception("claude_plugin_reload_failed session_id=%s", session_id)
         else:
             _LOG.info("claude_plugins_reloaded session_id=%s trigger=%s", session_id, trigger)
 

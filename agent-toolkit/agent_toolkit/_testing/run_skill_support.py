@@ -391,11 +391,7 @@ def _engine_env(
                 failures.append(error)
         owned.clear()
         if failures:
-            raise BaseExceptionGroup(
-                f"偽CLIの所有資源を回収できない。次の操作: {records}のPID・created_atと"
-                "内側の例外を確認し、同じ世代の残存を回収してから試験を再実行する。",
-                failures,
-            )
+            raise BaseExceptionGroup(f"偽CLIの所有資源を回収できない: {records}", failures)
 
     request.addfinalizer(reclaim)
     monkeypatch.setattr(subprocess, "Popen", OwnedPopen)

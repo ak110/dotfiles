@@ -537,14 +537,12 @@ def test_mcp_period_uses_individual_latencies_and_separates_versions(
 
 
 @pytest.mark.parametrize("other", ["--batch-observation", "--ci-failure-evidence"])
-def test_only_mode_conflict_explains_which_switch_to_keep(other: str, capsys: pytest.CaptureFixture[str]) -> None:
+def test_only_mode_rejects_conflicting_switch(other: str, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as error:
         cost_metrics.main(["--only", "ci", other, "--since", "2026-10-05"])
     assert error.value.code == 2
     stderr = capsys.readouterr().err
-    assert "次の操作:" in stderr
-    for option in ("--only mcp", "--only ci", "--ci-failure-evidence", "--batch-observation"):
-        assert option in stderr
+    assert "--only" in stderr and other in stderr and "併用できません" in stderr
 
 
 def test_ci_first_runs_in_continued_session_are_attributed_in_each_period(

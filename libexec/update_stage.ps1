@@ -43,21 +43,20 @@ function Invoke-UpdateStage {
                 $cleanupFailure = $null
                 try {
                     # 先にJobを回収し、パイプに残っている最後の診断もreaderが記録してから閉じる。
-                    try { & $Stop $process } catch { throw [System.TimeoutException]::new("${Name}のJobを回収できません: $_。この診断を添えて保守担当へ調査を依頼し、所有対象の終了を確認してからupdate-dotfilesを再実行してください。") }
+                    try { & $Stop $process } catch { throw [System.TimeoutException]::new("${Name}のJobを回収できません: $_") }
                     try {
                         $detail = [string](& $Output $process)
                         if ($Probe) {
                             $script:lastStageOutput = $detail.Trim()
                             [void](& $Diagnostic $process)
                         }
-                    } catch { throw [System.TimeoutException]::new("${Name}の出力を回収できません: $_。この診断を添えて保守担当へ調査を依頼し、出力取得の障害を解消してからupdate-dotfilesを再実行してください。") }
+                    } catch { throw [System.TimeoutException]::new("${Name}の出力を回収できません: $_") }
                 } catch {
                     $cleanupFailure = $_.Exception
                 } finally {
                     try { $process.Dispose() } catch {
                         $detail = "$_"
                         if ($null -ne $cleanupFailure) { $detail = "${cleanupFailure}。追加の終了処理: $detail" }
-                        else { $detail += '。更新を再実行する前に所有プロセスの終了を確認してください。' }
                         throw [System.TimeoutException]::new("${Name}の段の終了を確認できません: $detail")
                     }
                 }
