@@ -126,6 +126,7 @@ def test_windows_locking_processes_classify_and_record_restart_state(
     text = _read(WINDOWS_TEMPLATE)
     prologue = text[text.index("$originalOutputEncoding = [Console]::OutputEncoding") : text.index("try {")]
     output_helper = str(REPO_ROOT / "libexec/uv_output.ps1").replace("'", "''")
+    stopped_helper = str(REPO_ROOT / "libexec/update_stopped.ps1").replace("'", "''")
     classifier = (WINDOWS_TEMPLATE.parent.parent / "libexec/locking_process.ps1").read_text(encoding="utf-8-sig")
     start = text.index("if ($needsReinstall) {")
     end = text.index("\n\n# post-apply 配下の出力", start)
@@ -173,6 +174,7 @@ function Start-Sleep {
 }
 """
             + f". '{output_helper}'\n$env:LOCALAPPDATA = '{state}'\n"
+            + f". '{stopped_helper}'\n"
             + classifier
             + "\nfunction Invoke-PytoolsMediaRemoteStop { param($Processes) "
             "foreach ($p in $Processes) { Stop-Process -Id $p.ProcessId } }\n" + "\n" + body + "\n" + result_expression,
@@ -185,7 +187,6 @@ function Start-Sleep {
             name,
             fixtures,
             """$needsReinstall = $true
-$mediaRemoteWasRunning = $false
 $reinstallDeferred = $false
 $uvToolDir = 'C:\\tools\\pytools'
 $mediaRemoteBin = 'C:\\Users\\test\\.local\\bin\\dotfiles-media-remote.exe'
@@ -198,7 +199,7 @@ $env:DOTFILES_PYTOOLS_INSTALL_DETAIL = ''
     Restorable = @($restorableProcs | ForEach-Object { $_.ProcessId })
     Unrestorable = @($unrestorableProcs | ForEach-Object { $_.ProcessId })
     Stopped = @($stopped)
-    MediaRemoteWasRunning = $mediaRemoteWasRunning
+    MediaRemoteWasRunning = @(Get-UpdateStoppedName) -contains 'media-remote'
     ReinstallDeferred = $reinstallDeferred
     GetCimCalls = $getCimCalls
 } | ConvertTo-Json -Compress
@@ -526,6 +527,9 @@ public class Program {
         fake_uv.chmod(0o755)
         powershell_stub.write_text("#!/usr/bin/env bash\necho 'info: Checking for updates...'\n", encoding="utf-8")
         powershell_stub.chmod(0o755)
+    installed_uv = Path(environment["USERPROFILE"]) / ".local/bin/uv.exe"
+    installed_uv.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(fake_uv, installed_uv)
     driver = tmp_path / "driver.ps1"
     commands = (
         ["arbitrary-python", "arbitrary-python", "pytools.media_remote"]
@@ -555,6 +559,11 @@ public class Program {
         "$global:BootstrapCommand = $command\n"
         "& $env:BOOTSTRAP_SCRIPT $env:BOOTSTRAP_UV\n"
         "$code = $LASTEXITCODE\n"
+        # 正常終了時の再開は、更新を終える呼び出し側が引き受ける。 pyfltr: allow-comment
+        "if ($code -eq 0) {\n"
+        ". (Join-Path (Split-Path $env:BOOTSTRAP_SCRIPT) 'update_stopped.ps1')\n"
+        "Write-UpdateStoppedResumeResult (Invoke-UpdateStoppedResume)\n"
+        "}\n"
         "$kept = '-'\n"
         "if ([IO.File]::Exists($env:DEFERRED_STATE)) { $kept = [IO.File]::ReadAllText($env:DEFERRED_STATE).Trim() }\n"
         '[Console]::Error.WriteLine("##RUN $code $kept $([IO.File]::Exists($env:BOOTSTRAP_LOG))")\n'
