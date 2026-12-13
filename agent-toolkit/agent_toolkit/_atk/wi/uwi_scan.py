@@ -69,7 +69,9 @@ def private_notes_root() -> pathlib.Path | None:
 
 
 def scan_active_uwis(root: pathlib.Path, target_repo: str) -> ActiveUwiScan:
-    """指定リポジトリのactive状態UWIを走査して回答状態とともに返す。
+    """指定リポジトリのactive状態UWIを走査して回答状態とともに返す。  pyfltr: allow-comment
+
+    回答を求めない報告は回答を待つ対象にならないため含めない。
 
     ディレクトリ列挙、ファイル読み取り、frontmatter解析のいずれかが失敗した場合は
     `complete=False`を返す。呼び出し側は不完全な走査結果で状態を更新してはならない。
@@ -106,7 +108,7 @@ def scan_active_uwis(root: pathlib.Path, target_repo: str) -> ActiveUwiScan:
             if entry_type is None or not isinstance(entry_repo, str):
                 complete = False
                 continue
-            if entry_type != WI_TYPE_UWI:
+            if entry_type != WI_TYPE_UWI or frontmatter.get("question_type") == QUESTION_TYPE_REPORT:
                 continue
             if canonical_target is None or _git_remote.canonical_repo(entry_repo, resolver_cache) != canonical_target:
                 continue

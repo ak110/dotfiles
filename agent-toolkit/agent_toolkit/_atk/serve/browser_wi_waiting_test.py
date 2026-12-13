@@ -7,6 +7,7 @@ import pytest
 
 # pytestの引数で参照する共有fixtureを登録する。
 from agent_toolkit._atk import config_settings
+from agent_toolkit._atk.wi import entries as wi_entries
 from agent_toolkit._testing import wi_entry_files
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
     _browser_harness_fixture,
@@ -34,6 +35,53 @@ def _question(root: pathlib.Path, filename: str, *, repo: str = "a") -> pathlib.
         encoding="utf-8",
     )
     return path
+
+
+def _report(root: pathlib.Path, filename: str) -> pathlib.Path:
+    path = wi_entry_files.entry_path(root, filename)
+    path.write_text(
+        "---\ntype: uwi\nstate: inbox\ntarget_repo: github.com/example/a\nquestion_type: report\n---\n\n"
+        "# 報告: 表示名を短くしました\n\n一覧の表示名を短くした。\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_report_is_confirmed_from_waiting_and_normal_views(browser_harness: _BrowserHarness) -> None:
+    harness = browser_harness
+    wi_entry_files.entry_path(harness.root, "question.md").unlink()
+    waiting_report = _report(harness.root, "20200101-000000-001.md")
+    question = _question(harness.root, "20200101-000000-002.md")
+    normal_report = _report(harness.root, "20200101-000000-003.md")
+    page = harness.page
+    expect = playwright.async_api.expect
+    detail = page.locator("#detail-dialog")
+    await page.goto(harness.base_url + "/")
+    await page.get_by_role("radio", name="判断待ち", exact=True).check()
+    await expect(page.locator(".entry-select")).to_have_count(3)
+    await page.locator(f'.entry-select[data-key="{waiting_report.name}"]').click()
+    await expect(detail.locator("#detail-filename")).to_have_text(waiting_report.name)
+    await expect(detail.locator("#answer-input")).to_be_hidden()
+    await expect(detail.get_by_role("button", name="確認せず次へ", exact=True)).to_be_visible()
+    await detail.get_by_role("button", name="確認して次へ", exact=True).click()
+    await expect(detail.locator("#detail-filename")).to_have_text(question.name)
+    await expect(detail.locator("#answer-input")).to_be_visible()
+    assert harness.operations.last_transition == ("adopt", [waiting_report.name], None)
+    assert wi_entries.entry_state_of(waiting_report) == "adopted"
+    assert harness.operations.answer_calls == 0
+    await page.keyboard.press("Escape")
+    await expect(page.locator(".entry-select")).to_have_count(2)
+
+    await page.get_by_role("radio", name="通常表示", exact=True).check()
+    await page.locator(f'.entry-select[data-key="{normal_report.name}"]').click()
+    await expect(detail.locator("#answer-input")).to_be_hidden()
+    await expect(detail.get_by_role("button", name="採用", exact=True)).to_be_hidden()
+    await detail.get_by_role("button", name="確認した", exact=True).click()
+    await expect(detail).to_be_hidden()
+    await page.get_by_role("status").filter(has_text="確認済みにしました").wait_for(state="visible")
+    assert wi_entries.entry_state_of(normal_report) == "adopted"
+    await expect(page.locator(f'.entry-select[data-key="{normal_report.name}"]')).to_have_count(0)
 
 
 @pytest.mark.parametrize("named", [True, False])

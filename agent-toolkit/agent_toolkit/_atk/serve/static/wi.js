@@ -23,7 +23,7 @@ import {
   clearCreateTargetError, createEntry, openCreateDialog, updateCreateBranchChoices, updateCreateChoices, updateCreateFields
 } from "./wi_create.js";
 import {
-  deleteEntry, openDeleteDialog, saveAnswer, saveEntry, saveUserComment, transitionDetail
+  confirmReport, deleteEntry, openDeleteDialog, saveAnswer, saveEntry, saveUserComment, transitionDetail
 } from "./wi_mutations.js";
 import {
   skipWaitingAnswer
@@ -245,6 +245,8 @@ function bindEvents() {
   byId('save-next-answer-button').addEventListener('click', () => { void saveAnswer({next: true}); });
   byId('answer-input').addEventListener('input', syncDetailMutationAvailability);
   byId('skip-answer-button').addEventListener('click', () => { void skipWaitingAnswer(); });
+  byId('confirm-report-button').addEventListener('click', () => { void confirmReport(); });
+  byId('confirm-report-next-button').addEventListener('click', () => { void confirmReport({next: true}); });
   byId('save-user-comment-button').addEventListener('click', saveUserComment);
   byId('adopt-button').addEventListener('click', () => enterDecision('adopt'));
   byId('reject-button').addEventListener('click', () => enterDecision('reject'));

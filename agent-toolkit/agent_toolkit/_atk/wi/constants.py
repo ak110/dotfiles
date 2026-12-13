@@ -230,7 +230,7 @@ POST_APPROVAL_CHOICES = ("その対応で問題無い", "問題がある")
 """事後承認の表示と肯定完全一致の判定が共有する選択肢。"""
 
 QUESTION_TYPE_REPORT = "report"
-"""回答を求めない作業結果の報告。保存した時点で`adopted`とし、未回答の一覧と選定の対象に入れない。  pyfltr: allow-comment"""
+"""回答を求めない通知。ユーザーが確認するまで`inbox`に置き、未回答の一覧と選定の対象に入れない。  pyfltr: allow-comment"""
 
 REPORT_TITLE_PREFIX = "# 報告: "
 """報告の1行目の接頭辞。質問のUWIと一覧で見分けるために必須とする。  pyfltr: allow-comment"""

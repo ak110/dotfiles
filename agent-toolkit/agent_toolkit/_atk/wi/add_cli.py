@@ -401,7 +401,7 @@ def _cmd_add(
         if hold
         else f"{count}件を保存して着手（processing）した"
         if start
-        else f"{count}件を報告として保存した"
+        else f"{count}件を報告として保存した（ユーザーが確認するまでinboxに残る）"
         if report
         else f"{count}件をinboxへ投入した"
     )
