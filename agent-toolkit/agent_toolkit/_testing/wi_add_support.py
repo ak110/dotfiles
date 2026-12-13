@@ -68,6 +68,8 @@ def _run_public_add(
         argv.extend(("--type", args.type))
     if args.question_type is not None:
         argv.extend(("--question-type", args.question_type))
+    if args.choices:
+        argv.extend(("--choices", ",".join(args.choices)))
     if args.source is not None:
         argv.extend(("--source", args.source))
     for dependency in args.depends_on:

@@ -200,6 +200,23 @@ export async function saveEntry() {
   }
 }
 
+function waitingAdvancer(savedEntry, sessionGeneration) {
+  return async message => {
+    wiState.waitingSavedFilename = savedEntry.filename;
+    wiState.detailMutationPending = true;
+    wiState.waitingAdvancePending = true;
+    syncDetailMutationAvailability();
+    try {
+      await advanceWaiting(savedEntry, sessionGeneration, message);
+    } finally {
+      wiState.waitingAdvancePending = false;
+      wiState.detailMutationPending = false;
+      wiState.detailReloadDeferred = false;
+      syncDetailMutationAvailability();
+    }
+  };
+}
+
 export async function saveAnswer({next = false} = {}) {
   if (!wiState.currentEntry || wiState.detailRefreshRequired || wiState.waitingAdvancePending || wiState.detailMutationPending) return;
   const advance = next && wiState.displayMode === 'waiting';
@@ -218,21 +235,7 @@ export async function saveAnswer({next = false} = {}) {
   const matchesSaved = entry => entry.answered === Boolean(answer.trim()) && !byId('answer-panel').hidden &&
     byId('answer-input').value === answer && (entry.answer || '') === answer.trim();
   clearDialogMessages('detail');
-  const answeredEntry = {...wiState.currentEntry};
-  const showNext = advance ? async message => {
-    wiState.waitingSavedFilename = answeredEntry.filename;
-    wiState.detailMutationPending = true;
-    wiState.waitingAdvancePending = true;
-    syncDetailMutationAvailability();
-    try {
-      await advanceWaiting(answeredEntry, sessionGeneration, message);
-    } finally {
-      wiState.waitingAdvancePending = false;
-      wiState.detailMutationPending = false;
-      wiState.detailReloadDeferred = false;
-      syncDetailMutationAvailability();
-    }
-  } : null;
+  const showNext = advance ? waitingAdvancer({...wiState.currentEntry}, sessionGeneration) : null;
   if (advance) wiState.waitingAdvancePending = true;
   try {
     await (runDetailMutation('answer', {
@@ -262,6 +265,31 @@ export async function saveAnswer({next = false} = {}) {
       deliverOperationMessage(mutationFailureMessage(key, failure, error), true);
     }
     if (byId('detail-dialog').open && entryKey(wiState.currentEntry) === key) byId('answer-input').focus();
+  } finally {
+    if (advance) wiState.waitingAdvancePending = false;
+    syncDetailMutationAvailability();
+  }
+}
+
+export async function confirmReport({next = false} = {}) {
+  const entry = wiState.currentEntry;
+  if (!entry || entry.report !== true || !MUTABLE_STATES.has(entry.state) || wiState.detailRefreshRequired ||
+      wiState.waitingAdvancePending || wiState.detailMutationPending) return;
+  const advance = next && wiState.displayMode === 'waiting';
+  const key = entryKey(entry);
+  const sessionGeneration = wiState.detailSessionGeneration;
+  const payload = {filenames: [entry.filename]};
+  if (entry.state === 'hold') payload.state = 'hold';
+  const button = byId(advance ? 'confirm-report-next-button' : 'confirm-report-button');
+  clearDialogMessages('detail');
+  if (advance) wiState.waitingAdvancePending = true;
+  try {
+    await (runDetailMutation('confirm-report', {container: byId('detail-shell'), button},
+      timing => api('/api/entries/adopt', {method: 'POST', body: JSON.stringify(payload), timing}),
+      `${key}を確認済みにしました。`, advance ? waitingAdvancer({...entry}, sessionGeneration) : null));
+  } catch (error) {
+    if (!isCurrentMutationDetail(key, sessionGeneration) || wiState.detailMutationPending) return;
+    deliverOperationMessage(mutationFailureMessage(key, `${key}を確認済みにできませんでした。 ${error.message}`, error), true);
   } finally {
     if (advance) wiState.waitingAdvancePending = false;
     syncDetailMutationAvailability();

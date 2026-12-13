@@ -325,7 +325,7 @@ def test_cmd_add_report_is_saved_without_waiting_for_answer(
     parsed = frontmatter.parse_frontmatter(saved[0].read_text(encoding="utf-8"))
     assert parsed is not None
     report = question_type == "report"
-    assert parsed[0]["state"] == ("adopted" if report else "inbox")
+    assert parsed[0]["state"] == "inbox"
     assert "choices" not in parsed[0]
     assert ("1件を報告として保存した" in capsys.readouterr().out) == report
     assert bool(uwi_watch.awaiting(session_state.read_state("report-session"))) != report

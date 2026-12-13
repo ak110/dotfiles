@@ -42,7 +42,6 @@ from agent_toolkit._atk.wi.constants import (
     QUESTION_TYPE_REPORT,
     WI_COOLDOWN_REASON_KEY,
     WI_COOLDOWN_RECHECK_KEY,
-    WI_STATE_ADOPTED,
     WI_STATE_INBOX,
     WI_STATE_PROCESSING,
     WI_TYPE_AWI,
@@ -526,15 +525,12 @@ def add_entries(
     `initial_state`は保存する状態で、`WI_STATE_HOLD`なら保存した時点から自動処理の対象に入れない。
     `WI_STATE_PROCESSING`では`owner`の所有を書き、保存と同時に着手した状態にする。
     `recheck`はAWIへ再確認の冷却期限（ツールが決めた間隔の後）を書く。
-    回答を求めない報告（`QUESTION_TYPE_REPORT`）は、`WI_STATE_INBOX`の指定を`WI_STATE_ADOPTED`へ読み替える。
-    作業完了の報告（事後承認型）は回答を待つため、指定どおりの状態で保存する。
+    回答を求めない報告（`QUESTION_TYPE_REPORT`）も指定どおりの状態で保存し、ユーザーが確認して採用するまで画面に残す。
     `target_commit`は`target_repo`と`target_branch`の解決結果が一致する項目にだけ記録する。
     `detailed`はAWIへ詳細化済みの印（`detailed: true`）を付け、計画を作る時点の詳細化の対象から外す。
     `draft_sources`は`messages`と同じ順の原稿の所在で、複数の原稿のときに原稿の内容に由来する警告へ添える。
     """
     auto_marked: set[str] = set()
-    if question_type == QUESTION_TYPE_REPORT and initial_state == WI_STATE_INBOX:
-        initial_state = WI_STATE_ADOPTED
     choices = normalize_choices(choices)
     parsed_messages, normalized_target_repo, normalized_cooldown = _validate_add_entries(
         messages=messages,

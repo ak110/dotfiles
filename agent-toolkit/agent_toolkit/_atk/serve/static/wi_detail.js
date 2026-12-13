@@ -218,14 +218,21 @@ export function setDetailMode(mode) {
   byId('cancel-detail-edit-button').hidden = !editing;
   // 回答できるUWIは閲覧中から回答欄を表示し、回答と他の操作を切り替えなしで行えるようにする。
   const answering = !mutating && wiState.currentEntry?.kind === 'uwi' && (Boolean(mutable) || wiState.displayMode === 'waiting');
+  // pyfltr: allow-comment 回答を求めない報告は回答欄の代わりに確認の操作を出し、確認で採用済みへ移す。
+  const report = wiState.currentEntry?.report === true;
   byId('answer-panel').hidden = !answering;
+  byId('answer-panel').setAttribute('aria-label', report ? '報告の確認' : '質問への回答');
+  byId('answer-row').hidden = report;
   const answered = wiState.currentEntry?.answered === true;
-  byId('answer-input').required = !answered;
+  byId('answer-input').required = !answered && !report;
   byId('answer-clear-hint').hidden = !answered;
   const waiting = wiState.displayMode === 'waiting' && answering;
   byId('save-answer-button').hidden = waiting;
-  byId('save-next-answer-button').hidden = !waiting;
+  byId('save-next-answer-button').hidden = !waiting || report;
+  byId('confirm-report-button').hidden = !answering || waiting || !report || !mutable;
+  byId('confirm-report-next-button').hidden = !waiting || !report || !mutable;
   byId('skip-answer-button').hidden = !waiting;
+  byId('skip-answer-button').textContent = report ? '確認せず次へ' : '保存せず次へ';
   // 連続回答では本文の読取領域を確保する。編集・状態操作は詳細を閉じて通常/検索表示から行える。
   document.querySelector('.detail-footer-left').hidden = waiting;
   document.querySelector('.detail-footer-right').hidden = waiting;
@@ -237,7 +244,7 @@ export function setDetailMode(mode) {
   if (decisionAction) byId('decision-heading').textContent = decisionAction === 'adopt' ? '採用' : '却下';
   byId('edit-button').hidden = mutating || !wiState.currentEntry || !EDITABLE_STATES.has(wiState.currentEntry.state);
   byId('user-comment-button').hidden = mutating || wiState.currentEntry?.user_comment_editable !== true;
-  byId('adopt-button').hidden = mutating || !mutable;
+  byId('adopt-button').hidden = mutating || !mutable || report;
   byId('reject-button').hidden = mutating || !mutable || wiState.currentEntry.kind !== 'awi';
   byId('hold-button').hidden = mutating || !(processable || terminal);
   byId('unhold-button').hidden = mutating || !held;
@@ -273,6 +280,7 @@ export function syncDetailMutationAvailability() {
   for (const id of [
     'edit-button', 'user-comment-button', 'delete-button',
     'save-entry-button', 'save-answer-button', 'save-next-answer-button', 'skip-answer-button', 'save-user-comment-button',
+    'confirm-report-button', 'confirm-report-next-button',
     'adopt-button', 'reject-button', 'hold-button', 'unhold-button', 'return-to-inbox-button',
     'confirm-adopt-button', 'confirm-reject-button'
   ]) {
@@ -530,7 +538,7 @@ export async function reloadOpenDetailFromExternalChange({timing = {}} = {}) {
     if (wiState.displayMode === 'waiting') {
       wiState.detailRefreshRequired = true;
       syncDetailMutationAvailability();
-      setTextMessage('detail-alert', '項目が削除されました。入力を保持しています。「保存せず次へ」で次の項目を確認できます。');
+      setTextMessage('detail-alert', `項目が削除されました。入力を保持しています。「${byId('skip-answer-button').textContent}」で次の項目を確認できます。`);
       return;
     }
     closeDetailDialog({force: true});
