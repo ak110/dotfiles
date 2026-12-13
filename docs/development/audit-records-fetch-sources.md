@@ -20,7 +20,7 @@
 - Claudeの公開共有リンク1件（`claude.ai/share/6697f6f3-614f-42c0-bdbe-bec64eb0d0e9`）: 終了コード0だが、出力は`<title>Claude</title>`とフッターだけで会話の本文がなかった。
   終了コードだけで取得済みとしない規定の根拠である。
 - `uvx`の版: 同じ`--from`の指定で`python -c`から`pytilpack2`の版を表示し、1.56.2で実行されることを確かめた。
-  `~/.config/uv/uv.toml`の`exclude-newer = "1 day"`があるため、公開から24時間までは`--exclude-newer-package pytilpack2=false`を加えないと解決できなかった（2026-12-10T19:18Z公開）。
+  `~/.config/uv/uv.toml`の`exclude-newer = "1 day"`があるため、公開から24時間までは`--exclude-newer-package pytilpack2=false`を加えないと解決できなかった（2026-12-11 04:18公開）。
 - 出力の加工: 通常の取得ではHTMLの空行が`<pre>`内も含めて除かれた。
 
 2026年10月10日の節の「X直接取得のHTTP 402」は当時の環境の記録で、現行の手順の根拠ではない。
