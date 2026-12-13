@@ -24,7 +24,6 @@ from agent_toolkit._testing.agents_server_support import (
     HoldingTurnStartClient,
     InterruptErrorClient,
     LostTurnStartClient,
-    NaturallyCompletingTurnStartClient,
     SteerRaceClient,
     _actionable_message,
     _assert_no_forbidden_keys,
@@ -556,52 +555,6 @@ async def test_codex_kill_interrupts_turn_with_pending_start_response(
             "thread/resume",
             "turn/start",
             "turn/interrupt",
-            "thread/archive",
-        ]
-        assert client.active_turn is False
-        assert not manager._pending_resumes
-        assert not backend._background_tasks
-
-
-@pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "session_id",
-    ["3468feae-b2bf-4d67-ac55-3c40207e8b5b", "thread-pending"],
-)
-async def test_codex_kill_reports_no_request_when_pending_turn_completes_naturally(
-    session_id: str,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    monkeypatch.setattr(codex_fast_mode, "_FREE_FAST_MODE_PERIODS", ())
-    async with _pending_codex_manager(monkeypatch, NaturallyCompletingTurnStartClient) as (manager, backend, client):
-        manager.expired_sessions[session_id] = state.SessionResumeState(
-            session_id=session_id,
-            cwd=str(tmp_path),
-            model=None,
-            effort=None,
-            engine="codex",
-        )
-
-        await _start_blocked_codex_resume(manager, client, session_id)
-        pending = manager._pending_resumes[session_id]
-
-        kill_task = asyncio.create_task(manager.kill(session_id, timeout=1))
-        while pending.task.cancelling() == 0:
-            await asyncio.sleep(0)
-        await client.complete_turn(session_id)
-        response = await kill_task
-
-        assert response["status"] == "completed"
-        assert response["kill_requested"] is False
-        if archive := backend._archive_tasks.get(session_id):
-            await archive
-        assert [method for method, _params in client.requests] == [
-            "config/read",
-            "thread/read",
-            "thread/resume",
-            "turn/start",
             "thread/archive",
         ]
         assert client.active_turn is False

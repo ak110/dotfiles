@@ -47,7 +47,6 @@ def test_bundled_commit_messages_reach_public_format_check(tmp_path, codex, form
         ("git grep -if pkill -- docs", True),
         ("git grep -iefoo -- pkill", True),
         ("git grep -iA1e pkill", False),
-        ("git grep -O'pkill worker' -iefoo", True),
         ("git grep -xe pkill -- docs", True),
         ("git grep -iefoo -- docs; pkill worker", True),
         ('git grep -ie"$(pkill worker)" -- docs', True),

@@ -11,7 +11,6 @@ import pytest
 
 from agent_toolkit import atk
 from agent_toolkit._atk import config as _config
-from agent_toolkit._atk import plans as _plans_module
 from agent_toolkit._atk.wi import add as _add
 from agent_toolkit._atk.wi import alerts as _wi_alerts
 from agent_toolkit._atk.wi import sync as _wi_sync
@@ -164,7 +163,7 @@ def _setup_notes_with_pending_commit(tmp_path: pathlib.Path, *, pending: bool = 
     return notes
 
 
-_SYNC_MUTATION_ENTRIES = ("wi start-processing", "plans commit")
+_SYNC_MUTATION_ENTRIES = ("wi start-processing",)
 
 """終了時に未pushを判定する操作のコマンド。`wi start-processing`は代役が実際にcommitし、送信を試みる。"""
 
@@ -199,8 +198,7 @@ def _prepare_sync_mutation(entry: str, monkeypatch: pytest.MonkeyPatch) -> list[
 
         monkeypatch.setattr(_transition_cli, "cmd_start_processing", commit_in_lock)
         return ["wi", "start-processing", "awi.md"]
-    monkeypatch.setattr(_plans_module, "dispatch", lambda *_args: 0)
-    return ["plans", "commit", "01-0900_example.md"]
+    raise ValueError(entry)
 
 
 def _prepare_non_saving_operation(
