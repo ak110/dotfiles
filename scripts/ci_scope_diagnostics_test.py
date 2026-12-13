@@ -32,8 +32,8 @@ def test_ci_scope_preserves_fallback_reason(tmp_path, monkeypatch, capsys, failu
     assert expected in stdout
     assert "全体を実行する" in stdout
     values = output.read_text(encoding="utf-8")
-    assert "rust=true\nbrowser=true\npytest_impact=false\n" in values
+    assert "rust=true\nbrowser=true\npytest_impact=false\npytest_record=false\n" in values
     assert expected in values
-    assert len(values.splitlines()) == 5
+    assert len(values.splitlines()) == 6
     assert values.splitlines()[-1] == ("compare_base=" if failure == "sha" else "compare_base=base")
     print(stdout)

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # 使い方: ci_pytest_impact.sh JUNIT INDEX/COUNT 試験... 前のrunの記録から影響する試験だけを実行し、無ければ記録し直す。  pyfltr: allow-comment
+# PYTEST_RECORD=trueでは選定せずに全件を記録し、記録を成果物にするよう`impact_record=true`を出す（developのpush）。  pyfltr: allow-comment
 set -euo pipefail
 junit=$1
 shard=$2
@@ -9,7 +10,7 @@ if [[ "$shard" != 1/1 ]]; then
     shard_args=("--test-shard=$shard")
 fi
 uv sync --frozen --all-groups --all-extras
-if [[ -s .testscope/map.json ]]; then
+if [[ "${PYTEST_RECORD:-}" != true && -s .testscope/map.json ]]; then
     rc=0
     selected="$RUNNER_TEMP/pytest-selected"
     UV_NO_SYNC=true uv run --frozen python scripts/ci_pytest_select.py "${shard_args[@]}" "$@" >"$selected" || rc=$?
@@ -32,4 +33,8 @@ UV_NO_SYNC=true uv run --frozen python scripts/golden_paths.py check-junit "$jun
 test -s .testscope/map.json
 test -s .testscope/boundary.json
 test -s .testscope/modes.json
-echo "impact_baseline=true" >>"$GITHUB_OUTPUT"
+if [[ "${PYTEST_RECORD:-}" == true ]]; then
+    echo "impact_record=true" >>"$GITHUB_OUTPUT"
+else
+    echo "impact_baseline=true" >>"$GITHUB_OUTPUT"
+fi
