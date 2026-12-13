@@ -82,8 +82,8 @@ def _run(tmp_path: pathlib.Path, command: str, *, proxy_enabled: bool = True) ->
     return list(data["Result"] or []), list(data["Log"] or [])
 
 
-def _marker(tmp_path: pathlib.Path) -> list[pathlib.Path]:
-    return [path for path in tmp_path.rglob("*stopped*") if path.is_file()]
+def _marker(tmp_path: pathlib.Path) -> pathlib.Path:
+    return tmp_path / "dotfiles" / "update-stopped" / "desktop-commander-mcp"
 
 
 @pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実行体が必要")
@@ -93,7 +93,7 @@ def test_stop_kills_only_the_running_task_tree_and_leaves_marker(tmp_path: pathl
     assert log[0] == "stop-task DesktopCommanderBridge"
     # 104は親より先に生まれた別のプロセス、105はPIDを再利用されたプロセス、201は無関係なため止めない。  pyfltr: allow-comment
     assert sorted(log[1:]) == ["kill 101", "kill 102", "kill 103"]
-    assert len(_marker(tmp_path)) == 1
+    assert _marker(tmp_path).is_file()
 
 
 @pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実行体が必要")
@@ -107,4 +107,4 @@ def test_start_runs_enabled_tasks_only_after_stop(tmp_path: pathlib.Path, proxy_
     expected = ["DesktopCommanderBridge", "McpAuthProxy"] if proxy_enabled else ["DesktopCommanderBridge"]
     assert started == expected
     assert [entry for entry in log if entry.startswith("run-task")] == [f"run-task {name}" for name in expected]
-    assert not _marker(tmp_path)
+    assert not _marker(tmp_path).exists()
