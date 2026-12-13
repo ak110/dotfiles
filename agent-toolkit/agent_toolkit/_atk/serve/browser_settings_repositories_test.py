@@ -362,3 +362,69 @@ async def test_long_repository_url_is_shown_only_when_opened(
     await playwright.async_api.expect(url).to_have_text(repo)
     assert await url.evaluate("url => url.scrollWidth <= url.clientWidth")
     await _screenshot(page, f"settings-long-repository-{width}")
+
+
+@pytest.mark.parametrize("width", (1280, 390))
+@pytest.mark.asyncio(loop_scope="session")
+async def test_repository_display_order(screen_harness: _ScreenHarness, width: int) -> None:
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    await page.set_viewport_size({"width": width, "height": 844})
+    repos = [f"github.com/example/{name}" for name in ("b", "c", "d")]
+
+    async def targets(route: playwright.async_api.Route) -> None:
+        await route.fulfill(json={"running": True, "targets": [{"repo": repo, "path": "/" + repo} for repo in repos]})
+
+    await page.route("**/api/process-loop/intervene", targets)
+    for repo in repos:
+        config_screen.update_settings({"action": "repo", "operation": "add", "repo": repo, "edit": "awi"})
+        wi_entry_files.entry_path(screen_harness.root.parent, f"{repo[-1]}.md").write_text(
+            f"---\ntype: awi\nstate: inbox\ntarget_repo: {repo}\n---\n\n# Repository\n", encoding="utf-8"
+        )
+    await screen_harness.prepare_values()
+    await page.goto(screen_harness.base_url + "/settings")
+    rows = page.locator("#settings-content details[data-repository]")
+    await expect(rows).to_have_count(3)
+    picker = page.locator("#settings-group-picker")
+    if await picker.is_visible():
+        await picker.select_option("repos")
+    else:
+        await page.locator('[data-group="repos"]').click()
+    last = page.locator(f'[data-repository="{repos[-1]}"]')
+    await _open_setting(last)
+    move = last.get_by_role("button", name="上へ", exact=True)
+    await move.focus()
+    await _screenshot(page, f"move-before-{width}")
+    for _ in range(2):
+        await page.keyboard.press("Enter")
+    await expect(move).to_be_disabled()
+    await _screenshot(page, f"move-after-{width}")
+    expected = [repos[2], repos[0], repos[1]]
+    for reload_page in (False, True):
+        if reload_page:
+            await page.reload()
+        await expect(rows.first).to_have_attribute("data-repository", expected[0])
+        assert await rows.evaluate_all("rows => rows.map(row => row.dataset.repository)") == expected
+        for selector in ("#create-target", "#target-filter"):
+            await expect(page.locator(selector + " option").nth(1)).to_have_attribute("value", expected[0])
+            assert await page.locator(selector).evaluate("s => [...s.options].slice(1,4).map(o => o.value)") == expected
+        if width == 390:
+            await page.locator(".app-nav-picker:visible").select_option("process-loop")
+        else:
+            await page.locator('.app-nav a[href$="/process-loop"]:visible').click()
+        await page.locator("#process-loop-intervene summary").click()
+        choices = page.locator("#process-loop-intervene-repo option")
+        await expect(choices).to_have_count(3)
+        assert await choices.evaluate_all("opts => opts.map(o => o.value)") == ["/" + repo for repo in expected]
+        await page.locator("#process-loop-intervene summary").click()
+        if width == 390:
+            await page.locator(".app-nav-picker:visible").select_option("settings")
+        else:
+            await page.locator('.app-nav a[href$="/settings"]:visible').click()
+    await page.locator("#create-target").evaluate("(s, value) => s.value = value", repos[0])
+    config_screen.update_settings({"action": "repo", "operation": "remove", "repo": repos[1]})
+    config_screen.update_settings({"action": "repo", "operation": "add", "repo": "github.com/example/a", "edit": "awi"})
+    await page.evaluate("""() => document.dispatchEvent(new CustomEvent("atk-observation", {detail: {kind: "resync"}}))""")
+    await expect(rows.last).to_have_attribute("data-repository", "github.com/example/a")
+    await expect(page.locator("#create-target option").last).to_have_attribute("value", "github.com/example/a")
+    await expect(page.locator("#create-target")).to_have_value(repos[0])

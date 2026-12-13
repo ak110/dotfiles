@@ -1,4 +1,4 @@
-import {readFailure} from "./common.js";
+import {orderedRepositories, readFailure} from "./common.js";
 import {recordUpdateSuccess, setUpdateError, setDisplayedReadError} from "./common.js";
 import {pushHandlesNotifications} from "./wi_push.js";
 import {
@@ -290,10 +290,12 @@ export async function loadBranchRegistry({timing = {}} = {}) {
 }
 
 function renderCreateRepoOptions({registered_repos = [], repo_names = {}}) {
-  replaceOptions(byId('create-target'), registered_repos, '選択してください',
+  replaceOptions(byId('create-target'), orderedRepositories(registered_repos), '選択してください',
     values => repositoryOptionNames(values, repo_names), {keepMissing: false});
   updateCreateBranchChoices();
 }
+
+document.addEventListener("atk-repository-order", () => void loadTargetRepos());
 
 export async function loadTargetRepos({timing = {}} = {}) {
   const generation = ++wiState.targetRepoRequestGeneration;
@@ -310,7 +312,7 @@ export async function loadTargetRepos({timing = {}} = {}) {
     const repos = Array.isArray(payload.repos) ? payload.repos : [];
     wiState.repoNames = payload.repo_names ?? {};
     wiState.repoCandidates = repos;
-    replaceOptions(byId('target-filter'), repos, 'all', values => {
+    replaceOptions(byId('target-filter'), orderedRepositories(repos), 'all', values => {
       const labels = repositoryOptionNames(values);
       const counts = new Map();
       for (const label of labels) counts.set(label, (counts.get(label) || 0) + 1);

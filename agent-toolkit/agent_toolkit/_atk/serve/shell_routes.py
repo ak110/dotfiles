@@ -145,6 +145,7 @@ def render_index(
         "base_path": base_path,
         "stall_ms": int(_runtime.SSE_STALL_SEC * 1000),
         "host_name": plans_context.hostname,
+        "remote_hosts": plans_context.remote_hosts,
         "wi_root": str(quart.current_app.config["SERVE_STATE"].root),
         "assets": assets.ASSET_VERSION,
         "encrypted_transport": quart.current_app.config["SERVE_CONFIG"].encrypted_transport,

@@ -423,6 +423,18 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
     locks: dict[str, asyncio.Lock] = {}
     observations = retained.for_app(app)
 
+    async def read_local(host: str) -> dict[str, typing.Any]:
+        async with locks.setdefault(host, asyncio.Lock()):
+            snapshot = await asyncio.to_thread(config_screen.settings_snapshot, storage_locations.process_home())
+            snapshot["listen"] = {
+                "serve_host": [serve.host, serve.host_source],
+                "serve_port": [serve.port, serve.port_source],
+                "serve_encrypted_transport": [str(serve.encrypted_transport).lower(), "atk config"],
+            }
+            return snapshot
+
+    observations.register("local-settings", read_local, 30)
+
     async def read_remote(host: str) -> dict[str, typing.Any]:
         async with locks.setdefault(host, asyncio.Lock()):
             snapshot, _runner = await remote_reads.run(app, _remote_snapshot, host, read_only=True)
@@ -481,14 +493,8 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             hosts = await asyncio.to_thread(_remote_hosts)
             if host:
                 return select_remote(host, hosts)
-            async with locks.setdefault(host, asyncio.Lock()):
-                snapshot = await asyncio.to_thread(config_screen.settings_snapshot, storage_locations.process_home())
-                snapshot["listen"] = {
-                    "serve_host": [serve.host, serve.host_source],
-                    "serve_port": [serve.port, serve.port_source],
-                    "serve_encrypted_transport": [str(serve.encrypted_transport).lower(), "atk config"],
-                }
-                return with_host_status(snapshot, hosts)
+            snapshot = await observations.local("local-settings")
+            return with_host_status(snapshot, hosts)
         except (ValueError, TypeError, OSError, subprocess.TimeoutExpired) as error:
             message = error if isinstance(error, ValueError) else ValueError("設定を読み込めませんでした")
             raise web_input_error_from(message, next_action="ホストの設定とSSHの接続を確認する") from error
@@ -535,6 +541,7 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
         except (ValueError, TypeError, OSError, subprocess.TimeoutExpired) as error:
             raise web_input_error_from(error, next_action="説明で受理される値を確認し、入力を直して保存する") from error
         if not host:
+            observations.request("local-settings", invalidate=True)
             observations.request("budget")
             observations.request("local-usage", invalidate=True)
         if not host and payload.get("key") == "remote_hosts":
