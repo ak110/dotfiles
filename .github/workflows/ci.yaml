@@ -572,8 +572,6 @@ jobs:
         shell: bash
     env:
       PYTHONDEVMODE: '1'
-      # 依存の大量コピーがRunnerのディスク待ちにならないよう、ジョブ内の仮想環境だけをメモリーに置く。
-      UV_PROJECT_ENVIRONMENT: /opt/pytest-env/venv
       UV_FROZEN: '1'
       UV_PYTHON: '3.15'
       GITHUB_TOKEN: ${{ github.token }}
@@ -597,6 +595,9 @@ jobs:
           path: .testscope
           key: pytest-root-impact-v2-${{ runner.os }}-${{ runner.arch }}-3.15-${{ matrix.shard }}-${{ hashFiles('uv.lock') }}-${{ github.event.before }}
           restore-keys: pytest-root-impact-v2-${{ runner.os }}-${{ runner.arch }}-3.15-${{ matrix.shard }}-${{ hashFiles('uv.lock') }}-
+      - name: 直下の仮想環境をメモリーに置く
+        if: needs.common-ci-owner.outputs.owns == 'true'
+        run: ln -s /opt/pytest-env .venv
       - uses: ./.github/actions/prepare-python-check
         with:
           native: 'true'

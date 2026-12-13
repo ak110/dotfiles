@@ -292,7 +292,11 @@ def test_root_pytest_uses_job_local_memory_for_dependencies(workflow_data: dict[
     mount = workflow_mapping(root["container"])["options"]
     assert isinstance(mount, str)
     assert "--tmpfs /opt/pytest-env:exec,size=3g" in mount
-    assert workflow_mapping(root["env"])["UV_PROJECT_ENVIRONMENT"] == "/opt/pytest-env/venv"
+    steps = workflow_steps(root)
+    link = next(i for i, step in enumerate(steps) if step.get("run") == "ln -s /opt/pytest-env .venv")
+    sync = next(i for i, step in enumerate(steps) if step.get("uses") == "./.github/actions/prepare-python-check")
+    assert link < sync
+    assert steps[link]["if"] == steps[sync]["if"]
 
 
 def test_root_pytest_result_depends_on_all_shards(workflow_data: dict[str, object]) -> None:
