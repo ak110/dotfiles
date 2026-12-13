@@ -555,6 +555,8 @@ class Operations:
                 "state": row.state,
                 "ready": row.path.name in ready,
                 "merge_branch": bool(row.metadata.get("merge_branch")),
+                "depends_on": row.metadata.get("depends_on"),
+                "cooldown_until": row.metadata.get("cooldown_until"),
                 "answered": wi_uwi_scan.is_uwi_answered(row.text)
                 if row.kind == wi_constants.WI_TYPE_UWI and not wi_uwi_scan.is_report(row.text)
                 else None,
