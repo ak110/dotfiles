@@ -369,6 +369,7 @@ def register_session_tools(
                     excluded_candidates=await run_file_operation(
                         _excluded_engine_candidates, model_type, excluded_engines or ()
                     ),
+                    supervisor_launch=launch_requests.supervisor_launch("delegate", model_type, launch_label),
                 )
             elif launch_mode in {"explore", "write"}:
                 assert prompt is not None

@@ -776,3 +776,42 @@ async def test_stage_model_type_on_handoff_and_role_launch_preserves_period_allo
         )
         assert owner.sessions[direct["session_id"]].engine == "claude"
         assert len(claude_backend.start_calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("percent", [60.0, 100.0])
+async def test_supervisor_orchestrator_launch_skips_only_the_pace_guard(tmp_path, monkeypatch, percent, caplog):
+    from agent_toolkit._agents_server import launch_requests, mcp_tools, session_errors
+    from agent_toolkit._atk.loop import supervisor as sv
+    from agent_toolkit._atk.loop.supervisor_test import FakeOps
+    from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
+
+    monkeypatch.setattr(
+        atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "opus[1m]", "medium")]
+    )
+    # 週の43%経過で使用率60%はペースの見込みだけで止まり、100%は上限到達で止まる。  pyfltr: allow-comment
+    _record_claude_weekly(monkeypatch, percent=percent, remaining_seconds=4 * 86400)
+    supervisor = sv.Supervisor(tmp_path / "supervisor", FakeOps(tmp_path))
+    arguments = supervisor._arguments()  # noqa: SLF001  # pylint: disable=protected-access
+    (tmp_path / "supervisor" / sv.WORK_DIRECTORY).mkdir(parents=True, exist_ok=True)
+    assert launch_requests.supervisor_launch(arguments["mode"], arguments["model_type"], arguments["label"])
+    audit = supervisor._audit_arguments()  # noqa: SLF001  # pylint: disable=protected-access
+    assert not launch_requests.supervisor_launch(audit["mode"], audit.get("model_type"), audit.get("label"))
+    caplog.set_level("INFO", logger="agent-toolkit.agents-server.configured-model")
+
+    async with _manager_with_fake("claude") as (manager, claude_backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        if percent < 100:
+            started = await mcp_tools.start(**arguments)
+            assert manager.sessions[started["session_id"]].engine == "claude"
+            assert "claude_quota_pace_exempt" in caplog.text
+        else:
+            with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
+                await mcp_tools.start(**arguments)
+        assert len(claude_backend.start_calls) == (1 if percent < 100 else 0)
+        # 担当の起動と、同じ担当名・工程名でも自由本文の入口を通らない起動はペース保護のまま止まる。  pyfltr: allow-comment
+        with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
+            await manager.start("execute", "作業", str(tmp_path))
+        with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
+            await manager.start("orchestrate", "作業", str(tmp_path), label=launch_requests.SUPERVISOR_LABEL)
+        assert len(claude_backend.start_calls) == (1 if percent < 100 else 0)

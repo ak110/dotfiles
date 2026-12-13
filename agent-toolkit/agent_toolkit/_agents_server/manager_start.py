@@ -147,7 +147,9 @@ def check_claude_quota(model_type: str) -> None:
             )
         if not available or available[0].kind != "subscription":
             return
-    block = configured_model.claude_quota_block(refresh=lambda: _refresh_claude_quota(role))
+    block = configured_model.claude_quota_block(
+        refresh=lambda: _refresh_claude_quota(role), pace_exempt=manager_start_lifecycle.SUPERVISOR_LAUNCH.get()
+    )
     if block is None:
         return
     window, prediction, configured, threshold = block
@@ -191,19 +193,24 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
         startup_document: pathlib.Path | None = None,
         startup_inputs: Mapping[str, str] | None = None,
         explicit_role_model: bool = False,
+        supervisor_launch: bool = False,
     ) -> dict[str, Any]:
         launch_requests.validate_start_label(label)
-        return await self._start_with_admission(
-            model_type,
-            prompt,
-            cwd,
-            launch_kind=launch_kind,
-            label=label,
-            excluded_candidates=excluded_candidates,
-            startup_document=startup_document,
-            startup_inputs=startup_inputs,
-            explicit_role_model=explicit_role_model,
-        )
+        token = manager_start_lifecycle.SUPERVISOR_LAUNCH.set(supervisor_launch)
+        try:
+            return await self._start_with_admission(
+                model_type,
+                prompt,
+                cwd,
+                launch_kind=launch_kind,
+                label=label,
+                excluded_candidates=excluded_candidates,
+                startup_document=startup_document,
+                startup_inputs=startup_inputs,
+                explicit_role_model=explicit_role_model,
+            )
+        finally:
+            manager_start_lifecycle.SUPERVISOR_LAUNCH.reset(token)
 
     async def switch_unstarted_candidate(self, session: SessionState) -> bool:
         return await unstarted_switch.switch(self, session)
