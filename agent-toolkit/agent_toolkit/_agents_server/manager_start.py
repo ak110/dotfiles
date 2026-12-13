@@ -64,6 +64,7 @@ from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, Sessi
 from agent_toolkit._atk import candidate_exclusions, payg_launch
 from agent_toolkit._atk import claude_connection as _claude_connection
 from agent_toolkit._atk import config_resolution as _config_resolution
+from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk import usage_refresh as _usage_refresh
 from agent_toolkit._common import (
     antigravity_cli,
@@ -327,7 +328,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             startup_features.effective(launch_kind)
             await launch_requests.check_plugin_commands(cwd)
             role_document = startup_document or task_documents.launched_task_document(prompt)
-            models = launch_models.LaunchModels(model_type, explicit_role_model)
+            explicit_model_spec = model_type not in _config_settings.MODEL_TYPES
+            models = launch_models.LaunchModels(model_type, explicit_model_spec)
             candidates, excluded, preferred = await self._resolve_start_candidates(
                 model_type,
                 models=models,
@@ -367,7 +369,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                 model_type,
                 [candidate for candidate in regular if candidate not in excluded],
                 payg_candidates,
-                not explicit_role_model,
+                not explicit_model_spec,
             )
             retry = [candidate for candidate in regular if candidate in recorded]
             if retry:
@@ -407,7 +409,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             async for candidate_index, original, candidate, scope in models.attempts(
                 pass_candidates, mode, excluded, pass_excluded, self._backend
             ):
-                choice = None if explicit_role_model or connection_limit.current() is not None else (model_type, original)
+                choice = None if explicit_model_spec or connection_limit.current() is not None else (model_type, original)
                 with _config_resolution.payg_mode_scope(mode, choice):
                     if candidate == last_candidate and uncertain_start:
                         continue
