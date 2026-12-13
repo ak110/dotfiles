@@ -277,6 +277,55 @@ def integrating_deferred_wis(
     return result
 
 
+def reported_deferred_problems(record: dict[str, Any], report: lane_report.LaneReport) -> list[str]:
+    """`integrated`の報告の延期WIを公開前検査と同じ`deferred_commit`で照合し、WIごとの不一致を返す。
+
+    公開担当の検査で初めて止まらないよう、報告の受理の時点でWIの現在の原本を照らす。
+    所有登録に統合入力のmanifestが無い（手動統合を`--force`で整合させた）場合は、
+    割当内の`commands: []`の行とみなす。  pyfltr: allow-comment
+    """
+    if report.phase != "integrated" or report.outcome is None or not report.outcome.deferred:
+        return []
+    integration = record.get("integration")
+    state = integration.get("input") if isinstance(integration, dict) else None
+    manifest = state.get("manifest") if isinstance(state, dict) else None
+    assigned = set(record.get("wis") or [])
+    if isinstance(manifest, dict):
+        rows = {row["name"]: row for row in manifest["wis"]}
+    else:
+        rows = {item.awi: {"name": item.awi, "commands": []} for item in report.outcome.deferred}
+        assigned |= set(rows)
+    names = [item.awi for item in report.outcome.deferred]
+    notes = locations.private_notes_root()
+    found = []
+    if notes.is_dir():
+        found = entries.read_named_entries(notes, [(name, name) for name in names], target_repo=None)[0]
+    texts = {path.name: (repo, kind, state, text) for path, repo, text, state, kind in found}
+    repository = git_remote.resolve_repo_identifier(record["repo"])
+    result = []
+    for item in report.outcome.deferred:
+        entry = texts.get(item.awi)
+        if entry is None:
+            result.append(f"{item.awi}: WIの原本をprivate-notesで見つけられない")
+            continue
+        row = rows.get(item.awi)
+        if row is None or item.awi not in assigned or row["commands"]:
+            result.append(f"{item.awi}: レーンの割当で統合入力のmanifestの行が`commands: []`ではない")
+            continue
+        if deferred_commit(row, assigned, entry, repository) == item.commit:
+            continue
+        repo, kind, state, text = entry
+        lines = observation_record.latest_lines(text) or []
+        mode = next((line.strip() for line in lines if line.strip()), "なし")
+        oids = [line.removeprefix("- 実装commit: ").strip() for line in lines if line.startswith("- 実装commit: ")]
+        result.append(
+            f"{item.awi}: 対象repo {repo}（期待 {repository}）、種別 {kind}、状態 {state}、"
+            f"最新の観測再開記録の再開区分「{mode}」（期待「{OBSERVATION_ONLY_RESUME_LINE}」）、"
+            f"実装commit {', '.join(oids) or 'なし'}（期待 {item.commit}の1件）"
+        )
+    return result
+
+
 def _published_parts(
     args: argparse.Namespace,
     work: pathlib.Path,

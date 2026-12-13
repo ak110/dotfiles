@@ -278,7 +278,13 @@ def test_publication_checks_finalized_aggregate(flow: _Flow, monkeypatch: pytest
             assert code == 1 and not out, (out, error)
         code, out, error = _check_publication(flow, base, candidate, "--record", secondary[0], "--wi", second, *correction)
         assert code == 1 and not out and "最終化を証明できない" in error
-        report = _integrated_report(flow, owner, participant["lane"], second_head, prior, second_head, integrated=candidate)
+        with pytest.raises(AssertionError, match="延期と報告したWI"):
+            _integrated_report(flow, owner, participant["lane"], second_head, prior, second_head, integrated=candidate)
+        # 受理で拒否される報告を直接保存し、公開前検査も同じ不一致で止めることを確かめる。  pyfltr: allow-comment
+        report = lane_report.save(
+            owner,
+            lane_report.LaneReport.model_validate_json((flow.tmp / "integrated.json").read_text(encoding="utf-8")),
+        )
         code, out, error = _check_publication(flow, base, candidate, *args, *correction)
         assert code == 1 and not out and "延期WI" in error
         report.unlink()
@@ -994,3 +1000,50 @@ def test_integration_appends_to_unsent_finalized_lane(flow: _Flow, case: str) ->
     code, out, err = _check_publication(flow, base, fixed, *args)
     assert code == 0, err
     assert json.loads(out)["wis"] == [deferred] and json.loads(out)["candidate"] == fixed
+
+
+@pytest.mark.parametrize("stale", ["reimplement", "other-commit"])
+@pytest.mark.cpu_limit(
+    3.0, reason="正規CLIで延期AWIの再開記録が未更新の統合報告の拒否と、更新後の受理・公開前照合の通過を対照する。"
+)
+def test_integrated_report_requires_resume_record_of_deferred_wi(flow: _Flow, stale: str) -> None:
+    deferred, lane, manifest, _ = _deferred_lane(flow)
+    fixed = _add_trailer(lane, deferred)
+    base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+    code, integrated, err = _integrate(flow, lane, fixed, manifest)
+    assert code == 0 and integrated["phase"] == "finalized", err
+    head = integrated["integrated_head"]
+    owner = pathlib.Path(lane["record_path"])
+    if stale == "reimplement":
+        _observation_resume(flow, deferred, head, mode="再実装へ戻す")
+    else:
+        _observation_resume(flow, deferred, "a" * 40)
+    payload = {
+        "lane_id": lane["lane"],
+        "phase": "integrated",
+        "head": head,
+        "integrated_head": head,
+        "summary": "観測の再開を残す",
+        "outcome": {
+            "plans": [],
+            "adopted": [],
+            "rejected": [],
+            "deferred": [{"awi": deferred, "commit": head}],
+            "agent_docs": [],
+            "agent_docs_total": [],
+        },
+    }
+    source = flow.tmp / "stale-integrated.json"
+    source.write_text(json.dumps(payload), encoding="utf-8")
+    reports = owner.parent / "reports"
+    for extra in ((), ("--force", "--reason", "手動統合の対照")):
+        code, out, err = flow.atk("lane", "report", "--record", str(owner), "--file", str(source), *extra)
+        assert code == 1 and not out, (out, err)
+        assert deferred in err and "atk wi edit" in err and "反映後の観測だけが残る" in err, err
+        assert not reports.is_dir() or not list(reports.glob("*.json"))
+    _observation_resume(flow, deferred, head)
+    _integrated_report(flow, owner, lane["lane"], head, deferred, head)
+    code, out, err = _check_publication(flow, base, head, "--record", str(owner), "--wi", deferred)
+    assert code == 0, err
+    assert json.loads(out)["wis"] == [deferred] and json.loads(out)["candidate"] == head

@@ -635,8 +635,9 @@ process-loopのオーケストレーターは本節を読まない（件数・�
 
 ### 統合の後（オーケストレーターの検収）
 
-`integrated`の報告を受けたら、次を原本で確かめてから受理する（所有登録の`finalized`と統合先branchが`integrated_head`を含むことは`atk lane report`が検査済み）。
+`integrated`の報告を受けたら、次を原本で確かめてから受理する。
 成り立たなければ観測値を同じthreadへ返す。
+所有登録の`finalized`、統合先branchが`integrated_head`を含むこと、`outcome.deferred`の各WIの最新の再開記録が反映後の観測だけを残して報告のcommitを示すことは、`atk lane report`が検査済みである。
 
 - 報告が指示した入力と矛盾しない。
 - `integrated_head`が所有登録の統合HEADと一致する。
