@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import pathlib
+from typing import TYPE_CHECKING
 lazy import subprocess
 lazy from typing import Any
+
+if TYPE_CHECKING:
+    from agent_toolkit._hooks.termination_evidence_state import InvocationRecord
 
 lazy from agent_toolkit._agents_server import tool_names
 lazy from agent_toolkit._atk.managed_temp import temp_root_path
@@ -140,7 +144,7 @@ def _saved_report(payload: dict[str, Any], command: str) -> str:
     return ""
 
 
-def confirmed_operation(payload: dict[str, Any], records: list[dict[str, Any]]) -> tuple[str, int | None]:
+def confirmed_operation(payload: dict[str, Any], records: list[InvocationRecord]) -> tuple[str, int | None]:
     """起動や編集中の記録と区別し、単独で結果を観測できた呼び出しだけを扱う。  pyfltr: allow-comment"""
     arguments = payload.get("tool_input")
     if not isinstance(arguments, dict):
@@ -196,7 +200,7 @@ def confirmed_operation(payload: dict[str, Any], records: list[dict[str, Any]]) 
     return ("commit" if "commit" in labels else "plan"), code
 
 
-def _invocations(payload: dict[str, Any], *, after: bool, failed: bool) -> list[dict[str, Any]]:
+def _invocations(payload: dict[str, Any], *, after: bool, failed: bool) -> list[InvocationRecord]:
     """ツール呼び出しから、成果作業・起動証拠・非同期の待機対象の記録を返す。
 
     成果作業と起動証拠は成功した応答の後だけで返す。非同期の待機対象は開始時点の作業へ対応付けるため、
@@ -222,13 +226,13 @@ def _invocations(payload: dict[str, Any], *, after: bool, failed: bool) -> list[
     if tool_name == "Skill" and not codex:
         skill = _started_work(tool_input.get("skill"), tool_input.get("args"))
         if skill is not None:
-            record: dict[str, Any] = {"kind": "deliverable", "labels": [_start_label(skill)]}
+            record: InvocationRecord = {"kind": "deliverable", "labels": [_start_label(skill)]}
             if isinstance(payload.get("cwd"), str) and (repository := _git_root(payload["cwd"])) is not None:
                 record["repository"] = str(repository)
             return [record]
         return []
     labels: list[str] = []
-    records: list[dict[str, Any]] = []
+    records: list[InvocationRecord] = []
     cwd = payload.get("cwd")
     if isinstance(cwd, str):
         paths = written_paths(tool_name, tool_input, cwd)
@@ -270,10 +274,13 @@ def _invocations(payload: dict[str, Any], *, after: bool, failed: bool) -> list[
                     {"kind": "deliverable", "labels": item_labels, "repository": str(repository) if repository else None}
                 )
     if labels:
-        record = {"kind": "deliverable", "labels": list(dict.fromkeys(labels))}
         repository = _git_root(cwd) if isinstance(cwd, str) else None
-        record["repository"] = str(repository) if repository is not None else None
-        records.append(record)
+        extra_record: InvocationRecord = {
+            "kind": "deliverable",
+            "labels": list(dict.fromkeys(labels)),
+            "repository": str(repository) if repository is not None else None,
+        }
+        records.append(extra_record)
     return records
 
 
