@@ -45,6 +45,7 @@ def test_uv_reinstall_output(tmp_path: Path, shell: str, code: int, save: bool) 
         "uv_output.sh",
         "uv_output.ps1",
         "uv_output_patterns.txt",
+        "update_stopped.ps1",
         "update_stage.ps1",
         "update_stage_job.ps1",
     ):

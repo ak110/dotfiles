@@ -49,6 +49,7 @@ from pytools._internal import (
     setup_codex_cli,
     setup_codex_links,
     setup_commit_hook,
+    setup_desktop_commander_mcp,
     setup_herdr_cli,
     setup_media_remote,
     setup_mise,
@@ -483,6 +484,21 @@ def _media_remote_removal_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     monkeypatch.setattr(Path, "unlink", unlink)
 
 
+def _desktop_commander_mcp_settings_missing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(setup_desktop_commander_mcp.host_roles.socket, "gethostname", lambda: "stheno")
+    monkeypatch.setenv("MCP_PROXY_CONF", str(tmp_path / "conf"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+
+
+def _desktop_commander_mcp_register_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(setup_desktop_commander_mcp.host_roles.socket, "gethostname", lambda: "stheno")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    launch = (tmp_path / "node.exe", tmp_path / "supergateway.js", tmp_path / "desktop-commander.js")
+    monkeypatch.setattr(setup_desktop_commander_mcp, "_prerequisites", lambda: launch)
+    monkeypatch.setattr(setup_desktop_commander_mcp, "_read_tasks", dict)
+    monkeypatch.setattr(setup_desktop_commander_mcp, "_run_powershell", _raise(OSError("Access is denied")))
+
+
 def _user_path_write_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("USERPROFILE", str(tmp_path))
     monkeypatch.setattr(winutils, "read_user_env_var", lambda _name: (f"{tmp_path};{tmp_path}", 2))
@@ -584,6 +600,10 @@ _SIMULATIONS: dict[str, list[tuple[_Simulation, int]]] = {
     "SendTo ショートカット (Windows)": [(_sendto_shortcut_fails, 1)],
     "メディアリモコン自動起動 (Windows/media_remote)": [(_media_remote_removal_fails, 1)],
     "dotfilesプラグインの反映": [(_dotfiles_plugin_apply_fails, 1), (_dotfiles_plugin_post_apply_fails, 1)],
+    "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)": [
+        (_desktop_commander_mcp_settings_missing, 0),
+        (_desktop_commander_mcp_register_fails, 1),
+    ],
     "ユーザー PATH 整理 (Windows)": [(_user_path_write_fails, 1)],
 }
 

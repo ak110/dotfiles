@@ -11,7 +11,8 @@ from agent_toolkit._common import process_tree
 def update(root: Path) -> None:
     source = root / ".chezmoi-source/dot_config/mise"
     template = source / "config.toml.tmpl"
-    environment = {**os.environ, "AGENT_TOOLKIT_CONFIG_DOTFILES_MODE": "full"}
+    # 役割を持つホストだけが使うツールも、実行するホストによらずlockへ記録する。  pyfltr: allow-comment
+    environment = {**os.environ, "AGENT_TOOLKIT_CONFIG_DOTFILES_MODE": "full", "DOTFILES_MISE_ALL_HOST_ROLES": "1"}
     rendered = process_tree.run_with_timeout(
         ["chezmoi", "execute-template", "--file", str(template)],
         env=environment,

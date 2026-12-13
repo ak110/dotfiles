@@ -244,6 +244,8 @@ extend-exclude = [
     # Git管理外のプラグイン配布物（数十版・数十万ファイル）。gitignoreで最終的に外れるが、
     # pyfltrはexcludeだけで走査を枝刈りするため、ここで外さないと対象の展開に約1分半かかる（2026年12月11日に計測）。
     ".local-plugin-marketplace",
+    # 上流（kuraneko1/gemini-desktop-commander-mcp）から取り込んだコード。差分を最小に保ち、上流との比較と追従をしやすくする。
+    "pytools/desktop_commander_mcp/server.py",
 ]
 # chezmoi命名規則（dot_*・executable_*）のshellスクリプトと、拡張子を持たないbash製CLI
 # （agent-toolkit/scripts/atkとbin/配下）をshfmtの対象に追加する。

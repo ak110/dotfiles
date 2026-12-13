@@ -63,6 +63,8 @@ FULL_TOOLS = frozenset(
         "npm:@openai/codex",
         "npm:typescript",
         "npm:typescript-language-server",
+        "npm:supergateway",
+        "npm:@wonderwhy-er/desktop-commander",
     }
 )
 

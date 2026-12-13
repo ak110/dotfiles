@@ -57,6 +57,7 @@ from pytools._internal import (
     setup_codex_cli,
     setup_codex_links,
     setup_commit_hook,
+    setup_desktop_commander_mcp,
     setup_herdr_cli,
     setup_media_remote,
     setup_mise,
@@ -356,6 +357,13 @@ DEFAULT_STEPS: list[_StepSpec] = [
     _StepSpec("SendTo ショートカット (Windows)", setup_sendto_shortcuts.run, platforms=_WINDOWS),
     _StepSpec("メディアリモコン自動起動 (Windows/media_remote)", setup_media_remote.run, platforms=_WINDOWS),
     _StepSpec("dotfilesプラグインの反映", apply_dotfiles_plugins.run, after_all_preceding=True),
+    # bootstrapが止めたタスクを、miseの更新（mise.exeの`winget upgrade`）を含む他の工程の後に再開する。  pyfltr: allow-comment
+    _StepSpec(
+        "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)",
+        setup_desktop_commander_mcp.run,
+        after_all_preceding=True,
+        platforms=_WINDOWS,
+    ),
     _StepSpec("ユーザー PATH 整理 (Windows)", cleanup_user_path.run, after_all_preceding=True, platforms=_WINDOWS),
 ]
 

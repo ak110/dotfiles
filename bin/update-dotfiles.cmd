@@ -11,6 +11,8 @@ rem ----------------------------------------------------------------------------
 rem 123456789012345
 rem x
 call set "UPDATE_DOTFILES_EXIT=%%ERRORLEVEL%%"
+rem 更新の間に止めた常駐を終わり方によらず再開する。Ctrl+Cでバッチを打ち切る回は本体とbootstrapの終了時の再開が補う。
+if exist "%LOCALAPPDATA%\dotfiles\update-stopped\*" powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\libexec\update_resume_stopped.ps1"
 if defined UPDATE_DOTFILES_BOOTSTRAP_REPORT if exist "%UPDATE_DOTFILES_BOOTSTRAP_REPORT%" powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\libexec\update_bootstrap.ps1" "%UV%" -ReportOnly
 for %%A in (%*) do if "%%~A"=="--prune" set "PRUNE_REQUESTED=1"
 for %%A in (%*) do for %%H in (-h --help) do if "%%~A"=="%%H" set "PRUNE_REQUESTED=0"
@@ -41,12 +43,17 @@ for %%A in (%*) do for %%H in (-h --help) do if "%%~A"=="%%H" exit /b 0
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\libexec\update_bootstrap.ps1" "%UV%"
 exit /b %ERRORLEVEL%
 
+:update_uv_failed
+set "UPDATE_DOTFILES_EXIT=%ERRORLEVEL%"
+if exist "%LOCALAPPDATA%\dotfiles\update-stopped\*" powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\libexec\update_resume_stopped.ps1"
+exit /b %UPDATE_DOTFILES_EXIT%
+
 :start
 if "%~1"=="logs" goto normal
 if "%~1"=="job" goto job_route
 if "%AGENT_TOOLKIT_PROCESS_LOOP_SESSION%"=="1" goto dispatch
 call :update_uv %*
-if errorlevel 1 exit /b %ERRORLEVEL%
+if errorlevel 1 goto update_uv_failed
 :dispatch
 if defined CODEX_THREAD_ID goto job_route
 if "%~1"=="job" goto job_route
@@ -70,9 +77,13 @@ goto run
 :job_route
 for %%A in (%*) do for %%H in (-h --help) do if "%%~A"=="%%H" goto normal
 set "UPDATE_PYTHON="
-for /f "delims=" %%P in ('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\libexec\update_bootstrap.ps1" "%UV%" -PrepareOnly -PrintPython') do set "UPDATE_PYTHON=%%P"
+rem jobの結果の再取得は更新しないため常駐を止めない。止めると再開する層がない。
+set "BOOTSTRAP_SKIP_STOP="
+if "%~1"=="job" set "BOOTSTRAP_SKIP_STOP=-SkipServiceStop"
+for /f "delims=" %%P in ('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\libexec\update_bootstrap.ps1" "%UV%" -PrepareOnly -PrintPython %BOOTSTRAP_SKIP_STOP%') do set "UPDATE_PYTHON=%%P"
 if not defined UPDATE_PYTHON (
     if defined UPDATE_DOTFILES_BOOTSTRAP_REPORT if exist "%UPDATE_DOTFILES_BOOTSTRAP_REPORT%" powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\libexec\update_bootstrap.ps1" "%UV%" -ReportOnly
+    if exist "%LOCALAPPDATA%\dotfiles\update-stopped\*" powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\libexec\update_resume_stopped.ps1"
     exit /b 1
 )
 (
