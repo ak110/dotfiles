@@ -33,6 +33,31 @@ pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
 @pytest.mark.asyncio
+async def test_pending_resume_does_not_block_another_session(tmp_path: pathlib.Path) -> None:
+    async with server_manager.AgentsServerManager() as manager:
+        backend = BlockingResumeBackend(manager.sessions, "claude")
+        install_backend(manager, "claude", backend)
+        expired = state.SessionState("claude-expired", str(tmp_path), engine="claude")
+        active = state.SessionState("claude-active", str(tmp_path), engine="claude")
+        _complete(expired)
+        expired.retention_deadline = asyncio.get_running_loop().time() - 1
+        manager.sessions[expired.session_id] = expired
+        manager.sessions[active.session_id] = active
+
+        pending = asyncio.create_task(manager.send_message(expired.session_id, "再開"))
+        try:
+            await asyncio.wait_for(backend.resume_started.wait(), timeout=5)
+            reply = await manager.send_message(active.session_id, "割り込み", timeout=2)
+            assert reply["delivery"] == "steered"
+            assert backend.send_calls == 1 and not backend.resume_finished.is_set()
+        finally:
+            backend.release_resume.set()
+            resumed = await pending
+        assert resumed["delivery"] == "reply_started"
+        assert backend.resume_calls == [expired.session_id]
+
+
+@pytest.mark.asyncio
 async def test_send_message_timeout_covers_resume(tmp_path: pathlib.Path) -> None:
     async with server_manager.AgentsServerManager() as manager:
         backend = BlockingResumeBackend(manager.sessions, "claude")

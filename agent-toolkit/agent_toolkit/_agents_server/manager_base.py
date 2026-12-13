@@ -85,7 +85,7 @@ class ManagerBase:
         self._recovery_attempts: dict[str, asyncio.Task[SessionState]] = {}
         self._recovery_errors: dict[str, Exception] = {}
         self._condition = asyncio.Condition()
-        self._resume_lock = asyncio.Lock()
+        self._resume_locks: dict[str, asyncio.Lock] = {}
         self._backends: dict[str, backends.Backend] = {}
         self._wait_timeouts: dict[str, float] = {}
         self._heartbeat_task: asyncio.Task[None] | None = None
