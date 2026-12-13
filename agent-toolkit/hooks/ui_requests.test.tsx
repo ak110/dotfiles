@@ -177,7 +177,7 @@ test("呼出しを識別できる報告の警告は送信結果の本文でな�
   const responses: { reason: string; warnings?: string[] }[] = [];
   on("session.id", () => ({ value: "warn-session" }));
   on("turn.start", (_$, e) => ({ turnId: e.turnId }));
-  on("fs.read", () => ({ value: JSON.stringify({ id, operation: "send_to_user", input: { message: "終了時刻は15:2xです。", tool_use_id: "toolu_warn" }, expires: 99999999999 }) }));
+  on("fs.read", () => ({ value: JSON.stringify({ id, operation: "send_to_user", input: { message: "終了時刻は15:2xです。\n気付いた改善点:\n- 未処置", tool_use_id: "toolu_warn" }, expires: 99999999999 }) }));
   on("fs.write", (_$, e) => { if (e.path.includes("/ui-response-")) responses.push(JSON.parse(e.text)); return { value: undefined }; });
   on("ui.place", () => ({ value: { isPlaced: true, requestId: "placed-row" } }));
   await $.turn.start({ text: "操作", turnId: "warn-turn" });
@@ -185,7 +185,11 @@ test("呼出しを識別できる報告の警告は送信結果の本文でな�
   expect(responses.length).toBe(1);
   assertOutputPolicy("send_first", responses[0]?.reason ?? "");
   expect(responses[0]?.reason).not.toContain("時刻の一部が伏せ字");
-  expect((responses[0]?.warnings ?? []).join("\n")).toContain("時刻の一部が伏せ字");
+  const warnings = (responses[0]?.warnings ?? []).join("\n");
+  expect(warnings).toContain("時刻の一部が伏せ字");
+  expect(warnings).toContain(`check="status-missing" delivery_id="${id}"`);
+  expect(warnings).toContain("未処置");
+  expect(responses[0]?.reason).not.toContain("未処置");
 });
 
 test("報告の記録欄を送達資格にせず一度配置する", async ($, on) => {

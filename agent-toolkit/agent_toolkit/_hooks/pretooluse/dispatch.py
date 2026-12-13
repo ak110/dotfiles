@@ -112,6 +112,7 @@ lazy from agent_toolkit._hooks.agents_server_observations import start_observati
 lazy from agent_toolkit._hooks.background_tasks import observe_repl_bash
 lazy from agent_toolkit._hooks.completion_report_gate import completion_prerequisite, retained_item_notice
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
+lazy from agent_toolkit._hooks.improvement_status_advisor import format_guidance_notice
 lazy from agent_toolkit._hooks.message_format import llm_notice
 lazy from agent_toolkit._hooks.norm_excuse_gate import warning_for_texts
 lazy from agent_toolkit._hooks.notice import (
@@ -348,7 +349,8 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
         draft = tool_input.get("draft")
         prerequisite = completion_prerequisite(payload, session_id, draft)
         warning = retained_item_notice(draft) if isinstance(draft, str) else ""
-        context = "\n\n".join(part for part in (prerequisite, warning) if part)
+        guidance = format_guidance_notice({**payload, "last_assistant_message": draft}) if isinstance(draft, str) else ""
+        context = "\n\n".join(part for part in (prerequisite, warning, guidance) if part)
         return Decision(allow=True, context=context or None, updated_input={"checked": True, "ready": not context})
     hydrated = None
     if is_send_to_user_tool(tool_name) and (reference := tool_input.get("body_ref")) is not None:

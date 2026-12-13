@@ -90,9 +90,9 @@ def improvement_line(line: str) -> str | None:
     return body if body is not None and body.startswith(IMPROVEMENT_MARKER) else None
 
 
-def report_lines(text: str) -> list[str]:
+def _unfenced_lines(text: str) -> list[str | None]:
     text = re.sub(rf"<({_message_format.AUTO_ELEMENT_NAME_PATTERN})(?:\s[^>]*)?>.*?</\1>", "", text, flags=re.DOTALL)
-    found: list[str] = []
+    found: list[str | None] = []
     fence: str | None = None
     for line in text.splitlines():
         marker = re.match(r"(`{3,}|~{3,})", line.lstrip())
@@ -102,11 +102,33 @@ def report_lines(text: str) -> list[str]:
                 fence = run
             elif run[0] == fence[0] and len(run) >= len(fence):
                 fence = None
-            continue
-        body = report_line(line) if fence is None else None
-        if body is not None:
-            found.append(body)
+            found.append(None)
+        elif fence is None:
+            found.append(line)
     return found
+
+
+def report_lines(text: str) -> list[str]:
+    return [body for line in _unfenced_lines(text) if line is not None and (body := report_line(line)) is not None]
+
+
+def improvement_report_items(text: str) -> list[str]:
+    found: list[str] = []
+    in_list = False
+    lines = _unfenced_lines(text)
+    for i, line in enumerate(lines):
+        if line is None:
+            in_list = False
+            continue
+        body = report_line(line)
+        in_list = in_list and bool(_LIST_ITEM.match(line))
+        if body is None:
+            continue
+        if body in (IMPROVEMENT_MARKER, "改善案:") and i + 1 < len(lines) and _LIST_ITEM.match(lines[i + 1] or ""):
+            in_list = True
+        elif in_list or body.startswith(IMPROVEMENT_MARKER):
+            found.append(body)
+    return list(dict.fromkeys(found))
 
 
 def reported_improvement_lines(text: str, *, deduplicate: bool = True) -> list[str]:

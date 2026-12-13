@@ -38,7 +38,7 @@ function unfencedLines(message: string): (string | null)[] {
   const lines: (string | null)[] = [];
   let fence: string | undefined;
   const text = message.replace(/<(atk-auto|agent-toolkit-auto-inserted|agent-toolkit-hook-message)(?:\s[^>]*)?>[\s\S]*?<\/\1>/g, "");
-  for (const line of text.split("\n")) {
+  for (const line of text.split(/\r\n?|\n/)) {
     const marker = /^\s*(`{3,}|~{3,})/.exec(line);
     if (marker) {
       const run = marker[1]!;
@@ -61,25 +61,23 @@ function reportBodyLines(message: string): string[] {
   return lines;
 }
 
-// 気付いた改善点の行。送達ツールでは、30分点検の「改善案:」に続く項目も報告として受け取る。
+const LIST_ITEM = /^ {0,3}(?:[-*+]|\p{Decimal_Number}+[.)])[ \t]+/u;
 function reportedLines(message: string): string[] {
   const lines: string[] = [];
   let improvementList = false;
-  for (const line of unfencedLines(message)) {
-    if (line === null) {
+  const source = unfencedLines(message);
+  for (const [i, line] of source.entries()) {
+    if (line === null || /^(?: {4}|\t|\s*>)/.test(line)) {
       improvementList = false;
       continue;
     }
-    if (/^ {0,3}改善案:[ \t]*$/.test(line)) {
+    improvementList = improvementList && LIST_ITEM.test(line);
+    const body = line.replace(LIST_ITEM, "").replace(/^ {0,3}/, "").trimEnd();
+    if ((body === "気付いた改善点:" || body === "改善案:") && LIST_ITEM.test(source[i + 1] ?? "")) {
       improvementList = true;
-      continue;
+    } else if (improvementList || body.startsWith("気付いた改善点:")) {
+      lines.push(body);
     }
-    if (/^ {0,3}(?:(?:[-*+]|\d+[.)])[ \t]+)?気付いた改善点:/.test(line)) {
-      lines.push(line);
-      continue;
-    }
-    if (improvementList && /^ {0,3}(?:[-*+]|\d+[.)])[ \t]+/.test(line)) lines.push(line);
-    else if (line.trim()) improvementList = false;
   }
   return lines;
 }
@@ -100,7 +98,10 @@ export function reportWarnings(message: string, deliveryId?: string, skipped: re
   if (clockClaims.some((line) => /(?:^|[^0-9A-Za-z_])(?:(?:[01]?\d|2[0-3]):(?:[0-5][xX]|[xX][0-9xX])|(?:[012][xX]|[xX][0-9xX]):(?:[0-5][0-9xX]|[xX][0-9xX]))(?![0-9A-Za-z_])/.test(line))) {
     warn("clock-claim", reportNotices.maskedTime());
   }
-  for (const line of reportedLines(message)) {
+  const items = [...new Set(reportedLines(message))];
+  const missingStatus = items.filter((line) => !line.includes("AWI化ステータス:"));
+  if (missingStatus.length) warn("status-missing", reportNotices.missingStatus({ lines: missingStatus }));
+  for (const line of items) {
     for (const matched of line.matchAll(STATUS_MARKER)) {
       const check = STATUS_CHECKS.find((candidate) => candidate.value === matched[1])!;
       const rest = line.slice((matched.index ?? 0) + matched[0].length);
