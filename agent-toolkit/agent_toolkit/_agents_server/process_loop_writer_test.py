@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import pathlib
 import time
+import types
 from typing import Any, cast
 
 import pytest
@@ -199,7 +200,9 @@ def test_a_result_that_appears_after_the_absent_decision_restarts_the_writer_wai
     assert waiter.spawned == 2, "その起動も0件なら、同じ材料のままでは繰り返さない"
 
 
-def test_the_writer_wait_does_not_delay_a_restart_after_an_absent_end(tmp_path: pathlib.Path) -> None:
+def test_the_writer_wait_does_not_delay_a_restart_after_an_absent_end(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """補助の待機は0件の終了に再起動の待ちを掛けず、既定の待機は従来どおり待ちを掛ける。  pyfltr: allow-comment"""
 
     class _Exited:
@@ -208,11 +211,12 @@ def test_the_writer_wait_does_not_delay_a_restart_after_an_absent_end(tmp_path: 
         def poll(self) -> int:
             return sessions.ABSENT
 
+    monkeypatch.setattr(sessions, "time", types.SimpleNamespace(time=lambda: NOW))
     for retry_absent, delayed in ((False, False), (True, True)):
         waiter = sessions.Waiter(tmp_path / f"wait-{retry_absent}.log", retry_absent=retry_absent)
         waiter.process = cast(Any, _Exited())
         waiter.poll("supervisor-1", False)
-        assert (waiter.not_before > time.time()) is delayed
+        assert (waiter.not_before > NOW) is delayed
 
 
 @pytest.mark.parametrize(

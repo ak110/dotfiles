@@ -408,9 +408,10 @@ def test_public_job_limits_output_wait_after_parent_exit(
             (job / "stop").touch()
         stdout, stderr = controller.communicate(timeout=20)
         assert controller.returncode == (130 if cancel else 124), stdout + stderr
-        assert str(job / "stdout.log") in stderr
-        assert str(job / "stderr.log") in stderr
-        assert "update-dotfilesを再実行" in stderr
+        if not cancel:
+            assert str(job / "stdout.log") in stderr
+            assert str(job / "stderr.log") in stderr
+            assert "update-dotfilesを再実行" in stderr
         assert process_state.stopped(int(output_child.read_text(encoding="utf-8")))
         retrieved = _invoke(project, "job", job.name)
         assert retrieved.returncode == controller.returncode

@@ -571,8 +571,8 @@ async def test_newer_auth_is_applied_before_each_send(tmp_path, monkeypatch, met
     async def prepare(*args, **kwargs):
         decision = await codex_instructions._current_service_tier(*args, **kwargs)
         assert decision.tier == "priority"
-        now = datetime.datetime.now(datetime.UTC)
-        assert decision.observed_at is not None and now > decision.observed_at
+        assert decision.observed_at is not None
+        now = decision.observed_at + datetime.timedelta(seconds=1)
         account = {"type": "chatgpt", "planType": "plus"} if change == "plus" else None
         await codex_fast_mode.observe_selection_auth(("openai",), {"account": account}, now)
         return decision

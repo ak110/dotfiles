@@ -701,12 +701,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.previous_since is not None and args.only != "ci":
         parser.error("--previous-sinceを使うには --only ci を指定してください")
     if args.only and (args.batch_observation or args.ci_failure_evidence):
-        parser.error(
-            "--only は --batch-observation や --ci-failure-evidence と併用できません。"
-            "次の操作: MCPだけなら --only mcp、CIと失敗の証拠だけなら --only ci、"
-            "全体集計にCIの証拠を付けるなら --ci-failure-evidence、工程観測だけなら --batch-observation "
-            "を残して再実行してください"
-        )
+        parser.error("--only は --batch-observation や --ci-failure-evidence と併用できません。")
     try:
         until = _parse_cli_timestamp(args.until) if args.until else datetime.datetime.now().astimezone()
         since = _parse_cli_timestamp(args.since) if args.since else until - datetime.timedelta(days=7)

@@ -593,16 +593,10 @@ def _claude_identity(
         check=False,
     )
     if auth.returncode != 0:
-        raise ValueError(
-            f"auth statusが終了{auth.returncode}で失敗した。"
-            "claude auth statusで認証状態を確認し、atk config usage --refreshで再取得してください"
-        )
+        raise ValueError(f"auth statusが終了{auth.returncode}で失敗した。claude auth statusで認証状態を確認してください")
     profile = json.loads(auth.stdout)
     if not isinstance(profile, dict) or not profile.get("email") or profile.get("loggedIn") is False:
-        raise ValueError(
-            "auth statusから認証済みアカウントを確認できない。"
-            "claude auth statusで認証状態を確認し、atk config usage --refreshで再取得してください"
-        )
+        raise ValueError("auth statusから認証済みアカウントを確認できない。claude auth statusで認証状態を確認してください")
     identity = hashlib.sha256(
         json.dumps([profile.get("email"), profile.get("organization"), environment.get("CLAUDE_CONFIG_DIR")]).encode()
     ).hexdigest()

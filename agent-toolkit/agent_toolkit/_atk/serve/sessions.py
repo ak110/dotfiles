@@ -321,10 +321,7 @@ def _remote_record_bytes(payload: dict[str, typing.Any], host: str) -> bytes:
 
 async def session_cost(context: SessionsContext, engine: str, host: str, path: str) -> dict[str, typing.Any]:
     if host != context.hostname:
-        raise SessionNotFoundError(
-            f"推定費用を別に取得できるのはローカルの記録だけです: {host}。"
-            "リモートの記録の費用は/api/sessions/detailの応答のcostから取得してください"
-        )
+        raise SessionNotFoundError(f"推定費用を別に取得できるのはローカルの記録だけです: {host}")
     return await asyncio.to_thread(read_local_cost, context, engine, path)
 
 
