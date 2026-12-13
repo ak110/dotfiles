@@ -63,9 +63,10 @@ export function createRepositorySection({sections, repositories, data, ready, ge
     record.description.classList.add("settings-repository-url");
     record.current.remove();
     const reorder = element("div", "", "form-actions");
+    const orderNote = element("span", "このブラウザーに保存", "secondary-text settings-form-start");
     record.up = button("上へ", () => move(repo, -1), "button-secondary");
     record.down = button("下へ", () => move(repo, 1), "button-secondary");
-    reorder.append(record.up, record.down);
+    reorder.append(orderNote, record.up, record.down);
     record.description.after(reorder);
     const common = element("fieldset", "", "settings-repository-shared");
     // pyfltr: allow-comment `atk config repos --help`と同じ区分で、pathとprocess_loop以外は「共有設定」、pathとprocess_loopは「端末ごと」の見出しの下に置く。
@@ -207,7 +208,10 @@ export function createRepositorySection({sections, repositories, data, ready, ge
         }
       }
       const shortName = attributes.short_name ?? "";
-      record.label.textContent = repositoryShortName(repo, shortName);
+      const displayName = repositoryShortName(repo, shortName);
+      record.label.textContent = displayName;
+      record.up.setAttribute("aria-label", `${displayName}を上へ`);
+      record.down.setAttribute("aria-label", `${displayName}を下へ`);
       record.searchText = `${repo} ${shortName}`.toLowerCase();
       record.block.dataset.search = record.searchText;
       record.scopeNote.hidden = !data("")?.repository_scopes?.[repo];

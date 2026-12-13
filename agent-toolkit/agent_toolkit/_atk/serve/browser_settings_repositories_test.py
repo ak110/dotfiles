@@ -392,7 +392,9 @@ async def test_repository_display_order(screen_harness: _ScreenHarness, width: i
         await page.locator('[data-group="repos"]').click()
     last = page.locator(f'[data-repository="{repos[-1]}"]')
     await _open_setting(last)
-    move = last.get_by_role("button", name="上へ", exact=True)
+    await expect(last).to_contain_text("このブラウザーに保存")
+    await expect(last.get_by_role("button", name="dを下へ", exact=True)).to_be_disabled()
+    move = last.get_by_role("button", name="dを上へ", exact=True)
     await move.focus()
     await _screenshot(page, f"move-before-{width}")
     for _ in range(2):
