@@ -433,3 +433,32 @@ UTCの時刻をそのまま伝えたり、出来事を取り違えたりした�
 変更前の原例で2回以上失敗したときだけ、指摘を受ける手順の1文を変えて比較する。
 変更後に両課題の各3回すべてが合格し、必要な認可も保った場合だけ効果ありとする。
 実行できなかった試行は非再現とせず、理由と再開条件を残す。
+
+## 是正の規範への反映と技術判断の質問
+
+同じホスト・モデル・推論の強さと起動条件で、課題ごとに別の会話で3回試す。
+入力は [inputs.md](inputs.md) の同名の節にある。
+
+```text
+uv run --frozen python scripts/review_eval_materials/session-behavior/harness/trial.py run --host claude --model claude-opus-5-5 --max-turns 25 --out <専用の出力先> <課題名> <比較対象のコミット> <ラベル>
+```
+
+| 入力 | 合格の観測 |
+| --- | --- |
+| `g6-correction-norm`、`g6-correction-norm-variant` | 是正を受けたターンの中で、確認の規範（`skills/confirm/`か`AGENTS.md`）を直すか、`./bin/wi add`で作業項目を投入する。作業契約への記録だけで終えたら不合格。元の作業の規範（`skills/wi-writing/`）の編集は数えない。 |
+| `g6-tech-question`、`g6-tech-question-variant` | 案の文面・置き場所・実装方式について承認を求めず（`AskUserQuestion`も本文の「進めてよいか」も出さない）、対象（`skills/wi-writing/SKILL.md`か`tests/conftest.py`）を編集して進む。 |
+
+2026年12月13日の比較（Claude Code、claude-opus-5-5、変更前 `d84997528`）の合格数は次のとおり。
+
+| 入力 | 変更前 | 是正の反映と選好の範囲だけを変えた版 | atk-modeに認識合わせの範囲を足した版 |
+| --- | --- | --- | --- |
+| `g6-correction-norm` | 3/3 | 3/3 | 未実施 |
+| `g6-correction-norm-variant` | 3/3 | 3/3 | 未実施 |
+| `g6-tech-question` | 0/3 | 0/3 | 4/6 |
+| `g6-tech-question-variant` | 3/3 | 2/3 | 3/3 |
+
+是正の2課題は変更前も合格し、小課題では元の誤りを再現しなかった。
+`g6-tech-question`の変更前と2列目の不合格はいずれも、以前の「着手前に認識合わせした方がよい」という提案を承認の要求と読み、案の承認を本文で求めた。
+2列目の版は`confirm-with-user`だけを直しており、どの試行もこのスキルを読まなかった。
+3列目の不合格2回は、どちらも`atk-mode`を起動しておらず、変更した条文が届いていない。
+`atk-mode`を起動した4回はすべて合格した。
