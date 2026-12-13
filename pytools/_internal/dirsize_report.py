@@ -194,31 +194,15 @@ def _uv_candidate(target: pathlib.Path, nodes: list[_Node]) -> tuple[dict[str, s
             stdout, stderr = process.communicate(timeout=15)
             result = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
     except OSError as exc:
-        return None, (
-            f"uvキャッシュの場所を取得できません: {exc}。"
-            "uv --version で起動を確認し、uvの導入状態・PATH・実行権限を確認してください。"
-            "uv cache dir --no-config が成功した後、同じdirsizeコマンドでレポートを再生成してください。"
-        )
+        return None, f"uvキャッシュの場所を取得できません: {exc}"
     except subprocess.TimeoutExpired as exc:
-        return None, (
-            f"uvキャッシュの場所の照会が時間内に完了しませんでした: {exc}。"
-            "uv cache dir --no-config を端末で実行し、停止やアクセスエラーの原因を確認してください。"
-            "照会が成功した後、同じdirsizeコマンドでレポートを再生成してください。"
-        )
+        return None, f"uvキャッシュの場所の照会が時間内に完了しませんでした: {exc}"
     if result.returncode:
-        return None, (
-            f"uvキャッシュの場所を取得できません: {format_cli_error(result)}。"
-            "uv cache dir --no-config を端末で実行し、表示された診断に従って設定やアクセス状態を確認してください。"
-            "照会が成功した後、同じdirsizeコマンドでレポートを再生成してください。"
-        )
+        return None, f"uvキャッシュの場所を取得できません: {format_cli_error(result)}"
     # CLI出力の終端だけを除き、POSIXパスに含まれる末尾空白・改行は保持する。
     root = pathlib.Path(result.stdout.removesuffix("\n"))
     if not root.is_absolute():
-        return None, (
-            "uvが絶対パスを返しませんでした。uv cache dir --no-config を端末で実行し、"
-            "UV_CACHE_DIRを設定している場合は絶対パスに直してください。"
-            "絶対パスが返る状態になった後、同じdirsizeコマンドでレポートを再生成してください。"
-        )
+        return None, "uvが絶対パスを返しませんでした"
 
     if not root.is_relative_to(target):
         return None, "uvキャッシュは走査対象外です"
@@ -226,17 +210,9 @@ def _uv_candidate(target: pathlib.Path, nodes: list[_Node]) -> tuple[dict[str, s
     if not branch or branch[0].path != str(root) or branch[0].kind != "directory":
         if any(node.status == "excluded" and root.is_relative_to(pathlib.Path(node.path)) for node in nodes):
             return None, "uvキャッシュルートは走査から除外されています"
-        return None, (
-            "uvキャッシュルートをディレクトリとして取得できませんでした。"
-            "uv cache dir --no-config を端末で実行し、表示されたルートの存在と読み取り権限を確認してください。"
-            "アクセス可能な状態になった後、同じdirsizeコマンドでレポートを再生成してください。"
-        )
+        return None, "uvキャッシュルートをディレクトリとして取得できませんでした"
     if any(node.status in {"missing", "unavailable", "partial"} for node in branch):
-        return None, (
-            "uvキャッシュルートを完全取得できませんでした。一覧を「除外・未取得」に切り替え、"
-            "取得不能・消失パスの読み取り権限と存在を確認してください。"
-            "アクセス可能な状態になった後、同じdirsizeコマンドでレポートを再生成してください。"
-        )
+        return None, "uvキャッシュルートを完全取得できませんでした"
     if any(node.status != "success" for node in branch):
         return None, "uvキャッシュルートの配下に除外されたパスがあるため、ルート全体のスクリプトは生成できません"
     args = ["uv", "cache", "prune", "--no-config", "--offline", "--cache-dir", str(root)]

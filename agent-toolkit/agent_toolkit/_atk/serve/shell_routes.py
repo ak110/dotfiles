@@ -482,16 +482,11 @@ def register_session_routes(
     def session_target() -> tuple[str, str, str]:
         unknown = set(quart.request.args) - {"host", "engine", "path"}
         if unknown:
-            raise _wi_operations.WebApiInputError(
-                f"未知のqueryです: {', '.join(sorted(unknown))}。"
-                "指定できるのはhost・engine・pathだけなので、他のqueryを除いてください"
-            )
+            raise _wi_operations.WebApiInputError(f"未知のqueryです: {', '.join(sorted(unknown))}")
         engine = quart.request.args.get("engine", "")
         path = quart.request.args.get("path", "")
         if not engine or not path:
-            raise _wi_operations.WebApiInputError(
-                "engineとpathを指定してください。値は/api/sessions/listの各記録のengineとpathを使います"
-            )
+            raise _wi_operations.WebApiInputError("engineとpathを指定してください")
         return quart.request.args.get("host") or context.hostname, engine, path
 
     @app.get("/api/sessions/detail")

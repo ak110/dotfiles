@@ -371,17 +371,14 @@ async def test_registry_resolved_send_message_collects_stranded_notices(
         manager.activate()
         backend = _backend(monkeypatch, manager, "claude", [])
         if outcome == "cancel":
-            entered = asyncio.Event()
 
-            async def wait_for_cancellation(*_args, **_kwargs):
-                entered.set()
+            async def cancel_during_claim(*_args, **_kwargs):
+                asyncio.get_running_loop().call_soon(task.cancel, "前回結果の取得中")
                 await asyncio.Future()
 
-            monkeypatch.setattr(manager, "_claim_resume_result", wait_for_cancellation)
+            monkeypatch.setattr(manager, "_claim_resume_result", cancel_during_claim)
             task = asyncio.create_task(mcp_tools.send_message(_SESSION_ID, "続行"))
-            await asyncio.wait_for(entered.wait(), 2)
-            task.cancel()
-            with pytest.raises(asyncio.CancelledError):
+            with pytest.raises(asyncio.CancelledError, match="前回結果の取得中"):
                 await task
             pending = owner_lost.read_stranded_notices(_SESSION_ID, _NEW_ROOT, tmp_path, recipient_session_id=_LAUNCHER)
             assert notice_inbox.consume_notices(pending) == [{"body": "終了前の通知"}]

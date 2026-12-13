@@ -1,8 +1,8 @@
 # pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 
+import concurrent.futures
 import pathlib
 import threading
-import time
 
 import filelock
 import platformdirs
@@ -47,26 +47,22 @@ class TestRepoLock:
         """2スレッドが同時に`repo_lock`を取得しても、臨界区間が直列化されること。"""
         target = tmp_path / "private-notes"
         target.mkdir()
-        order: list[str] = []
+        contended = threading.Event()
 
-        def worker(label: str) -> None:
-            with _wi_sync.repo_lock(target):  # pylint: disable=protected-access  # noqa: SLF001
-                order.append(f"{label}-start")
-                time.sleep(0.05)
-                order.append(f"{label}-end")
+        def keep_waiting() -> bool:
+            contended.set()
+            return False
 
-        t1 = threading.Thread(target=worker, args=("a",))
-        t2 = threading.Thread(target=worker, args=("b",))
-        t1.start()
-        time.sleep(0.01)
-        t2.start()
-        t1.join()
-        t2.join()
+        def acquire() -> bool:
+            with _wi_sync.repo_lock(target).acquire(cancel_check=keep_waiting) as lock:
+                return lock.is_locked
 
-        assert order in (
-            ["a-start", "a-end", "b-start", "b-end"],
-            ["b-start", "b-end", "a-start", "a-end"],
-        )
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            with _wi_sync.repo_lock(target):
+                other = pool.submit(acquire)
+                assert contended.wait(5)
+                assert not other.done()
+            assert other.result()
 
 
 class TestAssertRepoLockHeld:

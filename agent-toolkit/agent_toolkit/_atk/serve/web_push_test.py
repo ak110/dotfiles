@@ -190,10 +190,8 @@ async def test_routes_save_and_remove_subscription_without_disclosing_it(tmp_pat
         }
         invalid = await client.post("/api/web-push", json={"endpoint": ENDPOINT})
         assert invalid.status_code == 400
-        assert (await invalid.get_json())["next_action"] == "WI画面を開き直して購読状態を確認する"
         cross_site = await client.delete("/api/web-push", json=data, headers={"Sec-Fetch-Site": "cross-site"})
         assert cross_site.status_code == 403
-        assert (await cross_site.get_json())["next_action"] == "atk serveのWI画面から操作する"
         added = await client.post("/api/web-push", json=data)
         assert await added.get_json() == {"subscribed": True}
         check = await client.post("/api/web-push", json={"endpoint": ENDPOINT, "check": True})
