@@ -22,6 +22,7 @@ class Sample:
     error: Exception | None = None
     wake: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
     task: asyncio.Task[None] | None = None
+    ready: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
     revision: int = 0
     failures: int = 0
 
@@ -109,12 +110,24 @@ class Observations:
     def get(self, kind: str, host: str = "") -> Sample:
         return self.samples.get((kind, host)) or Sample()
 
+    async def local(self, kind: str) -> dict[str, Any]:
+        sample = self.samples.get((kind, ""))
+        if sample is None or quart.request.headers.get("X-Atk-Preload") != "1":
+            return await self.sources[kind][0]("")
+        while not sample.ready.is_set():
+            await sample.ready.wait()
+        if sample.error is not None:
+            raise sample.error
+        assert sample.value is not None
+        return sample.value
+
     def request(self, kind: str, host: str | None = None, *, invalidate: bool = False) -> None:
         for (source, name), sample in self.samples.items():
             if source == kind and (host is None or host == name):
                 if invalidate:
                     sample.revision += 1
                     sample.value = None
+                    sample.ready.clear()
                 sample.wake.set()
 
     async def reset_supervisor(self) -> None:
@@ -152,6 +165,7 @@ class Observations:
             sample.value = value
             sample.error = None
             sample.failures = 0
+        sample.ready.set()
         if kind in {"local-usage", "antigravity"} or sample.failures == 3 or previous != (sample.value, str(sample.error)):
             await self.publish(kind, host)
 

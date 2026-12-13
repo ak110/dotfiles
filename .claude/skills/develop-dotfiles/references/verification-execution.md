@@ -51,6 +51,11 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    ソースの初回編集では除外設定に当たらない代表ファイル1件で検査が対象へ到達したかと診断の有無を別々に確かめ、違反を直してから同じ書き方を他のファイルへ展開する（対象の限定に失敗しても全体へ広げず、未実行と診断なしを区別する）。
 4. commitする内容を確定してから、変更範囲の型・lintとpytestを実行し、失敗を直したら同じ形で実行し直す。
    `develop`・`master`・`main`以外のブランチ（レーンと内部群の作業ブランチ）では`--no-always-targets`を付け、変更ファイルと、変更が壊しうると分かっている試験を実行する。
+   Pythonのファイルを変えたレーンは、加えて`uv run --frozen python scripts/lane_pytest_impact.py`を実行する。
+   developのCIが残した実行時の依存の記録を分割をまとめて使い、CIの作業ブランチのpushと同じ選定コード（`scripts/ci_pytest_select.py`）で試験を選んで実行する。
+   試験補助を経て変更したモジュールを使う試験も選ばれる。
+   名前やimportで選んだ試験はこの選定の代わりにしない。
+   終了3（記録が無い・形式が違う・範囲を限定できない変更）では範囲を狭めず、`scripts/ci_candidate.py <統合先の完全OID>`で候補のCI全体を通すか`make test`を実行する。
    候補のCI全体を待つかは`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」の手順2で判定し、条件外でも`--required-only`なしで実行してよい。
    miseツールを使う検証は`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で不足だけを導入してから起動する。
 5. 失敗の確かめ直しには次の形を使う。

@@ -50,7 +50,12 @@ _SCENARIOS: dict[str, tuple[str, ...]] = {
     ),
 }
 _SCENARIOS["new-style-switch-shutdown"] = _SCENARIOS["switch-shutdown"]
-_MUTANT = interleaving_mutants.selected("AGENT_TOOLKIT_FORWARD_RECONNECT_INTERLEAVINGS_MUTANT", ("no-recovery-launch",))
+# pyfltr: allow-comment 公開先の終了の前後に、readyの読み取りが一時的に拒否される（Windowsの共有違反など）。
+_SCENARIOS["denied-shutdown"] = ("ready.deny", "A.close", "A.exit", "ready.allow")
+_SCENARIOS["shutdown-denied"] = ("A.close", "A.exit", "ready.deny", "ready.allow")
+_MUTANT = interleaving_mutants.selected(
+    "AGENT_TOOLKIT_FORWARD_RECONNECT_INTERLEAVINGS_MUTANT", ("no-recovery-launch", "denied-as-absent")
+)
 """既知の誤りの版。内容は`.claude/skills/forward-reconnect-interleavings/SKILL.md`「検査が働く証拠」にある。
 
 pyfltr: allow-comment
@@ -72,6 +77,18 @@ def _no_recovery_launch(real: Callable[..., Any]) -> Callable[..., Any]:
         return real(*args, **kwargs)
 
     return ensure_service
+
+
+def _denied_as_absent(real: Callable[..., Any]) -> Callable[..., Any]:
+    """読めないreadyを記録の不在とみなす版。  pyfltr: allow-comment"""
+
+    def read_ready(registry: GenerationRegistry, generation: str) -> dict[str, Any] | None:
+        try:
+            return real(registry, generation)
+        except PermissionError:
+            return None
+
+    return read_ready
 
 
 class _Deadlock(BaseException):
@@ -100,6 +117,9 @@ class _World:
     reachable_at_launch: list[str] = dataclasses.field(default_factory=list)
     attached: list[str] = dataclasses.field(default_factory=list)
     holder: bool = False
+    denied: bool = False
+    denied_retry: bool = False
+    launched_while_denied: list[str] = dataclasses.field(default_factory=list)
     started: bool = False
     original: str = ""
     next_pid: int = 100
@@ -163,6 +183,10 @@ class _World:
             self.holder = True
         elif event == "holder.release":
             self.holder = False
+        elif event == "ready.deny":
+            self.denied = True
+        elif event == "ready.allow":
+            self.denied = False
         else:
             raise AssertionError(event)
 
@@ -198,6 +222,8 @@ def _explore_one(scenario: str, prefix: list[int], tmp_path: pathlib.Path) -> _O
         current = world.registry.current()
         if current is not None and current.get("ready") and world.reachable(current["process"]):
             world.reachable_at_launch.append(current["generation"])
+        if world.denied:
+            world.launched_while_denied.append(generation)
         world.launches.append((generation, world.registry.generations()[generation]["epoch"]))
         identity = world.spawn(generation)
         return SimpleNamespace(pid=int(identity.split(":", 1)[0]), poll=lambda: None, wait=lambda timeout=None: 0)
@@ -211,7 +237,19 @@ def _explore_one(scenario: str, prefix: list[int], tmp_path: pathlib.Path) -> _O
         last_probe = identity
         return (process := world.processes.get(identity)) is not None and process.alive
 
+    read_ready = GenerationRegistry.read_ready
+
+    def denied_read(registry: GenerationRegistry, generation: str) -> dict[str, Any] | None:
+        if world.denied:
+            world.denied_retry = True
+            raise PermissionError(13, "読み取りの拒否", str(directory / f"{generation}.json"))
+        return read_ready(registry, generation)
+
     def wait_for_exit(_seconds: float) -> None:
+        if world.denied_retry:
+            world.denied_retry = False
+            world.gate("forwarder.ready-retry", lambda: not world.denied)
+            return
         identity = last_probe
 
         def exited_or_replaced() -> bool:
@@ -266,6 +304,9 @@ def _explore_one(scenario: str, prefix: list[int], tmp_path: pathlib.Path) -> _O
             service_transport, "receive", lambda peer: {"result": {"generation": world.processes[peer.process].generation}}
         )
         patch.setattr(service_forward, "report", lambda *_args, **_kwargs: None)
+        patch.setattr(GenerationRegistry, "read_ready", denied_read)
+        if _MUTANT == "denied-as-absent":
+            interleaving_mutants.replace(patch, GenerationRegistry, "read_ready", _MUTANT, _denied_as_absent)
         if _MUTANT == "no-recovery-launch":
             interleaving_mutants.replace(patch, service_forward, "ensure_service", _MUTANT, _no_recovery_launch)
         deadlock = None
@@ -290,6 +331,8 @@ def _violations(scenario: str, outcome: _Outcome) -> list[str]:
     current = world.registry.current()
     if world.reachable_at_launch:
         found.append(f"性質1: 接続できる受付先 {world.reachable_at_launch} がある間に起動した")
+    if world.launched_while_denied:
+        found.append(f"性質8: 読めない記録を不在とみなして起動した {world.launched_while_denied}")
     if scenario in {"switch", "late-publish"}:
         if world.launches:
             found.append(f"性質1: 起動した {world.launches}")

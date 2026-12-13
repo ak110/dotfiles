@@ -8,7 +8,7 @@ import pathlib
 import re
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Container, Sequence
 from typing import Any
 
 import pydantic
@@ -216,12 +216,114 @@ def _ci_fixes(
     return prior
 
 
-def _matches_observation(text: str, commit: str) -> bool:
+def _observed_commit(text: str) -> str | None:
+    """最新の観測再開記録が反映後の観測だけを残すとき、その実装commitを返す。  pyfltr: allow-comment"""
     lines = observation_record.latest_lines(text) or []
     mode = next((line.rstrip() for line in lines if line.strip()), "")
     prefix = "- 実装commit: "
     oids = [line.removeprefix(prefix).strip() for line in lines if line.startswith(prefix)]
-    return mode == OBSERVATION_ONLY_RESUME_LINE and oids == [commit]
+    return oids[0] if mode == OBSERVATION_ONLY_RESUME_LINE and len(oids) == 1 else None
+
+
+def _matches_observation(text: str, commit: str) -> bool:
+    return _observed_commit(text) == commit
+
+
+def deferred_commit(
+    row: dict[str, Any], assigned: Container[str], entry: tuple[str, str | None, str, str], repository: str | None
+) -> str | None:
+    """延期WI（`processing`のまま公開する延期adoptのAWI）なら、最新の観測再開記録の実装commitを返す。
+
+    延期WIは、割当内でmanifestの行が`commands: []`、同じリポジトリの`processing`のAWIで、
+    最新の観測再開記録が反映後の観測だけを残すWIとする。`entry`は対象repo・種別・状態・本文。
+    公開前検査（当回の統合報告の延期分との照合）と統合前のtrailer照合が同じ定義を使う。  pyfltr: allow-comment
+    """
+    repo, kind, state, text = entry
+    if row["name"] not in assigned or row["commands"] or repo != repository or kind != "awi" or state != WI_STATE_PROCESSING:
+        return None
+    return _observed_commit(text)
+
+
+def integrating_deferred_wis(
+    manifest: dict[str, Any], assigned: Container[str], tree: pathlib.Path, target_head: str, reviewed: str
+) -> set[str]:
+    """統合前に、実装commitが承認HEADの統合範囲（統合先HEAD..承認HEAD）にある延期WIを返す。
+
+    統合の時点では統合報告が無いため、WIの現在の原本で`deferred_commit`を判定する。
+    原本の無いWIは延期WIと確定できないため含めない。  pyfltr: allow-comment
+    """
+    rows = {row["name"]: row for row in manifest["wis"] if row["name"] in assigned and not row["commands"]}
+    notes = locations.private_notes_root()
+    if not rows or not notes.is_dir():
+        return set()
+    found, _ = entries.read_named_entries(notes, [(name, name) for name in rows], target_repo=None)
+    found = [entry for entry in found if entry[3] == WI_STATE_PROCESSING]
+    if not found:
+        return set()
+    repository = git_remote.resolve_repo_identifier(str(tree))
+    result = set()
+    for path, repo, text, state, kind in found:
+        commit = deferred_commit(rows[path.name], assigned, (repo, kind, state, text), repository)
+        if commit is None or not _OID.fullmatch(commit):
+            continue
+        # 記録の実装commitが作業ツリーのリポジトリに無ければ、統合範囲に無いと判定する。  pyfltr: allow-comment
+        known = git_command.run(["cat-file", "-e", f"{commit}^{{commit}}"], tree, capture_output=True, check=False)
+        if (
+            known.returncode == 0
+            and lane_records.is_ancestor(tree, commit, reviewed)
+            and not lane_records.is_ancestor(tree, commit, target_head)
+        ):
+            result.add(path.name)
+    return result
+
+
+def reported_deferred_problems(record: dict[str, Any], report: lane_report.LaneReport) -> list[str]:
+    """`integrated`の報告の延期WIを公開前検査と同じ`deferred_commit`で照合し、WIごとの不一致を返す。
+
+    公開担当の検査で初めて止まらないよう、報告の受理の時点でWIの現在の原本を照らす。
+    所有登録に統合入力のmanifestが無い（手動統合を`--force`で整合させた）場合は、
+    割当内の`commands: []`の行とみなす。  pyfltr: allow-comment
+    """
+    if report.phase != "integrated" or report.outcome is None or not report.outcome.deferred:
+        return []
+    integration = record.get("integration")
+    state = integration.get("input") if isinstance(integration, dict) else None
+    manifest = state.get("manifest") if isinstance(state, dict) else None
+    assigned = set(record.get("wis") or [])
+    if isinstance(manifest, dict):
+        rows = {row["name"]: row for row in manifest["wis"]}
+    else:
+        rows = {item.awi: {"name": item.awi, "commands": []} for item in report.outcome.deferred}
+        assigned |= set(rows)
+    names = [item.awi for item in report.outcome.deferred]
+    notes = locations.private_notes_root()
+    found = []
+    if notes.is_dir():
+        found = entries.read_named_entries(notes, [(name, name) for name in names], target_repo=None)[0]
+    texts = {path.name: (repo, kind, state, text) for path, repo, text, state, kind in found}
+    repository = git_remote.resolve_repo_identifier(record["repo"])
+    result = []
+    for item in report.outcome.deferred:
+        entry = texts.get(item.awi)
+        if entry is None:
+            result.append(f"{item.awi}: WIの原本をprivate-notesで見つけられない")
+            continue
+        row = rows.get(item.awi)
+        if row is None or item.awi not in assigned or row["commands"]:
+            result.append(f"{item.awi}: レーンの割当で統合入力のmanifestの行が`commands: []`ではない")
+            continue
+        if deferred_commit(row, assigned, entry, repository) == item.commit:
+            continue
+        repo, kind, state, text = entry
+        lines = observation_record.latest_lines(text) or []
+        mode = next((line.strip() for line in lines if line.strip()), "なし")
+        oids = [line.removeprefix("- 実装commit: ").strip() for line in lines if line.startswith("- 実装commit: ")]
+        result.append(
+            f"{item.awi}: 対象repo {repo}（期待 {repository}）、種別 {kind}、状態 {state}、"
+            f"最新の観測再開記録の再開区分「{mode}」（期待「{OBSERVATION_ONLY_RESUME_LINE}」）、"
+            f"実装commit {', '.join(oids) or 'なし'}（期待 {item.commit}の1件）"
+        )
+    return result
 
 
 def _published_parts(
@@ -463,7 +565,7 @@ def _deferred_wis(
         ):
             raise ValueError(f"延期WIが実送信範囲内の当回の統合に帰属しない: {wi}")
         _, repo, kind, state, text = _read_wi(notes, revision, wi)
-        if repo != repository or kind != "awi" or state != WI_STATE_PROCESSING or not _matches_observation(text, item.commit):
+        if deferred_commit(rows[wi], assigned, (repo, kind, state, text), repository) != item.commit:
             raise ValueError(f"延期WIの状態・対象・最新の観測再開記録が当回の統合報告と一致しない: {wi}")
         result.append(wi)
     return result
@@ -477,6 +579,7 @@ def _correction_wis(
     sent: set[str],
     trailers: dict[str, set[str]],
     base: str,
+    foreign: set[str],
 ) -> list[str]:
     fixes = []
     for wi, row in rows.items():
@@ -487,7 +590,7 @@ def _correction_wis(
         fixes.append(wi)
     if fixes:
         attributed = {oid for wi in (*group, *fixes) for oid in trailers.get(wi, set())}
-        if unknown := sent - attributed:
+        if unknown := sent - attributed - foreign:
             state = record["integration"]
             span = f"{base}..{state['integrated_head']}"
             merges = lane_records.git(work, "rev-list", "--merges", span)
@@ -530,9 +633,11 @@ def require_previous_publication(record: dict[str, Any], *, remaining_wis: Seque
     saved = state["input"]
     if remaining_wis is not None and all(row["name"] in remaining_wis for row in saved["manifest"]["wis"]):
         return
-    work = pathlib.Path(saved["target"])
-    branch = saved["branch"]
-    head = state["integrated_head"]
+    require_published(record["lane"], pathlib.Path(saved["target"]), saved["branch"], state["integrated_head"])
+
+
+def require_published(lane: str, work: pathlib.Path, branch: str, head: str) -> None:
+    """統合先branchの取得済み追跡refが、レーンの前回の統合結果を含むことを確かめる。  pyfltr: allow-comment"""
     try:
         repository = git_remote.resolve_repo_identifier(str(work))
         if not repository:
@@ -543,8 +648,12 @@ def require_previous_publication(record: dict[str, Any], *, remaining_wis: Seque
             raise ValueError(f"{tracking}が前回の統合結果を含まない")
     except ValueError as error:
         raise ActionableError(
-            f"{record['lane']}の前回の統合先 {work} {branch} {head} の送信を確認できない: {error}",
-            next_action="前回分を先に送信して追跡refを更新するか、集約するレーンの組み合わせを変える",
+            f"{lane}の前回の統合先 {work} {branch} {head} の送信を確認できない: {error}",
+            next_action=(
+                "前回分を先に送信して追跡refを更新するか、集約するレーンの組み合わせを変える。"
+                "未送信の前回分を補うcommit（WI: trailerの補正など）は、統合先が前回の統合結果から進んでいなければ、"
+                "その子孫を--reviewed-headに渡したatk lane integrateで追加統合できる"
+            ),
         ) from error
 
 
@@ -591,21 +700,25 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
     trailers = _wi_commits(work, args.base, args.candidate)
     finalized = {path: _finalized(work, path, record, args.branch, args.candidate) for path, record in records.items()}
     intervals = {}
+    contributions = {}
     for path, (_, commits) in finalized.items():
+        state = records[path]["integration"]
         if commits:
-            state = records[path]["integration"]
             intervals[state["verified_base"], state["integrated_head"]] = commits
+        contributions[path] = commits & outgoing
+        if state["input"]["no_merge"]:
+            # pyfltr: allow-comment 参加レーンの承認先端は修正の帰属だけを示す。集約全体の証明には加えない。
+            span = f"{args.base}..{state['input']['reviewed_head']}"
+            contributions[path] = set(lane_records.git(work, "rev-list", span).splitlines())
     for path, record in records.items():
         processed, commits = finalized[path]
         state = record["integration"]
         rows = {row["name"]: row for row in state["input"]["manifest"]["wis"]}
         group = list(processed)
         sent = commits & outgoing
-        contribution = sent
-        if state["input"]["no_merge"]:
-            # pyfltr: allow-comment 参加レーンの承認先端は修正の帰属だけを示す。集約全体の証明には加えない。
-            span = f"{args.base}..{state['input']['reviewed_head']}"
-            contribution = set(lane_records.git(work, "rev-list", span).splitlines())
+        contribution = contributions[path]
+        # pyfltr: allow-comment 自分の寄与を包む代表の範囲は除き、集約した他レーンの寄与を修正の出所の候補から外す。
+        foreign = set().union(*(other for key, other in contributions.items() if key != path and not contribution <= other))
         proof = proofs.get(record["lane"])
         if proof is not None:
             if not sent or processed or state["integrated_head"] != proof.head:
@@ -640,10 +753,10 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
                 path, state["integrated_head"], rows, set(record["wis"]), evidence, sent, trailers, notes, revision, repository
             )
             group.extend(wi for wi in deferred if wi not in processed)
-            fixes = _correction_wis(work, record, rows, group, contribution, trailers, args.base)
+            fixes = _correction_wis(work, record, rows, group, contribution, trailers, args.base, foreign)
             corrections.update(fixes)
             group.extend(fixes)
-        if not group:
+        if not group and (not contribution or any(oids & contribution for oids in trailers.values())):
             raise ValueError(f"当回の公開対象を所有登録・延期報告・修正履歴から確定できない: {path}")
         publication.extend(group)
         covered.update(commits)

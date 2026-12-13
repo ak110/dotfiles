@@ -34,10 +34,11 @@
 }
 #settings-content details.settings-row > summary::before {
   flex: none;
-  content: "▸";
-  color: var(--color-secondary-text);
+  content: "";
+  border-block: var(--event-disclosure-half-height) solid transparent;
+  border-left: var(--event-disclosure-width) solid var(--color-secondary-text);
 }
-#settings-content details.settings-row[open] > summary::before { content: "▾"; }
+#settings-content details.settings-row[open] > summary::before { transform: rotate(90deg); }
 #settings-content details.settings-row > summary::-webkit-details-marker { display: none; }
 #settings-content details.settings-row > summary:hover,
 #settings-content details.settings-row[open] > summary { background: var(--color-normal-hover); }

@@ -79,6 +79,8 @@ description: 「PRをマージして」などの明示的な依頼を受けた�
       CLIは排他の中で公開済みの上流へfast-forwardしてから取り込むため、遅れは解消し、未公開の変更の上には取り込まない。
       同じ担当が、返った `merged_head` を公開の記録へ直ちに保存して候補に固定し、`agent-toolkit:publish-changes` の認可・差分・検証の条件をこのOIDで満たしてから公開する。
       検証中にローカルの `develop` が進んでも候補を差し替えない。
+      `develop` のCIは同じconcurrency groupで先行のrunを取り消すため（`agent-toolkit:publish-changes/SKILL.md`「CIの待機」の末尾）、pushの前に `--upstream-head` のOIDの `develop` push CIを `atk run-script wait-ci` の `--wait-sha` で完了まで待つ。
+      そのCIが失敗で終わったら取り込みをpushせず、失敗したrunを添えて下の停止と同じ形で依頼者へ返す。
       直前に上流を再取得し、記録したOIDから進んでいなければ `git push --dry-run --porcelain origin <merged_head>:refs/heads/develop` で宛先を確認し、同じrefspecで送る（強制更新禁止）。
       取り込み済みで候補と上流が同じ場合はpushせず、そのOIDのCIを照会する。
       成功したpushは同じ公開先・`develop` push・完全OIDのCIで起動を確かめ、runと検収結果を `master` の結果と分けて返す。

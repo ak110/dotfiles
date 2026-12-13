@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import dataclasses
 import math
 import time
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Literal
 
-from agent_toolkit._common import usage_forecast, usage_observation, usage_settings
+from agent_toolkit._common import display_time, usage_forecast, usage_observation, usage_settings
 
 # 週次枠の保護で止めたときの除外理由の書き出し。使用量の記録が利用枠による除外を見分けるのに使う。 pyfltr: allow-comment
 REASON_PREFIX = "Claude週次枠の保護により新規Claudeサブスク委譲を抑制した"
@@ -61,24 +62,96 @@ def effective_threshold(threshold: float, window: Mapping[str, Any] | None, *, n
     return round(100.0 - (100.0 - threshold) * scale, 1)
 
 
+@dataclasses.dataclass(frozen=True)
+class GuardDecision:
+    blocked: bool
+    reason: Literal["reached", "threshold", "pace"] | None
+    threshold: float
+    used_percent: float | None
+    exhausted_at: float | None
+    decay_end_at: float | None
+
+
+def decay_end_at(window: Mapping[str, Any] | None) -> float | None:
+    if window is None:
+        return None
+    reset = _number(window.get("resets_at"))
+    if reset is None:
+        return None
+    duration = _number(window.get("duration_seconds"))
+    if duration is None or duration <= 0:
+        duration = WEEK_SECONDS
+    return reset - (1.0 - DECAY_END_FRACTION) * duration
+
+
+def evaluate(
+    prediction: usage_forecast.ForecastResult, *, threshold: float, window: Mapping[str, Any] | None, now: float | None = None
+) -> GuardDecision:
+    used = _number(window.get("used_percent")) if window is not None else None
+    reset = _number(window.get("resets_at")) if window is not None else None
+    duration = _number(window.get("duration_seconds")) if window is not None else None
+    if duration is None or duration <= 0:
+        duration = WEEK_SECONDS
+    end_at = decay_end_at(window)
+    exhausted_at = prediction.at if prediction.kind == "exhausted" else None
+    if prediction.kind == "reached":
+        return GuardDecision(True, "reached", threshold, used, exhausted_at, end_at)
+    if window is None or reset is None or prediction.kind == "expired":
+        return GuardDecision(False, None, threshold, used, exhausted_at, end_at)
+    current = time.time() if now is None else now
+    elapsed = 1.0 - (reset - current) / duration
+    if elapsed >= DECAY_END_FRACTION:
+        return GuardDecision(False, None, threshold, used, exhausted_at, end_at)
+    if used is not None and used >= threshold:
+        return GuardDecision(True, "threshold", threshold, used, exhausted_at, end_at)
+    if exhausted_at is not None and end_at is not None and exhausted_at < end_at:
+        return GuardDecision(True, "pace", threshold, used, exhausted_at, end_at)
+    return GuardDecision(False, None, threshold, used, exhausted_at, end_at)
+
+
 def exceeds_threshold(
     prediction: usage_forecast.ForecastResult, *, threshold: float, window: Mapping[str, Any] | None, now: float | None = None
 ) -> bool:
-    if prediction.kind == "reached":
-        return True
-    if window is None or prediction.kind not in {"exhausted", "sufficient"}:
-        return False
-    reset = _number(window.get("resets_at"))
-    used = _number(window.get("used_percent"))
-    duration = _number(window.get("duration_seconds")) or WEEK_SECONDS
-    if reset is None or used is None:
-        return False
-    elapsed = 1 - (reset - (time.time() if now is None else now)) / duration
-    if elapsed >= DECAY_END_FRACTION:
-        return False
-    # 前半は従来のペースを保ち、後半は週の90%で使い切れるように許容する消費割合を直線で増やす。 pyfltr: allow-comment
-    allowed = elapsed if elapsed <= 0.5 else 0.5 + 0.5 * (elapsed - 0.5) / (DECAY_END_FRACTION - 0.5)
-    return used > threshold * allowed
+    return evaluate(prediction, threshold=threshold, window=window, now=now).blocked
+
+
+def format_forecast(prediction: usage_forecast.ForecastResult, decision: GuardDecision, *, enabled: bool = True) -> str:
+    base = usage_forecast.format_forecast_ja(prediction)
+    if not enabled:
+        return base
+    if decision.reason == "pace" and decision.exhausted_at is not None and decision.decay_end_at is not None:
+        at_text = display_time.format_display_time(decision.exhausted_at, weekday=True)
+        end_text = display_time.format_display_time(decision.decay_end_at, weekday=True)
+        return f"上限に達する見込み（{at_text}、余裕幅が0になる時刻={end_text}より前）"
+    if decision.reason == "threshold" and decision.used_percent is not None:
+        return f"{base}（使用率={decision.used_percent:g}%、閾値={decision.threshold:g}%以上）"
+    if (
+        not decision.blocked
+        and prediction.kind == "exhausted"
+        and decision.exhausted_at is not None
+        and decision.decay_end_at is not None
+    ):
+        at_text = display_time.format_display_time(decision.exhausted_at, weekday=True)
+        end_text = display_time.format_display_time(decision.decay_end_at, weekday=True)
+        return f"上限に達する見込み（{at_text}、余裕幅が0になる時刻={end_text}以降のため停止していない）"
+    return base
+
+
+def format_block_reason(window: Mapping[str, Any], prediction: usage_forecast.ForecastResult, decision: GuardDecision) -> str:
+    used = decision.used_percent
+    used_text = f"{used:g}%" if used is not None else "不明"
+    reset_text = display_time.format_display_time(window.get("resets_at"), weekday=True)
+    if decision.reason == "pace" and decision.exhausted_at is not None and decision.decay_end_at is not None:
+        at_text = display_time.format_display_time(decision.exhausted_at, weekday=True)
+        end_text = display_time.format_display_time(decision.decay_end_at, weekday=True)
+        return REASON_PREFIX + (
+            f"（到達見込み={at_text}、余裕幅が0になる時刻={end_text}、使用率={used_text}、次回リセット={reset_text}）"
+        )
+    forecast_text = usage_forecast.format_forecast_ja(prediction)
+    return (
+        REASON_PREFIX
+        + f"（使用率={used_text}、閾値={decision.threshold:g}%、見込み={forecast_text}、次回リセット={reset_text}）"
+    )
 
 
 def released_at(window: Mapping[str, Any], *, threshold: float, now: float) -> float | None:
@@ -142,6 +215,7 @@ def status(*, enabled: bool, threshold: float, now: float | None = None) -> dict
     window, prediction = observed(now=now)
     configured = threshold
     threshold = effective_threshold(configured, window, now=now)
+    decision = evaluate(prediction, threshold=threshold, window=window, now=now)
     used_percent = _number(window.get("used_percent")) if window is not None else None
     resets_at = _number(window.get("resets_at")) if window is not None else None
     return {
@@ -149,9 +223,9 @@ def status(*, enabled: bool, threshold: float, now: float | None = None) -> dict
         "threshold": threshold,
         "configured_threshold": configured,
         "forecast_kind": prediction.kind,
-        "forecast": usage_forecast.format_forecast_ja(prediction),
+        "forecast": format_forecast(prediction, decision, enabled=enabled),
         "projected_percent": prediction.percent if prediction.kind == "sufficient" else None,
         "used_percent": used_percent,
         "resets_at": resets_at,
-        "blocked": enabled and exceeds_threshold(prediction, threshold=threshold, window=window, now=now),
+        "blocked": enabled and decision.blocked,
     }

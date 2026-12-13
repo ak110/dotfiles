@@ -59,6 +59,25 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
     record_index = AgentRecordIndex()
     titles = TitleCache()
 
+    async def read_local(_host: str, *, terminated: bool = False) -> dict[str, typing.Any]:
+        unavailable = False
+        roots = await asyncio.to_thread(listing or _empty_listing, terminated)
+        try:
+            watch = context.state.record_watch
+            records = await asyncio.to_thread(
+                record_index.locate,
+                context.claude_home,
+                context.codex_home,
+                agent_ids(roots),
+                watch.tracker if watch is not None else None,
+            )
+        except OSError:
+            records = {}
+            unavailable = True
+        return {"roots": roots, "records": records, "unavailable": unavailable}
+
+    observations.register("local-agents", read_local, 10)
+
     @app.get("/agents")
     async def agents_index() -> quart.Response:
         return no_store(
@@ -76,21 +95,13 @@ def register_agent_routes(app: quart.Quart, context: SessionsContext, listing: A
         include_terminated = quart.request.args.get("terminated", "0")
         if include_terminated not in {"0", "1"} or (host is not None and host not in context.remote_hosts):
             raise WebInputError("ホストまたは表示条件が不正です", next_action="設定済みのホストと表示条件を選び直す")
-        unavailable = False
         if host is None:
-            roots = await asyncio.to_thread(listing or _empty_listing, include_terminated == "1")
-            try:
-                watch = context.state.record_watch
-                records = await asyncio.to_thread(
-                    record_index.locate,
-                    context.claude_home,
-                    context.codex_home,
-                    agent_ids(roots),
-                    watch.tracker if watch is not None else None,
-                )
-            except OSError:
-                records = {}
-                unavailable = True
+            payload = (
+                await read_local("", terminated=True) if include_terminated == "1" else await observations.local("local-agents")
+            )
+            roots = copy.deepcopy(payload["roots"])
+            records = payload["records"]
+            unavailable = payload["unavailable"]
         else:
             op = "agents-list-all" if include_terminated == "1" else "agents-list"
             try:

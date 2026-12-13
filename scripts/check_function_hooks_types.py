@@ -210,7 +210,7 @@ def main() -> int:
             "strict": True,
             "noUncheckedIndexedAccess": True,
             "noEmit": True,
-            "skipLibCheck": True,
+            "skipLibCheck": False,
             "jsx": "react",
             "jsxFactory": "h",
             "jsxFragmentFactory": "Fragment",

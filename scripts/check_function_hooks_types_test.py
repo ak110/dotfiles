@@ -128,6 +128,8 @@ def test_checks_all_modules_and_propagates_status(
         config = json.loads(setting.read_text(encoding="utf-8"))
         assert set(config["files"]) == {str(definition), *(str(path) for path in hooks.iterdir())}
         assert config["compilerOptions"]["allowImportingTsExtensions"]
+        assert config["compilerOptions"]["strict"] is True
+        assert config["compilerOptions"]["skipLibCheck"] is False
         return subprocess.CompletedProcess(command, status, "", "")
 
     monkeypatch.setattr(check_function_hooks_types, "_claude_version", lambda: None)

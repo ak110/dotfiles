@@ -200,10 +200,19 @@ async def test_switching_reuses_a_delayed_background_request(screen_harness: _Sc
     started, release = asyncio.Event(), asyncio.Event()
     path = "/api/settings"
 
+    preloads: list[bool] = []
+    latest_read = asyncio.Event()
+
     async def hold_settings(route: playwright.async_api.Route) -> None:
+        preloads.append(route.request.headers.get("x-atk-preload") == "1")
         await _hold_route(route, started=started, release=release)
 
+    def finished(request: playwright.async_api.Request) -> None:
+        if urllib.parse.urlsplit(request.url).path == path and request.headers.get("x-atk-preload") != "1":
+            latest_read.set()
+
     await page.route(lambda url: urllib.parse.urlsplit(url).path == path, hold_settings)
+    page.on("requestfinished", finished)
     try:
         await page.goto(screen_harness.base_url + "/")
         await asyncio.wait_for(started.wait(), timeout=5)
@@ -212,11 +221,15 @@ async def test_switching_reuses_a_delayed_background_request(screen_harness: _Sc
         await expect(page.locator("#screen-settings")).to_be_visible()
         await navbar.get_by_role("link", name="ワークアイテム").click()
         await navbar.get_by_role("link", name="設定").click()
-        assert _request_count(screen_harness, path) == 1
+        assert preloads == [True]
     finally:
         release.set()
     await expect(page.locator("#settings-content [data-setting]").first).to_be_visible()
-    assert _request_count(screen_harness, path) == 1
+    # 先読みの表示の後に最新の値を1回だけ読み直し、切替の分は重ねない。  pyfltr: allow-comment
+    await asyncio.wait_for(latest_read.wait(), timeout=5)
+    page.remove_listener("requestfinished", finished)
+    assert preloads == [True, False]
+    assert _request_count(screen_harness, path) == 2
 
 
 @pytest.mark.asyncio(loop_scope="session")
