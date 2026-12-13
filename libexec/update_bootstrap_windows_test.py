@@ -273,6 +273,7 @@ def test_install_stage_does_not_retry_if_stop_and_dispose_fail(tmp_path: pathlib
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.windows
 @pytest.mark.parametrize("mode", ["timeout", "orphan", "unlinked"])
 def test_stage_native_job_reaps_tree(
     tmp_path: pathlib.Path, native_program: pathlib.Path, mode: str, monkeypatch: pytest.MonkeyPatch
@@ -309,6 +310,7 @@ def test_stage_native_job_reaps_tree(
         assert all(not psutil.pid_exists(int(marker.name)) for marker in pids.iterdir())
 
 
+@pytest.mark.windows
 @pytest.mark.parametrize("missing_python", [False, True])
 def test_bootstrap_entry_prepares_python(
     tmp_path: pathlib.Path, native_program: pathlib.Path, monkeypatch: pytest.MonkeyPatch, missing_python: bool
