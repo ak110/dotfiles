@@ -1,6 +1,6 @@
 # 実ブラウザーの試験とコマンド
 
-画面を設計・検証する担当は、利用者が判断できる表示と保存結果を、普段の環境に影響を与えずに確かめる。
+画面を設計・検証する担当は、ユーザーが判断できる表示と保存結果を、普段の環境に影響を与えずに確かめる。
 
 ## atk serveの画面と実ブラウザー
 
@@ -71,8 +71,10 @@ CIの画面試験（`browser-e2e`）の失敗をCIと同じコンテナーで再
 複製の後に`apt-get update`、`apt-get install -y --no-install-recommends make`、`uv sync --all-groups --all-extras`、`make setup-browser`を実行する。
 個別の試験を確かめるときは、`uv run pytest -m browser <試験ファイル> -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin`で実行する。
 `addopts`を空にしないと既定の並列実行が残り、コンテナー内では起動準備が時間切れで失敗することがある。
-CIの制限は2段あり、試験ごとの上限（`PYTEST_TIMEOUT=90`秒）と、jobごとの上限（`browser-e2e-shards`の`timeout-minutes: 16`）である。
+CIでは個々の試験を90秒（`PYTEST_TIMEOUT=90`）、依存の導入から結果の保存までを16分、準備を含むジョブ全体を22分（`browser-e2e-shards`の`timeout-minutes: 22`）で打ち切る。
+ジョブの上限は、コンテナーの初期化などに365秒、依存の導入から終了までに両分割の各工程の最長時間（608秒＋終了処理5秒）の1.5倍を見込み、分単位に切り上げた。
+試験の失敗箇所と例外は、全件の終了を待たずに `PYTEST_REPORT_FAILURES_IMMEDIATELY=1` でログへ出す。
 試験単位の時間切れや分割に関わる失敗は、`ci-browser-e2e/action.yml`の「ブラウザーE2E」と同じ条件で再現する。
-`--env PYTEST_TIMEOUT=90`を加え、対象を`agent-toolkit/agent_toolkit/_atk/serve`全体にして、失敗したjobの`--test-shard=<番号>/2`を付ける。
-個々の試験は90秒未満でもjob全体が16分を超えて取り消された場合は、この再現では同じ条件にならない。
+`--env PYTEST_TIMEOUT=90 --env PYTEST_REPORT_FAILURES_IMMEDIATELY=1`を加え、対象を`agent-toolkit/agent_toolkit/_atk/serve`全体にして、失敗したjobの`--test-shard=<番号>/2`を付ける。
+個々の試験は90秒未満でもjob全体が上限を超えて取り消された場合は、この再現では同じ条件にならない。
 CIのjobのログで、準備の各段と試験の所要、最後に動いていた試験を確かめ、手元では同じ分割の合計所要を測って比べる。

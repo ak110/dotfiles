@@ -309,6 +309,15 @@ def test_root_pytest_impact_cache_is_isolated_by_shard(workflow_data: dict[str, 
     assert save["key"] == prefix + "${{ github.sha }}"
 
 
+def test_browser_e2e_allows_slow_setup_and_cleanup(workflow_data: dict[str, object]) -> None:
+    job = workflow_mapping(workflow_jobs(workflow_data)["browser-e2e-shards"])
+    # 49054378480の準備・依存導入・72%時点からの推計に、成果物の保存と終了処理を加える。 pyfltr: allow-comment
+    run = next(step for step in workflow_steps(job) if step.get("uses") == "./.github/actions/ci-browser-e2e")
+    run_seconds = int(str(run["timeout-minutes"])) * 60
+    assert 120 + 475 / 0.72 + 7 <= run_seconds <= 16 * 60
+    assert int(str(job["timeout-minutes"])) * 60 >= 365 + 120 + 475 / 0.72 + 7
+
+
 def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workflow_data: dict[str, object]) -> None:
     job = workflow_mapping(workflow_jobs(workflow_data)["browser-e2e-shards"])
     assert job["strategy"] == {"fail-fast": "false", "matrix": {"shard": ["1/2", "2/2"]}}
@@ -320,7 +329,7 @@ def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workf
     pytest_index = names.index("ブラウザーE2E")
     pytest_step, failure, upload = steps[pytest_index : pytest_index + 3]
     assert pytest_step["id"] == "pytest"
-    assert pytest_step["env"] == {"TEST_SHARD": "${{ inputs.shard }}"}
+    assert pytest_step["env"] == {"TEST_SHARD": "${{ inputs.shard }}", "PYTEST_REPORT_FAILURES_IMMEDIATELY": "1"}
     assert "continue-on-error" not in pytest_step
     command = str(pytest_step["run"])
     assert 'shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"' in command
