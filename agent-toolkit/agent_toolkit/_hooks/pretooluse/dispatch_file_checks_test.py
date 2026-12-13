@@ -297,10 +297,11 @@ class TestUserFacingTextChecks:
         assert ("質問2" in reason) is (count == 2)
         assert "送り直す" in reason
         assert "回答前に進めない" in reason
-        assert "調査などで決まる問いだけ" in reason
+        assert "認可を要する操作" in reason and "edit" in reason
+        assert "費用" in reason and "取り下げる" in reason
 
     def test_mixed_confirmation_subjects_only_identify_question_to_fix(self) -> None:
-        payload = _user_facing_payload("question", "確認区分: 認可: 本番環境の更新")
+        payload = _user_facing_payload("question", "確認区分: 認可: 外部サービスの設定変更")
         questions = payload["tool_input"]["questions"]
         assert _run(payload).returncode == 0
         questions.append({**questions[0], "question": "確認区分: 選好:"})

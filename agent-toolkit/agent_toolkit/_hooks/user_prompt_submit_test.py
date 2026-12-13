@@ -508,6 +508,20 @@ class TestExampleScopeNotice:
         assert "引用" not in body and "背景です" not in body
         assert "原文・該当例・追加・除外" in body
 
+    @pytest.mark.parametrize(
+        ("material", "candidate"),
+        [
+            ("\n".join(f"https://example.org/{n}" for n in range(12)), "URL（1〜12行目）"),
+            ("> 例えば変更前の資料\n> 変更後の資料", "貼り付け資料など（1〜2行目）"),
+            ("ログ前半\nログ後半", "貼り付け資料など（1〜2行目）"),
+        ],
+    )
+    def test_example_material(self, tmp_path: pathlib.Path, material: str, candidate: str) -> None:
+        prompt = material + "\n\n例えば最近バグが多すぎない？ 形式検証は使えないの？"
+        [body] = self._example_bodies(_run({"session_id": "materials", "prompt": prompt}, state_dir=tmp_path))
+        assert candidate in body and material not in body
+        assert "対象の候補" in body and "資料についての問いの一例" in body
+
     @pytest.mark.parametrize("host_fields", [{}, {"model": "gpt-test", "turn_id": "turn-test"}])
     def test_example_with_investigation_request_receives_notice(self, tmp_path: pathlib.Path, host_fields: dict) -> None:
         result = _run({"session_id": "example-notice", "prompt": self._PROMPT, **host_fields}, state_dir=tmp_path)

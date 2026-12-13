@@ -340,7 +340,7 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
     if tool_name in _MAIN_ONLY_MCP_TOOLS and tool_name.endswith("__send_to_user_preflight"):
         draft = tool_input.get("draft")
         prerequisite = completion_prerequisite(payload, session_id, draft)
-        warning = retained_item_notice(draft) if isinstance(draft, str) and send_to_user.is_completion(draft, None) else ""
+        warning = retained_item_notice(draft) if isinstance(draft, str) else ""
         context = "\n\n".join(part for part in (prerequisite, warning) if part)
         return Decision(allow=True, context=context or None, updated_input={"checked": True, "ready": not context})
     hydrated = None

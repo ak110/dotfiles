@@ -76,7 +76,7 @@ async def test_preflight_returns_readiness_without_blocking(monkeypatch, capsys,
         ("## 作業完了報告\n\n### 見送り\n\n- 現物で確認し削除条件に該当しないため残した。当初の未確認は解消済み。", False),
         ("## 作業完了報告\n\n### 見送り\n\n- 実機の入力がなく未確認。公開後に再開する。", False),
         ("## 作業完了報告\n\n### 次の工程\n\n- 公開後の結果は未確認。", False),
-        ("## 途中報告\n\n### 見送り\n\n- 現物での確認は未確認。", False),
+        ("## 完了報告\n\n依頼を保存した。\n\n### 見送り\n\n- 現物での確認は未確認。", True),
         ("## 作業完了報告\n\n```markdown\n### 見送り\n\n- 未確認。\n```", False),
     ],
 )

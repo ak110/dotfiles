@@ -499,8 +499,17 @@ def utterance_work_contract_record_failed(*, error: str) -> NoticeText:
     )
 
 
-def example_scope(*, sentences: Sequence[str], is_investigation: bool) -> NoticeText:
+def example_scope(
+    *, sentences: Sequence[str], urls: Sequence[int], materials: Sequence[int], is_investigation: bool
+) -> NoticeText:
+    candidates = []
+    for key, lines in (("EXAMPLE_SCOPE_URL", urls), ("EXAMPLE_SCOPE_MATERIAL", materials)):
+        if lines:
+            span = str(lines[0]) if len(lines) == 1 else f"{lines[0]}〜{lines[-1]}"
+            candidates.append(templates.ASSEMBLY[key].format(span=span))
     body = templates.ASSEMBLY["EXAMPLE_SCOPE_BODY"].format(sentences="\n".join(sentences))
+    if candidates:
+        body += templates.ASSEMBLY["EXAMPLE_SCOPE_CANDIDATES"].format(candidates="、".join(candidates))
     if is_investigation:
         body += templates.ASSEMBLY["EXAMPLE_SCOPE_PART"]
     return NoticeText(body)

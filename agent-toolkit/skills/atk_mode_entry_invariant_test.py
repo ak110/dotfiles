@@ -49,9 +49,11 @@ def test_dialogue_choices_exclude_autonomous_work() -> None:
 
 
 def test_argument_hint_lists_every_named_work() -> None:
-    hint = re.search(r'^argument-hint: "\[([a-z|-]+)\]', _ENTRY.read_text(encoding="utf-8"), flags=re.MULTILINE)
+    hint = re.search(r'^argument-hint: "\[([^\]]+)\]', _ENTRY.read_text(encoding="utf-8"), flags=re.MULTILINE)
     assert hint is not None
-    assert set(hint[1].split("|")) == set(skill_modes.ENTRY_WORKS)
+    request, *works = hint[1].split("|")
+    assert request == "依頼"
+    assert sorted(works) == sorted(skill_modes.ENTRY_WORKS)
 
 
 def _invalid_uses(text: str) -> list[tuple[int, str]]:

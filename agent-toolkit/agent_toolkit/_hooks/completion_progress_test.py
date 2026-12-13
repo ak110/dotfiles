@@ -71,6 +71,7 @@ def test_no_confirmed_delivery_obligation(tmp_path, capsys, command, code):
     ("text", "owed"),
     [
         (_REPORT, False),
+        (_REPORT.replace("作業完了報告", "完了報告"), True),
         ("## 作業完了報告\n### 成果\n" + send_to_user.COMPLETION_ENDING, True),
         ("## 作業完了報告\n保存した。\n### 成果\n### 残件\nなし", True),
         ("途中報告", True),
@@ -108,10 +109,17 @@ def test_unverified_work_precedes_report(tmp_path, capsys):
     assert "作業完了報告" in _stop(tmp_path, capsys, "検証した。", codex=True, active=True)["reason"]
 
 
-@pytest.mark.parametrize("case", ["same", "previous", "failed", "draft", "other", "preflight"])
+@pytest.mark.parametrize("case", ["same", "previous", "failed", "draft", "other", "preflight", "alternate", "empty", "plain"])
 def test_only_successful_report_after_result_counts(tmp_path, capsys, case):
     human_input(tmp_path, "first", "WIを登録して")
     _shell(tmp_path, "atk wi add --body-file request.md")
+    report = _REPORT
+    if case in {"alternate", "empty"}:
+        report = "## 完了報告\n\n依頼を保存した。\n\n### 見送り\n\n- 現物での確認は未確認。"
+        if case == "empty":
+            report = report.replace("- 現物での確認は未確認。", "")
+    if case == "plain":
+        report = "依頼を保存した。"
     tool = send_to_user.CLAUDE_TOOL_NAME
     entries = [
         {
@@ -122,7 +130,7 @@ def test_only_successful_report_after_result_counts(tmp_path, capsys, case):
                         type="tool_use",
                         id="send",
                         name=tool + ("_preflight" if case == "preflight" else ""),
-                        input={"kind": "completion", "message": _REPORT},
+                        input={"kind": "completion", "message": report},
                     )
                 ]
             },
@@ -142,7 +150,7 @@ def test_only_successful_report_after_result_counts(tmp_path, capsys, case):
     if case == "other":
         entries.append({"type": "user", "message": {"content": [dict(type="tool_result", tool_use_id="save", content="成功")]}})
     (tmp_path / "transcript.jsonl").write_text("".join(json.dumps(x) + "\n" for x in entries), encoding="utf-8")
-    assert ("decision" in _stop(tmp_path, capsys, "…", codex=False)) is (case != "same")
+    assert ("decision" in _stop(tmp_path, capsys, "…", codex=False)) is (case not in {"same", "alternate", "plain"})
 
 
 @pytest.mark.usefixtures("leaf_git_commands")
