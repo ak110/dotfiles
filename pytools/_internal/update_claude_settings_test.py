@@ -96,11 +96,13 @@ class TestUpdateClaudeSettings:
         manual_skills = (
             "batch",
             "claude-api",
+            "claude-approvals",
             "claude-in-chrome",
             "code-review",
             "dataviz",
             "debug",
             "doctor",
+            "eval-builder",
             "fewer-permission-prompts",
             "init",
             "keybindings-help",
@@ -109,7 +111,9 @@ class TestUpdateClaudeSettings:
             "run-skill-generator",
             "schedule",
             "security-review",
+            "ship-local",
             "simplify",
+            "steward",
             "update-config",
             "verify",
         )

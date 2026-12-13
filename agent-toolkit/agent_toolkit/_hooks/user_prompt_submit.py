@@ -27,6 +27,8 @@ posttooluse.pyは、実ユーザー発話に「例えば」「たとえば」「
 成立した注記を1つの`additionalContext`へまとめる。
 
 発話ごとの初動（「発話の理解」）の案内は、指摘かどうかを受領側に判定させず、コンテキストごとに最初の実ユーザー発話へ届ける。
+ターンの途中に届いた発話（`queued_command`）への同じ注記はPostToolUseが返し（`queued_utterances`）、
+本フックはその読取位置をターンの始まりの記録の長さに合わせる。
 時刻は毎回の案内に含めない。要るときは、受領側が現在時刻を`date`で、過去の送信や操作の時刻を会話の記録の記録時刻で観測する。
 ユーザー発話向けの注記の対象は、自動的なプロンプトを除くすべてのユーザー発話とする。ユーザー自身が入力した発話は、
 スラッシュコマンド（Claude Codeは`/`、Codexは`$`）で始まるものも対象に含める。
@@ -73,12 +75,20 @@ lazy from agent_toolkit._common.session_state import (  # noqa: E402  # pylint: 
     set_process_wi_invoked,
     update_state,
 )
-lazy from agent_toolkit._hooks import notice_render, provisional, session_title, termination_evidence, work_contract
+lazy from agent_toolkit._hooks import (
+    notice_render,
+    provisional,
+    queued_utterances,
+    session_title,
+    termination_evidence,
+    work_contract,
+)
 lazy from agent_toolkit._hooks import progress_self_check as _progress_self_check
 lazy from agent_toolkit._hooks.background_task_outputs import remember_completion_prompt
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 lazy from agent_toolkit._hooks.notice_text import TASK_COMPLETION_RESUMED, UNDERSTAND_UTTERANCE
 lazy from agent_toolkit._hooks.pretooluse import intake_edit
+lazy from agent_toolkit._hooks.queued_utterances import _work_contract_notice
 lazy from agent_toolkit._hooks.response_language_advisor import deferred_language_notice
 
 _SKILL_COMMAND_PATTERN = re.compile(r"\A(?:agent-toolkit:)?([A-Za-z0-9][A-Za-z0-9_-]*)\b")
@@ -127,10 +137,6 @@ def _emit_hook_output(*, additional_context: str | None, title: str | None = Non
     if title is not None:
         hook_specific_output["sessionTitle"] = title
     emit_response({"hookSpecificOutput": hook_specific_output})
-
-
-def _work_contract_notice(body: str, version: str) -> str:
-    return informational(_llm_notice(body, repeat_identity=version))
 
 
 def _utterance_notice() -> str:
@@ -200,6 +206,9 @@ def main(payload_text: str) -> int:
                 removable_cause=False,
             )
         )
+
+    with contextlib.suppress(OSError, ValueError):
+        queued_utterances.start_turn(payload, session_id)
 
     wait_return = not is_codex_payload(payload) and not payload.get("agent_id") and prompt.startswith("<task-notification>")
     self_check_notice = _progress_self_check.claim_notice(payload, wait_return=wait_return)

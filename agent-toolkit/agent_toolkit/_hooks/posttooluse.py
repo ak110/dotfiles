@@ -35,7 +35,11 @@ Codexから届く正規化済みの入力も同じ操作記録を使う。
     (Bash・PowerShell。`completion_guidance`が判定する)
 15. `agent-basics:bugfix`・`agent-toolkit:intake-request`の起動の記録（以後その主体へ起動の案内を出さない）。
     スキルの入口（`SKILL.md`）の現在の全文を返した読取も起動として記録する
-    (Skill / Read / Bash。`skill_launch_advisor`が判定する)
+    (Skill / Read / Bash。`skill_launch_advisor`が判定する)。`agent-basics:fetch-sources`の起動も同じ記録へ残し、
+    PreToolUseのX投稿の取得の警告が主体ごとに参照する
+16. ターンの途中に届いた人の発話（セッション記録の`queued_command`）ごとに、発話の冒頭を含む「発話の理解」の通知と、
+    UserPromptSubmitの通常の発話と同じ内容別の注記・作業契約の案内を1回ずつ返す
+    (全ツール共通。Claude Codeのメインだけ。`queued_utterances`が判定する)
 """
 
 import json
@@ -69,6 +73,7 @@ lazy from agent_toolkit._hooks import (
     completion_guidance,
     permission_denial_notice,
     process_wi_notifications,
+    queued_utterances,
     review_receipt,
     session_title,
     skill_launch_advisor,
@@ -122,8 +127,17 @@ def _example_scope_notice(prompt: str, source: str, *, subject: str) -> str | No
         for m in re.finditer(r"[^。？\r\n]+[。？]?", masked)
         if any(word in m[0] for word in words)
     ]
+    urls = []
+    materials = []
+    for number, line in enumerate(prompt.splitlines(), 1):
+        if re.search(r"https?://", line, re.IGNORECASE):
+            urls.append(number)
+        elif line.strip() and (QUOTED_MATERIAL_RE.search(line) or not any(word in line for word in words)):
+            materials.append(number)
     return _notice_formatter(source)(
-        example_scope(sentences=sentences, is_investigation=bool(_INVESTIGATION_WORDS.search(text))),
+        example_scope(
+            sentences=sentences, urls=urls, materials=materials, is_investigation=bool(_INVESTIGATION_WORDS.search(text))
+        ),
         tag="notice",
         subject=subject,
     )
@@ -551,6 +565,7 @@ def main(payload_text: str) -> int:
     begin_delivery()
     notices: list[str] = []
     self_check_notice: str | None = None
+    utterance_notices: list[str] = []
     try:
         payload = json.loads(payload_text)
     except json.JSONDecodeError, ValueError:
@@ -578,6 +593,7 @@ def main(payload_text: str) -> int:
         ):
             notices.append(_llm_notice(truncated))
         notices.extend(_observe_tool(payload, session_id, tool_name, tool_input, cwd, event_name))
+        utterance_notices = queued_utterances.notices(payload, session_id, content_notices)
         if guidance := completion_guidance.notice_body(payload, session_id, tool_name, tool_input, event_name):
             notices.append(_llm_notice(guidance, tag="notice"))
         if event_name == "PostToolUse" and (upstream := _upstream_notice.observe(payload, session_id)):
@@ -615,6 +631,8 @@ def main(payload_text: str) -> int:
         new_notices(session if isinstance(session, str) else "", resolve_hook_agent_id(payload), "posttooluse", notices)
     )
     notices = list(dict.fromkeys(text for text in notices if text in fresh))
+    # 途中の発話の通知は本文でなく発話の識別子で抑止する。  pyfltr: allow-comment
+    notices.extend(text for text in dict.fromkeys(utterance_notices) if text not in notices)
     # 点検通知は期日ごとに同じ本文を届けるため、周期の管理に任せて重複の除外から外す。  pyfltr: allow-comment
     if self_check_notice is not None:
         notices.append(self_check_notice)

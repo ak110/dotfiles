@@ -78,6 +78,7 @@ class ManagerBase:
         self.stopped_sessions: dict[str, SessionResumeState] = {}
         self._pending_resumes: dict[str, PendingResume] = {}
         self._service_paused: set[str] = set()
+        self._outgoing_moves: set[str] = set()
         self.release_by_owner: Callable[[str], Awaitable[bool]] | None = None
         self._recovery_initialized = False
         self._recovery_targets: set[str] = set()
@@ -161,7 +162,7 @@ class ManagerBase:
         """期限通知が指す同じ終了状態だけを解放し、再開後のturnを解放しない。"""
         if self.sessions.get(session.session_id) is not session:
             return
-        if session.reply_start_pending:
+        if session.reply_start_pending or session.session_id in self._outgoing_moves:
             self._retention_timers[session.session_id] = asyncio.get_running_loop().call_later(
                 1.0, self._expire_retained_session, session
             )
@@ -252,6 +253,8 @@ class ManagerBase:
 
     def _expire_session(self, session_id: str) -> None:
         """期限に到達したsession本体を解放し、再開状態と未回収結果を保持する。"""
+        if session_id in self._outgoing_moves:
+            return
         self._cancel_retention_timer(session_id)
         session = self.sessions.pop(session_id, None)
         if session is not None:

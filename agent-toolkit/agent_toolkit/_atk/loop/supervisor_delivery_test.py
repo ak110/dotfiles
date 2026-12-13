@@ -28,7 +28,7 @@ def _ops(tmp_path: pathlib.Path) -> FakeOps:
     return FakeOps(tmp_path)
 
 
-_HALF_HOURLY = ["dotfiles-update", "alerts", "publication", "queue"]
+_HALF_HOURLY = ["dotfiles-update", "alerts", "publication", "queue", "report"]
 
 
 def test_usage_limit_failure_waits_for_the_reset_instead_of_rotating(
@@ -580,7 +580,7 @@ def test_items_left_by_a_predecessor_reach_the_successor_by_the_deadline(tmp_pat
 
 
 def _periodic_keys(text: str) -> list[str]:
-    return re.findall(r"periodic-done (\S+)で記録する", text)
+    return re.findall(r"(?:periodic-done|judgment) (\S+)で記録する", text)
 
 
 def test_due_periodic_jobs_reach_a_busy_orchestrator_without_any_event(
@@ -599,7 +599,7 @@ def test_due_periodic_jobs_reach_a_busy_orchestrator_without_any_event(
     supervisor.step(NOW + interval, "gen-1")
     assert len(ops.sent) == 1 and ops.sent[0][0] == orchestrator
     assert _periodic_keys(ops.sent[0][1]) == _HALF_HOURLY, "同時に期限を過ぎた仕事は1通にまとめる"
-    lines = [line for line in ops.sent[0][1].splitlines() if "periodic-done " in line]
+    lines = [line for line in ops.sent[0][1].splitlines() if "定期: " in line]
     for key, line in zip(_HALF_HOURLY, lines, strict=True):
         title, action = NOTICES[key]
         assert title and action and f"{title}の期日（前回 記録なし）。{action}。" in line

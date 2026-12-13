@@ -1,0 +1,206 @@
+"""網羅検査へ既知の誤り（変異）を1つずつ適用し、各検査が今もその誤りを検出できるかを確かめる。  pyfltr: allow-comment
+
+変異は各網羅検査のファイルが定義し、専用の環境変数で選ぶ（部品は`agent_toolkit/_testing/interleaving_mutants.py`）。
+本スクリプトは`MUTANTS`の各変異について検査を別プロセスのpytestで実行し、次をすべて満たすときだけ検出とする。
+
+- 検査が変異の適用を出力した（変異が黙って当たらなかった実行を検出と数えない）。
+- 差し替え先が見つからない失敗（`MissingTarget`）が出ていない。
+- pytestが試験の失敗（終了コード1）で終わり、期待する性質の違反（`Mutant.violation`）が出力にある。
+
+検出できなかった変異があれば、検査のファイル名と変異の名前をGitHub Actionsのerrorの注釈で出し、終了1で返る。
+毎日の定期workflow（`.github/workflows/audit.yaml`の`interleaving-mutants`）と手元から実行する。
+変異の内容と期待する失敗は、各検査のスキル（`.claude/skills/*-interleavings/SKILL.md`）の「検査が働く証拠」にある。
+"""
+
+import argparse
+import dataclasses
+import os
+import pathlib
+import subprocess
+import sys
+import time
+
+from agent_toolkit._common import process_tree
+from agent_toolkit._testing.interleaving_mutants import APPLIED, MissingTarget
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+TIMEOUT_SECONDS = 600
+"""変異1つの検査の上限。正常時の最長（実Gitを使う検査）は約10秒である。  pyfltr: allow-comment"""
+
+
+@dataclasses.dataclass(frozen=True)
+class Mutant:
+    """1つの変異と、それを当てる検査。  pyfltr: allow-comment"""
+
+    path: str
+    """検査のファイル（リポジトリ相対）。  pyfltr: allow-comment"""
+    variable: str
+    name: str
+    violation: str
+    """検査が出力する、期待する性質の違反の文字列。例外で落ちた失敗を検出と数えないために照合する。  pyfltr: allow-comment"""
+    tests: tuple[str, ...] = ()
+    """実行する試験のnode IDの`::`以降。空ならファイル全体を実行する。  pyfltr: allow-comment"""
+    extended: tuple[tuple[str, str], ...] = ()
+    """通常の範囲では検出できない検査に付ける、拡張の範囲の環境変数。
+
+    理由はスキルの「検査が働く証拠」にある。  pyfltr: allow-comment
+    """
+
+    def argv(self) -> list[str]:
+        targets = [f"{self.path}::{test}" for test in self.tests] or [self.path]
+        return [sys.executable, "-m", "pytest", "-s", "-n0", "-p", "no:cacheprovider", *targets]
+
+    def environment(self) -> dict[str, str]:
+        return {**os.environ, **dict(self.extended), self.variable: self.name}
+
+
+_SERVER = "agent-toolkit/agent_toolkit/_agents_server"
+_ATK = "agent-toolkit/agent_toolkit/_atk"
+MUTANTS = (
+    Mutant(
+        f"{_SERVER}/service_forward_reconnect_interleaving_test.py",
+        "AGENT_TOOLKIT_FORWARD_RECONNECT_INTERLEAVINGS_MUTANT",
+        "no-recovery-launch",
+        "性質1・2: 終了コード1",
+    ),
+    Mutant(
+        f"{_SERVER}/service_update_interleaving_test.py",
+        "AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS_MUTANT",
+        "freeze-without-waiting",
+        "性質1: 旧世代が新しいturnの受付を処理中のまま公開した",
+    ),
+    Mutant(
+        f"{_SERVER}/service_update_interleaving_test.py",
+        "AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS_MUTANT",
+        "observe-ignores-preparing",
+        "性質4:",
+    ),
+    Mutant(
+        f"{_SERVER}/rotation_receipt_model_test.py",
+        "AGENT_TOOLKIT_ROTATION_RECEIPT_INTERLEAVINGS_MUTANT",
+        "per-recipient-journal",
+        "'once-unless-crashed'",
+        ("test_ownership_and_announcement_model",),
+    ),
+    Mutant(
+        f"{_SERVER}/rotation_receipt_model_test.py",
+        "AGENT_TOOLKIT_ROTATION_RECEIPT_INTERLEAVINGS_MUTANT",
+        "no-owner-check",
+        "'lost'",
+        ("test_ownership_and_announcement_model",),
+    ),
+    Mutant(
+        f"{_ATK}/git_sync_interleaving_test.py",
+        "AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT",
+        "rebase-prefers-local",
+        "性質2（内容の衝突で止まる）",
+        ("test_every_interleaving_keeps_sync_contract[conflict]",),
+        (("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "first"),),
+    ),
+    Mutant(
+        f"{_ATK}/loop/message_box_interleaving_test.py",
+        "AGENT_TOOLKIT_MESSAGE_BOX_INTERLEAVINGS_MUTANT",
+        "last-mark-wins",
+        "回届いた（1回だけ届くべき）",
+        ("test_every_interleaving_delivers_each_message_once[tell-two-supervisors]",),
+        (("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "first"),),
+    ),
+    Mutant(
+        f"{_ATK}/lane_allocation_interleaving_test.py",
+        "AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT",
+        "conversation-owner",
+        "性質5: 作った会話の外から使い終えた割当を回収できない",
+        ("test_every_interleaving_keeps_lane_allocation_contract[handover]",),
+        (("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "all"),),
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "launch-query-uncaught",
+        "性質1: 点検が想定外の例外を出した",
+    ),
+    Mutant(
+        f"{_ATK}/loop/supervisor_interleaving_test.py",
+        "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT",
+        "stop-ignored",
+        "性質6: 停止要求に従わなかった",
+    ),
+    Mutant(
+        f"{_ATK}/wi/operation_permissions_interleaving_test.py",
+        "AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS_MUTANT",
+        "approval-state-ignored",
+        "性質1: 承認の回数を超えて許可した",
+    ),
+)
+
+
+def judge(mutant: Mutant, returncode: int | None, output: str) -> str | None:
+    """検出できなかった理由を返す。検出できたら`None`。`returncode`が`None`なら打ち切り。  pyfltr: allow-comment"""
+    if returncode is None:
+        return f"{TIMEOUT_SECONDS}秒で終わらなかった"
+    if MissingTarget.__name__ in output:
+        return "差し替え先が見つからない（改名・削除に検査の変異が追従していない）"
+    if f"{APPLIED}: {mutant.name}" not in output:
+        return f"変異が適用されなかった（終了コード{returncode}）"
+    if returncode == 0:
+        return "変異を当てても検査が通った（検出できなくなった）"
+    if returncode != 1:
+        return f"試験の失敗でなく終了コード{returncode}で終わった"
+    if mutant.violation not in output:
+        return f"期待する性質の違反（{mutant.violation}）が出力にない（例外など別の理由で失敗した）"
+    return None
+
+
+def _run(mutant: Mutant) -> tuple[int | None, str]:
+    try:
+        completed = process_tree.run_with_timeout(
+            mutant.argv(),
+            cwd=ROOT,
+            env=mutant.environment(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as error:
+        return None, (error.output or b"").decode("utf-8", "replace")
+    return completed.returncode, completed.stdout
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="網羅検査へ既知の誤りを適用し、検出できるかを確かめる。")
+    parser.add_argument("names", nargs="*", help="当てる変異の名前（省略時はすべて）")
+    names = parser.parse_args(argv).names
+    unknown = sorted(set(names) - {mutant.name for mutant in MUTANTS})
+    if unknown:
+        parser.error(f"定義されていない変異: {', '.join(unknown)}")
+    selected = [mutant for mutant in MUTANTS if not names or mutant.name in names]
+    failures = 0
+    started = time.monotonic()
+    for mutant in selected:
+        begun = time.monotonic()
+        returncode, output = _run(mutant)
+        reason = judge(mutant, returncode, output)
+        seconds = time.monotonic() - begun
+        if reason is None:
+            print(f"検出: {mutant.path} {mutant.name}（{seconds:.1f}秒）", flush=True)
+            continue
+        failures += 1
+        print(output, flush=True)
+        print(
+            f"::error file={mutant.path},title=網羅検査が変異を検出できない::{mutant.path}の変異{mutant.name}: {reason}",
+            flush=True,
+        )
+    print(f"変異{len(selected)}件、検出できなかった変異{failures}件、合計{time.monotonic() - started:.1f}秒", flush=True)
+    if failures:
+        print(
+            "次の操作: 上の検査と変異を、対応するスキルの「検査が働く証拠」と「追従」に従って直す。",
+            flush=True,
+        )
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

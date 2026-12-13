@@ -2,6 +2,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $script:bootstrapFailures = @()
+$pythonDeferred = $false
 $script:lastStageOutput = ''
 . (Join-Path $PSScriptRoot 'locking_process.ps1')
 . (Join-Path $PSScriptRoot 'update_stage.ps1')
@@ -34,7 +35,7 @@ if ($ReportOnly) {
     Remove-Item -LiteralPath $file.FullName -Force
     exit 0
 }
-function Get-ManagedPythonEntries([string] $Source) {
+function Get-ManagedPythonEntry([string] $Source) {
     $code = Invoke-UpdateStage '管理Pythonの更新' continue 60 $UvPath @('python', 'list', 'cpython-3.15', $Source, '--managed-python', '--output-format', 'json') -Probe
     if ($code -ne 0) { throw '管理Pythonのバージョンを取得できないため更新を見送ります。' }
     $script:lastStageOutput | ConvertFrom-Json | ForEach-Object { $_ }
@@ -78,13 +79,13 @@ try {
         $locking = @(Get-PytoolsEnvLockingProcess -Directory $pythonRoot -ExcludeIds $excluded | Where-Object { $_.IsMediaRemote -or $_.ExecutablePath -match '\\cpython-3\.15[^\\]*\\' })
         $unrestorable = @($locking | Where-Object { -not $_.IsMediaRemote })
         $state = Join-Path $env:LOCALAPPDATA 'agent-toolkit\python-upgrade-deferred.txt'
-        $downloads = @(Get-ManagedPythonEntries '--only-downloads' | ForEach-Object { $_.key })
+        $downloads = @(Get-ManagedPythonEntry '--only-downloads' | ForEach-Object { $_.key })
         if ($downloads.Count -ne 1 -or $downloads[0] -notmatch '^cpython-(3\.15\.[0-9]+(?:(?:a|b|rc)[0-9]+)?)-') {
             throw '導入する管理Python 3.15のバージョンを特定できないため更新を見送ります。'
         }
         $requirement = "cpython-$($Matches[1])"
         $expectedPython = Join-Path (Join-Path $pythonRoot $downloads[0]) 'python.exe'
-        $installed = @(Get-ManagedPythonEntries '--only-installed' | Where-Object {
+        $installed = @(Get-ManagedPythonEntry '--only-installed' | Where-Object {
             $_.key -eq $downloads[0] -and $_.path -and
             [string]::Equals(
                 $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($_.path),
@@ -99,7 +100,7 @@ try {
             [void](New-Item -ItemType Directory -Force -Path (Split-Path -Parent $state))
             Set-Content -Path $state -Value $count -Encoding UTF8
             $detail = ($unrestorable | ForEach-Object { "$($_.Name) (PID=$($_.ProcessId))" }) -join ', '
-            $script:bootstrapFailures += @{title='管理Pythonの更新'; detail="使用中のため見送り: $detail"}
+            $pythonDeferred = $true
             Write-UpdateError ("管理Pythonの更新を見送りました（連続${count}回）: $detail。導入済みの管理Pythonで続行し次回再試行します。")
         } else {
             $stopped = @()
@@ -138,7 +139,7 @@ try {
         $findCode = Invoke-UpdateStage '管理Pythonの導入' abort 60 $UvPath @('python', 'find', '--no-cache', '3.15') -Probe
         if ($findCode -ne 0) { throw '使える3.15がありません。uv python install 3.15を実行してください。' }
     }
-    if (@($script:bootstrapFailures | Where-Object { $_.title -eq '管理Pythonの更新' }).Count -and
+    if (($pythonDeferred -or @($script:bootstrapFailures | Where-Object { $_.title -eq '管理Pythonの更新' }).Count) -and
         $script:lastStageOutput -match '3\.15\.\d+(a|b|rc)\d+') {
         Write-UpdateError ("残った管理Pythonはpre-releaseです: $($script:lastStageOutput)。次回起動時に更新を再試行します。")
     }

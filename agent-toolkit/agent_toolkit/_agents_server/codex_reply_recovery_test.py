@@ -232,7 +232,7 @@ async def test_late_lifecycle_recovers_non_reply_turn(caller: str, tmp_path: Pat
 
 
 @pytest.mark.parametrize("transport", ["direct", "relay"])
-@pytest.mark.parametrize("observed", ["active", "completed"])
+@pytest.mark.parametrize("observed", ["active", "completed", "slow_setup"])
 @pytest.mark.parametrize("disconnect", ["before_lookup", "after_lookup"])
 @pytest.mark.usefixtures("subscription_only_backend")
 async def test_evidence_with_disconnected_reader(
@@ -248,7 +248,39 @@ async def test_evidence_with_disconnected_reader(
             client = backend._clients[session_id]
             request = client.request
             reader_error = OSError("切断の対照")
-            fake.log_path.with_suffix(".reply-scenario").write_text(f"reader_failed_{observed}", encoding="utf-8")
+            scenario = "active" if observed == "slow_setup" else observed
+            fake.log_path.with_suffix(".reply-scenario").write_text(f"reader_failed_{scenario}", encoding="utf-8")
+            ready = asyncio.Event()
+            finished = asyncio.Event()
+            recover = backend._recover_reply_completion
+            ensure = backend._ensure_client
+            readers = []
+            deadlines = []
+
+            def timeout(seconds):
+                deadlines.append(seconds)
+                return asyncio.timeout(seconds)
+
+            async def connect():
+                if not session.codex_reply_completion_scheduled:
+                    return await ensure()
+                if observed == "slow_setup" and deadlines[-1] < 5.2:
+                    raise TimeoutError
+                reader = await ensure()
+                readers.append(reader)
+                ready.set()
+                return reader
+
+            async def recovery(*args):
+                try:
+                    await recover(*args)
+                finally:
+                    finished.set()
+                    ready.set()
+
+            monkeypatch.setattr(codex_replies, "asyncio", SimpleNamespace(**(vars(asyncio) | {"timeout": timeout})))
+            monkeypatch.setattr(backend, "_ensure_client", connect)
+            monkeypatch.setattr(backend, "_recover_reply_completion", recovery)
 
             async def stop_reader():
                 reader_task = client._task if isinstance(client, service_io.CodexResource) else client._reader_task
@@ -272,15 +304,21 @@ async def test_evidence_with_disconnected_reader(
             if disconnect == "after_lookup":
                 await stop_reader()
             await backend._handle_client_failure(reader_error, client)
-            assert session.status == ("running" if observed == "active" else "completed")
+            turn_id = session.turn_id
+            assert deadlines[1] == 5
+            assert session.status == ("running" if scenario == "active" else "completed")
             assert session.turn_completed == (observed == "completed")
             assert (await manager.send_message(session_id, prompt, delivery_id=delivery_id))["delivery"] == "reply_duplicate"
-            if observed == "active":
-                await fake.complete_turn(session_id, session.turn_id)
-                async with asyncio.timeout(10):
-                    while not session.result_available:
-                        await asyncio.sleep(0.01)
+            if scenario == "active":
+                await asyncio.wait_for(ready.wait(), state.SESSION_INITIALIZATION_TIMEOUT + 5)
+                assert readers and not finished.is_set()
+                await fake.complete_turn(session_id, turn_id)
+                await asyncio.wait_for(finished.wait(), 15)
+                assert session.result_available and session.turn_id == turn_id
                 assert (await manager.wait())["status"] == "completed"
+                assert deadlines[2] == state.SESSION_INITIALIZATION_TIMEOUT
+                assert deadlines[3:] and set(deadlines[3:]) == {5}
+                assert all(id(reader) not in backend._unassigned_clients for reader in readers)
             assert session.status == "completed" and len(fake.events("turn/start")) == 2
 
 
@@ -316,3 +354,61 @@ async def test_reply_completion_does_not_replace_unreaped_reader(tmp_path: Path,
     finally:
         reader.close.return_value = []
         await backend._discard_client(reader)
+
+
+@pytest.mark.parametrize("case", ["setup_timeout", "read_timeout", "new_client", "new_turn", "missing"])
+async def test_reply_recovery_without_completion(case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    session = state.SessionState("test-session", str(tmp_path))
+    session.record_turn_started("verified-turn")
+    backend = codex.AppServerManager({session.session_id: session})
+    client = SimpleNamespace(reader_failure=ConnectionError("通知の切断"))
+    backend._clients[session.session_id] = cast(JsonRpcProcess, client)
+    monkeypatch.setattr(codex_replies, "REPLY_COMPLETION_READ_INTERVAL", 0)
+    deadlines = []
+    closes_at_launch = []
+
+    def timeout(seconds):
+        deadlines.append(seconds)
+        expire = (case == "setup_timeout" and len(deadlines) == 1) or (case == "read_timeout" and len(deadlines) == 2)
+        return asyncio.timeout(0 if expire else seconds)
+
+    async def read(method, params):
+        await asyncio.sleep(0)
+        if case == "new_client":
+            backend._clients.pop(session.session_id)
+        elif case == "new_turn":
+            session.record_turn_started("other-turn")
+        elif case == "missing":
+            if reader.request.await_count == 1:
+                return {}
+            backend._clients.pop(session.session_id)
+        turn = {"id": "verified-turn", "status": "completed", "items": []}
+        return {"thread": {"id": session.session_id, "turns": [turn]}}
+
+    reader = SimpleNamespace(request=AsyncMock(side_effect=read), close=AsyncMock(return_value=[]))
+
+    async def connect():
+        closes_at_launch.append(reader.close.await_count)
+        await asyncio.sleep(0)
+        if len(closes_at_launch) > 1:
+            raise TimeoutError
+        return reader
+
+    notify = AsyncMock()
+    monkeypatch.setattr(codex_replies, "asyncio", SimpleNamespace(**(vars(asyncio) | {"timeout": timeout})))
+    monkeypatch.setattr(backend, "_handle_notification", notify)
+    monkeypatch.setattr(backend, "_ensure_client", connect)
+    async with asyncio.timeout(5):
+        await backend._recover_reply_completion(session, client, session.turn_id)
+    notify.assert_not_awaited()
+    assert not session.turn_completed and not session.result_available
+    assert closes_at_launch == ([0, 1] if case == "read_timeout" else [0])
+    assert deadlines[0] == state.SESSION_INITIALIZATION_TIMEOUT
+    if case == "setup_timeout":
+        reader.request.assert_not_awaited()
+        reader.close.assert_not_awaited()
+    else:
+        assert deadlines[1] == 5
+        reader.request.assert_awaited_with("thread/read", {"threadId": session.session_id, "includeTurns": True})
+        assert reader.request.await_count == (2 if case == "missing" else 1)
+        reader.close.assert_awaited_once()

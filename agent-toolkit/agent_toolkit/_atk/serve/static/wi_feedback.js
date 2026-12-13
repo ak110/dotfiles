@@ -116,6 +116,7 @@ export function showToast(message, isError = false, filenames = []) {
   notice.dataset.error = String(isError);
   notice.setAttribute('role', isError ? 'alert' : 'status');
   notice.hidden = false;
+  output.scrollTop = 0;
   if (!isError && !output.querySelector('a')) wiState.noticeTimer = setTimeout(() => { notice.hidden = true; }, 6000);
 }
 

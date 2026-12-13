@@ -1,4 +1,15 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from agent_toolkit._atk import config_screen, config_settings
 from agent_toolkit._atk.config_settings import MUTABLE_KEY_DEFAULTS
+from agent_toolkit._common import env_values
+from agent_toolkit._testing.config_support import _isolate_platformdirs, _main
+
+__all__ = ["_isolate_platformdirs"]
+
 
 _MODEL_CONSUMER = "config.resolve_model_candidatesとorchestratorの候補解決"
 _CONNECTION_CONSUMER = "config_resolution の役割別接続解決"
@@ -79,3 +90,48 @@ def _undocumented(keys: set[str]) -> set[str]:
 def test_each_active_setting_has_a_consumer_and_a_reason_to_change_it() -> None:
     undocumented = _undocumented(set(MUTABLE_KEY_DEFAULTS))
     assert not undocumented, f"消費箇所と変更する理由を確認できない設定キー: {sorted(undocumented)}"
+
+
+@pytest.mark.parametrize("current", ["", "dummy-current"])
+def test_retired_key_migrates_locally(tmp_path: Path, capsys: pytest.CaptureFixture[str], current: str) -> None:
+    retired = "dummy-retired"
+    key = "gemini_credits_api_key"
+    config_settings.save_config({"gemini_api_key": retired, key: current, "gemini_payg_api_key": "dummy-payg"})
+    assert "migration" not in config_screen.settings_snapshot(tmp_path)["settings"][key]
+    for _ in range(2):
+        assert _main(tmp_path, "config", "get", key) == 0
+        out, err = capsys.readouterr()
+        assert out.strip() == env_values.MASK
+        assert retired not in out + err
+        saved = config_settings.load_config_strict()
+        assert "gemini_api_key" not in saved
+        assert saved[key] == (current or retired)
+        assert saved["gemini_payg_api_key"] == "dummy-payg"
+        raw = json.loads(config_settings.config_file_path().read_text(encoding="utf-8"))
+        assert raw[key].startswith(env_values.OBFUSCATED_PREFIX)
+        assert (current or retired) not in json.dumps(raw)
+    for args in (("get", "gemini_api_key"), ("set", "gemini_api_key", retired)):
+        assert _main(tmp_path, "config", *args) == 2
+        out, err = capsys.readouterr()
+        assert retired not in out + err
+        assert "gemini_credits_api_key" in err
+
+
+def test_failed_key_migration_retries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    key = "gemini_credits_api_key"
+    retired = "dummy-retry"
+    config_settings.save_config({"gemini_api_key": env_values.obfuscate(retired)})
+
+    def fail(*_args: object) -> None:
+        raise OSError(retired)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(config_settings, "atomic_write", fail)
+        assert _main(tmp_path, "config", "get", key) == 0
+    assert env_values.reveal(config_settings.load_config_strict()["gemini_api_key"]) == retired
+    assert _main(tmp_path, "config", "get", key) == 0
+    out, err = capsys.readouterr()
+    assert retired not in out + err
+    assert config_settings.load_config_strict()[key] == retired

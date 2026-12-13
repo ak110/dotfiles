@@ -320,6 +320,47 @@ def test_missing_persistent_log_continues_updates(
     assert json.loads(sync_report_path.read_text(encoding="utf-8"))["failed_stage"] == "永続ログの開始"
 
 
+@pytest.mark.parametrize(("count", "warn"), [("2", False), ("3", True), ("9", True), ("invalid", False)])
+@pytest.mark.parametrize("failed", [False, True])
+def test_deferred_python_does_not_mask_update_result(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    sync_report_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    count: str,
+    warn: bool,
+    failed: bool,
+) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(subprocess, "Popen", _fake_popen({}, calls))
+    monkeypatch.setattr(subprocess, "run", _fake_run({}, calls))
+    monkeypatch.setattr(update_dotfiles_runtime, "LOCK_PATH", tmp_path / "update.lock")
+    monkeypatch.setattr(update_dotfiles_runtime, "_WINDOWS", True)
+    monkeypatch.setattr(update_dotfiles_runtime, "chezmoi_executable", lambda: "chezmoi")
+    state = update_dotfiles_runtime.LOG_PATH.with_name("python-upgrade-deferred.txt")
+    state.parent.mkdir(exist_ok=True)
+    state.write_text(count + "\n", encoding="utf-8-sig")
+    if failed:
+        monkeypatch.setenv("UPDATE_DOTFILES_BOOTSTRAP_FAILURES", "uvの自己更新: exit=17\n")
+    assert update_dotfiles.main([]) == int(failed)
+    assert [call[1] for call in calls] == ["git", "init", "status", "diff", "apply"]
+    result = json.loads(sync_report_path.read_text(encoding="utf-8"))
+    assert result["failed_stage"] == ("uvの自己更新" if failed else None)
+    assert result["status"] == ("failed" if failed else "succeeded")
+    stderr = capsys.readouterr().err
+    if warn:
+        (warning,) = result["warnings"]
+        assert f"連続{count}回" in warning and "update-dotfilesを再実行" in warning
+        assert warning in stderr
+    else:
+        assert "warnings" not in result
+        assert "管理Python" not in stderr
+    state.unlink()
+    assert update_dotfiles.main([]) == 0
+    assert "warnings" not in json.loads(sync_report_path.read_text(encoding="utf-8"))
+    assert "管理Python" not in capsys.readouterr().err
+
+
 def test_bootstrap_failure_is_reported_after_successful_apply(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path, sync_report_path: pathlib.Path
 ) -> None:

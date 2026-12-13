@@ -51,8 +51,8 @@
 #settings-content .settings-current-values {
   flex: 1 1 0;
   min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
@@ -187,6 +187,7 @@
 #settings-content {
   --settings-label-width: 12rem;
   --settings-control-width: 38rem;
+  --settings-row-width: min(100%, calc(var(--settings-label-width) + var(--space-3) + var(--settings-control-width)));
 }
 #settings-content .settings-section-heading {
   justify-content: space-between;
@@ -236,10 +237,33 @@
   border: 0;
 }
 #settings-content .settings-repository-host > legend { font-weight: normal; color: var(--color-secondary-text); }
+#settings-content :is(.setting-description, .settings-setting-details, .settings-row-note) {
+  inline-size: var(--settings-row-width);
+}
+#settings-content .settings-host-row > .settings-row-note { grid-column: 1 / -1; }
+@media (width > 48rem) {
+  #settings-content .settings-repository-host > legend {
+    float: inline-start;
+    inline-size: min(25%, var(--settings-label-width));
+    line-height: var(--control-height);
+    margin: 0 var(--space-3) 0 0;
+  }
+  #settings-content .settings-repository-host-fields {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    align-items: center;
+  }
+  #settings-content .settings-repository-host-fields .settings-field:not([hidden]) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  #settings-content .settings-repository-host-fields .settings-field:nth-child(2):not([hidden]) {
+    grid-template-columns: auto 6rem;
+  }
+  #settings-content .settings-repository-host-fields > :not(.settings-field) { grid-column: 1 / -1; }
+}
 /* pyfltr: allow-comment 保存ボタンは入力欄の右端の下に置き、保存中と結果はその左に短く出して後続の行を押し出さない。 */
 #settings-content .form-actions.settings-form-actions {
   box-sizing: border-box;
-  inline-size: min(100%, calc(var(--settings-label-width) + var(--space-3) + var(--settings-control-width)));
+  inline-size: var(--settings-row-width);
   flex-wrap: nowrap;
   align-items: center;
   margin-block-start: var(--space-2);

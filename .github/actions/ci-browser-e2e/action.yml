@@ -30,6 +30,7 @@ runs:
       id: pytest
       env:
         TEST_SHARD: ${{ inputs.shard }}
+        PYTEST_REPORT_FAILURES_IMMEDIATELY: "1"
       run: |
         set -euo pipefail
         shard="${TEST_SHARD%%/*}-of-${TEST_SHARD##*/}"

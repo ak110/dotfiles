@@ -25,10 +25,11 @@ atk run-script cost-metrics -- --since 2026-10-05 --until 2026-10-19
 
 ## 工程別モデル
 
-### ホストごとに候補を上書きする
+### 候補を上書きする
 
 普段はエージェントが期間配分を見直す。
-特定のモデルに限りたいときは、`atk serve`の「設定」→「工程別モデル」で工程を開き、対象ホストの「候補を追加」から試す順に選んで保存する。
+特定のモデルに限りたいときは、`atk serve`の「設定」→「工程別モデル」で工程を開き、「候補を追加」から試す順に選んで保存する。
+執筆（`write_models`）は同じ共有設定を使うホストの「共通」欄で、ほかの工程はホストごとの欄で設定する。
 一覧にない候補はカンマ区切りで直接入力できる。
 「設定を削除」を押して保存すると、その工程を再び期間配分の判断に任せる。
 待機・取り置き・速度は引き続きエージェントが決める。
@@ -48,7 +49,8 @@ atk config set execute_models --clear
 
 ### 候補の決まり方と確認
 
-エージェントが工程ごとに使うモデルと、その候補の順序は、期間配分の判断が利用許可と製品別の週予算の範囲で選ぶ。
+期間配分では、工程ごとの既定のモデル系列から、利用許可と製品別の週予算の範囲で候補を選ぶ。
+枠を一時的に使い切った候補は後ろに回し、回復すると再び使う。
 許可した支払い区分・接続・予算の内側でモデルを変えるときに、ユーザーの承認は求めない。
 期間配分の判断は許可や予算を編集せず、許可していない接続・課金を有効にしない。
 process-loopがオーケストレーターを自動で選ぶときは、Codexの候補を最後に試す。
@@ -68,17 +70,18 @@ process-loopがオーケストレーターを自動で選ぶときは、Codexの
 
 初回候補は、以前に`atk config set`で保存した工程別の候補列（共有設定を含む）があればそれを参考値とし、なければ次の値を使う。
 保存値は最初の期間配分の見直し（移行）の時に一度だけ読み、以後に設定ファイルの値が変わっても初回候補は変わらない。
-冷開始ではCodexのサブスクリプションの枠を先に使うため、オーケストレーター（`orchestrate_model`）以外の工程はCodexを先頭にしている。
+記録済みの`review`の初回候補にagyがなければ、次の見直しで`agy:gemini-4-hydrogen/medium`を末尾に加える。
+冷開始ではCodexのサブスクリプションの枠を先に使うため、オーケストレーター（`orchestrate_model`）と執筆（`write_model`）以外の工程はCodexを先頭にしている。
 
 | 工程のキー | 初回候補 |
 | --- | --- |
 | `orchestrate_model` | `claude:opus[1m]/medium,codex:astra/high` |
 | `execute_model` | `codex:astra/medium,claude:opus[1m]/medium,agy:gemini-4-neon/medium` |
-| `review_model` | `codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-neon/medium` |
+| `review_model` | `codex:astra/medium,claude:sonnet[1m]/medium,agy:gemini-4-hydrogen/medium` |
 | `review_fast_model` | `codex:luna/medium,claude:haiku/medium,agy:gemini-4-hydrogen/medium` |
 | `chores_model` | `codex:astra/medium,agy:gemini-4-neon/medium,claude:sonnet[1m]/low` |
 | `chores_fast_model` | `codex:luna/medium,agy:gemini-4-hydrogen/medium,claude:haiku/low` |
-| `write_model` | `agy:gemini-4-neon/medium` |
+| `write_model` | `agy:gemini-4-neon/medium,agy:gemini-4-hydrogen/medium,claude:opus[1m]/medium` |
 
 - 工程とキーの対応: 実装・修正には`execute_model`を使う（全体の対応は[モデル設定](../../agent-toolkit/skills/delegate/references/model-settings.md)を参照）
 - 執筆モデル（`write_model`）: PR・MR・イシュー・Releaseの日本語本文や、README・利用ガイドで日本語の節を追加・改稿するときに下書きの書き直しに使う（タイトルのみ・誤字訂正・表やコード例のみ・コメントは自動利用の対象外）。

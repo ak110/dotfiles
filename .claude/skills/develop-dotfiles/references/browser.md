@@ -1,5 +1,46 @@
 # 実ブラウザーの試験とコマンド
 
+画面を設計・検証する担当は、ユーザーが判断できる表示と保存結果を、普段の環境に影響を与えずに確かめる。
+
+## atk serveの画面と実ブラウザー
+
+画面差分の計画と実行レビューの証拠には、`docs/development/concepts-user-entrypoints.md`の「ユーザー像」に照らした表を置く。
+既存のまま残す要素も含め、要素ごとに判断か操作、常時表示・開閉・画面外の別を示し、対応を求める経路がUWIだけかを確かめる。
+
+画面の配置は次に従い、実装前とUI/UXレビューで通常幅・狭幅を同種画面と比べる。
+画面と通知（`atk serve`の画面とWeb Push、hookが出す画面）を作る・直す前と、その委譲・レビューの起動では、`docs/development/concepts-user-entrypoints.md`の「ユーザー像」「画面の表示」と本節の絶対パスを画面方針の原本として渡す。
+
+- 端末ごとの比較・編集は1端末1行にし、切替ドロップダウンで代用しない（一覧のフィルター、狭幅での移動、作成先を1つ選ぶ入力は別）。
+  同じアカウントの複数の端末の値は1つにまとめ、合算できないときは理由を添える。
+- CLIと画面の表示値・表示条件をそろえ、件数・状態・案内は操作対象の近くに置き、取得失敗では影響する対象と取れる操作を示す。
+- WIファイル名だけを太字にせず、詳細題名は本文以上のサイズにし、狭幅の折り返しで状態や閉じる操作を覆わず、同じ役割の部品は既存の配置・余白・文字階層を使う。
+- ページや区画の操作ボタンと端末ごとの入力欄は右端、左は見出しと読む情報に使う（狭い幅の一覧へ戻るボタンのような移動の操作は除く）。
+- 設定の行は意味の近い項目を隣に並べる（engine-orderは最後の`*_model`の行の直後）。
+- 隠すと判断や操作が速くなる長い内容だけを折り畳み、常に使う操作や短い情報は題名や操作の行へまとめる。
+- 表は列ごとの典型的な長さで幅を割り当て、短い値は長文の列の幅を奪わないよう別の列の補足へまとめ、同時に値を持たない列は1列にまとめる。
+
+UI・ブラウザー経由のサーバー処理・静的資産・実ブラウザー試験を変えたら、`make test-browser`と同条件で影響操作を確かめ、代表操作をテストの入力とassertionへ対応付け、表示と最終の保存結果を区別して検収する。
+レーンは本書「レーンのブラウザー受入」を使い、全量と統合の判定はCIの`browser-e2e`に任せる。
+
+- Linuxの実ブラウザー試験はCIと同じ固定のフォント（`agent_toolkit/_testing/browser_fonts.py`）だけで描き、取得できないときに試験が示す取得のコマンドを実行してから再実行する。
+- `make setup-browser`と`make setup-pwsh`は端末所有者が実行する初期セットアップであり、エージェントは端末のシステム設定を認可なく変えない。
+  前提がなければ認可済みの使い捨て環境か、pushしたbranchのCI（`browser-e2e`）で確かめ、どちらもできないときだけ不足と未実施の検証を報告して導入を依頼する。
+- 手動描画は空の一時領域と空きポートで起動し、importの前にホームと状態を隔離する。
+  WI・計画・セッション記録・キャッシュの実体が一時領域にあることを確かめ、領域外のパスや実リモートを拒否し（CLIの現行・旧形式の設定も同じ）、Web Pushとホストを操作する週次処理を起動しない。
+  時刻表示を変えたら前日・日付またぎ・冷却を含むデータで確かめる。
+  描画はブラウザーツールか既存のPlaywrightで観測し、止め方は本書「手動検証の公開操作」に従う。
+- 失敗時はpytest末尾かCI job要約の「ブラウザー試験の失敗」から証拠の所在を読み、`failure.txt`と`*-trace.zip`で操作を調べる。
+
+### レーンのブラウザー受入
+
+レーンの実ブラウザー受入は、変更した操作・共通部品の利用側に関わるファイルかpytestのnode IDを指定する。
+ブラウザーを準備済みのworktreeで、全量の`make test-browser`と同じ開発モード、マーカー、検証プラグインを使う。
+
+操作例5（`.claude/skills/develop-dotfiles/references/verification-execution.md`）の初回は同じ引数に`--collect-only`を加え、必要な受入シナリオが対象に入ったことを確認する。
+レーンは選んだ試験を実ブラウザーで実行し、統合で再利用するなら同じargv・cwdの`verify-command`で実行した`record_path`を渡す。
+
+## 試験と代表操作
+
 | 目的 | データ・代表操作・結果 | 既存テスト（`agent-toolkit/agent_toolkit/_atk/serve/`配下） |
 | --- | --- | --- |
 | WIの登録・回答・編集・状態変更と外部更新時の入力保持 | 隔離WIを開き本文を編集・保存し、表示と保存本文・状態を確かめる。画面制御だけの代用と製品更新・実保存の保証を区別する | 登録は`browser_wi_creation_test.py`、編集・状態変更は`browser_wi_mutation_test.py`。共有fixtureは`agent-toolkit/agent_toolkit/_testing/`の`serve_browser_support.py`（ブラウザーと試験用アプリの起動）、`serve_browser_harness_support.py`（画面の試験の補助）、`serve_browser_wi_support.py`（WIの合成データ） |
@@ -30,8 +71,10 @@ CIの画面試験（`browser-e2e`）の失敗をCIと同じコンテナーで再
 複製の後に`apt-get update`、`apt-get install -y --no-install-recommends make`、`uv sync --all-groups --all-extras`、`make setup-browser`を実行する。
 個別の試験を確かめるときは、`uv run pytest -m browser <試験ファイル> -o addopts='' -p no:cacheprovider -p agent_toolkit._testing.pytest_plugin`で実行する。
 `addopts`を空にしないと既定の並列実行が残り、コンテナー内では起動準備が時間切れで失敗することがある。
-CIの制限は2段あり、試験ごとの上限（`PYTEST_TIMEOUT=90`秒）と、jobごとの上限（`browser-e2e-shards`の`timeout-minutes: 16`）である。
+CIでは個々の試験を90秒（`PYTEST_TIMEOUT=90`）、依存の導入から結果の保存までを16分、準備を含むジョブ全体を22分（`browser-e2e-shards`の`timeout-minutes: 22`）で打ち切る。
+ジョブの上限は、コンテナーの初期化などに365秒、依存の導入から終了までに両分割の各工程の最長時間（608秒＋終了処理5秒）の1.5倍を見込み、分単位に切り上げた。
+試験の失敗箇所と例外は、全件の終了を待たずに `PYTEST_REPORT_FAILURES_IMMEDIATELY=1` でログへ出す。
 試験単位の時間切れや分割に関わる失敗は、`ci-browser-e2e/action.yml`の「ブラウザーE2E」と同じ条件で再現する。
-`--env PYTEST_TIMEOUT=90`を加え、対象を`agent-toolkit/agent_toolkit/_atk/serve`全体にして、失敗したjobの`--test-shard=<番号>/2`を付ける。
-個々の試験は90秒未満でもjob全体が16分を超えて取り消された場合は、この再現では同じ条件にならない。
+`--env PYTEST_TIMEOUT=90 --env PYTEST_REPORT_FAILURES_IMMEDIATELY=1`を加え、対象を`agent-toolkit/agent_toolkit/_atk/serve`全体にして、失敗したjobの`--test-shard=<番号>/2`を付ける。
+個々の試験は90秒未満でもjob全体が上限を超えて取り消された場合は、この再現では同じ条件にならない。
 CIのjobのログで、準備の各段と試験の所要、最後に動いていた試験を確かめ、手元では同じ分割の合計所要を測って比べる。

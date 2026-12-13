@@ -94,6 +94,7 @@ def write_finish(
     failed_stage: str | None,
     stderr_tail: str | None,
     finished_at: str,
+    warnings: list[str] | None = None,
 ) -> None:
     current = read()
     payload = current if current.get("run_id") == run_id else {"schema": SCHEMA, "run_id": run_id, "post_apply": None}
@@ -106,6 +107,10 @@ def write_finish(
             "finished_at": finished_at,
         }
     )
+    if warnings:
+        payload["warnings"] = warnings
+    else:
+        payload.pop("warnings", None)
     payload.setdefault("started_at", finished_at)
     _write(payload)
 

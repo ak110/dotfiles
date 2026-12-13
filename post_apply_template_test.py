@@ -393,6 +393,7 @@ def _split_runs(marker: re.Pattern[str], text: str) -> list[tuple[str, str, str,
         (False, 0, False, False, False, False, False),
         (False, 17, False, False, False, False, False),
         (True, 0, False, False, False, False, False),
+        (True, 0, True, False, False, False, False),
         (False, 17, True, False, False, False, False),
         (False, 0, False, True, False, False, False),
         (False, 0, False, "catalog", False, False, False),
@@ -542,8 +543,8 @@ public class Program {
         "function global:Get-Process { param([int]$Id) return $null }\n"
         "function global:Get-CimInstance { param([string]$ClassName, [int]$OperationTimeoutSec)\n"
         "if ($env:CIM_FAIL -eq '1') { throw 'inventory unavailable' }\n"
-        "[pscustomobject]@{ ProcessId=101; ParentProcessId=0; Name='python.exe'; "
-        'ExecutablePath="$env:PYTHON_BASE\\cpython-3.15.2\\python.exe"; CommandLine=$global:BootstrapCommand }\n'
+        "foreach ($id in 101,102) { [pscustomobject]@{ ProcessId=$id; ParentProcessId=0; Name='python.exe'; "
+        'ExecutablePath="$env:PYTHON_BASE\\cpython-3.15.2\\python.exe"; CommandLine=$global:BootstrapCommand } }\n'
         "}\n"
         'function global:Stop-Process { param([int]$Id,[switch]$Force) Add-Content $env:BOOTSTRAP_LOG "stop:$Id" }\n'
         "Write-Output ('bootstrap powershell: ' + (Get-Command powershell.exe -CommandType Application).Source)\n"
@@ -588,7 +589,7 @@ public class Program {
         assert "書込権限を修復してupdate-dotfilesを再実行" in result.stderr
     if not missing and not report_failure:
         payload = Path(environment["UPDATE_DOTFILES_BOOTSTRAP_REPORT"])
-        if (blocked and not up_to_date) or upgrade_exit or inventory_error:
+        if upgrade_exit or inventory_error:
             failures = json.loads(payload.read_text(encoding="utf-8-sig"))
             assert isinstance(failures, list)
             assert any(item["title"] == "管理Pythonの更新" for item in failures)
@@ -607,11 +608,13 @@ public class Program {
         ) = runs
         assert not first_logged and not second_logged
         assert "連続1回" in first
-        assert "PID=101" in first
+        assert "PID=101" in first and "PID=102" in first
+        assert ("pre-release" in first) is preview
         assert "連続2回" in second
         assert second_state == "2"
         assert recovered_code == 0, recovered
         assert recovered_state == "-"
+        assert log.read_text(encoding="utf-8").splitlines() == ["install:cpython-3.15.3", "restart"]
     elif inventory_error:
         assert not log.exists()
         expected = (

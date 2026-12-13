@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+from typing import NamedTuple
 lazy from typing import Any
 
 lazy from agent_toolkit._atk.wi import uwi_scan
@@ -172,33 +173,37 @@ def _store_input(data: dict[str, Any], reference: str, text: str, *, human: bool
         data["last_human_input"] = reference
 
 
-def _sync_queued_inputs(data: dict[str, Any], transcript_path: object) -> None:
-    """Claude Codeのセッション記録に`queued_command`として届いた入力を、前回の読取位置から取り込む。
+class QueuedCommand(NamedTuple):
+    """`offset`は行の終わりの位置（バイト）、`source_uuid`はユーザーが送った発話の識別子（なければ空）。
+
+    pyfltr: allow-comment
+    """
+
+    offset: int
+    reference: str
+    source_uuid: str
+    prompt: str
+    human: bool
+
+
+def read_queued_commands(path: str, start: int) -> tuple[list[QueuedCommand], int]:
+    """Claude Codeのセッション記録から、位置`start`より後に`queued_command`として届いた入力と、読み終えた位置を返す。
 
     ターンの途中で人間が送った指示はUserPromptSubmitを経ずに`attachment.type=queued_command`として記録される。
-    人間の入力は記録の`origin.kind=human`で判定し、通知や他エージェントの配送は非人間入力として保存する。
+    人間の入力は記録の`origin.kind=human`で判定し、通知や他エージェントの配送は非人間入力とする。
+    サイドチェーンと書きかけの行は読まない。記録を読めなければ`OSError`を送出する。  pyfltr: allow-comment
     """
-    if isinstance(transcript_path, str) and transcript_path and transcript_path != data.get("transcript_path"):
-        data["transcript_path"] = transcript_path
-        data["queued_offset"] = 0
-    path = data.get("transcript_path")
-    if not isinstance(path, str) or not path:
-        return
-    start = data.get("queued_offset", 0)
-    start = start if isinstance(start, int) and not isinstance(start, bool) and start >= 0 else 0
     queued: list[tuple[int, bytes]] = []
     position = start
-    try:
-        with pathlib.Path(path).open("rb") as stream:
-            stream.seek(start)
-            for raw in stream:
-                if not raw.endswith(b"\n"):
-                    break
-                position += len(raw)
-                if b'"queued_command"' in raw:
-                    queued.append((position, raw))
-    except OSError:
-        return
+    with pathlib.Path(path).open("rb") as stream:
+        stream.seek(start)
+        for raw in stream:
+            if not raw.endswith(b"\n"):
+                break
+            position += len(raw)
+            if b'"queued_command"' in raw:
+                queued.append((position, raw))
+    commands: list[QueuedCommand] = []
     for offset, raw in queued:
         try:
             entry = json.loads(raw)
@@ -219,7 +224,28 @@ def _sync_queued_inputs(data: dict[str, Any], transcript_path: object) -> None:
         )
         uuid = entry.get("uuid")
         reference = f"queued-{uuid}" if isinstance(uuid, str) and uuid else f"queued-{offset}"
-        _store_input(data, reference, prompt, human=human, offset=offset)
+        source_uuid = attachment.get("source_uuid")
+        source_uuid = source_uuid if isinstance(source_uuid, str) else ""
+        commands.append(QueuedCommand(offset, reference, source_uuid, prompt, human))
+    return commands, position
+
+
+def _sync_queued_inputs(data: dict[str, Any], transcript_path: object) -> None:
+    """`queued_command`として届いた入力を、前回の読取位置から取り込む。  pyfltr: allow-comment"""
+    if isinstance(transcript_path, str) and transcript_path and transcript_path != data.get("transcript_path"):
+        data["transcript_path"] = transcript_path
+        data["queued_offset"] = 0
+    path = data.get("transcript_path")
+    if not isinstance(path, str) or not path:
+        return
+    start = data.get("queued_offset", 0)
+    start = start if isinstance(start, int) and not isinstance(start, bool) and start >= 0 else 0
+    try:
+        commands, position = read_queued_commands(path, start)
+    except OSError:
+        return
+    for command in commands:
+        _store_input(data, command.reference, command.prompt, human=command.human, offset=command.offset)
     data["queued_offset"] = position
 
 

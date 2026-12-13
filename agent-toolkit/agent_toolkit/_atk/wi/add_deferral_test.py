@@ -50,29 +50,19 @@ _CAUSE = "- 対象が空か実機で確かめ、実装時に決める。"
 _OTHER_HEADING = "## 確認事項"
 _OTHER = "- 手順は未確認のため、対象が有効と判明したら既存のままにする。"
 _HTML_BODY = "- 対象は処理時に資料を確かめて決める。"
-# 確認の動詞だけで一致していた行。答えの決まっていない問いの形を持たないため候補にしない。  # pyfltr: allow-comment
-_VERB_ONLY = {*(_DEFERRED[index] for index in (0, 2, 4, 6, 10, 11)), *_ALLOWED[:3]}
 _PHRASES = {
-    _INTRO: ("着手前",),
-    _DEFERRED[1]: ("計画で",),
-    _DEFERRED[3]: ("扱いを決め",),
-    _DEFERRED[5]: ("扱いを決め",),
-    _DEFERRED[7]: ("計画で",),
-    _DEFERRED[8]: ("着手時",),
-    _CAUSE: ("実装時",),
+    _DEFERRED[1]: ("計画で…決め",),
+    _DEFERRED[7]: ("計画で…決め",),
+    _CAUSE: ("実装時…決め",),
     _OTHER_HEADING: ("確認事項",),
     _OTHER: ("未確認のため", "と判明したら"),
-    _HTML_BODY: ("処理時",),
-    _DEFERRED[9]: ("実装で",),
-    _DEFERRED[12]: ("計画工程",),
-    _DEFERRED[13]: ("計画工程",),
-    _ALLOWED[3]: ("計画で",),
+    _HTML_BODY: ("処理時…確かめ",),
+    _DEFERRED[9]: ("実装で…決め",),
+    _DEFERRED[12]: ("計画工程…選",),
+    _DEFERRED[13]: ("計画工程…選",),
+    _ALLOWED[3]: ("計画で…決め",),
 }
-_MATCHED = [
-    line
-    for line in [_INTRO, *_ORIGINAL[:9], _CAUSE, _OTHER_HEADING, _OTHER, _HTML_BODY, *_ORIGINAL[9:]]
-    if line not in _VERB_ONLY
-]
+_MATCHED = list(_PHRASES)
 
 
 def _draft() -> str:
@@ -155,12 +145,27 @@ def test_candidates_cover_prose_across_the_whole_body() -> None:
 @pytest.mark.parametrize(
     "line",
     [
-        "対象が有効かを確かめる。",
-        "対象が有効かを確かめ、進める。",
-        "対象が有効かどうか確認する。",
-        "対象が有効かを照合する。",
-        "差があるか調べる。",
-        "どちらが速いかを比べる。",
+        "- 優先順位: 区分Aの各保存先は、個別の既存指定が無い時にルートの下へ解決する（個別の既存指定 → ルートの指定 → "
+        "既定の位置）。名前は実装で決め、`atk --help` の該当箇所と `docs/development/` の保存先の記述に書く。",
+        "- 着手時に処理中の`20261207-160528-001.md`（lane-03）の成果がdevelopへ入っているかを確かめる。"
+        "同WIの反映内容4は同じファイルへ画面試験の状態を作る共通の入口を足す計画で、足した時点で行数の検査が分割を求める。"
+        "既に分割済みなら、本項は分割の結果が600行以下であることを確かめるだけでよい。",
+        "- ただし、外すと少数の試験の上限の仕組み自体が働かなくなるプラグイン（`agent_toolkit._testing.pytest_plugin`、"
+        "並列を担う`xdist`など）を`no:`で外す指定は、今と同じく対象から外す。"
+        "どのプラグインがこれに当たるかは実装時に`pytest_plugin`の判定と上限の仕組みを読んで決める。",
+        "- 類似見直し: `_run_review_static`（初回の実行レビュー前の静的検査）は統合先とレーンの個別の変更を見て、"
+        "合成候補の最終状態を見ない。自動検証と同じ検査を共有できるかを実装時に確かめ、列挙の重複を避ける。",
+        "- 文面は実装時に確定する。",
+        "- 回帰防止: 入口が値を持つことを、既存の構成を検査する試験の枠（例: `Makefile`や起動形を読む不変条件の試験）"
+        "で確かめるかを実装時に決める。打ち切りの値の配線は手元の実行で観測できるため、"
+        "新しい試験を置かない場合は理由を処理結果に書く。",
+        "5. 1箇条のままにするか、展開前の確認と結果の確認の2箇条に分けるかは計画で選ぶ。読みやすさを基準とし、"
+        "同じ節の中で分けるだけにして、別の節やスキルへ新設しない。",
+        "- 定期実行にする理由: 変異ごとに検査を回すと時間がかかるので、push毎のCIではなく毎日の定期実行にする。"
+        "所要は実装時に測り、AWIに記録する。",
+        "- 実装時に参照元を検索し直し、各参照元が頼る内容が短くした版に残ることを確かめる。",
+        "処理の時点で一覧を調べる。",
+        "## 確かめる対象",
         "実装時に方針を決める。",
         "処理の最初に方針を決める。",
         "着手前に場所を決める。",
@@ -174,6 +179,51 @@ def test_candidates_cover_prose_across_the_whole_body() -> None:
 )
 def test_each_added_expression_matches_on_its_own(line: str) -> None:
     assert add_reports.deferral_candidates(f"# AWI\n\n{line}\n") == [(3, line)]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "対象が有効かを確かめる。",
+        "対象が有効かを確かめ、進める。",
+        "対象が有効かどうか確認する。",
+        "対象が有効かを照合する。",
+        "差があるか調べる。",
+        "どちらが速いかを比べる。",
+        "同じ形が他の経路にあるかを確かめる。",
+        "両者を区別できるかを確かめる。",
+        "evidence-standardsの「実行結果の検証」に、複製環境で多数の条件を比べる前に代表の1条件を確かめる箇条がある。"
+        "この箇条は判定コマンドの正常終了しか確かめていないため、これを書き換える。",
+        "- 今の観点は、書かれたコマンドが使えるかを確かめるが、"
+        "状態を尋ねる問いに確かめ方が無いことを指摘の対象として名指ししていない。`確かめ方:`の行が問いに合っているか（"
+        "状態を尋ねる問いで`不要`としていないか、全ての対象環境の手順があるか）を足す。",
+        "同じ棚卸しで採用した他のAWIも、対応commitの変更が現HEADに残っているかを確かめ直し、残っていないものは再処理へ戻す。",
+        "### 実装時の検証",
+        "### 処理時の照合（2026-12-08、lane-20261204-190228-002）",
+        "## 着手時に確定した対象と検証手順",
+        "- 一時ブランチ: `fix/usage-credits-and-help`。先端: `87ada156a39e97b4ae4e5798fe3678287efd6df8`。基点: "
+        "`6c5adb8212910f819e9f5dfa908f9a1e44091161`（着手時の `origin/develop`）。",
+        "- 並行するレーンとの関係（2026-12-08 lane-01の着手時）: "
+        "同じ`review_contract.py`に触れる20261207-160529-001はlane-06で処理中である。先に統合された側の変更を、"
+        "後の側が統合時に取り込んで前提を読み直す。",
+        "処理時の具体化（エージェントの判断）: 現行の集計主体は "
+        "`agent-toolkit/agent_toolkit/_agents_server/progress_evidence.py` に移っている。",
+        "- 頻度が低く通常の着手前に再発する見込みが低い例、害が小さい例、単発または再通知だけの例では、"
+        "別の優先理由がない限り古い順を保つ。原因となる条件がなくなるなど根拠が失われた例は状態を変えず通常順に戻り、"
+        "既存理由での優先や依存による着手不可は変わらない。",
+        "- 回帰防止: 反映内容4の試験。修正前の実装では、ステータスのない行で警告が出ない。",
+        "- 登録時に照合しなかった変更: 起草の基点から取得済みの宛先refの先端までの8件のコミットで次のパスが変わった。"
+        "処理担当は着手前に、これらの変更が本文の前提に影響しないかを確かめる。",
+        "- 構造: 検査が入力に使うかではなくツールが知っている名前で扱いを決め、同定失敗の理由を捨てていた。"
+        "生成側と統合側は同じ判定を使うため、どちらの入口でも同じ環境では再利用できない。",
+        "実装時の記録。名前を決める。",
+        "決めるのは実装時。",
+        "# 実装時に決める",
+        "登録時に照合しなかった変更: 着手前に確かめる。",
+    ],
+)
+def test_settled_records_and_questions_are_not_candidates(line: str) -> None:
+    assert add_reports.deferral_candidates(f"# AWI\n\n{line}\n") == []
 
 
 # `20261207-195607-001.md`で確認の動詞だけで候補になった5行（処置が確定した記述）。  # pyfltr: allow-comment
@@ -196,7 +246,7 @@ _SETTLED_LINES = [
 ]
 
 
-@pytest.mark.parametrize("line", [*_SETTLED_LINES, *sorted(_VERB_ONLY), "試験で確かめる。", "結果を比較して記録する。"])
+@pytest.mark.parametrize("line", [*_SETTLED_LINES, "試験で確かめる。", "結果を比較して記録する。"])
 def test_confirmation_verb_alone_is_not_a_candidate(line: str) -> None:
     assert add_reports.deferral_candidates(f"# AWI\n\n{line}\n") == []
 
@@ -210,9 +260,6 @@ def test_confirmation_verb_alone_is_not_a_candidate(line: str) -> None:
         "経路の有無は未確認であり、処理の最初に確かめる",
         "値を受け取れるかを実装時に確かめ、受け取れれば同じ処理を当てる",
         "失敗と分かったら`send_to_user`に残す",
-        # 2026-12-07の測定の標本で見つけた先送り  # pyfltr: allow-comment
-        "同じ形が他の経路にあるかを確かめる。",
-        "両者を区別できるかを確かめる。",
     ],
 )
 def test_deferral_examples_remain_candidates(line: str) -> None:
@@ -225,7 +272,7 @@ def test_candidate_line_shows_every_matched_phrase(capsys: pytest.CaptureFixture
     add_reports.print_deferral_candidates([f"# AWI\n\n{line}\n"], ["draft.md"])
 
     assert _info_lines(capsys.readouterr().out)[1:] == [
-        f"情報: 先送りの候補 3行目（一致: 未確認であり、処理時、と分かったら）: {line}"
+        f"情報: 先送りの候補 3行目（一致: 未確認であり、処理時…確かめ、と分かったら）: {line}"
     ]
 
 
@@ -241,7 +288,7 @@ def test_visible_html_prose_is_a_candidate_but_literal_html_code_is_not() -> Non
         "# AWI\n\n"
         "<details>\n"
         "<summary>補足</summary>\n"
-        "<!-- 有効かを確認する。 -->\n"
+        "<!-- 有効かを実装時に確かめる。 -->\n"
         "<pre><code>処理時に方針を決める。</code></pre>\n"
         "<p>本文は実装時に方針を決める。</p>\n"
         "</details>\n"
@@ -264,16 +311,16 @@ def test_excludes_details_quote_and_multiline_literal_without_dropping_prose() -
         "<details>\n"
         "<summary>補足</summary>\n"
         "> 実装時に確かめる。\n"
-        "補足の事実が正しいかを確認する。\n"
+        "補足の事実が正しいかを実装時に確かめる。\n"
         "<pre><code>最初の行\n\n"
-        "処理時に確認する。\n"
+        "処理時に確かめる。\n"
         "</code></pre>\n"
-        "通常本文が正しいかを確認する。\n"
+        "通常本文が正しいかを実装時に確かめる。\n"
         "</details>\n"
     )
     assert add_reports.deferral_candidates(text) == [
-        (6, "補足の事実が正しいかを確認する。"),
-        (11, "通常本文が正しいかを確認する。"),
+        (6, "補足の事実が正しいかを実装時に確かめる。"),
+        (11, "通常本文が正しいかを実装時に確かめる。"),
     ]
 
 
@@ -281,28 +328,28 @@ def test_excludes_inline_comments_before_candidate_and_section_detection() -> No
     text = (
         "# AWI\n\n"
         "本文。<!-- 内部の判断を処理時に決める。 -->\n"
-        "差があるかを確認する。<!-- 処理時に決める。 -->\n"
+        "差があるかを実装時に確かめる。<!-- 処理時に決める。 -->\n"
         "本文。<!--\n"
         "## ユーザー指摘の逐語引用\n"
         "\n"
         "```python\n"
         "-->\n"
         "タグの例は `<code>`。\n"
-        "通常本文が正しいかを確認する。\n"
+        "通常本文が正しいかを実装時に確かめる。\n"
         "\n"
         "```text\n"
-        "例を処理時に確認する。\n"
+        "例を処理時に確かめる。\n"
         "```\n"
     )
     assert add_reports.deferral_candidates(text) == [
-        (4, "差があるかを確認する。<!-- 処理時に決める。 -->"),
-        (11, "通常本文が正しいかを確認する。"),
+        (4, "差があるかを実装時に確かめる。<!-- 処理時に決める。 -->"),
+        (11, "通常本文が正しいかを実装時に確かめる。"),
     ]
 
 
 def test_ignores_html_tags_inside_a_nested_markdown_code_block() -> None:
-    text = "# AWI\n\n> ```html\n> <!--\n> ```\n\n通常本文が正しいかを確認する。\n"
-    assert add_reports.deferral_candidates(text) == [(7, "通常本文が正しいかを確認する。")]
+    text = "# AWI\n\n> ```html\n> <!--\n> ```\n\n通常本文が正しいかを実装時に確かめる。\n"
+    assert add_reports.deferral_candidates(text) == [(7, "通常本文が正しいかを実装時に確かめる。")]
 
 
 @pytest.mark.parametrize(
@@ -320,14 +367,14 @@ def test_ignores_html_tags_inside_a_nested_markdown_code_block() -> None:
     ],
 )
 def test_literal_tag_example_does_not_hide_later_prose(example: str) -> None:
-    prose = "通常本文が正しいかを確認する。"
+    prose = "通常本文が正しいかを実装時に確かめる。"
     text = f"# AWI\n\n{example}\n\n{prose}\n"
     assert add_reports.deferral_candidates(text) == [(len(text.splitlines()), prose)]
 
 
 def test_literal_html_closing_tag_ignores_markdown_inside_pre() -> None:
-    text = "# AWI\n\n<pre>\n` を例示する\n</pre>`\n通常本文が正しいかを確認する。\n"
-    assert add_reports.deferral_candidates(text) == [(6, "通常本文が正しいかを確認する。")]
+    text = "# AWI\n\n<pre>\n` を例示する\n</pre>`\n通常本文が正しいかを実装時に確かめる。\n"
+    assert add_reports.deferral_candidates(text) == [(6, "通常本文が正しいかを実装時に確かめる。")]
 
 
 def test_candidate_line_numbers_count_frontmatter() -> None:
@@ -443,7 +490,7 @@ def test_append_reports_only_new_candidates(
     assert added in saved
     assert existing not in output.out
     line = saved.splitlines().index(added) + 1
-    assert any(f"{line}行目（一致: 計画で）: {added}" in info for info in _info_lines(output.out))
+    assert any(f"{line}行目（一致: 計画で…決め）: {added}" in info for info in _info_lines(output.out))
 
 
 @pytest.mark.parametrize("size", [3999, 4000, 4001])

@@ -48,11 +48,10 @@ def unverified(session_id: str) -> list[str]:
     return outstanding_items(work_contract.record_path(session_id), _UNVERIFIED)
 
 
-def report_body(text: str) -> bool:
-    if not is_completion(text, None):
-        return False
+def _filled_fields(text: str) -> bool:
+    lines = without_literal_blocks(text.lstrip()).splitlines()
     content = False
-    for line in without_literal_blocks(text.lstrip()).splitlines()[1:]:
+    for line in lines[1:] if lines and _FIELD.match(lines[0]) else lines:
         value = line.strip()
         if _FIELD.match(value):
             if not content:
@@ -87,12 +86,14 @@ def report_gap(
     if filename == "":
         return notice_text.COMPLETION_SAVE
 
-    def valid(body: str) -> bool:
-        return filename in body if filename else report_body(body)
+    def valid(body: str, *, completion: bool) -> bool:
+        if filename:
+            return filename in body
+        return (completion or is_completion(body, None)) and _filled_fields(body)
 
-    if any(valid(body) for body in _reports(payload, call)):
+    if any(valid(body, completion=True) for body in _reports(payload, call)):
         return notice_text.COMPLETION_SENT if sending else None
-    if valid(text):
+    if valid(text, completion=sending):
         return None
     return notice_text.COMPLETION_FILENAME if filename else notice_text.COMPLETION_REPORT
 

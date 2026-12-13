@@ -18,6 +18,8 @@ class MoveSource:
     backend: Any
     session: Any
     descriptor: dict | None = None
+    reservation: tuple[dict, str] | None = None
+    abort_requested: bool = False
     auxiliary: dict = dataclasses.field(default_factory=dict)
 
     async def detach(self, gate: service_turns.TurnGate, *, source_is_current: bool) -> None:

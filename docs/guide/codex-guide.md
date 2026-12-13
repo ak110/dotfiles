@@ -8,6 +8,10 @@ dotfiles環境では`update-dotfiles`または`chezmoi apply`が、Codex向け`A
 単体インストーラーは既存`~/.codex/AGENTS.md`を保護するため`agent-basics`だけを導入し、agent-toolkitはdotfiles更新で導入する（構成は[architecture-agents-codex.md](../development/architecture-agents-codex.md#codex向けの配布構成)）。
 
 「後で直せるよう残して」「今直して」など、[目的に合わせて依頼](claude-code-workflows.md#対話型)できる。
+作業名を省いた変更依頼や不具合の指摘は、通常は作業項目（AWI）として登録する。
+今の作業に必要な場合や、すぐ使いたい場合だけ、この会話で実装する。
+目的・要件・選好・認可はユーザーが決める。
+処理費用はユーザーの選好とせず、エージェントが費用と成果を比べて進め方を選ぶ。
 作業名を指定する場合は、例えば`$atk-mode add-awi-by-user`で起票に限定できる。
 
 ## モデル別ランチャー

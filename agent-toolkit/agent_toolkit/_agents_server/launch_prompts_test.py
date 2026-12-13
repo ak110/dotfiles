@@ -128,6 +128,7 @@ def test_resource_instructions_name_caller_launcher_on_version_skew(
         environment[delegated_session.OWNER_SESSION_ENV] = "parent"
     with runtime_environment.bind(runtime_environment.CallerContext(environment, tmp_path)):
         text = launch_prompts.plugin_resource_instructions(_SERVER_ROOT, "claude", str(tmp_path), starting=starting)
+    assert "draft-wi:" not in text
     if expected is None:
         assert 'kind="caller-runtime"' not in text
         return
@@ -347,3 +348,54 @@ def test_explore_prohibition_excludes_own_work_contract() -> None:
     role = delivered.replace(capabilities, "")
     assert exception in role
     assert "読むだけにし" in role
+
+
+def test_initial_skill_ranges_reconstruct_both_distributions() -> None:
+    text = launch_prompts.plugin_resource_instructions(_SERVER_ROOT, "codex", str(_SERVER_ROOT), starting=True)
+    for root in (_SERVER_ROOT, _SERVER_ROOT.parent / "agent-basics"):
+        prefix = root.name + ": "
+        entries = next(line.removeprefix(prefix) for line in text.splitlines() if line.startswith(prefix))
+        ranges = dict(entry.split(":") for entry in entries.split())
+        skills = {path.parent.name: path.read_bytes() for path in (root / "skills").glob("*/SKILL.md")}
+        assert ranges and ranges.keys() == {name for name, data in skills.items() if len(data) > 24_000}
+        for name, ends in ranges.items():
+            lines = skills[name].splitlines(keepends=True)
+            parts = []
+            start = 0
+            for end in map(int, ends.split(",")):
+                assert start < end <= len(lines)
+                parts.append(b"".join(lines[start:end]))
+                assert len(parts[-1]) <= 24_000
+                start = end
+            assert b"".join(parts) == skills[name]
+
+
+def test_reading_ranges_follow_installed_versions_with_bounded_storage(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    toolkit = _toolkit(tmp_path / "toolkit", "1.0.0")
+    monkeypatch.setattr(plugin_roots, "resolve_plugin_root", lambda *_args: tmp_path / "basics")
+    skill = toolkit / "skills/example/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    manifest = toolkit / ".claude-plugin/plugin.json"
+    line = ("例" * 7999 + "a\r\n").encode()
+    skill.write_bytes(line)
+    assert "example:" not in launch_prompts.plugin_resource_instructions(toolkit, "codex", str(tmp_path), starting=True)
+    cache = launch_prompts._reading_ranges
+    capacity = cache.cache_info().maxsize
+    assert capacity is not None
+    for number in range(1, capacity + 3):
+        manifest.write_text(f'{{"name":"agent-toolkit","version":"1.0.{number}"}}', encoding="utf-8")
+        skill.write_bytes(b"\n" * number + line + b"x")
+        text = launch_prompts.plugin_resource_instructions(toolkit, "codex", str(tmp_path), starting=True)
+        assert f"example:{number},{number + 1},{number + 2}" in text
+        misses = cache.cache_info().misses
+        assert launch_prompts.plugin_resource_instructions(toolkit, "codex", str(tmp_path), starting=True) == text
+        assert cache.cache_info().misses == misses
+    assert cache.cache_info().currsize == capacity
+
+
+def test_excessive_line_does_not_offer_partial_ranges(tmp_path: pathlib.Path) -> None:
+    skill = tmp_path / "SKILL.md"
+    skill.write_bytes(b"x\n" + b"x" * 24_001 + b"\nx")
+    assert not launch_prompts._reading_ends(skill)

@@ -1,4 +1,99 @@
-# hookの発火・通知の生成例
+# hookの実装と通知
+
+hookを変更する担当は、発火条件と通知の宛先を確かめ、正しい操作の遮断や過剰な待機を防ぐ。
+
+## 同期hookの所要
+
+委譲の判定と発火条件は本書「起動通知と発火の仕様」に合わせ、SessionStartとSubagentStartで委譲側・メイン側を混ぜない。
+
+[Claude Code公式のhook仕様](https://code.claude.com/docs/en/hooks#run-hooks-in-the-background)では、既定の同期hookは完了まで実行を止める。
+[タイムアウト](https://code.claude.com/docs/en/hooks#timeouts)はhookの種類・イベントで異なり、個々の処理に許容される所要時間の目安ではない。
+入力の量で所要時間が大きく変わる処理は同期hookから外し、必要な結果を得る手動操作か、結果を回収する主体が明確なバックグラウンド処理へ移す。
+
+## フック実装の配置先（個人フックと配布物）
+
+dotfiles固有の運用（配布先の構成、個人の命名規則など）を前提にするhookは個人のhookへ、前提を持たない汎用の機能はプラグインへ置く。
+似たチェックが既にある側へ統合する（努力目標。同じ判定を2か所で保守しないため）。
+
+- `pytools/claude_hook/pretooluse.py`（個人のhook）は、chezmoiで自分のアカウントの`~/.claude/settings.json`にだけマージされる。
+  新しいツール名を対象にするときは、`share/claude_settings_json_managed.posix.json`と`share/claude_settings_json_managed.win32.json`の`matcher`を確かめる。
+- `hooks.json`と`share/claude_settings_json_managed.*.json`が指すスクリプトの改名・移動・削除は、起動パスの互換性維持に従う。
+  定義は`agent-basics:agent-document-standards/SKILL.md`「hookスクリプトの基本プロトコル」にある。
+  配布先で導入エラーになる配置は新しい配布物に残さず、以前のバージョンの実体の保持か更新時の移行処理で、更新前の配置を参照する呼び出しを保つ。
+- 同じイベントへhookを足すときのエントリーポイントの集約（同節）は、matcherの条件が互いに重ならない登録なら満たすものとして扱う。
+  入力契約の違いなどで統合が難しいときは、理由を書いてエントリを分ける。
+
+## agents_serverのツール呼び出しを判定するhook
+
+`agents_server`はユーザーの承認、対話の入力、認証の更新、一覧の取得などの操作を公開せず、実行中のターンの中断だけをセッション単位の`kill`として公開する。
+これを判定するhookは、次の範囲に限る。
+
+- PreToolUseは、`send_message`と`kill`の保存済みのセッションの妥当性と、`<役割名>.subagent.md`で定義した実行命令を伴う起動かを確かめる。
+- `start`の`delegate`、`explore`、`write`のmodeへ、引用枠の外で`<役割名>.subagent.md`の手順による実行命令を直接渡した場合は、タスクの起動形式へ直すよう警告で案内する。
+  `Agent`と`Task`の実行命令では、1行目の正式な命令（`<.subagent.mdの絶対パス>の手順を実行せよ。`）と、役割文書が宣言した入力名の行のほかの行を含む場合と、宣言した必須入力が欠けた場合に警告する。
+  判定は`agent-toolkit/agent_toolkit/_hooks/pretooluse/task_document_launch.py`にある。
+  起動形式の違いだけでは実害がないため遮断せず、入力・所有・認可の検査は実行基盤が持つ。
+  遮断を足すのは、正規の役割初期化を欠くことで回復できない実害が生じる操作を特定できたときに限る。
+- 文書の読解、引用、比較の対象としてのパスの参照、引用の中の実行命令の例、参照だけでは用途が決まらない場合は通し、会話の文脈を推測した遮断と警告をしない。
+- `start`の入力の検証（modeごとの必須項目の不足や不正な混在）と、`send_message`・`kill`の入力形式の検証（`prompt`、`instruction`、`extra_params`、`session_id`の不備）は実行基盤に任せ、原因と次の操作はツールのエラー応答で伝える。
+  hookにツールと同じ受理条件を持たせると、ツールの入力形式が広がったときに正当な入力を誤って警告するためである。
+  実行権限の値はそのままツールへ渡し、新しいターンを始めない`wait`は判定しない。
+- PostToolUseは、成功した`start`（旧名で記録した開始を含むすべてのmode）のcwdと、`wait`、`send_message`、`kill`の後のセッション状態を記録する。
+
+## 複数hook共存時の識別子
+
+`atk-auto`のタグの`source`属性には、agent-toolkit由来のメッセージなら接頭辞を付けない生成元名を、それ以外の生成元なら`<所有者>/<生成元>`の形を書く。
+XMLタグの境界と属性の書き方は`agent-basics:agent-document-standards/SKILL.md`「エージェント宛てメッセージの標識」に従う。
+
+## 遮断と警告の選択
+
+遮断か警告か、反復の通知の抑え方は`agent-basics:agent-document-standards/SKILL.md`「遮断と警告の選択」が定め、本リポジトリの実装は次のとおりである。
+
+- 反復の抑止は`agent_toolkit._hooks.notice`の`formatter`と`warning_formatter`が行い、単位は同じ会話、呼び出し主体、操作範囲である。
+- 既存の呼び出し元が渡す`removable_cause`、`escalate_on_repeat`、`summary`は、入力の受理形式を保つために受け付けるが、回数の通知と遮断への格上げの判定には使わない。
+- 資料の取得・スキルの起動の案内は遮断せず、規範を読まないと書けない引数による拒否も置かない（[操作スキルの取得](../../../../docs/development/internals-session-state-operation-skills.md)、[作業契約の取得](../../../../docs/development/internals-session-state-planning.md)）。
+  読み取りの観測はホストごとにhook入力の形が違い、観測できないホストでは遮断から回復できなくなるためである。
+
+## 通知本文の整形
+
+hookの通知は共有のformatterで作る。
+hookは規範・資料の本文を配送せず、起動するスキルの名前と資料の所在だけを示す（Codexの読取の出力省略を補う目的でも追加文脈へ本文を載せない）。
+本文の配送は会話の文脈を消費し、スキルと読込表による読込と二重の経路になるためである。
+
+生成関数の呼び出しは本書「通知本文の整形例」を参照する。
+
+- Pythonでエージェントへ伝える定型の文言は`agent_toolkit._hooks.notice_text`の定義へ置き、呼び出し元から名前付きの値を渡す。
+  値の並べ方と表示範囲は`notice_render`に置き、定型文を実行側へ書き戻さない。
+- block通知は`block_formatter`、warn通知は`formatter`か`warning_formatter`で整形し、定義で解消手段の`fix`を本文と分ける。
+  `fix`が空か空白だけなら`ValueError`を送出し、整形関数は本文の末尾へ`次の操作: <fix>`の行を足す。
+- `agent-basics:agent-document-standards/SKILL.md`「通知本文の整形」は、次の本文にも適用する。
+  TypeScript製のhookの定型は`agent-toolkit/hooks/automated_message.ts`に置き、`automatedMessage`で包む。
+  Pythonの`agent-toolkit/agent_toolkit/_common/next_action.py`が組み立てる次の操作にも同じ基準を使う。
+- 通知の反復と配送の記録は`agent_toolkit._hooks.notice`で管理する。
+- エージェント宛ての通知は本文3,000文字、1回のhook応答は合計6,000文字以内に収める。
+  ホスト別の上限が厳しければそちらも守る。
+  新しい通知は既存の通知と重複させず、同じ会話で同じ本文を毎回返さない。
+  共通の配送枠に収まる代表例を出力契約のテストに含める。
+
+## 出力フィールドの使い分け
+
+- イベントごとの出力契約は、`agent-toolkit/agent_toolkit/_testing/hook_output_contract.py`が公式のHooksリファレンスからJSON Schemaで定義する。
+  `agent-toolkit/agent_toolkit/_hooks/output_contract_test.py`が、登録済みのすべてのhookの出力をその契約で検証する。
+- 永続のログは`_hooks.stop_session.append_stop_log`などの専用のAPIで書く。
+
+### UserPromptSubmit
+
+- Claude Codeの`UserPromptSubmit`のpayloadは、セッションの現在の名前を`session_title`に持つ。
+- Pythonのコマンドhookは`hookSpecificOutput.sessionTitle`でタイトルを設定し、注記は同じオブジェクトの`additionalContext`に入れて返す。
+- 現在の名前が空か、前回自動で設定した名前と一致するときだけ更新し、ユーザーが手で設定したタイトルを保つ。
+- 命名用の種別は`PostToolUse(Skill)`と手動の起動時の`UserPromptSubmit`が通常の状態に記録し、タイトルは`process-loop`の環境の印と計画名から決める。
+- セッションタイトルの設定はClaude Codeに限る。
+
+### 委譲先で配送本文を検証する
+
+ホストを起動せず、develop-dotfiles「テスト配置」の `isolated_development_state(root)` 内で `user_prompt_submit` に合成JSONを渡す。
+通常発話の対照は子から `AGENT_TOOLKIT_OWNER_SESSION` を除いて `AGENT_TOOLKIT_DELEGATED_SESSION=0`、委譲先の対照は別の隔離先で `AGENT_TOOLKIT_DELEGATED_SESSION=1` とする。
+各回の標準出力・標準エラー・終了コードを分けて保存し、通常発話向けの注記が通常発話の対照だけに現れることを確かめる。
 
 ## 起動通知と発火の仕様
 

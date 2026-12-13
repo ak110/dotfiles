@@ -125,7 +125,7 @@ def test_usage_rejects_allocation(tmp_path: Path, capsys, args):
 
 def test_public_review_round_trip(tmp_path: Path, capsys, monkeypatch):
     store = _seed()
-    monkeypatch.setattr(model_catalog, "cached", lambda engine: {"fixture": ["high"]} if engine == "codex" else None)
+    monkeypatch.setattr(model_catalog, "cached", lambda engine: {"gpt-6.3-astra": ["high"]} if engine == "codex" else None)
 
     def run(action, *args):
         assert _main(tmp_path, "config", "allocation", action, *args) == 0
@@ -140,7 +140,7 @@ def test_public_review_round_trip(tmp_path: Path, capsys, monkeypatch):
         "account": "fixture",
         "engine": "codex",
         "payment": "subscription",
-        "model": "fixture",
+        "model": "gpt-6.3-astra",
         "effort": "high",
         "stage": "execute",
     }
@@ -173,14 +173,14 @@ def test_public_review_round_trip(tmp_path: Path, capsys, monkeypatch):
     assert _main(tmp_path, "config", "usage", "--json") == 0
     assert json.loads(capsys.readouterr().out)["allocation"] == saved
     assert "allocation" not in config_usage.usage_display_snapshot(usage_observation.snapshot(), {})
-    monkeypatch.setattr(model_catalog, "cached", lambda _: {"fixture": ["low"]})
+    monkeypatch.setattr(model_catalog, "cached", lambda _: {"gpt-6.3-astra": ["low"]})
     assert usage_control.review_due()
     assert not usage_control.projection()["current"]
     with pytest.raises(ValueError, match="判断材料"):
         usage_control.review("commit", source)
     result = run("claim")
     assert result["claim"]
-    monkeypatch.setattr(model_catalog, "cached", lambda _: {"fixture": ["high"]})
+    monkeypatch.setattr(model_catalog, "cached", lambda _: {"gpt-6.3-astra": ["high"]})
     write()
     with pytest.raises(ValueError, match="判断材料"):
         usage_control.review("commit", source)
@@ -221,12 +221,12 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
     _subscription("fixture")
     assert config_resolution.connection_order("codex", "delegate") == ("credits", "subscription")
     store = _seed()
-    monkeypatch.setattr(model_catalog, "cached", lambda engine: {"fixture": ["high"]} if engine == "codex" else None)
+    monkeypatch.setattr(model_catalog, "cached", lambda engine: {"gpt-6.3-astra": ["high"]} if engine == "codex" else None)
     claim = usage_control.review("claim", None)["claim"]
     (row,) = store.snapshot().permissions
     assert row.account.subscription and row.account.credits
     source = tmp_path / "decision.json"
-    candidate = {"stage": "execute", "engine": "codex", "account": "fixture", "model": "fixture", "effort": "high"}
+    candidate = {"stage": "execute", "engine": "codex", "account": "fixture", "model": "gpt-6.3-astra", "effort": "high"}
     source.write_text(
         json.dumps(
             {
@@ -241,8 +241,8 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
         )
     )
     usage_control.review("commit", source)
-    assert config.parse_unresolved_model_candidates("execute") == [("codex", "fixture", "high")]
-    with config_resolution.payg_mode_scope("all", ("execute", ("codex", "fixture", "high"))):
+    assert config.parse_unresolved_model_candidates("execute") == [("codex", "gpt-6.3-astra", "high")]
+    with config_resolution.payg_mode_scope("all", ("execute", ("codex", "gpt-6.3-astra", "high"))):
         assert config_resolution.connection_order("codex", "delegate") == ("subscription", "credits")
     assert config_resolution.connection_order("codex", "delegate") == ("credits", "subscription")
     assert config.parse_unresolved_model_candidates("review") == config.parse_stage_model_candidates(
@@ -257,19 +257,19 @@ def test_launch_uses_saved_candidates_and_current_permissions(tmp_path: Path, mo
         )
         if model == "one":
             assert config.resolve_model_candidates("execute") == [("agy", "two", "medium")]
-    assert config_resolution.stage_model_candidates("execute") == ("codex:fixture/high", "decision")
+    assert config_resolution.stage_model_candidates("execute") == ("codex:gpt-6.3-astra/high", "decision")
     _write_config(tmp_path, values)
     # 旧キーが一時指定に残っていても判断の候補を使う。  pyfltr: allow-comment
     monkeypatch.setattr(config_resolution, "temporary_settings", lambda: {"execute_model": "codex:temporary/low"})
-    assert config.parse_unresolved_model_candidates("execute") == [("codex", "fixture", "high")]
+    assert config.parse_unresolved_model_candidates("execute") == [("codex", "gpt-6.3-astra", "high")]
     monkeypatch.setattr(config_resolution, "temporary_settings", dict)
     monkeypatch.setenv(config._config_env_name("execute_model"), "codex:environment/low")
     assert config.parse_unresolved_model_candidates("execute") == [("codex", "environment", "low")]
     monkeypatch.delenv(config._config_env_name("execute_model"))
-    assert config.parse_unresolved_model_candidates("execute") == [("codex", "fixture", "high")]
+    assert config.parse_unresolved_model_candidates("execute") == [("codex", "gpt-6.3-astra", "high")]
     _write_config(tmp_path, values | {"codex_credits_provider": ""})
     assert config_resolution.connection_order("codex", "delegate") == ("subscription",)
-    assert config.parse_unresolved_model_candidates("execute") == [("codex", "fixture", "high")]
+    assert config.parse_unresolved_model_candidates("execute") == [("codex", "gpt-6.3-astra", "high")]
     # 判断の候補がすべて許可外なら、移行時に一度だけ読んだ初回候補へ戻り、その後の保存値は読まない。  pyfltr: allow-comment
     _write_config(tmp_path, {"execute_model": "codex:later/low"})
     _subscription("other")
@@ -440,9 +440,9 @@ def test_explicit_payg_choice_is_scoped_to_current_account_and_stage(tmp_path, m
 
     _seed()
     _write_config(tmp_path, {"codex_payg_weekly_budget_usd": "100", "codex_payg_provider": "metered"})
-    monkeypatch.setattr(model_catalog, "cached", lambda _: {"fixture": ["high"]})
+    monkeypatch.setattr(model_catalog, "cached", lambda _: {"gpt-6.3-astra": ["high"]})
     result = usage_control.review("claim", None)
-    candidate = {"stage": "execute", "engine": "codex", "account": "fixture", "model": "fixture", "effort": "high"}
+    candidate = {"stage": "execute", "engine": "codex", "account": "fixture", "model": "gpt-6.3-astra", "effort": "high"}
     decision = {
         "reason": "金曜修正の期限を優先し、週枠は月曜のリリースに残す",
         **review_fields(),
@@ -453,7 +453,7 @@ def test_explicit_payg_choice_is_scoped_to_current_account_and_stage(tmp_path, m
     source.write_text(json.dumps({"claim": result["claim"], "decision": decision}))
     saved = usage_control.review("commit", source)
     assert saved["reason"] == decision["reason"]
-    model = ("codex", "fixture", "high")
+    model = ("codex", "gpt-6.3-astra", "high")
     assert config_resolution.prefer_metered("execute", model)
     assert not config_resolution.prefer_metered("review", model)
     assert not config_resolution.prefer_metered("execute", ("codex", "other", "high"))
@@ -550,12 +550,12 @@ def test_review_compares_model_versions_and_reuses_plan(tmp_path, monkeypatch, c
 
     cold = run("claim", "--work-revision", "1")
     assert not cold["catalogs"]["codex"]
-    models.update({"stable-v1": ["medium"], "new-v2": ["high"]})
+    models.update({"gpt-6.2-astra": ["medium"], "gpt-6.3-astra": ["high"]})
     assert usage_control.review_due()
     for revision, (model, reason) in enumerate(
         [
-            ("new-v2", "金曜の修正は同じ版のレビュー精度の評判を暫定採用。費用より見逃しを減らす"),
-            ("stable-v1", "誤指摘の修正が2回続いた。精度を優先し、待たずに別の小修正を先行する"),
+            ("gpt-6.3-astra", "金曜の修正は同じ版のレビュー精度の評判を暫定採用。費用より見逃しを減らす"),
+            ("gpt-6.2-astra", "誤指摘の修正が2回続いた。精度を優先し、待たずに別の小修正を先行する"),
         ],
         1,
     ):
@@ -590,8 +590,8 @@ def test_review_compares_model_versions_and_reuses_plan(tmp_path, monkeypatch, c
         repeated = run("claim")
         assert repeated["claim"] is None and repeated["concurrency"] == 2
     usage_settings.record_metadata("codex", {"account": "other", "contract": "pro"})
-    assert config.parse_unresolved_model_candidates("review") != [("codex", "stable-v1", "medium")]
-    assert config_resolution.allocated_codex_fast("review", "stable-v1", "subscription") is None
+    assert config.parse_unresolved_model_candidates("review") != [("codex", "gpt-6.2-astra", "medium")]
+    assert config_resolution.allocated_codex_fast("review", "gpt-6.2-astra", "subscription") is None
 
 
 def test_only_material_changes_reopen_regular_review(tmp_path, monkeypatch):

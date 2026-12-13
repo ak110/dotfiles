@@ -74,12 +74,12 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 ## 処理量の目標と未達時の処置
 
 - 目標: ユーザーが求める処理量として、マージ用AWIを除いた採用の件数で直近3時間に60件くらいとする。
+  3時間より前から処理できたのに残る仕事（積み残し）が0件なら、60件未満でも未達にしない。
   `agent-toolkit:process-wi/SKILL.md`「進行の観測」の目標は使わない。
-- 「キューの再判定」の各turnで`atk wi process-loop status`の件数を目標と比べ、実績・目標・判定をturnの出力に残す。
+- 「キューの再判定」の各turnで`atk wi process-loop status`が示す実績・積み残し・判定を、turnの出力に残す。
   目標は仕事をためる基準ではない。
-  処理できる仕事が残らず、遅れもないときだけ供給不足として未達の処置を省く。
   達成時も未割当や進まない工程が残れば「選定」で配分を見直す。
-- 未達の時と、レーンの遅れ（統合準備から統合されない、developが進まない、`atk status`の「見込み超過」など）を見つけたときは、同じturnで次を実行し、報告や先送りで終えない。
+- `status`の判定が未達の時と、レーンの遅れ（統合準備から統合されない、developが進まない、`atk status`の「見込み超過」など）を見つけたときは、同じturnで次を実行し、報告や先送りで終えない。
   1. 直近3時間に統合したレーン（なければ最も長く動くレーン）の起動から統合までを記録から工程（計画待ち・実装・試験と実行枠の待ち・レビュー待ち・CI待ち・統合待ち・差し戻し）ごとに集計し、最長の工程を律速とする。
      内訳は段階ごとの所要・待ち・回数を添えてturnの出力に残す。
      「キューの再判定」の伝言に対象のレーンと工程の行があればそれを使い、行がないか未取得と示されていれば`atk wi process-loop snapshot`で取る。
@@ -99,11 +99,12 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 
 - 運用全体の処理量の目標は個々のAWIの完成条件にせず、本書「処理量の目標と未達時の処置」で照合する。
   レーンで自然な出来事の観測を待たせず、採否に必要な観測と採用後の効果の確認を`agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」で分ける。
-- レーンは`atk lane create --repo <リポジトリの絶対パス> --base-branch <統合先branch> --lane lane-<先頭WIのID> --wi <WI>`で作り、担当を`agents start`で起動する。
+- 作成前に`agent-toolkit:process-wi/SKILL.md`「レーンの準備」で固有手順を確かめる。
+  `atk lane create --repo <リポジトリの絶対パス> --base-branch <統合先branch> --lane lane-<先頭WIのID> --wi <WI>`に必要な`--commands-file`を加え、準備の検収後に`agents start`で起動する。
   統合先worktreeを使うときは、`--repo`と`--base-branch`の代わりに`--integration-worktree <統合先worktreeの絶対パス>`を渡す。
   既存のレーンへは今の割当も`--wi`に並べて足し、次の統合では、足したWIを統合入力の`wis`へ`commands: []`で並べ、処置するまで`processed_wis`へ入れない（`atk lane integrate`が入力に求める形）。
   起動引数は`subagent_md_path: exec`、`cwd`はレーンの作業ツリー、`whole_contract_path`はオーケストレーターが書く作業契約（process-loopのオーケストレーターが管理するレーンであることと、対象のWI）とする。
-  `extra_params`に`担当種別: レーン担当`、`所有登録`、`統合先worktree`、`統合先branch`、`レーン識別子`、`環境構築: レーン担当が実行`を渡す。
+  `extra_params`に`担当種別: レーン担当`、`所有登録`、`統合先worktree`、`統合先branch`、`レーン識別子`、準備結果に応じた`環境構築`を渡す。
 - 担当は相の区切りを`atk lane report`のファイルで報告する（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
   オーケストレーターは報告とGitの事実を読み、計画を受け入れたら`instruction: 実装開始`、統合準備を受け入れたら`instruction: 統合許可`と承認HEADの`supplement`を`agents send-message`で送る。
   `統合許可`の前に`agent-toolkit:process-wi/SKILL.md`「統合の許可（オーケストレーター）」を読み、伝言の「集約の候補」の組は同節でまとめて渡す。
@@ -121,7 +122,8 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 
 ## 定期の仕事
 
-スーパーバイザーの伝言の`定期:`の行を受け取ったら`agent-toolkit:process-loop-upkeep`「定期の仕事」を読んで実施し、済ませた仕事を`atk wi process-loop periodic-done <仕事>`で記録する。
+スーパーバイザーの伝言の`定期:`の行を受け取ったら`agent-toolkit:process-loop-upkeep`「定期の仕事」を読んで実施する。
+点検報告は報告の保存で、ほかの仕事は`atk wi process-loop periodic-done <仕事>`で記録する。
 交代の理由が配布物の更新の後任は、同書「自ホストのdotfilesの更新（`dotfiles-update`）」の手順5に従う。
 
 ## 交代とturnの返却

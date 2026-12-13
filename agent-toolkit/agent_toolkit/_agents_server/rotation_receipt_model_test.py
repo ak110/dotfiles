@@ -12,11 +12,33 @@ from dataclasses import dataclass, replace
 
 import pytest
 
+from agent_toolkit._testing import interleaving_mutants
+
 _OWNERS = ("launcher", "first-owner", "second-owner")
 _ACTORS = (*_OWNERS, "legitimate-successor", "unrelated")
 _RESERVATIONS = ("candidate-a", "candidate-b")
 _ORDER = {"": ("print", "record"), "record-before-print": ("record", "print")}
 """ロックの下で所有と記録を確かめてから進む2段の順序。既定は出力してから記録する。  pyfltr: allow-comment"""
+_KNOWN_REGRESSIONS = (
+    ("physical-owner-only", "owner"),
+    ("replace-reservation", "one-successor"),
+    ("per-recipient-journal", "once-unless-crashed"),
+    ("no-owner-check", "lost"),
+    ("unlocked", "once-unless-crashed"),
+    ("record-before-print", "lost"),
+    ("delete-before-journal", "lost"),
+)
+"""既知の誤り（負の対照）と、それが破る性質。
+
+pyfltr: allow-comment
+"""
+_MUTANT = interleaving_mutants.selected(
+    "AGENT_TOOLKIT_ROTATION_RECEIPT_INTERLEAVINGS_MUTANT", tuple(defect for defect, _violation in _KNOWN_REGRESSIONS)
+)
+"""主検査を既知の誤りの版で探索する。内容は`.claude/skills/rotation-receipt-interleavings/SKILL.md`「検査が働く証拠」にある。
+
+pyfltr: allow-comment
+"""
 _COUNT_LIMIT = 3
 """案内回数を数える上限。停止と再案内を繰り返す順序でも状態を有限に保つ。  pyfltr: allow-comment"""
 
@@ -202,7 +224,9 @@ def _explore(
 
 
 def test_ownership_and_announcement_model() -> None:
-    states, reached, counterexample, duplicates = _explore("")
+    if _MUTANT:
+        interleaving_mutants.announce(_MUTANT)
+    states, reached, counterexample, duplicates = _explore(_MUTANT)
     print(f"共通モデルの到達状態: {states}、重複した案内の状態（案内回数: 状態数）: {duplicates}")
     assert states > 1 and counterexample is None
     assert duplicates, "出力の後・記録の前の停止による重複に到達していない"
@@ -237,18 +261,7 @@ def test_ownership_and_announcement_model() -> None:
     } <= reached
 
 
-@pytest.mark.parametrize(
-    ("defect", "violation"),
-    [
-        ("physical-owner-only", "owner"),
-        ("replace-reservation", "one-successor"),
-        ("per-recipient-journal", "once-unless-crashed"),
-        ("no-owner-check", "lost"),
-        ("unlocked", "once-unless-crashed"),
-        ("record-before-print", "lost"),
-        ("delete-before-journal", "lost"),
-    ],
-)
+@pytest.mark.parametrize(("defect", "violation"), _KNOWN_REGRESSIONS)
 def test_model_rejects_known_regression(defect: str, violation: str) -> None:
     _, _, counterexample, _ = _explore(defect)
     assert counterexample is not None and counterexample[0] == violation

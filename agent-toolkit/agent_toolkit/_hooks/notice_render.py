@@ -221,6 +221,13 @@ def wi_queue_changes(*, changes: Sequence[Sequence[str] | str], guidance: str) -
     return NoticeText(templates.ASSEMBLY["WI_QUEUE_CHANGES_BODY"] + "。".join(parts) + "。" + guidance)
 
 
+def improvement_missing_status(*, lines: Sequence[str]) -> NoticeText:
+    shown = _excerpt(" / ".join(lines).replace("<", "&lt;"), 1200)
+    return NoticeText(
+        templates.ASSEMBLY["IMPROVEMENT_MISSING_BODY"].format(lines=shown), templates.ASSEMBLY["IMPROVEMENT_MISSING_FIX"]
+    )
+
+
 def improvement_category(*, status: str, categories: Sequence[str]) -> NoticeText:
     value = (
         templates.ASSEMBLY["IMPROVEMENT_CATEGORY_VALUE_2"]
@@ -499,8 +506,17 @@ def utterance_work_contract_record_failed(*, error: str) -> NoticeText:
     )
 
 
-def example_scope(*, sentences: Sequence[str], is_investigation: bool) -> NoticeText:
+def example_scope(
+    *, sentences: Sequence[str], urls: Sequence[int], materials: Sequence[int], is_investigation: bool
+) -> NoticeText:
+    candidates = []
+    for key, lines in (("EXAMPLE_SCOPE_URL", urls), ("EXAMPLE_SCOPE_MATERIAL", materials)):
+        if lines:
+            span = str(lines[0]) if len(lines) == 1 else f"{lines[0]}〜{lines[-1]}"
+            candidates.append(templates.ASSEMBLY[key].format(span=span))
     body = templates.ASSEMBLY["EXAMPLE_SCOPE_BODY"].format(sentences="\n".join(sentences))
+    if candidates:
+        body += templates.ASSEMBLY["EXAMPLE_SCOPE_CANDIDATES"].format(candidates="、".join(candidates))
     if is_investigation:
         body += templates.ASSEMBLY["EXAMPLE_SCOPE_PART"]
     return NoticeText(body)
@@ -508,6 +524,18 @@ def example_scope(*, sentences: Sequence[str], is_investigation: bool) -> Notice
 
 def wi_filename_lookup(*, names: Sequence[str]) -> NoticeText:
     return NoticeText(templates.ASSEMBLY["WI_FILENAME_LOOKUP_BODY"].format(names=" ".join(names)))
+
+
+def queued_utterance(*, prompt: str) -> NoticeText:
+    head = _excerpt(" ".join(prompt.split()), 120)
+    return NoticeText(templates.ASSEMBLY["QUEUED_UTTERANCE_BODY"].format(head=head))
+
+
+def x_post_fetch(*, post_id: str) -> NoticeText:
+    return NoticeText(
+        templates.ASSEMBLY["X_POST_FETCH_BODY"].format(post_id=post_id),
+        templates.ASSEMBLY["X_POST_FETCH_FIX"].format(post_id=post_id),
+    )
 
 
 def intake_edit_target(*, path: str) -> NoticeText:

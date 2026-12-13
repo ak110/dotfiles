@@ -13,6 +13,10 @@ NOTICES = {
         "公開待ちと放置されたレーンの点検",
         "統合済みで未公開の変更と片付いていないレーンを確かめ、公開担当の起動か片付けを判断する",
     ),
+    "report": (
+        "画面への点検報告",
+        "process-loop-upkeepの「画面への点検報告」に従いatk wi process-loop judgment reportで記録する",
+    ),
     "operations": ("サービスのログ点検", "atk ops checkで異常をまとめ、既存WIと照合して起票か追記をする"),
     "followup": ("追従一覧の確認", "巡回対象の姉妹以外で未確認の項目を数え、重複を除いて適用AWIを起こす"),
     "queue": (

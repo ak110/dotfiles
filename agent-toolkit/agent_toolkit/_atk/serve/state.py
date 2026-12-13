@@ -141,7 +141,7 @@ class ServeState(watchdog.events.FileSystemEventHandler):
 
     def _publish_if_running(self) -> None:
         with self._lock:
-            if self._stopped:
+            if self._stopped or self.stop_requested.is_set():
                 return
         self.publish()
 
@@ -150,8 +150,18 @@ class ServeState(watchdog.events.FileSystemEventHandler):
         if event.is_directory or not any(str(path).endswith(".md") for path in paths):
             return
 
-        if self.change_listener is not None:
-            self.change_listener()
+        self._schedule_change()
+
+    @typing.override
+    def on_events_lost(self, event: watchdog.events.EventsLostEvent) -> None:
+        self._schedule_change()
+
+    def _schedule_change(self) -> None:
+        with self._lock:
+            if self._stopped or self.stop_requested.is_set():
+                return
+            if self.change_listener is not None:
+                self.change_listener()
         if self.debounce_seconds <= 0:
             with self._lock:
                 if self._stopped:

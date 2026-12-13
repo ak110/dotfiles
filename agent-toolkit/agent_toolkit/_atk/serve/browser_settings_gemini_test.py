@@ -71,11 +71,14 @@ async def test_gemini_key_is_masked_and_shows_prepay_conditions(
         row = page.locator('[data-setting="gemini_credits_api_key"]')
         await _open_setting(row)
         await expect(row).not_to_contain_text("既定値:")
-        await expect(row).to_contain_text("後払いや請求書払いのキーを登録すると実費が上限なく")
-        for term in ("最低5ドル", "自動チャージ", "約10分間", "請求書払い", "実費が上限なく", "同意", "1担当"):
+        for term in ("前払い", "最低5ドル", "自動チャージ", "1つの環境"):
             await expect(row).to_contain_text(term)
-        await expect(row).to_contain_text("gemini_payg_api_keyに登録し直してください")
+        for term in ("登録し直", "後払い", "約10分間", "請求書払い", "実費が上限なく", "同意", "1担当"):
+            await expect(row).not_to_contain_text(term)
+        assert await row.evaluate("""e => e.querySelector('.setting-description').clientWidth ===
+            e.querySelector('.settings-form-actions').clientWidth""")
         await expect(row).not_to_contain_text("dummy-retired")
+        await _screenshot(page, "gemini-settings")
         field = row.get_by_label("browser-test", exact=True)
         await expect(field).to_have_attribute("type", "password")
         return field
@@ -110,6 +113,8 @@ async def test_gemini_key_is_masked_and_shows_prepay_conditions(
         assert not any(key in text for key in keys for text in printed)
         await _screenshot(page, f"usage-google-benefit-{str(registered).lower()}")
 
+    assert config_settings.load_config()["gemini_credits_api_key"] == "dummy-retired"
+    await agree(True)
     cli("config", "set", "gemini_credits_api_key", keys[0])
     await agree(True, usage=True)
     await screen_save(keys[1])

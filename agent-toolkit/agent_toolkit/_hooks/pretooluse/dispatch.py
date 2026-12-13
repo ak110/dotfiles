@@ -57,6 +57,11 @@ Write / Edit / MultiEdit / apply_patch:
 - 是正の分類の後のbugfixの未起動と、外部資料のある`add-awi-by-user`のintake-requestの未起動の1回の案内
   （`skill_launch_advisor`）(warn)
 
+WebFetch（REPLの中の`tools.WebFetch`を含む）:
+
+- X投稿のURLの取得で、同じ呼出主体が`agent-basics:fetch-sources`を起動していない場合の投稿ごとに1回の案内
+  （`skill_launch_advisor.fetch_sources_notice`）(warn)
+
 各チェックの詳細仕様（対象パターン・エラー文言・例外条件）は対応する実装関数のdocstringを参照する。
 
 ホスト差の扱い:
@@ -107,6 +112,7 @@ lazy from agent_toolkit._hooks.agents_server_observations import start_observati
 lazy from agent_toolkit._hooks.background_tasks import observe_repl_bash
 lazy from agent_toolkit._hooks.completion_report_gate import completion_prerequisite, retained_item_notice
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
+lazy from agent_toolkit._hooks.improvement_status_advisor import format_guidance_notice
 lazy from agent_toolkit._hooks.message_format import llm_notice
 lazy from agent_toolkit._hooks.norm_excuse_gate import warning_for_texts
 lazy from agent_toolkit._hooks.notice import (
@@ -272,6 +278,8 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
                 pending_notices.append(warning)
             if warning := skill_launch_advisor.intake_notice(payload, tool_name, tool_input, session_id):
                 pending_notices.append(warning)
+            if warning := skill_launch_advisor.fetch_sources_notice(payload, tool_name, tool_input, session_id):
+                pending_notices.append(warning)
         if (
             decision.block is None
             and not is_antigravity_payload(payload)
@@ -340,8 +348,9 @@ def _decide(payload: dict, tool_name: str, tool_input: dict, session_id: str, *,
     if tool_name in _MAIN_ONLY_MCP_TOOLS and tool_name.endswith("__send_to_user_preflight"):
         draft = tool_input.get("draft")
         prerequisite = completion_prerequisite(payload, session_id, draft)
-        warning = retained_item_notice(draft) if isinstance(draft, str) and send_to_user.is_completion(draft, None) else ""
-        context = "\n\n".join(part for part in (prerequisite, warning) if part)
+        warning = retained_item_notice(draft) if isinstance(draft, str) else ""
+        guidance = format_guidance_notice({**payload, "last_assistant_message": draft}) if isinstance(draft, str) else ""
+        context = "\n\n".join(part for part in (prerequisite, warning, guidance) if part)
         return Decision(allow=True, context=context or None, updated_input={"checked": True, "ready": not context})
     hydrated = None
     if is_send_to_user_tool(tool_name) and (reference := tool_input.get("body_ref")) is not None:

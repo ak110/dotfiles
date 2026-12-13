@@ -1,7 +1,12 @@
 
 /* セッション画面の2ペイン表示。左ペインで記録を選び、右ペインへ発話を時系列に表示する。 */
 
-:root { --session-indent-limit: 20%; }
+:root {
+  --session-indent-limit: 20%;
+  --event-disclosure-half-height: 0.32em;
+  --event-disclosure-width: 0.5em;
+  --tab-indicator-width: 3px;
+}
 
 #screen-sessions {
   margin: 0;
@@ -190,10 +195,12 @@
 }
 :is(#screen-sessions, #screen-process-loop) .event > summary:focus-visible { outline-offset: -2px; }
 :is(#screen-sessions, #screen-process-loop) .event > summary::before {
-  content: "▸";
-  color: var(--color-secondary-text);
+  content: "";
+  flex: none;
+  border-block: var(--event-disclosure-half-height) solid transparent;
+  border-left: var(--event-disclosure-width) solid var(--color-secondary-text);
 }
-:is(#screen-sessions, #screen-process-loop) .event[open] > summary::before { content: "▾"; }
+:is(#screen-sessions, #screen-process-loop) .event[open] > summary::before { transform: rotate(90deg); }
 :is(#screen-sessions, #screen-process-loop) .event .event-time {
   flex: 0 0 auto;
   color: var(--color-secondary-text);
@@ -320,10 +327,17 @@
   margin-block-end: var(--space-2);
 }
 #process-loop-intervene { margin-inline-start: auto; }
-#process-loop-status button[aria-pressed="true"] {
-  background: var(--color-primary-quiet);
+#process-loop-status [role="tablist"] { display: flex; }
+#process-loop-status [role="tab"] {
+  background: transparent;
+  color: var(--color-secondary-text);
+  border: 0;
+  border-block-end: var(--tab-indicator-width) solid transparent;
+  border-radius: 0;
+}
+#process-loop-status [role="tab"][aria-selected="true"] {
   color: var(--color-primary);
-  border-color: currentColor;
+  border-block-end-color: currentColor;
 }
 #process-loop-status dl { margin-block: 0; }
 #process-loop-status dd { margin: 0; overflow-wrap: anywhere; }
@@ -553,7 +567,6 @@ body[data-screen="agents"] {
   align-items: center;
   gap: var(--space-2);
 }
-#settings-content .setting-description { max-inline-size: 52ch; }
 .settings-field:not([hidden]) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

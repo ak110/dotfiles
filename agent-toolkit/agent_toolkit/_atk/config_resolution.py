@@ -413,7 +413,7 @@ def _usable_user_candidates(stage: str, value: str, launch_kind: str | None) -> 
 
 
 def stage_model_candidates(stage: str, *, launch_kind: str | None = None) -> tuple[str, str]:
-    """環境変数、一時指定、端末の上書き、期間配分の判断、初回候補の順で候補列と出所を返す。  pyfltr: allow-comment"""
+    """環境変数、一時指定、ユーザー設定、期間配分の判断、初回候補の順で候補列と出所を返す。  pyfltr: allow-comment"""
     key = f"{stage}_model"
     if key not in config_settings.MODEL_DEFAULTS:
         raise KeyError(stage)

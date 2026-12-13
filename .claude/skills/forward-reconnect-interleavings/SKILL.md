@@ -1,5 +1,5 @@
 ---
-verified-digest: 470586d9cf2ff273208656daf6adef9d6663ad7bfdaf5520e093356607c13263
+verified-digest: e49f6bcbda3b505725536d175c1b702c1b803b3ed954e8cbc92eb225077702cb
 name: forward-reconnect-interleavings
 user-invocable: false
 description: >
@@ -124,7 +124,21 @@ cd <dotfilesのworktree>/agent-toolkit && uv run --frozen pytest -v -s -o addopt
 
 性質7の30通りはすべて、最後の点検で常駐の世代が受付先に戻り、退役の印がない（2026-12-10、合計49件の試験が成功）。
 
-検査が働くことは、作業ツリーのコードへ次の変異を一時的に適用して確かめてから戻した。
+## 検査が働く証拠
+
+毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で次の変異を1つずつ適用し、検査が失敗することを確かめる。
+検出できない変異があれば、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
+
+変異は、変数`AGENT_TOOLKIT_FORWARD_RECONNECT_INTERLEAVINGS_MUTANT`へ変異の名前を指定して当てる。
+
+- `no-recovery-launch`: `service_forward.ensure_service`を、2回目以降の呼び出しで`ConnectionRefusedError`を送出する版へ差し替え、再接続の後の接続失敗から復旧する経路を外す。
+  期待する失敗は、通常の範囲の`shutdown`・`switch-shutdown`などで本書「性質と害」の性質1・2が破れること（終了コード1、起動なし）である。
+
+対象のコードか検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で上の変異が今も検出されることを確かめる。
+差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先と本節を合わせて直す。
+性質やシナリオを足したときは、それを破る変異を検査へ加え、同スクリプトの`MUTANTS`へ登録する。
+
+次の変異は、作業ツリーのコードへ一時的に適用して確かめてから戻した。
 
 - 修正前のコード（`01e31f5c1^`の`service_forward.py`。再接続で公開先のrootから`ensure_service`を呼ぶ）: `switch`と`switch-shutdown`で性質1が破れた。
   反例（`switch`）: `B.start`、`B.publish`、`A.close`、`A.retire`、`forwarder.receive-eof`、`forwarder.startup-lock`の後、Aがepoch 3で再予約されて起動した。

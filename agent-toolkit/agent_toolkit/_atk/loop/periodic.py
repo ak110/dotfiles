@@ -1,7 +1,7 @@
 """オーケストレーターへ期日で渡す定期の仕事と、オーケストレーターが記録する前回の実施時刻。  pyfltr: allow-comment
 
 期日は起こしの間隔と分け、仕事ごとに前回の実施（オーケストレーターの記録）から数える。
-記録はオーケストレーターが`atk wi process-loop periodic-done`で`periodic.json`へ書き、スーパーバイザーは読むだけにする。
+点検報告は`judgment report`、ほかの仕事は`periodic-done`で`periodic.json`へ書き、スーパーバイザーは読むだけにする。
 スーパーバイザーの`state.json`と分けるのは、スーパーバイザーとオーケストレーターが同じファイルを書き合って更新を失わないためである。
 """
 
@@ -34,6 +34,7 @@ JOBS: tuple[Job, ...] = (
     Job("alerts"),
     Job("publication"),
     Job("queue"),
+    Job("report"),
     Job("operations", 3 * 3600),
     Job("followup", 24 * 3600),
 )

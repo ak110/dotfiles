@@ -1,5 +1,5 @@
 ---
-verified-digest: 91b0f067df506b394a195580c069ff67a50a1de3b3ab97ea1c9a663ee9f48e03
+verified-digest: 1104274a2da33d9bdb03a7d706e4005d392d9acd4002579d42a228badee67625
 name: operation-approval-interleavings
 user-invocable: false
 description: >
@@ -91,6 +91,36 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
   直接回答とUWIのどちらの経路も、保存排他の中で読取時点の記録との完全一致を求めており、先の要求が残り回数を減らしただけで照合をやめていた。
   `fix(operation-permissions): 並行する要求が回数付きの承認の残りを拒否しないようにする`で、同一性の照合を質問・回答・要求に限り、状態と残り回数を`consume`で判定する形に直した。
 
+## 検査が働く証拠
+
+毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で次の変異を1つずつ適用し、検査が失敗することを確かめる。
+検出できない変異があれば、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
+
+変異は、変数`AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS_MUTANT`へ変異の名前を指定して当てる。
+
+- `approval-state-ignored`: `operation_approvals.matches`を、承認の状態を`approved`とみなしてから元の関数で照合する版へ差し替える。
+  期待する失敗は、通常の範囲の`direct-once`・`uwi-once`で本書「性質と害」の性質1が破れることである。
+
+対象のコードか検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で上の変異が今も検出されることを確かめる。
+差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先と本節を合わせて直す。
+性質やシナリオを足したときは、それを破る変異を検査へ加え、同スクリプトの`MUTANTS`へ登録する。
+
+過去に作業ツリーのコードへ次の変異を一時的に適用し、`AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all`で確かめてから戻した。
+
+- `operation_approvals.matches`の`state == "approved"`の照合を外す: `direct-once`・`uwi-once`とその取消ありで性質1が破れた。
+- `revoke_permission`の直接回答の承認を`revoked`にする処理と、`pretooluse`の保留中の拒否の`revoked`の確認を外す: 直接回答の取消ありの4シナリオで性質2が破れた。
+  どちらか片方だけを外した変異は、もう一方が取消を止めるため違反にならない。
+- `_consume_uwi`でセッション状態の保存の失敗を無視する: `session-write`を注入したUWIの4シナリオで性質4が破れた。
+- 上記の修正の前のコード: `direct-count2`と`uwi-count2`で性質3が破れた。
+- `matches`と`consume`の残り回数の照合を外す変異は、残り1回の消費で状態が`consumed`になり状態の照合が止めるため、違反にならない（等価な変異）。
+- `_consume_uwi`で実行記録の保存を省く: UWIの12シナリオのうち10シナリオ（失敗を注入しない`uwi-once`・`uwi-count2`を含む）で性質4（実行記録）が破れた。
+- `_consume_uwi`で消費のcommitを省く: UWIの12シナリオのうち10シナリオ（失敗を注入しない`uwi-once`・`uwi-count2`を含む）で性質4（commit）が破れた。
+- 直接回答の経路で`consume`を呼ばずに消費したことにする: 直接回答の8シナリオのうち7シナリオで性質1（回数か消費の回数）が破れ、一部では性質3も破れた。
+- 直接回答の経路で実行記録の保存を省く: 直接回答の8シナリオすべてで性質4（実行記録）が破れた。
+- `operation_approvals.matches`の`request_hash`の照合を外す: 照合の軸の契約試験`test_approval_does_not_match_operation_differing_in_one_field`の4件と既存の1件が失敗した。
+- 変異を戻した後、全20シナリオで違反なしの結果へ戻ったことを確かめた。
+- 実行レビュー担当が性質の文面を確定した後（2026年11月24日）、確定した文面に検査の判定を照らし、上記のすべての変異を再実行して同じ結果を得た。
+
 ## 欠陥と検証の誤りの区別
 
 反例の各行は、主体と、その主体が実行した手順の名前である。
@@ -106,18 +136,3 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all u
   確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/operation-approval-interleavings/SKILL.md`で記録を進める。
 - 永続状態への新しい読取・書込の経路を足したときは、`_instrument`で手順として止める。
   止めない経路の順序は列挙されない。
-- 検査が働くことは、作業ツリーのコードへ次の変異を一時的に適用し、`AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS=all`で確かめてから戻した。
-  - `operation_approvals.matches`の`state == "approved"`の照合を外す: `direct-once`・`uwi-once`とその取消ありで性質1が破れた。
-  - `revoke_permission`の直接回答の承認を`revoked`にする処理と、`pretooluse`の保留中の拒否の`revoked`の確認を外す: 直接回答の取消ありの4シナリオで性質2が破れた。
-    どちらか片方だけを外した変異は、もう一方が取消を止めるため違反にならない。
-  - `_consume_uwi`でセッション状態の保存の失敗を無視する: `session-write`を注入したUWIの4シナリオで性質4が破れた。
-  - 上記の修正の前のコード: `direct-count2`と`uwi-count2`で性質3が破れた。
-  - `matches`と`consume`の残り回数の照合を外す変異は、残り1回の消費で状態が`consumed`になり状態の照合が止めるため、違反にならない（等価な変異）。
-  - `_consume_uwi`で実行記録の保存を省く: UWIの12シナリオのうち10シナリオ（失敗を注入しない`uwi-once`・`uwi-count2`を含む）で性質4（実行記録）が破れた。
-  - `_consume_uwi`で消費のcommitを省く: UWIの12シナリオのうち10シナリオ（失敗を注入しない`uwi-once`・`uwi-count2`を含む）で性質4（commit）が破れた。
-  - 直接回答の経路で`consume`を呼ばずに消費したことにする: 直接回答の8シナリオのうち7シナリオで性質1（回数か消費の回数）が破れ、一部では性質3も破れた。
-  - 直接回答の経路で実行記録の保存を省く: 直接回答の8シナリオすべてで性質4（実行記録）が破れた。
-  - `operation_approvals.matches`の`request_hash`の照合を外す: 照合の軸の契約試験`test_approval_does_not_match_operation_differing_in_one_field`の4件と既存の1件が失敗した。
-  - 変異を戻した後、全20シナリオで違反なしの結果へ戻ったことを確かめた。
-  - 実行レビュー担当が性質の文面を確定した後（2026年11月24日）、確定した文面に検査の判定を照らし、上記のすべての変異を再実行して同じ結果を得た。
-- 変更後も、守る性質の向きにコードを一時的に壊して失敗することを確かめてから戻す。

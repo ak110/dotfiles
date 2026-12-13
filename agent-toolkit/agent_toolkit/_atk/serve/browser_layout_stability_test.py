@@ -15,6 +15,7 @@ import typing
 import playwright.async_api
 import pytest
 
+from agent_toolkit._atk import config_screen
 from agent_toolkit._atk.serve import settings_routes, usage_routes
 from agent_toolkit._common import payg_budget
 from agent_toolkit._testing.serve_browser_harness_support import (  # noqa: F401  # pylint: disable=unused-import
@@ -635,6 +636,8 @@ async def test_retained_host_order_and_late_update(
 ) -> None:
     """末尾のホストが先に応答しても、一覧の順と表示済みの行の位置を保つ。  pyfltr: allow-comment"""
     hosts = ("zeta", "alpha")
+    config_screen.update_settings({"action": "set", "key": "serve_host", "value": "local-host"})
+    config_screen.update_settings({"action": "set", "key": "claude_payg_weekly_budget_usd", "value": "100"})
     page = screen_harness.page
     expect = playwright.async_api.expect
     store = screen_harness.observations
@@ -681,7 +684,7 @@ async def test_retained_host_order_and_late_update(
     await page.set_viewport_size({"width": width, "height": 900})
     await page.goto(screen_harness.base_url + "/settings")
     summary = page.locator('[data-setting="serve_host"] > summary')
-    await expect(summary).to_contain_text(re.compile(r"browser-test.*zeta.*alpha"))
+    await expect(summary).to_contain_text(re.compile(r"browser-test.*zeta.*alpha", re.DOTALL))
     await expect(page.locator(".agent-host-heading")).to_have_text(["browser-test", *hosts])
     rows = page.locator('[data-payg-engine="claude"] .payg-host-row')
     await expect(rows.locator("h6")).to_have_text(["browser-test", *hosts])

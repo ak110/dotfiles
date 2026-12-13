@@ -84,7 +84,8 @@ async def test_weekly_payg_remote_observation_states(
     try:
         await page.goto(root + "/")
         # 利用枠を開く前から、登録済みの端末の値を裏で取得する。  # pyfltr: allow-comment
-        await expect(_rows(page, ready_host)).to_have_count(3)
+        await expect(_rows(page, ready_host)).to_have_count(2)
+        await expect(_row(page, "gemini", ready_host)).to_have_count(0)
         assert set(contacted) == {ready_host, delayed_host}
         if width == 320:
             await page.get_by_label("画面を切り替える").locator("visible=true").select_option("usage")

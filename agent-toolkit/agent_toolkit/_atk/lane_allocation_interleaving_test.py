@@ -26,7 +26,7 @@ from pytilpack import modelcheck
 from agent_toolkit._atk import lane, lane_cleanup, lane_create, lane_integration, lane_records, lane_worktree_cleanup
 from agent_toolkit._atk.wi import lease
 from agent_toolkit._common import state_paths
-from agent_toolkit._testing import git_repository, wi_entry_files
+from agent_toolkit._testing import git_repository, interleaving_mutants, wi_entry_files
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
 _X = "20261207-110000-001.md"
@@ -35,7 +35,7 @@ _Z = "20261207-110000-003.md"
 _LANE_X = "lane-20261207-110000-001"
 _LANE_Y = "lane-20261207-110000-002"
 pytestmark = pytest.mark.usefixtures("own_process_tree")
-_MUTANT = os.environ.get("AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT", "")
+_MUTANT = interleaving_mutants.selected("AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT", ("conversation-owner",))
 _EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_LANE_INTERLEAVINGS", "") == "all"
 
 
@@ -166,15 +166,17 @@ def _mutate(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
     """既知の誤り（持ち主を作った会話のIDで判定する版）を再現する。  pyfltr: allow-comment"""
     if _MUTANT != "conversation-owner":
         return
-    real = lane_records.processing_wis
 
-    def processing_wis(record: dict[str, Any]) -> list[str]:
-        creator = world.creators.get(record["lane"])
-        if creator is not None and creator != _CONVERSATIONS.get(_actor(), creator):
-            return [f"所有する会話{creator}の割当"]
-        return real(record)
+    def make(real: Callable[[dict[str, Any]], list[str]]) -> Callable[[dict[str, Any]], list[str]]:
+        def processing_wis(record: dict[str, Any]) -> list[str]:
+            creator = world.creators.get(record["lane"])
+            if creator is not None and creator != _CONVERSATIONS.get(_actor(), creator):
+                return [f"所有する会話{creator}の割当"]
+            return real(record)
 
-    monkeypatch.setattr(lane_records, "processing_wis", processing_wis)
+        return processing_wis
+
+    interleaving_mutants.replace(monkeypatch, lane_records, "processing_wis", _MUTANT, make)
 
 
 def _returned(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:

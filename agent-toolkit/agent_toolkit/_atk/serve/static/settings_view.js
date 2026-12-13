@@ -225,7 +225,6 @@ export function createSettingsView({content, navigation, actions}) {
       notes.push(`実効値: ${valueLabel(key, item, item.effective)}（${item.source}）`);
     }
     if (item.error) notes.push(item.error);
-    if (item.migration) notes.push(item.migration);
     return notes;
   }
 
@@ -266,6 +265,17 @@ export function createSettingsView({content, navigation, actions}) {
     return [["", "共通"], ...others.map(name => [name, `${name}（共有外）`])];
   }
 
+  function hostSummary(values) {
+    const groups = new Map();
+    for (const [label, text, isDefault] of values) {
+      if (!groups.has(text)) groups.set(text, []);
+      if (!isDefault) groups.get(text).push(label);
+    }
+    if (groups.size <= 1) return values[0]?.[1] ?? "";
+    return [...groups].filter(([, labels]) => labels.length)
+      .map(([text, labels]) => labels.join("・") + ": " + text).join("\n");
+  }
+
   function summaryValue(key) {
     const parts = [];
     for (const [host, label] of hostsFor(key)) {
@@ -275,11 +285,9 @@ export function createSettingsView({content, navigation, actions}) {
       const running = host ? undefined : data("").listen?.[key];
       let text = item.stage?.candidates ?? valueLabel(key, item, item.effective);
       if (running && String(running[0]) !== item.effective) text = `${running[0]}（次回起動: ${text}）`;
-      parts.push([label, text]);
+      parts.push([label, text, text === valueLabel(key, item, item.default)]);
     }
-    const distinct = new Set(parts.map(([, text]) => text));
-    if (distinct.size <= 1) return parts[0]?.[1] ?? "";
-    return parts.map(([label, text]) => `${label}: ${text}`).join(" · ");
+    return hostSummary(parts);
   }
 
   function newRecord(key, title, searchText) {
@@ -421,7 +429,7 @@ export function createSettingsView({content, navigation, actions}) {
       for (const [host, item] of hosts) {
         if (shared.has(host) && host !== first) continue;
         const label = shared.has(host) && shared.size > 1 ? [...shared].map(hostLabel).join("・") : hostLabel(host);
-        values.push([label, item.value]);
+        values.push([label, item.value, item.value === data("").settings[key].default]);
         let row = record.hostRows.get(host);
         if (!row) {
           row = newSettingRow(record, host, label);
@@ -445,7 +453,7 @@ export function createSettingsView({content, navigation, actions}) {
           record.hostRows.delete(host);
         }
       }
-      record.current.textContent = values.length === 1 ? values[0][1] : values.map(([label, value]) => label + ": " + value).join(" · ");
+      record.current.textContent = hostSummary(values);
     }
   }
 
@@ -512,8 +520,7 @@ export function createSettingsView({content, navigation, actions}) {
         group.append(block);
       }
       const values = state.names.filter(host => data(host)?.paths?.[key]).map(host => [hostLabel(host), data(host).paths[key]]);
-      block.querySelector(".settings-current-values").textContent = new Set(values.map(([, value]) => value)).size <= 1 ?
-        values[0]?.[1] ?? "" : values.map(([host, value]) => `${host}: ${value}`).join(" · ");
+      block.querySelector(".settings-current-values").textContent = hostSummary(values);
       block.querySelector(".settings-row-body").replaceChildren(...values.map(([host, value]) => element("p", `${host}: ${value}`)));
     }
   }

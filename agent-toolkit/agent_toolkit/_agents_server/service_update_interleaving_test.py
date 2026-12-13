@@ -25,6 +25,7 @@ from agent_toolkit._agents_server.service_context import ServiceManagers
 from agent_toolkit._agents_server.service_coordinator import ServiceCoordinator
 from agent_toolkit._agents_server.service_generations import GenerationRegistry
 from agent_toolkit._common import agents_generation_index
+from agent_toolkit._testing import interleaving_mutants
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
 _OLD = {"generation": "G1", "epoch": 1, "process": "1:old"}
@@ -34,6 +35,13 @@ _SETTLE_ROUNDS = 60
 _ORDER_TIMEOUT_SECONDS = 60.0
 """1つの順序の実行の上限。試験全体の打ち切りを外した重いシナリオのハングを検出する。  pyfltr: allow-comment"""
 _EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS", "") == "all"
+_MUTANT = interleaving_mutants.selected(
+    "AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS_MUTANT", ("freeze-without-waiting", "observe-ignores-preparing")
+)
+"""既知の誤りの版。内容は`.claude/skills/service-update-interleavings/SKILL.md`「検査が働く証拠」にある。
+
+pyfltr: allow-comment
+"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -253,6 +261,36 @@ async def _explore_one(
     return violations, outcome
 
 
+def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """既知の誤りを`service_turns.TurnGate`へ当てる。
+
+    pyfltr: allow-comment
+    """
+    if _MUTANT == "freeze-without-waiting":
+        interleaving_mutants.require(
+            service_turns.TurnGate("probe", dict(_OLD)), ("_condition", "_freezes", "_preparing"), _MUTANT
+        )
+
+        def without_waiting(_real: Any) -> Any:
+            async def freeze(gate: service_turns.TurnGate, token: str) -> None:
+                async with gate._condition:
+                    gate._freezes.add(token)
+                    gate._preparing.set()
+
+            return freeze
+
+        interleaving_mutants.replace(monkeypatch, service_turns.TurnGate, "freeze", _MUTANT, without_waiting)
+    elif _MUTANT == "observe-ignores-preparing":
+
+        def ignoring(_real: Any) -> Any:
+            async def observe_until_preparing(_gate: service_turns.TurnGate, observe: Any) -> None:
+                await observe
+
+            return observe_until_preparing
+
+        interleaving_mutants.replace(monkeypatch, service_turns.TurnGate, "observe_until_preparing", _MUTANT, ignoring)
+
+
 async def explore(scenario: Scenario, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> dict[str, Any]:
     monkeypatch.setattr(service_coordinator, "_FREEZE_SECONDS", 3600.0, raising=False)
     monkeypatch.setattr(service_coordinator, "_PUBLISHER_PROBE_SECONDS", 3600.0)
@@ -262,6 +300,7 @@ async def explore(scenario: Scenario, monkeypatch: pytest.MonkeyPatch, tmp_path:
         return None
 
     monkeypatch.setattr(service_coordinator, "restore_generation", restore)
+    _mutate(monkeypatch)
     started = time.monotonic()
     counts: Counter[str] = Counter()
     examples: dict[str, tuple[str, ...]] = {}

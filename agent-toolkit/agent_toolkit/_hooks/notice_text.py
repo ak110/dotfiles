@@ -435,6 +435,10 @@ ASSEMBLY: dict[str, str] = {
     "COMPLETION_GUIDANCE_SAVED": "保存・更新したWI: {names}",
     # 実装の結果と巡回  # pyfltr: allow-comment
     "WI_QUEUE_CHANGES_BODY": "WIキューに変化があった: ",
+    "IMPROVEMENT_MISSING_BODY": "次の改善点に`AWI化ステータス:`がない: {lines}",
+    "IMPROVEMENT_MISSING_FIX": "採らない案は報告に載せず、各項目の行頭に`気付いた改善点:`を置き、同じ行の`AWI化ステータス:`に"
+    "`済 <WI名>`・`予定 <区分>`・`修正`・`不要 <区分>`のどれかを付けてください。"
+    "根拠: `agent-toolkit:report-to-user/SKILL.md`「完了報告前の次の一手と改善点の回収」「進捗報告」。",
     "IMPROVEMENT_CATEGORY_VALUE": "不要",
     "IMPROVEMENT_CATEGORY_VALUE_2": "<理由>",
     "IMPROVEMENT_CATEGORY_VALUE_3": "<再開条件>",
@@ -517,7 +521,9 @@ ASSEMBLY: dict[str, str] = {
     "CONFIRMATION_WITHOUT_SUBJECT_QUESTIONS": "質問{index}",
     "CONFIRMATION_WITHOUT_SUBJECT_FIX": "ユーザーだけが決められるなら、該当する問いに「確認区分: 区分: 決めてもらう対象」と、"
     "手元の証拠で決められない理由を書いて送り直す。区分は目的・要件・選好・認可・ユーザー固有の値。"
-    "認可など確認が必要な事項は、回答前に進めない。調査などで決まる問いだけ取り下げて調査・判断へ戻る。",
+    "認可は`confirm-with-user`「認可を要する操作」と、`atk config repos`の`edit`で許されない編集に限る。"
+    "確認が必要な事項は回答前に進めない。処理費用はユーザーの選好ではない。"
+    "作業の選び方・着手時機・費用・手段など自分で決める問いは取り下げる。",
     "DECISION_FACT_QUESTION_BODY": "質問{index}の確認対象「{subject}」は、この会話で調査により確定し"
     "た事実として登録済みである: {value}（出所: {source}）。認可以外の区分では、確定した事実をユ"
     "ーザーへ尋ね直さない。",
@@ -563,11 +569,21 @@ ASSEMBLY: dict[str, str] = {
     "UTTERANCE_RECORD_FAILED_COMPONENT": "発話の記録",
     "UTTERANCE_WORK_CONTRACT_RECORD_FAILED_BODY": "今回のユーザー発話と現行の作業契約との対応を記録できない: {error}",
     "UTTERANCE_WORK_CONTRACT_RECORD_FAILED_COMPONENT": "作業契約の記録",
+    "EXAMPLE_SCOPE_URL": "URL（{span}行目）",
+    "EXAMPLE_SCOPE_MATERIAL": "貼り付け資料など（{span}行目）",
+    "EXAMPLE_SCOPE_CANDIDATES": "同じ発話で依頼の対象の候補を探す範囲: {candidates}。"
+    "例示がこれらの資料についての問いの一例かを「発話の理解」で判断してください。\n",
     "EXAMPLE_SCOPE_BODY": "「発話の理解」では、例が対象の範囲の一例か、依頼の理由として挙げた具体例かを、"
     "同じ発話の他の論点との関係とともに示してください。`agent-toolkit:resolve-user-input/SK"
     "ILL.md`「原文の保持と取り込み」に従い、原文の対象と例示の関係を判断してください。明示された限定は保ち、範囲を仮定する前に例示"
     "以外の候補を「発話の理解」へ挙げてください。"
     "次の各文について、原文・該当例・追加・除外の4項目で範囲を示してください。\n{sentences}\n",
+    "QUEUED_UTTERANCE_BODY": "ターンの途中にユーザー発話が届いた（冒頭: {head}）。この発話にも、調査より先に「発話の理解」を"
+    "伝えてください。送達は`agent-toolkit:confirm-with-user`「手段の選択」に従ってください。",
+    "X_POST_FETCH_BODY": "`agent-basics:fetch-sources`を起動しないまま、`X`の投稿（投稿ID {post_id}）を取得しようとしている。"
+    "投稿者が続きをリプライで書くと、対象の投稿だけでは欠落に気付けない。",
+    "X_POST_FETCH_FIX": "`agent-basics:fetch-sources`を起動して手順に従い、判断の根拠に使う投稿では投稿者のスレッド"
+    "（`https://api.fxtwitter.com/2/thread/{post_id}`）も取得してください。今回の取得は止めない。",
     "WI_FILENAME_LOOKUP_BODY": "発話にWIのファイル名がある: {names}。本文は`atk wi show {names}`で取得できる。"
     "`--target-repo`を省くと全リポジトリから探すため、ファイルシステムを検索する前にこのコマンドを使ってください。",
     "EXAMPLE_SCOPE_PART": "調査へ着手する前に、読み取り専用の`explore`へ分担する案と自分で分割取得しながら続ける案を、起動・"

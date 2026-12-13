@@ -91,10 +91,15 @@ class Conversation:
     hosts: dict[int, process_identity.ProcessIdentity] = dataclasses.field(default_factory=dict)
     connections: set[str] = dataclasses.field(default_factory=set)
     active: int = 0
+    closing: bool = False
+    moving: set[str] = dataclasses.field(default_factory=set)
     started_children: set[str] = dataclasses.field(default_factory=set)
     handoff_successors: dict[str, str] = dataclasses.field(default_factory=dict)
     last_start_rejection: bytes | None = None
     idle_since: float = dataclasses.field(default_factory=time.monotonic)
+
+    def __post_init__(self) -> None:
+        self.manager._outgoing_moves = self.moving
 
 
 @dataclasses.dataclass
@@ -251,8 +256,12 @@ class ServiceManagers:
     async def close_conversation(self, key: str, *, disconnected_only: bool = False) -> None:
         async with self._locks.setdefault(key, asyncio.Lock()):
             item = self.conversations.get(key)
-            if item is None or (disconnected_only and (not self._retirable(item) or await self._holds_transferred_work(key))):
+            if item is None or item.moving:
                 return
+            if disconnected_only and (await self._holds_transferred_work(key) or not self._retirable(item)):
+                return
+            # pyfltr: allow-comment 移譲の予約と同じイベントループで、最後の判定から停止の予約まで待機しない。
+            item.closing = True
             if disconnected_only:
                 _LOG.info("接続と実行中のturnがない会話を回収します: parent=%s", key)
             with self._bound(item):
@@ -473,7 +482,7 @@ class ServiceManagers:
             owner.idle_since = time.monotonic()
 
     def _retirable(self, conversation: Conversation) -> bool:
-        if conversation.active or conversation.connections:
+        if conversation.moving or conversation.active or conversation.connections:
             return False
         launcher = conversation.manager.launcher_session_id()
         now = asyncio.get_running_loop().time()
