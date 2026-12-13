@@ -191,8 +191,12 @@ async def test_empty_payg_groups_are_hidden(screen_harness: _ScreenHarness, reas
     page = screen_harness.page
     zero = {"budget_usd": 0, "used_usd": 0, "unlimited": False}
     shared = {**zero, "account": "team", "week_start": datetime.datetime.now(datetime.UTC).isoformat()}
-    local = {"codex": shared, "claude": zero, "gemini": shared}
-    remote = {"codex": shared, "claude": shared, "gemini": {**shared, "reason": reason}}
+    local = {"codex": shared, "claude": {**shared, "reason": reason, "account": ""}, "gemini": shared}
+    remote = {
+        "codex": {**shared, "budget_usd": 20 if reason else 0},
+        "claude": shared,
+        "gemini": {**shared, "reason": reason},
+    }
     await _route_payg(page, local, {"peer": remote})
     await screen_harness.prepare_values()
     await page.goto(screen_harness.base_url + "/usage")
@@ -201,6 +205,9 @@ async def test_empty_payg_groups_are_hidden(screen_harness: _ScreenHarness, reas
     await expect(page.locator("#usage-refresh")).to_be_enabled()
     if reason:
         await expect(section).to_contain_text(reason)
-        await expect(section.locator(".payg-host-row")).to_have_count(1)
+        await expect(section.locator(".payg-host-row")).to_have_count(3)
+        await expect(section).to_contain_text("設定不一致")
+        await expect(section.locator(".metric-track")).to_have_count(0)
+        await expect(section).not_to_contain_text("次回リセット")
     else:
         await expect(section).to_be_hidden()

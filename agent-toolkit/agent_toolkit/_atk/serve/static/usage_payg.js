@@ -42,6 +42,10 @@ function budgetText(value) {
   return Number(value) === 0 ? "無効（USD 0）" : amount(Number(value));
 }
 
+function disabledAndUnused(budget) {
+  return budget?.budget_usd === 0 && !budget.unlimited && budget.used_usd === 0;
+}
+
 // pyfltr: allow-comment 週の使用額と予算を、サブスクリプションの枠と同じ形式（使用率、週の目盛りと経過、次回リセット、見込み）で示す。
 // pyfltr: allow-comment 判断に使う使用額と上限との比を先に置き、円の目安は金額のツールチップに示す。残額は2つの値から読めるため示さない。
 // pyfltr: allow-comment timing.endは週の終わり、timing.observedは使用額を観測した時刻（どちらも秒）。分からなければ期間と見込みを示さない。
@@ -60,7 +64,7 @@ function hostRow(id, hosts, budget, waiting, account = "", timing = {}) {
     return row;
   }
   const now = Date.now() / 1000;
-  const end = Number.isFinite(timing.end) && timing.end > now ? timing.end : NaN;
+  const end = !disabledAndUnused(budget) && Number.isFinite(timing.end) && timing.end > now ? timing.end : NaN;
   const limit = budget.budget_usd;
   const limited = budget.unlimited !== true && limit > 0;
   const ratio = limited ? budget.used_usd / limit : NaN;
@@ -156,8 +160,7 @@ function accountRows(engine, members) {
   const shown = [];
   const rowId = () => `usage-payg-${engine}-${shown.length}`;
   for (const {account, members: group} of groups.values()) {
-    if (group.every(({budget, stale}) => !stale && budget?.budget_usd === 0 &&
-      !budget.unlimited && budget.used_usd === 0 && !budget.reason)) continue;
+    if (group.every(({budget, stale}) => !stale && disabledAndUnused(budget) && !budget.reason)) continue;
     if (group.length === 1) {
       shown.push(hostRow(rowId(), [group[0].host], group[0].budget, "取得中", "", group[0]));
       continue;

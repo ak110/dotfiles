@@ -428,6 +428,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                                 engine,
                                 cwd,
                                 starting=True,
+                                launch_kind=launch_kind,
                             )
                             initial_documents = await run_file_operation(
                                 self._startup_documents, startup_document, startup_inputs, engine, cwd

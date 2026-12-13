@@ -242,13 +242,66 @@ def cli_runtime_instructions(plugin_root: pathlib.Path) -> str:
     )
 
 
-def plugin_resource_instructions(toolkit_root: pathlib.Path, host: str, project: str, *, starting: bool = False) -> str:
+_READING_BYTES = 24_000
+
+
+def _reading_ends(path: pathlib.Path) -> list[int]:
+    ends: list[int] = []
+    number = 0
+    size = 0
+    with path.open("rb") as stream:
+        for number, line in enumerate(stream, 1):
+            if len(line) > _READING_BYTES:
+                return []
+            if size + len(line) > _READING_BYTES:
+                ends.append(number - 1)
+                size = 0
+            size += len(line)
+    if ends:
+        ends.append(number)
+    return ends
+
+
+@functools.lru_cache(maxsize=8)
+def _reading_ranges(root: pathlib.Path, _version: str) -> str:
+    entries = []
+    for path in sorted((root / "skills").glob("*/SKILL.md")):
+        ends = _reading_ends(path)
+        if ends:
+            entries.append(f"{path.parent.name}:" + ",".join(map(str, ends)))
+    return " ".join(entries)
+
+
+def _reading_notice(toolkit: pathlib.Path, basics: pathlib.Path) -> str:
+    lines = [
+        "初読は短い資料・契約・原稿・CLI出力も各1件ずつ別のfunctions.execで取得する。"
+        "長いskills/*/SKILL.mdの区間末尾行を示す。1行目から各末尾まで順に、"
+        "次はその翌行から別セルで読む。指定節だけなら必要部分に限り、既に届いた本文は除く。"
+        "表にない資料や省略時はhost-codex「出力の上限と省略時の取り直し」に従う。"
+    ]
+    for name, root in (("agent-toolkit", toolkit), ("agent-basics", basics)):
+        version = plugin_roots.installed_plugin_version(root, name)
+        if version:
+            try:
+                ranges = _reading_ranges(root.resolve(), version)
+            except OSError:
+                continue
+            if ranges:
+                lines.append(f"{name}: {ranges}")
+    return "\n".join(lines)
+
+
+def plugin_resource_instructions(
+    toolkit_root: pathlib.Path, host: str, project: str, *, starting: bool = False, launch_kind: LaunchKind = "delegate"
+) -> str:
     if not toolkit_root.is_dir() or not (toolkit_root / "skills").is_dir():
         raise plugin_roots.PluginRootError(f"agent-toolkitの実在するskillsを確認できません: {toolkit_root}")
     basics_root = plugin_roots.resolve_plugin_root("agent-basics", toolkit_root, host, project)
     # Claude以外はbackendが保持済みtoolkit rootを既に案内する。
     toolkit_notice = f"agent-toolkit plugin root: {toolkit_root}\n" if host == "claude" else ""
     completion = "\n\n" + CODEX_COMPLETION_GUIDANCE if starting and host == "codex" else ""
+    if starting and host == "codex" and launch_kind == "delegate":
+        completion += "\n\n" + _reading_notice(toolkit_root, basics_root)
     resources = _normative(
         toolkit_notice + plugin_roots.agent_basics_runtime_notice(basics_root, host) + "\n"
         "`agent-basics:`で始まる品質資料はagent-basicsのroot、"
@@ -269,9 +322,10 @@ def resource_prefix(
     *,
     starting: bool = False,
     required: bool = False,
+    launch_kind: LaunchKind = "delegate",
 ) -> ContextPrefix:
     """委譲先の入力へ前置する案内は、送達の判定を経るようにこの関数からだけ組み立てる。  pyfltr: allow-comment"""
-    text = plugin_resource_instructions(toolkit_root, host, project, starting=starting)
+    text = plugin_resource_instructions(toolkit_root, host, project, starting=starting, launch_kind=launch_kind)
     recorded = plugin_resource_instructions(toolkit_root, host, project) if starting else None
     return deliveries.prefix(source, text, recorded=recorded, required=required)
 
