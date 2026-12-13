@@ -55,7 +55,6 @@ from agent_toolkit._atk.wi.frontmatter import has_merge_branch
 from agent_toolkit._atk.wi.listing_candidates import (
     RepositorySnapshot as RepositorySnapshot,
 )
-from agent_toolkit._atk.wi.listing_candidates import candidate_branch_registry
 from agent_toolkit._atk.wi.listing_candidates import (
     configured_entries as _configured_entries,
 )
@@ -77,6 +76,7 @@ from agent_toolkit._atk.wi.listing_candidates import (
 from agent_toolkit._atk.wi.listing_candidates import (
     staleness as _staleness,
 )
+from agent_toolkit._atk.wi.listing_candidates import validate_candidate_branch
 from agent_toolkit._atk.wi.readiness import ReadinessResult
 from agent_toolkit._atk.wi.repo import resolve_local_worktree, resolve_repo_id
 from agent_toolkit._atk.wi.sections import summary_record
@@ -409,7 +409,8 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         args.subparser.error(
             "--selection-candidatesは--state=processableと対象リポジトリ・系統を指定し、他の条件と併用できない"
         )
-    candidate_registry = candidate_branch_registry(args) if candidate_only else None
+    if candidate_only:
+        validate_candidate_branch(args)
     if filenames:
         _validate_named_staleness_options(args)
     baseline = _wi_snapshot.read(args.new_since) if getattr(args, "new_since", None) is not None else None
@@ -435,7 +436,7 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
         if not configured:
             values = args.target_repo if isinstance(args.target_repo, list) else [args.target_repo] if args.target_repo else []
             repos = tuple(dict.fromkeys(resolve_repo_id(repo) for repo in values))
-            branches = candidate_registry if candidate_registry is not None else _wi_branches.registry()
+            branches = _wi_branches.registry()
             branch = _wi_branches.requested_filter(args, repos, branches)
             return [(repo, branch) for repo in repos], frozenset()
         selected = _config.resolve_configured_repositories() if repositories is None else repositories
@@ -512,7 +513,7 @@ def cmd_list(args: argparse.Namespace, private_notes: pathlib.Path) -> None:
     target_values = args.target_repo if isinstance(args.target_repo, list) else [args.target_repo] if args.target_repo else []
     resolved_repos = tuple(dict.fromkeys(resolve_repo_id(repo) for repo in target_values))
     readiness_target = resolved_repos[0] if len(resolved_repos) == 1 else None
-    branch_settings = candidate_registry if candidate_registry is not None else _wi_branches.registry()
+    branch_settings = _wi_branches.registry()
     target_branch = _wi_branches.requested_filter(args, resolved_repos, branch_settings)
     if output is not None and not recorded:
         _wi_snapshot.save(output, all_entries)

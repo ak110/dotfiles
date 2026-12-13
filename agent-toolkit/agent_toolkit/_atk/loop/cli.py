@@ -38,7 +38,6 @@ from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import delegated_session, display_time
 from agent_toolkit._common import private_notes as notes_location
 from agent_toolkit._common.atomic_file import atomic_write
-from agent_toolkit._git import command as git_command
 
 USAGE_ERROR = 2
 
@@ -118,28 +117,23 @@ def cmd_logs(since: str | None = None, priority: str | None = None) -> int:
             details.append(f"実行結果: {result}")
         print(f"サービス: {service.UNIT}（{'、'.join(details)}）")
     print(f"ログ: {service.UNIT}" if since else f"直近ログ: {service.UNIT}（最大80行）")
-    has_entries = bool(journal.stdout.strip()) and journal.stdout.strip() != "-- No entries --"
-    if has_entries:
+    if journal.stdout.strip() not in ("", "-- No entries --"):
         print(journal.stdout, end="" if journal.stdout.endswith("\n") else "\n")
     elif journal.returncode == 0:
-        print("記録なし。")
-    if load == "not-found":
-        print("サービスの初回起動に失敗した場合は、設定保存時のエラーを確かめる。")
-        if not has_entries and journal.returncode == 0:
-            print(f"{_FOREGROUND_LOGS}。")
+        print(f"記録なし。{_FOREGROUND_LOGS}。" if load == "not-found" else "記録なし。")
 
     status_ok = (status.returncode == 0 and bool(load and active)) or load == "not-found"
     if not status_ok:
         why = (status.stderr or status.stdout).strip() or "状態が返らなかった"
         outcome.report_failure(
             f"サービスの状態を取得できない（終了{status.returncode}）: {why}",
-            next_action="サービスを設定したホストとOSアカウントを確かめ、systemdのユーザーバスに接続できる状態で再実行する",
+            next_action="サービスを設定したホストを確かめ、systemdのユーザーバスに接続できる状態で再実行する",
         )
     if journal.returncode != 0:
         why = journal.stderr.strip() or "journalを取得できなかった"
         outcome.report_failure(
             f"直近ログを取得できない（終了{journal.returncode}）: {why}",
-            next_action="サービスを設定したホストとOSアカウントで、journalの読み取り権限を確かめる",
+            next_action="サービスを設定したホストで、journalの読み取り権限を確かめる",
         )
     return 0 if status_ok and journal.returncode == 0 else 1
 
@@ -269,7 +263,7 @@ def build_tell_parser(parser: argparse.ArgumentParser) -> None:
         "--wait",
         type=_wait_seconds,
         metavar="SECONDS",
-        help="--statusと一緒に渡し、配達の印か取り下げが付くまで最大SECONDS秒（照会の同期を含む）待つ。"
+        help="--statusと一緒に渡し、入口からSECONDS秒以内に終えた照会で配達の印か取り下げを確かめる。"
         "1行目の語と終了コードで結果を分ける: 結果: 配達の印あり（0）、結果: 上限まで未配達（3）、"
         "結果: 取り下げ（4）、"
         "結果: 確認不能（5。同期に失敗したか、共有側の履歴を確かめられないか、上限までに照会を終えられなかった）",
@@ -355,10 +349,9 @@ def cmd_tell(args: argparse.Namespace, home: pathlib.Path) -> int:
             return USAGE_ERROR
         if args.wait is not None:
             deadline = time.monotonic() + args.wait
-            # 待つ照会は保存先の準備（初期化・除外の登録・移行）をせず、上限を超えて排他を待たない。  # pyfltr: allow-comment
-            notes = wi_sync.existing_environment(home)
-            if notes is None:
-                return _report_unconfirmed(args.status, *_missing_storage(home))
+            notes = notes_location.default_private_notes(home)
+            if not notes.is_dir():
+                return _report_unconfirmed(args.status, *_missing_storage(notes))
             return _tell_wait(notes, args.status, deadline)
         return _tell_status(wi_sync.ensure_environment(home), args.status)
     record = tell_record(
@@ -449,9 +442,8 @@ def _report_unconfirmed(ident: str, reason: str, recovery: str) -> int:
     return WAIT_UNCONFIRMED
 
 
-def _missing_storage(home: pathlib.Path) -> tuple[str, str]:
+def _missing_storage(root: pathlib.Path) -> tuple[str, str]:
     """保存先を読めず共有側を照会できない時の理由と次の操作。保存先は作らない。  pyfltr: allow-comment"""
-    root = notes_location.default_private_notes(home)
     if notes_location.private_notes_override() is not None:
         return (
             f"環境変数AGENT_TOOLKIT_PRIVATE_NOTESが指すprivate-notesを読めない: {root}",
@@ -469,9 +461,8 @@ def _tell_wait(private_notes: pathlib.Path, ident: str, deadline: float) -> int:
     """配達の印か取り下げが付くまで、取得だけの照会を間隔を置いて繰り返す。  pyfltr: allow-comment
 
     照会は印の確認に要らない書き込み（未送信のcommitのpush、旧形式の移行）をしない。
-    `deadline`（`time.monotonic()`の値）は入口で起算した全体の上限で、照会の同期と排他の待ちにも残り時間を課す。
     照会の間は前回の照会の所要を残して眠り、上限までに残りがあれば次の照会を試す。
-    上限で打ち切られた照会と、上限を過ぎてから終えた照会は、終えた照会に数えない。
+    上限を過ぎてから終えた照会は数えない。
     上限に達した時は最後に終えた照会の結果で、確かめたうえで印が無い（未配達）か、確かめられなかった（確認不能）かを分ける。
     照会を1回も終えられなければ確認不能とする。
     """
@@ -485,8 +476,7 @@ def _tell_wait(private_notes: pathlib.Path, ident: str, deadline: float) -> int:
             break
         began = time.monotonic()
         try:
-            with git_command.timeout_scope(remaining):
-                seen = message_box.observe(private_notes, ident, lock_timeout=remaining)
+            seen = message_box.observe(private_notes, ident)
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, filelock.Timeout) as error:
             if time.monotonic() >= deadline:
                 break

@@ -1,5 +1,5 @@
 ---
-verified-digest: b2b3553812ad49f157503e2514ca22b7b7b07cbdb9a4dce7dda5cf22ae65846a
+verified-digest: 49c2ec82eb4345b97f62723c45f2802cb8dfa221c33bbf59b6e1355a93d5a8a3
 name: git-sync-interleavings
 user-invocable: false
 description: >

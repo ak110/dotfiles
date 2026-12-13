@@ -343,9 +343,6 @@ def _collect_lanes(
     supervisor_id: object, now: float, directory: pathlib.Path | None = None
 ) -> tuple[list[dict[str, Any]] | None, list[dict[str, Any]] | None]:
     # 統合を終えたレーンは割当のWIのリースを返していて持ち主を判定できないため、登録をすべて数える。  # pyfltr: allow-comment
-    # 識別子がないときは未統合のレーンの持ち主を判定できないので、稼働中だけ取得不能とする。  # pyfltr: allow-comment
-    known_owner = isinstance(supervisor_id, str) and bool(supervisor_id)
-    unattributed = False
     try:
         registrations = lane_records.list_resources()
     except OSError, ValueError:
@@ -353,7 +350,7 @@ def _collect_lanes(
     if registrations.get("errors"):
         # 読めない登録は持ち主を判定できず、本数を確定できないので取得不能とする。  # pyfltr: allow-comment
         return None, None
-    callers = frozenset({supervisor_id}) if known_owner else frozenset()
+    callers = frozenset({supervisor_id}) if isinstance(supervisor_id, str) and supervisor_id else frozenset()
     active: list[tuple[dict[str, Any], pathlib.Path, list[str]]] = []
     integrated: list[tuple[dict[str, Any], pathlib.Path, list[str] | None, float]] = []
     for row in registrations.get("records", ()):
@@ -369,8 +366,7 @@ def _collect_lanes(
             if finished is not None and now - process_loop_status.WINDOW < finished <= now:
                 integrated.append((record, record_path, _allocated_wis(record), finished))
             continue
-        if not known_owner:
-            unattributed = True
+        if not callers:
             continue
         if (lane_wis := _owned_wis(record, callers) or _integrating_wis(record, callers)) is None:
             continue
@@ -401,7 +397,7 @@ def _collect_lanes(
     recent.extend(_retired_row(lane, entries, now, permits) for lane, entries in retired.items())
     recent.sort(key=lambda item: (-(item["timeline"]["integrated_at"] or 0), item["lane"]))
     completed = [{**row, "timeline": lane_timeline.completed_projection(row["timeline"])} for row in recent]
-    return (None if unattributed else lanes), completed
+    return lanes, completed
 
 
 def _pending_item_timestamp(item: Mapping[str, Any]) -> float | None:
@@ -708,9 +704,7 @@ def format_text(data: Mapping[str, Any]) -> str:
     lines.append(f"資源: 検証 {vq_text} / CPU {cpu_text}")
 
     lanes = data["lanes"]
-    if lanes is None and not data["supervisor"].get("supervisor_id"):
-        lines.append("レーン: 取得不能（スーパーバイザーの状態を読めず、持ち主を判定できない）")
-    elif lanes is None:
+    if lanes is None:
         lines.append("レーン: 取得不能")
     elif not lanes:
         lines.append("レーン: 0本")

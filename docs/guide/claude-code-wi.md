@@ -53,11 +53,9 @@ atk wi add --cooldown-until '2026-10-11T12:00:00+09:00' --cooldown-reason '<そ�
 - 処理中の項目の所有者: `atk wi list`と画面は処理中の項目に所有者の種類・ホスト・判定・着手からの経過を出す。
   処理中の項目は時刻では戻らず、所有者の会話や担当が終わると所有者のホストの照会が`inbox`へ戻す。
   長く処理中の項目と所有者の生死を判定できない項目は`atk status`の要対応に出る。
-  手で戻す前に、`atk wi process-loop status`でprocess-loopがどのホストで動いているかを確かめ、そのホストで`atk config repos`を実行して、その項目のリポジトリが`process_loop`の対象で、そのホストにcloneのパスがあるかを確かめる。
-  対象かどうかは端末ごとの設定で決まるため、手元の`atk config repos`の結果では判断しない。
+  手で戻す前に、`atk wi process-loop status`でprocess-loopがどのホストで動いているかを確かめ、`atk config repos`でその項目のリポジトリが`process_loop`の対象で、そのホストにcloneのパスがあるかを確かめる。
   どこかのホストで動いていて、そのホストで対象のリポジトリなら（項目を所有するホストが別でもよい）、通常の要対応はオーケストレーターが処置し、ユーザーにしか決められないときだけUWIで尋ねるため、手で戻さない。
   どのホストでも動いていないか、動いているすべてのホストで対象外と確かめたときだけ、戻すか続けるかを自分で決め、戻すときは`atk serve`のWI詳細の「inboxへ戻す」を押す。
-  `status`は手元で動いているときは他のホストを照会せず、止まっているときも応答したホストの範囲しか示さないため、他のホストは各ホストの`status`で確かめる。
   稼働か対象かを確かめられないホストが残るときは、手で戻さずに確かめられるまで待つ
 
 マージ用AWIを通常の作業に戻すには、差し替え原稿を次のように書く。
@@ -137,7 +135,7 @@ atk wi answer <UWIファイル名> '<回答本文>'
 | `atk wi show <WIのファイル名> --history` | 本文の後に経緯を表示（`--history`を省くと件数のみ）。`atk serve`ではWIの詳細で「経緯」を開く |
 | `atk wi grep --summary-only --state=all <語>` | 一致項目の表題・一致行数・状態を1件1行で表示（本文比較は`atk wi show`を使う） |
 
-候補を古い順に確認するには `atk wi list --state=processable --selection-candidates --target-repo="<対象worktreeの絶対パス>" --target-branch=auto` を使う。
+候補を古い順に確認するには `atk wi list --state=processable --selection-candidates --target-repo=<対象worktreeの絶対パス> --target-branch=auto` を使う。
 `ready: true` は依存などの待ちが解消していることを示す。
 新たな着手の候補は `ready: true` かつ `state: inbox` のうち未割当のWIで、`processing` は今の担当や再開を確認する。
 同じ対象内で先行WIを待つ候補は `ready: false` で、先行WIは `prerequisites` に出る。
@@ -296,10 +294,9 @@ Linuxではsystemdのユーザーサービス`atk-process-loop.service`として
 
 状態確認は`atk wi process-loop status`、常駐解除は`process_loop_service`を`false`にする（`atk wi process-loop stop`だけではサービスが有効のまま残り、PC再起動時に再び起動する）。
 
-サービスの停止や起動失敗を調べるときは、サービスを設定したホストにそのOSアカウントで入り、`atk wi process-loop logs` を実行する。
+サービスの停止や起動失敗を調べるときは、サービスを設定したホストで `atk wi process-loop logs` を実行する。
 現在のサービス状態と直近80行のログを読むだけで、サービスや設定は変えない。
 片方を取得できない場合は理由を表示し、読めた方は表示する。
-サービスを有効にした直後に起動に失敗してユニットが削除された場合は、直近ログに加えて設定保存時のエラーも確認する。
 Windowsなどで前景起動したときのログは、起動元の端末で読む。
 
 ## 同期のタイミングとローカル操作
