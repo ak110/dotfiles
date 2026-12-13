@@ -11,7 +11,11 @@ from pathlib import Path
 import psutil
 import pytest
 
-pytestmark = [pytest.mark.skipif(os.name != "nt", reason="Windowsタスクスケジューラ用"), pytest.mark.real_host]
+pytestmark = [
+    pytest.mark.windows,
+    pytest.mark.skipif(os.name != "nt", reason="Windowsタスクスケジューラ用"),
+    pytest.mark.real_host,
+]
 
 _WORKER = """
 import os, socket, subprocess, sys, time

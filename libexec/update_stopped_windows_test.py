@@ -14,7 +14,10 @@ import pytest
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _PS = shutil.which("powershell.exe")
 
-pytestmark = pytest.mark.skipif(os.name != "nt" or _PS is None, reason="cmd.exeとWindows PowerShellの挙動はWindowsで検証する")
+pytestmark = [
+    pytest.mark.windows,
+    pytest.mark.skipif(os.name != "nt" or _PS is None, reason="cmd.exeとWindows PowerShellの挙動はWindowsで検証する"),
+]
 
 _DESKTOP_COMMANDER_STUB = (
     "function Invoke-DesktopCommanderMcpStart {\n"
@@ -29,6 +32,10 @@ def _libexec(tmp_path: pathlib.Path, *, role: bool = True) -> pathlib.Path:
     libexec.mkdir()
     for name in ("update_stopped.ps1", "update_resume_stopped.ps1"):
         shutil.copy2(_ROOT / "libexec" / name, libexec / name)
+    with (libexec / "update_resume_stopped.ps1").open("r+", encoding="utf-8-sig") as stream:
+        source = stream.read()
+        stream.seek(0)
+        stream.write("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)\n" + source)
     with (libexec / "update_stopped.ps1").open("a", encoding="utf-8") as stream:
         stream.write(f"\nfunction Test-DesktopCommanderMcpRole {{ return ${str(role).lower()} }}\n")
     (libexec / "desktop_commander_mcp.ps1").write_text(_DESKTOP_COMMANDER_STUB, encoding="utf-8-sig")
