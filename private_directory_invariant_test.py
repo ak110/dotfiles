@@ -21,6 +21,8 @@ _EXEMPT = (
     _ROOT / "agent-toolkit" / "agent_toolkit" / "_common" / "private_directory.py",
     # 試験の隔離環境はプロセスごとに作成して破棄し、昇格の異なるプロセスと共有しない。
     _ROOT / "agent-toolkit" / "agent_toolkit" / "_testing",
+    # 上流から取り込んだコード。秘密情報の置き場所は起動モジュールが先に非昇格で作る。  pyfltr: allow-comment
+    _ROOT / "pytools" / "desktop_commander_mcp" / "server.py",
 )
 _OWNER_ONLY_MODE = 0o700
 _HOOK_SHIM = _ROOT / "agent-toolkit" / "scripts" / "atk-hook"

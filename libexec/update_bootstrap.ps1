@@ -6,6 +6,8 @@ $pythonDeferred = $false
 $script:lastStageOutput = ''
 . (Join-Path $PSScriptRoot 'locking_process.ps1')
 . (Join-Path $PSScriptRoot 'update_stage.ps1')
+. (Join-Path $PSScriptRoot 'desktop_commander_mcp.ps1')
+$script:bootstrapCompleted = $false
 function Write-DeferredUvDiagnostic {
     foreach ($failure in $script:bootstrapFailures) {
         if ($failure.ContainsKey('saved') -and $failure.saved) {
@@ -42,6 +44,13 @@ function Get-ManagedPythonEntry([string] $Source) {
 }
 
 try {
+    # MCPの常駐はPython、pytools、miseの実行ファイルを掴み更新を失敗させるため最初に止める。再開はpost-applyかfinallyが行う。  pyfltr: allow-comment
+    try {
+        $stoppedTasks = @(Invoke-DesktopCommanderMcpStop)
+        if ($stoppedTasks.Count) { Write-UpdateError ("更新の間、$($stoppedTasks -join '・')を止めます。更新の後に再開します。") }
+    } catch {
+        Write-UpdateError ("DesktopCommanderBridge・McpAuthProxyを止められないまま更新を続けます: $_。")
+    }
     if (-not (Test-Path -LiteralPath $UvPath)) {
         Write-UpdateError 'uvの導入: Ctrl+Cで中断できます。'
         $env:UV_INSTALL_DIR = Split-Path -Parent $UvPath
@@ -143,11 +152,20 @@ try {
         $script:lastStageOutput -match '3\.15\.\d+(a|b|rc)\d+') {
         Write-UpdateError ("残った管理Pythonはpre-releaseです: $($script:lastStageOutput)。次回起動時に更新を再試行します。")
     }
+    $script:bootstrapCompleted = $true
 } catch {
     if (-not $script:stageInterrupted) { Write-DeferredUvDiagnostic }
     Write-UpdateError ("$_")
     exit 1
 } finally {
+    if (-not $script:bootstrapCompleted) {
+        try {
+            $startedTasks = @(Invoke-DesktopCommanderMcpStart)
+            if ($startedTasks.Count) { Write-UpdateError ("更新を終えられなかったため、$($startedTasks -join '・')を再開しました。") }
+        } catch {
+            Write-UpdateError ("DesktopCommanderBridge・McpAuthProxyを再開できません: $_。update-dotfilesを再実行してください。")
+        }
+    }
     if ($script:stageInterrupted) {
         Write-DeferredUvDiagnostic
         # -Fileで起動した専用ホストは、停止したパイプラインのexitだけでは0を返す場合がある。

@@ -14,9 +14,20 @@
 {{- if not (has $mode (list "full" "minimal")) -}}
 {{- fail "dotfiles_modeはfullまたはminimalで指定してください" -}}
 {{- end -}}
+{{- /* 役割とホスト名の対応は.chezmoidata.tomlの[host_roles]が定める。lockの更新（scripts/update_global_mise.py）は全役割のツールを出力させる。 */ -}}
+{{- $roles := get . "host_roles" | default dict -}}
+{{- $desktopCommanderMcp := or (has (lower .chezmoi.hostname) (get $roles "desktop_commander_mcp" | default list)) (env "DOTFILES_MISE_ALL_HOST_ROLES" | eq "1") -}}
 [tools]
 {{ if eq $mode "full" }}
 "npm:@google/gemini-cli" = "latest"
+{{ end }}
+{{ if and (eq $mode "full") $desktopCommanderMcp }}
+# 外部のAIクライアントからPCを操作するMCPサーバー（pytools/desktop_commander_mcp）が起動する。
+# PCの操作権限を外部へ公開するため、起動のたびに最新版を取らず、lockの版と公開待ちを適用する。
+"npm:supergateway" = "latest"
+# puppeteer-core 26.1.0が固定するchromium-bidi 157.0.8090-0は、以前の版にあった発行元の証明（provenance）を持たず、
+# aubeの信頼ポリシー（no-downgrade）が導入を止める。npmの発行者がChromeの開発チーム（chrome-devtools-npm）であることを確かめ、この版だけを除外する。
+"npm:@wonderwhy-er/desktop-commander" = { version = "latest", trust_policy_excludes = ["chromium-bidi@157.0.8090-0"] }
 {{ end }}
 {{ if eq $mode "full" }}
 "npm:aws-cdk" = "latest"

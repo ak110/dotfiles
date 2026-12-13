@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tomllib
@@ -68,7 +69,7 @@ def test_install_entry_persists_and_transmits_mode(mode, shell, tmp_path):
     assert (home / "observed-mode").read_text().strip() == mode
 
 
-def _render_global_mise_tools(mode, home):
+def _render_global_mise_tools(mode, home, *, roles=None):
     chezmoi = shutil.which("chezmoi")
     if chezmoi is None:
         pytest.skip("chezmoiが未導入")
@@ -78,8 +79,9 @@ def _render_global_mise_tools(mode, home):
         "XDG_CONFIG_HOME": str(home / ".config"),
         "AGENT_TOOLKIT_CONFIG_DOTFILES_MODE": mode,
     }
+    override = [] if roles is None else ["--override-data", json.dumps({"host_roles": roles})]
     result = subprocess.run(
-        [chezmoi, "execute-template", "--file", str(ROOT / ".chezmoi-source/dot_config/mise/config.toml.tmpl")],
+        [chezmoi, "execute-template", *override, "--file", str(ROOT / ".chezmoi-source/dot_config/mise/config.toml.tmpl")],
         env=environment,
         cwd=home,
         check=False,
@@ -131,9 +133,24 @@ def test_global_mise_template_contains_mode_target_set(mode, config_exists, tmp_
     assert development <= locked.keys()
 
 
-def test_minimal_prune_covers_every_full_only_global_tool(tmp_path):
-    full = _render_global_mise_tools("full", tmp_path)
-    minimal = _render_global_mise_tools("minimal", tmp_path)
+@pytest.mark.parametrize(("mode", "has_role"), [("full", True), ("full", False), ("minimal", True)])
+def test_desktop_commander_mcp_tools_only_on_role_host_in_full_mode(mode, has_role, tmp_path):
+    hostname = socket.gethostname().split(".")[0].lower()
+    tools = _render_global_mise_tools(
+        mode, tmp_path, roles={"desktop_commander_mcp": [hostname if has_role else f"{hostname}-other"]}
+    )
+    expected = {"npm:supergateway", "npm:@wonderwhy-er/desktop-commander"}
+    assert expected & set(tools) == (expected if mode == "full" and has_role else set())
+    locked = tomllib.loads((ROOT / ".chezmoi-source/dot_config/mise/mise.lock").read_text(encoding="utf-8"))["tools"]
+    assert expected <= locked.keys()
+
+
+@pytest.mark.parametrize("roles", [None, "desktop_commander_mcp"])
+def test_minimal_prune_covers_every_full_only_global_tool(tmp_path, roles):
+    hostname = socket.gethostname().split(".")[0].lower()
+    override = None if roles is None else {roles: [hostname]}
+    full = _render_global_mise_tools("full", tmp_path, roles=override)
+    minimal = _render_global_mise_tools("minimal", tmp_path, roles=override)
     full_only = set(full) - set(minimal)
     assert full_only
     assert full_only <= prune_installation.FULL_TOOLS

@@ -344,6 +344,10 @@ def test_bootstrap_does_not_reinstall_resolvable_exact_python(
         "function Get-CimInstance {}\nfunction Get-PytoolsEnvLockingProcess {}\nfunction Invoke-PytoolsMediaRemoteStop {}\n",
         encoding="utf-8-sig",
     )
+    (tmp_path / "desktop_commander_mcp.ps1").write_text(
+        "function Invoke-DesktopCommanderMcpStop { @() }\nfunction Invoke-DesktopCommanderMcpStart { @() }\n",
+        encoding="utf-8-sig",
+    )
     (tmp_path / "update_stage.ps1").write_text(
         r"""
 $script:stageInterrupted = $false
@@ -465,3 +469,64 @@ def test_stage_continued_failure_reaches_update_result(tmp_path: pathlib.Path, m
     monkeypatch.setattr(runtime.update_dotfiles_report, "report", lambda *_args: None)
     assert runtime.finish(0) == 1
     assert not report.exists()
+
+
+@pytest.mark.skipif(_PS is None, reason="PowerShellがない")
+@pytest.mark.parametrize("outcome", ["success", "failure", "interrupted"])
+def test_bootstrap_stops_desktop_commander_mcp_first_and_restarts_only_when_not_completed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    bootstrap = tmp_path / "update_bootstrap.ps1"
+    shutil.copyfile(_ROOT / "libexec/update_bootstrap.ps1", bootstrap)
+    (tmp_path / "locking_process.ps1").write_text("function Get-PytoolsEnvLockingProcess {}\n", encoding="utf-8-sig")
+    (tmp_path / "desktop_commander_mcp.ps1").write_text(
+        "function Invoke-DesktopCommanderMcpStop {\n"
+        "    Add-Content -LiteralPath $env:CALLS -Value 'stop'; @('DesktopCommanderBridge')\n}\n"
+        "function Invoke-DesktopCommanderMcpStart {\n"
+        "    Add-Content -LiteralPath $env:CALLS -Value 'start'; @('DesktopCommanderBridge')\n}\n",
+        encoding="utf-8-sig",
+    )
+    (tmp_path / "update_stage.ps1").write_text(
+        r"""
+$script:stageInterrupted = $false
+function Write-UpdateError { param($Message) [Console]::Error.WriteLine($Message) }
+function Invoke-UpdateStage {
+    param($Name,$Classification,$Seconds,$Program,$Arguments,[switch]$Probe,[scriptblock]$Run)
+    Add-Content -LiteralPath $env:CALLS -Value ($Arguments -join ' ')
+    if ($env:OUTCOME -eq 'interrupted') { $script:stageInterrupted = $true; throw 'interrupted' }
+    if ($env:OUTCOME -eq 'failure') { return 2 }
+    $script:lastStageOutput = 'managed-python'
+    return 0
+}
+function Invoke-UpdateInstallStage {
+    param($Name,$Seconds,$Program,$Arguments)
+    Add-Content -LiteralPath $env:CALLS -Value ($Arguments -join ' ')
+}
+""",
+        encoding="utf-8-sig",
+    )
+    uv = tmp_path / "uv-stub"
+    uv.touch()
+    calls = tmp_path / "calls"
+    monkeypatch.setenv("CALLS", str(calls))
+    monkeypatch.setenv("OUTCOME", outcome)
+    monkeypatch.delenv("UPDATE_DOTFILES_BOOTSTRAP_REPORT", raising=False)
+    assert _PS is not None
+    result = subprocess.run(
+        [str(_PS), "-NoProfile", "-File", str(bootstrap), str(uv), "-PrepareOnly"],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=30,
+    )
+    operations = calls.read_text(encoding="utf-8-sig").splitlines()
+    assert operations[0] == "stop"
+    assert operations[1] == "python find --no-cache 3.15"
+    if outcome == "success":
+        assert result.returncode == 0, result.stderr
+        assert "start" not in operations
+    else:
+        assert result.returncode == (1 if outcome == "failure" else 130), result.stderr
+        assert operations[-1] == "start"
+        assert "DesktopCommanderBridgeを再開しました" in result.stderr

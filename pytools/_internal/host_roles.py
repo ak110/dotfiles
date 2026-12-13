@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 LINUX_SERVER = "linux_server"
 # media-remoteを自動起動するWindowsホスト
 MEDIA_REMOTE = "media_remote"
+# 外部のAIクライアントからPCを操作するMCPサーバーを常駐させるWindowsホスト  pyfltr: allow-comment
+DESKTOP_COMMANDER_MCP = "desktop_commander_mcp"
 
 _DATA_RELATIVE = Path(".chezmoi-source") / ".chezmoidata.toml"
 

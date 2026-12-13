@@ -12,6 +12,8 @@ all_projects = ["euryale"]
 windows_apps = ["stheno"]
 # media-remoteを自動起動するWindowsホスト
 media_remote = ["stheno"]
+# 外部のAIクライアントからPCを操作するMCPサーバー（DesktopCommanderBridge・McpAuthProxy）を常駐させるWindowsホスト
+desktop_commander_mcp = ["stheno"]
 # 公開後のdotfilesの反映を認可する私用の2ホスト（`myprojects.md`の「dotfilesの公開後の利用環境への反映」）。
 # 接続の規範の配布先は下の`[ssh_rule]`が別に定める。
 ssh_peers = ["stheno", "euryale"]

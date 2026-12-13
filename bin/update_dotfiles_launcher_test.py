@@ -836,6 +836,7 @@ def test_public_codex_launcher_uses_native_worker_and_saved_job(
         "update_stage.ps1",
         "update_stage_job.ps1",
         "locking_process.ps1",
+        "desktop_commander_mcp.ps1",
         "update_bootstrap.sh",
         "update_stage.sh",
         "uv_output.sh",
