@@ -5,29 +5,29 @@
 
 import pathlib
 import subprocess
-import sys
 
 import pytest
+from agent_toolkit._testing.sys_path import temporary_sys_path
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import (  # noqa: E402  # pylint: disable=wrong-import-position
-    _DAEMON,
-    _DAEMON_HELPER,
-    _UPDATE_LOOP,
-    _fake_popen,
-    _fake_run,
-)
-from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _logs_environment as _logs_environment  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _real_stash_runtime as _real_stash_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402  # pylint: disable=wrong-import-position
+with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
+    import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
+    import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import (  # noqa: E402  # pylint: disable=wrong-import-position
+        _DAEMON,
+        _DAEMON_HELPER,
+        _UPDATE_LOOP,
+        _fake_popen,
+        _fake_run,
+    )
+    from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _logs_environment as _logs_environment  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _real_stash_runtime as _real_stash_runtime  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402  # pylint: disable=wrong-import-position
 
-from pytools._internal import codex_processes  # noqa: E402  # pylint: disable=wrong-import-position
+    from pytools._internal import codex_processes  # noqa: E402  # pylint: disable=wrong-import-position
 
 
 @pytest.mark.parametrize("apply_code", [0, 1])

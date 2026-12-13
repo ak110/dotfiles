@@ -15,28 +15,29 @@ import typing
 import psutil
 import pytest
 from agent_toolkit._testing import late_descendant, process_state
+from agent_toolkit._testing.sys_path import temporary_sys_path
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_git  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_process  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-import update_dotfiles_stashing  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import (  # noqa: E402  # pylint: disable=wrong-import-position
-    _fake_popen,
-    _fake_run,
-    _FakePopen,
-    _TimeoutPopen,
-)
-from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _logs_environment as _logs_environment  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _real_stash_runtime as _real_stash_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402  # pylint: disable=wrong-import-position
-from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402  # pylint: disable=wrong-import-position
+with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
+    import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
+    import update_dotfiles_git  # noqa: E402  # pylint: disable=wrong-import-position
+    import update_dotfiles_process  # noqa: E402  # pylint: disable=wrong-import-position
+    import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
+    import update_dotfiles_stashing  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import (  # noqa: E402  # pylint: disable=wrong-import-position
+        _fake_popen,
+        _fake_run,
+        _FakePopen,
+        _TimeoutPopen,
+    )
+    from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _logs_environment as _logs_environment  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _real_stash_runtime as _real_stash_runtime  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402  # pylint: disable=wrong-import-position
 
-from pytools._internal import common  # noqa: E402  # pylint: disable=wrong-import-position
+    from pytools._internal import common  # noqa: E402  # pylint: disable=wrong-import-position
 
 
 @pytest.mark.parametrize(("text", "expected"), [("0", None), ("5", 5)])

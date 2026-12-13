@@ -3,9 +3,10 @@ import pathlib
 import sys
 
 import pytest
+from agent_toolkit._testing.sys_path import temporary_sys_path
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import update_script_run  # noqa: E402  # pylint: disable=wrong-import-position
+with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
+    import update_script_run  # noqa: E402  # pylint: disable=wrong-import-position
 
 
 @pytest.mark.parametrize("directory", ["Scripts", "bin"])

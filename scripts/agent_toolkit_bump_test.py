@@ -9,15 +9,10 @@ from typing import Never
 
 import agent_toolkit_bump as bump
 import pytest
-
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "agent-toolkit"))
-# pylint: disable=wrong-import-position,import-error
-from agent_toolkit._plan import structure as _plan_format  # noqa: E402
-from agent_toolkit._testing.git_repository import git_output, init_repository  # noqa: E402
+from agent_toolkit._plan import structure as _plan_format
+from agent_toolkit._testing.git_repository import git_output, init_repository
 
 from pytools._internal import antigravity_plugin, codex_plugin_manifests
-
-# pylint: enable=wrong-import-position,import-error
 
 
 class TestParseVersion:
