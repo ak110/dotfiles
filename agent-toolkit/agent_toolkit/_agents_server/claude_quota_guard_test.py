@@ -70,10 +70,10 @@ def test_claude_weekly_quota_guard_blocks_exhausted_and_reached_unless_overridde
 
 
 def test_claude_weekly_quota_guard_respects_decayed_margin_and_toggle_and_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
-    _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=_HALF_MARGIN_REMAINING, now=2_000_000_000)
+    _record_claude_weekly(monkeypatch, percent=50.0, remaining_seconds=_HALF_MARGIN_REMAINING, now=2_000_000_000)
     manager_start.check_claude_quota("execute")
 
-    _record_claude_weekly(monkeypatch, percent=43.0, remaining_seconds=_HALF_MARGIN_REMAINING, now=2_000_000_010)
+    _record_claude_weekly(monkeypatch, percent=51.0, remaining_seconds=_HALF_MARGIN_REMAINING, now=2_000_000_010)
     with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
         manager_start.check_claude_quota("execute")
 
@@ -186,10 +186,10 @@ def test_claude_five_hour_forecast_over_limit_does_not_block_with_weekly_headroo
 def test_claude_weekly_reserve_changes_the_blocking_boundary(
     monkeypatch: pytest.MonkeyPatch, reserve: int, blocked: bool
 ) -> None:
-    _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=_HALF_MARGIN_REMAINING)
+    _record_claude_weekly(monkeypatch, percent=85.0, remaining_seconds=_WEEK_START_REMAINING)
     limit_policies.use(monkeypatch, "claude", reserve_percent=reserve)
     if blocked:
-        with pytest.raises(backends.StartCandidateUnavailable, match="閾値=90%"):
+        with pytest.raises(backends.StartCandidateUnavailable, match="閾値=80%"):
             manager_start.check_claude_quota("execute")
     else:
         manager_start.check_claude_quota("execute")
@@ -239,10 +239,10 @@ def test_limit_policy_controls_the_guard(monkeypatch: pytest.MonkeyPatch, reserv
 
 
 def test_limit_policy_reserve_changes_the_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
-    _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=_HALF_MARGIN_REMAINING)
+    _record_claude_weekly(monkeypatch, percent=85.0, remaining_seconds=_WEEK_START_REMAINING)
     manager_start.check_claude_quota("execute")
     limit_policies.use(monkeypatch, "claude", reserve_percent=20)
-    with pytest.raises(backends.StartCandidateUnavailable, match="閾値=90%"):
+    with pytest.raises(backends.StartCandidateUnavailable, match="閾値=80%"):
         manager_start.check_claude_quota("execute")
 
 
@@ -519,12 +519,12 @@ def test_process_loop_status_follows_the_limit_policy_for_the_guard(
 
 
 def test_process_loop_status_uses_the_limit_policy_reserve(monkeypatch: pytest.MonkeyPatch) -> None:
-    _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=_HALF_MARGIN_REMAINING)
+    _record_claude_weekly(monkeypatch, percent=85.0, remaining_seconds=_WEEK_START_REMAINING)
     usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max", "account_key": "key-a"})
-    assert process_loop_status._usage(2_000_000_010)["Claude"] is False  # pylint: disable=protected-access
+    assert process_loop_status._usage(2_000_000_010)["Claude"] is None  # pylint: disable=protected-access
     limit_policies.use(monkeypatch, "claude", reserve_percent=20)
     shown = process_loop_status._usage(2_000_000_010)["Claude"]  # pylint: disable=protected-access
-    assert isinstance(shown, str) and "閾値 90%" in shown
+    assert isinstance(shown, str) and "閾値 80%" in shown
 
 
 @pytest.mark.parametrize(
@@ -545,9 +545,12 @@ def test_effective_threshold_decays_the_margin_until_ninety_percent_of_the_week(
 @pytest.mark.parametrize(
     ("elapsed", "used", "stopped"),
     [
+        (0.145, 14, False),
+        (0.153, 14, False),
         (0.30, 60, True),
         (0.85, 93, False),
-        (0.85, 94, True),
+        (0.85, 94, False),
+        (0.85, 95, True),
         (0.90, 99.9, False),
         (0.929, 95, False),
         (0.95, 99, False),
@@ -571,6 +574,57 @@ def test_weekly_pacing_and_release_share_the_boundary(monkeypatch, elapsed, used
     else:
         manager_start.check_claude_quota("execute")
         assert release <= now + 1
+
+
+@pytest.mark.parametrize("elapsed", [0.153, 0.145])
+def test_early_week_boundary_does_not_block_and_config_usage_is_consistent(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], elapsed: float
+) -> None:
+    from agent_toolkit._testing.config_support import _main
+
+    now = 2_000_000_000
+    _record_claude_weekly(monkeypatch, percent=14.0, remaining_seconds=round((1 - elapsed) * 7 * 86400), now=now)
+    status = claude_quota_guard.status(enabled=True, threshold=90.0, now=now)
+    if elapsed == 0.153:
+        assert status["threshold"] == 91.7
+    assert status["blocked"] is False
+    assert "リセットまでもつ見込み" in status["forecast"]
+    manager_start.check_claude_quota("execute")
+
+    assert _main(tmp_path, "config", "usage") == 0
+    out = capsys.readouterr().out
+    guard_line = next(line for line in out.splitlines() if line.startswith("Claude 週次のペース保護:"))
+    assert "現在停止していない" in guard_line
+    assert "現在停止中" not in guard_line
+    assert "リセットまでもつ見込み" in guard_line
+
+
+def test_pace_block_reason_and_non_blocking_exhausted_forecast(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_toolkit._common import display_time
+
+    now = 2_000_000_000
+    week = 7 * 86400
+    remaining = round(0.70 * week)
+    resets_at = now + remaining
+    _record_claude_weekly(monkeypatch, percent=60.0, remaining_seconds=remaining, now=now)
+    window, prediction = claude_quota_guard.observed(now=now)
+    assert window is not None and prediction.kind == "exhausted"
+    expected_at = display_time.format_display_time(prediction.at, weekday=True)
+    expected_end = display_time.format_display_time(resets_at - 0.1 * week, weekday=True)
+    status = claude_quota_guard.status(enabled=True, threshold=90.0, now=now)
+    assert status["blocked"] is True
+    assert expected_at in status["forecast"] and expected_end in status["forecast"]
+    with pytest.raises(backends.StartCandidateUnavailable) as caught:
+        manager_start.check_claude_quota("execute")
+    message = str(caught.value)
+    assert expected_at in message and expected_end in message
+
+    # リセットより前に100%に達するが余裕幅が0になる時刻（0.90）より後の見込みは止めない。  pyfltr: allow-comment
+    _record_claude_weekly(monkeypatch, percent=94.0, remaining_seconds=round(0.15 * week), now=now + 10)
+    later = claude_quota_guard.status(enabled=True, threshold=90.0, now=now + 10)
+    assert later["blocked"] is False
+    assert "上限に達する見込み" in later["forecast"] and "停止していない" in later["forecast"]
+    manager_start.check_claude_quota("execute")
 
 
 @pytest.mark.asyncio

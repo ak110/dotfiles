@@ -194,3 +194,122 @@ def test_guard_release_is_the_first_moment_the_guard_lets_go() -> None:
     reached = claude_quota_guard.released_at({**window, "used_percent": 100}, threshold=95, now=NOW)
     assert reached == pytest.approx(window["resets_at"], abs=1)
     assert claude_quota_guard.released_at({**window, "resets_at": None}, threshold=95, now=NOW) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("subscription_only_backend", "agents_server_isolation")
+async def test_pace_exempt_orchestrator_launch_requery_keeps_single_conversation(
+    tmp_path: pathlib.Path, ops: _Ops, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ペース保護の対象外にした統括起動で、処理中の起動要求を再照会しても会話が1つのままである。  pyfltr: allow-comment"""
+    import asyncio
+    import time
+
+    from mcp.types import CallToolRequestParams, CallToolResult, TextContent
+
+    from agent_toolkit._agents_server import mcp_tools, service_start_requests, session_errors
+    from agent_toolkit._atk import config as atk_config
+    from agent_toolkit._atk import usage_refresh
+    from agent_toolkit._atk.loop import launches
+    from agent_toolkit._common import usage_settings
+    from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
+
+    now = 2_000_000_000
+    monkeypatch.setattr(usage_refresh.time, "time", lambda: now)
+    monkeypatch.setattr(time, "time", lambda: now)
+    monkeypatch.setattr(service_start_requests, "process_alive", lambda _process: True)
+    monkeypatch.setattr(
+        atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "opus[1m]", "medium")]
+    )
+    usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max"})
+    usage_refresh.record_claude_report(
+        {
+            "rate_limits": {
+                "limits": [
+                    {"kind": "session", "percent": 10.0, "resets_at": now + 3600},
+                    {"kind": "weekly_all", "percent": 60.0, "resets_at": now + round(0.70 * 7 * 86400)},
+                ]
+            }
+        },
+        contract="max",
+    )
+
+    supervisor = sv.Supervisor(tmp_path / "supervisor", ops)
+    (tmp_path / "supervisor" / sv.WORK_DIRECTORY).mkdir(parents=True, exist_ok=True)
+    requests = service_start_requests.StartRequests(tmp_path / "start-requests", "supervisor-test")
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async with _manager_with_fake("claude") as (manager, claude_backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        orig_start = claude_backend.start
+        start_attempts = 0
+
+        async def _slow_start(*args: Any, **kwargs: Any) -> Any:
+            nonlocal start_attempts
+            start_attempts += 1
+            entered.set()
+            await release.wait()
+            return await orig_start(*args, **kwargs)
+
+        claude_backend.start = _slow_start  # type: ignore[method-assign]
+
+        async def _dispatch_start(request: CallToolRequestParams) -> CallToolResult:
+            started = await mcp_tools.start(**(request.arguments or {}))
+            return CallToolResult(
+                content=[TextContent(type="text", text="started")],
+                is_error=False,
+                structured_content=started,
+            )
+
+        async def _query(key: str, arguments: Mapping[str, Any]) -> supervisor_records.Launch:
+            rid = launches.request_id("supervisor-1", key)
+            status_result = await requests.call(
+                "supervisor-1", CallToolRequestParams(name="start_status", arguments={"request_id": rid}), _dispatch_start
+            )
+            payload = status_result.structured_content or {}
+            if payload.get("request_status") == "not_found":
+                await requests.call(
+                    "supervisor-1",
+                    CallToolRequestParams(name="start_submit", arguments={"request_id": rid, "arguments": dict(arguments)}),
+                    _dispatch_start,
+                )
+                status_result = await requests.call(
+                    "supervisor-1", CallToolRequestParams(name="start_status", arguments={"request_id": rid}), _dispatch_start
+                )
+                payload = status_result.structured_content or {}
+            parsed = launches._parse(rid, payload)  # noqa: SLF001  # pylint: disable=protected-access
+            return supervisor_records.Launch(parsed.state, parsed.session_id, parsed.detail, parsed.failure)
+
+        # 通常委譲は同じ観測でペース保護により止まる。  pyfltr: allow-comment
+        with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
+            await manager.start("execute", "作業", str(tmp_path))
+
+        # 1回目の起動受付: pending を返し、バックグラウンドで1件だけ起動が進む。  pyfltr: allow-comment
+        first_args = supervisor._arguments()  # noqa: SLF001  # pylint: disable=protected-access
+        first = await _query("orchestrator:0", first_args)
+        assert first.state == "pending"
+        await asyncio.wait_for(entered.wait(), timeout=2.0)
+        ops.server_start = lambda _k, _a: first
+        assert supervisor.step(NOW, "gen-1") == "continue"
+        assert supervisor.state.launch_attempt == 0 and supervisor.state.orchestrator is None
+
+        # 2回目の点検: 同じ要求を再照会しても pending のままで、会話は増えない。  pyfltr: allow-comment
+        second = await _query("orchestrator:0", first_args)
+        assert second.state == "pending"
+        ops.server_start = lambda _k, _a: second
+        assert supervisor.step(NOW + 30, "gen-1") == "continue"
+        assert supervisor.state.launch_attempt == 0 and start_attempts == 1
+
+        # 起動完了後の3回目の点検: 同じ要求から1件目の会話を受け取る。  pyfltr: allow-comment
+        release.set()
+        await asyncio.gather(*list(requests.tasks))
+        third = await _query("orchestrator:0", first_args)
+        assert third.state == "started" and third.session_id is not None
+        ops.server_start = lambda _k, _a: third
+        assert supervisor.step(NOW + 60, "gen-1") == "continue"
+        assert supervisor.state.orchestrator == third.session_id
+        assert start_attempts == 1
+        assert len(claude_backend.start_calls) == 1
+        assert len(manager.sessions) == 1
+        await requests.close()

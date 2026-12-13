@@ -409,6 +409,20 @@ def test_usage_output_includes_claude_quota_guard(
     limit_policies.use(monkeypatch, "claude", reserve_percent=50)
     assert _main(tmp_path, "config", "usage") == 0
     guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
+    assert "閾値=77.8%（週の経過で余裕幅を減らす前は50%）" in guard_line and "現在停止していない" in guard_line
+
+    usage_observation.observe(
+        [
+            usage_observation.QuotaWindow("claude", "account", "session", 50, now + 3600, now + 1, contract="max"),
+            usage_observation.QuotaWindow(
+                "claude", "account", "weekly_all", 80.0, now + int(3.5 * 86400), now + 1, contract="max"
+            ),
+        ],
+        setting_signature="unknown",
+        active_seconds=0,
+    )
+    assert _main(tmp_path, "config", "usage") == 0
+    guard_line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("Claude 週次のペース保護"))
     assert "閾値=77.8%（週の経過で余裕幅を減らす前は50%）" in guard_line and "現在停止中" in guard_line
 
     limit_policies.use(monkeypatch, "claude", reserve_percent=None)
