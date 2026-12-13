@@ -451,7 +451,7 @@ async def send_to_user(
         )
     try:
         guidance = ""
-        if runtime_inserted.reported_improvement_lines(message):
+        if runtime_inserted.improvement_report_items(message):
             root = pathlib.Path(__file__).resolve().parents[2]
             cwd = caller.cwd if caller is not None else pathlib.Path.cwd()
             checked = await run_file_operation(

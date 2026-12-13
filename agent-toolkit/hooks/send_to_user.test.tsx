@@ -166,3 +166,30 @@ for (const [message, warns] of [
     expect(reportWarnings(message).length > 0).toBe(warns);
   });
 }
+
+for (const [message, missing] of [
+  ["気付いた改善点:\n- 誤検出\n- 未処置", ["誤検出", "未処置"]],
+  ["気付いた改善点:\n- A AWI化ステータス: 修正\n* B AWI化ステータス: 済 20261213-115617-003.md", []],
+  ["- 気付いた改善点: A AWI化ステータス: 修正\n+ 気付いた改善点: B AWI化ステータス: 予定 判断待ち", []],
+  ["```\n気付いた改善点:\n- 誤検出\n```\n> 気付いた改善点:\n> - 未処置", []],
+  ["気付いた改善点: 誤検出", ["誤検出"]],
+  ["気付いた改善点:\n1. A AWI化ステータス: 修正\n2) 未処置\n\n- 範囲外", ["未処置"]],
+  ["改善案:\n+ 未処置\n結果\n- 範囲外", ["未処置"]],
+  ["気付いた改善点:\n- A AWI化ステータス: 修正\n```\n```\n- 範囲外", []],
+] as const) {
+  test(`改善点ごとのステータス欠落を警告する: ${message}`, () => {
+    const notices = reportWarnings(message);
+    expect(notices).toHaveLength(missing.length ? 1 : 0);
+    if (!missing.length) return;
+    expect(notices[0]).not.toContain("範囲外");
+    for (const part of [...missing, 'kind="warn"', "気付いた改善点:", "AWI化ステータス:", "済 <WI名>", "予定 <区分>", "修正", "不要 <区分>"]) {
+      expect(notices[0]).toContain(part);
+    }
+  });
+}
+
+test("ステータスの欠落と区分の欠落を独立に警告する", () => {
+  const message = "気付いた改善点:\n- 未処置\n- B AWI化ステータス: 予定";
+  expect(reportWarnings(message)).toHaveLength(2);
+  expect(reportWarnings(message, "delivery", ["status-missing"]).join("")).toContain("判断待ち");
+});

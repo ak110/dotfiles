@@ -122,6 +122,15 @@ export function permissionRequestNotice({ requestId, display }: { requestId: str
 }
 
 export const reportNotices = {
+  missingStatus: ({ lines }: { lines: readonly string[] }) => {
+    const targets = lines.join(" / ").replaceAll("<", "&lt;");
+    const shown = targets.length > 1200 ? targets.slice(0, 1200) + "…" : targets;
+    return automatedMessage("send-to-user", "warn",
+      `改善点の次の行に\`AWI化ステータス:\`がない: ${shown}\n` +
+      "次の操作: 採らない案は報告に載せず、各項目の行頭に`気付いた改善点:`を置き、同じ行の`AWI化ステータス:`に" +
+      "`済 <WI名>`・`予定 <区分>`・`修正`・`不要 <区分>`のどれかを付けてください。" +
+      "根拠: agent-toolkit:report-to-user/SKILL.md「完了報告前の次の一手と改善点の回収」「進捗報告」。");
+  },
   status: ({ value, categories, form }: { value: "不要" | "予定"; categories: readonly string[]; form: string }) => {
     const listed = categories.map((name) => `\`${name}\``).join("・");
     const detail = value === "不要"

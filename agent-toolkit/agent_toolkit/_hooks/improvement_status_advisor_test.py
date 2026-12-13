@@ -132,3 +132,46 @@ def test_deferral_comparison_fields_are_checked_before_delivery_and_at_stop(miss
         assert missing in before and 'kind="warn"' in before
         assert "permissionDecision" not in before
         assert missing in after
+
+
+@pytest.mark.parametrize(
+    ("text", "missing"),
+    [
+        ("気付いた改善点:\n- 誤検出\n- 未処置", ["誤検出", "未処置"]),
+        ("気付いた改善点:\n- A AWI化ステータス: 修正\n* B AWI化ステータス: 済 20261213-115617-003.md", []),
+        ("- 気付いた改善点: A AWI化ステータス: 修正\n+ 気付いた改善点: B AWI化ステータス: 予定 判断待ち", []),
+        ("```\n気付いた改善点:\n- 誤検出\n```\n> 気付いた改善点:\n> - 未処置", []),
+        ("気付いた改善点: 誤検出", ["誤検出"]),
+        ("気付いた改善点:\n1. A AWI化ステータス: 修正\n2) 未処置\n\n- 範囲外", ["未処置"]),
+        ("改善案:\n+ 未処置\n結果\n- 範囲外", ["未処置"]),
+        ("気付いた改善点:\n- A AWI化ステータス: 修正\n```\n```\n- 範囲外", []),
+    ],
+)
+def test_missing_status_before_delivery_and_at_stop(text, missing, monkeypatch):
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    before = improvement_status_advisor.format_guidance_notice(json.loads(_payload(text)))
+    decision, after = improvement_status_advisor.evaluate(_payload(text))
+    assert decision == ("notify" if missing else "")
+    for notice in (before, after):
+        if not missing:
+            assert not notice
+            continue
+        assert "範囲外" not in notice
+        for part in [
+            *missing,
+            'kind="warn"',
+            "気付いた改善点:",
+            "AWI化ステータス:",
+            "済 <WI名>",
+            "予定 <区分>",
+            "修正",
+            "不要 <区分>",
+        ]:
+            assert part in notice
+
+
+def test_missing_status_keeps_category_warning(monkeypatch):
+    monkeypatch.delenv("AGENT_TOOLKIT_DELEGATED_SESSION", raising=False)
+    decision, body = improvement_status_advisor.evaluate(_payload("気付いた改善点:\n- 未処置\n- B AWI化ステータス: 予定"))
+    assert decision == "notify"
+    assert "未処置" in body and "判断待ち" in body
