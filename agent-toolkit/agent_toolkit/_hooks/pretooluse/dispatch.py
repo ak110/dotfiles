@@ -57,6 +57,11 @@ Write / Edit / MultiEdit / apply_patch:
 - 是正の分類の後のbugfixの未起動と、外部資料のある`add-awi-by-user`のintake-requestの未起動の1回の案内
   （`skill_launch_advisor`）(warn)
 
+WebFetch（REPLの中の`tools.WebFetch`を含む）:
+
+- X投稿のURLの取得で、同じ呼出主体が`agent-basics:fetch-sources`を起動していない場合の投稿ごとに1回の案内
+  （`skill_launch_advisor.fetch_sources_notice`）(warn)
+
 各チェックの詳細仕様（対象パターン・エラー文言・例外条件）は対応する実装関数のdocstringを参照する。
 
 ホスト差の扱い:
@@ -271,6 +276,8 @@ def main(payload_text: str, *, initial_notices: tuple[str, ...] = ()) -> int:
             ):
                 pending_notices.append(warning)
             if warning := skill_launch_advisor.intake_notice(payload, tool_name, tool_input, session_id):
+                pending_notices.append(warning)
+            if warning := skill_launch_advisor.fetch_sources_notice(payload, tool_name, tool_input, session_id):
                 pending_notices.append(warning)
         if (
             decision.block is None

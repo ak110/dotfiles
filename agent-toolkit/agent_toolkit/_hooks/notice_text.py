@@ -568,6 +568,12 @@ ASSEMBLY: dict[str, str] = {
     "ILL.md`「原文の保持と取り込み」に従い、原文の対象と例示の関係を判断してください。明示された限定は保ち、範囲を仮定する前に例示"
     "以外の候補を「発話の理解」へ挙げてください。"
     "次の各文について、原文・該当例・追加・除外の4項目で範囲を示してください。\n{sentences}\n",
+    "QUEUED_UTTERANCE_BODY": "ターンの途中にユーザー発話が届いた（冒頭: {head}）。この発話にも、調査より先に「発話の理解」を"
+    "伝えてください。送達は`agent-toolkit:confirm-with-user`「手段の選択」に従ってください。",
+    "X_POST_FETCH_BODY": "`agent-basics:fetch-sources`を起動しないまま、`X`の投稿（投稿ID {post_id}）を取得しようとしている。"
+    "投稿者が続きをリプライで書くと、対象の投稿だけでは欠落に気付けない。",
+    "X_POST_FETCH_FIX": "`agent-basics:fetch-sources`を起動して手順に従い、判断の根拠に使う投稿では投稿者のスレッド"
+    "（`https://api.fxtwitter.com/2/thread/{post_id}`）も取得してください。今回の取得は止めない。",
     "WI_FILENAME_LOOKUP_BODY": "発話にWIのファイル名がある: {names}。本文は`atk wi show {names}`で取得できる。"
     "`--target-repo`を省くと全リポジトリから探すため、ファイルシステムを検索する前にこのコマンドを使ってください。",
     "EXAMPLE_SCOPE_PART": "調査へ着手する前に、読み取り専用の`explore`へ分担する案と自分で分割取得しながら続ける案を、起動・"

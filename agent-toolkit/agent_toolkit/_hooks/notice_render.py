@@ -510,6 +510,18 @@ def wi_filename_lookup(*, names: Sequence[str]) -> NoticeText:
     return NoticeText(templates.ASSEMBLY["WI_FILENAME_LOOKUP_BODY"].format(names=" ".join(names)))
 
 
+def queued_utterance(*, prompt: str) -> NoticeText:
+    head = _excerpt(" ".join(prompt.split()), 120)
+    return NoticeText(templates.ASSEMBLY["QUEUED_UTTERANCE_BODY"].format(head=head))
+
+
+def x_post_fetch(*, post_id: str) -> NoticeText:
+    return NoticeText(
+        templates.ASSEMBLY["X_POST_FETCH_BODY"].format(post_id=post_id),
+        templates.ASSEMBLY["X_POST_FETCH_FIX"].format(post_id=post_id),
+    )
+
+
 def intake_edit_target(*, path: str) -> NoticeText:
     # 編集対象のパスは省略せず、長い通知は共通の出力制限で全文を回収できる形にする。  pyfltr: allow-comment
     return NoticeText(templates.ASSEMBLY["INTAKE_EDIT_TARGET_BODY"].format(path=path) + templates._INTAKE_BOUNDARY)
