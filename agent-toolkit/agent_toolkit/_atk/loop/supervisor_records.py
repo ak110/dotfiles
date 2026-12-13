@@ -396,6 +396,12 @@ class State:
     audit_attempt: int = 0
     audit_started_at: float | None = None
     """最後に監査役の起動を始めた時刻。次の監査の期日と打ち切りの起点。  pyfltr: allow-comment"""
+    audit_succeeded_at: float | None = None
+    """最後に監査役の結果を受け取った時刻。  pyfltr: allow-comment"""
+    audit_failure_count: int = 0
+    """最後の成功以降に続けて失敗した監査役の起動・終了の件数。結果を受け取ったら0へ戻す。  pyfltr: allow-comment"""
+    audit_last_failure_at: float | None = None
+    audit_last_failure_reason: str | None = None
     audit_launching: bool = False
     audit_ended: bool = False
     audit_abandoned: dict[str, float] = dataclasses.field(default_factory=dict)

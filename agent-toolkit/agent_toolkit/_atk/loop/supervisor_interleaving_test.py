@@ -463,7 +463,16 @@ class _Explorer:
 def _fingerprint(node: _Node) -> str:
     """同じ振る舞いをする状態を1つにまとめる鍵。時刻は今からの差にし、履歴の表示だけに使う値を除く。  pyfltr: allow-comment"""
     raw = dataclasses.asdict(node.state)
-    for name in ("supervisor_id", "orchestrators", "generation", "wake_sequence"):
+    for name in (
+        "supervisor_id",
+        "orchestrators",
+        "generation",
+        "wake_sequence",
+        "audit_succeeded_at",
+        "audit_failure_count",
+        "audit_last_failure_at",
+        "audit_last_failure_reason",
+    ):
         raw.pop(name)
 
     def relative(value: Any) -> Any:
