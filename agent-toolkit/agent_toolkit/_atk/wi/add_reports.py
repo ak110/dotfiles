@@ -443,10 +443,9 @@ def saving_dry_run_output() -> Generator[Callable[[], pathlib.Path]]:
     print(f"出力保存先: {path}")
 
 
-# 確認の動詞だけでは試験の手順や完成条件の観測にも一致するため、答えの決まっていない問いの形に限る。  # pyfltr: allow-comment
 DEFERRAL_PATTERN = re.compile(
-    r"か(?:どうか)?を?(?:確かめ|確認|照合|調べ|比べ)|"
-    r"計画(?:で|工程|段階)|実装(?:で|時)|着手(?:時|前)|処理(?:時|の時点|の最初)|扱いを決め|"
+    r"(?P<phase>計画(?:で|工程|段階)|実装(?:で|時)|着手(?:時|前)|処理(?:時|の時点|の最初))"
+    r"(?=[^。]*?(?P<verb>決め|確定|選|確かめ|調べ|測))|"
     r"と(?:分かったら|判明したら)|であれば[^。]*のまま|未確認(?:であり|のため)"
 )
 
@@ -458,9 +457,11 @@ def deferral_candidates(message: str) -> list[tuple[int, str]]:
 
 
 def _matched_phrases(line: str) -> tuple[str, ...]:
-    phrases = [match.group(0) for match in DEFERRAL_PATTERN.finditer(line)]
-    if heading := _DEFERRAL_HEADING.search(line):
-        phrases.append(heading.group("word"))
+    if re.match(r"^ {0,3}#{1,6}[ \t]+", line):
+        return (heading.group("word"),) if (heading := _DEFERRAL_HEADING.match(line)) else ()
+    if re.match(r"^\s*(?:-\s+)?登録時に照合しなかった変更:", line):
+        return ()
+    phrases = [f"{match['phase']}…{match['verb']}" if match["phase"] else match[0] for match in DEFERRAL_PATTERN.finditer(line)]
     return tuple(dict.fromkeys(phrases))
 
 
