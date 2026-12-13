@@ -92,13 +92,9 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
    このコマンドは公開済み`master`を取り込み、採番と生成物の同期をcommitしてから`plugin-version`を検査する。
    続けて、作った候補の作業ツリーで、develop-dotfiles「push前のチェックとCIだけが実行するチェック」のうちCIでは実行しない`function-hooks-types`と`claude-plugin-validate`を確かめてからpushする。
    検査ごとに同じtree・検査環境の確定成功だけを再利用する。
-   成功時はstderrに検査名・tree・pyfltrのrun IDが出る。
-   次回も成功を再利用できる場合は、照合記録の所在も出る。
+   stderrに検査名・tree・pyfltrのrun IDと、保存した照合記録の所在が出る。
    未実行・暫定成功を含めて検査を満たさなければpushしない。
-   失敗時は検査名と診断を残し、run IDが得られた場合はそれも記録する。
-   型が未展開など環境を直せば済む場合は、採番前の同じ候補から新しい作業ツリーでやり直す。
-   候補の修正が要る場合は、修正を`develop`へ統合し、工程8に従って次の便か緊急便の工程1からやり直す。
-   どちらの場合も採番済みのHEADを採番前の候補にしない。
+   取得できた診断とrun IDを記録し、原因を直してから採番前の候補を使い、新しい作業ツリーでやり直す。
    pushは、作ったcommitの完全OIDを送信元、`refs/heads/release/<名前>`を宛先とし、originに同名のbranchがないときだけ新しく作る。
    同名のbranchがあれば、`prepare`はpushせずに失敗する。
    このpushには`agent-toolkit:publish-changes/SKILL.md`「push前」の手順4・5を適用しない。
@@ -118,12 +114,9 @@ process-loopのオーケストレーターは、スーパーバイザーが締�
      終了0は、対象のリリースが下書きでもプレリリースでもなく、2つの配布物を持つことを示す。
    - `release-assets`が非0なら、出力が示すリリースのワークフローのrunを確かめる。
      `workflow_run`で起動したrunは`headBranch`と`headSha`が`master`の先端を示し、release branchやheadで限定できないため、release branchのCIのrunの完了時刻（`updatedAt`）以降に作られたrunから選ぶ。
-     `gh run list --workflow <ワークフローのファイル名> --event workflow_run --created ">=<完了時刻>" --limit 100 --json databaseId,displayTitle,createdAt,status,conclusion`で候補をすべて取得する。
-     どちらのワークフローも他の枝（`release-atk-launcher.yaml`は`develop`・`master`、`release-statusline.yaml`は別のrelease branch）のCIでも起動するため、時刻で選ばず、表題（`displayTitle`）が`(release/<名前>, push)`で終わる候補を対象とする（同じ枝のpull_requestのCIで起動したrunを除くため）。
-     表題に起動元の枝名がない候補（`master`の定義が表題を出す前の版）は、完了した候補だけ`gh run view <databaseId> --log`の`HEAD_BRANCH`と起動元のイベントで起動元を確かめる（実行中のrunのログは取得できない）。
-     実行中で起動元を確かめられない候補が残る間は対象を確定せず、完了を待って確かめ直す。
+     `gh run list --workflow <ワークフローのファイル名> --event workflow_run --created ">=<完了時刻>" --limit 100 --json databaseId,displayTitle,createdAt,status,conclusion`で照会する。
+     `release-atk-launcher.yaml`は表題が`(release/<名前>, push)`で終わるrunを、`release-statusline.yaml`はCI完了後に最初に作られたrunを選ぶ。
      候補がなければ、数分後に同じ照会をやり直し、それでもなければrelease branchのCIのrunが`push`で起動して成功したかを確かめ、成功しているのになければ工程8に従う。
-     すべての候補が完了しても対象が見つからないときも工程8に従う。
      対象のrunが実行中なら完了を待って再実行し、失敗していれば工程8に従う。
    - 失敗したら`agent-toolkit:process-wi/SKILL.md`「CI修正」で修正を`develop`へ統合し、次の便か緊急便で新しい候補から作り直す。
      release branchへ直接修正を積まない。

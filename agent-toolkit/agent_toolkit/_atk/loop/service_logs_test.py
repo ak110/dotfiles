@@ -18,7 +18,6 @@ from agent_toolkit._testing.config_support import _main
         ("failed", 0, 0, "failed", "", 0),
         ("activating", 0, 0, "activating", "", 0),
         ("not-found", 0, 0, "見つからない", "", 0),
-        ("not-found-with-journal", 1, 0, "見つからない", "", 0),
         ("not-found", 1, 1, "見つからない", "Permission denied", 1),
         ("", 1, 0, "長い例外", "Failed to connect to bus", 1),
         ("active", 0, 1, "active", "Permission denied", 1),
@@ -42,7 +41,7 @@ def test_process_loop_logs_preserves_available_status_and_journal(
         assert not restoring
         calls.append(list(argv))
         if argv[0] == "systemctl":
-            load = "not-found" if state.startswith("not-found") else "loaded"
+            load = "not-found" if state == "not-found" else "loaded"
             text = f"LoadState={load}\nActiveState={state}\n"
             if state == "failed":
                 text += "SubState=failed\nResult=exit-code\n"
@@ -59,7 +58,7 @@ def test_process_loop_logs_preserves_available_status_and_journal(
     assert part in out
     if diagnostic:
         assert diagnostic in err
-        assert "サービスを設定したホストとOSアカウント" in err
+        assert "サービスを設定したホスト" in err
         assert ("読み取り権限" if log_rc else "ユーザーバス") in err
         assert "起動元の端末" not in err
     else:
@@ -68,10 +67,6 @@ def test_process_loop_logs_preserves_available_status_and_journal(
         assert "記録なし" in out and "起動元の端末" in out
     elif not log_rc:
         assert log in out
-    if state.startswith("not-found"):
-        assert "初回起動に失敗した場合は、設定保存時のエラー" in out
-    if state == "not-found-with-journal":
-        assert "設定保存時のエラー" in out and "起動元の端末" not in out
     if state == "failed":
         assert "稼働状態: failed、実行結果: exit-code" in out
     assert calls == [

@@ -167,15 +167,6 @@ def ensure_environment(home: pathlib.Path) -> pathlib.Path:
     return root
 
 
-def existing_environment(home: pathlib.Path) -> pathlib.Path | None:
-    """WI保存ディレクトリの位置を、作成・初期化・移行・排他をせずに返す。無ければNone。  pyfltr: allow-comment
-
-    排他を待てない読み取り（上限付きで待つ照会など）が使う。準備の副作用は`ensure_environment`が持つ。
-    """
-    root = _private_notes.default_private_notes(home)
-    return root if root.is_dir() else None
-
-
 def _has_no_items(root: pathlib.Path) -> bool:
     for month in root.glob("[0-9][0-9][0-9][0-9]/[0-9][0-9]"):
         try:

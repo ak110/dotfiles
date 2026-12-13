@@ -250,13 +250,13 @@ class Observation:
     """共有側の履歴で印の有無を確かめたか。偽なら印が無いのではなく確かめられていない。  pyfltr: allow-comment"""
 
 
-def observe(private_notes: pathlib.Path, ident: str, *, lock_timeout: float | None = None) -> Observation:
+def observe(private_notes: pathlib.Path, ident: str) -> Observation:
     """印を読むためだけに受付を取得し直して、伝言の内容と最初の印を読む。  pyfltr: allow-comment
 
     印の確認に要らない書き込みをしない。未送信のcommitを送らず、旧形式の予約・配置の移行（commitとpushを伴う）も行わない。
     remoteがあるのにupstreamを解決できない時は、共有側の履歴を読めないため確かめられなかったとする。
     """
-    with wi_sync.repo_lock(private_notes, timeout=lock_timeout):
+    with wi_sync.repo_lock(private_notes):
         wi_sync.ensure_mutation_allowed(private_notes)
         if wi_sync.has_remote(private_notes):
             wi_sync.pull_remote(private_notes)

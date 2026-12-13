@@ -156,11 +156,11 @@ def is_dynamic_read_operand(operand: str) -> bool:
 def _brace_read_operands(operand: str) -> tuple[str, ...]:
     if "{" not in operand:
         return (operand,)
-    match = re.fullmatch(r"([^{}]*)(\{([^,{}]+(?:,[^,{}]+)+)\})([^{}]*)", operand)
+    match = re.fullmatch(r"([^{}]*)\{([^,{}]+(?:,[^,{}]+)+)\}([^{}]*)", operand)
     if match is None:
         return (operand,)
-    prefix, group, alternatives, suffix = match.groups()
-    if isinstance(operand, ShellWord) and group not in operand.unquoted:
+    prefix, alternatives, suffix = match.groups()
+    if isinstance(operand, ShellWord) and operand.unquoted != operand:
         return (operand,)
     expanded = tuple(prefix + item + suffix for item in alternatives.split(","))
     if any(path.startswith("-") or is_dynamic_read_operand(path) for path in expanded):
