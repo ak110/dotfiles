@@ -669,6 +669,8 @@ def main(argv: list[str] | None = None) -> int:
         choices=("mcp", "ci", "efficiency"),
         help=(
             "MCPの計測、初回CIと失敗の証拠、効率の点検（efficiency）から選ぶ。"
+            "efficiencyは直近7日の予算・利用枠による起動待ち秒数と採用の種類、現在の見送りを示す。"
+            "採用単価はatk run-script wi-stage-costs -- periodで調べる。"
             "MCPの行は週・ツール・版ごとに、結果別件数、入力不正の種類別件数（input_errors: unknown_tool・"
             "missing_required・type_mismatch・other。otherは他の種類に分類されない入力不正で、ツール固有の入力検査の拒否はその一例）、"
             "宣言外の引数を捨てた呼び出し数（calls_with_ignored_fields）、所要の中央値とp95を示す。"
