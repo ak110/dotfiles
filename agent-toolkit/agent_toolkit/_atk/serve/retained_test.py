@@ -165,3 +165,40 @@ async def test_changed_hosts_keep_connections_for_unchanged_hosts(
         await sessions.stop_remote_clients(records)
         await plans.stop_remote_watchers(documents)
         await app.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_initial_reads_share_inflight_local_samples(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    app = quart.Quart(__name__)
+    context = _context(tmp_path, remote_hosts=[])
+    store = retained.for_app(app)
+    calls = {"settings": 0, "agents": 0}
+
+    def settings(_home: pathlib.Path) -> dict[str, typing.Any]:
+        calls["settings"] += 1
+        return {"settings": {"number": calls["settings"]}}
+
+    def listing(_terminated: bool) -> list[dict[str, typing.Any]]:
+        calls["agents"] += 1
+        return []
+
+    monkeypatch.setattr(settings_routes.config_screen, "settings_snapshot", settings)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    agent_routes.register_agent_routes(app, context, listing)
+    del store.sources["catalog"]
+    await app.startup()
+    try:
+        async with asyncio.timeout(5):
+            await asyncio.gather(store.get("local-settings").ready.wait(), store.get("local-agents").ready.wait())
+        assert calls == {"settings": 1, "agents": 1}
+        client = app.test_client()
+        for path in ("/api/settings", "/api/agents/list"):
+            assert (await client.get(path, headers={"X-Atk-Preload": "1"})).status_code == 200
+        assert calls == {"settings": 1, "agents": 1}
+        store.request("local-settings", invalidate=True)
+        response = await client.get("/api/settings", headers={"X-Atk-Preload": "1"})
+        assert (await response.get_json())["settings"]["number"] == 2
+        assert (await client.get("/api/agents/list")).status_code == 200
+        assert calls == {"settings": 2, "agents": 2}
+    finally:
+        await app.shutdown()

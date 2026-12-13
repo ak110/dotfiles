@@ -1,5 +1,7 @@
 import pathlib
+import re
 import threading
+import urllib.parse
 
 import playwright.async_api
 import pytest
@@ -242,3 +244,47 @@ async def test_host_summary_groups_nondefault_values(
     notes = review.locator(".settings-row-note")
     await expect(notes.last).to_contain_text(candidates)
     assert await notes.evaluate_all("xs => xs.every(e => e.scrollWidth <= e.clientWidth)")
+
+
+@pytest.mark.parametrize("initial", (True, False))
+@pytest.mark.parametrize("failed", (("",), ("alpha",), ("", "alpha", "beta")))
+@pytest.mark.asyncio(loop_scope="session")
+async def test_one_retry_per_failed_host(
+    screen_harness: _ScreenHarness,
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    initial: bool,
+    failed: tuple[str, ...],
+) -> None:
+    _remotes(tmp_path, monkeypatch, ("alpha", "beta"))
+    await screen_harness.prepare_values()
+    screen_harness.observations.app.config["PLANS_CONTEXT"].remote_hosts[:] = ["alpha", "beta"]
+    page = screen_harness.page
+    expect = playwright.async_api.expect
+    broken = set(failed) if initial else set()
+
+    async def respond(route: playwright.async_api.Route) -> None:
+
+        host = urllib.parse.parse_qs(urllib.parse.urlsplit(route.request.url).query).get("host", [""])[0]
+        if host in broken:
+            await route.fulfill(status=400, json={"error": "Failed to fetch"})
+        else:
+            await route.continue_()
+
+    await page.route(re.compile(r"/api/settings(?:\?|$)"), respond)
+    await page.goto(screen_harness.base_url + "/settings")
+    if not initial:
+        await expect(page.locator('[data-setting="serve_host"] [data-host="alpha"] input')).to_have_count(1)
+        broken.update(failed)
+        await page.evaluate("""() => document.dispatchEvent(new CustomEvent("atk-observation", {detail: {kind: "resync"}}))""")
+    retry = page.get_by_role("button", name="再取得", exact=True)
+    reasons = page.get_by_text("Failed to fetch", exact=False).filter(visible=True)
+    await expect(retry).to_have_count(len(failed))
+    await expect(reasons).to_have_count(len(failed))
+    await _screenshot(page, f"read-error-{initial}-{len(failed)}-{failed[0]}")
+    for host in reversed(failed):
+        broken.remove(host)
+        target = page.locator(f'[data-failed-host="{host}"] button') if host else retry
+        await target.click()
+        await expect(retry).to_have_count(len(broken))
+        await expect(reasons).to_have_count(len(broken))

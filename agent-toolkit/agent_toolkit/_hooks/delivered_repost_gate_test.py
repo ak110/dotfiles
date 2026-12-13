@@ -68,7 +68,7 @@ def _main_session(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
-def _stop(entries: list[dict], tmp_path: pathlib.Path, **extra: object) -> dict:
+def _stop(entries: list[dict], tmp_path: pathlib.Path, **extra: object) -> stop.StopHookResult:
     path = tmp_path / "transcript.jsonl"
     path.write_text("\n".join(json.dumps(entry, ensure_ascii=False) for entry in entries), encoding="utf-8")
     return stop.evaluate(json.dumps({"session_id": "repost-gate", "transcript_path": str(path), **extra}))

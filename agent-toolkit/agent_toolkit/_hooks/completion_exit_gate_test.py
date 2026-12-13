@@ -62,7 +62,7 @@ def _prompt(path: pathlib.Path, text: str, capsys: pytest.CaptureFixture[str]) -
     _write(path, [_human(text)])
 
 
-def _stop(path: pathlib.Path, **extra: object) -> dict[str, object]:
+def _stop(path: pathlib.Path, **extra: object) -> stop.StopHookResult:
     payload = {"session_id": _SESSION, "transcript_path": str(path), "stop_hook_active": False, "last_assistant_message": "…"}
     return stop.evaluate(json.dumps({**payload, **extra}))
 

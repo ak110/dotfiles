@@ -1,4 +1,4 @@
-import {orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, setDisplayedReadError} from "./common.js";
+import {INITIAL_HOSTS, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, setDisplayedReadError} from "./common.js";
 import {registerScreen} from "./shell.js";
 import {rowDirty, rowSavable} from "./settings_parts.js";
 import {createSettingsView} from "./settings_view.js";
@@ -26,7 +26,7 @@ function render() {
   view.render({names, entries});
 }
 
-async function request(host, {payload, selection, wait = false, retry = false} = {}) {
+async function request(host, {payload, selection, preload = false, wait = false, retry = false} = {}) {
   const parameters = new URLSearchParams();
   if (host) parameters.set("host", host);
   if (selection) parameters.set("selection", "1");
@@ -35,7 +35,7 @@ async function request(host, {payload, selection, wait = false, retry = false} =
   const query = parameters.size ? "?" + parameters : "";
   const response = await fetch(BASE_PATH + "/api/settings" + query, payload ? {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload),
-  } : {signal: AbortSignal.timeout(wait ? 115_000 : 45_000)});
+  } : {headers: preload ? {"X-Atk-Preload": "1"} : {}, signal: AbortSignal.timeout(wait ? 115_000 : 45_000)});
   const data = await response.json();
   if (!response.ok) {
     const error = new Error([data.error, data.next_action].filter(Boolean).join(" "));
@@ -64,7 +64,7 @@ function setHosts(hosts) {
 }
 
 // 同じホストの取得が進行中なら合流し、取得の結果だけを画面へ反映する。  pyfltr: allow-comment
-function loadHost(host, {retry = false, background = false, fresh = false} = {}) {
+function loadHost(host, {preload = false, retry = false, background = false, fresh = false} = {}) {
   if (reads.has(host)) {
     const current = reads.get(host);
     return fresh ? current.then(() => loadHost(host, {fresh: true})) : current;
@@ -76,10 +76,13 @@ function loadHost(host, {retry = false, background = false, fresh = false} = {})
   }
   const read = (async () => {
     try {
-      const data = host ? await readRemote(host, retry) : await readLocal(background);
+      const data = host ? await readRemote(host, retry) : await readLocal(background, preload);
       if (!entries.has(host) || !data) return;
       entries.set(host, {state: "ready", data});
       if (!host) {
+        if (background && entry.data && JSON.stringify(entry.data.repositories) !== JSON.stringify(data.repositories)) {
+          document.dispatchEvent(new Event("atk-repository-settings-change"));
+        }
         recordUpdateSuccess("settings", "refresh");
         if (setHosts(data.hosts)) for (const name of names) if (name) void loadHost(name);
       }
@@ -101,9 +104,9 @@ function loadHost(host, {retry = false, background = false, fresh = false} = {})
   return read;
 }
 
-async function readLocal(background) {
+async function readLocal(background, preload) {
   try {
-    return await request("");
+    return await request("", {preload});
   } catch (error) {
     if (background || readFailure(error.status) !== "temporary") throw error;
     await new Promise(resolve => setTimeout(resolve, 1500));
@@ -308,7 +311,12 @@ function init() {
   restoreSettingsFromUrl();
   window.addEventListener("popstate", restoreSettingsFromUrl);
   setInterval(() => void refreshSettings(), 30_000);
-  return loadHost("");
+  setHosts(INITIAL_HOSTS);
+  for (const host of names) if (host) void loadHost(host);
+  return loadHost("", {preload: true}).then(() => {
+    // 起動後に他の画面やCLIで変えた設定も、先読みの表示を待たせずに取り込む。  pyfltr: allow-comment
+    if (entries.get("").state === "ready") void loadHost("", {background: true});
+  });
 }
 
 registerScreen("settings", {init});

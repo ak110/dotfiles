@@ -5,8 +5,12 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+from typing import TYPE_CHECKING
 lazy import argparse
 lazy from typing import Any
+
+if TYPE_CHECKING:
+    from agent_toolkit._hooks.termination_evidence_state import InvocationRecord, WorkResultRecord
 
 lazy from agent_toolkit._atk.wi import uwi_scan
 lazy from agent_toolkit._common import (
@@ -128,7 +132,7 @@ def observe_tool(payload_text: str, *, after: bool) -> None:
     _observe_invocations(payload, invocations, after=after, failed=failed)
 
 
-def _observe_invocations(payload: dict[str, Any], invocations: list[dict[str, Any]], *, after: bool, failed: bool) -> None:
+def _observe_invocations(payload: dict[str, Any], invocations: list[InvocationRecord], *, after: bool, failed: bool) -> None:
     tool_id = payload["tool_use_id"]
     response = payload.get("tool_response")
     operation, code = confirmed_operation(payload, invocations) if after else ("", None)
@@ -146,16 +150,22 @@ def _observe_invocations(payload: dict[str, Any], invocations: list[dict[str, An
             return state
         data = _data(state, payload["session_id"])
         _sync_queued_inputs(data, payload.get("transcript_path"))
-        records: Any = data["calls"].get(tool_id)
-        if not isinstance(records, list):
+        raw_records = data["calls"].get(tool_id)
+        records: list[InvocationRecord]
+        if not isinstance(raw_records, list):
             current = _current_work(data)
             if not invocations:
                 # 工程外の呼び出しは現在の作業の失敗証拠に限って採取する。
                 if current is None:
                     return state
                 work_id, work = current
-                records = [{"kind": "failure", "work_id": work_id, "observed": True, "response": response}]
-                data["calls"][tool_id] = records
+                failure_record: InvocationRecord = {
+                    "kind": "failure",
+                    "work_id": work_id,
+                    "observed": True,
+                    "response": response,
+                }
+                data["calls"][tool_id] = [failure_record]
                 work["calls"].append(tool_id)
                 work["failure_call"] = tool_id
                 _compact(data)
@@ -167,13 +177,29 @@ def _observe_invocations(payload: dict[str, Any], invocations: list[dict[str, An
             work_id, work = current
             work["input_at_last_call"] = data.get("last_human_input", data.get("last_input"))
             data["sequence"] += 1
-            records = [{**invocation, "work_id": work_id, "sequence": data["sequence"]} for invocation in invocations]
+            records = []
+            for invocation in invocations:
+                entry: InvocationRecord = {"kind": invocation["kind"], "work_id": work_id, "sequence": data["sequence"]}
+                if "started_response_only" in invocation:
+                    entry["started_response_only"] = invocation["started_response_only"]
+                if "labels" in invocation:
+                    entry["labels"] = invocation["labels"]
+                if "repository" in invocation:
+                    entry["repository"] = invocation["repository"]
+                if "paths" in invocation:
+                    entry["paths"] = invocation["paths"]
+                if "response" in invocation:
+                    entry["response"] = invocation["response"]
+                records.append(entry)
             data["calls"][tool_id] = records
             work["calls"].append(tool_id)
+        else:
+            records = raw_records
         if not after:
             return state
         for record in records:
-            work = data["works"].get(record["work_id"])
+            work_id_value = record.get("work_id")
+            work = data["works"].get(work_id_value) if isinstance(work_id_value, str) else None
             if not isinstance(work, dict):
                 continue
             record["observed"] = True
@@ -186,22 +212,23 @@ def _observe_invocations(payload: dict[str, Any], invocations: list[dict[str, An
                     if operation in {"tell", "wi"}:
                         work.pop("recovery_input", None)
                     if operation != "tell":
-                        result = {"input": reference, "call": tool_id, "operation": operation}
-                        prior = work.get("result", {})
-                        if prior.get("input") == reference and prior.get("filename"):
+                        result: WorkResultRecord = {"input": reference, "call": tool_id, "operation": operation}
+                        prior = work.get("result")
+                        if prior is not None and prior.get("input") == reference and prior.get("filename"):
                             result["filename"] = prior["filename"]
                         if operation.startswith("report:"):
                             result["filename"] = operation.removeprefix("report:")
                         work["result"] = result
             if record["kind"] == "deliverable":
                 known_labels = work.setdefault("deliverables", [])
-                known_labels.extend(label for label in record["labels"] if label not in known_labels)
+                known_labels.extend(label for label in record.get("labels", []) if label not in known_labels)
                 if "repository" in record:
+                    repo_value = record["repository"]
                     repositories = work.setdefault("repositories", [])
-                    if record["repository"] not in repositories:
-                        repositories.append(record["repository"])
+                    if repo_value not in repositories:
+                        repositories.append(repo_value)
                     if "paths" in record:
-                        known = work.setdefault("edits", {}).setdefault(record["repository"], [])
+                        known = work.setdefault("edits", {}).setdefault(repo_value, [])
                         known.extend(path for path in record["paths"] if path not in known)
             elif record["kind"] == "async":
                 started: Any = response

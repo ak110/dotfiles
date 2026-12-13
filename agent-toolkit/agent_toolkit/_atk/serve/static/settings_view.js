@@ -477,30 +477,28 @@ export function createSettingsView({content, navigation, actions}) {
     }
   }
 
-  // 取得できないホストの理由と再取得は、分類ごとに1回だけ見出しの下へ出す。  pyfltr: allow-comment
+  const banner = element("div", "", "notice notice-warning settings-host-failures");
+  banner.dataset.hostFailures = "";
   function renderHostFailures() {
-    const failures = state.names.filter(host => state.entries.get(host)?.state === "error");
-    for (const group of sections.values()) {
-      let banner = group.querySelector(":scope > [data-host-failures]");
-      if (!failures.length) {
-        banner?.remove();
-        continue;
-      }
-      if (!banner) {
-        banner = element("div", "", "notice notice-warning settings-host-failures");
-        banner.dataset.hostFailures = "";
-        group.querySelector(".settings-section-heading").after(banner);
-      }
-      const signature = JSON.stringify(failures.map(host => [host, state.entries.get(host).reason]));
-      if (banner.dataset.signature === signature) continue;
-      banner.dataset.signature = signature;
-      banner.replaceChildren(...failures.map(host => {
-        const line = element("p", `${hostLabel(host)}: ${state.entries.get(host).reason} `);
-        line.dataset.failedHost = host;
-        line.append(button("再取得", () => actions.retryHost(host), "button-text"));
-        return line;
-      }));
+    const failures = state.names.filter(host => host && state.entries.get(host)?.state === "error");
+    if (!failures.length) {
+      banner.remove();
+      return;
     }
+    const group = [...sections.values()].find(section => !section.hidden);
+    if (group) {
+      const heading = group.querySelector(".settings-section-heading");
+      if (heading.nextElementSibling !== banner) heading.after(banner);
+    } else if (banner.parentNode !== content) content.prepend(banner);
+    const signature = JSON.stringify(failures.map(host => [host, state.entries.get(host).reason]));
+    if (banner.dataset.signature === signature) return;
+    banner.dataset.signature = signature;
+    banner.replaceChildren(...failures.map(host => {
+      const line = element("p", `${hostLabel(host)}: ${state.entries.get(host).reason} `);
+      line.dataset.failedHost = host;
+      line.append(button("再取得", () => actions.retryHost(host), "button-text"));
+      return line;
+    }));
   }
 
   let pathRecords = new Map();
@@ -529,7 +527,10 @@ export function createSettingsView({content, navigation, actions}) {
     state = next;
     ensureSections();
     const local = data("");
-    if (!local?.settings) return;
+    if (!local?.settings) {
+      showGroup();
+      return;
+    }
     const keys = Object.keys(local.settings);
     const payg = keys.filter(key => /_payg_(account|weekly_budget_usd)$/.test(key)).sort();
     for (const key of [...payg, ...keys.filter(key => !payg.includes(key))]) {
@@ -540,7 +541,6 @@ export function createSettingsView({content, navigation, actions}) {
     reconcileAccounts();
     reconcileRepositories();
     renderWarnings();
-    renderHostFailures();
     renderPaths();
     for (const host of state.names) renderTemporary(host);
     let previous = null;
@@ -582,6 +582,7 @@ export function createSettingsView({content, navigation, actions}) {
     categoryOptions = controls.flatMap((control, index) =>
       available[index] ? [new Option(control.textContent, control.dataset.group)] : []);
     updateCategories();
+    renderHostFailures();
     navigation.hidden = searching || !available.some(Boolean);
   }
 

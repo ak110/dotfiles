@@ -1,5 +1,5 @@
 import {decorateWiReferences} from "./wi_reference.js";
-import {orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
+import {SERVE_HOST, orderedHosts, BASE_PATH, readFailure, recordUpdateSuccess, recoverRead, retryDisplayedRead, setDisplayedReadError, stopDisplayedRetry} from "./common.js";
 import {registerScreen} from "./shell.js";
 
 const hosts = document.getElementById("agents-hosts");
@@ -7,8 +7,8 @@ const rootStatuses = {"稼働中": "running", "終了": "terminated", "不明": 
 const waitingLabel = "利用上限の解除待ち";
 const retryLabel = "API再試行";
 
-async function fetchJson(url) {
-  const response = await recoverRead("agents", BASE_PATH + url);
+async function fetchJson(url, preload = false) {
+  const response = await recoverRead("agents", BASE_PATH + url, preload ? {headers: {"X-Atk-Preload": "1"}} : {});
   if (!response.ok) {
     const kind = response.headers.get("X-Atk-Read-Failure");
     const body = kind ? await response.json().catch(() => null) : null;
@@ -247,7 +247,7 @@ function watchHost(content, host, heading, signal) {
     const params = new URLSearchParams({terminated: "0"});
     if (host !== null) params.set("host", host);
     try {
-      const payload = await fetchJson("/api/agents/list?" + params);
+      const payload = await fetchJson("/api/agents/list?" + params, host === null && !failed && lastSuccess === undefined);
       if (payload.error) throw new Error(payload.error);
       lastSuccess = Date.now();
       const next = withoutElapsed(payload.roots);
@@ -296,6 +296,19 @@ function watchHost(content, host, heading, signal) {
   void refresh();
 }
 
+function addHost(hostname, signal) {
+  const section = document.createElement("section");
+  const heading = document.createElement("h4");
+  heading.className = "agent-host-heading section-heading";
+  heading.textContent = hostname ?? SERVE_HOST;
+  heading.tabIndex = -1;
+  const content = document.createElement("div");
+  content.append(agentProgress(`${heading.textContent}のエージェント一覧を取得中`));
+  section.append(heading, content);
+  hosts.append(section);
+  watchHost(content, hostname, heading, signal);
+}
+
 let listening;
 document.addEventListener("atk-observation", ({detail}) => {
   if (detail.kind !== "hosts" || !listening) return;
@@ -308,7 +321,10 @@ document.addEventListener("atk-observation", ({detail}) => {
 async function init() {
   if (hosts.dataset.initialized) return;
   hosts.dataset.initialized = "true";
-  listening = new AbortController();
+  if (!listening || listening.signal.aborted) {
+    listening = new AbortController();
+    addHost(null, listening.signal);
+  }
   const signal = listening.signal;
   const hostProgress = agentProgress("ホスト一覧を取得中");
   hosts.append(hostProgress);
@@ -317,16 +333,7 @@ async function init() {
     if (signal.aborted) return;
     recordUpdateSuccess("agents", "hosts");
     for (const hostname of orderedHosts(data.remote, null)) {
-      const section = document.createElement("section");
-      const heading = document.createElement("h4");
-      heading.className = "agent-host-heading section-heading";
-      heading.textContent = hostname ?? data.local;
-      heading.tabIndex = -1;
-      const content = document.createElement("div");
-      content.append(agentProgress(`${heading.textContent}のエージェント一覧を取得中`));
-      section.append(heading, content);
-      hosts.append(section);
-      watchHost(content, hostname, heading, signal);
+      if (hostname !== null) addHost(hostname, signal);
     }
   } catch (cause) {
     setDisplayedReadError("agents", "hosts", cause.message, init);
