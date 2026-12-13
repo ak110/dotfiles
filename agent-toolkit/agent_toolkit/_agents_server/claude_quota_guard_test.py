@@ -70,10 +70,10 @@ def test_claude_weekly_quota_guard_blocks_exhausted_and_reached_unless_overridde
 
 
 def test_claude_weekly_quota_guard_respects_decayed_margin_and_toggle_and_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
-    _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=_HALF_MARGIN_REMAINING, now=2_000_000_000)
+    _record_claude_weekly(monkeypatch, percent=50.0, remaining_seconds=_HALF_MARGIN_REMAINING, now=2_000_000_000)
     manager_start.check_claude_quota("execute")
 
-    _record_claude_weekly(monkeypatch, percent=43.0, remaining_seconds=_HALF_MARGIN_REMAINING, now=2_000_000_010)
+    _record_claude_weekly(monkeypatch, percent=51.0, remaining_seconds=_HALF_MARGIN_REMAINING, now=2_000_000_010)
     with pytest.raises(backends.StartCandidateUnavailable, match="Claude週次枠の保護により"):
         manager_start.check_claude_quota("execute")
 
@@ -186,10 +186,10 @@ def test_claude_five_hour_forecast_over_limit_does_not_block_with_weekly_headroo
 def test_claude_weekly_reserve_changes_the_blocking_boundary(
     monkeypatch: pytest.MonkeyPatch, reserve: int, blocked: bool
 ) -> None:
-    _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=_HALF_MARGIN_REMAINING)
+    _record_claude_weekly(monkeypatch, percent=85.0, remaining_seconds=_WEEK_START_REMAINING)
     limit_policies.use(monkeypatch, "claude", reserve_percent=reserve)
     if blocked:
-        with pytest.raises(backends.StartCandidateUnavailable, match="閾値=90%"):
+        with pytest.raises(backends.StartCandidateUnavailable, match="閾値=80%"):
             manager_start.check_claude_quota("execute")
     else:
         manager_start.check_claude_quota("execute")
@@ -239,10 +239,10 @@ def test_limit_policy_controls_the_guard(monkeypatch: pytest.MonkeyPatch, reserv
 
 
 def test_limit_policy_reserve_changes_the_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
-    _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=_HALF_MARGIN_REMAINING)
+    _record_claude_weekly(monkeypatch, percent=85.0, remaining_seconds=_WEEK_START_REMAINING)
     manager_start.check_claude_quota("execute")
     limit_policies.use(monkeypatch, "claude", reserve_percent=20)
-    with pytest.raises(backends.StartCandidateUnavailable, match="閾値=90%"):
+    with pytest.raises(backends.StartCandidateUnavailable, match="閾値=80%"):
         manager_start.check_claude_quota("execute")
 
 
@@ -519,12 +519,12 @@ def test_process_loop_status_follows_the_limit_policy_for_the_guard(
 
 
 def test_process_loop_status_uses_the_limit_policy_reserve(monkeypatch: pytest.MonkeyPatch) -> None:
-    _record_claude_weekly(monkeypatch, percent=42.5, remaining_seconds=_HALF_MARGIN_REMAINING)
+    _record_claude_weekly(monkeypatch, percent=85.0, remaining_seconds=_WEEK_START_REMAINING)
     usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max", "account_key": "key-a"})
-    assert process_loop_status._usage(2_000_000_010)["Claude"] is False  # pylint: disable=protected-access
+    assert process_loop_status._usage(2_000_000_010)["Claude"] is None  # pylint: disable=protected-access
     limit_policies.use(monkeypatch, "claude", reserve_percent=20)
     shown = process_loop_status._usage(2_000_000_010)["Claude"]  # pylint: disable=protected-access
-    assert isinstance(shown, str) and "閾値 90%" in shown
+    assert isinstance(shown, str) and "閾値 80%" in shown
 
 
 @pytest.mark.parametrize(
@@ -545,9 +545,12 @@ def test_effective_threshold_decays_the_margin_until_ninety_percent_of_the_week(
 @pytest.mark.parametrize(
     ("elapsed", "used", "stopped"),
     [
+        (0.145, 14, False),
+        (0.153, 14, False),
         (0.30, 60, True),
         (0.85, 93, False),
-        (0.85, 94, True),
+        (0.85, 94, False),
+        (0.85, 95, True),
         (0.90, 99.9, False),
         (0.929, 95, False),
         (0.95, 99, False),
@@ -571,6 +574,57 @@ def test_weekly_pacing_and_release_share_the_boundary(monkeypatch, elapsed, used
     else:
         manager_start.check_claude_quota("execute")
         assert release <= now + 1
+
+
+@pytest.mark.parametrize("elapsed", [0.153, 0.145])
+def test_early_week_boundary_does_not_block_and_config_usage_is_consistent(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], elapsed: float
+) -> None:
+    from agent_toolkit._testing.config_support import _main
+
+    now = 2_000_000_000
+    _record_claude_weekly(monkeypatch, percent=14.0, remaining_seconds=round((1 - elapsed) * 7 * 86400), now=now)
+    status = claude_quota_guard.status(enabled=True, threshold=90.0, now=now)
+    if elapsed == 0.153:
+        assert status["threshold"] == 91.7
+    assert status["blocked"] is False
+    assert "リセットまでもつ見込み" in status["forecast"]
+    manager_start.check_claude_quota("execute")
+
+    assert _main(tmp_path, "config", "usage") == 0
+    out = capsys.readouterr().out
+    guard_line = next(line for line in out.splitlines() if line.startswith("Claude 週次のペース保護:"))
+    assert "現在停止していない" in guard_line
+    assert "現在停止中" not in guard_line
+    assert "リセットまでもつ見込み" in guard_line
+
+
+def test_pace_block_reason_and_non_blocking_exhausted_forecast(monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent_toolkit._common import display_time
+
+    now = 2_000_000_000
+    week = 7 * 86400
+    remaining = round(0.70 * week)
+    resets_at = now + remaining
+    _record_claude_weekly(monkeypatch, percent=60.0, remaining_seconds=remaining, now=now)
+    window, prediction = claude_quota_guard.observed(now=now)
+    assert window is not None and prediction.kind == "exhausted"
+    expected_at = display_time.format_display_time(prediction.at, weekday=True)
+    expected_end = display_time.format_display_time(resets_at - 0.1 * week, weekday=True)
+    status = claude_quota_guard.status(enabled=True, threshold=90.0, now=now)
+    assert status["blocked"] is True
+    assert expected_at in status["forecast"] and expected_end in status["forecast"]
+    with pytest.raises(backends.StartCandidateUnavailable) as caught:
+        manager_start.check_claude_quota("execute")
+    message = str(caught.value)
+    assert expected_at in message and expected_end in message
+
+    # リセットより前に100%に達するが余裕幅が0になる時刻（0.90）より後の見込みは止めない。  pyfltr: allow-comment
+    _record_claude_weekly(monkeypatch, percent=94.0, remaining_seconds=round(0.15 * week), now=now + 10)
+    later = claude_quota_guard.status(enabled=True, threshold=90.0, now=now + 10)
+    assert later["blocked"] is False
+    assert "上限に達する見込み" in later["forecast"] and "停止していない" in later["forecast"]
+    manager_start.check_claude_quota("execute")
 
 
 @pytest.mark.asyncio
@@ -815,3 +869,75 @@ async def test_supervisor_orchestrator_launch_skips_only_the_pace_guard(tmp_path
         with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
             await manager.start("orchestrate", "作業", str(tmp_path), label=launch_requests.SUPERVISOR_LABEL)
         assert len(claude_backend.start_calls) == (1 if percent < 100 else 0)
+
+
+@pytest.mark.asyncio
+async def test_pace_exempt_orchestrator_start_submit_requery_creates_one_session(tmp_path, monkeypatch):
+    """ペース保護対象外のオーケストレーター起動で、start_submit再照会でも会話は1つ。  pyfltr: allow-comment"""
+    import asyncio
+
+    from mcp.types import CallToolRequestParams, CallToolResult, TextContent
+
+    from agent_toolkit._agents_server import mcp_tools, service_start_requests
+    from agent_toolkit._atk.loop import launches
+    from agent_toolkit._atk.loop import supervisor as sv
+    from agent_toolkit._atk.loop.supervisor_test import FakeOps
+    from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
+
+    monkeypatch.setattr(service_start_requests, "process_alive", lambda _process: True)
+    monkeypatch.setattr(
+        atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "opus[1m]", "medium")]
+    )
+    _record_claude_weekly(monkeypatch, percent=60.0, remaining_seconds=round(0.70 * 7 * 86400))
+    supervisor = sv.Supervisor(tmp_path / "supervisor", FakeOps(tmp_path))
+    arguments = supervisor._arguments()  # noqa: SLF001  # pylint: disable=protected-access
+    (tmp_path / "supervisor" / sv.WORK_DIRECTORY).mkdir(parents=True, exist_ok=True)
+    requests = service_start_requests.StartRequests(tmp_path / "start-requests", "supervisor-test")
+    rid = launches.request_id("supervisor-1", "orchestrator:0")
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    start_attempts = 0
+
+    async with _manager_with_fake("claude") as (manager, claude_backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        orig_start = claude_backend.start
+
+        async def _slow_start(*args, **kwargs):
+            nonlocal start_attempts
+            start_attempts += 1
+            entered.set()
+            await release.wait()
+            return await orig_start(*args, **kwargs)
+
+        claude_backend.start = _slow_start  # type: ignore[method-assign]
+
+        async def _dispatch(request: CallToolRequestParams) -> CallToolResult:
+            started = await mcp_tools.start(**(request.arguments or {}))
+            return CallToolResult(
+                content=[TextContent(type="text", text="started")], is_error=False, structured_content=started
+            )
+
+        submitted = await requests.call(
+            "supervisor-1",
+            CallToolRequestParams(name="start_submit", arguments={"request_id": rid, "arguments": dict(arguments)}),
+            _dispatch,
+        )
+        assert (submitted.structured_content or {}).get("request_status") == "pending"
+        await asyncio.wait_for(entered.wait(), timeout=2.0)
+
+        polled = await requests.call(
+            "supervisor-1", CallToolRequestParams(name="start_status", arguments={"request_id": rid}), _dispatch
+        )
+        assert (polled.structured_content or {}).get("request_status") == "pending"
+        assert start_attempts == 1
+
+        release.set()
+        await asyncio.gather(*list(requests.tasks))
+        completed = await requests.call(
+            "supervisor-1", CallToolRequestParams(name="start_status", arguments={"request_id": rid}), _dispatch
+        )
+        assert (completed.structured_content or {}).get("request_status") == "started"
+        assert start_attempts == 1
+        assert len(claude_backend.start_calls) == 1
+        assert len(manager.sessions) == 1
+        await requests.close()

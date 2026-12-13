@@ -1,5 +1,5 @@
 ---
-verified-digest: 11f7c372ccd794a6cef4d7da0e432f8239edf0c6adc14dac0a7dbd240978ccb4
+verified-digest: 35898fb5fa437e78fbcf1230bb3f98064c4c613acd987fd9ebc62ef501b0d523
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -104,6 +104,9 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 このシナリオでは履歴から着手時刻を取得する処理を差し替え、返却時刻との比較は実行する。
 履歴の読み取りは`lane_cleanup_test.py`で確かめる。
 WIの採否・差し戻し・着手（private-notesの更新）と回収を並行させるシナリオはない。
+2026年12月14日、未送信の最終化済みレーンへ子孫のcommitを追加統合する経路と、延期WIの`WI:` trailerの統合前の照合（`lane_integration.py`、WI 20261214-002010-001）を足した後に全10シナリオ（56通り）を再実行し、違反はなかった。
+追加統合の判定は統合先HEADの読み取りだけを足し、統合先の更新は既存の`target_locked`の中の照合に任せる。
+統合先が判定の後に進んだ場合の拒否は`process_flow_publication_e2e_test.py`で確かめ、追加統合と他レーンの統合を並行させるシナリオはない。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
 | --- | --- | --- | --- |

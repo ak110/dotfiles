@@ -376,7 +376,9 @@ def test_boundary_of_another_record_version_requests_a_full_run(recorded: pathli
     assert _select(recorded)[:2] == (3, [])
 
 
-def _run_ci_step(root: pathlib.Path, tmp_path: pathlib.Path, job: str, shard: str) -> subprocess.CompletedProcess[str]:
+def _run_ci_step(
+    root: pathlib.Path, tmp_path: pathlib.Path, job: str, shard: str, *, record: bool = False
+) -> subprocess.CompletedProcess[str]:
     jobs = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))["jobs"]
     step = next(step for step in jobs[job]["steps"] if step.get("id") == "pytest")
     bin_directory = tmp_path / "bin"
@@ -393,7 +395,8 @@ def _run_ci_step(root: pathlib.Path, tmp_path: pathlib.Path, job: str, shard: st
         "RUNNER_TEMP": str(runner),
         "GITHUB_OUTPUT": str(runner / "output"),
         "TEST_SHARD": shard,
-        "PYTEST_IMPACT": "true",
+        "PYTEST_IMPACT": str(not record).lower(),
+        "PYTEST_RECORD": str(record).lower(),
     }
     return subprocess.run(["bash", "-c", step["run"]], cwd=root, env=env, check=False, capture_output=True, text=True)
 
@@ -424,6 +427,29 @@ def test_ci_step_records_then_fails_when_a_test_added_to_a_recorded_file_fails(
     assert len(ran) == 1, [run.stdout + run.stderr for run in runs]
     assert (ran[0].returncode != 0) is failing, ran[0].stdout
     assert all(run.returncode == 0 for run in runs if run is not ran[0]), [run.stdout for run in runs]
+
+
+@pytest.mark.timeout(120)
+@pytest.mark.parametrize(("job", "prefix"), [("pytest-root", ""), ("pytest-toolkit", "agent-toolkit/")])
+def test_ci_step_on_develop_records_every_test_even_with_a_previous_record(
+    tmp_path: pathlib.Path, job: str, prefix: str
+) -> None:
+    """developのpushのstepは前の記録があっても選定せずに全件を記録し、成果物の保存だけを求める。  pyfltr: allow-comment"""
+    root = init_repository(tmp_path / "repo", files=_files(prefix), commit_message="init")
+    first = _run_ci_step(root, tmp_path, job, "1/1")
+    assert first.returncode == 0, first.stdout + first.stderr
+    output = tmp_path / "runner" / "output"
+    output.write_text("", encoding="utf-8")
+
+    recording = _run_ci_step(root, tmp_path, job, "1/1", record=True)
+
+    assert recording.returncode == 0, recording.stdout + recording.stderr
+    assert "影響選択" not in recording.stderr
+    assert f"{prefix}calc_test.py::test_add PASSED" in recording.stdout
+    values = output.read_text(encoding="utf-8")
+    assert "impact_record=true" in values
+    assert "impact_baseline=true" not in values
+    assert json.loads((root / ".testscope" / "map.json").read_text(encoding="utf-8"))["tests"]
 
 
 @pytest.mark.timeout(60)

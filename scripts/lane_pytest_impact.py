@@ -1,0 +1,268 @@
+"""レーンの範囲試験を、developのCIが残したtestscopeの記録からCIと同じ選定で選んで実行する。  pyfltr: allow-comment
+
+HEADの祖先のうち最も新しいdevelopのpushのCIから、pytestの分割ごとのtestscopeの記録（成果物）を取得し、
+ジョブごとに分割の記録をまとめて`scripts/ci_pytest_select.py`で影響する試験を選び、選んだ試験をまとめて1回のpytestで実行する。
+名前やimportの見当では、試験補助を経て変更したモジュールを使う試験を漏らす（c1a8e1dの漏れ）ため、実行時の依存の記録を使う。
+
+終了コード: 0は選んだ試験が成功したか影響する試験がない、1は試験の失敗、3は全件が必要
+（記録が無い・形式が違う・範囲を限定できない変更。理由と次の操作を標準エラーへ出す）、2は使い方の誤り。
+"""
+
+import argparse
+import dataclasses
+import io
+import json
+import os
+import pathlib
+import shutil
+import sys
+import tempfile
+import time
+import tomllib
+
+from agent_toolkit._common import process_tree
+
+FULL_RUN_EXIT = 3
+# `ci.yaml`の`pytest-root`・`pytest-toolkit`の分割と対象。違いは`lane_pytest_impact_test.py`が検出する。  pyfltr: allow-comment
+ROOT_PATHSPEC = (
+    "*_test.py",
+    "test_*.py",
+    ":!:agent-toolkit/**",
+    ":!:agent-toolkit-codex/**",
+    ":!:pytools/dirsize_browser_test.py",
+)
+_RUN_SEARCH_LIMIT = 30
+_COMMAND_TIMEOUT = 120
+_NEXT_STEP = (
+    "次の操作: 範囲を狭めずに、`uv run --frozen python scripts/ci_candidate.py <統合先の完全OID>`で候補のCI全体を通すか、"
+    "手元で`make test`を実行する。"
+)
+
+
+@dataclasses.dataclass(frozen=True)
+class Shard:
+    """CIのpytestの1分割と、その記録の成果物名。  pyfltr: allow-comment"""
+
+    job: str
+    index: int
+    count: int
+
+    @property
+    def artifact(self) -> str:
+        return f"{self.job}-testscope-{self.index}-of-{self.count}"
+
+    @property
+    def spec(self) -> str:
+        return f"{self.index}/{self.count}"
+
+
+SHARDS = (
+    Shard("pytest-root", 1, 2),
+    Shard("pytest-root", 2, 2),
+    Shard("pytest-toolkit", 1, 3),
+    Shard("pytest-toolkit", 2, 3),
+    Shard("pytest-toolkit", 3, 3),
+)
+
+
+class FullRunRequired(Exception):
+    """記録から範囲を選べず、全件が必要。  pyfltr: allow-comment"""
+
+
+def _run(argv: list[str], *, cwd: pathlib.Path, timeout: float = _COMMAND_TIMEOUT) -> str:
+    completed = process_tree.run_with_timeout(
+        argv, cwd=cwd, capture_output=True, text=True, encoding="utf-8", check=False, timeout=timeout
+    )
+    if completed.returncode:
+        detail = (completed.stderr.strip() or completed.stdout.strip()) or f"終了コード{completed.returncode}"
+        raise FullRunRequired(f"{' '.join(argv[:3])} が失敗: {detail}")
+    return completed.stdout
+
+
+def targets(root: pathlib.Path, job: str) -> list[str]:
+    """ジョブの選定の範囲の試験ファイル。CIと同じ指定で作業ツリーから集める。  pyfltr: allow-comment"""
+    if job == "pytest-toolkit":
+        return ["agent-toolkit"]
+    return [path for path in _run(["git", "ls-files", "-z", "--", *ROOT_PATHSPEC], cwd=root).split("\0") if path]
+
+
+def find_run(root: pathlib.Path) -> tuple[int, str]:
+    """HEADの祖先のうち最も新しい、全分割の記録を持つdevelopのpushのCIのrun IDとcommit。  pyfltr: allow-comment"""
+    runs = json.loads(
+        _run(
+            [
+                "gh",
+                "run",
+                "list",
+                "--workflow",
+                "ci.yaml",
+                "--branch",
+                "develop",
+                "--event",
+                "push",
+                "--json",
+                "databaseId,headSha,status",
+                "--limit",
+                str(_RUN_SEARCH_LIMIT),
+            ],
+            cwd=root,
+        )
+    )
+    wanted = {shard.artifact for shard in SHARDS}
+    for run in runs:
+        if run["status"] != "completed":
+            continue
+        ancestor = process_tree.run_with_timeout(
+            ["git", "merge-base", "--is-ancestor", run["headSha"], "HEAD"],
+            cwd=root,
+            capture_output=True,
+            check=False,
+            timeout=_COMMAND_TIMEOUT,
+        )
+        if ancestor.returncode:
+            continue
+        artifacts = json.loads(
+            _run(
+                ["gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{run['databaseId']}/artifacts?per_page=100"],
+                cwd=root,
+            )
+        )
+        names = {item["name"] for item in artifacts["artifacts"] if not item["expired"]}
+        if wanted <= names:
+            return run["databaseId"], run["headSha"]
+    raise FullRunRequired(
+        f"HEADの祖先で全分割のtestscopeの記録を持つdevelopのCIが直近{_RUN_SEARCH_LIMIT}件に無い（記録が無いか期限切れ）"
+    )
+
+
+def download(root: pathlib.Path, run_id: int, destination: pathlib.Path) -> None:
+    """全分割の記録を`destination/<成果物名>/`へ取得する。  pyfltr: allow-comment"""
+    argv = ["gh", "run", "download", str(run_id), "--dir", str(destination)]
+    for shard in SHARDS:
+        argv += ["--name", shard.artifact]
+    _run(argv, cwd=root, timeout=600)
+
+
+def _testscope_requirement(root: pathlib.Path) -> str:
+    groups = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["dependency-groups"]
+    return next(item for item in groups["pytest-impact"] if item.startswith("testscope"))
+
+
+def merge_records(directories: list[pathlib.Path], destination: pathlib.Path) -> None:
+    """同じcommitで記録した分割の記録を、分割なしの1つの記録へまとめる。  pyfltr: allow-comment
+
+    分割は`test_durations.json`の所要で試験を配るため、試験を足すと多くの試験が別の分割へ移り、
+    分割ごとの記録との照合では移った試験がすべて未記録として選ばれる。まとめた記録を分割なしで照合して避ける。
+    """
+    maps = [json.loads((directory / "map.json").read_text(encoding="utf-8")) for directory in directories]
+    first = maps[0]
+    keys = ("version", "commit", "python", "snap")
+    if any(any(mapping.get(key) != first.get(key) for key in keys) for mapping in maps[1:]):
+        raise FullRunRequired("分割の記録の版・commit・Python・内容の記録が一致しない")
+    index: dict[str, int] = {}
+    tests: dict[str, list[int]] = {}
+    pkgs: dict[str, str] = {}
+    durations: dict[str, float] = {}
+    for mapping in maps:
+        for node, ids in mapping["tests"].items():
+            tests[node] = [index.setdefault(mapping["deps"][i], len(index)) for i in ids]
+        pkgs.update(mapping.get("pkgs") or {})
+        durations.update(mapping.get("dur") or {})
+    deps = sorted(index, key=index.__getitem__)
+    boundaries = [json.loads((directory / "boundary.json").read_text(encoding="utf-8")) for directory in directories]
+    if any(boundary.get("version") != boundaries[0].get("version") for boundary in boundaries):
+        raise FullRunRequired("分割の記録の届かない子プロセスの記録の版が一致しない")
+    nodes = sorted({node for boundary in boundaries for node in boundary["nodes"]})
+    destination.mkdir(parents=True)
+    merged = {**first, "deps": deps, "tests": tests, "pkgs": pkgs, "dur": durations}
+    (destination / "map.json").write_text(json.dumps(merged), encoding="utf-8")
+    (destination / "boundary.json").write_text(json.dumps({**boundaries[0], "nodes": nodes}), encoding="utf-8")
+    shutil.copyfile(directories[0] / "modes.json", destination / "modes.json")
+
+
+def select(root: pathlib.Path, records: pathlib.Path) -> list[str]:
+    """ジョブごとに分割の記録をまとめてCIと同じ選定を行い、選んだnodeを重複なく返す。  pyfltr: allow-comment"""
+    files = ("map.json", "boundary.json", "modes.json")
+    missing = [shard.artifact for shard in SHARDS if not all((records / shard.artifact / name).is_file() for name in files)]
+    if missing:
+        raise FullRunRequired(f"{', '.join(missing)}の記録が無い")
+    scope = root / ".testscope"
+    if scope.exists():
+        raise FullRunRequired(f"作業ツリーに既存の{scope}がある。退避か削除をしてから再実行する")
+    # testscopeはエージェントのpytestで選定を自動で始めるため、仮想環境へ入れずこの実行だけに加える。  pyfltr: allow-comment
+    python = ["uv", "run", "--frozen", "--with", _testscope_requirement(root), "python"]
+    env = {**os.environ, "TESTSCOPE": "off"}
+    nodes: dict[str, None] = {}
+    try:
+        for job in dict.fromkeys(shard.job for shard in SHARDS):
+            try:
+                merge_records([records / shard.artifact for shard in SHARDS if shard.job == job], scope)
+            except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
+                raise FullRunRequired(f"{job}の記録の形式が違う: {error!r}") from error
+            completed = process_tree.run_with_timeout(
+                [*python, "scripts/ci_pytest_select.py", *targets(root, job)],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            shutil.rmtree(scope)
+            sys.stderr.write(f"{job}: {completed.stderr}")
+            if completed.returncode == FULL_RUN_EXIT:
+                raise FullRunRequired(f"{job}の選定が全件を求めた")
+            if completed.returncode:
+                raise FullRunRequired(f"{job}の選定が終了{completed.returncode}で失敗")
+            nodes.update(dict.fromkeys(line for line in completed.stdout.splitlines() if line))
+    finally:
+        if scope.exists():
+            shutil.rmtree(scope)
+    return list(nodes)
+
+
+def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--run-id", type=int, help="記録を取るdevelopのCIのrun。省略時はHEADの祖先で最も新しいもの")
+    parser.add_argument("--records", type=pathlib.Path, help="取得済みの記録のディレクトリ（成果物名ごとの下位ディレクトリ）")
+    parser.add_argument("--select-only", action="store_true", help="選んだnodeを標準出力へ出し、pytestを実行しない")
+    args = parser.parse_args(argv)
+    root = pathlib.Path.cwd()
+    started = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="lane-pytest-impact-") as work:
+        try:
+            records = args.records
+            if records is None:
+                run_id, sha = (args.run_id, "指定") if args.run_id is not None else find_run(root)
+                records = pathlib.Path(work) / "records"
+                download(root, run_id, records)
+                print(
+                    f"影響選択: develop CI run {run_id}（{sha}）の記録を取得（{time.monotonic() - started:.1f}秒）",
+                    file=sys.stderr,
+                )
+            selected = select(root, records)
+        except FullRunRequired as error:
+            print(f"影響選択: 全件が必要（{error}）\n{_NEXT_STEP}", file=sys.stderr)
+            return FULL_RUN_EXIT
+        print(f"影響選択: 全分割で{len(selected)}件を選択（取得と選定{time.monotonic() - started:.1f}秒）", file=sys.stderr)
+        if args.select_only:
+            sys.stdout.write("".join(f"{node}\n" for node in selected))
+            return 0
+        if not selected:
+            return 0
+        node_file = pathlib.Path(work) / "selected"
+        node_file.write_text("".join(f"{node}\n" for node in selected), encoding="utf-8")
+        junit = pathlib.Path(work) / "junit.xml"
+        pytest = ["uv", "run", "--frozen", "pytest", "--maxfail=0", f"--junitxml={junit}", f"@{node_file}"]
+        code = process_tree.run_with_timeout(pytest, cwd=root, check=False).returncode
+        golden = ["uv", "run", "--frozen", "python", "scripts/golden_paths.py", "check-junit", str(junit)]
+        golden_code = process_tree.run_with_timeout([*golden, "--selected", str(node_file)], cwd=root, check=False).returncode
+        print(f"影響選択: 取得・選定・実行の合計{time.monotonic() - started:.1f}秒", file=sys.stderr)
+        return 1 if code or golden_code else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
