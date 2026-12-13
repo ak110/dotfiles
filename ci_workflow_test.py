@@ -416,6 +416,16 @@ def test_removal_registry_expiry_runs_only_in_scheduled_audit() -> None:
     assert "removal_registry_report" not in ci_text
 
 
+def test_interleaving_mutants_run_only_in_scheduled_audit() -> None:
+    """網羅検査へ変異を当てる確認は定期実行のAuditだけで行い、通常のCIの結果を変えない。  pyfltr: allow-comment"""
+    audit = yaml.safe_load((REPO_ROOT / ".github/workflows/audit.yaml").read_text(encoding="utf-8"))
+    steps = audit["jobs"]["interleaving-mutants"]["steps"]
+    assert any(step.get("run") == "uv run --frozen python scripts/run_interleaving_mutants.py" for step in steps)
+    ci_text = (REPO_ROOT / ".github/workflows/ci.yaml").read_text(encoding="utf-8")
+    assert "run_interleaving_mutants" not in ci_text
+    assert "_INTERLEAVINGS_MUTANT" not in ci_text
+
+
 @pytest.mark.skipif(os.name == "nt", reason="Linux Audit jobのbashで検証する")
 @pytest.mark.parametrize(
     ("report", "audit_rc", "expected_rc", "message"),

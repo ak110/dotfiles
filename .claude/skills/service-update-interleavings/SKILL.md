@@ -1,5 +1,5 @@
 ---
-verified-digest: 93dde8a04dff7b4c09b047abea92c528295ecf876b30d24982674ab0c18b14bb
+verified-digest: 155e8de401d10da6bb43e8ccd20665dd13aa00aad4211d6c9b88b972216beba0
 name: service-update-interleavings
 user-invocable: false
 description: >
@@ -132,22 +132,24 @@ WI 20261129-171031-001の完成条件も根拠にした。
   `fix(agents-server): 静止後の段で取り消した準備を成功として返さないようにする`で、取り消された準備を最後の段の後で失敗として返す形に直した。
 - 同じ作成時に、監視の`asyncio.wait`が確定と取消の両方の完了を待っていた（`return_when`の既定）ため、確定の後も公開元の生存確認の周期まで静止を解かないことが見つかり、同じcommitで直した。
 
-## 欠陥と検証の誤りの区別
+## 検査が働く証拠
 
-反例は、主体の手順の名前の列である。
-各手順を実際のコードで起こりうるかを確かめ、起こらない手順があれば検査の枠組み（`_build`の代用、`_decide`の公開元の判断、`_persist`、前提）の誤りとして直す。
-例えば、公開元が成功した準備に取消を送る順序は実際の`publish`では起こらない。
-すべて起こりうる場合は、`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
-性質を変えるのは、意図した契約の変更の根拠（docstring、設計資料、試験、commitの説明）がある場合だけにする。
+毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で次の変異を1つずつ適用し、検査が失敗することを確かめる。
+検出できない変異があれば、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
 
-## 追従
+変異は、変数`AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS_MUTANT`へ変異の名前を指定して当てる。
 
-- 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
-  本リポジトリでは、pyfltrの`ci`と`fast`のサブコマンド（`--review-static`、統合時の検証、CI、`make format`）が全スキルの記録を検査する。
-  commit時は`verification-records`のhookが変更に当たるスキルの記録だけを検査し、`pyfltr run --commands=fast`は照合しない。
-  確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/service-update-interleavings/SKILL.md`で記録を進める。
-- 準備・監視へ新しい待ちや取消の経路を足したときは、外から与える出来事として手順へ加える。
-  手順にしない待ちは、その中の順序が列挙されない。
+- `freeze-without-waiting`: `service_turns.TurnGate.freeze`を、受付処理中の新しいturnの終了を待たない版へ差し替える。
+  期待する失敗は、本書「性質と害」の性質1（公開時点の受付処理）が通常の範囲の公開元が判断するシナリオで、性質3が`turn-held-silent-publisher-deadline`で破れることである。
+- `observe-ignores-preparing`: `service_turns.TurnGate.observe_until_preparing`を、準備の開始で配送確定後の結果待ちを解かず観測の終わりだけを待つ版へ差し替える。
+  期待する失敗は、通常の範囲の`delivered-turn-publish`で本書「性質と害」の性質4が破れることである。
+
+対象のコードか検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で上の変異が今も検出されることを確かめる。
+差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先と本節を合わせて直す。
+性質やシナリオを足したときは、それを破る変異を検査へ加え、同スクリプトの`MUTANTS`へ登録する。
+
+過去に一時的に適用した変異の記録は次のとおりである。
+
 - 当初の7シナリオ版では、作業ツリーのコードへ次の変異を一時的に適用し、`AGENT_TOOLKIT_SERVICE_UPDATE_INTERLEAVINGS=all`で確かめてから戻した。
   - `prepare`の最後の取消の確認を外す: `turn-finishes-deadline-shutdown`で性質1が破れた。
   - `cancel_preparations`が静止を終えた準備も取り消す: `turn-finishes-deadline-shutdown`で性質1が破れた。
@@ -164,4 +166,20 @@ WI 20261129-171031-001の完成条件も根拠にした。
 - 現行の9シナリオ版では、配送確定後の結果待ちを準備開始時に解かない変異で、`delivered-turn-publish`と`delivered-turn-deadline`の2件だけが性質4で失敗した。
   変異を戻した後、全9シナリオが違反なしへ戻った。
 - 性質2の受理済みのturnを取り消す変異は、準備の取消がticketへ触れる経路を持たないため作っていない。
-- 変更後も、守る性質の向きにコードを一時的に壊して失敗することを確かめてから戻す。
+
+## 欠陥と検証の誤りの区別
+
+反例は、主体の手順の名前の列である。
+各手順を実際のコードで起こりうるかを確かめ、起こらない手順があれば検査の枠組み（`_build`の代用、`_decide`の公開元の判断、`_persist`、前提）の誤りとして直す。
+例えば、公開元が成功した準備に取消を送る順序は実際の`publish`では起こらない。
+すべて起こりうる場合は、`agent-basics:bugfix/SKILL.md`「バグ対応」に従う。
+性質を変えるのは、意図した契約の変更の根拠（docstring、設計資料、試験、commitの説明）がある場合だけにする。
+
+## 追従
+
+- 対象のリビジョンの記録と対象変更後の追従は、`agent-basics:formal-verification/SKILL.md`「生成するスキル」「追従の手順」に従う。
+  本リポジトリでは、pyfltrの`ci`と`fast`のサブコマンド（`--review-static`、統合時の検証、CI、`make format`）が全スキルの記録を検査する。
+  commit時は`verification-records`のhookが変更に当たるスキルの記録だけを検査し、`pyfltr run --commands=fast`は照合しない。
+  確かめた後にだけ、`uv run --frozen pyfltr verification-sync --update .claude/skills/service-update-interleavings/SKILL.md`で記録を進める。
+- 準備・監視へ新しい待ちや取消の経路を足したときは、外から与える出来事として手順へ加える。
+  手順にしない待ちは、その中の順序が列挙されない。
