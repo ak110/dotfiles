@@ -253,6 +253,7 @@ jobs:
         run: bash scripts/ci_check_scope.sh
         id: selection
       - name: ブラウザーE2Eの実行
+        timeout-minutes: 16
         uses: ./.github/actions/ci-browser-e2e
         if: steps.selection.outputs.selected == 'true'
         with:

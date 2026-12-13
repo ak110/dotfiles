@@ -312,8 +312,10 @@ def test_root_pytest_impact_cache_is_isolated_by_shard(workflow_data: dict[str, 
 def test_browser_e2e_allows_slow_setup_and_cleanup(workflow_data: dict[str, object]) -> None:
     job = workflow_mapping(workflow_jobs(workflow_data)["browser-e2e-shards"])
     # 49054378480の準備・依存導入・72%時点からの推計に、成果物の保存と終了処理を加える。 pyfltr: allow-comment
-    estimated_seconds = 365 + 120 + 475 / 0.72 + 7
-    assert int(str(job["timeout-minutes"])) * 60 >= estimated_seconds
+    run = next(step for step in workflow_steps(job) if step.get("uses") == "./.github/actions/ci-browser-e2e")
+    run_seconds = int(str(run["timeout-minutes"])) * 60
+    assert 120 + 475 / 0.72 + 7 <= run_seconds <= 16 * 60
+    assert int(str(job["timeout-minutes"])) * 60 >= 365 + 120 + 475 / 0.72 + 7
 
 
 def test_browser_e2e_preserves_junit_cpu_data_without_changing_test_result(workflow_data: dict[str, object]) -> None:
