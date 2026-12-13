@@ -8,7 +8,8 @@
 `is_verification_operation`は検証・CIの実際の失敗を観測する対象を選ぶ。
 `full_reads.py`の全文取得の判定は退避出力の回収、レビュー返却の受領、スキルの`SKILL.md`の読取による起動の観測で共有する。
 
-- `operation_skills_observed`: `agent-basics:bugfix`と`agent-toolkit:intake-request`の起動を、主体とスキルごとに最後の1件だけ保持する。
+- `operation_skills_observed`: `agent-basics:bugfix`、`agent-toolkit:intake-request`、`agent-basics:fetch-sources`の起動を、主体とスキルごとに最後の1件だけ保持する。
+  `agent-basics:fetch-sources`の記録は、PreToolUseのX投稿の取得の案内（`fetch-sources-x-post`）が呼出主体ごとに参照する。
   PostToolUseが`Skill`（REPLの`tools.Skill`は`tool_use_id`が`repl_`の内側の呼び出しとして届く）と、`SKILL.md`の現在の全文を返した読取（Codexなど）を記録する。
   値は起動時点の直近のユーザー発話の`uuid`（Claude Codeのメインだけ）とセッション記録の長さ（バイト）で、是正の後か作業の起動の後かの判定に使う。
   SessionStartの`clear`・`compact`で主体ごとに消し、`## 原因分析`の案内（`bugfix-root-cause`）を次の文脈で1回出せるようにする。
@@ -46,5 +47,9 @@
   - 元の入力: `last_human_input`は機械通知後も人間の原入力を保持する。
     同じターンIDを持つ別の通知で本文と由来を上書きしない。
     ターン途中の`queued_command`は`transcript_path`の`queued_offset`から取り込み、`origin.kind=human`だけを人間入力にする。
+- `queued_utterance_notices`: `queued_utterances.py`が、ターンの途中の発話の通知のための記録のパスと読取位置（バイト）を保持する。
+  UserPromptSubmitが記録の長さに合わせ、PostToolUseが人の`queued_command`を読んだ位置まで進める（記録の解釈は`termination_evidence_state.read_queued_commands`を`queued_offset`と共有する）。
+  位置がない会話では遡らずに今の長さから始め、記録を読めなければ位置を進めない。
+  発話ごとの重複抑止は`notice_fingerprints`の`source_uuid`で行う。
     `--context`は現在の`session_id`と`work_id`を返し、人間入力を観測した場合だけ`input_id`と`quote`へ値を入れる。
     状態がない、別会話の状態か従来形式である、現在のメインでない、作業も原入力もない場合は取得を拒否する。

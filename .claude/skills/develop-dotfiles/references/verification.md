@@ -17,12 +17,12 @@
 - 実際のGit操作を伴うテストは、状態をテスト自身の一時リポジトリに作ってすべてのGitコマンドで対象を明示し（`_testing/git_repository.py`）、cwdは実行元リポジトリのルートのまま保つ。
   再検証は`docs/development/audit-records-project-verification.md`「develop-dotfiles：Git動作テストの状態準備：2026年10月9日」にある。
 - 実OSのプロセス走査、実インストーラー、SSH、ループバック以外への接続は、`real_host`のmarkerがない試験では拒否される（試験が起動した子プロセス内の操作は止めない）。
-  起動したプロセスの走査は同モジュールの`own_process_tree`で自分の子孫に限り、ホスト全体の走査や実インストーラーの起動が契約の試験だけにmarkerを付ける。
-- pytestの外の単発スクリプトで公開コマンドを呼ぶ検証（hook入力の再生など）は、保存先を個別に差し替えず、同モジュールの`isolated_development_state(root)`の区間内で呼ぶ。
+  起動したプロセスの走査は`isolation.py`の`own_process_tree`で自分の子孫に限り、ホスト全体の走査や実インストーラーの起動が契約の試験だけにmarkerを付ける。
+- pytestの外の単発スクリプトで公開コマンドを呼ぶ検証（hook入力の再生など）は、保存先を個別に差し替えず、`isolation.py`の`isolated_development_state(root)`の区間内で呼ぶ。
 - 子プロセスは既定で隔離を継承するため、`env`を渡さずに起動する。
   ホストの状態自体を検証するテストだけが`host_environ()`で`env`を作り、渡せない形態では`restore_host_environment(monkeypatch)`で対象の設定と状態を別の一時ディレクトリへ退避し、`ci.yaml`の対象ジョブと同じランチャー経由でも実行する。
   miseのランタイムの解決は`uv run --frozen python scripts/run_mise_runtime_tests.py <runtime名> -- <pytest引数>`で確かめる。
-- パッケージを取得して実行する外部ツール（pnpmの`dlx`、corepackなど）のテストは、同モジュールの`share_package_caches`で取得物のキャッシュの保存先だけをホストと共有する。
+- パッケージを取得して実行する外部ツール（pnpmの`dlx`、corepackなど）のテストは、`isolation.py`の`share_package_caches`で取得物のキャッシュの保存先だけをホストと共有する。
 - `scripts/`配下はテストから直接importできる。
   import対象はアンダースコア区切りで名付け、shebangを持つものには実行権限を付ける。
 

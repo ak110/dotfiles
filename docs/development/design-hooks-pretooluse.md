@@ -146,6 +146,21 @@ claude.aiのアカウントでログインしたClaude Code 2.1.287以降では�
 web-fetchは許可しちゃっていい気もする。独自にしないでClaude Codeの標準のお作法に寄せよう
 ```
 
+## X投稿の取得の案内
+
+2026年12月13日の会話で、メインが`agent-basics:fetch-sources`を起動せずにX投稿を取得し、投稿者が続けたリプライ（スレッド）を読まずに是正を受けた（AWI `20261213-111013-004.md`）。
+同スキルの「投稿者のスレッドの既定取得」は判断の根拠に使う投稿でスレッドを取ると定めているが、取得の時点に起動されなかった。
+そこでPreToolUse（`skill_launch_advisor.fetch_sources_notice`）が、`WebFetch`でX投稿を取得するときに警告する（`fetch-sources-x-post`）。
+対象のURLは`x.com`・`twitter.com`の`/status/<投稿ID>`と、`api.fxtwitter.com`の投稿と`/2/thread/<投稿ID>`である。
+同じ呼出主体が`agent-basics:fetch-sources`を起動していれば警告しない。
+警告はスキルの起動と`/2/thread/<投稿ID>`の取得を案内し、取得は止めない。
+REPLのスクリプトから呼んだ`tools.WebFetch`にもPreToolUseが発火するため、同じ処理で扱う（2026年12月13日に`hook-timings.jsonl`の行数で確かめた）。
+起動の判定は呼出主体ごとに行い、メインの起動をサブエージェントの取得の判定に使わない。
+本文を読んで判断するのは取得した主体だからである。
+起動の記録は`pretooluse/operation_skills.py`の`operation_skills_observed`（`Skill`の呼び出しと`SKILL.md`の全文の読取）を使う。
+同じ投稿への警告は主体と文脈ごとに1回とする。
+CodexにはWebFetchのツールがなく、外部資料はシェルかweb検索で取るため対象外とする。
+
 ## atkの出力受領の案内
 
 `atk`の出力をパイプで他のコマンドへ渡す操作、`atk agents wait`をシェルの`&`で背景化する操作、出力をリダイレクトする操作は、hookが警告し、呼び出し自体は実行される。

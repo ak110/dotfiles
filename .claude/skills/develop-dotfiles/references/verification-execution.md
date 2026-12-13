@@ -23,9 +23,9 @@
   dotfilesで指定するツールは`ruff-check`と`file-lines`とする（`textlint`は枠外で実行できない）。
   `file-lines`は全体を読む`pyproject.toml`、`.gitattributes`、`scripts/check_file_lines.py`、`scripts/skill_budgets.json`には使わない。
   成功記録を他の工程へ渡すときは、作業ツリーの環境のpyfltr（`.venv/bin/pyfltr`など）と同じ引数を`verify-command`に渡す（`uv run`で包むとpyfltrの実行と判定しない）。
+  少数ファイルでの起動例は本書「操作例1」にある。
 
 統合の検証（`scripts/pyfltr_precommit.py --integration`）は通常の枠を使う。
-起動形は本書「操作例1」にある。
 
 ### 実行の記録と検証範囲
 

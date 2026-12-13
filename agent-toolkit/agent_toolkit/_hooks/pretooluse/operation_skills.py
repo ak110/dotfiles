@@ -25,7 +25,8 @@ lazy from agent_toolkit._hooks.notice_text import ROOT_CAUSE_BUGFIX_NOT_STARTED
 
 BUGFIX_SKILL = "agent-basics:bugfix"
 INTAKE_REQUEST_SKILL = "agent-toolkit:intake-request"
-_OBSERVED_SKILLS = (BUGFIX_SKILL, INTAKE_REQUEST_SKILL)
+FETCH_SOURCES_SKILL = "agent-basics:fetch-sources"
+_OBSERVED_SKILLS = (BUGFIX_SKILL, INTAKE_REQUEST_SKILL, FETCH_SOURCES_SKILL)
 
 _ROOT_CAUSE_HEADING = re.compile(r"^## 原因分析[ \t]*$", re.MULTILINE)
 
