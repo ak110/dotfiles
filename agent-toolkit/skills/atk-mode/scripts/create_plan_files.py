@@ -122,10 +122,14 @@ def _write_temporary(directory: pathlib.Path, stem: str, suffix: str, content: b
     file_descriptor, raw_path = tempfile.mkstemp(prefix=f".{stem}.", suffix=suffix, dir=directory)
     path = pathlib.Path(raw_path)
     try:
-        with os.fdopen(file_descriptor, "wb") as temporary:
-            temporary.write(content)
-            temporary.flush()
-            os.fsync(temporary.fileno())
+        with contextlib.ExitStack() as descriptors:
+            descriptors.callback(os.close, file_descriptor)
+            temporary = os.fdopen(file_descriptor, "wb")
+            descriptors.pop_all()
+            with temporary:
+                temporary.write(content)
+                temporary.flush()
+                os.fsync(temporary.fileno())
     except BaseException:
         with contextlib.suppress(OSError):
             path.unlink()

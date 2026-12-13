@@ -326,3 +326,26 @@ def test_public_plan_create_owner_reaches_listing(
     assert listed.value.code == 0
     (line,) = capsys.readouterr().out.splitlines()
     assert line.split("\t")[:2] == [str(main), owner or "なし"]
+
+
+def test_write_temporary_closes_fd_and_unlinks_temp_on_fdopen_error(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed: list[int] = []
+    real_close = create_plan_files.os.close
+
+    def _track_close(fd: int) -> None:
+        closed.append(fd)
+        real_close(fd)
+
+    def _fail_fdopen(_fd: int, *_args: object, **_kwargs: object) -> object:
+        raise OSError("fdopen failed")
+
+    monkeypatch.setattr(create_plan_files.os, "close", _track_close)
+    monkeypatch.setattr(create_plan_files.os, "fdopen", _fail_fdopen)
+
+    with pytest.raises(OSError, match="fdopen failed"):
+        create_plan_files._write_temporary(tmp_path, "14-0100_plan", ".md", b"# test\n")  # pylint: disable=protected-access
+
+    assert len(closed) == 1
+    assert list(tmp_path.iterdir()) == []
