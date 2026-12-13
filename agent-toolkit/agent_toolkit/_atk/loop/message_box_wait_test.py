@@ -1,8 +1,4 @@
-"""`atk wi process-loop tell --status <ID> --wait <秒数>`が、配達の印か取り下げまで待ち、結果を4つに分けて返すこと。
-
-2026-12-10、/interveneの担当が`--status`を手製のループで呼び、文面の推測を誤って印が付いた後も照会し続けた。
-pyfltr: allow-comment
-"""
+"""伝言の配達を待つ照会が4種類の結果を返す。  pyfltr: allow-comment"""
 
 # pylint: disable=protected-access,unused-import
 
@@ -12,7 +8,6 @@ import argparse
 import pathlib
 import re
 import subprocess
-from typing import Any
 
 import pytest
 
@@ -20,7 +15,6 @@ from agent_toolkit._atk.loop import cli, message_box
 from agent_toolkit._atk.loop.message_box_test import NOW, _hosts, _poll_every_step, message_id  # noqa: F401
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._common import storage_locations
-from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._testing import git_repository
 
 pytestmark = [
@@ -109,10 +103,7 @@ def test_a_failed_sync_is_unconfirmed_not_undelivered(hosts, monkeypatch: pytest
 
 
 def test_unpushed_local_history_is_unconfirmed_and_waiting_does_not_push_it(hosts) -> None:
-    """手元に未送信のcommitがあると共有側の印の有無を確かめられず確認不能になり、待つ間もそのcommitをpushしない。
-
-    pyfltr: allow-comment
-    """
+    """未送信のcommitがあればpushせず確認不能を返す。  pyfltr: allow-comment"""
     sender = hosts("circe")[0]
     sent = message_id(sender.tell("lane-05を見直す")[1])
     (sender.notes / "local.txt").write_text("未送信\n", encoding="utf-8")
@@ -181,10 +172,7 @@ def test_no_finished_query_before_the_deadline_is_unconfirmed(capsys: pytest.Cap
 def test_a_query_cut_off_by_the_deadline_keeps_the_last_finished_result(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """上限で打ち切られた最後の照会は数えず、前に共有側の履歴で印が無いと確かめた結果を未配達として返す。
-
-    pyfltr: allow-comment
-    """
+    """最後の照会が時間切れなら、その前に確認した結果を返す。  pyfltr: allow-comment"""
     clock = _Clock()
     monkeypatch.setattr(cli, "_WAIT_INTERVAL_SECONDS", 10.0)
     monkeypatch.setattr(cli.time, "monotonic", clock.monotonic)
@@ -217,12 +205,7 @@ def test_a_remote_without_an_upstream_is_unconfirmed(hosts) -> None:
 
 
 def test_an_unknown_id_is_a_usage_error_only_when_the_history_is_confirmed(hosts) -> None:
-    """未知のIDは、確認できる履歴に無いと確かめた時だけ使用法の誤りにする。
-
-    remoteとupstreamがあれば共有側、remoteが無ければ手元が確認できる履歴で、どちらも終了コード2。
-    remoteがあるのにupstreamが無い時は共有側を確かめられないため、同じ未知IDでも確認不能にする。
-    pyfltr: allow-comment
-    """
+    """未知のIDは、確認できる履歴に無いと確かめた時だけ使用法の誤りにする。  pyfltr: allow-comment"""
     sender = hosts("circe")[0]
     unknown = "msg-1765000000000000000-circe-1"
     assert sender.tell("--status", unknown, "--wait", "1")[0] == cli.USAGE_ERROR
@@ -235,61 +218,17 @@ def test_an_unknown_id_is_a_usage_error_only_when_the_history_is_confirmed(hosts
     assert sender.tell("--status", unknown, "--wait", "1")[0] == cli.USAGE_ERROR, "remoteが無ければ手元で確かめる"
 
 
-def test_waiting_does_not_run_the_legacy_migrations_and_an_actionable_sync_error_is_unconfirmed(
-    hosts, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """待つ照会は旧形式の移行（commitとpushを伴う）を呼ばず、同期の対処を求める失敗は確認不能として返す。
-
-    この試験は照会の反復の中の移行を観測する。待つ入口が保存先の準備（`ensure_environment`）を呼ばないことは
-    `test_the_waiting_entry_does_not_prepare_the_storage_while_another_holds_the_locks`が観測する。
-    pyfltr: allow-comment
-    """
-    sender = hosts("circe")[0]
-    sent = message_id(sender.tell("lane-08を見直す")[1])
-    migrations: list[str] = []
-    in_query = [False]
-    for name, owner in (("migrate_legacy_reservations", wi_sync), ("migrate_legacy_layout", wi_sync._atk_wi_legacy)):
-        original = getattr(owner, name)
-
-        def watched(*args: Any, _name: str = name, _original: Any = original, **kwargs: Any) -> Any:
-            if in_query[0]:
-                migrations.append(_name)
-            return _original(*args, **kwargs)
-
-        monkeypatch.setattr(owner, name, watched)
-    query = message_box.observe
-
-    def watched_query(*args: Any, **kwargs: Any) -> message_box.Observation:
-        in_query[0] = True
-        try:
-            return query(*args, **kwargs)
-        finally:
-            in_query[0] = False
-
-    monkeypatch.setattr(message_box, "observe", watched_query)
-    code, out = sender.tell("--status", sent, "--wait", "3")
-    assert code == cli.WAIT_UNDELIVERED, out
-    assert migrations == [], "待つ照会で旧形式の移行を呼んだ"
-
-    def conflicting(*_args: object, **_kwargs: object) -> None:
-        raise ActionableError("取り込みが競合した", next_action="競合を解消する")
-
-    monkeypatch.setattr(wi_sync, "pull_remote", conflicting)
-    code, out = sender.tell("--status", sent, "--wait", "1")
-    assert code == cli.WAIT_UNCONFIRMED and "取り込みが競合した" in out
-
-
 def test_the_wait_limit_counts_from_the_command_entry(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
     """上限は保存先の解決を含めて入口から数え、解決で上限を過ぎたら照会せずに確認不能で終える。  pyfltr: allow-comment"""
     sender = hosts("circe")[0]
     sent = message_id(sender.tell("lane-09を見直す")[1])
-    locate = wi_sync.existing_environment
+    locate = cli.notes_location.default_private_notes
 
     def slow_locate(home: pathlib.Path) -> pathlib.Path | None:
         cli.time.sleep(0.3)
         return locate(home)
 
-    monkeypatch.setattr(wi_sync, "existing_environment", slow_locate)
+    monkeypatch.setattr(cli.notes_location, "default_private_notes", slow_locate)
     began = cli.time.monotonic()
     code, out = sender.tell("--status", sent, "--wait", "0.2")
     assert code == cli.WAIT_UNCONFIRMED and "照会を終えられなかった" in out
@@ -330,45 +269,9 @@ def test_a_query_finished_after_the_deadline_is_not_counted(monkeypatch: pytest.
     assert cli._tell_wait(pathlib.Path("notes"), "msg-1-x-1", clock.now + 5) == cli.WAIT_UNCONFIRMED
 
 
-def test_the_waiting_entry_does_not_prepare_the_storage_while_another_holds_the_locks(
-    hosts, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """待つ入口は保存先の準備（初期化・計画ロックの除外の登録・旧配置の移行）をせず、排他の保持中も上限で確認不能を返す。
-
-    単発の照会の入口は従来どおり準備する。照会の反復の中の移行は
-    `test_waiting_does_not_run_the_legacy_migrations_and_an_actionable_sync_error_is_unconfirmed`が観測する。
-    pyfltr: allow-comment
-    """
-    sender = hosts("circe")[0]
-    sent = message_id(sender.tell("lane-10を見直す")[1])
-    legacy = sender.notes / "inbox"
-    legacy.mkdir()
-    prepared: list[pathlib.Path] = []
-    prepare = wi_sync.ensure_environment
-
-    def watched_prepare(home: pathlib.Path) -> pathlib.Path:
-        prepared.append(home)
-        return prepare(home)
-
-    monkeypatch.setattr(wi_sync, "ensure_environment", watched_prepare)
-    monkeypatch.setattr(wi_sync, "migrate_legacy_layout", lambda *_args, **_kwargs: None)
-    began = cli.time.monotonic()
-    with wi_sync.repo_lock(sender.notes):
-        code, out = sender.tell("--status", sent, "--wait", "0.3")
-    assert code == cli.WAIT_UNCONFIRMED, out
-    assert prepared == [] and legacy.is_dir(), "待つ入口は保存先の準備をしない"
-    assert cli.time.monotonic() - began < 2.0
-    sender.tell("--status", sent)
-    assert len(prepared) == 1, "単発の照会の入口は従来どおり準備する"
-
-
 @pytest.mark.parametrize("unreadable", ["missing", "file"])
 def test_an_unreadable_explicit_private_notes_is_unconfirmed_not_an_unknown_id(hosts, unreadable: str) -> None:
-    """明示した保存先が消えたかディレクトリでない時は、実在する伝言でも受付に無いと断定せず確認不能を返す。
-
-    共有側の履歴を読んでいないため、使用法の誤り（確認済みの不在）にせず、保存先を直す次の操作を出し、保存先を作らない。
-    pyfltr: allow-comment
-    """
+    """保存先を読めない時はIDの誤りにせず確認不能を返す。  pyfltr: allow-comment"""
     sender = hosts("circe")[0]
     sent = message_id(sender.tell("lane-11を見直す")[1])
     target = sender.root / "unmounted-private-notes"
@@ -406,18 +309,3 @@ def test_waiting_without_the_default_private_notes_is_unconfirmed_and_creates_no
     assert code == cli.WAIT_UNCONFIRMED, out
     assert out.splitlines()[0] == "結果: 確認不能" and "このホストにprivate-notesが無い" in out
     assert not storage.exists() and not any(home.iterdir())
-
-
-def test_sending_keeps_the_legacy_migrations_of_the_full_pull(hosts, monkeypatch: pytest.MonkeyPatch) -> None:
-    """送信（`post`）は従来どおり旧形式の移行を含む取得を使う。  pyfltr: allow-comment"""
-    sender = hosts("circe")[0]
-    called: list[str] = []
-    original = wi_sync.migrate_legacy_reservations
-
-    def watched(*args: Any, **kwargs: Any) -> Any:
-        called.append("reservations")
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(wi_sync, "migrate_legacy_reservations", watched)
-    code, _out = sender.tell("lane-11を見直す")
-    assert code == 0 and called

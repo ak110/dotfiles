@@ -219,26 +219,19 @@ def print_candidates(snapshots: tuple[RepositorySnapshot, ...]) -> None:
         print(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
 
 
-def candidate_branch_registry(args: argparse.Namespace) -> _wi_branches.Registry | None:
+def validate_candidate_branch(args: argparse.Namespace) -> None:
     branch = getattr(args, "target_branch", None)
     if branch is None:
-        return None
+        return
     targets = args.target_repo if isinstance(args.target_repo, list) else [args.target_repo] if args.target_repo else []
     repos = tuple(dict.fromkeys(resolve_repo_id(target) for target in targets))
     if len(repos) != 1:
         args.subparser.error("--selection-candidatesで系統を指定するには対象リポジトリを1つ指定する")
-        return None
+        return
     repo = repos[0]
-    try:
-        registry = _wi_branches.registry(strict=True)
-    except (OSError, UnicodeError, ValueError) as error:
-        raise ActionableError(
-            f"{repo}の系統登録を確認できない: {error}",
-            next_action="atk config repos list で登録の状態を確かめ、読み取れるようにして再実行する",
-        ) from error
     if branch == _wi_branches.AUTO:
-        return registry
-    settings = registry.get(repo)
+        return
+    settings = _wi_branches.registry().get(repo)
     if settings is None:
         raise ActionableError(
             f"{repo}は系統を登録していないため、明示された系統 {branch} の候補を取得できない",
@@ -249,4 +242,3 @@ def candidate_branch_registry(args: argparse.Namespace) -> _wi_branches.Registry
             f"{repo}に候補取得の系統 {branch} が登録されていない（登録済み: {', '.join(settings.branches)}）",
             next_action="登録済みの系統を指定するか、対象worktreeを指定して --target-branch=auto で再実行する",
         )
-    return registry

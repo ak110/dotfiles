@@ -40,7 +40,7 @@ process-loopのスーパーバイザーは独立した会話でこの担当を�
 | 起こしの配送 | `atk wi process-loop snapshot --json`を1回取得し、観測時刻`.at`と同じ出力の`.supervisor`の値だけで判定する（`state.json`を別に読んで混ぜない）。`oldest_pending_age_seconds`（通常の送信待ちで最古の項目の経過秒）、`pending_count`（通常の送信待ちの件数）、`held_wakes`（確証待ちの配送）、`last_wake_at`（最後に起こしが届いた時刻か、後任を起動した時刻）、`overdue_periodic`（単独で起こす期限を過ぎた定期の仕事の`job`・期限からの経過秒`overdue_seconds`・配送済みで実施の記録がない`delivered_unperformed`。スーパーバイザーの配送と同じ定義。`state.json`か`periodic.json`を読めないときは`null`）、`periodic_in_flight`（今回の期日の分を配送の成否の照会中の仕事。`overdue_periodic`から除かれた仕事と一致し、読めないときは`null`） |
 | スーパーバイザーの出力 | `journalctl --user -u atk-process-loop.service --since "<前回の監査の時刻>"`。オーケストレーターへ送れなかった行も読む（サービスで動かしていない端末では読めないので、その旨を返却に書く） |
 | 改善点の受付 | `atk run-script improvement-intake -- list --undecided`（処置がないか保留の受付だけ。全リポジトリが対象）。保留の滞留は`captured_at`を持つ行だけ、その時刻（処置の時刻は`decision.decided_at`）から数え、`captured_at`が`null`の行（時刻の記録を始める前の受付）は滞留時間を未計測として別に数え、短い滞留と見なさない。処置済みの根拠を読む時と、改善点が受付に記録されたかを照合するときは`--undecided`を外す |
-| 伝言と担当の返却 | private-notesの`process-loop/messages/`（`/intervene`経由の伝言）、`process-loop/marks/<伝言のファイル名の拡張子を除いた名前>/`（配達の印。委譲された監査役は`tell --status`を使えない。有効なのは共有されたprivate-notesの履歴で最初に追加された印だけで、`git -C <private-notes> fetch`の後に`git -C <private-notes> log --reverse --first-parent --diff-filter=A --name-only --format= @{u} -- process-loop/marks/<名前>/`の先頭で読む。手元にだけある未pushの印は数えない。先頭が`withdrawn-*.json`なら取り下げで届かず、`delivered-<スーパーバイザーの会話ID>.json`ならそのスーパーバイザーが引き受けた印で、オーケストレーターが読んだ証拠ではない）、`events/`（担当のturn終了の本文）、`handoffs/`（交代の引き継ぎ）。オーケストレーターへ実際に届いたかは、オーケストレーターの会話のturnに`- [<伝言ID>]`で始まる行が現れるかで確かめる（本文だけでは同じ文面の別の伝言と区別できない）。会話の記録が省略されて表示されたときは、省略のない取得で確かめ直し、取れなければ見つからないことを未配送の証拠にしない。スーパーバイザーの出力の配送の行は補助で、出ないこともあるため、ないことを未配送の証拠にしない。turnを読めなければ、印までを確かめた到達点として未確認とする |
+| 伝言と担当の返却 | private-notesの`process-loop/messages/`（`/intervene`経由の伝言）、`process-loop/marks/<伝言のファイル名の拡張子を除いた名前>/`（配達の印。委譲された監査役は`tell --status`を使えない。有効なのは共有されたprivate-notesの履歴で最初に追加された印だけ。先頭が`withdrawn-*.json`なら取り下げで届かず、`delivered-<スーパーバイザーの会話ID>.json`ならそのスーパーバイザーが引き受けた印で、オーケストレーターが読んだ証拠ではない）、`events/`（担当のturn終了の本文）、`handoffs/`（交代の引き継ぎ）。配送は印とオーケストレーターの会話のturnで確かめ、読めなければ未確認とする |
 | 定期の仕事の実施 | `periodic.json`（仕事ごとの前回の実施時刻） |
 | レーン | `atk wi process-loop snapshot`（スーパーバイザーが持つレーンと直近3時間に統合したレーンごとのWI件数、段階の時刻と所要、統合準備から統合までの待ち、統合許可・統合時検証の失敗・実行レビューの回数）、`atk lane delete --list`（全sessionの登録と前回の回収結果を読むだけで、削除しない）と、各登録の`reports/`。`lane delete --list`は全文を読まず、表の後の式で登録ごとに抜き出す |
 | WI | 件数は`atk wi list --skip-pull --count`に`--state`・`--type`・`--merge-branch`を付けて数え、個々の項目は条件を付けた`atk wi list --skip-pull --summary-only`で読む。`has_merge_branch`が要るときだけ条件を付けた`atk wi list --skip-pull --jsonl`を読む。本文を探すときは`atk wi grep --skip-pull --state all -F "<検索語>"`、個別に読むときは`atk wi show <ファイル名> --skip-pull`を使う。手元の同期済みのキューを読み、最新の状態を確認できなければ未確認とする。 |
@@ -114,8 +114,7 @@ process-loopのスーパーバイザーは独立した会話でこの担当を�
    1回で済む依頼（あるレーンの再開など）が処置されていないだけなら、残す指定の不足には数えず、「前回からの持ち越し」と同じく伝言で処置を求める。
    ただし、同じ方針をオーケストレーターが読む規範（スキルや参照資料）へ保存済みの指示は残す指定の不足に数えず、今の世代がその規範に従っているかを確かめる。
    今の世代がその条文を読んでいるのは、その世代が起動時に読んだ配布物が条文を含むときだけである。
-   `atk serve versions`は今の配布物を示し、起動の時刻と比べても世代が読んだ版は決まらない。
-   その世代の会話の記録（起動時に配布物の所在と版を示す通知など）で、読んだ版が条文を含むと確かめたときだけ逸脱を判定し、確かめられなければ未確認とする。
+   起動時の配布物に条文があったか確かめられなければ未確認とする。
 2. マージ用AWIの扱い。
    統合レーンへのまとめ方、取り込みの見送り、保留が、`agent-toolkit:process-loop`「選定」と`agent-toolkit:implement`「マージ用AWIの処理」の現行の条文どおりかを確かめる。
 3. 見送り・拒否・延期・未計測・気付いた改善点・「たまっている」の放置。
