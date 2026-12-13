@@ -214,7 +214,18 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
             ):
                 path = pathlib.Path(created["record_path"])
                 record = json.loads(path.read_text(encoding="utf-8"))
-                record.update(processed_wis=processed, integration={"phase": "finalized", "new_head": world.head})
+                git_repository.run_git(repo, "remote", "add", "origin", "https://github.com/test/repo.git")
+                git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", world.head)
+                manifest = {"wis": [{"name": wi, "commands": []} for wi in scenario.wis], "processed_wis": processed}
+                record.update(
+                    processed_wis=processed,
+                    integration={
+                        "phase": "finalized",
+                        "new_head": world.head,
+                        "integrated_head": world.head,
+                        "input": {"target": str(repo), "branch": "main", "manifest": manifest},
+                    },
+                )
                 lane_records.save(path, record)
             if "returned" in scenario.prepared:
                 _returned(tmp_path, monkeypatch, _Y)
