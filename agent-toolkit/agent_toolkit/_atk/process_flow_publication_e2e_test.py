@@ -196,18 +196,23 @@ def test_publication_requires_exactly_the_records_for_the_outgoing_range(flow: _
 @pytest.mark.cpu_limit(3.0, reason="集約候補のfast-forwardと代表以外のマージなし最終化を実Gitで対照する。")
 def test_publication_checks_finalized_aggregate(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     allow_lanes(monkeypatch, 2)
-    first, second = (_add_awi(flow, title) for title in ("代表", "合成する変更"))
+    prior, first, second = (_add_awi(flow, title) for title in ("先に送る変更", "代表", "合成する変更"))
     repo = str(flow.repo)
     base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
     git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
-    records = []
+    participant = _publication_lane(flow, prior, second)
+    flow.ok("wi", "start-processing", prior, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    previous = _implement(flow, participant, prior)
+    old = _manifest(
+        flow,
+        [{"name": prior, "commands": [_adopt(flow, prior, previous)]}, {"name": second, "commands": []}],
+        processed_wis=[prior],
+    )
+    assert _integrate(flow, participant, previous, old)[0] == 0
+    assert _integrate(flow, participant, previous, old)[0] == 0
+    records = [_publication_lane(flow, first), participant]
     for wi in (first, second):
-        record = json.loads(
-            flow.ok(
-                "lane", "create", "--repo", repo, "--base-branch", "main", "--lane", f"lane-{pathlib.Path(wi).stem}", "--wi", wi
-            )
-        )
-        records.append(record)
         flow.ok("wi", "start-processing", wi, "--target-repo", repo)
     first_head = _implement(flow, records[0], first)
     second_head = _implement(flow, records[1], second)
@@ -215,6 +220,29 @@ def test_publication_checks_finalized_aggregate(flow: _Flow, monkeypatch: pytest
     git_repository.run_git(worktree, "merge", "--no-ff", "-m", "レーンを集約", second_head)
     candidate = git_repository.git_output(worktree, "rev-parse", "HEAD")
     flow.ok("wi", "commit")
+    participant_wis = [{"name": prior, "commands": []}, {"name": second, "commands": [_adopt(flow, second, second_head)]}]
+    manifest = _manifest(flow, participant_wis, processed_wis=[second])
+    owner = pathlib.Path(participant["record_path"])
+    before = owner.read_bytes()
+    code, _, error = flow.atk(
+        "lane", "create", "--repo", repo, "--base-branch", "main", "--lane", participant["lane"], "--wi", second
+    )
+    assert code and previous in error and owner.read_bytes() == before, error
+    for flags in (("--check-only",), ("--no-merge", "--check-only"), (), ("--no-merge",)):
+        code, _, error = _integrate(flow, participant, second_head, manifest, *flags)
+        assert code and previous in error and participant["lane"] in error, error
+        assert "次の操作: 前回分を先に送信" in error
+        assert owner.read_bytes() == before
+        assert git_repository.git_output(flow.repo, "rev-parse", "HEAD") == previous
+    code, out, error = _check_publication(flow, base, previous, "--record", str(owner), "--wi", prior)
+    assert code == 0 and json.loads(out)["wis"] == [prior], error
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", previous)
+    base = previous
+    assert _integrate(flow, participant, second_head, manifest, "--check-only")[0] == 0
+    git_repository.run_git(flow.repo, "update-ref", "-d", "refs/remotes/origin/main")
+    code, _, error = _integrate(flow, participant, second_head, manifest)
+    assert code and previous in error and owner.read_bytes() == before, error
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", previous)
     manifest = _manifest(flow, [{"name": first, "commands": [_adopt(flow, first, first_head)]}])
     code, result, error = _integrate(flow, records[0], candidate, manifest)
     assert code == 0 and result["phase"] == "finalized", error
@@ -226,7 +254,7 @@ def test_publication_checks_finalized_aggregate(flow: _Flow, monkeypatch: pytest
     secondary = (records[1]["record_path"], second)
     assert check(primary)[0] == 1
     assert check(primary, secondary)[0] == 1
-    manifest = _manifest(flow, [{"name": second, "commands": [_adopt(flow, second, second_head)]}])
+    manifest = _manifest(flow, participant_wis, processed_wis=[second])
     code, result, error = _integrate(flow, records[1], second_head, manifest, "--no-merge")
     assert code == 0 and result["phase"] == "finalized", error
     code, out, error = check(primary, secondary)

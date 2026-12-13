@@ -74,6 +74,8 @@ def _ready_lane(
         integrated = git_repository.commit_all(worktree, "統合した成果")
         code, result, stderr = _integrate(capsys, tmp_path, repo, created, integrated, [_DONE, _PENDING], [_DONE])
         assert code == 0 and result["phase"] == "finalized", stderr
+        git_repository.run_git(repo, "remote", "add", "origin", "https://github.com/test/repo.git")
+        git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", integrated)
     elif phase is not None:
         _edit(created, integration={"phase": phase})
     (worktree / "pending.txt").write_text("統合を待つ成果\n", encoding="utf-8")

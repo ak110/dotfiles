@@ -103,6 +103,7 @@ def test_next_partial_integration_reuses_only_proven_finalization(
     code, result, stderr = _invoke(capsys, *_integration_args(record, repo, manifest, first))
     assert (code, result.get("phase")) == (0, "finalized"), (stderr, result)
     assert not source.exists() and not sidecar.exists()
+    git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", first)
     assert f"state: {decision}" in wi_entry_files.entry_path(notes, _WI, state=decision).read_text(encoding="utf-8")
 
     if case.startswith("previous-"):
