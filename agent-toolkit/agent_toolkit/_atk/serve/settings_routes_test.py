@@ -530,3 +530,42 @@ async def test_temporary_actions_do_not_allow_retired_keys_or_account_writes(mon
         response = await client.post("/api/settings?host=host", json={"action": "set", "key": key, "value": "true"})
         assert response.status_code == 400
     assert not sent
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reject", [True, False])
+@pytest.mark.parametrize("action", ["set", "temporary", "temporary-value"])
+async def test_stage_model_save_reports_only_the_destination_diagnosis(monkeypatch, reject, action):
+    key = "chores_fast_models"
+    candidate = "claude:future/high"
+    payload = {"action": action, "key": key, "value": candidate}
+    calls = []
+
+    def run(host, operation, body):
+        calls.append((host, operation, body))
+        if reject:
+            err = (
+                f"警告: {key} の一覧なし\n次の操作: モデル名を確認する\n"
+                f"失敗: {key} の {candidate} は非対応です。使える値: low\n次の操作: 候補を直す"
+            )
+        else:
+            err = f"内部の診断\n警告: {key} の {candidate} は未確認です\n次の操作: モデル名を確認する"
+        return subprocess.CompletedProcess(operation, 2 if reject else 0, b"", err.encode())
+
+    monkeypatch.setattr(settings_routes, "_remote_hosts", lambda: ("peer",))
+    monkeypatch.setattr(
+        settings_routes, "_remote_snapshot", lambda host: ({"settings": {key: {}}, "temporary": {"individual": True}}, run)
+    )
+    app = quart.Quart(__name__)
+    shell_routes.register_error_handlers(app)
+    settings_routes.register_settings_routes(app, ServeConfig("127.0.0.1", 8080))
+    response = await app.test_client().post("/api/settings?host=peer", json=payload)
+    assert calls == [("peer", "atk config update", payload)]
+    result = await response.get_json()
+    if reject:
+        assert response.status_code == 400
+        assert candidate in result["error"] and "low" in result["error"]
+        assert result["next_action"] == "候補を直す"
+    else:
+        assert response.status_code == 200
+        assert result == {"saved": True, "warning": f"警告: {key} の {candidate} は未確認です"}

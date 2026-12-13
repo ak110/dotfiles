@@ -280,6 +280,13 @@
 }
 #settings-content .settings-item-result[role="alert"] { color: var(--color-warning); }
 @media (width <= 48rem) {
+  #settings-content .settings-temporary-form .settings-form-actions:has(.settings-long-result:not(:empty)) {
+    flex-wrap: wrap;
+  }
+  #settings-content .settings-temporary-form .settings-long-result {
+    flex-basis: 100%;
+    text-align: start;
+  }
   #settings-content .settings-host-rows { grid-template-columns: minmax(0, 1fr); }
   #settings-content .form-actions.settings-form-actions { inline-size: min(100%, var(--settings-control-width)); }
   /* pyfltr: allow-comment 狭い幅は保存とは別の操作を保存の下の行に分け、その出入りで保存ボタンを動かさない。 */
