@@ -75,7 +75,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi wait": {
         "summary": "UWIへの回答または処理可能な新着AWIを待つ",
-        "description": "UWIへの回答または処理可能な新着AWIを待つ。\n\n目的: 指定したUWIへの回答、または開始時集合にない対象リポジトリの処理可能なAWIを検知する。\n利用場面: 回答や新着を起床の契機にするとき。起床後はatk wi list --helpの候補取得例で全候補を取り直す。\n対象と出力: 両条件を指定した場合はいずれかの成立で終了する。検知時はtypeとfilenameを含むJSONを標準出力へ書いて0で終了する。時間切れは3、入力エラーは2、内部失敗は1。\n前提: Gitで管理したprivate-notesを使う。--new-sinceには開始時集合のJSONを指定する。\n復元・後始末: 待機自体は項目を編集しない。別ホストの変更は待機中の同期で取り込む。",
+        "description": "UWIへの回答または処理可能な新着AWIを待つ。\n\n目的: 指定したUWIへの回答、または開始時集合にない対象リポジトリの処理可能なAWIを検知する。\n利用場面: 回答や新着を起床の契機にするとき。起床後はatk wi list --helpの候補取得例で全候補を取り直す。\n対象と出力: 両条件を指定した場合はいずれかの成立で終了する。検知時はtypeとfilenameを含むJSONを標準出力へ書いて0で終了する。時間切れは3、入力エラー（回答を求めない報告を--uwiに指定した場合を含む）は2、内部失敗は1。\n前提: Gitで管理したprivate-notesを使う。--new-sinceには開始時集合のJSONを指定する。\n復元・後始末: 待機自体は項目を編集しない。別ホストの変更は待機中の同期で取り込む。",
         "epilog": "実行例:\n\n  atk wi wait --uwi <WIのファイル名> --timeout 90\n\n実値の取得:\n\n  atk wi list --state=all --summary-only",
     },
     "atk wi list": {

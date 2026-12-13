@@ -66,11 +66,30 @@ def _matches(
     return sorted(matches)
 
 
+def _reports(notes: Path, names: set[str]) -> list[str]:
+    return sorted(
+        path.name
+        for path, _, body, _, kind in entries.iter_entries(notes, WI_STATES, None)
+        if kind == WI_TYPE_UWI and path.name in names and uwi_scan.is_report(body)
+    )
+
+
 def cmd_wait(args: argparse.Namespace, notes: Path) -> int:
     try:
         baseline = snapshot.read(args.new_since) if args.new_since is not None else frozenset()
     except ActionableError as error:
         outcome.report_failure(str(error), next_action=error.next_action)
+        return 2
+    try:
+        reports = _reports(notes, set(args.uwi))
+    except (OSError, ValueError) as error:
+        outcome.report_failure(str(error), next_action="private-notesの状態を確認し、原因を解消して再実行する")
+        return 1
+    if reports:
+        outcome.report_failure(
+            f"{', '.join(reports)}は回答を求めない報告のため、回答を待てない",
+            next_action="ユーザーの回答が要る時は、質問のUWIを作って--uwiに指定してください",
+        )
         return 2
 
     deadline = time.monotonic() + args.timeout

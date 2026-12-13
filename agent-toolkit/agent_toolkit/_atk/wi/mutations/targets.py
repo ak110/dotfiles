@@ -302,7 +302,7 @@ def resolve_editable_targets(
     *,
     missing_is_conflict: bool = False,
 ) -> list[pathlib.Path]:
-    """編集できる項目を解決する。保存した時点で`adopted`になる報告も、再開時の更新のために含める。  pyfltr: allow-comment"""
+    """編集できる項目を解決する。ユーザーが確認して`adopted`にした報告も、再開時の更新のために含める。  pyfltr: allow-comment"""
     return _resolve_state_targets(
         filenames,
         private_notes,

@@ -197,9 +197,8 @@ def _entry(
     body: str,
     updated_at: str | None = None,
 ) -> dict[str, object]:
-    answered = (
-        wi_uwi_scan.is_uwi_answered(text) if kind == wi_constants.WI_TYPE_UWI and not wi_uwi_scan.is_report(text) else None
-    )
+    report = kind == wi_constants.WI_TYPE_UWI and wi_uwi_scan.is_report(text)
+    answered = wi_uwi_scan.is_uwi_answered(text) if kind == wi_constants.WI_TYPE_UWI and not report else None
     # 画面用の期限は着手可否判定と同じ適用条件で返す。保存値は詳細の`frontmatter_entries`が別に返す。
     cooldown = wi_readiness.applicable_cooldown_until(kind, metadata.get("cooldown_until"))
     merge_branch = wi_filters.merge_branch(kind, metadata)
@@ -210,6 +209,7 @@ def _entry(
         "merge_branch": merge_branch,
         "merge_pending": wi_filters.is_merge_pending(state, merge_branch),
         "answered": answered,
+        "report": report,
         "awaiting_observation": _awaiting_observation(kind, state, body),
         "cooldown_until": cooldown.astimezone().isoformat() if cooldown is not None else None,
         "plan": kind == wi_constants.WI_TYPE_AWI and isinstance(metadata.get("plan_file"), str),
@@ -507,7 +507,8 @@ class Operations:
                 indexed.derived[_LIST_ENTRY_KEY] = cached_entry
             if filters.get("view") == "normal" and cached_entry[1]["awaiting_observation"] is True:
                 continue
-            if waiting and cached_entry[1]["answered"] is None:
+            # 判断待ちは回答を待つUWIと、ユーザーが確認するまで残す報告を出す。  pyfltr: allow-comment
+            if waiting and cached_entry[1]["answered"] is None and not cached_entry[1]["report"]:
                 continue
 
             processable = indexed.state in wi_constants.WI_PROCESSABLE_STATES

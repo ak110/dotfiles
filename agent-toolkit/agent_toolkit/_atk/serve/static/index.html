@@ -221,13 +221,15 @@
         <section id="answer-panel" class="answer-panel detail-footer-answer" aria-label="質問への回答" hidden>
           <p id="waiting-progress" class="secondary-text" role="status" hidden></p>
           <div id="answer-choices" class="answer-choices" role="group" aria-label="回答候補" hidden></div>
-          <div class="answer-row">
+          <div id="answer-row" class="answer-row">
             <label id="answer-input-label" for="answer-input" class="visually-hidden">質問への回答</label>
             <textarea id="answer-input" rows="1" placeholder="回答を入力" aria-describedby="answer-clear-hint answer-input-error" required></textarea>
             <button id="save-answer-button" class="button-primary" type="button">回答を保存</button>
           </div>
           <div class="answer-choices">
             <button id="save-next-answer-button" class="button-primary" type="button" hidden>保存して次へ</button>
+            <button id="confirm-report-button" class="button-primary" type="button" hidden>確認した</button>
+            <button id="confirm-report-next-button" class="button-primary" type="button" hidden>確認して次へ</button>
             <button id="skip-answer-button" class="button-secondary" type="button" hidden>保存せず次へ</button>
           </div>
           <p id="answer-clear-hint" class="field-hint" hidden>空にして保存すると未回答に戻ります。</p>

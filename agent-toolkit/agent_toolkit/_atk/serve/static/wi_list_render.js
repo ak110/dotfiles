@@ -261,7 +261,7 @@ function renderEmptyState() {
   create.hidden = true;
   if (wiState.entries.length) return;
   if (wiState.displayMode === 'waiting') {
-    message.textContent = '判断待ちの質問はありません。';
+    message.textContent = '判断待ちの質問と未確認の報告はありません。';
     return;
   }
   const query = buildQuery();
