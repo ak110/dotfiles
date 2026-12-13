@@ -3,6 +3,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -15,6 +16,7 @@ _FIXTURE = r"""
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . '__HELPER__'
+function Get-DesktopCommanderMcpPython { $env:TEST_PYTHON }
 $DesktopCommanderMcpWaitSeconds = 0
 $script:bridgeOwner = 103
 $script:missingCreation = $false
@@ -120,6 +122,7 @@ def _run(tmp_path: pathlib.Path, command: str, *, proxy_enabled: bool = True) ->
             "LOCALAPPDATA": str(tmp_path),
             "USERPROFILE": str(tmp_path),
             "MCP_PROXY_CONF": str(tmp_path / "conf"),
+            "TEST_PYTHON": sys.executable,
             "PROXY_ENABLED": "1" if proxy_enabled else "0",
         },
         capture_output=True,
@@ -262,7 +265,7 @@ def test_ready_requires_both_new_actions_and_their_own_listeners(tmp_path: pathl
 
 @pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実行体が必要")
 @pytest.mark.parametrize("legacy_task", [True, False])
-@pytest.mark.parametrize("store", [None, "", "{", "[]", "{}"])
+@pytest.mark.parametrize("store", [None, "", "{", "[]", '\ufeff{"access": {}}', '{"access": {},}', "{}"])
 def test_missing_migration_credentials_block_only_proxy(tmp_path: pathlib.Path, legacy_task: bool, store: str | None) -> None:
     marker = _marker(tmp_path, "McpAuthProxy")
     marker.parent.mkdir(parents=True)

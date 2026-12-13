@@ -55,6 +55,11 @@ function Test-DesktopCommanderMcpDefinition {
     return (Get-DesktopCommanderMcpDefinitionKind $Task $Name) -in 'managed', 'legacy'
 }
 
+function Get-DesktopCommanderMcpPython {
+    param($Task)
+    Join-Path (Split-Path -Parent (@($Task.Definition.Actions)[0].Path)) 'python.exe'
+}
+
 function Assert-DesktopCommanderMcpMigration {
     param($Task)
     $legacy = Join-Path $env:USERPROFILE 'services\mcp-auth-proxy'
@@ -66,11 +71,11 @@ function Assert-DesktopCommanderMcpMigration {
     elseif ($conf -match '^~[\\/]') { $conf = Join-Path $env:USERPROFILE $conf.Substring(2) }
     try {
         $path = Join-Path $conf 'store.json'
-        $json = [IO.File]::ReadAllText($path, [Text.UTF8Encoding]::new($false, $true))
-        if (-not $json.TrimStart().StartsWith('{') -or
-            ($json | ConvertFrom-Json -ErrorAction Stop) -isnot [pscustomobject]) {
-            throw 'store.json'
-        }
+        # PowerShellのJSON処理はBOMや末尾のカンマを許すため、移行元と同じPythonで検査する。  pyfltr: allow-comment
+        $python = Get-DesktopCommanderMcpPython $Task
+        $check = "import json, pathlib, sys; data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')); sys.exit(not isinstance(data, dict))"
+        & $python -I -S -c $check $path 2>$null
+        if ($LASTEXITCODE -ne 0) { throw 'store.json' }
     } catch {
         throw '移行に必要な store.json を読み取れません。移行元かバックアップから復元し、update-dotfilesを再実行してください。'
     }

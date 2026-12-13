@@ -236,7 +236,7 @@ def test_migration_without_credentials_does_not_install_or_replace_secrets(
 
 
 @pytest.mark.parametrize("source", ["task", "legacy", "imported"])
-@pytest.mark.parametrize("content", [None, " ", "{", "[]"])
+@pytest.mark.parametrize("content", [None, " ", "{", "[]", '\ufeff{"access": {}}', '{"access": {},}'])
 def test_unusable_store_blocks_migration(
     monkeypatch: pytest.MonkeyPatch, stheno: pathlib.Path, source: str, content: str | None
 ) -> None:
