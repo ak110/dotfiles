@@ -170,7 +170,8 @@ def _catches_optional_import(handler: ast.ExceptHandler) -> bool:
 
 
 class _ImportVisitor(ast.NodeVisitor):
-    def __init__(self) -> None:
+    def __init__(self, *, include_optional: bool = False) -> None:
+        self.include_optional = include_optional
         self.references: list[_ImportReference] = []
 
     def visit_Import(self, node: ast.Import) -> None:  # noqa: N802
@@ -186,7 +187,7 @@ class _ImportVisitor(ast.NodeVisitor):
             )
 
     def visit_Try(self, node: ast.Try) -> None:  # noqa: N802
-        if not any(_catches_optional_import(handler) for handler in node.handlers):
+        if self.include_optional or not any(_catches_optional_import(handler) for handler in node.handlers):
             for statement in node.body:
                 self.visit(statement)
         for handler in node.handlers:
@@ -195,8 +196,8 @@ class _ImportVisitor(ast.NodeVisitor):
             self.visit(statement)
 
 
-def _extract_imports(tree: ast.Module) -> tuple[_ImportReference, ...]:
-    visitor = _ImportVisitor()
+def _extract_imports(tree: ast.Module, *, include_optional: bool = False) -> tuple[_ImportReference, ...]:
+    visitor = _ImportVisitor(include_optional=include_optional)
     visitor.visit(tree)
     return tuple(visitor.references)
 
@@ -433,7 +434,7 @@ def _check_agent_toolkit_layers() -> list[str]:
                         f"{_display_path(source_path)}:{node.lineno}: 相対importを使っている。"
                         "次の操作: agent_toolkitから始まる絶対importに置き換える。",
                     )
-            for reference in _extract_imports(tree):
+            for reference in _extract_imports(tree, include_optional=True):
                 components = reference.name.split(".")
                 imported_layer = components[1] if components[0] == "agent_toolkit" and len(components) > 1 else components[0]
                 if imported_layer == "_testing" and not _is_test_support_module(source_path, scripts_root):
@@ -582,7 +583,7 @@ def _entry_layer_problems(source: _AgentToolkitSource) -> list[str]:
     if not _is_entry_source(source.path):
         return []
     problems: list[str] = []
-    for reference in _extract_imports(source.tree):
+    for reference in _extract_imports(source.tree, include_optional=True):
         components = reference.name.split(".")
         if components[0] != "agent_toolkit" or len(components) < 2:
             continue

@@ -4,6 +4,7 @@ import datetime
 import json
 import os
 import pathlib
+import types
 
 import pytest
 
@@ -29,6 +30,32 @@ def test_week_start_jst_is_monday_midnight() -> None:
     sunday = datetime.datetime(2026, 12, 6, 23, 30, tzinfo=payg_budget.JST)
     start = payg_budget.week_start_jst(sunday)
     assert start == datetime.datetime(2026, 11, 30, 0, 0, tzinfo=payg_budget.JST)
+
+
+def test_spend_sample_uses_only_observed_values() -> None:
+    first = payg_budget._spend_sample(10, 100, 0, None)
+    assert first.estimate(102) == (10, 20)
+    assert first.estimate(99) == (10, 0)
+    simultaneous = payg_budget._spend_sample(20, 100, 10, first)
+    assert simultaneous.estimate(103) == (20, 6)
+    later = payg_budget._spend_sample(40, 160, 1000, first)
+    assert later.estimate(163) == (40, 1.5)
+    assert first.estimate(102) == (10, 20)
+
+
+def test_weekly_spend_cache_refreshes_at_expiry(monkeypatch: pytest.MonkeyPatch) -> None:
+    start = datetime.datetime(2026, 11, 30, tzinfo=payg_budget.JST)
+    readings = iter([100.0, 102.0, 159.0, 160.0, 163.0, 220.0, 221.0])
+    amounts = iter([10.0, 40.0, 20.0])
+    monkeypatch.setattr(payg_budget, "monotonic", lambda: next(readings))
+    monkeypatch.setattr(payg_budget, "time", types.SimpleNamespace(time=lambda: start.timestamp() + 100))
+    monkeypatch.setattr(payg_budget, "weekly_payg_spend_usd", lambda *args, **kwargs: next(amounts))
+    monkeypatch.setattr(payg_budget, "_spend_cache", {})
+
+    assert payg_budget._cached_weekly_spend("claude", "", start) == pytest.approx((10.0, 0.2))
+    assert payg_budget._cached_weekly_spend("claude", "", start) == pytest.approx((10.0, 5.9))
+    assert payg_budget._cached_weekly_spend("claude", "", start) == (40.0, 1.5)
+    assert payg_budget._cached_weekly_spend("claude", "", start) == (20.0, 0.0)
 
 
 def test_check_payg_budget_enforces_limit_unlimited_and_zero(monkeypatch: pytest.MonkeyPatch) -> None:
