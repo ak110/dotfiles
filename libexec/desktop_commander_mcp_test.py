@@ -230,6 +230,7 @@ def test_unrelated_actions_are_never_stopped_or_started(tmp_path: pathlib.Path) 
 def test_ready_requires_both_new_actions_and_their_own_listeners(tmp_path: pathlib.Path) -> None:
     conf = tmp_path / "conf"
     conf.mkdir()
+    (conf / "store.json").write_text('{"access": {}}', encoding="utf-8")
     for name in ("master_bearer", "cookie_secret"):
         (conf / name).write_text("fixture", encoding="utf-8")
     result, log = _run(
@@ -261,7 +262,8 @@ def test_ready_requires_both_new_actions_and_their_own_listeners(tmp_path: pathl
 
 @pytest.mark.skipif(_POWERSHELL is None, reason="PowerShell実行体が必要")
 @pytest.mark.parametrize("legacy_task", [True, False])
-def test_missing_migration_credentials_block_only_proxy(tmp_path: pathlib.Path, legacy_task: bool) -> None:
+@pytest.mark.parametrize("store", [None, "", "{", "[]", "{}"])
+def test_missing_migration_credentials_block_only_proxy(tmp_path: pathlib.Path, legacy_task: bool, store: str | None) -> None:
     marker = _marker(tmp_path, "McpAuthProxy")
     marker.parent.mkdir(parents=True)
     marker.touch()
@@ -279,6 +281,10 @@ def test_missing_migration_credentials_block_only_proxy(tmp_path: pathlib.Path, 
         conf = tmp_path / ".config" / "mcp-auth-proxy"
         missing = "master_bearer"
     conf.mkdir(parents=True)
+    if store != "{}":
+        missing = "store.json"
+    if store is not None:
+        (conf / "store.json").write_text(store, encoding="utf-8")
     for name in ("master_bearer", "cookie_secret"):
         (conf / name).write_text("  " if name == missing else "fixture", encoding="utf-8")
     result, log = _run(
@@ -294,5 +300,7 @@ def test_missing_migration_credentials_block_only_proxy(tmp_path: pathlib.Path, 
         """,
     )
     assert result == ["DesktopCommanderBridge", "DesktopCommanderBridge"]
+    saved = conf / "store.json"
+    assert (saved.read_text(encoding="utf-8") if saved.exists() else None) == store
     assert all("McpAuthProxy" not in line and line != "kill 201" for line in log)
     assert marker.exists()

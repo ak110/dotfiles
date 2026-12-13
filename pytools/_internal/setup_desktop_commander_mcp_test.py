@@ -52,6 +52,7 @@ def _stheno(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.
     (conf / "owner_code").write_text("secret\n", encoding="utf-8")
     (conf / "master_bearer").write_text("test-master", encoding="utf-8")
     (conf / "cookie_secret").write_text("test-cookie", encoding="utf-8")
+    (conf / "store.json").write_text('{"access": {}}', encoding="utf-8")
     monkeypatch.setenv("MCP_PROXY_CONF", str(conf))
     monkeypatch.setattr(setup, "_prerequisites", lambda: _LAUNCH)
     return conf
@@ -70,7 +71,7 @@ def _desired() -> dict[str, dict[str, object]]:
 def test_new_host_registers_both_tasks_and_leaves_start_to_common_resume(
     monkeypatch: pytest.MonkeyPatch, stheno: pathlib.Path
 ) -> None:
-    for name in ("master_bearer", "cookie_secret"):
+    for name in ("master_bearer", "cookie_secret", "store.json"):
         (stheno / name).unlink()
     host = _Host(monkeypatch, {})
     outcome = setup.run()
@@ -213,6 +214,7 @@ def test_legacy_files_are_kept_until_new_tasks_listen(monkeypatch: pytest.Monkey
 def test_migration_without_credentials_does_not_install_or_replace_secrets(
     monkeypatch: pytest.MonkeyPatch, stheno: pathlib.Path, missing: str, existing: str
 ) -> None:
+    (stheno / "store.json").unlink()
     (stheno / missing).unlink()
     if existing != "other_secret":
         (stheno / ("master_bearer" if missing == "cookie_secret" else "cookie_secret")).unlink()
@@ -233,7 +235,31 @@ def test_migration_without_credentials_does_not_install_or_replace_secrets(
     assert {path.name: path.read_bytes() for path in stheno.iterdir()} == before
 
 
+@pytest.mark.parametrize("source", ["task", "legacy", "imported"])
+@pytest.mark.parametrize("content", [None, " ", "{", "[]"])
+def test_unusable_store_blocks_migration(
+    monkeypatch: pytest.MonkeyPatch, stheno: pathlib.Path, source: str, content: str | None
+) -> None:
+    store = stheno / "store.json"
+    if content is None:
+        store.unlink()
+    else:
+        store.write_text(content, encoding="utf-8")
+    if source == "legacy":
+        (pathlib.Path.home() / "services" / "mcp-auth-proxy").mkdir(parents=True)
+    legacy = _desired()[setup.PROXY_TASK]
+    legacy["Arguments"] = r"C:\Users\ms\services\mcp-auth-proxy\run_proxy.pyw"
+    host = _Host(monkeypatch, {setup.PROXY_TASK: legacy} if source == "task" else {})
+    outcome = setup.run()
+    assert not host.operations
+    assert not outcome.changed
+    assert "store.json" in outcome.notices[0].message
+    assert "復元" in outcome.notices[0].message
+    assert (store.read_text(encoding="utf-8") if store.exists() else None) == content
+
+
 def test_managed_host_allows_intentional_revocation(monkeypatch: pytest.MonkeyPatch, stheno: pathlib.Path) -> None:
+    (stheno / "store.json").unlink()
     (stheno / "master_bearer").unlink()
     host = _Host(monkeypatch, _desired())
     outcome = setup.run()

@@ -100,10 +100,17 @@ def _migration_notice(current: dict[str, dict[str, object]]) -> str | None:
     if not legacy and not imported:
         return None
     missing = [name for name in _MIGRATION_SECRETS if not _has_content(directory / name)]
+    try:
+        store = json.loads((directory / "store.json").read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        store = None
+    if not isinstance(store, dict):
+        missing.append("store.json")
     if not missing:
         return None
     return (
-        f"{directory} の {', '.join(missing)} を読み取れないか空のため、DesktopCommanderBridge・McpAuthProxyの移行を見送った。"
+        f"{directory} の {', '.join(missing)} がないか、内容を正しく読み取れないため、"
+        "DesktopCommanderBridge・McpAuthProxyの移行を見送った。"
         "移行元またはバックアップから元の資格情報を復元し、`update-dotfiles`を再実行する"
     )
 

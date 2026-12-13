@@ -64,6 +64,16 @@ function Assert-DesktopCommanderMcpMigration {
     if (-not $conf) { $conf = '~/.config/mcp-auth-proxy' }
     if ($conf -eq '~') { $conf = $env:USERPROFILE }
     elseif ($conf -match '^~[\\/]') { $conf = Join-Path $env:USERPROFILE $conf.Substring(2) }
+    try {
+        $path = Join-Path $conf 'store.json'
+        $json = [IO.File]::ReadAllText($path, [Text.UTF8Encoding]::new($false, $true))
+        if (-not $json.TrimStart().StartsWith('{') -or
+            ($json | ConvertFrom-Json -ErrorAction Stop) -isnot [pscustomobject]) {
+            throw 'store.json'
+        }
+    } catch {
+        throw '移行に必要な store.json を読み取れません。移行元かバックアップから復元し、update-dotfilesを再実行してください。'
+    }
     foreach ($file in 'master_bearer', 'cookie_secret') {
         try {
             $value = Get-Content -LiteralPath (Join-Path $conf $file) -Encoding UTF8 -Raw -ErrorAction Stop
