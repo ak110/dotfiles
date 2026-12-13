@@ -213,3 +213,14 @@ Linuxの`codex --version`は`codex-cli 0.177.3`。
 
 組み込みの子への配送、外部操作やモデルの実際の応答は未観測である。
 この静的比較の結果を他のモデルへ読み替えない。
+
+### 2026年12月13日: Codex 0.177.4の入力候補の予測と通常の委譲
+
+Linuxの`codex --version`は`codex-cli 0.177.4`。
+[0.177.3からの公式差分](https://github.com/openai/codex/compare/rust-v0.177.3...rust-v0.177.4)のうち、`3700437a8c`は入力候補を予測する`thread/sample`で元のターンの`access program`を引き継がないようにした。
+元の要求での選択は保つ。
+もう1件の`50c90d2e92`は採番である。
+
+`agents_server`は通常の委譲で`codex_start.py`の`thread/start`と`codex_connections.py`の`thread/resume`を使い、予測用の`thread/sample`は呼ばない。
+通常の委譲の権限、配送する指示、ツールの入出力、hook、スキルの読み込みに関わる変更はなく、現行の規範と設定を維持する。
+版の確認を除いてソースの比較に基づく判断であり、予測と委譲の動作は実機で試していない。
