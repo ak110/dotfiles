@@ -4,13 +4,16 @@ import pathlib
 import pytest
 
 from agent_toolkit._hooks.user_prompt_submit_test import _run_subcommand
+from agent_toolkit._testing.hook_input_contract import build_hook_input
 
 _SOURCE = "permission_denial_notice"
 _SEND = "mcp__plugin_agent-toolkit_agents_server__send_to_user"
 
 
 def _hook(command: str, root: pathlib.Path, **payload: object) -> dict:
-    result = _run_subcommand(command, {"session_id": "denial-fixture", "cwd": str(root), **payload}, state_dir=root)
+    event_name = str(payload["hook_event_name"])
+    built = build_hook_input(event_name, host="claude-code", session_id="denial-fixture", cwd=str(root), **payload)
+    result = _run_subcommand(command, built, state_dir=root)
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout) if result.stdout else {}
 

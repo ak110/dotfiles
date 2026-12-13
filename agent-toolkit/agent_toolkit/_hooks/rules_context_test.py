@@ -17,6 +17,7 @@ from agent_toolkit._atk.loop import periodic, supervisor_lines
 from agent_toolkit._common import plugin_environment, usage_allocation, usage_observation
 from agent_toolkit._common.session_state import read_state, update_state
 from agent_toolkit._hooks import notice_render, notice_text, rules_context, rules_context_codex
+from agent_toolkit._testing.hook_input_contract import build_hook_input
 from agent_toolkit._testing.rules_context_support import _disable_review_model_start as _disable_review_model_start
 from agent_toolkit._testing.rules_context_support import _output
 
@@ -43,12 +44,12 @@ def test_session_start_delivers_current_conversation_identity(
         transcript = str(tmp_path / f"{session}.jsonl")
         rules_context.main(
             json.dumps(
-                {
-                    "hook_event_name": "SessionStart",
-                    "source": source,
-                    "session_id": session,
-                    "transcript_path": transcript,
-                }
+                build_hook_input(
+                    "SessionStart",
+                    source=source,
+                    session_id=session,
+                    transcript_path=transcript,
+                )
             )
         )
         output = _output(capsys)
