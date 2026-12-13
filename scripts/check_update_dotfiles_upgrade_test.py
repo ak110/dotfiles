@@ -256,9 +256,10 @@ def _chezmoi_bin(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.M
 
 
 @pytest.mark.parametrize("level", ["WARNING", "ERROR", "CRITICAL"])
-def test_update_warning_fails_even_when_command_succeeded(tmp_path: pathlib.Path, level: str) -> None:
+@pytest.mark.parametrize("name", ["update-dotfiles.log", "update-dotfiles.log.1"])
+def test_update_warning_fails_even_when_command_succeeded(tmp_path: pathlib.Path, level: str, name: str) -> None:
     """終了0で継続する警告も永続ログから検証失敗へ接続する。"""
-    log = tmp_path / "update-dotfiles.log"
+    log = tmp_path / name
     log.write_text(f"2026-10-28 12:00:00 run=check {level} warmup failed\n", encoding="utf-8")
     with pytest.raises(upgrade.UpgradeCheckError, match="warmup failed"):
         upgrade.verify_update_logs(tmp_path)
@@ -573,6 +574,7 @@ def test_other_uv_warning_still_fails(tmp_path: pathlib.Path) -> None:
 
 
 def test_missing_update_log_fails(tmp_path: pathlib.Path) -> None:
+    (tmp_path / "update-dotfiles.log.lock").write_bytes(b"\xff")
     with pytest.raises(upgrade.UpgradeCheckError, match="永続ログが作成されず"):
         upgrade.verify_update_logs(tmp_path)
 

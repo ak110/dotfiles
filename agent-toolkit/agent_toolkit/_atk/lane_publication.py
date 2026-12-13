@@ -20,6 +20,7 @@ from agent_toolkit._atk.wi import entries, observation_record
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, WI_STATE_ADOPTED, WI_STATE_PROCESSING
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._common.markdown_headings import top_level_atx_headings
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._git import command as git_command
 from agent_toolkit._git import remote as git_remote
 from agent_toolkit._plan import locations
@@ -494,7 +495,7 @@ def _correction_wis(
     return fixes
 
 
-def _check_origin(work: pathlib.Path, repository: str, branch: str) -> None:
+def _check_origin(work: pathlib.Path, repository: str, branch: str) -> str:
     fetch = lane_records.git(work, "remote", "get-url", "--all", "origin").splitlines()
     push = lane_records.git(work, "remote", "get-url", "--push", "--all", "origin").splitlines()
     if not fetch or not push or {git_remote.normalize_remote_url(url) for url in (*fetch, *push)} != {repository}:
@@ -517,6 +518,33 @@ def _check_origin(work: pathlib.Path, repository: str, branch: str) -> None:
                 source_refs.add(source.replace("*", match))
     if excluded or source_refs != {ref}:
         raise ValueError("originの同名branchを取得する追跡refとして確認できない")
+    return tracking
+
+
+def require_previous_publication(record: dict[str, Any], *, remaining_wis: Sequence[str] | None = None) -> None:
+    """選定原本のないレーンの最終化記録は、送信する範囲の証明に使い終えてから置き換える。  pyfltr: allow-comment"""
+    state = record.get("integration")
+    if record.get("selection_file") is not None or not state or state["phase"] != "finalized":
+        return
+    saved = state["input"]
+    if remaining_wis is not None and all(row["name"] in remaining_wis for row in saved["manifest"]["wis"]):
+        return
+    work = pathlib.Path(saved["target"])
+    branch = saved["branch"]
+    head = state["integrated_head"]
+    try:
+        repository = git_remote.resolve_repo_identifier(str(work))
+        if not repository:
+            raise ValueError("公開先を確認できない")
+        tracking = _check_origin(work, repository, branch)
+        published = lane_records.git(work, "rev-parse", "--verify", tracking)
+        if not lane_records.is_ancestor(work, head, published):
+            raise ValueError(f"{tracking}が前回の統合結果を含まない")
+    except ValueError as error:
+        raise ActionableError(
+            f"{record['lane']}の前回の統合先 {work} {branch} {head} の送信を確認できない: {error}",
+            next_action="前回分を先に送信して追跡refを更新するか、集約するレーンの組み合わせを変える",
+        ) from error
 
 
 def check(args: argparse.Namespace) -> dict[str, Any]:
@@ -526,9 +554,8 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
     if len(records) != len(paths):
         raise ValueError("同じ所有登録を重ねて指定できない")
     repository = args.repository
-    _check_origin(work, repository, args.branch)
+    tracking = _check_origin(work, repository, args.branch)
     ref = f"refs/heads/{args.branch}"
-    tracking = f"refs/remotes/origin/{args.branch}"
     if lane_records.git(work, "symbolic-ref", "HEAD") != ref:
         raise ValueError(f"公開先branchの作業ツリーを指定する: {ref}")
     if not _OID.fullmatch(args.candidate) or lane_records.git(work, "rev-parse", ref) != args.candidate:

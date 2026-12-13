@@ -26,6 +26,7 @@ from agent_toolkit._atk.lane_integration_steps import atk_script as _atk_script
 from agent_toolkit._atk.lane_records import SESSION_ENV, current_session_id, list_resources
 from agent_toolkit._atk.lane_records import git as _git
 from agent_toolkit._atk.managed_temp import permissions as temp_permissions
+from agent_toolkit._common.next_action import ActionableError
 from agent_toolkit._common.wait_schedule import get_wait_timeout
 from agent_toolkit._git import command as git_command
 lazy from agent_toolkit._atk import lane_release as _lane_release
@@ -418,7 +419,9 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
         if isinstance(error, IntegrationStepError):
             _print_result(error.result)
         next_action = "入力と登録、残った資源を確認して同じ操作を再実行してください"
-        if args.lane_subcommand == "integrate" and args.restart_review and _git_integrated(args.record):
+        if isinstance(error, ActionableError):
+            next_action = error.next_action
+        elif args.lane_subcommand == "integrate" and args.restart_review and _git_integrated(args.record):
             next_action = RESUME_WITHOUT_RESTART_REVIEW
         outcome.report_failure(str(error), next_action=next_action)
         return 2
