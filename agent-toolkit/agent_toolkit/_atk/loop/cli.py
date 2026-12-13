@@ -65,13 +65,13 @@ def print_throughput(private_notes: pathlib.Path, now: float) -> None:
     """
     from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
-    counts = process_loop_status.throughput(wi_operations.Operations(private_notes), now)
+    counts = process_loop_status.throughput(wi_operations.Operations(private_notes), now, judged=True)
     short, long = counts["windows"]
     print(
         f"採用（マージ用AWIを除く）: 直近3時間 {_count_text(long['adopted_regular'])}、"
         f"直近30分 {_count_text(short['adopted_regular'])}"
         f"（マージ用AWIを含めると直近3時間 {_count_text(long['adopted'])}）、"
-        f"目標 直近3時間 {process_loop_status.TARGET_REGULAR_3H}件"
+        f"直近3時間の{process_loop_status.target_text(long['adopted_regular'], counts['backlog_regular'])}"
     )
     print(f"着手できる通常のAWI: {_count_text(counts['ready_regular'])}（依存先と一緒に処理できるAWIを含む）")
 

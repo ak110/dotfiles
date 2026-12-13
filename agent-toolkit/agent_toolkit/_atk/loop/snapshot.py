@@ -101,7 +101,11 @@ def _scan_entries(notes: pathlib.Path) -> list[entry_index.IndexedEntry] | None:
     return None if warnings else entries
 
 
-def _scan_queue(notes: pathlib.Path, now: float, entries: list[entry_index.IndexedEntry] | None) -> dict[str, Any] | None:
+def _scan_queue(
+    notes: pathlib.Path,
+    now: float,
+    entries: list[entry_index.IndexedEntry] | None,
+) -> dict[str, Any] | None:
     if entries is None:
         return None
     now_utc = datetime.datetime.fromtimestamp(now, tz=datetime.UTC)
@@ -150,8 +154,22 @@ def _scan_queue(notes: pathlib.Path, now: float, entries: list[entry_index.Index
             and not wi_uwi_scan.is_uwi_answered(row.text)
         ):
             unanswered_uwi += 1
+    rows = [
+        {
+            "filename": row.path.name,
+            "kind": row.kind,
+            "state": row.state,
+            "ready": row.path.name in ready_set,
+            "merge_branch": bool(row.metadata.get("merge_branch")),
+            "depends_on": row.metadata.get("depends_on"),
+            "cooldown_until": row.metadata.get("cooldown_until"),
+        }
+        for row in entries
+        if row.state in wi_constants.WI_ACTIVE_STATES
+    ]
     return {
         "ready": ready_count,
+        "backlog_regular": process_loop_status.backlog_of(notes, rows, None if lanes is None else assigned, now),
         "unassigned": None
         if lanes is None
         else {kind: {"count": len(names), "oldest": min(names, default=None)} for kind, names in candidates.items()},
@@ -532,6 +550,10 @@ def collect(
     return {
         "at": resolved_now,
         "target_non_merge_3h": process_loop_status.TARGET_REGULAR_3H,
+        "backlog_non_merge_3h": None if queue is None else queue["backlog_regular"],
+        "verdict_non_merge_3h": process_loop_status.verdict(
+            windows["3h"]["adopted_non_merge"], None if queue is None else queue["backlog_regular"]
+        ),
         "supervisor": supervisor,
         "windows": windows,
         "queue": queue,
@@ -619,7 +641,7 @@ def format_text(data: Mapping[str, Any]) -> str:
     sup = data["supervisor"]
     win30 = data["windows"]["30m"]
     win3h = data["windows"]["3h"]
-    target = data["target_non_merge_3h"]
+    goal = process_loop_status.target_text(win3h["adopted_non_merge"], data.get("backlog_non_merge_3h"))
     host = sup.get("host") or "?"
     status_label = f"このホスト（{host}）で{'稼働中' if sup['running'] else '停止'}"
     gen = sup["generation"] if sup["generation"] is not None else "?"
@@ -647,7 +669,7 @@ def format_text(data: Mapping[str, Any]) -> str:
 
     lines = [
         f"スーパーバイザー: {status_label}（第{gen}世代、最終起こし {wake_age}、未達積残 {pending_text}）",
-        f"処理量(3時間): 非マージ採用 {w3_nm} / 目標{target}件（全採用 {w3_all}、新規 {w3_add}、交代 {w3_rot}）",
+        f"処理量(3時間): 非マージ採用 {w3_nm} / {goal}（全採用 {w3_all}、新規 {w3_add}、交代 {w3_rot}）",
         f"処理量(30分): 非マージ採用 {w30_nm}（全採用 {w30_all}、新規 {w30_add}、交代 {w30_rot}）",
     ]
     for row in sup.get("held_wakes", []):
@@ -748,13 +770,17 @@ def queue_lines(directory: pathlib.Path, private_notes: pathlib.Path, *, now: fl
         lines.extend(
             f"  - {row['text']}。利用枠の実測と配分を見直す。" for row in directives if row["text"].startswith("臨時回復:")
         )
-    return lines + shortfall_lines(directory, private_notes, now=now)
+    return lines + shortfall_lines(directory, private_notes, now=now, queue=queue)
 
 
-def shortfall_lines(directory: pathlib.Path, private_notes: pathlib.Path, *, now: float) -> list[str]:
+def shortfall_lines(
+    directory: pathlib.Path, private_notes: pathlib.Path, *, now: float, queue: Mapping[str, Any] | None = None
+) -> list[str]:
     """3時間の非マージ採用が目標に届かないときに、キューの再判定の伝言へ添える実績・目標と対象レーンの工程別所要。
 
-    件数は`_adoptions`、レーンは`_collect_lanes`、工程の行は`_timeline_lines`を使い、同じ入力の`snapshot`と同じ値を示す。
+    件数は`_adoptions`、判定は積み残しを見る`process_loop_status.verdict`、レーンは`_collect_lanes`、
+    工程の行は`_timeline_lines`を使い、同じ入力の`snapshot`と同じ値を示す。
+    `queue`は呼び出し元が同じ時刻に読んだ`_scan_queue`の結果で、省くとここで読む。
     対象は直近に統合したレーン、なければ最長稼働中のレーンとする。
     目標を満たすときはレーンを集計せず空を返し、読めない値は対象なしと区別して未取得と示す。  pyfltr: allow-comment
     """
@@ -763,9 +789,18 @@ def shortfall_lines(directory: pathlib.Path, private_notes: pathlib.Path, *, now
     actual = None if adoptions is None else adoptions["3h"]["adopted_regular"]
     if actual is None:
         return [f"  - 処理量: 3時間の非マージ採用を取得できず、目標{target}件と比べられない。{SNAPSHOT_GUIDE}。"]
-    if actual >= target:
+    if queue is None:
+        queue = _scan_queue(private_notes, now, _scan_entries(private_notes))
+    waiting = None if queue is None else queue["backlog_regular"]
+    result = process_loop_status.verdict(actual, waiting)
+    if result is None:
+        return [
+            f"  - 処理量: 3時間の非マージ採用 {actual}件 / 目標{target}件。積み残しを取得できず、"
+            f"供給分を処理済みかを判定できない。{SNAPSHOT_GUIDE}。"
+        ]
+    if result != "未達":
         return []
-    head = f"  - 処理量: 3時間の非マージ採用 {actual}件 / 目標{target}件（未達）。"
+    head = f"  - 処理量: 3時間の非マージ採用 {actual}件 / {process_loop_status.target_text(actual, waiting)}。"
     supervisor_id = (state_file.read(directory) or {}).get("supervisor_id")
     if not isinstance(supervisor_id, str) or not supervisor_id:
         return [f"{head}スーパーバイザーの状態を読めず、対象レーンと工程別の所要は未取得。{SNAPSHOT_GUIDE}。"]
