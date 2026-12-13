@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 from typing import Any
 
-from agent_toolkit._atk import config_resolution, config_settings, help_text, payg_peers
+from agent_toolkit._atk import config_resolution, config_settings, config_stage_models, help_text, payg_peers
 from agent_toolkit._atk.environment import is_human_terminal
 from agent_toolkit._common import (
     claude_quota_guard,
@@ -108,6 +108,8 @@ def update_temporary(
                 "一時指定の期限は時差付きISO 8601の日時で指定する",
                 next_action="例: --until 2030-01-01T12:00:00+09:00 を付けて `atk config temporary set` を再実行する",
             ) from error
+    if key is not None and value is not None:
+        config_stage_models.check_new_candidates(key, value)
     changed_deadline = None
     path = settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
