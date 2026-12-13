@@ -101,7 +101,8 @@ cd <dotfilesのworktree> && AGENT_TOOLKIT_LANE_INTERLEAVINGS=all uv run --frozen
 同じ割当の再開（`lane_create.create`の再利用）が前の回の返却の記録を消す経路も足し、シナリオ`returned-reuse-vs-delete`を加えた全9シナリオ（50通り）で違反はなかった。
 返却の記録（`record_returns`）と回収を並行させるシナリオはない。
 同日、この経路の回収を強制除去から、未commit・未追跡の変更を保持の理由にする除去へ改めた後にも全9シナリオ（50通り）を再実行し、違反はなかった。
-このシナリオは返却の判定を差し替えるため、履歴の読み取りそのものは範囲外で、`lane_cleanup_test.py`の試験で確かめる。
+このシナリオでは履歴から着手時刻を取得する処理を差し替え、返却時刻との比較は実行する。
+履歴の読み取りは`lane_cleanup_test.py`で確かめる。
 WIの採否・差し戻し・着手（private-notesの更新）と回収を並行させるシナリオはない。
 
 | シナリオ | 主体 | 順序 | 結果の分布 |
