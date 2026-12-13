@@ -41,7 +41,7 @@ def _run_install_sh(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     """install.shを実行し、内側の時間上限に達したら止まった工程の手掛かりを含めて試験を失敗させる。
 
     pytest-timeoutの打ち切りでは導入処理の出力と配下のプロセスが失われ、どの工程で止まったかを特定できない。
-    そこで上限に達した時点の配下のプロセス（コマンドライン付き）と出力を、共通の停止処理で回収する前に取得する。
+    共通の停止処理の前に、配下のプロセスのPIDと、取得できた場合は名前を記録する。  pyfltr: allow-comment
     """
     with process_tree.process_scope(
         ["bash", str(INSTALL_SH)],
