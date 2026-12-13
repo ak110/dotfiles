@@ -79,8 +79,8 @@ def test_cli_diagnoses_unavailable_git(monkeypatch: pytest.MonkeyPatch, capsys: 
     monkeypatch.setattr(check.subprocess, "run", unavailable)
     assert check.main() == 2
     error = capsys.readouterr().err
-    assert "Gitを起動できない" in error
-    assert "Gitの導入とPATH" in error
+    assert "git" in error
+    assert "JSON" not in error
 
 
 def test_cli_diagnoses_invalid_utf8(tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

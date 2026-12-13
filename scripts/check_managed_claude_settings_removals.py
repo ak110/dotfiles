@@ -14,15 +14,8 @@ from pytools._internal.update_claude_settings import effective_managed_settings,
 _SETTINGS = pathlib.Path("share/claude_settings_json_managed.json")
 
 
-class _GitUnavailable(RuntimeError):
-    pass
-
-
 def _git(*args: str) -> str:
-    try:
-        return subprocess.run(["git", *args], capture_output=True, check=True, encoding="utf-8").stdout.strip()
-    except OSError as error:
-        raise _GitUnavailable(str(error)) from error
+    return subprocess.run(["git", *args], capture_output=True, check=True, encoding="utf-8").stdout.strip()
 
 
 def _from_commit(commit: str, path: pathlib.Path, *, optional: bool) -> dict:
@@ -159,10 +152,10 @@ def main() -> int:
             file=sys.stderr,
         )
         return 2
-    except _GitUnavailable as error:
-        print(f"Gitを起動できない: {error}。Gitの導入とPATHから起動できることを確認する。", file=sys.stderr)
+    except OSError as error:
+        print(f"管理設定を取得できない: {error}。表示された対象の配置と権限を確認する。", file=sys.stderr)
         return 2
-    except (OSError, ValueError) as error:
+    except ValueError as error:
         print(f"管理設定を読み取れない: {error}。対象ファイルの配置・権限、UTF-8とJSONの構文を確認する。", file=sys.stderr)
         return 2
 

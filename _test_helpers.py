@@ -515,10 +515,6 @@ public sealed class UpdateStageJob : IDisposable {
     public void Dispose() {
         if (disposed) return;
         try { Stop(); if (output != null && !output.Wait(5000)) throw new TimeoutException("readerが残っています"); }
-        catch (Exception error) {
-            throw new InvalidOperationException("次の操作: 試験のstdout/stderrとdriver.ps1を確認し、"
-                + "native Processとreaderの残存を回収して再実行してください。", error);
-        }
         finally { process.Dispose(); disposed = true; }
     }
 }

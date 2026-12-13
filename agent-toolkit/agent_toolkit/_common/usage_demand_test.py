@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import time
+import types
 
 from agent_toolkit._common import usage_demand, usage_observation, usage_settings
 
@@ -30,6 +30,7 @@ def test_same_weekday_before_reset_excludes_recovery_and_other_periods():
 
 
 def test_manual_activity_is_scoped_by_account_and_host(monkeypatch, tmp_path):
+    monkeypatch.setattr(usage_demand, "time", types.SimpleNamespace(time=lambda: 1_800_000_001.0))
     monkeypatch.setattr(usage_observation, "state_dir", lambda: tmp_path)
     profile = {"account_key": "first"}
     monkeypatch.setattr(usage_settings, "read_metadata", lambda _: profile)
@@ -37,7 +38,7 @@ def test_manual_activity_is_scoped_by_account_and_host(monkeypatch, tmp_path):
         pass
     for _ in range(2):
         usage_demand.record_manual()
-    assert usage_demand.activity() == [int(time.time()) // 1800]
+    assert usage_demand.activity() == [1_000_000]
     profile["account_key"] = "another"
     assert not usage_demand.activity()
     profile["account_key"] = "first"

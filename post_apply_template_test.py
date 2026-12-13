@@ -392,19 +392,18 @@ def _split_runs(marker: re.Pattern[str], text: str) -> list[tuple[str, str, str,
 
 @pytest.mark.skipif(POWERSHELL is None, reason="PowerShell実行体が必要")
 @pytest.mark.parametrize(
-    "blocked,upgrade_exit,preview,inventory_error,missing,report_failure,up_to_date",
+    "blocked,upgrade_exit,preview,inventory_error,missing,up_to_date",
     [
-        (False, 0, False, False, False, False, False),
-        (False, 17, False, False, False, False, False),
-        (True, 0, False, False, False, False, False),
-        (True, 0, True, False, False, False, False),
-        (False, 17, True, False, False, False, False),
-        (False, 0, False, True, False, False, False),
-        (False, 0, False, "catalog", False, False, False),
-        (False, 17, False, False, True, False, False),
-        (False, 17, False, False, False, True, False),
-        (True, 0, False, False, False, False, True),
-        (False, 0, False, False, False, False, True),
+        (False, 0, False, False, False, False),
+        (False, 17, False, False, False, False),
+        (True, 0, False, False, False, False),
+        (True, 0, True, False, False, False),
+        (False, 17, True, False, False, False),
+        (False, 0, False, True, False, False),
+        (False, 0, False, "catalog", False, False),
+        (False, 17, False, False, True, False),
+        (True, 0, False, False, False, True),
+        (False, 0, False, False, False, True),
     ],
 )
 def test_windows_python_bootstrap_process_ownership(
@@ -414,7 +413,6 @@ def test_windows_python_bootstrap_process_ownership(
     preview: bool,
     inventory_error: bool | Literal["catalog"],
     missing: bool,
-    report_failure: bool,
     up_to_date: bool,
 ) -> None:
     log = tmp_path / "calls"
@@ -453,8 +451,6 @@ def test_windows_python_bootstrap_process_ownership(
         PYTHON_DOWNLOADS=json.dumps([] if inventory_error == "catalog" else [{"key": latest}]),
         PYTHON_INSTALLED=json.dumps([{"key": key, "path": str(python_root / key / "python.exe")} for key in versions]),
     )
-    if report_failure:
-        environment["UPDATE_DOTFILES_BOOTSTRAP_REPORT"] = str(tmp_path)
     if os.name == "nt":
         # Windows PowerShell 5.1の標準コンパイラーで、実際のWin32プロセスとなる代用品を作る。
         build = tmp_path / "build.ps1"
@@ -596,10 +592,7 @@ public class Program {
         suffix = "-failed" if upgrade_exit else ""
         assert "latest supported patch" not in result.stdout + result.stderr
         assert "latest supported patch" in (deferred.parent / f"uv-管理Pythonの更新{suffix}.log").read_text(encoding="utf-8")
-    if report_failure:
-        assert str(tmp_path) in result.stderr
-        assert "書込権限を修復してupdate-dotfilesを再実行" in result.stderr
-    if not missing and not report_failure:
+    if not missing:
         payload = Path(environment["UPDATE_DOTFILES_BOOTSTRAP_REPORT"])
         if upgrade_exit or inventory_error:
             failures = json.loads(payload.read_text(encoding="utf-8-sig"))

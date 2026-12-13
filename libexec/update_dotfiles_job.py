@@ -274,14 +274,14 @@ def _run_command(command: list[str], job: pathlib.Path, deadline: float, env: di
                     return process.returncode
                 cancelled = (job / "stop").exists()
                 if cancelled or time.monotonic() >= deadline:
-                    reason = "更新は中断され未完了です。" if cancelled else f"更新は{_TIMEOUT}秒の上限を超え未完了です。"
-                    print(
-                        f"{reason}"
+                    reason = (
+                        "更新は中断され未完了です。"
+                        if cancelled
+                        else f"更新は{_TIMEOUT}秒の上限を超え未完了です。"
                         f"{job / 'stdout.log'}と{job / 'stderr.log'}を確認し、"
-                        "原因を解消してupdate-dotfilesを再実行してください。",
-                        file=sys.stderr,
-                        flush=True,
+                        "原因を解消してupdate-dotfilesを再実行してください。"
                     )
+                    print(reason, file=sys.stderr, flush=True)
                     return 130 if cancelled else 124
                 time.sleep(0.1)
         finally:

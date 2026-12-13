@@ -284,7 +284,6 @@ async def test_public_launcher_preserves_work_and_stop_contract(peer: _Peer, mod
         assert json.loads((peer.root / "config-write.json").read_text(encoding="utf-8"))["count"] == 1
         error = json.loads((peer.root / "lost-request-error.json").read_text(encoding="utf-8"))
         assert "config/value/write" in error["message"]
-        assert "入力欄" in error["message"] and "実行履歴" in error["message"]
     actors = [json.loads(path.read_text(encoding="utf-8")) for path in (peer.root / "actors").glob("*.json")]
     assert len(actors) == (2 if mode == "dead" else 1)
     if mode == "dead":

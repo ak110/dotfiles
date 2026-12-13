@@ -3,6 +3,7 @@
 
 # pylint: disable=protected-access
 
+import contextlib
 import json
 import os
 import pathlib
@@ -10,8 +11,9 @@ import shlex
 import signal
 import subprocess
 import sys
-import threading
 import time
+import types
+from collections.abc import Callable, Generator
 from typing import Any
 
 import psutil
@@ -77,32 +79,44 @@ def _live_record(lock: pathlib.Path) -> None:
     _write_record(lock, pid=os.getpid(), create_time=psutil.Process().create_time())
 
 
+@contextlib.contextmanager
+def _release_on_wait(release: Callable[[], None]) -> Generator[None]:
+    waited = False
+
+    def wait(seconds: float) -> None:
+        nonlocal waited
+        if not waited:
+            waited = True
+            release()
+        time.sleep(seconds)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(stale_lock, "time", types.SimpleNamespace(monotonic=time.monotonic, sleep=wait))
+        yield
+    assert waited
+
+
+def _release_live_lock(lock: pathlib.Path) -> None:
+    (lock.parent / stale_lock.RECORD_NAME).unlink()
+    lock.unlink()
+
+
 @pytest.mark.cpu_limit(
     2.5,
     reason=(
-        "生存中の所有者が数秒後に解放したロックを、同じ実行で取得して更新を進め"
+        "生存中の所有者が待機開始後に解放したロックを、同じ実行で取得して更新を進め"
         + "る。 実Gitの標準indexと未保存成果、または実排他の所有者寿命を"
         + "確認する最小構成。Linux同群CPU最大0.593秒。"
     ),
 )
 def test_update_waits_for_lock_released_by_live_owner(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    """生存中の所有者が数秒後に解放したロックを、同じ実行で取得して更新を進める。"""
     local, lock = _repository(monkeypatch, tmp_path)
     before = _dirty_snapshot(local)
     lock.write_bytes(b"")
     _live_record(lock)
 
-    def release() -> None:
-        time.sleep(0.3)
-        (lock.parent / stale_lock.RECORD_NAME).unlink()
-        lock.unlink()
-
-    thread = threading.Thread(target=release)
-    thread.start()
-    try:
+    with _release_on_wait(lambda: _release_live_lock(lock)):
         assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=10) == 0
-    finally:
-        thread.join()
     assert _dirty_snapshot(local) == before
     assert not lock.exists()
     assert not (lock.parent / stale_lock.RECORD_NAME).exists()
@@ -384,10 +398,8 @@ def test_update_waits_for_real_git_holding_index_lock(monkeypatch: pytest.Monkey
             _wait_process_ready(process, ready)
 
             assert (local / ".git" / "index.lock").exists()
-            timer = threading.Timer(0.5, release.touch)
-            timer.start()
-            assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 0
-            timer.join()
+            with _release_on_wait(release.touch):
+                assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=30) == 0
         finally:
             release.touch()
             process.communicate(timeout=15)
@@ -416,20 +428,17 @@ def test_update_deducts_lock_wait_from_timeout(monkeypatch: pytest.MonkeyPatch, 
 
     monkeypatch.setattr(update_dotfiles_git, "_update_owned_git", owned)
 
-    def release() -> None:
-        time.sleep(0.6)
-        (lock.parent / stale_lock.RECORD_NAME).unlink()
-        lock.unlink()
+    now = 100.0
 
-    thread = threading.Thread(target=release)
-    thread.start()
-    try:
+    def release() -> None:
+        nonlocal now
+        now += 0.75
+        _release_live_lock(lock)
+
+    monkeypatch.setattr(update_dotfiles_git, "time", types.SimpleNamespace(monotonic=lambda: now))
+    with _release_on_wait(release):
         assert _REAL_UPDATE_GIT_WITH_RECOVERY(1, 4, timeout=5) == 0
-    finally:
-        thread.join()
-    assert received
-    assert received[0] is not None
-    assert 1.0 <= received[0] <= 4.5
+    assert received == [4.25]
 
 
 def _fake_plugin_pulls(
