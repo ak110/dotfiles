@@ -182,6 +182,32 @@ def test_reuse_rejects_record_whose_worktree_is_missing(
     assert pathlib.Path(record["record_path"]).is_file()
 
 
+def test_new_lane_requires_explicit_commands_tracked_at_base(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = git_repository.init_repository(tmp_path / "repo", initial_branch="main", commit_message="基準")
+    procedure = repo / "scripts/lane-commands.json"
+    procedure.parent.mkdir()
+    procedure.write_text('{"prepare": ["unexpected"]}', encoding="utf-8")
+    git_repository.commit_all(repo, "固有手順")
+    procedure.unlink()
+    selected = tmp_path / "selection.yaml"
+    _selection(selected)
+    args = (capsys, monkeypatch, "lane-test-session", repo, selected)
+    code, _, stderr = _create_in(*args)
+    assert code == 2 and "scripts/lane-commands.json" in stderr and "--commands-file" in stderr
+    code, listed, stderr = _invoke(capsys, "delete", "--list", "--repo", str(repo))
+    assert code == 0 and not listed["records"] and not listed["orphan_candidates"], stderr
+    assert not _fixed(repo, "lane-01").exists()
+
+    alternate = tmp_path / "alternate.json"
+    alternate.write_text(json.dumps({"prepare": [sys.executable, "-c", "pass"]}), encoding="utf-8")
+    code, created, stderr = _create_in(*args, "--commands-file", str(alternate))
+    assert code == 0 and created["ready"] and not created["reused"], stderr
+    code, resumed, stderr = _create_in(*args)
+    assert code == 0 and resumed["reused"] and resumed["commands"] == created["commands"], stderr
+
+
 @pytest.mark.parametrize("phase", ["create", "prepare"])
 @pytest.mark.cpu_limit(
     3.5, reason="実Gitの隔離した資源・履歴・保存状態の遷移を検収する最小の状態列。所有thread合計CPUのLinux観測最大1.905秒。"

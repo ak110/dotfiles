@@ -341,6 +341,12 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
                     raise ValueError("。".join([str(error).rstrip("。"), *filter(None, notes)])) from error
                 raise
         initial_head = _lane_records.git(repo, "rev-parse", "--verify", f"refs/heads/{args.base_branch}")
+        procedure = "scripts/lane-commands.json"
+        if args.commands_file is None and _lane_records.git(repo, "ls-tree", "--name-only", initial_head, "--", procedure):
+            raise ValueError(
+                f"統合先の基点に{procedure}がある。対象の開発手順を確認し、"
+                "同じ割当に--commands-file <絶対パス>を付けて再実行する"
+            )
         branch = args.branch or _lane_records.resource_name(args.lane, config_repositories.branch_slug(args.base_branch))
         _lane_records.git(repo, "check-ref-format", "--branch", branch)
         if branch in _lane_records.branches(repo):
