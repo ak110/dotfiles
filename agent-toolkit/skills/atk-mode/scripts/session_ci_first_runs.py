@@ -76,17 +76,6 @@ def _created(run: dict[str, Any]) -> datetime.datetime | None:
         return None
 
 
-def _commit_time(run: dict[str, Any]) -> datetime.datetime | None:
-    """commitの日時。欠けているか時差のない値・解釈できない値はNone。  pyfltr: allow-comment"""
-    commit = run.get("head_commit")
-    value = commit.get("timestamp") if isinstance(commit, dict) else None
-    try:
-        moment = datetime.datetime.fromisoformat(value) if isinstance(value, str) else None
-    except ValueError:
-        return None
-    return moment if moment is not None and moment.tzinfo is not None else None
-
-
 def _group_key(run: dict[str, Any]) -> tuple[Any, ...] | None:
     head_repo = run.get("head_repository")
     key = (
@@ -130,7 +119,6 @@ def first_runs(
 
     commit・workflow・ブランチ・起動元リポジトリが同じrunのうち実行番号が最小のrunを初回とする。
     先行runは期間の開始の`LOOKBACK`前から探す。
-    commitがそれより古いrunと、commitの日時を読めないrunは、探す範囲の外に先行runがありうるため初回を確定しない。
     照会の失敗・上限到達・値の欠落で初回か成否を確定できないrunは、
     `rerun_comparison_missing`に理由を示す。  pyfltr: allow-comment
     """
@@ -151,12 +139,6 @@ def first_runs(
         if created is None or not since <= created <= until:
             continue
         outcome, missing = _first_attempt_outcome(repo, first, github)
-        committed = _commit_time(first)
-        if missing is None:
-            if committed is None:
-                missing = "commitの日時が無いか解釈できず、先行runを探す範囲の外に先行runがあるかを確定できない"
-            elif committed < since - LOOKBACK:
-                missing = "commitが先行runを探す範囲より古く、範囲の外の先行runの有無を確定できない"
         if missing is None and issues:
             missing = "実行一覧を全件取得できず先行runの有無を確定できない"
         results.append(_unit(repo, first, created, outcome if missing is None else "unknown", missing))

@@ -12,16 +12,11 @@
   一覧から外す書き込みに失敗した場合は通知しない。
   投入元がprocess-loopのスーパーバイザーの会話IDの時はhookが働かない。
   そのためスーパーバイザーが点検ごとに手元のprivate-notesのUWIを同じ判定（`_atk/wi/uwi_answers.py`）で読み、回答済みを起こしの項目（スーパーバイザーの`state.json`の`pending`の`uwi-<ファイル名>`）として保存してから一覧から外す。
-  項目にしたUWIは同じ保存で`state.json`の`uwi_answers_queued`へ残し、一覧から外れるまで項目にし直さない（外す書き込みが配送の後まで失敗し続けても二度届けない）。
   項目の保存はオーケストレーターの受理ではない。
-  手元に回答があれば次の点検で項目になり、別のホストにだけある回答は受付の取得（60秒ごとのpull）で手元に見えてから項目になる。
-  項目は実行中のturnへの追送に載せず、配送IDを持つturnの区切りの送信でだけ届ける（`docs/development/design-process-loop-llm-orchestrator.md`「起こし方の形」）。
+  手元に回答があれば次の点検で項目になる。
 - `uwi_answers_delivered`: 回答済みとして一覧から外したUWIのファイル名の一覧。
   hookとスーパーバイザーが一覧から外す時に追記し、回答の通知の振り分け（`_hooks/process_wi_notifications.py`）が重複を避けるために読む。
-  スーパーバイザーは項目を保存した後に一覧から外す書き込みで追記するが、その書き込みに失敗しても項目は配送するため、キーが無くても届いていることがあり、キーがあっても受け取った証拠にはならない。
   配送の成否はキーの有無で判断しない。
-  項目と試行の対応（`state.json`の`wake_attempts`の項目IDと配送ID）が残る間は、`docs/development/design-process-loop-llm-orchestrator.md`「起こし方の形」の同じ宛先・配送IDの受理で確かめる。
-  対応は配送の確定で消え、配送管理表だけではそのUWIの受理を示さないため、確定後は宛先の会話に`[uwi-<ファイル名>]`の行が届いたかを観測し、どちらの証拠も無ければ確認不能として未配送と断定しない。
 - 両キーの寿命は状態ファイルに従う。
   状態ファイルを消すのは期限切れの回収と、終了理由が`clear`のSessionEndだけで、通常の終了と再開（`--continue`・`--resume`）では残る（`docs/development/internals-session-state-common.md`「状態ファイルの設計」）。
 - `uwi_answered_by_repo`・`uwi_fingerprint_by_repo`と、改名前の`tbd_answered_by_repo`・`tbd_fingerprint_by_repo`: 全WIを走査して回答を検出していた実装が記録したキー。

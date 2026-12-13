@@ -23,7 +23,6 @@ from agent_toolkit._atk.wait_ci_records import (
     _MAX_CONSECUTIVE_SNAPSHOT_FAILURES,
     _NEXT_ACTION_CI_EXCLUDED,
     _NEXT_ACTION_FOLLOW_DIVERGED,
-    _NEXT_ACTION_FOLLOW_REPLACED,
     _NEXT_ACTION_NO_CI_CONFIG,
     _NEXT_ACTION_NO_RUNS,
     _NEXT_ACTION_SUCCESS,
@@ -187,7 +186,6 @@ def _wait_for_completion(
     follow_cancelled: bool,
     reported: set[str],
     save: Callable[[set[str]], None] | None,
-    confirm_fn: Callable[[], int | None] | None = None,
 ) -> tuple[int, list[RunRecord], float]:
     while True:
         try:
@@ -234,8 +232,6 @@ def _wait_for_completion(
             failures = _failures(runs, jobs, forge)
             saved_logs = _emit_failures(failures, forge)
             if _all_success(runs):
-                if confirm_fn is not None and (code := confirm_fn()) is not None:
-                    return code, runs, elapsed
                 return _finish(EXIT_SUCCESS, _NEXT_ACTION_SUCCESS), runs, elapsed
 
             if follow_mode or not _all_cancelled(runs) or not follow_cancelled:
@@ -467,9 +463,6 @@ def _follow_cancelled(
       （単一run・単一SHAのみで即断せず取りこぼしを防ぐ）
     - 登録猶予終了後は収集済みrun ID集合（`expected_ids`）に属するrunのみを判定対象とし、
       主フェーズの`expected_ids`方式と同じ考え方で扱う
-    - 成功を返す直前にpush先の先端を1回だけ照会し直し、猶予の後にforce pushやブランチの削除で
-      先端が判定した後続commitをすべては含まなくなっていれば（元のSHAへ戻した・別の子孫へ替えた場合を含む）、
-      成功を返さず`EXIT_GH_ERROR`を返す
     - 混在ケース（一部success/一部cancelled）は本処理の前提（全run cancelled）を満たさないため対象外  pyfltr: allow-comment
     """
     start = now_fn()
@@ -524,26 +517,11 @@ def _follow_cancelled(
             break
         sleep_fn(poll_interval)
 
-    def confirm_destination() -> int | None:
-        try:
-            target = follow_target_fn(original_sha)
-        except RunListError as exc:
-            _print(now_fn() - start, f"成功を返す前にpush先のブランチの先端を確かめられない: {exc}")
-            return _finish(EXIT_GH_ERROR, _forge_error_next_action(repository))
-        if target.relation == "diverged":
-            _print(now_fn() - start, f"後続runの完了までにpush先のブランチの先端が{original_sha}を祖先に持たなくなった")
-            return _finish(EXIT_GH_ERROR, _NEXT_ACTION_FOLLOW_DIVERGED)
-        if target.relation != "descendant" or not follow_shas <= set(target.follow_shas):
-            _print(now_fn() - start, "後続runの完了までにpush先のブランチの先端が、判定した後続commitを含まなくなった")
-            return _finish(EXIT_GH_ERROR, _NEXT_ACTION_FOLLOW_REPLACED)
-        return None
-
     result, _, _ = _wait_for_completion(
         start=start,
         timeout=remaining_timeout,
         poll_interval=poll_interval,
         expected_ids=expected_ids,
-        confirm_fn=confirm_destination,
         fetch_fn=lambda: _fetch_follow_snapshot(
             follow_shas,
             run_list_fn,

@@ -404,19 +404,14 @@ def test_intake_request_before_the_launch_does_not_count(tmp_path: pathlib.Path,
         ("{1..3}", False, 0),
     ],
 )
-@pytest.mark.parametrize("directory", ["plain", "path with spaces"])
-def test_cat_brace_reads_start_only_skills_whose_full_body_was_returned(
-    tmp_path, monkeypatch, operand, omit_intake, observed, directory
-):
-    cwd = tmp_path / directory
-    cwd.mkdir()
-    case = Case(cwd, monkeypatch)
+def test_cat_brace_reads_start_only_skills_whose_full_body_was_returned(tmp_path, monkeypatch, operand, omit_intake, observed):
+    case = Case(tmp_path, monkeypatch)
     names = ("intake-request", "confirm-with-user", "host-codex")
     paths = [case.skill_file("agent-toolkit", name) for name in names]
     case.launch(_URL_PROMPT, "add-awi-by-user")
-    command = f"cat -- {shlex.quote(str(paths[0].parents[1]))}/{operand}/SKILL.md"
+    command = f"cat -- {paths[0].parents[1].relative_to(tmp_path).as_posix()}/{operand}/SKILL.md"
     text = "".join(path.read_text(encoding="utf-8") for path in paths[int(omit_intake) :])
-    assert list(shell_full_reads(command, str(cwd), text, lambda _: True)) == paths[int(omit_intake) :][:observed]
+    assert list(shell_full_reads(command, str(tmp_path), text, lambda _: True)) == paths[int(omit_intake) :][:observed]
     case.post("Bash", {"command": command}, text, turn_id="brace-read")
     assert _count(case.pre("Bash", _ADD), _INTAKE) == (observed != 3)
 

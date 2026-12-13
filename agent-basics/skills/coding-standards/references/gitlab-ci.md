@@ -1,6 +1,6 @@
 # GitLab CI
 
-本書に従ってGitLab CIを書く・直す・レビューする担当は、対象のGitLabで有効な設定だけを使い、意図した条件でパイプラインが動き、検証の結果を信頼できる構成を保つ。
+本書は`.gitlab-ci.yml`を書く・直す・検証する時と、私設GitLabへの`glab`の照会がTLS検証エラーになった時に、GitLab CIに固有の誤りを避けて正しく保守しやすい成果物にするための基準と、その仕様と例を持つ。
 
 - 新しいキーワード、改訂の多いキーワード、構文が不確かな項目は、対象のバージョンの公式資料で確かめてから使う。
   GitLab Self-Managedでは`glab api version --hostname <対象ホスト>`の応答の`version`を確認し、[公式の版別資料](https://docs.gitlab.com/archives/)から該当するメジャー・マイナー版を開く。

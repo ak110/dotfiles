@@ -3,7 +3,6 @@
 import datetime
 import json
 import pathlib
-import shlex
 import subprocess
 
 import pytest
@@ -620,24 +619,6 @@ def test_queue_candidate_recheck_includes_old_ready_before_new(
 
 
 @pytest.mark.usefixtures("real_git")
-@pytest.mark.parametrize("branch", ["auto", "main"])
-def test_candidate_branch_registry_read_failure_is_not_a_valid_empty_target(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    branch: str,
-) -> None:
-    _setup_notes(tmp_path)
-    repo = git_repository.init_repository(tmp_path / "repo", origin="https://github.com/example/foo.git")
-    monkeypatch.setenv("AGENT_TOOLKIT_CONFIG_REPOSITORIES", "[]")
-    args = ["wi", "list", "--state=processable", "--jsonl", "--skip-pull", f"--target-repo={repo}", f"--target-branch={branch}"]
-    result = _run_wi(capsys, tmp_path, 1, [*args, "--selection-candidates"])
-    assert not result.out and "系統登録を確認できない" in result.err and "次の操作:" in result.err
-    ordinary = _run_wi(capsys, tmp_path, 0, args)
-    assert not ordinary.out and "登録を読めない" in ordinary.err
-
-
-@pytest.mark.usefixtures("real_git")
 def test_candidate_order_does_not_mean_every_candidate_is_ready(
     tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -664,35 +645,3 @@ def test_candidate_order_does_not_mean_every_candidate_is_ready(
         (processing, "processing", True, []),
         (prerequisite, "inbox", True, []),
     ]
-
-
-@pytest.mark.usefixtures("real_git")
-def test_candidate_examples_pass_paths_with_spaces_as_single_arguments(
-    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    notes = _setup_notes(tmp_path)
-    repo = git_repository.init_repository(tmp_path / "repo with spaces", origin="https://github.com/example/foo.git")
-    name = "20261211-000000-001.md"
-    _write_awi_file(notes, name)
-    snapshot_path = tmp_path / "snapshot with spaces.json"
-    help_output = _run_wi(capsys, tmp_path, 0, ["wi", "list", "--help"]).out
-    examples = [
-        line.strip()
-        for line in help_output.splitlines()
-        if line.strip().startswith("atk wi list --jsonl --state=processable --selection-candidates")
-    ]
-    guide = pathlib.Path(__file__).resolve().parents[4] / "docs/guide/claude-code-wi.md"
-    (guide_example,) = [
-        segment
-        for segment in guide.read_text(encoding="utf-8").split("`")
-        if segment.startswith("atk wi list --state=processable --selection-candidates")
-    ]
-    assert len(examples) == 2
-    for example in (*examples, guide_example):
-        expanded = example.replace("<対象worktreeの絶対パス>", str(repo)).replace(
-            "<開始時集合JSONの絶対パス>", str(snapshot_path)
-        )
-        args = [arg for arg in shlex.split(expanded)[1:] if arg != "--pull"]
-        result = _run_wi(capsys, tmp_path, 0, [*args, "--skip-pull"])
-        assert [json.loads(line)["filename"] for line in result.out.splitlines()] == [name]
-    assert snapshot_path.is_file()

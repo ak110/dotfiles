@@ -110,7 +110,8 @@ def _response_result(tool: str, response: CallToolResult | InputRequiredResult) 
 
 
 class _InitializationLogTracker:
-    def __init__(self) -> None:
+    def __init__(self, connection_id: str | None = None) -> None:
+        self._connection_id = connection_id
         self._pending_request_ids: set[str | int] = set()
         self._send_error: BaseException | None = None
 
@@ -126,7 +127,9 @@ class _InitializationLogTracker:
             identifier = params.get("requestId") if isinstance(params, dict) else None
             if type(identifier) in (str, int) and identifier in self._pending_request_ids:
                 self._pending_request_ids.remove(identifier)
-                _LOG.info("MCP initializeの取り消しを受信しました: request_id=%s", identifier)
+                _LOG.info(
+                    "MCP initializeの取り消しを受信しました: request_id=%s connection_id=%s", identifier, self._connection_id
+                )
             return
         if getattr(root, "method", None) != "initialize":
             return
@@ -134,7 +137,7 @@ class _InitializationLogTracker:
         if not isinstance(request_id, (str, int)):
             return
         self._pending_request_ids.add(request_id)
-        _LOG.info("MCP initializeを受信しました: request_id=%s", request_id)
+        _LOG.info("MCP initializeを受信しました: request_id=%s connection_id=%s", request_id, self._connection_id)
 
     def sent(self, message: SessionMessage) -> None:
         root = message.message
@@ -145,13 +148,14 @@ class _InitializationLogTracker:
         error = getattr(root, "error", None)
         if error is not None:
             _LOG.error(
-                "MCP initialize応答が失敗しました: request_id=%s exception_type=%s exception=%s",
+                "MCP initialize応答が失敗しました: request_id=%s exception_type=%s exception=%s connection_id=%s",
                 request_id,
                 type(error).__name__,
                 getattr(error, "message", error),
+                self._connection_id,
             )
             return
-        _LOG.info("MCP initialize応答が完了しました: request_id=%s", request_id)
+        _LOG.info("MCP initialize応答が完了しました: request_id=%s connection_id=%s", request_id, self._connection_id)
 
     def send_failed(self, message: SessionMessage, exc: BaseException) -> None:
         root = message.message
@@ -161,18 +165,21 @@ class _InitializationLogTracker:
         self._pending_request_ids.remove(request_id)
         self._send_error = exc
         _LOG.error(
-            "MCP initialize応答の送信に失敗しました: request_id=%s exception_type=%s exception=%s",
+            "MCP initialize応答の送信に失敗しました: request_id=%s exception_type=%s exception=%s connection_id=%s",
             request_id,
             type(exc).__name__,
             exc,
+            self._connection_id,
         )
 
     def transport_closed(self) -> None:
         for request_id in sorted(self._pending_request_ids, key=str):
             _LOG.error(
                 "MCP initializeが未完了のままtransportが終了しました: "
-                "request_id=%s exception_type=RuntimeError exception=transport closed before initialize response",
+                "request_id=%s exception_type=RuntimeError exception=transport closed before initialize response "
+                "connection_id=%s",
                 request_id,
+                self._connection_id,
             )
         self._pending_request_ids.clear()
 

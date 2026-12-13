@@ -653,6 +653,8 @@ def limit_policy(engine: str) -> usage_allocation.LimitPolicy:
 
 def claude_reserve_threshold() -> float | None:
     """Claudeの週枠を取り置くなら新規起動を止める見込み使用率（%）を、取り置かないなら`None`を返す。  pyfltr: allow-comment"""
+    if temporary_settings().get("claude_weekly_reserve") == "off":
+        return None
     reserve = limit_policy("claude").reserve_percent
     return None if reserve is None else 100.0 - reserve
 

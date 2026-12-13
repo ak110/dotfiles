@@ -262,6 +262,7 @@ class Forwarder:
         with self.condition:
             unresolved = tuple(self.pending.items())
             self.pending.clear()
+            self.condition.notify_all()
             self.sent_at.clear()
             self._clear_delivery_deadlines()
             self.abandoned.clear()
@@ -291,6 +292,15 @@ class Forwarder:
                 ):
                     self.startup_messages.clear()
                 self.condition.wait_for(lambda: self.closed or (not self.startup_messages and not self._flushing))
+                # pyfltr: allow-comment 入力の終端でも応答先は開いている。ローカルで返答済みなら管理側の応答だけを受け取る。
+                if (
+                    self.failure is None
+                    and (self.pending or self._pending_initialization)
+                    and not self.condition.wait_for(
+                        lambda: self.closed or not (self.pending or self._pending_initialization), timeout=_STALL_SECONDS
+                    )
+                ):
+                    self.failure = TimeoutError("入力終了後に管理サービスからの応答が届きませんでした")
                 self.input_closed = True
                 peer = self.peer
                 self.peer = None
@@ -537,6 +547,7 @@ class Forwarder:
                     self.sent_at.pop(message["id"], None)
                     self.progress += 1
                     initialize = self._pending_initialization.pop(message["id"], None)
+                    self.condition.notify_all()
                     if message["id"] in self.abandoned:
                         self.abandoned.discard(message["id"])
                         continue
@@ -557,6 +568,7 @@ class Forwarder:
             self.peer = None
             self._peer_health = service_forward_delivery.PeerHealth()
             self._pending_initialization.clear()
+            self.condition.notify_all()
 
     def close(self) -> None:
         with self.condition:

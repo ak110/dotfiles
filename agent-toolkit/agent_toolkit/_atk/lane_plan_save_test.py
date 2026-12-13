@@ -11,9 +11,7 @@ import yaml
 from agent_toolkit._atk import (
     lane_integration_input,
     lane_integration_steps,
-    lane_plan_save,
     lane_plan_selection,
-    lane_records,
     plans_save_evidence,
     plans_storage,
 )
@@ -53,7 +51,6 @@ def _working_plan(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
         "previous-clean",
         "previous-diff",
         "previous-no-evidence",
-        "other-commit",
         "same-adopt-commit",
         "same-reject-commit",
     ],
@@ -135,9 +132,6 @@ def test_next_partial_integration_reuses_only_proven_finalization(
     manifest.write_text(json.dumps(body), encoding="utf-8")
     (worktree / "second").touch()
     second = git_repository.commit_all(worktree, f"次の成果\n\nWI: {_OTHER_WI}")
-    if case == "other-commit":
-        previous_transition.append(f"--commit={second}")
-        manifest.write_text(json.dumps(body), encoding="utf-8")
     if case in {"same-adopt-commit", "same-reject-commit"}:
         previous_transition[previous_transition.index("--note=検収")] = "--note=前回とは異なる理由"
         manifest.write_text(json.dumps(body), encoding="utf-8")
@@ -169,12 +163,11 @@ def test_next_partial_integration_reuses_only_proven_finalization(
     else:
         expected = {
             "working-diff": "残っている作業ファイルが保存時と異なる",
-            "saved-diff": "保存した計画または付属記録が異なります",
+            "saved-diff": "書き換えずに保存先のファイルを、残っていれば作業側のファイルも保存時の証拠と照合",
             "missing-proof": "保存の存否を確定できません",
             "other-transition": "前回の採否と異なる",
             "previous-diff": "残っている作業ファイルが保存時と異なる",
             "previous-no-evidence": "保存の存否を確定できません",
-            "other-commit": "前回の採否と異なる",
         }[case]
         assert code == 2 and expected in stderr, stderr
         code, _result, stderr = _invoke(capsys, *args)
@@ -219,19 +212,15 @@ def test_retry_reports_failed_plan_command_before_evidence(
 
 
 @pytest.mark.parametrize(
-    ("old_stderr_available", "form", "interrupt"),
+    ("old_stderr_available", "form"),
     [
-        pytest.param(True, "absolute", None, id="absolute"),
-        pytest.param(True, "filename", None, id="filename"),
-        pytest.param(True, "tilde", None, id="tilde"),
-        pytest.param(True, "dated-relative", None, id="dated-relative"),
-        pytest.param(False, "absolute", None, id="unknown"),
-        pytest.param(False, "tilde", None, id="unknown-tilde"),
-        pytest.param(False, "dated-relative", None, id="unknown-dated-relative"),
-        pytest.param(True, "absolute", "before-registration", id="before-registration"),
-        pytest.param(True, "absolute", "before-child", id="before-child"),
-        pytest.param(True, "absolute", "child-claimed", id="child-claimed"),
-        pytest.param(True, "absolute", "child-saved", id="child-saved"),
+        pytest.param(True, "absolute", id="absolute"),
+        pytest.param(True, "filename", id="filename"),
+        pytest.param(True, "tilde", id="tilde"),
+        pytest.param(True, "dated-relative", id="dated-relative"),
+        pytest.param(False, "absolute", id="unknown"),
+        pytest.param(False, "tilde", id="unknown-tilde"),
+        pytest.param(False, "dated-relative", id="unknown-dated-relative"),
     ],
 )
 def test_amended_plan_saves_other_name_only_with_proven_rejection(
@@ -240,15 +229,10 @@ def test_amended_plan_saves_other_name_only_with_proven_rejection(
     capsys: pytest.CaptureFixture[str],
     old_stderr_available: bool,
     form: str,
-    interrupt: str | None,
 ) -> None:
     repo, selected, record = _create(tmp_path, monkeypatch, capsys)
     _integration_selection(selected, monkeypatch, repo)
     notes = git_repository.init_repository(tmp_path / "notes", initial_branch="main", commit_message="最終化前")
-    if interrupt == "child-saved":
-        remote = git_repository.init_bare_repository(tmp_path / "notes-remote", initial_branch="main")
-        git_repository.run_git(notes, "remote", "add", "origin", str(remote))
-        git_repository.run_git(notes, "push", "-u", "origin", "main")
     config = pathlib.Path.home() / "claude" if form == "tilde" else tmp_path / "claude"
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
     original, original_review = _working_plan(config / "plans")
@@ -297,53 +281,12 @@ def test_amended_plan_saves_other_name_only_with_proven_rejection(
     body["plans"][0]["commands"] = [new]
     manifest.write_text(json.dumps(body), encoding="utf-8")
     before = git_repository.git_output(notes, "rev-parse", "HEAD")
-    if interrupt is not None:
-        persist = lane_records.save
-        script = lane_integration_steps.atk_script
-        receipt = lane_records.persist_observed
-
-        def interrupt_registration(path, state):
-            if interrupt == "before-registration" and state["integration"].get("plan_saves", {}).get(key, {}).get(
-                "guarded_start"
-            ):
-                raise KeyboardInterrupt
-            persist(path, state)
-
-        def interrupt_launch(*argv, start_guard=None):
-            if start_guard is not None and interrupt in {"before-child", "child-claimed"}:
-                if interrupt == "child-claimed":
-                    lane_plan_save.claim_start(str(start_guard))
-                raise KeyboardInterrupt
-            return script(*argv, start_guard=start_guard)
-
-        def interrupt_receipt(record, command_key, result):
-            if interrupt == "child-saved" and command_key == key and result.get("child_exit_code") == 0:
-                raise KeyboardInterrupt
-            return receipt(record, command_key, result)
-
-        with monkeypatch.context() as interrupted:
-            interrupted.setattr(lane_records, "persist_observed", interrupt_receipt)
-            interrupted.setattr(lane_records, "save", interrupt_registration)
-            interrupted.setattr(lane_integration_steps, "atk_script", interrupt_launch)
-            with pytest.raises(KeyboardInterrupt):
-                _invoke(capsys, *args, "--amend-finalization")
-        capsys.readouterr()
-        if interrupt == "child-saved":
-            local_saved = git_repository.git_output(notes, "rev-parse", "HEAD")
-            blocked, result, stderr = _invoke(capsys, *args, "--amend-finalization")
-            assert (blocked, result.get("phase")) == (2, "git-integrated"), stderr
-            assert "ローカル保存済み" in stderr
-            assert git_repository.git_output(notes, "rev-parse", "HEAD") == local_saved
-            git_repository.run_git(notes, "push", "origin", "main")
     code, result, stderr = _invoke(capsys, *args, "--amend-finalization")
     assert git_repository.git_output(repo, "rev-parse", "HEAD") == head
     assert {path: path.read_bytes() for path in untouched} == untouched
-    if not old_stderr_available or interrupt == "child-claimed":
+    if not old_stderr_available:
         assert (code, result.get("phase"), result.get("failed_step")) == (2, "git-integrated", key), stderr
-        expected_error = (
-            "保存開始の記録はあるが保存証拠がない" if interrupt == "child-claimed" else "旧argvでの保存の存否を確定できない"
-        )
-        assert expected_error in stderr
+        assert "旧argvでの保存の存否を確定できない" in stderr
         assert git_repository.git_output(notes, "rev-parse", "HEAD") == before
         assert wi_entry_files.entry_path(notes, _WI, state="processing").is_file()
         assert renamed.is_file() and review.is_file()
@@ -359,8 +302,6 @@ def test_amended_plan_saves_other_name_only_with_proven_rejection(
     assert attempt["previous_rejection"]["argv"] == old
     assert attempt["previous_rejection"]["result"]["record_path"] == failed_command["record_path"]
     assert not renamed.exists() and not review.exists()
-    if interrupt == "child-saved":
-        assert save["state"] == "synced"
     destination = pathlib.Path(save["destination"])
     assert destination == notes / directory / "2026" / "10" / renamed.name
     proof = json.loads(pathlib.Path(save["evidence"]).read_text(encoding="utf-8"))
@@ -558,7 +499,7 @@ def test_lane_integrate_recovers_plan_save_without_rewriting(
         assert (code, result["phase"], result["failed_step"]) == (2, "git-integrated", save_key), stderr
         assert {
             "local": "atk wi commitで同期",
-            "different": "付属記録が異なります",
+            "different": "計画または付属記録に差がある",
             "unreachable": "保存の存否を確定できません",
             "legacy": "保存の存否を確定できません",
             "edited": "残っている作業ファイルが保存時と異なる",

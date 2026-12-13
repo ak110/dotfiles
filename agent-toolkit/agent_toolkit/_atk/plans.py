@@ -59,12 +59,7 @@ def build_parser(parser) -> None:
         help=(f"新旧の保存先からの相対パス（yyyy/MM/{_plan_file.PLAN_NAME_FORMAT}）、または保存先配下の絶対パス"),
     )
     commit_parser = _atk_help.add_command(sub, "commit", **_atk_help.HELP["atk wi-processing-lists commit"])
-    add_commit_arguments(commit_parser)
-    _atk_help.add_command(sub, "list", **_atk_help.HELP["atk wi-processing-lists list"])
-
-
-def add_commit_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
+    commit_parser.add_argument(
         "plan_file",
         metavar="PLAN_FILE",
         help=(
@@ -74,11 +69,12 @@ def add_commit_arguments(parser: argparse.ArgumentParser) -> None:
             f"WI単独の表は作業先（既定は~/.claude/{_plan_file.CREATION_DIRECTORY}）直下の{WI_REVIEW_TABLE_NAME_FORMAT}の絶対パス。"
         ),
     )
-    parser.add_argument(
+    commit_parser.add_argument(
         "--skip-push",
         action="store_true",
         help="対象限定commitを作成し、pushは行わない",
     )
+    _atk_help.add_command(sub, "list", **_atk_help.HELP["atk wi-processing-lists list"])
 
 
 def _resolve_progress_source(

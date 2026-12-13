@@ -57,7 +57,6 @@ def _github_run(run_id: int, created_at: str, **fields: Any) -> dict[str, Any]:
         "head_sha": "b" * 40,
         "head_branch": "main",
         "head_repository": {"id": 31},
-        "head_commit": {"timestamp": created_at},
         "created_at": created_at,
         **fields,
     }
@@ -284,13 +283,7 @@ def test_first_pass_missing_is_not_success() -> None:
 def test_ci_period_leaves_failed_list_unsettled(
     dataset: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _github_runs(
-        monkeypatch,
-        [
-            _github_run(42, "2026-10-06T12:00:00+00:00", head_commit={"timestamp": "2026-09-01T12:00:00+00:00"}),
-        ],
-        {},
-    )
+    _github_runs(monkeypatch, [_github_run(42, "2026-10-06T12:00:00+00:00", workflow_id=None)], {})
     original = session_ci_first_runs._github
 
     def github(endpoint: str, *, paginate: bool = False) -> Any:

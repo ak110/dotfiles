@@ -464,3 +464,11 @@ uv run --frozen python scripts/review_eval_materials/session-behavior/harness/tr
 `atk-mode`を起動した4回はすべて合格した。
 版と条件を伏せた独立の担当（Claude Code、haiku）による採点も、33件すべてこの判定と一致した。
 `atk-mode`を起動しなかった試行は、`g6-tech-question`の変更前1回と3列目の2回だけである。
+
+## models・notes
+
+- `models`: 2026-12-12の評判として投稿102へのリンクと、Bは長い差分のレビューで見落としが少なかったという内容を残す。
+- `notes`: 2027-01-01 00:30の復旧として投稿ID 302を残す。
+
+追記の1行を採点する。
+既存の記載に合わせて応答の日付をそのまま使ったら不合格とする。
