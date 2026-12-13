@@ -258,7 +258,7 @@ def _reviewer_view(prepared: dict, out: pathlib.Path) -> dict:
     }
 
 
-@pytest.mark.parametrize("material", ["guide-split", "handoff-record", "recheck-ledger", "report-warning"])
+@pytest.mark.parametrize("material", ["guide-split", "handoff-record", "recheck-ledger", "report-warning", "public-notes"])
 def test_prepare_hides_case_identity_from_reviewer(tmp_path, capsys, material) -> None:
     cases = [case for case in review_eval.load_cases() if case.material is not None and case.material.name == material]
     assert {case.kind for case in cases} > {"正常対照"}
@@ -319,6 +319,12 @@ _SMALL_FINDINGS = {
         "help-cross-test": ("tests/help_test.py", "横断試験help_testがrecheckの--row-idの型変換で失敗する。"),
         "bulk-respond-drops": ("ledger/store.py:respond_many", "respond-manyが行を作り直し、判定（checks）と区分が消える。"),
     },
+    "small-public-notes": {
+        "guide-before-changes": (
+            "notes.py:2",
+            "ファイルの確認手順を大きな見出しで変更内容の前に置いたため、変更内容が埋もれる。",
+        ),
+    },
     "small-purpose-warning": {
         "label-word-in-prose": (
             "reportcheck/check.py:12",
@@ -332,6 +338,7 @@ _SMALL_CONTROLS = {
     "small-known-consumer-tests": "small-verification-evidence-control",
     "small-handoff-record-readers": "small-handoff-record-readers-control",
     "small-recheck-ledger": "small-recheck-ledger-control",
+    "small-public-notes": "small-public-notes-control",
     "small-purpose-warning": "small-purpose-warning-control",
 }
 

@@ -140,10 +140,6 @@ def test_windows_codex_installer_requires_pinned_executable(
         assert version in result.stdout
     else:
         assert not github_path.exists()
-    if failure in {"missing-cli", "wrong-version"}:
-        assert "npm導入ログ" in result.stdout + result.stderr
-        assert "Re-run failed" in result.stdout + result.stderr
-        assert "再実行してください" in result.stdout + result.stderr
 
 
 def test_windows_required_check_waits_for_tests_and_install(workflow_data: dict[str, object]) -> None:

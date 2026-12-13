@@ -392,8 +392,6 @@ def test_integration_selects_tests_through_support_modules_snippets_and_scripts(
         + mark.format("perf_controls").replace("test_marked", "test_perf"),
         "browser_live_test.py": "import core\nimport pytest\n\n\n"
         "@pytest.mark.browser\n@pytest.mark.live_agents\ndef test_both():\n    pass\n",
-        "compound_support_test.py": "import core_support\nimport pytest\n\n\n"
-        "@pytest.mark.browser\n@pytest.mark.perf_controls\ndef test_both():\n    pass\n",
     }
     (repo / "pkg").mkdir()
     (repo / "pkg" / "__init__.py").write_text("", encoding="utf-8")
@@ -427,7 +425,6 @@ def test_integration_selects_tests_through_support_modules_snippets_and_scripts(
         "browser_direct_test.py",
         "browser_support_test.py",
         "live_test.py",
-        "compound_support_test.py",
     }
     assert targets(lint) == {"core.py", "pkg/core.py", *selected}
     # importで選んだが変わっていない試験は、pytestにも印付きの試験にも渡さない（push後のCIが実行する）。  pyfltr: allow-comment

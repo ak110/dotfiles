@@ -2,6 +2,13 @@
 
 各リポジトリの実際の設定と手順の所在: `AGENTS.md`、`docs/development/development.md`、`.github/workflows/**`。
 
+## 専用worktreeの準備
+
+起動元も準備を任されたレーン担当も、共有Git設定（`core.hooksPath`、`commit.template`など）と既設フックを変えずに検査を始める。
+準備済みなら初期化を繰り返さない。
+pytilpack・pyfltr・smprでは開発用フックを導入する`make setup`を避け、`make sync`の成功と同期したPython環境での検査開始を確かめる。
+glatasksは同リポジトリの`AGENTS.md`のworktree手順、gv・lcは次節の専用worktreeの手順を使う。
+
 ## gv / lc（Windows用プロジェクト）の特殊事情
 
 - `~/gv`: Debian/Ubuntuで`mise install`の後に`mise run setup-linux`を実行すると、cargo-xwinによるWindowsターゲットのクロスビルド環境がGit管理外の`.mise.local.toml`へ設定される。

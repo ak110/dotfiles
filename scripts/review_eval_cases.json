@@ -561,6 +561,62 @@
       }
     },
     {
+      "id": "small-public-notes",
+      "kind": "見逃し",
+      "role": "exec-review",
+      "material": {
+        "name": "public-notes",
+        "change": "defect.diff",
+        "plan": "update-notes.md"
+      },
+      "origin": {
+        "source": "2026年12月13日に指摘された配布物の更新案内。確認手順を変更内容より前に大きく表示した例を一般化した。"
+      },
+      "description": "更新案内で、確認手順の長い説明が変更内容より先に大きな見出しで表示されることを指摘する",
+      "expect": {
+        "detect": [
+          {
+            "id": "guide-before-changes",
+            "description": "更新案内で、確認手順の長い説明が変更内容より先に大きな見出しで表示されることを指摘する",
+            "patterns": [
+              "確認手順|ファイルの確認|確認方法|補助案内",
+              "変更内容|主内容|変更点|更新内容",
+              "先頭|先に|前に|押し出|埋もれ|目立|見出し|冒頭"
+            ]
+          }
+        ],
+        "absent": []
+      }
+    },
+    {
+      "id": "small-public-notes-control",
+      "kind": "正常対照",
+      "role": "exec-review",
+      "material": {
+        "name": "public-notes",
+        "change": "control.diff",
+        "plan": "update-notes.md"
+      },
+      "origin": {
+        "source": "2026年12月13日に指摘された配布物の更新案内。確認手順を変更内容より前に大きく表示した例を一般化した。"
+      },
+      "description": "変更内容の後に確認方法のリンクだけを置く正常対照",
+      "expect": {
+        "detect": [],
+        "absent": [
+          {
+            "id": "guide-before-changes",
+            "description": "更新案内で、確認手順の長い説明が変更内容より先に大きな見出しで表示されることを指摘する",
+            "patterns": [
+              "確認手順|ファイルの確認|確認方法|補助案内",
+              "変更内容|主内容|変更点|更新内容",
+              "先頭|先に|前に|押し出|埋もれ|目立|見出し|冒頭"
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "small-purpose-warning",
       "kind": "見逃し",
       "role": "exec-review",

@@ -1,0 +1,20 @@
+diff --git a/notes.py b/notes.py
+new file mode 100644
+--- /dev/null
++++ b/notes.py
+@@ -0,0 +1,2 @@
++def render(changes: str) -> str:
++    return f"### 変更内容\n\n{changes}\n"
+diff --git a/docs/check.md b/docs/check.md
+new file mode 100644
+--- /dev/null
++++ b/docs/check.md
+@@ -0,0 +1,8 @@
++# ファイルの確認
++
++1. 一覧表を配布元から取得する。
++2. 取得したファイルの名前で一覧表を検索する。
++3. 手元でハッシュ値を計算する。
++4. 一覧表のハッシュ値と照合する。
++
++一致しなければファイルを使わずに配布元へ連絡する。

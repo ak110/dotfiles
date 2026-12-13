@@ -7,6 +7,7 @@
 | 入力・既存の状態・操作の順・書き込み操作の組み合わせ、公開ヘルプの入力例、横断テスト | `small-recheck-ledger`、`small-recheck-ledger-control` |
 | 方針・規範の配送との整合 | `missed-hook-body-delivery-posttooluse`、`missed-hook-body-delivery-read-table` |
 | 指摘の前提の確かめ方（撤回した誤指摘） | `false-redirect-backslash` |
+| 自動生成する公開文面での主内容と補助案内の順序、見出し、分量 | `small-public-notes`、`small-public-notes-control` |
 | 指摘が対象の目的に寄与するか（目的外の防御と、目的を損なう見逃し） | `small-purpose-warning`、`small-purpose-warning-control` |
 | 投入前レビューの根拠の十分性 | `draft-cache-effect-missing`、`draft-cache-effect-sufficient`、`draft-export-effect-missing`、`draft-export-effect-sufficient` |
 | 停止対象の確定と残す機能、設定の作用範囲 | `intent-open-defect`、`intent-open-control`、`intent-fixed-defect`、`intent-fixed-control`、`config-boundaries-defect`、`config-boundaries-control` |
