@@ -1,5 +1,5 @@
 ---
-verified-digest: 7d7baceceb1fbcac6519a8ae4d8f981bfc9329661dce0b9e0a6e004295b772bb
+verified-digest: ff5f51db94060625cb1f4539be196e8d48ca0d5f1661939336c968d2ffaf3315
 name: rotation-receipt-interleavings
 user-invocable: false
 description: >
@@ -50,6 +50,25 @@ uv run --frozen pytest -n 0 agent-toolkit/agent_toolkit/_agents_server/{agents_w
 同日、この変更へdevelopの`0228c0f7d9`を取り込んだ後にも上の3コマンドを実行し、到達状態7788で性質の違反はなく、実操作の試験36件も成功した。
 この2回は、2つの書込主体の待機と0件の診断の変更が回収のモデルに触れないことの回帰の確認であり、変更そのものはモデルの外である（「実装との対応」）。
 変更そのものは`_agents_server/wait_origins_test.py`と`_agents_server/process_loop_writer_test.py`が直接確かめる。
+
+## 検査が働く証拠
+
+毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で次の変異を1つずつ適用し、検査が失敗することを確かめる。
+検出できない変異があれば、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
+
+このモデルは実装の関数を差し替えない。
+変数`AGENT_TOOLKIT_ROTATION_RECEIPT_INTERLEAVINGS_MUTANT`で選んだ欠陥の名前を主検査`test_ownership_and_announcement_model`の`_explore`へ渡し、モデルをその欠陥の分岐で探索させる。
+期待する失敗は、`_contract`が判定する本書「性質と害」の性質の名前で示す。
+
+- `per-recipient-journal`: 記録を宛先ごとに持つ旧設計の版にする（`_journal`・`_seen`の分岐）。
+  期待する失敗は性質`once-unless-crashed`である。
+- `no-owner-check`: 所有を確かめ直さずに前任が出力する版にする（`_step`の分岐）。
+  期待する失敗は性質`lost`である。
+
+`_KNOWN_REGRESSIONS`の7つの欠陥は、通常の試験でも`test_model_rejects_known_regression`が負の対照として確かめる。
+対象のコードかモデルを変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py per-recipient-journal no-owner-check`で上の変異が今も検出されることを確かめる。
+欠陥の名前を改名・削除すると、未定義の名前として収集の時点で失敗するため、同スクリプトの`MUTANTS`と本節を合わせて直す。
+性質を足したときは、それを破る欠陥をモデルと`_KNOWN_REGRESSIONS`へ加え、同スクリプトにも登録する。
 
 ## 性質と害
 

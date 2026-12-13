@@ -85,7 +85,8 @@ def build_parser(parser: argparse.ArgumentParser) -> None:
     create_parser.add_argument(
         "--commands-file",
         type=pathlib.Path,
-        help="create・prepare・deleteのargvと、任意のprepare_outputs（準備が再生成するworktree相対パスの配列）を持つJSON。",
+        help="統合先の基点にscripts/lane-commands.jsonがある新規割当では必須。開発手順で指定されたJSONの絶対パス。"
+        "WI追加だけなら省略する。create・prepare・deleteのargvと、任意のprepare_outputs（準備が再生成するworktree相対パスの配列）を持つJSON。",
     )
     create_parser.add_argument(
         "--timeout",

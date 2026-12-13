@@ -21,6 +21,7 @@ import shutil
 import sys
 import time
 from collections.abc import Callable
+from typing import Any
 
 import pytest
 from pytilpack import modelcheck
@@ -28,12 +29,17 @@ from pytilpack import modelcheck
 from agent_toolkit._atk import git_sync_interleaving_test as frame
 from agent_toolkit._atk.git_sync_interleaving_test import scheduled_git  # noqa: F401  # pylint: disable=unused-import
 from agent_toolkit._atk.loop import message_box
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, interleaving_mutants
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
 _MESSAGE = "1800000000000000000-sender-1"
 """取り消しのシナリオで、先に受付へ置いておく伝言の名前。  pyfltr: allow-comment"""
 _SUPERVISORS = ("S1", "S2")
+_MUTANT = interleaving_mutants.selected("AGENT_TOOLKIT_MESSAGE_BOX_INTERLEAVINGS_MUTANT", ("last-mark-wins",))
+"""既知の誤りの版。内容は`.claude/skills/git-sync-interleavings/SKILL.md`「検査が働く証拠」にある。
+
+pyfltr: allow-comment
+"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -196,6 +202,32 @@ def _summary(scenario: _Scenario, verdicts: list[_Verdict], seconds: float) -> s
     return "\n".join(lines)
 
 
+def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """既知の誤り（`first_marks`の`git log`から`--reverse`を外し、最後に現れた印を有効とする版）を当てる。
+
+    pyfltr: allow-comment
+    """
+    if _MUTANT != "last-mark-wins":
+        return
+
+    def make(real: Any) -> Any:
+        interleaving_mutants.require(real, ("output",), _MUTANT)
+
+        class _NewestFirst:
+            def __getattr__(self, name: str) -> Any:
+                return getattr(real, name)
+
+            @staticmethod
+            def output(args: list[str], *rest: Any, **kwargs: Any) -> str:
+                if message_box.MARKS in args:
+                    args = [arg for arg in args if arg != "--reverse"]
+                return real.output(args, *rest, **kwargs)
+
+        return _NewestFirst()
+
+    interleaving_mutants.replace(monkeypatch, message_box, "git_command", _MUTANT, make)
+
+
 pytestmark = [
     pytest.mark.skipif(
         frame._MODE not in ("all", "first"),  # noqa: SLF001  # pylint: disable=protected-access
@@ -207,7 +239,10 @@ pytestmark = [
 
 @pytest.mark.usefixtures("scheduled_git")
 @pytest.mark.parametrize("scenario", _SCENARIOS, ids=lambda s: s.key)
-def test_every_interleaving_delivers_each_message_once(tmp_path: pathlib.Path, scenario: _Scenario) -> None:
+def test_every_interleaving_delivers_each_message_once(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: _Scenario
+) -> None:
+    _mutate(monkeypatch)
     verdicts, seconds = _explore(tmp_path, scenario)
     summary = _summary(scenario, verdicts, seconds)
     print(summary)

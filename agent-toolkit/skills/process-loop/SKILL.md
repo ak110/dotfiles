@@ -99,11 +99,12 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 
 - 運用全体の処理量の目標は個々のAWIの完成条件にせず、本書「処理量の目標と未達時の処置」で照合する。
   レーンで自然な出来事の観測を待たせず、採否に必要な観測と採用後の効果の確認を`agent-toolkit:process-wi/SKILL.md`「反映後の観測と効果記録」で分ける。
-- レーンは`atk lane create --repo <リポジトリの絶対パス> --base-branch <統合先branch> --lane lane-<先頭WIのID> --wi <WI>`で作り、担当を`agents start`で起動する。
+- 作成前に`agent-toolkit:process-wi/SKILL.md`「レーンの準備」で固有手順を確かめる。
+  `atk lane create --repo <リポジトリの絶対パス> --base-branch <統合先branch> --lane lane-<先頭WIのID> --wi <WI>`に必要な`--commands-file`を加え、準備の検収後に`agents start`で起動する。
   統合先worktreeを使うときは、`--repo`と`--base-branch`の代わりに`--integration-worktree <統合先worktreeの絶対パス>`を渡す。
   既存のレーンへは今の割当も`--wi`に並べて足し、次の統合では、足したWIを統合入力の`wis`へ`commands: []`で並べ、処置するまで`processed_wis`へ入れない（`atk lane integrate`が入力に求める形）。
   起動引数は`subagent_md_path: exec`、`cwd`はレーンの作業ツリー、`whole_contract_path`はオーケストレーターが書く作業契約（process-loopのオーケストレーターが管理するレーンであることと、対象のWI）とする。
-  `extra_params`に`担当種別: レーン担当`、`所有登録`、`統合先worktree`、`統合先branch`、`レーン識別子`、`環境構築: レーン担当が実行`を渡す。
+  `extra_params`に`担当種別: レーン担当`、`所有登録`、`統合先worktree`、`統合先branch`、`レーン識別子`、準備結果に応じた`環境構築`を渡す。
 - 担当は相の区切りを`atk lane report`のファイルで報告する（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
   オーケストレーターは報告とGitの事実を読み、計画を受け入れたら`instruction: 実装開始`、統合準備を受け入れたら`instruction: 統合許可`と承認HEADの`supplement`を`agents send-message`で送る。
   `統合許可`の前に`agent-toolkit:process-wi/SKILL.md`「統合の許可（オーケストレーター）」を読み、伝言の「集約の候補」の組は同節でまとめて渡す。

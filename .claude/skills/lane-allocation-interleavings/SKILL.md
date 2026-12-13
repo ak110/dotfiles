@@ -1,5 +1,5 @@
 ---
-verified-digest: 4d68aa43d9f09ae82be80e1536cbd8a7f5efdbe8d9370429c098390cb069b5ef
+verified-digest: 37fa961b1f918f77c6c4ac18bae2806de364d88bd139ce1aebe0eece9332174f
 name: lane-allocation-interleavings
 user-invocable: false
 description: >
@@ -125,7 +125,20 @@ WIの採否・差し戻し・着手（private-notesの更新）と回収を並�
 
 ## 検査が働く証拠
 
-作業ツリーのコードへ次の変異を一時的に適用して実行し、戻した後に全シナリオで違反なしへ戻ったことを確かめた（2026年12月7日）。
+毎日のAudit（`.github/workflows/audit.yaml`の`interleaving-mutants`）が、`scripts/run_interleaving_mutants.py`で次の変異を1つずつ適用し、検査が失敗することを確かめる。
+検出できない変異があれば、検査のファイル名と変異の名前をerrorの注釈とログに出してジョブを失敗させる。
+
+変異は、変数`AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT`へ変異の名前を指定して当てる。
+
+- `conversation-owner`: `lane_records.processing_wis`を、操作する会話がレーンを作った会話と違えば保持の理由を返す版（下の記録の既知の誤り）へ差し替える。
+  期待する失敗は、`handover`で本書「性質と害」の性質5が破れる（BもCも回収できない）ことである。
+  通常の範囲（変数なし）は全シナリオが`skip`のため、拡張の範囲（`AGENT_TOOLKIT_LANE_INTERLEAVINGS=all`）で`handover`だけを実行する（約2秒、2026年12月13日、Linux）。
+
+対象のコードか検査を変えたら、`uv run --frozen python scripts/run_interleaving_mutants.py <変異名>`で上の変異が今も検出されることを確かめる。
+差し替え先を改名・削除すると変異の適用が`MissingTarget`で失敗するため、変異の差し替え先と本節を合わせて直す。
+性質やシナリオを足したときは、それを破る変異を検査へ加え、同スクリプトの`MUTANTS`へ登録する。
+
+次の記録は、変異を一時的に適用して実行し、戻した後に全シナリオで違反なしへ戻ったことを確かめたものである（2026年12月7日から）。
 
 - 既知の誤り（持ち主を作った会話のIDで判定する、2026年12月7日の作り直しの前の版）: `AGENT_TOOLKIT_LANE_INTERLEAVINGS_MUTANT=conversation-owner`で、`handover`が性質5に反した（BもCも回収できない）。
   変異は`lane_records.processing_wis`を、操作する会話が作った会話と違えば保持の理由を返す形へ差し替える。
