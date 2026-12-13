@@ -28,6 +28,7 @@ export function focusScreenContent(name) {
 
 function showScreen(name, focusContent = false) {
   currentScreenUrl = location.href;
+  document.documentElement.dataset.screen = name;
   document.body.dataset.screen = name;
   const panel = document.getElementById(`screen-${name}`);
   document.title = `${panel.querySelector("h1").textContent} - atk serve`;
