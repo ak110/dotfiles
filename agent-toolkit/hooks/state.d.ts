@@ -4,7 +4,7 @@ export type RuntimeChangeNotification = "ready" | "submitting";
 export type RuntimeChangeResult =
   | { target: string; text?: string; context?: readonly string[]; ref?: number; error?: undefined }
   | { target: string; error: string; text?: undefined; context?: undefined; ref?: undefined };
-type RuntimeChangeBase = {
+export type RuntimeChangeBase = {
   id: string;
   targets: string[];
   applyBy: number;
