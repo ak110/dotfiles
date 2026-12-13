@@ -62,13 +62,20 @@ def test_process_loop_does_not_select_or_count_inbox_report(notes: pathlib.Path)
     assert not filters.answered_matches("uwi", report_text, ["yes"])
 
 
-def test_inbox_report_is_not_a_wait_target(notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_inbox_report_is_not_a_wait_target(
+    notes: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     assert [entry.filename for entry in uwi_scan.scan_active_uwis(notes, _REPO).entries] == [_QUESTION]
-    index = notes / "index"
-    index.touch()
-    monkeypatch.setattr(wait, "index_path", lambda _notes: index)
-    args = argparse.Namespace(uwi=[_REPORT], new_since=None, target_repo=None, timeout=0)
-    assert wait.cmd_wait(args, notes) == 3
+
+    def unexpected(_notes: pathlib.Path) -> pathlib.Path:
+        raise AssertionError("報告の指定で待機を始めた")
+
+    monkeypatch.setattr(wait, "index_path", unexpected)
+    args = argparse.Namespace(uwi=[_QUESTION, _REPORT], new_since=None, target_repo=None, timeout=600)
+    assert wait.cmd_wait(args, notes) == 2
+    error = capsys.readouterr().err
+    assert f"{_REPORT}は回答を求めない報告" in error
+    assert _QUESTION not in error
 
 
 def test_decision_signal_rejects_report(
