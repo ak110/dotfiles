@@ -22,7 +22,6 @@
 数えるのは `push` イベントで起動したrunだけで、`pull_request`・`schedule`・`workflow_dispatch`・`release` などのrunは数えない。
 commit・workflow・ブランチ・起動元リポジトリが同じrunのうち実行番号が最小のrunを初回とし、先行runは期間の開始の7日前から探す。
 `--previous-since` で前期と当期を比べるときは、両期の早い方（前期の開始）の7日前から1回だけ照会し、両期に同じ一覧を使う。
-commitの日時が探す範囲の開始より古いrunと、commitの日時がないか読めないrunは、範囲の外に先行runがありうるため初回と確定せず、`rerun_comparison_missing` に理由を示す。
 単位はpushしたcommitの単位（`push:<リポジトリ>:<ブランチかタグ>:<SHA>:<workflow名>`）とする。
 同じSHAでもリポジトリやブランチが異なるrunは同じ単位に数えない。
 初回の成否は最初の試行の結論で決める（一覧の値は最新の試行のため、再試行されたrunは試行1を照会する）。

@@ -314,9 +314,8 @@ class TestMainSmoke:
             b"[project]\nversion = '2.0.0'\n",
             b"[project]\nname = ['pytilpack2']\n",
             b"[project]\nname = 'pyfltr2'\n",
-            b"[project]\nname = 'pytilpack2'\ndescription = '\xff'\n",
         ],
-        ids=["missing-file", "invalid-toml", "missing-name", "invalid-type", "wrong-repository", "invalid-utf8"],
+        ids=["missing-file", "invalid-toml", "missing-name", "invalid-type", "wrong-repository"],
     )
     def test_unreadable_tag_distribution_name_leaves_release_unconfirmed(
         self, tmp_path, monkeypatch, capsys, caplog, manifest

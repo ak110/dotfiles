@@ -87,9 +87,7 @@
    `~/dotfiles/bin/atk info`の`plugin root`がそのホストの`~/dotfiles/agent-toolkit`を指す。
    `git -C ~/dotfiles rev-parse HEAD`が公開OIDと一致する。
    `git -C ~/dotfiles status --porcelain -- agent-toolkit`が空である。
-   HEADが公開OIDより進んでいる時（後の公開を取り込んだ、または後続のcommitのCIを待っている）は、そのHEADのOIDを手順2の公開OIDと同じく、追跡系統のCIと必要なリリースで検収する（runが見つからない・照会できないときは検収できないとする）。
-   検収でき、さらに`atk serve versions --published <HEADのOID> --published-branch <追跡系統>`が一致を返し、その版も観測する条件を含むと確かめたときだけ、HEADのOIDを残して観測に使う。
-   確かめられなければ、公開OIDの版が反映されるまで観測を延ばす。
+   HEADが公開OIDより進んでいるホストでは、公開OIDの版が反映されるまで観測を延ばし、上の条件を満たす別のホストで観測する。
    `update-dotfiles`の通常の導入で`atk serve`を導入しないホストには`serve_installed=false`を設定する。
    `atk serve versions`はこの設定のホストを対象外と表示する。
    設定がないホストを含め、手動で除外するには`--skip-serve`または`--skip-agents-server`を使う。

@@ -25,7 +25,6 @@ def _run(run_id: int, number: int, **fields: Any) -> dict[str, Any]:
         "head_branch": "develop",
         "head_repository": {"id": 31},
         "created_at": "2026-12-05T00:00:00Z",
-        "head_commit": {"timestamp": "2026-12-05T00:00:00Z"},
         **fields,
     }
 
@@ -76,31 +75,6 @@ def test_later_runs_of_the_same_commit_workflow_and_branch_are_not_first() -> No
 def test_earlier_run_before_the_period_makes_the_in_period_run_a_rerun() -> None:
     github = _GitHub([_run(1, 10, created_at="2026-11-30T00:00:00Z"), _run(2, 11, conclusion="failure")])
     assert _outcomes(github) == {}
-
-
-@pytest.mark.parametrize(
-    "head_commit",
-    [
-        pytest.param({"timestamp": "2026-11-01T00:00:00Z"}, id="older-than-lookback"),
-        pytest.param(None, id="no-head-commit"),
-        pytest.param({}, id="no-timestamp"),
-        pytest.param({"timestamp": "yesterday"}, id="malformed"),
-        pytest.param({"timestamp": "2026-12-04T00:00:00"}, id="no-offset"),
-    ],
-)
-def test_commit_time_unknown_or_older_than_the_lookback_is_not_settled_as_first(head_commit: Any) -> None:
-    github = _GitHub(
-        [
-            _run(1, 10, head_sha="c" * 40, head_commit=head_commit, conclusion="success"),
-            _run(2, 11, head_commit={"timestamp": "2026-12-04T00:00:00Z"}, conclusion="failure"),
-        ]
-    )
-    units, issues = first_runs_module.first_runs("owner/repo", _SINCE, _UNTIL, github)
-    assert not issues
-    by_id = {unit["run_url"].rsplit("/", 1)[1]: unit for unit in units}
-    assert {run_id: unit["first_outcome"] for run_id, unit in by_id.items()} == {"1": "unknown", "2": "failure"}
-    assert "rerun_comparison_missing" in by_id["1"]
-    assert "rerun_comparison_missing" not in by_id["2"]
 
 
 def test_retried_run_is_judged_by_its_first_attempt() -> None:
