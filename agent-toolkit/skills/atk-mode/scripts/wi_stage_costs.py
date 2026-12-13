@@ -559,7 +559,7 @@ def build_parser() -> argparse.ArgumentParser:
     period = sub.add_parser(
         "period",
         parents=[common],
-        help="期間に統合したレーンと統括の費用、採用単価を集計する。",
+        help="期間に統合したレーンとオーケストレーターの費用、採用単価を集計する。",
         description=(
             "統合分の工程別集計に加え、未統合も含む期間中の応答をAPI単価で換算する。"
             "採用1件あたりの費用（api_cost.usd_per_adopted）は採用ゼロや費用・帰属が不明の場合はnullになる。"
