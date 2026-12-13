@@ -69,10 +69,10 @@ def _local_entry(
 
 
 def list_local_sessions(context: SessionsContext) -> list[SessionSummary]:
-    """ローカルの保存済みセッションを開始日時の新しい順に返す。
+    """ローカルの保存済みセッションを開始日時の新しい順に返す。  pyfltr: allow-comment
 
     Claude Codeはセッション本体と、metadataで親子を確定できるサブエージェントを含める。
-    Codexは`<CODEX_HOME>/sessions/<年>/<月>/<日>/rollout-*<thread-id>.jsonl`を対象とする。
+    Codexは`<CODEX_HOME>/sessions/<年>/<月>/<日>/rollout-*<thread-id>.jsonl`と`<CODEX_HOME>/archived_sessions/rollout-*<thread-id>.jsonl`を対象とする。
     ユーザー発話の記録行を持たない記録は、件数上限による切り詰めより前に除外する。
     変更監視が動いている場合は、判定した発話の有無を監視側の判定へ引き継ぐ。
     サーバーの停止要求を受けた場合は記録1件ごとの確認で`ServeStopping`を送出して打ち切る。

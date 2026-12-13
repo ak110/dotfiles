@@ -116,7 +116,7 @@ def definitions(tree: ast.Module) -> tuple[dict[str, str], dict[tuple[str, str],
                 if fixture:
                     names[alias or node.name] = "fixture"
         elif isinstance(node, ast.ClassDef):
-            names[node.name] = "定義"
+            names[node.name] = "クラス"
             for member in node.body:
                 if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                     attributes[(node.name, member.name)] = "属性"
@@ -125,6 +125,8 @@ def definitions(tree: ast.Module) -> tuple[dict[str, str], dict[tuple[str, str],
                         attributes.update({(node.name, name): "属性" for name in _target_names(target)})
                 elif isinstance(member, ast.AnnAssign) and isinstance(member.target, ast.Name):
                     attributes[(node.name, member.target.id)] = "属性"
+        elif isinstance(node, ast.TypeAlias):
+            names[node.name.id] = "型別名"
         elif isinstance(node, ast.Assign):
             for target in node.targets:
                 names.update({name: "定義" for name in _target_names(target)})
@@ -209,7 +211,12 @@ def removed_names(root: pathlib.Path, base: str, report: Report) -> list[Removed
             continue
         module = module_name(root, relative, base_packages)
         for removed_name, kind in old_names.items():
-            if removed_name in new_names or removed_name.startswith("__"):
+            if removed_name.startswith("__"):
+                continue
+            if kind == "クラス" and new_names.get(removed_name) == "型別名":
+                removed.append(Removed(relative, module, removed_name, "型別名へ置換"))
+                continue
+            if removed_name in new_names:
                 continue
             if kind == "fixture" and _fixture_still_provided(root, relative, after, removed_name, modules):
                 continue
@@ -355,8 +362,27 @@ def _call_name(node: ast.Call) -> str | None:
 def _blocking_lines(tree: ast.Module, file_module: str, target: Removed, *, fixture_scope: bool) -> set[int]:
     bindings = _bindings(tree, file_module, target)
     holders = bindings.owner_aliases if target.owner else bindings.module_aliases
-    lines = set(bindings.imported_lines)
     usable = bindings.imported_names - bindings.other_names
+    if target.kind == "型別名へ置換":
+        lines: set[int] = set()
+        if file_module == target.module and target.name not in bindings.other_names:
+            usable = usable | {target.name}
+        for node, shadowed in _walk_with_shadows(tree, bindings.matching):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            visible = holders - shadowed
+            if isinstance(func, ast.Name) and func.id in usable - shadowed:
+                lines.add(func.lineno)
+            elif (
+                isinstance(func, ast.Attribute)
+                and func.attr == target.name
+                and isinstance(func.value, ast.Name)
+                and func.value.id in visible
+            ):
+                lines.add(func.end_lineno or func.lineno)
+        return lines
+    lines = set(bindings.imported_lines)
     for node, shadowed in _walk_with_shadows(tree, bindings.matching):
         visible = holders - shadowed
         if isinstance(node, ast.Attribute) and node.attr == target.name:
@@ -450,12 +476,24 @@ def check(root: pathlib.Path, base: str) -> Report:
                     file_module = module_name(root, relative)
                     scope = target.kind == "fixture" and _in_fixture_scope(root, target, relative, tree)
                     lines = _blocking_lines(tree, file_module, target, fixture_scope=scope)
-            for number, text in hits:
-                entry = f"{relative}:{number}: {text}"
-                (blocking if number in lines or dotted.search(text) else candidates).append(entry)
+            if target.kind == "型別名へ置換":
+                hit_map = dict(hits)
+                if lines and relative not in sources:
+                    sources[relative] = (root / relative).read_text(encoding="utf-8", errors="replace")
+                source_lines = sources[relative].splitlines() if lines else []
+                for number in sorted(lines):
+                    text = hit_map.get(number)
+                    if text is None and 1 <= number <= len(source_lines):
+                        text = source_lines[number - 1].strip()
+                    if text is not None:
+                        blocking.append(f"{relative}:{number}: {text}")
+            else:
+                for number, text in hits:
+                    entry = f"{relative}:{number}: {text}"
+                    (blocking if number in lines or dotted.search(text) else candidates).append(entry)
         if blocking:
             report.blocking[target] = blocking
-        if candidates and target.kind != "import":
+        if candidates and target.kind not in {"import", "型別名へ置換"}:
             report.candidates[target] = candidates
     return report
 
