@@ -12,9 +12,11 @@ from typing import Any
 
 import psutil
 from agent_toolkit._common import async_operations, process_identity, process_tree
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 from wsproto import ConnectionType, WSConnection
 from wsproto.events import AcceptConnection, CloseConnection, Ping, RejectConnection, Request, TextMessage
+
+type RpcMessage = dict[str, Any]
 
 
 class _Envelope(BaseModel):
@@ -26,19 +28,25 @@ class _Envelope(BaseModel):
     result: Any = None
     error: Any = None
 
+    @model_validator(mode="after")
+    def _reject_conflicting_response(self) -> _Envelope:
+        if "result" in self.model_fields_set and "error" in self.model_fields_set:
+            raise ValueError("JSON-RPC応答にresultとerrorが同時に含まれている")
+        return self
+
 
 class RpcChannel:
     def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, *, client: bool) -> None:
         self.reader, self.writer = reader, writer
         self.codec = WSConnection(ConnectionType.CLIENT if client else ConnectionType.SERVER)
-        self._messages: deque[dict[str, Any]] = deque()
+        self._messages: deque[RpcMessage] = deque()
         self._fragments: list[str] = []
 
-    async def send(self, value: dict[str, Any]) -> None:
+    async def send(self, value: RpcMessage) -> None:
         self.writer.write(self.codec.send(TextMessage(data=json.dumps(value, ensure_ascii=False))))
         await self.writer.drain()
 
-    async def receive(self) -> dict[str, Any]:
+    async def receive(self) -> RpcMessage:
         while not self._messages:
             data = await self.reader.read(65536)
             if not data:
