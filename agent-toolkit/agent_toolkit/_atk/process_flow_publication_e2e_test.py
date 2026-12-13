@@ -145,8 +145,8 @@ def _publication_args(flow: _Flow, base: str, candidate: str, *args: str) -> tup
     )
 
 
-@pytest.mark.cpu_limit(3.0, reason="同じ2レーンの送信前後で、実送信に対応する所有登録の過不足を対照する。")
-def test_publication_requires_exactly_the_records_for_the_outgoing_range(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.cpu_limit(3.0, reason="同じ2レーンの送信前後で、実送信に対応する所有登録の不足を対照する。")
+def test_publication_requires_coverage_of_the_outgoing_range(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
     allow_lanes(monkeypatch, 2)
     repo = str(flow.repo)
     base = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
@@ -179,8 +179,6 @@ def test_publication_requires_exactly_the_records_for_the_outgoing_range(flow: _
     code, out, error = _check_publication(flow, heads[0], heads[1], *groups[1])
     assert code == 0, error
     assert json.loads(out)["wis"] == [second]
-    code, _, error = _check_publication(flow, heads[0], heads[1], *groups[0], *groups[1])
-    assert code == 1 and "実送信範囲に当回の変更がない" in error and first in error
 
     fetch_url = git_repository.git_output(flow.repo, "remote", "get-url", "origin")
     git_repository.run_git(flow.repo, "remote", "set-url", "--push", "origin", "https://github.com/test/push-only.git")
@@ -437,11 +435,6 @@ def test_publication_checks_deferred_adopt_without_selection(flow: _Flow, monkey
     assert json.loads(run.stdout)["wis"] == [deferred, correction]
     assert json.loads(run.stdout)["candidate"] == candidate
     assert [path.read_bytes() for path in paths] == snapshot
-    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", head)
-    code, out, err = _check_publication(flow, head, candidate, *args, *later_args)
-    assert code == 1 and not out and "実送信範囲に当回の変更がない" in err
-    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
-
     saved = json.loads(snapshot[0])
     data = json.loads(snapshot[1])
     for path, bad, expected in (
@@ -576,13 +569,15 @@ def _pin(path: pathlib.Path) -> str:
     return f"{hashlib.sha256(path.read_bytes()).hexdigest()}:{path}"
 
 
-@pytest.mark.cpu_limit(5.0, reason="前便の延期とCI修正の再統合を公開CLIで作り、証拠の差し替えと後続の統合を照合する。")
-def test_publication_checks_deferred_ci_fix(flow: _Flow, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("order", ["later", "earlier", "overlap"])
+@pytest.mark.cpu_limit(5.0, reason="前便の延期とCI修正の再統合を公開CLIで作り、証拠の差し替えと別レーンの統合を照合する。")
+def test_publication_checks_deferred_ci_fix(flow: _Flow, monkeypatch: pytest.MonkeyPatch, order: str) -> None:
     allow_lanes(monkeypatch, 2)
     prior, wi, later = (_add_awi(flow, title) for title in ("prior", "fix", "later"))
     repo = str(flow.repo)
     flow.ok("wi", "set-dependencies", wi, "--add", prior, "--target-repo", repo)
     lane = _publication_lane(flow, prior, wi)
+    other = _publication_lane(flow, later) if order != "later" else None
     for name in (prior, wi):
         flow.ok("wi", "start-processing", name, "--target-repo", repo)
     flow.ok("wi", "commit")
@@ -597,6 +592,21 @@ def test_publication_checks_deferred_ci_fix(flow: _Flow, monkeypatch: pytest.Mon
     report = _integrated_report(flow, owner, lane["lane"], base, wi, base, (prior, first))
     git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
     work = pathlib.Path(lane["worktree"])
+    start = base
+    if other:
+        flow.ok("wi", "start-processing", later, "--target-repo", repo)
+        flow.ok("wi", "commit")
+        change = _implement(flow, other, later)
+        tree = pathlib.Path(other["worktree"])
+        git_repository.run_git(tree, "merge", "--no-ff", "-m", "CI入力を第2親にする", base)
+        if order == "overlap":
+            (tree / "src/fix.py").write_text("VALUE = 3\n", encoding="utf-8")
+            git_repository.commit_all(tree, f"feat: 同じファイルを変更\n\nWI: {later}")
+        start = git_repository.git_output(tree, "rev-parse", "HEAD")
+        manifest = _manifest(flow, [{"name": later, "commands": [_adopt(flow, later, change)]}])
+        code, _, err = _integrate(flow, other, start, manifest)
+        assert code == 0, err
+        git_repository.run_git(work, "merge", "--ff-only", start)
     (work / "src/fix.py").write_text("VALUE = 2\n", encoding="utf-8")
     git_repository.commit_all(work, "fix: 観測待ちのCI修正")
     head = git_repository.git_output(work, "rev-parse", "HEAD")
@@ -609,11 +619,7 @@ def test_publication_checks_deferred_ci_fix(flow: _Flow, monkeypatch: pytest.Mon
         return _pin(path)
 
     fix = {"commit": head, "cause": base, "jobs": ["112"], "clause": "条項1", "wis": [wi]}
-    run = {"headSha": base, "headBranch": "main", "status": "completed", "conclusion": "failure"}
-    jobs_by_id = {112: "test", 113: "test-app (1/2)", 114: "test-app (2/2)"}
-    failed = [{"databaseId": n, "name": name, "conclusion": "failure"} for n, name in jobs_by_id.items()]
     proof = {
-        "run_result": source("run.json", json.dumps({**run, "jobs": failed})),
         "lane": lane["lane"],
         "repository": "github.com/test/repo",
         "ref": "refs/heads/main",
@@ -626,17 +632,35 @@ def test_publication_checks_deferred_ci_fix(flow: _Flow, monkeypatch: pytest.Mon
         "contract": source("contract", f"## 条項1\n\n- 出典: CI記録 111 job 112、{wi}\n"),
         "review": source(
             "review",
-            f"状態: completed\nレビュー開始時点: {base}\nレビューHEAD: {head}\n未解決の指摘数: 0\n"
+            f"状態: completed\nレビュー開始時点: {start}\nレビューHEAD: {head}\n未解決の指摘数: 0\n"
             "条項1: 達成 — 根拠: src/fix.py:1",
         ),
         "fixes": [fix],
     }
     args = ("--record", str(owner), "--wi", wi)
     assert _check_publication(flow, base, head, *args)[0] == 1
+    if other:
+        extra = ("--record", other["record_path"], "--wi", later)
+        pinned = ("--ci-fix", source("proof.json", json.dumps(proof)))
+        code, out, err = _check_publication(flow, base, head, *args, *extra, *pinned)
+        if order == "overlap":
+            assert code == 1 and not out and "src/fix.py" in err, err
+            return
+        assert code == 0, err
+        assert (json.loads(out)["candidate"], json.loads(out)["wis"]) == (head, [wi, later])
+        assert _check_publication(flow, base, head, *extra, *args, *pinned)[0] == 0
+        code, out, err = _check_publication(flow, base, head, *args, *pinned)
+        assert code == 1 and not out and start in err, err
+        review = (flow.tmp / "review").read_text(encoding="utf-8").replace(start, head)
+        proof["review"] = source("review", review)
+        bad = source("proof.json", json.dumps(proof))
+        code, out, err = _check_publication(flow, base, head, *args, *extra, "--ci-fix", bad)
+        assert code == 1 and not out and "レビュー" in err, err
+        return
     for change in (
         {"fixes": []},
-        {"fixes": [{**fix, "jobs": ["111"]}]},
-        {"fixes": [{**fix, "jobs": ["112", "113"]}]},
+        {"fixes": [{**fix, "jobs": ["999"]}]},
+        {"fixes": [{**fix, "jobs": []}]},
         {"fixes": [{**fix, "wis": [prior]}]},
         {"fixes": [{**fix, "commit": first}]},
         {"head": base},
@@ -647,11 +671,6 @@ def test_publication_checks_deferred_ci_fix(flow: _Flow, monkeypatch: pytest.Mon
         bad = source("proof.json", json.dumps({**proof, **change}))
         code, out, err = _check_publication(flow, base, head, *args, "--ci-fix", bad)
         assert code == 1 and not out, err
-    grouped = {**proof, "contract": source("group", f"## 条項1\n- 出典: CI記録 111 app各分割、{wi}")}
-    for jobs in (["111"], ["112"], ["113"], ["113", "114"]):
-        evidence = source("group.json", json.dumps({**grouped, "fixes": [{**fix, "jobs": jobs}]}))
-        code, out, err = _check_publication(flow, base, head, *args, "--ci-fix", evidence)
-        assert code == (0 if len(jobs) == 2 else 1), (out, err)
     args = (*args, "--ci-fix", source("proof.json", json.dumps(proof)))
     paths = [owner, report, *(wi_entry_files.entry_path(flow.notes, name, state="processing") for name in (prior, wi))]
     snapshot = [p.read_bytes() for p in paths]

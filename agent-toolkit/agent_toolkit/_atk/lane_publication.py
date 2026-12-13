@@ -84,7 +84,6 @@ class _Evidence(pydantic.BaseModel, extra="forbid", strict=True):
     base: lane_report.GitOid
     head: lane_report.GitOid
     run: lane_report.Text
-    run_result: str
     remote: str
     prior: str
     analysis: str
@@ -132,29 +131,27 @@ def _prior_deferred(work: pathlib.Path, base: str, source: str) -> dict[str, str
     return prior
 
 
-def _failed_jobs(evidence: _Evidence, files: dict[pathlib.Path, bytes]) -> dict[str, str]:
-    result = json.loads(_pinned(evidence.run_result, files))
-    if (
-        result["headSha"] != evidence.base
-        or f"refs/heads/{result['headBranch']}" != evidence.ref
-        or result["conclusion"] != "failure"
-        or result["status"] != "completed"
-        or ("databaseId" in result and str(result["databaseId"]) != evidence.run)
-    ):
-        raise ValueError(f"失敗したrunの原本がCI入力と一致しない: {evidence.run}")
-    return {str(job["databaseId"]): job["name"] for job in result["jobs"] if job["conclusion"] == "failure"}
+def _review_start(work: pathlib.Path, base: str, start: str, head: str, intervals: dict[tuple[str, str], set[str]]) -> None:
+    """CI入力の後、修正の検証済み基点までに入った別レーンの変更を照合する。  pyfltr: allow-comment"""
+    if start == base:
+        return
+    if not lane_records.is_ancestor(work, base, start):
+        raise ValueError(f"レビュー開始時点がCI入力を含まない: {base}..{start}")
 
+    def paths(before: str, after: str) -> set[str]:
+        return set(lane_records.git(work, "diff", "--no-renames", "--name-only", before, after).splitlines())
 
-def _check_jobs(fix: _Fix, source: str, failed: dict[str, str]) -> None:
-    expected = set(re.findall(r"\bjob ([0-9]+)\b", source))
-    # 番号を列挙しない分割群は失敗した分割だけを数え、結果を集約するjobを除く。  pyfltr: allow-comment
-    for group in re.findall(r"([\w.-]+)各分割", source):
-        shards = {number for number, name in failed.items() if re.search(rf"(?<!\w){re.escape(group)} \(.*\b\d+/\d+\)$", name)}
-        if not shards:
-            raise ValueError(f"{fix.clause}の失敗した分割jobがない: {group}")
-        expected.update(shards)
-    if not expected or not expected <= failed.keys() or expected != set(fix.jobs) or len(fix.jobs) != len(expected):
-        raise ValueError(f"{fix.clause}の失敗jobが一致しない: {fix.commit} 条項={sorted(expected)} 指定={fix.jobs}")
+    between = set(lane_records.git(work, "rev-list", f"{base}..{start}").splitlines())
+    remaining = between.copy()
+    repaired = paths(start, head)
+    for (left, right), commits in intervals.items():
+        if right not in between or not lane_records.is_ancestor(work, base, left):
+            continue
+        if overlap := repaired & paths(left, right):
+            raise ValueError(f"レビュー開始前の統合と修正の対象が重なる: {left}..{right} {sorted(overlap)}")
+        remaining.difference_update(commits)
+    if remaining:
+        raise ValueError(f"レビュー開始までの最終化を確認できない: {base}..{start} {sorted(remaining)}")
 
 
 def _ci_fixes(
@@ -163,6 +160,8 @@ def _ci_fixes(
     files: dict[pathlib.Path, bytes],
     sent: set[str],
     trailers: dict[str, set[str]],
+    start: str,
+    intervals: dict[tuple[str, str], set[str]],
 ) -> dict[str, str]:
     # 原本の意味と認可は起動元が照合する。固定した対応から今回の対象だけを復元する。  pyfltr: allow-comment
     base, head = evidence.base, evidence.head
@@ -179,12 +178,12 @@ def _ci_fixes(
         or "failure" not in analysis
     ):
         raise ValueError(f"送信記録とCIの入力・runが一致しない: {base} / {evidence.run}")
-    if not {f"レビュー開始時点: {base}", f"レビューHEAD: {head}", "状態: completed", "未解決の指摘数: 0"} <= set(review):
-        raise ValueError(f"CI修正の独立コンテキストレビューを確認できない: {base}..{head}")
+    _review_start(work, base, start, head, intervals)
+    if not {f"レビュー開始時点: {start}", f"レビューHEAD: {head}", "状態: completed", "未解決の指摘数: 0"} <= set(review):
+        raise ValueError(f"CI修正の独立コンテキストレビューを確認できない: {start}..{head}")
     commits = [fix.commit for fix in evidence.fixes]
     if len(set(commits)) != len(commits) or set(commits) != sent:
         raise ValueError(f"CI修正の対応に重複か過不足がある: {head} {sorted(sent ^ set(commits))}")
-    failed = _failed_jobs(evidence, files)
     for fix in evidence.fixes:
         oid = fix.commit
         names = set(fix.wis)
@@ -192,7 +191,8 @@ def _ci_fixes(
         if not names or len(names) != len(fix.wis) or (declared and declared != names):
             raise ValueError(f"CI修正のWIとtrailerの対応が不正: {oid} {fix.wis}")
         if (
-            not all(re.search(rf"(?<![0-9]){re.escape(job)}(?![0-9])", analysis) for job in fix.jobs)
+            not fix.jobs
+            or not all(re.search(rf"(?<![0-9]){re.escape(job)}(?![0-9])", analysis) for job in fix.jobs)
             or fix.cause not in analysis
             or not lane_records.is_ancestor(work, fix.cause, base)
         ):
@@ -208,7 +208,6 @@ def _ci_fixes(
             or not any(path in verdicts[0] for path in changed)
         ):
             raise ValueError(f"CI修正の差分とレビュー条項の対応が不正: {oid} {fix.clause} {fix.wis}")
-        _check_jobs(fix, sources[0], failed)
         for wi in fix.wis:
             if wi not in prior:
                 raise ValueError(f"CI修正元が前便の延期にない: {wi}")
@@ -373,7 +372,7 @@ def _check_dependencies(
 
 
 def _finalized(
-    work: pathlib.Path, path: pathlib.Path, record: dict[str, Any], branch: str, candidate: str, outgoing: set[str]
+    work: pathlib.Path, path: pathlib.Path, record: dict[str, Any], branch: str, candidate: str
 ) -> tuple[list[str], set[str]]:
     if "selection_file" not in record or record["selection_file"] is not None:
         raise ValueError("選定原本のある割当はpick-wi-checkで原本を照合する")
@@ -392,11 +391,8 @@ def _finalized(
     if len(processed) != len(set(processed)) or not set(processed) <= set(record["wis"]):
         raise ValueError(f"当回のWI集合を所有登録から確定できない: {path}")
     no_merge = saved["no_merge"] is True
-    contribution = saved["reviewed_head"] if no_merge else head
-    if no_merge and not lane_records.is_ancestor(work, contribution, head):
+    if no_merge and not lane_records.is_ancestor(work, saved["reviewed_head"], head):
         raise ValueError(f"マージなし最終化の成果は統合済みではない: {path}")
-    if contribution not in outgoing:
-        raise ValueError(f"実送信範囲に当回の変更がない所有登録: {path} ({', '.join(processed)})")
     if no_merge:
         return processed, set()
     base = state["verified_base"]
@@ -565,8 +561,14 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
     reports = {}
     outgoing = set(lane_records.git(work, "rev-list", f"{args.base}..{args.candidate}").splitlines())
     trailers = _wi_commits(work, args.base, args.candidate)
+    finalized = {path: _finalized(work, path, record, args.branch, args.candidate) for path, record in records.items()}
+    intervals = {}
+    for path, (_, commits) in finalized.items():
+        if commits:
+            state = records[path]["integration"]
+            intervals[state["verified_base"], state["integrated_head"]] = commits
     for path, record in records.items():
-        processed, commits = _finalized(work, path, record, args.branch, args.candidate, outgoing)
+        processed, commits = finalized[path]
         state = record["integration"]
         rows = {row["name"]: row for row in state["input"]["manifest"]["wis"]}
         group = list(processed)
@@ -587,7 +589,7 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
                     or report.outcome.rejected
                 ):
                     raise ValueError(f"CI修正だけの統合と当回の報告が一致しない: {path}")
-            prior = _ci_fixes(work, proof, files, sent, trailers)
+            prior = _ci_fixes(work, proof, files, sent, trailers, state["verified_base"], intervals)
             for name, commit in prior.items():
                 if previous.setdefault(name, commit) != commit:
                     raise ValueError(f"前便の延期記録が競合する: {name}")
@@ -677,13 +679,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="前便の観測待ちAWIの修正だけを統合したレーンごとに、起動元が原本と照合して固定したJSONを指定する。"
         "各ファイルはSHA256の小文字16進値と絶対パスをコロンでつなぐ。"
         "JSONのキーはlane、repository、ref（refs/heads/から）、base（CI入力）、head（修正統合）、run（文字列）、"
-        "run_result（失敗したrunのheadSha・headBranch・status・conclusion・jobsを含むJSON）、"
         "remote（送信確認のOIDとref）、prior（前便のintegrated報告）、analysis（CI記録）、contract（レビュー条項）、"
         "review（独立コンテキストレビュー結果）、fixes（修正ごとのcommit・causeの完全OID、jobsの文字列配列、clause（条項1など）、wisの配列を持つオブジェクトの配列）。"
-        "run_resultからreviewまでもSHA256:PATHで渡す。"
+        "remoteからreviewまでもSHA256:PATHで渡す。"
         "CI記録には入力OID・run 番号・failure・失敗job番号・原因の完全OIDと「修正認可根拠: 内容」を残す。"
-        "レビュー条項は「## 条項1」のように節を分け、各節にrun番号とWI名、"
-        "失敗したjob番号（job 123 など。分割は「群名各分割」も可）、達成の行に変更パスを記す",
+        "レビュー条項は「## 条項1」のように節を分け、各節にrun番号とWI名、達成の行に変更パスを記す",
     )
     parser.add_argument(
         "--published-part",
