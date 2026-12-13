@@ -480,7 +480,7 @@ def test_stage_continued_failure_reaches_update_result(tmp_path: pathlib.Path, m
 
 
 @pytest.mark.skipif(_PS is None, reason="PowerShellがない")
-@pytest.mark.parametrize("outcome", ["success", "failure", "interrupted", "retrieval"])
+@pytest.mark.parametrize("outcome", ["success", "failure", "interrupted", "retrieval", "no-role", "partial", "role-error"])
 def test_bootstrap_stops_desktop_commander_mcp_first_and_resumes_only_when_not_completed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
@@ -489,11 +489,15 @@ def test_bootstrap_stops_desktop_commander_mcp_first_and_resumes_only_when_not_c
     (tmp_path / "locking_process.ps1").write_text("function Get-PytoolsEnvLockingProcess {}\n", encoding="utf-8-sig")
     (tmp_path / "desktop_commander_mcp.ps1").write_text(
         "function Invoke-DesktopCommanderMcpStop {\n"
+        "    param($Errors)\n"
+        "    if ($env:OUTCOME -eq 'partial') { $Errors.Add('McpAuthProxy: missing time') }\n"
         "    Add-Content -LiteralPath $env:CALLS -Value 'stop'; @('DesktopCommanderBridge')\n}\n",
         encoding="utf-8-sig",
     )
     (tmp_path / "update_stopped.ps1").write_text(
-        (_ROOT / "libexec/update_stopped.ps1").read_text(encoding="utf-8-sig") + "\nfunction Invoke-UpdateStoppedResume {\n"
+        (_ROOT / "libexec/update_stopped.ps1").read_text(encoding="utf-8-sig") + "\nfunction Test-DesktopCommanderMcpRole {\n"
+        "    if ($env:OUTCOME -eq 'role-error') { throw 'role failure' }; $env:OUTCOME -ne 'no-role' }\n"
+        + "function Invoke-UpdateStoppedResume {\n"
         "    Add-Content -LiteralPath $env:CALLS -Value 'resume'\n"
         "    [pscustomobject]@{ Resumed = @('DesktopCommanderBridge'); Failures = @(); Busy = $false }\n}\n",
         encoding="utf-8-sig",
@@ -534,16 +538,23 @@ function Invoke-UpdateInstallStage {
         timeout=30,
     )
     operations = calls.read_text(encoding="utf-8-sig").splitlines()
-    if outcome == "retrieval":
+    if outcome in {"partial", "role-error"}:
+        assert "update-dotfiles" in result.stderr
+    if outcome == "role-error":
+        assert "role failure" in result.stderr
+    if outcome in {"retrieval", "no-role", "role-error"}:
         # jobの結果の再取得は止めない。  pyfltr: allow-comment
         assert result.returncode == 0, result.stderr
         assert operations == ["python find --no-cache 3.15"]
         return
     assert operations[0] == "stop"
     assert operations[1] == "python find --no-cache 3.15"
-    if outcome == "success":
+    if outcome in {"success", "partial"}:
         assert result.returncode == 0, result.stderr
         assert "resume" not in operations
+        if outcome == "partial":
+            assert "McpAuthProxy: missing time" in result.stderr
+            assert "DesktopCommanderBridge" in result.stderr
     else:
         assert result.returncode == (1 if outcome == "failure" else 130), result.stderr
         assert operations[-1] == "resume"

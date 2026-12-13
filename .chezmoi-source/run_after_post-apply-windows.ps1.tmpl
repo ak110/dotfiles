@@ -20,6 +20,7 @@ $originalOutputEncoding = [Console]::OutputEncoding
 if ([Console]::IsOutputRedirected) {
     [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 }
+$resumeHere = $false
 try {
 
 # Windows PowerShellとPowerShell 7の既存プロファイルに読み込みだけを追加する。
@@ -62,6 +63,9 @@ $needsReinstall = ($currentHash -ne $cachedHash) -or (-not (Test-ExpectedShims))
 $mediaRemoteBin = Join-Path $env:USERPROFILE '.local\bin\dotfiles-media-remote.exe'
 . "{{ joinPath .chezmoi.workingTree "libexec/locking_process.ps1" }}"
 . "{{ joinPath .chezmoi.workingTree "libexec/update_stopped.ps1" }}"
+# 更新中に起動元より新しい版へ切り替わったときは、旧起動元にない停止と終了処理をここで補う。  pyfltr: allow-comment
+$resumeHere = $env:UPDATE_DOTFILES_RESUMES_SERVICES -ne '1'
+if ($resumeHere) { Invoke-UpdateMcpStop }
 # uv tool venvの場所はOSと環境変数（UV_TOOL_DIR等）で変動する。
 # `uv tool dir`の出力を一次情報源とし、取得失敗時はuvがWindowsで使う`%APPDATA%\uv\tools`へフォールバックする。
 # Windows PowerShell 5.1ではStopのまま標準エラーをリダイレクトすると最初の1行で止まるため、呼び出しの範囲だけContinueにする。
@@ -185,5 +189,12 @@ if (Test-Path $postApplyBin) {
     Write-Host "  [pytools] $postApplyBin が見つからないため後処理スキップ。次の操作: uv tool install --exclude-newer-package pyfltr2=false --exclude-newer-package pytilpack2=false --editable `"{{ .chezmoi.workingTree }}`"を実行し、update-dotfilesを再実行してください。"
 }
 } finally {
+    if ($resumeHere) {
+        try {
+            Write-UpdateStoppedResumeResult (Invoke-UpdateStoppedResume)
+        } catch {
+            [Console]::Error.WriteLine("更新の間に止めた常駐を再開できません: $_。update-dotfilesを再実行してください。")
+        }
+    }
     [Console]::OutputEncoding = $originalOutputEncoding
 }

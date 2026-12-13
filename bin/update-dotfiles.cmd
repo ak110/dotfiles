@@ -49,6 +49,7 @@ if exist "%LOCALAPPDATA%\dotfiles\update-stopped\*" powershell.exe -NoLogo -NoPr
 exit /b %UPDATE_DOTFILES_EXIT%
 
 :start
+set "UPDATE_DOTFILES_RESUMES_SERVICES=1"
 if "%~1"=="logs" goto normal
 if "%~1"=="job" goto job_route
 if "%AGENT_TOOLKIT_PROCESS_LOOP_SESSION%"=="1" goto dispatch

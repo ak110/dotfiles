@@ -6,10 +6,10 @@ bridgeへ渡すnodeとsupergateway・desktop-commanderの入口は、miseがlock
 版が変わると定義が変わるため、登録し直して再起動する。
 
 update-dotfilesの間の停止は`libexec/desktop_commander_mcp.ps1`が持つ。
-bootstrapがタスクを止めると目印のファイル（`%LOCALAPPDATA%\dotfiles\update-stopped\desktop-commander-mcp`）を残し、
+bootstrapがタスクを止めると目印のファイル（`%LOCALAPPDATA%\dotfiles\update-stopped\<タスク名>`）を残し、
 更新を終える各層の共通の再開（`libexec/update_stopped.ps1`）が起動し直す。本工程は起動しない。
-定義を登録し直したときは、動いている旧定義のプロセスを止めて目印を書き、同じ共通の再開に新しい定義で起動させる。
-旧配置は、新しい登録で待ち受けていることを確かめた回に消す（多くは登録の次の回）。
+新規登録したタスクと、旧定義のプロセスを止めたタスクだけを共通の再開に渡す。再登録しても無効なタスクは無効のままにする。
+旧配置の削除は、新しい登録で両方が待ち受けていることを確かめる共通の再開に任せる。
 役割を持たないホストでは、本工程が登録したタスクを消す。
 """
 
@@ -18,8 +18,6 @@ import json
 import logging
 import os
 import pathlib
-import shutil
-import socket
 import subprocess
 import sys
 
@@ -35,13 +33,14 @@ TASK_NAMES = (BRIDGE_TASK, PROXY_TASK)
 MODULE = "pytools.desktop_commander_mcp"
 # ユーザーだけが用意できる設定。トークン類（master_bearer・cookie_secret）はproxyが初回に生成する。  pyfltr: allow-comment
 REQUIRED_SETTINGS = ("public_host", "owner_code")
+_MIGRATION_SECRETS = ("master_bearer", "cookie_secret")
 _NEXT_ACTION = "問題を解消した後に`update-dotfiles`を再実行する。"
 
 
-def marker_path() -> pathlib.Path:
+def marker_path(name: str) -> pathlib.Path:
     local = os.environ.get("LOCALAPPDATA")
     base = pathlib.Path(local) if local else pathlib.Path.home() / "AppData" / "Local"
-    return base / "dotfiles" / "update-stopped" / "desktop-commander-mcp"
+    return base / "dotfiles" / "update-stopped" / name
 
 
 def run() -> post_apply_outcome.PostApplyOutcome:
@@ -52,11 +51,14 @@ def run() -> post_apply_outcome.PostApplyOutcome:
         launch = _prerequisites()
         if isinstance(launch, str):
             return post_apply_outcome.PostApplyOutcome(notices=(post_apply_outcome.PostApplyNotice(launch),))
-        changed = _ensure_registered(_desired_tasks(*launch))
-        legacy_removed = _remove_legacy()
+        current = _read_tasks()
+        notice = _migration_notice(current)
+        if notice:
+            return post_apply_outcome.PostApplyOutcome(notices=(post_apply_outcome.PostApplyNotice(notice),))
+        changed = _ensure_registered(current, _desired_tasks(*launch))
     except OSError as error:
         return post_apply_outcome.PostApplyOutcome(failure=str(error), next_action=_NEXT_ACTION)
-    return post_apply_outcome.PostApplyOutcome(changed=changed or legacy_removed)
+    return post_apply_outcome.PostApplyOutcome(changed=changed)
 
 
 def _prerequisites() -> str | tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
@@ -88,10 +90,28 @@ def _prerequisites() -> str | tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
     return pathlib.Path(node), supergateway, desktop_commander
 
 
+def _migration_notice(current: dict[str, dict[str, object]]) -> str | None:
+    directory = _launch.conf_dir()
+    legacy = (pathlib.Path.home() / "services" / "mcp-auth-proxy").exists() or any(
+        _legacy(name, task) for name, task in current.items()
+    )
+    # 管理済みのホストでは、明示的に失効させたトークンの再生成を妨げない。  pyfltr: allow-comment
+    imported = PROXY_TASK not in current and any((directory / name).exists() for name in (*_MIGRATION_SECRETS, "store.json"))
+    if not legacy and not imported:
+        return None
+    missing = [name for name in _MIGRATION_SECRETS if not _has_content(directory / name)]
+    if not missing:
+        return None
+    return (
+        f"{directory} の {', '.join(missing)} を読み取れないか空のため、DesktopCommanderBridge・McpAuthProxyの移行を見送った。"
+        "移行元またはバックアップから元の資格情報を復元し、`update-dotfiles`を再実行する"
+    )
+
+
 def _has_content(path: pathlib.Path) -> bool:
     try:
         return bool(path.read_text(encoding="utf-8").strip())
-    except OSError:
+    except OSError, UnicodeError:
         return False
 
 
@@ -133,6 +153,7 @@ def _desired_tasks(
 def _definition(pythonw: pathlib.Path, arguments: list[str]) -> dict[str, object]:
     """タスクの定義のうち、本工程が決めて比べる値。`_read_tasks`が同じ形で読む。  pyfltr: allow-comment"""
     return {
+        "Enabled": True,
         "Execute": str(pythonw),
         "Arguments": subprocess.list2cmdline(arguments),
         "Actions": 1,
@@ -148,31 +169,76 @@ def _definition(pythonw: pathlib.Path, arguments: list[str]) -> dict[str, object
     }
 
 
-def _ensure_registered(desired: dict[str, dict[str, object]]) -> bool:
-    current = _read_tasks()
-    changed = [name for name in TASK_NAMES if current.get(name) != desired[name]]
-    if not changed:
-        return False
-    # 動いている旧定義のプロセスを止めてから登録し直し、新しい定義で起動させる。  pyfltr: allow-comment
-    _invoke("Invoke-DesktopCommanderMcpStop")
-    for name in changed:
-        _register(name, desired[name])
-        logger.info(log_format.format_status(_TAG, f"タスクを登録: {name}（更新の終了時に起動）"))
-    marker = marker_path()
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.touch()
+def _ensure_registered(current: dict[str, dict[str, object]], desired: dict[str, dict[str, object]]) -> bool:
+    changed = False
+    errors: list[str] = []
+    for name in TASK_NAMES:
+        try:
+            changed |= _ensure_task(name, current.get(name), desired[name])
+        except OSError as error:
+            errors.append(f"{name}: {error}")
+    if errors:
+        raise OSError("; ".join(errors))
+    return changed
+
+
+def _ensure_task(name: str, current: dict[str, object] | None, desired: dict[str, object]) -> bool:
+    marker = marker_path(name)
+    if current is not None:
+        if not _managed(name, current) and not _legacy(name, current):
+            raise OSError("同名の別のタスクがあるため登録を見送った")
+        if not current["Enabled"]:
+            desired = {**desired, "Enabled": False}
+            marker.unlink(missing_ok=True)
+        if current == desired:
+            return False
+        if current["Enabled"]:
+            _stop(name)
+    if current is None:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+    _register(name, desired)
+    if current is None:
+        marker.touch()
+    logger.info(log_format.format_status(_TAG, f"タスクを登録: {name}"))
     return True
+
+
+def _managed(name: str, item: dict[str, object]) -> bool:
+    role = "bridge" if name == BRIDGE_TASK else "proxy"
+    return (
+        item.get("Actions") == 1
+        and pathlib.PureWindowsPath(str(item.get("Execute"))).name.lower() == "pythonw.exe"
+        and str(item.get("Arguments")).split()[:3] == ["-m", MODULE, role]
+    )
+
+
+def _legacy(name: str, item: dict[str, object]) -> bool:
+    script = "run_bridge.pyw" if name == BRIDGE_TASK else "run_proxy.pyw"
+    return (
+        item.get("Actions") == 1
+        and pathlib.PureWindowsPath(str(item.get("Execute"))).name.lower() == "pythonw.exe"
+        and pathlib.PureWindowsPath(str(item.get("Arguments")).strip('"')).match(f"services/mcp-auth-proxy/{script}")
+    )
+
+
+def _stop(name: str) -> None:
+    _invoke(f"$DesktopCommanderMcpTaskNames = @('{name}'); Invoke-DesktopCommanderMcpStop")
 
 
 def _read_tasks() -> dict[str, dict[str, object]]:
     names = ", ".join(f"'{name}'" for name in TASK_NAMES)
     script = f"""
+$tasks = @{{}}
+Get-ScheduledTask -ErrorAction Stop | Where-Object {{ $_.TaskPath -eq '\\' }} | ForEach-Object {{
+    $tasks[$_.TaskName] = $_
+}}
 $items = @(foreach ($name in @({names})) {{
-    $task = Get-ScheduledTask -TaskPath '\\' -TaskName $name -ErrorAction SilentlyContinue
+    $task = $tasks[$name]
     if (-not $task) {{ continue }}
     $action = @($task.Actions)[0]
     [pscustomobject]@{{
         Name = $name
+        Enabled = [bool]$task.Settings.Enabled
         Execute = [string]$action.Execute
         Arguments = [string]$action.Arguments
         Actions = @($task.Actions).Count
@@ -209,6 +275,7 @@ $trigger = New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
 $principal = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+$settings.Enabled = ${str(definition["Enabled"]).lower()}
 Register-ScheduledTask -TaskName '{name}' -TaskPath '\\' -Action $action -Trigger $trigger -Principal $principal `
     -Settings $settings -Force | Out-Null
 """
@@ -216,36 +283,31 @@ Register-ScheduledTask -TaskName '{name}' -TaskPath '\\' -Action $action -Trigge
 
 
 def _ensure_absent() -> bool:
+    for name in (*TASK_NAMES, "desktop-commander-mcp"):
+        marker_path(name).unlink(missing_ok=True)
     current = _read_tasks()
-    ours = [name for name, item in current.items() if MODULE in str(item.get("Arguments", ""))]
-    if not ours:
-        return False
-    _invoke("Invoke-DesktopCommanderMcpStop")
-    for name in ours:
-        _run_powershell(
-            f"Unregister-ScheduledTask -TaskName '{name}' -TaskPath '\\' -Confirm:$false", f"タスク{name}を消せない"
-        )
-        logger.info(log_format.format_status(_TAG, f"対象外ホストのためタスクを削除: {name}"))
-    return True
-
-
-def _listening() -> bool:
-    for port in (_launch.BRIDGE_PORT, _launch.PROXY_PORT):
+    removed = False
+    errors: list[str] = []
+    for name, item in current.items():
+        if not _managed(name, item):
+            continue
         try:
-            with socket.create_connection(("127.0.0.1", port), timeout=1.0):
-                pass
-        except OSError:
-            return False
-    return True
+            _unregister(name)
+            removed = True
+            logger.info(log_format.format_status(_TAG, f"対象外ホストのためタスクを削除: {name}"))
+        except OSError as error:
+            errors.append(f"{name}: {error}")
+    if errors:
+        raise OSError("; ".join(errors))
+    return removed
 
 
-def _remove_legacy() -> bool:
-    legacy = pathlib.Path.home() / "services" / "mcp-auth-proxy"
-    if not legacy.is_dir() or not _listening():
-        return False
-    shutil.rmtree(legacy)
-    logger.info(log_format.format_status(_TAG, f"新しい登録で動くことを確かめたため旧配置を削除: {legacy}"))
-    return True
+def _unregister(name: str) -> None:
+    try:
+        _stop(name)
+    finally:
+        marker_path(name).unlink(missing_ok=True)
+    _run_powershell(f"Unregister-ScheduledTask -TaskName '{name}' -TaskPath '\\' -Confirm:$false", f"タスク{name}を消せない")
 
 
 def _invoke(command: str) -> str:

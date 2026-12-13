@@ -9,6 +9,7 @@
 
 import json
 import pathlib
+import shutil
 import subprocess
 import sys
 from typing import Any
@@ -191,11 +192,13 @@ def test_marker_location_is_shared() -> None:
     assert shared == ("dotfiles", "update-stopped")
     common = (_ROOT / "libexec" / "update_stopped.ps1").read_text(encoding="utf-8-sig")
     assert "Join-Path $env:LOCALAPPDATA 'dotfiles\\update-stopped'" in common
-    assert "'desktop-commander-mcp' {" in common
+    assert "'desktop-commander-mcp'" in common
     assert f"'{setup_media_remote.STOPPED_MARKER_NAME}' {{" in common
     helper = (_ROOT / "libexec" / "desktop_commander_mcp.ps1").read_text(encoding="utf-8-sig")
-    assert "'dotfiles\\update-stopped\\desktop-commander-mcp'" in helper
-    assert setup_desktop_commander_mcp.marker_path().parts[-3:] == (*shared, "desktop-commander-mcp")
+    for name in setup_desktop_commander_mcp.TASK_NAMES:
+        assert f"'{name}'" in common
+        assert f"'{name}'" in helper
+        assert setup_desktop_commander_mcp.marker_path(name).parts[-3:] == (*shared, name)
     assert setup_media_remote.stopped_marker().parts[-3:] == (*shared, setup_media_remote.STOPPED_MARKER_NAME)
 
 
@@ -220,3 +223,33 @@ def test_resume_bounds_only_with_tree_reclaiming_runner(
     assert received[0]["timeout"] > 0
     assert "timeout" not in received[1]
     assert "timed out after 300 seconds" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("ready", [True, False])
+def test_migration_requires_both_owned_listeners(tmp_path: pathlib.Path, ready: bool) -> None:
+    shell = shutil.which("powershell.exe") or shutil.which("pwsh")
+    if not shell:
+        pytest.skip("PowerShellが必要")
+    legacy = tmp_path / "services" / "mcp-auth-proxy"
+    legacy.mkdir(parents=True)
+    for name in ("run_proxy.pyw", "run_bridge.pyw", "server.py"):
+        (legacy / name).touch()
+    script = tmp_path / "test.ps1"
+    script.write_text(
+        """
+param($Helper, $Ready)
+$env:USERPROFILE = $PSScriptRoot
+. $Helper
+function Test-DesktopCommanderMcpReady { return $Ready -eq '1' }
+Invoke-UpdateMcpMigrationCleanup
+""",
+        encoding="utf-8-sig",
+    )
+    result = subprocess.run(
+        [shell, "-NoProfile", "-File", str(script), str(_ROOT / "libexec/update_stopped.ps1"), str(int(ready))],
+        capture_output=True,
+        timeout=20,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert legacy.exists() is not ready

@@ -37,23 +37,80 @@ function Invoke-UpdateStoppedMediaRemoteStart {
     if (-not $toolDir) { $toolDir = Join-Path $env:APPDATA 'uv\tools' }
     $python = Join-Path $toolDir 'pytools\Scripts\python.exe'
     if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw "pytoolsのPythonが見つかりません: $python" }
-    $code = 'from pytools._internal.setup_media_remote import resume_stopped; resume_stopped()'
+    $code = 'from pytools._internal.setup_media_remote import resume_stopped; print(int(resume_stopped()))'
     $output = @(& { $ErrorActionPreference = 'Continue'; & $python -c $code 2>&1 })
     if ($LASTEXITCODE -ne 0) { throw (($output | ForEach-Object { "$_" }) -join ' ').Trim() }
+    return $output.Count -gt 0 -and $output[-1] -eq '1'
+}
+
+# 管理Pythonの更新より先に判定するため、Pythonに依存せずchezmoiの役割定義を読む。  pyfltr: allow-comment
+function Test-DesktopCommanderMcpRole {
+    $source = Join-Path (Split-Path -Parent $PSScriptRoot) '.chezmoi-source'
+    $answer = & chezmoi --source $source execute-template '{{ has (lower .chezmoi.hostname) .host_roles.desktop_commander_mcp }}'
+    if ($LASTEXITCODE -ne 0 -or $answer -notin 'true', 'false') {
+        throw "chezmoiでdesktop_commander_mcpの役割を確認できません（exit=$LASTEXITCODE）。"
+    }
+    return $answer -eq 'true'
+}
+
+function Invoke-UpdateMcpStop {
+    $failures = [System.Collections.Generic.List[string]]::new()
+    $stage = '役割の確認'
+    try {
+        if (-not (Test-DesktopCommanderMcpRole)) { return }
+        . (Join-Path $PSScriptRoot 'desktop_commander_mcp.ps1')
+        $stage = '停止'
+        $stoppedTasks = @(Invoke-DesktopCommanderMcpStop -Errors $failures)
+        if ($stoppedTasks.Count) { Write-UpdateError ("更新の間、$($stoppedTasks -join '・')を止めます。更新の後に再開します。") }
+    } catch {
+        $failures.Add("DesktopCommanderBridge・McpAuthProxy: $stage $_（$($_.InvocationInfo.ScriptLineNumber)行目）")
+    }
+    foreach ($failure in $failures) {
+        Write-UpdateError ("常駐を止められないまま更新を続けます: $failure。chezmoiの役割設定とタスク スケジューラの該当タスクを確認し、原因を解消してからupdate-dotfilesを再実行してください。")
+    }
+}
+
+function Invoke-UpdateMcpMigrationCleanup {
+    $legacy = Join-Path $env:USERPROFILE 'services\mcp-auth-proxy'
+    if (-not (Test-Path -LiteralPath $legacy -PathType Container)) { return }
+    foreach ($scriptName in 'run_bridge.pyw', 'run_proxy.pyw', 'server.py') {
+        if (-not (Test-Path -LiteralPath (Join-Path $legacy $scriptName) -PathType Leaf)) { return }
+    }
+    if (-not (Test-DesktopCommanderMcpReady)) { return }
+    foreach ($directory in $legacy, (Split-Path -Parent $legacy)) {
+        if ((Get-Item -LiteralPath $directory -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { return }
+    }
+    if ($env:MCP_PROXY_CONF) {
+        $conf = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($env:MCP_PROXY_CONF)
+        if ($conf -eq $legacy -or $conf.StartsWith("$legacy\", [StringComparison]::OrdinalIgnoreCase)) { return }
+    }
+    [IO.Directory]::Delete($legacy, $true)
 }
 
 function Invoke-UpdateStoppedResume {
     $result = [pscustomobject]@{ Resumed = @(); Failures = @() }
+    $mcpChecked = $false
     foreach ($name in @(Get-UpdateStoppedName)) {
         try {
             switch ($name) {
-                'desktop-commander-mcp' {
+                { $_ -in 'desktop-commander-mcp', 'DesktopCommanderBridge', 'McpAuthProxy' } {
+                    if ($mcpChecked) { continue }
+                    $mcpChecked = $true
+                    if (-not (Test-DesktopCommanderMcpRole)) { continue }
                     . (Join-Path $PSScriptRoot 'desktop_commander_mcp.ps1')
-                    $result.Resumed += @(Invoke-DesktopCommanderMcpStart)
+                    $failures = [System.Collections.Generic.List[string]]::new()
+                    $result.Resumed += @(Invoke-DesktopCommanderMcpStart -Errors $failures)
+                    $result.Failures += $failures.ToArray()
+                    if (-not $failures.Count) {
+                        try {
+                            Invoke-UpdateMcpMigrationCleanup
+                        } catch {
+                            [Console]::Error.WriteLine("旧配置を削除できません: $_。登録と待ち受けを確認し、update-dotfilesを再実行してください。")
+                        }
+                    }
                 }
                 'media-remote' {
-                    Invoke-UpdateStoppedMediaRemoteStart
-                    $result.Resumed += 'メディアリモコン'
+                    if (Invoke-UpdateStoppedMediaRemoteStart) { $result.Resumed += 'メディアリモコン' }
                 }
                 # 知らない名前は新しい版が書いたものなので、その版の再開に任せて残す。  pyfltr: allow-comment
                 default { }
