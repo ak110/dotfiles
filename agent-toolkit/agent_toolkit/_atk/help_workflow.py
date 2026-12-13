@@ -263,7 +263,7 @@ WORKFLOW_HELP: dict[str, dict[str, str]] = {
     },
     "atk wi process-loop periodic-done": {
         "summary": "オーケストレーターが済ませた定期の仕事を記録する",
-        "description": "現在のオーケストレーターが、スーパーバイザーから期日として渡された定期の仕事を済ませたことを記録する。\n\n目的: スーパーバイザーが仕事ごとの前回の実施から次の期日を数え、作業が続く間も定期の仕事を期日どおりに渡せるようにする。\n利用場面: オーケストレーターが`dotfiles-update`（自ホストのdotfilesの更新）・`alerts`（CI失敗とIssue・PRの確認）・`publication`（公開待ちと放置されたレーンの点検）・`queue`（キューの再判定）・`operations`（ログ点検）・`followup`（追従一覧の確認）を済ませたとき。\n対象と出力: process-loopの状態ディレクトリの`periodic.json`へ、指定した仕事ごとに今の時刻を書く。スーパーバイザーは次の起こしからこの時刻からoperationsは3時間、followupは24時間、他は30分間、その仕事を伝言に入れない。\n前提: 現在のオーケストレーターの会話から実行する。他の会話からは失敗し、記録を変えない。\n復元・後始末: 不要。記録しなければスーパーバイザーは次の起こしで同じ仕事を再び渡す。",
+        "description": "現在のオーケストレーターが、スーパーバイザーから期日として渡された定期の仕事を済ませたことを記録する。\n\n目的: スーパーバイザーが仕事ごとの前回の実施から次の期日を数え、作業が続く間も定期の仕事を期日どおりに渡せるようにする。\n利用場面: オーケストレーターが`dotfiles-update`（自ホストのdotfilesの更新）・`alerts`（CI失敗とIssue・PRの確認）・`publication`（公開待ちと放置されたレーンの点検）・`queue`（キューの再判定）・`operations`（ログ点検）・`followup`（追従一覧の確認）・`efficiency`（効率の点検）を済ませたとき。\n対象と出力: process-loopの状態ディレクトリの`periodic.json`へ、指定した仕事ごとに今の時刻を書く。スーパーバイザーは次の起こしからこの時刻からoperationsは3時間、followupとefficiencyは24時間、他は30分間、その仕事を伝言に入れない。\n前提: 現在のオーケストレーターの会話から実行する。他の会話からは失敗し、記録を変えない。\n復元・後始末: 不要。記録しなければスーパーバイザーは次の起こしで同じ仕事を再び渡す。",
         "epilog": "実行例:\n\n  atk wi process-loop periodic-done alerts\n  atk wi process-loop periodic-done dotfiles-update queue\n  atk wi process-loop periodic-done operations followup",
     },
     "atk wi process-loop stop": {

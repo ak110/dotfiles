@@ -166,10 +166,11 @@ def test_add_accepts_colloquial_and_dash_without_warnings(
     _patch_cmd_add_operations(monkeypatch)
     monkeypatch.setenv("CLAUDECODE", "1")
     body = _AGENT_AWI_BODY + "\n説明\u2014補足。すぐ\u6765\u3044。\n"
-    args = _cmd_add_args(tmp_path, body, source="test", dry_run=dry_run)
+    draft = "---\nkind: feature\n---\n" + body
+    args = _cmd_add_args(tmp_path, draft, source="test", dry_run=dry_run)
     if editor:
         args.body_file = None
-        monkeypatch.setattr(_wi_cli_input, "collect_message_via_editor", lambda: body)
+        monkeypatch.setattr(_wi_cli_input, "collect_message_via_editor", lambda: draft)
         add_cli.cmd_add(args, notes, _FIXED_DT, tmp_path)
     else:
         _run_public_add(args, notes, _FIXED_DT, tmp_path)

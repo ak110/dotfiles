@@ -47,6 +47,7 @@ def test_submits_one_awi_per_model_missing_from_the_price_table(notes: pathlib.P
     named = saved["# 単価表に無いモデル`future-sol`の推定費用を出す"]
     assert "alert_keys: model-price:future-sol" in named
     assert "source: alert-monitor" in named
+    assert "kind: bug" in named
     assert f"target_repo: {model_price_alerts.DOTFILES_REPO}" in named
     assert "応答3件" in named
     assert "alert_keys: model-price-unnamed" in saved["# 単価表に無い名前を読めないモデルの推定費用を出す"]

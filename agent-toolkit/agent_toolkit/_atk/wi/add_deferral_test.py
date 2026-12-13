@@ -347,7 +347,7 @@ def test_add_lists_candidates_without_changing_result(
 ) -> None:
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)
-    text = _draft()
+    text = "---\nkind: feature\n---\n" + _draft()
 
     args = _cmd_add_args(tmp_path, text, source="test", dry_run=dry_run)
     _run_public_add(args, notes, _FIXED_DT, tmp_path)

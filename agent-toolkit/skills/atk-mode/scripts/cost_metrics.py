@@ -648,7 +648,7 @@ def _fill_weeks(weeks: dict[str, dict[str, Any]], since: datetime.datetime, unti
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--since", required=True, metavar="DATE", help="開始日時（必須）。日付・ISO 8601、時差なしはローカル時刻。"
+        "--since", metavar="DATE", help="開始日時（efficiencyは7日前、他は必須）。日付・ISO 8601、時差なしはローカル時刻。"
     )
     parser.add_argument("--until", metavar="DATE", help="終了日時。省略時は実行時刻。日付はローカル0時。")
     parser.add_argument(
@@ -666,9 +666,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--only",
-        choices=("mcp", "ci"),
+        choices=("mcp", "ci", "efficiency"),
         help=(
-            "MCPの計測か、初回CIと失敗の証拠だけを集計する。"
+            "MCPの計測、初回CIと失敗の証拠、効率の点検（efficiency）から選ぶ。"
             "MCPの行は週・ツール・版ごとに、結果別件数、入力不正の種類別件数（input_errors: unknown_tool・"
             "missing_required・type_mismatch・other。otherは他の種類に分類されない入力不正で、ツール固有の入力検査の拒否はその一例）、"
             "宣言外の引数を捨てた呼び出し数（calls_with_ignored_fields）、所要の中央値とp95を示す。"
@@ -694,6 +694,8 @@ def main(argv: list[str] | None = None) -> int:
         help="private-notesのGit作業ツリーのパス。省略時はatk config get private_notesと同じ解決。",
     )
     args = parser.parse_args(argv)
+    if not args.since and args.only != "efficiency":
+        parser.error("--since が必要です")
     if args.previous_since is not None and args.only != "ci":
         parser.error("--previous-sinceを使うには --only ci を指定してください")
     if args.only and (args.batch_observation or args.ci_failure_evidence):
@@ -704,8 +706,8 @@ def main(argv: list[str] | None = None) -> int:
             "を残して再実行してください"
         )
     try:
-        since = _parse_cli_timestamp(args.since)
         until = _parse_cli_timestamp(args.until) if args.until else datetime.datetime.now().astimezone()
+        since = _parse_cli_timestamp(args.since) if args.since else until - datetime.timedelta(days=7)
         if since > until:
             raise ValueError("開始が終了より後である")
         previous_ci = None
@@ -718,6 +720,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.batch_observation:
             summary = review_batch_observation.summarize(state_paths.state_dir() / "run-skill", since, until)
             print(json.dumps({"kind": "batch-observation", **summary}, ensure_ascii=False))
+            return 0
+        if args.only == "efficiency":
+            import efficiency_metrics
+
+            notes = (args.private_notes or private_notes.default_private_notes()).expanduser().resolve()
+            state = state_paths.state_dir() / "process-loop" / "supervisor" / "state.json"
+            print(json.dumps(efficiency_metrics.metrics(notes, state, since, until), ensure_ascii=False))
             return 0
         if args.only == "mcp":
             mcp_rows, mcp_coverage = measure_mcp_tool_calls(

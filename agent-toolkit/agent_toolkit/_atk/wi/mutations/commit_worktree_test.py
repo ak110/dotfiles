@@ -98,6 +98,8 @@ def test_adopt_without_commit_records_commit_found_by_wi_trailer(
     assert captured.value.code == 0, capsys.readouterr()
     text = source.read_text(encoding="utf-8")
     assert ("- 対応commit件名: feat: 要求を反映する" in text) is trailer
+    assert "adopted_at:" in text
+    assert ("adopted_components:\n- ." in text) is trailer
     assert "state: processing\n" in other.read_text(encoding="utf-8")
 
 
