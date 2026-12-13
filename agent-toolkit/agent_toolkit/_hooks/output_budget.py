@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 lazy import hashlib
 lazy from collections.abc import Callable, Sequence
 
@@ -146,11 +146,14 @@ def _lead_and_details(item: GeneratedMessage) -> tuple[str, str]:
     return "\n".join(lines[:1] + lines[index:]), "\n".join(lines[1:index]).strip()
 
 
+_SegmentState = Literal["keep", "split", "excerpt", "moved"]
+
+
 @dataclass
 class _Segment:
     text: str
     item: GeneratedMessage | None = None
-    state: str = "keep"
+    state: _SegmentState = "keep"
     lead: str = ""
     saved: str = ""
 

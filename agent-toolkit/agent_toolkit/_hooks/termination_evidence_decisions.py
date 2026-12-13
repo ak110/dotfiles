@@ -5,7 +5,17 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+from typing import TYPE_CHECKING
 lazy from typing import Any
+
+if TYPE_CHECKING:
+    from agent_toolkit._hooks.termination_evidence_state import (
+        DecisionAction,
+        DecisionRecord,
+        PublishScopeOrigin,
+        PublishScopeRecord,
+        PublishScopeValue,
+    )
 
 lazy from agent_toolkit._atk.wi import layout, uwi_scan
 lazy from agent_toolkit._atk.wi.constants import WI_PROCESSABLE_STATES
@@ -48,13 +58,14 @@ def _waiting_uwi(document: dict[str, Any], session_id: str) -> pathlib.Path:
 
 def record_decision(document: dict[str, Any]) -> str:
     session_id = document.get("session_id")
-    action = document.get("action")
+    raw_action = document.get("action")
     if (
         not isinstance(session_id, str)
         or not session_id
-        or action not in {"start", "cancel", "replace", "resume", "wait", "blocked", "publish-scope"}
+        or raw_action not in {"start", "cancel", "replace", "resume", "wait", "blocked", "publish-scope"}
     ):
         raise ValueError("session_idと受理する判断のactionを指定する")
+    action: DecisionAction = raw_action  # type: ignore[assignment] -- 上の集合検査でDecisionActionに限定済み
     if not agent_id.is_main_agent_context({"agent_id": document.get("agent_id", "main")}):
         raise ValueError("終了工程の判断はメインが記録する")
     owner = _delegated_session.owner_session_id(os.environ)
@@ -74,7 +85,7 @@ def record_decision(document: dict[str, Any]) -> str:
         nonlocal selected
         data = _data(state, session_id)
         _sync_queued_inputs(data, None)
-        evidence: dict[str, Any] = {}
+        evidence: dict[str, str] = {}
         if action == "wait":
             target = document.get("target_session_id")
             child = agents_server_observations.session_record(state, target)
@@ -107,33 +118,41 @@ def record_decision(document: dict[str, Any]) -> str:
                 and json.dumps(records[0]["response"], ensure_ascii=False, sort_keys=True) != document["quote"]
             ):
                 raise ValueError("quoteは実際の失敗応答全体のJSONと一致させるか省略する")
+            if not isinstance(call_id, str):
+                raise _FailureEvidenceError("対象作業の実際の失敗call_idを指定する")
             evidence["call_id"] = call_id
         elif action == "publish-scope" and document.get("origin") == "standing-authorization":
             policy = document.get("policy_file")
-            reference = data["inputs"].get(document.get("input_id"))
-            if not isinstance(reference, dict) or reference.get("human") is not True:
+            input_id = document.get("input_id")
+            reference = data["inputs"].get(input_id) if isinstance(input_id, str) else None
+            if not isinstance(input_id, str) or not isinstance(reference, dict) or reference.get("human") is not True:
                 raise ValueError("適用済み認可を使う作業の人間入力のinput_idを渡す")
             if not isinstance(policy, str) or not pathlib.Path(policy).is_absolute():
                 raise ValueError("適用済み認可の実在するpolicy_fileを絶対パスで渡す")
             text = pathlib.Path(policy).read_text(encoding="utf-8")
             if "quote" in document and text != document["quote"]:
                 raise ValueError("quoteは適用済み認可の全文と一致させるか省略する")
-            evidence = {"policy_file": policy, "input_id": document.get("input_id"), "policy_text": text}
+            evidence = {"policy_file": policy, "input_id": input_id, "policy_text": text}
         else:
-            reference = data["inputs"].get(document.get("input_id"))
-            if not isinstance(reference, dict) or reference.get("human") is not True:
+            input_id = document.get("input_id")
+            reference = data["inputs"].get(input_id) if isinstance(input_id, str) else None
+            if not isinstance(input_id, str) or not isinstance(reference, dict) or reference.get("human") is not True:
                 raise ValueError("原入力のinput_idを渡す。生成入力は人間の判断の根拠にできない")
             if "quote" in document and reference.get("text") != document["quote"]:
                 raise ValueError("quoteは指定した原入力の全文と一致させるか省略する")
-            evidence["input_id"] = document["input_id"]
+            evidence["input_id"] = input_id
         if action == "publish-scope":
-            if document.get("scope") not in {
+            raw_scope = document.get("scope")
+            raw_origin = document.get("origin")
+            if raw_scope not in {
                 "既存の判断基準どおり",
                 "push・CIまで",
                 "commitまで",
                 "commitしない",
-            } or document.get("origin") not in {"instruction", "answer", "standing-authorization"}:
+            } or raw_origin not in {"instruction", "answer", "standing-authorization"}:
                 raise ValueError("公開範囲のscopeと原入力のoriginを指定する")
+            scope: PublishScopeValue = raw_scope  # type: ignore[assignment] -- 上の集合検査で限定済み
+            origin: PublishScopeOrigin = raw_origin  # type: ignore[assignment] -- 上の集合検査で限定済み
             selected = document.get("work_id", "")
             if selected:
                 work = data["works"].get(selected)
@@ -141,12 +160,18 @@ def record_decision(document: dict[str, Any]) -> str:
                     raise ValueError("実在するwork_idを指定する")
             else:
                 selected, work = _new_work(data, document.get("input_id", data.get("last_input", "")))
-            work["publish_scope"] = {
-                "scope": document["scope"],
-                "origin": document["origin"],
+            publish_record: PublishScopeRecord = {
+                "scope": scope,
+                "origin": origin,
                 "reason": document["reason"],
-                **evidence,
             }
+            if "input_id" in evidence:
+                publish_record["input_id"] = evidence["input_id"]
+            if "policy_file" in evidence:
+                publish_record["policy_file"] = evidence["policy_file"]
+            if "policy_text" in evidence:
+                publish_record["policy_text"] = evidence["policy_text"]
+            work["publish_scope"] = publish_record
             work["input_at_last_call"] = data.get("last_human_input", data.get("last_input"))
         elif action == "start":
             if entry is not None and document["input_id"] != data.get("last_human_input"):
@@ -163,13 +188,16 @@ def record_decision(document: dict[str, Any]) -> str:
             if not isinstance(work, dict):
                 raise ValueError("実在するwork_idを指定する")
         if action != "publish-scope":
-            work["decisions"].append(
-                {
-                    "action": action,
-                    **{key: value for key, value in evidence.items() if key != "policy_text"},
-                    "reason": document["reason"],
-                }
-            )
+            decision: DecisionRecord = {"action": action, "reason": document["reason"]}
+            if "input_id" in evidence:
+                decision["input_id"] = evidence["input_id"]
+            if "target_session_id" in evidence:
+                decision["target_session_id"] = evidence["target_session_id"]
+            if "uwi_file" in evidence:
+                decision["uwi_file"] = evidence["uwi_file"]
+            if "call_id" in evidence:
+                decision["call_id"] = evidence["call_id"]
+            work["decisions"].append(decision)
         if action == "resume":
             data["current_work"] = selected
         _compact(data)

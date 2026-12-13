@@ -1,6 +1,21 @@
 export type GuidanceSubjects = Record<string, string[]>;
 export type BackgroundWait = { id: string; command: string; replExpiresAt?: number };
-export type RuntimeChange = { id: string; targets: string[]; applyBy: number; ackFile?: string; turnId?: string; phase: "pending" | "running" | "done"; notification?: "ready" | "submitting"; results: { target: string; text?: string; context?: readonly string[]; ref?: number; error?: string }[] };
+export type RuntimeChangeNotification = "ready" | "submitting";
+export type RuntimeChangeResult =
+  | { target: string; text?: string; context?: readonly string[]; ref?: number; error?: undefined }
+  | { target: string; error: string; text?: undefined; context?: undefined; ref?: undefined };
+type RuntimeChangeBase = {
+  id: string;
+  targets: string[];
+  applyBy: number;
+  ackFile?: string;
+  turnId?: string;
+  results: RuntimeChangeResult[];
+};
+export type RuntimeChange =
+  | (RuntimeChangeBase & { phase: "pending"; notification?: undefined })
+  | (RuntimeChangeBase & { phase: "running"; notification?: undefined })
+  | (RuntimeChangeBase & { phase: "done"; notification?: RuntimeChangeNotification });
 
 declare module "claude-code" {
   interface PluginState {

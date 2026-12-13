@@ -1,11 +1,13 @@
 """Hook識別子を固定したLLM通知整形関数を生成する。"""
 
-from typing import NamedTuple
+from __future__ import annotations
+
+from typing import Any, NamedTuple
 lazy import contextlib
 lazy import hashlib
 lazy import inspect
 lazy import json
-lazy from collections.abc import Callable, Generator, Iterator, Sequence
+lazy from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 
 lazy from agent_toolkit._common import message_format as _common_message_format
 lazy from agent_toolkit._common.session_state import read_state, update_state
@@ -143,7 +145,7 @@ def record_delivery(text: str) -> None:
         _delivery_candidates.remove(receipt)
 
 
-def release_delivery_reservations(response: dict) -> None:
+def release_delivery_reservations(response: Mapping[str, Any]) -> None:
     if _output_context["deferred"]:
         return
     text = output_text(response)
@@ -168,7 +170,7 @@ def snapshot_names(previous: object) -> set[str]:
     return {item for item in identities if isinstance(item, str)} if isinstance(identities, list) else set()
 
 
-def model_context_fields(response: dict) -> Iterator[tuple[dict, str]]:
+def model_context_fields(response: Mapping[str, Any]) -> Iterator[tuple[Any, str]]:
     specific = response.get("hookSpecificOutput")
     if isinstance(specific, dict):
         for key in ("additionalContext", "permissionDecisionReason"):
@@ -186,11 +188,11 @@ def model_context_fields(response: dict) -> Iterator[tuple[dict, str]]:
                 yield step, "ephemeralMessage"
 
 
-def output_text(response: dict) -> str:
+def output_text(response: Mapping[str, Any]) -> str:
     return "\n\n".join(owner[key] for owner, key in model_context_fields(response))
 
 
-def emit_response(response: dict) -> None:
+def emit_response(response: Mapping[str, Any]) -> None:
     try:
         print(json.dumps(response, ensure_ascii=False), flush=True)
     except OSError:

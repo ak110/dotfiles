@@ -1,6 +1,6 @@
 import type { EngineInterface, On } from "claude-code";
 import { deliverRecordedTurn, runtimeNotices, WarningDelivery } from "./automated_message.ts";
-import type { RuntimeChange } from "./state.d.ts";
+import type { RuntimeChange, RuntimeChangeNotification, RuntimeChangeResult } from "./state.d.ts";
 
 const key = { plugin: "agent-toolkit", key: "runtimeChange" } as const;
 const recoveryTool = "reconnect_mcp";
@@ -88,7 +88,7 @@ function changeResults(change: RuntimeChange) {
 }
 
 async function advanceNotification(
-  $: EngineInterface, session: string, id: string, from: RuntimeChange["notification"], to: RuntimeChange["notification"],
+  $: EngineInterface, session: string, id: string, from: RuntimeChangeNotification | undefined, to: RuntimeChangeNotification | undefined,
 ): Promise<boolean> {
   if (updating.has(session)) throw new Error("反映記録を更新中");
   updating.add(session);
@@ -111,7 +111,7 @@ async function apply(
     return;
   }
   updating.add(session);
-  let change: RuntimeChange;
+  let change: Extract<RuntimeChange, { phase: "running" }>;
   try {
     const held = (await $.state.get(key)).value;
     if (held?.phase !== "pending" || held.turnId !== turnId) return;
@@ -138,7 +138,7 @@ async function apply(
     const targets = ["agents_server", "plugins"].filter((target) => change.targets.includes(target));
     for (const target of targets) {
       if (Date.now() >= change.applyBy) break;
-      let outcome: RuntimeChange["results"][number];
+      let outcome: RuntimeChangeResult;
       try {
         outcome = { target, ...(target === "plugins"
           ? await $.command.run({ command: "reload-plugins", args: "--force" })
