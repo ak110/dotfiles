@@ -6,7 +6,7 @@
 報告行の抽出は`runtime_inserted`（`improvement_report_items`）を使い、コード例と引用を報告から除く。
 未調査の理由の判定は`send_to_user`の送達後にも行う（`hooks/send_to_user.tsx`の`UNINVESTIGATED_REASON`）。
 判定語を変える場合は両方を合わせる。
-書式の案内は送達前（`main`が受ける`send_to_user`の送信前照会）と送達後のStopの両方で出す。
+書式の案内は送達前の`send_to_user_preflight`の原稿照会と、送達後の`send_to_user`の結果やStopで出す。
 Stopの通知は、同じターンで一度継続した後（`stop_hook_active`が真）には繰り返さない。
 
 委譲先での実行可否: 委譲先は改善点と逸脱を委譲元へ返却し、委譲元が処置とAWI化を判断するため判定しない。
