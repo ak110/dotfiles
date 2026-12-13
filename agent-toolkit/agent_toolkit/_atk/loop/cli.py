@@ -24,6 +24,7 @@ from agent_toolkit._atk.loop import (
     judgment,
     message_box,
     orchestrator_identity,
+    orchestrator_status,
     periodic,
     report_history,
     runner,
@@ -65,13 +66,13 @@ def print_throughput(private_notes: pathlib.Path, now: float) -> None:
     """
     from agent_toolkit._atk.serve import process_loop_status, wi_operations  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
 
-    counts = process_loop_status.throughput(wi_operations.Operations(private_notes), now)
+    counts = process_loop_status.throughput(wi_operations.Operations(private_notes), now, judged=True)
     short, long = counts["windows"]
     print(
         f"採用（マージ用AWIを除く）: 直近3時間 {_count_text(long['adopted_regular'])}、"
         f"直近30分 {_count_text(short['adopted_regular'])}"
         f"（マージ用AWIを含めると直近3時間 {_count_text(long['adopted'])}）、"
-        f"目標 直近3時間 {process_loop_status.TARGET_REGULAR_3H}件"
+        f"直近3時間の{process_loop_status.target_text(long['adopted_regular'], counts['backlog_regular'])}"
     )
     print(f"着手できる通常のAWI: {_count_text(counts['ready_regular'])}（依存先と一緒に処理できるAWIを含む）")
 
@@ -175,41 +176,18 @@ def print_status(private_notes: pathlib.Path | None = None) -> None:
     print(f"記録: {directory}")
 
 
-_TURN_ACTIVE = ("running", "pending", "starting")
-_TURN_BOUNDARY = ("completed",)
-_UNREACHABLE = "照会できない"
-
-
 def _session_status(session_id: str) -> str | None:
     """`atk agents show`の会話の状態を返す。agents_serverが知らない会話はNone。  pyfltr: allow-comment"""
     try:
         result = children.atk(["agents", "show", session_id], session_id=None, timeout=60)
     except OSError, subprocess.SubprocessError:
-        return _UNREACHABLE
+        return orchestrator_status.UNREACHABLE
     if result.returncode != 0:
-        return None if sessions.UNKNOWN in result.stdout + result.stderr else _UNREACHABLE
+        return None if sessions.UNKNOWN in result.stdout + result.stderr else orchestrator_status.UNREACHABLE
     try:
         return str(children.json_output(result).get("status") or "")
     except ValueError:
-        return _UNREACHABLE
-
-
-def _launch_waits(state: dict[str, Any]) -> list[str]:
-    """後任の起動を待っている理由と、次に起動を試す時刻。  pyfltr: allow-comment"""
-    waits: list[str] = []
-    if isinstance(until := state.get("failure_pause_until"), (int, float)):
-        waits.append(f"停止が続いたため起動を休止（{display_time.format_display_time(until)}に再び試す）")
-    if isinstance(until := state.get("launch_wait_until"), (int, float)):
-        engines = "・".join(state.get("launch_wait_engines") or []) or "全engine"
-        waits.append(
-            f"利用上限・ペース保護で使える候補が無い（外した候補: {engines}、"
-            f"{display_time.format_display_time(until)}に起動を試す）"
-        )
-    if isinstance(until := state.get("usage_limit_until"), (int, float)):
-        waits.append(f"利用上限の解除待ち（{display_time.format_display_time(until)}に起動を試す）")
-    if isinstance(handoff := state.get("pending_handoff"), dict):
-        waits.append(f"交代の途中（理由: {handoff.get('reason') or '不明'}）")
-    return waits
+        return orchestrator_status.UNREACHABLE
 
 
 def orchestrator_line(state: dict[str, Any], status: str | None) -> str:
@@ -219,14 +197,15 @@ def orchestrator_line(state: dict[str, Any], status: str | None) -> str:
     """
     orchestrator = state.get("orchestrator")
     name = f"{orchestrator}（第{state.get('generation', '?')}世代）" if orchestrator else "なし"
-    waits = _launch_waits(state)
-    if status in _TURN_ACTIVE and not waits:
+    waits = orchestrator_status.launch_waits(state)
+    phase = orchestrator_status.classify(waits, status)
+    if phase == "動作中":
         return f"オーケストレーター: {name}、動作中（turnを実行中）"
-    if waits:
+    if phase == "起動待ち":
         return f"オーケストレーター: 動いていない（{'。'.join(waits)}）。直前の会話: {name}"
-    if status in _TURN_BOUNDARY:
+    if phase == "待機中" and status is not None:
         return f"オーケストレーター: {name}、turnの区切りで待機中（届いた伝言で再開する）"
-    if status == _UNREACHABLE:
+    if phase is None:
         return f"オーケストレーター: {name}、会話の状態を照会できない"
     if status is None:
         return (
@@ -678,7 +657,13 @@ def cmd_judgment(args: argparse.Namespace) -> int:
         if checked.tzinfo is None or not 0 < checked.timestamp() <= time.time():
             raise ValueError("点検時刻は時差付きで現在までの時刻を指定する")
         text = args.file.read_text(encoding="utf-8").strip()
-        report_history.record(runner.root(), _own_session(), int(checked.timestamp()), text)
+        directory, session = runner.root(), _own_session()
+        try:
+            releases = snapshot.collect()["next_release"]
+        except OSError, ValueError, subprocess.SubprocessError:
+            releases = None
+        report_history.record(directory, session, int(checked.timestamp()), text, next_release=releases)
+        periodic.record(directory, session, ["report"])
         outcome.report_success("process-loop画面の点検報告を記録した")
         headings = ["次のリリース", "前回の報告から使えるようになったもの", "進行中の変更"]
         lines = [line for line, outside in formatters.markdown_body_lines(text) if outside]
@@ -734,9 +719,8 @@ def _summary(text: str, limit: int = 80) -> str:
 
 
 def build_periodic_done_parser(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument(
-        "jobs", nargs="+", choices=periodic.KEYS, metavar="JOB", help=f"済ませた定期の仕事（{'・'.join(periodic.KEYS)}）"
-    )
+    manual = tuple(key for key in periodic.KEYS if key != "report")
+    parser.add_argument("jobs", nargs="+", choices=manual, metavar="JOB", help=f"済ませた定期の仕事（{'・'.join(manual)}）")
 
 
 def cmd_periodic_done(args: argparse.Namespace) -> int:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import pathlib
@@ -325,12 +326,15 @@ def test_throughput_counts_regular_adoptions_in_the_window_and_status_prints_the
     assert counts["windows"][1] == {"adopted": 5, "adopted_regular": 3}
     assert counts["windows"][0] == {"adopted": 1, "adopted_regular": 0}
     assert counts["ready_regular"] == 1
+    assert "backlog_regular" not in counts, "画面の集計は積み残しを読まない"
+    judged = status.throughput(status.wi_operations.Operations(tmp_path), now, judged=True)
+    assert (judged["backlog_regular"], judged["verdict_regular"]) == (0, "供給分を処理済み"), "窓の開始時点に無い候補は数えない"
 
     loop_cli.print_throughput(tmp_path, now)
     assert (
-        "採用（マージ用AWIを除く）: 直近3時間 3件、直近30分 0件（マージ用AWIを含めると直近3時間 5件）、目標 直近3時間 60件"
-        in capsys.readouterr().out
-    )
+        "採用（マージ用AWIを除く）: 直近3時間 3件、直近30分 0件（マージ用AWIを含めると直近3時間 5件）、"
+        "直近3時間の目標60件、積み残し0件（供給分を処理済み）"
+    ) in capsys.readouterr().out
 
     unreadable = tmp_path_factory.mktemp("unreadable-notes")
     loop_cli.print_throughput(unreadable, now)
@@ -370,7 +374,15 @@ def test_status_counts_only_unstarted_ready_regular_wis(
         None
         if rows is None
         else [
-            dict(kind="awi", state=state, ready=eligible, merge_branch=merge, answered=None) for state, eligible, merge in rows
+            dict(
+                filename=f"20261207-000000-00{index}.md",
+                kind="awi",
+                state=state,
+                ready=eligible,
+                merge_branch=merge,
+                answered=None,
+            )
+            for index, (state, eligible, merge) in enumerate(rows)
         ]
     )
     monkeypatch.setattr(status, "_queue", lambda _ops: queue)
@@ -391,6 +403,59 @@ def test_status_counts_only_unstarted_ready_regular_wis(
     assert [window["adopted_regular"] for window in result["windows"]] == [0, 0]
 
 
+@pytest.mark.parametrize(
+    ("row", "initial", "counted"),
+    [
+        ({}, "inbox", True),
+        ({"merge_branch": True}, "inbox", False),
+        ({"kind": "uwi"}, "inbox", False),
+        ({"ready": False}, "inbox", False),
+        ({"state": "hold"}, "inbox", False),
+        ({"filename": "20261207-120000-001.md"}, None, False),
+        ({"depends_on": ["20261207-050000-009.md"]}, "inbox", False),
+        ({"depends_on": ["20261201-000000-001.md"]}, "inbox", True),
+        ({"cooldown_until": "2026-12-07T11:00:00+00:00"}, "inbox", False),
+        ({"cooldown_until": "2026-12-07T08:00:00+00:00"}, "inbox", True),
+        ({}, "hold", False),
+        ({}, "processing", False),
+        ({"filename": "20261207-050000-009.md"}, "inbox", True),
+        ({"state": "processing", "ready": False, "filename": "20261207-010000-002.md"}, "inbox", True),
+        ({"state": "processing", "ready": False, "filename": "20261207-010000-002.md"}, "processing", True),
+        ({"state": "processing", "ready": False, "filename": "20261207-010000-002.md"}, "hold", False),
+        ({"state": "processing", "ready": False, "filename": "20261207-010000-003.md"}, "inbox", False),
+    ],
+)
+def test_backlog_counts_only_work_that_was_available_before_the_window(
+    row: dict[str, object], initial: str | None, counted: bool
+) -> None:
+    """窓より前から処理できたのに残る非マージAWIだけを積み残しに数え、最近処理できるようになった仕事を除く。
+
+    窓の開始時点に保留か他の押さえだった仕事は除き、窓の中で本文が変わっただけの仕事は数える。
+    pyfltr: allow-comment
+    """
+    now = datetime.datetime(2026, 12, 7, 12, tzinfo=datetime.UTC).timestamp()
+    base = {"filename": "20261207-010000-001.md", "kind": "awi", "state": "inbox", "ready": True, "merge_branch": False}
+    item = {**base, **row}
+    changes = ({"20261207-120000-001.md": int(now) - 60}, {"20261207-050000-009.md": int(now) - 600})
+    lanes = frozenset({"20261207-010000-002.md"})
+    assert status.backlog([item], lanes, changes, {str(item["filename"]): initial}, now) == int(counted)
+
+
+def test_verdict_counts_supply_shortage_without_old_work_as_keeping_up() -> None:
+    """採用が上限に届くか積み残しが無ければ未達にせず、読めない値は判定しない。  pyfltr: allow-comment"""
+    cap = status.TARGET_REGULAR_3H
+    assert status.verdict(cap, None) == "達成", "上限に届けば積み残しを読めなくても達成"
+    assert status.verdict(12, 0) == "供給分を処理済み"
+    assert status.verdict(12, 3) == "未達", "古い仕事が残れば採用が少なくても未達"
+    assert status.verdict(None, 0) is None and status.verdict(12, None) is None
+    assert status.backlog(None, frozenset(), ({}, {}), {}, 0.0) is None
+    assert status.backlog([], None, ({}, {}), {}, 0.0) is None
+    assert status.backlog([], frozenset(), None, {}, 0.0) is None
+    assert status.backlog([], frozenset(), ({}, {}), None, 0.0) is None
+    assert status.target_text(12, 0) == f"目標{cap}件、積み残し0件（供給分を処理済み）"
+    assert status.target_text(12, None) == f"目標{cap}件、積み残し未確認（判定できない）"
+
+
 def test_failures_lists_only_operations_past_the_notice_limit_with_shown_reason() -> None:
     now = 10_000.0
     stale = now - supervisor_streaks.FAILURE_STALE_SECONDS - 1
@@ -409,3 +474,38 @@ def test_failures_lists_only_operations_past_the_notice_limit_with_shown_reason(
         {"label": "送信", "since": 20.0, "shown": "", "hint": "打てる手", "orchestrator": False},
     ], "上限前・止んだ失敗・操作名の無い旧版の記録は出さず、照合用の識別子は理由に出さない"
     assert status._failures(None, now) == []  # pylint: disable=protected-access
+
+
+@pytest.mark.parametrize(
+    ("turn", "expected", "line"),
+    [
+        ("running", "動作中", "turnを実行中"),
+        ("pending", "動作中", "turnを実行中"),
+        ("starting", "動作中", "turnを実行中"),
+        ("completed", "待機中", "turnの区切り"),
+        (None, "待機中", "登録に無い"),
+        ("failed", "停止", "会話の状態: failed"),
+        ("interrupted", "停止", "会話の状態: interrupted"),
+        ("stopped", "停止", "会話の状態: stopped"),
+        ("other", "停止", "会話の状態: other"),
+        ("照会できない", None, "状態を照会できない"),
+    ],
+)
+def test_orchestrator_display_matches_cli(monkeypatch, turn, expected, line):
+    from types import SimpleNamespace
+
+    state = {"supervisor_id": "owner", "orchestrator": "current"}
+    snapshot = SimpleNamespace(failures=turn == "照会できない", sessions={} if turn is None else {"current": {"status": turn}})
+    monkeypatch.setattr(status.status_reader, "load_root", lambda _: snapshot)
+    assert line in loop_cli.orchestrator_line(state, turn)
+    assert status.orchestrator_display(state, True) == expected
+    assert status.orchestrator_display(state, False) == "停止"
+    assert status.orchestrator_display(None, True) is None
+    assert status.orchestrator_display(state | {"pending_handoff": {}}, True) == "起動待ち"
+    for key in ("launch_wait_until", "failure_pause_until", "usage_limit_until"):
+        waiting = state | {key: 1796562000}
+        label = status.orchestrator_display(waiting, True)
+        assert label is not None
+        assert label.startswith("起動待ち") and label.removeprefix("起動待ち ").strip() in loop_cli.orchestrator_line(
+            waiting, turn
+        )

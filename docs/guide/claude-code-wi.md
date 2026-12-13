@@ -214,7 +214,8 @@ atk config set ops_sources '[{"name":"app","repo":"example.org/team/app","argv":
 
 - 横断状況（`atk status`）: ローカルのcloneやworktreeを関連付けて巡回を有効にした登録先の要対応・WI件数・レーン・取得不能情報を系統別に表示する。
   `--target-repo ~/project`で限定でき、最新のprivate-notesが必要なときだけ`--pull`を付ける
-- スーパーバイザー稼働（`atk wi process-loop status`）: スーパーバイザー自身の稼働と、直近3時間・30分の採用件数（マージ用AWI除外・含む）を表示する
+- スーパーバイザー稼働（`atk wi process-loop status`）: スーパーバイザー自身の稼働と、直近3時間・30分の採用件数（マージ用AWI除外・含む）、処理量の目標（3時間で60件）と判定を表示する。
+  3時間より前から処理できたのに残る仕事（積み残し）が0件なら、60件に届かなくても投入された仕事を処理しきったと判定する
 - CI失敗とGitHub Issue・PRの取り込み: オーケストレーターは30分ごとに`atk wi check-alerts --configured-repos`で巡回が有効な手元の全リポジトリを確認する。
   手動でも同じコマンドを使える。
   現在の作業ツリーだけなら引数なし、別の1件なら`--target-repo <作業ツリー>`を指定する。

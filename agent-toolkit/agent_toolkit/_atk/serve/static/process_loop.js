@@ -1,6 +1,6 @@
 import {BASE_PATH, formatDisplayTime, identifierElement, recordUpdateSuccess, recoverRead, setDisplayedReadError, textWithIdentifiers} from "./common.js";
 import {renderSessionEvent} from "./session_event.js";
-import {decorateWiReferences} from "./wi_reference.js";
+import {decorateWiReferences, wiLink} from "./wi_reference.js";
 import {registerScreen} from "./shell.js";
 import "./process_loop_intervene.js";
 
@@ -48,7 +48,8 @@ const logButton = document.getElementById("process-loop-log-button");
 const statusAtText = document.getElementById("process-loop-status-at");
 const UNKNOWN = "未確認";
 const SUPERVISOR_STOPPED = "スーパーバイザーの停止";
-const ORCHESTRATOR_STOPPED = "オーケストレーターの停止";
+let lastOrchestrator = null;
+let statusHost = null;
 let statusPending = false;
 let statusChanged = false;
 let statusAt = null;
@@ -68,9 +69,14 @@ function statusPairs(rows) {
 
 function displayStatus(data) {
   const state = stopped => stopped == null ? UNKNOWN : stopped ? "停止" : "稼働中";
+  if (statusHost !== data.host) {
+    lastOrchestrator = null;
+    statusHost = data.host;
+  }
+  lastOrchestrator = data.orchestrator_status ?? lastOrchestrator;
   statusSummary.replaceChildren(...statusPairs([
     ["スーパーバイザー", state(data.actions[SUPERVISOR_STOPPED])],
-    ["オーケストレーター", state(data.actions[ORCHESTRATOR_STOPPED])],
+    ["オーケストレーター", lastOrchestrator ?? UNKNOWN],
   ]));
 }
 
@@ -94,14 +100,51 @@ function showLog(log) {
   else logTop = scroller.scrollTop;
   overview.hidden = log;
   transcript.hidden = !log;
-  overviewButton.setAttribute("aria-pressed", String(!log));
-  logButton.setAttribute("aria-pressed", String(log));
+  overviewButton.setAttribute("aria-selected", String(!log));
+  logButton.setAttribute("aria-selected", String(log));
+  overviewButton.tabIndex = log ? -1 : 0;
+  logButton.tabIndex = log ? 0 : -1;
   scroller.scrollTop = log ? logTop : overviewTop;
   if (log && followingTail) followTail();
   if (log) loadOlderNearTop();
 }
 overviewButton.addEventListener("click", () => showLog(false));
 logButton.addEventListener("click", () => showLog(true));
+for (const tab of [overviewButton, logButton]) {
+  tab.addEventListener("keydown", event => {
+    if (!["ArrowRight", "ArrowLeft"].includes(event.key)) return;
+    event.preventDefault();
+    showLog(tab === overviewButton);
+    (tab === overviewButton ? logButton : overviewButton).focus();
+  });
+}
+
+function renderReleases(releases) {
+  const heading = [...reportBody.querySelectorAll("h2")].find(node => node.textContent.trim() === "次のリリース");
+  if (!heading) return;
+  let end = heading.nextElementSibling;
+  while (end && end.tagName !== "H2") end = end.nextElementSibling;
+  const body = heading.parentElement;
+  if (releases === null) {
+    const notice = document.createElement("p");
+    notice.textContent = "一覧を取得できなかった";
+    body.insertBefore(notice, end);
+    return;
+  }
+  for (const [repo, items] of Object.entries(releases)) {
+    if (!items.length) continue;
+    const title = document.createElement("h3");
+    title.textContent = repo;
+    const list = document.createElement("ul");
+    for (const item of items) {
+      const line = document.createElement("li");
+      line.append(wiLink(item.filename), " ", item.title);
+      list.append(line);
+    }
+    body.insertBefore(title, end);
+    body.insertBefore(list, end);
+  }
+}
 
 function renderReport(index) {
   reportIndex = index;
@@ -112,6 +155,7 @@ function renderReport(index) {
   nextReport.disabled = latestReport.disabled = index === 0;
   // pyfltr: allow-comment serveが生HTMLを無効にして整形した本文だけを使う。
   reportBody.innerHTML = row?.html ?? "";
+  if (row && Object.hasOwn(row, "next_release")) renderReleases(row.next_release);
   decorateWiReferences(reportBody);
 }
 previousReport.addEventListener("click", () => renderReport(reportIndex + 1));

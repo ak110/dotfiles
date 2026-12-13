@@ -17,9 +17,8 @@ NOTE_HEADING = "送り手の注記・依頼（ユーザーの指示ではない�
 def periodic_line(job: periodic.Job, done: float | None) -> str:
     title, action = periodic_notice(job.key)
     previous = clock(done) if done is not None else "記録なし"
-    return (
-        f"- 定期: {title}の期日（前回 {previous}）。{action}。済んだらatk wi process-loop periodic-done {job.key}で記録する。"
-    )
+    line = f"- 定期: {title}の期日（前回 {previous}）。{action}。"
+    return line if job.key == "report" else line + f"済んだらatk wi process-loop periodic-done {job.key}で記録する。"
 
 
 def integration_line(repo: str, branch: str, lanes: list[str]) -> str:
