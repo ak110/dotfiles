@@ -67,6 +67,7 @@ class TestDefaultSteps:
         "Windowsレジストリ設定",
         "SendTo ショートカット (Windows)",
         "メディアリモコン自動起動 (Windows/media_remote)",
+        "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)",
         "ユーザー PATH 整理 (Windows)",
     }
     _LINUX_STEPS = {
@@ -93,6 +94,7 @@ class TestDefaultSteps:
         assert steps[-1].name == "ユーザー PATH 整理 (Windows)"
         assert [step.name for step in steps if step.after_all_preceding] == [
             "dotfilesプラグインの反映",
+            "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)",
             "ユーザー PATH 整理 (Windows)",
         ]
 
@@ -137,7 +139,11 @@ class TestDefaultSteps:
         assert all(result.ok for result in results)
         assert calls.count(plugin.name) == 1
         if platform == "win32":
-            assert calls[-2:] == [plugin.name, "ユーザー PATH 整理 (Windows)"]
+            assert calls[-3:] == [
+                plugin.name,
+                "DesktopCommanderBridge・McpAuthProxy (Windows/desktop_commander_mcp)",
+                "ユーザー PATH 整理 (Windows)",
+            ]
         else:
             assert calls[-1] == plugin.name
 

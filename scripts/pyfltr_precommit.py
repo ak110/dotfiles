@@ -16,15 +16,16 @@ import sys
 import tomllib
 import typing
 
-from agent_toolkit._atk import run_command
-from agent_toolkit._common import delegated_session, inherited_venv, json_lines, process_tree
-from agent_toolkit._common.shell_segments import extract_execution_pipelines
-from agent_toolkit._common.shell_tokens import strip_redirections
-from agent_toolkit._git import command as git_command
-from agent_toolkit._testing import pytest_timeout_floor
 lazy import pyfltr.verification_sync
 lazy import yaml
-lazy from pyfltr.command import execution_slot
+lazy from agent_toolkit._atk import run_command
+lazy from agent_toolkit._common import delegated_session, inherited_venv, json_lines, process_tree
+lazy from agent_toolkit._common.shell_segments import extract_execution_pipelines
+lazy from agent_toolkit._common.shell_tokens import strip_redirections
+lazy from agent_toolkit._git import command as git_command
+lazy from agent_toolkit._testing import pytest_timeout_floor
+lazy from pyfltr.command import execution_slot, targets
+lazy from pyfltr.comment_check import cli as comment_cli
 lazy from pyfltr.config.config import Config, load_config
 
 _QUERY_TIMEOUT_SECONDS = 60
@@ -149,6 +150,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="atk lane integrateへ、共有実行枠をこのスクリプトが取ることを示す。--integrationと組で指定する。",
     )
+    parser.add_argument("--comment-check", action="store_true", help="除外設定を適用してコメントだけを検査する。")
     parser.add_argument("--hook", action="store_true", help="prekの入口。変更ファイルの軽量な静的検査を実行する。")
     parser.add_argument(
         "--verification-records",
@@ -156,6 +158,20 @@ def main(argv: list[str] | None = None) -> int:
         help="prekの入口。削除を含むステージ済みの変更に当たる形式検証の記録だけを照合する。",
     )
     args = parser.parse_args(argv)
+    if args.comment_check:
+        if (
+            not args.files
+            or args.hook
+            or args.static_record
+            or args.review_static
+            or args.integration
+            or args.verification_records
+            or args.verification_manages_slot
+        ):
+            parser.error("--comment-checkには対象パスだけを指定する")
+        config = load_config()
+        files = [file for file in args.files if targets.excluded(pathlib.Path(file), config) is None]
+        return comment_cli.main(["--", *files]) if files else 0
     if args.verification_records:
         if args.files or args.hook or args.static_record or args.review_static or args.integration:
             parser.error("--verification-recordsは単独で指定する")

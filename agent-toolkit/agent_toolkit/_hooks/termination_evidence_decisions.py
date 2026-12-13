@@ -37,6 +37,8 @@ def _waiting_uwi(document: dict[str, Any], session_id: str) -> pathlib.Path:
     parsed = parse_frontmatter(text)
     if parsed is None or parsed[0].get("type") != "uwi" or parsed[0].get("submitter_session") != session_id:
         raise ValueError("現在の会話が投入したUWIを指定する")
+    if uwi_scan.is_report(text):
+        raise ValueError("回答を求めない報告は確認待ちに使えない。回答が要る時は質問のUWIを指定する")
     if uwi_scan.is_uwi_answered(text):
         raise ValueError("未回答のUWIを指定する")
     if "quote" in document and document["quote"] != text:

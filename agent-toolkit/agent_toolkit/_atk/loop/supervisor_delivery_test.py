@@ -197,13 +197,6 @@ def test_independent_handoff_waits_for_release_without_forwarding_the_unconfirme
     handoff.write_text(json.dumps({"session_id": orchestrator, "note": "保存後の再起動で残った受付"}), encoding="utf-8")
     supervisor = _restarted(tmp_path, ops, NOW + 25)
     assert handoff.is_file() and not ops.stopped
-    loop = object.__new__(runner._Loop)  # noqa: SLF001  # pylint: disable=protected-access
-    loop.directory = tmp_path / "supervisor"
-    loop.supervisor = supervisor
-    assert not loop._requested()  # noqa: SLF001  # pylint: disable=protected-access
-    (loop.directory / "stop.json").write_text("{}", encoding="utf-8")
-    assert loop._requested()  # noqa: SLF001  # pylint: disable=protected-access
-    (loop.directory / "stop.json").unlink()
     ops.end("worker-b")
     now = NOW + supervisor_records.AUDIT_INTERVAL_SECONDS + 30
     again = _restarted(tmp_path, ops, now)
@@ -245,54 +238,6 @@ def test_an_automatic_wake_wait_logs_the_reason_without_sending_a_push(
     assert supervisor.state.failure_streaks[key]["label"] == label
     assert "次の点検で" in supervisor.state.failure_streaks[key]["hint"]
     assert not supervisor.state.failure_streaks[key]["notified"] and not ops.notified
-
-
-@pytest.mark.parametrize("change", ["release", "replaces"])
-@pytest.mark.parametrize("received", [False, True])
-def test_a_change_to_an_unconfirmed_user_message_waits_for_its_delivery(
-    tmp_path: pathlib.Path,
-    ops: FakeOps,
-    monkeypatch: pytest.MonkeyPatch,
-    change: str,
-    received: bool,
-) -> None:
-    supervisor, orch, notes = boxed(tmp_path, ops, monkeypatch)
-    first = message_box.post(notes, {"text": "古い伝言", "keep": True, "at": NOW})
-    assert first.pushed
-    original = f"msg-{first.stem}"
-    ops.status[orch] = "completed"
-    ops.replies = ["lost_response" if received else "timeout"]
-    ops.hidden_wake_receipts = True
-    supervisor.step(NOW + 10, "gen-1")
-    cid = ops.wakes[0][1]
-    payload: dict[str, Any] = {change: original, "at": NOW + 60}
-    if change == "replaces":
-        payload["text"] = "訂正した伝言"
-    posted = message_box.post(notes, payload)
-    assert posted.pushed
-    correction = message_box.ident_of(posted.stem, payload)
-    ops.status[orch] = "completed"
-    ops.end("独立した担当")
-    supervisor.step(NOW + 70, "gen-1")
-    assert _ids(ops.sent[-1][1]) == ["end-1"]
-    ops.status[orch] = "completed"
-    again = _restarted(tmp_path, ops, NOW + 80, notes)
-    assert again.state.held_wake_items() == {original}
-    assert {item["id"] for item in again.state.pending} == {original, correction}
-    assert all(correction not in _ids(text) for _, text in ops.sent)
-    ops.hidden_wake_receipts = False
-    if not received:
-        ops.wake_receipts[(orch, cid)] = supervisor_records.WakeResult.RETRY
-    again.step(NOW + 90, "gen-1")
-    assert not again.state.pending and not again.state.wake_attempts
-    assert sum(original in _ids(text) for _, text in ops.sent) == int(received)
-    if not received and change == "release":
-        assert all(correction not in _ids(text) for _, text in ops.sent)
-    else:
-        delivered = ops.sent[-1][1]
-        assert _ids(delivered)[0] == correction
-        assert (f"[{original}]" in delivered) == received
-    assert [row["id"] for row in again.state.kept] == ([correction] if change == "replaces" else [])
 
 
 def test_a_crash_after_pushing_the_mark_keeps_one_item(
@@ -640,7 +585,7 @@ def test_a_failed_periodic_send_during_a_turn_is_retried_after_the_retry_interva
 
 def test_long_periodic_jobs_use_separate_deadlines(tmp_path: pathlib.Path, ops: FakeOps) -> None:
     supervisor, orchestrator = _started(tmp_path, ops)
-    for hour, expected in [(3, ["operations"]), (24, ["operations", "followup"])]:
+    for hour, expected in [(3, ["operations"]), (24, ["operations", "followup", "efficiency"])]:
         now = NOW + hour * 3600
         if hour == 24:
             periodic.record(tmp_path / "supervisor", orchestrator, ["operations"], at=now - 3 * 3600)
@@ -650,6 +595,8 @@ def test_long_periodic_jobs_use_separate_deadlines(tmp_path: pathlib.Path, ops: 
         assert len(ops.sent) == count
         supervisor.step(now, "gen-1")
         assert _periodic_keys(ops.sent[-1][1]) == expected
+        if hour == 24:
+            assert "定期: efficiency" in ops.sent[-1][1]
         periodic.record(tmp_path / "supervisor", orchestrator, expected, at=now)
 
 

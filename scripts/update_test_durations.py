@@ -13,13 +13,9 @@ def read_durations(paths: list[Path]) -> dict[str, float]:
         try:
             root = ET.parse(path).getroot()
         except OSError as error:
-            raise ValueError(
-                f"JUnitを読み取れません: {path}: {error}。入力パスと読取権限を確認して再実行してください"
-            ) from error
+            raise ValueError(f"JUnitを読み取れません: {path}: {error}") from error
         except ET.ParseError as error:
-            raise ValueError(
-                f"JUnit XMLが不正です: {path}: {error}。成功runのJUnit XMLを再取得して再実行してください"
-            ) from error
+            raise ValueError(f"JUnit XMLが不正です: {path}: {error}") from error
         cases = list(root.iter("testcase"))
         if root.tag not in {"testsuites", "testsuite"} or not cases:
             raise ValueError(f"JUnitの試験がありません: {path}")
@@ -53,16 +49,11 @@ def main() -> int:
         durations = read_durations(args.junit)
         recorded = {nodeid: value for nodeid, value in durations.items() if value >= 1.0}
     except ValueError as error:
-        detail = str(error)
-        if "再実行してください" not in detail:
-            detail += "。同じ成功runの全JUnit XMLを再取得し、識別子・所要・成功結果を確認して再実行してください"
-        parser.error(detail)
+        parser.error(str(error))
     try:
         args.output.write_text(json.dumps(recorded, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     except OSError as error:
-        parser.error(
-            f"所要記録を保存できません: {args.output}: {error}。保存先の親ディレクトリと書込権限を確認して再実行してください"
-        )
+        parser.error(f"所要記録を保存できません: {args.output}: {error}")
     print(f"入力{len(args.junit)}本: {len(durations)}件、保存: {len(recorded)}件（1秒以上）")
     return 0
 

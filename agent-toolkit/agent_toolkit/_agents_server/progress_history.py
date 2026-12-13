@@ -234,7 +234,7 @@ def progress_coverage(
                 parent = session_id if moved_here else host
                 if status == "running":
                     row = dict(row)
-                    session_listing.apply_owner_exit(row, observed_root=path.parent.name)
+                    session_listing.apply_owner_exit(row)
                     status = row["status"]
                 if sessions is not None:
                     sessions[identifier] = {**row, "parent_session_id": parent}

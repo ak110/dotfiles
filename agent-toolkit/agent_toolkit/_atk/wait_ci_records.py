@@ -133,14 +133,6 @@ _NEXT_ACTION_FOLLOW_DIVERGED = (
     "置き換えた主体と理由を確かめ、対象SHAのCI結果が必要なら改めてpushして待機する"
 )
 
-
-_NEXT_ACTION_FOLLOW_REPLACED = (
-    "後続runの完了までに、push先のブランチの先端が判定した後続commitを含まない形に置き換えられた"
-    "（対象SHAへの巻き戻しか、別の子孫への置き換え）。"
-    "置き換えた主体と理由を確かめ、今の先端のCI結果が必要なら、先端のSHAのrunを確かめて"
-    "（取り消し済みなら再実行して）そのSHAで改めて待機する"
-)
-
 _NEXT_ACTION_INTERRUPTED = "同じ引数で再実行すると待機を再開できる"
 
 

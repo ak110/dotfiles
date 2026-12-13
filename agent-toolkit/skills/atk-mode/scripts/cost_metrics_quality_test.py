@@ -57,7 +57,6 @@ def _github_run(run_id: int, created_at: str, **fields: Any) -> dict[str, Any]:
         "head_sha": "b" * 40,
         "head_branch": "main",
         "head_repository": {"id": 31},
-        "head_commit": {"timestamp": created_at},
         "created_at": created_at,
         **fields,
     }
@@ -284,13 +283,7 @@ def test_first_pass_missing_is_not_success() -> None:
 def test_ci_period_leaves_failed_list_unsettled(
     dataset: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _github_runs(
-        monkeypatch,
-        [
-            _github_run(42, "2026-10-06T12:00:00+00:00", head_commit={"timestamp": "2026-09-01T12:00:00+00:00"}),
-        ],
-        {},
-    )
+    _github_runs(monkeypatch, [_github_run(42, "2026-10-06T12:00:00+00:00", workflow_id=None)], {})
     original = session_ci_first_runs._github
 
     def github(endpoint: str, *, paginate: bool = False) -> Any:
@@ -537,14 +530,12 @@ def test_mcp_period_uses_individual_latencies_and_separates_versions(
 
 
 @pytest.mark.parametrize("other", ["--batch-observation", "--ci-failure-evidence"])
-def test_only_mode_conflict_explains_which_switch_to_keep(other: str, capsys: pytest.CaptureFixture[str]) -> None:
+def test_only_mode_rejects_conflicting_switch(other: str, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as error:
         cost_metrics.main(["--only", "ci", other, "--since", "2026-10-05"])
     assert error.value.code == 2
     stderr = capsys.readouterr().err
-    assert "次の操作:" in stderr
-    for option in ("--only mcp", "--only ci", "--ci-failure-evidence", "--batch-observation"):
-        assert option in stderr
+    assert "--only" in stderr and other in stderr and "併用できません" in stderr
 
 
 def test_ci_first_runs_in_continued_session_are_attributed_in_each_period(

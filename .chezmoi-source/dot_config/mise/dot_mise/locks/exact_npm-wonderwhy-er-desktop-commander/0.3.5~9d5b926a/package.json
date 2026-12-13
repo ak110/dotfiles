@@ -1,0 +1,7 @@
+{
+  "name": "mise-npm-install",
+  "private": true,
+  "dependencies": {
+    "@wonderwhy-er/desktop-commander": "0.3.5"
+  }
+}

@@ -46,8 +46,9 @@ Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実�
    `--no-fix`だけでは`ruff-format`などのformatterの書き換えは止まらない。
    commitの前に整形と生成物の更新を済ませて内容を確定する。
    分岐の効果を確かめる差分は`git diff --no-ext-diff --src-prefix=a/ --dst-prefix=b/`で保存し、`git apply`・`git apply -R`で適用・復元する（`diff.noprefix=true`でも解決できる形）。
-3. 変更したPythonファイルのコメントは、重い検証やcommitの前に`uv run --frozen python -m pyfltr.comment_check <変更したPythonファイル...>`で確かめる。
-   ソースの初回編集では代表ファイル1件で検査が対象へ到達したかと診断の有無を別々に確かめ、違反を直してから同じ書き方を他のファイルへ展開する（対象の限定に失敗しても全体へ広げず、未実行と診断なしを区別する）。
+3. 変更したPythonファイルのコメントは、重い検証やcommitの前に`uv run --frozen python scripts/pyfltr_precommit.py --comment-check -- <変更したPythonファイル...>`で確かめる。
+   全件が除外された場合の成功は検査済みに数えない。
+   ソースの初回編集では除外設定に当たらない代表ファイル1件で検査が対象へ到達したかと診断の有無を別々に確かめ、違反を直してから同じ書き方を他のファイルへ展開する（対象の限定に失敗しても全体へ広げず、未実行と診断なしを区別する）。
 4. commitする内容を確定してから、変更範囲の型・lintとpytestを実行し、失敗を直したら同じ形で実行し直す。
    `develop`・`master`・`main`以外のブランチ（レーンと内部群の作業ブランチ）では`--no-always-targets`を付け、変更ファイルと、変更が壊しうると分かっている試験を実行する。
    候補のCI全体を待つかは`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」の手順2で判定し、条件外でも`--required-only`なしで実行してよい。

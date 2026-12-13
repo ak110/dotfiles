@@ -80,3 +80,28 @@ def test_decision_cli_reads_evidence_from_identifiers(
                 assert work["publish_scope"]["policy_text"] == text
         else:
             assert work["decisions"][-1]["action"] == action
+
+
+def test_wait_decision_rejects_report_uwi(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    human_input(tmp_path, "request", "公開せず作業を進める")
+    queue = tmp_path / "private-notes"
+    report = queue / "2026" / "12" / "20261213-000000-001.md"
+    report.parent.mkdir(parents=True)
+    monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(queue))
+    report.write_text(
+        "---\ntype: uwi\nstate: inbox\nquestion_type: report\nsubmitter_session: evidence-test\n---\n\n"
+        "# 報告: 表示名を短くしました\n",
+        encoding="utf-8",
+    )
+    document = {
+        "session_id": "evidence-test",
+        "action": "wait",
+        "work_id": "work-1",
+        "reason": "ユーザーの確認を待つ",
+        "input_id": "request",
+        "uwi_file": str(report),
+    }
+    status, reason = public_decision(tmp_path, document)
+    assert status == 2
+    assert "回答を求めない報告" in reason
+    assert not termination_evidence.session_works({"session_id": "evidence-test"})

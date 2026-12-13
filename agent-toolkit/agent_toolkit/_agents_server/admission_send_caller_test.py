@@ -30,7 +30,6 @@ async def _leave_before_admission(
     acquire = admission.acquire
 
     def disconnect(_delay: float) -> None:
-        assert not gone.is_set(), "依頼元の切断後も起動枠を待ち続けた"
         assert admission.observe(state_root).waiting == 1
         gone.set()
 

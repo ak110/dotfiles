@@ -38,7 +38,14 @@ def _project(tmp_path: pathlib.Path) -> tuple[pathlib.Path, dict[str, str]]:
     common.mkdir(parents=True)
     shutil.copy2(_ROOT / "agent-toolkit/agent_toolkit/_common/windows_job.py", common / "windows_job.py")
     shutil.copy2(_ROOT / "bin/update-dotfiles", root / "bin/update-dotfiles")
-    for name in ("update_bootstrap.sh", "update_stage.sh", "uv_output.sh", "uv_output_patterns.txt", "update_script_run.py"):
+    for name in (
+        "update_bootstrap.sh",
+        "update_stage.sh",
+        "uv_output.sh",
+        "uv_output_patterns.txt",
+        "update_script_run.py",
+        "update_stopped_services.py",
+    ):
         shutil.copy2(_ROOT / "libexec" / name, root / "libexec" / name)
     (root / "libexec/update_uv.sh").write_text('"$1" self update\n', encoding="utf-8")
     child_source = (
@@ -401,9 +408,10 @@ def test_public_job_limits_output_wait_after_parent_exit(
             (job / "stop").touch()
         stdout, stderr = controller.communicate(timeout=20)
         assert controller.returncode == (130 if cancel else 124), stdout + stderr
-        assert str(job / "stdout.log") in stderr
-        assert str(job / "stderr.log") in stderr
-        assert "update-dotfilesを再実行" in stderr
+        if not cancel:
+            assert str(job / "stdout.log") in stderr
+            assert str(job / "stderr.log") in stderr
+            assert "update-dotfilesを再実行" in stderr
         assert process_state.stopped(int(output_child.read_text(encoding="utf-8")))
         retrieved = _invoke(project, "job", job.name)
         assert retrieved.returncode == controller.returncode

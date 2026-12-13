@@ -36,6 +36,7 @@ export function createOverrideSections({sections, temporaries, data, ready, getS
     const previous = block?.querySelector(".settings-item-result");
     output.setAttribute("role", previous?.getAttribute("role") ?? "status");
     output.textContent = previous?.textContent ?? "";
+    if (previous?.classList.contains("settings-long-result")) output.classList.add("settings-long-result");
     if (keys.length) {
       const form = element("form", "", "settings-temporary-form");
       form.addEventListener("input", () => {

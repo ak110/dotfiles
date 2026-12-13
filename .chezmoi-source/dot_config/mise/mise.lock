@@ -139,10 +139,25 @@ aube = { path = ".mise/locks/npm-google-gemini-cli/0.70.0", digest = "sha256:097
 backend = "npm:@google/gemini-cli"
 specifiers = ["latest"]
 
+[[tools."npm:@wonderwhy-er/desktop-commander"]]
+version = "0.3.5"
+aube = { path = ".mise/locks/npm-wonderwhy-er-desktop-commander/0.3.5~9d5b926a", digest = "sha256:8952d4ea197879172e680f8171d3b955699754f5eb2977c38c6616577cf7d979" }
+backend = "npm:@wonderwhy-er/desktop-commander"
+specifiers = ["latest"]
+
+[tools."npm:@wonderwhy-er/desktop-commander".options]
+trust_policy_excludes = '["chromium-bidi@157.0.8090-0"]'
+
 [[tools."npm:aws-cdk"]]
 version = "2.1149.0"
 aube = { path = ".mise/locks/npm-aws-cdk/2.1149.0", digest = "sha256:d835fd92c00f201a3e4c8b2dc41fd31e52e53a4b62b3fb3d148891ba2ad0c02c" }
 backend = "npm:aws-cdk"
+specifiers = ["latest"]
+
+[[tools."npm:supergateway"]]
+version = "4.4.0"
+aube = { path = ".mise/locks/npm-supergateway/4.4.0", digest = "sha256:cfc9ce5149a8f771042e27353efaa3ca1b097aa5c91767523ce753fc70664b8e" }
+backend = "npm:supergateway"
 specifiers = ["latest"]
 
 [[tools."npm:typescript"]]

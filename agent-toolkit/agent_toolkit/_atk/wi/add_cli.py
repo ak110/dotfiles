@@ -401,7 +401,7 @@ def _cmd_add(
         if hold
         else f"{count}件を保存して着手（processing）した"
         if start
-        else f"{count}件を報告として保存した"
+        else f"{count}件を報告として保存した（ユーザーが確認するまでinboxに残る）"
         if report
         else f"{count}件をinboxへ投入した"
     )
@@ -411,6 +411,13 @@ def _cmd_add(
     for filename in generated:
         print(f"  {shorten_home(_wi_entries.entry_path(private_notes, filename), home)}")
         add.print_entry_details(saved_details[filename])
+        extra = saved_details[filename]["extra_frontmatter"]
+        if args.type == WI_TYPE_AWI and isinstance(extra, dict) and extra.get("kind") not in ("feature", "bug"):
+            _outcome.report_warning(
+                f"AWIのkindが未指定か不正。{filename}を未分類として保存した",
+                next_action="起草時に要望はkind: feature、不具合はkind: bugを指定する",
+                source="wi-add-kind",
+            )
     if args.type == WI_TYPE_AWI and is_agent_environment():
         warn_missing_analysis(
             add.resolve_submitter_session(), [name for name in generated if saved_details[name]["missing_analysis"]]

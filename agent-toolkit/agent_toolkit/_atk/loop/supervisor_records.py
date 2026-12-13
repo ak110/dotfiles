@@ -274,15 +274,7 @@ IN_TURN_RETRY_SECONDS = 60
 
 def deliverable(item: Mapping[str, Any]) -> bool:
     """届けるべき項目か。伝言のない監査結果（`quiet`）はそれだけでは起こさないので除く。  pyfltr: allow-comment"""
-    return "message_change" not in item and not ("audit" in item and item.get("quiet"))
-
-
-def boundary_only(item: Mapping[str, Any]) -> bool:
-    """配送IDのあるturnの区切りでだけ送る項目か（UWIの回答）。  pyfltr: allow-comment
-
-    実行中のturnへの追送は応答を失うと送り直すため、二度届けない項目は追送に載せず、追送の期限判定にも数えない。
-    """
-    return "uwi_answered" in item
+    return not ("audit" in item and item.get("quiet"))
 
 
 AUDIT_INTERVAL_SECONDS = 3600
@@ -345,6 +337,7 @@ class State:
 
     期限は拒否された接続のどれかが回復しうる最も早い時刻（解除予定、取れなければ`USAGE_LIMIT_WAIT_SECONDS`後）。
     """
+    exhaustion: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     rejected_payg: dict[str, float] = dataclasses.field(default_factory=dict)
     """`rejected_engines`のうち従量課金の接続も使えなかったengineと、従量課金も外しておく期限。  pyfltr: allow-comment"""
     quota_seen: dict[str, dict[str, Any]] = dataclasses.field(default_factory=dict)
@@ -377,12 +370,6 @@ class State:
     """共有の受付で印の判定が済んだ伝言のファイル名（拡張子なし）。自分が取った伝言は項目にコピー済みである。
 
     印が保持期間より古くなったら刈り込む。  pyfltr: allow-comment
-    """
-    uwi_answers_queued: list[str] = dataclasses.field(default_factory=list)
-    """回答済みとして起こしの項目にしたUWIのファイル名。会話の待機記録から外れるまで、同じUWIを項目にし直さない。
-
-    待機記録を外す保存が項目の配送の後まで失敗し続けても、同じ回答を二度届けないために、項目と同じ保存で残す。
-    pyfltr: allow-comment
     """
     kept: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     """届けた続けて守る指示（`tell --keep`）。  pyfltr: allow-comment
@@ -452,3 +439,19 @@ def load(directory: pathlib.Path) -> State:
             token_notice=False,
         )
     return state
+
+
+def record_exhaustion(state: State, now: float, causes: list[str]) -> None:
+    """最後の原因が変わった時だけ区間を切り、空の原因で起動の回復を記録する。  pyfltr: allow-comment"""
+    history = state.exhaustion
+    if causes == (history[-1]["causes"] if history else []):
+        return
+    history.append({"at": now, "causes": causes})
+    while len(history) > 1 and history[1]["at"] <= now - 7 * 86400:
+        history.pop(0)
+
+
+def blocked_connections(launch: Launch, skipped: Iterable[str]) -> list[str]:
+    causes = {f"{item.engine}: {item.reason}" for item in _launch_exclusions(launch) if item.quota}
+    causes.update(f"{engine}: 利用上限・残高不足で除外中" for engine in skipped)
+    return sorted(causes) or ["接続不明: 利用上限・残高不足"]

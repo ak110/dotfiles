@@ -116,8 +116,13 @@ async def test_settings_stage_models(screen_harness: _ScreenHarness, monkeypatch
     clear = row.get_by_role("button", name="設定を削除")
     await expect(clear).to_be_visible()
     assert config_screen.saved_setting_value("write_models") == "agy:fixture/high"
+    await row.locator("textarea").fill("claude:haiku/ultra")
+    await save.click()
+    await expect(row.locator(".settings-row-result")).to_contain_text("low, medium, high")
+    assert config_screen.saved_setting_value("write_models") == "agy:fixture/high"
     await row.locator("textarea").fill("agy:missing")
     await save.click()
+    await expect(row.locator(".settings-row-result")).to_contain_text("未確認")
     await expect(note).to_contain_text("設定したモデルはこの環境で使えないため、判断の候補で起動")
     await clear.click()
     await save.click()

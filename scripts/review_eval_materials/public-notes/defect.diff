@@ -1,0 +1,16 @@
+diff --git a/notes.py b/notes.py
+--- a/notes.py
++++ b/notes.py
+@@ -1,2 +1,11 @@
+ def render(changes: str) -> str:
+-    return f"### 変更内容\n\n{changes}\n"
++    guide = """## ファイルの確認
++
++1. 一覧表を配布元から取得する。
++2. 取得したファイルの名前で一覧表を検索する。
++3. 手元でハッシュ値を計算する。
++4. 一覧表のハッシュ値と照合する。
++
++一致しなければファイルを使わずに配布元へ連絡する。
++[確認手順](docs/check.md)"""
++    return f"{guide}\n\n### 変更内容\n\n{changes}\n"

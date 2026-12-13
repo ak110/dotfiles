@@ -538,7 +538,7 @@ def build_alert_message(target_repo_id: str, alert: Alert, branch: str | None = 
     )
     branch_line = "" if branch is None else f"target_branch: {branch}\n"
     return (
-        f"---\ntarget_repo: {target_repo_id}\n{branch_line}source: alert-monitor\n"
+        f"---\ntarget_repo: {target_repo_id}\n{branch_line}source: alert-monitor\nkind: bug\n"
         f"alert_keys: {','.join(alert.keys)}\n---\n\n{body}\n"
     )
 

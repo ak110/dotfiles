@@ -316,6 +316,9 @@ def test_short_static_checks_run_while_long_verifications_hold_both_slots(tmp_pa
     check = ["run", "--no-fix", "--no-clear", "--output-format=jsonl", "--no-cache", "--no-always-targets"]
     short = [*check, "--commands=ruff-check", "--short-static=ruff-check"]
     verify = [str(_PLUGIN / "agent_toolkit" / "atk.py"), "run-script", "verify-command", "--", "--", executable, *short]
+    verification = [*verify[:2], "verification", "--", *short]
+    # 対象は隔離したprojectのまま、uv run --frozenには試験を起動したworktreeの環境を使わせる。  pyfltr: allow-comment
+    verification_env = {**environment, "UV_PROJECT": str(_PLUGIN.parent), "UV_NO_SYNC": "true"}
     run_command = ["-m", "agent_toolkit._atk.run_command", "--", executable]
     with contextlib.ExitStack() as stack:
         for label in ("first", "second"):
@@ -323,6 +326,9 @@ def test_short_static_checks_run_while_long_verifications_hold_both_slots(tmp_pa
             _wait(tmp_path / f"{label}.ready", holder)
         # ディレクトリの指定と、枠外で実行できない検査を含む指定は、従来どおり共有実行枠を待つ。  pyfltr: allow-comment
         waiting = {
+            "verification-directory": stack.enter_context(
+                _process(_driver("entry", tmp_path, "verification-directory", *verification, "."), verification_env, project)
+            ),
             "directory": stack.enter_context(
                 _process(_driver("entry", tmp_path, "directory", "-m", "pyfltr", *short, "."), environment, project)
             ),
@@ -350,15 +356,26 @@ def test_short_static_checks_run_while_long_verifications_hold_both_slots(tmp_pa
         for label in ("directory", "full-probe"):
             _wait(tmp_path / f"{label}.waiting", waiting[label])
         # 直接と`atk run-command`経由の1ファイルの検査は、解放の前に検査の結果どおりに終わる。  pyfltr: allow-comment
+        direct_diagnostics = []
         for label, argv, code in (
             ("direct", ["-m", "pyfltr", *short, "sample.py"], 0),
             ("direct-failing", ["-m", "pyfltr", *short, "unused.py"], 1),
+            ("verification", [*verification, "-j", "1", "sample.py"], 0),
+            ("verification-failing", [*verification, "--jobs=1", "unused.py"], 1),
             ("run-command-failing", [*run_command, *short, "unused.py"], 1),
         ):
-            process = stack.enter_context(_process(_driver("entry", tmp_path, label, *argv), environment, project))
+            env = verification_env if label.startswith("verification") else environment
+            process = stack.enter_context(_process(_driver("entry", tmp_path, label, *argv), env, project))
             stdout, stderr = process.communicate(timeout=40)
             assert process.returncode == code, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
             assert not (tmp_path / f"{label}.waiting").exists()
+            if label in {"direct-failing", "verification-failing"}:
+                rows = [json.loads(line) for line in stdout.splitlines()]
+                diagnostics = [row for row in rows if row["kind"] == "diagnostic"]
+                if label == "direct-failing":
+                    direct_diagnostics = diagnostics
+                else:
+                    assert diagnostics and diagnostics == direct_diagnostics
         focused = stack.enter_context(
             _process(_driver("entry", tmp_path, "verify", *verify, "sample.py"), environment, project)
         )
@@ -390,6 +407,8 @@ def test_short_static_checks_run_while_long_verifications_hold_both_slots(tmp_pa
             assert process.returncode == expected, f"{label}\n標準出力:\n{stdout}\n標準エラー:\n{stderr}"
             if label == "run-command-directory":
                 assert stderr.count("--short-staticを指定したが") == 1, stderr
+            if label == "verification-directory":
+                assert any(json.loads(line).get("source") == "execution-slot" for line in stdout.splitlines())
 
 
 def _driver(mode: str, root: pathlib.Path, label: str, *argv: str) -> list[str]:

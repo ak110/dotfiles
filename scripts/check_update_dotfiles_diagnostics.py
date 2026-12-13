@@ -124,6 +124,14 @@ def _is_expected_log_warning(
     return False
 
 
+def update_log_files(home: pathlib.Path) -> list[pathlib.Path]:
+    return sorted(
+        path
+        for path in home.rglob("update-dotfiles.log*")
+        if re.fullmatch(r"update-dotfiles\.log(?:\.[0-9]+)?", path.name) and path.is_file()
+    )
+
+
 def verify_update_logs(
     home: pathlib.Path,
     *,
@@ -134,11 +142,7 @@ def verify_update_logs(
 ) -> None:
     """隔離homeの永続ログから、更新が警告として継続した失敗も検出する。"""
     diagnostics: list[str] = []
-    logs = {
-        path: path.read_text(encoding="utf-8").splitlines()
-        for path in sorted(home.rglob("update-dotfiles.log*"))
-        if path.is_file()
-    }
+    logs = {path: path.read_text(encoding="utf-8").splitlines() for path in update_log_files(home)}
     if not logs:
         raise UpgradeCheckError("更新処理の永続ログが作成されず、警告以上の有無を確認できない")
     published: dict[str, set[str]] = {}

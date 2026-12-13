@@ -23,20 +23,32 @@ _UNJUDGED = (
 )
 
 
-def uwi_answered(filename: str) -> bool:
+def _read_uwi(filename: str) -> tuple[str, str] | None:
     root = _uwi_scan.private_notes_root()
     if root is None:
-        return False
+        return None
     try:
         path = entry_path(root, filename)
         text = path.read_text(encoding="utf-8")
         parsed = parse_frontmatter(text)
         if parsed is None:
-            return False
-        state = entry_state_from_metadata(path, parsed[0])
+            return None
+        return entry_state_from_metadata(path, parsed[0]), text
     except ActionableError, OSError, UnicodeDecodeError:
+        return None
+
+
+def uwi_answered(filename: str) -> bool:
+    read = _read_uwi(filename)
+    if read is None:
         return False
+    state, text = read
     return state == WI_STATE_ADOPTED or (state in WI_PROCESSABLE_STATES and _uwi_scan.is_uwi_answered(text))
+
+
+def _uwi_report(filename: str) -> bool:
+    read = _read_uwi(filename)
+    return read is not None and _uwi_scan.is_report(read[1])
 
 
 def _session_id() -> str:
@@ -53,6 +65,11 @@ def _pending(args: argparse.Namespace, session_id: str) -> str:
     if args.uwi is not None:
         if wi_layout.DATED_NAME.fullmatch(args.uwi) is None:
             raise ValueError(f"UWIはファイル名（例: 20261207-015558-001.md）で指定してください: {args.uwi}")
+        if _uwi_report(args.uwi):
+            raise ValueError(
+                f"{args.uwi}は回答を求めない報告のため、回答待ちに結び付けられない。"
+                "ユーザーの回答が要る時は、質問のUWIを作って結び付けてください"
+            )
         if uwi_answered(args.uwi):
             raise ValueError(
                 f"{args.uwi}は既に回答済みか承認済みのため、この登録の回答に数えられない。"

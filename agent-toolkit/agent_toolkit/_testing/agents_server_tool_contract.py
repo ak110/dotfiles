@@ -73,6 +73,7 @@ EXPECTED_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
         "annotations": {"destructive_hint": False},
         "input_schema": {
             "properties": {
+                "claude_quota_override": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
                 "contract_changes": {
                     "anyOf": [{"additionalProperties": {"type": "string"}, "type": "object"}, {"type": "null"}],
                     "default": None,

@@ -114,6 +114,8 @@ def test_linux_initial_apply_evidence_is_separate_from_update(
             home = pathlib.Path(kwargs["env"]["HOME"])
             state = home / ".local" / "state" / "agent-toolkit"
             state.mkdir(parents=True, exist_ok=True)
+            (state / "update-dotfiles.log.lock").write_bytes(b"\xff")
+            (state / "update-dotfiles.log.1").touch()
             (state / "update-dotfiles.log").write_text(
                 "run=old WARNING 初期適用だけの警告 token=example-log-value\n", encoding="utf-8"
             )
@@ -122,7 +124,8 @@ def test_linux_initial_apply_evidence_is_separate_from_update(
             )
         if arguments[0] == "bash":
             home = pathlib.Path(kwargs["env"]["HOME"])
-            assert not list(home.rglob("update-dotfiles.log*"))
+            (lock,) = home.rglob("update-dotfiles.log*")
+            assert lock.name == "update-dotfiles.log.lock"
             if update_exit:
                 return subprocess.CompletedProcess(arguments, update_exit, stdout="", stderr="候補更新の失敗\n")
         return _git_answers(arguments)
@@ -143,6 +146,8 @@ def test_linux_initial_apply_evidence_is_separate_from_update(
     assert "所要=" in apply_output and "終了状態=0" in apply_output
     assert "旧版で適用したファイル" in apply_output
     assert "[REDACTED]" in apply_output and "example-output-value" not in apply_output
+    assert not (initial / "attempt-1/update-dotfiles.log.lock").exists()
+    assert (initial / "attempt-1/update-dotfiles.log.1").exists()
     old_log = (initial / "attempt-1/update-dotfiles.log").read_text(encoding="utf-8")
     assert "初期適用だけの警告" in old_log
     assert "[REDACTED]" in old_log and "example-log-value" not in old_log

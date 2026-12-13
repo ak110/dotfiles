@@ -17,6 +17,7 @@ def test_lock_update_renders_full_and_preserves_host_mode(tmp_path, monkeypatch)
     def run(arguments, **kwargs):
         calls.append((arguments, kwargs))
         assert kwargs["env"]["AGENT_TOOLKIT_CONFIG_DOTFILES_MODE"] == "full"
+        assert kwargs["env"]["DOTFILES_MISE_ALL_HOST_ROLES"] == "1"
         if arguments[0] == "chezmoi":
             return subprocess.CompletedProcess(arguments, 0, '[tools]\ndotnet = "10.0.1"\n', "")
         if arguments[1] == "trust":

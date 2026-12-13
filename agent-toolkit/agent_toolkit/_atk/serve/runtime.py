@@ -287,11 +287,8 @@ class ServeRuntime:
             await self.read_workers.run(self.operations.warm_index, self.state.stop_requested)
         except Exception as error:
             logger.warning(
-                "WI一覧の索引の先行読込に失敗しました。最初の一覧表示で走査をやり直します: %s。"
-                "一覧も失敗する場合は、この警告に続くトレースバックで失敗した処理を特定し、"
-                "WIの保存先（%s）の読取権限を確認してください",
+                "WI一覧の索引の先行読込に失敗しました。最初の一覧表示で走査をやり直します: %s",
                 error,
-                self.operations.private_notes,
                 exc_info=True,
             )
             return
@@ -302,11 +299,8 @@ class ServeRuntime:
             await asyncio.to_thread(self.operations.preload_entry_texts, self.state.stop_requested)
         except Exception as error:
             logger.warning(
-                "WIの本文の先読みに失敗しました。最初の検索で本文を読み込みます: %s。"
-                "検索も失敗する場合は、この警告に続くトレースバックで失敗した処理を特定し、"
-                "WIの保存先（%s）の読取権限を確認してください",
+                "WIの本文の先読みに失敗しました。最初の検索で本文を読み込みます: %s",
                 error,
-                self.operations.private_notes,
                 exc_info=True,
             )
             return

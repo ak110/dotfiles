@@ -349,7 +349,7 @@ class RecordSummaryIndex:
             if not self._save_warned:
                 logger.warning(
                     "セッション一覧の索引を保存できません。次回の起動でも全件を読み直します。"
-                    "保存先の権限や空き容量など原因を解消すると次の保存から再開します（同じ失敗は再表示しない）: %s: %s",
+                    "原因を解消すると次の保存から再開します（同じ失敗は再表示しない）: %s: %s",
                     path,
                     error,
                 )

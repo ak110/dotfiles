@@ -1,5 +1,5 @@
 ---
-verified-digest: 3455ebca4f2ea719f9f3495153da991aef34eaf8058733ee67aa1aabb94edbd9
+verified-digest: 9fe07bd7d1d14b6b934d84fe2bbd922f133b422982fcceb2a267d13cf0f2dc1f
 name: process-loop-supervisor-interleavings
 user-invocable: false
 description: >
@@ -63,19 +63,13 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
     保存の前後で落ちたときの復帰は`supervisor_delivery_test.py`が確かめる。
   - 伝言の受付、配布物の更新、レーン、負荷の告知は起こさない。
   - private-notesを渡さない（`box=None`）ため、オーケストレーターが投入したUWIへの回答の判定と項目化は列挙しない。
-    `supervisor_uwi_test.py`は代用の操作（`FakeOps`）で、回答の項目が次のturnの区切りで1回だけ送られること、交代した後任へ送られること、待機記録を外す保存の失敗で重ねないことを、送信の回数で確かめる。
-    `supervisor_uwi_pull_test.py`は実Gitの複製で既存の受付の取得を通る取り込みを確かめ、送信は同じ代用で数える。
-    回答の項目を実行中のturnへの追送に載せないことは、同じ`supervisor_uwi_test.py`の`test_an_answer_rides_only_the_turn_boundary_and_a_lost_steer_reply_does_not_repeat_it`が、結果の保留中・期限超過・定期仕事の期日で起きた追送に回答を混ぜないことで確かめる。
-    回答の項目を追送の期限判定に数えないこと（`supervisor_records.boundary_only`）は、`test_an_overdue_answer_alone_does_not_steer_an_end_before_its_own_deadline`が、古い回答だけでは期限前の担当の終了を追送しないことで確かめる（上の3契機の試験ではこの誤りを検出できない）。
+    UWIの回答の取り込みと送信は`supervisor_uwi_test.py`と`supervisor_uwi_pull_test.py`で確かめる。
     配送の受理（宛先と配送IDの照合）はUWIに固有でなく、本書の網羅検査と`supervisor_delivery_test.py`の起こしの扱いで確かめる。
   - 点検には待機記録へ載った行を与え、`root.json`と`<スーパーバイザーの会話ID>.json`の2つの待機（`runner.py`）は扱わない。
     その回収と起動の抑止は`_agents_server/process_loop_writer_test.py`で確かめる。
-  - 与える担当の終了の行は現行の`end:`の鍵を持つ行で、旧形式の行を終了と見なさないことはモデルの外である。
-    鍵で終了を見分け、終了以外の行では読み位置だけを進めることは`supervisor_test.py`の`test_rows_other_than_turn_ends_only_advance_the_read_position`が確かめる。
   - キューの再判定に添える処理量の集計（`Operations.throughput_shortfall`）は、本番の実装が失敗を行として返して例外を出さないため、代用は空を返す。
-  - `runner_test.py`は起動と送信の入口が起動確認を呼ぶこと、および`test_release_requires_formal_end_and_successful_stop_or_a_durable_stop`で前任の解放前に起動確認を呼ぶことを確かめる。
-    受付世代が無い状態の照会は実CLIがローカル記録を読み、点検が起動確認と送信をこの順で呼ぶことを代用で確かめる。
-    新しい管理サービスの実起動や実配送の成功は、この試験では確かめない。
+  - 管理サービスの起動し直しは代用の外にあり、`runner_test.py`が起動・送信・前任の破棄での起動確認を確かめる。
+    状態照会はローカル記録を読み、受付世代がないときの点検も同じ試験ファイルで確かめる。
   - 起動が未確定の間に終わった会話の行が、確定の前に担当の終了として届く順序は違反としない。
     確定したときに残っている項目を除くことだけを確かめる。
   - 従量課金の可否（`payg_launch.available`）は工程によらず同じ値を返す。
@@ -99,22 +93,17 @@ AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS=all uv run --frozen pytest -v -s -n 0 -p 
 | 性質6: モデルのturnが進む間と1回目の照会の失敗を除き、停止要求に次の点検で従う | 止めたつもりのprocess-loopが後任を起動し続ける |
 | 性質7: 外部の操作が成功するようになれば、4時間以内に動くオーケストレーターへ項目が届く | 原因が消えた後もprocess-loopが止まり続ける |
 | 性質8: 従量課金で起動できる間は、使える候補がないとして待たない | 予算が残るのに週次の解除まで止まる |
-| 性質9: 保留中の担当終了の行を含む送信を受理せず、同じ担当終了の行を起こしで二重受理しない | 前任か後任が同じ項目に重ねて着手する |
-| 性質10: 列挙した交代理由で、スーパーバイザーが起こしを保留したことのある前任を解放するまで後任を起動しない | 前任と後任が同時に書き込む |
+| 性質9: 保留中の担当終了の行を次の起こしに混ぜず、同じ行を二重に届けない | 前任か後任が同じ項目に重ねて着手する |
+| 性質10: 列挙した交代では、スーパーバイザーが起こしを保留したことのある前任を解放するまで後任を起動しない | 前任と後任が同時に書き込む |
 | 性質11: 受付に記録の無い監査役の起動へ渡す従量課金の指定は、その時点の`supervisor_payg.usable`（監査役の工程）と一致する | 週次枠が尽きた間に監査役が毎回上限で失敗して監査が欠けるか、予算が尽きたか拒否された従量課金で監査役を起動する |
 
 性質2は、停止の上限による休止の間の、失敗したとみなした会話を除く。
 性質7の「成功するようになれば」は、以後の外部の操作がすべて成功し、動く会話のturnが点検ごとに終わることを指す。
 性質8は、5時間枠など解除を待つ上限を含まない（従量課金より待ちを優先する仕様のため）。
 
-性質9は待機記録の担当終了の行の受理を数え、受理に至らない送信試行は判定しない。
 ユーザーの伝言、取消・置換と、応答喪失後の受理や未配送の証拠を使う再開は`supervisor_delivery_test.py`が確かめる。
 網羅モデルで照会から判明するのは受理だけで、未配送の確定はモデル外である。
-実managerが送出前の拒否を記録し、再起動したスーパーバイザーが再試行する対照は `process_loop_scope_test.py::test_manager_receipt_controls_which_pending_wake_can_be_retried` にある。
-別の宛先・未知の配送IDの照会で保留を解かない対照は `process_loop_scope_test.py::test_wake_checks_the_existing_receipt_without_sending_again` にある。
-CLIの確定未配送と判定不能を区別できることは `runner_test.py` が確かめる。
 性質10の列挙にない交代理由は、自主交代、配布物の更新、コンテキスト上限である。
-これらの契機は`supervisor_test.py`、自主交代と解放確認を組み合わせた対照は`supervisor_delivery_test.py`が確かめる。
 
 ## 範囲と結果
 
@@ -134,20 +123,13 @@ CLIの確定未配送と判定不能を区別できることは `runner_test.py`
 - `deep`: 809,898回・809,466回
 
 2026年12月11日、Linuxで、実行中の会話へ定期の仕事の単独の起こしを期限で送る変更（期日の判定は`periodic.py`）の後に、commit `2934b60d29`で全範囲を実行し、性質1〜10に違反はなかった。
-その後、監査の読み取りだけが使う`periodic.read_observed`で、記録のある仕事の実施時刻が不正なときも未確認にした。
-スーパーバイザーが使う`periodic.read`の結果は、正常・欠落・不正な値・壊れたJSONを組み合わせた203通りの入力で`2934b60d29`の`periodic.py`と一致し、この変更だけについては検証の対象の他のファイルが変わらないため、`2934b60d29`の全範囲の結果をそのまま使った。
-同日、オーケストレーターが投入したUWIへの回答を項目にする変更（`uwi_answers_queued`を含む）の後に全範囲（6件、567秒）を実行し、違反はなかった。
-同日、UWIの回答の項目を実行中のturnへの追送に載せない変更（`_wake`の項目の選択）の後に全範囲（6件、615秒）を実行し、違反はなかった。
-同日、この変更へdevelopの`0228c0f7d9`を取り込んだ後にも全範囲（6件、809秒）を実行し、違反はなかった。
-同日、その後に回答の項目を追送の期限判定にも数えない変更（`supervisor_records.boundary_only`）の後に全範囲（6件、581秒）を実行し、違反はなかった。
-UWIの経路は前提のとおり列挙の外のため、この4回はUWIの変更そのものでなく、周辺の点検の性質1〜10の回帰を確かめたものである。
+同日、オーケストレーターが投入したUWIへの回答を項目にする変更の後に全範囲（6件、567秒）を実行し、違反はなかった。
 2026年12月12日、監査役の起動にも従量課金の指定を渡す変更（`supervisor_audit.py`、`supervisor_payg.usable`の工程の引数）の後に、性質11を加えて全範囲（6件、876秒）を実行し、性質1〜11に違反はなかった。
 受付に記録の無い監査役の起動の送信のうち従量課金の指定を持つものは、従量課金ありの`short`・`wide`・`deep`で112・11,369・45,275回だった。
 実行の後の差分は、コメントと試験の違反名の文言だけである。
 その後、`5158e23748`から定期の仕事の案内を分ける変更を取り込んだ。
 仕事のキー・順序・間隔と期日の判定は変わらず、案内の文面は性質1〜11の判定に使わない。
 取り込み後の`short`と配送・監査の試験が通ったため、`wide`と`deep`は上記の結果を使った。
-UWIの回答の配送（次のturnの区切りで1回、追送に載せない、期限判定に数えない、後任・保存の失敗・再起動）は`supervisor_uwi_test.py`と`supervisor_uwi_pull_test.py`が直接確かめる。
 この網羅検査は定期の起こしの期限と再通知の間隔そのものは確かめない。
 それらは`supervisor_delivery_test.py`と`supervisor_audit_test.py`の定期の試験が直接確かめる。
 

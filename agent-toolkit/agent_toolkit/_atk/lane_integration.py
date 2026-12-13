@@ -13,8 +13,8 @@ import yaml
 from agent_toolkit._atk import lane_activity as _lane_activity
 from agent_toolkit._atk import lane_integration_input as _lane_integration_input
 from agent_toolkit._atk import lane_integration_steps as _lane_integration_steps
+from agent_toolkit._atk import lane_publication, plans_wi_review, selection_validation
 from agent_toolkit._atk import lane_records as _lane_records
-from agent_toolkit._atk import plans_wi_review, selection_validation
 lazy from agent_toolkit._git.commit_format import verify_publication_candidate
 
 
@@ -332,6 +332,8 @@ def integrate(args: argparse.Namespace, callers: frozenset[str]) -> dict[str, ty
             if "previous_manifest" in state:
                 state["previous_manifest"] = _lane_integration_input.manifest_snapshot(state["previous_manifest"])
         restart = _restarts_finalized(record, state, digest, amend=args.amend_finalization)
+        if restart is not None:
+            lane_publication.require_previous_publication(record)
         prior = (
             state if restart is not None else (state or {}).get("prior_finalization", record.get("previous_integration"))
         ) or {}

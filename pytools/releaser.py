@@ -170,26 +170,13 @@ def _read_release_history(*args: str) -> str:
 
 def _read_pypi_name(commit: str) -> str:
     try:
-        result = run_with_timeout(
-            ["git", "show", "--no-textconv", f"{commit}:pyproject.toml"],
-            capture_output=True,
-            stdin=subprocess.DEVNULL,
-            timeout=30,
-        )
+        result = _run_release_command(["git", "show", "--no-textconv", f"{commit}:pyproject.toml"], timeout=30)
     except (subprocess.SubprocessError, OSError) as error:
         raise PublicationLookupError(f"タグの pyproject.toml を取得できません: {error}") from error
     if result.returncode != 0:
-        diagnostic = subprocess.CompletedProcess(
-            result.args,
-            result.returncode,
-            result.stdout.decode("utf-8", errors="replace"),
-            result.stderr.decode("utf-8", errors="replace"),
-        )
-        raise PublicationLookupError(f"タグの pyproject.toml を取得できません: {format_cli_error(diagnostic)}")
+        raise PublicationLookupError(f"タグの pyproject.toml を取得できません: {format_cli_error(result)}")
     try:
-        project = tomllib.loads(result.stdout.decode("utf-8")).get("project")
-    except UnicodeDecodeError as error:
-        raise PublicationLookupError("タグの pyproject.toml をUTF-8として読めません") from error
+        project = tomllib.loads(result.stdout).get("project")
     except tomllib.TOMLDecodeError as error:
         raise PublicationLookupError("タグの pyproject.toml をTOMLとして読めません") from error
     name = project.get("name") if isinstance(project, dict) else None

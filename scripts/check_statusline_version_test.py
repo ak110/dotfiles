@@ -430,7 +430,13 @@ def test_consecutive_statusline_releases(repo: pathlib.Path, older_arrives_late:
         commits[version] = _commit(repo, version)
         check_selection(True)
 
-    def run(version: str, *, missing_asset: bool = False, fail_upload: bool = False) -> None:
+    verification = (
+        "[ビルド来歴の検証手順](https://github.com/ak110/dotfiles/blob/master/docs/development/"
+        "operations-shell-statusline.md#claude-statusline配布バイナリのビルド来歴を検証する)"
+        "・[証明一覧](https://github.com/ak110/dotfiles/attestations)"
+    )
+
+    def run(version: str, *, missing_asset: bool = False, fail_upload: bool = False, expected: str | None = None) -> None:
         sha = commits[version]
         tag = f"statusline-v{version}"
         failure, prepared = check_statusline_version.release_prepare(repo, sha, metadata_command=["true"])
@@ -471,10 +477,7 @@ def test_consecutive_statusline_releases(repo: pathlib.Path, older_arrives_late:
             published = (releases / tag).read_text(encoding="utf-8").splitlines()
             assert sorted(published) == sorted(f"{sha}:{asset}" for asset in assets)
             notes = (notes_dir / tag).read_text(encoding="utf-8")
-            assert notes.count("## ビルド来歴の検証") == 1
-            assert "ak110/dotfiles/.github/workflows/ci.yaml" in notes
-            assert "gh auth login" in notes and "GH_TOKEN" in notes
-            assert "--source-digest" in notes and "https://github.com/ak110/dotfiles/attestations" in notes
+            assert notes == (expected or f"claude-statusline v{version}をリリースする。\n\n{verification}\n")
         remote_tag = subprocess.check_output(["git", "ls-remote", "--refs", "origin", f"refs/tags/{tag}"], cwd=repo, text=True)
         assert remote_tag.strip() == f"{sha}\trefs/tags/{tag}"
 
@@ -494,11 +497,12 @@ def test_consecutive_statusline_releases(repo: pathlib.Path, older_arrives_late:
     partial_release.write_text(f"{commits[older]}:{assets[0]}\n", encoding="utf-8")
     existing_notes = notes_dir / partial_release.name
     existing_notes.write_text("既存の説明\n", encoding="utf-8")
-    run(older)
-    supplemented = existing_notes.read_text(encoding="utf-8")
-    assert supplemented.startswith("既存の説明\n\n")
-    run(older)
-    assert existing_notes.read_text(encoding="utf-8") == supplemented
+    supplemented = f"既存の説明\n\n{verification}\n"
+    run(older, expected=supplemented)
+    run(older, expected=supplemented)
+    legacy = "既存の説明\n\n## ビルド来歴の検証\n\n旧手順\n"
+    existing_notes.write_text(legacy, encoding="utf-8")
+    run(older, expected=legacy)
     assert (releases / "latest").read_text(encoding="utf-8").strip() == f"statusline-v{newer}"
     assert {path.name for path in releases.iterdir()} == {
         "latest",

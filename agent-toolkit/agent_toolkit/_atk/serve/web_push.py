@@ -311,7 +311,7 @@ def register(
                     {"Cache-Control": "no-store"},
                 )
             if quart.request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
-                return {"error": "別のサイトから購読を変更できません", "next_action": "atk serveのWI画面から操作する"}, 403
+                return {"error": "別のサイトから購読を変更できません"}, 403
             if not quart.request.is_json or (quart.request.content_length or 0) > 8192:
                 raise ValueError
             raw = await quart.request.get_data()
@@ -326,13 +326,10 @@ def register(
             saved = await asyncio.to_thread(push.update_subscription, endpoint, subscription, remove=remove)
             return {"subscribed": saved}
         except ValueError:
-            return {"error": "購読情報が不正です", "next_action": "WI画面を開き直して購読状態を確認する"}, 400
+            return {"error": "購読情報が不正です"}, 400
         except Exception:  # noqa: BLE001  # HTTP境界。失敗を500の応答へ変換する
             _LOGGER.warning("Web Pushの購読情報を処理できませんでした")
-            return {
-                "error": "Web Pushの購読情報を処理できませんでした",
-                "next_action": "WI画面を開き直して購読状態を確認し、続く場合はatk serveのログを確認する",
-            }, 500
+            return {"error": "Web Pushの購読情報を処理できませんでした"}, 500
 
     @app.get("/wi-push-worker.js")
     async def push_worker():

@@ -1,6 +1,6 @@
 # 第三者素材の著作権・許諾表示
 
-リポジトリ直下の開発用資料（`.claude/skills/`と`AGENTS.md`）へ取り込んだ第三者素材の原典、改変内容と許諾全文を示す。
+リポジトリ直下の開発用資料（`.claude/skills/`と`AGENTS.md`）と`pytools/`へ取り込んだ第三者素材の原典、改変内容と許諾全文を示す。
 配布プラグイン（agent-toolkit、agent-basics）へ取り込んだ素材は、各プラグインの`THIRD-PARTY-NOTICES.md`に示す。
 第三者素材を追加・改訂する編集者は、許諾表示を取得できる状態を保つ。
 パスはリポジトリルートからの相対パスである。
@@ -31,6 +31,40 @@ MIT License
 Copyright (c) 2026 Lauren Tan
 Copyright (c) 2026 Michael Denyer
 
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## gemini-desktop-commander-mcp
+
+- 原典: [kuraneko1/gemini-desktop-commander-mcp](https://github.com/kuraneko1/gemini-desktop-commander-mcp/tree/c47a6a8496ab16252b587a8db16ce51964c2d896)の`proxy/server.py`（確認commit `c47a6a8496ab16252b587a8db16ce51964c2d896`）。
+- 取り込み先: `pytools/desktop_commander_mcp/server.py`。
+- 改変: 承認画面のContent-Security-Policyから`form-action`を外した。
+  Chromiumが承認後の多段のOAuthリダイレクトにも`form-action`を適用し、Geminiの接続が承認から先へ進まなくなるためである。
+  先頭に出所と許諾表示のコメントを加えた。
+  起動用のスクリプト（上流の`windows/start-bridge.ps1`・`start-proxy.ps1`に相当）は取り込まず、`pytools/desktop_commander_mcp/_launch.py`として書き直した。
+- 許諾: [MIT License](https://github.com/kuraneko1/gemini-desktop-commander-mcp/blob/c47a6a8496ab16252b587a8db16ce51964c2d896/LICENSE)。
+
+```text
+MIT License
+
+Copyright (c) 2026 kuraneko1
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

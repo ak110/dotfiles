@@ -34,10 +34,11 @@ async def test_waiting_api_selects_active_questions_across_pages_and_repos(tmp_p
     assert first.status_code == 200
     payload = await first.get_json()
     assert [item["filename"] for item in payload["entries"]] == names[:300]
-    assert payload["pagination"] == {"page": 1, "page_size": 300, "page_count": 2, "total_count": 302}
+    assert payload["pagination"] == {"page": 1, "page_size": 300, "page_count": 2, "total_count": 303}
     second = await (await client.get("/api/entries?view=waiting&page=2")).get_json()
-    assert [item["filename"] for item in second["entries"]] == [names[300], "answered.md"]
+    assert [item["filename"] for item in second["entries"]] == [names[300], "answered.md", "report.md"]
     assert second["entries"][1]["answered"] is True
+    assert [(item["answered"], item["report"]) for item in second["entries"][1:]] == [(True, False), (None, True)]
     limited = await (await client.get("/api/entries?view=waiting&target_repo=github.com/example/repo-1")).get_json()
     assert [item["filename"] for item in limited["entries"]] == names[1::2]
     path = wi_entry_files.entry_path(tmp_path, names[0])
@@ -46,7 +47,7 @@ async def test_waiting_api_selects_active_questions_across_pages_and_repos(tmp_p
     moved = wi_entry_files.entry_path(tmp_path, names[2])
     moved.write_text(moved.read_text(encoding="utf-8").replace("state: hold", "state: adopted"), encoding="utf-8")
     updated = await (await client.get("/api/entries?view=waiting")).get_json()
-    assert [item["filename"] for item in updated["entries"]] == [names[0], *names[3:], "answered.md"]
+    assert [item["filename"] for item in updated["entries"]] == [names[0], *names[3:], "answered.md", "report.md"]
     invalid = await client.get("/api/entries?view=unknown")
     assert invalid.status_code == 400
 
@@ -127,7 +128,11 @@ process.stdout.write(JSON.stringify({query, selected, failed, advanced,
     assert result["query"] == "view=waiting&page=1"
     assert result["selected"] == {"value": "はい", "calls": 0}
     assert result["failed"] == {"filename": "a.md", "input": "はい", "posts": 1}
-    assert result["advanced"] == {"filename": "z.md", "input": "", "progress": "判断待ち一覧 1 / 1件（次へは未回答のみ）"}
+    assert result["advanced"] == {
+        "filename": "z.md",
+        "input": "",
+        "progress": "判断待ち一覧 1 / 1件（次へは未回答の質問と未確認の報告のみ）",
+    }
     assert result["closed"] is True
     assert "q=%E6%A4%9C%E7%B4%A2%E5%85%A5%E5%8A%9B" in result["search"]
     assert "status=hold" in result["search"]
@@ -136,6 +141,60 @@ process.stdout.write(JSON.stringify({query, selected, failed, advanced,
         {"filename": "a.md", "state": "hold", "answer": "はい", "expected_content": "原文a"},
         {"filename": "a.md", "state": "hold", "answer": "はい", "expected_content": "原文a"},
     ]
+
+
+def test_report_detail_confirms_with_adopt_and_advances_in_waiting() -> None:
+    result = _run_node_ui("""
+bindEvents();
+const report = {kind: 'uwi', state: 'hold', filename: 'a.md', answered: null, report: true,
+  content: '原文a', frontmatter_entries: [], question_type: 'report', answer: ''};
+const next = {kind: 'uwi', state: 'inbox', filename: 'z.md', answered: false, report: false,
+  content: '原文z', frontmatter_entries: [], question_type: 'yes-no', answer: ''};
+const controls = () => Object.fromEntries(['answer-row', 'save-answer-button', 'save-next-answer-button',
+  'confirm-report-button', 'confirm-report-next-button', 'adopt-button']
+  .map(id => [id, elements[id].hidden]));
+displayEntry(report);
+openDetailDialog(null);
+const normal = {...controls(), label: elements['answer-panel'].getAttribute('aria-label')};
+fetchHandler = async (url, options) => {
+  if (options.method === 'POST') return {ok: true, json: async () => ({changed: true})};
+  if (url.endsWith('/z.md')) return {ok: true, json: async () => ({entry: next})};
+  return {ok: true, json: async () => ({entries: [next], warnings: [],
+    pagination: {page: 1, page_size: 100, page_count: 1, total_count: 1}})};
+};
+setDisplayMode('waiting');
+entries = [report, next];
+pagination.total_count = 2;
+displayEntry(report);
+openDetailDialog(null);
+const waiting = {...controls(), skip: elements['skip-answer-button'].textContent};
+await confirmReport({next: true});
+const posts = fetchCalls.filter(call => call.options.method === 'POST')
+  .map(call => ({url: call.url, body: JSON.parse(call.options.body)}));
+const advanced = {filename: currentEntry.filename, skip: elements['skip-answer-button'].textContent,
+  answerRow: elements['answer-row'].hidden};
+process.stdout.write(JSON.stringify({normal, waiting, posts, advanced}));
+""")
+    assert result["normal"] == {
+        "answer-row": True,
+        "save-answer-button": False,
+        "save-next-answer-button": True,
+        "confirm-report-button": False,
+        "confirm-report-next-button": True,
+        "adopt-button": True,
+        "label": "報告の確認",
+    }
+    assert result["waiting"] == {
+        "answer-row": True,
+        "save-answer-button": True,
+        "save-next-answer-button": True,
+        "confirm-report-button": True,
+        "confirm-report-next-button": False,
+        "adopt-button": True,
+        "skip": "確認せず次へ",
+    }
+    assert result["posts"] == [{"url": "/atk/api/entries/adopt", "body": {"filenames": ["a.md"], "state": "hold"}}]
+    assert result["advanced"] == {"filename": "z.md", "skip": "保存せず次へ", "answerRow": False}
 
 
 @pytest.mark.parametrize("code", ["edit_conflict", "sync_incomplete"])

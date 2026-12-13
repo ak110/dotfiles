@@ -89,6 +89,7 @@ import update_dotfiles_git  # noqa: E402  # pylint: disable=wrong-import-positio
 import update_dotfiles_process  # noqa: E402  # pylint: disable=wrong-import-position
 import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
 import update_dotfiles_stages  # noqa: E402  # pylint: disable=wrong-import-position
+import update_stopped_services  # noqa: E402  # pylint: disable=wrong-import-position
 from agent_toolkit._common import dotfiles_mode, native_launch, process_tree  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_process import run_git_pull  # noqa: E402  # pylint: disable=wrong-import-position
 from update_dotfiles_runtime import child_env  # noqa: E402  # pylint: disable=wrong-import-position
@@ -547,6 +548,8 @@ def main(argv: list[str] | None = None) -> int:
                 return update_dotfiles_runtime.finish(1)
             return update_dotfiles_runtime.finish(0)
         finally:
+            # Ctrl+Cの後にcmd.exeがバッチを打ち切ると、cmd側の再開まで届かないため、ここでも再開する。  pyfltr: allow-comment
+            update_stopped_services.resume(process_tree.run_with_timeout)
             update_dotfiles_runtime.current_run_id = None
             update_dotfiles_runtime.published_head = None
             update_dotfiles_runtime.current_stage_title = None

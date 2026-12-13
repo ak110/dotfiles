@@ -51,7 +51,6 @@ from agent_toolkit._atk.loop.supervisor_records import (
     SessionInfo,
     WakeAttempt,
     WakeResult,
-    boundary_only,
     deliverable,
     load,
 )
@@ -278,7 +277,7 @@ class Supervisor(Inbox):
         stamps = [
             float(item["queued_at"])
             for item in self.state.pending
-            if item["id"] not in held and deliverable(item) and not boundary_only(item) and "queued_at" in item
+            if item["id"] not in held and deliverable(item) and "queued_at" in item
         ]
         return bool(stamps) and now - min(stamps) >= DELIVERY_DEADLINE_SECONDS
 
@@ -341,6 +340,7 @@ class Supervisor(Inbox):
             print(f"オーケストレーターが{label}で止まった（{quota.engine}の一部のモデル）。後任を起動する", flush=True)
             return self._begin_handoff(now, distribution, f"オーケストレーターが{label}で止まった（{quota.engine}）")
         if quota.waits or quota.engine is None:
+            supervisor_records.record_exhaustion(st, now, [f"{quota.engine}: {label}"])
             st.usage_limit_until = until
             self._save()
             print(f"オーケストレーターが{label}で止まった。{clock(until)}まで待ってから後任を起動する", flush=True)
@@ -514,12 +514,14 @@ class Supervisor(Inbox):
             self._failure_ended(LAUNCH)
             st.launch_attempt += 1
             st.launch_since = None
+            supervisor_records.record_exhaustion(st, now, [])
             if st.launch_wait_engines is not None:
                 st.launch_wait_engines = None
                 print("利用上限・残高不足による起動の待機を終え、後任を起動した", flush=True)
             return launch.session_id, None
         quota, rejected = supervisor_records.launch_quota(launch, skipped)
         if quota:
+            supervisor_records.record_exhaustion(st, now, supervisor_records.blocked_connections(launch, skipped))
             self._failure_ended(LAUNCH)
             # 使える候補が利用上限・残高不足でない。失敗に数えず、外したengineが回復しうるまで  # pyfltr: allow-comment
             # 起動を試さない。  # pyfltr: allow-comment
@@ -782,11 +784,7 @@ class Supervisor(Inbox):
         st = self.state
         assert st.orchestrator is not None
         held = st.held_wake_items()
-        items = [
-            item
-            for item in st.pending
-            if item["id"] not in held and "message_change" not in item and not (in_turn and boundary_only(item))
-        ]
+        items = [item for item in st.pending if item["id"] not in held]
         # 監査役の結果は返却の本文を含むので末尾に置く。  # pyfltr: allow-comment
         # 画面は最初の監査の行より前の行を他の項目として数える。  # pyfltr: allow-comment
         # 伝言のない結果だけでは起こさない。  # pyfltr: allow-comment
@@ -920,7 +918,6 @@ class Supervisor(Inbox):
         if result == WakeResult.ACCEPTED:
             self._accept_wake(attempt)
         del self.state.wake_attempts[ident]
-        self._release_message_changes()
         self._save()
 
     def _accept_wake(self, attempt: WakeAttempt) -> None:

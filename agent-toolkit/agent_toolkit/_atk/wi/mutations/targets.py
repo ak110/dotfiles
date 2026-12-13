@@ -302,7 +302,7 @@ def resolve_editable_targets(
     *,
     missing_is_conflict: bool = False,
 ) -> list[pathlib.Path]:
-    """編集できる項目を解決する。保存した時点で`adopted`になる報告も、再開時の更新のために含める。  pyfltr: allow-comment"""
+    """編集できる項目を解決する。ユーザーが確認して`adopted`にした報告も、再開時の更新のために含める。  pyfltr: allow-comment"""
     return _resolve_state_targets(
         filenames,
         private_notes,
@@ -375,3 +375,22 @@ def cmd_commit(private_notes: pathlib.Path) -> None:
     else:
         push = f"{result.pushed_commits}件のcommitをpushした"
     _outcome.report_success(f"{edited}。{push}")
+
+
+def changed_components(local_worktree: pathlib.Path | None, commits: CommitMetadata | list[CommitMetadata] | None) -> list[str]:
+    if not local_worktree or not commits:
+        return []
+    revisions = [item.short_oid for item in (commits if isinstance(commits, list) else [commits])]
+    try:
+        result = _git_command.run(
+            ["-C", str(local_worktree), "show", "--format=", "--name-only", "-z", *revisions, "--"],
+            capture_output=True,
+            check=False,
+            timeout=_GIT_TIMEOUT_SECONDS,
+        )
+    except OSError, subprocess.TimeoutExpired:
+        return []
+    if result.returncode:
+        return []
+    paths = result.stdout.decode("utf-8", errors="replace").split("\0")
+    return sorted({name.split("/")[0] if "/" in name else "." for name in paths if name})

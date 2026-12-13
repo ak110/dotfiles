@@ -81,7 +81,7 @@ class TimingLog:
             except OSError as error:
                 if not self._warned:
                     logger.warning(
-                        "所要の記録を書き込めません。保存先の権限や空き容量など原因を解消すると、次の操作から記録を再開します"
+                        "所要の記録を書き込めません。原因を解消すると、次の操作から記録を再開します"
                         "（同じ失敗は再表示しない）: %s: %s",
                         self.path,
                         error,

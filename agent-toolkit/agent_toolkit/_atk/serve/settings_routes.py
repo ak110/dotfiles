@@ -18,13 +18,14 @@ from agent_toolkit._atk import (
     config_settings,
     config_stage_models,
     git_sync,
+    outcome,
 )
 from agent_toolkit._atk.serve import remote_reads, retained, ssh_mux, ssh_transport
 from agent_toolkit._atk.serve.config import ServeConfig
 from agent_toolkit._atk.serve.remote import SSH_CREATIONFLAGS, SSH_SESSION_OPTIONS
 from agent_toolkit._atk.serve.shell_routes import json_no_store, no_store, render_index, safe_base_path
 from agent_toolkit._atk.wi.web_input import WebInputError, web_input_error_from
-from agent_toolkit._common import env_values, network_failures, network_retry, storage_locations
+from agent_toolkit._common import env_values, network_failures, network_retry, storage_locations, usage_settings
 from agent_toolkit._common.process_tree import run_with_timeout
 lazy from agent_toolkit._atk.loop import service as loop_service
 
@@ -44,6 +45,8 @@ def _setting_timeout(operation: str, payload: dict[str, typing.Any] | None) -> i
         if action in ("set", "clear") and key == config_settings.PROCESS_LOOP_SERVICE_SETTING:
             # 保存の前にサービスをそろえ、失敗時は戻し終えるため、その上限に応答の余裕を足して待つ。  # pyfltr: allow-comment
             return int(loop_service.SAVE_SECONDS) + 60
+        if action in ("set", "temporary", "temporary-value") and key in usage_settings.STAGE_MODEL_KEYS:
+            return (int(git_sync.LOCK_WAIT_TIMEOUT_SECONDS + git_sync.LOCK_HOLD_TIMEOUT_SECONDS) if writes_shared else 0) + 100
         if action in ("repo", "reset-reissue") or writes_shared:
             return int(git_sync.LOCK_WAIT_TIMEOUT_SECONDS + git_sync.LOCK_HOLD_TIMEOUT_SECONDS) + 20
     return 100 if operation.endswith(" --observe-usage") else 20
@@ -340,7 +343,7 @@ def _remote_snapshot(
     return {"legacy": True, "settings": settings, "paths": paths}, runner
 
 
-def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.Any = None) -> None:
+def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.Any = None) -> str:
     try:
         snapshot, runner = _remote_snapshot(host)
     except _RemoteNotSent as error:
@@ -382,10 +385,12 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
             raise WebInputError(failure[0], next_action=failure[1])
         raise ValueError("SSH先のatkが設定を保存できませんでした。SSH先で設定と値の書式を確認してください")
 
+    return (result.stderr or b"").decode("utf-8", errors="replace")
+
 
 def _remote_failure(stderr: bytes | None) -> tuple[str, str] | None:
     """SSH先のatkが標準エラーへ書いた`失敗:`と`次の操作:`の行を、画面へ出す理由と次の操作として返す。  pyfltr: allow-comment"""
-    lines = (stderr or b"").decode("utf-8", errors="replace").splitlines()
+    lines = iter((stderr or b"").decode("utf-8", errors="replace").splitlines())
     reason = next((line.removeprefix("失敗: ") for line in lines if line.startswith("失敗: ")), None)
     action = next((line.removeprefix("次の操作: ") for line in lines if line.startswith("次の操作: ")), None)
     if not reason or not action:
@@ -502,20 +507,24 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
         elif payload.get("action") != "account-setting" and payload.get("key") in config_settings.ACCOUNT_SETTING_ENGINE:
             raise WebInputError("アカウントの指定が必要です", next_action="設定画面の「利用枠」で対象のアカウントを選ぶ")
         expected = payload.pop("expected", None)
+        warnings: list[str] = []
         try:
             host = await asyncio.to_thread(_request_host)
             async with locks.setdefault(host, asyncio.Lock()):
                 if host:
                     # 失敗時も遠隔で変更が行われたか分からないため、保存前の値を再利用しない。 pyfltr: allow-comment
                     try:
-                        await asyncio.to_thread(_remote_update, host, payload, expected)
+                        warnings.append(await asyncio.to_thread(_remote_update, host, payload, expected) or "")
                     finally:
                         observations.request("settings", host, invalidate=True)
                         observations.request("usage", host, invalidate=True)
                 else:
                     await asyncio.to_thread(_check_expected, payload, expected, _local_saved_value)
                     # 保存は済んでいて優先元は行の注記が示すため、保存の失敗と同じ警告にしない。 pyfltr: allow-comment
-                    with contextlib.suppress(config_defaults.SettingOverriddenError):
+                    with (
+                        outcome.recording_stderr_warnings(warnings.append),
+                        contextlib.suppress(config_defaults.SettingOverriddenError),
+                    ):
                         await asyncio.to_thread(config_screen.update_settings, payload)
         except _SettingConflict as error:
             response = json_no_store(
@@ -530,6 +539,12 @@ def register_settings_routes(app: quart.Quart, serve: ServeConfig) -> None:
             observations.request("local-usage", invalidate=True)
         if not host and payload.get("key") == "remote_hosts":
             await observations.replace_hosts(await asyncio.to_thread(_remote_hosts))
+        key = payload.get("key")
+        if key in usage_settings.STAGE_MODEL_KEYS:
+            prefix = f"{outcome.WARNING_PREFIX}{key} の "
+            notes = [line for text in warnings for line in text.splitlines() if line.startswith(prefix)]
+            if notes:
+                return json_no_store({"saved": True, "warning": " ".join(notes)})
         return json_no_store({"saved": True})
 
 

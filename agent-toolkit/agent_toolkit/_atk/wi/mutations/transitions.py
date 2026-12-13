@@ -26,6 +26,7 @@ from agent_toolkit._atk.wi.entries import CommitMetadata
 from agent_toolkit._atk.wi.mutations import transition_preflight as _preflight
 from agent_toolkit._atk.wi.mutations.targets import (
     atomic_write_text,
+    changed_components,
     commit_values_by_path,
 )
 
@@ -93,6 +94,7 @@ def _apply_transition(
     action: str,
     now: datetime.datetime,
     note: str | None,
+    local_worktree: pathlib.Path | None,
     commit_values: dict[pathlib.Path, CommitMetadata | list[CommitMetadata] | None],
     cooldown: Cooldown,
     answer_notes: dict[pathlib.Path, str],
@@ -127,6 +129,12 @@ def _apply_transition(
         if action in {"return-to-inbox", "hold"} and _wi_entries.entry_state_of(path) in {WI_STATE_ADOPTED, WI_STATE_REJECTED}:
             body = _wi_entries.without_last_result_section(body)
         data["state"] = destination_name
+        if action == "adopt" and data.get("type") == "awi":
+            data["adopted_at"] = now.astimezone().isoformat(timespec="seconds")
+            data["adopted_components"] = changed_components(local_worktree, commit_values[path])
+        else:
+            data.pop("adopted_at", None)
+            data.pop("adopted_components", None)
         if lease is not None:
             data.pop(_lease.LEGACY_KEY, None)
             data[_lease.KEY] = lease.to_frontmatter()
@@ -278,6 +286,7 @@ def transition_entries(
             now=now,
             note=note,
             commit_values=commit_values,
+            local_worktree=local_worktree,
             cooldown=cooldown,
             answer_notes=answer_notes,
             lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
@@ -293,8 +302,7 @@ def transition_entries(
             mutation.commit_guarded(message, changed, lease_check)
         else:
             mutation.commit(message, changed)
-        # 差し戻しの通し番号を、他の遷移が挟まらないprivate-notesのロックの中で残す。  # pyfltr: allow-comment
-        _record_lane_returns(returned)
+    _record_lane_returns(returned)
     return [path.name for path in paths]
 
 
@@ -341,6 +349,7 @@ def apply_bulk_transition(
         lease=(lease or _lease.acquire(now)) if action == "start-processing" else None,
         note=note,
         commit_values=commit_values,
+        local_worktree=local_worktree,
         cooldown=cooldown,
         answer_notes=answer_notes,
         actor_is_agent=actor_is_agent,

@@ -97,6 +97,8 @@ WIを「今は着手しない」状態に置く担当と、frontmatterの値を�
 | `depends_on` | 依存先が終了するまで`blocked`になる（上の「待ちの手段」） |
 | `cooldown_until`・`cooldown_reason` | 期限まで`blocked`になる。CLIの指定でだけ設定する（上の「待ちの手段」） |
 | `source` | 由来として一覧に出て、`--source`で一覧を限定できる。処理の順序は変えない |
+| `kind` | AWIは要望だけなら`feature`、不具合（目標未達を含む）があれば`bug`。マージ用は元の値を継ぐ。`source`とは独立で、未指定や他の値は`atk wi add`が警告して保存する。既存分は付け直さない |
+| `adopted_at`・`adopted_components` | 採用時に記録する日時と変更先の最上位ディレクトリ。効率の点検に使う。手入力しない |
 | `proposal_id` | 同じ識別子の再投入を照合し、内容が変われば保存を拒否する |
 | `question_type`・`choices` | UWIの回答の形式（事前承認、事後承認、報告など）と選択肢が決まる |
 | `scope`・`run_skill_report` | 報告と判断を求めるUWIを区別し、対象の作業へ対応付ける |

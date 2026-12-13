@@ -436,12 +436,6 @@ class RecoveryBridge:
                     await asyncio.gather(from_back, return_exceptions=True)
                     await resources.aclose()
                     for identifier, method in self._pending_methods.items():
-                        next_action = (
-                            "この会話の入力欄へ「直前の依頼・実行履歴と対象ファイルやサービスの状態を調べ、"
-                            "操作済みか確認してから続けてください」と送信する"
-                            if self.state.thread_id is not None
-                            else "codex doctorで接続を確認し、codex resumeで元の会話を選んで直前の依頼・実行履歴を確認する"
-                        )
                         await _send_to_tui(
                             front,
                             {
@@ -449,7 +443,7 @@ class RecoveryBridge:
                                 "error": {
                                     "code": -32000,
                                     "message": f"daemon再起動で{method}の応答を失い、操作の成否が不明。"
-                                    f"{next_action}。結果を確認するまで同じ操作を再実行しない",
+                                    "結果を確認するまで同じ操作を再実行しない",
                                 },
                             },
                         )

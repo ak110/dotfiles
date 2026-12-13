@@ -26,6 +26,7 @@ sys.path.insert(0, str(_ROOT / "agent-toolkit"))
 
 from agent_toolkit._common import inherited_venv, private_directory  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 from agent_toolkit._common.windows_job import CREATE_SUSPENDED, WindowsJob  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+from update_stopped_services import resume as resume_stopped_services  # noqa: E402  # pylint: disable=wrong-import-position
 
 _TIMEOUT = 7200
 _RETENTION = 7 * 24 * 60 * 60
@@ -273,14 +274,14 @@ def _run_command(command: list[str], job: pathlib.Path, deadline: float, env: di
                     return process.returncode
                 cancelled = (job / "stop").exists()
                 if cancelled or time.monotonic() >= deadline:
-                    reason = "更新は中断され未完了です。" if cancelled else f"更新は{_TIMEOUT}秒の上限を超え未完了です。"
-                    print(
-                        f"{reason}"
+                    reason = (
+                        "更新は中断され未完了です。"
+                        if cancelled
+                        else f"更新は{_TIMEOUT}秒の上限を超え未完了です。"
                         f"{job / 'stdout.log'}と{job / 'stderr.log'}を確認し、"
-                        "原因を解消してupdate-dotfilesを再実行してください。",
-                        file=sys.stderr,
-                        flush=True,
+                        "原因を解消してupdate-dotfilesを再実行してください。"
                     )
+                    print(reason, file=sys.stderr, flush=True)
                     return 130 if cancelled else 124
                 time.sleep(0.1)
         finally:
@@ -346,6 +347,8 @@ def _worker(job: pathlib.Path) -> int:
         code = 1
         return code
     finally:
+        # 呼び出し元はworkerより先に終わりうるため、更新を終えるworkerが止めた常駐を再開する。  pyfltr: allow-comment
+        resume_stopped_services()
         sys.stdout.flush()
         sys.stderr.flush()
         _write_json(job / "result.json", {"exit_code": code, "finished_at": _now()})
@@ -436,6 +439,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 stderr.flush()
                 _write_json(job / "result.json", {"exit_code": 1, "finished_at": _now()})
+                resume_stopped_services()
                 return _retrieve(job, wait=False)
         code = _retrieve(job, wait=True, worker=worker)
         worker.wait(timeout=30)

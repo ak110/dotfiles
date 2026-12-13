@@ -86,18 +86,25 @@ def _snapshot(entries: list[dict[str, Any]]) -> _Snapshot | None:
     return latest
 
 
-def _claude_usages(entries: list[dict[str, Any]]) -> list[tuple[int, dict[str, Any], str | None, dict[str, Any]]]:
+def _claude_usages(
+    entries: list[dict[str, Any]], *, include_missing: bool = False
+) -> list[tuple[int, dict[str, Any], str | None, dict[str, Any]]]:
     latest: dict[str, tuple[int, dict[str, Any], str | None, dict[str, Any]]] = {}
     for line, entry in enumerate(entries):
         if entry.get("type") != "assistant":
             continue
         message = entry.get("message")
-        if not isinstance(message, dict) or not isinstance(message.get("usage"), dict):
+        if not isinstance(message, dict):
             continue
         identity = message.get("id")
         key = f"message:{identity}" if isinstance(identity, str) else f"line:{line}"
         model = message.get("model")
-        latest[key] = (line, entry, model if isinstance(model, str) else None, message["usage"])
+        usage = message.get("usage")
+        if not isinstance(usage, dict) or (include_missing and not usage):
+            if not include_missing or key in latest:
+                continue
+            usage = {}
+        latest[key] = (line, entry, model if isinstance(model, str) else None, usage)
     return [
         sample
         for sample in latest.values()
@@ -396,3 +403,31 @@ def estimate_family(records: list[CostRecord], *, incomplete: bool = False) -> d
         "breakdown": {key: amount.to_json() for key, amount in groups.items()},
         "pricing": model_pricing.pricing_metadata(),
     }
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ResponsePrice:
+    moment: datetime.datetime | None
+    identity: _ChargeIdentity
+    model: str | None
+    tokens: dict[str, int]
+    short_write: int
+    usd: float | None
+
+
+def response_prices(engine: str, entries: list[dict[str, Any]]) -> Iterator[ResponsePrice]:
+    """累積の請求額ではなく、応答ごとのAPI換算額と重複照合用の鍵を返す。  pyfltr: allow-comment"""
+    samples = (
+        _claude_usages(entries, include_missing=True)
+        if engine == "claude"
+        else _codex_usages(entries, recover_cumulative=True)
+        if engine == "codex"
+        else _other_usages(entries, engine)
+    )
+    for _, moment, model, raw, identity in _identified_samples(engine, samples):
+        tokens, price = _price_usage(model, raw or {})
+        creation = (raw or {}).get("cache_creation")
+        short = _number(creation.get("ephemeral_5m_input_tokens")) if isinstance(creation, dict) else 0
+        yield ResponsePrice(
+            moment, identity, model, tokens, min(short, tokens["cache_creation_input_tokens"]), price if raw else None
+        )

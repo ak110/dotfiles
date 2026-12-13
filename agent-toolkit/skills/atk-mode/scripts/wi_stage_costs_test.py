@@ -471,3 +471,153 @@ def test_period_uses_scheduler_id_kept_by_supervisor_and_warns_about_pruned_gene
     assert any("保持期間" in warning for warning in after["warnings"])
     later = _run(homes, capsys, "period", "--since", "2026-12-06T00:00:00+00:00", "--until", "2026-12-07T00:00:00+00:00")
     assert not any("保持期間" in warning for warning in later["warnings"])
+
+
+def test_period_price_separates_adoptions_and_includes_unfinished(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state, codex, notes = tmp_path / "state", tmp_path / "codex", tmp_path / "notes"
+    homes = {"state": state, "codex": codex, "claude": tmp_path / "claude"}
+    at = "2026-12-06T12:00:00Z"
+    for sid in (LANE, OTHER_LANE):
+        _register(state, sid, task_role="exec.subagent.md")
+    _wi(notes, WI_1, "adopted", at)
+    _wi(notes, WI_2, "rejected", at)
+    model = {"type": "turn_context", "payload": {"model": "gpt-5.6-sol"}, "timestamp": at}
+    _rollout(
+        codex,
+        LANE,
+        [
+            _started(at),
+            model,
+            _usage(at, 10, 11),
+            _usage(at, 10, 11),
+            {"timestamp": at, "type": "compacted"},
+            _finalized(at, "lane-05", [WI_1, WI_2]),
+        ],
+    )
+
+    def report():
+        return _run(
+            homes,
+            capsys,
+            "period",
+            "--wi-dir",
+            str(notes),
+            "--since",
+            "2026-12-06T00:00:00Z",
+            "--until",
+            "2026-12-07T00:00:00Z",
+        )
+
+    _rollout(codex, OTHER_LANE, [_started(at), _usage(at, 10, 11)])
+    assert report()["api_cost"]["total_usd"] is None
+    _rollout(codex, OTHER_LANE, [_started(at), model, _usage(at, 10, 11)])
+    result = report()
+    assert result["modes"]["previous-orchestrator"]["wis"] == 2
+    api = result["api_cost"]
+    assert api["adopted"] == 1 and api["responses"] == 2
+    assert api["usd_per_adopted"] == pytest.approx(160 / 1_000_000)
+    assert api["lane_conversations"][LANE]["mean_context_tokens"] == 10
+    assert api["lane_conversations"][LANE]["compactions"]["unknown"] == 1
+    _wi(notes, WI_1, "rejected", at)
+    assert report()["api_cost"]["usd_per_adopted"] is None
+
+
+def test_period_prices_cache_lifetimes_and_compaction_positions(
+    tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state, claude = tmp_path / "state", tmp_path / "claude"
+    homes = {"state": state, "codex": tmp_path / "codex", "claude": claude}
+    at = "2026-12-06T12:00:00Z"
+    _register(state, LANE, task_role="exec.subagent.md", engine="claude")
+    path = claude / "projects" / "p" / f"{LANE}.jsonl"
+    model = "claude-sonnet-5"
+
+    def report(read: int, short: int, long: int):
+        usage = {
+            "input_tokens": 10,
+            "output_tokens": 1,
+            "cache_read_input_tokens": read,
+            "cache_creation_input_tokens": short + long,
+            "cache_creation": {"ephemeral_5m_input_tokens": short, "ephemeral_1h_input_tokens": long},
+        }
+        event = {"type": "assistant", "timestamp": at, "message": {"id": "response", "model": model, "usage": usage}}
+        write_jsonl(
+            path,
+            [
+                event,
+                event,
+                *[
+                    {"timestamp": at, "type": "system", "subtype": "compact_boundary", "compactMetadata": {"trigger": trigger}}
+                    for trigger in ("auto", "manual")
+                ],
+            ],
+        )
+        write_jsonl(path.parent / LANE / "subagents" / "agent-a.jsonl", [event])
+        return _run(homes, capsys, "period", "--since", "2026-12-06T00:00:00Z", "--until", "2026-12-07T00:00:00Z")["api_cost"]
+
+    before = report(100, 0, 0)
+    after = report(50, 30, 10)
+    assert after["responses"] == 1
+    assert after["total_usd"] > before["total_usd"]
+    assert after["by_model"][model]["write_5m"] == 30
+    assert after["by_model"][model]["write_1h_or_default"] == 10
+    assert after["total_usd"] == pytest.approx((20 + 10 + 10 + 75 + 40) / 1_000_000)
+    lane = after["lane_conversations"][LANE]
+    assert lane["mean_context_tokens"] == 100
+    assert lane["compactions"] == {"auto": 1, "manual": 1, "unknown": 0}
+    assert lane["positions"]["auto"][0]["line"] == 3
+    assert lane["positions"]["manual"][0]["line"] == 4
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_claude_partial_usage(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str], nested: bool) -> None:
+    homes = {name: tmp_path / name for name in ("state", "claude", "codex")}
+    _register(homes["state"], LANE, task_role="exec.subagent.md", engine="claude")
+    parent = homes["claude"] / "projects" / "p" / f"{LANE}.jsonl"
+    child = parent.parent / LANE / "subagents" / "agent-a.jsonl"
+    at = "2026-12-06T12:00:00Z"
+    base = {"type": "assistant", "timestamp": at}
+    usage = {"input_tokens": 10, "output_tokens": 1}
+    first = {"id": "first", "model": "claude-sonnet-5"}
+    measured = {**base, "message": {**first, "usage": usage}}
+    second = {**first, "id": "second"}
+
+    def report(message: dict[str, Any]):
+        extra = {**base, "message": message}
+        write_jsonl(parent, [measured] if nested else [extra, measured])
+        write_jsonl(child, [extra, measured] if nested else [measured])
+        return _run(homes, capsys, "period", "--since", at, "--until", "2026-12-07T00:00:00Z")["api_cost"]
+
+    partial = report(second)
+    assert partial["missing_sessions"] == [LANE]
+    assert partial["responses"] == 2 and partial["unmeasured_responses"] == 1
+    assert partial["total_usd"] is None
+    assert partial["known_usd"] == pytest.approx(30e-6)
+    assert report(first)["total_usd"] == pytest.approx(30e-6)
+    assert report({**second, "usage": usage})["total_usd"] == pytest.approx(60e-6)
+
+
+def test_adoption_before_integration_boundary(tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]) -> None:
+    homes = {name: tmp_path / name for name in ("state", "claude", "codex")}
+    notes = tmp_path / "notes"
+    at = "2026-12-06T23:59:59Z"
+    after = "2026-12-07T00:00:05Z"
+    for sid, name, end in [(LANE, WI_1, at), (OTHER_LANE, WI_2, after)]:
+        _register(homes["state"], sid, task_role="exec.subagent.md")
+        _wi(notes, name, "adopted", at)
+        model = {"timestamp": at, "type": "turn_context", "payload": {"model": "gpt-5.6-sol"}}
+        _rollout(homes["codex"], sid, [model, _usage(at, 10, 11), _finalized(end, sid, [name])])
+
+    def report(until: str = "2026-12-07T00:00:00Z"):
+        return _run(homes, capsys, "period", "--wi-dir", str(notes), "--since", at, "--until", until)
+
+    for result, size in [(report(), 1), (report("2026-12-07T00:00:06Z"), 2)]:
+        assert result["modes"]["previous-orchestrator"]["wis"] == size
+        assert result["api_cost"]["adopted"] == 2
+        assert result["api_cost"]["usd_per_adopted"] == pytest.approx(80e-6)
+    _wi(notes, "20261206-000000-003.md", "adopted", at)
+    api = report()["api_cost"]
+    assert api["adopted_wis"] == [WI_1, WI_2]
+    assert api["usd_per_adopted"] is None

@@ -23,7 +23,7 @@ export function renderWaitingProgress() {
   const position = index < 0 ? null : (wiState.currentPage - 1) * wiState.pagination.page_size + index + 1;
   progress.textContent = position === null
     ? `判断待ち ${wiState.pagination.total_count}件（現在の項目は一覧の対象外）`
-    : `判断待ち一覧 ${position} / ${wiState.pagination.total_count}件（次へは未回答のみ）`;
+    : `判断待ち一覧 ${position} / ${wiState.pagination.total_count}件（次へは未回答の質問と未確認の報告のみ）`;
 }
 
 export async function advanceWaiting(after, sessionGeneration, savedMessage = '') {
@@ -47,7 +47,8 @@ export async function advanceWaiting(after, sessionGeneration, savedMessage = ''
           throw error;
         }
         if (!stillCurrent()) return;
-        if (detail.kind !== 'uwi' || detail.answered !== false || !MUTABLE_STATES.has(detail.state)) continue;
+        const pending = detail.answered === false || detail.report === true;
+        if (detail.kind !== 'uwi' || !pending || !MUTABLE_STATES.has(detail.state)) continue;
         wiState.entries = candidates;
         applyPagination(payload);
         renderEntries(payload.warnings || []);
@@ -69,13 +70,13 @@ export async function advanceWaiting(after, sessionGeneration, savedMessage = ''
         if (document.activeElement === document.body) {
           (document.querySelector('.entry-select') ?? byId('wi-mode-waiting')).focus();
         }
-        deliverOperationMessage(`${savedMessage}この順番での連続回答は終了しました。判断待ちは${wiState.pagination.total_count}件です。`);
+        deliverOperationMessage(`${savedMessage}この順番での連続確認は終了しました。判断待ちは${wiState.pagination.total_count}件です。`);
         return;
       }
     }
   } catch (error) {
     if (stillCurrent()) deliverOperationMessage(
-      `${savedMessage}次の項目を取得できませんでした。入力を保持しています。「保存せず次へ」で再試行してください。 ${error.message}`, true
+      `${savedMessage}次の項目を取得できませんでした。入力を保持しています。「${byId('skip-answer-button').textContent}」で再試行してください。 ${error.message}`, true
     );
   } finally {
     endUserListOperation(listOperation);

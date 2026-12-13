@@ -7,7 +7,7 @@ import os
 import pathlib
 import shutil
 import subprocess
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 
 import psutil
 import pytest
@@ -185,8 +185,7 @@ def _run_stage(
             f"PowerShellが{error.timeout}秒で時間切れ: {script}\nstdout:\n{stdout}\nstderr:\n{stderr}\n"
             f"native calls:\n{calls.read_text(encoding='utf-8') if calls.exists() else '(未到達)'}\n"
             f"TREE_READY={(tmp_path / 'ready').exists()}、"
-            f"所有PID={[path.name for path in pids.iterdir()] if pids.exists() else []}\n"
-            "対処: 上記の両出力とnative callsを読み、stage.ps1の停止箇所とfixtureの準備状態を調べてから再検証せよ。"
+            f"所有PID={[path.name for path in pids.iterdir()] if pids.exists() else []}"
         ) from error
 
 
@@ -297,9 +296,9 @@ def test_stage_native_job_reaps_tree(
             "-Wait { param($p,$ms) $readyDeadline=[DateTime]::UtcNow.AddSeconds(20); "
             "while (-not (Test-Path -LiteralPath $env:TREE_READY)) { "
             "if ([DateTime]::UtcNow -ge $readyDeadline) { throw [System.TimeoutException]::new("
-            '"TREE_READY未到達: ${env:PIDS}のPID記録を読み、fixtureの子孫起動が止まった箇所を調べよ") }; '
+            '"TREE_READY未到達: ${env:PIDS}") }; '
             "if ($p.Wait(20) -and -not (Test-Path -LiteralPath $env:TREE_READY)) { "
-            'throw "準備前に起点終了: ${env:PIDS}のPID記録と標準エラーを読み、fixtureの起動失敗を調べよ" } }; '
+            'throw "準備前に起点終了: ${env:PIDS}" } }; '
             "$p.Wait($ms) }; "
             "if ($code -notin @(17,124)) {throw 'exit'}",
             # 準備20秒、準備後のtimeout2秒とJob/pipeの有限回収を、外側の期限より内側へ収める。
@@ -333,19 +332,7 @@ def test_bootstrap_entry_prepares_python(
         assert result.stdout.strip() == "managed-python"
 
 
-@pytest.mark.skipif(_PS is None, reason="PowerShellがない")
-@pytest.mark.parametrize("probe", ["ready", "missing", "alias"])
-def test_bootstrap_does_not_reinstall_resolvable_exact_python(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, probe: str
-) -> None:
-    bootstrap = tmp_path / "update_bootstrap.ps1"
-    shutil.copyfile(_ROOT / "libexec/update_bootstrap.ps1", bootstrap)
-    (tmp_path / "locking_process.ps1").write_text(
-        "function Get-CimInstance {}\nfunction Get-PytoolsEnvLockingProcess {}\nfunction Invoke-PytoolsMediaRemoteStop {}\n",
-        encoding="utf-8-sig",
-    )
-    (tmp_path / "update_stage.ps1").write_text(
-        r"""
+_EXACT_PYTHON_STAGE = r"""
 $script:stageInterrupted = $false
 function Write-UpdateError { param($Message) [Console]::Error.WriteLine($Message) }
 function Invoke-UpdateStage {
@@ -369,9 +356,43 @@ function Invoke-UpdateStage {
     }
     return 0
 }
-""",
+"""
+
+
+def _run_exact_python_bootstrap(
+    monkeypatch: pytest.MonkeyPatch, bootstrap: pathlib.Path, uv: pathlib.Path, environment: Mapping[str, object]
+) -> subprocess.CompletedProcess[str]:
+    for key, value in environment.items():
+        monkeypatch.setenv(key, str(value))
+    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
+    assert _PS is not None
+    return subprocess.run(
+        [str(_PS), "-NoProfile", "-File", str(bootstrap), str(uv), "-PrintPython"],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=20,
+    )
+
+
+@pytest.mark.skipif(_PS is None, reason="PowerShellがない")
+@pytest.mark.parametrize("probe", ["ready", "missing", "alias"])
+def test_bootstrap_does_not_reinstall_resolvable_exact_python(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, probe: str
+) -> None:
+    bootstrap = tmp_path / "update_bootstrap.ps1"
+    shutil.copyfile(_ROOT / "libexec/update_bootstrap.ps1", bootstrap)
+    (tmp_path / "locking_process.ps1").write_text(
+        "function Get-CimInstance {}\nfunction Get-PytoolsEnvLockingProcess {}\nfunction Invoke-PytoolsMediaRemoteStop {}\n",
         encoding="utf-8-sig",
     )
+    (tmp_path / "desktop_commander_mcp.ps1").write_text(
+        "function Invoke-DesktopCommanderMcpStop { @() }\nfunction Invoke-DesktopCommanderMcpStart { @() }\n",
+        encoding="utf-8-sig",
+    )
+    shutil.copyfile(_ROOT / "libexec/update_stopped.ps1", tmp_path / "update_stopped.ps1")
+    (tmp_path / "update_stage.ps1").write_text(_EXACT_PYTHON_STAGE, encoding="utf-8-sig")
     uv = tmp_path / "uv-stub"
     uv.touch()
     python_root = tmp_path / "managed"
@@ -383,7 +404,7 @@ function Invoke-UpdateStage {
     last_path = installed if probe == "ready" else tmp_path / "previous-python.exe"
     report = tmp_path / "report.json"
     calls = tmp_path / "calls"
-    for key, value in {
+    environment = {
         "CALLS": calls,
         "CASE": probe,
         "LOCALAPPDATA": tmp_path,
@@ -391,18 +412,8 @@ function Invoke-UpdateStage {
         "PYTHON_PROBE_PATH": read_path,
         "PYTHON_RUNTIME_PATH": last_path,
         "UPDATE_DOTFILES_BOOTSTRAP_REPORT": report,
-    }.items():
-        monkeypatch.setenv(key, str(value))
-    monkeypatch.delenv("AGENT_TOOLKIT_PROCESS_LOOP_SESSION", raising=False)
-    assert _PS is not None
-    result = subprocess.run(
-        [str(_PS), "-NoProfile", "-File", str(bootstrap), str(uv), "-PrintPython"],
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-        timeout=20,
-    )
+    }
+    result = _run_exact_python_bootstrap(monkeypatch, bootstrap, uv, environment)
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == str(last_path)
     operations = calls.read_text(encoding="utf-8-sig").splitlines()
@@ -465,3 +476,118 @@ def test_stage_continued_failure_reaches_update_result(tmp_path: pathlib.Path, m
     monkeypatch.setattr(runtime.update_dotfiles_report, "report", lambda *_args: None)
     assert runtime.finish(0) == 1
     assert not report.exists()
+
+
+@pytest.mark.skipif(_PS is None, reason="PowerShellがない")
+@pytest.mark.parametrize("outcome", ["success", "failure", "interrupted", "retrieval"])
+def test_bootstrap_stops_desktop_commander_mcp_first_and_resumes_only_when_not_completed(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    bootstrap = tmp_path / "update_bootstrap.ps1"
+    shutil.copyfile(_ROOT / "libexec/update_bootstrap.ps1", bootstrap)
+    (tmp_path / "locking_process.ps1").write_text("function Get-PytoolsEnvLockingProcess {}\n", encoding="utf-8-sig")
+    (tmp_path / "desktop_commander_mcp.ps1").write_text(
+        "function Invoke-DesktopCommanderMcpStop {\n"
+        "    Add-Content -LiteralPath $env:CALLS -Value 'stop'; @('DesktopCommanderBridge')\n}\n",
+        encoding="utf-8-sig",
+    )
+    (tmp_path / "update_stopped.ps1").write_text(
+        (_ROOT / "libexec/update_stopped.ps1").read_text(encoding="utf-8-sig") + "\nfunction Invoke-UpdateStoppedResume {\n"
+        "    Add-Content -LiteralPath $env:CALLS -Value 'resume'\n"
+        "    [pscustomobject]@{ Resumed = @('DesktopCommanderBridge'); Failures = @(); Busy = $false }\n}\n",
+        encoding="utf-8-sig",
+    )
+    (tmp_path / "update_stage.ps1").write_text(
+        r"""
+$script:stageInterrupted = $false
+function Write-UpdateError { param($Message) [Console]::Error.WriteLine($Message) }
+function Invoke-UpdateStage {
+    param($Name,$Classification,$Seconds,$Program,$Arguments,[switch]$Probe,[scriptblock]$Run)
+    Add-Content -LiteralPath $env:CALLS -Value ($Arguments -join ' ')
+    if ($env:OUTCOME -eq 'interrupted') { $script:stageInterrupted = $true; throw 'interrupted' }
+    if ($env:OUTCOME -eq 'failure') { return 2 }
+    $script:lastStageOutput = 'managed-python'
+    return 0
+}
+function Invoke-UpdateInstallStage {
+    param($Name,$Seconds,$Program,$Arguments)
+    Add-Content -LiteralPath $env:CALLS -Value ($Arguments -join ' ')
+}
+""",
+        encoding="utf-8-sig",
+    )
+    uv = tmp_path / "uv-stub"
+    uv.touch()
+    calls = tmp_path / "calls"
+    monkeypatch.setenv("CALLS", str(calls))
+    monkeypatch.setenv("OUTCOME", "success" if outcome == "retrieval" else outcome)
+    monkeypatch.delenv("UPDATE_DOTFILES_BOOTSTRAP_REPORT", raising=False)
+    assert _PS is not None
+    skip = ["-SkipServiceStop"] if outcome == "retrieval" else []
+    result = subprocess.run(
+        [str(_PS), "-NoProfile", "-File", str(bootstrap), str(uv), "-PrepareOnly", *skip],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=30,
+    )
+    operations = calls.read_text(encoding="utf-8-sig").splitlines()
+    if outcome == "retrieval":
+        # jobの結果の再取得は止めない。  pyfltr: allow-comment
+        assert result.returncode == 0, result.stderr
+        assert operations == ["python find --no-cache 3.15"]
+        return
+    assert operations[0] == "stop"
+    assert operations[1] == "python find --no-cache 3.15"
+    if outcome == "success":
+        assert result.returncode == 0, result.stderr
+        assert "resume" not in operations
+    else:
+        assert result.returncode == (1 if outcome == "failure" else 130), result.stderr
+        assert operations[-1] == "resume"
+        assert "DesktopCommanderBridgeを再開しました" in result.stderr
+
+
+@pytest.mark.skipif(_PS is None, reason="PowerShellがない")
+def test_bootstrap_marks_media_remote_before_stop_and_leaves_restart_to_common_resume(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """メディアリモコンを止める前に目印を書き、再起動はpost-applyか共通の再開に任せる。  pyfltr: allow-comment"""
+    bootstrap = tmp_path / "update_bootstrap.ps1"
+    shutil.copyfile(_ROOT / "libexec/update_bootstrap.ps1", bootstrap)
+    shutil.copyfile(_ROOT / "libexec/update_stopped.ps1", tmp_path / "update_stopped.ps1")
+    (tmp_path / "locking_process.ps1").write_text(
+        "function Get-CimInstance {}\n"
+        "function Get-PytoolsEnvLockingProcess {\n"
+        "    [pscustomobject]@{ IsMediaRemote = $true; ExecutablePath = 'media.exe'\n"
+        "        Name = 'dotfiles-media-remote.exe'; ProcessId = 1 }\n}\n"
+        "function Invoke-PytoolsMediaRemoteStop {\n"
+        "    $marker = Join-Path $env:LOCALAPPDATA 'dotfiles\\update-stopped\\media-remote'\n"
+        '    Add-Content -LiteralPath $env:CALLS -Value "stop marked=$(Test-Path -LiteralPath $marker)"\n}\n',
+        encoding="utf-8-sig",
+    )
+    (tmp_path / "desktop_commander_mcp.ps1").write_text(
+        "function Invoke-DesktopCommanderMcpStop { @() }\nfunction Invoke-DesktopCommanderMcpStart { @() }\n",
+        encoding="utf-8-sig",
+    )
+    (tmp_path / "update_stage.ps1").write_text(_EXACT_PYTHON_STAGE, encoding="utf-8-sig")
+    uv = tmp_path / "uv-stub"
+    uv.touch()
+    python_root = tmp_path / "managed"
+    calls = tmp_path / "calls"
+    environment = {
+        "CALLS": calls,
+        "CASE": "missing",
+        "LOCALAPPDATA": tmp_path,
+        "PYTHON_ROOT": python_root,
+        "PYTHON_PROBE_PATH": tmp_path / "missing.exe",
+        "PYTHON_RUNTIME_PATH": tmp_path / "previous-python.exe",
+        "UPDATE_DOTFILES_BOOTSTRAP_REPORT": tmp_path / "report.json",
+    }
+    result = _run_exact_python_bootstrap(monkeypatch, bootstrap, uv, environment)
+    assert result.returncode == 0, result.stderr
+    operations = calls.read_text(encoding="utf-8-sig").splitlines()
+    assert operations.index("stop marked=True") < operations.index("python install cpython-3.15.2")
+    assert "tool dir" not in operations
+    assert (tmp_path / "dotfiles" / "update-stopped" / "media-remote").exists()

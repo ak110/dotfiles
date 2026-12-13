@@ -40,7 +40,12 @@ def test_catalog_selects_exact_model_and_actual_supported_values():
             ("low", "high"),
         ),
         ("agy", "only", "only-medium\tOnly Medium", ("medium",)),
-        ("opencode", "provider/model", 'provider/model\n{\n"id":"model","variants":{"high":{},"low":{}}\n}', ("low", "high")),
+        (
+            "opencode",
+            "provider/model",
+            'provider/model\n{\n"id":"model","variants":{"high":{},"low":{},"custom":{}}\n}',
+            ("low", "high"),
+        ),
     ],
 )
 def test_cli_catalogs_keep_model_specific_variants(monkeypatch, tmp_path, engine, model, output, expected):
@@ -53,6 +58,8 @@ def test_cli_catalogs_keep_model_specific_variants(monkeypatch, tmp_path, engine
     monkeypatch.setattr(effort.process_tree, "run_with_timeout", run)
     monkeypatch.setattr(effort.antigravity_cli, "binary", lambda _env: "agy")
     assert effort.cli_levels(engine, model) == expected
+    if engine == "opencode":
+        assert "custom" in effort.opencode_variants(model)
     command, options = calls.pop()
     assert command[:2] == [engine, "models"]
     assert options["timeout"] == 20

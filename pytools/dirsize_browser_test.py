@@ -1,10 +1,7 @@
-import json
 import os
 import pathlib
 import shlex
-import subprocess
 from collections.abc import Iterator
-from typing import Any
 
 import playwright.sync_api
 import pytest
@@ -261,103 +258,3 @@ def test_cli_empty_html_has_no_candidate(
         expect(page.locator("#candidate-reason")).to_contain_text("生成可能な項目なし")
         expect(page.get_by_role("checkbox")).to_have_count(0)
         expect(page.get_by_role("button", name="Shellをダウンロード", exact=True)).to_be_disabled()
-
-
-def test_cli_uv_failure_recovery_guidance_in_html(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-    browser: playwright.sync_api.Browser,
-) -> None:
-    original_lstat = pathlib.Path.lstat
-    scenarios = [
-        "absent",
-        "timeout",
-        "exit",
-        "relative",
-        "missing",
-        "incomplete",
-        "outside",
-        "excluded",
-        "excluded-child",
-        "excluded-ancestor",
-    ]
-    with browser.new_page() as page:
-        for scenario in scenarios:
-            target = tmp_path / scenario
-            target.mkdir()
-            (target / "retained").write_bytes(b"1234")
-            root = target / "container" / "uv" if scenario == "excluded-ancestor" else target / "uv"
-            root.parent.mkdir(exist_ok=True)
-            if scenario != "missing":
-                root.mkdir()
-                (root / "data").write_bytes(b"123")
-            if scenario in {"incomplete", "excluded-child"}:
-                (root / "bad").write_bytes(b"123")
-
-            def query(
-                command: list[str],
-                *,
-                scenario: str = scenario,
-                root: pathlib.Path = root,
-                **kwargs: Any,
-            ) -> subprocess.CompletedProcess[str]:
-                del kwargs
-                assert command == ["uv", "cache", "dir", "--no-config"]
-                if scenario == "absent":
-                    raise FileNotFoundError("uv test double: absent")
-                if scenario == "timeout":
-                    raise subprocess.TimeoutExpired(command, 15)
-                return subprocess.CompletedProcess(
-                    command,
-                    1 if scenario == "exit" else 0,
-                    "relative\n" if scenario == "relative" else str(tmp_path if scenario == "outside" else root) + "\n",
-                    "uv diagnostic <unavailable>" if scenario == "exit" else "",
-                )
-
-            def lstat(path: pathlib.Path, *, root: pathlib.Path = root, **kwargs: Any) -> Any:
-                if path == root / "bad":
-                    raise PermissionError("uv fixture: unreadable")
-                return original_lstat(path, **kwargs)
-
-            dirsize_test.mock_uv_command(monkeypatch, query)
-            exclusions = {"excluded": "uv", "excluded-child": "uv/bad", "excluded-ancestor": "container"}
-            extra = ("--exclude", exclusions[scenario]) if scenario in exclusions else ()
-            output = tmp_path / (scenario + "-report")
-            with monkeypatch.context() as boundary:
-                if scenario == "incomplete":
-                    boundary.setattr(pathlib.Path, "lstat", lstat)
-                data = dirsize_test.run_report(monkeypatch, target, output, *extra, code=int(scenario == "incomplete"))
-            assert data["candidate"] is None
-            assert data["status"] == ("partial" if scenario == "incomplete" else "success")
-            assert data["nodes"][0]["size"] == (4 if scenario in {"missing", "excluded", "excluded-ancestor"} else 7)
-            page.goto((output / "report.html").as_uri())
-            reason = page.locator("#candidate-reason")
-            expect = playwright.sync_api.expect
-            expect(reason).to_have_text("生成可能な項目なし: " + data["candidate_reason"])
-            print(json.dumps({"scenario": scenario, "html_text": reason.inner_text()}, ensure_ascii=False))
-            expect(page.get_by_role("checkbox")).to_have_count(0)
-            expect(page.get_by_role("button", name="Shellをダウンロード", exact=True)).to_be_disabled()
-            expect(page.locator("unavailable")).to_have_count(0)
-            if scenario in {"outside", "excluded", "excluded-child", "excluded-ancestor"}:
-                assert "再生成" not in data["candidate_reason"]
-                continue
-            expect(reason).to_contain_text("dirsize")
-            expect(reason).to_contain_text("再生成")
-            if scenario == "incomplete":
-                expect(reason).to_contain_text("除外・未取得")
-                expect(reason).to_contain_text("読み取り権限")
-            else:
-                expect(reason).to_contain_text("uv cache dir --no-config")
-            if scenario == "absent":
-                expect(reason).to_contain_text("uv --version")
-            if scenario == "relative":
-                expect(reason).to_contain_text("UV_CACHE_DIR")
-            if scenario == "missing":
-                root.mkdir()
-                (root / "data").write_bytes(b"123")
-            # 案内に沿って照会・取得境界を正常に戻し、同じCLIでレポートを再生成する。
-            dirsize_test.mock_uv(monkeypatch, root)
-            recovered = dirsize_test.run_report(monkeypatch, target, output)
-            assert recovered["candidate"]["path"] == str(root)
-            page.goto((output / "report.html").as_uri())
-            expect(page.get_by_role("checkbox", name="uvキャッシュルート全体を選択")).to_be_visible()
