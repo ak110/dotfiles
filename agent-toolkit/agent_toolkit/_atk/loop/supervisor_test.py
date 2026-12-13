@@ -243,7 +243,7 @@ def _ids(text: str) -> list[str]:
     return re.findall(r"^- \[([^\]]+)\]", text, flags=re.MULTILINE)
 
 
-_HALF_HOURLY = ["dotfiles-update", "alerts", "publication", "queue"]
+_HALF_HOURLY = ["dotfiles-update", "alerts", "publication", "queue", "report"]
 
 
 def test_worker_end_reaches_the_orchestrator_once_after_its_turn(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -707,7 +707,7 @@ def test_user_message_and_quiet_period_wake_the_orchestrator(
 
 
 def _periodic_keys(text: str) -> list[str]:
-    return re.findall(r"periodic-done (\S+)で記録する", text)
+    return re.findall(r"(?:periodic-done|judgment) (\S+)で記録する", text)
 
 
 def test_periodic_jobs_come_due_while_worker_turn_ends_keep_waking(tmp_path: pathlib.Path, ops: FakeOps) -> None:
@@ -724,7 +724,7 @@ def test_periodic_jobs_come_due_while_worker_turn_ends_keep_waking(tmp_path: pat
     assert (first_due + 1) * 5 * 60 >= interval and first_due * 5 * 60 < interval, (
         "最初のオーケストレーターの起動から30分で渡す"
     )
-    assert _periodic_keys(texts[first_due]) == _HALF_HOURLY, "4種類の仕事を全て渡す"
+    assert _periodic_keys(texts[first_due]) == _HALF_HOURLY, "5種類の仕事を全て渡す"
     assert all(_periodic_keys(text) == _HALF_HOURLY for text in texts[first_due:]), "記録が無ければ次の起こしでも渡す"
 
 
@@ -751,7 +751,7 @@ def test_recorded_periodic_job_waits_until_its_next_due_time(tmp_path: pathlib.P
     ops.end("worker-b")
     ops.status[orchestrator] = "completed"
     supervisor.step(due + 120, "gen-1")
-    assert _periodic_keys(ops.sent[-1][1]) == ["dotfiles-update", "publication"], (
+    assert _periodic_keys(ops.sent[-1][1]) == ["dotfiles-update", "publication", "report"], (
         "記録した仕事は次の期日まで入れず、未記録の仕事は次の起こしでまた渡す"
     )
 

@@ -122,7 +122,8 @@ process-loopは、ユーザーが望んだ要件を実装し、数時間後に�
 
 ## 定期の仕事
 
-スーパーバイザーの伝言の`定期:`の行を受け取ったら`agent-toolkit:process-loop-upkeep`「定期の仕事」を読んで実施し、済ませた仕事を`atk wi process-loop periodic-done <仕事>`で記録する。
+スーパーバイザーの伝言の`定期:`の行を受け取ったら`agent-toolkit:process-loop-upkeep`「定期の仕事」を読んで実施する。
+点検報告は報告の保存で、ほかの仕事は`atk wi process-loop periodic-done <仕事>`で記録する。
 交代の理由が配布物の更新の後任は、同書「自ホストのdotfilesの更新（`dotfiles-update`）」の手順5に従う。
 
 ## 交代とturnの返却

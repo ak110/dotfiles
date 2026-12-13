@@ -193,7 +193,19 @@ async def test_host_switch_while_an_older_page_is_pending_hides_the_old_hosts_ut
     monkeypatch.setattr(host_homes, "claude_config_dir", lambda *_a, **_k: tmp_path / "claude")
     for name, (directory, _) in hosts.items():
         (directory / "report-history.json").write_text(
-            json.dumps([{"session": name, "at": 123, "text": f"{name}の報告"}]), encoding="utf-8"
+            json.dumps(
+                [
+                    {
+                        "session": name,
+                        "at": 123,
+                        "text": f"## 次のリリース\n{name}の報告",
+                        "next_release": {"test": [{"filename": "20261212-192036-001.md", "title": "遠隔の変更"}]}
+                        if name == "host-a"
+                        else None,
+                    }
+                ]
+            ),
+            encoding="utf-8",
         )
     operations = wi_operations.Operations(tmp_path / "notes")
     current = {"host": "host-a"}
@@ -207,7 +219,7 @@ async def test_host_switch_while_an_older_page_is_pending_hides_the_old_hosts_ut
         directory = hosts[host][0]
         if op == process_loop_remote.STATUS:
             row = process_loop_status.collect(operations, directory, args["at"], args["previous"])
-            row["actions"]["オーケストレーターの停止"] = {"host-a": False, "host-b": True, "host-c": None}[host]
+            row["orchestrator_status"] = {"host-a": "動作中", "host-b": "停止", "host-c": None}[host]
             return {"status": row}
         return process_loop_remote.payload(op, args, directory=directory)
 
@@ -222,9 +234,10 @@ async def test_host_switch_while_an_older_page_is_pending_hides_the_old_hosts_ut
 
         orchestrator = _summary_value(page.locator("#process-loop-status"), "オーケストレーター")
         report = page.locator("#process-loop-report")
-        await expect(report).to_have_text("host-aの報告")
+        await expect(report).to_contain_text("host-aの報告")
+        await expect(report).to_contain_text("遠隔の変更")
         await expect(transcript.locator(".event").last).to_contain_text(hosts["host-a"][1][-1])
-        await expect(orchestrator).to_have_text("稼働中")
+        await expect(orchestrator).to_have_text("動作中")
 
         async def hold_older(route: playwright.async_api.Route) -> None:
             response = await route.fetch()
@@ -239,7 +252,8 @@ async def test_host_switch_while_an_older_page_is_pending_hides_the_old_hosts_ut
         store.request("loop-host")
         await page.clock.fast_forward(11_000)
         await expect(orchestrator).to_have_text("停止")
-        await expect(report).to_have_text("host-bの報告")
+        await expect(report).to_contain_text("host-bの報告")
+        await expect(report).to_contain_text("一覧を取得できなかった")
         await expect(transcript).not_to_contain_text("host-a")
         await expect(transcript.locator(".event")).to_have_count(len(hosts["host-b"][1]))
         await expect(transcript.locator(".event").last).to_contain_text(hosts["host-b"][1][-1])
@@ -249,7 +263,8 @@ async def test_host_switch_while_an_older_page_is_pending_hides_the_old_hosts_ut
         release.set()
         await page.clock.fast_forward(11_000)
         await expect(orchestrator).to_have_text("停止")
-        await expect(report).to_have_text("host-bの報告")
+        await expect(report).to_contain_text("host-bの報告")
+        await expect(report).to_contain_text("一覧を取得できなかった")
         await expect(transcript).not_to_contain_text("host-a")
         await expect(transcript.locator(".event")).to_have_count(len(hosts["host-b"][1]))
 
@@ -283,7 +298,7 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
         directory = hosts[host][0]
         if op == process_loop_remote.STATUS:
             row = process_loop_status.collect(operations, directory, args["at"], args["previous"])
-            row["actions"]["オーケストレーターの停止"] = {"host-a": False, "host-b": True, "host-c": None}[host]
+            row["orchestrator_status"] = {"host-a": "動作中", "host-b": "停止", "host-c": None}[host]
             return {"status": row}
         if host == "host-b" and op == process_loop_remote.TRANSCRIPT and hold_b.is_set():
             b_accepted.set()
@@ -302,7 +317,7 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
 
         orchestrator = _summary_value(page.locator("#process-loop-status"), "オーケストレーター")
         await expect(events.last).to_contain_text(hosts["host-a"][1][-1])
-        await expect(orchestrator).to_have_text("稼働中")
+        await expect(orchestrator).to_have_text("動作中")
 
         # pyfltr: allow-comment A→B（Bの最新のページの応答を保留）→C。Bの応答はCの表示の後に届く。
         hold_b.set()
@@ -332,7 +347,7 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
         current["status"] = "host-a"
         store.request("loop-host")
         await page.clock.fast_forward(11_000)
-        await expect(orchestrator).to_have_text("稼働中")
+        await expect(orchestrator).to_have_text("動作中")
         await expect(transcript).to_contain_text("host-aへ替わったため、発話を読み直しています。")
         await expect(events).to_have_count(0)
         if directory := os.environ.get("ATK_SERVE_SCREENSHOT_DIR"):
@@ -340,5 +355,5 @@ async def test_utterances_follow_the_latest_status_host_across_consecutive_switc
         await page.unroute("**/api/process-loop/transcript?*", delayed)
         await page.clock.fast_forward(11_000)
         await expect(events.last).to_contain_text(hosts["host-a"][1][-1])
-        await expect(orchestrator).to_have_text("稼働中")
+        await expect(orchestrator).to_have_text("動作中")
         await expect(transcript).not_to_contain_text("host-b")
