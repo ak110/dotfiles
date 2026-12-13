@@ -138,6 +138,7 @@ def _save_mutable_settings(updates: dict[str, str]) -> bool:
             )
         # CLIの入力は呼び出し元が厳格に検査済みで、ここでは保存済みの表の書き戻しも受ける。  # pyfltr: allow-comment
         _config_settings.validate_mutable_setting(key, value, stored=True)
+        config_stage_models.check_new_candidates(key, value)
     updates = {key: _config_settings.normalize_setting(key, value) for key, value in updates.items()}
     updates, defaults = config_defaults.partition_default_values(updates)
     defaults_changed = config_defaults.remove_saved_keys(defaults)
@@ -509,7 +510,9 @@ def build_parser(config: argparse.ArgumentParser) -> None:
     get.add_argument("--account", metavar="ACCOUNT", help=_ACCOUNT_HELP)
     set_ = _atk_help.add_command(sub, "set", **_atk_help.HELP["atk config set"])
     set_.add_argument("key", metavar="KEY", help=f"変更可能なキー: {', '.join(_config_settings.MUTABLE_KEY_DEFAULTS)}")
-    set_.add_argument("value", metavar="VALUE", nargs="?", help="設定する値。")
+    set_.add_argument(
+        "value", metavar="VALUE", nargs="?", help="設定する値。工程別モデルの候補はASCIIカンマ区切りで試す順に指定する。"
+    )
     set_.add_argument("--account", metavar="ACCOUNT", help=_ACCOUNT_HELP)
     set_.add_argument(
         "--clear",

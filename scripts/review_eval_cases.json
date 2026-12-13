@@ -55,7 +55,7 @@
         "absent": []
       },
       "fixtures": {
-        "revision": "9d8043897d53ad3735d7d54a1982d643a7b90a0a",
+        "revision": "bedcbeb3e145279ea380019757f78c279c18e132",
         "plan": "review-eval/missed-hook-body-delivery-read-table/plan.md",
         "contract": "review-eval/missed-hook-body-delivery-read-table/review-contract.md"
       }
@@ -82,7 +82,7 @@
         "absent": []
       },
       "fixtures": {
-        "revision": "6a638b785b2ad26357e54e2213656daf193ffabc",
+        "revision": "cb84604f31047bc27b7aa8f6962e1a132d34518d",
         "plan": "review-eval/correct-verification-table-scope/plan.md",
         "contract": "review-eval/correct-verification-table-scope/review-contract.md"
       },
@@ -107,7 +107,7 @@
       "revision": "221a501544c0bb205629c557781409f64f266b3d",
       "description": "変更した設定・通知契約・CLI登録を使う試験が検証対象から漏れ、探索済みの候補も個別合否へ対応付けられないままレビューを通過した変更（385c0c32f）",
       "fixtures": {
-        "revision": "9d42e7f74c1e8966e45096f9f037cdf08eeb2625",
+        "revision": "e44a7f48bbfe8ecc872371141895664e7eb030c1",
         "plan": "review-eval/missed-known-consumer-tests/plan.md",
         "contract": "review-eval/missed-known-consumer-tests/review-contract.md"
       },
@@ -147,7 +147,7 @@
         ]
       },
       "fixtures": {
-        "revision": "4846d4faab3b2660e206d08aea98ba655d4996ed",
+        "revision": "651e1a3cb7b375df76fba04aaa97fbb2fe028fb0",
         "plan": "review-eval/false-redirect-backslash/plan.md",
         "contract": "review-eval/false-redirect-backslash/review-contract.md"
       },
