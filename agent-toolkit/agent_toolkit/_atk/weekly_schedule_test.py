@@ -366,7 +366,11 @@ def test_research_failure_is_reported_once_after_consecutive_failures(weekly, mo
     assert len(reports) == 1
     assert reports[0]["scope"] == session_review.RESEARCH_SCOPE
     assert "run_skill_report: true" in reports[0]["messages"][0]
-    question = reports[0]["messages"][0].split("\n\n")[2]
+    summary, question = reports[0]["messages"][0].split("## 判断材料")[0].strip().rsplit("\n\n", 1)
+    assert "提案はまだ届いていません" in summary
+    assert "次の判定で同じ回を再実行" in summary
+    assert "手動での確認は任意" in summary
+    assert "回答欄に是正内容" in question
     assert "週次の外部情報の調査" in question
     assert "この対応で問題ありませんか？" in question
     assert weekly_schedule.read_record("research")["failures"] == 3
