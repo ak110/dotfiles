@@ -11,11 +11,11 @@ VBSラッパーが`dotfiles-media-remote.exe serve`を非表示ウィンドウ�
 uv tool venvの`dotfiles-media-remote.exe`を確実に解決する。
 役割media_remoteを持たないホストでは既存のショートカットとVBSラッパーを削除する。
 
-役割media_remoteのホストでは配置に続けてmedia-remoteを再起動する。
-update-dotfilesが更新の間に停止した場合（目印`%LOCALAPPDATA%\dotfiles\update-stopped\media-remote`がある場合）は起動だけにとどめ、
-再導入しない回は停止してから起動する。停止の前に同じ目印を書き、起動できたら消す。
-本工程まで進まなかった回は、更新を終える各層の共通の再開（`libexec/update_stopped.ps1`）が本工程を呼んで起動し直す。後者はハングして応答しなくなったmedia-remoteを回復する対症療法であり、
-ハングの原因は未特定である。`launch.vbs`と実行ファイルのパスは本モジュールだけが持つ。
+役割media_remoteのホストでは、再導入しない回に配置に続けてmedia-remoteを停止してから起動する。
+これはハングして応答しなくなったmedia-remoteを回復する対症療法であり、ハングの原因は未特定である。
+停止の前に目印`%LOCALAPPDATA%\dotfiles\update-stopped\media-remote`を書き、起動できたら消す。
+update-dotfilesが更新の間に止めたもの（目印がある場合）は本工程では起動せず、
+更新を終える各層の共通の再開（`libexec/update_stopped.ps1`）が`resume_stopped`を呼んで起動し直す。`launch.vbs`と実行ファイルのパスは本モジュールだけが持つ。
 """
 
 import base64
@@ -64,21 +64,16 @@ def run() -> post_apply_outcome.PostApplyOutcome:
                 f"スタートアップ未存在: {startup_dir}。このWindowsフォルダーが無い環境では対応不要",
             ),
         )
-        _clear_stopped()
         return post_apply_outcome.PostApplyOutcome()
     lnk = startup_dir / LNK_NAME
     vbs = _vbs_path()
 
     try:
         if not host_roles.has_role(host_roles.MEDIA_REMOTE):
-            # 本工程が管理しないホストでは起動しないため、残った目印も消す。  pyfltr: allow-comment
-            _clear_stopped()
             return post_apply_outcome.PostApplyOutcome(changed=_ensure_absent(lnk, vbs))
 
         exe = _find_media_remote_exe()
         if exe is None:
-            if stopped_marker().exists():
-                raise OSError("更新の間に止めたmedia-remoteを、dotfiles-media-remote.exeが見つからないため再開できない")
             logger.info(
                 log_format.format_status(
                     "media-remote",
@@ -109,15 +104,37 @@ def _clear_stopped() -> None:
     stopped_marker().unlink(missing_ok=True)
 
 
+def resume_stopped() -> None:
+    """update-dotfilesが更新の間に止めたmedia-remoteを起動し直し、目印を消す。
+
+    共通の再開（`libexec/update_stopped.ps1`）がpytoolsのPythonで呼ぶ。起動できなければ目印を残してOSErrorを送る。
+    pyfltr: allow-comment
+    """
+    if not stopped_marker().exists():
+        return
+    if not _startup_dir().is_dir() or not host_roles.has_role(host_roles.MEDIA_REMOTE):
+        # 本工程が管理しないホストでは起動せず、残った目印だけを消す。  pyfltr: allow-comment
+        _clear_stopped()
+        return
+    exe = _find_media_remote_exe()
+    if exe is None:
+        raise OSError("更新の間に止めたmedia-remoteを、dotfiles-media-remote.exeが見つからないため再開できない")
+    # 目印が残る間にログオンで起動したものがあれば、二重に起動しないよう止めてから起動する。  pyfltr: allow-comment
+    _stop_running(exe)
+    _start(_vbs_path(), exe)
+    _clear_stopped()
+
+
 def _restart(vbs: pathlib.Path, exe: pathlib.Path) -> None:
     marker = stopped_marker()
-    if not marker.exists():
-        if os.environ.get(REINSTALL_ENV) == "1":
-            return
-        # 停止から起動までの間に失敗・中断しても、共通の再開が起動し直せるよう先に目印を書く。  pyfltr: allow-comment
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.touch()
-    # 目印が残る間にログオンで起動したものがあれば、二重に起動しないよう止めてから起動する。  pyfltr: allow-comment
+    if marker.exists():
+        logger.info(log_format.format_status("media-remote", "更新の間は止めたままにし、更新の終了時に再開する"))
+        return
+    if os.environ.get(REINSTALL_ENV) == "1":
+        return
+    # 停止から起動までの間に失敗・中断しても、共通の再開が起動し直せるよう先に目印を書く。  pyfltr: allow-comment
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
     _stop_running(exe)
     _start(vbs, exe)
     _clear_stopped()

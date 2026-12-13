@@ -257,8 +257,8 @@ def _patch_processes(monkeypatch: pytest.MonkeyPatch, processes: list[_FakeProce
 @pytest.mark.parametrize(
     ("stopped", "reinstall", "expected_kill", "expected_start"),
     [
-        ("1", "1", True, True),
-        ("1", "", True, True),
+        ("1", "1", False, False),
+        ("1", "", False, False),
         ("", "1", False, False),
         ("", "", True, True),
     ],
@@ -298,7 +298,8 @@ def test_restart_after_reinstall_and_symptomatic_restart(
     outcome = setup_media_remote.run()
 
     assert outcome.failure is None
-    assert not setup_media_remote.stopped_marker().exists()
+    # 更新の間に止めたものはpost-applyでは起動せず、目印を残して共通の再開に任せる。  pyfltr: allow-comment
+    assert setup_media_remote.stopped_marker().exists() == bool(stopped)
     assert killed == ([1, 2] if expected_kill else [])
     scripts = [base64.b64decode(command[-1]).decode("utf-16le") for command in launched]
     assert len(scripts) == (2 if expected_start else 0)
@@ -432,7 +433,7 @@ def test_cleanup_reports_all_stale_tasks_when_unregister_fails(
 @pytest.mark.usefixtures("startup_dir")
 def test_restart_waits_for_slow_interactive_start(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(setup_media_remote, "_restart", _REAL_RESTART)
-    _mark_stopped()
+    monkeypatch.setenv(setup_media_remote.REINSTALL_ENV, "")
     monkeypatch.setattr(setup_media_remote.psutil, "process_iter", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(setup_media_remote, "_is_up_to_date", lambda _lnk, _vbs: True)
 
@@ -454,23 +455,18 @@ def test_restart_does_nothing_on_other_hosts(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(setup_media_remote.common, "run_subprocess", lambda *_args, **_kwargs: pytest.fail("起動しない"))
 
     assert setup_media_remote.run().failure is None
-    assert not marker.exists()
+    assert marker.exists()
 
 
-@pytest.mark.parametrize("stopped_by_update", [True, False], ids=["更新が止めた", "対症療法で止めた"])
 @pytest.mark.parametrize("unavailable", [True, False])
 @pytest.mark.usefixtures("startup_dir")
-def test_interactive_restart_failure_is_not_reported_as_restored(
-    monkeypatch: pytest.MonkeyPatch, unavailable: bool, stopped_by_update: bool
-) -> None:
+def test_interactive_restart_failure_is_not_reported_as_restored(monkeypatch: pytest.MonkeyPatch, unavailable: bool) -> None:
     """対話セッション不在や一時タスクの失敗を復帰済みとして扱わず、診断と、共通の再開に渡す目印を保持する。
 
     pyfltr: allow-comment
     """
     monkeypatch.setattr(setup_media_remote, "_restart", _REAL_RESTART)
     monkeypatch.setenv(setup_media_remote.REINSTALL_ENV, "")
-    if stopped_by_update:
-        _mark_stopped()
     monkeypatch.setattr(setup_media_remote.psutil, "process_iter", lambda *_args, **_kwargs: [])
     monkeypatch.setattr(setup_media_remote, "_is_up_to_date", lambda _lnk, _vbs: True)
     failure = None if unavailable else subprocess.CompletedProcess([], 23, "task failed", "interactive session unavailable")
@@ -552,12 +548,35 @@ def test_symptomatic_restart_selects_and_stops_current_generation(
 
 
 @pytest.mark.usefixtures("startup_dir")
-def test_stopped_without_executable_is_failure(exe_path: pathlib.Path) -> None:
+def test_resume_without_executable_fails_and_keeps_marker(exe_path: pathlib.Path) -> None:
     """更新が止めたのに実行ファイルがなく起動できない回は、失敗として目印を残す。  pyfltr: allow-comment"""
     exe_path.unlink()
     marker = _mark_stopped()
 
-    outcome = setup_media_remote.run()
-
-    assert outcome.failure is not None and "再開できない" in outcome.failure
+    with pytest.raises(OSError, match="再開できない"):
+        setup_media_remote.resume_stopped()
     assert marker.exists()
+
+
+@pytest.mark.usefixtures("startup_dir")
+def test_resume_stops_running_instance_then_starts_and_clears_marker(
+    monkeypatch: pytest.MonkeyPatch, exe_path: pathlib.Path, vbs_path: pathlib.Path
+) -> None:
+    """共通の再開は、ログオンで先に起動した実体があれば止めてから起動し、目印を消す。  pyfltr: allow-comment"""
+    marker = _mark_stopped()
+    events: list[str] = []
+    monkeypatch.setattr(setup_media_remote, "_stop_running", lambda exe: events.append(f"stop {exe == exe_path}"))
+    monkeypatch.setattr(setup_media_remote, "_start", lambda vbs, exe: events.append(f"start {vbs == vbs_path}"))
+
+    setup_media_remote.resume_stopped()
+    assert events == ["stop True", "start True"]
+    assert not marker.exists()
+
+
+@pytest.mark.usefixtures("startup_dir")
+def test_resume_on_other_hosts_only_clears_marker(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(setup_media_remote.host_roles.socket, "gethostname", lambda: "euryale")
+    marker = _mark_stopped()
+    monkeypatch.setattr(setup_media_remote, "_start", lambda *_args: pytest.fail("起動しない"))
+    setup_media_remote.resume_stopped()
+    assert not marker.exists()

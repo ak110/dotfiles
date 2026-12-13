@@ -28,10 +28,7 @@ class _Host:
         if command == "Invoke-DesktopCommanderMcpStop":
             self.operations.append("stop")
             return ""
-        assert "Invoke-DesktopCommanderMcpStart" in command
-        self.operations.append("start")
-        setup.marker_path().unlink()
-        return json.dumps(sorted(self.tasks))
+        raise AssertionError(f"post-applyの工程は起動しない: {command}")
 
     def _run_powershell(self, body: str, failure: str) -> str:
         del failure
@@ -49,7 +46,6 @@ def _stheno(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> pathlib.
     (conf / "owner_code").write_text("secret\n", encoding="utf-8")
     monkeypatch.setenv("MCP_PROXY_CONF", str(conf))
     monkeypatch.setattr(setup, "_prerequisites", lambda: _LAUNCH)
-    monkeypatch.setattr(setup, "_wait_ready", lambda: None)
     monkeypatch.setattr(setup, "_listening", lambda: True)
     return conf
 
@@ -59,13 +55,13 @@ def _desired() -> dict[str, dict[str, object]]:
 
 
 @pytest.mark.usefixtures("stheno")
-def test_new_host_registers_both_tasks_and_starts_them(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_new_host_registers_both_tasks_and_leaves_start_to_common_resume(monkeypatch: pytest.MonkeyPatch) -> None:
     host = _Host(monkeypatch, {})
     outcome = setup.run()
     assert outcome.failure is None
     assert outcome.changed is True
-    assert host.operations == ["stop", "register DesktopCommanderBridge", "register McpAuthProxy", "start"]
-    assert not setup.marker_path().exists()
+    assert host.operations == ["stop", "register DesktopCommanderBridge", "register McpAuthProxy"]
+    assert setup.marker_path().exists()
 
 
 @pytest.mark.usefixtures("stheno")
@@ -93,14 +89,15 @@ def test_same_definitions_are_kept_and_running_tasks_are_not_restarted(monkeypat
 
 
 @pytest.mark.usefixtures("stheno")
-def test_tasks_stopped_by_bootstrap_are_restarted(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_tasks_stopped_by_update_are_left_to_common_resume(monkeypatch: pytest.MonkeyPatch) -> None:
+    """更新の間に止めたタスクは、更新を終える共通の再開だけが起動し、post-applyの工程は起動しない。  pyfltr: allow-comment"""
     host = _Host(monkeypatch, _desired())
     setup.marker_path().parent.mkdir(parents=True)
     setup.marker_path().touch()
     outcome = setup.run()
     assert outcome.failure is None
-    assert host.operations == ["start"]
-    assert not setup.marker_path().exists()
+    assert host.operations == []
+    assert setup.marker_path().exists()
 
 
 @pytest.mark.usefixtures("stheno")
@@ -109,7 +106,7 @@ def test_changed_version_reregisters_only_the_changed_task(monkeypatch: pytest.M
     current["DesktopCommanderBridge"]["Arguments"] = "-m pytools.desktop_commander_mcp bridge --node old-node.exe"
     host = _Host(monkeypatch, current)
     setup.run()
-    assert host.operations == ["stop", "register DesktopCommanderBridge", "start"]
+    assert host.operations == ["stop", "register DesktopCommanderBridge"]
 
 
 @pytest.mark.usefixtures("stheno")

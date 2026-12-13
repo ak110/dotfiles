@@ -197,9 +197,6 @@ def test_marker_location_is_shared() -> None:
     assert "'dotfiles\\update-stopped\\desktop-commander-mcp'" in helper
     assert setup_desktop_commander_mcp.marker_path().parts[-3:] == (*shared, "desktop-commander-mcp")
     assert setup_media_remote.stopped_marker().parts[-3:] == (*shared, setup_media_remote.STOPPED_MARKER_NAME)
-    # 再開は更新本体と同じロックを取るため、ロックの場所をそろえる。  pyfltr: allow-comment
-    assert "Join-Path $env:LOCALAPPDATA 'agent-toolkit\\locks\\update-dotfiles.lock'" in common
-    assert update_dotfiles_runtime.LOCK_PATH.parts[-3:] == ("agent-toolkit", "locks", "update-dotfiles.lock")
 
 
 @pytest.mark.usefixtures("stopped_marker")

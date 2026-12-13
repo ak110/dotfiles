@@ -480,7 +480,7 @@ def test_stage_continued_failure_reaches_update_result(tmp_path: pathlib.Path, m
 
 
 @pytest.mark.skipif(_PS is None, reason="PowerShellがない")
-@pytest.mark.parametrize("outcome", ["success", "failure", "interrupted"])
+@pytest.mark.parametrize("outcome", ["success", "failure", "interrupted", "retrieval"])
 def test_bootstrap_stops_desktop_commander_mcp_first_and_resumes_only_when_not_completed(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
@@ -521,11 +521,12 @@ function Invoke-UpdateInstallStage {
     uv.touch()
     calls = tmp_path / "calls"
     monkeypatch.setenv("CALLS", str(calls))
-    monkeypatch.setenv("OUTCOME", outcome)
+    monkeypatch.setenv("OUTCOME", "success" if outcome == "retrieval" else outcome)
     monkeypatch.delenv("UPDATE_DOTFILES_BOOTSTRAP_REPORT", raising=False)
     assert _PS is not None
+    skip = ["-SkipServiceStop"] if outcome == "retrieval" else []
     result = subprocess.run(
-        [str(_PS), "-NoProfile", "-File", str(bootstrap), str(uv), "-PrepareOnly"],
+        [str(_PS), "-NoProfile", "-File", str(bootstrap), str(uv), "-PrepareOnly", *skip],
         capture_output=True,
         encoding="utf-8",
         errors="replace",
@@ -533,6 +534,11 @@ function Invoke-UpdateInstallStage {
         timeout=30,
     )
     operations = calls.read_text(encoding="utf-8-sig").splitlines()
+    if outcome == "retrieval":
+        # jobの結果の再取得は止めない。  pyfltr: allow-comment
+        assert result.returncode == 0, result.stderr
+        assert operations == ["python find --no-cache 3.15"]
+        return
     assert operations[0] == "stop"
     assert operations[1] == "python find --no-cache 3.15"
     if outcome == "success":

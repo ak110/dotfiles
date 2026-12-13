@@ -8,7 +8,6 @@ import pathlib
 import shutil
 import subprocess
 
-import filelock
 import pytest
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -78,19 +77,6 @@ def test_resume_starts_stopped_and_keeps_unknown_markers(tmp_path: pathlib.Path)
     assert sorted(path.name for path in stopped.iterdir()) == ["future-service"]
 
 
-def test_resume_leaves_markers_while_another_update_holds_the_lock(tmp_path: pathlib.Path) -> None:
-    """更新本体のロック（filelock）を他の回が持つ間は起動せず、目印を残してその回に任せる。  pyfltr: allow-comment"""
-    environment = _environment(tmp_path, "desktop-commander-mcp")
-    lock_path = tmp_path / "local" / "agent-toolkit" / "locks" / "update-dotfiles.lock"
-    lock_path.parent.mkdir(parents=True)
-    with filelock.FileLock(str(lock_path)):
-        result = _resume(_libexec(tmp_path), environment)
-    assert result.returncode == 0, result.stderr
-    assert _calls(tmp_path) == []
-    assert "その更新に任せます" in result.stderr
-    assert (tmp_path / "local" / "dotfiles" / "update-stopped" / "desktop-commander-mcp").exists()
-
-
 def test_media_remote_resume_failure_keeps_marker(tmp_path: pathlib.Path) -> None:
     """pytoolsがなく起動できない回は、失敗を伝えて目印を残し、終了コードは変えない。  pyfltr: allow-comment"""
     environment = _environment(tmp_path, "media-remote")
@@ -146,3 +132,28 @@ def test_launcher_resumes_on_exit_paths(tmp_path: pathlib.Path, route: str, stop
     else:
         assert result.returncode == expected, result.stdout + result.stderr
     assert _calls(tmp_path) == (["resume"] if stopped else [])
+
+
+def test_job_retrieval_does_not_stop_services(tmp_path: pathlib.Path) -> None:
+    """jobの結果の再取得は更新しないため、bootstrapに常駐を止めさせない（止めると再開する層がない）。  pyfltr: allow-comment"""
+    launcher = _launcher(
+        tmp_path,
+        "param($UvPath, [switch]$PrepareOnly, [switch]$PrintPython, [switch]$ReportOnly, [switch]$SkipServiceStop)\n"
+        'Add-Content -LiteralPath $env:CALLS -Value "skip=$SkipServiceStop"\nexit 1\n',
+    )
+    environment = _environment(tmp_path)
+    for name in ("CODEX_THREAD_ID", "AGENT_TOOLKIT_PROCESS_LOOP_SESSION"):
+        environment.pop(name, None)
+    for arguments, expected in ((["job", "00000000-0000-0000-0000-000000000000"], "skip=True"), ([], "skip=False")):
+        (tmp_path / "calls").unlink(missing_ok=True)
+        if not arguments:
+            environment["CODEX_THREAD_ID"] = "fixture"
+            environment["AGENT_TOOLKIT_PROCESS_LOOP_SESSION"] = "1"
+        subprocess.run(
+            ["cmd.exe", "/d", "/c", str(launcher), *arguments],
+            env=environment,
+            capture_output=True,
+            check=False,
+            timeout=60,
+        )
+        assert _calls(tmp_path) == [expected]

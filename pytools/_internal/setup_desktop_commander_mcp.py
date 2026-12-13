@@ -5,10 +5,11 @@ r"""DesktopCommanderBridgeとMcpAuthProxyの導入（Windows / 役割desktop_com
 bridgeへ渡すnodeとsupergateway・desktop-commanderの入口は、miseがlockの版で導入したものを登録時に解決して引数へ書く。
 版が変わると定義が変わるため、登録し直して再起動する。
 
-update-dotfilesの間の停止と再開は`libexec/desktop_commander_mcp.ps1`が持つ。
+update-dotfilesの間の停止は`libexec/desktop_commander_mcp.ps1`が持つ。
 bootstrapがタスクを止めると目印のファイル（`%LOCALAPPDATA%\dotfiles\update-stopped\desktop-commander-mcp`）を残し、
-本工程がmiseの更新を含む他の工程の後に起動し直す。
-本工程まで進まなかった回は、更新を終える各層の共通の再開（`libexec/update_stopped.ps1`）が起動し直す。
+更新を終える各層の共通の再開（`libexec/update_stopped.ps1`）が起動し直す。本工程は起動しない。
+定義を登録し直したときは、動いている旧定義のプロセスを止めて目印を書き、同じ共通の再開に新しい定義で起動させる。
+旧配置は、新しい登録で待ち受けていることを確かめた回に消す（多くは登録の次の回）。
 役割を持たないホストでは、本工程が登録したタスクを消す。
 """
 
@@ -21,7 +22,6 @@ import shutil
 import socket
 import subprocess
 import sys
-import time
 
 from pytools._internal import common, host_roles, log_format, post_apply_outcome, setup_mise_binary, setup_mise_common
 from pytools.desktop_commander_mcp import _launch
@@ -35,7 +35,6 @@ TASK_NAMES = (BRIDGE_TASK, PROXY_TASK)
 MODULE = "pytools.desktop_commander_mcp"
 # ユーザーだけが用意できる設定。トークン類（master_bearer・cookie_secret）はproxyが初回に生成する。  pyfltr: allow-comment
 REQUIRED_SETTINGS = ("public_host", "owner_code")
-_READY_TIMEOUT_SEC = 60.0
 _NEXT_ACTION = "問題を解消した後に`update-dotfiles`を再実行する。"
 
 
@@ -49,17 +48,11 @@ def run() -> post_apply_outcome.PostApplyOutcome:
     try:
         if not host_roles.has_role(host_roles.DESKTOP_COMMANDER_MCP):
             removed = _ensure_absent()
-            # bootstrapが止めた、本工程の登録でないタスクは元どおり起動する。  pyfltr: allow-comment
-            _start_stopped()
             return post_apply_outcome.PostApplyOutcome(changed=removed)
         launch = _prerequisites()
         if isinstance(launch, str):
-            _start_stopped()
             return post_apply_outcome.PostApplyOutcome(notices=(post_apply_outcome.PostApplyNotice(launch),))
         changed = _ensure_registered(_desired_tasks(*launch))
-        started = _start_stopped()
-        if started:
-            _wait_ready()
         legacy_removed = _remove_legacy()
     except OSError as error:
         return post_apply_outcome.PostApplyOutcome(failure=str(error), next_action=_NEXT_ACTION)
@@ -164,7 +157,7 @@ def _ensure_registered(desired: dict[str, dict[str, object]]) -> bool:
     _invoke("Invoke-DesktopCommanderMcpStop")
     for name in changed:
         _register(name, desired[name])
-        logger.info(log_format.format_status(_TAG, f"タスクを登録: {name}"))
+        logger.info(log_format.format_status(_TAG, f"タスクを登録: {name}（更新の終了時に起動）"))
     marker = marker_path()
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.touch()
@@ -234,26 +227,6 @@ def _ensure_absent() -> bool:
         )
         logger.info(log_format.format_status(_TAG, f"対象外ホストのためタスクを削除: {name}"))
     return True
-
-
-def _start_stopped() -> bool:
-    if not marker_path().exists():
-        return False
-    started = json.loads(_invoke("ConvertTo-Json -InputObject @(Invoke-DesktopCommanderMcpStart) -Compress") or "[]")
-    for name in started:
-        logger.info(log_format.format_status(_TAG, f"タスクを起動: {name}"))
-    return bool(started)
-
-
-def _wait_ready() -> None:
-    deadline = time.monotonic() + _READY_TIMEOUT_SEC
-    while not _listening():
-        if time.monotonic() >= deadline:
-            raise OSError(
-                f"起動から{_READY_TIMEOUT_SEC:.0f}秒たっても127.0.0.1の{_launch.BRIDGE_PORT}と{_launch.PROXY_PORT}で待ち受けていない。"
-                f"{_launch.conf_dir()}のbridge.logとproxy.logで原因を確かめる"
-            )
-        time.sleep(1.0)
 
 
 def _listening() -> bool:
