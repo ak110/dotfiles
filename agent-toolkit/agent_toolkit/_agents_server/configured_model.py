@@ -109,9 +109,12 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
 
 
 def claude_quota_block(
-    *, refresh: Callable[[], bool] | None = None
+    *, refresh: Callable[[], bool] | None = None, pace_exempt: bool = False
 ) -> tuple[dict[str, Any], usage_forecast.ForecastResult, float, float] | None:
-    """サブスクリプションを保護する根拠を返す。古い観測を取り直すのは起動時だけ。  pyfltr: allow-comment"""
+    """サブスクリプションを保護する根拠を返す。古い観測を取り直すのは起動時だけ。  pyfltr: allow-comment
+
+    `pace_exempt`はスーパーバイザーが起動するオーケストレーターの起動で、ペースの見込みでは止めず上限到達だけで止める。
+    """
     from agent_toolkit._agents_server.manager_start_lifecycle import CLAUDE_QUOTA_OVERRIDE
 
     if (CLAUDE_QUOTA_OVERRIDE.get() or "").strip():
@@ -123,6 +126,14 @@ def claude_quota_block(
         window, prediction = claude_quota_guard.observed()
     threshold = claude_quota_guard.effective_threshold(configured, window)
     if window is None or not claude_quota_guard.exceeds_threshold(prediction, threshold=threshold, window=window):
+        return None
+    if pace_exempt and prediction.kind != "reached":
+        _LOG.info(
+            "claude_quota_pace_exempt オーケストレーターの起動にペース保護を適用しない used=%s threshold=%s forecast=%s",
+            window.get("used_percent"),
+            threshold,
+            prediction.kind,
+        )
         return None
     return window, prediction, configured, threshold
 

@@ -696,6 +696,7 @@ def test_a_new_published_distribution_restarts_through_its_launcher(dotfiles: pa
     ]
 
 
+@pytest.mark.windows
 @pytest.mark.skipif(os.name != "nt", reason="Windowsの起動し直しの経路")
 def test_a_new_published_distribution_restarts_through_its_cmd_launcher(dotfiles: pathlib.Path) -> None:
     _publish(dotfiles, "b")

@@ -63,6 +63,8 @@ HANDOFF_CANDIDATE: contextvars.ContextVar[Callable[[SessionState | None], Awaita
     "HANDOFF_CANDIDATE", default=None
 )
 CLAUDE_QUOTA_OVERRIDE: contextvars.ContextVar[str | None] = contextvars.ContextVar("CLAUDE_QUOTA_OVERRIDE", default=None)
+SUPERVISOR_LAUNCH: contextvars.ContextVar[bool] = contextvars.ContextVar("SUPERVISOR_LAUNCH", default=False)
+"""オーケストレーターの起動要求の間だけ真にし、Claude週次枠のペース保護を上限到達に狭める。  pyfltr: allow-comment"""
 PAYG_ONLY_ENGINES: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar("PAYG_ONLY_ENGINES", default=frozenset())
 """この起動で、サブスクリプションとAPIクレジットを試さず、従量課金の接続だけを試すengine。  pyfltr: allow-comment"""
 
@@ -387,7 +389,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
             if candidate is not None
             and candidate != last_candidate
             and reason is not None
-            and not (predecessor.engine == "codex" and candidate_exclusions.codex_quota_exclusion(reason))
+            and not candidate_exclusions.recovers_by_record(predecessor.engine, reason)
             else {}
         )
         prepare = (

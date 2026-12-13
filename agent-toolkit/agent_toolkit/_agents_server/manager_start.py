@@ -64,6 +64,7 @@ from agent_toolkit._agents_server.state import LaunchKind, ModelCandidate, Sessi
 from agent_toolkit._atk import candidate_exclusions, payg_launch
 from agent_toolkit._atk import claude_connection as _claude_connection
 from agent_toolkit._atk import config_resolution as _config_resolution
+from agent_toolkit._atk import config_settings as _config_settings
 from agent_toolkit._atk import usage_refresh as _usage_refresh
 from agent_toolkit._common import (
     antigravity_cli,
@@ -146,7 +147,9 @@ def check_claude_quota(model_type: str) -> None:
             )
         if not available or available[0].kind != "subscription":
             return
-    block = configured_model.claude_quota_block(refresh=lambda: _refresh_claude_quota(role))
+    block = configured_model.claude_quota_block(
+        refresh=lambda: _refresh_claude_quota(role), pace_exempt=manager_start_lifecycle.SUPERVISOR_LAUNCH.get()
+    )
     if block is None:
         return
     window, prediction, configured, threshold = block
@@ -190,19 +193,24 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
         startup_document: pathlib.Path | None = None,
         startup_inputs: Mapping[str, str] | None = None,
         explicit_role_model: bool = False,
+        supervisor_launch: bool = False,
     ) -> dict[str, Any]:
         launch_requests.validate_start_label(label)
-        return await self._start_with_admission(
-            model_type,
-            prompt,
-            cwd,
-            launch_kind=launch_kind,
-            label=label,
-            excluded_candidates=excluded_candidates,
-            startup_document=startup_document,
-            startup_inputs=startup_inputs,
-            explicit_role_model=explicit_role_model,
-        )
+        token = manager_start_lifecycle.SUPERVISOR_LAUNCH.set(supervisor_launch)
+        try:
+            return await self._start_with_admission(
+                model_type,
+                prompt,
+                cwd,
+                launch_kind=launch_kind,
+                label=label,
+                excluded_candidates=excluded_candidates,
+                startup_document=startup_document,
+                startup_inputs=startup_inputs,
+                explicit_role_model=explicit_role_model,
+            )
+        finally:
+            manager_start_lifecycle.SUPERVISOR_LAUNCH.reset(token)
 
     async def switch_unstarted_candidate(self, session: SessionState) -> bool:
         return await unstarted_switch.switch(self, session)
@@ -327,7 +335,8 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             startup_features.effective(launch_kind)
             await launch_requests.check_plugin_commands(cwd)
             role_document = startup_document or task_documents.launched_task_document(prompt)
-            models = launch_models.LaunchModels(model_type, explicit_role_model)
+            explicit_model_spec = model_type not in _config_settings.MODEL_TYPES
+            models = launch_models.LaunchModels(model_type, explicit_model_spec)
             candidates, excluded, preferred = await self._resolve_start_candidates(
                 model_type,
                 models=models,
@@ -367,7 +376,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                 model_type,
                 [candidate for candidate in regular if candidate not in excluded],
                 payg_candidates,
-                not explicit_role_model,
+                not explicit_model_spec,
             )
             retry = [candidate for candidate in regular if candidate in recorded]
             if retry:
@@ -407,7 +416,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
             async for candidate_index, original, candidate, scope in models.attempts(
                 pass_candidates, mode, excluded, pass_excluded, self._backend
             ):
-                choice = None if explicit_role_model or connection_limit.current() is not None else (model_type, original)
+                choice = None if explicit_model_spec or connection_limit.current() is not None else (model_type, original)
                 with _config_resolution.payg_mode_scope(mode, choice):
                     if candidate == last_candidate and uncertain_start:
                         continue

@@ -103,3 +103,20 @@ def test_continuation_rejects_different_conversation(thread: dict[str, Any]) -> 
     _notify(recovery, "turn/started")
     with pytest.raises(RuntimeError, match="一致しない"):
         recovery.continuation_parameters(thread, [{"id": "turn"}])
+
+
+def test_recovery_rejects_missing_required_fields_and_preserves_typed_policy() -> None:
+    recovery = codex_recovery.ConversationRecovery()
+    recovery.observe_client({"id": 1, "method": "thread/start", "params": {"model": "gpt-test", "ignored": True}})
+    with pytest.raises(ValueError):
+        recovery.observe_server({"id": 1, "result": {"thread": {"id": "thread"}, "approvalPolicy": "never"}})
+
+    _select(recovery)
+    resumed = recovery.resume_parameters()
+    assert resumed["threadId"] == "thread"
+    assert resumed["cwd"] == "/work"
+    assert resumed["sandbox"] == "danger-full-access"
+
+    _notify(recovery, "turn/started")
+    with pytest.raises(ValueError):
+        recovery.continuation_parameters({"id": "thread"}, [{"id": "turn", "status": "inProgress"}])

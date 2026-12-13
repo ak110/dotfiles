@@ -50,6 +50,23 @@ def test_uv_reinstall_output(tmp_path: Path, shell: str, code: int, save: bool) 
         "update_stage_job.ps1",
     ):
         shutil.copy2(_ROOT / "libexec" / name, helpers / name)
+    with (helpers / "update_stopped.ps1").open("a", encoding="utf-8") as stream:
+        stream.write("\nfunction Test-DesktopCommanderMcpRole { $true }\n")
+    (helpers / "desktop_commander_mcp.ps1").write_text(
+        """
+function Invoke-DesktopCommanderMcpStop {
+    Set-UpdateStoppedMarker 'DesktopCommanderBridge'
+    Add-Content $env:CALLS 'stop'
+    'DesktopCommanderBridge'
+}
+function Invoke-DesktopCommanderMcpStart {
+    Add-Content $env:CALLS 'resume'
+    Remove-Item (Join-Path (Get-UpdateStoppedDirectory) 'DesktopCommanderBridge')
+    'DesktopCommanderBridge'
+}
+""",
+        encoding="utf-8-sig",
+    )
     (helpers / "locking_process.ps1").write_text(
         "function Get-PytoolsEnvLockingProcess {}\nfunction Invoke-PytoolsMediaRemoteStop { param($Processes) }\n",
         encoding="utf-8-sig",
@@ -141,6 +158,8 @@ def test_uv_reinstall_output(tmp_path: Path, shell: str, code: int, save: bool) 
         "XDG_STATE_HOME": str(state),
         "XDG_CACHE_HOME": str(state),
         "SCREEN": str(tmp_path / "stderr"),
+        "CALLS": str(tmp_path / "calls"),
+        "UPDATE_DOTFILES_RESUMES_SERVICES": "" if save else "1",
         "PATH": str(binary) + os.pathsep + os.environ["PATH"],
     }
     command = [program, *(["-NoProfile", "-File"] if powershell else []), str(script)]
@@ -165,6 +184,13 @@ def test_uv_reinstall_output(tmp_path: Path, shell: str, code: int, save: bool) 
     else:
         assert result.returncode == (23 if code else 0), screen
     assert (state / "dotfiles/pytools.hash").exists() is (not code)
+    if powershell:
+        calls = tmp_path / "calls"
+        if save:
+            assert calls.read_text(encoding="utf-8-sig").splitlines() == ["stop", "resume"]
+            assert not (state / "dotfiles/update-stopped/DesktopCommanderBridge").exists()
+        else:
+            assert not calls.exists()
     if powershell and sys.platform == "linux":
         for edition in ("WindowsPowerShell", "PowerShell"):
             profile = home / "redirected" / edition / "Microsoft.PowerShell_profile.ps1"
