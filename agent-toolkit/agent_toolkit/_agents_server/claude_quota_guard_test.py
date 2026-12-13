@@ -873,7 +873,7 @@ async def test_supervisor_orchestrator_launch_skips_only_the_pace_guard(tmp_path
 
 @pytest.mark.asyncio
 async def test_pace_exempt_orchestrator_start_submit_requery_creates_one_session(tmp_path, monkeypatch):
-    """ペース保護の対象外にした統括起動で、start_submitの処理中に再照会しても会話が1つのままである。  pyfltr: allow-comment"""
+    """ペース保護対象外のオーケストレーター起動で、start_submit再照会でも会話は1つ。  pyfltr: allow-comment"""
     import asyncio
 
     from mcp.types import CallToolRequestParams, CallToolResult, TextContent

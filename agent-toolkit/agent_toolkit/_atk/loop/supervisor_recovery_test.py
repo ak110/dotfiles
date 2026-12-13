@@ -200,7 +200,7 @@ def test_guard_release_is_the_first_moment_the_guard_lets_go() -> None:
 def test_pace_exempt_orchestrator_launch_requery_keeps_single_conversation(
     tmp_path: pathlib.Path, ops: _Ops, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """ペース保護の対象外にした統括起動で、処理中の起動要求を再照会しても会話が1つのままである。  pyfltr: allow-comment"""
+    """ペース保護対象外のオーケストレーター起動で、起動要求を再照会しても会話は1つ。  pyfltr: allow-comment"""
     import time
 
     from agent_toolkit._atk import usage_refresh
@@ -223,7 +223,7 @@ def test_pace_exempt_orchestrator_launch_requery_keeps_single_conversation(
     )
     assert claude_quota_guard.status(enabled=True, threshold=90.0, now=now)["blocked"] is True
 
-    # ペース保護を外した統括起動がpendingのまま再照会されても、同じ要求IDの1会話だけを完了させる。  pyfltr: allow-comment
+    # ペース保護を外した起動がpendingのまま再照会されても、同じ要求の1会話だけを完了させる。  pyfltr: allow-comment
     created: dict[str, str] = {}
     queries: list[str] = []
     ready = False
