@@ -553,3 +553,66 @@ def test_review_notice_for_delivered_report_outside_tail(
     assert _stop_count(case, "以上です。") == 0
     case.turn("h2", "分類: 是正")
     assert _stop_count(case, "以上です。") == 0
+
+
+_FETCH = "fetch-sources-x-post"
+_X_POST = "https://x.com/example/status/2130248604271161623"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        _X_POST,
+        "https://twitter.com/example/status/2130248604271161623/photo/1",
+        "https://api.fxtwitter.com/2/status/2130248604271161623",
+        "https://api.fxtwitter.com/example/status/2130248604271161623",
+    ],
+)
+@pytest.mark.parametrize("caller", ["toolu_", "repl_"])
+def test_x_post_fetch_without_fetch_sources_warns_without_blocking(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, url: str, caller: str
+) -> None:
+    case = Case(tmp_path, monkeypatch)
+    fetch = {"url": url, "prompt": "本文を返して"}
+    warned = case.pre("WebFetch", fetch, tool_use_id=f"{caller}1")
+    assert _count(warned, _FETCH) == 1
+    assert "/2/thread/2130248604271161623" in warned
+    assert _count(case.pre("WebFetch", fetch, tool_use_id=f"{caller}2"), _FETCH) == 0
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com/status/2130248604271161623",
+        "https://x.com/example",
+        "https://api.fxtwitter.com/",
+        "https://notx.com/example/status/2130248604271161623",
+    ],
+)
+def test_other_urls_do_not_warn(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    case = Case(tmp_path, monkeypatch)
+    assert _count(case.pre("WebFetch", {"url": url, "prompt": "本文"}), _FETCH) == 0
+
+
+@pytest.mark.parametrize("route", ["skill", "short_name", "repl_skill", "read"])
+def test_fetch_sources_started_by_same_actor_suppresses_x_post_notice(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, route: str
+) -> None:
+    case = Case(tmp_path, monkeypatch)
+    if route == "read":
+        skill = case.skill_file("agent-basics", "fetch-sources")
+        case.post("Read", {"file_path": str(skill)}, {"file": {"content": skill.read_text(encoding="utf-8")}})
+    else:
+        name = "fetch-sources" if route == "short_name" else "agent-basics:fetch-sources"
+        case.start_skill(name, tool_use_id="repl_1" if route == "repl_skill" else "skill-call")
+    assert _count(case.pre("WebFetch", {"url": _X_POST, "prompt": "本文"}, tool_use_id="repl_2"), _FETCH) == 0
+
+
+def test_x_post_notice_is_judged_per_actor(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    case = Case(tmp_path, monkeypatch)
+    fetch = {"url": _X_POST, "prompt": "本文"}
+    case.start_skill("agent-basics:fetch-sources")
+    assert _count(case.pre("WebFetch", fetch), _FETCH) == 0
+    assert _count(case.pre("WebFetch", fetch, agent_id="sub-1"), _FETCH) == 1
+    case.post("Skill", {"skill": "agent-basics:fetch-sources"}, {"success": True}, agent_id="sub-2")
+    assert _count(case.pre("WebFetch", fetch, agent_id="sub-2"), _FETCH) == 0

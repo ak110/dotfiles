@@ -13,8 +13,12 @@
   セッション記録に観測できないときに、ターンの終わりで案内する。
 - AWIの起草: 作業`add-awi-by-user`の起動の後に`agent-toolkit:intake-request`の起動を観測しないまま
   `atk wi add`（`--dry-run`を含む）を実行するときに案内する。
+- X投稿の取得（Claude Code）: `WebFetch`（REPLの中の`tools.WebFetch`を含む）がX投稿のURLを取得するとき、
+  同じ呼出主体が`agent-basics:fetch-sources`の起動を観測していなければ、起動と投稿者のスレッドの取得を案内する。
+  取得した主体が本文を読んで判断するため、メインの起動をサブエージェントの判定に使わない。案内は投稿ごとに1回で、取得は止めない。
 
-委譲先での実行可否: 最上位セッションのメインだけを対象とし、サブエージェントと委譲先は判定しない。
+委譲先での実行可否: X投稿の取得はサブエージェントと委譲先も呼出主体ごとに判定する。
+他の案内は最上位セッションのメインだけを対象とし、サブエージェントと委譲先は判定しない。
 """
 
 from __future__ import annotations
@@ -33,7 +37,7 @@ lazy from agent_toolkit._common.session_conversation_rows import CORRECTION_CATE
 lazy from agent_toolkit._common.session_state import read_state, update_state
 lazy from agent_toolkit._common.shell_segments import extract_execution_segments
 lazy from agent_toolkit._common.shell_tokens import ATK_SHELL_TOOLS, is_atk_command
-lazy from agent_toolkit._hooks import notice, termination_evidence_state
+lazy from agent_toolkit._hooks import notice, notice_render, termination_evidence_state
 lazy from agent_toolkit._hooks.agent_id import MAIN_AGENT_ID, is_main_agent_context, resolve_hook_agent_id
 lazy from agent_toolkit._hooks.host import is_antigravity_payload, is_codex_payload
 lazy from agent_toolkit._hooks.notice_text import (
@@ -45,6 +49,7 @@ lazy from agent_toolkit._hooks.pretooluse import intake_edit, operation_skills
 lazy from agent_toolkit._hooks.transcript_scan import read_correction_turn
 
 CORRECTION_SOURCE = "bugfix-correction"
+FETCH_SOURCES_SOURCE = "fetch-sources-x-post"
 RECURRENCE_SOURCE = "recurrence-review"
 INTAKE_SOURCE = "intake-request-launch"
 _STATE_KEY = "skill_launch_notices"
@@ -53,6 +58,11 @@ _SKILL_ENTRY_NAMES = frozenset({"SKILL.md", "antigravity-full-instructions.md"})
 _RECURRENCE_ROLE = "recurrence-review"
 _RECURRENCE_LINE = re.compile(r"^\s*(?:[-*] )?再発防止[：:][ \t]*\S")
 _CLI_START = re.compile(r"\bagents\s+start(?:-submit)?\b")
+_X_POST_URL = re.compile(
+    r"\Ahttps?://(?:(?:www\.|mobile\.)?(?:x|twitter)\.com/[^/?#]+/status(?:es)?/(\d+)"
+    r"|api\.fxtwitter\.com/(?:2/(?:status|thread)|[^/?#]+/status)/(\d+))",
+    re.IGNORECASE,
+)
 
 
 def _latest_human_id(path: object) -> str | None:
@@ -258,4 +268,28 @@ def intake_notice(payload: dict, tool_name: str, tool_input: dict, session_id: s
         session_id=session_id,
         removable_cause=True,
         fingerprint_input=json.dumps(origin),
+    )
+
+
+def x_post_id(url: object) -> str | None:
+    """X投稿（`x.com`・`twitter.com`・`api.fxtwitter.com`）のURLなら投稿IDを返す。  pyfltr: allow-comment"""
+    match = _X_POST_URL.match(url.strip()) if isinstance(url, str) else None
+    return next((group for group in match.groups() if group), None) if match else None
+
+
+def fetch_sources_notice(payload: dict, tool_name: str, tool_input: dict, session_id: str) -> str:
+    if not session_id or tool_name != "WebFetch" or is_codex_payload(payload):
+        return ""
+    post_id = x_post_id(tool_input.get("url"))
+    if post_id is None:
+        return ""
+    subject = resolve_hook_agent_id(payload)
+    if operation_skills.observation(session_id, subject, operation_skills.FETCH_SOURCES_SKILL) is not None:
+        return ""
+    return notice.warning_formatter(FETCH_SOURCES_SOURCE)(
+        notice_render.x_post_fetch(post_id=post_id),
+        cause=FETCH_SOURCES_SOURCE,
+        session_id=session_id,
+        removable_cause=True,
+        fingerprint_input=post_id,
     )
