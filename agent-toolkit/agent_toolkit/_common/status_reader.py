@@ -73,8 +73,6 @@ def owner_processes_exited(
     session_id: str,
     resolution: session_registry.SessionResolution,
     state_root: pathlib.Path | None = None,
-    *,
-    observed_root: str | None = None,
 ) -> bool:
     """投影の更新は所有の証拠にせず、記録した実行主体と他の実writerの両方を照合する。 pyfltr: allow-comment"""
     if (
@@ -89,12 +87,7 @@ def owner_processes_exited(
         owner = resolution.owner_process
         if owner is not None and service_alive.owner_held(state_root, owner.pid, owner.start_id):
             return False
-        roots = dict.fromkeys(
-            root
-            for root in (resolution.owner_root_session_id, observed_root)
-            if root is not None and session_layout.valid_session_id(root)
-        )
-        for root in roots:
+        for root in session_layout.list_root_session_ids(state_root, strict=True):
             for path in session_layout.list_status_files(root, state_root, strict=True):
                 try:
                     payload = read_payload(path)

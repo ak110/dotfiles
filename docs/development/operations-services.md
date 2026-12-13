@@ -87,9 +87,7 @@
    `~/dotfiles/bin/atk info`の`plugin root`がそのホストの`~/dotfiles/agent-toolkit`を指す。
    `git -C ~/dotfiles rev-parse HEAD`が公開OIDと一致する。
    `git -C ~/dotfiles status --porcelain -- agent-toolkit`が空である。
-   HEADが公開OIDより進んでいる時（後の公開を取り込んだ、または後続のcommitのCIを待っている）は、そのHEADのOIDを手順2の公開OIDと同じく、追跡系統のCIと必要なリリースで検収する（runが見つからない・照会できないときは検収できないとする）。
-   検収でき、さらに`atk serve versions --published <HEADのOID> --published-branch <追跡系統>`が一致を返し、その版も観測する条件を含むと確かめたときだけ、HEADのOIDを残して観測に使う。
-   確かめられなければ、公開OIDの版が反映されるまで観測を延ばす。
+   HEADが公開OIDより進んでいるホストでは、公開OIDの版が反映されるまで観測を延ばし、上の条件を満たす別のホストで観測する。
    `update-dotfiles`の通常の導入で`atk serve`を導入しないホストには`serve_installed=false`を設定する。
    `atk serve versions`はこの設定のホストを対象外と表示する。
    設定がないホストを含め、手動で除外するには`--skip-serve`または`--skip-agents-server`を使う。
@@ -132,10 +130,7 @@ CLIが配布物別の隔離領域を選ぶ場合は、その領域と稼働プ�
 共有の `agents_server` の照合では「公開commitが未取得」と表示されることがある。
 `atk serve` が「公開OIDを含むか確認できません」と表示しても、完全OIDが出力されるとは限らない。
 公開時の検収なら `--published` に渡した完全OIDを使う。
-日常照会では、先に `atk serve versions` が選ぶcheckoutを確かめる。
-`~/dotfiles` に `libexec/update_dotfiles.py` があればそこを使い、なければ実行している `atk` のコードを置くdotfilesのcheckoutを使う。
-どちらも特定できない場合や、現在の作業場所が別のcheckoutの場合は、現在の作業場所で代用しない。
-選んだcheckoutで `git symbolic-ref HEAD` が返すrefを次のコマンドに渡し、上流のremoteと完全refを確かめる。
+日常照会では `~/dotfiles` で `git symbolic-ref HEAD` が返すrefを次のコマンドに渡し、上流のremoteと完全refを確かめる。
 
 ```sh
 git for-each-ref --format='%(upstream:remotename) %(upstream:remoteref)' <現在の完全ref>

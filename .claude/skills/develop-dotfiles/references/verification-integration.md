@@ -33,14 +33,12 @@
    マーカーなしの補助試験は通常のpytestとして別に渡す。
    CLIはmanifestの`verification`の空の配列も受け付けるが、`--run-verification`で統合先のmergeが要るときは空だと止まる。
    統合許可を求める前に、承認を求めるHEADを`--reviewed-head`に渡した`atk lane integrate --check-only`を常に実行する。
-   出力の`target_contained`が偽のときは`project_verification`が空で返るため、検証不要とは扱わず、統合先を候補へmergeしてから再検査する。
-   `target_contained`が真で`project_verification`が空のときだけ、実行する統合時の検証はない。
+   `project_verification`が空なら実行する統合時の検証はない。
    空でなければ、そのargvを承認を求めるHEADの作業ツリーで実行し、成功を`integration_ready`の報告へ含める（`agent-toolkit:delegate/roles/exec.subagent.md`「レーンの相の報告」）。
    統合時の検証も、`--run-verification`を付けたときだけCLIが統合時に再実行する。
    統合許可の後に候補が変わる（統合先が進んで統合のときにmergeが入る）と、CLIは新HEADの検証を求めて止まる。
    `--run-verification`を付けると、CLIが統合のときに統合先と合成した候補でmanifestの`verification`と`project_verification`を再実行する。
-   付けなければ、旧候補の値を再利用せず、新HEADを`--reviewed-head`に渡した`--check-only`を取り直す（`project_verification`のargvは統合先のOIDを含み、旧候補の値は古い）。
-   出力の`project_verification`とレーン固有の検証を新HEADの作業ツリーで実行し、同じ新HEADを`--reviewed-head`に渡して`--restart-review`で再実行する（止まったときのCLIの`next_action`も同じ手順を示す）。
+   付けなければ、CLIの`next_action`に従う。
    `--run-verification`の所要（本書「統合時の検証の実装と観測」の計測と手順2の例外を含む試験範囲）とCPUを2回払う費用を、合成した候補で初めて失敗しうる検査（`verification-sync`など。`--review-static`は合成前の候補で照合する）の失敗を許可後に直す再レビュー・再許可と比べる。
    生成物、設定、合成で初めて失敗しうる検査の対象を変えた候補では付け、変更範囲の検証が対象を覆った候補では付けず、選んだ理由を引き継ぎ記録へ残す。
    レーンの差分（`git diff --name-only <統合先の完全OID>...HEAD`）が`.claude/skills/*/SKILL.md`のfrontmatterの`verifies`に当たるときは、比較に依らず`integration_ready`の前に次を済ませる。

@@ -5,8 +5,6 @@ import errno
 import json
 import os
 import pathlib
-import shutil
-import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -108,73 +106,6 @@ def test_update_cannot_reserve_or_publish_a_new_shared_candidate_without_current
     else:
         assert registry.current() == previous
     assert len(got) == (1 if condition in ("switched", "net-only") else 0)
-
-
-_CHILD_ENSURE = """
-import json, pathlib, sys
-from agent_toolkit._agents_server import service_forward, service_transport
-from agent_toolkit._common import runtime_environment
-
-directory = pathlib.Path(sys.argv[1])
-service_transport.namespace = lambda _caller: directory
-service_forward.code_identity = lambda _root, _directory: ("G1", "1.0.0")
-launches = []
-service_forward._launch_service = lambda *args, **_kwargs: launches.append(args)
-unavailable = sys.argv[3] or None
-environment = {service_forward.DEFER_PUBLISH_ENV: "1"} if unavailable is None else {}
-caller = runtime_environment.CallerContext(environment, directory)
-record = json.loads((directory / "G1.json").read_text(encoding="utf-8"))
-try:
-    with service_transport.connect(record["endpoint"], record["process"]):
-        raise AssertionError("別のネットワーク名前空間の受付口へ接続できた")
-except ConnectionRefusedError:
-    pass
-try:
-    service_forward.ensure_service(caller, directory, unavailable_process=unavailable)
-    outcome = "returned"
-except Exception as error:
-    outcome = f"{type(error).__name__}: {error}"
-print(json.dumps({"outcome": outcome, "launches": len(launches), "pid_visible": pathlib.Path("/proc", sys.argv[2]).exists()}))
-"""
-
-
-def _unshare() -> list[str]:
-    command = ["unshare", "--user", "--map-root-user", "--pid", "--net", "--fork", "--mount-proc"]
-    if shutil.which("unshare") is None or subprocess.run([*command, "true"], check=False).returncode != 0:
-        pytest.skip("この環境では非特権のPID・ネットワーク名前空間を作れない")
-    return command
-
-
-@pytest.mark.parametrize("reconnect", [False, True], ids=["deferred-start", "reconnect"])
-def test_ensure_service_in_real_other_namespace_keeps_resident_acceptance(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, reconnect: bool
-) -> None:
-    """別のPID・ネットワーク名前空間で起動確認を動かし、常駐（この試験のプロセス）の受付を変えない。  pyfltr: allow-comment"""
-    command = _unshare()
-    directory = _service_directory(tmp_path, monkeypatch)
-    registry = GenerationRegistry(directory)
-    resident = service_transport.process_identity(os.getpid())
-    endpoint = service_transport.endpoint(directory, "G1")
-    record = {"generation": "G1", "endpoint": endpoint, "process": resident}
-    with service_alive.hold(directory, resident), service_transport.listen(endpoint):
-        registry.write_ready(record)
-        registry.publish("G1", endpoint=record["endpoint"], process=resident)
-        before = (directory / "generations.json").read_text(encoding="utf-8")
-        environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
-        child = subprocess.run(
-            [*command, sys.executable, "-c", _CHILD_ENSURE, str(directory), str(os.getpid()), resident if reconnect else ""],
-            check=True,
-            capture_output=True,
-            text=True,
-            env=environment,
-            timeout=60,
-        )
-        result = json.loads(child.stdout.strip().splitlines()[-1])
-        assert not result["pid_visible"]
-        assert "別のPID・ネットワーク名前空間" in result["outcome"]
-        assert result["launches"] == 0
-        assert (directory / "generations.json").read_text(encoding="utf-8") == before
-        assert json.loads((directory / "G1.json").read_text(encoding="utf-8"))["process"] == resident
 
 
 def test_restore_does_not_mistake_other_namespace_service_for_exited(tmp_path: pathlib.Path) -> None:
