@@ -869,3 +869,75 @@ async def test_supervisor_orchestrator_launch_skips_only_the_pace_guard(tmp_path
         with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
             await manager.start("orchestrate", "作業", str(tmp_path), label=launch_requests.SUPERVISOR_LABEL)
         assert len(claude_backend.start_calls) == (1 if percent < 100 else 0)
+
+
+@pytest.mark.asyncio
+async def test_pace_exempt_orchestrator_start_submit_requery_creates_one_session(tmp_path, monkeypatch):
+    """ペース保護の対象外にした統括起動で、start_submitの処理中に再照会しても会話が1つのままである。  pyfltr: allow-comment"""
+    import asyncio
+
+    from mcp.types import CallToolRequestParams, CallToolResult, TextContent
+
+    from agent_toolkit._agents_server import mcp_tools, service_start_requests
+    from agent_toolkit._atk.loop import launches
+    from agent_toolkit._atk.loop import supervisor as sv
+    from agent_toolkit._atk.loop.supervisor_test import FakeOps
+    from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
+
+    monkeypatch.setattr(service_start_requests, "process_alive", lambda _process: True)
+    monkeypatch.setattr(
+        atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "opus[1m]", "medium")]
+    )
+    _record_claude_weekly(monkeypatch, percent=60.0, remaining_seconds=round(0.70 * 7 * 86400))
+    supervisor = sv.Supervisor(tmp_path / "supervisor", FakeOps(tmp_path))
+    arguments = supervisor._arguments()  # noqa: SLF001  # pylint: disable=protected-access
+    (tmp_path / "supervisor" / sv.WORK_DIRECTORY).mkdir(parents=True, exist_ok=True)
+    requests = service_start_requests.StartRequests(tmp_path / "start-requests", "supervisor-test")
+    rid = launches.request_id("supervisor-1", "orchestrator:0")
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    start_attempts = 0
+
+    async with _manager_with_fake("claude") as (manager, claude_backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        orig_start = claude_backend.start
+
+        async def _slow_start(*args, **kwargs):
+            nonlocal start_attempts
+            start_attempts += 1
+            entered.set()
+            await release.wait()
+            return await orig_start(*args, **kwargs)
+
+        claude_backend.start = _slow_start  # type: ignore[method-assign]
+
+        async def _dispatch(request: CallToolRequestParams) -> CallToolResult:
+            started = await mcp_tools.start(**(request.arguments or {}))
+            return CallToolResult(
+                content=[TextContent(type="text", text="started")], is_error=False, structured_content=started
+            )
+
+        submitted = await requests.call(
+            "supervisor-1",
+            CallToolRequestParams(name="start_submit", arguments={"request_id": rid, "arguments": dict(arguments)}),
+            _dispatch,
+        )
+        assert (submitted.structured_content or {}).get("request_status") == "pending"
+        await asyncio.wait_for(entered.wait(), timeout=2.0)
+
+        polled = await requests.call(
+            "supervisor-1", CallToolRequestParams(name="start_status", arguments={"request_id": rid}), _dispatch
+        )
+        assert (polled.structured_content or {}).get("request_status") == "pending"
+        assert start_attempts == 1
+
+        release.set()
+        await asyncio.gather(*list(requests.tasks))
+        completed = await requests.call(
+            "supervisor-1", CallToolRequestParams(name="start_status", arguments={"request_id": rid}), _dispatch
+        )
+        assert (completed.structured_content or {}).get("request_status") == "started"
+        assert start_attempts == 1
+        assert len(claude_backend.start_calls) == 1
+        assert len(manager.sessions) == 1
+        await requests.close()
