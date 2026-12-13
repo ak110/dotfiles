@@ -387,7 +387,7 @@ class ManagerStartLifecycle(manager_mode_start.ManagerModeStart):  # pylint: dis
             if candidate is not None
             and candidate != last_candidate
             and reason is not None
-            and not (predecessor.engine == "codex" and candidate_exclusions.codex_quota_exclusion(reason))
+            and not candidate_exclusions.quota_exclusion(predecessor.engine, reason)
             else {}
         )
         prepare = (

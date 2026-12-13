@@ -853,3 +853,54 @@ async def test_orchestrator_returns_from_codex_only_after_an_available_response(
             assert reply["handoff_reason"] == "preferred_recovered"
         else:
             assert reply["delivery"] == "reply_started"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["quota_expired", "quota_active", "non_quota"])
+async def test_start_handoff_recovers_agy_after_quota_reset_and_still_excludes_non_quota_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    record_extractor: pathlib.Path,
+    case: str,
+) -> None:
+    del record_extractor
+    agy = ("agy", "gemini-4-neon", "medium")
+    claude = ("claude", "sonnet", "medium")
+    monkeypatch.setattr(config, "parse_unresolved_model_candidates", lambda *_a, **_kw: [agy, claude])
+    async with _manager_with_fake("agy") as (manager, agy_backend):
+        claude_backend = FakeBackend(manager.sessions, "claude")
+        _install_backend(manager, "claude", claude_backend)
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        started = await manager.start("execute", "元の作業", str(tmp_path), label="担当")
+        predecessor = manager.sessions[started["session_id"]]
+        now = datetime.datetime.now(datetime.UTC)
+        reset_at = (now + datetime.timedelta(minutes=20)).isoformat()
+        error = (
+            {"message": "Individual quota reached.", "usageLimit": {"resetsAt": reset_at}}
+            if case.startswith("quota_")
+            else {"message": "Requested model not found", "code": -32602}
+        )
+        _complete(predecessor, message="中断までの進捗", error=error)
+        predecessor.result_delivered = True
+        await asyncio.gather(*manager._candidate_tasks)
+        if case.startswith("quota_"):
+            assert agy in unavailable_candidates.load_unavailable_candidates("execute", "delegate", now=now)
+        if case == "quota_expired":
+            # リセット時刻の経過は、記録の時刻を21分戻して表す。前任の失敗理由はそのまま残す。  # pyfltr: allow-comment
+            path = unavailable_candidates.unavailable_candidates_path()
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            for entry in payload["entries"]:
+                for key in ("excluded_at", "retain_until"):
+                    shifted = datetime.datetime.fromisoformat(entry[key]) - datetime.timedelta(minutes=21)
+                    entry[key] = shifted.isoformat()
+            path.write_text(json.dumps(payload, ensure_ascii=False) + "\n", encoding="utf-8")
+            assert agy not in unavailable_candidates.load_unavailable_candidates("execute", "delegate", now=now)
+        elif case == "non_quota":
+            # 上限以外の失敗は、除外記録がなくても前任の失敗理由で除外されることを確かめる。  # pyfltr: allow-comment
+            unavailable_candidates.clear_unavailable_candidate("execute", "delegate", agy, now=now)
+        response = await mcp_tools.start(handoff_from=predecessor.session_id)
+        successor = manager.sessions[response["session_id"]]
+        expected_engine = "agy" if case == "quota_expired" else "claude"
+        assert successor.engine == expected_engine
+        assert len(agy_backend.start_calls) == (2 if case == "quota_expired" else 1)
+        assert len(claude_backend.start_calls) == (0 if case == "quota_expired" else 1)
