@@ -5,7 +5,7 @@ import subprocess
 import pytest
 
 from agent_toolkit._atk.serve.wi_operations import Operations
-from agent_toolkit._atk.wi import add, entries, layout, mutations, sync
+from agent_toolkit._atk.wi import add, entries, frontmatter, layout, mutations, sync
 from agent_toolkit._testing import git_repository
 
 
@@ -107,11 +107,12 @@ def test_concurrent_terminal_commits_compare_fixed_path_state_and_result(tmp_pat
     first, second = tmp_path / "first", tmp_path / "second"
     for destination in (first, second):
         git_repository.run_git(tmp_path, "clone", str(remote), str(destination))
+    first_time = datetime.datetime(2026, 10, 20, 13, tzinfo=datetime.UTC)
     mutations.transition_entries(
         first,
         action="adopt",
         filenames=names,
-        now=datetime.datetime(2026, 10, 20, 13, tzinfo=datetime.UTC),
+        now=first_time,
         note="同じ成果",
     )
     mutations.transition_entries(
@@ -124,6 +125,8 @@ def test_concurrent_terminal_commits_compare_fixed_path_state_and_result(tmp_pat
     )
     if same_result:
         sync.synchronize(second)
+        saved = frontmatter.parse_frontmatter(entries.entry_path(second, names[0]).read_text(encoding="utf-8"))
+        assert saved is not None and datetime.datetime.fromisoformat(saved[0]["adopted_at"]) == first_time
         assert git_repository.git_output(second, "rev-parse", "HEAD") == git_repository.git_output(first, "rev-parse", "HEAD")
     else:
         with pytest.raises(subprocess.CalledProcessError):

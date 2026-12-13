@@ -229,8 +229,7 @@ _TERMINAL_COMMIT_SUBJECT = re.compile(
 _PROCESSING_TIMESTAMP_PREFIX = "- 処理日時: "
 
 
-def _normalized_terminal_content(content: str) -> str | None:
-    """最後の処理結果にある処理日時だけを比較用の固定値へ置換する。"""
+def _normalized_terminal_content(content: str, *, has_adoption_time: bool = False) -> str | None:
     lines = content.splitlines(keepends=True)
     logical_lines = [line.rstrip("\r\n") for line in lines]
     headings = [index for index, line in enumerate(logical_lines) if line == "## 処理結果"]
@@ -238,12 +237,20 @@ def _normalized_terminal_content(content: str) -> str | None:
     if not headings or len(timestamps) != 1 or timestamps[0] <= headings[-1]:
         return None
     timestamp_index = timestamps[0]
+    timestamp = logical_lines[timestamp_index].removeprefix(_PROCESSING_TIMESTAMP_PREFIX)
     try:
-        datetime.datetime.fromisoformat(logical_lines[timestamp_index].removeprefix(_PROCESSING_TIMESTAMP_PREFIX))
+        datetime.datetime.fromisoformat(timestamp)
     except ValueError:
         return None
     line_ending = lines[timestamp_index][len(logical_lines[timestamp_index]) :]
     lines[timestamp_index] = _PROCESSING_TIMESTAMP_PREFIX + line_ending
+    if has_adoption_time:
+        header = logical_lines[1 : logical_lines.index("---", 1)]
+        field = f"adopted_at: '{timestamp}'"
+        if header.count(field) != 1:
+            return None
+        index = header.index(field) + 1
+        lines[index] = lines[index].replace(timestamp, "")
     return "".join(lines)
 
 
@@ -299,8 +306,11 @@ def _terminal_commit_is_redundant(private_notes: pathlib.Path, commit: str) -> b
                 or upstream_metadata[0].get("state") != outcome
             ):
                 return False
-            normalized = _normalized_terminal_content(local)
-            if normalized is None or normalized != _normalized_terminal_content(upstream):
+            has_adoption_time = (
+                outcome == "adopted" and local_metadata[0].get("type") == "awi" and "adopted_at" in local_metadata[0]
+            )
+            normalized = _normalized_terminal_content(local, has_adoption_time=has_adoption_time)
+            if normalized is None or normalized != _normalized_terminal_content(upstream, has_adoption_time=has_adoption_time):
                 return False
         return True
     removed: dict[str, str] = {}
