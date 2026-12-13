@@ -23,13 +23,13 @@ nayuengin氏の紹介が分かりやすい。
 
 各投稿の用語の本体は元投稿で読める。
 この一覧には、分野、投稿者、投稿日、語数のおおよそ、代表的な用語、投稿のURLだけを載せる。
-投稿日はUTCで示す。
+投稿日は日本時間で示す。
 
 ### ソフトウェア全般（起点の投稿）
 
 | 投稿者 | 投稿日 | 語数 | 代表的な用語 | URL |
 | --- | --- | --- | --- | --- |
-| poteto | 2026-12-02 | 12語 | coyote time、hitstop、optimistic UI、information scent、linearizability | <https://x.com/poteto/status/2128224903812006072> |
+| poteto | 2026-12-03 | 12語 | coyote time、hitstop、optimistic UI、information scent、linearizability | <https://x.com/poteto/status/2128224903812006072> |
 
 ゲームの操作感、画面の応答性、並行処理、論理の用語を並べている。
 
@@ -37,10 +37,10 @@ nayuengin氏の紹介が分かりやすい。
 
 | 投稿者 | 投稿日 | 語数 | 代表的な用語 | URL |
 | --- | --- | --- | --- | --- |
-| Adria_MBA | 2026-12-02 | 12語（図解） | coyote time、progressive disclosure、liveness | <https://x.com/Adria_MBA/status/2128226320865722744> |
-| implisci | 2026-12-02 | 12語（分野別の図解） | hitstop、information scent、linearizability | <https://x.com/implisci/status/2128241522319483280> |
-| DanielMiessler | 2026-12-02 | 12語（平易な定義） | impact frame、optimistic UI、vacuously true | <https://x.com/DanielMiessler/status/2128248377808969870> |
-| NeuralCatAccel | 2026-12-02 | 12語（言い換えと定義） | perceived latency、deadlock freedom | <https://x.com/NeuralCatAccel/status/2128261294289453517> |
+| Adria_MBA | 2026-12-03 | 12語（図解） | coyote time、progressive disclosure、liveness | <https://x.com/Adria_MBA/status/2128226320865722744> |
+| implisci | 2026-12-03 | 12語（分野別の図解） | hitstop、information scent、linearizability | <https://x.com/implisci/status/2128241522319483280> |
+| DanielMiessler | 2026-12-03 | 12語（平易な定義） | impact frame、optimistic UI、vacuously true | <https://x.com/DanielMiessler/status/2128248377808969870> |
+| NeuralCatAccel | 2026-12-03 | 12語（言い換えと定義） | perceived latency、deadlock freedom | <https://x.com/NeuralCatAccel/status/2128261294289453517> |
 | ervintrust | 2026-12-03 | 12語（中国語の図解） | coyote time、graceful degradation、linearizability | <https://x.com/ervintrust/status/2128292912115146895> |
 | winds_ai | 2026-12-03 | 12語（具体例） | coyote time、optimistic UI、information scent | <https://x.com/winds_ai/status/2128337387306856889> |
 | vineerpasam | 2026-12-03 | 12語（用語ごとの図解） | hitstop、perceived latency、deadlock freedom | <https://x.com/vineerpasam/status/2128435023389081741> |
@@ -52,7 +52,7 @@ nayuengin氏の紹介が分かりやすい。
 | --- | --- | --- | --- | --- |
 | notch | 2026-12-03 | 2例 | coyote time、reverse coyote time | <https://x.com/notch/status/2128417582638354916> |
 | NicolasZu | 2026-12-03 | 34語（紹介先の用語集） | Input buffering、Delta time、Object pooling、Chunk streaming | <https://x.com/NicolasZu/status/2128496411272458555> |
-| Eikins_ | 2026-12-03 | 2例 | late input tolerance、early input tolerance | <https://x.com/Eikins_/status/2128526781586223128> |
+| Eikins_ | 2026-12-04 | 2例 | late input tolerance、early input tolerance | <https://x.com/Eikins_/status/2128526781586223128> |
 | phucledien | 2026-12-04 | 3語（ベトナム語の図解） | coyote time、hitstop、impact frame | <https://x.com/phucledien/status/2128686904623366565> |
 | ziwenxu_ | 2026-12-05 | 約310語（16分野） | Jump buffering、Screen shake、Rollback netcode、Frame pacing、Global illumination、Spatial audio | <https://x.com/ziwenxu_/status/2129076297951322265> |
 | nayuengin | 2026-12-05 | 紹介元（ziwenxu_氏の投稿を日本語で紹介） | コヨーテタイム、ヒットストップ | <https://x.com/nayuengin/status/2129177212523831505> |
@@ -67,7 +67,7 @@ nayuengin氏の紹介が分かりやすい。
 | 投稿者 | 投稿日 | 語数 | 代表的な用語 | URL |
 | --- | --- | --- | --- | --- |
 | darryl__yeo | 2026-12-03 | 2語（フロントエンド向けの抜粋） | optimistic UI、progressive disclosure | <https://x.com/darryl__yeo/status/2128337364728901750> |
-| m1keryan | 2026-12-03 | 6項目（既存の設計指針の紹介） | recognition over recall、操作の一貫性、目印の維持 | <https://x.com/m1keryan/status/2128552344182989246> |
+| m1keryan | 2026-12-04 | 6項目（既存の設計指針の紹介） | recognition over recall、操作の一貫性、目印の維持 | <https://x.com/m1keryan/status/2128552344182989246> |
 | JaceSpidoodle | 2026-12-06 | 約70語 | ジェスチャーの識別、スクロールアンカー、ファセットナビゲーション、信頼の調整 | <https://x.com/JaceSpidoodle/status/2129396769113112592> |
 | chris_bgp | 2026-12-06 | 約170語（12分類） | elevation scale、z-index scale、neutral ramp、action-led button labels | <https://x.com/chris_bgp/status/2129467125962027048> |
 
@@ -78,7 +78,7 @@ nayuengin氏の紹介が分かりやすい。
 | 投稿者 | 投稿日 | 語数 | 代表的な用語 | URL |
 | --- | --- | --- | --- | --- |
 | swyx | 2026-12-03 | 23語 | audit log、feature flag、event-sourced、chaos engineering、control plane vs data plane | <https://x.com/swyx/status/2128495811449491895> |
-| eulerfx | 2026-12-03 | 6語 | admission control、backpressure、adaptive throttling、compensation | <https://x.com/eulerfx/status/2128507750099685589> |
+| eulerfx | 2026-12-04 | 6語 | admission control、backpressure、adaptive throttling、compensation | <https://x.com/eulerfx/status/2128507750099685589> |
 
 - swyx氏の投稿は、起点の投稿を引用して「magic words for better backend」として並べている。
 - eulerfx氏の投稿は、swyx氏の投稿への返信である。
@@ -90,7 +90,7 @@ nayuengin氏の紹介が分かりやすい。
 | --- | --- | --- | --- | --- |
 | VibeCoderFrank | 2026-12-03 | 2語（ツール選択と評価の例） | information scent、vacuously true | <https://x.com/VibeCoderFrank/status/2128349315047522556> |
 | AdiPolak | 2026-12-04 | 24語 | context engineering、durable execution、prompt injection defense、continuous evals | <https://x.com/AdiPolak/status/2128709701986910415> |
-| maxtheaiguy | 2026-12-04 | 2項目（重複実行を防ぐ観点） | idempotency、checkpoint and replay | <https://x.com/maxtheaiguy/status/2128868862678769900> |
+| maxtheaiguy | 2026-12-05 | 2項目（重複実行を防ぐ観点） | idempotency、checkpoint and replay | <https://x.com/maxtheaiguy/status/2128868862678769900> |
 
 swyx氏の投稿を引用して、エージェントの仕組みを作るときに尋ねるとよい語を並べている。
 
@@ -106,7 +106,7 @@ swyx氏の投稿を引用して、エージェントの仕組みを作るとき�
 
 ## 収集の方法と範囲
 
-- 収集日: 2026-12-06（UTC）。
+- 収集日: 2026-12-06（日本時間）。
 - 投稿の本文: FxTwitter API v2の単一投稿や返信一覧の応答から取得した。
   保存した候補のうち、本文だけでは判断できない図解は添付写真も確認した。
 - 返信: 起点と一部の関連投稿への返信をFxTwitter API v2の`/2/conversation/<ID>`でたどった。
