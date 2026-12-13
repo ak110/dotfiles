@@ -32,7 +32,7 @@ from agent_toolkit._atk import git_sync, git_sync_lock
 from agent_toolkit._atk.wi import background_sync
 from agent_toolkit._atk.wi import sync as wi_sync
 from agent_toolkit._git import command as git_command
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, interleaving_mutants
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
 _REMOTE = ("remote", "")
@@ -661,6 +661,11 @@ _KNOWN_FINDINGS: dict[str, set[str]] = {}
 """現在のコードで反例が見つかっている性質。内容は`.claude/skills/git-sync-interleavings/SKILL.md`「既知の反例」にある。"""
 
 _MODE = os.environ.get("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS", "")
+_MUTANT = interleaving_mutants.selected("AGENT_TOOLKIT_GIT_SYNC_INTERLEAVINGS_MUTANT", ("rebase-prefers-local",))
+"""既知の誤りの版。内容は`.claude/skills/git-sync-interleavings/SKILL.md`「検査が働く証拠」にある。
+
+pyfltr: allow-comment
+"""
 _EXPLORATIONS: dict[str, _Exploration] = {}
 
 pytestmark = [
@@ -672,6 +677,30 @@ pytestmark = [
 ]
 
 
+@pytest.fixture(name="mutant")
+def _mutant(monkeypatch: pytest.MonkeyPatch) -> None:
+    """既知の誤りを`git_sync`へ当てる。
+
+    pyfltr: allow-comment
+    """
+    if _MUTANT != "rebase-prefers-local":
+        return
+
+    def make(real: Callable[..., None]) -> Callable[..., None]:
+        def rebase_onto_upstream(private_notes: pathlib.Path, *, run_git: Callable[..., None]) -> None:
+            def prefer_local(args: list[str], cwd: pathlib.Path, **kwargs: object) -> None:
+                if "rebase" in args:
+                    index = args.index("rebase") + 1
+                    args = [*args[:index], "-Xtheirs", *args[index:]]
+                run_git(args, cwd, **kwargs)
+
+            real(private_notes, run_git=prefer_local)
+
+        return rebase_onto_upstream
+
+    interleaving_mutants.replace(monkeypatch, git_sync, "_rebase_onto_upstream", _MUTANT, make)
+
+
 def _explored(tmp_path: pathlib.Path, scenario: _Scenario) -> _Exploration:
     if scenario.key not in _EXPLORATIONS:
         exploration = _explore(tmp_path, scenario, stop_on_violation=_MODE == "first")
@@ -680,7 +709,7 @@ def _explored(tmp_path: pathlib.Path, scenario: _Scenario) -> _Exploration:
     return _EXPLORATIONS[scenario.key]
 
 
-@pytest.mark.usefixtures("scheduled_git")
+@pytest.mark.usefixtures("scheduled_git", "mutant")
 @pytest.mark.parametrize("scenario", _SCENARIOS, ids=lambda s: s.key)
 def test_every_interleaving_keeps_sync_contract(tmp_path: pathlib.Path, scenario: _Scenario) -> None:
     """全ての順序で、受理した更新を失わず、内容が衝突すれば競合を保って止まり、rebaseの途中では拒否し、失敗は競合した場合だけに限る。"""
@@ -693,7 +722,7 @@ def test_every_interleaving_keeps_sync_contract(tmp_path: pathlib.Path, scenario
         )
 
 
-@pytest.mark.usefixtures("scheduled_git")
+@pytest.mark.usefixtures("scheduled_git", "mutant")
 def test_separate_clones_publish_every_update_by_operation_end(tmp_path: pathlib.Path) -> None:
     exploration = _explored(tmp_path, _SEPARATE_CLONES)
     assert "性質1（操作の終了時）" not in exploration.violated(), _summary(exploration)

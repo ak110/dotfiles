@@ -28,9 +28,17 @@ from agent_toolkit._atk import payg_launch
 from agent_toolkit._atk.loop import supervisor as sv
 from agent_toolkit._atk.loop import supervisor_audit, supervisor_payg, supervisor_records
 from agent_toolkit._common import claude_quota_guard, codex_reserve, quota_failure, service_load
+from agent_toolkit._testing import interleaving_mutants
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
 _ALL = os.environ.get("AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS") == "all"
+_MUTANT = interleaving_mutants.selected(
+    "AGENT_TOOLKIT_SUPERVISOR_INTERLEAVINGS_MUTANT", ("launch-query-uncaught", "stop-ignored")
+)
+"""既知の誤りの版。内容は`.claude/skills/process-loop-supervisor-interleavings/SKILL.md`「検査が働く証拠」にある。
+
+pyfltr: allow-comment
+"""
 _NOW = 1_800_000_000.0
 _ADVANCES = (30.0, sv.USAGE_LIMIT_WAIT_SECONDS + 1.0, supervisor_records.AUDIT_INTERVAL_SECONDS + 1.0)
 _RECOVERY_STEP = 300.0
@@ -495,8 +503,29 @@ def _resets(session: _Session, now: float) -> tuple[bool, int] | None:
     return session.quota.waits, round((session.quota.resets() or now) - now)
 
 
+def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """既知の誤りを`Supervisor`へ当てる。
+
+    pyfltr: allow-comment
+    """
+    if _MUTANT == "launch-query-uncaught":
+
+        def uncaught(_real: Any) -> Any:
+            def query_launch(
+                supervisor: sv.Supervisor, _now: float, key: str, arguments: dict[str, Any]
+            ) -> supervisor_records.Launch | None:
+                return supervisor.ops.start(key, arguments)
+
+            return query_launch
+
+        interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_query_launch", _MUTANT, uncaught)
+    elif _MUTANT == "stop-ignored":
+        interleaving_mutants.replace(monkeypatch, sv.Supervisor, "_take_stop", _MUTANT, lambda _real: lambda _supervisor: False)
+
+
 def _explore(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch, bounds: tuple[int, int], payg: bool) -> _Explorer:
     monkeypatch.setattr(payg_launch, "available", lambda _engine, _role: payg)
+    _mutate(monkeypatch)
     _AUDIT_PAYG_SUBMISSIONS.clear()
     started = time.monotonic()
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):

@@ -23,7 +23,7 @@ from agent_toolkit._common import (
     session_state,
 )
 from agent_toolkit._git import remote as git_remote
-from agent_toolkit._testing import git_repository
+from agent_toolkit._testing import git_repository, interleaving_mutants
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
 _SESSION = "approval-interleavings"
@@ -34,6 +34,14 @@ _UWI_RESOURCE = ("uwi",)
 _UWI_LOCK = ("uwi-lock",)
 _REQUESTERS = ("A", "B")
 _REVOKER = "C"
+
+
+_EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS", "") == "all"
+_MUTANT = interleaving_mutants.selected("AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS_MUTANT", ("approval-state-ignored",))
+"""既知の誤りの版。内容は`.claude/skills/operation-approval-interleavings/SKILL.md`「検査が働く証拠」にある。
+
+pyfltr: allow-comment
+"""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -280,7 +288,28 @@ def _violations(
     return found
 
 
+def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """既知の誤り（`operation_approvals.matches`が承認の状態を照合しない版）を当てる。
+
+    pyfltr: allow-comment
+    """
+    if _MUTANT != "approval-state-ignored":
+        return
+
+    def make(real: Callable[..., bool]) -> Callable[..., bool]:
+        def matches(metadata: dict[str, Any], question: str, answer: str, operation: dict[str, Any]) -> bool:
+            approval = metadata.get("operation_approval")
+            if isinstance(approval, dict):
+                metadata = {**metadata, "operation_approval": {**approval, "state": "approved"}}
+            return real(metadata, question, answer, operation)
+
+        return matches
+
+    interleaving_mutants.replace(monkeypatch, operation_approvals, "matches", _MUTANT, make)
+
+
 def _check_scenario(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: _Scenario) -> dict[str, Any]:
+    _mutate(monkeypatch)
     fixture = _prepare(tmp_path, monkeypatch, scenario)
     current = {"run": _Run()}
     _instrument(monkeypatch, scenario, lambda: current["run"])
@@ -344,9 +373,6 @@ def _check_scenario(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, sce
         "outcomes": outcomes,
         "violations": violations,
     }
-
-
-_EXHAUSTIVE = os.environ.get("AGENT_TOOLKIT_OPERATION_APPROVAL_INTERLEAVINGS", "") == "all"
 
 
 @pytest.mark.parametrize(
