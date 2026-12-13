@@ -14,6 +14,7 @@ from typing import Any
 import pydantic
 
 from agent_toolkit._atk import lane_integration_input, lane_records, lane_report
+from agent_toolkit._atk.lane_published_part import PublishedPart
 from agent_toolkit._atk.outcome import report_failure
 from agent_toolkit._atk.wi import entries, observation_record
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE, WI_STATE_ADOPTED, WI_STATE_PROCESSING
@@ -26,7 +27,9 @@ from agent_toolkit._plan import locations
 _OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 
-def _read_wi(notes: pathlib.Path, revision: str, wi: str) -> tuple[dict[str, object], str, str | None, str, str]:
+def _read_wi(
+    notes: pathlib.Path, revision: str, wi: str, files: dict[pathlib.Path, bytes] | None = None
+) -> tuple[dict[str, object], str, str | None, str, str]:
     if not wi.endswith(".md") or pathlib.PurePath(wi).name != wi or "\\" in wi:
         raise ValueError(f"先行WIのファイル名が不正: {wi}")
     found, _ = entries.read_named_entries(notes, [(wi, wi)], target_repo=None)
@@ -41,6 +44,10 @@ def _read_wi(notes: pathlib.Path, revision: str, wi: str) -> tuple[dict[str, obj
     if result.returncode != 0 or changes.returncode != 0:
         raise ValueError(f"WIの現在の原本がprivate-notesのローカルcommitと一致しない: {wi}")
     text = result.stdout.decode("utf-8")
+    if files is not None:
+        current = path.read_bytes()
+        if files.setdefault(path, current) != current or current.decode().replace("\r\n", "\n") != text.replace("\r\n", "\n"):
+            raise ValueError(f"照合中にWI原本が変わった: {wi}")
     parsed = parse_frontmatter(text)
     if parsed is None:
         raise ValueError(f"先行WIのメタデータを取得できない: {wi}")
@@ -90,11 +97,12 @@ def _pinned(source: str, files: dict[pathlib.Path, bytes]) -> str:
     digest, _, name = source.partition(":")
     path = pathlib.Path(name)
     if not path.is_absolute():
-        raise ValueError(f"CI修正の証拠はSHA256:絶対パスで指定する: {source}")
+        raise ValueError(f"証拠はSHA256:絶対パスで指定する: {source}")
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != digest:
-        raise ValueError(f"CI修正の証拠が固定した内容と異なる: {path}")
-    files[path] = data
+        raise ValueError(f"証拠が固定した内容と異なる: {path}")
+    if files.setdefault(path, data) != data:
+        raise ValueError(f"照合中に証拠が変わった: {path}")
     return data.decode("utf-8")
 
 
@@ -216,6 +224,67 @@ def _matches_observation(text: str, commit: str) -> bool:
     return mode == OBSERVATION_ONLY_RESUME_LINE and oids == [commit]
 
 
+def _published_parts(
+    args: argparse.Namespace,
+    work: pathlib.Path,
+    notes: pathlib.Path,
+    revision: str,
+    files: dict[pathlib.Path, bytes],
+    reports: dict[pathlib.Path, set[pathlib.Path]],
+) -> dict[tuple[str, str], PublishedPart]:
+    parts = {}
+    for raw in args.published_part:
+        part = PublishedPart.model_validate_json(_pinned(raw, files))
+        edge = part.consumer, part.prior
+        if edge in parts or part.base != args.base or part.candidate != args.candidate:
+            raise ValueError(f"先行の対応が重複するか公開範囲が異なる: {edge}")
+        texts = []
+        for wi, source in ((part.consumer, part.consumer_source), (part.prior, part.prior_source)):
+            _, repo, kind, status, text = _read_wi(notes, revision, wi, files)
+            if (
+                repo != args.repository
+                or kind != "awi"
+                or (wi == part.prior and status not in {"inbox", WI_STATE_PROCESSING})
+                or _pinned(source, files).replace("\r\n", "\n") != text.replace("\r\n", "\n")
+            ):
+                raise ValueError(f"公開済み部分のWI原本が一致しない: {wi}")
+            texts.append(text)
+        consumer, prior = texts
+        lines = part.check_conditions(consumer, prior)
+        recorded = next(
+            (line.removeprefix("- 実装commit: ").strip() for line in lines if line.startswith("- 実装commit: ")), ""
+        )
+        if not _matches_observation(prior, recorded):
+            raise ValueError(f"先行の最新の観測再開記録が一致しない: {part.prior}")
+        part.check_history(work, recorded)
+        lane = part.check_plan(notes, revision, _pinned(part.plan, files), lines)
+        directory = lane_report.reports_directory(args.record[0])
+        pattern = f"{lane}-*-integrated.json"
+        paths = set(directory.glob(pattern))
+        if reports.setdefault(directory / pattern, paths) != paths:
+            raise ValueError(f"照合中に前便の報告が変わった: {lane}")
+        for path in paths:
+            data = files.setdefault(path, path.read_bytes())
+            report = lane_report.LaneReport.model_validate_json(data)
+            if report.lane_id != lane:
+                raise ValueError(f"前便のレーンが一致しない: {path}")
+            outcome = report.outcome
+            if outcome is None:
+                raise ValueError(f"前便の統合結果がない: {path}")
+            if (
+                part.prior in outcome.adopted
+                or part.prior in outcome.rejected
+                or any(row.awi == part.prior for row in outcome.deferred)
+                or report.integrated_head == part.integrated
+            ) and (
+                report.integrated_head != part.integrated
+                or _prior_deferred(work, args.base, data.decode()).get(part.prior) != recorded
+            ):
+                raise ValueError(f"前便と観測再開記録が一致しない: {path}")
+        parts[edge] = part
+    return parts
+
+
 def _check_dependencies(
     work: pathlib.Path,
     repository: str,
@@ -227,25 +296,36 @@ def _check_dependencies(
     repaired: set[str],
     notes: pathlib.Path,
     revision: str,
+    parts: dict[tuple[str, str], PublishedPart],
+    files: dict[pathlib.Path, bytes],
 ) -> list[str]:
+    used: set[tuple[str, str]] = set()
     visiting: set[str] = set()
-    checked: set[tuple[str, bool]] = set()
+    checked: set[tuple[str, bool, str | None, bool]] = set()
     selected = set(names)
     if included - selected:
         raise ValueError(f"公開差分に別のWIが含まれる: {', '.join(sorted(included - selected))}")
 
-    def visit(wi: str, *, repair: bool) -> None:
+    def visit(wi: str, *, repair: bool, parent: str = "", observation: bool = False) -> None:
         if wi in visiting:
             raise ValueError(f"先行WIに循環がある: {wi}")
-        if (wi, repair) in checked:
+        edge = parent, wi
+        part = parts.get(edge) if not observation and not repair and wi not in selected else None
+        key = wi, repair, parent if part else None, observation
+        if key in checked:
             return
         visiting.add(wi)
-        data, repo, kind, status, text = _read_wi(notes, revision, wi)
+        data, repo, kind, status, text = _read_wi(notes, revision, wi, files if parts else None)
         if kind is None:
             raise ValueError(f"WIの種別を確認できない: {wi}")
         if wi in selected and repo != repository:
             raise ValueError(f"公開対象のWIの対象リポジトリが異なる: {wi}")
-        if wi in repaired or (repair and wi not in selected and status == WI_STATE_PROCESSING):
+        if part:
+            used.add(edge)
+        elif observation:
+            # 観測だけの枝でも循環と原本の欠落は検出する。  pyfltr: allow-comment
+            pass
+        elif wi in repaired or (repair and wi not in selected and status == WI_STATE_PROCESSING):
             if (
                 wi not in previous
                 or kind != "awi"
@@ -262,11 +342,19 @@ def _check_dependencies(
             raise ValueError(f"旧形式の先行条件を公開前に確定できない: {wi}")
         if not isinstance(dependencies, list) or not all(isinstance(name, str) for name in dependencies):
             raise ValueError(f"WIの先行集合が不正: {wi}")
+        if part and not set(part.observation_only) <= set(dependencies):
+            raise ValueError(f"観測だけに使う依存が先行の原本にない: {wi}")
         for name in dependencies:
-            visit(name, repair=repair or name in repaired)
+            visit(
+                name,
+                repair=repair or name in repaired,
+                parent=wi,
+                observation=observation or (part is not None and name in part.observation_only),
+            )
+
         if wi in corrections and (kind != "awi" or status != WI_STATE_ADOPTED):
             raise ValueError(f"公開対象の修正元が採用済みAWIではない: {wi}")
-        if (wi not in selected or wi in corrections) and kind == "awi" and status == WI_STATE_ADOPTED:
+        if not observation and (wi not in selected or wi in corrections) and kind == "awi" and status == WI_STATE_ADOPTED:
             commits = _adopted_commits(wi, text)
             if wi in corrections and not commits:
                 raise ValueError(f"修正元AWIの対応commitがない: {wi}")
@@ -275,11 +363,13 @@ def _check_dependencies(
                     if not re.fullmatch(r"[0-9a-f]{7,64}", oid) or not lane_records.is_ancestor(work, oid, base):
                         raise ValueError(f"採用済みWIの反映を公開先の基点で確認できない: {wi} ({oid})")
         visiting.remove(wi)
-        checked.add((wi, repair))
+        checked.add(key)
 
     for wi in names:
         visit(wi, repair=wi in repaired)
-    return sorted({wi for wi, _ in checked} - selected)
+    if parts.keys() != used:
+        raise ValueError("今回の通常の依存関係にない公開済み部分が指定された")
+    return sorted({wi for wi, _, _, observation in checked if not observation} - selected)
 
 
 def _finalized(
@@ -524,8 +614,10 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         raise ValueError(f"公開対象のWI集合が今回の統合の公開集合と一致しない。各WIを1回指定する: {publication}")
     if unseen := outgoing - covered:
         raise ValueError(f"実送信範囲に最終化を証明できないcommitがある: {', '.join(sorted(unseen))}")
+    prior_reports: dict[pathlib.Path, set[pathlib.Path]] = {}
+    parts = _published_parts(args, work, notes, revision, files, prior_reports)
     requirements = _check_dependencies(
-        work, repository, args.base, publication, set(trailers), corrections, previous, repaired, notes, revision
+        work, repository, args.base, publication, set(trailers), corrections, previous, repaired, notes, revision, parts, files
     )
     _check_origin(work, repository, args.branch)
     if (
@@ -535,9 +627,12 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         or lane_records.git(work, "rev-parse", "--verify", tracking) != args.base
     ):
         raise ValueError("照合中に所有登録か公開先・追跡refの先端が変わった")
+    for pattern, found in prior_reports.items():
+        if set(pattern.parent.glob(pattern.name)) != found:
+            raise ValueError("照合中に前便の統合報告が変わった")
     for path, data in files.items():
         if path.read_bytes() != data:
-            raise ValueError(f"照合中にCI修正の証拠が変わった: {path}")
+            raise ValueError(f"照合中に証拠が変わった: {path}")
     if any(evidence != _latest_integrated(path) for path, evidence in reports.items()):
         raise ValueError("照合中に当回の統合報告が変わった")
     if lane_records.git(notes, "rev-parse", "HEAD") != revision:
@@ -549,6 +644,15 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
         "candidate": args.candidate,
         "wis": publication,
         "prerequisites": requirements,
+        **(
+            {
+                "observations": [
+                    part.model_dump(include={"consumer", "prior", "remaining", "observation_only"}) for part in parts.values()
+                ]
+            }
+            if parts
+            else {}
+        ),
     }
 
 
@@ -580,6 +684,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         "CI記録には入力OID・run 番号・failure・失敗job番号・原因の完全OIDと「修正認可根拠: 内容」を残す。"
         "レビュー条項は「## 条項1」のように節を分け、各節にrun番号とWI名、"
         "失敗したjob番号（job 123 など。分割は「群名各分割」も可）、達成の行に変更パスを記す",
+    )
+    parser.add_argument(
+        "--published-part",
+        action="append",
+        default=[],
+        metavar="SHA256:PATH",
+        help="公開済みの実装だけを使う依存ごとに固定したJSONを指定する。base、candidate、integratedは完全OID。"
+        "consumer（後続）とprior（先行）はWI名、consumer_source・prior_source・plan（保存計画）はSHA256:絶対パス。"
+        "uses・provided・remainingは後続、先行、最新の再開記録の該当箇所。reasonに残件を必要としない理由、"
+        "observation_onlyに残件だけの依存名の配列、changesに利用する実装と文書のcommit（完全OID）・path・line（追加行）の配列を書く",
     )
     parser.add_argument("--work-dir", type=pathlib.Path, metavar="DIR", required=True, help="公開先branchの作業ツリー")
     parser.add_argument("--repository", required=True, help="認可を確認した公開先リポジトリの正規化済み識別子")
