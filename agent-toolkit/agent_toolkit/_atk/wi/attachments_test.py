@@ -133,6 +133,22 @@ def test_rejects_secret(tmp_path: pathlib.Path) -> None:
         attachments._add(tmp_path, _NAME, [source])  # noqa: SLF001
 
 
+@pytest.mark.parametrize(
+    ("filename", "content"),
+    [
+        ("metrics.json", '{"input_tokens": 1234, "cache_read_tokens": 99}\n'),
+        ("summary.md", "| output_tokens: 5120 |\n"),
+        ("measure.py", "    short_write_tokens=s\n"),
+    ],
+)
+def test_accepts_token_counts_and_identifier_assignments(tmp_path: pathlib.Path, filename: str, content: str) -> None:
+    _prepare(tmp_path, existing=0, accumulated=0)
+    source = tmp_path / filename
+    source.write_text(content, encoding="utf-8")
+    written = attachments._add(tmp_path, _NAME, [source])  # noqa: SLF001
+    assert filename in [path.name for path in written]
+
+
 def test_rejects_symlink_attachment_parent(tmp_path: pathlib.Path) -> None:
     target = tmp_path / "target"
     target.mkdir()
