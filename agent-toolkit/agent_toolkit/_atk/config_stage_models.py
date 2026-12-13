@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Iterator
 from typing import Any
 
-from agent_toolkit._common import codex_models, effort, model_catalog
+from agent_toolkit._atk import outcome
+from agent_toolkit._common import codex_models, effort, model_catalog, usage_settings
+from agent_toolkit._common.next_action import ActionableError
 
 
 def _codex_names() -> model_catalog.Catalog:
@@ -86,20 +89,11 @@ def refresh_model_catalogs() -> None:
             load()
         except _MODEL_CATALOG_ERRORS:
             continue
-    from agent_toolkit._atk import config_resolution, usage_control
-
     for engine in MODEL_CATALOGS:
         for kind in ("credits", "payg"):
             try:
-                if engine == "agy":
-                    key = reference(engine, kind)
-                    if not key or not (
-                        usage_control.credits_available(key)
-                        if kind == "credits"
-                        else config_resolution.payg_budget_status("gemini").allowed
-                    ):
-                        continue
-                connection_catalog(engine, kind, fetch=True)
+                if _can_fetch(engine, kind):
+                    connection_catalog(engine, kind, fetch=True)
             except _MODEL_CATALOG_ERRORS:
                 continue
 
@@ -113,3 +107,83 @@ def parse_stage_model(value: str) -> tuple[str, str, str | None]:
         return engine, rest, None
     model, effort_sep, effort = rest.partition("/")
     return engine, model, effort if effort_sep else None
+
+
+def _can_fetch(engine: str, kind: str) -> bool:
+    if engine != "agy" or kind == "subscription":
+        return True
+    from agent_toolkit._atk import config_resolution, usage_control
+
+    key = reference(engine, kind)
+    return bool(key) and (
+        usage_control.credits_available(key) if kind == "credits" else config_resolution.payg_budget_status("gemini").allowed
+    )
+
+
+def _catalogs(engine: str) -> Iterator[model_catalog.Catalog | None]:
+    """全接続のキャッシュを先に使い、判定に足りないときだけ未取得の一覧を補う。  pyfltr: allow-comment"""
+    missing = []
+    for kind in ("subscription", "credits", "payg"):
+        try:
+            if kind != "subscription" and not reference(engine, kind):
+                continue
+            catalog = connection_catalog(engine, kind, fetch=False)
+        except _MODEL_CATALOG_ERRORS:
+            yield None
+            continue
+        if catalog:
+            yield catalog
+        else:
+            missing.append(kind)
+    for kind in missing:
+        try:
+            yield connection_catalog(engine, kind, fetch=True) if _can_fetch(engine, kind) else None
+        except _MODEL_CATALOG_ERRORS:
+            yield None
+
+
+def _connection_levels(engine: str, model: str, requested: str) -> tuple[list[str], str]:
+    levels = []
+    unknown = ""
+    for catalog in _catalogs(engine):
+        if not catalog:
+            unknown = "モデル一覧を取得できない接続がある"
+        elif model in catalog:
+            if supported := catalog[model]:
+                levels.extend(supported)
+                if requested in supported:
+                    break
+            else:
+                unknown = "モデルのeffort情報がない"
+    return list(dict.fromkeys(levels)), unknown
+
+
+def check_new_candidates(key: str, value: str) -> None:
+    """書式検査済みの新しい入力だけを、保存するホストで照合する。  pyfltr: allow-comment"""
+    if key not in usage_settings.STAGE_MODEL_KEYS or not value:
+        return
+    for candidate in value.split(","):
+        engine, model, explicit = parse_stage_model(candidate)
+        requested = explicit or "medium"
+        unknown = ""
+        if engine in MODEL_CATALOGS:
+            levels, unknown = _connection_levels(engine, model, requested)
+        else:
+            try:
+                levels = list(effort.opencode_variants(model) if engine == "opencode" else effort.cli_levels(engine, model))
+            except _MODEL_CATALOG_ERRORS:
+                levels = []
+                unknown = "モデルの受理段が未定義" if engine == "claude" else "variant一覧を確認できない"
+        if requested in levels:
+            continue
+        if not levels or unknown:
+            reason = unknown or "一覧にモデルまたはeffort情報がない"
+            outcome.report_warning(
+                f"{key} の {candidate} はeffort {requested} が未確認です（{reason}）",
+                next_action="モデル名とeffortを実行先の仕様と照合する",
+            )
+            continue
+        raise ActionableError(
+            f"{key} の {candidate} はeffort {requested} に非対応です。使える値: {', '.join(levels)}",
+            next_action="該当する候補のeffortを使える値に直して保存する",
+        )

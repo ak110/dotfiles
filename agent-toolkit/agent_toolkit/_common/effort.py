@@ -104,6 +104,11 @@ def cli_levels(engine: str, model: str | None) -> tuple[str, ...]:
         raise ValueError(f"engine {engine}の受理段が未定義")
     if engine == "agy":
         return ordered(agy_models().get(model) or ())
+    return ordered(opencode_variants(model))
+
+
+def opencode_variants(model: str) -> tuple[str, ...]:
+    """上下の順序が定義されていないvariantも直接指定できる。  pyfltr: allow-comment"""
     command = ["opencode", "models", model.split("/", 1)[0], "--verbose"]
     result = process_tree.run_with_timeout(
         command, capture_output=True, encoding="utf-8", errors="replace", check=True, timeout=20
@@ -112,5 +117,6 @@ def cli_levels(engine: str, model: str | None) -> tuple[str, ...]:
     for match in re.finditer(r"(?m)^\{", result.stdout):
         item, _end = decoder.raw_decode(result.stdout[match.start() :])
         if isinstance(item, dict) and item.get("id") in {model, model.split("/", 1)[1]}:
-            return ordered(item.get("variants", {}))
+            variants = item.get("variants")
+            return tuple(variants) if isinstance(variants, dict) else ()
     raise ValueError(f"OpenCodeモデル{model}のvariant一覧を確認できない")

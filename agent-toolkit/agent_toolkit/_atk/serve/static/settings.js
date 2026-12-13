@@ -137,14 +137,15 @@ function showSaving(record) {
   record.outcome.replaceChildren(progress);
 }
 
-function showResult(row, message, failed) {
+function showResult(row, message, failed, warning) {
   if (failed) {
     row.result.setAttribute("role", "alert");
     row.result.textContent = message;
     revealResult(row.result, row.item);
     return;
   }
-  row.result.textContent = "";
+  row.result.setAttribute("role", "status");
+  row.result.textContent = warning ?? "";
   if (row.item.collect().some(other => other.pending)) return;
   row.item.outcome.setAttribute("role", "status");
   row.item.outcome.textContent = message;
@@ -164,10 +165,11 @@ function saveRows(rows) {
     const save = {payload, values: submitted};
     row.pending = save;
     void enqueue(row.host, async () => {
-      let message;
+      let message, warning;
       let failed = false;
       try {
-        await request(row.host, {payload: {...payload, ...(payload.action === "set" ? {expected: row.saved} : {})}});
+        const result = await request(row.host, {payload: {...payload, ...(payload.action === "set" ? {expected: row.saved} : {})}});
+        warning = result.warning;
         if (!row.host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
       } catch (error) {
         failed = true;
@@ -189,7 +191,7 @@ function saveRows(rows) {
         });
       }
       showSaving(row.item);
-      showResult(row, message, failed);
+      showResult(row, message, failed, warning);
       updateUnsaved();
     });
   }
@@ -201,9 +203,9 @@ async function runAction(host, payload, output, successMessage = "保存しま�
   output.textContent = "保存中";
   return enqueue(host, async () => {
     try {
-      await request(host, {payload});
+      const result = await request(host, {payload});
       if (!host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
-      output.textContent = successMessage;
+      output.textContent = successMessage + (result.warning ?? "");
       return true;
     } catch (error) {
       output.setAttribute("role", "alert");
