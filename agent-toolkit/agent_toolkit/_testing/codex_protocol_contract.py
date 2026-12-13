@@ -67,7 +67,8 @@ def generate_live_codex_initialize_schema(codex_bin: str, out_dir: pathlib.Path)
         [codex_bin, "app-server", "generate-json-schema", "--out", str(out_dir)],
         check=True,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=30,
     )
     schema_path = out_dir / "v1" / "InitializeParams.json"
