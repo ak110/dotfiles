@@ -233,6 +233,8 @@ def pytest_runtest_makereport(
     del call
     report = yield
     pytest_cpu_budget.apply_report(item, report)
+    if report.failed and os.environ.get("PYTEST_REPORT_FAILURES_IMMEDIATELY") == "1":
+        print(f"\n{report.nodeid} ({report.when})\n{report.longreprtext}", flush=True)
     assert isinstance(report.when, str)
     reports = item.stash.setdefault(_BROWSER_REPORTS, {})
     reports[report.when] = report
