@@ -145,10 +145,15 @@ function showResult(row, message, failed, warning) {
     return;
   }
   row.result.setAttribute("role", "status");
-  row.result.textContent = warning ?? "";
+  row.result.textContent = warning ? message + warning : "";
+  if (warning) {
+    revealResult(row.result, row.item);
+    const active = document.activeElement;
+    if (row.item.block.contains(active) && active.matches("button")) active.scrollIntoView({block: "nearest"});
+  }
   if (row.item.collect().some(other => other.pending)) return;
   row.item.outcome.setAttribute("role", "status");
-  row.item.outcome.textContent = message;
+  row.item.outcome.textContent = warning ? "" : message;
 }
 
 function revealResult(result, record) {
@@ -206,12 +211,18 @@ async function runAction(host, payload, output, successMessage = "保存しま�
       const result = await request(host, {payload});
       if (!host && payload.action === "repo") document.dispatchEvent(new Event("atk-repository-settings-change"));
       output.textContent = successMessage + (result.warning ?? "");
+      output.classList.toggle("settings-long-result", Boolean(result.warning));
       return true;
     } catch (error) {
+      output.classList.add("settings-long-result");
       output.setAttribute("role", "alert");
       output.textContent = error.message;
       return false;
     } finally {
+      const form = output.closest(".settings-temporary-form");
+      if (form?.contains(document.activeElement) && output.classList.contains("settings-long-result")) {
+        output.parentElement.scrollIntoView({block: "nearest"});
+      }
       await loadHost(host, {fresh: true});
     }
   });

@@ -184,6 +184,6 @@ def check_new_candidates(key: str, value: str) -> None:
             )
             continue
         raise ActionableError(
-            f"{key} の {candidate} はeffort {requested} に非対応です。使える値: {', '.join(levels)}",
-            next_action="該当する候補のeffortを使える値に直して保存する",
+            f"{key} の {candidate} はeffort {requested} に非対応です。使える値: {', '.join(levels)}。",
+            next_action="候補を直して再保存する",
         )

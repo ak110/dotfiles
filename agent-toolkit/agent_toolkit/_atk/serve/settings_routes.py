@@ -390,7 +390,7 @@ def _remote_update(host: str, payload: dict[str, typing.Any], expected: typing.A
 
 def _remote_failure(stderr: bytes | None) -> tuple[str, str] | None:
     """SSH先のatkが標準エラーへ書いた`失敗:`と`次の操作:`の行を、画面へ出す理由と次の操作として返す。  pyfltr: allow-comment"""
-    lines = (stderr or b"").decode("utf-8", errors="replace").splitlines()
+    lines = iter((stderr or b"").decode("utf-8", errors="replace").splitlines())
     reason = next((line.removeprefix("失敗: ") for line in lines if line.startswith("失敗: ")), None)
     action = next((line.removeprefix("次の操作: ") for line in lines if line.startswith("次の操作: ")), None)
     if not reason or not action:
