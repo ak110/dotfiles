@@ -1,13 +1,12 @@
-import argparse
 import contextlib
 import hashlib
 import json
 import pathlib
-from typing import Any, NamedTuple
+from typing import Any
 
 from agent_toolkit._atk import lane_plan_selection, lane_records, plans_save_evidence
 from agent_toolkit._common import next_action, private_notes
-lazy from agent_toolkit._atk import plans, plans_commit
+lazy from agent_toolkit._atk import plans_commit
 
 
 def commit_arguments(key: str, argv: list[str]) -> list[str] | None:
@@ -26,12 +25,16 @@ def commit_arguments(key: str, argv: list[str]) -> list[str] | None:
 
 
 def input_file(args: list[str]) -> str | None:
-    parser = argparse.ArgumentParser(add_help=False, exit_on_error=False)
-    plans.add_commit_arguments(parser)
-    try:
-        return parser.parse_args(args[2:]).plan_file
-    except argparse.ArgumentError:
-        return None
+    positional: list[str] = []
+    literal = False
+    for value in args[2:]:
+        if not literal and value == "--":
+            literal = True
+        elif literal or not value.startswith("-"):
+            positional.append(value)
+        elif value != "--skip-push":
+            return None
+    return positional[0] if len(positional) == 1 else None
 
 
 def arguments(key: str, argv: list[str]) -> list[str] | None:
@@ -73,22 +76,6 @@ def _missing(path: pathlib.Path) -> bool:
     return False
 
 
-def _guard_path(evidence: pathlib.Path) -> pathlib.Path:
-    return evidence.with_suffix(".started")
-
-
-def claim_start(path: str) -> None:
-    # 前の親が先に終了して子が残った場合も、同じ試行で保存に入れる子は一つだけ。  # pyfltr: allow-comment
-    try:
-        pathlib.Path(path).open("xb").close()
-    except OSError as error:
-        next_action.report_failure(
-            f"統合の保存開始を確定できない: {error}",
-            next_action="保存先と証拠を確認し、保存の存否が確定するまでは再保存しない",
-        )
-        raise SystemExit(1) from error
-
-
 def _rejected_before_save(attempt: dict[str, Any], result: dict[str, Any] | None, key: str) -> bool:
     # 古い保存CLIには未着手の結果コードがないため、実行証跡と保存前のパス診断を組にして照合する。  # pyfltr: allow-comment
     if not result or result.get("child_exit_code") != 1 or result.get("wrapper_exit_code") != 1:
@@ -119,7 +106,10 @@ def _rejected_before_save(attempt: dict[str, Any], result: dict[str, Any] | None
 def _save_error(key: str, status: str, diagnostic: str, evidence: pathlib.Path) -> str:
     next_action = {
         "local": "private-notesに同じ計画がローカル保存済みです。atk wi commitで同期してから、同じ統合を再開する",
-        "different": "保存した計画または付属記録が異なります。保存先と証拠の内容を比較し、書き直さず差の原因を確認する",
+        "different": (
+            "計画または付属記録に差があるため、書き換えずに保存先のファイルを、"
+            "残っていれば作業側のファイルも保存時の証拠と照合する"
+        ),
     }.get(status, "保存の存否を確定できません。または回収できません。保存先・選定原本・証拠を確認し、同じ統合を再開する")
     return f"統合の{key}: {diagnostic}。{next_action}。証拠: {evidence}"
 
@@ -177,10 +167,7 @@ def prior_save(record: dict[str, Any], prior: dict[str, Any], key: str, argv: li
         source = _source(args, prior.get("plan_saves", {}).get(previous))
     status, diagnostic = plans_save_evidence.status(evidence, source, local_only=True, check_cleanup=True)
     if status != "local":
-        raise ValueError(
-            _save_error(key, status, diagnostic, evidence) + " 差や証拠を確認するまでは保存先と作業側を書き換えない。"
-            "保存済み計画を使うと確かめた場合はcommands: []とsaved: <保存先の絶対パス>を指定する"
-        )
+        raise ValueError(_save_error(key, status, diagnostic, evidence))
     return evidence
 
 
@@ -220,14 +207,9 @@ def finish(
     return None
 
 
-class SaveLaunch(NamedTuple):
-    environment: dict[str, str]
-    guard: pathlib.Path | None
-
-
 def prepare(
     record: dict[str, Any], state: dict[str, Any], key: str, argv: list[str]
-) -> tuple[bool, SaveLaunch | None, str | None]:
+) -> tuple[bool, dict[str, str] | None, str | None]:
     args = arguments(key, argv)
     if args is None:
         attempt = state.get("plan_saves", {}).get(key)
@@ -290,10 +272,6 @@ def prepare(
                     "Git統合後なら--amend-finalizationで再開する"
                 ),
             )
-        if attempt and attempt.get("guarded_start") and not recorded and _missing(evidence):
-            if _missing(_guard_path(evidence)):
-                return False, _save_launch(evidence, guard=True), None
-            return False, None, _save_error(key, "unknown", "保存開始の記録はあるが保存証拠がない", evidence)
         status, destination = plans_save_evidence.status(evidence, source)
         if status == "synced":
             return True, None, finish(record, state, key, args, evidence, saved_state=status)
@@ -303,15 +281,8 @@ def prepare(
     if not pathlib.Path(input_file(args) or "").expanduser().is_absolute():
         attempt["source"] = str(source)
     if previous is not None:
-        attempt.update(previous_rejection=previous, guarded_start=True)
+        attempt["previous_rejection"] = previous
         state["results"].pop(key)
     started[key] = attempt
     lane_records.save(pathlib.Path(record["record_path"]), record)
-    return False, _save_launch(evidence, guard=previous is not None), None
-
-
-def _save_launch(evidence: pathlib.Path, *, guard: bool) -> SaveLaunch:
-    return SaveLaunch(
-        {plans_save_evidence.ENV: str(evidence), plans_save_evidence.DEFER_CLEANUP_ENV: "1"},
-        _guard_path(evidence) if guard else None,
-    )
+    return False, {plans_save_evidence.ENV: str(evidence), plans_save_evidence.DEFER_CLEANUP_ENV: "1"}, None

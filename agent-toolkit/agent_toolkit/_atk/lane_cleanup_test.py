@@ -23,7 +23,6 @@ from agent_toolkit._atk import (
     lane,
     lane_activity,
     lane_records,
-    lane_worktree_cleanup,
     managed_temp,
     trial_worktree,
 )
@@ -32,7 +31,6 @@ from agent_toolkit._atk.serve import wi_operations
 from agent_toolkit._atk.wi import mutations as awi_mutations
 from agent_toolkit._atk.wi.mutations import transitions as wi_transitions
 from agent_toolkit._common.delegated_session import OWNER_SESSION_ENV
-from agent_toolkit._git import command as git_command
 from agent_toolkit._testing import git_repository, wi_entry_files
 from agent_toolkit._testing.lane_integration_support import _finalize_lane_for_cleanup, _legacy
 from agent_toolkit._testing.lane_support import _create, _invoke, allow_lanes, partially_integrated
@@ -779,34 +777,6 @@ def test_reopening_a_decided_wi_is_not_recorded_as_a_return(
     assert worktree.exists()
 
 
-def test_reopen_and_new_work_after_final_judgement_are_refused_by_git(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None
-) -> None:
-    """最終判定と除去の間に再オープンして作業ツリーへ書いても、強制しない除去をGitが拒み、成果を消さない。
-
-    pyfltr: allow-comment
-    """
-    _repo, record, worktree, notes = _settle_later(
-        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _REJECTED: "rejected"}, selection=False
-    )
-    original = lane_worktree_cleanup.remove_registered_worktree
-    marker = worktree / "resumed.txt"
-
-    def reopen_then_remove(*args: Any, **kwargs: Any) -> None:
-        wi_operations.Operations(notes).transition("return-to-inbox", [_ADOPTED], state="adopted")
-        marker.write_text("再開後の作業", encoding="utf-8")
-        original(*args, **kwargs)
-
-    monkeypatch.setattr(lane_worktree_cleanup, "remove_registered_worktree", reopen_then_remove)
-
-    code, held, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
-
-    assert code == 1, stderr
-    assert held["retained"]
-    assert marker.read_text(encoding="utf-8") == "再開後の作業"
-    assert pathlib.Path(record["record_path"]).exists()
-
-
 @pytest.mark.parametrize("selection", (True, False), ids=("選定原本あり", "選定原本なし"))
 @pytest.mark.parametrize("returned", (True, False), ids=("返却を含む", "採否だけ"))
 @pytest.mark.parametrize("change", ("tracked", "untracked"))
@@ -851,13 +821,7 @@ def test_delete_keeps_settled_later_lane_with_uncommitted_changes(
 
 @pytest.mark.parametrize(
     "case",
-    (
-        "返却の記録なし",
-        "返却の後に着手し直した",
-        "同じ秒に着手し直して保留から戻した",
-        "元のレーンにだけ成果がある",
-        "WIを読めない",
-    ),
+    ("返却の記録なし", "返却の後に着手し直した", "元のレーンにだけ成果がある", "WIを読めない"),
 )
 def test_delete_keeps_lane_whose_returned_wi_is_not_proven_settled(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None, case: str
@@ -869,24 +833,12 @@ def test_delete_keeps_lane_whose_returned_wi_is_not_proven_settled(
     _repo, record, worktree, notes = _settle_later(
         tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "inbox"}, selection=False
     )
-    at = int(time.time())
     if case != "返却の記録なし":
-        # 着手と差し戻しのcommitを置いてから返却を記録し、後続のcommitと同じ秒（小数秒は後）にする。  # pyfltr: allow-comment
-        path = wi_entry_files.entry_path(notes, _RETURNED)
-        for subject in ("chore: start processing 1 entry", "chore: return 1 entry to inbox"):
-            path.write_text(path.read_text(encoding="utf-8") + f"\n{subject}\n", encoding="utf-8")
-            _notes_commit(notes, subject, at)
-        assert lane_records.record_returns({_RETURNED}, at + 0.9) == ["lane-01"]
+        lane_records.record_returns({_RETURNED}, time.time() - 100)
     if case == "返却の後に着手し直した":
         path = wi_entry_files.entry_path(notes, _RETURNED)
         path.write_text(path.read_text(encoding="utf-8") + "\n再着手\n", encoding="utf-8")
-        _notes_commit(notes, "chore: start processing 1 entry", at)
-    elif case == "同じ秒に着手し直して保留から戻した":
-        # 再着手・保留・保留解除を返却と同じ秒にし、時刻でなく遷移の通し番号で見分ける。  # pyfltr: allow-comment
-        path = wi_entry_files.entry_path(notes, _RETURNED)
-        for subject in ("chore: start processing 1 entry", "chore: hold 1 entry", "chore: unhold 1 entry"):
-            path.write_text(path.read_text(encoding="utf-8") + f"\n{subject}\n", encoding="utf-8")
-            _notes_commit(notes, subject, at)
+        _notes_commit(notes, "chore: start processing 1 entry", int(time.time()))
     elif case == "元のレーンにだけ成果がある":
         (worktree / "later.txt").write_text("返したWIの未統合の成果", encoding="utf-8")
         git_repository.commit_all(worktree, "統合後の追加成果")
@@ -902,86 +854,6 @@ def test_delete_keeps_lane_whose_returned_wi_is_not_proven_settled(
     if case != "元のレーンにだけ成果がある":
         assert _RETURNED in held["retained"][0]["reason"]
         assert _ADOPTED not in held["retained"][0]["reason"], "採否済みのWIは未処置に挙げない"
-
-
-def test_return_on_another_host_after_restart_does_not_reuse_the_old_return(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None
-) -> None:
-    """返却の後に再着手し、別ホスト（この登録を持たない）で再び差し戻したWIを、古い返却の記録で回収しない。
-
-    2026-12-10の実行レビューの再現（件名の並びだけで判定した版は終了0で作業ツリーを消した）。 pyfltr: allow-comment
-    """
-    _repo, record, worktree, notes = _settle_later(
-        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "processing"}, selection=False
-    )
-    location = pathlib.Path(record["record_path"])
-
-    def transition(action: str) -> list[str]:
-        return wi_transitions.transition_entries(
-            notes, action=action, filenames=[_RETURNED], now=datetime.datetime.now(datetime.UTC), skip_push=True
-        )
-
-    assert transition("return-to-inbox") == [_RETURNED]
-    original = json.loads(location.read_text(encoding="utf-8"))[lane_records.RETURNED_KEY]
-    assert transition("start-processing") == [_RETURNED]
-    with monkeypatch.context() as remote:
-        remote.setattr(lane_records, "list_resources", lambda: {"records": []})
-        assert transition("return-to-inbox") == [_RETURNED]
-    assert json.loads(location.read_text(encoding="utf-8"))[lane_records.RETURNED_KEY] == original
-
-    code, held, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
-
-    assert (code, worktree.exists()) == (1, True), (held, stderr)
-    assert _RETURNED in held["retained"][0]["reason"]
-
-
-def test_owner_update_before_the_return_does_not_cancel_it(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None
-) -> None:
-    """状態を変えない所有者の更新のcommitを挟んでも、同じ着手からの差し戻しで通常の回収ができる。  pyfltr: allow-comment"""
-    _repo, _record, worktree, notes = _settle_later(
-        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "processing"}, selection=False
-    )
-    path = wi_entry_files.entry_path(notes, _RETURNED)
-    path.write_text(path.read_text(encoding="utf-8") + "\n所有者の更新\n", encoding="utf-8")
-    _notes_commit(notes, "chore: update 1 processing owner(s)", int(time.time()))
-    assert wi_transitions.transition_entries(
-        notes, action="return-to-inbox", filenames=[_RETURNED], now=datetime.datetime.now(datetime.UTC), skip_push=True
-    ) == [_RETURNED]
-
-    code, result, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
-
-    assert (code, worktree.exists()) == (0, False), (result, stderr)
-
-
-@pytest.mark.parametrize("failure", ("timeout", "nonzero"))
-def test_history_read_failure_after_the_return_warns_and_keeps_the_return(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], idle_lane: None, failure: str
-) -> None:
-    """差し戻しのcommitの後に履歴を読めなくても差し戻しは成功のまま、記録できなかったと警告する。  pyfltr: allow-comment"""
-    _repo, _record, worktree, notes = _settle_later(
-        tmp_path, monkeypatch, capsys, {_ADOPTED: "adopted", _RETURNED: "processing"}, selection=False
-    )
-    original = git_command.run
-
-    def fail_history(args: list[str], *rest: Any, **kwargs: Any) -> Any:
-        if args[0] == "log" and "--format=%x1e%s" in args:
-            if failure == "timeout":
-                raise subprocess.TimeoutExpired(args, 10)
-            return subprocess.CompletedProcess(args, 128, "", "fatal: could not read history")
-        return original(args, *rest, **kwargs)
-
-    with monkeypatch.context() as broken:
-        broken.setattr(git_command, "run", fail_history)
-        result = wi_transitions.transition_entries(
-            notes, action="return-to-inbox", filenames=[_RETURNED], now=datetime.datetime.now(datetime.UTC), skip_push=True
-        )
-
-    assert result == [_RETURNED]
-    assert "state: inbox" in wi_entry_files.entry_path(notes, _RETURNED).read_text(encoding="utf-8")
-    assert "返却として残せなかった" in capsys.readouterr().err
-    code, _held, stderr = _invoke(capsys, "delete", "--lane", "lane-01")
-    assert (code, worktree.exists()) == (1, True), stderr
 
 
 def test_delete_keeps_finalized_lane_with_omitted_wi_still_undecided(

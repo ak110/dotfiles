@@ -360,9 +360,7 @@ def test_plan_path_checked_before_git_and_valid_input_finalizes(tmp_path, monkey
     prefix = [sys.executable, "-m", "agent_toolkit.atk"]
     initial = str(invalid if form == "absolute" else invalid.relative_to(root))
     save = [*prefix, "plans", "commit"]
-    if form == "filename":
-        save.extend(["--skip-pu", initial])
-    elif form == "dated":
+    if form == "dated":
         save.extend(["--skip-push", "--", initial])
     else:
         save.extend(["--skip-push", initial])
