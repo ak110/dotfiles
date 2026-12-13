@@ -435,6 +435,10 @@ ASSEMBLY: dict[str, str] = {
     "COMPLETION_GUIDANCE_SAVED": "保存・更新したWI: {names}",
     # 実装の結果と巡回  # pyfltr: allow-comment
     "WI_QUEUE_CHANGES_BODY": "WIキューに変化があった: ",
+    "IMPROVEMENT_MISSING_BODY": "改善点の次の行に`AWI化ステータス:`がない: {lines}",
+    "IMPROVEMENT_MISSING_FIX": "採らない案は報告に載せず、各項目の行頭に`気付いた改善点:`を置き、同じ行の`AWI化ステータス:`に"
+    "`済 <WI名>`・`予定 <区分>`・`修正`・`不要 <区分>`のどれかを付けてください。"
+    "根拠: agent-toolkit:report-to-user/SKILL.md「完了報告前の次の一手と改善点の回収」「進捗報告」。",
     "IMPROVEMENT_CATEGORY_VALUE": "不要",
     "IMPROVEMENT_CATEGORY_VALUE_2": "<理由>",
     "IMPROVEMENT_CATEGORY_VALUE_3": "<再開条件>",

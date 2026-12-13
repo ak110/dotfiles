@@ -82,6 +82,7 @@ async def test_send_to_user_carries_tool_use_id_from_request_meta(
     ("message", "consulted"),
     [
         ("気付いた改善点: 対象。AWI化ステータス: 不要 原因不明", True),
+        ("改善案:\n- 未処置", True),
         ("作業中に自分の手順漏れを見つけて直した。", False),
         ("確認が完了した。", False),
     ],
@@ -135,7 +136,10 @@ async def test_send_to_user_consults_report_guidance_for_improvement_lines(
     # 呼出しを識別できない要求では、案内を送信結果へ残す（識別できる場合はPostToolUseの添付で届ける）。 pyfltr: allow-comment
     if consulted:
         guidance = response.structured_content["guidance"]
-        assert "改善点報告の区分名が、報告行の書式と一致しない。" in guidance
+        if "未処置" in message:
+            assert "未処置" in guidance and "AWI化ステータス:" in guidance
+        else:
+            assert "改善点報告の区分名が、報告行の書式と一致しない。" in guidance
         assert "報告の案内を取得できなかった" not in guidance
     else:
         assert "guidance" not in response.structured_content

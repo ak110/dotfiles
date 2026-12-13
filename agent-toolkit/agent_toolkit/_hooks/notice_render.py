@@ -221,6 +221,13 @@ def wi_queue_changes(*, changes: Sequence[Sequence[str] | str], guidance: str) -
     return NoticeText(templates.ASSEMBLY["WI_QUEUE_CHANGES_BODY"] + "。".join(parts) + "。" + guidance)
 
 
+def improvement_missing_status(*, lines: Sequence[str]) -> NoticeText:
+    shown = _excerpt(" / ".join(lines).replace("<", "&lt;"), 1200)
+    return NoticeText(
+        templates.ASSEMBLY["IMPROVEMENT_MISSING_BODY"].format(lines=shown), templates.ASSEMBLY["IMPROVEMENT_MISSING_FIX"]
+    )
+
+
 def improvement_category(*, status: str, categories: Sequence[str]) -> NoticeText:
     value = (
         templates.ASSEMBLY["IMPROVEMENT_CATEGORY_VALUE_2"]
