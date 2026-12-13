@@ -530,6 +530,7 @@ def _correction_wis(
     sent: set[str],
     trailers: dict[str, set[str]],
     base: str,
+    foreign: set[str],
 ) -> list[str]:
     fixes = []
     for wi, row in rows.items():
@@ -540,7 +541,7 @@ def _correction_wis(
         fixes.append(wi)
     if fixes:
         attributed = {oid for wi in (*group, *fixes) for oid in trailers.get(wi, set())}
-        if unknown := sent - attributed:
+        if unknown := sent - attributed - foreign:
             state = record["integration"]
             span = f"{base}..{state['integrated_head']}"
             merges = lane_records.git(work, "rev-list", "--merges", span)
@@ -650,21 +651,25 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
     trailers = _wi_commits(work, args.base, args.candidate)
     finalized = {path: _finalized(work, path, record, args.branch, args.candidate) for path, record in records.items()}
     intervals = {}
+    contributions = {}
     for path, (_, commits) in finalized.items():
+        state = records[path]["integration"]
         if commits:
-            state = records[path]["integration"]
             intervals[state["verified_base"], state["integrated_head"]] = commits
+        contributions[path] = commits & outgoing
+        if state["input"]["no_merge"]:
+            # pyfltr: allow-comment 参加レーンの承認先端は修正の帰属だけを示す。集約全体の証明には加えない。
+            span = f"{args.base}..{state['input']['reviewed_head']}"
+            contributions[path] = set(lane_records.git(work, "rev-list", span).splitlines())
     for path, record in records.items():
         processed, commits = finalized[path]
         state = record["integration"]
         rows = {row["name"]: row for row in state["input"]["manifest"]["wis"]}
         group = list(processed)
         sent = commits & outgoing
-        contribution = sent
-        if state["input"]["no_merge"]:
-            # pyfltr: allow-comment 参加レーンの承認先端は修正の帰属だけを示す。集約全体の証明には加えない。
-            span = f"{args.base}..{state['input']['reviewed_head']}"
-            contribution = set(lane_records.git(work, "rev-list", span).splitlines())
+        contribution = contributions[path]
+        # pyfltr: allow-comment 自分の寄与を包む代表の範囲は除き、集約した他レーンの寄与を修正の出所の候補から外す。
+        foreign = set().union(*(other for key, other in contributions.items() if key != path and not contribution <= other))
         proof = proofs.get(record["lane"])
         if proof is not None:
             if not sent or processed or state["integrated_head"] != proof.head:
@@ -699,10 +704,10 @@ def check(args: argparse.Namespace) -> dict[str, Any]:
                 path, state["integrated_head"], rows, set(record["wis"]), evidence, sent, trailers, notes, revision, repository
             )
             group.extend(wi for wi in deferred if wi not in processed)
-            fixes = _correction_wis(work, record, rows, group, contribution, trailers, args.base)
+            fixes = _correction_wis(work, record, rows, group, contribution, trailers, args.base, foreign)
             corrections.update(fixes)
             group.extend(fixes)
-        if not group:
+        if not group and (not contribution or any(oids & contribution for oids in trailers.values())):
             raise ValueError(f"当回の公開対象を所有登録・延期報告・修正履歴から確定できない: {path}")
         publication.extend(group)
         covered.update(commits)

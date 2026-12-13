@@ -371,6 +371,71 @@ def test_publication_checks_finalized_aggregate(flow: _Flow, monkeypatch: pytest
     assert json.loads(out)["candidate"] == candidate and json.loads(out)["wis"] == [first, second]
 
 
+@pytest.mark.parametrize("extra", ["", "unknown", "tagged"])
+@pytest.mark.cpu_limit(4.0, reason="代表の修正とWIのない参加レーンを含む3レーンの集約を実Gitで統合し、帰属を対照する。")
+def test_publication_attributes_aggregate_with_correction_and_idle_lane(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, extra: str
+) -> None:
+    allow_lanes(monkeypatch, 3)
+    prior, first, idle, second = (_add_awi(flow, title) for title in ("修正元", "代表", "未着手", "参加"))
+    repo = str(flow.repo)
+    git_repository.run_git(
+        flow.repo, "update-ref", "refs/remotes/origin/main", git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    )
+    primary = _publication_lane(flow, prior, first)
+    flow.ok("wi", "start-processing", prior, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    previous = _implement(flow, primary, prior)
+    old = _manifest(
+        flow,
+        [{"name": prior, "commands": [_adopt(flow, prior, previous)]}, {"name": first, "commands": []}],
+        processed_wis=[prior],
+    )
+    assert _integrate(flow, primary, previous, old)[0] == 0
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", previous)
+    quiet, member = _publication_lane(flow, idle), _publication_lane(flow, second)
+    for wi in (first, second):
+        flow.ok("wi", "start-processing", wi, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    work = pathlib.Path(primary["worktree"])
+    git_repository.run_git(work, "commit", "--allow-empty", "-m", f"fix: CIの修正\n\nWI: {prior}")
+    if extra == "unknown":
+        git_repository.run_git(work, "commit", "--allow-empty", "-m", "fix: 出所不明")
+    first_head = _implement(flow, primary, first)
+    for message in ("fix: 受付の修正", f"docs: 受付の追記\n\nWI: {second}" if extra == "tagged" else "docs: 受付の追記"):
+        git_repository.run_git(pathlib.Path(quiet["worktree"]), "commit", "--allow-empty", "-m", message)
+    quiet_head = git_repository.git_output(pathlib.Path(quiet["worktree"]), "rev-parse", "HEAD")
+    second_head = _implement(flow, member, second)
+    for head in (quiet_head, second_head):
+        git_repository.run_git(work, "merge", "--no-ff", "-m", "レーンを集約", head)
+    candidate = git_repository.git_output(work, "rev-parse", "HEAD")
+    manifest = _manifest(
+        flow,
+        [{"name": first, "commands": [_adopt(flow, first, first_head)]}, {"name": prior, "commands": []}],
+        processed_wis=[first],
+    )
+    code, result, error = _integrate(flow, primary, candidate, manifest)
+    assert code == 0 and result["phase"] == "finalized", error
+    for record, head, rows, processed in (
+        (quiet, quiet_head, [{"name": idle, "commands": []}], []),
+        (member, second_head, [{"name": second, "commands": [_adopt(flow, second, second_head)]}], [second]),
+    ):
+        code, result, error = _integrate(flow, record, head, _manifest(flow, rows, processed_wis=processed), "--no-merge")
+        assert code == 0 and result["phase"] == "finalized", error
+    names = ("--wi", first, "--wi", second, "--wi", prior)
+    everyone = [arg for record in (quiet, member, primary) for arg in ("--record", record["record_path"])]
+    code, out, error = _check_publication(flow, previous, candidate, *everyone, *names)
+    if extra:
+        assert code == 1 and not out and ("出所" if extra == "unknown" else "確定できない") in error, (out, error)
+        return
+    assert code == 0, error
+    assert sorted(json.loads(out)["wis"]) == sorted([first, second, prior])
+    # WIのない参加レーンを渡さなければ、その寄与は代表の修正の出所として説明できない。  pyfltr: allow-comment
+    without = [arg for record in (primary, member) for arg in ("--record", record["record_path"])]
+    code, out, error = _check_publication(flow, previous, candidate, *without, *names)
+    assert code == 1 and not out and "出所" in error and quiet_head in error and second_head not in error, (out, error)
+
+
 def _check_correction_source(
     flow: _Flow, base: str, candidate: str, args: tuple[str, ...], prior: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
