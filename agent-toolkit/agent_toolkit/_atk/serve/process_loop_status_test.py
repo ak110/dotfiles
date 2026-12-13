@@ -409,3 +409,38 @@ def test_failures_lists_only_operations_past_the_notice_limit_with_shown_reason(
         {"label": "送信", "since": 20.0, "shown": "", "hint": "打てる手", "orchestrator": False},
     ], "上限前・止んだ失敗・操作名の無い旧版の記録は出さず、照合用の識別子は理由に出さない"
     assert status._failures(None, now) == []  # pylint: disable=protected-access
+
+
+@pytest.mark.parametrize(
+    ("turn", "expected", "line"),
+    [
+        ("running", "動作中", "turnを実行中"),
+        ("pending", "動作中", "turnを実行中"),
+        ("starting", "動作中", "turnを実行中"),
+        ("completed", "待機中", "turnの区切り"),
+        (None, "待機中", "登録に無い"),
+        ("failed", "停止", "会話の状態: failed"),
+        ("interrupted", "停止", "会話の状態: interrupted"),
+        ("stopped", "停止", "会話の状態: stopped"),
+        ("other", "停止", "会話の状態: other"),
+        ("照会できない", None, "状態を照会できない"),
+    ],
+)
+def test_orchestrator_display_matches_cli(monkeypatch, turn, expected, line):
+    from types import SimpleNamespace
+
+    state = {"supervisor_id": "owner", "orchestrator": "current"}
+    snapshot = SimpleNamespace(failures=turn == "照会できない", sessions={} if turn is None else {"current": {"status": turn}})
+    monkeypatch.setattr(status.status_reader, "load_root", lambda _: snapshot)
+    assert line in loop_cli.orchestrator_line(state, turn)
+    assert status.orchestrator_display(state, True) == expected
+    assert status.orchestrator_display(state, False) == "停止"
+    assert status.orchestrator_display(None, True) is None
+    assert status.orchestrator_display(state | {"pending_handoff": {}}, True) == "起動待ち"
+    for key in ("launch_wait_until", "failure_pause_until", "usage_limit_until"):
+        waiting = state | {key: 1796562000}
+        label = status.orchestrator_display(waiting, True)
+        assert label is not None
+        assert label.startswith("起動待ち") and label.removeprefix("起動待ち ").strip() in loop_cli.orchestrator_line(
+            waiting, turn
+        )

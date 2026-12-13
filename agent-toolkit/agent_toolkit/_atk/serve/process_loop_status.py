@@ -20,12 +20,12 @@ lazy import quart
 
 from agent_toolkit._atk import candidate_exclusions, claude_connection, codex_connection, config, status_resources
 from agent_toolkit._atk.loop import judgment as loop_judgment
-from agent_toolkit._atk.loop import runner, state_file, supervisor, supervisor_streaks
+from agent_toolkit._atk.loop import orchestrator_status, runner, state_file, supervisor, supervisor_streaks
 from agent_toolkit._atk.serve import process_loop_remote, wi_operations
 from agent_toolkit._atk.wi import filters as wi_filters
 from agent_toolkit._atk.wi import observation_record
 from agent_toolkit._atk.wi.constants import OBSERVATION_ONLY_RESUME_LINE
-from agent_toolkit._common import claude_quota_guard, codex_reserve, status_reader, unavailable_candidates
+from agent_toolkit._common import claude_quota_guard, codex_reserve, display_time, status_reader, unavailable_candidates
 from agent_toolkit._common.wi_layout import DATED_NAME
 from agent_toolkit._git import command as git
 lazy from agent_toolkit._atk.serve import loop_observations
@@ -263,23 +263,28 @@ def _failures(state: dict[str, Any] | None, now: float) -> list[dict[str, Any]]:
     return sorted(failures, key=lambda failure: float(failure["since"] or 0))
 
 
-def _orchestrator_stopped(state: dict[str, Any] | None, running: bool | None) -> bool | None:
-    if state is None:
+def orchestrator_display(state: dict[str, Any] | None, running: bool | None) -> str | None:
+    if state is None or running is None:
         return None
+    if not running:
+        return "停止"
+    waits = orchestrator_status.launch_waits(state)
     owner, session = state.get("supervisor_id"), state.get("orchestrator")
-    if running is False or session is None:
-        return True
-    if not isinstance(owner, str) or not isinstance(session, str):
-        return None
-    snapshot = status_reader.load_root(owner)
-    if snapshot.failures or session not in snapshot.sessions:
-        return None
-    status = snapshot.sessions[session].get("status")
-    if status in {"failed", "interrupted", "stopped"}:
-        return True
-    if status in {"starting", "running", "pending", "completed"}:
-        return False
-    return None
+    status = None
+    if not waits and session is not None:
+        if not isinstance(owner, str) or not isinstance(session, str):
+            return None
+        snapshot = status_reader.load_root(owner)
+        if snapshot.failures:
+            return None
+        if session in snapshot.sessions:
+            status = snapshot.sessions[session].get("status") or ""
+    label = orchestrator_status.classify(waits, status)
+    if waits:
+        for key in ("failure_pause_until", "launch_wait_until", "usage_limit_until"):
+            if isinstance(until := state.get(key), (int, float)):
+                return f"{label} {display_time.format_display_time(until)}"
+    return label
 
 
 def _count(times: Sequence[float] | None, now: float, window: int) -> int | None:
@@ -374,6 +379,7 @@ def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: 
     new_hour = _count(added, now, 3600)
     rotation_count = _count(rotations, now, INTERVAL)
     backlog = None if ready is None or new_hour is None or previous is None else ready - new_hour >= previous
+    display = orchestrator_display(state, running)
     reason = (judgment or {}).get("lane_reason")
     if isinstance(reason, dict):
         reason = {**reason, "current": None if lane_ids is None else sorted(lane_ids) == reason.get("lanes")}
@@ -402,13 +408,14 @@ def collect(operations: wi_operations.Operations, directory: pathlib.Path, now: 
         "judgment_known": judgment is not None,
         "reason": reason,
         "failures": _failures(state, now),
+        "orchestrator_status": display,
         "actions": {
             **{
                 f"{engine}のサブスクリプション委譲の停止": None if value is None else bool(value)
                 for engine, value in usage.items()
             },
             "スーパーバイザーの停止": None if running is None else not running,
-            "オーケストレーターの停止": _orchestrator_stopped(state, running),
+            "オーケストレーターの停止": None if display is None else display == "停止",
             "検証枠の飽和": None if pressure is None else pressure[1] >= 3 * pressure[0] or pressure[2] >= 900,
             "CPUの飽和": None if load is None else load[0] >= 2 * load[1],
             "交代の多発": None if rotation_count is None else rotation_count >= 2,
@@ -457,7 +464,8 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
                 "at": row["at"],
                 "lanes": row.get("lanes"),
                 "windows": [{"adopted_regular": recent.get("adopted_regular")}],
-                "actions": {key: actions.get(key) for key in ("スーパーバイザーの停止", "オーケストレーターの停止")},
+                "orchestrator_status": row.get("orchestrator_status"),
+                "actions": {"スーパーバイザーの停止": actions.get("スーパーバイザーの停止")},
             }
         counts = await asyncio.to_thread(local.get, now)
         state = await asyncio.to_thread(state_file.read, runner.root())
@@ -468,10 +476,8 @@ def register(app: quart.Quart, operations: wi_operations.Operations, context: Se
             "at": int(now) // INTERVAL * INTERVAL,
             "lanes": len(lanes) if lanes is not None else None,
             "windows": [{"adopted_regular": counts["windows"][0]["adopted_regular"]}],
-            "actions": {
-                "スーパーバイザーの停止": not running,
-                "オーケストレーターの停止": await asyncio.to_thread(_orchestrator_stopped, state, running),
-            },
+            "orchestrator_status": await asyncio.to_thread(orchestrator_display, state, running),
+            "actions": {"スーパーバイザーの停止": not running},
         }
 
     store.register("loop-status", sample, 10)
