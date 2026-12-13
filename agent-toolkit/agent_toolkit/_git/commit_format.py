@@ -38,31 +38,32 @@ _WI_TRAILER_PATTERN = re.compile(r"(?m)^WI: \d{8}-\d{6}-\d{3}\.md[ \t]*$")
 _WI_LINE_PATTERN = re.compile(r"(?m)^WI: *(\S.*?)[ \t]*$")
 
 
-def _wi_lines_outside_trailers(message: str, cwd: pathlib.Path | None, env: dict[str, str] | None) -> bool:
-    """Gitの`interpret-trailers`が読まない`WI:`行があるかを返す。pyfltr: allow-comment"""
+def _wi_lines_outside_trailers(message: str, cwd: pathlib.Path | None, env: dict[str, str] | None, *, strict: bool) -> bool:
+    """Gitの`interpret-trailers`が読まない`WI:`行があるかを返し、Gitを起動できない時は違反としない。  pyfltr: allow-comment"""
     lines = {match.group(1) for match in _WI_LINE_PATTERN.finditer(message)}
     if not lines:
         return False
-    parsed = git_command.run(
-        ["interpret-trailers", "--parse"],
-        cwd,
-        env=env,
-        input=message,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=10,
-    ).stdout
+    try:
+        parsed = git_command.run(
+            ["interpret-trailers", "--parse"],
+            cwd,
+            env=env,
+            input=message,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+        ).stdout
+    except OSError, subprocess.SubprocessError:
+        if strict:
+            raise
+        return False
     trailers = {match.group(1) for match in _WI_LINE_PATTERN.finditer(parsed)}
     return not lines <= trailers
 
 
 def message_violations(
-    messages: Iterable[str],
-    *,
-    cwd: pathlib.Path | None = None,
-    env: dict[str, str] | None = None,
-    report_error: Callable[[Exception], None] | None = None,
+    messages: Iterable[str], *, cwd: pathlib.Path | None = None, env: dict[str, str] | None = None, strict: bool = False
 ) -> list[Diagnostic]:
     violations: list[Diagnostic] = []
     for message in messages:
@@ -77,50 +78,34 @@ def message_violations(
         lines = message.splitlines()
         if len(lines) > 1 and lines[1].strip():
             violations.append(GIT_COMMIT_SEPARATOR_MISSING)
-        try:
-            if _wi_lines_outside_trailers(message, cwd, env):
-                violations.append(GIT_COMMIT_WI_NOT_TRAILER)
-        except (OSError, subprocess.SubprocessError) as error:
-            if report_error is not None:
-                report_error(error)
+        if _wi_lines_outside_trailers(message, cwd, env, strict=strict):
+            violations.append(GIT_COMMIT_WI_NOT_TRAILER)
     return violations
 
 
-class PublicationScan(NamedTuple):
-    violations: list[tuple[str, str, list[str]]]
-    errors: list[str]
-
-
-def scan_publication(
+def publication_violations(
     updates: Iterable[tuple[str, str]],
     git: Callable[..., str],
     *,
     cwd: pathlib.Path | None = None,
     env: dict[str, str] | None = None,
-) -> PublicationScan:
+) -> list[tuple[str, str, list[str]]]:
     if not git("for-each-ref", "--format=%(refname)", "refs/remotes").strip():
-        return PublicationScan([], [])
+        return []
     commits: dict[str, None] = {}
     for local_oid, remote_oid in updates:
         excluded = [] if _ZERO_OID.fullmatch(remote_oid) else [remote_oid]
         listed = git("rev-list", "--reverse", local_oid, "--not", *excluded, "--remotes")
         commits.update(dict.fromkeys(listed.split()))
     found = []
-    errors: list[str] = []
     for oid in commits:
-        try:
-            message = git("log", "-1", "--format=%B", oid).rstrip("\n")
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            errors.append(f"{oid[:12]}: {error}")
-            continue
+        message = git("log", "-1", "--format=%B", oid).rstrip("\n")
         if not _AGENT_TRAILER.search(message):
             continue
-        commit_errors: list[Exception] = []
-        violations = message_violations((message,), cwd=cwd, env=env, report_error=commit_errors.append)
-        errors.extend(f"{oid[:12]}: {error}" for error in commit_errors)
+        violations = message_violations((message,), cwd=cwd, env=env, strict=True)
         if violations:
             found.append((oid, message.partition("\n")[0], [violation.body for violation in violations]))
-    return PublicationScan(found, errors)
+    return found
 
 
 def verify_publication_candidate(worktree: pathlib.Path, candidate: str, destination_branch: str) -> dict[str, str]:
@@ -140,15 +125,13 @@ def verify_publication_candidate(worktree: pathlib.Path, candidate: str, destina
         if not tracking.startswith("refs/remotes/"):
             return {"status": "unverified", "reason": "公開先のリモート追跡refを確定できない"}
         base = git("rev-parse", "--verify", f"{tracking}^{{commit}}").strip()
-        scan = scan_publication([(candidate, base)], git, cwd=worktree, env=env)
+        found = publication_violations([(candidate, base)], git, cwd=worktree, env=env)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         raise ValueError(f"公開候補のcommit書式を検査できない: {error}。公開先の取得済みの基点を確かめる") from error
-    if scan.violations or scan.errors:
-        lines = diagnostic_lines(scan.violations)
-        if scan.errors:
-            lines.append("検査できないcommitがある: " + "。".join(scan.errors))
-        reason = "書式に誤りがある" if scan.violations else "書式を検査できない"
-        raise ValueError(f"公開候補の未公開commitの{reason}（基点: {tracking} {base}）:\n" + "\n".join(lines))
+    if found:
+        raise ValueError(
+            f"公開候補の未公開commitの書式に誤りがある（基点: {tracking} {base}）:\n" + "\n".join(diagnostic_lines(found))
+        )
     return {"status": "passed", "tracking_ref": tracking, "base": base, "candidate": candidate}
 
 
