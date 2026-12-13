@@ -78,3 +78,29 @@ def test_startup_overrides_disable_playwright_without_dropping_parent_plugins() 
         claude_connection.merge_settings(None, {}, None, isolate_auth=False, startup_overrides=startup_features.CLAUDE_SETTINGS)
     )
     assert without_parent["enabledPlugins"] == {startup_features.PLAYWRIGHT_PLUGIN: False}
+
+
+def test_merge_settings_closes_fd_and_unlinks_temp_on_fdopen_error(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state_root = tmp_path / "state"
+    monkeypatch.setattr(claude_connection.state_paths, "state_dir", lambda: state_root)
+    closed: list[int] = []
+    real_close = claude_connection.os.close
+
+    def _track_close(fd: int) -> None:
+        closed.append(fd)
+        real_close(fd)
+
+    def _fail_fdopen(_fd: int, *_args: object, **_kwargs: object) -> object:
+        raise OSError("fdopen failed")
+
+    monkeypatch.setattr(claude_connection.os, "close", _track_close)
+    monkeypatch.setattr(claude_connection.os, "fdopen", _fail_fdopen)
+
+    with pytest.raises(OSError, match="fdopen failed"):
+        claude_connection.merge_settings(None, {"FOO": "bar"}, "r1", force_file=True, cwd=tmp_path)
+
+    assert len(closed) == 1
+    settings_dir = state_root / "agents-server" / "r1" / "claude-settings"
+    assert list(settings_dir.iterdir()) == []
