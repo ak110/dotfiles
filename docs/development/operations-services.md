@@ -132,10 +132,7 @@ CLIが配布物別の隔離領域を選ぶ場合は、その領域と稼働プ�
 共有の `agents_server` の照合では「公開commitが未取得」と表示されることがある。
 `atk serve` が「公開OIDを含むか確認できません」と表示しても、完全OIDが出力されるとは限らない。
 公開時の検収なら `--published` に渡した完全OIDを使う。
-日常照会では、先に `atk serve versions` が選ぶcheckoutを確かめる。
-`~/dotfiles` に `libexec/update_dotfiles.py` があればそこを使い、なければ実行している `atk` のコードを置くdotfilesのcheckoutを使う。
-どちらも特定できない場合や、現在の作業場所が別のcheckoutの場合は、現在の作業場所で代用しない。
-選んだcheckoutで `git symbolic-ref HEAD` が返すrefを次のコマンドに渡し、上流のremoteと完全refを確かめる。
+日常照会では `~/dotfiles` で `git symbolic-ref HEAD` が返すrefを次のコマンドに渡し、上流のremoteと完全refを確かめる。
 
 ```sh
 git for-each-ref --format='%(upstream:remotename) %(upstream:remoteref)' <現在の完全ref>

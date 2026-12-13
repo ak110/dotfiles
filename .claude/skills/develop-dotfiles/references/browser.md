@@ -76,5 +76,4 @@ CIでは個々の試験を90秒（`PYTEST_TIMEOUT=90`）、依存の導入から
 試験の失敗箇所と例外は、全件の終了を待たずに `PYTEST_REPORT_FAILURES_IMMEDIATELY=1` でログへ出す。
 試験単位の時間切れや分割に関わる失敗は、`ci-browser-e2e/action.yml`の「ブラウザーE2E」と同じ条件で再現する。
 `--env PYTEST_TIMEOUT=90 --env PYTEST_REPORT_FAILURES_IMMEDIATELY=1`を加え、対象を`agent-toolkit/agent_toolkit/_atk/serve`全体にして、失敗したjobの`--test-shard=<番号>/2`を付ける。
-個々の試験は90秒未満でもjob全体が上限を超えて取り消された場合は、この再現では同じ条件にならない。
 CIのjobのログで、準備の各段と試験の所要、最後に動いていた試験を確かめ、手元では同じ分割の合計所要を測って比べる。

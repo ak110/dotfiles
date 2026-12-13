@@ -286,11 +286,10 @@ frontmatterに`merge_branch`を持つマージ用AWIは、implementの「マー�
 - 採用後の効果は採用の記録に持たせず、`agent-toolkit:review-session/SKILL.md`「採用済みAWIの効果の確認」が採用済みAWIを選んで判定し、効果不足なら是正のAWIを登録する。
 - 報告の前に、処置を示す全WIを`atk wi list --state=all`の現在の状態と照らし、採否・延期・再開記録の保存を確かめ、公開・CI・統合の成功とWIの完了を区別する。
 - 外部条件待ちで戻したと報告されたWIは、オーケストレーターが`atk wi show`で`inbox`と次の保存値を確認する。
-  手元の状態が報告より古い可能性があれば、`atk wi show <WI> --pull`で同期してから確かめる。
   別のWIや回答を待つなら該当する未解決の`depends_on`を確認する。
   既知の時刻を待つなら`cooldown_until`と`cooldown_reason`を確認する。
   時刻が不明なら`## 再確認の手順`と`--recheck`で保存した`cooldown_until`・`cooldown_recheck`を確認する（`agent-toolkit:manage-wi/references/wi-fields.md`「待ちの手段」）。
-  同期や照会に失敗した場合は未検収とし、読み直せる条件を明らかにする。
+  照会に失敗した場合は未検収とし、読み直せる条件を明らかにする。
   最新の原本が`inbox`に戻っていないか、待ちの値が報告に合わない場合は、未検収とし、処置する所有者と不足を特定する。
   作業で解ける条件は担当へ渡す。
   通常の差し戻しや所有者終了による自動解放には待ちを足さない。
