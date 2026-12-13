@@ -1,10 +1,105 @@
-# 共有枠と検証操作の例
+# 検証の実行と記録
+
+検証する担当は、対象に応じた枠で検査し、結果と再開に必要な証拠を後続の担当へ渡す。
+
+## 検証コマンドの実行
+
+段階の選び方と超過時の検討は`agent-basics:testing-standards/references/testing.md`「速度」に従い、所要時間の比べ方は`agent-basics:check-execution/SKILL.md`「読む出力」に従う。
+共有枠の対象と具体コマンドは本書「共有枠の対応表」を使う。
+
+読み取り専用のサンドボックスでは、pytestと枠を使う検証は一時領域と`execution.queue.lock`へ書けず、試験の前に終わる（`No usable temporary directory`、`Read-only file system`）。
+この診断を受けたら起動のオプションを変えて再試行しない。
+対象のcommitと一致する既存の成功記録を`pyfltr list-runs`で探し、なければ同じコマンドをホストの承認手段でサンドボックスの外で実行し、承認されなければ理由を添えて未実行とする。
+
+### 短い検証を共有枠の外で進める
+
+短い検証は次の2つの経路で共有枠の外を使い、統合時検証などの長い検証が枠を2つとも持つ間も待たない。
+条件を満たさない実行は自動で通常の枠を使う。
+
+- 少数の試験を指定したpytest: 試験ファイルかnode IDだけを5件以下指定し、所要の記録（`agent-toolkit/agent_toolkit/_testing/test_durations.json`）の合計が30秒以下で、既定のマーカー選択のまま分割しない実行が対象である。
+  xdistを使わず少数の試験専用の枠（ホスト全体で1つ）で動く。
+- 少数ファイルの静的検査: `pyfltr run --no-fix --no-always-targets --commands=<ツール> --short-static=<ツール> <ファイル>`で、作業ディレクトリ内の通常ファイル8件以下を対象にする。
+  `--commands`のすべてを`--short-static`へも並べる。
+  dotfilesで指定するツールは`ruff-check`と`file-lines`とする（`textlint`は枠外で実行できない）。
+  `file-lines`は全体を読む`pyproject.toml`、`.gitattributes`、`scripts/check_file_lines.py`、`scripts/skill_budgets.json`には使わない。
+  成功記録を他の工程へ渡すときは、作業ツリーの環境のpyfltr（`.venv/bin/pyfltr`など）と同じ引数を`verify-command`に渡す（`uv run`で包むとpyfltrの実行と判定しない）。
+  少数ファイルでの起動例は本書「操作例1」にある。
+
+統合の検証（`scripts/pyfltr_precommit.py --integration`）は通常の枠を使う。
+
+### 実行の記録と検証範囲
+
+シェルからの起動は`agent-toolkit:verify-changes/SKILL.md`「統合実行ツール経由の起動」に従う。
+Codexで共有枠を取るpyfltr検証は、本書「操作例2」の形で実行専用のprefixに出力と終了コードを残す。
+起動応答を失っても再起動せず、`.exit`がなければ終了未確定、0以外は成功としない。
+
+方式や性能の比較の全量計測は受入の検証と分け、記録の再利用と代表対象での比較を先に選び、全量でしか判断できない比較だけを自分の必須検証と重ならない時間帯に直列に置く（受入の検証は直列化しない）。
+
+1. 対象を`.claude/skills/develop-dotfiles/references/verification.md`「変更範囲の検証の値」で確定する。
+   `.venv`を作り直しうるチェック（`uv run --python`や依存の更新など）は、同じ仮想環境のパスでは直列に、並行するなら別のパスで実行する。
+2. レーンや統合前の自動修正は、変更したファイルと、そのファイルに必要な整形ツールを明示して実行する。
+   例: Pythonファイルの整形は`uv run --frozen pyfltr run --no-always-targets --commands=ruff-format <変更したPythonファイル...>`を使う。
+   ファイル名が得られなければ実行しない。
+   整形設定を変更した場合など、全体への適用が必要なときだけ`make format`を使う。
+   対象と設定だけを調べるなら`--plan`を使う。
+   調査・計測では対象ファイルを変更しない検査を選び、`--no-fix`で自動修正を抑える。
+   `--no-fix`だけでは`ruff-format`などのformatterの書き換えは止まらない。
+   commitの前に整形と生成物の更新を済ませて内容を確定する。
+   分岐の効果を確かめる差分は`git diff --no-ext-diff --src-prefix=a/ --dst-prefix=b/`で保存し、`git apply`・`git apply -R`で適用・復元する（`diff.noprefix=true`でも解決できる形）。
+3. 変更したPythonファイルのコメントは、重い検証やcommitの前に`uv run --frozen python -m pyfltr.comment_check <変更したPythonファイル...>`で確かめる。
+   ソースの初回編集では代表ファイル1件で検査が対象へ到達したかと診断の有無を別々に確かめ、違反を直してから同じ書き方を他のファイルへ展開する（対象の限定に失敗しても全体へ広げず、未実行と診断なしを区別する）。
+4. commitする内容を確定してから、変更範囲の型・lintとpytestを実行し、失敗を直したら同じ形で実行し直す。
+   `develop`・`master`・`main`以外のブランチ（レーンと内部群の作業ブランチ）では`--no-always-targets`を付け、変更ファイルと、変更が壊しうると分かっている試験を実行する。
+   候補のCI全体を待つかは`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」の手順2で判定し、条件外でも`--required-only`なしで実行してよい。
+   miseツールを使う検証は`uv run --frozen python scripts/prepare_verification_tools.py --tool <miseの設定名> <実行名> -- <検証コマンド>`で不足だけを導入してから起動する。
+5. 失敗の確かめ直しには次の形を使う。
+   - 失敗した試験だけは`--only-failed --from-run <初回のrun_id>`で実行する。
+     `--from-run`を省くとホスト全体の直近の実行を参照し、自分の失敗が残っていても終了0になる。
+   - 単一の試験や切り分けは直接pytestで確かめ、収集件数を見る。
+     `-o`・`-p`はpytest固有で、`pyfltr run`へ渡すと終了2になる。
+     `-o addopts=''`では`-p no:cacheprovider`も付け、並列化だけを止めるのは`-n 0`とする（`-p no:xdist`は収集前に終了4）。
+   - リポジトリの外（managed-tempなど）に置いた一時の試験は設定と隔離が読まれない。
+     ルートをcwdにして`uv run --frozen pytest -n 0 -c pyproject.toml --rootdir . -p conftest <一時の試験の絶対パス>`で起動する（ブラウザー試験は`-m browser`を加える）。
+   - 回収予定のレーンで出力を残す場合は、対象ディレクトリがない状態で`uv run --frozen python scripts/capture_lane_generated.py <hypothesis|statusline|claude-types>`を使う。
+6. commitする（操作例3で先に静的検証した記録の絶対パスを`DOTFILES_PRECOMMIT_STATIC_RECORD`へ渡すと、indexと実効設定が一致する限りその検査を省く）。
+   commit後、初回の実行レビューへ結果を渡す前に、追跡ファイルに未commitの差分がない状態で操作例4の`--review-static`を実行し、成功記録を渡す（レーンとimplementのどちらも通る）。
+   関所は変更ファイルのlint（textlint、文書量の上限、`verification-sync`を含む）、リポジトリ全体の型検査（ty）、常時対象の横断テストを順に実行し、代用できるのは同じHEADの`--review-static`の成功記録だけである。
+   その前に`scripts/removed_names_check.py`が、`.py`で撤去・改名したPythonの定義名への残った参照（`mock.patch`の対象パスなどの文字列を含む）を探す。
+   元の定義を指すと静的に解決できた参照（定数で書いた属性・import・対象パス）があれば、試験が実行しない関数本体の中でも止まるので、統合準備の前に直す。
+   同名の一致は調査候補として表示するだけで続行するため、別の定義を指すかを読んで確かめる（Python以外の定義は対象外）。
+   実行時に名前を組み立てる参照（文字列の連結で作る属性名や対象パスなど）は解決できず候補にも出ないことがあるため、そうした箇所は自分で確かめる。
+   post-applyの工程表の試験（`pytools/post_apply_steps_test.py`）は関所の対象に含まれないため、post-applyの工程を変えたら変更範囲の検証で選ぶ。
+   レビュー指摘の修正をcommitしたら、統合準備の報告の前に統合入力のHEADで同じ関所を再実行する。
+7. 統合の最終検証は`.claude/skills/develop-dotfiles/references/verification-integration.md`「統合の最終検証」に従う。
+
+## テストとCIの所要基準
+
+テストの種類別の改善判断値は本書「所要時間の基準値と観測」にあり、通常の試験はローカルの実時間で1秒未満を目安にする。
+
+- pytestは試験が所有するCPU（テストのthreadと、そのテストが起動したThread・ThreadPoolExecutorの処理。子プロセスと待機は除く）と実時間を別に判定する。
+  初回importと旧世代の自動GCを控除したnet CPUが0.5秒以上なら警告だけで、マージまで進めてよい（改善が要る試験はAWIにする）。
+  個別の警告ラインは`pytest.mark.cpu_limit(seconds, reason=...)`（試験本体だけなら`call_limit`）で指定する。
+  控除前のgross CPUが`max(10秒, secondsの10倍)`以上なら失敗する（`seconds`の既定は0.5秒で、`call_limit`は使わない）。
+- ハングはpytest-timeoutで10秒を既定に打ち切り、CIは環境変数`PYTEST_TIMEOUT`で90秒にする。
+  統合時検証（`scripts/pyfltr_precommit.py --integration`）、`-m browser`、エージェントの会話の中の起動（委譲先を含む）では、`PYTEST_TIMEOUT`と`--timeout`がなければ共通プラグインが`LANE_PYTEST_TIMEOUT`（60秒）を使う。
+  このため担当は値を指定しない。
+  正常時にも既定を超える試験は先に短縮を検討し、実境界の検証に時間が要るなら手元の所要から`pytest.mark.timeout`で個別に指定する。
+  共通プラグインは短い個別の値を`PYTEST_TIMEOUT`か`--timeout`の値まで引き上げるため、CIの遅さに合わせて個別の値を足したり上げたりしない。
+
+CI workflowの全体の改善判断値は、実行開始から必須ジョブの終了までの実時間10分（キュー待ちと承認待ちは除く。以前の同じworkflowの成功実績8〜9分に余裕を持たせた値）とし、公開とPRの検収の担当は律速ジョブの準備・本体・終了処理の内訳を記録して、超えたら原因を調べる。
+
+`ci.yaml`・`audit.yaml`・`release-statusline.yaml`の各ジョブの`timeout-minutes`は遅延を失敗として検出する上限である。
+値は同じジョブ（OS・行列・所有の有無）の直近60 runの正常完了（実処理のstepを実行した成功）の最大所要時間に、その50%と60秒の大きい方を加えて分単位に切り上げる。
+集約するジョブは自身の開始から終了までを数え、正常完了が少ないジョブは前の同じ定義の実績で補って範囲を変更記録に残し、構成や律速の処理を変えたら変更後の実績から算出し直す。
+pytestの分割間で所要に偏りがあれば`.claude/skills/develop-dotfiles/references/verification.md`「pytest分割の所要記録更新」で記録を更新する。
+
+## 共有枠の対応表
 
 | 起動 | 共有枠の扱い |
 | --- | --- |
-| `make test`、`uv run --frozen pyfltr run` | 使う。`develop-dotfiles`の「短い検証を共有枠の外で進める」の`--short-static`の静的検査だけは使わない |
+| `make test`、`uv run --frozen pyfltr run` | 使う。本書「短い検証を共有枠の外で進める」の`--short-static`の静的検査だけは使わない |
 | `git commit`内の`pyfltr run --commands=fast`（形式検証の記録は照合しない。照合は別のhookの`verification-records`） | 少数ファイルの短い静的チェックを除き使う |
-| 通常のpytest | ルートの`pyproject.toml`の`addopts`が共通pytestプラグインを読むため使う。同じ節の少数の試験の実行は少数の試験専用の枠を使う |
+| 通常のpytest | ルートの`pyproject.toml`の`addopts`が共通pytestプラグインを読むため使う。本書「短い検証を共有枠の外で進める」の少数の試験の実行は少数の試験専用の枠を使う |
 | `make test-browser` | `-p agent_toolkit._testing.pytest_plugin`を指定するため使う |
 | `-o addopts=''`のpytest | 同じプラグインを明示しない場合は使わない |
 | `--collect-only`のpytest | 使わない |
