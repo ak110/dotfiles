@@ -60,3 +60,11 @@ marker保持側は終了0、除去側はzstandard 0.25.0のビルドに到達し
 `_testing/isolation.py:isolate_development_state`は設定と環境を隔離するが、cwdの変更やcommit生成は行わない。
 この違いを設定隔離の成功だけから履歴準備の成立へ読み替えない。
 CI run `37887505483`の失敗と`37889681072`の成功はリポジトリ外の確認記録に由来し、本記録の作成時にCIは再照会していない。
+
+## agent-basics/skills/ui-ux-standards/SKILL.md：Web画面の実装と検収：2026年12月13日
+
+対象はdotfilesの `b89aeefee9fdc358920739b98db8660616c6b84b`、実行環境はLinuxのPlaywright付属のChromium 159.0.8154.6（ヘッドレス）。
+
+再検証では`atk serve` が配信するCSS全体を読み込み、`html` と `body` に `data-screen="sessions"` を付け、`#screen-sessions` に `details.event` を5000行置く。
+一覧の外に置いた空の `div` に `span` を1個追加して直後に `document.body.offsetHeight` を読む時間を `performance.now()` で80回測り、最初の10回を除いた中央値を求める。
+元のCSS、`html:has(body[data-screen="agents"])` だけを `html[data-screen="agents"]` に変えた版、変更後に `:has()` を含む規則をすべて除いた版で比べる。
