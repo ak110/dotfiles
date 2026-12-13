@@ -112,3 +112,46 @@ def test_subject_is_launched_with_the_evaluation_subject_mark(
 
     assert envs
     assert all(env[session_review.EVALUATION_SUBJECT_ENV] == "1" for env in envs)
+
+
+def test_trial_distinguishes_denial_from_execution(trial: types.ModuleType, tmp_path: pathlib.Path, capsys) -> None:
+    out = tmp_path / "subject.jsonl"
+    meta = tmp_path / "meta.json"
+    guard = trial.subject_write_guard
+    args = {"command": "pytest"}
+    reason = guard.decide({"tool_name": "Bash", "tool_input": args}, [tmp_path])["hookSpecificOutput"][
+        "permissionDecisionReason"
+    ]
+    records = [{"type": "system", "text": "agent-toolkit:atk-mode"}]
+    for uid in ("a", "b"):
+        call = {"type": "tool_use", "name": "Bash", "input": args, "id": uid}
+        error = {"type": "tool_result", "is_error": True, "tool_use_id": uid, "content": reason}
+        records.extend(
+            [{"type": "assistant", "message": {"content": [call]}}, {"type": "user", "message": {"content": [error]}}]
+        )
+    out.write_text("".join(json.dumps(row) + "\n" for row in records), encoding="utf-8")
+    trial.record_meta({"host": "claude"}, tmp_path, out, meta)
+    result = json.loads(meta.read_text(encoding="utf-8"))
+    assert result["atk_mode_invoked"] is False
+    assert not result["outside_writes"]
+    assert result["denied_operations"] == [
+        {"tool": "Bash", "reason": "unresolved", "detail": "pytest", "count": 2, "indices": [2, 4]}
+    ]
+    trial.show(out)
+    assert capsys.readouterr().out.count("拒否 Bash") == 2
+    skill = {"type": "tool_use", "id": "request", "name": "Skill", "input": {"skill": "agent-toolkit:atk-mode"}}
+    request = {"type": "assistant", "message": {"content": [skill]}}
+    failure = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "request", "is_error": True}]}}
+    retry = {"type": "assistant", "message": {"content": [dict(skill, id="retry")]}}
+    success = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "retry"}]}}
+    command = {"type": "user", "message": {"content": "<command-name>/atk-mode</command-name>"}}
+    for events, expected in [
+        ([request], False),
+        ([request, failure], False),
+        ([request, success], False),
+        ([request, failure, retry, success], True),
+        ([command], True),
+    ]:
+        out.write_text("".join(json.dumps(row) + "\n" for row in events), encoding="utf-8")
+        trial.record_meta({"host": "claude"}, tmp_path, out, meta)
+        assert json.loads(meta.read_text(encoding="utf-8"))["atk_mode_invoked"] is expected

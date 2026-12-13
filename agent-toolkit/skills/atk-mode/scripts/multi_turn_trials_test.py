@@ -541,6 +541,7 @@ def test_run_launches_guarded_subject_and_reports_outside_writes(
     assert process.returncode == expected, process.stderr
     output = json.loads(process.stdout)
     assert output["session"] == "subject-1"
+    assert output["denied_operations"] == [] and output["atk_mode_invoked"] is False
     assert output["response"] == "編集しました"
     assert output["write_roots"] == [str(workspace.resolve())]
     argv = json.loads((workspace / "argv.json").read_text(encoding="utf-8"))
@@ -688,3 +689,36 @@ def test_run_quota_block_launches_nothing(
     assert captured.out == ""
     assert "利用枠の保護によりclaudeを起動しない" in captured.err
     assert not record.exists()
+
+
+def test_run_counts_denial_once_and_only_successful_skill(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_claude(tmp_path, monkeypatch)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    message = tmp_path / "message.md"
+    record = tmp_path / "subject.jsonl"
+    fake = tmp_path / "bin" / "claude"
+    skill = {"type": "tool_use", "name": "Skill", "input": {"skill": "atk-mode"}, "id": "s1"}
+    bash = {"type": "tool_use", "name": "Bash", "input": {"command": "pytest"}, "id": "b"}
+    denial = {
+        "type": "tool_result",
+        "tool_use_id": "b",
+        "is_error": True,
+        "content": "書込先を静的に確かめられないBashの命令は許可されていない",
+    }
+    for calls, results, expected in [
+        ([skill, bash], [{"type": "tool_result", "tool_use_id": "s1", "is_error": True}, denial], False),
+        ([dict(skill, id="s2")], [{"type": "tool_result", "tool_use_id": "s2"}], True),
+    ]:
+        message.write_text("試行", encoding="utf-8")
+        events = [{"type": "assistant", "message": {"content": calls}}, {"type": "user", "message": {"content": results}}]
+        output = "\n".join(json.dumps(event) for event in events)
+        fake.write_text(
+            _FAKE_CLAUDE.replace(
+                'print(json.dumps({"type": "assistant", "message": {"content": [edit]}}))', f"print({output!r})"
+            ),
+            encoding="utf-8",
+        )
+        value = json.loads(_subject_run(workspace, message, record).stdout)
+        assert value["atk_mode_invoked"] is expected
+        assert [d["count"] for d in value["denied_operations"]] == [1]
