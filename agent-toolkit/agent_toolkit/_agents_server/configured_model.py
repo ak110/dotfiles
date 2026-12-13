@@ -110,7 +110,7 @@ async def changed_model_error(session: SessionState, cause: Mapping[str, Any] | 
 
 def claude_quota_block(
     *, refresh: Callable[[], bool] | None = None
-) -> tuple[dict[str, Any], usage_forecast.Forecast, float, float] | None:
+) -> tuple[dict[str, Any], usage_forecast.ForecastResult, float, float] | None:
     """サブスクリプションを保護する根拠を返す。古い観測を取り直すのは起動時だけ。  pyfltr: allow-comment"""
     from agent_toolkit._agents_server.manager_start_lifecycle import CLAUDE_QUOTA_OVERRIDE
 

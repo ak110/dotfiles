@@ -31,7 +31,7 @@ class NoProjection:
     kind: Literal["early", "expired", "missing", "zero"]
 
 
-type Forecast = LimitTime | Sufficient | NoProjection
+type ForecastResult = LimitTime | Sufficient | NoProjection
 
 
 def _finite_number(value: Any) -> float | None:
@@ -83,7 +83,7 @@ def _with_duration(window: dict[str, Any], seconds: int | None) -> dict[str, Any
     return window
 
 
-def forecast(window: Mapping[str, Any], now: float | None = None) -> Forecast:
+def forecast(window: Mapping[str, Any], now: float | None = None) -> ForecastResult:
     current = time.time() if now is None else now
     reset = _finite_number(window.get("resets_at"))
     percent = _finite_number(window.get("used_percent"))
@@ -114,7 +114,7 @@ def forecast(window: Mapping[str, Any], now: float | None = None) -> Forecast:
     return Sufficient(percent=round(percent * duration / elapsed))
 
 
-def format_forecast_ja(result: Forecast) -> str:
+def format_forecast_ja(result: ForecastResult) -> str:
     if result.kind == "reached":
         return "上限に到達"
     if result.kind == "exhausted":

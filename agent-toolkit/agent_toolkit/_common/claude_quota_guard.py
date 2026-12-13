@@ -11,7 +11,7 @@ from agent_toolkit._common import usage_forecast, usage_observation, usage_setti
 REASON_PREFIX = "Claude週次枠の保護により新規Claudeサブスク委譲を抑制した"
 
 STALE_SECONDS = usage_observation.FRESH_SECONDS
-type Reading = tuple[dict[str, Any] | None, usage_forecast.Forecast]
+type Reading = tuple[dict[str, Any] | None, usage_forecast.ForecastResult]
 
 
 def _number(value: Any) -> float | None:
@@ -62,7 +62,7 @@ def effective_threshold(threshold: float, window: Mapping[str, Any] | None, *, n
 
 
 def exceeds_threshold(
-    prediction: usage_forecast.Forecast, *, threshold: float, window: Mapping[str, Any] | None, now: float | None = None
+    prediction: usage_forecast.ForecastResult, *, threshold: float, window: Mapping[str, Any] | None, now: float | None = None
 ) -> bool:
     if prediction.kind == "reached":
         return True
