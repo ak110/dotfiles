@@ -239,7 +239,7 @@ async def serve_peer(
                 on_list_tools=mcp._list_registered_tools,
                 on_call_tool=call_tool,
             )
-            tracker = mcp_transport._InitializationLogTracker()
+            tracker = mcp_transport._InitializationLogTracker(connection_id)
             try:
                 await server.run(
                     mcp_transport._InitializationLoggingReceiveStream(

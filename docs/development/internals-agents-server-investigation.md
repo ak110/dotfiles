@@ -16,6 +16,9 @@ Claude Codeの作業ディレクトリのスラッグは、絶対パスの区切
 `agents_server`の診断ログを出力する各モジュールは以下のとおり。
 
 - MCPサーバーの起動・終了や初期化（initialize）の節目: `_agents_server/mcp_tools.py`および`mcp_transport.py`
+  管理サービスでの初期化の受信、取り消し、応答、未完了の記録は、`connection_id`と`request_id`の組で追う。
+  標準入力が終わると、転送側は管理サービスへ送った初期化要求や後続の要求に対する応答を最長10秒待つ。
+  ローカルで応答済みなら管理側からの応答を受け取ってもホストに二重に返さない
 - 起動単位ごとの終了診断: サーバー自身のイベントは`_agents_server/logging_config.py`（呼び出し元は`mcp_tools.py`・`mcp_transport.py`・`manager_registry.py`）。
   子プロセスの終了状態や標準エラー末尾のログは`scripts/launch.py`
 - 候補ごとの初期化と候補の切り替え: `manager.py`。
