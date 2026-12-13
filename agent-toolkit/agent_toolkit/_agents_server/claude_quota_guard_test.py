@@ -540,3 +540,141 @@ def test_process_loop_status_uses_the_limit_policy_reserve(monkeypatch: pytest.M
 )
 def test_effective_threshold_decays_the_margin_until_ninety_percent_of_the_week(window, expected) -> None:
     assert claude_quota_guard.effective_threshold(90.0, window, now=1_000) == expected
+
+
+@pytest.mark.parametrize(
+    ("elapsed", "used", "stopped"),
+    [
+        (0.30, 60, True),
+        (0.85, 93, False),
+        (0.85, 94, True),
+        (0.90, 99.9, False),
+        (0.929, 95, False),
+        (0.95, 99, False),
+        (0.95, 100, True),
+    ],
+)
+def test_weekly_pacing_and_release_share_the_boundary(monkeypatch, elapsed, used, stopped):
+    now = 2_000_000_000
+    _record_claude_weekly(monkeypatch, percent=used, remaining_seconds=round((1 - elapsed) * 7 * 86400), now=now)
+    status = claude_quota_guard.status(enabled=True, threshold=90, now=now)
+    assert status["blocked"] is stopped
+    window, _ = claude_quota_guard.observed(now=now)
+    assert window is not None
+    release = claude_quota_guard.released_at(window, threshold=90, now=now)
+    assert release is not None
+    if stopped:
+        with pytest.raises(backends.StartCandidateUnavailable) as caught:
+            manager_start.check_claude_quota("execute")
+        assert "temporary set claude_weekly_reserve" in (caught.value.next_action or "")
+        assert release > now + 1
+    else:
+        manager_start.check_claude_quota("execute")
+        assert release <= now + 1
+
+
+@pytest.mark.asyncio
+async def test_temporary_reserve_and_single_reply_override(tmp_path, monkeypatch):
+    from agent_toolkit._agents_server import configured_model, mcp_tools
+    from agent_toolkit._atk import config_usage
+    from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
+
+    _record_claude_weekly(monkeypatch, percent=60, remaining_seconds=423360)
+    monkeypatch.setattr(atk_config, "parse_unresolved_model_candidates", lambda *_a, **_kw: [("claude", "opus[1m]", "medium")])
+    assert configured_model.claude_quota_block() is not None
+    config_usage.update_temporary("claude_weekly_reserve", "off", "2033-05-18T03:34:20+00:00")
+    async with _manager_with_fake("claude") as (manager, backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        result = await manager.start("execute", "作業", str(tmp_path))
+        assert backend.start_calls
+        seen = []
+
+        async def observe(*_args, **_kwargs):
+            seen.append(configured_model.claude_quota_block() is not None)
+            return {"label": "作業", "delivery": "reply_started", "status": "running"}
+
+        monkeypatch.setattr(manager, "send_message", observe)
+        await mcp_tools.send_message(result["session_id"], "続行")
+        monkeypatch.setattr(time, "time", lambda: 2_000_000_100)
+        await mcp_tools.send_message(result["session_id"], "続行")
+        await mcp_tools.send_message(result["session_id"], "修正", claude_quota_override="レビューの完了")
+        await mcp_tools.send_message(result["session_id"], "続行")
+        assert seen == [False, True, False, True]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["start", "temporary", "override", "expired"])
+async def test_weekly_reserve_connection_selection(tmp_path, monkeypatch, mode):
+    import asyncio
+    import datetime
+    from types import SimpleNamespace
+
+    from agent_toolkit._agents_server import claude, configured_model, manager, mcp_tools
+    from agent_toolkit._testing.agents_server_support import (
+        AssistantMessage,
+        QueueClaudeClient,
+        ResultMessage,
+        SystemMessage,
+        install_backend,
+    )
+    from agent_toolkit._testing.config_support import _main
+
+    now = 2_000_000_000
+    reset = now + 423360
+    _record_claude_weekly(monkeypatch, percent=60, remaining_seconds=reset - now)
+    monkeypatch.setattr(atk_config, "parse_unresolved_model_candidates", lambda *_a, **_kw: [("claude", "opus[1m]", "medium")])
+    assert configured_model.claude_quota_block() is not None
+    until = datetime.datetime.fromtimestamp(reset, datetime.UTC).isoformat()
+    assert _main(tmp_path, "config", "temporary", "set", "claude_weekly_reserve", "off", "--until", until) == 0
+    assert configured_model.claude_quota_block() is None
+    credit_file = tmp_path / "credits.env"
+    credit_file.write_text("ANTHROPIC_API_KEY=credits-test\n", encoding="utf-8")
+    subscription = claude_connection.Connection("subscription")
+    order = (subscription,) if mode == "start" else (claude_connection.Connection("credits", str(credit_file)), subscription)
+    monkeypatch.setattr(claude_connection, "candidates", lambda *_a, **_kw: claude_connection.Candidates(order))
+    monkeypatch.setattr(claude, "_build_options", lambda *_a, **_kw: SimpleNamespace())
+
+    def completed(message):
+        return [SystemMessage("weekly-test"), AssistantMessage(message), ResultMessage("状態: completed\n結果: " + message)]
+
+    turns = [completed("初回")]
+    if mode == "expired":
+        turns.append(completed("単発"))
+    turns.append([ResultMessage("Credit balance is too low", is_error=True, api_error_status=400)])
+    clients = iter(
+        (
+            QueueClaudeClient(turns),
+            QueueClaudeClient([completed("再開")]),
+        )
+    )
+    async with (
+        asyncio.timeout(12),
+        manager.AgentsServerManager() as owner,
+        claude.ClaudeServerManager(owner.sessions, owner._condition, client_factory=lambda _: next(clients)) as backend,
+    ):
+        install_backend(owner, "claude", backend)
+        monkeypatch.setattr(mcp_tools, "_MANAGER", owner)
+        result = await owner.start("execute", "初回", str(tmp_path))
+        await owner.activate_async()
+        session = owner.sessions[result["session_id"]]
+        assert (await owner.wait())["agent_message"].endswith("初回")
+        if mode != "start":
+            assert session.claude_connection == "credits"
+            if mode in {"override", "expired"}:
+                _record_claude_weekly(monkeypatch, percent=60, remaining_seconds=423360, now=reset + 1)
+                assert configured_model.claude_quota_block() is not None
+            if mode == "expired":
+                await mcp_tools.send_message(session.session_id, "単発", claude_quota_override="レビューの完了")
+                assert (await owner.wait())["agent_message"].endswith("単発")
+            await mcp_tools.send_message(
+                session.session_id, "続行", claude_quota_override="レビューの完了" if mode == "override" else None
+            )
+            final = await owner.wait()
+            if mode == "expired":
+                assert session.claude_connection == "credits"
+                assert session.status == "failed"
+                return
+            assert final["agent_message"].endswith("再開")
+        assert session.claude_connection == "subscription"
+    _record_claude_weekly(monkeypatch, percent=60, remaining_seconds=423360, now=reset + 1)
+    assert configured_model.claude_quota_block() is not None

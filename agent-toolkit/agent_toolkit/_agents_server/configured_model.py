@@ -122,7 +122,7 @@ def claude_quota_block(
     if refresh is not None and claude_quota_guard.stale(window) and refresh():
         window, prediction = claude_quota_guard.observed()
     threshold = claude_quota_guard.effective_threshold(configured, window)
-    if window is None or not claude_quota_guard.exceeds_threshold(prediction, threshold=threshold):
+    if window is None or not claude_quota_guard.exceeds_threshold(prediction, threshold=threshold, window=window):
         return None
     return window, prediction, configured, threshold
 
