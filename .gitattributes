@@ -26,6 +26,7 @@
 aube-lock.yaml linguist-generated
 arid-baseline.json linguist-generated
 /.pyfltr-comment-baseline.json linguist-generated
+/agent-toolkit/agent_toolkit/_testing/test_durations.json linguist-generated
 
 # 同梱した第三者の文面は自作の規範・ソースと区別する。
 /agent-basics/THIRD-PARTY-NOTICES.md linguist-vendored
