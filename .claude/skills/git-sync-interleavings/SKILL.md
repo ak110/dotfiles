@@ -1,5 +1,5 @@
 ---
-verified-digest: 83102417b9a290a972186a4abe7b19e706bb63b9d43511d76d1f65d9c03d005f
+verified-digest: 0e901784af42cc14985e88593ce1d1a5bdc014ab5c444ba24131775d23cc0b05
 name: git-sync-interleavings
 user-invocable: false
 description: >
@@ -287,12 +287,9 @@ CLIの`_tell_wait`がその照会を繰り返し、結果を4つ（配達の印�
   commitの単位、`push_pending`、Gitの操作と順序は変えていない。
   Linuxで全6シナリオの1,639通りを実行し、性質の違反はなかった。
   この網羅検査の主体は`transitions.py`を通らないため、確かめたのはGit同期の順序と性質が保たれることだけである。
-  返却の記録（private-notesのロック中に待たずに取るレーンのロック）と回収の競合は対象外である。
+  返却の記録と回収の競合は対象外である。
   この競合そのものを並行させて確かめた検査はない。
   別に確かめたのは、返却を記録した後の再利用と回収の並行（`lane-allocation-interleavings`の`returned-reuse-vs-delete`）と、入口ごとに返却を終えてから回収する逐次の操作（`lane_cleanup_test.py`）である。
-  同日、個別の差し戻しでも返却の記録をprivate-notesのロックの中へ移し、記録のときに履歴を読むようにした。
-  commitの単位、`push_pending`、Gitの更新の操作と順序は変えていないため、Linuxで`shared-clone`（17通り）を実行して違反はなく、補助試験と遷移の試験655件の成功を確かめて記録を進めた。
-  裏の同期と一括の補助試験も26件成功した。
 - 2026年12月12日、期限付きの差し戻しの上限を確かめてから対象のメタデータを書き出すようにした。
   同期の排他とcommitの単位は変わらず、網羅検査の主体が呼ばない`transitions.py`の変更である。
   Linuxで`shared-clone`の17通りに違反はなかった。

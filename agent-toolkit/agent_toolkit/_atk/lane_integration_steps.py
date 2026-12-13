@@ -204,8 +204,7 @@ def integration_command(
     plan_args = lane_plan_save.arguments(key, argv)
     if key in state["completed"] and plan_args is None:
         return
-    recovered, launch, error = lane_plan_save.prepare(record, state, key, argv)
-    environment = launch.environment if launch is not None else None
+    recovered, environment, error = lane_plan_save.prepare(record, state, key, argv)
     if error is not None:
         raise IntegrationStepError(error, state, record["record_path"], key)
     if recovered or key in state["completed"]:
@@ -221,10 +220,8 @@ def integration_command(
         environment = {**(environment or {}), PREVIOUS_RECORD_ENV: narrow_from}
     else:
         narrow_from = None
-    guard = launch.guard if launch is not None else None
-    command = atk_script(*plan_args, start_guard=guard) if plan_args is not None else argv
     observed, code, failure = run_command.execute(
-        command,
+        atk_script(*plan_args) if plan_args is not None else argv,
         cwd,
         timeout,
         verification=require_slot,
@@ -266,11 +263,9 @@ def _finalization_transition(key: str, argv: list[str]) -> dict[str, typing.Any]
     name = key.removeprefix("wis:").rsplit(":", 1)[0]
     if parsed is None or parsed.all or parsed.filenames not in ([name], [pathlib.Path(name).stem]):
         return None
-    commits = getattr(parsed, "commit", None)
     return {
         "state": _TRANSITION_STATES[arguments[0]],
         "target_repo": parsed.target_repo,
-        "commit": [commits] if isinstance(commits, str) else commits,
         "answer_dispositions": getattr(parsed, "answer_dispositions", None),
     }
 
@@ -317,9 +312,6 @@ def prior_finalization(
             if (
                 current != transition["state"]
                 or prior.get("phase") != "finalized"
-                or any(
-                    re.fullmatch(r"[0-9a-fA-F]{40}([0-9a-fA-F]{24})?", commit) is None for commit in transition["commit"] or ()
-                )
                 or transition not in _prior_wi_transitions(prior, name)
             ):
                 raise ValueError(
@@ -500,13 +492,13 @@ def verify(
             )
 
 
-def atk_script(*arguments: str, start_guard: pathlib.Path | None = None) -> list[str]:
+def atk_script(*arguments: str) -> list[str]:
     """統合先cwdやPATH上のプラグインへ切り替えず、現在のCLIと同じ実体・依存環境を使う。  pyfltr: allow-comment"""
     root = pathlib.Path(__file__).resolve().parents[2]
-    source = f"import sys; sys.path.insert(0, {str(root)!r}); "
-    if start_guard is not None:
-        source += f"from agent_toolkit._atk.lane_plan_save import claim_start; claim_start({str(start_guard)!r}); "
-    source += "from agent_toolkit import atk; raise SystemExit(atk.main(sys.argv[1:]))"
+    source = (
+        f"import sys; sys.path.insert(0, {str(root)!r}); from agent_toolkit import atk; "
+        "raise SystemExit(atk.main(sys.argv[1:]))"
+    )
     return [sys.executable, "-c", source, *arguments]
 
 

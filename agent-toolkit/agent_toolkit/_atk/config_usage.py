@@ -90,7 +90,11 @@ def update_temporary(
             try:
                 if key in usage_settings.STAGE_MODEL_KEYS and not value:
                     raise ValueError("候補を1つ以上指定してください")
-                config_settings.validate_mutable_setting(key, value)
+                if key == "claude_weekly_reserve":
+                    if value != "off" or not until:
+                        raise ValueError("off と --until <次回リセットの日時> を指定してください")
+                else:
+                    config_settings.validate_mutable_setting(key, value)
             except ValueError as error:
                 raise ActionableError(
                     f"{key}の一時指定値が不正: {error}",
@@ -132,8 +136,22 @@ def update_temporary(
                 new_time = deadline(until) if until is not None else None
                 if others and old_time != new_time:
                     changed_deadline = (previous_until, others)
+                if key == "claude_weekly_reserve":
+                    account = state.get("metadata", {}).get(f"{usage_settings.context_id()}:claude", {}).get("account")
+                    if not account:
+                        raise ActionableError(
+                            "Claudeの対象アカウントが不明", next_action="atk config usage --refreshで確認する"
+                        )
+                    state["reserve_account"] = account
+                elif "claude_weekly_reserve" in values and old_time != new_time:
+                    raise ActionableError(
+                        "他の設定からClaudeの取り置きの解除期限を変更できません",
+                        next_action="同じ期限を指定するか、先にatk config temporary clear claude_weekly_reserveで解除する",
+                    )
                 values[key] = config_settings.normalize_setting(key, value)
                 state.update(values=values, until=until)
+            if "claude_weekly_reserve" not in state.get("values", {}):
+                state.pop("reserve_account", None)
             atomic_write(path, json.dumps(state, ensure_ascii=False) + "\n")
         finally:
             release_lock(lock)
@@ -476,7 +494,9 @@ def build_parser(sub: Any) -> None:
         "set",
         **help_text.HELP["atk config temporary set"],
     )
-    set_.add_argument("key", help="一時指定する工程別モデル（execute_modelsなど）・週予算・Code Modeの設定キー")
+    set_.add_argument(
+        "key", help="一時指定する工程別モデル（execute_modelsなど）・週予算・Code Modeの設定キー、またはclaude_weekly_reserve"
+    )
     set_.add_argument("value", help="通常設定と同じ書式の設定値")
     set_.add_argument("--until", help="タイムゾーンを含む期限。省略時は明示解除まで")
     clear = help_text.add_command(
@@ -628,6 +648,13 @@ def limit_policy_line(engine: str) -> str:
     policy, origin = config_resolution.limit_policy_with_origin(engine)
     reserve = "取り置かない" if policy.reserve_percent is None else f"週枠の{policy.reserve_percent}%"
     source = "期間配分の判断" if origin == "decision" else "初回方針"
+    if engine == "claude":
+        state = read_settings()
+        if temporary_settings(state).get("claude_weekly_reserve") == "off":
+            reserve = "取り置かない"
+            source = f"一時指定、{state['until']}まで"
+        elif origin == "decision":
+            source = "期間配分の判断。エージェントが決定。ユーザーの指示は一時指定で優先"
     wait = "週次・5時間は別接続がなければ待つ" if engine == "claude" else _WAIT_TEXT[policy.wait]
     return f"{engine.capitalize()} 上限の方針: 上限での待機={wait}、手動利用の取り置き={reserve}（{source}）"
 
@@ -724,8 +751,8 @@ def dispatch(
         auto_reset=resolve("codex_auto_reset", account=codex_account) == "true",
         margin_percent=str(codex_policy.reserve_percent or 0),
     )
-    claude_reserve = config_resolution.limit_policy("claude").reserve_percent
-    claude_guard = claude_quota_guard.status(enabled=claude_reserve is not None, threshold=100.0 - (claude_reserve or 0))
+    threshold = config_resolution.claude_reserve_threshold()
+    claude_guard = claude_quota_guard.status(enabled=threshold is not None, threshold=100.0 if threshold is None else threshold)
     if not args.json:
         for line in stage_model_lines():
             print(line)
@@ -777,9 +804,11 @@ def dispatch(
             f"Claude 週次のペース保護: 設定={'有効' if claude_guard['enabled'] else '無効'}、"
             f"閾値={_threshold_text(claude_guard)}、見込み={claude_guard['forecast']}"
             + (
-                f"（見込み{claude_guard['threshold']:g}%超ではClaudeのサブスク接続による新規起動を止める"
+                "（週の90%経過まではペース超過でもClaudeのサブスク接続による新規起動を止める"
                 f"{'。現在停止中' if claude_guard['blocked'] else ''}。{_OTHER_CANDIDATES}）"
                 if claude_guard["enabled"]
+                else "（一時指定でペース保護を解除中）"
+                if temporary_settings().get("claude_weekly_reserve") == "off"
                 else "（期間配分の方針が取り置かないため、閾値を超えても止めない）"
             )
         )

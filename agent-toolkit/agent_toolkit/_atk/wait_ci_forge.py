@@ -803,29 +803,12 @@ def _follow_target(forge: str, repository: str, ref: str, base_sha: str, subproc
     return fetcher(repository, _full_ref(ref), base_sha, subprocess_timeout)
 
 
-def _relation(base_sha: str, tip: str | None, is_ancestor: bool, commits: list[tuple[str, list[str]]]) -> FollowTarget:
+def _relation(base_sha: str, tip: str | None, is_ancestor: bool, commits: list[str]) -> FollowTarget:
     if tip is None or not is_ancestor:
         return FollowTarget("diverged")
     if tip == base_sha:
         return FollowTarget("same")
-    return FollowTarget("descendant", tuple(dict.fromkeys([*_descendants(base_sha, commits), tip])))
-
-
-def _descendants(base_sha: str, commits: list[tuple[str, list[str]]]) -> list[str]:
-    """比較範囲のcommitのうち、対象SHAを祖先に持つものだけを返す。
-
-    比較範囲には、マージで取り込んだ側枝のcommit（対象SHAを祖先に持たない）も含まれるため、親をたどって除く。
-    応答の並びが親子の順とは限らないので、増えなくなるまで繰り返す。  pyfltr: allow-comment
-    """
-    reached = {base_sha}
-    grew = True
-    while grew:
-        grew = False
-        for sha, parents in commits:
-            if sha not in reached and reached.intersection(parents):
-                reached.add(sha)
-                grew = True
-    return [sha for sha, _parents in commits if sha in reached and sha != base_sha]
+    return FollowTarget("descendant", tuple(dict.fromkeys([*commits, tip])))
 
 
 def _gh_follow_target(repository: str, ref: str, base_sha: str, subprocess_timeout: float) -> FollowTarget:
@@ -853,7 +836,7 @@ def _gh_follow_target(repository: str, ref: str, base_sha: str, subprocess_timeo
     if status not in {"ahead", "identical", "behind", "diverged"}:
         raise RunListError(f"compare: 祖先関係を確認できない: status={status!r}")
     commits = [
-        (commit["sha"], [parent["sha"] for parent in commit.get("parents") or [] if isinstance(parent, dict)])
+        commit["sha"]
         for page in pages
         for commit in page.get("commits") or []
         if isinstance(commit, dict) and isinstance(commit.get("sha"), str)
@@ -909,9 +892,5 @@ def _glab_follow_target(repository: str, ref: str, base_sha: str, subprocess_tim
     )
     if not isinstance(compare, dict) or not isinstance(compare.get("commits"), list):
         raise RunListError(f"glab api repository compare: 想定外の応答: {compare!r}")
-    commits = [
-        (item["id"], [parent for parent in item.get("parent_ids") or [] if isinstance(parent, str)])
-        for item in compare["commits"]
-        if isinstance(item, dict) and isinstance(item.get("id"), str)
-    ]
+    commits = [item["id"] for item in compare["commits"] if isinstance(item, dict) and isinstance(item.get("id"), str)]
     return _relation(base_sha, tip, True, commits)

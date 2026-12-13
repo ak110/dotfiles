@@ -262,12 +262,11 @@ _CLAUSE_VERDICT = re.compile(r"条項([1-9][0-9]*): (達成|未達|根拠不足)
 
 def contract_text(input_value: str) -> str:
     value = normalize_newlines(input_value).strip()
-    if _is_direct_clause(value):
+    if "\n" in value:
         return value
-    if "\n" not in value:
-        path = pathlib.Path(value)
-        if path.is_file():
-            return path.read_text(encoding="utf-8")
+    path = pathlib.Path(value)
+    if path.is_file():
+        return path.read_text(encoding="utf-8")
     raise ValueError("review_contractには実在する契約ファイルか、条項・内容・出典を記した3行を指定する")
 
 

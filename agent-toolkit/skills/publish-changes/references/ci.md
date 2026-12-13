@@ -32,18 +32,7 @@ atk run-script wait-ci -- --wait-sha <40桁のSHA> --failure-record <待機専�
 
 GitLabで既に明示起動した実行を待つ場合は、起動応答の実行IDを指定する。
 同じリポジトリ・ref・完全SHAを確認して、その実行と子を待つ。
-認可を確認した公開先の実リポジトリはホスト付きで `--repo` へ、宛先の完全refは `--ref` へ渡す。
-pushを伴う場合、`<source-ref>` には今回送信したrefspecの左辺を渡す。
-pushせずブランチを指定して起動した場合は、起動応答の実行IDと、その応答に含まれる完全SHAを使う。
-起動応答に完全SHAがないときは、同じGitLabのプロジェクトで[そのIDのパイプラインを個別照会する](https://docs.gitlab.com/api/pipelines/#retrieve-a-single-pipeline)。
-応答の `id` と `ref` が今回の実行IDと起動時のブランチに対応することを確かめ、応答の `sha` を使う。
-完全SHAと対象の一致を確認できなければ未検収とする。
-現在のブランチ先端や別の実行からSHAを補わない。
-pushなしの場合は、こうして得た完全SHAを `--wait-sha` と `--source-ref` の両方に渡す。
-再開では同じ待機記録を使う。
-`--wait-sha` の形式で再開するときも、元の `--repo`・`--ref`・`--source-ref`・`--wait-sha`・`--pipeline-id` を渡す。
-APIの接続先やprotocolを別に設定している場合は、GitのHTTP・HTTPS URLではなく、例のようにAPI側のホスト付きプロジェクト名を渡す。
-GitのHTTP・HTTPS URLを渡すと、そのURLの接続先とprotocolでAPI設定を上書きする。
+`<source-ref>` には今回送信したrefspecの左辺を渡す。
 
 ```sh
 atk run-script wait-ci -- --wait-sha <40桁のSHA> --failure-record <待機専用JSON> \
@@ -83,29 +72,6 @@ baselineに含まれる実行は今回の対象としない。
 次の操作は、保存済みのログを取り直させずにその所在を読む案内とし、保存できなかった失敗jobにはjob単位の取得を、失敗jobの分からないrunにだけrun単位の照会を示す。
 エージェント環境の`atk`は標準出力（失敗jobの一覧）を終了後にまとめて出すため、次の操作（標準エラー）が一覧より先に表示されることがある。
 runだけの失敗とGitLabでは何も添えない。
-
-## 私設GitLabのCLI失敗からの回復の照会例
-
-実行IDの指定があれば、一覧ではなく個別照会で元の実行を確かめる。
-プロジェクト、ref、完全SHA、IDが一致したときだけ、その実行と、同じプロジェクト内のbridgeから得た子をたどる。
-同じSHAの別IDや照会の欠落を成功としない。
-
-```sh
-curl --cacert "${GITLAB_CA_CERT}" -H "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
-  "${API_BASE_URL}/api/v4/projects/<project-id>/pipelines/<pipeline-id>"
-curl --cacert "${GITLAB_CA_CERT}" -H "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
-  "${API_BASE_URL}/api/v4/projects/<project-id>/pipelines/<pipeline-id>/bridges?per_page=100&page=<page>"
-```
-
-実行IDの指定がない場合だけ次の一覧を使う。
-ジョブの照会は照合した実行IDについて行う。
-
-```sh
-curl --cacert "${GITLAB_CA_CERT}" -H "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
-  "${API_BASE_URL}/api/v4/projects/<project-id>/pipelines?sha=<完全SHA>&per_page=100&page=<page>"
-curl --cacert "${GITLAB_CA_CERT}" -H "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
-  "${API_BASE_URL}/api/v4/projects/<project-id>/pipelines/<pipeline-id>/jobs?include_retried=false&per_page=100&page=<page>"
-```
 
 ## 失敗ログ取得の例
 

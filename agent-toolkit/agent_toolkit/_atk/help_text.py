@@ -84,12 +84,12 @@ HELP: dict[str, dict[str, str]] = {
     },
     "atk config temporary": {
         "summary": "通常設定に重ねる一時指定を操作する",
-        "description": "通常設定に重ねる一時指定を操作する。\n\n目的: 工程別モデル、従量課金の週予算とCode Modeを期限付きで上書きする。\n利用場面: 緊急時の追加課金接続などを一時的に指定するとき。\n対象と出力: ローカルの単一の上書き集合を操作する。通常設定は保存し直さない。\n前提: set、clear、showを指定する。\n復元・後始末: clearで解除する。期限後は最新の通常設定へ戻る。",
+        "description": "通常設定に重ねる一時指定を操作する。\n\n目的: 工程別モデル、従量課金の週予算、Code ModeとClaudeの週次枠の取り置きを一時的に上書きする。\n利用場面: 緊急時の追加課金接続などを一時的に指定するとき。\n対象と出力: ローカルの単一の上書き集合を操作する。通常設定は保存し直さない。\n前提: set、clear、showを指定する。\n復元・後始末: clearで解除する。期限後は最新の通常設定へ戻る。",
         "epilog": "実行例:\n\n  atk config temporary show\n  atk config temporary clear",
     },
     "atk config temporary set": {
         "summary": "1つの一時設定を変更する",
-        "description": "1つの一時設定を変更する。\n\n目的: KEYをVALUEで一時指定する。\n利用場面: 通常設定を保ったまま次の起動へ別の値を適用するとき。\n対象と出力: 上書き集合へ追加し、--untilを集合全体の期限にする。保存値と期限を表示する。--json、エージェント環境、標準出力が端末でない場合は保存値と実効値をJSONで返す。稼働中のturnは切り替えない。\n前提: 値は通常設定と同じ書式。期限は時差付きISO 8601で指定する。工程別モデルには`execute_models`など複数形のキーを使う。\n復元・後始末: temporary clearで解除する。期限の省略時は明示解除まで維持する。",
+        "description": "1つの一時設定を変更する。\n\n目的: KEYをVALUEで一時指定する。\n利用場面: 通常設定を保ったまま次の起動へ別の値を適用するとき。\n対象と出力: 上書き集合へ追加し、--untilを集合全体の期限にする。保存値と期限を表示する。--json、エージェント環境、標準出力が端末でない場合は保存値と実効値をJSONで返す。稼働中のturnは切り替えない。\n前提: claude_weekly_reserve は off と次回のリセット時刻を示す --until を指定する。ほかの値は通常設定と同じ書式。期限は時差付きISO 8601で指定する。工程別モデルには`execute_models`など複数形のキーを使う。\n復元・後始末: temporary clearで解除する。期限を省略できるキーは省略時に明示解除まで維持する。",
         "epilog": "実行例:\n\n  atk config temporary set codex_payg_weekly_budget_usd 0\n  atk config temporary set claude_code_mode false --until 2030-01-01T12:00:00+09:00",
     },
     "atk config temporary clear": {

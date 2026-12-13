@@ -184,7 +184,8 @@ def _returned(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, name: str
     notes = tmp_path / "notes"
     wi_entry_files.entry_path(notes, name).write_text("---\ntype: awi\nstate: inbox\n---\n\n# 返したWI\n", encoding="utf-8")
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
-    monkeypatch.setattr(lease, "transition_positions", lambda _notes, paths: {path.name: (2, "return") for path in paths})
+    started = datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=1)
+    monkeypatch.setattr(lease, "last_start_times", lambda _notes, paths: {path.name: started for path in paths})
     assert lane_records.record_returns({name}, time.time()) == [_LANE_X]
 
 
@@ -214,7 +215,18 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
             ):
                 path = pathlib.Path(created["record_path"])
                 record = json.loads(path.read_text(encoding="utf-8"))
-                record.update(processed_wis=processed, integration={"phase": "finalized", "new_head": world.head})
+                git_repository.run_git(repo, "remote", "add", "origin", "https://github.com/test/repo.git")
+                git_repository.run_git(repo, "update-ref", "refs/remotes/origin/main", world.head)
+                manifest = {"wis": [{"name": wi, "commands": []} for wi in scenario.wis], "processed_wis": processed}
+                record.update(
+                    processed_wis=processed,
+                    integration={
+                        "phase": "finalized",
+                        "new_head": world.head,
+                        "integrated_head": world.head,
+                        "input": {"target": str(repo), "branch": "main", "manifest": manifest},
+                    },
+                )
                 lane_records.save(path, record)
             if "returned" in scenario.prepared:
                 _returned(tmp_path, monkeypatch, _Y)

@@ -11,6 +11,7 @@ import yaml
 from agent_toolkit._atk import (
     config_repositories,
     lane_prepare_outputs,
+    lane_publication,
     selection_resume,
     selection_validation,
 )
@@ -296,6 +297,8 @@ def _create(args: argparse.Namespace, callers: frozenset[str], *, bounded: bool 
             _lane_records.require_writable(existing, callers)
             selection_file = None if args.selection_file is None else str(args.selection_file.resolve())
             new_run = selection_file != existing.get("selection_file")
+            if new_run or args.wi:
+                lane_publication.require_previous_publication(existing, remaining_wis=None if new_run else args.wi)
             adding_only = _adds_wis_only(existing, args)
             previous_wis = list(existing.get("wis", []))
             existing["selection_file"] = selection_file

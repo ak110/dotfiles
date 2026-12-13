@@ -65,6 +65,7 @@ TEMPORARY_KEYS = frozenset(
         "codex_payg_weekly_budget_usd",
         "gemini_payg_weekly_budget_usd",
         "claude_code_mode",
+        "claude_weekly_reserve",
     }
 )
 
@@ -78,13 +79,19 @@ def temporary_values(state: dict[str, Any]) -> dict[str, str]:
     return {key: value for key, value in values.items() if key in TEMPORARY_KEYS}
 
 
-def temporary_settings() -> dict[str, str]:
+def temporary_settings(state: dict[str, Any] | None = None) -> dict[str, str]:
     """期限切れは現在の通常設定へ戻し、過去の保存値を書き戻さない。"""
-    state = read_settings()
+    if state is None:
+        state = read_settings()
     until = state.get("until")
     if until is not None and (not isinstance(until, str) or deadline(until) <= time.time()):
         return {}
-    return temporary_values(state)
+    values = temporary_values(state)
+    if "claude_weekly_reserve" in values:
+        profile = state.get("metadata", {}).get(f"{context_id()}:claude", {})
+        if not until or not profile.get("account") or profile["account"] != state.get("reserve_account"):
+            values.pop("claude_weekly_reserve")
+    return values
 
 
 def record_metadata(

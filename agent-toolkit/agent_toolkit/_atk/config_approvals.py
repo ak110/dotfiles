@@ -170,6 +170,8 @@ def _changes(tool_input: dict[str, Any]) -> list[tuple[str, str, str]]:
         )
         return [(key, _current(key, account=account), after)]
     if subcommand == "temporary" and tool_input.get("temporary_action") == "set" and isinstance(key, str):
+        if key == "claude_weekly_reserve":
+            return [(key, temporary_settings().get(key, "期間配分の方針"), str(tool_input.get("value")))]
         return [(key, _current(key), str(tool_input.get("value")))]
     if subcommand == "temporary":
         try:

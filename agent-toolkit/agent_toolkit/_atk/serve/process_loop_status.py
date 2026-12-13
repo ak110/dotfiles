@@ -175,9 +175,9 @@ def _usage(now: float) -> dict[str, str | bool | None]:
         if window is None or claude_quota_guard.stale(window, now=now):
             return None
         threshold = claude_quota_guard.effective_threshold(threshold, window, now=now)
-        if claude_quota_guard.exceeds_threshold(prediction, threshold=threshold):
+        if claude_quota_guard.exceeds_threshold(prediction, threshold=threshold, window=window, now=now):
             return f"週次枠の保護（閾値 {threshold:g}%）"
-        return False if prediction.kind in {"zero", "sufficient"} else None
+        return False if prediction.kind in {"zero", "sufficient", "exhausted"} else None
 
     def codex_reserve_state() -> str | bool | None:
         margin = config.codex_reserve_margin()

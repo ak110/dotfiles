@@ -419,7 +419,7 @@ def test_usage_output_includes_claude_quota_guard(
     assert "（期間配分の方針が取り置かないため、閾値を超えても止めない）" in guard_line and "新規起動を止める" not in guard_line
     assert (
         "Claude 上限の方針: 上限での待機=週次・5時間は別接続がなければ待つ、"
-        "手動利用の取り置き=取り置かない（期間配分の判断）" in lines
+        "手動利用の取り置き=取り置かない（期間配分の判断。エージェントが決定。ユーザーの指示は一時指定で優先）" in lines
     )
 
 
@@ -733,3 +733,28 @@ def test_old_host_temporary_values_never_reactivate(tmp_path, capsys):
         assert shown["effective"] == shown["temporary"]["values"] == allowed
         assert _main(tmp_path, "config", "temporary", "set", "claude_code_mode", "true") == 0
         assert json.loads(capsys.readouterr().out)["effective"] == allowed | {"claude_code_mode": "true"}
+
+
+def test_claude_reserve_temporary_setting_is_limited_to_the_observed_account(tmp_path, monkeypatch, capsys):
+    key = "claude_weekly_reserve"
+    usage_settings.record_metadata("claude", {"account": "one", "contract": "max"})
+    args = ("config", "temporary", "set", key, "off")
+    assert _main(tmp_path, *args) == 2
+    until = "1970-01-01T00:03:20+00:00"
+    assert _main(tmp_path, *args, "--until", until) == 0
+    assert config_resolution.claude_reserve_threshold() is None
+    assert _main(tmp_path, "config", "usage") == 0
+    assert f"取り置かない（一時指定、{until}まで）" in capsys.readouterr().out
+    monkeypatch.setattr(config_usage, "is_human_terminal", lambda _stream: True)
+    assert _main(tmp_path, "config", "temporary", "show", "--json") == 0
+    assert json.loads(capsys.readouterr().out)["effective"][key] == "off"
+    assert _main(tmp_path, "config", "usage", "--json") == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["metadata"]["claude"]["account"] == "one"
+    assert report["allocation"]["limits"]
+    assert report["claude_weekly_quota_guard"]["enabled"] is False
+    usage_settings.record_metadata("claude", {"account": "two", "contract": "max"})
+    assert config_resolution.claude_reserve_threshold() == 90
+    usage_settings.record_metadata("claude", {"account": "one", "contract": "max"})
+    monkeypatch.setattr(time, "time", lambda: 200.0)
+    assert config_resolution.claude_reserve_threshold() == 90

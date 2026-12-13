@@ -633,9 +633,7 @@ class _Loop:
         starting = st.pending_handoff is not None or st.orchestrator is None
         if starting and not self.supervisor.retries_at_check_interval():
             return True
-        return (self.directory / "stop.json").exists() or (
-            st.pending_handoff is None and (self.directory / "handoff.json").exists()
-        )
+        return (self.directory / "stop.json").exists() or (self.directory / "handoff.json").exists()
 
     def _poll_waiters(self) -> bool:
         if self.supervisor.state.orchestrator is None:

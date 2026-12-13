@@ -35,8 +35,11 @@ dotfilesの配布プラグインは、リリースworkflowの有無にかかわ�
 作業ツリーで編集した配布物は、配布と再起動の後に稼働中のhookや検査へ反映される（配布経路は冒頭を参照）。
 hookが新たに操作を止めた時と、修正の後も同じ事象が出るときは、修正が無効と判断する前に次を確かめる。
 
-1. 稼働中のバージョンを`~/.claude/plugins/installed_plugins.json`の`installPath`で確かめる（`~/.claude/plugins/data/`は展開先ではない）。
-   保持していたplugin rootが無効になったときも、このファイルから解決し直す。
+1. 操作を止めたホストで、実行時のplugin rootを確かめる。
+   導入版を変えた後や保持値が無効なときは、古い保持値を捨て、同じホストの手順で解決し直す。
+   - Claude Code: `~/.claude/plugins/installed_plugins.json`の`installPath`を調べる（`~/.claude/plugins/data/`は展開先ではない）。
+   - Codex: `agent-toolkit/skills/host-codex/SKILL.md`「Codexのplugin root解決」「agent-basicsの資源解決」に従う。
+     委譲の起動時に指定された配布物を、最新の導入先で置き換えない。
 2. 作業ツリーのファイルと稼働中のバージョンのファイルを比べてから、対応を決める。
 3. 常駐のMCPサーバー（`agents_server_mcp.py`など）は起動時に読んだモジュールを保持し続けるため、`agent-toolkit/agent_toolkit/`の変更はプロセスの再起動の後に反映される。
    `ps -eo pid,cmd`で起動スクリプトの絶対パスが対象の配布先と一致することを確かめ、`stat -c %Y /proc/<PID>`の起動時刻と対象ファイルの更新時刻を比べる。

@@ -270,6 +270,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
             sends.discard(task)
             if not sends:
                 self._active_sends.pop(session_id, None)
+                self._resume_locks.pop(session_id, None)
 
     async def _send_message_response(
         self,
@@ -533,8 +534,9 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
             await self._status_writer.drain()
         await self.take_over_orphaned_session(session_id)
         prompt = wrap_delivery_body(prompt)
+        resume_lock = self._resume_locks.setdefault(session_id, asyncio.Lock())
         while True:
-            async with self._resume_lock:
+            async with resume_lock:
                 pending = self._pending_resumes.get(session_id)
                 if pending is not None:
                     ticket, changed = pending.prompt.submit_or_observe(prompt)
@@ -577,7 +579,7 @@ class AgentsServerManager(manager_start.ManagerStart):  # pylint: disable=too-ma
                 await launch_requests.reject_stale_role_reply(session)
                 result = await self._send_with_resources(session, prompt)
             except SessionOwnerGoneError:
-                async with self._resume_lock:
+                async with resume_lock:
                     if self.sessions.get(session_id) is not session:
                         continue
                     self._expire_session(session_id)

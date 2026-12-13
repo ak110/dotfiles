@@ -306,8 +306,10 @@ Codexの起動はhost-codexの`start_submit`と`start_status`に従う。
    見直し担当は保存応答を確かめて終える。
    次に委譲する担当が、明示指定や端末の設定を反映した候補と起動応答の`launch_identity`を照合する。
 
-着手済みの作業を止めると使った枠と時間が無駄になり、追加消費が見込みを大きく変えない場合だけ、理由を付けて`claude_quota_override`を渡す。
-新しいレーンや作業のためには使わない。
+着手済みの作業を止めると使った枠と時間が無駄になり、追加消費が見込みを大きく変えない場合だけ、エージェントの判断で`start`か`send_message`に理由を付けて`claude_quota_override`を渡す。
+新しい作業には使わない。
+ユーザーが残りの枠の消費を指示した場合は、`atk config usage --json`で対象アカウントのClaude全体週次枠（`weekly_all`か`seven_day`）の`resets_at`を確かめる。
+他の一時指定と期限を共有するため、対象と期限への影響を確認し、既存の承認手順に従い`atk config temporary set claude_weekly_reserve off --until <全体週次枠の次回リセットの時差付き日時>`を使う。
 律速の工程を優先し、レビューを束ね、待つだけの往復を減らす。
 
 process-loopのオーケストレーターを自動で選ぶときは、Codexを最後に試す。

@@ -166,51 +166,6 @@ class TestFollowCancelled:
             == wait_ci.EXIT_SUCCESS
         )
 
-    @pytest.mark.parametrize(
-        ("final", "expected", "guidance"),
-        [
-            pytest.param(wait_ci.FollowTarget("descendant", ("sha2",)), wait_ci.EXIT_SUCCESS, None, id="still-descendant"),
-            pytest.param(wait_ci.FollowTarget("diverged"), wait_ci.EXIT_GH_ERROR, "改めてpush", id="diverged-after-grace"),
-            pytest.param(wait_ci.FollowTarget("same"), wait_ci.EXIT_GH_ERROR, "巻き戻し", id="rewound-to-original"),
-            pytest.param(
-                wait_ci.FollowTarget("descendant", ("sha3",)), wait_ci.EXIT_GH_ERROR, "別の子孫", id="other-descendant"
-            ),
-            pytest.param(
-                wait_ci.FollowTarget("descendant", ("sha2", "sha3")), wait_ci.EXIT_SUCCESS, None, id="advanced-past-follow"
-            ),
-            pytest.param(wait_ci.RunListError("compare failure"), wait_ci.EXIT_GH_ERROR, None, id="query-failed"),
-        ],
-    )
-    def test_success_rechecks_destination_after_grace(self, final, expected, guidance, capsys: pytest.CaptureFixture[str]):
-        # 登録猶予の後にpush先の先端が置き換わるか削除されたら、古い後続runの成功で終了0にしない。  pyfltr: allow-comment
-        cancelled = [_run(conclusion="cancelled", db_id=1, head_sha="sha1")]
-        follow = [_run(conclusion="success", db_id=2, head_sha="sha2")]
-        calls = {"n": 0}
-
-        def follow_target(_base):
-            calls["n"] += 1
-            if calls["n"] == 1:
-                return wait_ci.FollowTarget("descendant", ("sha2",))
-            if isinstance(final, Exception):
-                raise final
-            return final
-
-        assert (
-            _run_wait(
-                self._run_list_dispatch(cancelled, {"sha2": follow}),
-                follow_cancelled=True,
-                registration_grace=0.0,
-                follow_target_fn=follow_target,
-            )
-            == expected
-        )
-        assert calls["n"] == 2
-        if guidance is not None:
-            # 対象SHAが残る置き換えでは、対象SHAを失った時の「改めてpush」を案内しない。  pyfltr: allow-comment
-            next_action = _next_action(capsys.readouterr().err)
-            assert guidance in next_action
-            assert ("改めてpush" in next_action) == (guidance == "改めてpush")
-
     def test_all_cancelled_without_flag_returns_ci_failed(self):
         cancelled = [_run(conclusion="cancelled")]
         assert _run_wait(lambda _s: cancelled) == wait_ci.EXIT_CI_FAILED
@@ -416,13 +371,6 @@ def _fake_forge(responses: dict[str, Any], calls: list[str]):
 
 _BASE = "1" * 40
 _TIP = "2" * 40
-_SIDE = "5" * 40
-# 側枝のcommit（_SIDE）は比較範囲に入るが、_BASEを祖先に持たないため後続に数えない。 pyfltr: allow-comment
-_GITHUB_MERGED_SIDE_BRANCH = [
-    {"sha": _SIDE, "parents": [{"sha": "6" * 40}]},
-    {"sha": "3" * 40, "parents": [{"sha": _BASE}]},
-    {"sha": _TIP, "parents": [{"sha": "3" * 40}, {"sha": _SIDE}]},
-]
 
 
 class TestFollowTargetQuery:
@@ -443,7 +391,7 @@ class TestFollowTargetQuery:
                 {"ref": "refs/heads/main-other", "object": {"sha": "9" * 40}},
                 {"ref": "refs/heads/main", "object": {"sha": _TIP}},
             ],
-            f"compare/{_BASE}...{_TIP}": [{"status": compare_status, "commits": _GITHUB_MERGED_SIDE_BRANCH}],
+            f"compare/{_BASE}...{_TIP}": [{"status": compare_status, "commits": [{"sha": "3" * 40}, {"sha": _TIP}]}],
         }
         monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", _fake_forge(responses, calls))
 
@@ -487,13 +435,7 @@ class TestFollowTargetQuery:
                 {"name": "release/main", "commit": {"id": "9" * 40}},
             ],
             "repository/merge_base": {"id": merge_base},
-            "repository/compare": {
-                "commits": [
-                    {"id": _SIDE, "parent_ids": ["6" * 40]},
-                    {"id": "3" * 40, "parent_ids": [_BASE]},
-                    {"id": _TIP, "parent_ids": ["3" * 40, _SIDE]},
-                ]
-            },
+            "repository/compare": {"commits": [{"id": "3" * 40}, {"id": _TIP}]},
         }
         monkeypatch.setattr(wait_ci_forge, "_run_forge_json_command", _fake_forge(responses, calls))
 
