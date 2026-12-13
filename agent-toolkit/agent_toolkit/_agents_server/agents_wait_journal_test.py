@@ -393,6 +393,12 @@ def test_real_wait_blocks_until_a_new_end_arrives(
         "from agent_toolkit._common import state_paths\n"
         "state_root = pathlib.Path(sys.argv[1])\n"
         "state_paths.state_dir = lambda: state_root\n"
+        "from agent_toolkit._agents_server import agents_wait\n"
+        "poll_seconds = agents_wait._poll_seconds\n"
+        "def poll(elapsed):\n"
+        "    (state_root / 'waiting').touch()\n"
+        "    return poll_seconds(elapsed)\n"
+        "agents_wait._poll_seconds = poll\n"
         "atk.main(['agents', 'wait'])\n",
         encoding="utf-8",
     )
@@ -410,7 +416,11 @@ def test_real_wait_blocks_until_a_new_end_arrives(
         encoding="utf-8",
     )
     try:
-        time.sleep(3.0)
+        deadline = time.monotonic() + 15
+        while not (tmp_path / "waiting").exists():
+            assert process.poll() is None, process.communicate()
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
         assert process.poll() is None, process.communicate()
         _publish(wait_environment, "session-2", agent_message="新着")
         out, err = process.communicate(timeout=15)

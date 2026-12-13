@@ -291,7 +291,9 @@ def test_shared_settings_read_schedules_fetch_only_when_last_fetch_is_old(tmp_pa
     monkeypatch.setenv("AGENT_TOOLKIT_PRIVATE_NOTES", str(notes))
     monkeypatch.setattr(background_sync, "_quiet_checks", {})
     monkeypatch.setattr(background_sync.sync, "has_remote", lambda _notes: True)
-    last_fetch = time.time() - age
+    now = 1_800_000_000.0
+    monkeypatch.setattr(background_sync, "time", types.SimpleNamespace(time=lambda: now, monotonic=lambda: 100.0))
+    last_fetch = now - age
     monkeypatch.setattr(background_sync, "read_status", lambda _notes: {"last_fetch": last_fetch})
     monkeypatch.delenv(background_sync.DISABLE_BACKGROUND_SYNC_ENV)
     requests: list[pathlib.Path] = []
