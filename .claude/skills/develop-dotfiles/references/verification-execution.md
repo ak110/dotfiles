@@ -23,7 +23,7 @@
   dotfilesで指定するツールは`ruff-format`、`ruff-check`、`file-lines`、`claude-plugin-validate`とする。
   `ruff-format`は`--no-fix`でも整形を書き込むため、変更したPythonファイルの整形もこの形で行う。
   `claude-plugin-validate`は変更した`plugin.json`か`marketplace.json`を渡す。
-  `textlint`と`markdownlint`は枠外で動かないため、文書の検査は通常の枠を使う（pyfltr宛ての`20261214-090112-001.md`で対応予定）。
+  `textlint`と`markdownlint`は枠外で動かないため、文書の検査は通常の枠を使う。
   `file-lines`は全体を読む`pyproject.toml`、`.gitattributes`、`scripts/check_file_lines.py`、`scripts/skill_budgets.json`には使わない。
   成功記録を他の工程へ渡すときは、作業ツリーの環境のpyfltr（`.venv/bin/pyfltr`など）と同じ引数を`verify-command`に渡す（`uv run`で包むとpyfltrの実行と判定しない）。
   少数ファイルでの起動例は本書「操作例1」にある。
@@ -114,7 +114,7 @@ pytestの分割間で所要に偏りがあれば`.claude/skills/develop-dotfiles
 | `--collect-only`のpytest | 使わない |
 | `atk run-script verify-command` | 検証を実行するときは使う（子のpytestと`pyfltr run --short-static`は上の各行と同じ）。成功記録の再利用時は取らない。待ち始めに保持者を標準エラーへ出す。`--slot-wait-timeout <秒>`の上限（省略時はなし）に達すると、検証を起動せず終了コード75と`slot_wait_timed_out: true`で終える。これは未実行の初回であり、同じ対象を起動し直してよい |
 | `git diff --check`（ラッパー・統合で引数がHEADか完全OIDだけの形） | 使わない |
-| `scripts/pyfltr_precommit.py --review-static` | 使う（全体の型検査と横断テストを含む）。変更ファイルの整形とlintを先に枠外で済ませ、commitの後に1回だけ、自分の統合時検証と重ねずに実行する |
+| `scripts/pyfltr_precommit.py --review-static` | 使う（全体の型検査と横断テストを含む）。変更ファイルの整形とlint（文書の検査を除く）を先に枠外で済ませ、commitの後に1回だけ、自分の統合時検証と重ねずに実行する |
 
 枠はホスト全体で2つ（pyfltr 3.30.0以降）。
 pytestと統合の検証は開始からworker・子孫の回収まで枠を持ち、入れ子の実行は祖先の所有を継ぐ。
