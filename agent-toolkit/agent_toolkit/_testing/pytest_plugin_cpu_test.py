@@ -475,7 +475,6 @@ def test_exclusions_do_not_hide_budget_or_gross_overrun(
     ],
 )
 def test_accounting_joins_import_gc_and_keeps_owned_collection(monkeypatch, mode, expected) -> None:
-    before = cpu_accounting.snapshot()
     clock: collections.defaultdict[int, float] = collections.defaultdict(float)
     worker = mode.startswith("worker-")
     operation = mode.removeprefix("worker-")
@@ -517,6 +516,9 @@ def test_accounting_joins_import_gc_and_keeps_owned_collection(monkeypatch, mode
     automatic = gc.isenabled()
 
     gc.disable()
+    # pyfltr: allow-comment snapshotは全スレッドの自動GCを数えるため、止めてから基準を取り、
+    # pyfltr: allow-comment 他のスレッドの実時間の自動GCを差分へ入れない。
+    before = cpu_accounting.snapshot()
     try:
         with monkeypatch.context() as patch:
             patch.setattr(cpu_accounting, "_thread_cpu", lambda: clock[threading.get_ident()])
