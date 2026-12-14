@@ -49,25 +49,19 @@ api = "--settings" in sys.argv
 with open({ledger!r}, "a", encoding="utf-8") as ledger:
     ledger.write(json.dumps({{"api": api, "key": os.environ.get("GEMINI_API_KEY"), "argv": sys.argv[1:]}}) + "\\n")
 identifier = "conv-" + str(os.getpid())
-
-def emit(**fields):
-    print(json.dumps({{"jsonrpc": "2.0", **fields}}), flush=True)
-
+replies = {{"initialize": {{"protocolVersion": 1}}, "session/new": {{"sessionId": identifier}}}}
 for line in sys.stdin:
-    message = json.loads(line)
-    match message["method"]:
-        case "initialize":
-            emit(id=message["id"], result={{"protocolVersion": 1}})
-        case "session/new":
-            emit(id=message["id"], result={{"sessionId": identifier}})
-        case "session/set_config_option":
-            emit(id=message["id"], result={{}})
-        case "session/prompt":
-            exhausted = os.path.isfile({ledger!r} + ".exhausted")
-            text = "\\n⚠ Weekly quota reached. Resets in 120h0m0s.\\n" if exhausted and not api else "状態: completed"
-            update = {{"sessionUpdate": "agent_message_chunk", "content": {{"type": "text", "text": text}}}}
-            emit(method="session/update", params={{"sessionId": identifier, "update": update}})
-            emit(id=message["id"], result={{"stopReason": "end_turn"}})
+    request = json.loads(line)
+    if request["method"] == "session/prompt":
+        exhausted = os.path.isfile({ledger!r} + ".exhausted")
+        text = "\\n⚠ Weekly quota reached. Resets in 120h0m0s.\\n" if exhausted and not api else "状態: completed"
+        chunk = {{"sessionUpdate": "agent_message_chunk", "content": {{"type": "text", "text": text}}}}
+        notice = {{"method": "session/update", "params": {{"sessionId": identifier, "update": chunk}}}}
+        print(json.dumps({{"jsonrpc": "2.0", **notice}}), flush=True)
+        reply = {{"stopReason": "end_turn"}}
+    else:
+        reply = replies.get(request["method"], {{}})
+    print(json.dumps({{"jsonrpc": "2.0", "id": request["id"], "result": reply}}), flush=True)
 """
 
 
