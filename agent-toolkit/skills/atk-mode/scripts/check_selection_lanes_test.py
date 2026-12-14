@@ -1,5 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-
 import pathlib
 import typing
 
@@ -75,7 +73,7 @@ def test_public_check_accepts_zero_candidate_selection(
     (notes / "processing").mkdir(parents=True)
     path = tmp_path / "selection.yaml"
     _write_selection(path, [])
-    monkeypatch.setattr(check_selection._plan_file, "private_notes_root", lambda: notes)  # pylint: disable=protected-access
+    monkeypatch.setattr(check_selection._plan_file, "private_notes_root", lambda: notes)
     assert check_selection.main([str(path), "--work-dir", str(tmp_path)]) == 0, capsys.readouterr().err
 
 

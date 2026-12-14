@@ -33,10 +33,19 @@ function hostLabel(host) {
 
 // pyfltr: allow-comment 起動できない間は起動の欄（対象の選択、「起動」、2つの操作の使い分け）を出さず、理由の1行を示す（空の選択肢や押せないボタンを並べない）。
 // pyfltr: allow-comment 伝言は共有の受付を経て届き、起動の対象やスーパーバイザーの稼働に依らないため、「伝言を送る」はその間も使える。
-function setReason(message) {
-  launchable = !message;
+// pyfltr: allow-comment 画面の表示時の先読みは介入の欄を閉じたまま行うため、理由は控えておき、欄を開いている間だけ示す。
+// pyfltr: allow-comment 閉じた欄に文を置くと、状況欄の本文に取得の失敗やホスト名が混ざる。
+let pendingReason = null;
+function showReason() {
+  const message = details.open ? pendingReason : null;
   reason.textContent = message ?? "";
   reason.hidden = !message;
+}
+
+function setReason(message) {
+  launchable = !message;
+  pendingReason = message;
+  showReason();
   repositoryLabel.hidden = !launchable;
   repository.hidden = !launchable;
   submit.hidden = !launchable;
@@ -244,6 +253,7 @@ async function send(event) {
 }
 
 details.addEventListener("toggle", () => {
+  showReason();
   if (details.open) void loadTargets();
 });
 document.addEventListener("atk-screen-change", event => {

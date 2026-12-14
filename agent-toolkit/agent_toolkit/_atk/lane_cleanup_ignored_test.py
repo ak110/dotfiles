@@ -167,7 +167,7 @@ def test_delete_keeps_foreign_ignored_output_until_teardown_is_resolved(
     foreign = worktree / "data" / "mysql"
     foreign.mkdir(parents=True)
     (foreign / "payload").write_text("生成物", encoding="utf-8")
-    original_owner_check = lane.temp_permissions._require_owner  # noqa: SLF001  # pylint: disable=protected-access
+    original_owner_check = lane.temp_permissions._require_owner  # noqa: SLF001
 
     def require_owner(metadata: os.stat_result, path: pathlib.Path | str) -> None:
         if pathlib.Path(path) == foreign:
@@ -244,7 +244,7 @@ def test_recover_reaches_remove_hook_with_foreign_ignored_output(
     (foreign / "payload").write_text("生成物", encoding="utf-8")
     partially_integrated(record)
 
-    original_owner_check = lane.temp_permissions._require_owner  # noqa: SLF001  # pylint: disable=protected-access
+    original_owner_check = lane.temp_permissions._require_owner  # noqa: SLF001
 
     def require_owner(metadata: os.stat_result, path: pathlib.Path | str) -> None:
         if pathlib.Path(path) == foreign:
@@ -472,9 +472,9 @@ def test_integrated_lane_removes_test_records_and_unidentified_data(tmp_path, mo
 
 
 def test_packaged_cleanup_preserves_projection_without_manifest(tmp_path):
-    from agent_toolkit._atk import lane_worktree_cleanup  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk import lane_worktree_cleanup
 
     root = tmp_path / "agent-toolkit-codex"
     root.mkdir()
     (root / "GENERATED.md").write_text("# 自動生成ファイル\n", encoding="utf-8")
-    assert not lane_worktree_cleanup._registered_generated_directory(tmp_path, root.name + "/")  # pylint: disable=protected-access
+    assert not lane_worktree_cleanup._registered_generated_directory(tmp_path, root.name + "/")

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 # Codexだけを使う場合はClaude Agent SDKを読み込まない。
-# pylint: disable=import-outside-toplevel
 import asyncio
 import contextlib
 import datetime
@@ -555,7 +554,6 @@ class ClaudeStream(ClaudeTurns):
                             close_iterator = getattr(iterator, "aclose", None)
                             if callable(close_iterator):
                                 # Pylintは動的取得したacloseのCallableへのcastを呼出不能と誤推論する。
-                                # pylint: disable-next=not-callable
                                 await cast(Callable[[], Awaitable[None]], close_iterator)()
                         finally:
                             if usage_observer is not None:

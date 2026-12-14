@@ -546,7 +546,7 @@ def dispatch(args: argparse.Namespace, *, notify_owner: Callable[[str], bool] | 
         )
         return 1
     # 延期WIの照合は手動統合と関係なく担当が直せるため、`--force`でも降格しない。  pyfltr: allow-comment
-    from agent_toolkit._atk import lane_publication as _lane_publication  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk import lane_publication as _lane_publication
 
     if deferred := _lane_publication.reported_deferred_problems(record, report):
         outcome.report_failure(

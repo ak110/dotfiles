@@ -1,7 +1,4 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
 """setup_miseのwindowsの試験。"""
-
-# pylint: disable=protected-access
 
 import os
 import typing

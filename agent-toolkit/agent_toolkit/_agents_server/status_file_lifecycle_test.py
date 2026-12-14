@@ -1,5 +1,3 @@
-# pylint: disable=protected-access
-
 import argparse
 import asyncio
 import json

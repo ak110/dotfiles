@@ -1,5 +1,3 @@
-# pylint: disable=protected-access  # 対象分類・削除境界の内部関数を隔離環境で検証する。
-
 import os
 import types
 import typing

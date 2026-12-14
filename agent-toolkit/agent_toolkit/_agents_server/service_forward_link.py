@@ -37,7 +37,7 @@ class StartupDiscovery:
     def start(self) -> bool:
         if self._process is None:
             try:
-                self._process = subprocess.Popen(  # pylint: disable=consider-using-with
+                self._process = subprocess.Popen(
                     [str(self._python), "-m", "agent_toolkit._agents_server.mcp_discovery"],
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,

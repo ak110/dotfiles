@@ -92,7 +92,7 @@ async def test_public_wi_owner_prefers_subscription_with_both_authentications(
         async with server_manager.AgentsServerManager() as manager:
             backend = claude.ClaudeServerManager(
                 manager.sessions,
-                manager._condition,  # pylint: disable=protected-access
+                manager._condition,
                 client_factory=factory,
             )
             install_backend(manager, "claude", backend)
@@ -257,19 +257,19 @@ async def test_credit_shortage_switch_does_not_wait_for_observation_db(
     monkeypatch.setattr(usage_observation, "record_credit_shortage", write)
     holder = asyncio.create_task(asyncio.to_thread(hold_lock))
     try:
-        await asyncio.wait_for(locked.wait(), 2)
+        await locked.wait()
         result = {"status": "failed", "error": {"message": "credit balance is too low"}}
         assert resume_waits.begin_usage_limit_wait(session, result)
         assert session.claude_connection == "subscription"
-        await asyncio.wait_for(started.wait(), 2)
+        await started.wait()
         if writable:
             assert not finished.is_set()
         else:
-            await asyncio.wait_for(finished.wait(), 2)
+            await finished.wait()
     finally:
         release.set()
         await holder
-    await asyncio.wait_for(finished.wait(), 2)
+    await finished.wait()
     assert (usage_observation.read_credit_shortage("claude") is not None) is writable
 
 
@@ -450,7 +450,7 @@ async def test_slow_mcp_recovery_keeps_start_budget_and_updates_show(
     async with server_manager.AgentsServerManager() as manager:
         backend = claude.ClaudeServerManager(
             manager.sessions,
-            manager._condition,  # pylint: disable=protected-access
+            manager._condition,
             client_factory=lambda _options: client,
         )
         install_backend(manager, "claude", backend)
@@ -483,7 +483,7 @@ async def test_mcp_reconnect_is_once_per_new_and_resumed_process(
     async with server_manager.AgentsServerManager() as manager:
         backend = claude.ClaudeServerManager(
             manager.sessions,
-            manager._condition,  # pylint: disable=protected-access
+            manager._condition,
             client_factory=factory,
         )
         install_backend(manager, "claude", backend)

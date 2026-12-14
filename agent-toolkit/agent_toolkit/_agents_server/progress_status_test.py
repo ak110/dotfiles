@@ -323,7 +323,7 @@ def test_quiet_lane_distinguishes_live_commands_from_a_stall(tmp_path, monkeypat
     )
     monkeypatch.setattr(progress_evidence_lifecycle, "_last_commit", lambda *_: 100)
     report = progress_status.Report()
-    progress_status._sessions(report, assigned, {lane: worker}, 2000)  # noqa: SLF001  # pylint: disable=protected-access
+    progress_status._sessions(report, assigned, {lane: worker}, 2000)  # noqa: SLF001
     assert report.lanes[0]["command_active"] is worker
     assert [item["kind"] for item in report.attention] == ([] if worker else ["lane_stalled"])
     assert report.sessions == [{"model": "model", "session_id": lane[1], "seconds_since_activity": 1880}]
@@ -491,7 +491,7 @@ def test_underfilled_lanes_are_reported_only_when_the_limit_is_full_with_waiting
     observed = progress_findings.ScopeEvidence(frozenset(), {}, set(waiting), set(waiting), set(lanes), "clear", (), ((), ()))
     report = progress_status.Report()
     owners = listing.OwnerView(datetime.datetime(2026, 12, 7, tzinfo=datetime.UTC))
-    progress_status._repository(report, scope, observed, assigned, 0, owners)  # pylint: disable=protected-access
+    progress_status._repository(report, scope, observed, assigned, 0, owners)
     findings = [row for row in report.attention if row["kind"] == "lane_underfilled"]
     assert bool(findings) is underfilled
     row = report.repositories[0]
@@ -536,7 +536,7 @@ def test_long_unknown_processing_and_repeated_recheck_are_reported_for_the_user_
     monkeypatch.setattr(listing, "_lane_wis", frozenset)
     observed = progress_findings.ScopeEvidence(frozenset(), {}, set(), set(), set(), "clear", (), ((), ()))
     report = progress_status.Report()
-    progress_status._repository(  # pylint: disable=protected-access
+    progress_status._repository(
         report, scope, observed, progress_evidence.Assignments(complete=True), 0, listing.OwnerView(now)
     )
 
@@ -577,7 +577,7 @@ def test_cpu_saturation_names_the_action_to_take(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(progress_status.status_resources, "load_pressure", lambda: (25.0, 6))
     monkeypatch.setattr(progress_status.status_resources, "queue_pressure", lambda _now: None)
     report = progress_status.Report()
-    progress_status._resources(report, 0.0)  # pylint: disable=protected-access
+    progress_status._resources(report, 0.0)
     [issue] = [item for item in report.attention if item["kind"] == "cpu_saturated"]
     assert "長い試行・計測・分析スクリプトの開始" in issue["description"]
     report.freshness["checked_at"] = "2026-12-07T13:18:00+09:00"
@@ -658,9 +658,7 @@ def test_observation_deadline_only_suppresses_a_confirmed_assignment_until_its_d
     if record == "observation":
         assert observed.reflections[wi][0] is None
     report = progress_status.Report()
-    progress_status._repository(  # pylint: disable=protected-access
-        report, scope, observed, assigned, now.timestamp(), listing.OwnerView(now)
-    )
+    progress_status._repository(report, scope, observed, assigned, now.timestamp(), listing.OwnerView(now))
     rows = {row["kind"]: row for row in report.attention if row.get("wi") == wi}
     assert set(rows).intersection({"processing_long", "time_overrun", "observation_deadline"}) == expected
     if "observation_deadline" in rows:
@@ -683,7 +681,7 @@ def test_overrun_without_a_live_lane_shows_the_registered_lane(monkeypatch: pyte
     report = progress_status.Report(freshness={"checked_at": "2026-12-07T10:21:00+00:00"})
     for wi in ("20261207-111900-001.md", "20261207-120000-001.md"):
         report.issue("time_overrun", "github.com/example/repo", wi=wi, elapsed_seconds=28912, median_seconds=11037, lanes=[])
-    progress_status._registered_overrun_lanes(report)  # noqa: SLF001  # pylint: disable=protected-access
+    progress_status._registered_overrun_lanes(report)  # noqa: SLF001
     text = progress_status.format_text(report)
     assert "20261207-111900-001.md（経過28912秒、中央値11037秒、lane-10）" in text
     assert "20261207-120000-001.md（経過28912秒、中央値11037秒、レーン未確認）" in text
@@ -704,7 +702,7 @@ def test_released_cli_left_alive_is_reported_with_its_location(tmp_path: pathlib
         )
         assert session_registry.release("left-cli", reason="retention_expired")
         report = progress_status.Report(freshness={"checked_at": "2026-12-08T09:00:00+09:00"})
-        progress_status._released_leftovers(report)  # pylint: disable=protected-access
+        progress_status._released_leftovers(report)
         [issue] = report.attention
         assert (issue["kind"], issue["session_id"], issue["pid"], issue["cwd"]) == (
             "released_delegate_leftover",

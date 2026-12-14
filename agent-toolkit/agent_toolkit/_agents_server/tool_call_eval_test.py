@@ -12,8 +12,6 @@ from agent_toolkit._agents_server import logging_config, mcp_tools, mcp_transpor
 from agent_toolkit._testing import mcp_eval_client
 from agent_toolkit._testing.launch_requests_support import TaskManager
 
-# pylint: disable=protected-access
-
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 

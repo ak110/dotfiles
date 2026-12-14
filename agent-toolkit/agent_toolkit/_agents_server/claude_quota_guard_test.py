@@ -512,7 +512,7 @@ def test_process_loop_status_follows_the_limit_policy_for_the_guard(
     _exhausted_weekly_for_account(monkeypatch)
     _retired_values(row=retired, saved=retired)
     limit_policies.use(monkeypatch, "claude", reserve_percent=reserve)
-    shown = process_loop_status._usage(2_000_000_010)["Claude"]  # pylint: disable=protected-access
+    shown = process_loop_status._usage(2_000_000_010)["Claude"]
     assert (isinstance(shown, str) and "週次枠の保護" in shown) is stopped
     if not stopped:
         assert shown is False
@@ -521,9 +521,9 @@ def test_process_loop_status_follows_the_limit_policy_for_the_guard(
 def test_process_loop_status_uses_the_limit_policy_reserve(monkeypatch: pytest.MonkeyPatch) -> None:
     _record_claude_weekly(monkeypatch, percent=85.0, remaining_seconds=_WEEK_START_REMAINING)
     usage_settings.record_metadata("claude", {"account": "guard-test", "contract": "max", "account_key": "key-a"})
-    assert process_loop_status._usage(2_000_000_010)["Claude"] is None  # pylint: disable=protected-access
+    assert process_loop_status._usage(2_000_000_010)["Claude"] is None
     limit_policies.use(monkeypatch, "claude", reserve_percent=20)
-    shown = process_loop_status._usage(2_000_000_010)["Claude"]  # pylint: disable=protected-access
+    shown = process_loop_status._usage(2_000_000_010)["Claude"]
     assert isinstance(shown, str) and "閾値 80%" in shown
 
 
@@ -846,10 +846,10 @@ async def test_supervisor_orchestrator_launch_skips_only_the_pace_guard(tmp_path
     # 週の43%経過で使用率60%はペースの見込みだけで止まり、100%は上限到達で止まる。  pyfltr: allow-comment
     _record_claude_weekly(monkeypatch, percent=percent, remaining_seconds=4 * 86400)
     supervisor = sv.Supervisor(tmp_path / "supervisor", FakeOps(tmp_path))
-    arguments = supervisor._arguments()  # noqa: SLF001  # pylint: disable=protected-access
+    arguments = supervisor._arguments()  # noqa: SLF001
     (tmp_path / "supervisor" / sv.WORK_DIRECTORY).mkdir(parents=True, exist_ok=True)
     assert launch_requests.supervisor_launch(arguments["mode"], arguments["model_type"], arguments["label"])
-    audit = supervisor._audit_arguments()  # noqa: SLF001  # pylint: disable=protected-access
+    audit = supervisor._audit_arguments()  # noqa: SLF001
     assert not launch_requests.supervisor_launch(audit["mode"], audit.get("model_type"), audit.get("label"))
     caplog.set_level("INFO", logger="agent-toolkit.agents-server.configured-model")
 
@@ -890,7 +890,7 @@ async def test_pace_exempt_orchestrator_start_submit_requery_creates_one_session
     )
     _record_claude_weekly(monkeypatch, percent=60.0, remaining_seconds=round(0.70 * 7 * 86400))
     supervisor = sv.Supervisor(tmp_path / "supervisor", FakeOps(tmp_path))
-    arguments = supervisor._arguments()  # noqa: SLF001  # pylint: disable=protected-access
+    arguments = supervisor._arguments()  # noqa: SLF001
     (tmp_path / "supervisor" / sv.WORK_DIRECTORY).mkdir(parents=True, exist_ok=True)
     requests = service_start_requests.StartRequests(tmp_path / "start-requests", "supervisor-test")
     rid = launches.request_id("supervisor-1", "orchestrator:0")
@@ -941,3 +941,29 @@ async def test_pace_exempt_orchestrator_start_submit_requery_creates_one_session
         assert len(claude_backend.start_calls) == 1
         assert len(manager.sessions) == 1
         await requests.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("percent", [60.0, 100.0])
+async def test_allocation_review_launch_skips_only_the_pace_guard(tmp_path, monkeypatch, percent):
+    from agent_toolkit._agents_server import mcp_tools, plugin_root, session_errors
+    from agent_toolkit._testing.agents_server_support_common import _manager_with_fake
+
+    monkeypatch.setattr(
+        atk_config, "parse_unresolved_model_candidates", lambda *_args, **_kwargs: [("claude", "sonnet", "medium")]
+    )
+    _record_claude_weekly(monkeypatch, percent=percent, remaining_seconds=4 * 86400)
+    document = plugin_root.SERVER_PLUGIN_ROOT / "skills/delegate/roles/allocation-review.subagent.md"
+    async with _manager_with_fake("claude") as (manager, claude_backend):
+        monkeypatch.setattr(mcp_tools, "_MANAGER", manager)
+        arguments = {"cwd": str(tmp_path), "subagent_md_path": "allocation-review", "whole_contract_path": str(document)}
+        if percent < 100:
+            started = await mcp_tools.start(**arguments)
+            assert manager.sessions[started["session_id"]].engine == "claude"
+        else:
+            with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
+                await mcp_tools.start(**arguments)
+        # 同じ工程名でも見直し以外の起動はペース保護のまま止まる。  pyfltr: allow-comment
+        with pytest.raises(session_errors.ActionableRuntimeError, match="Claude週次枠の保護"):
+            await manager.start("review_fast", "作業", str(tmp_path))
+        assert len(claude_backend.start_calls) == (1 if percent < 100 else 0)

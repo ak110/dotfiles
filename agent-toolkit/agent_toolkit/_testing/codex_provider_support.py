@@ -15,7 +15,6 @@ from agent_toolkit._testing.agents_server_support import FakeCodexClient
 from agent_toolkit._testing.config_support import observe_stopping_subscriptions, zero_credit_cap
 
 # 公開操作へ渡す状態とRPC応答を準備する。
-# pylint: disable=protected-access
 
 
 class ProviderClient(FakeCodexClient):

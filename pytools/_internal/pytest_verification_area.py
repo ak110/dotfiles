@@ -66,18 +66,3 @@ def claim(path: pathlib.Path) -> None:
     # 同じ空の親を並行して指定しても、pytestがfixturesを初期化できるのは一方だけにする。pyfltr: allow-comment
     with (path.parent / sweep.OWNER_FILE).open("x", encoding="ascii") as stream:
         stream.write(sweep.owner_token())
-
-
-def used_during(path: pathlib.Path, *, started_ns: int, finished_ns: int) -> bool:
-    marker = path.parent / sweep.OWNER_FILE
-    try:
-        metadata = marker.lstat()
-        if not stat.S_ISREG(metadata.st_mode) or paths.is_link(metadata) or not stat.S_ISDIR(path.lstat().st_mode):
-            return False
-        token = marker.read_text(encoding="ascii")
-    except OSError, UnicodeError:
-        return False
-    recorded = metadata.st_mtime_ns
-    # 秒単位のファイルシステムでは実行と記録が同じ秒に収まり得る。所有の印は再実行で更新されない。pyfltr: allow-comment
-    upper = recorded if recorded % 1_000_000_000 else recorded + 999_999_999
-    return 0 < started_ns <= min(upper, finished_ns) and recorded <= finished_ns and not sweep.owner_alive(token)

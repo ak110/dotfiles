@@ -109,8 +109,8 @@ def test_deferred_log_is_announced_once_if_bootstrap_cannot_start_runtime(tmp_pa
 )
 def test_locked_bootstrap(tmp_path: pathlib.Path, stage: str, label: str, expected: int) -> None:
     """ロック保持者と無関係な子は残し、中断だけが再試行・後続処理を止める。"""
-    import fcntl  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,import-error
-    import pty  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,import-error
+    import fcntl  # noqa: PLC0415
+    import pty  # noqa: PLC0415
 
     interrupt = expected == 130
     _write_tools(tmp_path, stage)

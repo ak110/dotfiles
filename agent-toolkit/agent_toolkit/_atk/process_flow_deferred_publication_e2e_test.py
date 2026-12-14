@@ -510,3 +510,82 @@ def test_integrated_report_requires_resume_record_of_deferred_wi(flow: _Flow, st
     code, out, err = _check_publication(flow, base, head, "--record", str(owner), "--wi", deferred)
     assert code == 0, err
     assert json.loads(out)["wis"] == [deferred] and json.loads(out)["candidate"] == head
+
+
+@pytest.mark.parametrize("case", ["attributed", "unattributed"])
+@pytest.mark.cpu_limit(
+    5.0,
+    reason="採用・公開済みWIのCI修正を統合した後、CI失敗のAWIを割当へ足して同じ承認HEADで延期として追加統合し、"
+    "公開前照合までを正規CLIで対照する。",
+)
+def test_ci_failure_awi_is_appended_as_deferred_at_the_same_head(
+    flow: _Flow, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    allow_lanes(monkeypatch, 2)
+    repo = str(flow.repo)
+    cause, failure = (_add_awi(flow, title) for title in ("CIで失敗した採用済み", "CI失敗"))
+    lane = _publication_lane(flow, cause)
+    flow.ok("wi", "start-processing", cause, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    base = _implement(flow, lane, cause)
+    adopted = _manifest(flow, [{"name": cause, "commands": [_adopt(flow, cause, base)]}], processed_wis=[cause])
+    code, result, err = _integrate(flow, lane, base, adopted)
+    assert code == 0 and result["phase"] == "finalized", err
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", base)
+    work = pathlib.Path(lane["worktree"])
+    (work / "src" / "fix.py").write_text("VALUE = 2\n", encoding="utf-8")
+    git_repository.commit_all(work, f"fix: CI修正\n\nWI: {cause}\nWI: {failure}")
+    if case == "unattributed":
+        git_repository.run_git(work, "commit", "--allow-empty", "--quiet", "-m", "fix: 出所不明")
+    fixed = git_repository.git_output(work, "rev-parse", "HEAD")
+    code, result, err = _integrate(
+        flow, lane, fixed, _manifest(flow, [{"name": cause, "commands": []}], processed_wis=[]), "--restart-review"
+    )
+    assert code == 0 and result["phase"] == "finalized", err
+    owner = pathlib.Path(lane["record_path"])
+    args = ("--record", str(owner), "--wi", failure)
+    code, out, err = _check_publication(flow, base, fixed, "--record", str(owner), "--wi", cause)
+    assert code == 1 and not out, (out, err)
+    assert ("出所" in err) if case == "unattributed" else (failure in err and "atk lane create" in err), err
+
+    # 割当へ足したCI失敗のAWIを、同じ承認HEADのまま延期として追加統合する。  pyfltr: allow-comment
+    _publication_lane(flow, cause, failure)
+    _observation_resume(flow, failure, fixed)
+    rows = [{"name": cause, "commands": []}, {"name": failure, "commands": []}]
+    appended = _manifest(flow, rows, processed_wis=[])
+    code, _, err = _integrate(flow, lane, fixed, appended, "--check-only")
+    assert code == 2 and failure in err and "processingでない" in err and "start-processing" in err, err
+    flow.ok("wi", "start-processing", failure, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    code, checked, err = _integrate(flow, lane, fixed, appended, "--check-only")
+    assert code == 0 and checked["passed"], err
+    code, result, err = _integrate(flow, lane, fixed, appended)
+    assert code == 0 and result["phase"] == "finalized" and result["integrated_head"] == fixed, err
+    saved = json.loads(owner.read_text(encoding="utf-8"))["integration"]["input"]["manifest"]
+    assert {row["name"] for row in saved["wis"]} == {cause, failure}
+    _integrated_report(flow, owner, lane["lane"], fixed, failure, fixed)
+    code, out, err = _check_publication(flow, base, fixed, *args, "--wi", cause)
+    if case == "unattributed":
+        assert code == 1 and not out and "出所" in err, err
+        return
+    assert code == 0, err
+    assert json.loads(out)["candidate"] == fixed and set(json.loads(out)["wis"]) == {failure, cause}
+
+
+@pytest.mark.cpu_limit(3.0, reason="観測の再開記録を残して採用したAWIを、修正だけで再統合する統合前照合を正規CLIで確かめる。")
+def test_adopted_wi_with_resume_record_is_not_a_deferred_candidate(flow: _Flow) -> None:
+    deferred, lane, initial, reviewed = _deferred_lane(flow)
+    idle = [row for row in json.loads(initial.read_text(encoding="utf-8"))["wis"] if row["name"] != deferred]
+    fixed = _add_trailer(lane, deferred)
+    _observation_resume(flow, deferred, fixed)
+    rows = [{"name": deferred, "commands": [_adopt(flow, deferred, fixed)]}, *idle]
+    code, result, err = _integrate(flow, lane, fixed, _manifest(flow, rows, processed_wis=[deferred]))
+    assert code == 0 and result["phase"] == "finalized", err
+    assert reviewed != fixed
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", result["integrated_head"])
+    worktree = pathlib.Path(lane["worktree"])
+    git_repository.run_git(worktree, "commit", "--allow-empty", "--quiet", "-m", f"fix: 採用後の修正\n\nWI: {deferred}")
+    head = git_repository.git_output(worktree, "rev-parse", "HEAD")
+    manifest = _manifest(flow, [{"name": deferred, "commands": []}, *idle], processed_wis=[])
+    code, checked, err = _integrate(flow, lane, head, manifest, "--restart-review", "--check-only")
+    assert code == 0 and checked["passed"], err

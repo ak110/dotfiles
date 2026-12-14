@@ -316,7 +316,7 @@ class FakeEnvironmentRegistry:
         self.writes: list[tuple[str, str, int]] = []
 
     def install(self, monkeypatch: typing.Any) -> None:
-        from pytools._internal import winutils  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        from pytools._internal import winutils  # noqa: PLC0415
 
         monkeypatch.setattr(winutils, "import_winreg", lambda: self)
         monkeypatch.setattr(winutils, "read_user_env_var", self.read_user)

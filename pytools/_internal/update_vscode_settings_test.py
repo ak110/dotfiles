@@ -7,7 +7,7 @@ import pytest
 
 from pytools._internal import update_vscode_settings as mod
 
-_MARKDOWN_STYLE_URL = mod._MARKDOWN_STYLE_URL  # noqa: SLF001  # pylint: disable=protected-access  # 本番URLとのSSOT保持のため直接参照
+_MARKDOWN_STYLE_URL = mod._MARKDOWN_STYLE_URL  # noqa: SLF001  # 本番URLとのSSOT保持のため直接参照
 
 
 def _hex_to_rgb(color: str) -> tuple[int, int, int]:
@@ -27,7 +27,7 @@ def _make_settings_dir(tmp_path: Path, *, is_windows: bool) -> Path:
 
 class TestHostnameColor:
     def test_palette_brightness_not_too_dark(self) -> None:
-        for color in mod._HOST_COLORS:  # noqa: SLF001  # pylint: disable=protected-access  # パレット全色の品質検証はrun()経由で到達不能（1ホスト=1色のみ返るため）。writing-standardsの例外条件（引数注入では到達不能なロジックに限り最小限の範囲で許容）に該当
+        for color in mod._HOST_COLORS:  # noqa: SLF001  # パレット全色の品質検証はrun()経由で到達不能（1ホスト=1色のみ返るため）。writing-standardsの例外条件（引数注入では到達不能なロジックに限り最小限の範囲で許容）に該当
             r, g, b = _hex_to_rgb(color)
             luminance = 0.299 * r + 0.587 * g + 0.114 * b
             assert luminance >= 140, f"パレット色 {color} が暗すぎる (輝度: {luminance:.1f})"
@@ -35,7 +35,7 @@ class TestHostnameColor:
     def test_palette_min_distance(self) -> None:
         min_distance = min(
             math.dist(_hex_to_rgb(a), _hex_to_rgb(b))
-            for a, b in itertools.combinations(mod._HOST_COLORS, 2)  # noqa: SLF001  # pylint: disable=protected-access  # パレット全色の品質検証はrun()経由で到達不能（1ホスト=1色のみ返るため）。writing-standardsの例外条件（引数注入では到達不能なロジックに限り最小限の範囲で許容）に該当
+            for a, b in itertools.combinations(mod._HOST_COLORS, 2)  # noqa: SLF001  # パレット全色の品質検証はrun()経由で到達不能（1ホスト=1色のみ返るため）。writing-standardsの例外条件（引数注入では到達不能なロジックに限り最小限の範囲で許容）に該当
         )
         assert min_distance >= 40.0, f"パレット内の最小ペア距離 {min_distance:.2f} が閾値 40 を下回っている"
 
@@ -218,7 +218,7 @@ class TestJsoncCommentPreservation:
         )
         target.write_text(existing_text, encoding="utf-8")
 
-        mod._apply(managed, target)  # noqa: SLF001  # pylint: disable=protected-access
+        mod._apply(managed, target)  # noqa: SLF001
 
         text = target.read_text(encoding="utf-8")
         assert "// ユーザーコメント" in text
@@ -234,7 +234,7 @@ class TestJsoncCommentPreservation:
         existing_text = '{\n  // ユーザーコメント\n  "editor.fontSize": 14\n}\n'
         target.write_text(existing_text, encoding="utf-8")
 
-        mod._apply(managed, target)  # noqa: SLF001  # pylint: disable=protected-access
+        mod._apply(managed, target)  # noqa: SLF001
 
         text = target.read_text(encoding="utf-8")
         assert "// ユーザーコメント" not in text

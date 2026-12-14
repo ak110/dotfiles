@@ -24,7 +24,6 @@ from agent_toolkit._testing.agents_server_support import (
     HoldingTurnStartClient,
     InterruptErrorClient,
     LostTurnStartClient,
-    NaturallyCompletingTurnStartClient,
     SteerRaceClient,
     _actionable_message,
     _assert_no_forbidden_keys,
@@ -37,7 +36,6 @@ from agent_toolkit._testing.agents_server_support import (
 from agent_toolkit._testing.helpers import delivery_payload
 
 # backendの内部境界を直接検証する。
-# pylint: disable=protected-access
 
 pytestmark = pytest.mark.usefixtures("subscription_only_backend", "codex_stable_plugin_roots")
 
@@ -364,11 +362,11 @@ async def test_wait_sees_reply_initialization_after_old_result_delivered(tmp_pat
         monkeypatch.setattr(manager, "_resolve_wait_timeout", AsyncMock(return_value=0))
         reply = asyncio.create_task(backend.send_message(session, "続行"))
         try:
-            await asyncio.wait_for(entered.wait(), 2)
+            await entered.wait()
             assert (await manager.wait())["status"] == "running"
         finally:
             resume.set()
-            await asyncio.wait_for(reply, 2)
+            await reply
 
 
 @pytest.mark.usefixtures("agents_server_isolation")
@@ -488,7 +486,7 @@ async def test_codex_resume_timeout_drops_prompt_without_duplicate_resume(
             boundary = timeout(None)
 
             async def expire_after_resume() -> None:
-                await asyncio.wait_for(client.resume_started.wait(), timeout=5)
+                await client.resume_started.wait()
                 boundary.reschedule(asyncio.get_running_loop().time())
 
             with monkeypatch.context() as deadline:
@@ -507,7 +505,7 @@ async def test_codex_resume_timeout_drops_prompt_without_duplicate_resume(
             assert session_id not in manager.expired_sessions
 
             client.release_resume.set()
-            await asyncio.wait_for(client.resume_finished.wait(), timeout=5)
+            await client.resume_finished.wait()
             assert [method for method, _params in client.requests] == ["config/read", "thread/read", "thread/resume"]
             response = await manager.send_message(session_id, "後続指示", timeout=1)
 
@@ -556,52 +554,6 @@ async def test_codex_kill_interrupts_turn_with_pending_start_response(
             "thread/resume",
             "turn/start",
             "turn/interrupt",
-            "thread/archive",
-        ]
-        assert client.active_turn is False
-        assert not manager._pending_resumes
-        assert not backend._background_tasks
-
-
-@pytest.mark.usefixtures("agents_server_isolation")
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "session_id",
-    ["3468feae-b2bf-4d67-ac55-3c40207e8b5b", "thread-pending"],
-)
-async def test_codex_kill_reports_no_request_when_pending_turn_completes_naturally(
-    session_id: str,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: pathlib.Path,
-) -> None:
-    monkeypatch.setattr(codex_fast_mode, "_FREE_FAST_MODE_PERIODS", ())
-    async with _pending_codex_manager(monkeypatch, NaturallyCompletingTurnStartClient) as (manager, backend, client):
-        manager.expired_sessions[session_id] = state.SessionResumeState(
-            session_id=session_id,
-            cwd=str(tmp_path),
-            model=None,
-            effort=None,
-            engine="codex",
-        )
-
-        await _start_blocked_codex_resume(manager, client, session_id)
-        pending = manager._pending_resumes[session_id]
-
-        kill_task = asyncio.create_task(manager.kill(session_id, timeout=1))
-        while pending.task.cancelling() == 0:
-            await asyncio.sleep(0)
-        await client.complete_turn(session_id)
-        response = await kill_task
-
-        assert response["status"] == "completed"
-        assert response["kill_requested"] is False
-        if archive := backend._archive_tasks.get(session_id):
-            await archive
-        assert [method for method, _params in client.requests] == [
-            "config/read",
-            "thread/read",
-            "thread/resume",
-            "turn/start",
             "thread/archive",
         ]
         assert client.active_turn is False

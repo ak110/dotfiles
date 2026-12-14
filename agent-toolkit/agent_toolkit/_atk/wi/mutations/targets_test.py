@@ -500,12 +500,12 @@ def test_edit_cli_rejects_removed_plan_file_option_without_changes(
     worktree = tmp_path / "target-worktree"
     worktree.mkdir()
     monkeypatch.setattr(
-        wi_add,  # pylint: disable=protected-access
+        wi_add,
         "resolve_add_target",
         lambda _value: ("github.com/example/foo", worktree),
     )
     monkeypatch.setattr(mutation_targets, "_local_worktree_repo_id", lambda _path: "github.com/example/foo")
-    monkeypatch.setattr(wi_add, "resolve_head_commit", lambda _path: current_head)  # pylint: disable=protected-access
+    monkeypatch.setattr(wi_add, "resolve_head_commit", lambda _path: current_head)
     resolved: list[tuple[pathlib.Path, str]] = []
 
     def resolve_commit(path: pathlib.Path, revision: str) -> str:
@@ -630,7 +630,7 @@ def test_git_head_rejects_non_oid_with_status_guidance(
     )
 
     with pytest.raises(_wi_web_input.WebInputError) as exc_info:
-        mutation_targets._git_head(tmp_path)  # pylint: disable=protected-access
+        mutation_targets._git_head(tmp_path)
 
     assert f"git -C {tmp_path} status" in exc_info.value.next_action
 
@@ -651,7 +651,7 @@ def test_entry_target_repo_failure_guides_to_show_and_report(
     path = tmp_path / "broken.md"
 
     with pytest.raises(SystemExit) as exc_info:
-        mutation_targets.entry_target_repo(path, text)  # pylint: disable=protected-access
+        mutation_targets.entry_target_repo(path, text)
 
     assert exc_info.value.code == 2
     failure, next_action = capsys.readouterr().err.splitlines()

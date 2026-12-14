@@ -1,5 +1,4 @@
 # 取り込みを待つ間に置き換わった旧CLIの資源を、元の世代で閉じてから取り込み待ちを終えることを検証する。  pyfltr: allow-comment
-# pylint: disable=protected-access
 
 import pathlib
 import types

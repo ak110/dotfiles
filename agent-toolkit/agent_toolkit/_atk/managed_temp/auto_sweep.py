@@ -49,7 +49,7 @@ def _start_worker() -> None:
     environment["PYTHONPATH"] = root + (os.pathsep + previous if previous else "")
     inherited_venv.record_launch_value(environment, "PYTHONPATH", previous)
     # 子が親のパイプを保持するとCLI終了後も呼び出し元が待つ。  # pyfltr: allow-comment
-    worker = subprocess.Popen(  # noqa: SIM115  # pylint: disable=consider-using-with
+    worker = subprocess.Popen(  # noqa: SIM115
         [sys.executable, "-P", "-m", "agent_toolkit._atk.managed_temp.auto_sweep"],
         env=environment,
         stdin=subprocess.DEVNULL,

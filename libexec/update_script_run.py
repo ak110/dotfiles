@@ -14,9 +14,9 @@ import tempfile
 from dataclasses import dataclass
 
 if sys.platform == "win32":
-    import _winapi  # pylint: disable=import-error
+    import _winapi
     import ctypes
-    import msvcrt  # pylint: disable=import-error
+    import msvcrt
 
 _STDERR = "_DOTFILES_UV_STDERR"
 _SCRIPT = pathlib.Path(__file__).with_name("update_dotfiles.py")
@@ -86,7 +86,7 @@ def restore_stderr() -> None:
             raise ctypes.WinError(ctypes.get_last_error())
         # コンソールではWindowsConsoleIO、リダイレクト先ではFileIOを選び直す。
         # 標準ストリームとしてプロセスの終了まで使う。
-        sys.stderr = sys.__stderr__ = open(  # noqa: SIM115  # pylint: disable=consider-using-with
+        sys.stderr = sys.__stderr__ = open(  # noqa: SIM115
             2, "w", encoding="utf-8", errors="replace", buffering=1, closefd=False
         )
 

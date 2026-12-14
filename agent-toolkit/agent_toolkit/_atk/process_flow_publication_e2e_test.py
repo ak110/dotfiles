@@ -495,3 +495,61 @@ def _published_part(flow: _Flow, first: str, second: str, *, shared: bool) -> di
         "observation_only": [outstanding],
         "changes": changes,
     }
+
+
+@pytest.mark.cpu_limit(3.0, reason="実Gitで同じレーンを2回統合し、送信済みの前便分を重ねた旧形の所有登録を照合する。")
+def test_publication_excludes_wis_processed_by_sent_previous_integration(flow: _Flow) -> None:
+    """当回の処置済みWIへ送信済みの前便分を重ねて最終化した所有登録は、当回分だけを公開集合として照合する。
+
+    統合の入力検査が重複を拒否する前に最終化された記録の形を、所有登録の当回の入力を書き換えて再現する。
+    pyfltr: allow-comment
+    """
+    previous, current = _add_awi(flow, "前便"), _add_awi(flow, "当回")
+    repo = str(flow.repo)
+    published = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", published)
+    lane = _publication_lane(flow, previous, current)
+    owner = pathlib.Path(lane["record_path"])
+    for wi in (previous, current):
+        flow.ok("wi", "start-processing", wi, "--target-repo", repo)
+    flow.ok("wi", "commit")
+    first = _implement(flow, lane, previous)
+    rows = [{"name": previous, "commands": [_adopt(flow, previous, first)]}, {"name": current, "commands": []}]
+    code, result, error = _integrate(flow, lane, first, _manifest(flow, rows, processed_wis=[previous]))
+    assert code == 0 and result["phase"] == "finalized", error
+    sent = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    report = {
+        "lane_id": owner.stem,
+        "phase": "integrated",
+        "head": first,
+        "integrated_head": sent,
+        "summary": "前便",
+        "outcome": {
+            "plans": [],
+            "adopted": [previous],
+            "rejected": [],
+            "deferred": [],
+            "agent_docs": [],
+            "agent_docs_total": [],
+        },
+    }
+    (flow.tmp / "previous.json").write_text(json.dumps(report), encoding="utf-8")
+    flow.ok("lane", "report", "--record", str(owner), "--file", str(flow.tmp / "previous.json"))
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", sent)
+
+    second = _implement(flow, lane, current)
+    rows = [{"name": previous, "commands": []}, {"name": current, "commands": [_adopt(flow, current, second)]}]
+    code, result, error = _integrate(flow, lane, second, _manifest(flow, rows, processed_wis=[current]))
+    assert code == 0 and result["phase"] == "finalized", error
+    candidate = git_repository.git_output(flow.repo, "rev-parse", "HEAD")
+    stored = json.loads(owner.read_text(encoding="utf-8"))
+    stored["integration"]["input"]["manifest"]["processed_wis"] = [previous, current]
+    owner.write_text(json.dumps(stored), encoding="utf-8")
+
+    code, out, error = _check_publication(flow, sent, candidate, "--record", str(owner), "--wi", current)
+    assert code == 0, error
+    assert json.loads(out)["wis"] == [current] and json.loads(out)["carried_over"] == [previous]
+    # 前便を送信していなければ、前便のtrailerが送信範囲に入り、前便分は除かない。  pyfltr: allow-comment
+    git_repository.run_git(flow.repo, "update-ref", "refs/remotes/origin/main", published)
+    code, _, error = _check_publication(flow, published, candidate, "--record", str(owner), "--wi", current)
+    assert code == 1 and "公開対象のWI集合が今回の統合の公開集合と一致しない" in error

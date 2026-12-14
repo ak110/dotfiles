@@ -1,7 +1,5 @@
 """伝言の配達を待つ照会が4種類の結果を返す。  pyfltr: allow-comment"""
 
-# pylint: disable=protected-access,unused-import
-
 from __future__ import annotations
 
 import argparse

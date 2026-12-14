@@ -119,7 +119,7 @@ class SdkResource:
 
             async def watch_plugins() -> None:
                 assert reloader is not None
-                from claude_agent_sdk import SystemMessage  # pylint: disable=import-outside-toplevel
+                from claude_agent_sdk import SystemMessage
 
                 while True:
                     await reloader.wait_for_change()
@@ -165,7 +165,7 @@ class SdkResource:
                             result.set_result(plugin_state(plugin_cleanup_error))
                             continue
                         # SDKの既存control request接続を、同じ所有taskで使う。
-                        target = raw._query if name == "_send_control_request" else raw  # pylint: disable=protected-access
+                        target = raw._query if name == "_send_control_request" else raw
                         if name == "query_child_completion":
                             value = list(await query_child_completion(raw, arguments["prompt"]))
                         else:

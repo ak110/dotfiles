@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from agent_toolkit._agents_server.manager_start import ManagerStart
 
 
-class ManagerModeStart(manager_wait.ManagerWait):  # pylint: disable=too-many-ancestors  # 責務別のmixinへ分割したため。
+class ManagerModeStart(manager_wait.ManagerWait):
     async def start_explore(
         self,
         prompt: str,

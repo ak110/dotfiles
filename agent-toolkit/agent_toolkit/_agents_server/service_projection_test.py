@@ -56,7 +56,7 @@ async def test_flush_waits_registration_started_while_draining_other_session(
         shared_roots.StatusFileIdentity("root", "root.json", None),
         cast(service_projection.ProjectionHub, hub),
     )
-    writer._active = True  # pylint: disable=protected-access
+    writer._active = True
     published: list[str] = []
 
     async def publish_first() -> None:
@@ -65,7 +65,7 @@ async def test_flush_waits_registration_started_while_draining_other_session(
 
     async def publish_second(**_kwargs: Any) -> None:
 
-        first._registration_task = asyncio.create_task(publish_first())  # pylint: disable=protected-access
+        first._registration_task = asyncio.create_task(publish_first())
 
     monkeypatch.setattr(second, "publish_registration_async", publish_second)
     await writer.flush_async()
@@ -82,7 +82,7 @@ def _writer(hub: _Hub, sessions: dict[str, state.SessionState], **kwargs: Any) -
         cast(service_projection.ProjectionHub, hub),
         **kwargs,
     )
-    writer._active = True  # pylint: disable=protected-access
+    writer._active = True
     return writer
 
 
@@ -100,14 +100,14 @@ async def test_retain_result_waits_registration_started_as_previous_one_finished
         published.append(name)
 
     def start_next() -> None:
-        session._registration_task = asyncio.create_task(publish("next"))  # pylint: disable=protected-access
+        session._registration_task = asyncio.create_task(publish("next"))
 
     async def previous() -> None:
         await publish("previous")
 
         asyncio.get_running_loop().call_soon(start_next)
 
-    session._registration_task = asyncio.create_task(previous())  # pylint: disable=protected-access
+    session._registration_task = asyncio.create_task(previous())
     pending_at_request: list[bool] = []
     forward = hub.request
 
@@ -137,14 +137,14 @@ async def test_startup_publishes_registry_derived_resume_state_kept_as_expired(t
         status="interrupted",
         result_root_session_id="root",
     )
-    codec = service_state._StateCodec()  # pylint: disable=protected-access
+    codec = service_state._StateCodec()
     hub = _Hub(tmp_path, codec)
     manager = AgentsServerManager(_writer(hub, {}, expired_sessions={"child": resume}))
     await manager.initialize_delegation_recovery()
     assert [operation for operation, _payload in hub.requests] == ["snapshot"]
     expired = codec.decode(json.loads(json.dumps(hub.requests[0][1]["expired"])))
     assert expired == {"child": resume}
-    assert type(expired["child"]) is state.RegistryResumeState  # pylint: disable=unidiomatic-typecheck
+    assert type(expired["child"]) is state.RegistryResumeState
 
 
 _PARENTS = ("first-parent", "second-parent")
@@ -174,7 +174,7 @@ async def test_freeze_acquires_projection_locks_in_key_order(
             super().release()
 
     for key in insertion_order:
-        hub._locks[key] = RecordingLock(key)  # pylint: disable=protected-access
+        hub._locks[key] = RecordingLock(key)
 
     await hub.freeze("test")
 
@@ -191,7 +191,7 @@ async def _observed(hub: service_projection.ProjectionHub, parent: str, progress
     session.set_progress(progress)
     return {
         "sessions": [await service_state.snapshot(session)],
-        "expired": hub._codec.encode({}),  # pylint: disable=protected-access
+        "expired": hub._codec.encode({}),
         "published": [],
     }
 
@@ -247,14 +247,14 @@ async def _hold_first_parent(
             }
         )
     )
-    lock = hub._locks[key]  # pylint: disable=protected-access
+    lock = hub._locks[key]
     await _queued(lock, 0)
     return reading, lock
 
 
 async def _queued(lock: asyncio.Lock, waiters: int) -> None:
     """ロックが保持され、指定数の要求が待つまで進める。保存と再描画の順序を待ち時間に頼らずに固定する。"""
-    while not lock.locked() or len(lock._waiters or ()) < waiters:  # pylint: disable=protected-access
+    while not lock.locked() or len(lock._waiters or ()) < waiters:
         await asyncio.sleep(0)
 
 
@@ -394,7 +394,7 @@ async def test_legacy_snapshot_receipt_cannot_consume_next_failure(
     child.error = {"message": "失敗の理由"}
     child.record_turn_completed()
     child.touch()
-    hub = _Hub(tmp_path, service_state._StateCodec())  # pylint: disable=protected-access
+    hub = _Hub(tmp_path, service_state._StateCodec())
     writer = _writer(hub, {"child": child})
     if already_saved:
         writer.retain_result(child)
@@ -427,7 +427,7 @@ async def test_sender_owns_result_through_legacy_snapshot(
     child.error = {"message": "turn 2"}
     child.record_turn_completed()
     child.touch()
-    hub = _Hub(tmp_path, service_state._StateCodec())  # pylint: disable=protected-access
+    hub = _Hub(tmp_path, service_state._StateCodec())
     writer = _writer(hub, {"child": child})
     slot = session_layout.results_directory("root", tmp_path) / "child.json"
     received = []
@@ -470,7 +470,7 @@ async def test_unadmitted_sender_does_not_publish_its_initial_result(
     child = state.SessionState("child", str(tmp_path), announced=True, turn_seq=1, status="completed")
     child.record_turn_completed()
     child.touch()
-    hub = _Hub(tmp_path, service_state._StateCodec())  # pylint: disable=protected-access
+    hub = _Hub(tmp_path, service_state._StateCodec())
     writer = _writer(hub, {"child": child})
 
     async def reject(_identity: Any, _operation: str, _payload: dict) -> Any:
@@ -497,7 +497,7 @@ async def test_snapshot_restores_only_changed_input(
     payload = {
         "turn_receipts": True,
         "sessions": snapshots,
-        "expired": hub._codec.encode({}),  # pylint: disable=protected-access
+        "expired": hub._codec.encode({}),
         "published": [],
     }
     await hub.request(identity, "snapshot", payload)
@@ -525,7 +525,7 @@ async def test_snapshot_restores_only_changed_input(
 @pytest.mark.asyncio
 async def test_heartbeat_reuses_snapshot_until_state_changes(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
     session = state.SessionState("child", str(tmp_path), engine="codex", announced=True, status="running")
-    hub = _Hub(tmp_path, service_state._StateCodec())  # pylint: disable=protected-access
+    hub = _Hub(tmp_path, service_state._StateCodec())
     writer = _writer(hub, {"child": session})
     await writer.activate_async()
     snapshot = service_state.snapshot
@@ -584,7 +584,7 @@ async def test_control_save_snapshots_only_affected_sessions(tmp_path, monkeypat
         first.set_progress("別の担当の進捗")
         updated.set_progress("保存済み")
         await writer.flush_sessions({updated.session_id})
-        await writer._flush_pending()  # pylint: disable=protected-access
+        await writer._flush_pending()
         assert seen[-2:] == [updated.session_id, first.session_id]
     finally:
         state_publication.remove_touch_listener(writer.schedule)
@@ -697,7 +697,7 @@ async def test_other_generation_running_rows_follow_registry_end(
             )
             for identifier, turn_seq in (("released", 1), ("waiting", 1), ("next-turn", 2))
         ],
-        "expired": hub._codec.encode({}),  # pylint: disable=protected-access
+        "expired": hub._codec.encode({}),
         "published": [],
     }
     own = {**old, "sessions": []}
@@ -750,7 +750,7 @@ async def test_registry_end_converges_in_every_update_order(
         "sessions": [
             await service_state.snapshot(state.SessionState("child", str(tmp_path), engine="codex", announced=True, turn_seq=1))
         ],
-        "expired": hub._codec.encode({}),  # pylint: disable=protected-access
+        "expired": hub._codec.encode({}),
         "published": [],
     }
     # 現行世代の書込主体を先に作り、旧世代の保存の前でも通常の更新と世代交代を行えるようにする。 pyfltr: allow-comment
@@ -810,8 +810,8 @@ async def test_service_status_writer_coalesces_scheduled_progress_updates(tmp_pa
         shared_roots.StatusFileIdentity("root", "root.json", None),
         cast(service_projection.ProjectionHub, hub),
     )
-    assert default_writer._aggregate_seconds == service_projection.SERVICE_AGGREGATE_SECONDS  # pylint: disable=protected-access
-    assert default_writer._aggregate_seconds >= 3.0  # pylint: disable=protected-access
+    assert default_writer._aggregate_seconds == service_projection.SERVICE_AGGREGATE_SECONDS
+    assert default_writer._aggregate_seconds >= 3.0
 
     writer = _writer(hub, {"child": session}, aggregate_seconds=0.02)
     await writer.flush_async()

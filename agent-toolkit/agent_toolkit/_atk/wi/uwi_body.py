@@ -1,7 +1,9 @@
 import re
+import typing
 from collections.abc import Mapping
 
 from agent_toolkit._atk import outcome as _outcome
+from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import markdown_headings as _markdown_headings
 
@@ -12,6 +14,36 @@ ANSWER_MARKER = "<!-- ユーザーはこの行以降に回答を追記する -->
 本文字列を直接記述せず、常に本定数を参照する。
 """
 
+
+class ApprovalParts(typing.NamedTuple):
+    question: str
+    answer: str
+    choices: list[str] | None
+    """問いの選択肢。旧形式は`None`で、frontmatterの`choices`を使う。  pyfltr: allow-comment"""
+
+
+def approval_parts(body: str) -> ApprovalParts | None:
+    """承認の照合に使う問いと回答を返す。読めない本文は`None`を返す。
+
+    旧形式は回答欄の標識の前後、スレッド形式は直近のエージェントの問いと、その後の最新のユーザー投稿とする。
+    エージェントの投稿と、聞き直しより前のユーザーの投稿は承認に使わない。
+    pyfltr: allow-comment
+    """
+    if _uwi_thread.is_thread(body):
+        thread = _uwi_thread.parse_or_none(body)
+        approval = thread.approval() if thread is not None else None
+        if approval is None:
+            return None
+        question, answer = approval
+        return ApprovalParts(
+            question.approval_text(), answer.body if answer is not None else "", [choice.label for choice in question.choices]
+        )
+    if ANSWER_MARKER not in body:
+        return None
+    question_text, answer_text = body.rsplit(ANSWER_MARKER, 1)
+    return ApprovalParts(question_text, answer_text, None)
+
+
 QUESTION_HEADING = "## 質問"
 
 ANSWER_HEADING = "## 回答"
@@ -21,6 +53,10 @@ _RESERVED_MARKUP_HEADINGS = (QUESTION_HEADING, ANSWER_HEADING)
 
 
 def append_progress(previous: str, message: str) -> tuple[str, str]:
+    """UWIへエージェントの経過を足す。スレッド形式では返事の投稿として足す。  pyfltr: allow-comment"""
+    if _uwi_thread.is_thread(_uwi_thread.body_of(previous)):
+        return _uwi_thread.add_agent_post(previous, _uwi_thread.agent_post(message, kind=_uwi_thread.KIND_REPLY))
+
     def headings(text: str) -> list[tuple[int, str]]:
         return [
             (token.map[0], name.strip())
@@ -72,9 +108,9 @@ _TRAILING_QUESTION = re.compile(r"か[。．]?(?:[（(][^（）()]*[）)])?[」�
 def _looks_like_question(message: str) -> bool:
     """UWIの質問本文の冒頭に問い（疑問文）があるかを簡易判定する。  pyfltr: allow-comment
 
-    判定条件の定義元は`agent-toolkit:draft-uwi/SKILL.md`「構成」であり、
-    同節は冒頭に疑問文を置き、末尾を`## 判断材料`とすることを質問の種類によらず定める。
-    このため最初の行頭`## `より前（見出しがなければ全体）だけを判定範囲とし、範囲内に`？`・`?`を含む文、
+    判定条件の定義元は`agent-toolkit:draft-uwi/SKILL.md`「構成」であり、同節は問い（`question`）を疑問文の1文にすると定める。
+    スレッド形式では呼び出し側が問いだけを渡す。旧形式（末尾に`## 判断材料`を置いた本文）を渡した時に背景を問いと
+    取り違えないよう、最初の行頭`## `より前（見出しがなければ全体）だけを判定範囲とし、範囲内に`？`・`?`を含む文、
     または「か」で終わる文（後ろに句点、閉じ括弧、括弧書きの補足が続く場合を含む）が1つ以上あれば問いとみなす。
     規定の位置や対象の種類を変える改訂では、本関数と`warn_question_quality`も同じ変更単位で直す。
     高度な自然言語処理は導入せず、誤検知は許容してユーザーが目視で気づける警告にとどめる。
@@ -227,14 +263,20 @@ def reject_reserved_uwi_markup(body: str) -> None:
         )
 
 
-def warn_question_quality(filename: str, message: str, question_type: str | None) -> None:
-    del question_type  # noqa
-    if not _looks_like_question(message):
+def warn_question_quality(filename: str, message: str) -> None:
+    thread = _uwi_thread.parse_or_none(message)
+    if thread is not None:
+        question = thread.posts[0].question or ""
+        lead = question
+        message = question + "\n" + thread.posts[0].body
+    else:
+        lead = message
+    if not _looks_like_question(lead):
         _outcome.report_warning(
-            f"{filename}の質問本文の冒頭（最初のH2見出しより前）に問い（疑問文）が無い。",
+            f"{filename}の問いが疑問文になっていない。",
             next_action=(
-                "最初のH2見出しより前に、回答者が何に答えるべきか分かる疑問文を置く。"
-                f"直す場合は`atk wi edit {filename}`で本文を置き換える"
+                "回答者が何に答えるべきか分かる疑問文を問い（question）に書く。"
+                f"直す場合は`atk wi reply {filename} --question-file <JSON>`で問い直す"
             ),
         )
     reason = _detect_self_containment_deficiency(message)
@@ -243,6 +285,6 @@ def warn_question_quality(filename: str, message: str, question_type: str | None
             f"{filename}の質問本文が単独で判断可能な情報を欠く可能性がある（{reason}）。",
             next_action=(
                 "`agent-toolkit:draft-uwi/SKILL.md`「載せる情報」に沿って、本文だけで対象が分かる形に見直す。"
-                f"直す場合は`atk wi edit {filename}`で本文を置き換える"
+                f"直す場合は`atk wi reply {filename} --question-file <JSON>`で問い直す"
             ),
         )

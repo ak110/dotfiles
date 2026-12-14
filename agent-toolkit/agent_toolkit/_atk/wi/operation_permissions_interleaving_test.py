@@ -23,7 +23,7 @@ from agent_toolkit._common import (
     session_state,
 )
 from agent_toolkit._git import remote as git_remote
-from agent_toolkit._testing import git_repository, interleaving_mutants
+from agent_toolkit._testing import git_repository, interleaving_mutants, wi_bodies
 from agent_toolkit._testing.exhaustive_marks import HEAVY_SCENARIO_MARKS
 
 _SESSION = "approval-interleavings"
@@ -164,13 +164,13 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
         )
     else:
         storage = sync.Storage(local_only=True)
-        fields = (
-            "ユーザーにしか決められない点: 拒否された操作を指定の範囲で許可するか。\n"
-            "エージェントが代われない理由: [出所: なし] ホストが操作を拒否し、許可済みの操作では対象を処置できない。\n"
-            "確かめ方: 不要（認可を尋ねる問いで、環境の状態を確かめずに答えられる）。"
-        )
-        message = frontmatter.serialize_frontmatter(
-            {"permission_request": json.dumps(request, ensure_ascii=False)}, f"{question}\n\n## 判断材料\n\n{fields}"
+        message = wi_bodies.question_message(
+            "この操作を許可しますか？",
+            (request["allow_choice"], "拒否する"),
+            reason="[出所: なし] ホストが操作を拒否し、許可済みの操作では対象を処置できない。",
+            verification="不要（認可を尋ねる問いで、環境の状態を確かめずに答えられる）",
+            body="```json\n" + operation_approvals.request_display(request) + "\n```",
+            frontmatter={"permission_request": json.dumps(request, ensure_ascii=False)},
         )
         filename = add.add_entries(
             notes,
@@ -180,7 +180,6 @@ def _prepare(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, scenario: 
             now=datetime.datetime(2026, 11, 24, tzinfo=datetime.UTC),
             entry_type="uwi",
             question_type="choice",
-            choices=request["allow_choice"] + ",拒否する",
             storage=storage,
         )[0]
         assert uwi.answer_uwi(notes, filename=filename, answer=request["allow_choice"], storage=storage)
@@ -297,11 +296,11 @@ def _mutate(monkeypatch: pytest.MonkeyPatch) -> None:
         return
 
     def make(real: Callable[..., bool]) -> Callable[..., bool]:
-        def matches(metadata: dict[str, Any], question: str, answer: str, operation: dict[str, Any]) -> bool:
+        def matches(metadata: dict[str, Any], question: str, answer: str, operation: dict[str, Any], **options: Any) -> bool:
             approval = metadata.get("operation_approval")
             if isinstance(approval, dict):
                 metadata = {**metadata, "operation_approval": {**approval, "state": "approved"}}
-            return real(metadata, question, answer, operation)
+            return real(metadata, question, answer, operation, **options)
 
         return matches
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界も直接検証する。
-# pylint: disable=protected-access
 import contextlib
 import datetime
 import json
@@ -302,7 +301,7 @@ async def test_record_whose_owner_and_executor_exited_is_interrupted_on_every_pa
             parent, {"status": "completed", "agent_message": f"待機中: {_ORPHANED_SESSION_ID}", "error": None}
         )
         parent_manager.sessions[parent.session_id] = parent
-        await parent_manager._advance_child_session_wait(parent)  # pylint: disable=protected-access
+        await parent_manager._advance_child_session_wait(parent)
         assert _ORPHANED_SESSION_ID not in parent.live_child_session_ids
         assert any(f"終了したsession/thread: {_ORPHANED_SESSION_ID}" in prompt for prompt in parent_backend.prompts)
         await parent_manager.close()
@@ -347,7 +346,7 @@ async def test_record_with_a_live_recorded_process_keeps_running_on_every_path(
             parent, {"status": "completed", "agent_message": f"待機中: {_ORPHANED_SESSION_ID}", "error": None}
         )
         parent_manager.sessions[parent.session_id] = parent
-        await parent_manager._advance_child_session_wait(parent)  # pylint: disable=protected-access
+        await parent_manager._advance_child_session_wait(parent)
         assert _ORPHANED_SESSION_ID in parent.live_child_session_ids
         assert not parent_backend.prompts
         await parent_manager.close()

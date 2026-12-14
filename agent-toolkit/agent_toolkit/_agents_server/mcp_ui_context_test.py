@@ -70,7 +70,7 @@ async def test_send_to_user_carries_tool_use_id_from_request_meta(
     with runtime_environment.bind(
         runtime_environment.CallerContext({"HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}, tmp_path)
     ):
-        async with mcp_tools._request_scope(params):  # pylint: disable=protected-access
+        async with mcp_tools._request_scope(params):
             await mcp_tools.mcp.call_tool("send_to_user", {"message": "確認が完了した。"})
     expected = {"message": "確認が完了した。", **({"tool_use_id": "toolu_01"} if meta else {})}
     request.assert_awaited_once_with("launcher-main", "send_to_user", expected)
@@ -165,7 +165,7 @@ async def test_ui_timeout_returns_caller_host_recovery(
     host: str,
     bound: bool,
 ) -> None:
-    from agent_toolkit._agents_server.manager import AgentsServerManager  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server.manager import AgentsServerManager
 
     codex_id = "019a0000-0000-7000-8000-000000000001"
     claude_id = "launcher-main"
@@ -196,7 +196,7 @@ async def test_ui_timeout_returns_caller_host_recovery(
             stack.enter_context(runtime_environment.bind(caller))
             metadata = {"_meta": {"threadId": codex_id}} if host == "codex" else {}
             params = CallToolRequestParams.model_validate({"name": operation, "arguments": inputs, **metadata})
-            await stack.enter_async_context(mcp_tools._request_scope(params))  # pylint: disable=protected-access
+            await stack.enter_async_context(mcp_tools._request_scope(params))
         with pytest.raises(ToolError) as raised:
             await mcp_tools.mcp.call_tool(operation, inputs)
     request.assert_awaited_once_with(identifier, operation, inputs)
@@ -207,7 +207,7 @@ async def test_ui_timeout_returns_caller_host_recovery(
         assert "本文は表示されていない" not in message
     else:
         assert ("Codexには会話内modが無く" in message) == (host == "codex")
-        assert mcp_tools._UI_UNAVAILABLE_NEXT_ACTIONS[operation][host] in message  # pylint: disable=protected-access
+        assert mcp_tools._UI_UNAVAILABLE_NEXT_ACTIONS[operation][host] in message
 
 
 @pytest.mark.asyncio
@@ -221,7 +221,7 @@ async def test_ui_timeout_returns_caller_host_recovery(
 async def test_conversation_mod_rejection_returns_operation_recovery(
     monkeypatch: pytest.MonkeyPatch, operation: str, inputs: dict[str, object], expected: str
 ) -> None:
-    from agent_toolkit._agents_server.manager import AgentsServerManager  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server.manager import AgentsServerManager
 
     manager = AgentsServerManager(None, launcher_environment={})
     monkeypatch.setattr(manager, "launcher_session_id", lambda: "launcher-main")
@@ -321,7 +321,7 @@ async def test_send_rejection_preserves_body_only_when_resend_can_recover(
         {"name": "send_to_user", "arguments": args, "_meta": {"claudecode/toolUseId": "repl_rejected"}}
     )
     with pytest.raises(ToolError) as raised:
-        async with mcp_tools._request_scope(params):  # pylint: disable=protected-access
+        async with mcp_tools._request_scope(params):
             await mcp_tools.mcp.call_tool("send_to_user", args)
     rejection = str(raised.value)
     if case in {"format", "language"}:
@@ -369,7 +369,7 @@ async def test_send_to_user_keeps_warnings_in_result_when_stash_fails(
     with runtime_environment.bind(
         runtime_environment.CallerContext({"HOME": str(tmp_path), "USERPROFILE": str(tmp_path)}, tmp_path)
     ):
-        async with mcp_tools._request_scope(params):  # pylint: disable=protected-access
+        async with mcp_tools._request_scope(params):
             response = await mcp_tools.mcp.call_tool("send_to_user", {"message": "確認が完了した。"})
     assert calls == [("launcher-main", "toolu_01", [warning])]
     assert isinstance(response, CallToolResult)
@@ -404,7 +404,7 @@ async def test_send_to_user_misdetection_does_not_rewrite_message(monkeypatch, t
                 **({"_meta": {"claudecode/toolUseId": tool_use_id}} if tool_use_id else {}),
             }
         )
-        async with mcp_tools._request_scope(params):  # pylint: disable=protected-access
+        async with mcp_tools._request_scope(params):
             with pytest.raises(ToolError, match="誤検出なら") as rejection:
                 await mcp_tools.mcp.call_tool("send_to_user", {"message": message})
         saved = tmp_path / "message.md"

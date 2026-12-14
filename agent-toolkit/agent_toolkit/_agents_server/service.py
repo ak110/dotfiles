@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 # service内の協調役として、既存MCP定義とManagerの内部状態を一体で管理する。
-# pylint: disable=protected-access
 import asyncio
 import contextlib
 import dataclasses

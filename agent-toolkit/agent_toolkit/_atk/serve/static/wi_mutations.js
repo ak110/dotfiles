@@ -6,9 +6,9 @@ import {
   setTextMessage, showToast
 } from "./wi_feedback.js";
 import {
-  DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, closeDetailDialog, entryButtonForKey, invalidateDeleteConfirmation,
-  refreshUserCommentMode, reloadOpenDetailFromExternalChange, setDetailMode, syncDetailMutationAvailability,
-  waitingAnswerSavable
+  DELETE_CONFLICT_MESSAGE, DETAIL_CONFLICT_RECOVERY, answerInputChanged, answerWord, closeDetailDialog, entryButtonForKey,
+  invalidateDeleteConfirmation, refreshUserCommentMode, reloadOpenDetailFromExternalChange, setDetailMode,
+  syncDetailMutationAvailability, waitingAnswerSavable
 } from "./wi_detail.js";
 import {
   loadEntries
@@ -222,7 +222,9 @@ export async function saveAnswer({next = false} = {}) {
   const advance = next && wiState.displayMode === 'waiting';
   if (advance && !waitingAnswerSavable()) return;
   const answer = byId('answer-input').value;
-  setFieldError(byId('answer-input'), byId('answer-input-error'), answer.trim() || wiState.currentEntry.answered ? '' : '回答を入力してください。');
+  const word = answerWord(wiState.currentEntry);
+  const clearable = wiState.currentEntry.thread === true ? wiState.currentEntry.answer_editable === true : wiState.currentEntry.answered;
+  setFieldError(byId('answer-input'), byId('answer-input-error'), answer.trim() || clearable ? '' : `${word}を入力してください。`);
   if (firstInvalid([byId('answer-input')])) return;
   const key = entryKey(wiState.currentEntry);
   const sessionGeneration = wiState.detailSessionGeneration;
@@ -232,8 +234,8 @@ export async function saveAnswer({next = false} = {}) {
     answer,
     expected_content: wiState.currentEntry.content
   };
-  const matchesSaved = entry => entry.answered === Boolean(answer.trim()) && !byId('answer-panel').hidden &&
-    byId('answer-input').value === answer && (entry.answer || '') === answer.trim();
+  const matchesSaved = entry => (entry.thread === true || entry.answered === Boolean(answer.trim())) &&
+    !byId('answer-panel').hidden && byId('answer-input').value === answer && (entry.answer || '') === answer.trim();
   clearDialogMessages('detail');
   const showNext = advance ? waitingAdvancer({...wiState.currentEntry}, sessionGeneration) : null;
   if (advance) wiState.waitingAdvancePending = true;
@@ -241,8 +243,8 @@ export async function saveAnswer({next = false} = {}) {
     await (runDetailMutation('answer', {
       container: byId('detail-shell'), button: byId(advance ? 'save-next-answer-button' : 'save-answer-button')
     }, timing => api('/api/entries/answer', {method: 'POST', body: JSON.stringify(payload), timing}), result =>
-      result.state === 'adopted' ? `${key}の回答を保存し、採用済みへ移しました。` :
-        answer.trim() ? `${key}へ回答しました。` : `${key}の回答を削除しました。`,
+      result.state === 'adopted' ? `${key}の${word}を保存し、採用済みへ移しました。` :
+        answer.trim() ? `${key}へ${word}しました。` : `${key}の${word}を削除しました。`,
     showNext, matchesSaved));
   } catch (error) {
     if (error.payload?.code === 'edit_conflict') {
@@ -255,7 +257,7 @@ export async function saveAnswer({next = false} = {}) {
       }
     }
     if (!isCurrentMutationDetail(key, sessionGeneration) || wiState.detailMutationPending) return;
-    const failure = `${key}へ回答できませんでした。 ${error.message}`;
+    const failure = `${key}へ${word}できませんでした。 ${error.message}`;
     if (advance) {
       wiState.waitingAdvancePending = false;
       syncDetailMutationAvailability();
@@ -276,6 +278,14 @@ export async function confirmReport({next = false} = {}) {
   if (!entry || entry.report !== true || !MUTABLE_STATES.has(entry.state) || wiState.detailRefreshRequired ||
       wiState.waitingAdvancePending || wiState.detailMutationPending) return;
   const advance = next && wiState.displayMode === 'waiting';
+  // 未保存の返信を確認で閉じて失わないよう、保存か入力の消去を先に求める。 pyfltr: allow-comment
+  if (entry.thread === true && !byId('answer-panel').hidden && answerInputChanged()) {
+    const save = advance ? '保存して次へ' : '返信を保存';
+    setFieldError(byId('answer-input'), byId('answer-input-error'),
+      `返信が保存されていません。先に「${save}」で保存するか、入力を消してから確認してください。`);
+    byId('answer-input').focus();
+    return;
+  }
   const key = entryKey(entry);
   const sessionGeneration = wiState.detailSessionGeneration;
   const payload = {filenames: [entry.filename]};

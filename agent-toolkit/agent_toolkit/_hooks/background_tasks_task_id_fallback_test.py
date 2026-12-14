@@ -13,7 +13,7 @@ import typing
 import pytest
 
 from agent_toolkit._hooks.background_tasks import is_pending_async_work
-from agent_toolkit._testing.background_tasks_support import (  # noqa: E402  # pylint: disable=wrong-import-position
+from agent_toolkit._testing.background_tasks_support import (  # noqa: E402
     _assistant_agent_entry,
     _assistant_entry,
     _attachment_task_notification_entry,

@@ -1,7 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-
-# pylint: disable=protected-access
-
 import os
 import pathlib
 import subprocess
@@ -13,20 +9,20 @@ import pytest
 from agent_toolkit._testing.sys_path import temporary_sys_path
 
 with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
-    import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
-    import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-    import update_dotfiles_stages  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import (  # noqa: E402  # pylint: disable=wrong-import-position
+    import update_dotfiles  # noqa: E402
+    import update_dotfiles_runtime  # noqa: E402
+    import update_dotfiles_stages  # noqa: E402
+    from update_dotfiles_test_helpers import (  # noqa: E402
         _INTERLEAVED_CHILD_CODE,
         _fake_run,
     )
-    from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import _logs_environment as _logs_environment  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import _real_stash_runtime as _real_stash_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402
+    from update_dotfiles_test_helpers import _logs_environment as _logs_environment  # noqa: E402
+    from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402
+    from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402
+    from update_dotfiles_test_helpers import _real_stash_runtime as _real_stash_runtime  # noqa: E402
+    from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402
+    from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402
 
 
 def test_run_step_passes_declared_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -40,10 +36,10 @@ def test_run_step_passes_declared_timeout(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(subprocess, "run", run)
     for stage in update_dotfiles_stages.STAGES:
         if stage.where == "executor" and stage.name.startswith("chezmoi"):
-            assert update_dotfiles._run_step(1, 1, stage.name, ["chezmoi", "x"], timeout=stage.timeout_sec)[0] == 0  # pylint: disable=protected-access
+            assert update_dotfiles._run_step(1, 1, stage.name, ["chezmoi", "x"], timeout=stage.timeout_sec)[0] == 0
             assert timeouts[-1] == stage.timeout_sec
             assert stage.timeout_sec is not None
-    assert update_dotfiles._run_step(1, 1, "test", ["chezmoi", "x"])[0] == 0  # pylint: disable=protected-access
+    assert update_dotfiles._run_step(1, 1, "test", ["chezmoi", "x"])[0] == 0
     assert timeouts[-1] is None
 
 
@@ -53,7 +49,7 @@ def test_run_step_timeout_kills_descendants_and_fails(tmp_path: pathlib.Path) ->
     grandchild_code = f"import os,time,pathlib; pathlib.Path({str(marker)!r}).write_text(str(os.getpid())); time.sleep(60)"
     code = f"import subprocess, sys, time\np = subprocess.Popen([sys.executable, '-c', {grandchild_code!r}])\ntime.sleep(60)\n"
     update_dotfiles_runtime.last_step_timed_out = False
-    returncode, _ = update_dotfiles._run_step(1, 1, "slow", [sys.executable, "-c", code], timeout=2)  # pylint: disable=protected-access
+    returncode, _ = update_dotfiles._run_step(1, 1, "slow", [sys.executable, "-c", code], timeout=2)
     assert returncode == 1
     assert update_dotfiles_runtime.last_step_timed_out is True
     grandchild = int(marker.read_text(encoding="utf-8"))
@@ -66,7 +62,7 @@ def test_run_step_disables_mise_auto_install(monkeypatch: pytest.MonkeyPatch) ->
     environments: list[dict[str, str]] = []
     monkeypatch.setattr(subprocess, "run", _fake_run({}, calls, environments=environments))
 
-    returncode, _output = update_dotfiles._run_step(2, 4, "test", ["chezmoi", "init"])  # pylint: disable=protected-access
+    returncode, _output = update_dotfiles._run_step(2, 4, "test", ["chezmoi", "init"])
 
     assert returncode == 0
     assert environments[0]["MISE_AUTO_INSTALL"] == "0"
@@ -78,7 +74,7 @@ def test_run_step_decodes_captured_output_as_utf8(monkeypatch: pytest.MonkeyPatc
     encodings: list[str | None] = []
     monkeypatch.setattr(subprocess, "run", _fake_run({}, calls, encodings=encodings))
 
-    returncode, _output = update_dotfiles._run_step(  # pylint: disable=protected-access
+    returncode, _output = update_dotfiles._run_step(
         3,
         4,
         "test",
@@ -94,7 +90,7 @@ def test_run_step_decodes_utf8_bytes(capsys: pytest.CaptureFixture[str]) -> None
     """CP932ではデコードできないUTF-8出力を文字列として転送する。"""
     code = "import sys; sys.stdout.buffer.write('日本語—'.encode('utf-8')); sys.stderr.buffer.write('警告—'.encode('utf-8'))"
 
-    returncode, output = update_dotfiles._run_step(  # pylint: disable=protected-access
+    returncode, output = update_dotfiles._run_step(
         3,
         4,
         "test",
@@ -111,20 +107,18 @@ def test_run_step_decodes_utf8_bytes(capsys: pytest.CaptureFixture[str]) -> None
 def test_run_step_preserves_exit_and_non_utf8_diagnostic(capsys: pytest.CaptureFixture[str], exit_code: int) -> None:
     code = "import sys; sys.stderr.buffer.write(b'diagnostic: \\x93'); sys.exit(int(sys.argv[1]))"
 
-    returncode, output = update_dotfiles._run_step(  # pylint: disable=protected-access
-        3, 4, "test", [sys.executable, "-c", code, str(exit_code)], capture=True
-    )
+    returncode, output = update_dotfiles._run_step(3, 4, "test", [sys.executable, "-c", code, str(exit_code)], capture=True)
 
     assert returncode == exit_code
     assert output == ""
     assert "diagnostic: �" in capsys.readouterr().err
-    assert update_dotfiles_runtime.last_stderr_tail == "diagnostic: �"  # pylint: disable=protected-access
+    assert update_dotfiles_runtime.last_stderr_tail == "diagnostic: �"
 
 
 @pytest.mark.parametrize("exit_code", [0, 4])
 def test_run_step_streams_interleaved_child_output_in_write_order(capfd: pytest.CaptureFixture[str], exit_code: int) -> None:
 
-    returncode, output = update_dotfiles._run_step(  # pylint: disable=protected-access
+    returncode, output = update_dotfiles._run_step(
         3, 5, "chezmoi apply", [sys.executable, "-c", _INTERLEAVED_CHILD_CODE, str(exit_code)]
     )
 
@@ -139,7 +133,7 @@ def test_run_step_streams_interleaved_child_output_in_write_order(capfd: pytest.
 def test_child_env_preserves_existing_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("UPDATE_DOTFILES_TEST_SENTINEL", "preserved")
 
-    environment = update_dotfiles_runtime.child_env()  # pylint: disable=protected-access
+    environment = update_dotfiles_runtime.child_env()
 
     assert environment["UPDATE_DOTFILES_TEST_SENTINEL"] == "preserved"
     assert environment["MISE_AUTO_INSTALL"] == "0"

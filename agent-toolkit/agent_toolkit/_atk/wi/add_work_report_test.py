@@ -1,6 +1,5 @@
 """作業完了の報告を事後承認型で保存し、通常の質問と保存前の検査を分ける境界を検証する。  pyfltr: allow-comment"""
 
-# pylint: disable=protected-access
 import datetime
 import os
 import pathlib
@@ -8,8 +7,10 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk.wi import add, batch, frontmatter, layout, sync, uwi_scan
+from agent_toolkit._atk.wi.constants import POST_APPROVAL_CHOICES
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._testing import git_repository
+from agent_toolkit._testing.wi_bodies import question_message
 
 _REPO = "github.com/test/package"
 _REPORT = "# 報告: 処理結果\n\n2026-12-06のpackageの作業結果について、この対応で問題ありませんか？\n\n確認した。"
@@ -52,8 +53,11 @@ def test_manual_work_report_waits_for_post_approval_without_grounds(notes):
 @pytest.mark.parametrize("source", ["process-wi", "run-skill"])
 def test_ordinary_post_approval_question_still_requires_grounds(notes, monkeypatch, source):
     monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", "run-1")
-    with pytest.raises(WebInputError, match="判断材料"):
-        _save(notes, "# 一覧の並びを変えた\n\n一覧の並びを変えた対応で問題ありませんか？", source=source)
+    message = question_message(
+        "一覧の並びを変えた対応で問題ありませんか？", POST_APPROVAL_CHOICES, reason=None, title="一覧の並びを変えた"
+    )
+    with pytest.raises(WebInputError, match="尋ねる理由"):
+        _save(notes, message, source=source)
 
 
 def test_queue_intake_checks_destination_of_work_reports(notes, monkeypatch):

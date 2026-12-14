@@ -172,6 +172,7 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
   取り置きは週の経過に合わせて直線で減らし、週の90%経過で0にする。
   他のモデル候補と予算内の従量課金による起動は止めない。
   `codex_auto_reset`がONのアカウントでは、方針が取り置きを決めていてもCodexは取り置かず、週次の利用上限まで続けて上限到達時にリセット権を使う。
+  ただし、エージェントが温存を選んだ週の期間は使わない（下の「リセット権」）。
   Claudeは週の90%経過後は上限に達するまで止めない。
   残りの枠を使う場合は、`atk config usage --json`で`metadata.claude.account`を確認する。
   `usage.windows`から同じ`account`で`engine`が`claude`、`window_id`が`weekly_all`か`seven_day`の全体週次枠を選ぶ。
@@ -185,7 +186,18 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
   範囲の外の上限では待たずに次の候補へ進む。
   ユーザーが起動したClaude Code会話もFunction hooks有効時は自動再開する（[Remote Control](https://code.claude.com/docs/en/remote-control)接続中も同様。待機中は起動したままにする）
 - リセット権: Claudeのリセット権は自動では使わず、[Claudeの利用状況画面](https://claude.ai/settings/usage)で確認して手動で使い、使用後に`atk config usage --refresh`で取り直す（Fable限定などの対象を他モデルや別枠へ読み替えない）。
-  Codexのリセット権はアカウント別の設定`codex_auto_reset`（初期値`false`）をONにすると、週次の利用上限に届いたときに1回自動で使い、回復後に委譲を続ける（在庫がないときは上限での待機の方針に従う）
+  Codexのリセット権はアカウント別の設定`codex_auto_reset`（初期値`false`）をONにすると、週次の利用上限に届いたときに1回自動で使い、回復後に委譲を続ける（在庫がないときは上限での待機の方針に従う）。
+  上限に届いた時に使うか温存するかは、エージェントが期間配分の見直しで決める。
+  使っても次の無料の回復（定期回復と全体リセットの早い方）までに進められる作業が小さく、権利を後の機会に回せる時は温存する。
+  全体リセットは、OpenAIが選んだアカウントの利用枠を一斉に戻すリセットで、在庫に入らず行使も要らず、いつ来るかは事前に分からない。
+  その見込みは[LunarWerxのCodex Reset API](https://codex.lunarwerx.com/api)の予測を参考にする。
+  温存中に週の上限に届くと、委譲はCodexを起動せずにClaudeなど次の候補へ進む（上限での待機の方針が週の上限を待つ場合は解除を待つ）。
+  温存は、週の期間の始め直し（定期回復、全体リセット、権利の使用）、温存をやめる見直し、アカウントの切り替えで解ける。
+  温存中の権利は、ユーザーがCodexの画面から自分で使える。
+  温存中かは`atk config usage`で確認でき、温存中だけ`Codex リセット権の使用`の行が出る。
+  温存はホストごとに保存され、同じアカウントを使う別のホストでは、そのホストの見直しが判断する。
+  別のホストは、そのホストの見直しが温存を保存するまでは、上限に届くと権利を使う。
+  週の期間ごとの最初の判断と、温存するかどうかを変えた判断は、判断とは別の会話の確認担当が確かめる
 - 廃止した設定: 保護・余裕幅・待機を決めていた以前のアカウント別設定は廃止した。
   Claudeは`claude_worker_quota_guard`・`claude_worker_quota_margin_percent`・`claude_usage_limit_wait`が対象である。
   Codexは`codex_worker_quota_guard`・`codex_worker_quota_margin_percent`・`codex_usage_limit_wait`が対象である。
@@ -198,7 +210,7 @@ agyは系統（`Claude and GPT models`・`Gemini Models`）ごとに表示し、
 
 | キー | 内容 |
 | --- | --- |
-| `codex_auto_reset` | 初期値`false`（アカウント別）。ONのアカウントではCodexの週次枠を取り置かず、週次の利用上限に届いたときにリセット権を1回自動で使う（在庫が0・未取得でもONを保存できる） |
+| `codex_auto_reset` | 初期値`false`（アカウント別）。ONのアカウントではCodexの週次枠を取り置かず、週次の利用上限に届いたときにリセット権を1回自動で使う（エージェントが温存を選んだ週の期間を除く。在庫が0・未取得でもONを保存できる） |
 | `claude_payg_weekly_budget_usd`・`codex_payg_weekly_budget_usd`・`gemini_payg_weekly_budget_usd` | 製品ごとの従量課金API（`payg`）の週次上限（USD）。初期値`0`（不使用）。正の数値または`unlimited`を指定 |
 | `account_settings` | アカウント別設定を持つ共有表。直接書かず`atk config set --account`または設定画面から変更する |
 | `claude_code_mode` | 初期値`true`。対話Claude CodeでCode Modeを有効にするか（仕事環境で無効にする場合は`false`） |

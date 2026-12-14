@@ -480,6 +480,11 @@ def build_parser(sub: Any) -> None:
     )
     allocation.add_argument("--work-revision", help="claim用。締切・優先度・見込みを変えた仕事の版。変化がなければ省略")
     allocation.add_argument(
+        "--reset-check",
+        action="store_true",
+        help="claim用。役割allocation-reset-checkだけが使う。保存済みの判断が有効な間も所有を取り、リセット権の判断を確かめる",
+    )
+    allocation.add_argument(
         "--decision-file",
         type=pathlib.Path,
         help="commit用のJSON。claimの応答のsubmission_schemaに従い、受け取ったclaimをそのままdecisionと組にする。"
@@ -616,10 +621,21 @@ def _quota_report(observed: dict[str, Any], raw_windows: list[dict[str, Any]], f
         )
 
 
-def _codex_reserve(metadata: dict[str, Any], *, configured: bool, auto_reset: bool, margin_percent: str) -> dict[str, Any]:
-    """`codex_auto_reset`がONなら取り置きを無効として扱う（`enabled`が偽）。  pyfltr: allow-comment"""
+def _codex_reserve(
+    metadata: dict[str, Any], *, configured: bool, auto_reset: bool, margin_percent: str, account: str | None
+) -> dict[str, Any]:
+    """`codex_auto_reset`がONなら取り置きを無効として扱う（`enabled`が偽）。  pyfltr: allow-comment
+
+    `reset_held`は、期間配分の判断が今の週窓のリセット権の温存を選んでいるかを示す。
+    """
     enabled = configured and not auto_reset
     observed = codex_reserve.observed(margin_percent=margin_percent)
+    held = (
+        auto_reset
+        and account is not None
+        and observed is not None
+        and usage_control.reset_held(account.removeprefix("codex:"), observed.resets_at)
+    )
     if observed is None:
         contract = str(metadata.get("contract") or "")
         plan = "" if contract.startswith("unknown") else contract
@@ -631,6 +647,7 @@ def _codex_reserve(metadata: dict[str, Any], *, configured: bool, auto_reset: bo
             "configured_threshold": codex_reserve.threshold(plan, margin_percent),
             "used_percent": None,
             "reached": False,
+            "reset_held": False,
         }
     return {
         "enabled": enabled,
@@ -640,6 +657,7 @@ def _codex_reserve(metadata: dict[str, Any], *, configured: bool, auto_reset: bo
         "configured_threshold": codex_reserve.threshold(observed.plan, margin_percent),
         "used_percent": observed.used_percent,
         "reached": enabled and observed.reached,
+        "reset_held": held,
     }
 
 
@@ -686,12 +704,18 @@ def dispatch(
                 "--work-revisionには配分のclaimで仕事の版を指定してください",
                 next_action="atk config allocation --helpで引数を確認する",
             )
+        if args.reset_check and args.action != "claim":
+            raise ActionableError(
+                "--reset-checkは配分のclaimだけに指定してください", next_action="atk config allocation --helpで引数を確認する"
+            )
         if (args.action == "commit") != (args.decision_file is not None):
             raise ActionableError(
                 "commitだけに--decision-fileを指定してください", next_action="atk config allocation --helpで引数を確認する"
             )
         try:
-            result = usage_control.review(args.action, args.decision_file, work_revision=args.work_revision)
+            result = usage_control.review(
+                args.action, args.decision_file, work_revision=args.work_revision, reset_check=args.reset_check
+            )
         except (ValueError, OSError) as error:
             raise ActionableError(
                 str(error), next_action="atk config allocation snapshotで前提を確認し、最新のclaimで見直す"
@@ -752,6 +776,7 @@ def dispatch(
         configured=codex_policy.reserve_percent is not None,
         auto_reset=resolve("codex_auto_reset", account=codex_account) == "true",
         margin_percent=str(codex_policy.reserve_percent or 0),
+        account=codex_account,
     )
     threshold = config_resolution.claude_reserve_threshold()
     claude_guard = claude_quota_guard.status(enabled=threshold is not None, threshold=100.0 if threshold is None else threshold)
@@ -788,6 +813,11 @@ def dispatch(
         count = metadata["codex"].get("reset_available_count")
         count_text = f"{count:g}回" if count is not None else "未取得"
         print(f"Codex リセット権 在庫: {count_text}")
+        if reserve["reset_held"]:
+            print(
+                "Codex リセット権の使用: 期間配分の判断で今の週の期間は温存し、上限に届いても自動では使わない"
+                "（週の期間の始め直し、温存をやめる見直し、アカウントの切り替えで解ける）"
+            )
         used = reserve["used_percent"]
         print(
             f"Codex 週次の取り置き: 設定={'有効' if reserve['enabled'] else '無効'}、"
@@ -797,7 +827,7 @@ def dispatch(
                 "（閾値以上ではCodexのサブスク接続による新規起動と新しいturnを止める"
                 f"{'。現在停止中' if reserve['reached'] else ''}。{_OTHER_CANDIDATES}）"
                 if reserve["enabled"]
-                else "（codex_auto_resetがONのため無効として扱い、利用上限に届いた時にリセット権を使う）"
+                else "（codex_auto_resetがONのため無効として扱い、利用上限に届いた時にリセット権を使う。温存中の週窓を除く）"
                 if reserve["auto_reset"] and codex_policy.reserve_percent is not None
                 else "（期間配分の方針が取り置かないため、閾値以上でも止めない）"
             )

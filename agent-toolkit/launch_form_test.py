@@ -1,5 +1,4 @@
 # bootstrapの所有境界へ故障を注入し、解放状態も直接検証する。
-# pylint: disable=protected-access
 
 import contextlib
 import importlib.util
@@ -193,7 +192,7 @@ def test_outer_launch_does_not_wait_for_uv_cache_cleanup(
     全消去と同じく通常キャッシュのロックを排他で保持し、待機の上限を2秒へ縮めた対照の起動がロック待ちで失敗することも確かめる。
     pyfltr: allow-comment
     """
-    import fcntl  # noqa: PLC0415  # pylint: disable=import-outside-toplevel,import-error
+    import fcntl  # noqa: PLC0415
 
     root = _plugin_root(tmp_path / "plugin")
     (root / "probe.py").write_text("import sys; print(sys.prefix)\n", encoding="utf-8")

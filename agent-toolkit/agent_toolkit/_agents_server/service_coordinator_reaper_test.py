@@ -1,5 +1,4 @@
 # 受付先でない世代が、どの世代も参照しない資源を閉じて退役できることを検証する。  pyfltr: allow-comment
-# pylint: disable=protected-access
 
 import pathlib
 import types

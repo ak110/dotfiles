@@ -41,8 +41,8 @@ def test_every_registered_script_argument_states_its_value(monkeypatch: pytest.M
     checked: list[str] = []
     for script_name in sorted(run_script.SCRIPT_PATHS):
         parser = _registered_parser(monkeypatch, script_name)
-        for action in parser._actions:  # pylint: disable=protected-access
-            if isinstance(action, argparse._HelpAction):  # pylint: disable=protected-access
+        for action in parser._actions:
+            if isinstance(action, argparse._HelpAction):
                 continue
             assert action.help, (script_name, action.dest)
             if action.type is pathlib.Path:
@@ -87,7 +87,7 @@ def test_only_the_atk_cli_process_counts_as_dedicated(
     if file is not None:
         entry.__file__ = str(run_script.PLUGIN_ROOT / file)
     monkeypatch.setitem(sys.modules, "__main__", entry)
-    assert run_script._dedicated_process() is expected  # pylint: disable=protected-access
+    assert run_script._dedicated_process() is expected
 
 
 def test_only_registered_analysis_scripts_run_at_lower_priority(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:

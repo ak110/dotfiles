@@ -131,7 +131,7 @@ def test_delete_treats_session_whose_recorded_processes_exited_as_finished(
     session_registry.publish(
         "child", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree), processes=(identity,)
     )
-    assert lane._session_activity(worktree.resolve()) is None  # pylint: disable=protected-access
+    assert lane._session_activity(worktree.resolve()) is None
     code, deleted, stderr = _invoke(capsys, "delete")
     assert code == 0, stderr
     assert deleted["removed"] == ["lane-01"]
@@ -267,7 +267,7 @@ def test_lane_skips_owner_release_only_for_exited_and_collected_session(
                 (results / "reviewer.json").write_text('{"status":"completed","turn_seq":2}', encoding="utf-8")
             monkeypatch.setattr(_lane_activity, "get_wait_timeout", lambda _bucket: 0.02)
 
-            activity = lane._worktree_activity(worktree)  # pylint: disable=protected-access
+            activity = lane._worktree_activity(worktree)
         finally:
             executor.communicate(input=b"", timeout=10)
     requests = list(session_registry.registry_directory().glob("*.release-*"))
@@ -394,9 +394,9 @@ def test_worktree_activity_ignores_nested_worktree(
     nested = worktree / ".claude/worktrees/nested"
     git_repository.run_git(worktree, "worktree", "add", "-b", "nested", str(nested))
     session_registry.publish("nested-writer", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(nested))
-    assert lane._worktree_activity(worktree) is None  # pylint: disable=protected-access
+    assert lane._worktree_activity(worktree) is None
     session_registry.publish("direct-writer", state=session_registry.PublicationState.PENDING_RUNNING, cwd=str(worktree))
-    assert "direct-writer" in (lane._worktree_activity(worktree) or "")  # pylint: disable=protected-access
+    assert "direct-writer" in (lane._worktree_activity(worktree) or "")
 
 
 @pytest.mark.parametrize("source", ["cwd", "argv"])
@@ -427,9 +427,9 @@ def test_process_activity_ignores_nested_worktree(
             return ["program", f"--file={location / 'file'}"] if source == "argv" else ["program"]
 
     monkeypatch.setattr(lane.psutil, "process_iter", lambda *_args, **_kwargs: [Process()])
-    assert lane._process_activity(worktree) is None  # pylint: disable=protected-access
+    assert lane._process_activity(worktree) is None
     location = worktree
-    assert lane._process_activity(worktree)  # pylint: disable=protected-access
+    assert lane._process_activity(worktree)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="シンボリックリンクの作成権限に依存しないPOSIXで確かめる")
@@ -453,11 +453,11 @@ def test_process_activity_follows_symlinked_cwd_and_argument(
             return sources["argv"]
 
     monkeypatch.setattr(lane.psutil, "process_iter", lambda *_args, **_kwargs: [Process()])
-    assert lane._process_activity(worktree) is None  # pylint: disable=protected-access
+    assert lane._process_activity(worktree) is None
     sources["cwd"] = str(link)
-    assert lane._process_activity(worktree)  # pylint: disable=protected-access
+    assert lane._process_activity(worktree)
     sources.update(cwd=str(tmp_path), argv=["program", f"--file={link / 'file'}"])
-    assert lane._process_activity(worktree)  # pylint: disable=protected-access
+    assert lane._process_activity(worktree)
 
 
 def test_process_activity_skips_arguments_that_cannot_be_resolved(
@@ -486,7 +486,7 @@ def test_process_activity_skips_arguments_that_cannot_be_resolved(
 
     monkeypatch.setattr(pathlib.Path, "resolve", resolve)
     monkeypatch.setattr(lane.psutil, "process_iter", lambda *_args, **_kwargs: [Process()])
-    assert lane._process_activity(worktree)  # pylint: disable=protected-access
+    assert lane._process_activity(worktree)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIXシェルのコマンド本文の走査を検証する")
@@ -514,7 +514,7 @@ def test_overlong_shell_text_only_recovers_when_body_position_is_known(tmp_path,
     )
     monkeypatch.setattr(lane.psutil, "process_iter", lambda _attrs: iter((process,)))
     unresolved: list[tuple[int, _lane_activity.Uncertainty]] = []
-    observations = list(_lane_activity._external_process_paths(unresolved=unresolved))  # pylint: disable=protected-access
+    observations = list(_lane_activity._external_process_paths(unresolved=unresolved))
     expected = [(prefix, "外部プロセスが使用中: pid=12345")]
     if classified:
         expected.append((prefix, "外部プロセスが資源を参照中: pid=12345"))
@@ -549,7 +549,7 @@ def test_shell_body_settles_only_self_appending_assignments_and_case_words(tmp_p
     )
     monkeypatch.setattr(lane.psutil, "process_iter", lambda _attrs: iter((process,)))
     unresolved: list[tuple[int, _lane_activity.Uncertainty]] = []
-    list(_lane_activity._external_process_paths(unresolved=unresolved))  # pylint: disable=protected-access
+    list(_lane_activity._external_process_paths(unresolved=unresolved))
     assert unresolved == ([(12345, _lane_activity.Uncertainty.SHELL)] if undetermined else [])
 
 
@@ -578,7 +578,7 @@ def test_process_activity_resolves_registered_roots_once_per_scan(
 
     monkeypatch.setattr(git_worktrees, "resolve_worktrees", counted)
     monkeypatch.setattr(lane.psutil, "process_iter", lambda *_args, **_kwargs: [Process() for _ in range(50)])
-    assert lane._process_activity(worktree) is None  # pylint: disable=protected-access
+    assert lane._process_activity(worktree) is None
     assert len(preparations) == 1
 
 
@@ -699,7 +699,7 @@ async def test_lane_returns_independent_activity_after_owner_release_without_rep
         argv: tuple[str, ...] = ("recover", "--lane", "lane-01")
     else:
         argv = ("delete",)
-    original_activity = lane._session_activity  # pylint: disable=protected-access  # noqa: SLF001
+    original_activity = lane._session_activity  # noqa: SLF001
     checks = 0
 
     def independent_usage(path: pathlib.Path) -> str | None:

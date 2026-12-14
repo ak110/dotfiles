@@ -92,7 +92,7 @@ def _answered_wi_text(session_id: str, rows: tuple[NewWorkItem, ...]) -> str:
 
 
 def answered_wi_notice(session_id: str) -> str:
-    from agent_toolkit._atk.wi.listing import progress_new_wis  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.wi.listing import progress_new_wis
 
     if not read_state(session_id).get(PROCESS_WI_STATE_KEY):
         return ""

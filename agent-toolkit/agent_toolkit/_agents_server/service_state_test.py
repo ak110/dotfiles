@@ -70,7 +70,7 @@ async def test_restore_accepts_payload_from_generation_without_new_optional_fiel
 
 
 def test_codec_round_trips_registry_resume_state() -> None:
-    codec = service_state._StateCodec()  # pylint: disable=protected-access
+    codec = service_state._StateCodec()
     stopped = {
         "child": state.RegistryResumeState(
             "child",
@@ -85,11 +85,11 @@ def test_codec_round_trips_registry_resume_state() -> None:
     copied = codec.decode(json.loads(json.dumps(codec.encode(stopped))))
     assert copied == stopped
 
-    assert type(copied["child"]) is state.RegistryResumeState  # pylint: disable=unidiomatic-typecheck
+    assert type(copied["child"]) is state.RegistryResumeState
 
 
 def test_resume_display_action_does_not_change_projection_schema() -> None:
-    codec = service_state._StateCodec()  # pylint: disable=protected-access
+    codec = service_state._StateCodec()
     session = state.SessionState("child", "/project", last_action="Read: 計画")
     stopped = state.SessionResumeState.from_session(session)
     payload = codec.encode(stopped)
@@ -262,5 +262,5 @@ def test_registry_resolution_guard_round_trip() -> None:
         session_registry.ResumeInfo("codex", "/project", None, None, None, "delegate", 2, "running"),
         recorded_turn_seq=2,
     )
-    codec = service_state._StateCodec()  # pylint: disable=protected-access
+    codec = service_state._StateCodec()
     assert codec.decode(json.loads(json.dumps(codec.encode(expected)))) == expected

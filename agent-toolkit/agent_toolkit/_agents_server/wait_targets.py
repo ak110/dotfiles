@@ -104,8 +104,8 @@ def active_targets(root_session_id: str, owner_status_file: str, state_root: pat
 
     実行中でなければ空集合を返す。  pyfltr: allow-comment
     """
-    from agent_toolkit._agents_server.shared_layout import status_directory  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._common import file_lock  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server.shared_layout import status_directory  # noqa: PLC0415
+    from agent_toolkit._common import file_lock  # noqa: PLC0415
 
     path = status_directory(root_session_id, state_root) / "wait-locks" / f"{owner_status_file}.lock"
     try:

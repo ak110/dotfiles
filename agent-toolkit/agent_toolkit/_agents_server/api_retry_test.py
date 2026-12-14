@@ -1,7 +1,6 @@
 """turn内の再試行通知を受け取り、MCPとCLIの公開応答に同じエラーが出ることを確かめる。"""
 
 # 状態ファイルと通知処理を同じ受信列から検証する。
-# pylint: disable=protected-access
 import argparse
 import asyncio
 import datetime

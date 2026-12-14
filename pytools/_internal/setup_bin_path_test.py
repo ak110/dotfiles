@@ -23,12 +23,12 @@ def _dotfiles_under_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Pat
 
 
 def test_entries_keep_previous_userprofile_form_when_root_is_home_dotfiles(dotfiles_under_home: Path) -> None:
-    entries = setup_bin_path._bin_entries(dotfiles_under_home / "dotfiles", dotfiles_under_home)  # pylint: disable=protected-access
+    entries = setup_bin_path._bin_entries(dotfiles_under_home / "dotfiles", dotfiles_under_home)
     assert list(entries) == _PREVIOUS_ENTRIES
 
 
 def test_entries_outside_home_use_absolute_root() -> None:
-    entries = setup_bin_path._bin_entries(Path("/srv/dotfiles"), Path("/home/user"))  # pylint: disable=protected-access
+    entries = setup_bin_path._bin_entries(Path("/srv/dotfiles"), Path("/home/user"))
     assert entries[2] == r"%USERPROFILE%\.local\bin"
     assert entries[0].endswith("dotfiles\\bin")
     assert entries[1].endswith("dotfiles\\agent-toolkit\\scripts")
@@ -36,7 +36,7 @@ def test_entries_outside_home_use_absolute_root() -> None:
 
 
 def test_entries_without_root_register_only_local_bin() -> None:
-    assert setup_bin_path._bin_entries(None, Path("/home/user")) == (r"%USERPROFILE%\.local\bin",)  # pylint: disable=protected-access
+    assert setup_bin_path._bin_entries(None, Path("/home/user")) == (r"%USERPROFILE%\.local\bin",)
 
 
 @pytest.mark.parametrize("existing", [0, 2, 3])

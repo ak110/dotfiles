@@ -31,7 +31,7 @@ async def switch(manager: ManagerStart, session: SessionState) -> bool:
     session.unstarted_switch_attempted = True
     excluded = {**session.unstarted_switch_excluded, candidate: engine_availability.usage_limit_reason(session)}
     try:
-        response = await manager._start_with_admission(  # pylint: disable=protected-access
+        response = await manager._start_with_admission(
             session.model_type,
             request.prompt,
             session.cwd,
@@ -50,5 +50,5 @@ async def switch(manager: ManagerStart, session: SessionState) -> bool:
     if successor is not None:
         successor.switched_from_candidates = response.get("excluded_candidates")
         successor.unstarted_switch_excluded = excluded
-    await manager._abandon_unavailable_session(session)  # pylint: disable=protected-access
+    await manager._abandon_unavailable_session(session)
     return True

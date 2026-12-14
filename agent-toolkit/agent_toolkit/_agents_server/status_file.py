@@ -93,11 +93,6 @@ def live_writer_holds_session(
     return any(has_writer(root_session_id) for root_session_id in list_root_session_ids(state_root))
 
 
-def normalize_label(value: str) -> str:
-    line = next((line for line in value.splitlines() if line.strip()), "")
-    return " ".join(line.split())[:200]
-
-
 class ProjectionWriteError(OSError):
     pass
 

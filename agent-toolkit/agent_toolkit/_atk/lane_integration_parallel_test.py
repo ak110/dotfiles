@@ -134,7 +134,7 @@ def _start_first(arguments: tuple[str, ...], started: pathlib.Path, tmp_path: pa
     """先行レーンの統合を別プロセスで起動し、待機の区間へ入ったことを確かめる。"""
 
     with (tmp_path / "first.stdout").open("wb") as stdout, (tmp_path / "first.stderr").open("wb") as stderr:
-        process = subprocess.Popen(  # pylint: disable=consider-using-with
+        process = subprocess.Popen(
             [sys.executable, str(pathlib.Path(atk.__file__).resolve()), "lane", *arguments],
             stdout=stdout,
             stderr=stderr,

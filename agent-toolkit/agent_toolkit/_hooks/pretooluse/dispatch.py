@@ -324,12 +324,12 @@ def _unread_material_notices(payload: dict, tool_name: str, tool_input: dict, se
     """
     found = []
     if tool_name in ATK_SHELL_TOOLS:
-        from agent_toolkit._hooks.review_receipt import missing_before_response  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._hooks.review_receipt import missing_before_response
 
         if missing := missing_before_response(payload, session_id, tool_input):
             found.append(unread_review_materials(paths=missing))
     if is_send_to_user_tool(tool_name) and isinstance(message := tool_input.get("message"), str):
-        from agent_toolkit._hooks.persisted_output import unread_evidence  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._hooks.persisted_output import unread_evidence
 
         if unread := unread_evidence(payload, session_id, message):
             found.append(unread_output_evidence(path=unread))

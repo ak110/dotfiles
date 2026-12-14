@@ -7,7 +7,7 @@ import pytest
 from agent_toolkit import atk
 from agent_toolkit._atk.wi import frontmatter, layout
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY, UWI_DECISION_FIELDS
+from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY, question_json
 from agent_toolkit._testing.wi_mutations_content_support import _edit_body_args
 from agent_toolkit.atk_test import _FIXED_DT, _make_subprocess_fake, _setup_notes, _write_awi_file
 
@@ -30,7 +30,9 @@ def _add_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> Cal
     def add(message: str, *options: str) -> int:
         path = tmp_path / "draft.md"
         path.write_text(message, encoding="utf-8")
-        argv = ["wi", "add", "--target-repo=github.com/example/repo", "--dry-run", *options, "--body-file", str(path)]
+        # 質問の入力（JSON）は--question-file、それ以外の原稿は--body-fileで渡す。  pyfltr: allow-comment
+        file_option = "--question-file" if message.startswith("{") else "--body-file"
+        argv = ["wi", "add", "--target-repo=github.com/example/repo", "--dry-run", *options, file_option, str(path)]
         with pytest.raises(SystemExit) as result:
             atk.main(argv, home=tmp_path, now=_FIXED_DT)
         assert isinstance(result.value.code, int)
@@ -76,7 +78,7 @@ def test_key_references_keep_their_current_resolution(
     ("message", "options"),
     [
         (_awi(_PROSE, source="human"), ()),
-        (f"{_PROSE}\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}", ("--type=uwi", "--question-type=yes-no", "--source=agent")),
+        (question_json(_PROSE, body=_PROSE), ("--type=uwi", "--source=agent")),
     ],
 )
 def test_human_awi_and_uwi_keep_placeholders(add: Callable[..., int], message: str, options: tuple[str, ...]) -> None:

@@ -12,8 +12,8 @@ import typing
 
 import pytest
 
-from agent_toolkit._atk import worktree_stash as stash  # noqa: E402  # pylint: disable=wrong-import-position
-from agent_toolkit._common import file_lock as _file_lock  # noqa: E402  # pylint: disable=wrong-import-position
+from agent_toolkit._atk import worktree_stash as stash  # noqa: E402
+from agent_toolkit._common import file_lock as _file_lock  # noqa: E402
 from agent_toolkit._testing import git_repository
 
 _SCRIPT = pathlib.Path(stash.__file__).resolve().parents[1] / "atk.py"
@@ -85,7 +85,7 @@ def test_two_worktrees_can_save_concurrently_and_restore_three_states(
     second_lock_attempt = threading.Event()
     second_push = threading.Event()
     results: dict[str, int] = {}
-    original_run_git = stash._run_git  # pylint: disable=protected-access  # noqa: SLF001
+    original_run_git = stash._run_git  # noqa: SLF001
     original_acquire_lock = _file_lock.acquire_lock
 
     def synchronized_run_git(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
@@ -240,7 +240,7 @@ def test_intermediate_failure_preserves_recovery_identifier(
     worktree = _make_repository(tmp_path)
     _make_changes(worktree, "failure")
     ref = "refs/worktree/failure"
-    original_run = stash._run_git  # pylint: disable=protected-access  # noqa: SLF001
+    original_run = stash._run_git  # noqa: SLF001
 
     def fake_run(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
         if (failure == "update-ref" and args[:2] == ["update-ref", ref]) or (
@@ -311,7 +311,7 @@ def test_drop_uses_the_oid_observed_under_the_lock(
     _make_changes(worktree, "saved")
     ref = "refs/worktree/drop-target"
     assert _save(worktree, "drop-target").returncode == 0
-    original_run = stash._run_git  # pylint: disable=protected-access  # noqa: SLF001
+    original_run = stash._run_git  # noqa: SLF001
     new_oid = git_repository.run_git(worktree, "rev-parse", "HEAD").stdout.strip()
 
     def fake_run(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
@@ -381,7 +381,7 @@ def test_drop_partial_failure_can_retry_without_losing_protection(
         assert _save(worktree, "same").returncode == 0
     ref = "refs/worktree/same"
     shared = git_repository.run_git(repo, "for-each-ref", "--format=%(refname)", "refs/atk/worktree-stash/main/").stdout.strip()
-    original_run = stash._run_git  # pylint: disable=protected-access  # noqa: SLF001
+    original_run = stash._run_git  # noqa: SLF001
 
     def fail_delete(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
         if args[:3] == ["update-ref", "-d", shared]:
@@ -409,7 +409,7 @@ def test_protection_failure_keeps_shared_stash(
     """共有保護成立前に失敗した場合は、stash先頭をdropせずGC後も復旧できる。"""
     repo, _first, second = _make_worktrees(tmp_path)
     _make_changes(repo, "failure")
-    original_run = stash._run_git  # pylint: disable=protected-access  # noqa: SLF001
+    original_run = stash._run_git  # noqa: SLF001
 
     def fail_protect(args: list[str], cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
         if args[0] == "update-ref" and args[1].startswith("refs/atk/worktree-stash/"):

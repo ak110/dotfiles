@@ -11,7 +11,7 @@ from agent_toolkit._testing.session_evidence_support import read_jsonl
 from agent_toolkit._testing.sys_path import temporary_sys_path
 
 with temporary_sys_path(registered_script_path("session-review-evidence").parent):
-    import session_review_evidence as evidence  # noqa: E402  # pylint: disable=wrong-import-position,wrong-import-order,import-error
+    import session_review_evidence as evidence  # noqa: E402
 
 
 def _bundle_failed_codex_commands(

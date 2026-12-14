@@ -1,7 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-
-# pylint: disable=protected-access,subprocess-run-check
-
 import datetime
 import pathlib
 
@@ -111,12 +107,12 @@ def test_add_cli_dependencies_are_validated_and_normalized(tmp_path: pathlib.Pat
     inbox = tmp_path / "2024" / "01"
     inbox.mkdir(parents=True)
 
-    assert add_module.normalize_dependencies(["first", "first.md", "second.md"], inbox) == (  # pylint: disable=protected-access  # noqa: SLF001
+    assert add_module.normalize_dependencies(["first", "first.md", "second.md"], inbox) == (  # noqa: SLF001
         "first.md",
         "second.md",
     )
     with pytest.raises(SystemExit) as exc_info:
-        add_module.normalize_dependencies(["../outside"], inbox)  # pylint: disable=protected-access  # noqa: SLF001
+        add_module.normalize_dependencies(["../outside"], inbox)  # noqa: SLF001
     assert exc_info.value.code == 2
 
 
@@ -231,7 +227,7 @@ def test_registration_rejects_reserved_metadata_before_any_save(
     reserved_key: str,
     entrypoint: str,
 ) -> None:
-    from agent_toolkit._atk.serve import wi_operations  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk.serve import wi_operations
 
     notes = _setup_notes(tmp_path)
     _patch_cmd_add_operations(monkeypatch)

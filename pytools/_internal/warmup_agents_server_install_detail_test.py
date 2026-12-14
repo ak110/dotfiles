@@ -1,7 +1,5 @@
 """Windowsの延期診断が変わっても管理サービスを再確認しない。"""
 
-# pylint: disable=protected-access  # 既存の隔離用ハーネスと起動結果の型を再利用する。
-
 import contextlib
 import json
 import pathlib
@@ -103,12 +101,12 @@ def test_warmup_starts_shared_service_only_from_registered_locations(
 
     monkeypatch.setattr(_warmup, "_is_primary_checkout", is_primary)
     project = repository / "agent-toolkit"
-    _write_script(project / _warmup._SCRIPT_RELATIVE)  # pylint: disable=protected-access
+    _write_script(project / _warmup._SCRIPT_RELATIVE)
     _write_script(candidate / "agent_toolkit" / "agents_server_mcp.py")
     agy = primary / "agent-toolkit-agy"
     roots_with_service = [project, candidate]
     if origin == "primary":
-        _write_script(agy / _warmup._SCRIPT_RELATIVE)  # pylint: disable=protected-access
+        _write_script(agy / _warmup._SCRIPT_RELATIVE)
         roots_with_service.append(agy)
     for root in roots_with_service:
         _write_script(root / "agent_toolkit" / "_agents_server" / "service.py")
@@ -218,4 +216,4 @@ def test_primary_detection_does_not_require_upstream_service_url(tmp_path):
     primary = tmp_path / "primary"
     git_repository.init_repository(primary)
     git_repository.run_git(primary, "remote", "add", "origin", str(tmp_path / "local.git"))
-    assert _warmup._is_primary_checkout(primary)  # pylint: disable=protected-access
+    assert _warmup._is_primary_checkout(primary)

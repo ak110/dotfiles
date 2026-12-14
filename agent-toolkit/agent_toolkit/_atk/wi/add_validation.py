@@ -10,6 +10,7 @@ from agent_toolkit._atk.wi import constants as _constants
 from agent_toolkit._atk.wi import frontmatter as _frontmatter
 from agent_toolkit._atk.wi import observation_record as _observation_record
 from agent_toolkit._atk.wi import uwi_body as _uwi
+from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi import waits as _waits
 from agent_toolkit._atk.wi.constants import REPORT_TITLE_PREFIX, WI_TYPE_AWI, WI_TYPE_UWI
 from agent_toolkit._atk.wi.repo import resolve_repo_id_or_raise
@@ -72,20 +73,35 @@ _FINDINGS_HEADING = "調査結果と判断根拠"
 """
 
 
-def parse_entry_message(message: str, *, entry_type: str) -> tuple[dict[str, object], str]:
-    """先頭frontmatterと論理本文を返し、`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」の要件のうち種別共通のものを検証する。"""
+def parse_entry_message(message: str, *, entry_type: str, check_thread: bool = True) -> tuple[dict[str, object], str]:
+    """先頭frontmatterと論理本文を返し、`agent-toolkit:draft-wi/SKILL.md`「通常AWIの本文」の要件のうち種別共通のものを検証する。
+
+    `check_thread`が偽なら、スレッド形式の本文は検査せずに返す（`atk wi edit`は保存済みの形式に合わせて検査し、
+    `atk wi add`向けの案内を出さないため）。
+    pyfltr: allow-comment
+    """
     frontmatter, body = _parse_leading_frontmatter(_frontmatter.normalize_newlines(message))
     if entry_type == WI_TYPE_AWI and body_is_effectively_empty(body):
         raise WebInputError(_EMPTY_AWI_ERROR, next_action=_EMPTY_AWI_NEXT_ACTION)
-    if entry_type != WI_TYPE_AWI:
+    if entry_type != WI_TYPE_AWI and _uwi_thread.is_thread(body) and not check_thread:
+        return frontmatter, body
+    if entry_type != WI_TYPE_AWI and _uwi_thread.is_thread(body):
+        try:
+            thread = _uwi_thread.parse(body)
+        except _uwi_thread.ThreadFormatError as error:
+            raise WebInputError(
+                f"UWIのスレッド形式を読めません: {error}",
+                next_action="質問は`--question-file`のJSONで、報告は`--body-file`の本文で指定し直す。スレッドの標識は手で書かない",
+            ) from error
+        del thread
+    elif entry_type != WI_TYPE_AWI:
         body = _uwi.strip_unanswered_uwi_wrapper(body)
         _uwi.reject_reserved_uwi_markup(body)
+        _uwi_thread.reject_reserved_markup(body, what="UWIの本文")
         if not _uwi.question_opening(body).strip():
             raise WebInputError(
                 "UWIの質問の冒頭が空です",
-                next_action=(
-                    "本文の先頭（最初のH2見出しより前）に質問の内容を書く。保存形式の`## 質問`・`## 回答`は`atk`が付ける"
-                ),
+                next_action=("本文の1行目（最初のH2見出しより前）に質問の文を書く。投稿の区切りと回答の場所は`atk`が付ける"),
             )
     return frontmatter, body
 
@@ -346,7 +362,7 @@ _RESERVED_ADD_KEY_NEXT_ACTIONS = {
     "type": "--typeで指定する",
     "scope": "--scopeで指定する",
     "question_type": "--question-typeで指定する",
-    "choices": "--choicesで指定する",
+    "choices": "選択肢は--question-fileのJSONのchoicesで指定する",
     "depends_on": "--depends-onで指定する",
     "cooldown_until": "--cooldown-untilで指定する",
     "cooldown_reason": "--cooldown-untilと一緒に--cooldown-reasonで指定する",
@@ -426,7 +442,9 @@ def _remove_matching_fields(
         if value is None or value != expected:
             raise WebInputError(
                 f"{entry_type.upper()}の{key}が本文frontmatterとCLIで一致しません",
-                next_action=f"本文frontmatterの{key}を除くか、--{key.replace('_', '-')}と同じ値を指定する",
+                next_action=_RESERVED_ADD_KEY_NEXT_ACTIONS["choices"]
+                if key == "choices"
+                else f"本文frontmatterの{key}を除くか、--{key.replace('_', '-')}と同じ値を指定する",
             )
     return body_scope
 
@@ -464,6 +482,7 @@ def _validate_add_entries(
     agent_cli: bool = False,
     recheck: bool = False,
     draft_sources: list[str] | None = None,
+    now: datetime.datetime | None = None,
 ) -> tuple[list[tuple[dict[str, object], str]], str | None, str | None]:
     if not messages:
         raise WebInputError("messagesには1件以上を指定してください", next_action="本文を1件以上指定して再投入する")
@@ -490,8 +509,8 @@ def _validate_add_entries(
         raise WebInputError(
             f"UWIの回答形式が不正か未指定です: {question_type}",
             next_action=(
-                "問いごとに個別のUWIとし、選択肢から選ぶ問いは`--question-type=choice --choices <A,B,C>`、"
-                "2択の可否を問う問いは`--question-type=yes-no`で投入する。選択肢に無い回答は回答欄で受ける"
+                "問いごとに個別のUWIとし、`--question-file`のJSONで問いと選択肢を渡す（回答形式は既定でchoice）。"
+                "報告は`--question-type=report`か`--question-type=post-approval`と`--body-file`で投入する。選択肢に無い回答は自由記入で受ける"
             ),
         )
     parsed_messages = []
@@ -537,15 +556,6 @@ def _validate_add_entries(
             [(frontmatter, body) for frontmatter, body in parsed_messages if "target_repo" in frontmatter]
         )
     if (
-        entry_type != WI_TYPE_AWI
-        and question_type == "choice"
-        and len([part for part in (choices or "").split(",") if part.strip()]) < 2
-    ):
-        raise WebInputError(
-            "choice形式には非空の選択肢が2件以上必要です",
-            next_action="`--choices`で選択肢を2件以上指定するか、別のquestion_typeを選ぶ",
-        )
-    if (
         entry_type == WI_TYPE_UWI
         and question_type in (_constants.QUESTION_TYPE_POST_APPROVAL, _constants.QUESTION_TYPE_REPORT)
         and choices is not None
@@ -554,11 +564,112 @@ def _validate_add_entries(
             "report形式は選択肢を持たない"
             if question_type == _constants.QUESTION_TYPE_REPORT
             else "post-approval形式の選択肢は固定です",
-            next_action="--choicesを外して再投入する",
+            next_action="選択肢を外して再投入する",
         )
     if entry_type == WI_TYPE_UWI:
-        for frontmatter, body in parsed_messages:
-            _uwi.require_question_grounds(
-                body, source=item_source(frontmatter, source), question_type=question_type, metadata=frontmatter
-            )
+        parsed_messages = [
+            (frontmatter, thread_body(body, frontmatter, question_type=question_type, choices=choices, source=source, now=now))
+            for frontmatter, body in parsed_messages
+        ]
     return parsed_messages, normalized_target_repo, normalized_cooldown
+
+
+_QUESTION_FILE_NEXT_ACTION = (
+    "質問は`atk wi add --type=uwi --question-file <JSON>`で、問い（question）、選択肢（choices）、"
+    "尋ねる理由（reason）、確かめ方（verification）、背景（body）を1つのJSONに書いて投入する"
+    "（書き方はagent-toolkit:draft-uwi）"
+)
+
+
+def thread_body(
+    body: str,
+    frontmatter: Mapping[str, object],
+    *,
+    question_type: str | None,
+    choices: str | None,
+    source: str | None,
+    now: datetime.datetime | None = None,
+) -> str:
+    """UWIの本文をスレッド形式の本文にし、1件目の投稿を検査する。
+
+    質問の入力（`--question-file`）から作った本文はそのまま検査する。
+    報告と事後承認の報告は`# 報告:`の本文から、`source`のないユーザー自身の質問は本文と選択肢から1件目の投稿を作る。
+    `source`のある質問は、尋ねる理由と確かめ方を入力の欄で受けるため、質問の入力でだけ受け付ける。
+    pyfltr: allow-comment
+    """
+    metadata = dict(frontmatter)
+    agent = bool(item_source(dict(frontmatter), source))
+    work_report = _uwi.is_work_report(body, question_type=question_type, metadata=metadata)
+    fixed = _constants.POST_APPROVAL_CHOICES if question_type == _constants.QUESTION_TYPE_POST_APPROVAL else None
+    if _uwi_thread.is_thread(body):
+        thread = _uwi_thread.parse(body)
+        if len(thread.posts) != 1:
+            raise WebInputError("新しいUWIは投稿を1件だけ持つ", next_action="続きの投稿は保存後に`atk wi reply`で足す")
+        first = thread.posts[0]
+        if first.kind == _uwi_thread.KIND_REPORT:
+            if question_type != _constants.QUESTION_TYPE_REPORT:
+                raise WebInputError("報告の投稿は回答形式reportで保存する", next_action="--question-type=reportを指定する")
+            return body
+        if question_type == _constants.QUESTION_TYPE_REPORT:
+            raise WebInputError("報告は問いを持たない", next_action="--body-fileへ`# 報告: <要点>`で始まる本文を書く")
+        question = _uwi_thread.QuestionInput(
+            question=first.question or "",
+            choices=first.choices,
+            reason=first.reason,
+            verification=first.verification,
+            body=first.body,
+        )
+        checked = _uwi_thread.validate_question(question, require_grounds=agent and not work_report, fixed_choices=fixed)
+        return thread.with_posts([_replace_question(first, checked)]).render()
+    if question_type == _constants.QUESTION_TYPE_REPORT:
+        return _uwi_thread.new_report_thread(body, now=now).render()
+    if question_type == _constants.QUESTION_TYPE_POST_APPROVAL and work_report:
+        fixed_question = _uwi_thread.QuestionInput(
+            question=_uwi_thread.POST_APPROVAL_QUESTION,
+            choices=tuple(_uwi_thread.Choice(label) for label in _constants.POST_APPROVAL_CHOICES),
+            reason=None,
+            verification=None,
+        )
+        return _uwi_thread.new_report_thread(body, question=fixed_question, now=now).render()
+    if agent:
+        raise WebInputError("エージェントの質問は質問の入力（JSON）で投入する", next_action=_QUESTION_FILE_NEXT_ACTION)
+    title, rest = _split_title(body)
+    labels = (
+        list(_constants.POST_APPROVAL_CHOICES)
+        if fixed is not None
+        else list(_uwi_thread.YES_NO_CHOICES)
+        if question_type == _constants.QUESTION_TYPE_YES_NO
+        else [part.strip() for part in (choices or "").split(",") if part.strip()]
+    )
+    question = _uwi_thread.validate_question(
+        _uwi_thread.QuestionInput(
+            question=title,
+            choices=tuple(_uwi_thread.Choice(label) for label in labels),
+            reason=None,
+            verification=None,
+            body=rest,
+        ),
+        require_grounds=False,
+    )
+    return _uwi_thread.new_question_thread(question, now=now, author=_uwi_thread.AUTHOR_USER).render()
+
+
+def _replace_question(post: _uwi_thread.Post, question: _uwi_thread.QuestionInput) -> _uwi_thread.Post:
+    import dataclasses
+
+    return dataclasses.replace(post, question=question.question, choices=question.choices)
+
+
+_TITLE_LIMIT = 200
+
+
+def _split_title(body: str) -> tuple[str, str]:
+    """ユーザーが書いた質問の本文から、表題（最初のH1か最初の行）と残りの本文を分ける。  pyfltr: allow-comment"""
+    lines = body.strip("\n").split("\n")
+    first = lines[0].strip() if lines else ""
+    title = first.removeprefix("# ").strip() if first.startswith("# ") else first
+    rest = "\n".join(lines[1:]).strip("\n")
+    if len(title) <= _TITLE_LIMIT:
+        return title, rest
+    # 表題に収まらない1行目は、入力を失わないよう全文を本文の先頭に残す。  pyfltr: allow-comment
+    return title[: _TITLE_LIMIT - 1] + "…", (title + "\n\n" + rest).strip("\n")

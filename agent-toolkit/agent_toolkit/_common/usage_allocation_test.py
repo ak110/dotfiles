@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import socket
 import sqlite3
 import subprocess
@@ -278,3 +279,24 @@ def test_repeated_read_refreshes_time_without_displacing_claim(tmp_path: Path) -
     store.record_observation(changed, commit_guard=lambda: nullcontext(True))
     assert store.due()
     assert store.snapshot().revisions.observation == owner.revisions.observation + 1
+
+
+def test_retired_reset_plan_is_dropped_when_reading_a_saved_state() -> None:
+    """旧版が保存した使う計画（reset_review）は読み込み時に捨てる。  pyfltr: allow-comment
+
+    捨てた後は判断が無い時の動作（上限で使う）になる。
+    """
+    hold = allocation.ResetHold(account="a", window_end=_NOW + 3600)
+    saved = allocation.SavedDecision(
+        revisions=allocation.Revisions(),
+        revision=1,
+        updated_at=_NOW,
+        decision=allocation.Decision(reason="旧版", next_review_at=_NOW + 60, reset_hold=hold),
+    )
+    state = json.loads(allocation._State(snapshot=allocation.Snapshot(last_decision=saved)).model_dump_json())
+    legacy = {"account": "a", "right": "r", "targets": ["codex:secondary"], "expires_at": _NOW + 600}
+    state["snapshot"]["last_decision"]["decision"]["reset_review"] = legacy
+    with pytest.raises(pydantic.ValidationError):
+        allocation._State.model_validate_json(json.dumps(state))
+    restored = allocation._State.model_validate_json(allocation._without_retired_reset_plan(json.dumps(state)))
+    assert restored.snapshot.last_decision == saved

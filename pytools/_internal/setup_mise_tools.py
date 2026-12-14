@@ -271,7 +271,6 @@ def _connect_typescript_lsp(installs: dict[Path, tuple[str, str]]) -> bool:
             try:
                 if sys.platform == "win32":
                     # シンボリックリンクは開発者モードか管理者権限が要る（WinError 1314）。ジャンクションは要らない。
-                    # pylint: disable=import-outside-toplevel,import-error
                     import _winapi  # noqa: PLC0415 -- Windows専用
 
                     _winapi.CreateJunction(str(source), str(temporary))

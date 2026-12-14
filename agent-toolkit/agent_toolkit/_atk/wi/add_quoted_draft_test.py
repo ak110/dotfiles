@@ -1,4 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを登録する。
 import pathlib
 import subprocess
 

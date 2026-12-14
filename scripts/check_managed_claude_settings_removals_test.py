@@ -61,7 +61,6 @@ def test_hook_moved_to_new_matcher_is_replaced() -> None:
 def test_cli_diagnoses_invalid_worktree_json(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     """Gitの比較元がある場合、現行JSONの構文エラーを取得失敗と区別する。"""
     monkeypatch.setattr("sys.argv", ["check", "--base", "HEAD"])
-    # pylint: disable-next=protected-access
     monkeypatch.setattr(check, "_from_worktree", lambda path, **_: check._read_object("{", str(path)))
     assert check.main() == 2
     error = capsys.readouterr().err

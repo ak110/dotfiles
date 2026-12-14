@@ -23,7 +23,7 @@ class TestReadTranscriptEntriesCached:
     """`read_transcript_entries_cached`の待機・解析の重複回避を検証する。"""
 
     def test_second_call_with_same_path_reuses_first_result(self, tmp_path: pathlib.Path) -> None:
-        _transcript_scan._TRANSCRIPT_ENTRIES_CACHE.clear()  # pylint: disable=protected-access
+        _transcript_scan._TRANSCRIPT_ENTRIES_CACHE.clear()
         transcript = _write_transcript(tmp_path, [_user_entry("hello")])
 
         first = read_transcript_entries_cached(str(transcript))
@@ -34,7 +34,7 @@ class TestReadTranscriptEntriesCached:
         assert second == first
 
     def test_different_path_invalidates_cache(self, tmp_path: pathlib.Path) -> None:
-        _transcript_scan._TRANSCRIPT_ENTRIES_CACHE.clear()  # pylint: disable=protected-access
+        _transcript_scan._TRANSCRIPT_ENTRIES_CACHE.clear()
         first_dir, second_dir = tmp_path / "a", tmp_path / "b"
         first_dir.mkdir()
         second_dir.mkdir()

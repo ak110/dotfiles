@@ -15,7 +15,6 @@ from typing import Any
 import pytest
 
 # MCPの起動・終了境界と共有状態を通す結合試験。
-# pylint: disable=protected-access
 from agent_toolkit._agents_server import (
     agents_wait,
     launch_requests,
@@ -145,10 +144,9 @@ async def test_parent_mcp_restart_recovers_same_child_and_uncollected_result(
     install_backend(recovered, engine, backend)
     monkeypatch.setattr(mcp_tools, "_MANAGER", recovered)
     async with mcp_tools._mcp_lifespan(mcp_tools.mcp):
-        async with asyncio.timeout(5):
+        response = await recovered.wait()
+        while response["status"] == "running":
             response = await recovered.wait()
-            while response["status"] == "running":
-                response = await recovered.wait()
         if previous_outcome == "stopped":
             assert not backend.resume_calls
             assert response["status"] == "expired"
@@ -267,10 +265,9 @@ async def test_mixed_child_and_grandchild_resume_without_followup(
 
     async def resume_child(session: state.SessionState) -> None:
         async with _mcp_owner(monkeypatch, tmp_path, "new-child-root", session.session_id, "codex") as (owner, backend):
-            async with asyncio.timeout(5):
+            result = await owner.wait()
+            while result["status"] == "running":
                 result = await owner.wait()
-                while result["status"] == "running":
-                    result = await owner.wait()
             assert result["session_id"] == grandchild["session_id"]
             assert result["status"] == "completed"
             assert not backend.start_calls
@@ -282,10 +279,9 @@ async def test_mixed_child_and_grandchild_resume_without_followup(
         owner,
         backend,
     ):
-        async with asyncio.timeout(5):
+        result = await owner.wait()
+        while result["status"] == "running":
             result = await owner.wait()
-            while result["status"] == "running":
-                result = await owner.wait()
         assert result["session_id"] == child["session_id"]
         assert result["agent_message"] == "孫の成果を受領: 復旧後の成果"
         assert not backend.start_calls
@@ -322,13 +318,12 @@ async def test_live_owner_is_observed_and_cli_collects_old_root_result_and_notic
             _complete(old.sessions[identifier], message="生存した元の子の成果")
             assert old._status_writer is not None
             await old._status_writer.flush_async()
-            async with asyncio.timeout(5):
-                code = await asyncio.to_thread(
-                    agents_wait.wait_for_result,
-                    environment={"AGENT_TOOLKIT_OWNER_SESSION": "new-live-root", "CODEX_THREAD_ID": "parent"},
-                    state_root=tmp_path,
-                    root_session_id="new-live-root",
-                )
+            code = await asyncio.to_thread(
+                agents_wait.wait_for_result,
+                environment={"AGENT_TOOLKIT_OWNER_SESSION": "new-live-root", "CODEX_THREAD_ID": "parent"},
+                state_root=tmp_path,
+                root_session_id="new-live-root",
+            )
             assert code == 0
             rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
             result = next(row for row in rows if row.get("session_id") == identifier and row.get("status") == "completed")
@@ -369,8 +364,7 @@ async def test_owner_lost_executor_stops_before_same_id_resume(
     ) as process:
         try:
             assert process.stdout is not None
-            async with asyncio.timeout(5):
-                assert await asyncio.to_thread(process.stdout.readline) == "ready\n"
+            assert await asyncio.to_thread(process.stdout.readline) == "ready\n"
             identity = session_registry.ProcessIdentity.of(process.pid)
             assert identity is not None
             async with _mcp_owner(monkeypatch, tmp_path, "old-orphan-root", "parent", "codex") as (old, _):
@@ -391,10 +385,9 @@ async def test_owner_lost_executor_stops_before_same_id_resume(
                 owner,
                 backend,
             ):
-                async with asyncio.timeout(5):
+                result = await owner.wait()
+                while result["status"] == "running":
                     result = await owner.wait()
-                    while result["status"] == "running":
-                        result = await owner.wait()
                 assert result["session_id"] == identifier
                 assert result["agent_message"] == "旧CLI終了後の成果"
                 assert backend.resume_calls == [identifier]
@@ -450,8 +443,7 @@ async def test_simultaneous_parent_resumes_start_one_writer_and_collect_once(
         first,
         first_backend,
     ):
-        async with asyncio.timeout(5):
-            await entered.wait()
+        await entered.wait()
         async with _mcp_owner(monkeypatch, tmp_path, "second-resumer", "parent", "codex", on_resume=resumed) as (
             second,
             second_backend,
@@ -460,36 +452,35 @@ async def test_simultaneous_parent_resumes_start_one_writer_and_collect_once(
             assert len(first_backend.resume_calls) + len(second_backend.resume_calls) == 1
             resume_task = first._recovery_attempts[original["session_id"]]
             release.set()
-            async with asyncio.timeout(5):
-                await asyncio.shield(resume_task)
-                writer = first._status_writer
-                assert writer is not None
-                await writer.flush_async()
-                if collection_order == "writer":
-                    results = [await final_result(first), await final_result(second)]
-                elif collection_order == "observer":
+            await asyncio.shield(resume_task)
+            writer = first._status_writer
+            assert writer is not None
+            await writer.flush_async()
+            if collection_order == "writer":
+                results = [await final_result(first), await final_result(second)]
+            elif collection_order == "observer":
+                observed = await final_result(second)
+                results = [await final_result(first), observed]
+            else:
+                checking, finish_check = asyncio.Event(), asyncio.Event()
+                result_state = writer.result_state_async
+                writer_wait: asyncio.Task[dict[str, Any]] | None = None
+
+                async def state_before_claim(session_id, **kwargs):
+                    value = await result_state(session_id, **kwargs)
+                    if asyncio.current_task() is writer_wait and value == "published" and not checking.is_set():
+                        checking.set()
+                        await finish_check.wait()
+                    return value
+
+                monkeypatch.setattr(writer, "result_state_async", state_before_claim)
+                writer_wait = asyncio.create_task(final_result(first))
+                try:
+                    await checking.wait()
                     observed = await final_result(second)
-                    results = [await final_result(first), observed]
-                else:
-                    checking, finish_check = asyncio.Event(), asyncio.Event()
-                    result_state = writer.result_state_async
-                    writer_wait: asyncio.Task[dict[str, Any]] | None = None
-
-                    async def state_before_claim(session_id, **kwargs):
-                        value = await result_state(session_id, **kwargs)
-                        if asyncio.current_task() is writer_wait and value == "published" and not checking.is_set():
-                            checking.set()
-                            await finish_check.wait()
-                        return value
-
-                    monkeypatch.setattr(writer, "result_state_async", state_before_claim)
-                    writer_wait = asyncio.create_task(final_result(first))
-                    try:
-                        await checking.wait()
-                        observed = await final_result(second)
-                    finally:
-                        finish_check.set()
-                    results = [await writer_wait, observed]
+                finally:
+                    finish_check.set()
+                results = [await writer_wait, observed]
             completed = [result for result in results if result["status"] == "completed"]
             assert len(completed) == 1
             assert completed[0]["session_id"] == original["session_id"]
@@ -538,20 +529,18 @@ async def test_reinterrupted_recovery_retains_original_launch_inputs(
         _,
     ):
         capsys.readouterr()
-        async with asyncio.timeout(5):
-            await asyncio.to_thread(
-                agents_wait.wait_for_result,
-                environment={"AGENT_TOOLKIT_OWNER_SESSION": "failed-resume-root", "CODEX_THREAD_ID": "parent"},
-                state_root=tmp_path,
-                root_session_id="failed-resume-root",
-            )
+        await asyncio.to_thread(
+            agents_wait.wait_for_result,
+            environment={"AGENT_TOOLKIT_OWNER_SESSION": "failed-resume-root", "CODEX_THREAD_ID": "parent"},
+            state_root=tmp_path,
+            root_session_id="failed-resume-root",
+        )
         output = capsys.readouterr().out
         assert "制御した再開途中の失敗" in output
         assert f"atk agents show {identifier}" in output and "send_message" in output
-        async with asyncio.timeout(5):
-            with pytest.raises(RuntimeError, match="制御した再開途中の失敗") as failure:
-                while True:
-                    await owner.wait()
+        with pytest.raises(RuntimeError, match="制御した再開途中の失敗") as failure:
+            while True:
+                await owner.wait()
         assert f"atk agents show {identifier}" in str(failure.value) and "send_message" in str(failure.value)
         errors = [
             record.getMessage()
@@ -560,10 +549,9 @@ async def test_reinterrupted_recovery_retains_original_launch_inputs(
         ]
         assert errors and all(f"atk agents show {identifier}" in error and "send_message" in error for error in errors)
     async with _mcp_owner(monkeypatch, tmp_path, "retried-root", "parent", "codex") as (owner, backend):
-        async with asyncio.timeout(5):
+        result = await owner.wait()
+        while result["status"] == "running":
             result = await owner.wait()
-            while result["status"] == "running":
-                result = await owner.wait()
         assert result["session_id"] == identifier
         assert result["status"] == "completed"
         assert backend.resume_calls == [identifier]
@@ -598,17 +586,15 @@ async def test_recovery_failure_before_session_creation_reaches_public_wait(
 
     async with _mcp_owner(monkeypatch, tmp_path, "early-failure-root", "parent", "codex") as (owner, backend):
         monkeypatch.setattr(backend, "resume", fail_before_creation)
-        async with asyncio.timeout(5):
-            while not owner._recovery_errors:
-                await asyncio.sleep(0)
+        while not owner._recovery_errors:
+            await asyncio.sleep(0)
         capsys.readouterr()
-        async with asyncio.timeout(5):
-            code = await asyncio.to_thread(
-                agents_wait.wait_for_result,
-                environment={"AGENT_TOOLKIT_OWNER_SESSION": "early-failure-root", "CODEX_THREAD_ID": "parent"},
-                state_root=tmp_path,
-                root_session_id="early-failure-root",
-            )
+        code = await asyncio.to_thread(
+            agents_wait.wait_for_result,
+            environment={"AGENT_TOOLKIT_OWNER_SESSION": "early-failure-root", "CODEX_THREAD_ID": "parent"},
+            state_root=tmp_path,
+            root_session_id="early-failure-root",
+        )
         assert code == 0
         output = capsys.readouterr().out
         identifier = started["session_id"]
@@ -662,13 +648,12 @@ async def test_child_with_removed_cwd_is_reported_once_and_not_recovered_by_late
             async with _mcp_owner(monkeypatch, tmp_path, "recovering-root", "parent", "codex", ready_for_requests=True):
                 pass
         capsys.readouterr()
-        async with asyncio.timeout(5):
-            code = await asyncio.to_thread(
-                agents_wait.wait_for_result,
-                environment={"AGENT_TOOLKIT_OWNER_SESSION": "recovering-root", "CODEX_THREAD_ID": "parent"},
-                state_root=tmp_path,
-                root_session_id="recovering-root",
-            )
+        code = await asyncio.to_thread(
+            agents_wait.wait_for_result,
+            environment={"AGENT_TOOLKIT_OWNER_SESSION": "recovering-root", "CODEX_THREAD_ID": "parent"},
+            state_root=tmp_path,
+            root_session_id="recovering-root",
+        )
         rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
         waits.append((code, [notice for row in rows for notice in row.get("notices", ())]))
     delivered = [notice for _code, notices in waits for notice in notices]

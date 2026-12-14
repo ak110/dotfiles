@@ -1,5 +1,3 @@
-# pylint: disable=protected-access
-
 from agent_toolkit._testing.serve_support import _run_node_ui
 
 

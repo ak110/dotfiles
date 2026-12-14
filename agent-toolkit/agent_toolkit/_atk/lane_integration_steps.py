@@ -347,9 +347,9 @@ def _resumes_saved_transition(state: dict[str, typing.Any], key: str, argv: list
 
 
 def _finish_saved_transition(record: dict[str, typing.Any], state: dict[str, typing.Any], key: str) -> None:
-    from agent_toolkit._atk import git_sync_diagnostics  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.wi import background_sync  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
-    from agent_toolkit._atk.wi import sync as wi_sync  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._atk import git_sync_diagnostics  # noqa: PLC0415
+    from agent_toolkit._atk.wi import background_sync  # noqa: PLC0415
+    from agent_toolkit._atk.wi import sync as wi_sync  # noqa: PLC0415
 
     notes = _private_notes.default_private_notes()
     try:

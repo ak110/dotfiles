@@ -208,7 +208,7 @@ def test_final_goal_is_only_skill_completion(engine_env, monkeypatch, capsys, en
 
 def test_mode_lock_ignores_focus_and_keeps_other_modes_separate(tmp_path):
     def lock(arguments):
-        return run_skill._lock_path(  # noqa: SLF001  # pylint: disable=protected-access
+        return run_skill._lock_path(  # noqa: SLF001
             tmp_path, skill_modes.invocation_scope(skill_modes.PROCESS_WI, arguments)
         )
 

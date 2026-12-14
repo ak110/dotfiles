@@ -217,20 +217,36 @@ export function setDetailMode(mode) {
   byId('edit-panel').hidden = !editing;
   byId('cancel-detail-edit-button').hidden = !editing;
   // 回答できるUWIは閲覧中から回答欄を表示し、回答と他の操作を切り替えなしで行えるようにする。
-  const answering = !mutating && wiState.currentEntry?.kind === 'uwi' && (Boolean(mutable) || wiState.displayMode === 'waiting');
-  // pyfltr: allow-comment 回答を求めない報告は回答欄の代わりに確認の操作を出し、確認で採用済みへ移す。
+  // スレッド形式のUWIは閉じた後も返信でき、返信するとinboxへ戻る。 pyfltr: allow-comment
+  const answering = !mutating && answerableEntry(wiState.currentEntry);
+  const thread = wiState.currentEntry?.thread === true;
+  // pyfltr: allow-comment 回答を求めない報告は確認の操作を出し、確認で採用済みへ移す。スレッド形式の報告には返信もできる。
   const report = wiState.currentEntry?.report === true;
+  const word = answerWord(wiState.currentEntry);
   byId('answer-panel').hidden = !answering;
-  byId('answer-panel').setAttribute('aria-label', report ? '報告の確認' : '質問への回答');
-  byId('answer-row').hidden = report;
+  byId('answer-panel').setAttribute('aria-label', report ? '報告の確認' : word === '返信' ? '返信' : '質問への回答');
+  byId('answer-row').hidden = report && !thread;
+  byId('answer-input').placeholder = `${word}を入力`;
+  byId('save-answer-button').textContent = `${word}を保存`;
   const answered = wiState.currentEntry?.answered === true;
   byId('answer-input').required = !answered && !report;
-  byId('answer-clear-hint').hidden = !answered;
+  byId('answer-clear-hint').hidden = thread ? wiState.currentEntry?.answer_editable !== true : !answered;
+  byId('answer-clear-hint').textContent = thread
+    ? `エージェントの次の投稿までは、この${word}を書き換えるか、空にして保存して取り消せます。`
+    : '空にして保存すると未回答に戻ります。';
   const waiting = wiState.displayMode === 'waiting' && answering;
+  // スレッド形式の報告は判断待ちでも返信を保存できる。 pyfltr: allow-comment
+  const replyableReport = report && thread;
   byId('save-answer-button').hidden = waiting;
-  byId('save-next-answer-button').hidden = !waiting || report;
+  byId('save-next-answer-button').hidden = !waiting || (report && !replyableReport);
   byId('confirm-report-button').hidden = !answering || waiting || !report || !mutable;
   byId('confirm-report-next-button').hidden = !waiting || !report || !mutable;
+  // 会話形式の報告は事後承認と同じ形にし、閉じる選択は選択肢と同じ見た目、保存ボタンを主操作にする。 pyfltr: allow-comment
+  // 入力欄のない以前の形式の報告は、確認だけが主操作になる。 pyfltr: allow-comment
+  const confirmClass = replyableReport ? 'button-secondary' : 'button-primary';
+  byId('confirm-report-hint').hidden = !answering || !mutable || !reportAwaitingReply(wiState.currentEntry);
+  byId('confirm-report-button').className = confirmClass;
+  byId('confirm-report-next-button').className = confirmClass;
   byId('skip-answer-button').hidden = !waiting;
   byId('skip-answer-button').textContent = report ? '確認せず次へ' : '保存せず次へ';
   // 連続回答では本文の読取領域を確保する。編集・状態操作は詳細を閉じて通常/検索表示から行える。
@@ -286,16 +302,36 @@ export function syncDetailMutationAvailability() {
   ]) {
     const button = byId(id);
     const userCommentUnavailable = id === 'save-user-comment-button' && wiState.currentEntry?.user_comment_editable !== true;
+    const confirmUnavailable = id.startsWith('confirm-report') && reportAwaitingReply(wiState.currentEntry);
     button.disabled = !button.hidden && (wiState.waitingAdvancePending || wiState.detailRefreshRequired || userCommentUnavailable ||
+      confirmUnavailable ||
       id === 'save-next-answer-button' && !waitingAnswerSavable());
   }
   // 見送りは競合した入力を明示的に破棄して次へ進むため、保存を止めた後にも使える。
   byId('skip-answer-button').disabled = wiState.waitingAdvancePending;
 }
 
+// 会話形式の報告で、最後の投稿がユーザーの返信（エージェントが未処理）の間は確認させない。 pyfltr: allow-comment
+// 確認すると返信がエージェントの処理候補から外れるため。 pyfltr: allow-comment
+export function reportAwaitingReply(entry) {
+  if (entry?.report !== true || entry.thread !== true || !Array.isArray(entry.posts)) return false;
+  const last = entry.posts.at(-1);
+  return last?.author === 'user' && last.kind === 'answer';
+}
+
+export function answerableEntry(entry) {
+  if (entry?.kind !== 'uwi') return false;
+  return MUTABLE_STATES.has(entry.state) || (entry.thread === true && TERMINAL_STATES.has(entry.state)) ||
+    wiState.displayMode === 'waiting';
+}
+
 export function waitingAnswerSavable() {
   const entry = wiState.currentEntry;
   if (!entry || wiState.waitingSavedFilename === entry.filename || !MUTABLE_STATES.has(entry.state)) return false;
+  if (entry.report === true) {
+    return entry.thread === true && answerInputChanged() &&
+      (byId('answer-input').value.trim() !== '' || entry.answer_editable === true);
+  }
   return entry.answered === false || entry.answered === true && answerInputChanged();
 }
 
@@ -303,6 +339,11 @@ function renderAnswerChoices(entry) {
   const container = byId('answer-choices');
   const choices = entry.question_type === 'yes-no' ? ['はい', 'いいえ'] :
     ['choice', 'post-approval'].includes(entry.question_type) && Array.isArray(entry.choices) ? entry.choices : [];
+  // 会話形式の報告は、閉じるための「確認した」を事後承認の選択肢と同じ行に同じ見た目で置く。 pyfltr: allow-comment
+  // 以前の形式の報告は下の操作の行へ戻す。 pyfltr: allow-comment
+  const confirmButtons = [byId('confirm-report-button'), byId('confirm-report-next-button')];
+  const threadReport = entry.report === true && entry.thread === true;
+  if (!threadReport) byId('save-next-answer-button').after(...confirmButtons);
   container.replaceChildren(...choices.map(value => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -314,8 +355,32 @@ function renderAnswerChoices(entry) {
       byId('answer-input').focus();
     });
     return button;
-  }));
-  container.hidden = choices.length === 0;
+  }), ...(threadReport ? confirmButtons : []));
+  container.hidden = choices.length === 0 && !threadReport;
+}
+
+// 語は「何に答えているか」で決める。直近のエージェントの投稿が問い（またはユーザー自身の質問）なら、 pyfltr: allow-comment
+// その問いへの投稿（編集中を含む）は「回答」。報告・返事・閉じる一言の後と、閉じた後の投稿は「返信」。 pyfltr: allow-comment
+export function answerWord(entry) {
+  if (entry?.thread !== true) return '回答';
+  if (TERMINAL_STATES.has(entry.state)) return '返信';
+  const posts = Array.isArray(entry.posts) ? entry.posts : [];
+  const lastAgent = posts.findLast(post => post.author === 'agent');
+  return !lastAgent || lastAgent.kind === 'question' ? '回答' : '返信';
+}
+
+// 2件以上のやりとりは、開いた直後に最新のエージェントの投稿へフォーカスを置いて表示する。 pyfltr: allow-comment
+// 最新のエージェントの投稿が1件目なら、表題（問い）を表示域に収める位置から表示する。 pyfltr: allow-comment
+export function focusLatestPost() {
+  const post = byId('uwi-latest-post');
+  const body = byId('detail-dialog-body');
+  if (!post || !body) return false;
+  const first = post === post.parentElement?.firstElementChild;
+  const title = first ? post.closest('.uwi-thread')?.previousElementSibling : null;
+  const target = title?.matches('h1') ? title : post;
+  body.scrollTop += target.getBoundingClientRect().top - body.getBoundingClientRect().top;
+  post.focus({preventScroll: true});
+  return true;
 }
 
 export function displayEntry(entry) {
@@ -366,6 +431,7 @@ export async function selectEntry(entry, origin = null, {ignoreNotFound = false,
     setUpdateError('wi', 'detail');
     displayEntry(payload.entry);
     openDetailDialog(wiState.detailOrigin);
+    focusLatestPost();
     if (payload.entry.state !== entry.state) void loadEntries({showLoading: false});
   } catch (error) {
     if (!requestIsCurrent()) return;
@@ -610,7 +676,7 @@ export function enterEdit() {
 
 // 編集・コメント・採否のモードでは回答欄を隠すが、入力途中の回答は保持しているため、表示状態ではなく回答できる項目かで判定する。
 export function answerInputChanged() {
-  const answerable = wiState.currentEntry?.kind === 'uwi' && (MUTABLE_STATES.has(wiState.currentEntry.state) || wiState.displayMode === 'waiting');
+  const answerable = answerableEntry(wiState.currentEntry);
   return answerable && byId('answer-input').value !== (wiState.currentEntry.answer || '');
 }
 

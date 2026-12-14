@@ -8,8 +8,8 @@ import pytest
 from agent_toolkit._testing.sys_path import temporary_sys_path
 
 with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
-    import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-    import update_dotfiles_stages as stages  # noqa: E402  # pylint: disable=wrong-import-position
+    import update_dotfiles_runtime  # noqa: E402
+    import update_dotfiles_stages as stages  # noqa: E402
 
 
 @pytest.mark.parametrize("name", ["update_bootstrap.sh", "update_bootstrap.ps1"])
@@ -93,7 +93,6 @@ def test_stage_exception_detail_is_redacted(monkeypatch: pytest.MonkeyPatch) -> 
     def run(_item: stages.Stage) -> int:
         raise RuntimeError("password=synthetic-secret-0123456789")
 
-    # pylint: disable-next=protected-access
     assert stages._run_stage(item, run, fatal=(), sleep=lambda _seconds: None) == 1
     assert "synthetic-secret" not in (update_dotfiles_runtime.last_stderr_tail or "")
     assert "synthetic-secret" not in (update_dotfiles_runtime.continued_failures[-1].detail or "")

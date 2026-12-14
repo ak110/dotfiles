@@ -3,11 +3,19 @@ import pathlib
 
 import pytest
 
+from agent_toolkit import atk
 from agent_toolkit._common.host_homes import claude_config_dir
 from agent_toolkit._testing import plan_fixture
 from agent_toolkit._testing.wi_add_support import _cmd_add_args, _patch_cmd_add_operations, _run_public_add
-from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY, UWI_DECISION_FIELDS
+from agent_toolkit._testing.wi_bodies import AGENT_AWI_BODY, question_json
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
+
+
+def _run_public_question(question: pathlib.Path, *, home: pathlib.Path) -> None:
+    argv = ["wi", "add", "--target-repo", "github.com/example/repo", "--type", "uwi", "--source", "intervene"]
+    with pytest.raises(SystemExit) as finished:
+        atk.main([*argv, "--question-file", str(question)], home=home, now=_FIXED_DT)
+    assert finished.value.code == 0
 
 
 def _human(prompt: str) -> dict:
@@ -58,12 +66,12 @@ def test_add_after_correction(
         body = AGENT_AWI_BODY
     elif case == "merge":
         body = "---\nmerge_branch: topic\n---\n" + body
-    elif case == "uwi":
-        body = "どちらを選ぶか？\n\n## 判断材料\n\n" + UWI_DECISION_FIELDS
-    args = _cmd_add_args(
-        tmp_path, body, source="intervene", dry_run=case == "dry", entry_type="uwi" if case == "uwi" else "awi"
-    )
-    _run_public_add(args, notes, _FIXED_DT, tmp_path)
+    if case == "uwi":
+        question = tmp_path / "question.json"
+        question.write_text(question_json("どちらを選ぶか？"), encoding="utf-8")
+        _run_public_question(question, home=tmp_path)
+    else:
+        _run_public_add(_cmd_add_args(tmp_path, body, source="intervene", dry_run=case == "dry"), notes, _FIXED_DT, tmp_path)
     capture = capsys.readouterr()
     assert ("是正の後に原因分析のないAWI" in capture.out + capture.err) == (case in {"missing", "failed"})
     if case == "missing":

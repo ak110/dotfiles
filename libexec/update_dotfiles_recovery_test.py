@@ -1,7 +1,3 @@
-# pylint: disable=useless-import-alias  # pytestのfixtureを試験モジュールの名前空間へ登録するため。
-
-# pylint: disable=protected-access
-
 import datetime
 import json
 import os
@@ -18,13 +14,13 @@ from agent_toolkit._testing import git_repository, isolation
 from agent_toolkit._testing.sys_path import temporary_sys_path
 
 with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
-    import update_dotfiles  # noqa: E402  # pylint: disable=wrong-import-position
-    import update_dotfiles_git  # noqa: E402  # pylint: disable=wrong-import-position
-    import update_dotfiles_process  # noqa: E402  # pylint: disable=wrong-import-position
-    import update_dotfiles_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-    import update_dotfiles_stash  # noqa: E402  # pylint: disable=wrong-import-position
-    import update_dotfiles_stashing  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import (  # noqa: E402  # pylint: disable=wrong-import-position
+    import update_dotfiles  # noqa: E402
+    import update_dotfiles_git  # noqa: E402
+    import update_dotfiles_process  # noqa: E402
+    import update_dotfiles_runtime  # noqa: E402
+    import update_dotfiles_stash  # noqa: E402
+    import update_dotfiles_stashing  # noqa: E402
+    from update_dotfiles_test_helpers import (  # noqa: E402
         _REAL_UPDATE_GIT_WITH_RECOVERY,
         _assert_saved_changes_survive_gc,
         _create_git_pair,
@@ -37,13 +33,13 @@ with temporary_sys_path(pathlib.Path(__file__).resolve().parent):
         _TimeoutPopen,
         _track_mise_lock,
     )
-    from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import _logs_environment as _logs_environment  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import _real_stash_runtime as _real_stash_runtime  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402  # pylint: disable=wrong-import-position
-    from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402  # pylint: disable=wrong-import-position
+    from update_dotfiles_test_helpers import _isolate_update_reports as _isolate_update_reports  # noqa: E402
+    from update_dotfiles_test_helpers import _logs_environment as _logs_environment  # noqa: E402
+    from update_dotfiles_test_helpers import _no_codex_processes as _no_codex_processes  # noqa: E402
+    from update_dotfiles_test_helpers import _own_git_process_scan as _own_git_process_scan  # noqa: E402
+    from update_dotfiles_test_helpers import _real_stash_runtime as _real_stash_runtime  # noqa: E402
+    from update_dotfiles_test_helpers import _separate_git_recovery as _separate_git_recovery  # noqa: E402
+    from update_dotfiles_test_helpers import _skip_agent_toolkit_prepare as _skip_agent_toolkit_prepare  # noqa: E402
 
 pytestmark = pytest.mark.usefixtures("own_process_tree")
 
@@ -56,7 +52,7 @@ def test_save_worktree_uses_repository_launcher(monkeypatch: pytest.MonkeyPatch)
         _fake_popen({}, calls, stdout_by_command={sys.executable: "refs/worktree/test\n"}),
     )
 
-    assert update_dotfiles_stashing.save_worktree("test") == "refs/worktree/test"  # pylint: disable=protected-access
+    assert update_dotfiles_stashing.save_worktree("test") == "refs/worktree/test"
     assert calls[0][0] == sys.executable
     assert pathlib.Path(calls[0][1]) == pathlib.Path(update_dotfiles.__file__).with_name("update_dotfiles_stash.py")
     assert calls[0][2:] == ["save", "--label=test"]
@@ -111,7 +107,7 @@ def test_save_worktree_reports_launcher_failure(monkeypatch: pytest.MonkeyPatch,
     """ランチャー起動不能はtracebackを抑止して文脈付き失敗にする。"""
     monkeypatch.setattr(subprocess, "Popen", lambda *_args, **_kwargs: (_ for _ in ()).throw(FileNotFoundError("missing")))
 
-    assert update_dotfiles_stashing.save_worktree("test") is None  # pylint: disable=protected-access
+    assert update_dotfiles_stashing.save_worktree("test") is None
     captured = capsys.readouterr()
     assert "未コミット内容の退避操作を開始できませんでした" in captured.err
     assert "Traceback" not in captured.err

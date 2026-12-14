@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 # テストでは共有状態とバックエンドの内部境界、配布物cacheも直接検証する。
-# pylint: disable=protected-access
 import json
 import pathlib
 import time
@@ -75,7 +74,7 @@ def _configure_provider_environment(monkeypatch):
     # 本モジュールはpytestプラグインの読込時にimportされる。codex_provider_supportは
     # mcp_toolsを経てMCPライブラリの`logging.basicConfig`を呼ぶため、pytestのログ機能が
     # ルートロガーを準備する前に読むと、全試験の出力へDEBUGログが混ざる。使う時点で読む。
-    from agent_toolkit._testing.codex_provider_support import set_connections  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._testing.codex_provider_support import set_connections
 
     set_connections(monkeypatch, "subscription,payg")
     monkeypatch.setenv("TEST_PROVIDER_KEY", "isolated-fake-api-key")

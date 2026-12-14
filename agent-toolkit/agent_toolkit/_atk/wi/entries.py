@@ -9,6 +9,7 @@ from agent_toolkit._atk.serve import entry_index
 from agent_toolkit._atk.wi import branches as _wi_branches
 from agent_toolkit._atk.wi import filenames as _wi_filenames
 from agent_toolkit._atk.wi import filters as _wi_filters
+from agent_toolkit._atk.wi import uwi_thread as _uwi_thread
 from agent_toolkit._atk.wi.constants import WI_STATES, WI_TYPES, normalized_wi_type, unrepairable_entry_next_action
 from agent_toolkit._atk.wi.entry_text import EntryText, EntryTexts, parse_frontmatter
 from agent_toolkit._atk.wi.formatters import parse_source, parse_target_repo
@@ -48,7 +49,23 @@ def subdir(private_notes: pathlib.Path, name: str) -> pathlib.Path:
     return path
 
 
+def _split_thread_tail(body: str) -> tuple[str, str] | None:
+    """スレッド形式のUWIの本文を、終わりの標識までと、その後ろ（`## 処理結果`の置き場所）に分ける。  pyfltr: allow-comment"""
+    marker = f"\n{_uwi_thread.THREAD_END_MARKER}\n"
+    index = body.rfind(marker)
+    if index < 0:
+        if body.endswith(f"\n{_uwi_thread.THREAD_END_MARKER}"):
+            return body, ""
+        return None
+    return body[: index + len(marker)], body[index + len(marker) :]
+
+
 def append_result_lines(body: str, additions: list[str]) -> str:
+    if (split := _split_thread_tail(body)) is not None:
+        head, tail = split
+        if not tail.strip():
+            return head + "\n## 処理結果\n\n" + "\n".join(additions) + "\n"
+        return head + "\n" + append_result_lines(tail.lstrip("\n"), additions).lstrip("\n")
     headings = top_level_atx_headings(body, 2)
     for index in range(len(headings) - 1, -1, -1):
         if headings[index][1] == "処理結果":
@@ -62,6 +79,10 @@ def append_result_lines(body: str, additions: list[str]) -> str:
 
 
 def without_last_result_section(body: str) -> str:
+    if (split := _split_thread_tail(body)) is not None:
+        head, tail = split
+        rest = without_last_result_section(tail.lstrip("\n")) if tail.strip() else ""
+        return head + ("\n" + rest if rest.strip() else "")
     headings = top_level_atx_headings(body, 2)
     for index in range(len(headings) - 1, -1, -1):
         token, title = headings[index]

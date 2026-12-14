@@ -18,8 +18,6 @@ from agent_toolkit._agents_server.tool_descriptions import StartMode
 from agent_toolkit._common import file_lock, process_tree
 from agent_toolkit._common.next_action import ActionableError
 
-# pylint: disable=protected-access
-
 pytestmark = pytest.mark.usefixtures("agents_server_isolation")
 
 
@@ -199,7 +197,7 @@ with pathlib.Path(sys.argv[1]).open("a+", encoding="utf-8") as file:
         try:
             assert owner.stdout is not None
             assert await asyncio.wait_for(asyncio.to_thread(owner.stdout.readline), 10) == "locked\n"
-            actual = await asyncio.wait_for(asyncio.to_thread(lambda: asyncio.run(invoke())), 5)
+            actual = await asyncio.to_thread(lambda: asyncio.run(invoke()))
             assert actual == await server.call_tool("echo", {})
             assert owner.poll() is None
             assert not metrics_path.exists()

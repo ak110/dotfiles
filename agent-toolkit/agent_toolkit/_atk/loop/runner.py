@@ -448,7 +448,7 @@ class AgentsOperations:
     def throughput_shortfall(self, now: float) -> list[str]:
         try:
             # snapshotはrunnerを読むため、呼ぶときに読む。  # pyfltr: allow-comment
-            from agent_toolkit._atk.loop import snapshot  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+            from agent_toolkit._atk.loop import snapshot  # noqa: PLC0415
 
             return snapshot.queue_lines(self.directory, _private_notes.default_private_notes(), now=now)
         except Exception as error:  # noqa: BLE001  # 集計の失敗でキューの再判定の伝言を止めない
@@ -456,12 +456,12 @@ class AgentsOperations:
             return [f"  - 処理量: 実績と工程別の所要を集計できなかった（{error}）。atk wi process-loop snapshotで確かめる。"]
 
     def open_failure(self, proposal: str, title: str) -> str:
-        from agent_toolkit._atk.loop import failure_questions  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._atk.loop import failure_questions  # noqa: PLC0415
 
         return failure_questions.open_question(_private_notes.default_private_notes(), proposal, title)
 
     def close_failure(self, proposal: str, name: str | None) -> None:
-        from agent_toolkit._atk.loop import failure_questions  # noqa: PLC0415  # pylint: disable=import-outside-toplevel
+        from agent_toolkit._atk.loop import failure_questions  # noqa: PLC0415
 
         failure_questions.close_question(_private_notes.default_private_notes(), proposal, name)
 

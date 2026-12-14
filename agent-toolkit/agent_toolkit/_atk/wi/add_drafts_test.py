@@ -1,5 +1,6 @@
 import pathlib
 from collections.abc import Callable
+from typing import Any
 
 import pytest
 
@@ -7,7 +8,7 @@ from agent_toolkit import atk
 from agent_toolkit._atk.wi import add as wi_add
 from agent_toolkit._atk.wi import add_cli, add_drafts, frontmatter, layout
 from agent_toolkit._testing import git_repository, plan_fixture
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
+from agent_toolkit._testing.wi_bodies import question_json
 from agent_toolkit.atk_test import _FIXED_DT, _setup_notes
 
 
@@ -22,7 +23,8 @@ def _drafts_fixture(tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> 
         for index, message in enumerate(messages):
             path = tmp_path / f"draft-{index}.md"
             path.write_text(message, encoding="utf-8")
-            argv.extend(("--body-file", str(path)))
+            # 質問の入力（JSON）は--question-file、それ以外の原稿は--body-fileで渡す。  pyfltr: allow-comment
+            argv.extend(("--question-file" if message.startswith("{") else "--body-file", str(path)))
         with pytest.raises(SystemExit) as result:
             atk.main(argv, home=tmp_path, now=_FIXED_DT)
         assert isinstance(result.value.code, int)
@@ -40,6 +42,15 @@ def _draft(key: str, *, needs: str = "", proposal: str | None = None, reference:
     return frontmatter.serialize_frontmatter(
         metadata, f"\n# 原稿 {key}\n\n原稿の確認。{reference}\n\n## 反映内容と反映先\n\n対象を変更する。\n"
     )
+
+
+def _uwi_draft(key: str | None, *, needs: str = "") -> str:
+    """原稿の鍵と依存をfrontmatterに持つ質問の入力（JSON）を返す。  pyfltr: allow-comment"""
+    metadata: dict[str, object] = {"key": key} if key is not None else {}
+    if needs:
+        metadata["needs"] = [needs]
+    extra: dict[str, Any] = {"frontmatter": metadata} if metadata else {}
+    return question_json(f"原稿 {key or 'A'}を確かめますか？", ("はい", "いいえ"), body="原稿の確認。", **extra)
 
 
 def _saved(notes: pathlib.Path) -> dict[str, tuple[str, dict[str, object], str]]:
@@ -109,7 +120,7 @@ def test_cli_saves_three_new_drafts_and_replaces_both_links(
         ("A", "A", "", (), "重複"),
         ("A", "B", "absent", (), "指定したキーまたはWIが無い"),
         ("B", "B", "A", (), "循環"),
-        ("A", "B", "A", ("--type=uwi", "--question-type=yes-no"), "UWIはneeds"),
+        ("A", "B", "A", ("--type=uwi",), "UWIはneeds"),
     ],
 )
 def test_cli_rejects_invalid_draft_sets_before_writing(
@@ -122,11 +133,11 @@ def test_cli_rejects_invalid_draft_sets_before_writing(
     diagnostic: str,
 ) -> None:
     notes, add = drafts
-    fields = f"\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}" if options else ""
+    draft = _uwi_draft if options else _draft
     assert (
         add(
-            _draft("A", needs=first if first == "B" else "") + fields,
-            _draft(second_key, needs=second_needs) + fields,
+            draft("A", needs=first if first == "B" else ""),
+            draft(second_key, needs=second_needs),
             options=options,
         )
         == 1
@@ -300,11 +311,11 @@ def test_unkeyed_add_without_automatic_retry(
 ) -> None:
     notes, add = drafts
     if is_uwi:
-        options = ("--type=uwi", "--question-type=yes-no")
+        options: tuple[str, ...] = ("--type=uwi",)
     else:
         (namespace / "work-contract.md").unlink()
         options = ()
-    body = _unkeyed("A") + (f"\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}" if is_uwi else "")
+    body = _uwi_draft(None) if is_uwi else _unkeyed("A")
     assert add(body, options=options) == 0
     assert add(body, options=options) == 0
     saved = list(layout.iter_entry_paths(notes))

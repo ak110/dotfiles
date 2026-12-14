@@ -4,7 +4,7 @@ import pathlib
 import pytest
 
 from agent_toolkit._atk import config_settings
-from agent_toolkit._atk.wi import add, alerts, entries, github_submission, sync
+from agent_toolkit._atk.wi import add, alerts, entries, github_submission, sync, uwi_thread
 from agent_toolkit._atk.wi.constants import WI_STATES
 from agent_toolkit._atk.wi.entry_text import parse_frontmatter
 from agent_toolkit._testing import git_repository
@@ -127,7 +127,9 @@ def test_import_and_reopen(
             assert '>     "example.py"' in body
         if metadata["type"] == "uwi":
             assert metadata["question_type"] == "choice"
-            assert metadata["choices"] == "取り込む,取り込まない"
+            assert "choices" not in metadata
+            question = uwi_thread.parse(body).posts[0]
+            assert [choice.label for choice in question.choices] == ["取り込む", "取り込まない"]
         path.write_text(text.replace("state: inbox", "state: adopted"), encoding="utf-8")
     assert actual == expected
     assert github_submission.check_and_submit(tmp_path, _REPO, now=_NOW).submitted == 0

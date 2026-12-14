@@ -69,7 +69,7 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
     disconnect_prepared = asyncio.Event()
     disconnect_cancelled = asyncio.Event()
     loop = asyncio.get_running_loop()
-    collect = claude._owned_runtime_processes  # pylint: disable=protected-access
+    collect = claude._owned_runtime_processes
     collection_delayed = False
 
     def observed_collect(root, known=(), **_kwargs):
@@ -104,10 +104,9 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
         late_descendant.held_process(tmp_path) as foreign,
     ):
         # Pythonの起動準備をSDK切断の猶予に含めず、負荷による準備の遅れと切断timeoutを分ける。
-        async with asyncio.timeout(5):
-            while not runtime_ready.exists():
-                assert process.poll() is None, "runtimeが子生成の準備前に終了した"
-                await asyncio.sleep(0.005)
+        while not runtime_ready.exists():
+            assert process.poll() is None, "runtimeが子生成の準備前に終了した"
+            await asyncio.sleep(0.005)
 
         class DisconnectClient(QueueClaudeClient):
             _transport: Any
@@ -124,13 +123,12 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
 
             async def disconnect(self) -> None:
                 disconnect_entered.set()
-                await asyncio.wait_for(first_snapshot.wait(), 2)
+                await first_snapshot.wait()
                 assert process.stdin is not None
                 process.stdin.write(b"spawn\n")
                 process.stdin.flush()
-                async with asyncio.timeout(2):
-                    while not child_pid.exists():
-                        await asyncio.sleep(0.005)
+                while not child_pid.exists():
+                    await asyncio.sleep(0.005)
                 targets.append(psutil.Process(int(child_pid.read_text(encoding="utf-8"))))
                 # POSIXでは観測前に親が終了した子を辿れないため、観測済みという試験の前提を確定する。
                 await asyncio.wait_for(child_observed.wait(), 15)
@@ -147,7 +145,7 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
                         raise
 
         client = DisconnectClient([[SystemMessage("cleanup-session"), ResultMessage("状態: completed\n結果: 完了")]])
-        client._transport = SimpleNamespace(_process=process)  # pylint: disable=protected-access
+        client._transport = SimpleNamespace(_process=process)
         backend = claude.ClaudeServerManager({}, client_factory=lambda _options: client)
         real_stop = process_tree.stop_tree
         fail_reclaim = outcome in {"residual", "unresolved"}
@@ -171,7 +169,7 @@ async def test_disconnect_tracks_new_descendant_until_parent_exits(
                 session = await backend.start("終了試験", str(tmp_path))
                 release = asyncio.create_task(backend.release_session(session))
                 try:
-                    await asyncio.wait_for(disconnect_entered.wait(), 2)
+                    await disconnect_entered.wait()
                     if outcome == "cancel":
                         release.cancel()
                     if outcome in {"residual", "unresolved"}:

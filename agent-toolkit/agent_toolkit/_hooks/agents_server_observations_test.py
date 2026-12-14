@@ -56,7 +56,7 @@ def test_new_work_resolves_notice_in_same_state_update(monkeypatch, operation, p
         updates.append(True)
 
     monkeypatch.setattr(agents_server_observations, "update_state", update)
-    agents_server_observations._record_agents_server_session_state(  # pylint: disable=protected-access
+    agents_server_observations._record_agents_server_session_state(
         "local",
         {"session_id": "remote", "status": "running", "delivery": delivery},
         operation=operation,
@@ -326,12 +326,12 @@ def test_agents_server_model_type_matches_server_defaults(operation: str, tool_i
 
     writeで種別を省略すると`write`を使うため、shellと同じ`chores_fast`を記録すると工程を別の種別に加算してしまう。
     """
-    model_type = agents_server_observations._agents_server_model_type(tool_input, operation)  # pylint: disable=protected-access
+    model_type = agents_server_observations._agents_server_model_type(tool_input, operation)
     assert model_type == expected
 
 
 def test_new_role_model_type_comes_from_same_declaration_as_server(tmp_path: pathlib.Path) -> None:
-    from agent_toolkit._agents_server import launch_requests  # pylint: disable=import-outside-toplevel
+    from agent_toolkit._agents_server import launch_requests
 
     manifest = tmp_path / ".claude-plugin/plugin.json"
     manifest.parent.mkdir()
@@ -345,13 +345,8 @@ def test_new_role_model_type_comes_from_same_declaration_as_server(tmp_path: pat
     )
     model_type, _prompt, _mode, _handoff = launch_requests.task_document_request(str(document), {})
     inputs = {"subagent_md_path": str(document)}
-    assert agents_server_observations._agents_server_model_type(inputs, "start") == model_type  # pylint: disable=protected-access
-    assert (
-        agents_server_observations._agents_server_model_type(  # pylint: disable=protected-access
-            {**inputs, "model_type": "execute"}, "start"
-        )
-        == "execute"
-    )
+    assert agents_server_observations._agents_server_model_type(inputs, "start") == model_type
+    assert agents_server_observations._agents_server_model_type({**inputs, "model_type": "execute"}, "start") == "execute"
 
 
 @pytest.mark.asyncio
@@ -384,7 +379,7 @@ async def test_public_handoff_start_registers_successor_for_wait_and_followup(
             prompt="引き継ぐ作業",
         )
         predecessor = current.sessions[started["session_id"]]
-        agents_server_support._complete(predecessor, message="確定事項と残工程")  # pylint: disable=protected-access
+        agents_server_support._complete(predecessor, message="確定事項と残工程")
         record = tmp_path / "claude" / "projects" / "trial" / f"{predecessor.session_id}.jsonl"
         record.parent.mkdir(parents=True)
         record.write_text(json.dumps({"type": "user", "message": {"role": "user", "content": "元の依頼"}}), encoding="utf-8")
@@ -495,7 +490,7 @@ def test_owned_show_recovers_missing_cwd(tmp_path, monkeypatch, namespace, opera
     )
     session_state.update_state("local", lambda state: {**state, "agents_server_cwd_by_session": {}})
     inputs = {"session_id": "owned-child", "prompt": "続行する"}
-    before = dispatch._decide_agents_server_tool(payload, namespace + operation, inputs, "local")  # pylint: disable=protected-access
+    before = dispatch._decide_agents_server_tool(payload, namespace + operation, inputs, "local")
     assert before.block is None
     assert (
         _hook(
@@ -521,7 +516,7 @@ def test_owned_show_recovers_missing_cwd(tmp_path, monkeypatch, namespace, opera
     assert agents_server_observations.has_pending_owned_observation(saved, "other-observer")
     record = agents_server_observations.session_record(saved, "owned-child")
     assert record is not None and record["launcher_agent_id"] == actor
-    after = dispatch._decide_agents_server_tool(payload, namespace + operation, inputs, "local")  # pylint: disable=protected-access
+    after = dispatch._decide_agents_server_tool(payload, namespace + operation, inputs, "local")
     assert after.allow and after.block is None
 
 
@@ -588,11 +583,11 @@ async def test_start_timeout_recovers_only_the_registered_launch_actor(tmp_path,
     assert _hook(posttooluse.main, show) == 0
     assert agents_server_observations.session_cwd(session_state.read_state("local"), child) == cwd
     for operation in ("send_message", "kill"):
-        decision = dispatch._decide_agents_server_tool(  # pylint: disable=protected-access
+        decision = dispatch._decide_agents_server_tool(
             {"agent_id": "agent-a"}, "mcp__agents_server__" + operation, {"session_id": child}, "local"
         )
         assert decision.allow and decision.block is None
-        other = dispatch._decide_agents_server_tool(  # pylint: disable=protected-access
+        other = dispatch._decide_agents_server_tool(
             {"agent_id": "agent-b"}, "mcp__agents_server__" + operation, {"session_id": child}, "local"
         )
         assert other.block is not None
@@ -650,9 +645,7 @@ def test_foreign_show_does_not_recover_cwd(tmp_path, monkeypatch, failure):
     )
     assert agents_server_observations.session_cwd(session_state.read_state("local"), "child") is None
     for operation in ("send_message", "kill"):
-        result = dispatch._decide_agents_server_tool(  # pylint: disable=protected-access
-            {}, "mcp__agents_server__" + operation, {"session_id": "child"}, "local"
-        )
+        result = dispatch._decide_agents_server_tool({}, "mcp__agents_server__" + operation, {"session_id": "child"}, "local")
         assert result.block is None
 
 

@@ -72,26 +72,26 @@ class TestMutationTargetRepoParserOption:
     )
     def test_accepts_target_repo(self, top_command: str, subcommand: str, argv_tail: list[str]) -> None:
         """6種のmutation系サブコマンドすべてが`--target-repo`を受理する。"""
-        parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
+        parser = atk._build_parser()  # noqa: SLF001
         args = parser.parse_args([top_command, subcommand, "--target-repo", "github.com/foo/bar", *argv_tail])
         expected = "github.com/foo/bar" if subcommand == "edit" else ["github.com/foo/bar"]
         assert args.target_repo == expected
 
     def test_edit_rejects_message(self) -> None:
-        parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
+        parser = atk._build_parser()  # noqa: SLF001
         with pytest.raises(SystemExit) as exc_info:
             parser.parse_args(["wi", "edit", "20260714-000001-001.md", "更新本文"])
         assert exc_info.value.code == 2
 
     def test_edit_accepts_append_option(self) -> None:
-        parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
+        parser = atk._build_parser()  # noqa: SLF001
         args = parser.parse_args(["wi", "edit", "--append", "20260714-000001-001.md", "--body-file", "body.md"])
         assert args.append is True
         assert args.filename == "20260714-000001-001.md"
         assert args.body_file == "body.md"
 
     def test_edit_accepts_body_file(self) -> None:
-        parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
+        parser = atk._build_parser()  # noqa: SLF001
         args = parser.parse_args(["wi", "edit", "entry.md", "--body-file", "body.md"])
         assert args.body_file == "body.md"
 
@@ -119,20 +119,20 @@ class TestMutationTargetRepoParserOption:
         assert "cooldown_until: '2026-08-13T03:04:05+00:00'" in content
 
     def test_edit_without_message_remains_interactive(self) -> None:
-        parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
+        parser = atk._build_parser()  # noqa: SLF001
         args = parser.parse_args(["wi", "edit", "20260714-000001-001.md"])
         assert args.filename == "20260714-000001-001.md"
         assert args.body_file is None
 
     def test_commit_has_no_target_repo_option(self) -> None:
-        parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
+        parser = atk._build_parser()  # noqa: SLF001
         with pytest.raises(SystemExit) as exc_info:
             parser.parse_args(["wi", "commit", "--target-repo", "github.com/foo/bar"])
         assert exc_info.value.code == 2
 
 
 def test_repeatable_wi_filters_preserve_all_values() -> None:
-    parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
+    parser = atk._build_parser()  # noqa: SLF001
     args = parser.parse_args(
         [
             "wi",
@@ -160,7 +160,7 @@ def test_repeatable_wi_filters_preserve_all_values() -> None:
 @pytest.mark.parametrize("subcommand", ("adopt", "reject", "rm"))
 def test_note_and_note_file_are_mutually_exclusive(subcommand: str) -> None:
     """3つの状態変更コマンドは文字列メモとファイルメモの併用を構文解析時に拒否する。"""
-    parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
+    parser = atk._build_parser()  # noqa: SLF001
 
     with pytest.raises(SystemExit) as exc_info:
         parser.parse_args(["wi", subcommand, "entry.md", "--note=本文", "--note-file=/tmp/note.txt"])
@@ -222,7 +222,7 @@ def test_note_file_rejects_relative_path_before_environment_changes(
 
 
 def test_set_dependencies_parser_accepts_repeated_dependencies() -> None:
-    parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
+    parser = atk._build_parser()  # noqa: SLF001
     args = parser.parse_args(["wi", "set-dependencies", "awi.md", "--depends-on", "first", "--depends-on", "second.md"])
     assert args.filename == "awi.md"
     assert args.depends_on == ["first", "second.md"]
@@ -230,7 +230,7 @@ def test_set_dependencies_parser_accepts_repeated_dependencies() -> None:
 
 class TestUwiAddSourceOptionParser:
     def test_accepts_source(self) -> None:
-        parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
+        parser = atk._build_parser()  # noqa: SLF001
         args = parser.parse_args(["wi", "add", "--type=uwi", "--source", "session-hold"])
         assert args.source == "session-hold"
 
@@ -238,7 +238,7 @@ class TestUwiAddSourceOptionParser:
 class TestAddTargetRepoOptionParser:
     @pytest.mark.parametrize("type_option", [[], ["--type=uwi"]])
     def test_add_accepts_target_repo(self, type_option: list[str]) -> None:
-        parser = atk._build_parser()  # pylint: disable=protected-access  # noqa: SLF001
+        parser = atk._build_parser()  # noqa: SLF001
         args = parser.parse_args(["wi", "add", *type_option, "--target-repo", "github.com/foo/bar"])
         assert args.target_repo == "github.com/foo/bar"
 

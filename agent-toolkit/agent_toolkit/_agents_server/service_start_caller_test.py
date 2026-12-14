@@ -1,7 +1,6 @@
 """`atk agents start`の依頼元が応答の前に去った時、起動の許可を待つ起動だけを取り消すことを確かめる。  pyfltr: allow-comment"""
 
 # 管理サービスのRPC受付を、実際の接続の組で直接呼ぶ。  pyfltr: allow-comment
-# pylint: disable=protected-access
 
 from __future__ import annotations
 

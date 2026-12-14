@@ -6,7 +6,7 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "agent-toolkit"))
-from agent_toolkit._common.diagnostic_redaction import redact_secrets  # noqa: E402  # pylint: disable=wrong-import-position
+from agent_toolkit._common.diagnostic_redaction import redact_secrets  # noqa: E402
 
 
 class UpgradeCheckError(RuntimeError):

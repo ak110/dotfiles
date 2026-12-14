@@ -49,7 +49,7 @@ def _launch_check(names: list[str], manifest: pathlib.Path, contract: pathlib.Pa
     params = {"レビュー基準": "WI", "WI記録": " ".join(names), "開始時のHEAD": "abc1234", "評価用WI原本": str(manifest)}
     if contract is not None:
         params["review_contract"] = str(contract)
-    launch_requests_materials._check_exec_review_materials(params)  # pylint: disable=protected-access
+    launch_requests_materials._check_exec_review_materials(params)
 
 
 @pytest.mark.parametrize(
@@ -155,5 +155,5 @@ def test_wi_name_in_place_of_the_table_points_to_the_table_writer(tmp_path: path
         "review_contract": _NEW,
     }
     with pytest.raises(ActionableError, match="条件表の実在するファイルの絶対パスが必要") as rejected:
-        launch_requests_materials._check_exec_review_materials(params)  # pylint: disable=protected-access
+        launch_requests_materials._check_exec_review_materials(params)
     assert "atk run-script review-contract-table" in rejected.value.next_action

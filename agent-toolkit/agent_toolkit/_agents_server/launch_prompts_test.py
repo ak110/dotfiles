@@ -1,4 +1,3 @@
-# pylint: disable=protected-access  # 原本の読込の記憶を試験ごとに消すため。
 """`_agents_server/launch_prompts.py`の振る舞いを検証する。"""
 
 from __future__ import annotations
@@ -250,7 +249,7 @@ def test_launch_kinds_reach_sdk_with_their_sections(tmp_path: pathlib.Path, monk
     """原本の節が起動の種類ごとに切り出され、別の種類の本文を含まずにSDKへ届く。硬い制約は全ての種類へ届く。"""
     captured = _capture_options(monkeypatch)
     for kind in _KINDS:
-        claude_options._build_options(str(tmp_path), "model", "medium", launch_kind=kind)  # pylint: disable=protected-access
+        claude_options._build_options(str(tmp_path), "model", "medium", launch_kind=kind)
         delivered = captured["system_prompt"]
         assert isinstance(delivered, str)
         assert delivered.count(_MARKERS["notice"]) == 1, kind
@@ -273,14 +272,14 @@ def test_every_backend_delivers_the_same_launch_body(
 ) -> None:
     monkeypatch.setattr(opencode.host_homes, "claude_config_dir", lambda: tmp_path / "claude")
     captured = _capture_options(monkeypatch)
-    claude_options._build_options(str(tmp_path), "model", "medium", launch_kind=kind)  # pylint: disable=protected-access
+    claude_options._build_options(str(tmp_path), "model", "medium", launch_kind=kind)
     body = launch_prompts.launch_prompt(kind)
     codex = codex_instructions.codex_instruction_fields(kind)
     delivered = {
         "claude": captured["system_prompt"],
         "codex": codex["developerInstructions"],
         "opencode": opencode.system_prompt(kind),
-        "agy": antigravity._system_prompt(kind),  # pylint: disable=protected-access
+        "agy": antigravity._system_prompt(kind),
     }
     for engine, prompt in delivered.items():
         assert isinstance(prompt, str)
@@ -340,7 +339,7 @@ def test_lightweight_launch_kinds_match_hook_copy() -> None:
 
 def test_explore_prohibition_excludes_own_work_contract() -> None:
     exception = "起動の通知が示す自分の作業契約の1ファイルの記入・更新はこの禁止に含まない"
-    launch_prompts._playbook_lines.cache_clear()  # pylint: disable=protected-access
+    launch_prompts._playbook_lines.cache_clear()
     delivered = launch_prompts.launch_prompt("explore")
     capabilities = launch_prompts.EXPLORE_CAPABILITIES
     assert exception in capabilities

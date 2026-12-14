@@ -6,10 +6,11 @@ import pytest
 
 from agent_toolkit._atk import weekly_schedule
 from agent_toolkit._atk.wi import add, frontmatter, layout, sync
+from agent_toolkit._atk.wi.constants import POST_APPROVAL_CHOICES
 from agent_toolkit._atk.wi.web_input import WebInputError
 from agent_toolkit._common import session_review
 from agent_toolkit._testing import git_repository
-from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS
+from agent_toolkit._testing.wi_bodies import UWI_DECISION_FIELDS, question_message
 
 _REPO = "github.com/test/package"
 _STORAGE = sync.Storage(local_only=True)
@@ -55,16 +56,18 @@ def _add(notes, messages, **kwargs):
 def test_weekly_result_uwi_records_slot(notes, monkeypatch, question_type, report, scope, expected):
     monkeypatch.setenv("AGENT_TOOLKIT_RUN_SKILL_ID", "run-1")
     monkeypatch.setenv(session_review.WEEKLY_SLOT_ENV, "research@2026-11-22")
-    header = "---\nrun_skill_report: true\n---\n" if report else ""
-    names = _add(
-        notes,
-        [f"{header}# 提案一覧\n\n提案\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"],
-        source="run-skill",
-        entry_type="uwi",
-        scope=scope,
-        question_type=question_type,
-        choices="推奨の提案を全て採用,回答欄に書いた提案IDだけ採用,全て見送る" if question_type == "choice" else None,
+    labels = ("推奨の提案を全て採用", "回答欄に書いた提案IDだけ採用", "全て見送る")
+    message = (
+        f"---\nrun_skill_report: true\n---\n# 提案一覧\n\n提案\n\n## 判断材料\n\n{UWI_DECISION_FIELDS}"
+        if report
+        else question_message(
+            "提案をどう扱いますか？",
+            labels if question_type == "choice" else POST_APPROVAL_CHOICES,
+            title="提案一覧",
+            body="提案",
+        )
     )
+    names = _add(notes, [message], source="run-skill", entry_type="uwi", scope=scope, question_type=question_type)
     data, _body = _saved(notes)[names[0]]
     assert (data.get("weekly_slot") == "research@2026-11-22") is expected
     assert (data.get("run_skill_run_id") == "run-1") is (expected or report)
@@ -85,7 +88,7 @@ def test_failure_report_from_launcher_has_no_slot(notes, monkeypatch):
 
 def test_selected_proposals_are_registered_once(notes, monkeypatch):
     warnings = []
-    monkeypatch.setattr(add._outcome, "report_warning", lambda message, **_kwargs: warnings.append(message))  # noqa: SLF001  # pylint: disable=protected-access
+    monkeypatch.setattr(add._outcome, "report_warning", lambda message, **_kwargs: warnings.append(message))  # noqa: SLF001
     answer = {"selected": ["P2", "P3"]}
     proposals = {
         proposal: (

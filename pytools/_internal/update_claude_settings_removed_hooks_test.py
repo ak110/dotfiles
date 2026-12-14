@@ -1,7 +1,5 @@
 """update_claude_settingsのremoved_hooksの試験。"""
 
-# pylint: disable=protected-access
-
 import json
 import sys
 from pathlib import Path

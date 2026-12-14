@@ -13,6 +13,7 @@ from agent_toolkit._atk import lane_integration_steps, lane_plan_save, plans_sav
 from agent_toolkit._atk import lane_records as _lane_records
 from agent_toolkit._atk.wi.constants import WI_STATE_HOLD, WI_STATE_INBOX
 from agent_toolkit._common import display_time
+lazy from agent_toolkit._atk import lane_publication
 
 
 def manifest_snapshot(manifest: dict[str, typing.Any]) -> dict[str, typing.Any]:
@@ -215,6 +216,7 @@ def integration_input(
                 issues.append(_wi_set_mismatch(record, names, expected))
         if not issues and (record.get("integration") or {}).get("phase") != "git-integrated":
             _check_unprocessed_wis(manifest, issues)
+            _check_reprocessed_wis(args, record, manifest, issues, reviewed=reviewed, target=target)
     if requires_verification is not None and verification == [] and requires_verification(manifest):
         issues.append("merge後の検証argvがmanifestに無い: verificationへ指定する")
     if issues:
@@ -264,6 +266,60 @@ def _check_unprocessed_wis(manifest: dict[str, typing.Any], issues: list[str]) -
         )
 
 
+def _check_reprocessed_wis(
+    args: argparse.Namespace,
+    record: dict[str, typing.Any],
+    manifest: dict[str, typing.Any],
+    issues: list[str],
+    *,
+    reviewed: str,
+    target: pathlib.Path,
+) -> None:
+    """前回までの統合で処置済みのWIを、当回の処置済みWIとして重ねた入力を拒否する。
+
+    重ねた入力を最終化すると、前便で公開・延期したWIが当回の公開集合に入り、公開前検査が通らなくなる。
+    所有登録は最終化の後に直せないため、統合の入力の時点で止める。
+    同じ入力での再開、選定原本が未処置へ戻した再オープン、前回の未送信の統合への追加統合
+    （`lane_integration._appends_unsent`の条件に加え、前回の統合結果を追跡refが含まないこと）は、
+    正規に再び処置する経路として照合から外す。送信済みの前回分を重ねる入力は追加統合でも拒否する。
+
+    pyfltr: allow-comment
+    """
+    integration = record.get("integration") or {}
+    prior = set(record.get("processed_wis", [])) & set(_lane_records.allocation(record)["processed_wis"])
+    if integration.get("phase") in _SAVED_INPUT_PHASES:
+        saved = integration["input"]
+        if manifest_snapshot(manifest) == manifest_snapshot(saved["manifest"]):
+            return
+        head = integration.get("integrated_head")
+        if (
+            integration["phase"] == "finalized"
+            and not saved["no_merge"]
+            and not args.no_merge
+            and isinstance(head, str)
+            and _lane_records.git(target, "rev-parse", "HEAD") == head
+            and _lane_records.is_ancestor(target, head, reviewed)
+            and not _published(record["lane"], target, args.target_branch, head)
+        ):
+            prior -= set(processed_wis(saved["manifest"]))
+    if not (duplicated := sorted(set(processed_wis(manifest)) & prior)):
+        return
+    remedy = (
+        "processed_wisに当回の処置分だけを入れ、前回までに処置したWIはwisにcommands: []で並べる"
+        if "processed_wis" in manifest
+        else "processed_wisを省くとwisの全件を処置済みとして扱うため、当回の処置分だけをprocessed_wisに明示する"
+    )
+    issues.append(f"processed_wisに前回までの統合で処置済みのWIがある: {', '.join(duplicated)}。{remedy}")
+
+
+def _published(lane: str, target: pathlib.Path, branch: str, head: str) -> bool:
+    try:
+        lane_publication.require_published(lane, target, branch, head)
+    except ValueError:
+        return False
+    return True
+
+
 def _restore_finalization_wis(
     args: argparse.Namespace,
     record: dict[str, typing.Any],
@@ -296,6 +352,11 @@ def _restore_finalization_wis(
         return manifest
     added = names - old_rows.keys()
     if not added <= expected or any(new_rows[name]["commands"] for name in names - retained):
+        return manifest
+    # 承認HEADに実装commitを含む延期の候補を足した入力は、前回の未送信の統合へ追加統合する。  pyfltr: allow-comment
+    if added and lane_publication.observed_deferred_wis(
+        {"wis": [new_rows[name] for name in added]}, expected, pathlib.Path(record["worktree"]), reviewed
+    ):
         return manifest
     restored = {**manifest, "wis": old["wis"]}
     if "processed_wis" in old:

@@ -207,7 +207,7 @@ def test_nvm_bin_directories_use_existing_version_directories(monkeypatch, tmp_p
     (nvm_dir / "versions" / "node" / "v25" / "bin-file").parent.mkdir(parents=True)
     (nvm_dir / "versions" / "node" / "v25" / "bin-file").write_text("", encoding="utf-8")
 
-    assert setup_codex_cli._nvm_bin_directories() == (first, second)  # pylint: disable=protected-access
+    assert setup_codex_cli._nvm_bin_directories() == (first, second)
 
 
 def test_run_skips_all_work_when_windows_process_is_running(monkeypatch, tmp_path: Path) -> None:

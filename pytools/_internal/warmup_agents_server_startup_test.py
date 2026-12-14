@@ -537,11 +537,11 @@ def test_service_outlives_killing_job_of_its_launcher(tmp_path: pathlib.Path, se
         with windows_job.WindowsJob() as job:
 
             def member(command: list[str]) -> subprocess.Popen[bytes]:
-                process = subprocess.Popen(  # pylint: disable=consider-using-with
+                process = subprocess.Popen(
                     command, stdin=subprocess.DEVNULL, env=environment, creationflags=windows_job.CREATE_SUSPENDED
                 )
                 # _handleはWindows版CPythonの属性であり、Linux上の型検査からは解決できない。  # pyfltr: allow-comment
-                job.assign_suspended(int(cast(Any, process)._handle), process.pid)  # pylint: disable=protected-access,no-member
+                job.assign_suspended(int(cast(Any, process)._handle), process.pid)
                 return process
 
             launcher = member(_launch_command(_PLUGIN_ROOT))

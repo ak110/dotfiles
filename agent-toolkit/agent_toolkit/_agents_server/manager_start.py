@@ -173,7 +173,7 @@ def _payg_pass_candidates(candidates: list[ModelCandidate], model_type: str) -> 
     return [candidate for candidate in candidates if candidate[0] in engines]
 
 
-class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: disable=too-many-ancestors  # 責務別のmixinへ分割したため。
+class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):
     async def start(
         self,
         model_type: str,
@@ -481,7 +481,7 @@ class ManagerStart(manager_start_lifecycle.ManagerStartLifecycle):  # pylint: di
                         if start_not_created_evidence(exc) is not None:
                             creation_possible = earlier_creation_possible
                         if candidate == preferred and isinstance(exc, CodexQuotaUnavailable):
-                            preferred_codex_quota = exc.origin  # pylint: disable=no-member
+                            preferred_codex_quota = exc.origin
                         if exc.scope == "launch_engine":
                             # サブスク枠の不足は同じ製品でも別の候補のクレジットを妨げない。  pyfltr: allow-comment
                             quota = candidate_exclusions.quota_exclusion(engine, exc.reason)

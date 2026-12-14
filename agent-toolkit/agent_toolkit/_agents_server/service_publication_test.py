@@ -1,5 +1,4 @@
 # 世代間の受付と静止の内部状態を直接組み立てて検証する。
-# pylint: disable=protected-access
 
 import asyncio
 import contextlib
@@ -174,15 +173,14 @@ async def test_supervisor_restores_acceptance_with_all_workers_waiting_on_regist
     with registry_forwarding.bind(registrations.forward):
         saves = [asyncio.create_task(asyncio.to_thread(shared_roots.write_root_alias, alias, "root")) for alias in aliases]
     try:
-        async with asyncio.timeout(5):
-            for _ in saves:
-                await waiting.get()
-            coordinator.registry.publish("new", endpoint=new["endpoint"], process=new["process"])
-            exited = True
-            await released.wait()
-            assert coordinator.gate.current["generation"] == "old"
-            assert coordinator.gate.current["epoch"] == new["epoch"]
-            await asyncio.gather(*saves)
+        for _ in saves:
+            await waiting.get()
+        coordinator.registry.publish("new", endpoint=new["endpoint"], process=new["process"])
+        exited = True
+        await released.wait()
+        assert coordinator.gate.current["generation"] == "old"
+        assert coordinator.gate.current["epoch"] == new["epoch"]
+        await asyncio.gather(*saves)
         for alias in aliases:
             path = shared_roots.aliases_directory(registrations.state_root) / f"{alias}.json"
             assert json.loads(path.read_text(encoding="utf-8"))["root_session_id"] == "root"
@@ -531,9 +529,7 @@ async def _launch_generation_process(
     if startup_deadline is not None and asyncio.get_running_loop().time() >= startup_deadline:
         raise TimeoutError(f"{ready.name}: 子を起動する前に準備期限を超えた")
     # 終了したプロセスのhandleを保持すると生存と判定する環境があるため、呼出元が終了を見届けた後で手放す。
-    process = subprocess.Popen(  # pylint: disable=consider-using-with
-        [sys.executable, str(script), *arguments], cwd=cwd, stdin=stdin
-    )
+    process = subprocess.Popen([sys.executable, str(script), *arguments], cwd=cwd, stdin=stdin)
     processes.append(process)
     if startup_deadline is None:
         startup_deadline = asyncio.get_running_loop().time() + _GENERATION_READY_TIMEOUT

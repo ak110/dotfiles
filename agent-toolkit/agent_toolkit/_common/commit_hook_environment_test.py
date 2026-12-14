@@ -76,7 +76,7 @@ def _logged_hooks(tmp_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, d
     directory = tmp_path / "session hooks"
     log = tmp_path / "launched.log"
     runner = shlex.join(["sh", "-c", 'printf "%s %s\\n" "$0" "${2-}" >> "$HOOK_LOG"'])
-    commit_hook_environment._install(directory, runner)  # noqa: SLF001  # pylint: disable=protected-access
+    commit_hook_environment._install(directory, runner)  # noqa: SLF001
     environment = {
         **os.environ,
         "HOOK_LOG": str(log),
