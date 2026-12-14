@@ -54,7 +54,8 @@ async def test_weekly_payg_budget_display_and_local_save(
     await expect(codex_card).to_contain_text("無制限")
     gemini_card = section.get_by_role("region", name="Antigravity（Gemini API）", exact=True)
     await expect(gemini_card).to_contain_text(re.compile(r"USD\s+2"))
-    await expect(gemini_card).to_contain_text("単価のあるモデルの使用量を確認できません")
+    # pyfltr: allow-comment 該当する記録が無いだけの理由は、使用額と同じ事実のため示さない。
+    await expect(gemini_card).not_to_contain_text("単価のあるモデルの使用量を確認できません")
     tooltip = claude_card.locator(".metric-reading")
     if has_rate:
         await expect(tooltip).to_have_attribute("data-tooltip", re.compile("1,125"))
