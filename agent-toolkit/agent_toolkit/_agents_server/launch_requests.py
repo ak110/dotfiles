@@ -258,8 +258,11 @@ SUPERVISOR_LABEL = "オーケストレーター"
 """
 
 
-PACE_EXEMPT_TASK_ROLES = frozenset({"allocation-review"})
-"""ペースの見込みでは止めない役割。見直しは保護の判断を改める側のため、保護で止めると改められない。  pyfltr: allow-comment"""
+PACE_EXEMPT_TASK_ROLES = frozenset({"allocation-review", "allocation-reset-check"})
+"""ペースの見込みでは止めない役割。  pyfltr: allow-comment
+
+見直しとその確認は保護の判断を改める側のため、保護で止めると改められない。
+"""
 
 
 def supervisor_launch(mode: str, model_type: Any, label: str | None) -> bool:
